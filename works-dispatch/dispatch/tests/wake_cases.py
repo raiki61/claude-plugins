@@ -178,7 +178,7 @@ class FlowBase(unittest.TestCase):
 
     Flow = test_deliver.Flow
     setUp, main, prompts, ask_then_summary, shape = Flow.setUp, Flow.main, Flow.prompts, Flow.ask_then_summary, Flow.shape
-    take_queued, ask_taken, fall = Flow.take_queued, Flow.ask_taken, Flow.fall
+    take_queued, ask_taken, fall, deliver_notices = Flow.take_queued, Flow.ask_taken, Flow.fall, Flow.deliver_notices
     del Flow
 
     def listen(self, name, place, owner=None):

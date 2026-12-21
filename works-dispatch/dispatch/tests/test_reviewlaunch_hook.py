@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import unittest
 from unittest import mock
 
@@ -197,7 +198,7 @@ class Verdict(LandCase):
         w, reviewed = self.branch()
         ports = Ports([record(reviewed)])
         self.assertIsNone(self.verdict(w, ports, cwd=w.source), "役の無い元の clone で止めた")
-        self.assertIsNotNone(self.verdict(w, ports, f"cd {w.dept} && {LAUNCH}", cwd=w.source))
+        self.assertIsNotNone(self.verdict(w, ports, f"cd {shlex.quote(str(w.dept))} && {LAUNCH}", cwd=w.source))
 
     def test_places_without_a_role_are_left_alone(self):
         w, reviewed = self.branch(role=None)

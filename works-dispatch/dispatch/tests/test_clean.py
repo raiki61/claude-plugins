@@ -165,7 +165,7 @@ class LocalWork(unittest.TestCase):
         git("-C", path, "add", "p.txt")
         git("-C", path, *who, "commit", "-q", "-m", "p")
         git("-C", path, "switch", "-q", "--detach", "origin/main")
-        git("-C", path, *who, "cherry-pick", "-q", "picked")   # 同じ差分の別の commit をメインブランチに入れる
+        git("-C", path, *who, "cherry-pick", "picked")   # 同じ差分の別の commit をメインブランチに入れる
         git("-C", path, "push", "-q", "origin", "HEAD:refs/heads/main")
         git("-C", src, "fetch", "-q", "origin")
         git("-C", path, "switch", "-q", "-c", "side", "origin/main")
