@@ -54,7 +54,7 @@
 
 - 「main の CI は待たない」（持ち主 2026-10-16。リポジトリのルートの `docs/adr/0073-land-bumps-and-no-tags.md`）: 束にしても、緑の判断はローカルのゲートだけで、push の後の CI は待たない。
 - 「ローカルのゲートを外さない」（2026-10-20 に外して main が壊れた。何を回すか・目安の 10 分・見直しの条件は [ADR 0076](../../../docs/adr/0076-land-runs-affected-tests.md)）: 束の候補は、入る中身の全部（全員の commit と版上げ）を持った木で、ゲートはその木で回す。束に入っていない中身がメインブランチに入ることは無い。束と ADR 0076 の関係は 5.2。
-- 「今ある能力と使い方を減らさない」（[ADR 0002](../../../docs/adr/0002-backward-compatibility.md)。狭める直しは人に聞く）: 今の 1 本ずつの道の能力を 16 に 1 つずつ棚卸しし、狭まる物は設計者が「意図した替わり」として決めず、15 で持ち主に選んでもらう。
+- 「今ある能力と使い方を減らさない」（[ADR 0002](../../../docs/adr/0002-backward-compatibility.md)。狭める直しは人に聞く。ADR 0002 は 2026-12-22 に廃止にした）: 今の 1 本ずつの道の能力を 16 に 1 つずつ棚卸しし、狭まる物は設計者が「意図した替わり」として決めず、15 で持ち主に選んでもらう。
 - 以下の D3・D4・D5 は、[internals.md](../internals.md) の「チェック D1〜D9」の番号（試験が構文木と文字で見る決まり）。land.md の「順の 2」「2a」は、同じ land.md の `--land` の順の項目の番号（2 がリベース、2a が書き換えの取り合いのゲート）。タスク番号（9d73b4 など）は、部署へのタスクの記録を引く番号。
 - 期限を足さない（[internals.md](../internals.md) のチェック D5）: 束ね役も乗る札も、待つ長さに上限を置かない。今の列と同じく止めるのは人の Ctrl-C。
 - ノードはほかのノードや入口の層を import しない（D3）。外へ書く関数は決まったノードからだけ呼ぶ（D4。`dispatch/tests/fences.py` の `WRITES`）。
@@ -435,5 +435,5 @@ land.md の順の 1〜7 と、`landing.py` の `_main` の分岐（2026-10-26 �
 - merge queue の比べ（GitHub・GitLab・Graphite）: https://graphite.com/guides/merge-queue-comparison-github-gitlab-graphite
 - git merge-tree: https://git-scm.com/docs/git-merge-tree
 - git reset（`--keep`）: https://git-scm.com/docs/git-reset
-- 上位互換の決め: リポジトリのルートの `docs/adr/0002-backward-compatibility.md`
+- 上位互換の決め（2026-12-22 に廃止）: リポジトリのルートの `docs/adr/0002-backward-compatibility.md`
 - `--land` の検査で回すテストと目安: リポジトリのルートの `docs/adr/0076-land-runs-affected-tests.md`
