@@ -594,7 +594,7 @@ class StopVerdict(unittest.TestCase):
         if kill9 != term:   # SIGTERM で終わらない組にだけ SIGKILL を送る
             got, sent = stop({20: {term}, 22: {kill9}})
             self.assertEqual((got, sent[2:]), ({"stopped": 1, "left": []}, [(22, kill9)]))
-        self.assertEqual(stop({20: {term}})[0], {"stopped": 1, "left": [22]}, "別の組の子が残れば、残ったと言う")
+        self.assertEqual(stop({20: {term}})[0], {"stopped": 0, "left": [22]}, "別の組の子が残れば、止めたと数えない")
         self.assertEqual(stop({})[0], {"stopped": 0, "left": [20, 22]}, "止まらなければ、止めたと言わない")
         self.assertIsNone(stop({20: {term}}, readable=False)[0], "処理の一覧を読めなければ分からない")
         self.assertEqual(stop({20: {term}}, posix=False), (None, []))

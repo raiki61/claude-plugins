@@ -285,7 +285,8 @@ def stop_talk(cfg, company, place, ports):
         return failed[1]
     said = _shells_said(shells).strip()
     if (shells or {}).get("left"):
-        return said   # 新しい会話を同じ作業場に立てない。打ち直せば、残った処理をもう一度止めに行く
+        # 新しい会話を同じ作業場に立てない。シェルが終わって子だけが残ると、打ち直しは目印で見つけられないので、人が確かめる
+        return said + "終わったのを確かめてから打ち直す"
     if said:
         print(f"注記: {place.get('branch') or place['path']}: {said}")
     try:

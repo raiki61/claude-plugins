@@ -294,7 +294,7 @@ class Move(MoveWorld, unittest.TestCase):
 
     def test_a_pr_talk_whose_shells_would_not_stop_is_not_replaced(self):
         # 送り直す PR の部署（stop_talk）は、裏の処理が止まらなければ訳を返し、同じ作業場に新しい会話を立てさせない。会話の id は残し、
-        # 打ち直しがもう一度止めに行ける。止まれば（読めないだけなら注記して）続ける
+        # 人が終わったのを確かめてから打ち直せる。止まれば（読めないだけなら注記して）続ける
         for shells, stays in (({"stopped": 0, "left": [4321]}, True), ({"stopped": 1, "left": []}, False), (None, False)):
             with self.subTest(shells=shells):
                 provision.mark(self.place, self.src, {"job": "d", "session": "s-dept", "account": "a1"}, self.g)
