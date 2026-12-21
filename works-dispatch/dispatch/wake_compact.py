@@ -3,7 +3,7 @@
 - 判断: compact を打つか（compact_judge・mark_judge。--compact の印のコマンド compacts.py も使う）と、keepalive を送る時刻（keepalive_plan）。
 - 焦点の問い: keepalive の時刻に会話へ焦点を問い（CONSULT_TEXT）、その答えを読む（reply_answer・consult_answer）。
 - 打つ回: 印の在るターンの終わりと compact の後の会話の始まりに check が返す物（compact_turn）。窓に打つのは wake_window.compact_now。
-- ログ: 受信箱のログの compact の行と keepalive の行（compact_log・warm_log）。
+- 記録: 受信箱のログの compact の行と、watch.jsonl の keepalive の行（compact_log・warm_log）。
 
 wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
@@ -52,7 +52,7 @@ def context_of(path, tail=2_000_000):
 RENT = rentx.ask   # 借りるか買うかの部品（rent-or-buy）に聞く口（rentx.ask。試験が差し替える）
 # keepalive の時刻の compact で、会話の skip（今は困る）を受けて延ばす回数の上限。越えたら聞かずに焦点なしで打つ（設計書
 # docs/specs/2026-10-24-rent-or-buy-design.md の 6 の compact の指針 3）。延ばすたびに最悪の費用の倍率が悪くなる（同じ設計書の 2.3）ので、
-# 区切りの悪い時を 2 回まで避けるだけにする。記録（受信箱のログの keepalive の行の compact）で skip の数を見てから詰める
+# 区切りの悪い時を 2 回まで避けるだけにする。記録（keepalive の行〔watch.jsonl〕の compact）で skip の数を見てから詰める
 DEFER_LIMIT = 2
 # compact の焦点を問う文（keepalive の文の代わりに送る。設計書の 6 の compact の指針 2。英語なのは keepalive の文と同じく書く分を減らすため）。
 # 仕事の終わり際の会話は skip: end と答え、延期の数に数えずにその待ちでは問い直さない（計画 works-dispatch/docs/specs/
@@ -169,7 +169,7 @@ def consult_answer(got, payload, attrs, ttl_of=roleshape.cache_ttl_of, line_of=f
     会話の最後の答えを読んで部品に 2 回目の判断を聞く。打つなら compact の印（company.compact・company.compact-focus）を付けて、
     印を足した属性を返す。打たないなら延ばした回数を 1 足し、attrs をそのまま返す。問うていない・そのターンが問いで始まっていない（間に人の文などが入った）なら何もしない。
     終わり際の skip（skip: end。ending）は延ばした回数に数えず、控えの ending を立てて、その待ちでは問い直さない（Warm._compact。
-    次の、待ち受けの送った文で始まっていないターンの終わりに warm_for が下ろす）。ログの keepalive の行の reply に、答えの種類
+    次の、待ち受けの送った文で始まっていないターンの終わりに warm_for が下ろす）。keepalive の行（watch.jsonl）の reply に、答えの種類
     （reply_kind か unreadable・interrupted）を書く（計画の 6 の足す 7）。"""
     inbox, place, session = got["inbox"], got["place"], got["session"]
     mine = wakestate.compact_state(inbox, place, session)
@@ -273,13 +273,13 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
 
 
 def warm_log(got, attrs, tasks, now=time.time, **extra):
-    """受信箱のログに keepalive の行を残す（送った・上限で止めた・送らなかった。to が無いので知らせとしては読まれない）。"""
+    """受信箱の watch.jsonl（待ち受けの動きの記録。inboxio.log が種類で分ける）に keepalive の行を残す（送った・上限で止めた・送らなかった。to が無いので知らせとしては読まれない）。"""
     row = {"kind": "keepalive", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.get("ask"),
            "tasks": tasks, **extra}
     try:
         deliver.log(got["inbox"], row)
     except OSError as e:
-        filex.warn(f"注記: keepalive をログに書けない（{e}）")   # 書けなくても送る・止める（控えの本数で上限は効く）
+        filex.warn(f"注記: keepalive の行を書けない（{e}）")   # 書けなくても送る・止める（控えの本数で上限は効く）
 
 
 def keepalive_plan(payload, conf, spent, now=time.time):

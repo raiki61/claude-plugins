@@ -15,7 +15,7 @@ import filex
 import gitx
 
 KEPT_TMP = ("company", "kept-tmp")   # 共通の .git の下の、消した部署の会話の一時の置き場の写し
-# 写しの片付け: 写すたびと、--clean --apply・--tree のたび（sweep_kept）に、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（誰も消さず、
+# 写しの片付け: 写すたびと、--clean --apply のたびと、--tree が期限を過ぎた物を見つけたとき（どちらも sweep_kept）に、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（誰も消さず、
 # 3 日で claude-plugins に 223MB、my_notes に 132MB 溜まった。2026-10-19）。写しは消した部署の一時のファイルを後で拾うための物で、要るかは
 # 数日で分かる。2026-11-28 に my_notes で 3 日で 126 件・1.2 GB になり、VM の / が満杯になった（タスク 96620c）ので、14 日・1 GiB から縮めた
 KEPT_DAYS = 7

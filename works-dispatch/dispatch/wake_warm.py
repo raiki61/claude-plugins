@@ -52,7 +52,7 @@ def work_of(got, attrs):
 
 
 def work_unwanted(got, attrs):
-    """keepalive を送らない場所の属性なら、その訳（ログの keepalive の skipped の行の detail）。送ってよければ None。送るのは、
+    """keepalive を送らない場所の属性なら、その訳（keepalive の skipped の行〔watch.jsonl〕の detail）。送ってよければ None。送るのは、
     区切り（--rest・--compact）・終わり（--done）・起動し直し（--move --if-changed）の印が無く、仕事が終わっていない（work_of が
     空でない）ときだけ（タスク番号の設計の 3.4）。"""
     why = warm_marked(attrs)
@@ -76,7 +76,7 @@ class Warm:
     compact が真（部品が答えるか強制の線 line が分かる）なら、送る時刻に先に compact の判断を聞き（設計書
     docs/specs/2026-10-24-rent-or-buy-design.md の 6 の compact の指針。_compact）、打つなら keepalive は送らない。ended が真で強制の線が
     分かるなら、最初の周（ターンの終わり）に、文脈が強制の線に着いたかだけを 1 度見る（_turn_end。ターンの終わりには問わない）。送るたびと、止めた時と、鳴った時に work_unwanted の訳が出てやめた時と、
-    時計が誤りで止まった時に、ログに keepalive の行を残す。送ったら控えに印を付ける（wakestate.waiting_kept。keepalive のターンで --tree の
+    時計が誤りで止まった時に、keepalive の行を残す。送ったら控えに印を付ける（wakestate.waiting_kept。keepalive のターンで --tree の
     長い待ちの時計を戻さない）。"""
 
     def __init__(self, got, payload, conf, tasks, now=time.time, attrs_of=placeattrs.read, plan=None, compact=False, fixed=None,
@@ -88,7 +88,7 @@ class Warm:
         self.plan, self.compact, self.fixed = plan, compact, fixed   # fixed は plan が無い訳（ログの行に添える）
         self.ended = ended and line is not None   # ターンの終わりの強制の線の判断（_turn_end）をまだしていない
         self.line = line   # 強制の線（トークン。forced_line。分からなければ None）
-        self.compact_note = None   # compact を打たなかった訳（部品の reason か聞けなかった訳。ログの keepalive の行に添える）
+        self.compact_note = None   # compact を打たなかった訳（部品の reason か聞けなかった訳。keepalive の行に添える）
         self.failed = False   # この待ちで compact を打てなかった（ターンの終わりに打てなかったら、同じ周の送る時刻に打ち直さない）
         self.compact_with = compact_with or compact_now
         self.path = chat_talk.transcript(payload)
@@ -297,7 +297,7 @@ def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.r
     あればじゃなくて。ずっとのほうがいいんじゃないの」。my_notes のタスク 144229 と足し af82b2。司令塔は部署へタスクを出して結果報告を待ちながら
     ターンを終えるので、裏の処理はたいてい無い）。タスクを受けていない窓口も、出したタスクの返事を待つ間は送る。待つ物（tasks。控えの鍵）は、
     動いている裏の処理の id（数しか分からなければ "count:<数>"）と work_of の並びで、替われば送った本数を数え直す。
-    送らないときは、訳をログに keepalive の skipped の行で 1 行残す。残すのは次のターンの終わりだけ
+    送らないときは、訳を watch.jsonl に keepalive の skipped の行で 1 行残す。残すのは次のターンの終わりだけ
     （ほかは keepalive に関わらない。全部に書くとログが埋まる）:
     - rent-or-buy の効く場所で、裏の処理か、閉じていない受けたタスク・出したタスク・保留のタスクが在る（印か会話の記録の場所で送らない）か、
       裏の処理が在って仕事が終わった

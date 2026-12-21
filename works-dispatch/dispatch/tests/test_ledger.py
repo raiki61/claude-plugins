@@ -223,7 +223,7 @@ class Log(unittest.TestCase):
         self.assertEqual([r["at"] for r in inboxio.records(self.inbox, kinds=("deliver", "settled"))], [1, 2])
 
     def test_the_watcher_file_is_set_aside_at_its_limit_and_keeps_one_older_generation(self):
-        with mock.patch.object(inboxio, "WATCH_LIMIT", 60):   # 1 行 32 バイトなので 2 行で超える
+        with mock.patch.object(inboxio, "WATCH_LIMIT", 60):   # 1 行 30 バイト余りなので 2 行で超える
             for n in range(7):
                 inboxio.log(self.inbox, {"kind": "keepalive", "at": n})
         older = filex.read_jsonl(os.path.join(self.inbox, ledger.WATCH_LOG + ".1")).rows
