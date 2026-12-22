@@ -281,7 +281,7 @@ def red_finding(wf, runs, decided, runner, root):
                 f"緑で終わるかを見る")
     else:   # 回し直しで済む赤（上の idle）には、直す commit の手を添えない
         span += (f"。候補の commit を入れた部署がまだ結果報告していなければ（dispatch.py --todo で見る）、その部署が直すか、原因でないと言い切って結果報告する"
-                 f"（docs/adr/0080-deliver-after-main-ci-green.md）ので、重ねて戻さずにそれを待つ。直しが main に入れば閉じ、直しの無いまま結果報告が済めば点検が直す。直す commit のメッセージに run の番号 {last['databaseId']} を書く（ほかの機械の clone の見張りも、直し済みとみて"
+                 f"（docs/adr/0080-deliver-after-main-ci-green.md）ので、重ねて戻さずにターンを終え、その部署からの --note の知らせで再開する。直した知らせなら閉じ、原因でないという知らせなら点検が直す。直す commit のメッセージに run の番号 {last['databaseId']} を書く（ほかの機械の clone の見張りも、直し済みとみて"
                  f"知らせ直さない）")
     # 続いた赤の run（新しい順で最初の緑の手前まで）。直しの commit はこのどれかの番号を書く
     streak = [x["databaseId"] for x in itertools.takewhile(lambda x: x["conclusion"] in RED, decided)]
