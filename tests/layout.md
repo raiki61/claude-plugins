@@ -32,6 +32,7 @@
   - `plugin-validate.py`: 配る形の検査。
   - `land-check.py`: `run.sh` のうち変わった入力に当たる検査を回し、赤を `land-known-red.txt` と照合する。今の `--land` のゲートは回さない（上の `tests/run.sh` の項）。
   - `ci-watch.py`: main の CI の赤を点検に届ける。
+  - `ci-wait.py`: 部署が main に入れた後、結果報告の前に打つ。自分の commit を含む、最初に決着した main の run を待ち、緑か赤かと次の手を出す（[docs/adr/0080-deliver-after-main-ci-green.md](../docs/adr/0080-deliver-after-main-ci-green.md)）。
 
 ## 新しいファイルの置き場の決まり
 

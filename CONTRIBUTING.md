@@ -40,7 +40,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 - 手順書に自作の導入コマンドと `-R` 無しの `gh` が戻っていないか。
 - 配布物に、固有の技術名と、このリポジトリの検証のツールの名前（下の宣言のセクションが名指しする物）が混ざっていないか。
 
-このリポジトリの部署（works-dispatch がタスクごとに立てる AI の会話）は、上の試験を手元で回さず、main に入った後の CI に任せる（ルートの CLAUDE.md の「試験」と docs/adr/0077-tests-run-only-in-ci.md）。手で clone して直す人は、上のコードブロックを回してよい。
+このリポジトリの部署（works-dispatch がタスクごとに立てる AI の会話）は、上の試験を手元で回さず、main に入った後の CI に任せ、その緑を見てから結果報告する（ルートの CLAUDE.md の「試験」と「判断の線」、docs/adr/0077-tests-run-only-in-ci.md と docs/adr/0080-deliver-after-main-ci-green.md）。手で clone して直す人は、上のコードブロックを回してよい。
 
 件数はここに書き写さない（腐るので、走らせた出力を見てほしい）。CI が Linux / Windows で、上のコードブロックの 3 行と同じものを回す（macOS は 2026-10-16 に外した。runner が動き出さず出荷が止まったため）。
 

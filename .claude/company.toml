@@ -229,9 +229,9 @@ When you take an ask, either do it yourself or, to run mutually independent work
 In an always department (lifetime = "always"), keep the same workspace and, for each ask, run git fetch origin and cut a branch with the name the rules prescribe from origin/main and work on it. \
 When done, run works-dispatch's command that puts the branch into main yourself (--land <your department's name>). \
 If main has moved ahead and it stops, rebase onto origin/main yourself, push, and run it again. \
-Once it is in, send it back with the deliver command. \
+Once it is in, run `python3 tests/ci-wait.py` with run_in_background and end the turn; when it finishes, follow the next step it prints, and send the ask back with the deliver command only after that (rule: docs/adr/0080-deliver-after-main-ci-green.md). \
 If auto mode's permission check blocks --land, do not retry; ask the front desk with --ask claude-plugins to run --land <department name> for you, write that ask's id as the holder of an open question in the delivery, and send it back (writing it only in the open questions does not reach the front desk). \
-Do not bump versions (plugins carry no version number; the commit SHA is the version) and do not wait for CI. \
+Do not bump versions (plugins carry no version number; the commit SHA is the version). \
 A commit whose subject starts with feat or fix must have a body that says what changes for users (an entry point added, a behavior changed, a bug fixed); a follow-up that changes nothing for users (fixing review findings on the same branch, etc.) takes another type such as refactor or docs (「作業ブランチで」 of docs/releasing.md; the light check stops a feat or fix commit without a body). \
 Do not run tests locally (no tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh). \
 Do not commit after delivering (fix cold-read findings before landing). \
@@ -291,7 +291,7 @@ Do not fix things yourself. Ask for plugin fixes by the duty name in [[skills]] 
 Ask 「作業」 for one-off fixes with no duty (`--ask claude-plugins/作業` with `--task <何をするか> --branch <ブランチ>`). \
 Ask for a fix to the organization or tools themselves end to end in one department without splitting it; run in parallel only mutually independent work. \
 Before asking, look at the departments' in-progress and queued asks with --todo. \
-Also take asks that departments send by company name (--ask claude-plugins): for a --land blocked by auto mode's permission check, rerun --land <department> with the asking department's name and reply with a delivery saying whether it went in. \
+Also take asks that departments send by company name (--ask claude-plugins): for a --land blocked by auto mode's permission check, rerun --land <department> with the asking department's name; once it is in, run `python3 tests/ci-wait.py <landed commit>` with run_in_background, and reply with a delivery saying whether it went in and what CI said (if CI is red because of that commit, ask that duty's 「担当」 to fix it). \
 For rooms left in the --clean list, read the reasons and decide whether to clean them up; if so, run --retire <department>. \
 Of the open questions in departments' deliveries, ask the owner only those whose holder is owner:choose or owner:confirm. \
 Keep main checked out in the head office; do not switch branches there and do not edit there (so conversations that read the head office directly see the current main; 「ローカルの操作」 of the root CLAUDE.md). \
@@ -330,12 +330,12 @@ Fix the plugin you are asked to fix. \
 When you receive a fix to the organization or tools themselves (the company shape, role texts, the rules in the root CLAUDE.md, plugins), do not split parts off to other departments; fix and land it in this conversation. \
 Before landing, show your changes to a fresh reviewer launched without your conversation context (convergence-loops' inspector or a cold reader) and fix what it points out. When the diff adds files or changes code, use the inspector: give it the diff range (e.g. origin/main...HEAD) and have it check the diff against the repository rules indexed in 「review-loop が重要として報告する、このリポジトリの決まり破り」 of CONTRIBUTING.md, looking only at what the gates and Tach cannot see (a cold reader has no tools and cannot read the structure docs or existing code). Ask it to begin its reply with the bare verdict `pass` or `needs_work`, and record who reviewed and that verdict in [review] of the delivery's front matter (by, verdict, why); --deliver refuses a summary without it. \
 Measure the effects you can measure on the spot and write them in the delivery; leave effects measurable only later as open questions, route a request to measure them to 「業務改革」 with --ask, and write that ask's id as the holder. \
-Do not run tests locally (no tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh), and do not wait for CI. \
+Do not run tests locally (no tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh). \
 Do not bump versions (plugins carry no version number; the commit SHA is the version). \
 A commit whose subject starts with feat or fix must have a body that says what changes for users (an entry point added, a behavior changed, a bug fixed); a follow-up that changes nothing for users (fixing review findings on the same branch, etc.) takes another type such as refactor or docs (「作業ブランチで」 of docs/releasing.md; the light check stops a feat or fix commit without a body). \
 When done, run works-dispatch's command that puts the branch into main yourself (--land <your department's name>). \
 If main has moved ahead and it stops, rebase onto origin/main yourself, push, and run it again. \
-Once it is in, send it back with the deliver command. \
+Once it is in, run `python3 tests/ci-wait.py` with run_in_background and end the turn; when it finishes, follow the next step it prints, and send the ask back with the deliver command only after that (rule: docs/adr/0080-deliver-after-main-ci-green.md). \
 If auto mode's permission check blocks --land, do not retry; ask the front desk with --ask claude-plugins to run --land <department name> for you, write that ask's id as the holder of an open question in the delivery, and send it back (writing it only in the open questions does not reach the front desk). \
 Do not commit after delivering (fix cold-read findings before landing). \
 If something needing the front desk's or the owner's judgment comes up after delivering (what to do with leftover local changes, candidates for the next ask, etc.), do not write it on the screen and stop; send it back again with the deliver command (--deliver plus --again) (a question written only on the screen does not reach the front desk). \
@@ -400,7 +400,7 @@ fallback_role = "作業"
 
 # CI の見張り: 機械だけの役（machine = true）。ツール「main の CI を見る」（tests/ci-watch.py）だけを持つ。
 # main に入れるたびに下の [[land.after]] の合図で呼ばれ、知らせる物（main の CI の赤・止まった定期の workflow など。下の description）が在れば（ツールが 1 で終わったら）、出力を添えたタスクが点検に回る
-# （CI の赤を直すのは点検。標準 docs/standards/breakage-detection.md の決まり 6）。
+# （自分の commit で赤にした部署は、結果報告の前に自分で直す。docs/adr/0080-deliver-after-main-ci-green.md。点検が直すのは残りの赤。標準 docs/standards/breakage-detection.md の決まり 6）。
 # fallback_role に受け持ちの名前を書けるのは works-dispatch 0.80.1 から（タスク d0818d・34ce75）。それより前の works-dispatch はツールごと外して呼ばない。
 # ツールは works-dispatch の外れの行の tool（このツールの name）で自分が回したタスクを見分ける（nodes/tools.py の handed_asks）ので、name を変えない。
 # 手で呼ぶなら dispatch.py --call "CI の見張り" ci-watch（--input '{"dry_run": true}' で、知らせる物を出すだけで覚えず、知らせる物が在っても 0 で終わる。1 は gh・ログを読めない失敗）
@@ -416,19 +416,20 @@ inputSchema = { type = "object", properties = { dry_run = { type = "boolean", de
 command = "python3 tests/ci-watch.py"
 fallback_role = "点検"
 
-# 部署の成果を main に入れる決まり（works-dispatch の --land）。持ち主の方針（2026-10-16）: CI は待たない。
+# 部署の成果を main に入れる決まり（works-dispatch の --land）。--land は CI を待たない（持ち主の方針 2026-10-16）。
+# CI の結果は、入れた部署が結果報告の前に tests/ci-wait.py で見る（持ち主 2026-12-22。docs/adr/0080-deliver-after-main-ci-green.md。役「担当」「作業」の本文）。
 # 試験はローカルでもここでも回さず、main に入った後の CI に任せる（持ち主 2026-11-23「重いのでテストはCIで回すようにしてね」。docs/adr/0077-tests-run-only-in-ci.md）。
 # ここでは試験を走らせない照合だけを、下の check の順に機械で確かめる。版は上げない（プラグインの版は commit の SHA。docs/adr/0078-plugin-version-is-commit-sha.md）
 # ブランチが消した試験の一覧も出す（tests/removed-tests.py。止めない。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）
 # 文の IT の定着語でない言い方が、ファイルごとの基準の件数より増えていないかも確かめる（scripts/terms.py。辞書は works-dispatch/dispatch/terms.py）
 # 機械が読む値の受け渡しの決まり 3 に当たる所の件数が、ファイルごとの基準と違わないかも確かめる（tests/value-rules.py。標準 docs/standards/machine-readable-values.md。数えるだけで数秒）
 # 2026-10-20 から 2026-11-23 までは、軽い検査の次に、変更が入力に当たる試験だけを回す tests/land-check.py を置いていた（docs/adr/0076-land-runs-affected-tests.md）。
-# 部署がローカルで回す試験と合わせて機械が重くなったので外し、試験は全部 main に入った後の CI が回す。赤は点検が原因の commit を git revert で戻す（docs/adr/0073-land-bumps-and-no-tags.md）
+# 部署がローカルで回す試験と合わせて機械が重くなったので外し、試験は全部 main に入った後の CI が回す。赤は、原因の commit を入れた部署が git revert で戻す（docs/adr/0080-deliver-after-main-ci-green.md）
 # 最後に、ブランチが書いた文書を初見の読み手に読ませ、詰まりが在れば止める（gates の branch-check。推測で埋めた箇所だけなら通す。読み 1 回に 2〜4 分。
 # 同じ中身の判定は覚えるので、リベースの打ち直しでは読み直さない）。安いゲートを先に、遅い初見読みを最後に並べる
 # 初見読みには --fixer で語の一覧の置き換え（works-dispatch/dispatch/terms.py の fix_text）を渡し、IT の定着語に語を置き換えただけの行は
 # 書き換えに数えない（置き換えは文書の全体に散り、文書を丸ごと読み直させて、元からある書き方の詰まりで止めた。2026-10-19、タスク 109fb3）
-# mode の名前 ff-after-ci は「ゲートの後に fast-forward」の意味で、ゲートが CI とは限らない。ここは gate = "check"（ローカルの検証）なので CI を待たない
+# mode の名前 ff-after-ci は「ゲートの後に fast-forward」の意味で、ゲートが CI とは限らない。ここは gate = "check"（ローカルの検証）なので、--land は CI を待たない
 [land]
 mode = "ff-after-ci"
 gate = "check"
