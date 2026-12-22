@@ -19,7 +19,7 @@ convergence-loops/
 ├── agents/                      ループが起動する役（judge・inspector・cold-reader など）の定義
 ├── scripts/                     手順書が打つスクリプト（検証器・照合・測り）と、その部品
 ├── templates/                   記録の雛形（検証器が通す見本。手順書が「この形で書け」と指す）
-└── docs/                        直す人・変える人向けの文書（この文書と customize.md）
+└── docs/                        直す人・変える人向けの文書（この文書・customize.md・ループの図と説明の loops.md・構造を変えるときに守る規律の loop-rules.md）
 ```
 
 ## scripts/ のファイルと依存の向き
