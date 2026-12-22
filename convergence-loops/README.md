@@ -176,7 +176,7 @@ Convergence means, for **2 consecutive rounds**, zero blockers, green CI, and ne
 
 How this plugin is laid out (what each folder and each file in `scripts/` is responsible for, which module may import which, and where to put a new file) is in `docs/structure.md` (Japanese). Diagrams of the three loops are in `docs/loops.md`, and the rules to keep when changing their structure are in `docs/loop-rules.md` (both Japanese).
 
-Do not remove a loop because it looks unused: a usage count taken on one machine does not show the other people who installed this plugin and run it. On 2026-12-22 the owner decided to keep all three loops for that reason.
+Do not remove a loop because it looks unused: a usage count taken on one machine cannot show whether other people who installed this plugin run it. On 2026-12-22 the owner decided to keep all three loops for that reason.
 
 ## License
 
