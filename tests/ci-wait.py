@@ -11,6 +11,7 @@
 run 1 つを待つ物、gh run list --commit は commit ちょうどの run だけを出す物で、替えられた先を追わないので、ここで選ぶ。
 落ちた job がどれも、step を 1 つも走らせずに取り消された run（GitHub がランナーを割り当てられなかった回）は、commit を試していないので決着に
 数えず、後の run を待つ。後の run が無ければ、回し直す手を出して終わる。
+その run が赤でも、後の決着した run（その commit を含む）が緑なら、main はもう直っているので緑として終わり、commit が戻されていないかを見るよう書く。
 赤なら、落ちた試験を、1 つ前の決着した run でも落ちていた物と、この run で新しく落ちた物に分けて出す。
 
 run と job とログの読み方は tests/ci-watch.py の物を使う。利用制限と通信の失敗は、次の見直しで読み直す。
@@ -61,22 +62,30 @@ def landed(name, runner):
     return sha, None
 
 
+def untried(run, runner):
+    """落ちた job がどれも、ランナーを割り当てられずに終わった run か（commit を試していないので、決着に数えない）。"""
+    return run["conclusion"] in watch.RED and watch.unstarted_count(watch.bad_jobs(run["databaseId"], runner)) > 0
+
+
 def look(sha, runner):
     """今の main の run を 1 回読む。{run: 最初に決着した run（無ければ None）, idle: ランナーを割り当てられなかった run（無ければ None）,
-    before: sha を含む run より前の、一番新しい決着した run（無ければ None）, going: sha を含む run がまだ途中か待ちか}。"""
+    healed: run が赤のとき、その後に緑で決着した一番新しい run（最新の決着した run が緑でなければ None）,
+    older: sha を含まない決着した run の並び（新しい順）, going: sha を含む run がまだ途中か待ちか}。"""
     runs = sorted(watch.runs_of(WORKFLOW, runner), key=lambda r: watch.when(r["createdAt"]))   # 古い順
     ours = [r for r in runs if contains(sha, r["headSha"], runner)]
     settled = [r for r in runs if r["status"] == "completed" and r["conclusion"] in watch.RED + watch.GREEN]
-    older = [r for r in settled if r not in ours]
-    got = {"run": None, "idle": None, "before": older[-1] if older else None, "going": any(r["status"] != "completed" for r in ours)}
+    got = {"run": None, "idle": None, "healed": None, "older": [r for r in reversed(settled) if r not in ours],
+           "going": any(r["status"] != "completed" for r in ours)}
     for r in settled:
         if r not in ours:
             continue
-        if r["conclusion"] in watch.RED and watch.unstarted_count(watch.bad_jobs(r["databaseId"], runner)):
+        if untried(r, runner):
             got["idle"] = r
             continue
         got["run"] = r
         break
+    if got["run"] and got["run"]["conclusion"] in watch.RED and settled[-1]["conclusion"] in watch.GREEN:
+        got["healed"] = settled[-1]
     return got
 
 
@@ -92,7 +101,7 @@ def names_of(run, runner):
 
 def red_lines(sha, got, runner):
     """赤のときに出す行。"""
-    run, before = got["run"], got["before"]
+    run, before = got["run"], next((r for r in got["older"] if not untried(r, runner)), None)
     now, old = names_of(run, runner), names_of(before, runner)
     lines = [f"main の CI が赤: run {run['databaseId']} {run['url']}（commit {sha[:8]} を含む、最初に決着した run）"]
     if now is None or old is None:
@@ -105,11 +114,12 @@ def red_lines(sha, got, runner):
                      f"git log {before['headSha'][:8]}..{run['headSha'][:8]}")
     return lines + [
         "次の手（docs/adr/0080-deliver-after-main-ci-green.md の決定 3）:",
-        "- 自分の commit が原因か、原因でないと言い切れない: 自分で直す。最初の手は自分の commit の git revert。commit のメッセージに run の番号 "
+        "- 自分の commit が原因か、原因でないと言い切れないか、この部署が点検: 自分で直す。最初の手は原因の commit の git revert。commit のメッセージに run の番号 "
         f"{run['databaseId']} を書いて --land で入れ、このコマンドを打ち直す",
         "- 自分の commit が原因でないと言い切れる: dispatch.py --call \"CI の見張り\" ci-watch を打って点検に渡す。知らせ済みと出たら、開いている"
         "タスクを --todo で引く。結果報告の決め手に run の URL と言い切れる訳を、[[open]] の holder に点検のタスク番号を書いて、結果報告する。"
-        "直し済みと出たら、出た commit を引数にしてこのコマンドを打ち直す"]
+        "直し済みと出たら、出た commit を引数にしてこのコマンドを打ち直す。知らせる物は無いとだけ出たら、main はもう緑なので、このコマンドを打ち直す。"
+        "読めなかった・読まなかったと出たら、少し後に --call を打ち直す"]
 
 
 def verdict(sha, got, runner):
@@ -117,6 +127,11 @@ def verdict(sha, got, runner):
     run, idle = got["run"], got["idle"]
     if run and run["conclusion"] in watch.GREEN:
         return 0, [f"main の CI が緑: run {run['databaseId']} {run['url']}（commit {sha[:8]} を含む、最初に決着した run）"]
+    if got["healed"]:
+        green = got["healed"]
+        return 0, [f"main の CI が緑: run {green['databaseId']} {green['url']}（commit {sha[:8]} を含む、最新の決着した run）",
+                   f"- その前に run {run['databaseId']} {run['url']} が赤だった。git log {run['headSha'][:8]}..{green['headSha'][:8]} で、"
+                   "自分の commit が戻されていないかを見る。戻されていれば、直して入れ直すか、戻されたことを結果報告に書く"]
     if run:
         return 1, red_lines(sha, got, runner)
     if idle and not got["going"]:
@@ -140,7 +155,7 @@ def main(argv, runner=watch.run, sleep=time.sleep, clock=time.monotonic):
         except watch.Limited as e:   # 利用制限と通信の失敗は、次の見直しで読み直す
             done, trouble = None, e
         except RuntimeError as e:
-            print(f"GitHub を読めない: {e}")
+            print(f"GitHub を読めない: {e}。緑か赤かは分かっていないので、少し後にこのコマンドを打ち直す")
             return 3
         if done:
             print("\n".join(done[1]))

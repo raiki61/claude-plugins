@@ -422,6 +422,9 @@ expect_output 0 "GREEN_OK" \
 expect_output 0 "RED_OK" \
     "ci-wait: 最初に決着した run が赤なら 1 で終わり、落ちた試験を、1 つ前の決着した run でも落ちていた物と新しい物に分けて出す" \
     "$PY_BIN" "$CIWAIT_CASE" red
+expect_output 0 "HEALED_OK" \
+    "ci-wait: 最初に決着した run が赤でも、最新の決着した run が緑なら 0 で終わり、赤だった run と間の commit の範囲を添える" \
+    "$PY_BIN" "$CIWAIT_CASE" healed
 expect_output 0 "UNSTARTED_OK" \
     "ci-wait: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直す手を出す" \
     "$PY_BIN" "$CIWAIT_CASE" unstarted

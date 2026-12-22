@@ -291,7 +291,7 @@ Do not fix things yourself. Ask for plugin fixes by the duty name in [[skills]] 
 Ask 「作業」 for one-off fixes with no duty (`--ask claude-plugins/作業` with `--task <何をするか> --branch <ブランチ>`). \
 Ask for a fix to the organization or tools themselves end to end in one department without splitting it; run in parallel only mutually independent work. \
 Before asking, look at the departments' in-progress and queued asks with --todo. \
-Also take asks that departments send by company name (--ask claude-plugins): for a --land blocked by auto mode's permission check, rerun --land <department> with the asking department's name; once it is in, run `python3 tests/ci-wait.py <landed commit>` with run_in_background, and reply with a delivery saying whether it went in and what CI said (if CI is red because of that commit, ask that duty's 「担当」 to fix it). \
+Also take asks that departments send by company name (--ask claude-plugins): for a --land blocked by auto mode's permission check, rerun --land <department> with the asking department's name; once it is in, run `python3 tests/ci-wait.py <landed commit>` with run_in_background, and reply with a delivery saying whether it went in and what CI said (if CI is red, unless you can rule out that commit as the cause, ask that duty's 「担当」, or 「作業」 when no duty holds the files, to revert or fix it; if you can rule it out, hand it to 「点検」 as the tool prints). \
 For rooms left in the --clean list, read the reasons and decide whether to clean them up; if so, run --retire <department>. \
 Of the open questions in departments' deliveries, ask the owner only those whose holder is owner:choose or owner:confirm. \
 Keep main checked out in the head office; do not switch branches there and do not edit there (so conversations that read the head office directly see the current main; 「ローカルの操作」 of the root CLAUDE.md). \
@@ -400,7 +400,7 @@ fallback_role = "作業"
 
 # CI の見張り: 機械だけの役（machine = true）。ツール「main の CI を見る」（tests/ci-watch.py）だけを持つ。
 # main に入れるたびに下の [[land.after]] の合図で呼ばれ、知らせる物（main の CI の赤・止まった定期の workflow など。下の description）が在れば（ツールが 1 で終わったら）、出力を添えたタスクが点検に回る
-# （自分の commit で赤にした部署は、結果報告の前に自分で直す。docs/adr/0080-deliver-after-main-ci-green.md。点検が直すのは残りの赤。標準 docs/standards/breakage-detection.md の決まり 6）。
+# （自分の commit で赤にした部署は、結果報告の前に自分で直す。docs/adr/0080-deliver-after-main-ci-green.md。タスクが点検にも回ったら、点検はその部署に確かめてから手を付ける。標準 docs/standards/breakage-detection.md の決まり 6）。
 # fallback_role に受け持ちの名前を書けるのは works-dispatch 0.80.1 から（タスク d0818d・34ce75）。それより前の works-dispatch はツールごと外して呼ばない。
 # ツールは works-dispatch の外れの行の tool（このツールの name）で自分が回したタスクを見分ける（nodes/tools.py の handed_asks）ので、name を変えない。
 # 手で呼ぶなら dispatch.py --call "CI の見張り" ci-watch（--input '{"dry_run": true}' で、知らせる物を出すだけで覚えず、知らせる物が在っても 0 で終わる。1 は gh・ログを読めない失敗）
