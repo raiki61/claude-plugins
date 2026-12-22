@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""tests/ci-wait.py（main に入れた commit の CI の決着を待つツール）を、gh と git を偽物の runner にし、眠りと時計も偽物にして回す。
+
+使い方: python3 tests/ci-wait-case.py <場合>
+- green: 自分の commit を含まない run・取り消された run を飛ばし、途中の間は待ち、最初に決着した run が緑なら 0 で終わる
+- red: 最初に決着した run が赤なら、後の run が緑でも 1 で終わり、落ちた試験を、1 つ前の決着した run でも落ちていた物と新しい物に分ける
+- unstarted: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直す手を出して 1 で終わる
+- giveup: main に入っていない commit と引数の誤りは 2、決着しないまま上限を過ぎた・GitHub を読めないは 3。利用制限と通信の失敗は読み直す
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import pathlib
+import sys
+
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("ci_wait", ROOT / "tests" / "ci-wait.py")
+wait = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wait)
+
+MAIN = "abcdef"   # 偽物の main の commit の並び（古い順。SHA は字を 8 つ並べた物）。x は main に無い commit
+
+
+def r(i, conclusion, sha, status="completed"):
+    return {"databaseId": i, "status": status, "conclusion": conclusion, "event": "push", "headSha": sha * 8,
+            "createdAt": f"2026-12-22T00:{i:02}:00Z", "updatedAt": f"2026-12-22T00:{i:02}:30Z", "url": f"https://example.invalid/runs/{i}"}
+
+
+class Fake:
+    """gh と git の偽物。looks は、見直しごとの gh run list の答え（run の並び〔新しい順〕か、gh を落とす標準エラーの字）で、尽きたら最後の物を
+    返し続ける。failed は run の id ごとの落ちた試験の名前の並び、unstarted は step を走らせずに取り消された job だけの run の id。"""
+
+    def __init__(self, *looks, failed=None, unstarted=()):
+        self.looks, self.failed, self.unstarted, self.slept = list(looks), failed or {}, unstarted, 0
+
+    def git(self, argv):
+        if argv[0] == "rev-parse":
+            return 0, argv[-1][0] * 8 + "\n", ""
+        if argv[0] == "merge-base":
+            old, new = argv[-2][0], "f" if argv[-1] == "origin/main" else argv[-1][0]
+            return (0 if old in MAIN and MAIN.index(old) <= MAIN.index(new) else 1), "", ""
+        return 0, "", ""   # cat-file・fetch
+
+    def __call__(self, argv):
+        if argv[0] == "git":
+            return self.git(argv[3:])
+        if argv[1:3] == ["run", "list"]:
+            got = self.looks.pop(0) if len(self.looks) > 1 else self.looks[0]
+            return (1, "", got) if isinstance(got, str) else (0, json.dumps(got), "")
+        if argv[3] == "--job":
+            return 0, "".join(f"test\trun\t2026-12-22T00:00:00Z   FAIL {n} — x\n" for n in self.failed[int(argv[4])]), ""
+        i = int(argv[3])
+        job = ({"databaseId": i, "name": "test", "conclusion": "cancelled", "steps": []} if i in self.unstarted else
+               {"databaseId": i, "name": "test", "conclusion": "failure", "steps": [{"name": "run", "conclusion": "failure"}]})
+        return 0, json.dumps({"jobs": [job]}), ""
+
+    def sleep(self, seconds):
+        self.slept += seconds
+
+
+def go(fake, *argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = wait.main(list(argv), runner=fake, sleep=fake.sleep, clock=lambda: fake.slept)
+    return code, out.getvalue()
+
+
+def check(cond, msg):
+    if not cond:
+        print(f"NG {msg}")
+        sys.exit(1)
+
+
+def green():
+    before = [r(2, "cancelled", "c"), r(1, "failure", "b")]
+    fake = Fake([r(3, None, "d", "queued"), *before], [r(3, None, "d", "in_progress"), *before], [r(3, "success", "d"), *before])
+    code, out = go(fake, "c")
+    check(code == 0 and "runs/3" in out, f"自分の commit を含む、最初に決着した run の緑で終わらない: {code} {out}")
+    check(fake.slept == 2 * wait.EVERY.total_seconds(), f"決着するまで見直していない: {fake.slept}")
+    print("GREEN_OK")
+
+
+def red():
+    runs = [r(4, "success", "e"), r(3, "failure", "d"), r(2, "cancelled", "c"), r(1, "failure", "b")]
+    code, out = go(Fake(runs, failed={3: ["alpha", "beta"], 1: ["alpha"]}), "c")
+    check(code == 1 and "runs/3" in out and "runs/4" not in out, f"最初に決着した run の赤で終わらない: {code} {out}")
+    fresh, kept = [next(x for x in out.splitlines() if x.endswith(f": {name}")) for name in ("beta", "alpha")]
+    check(out.index(fresh) < out.index(kept), f"落ちた試験を、新しい物と前から落ちていた物に分けない: {out}")
+    check(f"git log {'b' * 8}..{'d' * 8}" in out, f"1 つ前の決着した run からの commit の範囲が無い: {out}")
+    print("RED_OK")
+
+
+def unstarted():
+    lost = r(3, "failure", "c")
+    code, out = go(Fake([r(4, None, "d", "queued"), lost], [r(4, "success", "d"), lost], unstarted=(3,)), "c")
+    check(code == 0 and "runs/4" in out, f"ランナーを割り当てられなかった run の後の run を待たない: {code} {out}")
+    code, out = go(Fake([lost], unstarted=(3,)), "c")
+    check(code == 1 and "gh run rerun 3 --failed" in out, f"後の run が無いのに、回し直す手を出さない: {code} {out}")
+    print("UNSTARTED_OK")
+
+
+def giveup():
+    done = [r(3, "success", "c")]
+    for argv in (["x"], ["--help"], ["c", "d"]):
+        code, out = go(Fake(done), *argv)
+        check(code == 2, f"{argv} を 2 で止めない: {code} {out}")
+    fake = Fake([r(3, None, "c", "queued")])
+    code, out = go(fake, "c")
+    check(code == 3 and fake.slept >= wait.LIMIT.total_seconds(), f"決着しないまま上限を過ぎても 3 で終わらない: {code} {fake.slept} {out}")
+    code, out = go(Fake("HTTP 502"), "c")
+    check(code == 3, f"GitHub を読めないのに 3 で終わらない: {code} {out}")
+    code, out = go(Fake("API rate limit exceeded", "dial tcp: i/o timeout", done), "c")
+    check(code == 0, f"利用制限と通信の失敗の後に読み直さない: {code} {out}")
+    print("GIVEUP_OK")
+
+
+if __name__ == "__main__":
+    {"green": green, "red": red, "unstarted": unstarted, "giveup": giveup}[sys.argv[1]]()

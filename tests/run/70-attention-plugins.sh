@@ -413,6 +413,22 @@ expect_output 0 "TITLE_OK" \
     "ci-watch: works-dispatch がタスクに付ける題の形が、ツールが自分のタスクを見分ける形のまま" \
     "$PY_BIN" "$CIW_CASE" title
 
+# ---- tests/ci-wait.py: 部署が main に入れた後、結果報告の前に main の CI の決着を待つツール（docs/adr/0080-deliver-after-main-ci-green.md） ----
+# gh と git は偽物の runner で回す。本物の GitHub には触らない
+CIWAIT_CASE="$ROOT/tests/ci-wait-case.py"
+expect_output 0 "GREEN_OK" \
+    "ci-wait: 自分の commit を含まない run と取り消された run を飛ばし、最初に決着した run が緑になるまで待って 0 で終わる" \
+    "$PY_BIN" "$CIWAIT_CASE" green
+expect_output 0 "RED_OK" \
+    "ci-wait: 最初に決着した run が赤なら 1 で終わり、落ちた試験を、1 つ前の決着した run でも落ちていた物と新しい物に分けて出す" \
+    "$PY_BIN" "$CIWAIT_CASE" red
+expect_output 0 "UNSTARTED_OK" \
+    "ci-wait: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直す手を出す" \
+    "$PY_BIN" "$CIWAIT_CASE" unstarted
+expect_output 0 "GIVEUP_OK" \
+    "ci-wait: main に入っていない commit と引数の誤りは 2、上限を過ぎた・GitHub を読めないは 3 で終わり、利用制限と通信の失敗は読み直す" \
+    "$PY_BIN" "$CIWAIT_CASE" giveup
+
 if [ -n "$LEAK_HAD_TMPDIR" ]; then export TMPDIR="$LEAK_OLD_TMPDIR"; else unset TMPDIR; fi
 expect_output 0 "TMP_CLEAN_OK" \
     "一時の場所の残り: ci-watch の場合を回し終えた TMPDIR に、試験が一時の場所を残さない" \

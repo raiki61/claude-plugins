@@ -33,7 +33,10 @@
   - 1 対より多く走らせたいときは、走らせる前に、何を確かめたいか・回数・見込みの額（`--max-budget-usd` × 回数）を添えて `my_notes/司令塔`（持ち主への中継とタスクの振り分けをする my_notes の部署）に `--ask` で問い、結果報告の `[[open]]` の `holder` にそのタスク番号を書く。
   - 止め所はタスクの文に書き（例: 最初に読むファイルと最初に打つコマンドを書いたら止まる）、`--max-budget-usd` を、ふつうの実行では当たらない額で上限に付ける（`--max-turns` は額を止めない）。上限で止まった回は走らせ直さず、要るときだけ `--resume` で続ける（docs/standards/skill-authoring.md の決まり 8）。
   - アカウントは決め打ちせず、起動の直前に、使用率のキャッシュ（`~/.cache/claude-limits/<アカウント>.json`）の `five_hour` と `seven_day` の `used_percentage` の大きい方（`five_hour` が null なら `seven_day` だけ）が一番小さいアカウントで起動する。キャッシュの無いアカウントは選ばない。
-- タグは作らない。出荷は main への push で終わり、CI は待たない。main に入った後の CI の赤は点検（CI とルートの tests/ の受け持ちの部署）が直し、最初の手は原因の commit を git revert で戻すこと（docs/adr/0073-land-bumps-and-no-tags.md）。経緯 7。
+- タグは作らない。出荷は main への push で終わる（docs/adr/0073-land-bumps-and-no-tags.md）。`--land` は CI を待たないが、入れた部署は、main の CI の緑を見てから結果報告する（docs/adr/0080-deliver-after-main-ci-green.md）。経緯 7。
+  - `--land` で入った後に `python3 tests/ci-wait.py` を裏のコマンド（Bash の run_in_background）で打ってターンを終え、終わりの知らせで再開する。見るのは、自分の commit を含む main の run のうち、最初に決着した物。
+  - 赤で、自分の commit が原因か、原因でないと言い切れないなら、入れた部署が自分で直す。最初の手は自分の commit を git revert で戻すこと。
+  - 赤で、自分の commit が原因でないと言い切れるなら、点検（CI とルートの tests/ の受け持ちの部署）に渡し、そのタスク番号を結果報告の `[[open]]` の `holder` に書いて結果報告する。緑に戻るのは待たない。
 
 ## プラグインを作る・直す
 
@@ -44,7 +47,7 @@
 
 ## 試験
 
-- 試験はローカルで回さず、main に入った後の CI に任せる。作業場でも `--land` のゲートでも、`bash tests/run.sh`・pytest・unittest・模擬実行のスクリプト（simulate.py など）・変異テスト（mutmut など）は打たず、サブエージェントにも回させない（docs/adr/0077-tests-run-only-in-ci.md）。経緯 9。
+- 試験はローカルで回さず、main に入った後の CI に任せる（結果の見方は「判断の線」の `tests/ci-wait.py`）。作業場でも `--land` のゲートでも、`bash tests/run.sh`・pytest・unittest・模擬実行のスクリプト（simulate.py など）・変異テスト（mutmut など）は打たず、サブエージェントにも回させない（docs/adr/0077-tests-run-only-in-ci.md）。経緯 9。
 - ローカルで回してよいのは、試験を走らせない数十秒の検査だけ: `bash scripts/light-check.sh`（何を回すかは同じファイル）と `python3 works-dispatch/dispatch/terms.py --fix <ファイル>`。
 - 試験の件数の定数は持たない。試験を消した・説明を書き換えたブランチは、結果報告の前に `python3 tests/removed-tests.py` を打ち、出た一覧を要約の決め手に書いて見直し役（inspector か初見の読み手）にも見せる（止めない。意図どおりかを人と見直し役が見る）。経緯 10。
 

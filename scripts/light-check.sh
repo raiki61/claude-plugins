@@ -10,7 +10,7 @@
 # 緑で、作業ツリーに変更が無ければ、その tree の印を共通の git の場所（light-check-ok/<tree>）に残す。フックは同じ tree の印を見たら
 # 回し直さない（--land はゲートで回した後に同じ commit を push するので、二度回さない）。
 # 止めない道: --no-verify の push と GitHub の画面での変更。サーバの側（GitHub の ruleset の必須の status check）で止めると、
-# --land も main へ入れる前に CI を待つことになり、「main の CI は待たない」決め（持ち主 2026-10-16。ルートの CLAUDE.md の「判断の線」）とぶつかる。
+# --land も main へ入れる前に CI を待つことになり、「--land は CI を待たない」決め（持ち主 2026-10-16。ルートの CLAUDE.md の「判断の線」）とぶつかる。
 # 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と Tach のほかの 8 つを回し〔works-dispatch の決まりのチェックは
 # その試験 test_rules の中で〕、actionlint と Tach とコードの汚れの照合は test.yml の段が回す）が見つける。
 # core.hooksPath がどの設定（clone・global など）にも無ければ、この clone に .githooks を書く（clone ごとの入れ忘れを、--land のゲートで塞ぐ。worktree は設定を共有する）。
