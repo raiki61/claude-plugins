@@ -47,7 +47,7 @@
 | 番号 | 題 | 状態 | 日付 |
 |---|---|---|---|
 | [0001](0001-record-decisions-as-adr.md) | 決定を ADR として docs/adr/ に残す | 採用（一部） | 2026-09-26 |
-| [0012](0012-heavy-processes-on-human-request.md) | 重い工程は人の指示のときだけ起動し、言葉の「工程に回して」では起動できる形を残す | 採用（一部） | 2026-09-25 |
+| [0012](0012-heavy-processes-on-human-request.md) | 重い工程は人の指示のときだけ起動し（AI は自分の判断で起動しない）、人が言葉で「工程に回して」と頼んだときは AI が起動できる形を残す | 採用（一部） | 2026-09-25 |
 | [0014](0014-commands-from-repo-declaration.md) | 指示書に特定のリポジトリのツール名を書かず、コマンドは対象リポジトリの宣言が持つ | 採用（一部） | 2026-09-25 |
 | [0025](0025-maintainability-as-axis.md) | 作りの判断の軸は保守性（行数はその代理の 1 つ） | 採用 | 2026-09-25 |
 | [0040](0040-distribution-and-language.md) | 依存が要るときは即席の導入（uv 優先・無ければ pipx）にし、言語は Python のまま | 採用 | 2026-09-25 |
@@ -56,8 +56,8 @@
 | [0044](0044-keep-ubuntu-shellcheck-stage.md) | ubuntu だけで回す独立の shellcheck の段は残す | 採用 | 2026-09-26 |
 | [0051](0051-stopped-research-record.md) | 止めた research の記録は空のフィールドを理由つきで受け、走っている run への finalize は記録を書き換えずに失敗で返す | 採用（一部） | 2026-09-26 |
 | [0053](0053-keep-liveness-aspect.md) | REVIEW.md の観点「待ちの生存」は今のまま残す | 採用 | 2026-09-26 |
-| [0057](0057-prose-review-loop-unchanged.md) | 散文版（/review-loop）に先行例と数える問いを持ち込まない | 採用（一部） | 2026-09-26 |
-| [0067](0067-test-migration-layer2-and-removal-conditions.md) | テストの移し替えの中身: 層 2（筋書きをデータで書くテストの層）の筋書きの形・通しに残す 10 本・台本を消す条件 | 採用（一部） | 2026-09-27 |
+| [0057](0057-prose-review-loop-unchanged.md) | 散文版（/review-loop）に先行例（世の中の解き方の調べ）と数える問い（同じ型の欠陥が何か所在るかを数える欄）を持ち込まない | 採用（一部） | 2026-09-26 |
+| [0067](0067-test-migration-layer2-and-removal-conditions.md) | テストの移し替えの中身: 層 2（筋書きをデータで書くテストの層）の筋書きの形・通し（全体を通して走らせる試験）に残す 10 本・台本（移す前の形の試験のスクリプト）を消す条件 | 採用（一部） | 2026-09-27 |
 | [0073](0073-land-bumps-and-no-tags.md) | 版は --land（部署のブランチを main に入れる works-dispatch のコマンド）が上げて手元のゲートで main に入れ、tag は作らず、CI は入った後に回す | 採用（一部） | 2026-10-16 |
 | [0076](0076-land-runs-affected-tests.md) | --land の検査は、変更が入力に当たるテストだけを回し、全部のテストは main に入った後の CI が回す | 採用（一部） | 2026-10-20 |
 | [0077](0077-tests-run-only-in-ci.md) | 試験は、部署の作業場でも --land のゲートでも回さず、main に入った後の CI だけが回す（試験を走らせない軽い検査 `scripts/light-check.sh` と初見読みだけ手元に残す。赤は 0073 の git revert で戻す。0076 の決定 1〜4 と、0071・0073・0074 の「手元で試験を回す」記述を置き換える。`tests/land-check.py` はゲートから外すがファイルは残す） | 採用（一部） | 2026-11-23 |
