@@ -3,7 +3,9 @@
 
 使い方: python3 tests/ci-wait-case.py <場合>
 - green: 自分の commit を含まない run・取り消された run を飛ばし、途中の間は待ち、最初に決着した run が緑なら 0 で終わる
-- red: 最初に決着した run が赤なら、後の run が緑でも 1 で終わり、落ちた試験を、1 つ前の決着した run でも落ちていた物と新しい物に分ける
+- red: 最初に決着した run が赤なら、後の run が途中でも 1 で終わり、落ちた試験を、1 つ前の決着した run でも落ちていた物と新しい物に分ける。
+  ランナーを割り当てられなかった run は、1 つ前の決着した run に数えない
+- healed: 最初に決着した run が赤でも、最新の決着した run が緑なら 0 で終わり、赤だった run と、間の commit の範囲を添える
 - unstarted: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直す手を出して 1 で終わる
 - giveup: main に入っていない commit と引数の誤りは 2、決着しないまま上限を過ぎた・GitHub を読めないは 3。利用制限と通信の失敗は読み直す
 """
@@ -87,13 +89,20 @@ def green():
 
 
 def red():
-    runs = [r(4, "success", "e"), r(3, "failure", "d"), r(2, "cancelled", "c"), r(1, "failure", "b")]
-    code, out = go(Fake(runs, failed={3: ["alpha", "beta"], 1: ["alpha"]}), "c")
-    check(code == 1 and "runs/3" in out and "runs/4" not in out, f"最初に決着した run の赤で終わらない: {code} {out}")
+    runs = [r(5, None, "e", "queued"), r(4, "failure", "d"), r(3, "cancelled", "c"), r(2, "failure", "b"), r(1, "failure", "a")]
+    code, out = go(Fake(runs, failed={4: ["alpha", "beta"], 1: ["alpha"]}, unstarted=(2,)), "c")
+    check(code == 1 and "runs/4" in out, f"最初に決着した run の赤で終わらない: {code} {out}")
     fresh, kept = [next(x for x in out.splitlines() if x.endswith(f": {name}")) for name in ("beta", "alpha")]
     check(out.index(fresh) < out.index(kept), f"落ちた試験を、新しい物と前から落ちていた物に分けない: {out}")
-    check(f"git log {'b' * 8}..{'d' * 8}" in out, f"1 つ前の決着した run からの commit の範囲が無い: {out}")
+    check(f"git log {'a' * 8}..{'d' * 8}" in out, f"1 つ前の決着した run からの commit の範囲が無い: {out}")
     print("RED_OK")
+
+
+def healed():
+    code, out = go(Fake([r(4, "success", "e"), r(3, "failure", "d")], failed={3: ["alpha"]}), "c")
+    check(code == 0 and "runs/4" in out and "runs/3" in out, f"赤の後に緑に戻った main を緑で終わらない: {code} {out}")
+    check(f"git log {'d' * 8}..{'e' * 8}" in out, f"赤から緑までの commit の範囲が無い: {out}")
+    print("HEALED_OK")
 
 
 def unstarted():
@@ -121,4 +130,4 @@ def giveup():
 
 
 if __name__ == "__main__":
-    {"green": green, "red": red, "unstarted": unstarted, "giveup": giveup}[sys.argv[1]]()
+    {"green": green, "red": red, "healed": healed, "unstarted": unstarted, "giveup": giveup}[sys.argv[1]]()

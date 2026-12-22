@@ -56,7 +56,7 @@
    - ログ・控え・残した一時フォルダ・台帳のように足し続ける物は、上限（大きさか年齢）を決めて片付けるか、片付ける担当を決める。上限を超えたら `--tree` に出す。
 6. **CI の結果は、直す担当に届ける。**
    - main へ入れた部署は、自分の commit を含む run の決着を見てから結果報告する（`tests/ci-wait.py`。[ADR 0080](../adr/0080-deliver-after-main-ci-green.md)）。自分の commit で赤にしたら、その部署が直す。
-   - 残りの main の CI の赤は、点検の受信箱に届ける（決まり 1）。GitHub のメールは push した人に行くだけなので、届いたとは数えない（[GitHub の Notifications for workflow runs](https://docs.github.com/en/actions/monitoring-and-troubleshooting-workflows/notifications-for-workflow-runs)）。
+   - main の CI の赤は、点検の受信箱にも届ける（決まり 1）。GitHub のメールは push した人に行くだけなので、届いたとは数えない（[GitHub の Notifications for workflow runs](https://docs.github.com/en/actions/monitoring-and-troubleshooting-workflows/notifications-for-workflow-runs)）。
    - 定期の workflow は決まり 2 の年齢で見る。GitHub は、動きの無いリポジトリの定期の workflow を 60 日で止める（[Events that trigger workflows の schedule](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows)「scheduled workflows are automatically disabled when no repository activity has occurred in 60 days」）。
    - `continue-on-error: true` で job を緑に見せるときは、まとめの job が赤を拾う作りにする。
    - 文書が「回す」と書いた workflow が 1 回も回っていなければ知らせる。
