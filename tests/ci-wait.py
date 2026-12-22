@@ -119,7 +119,7 @@ def red_lines(sha, got, runner):
         "- この部署が点検で、ほかの部署の commit が原因: 入れた部署がまだ結果報告していなければ（--todo で見る）、ターンを終え、その部署からの --note の知らせ（直した commit か、原因でないと言い切れる訳）で再開する。"
         "済んでいれば自分で直す",
         "- 自分の commit が原因でないと言い切れる: dispatch.py --call \"CI の見張り\" ci-watch を打って点検に渡す。知らせ済みと出たら、開いている"
-        "タスクを --todo で引き、無ければ --ask claude-plugins/点検 に run の URL を添えて頼む。開いていたタスクには、原因でないと言い切れる訳を --note <そのタスク番号> で足す（待っている点検がそれで直し始める）。結果報告の決め手に run の URL と言い切れる訳を、[[open]] の holder に点検のタスク番号を書いて、結果報告する。"
+        "タスクを --todo で引き、無ければ --ask claude-plugins/点検 に run の URL を添えて頼む。開いていたタスクにも新しく渡したタスクにも、原因でないと言い切れる訳を --note <そのタスク番号> で必ず足す（点検はそれを待って直し始める）。結果報告の決め手に run の URL と言い切れる訳を、[[open]] の holder に点検のタスク番号を書いて、結果報告する。"
         "直し済みと出たら、出た commit を引数にしてこのコマンドを打ち直す。知らせる物は無いとだけ出たら、main はもう緑なので、このコマンドを打ち直す。"
         "読めなかった・読まなかった・途中の run の決着を待つと出たら、少し後に --call を打ち直す"]
 
@@ -133,7 +133,7 @@ def verdict(sha, got, runner):
         green = got["healed"]
         return 0, [f"main の CI が緑: run {green['databaseId']} {green['url']}（commit {sha[:8]} を含む、最新の決着した run）",
                    f"- その前に run {run['databaseId']} {run['url']} が赤だった。git log {run['headSha'][:8]}..{green['headSha'][:8]} で、"
-                   "自分の commit が戻されていないかを見る。戻されていれば、直して入れ直すか、戻されたことを結果報告に書く"]
+                   "自分の commit が戻されていないかを見る。戻されていれば、直して入れ直すか、戻されたことを結果報告に書く。同じ赤のタスクが点検に開いていれば（--todo で見る）、緑に戻ったと --note <そのタスク番号> で知らせる"]
     if run:
         return 1, red_lines(sha, got, runner)
     if idle and not got["going"]:
