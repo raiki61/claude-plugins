@@ -178,17 +178,20 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual(sorted(k for k in cleaned if k.endswith("_above_100k_tokens")), ["cache_read_input_token_cost_above_100k_tokens"])
 
     def test_latest_is_skipped_when_stale(self):
+        # 日付は同梱の写しの取得日から数える（写しは値段の直しのたびに新しい日付で取り直すので、決め打ちの日付は写しより古くなって落ちる）
         d = pathlib.Path(self.tmp.name)
-        fresh = {"fetched": "2026-10-24", "commit": "x", "models": {"claude-opus-5-5": {
+        taken = datetime.date.fromisoformat(json.loads((PLUGIN / "prompt_cache" / "snapshot.json").read_text(encoding="utf-8"))["fetched"])
+        after = lambda days: calendar.timegm((taken + datetime.timedelta(days=days)).timetuple())
+        fresh = {"fetched": taken.isoformat(), "commit": "x", "models": {"claude-opus-5-5": {
             "input_cost_per_token": 4e-6, "cache_creation_input_token_cost": 5e-6, "cache_creation_input_token_cost_above_1hr": 8e-6,
             "cache_read_input_token_cost": 1e-7, "output_cost_per_token": 2e-5}}}
-        now = calendar.timegm((2026, 10, 25, 0, 0, 0))
         (d / "latest.json").write_text(json.dumps(fresh), encoding="utf-8")
-        got = prices.lookup("claude-opus-5-5", env=self.env, now=now)
-        self.assertEqual((got.source, got.info().get("latest_skipped")), ("latest", None))
-        for fetched, when in (("2026-10-01", now), ("2026-10-24", calendar.timegm((2026, 11, 5, 0, 0, 0)))):
-            (d / "latest.json").write_text(json.dumps({**fresh, "fetched": fetched}), encoding="utf-8")
-            got = prices.lookup("claude-opus-5-5", env=self.env, now=when)
+        for days in (1, prices.LATEST_MAX_AGE_DAYS):
+            got = prices.lookup("claude-opus-5-5", env=self.env, now=after(days))
+            self.assertEqual((got.source, got.info().get("latest_skipped")), ("latest", None))
+        for fetched, days in ((taken - datetime.timedelta(days=1), 1), (taken, prices.LATEST_MAX_AGE_DAYS + 1)):   # 写しより古い・今から古い
+            (d / "latest.json").write_text(json.dumps({**fresh, "fetched": fetched.isoformat()}), encoding="utf-8")
+            got = prices.lookup("claude-opus-5-5", env=self.env, now=after(days))
             self.assertEqual((got.source, got.info()["latest_skipped"]), ("snapshot", "stale"))
 
     def test_refresh_latest_survives_any_failure(self):
