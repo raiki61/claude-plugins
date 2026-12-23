@@ -47,7 +47,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `dispatch.py` — コマンドの入口。引数の表（`_parser`）と `main`、`--queue-run` の入口を持つ。自分の番の PR ごとに作業場を用意する流れは `catchups.py`、引数の確かめと入口への振り分けは `routing.py` が持つ。
 - `orders.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
-- `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文での印の外し・今の版への替わりを持つ。
+- `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文でターンが始まったときに、印（回答待ち・区切り・終わりの `--wait`・`--rest`・`--compact`・`--done`）を外すこと・今の版への替わりを持つ。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
 - `limit_hook.py` — StopFailure のフック。部署（畳む部署はタスクを受けている間だけ。PR の部署はいつも）と窓口の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
 - `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
@@ -140,7 +140,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `windows.py` — 会話の窓（その会話を映すペイン）の決め方。
 - `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。始める前の確かめ（`Ports.preflight`）も持つ。herdr の設定を読む注記は `termsettings.py` に分けた。
-- `termsettings.py` — herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所・作業場の行の `$kind` の抜け・消えたタブバーの入口・タブバーの使用率の行のずれ（無いアカウントと短い打ち切り）を注記にする（`plugin_notes`・`tab_bar_notes`・`setting_notes`・`spaces_show_kind`）。`--check` と `--tree` が出す。口の束の組み立てと始める前の確かめは持たない。`wiring.py` から分けた。
+- `termsettings.py` — herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所・作業場の行の `$kind` の抜け・herdr の設定が指すのに無いタブバーの起動用ファイル・herdr のタブバーに貼った使用率の行と dispatch の設定のアカウントとのずれ（dispatch の設定のアカウントの行がタブバーに無い・タブバーの行の `timeout_seconds` が今の版の雛形より短いか書かれていない）を注記にする（`plugin_notes`・`tab_bar_notes`・`setting_notes`・`spaces_show_kind`）。`--check` と `--tree` が出す。口の束の組み立てと始める前の確かめは持たない。`wiring.py` から分けた。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。部署の会話の id を決める唯一の決まり（`talk_id`。属性 → 打った会話 → 属性の短い id → 会話の一覧の部署の場所の順に、渡された材料だけを見る）も持ち、`endings.py`（`--done`）・`retire.py`・`convos.py`（`revive`）が読む。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
 - `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。ターンの途中と終わりのフックが働いてよいかの決まり（`placeattrs.own_talk`。フックの `session_id` が `company.session` と同じか、`company.session` が未記入なら真。[internals.md](internals.md) の決まり A）も持つ。
