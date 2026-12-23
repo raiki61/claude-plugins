@@ -129,7 +129,7 @@ def advance_branch(source, branch, sha, runner=gitcore.default_runner):
     return "updated" if p.returncode == 0 else "dirty"
 
 
-def add_detached(source, path, sha, runner=gitcore.default_runner, lock=None, paths=()):
+def add_detached(source, path, sha, runner=gitcore.default_runner, lock=None):
     """ブランチに乗らない一時の worktree を path に sha で作る（取り込みの束を重ねる場所・機械のツールを走らせる場所）。
     lock を渡せば、作ると同時にその訳で鍵を掛ける（git worktree add --lock --reason。後から lock を打つのと違い、鍵の無い間が無い。
     2026-10-18 に git 2.50 で、作っている途中〔post-checkout のフックの中〕から訳の鍵が在るのを見た）。
@@ -137,24 +137,9 @@ def add_detached(source, path, sha, runner=gitcore.default_runner, lock=None, pa
     写すので、source が部署（代表の clone の本社など）なら部署の属性 company.* も載り、一時の場所が同じ名前の部署に見える
     （2026-10-17 に my_notes で --call の間、段取りへの --ask が「名前が 2 つ以上ある」で止まった）。作ったらすぐ消す。git は中身を
     出す前に写すので、出し終えるまでは消せない。その間は部署の一覧と --land の部署探しの側が写しを数えない（tree.copied_from。2026-10-18、タスク番号 596ed5）。
-    extensions.worktreeConfig が入っていなければ config --worktree は共通の設定を指すので、そのときは触らない（写しも起きない）。
-    paths（ルートからのフォルダの並び）を渡せば、ルートのファイルとそのフォルダだけを出す（git sparse-checkout の cone。ほかのファイルは
-    index と commit には在り、場所の中で git sparse-checkout disable を打てば出る）。"""
-    gitcore.must(["git", "-C", source, "worktree", "add", "--quiet", "--detach", *(["--no-checkout"] if paths else []),
-                  *(["--lock", "--reason", lock] if lock else []), path, sha], runner)
-    _drop_copied_company(source, path, runner)
-    if not paths:
-        return
-    try:
-        gitcore.must(["git", "-C", path, "sparse-checkout", "set", "--cone", *paths], runner)
-        gitcore.must(["git", "-C", path, "checkout", "--quiet", "--detach", sha], runner)
-    except gitcore.GitError:
-        runner(["git", "-C", source, "worktree", "remove", "--force", "--force", path])   # 中身の揃わない場所を残さない
-        raise
-
-
-def _drop_copied_company(source, path, runner):
-    """git が元の worktree から写した部署の属性を、作った worktree（path）から消す（add_detached の説明）。"""
+    extensions.worktreeConfig が入っていなければ config --worktree は共通の設定を指すので、そのときは触らない（写しも起きない）。"""
+    gitcore.must(["git", "-C", source, "worktree", "add", "--quiet", "--detach", *(["--lock", "--reason", lock] if lock else []), path, sha],
+          runner)
     if (gitcore.run_git(path, ["config", "--local", "--type=bool", "--get", "extensions.worktreeConfig"], runner) or "") != "true":
         return
     p = runner(["git", "-C", path, "config", "--worktree", "--remove-section", "company"])
@@ -184,8 +169,7 @@ def save_changes(cwd, message, runner=gitcore.default_runner):
     """cwd の未コミットの変更と git に足していないファイル（.gitignore に当たる物は除く）を、HEAD を親にした commit にして、その id を返す。
     ブランチも HEAD も動かさない（git commit-tree。commit のフックも走らない）。cwd の index は書き換わるので、消す前の場所に使う。
     git stash push -u と違い、ほかの worktree と共有の stash の並びに積まない。書く口。"""
-    # --sparse: フォルダを絞った場所（add_detached の paths）で、絞った外に書いた物も残す。出していないだけのファイルは、消した物にならない
-    gitcore.must(["git", "-C", cwd, "add", "--all", "--sparse"], runner)
+    gitcore.must(["git", "-C", cwd, "add", "--all"], runner)
     tree = gitcore.must(["git", "-C", cwd, "write-tree"], runner)
     # 作るのは機械なので、作り手の名前は固定する（名前の設定の無い環境でも作れる。人の名前を機械の commit に載せない）
     return gitcore.must(["git", "-c", "user.name=works-dispatch", "-c", "user.email=works-dispatch@localhost", "-C", cwd, "commit-tree", tree,

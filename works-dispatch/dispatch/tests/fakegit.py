@@ -198,7 +198,7 @@ class FakeGit:
     def rev(self, cwd, ref):
         return self._resolve(cwd, ref)
 
-    def tree_bytes(self, cwd, ref="HEAD", paths=()):
+    def tree_bytes(self, cwd, ref="HEAD"):
         sha = self._resolve(cwd, ref)
         return sum(len(str(v).encode("utf-8")) for v in self.commits[sha]["files"].values()) if sha else None
 
@@ -494,7 +494,7 @@ class FakeGit:
     def add_path(self, cwd, path):
         pass
 
-    def add_detached(self, source, path, sha, lock=None, paths=()):
+    def add_detached(self, source, path, sha, lock=None):
         """ブランチに乗らない一時の worktree。commit の中身を本物のファイルとして出す（ツールの台本を走らせる場所）。"""
         path = os.path.realpath(path)
         sha = self._resolve(source, sha)
@@ -504,8 +504,7 @@ class FakeGit:
         if lock is not None:
             self.locks[path] = lock
         os.makedirs(path, exist_ok=True)
-        materialize(path, {f: v for f, v in self.commits[sha]["files"].items()
-                           if not paths or "/" not in f or any(f.startswith(p + "/") for p in paths)})
+        materialize(path, self.commits[sha]["files"])
         if self.worktree_config and self.attrs.get(self.source):   # 本物と同じく元の clone の属性を写す（add_worktree と同じ）
             self.attrs[path] = dict(self.attrs[self.source])
 

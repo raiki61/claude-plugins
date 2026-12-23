@@ -101,16 +101,6 @@ class Fields(unittest.TestCase):
                 fields = got["problems"][0].rpartition(": ")[2].split(", ")
                 self.assertEqual([f.split("（")[0] for f in fields], want)   # 注記は外れた鍵の名前を並べる
 
-    def test_the_folders_of_a_tool_are_read_and_must_be_plain_folders_in_the_repository(self):
-        text = '[[roles]]\nname = "r"\n[[roles.tools]]\nname = "t"\ninputSchema = {{ type = "object" }}\ncommand = "true"\n{}\n'
-        for line, want in (("", []), ('paths = ["tools", "reference/_provenance", ".claude"]', ["tools", "reference/_provenance", ".claude"])):
-            got = roleload.load("/c.toml", text.format(line))
-            self.assertEqual((got["problems"], got["roles"]["r"]["tools"][0]["paths"]), ([], want))
-        for bad in ("[]", '"tools"', '["/tools"]', '["../x"]', '["a/../b"]', '["tools/"]', '["--stdin"]', '["a*"]', "[1]"):
-            with self.subTest(bad=bad):
-                got = roleload.load("/c.toml", text.format(f"paths = {bad}"))
-                self.assertEqual((got["roles"]["r"]["tools"], len(got["problems"])), ([], 1))
-
     def test_input_is_checked_only_for_shape(self):
         schema = {"type": "object", "required": ["n"], "properties": {"n": {"type": "integer"}, "s": {"type": ["string", "null"]}},
                   "additionalProperties": False}
