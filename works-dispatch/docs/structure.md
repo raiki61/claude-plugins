@@ -55,7 +55,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `reviewlaunch_hook.py` — Bash のツールを使う前のフック（`* workflow run *` のときだけ起動）。役の在る場所で、arsenal の deep-review・review-docs の起動を、持ち主への問いが閉じていない・メインブランチを取り込んでいない・同じ変更に前の実行が在る、のどれかに当たれば止め、訳と直し方を出す（訳を 1 行書いた環境変数を付ければ通す）。
 - `shellread.py` — ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語の並びに分ける部品（`selfreview_hook.py`・`reviewlaunch_hook.py` が読む）。
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
-- `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。
+- `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。表示（show）は、起動した物が落ちても代わりの字を出し、訳を控えに残す。
 - `mcp_stdio.py` — MCP の stdio のサーバー（`dispatch.py --mcp`）。
 
 ### 流れ（入口から分けた、コマンドごとの回）
@@ -140,7 +140,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `windows.py` — 会話の窓（その会話を映すペイン）の決め方。
 - `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。始める前の確かめ（`Ports.preflight`）も持つ。herdr の設定を読む注記は `termsettings.py` に分けた。
-- `termsettings.py` — herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所・作業場の行の `$kind` の抜け・消えたタブバーの入口を注記にする（`plugin_notes`・`setting_notes`・`spaces_show_kind`）。`--check` と `--tree` が出す。口の束の組み立てと始める前の確かめは持たない。`wiring.py` から分けた。
+- `termsettings.py` — herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所・作業場の行の `$kind` の抜け・消えたタブバーの入口・タブバーの使用率の行のずれ（無いアカウントと短い打ち切り）を注記にする（`plugin_notes`・`tab_bar_notes`・`setting_notes`・`spaces_show_kind`）。`--check` と `--tree` が出す。口の束の組み立てと始める前の確かめは持たない。`wiring.py` から分けた。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。部署の会話の id を決める唯一の決まり（`talk_id`。属性 → 打った会話 → 属性の短い id → 会話の一覧の部署の場所の順に、渡された材料だけを見る）も持ち、`endings.py`（`--done`）・`retire.py`・`convos.py`（`revive`）が読む。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
 - `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。ターンの途中と終わりのフックが働いてよいかの決まり（`placeattrs.own_talk`。フックの `session_id` が `company.session` と同じか、`company.session` が未記入なら真。[internals.md](internals.md) の決まり A）も持つ。

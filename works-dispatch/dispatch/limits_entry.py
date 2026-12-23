@@ -10,7 +10,8 @@
 works-dispatch の入った場所（installPath）を読み、在って .orphaned_at の付いていない場所の dispatch/limits.py を、同じ引数で
 起動する（user の scope を先にする。rbenv・asdf の shim と同じ形）。
 表示（show）は、見つからない・limits.py が落ちたときも、「<アカウント> 表示できない」を出して 0 で終わる。herdr は失敗か空の出力の行を
-消すので、0 以外で終わるとアカウントが黙って抜けて見える（https://herdr.dev/docs/configuration/ ）。訳は標準エラーに出す。
+消すので、0 以外で終わるとアカウントが黙って抜けて見える（https://herdr.dev/docs/configuration/ ）。訳は標準エラーに出し、
+写しの隣の show-failed-<アカウント>.json（SHOW_FAILED。--check と --tree が読む）に残す。出せたら消す。
 
 タブバーから呼ぶ道なので 3.9 の文法で書き、プラグインのほかのファイルを import しない（写した先で動く）。
 """
@@ -20,9 +21,11 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 PLUGIN = "works-dispatch@"
 ORPHANED = ".orphaned_at"
+SHOW_FAILED = "show-failed-{}.json"   # 表示できなかった {at, reason}（取り直しの失敗の控え probe-failed-* と同じ形）
 
 
 def config_dirs(snapshot, env=os.environ):
@@ -83,25 +86,51 @@ def main(argv, env=os.environ):
     snapshot = argv[argv.index("--accounts") + 1] if "--accounts" in argv[:-1] else None
     try:
         script = target(snapshot, env) if snapshot else None
-    except (OSError, ValueError, AttributeError) as e:
+    except (OSError, ValueError, AttributeError, TypeError) as e:
         script, why = None, f"アカウントの写し {snapshot} が読めない（{e}）"
     else:
         why = "--accounts が無い" if not snapshot else "入っている works-dispatch の limits.py が見つからない"
-    if not script:
-        print(f"works-dispatch: {why}（limits.py herdr-config を打ち直す）", file=sys.stderr)
+    why = "" if script else f"{why}（limits.py herdr-config を打ち直す）"
     if "show" in argv[:-1]:
-        return _show(script, argv)
-    return subprocess.call([sys.executable, script] + argv) if script else 1
-
-
-def _show(script, argv):
-    """表示の 1 行を必ず出して 0 で終わる。script（無ければ None）が落ちたか何も出さなければ、代わりの字を出す。"""
-    out = ""
+        return _show(script, argv, why, snapshot)
     if script:
-        p = subprocess.run([sys.executable, script] + argv, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
-        out = p.stdout.strip() if p.returncode == 0 else ""
-    print(out or f"{argv[argv.index('show') + 1]} 表示できない")
+        return subprocess.call([sys.executable, script] + argv)
+    print(f"works-dispatch: {why}", file=sys.stderr)
+    return 1
+
+
+def _show(script, argv, why, snapshot):
+    """表示の 1 行を必ず出して 0 で終わる。script（無ければ None。訳は why）が落ちたか何も出さなければ、代わりの字を出して訳を控えに残す。"""
+    name, out = argv[argv.index("show") + 1], ""
+    if script:
+        try:
+            p = subprocess.run([sys.executable, script] + argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+            out = p.stdout.strip() if p.returncode == 0 else ""
+            why = f"{script} が終了の値 {p.returncode} で終わり、表示の行を出さなかった: {p.stderr.strip()[-300:]}"
+        except OSError as e:
+            why = f"{script} を起動できない（{e}）"
+    _remember(snapshot, name, None if out else why)
+    if not out:
+        print(f"works-dispatch: {why}", file=sys.stderr)
+    print(out or f"{name} 表示できない")
     return 0
+
+
+def _remember(snapshot, name, why):
+    """表示できなかった訳 why を控え（SHOW_FAILED）に書く。None なら控えを消す。書けなくても、表示は止めない。"""
+    if not snapshot:
+        return
+    path = pathlib.Path(snapshot).with_name(SHOW_FAILED.format(name))
+    try:
+        if why is None:
+            if path.exists():
+                path.unlink()
+            return
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"at": time.time(), "reason": why}, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as e:
+        print(f"works-dispatch: 表示の失敗の控えを書けない（{e}）", file=sys.stderr)
 
 
 if __name__ == "__main__":

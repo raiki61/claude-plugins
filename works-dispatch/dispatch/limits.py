@@ -44,6 +44,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import filex  # noqa: E402
+import limits_entry  # noqa: E402
 import limits_probe  # noqa: E402
 import limits_store  # noqa: E402
 import limits_tabbar  # noqa: E402
@@ -66,7 +67,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 
 def problems(accounts, limits_dir, now):
-    """使用率の控えの、当てにならない所の注記の並び（取り直しの失敗・古い控え・知らない状態の値）。--tree と --check が出す。"""
+    """使用率の控えの、当てにならない所の注記の並び（取り直しの失敗・タブバーに出せない訳・古い控え・知らない状態の値）。--tree と --check が出す。"""
     out = []
     for a in accounts:
         if not a.limits:
@@ -77,6 +78,9 @@ def problems(accounts, limits_dir, now):
             at = fail.get("at")
             when = time.strftime("%m-%d %H:%M", time.localtime(at)) if _num(at) else "?"
             out.append(f"アカウント {a.name} の使用率の取り直しが失敗している（{when}: {fail.get('reason')}。probe.log に続きがある）")
+        unseen = filex.read_dict(pathlib.Path(limits_dir) / limits_entry.SHOW_FAILED.format(a.name))
+        if unseen:
+            out.append(f"アカウント {a.name} の使用率を herdr のタブバーに出せていない（{unseen.get('reason')}）")
         if stale(snap, now):
             out.append(f"アカウント {a.name} の使用率の控えが {TRUST_HOURS} 時間より古い（使用率が分からない物として選ぶ順の最後に置く）")
         if isinstance(snap, dict) and snap.get("unknown"):

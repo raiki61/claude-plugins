@@ -350,7 +350,7 @@ depends_on = ["filex", "limits_entry", "limits_store"]
 
 [[modules]]
 path = "limits"
-depends_on = ["config", "filex", "limits_probe", "limits_store", "limits_tabbar", "vendor.claude_auth", "vendor.multi_account_lib"]
+depends_on = ["config", "filex", "limits_entry", "limits_probe", "limits_store", "limits_tabbar", "vendor.claude_auth", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "nodes.assign"

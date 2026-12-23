@@ -55,7 +55,8 @@ def herdr_entries(accounts, script, snapshot_path, picker=PICKER):
 
 
 def shown_accounts(entries):
-    """herdr の設定の tab_bar_right の並びのうち、使用率の表示（show）の行の {アカウント: command のほかのフィールド}。"""
+    """herdr の設定の tab_bar_right の並びのうち、使用率の表示（show）の行の {アカウント: 打ち切りの秒の表}。
+    打ち切りのフィールドは、雛形の行の、種類（type）・command・間隔（interval_seconds）のほかの物。"""
     out = {}
     for x in entries if isinstance(entries, list) else ():
         command = x.get("command") if isinstance(x, dict) else None
@@ -64,7 +65,7 @@ def shown_accounts(entries):
         except ValueError:   # 引用符の閉じていない command。使用率の行ではない
             words = []
         if "show" in words[:-1] and any(w.endswith(("/limits-entry.py", "/dispatch/limits.py")) for w in words):
-            out[words[words.index("show") + 1]] = {k: v for k, v in x.items() if k != "command"}
+            out[words[words.index("show") + 1]] = {k: v for k, v in x.items() if k not in ("type", "command", "interval_seconds")}
     return out
 
 
