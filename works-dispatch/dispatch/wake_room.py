@@ -33,7 +33,8 @@ def _free(path):
 
 class Room:
     """周ごとに呼ばれ、EVERY 秒ごとに置き場を測る。知らせるときだけ文を返す（tmproom.judge）。張ってすぐの周にも測る。
-    終わりと起動し直しの印が在る間は知らせない（会話が終わる所で、置き場も一緒に消える）。区切りの印（--rest・--compact）では黙らない
+    終わりと起動し直しの印が在る間は知らせない（会話が終わる所で、置き場も一緒に消える）。compact の印が在る間も知らせない（compact の
+    最中で、その後の会話の始まりの待ち受けが知らせる）。区切りの印（--rest）では黙らない
     （空にできる会話なら、待ち受けは周の前の check で空にして終わっている。ここに来たのは、裏の処理などで空にできずに待つ会話）。
     控えを書けなければ知らせない（知らせた文で始まったターンの終わりに、また同じ文を送り続けないため。訳は待ち受けの出力に残す。
     線を超えたのが、ディスクが満杯になった後に初めて見つかった会話には届かない）。"""
@@ -62,9 +63,8 @@ class Room:
         tell, keep = tmproom.judge(sizes.get(self.tmp, 0), kept, self.now())
         if tell:
             attrs = self.attrs_of(self.got["cwd"])
-            if attrs.get(wakenames.FINISHED) or attrs.get(wakenames.RESTARTING):
+            if any(attrs.get(k) for k in (wakenames.FINISHED, wakenames.RESTARTING, wakenames.COMPACT)):
                 return None
-        if tell:
             wakestate.waiting_kept(self.got["inbox"], self.got["place"])   # このターンで --tree の長い待ちの時計を戻さない（keepalive と同じ）
         if keep != kept:
             filex.replace(self.mark, json.dumps(keep))

@@ -113,8 +113,8 @@ class Swollen(unittest.TestCase):
         self.assertIsNone(room())
         self.assertEqual(room.due, self.clock[0] + 30 * wake_room.SHARE)
 
-    def test_only_a_conversation_about_to_end_is_not_told(self):
-        for mark in (wakenames.FINISHED, wakenames.RESTARTING):
+    def test_only_a_conversation_about_to_end_or_compact_is_not_told(self):
+        for mark in (wakenames.FINISHED, wakenames.RESTARTING, wakenames.COMPACT):
             self.attrs = {"role": "担当", mark: "s1"}
             self.assertIsNone(self.look(3), mark)
         self.attrs = {"role": "担当", wakenames.REST: "s1"}   # 裏の処理が残って空にできずに待つ会話は、まだ使い続けている
