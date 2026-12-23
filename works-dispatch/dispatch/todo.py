@@ -6,7 +6,7 @@
 宛先や打った場所の作業場の会社の物）をたどって全部のログを読み、タスクの木を出す（herdr は読まない。会社が開いていなくても
 ログだけで組む）。タスク番号を渡せば、そのタスクから下だけ（短い 6 桁でもよい。リマインダーの番号なら、そのリマインダーと、それを結果報告の
 未解決の質問の担当者に書いたタスク）。完了したブランチは出さない（--all で出す）。--json は射影を
-JSON で（出したタスクの結果報告の要約のファイルを reports に添える）、--html <ファイル> は 1 枚の HTML のページに書く。
+JSON で（出したタスクの結果報告の要約のファイルを reports に、閉じていない持ち主の問いを owner_questions に添える）、--html <ファイル> は 1 枚の HTML のページに書く。
 --state <状態>（カンマで区切って幾つでも。STATES の名前か画面の字）か --to <宛先>（部署の名前・会社の名前・「会社/名前」）を付けると、
 木にせず、当たったタスクを更新の古い順に平らに並べる（--state を省けば開いている状態〔順番待ち・進行中・回答待ち〕、--all なら全部の状態）。
 どの形でも、注記とリマインダーの後、一覧の前に数え（状態ごとの件数・完了の割合・開いているタスクでいちばん動きの無い物）を出す。数えるのは、タスク番号を渡せばそのタスクと子をたどった下のタスク、--to を付ければ宛先の当たるタスクの、
@@ -139,7 +139,7 @@ def _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, n
     rems = [] if top else reminders(rows, view, now, everything=a.all)
     if a.json:
         jsonio.dump({"schema": ledger.SCHEMA, "inboxes": inboxes, "notes": notes, "forest": forest, "reminders": rems,
-                     "reports": reports(forest, rows),
+                     "reports": reports(forest, rows), "owner_questions": open_questions(rows),
                      "summary": {**counted, "filter": {"states": states, "to": to} if filtering else None}}, None)
         return 0
     out = todoview.lines(forest, when, now if filtering else None)
@@ -160,6 +160,16 @@ def reports(forest, rows):
     files = views.files_of(rows)
     got = {i: [{k: f[k] for k in ("id", "at", "path", "from")} for f in files.get(i, []) if f["kind"] == "deliver"] for i in shown}
     return {i: v for i, v in got.items() if v}
+
+
+def open_questions(rows):
+    """閉じていない持ち主の問いの並び（結果報告の届いた順）。各々 {"id": 「結果報告の番号#番号」（--settle の番号と同じ）, "group": 束の id, "ask", "at",
+    "place": 結果報告を打った場所, "path": 要約のファイル}。同じ問いの写し（of）は、元も写しも 1 件ずつ出し、同じ group を持つ（questions.groups）。
+    木の絞り込み・--all に依らず全部を出す。works-dispatch の外のツールが、ある作業場の問いが閉じているかを見るのに使う（タスク 64b620）。"""
+    got = [(g["id"], m) for g in owner_questions.groups(rows) if g["settled"] is None for m in g["members"]]
+    return [{"id": m["key"], "group": gid, "ask": m["ask"], "at": m["at"],
+             "place": m["row"]["from"].get("place") if isinstance(m["row"].get("from"), dict) else None, "path": m["file"]}
+            for gid, m in sorted(got, key=lambda x: (x[1]["at"] or 0, x[1]["key"]))]
 
 
 def todo(a, ports, cwd):

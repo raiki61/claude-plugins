@@ -418,6 +418,24 @@ class Todo(unittest.TestCase):
         got = json.loads(self.run_todo(todo="bbbbbb", json=True)[1])["summary"]
         self.assertEqual((got["total"], got["counts"]["done"], got["done_ratio"]), (1, 1, 1.0))
 
+    def test_json_lists_the_open_owner_questions_with_their_copies_whatever_the_filter(self):
+        # 外のツールが、作業場の問いが閉じているかを見る口。閉じた問いは出さず、写し（of）は元と同じ group で出す
+        owner = {"holder": "持ち主（価値で選ぶ）"}
+        self.write(self.theirs, [{"id": "q", "kind": "deliver", "ask": B, "at": 6, "status": "sent", "file": "/q.md",
+                                  "from": {"name": "作業", "place": "/w"}, "holders": [owner, owner]},
+                                 {"id": "s", "kind": "settled", "deliver": "q", "n": [1], "at": 8}])
+        self.write(self.mine, [{"id": "up", "kind": "deliver", "ask": A, "at": 7, "status": "sent", "file": "/up.md",
+                                "from": {"name": "調べ", "place": "/v"}, "holders": [{**owner, "of": "q#2"}]}])
+        want = [{"id": "q#2", "group": "q#2", "ask": B, "at": 6, "place": "/w", "path": "/q.md"},
+                {"id": "up#1", "group": "q#2", "ask": A, "at": 7, "place": "/v", "path": "/up.md"}]
+        for kw in ({}, {"all": True}, {"to": "nobody"}, {"todo": "bbbbbb"}):
+            with self.subTest(**kw):
+                got = json.loads(self.run_todo(json=True, **kw)[1])
+                self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
+                self.assertEqual(got["owner_questions"], want)
+        self.write(self.mine, [{"id": "t", "kind": "settled", "deliver": "up", "n": [1], "at": 9}])   # 写しを閉じれば元も閉じる
+        self.assertEqual(json.loads(self.run_todo(json=True)[1])["owner_questions"], [])
+
     def test_filters_by_state_and_destination_into_a_flat_list(self):
         self.ports.now = lambda: 5 + 3600
         def ids(**kw):
