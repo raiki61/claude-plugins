@@ -410,7 +410,7 @@ class Ports:
         return {"free": self.free_bytes([source, str(pathlib.Path.home())]), "checkout": self.git.tree_bytes(source)}
 
     def big_tmps(self, accounts_, listed):
-        """会話の一時の置き場の [(会話の名前か短い id, バイト)]（大きい順）。listed は アカウントの名 → 会話の一覧。"""
+        """会話の一時の置き場の [(会話の名前か短い id, バイト)]（大きい順。止まった会話の物も入り、名前が分からなければ短い id で出る）。listed は アカウントの名 → 会話の一覧。"""
         rows = {}
         for a in accounts_:
             names = {s.get("id"): s.get("name") for s in listed.get(a.name, [])}

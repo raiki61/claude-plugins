@@ -55,7 +55,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py、�
   （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wakestate.waiting_note。--tree が、同じタスクのまま長く動かない
   部署を出す）。
 - UserPromptSubmit（`--resume`。裏で走らせない）: 人の文でターンが始まったら、部署の回答待ちの印（--wait）と区切りの印（--rest）と
-  終わりの印（--done）を外す。待ち受けの送った文（keepalive・compact の焦点の問い・一時の置き場の大きさの知らせ）で始まるターンでは外さない（pinged）。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
+  終わりの印（--done）を外す。待ち受けの送った文（keepalive・compact の焦点の問い・一時の置き場の大きさの知らせ）で始まるターンでは外さない（wake_compact.sent）。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
   そうなると止まる前のフックが回答待ちのタスクを「結果報告していない」と差し戻し続ける。社長室で 3 回続いた）。
 - UserPromptSubmit（`--pause`。async）: 人の文でターンが始まったら、その場所の待ち受けを止める（待ち受けは印の token を書き替えるだけ）。
   窓に打ち込まれた知らせも人の文と同じに数える。席の空いた本社の待ち受け（下）も止める。
@@ -91,7 +91,6 @@ try:
     import roleseat  # noqa: E402
     import filex  # noqa: E402
     import installed  # noqa: E402
-    import rolelaunch  # noqa: E402
     import wake_check  # noqa: E402
     import wake_handoff  # noqa: E402
     import wake_vacant  # noqa: E402
@@ -100,9 +99,8 @@ try:
     import wakenames  # noqa: E402
     import wakestate  # noqa: E402
     from nodes import deliver, provision, role, tree, wake  # noqa: E402
-    import tmproom  # noqa: E402
     import wake_room  # noqa: E402
-    from wake_compact import CONSULT_TEXT  # noqa: E402
+    from wake_compact import sent  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # 待ち受けは裏で走るので、古い Python（tomllib の無い 3.10 以前）でも会話を止めない。知らせは止まる前のフック
     # （orders.py stop）が会話ごとに 1 回出す
@@ -151,12 +149,6 @@ job_of = chat.job_of
 RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
 
 
-def pinged(text):
-    """文が、待ち受けの送る keepalive の文か compact の焦点の問いか一時の置き場の大きさの知らせを含むか（asyncRewake の文は「Stop hook blocking error from
-    command ...: 」などで包まれて届くので、含むかで見る）。"""
-    return any(t in (text or "") for t in (rolelaunch.KEEPALIVE_TEXT, CONSULT_TEXT, tmproom.HEAD))
-
-
 def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
     """人の文でターンが始まった: 部署の会話が --wait で印した回答待ちを外す（答えを受けたので、止まる前のフックがまた結果報告を促す）。
     --rest の区切りの印と --done の終わりの印と --compact の区切りの印も外す（人と話している途中の会話を空にも畳みも compact もしない）。印を外すのは、場所の属性の会話（company.session）が文を
@@ -166,7 +158,7 @@ def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
     どの印も外さない（人の答えでない。外すと keepalive に waiting と返したターンの終わりに、止まる前のフックが回答待ちのタスクの
     結果報告を促す。my_notes の ABCD で 3 回。タスク 5e3da4）。"""
     cwd = payload.get("cwd") or os.getcwd()
-    if pinged(payload.get("prompt")):
+    if sent(payload.get("prompt")):
         return
     attrs = attrs_of(cwd)
     # 待ち受けが打った /compact で始まるターンでは、compact の区切りの印を外さない（外すと compact の後に続きをさせる者が居ない）

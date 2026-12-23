@@ -20,6 +20,7 @@ import gitx
 import rentx
 import roleshape
 import rolelaunch
+import tmproom
 import wakenames
 import wakestate
 from nodes import deliver, provision
@@ -59,6 +60,14 @@ DEFER_LIMIT = 2
 # 2026-10-25-compact-restart-plan.md の 4.2。数えると、終わり際だと答えた会話を延期の上限で縮める）
 CONSULT_TEXT = ("keepalive ping, and a good time to compact. Use no tools. Reply with one line naming what the summary must keep, "
                 "or with skip: and the reason if compacting now would hurt. If your work is about to end, reply skip: end.")
+
+
+def sent(text):
+    """文が、待ち受けの送る文（keepalive・compact の焦点の問い・一時の置き場の大きさの知らせ）のどれかを含むか。人の文で始まったターンと
+    分けるのに使う（asyncRewake の文は「Stop hook blocking error from command ...: 」などで包まれて届くので、含むかで見る）。"""
+    return any(t in (text or "") for t in (rolelaunch.KEEPALIVE_TEXT, CONSULT_TEXT, tmproom.HEAD))
+
+
 END_SKIP = "end"   # 終わり際の skip の訳（CONSULT_TEXT の skip: end）
 # 問いで増える出力のトークン（計画の 4.2 の Q_k ≈ (300 − 5)·p_o。300 は問いの答え、5 は差し替わる keepalive の答え。どちらも 2.1 で
 # 測った数）。額にするのは部品で、単価は写さない（consult_output_tokens）

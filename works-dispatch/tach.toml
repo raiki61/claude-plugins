@@ -217,7 +217,7 @@ depends_on = ["gitx"]
 path = "cleankeep"
 depends_on = ["filex", "gitx"]
 
-# 会話の一時の置き場の大きさを測り、知らせるかと文を決める共有の部品（待ち受けの wake_room・役の本文の role_hook・口の束の wiring が読む）
+# 会話の一時の置き場の大きさを測り、知らせるかと文を決める共有の部品（待ち受けの wake_room・wake_compact、役の本文の role_hook、口の束の wiring が読む）
 [[modules]]
 path = "tmproom"
 depends_on = []
@@ -545,8 +545,8 @@ depends_on = ["cleankeep", "config", "gitx", "health", "nodes.deliver", "nodes.r
 # 段 8
 [[modules]]
 path = "wake_compact"
-depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "ports", "rentx", "rolelaunch", "roleshape", "wake_window", "wakenames",
-    "wakestate"]
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "ports", "rentx", "rolelaunch", "roleshape", "tmproom", "wake_window",
+    "wakenames", "wakestate"]
 
 [[modules]]
 path = "wake_vacant"
@@ -610,7 +610,7 @@ depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake",
 # 待ち受けの、会話の一時の置き場が大きくなりすぎたら本人に知らせる口（wake_hook が wake.watch の idle に渡す）
 [[modules]]
 path = "wake_room"
-depends_on = ["filex", "placeattrs", "ports", "tmproom", "wake_warm", "wakestate"]
+depends_on = ["filex", "placeattrs", "ports", "tmproom", "wakenames", "wakestate"]
 
 [[modules]]
 path = "wake_warm"
@@ -667,7 +667,7 @@ depends_on = ["convos", "deliver_target", "gitx", "inboxio", "installed", "nodes
 [[modules]]
 path = "wake_hook"
 depends_on = ["config", "filex", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake",
-    "placeattrs", "ports", "role_hook", "rolelaunch", "roleseat", "tmproom", "wake_check", "wake_compact", "wake_handoff", "wake_room", "wake_vacant",
+    "placeattrs", "ports", "role_hook", "roleseat", "wake_check", "wake_compact", "wake_handoff", "wake_room", "wake_vacant",
     "wake_warm", "wakemark",
     "wakenames", "wakestate"]
 

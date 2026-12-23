@@ -10,18 +10,21 @@ import shlex
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 from . import DISPATCH, fakegit  # noqa: F401
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import git
 from . import scratch
 import cleankeep
+import config
 import gitx
 import role_hook
 import tmproom
 import wake_hook
 import wake_room
 import wakenames
+import wiring
 from nodes import clean, provision, wake
 
 GIB = 1024 ** 3
@@ -81,9 +84,15 @@ class Swollen(unittest.TestCase):
         self.assertIn("5.0 GB free", said)
         self.assertEqual([bool(self.look(x)) for x in (2, 3.9, 4, 7, 14)], [False, False, True, False, True])
 
-    def test_after_a_cleanup_it_tells_again(self):
-        self.assertTrue(self.look(14))
+    def test_after_a_cleanup_it_tells_again_but_not_at_every_cycle(self):
+        # 大きい版を 1 つずつ取り出しては消す仕事で、版ごとに知らせない。片づけた後にまた膨らんだままなら、間を空けて知らせる
+        self.assertTrue(self.look(3))
+        for gib in (0.1, 3, 0.1, 3):
+            self.clock[0] += wake_room.EVERY
+            self.assertIsNone(self.look(gib))
+        self.assertTrue(self.look(6), "前に知らせた大きさの倍なら、間を待たない")
         self.assertIsNone(self.look(0.1))
+        self.clock[0] += tmproom.QUIET
         self.assertTrue(self.look(2))
 
     def test_it_looks_again_while_the_conversation_waits(self):
@@ -104,10 +113,11 @@ class Swollen(unittest.TestCase):
         self.assertIsNone(room())
         self.assertEqual(room.due, self.clock[0] + 30 * wake_room.SHARE)
 
-    def test_a_conversation_about_to_be_cleared_is_told_later(self):
-        self.attrs = {"role": "担当", wakenames.REST: "1"}
-        self.assertIsNone(self.look(3))
-        self.attrs = {"role": "担当"}
+    def test_only_a_conversation_about_to_end_is_not_told(self):
+        for mark in (wakenames.FINISHED, wakenames.RESTARTING):
+            self.attrs = {"role": "担当", mark: "s1"}
+            self.assertIsNone(self.look(3), mark)
+        self.attrs = {"role": "担当", wakenames.REST: "s1"}   # 裏の処理が残って空にできずに待つ会話は、まだ使い続けている
         self.assertTrue(self.look(3))
 
     def test_it_stays_silent_when_it_cannot_remember_or_measure(self):
@@ -125,12 +135,37 @@ class Swollen(unittest.TestCase):
                                  pause=rounds.append, parent=lambda: 7 if len(rounds) < 4 else 8, idle=self.room())
                 self.assertEqual((got, err.getvalue().startswith(tmproom.HEAD)), (code, code == 2))
 
-    def test_a_turn_started_by_the_notice_is_not_a_human_turn(self):
-        self.assertTrue(wake_hook.pinged("Stop hook blocking error from command: " + self.look(2)))
+    def test_a_turn_started_by_the_notice_keeps_the_waiting_mark(self):
+        # 人の文で始まったターンだけが回答待ちの印を外す。印を外す道に入れば attrs_of が呼ばれる
+        read = []
+        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "Stop hook blocking error from command: " + self.look(2)},
+                                   attrs_of=lambda cwd: read.append(cwd) or {})
+        self.assertEqual(read, [])
+        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "どう？"}, attrs_of=lambda cwd: read.append(cwd) or {})
+        self.assertEqual(read, [self.got["cwd"]])
 
-    def test_only_a_background_conversation_is_watched(self):
-        self.assertIsNone(wake_room.room_for(self.got, {}))
-        self.assertEqual(wake_room.room_for(self.got, {"CLAUDE_JOB_DIR": self.job}).tmp, self.tmp)
+    def test_the_hook_watches_the_area_of_a_background_conversation(self):
+        # 待ち受けの入口が、keepalive も遅れた差し戻しも無い会話（SessionStart）でも、置き場を見る口を渡す
+        pathlib.Path(self.tmp).mkdir()
+        pathlib.Path(self.tmp, "x").write_bytes(b"x" * 100_000)
+        payload = {"hook_event_name": "SessionStart", "cwd": self.got["cwd"]}
+        with mock.patch.object(tmproom, "LINE", 50_000), mock.patch.dict(os.environ, {"CLAUDE_JOB_DIR": self.job}):
+            self.assertTrue(wake_hook._idle_for(self.got, payload, None, io.StringIO())().startswith(tmproom.HEAD))
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_JOB_DIR", None)
+            self.assertIsNone(wake_hook._idle_for(self.got, payload, None, io.StringIO()))   # 裏の会話でない
+
+    def test_the_largest_areas_are_listed_with_the_names_of_their_conversations(self):
+        home = scratch()
+        for job, size in (("aaaa1111", 100_000), ("bbbb2222", 400_000)):
+            place = pathlib.Path(home, "jobs", job, "tmp")
+            place.mkdir(parents=True)
+            (place / "x").write_bytes(b"x" * size)
+        pathlib.Path(home, "jobs", "cccc3333").mkdir()   # 一時の置き場の無い会話
+        rows = wiring.Ports(env={}, login_config_dir=lambda: None).big_tmps([config.Account("p1", "claude-p1", home, None, True), config.Account("none", "c", scratch(), None, True)],
+                                             {"p1": [{"id": "aaaa1111", "name": "調べもの"}]})
+        self.assertEqual([name for name, _ in rows], ["会話 bbbb2222", "調べもの"])
+        self.assertGreaterEqual(rows[0][1], 400_000)
 
     def test_measure_counts_what_is_on_the_disk_and_names_the_folders_to_delete(self):
         for name in ("a", "b"):

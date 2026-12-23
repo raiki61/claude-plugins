@@ -417,8 +417,6 @@ def _base_text(payload, cwd, env, attrs):
         # 控えるのは引き継ぎの一行を付ける前の本文（次の発言の changed は text_for と比べるので、一行込みで控えると
         # 替わっていない役の本文を足し直す）
         remember(payload.get("session_id"), text, env)
-        if dept:
-            note_size(text, cwd, attrs)
     return text, dept
 
 
@@ -454,6 +452,7 @@ def main(stdin=sys.stdin, env=os.environ):
     text, dept = _base_text(payload, cwd, env, attrs)
     text = _append_notes(text, cwd, attrs, (dept, wrote[0], tmp, seat_notes))
     if text and dept:
+        note_size(text, cwd, attrs)   # 上限と比べるのは、後ろに足した行（_append_notes）も入れた、実際に出す文
         text = fit(text)
     if text:
         print(chat.added_context(chat.START, text))
