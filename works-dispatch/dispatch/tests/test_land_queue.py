@@ -38,11 +38,11 @@ def noting_wait(note):
     """landqueue._wait の代わり: 待つ行を出した後に眠るとき、"wait" を note に記録する。"""
     real_wait = landqueue._wait
 
-    def wait(queue, name, gate, say, sleep):
+    def wait(queue, name, gate, say, sleep, *rest):
         def nap(seconds):
             note("wait")   # 待つ行を出した後に眠る
             sleep(seconds)
-        return real_wait(queue, name, gate, say, nap)
+        return real_wait(queue, name, gate, say, nap, *rest)
     return wait
 
 
@@ -136,6 +136,16 @@ class Queue(LandCase):
         self.assertIn("メインブランチへ入れる列", out)
         self.assertNotIn("リベースしたブランチで、ゲートから回し直す", out)   # どちらも「先に進んだ」でやり直さない
         self.assertEqual(os.listdir(os.path.join(self.tmp, "src", ".git", "land-queue")), ["lock"])   # 札は残らない
+
+    def test_two_requests_in_the_same_clock_tick_get_their_own_tickets(self):
+        queue = pathlib.Path(self.tmp, "tick")
+        queue.mkdir()
+        with mock.patch.object(landqueue.time, "time_ns", return_value=1):
+            made = [landqueue._new_ticket(queue) for _ in range(2)]
+        for handle, _ in made:
+            handle.close()
+        self.assertEqual(sorted(p.name for _, p in made), [p.name for _, p in made])   # 名が別で、申し出た順に並ぶ
+        self.assertEqual(len(set(p for _, p in made)), 2)
 
     def test_without_the_queue_the_later_land_does_not_wait(self):
         codes, events, out = self.race(CI_RULES.replace('gate = "release/*"', 'gate = "check"\ncheck = "true"'), "refresh")

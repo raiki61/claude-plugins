@@ -2,7 +2,7 @@
 """機械窓口の流れ（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 5 章）。入口の dispatch.py --call と、--land の合図
 （会社の形の [[land.after]]）と、部署を立てた後の合図（[[task.after]]）から呼ぶ。ツールの中身（入力の確かめ・回すタスクの字）は nodes/tools.py、ツールの定義を読むのは role ノード。
 
---call <会社/役> <ツール>（call）: ツールを origin の既定のブランチの中身（一時の worktree。tools.place）のルートで走らせ、入力の JSON を標準入力に渡す。終了の値 0 なら片づいた（答えを出して
+--call <会社/役> <ツール>（call）: ツールを origin の既定のブランチの中身（一時の worktree。toolplace.place。ツールの paths が在ればそのフォルダだけ。無いツールは同時に走る本数に上限が在り、余りは順番を待つ）のルートで走らせ、入力の JSON を標準入力に渡す。終了の値 0 なら片づいた（答えを出して
 0 で終わる）。0 以外なら外れを受信箱のログに残し、その入力を AI へのタスクに変えて回す（orders.ask と同じ宛て方。回す役の always の部署が
 在ればその順番待ちに積み、無ければ一度きりの部署を自動で立てる）。回したらタスク番号を出して 3 で終わる。ただし、打った部署が受けている
 タスクが、同じツールの同じ入力が片づかずに回ったタスクなら（そのタスクの中での打ち直し）、回さずに失敗を出して 1 で終わる（rerun_of）。
@@ -37,6 +37,7 @@ import roleload
 import roster
 import health
 import starts
+import toolplace
 import unstick
 import deliver_target
 import deliver_legacy
@@ -121,7 +122,7 @@ def invoke(root, company, role_name, tool_name, value, roles, ports, a, task, bo
         return 2, [f"止めた: ツール {role_name}/{tool_name} の入力が形に合わない: " + "、".join(bad)]
     inbox = deliver.inbox_of(ports.git.common_dir(root))
     try:
-        with tools.place(root, ports.git) as (here, note):
+        with toolplace.place(root, inbox, tool_name, ports, tool["paths"]) as (here, note):
             code, out, both = run_tool(tool["command"], here, value, env)
     except (gitx.GitError, OSError) as e:
         # 一時の worktree を作れない（残ったパス・index.lock など）。--land の後の合図（fire）も、残りのツールと片付けまで進める。

@@ -22,7 +22,7 @@ COMPANY = {
            "task", "note_check"),
     "roles": ("name", "instructions", "model", "effort", "account", "settings", "deliver", "deliver_check", "holders", "ask_check",
               "ask_holders", "lifetime", "context", "rent_or_buy", "machine", "tools", "former_names"),
-    "roles.tools": ("name", "title", "description", "inputSchema", "command", "fallback_role"),
+    "roles.tools": ("name", "title", "description", "inputSchema", "command", "fallback_role", "paths"),
     "skills": ("id", "name", "description", "role", "model", "effort", "settings", "account", "start", "lifetime", "rent_or_buy",
                "paths"),
     "skills.start": ("report_to", "brief", "text", "every", "by"),

@@ -12,6 +12,25 @@ from nodes import role
 
 # ツールの名前（MCP の Tool.name の決まり: 英数字・_・-・. の 1〜128 字）
 TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+# ツールの paths の 1 件（git sparse-checkout の cone のフォルダ）。/ で始まる物・.. と空の段・型の字（*?[]!\\）・- で始まる物は受けない
+_FOLDER = re.compile(r"(?!-)(?!(?:.*/)?\.{1,2}(?:/|$))[^/*?\[\]!\\\n]+(?:/[^/*?\[\]!\\\n]+)*")
+
+
+def _bad_fields(t):
+    """[[roles.tools]] の 1 件の、形の違うフィールドの並び。"""
+    bad = []
+    if not (isinstance(t.get("name"), str) and TOOL_NAME.fullmatch(t["name"])):
+        bad.append("name（英数字・_・-・. の 1〜128 字）")
+    schema = t.get("inputSchema")
+    if not (isinstance(schema, dict) and schema.get("type") == "object"):
+        bad.append("inputSchema（ルートに type = \"object\" の表）")
+    if not (isinstance(t.get("command"), str) and t["command"].strip()):
+        bad.append("command（空でない文字列）")
+    bad += [k for k in ("title", "description", "fallback_role") if k in t and not (isinstance(t[k], str) and t[k].strip())]
+    paths = t.get("paths", [])
+    if not (isinstance(paths, list) and all(isinstance(x, str) and _FOLDER.fullmatch(x) for x in paths) and (paths or "paths" not in t)):
+        bad.append("paths（リポジトリのルートからのフォルダの、空でない並び）")
+    return bad
 
 
 def _tools(r, where, problems):
@@ -26,15 +45,7 @@ def _tools(r, where, problems):
         if not isinstance(t, dict):
             problems.append(f"{at} が表で無い")
             continue
-        bad = []
-        if not (isinstance(t.get("name"), str) and TOOL_NAME.fullmatch(t["name"])):
-            bad.append("name（英数字・_・-・. の 1〜128 字）")
-        schema = t.get("inputSchema")
-        if not (isinstance(schema, dict) and schema.get("type") == "object"):
-            bad.append("inputSchema（ルートに type = \"object\" の表）")
-        if not (isinstance(t.get("command"), str) and t["command"].strip()):
-            bad.append("command（空でない文字列）")
-        bad += [k for k in ("title", "description", "fallback_role") if k in t and not (isinstance(t[k], str) and t[k].strip())]
+        bad = _bad_fields(t)
         if bad:
             problems.append(f"{at}: {', '.join(bad)} の形が違うので外す")
             continue
@@ -46,8 +57,8 @@ def _tools(r, where, problems):
             problems.append(f"{at}: ツール {t['name']} が 2 度書かれている（先の物を使う）")
             continue
         out.append({"name": t["name"], "title": (t.get("title") or "").strip() or None,
-                    "description": (t.get("description") or "").strip() or None, "inputSchema": schema,
-                    "command": t["command"].strip(), "fallback_role": (t.get("fallback_role") or "").strip() or r["name"]})
+                    "description": (t.get("description") or "").strip() or None, "inputSchema": t["inputSchema"],
+                    "command": t["command"].strip(), "paths": t.get("paths", []), "fallback_role": (t.get("fallback_role") or "").strip() or r["name"]})
     return out
 
 
