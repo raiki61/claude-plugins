@@ -24,6 +24,18 @@
       }
     },
     "held_by": {"type": "array", "items": {"type": "string"}},
+    "owner_questions": {
+      "type": "array",
+      "description": "閉じていない持ち主の問い（結果報告の届いた順。絞り込みと --all に依らず全部）。同じ問いの元と写しは 1 件ずつ出し、同じ group を持つ。id は --settle の番号、place は結果報告を打った場所、path は要約のファイル",
+      "items": {
+        "type": "object",
+        "required": ["id", "group", "ask", "at", "place", "path"],
+        "properties": {
+          "id": {"type": "string"}, "group": {"type": "string"}, "ask": {"type": ["string", "null"]}, "at": {"type": ["number", "null"]},
+          "place": {"type": ["string", "null"]}, "path": {"type": ["string", "null"]}
+        }
+      }
+    },
     "reports": {"type": "object", "description": "出したタスク（木の子も）の結果報告の要約のファイル。鍵はタスク番号、値は時刻の順の並び。結果報告の無いタスクは入れない",
                 "additionalProperties": {"type": "array", "items": {"type": "object", "required": ["id", "at", "path", "from"],
                                                                     "properties": {"id": {"type": ["string", "null"]}, "at": {"type": ["number", "null"]}, "path": {"type": "string"}, "from": {"type": ["string", "null"]}}}}},
