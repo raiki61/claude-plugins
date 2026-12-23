@@ -1,5 +1,5 @@
-"""coldread-gate.py の部品: 待ちの一覧の文書のうち、読む物の選び。短すぎる・読まない印・一時の置き場・.git の下・
-生成物の印(.gitattributes)の文書を外す。"""
+"""coldread-gate.py の部品: 待ちの一覧の文書のうち、読む物の選び。短すぎる・読まない印・一時の置き場・
+キャッシュの置き場・.git の下・生成物の印(.gitattributes)の文書を外す。"""
 import hashlib
 import os
 import tempfile
@@ -13,6 +13,11 @@ DOC_MIN_LEN = int(os.environ.get("COLDREAD_DOC_MIN_LEN", "300"))   # これ未�
 DOC_SKIP_MARKS = ("coldread:skip", "coldwrite:skip")
 GENERATED_ATTR = "linguist-generated"
 SKIP_ATTR = "coldread"   # .gitattributes で -coldread(unset)にした文書は読まない
+
+
+def _spellings(dirs):
+    """dirs の綴りと実パスの両方(正規化した物)の集合。綴りと実体の違うルート(symlink)でも、どちらの書き方のパスも当てる。"""
+    return {os.path.normcase(f(d)) for d in dirs if d for f in (os.path.abspath, os.path.realpath)}
 
 
 def _tmp_roots():
@@ -33,7 +38,19 @@ def _tmp_roots():
             dirs += [os.path.expanduser(r"~\AppData\Local\Temp"), os.path.expandvars(r"%SYSTEMROOT%\Temp")]
         else:
             dirs += ["/tmp", "/var/tmp", "/usr/tmp"]
-    return {os.path.normcase(f(d)) for d in dirs if d for f in (os.path.abspath, os.path.realpath)}
+    return _spellings(dirs)
+
+
+def _cache_root():
+    """利用者のキャッシュの置き場。XDG_CACHE_HOME、無い・空・相対パスなら ~/.cache。
+
+    XDG Base Directory の仕様(https://specifications.freedesktop.org/basedir/latest/)は、ここを利用者ごとの必須でないデータ
+    (non-essential data)の置き場と決め、環境変数の相対パスは無視せよとする。消えてよい物の置き場なので、一時の置き場と同じに扱う。
+    前は読んでいて、窓口の会話が部署へ渡すタスクの文と受けた答えの控えを ~/.cache/desk/ に置くたびに、渡し終えた控えの詰まりで
+    会話が起きていた(2026-12-21〜23 の docs.log。タスク 164267)。
+    """
+    raw = os.environ.get("XDG_CACHE_HOME", "")
+    return raw if os.path.isabs(raw) else os.path.join(os.path.expanduser("~"), ".cache")
 
 
 def _job_tmp(p, jobs_roots):
@@ -56,15 +73,14 @@ def _job_tmp(p, jobs_roots):
 
 
 def _scratch(path):
-    """git の作業ツリーの外で、一時の置き場の下に在るファイルか(書いた役が自分のために置いた写し・タスクの文書。読まない)。"""
-    roots = _tmp_roots()
+    """git の作業ツリーの外で、一時の置き場かキャッシュの置き場の下に在るファイルか(書いた役が自分のために置いた写し・タスクの文書。読まない)。"""
+    roots = _tmp_roots() | _spellings([_cache_root()])
     job_dir = os.environ.get("CLAUDE_JOB_DIR")   # 会話が jobs の外に置かれても、その会話の分はルートとして見る
     if job_dir:
-        roots |= {os.path.normcase(f(os.path.join(job_dir, "tmp"))) for f in (os.path.abspath, os.path.realpath)}
-    jobs = os.path.join(CONFIG_DIR, "jobs")
-    jobs_roots = {os.path.normcase(f(jobs)) for f in (os.path.abspath, os.path.realpath)}
+        roots |= _spellings([os.path.join(job_dir, "tmp")])
+    jobs_roots = _spellings([os.path.join(CONFIG_DIR, "jobs")])
     under = False
-    for p in {os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.realpath(path))}:
+    for p in _spellings([path]):
         under = under or _job_tmp(p, jobs_roots)
         for r in roots:
             try:
@@ -73,7 +89,7 @@ def _scratch(path):
                 pass
     if not under:
         return False
-    # 一時の置き場の下でも、git の作業ツリーの中なら人に見せる文書として読む。git が無い・時間切れなら外と見る
+    # これらの置き場の下でも、git の作業ツリーの中なら人に見せる文書として読む。git が無い・時間切れなら外と見る
     d = os.path.dirname(os.path.abspath(path))
     return not (os.path.isdir(d) and _git(["rev-parse", "--show-toplevel"], d))
 
@@ -97,7 +113,7 @@ def _in_git_dir(path):
 def doc_to_read(path, seen):
     """読むなら (本文, 中身のハッシュ)、読まないなら (None, 理由)。"""
     if _scratch(path):
-        return None, "一時の置き場(git の外)"
+        return None, "一時の置き場かキャッシュの置き場(git の外)"
     if _in_git_dir(path):
         return None, "git の管理の場所(.git の下)"
     try:

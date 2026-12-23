@@ -497,6 +497,11 @@ How findings are returned depends on the writing role:
   (`$CLAUDE_CONFIG_DIR/jobs/<session id>/tmp/` and `$CLAUDE_JOB_DIR/tmp/`; where agent view sessions put request summaries and copies) are also
   treated as temporary locations. Inside git, files are read even under a temporary location.
   To change the roots, use `COLDREAD_TMP_DIRS` (separated by `os.pathsep`; used instead of the defaults)
+- Files under the user's cache directory (`$XDG_CACHE_HOME`; `~/.cache` when it is unset, empty, or a relative path), outside a git working tree, are not read either.
+  The [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir/latest/) defines it as the place for user-specific non-essential data, so what is there is
+  treated as a throwaway copy, like a temporary file. Keep a document meant for people somewhere else if you want it read. The location is the same on every OS
+  (`~/Library/Caches` on macOS and `%LOCALAPPDATA%` on Windows are not covered), and `COLDREAD_TMP_DIRS` does not change it.
+  Before, these were read, and a desk session that keeps copies of the requests it sends under `~/.cache` was woken by findings on requests it had already sent
 - Files under a repository's `.git` directory (including a worktree's git directory, `.git/worktrees/<name>/`) are not read either.
   The check is by path: a file with a folder named exactly `.git` anywhere above it is not read (a folder like `.git-x` does not count).
   Git cannot track anything under `.git`, so these files are never committed or pushed; only the writing session and other agents read them

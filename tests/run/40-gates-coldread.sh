@@ -466,7 +466,7 @@ expect_output 0 "DOCS_BRANCH_LAND_OK" "coldread のブランチのゲート: 束
 # 一時の置き場に書いた git の外のファイル(書いた役が自分のために置いた写し・窓口が渡したタスクの文書)は読まない。
 # 2026-10-16 に、scratchpad(/private/tmp/claude-<uid>/…)と /private/tmp の写しを読み、毎回「直さずに残す」で終わる指摘を出した。
 # 一時フォルダの下でも git の中は読み、一時フォルダの外は今どおり読む。綴りと実体の違うルート(macOS の /var → /private/var)も効かせる
-expect_output 0 "DOCS_TMP_OK" "coldread のローカルの文書: 一時の置き場の下の git の外のファイルは読まず、git の中と一時の置き場の外は読む" \
+expect_output 0 "DOCS_TMP_OK" "coldread のローカルの文書: 一時の置き場とキャッシュの置き場の下の git の外のファイルは読まず、git の中と置き場の外は読む" \
     "$PY_BIN" "$ROOT/tests/coldread-docs-tmp-case.py" "$ROOT" "$WORK/docs-tmp" </dev/null
 # 旗表・帰属の各分岐を個別に殺すテスト(消すとどれか 1 件だけが赤くなる形にする)
 expect_output 0 "$CR_DENIED" "--旗=値 の密着形もゲートに掛かる" \

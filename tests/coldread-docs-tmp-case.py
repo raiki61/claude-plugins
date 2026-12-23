@@ -72,7 +72,18 @@ git_init(gitrepo)
 ledger, wt_note, top = doc(gitrepo / ".git" / "wf-briefs" / "ledger.md"), doc(gitrepo / ".git" / "worktrees" / "w1" / "note.md"), doc(gitrepo / ".git" / "TOP.md")
 beside, lookalike = doc(gitrepo / "beside.md"), doc(gitrepo / ".git-x" / "lookalike.md")   # 名前が .git で始まるだけのフォルダは読む
 assert read_marks([ledger, wt_note, top, beside, lookalike], COLDREAD_TMP_DIRS=str(roots)) == ["beside", "lookalike"], ".git の下を読んだか、作業ツリーの文書を読まない"
+# 6) キャッシュの置き場(XDG_CACHE_HOME。無い・空・相対パスなら ~/.cache)の下の git の外は読まず、git の中と置き場の外は読む
+cache = work / "xdg"
+git_init(cache / "repo")
+memo, cached_repo, beside_cache = doc(cache / "desk" / "memo.md"), doc(cache / "repo" / "cachedrepo.md"), doc(work / "xdg-x" / "besidecache.md")
+assert read_marks([memo, cached_repo, beside_cache], COLDREAD_TMP_DIRS=str(roots), XDG_CACHE_HOME=str(cache)) == ["besidecache", "cachedrepo"], \
+    "$XDG_CACHE_HOME の下の git の外を読んだか、git の中か置き場の外を読まない"
+home = work / "home"
+for k, value in enumerate(("", "relative/cache")):
+    in_cache, in_home = doc(home / ".cache" / "desk" / ("incache%d.md" % k)), doc(home / ("inhome%d.md" % k))
+    assert read_marks([in_cache, in_home], COLDREAD_TMP_DIRS=str(roots), XDG_CACHE_HOME=value, HOME=str(home), USERPROFILE=str(home)) \
+        == ["inhome%d" % k], "XDG_CACHE_HOME=%r のとき、~/.cache の下を読んだか、その外を読まない" % value
 log = (cfg / "coldread-gate/docs.log").read_text(encoding="utf-8")
-assert "一時の置き場(git の外)" in log and str(plain) in log, "読まなかった理由が docs.log に無い"
+assert "一時の置き場かキャッシュの置き場(git の外)" in log and str(plain) in log, "読まなかった理由が docs.log に無い"
 assert "git の管理の場所(.git の下)" in log and str(ledger) in log, ".git の下を読まなかった理由が docs.log に無い"
 print("DOCS_TMP_OK")
