@@ -3,7 +3,7 @@
 窓に /clear と /compact を打つ部品は wake_window.py、compact と keepalive の判断と compact の区切りの回は wake_compact.py、
 子のタスクの返事待ちと回答待ちの輪を読む部品は wake_knot.py、dispatch.py を切り離して走らせる回は wake_spawn.py、
 席の空いた本社の待ち受けは wake_vacant.py、次のタスクを渡す前の確かめと準備は wake_handoff.py、ターンの終わりの段（checker）は wake_check.py、
-keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に分けた（分けた形は docs/internals.md の「待ち受けのモジュール」）。
+keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py、一時の置き場の大きさの知らせ（Room）は wake_room.py に分けた（分けた形は docs/internals.md の「待ち受けのモジュール」）。
 
 - Stop と SessionStart（asyncRewake）: 部署と窓口の会話で、タスクと結果報告の知らせを待ち、来たら会話を再開させる。順番待ちの次の 1 件を
   渡し（属性にタスクを書いてから起動する）、役が fresh の部署は結果報告して止まった時点で自分の窓に /clear を打って会話を空にする。
@@ -55,7 +55,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
   （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wakestate.waiting_note。--tree が、同じタスクのまま長く動かない
   部署を出す）。
 - UserPromptSubmit（`--resume`。裏で走らせない）: 人の文でターンが始まったら、部署の回答待ちの印（--wait）と区切りの印（--rest）と
-  終わりの印（--done）を外す。待ち受けの送った keepalive の文か compact の焦点の問いで始まるターンでは外さない（pinged）。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
+  終わりの印（--done）を外す。待ち受けの送った文（keepalive・compact の焦点の問い・一時の置き場の大きさの知らせ）で始まるターンでは外さない（pinged）。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
   そうなると止まる前のフックが回答待ちのタスクを「結果報告していない」と差し戻し続ける。社長室で 3 回続いた）。
 - UserPromptSubmit（`--pause`。async）: 人の文でターンが始まったら、その場所の待ち受けを止める（待ち受けは印の token を書き替えるだけ）。
   窓に打ち込まれた知らせも人の文と同じに数える。席の空いた本社の待ち受け（下）も止める。
@@ -100,6 +100,8 @@ try:
     import wakenames  # noqa: E402
     import wakestate  # noqa: E402
     from nodes import deliver, provision, role, tree, wake  # noqa: E402
+    import tmproom  # noqa: E402
+    import wake_room  # noqa: E402
     from wake_compact import CONSULT_TEXT  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # 待ち受けは裏で走るので、古い Python（tomllib の無い 3.10 以前）でも会話を止めない。知らせは止まる前のフック
@@ -150,9 +152,9 @@ RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れ
 
 
 def pinged(text):
-    """文が、待ち受けの送る keepalive の文か compact の焦点の問いを含むか（asyncRewake の文は「Stop hook blocking error from
+    """文が、待ち受けの送る keepalive の文か compact の焦点の問いか一時の置き場の大きさの知らせを含むか（asyncRewake の文は「Stop hook blocking error from
     command ...: 」などで包まれて届くので、含むかで見る）。"""
-    return any(t in (text or "") for t in (rolelaunch.KEEPALIVE_TEXT, CONSULT_TEXT))
+    return any(t in (text or "") for t in (rolelaunch.KEEPALIVE_TEXT, CONSULT_TEXT, tmproom.HEAD))
 
 
 def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
@@ -160,7 +162,7 @@ def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
     --rest の区切りの印と --done の終わりの印と --compact の区切りの印も外す（人と話している途中の会話を空にも畳みも compact もしない）。印を外すのは、場所の属性の会話（company.session）が文を
     受けたときだけ（同じ場所のほかの会話の文では外さない）。回答待ちを外したら、場所の会社と依頼元の受信箱のログに kind resumed を
     足す（タスクの状態をログから読めるように。docs/ledger.md）。
-    待ち受けの送った keepalive の文か compact の焦点の問い（Stop フックの asyncRewake。UserPromptSubmit も通る）で始まるターンでは
+    待ち受けの送った keepalive の文か compact の焦点の問いか一時の置き場の大きさの知らせ（Stop フックの asyncRewake。UserPromptSubmit も通る）で始まるターンでは
     どの印も外さない（人の答えでない。外すと keepalive に waiting と返したターンの終わりに、止まる前のフックが回答待ちのタスクの
     結果報告を促す。my_notes の ABCD で 3 回。タスク 5e3da4）。"""
     cwd = payload.get("cwd") or os.getcwd()
@@ -319,8 +321,8 @@ def _release_on_signal(got, token):
 
 
 def _idle_for(got, payload, handed, err):
-    """知らせの無いまま待つ間に呼ぶ口（wake.watch の idle）。遅れた差し戻し（late_for）を先に、次に keepalive（warm_for）を見る。
-    どちらも決められなければ None にして、タスクと結果報告の知らせは待つ。"""
+    """知らせの無いまま待つ間に呼ぶ口（wake.watch の idle）。遅れた差し戻し（late_for）・一時の置き場の大きさの知らせ
+    （wake_room.room_for）・keepalive（warm_for）の順に見て、初めに返った字を渡す。どれも決められなければ None にして、タスクと結果報告の知らせは待つ。"""
     try:
         warm = wake_warm.warm_for(got, payload, again=bool(handed))
     except Exception as e:  # keepalive を決められなくても、タスクと結果報告の知らせは待つ
@@ -331,7 +333,8 @@ def _idle_for(got, payload, handed, err):
     except Exception as e:  # 遅れた差し戻しを決められなくても、タスクと結果報告の知らせは待つ
         filex.warn(f"注記: 待ち行列に残った知らせで会話が再開しないときの差し戻しを決められない（{type(e).__name__}: {e}）", err)
         late = None
-    return (lambda: late() or (warm() if warm else None)) if late else warm
+    looks = [x for x in (late, wake_room.room_for(got), warm) if x]
+    return (lambda: next(filter(None, (look() for look in looks)), None)) if looks else None
 
 
 class _Waiter:

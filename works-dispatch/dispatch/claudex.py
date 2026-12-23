@@ -276,6 +276,16 @@ def job_tmp(config_dir, session_id, env=None):
     return os.path.join(os.path.expanduser(folder), "jobs", attach_id({"sessionId": session_id}), "tmp")
 
 
+def job_tmps(config_dir, env=None):
+    """そのアカウントの裏の会話の一時の置き場の [(短い id, パス)]（止まった会話の物も入る。job_tmp と同じ置き場）。無ければ空。"""
+    env = os.environ if env is None else env
+    jobs = os.path.join(os.path.expanduser(claudex_talk.settings_folder(config_dir, env)), "jobs")
+    try:
+        return [(j, os.path.join(jobs, j, "tmp")) for j in sorted(os.listdir(jobs)) if os.path.isdir(os.path.join(jobs, j, "tmp"))]
+    except OSError:
+        return []
+
+
 def same_talk(entry, ids):
     """会話の一覧（sessions の返り）の 1 件が、ids（会話の長い id か、裏の会話の短い id の並び）のどれかの会話か。名前では見分けない
     （同じ名前の別の会話と、止めて終わりかけの同じ会話を取り違えない）。"""

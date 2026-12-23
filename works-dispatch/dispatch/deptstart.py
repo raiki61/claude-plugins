@@ -314,7 +314,7 @@ class _TaskStart:
         self.need = provision.room_need(room["checkout"])
         self.short = provision.room_short(room["free"], self.need)
         if self.short and not a.dry_run:
-            print("\n".join(self.notes + [f"止めた: {self.short}"]))
+            print("\n".join(self.notes + [f"止めた: {self.short}{provision.big_text(self.ports.big_tmps(self.cfg.accounts, self.listed))}"]))
             return 1
         if not existed and room["free"] is None and not a.dry_run:
             self.notes.append("ディスクの空きを読めないので、確かめずに作業場を作る")

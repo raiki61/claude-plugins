@@ -25,6 +25,7 @@ import limits_probe
 import termsettings
 import selfreview
 import tierx
+import tmproom
 import vscode
 from nodes import clean, cost, prs
 from ports import chat, chat_proc, chat_talk, chat_trust, term
@@ -407,6 +408,15 @@ class Ports:
         """部署を立てる前の空きの確かめに読む値 {free, checkout}。free は元の clone とホームの在るディスクの空きの小さい方（free_bytes）。
         checkout は元の clone の HEAD の木の大きさ（gitx.tree_bytes。読めなければ None）。"""
         return {"free": self.free_bytes([source, str(pathlib.Path.home())]), "checkout": self.git.tree_bytes(source)}
+
+    def big_tmps(self, accounts_, listed):
+        """会話の一時の置き場の [(会話の名前か短い id, バイト)]（大きい順）。listed は アカウントの名 → 会話の一覧。"""
+        rows = {}
+        for a in accounts_:
+            names = {s.get("id"): s.get("name") for s in listed.get(a.name, [])}
+            for job, path in chat.job_tmps(a.config_dir, self.account_env):
+                rows[path] = (names.get(job) or f"会話 {job}", tmproom.measure(path).get(path, 0))
+        return sorted(rows.values(), key=lambda r: -r[1])
 
     def free_bytes(self, paths):
         """paths の在るディスクの空き（バイト）の一番小さい値。どれも読めなければ None。"""

@@ -141,7 +141,7 @@
 
 ### 待ち受けのモジュール
 
-待ち受けのフック `dispatch/wake_hook.py`（会話のターンの終わりに走り、タスクや知らせを待って会話を再開させる）から、次の 8 本を分けた（タスク 4f1797。`wake_hook.py` の分割の作業の番号。前半の 4 本と、後から分けた 4 本）。keepalive は、プロンプトキャッシュが切れる前にフックが送る短い一言で、キャッシュを保つ。compact は、Claude Code の `/compact`（会話を要約して縮める）。`wake_hook.py` には、待つ会話を決める回（`plan`）・人の文とターンの終わりの印の外し（`resume_from_wait`・`ended_well`・`pause_here`）・今の版への替わり（`newer_self`・`hop`）・入口（`main`）が残る。
+待ち受けのフック `dispatch/wake_hook.py`（会話のターンの終わりに走り、タスクや知らせを待って会話を再開させる）は、次のモジュールに分けた（初めの 8 本はタスク 4f1797。`wake_hook.py` の分割の作業の番号）。keepalive は、プロンプトキャッシュが切れる前にフックが送る短い一言で、キャッシュを保つ。compact は、Claude Code の `/compact`（会話を要約して縮める）。`wake_hook.py` には、待つ会話を決める回（`plan`）・人の文とターンの終わりの印の外し（`resume_from_wait`・`ended_well`・`pause_here`）・今の版への替わり（`newer_self`・`hop`）・入口（`main`）が残る。
 
 - `dispatch/wake_window.py`: 止まった会話の自分の窓に `/clear`（`clear_now`）と `/compact`（`compact_now`）を打つ部品。打つ前の窓の確かめ（`talk_window`・手が空いているか・入力フィールドが空か）が同じなので 1 本にまとめた。
 - `dispatch/wake_compact.py`: compact と keepalive の判断（費用から、keepalive を送ってキャッシュを借り続けるか、compact して買い直すかを決める、このリポジトリの rent-or-buy プラグイン〔`rent-or-buy/`。`dispatch/rentx.py` 経由〕に聞く関数 `RENT`〔`rentx.ask`。試験が差し替える〕・`compact_judge`・`mark_judge`・`keepalive_plan`）、焦点の問いとその答えの読み（`CONSULT_TEXT`・`consult_answer`）、compact の区切りのターンの終わりの回（`compact_turn`）、受信箱のログの compact の行と、`watch.jsonl` の keepalive の行（`compact_log`・`warm_log`）。`--compact` の印のコマンド（`compacts.py`）は、待ち受けのフックの全部でなく、このモジュールだけを読む。
@@ -152,6 +152,7 @@
 - `dispatch/wake_handoff.py`: 順番待ちの次のタスクを渡す前と、会話を空にする前にする確かめと準備。起動したばかりの裏の会話を待つ（`unready`）・渡した字が届かなかったときの渡し直し（`unseen`・`again_text`）・空にするか（`must_clear`）・起動し直すか（`restart_due`・`early_due`）・ターンの終わりにほかのアカウントへ移すか（`move_due`。起動し直せる形かの確かめ `restartable` は `restart_due` と共通）・always の部署の作業場を進める（`follow_main`・`adopt_batch`・`lag_note`）・回答待ちのタスクを保留にする（`park_waiting`）・タスクを取る（`claim_item`）。ログを待ち受けが読み終えた所までで読む `read_part` は、`wake_check.py` も呼ぶ。
 - `dispatch/wake_check.py`: ターンの終わりの確かめ（`wake.watch` の check）。`checker` が返す check は、compact の区切り・回答待ちの保留・ほかのアカウントへ移す・結果報告していないタスク・畳む・作業場を進める・空にする・区切り・起動し直す・取る・渡す、の段（`_Checker`）を順に回す。
 - `dispatch/wake_warm.py`: keepalive の時計 `Warm`（`warm_for` が作る）と、止まる前の差し戻しを遅れて送る口 `Late`（`late_for` が作る）。どちらも `wake.watch` の idle に渡す。送るかの元になる仕事の並び（`work_of`・`work_unwanted`）もここに置く。
+- `dispatch/wake_room.py`: 会話の一時の置き場が大きくなりすぎたら、その会話に知らせる口 `Room`（`room_for` が作る）。これも `wake.watch` の idle に渡す。測り方・線・文は共有の部品 `dispatch/tmproom.py`。動きは `skills/dispatch/references/clean.md` の「一時の置き場の大きさの知らせ」。
 
 ### 受信箱のファイルのモジュール
 
