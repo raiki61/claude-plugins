@@ -14,6 +14,7 @@ import deptstart
 import limit_hook
 import move
 import movelaunch
+import movetext
 import rolelaunch
 import deliver_target
 import filex
@@ -142,6 +143,18 @@ class Move(MoveWorld, unittest.TestCase):
         self.assertEqual((attrs["session"], attrs["job"], attrs["account"]), ("s-dept", "d", "a1"))   # 前の会話の値に戻す
         self.assertIn("前の会話を attach で戻した", [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"][-1]["detail"])
 
+    def test_from_leaves_a_talk_that_has_already_left_the_account_when_its_turn_comes(self):
+        # 1 つずつ移す間に、待ち受けの自動の移しでもうほかのアカウントへ移った会話を、もう一度移さない・予約も付けない
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "boss-inbox": self.inbox, "job": "d", "account": "a1"}, self.g)
+        self.ports.refresh_limits = lambda *a, **k: provision.mark(self.place, self.src, {"account": "a2"}, self.g) or {}   # 並べた後に移った
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "--from", "a1")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("もうほかのアカウントに居るので触らなかった: ", out)
+        self.assertEqual((seen, self.stopped), ([], []))
+        self.assertNotIn(wakenames.MOVE_TO, self.g.worktree_attrs(self.place))
+
     def test_from_moves_every_talk_on_the_account_now_or_reserves_it_for_the_turn_end(self):
         # アカウントを空ける 1 つの口（タスク 1abaa4）。手の空いた会話は今移し、ターンの途中の会話は断らずに予約する（そのターンの終わりに
         # 待ち受けが移す）。2026-12-08 に窓口が会社ごと・会話ごとに --move を打ち、ターンの途中で断られては打ち直した
@@ -198,7 +211,7 @@ class Move(MoveWorld, unittest.TestCase):
         self.assertEqual(got["ns"].only_account, "a1")
         self.assertIn("同じアカウント a1 のまま", got["brief"])
         (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
-        self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", movelaunch.SAME))
+        self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", movetext.SAME))
         rc, out = self.main(self.src, "--move", "調べ", "--account", "a1", "--if-limited")
         self.assertEqual(rc, 2, out)   # 使用上限で移すのに、今のアカウントでは起動し直さない
 
@@ -220,7 +233,7 @@ class Move(MoveWorld, unittest.TestCase):
             self.assertEqual((got["attrs"][rolelaunch.OWN_MODEL], got["attrs"][rolelaunch.OWN_EFFORT]), ("opus", "medium"))
             self.assertIn("部署だけのモデル・effort を替えた", got["brief"])
             (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
-            self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", movelaunch.OWN))
+            self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", movetext.OWN))
             # - で外すと、会社の形の値に戻す（渡さなかった effort は残る）
             rc, out = self.main(self.src, "--move", "調べ", "--model", rolelaunch.OWN_CLEAR)
             self.assertEqual(rc, 0, out)
@@ -350,14 +363,14 @@ class Move(MoveWorld, unittest.TestCase):
 
 
 class FirstText(unittest.TestCase):
-    """起動し直した会話への最初の文（movelaunch.first_text）を、訳（why）× 受けているタスクの有無 × 窓口か の表で見る。文の言い回しは見ず、
+    """起動し直した会話への最初の文（movetext.first_text）を、訳（why）× 受けているタスクの有無 × 窓口か の表で見る。文の言い回しは見ず、
     差し込む値（アカウント・タスク番号・本文のファイル・ブランチ・窓口の名前）と、訳ごとに文が分かれることを見る。"""
 
-    WHYS = (movelaunch.LIMITED, movelaunch.CLOSED, movelaunch.CHANGED, movelaunch.SAME, movelaunch.OWN, movelaunch.EARLY, None)   # None は名指しの --move（訳の無い移し）
+    WHYS = (movetext.LIMITED, movetext.CLOSED, movetext.CHANGED, movetext.SAME, movetext.OWN, movetext.EARLY, None)   # None は名指しの --move（訳の無い移し）
 
     def text(self, why, pending, head, inbox=""):
         attrs = {"name": "窓口" if head else "調べ", "ask": "q7", "delivered": None if pending else "q7", "boss-inbox": inbox}
-        return movelaunch.first_text(attrs, {"branch": "work/q7"}, "a1", "a2", why, head)
+        return movetext.first_text(attrs, {"branch": "work/q7"}, "a1", "a2", why, head)
 
     def test_each_reason_and_the_ask_state_shape_the_first_text(self):
         inbox = scratch()
@@ -368,10 +381,10 @@ class FirstText(unittest.TestCase):
                     with self.subTest(why=why, pending=pending, head=head):
                         got = self.text(why, pending, head, inbox)
                         self.assertIn("a2", got)   # 起動し直した先は、どの訳でも名指す
-                        if why not in (movelaunch.CHANGED, movelaunch.SAME, movelaunch.OWN):
+                        if why not in (movetext.CHANGED, movetext.SAME, movetext.OWN):
                             self.assertIn("a1", got)   # 移したときは前のアカウントも名指す
-                        if why == movelaunch.CHANGED:
-                            self.assertIn(movelaunch.CHANGED, got)
+                        if why == movetext.CHANGED:
+                            self.assertIn(movetext.CHANGED, got)
                         self.assertEqual("q7" in got, pending)   # 結果報告していないタスクだけを渡す
                         self.assertEqual("work/q7" in got, pending)   # 続きの手がかりのブランチも、渡すタスクが在るときだけ
                         self.assertEqual(os.path.join(inbox, "q7-ask.md") in got, pending)   # 本文のファイルが在れば、そのパスを指す
@@ -382,7 +395,7 @@ class FirstText(unittest.TestCase):
             self.assertEqual(len(set(texts)), len(self.WHYS), texts)
         # 本文のファイルが無ければ、受信箱の中の名前で指す
         empty = scratch()
-        got = self.text(movelaunch.LIMITED, True, False, empty)
+        got = self.text(movetext.LIMITED, True, False, empty)
         self.assertIn("q7-ask.md", got)
         self.assertNotIn(os.path.join(empty, "q7-ask.md"), got)
 

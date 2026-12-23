@@ -8,7 +8,7 @@ import deptstart
 import limit_hook
 import move
 import movehold
-import movelaunch
+import movetext
 import deliver_target
 import wakenames
 from nodes import deliver, provision, role, wake
@@ -36,7 +36,7 @@ class MoveIfLimited(MoveWorld, unittest.TestCase):
         self.assertEqual(say["to"], "src/調べ")
         rows = [r for r in deliver.records(self.inbox) if r.get("kind") in ("moved", "nudged")]
         self.assertEqual([(r["kind"], r["status"]) for r in rows], [("moved", movehold.WAITING), ("nudged", "restarted")])
-        self.assertEqual((rows[0]["why"], rows[1]["id"]), (movelaunch.LIMITED, "q1"))
+        self.assertEqual((rows[0]["why"], rows[1]["id"]), (movetext.LIMITED, "q1"))
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.LIMIT_HOLD, attrs)
         self.assertIn("窓には打たない", out)
@@ -85,7 +85,7 @@ class MoveIfLimited(MoveWorld, unittest.TestCase):
             self.assertIn(account, seen[0]["brief"])
         rows = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertEqual([(r["status"], r["to"]) for r in rows], [(movehold.WAITING, None), ("done", "a2")])
-        self.assertEqual(rows[-1]["why"], movelaunch.LIMITED)
+        self.assertEqual(rows[-1]["why"], movetext.LIMITED)
         self.assertNotIn(wakenames.LIMIT_HOLD, self.g.worktree_attrs(self.place))
 
     def test_if_limited_stops_waiting_when_the_wait_mark_changes(self):

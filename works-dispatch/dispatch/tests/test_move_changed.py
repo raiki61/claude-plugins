@@ -9,6 +9,7 @@ import deptstart
 import move
 import movehold
 import movelaunch
+import movetext
 import rolelaunch
 import wakenames
 from nodes import accounts, deliver, provision
@@ -25,14 +26,14 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [("c1", "d")])
         (got,) = seen
         self.assertEqual(got["ns"].only_account, "a1")   # 空きがあれば同じアカウントで
-        self.assertIn(movelaunch.CHANGED, got["brief"])
+        self.assertIn(movetext.CHANGED, got["brief"])
         self.assertNotIn("q1", got["brief"])   # 結果報告したタスク（delivered = ask）は渡さない
         self.assertIsNone(got["tail"])
         # 前の会話を止めたら待ち受けの印を外す。起動し直した会話は空なので、空にした印も書く
         self.assertNotIn(wakenames.RESTARTING, got["attrs"])
         self.assertEqual(got["attrs"]["cleared"], "q1")
         (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
-        self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", movelaunch.CHANGED))
+        self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", movetext.CHANGED))
 
     def test_a_department_on_a_named_only_account_stays_on_it(self):
         # 名指しのときだけ使うアカウント（named_only）で動く部署は、名指しで移せて、区切りの起動し直しでもそのアカウントに残る
@@ -119,7 +120,7 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         for account in ("a1", "a2"):
             self.assertIn(account, got["brief"])
         (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
-        self.assertEqual((moved["from"], moved["to"], moved["why"], moved["status"]), ("a1", "a2", movelaunch.EARLY, "done"))
+        self.assertEqual((moved["from"], moved["to"], moved["why"], moved["status"]), ("a1", "a2", movetext.EARLY, "done"))
         self.assertIn("5 時間の枠 94%", moved["detail"])
 
     def test_an_early_move_that_cannot_start_is_not_tried_again_on_the_same_account(self):
@@ -195,7 +196,7 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
             self.assertIn("1 時間以内に戻るので移さない", out)
         self.assertEqual((seen, self.stopped), ([], []))
         rows = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
-        self.assertEqual([(r["status"], r["to"], r["why"]) for r in rows], [("skipped", None, movelaunch.EARLY)] * 2)
+        self.assertEqual([(r["status"], r["to"], r["why"]) for r in rows], [("skipped", None, movetext.EARLY)] * 2)
 
     def test_a_move_stopped_mid_turn_is_reserved_and_the_turn_end_moves_there(self):
         # 手で打った --move がターンの途中で止まったら、断らずに予約し、そのターンの終わりの --if-changed が移す。名指さなければ、移す時に
@@ -222,7 +223,7 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         self.assertNotIn(wakenames.MOVE_TO, got["attrs"])
         moved = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertEqual([(r["to"], r["why"], r["status"]) for r in moved],
-                         [("a2", "持ち主か窓口が移した", "failed")] * 2 + [("a2", movelaunch.EARLY, "done")])
+                         [("a2", "持ち主か窓口が移した", "failed")] * 2 + [("a2", movetext.EARLY, "done")])
 
     def test_naming_an_account_again_forgets_that_an_early_move_there_failed(self):
         # 区切りで移せなかった先は覚えて機械は選び直さないが、持ち主か窓口が --account で名指し直した --move は、その覚えに止められない。
@@ -259,7 +260,7 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         h.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
         rc, out = self.main(self.src, "--move", "調べ", "--if-changed", "--dry-run")
         self.assertEqual(rc, 0, out)
-        self.assertIn(movelaunch.SAME, out)
+        self.assertIn(movetext.SAME, out)
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
@@ -269,7 +270,7 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         self.assertIn("同じアカウント a1 のまま", got["brief"])
         self.assertNotIn(wakenames.MOVE_TO, got["attrs"])
         moved = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
-        self.assertEqual([(r["to"], r["why"], r["status"]) for r in moved], [("a1", movelaunch.SAME, "failed"), ("a1", movelaunch.SAME, "done")])
+        self.assertEqual([(r["to"], r["why"], r["status"]) for r in moved], [("a1", movetext.SAME, "failed"), ("a1", movetext.SAME, "done")])
         # 印が無く、起動の設定も同じなら起動し直さない
         provision.mark(self.place, self.src, {wakenames.MOVE_TO: None, wakenames.LAUNCHED: opus}, self.g)
         rc, out = self.main(self.src, "--move", "調べ", "--if-changed")

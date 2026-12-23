@@ -314,6 +314,10 @@ path = "roleload"
 depends_on = ["known_keys", "nodes.role", "rolelaunch"]
 
 [[modules]]
+path = "movetext"
+depends_on = ["nodes.role", "wakenames"]
+
+[[modules]]
 path = "wake_knot"
 depends_on = ["filex", "gitx", "nodes.deliver", "nodes.wake", "wakemark", "wakequeue"]
 
@@ -626,7 +630,7 @@ depends_on = ["deliver_front", "gitx", "nodes.deliver", "nodes.provision", "node
 
 [[modules]]
 path = "movelaunch"
-depends_on = ["config", "convos", "deliver_target", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.keys", "nodes.launch",
+depends_on = ["config", "convos", "deliver_target", "filex", "gitx", "movetext", "nodes.accounts", "nodes.deliver", "nodes.keys", "nodes.launch",
     "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "wakenames", "wakestate", "windows"]
 
 [[modules]]
@@ -665,12 +669,12 @@ depends_on = ["config", "filex", "gitx", "installed", "nodes.deliver", "nodes.pr
 # --if-changed の判断）→ move（段 13。入口と 1 回分の流れ）。
 [[modules]]
 path = "movehold"
-depends_on = ["convos", "gitx", "movelaunch", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "unstick",
+depends_on = ["convos", "gitx", "movelaunch", "movetext", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "unstick",
     "wakemark", "wakenames"]
 
 [[modules]]
 path = "moverestart"
-depends_on = ["movelaunch", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.role", "rolelaunch", "roleshape", "wakenames"]
+depends_on = ["movelaunch", "movetext", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.role", "rolelaunch", "roleshape", "wakenames"]
 
 [[modules]]
 path = "compacts"
@@ -699,7 +703,7 @@ depends_on = ["config", "deliver_front", "endings", "gitx", "landafter", "nodes.
 # 段 13
 [[modules]]
 path = "move"
-depends_on = ["deliver_target", "gitx", "movehold", "movelaunch", "moverestart", "nodes.accounts", "nodes.provision", "ports",
+depends_on = ["deliver_target", "gitx", "movehold", "movelaunch", "moverestart", "movetext", "nodes.accounts", "nodes.provision", "ports",
     "rolelaunch", "roster", "wakenames"]
 
 [[modules]]

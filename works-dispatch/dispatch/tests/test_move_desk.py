@@ -48,6 +48,68 @@ class MoveDesk(MoveWorld, unittest.TestCase):
         self.assertIn("attach の窓なので /exit を打たない", out)
         self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
 
+    def attached_desk(self, stops=(True, "")):
+        """窓口が裏の会話（kind background）で、窓はその attach の画面。company.pid は裏の処理の番号なので、窓の前の処理とは違う。"""
+        self.desk_world(pid="4242", job="old-job")
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.desk:
+                p["agent_session"] = None
+        self.ports.term.front[self.desk] = ["claude-a1", "attach", "dk"]
+        alive = [{"id": "dk", "sessionId": "s-desk", "name": "窓口", "cwd": self.src, "kind": "background", "state": "working", "pid": 4242}]
+        self.ports.list_sessions = lambda cdir, include_done=False: list(alive) if cdir and cdir.endswith("c1") else []
+
+        def stop(cdir, job):
+            self.stopped.append((os.path.basename(cdir or ""), job))
+            if stops[0]:
+                alive.clear()
+            return stops
+        self.ports.stop_session = stop
+
+    def desk_runs(self):
+        return [w[2] for w in self.ports.term.writes if w[1] == self.desk and w[0] == "run"]
+
+    def test_a_desk_shown_by_attach_is_stopped_like_a_department_and_started_in_the_same_pane(self):
+        self.attached_desk()
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.stopped, [("c1", "dk")])   # 一覧の短い id。前の値のまま残った company.job は使わない
+        self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] == "prompt"])   # /exit は attach だけを閉じる
+        (run,) = self.desk_runs()
+        self.assertTrue(run.startswith("claude-a2 --name "), run)
+
+    def test_a_desk_shown_by_attach_that_cannot_be_moved_is_attached_back(self):
+        failed = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+        for what, stops, detail in (("止められない", (False, "断り"), "窓口の会話を終えられない"), ("起動できない", (True, ""), "前の会話を attach で戻した")):
+            with self.subTest(what=what):
+                self.ports.term.writes.clear()
+                self.attached_desk(stops)
+                with mock.patch.object(launch, "start_named", lambda *a, **k: failed):
+                    rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+                self.assertEqual(rc, 1, out)
+                self.assertIn(detail, out)
+                self.assertEqual(self.desk_runs(), ["claude-a1 attach dk"])
+
+    def test_the_account_the_desk_moves_to_trusts_the_office_before_the_old_talk_ends(self):
+        self.desk_world()
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 0, out)
+        kinds = [w[:2] for w in self.ports.term.writes if w[0] in ("trust", "prompt")]
+        self.assertEqual(kinds, [("trust", "a2"), ("prompt", self.desk)])
+
+    def test_a_desk_stopped_by_a_confirmation_screen_cancels_it_and_resumes_its_former_talk(self):
+        self.desk_world()
+        h = self.ports.term
+
+        def blocked(*_a, **_k):
+            h.talking.add(self.desk)   # 確認の画面が窓の前に居る。Esc でシェルに戻る（MoveWorld の send_keys）
+            return {"pane": self.desk, "status": "blocked", "detail": "確認の画面で止まっている"}
+        with mock.patch.object(launch, "start_named", blocked):
+            rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 1, out)
+        self.assertIn(("send_keys", self.desk, "escape"), h.writes)
+        self.assertEqual(self.desk_runs(), ["claude-a1 --resume s-desk"])
+        self.assertIn("前の会話を --resume で戻した", out)
+
     def test_the_desk_that_does_not_start_again_resumes_its_former_talk(self):
         # 新しい会話が立たなければ、前の会話を同じペインに --resume で戻し、訳をログに残す（窓口を消したままにしない）
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
