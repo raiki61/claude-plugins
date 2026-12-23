@@ -371,7 +371,7 @@ class Todo(unittest.TestCase):
                 if cwd == str(root / name) or cwd.startswith(str(root / name) + os.sep):
                     return str(root / name / ".git")
             return None
-        self.ports = types.SimpleNamespace(git=types.SimpleNamespace(common_dir=common_dir), now=lambda: 0)
+        self.ports = types.SimpleNamespace(git=types.SimpleNamespace(common_dir=common_dir), now=lambda: 0, attrs=lambda cwd: {})
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -435,6 +435,16 @@ class Todo(unittest.TestCase):
                 self.assertEqual(got["owner_questions"], want)
         self.write(self.mine, [{"id": "t", "kind": "settled", "deliver": "up", "n": [1], "at": 9}])   # 写しを閉じれば元も閉じる
         self.assertEqual(json.loads(self.run_todo(json=True)[1])["owner_questions"], [])
+
+    def test_questions_delivered_to_an_inbox_no_row_points_to_are_read_from_the_place(self):
+        # 結果報告の行は依頼元の受信箱にだけ在り、作業場の会社のログにはそこを指す行が無いことがある（属性 company.delivered-to が控える）
+        far = self.root / "far" / ".git" / "company" / "inbox"
+        far.mkdir(parents=True)
+        self.write(far, [{"id": "z", "kind": "deliver", "ask": None, "at": 9, "status": "sent", "file": "/z.md",
+                          "from": {"name": "調べ", "place": "/v"}, "holders": [{"holder": "持ち主（価値で選ぶ）"}]}])
+        self.assertEqual(json.loads(self.run_todo(json=True)[1])["owner_questions"], [])
+        self.ports.attrs = lambda cwd: {deliver.DELIVERED_TO: json.dumps([str(far)])}
+        self.assertEqual([q["id"] for q in json.loads(self.run_todo(json=True)[1])["owner_questions"]], ["z#1"])
 
     def test_filters_by_state_and_destination_into_a_flat_list(self):
         self.ports.now = lambda: 5 + 3600

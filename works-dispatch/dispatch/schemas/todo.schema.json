@@ -26,7 +26,7 @@
     "held_by": {"type": "array", "items": {"type": "string"}},
     "owner_questions": {
       "type": "array",
-      "description": "閉じていない持ち主の問い（結果報告の届いた順。絞り込みと --all に依らず全部）。同じ問いの元と写しは 1 件ずつ出し、同じ group を持つ。id は --settle の番号、place は結果報告を打った場所、path は要約のファイル",
+      "description": "閉じていない持ち主の問い（結果報告の届いた順。絞り込みと --all に依らず全部）。同じ問いの元と写しは 1 件ずつ出し、同じ group を持つ。id は --settle の番号、place は結果報告を打った会話の作業フォルダ（作業場のルートかその下）、path は要約のファイル",
       "items": {
         "type": "object",
         "required": ["id", "group", "ask", "at", "place", "path"],

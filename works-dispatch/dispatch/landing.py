@@ -131,7 +131,7 @@ def _land_rules(ports, repo, name, place, attrs, config_path):
 def _land_ready(ports, source, path, branch, dry_run):
     """部署がブランチに乗り、場所に未コミットの変更が無いかを確かめる。止めるなら終了の値、進めるなら None。"""
     if dry_run:
-        print("空打ち（--dry-run）: することを見立てるだけで、何も書かない・push しない・部署に頼まない")
+        print("空打ち（--dry-run）: することを見立てるだけで、何も書かない・push しない・部署に頼まない（取り込み方 pr の pr_check は走らせる）")
     if not branch:
         print("止めた: 部署がブランチに乗っていない")
         return 1
