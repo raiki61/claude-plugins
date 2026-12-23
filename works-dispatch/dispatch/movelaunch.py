@@ -4,9 +4,11 @@
 """
 
 import argparse
+import contextlib
 import functools
 import os
 import pathlib
+import shutil
 import sys
 import time
 
@@ -59,8 +61,7 @@ def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, no
     old = attrs.get("account")
     acc = {x.name: x for x in cfg.accounts}
     if head:
-        rc, said = _move_desk(company, dept, acc[chosen], lambda: first_text(attrs, dept, old, chosen, why, head) + _handoff_line(
-            os.path.join(ports.git.git_dir(company["root"]), wakenames.HANDOFF)), ports, settings, acc.get(old), hold)
+        rc, said = _move_desk(company, dept, acc[chosen], first_text(attrs, dept, old, chosen, why, head), ports, settings, acc.get(old), hold)
     else:
         rc, said = _move_dept(a, cfg, company, dept, acc.get(old), chosen, lambda at: first_text(at, dept, old, chosen, why, head),
                               ports, task, settings, hold)
@@ -139,19 +140,27 @@ def first_text(attrs, dept, old, chosen, why, head):
     return head_line
 
 
-def _handoff_line(path):
-    """前の会話が書いた引継ぎ（wakenames.HANDOFF）が在れば、最初の文に足す一文。引継ぎは書いた時刻の名前（handoff-<時刻>.md）に替えて
-    退け、退けた先を指す（残すと、後のタスクの --move がそのタスクの物でない引継ぎを指し続ける）。名前を替えられなければ、元の場所を指す。"""
+def _handoff(folder):
+    """前の会話が folder（作業場の git ディレクトリ）に書いた引継ぎ（wakenames.HANDOFF）の (最初の文に足す一文, 起動できた後に呼ぶ片付け)。
+    一文は、書いた時刻の名前（handoff-<時刻>.md）の写しを指す。元のファイルは起動できてから消す: 残すと、後のタスクの --move が前のタスクの
+    引継ぎを指し続け、起動の前に消すと、起動できなかった後の打ち直しが引継ぎを指さない。写せなければ元の場所を指し、消さない。"""
+    path = os.path.join(folder, wakenames.HANDOFF)
     try:
-        at = time.localtime(os.path.getmtime(path))
+        written = os.stat(path).st_mtime
     except OSError:
-        return ""   # 引継ぎを書いていない
-    kept = os.path.join(os.path.dirname(path), f"handoff-{time.strftime('%Y%m%d-%H%M%S', at)}.md")
+        return "", lambda: None   # 引継ぎを書いていない
+    at = time.localtime(written)
+    kept = os.path.join(folder, f"handoff-{time.strftime('%Y%m%d-%H%M%S', at)}.md")
     try:
-        os.replace(path, kept)
+        shutil.copy2(path, kept)
     except OSError:
-        kept = path   # 退けられなくても、引継ぎは指す
-    return f" 前の会話が書いた引継ぎ {kept}（{time.strftime('%Y-%m-%d %H:%M', at)} に書いた）が在る。続きを再開する前に読む。"
+        kept = path   # 写せなくても、引継ぎは指す
+
+    def settle():
+        with contextlib.suppress(OSError):   # 消せなければ、次の --move がもう一度指すだけ
+            if kept != path and os.stat(path).st_mtime == written:   # 起動した会話が書き直した引継ぎは消さない
+                os.unlink(path)
+    return f" 前の会話が書いた引継ぎ {kept}（{time.strftime('%Y-%m-%d %H:%M', at)} に書いた）が在る。続きを再開する前に読む。", settle
 
 
 def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, settings, hold=None):
@@ -177,12 +186,13 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
         pass
     _clear_stopped_marks(company, dept, attrs, hold, ports)
     brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
-    pathlib.Path(brief).write_text(text_of(attrs) + _dropped_line(idle, shells) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF))
-                                   + "\n", encoding="utf-8")
+    handoff, settle_handoff = _handoff(os.path.dirname(brief))
+    pathlib.Path(brief).write_text(text_of(attrs) + _dropped_line(idle, shells) + handoff + "\n", encoding="utf-8")
     ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, [x.name for x in cfg.accounts], stopped)
     repo = config.repo_at(cfg, company["root"], ports.origin)
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
+        settle_handoff()
         return 0, _dropped_line(idle, shells).strip() or None   # ログの moved の行に、止めた裏の処理を残す
     back = _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited)
     return rc, "。".join(x for x in (back, _shells_said(shells).strip()) if x)
@@ -357,7 +367,8 @@ def _clear_stopped_marks(company, dept, attrs, hold, ports):
 def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, names=(), replaces=()):
     """--task の道へ渡す引数（Namespace）と、受けているタスクがあるときの結びの文。names は設定のアカウントの名前（依頼元のアカウントが
     その中に在るときだけ渡す。無い名前を渡すと --task の道が止める）。replaces は止めた前の会話の id（長い id と短い id）で、--task の道の
-    同じ名前の会話の確かめ（deptstart.check_names）が、一覧に残る前の会話を別の会話と数えないよう渡す。"""
+    同じ名前の会話の確かめ（deptstart.check_names）が、一覧に残る前の会話を別の会話と数えないよう渡す。id が分からなくても空の並びで渡し、
+    起動し直しだと伝える（deptstart.plan_row が、同じ作業場のほかの会話で止めない）。"""
     ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
@@ -400,9 +411,8 @@ def _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, port
     return "--task と同じ道で起動できなかった（上の出力を見る）。" + (f"前の会話を {how} で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
 
 
-def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=None):
-    """窓口の会話を /exit で終え、同じペインで移る先のアカウントの会話を窓口の名前（と役の起動の設定）で起動する。(終了の値, 言葉)。
-    text_of は最初の文を作る（引継ぎを時刻の名前へ退けるので、起動する直前にだけ呼ぶ。今は起動し直さないときに退けると、次が指さない）。"""
+def _move_desk(company, dept, acc, text, ports, settings, old_acc=None, hold=None):
+    """窓口の会話を /exit で終え、同じペインで移る先のアカウントの会話を窓口の名前（と役の起動の設定）で起動する。(終了の値, 言葉)。text は最初の文。"""
     attrs = dept["attrs"]
     sid = attrs.get("session")
     pane = _desk_pane(dept, attrs, ports)
@@ -428,8 +438,10 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
                                                       wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
                                                       wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold},
                    ports.git)
-    got = launch.start_named(acc.command, pane, attrs.get("name") or "窓口", text_of(), ports.term, settings=conf, model=model, effort=effort)
+    handoff, settle_handoff = _handoff(ports.git.git_dir(company["root"]))
+    got = launch.start_named(acc.command, pane, attrs.get("name") or "窓口", text + handoff, ports.term, settings=conf, model=model, effort=effort)
     if got["status"] == "ready":
+        settle_handoff()
         return 0, warn
     # 新しい会話が立たなかった: 前の会話を --resume で同じペインに戻す（窓口を消したままにしない。2026-10-17 に段取りが 22 分消えた）
     provision.mark(company["root"], company["root"], {wakenames.LAUNCHED: attrs.get(wakenames.LAUNCHED), wakenames.LAUNCHING: None}, ports.git)

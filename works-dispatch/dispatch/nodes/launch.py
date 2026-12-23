@@ -31,14 +31,14 @@ BUSY = "作業場のペインの前で、シェルではない物が動いてい
 
 
 def _run_ready(h, pane, command, result, blocked_tail=""):
-    """ペインの前がシェルなら command を打ち、会話が入力を待つまで待って、result の status と detail を書いて返す。
+    """ペインの前がシェルなら command（最初の文を付けた起動）を打ち、会話が始まるまで待って、result の status と detail を書いて返す。
     status は ready・pane_busy・blocked・launch_failed（result の始めの値）。blocked_tail は確認の画面で止まったときの訳に足す字。"""
     try:
         if not h.shell_in_front(pane):
             result.update(status="pane_busy", detail=BUSY)
             return result
         h.run(pane, command)
-        state = h.wait_ready(pane)
+        state = h.wait_ready(pane, until=term.STARTED)
         seen = h.agent(pane)
     except h.Error as e:
         result["detail"] = str(e)
@@ -220,12 +220,12 @@ def start_named(command, pane, name, text, h=term, posix=None, settings=None, mo
 
 def bring_back(pane, command, h=term):
     """起動し直せなかったとき、ペインのシェルで command（前の会話へ戻るコマンド。`<コマンド> --resume <id>` か `<コマンド> attach <短い id>`）を
-    打ち、会話が戻るのを待つ。戻れば None、ほかは訳。"""
+    打ち、会話が戻るのを待つ（戻った会話が動き出していても、手が空くのは待たない）。戻れば None、ほかは訳。"""
     try:
         if not h.shell_in_front(pane):
             return f"窓 {pane} の前にシェルが居ない"
         h.run(pane, command)
-        state = h.wait_ready(pane)
+        state = h.wait_ready(pane, until=term.STARTED)
         seen = h.agent(pane)
     except h.Error as e:
         return str(e)

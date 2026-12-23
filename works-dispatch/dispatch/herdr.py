@@ -314,8 +314,14 @@ def shell_in_front(pane, runner=_default_runner):
     return info.get("foreground_process_group_id") == info.get("shell_pid")
 
 
-def wait_ready(pane, runner=_default_runner, pause=lambda: time.sleep(0.5)):
+# 会話が始まったと見る状態（wait_ready の until）。最初の文を付けて起動した会話と、戻した会話は、入力を待たずに動き出す
+STARTED = ("working", "idle", "done", "blocked")
+
+
+def wait_ready(pane, runner=_default_runner, pause=lambda: time.sleep(0.5), until=()):
     """起動した直後に、会話が見つかって入力を待つか、確認の画面（フォルダの信頼・ログインなど）で止まるまで待ち、状態を返す。
+    until を渡すと、その状態のどれかを見た所で返す（herdr agent wait --until）。会話が始まったかだけを見る呼び手は STARTED を渡す。渡さないと、
+    動き出した会話のターンと裏の処理が終わるまで返らない（2026-12-23 に、--move が窓口を起動した後、新しい会話の手が空くまで 29 分待った）。
 
     agent wait に --until を付けないと、idle・done・blocked のどれでも返る（herdr agent wait --help）。idle だけを待つと、
     確認の画面で止まった会話を永久に待ち、後ろの PR の起動まで止まる。
@@ -327,7 +333,7 @@ def wait_ready(pane, runner=_default_runner, pause=lambda: time.sleep(0.5)):
     started = False
     while True:
         try:
-            got = _call(["herdr", "agent", "wait", pane], runner)
+            got = _call(["herdr", "agent", "wait", pane, *(x for s in until for x in ("--until", s))], runner)
             return got.get("agent", {}).get("agent_status", "idle")
         except HerdrError as e:
             if e.detail != "agent_not_found":

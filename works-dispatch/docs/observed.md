@@ -5,6 +5,7 @@ dispatch が頼る herdr・Claude Code・git・gh の振る舞いのうち、文
 確かめた版は、herdr 0.9.3、Claude Code 2.1.299、git 2.50.1（Apple Git-155）、gh 2.102.0。項の頭に別の版を書いた物は、その版で確かめた。版が変わったら、ここを確かめ直す。
 
 - herdr の `agent wait` は、まだ会話を見つけていないペインでは待たずに `agent_not_found` を返す。`herdr.wait_ready` は、ペインで前面に動いているプロセス（`pane process-info`）を見て待ち直す。
+- 2026-12-23（Claude Code 2.1.357、herdr 0.9.5）: `claude -p` と Agent SDK で動く会話も、動いている間は `claude agents --json` に載り、人が窓で開いた会話と同じ `kind: "interactive"` になる（名前はフォルダの名前から付く。見分ける `entrypoint`〔`sdk-cli`・`sdk-ts`〕は一覧に出ない）。会話から切り離して起動した物は、起動した会話を `claude stop` で止めた後も動き続ける。`herdr agent wait` は `--until` を渡さないと idle・done・blocked まで返らず、最初の文を付けて起動した会話では、ターンと裏の処理が終わるまで待つ（窓口の起動し直しで 29 分）。会話が始まったかだけを見るなら `--until working` も渡す。
 - herdr の `pane run` は、成功しても何も出力しない。`workspace close` は 2026-10-14 には何も出さず、2026-10-15 には `{"result": {"type": "ok"}}` を返した（どちらも受ける）。
 - `herdr agent prompt` で送った `/exit` は、文字は入るが送信されなかった（Enter をもう 1 回押す必要があった）。`/attention:catchup 1737` は 1 回で送信された。違いの理由は調べていない。
 - 新しいフォルダで Claude Code を起動すると、信頼の確認が出る。2.1.301 では、この画面の Esc は「取り消し」で、既定の選び（No, exit）と同じく会話を始めずに終わり、そのフォルダは信頼済みとして記録されない（`~/.claude.json` の `projects` に、そのフォルダの項目が増えない）。2026-10-16 に、使い捨てのフォルダで起動して Esc を送り、確かめた（まっさらな環境での 2 回目の試し `docs/trials/2026-10-16-clean-env-2.md` の「1 回目の 14 件の今」の 12 と同じ）。前の版のこの行は「Esc で会話が進み、信頼済みになる」と書いていたが、今の版とは逆。信頼するには「Yes, I trust this folder」を選んで Enter を押す。

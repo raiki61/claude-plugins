@@ -569,9 +569,37 @@ class Task(TaskWorld, unittest.TestCase):
         self.g.add_worktree(elsewhere, "task/fix", "origin/main")
         ports = self.ports({f"{pathlib.Path(self.cfg).parent}/c1": [{"sessionId": "s1", "name": "別", "cwd": elsewhere}]})
         rc, out = self.run_task(ports)
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1, out)   # 起動していないことを、呼んだ側（--move・--ask）に終了の値で知らせる
         self.assertIn("already_open", out)
         self.assertEqual(ports.term.writes, [])
+
+    def test_no_account_to_start_on_is_told_by_the_exit_code(self):
+        ports = self.ports()
+        ports.limits_seq = [over("a1")]
+        rc, out = self.run_task(ports)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no_account", out)
+        self.assertEqual(ports.term.writes, [])
+
+    def test_another_talk_in_the_place_does_not_stop_a_restart(self):
+        # --move の起動し直し（replaces が在る。止めた会話の id が分からなければ空）は、部署の会話を入れ替えるだけ。部署の会話が起動した
+        # claude -p や SDK の会話は、一覧に人の会話と同じ kind interactive で載り、部署の会話を止めた後も同じ作業場で動く
+        real = deptstart._task
+        for i, replaces in enumerate((("old-full", "old"), ())):
+            with self.subTest(replaces=replaces):
+                branch = f"task/fix-{i}"
+                place = str(pathlib.Path(self.root).parent / f"hand-made-{i}")
+                self.g.add_worktree(place, branch, "origin/main")
+                ports = self.ports({f"{pathlib.Path(self.cfg).parent}/c1": [
+                    {"pid": 9, "kind": "interactive", "sessionId": "s-sdk", "name": "hand-made-fc", "cwd": place, "status": "busy"}]})
+
+                def task(cfg, repo, a, p, replaces=replaces, **kw):
+                    a.replaces = replaces
+                    return real(cfg, repo, a, p, **kw)
+                with mock.patch.object(deptstart, "_task", task):
+                    rc, out = self.run_task(ports, branch=branch)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(len(self.sent(ports)), 1)
 
     def test_a_reused_place_loses_the_desk_process_number_copied_from_the_head_office(self):
         # 前の版で作った PR の作業場には本社の company.pid が写っている。残ると部署が窓口の席と見られ、役の本文を受けない（3d3ccc）

@@ -128,7 +128,7 @@ class FakeHerdr(WorktreeHerdr):
     def read(self, pane, lines, ansi=False):
         return self.screen
 
-    def wait_ready(self, pane):
+    def wait_ready(self, pane, until=()):
         return "idle"
 
     def agent(self, pane):

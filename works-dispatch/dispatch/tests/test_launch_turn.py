@@ -37,8 +37,8 @@ class FakeHerdr:
             return self._shell.pop(0) if len(self._shell) > 1 else self._shell[0]
         return self._shell
 
-    def wait_ready(self, pane):
-        self.calls.append(("wait_ready", pane))
+    def wait_ready(self, pane, until=()):
+        self.calls.append(("wait_ready", pane) + ((tuple(until),) if until else ()))
         return self._ready
 
     def agent(self, pane):
@@ -60,6 +60,24 @@ class FakeHerdr:
 ROW = {"number": 7, "clone_path": "/c/r-pr-7", "account": {"name": "p1", "command": "claude-x"}}
 CATCHUP = "/attention:catchup"
 SECOND = "1. 深掘り\n2. 世の中の解 'x' $y"
+
+
+class StartInFront(unittest.TestCase):
+    """窓の前で会話を起動する・戻す口（start_named・bring_back）は、会話が始まったのを見たら返り、会話の手が空くのは待たない。"""
+
+    def test_a_talk_that_is_already_working_has_started(self):
+        for what, call, good in (("start_named", lambda h: launch.start_named("claude-x", "w:p1", "窓口", "続き", h, posix=True)["status"], "ready"),
+                                 ("bring_back", lambda h: launch.bring_back("w:p1", "claude-x --resume s", h), None)):
+            with self.subTest(what=what):
+                h = FakeHerdr(ready="working", agent={"agent": "claude", "agent_status": "working"})
+                self.assertEqual(call(h), good)
+                (waited,) = [c for c in h.calls if c[0] == "wait_ready"]
+                self.assertIn("working", waited[2])
+
+    def test_a_confirmation_screen_is_not_a_start(self):
+        h = FakeHerdr(ready="blocked", agent={"agent": "claude", "agent_status": "blocked"})
+        self.assertEqual(launch.start_named("claude-x", "w:p1", "窓口", "続き", h, posix=True)["status"], "blocked")
+        self.assertIsNotNone(launch.bring_back("w:p1", "claude-x --resume s", h))
 
 
 class StartBackground(unittest.TestCase):
