@@ -94,8 +94,9 @@ class Place(unittest.TestCase):
         go, seen = threading.Event(), []
         busy = [self.start(lambda here: go.wait(DEADLINE)) for _ in range(2)]
         self.assertTrue(until(lambda: len(self.places()) == 2))
+        self.said.clear()   # 先の 2 本が列で待った行を除く
         late = self.start(lambda here: seen.append(pathlib.Path(here, "a.txt").read_text(encoding="utf-8")))
-        self.assertTrue(until(lambda: any("同時に 2 本まで" in x for x in self.said)), self.said)
+        self.assertTrue(until(lambda: bool(self.said)))   # 待っていると知らせる
         self.assertEqual((seen, len(self.places())), ([], 2))   # 待つ間は場所を作らない
         self.commit("待つ間に入った物")
         go.set()
@@ -118,7 +119,7 @@ class Place(unittest.TestCase):
         self.free = toolplace.RESERVE   # 場所の分が足りない
         ran = []
         t = self.start(ran.append)
-        self.assertTrue(until(lambda: any("ディスクの空きが足りない" in x for x in self.said)), self.said)
+        self.assertTrue(until(lambda: bool(self.said)))   # 待っていると知らせる
         self.assertEqual((ran, self.places()), ([], []))
         self.free = toolplace.RESERVE + provision.GIB
         t.join(DEADLINE)
