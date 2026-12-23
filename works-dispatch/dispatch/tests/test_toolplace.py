@@ -51,8 +51,8 @@ class Place(unittest.TestCase):
         git("-C", self.src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", text)
         git("-C", self.src, "push", "-q", "origin", "main")
 
-    def place(self, tool="copy"):
-        return toolplace.place(self.src, self.inbox, tool, self.ports, say=self.said.append)
+    def place(self, tool="copy", paths=()):
+        return toolplace.place(self.src, self.inbox, tool, self.ports, paths, say=self.said.append)
 
     def places(self):
         return [e["path"] for e in gitx.listed_worktrees(self.src) if tools.is_place(e["path"])]
@@ -63,32 +63,46 @@ class Place(unittest.TestCase):
             gitx.remove_detached(self.src, path)
             rmtree(os.path.dirname(path))
 
-    def start(self, body, tool="copy"):
+    def start(self, body, tool="copy", paths=()):
         """別のスレッドで、場所を取って body(場所) を走らせる。"""
         def run():
-            with self.place(tool) as (here, _):
+            with self.place(tool, paths) as (here, _):
                 body(here)
         t = threading.Thread(target=run, daemon=True)
         t.start()
         return t
 
     def test_calls_over_the_limit_wait_and_all_of_them_run(self):
-        lock, now, most, done = threading.Lock(), [0], [0], []
+        go, ran = threading.Event(), []
 
         def work(here):
-            with lock:
-                now[0] += 1
-                most[0] = max(most[0], now[0], len(self.places()))
-            time.sleep(0.05)
-            with lock:
-                now[0] -= 1
-                done.append(here)
-        running = [self.start(work) for _ in range(6)]
+            ran.append(here)
+            go.wait(DEADLINE)
+        running = [self.start(work) for _ in range(2)]
+        self.assertTrue(until(lambda: len(ran) == 2))   # 上限までは同時に走る
+        self.said.clear()
+        running += [self.start(work) for _ in range(3)]
+        self.assertTrue(until(lambda: len(self.said) >= 3), self.said)   # 上限を超えた 3 本が、どれも待っている
+        self.assertEqual((len(ran), len(self.places())), (2, 2))
+        go.set()
         for t in running:
             t.join(DEADLINE)
-        self.assertEqual((len(done), len(set(done))), (6, 6))   # 落とした呼びは無く、場所は呼びごとに別
-        self.assertEqual(most[0], 2)
+        self.assertEqual((len(ran), len(set(ran))), (5, 5))   # 落とした呼びは無く、場所は呼びごとに別
         self.assertEqual(self.places(), [])   # 終われば場所は残らない
+
+    def test_waiting_calls_run_in_the_order_they_came(self):
+        go, order = threading.Event(), []
+        queue = pathlib.Path(os.path.dirname(self.inbox), toolplace.FOLDER, "tool-copy", "queue")
+        with mock.patch.object(toolplace, "PARALLEL", 1):
+            running = [self.start(lambda here: (order.append(0), go.wait(DEADLINE)))]
+            self.assertTrue(until(lambda: order == [0]))
+            for n in (1, 2, 3):
+                running.append(self.start(lambda here, n=n: order.append(n)))
+                self.assertTrue(until(lambda n=n: len(list(queue.glob("*.ticket"))) == n))   # 前の呼びが列に入ってから次を打つ
+            go.set()
+            for t in running:
+                t.join(DEADLINE)
+        self.assertEqual(order, [0, 1, 2, 3])
 
     def test_a_waiting_call_is_told_and_sees_the_main_branch_of_when_it_starts(self):
         go, seen = threading.Event(), []
@@ -124,6 +138,31 @@ class Place(unittest.TestCase):
         self.free = toolplace.RESERVE + provision.GIB
         t.join(DEADLINE)
         self.assertEqual(len(ran), 1)
+
+    def test_a_tool_that_names_its_folders_gets_only_them_and_is_not_held_by_the_limit(self):
+        for name in ("tools/in.txt", "big/out.txt"):
+            pathlib.Path(self.src, name).parent.mkdir()
+            pathlib.Path(self.src, name).write_text(name, encoding="utf-8")
+        git("-C", self.src, "add", "tools", "big")
+        self.commit("フォルダを足す")
+        go, seen = threading.Event(), []
+
+        def work(here):
+            seen.append(sorted(p.relative_to(here).as_posix() for p in pathlib.Path(here).rglob("*.txt")))
+            go.wait(DEADLINE)
+        running = [self.start(work, paths=["tools"]) for _ in range(3)]
+        self.assertTrue(until(lambda: len(seen) == 3), seen)   # 上限の 2 本を超えて、同時に走る
+        self.assertEqual(seen, [["a.txt", "tools/in.txt"]] * 3)
+        go.set()
+        for t in running:
+            t.join(DEADLINE)
+        self.assertEqual(self.places(), [])
+        # 出していないファイルは消した物に見えず、ツールが足した物だけが残る（落ちた場所を残す時も同じ）。全部要る段では出せる
+        with self.place(paths=["tools"]) as (here, _):
+            self.assertTrue(gitx.is_clean(here))
+            git("-C", here, "sparse-checkout", "disable")
+            self.assertTrue(pathlib.Path(here, "big", "out.txt").exists())
+        self.assertTrue(pathlib.Path(self.src, "big", "out.txt").exists())   # 代表の clone には響かない
 
     def test_an_unreadable_disk_does_not_make_the_call_wait(self):
         self.free = None

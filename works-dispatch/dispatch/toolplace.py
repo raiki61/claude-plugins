@@ -1,15 +1,18 @@
 """機械窓口のツール（--call と合図）を走らせる場所を、同時に走る本数とディスクの空きで絞って作る。calls.py の下の段で、場所そのものの
 作り方と消し方は nodes/tools.py（place・settle・sweep）が、並ぶ列は nodes/landqueue.py が持つ。
 
-場所はメインブランチの中身を全部出した worktree なので大きく（my_notes で約 0.7 GB）、ツールは通信を待つ間もずっと場所を持つ。前は呼びの数だけ
+場所はメインブランチの中身を全部出した worktree なので大きく（2026-12-23 の my_notes で約 0.7 GB）、ツールは通信を待つ間もずっと場所を持つ。前は呼びの数だけ
 作り、2026-12-23 に my_notes の写しのツールが 23 本並んで、145 GB のディスクの空きが 0 になった（タスク 59ec24）。
 - ツール（名前ごと）に、同時に走る本数の枠（PARALLEL）を置く。枠が空くまでの待ちは、申し出た順に 1 本ずつ通す列（landqueue.turn）に並ぶ。
   ほかのツールの枠と列は別なので、1 つのツールが混んでも、ほかのツールは待たない。
+- 要るフォルダを会社の形の paths に書いたツールは、場所にそのフォルダだけを出し、本数の枠を取らない。my_notes の写しは、長い取得の間は
+  ツールのコードと来歴しか要らず（全部のファイルが要るのは、メインブランチへ入れる列の先頭の 1 本だけ）、それだけなら場所は約 32 MB で
+  （2026-12-23）、何本並んでも全部を出した場所は 1 つで済む。枠は、全部を出すツールのためだけに在る。
 - 列の先頭が枠を取り、ディスクの空きを確かめてから場所を作り、作り終えたら列を次に渡す。空きの確かめと場所を作るのが 1 本ずつになり、
   同じツールの呼びが同じ空きを当てにしない。
 - 待つ間は場所を作らない。待つ長さに上限は置かない（期限を足さない決まり D5）。待っていることは標準エラーに出す。
-- 枠と列はファイルのロック（flock・msvcrt.locking）なので、持つ処理が落ちれば OS が外す。落ちた処理の場所は、待つ間と次に場所を作るときに
-  sweep が消す。
+- 枠と列はファイルのロック（flock・msvcrt.locking）なので、持つ処理が落ちれば OS が外す。落ちた処理の場所は、同じ会社で次に
+  場所を作るときと、空きが足りずに待つ間に sweep が消す（Windows では処理が居るかを確かめないので消さない。tools._alive）。
 - 場所は使い回さず、呼びごとに作って消す（2026-12-23 に my_notes で測ると、作るのに 3.2 秒・消すのに 0.7 秒で、ツールの走る 5〜20 分に
   比べて小さい。使い回すと、前の呼びの書きかけや残った処理が次の呼びに混じりうる）。
 """
@@ -38,15 +41,17 @@ def _say(line):
 
 
 @contextlib.contextmanager
-def place(root, inbox, tool_name, ports, say=_say, sleep=time.sleep):
+def place(root, inbox, tool_name, ports, paths=(), say=_say, sleep=time.sleep):
     """tools.place と同じ (場所, 注記) を、枠とディスクの空きが取れてから渡す。inbox は会社の受信箱（置き場をその隣に置く）。
+    paths（ツールが要ると書いたフォルダ）が在れば、場所にはそれだけを出し、本数の枠は取らない。
     抜けると、場所を消してから枠を空ける。書く口（枠と列のファイル・一時の worktree）。"""
     folder = os.path.join(os.path.dirname(inbox), FOLDER, f"tool-{tool_name}")
     with contextlib.ExitStack() as held:
         with landqueue.turn(os.path.join(folder, "queue"), say=say, sleep=sleep, what=f"ツール {tool_name} を走らせる順番の列"):
-            _take_slot(held, folder, tool_name, say, sleep)
-            _wait_room(root, tool_name, ports, say, sleep)
-            got = held.enter_context(tools.place(root, ports.git))   # 既定のブランチの先頭は、待ち終えた今の物を読む
+            if not paths:
+                _take_slot(held, folder, tool_name, say, sleep)
+            _wait_room(root, tool_name, paths, ports, say, sleep)
+            got = held.enter_context(tools.place(root, ports.git, paths=paths))   # 既定のブランチの先頭は、待ち終えた今の物を読む
         yield got
 
 
@@ -65,14 +70,14 @@ def _take_slot(held, folder, tool_name, say, sleep):
         sleep(POLL)
 
 
-def _wait_room(root, tool_name, ports, say, sleep):
+def _wait_room(root, tool_name, paths, ports, say, sleep):
     """場所を作っても RESERVE が残るだけの空きが在るまで待つ。空きを読めなければ待たない。足りない間は、落ちた処理の残した場所を消してみる。"""
     ref = ports.git.origin_head(root)
     if not ref:
         return   # 場所を作らず、代表の clone で走らせる（tools.place）
     base = tools.base()
     os.makedirs(base, exist_ok=True)
-    checkout = ports.git.tree_bytes(root, ref)
+    checkout = ports.git.tree_bytes(root, ref, paths=paths)
     need = RESERVE + (provision.ROOM_FALLBACK if checkout is None else checkout)
     told = False
     while True:
