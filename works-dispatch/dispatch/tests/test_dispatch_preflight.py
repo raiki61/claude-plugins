@@ -142,6 +142,11 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(len(got), 1, got)
         self.assertIn("p1 は timeout_seconds = 5（", got[0])
         self.assertNotIn("main", got[0])
+        longer = [re.sub(r"timeout_seconds = \d+", "timeout_seconds = 600", x).replace("interval_seconds = 30", "interval_seconds = 60") for x in lines]
+        self.assertEqual(notes(longer, known), [])   # 長い打ち切りと別の間隔は、行が消えないので言わない
+        many = tuple(account(f"a{i}") for i in range(limits_tabbar.HERDR_MAX_ENTRIES + 1))
+        self.assertEqual(len(notes(lines, many)), 1)   # herdr に並べられる数を超えても落ちない
+        self.assertEqual(notes(lines, ()), [])   # 設定を読めないときは、比べる物が無い
         self.assertEqual(notes(['{ type = "hostname" },'], known), [])   # 使用率の行を貼っていない
         self.assertEqual(termsettings.tab_bar_notes(toml.with_name("missing.toml"), known), [])
 

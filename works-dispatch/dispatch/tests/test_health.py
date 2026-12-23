@@ -15,7 +15,9 @@ import claudex
 import claudex_proc
 import claudex_talk
 import cleankeep
+import config
 import health
+import limits
 import limits_entry
 import wakemark
 import wakenames
@@ -208,6 +210,9 @@ class Entry(unittest.TestCase):
         self.assertIn("動いた", p.stdout)
         self.assertIn("show", p.stdout)
 
+    def unseen(self):
+        return limits.problems([config.Account("a", "claude-a", str(self.cfg), None, True)], self.home, NOW)
+
     def test_the_tab_bar_line_never_goes_empty_or_fails(self):
         # herdr は、失敗か空の出力で終わった行を消す。どの壊れ方でも、アカウントの名の付いた字を出して 0 で終わる
         show = [sys.executable, str(DISPATCH / "limits_entry.py"), "--accounts", str(self.snapshot), "show", "a"]
@@ -217,6 +222,10 @@ class Entry(unittest.TestCase):
                 touch(self.new / "dispatch" / "limits.py", body)
                 p = subprocess.run(show, capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual((p.returncode, p.stdout.strip()), (0, "a 表示できない"), p.stderr)
+                self.assertEqual(len(self.unseen()), 1)   # 訳は --check と --tree が出す
+        touch(self.new / "dispatch" / "limits.py", "print('a 7d 1%')")
+        p = subprocess.run(show, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((p.stdout.strip(), self.unseen()), ("a 7d 1%", []))   # 出せたら、失敗の控えは消える
         self.snapshot.write_text("壊れた写し", encoding="utf-8")
         p = subprocess.run(show, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((p.returncode, p.stdout.strip()), (0, "a 表示できない"), p.stderr)

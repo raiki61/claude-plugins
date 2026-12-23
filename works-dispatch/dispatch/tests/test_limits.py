@@ -481,7 +481,7 @@ class HerdrConfig(unittest.TestCase):
         # macOS に付いてくる python3 は 3.9。タブバーから呼ぶファイルは、その文法で読めること
         lib = sorted(str(p.relative_to(DISPATCH)) for p in (DISPATCH / "vendor" / "multi_account_lib").glob("*.py"))
         self.assertTrue(lib, "vendor/multi_account_lib/ の .py が 1 つも無い（検査が空振りしている）")
-        for rel in ("limits.py", "limits_probe.py", "limits_store.py", "limits_tabbar.py", "vendor/claude_auth.py", *lib):
+        for rel in ("limits.py", "limits_entry.py", "limits_probe.py", "limits_store.py", "limits_tabbar.py", "vendor/claude_auth.py", *lib):
             with self.subTest(file=rel):
                 ast.parse((DISPATCH / rel).read_text(encoding="utf-8"), feature_version=(3, 9))
 

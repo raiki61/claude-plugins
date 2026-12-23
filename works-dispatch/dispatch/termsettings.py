@@ -58,13 +58,13 @@ def tab_bar_notes(herdr_toml, accounts):
     fix = "limits.py herdr-config を打ち、出た行を貼り直す（設定をほかの物が作っているなら、その元を直す）"
     missing = [a.name for a in accounts if a.limits and a.name not in shown]
     notes = [f"herdr のタブバーに、アカウント {'・'.join(missing)} の使用率の行が無い。{fix}"] if missing else []
-    metered = [a for a in accounts if a.limits and a.name in shown]
-    now = limits_tabbar.shown_accounts(tomllib.loads("x = [\n" + "\n".join(
-        limits_tabbar.herdr_entries(metered, "/limits-entry.py", "/accounts.json")) + "\n]")["x"])
-    old = {n: "、".join(f"{k} = {shown[n].get(k)}（今の版は {v}）" for k, v in now[n].items() if shown[n].get(k) != v) for n in now}
-    if any(old.values()):
-        notes.append("herdr のタブバーの使用率の行が、今の版の出す行と違う（打ち切りの秒が短いと、機械が重いときに行が消える）: "
-                     + "／".join(f"{n} は {diff}" for n, diff in old.items() if diff) + f"。{fix}")
+    line = limits_tabbar.herdr_entries([a for a in accounts if a.limits][:1], "/limits-entry.py", "/accounts.json")[0]   # 秒はどの行も同じ
+    want = next(iter(limits_tabbar.shown_accounts(tomllib.loads("x = [" + line + "]")["x"]).values()), {})
+    short = {n: "、".join(f"{k} = {got[k]}（今の版は {v}）" for k, v in want.items() if isinstance(got.get(k), int) and got[k] < v)
+             for n, got in shown.items()}
+    if any(short.values()):
+        notes.append("herdr のタブバーの使用率の行の打ち切りが短く、機械が重いときに行が消える: "
+                     + "／".join(f"{n} は {text}" for n, text in short.items() if text) + f"。{fix}")
     return notes
 
 
