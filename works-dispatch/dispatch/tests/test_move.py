@@ -88,6 +88,24 @@ class Move(MoveWorld, unittest.TestCase):
             self.assertEqual(self.main(self.src, "--move", "調べ")[0], 0)
         self.assertNotIn("前の会話が書いた引継ぎ", seen[2]["brief"])   # 後の --move は、前のタスクの引継ぎを指さない
 
+    def test_a_move_after_one_that_did_not_start_still_points_to_the_handoff(self):
+        # 起動できなかった --move は失敗としてログに残し、引継ぎを元の名前のまま残す。打ち直した --move の最初の文も引継ぎを指す
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "ask": "q1", "boss-inbox": self.inbox, "job": "d"}, self.g)
+        handoff = os.path.join(self.g.git_dir(self.place), wakenames.HANDOFF)
+        pathlib.Path(handoff).write_text("# 引継ぎ\n", encoding="utf-8")
+        briefs = []
+        for rc_task, status in ((1, "failed"), (0, "done")):
+            seen, task = self.fake_task(rc=rc_task)
+            with mock.patch.object(deptstart, "_task", task):
+                rc, out = self.main(self.src, "--move", "調べ")
+            self.assertEqual(rc, rc_task, out)
+            self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "moved"][-1]["status"], status)
+            self.assertEqual(os.path.exists(handoff), rc_task != 0)
+            briefs.append(seen[0]["brief"])
+        (kept,) = [n for n in os.listdir(self.g.git_dir(self.place)) if n.startswith("handoff-")]
+        for brief in briefs:
+            self.assertIn(f"前の会話が書いた引継ぎ {os.path.join(self.g.git_dir(self.place), kept)}（", brief)
+
     def test_the_desk_keeps_the_handoff_when_it_does_not_start_again_now(self):
         # 窓口の --move は、ターンの途中で今は起動し直さないと決める前に引継ぎを時刻の名前へ退けていて、次の起動し直しが引継ぎを指さなかった
         self.desk_world()

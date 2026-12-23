@@ -270,17 +270,22 @@ class _TaskStart:
         return None
 
     def plan_row(self):
-        """1 件の割り振り（assign.plan）。アカウントに振れなければ、訳を出して終了の値 0 で止める。"""
+        """1 件の割り振り（assign.plan）。起動しない結末（会話がもう開いている・振れるアカウントが無い）なら、訳を出して終了の値 1 で止める
+        （finish と同じく、会話が起きなかったことを呼んだ側に終了の値で知らせる）。"""
         a, cfg = self.a, self.cfg
+        # --move の起動し直し（a.replaces が在る。止めた会話の id が分からなければ空の並び）は、部署の会話を 1 つ入れ替えるだけで、作業場の
+        # 会話を増やさない。部署の会話が起動した claude -p や SDK の会話（切り離したレビューなど）は、止めた後も同じ作業場で動き続け、
+        # 会話の一覧には人の会話と同じ形で載るので、それらを開いている会話と数えて止めない。部署の会話が残っていれば check_names が止める
+        others = [] if getattr(a, "replaces", None) is not None else self.sess
         row = self.row = assign.plan(self.repo, [{"number": None, "kind": "task", "title": a.task, "head": a.branch}],
-                                     sessions.open_keys(self.sess), {s["cwd"] for s in self.sess if s["cwd"]}, self.ranked,
+                                     sessions.open_keys(others), {s["cwd"] for s in others if s["cwd"]}, self.ranked,
                                      cfg.limit_percent, None, _branch_places(self.found))[0]
         row["label"] = a.task
         if row["outcome"] != "assigned":
             why = {"already_open": "そのブランチの場所で会話がもう開いている（会話を閉じるのは持ち主だけ）",
                    "no_account": "使用率が上限に届かず、使える時間帯の中のアカウントが無い"}[row["outcome"]]
             print("\n".join(self.notes + [f"部署 {self.where}  {a.branch}  -  {row['outcome']}（{why}）"]))
-            return 0
+            return 1
         return None
 
     def build_attrs(self):

@@ -232,6 +232,11 @@ class Herdr(unittest.TestCase):
         self.assertEqual(herdr.wait_ready("wB:p1", runner=f, pause=lambda: None), "blocked")
         self.assertEqual(f.calls[0][0], ["herdr", "agent", "wait", "wB:p1"])
 
+    def test_wait_ready_ends_on_any_of_the_named_states(self):
+        f = Fake(ok({"id": "x", "result": {"type": "agent_waited", "agent": {"agent_status": "working"}}}))
+        self.assertEqual(herdr.wait_ready("p", runner=f, pause=lambda: None, until=("working", "idle")), "working")
+        self.assertEqual(f.calls[0][0], ["herdr", "agent", "wait", "p", "--until", "working", "--until", "idle"])
+
     def test_methods_from_schema(self):
         schema = {"schemas": {"request": {"oneOf": [
             {"properties": {"method": {"const": "agent.prompt"}}},
