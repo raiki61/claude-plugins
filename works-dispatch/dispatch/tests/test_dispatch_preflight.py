@@ -18,6 +18,7 @@ import wiring
 import ghx
 import gitx
 import herdr as real_herdr
+import limits_tabbar
 import termsettings
 from . import scratch
 
@@ -122,6 +123,27 @@ class RealPorts(unittest.TestCase):
         notes = termsettings.plugin_notes(toml, [])
         self.assertEqual(len(notes), 1, notes)
         self.assertIn(f"入口 {d / 'limits-entry.py'} が無い", notes[0])
+
+    def test_tab_bar_notes_name_accounts_that_are_not_or_not_reliably_shown(self):
+        account = lambda name, limits=True: config.Account(name, f"claude-{name}", None, None, limits)   # noqa: E731
+        known = (account("main"), account("p1"))
+        toml = pathlib.Path(scratch()) / "config.toml"
+        lines = limits_tabbar.herdr_entries(known, "/l/limits-entry.py", "/l/accounts.json")
+
+        def notes(entries, accts):
+            toml.write_text("[ui]\ntab_bar_right = [\n" + "\n".join(entries) + "\n]\n", encoding="utf-8")
+            return termsettings.tab_bar_notes(toml, accts)
+        self.assertEqual(notes(lines, (*known, account("nim", False))), [])   # 使用率の枠の無いアカウントは、並ばないのが正しい
+        got = notes(lines, (*known, account("p2")))   # 行を貼った後に足したアカウント
+        self.assertEqual(len(got), 1, got)
+        self.assertIn(" p2 ", got[0])
+        short = re.sub(r"timeout_seconds = \d+", "timeout_seconds = 5", lines[1])   # 前の版の行を貼ったまま
+        got = notes([lines[0], short, lines[2]], known)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("p1 は timeout_seconds = 5（", got[0])
+        self.assertNotIn("main", got[0])
+        self.assertEqual(notes(['{ type = "hostname" },'], known), [])   # 使用率の行を貼っていない
+        self.assertEqual(termsettings.tab_bar_notes(toml.with_name("missing.toml"), known), [])
 
     def test_gone_plugin_paths_finds_orphaned_and_not_installed_versions(self):
         # 2026-10-18、herdr のタブバーが .orphaned_at の付いた 0.1.3 を呼び続けていた。在るうちは「もう無い」で見つからない

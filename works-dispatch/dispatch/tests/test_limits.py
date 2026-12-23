@@ -107,8 +107,13 @@ class Render(unittest.TestCase):
         self.assertTrue(limits.stale(old, NOW))
         self.assertEqual(limits.render("p2", old, NOW), "p2 7d 28% 2d4h  古い")
 
-    def test_no_snapshot_is_empty(self):
-        self.assertEqual(limits.render("a", None, NOW), "")
+    def test_an_account_without_values_is_still_named(self):
+        # 空を出すと、herdr がその行を消し、アカウントが黙って抜けて見える
+        for snap in (None, {}, {"five_hour": None, "seven_day": None}, {"seven_day": {"used_percentage": None, "updated_at": NOW}}):
+            with self.subTest(snap=snap):
+                self.assertEqual(limits.render("a", snap, NOW), "a 値なし")
+        old = {"seven_day": {"used_percentage": None, "updated_at": NOW - (limits.TRUST_HOURS + 1) * 3600}}
+        self.assertEqual(limits.render("a", old, NOW, {"at": NOW, "reason": "x"}), "a 値なし  古い  取り直し失敗")
 
 
 class Record(unittest.TestCase):
@@ -398,6 +403,12 @@ class HerdrConfig(unittest.TestCase):
                 self.assertIn("show a0", lines[0])
                 self.assertIn("--accounts /l/accounts.json", lines[0])
                 self.assertIn("probe", lines[-1])
+
+    def test_a_slow_machine_does_not_drop_a_line(self):
+        # herdr は打ち切った行を消し、走っている間は前の値を出し続ける。打ち切りが短いと、重いときにアカウントが消える（2026-12-23）
+        for line in limits_tabbar.herdr_entries(accounts(2), "/p/limits.py", "/l/accounts.json"):
+            got = tomllib.loads("x = [" + line + "]")["x"][0]
+            self.assertGreaterEqual(got["timeout_seconds"], 2 * 30)   # 測った遅れ（5 秒を超える）より十分に長い
 
     def test_account_without_usage_window_gets_no_entry(self):
         accts = accounts(2) + (config.Account("local", "claude-ollama", None, None, False),)

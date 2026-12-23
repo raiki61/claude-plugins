@@ -45,10 +45,34 @@ def herdr_config_path(env):
     return pathlib.Path(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")) / "herdr" / "config.toml"
 
 
-def plugin_notes(herdr_toml, config_dirs, limits_dir=None):
+def tab_bar_notes(herdr_toml, accounts):
+    """herdr のタブバーに貼った使用率の行（limits.py herdr-config の出す行）が、設定のアカウントとずれている所の注記の並び。行を貼っていなければ
+    空（貼るかは人が決める）。行は貼った時の写しなので、後から足したアカウントは、言わないと表示に無いまま気づけない。"""
+    try:
+        entries = tomllib.loads(pathlib.Path(herdr_toml).read_text(encoding="utf-8"))["ui"]["tab_bar_right"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    shown = limits_tabbar.shown_accounts(entries)
+    if not shown:
+        return []
+    fix = "limits.py herdr-config を打ち、出た行を貼り直す（設定をほかの物が作っているなら、その元を直す）"
+    missing = [a.name for a in accounts if a.limits and a.name not in shown]
+    notes = [f"herdr のタブバーに、アカウント {'・'.join(missing)} の使用率の行が無い。{fix}"] if missing else []
+    metered = [a for a in accounts if a.limits and a.name in shown]
+    now = limits_tabbar.shown_accounts(tomllib.loads("x = [\n" + "\n".join(
+        limits_tabbar.herdr_entries(metered, "/limits-entry.py", "/accounts.json")) + "\n]")["x"])
+    old = {n: "、".join(f"{k} = {shown[n].get(k)}（今の版は {v}）" for k, v in now[n].items() if shown[n].get(k) != v) for n in now}
+    if any(old.values()):
+        notes.append("herdr のタブバーの使用率の行が、今の版の出す行と違う（打ち切りの秒が短いと、機械が重いときに行が消える）: "
+                     + "／".join(f"{n} は {diff}" for n, diff in old.items() if diff) + f"。{fix}")
+    return notes
+
+
+def plugin_notes(herdr_toml, config_dirs, limits_dir=None, accounts=()):
     """herdr の設定とアカウントの settings.json が、使えない版のこのプラグインを指していれば、その注記の並び。入れた物の控えが
     消えた置き場を指していれば、それも足す。設定が指す写した入口（limits-entry.py・run-python.sh）が無ければ、それも足す。limits_dir に写した
-    タブバーの入口（limits.py herdr-config）が今の版とずれていれば写し直し、写し直せなかった物を足す。--check と --tree が出す。"""
+    タブバーの入口（limits.py herdr-config）が今の版とずれていれば写し直し、写し直せなかった物を足す。accounts を渡せば、
+    タブバーの使用率の行とのずれ（tab_bar_notes）も足す。--check と --tree が出す。"""
     files = [herdr_toml] + [pathlib.Path(d) / "settings.json" for d in config_dirs]
     installed = [x for d in config_dirs for x in limits_entry.install_paths(os.path.expanduser(d))]
     texts = [s for f in files for s in setting_strings(f)]
@@ -68,7 +92,7 @@ def plugin_notes(herdr_toml, config_dirs, limits_dir=None):
     drift = limits_tabbar.sync_entry(limits_dir) if limits_dir else []   # 違えば写し直す。写し直せなかった物だけ言う
     if drift:
         notes.append(f"{limits_dir} に写したタブバーの入口（{'・'.join(drift)}）が今の版と違い、写し直せなかった（limits.py herdr-config を打ち直す）")
-    return notes
+    return notes + tab_bar_notes(herdr_toml, accounts)
 
 
 def _leaves(value):
@@ -111,6 +135,6 @@ def spaces_show_kind(path):
     return any((c.get("token") if isinstance(c, dict) else c) == "$kind" for c in cells)
 
 
-def setting_notes(env, config_dirs, limits_dir=None):
+def setting_notes(env, config_dirs, limits_dir=None, accounts=()):
     """端末の口の設定とアカウントの settings.json の注記（plugin_notes）。端末の口の設定の場所は env から決める。--tree が出す。"""
-    return plugin_notes(herdr_config_path(env), config_dirs, limits_dir)
+    return plugin_notes(herdr_config_path(env), config_dirs, limits_dir, accounts)

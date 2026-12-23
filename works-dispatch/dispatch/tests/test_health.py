@@ -208,11 +208,27 @@ class Entry(unittest.TestCase):
         self.assertIn("動いた", p.stdout)
         self.assertIn("show", p.stdout)
 
+    def test_the_tab_bar_line_never_goes_empty_or_fails(self):
+        # herdr は、失敗か空の出力で終わった行を消す。どの壊れ方でも、アカウントの名の付いた字を出して 0 で終わる
+        show = [sys.executable, str(DISPATCH / "limits_entry.py"), "--accounts", str(self.snapshot), "show", "a"]
+        self.installed(("user", self.new))
+        for body in ("import sys; print('途中'); sys.exit(1)", "raise RuntimeError('壊れた')", ""):
+            with self.subTest(body=body):
+                touch(self.new / "dispatch" / "limits.py", body)
+                p = subprocess.run(show, capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual((p.returncode, p.stdout.strip()), (0, "a 表示できない"), p.stderr)
+        self.snapshot.write_text("壊れた写し", encoding="utf-8")
+        p = subprocess.run(show, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, "a 表示できない"), p.stderr)
+
     def test_nothing_installed_says_so_on_the_tab_bar(self):
         p = subprocess.run([sys.executable, str(DISPATCH / "limits_entry.py"), "--accounts", str(self.snapshot), "show", "a"],
                            capture_output=True, text=True, encoding="utf-8")
-        self.assertEqual((p.returncode, p.stdout.strip()), (1, "works-dispatch ?"))
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, "a 表示できない"))
         self.assertIn("見つからない", p.stderr)
+        p = subprocess.run([sys.executable, str(DISPATCH / "limits_entry.py"), "--accounts", str(self.snapshot), "probe"],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((p.returncode, p.stdout), (1, ""))   # 取り直しは表示でないので、失敗のまま終わる
 
 
 class Reused(unittest.TestCase):

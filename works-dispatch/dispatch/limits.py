@@ -112,20 +112,19 @@ def _left(sec):
 
 
 def render(name, snap, now, fail=None):
-    """1 アカウントぶんの 1 行。例: "p1 5h 38% 1h4m  7d 32% 2d4h"。控えが無ければ空（取り直しに失敗していれば、その印だけ）。
+    """1 アカウントぶんの 1 行。例: "p1 5h 38% 1h4m  7d 32% 2d4h"。どの控えでも空にしない。
 
     80% 以上の枠は "%!"。切り替わりの過ぎた枠は 0% と読み、取り直すまで残り時間を付けない。
     枠の中は 1 空白、枠の境は 2 空白（herdr はアカウントの境に tab_bar_right_separator を入れる）。
+    控えが無い・読めない・値の在る枠が無いときは「値なし」と出す。空を出すと herdr が行を消し、アカウントが黙って抜けて見える。
     控えが古い（stale）と後ろに「古い」、取り直しの失敗（fail）が控えより新しいと「取り直し失敗」を足す（訳は --tree が出す）。
     """
     tags = (["古い"] if stale(snap, now) else []) + (
         ["取り直し失敗"] if fail and _num(fail.get("at"))
         and fail["at"] >= ((snap.get("updated_at") or 0) if isinstance(snap, dict) else 0) else [])
-    if not isinstance(snap, dict):
-        return f"{name} {' '.join(tags)}" if tags else ""
     parts = []
     for label, key in (("5h", "five_hour"), ("7d", "seven_day")):
-        w = snap.get(key)
+        w = snap.get(key) if isinstance(snap, dict) else None
         if not isinstance(w, dict) or not _num(w.get("used_percentage")):
             continue
         at = w.get("resets_at")
@@ -133,7 +132,7 @@ def render(name, snap, now, fail=None):
         p = 0 if _num(at) and not live else math.floor(w["used_percentage"] + 0.5)
         text = f"{label} {p}{'%!' if p >= 80 else '%'}"
         parts.append(text + (f" {_left(at - now)}" if live else ""))
-    return f"{name} " + "  ".join(parts + tags) if parts else ""
+    return f"{name} " + "  ".join((parts or ["値なし"]) + tags)
 
 
 def _newer(o, n):
@@ -282,9 +281,7 @@ def main(argv=None, env=os.environ, stdin=sys.stdin):
     now = time.time()
     if a.cmd == "show":
         snap = filex.read_dict(pathlib.Path(limits_dir) / f"{a.name}.json")
-        line = render(a.name, snap, now, limits_store.failure(limits_dir, a.name))
-        if line:
-            print(line)
+        print(render(a.name, snap, now, limits_store.failure(limits_dir, a.name)))
     elif a.cmd == "probe":
         limits_probe.probe_all(accts, limits_dir, env, now)
     elif a.cmd == "plan":
