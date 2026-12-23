@@ -38,11 +38,11 @@ def noting_wait(note):
     """landqueue._wait の代わり: 待つ行を出した後に眠るとき、"wait" を note に記録する。"""
     real_wait = landqueue._wait
 
-    def wait(queue, name, gate, say, sleep):
+    def wait(queue, name, gate, say, sleep, *rest):
         def nap(seconds):
             note("wait")   # 待つ行を出した後に眠る
             sleep(seconds)
-        return real_wait(queue, name, gate, say, nap)
+        return real_wait(queue, name, gate, say, nap, *rest)
     return wait
 
 
