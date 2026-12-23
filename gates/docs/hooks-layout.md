@@ -78,7 +78,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_doc_writes`: Bash のコマンドの字と、書くツールの入力から、どの文書を書いたかを読む。ファイルも git も見ない。
 - `coldread_doc_base`: 書く前の版の控え（記録の口が置く）と、控えからの取り出し（読む口が読む）。
 - `coldread_doc_excerpt`: 前の版と比べて、書き換えた所を含むセクションを抜き出す。字の比べだけ。
-- `coldread_doc_pick`: 待ちの一覧の文書のうち、読む物の選び（短い・読まない印・一時の置き場・.git の下・生成物の印を外す）。
+- `coldread_doc_pick`: 待ちの一覧の文書のうち、読む物の選び（短い・読まない印・一時の置き場・キャッシュの置き場・.git の下・生成物の印を外す）。
 - `coldread_doc_queue`: 待ちの一覧を読みかけ（`.reading`）に替えて取る手順と、切られた口の読みかけの取り戻し。
 - `coldread_doc_read`: 文書 1 本の読み（依頼文・読み手の起動・指摘の文の形・読めなかった訳・手で読ませるコマンド `read_cmd`）。
 - `coldread_doc_record`: 記録の口。走る前の控え（`docs_snapshot`）・走った後の差と書いた役の commit からの拾い・並べた役の書き分け・待ちの一覧への書き足し。
