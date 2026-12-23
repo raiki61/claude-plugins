@@ -385,6 +385,7 @@ NOT_RATCHET = {
     "NEW_SHOWN": "tests/ci-watch.py が知らせの文に並べる落ちた試験の名前の上限。件数の突合ではない",
     "OFTEN": "tests/ci-watch.py が ADR 0077 の見直す条件に使う、週の赤の回数の閾値（週に 2 回より多ければ持ち主に問う）。件数の突合ではない",
     "RUN_DONE": "tests/run.sh の頭の done-guard の印（最後の行まで来た回だけ 1 を立てる）。件数の突合ではない",
+    "DEADLINE": "works-dispatch の dispatch/tests/test_toolplace.py が、起きるはずの事を待つ秒の上限。件数の突合ではない",
     "GIB": "works-dispatch の dispatch/tests/test_disk.py がディスクの空きの寸法に使う 1 GiB のバイト数。件数の突合ではない",
 }
 DECLARED = re.compile(r"^([A-Z][A-Z0-9_]*)\s*=\s*[0-9]+", re.M)
