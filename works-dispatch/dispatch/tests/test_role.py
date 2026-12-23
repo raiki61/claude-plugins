@@ -47,6 +47,7 @@ class Shape(unittest.TestCase):
         empty = roleload.load(None)
         got = role.entry(empty, role.PR)
         self.assertIn("AskUserQuestion", got["settings"]["permissions"]["deny"])   # 選択肢の画面で止まると、窓を開くまで進まない
+        self.assertIn("pr_check", got["instructions"])   # 通らずに止められたとき、何を直すかを部署が分かる
         self.assertEqual(got["settings"]["env"]["ATTENTION_CATCHUP_OPEN"], "0")   # 裏の会話は起動したシェルの環境を継がない
         self.assertEqual(role.pick(empty, role.PR, True), (got, None))
         self.assertEqual(empty["roles"], {})

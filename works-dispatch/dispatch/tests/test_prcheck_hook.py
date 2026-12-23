@@ -1,4 +1,4 @@
-"""部署が PR を人に渡す gh のコマンドを、先頭につながる deep-review の実行が無ければ止める、ツールを使う前のフック（selfreview_hook.py）。"""
+"""部署が PR を人に渡す gh のコマンドの前に、会社の形の pr_check を走らせ、通らなければ止める、ツールを使う前のフック（prcheck_hook.py）。"""
 
 import io
 import json
@@ -9,15 +9,15 @@ from unittest import mock
 from . import DISPATCH
 import ghx
 import gitx
-import selfreview
-import selfreview_hook
+import prcheck_hook
 
 HEAD = "a" * 40
+SHAPE = '[land]\nmode = "pr"\npr_check = "見る"\n'
 
 
 class Handed(unittest.TestCase):
     def kinds(self, command):
-        return [(c["kind"], c["target"]) for c in selfreview_hook.handed(command)]
+        return [(c["kind"], c["target"]) for c in prcheck_hook.handed(command)]
 
     def test_commands_that_hand_a_pull_request_to_people(self):
         cases = {
@@ -58,21 +58,31 @@ class Handed(unittest.TestCase):
                 self.assertEqual(self.kinds(command), [])
 
     def test_create_carries_its_base_and_head(self):
-        [call] = selfreview_hook.handed("gh pr create -B release/1 -H feat/b --fill")
+        [call] = prcheck_hook.handed("gh pr create -B release/1 -H feat/b --fill")
         self.assertEqual((call["base"], call["head"]), ("release/1", "feat/b"))
 
 
 class FakeGit:
     GitError = gitx.GitError
 
-    def __init__(self, role="作業", local=(HEAD,)):
-        self.role, self.local = role, set(local)
+    def __init__(self, role="作業", local=(HEAD,), shape=SHAPE):
+        self.role, self.local, self.shape = role, set(local), shape
 
     def worktree_attrs(self, place):
         return {"role": self.role} if self.role else {}
 
     def toplevel(self, place):
         return place
+
+    def common_dir(self, place):
+        return "/w/src/.git"
+
+    def origin_head(self, root):
+        return "origin/main"
+
+    def file_at(self, root, ref, path):
+        """origin の既定のブランチに commit された会社の形。"""
+        return self.shape
 
     def rev(self, place, ref):
         return HEAD if ref == "HEAD" else (ref if ref in self.local else None)
@@ -100,68 +110,86 @@ class FakeGh:
         return self.tip
 
 
-class Ports:
-    def __init__(self, missing=None):
-        self.missing, self.asked = missing, []
+class Checker:
+    """会社の形の pr_check を走らせる口（本物は landgate.run_check）。code と said を返し、問われた (コマンド, 場所, 環境変数) を残す。"""
 
-    def self_review(self, place, base, head):
-        self.asked.append((place, base, head))
-        if self.missing:
-            raise selfreview.Missing(self.missing)
-        return {"run": "r", "reviewed": head, "after": []}
+    def __init__(self, code=0, said=""):
+        self.code, self.said, self.asked = code, said, []
+
+    def __call__(self, command, place, env):
+        self.asked.append((command, place, env))
+        return self.code, self.said
+
+
+def asked(base, head=HEAD):
+    return [("見る", "/w/a", {"WORKS_PR_HEAD": head, "WORKS_PR_BASE": base})]
 
 
 class Verdict(unittest.TestCase):
-    def verdict(self, command, ports=None, g=None, gh=None):
+    def verdict(self, command, checker=None, g=None, gh=None):
         payload = {"cwd": "/w/a", "tool_input": {"command": command}}
-        return selfreview_hook.verdict(payload, ports or Ports(), g or FakeGit(), gh or FakeGh())
+        return prcheck_hook.verdict(payload, g or FakeGit(), gh or FakeGh(), checker or Checker())
 
-    def test_a_pull_request_whose_head_was_reviewed_passes(self):
-        ports, gh = Ports(), FakeGh()
-        self.assertIsNone(self.verdict("gh pr ready 12", ports, gh=gh))
+    def test_a_pull_request_that_passes_the_company_check_goes_on(self):
+        checker, gh = Checker(), FakeGh()
+        self.assertIsNone(self.verdict("gh pr ready 12", checker, gh=gh))
         self.assertEqual(gh.asked, [("o/r", "12")])
-        self.assertEqual(ports.asked, [("/w/a", "origin/main", HEAD)])
+        self.assertEqual(checker.asked, asked("origin/main"))
 
     def test_the_current_branch_is_the_pull_request_when_none_is_named(self):
         gh = FakeGh()
         self.verdict("gh pr ready", gh=gh)
         self.assertEqual(gh.asked, [("o/r", "feat/a")])
 
-    def test_create_reviews_the_local_head_against_its_base(self):
-        ports, gh = Ports(), FakeGh()
-        self.assertIsNone(self.verdict("gh pr create -B release/1 --fill", ports, gh=gh))
+    def test_create_checks_the_local_head_against_its_base(self):
+        checker, gh = Checker(), FakeGh()
+        self.assertIsNone(self.verdict("gh pr create -B release/1 --fill", checker, gh=gh))
         self.assertEqual(gh.asked, [])
-        self.assertEqual(ports.asked, [("/w/a", "origin/release/1", HEAD)])
+        self.assertEqual(checker.asked, asked("origin/release/1"))
 
-    def test_create_with_a_head_reviews_that_branch_not_the_workspace(self):
-        ports = Ports()
-        self.assertIn("読めない", self.verdict("gh pr create -H feat/b --fill", ports))   # この clone に無いブランチ
-        self.assertEqual(ports.asked, [])
+    def test_create_with_a_head_checks_that_branch_not_the_workspace(self):
+        checker = Checker()
+        self.assertIn("読めない", self.verdict("gh pr create -H feat/b --fill", checker))   # この clone に無いブランチ
+        self.assertEqual(checker.asked, [])
 
-    def test_no_review_or_no_way_to_tell_stops_with_how_and_the_cost(self):
-        cases = {
-            "実行が無い": dict(ports=Ports(missing="実行が無い")),
-            "読めない": dict(gh=FakeGh(tip=None)),
-            "この clone に無い": dict(gh=FakeGh(tip=("b" * 40, "main"))),
-        }
-        for said, kw in cases.items():
+    def test_a_check_that_fails_stops_with_what_it_said(self):
+        why = self.verdict("gh pr ready 12", Checker(3, "直し方: 見直しをかける\n"))
+        self.assertIn("直し方: 見直しをかける", why)
+        self.assertIn("終わりの値 3", why)
+
+    def test_a_pull_request_it_cannot_read_stops(self):
+        for said, gh in (("読めない", FakeGh(tip=None)), ("この clone に無い", FakeGh(tip=("b" * 40, "main")))):
             with self.subTest(said):
-                why = self.verdict("gh pr ready 12", **kw)
-                self.assertIn(said, why)
-                self.assertIn("arsenal:deep-review", why)
-                self.assertIn(selfreview.COST, why)
+                self.assertIn(said, self.verdict("gh pr ready 12", gh=gh))
+
+    def test_a_company_that_writes_no_check_is_asked_for_nothing(self):
+        for shape in ("", '[land]\nmode = "pr"\n'):
+            with self.subTest(shape=shape):
+                checker, gh = Checker(1), FakeGh(tip=None)
+                self.assertIsNone(self.verdict("gh pr ready 12", checker, FakeGit(shape=shape), gh))
+                self.assertEqual((checker.asked, gh.asked), ([], []))
+
+    def test_the_role_of_the_place_picks_the_check(self):
+        shape = '[land]\nmode = "pr"\n[land.roles.PR]\npr_check = "見る"\n'
+        self.assertIsNotNone(self.verdict("gh pr ready 12", Checker(1), FakeGit(role="PR", shape=shape)))
+        self.assertIsNone(self.verdict("gh pr ready 12", Checker(1), FakeGit(role="作業", shape=shape)))
+
+    def test_rules_it_cannot_read_stop_instead_of_dropping_the_check(self):
+        for shape, key in (('[land]\nmode = "pr"\npr_chek = "見る"\n', "pr_chek"), ("[land\n", "TOML")):
+            with self.subTest(shape=shape):
+                self.assertIn(key, self.verdict("gh pr ready 12", g=FakeGit(shape=shape)))
 
     def test_places_without_a_role_and_other_commands_are_left_alone(self):
-        ports = Ports(missing="実行が無い")
-        self.assertIsNone(self.verdict("gh pr ready 12", ports, g=FakeGit(role=None)))
-        self.assertIsNone(self.verdict("gh pr view 12", ports))
-        self.assertEqual(ports.asked, [])
+        checker = Checker(1)
+        self.assertIsNone(self.verdict("gh pr ready 12", checker, g=FakeGit(role=None)))
+        self.assertIsNone(self.verdict("gh pr view 12", checker))
+        self.assertEqual(checker.asked, [])
 
     def test_the_hook_answers_deny_with_the_reason_and_never_breaks_the_conversation(self):
         out = io.StringIO()
-        with mock.patch.object(selfreview_hook, "verdict", lambda payload: "止めた訳"), \
+        with mock.patch.object(prcheck_hook, "verdict", lambda payload: "止めた訳"), \
                 mock.patch("sys.stdout", out):
-            self.assertEqual(selfreview_hook.main(io.StringIO("{}")), 0)
+            self.assertEqual(prcheck_hook.main(io.StringIO("{}")), 0)
         got = json.loads(out.getvalue())["hookSpecificOutput"]
         self.assertEqual((got["permissionDecision"], got["permissionDecisionReason"]), ("deny", "止めた訳"))
 
@@ -169,18 +197,18 @@ class Verdict(unittest.TestCase):
             raise RuntimeError("壊れた")
 
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(selfreview_hook, "verdict", broken), mock.patch("sys.stdout", out), \
+        with mock.patch.object(prcheck_hook, "verdict", broken), mock.patch("sys.stdout", out), \
                 mock.patch("sys.stderr", err):
-            self.assertEqual(selfreview_hook.main(io.StringIO("{}")), 0)
+            self.assertEqual(prcheck_hook.main(io.StringIO("{}")), 0)
         self.assertEqual(out.getvalue(), "")
         self.assertIn("壊れた", err.getvalue())
 
     def test_plugin_declares_the_hook_only_for_gh_pull_request_and_api_commands(self):
         hooks = json.loads((pathlib.Path(DISPATCH).parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         got = [h for grp in hooks["PreToolUse"] if grp.get("matcher") == "Bash" for h in grp["hooks"]
-               if "selfreview_hook.py" in h["command"]]
+               if "prcheck_hook.py" in h["command"]]
         self.assertEqual(sorted(h["if"] for h in got), ["Bash(gh api *)", "Bash(gh pr *)"])
-        self.assertTrue((pathlib.Path(DISPATCH) / "selfreview_hook.py").is_file())
+        self.assertTrue((pathlib.Path(DISPATCH) / "prcheck_hook.py").is_file())
 
 
 if __name__ == "__main__":

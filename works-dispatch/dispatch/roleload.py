@@ -69,12 +69,9 @@ PR_INSTRUCTIONS = (
     "its head branch. Its work comes from the catchup command and the follow-up turn dispatch typed, and from what the owner says "
     "here. It has no ask, so do not run dispatch.py --deliver, --land or --done. dispatch closes its window when the pull request "
     "leaves the owner's queue and folds the department when the pull request is closed or merged. Before you mark the pull request "
-    "ready for review or ask a person to review it, commit, run the arsenal:deep-review skill on its head, fix the findings that "
-    "hold, and push; run it once before the hand-over and again only after a large change, never twice on the same head (one run "
-    "takes about 23 minutes and costs about 30 dollars). A hook refuses gh pr ready and review requests while no finished "
-    "deep-review covers the head. Another hook refuses a deep-review or review-docs run while the branch does not contain the tip "
-    "of the main branch, or while a finished run of the same workflow already covers the change; merge the main branch first, and "
-    "run again on the same change only with the one-line reason the refusal asks for.")
+    "ready for review or ask a person to review it, commit and push. If the company shape sets a check to pass before a pull request "
+    "goes to people (pr_check in [land]), a hook runs it on gh pr ready and review requests and refuses with its output when it "
+    "fails; do what the output says, push, and run the command again.")
 # terms: english-end
 
 

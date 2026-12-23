@@ -416,21 +416,6 @@ def merge_base(cwd, a, b, runner=gitcore.default_runner):
     return gitcore.run_git(cwd, ["merge-base", a, b], runner) or None
 
 
-def change_id(cwd, base, tip, run=subprocess.run):
-    """tip が base から分かれた所から tip までの変更の patch-id（git patch-id --stable。リベースしても同じ変更なら同じ値。
-    https://git-scm.com/docs/git-patch-id ）。分かれ目が無い・変更が無い・読めなければ None。"""
-    fork = merge_base(cwd, base, tip)
-    if not fork:
-        return None
-    diff = run(["git", "-C", cwd, "diff", "--no-ext-diff", "--no-color", fork, tip], capture_output=True, text=True,
-               encoding="utf-8", errors="surrogateescape")
-    if diff.returncode != 0 or not diff.stdout:
-        return None
-    p = run(["git", "-C", cwd, "patch-id", "--stable"], input=diff.stdout, capture_output=True, text=True,
-            encoding="utf-8", errors="surrogateescape")
-    return (p.stdout.split() or [None])[0] if p.returncode == 0 else None
-
-
 def merges_clean(cwd, a, b, runner=gitcore.default_runner):
     """a と b を merge するとぶつからないか（git merge-tree --write-tree。作業ツリーも ref も替えない）。読めなければ None。"""
     code = runner(["git", "-C", cwd, "merge-tree", "--write-tree", "--name-only", a, b]).returncode

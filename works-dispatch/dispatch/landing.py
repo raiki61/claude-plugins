@@ -4,7 +4,7 @@
 
 順（会社の形の設計 8 章。決まりのフィールドは nodes/land.py の read_rules）:
 1. 部署を名前（属性 company.name。無ければ前の名前 company.former-names）かブランチの名前で探し、会社の形の [land] を、部署の役で読む。取り込み方が none なら何もしない。
-2. pr: 部署の先頭につながる deep-review の実行が arsenal の記録に在るかを見て（無ければ止める。selfreview.py）、部署のブランチを origin に出し、
+2. pr: 会社の形の pr_check（PR を人に渡す前の確かめのコマンド。prcheck.py）が在れば走らせ（通らなければ止める）、部署のブランチを origin に出し、
    メインブランチへの PR を出して止める。
 3. ff-after-ci: メインブランチを取り直す。もう入っていれば片付けへ。メインブランチが部署のブランチの祖先でなければ、部署の場所で git でリベースする
    （nodes/landrebase.py の auto_rebase）。機械で解けないぶつかりが残れば、元に戻して部署にリベースを頼んで止める。
@@ -37,8 +37,8 @@ from ports import term
 import config
 import ghx
 import gitx
+import prcheck
 import roleload
-import selfreview
 from nodes import batch, land, landcheck, landqueue, landrebase, provision, role, tree
 import landafter
 import landbatch
@@ -77,7 +77,7 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
     code = _land_ready(ports, source, path, branch, dry_run)
     if code is not None:
         return code
-    code, got = _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, rules, info, keep_removal, dry_run, hold)
+    code, got = _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, rules, info, keep_removal, dry_run, hold, checker)
     if code is not None:
         return code
     main, env, head, base = got
@@ -145,7 +145,7 @@ def _land_ready(ports, source, path, branch, dry_run):
     return None
 
 
-def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, rules, info, keep_removal, dry_run, hold):
+def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, rules, info, keep_removal, dry_run, hold, checker):
     """メインブランチの名前と gh の鍵と部署の先頭を読み、空打ちなら見立て（_preview）を、取り込み方 pr なら PR を出して終える。
     ff-after-ci なら列に並び（queue が有れば）、メインブランチを取り直す。
     (終えるときの終了の値, (メインブランチ, gh の鍵, 部署の先頭, 取り直したメインブランチの先頭))。"""
@@ -157,9 +157,9 @@ def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, ru
         head = g.rev(path, "HEAD")
         if dry_run:
             return _preview(cfg, repo, ports, found, place, attrs.get("name") or name, rules, main, head, rows, reasons,
-                            attrs, keep_removal, info), None
+                            attrs, keep_removal, info, checker), None
         if rules["mode"] == "pr":
-            if not _reviewed(ports, path, main, head):
+            if not _pr_checked(rules, path, main, head, checker):
                 return 1, None
             url, how, onto = land.offer_pr(source, repo.repo, branch, main, g, ports.gh, env)
             if how == "stacked":
@@ -181,18 +181,14 @@ def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, ru
     return None, (main, env, head, base)
 
 
-def _reviewed(ports, path, main, head):
-    """取り込み方 pr で、人にレビューを頼む PR を出す（か push する）前に、部署の先頭につながる deep-review の実行が arsenal の記録に
-    在るかを見る（selfreview.py。ローカルの origin のメインブランチとの分かれ目で、ブランチの変更を見た実行か決める）。在れば 1 行出して真、
-    無ければ止めた訳・直し方・費用の目安を出して偽。"""
-    try:
-        found = ports.self_review(path, f"origin/{main}", head)
-    except selfreview.Missing as e:
-        print("止めた: 人にレビューを頼む前の見直し（deep-review）の記録が無いので、PR を出さない・push しない\n"
-              + "\n".join(selfreview.missing_text(str(e))))
-        return False
-    print("人にレビューを頼む前の見直し: " + selfreview.found_text(found, head))
-    return True
+def _pr_checked(rules, path, main, head, checker):
+    """取り込み方 pr で PR を出す（か push する）前に、会社の形の pr_check を走らせる（prcheck.py）。書いていなければ何もせずに真。
+    通れば結果を出して真、通らなければ止めた訳と出力の終わりを出して偽。"""
+    if not rules["pr_check"]:
+        return True
+    ok, said = prcheck.result(rules["pr_check"], path, f"origin/{main}", head, checker)
+    print(f"{prcheck.ITEM}: {said}" if ok else f"止めた: PR を人に渡す前の確かめが通らないので、PR を出さない・push しない\n{said}")
+    return ok
 
 
 def _land_head(run, head, base):
@@ -283,11 +279,12 @@ def main_again(cfg, repo, name, ports, rows, reasons, config_path, pause, today,
     return main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, checker, False, keep_removal, after, hold)
 
 
-def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reasons, attrs=None, keep_removal=False, info=None):
+def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reasons, attrs=None, keep_removal=False, info=None,
+             checker=landgate.run_check):
     """--land --dry-run の見立て。本当の流れ（main）と同じ所で止まると見立てたら、同じ終わりの値を返す。"""
     g, branch, path, source = ports.git, place["branch"], place["path"], repo.source
     if rules["mode"] == "pr":
-        return _preview_pr(ports, path, branch, main, head)
+        return _preview_pr(rules, path, branch, main, head, checker)
     base = _preview_base(g, source, main)
     if base is None:
         return 1
@@ -319,9 +316,9 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     return landtidy.tidy(cfg, repo, ports, found, path, rows, reasons, head, dry_run=True)
 
 
-def _preview_pr(ports, path, branch, main, head):
-    """取り込み方 pr の見立て。人にレビューを頼む前の見直しが無ければ、本当の流れと同じく止めて 1。"""
-    if not _reviewed(ports, path, main, head):
+def _preview_pr(rules, path, branch, main, head, checker):
+    """取り込み方 pr の見立て。PR を人に渡す前の確かめが通らなければ、本当の流れと同じく止めて 1。"""
+    if not _pr_checked(rules, path, main, head, checker):
         return 1
     print(f"する事: 部署のブランチ {branch}（{head[:7]}）を origin に push し、メインブランチ {main} への PR を出す"
           "（開いた PR が既に在れば push だけ。マージ先がメインブランチでない開いた PR しか無ければ、push だけして PR は出さずに止める）")

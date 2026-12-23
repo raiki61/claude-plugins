@@ -114,6 +114,9 @@ class Rules(unittest.TestCase):
             ('[land]\nmode = "ff-after-ci"\ngate = "release-*"\n', "land.gate"),
             ('[land]\nmode = "pr"\nbump = "marketplace"\n', "外した鍵 bump"),
             ('[land]\nmode = 3\n', "land の mode"),
+            ('[land]\nmode = "pr"\npr_check = false\n', "land の pr_check"),
+            ('[land]\nmode = "pr"\npr_check = " "\n', "land の pr_check"),
+            ('[land]\nmode = "pr"\npr_chek = "x"\n', "知らない鍵 pr_chek"),
             ('[land\n', "TOML"),
         )
         for text, key in cases:
@@ -124,6 +127,18 @@ class Rules(unittest.TestCase):
         for text in ('[land]\nmode = "ff-after-ci"\ngate = "release/*"\n', '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "true"\n'):
             with self.subTest(text=text):
                 self.assertEqual(self.read(text)["problems"], [])
+
+    def test_the_check_before_people_is_the_company_own_and_a_role_can_replace_it(self):
+        base = '[land]\nmode = "pr"\n'
+        both = base + 'pr_check = "a"\n[land.roles.PR]\npr_check = "b"\n'
+        for text, role, want in ((base, None, None), (both, None, "a"), (both, "作業", "a"), (both, "PR", "b")):
+            with self.subTest(text=text, role=role):
+                self.assertEqual(self.read(text, role)["pr_check"], want)
+
+    def test_a_shape_that_is_not_utf8_is_a_problem(self):
+        path = os.path.join(self.dir, "company.toml")
+        pathlib.Path(path).write_bytes(b'[land]\nmode = "\xff"\n')
+        self.assertEqual(len(land.read_rules(path)["problems"]), 1)
 
     def test_gate_branch(self):
         self.assertEqual(land.gate_branch("release/*", "land", "feat/company-land"), "release/land")

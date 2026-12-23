@@ -26,7 +26,7 @@ import known_keys
 
 MODES = ("ff-after-ci", "pr", "none")
 GATE_CHECK = "check"   # ゲートを CI でなくローカルの検証にする印
-FIELDS = ("mode", "gate", "check", "main")
+FIELDS = ("mode", "gate", "check", "main", "pr_check")
 
 
 def _queue(raw, path, problems):
@@ -79,11 +79,12 @@ def _baselines(raw, path, problems):
 
 def read_rules(path, role=None, text=None):
     """会社の形のファイルの [land] の表を読み、役 role の [land.roles.<役>] を上に重ねる。text を渡せば、それを中身として読む
-    （tree.read_info が読んだ物。path は注記に出す場所の札）。{mode, gate, check, main, problems}。ファイルが無い・表が
-    無ければ mode は none。queue（メインブランチへ入れる列の置き場。共通の .git の下のフォルダの名前。nodes/landqueue.py）は頂きの [land] にだけ書ける
+    （tree.read_info が読んだ物。path は注記に出す場所の札）。{mode, gate, check, main, pr_check, problems}。ファイルが無い・表が
+    無ければ mode は none。pr_check は PR を人に渡す前に走らせるコマンド（prcheck.py。書かなければ None で、何も求めない）。
+    queue（メインブランチへ入れる列の置き場。共通の .git の下のフォルダの名前。nodes/landqueue.py）は頂きの [land] にだけ書ける
     （列は clone ごとに 1 つなので、役で替えない）。batch（束の上限。_batch）と baselines（検査の基準のファイル。loosened）も同じく頂きの
     [land] にだけ書ける。"""
-    out = {"mode": "none", "gate": None, "check": None, "main": None, "queue": None, "batch": 1, "after": [],
+    out = {"mode": "none", "gate": None, "check": None, "main": None, "pr_check": None, "queue": None, "batch": 1, "after": [],
            "baselines": [], "problems": []}
     raw = _land_table(path, text, out)
     if raw is None:
@@ -115,7 +116,7 @@ def _land_table(path, text, out):
                 raw = tomllib.load(f).get("land")
         else:
             raw = tomllib.loads(text).get("land")
-    except (OSError, tomllib.TOMLDecodeError) as e:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         out["problems"].append(f"{path}: TOML として読めない（{e}）")
         return None
     if raw is None:
