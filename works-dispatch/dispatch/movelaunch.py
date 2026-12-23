@@ -357,7 +357,7 @@ def _move_desk(cfg, company, dept, acc, text, ports, settings, old_acc=None, hol
     except OSError as e:
         trusted = f"書けない（{e}）"
     distrust = None if trusted in ("inherited", "already") else f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{trusted}）"
-    stuck, back_command, shells = _end_desk(pane, job, attrs, old_acc or acc, root, ports)
+    stuck, back_command, shells = _end_desk(pane, job, attrs, old_acc, (old_acc or acc).command, root, ports)
     if stuck:
         return 1, f"窓口の会話を終えられない（{stuck}）"
     # 前の会話は終わった。起動する値を書き（設定を書けなければ、起動した値を知らないと見る）、待ち受けと区切りの印を外す
@@ -394,9 +394,10 @@ def _desk_job(attrs, old_acc, ports):
     return next((chat.attach_id(s) for s in items if s.get("kind") == "background" and attrs.get("session") == s.get("sessionId")), None)
 
 
-def _end_desk(pane, job, attrs, old_acc, root, ports):
+def _end_desk(pane, job, attrs, old_acc, command, root, ports):
     """窓口の会話を終えて、窓をシェルに戻す。(終えられない訳か None, 前の会話へ戻るコマンド, 裏の Bash を止めた結果)。窓が裏の会話 job を開いた
-    attach の画面なら、部署と同じく画面を閉じて会話を止める（/exit は attach だけを閉じ、会話が残る）。ほかは /exit を打つ。"""
+    attach の画面なら、部署と同じく画面を閉じて会話を止める（/exit は attach だけを閉じ、会話が残る）。ほかは /exit を打つ。
+    old_acc は前の会話のアカウント（分からなければ None。_desk_job が job を見つけた置き場で止める）、command は前の会話へ戻るときの起動のコマンド。"""
     sid = attrs.get("session")
     try:
         attached = bool(job) and windows.holds_talk(ports.term.front_processes(pane), (), {job})
@@ -405,8 +406,8 @@ def _end_desk(pane, job, attrs, old_acc, root, ports):
     if not attached:
         stuck = keys.exit_talk(pane, ports.term, ports.pause, lambda text: provision.mark(
             root, root, {wakenames.TYPED: wakenames.typed_mark(sid, text)}, ports.git))
-        return stuck, f"{old_acc.command} --resume {sid}", {}
-    back_command = chat.attach_command(old_acc.command, job)
+        return stuck, f"{command} --resume {sid}", {}
+    back_command = chat.attach_command(command, job)
     if not launch.to_shell(pane, ports.term, ports.pause):
         return f"窓 {pane} をシェルに戻せない（{launch.front_note(pane, ports.term)}）", back_command, {}
     stuck, shells = _stop_job(old_acc, attrs, job, ports)
@@ -420,7 +421,8 @@ def _desk_pane(dept, attrs, ports, job=None):
     company.pid の処理は裏に居る）が前に居るペイン（windows.holds_talk）を先に見て、無ければ herdr の
     会話の印（agent_session）が属性の会話の id（company.session）のペイン。印は、そのペインで前に動いた会話の id のまま残ることがある
     （2026-12-09 に my_notes の窓口で、VM が落ちた後に素の claude で起動して中で前の会話を戻した窓の印が、落ちる前の会話の id のまま
-    残り、--move が窓を見つけられなかった）。前のプロセスを読めないペインは飛ばす。"""
+    残り、--move が窓を見つけられなかった）ので、窓口が裏の会話なら印では探さない（印の残る窓で動くほかの会話に /exit を打たない）。
+    前のプロセスを読めないペインは飛ばす。"""
     pid = str(attrs.get("pid") or "")
     if pid.isdigit() or job:
         for p in dept["panes"]:
@@ -429,7 +431,7 @@ def _desk_pane(dept, attrs, ports, job=None):
                     return p["pane_id"]
             except term.Error:  # noqa: S112 前のプロセスを読めないペインは飛ばし、ほかのペインと会話の印で探す
                 continue
-    sid = attrs.get("session")
+    sid = None if job else attrs.get("session")
     return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
 
 

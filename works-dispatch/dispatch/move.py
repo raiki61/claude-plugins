@@ -12,7 +12,8 @@ always の部署の会話は、起動したアカウントが 5 時間か 1 週�
   窓の前で部署自身の会話が裏でなく動いていれば（`claude --resume <id>` で開き直した形）、窓口と同じく /exit で終えてから止める
   （movelaunch._clear_window）。ほかの物が前に居て戻せなければ、前に居る物と窓で閉じる手を訳に出す（launch.front_note）。前で動く会話が
   部署の会話（属性 company.session）でなければ、ターンの途中かを見る前に断り、予約しない（機械は閉じず、待ち受けも拾わない。movelaunch._foreign_front）。
-- 本社の窓口（持ち主の前で動く会話。--desk で名付けた物）: 窓口の窓に /exit を打って前の会話を終え、同じペインで
+- 本社の窓口（持ち主の前で動く会話。--desk で名付けた物）: 前の会話を終え（窓の前の会話なら /exit、裏の会話を映す attach の画面なら
+  部署と同じく画面を閉じて claude stop。movelaunch._end_desk）、同じペインで
   `<移る先のコマンド> --name <窓口の名前> [--model …] [--effort …] [--settings <役の設定のファイル>] <最初の文>` を打つ。窓口の役に
   起動の設定（会社の形の [roles.settings]）が有れば、代表の clone の .git の場所に書いて --settings で渡す（--task が部署に渡すのと
   同じ設定。部署だけの鍵は重ねない）。model・effort は役の値（effort の inherit は旗を付けない）。起動した値は属性 company.launched に

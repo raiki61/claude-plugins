@@ -89,6 +89,19 @@ class MoveDesk(MoveWorld, unittest.TestCase):
                 self.assertIn(detail, out)
                 self.assertEqual(self.desk_runs(), ["claude-a1 attach dk"])
 
+    def test_another_talk_in_a_window_with_the_mark_of_a_background_desk_is_not_ended(self):
+        # 窓口は裏の会話で、どの窓にも映っていない。会話の印だけが残った窓では、ほかの会話が動いている
+        self.attached_desk()
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.desk:
+                p["agent_session"] = "s-desk"
+        self.ports.term.front[self.desk] = ["claude", "--name", "ほか"]
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("ペインが分からない", out)
+        self.assertEqual(self.stopped, [])
+        self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
+
     def test_the_account_the_desk_moves_to_trusts_the_office_before_the_old_talk_ends(self):
         self.desk_world()
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
