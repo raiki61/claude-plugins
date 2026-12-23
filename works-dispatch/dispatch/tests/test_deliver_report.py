@@ -217,6 +217,9 @@ class FlowReport(FlowWorld, unittest.TestCase):
         said = self.said_by_the_check(3)
         self.assertIn(f"## {prcheck.ITEM}\n通らなかった（終わりの値 3）", said)
 
+    def test_rules_it_cannot_read_are_told_apart_from_no_check(self):
+        self.assertIn(f"## {prcheck.ITEM}\n確かめていない", self.delivered_with_pr_landing('pr_chek = "見る"\n'))
+
     def test_a_company_without_a_check_gets_no_item(self):
         self.assertNotIn(f"## {prcheck.ITEM}", self.delivered_with_pr_landing())
 
