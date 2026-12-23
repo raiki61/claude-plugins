@@ -2,7 +2,7 @@
 """--todo の流れ（入口の dispatch.py から呼ぶ）。受信箱のログからタスクの木を作って出す。射影は taskcore/ledger、ログの行の形と
 決めた事は docs/ledger.md。
 
---todo [タスク番号]: 打った場所の会社の受信箱から始め、ログの行が指すほかの会社の受信箱（本文のファイルの置き場・依頼元の受信箱・
+--todo [タスク番号]: 打った場所の会社の受信箱（部署の作業場なら、依頼元と結果報告を書いた先の受信箱も。deliver.place_inboxes）から始め、ログの行が指すほかの会社の受信箱（本文のファイルの置き場・依頼元の受信箱・
 宛先や打った場所の作業場の会社の物）をたどって全部のログを読み、タスクの木を出す（herdr は読まない。会社が開いていなくても
 ログだけで組む）。タスク番号を渡せば、そのタスクから下だけ（短い 6 桁でもよい。リマインダーの番号なら、そのリマインダーと、それを結果報告の
 未解決の質問の担当者に書いたタスク）。完了したブランチは出さない（--all で出す）。--json は射影を
@@ -165,7 +165,8 @@ def reports(forest, rows):
 def open_questions(rows):
     """閉じていない持ち主の問いの並び（結果報告の届いた順）。各々 {"id": 「結果報告の番号#番号」（--settle の番号と同じ）, "group": 束の id, "ask", "at",
     "place": 結果報告を打った場所, "path": 要約のファイル}。同じ問いの写し（of）は、元も写しも 1 件ずつ出し、同じ group を持つ（questions.groups）。
-    木の絞り込み・--all に依らず全部を出す。works-dispatch の外のツールが、ある作業場の問いが閉じているかを見るのに使う（タスク 64b620）。"""
+    木の絞り込み・--all に依らず全部を出す。works-dispatch の外のツールが、打った作業場の問いが閉じているかを見るのに使う（タスク 64b620。
+    roleopen.open_lines と同じ起点のログ・同じ束ね方で読む）。"""
     got = [(g["id"], m) for g in owner_questions.groups(rows) if g["settled"] is None for m in g["members"]]
     return [{"id": m["key"], "group": gid, "ask": m["ask"], "at": m["at"],
              "place": m["row"]["from"].get("place") if isinstance(m["row"].get("from"), dict) else None, "path": m["file"]}
@@ -178,7 +179,7 @@ def todo(a, ports, cwd):
     if not common:
         print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
-    inboxes, rows = inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
+    inboxes, rows = inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
     view = ledger.build(rows, title_of=lambda f: deliver_legacy.task_title(f, 60), questions_of=questions, reminders=remind.project(rows))
     top, rc = _target(a, view, inboxes, ports)
     if rc is not None:

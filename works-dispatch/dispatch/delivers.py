@@ -234,16 +234,16 @@ def _check_items(d):
 def _pr_check_line(d):
     """取り込み方 pr の会社（main へは人のレビューの後に入れる）で、会社の形に pr_check が在り、部署のブランチにメインブランチより先の commit が
     在れば、それを走らせた結果の文（prcheck.result）。部署が書いた字でなく機械が確かめるので、窓口は結果報告のこの項目で見る。
-    ほかの会社・先の commit の無いブランチ・読めないときは None。通らなくても結果報告は止めない。"""
+    [land] に誤りが在れば、確かめていないと書く。ほかの会社・先の commit の無いブランチは None。通らなくても結果報告は止めない。"""
     g = d.ports.git
     if not d.common or not d.branch:
         return None
     info = tree.read_info(gitx.root_of(d.common), d.settings, g)
     rules = land.read_rules(info.get("path"), d.attrs.get("role"), info.get("text"))
-    if rules["mode"] != "pr" or not (rules["pr_check"] or rules["problems"]):
-        return None
     if rules["problems"]:
         return "確かめていない: 会社の形の [land] を読めない（" + " / ".join(rules["problems"]) + "）"
+    if rules["mode"] != "pr" or not rules["pr_check"]:
+        return None
     place = g.toplevel(d.cwd) or d.cwd
     try:
         base = "origin/" + (rules["main"] or g.default_branch(place))
