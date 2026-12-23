@@ -16,7 +16,8 @@
   commit を作って KEPT_REF に残してから消す（settle。git stash -u が変更を commit にして残すのと同じ考え。消さずに残すと、ツールが
   走るたびに場所が 1 つずつ増える。2026-11-11 に my_notes で、写しのツールが書きかけの写しを残した約 2.2 GB の場所が 5〜6 個たまって
   tmpfs の /tmp〔13 GB〕を埋め、部署が書けなくなった。タスク e90405）。置き場は一時のフォルダ（TMPDIR。WSL や systemd の既定では
-  メモリの上の小さい tmpfs のことがある）でなく、ディスクの上のキャッシュの置き場（base）。
+  メモリの上の小さい tmpfs のことがある）でなく、ディスクの上のキャッシュの置き場（base）。--call と合図のツールは、同時に走る本数と
+  ディスクの空きを toolplace.py が絞ってから place を呼ぶ。
 """
 
 import contextlib
@@ -109,7 +110,7 @@ def check_input(schema, value):
 
 def base(env=None, home=None):
     """ツールを走らせる場所を作る親のフォルダ: <XDG_CACHE_HOME>/works-dispatch/tools（XDG_CACHE_HOME が無いか絶対のパスでなければ
-    ~/.cache。XDG Base Directory の決まりのとおり）。場所は origin の既定のブランチの中身を全部出すので大きい（my_notes で約 2.2 GB）。
+    ~/.cache。XDG Base Directory の決まりのとおり）。場所は origin の既定のブランチの中身を全部出すので大きい（2026-12-23 の my_notes で約 0.7 GB）。
     一時のフォルダ（TMPDIR・/tmp）はメモリの上の tmpfs のことがあり、数個で埋まるので使わない。読む口。"""
     env = os.environ if env is None else env
     cache = env.get("XDG_CACHE_HOME") or ""

@@ -3,6 +3,7 @@
 
 --land（landing.py）は、メインブランチの先頭へのリベースに入る直前に列へ申し出て、fast-forward して push し終えるまで列の先頭を持つ。
 works-dispatch の外のツール（my_notes の collect など）は、--queue-run（queuerun.py）でこの列に並んでコマンドを走らせる。
+機械窓口のツールの呼び（toolplace.py）も、メインブランチへ入れる列とは別の置き場で、同じ列の作りに並ぶ。
 - 置き場は共通の .git（git rev-parse --git-common-dir）の下の、queue に書いたフォルダ。
 - 申し出たときに `<time.time_ns() を 20 桁の 0 埋め>-<pid>.ticket` の札を作り、排他のロック（POSIX は flock、Windows は msvcrt.locking）を
   掛けて、終わるまで持つ。持つ処理が落ちれば OS が外す。
@@ -128,9 +129,9 @@ def alive(queue):
 
 
 @contextlib.contextmanager
-def turn(queue, say=print, sleep=time.sleep, name=None):
+def turn(queue, say=print, sleep=time.sleep, name=None, what="メインブランチへ入れる列"):
     """列 queue（フォルダ）に入り、自分の番が来たら札の名を渡して戻る。抜けると次の処理に順番を渡す。
-    name は名乗り（部署の名前, ブランチ）で、判断役の order が順を決めるのに使う。"""
+    name は名乗り（部署の名前, ブランチ）で、判断役の order が順を決めるのに使う。what は待つ間の行に出す列の呼び名。"""
     queue = Path(queue)
     queue.mkdir(parents=True, exist_ok=True)
     ticket = queue / f"{time.time_ns():020d}-{os.getpid()}.ticket"
@@ -143,7 +144,7 @@ def turn(queue, say=print, sleep=time.sleep, name=None):
             if name:
                 label.write_text("\n".join(x or "" for x in name) + "\n", encoding="utf-8")
             with open(queue / "lock", "a+b") as gate:
-                _wait(queue, ticket.name, gate, say, sleep)
+                _wait(queue, ticket.name, gate, say, sleep, what)
                 with contextlib.suppress(OSError):
                     rider.unlink()   # 先頭を取れたので、乗せた束ね役はもう居ない（落ちた束ね役の残した印）
                 try:
@@ -178,7 +179,7 @@ def _forget(queue, name):
     filex.replace(str(path), "".join(line + "\n" for line in kept))
 
 
-def _wait(queue, name, gate, say, sleep):
+def _wait(queue, name, gate, say, sleep, what):
     told = None
     while True:
         names = alive(queue)
@@ -186,7 +187,7 @@ def _wait(queue, name, gate, say, sleep):
         if not ahead and _try_lock(gate):
             return
         if ahead != told:
-            say(f"メインブランチへ入れる列（{queue}）で待つ: 前に {ahead} 本" + (f"（先頭の札 {names[0]}）" if ahead else "（先頭。前の処理が lock を外すのを待つ）"))
+            say(f"{what}（{queue}）で待つ: 前に {ahead} 本" + (f"（先頭の札 {names[0]}）" if ahead else "（先頭。前の処理が lock を外すのを待つ）"))
             told = ahead
         sleep(POLL)
 
