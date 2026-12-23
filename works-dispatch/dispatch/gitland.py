@@ -184,7 +184,8 @@ def save_changes(cwd, message, runner=gitcore.default_runner):
     """cwd の未コミットの変更と git に足していないファイル（.gitignore に当たる物は除く）を、HEAD を親にした commit にして、その id を返す。
     ブランチも HEAD も動かさない（git commit-tree。commit のフックも走らない）。cwd の index は書き換わるので、消す前の場所に使う。
     git stash push -u と違い、ほかの worktree と共有の stash の並びに積まない。書く口。"""
-    gitcore.must(["git", "-C", cwd, "add", "--all"], runner)
+    # --sparse: フォルダを絞った場所（add_detached の paths）で、絞った外に書いた物も残す。出していないだけのファイルは、消した物にならない
+    gitcore.must(["git", "-C", cwd, "add", "--all", "--sparse"], runner)
     tree = gitcore.must(["git", "-C", cwd, "write-tree"], runner)
     # 作るのは機械なので、作り手の名前は固定する（名前の設定の無い環境でも作れる。人の名前を機械の commit に載せない）
     return gitcore.must(["git", "-c", "user.name=works-dispatch", "-c", "user.email=works-dispatch@localhost", "-C", cwd, "commit-tree", tree,

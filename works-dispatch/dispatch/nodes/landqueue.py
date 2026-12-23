@@ -128,16 +128,28 @@ def alive(queue):
     return _ranked(queue, out)
 
 
+def _new_ticket(queue):
+    """新しい札を作って開き、(開いた物, パス) を返す。同じ処理の中の 2 つが時計の同じ刻み（Windows では十数ミリ秒のことがある）で申し出ても、
+    同じ札を分け合わないよう、在る名は避けて 1 つ後ろの時刻にする。"""
+    stamp = time.time_ns()
+    while True:
+        ticket = queue / f"{stamp:020d}-{os.getpid()}.ticket"
+        try:
+            return open(ticket, "x+b"), ticket
+        except FileExistsError:
+            stamp += 1
+
+
 @contextlib.contextmanager
 def turn(queue, say=print, sleep=time.sleep, name=None, what="メインブランチへ入れる列"):
     """列 queue（フォルダ）に入り、自分の番が来たら札の名を渡して戻る。抜けると次の処理に順番を渡す。
     name は名乗り（部署の名前, ブランチ）で、判断役の order が順を決めるのに使う。what は待つ間の行に出す列の呼び名。"""
     queue = Path(queue)
     queue.mkdir(parents=True, exist_ok=True)
-    ticket = queue / f"{time.time_ns():020d}-{os.getpid()}.ticket"
+    mine, ticket = _new_ticket(queue)
     label = ticket.with_name(ticket.name + WHO)
     rider = ticket.with_name(ticket.name + RIDER)
-    with open(ticket, "a+b") as mine:
+    with mine:
         while not _try_lock(mine):  # ほかの処理の alive() が一瞬ロックを取っている間は掛からない。掛けずに進むと札を消されて割り込む
             sleep(0.01)
         try:

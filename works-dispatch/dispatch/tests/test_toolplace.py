@@ -157,12 +157,27 @@ class Place(unittest.TestCase):
         for t in running:
             t.join(DEADLINE)
         self.assertEqual(self.places(), [])
-        # 出していないファイルは消した物に見えず、ツールが足した物だけが残る（落ちた場所を残す時も同じ）。全部要る段では出せる
+        # 全部要る段では、場所の中で全部を出せる
         with self.place(paths=["tools"]) as (here, _):
             self.assertTrue(gitx.is_clean(here))
             git("-C", here, "sparse-checkout", "disable")
             self.assertTrue(pathlib.Path(here, "big", "out.txt").exists())
         self.assertTrue(pathlib.Path(self.src, "big", "out.txt").exists())   # 代表の clone には響かない
+
+    def test_what_a_tool_wrote_outside_its_folders_is_kept_when_the_place_is_removed(self):
+        pathlib.Path(self.src, "big").mkdir()
+        for name in ("one.txt", "two.txt"):
+            pathlib.Path(self.src, "big", name).write_text("元", encoding="utf-8")
+        git("-C", self.src, "add", "big")
+        self.commit("フォルダを足す")
+        with self.place(paths=["tools"]) as (here, _):
+            pathlib.Path(here, "big").mkdir()
+            for name in ("one.txt", "new.txt"):   # 出していないファイルの書き換えと、新しいファイル
+                pathlib.Path(here, "big", name).write_text("書いた", encoding="utf-8")
+        self.assertEqual(self.places(), [])
+        kept = git("-C", self.src, "for-each-ref", "--format=%(refname)", tools.KEPT_REF)
+        self.assertEqual({n: git("-C", self.src, "show", f"{kept}:big/{n}.txt") for n in ("one", "two", "new")},
+                         {"one": "書いた", "two": "元", "new": "書いた"})   # 触っていない two は、消した物にならない
 
     def test_an_unreadable_disk_does_not_make_the_call_wait(self):
         self.free = None
