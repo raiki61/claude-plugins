@@ -1,0 +1,73 @@
+"""待ち受け（wake_hook.py）の、会話の一時の置き場が大きくなりすぎたら本人に知らせる口 Room（room_for が作る）。wake.watch の idle に渡す。
+測り方・線・文は tmproom.py に在る。
+
+待ち受けに置くのは、ターンの終わりごとに張られ、会話が裏の処理を待つ間も動いているため。サブエージェントや裏のコマンドが置き場を膨らませる間、
+本体の会話はターンを終えて待っている（2026-12-23 の 14 GB もサブエージェントが作った。タスク 917e0a）ので、Stop フックだけでは、次の
+ターンの終わりまで見つからない。ターンを止めず、待たせもしない。
+"""
+
+import json
+import os
+import shutil
+import time
+
+import filex
+import placeattrs
+import tmproom
+import wakestate
+from ports import chat
+from wake_warm import warm_marked
+
+EVERY = 60.0   # 測る間（秒）
+SHARE = 20     # 測るのにかかった秒の何倍を次まで空けるか（ファイルの多い置き場や重い機械でも、測る手間を時間の 5% までにする）
+MARK = "works-dispatch-tmp-told"   # 前に知らせた大きさの控え {bytes}。会話の置き場に置き、会話と一緒に消える（/clear の後も残る）
+
+
+def _free(path):
+    try:
+        return shutil.disk_usage(path).free
+    except OSError:
+        return None
+
+
+class Room:
+    """周ごとに呼ばれ、EVERY 秒ごとに置き場を測る。知らせるときだけ文を返す（tmproom.judge）。張ってすぐの周にも測る。
+    区切り・終わり・起動し直しの印が在る間は知らせない（会話は空にされるか畳まれる所で、残れば次の待ち受けが知らせる）。
+    控えを書けなければ知らせない（知らせた文で始まったターンの終わりに、また同じ文を送り続けないため。訳は待ち受けの出力に残す）。"""
+
+    def __init__(self, got, job_dir, now=time.time, attrs_of=placeattrs.read, measure=tmproom.measure, free=_free):
+        self.got, self.tmp, self.mark = got, os.path.join(job_dir, "tmp"), os.path.join(job_dir, MARK)
+        self.now, self.attrs_of, self.measure, self.free = now, attrs_of, measure, free
+        self.due = now()
+
+    def __call__(self):
+        start = self.now()
+        if start < self.due:
+            return None
+        try:
+            return self._look()
+        except Exception as e:  # 測れなくても待ち受けは止めない（止めると知らせと順番待ちを渡す者が居なくなる）
+            filex.warn(f"注記: 会話の一時の置き場の大きさを知らせられない（{type(e).__name__}: {e}）")
+            return None
+        finally:
+            end = self.now()
+            self.due = end + max(EVERY, SHARE * (end - start))
+
+    def _look(self):
+        sizes = self.measure(self.tmp)
+        last = (filex.read_dict(self.mark) or {}).get("bytes")
+        last = last if isinstance(last, int) else 0
+        tell, keep = tmproom.judge(sizes.get(self.tmp, 0), last)
+        if tell and warm_marked(self.attrs_of(self.got["cwd"])):
+            return None
+        if tell:
+            wakestate.waiting_kept(self.got["inbox"], self.got["place"])   # このターンで --tree の長い待ちの時計を戻さない（keepalive と同じ）
+        if keep != last:
+            filex.replace(self.mark, json.dumps({"bytes": keep}))
+        return tmproom.note(self.tmp, sizes, self.free(self.tmp)) if tell else None
+
+
+def room_for(got, env=os.environ):
+    """この待ち受けが置き場を見るなら Room。裏の会話でない（置き場 CLAUDE_JOB_DIR が無い）なら None。"""
+    job_dir = env.get(chat.JOB_ENV)
+    return Room(got, job_dir) if job_dir else None

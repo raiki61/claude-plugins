@@ -86,6 +86,7 @@ try:
     import roleopen  # noqa: E402
     import roleseat  # noqa: E402
     import roleshape  # noqa: E402
+    import tmproom  # noqa: E402
     from nodes import deliver, role, tree  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # どの会話の始まりにも走るので、PATH の python3 が古い（tomllib の無い 3.10 以前）ときも会話を邪魔しない
@@ -113,12 +114,12 @@ OTHER_REPO = ("ほかの会社のリポジトリ（会社の形を持つ別の�
               "持ち主に書いてと頼まれたときも直に書き換えず、`{run} --ask <会社の名前> --text <タスク>` でその会社に頼む"
               "（その会社の部署がブランチで書いて main に入れる。直に書くと、その会社の本社の作業場に commit していない変更が残り、"
               "その会社の会話の結果報告や main に入れるのが止まる）。")
-# 部署の会話に、Bash の TMPDIR を会話の置き場に向けた（put_tmpdir）ときに足す 1 文。TMPDIR を読まずに /tmp を直に書く手を減らす（タスク 96620c。
+# 部署の会話に、Bash の TMPDIR を会話の置き場に向けた（put_tmpdir）ときに足す 1 文。TMPDIR を読まずに /tmp を直に書く手と、古い版を丸ごと取り出す手（タスク 917e0a）を減らす（タスク 96620c。
 # 2026-11-28 に / を埋めた /tmp の大きな物〔review-venv・sweepvenv-・takt- など〕は、ツールでなく会話が /tmp を直に書いて作った物だった）
 # terms: english-begin
 TMPDIR_NOTE = ("This conversation's Bash has TMPDIR set to {where}. It is removed with the conversation, and folding the department "
                "does not copy it. Put scratch files, virtualenvs and build output under `$TMPDIR`. Do not write literal /tmp paths: "
-               "they outlive the conversation, and on 2026-11-28 they filled the disk.")
+               "they outlive the conversation, and on 2026-11-28 they filled the disk. " + tmproom.READ_OLD)
 # terms: english-end
 # 本社（代表の clone）の、窓口の席を持たない会話に HINT の後ろに足す 1 行。窓口の会話を開き直した会話が席を取り直さないと、待ち受けが
 # 張られず、結果報告が渡らない（前の版では予備の道の打ち込みで人の入力フィールドに入った。2026-10-30 の my_notes の司令塔。タスク番号 d46e09、タスク 2827a8）

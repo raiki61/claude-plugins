@@ -180,6 +180,11 @@ class FakePorts(dispatch.Ports):
     def free_bytes(self, paths):
         return self.free
 
+    tmps = ()   # 会話の一時の置き場の (会話の名前, バイト) の並び（空きが足りずに止める文に添える）
+
+    def big_tmps(self, accounts, listed):
+        return list(self.tmps)
+
     def preflight(self, cfg, task=False):
         self.preflight_task = task
         return list(self._problems), []

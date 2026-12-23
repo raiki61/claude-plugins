@@ -1,7 +1,9 @@
 """VM のディスク（/）を部署の作業場と一時の置き場で埋めないための部品（タスク 96620c）。部署の会話の Bash の TMPDIR（role_hook.put_tmpdir）・
 部署を立てる前の空きの確かめ（provision.room_need・room_short と --task）・サブエージェントの作業場の片付け（clean.agent_rows・remove_agent）・
-一時の置き場の写しで写さない物（cleankeep.keep_tmp）。"""
+一時の置き場の写しで写さない物（cleankeep.keep_tmp）・置き場が大きくなりすぎた会話への知らせ（tmproom・wake_room。タスク 917e0a）。"""
 
+import contextlib
+import io
 import os
 import pathlib
 import shlex
@@ -16,7 +18,11 @@ from . import scratch
 import cleankeep
 import gitx
 import role_hook
-from nodes import clean, provision
+import tmproom
+import wake_hook
+import wake_room
+import wakenames
+from nodes import clean, provision, wake
 
 GIB = 1024 ** 3
 
@@ -48,6 +54,96 @@ class TmpDir(unittest.TestCase):
         job = os.path.join(scratch(), "a b")
         where = role_hook.put_tmpdir({"role": "担当"}, {**self.env, "CLAUDE_JOB_DIR": job}, posix=True)
         self.assertEqual(self.lines(), [f"export TMPDIR='{where}'"])
+
+
+class Swollen(unittest.TestCase):
+    """会話の一時の置き場が大きくなりすぎたら、その会話にだけ知らせる。"""
+
+    def setUp(self):
+        self.job, self.clock, self.attrs, self.size = scratch(), [1000.0], {"role": "担当"}, 0
+        self.tmp = os.path.join(self.job, "tmp")
+        self.got = {"cwd": scratch(), "inbox": scratch(), "place": scratch()}
+
+    def room(self):
+        return wake_room.Room(self.got, self.job, now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
+                              measure=lambda root: {root: self.size, os.path.join(root, "old"): self.size}, free=lambda path: 5 * GIB)
+
+    def look(self, gib):
+        """大きさを gib GB にして、新しい待ち受け（次のターンの終わり）が最初の周に返す字。"""
+        self.size = int(gib * GIB)
+        return self.room()()
+
+    def test_it_tells_at_the_line_then_only_when_the_size_doubles(self):
+        self.assertIsNone(self.look(1.9))
+        said = self.look(2)
+        self.assertTrue(said.startswith(tmproom.HEAD), said)
+        self.assertIn("2.0 GB  " + os.path.join(self.tmp, "old"), said)
+        self.assertIn("5.0 GB free", said)
+        self.assertEqual([bool(self.look(x)) for x in (2, 3.9, 4, 7, 14)], [False, False, True, False, True])
+
+    def test_after_a_cleanup_it_tells_again(self):
+        self.assertTrue(self.look(14))
+        self.assertIsNone(self.look(0.1))
+        self.assertTrue(self.look(2))
+
+    def test_it_looks_again_while_the_conversation_waits(self):
+        # 会話が裏の処理を待つ間も同じ待ち受けが見る。間の周では測らない
+        room = self.room()
+        self.assertIsNone(room())
+        self.size = 3 * GIB
+        self.clock[0] += wake_room.EVERY - 1
+        self.assertIsNone(room())
+        self.clock[0] += 1
+        self.assertTrue(room())
+
+    def test_a_slow_scan_is_repeated_less_often(self):
+        def slow(root):
+            self.clock[0] += 30
+            return {root: self.size}
+        room = wake_room.Room(self.got, self.job, now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs, measure=slow)
+        self.assertIsNone(room())
+        self.assertEqual(room.due, self.clock[0] + 30 * wake_room.SHARE)
+
+    def test_a_conversation_about_to_be_cleared_is_told_later(self):
+        self.attrs = {"role": "担当", wakenames.REST: "1"}
+        self.assertIsNone(self.look(3))
+        self.attrs = {"role": "担当"}
+        self.assertTrue(self.look(3))
+
+    def test_it_stays_silent_when_it_cannot_remember_or_measure(self):
+        # 覚えられないまま知らせると、知らせで始まったターンの終わりにまた同じ文を送り続ける
+        os.mkdir(os.path.join(self.job, wake_room.MARK))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertIsNone(self.look(3))
+        self.assertIn("知らせられない", err.getvalue())
+
+    def test_the_watcher_wakes_the_conversation_only_over_the_line(self):
+        for gib, code in ((3, 2), (1, 0)):
+            with self.subTest(gib=gib):
+                self.size, err, rounds = gib * GIB, io.StringIO(), []
+                got = wake.watch(self.got["inbox"], self.got["place"], ["c/d"], "s1", 7, f"t{gib}", err, now=lambda: self.clock[0],
+                                 pause=rounds.append, parent=lambda: 7 if len(rounds) < 4 else 8, idle=self.room())
+                self.assertEqual((got, err.getvalue().startswith(tmproom.HEAD)), (code, code == 2))
+
+    def test_a_turn_started_by_the_notice_is_not_a_human_turn(self):
+        self.assertTrue(wake_hook.pinged("Stop hook blocking error from command: " + self.look(2)))
+
+    def test_only_a_background_conversation_is_watched(self):
+        self.assertIsNone(wake_room.room_for(self.got, {}))
+        self.assertEqual(wake_room.room_for(self.got, {"CLAUDE_JOB_DIR": self.job}).tmp, self.tmp)
+
+    def test_measure_counts_what_is_on_the_disk_and_names_the_folders_to_delete(self):
+        for name in ("a", "b"):
+            place = pathlib.Path(self.tmp, "tmpdir", "old", name)
+            place.mkdir(parents=True)
+            (place / "x").write_bytes(b"x" * 300_000)
+        os.link(os.path.join(self.tmp, "tmpdir", "old", "a", "x"), os.path.join(self.tmp, "tmpdir", "old", "a", "y"))   # 同じ中身は 1 度だけ
+        pathlib.Path(self.tmp, "note.md").write_bytes(b"n" * 1000)
+        sizes = tmproom.measure(self.tmp)
+        self.assertGreaterEqual(sizes[self.tmp], 600_000)
+        self.assertLess(sizes[self.tmp], 700_000)
+        self.assertEqual([p for p, _ in tmproom.biggest(self.tmp, sizes)], [os.path.join(self.tmp, "tmpdir", "old", x) for x in "ab"])
+        self.assertEqual(tmproom.measure(os.path.join(self.tmp, "none")), {})
 
 
 class Room(unittest.TestCase):
@@ -88,6 +184,10 @@ class TaskRoom(unittest.TestCase):
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 1, out)
         self.assertIn("止めた: ディスクの空きが足りない", out)
+        self.assertNotIn("一時の置き場の大きい順", out)
+        ports.tmps = (("移し替え", 14 * GIB), ("調べもの", GIB), ("小さい", 1000))
+        rc, out = self.run_task(ports)
+        self.assertIn("大きい順: 「移し替え」14.0 GB・「調べもの」1.0 GB（", out)   # 何が食っているかを、止めた文で分かるようにする
         self.assertNotIn("task/fix", self.g.heads.values())   # 作業場を作っていない
 
     def test_dry_run_tells_the_free_and_needed_room(self):
