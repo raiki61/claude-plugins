@@ -142,6 +142,10 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(len(got), 1, got)
         self.assertIn("p1 は timeout_seconds = 5（", got[0])
         self.assertNotIn("main", got[0])
+        bare = re.sub(r", timeout_seconds = \d+", "", lines[1])   # 書いていなければ herdr の既定で、雛形の長さは効かない
+        got = notes([lines[0], bare, lines[2]], known)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("p1 は timeout_seconds = なし（", got[0])
         longer = [re.sub(r"timeout_seconds = \d+", "timeout_seconds = 600", x).replace("interval_seconds = 30", "interval_seconds = 60") for x in lines]
         self.assertEqual(notes(longer, known), [])   # 長い打ち切りと別の間隔は、行が消えないので言わない
         many = tuple(account(f"a{i}") for i in range(limits_tabbar.HERDR_MAX_ENTRIES + 1))
