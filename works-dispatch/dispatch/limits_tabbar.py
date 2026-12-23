@@ -54,6 +54,20 @@ def herdr_entries(accounts, script, snapshot_path, picker=PICKER):
     return lines
 
 
+def shown_accounts(entries):
+    """herdr の設定の tab_bar_right の並びのうち、使用率の表示（show）の行の {アカウント: command のほかのフィールド}。"""
+    out = {}
+    for x in entries if isinstance(entries, list) else ():
+        command = x.get("command") if isinstance(x, dict) else None
+        try:
+            words = shlex.split(command) if isinstance(command, str) else []
+        except ValueError:   # 引用符の閉じていない command。使用率の行ではない
+            words = []
+        if "show" in words[:-1] and any(w.endswith(("/limits-entry.py", "/dispatch/limits.py")) for w in words):
+            out[words[words.index("show") + 1]] = {k: v for k, v in x.items() if k != "command"}
+    return out
+
+
 def copy_entry(limits_dir):
     """版に依らない入口（ENTRY_COPIES）を limits_dir に写し、(入口, Python を選ぶ入口) のパス。写せなければ OSError。"""
     d = pathlib.Path(limits_dir)

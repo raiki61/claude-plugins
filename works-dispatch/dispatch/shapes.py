@@ -92,7 +92,8 @@ def survey_companies(config_path, ports, only=None, plugins=False):
     cfg, accounts_, path = roster.load_accounts(config_path, notes)
     limits_dir = cfg.limits_dir if cfg else None
     if plugins:
-        notes += termsettings.setting_notes(os.environ, [config.effective_config_dir(a, os.environ) for a in accounts_], limits_dir)
+        notes += termsettings.setting_notes(os.environ, [config.effective_config_dir(a, os.environ) for a in accounts_], limits_dir,
+                                            accounts_)
         notes += limits.expiry_notes(accounts_, os.environ)
     if limits_dir:
         notes += limits.problems(accounts_, os.path.expanduser(limits_dir), time.time())

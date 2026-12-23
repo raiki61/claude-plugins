@@ -8,7 +8,9 @@
 
 この入口は起動のたびに、アカウントの写し（--accounts）の各アカウントの設定のフォルダの plugins/installed_plugins.json から
 works-dispatch の入った場所（installPath）を読み、在って .orphaned_at の付いていない場所の dispatch/limits.py を、同じ引数で
-起動する（user の scope を先にする。rbenv・asdf の shim と同じ形）。見つからなければ、show はその旨の短い字を出して 1 で終わる。
+起動する（user の scope を先にする。rbenv・asdf の shim と同じ形）。
+表示（show）は、見つからない・limits.py が落ちたときも、「<アカウント> 表示できない」を出して 0 で終わる。herdr は失敗か空の出力の行を
+消すので、0 以外で終わるとアカウントが黙って抜けて見える（https://herdr.dev/docs/configuration/ ）。訳は標準エラーに出す。
 
 タブバーから呼ぶ道なので 3.9 の文法で書き、プラグインのほかのファイルを import しない（写した先で動く）。
 """
@@ -85,12 +87,21 @@ def main(argv, env=os.environ):
         script, why = None, f"アカウントの写し {snapshot} が読めない（{e}）"
     else:
         why = "--accounts が無い" if not snapshot else "入っている works-dispatch の limits.py が見つからない"
+    if not script:
+        print(f"works-dispatch: {why}（limits.py herdr-config を打ち直す）", file=sys.stderr)
+    if "show" in argv[:-1]:
+        return _show(script, argv)
+    return subprocess.call([sys.executable, script] + argv) if script else 1
+
+
+def _show(script, argv):
+    """表示の 1 行を必ず出して 0 で終わる。script（無ければ None）が落ちたか何も出さなければ、代わりの字を出す。"""
+    out = ""
     if script:
-        return subprocess.call([sys.executable, script] + argv)
-    if "show" in argv:
-        print("works-dispatch ?")   # タブバーに出る字。訳は下の stderr
-    print(f"works-dispatch: {why}（limits.py herdr-config を打ち直す）", file=sys.stderr)
-    return 1
+        p = subprocess.run([sys.executable, script] + argv, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+        out = p.stdout.strip() if p.returncode == 0 else ""
+    print(out or f"{argv[argv.index('show') + 1]} 表示できない")
+    return 0
 
 
 if __name__ == "__main__":

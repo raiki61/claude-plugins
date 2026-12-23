@@ -202,7 +202,8 @@ class Ports:
             task_only.append(f"herdr の設定 {herdr_toml} の作業場の行（[ui.sidebar.spaces] の rows）に $kind が無い（部署の作業場の行に、"
                              "always · new／always · carry／tmp の印が出ない）。rows のどこかに { token = \"$kind\" } を置く。"
                              f"[ui.sidebar.spaces] が無ければ、次を足して herdr server reload-config を打つ:\n{termsettings.SPACES_ROWS}")
-        notes += termsettings.plugin_notes(herdr_toml, [config.effective_config_dir(a, self.account_env) for a in cfg.accounts], cfg.limits_dir)
+        notes += termsettings.plugin_notes(herdr_toml, [config.effective_config_dir(a, self.account_env) for a in cfg.accounts], cfg.limits_dir,
+                                           cfg.accounts)
 
     def _pre_clone(self, repo, problems, notes):
         """preflight の元の clone 1 つ: このリポジトリの本体の clone か・herdr が worktree を並べられるか・写すファイルが在るか。"""
