@@ -215,9 +215,6 @@ def _check_items(d):
     branch = d.branch = d.ports.branch(d.cwd)
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
-    seen = _pr_check_line(d)
-    if seen:
-        items[prcheck.ITEM] = seen
     missing = deliver.check(items, required)
     notes = d.notes = list(d.problems) + ([d.told] if d.told else [])
     why = orders.gate_keys(d.the_role, "送らなかった")
@@ -228,6 +225,9 @@ def _check_items(d):
                                 f"- 必須の項目（{attrs['role']}）: " + "・".join(required)
                                 + f"。{deliver.OPEN}の外は見出し（## 結論）で書く。結論は 3 行以内、決め手には原典の URL",
                                 deliver_front.DELIVER_FORMAT])
+    seen = _pr_check_line(d)
+    if seen:
+        items[prcheck.ITEM] = seen
     return None
 
 
@@ -240,8 +240,10 @@ def _pr_check_line(d):
         return None
     info = tree.read_info(gitx.root_of(d.common), d.settings, g)
     rules = land.read_rules(info.get("path"), d.attrs.get("role"), info.get("text"))
-    if rules["mode"] != "pr" or not rules["pr_check"]:
+    if rules["mode"] != "pr" or not (rules["pr_check"] or rules["problems"]):
         return None
+    if rules["problems"]:
+        return "確かめていない: 会社の形の [land] を読めない（" + " / ".join(rules["problems"]) + "）"
     place = g.toplevel(d.cwd) or d.cwd
     try:
         base = "origin/" + (rules["main"] or g.default_branch(place))
