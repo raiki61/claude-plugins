@@ -218,6 +218,20 @@ def start_named(command, pane, name, text, h=term, posix=None, settings=None, mo
     return _run_ready(h, pane, command, {"pane": pane, "status": "launch_failed", "detail": None})
 
 
+def close_confirm(pane, h=term, pause=lambda: time.sleep(1), looks=SHELL_LOOKS):
+    """起動した会話が始まる前の確認の画面（フォルダの信頼など）を Esc で取り消し、窓にシェルが戻るのを待つ。戻ったら True。確認には答えない
+    （Esc は会話を始めずに終わる。docs/observed.md）。"""
+    try:
+        h.send_keys(pane, "escape")
+        for _ in range(looks):
+            pause()
+            if h.shell_in_front(pane):
+                return True
+    except h.Error:
+        return False
+    return False
+
+
 def bring_back(pane, command, h=term):
     """起動し直せなかったとき、ペインのシェルで command（前の会話へ戻るコマンド。`<コマンド> --resume <id>` か `<コマンド> attach <短い id>`）を
     打ち、会話が戻るのを待つ（戻った会話が動き出していても、手が空くのは待たない）。戻れば None、ほかは訳。"""

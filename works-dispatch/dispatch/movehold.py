@@ -14,6 +14,7 @@ import gitx  # noqa: E402
 import convos  # noqa: E402
 import unstick  # noqa: E402
 import movelaunch  # noqa: E402
+import movetext  # noqa: E402
 import wakemark  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, wake  # noqa: E402
@@ -128,7 +129,7 @@ def hold(ports, company, dept, ranked, mine, notes, why, token):
         provision.mark(dept["path"], company["root"], {wakenames.LIMIT_HOLD: token}, ports.git)
         deliver.log(inbox,
                     {"kind": "moved", "at": now, "name": attrs.get("name"), "path": dept["path"], "from": attrs.get("account"),
-                     "to": None, "why": movelaunch.CLOSED if mine and mine["shut"] else movelaunch.LIMITED, "status": WAITING, "detail": why})
+                     "to": None, "why": movetext.CLOSED if mine and mine["shut"] else movetext.LIMITED, "status": WAITING, "detail": why})
     at = time.strftime("%H:%M", time.localtime(until))
     print("\n".join(notes + [f"待つ: {why}。{at} に見直す（ほかのアカウントが空けば移し、今のアカウントが使えれば同じ会話に続きの知らせを渡す）"]))
     return {"until": until, "token": token, "held": watched(dept, company)}

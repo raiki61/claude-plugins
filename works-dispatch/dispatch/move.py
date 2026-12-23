@@ -91,6 +91,7 @@ import rolelaunch  # noqa: E402
 import roster  # noqa: E402
 import movehold  # noqa: E402
 import movelaunch  # noqa: E402
+import movetext  # noqa: E402
 import moverestart  # noqa: E402
 import deliver_target  # noqa: E402
 import wakenames  # noqa: E402
@@ -120,9 +121,13 @@ def move(a, ports, cwd, task):
         ports.sleep(max(got["until"] - ports.now(), 0))
 
 
+GONE = "gone"   # --move --from の 1 件の結末: 順番が来た時に、もうそのアカウントに居ない
+
+
 def move_from(a, ports, cwd, task):
     """--move --from <アカウント>。そのアカウントで動いている全部の会社の部署と窓口に、1 つずつ --move を打つ（移す先は会話ごとに使用率の
-    順で選ぶ）。手の空いた会話は今移り、ターンの途中の会話はそのターンの終わりに移す予約になる（movelaunch.relaunch）。終了の値は、全部が
+    順で選ぶ）。手の空いた会話は今移り、ターンの途中の会話はそのターンの終わりに移す予約になる（movelaunch.relaunch）。1 つずつ移す間に、
+    待ち受けの自動の移しなどでもうほかのアカウントへ移った会話は、順番が来た時に読み直して残す（_Once.find。GONE）。終了の値は、全部が
     移ったか予約できれば 0、ほかは 1。使用率の控えは初めに 1 度だけ取り直す（会話ごとに全部のアカウントへ問い合わせない）。"""
     try:
         cfg, _, sessions_, _, companies, _, notes = roster.survey(a.config, ports)
@@ -144,14 +149,15 @@ def move_from(a, ports, cwd, task):
     done = {}
     for target in targets:
         try:
-            done[target] = move(argparse.Namespace(**{**vars(a), "move": target, "move_from": None}), _Probed(ports), cwd, task)
+            done[target] = move(argparse.Namespace(**{**vars(a), "move": target, "move_from": None, "leaving": a.move_from}), _Probed(ports), cwd, task)
         except Exception as e:   # noqa: BLE001  1 つの会話で落ちても、ほかの会話は移す
             print(f"{target}: 移せなかった（{type(e).__name__}: {e}）")
             done[target] = 1
-    kinds = (("今移した", (0,)), ("ターンの終わりに移すよう予約した", (movelaunch.NOT_NOW,)))
+    kinds = (("今移した", (0,)), ("ターンの終わりに移すよう予約した", (movelaunch.NOT_NOW,)),
+             ("もうほかのアカウントに居るので触らなかった", (GONE,)))
     lines = [f"{what}: {'、'.join(t for t, rc in done.items() if rc in codes)}" for what, codes in kinds
              if any(rc in codes for rc in done.values())]
-    bad = [t for t, rc in done.items() if rc not in (0, movelaunch.NOT_NOW)]
+    bad = [t for t, rc in done.items() if rc not in (0, movelaunch.NOT_NOW, GONE)]
     print("\n".join([f"アカウント {a.move_from} の {len(targets)} 件の会話:"] + lines + ([f"移せなかった: {'、'.join(bad)}"] if bad else [])))
     return 1 if bad else 0
 
@@ -218,6 +224,10 @@ class _Once:
         if dept is None:
             print("\n".join(notes + [f"止めた: 「{a.move}」という部署も窓口も無い（起動し直すのは立っている部署か、--desk で名付けた窓口）"]))
             return 2
+        leaving, now_on = getattr(a, "leaving", None), dept["attrs"].get("account")
+        if leaving and now_on != leaving:
+            print(f"{a.move}: もうアカウント {now_on or '-'} に居るので、{leaving} からは移さない")
+            return GONE
         if token and dept["attrs"].get(wakenames.LIMIT_HOLD) != token:
             print(f"待つのをやめた: {a.move} の待ちの印（company.{wakenames.LIMIT_HOLD}）が替わった（会話のターンが誤りなく終わったか、起動し直したか、"
                   "後から止まった回の --move が待ちを引き継いだ）")
@@ -333,7 +343,7 @@ class _Once:
             self.dept = _set_own(a, self.ports, self.company, self.dept, own, self.notes)
         self.head = head = bool(self.dept.get("head_office"))
         self.where = where = f"{self.company['name']}/{self.attrs.get('name') or self.dept['branch']}"
-        self.why = why = ((movelaunch.CLOSED if mine and mine["shut"] else movelaunch.LIMITED) if a.if_limited else (movelaunch.OWN if own else movelaunch.SAME) if chosen == old
+        self.why = why = ((movetext.CLOSED if mine and mine["shut"] else movetext.LIMITED) if a.if_limited else (movetext.OWN if own else movetext.SAME) if chosen == old
                           else "持ち主か窓口が移した")
         if a.dry_run:
             to = f"{chosen} のまま" if chosen == old else f"{old or '-'} から {chosen} へ"

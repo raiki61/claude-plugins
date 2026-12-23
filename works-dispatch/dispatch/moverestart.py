@@ -10,6 +10,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import rolelaunch  # noqa: E402
 import roleshape  # noqa: E402
 import movelaunch  # noqa: E402
+import movetext  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, role  # noqa: E402
 
@@ -43,11 +44,11 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     rc = _restart_stays(a, company, dept, notes, where, now_key, changed, again, early, roomy, ports)
     if rc is not None:
         return rc
-    chosen, why = ((early["to"], movelaunch.EARLY) if early and early["to"] else (old if old in roomy else roomy[0], movelaunch.CHANGED if changed else movelaunch.SAME))
+    chosen, why = ((early["to"], movetext.EARLY) if early and early["to"] else (old if old in roomy else roomy[0], movetext.CHANGED if changed else movetext.SAME))
     if a.dry_run:
         print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {chosen} で起動し直す（"
-                                 + (f"{movelaunch.EARLY}: {early['why']}" if why == movelaunch.EARLY else movelaunch.SAME if why == movelaunch.SAME else
-                                    f"{movelaunch.CHANGED}: {attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS} → {now_key}") + "）"]))
+                                 + (f"{movetext.EARLY}: {early['why']}" if why == movetext.EARLY else movetext.SAME if why == movetext.SAME else
+                                    f"{movetext.CHANGED}: {attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS} → {now_key}") + "）"]))
         return 0
     return movelaunch.relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, early_why=early and early["why"])
 
@@ -88,7 +89,7 @@ def _restart_ranked(a, ports, cfg, sessions_, company, dept, old):
         if attrs.get(wakenames.MOVE_SKIPPED) != seen:
             deliver.log(deliver.inbox_of(ports.git.common_dir(company["root"])),
                         {"kind": "moved", "at": now, "name": attrs.get("name"), "path": dept["path"], "from": old, "to": None,
-                         "why": movelaunch.EARLY, "status": "skipped", "detail": early["why"]})
+                         "why": movetext.EARLY, "status": "skipped", "detail": early["why"]})
         # 文脈が長いので待つ（heavy）は待つだけの答えなので、今のアカウントのまま起動し直す印も残す
         provision.mark(dept["path"], company["root"], {**({} if early["kind"] == "heavy" else {wakenames.MOVE_TO: None}),
                                                        wakenames.MOVE_SKIPPED: seen}, ports.git)
