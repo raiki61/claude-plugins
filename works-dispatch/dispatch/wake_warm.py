@@ -19,7 +19,7 @@ import wakequeue
 import wakestate
 from nodes import deliver, provision
 from wake_compact import (CONSULT_TEXT, compact_judge, compact_log, forced_buy, forced_line, keepalive_plan,
-                          warm_log)
+                          sent, warm_log)
 from wake_knot import open_children
 from wake_spawn import RUN
 from wake_window import MOVED, compact_now, still_since
@@ -341,8 +341,8 @@ def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.r
 
 
 def ours(payload, conf):
-    """終えたターンが、待ち受けの送った keepalive の文か compact の焦点の問いで始まったか（そのターンの終わりには、ターンの終わりの
+    """終えたターンが、待ち受けの送った文（wake_compact.sent と、会社の形の keepalive の文）で始まったか（そのターンの終わりには、ターンの終わりの
     compact の判断を聞かない。keepalive は送る直前に聞き、問いの答えは consult_answer が読むので、聞くと同じ判断を重ねるか問いが続く）。
     会話の記録を読めなければ真（聞かない）。"""
     got = chat_talk.last_reply(payload)
-    return got is None or any(t and t in got[1] for t in (conf["text"], CONSULT_TEXT))
+    return got is None or sent(got[1]) or bool(conf["text"]) and conf["text"] in got[1]

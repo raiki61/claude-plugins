@@ -268,7 +268,7 @@ def room_short(free, need):
 def big_text(rows):
     """空きが足りずに止めるときに添える、大きい一時の置き場の 1 文。rows は [(会話の名前, バイト)] の大きい順。0.1 GB に届く物が無ければ空。"""
     shown = [f"「{name}」{size / GIB:.1f} GB" for name, size in rows[:3] if size >= GIB / 10]
-    return f"。会話の一時の置き場の大きい順: {'・'.join(shown)}（消すのはその会話に頼む）" if shown else ""
+    return f"。会話の一時の置き場の大きい順: {'・'.join(shown)}（動いている会話の物は、その会話に消すよう頼む）" if shown else ""
 
 
 def reopen(source, path, name, h=term):

@@ -2,8 +2,8 @@
 """tmproom: 会話の一時の置き場（$CLAUDE_JOB_DIR/tmp）の大きさを測り、本人に知らせるかを決め、知らせる文を作る。
 何も消さない（要るかは会話が決める）。いつ測るか・どう届けるかは持たない（待ち受けの wake_room.py が持つ）。ノードも流れも import しない。
 
-2026-12-23 に、部署のサブエージェントが別のリポジトリの古い版を 7 つ丸ごと（各 2 GB）取り出し、ディスクの空きが 16 GB から 4.6 GB に減って、
-ほかの部署 3 つが立てなかった。作った会話には何の知らせも無かった（タスク 917e0a）。
+2026-12-23 に、部署のサブエージェントが別のリポジトリの古い版を 7 つ丸ごと（各 2 GB）と 1 つを一部だけ取り出し、ディスクの空きが 16 GB から
+4.6 GB に減って、ほかの部署 3 つが立てなかった。作った会話には何の知らせも無かった（タスク 917e0a。数と作った者は、その会話の記録で確かめた）。
 
 測り方は定期の走査。Kubernetes の kubelet が emptyDir の量を測る既定の形と同じ（https://kubernetes.io/docs/concepts/storage/ephemeral-storage/ ）。
 もう 1 つの形のファイルシステムの project quota は、root の権限と mount の設定が要るので使わない。
@@ -16,8 +16,9 @@ GIB = 1024 ** 3
 # 鳴らない。部署を立てるときに残す空き（provision.ROOM_RESERVE の 5 GB）の半分より小さいので、1 つの会話が残す空きを食い切る前に鳴る
 LINE = 2 * GIB
 SHOWN = 3   # 文に並べる大きいフォルダの数
+QUIET = 1800   # 前の知らせからこの秒の間は、前に知らせた大きさの倍になったときだけ知らせる（大きい版を 1 つずつ取り出しては消す仕事で、版ごとに知らせない）
 
-# 知らせの頭。この文で始まるターンを、待ち受けが人の文と取り違えない印にもする（wake_hook.pinged）
+# 知らせの頭。この文で始まるターンを、待ち受けが人の文と取り違えない印にもする（wake_compact.sent）
 # terms: english-begin
 HEAD = "works-dispatch, scratch space:"
 READ_OLD = ("To read an old version of a repository, do not extract the whole tree: `git show <commit>:<path>` for one file, "
@@ -65,21 +66,23 @@ def biggest(root, sizes):
         return rows[:SHOWN] if 2 * sum(s for _, s in rows) >= sizes[top] and rows else [(top, sizes.get(top, 0))]
 
 
-def judge(size, last):
-    """今の大きさ size と、控えの大きさ last（まだ知らせていなければ 0）から (知らせるか, 控えに残す大きさ)。線 LINE 以上で、控えの倍に
-    なったときだけ知らせる。控えの半分より小さく片づいたら控えも下げ、次に膨らんだときにまた知らせる。"""
-    if size >= LINE and size >= 2 * last:
-        return True, size
-    return False, size if 2 * size < last else last
+def judge(size, kept, now):
+    """今の大きさ size と控え kept（{base, told, at}。まだ知らせていなければ空）から (知らせるか, 残す控え)。told と at は前に知らせた大きさと
+    時刻、base は次に比べる大きさ。線 LINE 以上で base の倍になったら知らせる。base の半分より小さく片づいたら base を下げ、次に膨らんだときに
+    また知らせるが、前の知らせから QUIET 秒の間は told の倍になるまで待つ。"""
+    base, told, at = kept.get("base", 0), kept.get("told", 0), kept.get("at", 0)
+    if size >= LINE and size >= 2 * base and (size >= 2 * told or now - at >= QUIET):
+        return True, {"base": size, "told": size, "at": now}
+    return False, {**kept, "base": size} if 2 * size < base else kept
 
 
 def note(root, sizes, free):
-    """会話に渡す文。free はそのディスクの空き（バイト。読めなければ None）。部署だけが読むので英語で書く（ルートの CLAUDE.md の「会話」）。"""
+    """会話に渡す文。free はそのディスクの空き（バイト。読めなければ None）。部署と窓口の会話だけが読むので英語で書く（ルートの CLAUDE.md の「会話」）。"""
     # terms: english-begin
     rows = "\n".join(f"- {size / GIB:.1f} GB  {path}" for path, size in biggest(root, sizes))
     left = "" if free is None else f" The disk has {free / GIB:.1f} GB free, and other departments cannot start when it runs low."
     return (f"{HEAD} {root} of this conversation now holds {sizes[root] / GIB:.1f} GB.{left} Largest folders:\n{rows}\n"
             "Delete what you no longer need now, including what your subagents left there (nothing is deleted for you; do not delete what a "
             f"running subagent or command still uses). If you need all of it, keep it. {READ_OLD} "
-            "Then go back to what you were doing or waiting for. This notice comes again only when the size doubles.")
+            "Then go back to what you were doing or waiting for. This notice comes again only when the size doubles, or when the area grows back later after a cleanup.")
     # terms: english-end

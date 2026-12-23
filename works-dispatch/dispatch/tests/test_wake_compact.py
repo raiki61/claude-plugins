@@ -11,6 +11,7 @@ import rentfx
 import wake_check
 import wake_hook
 import wake_warm
+import tmproom
 import wake_compact
 import wake_window
 from ports import chat_talk
@@ -447,7 +448,7 @@ class HookCompact(HookBase):
         log = self.transcript(150000)
         payload = {"transcript_path": log}
         self.assertFalse(wake_warm.ours(payload, conf))
-        for text in ("Stop hook blocking error: （keepalive）", wake_compact.CONSULT_TEXT):
+        for text in ("Stop hook blocking error: （keepalive）", wake_compact.CONSULT_TEXT, f"{tmproom.HEAD} 2.0 GB"):
             write_line(log, {"type": "user", "message": {"content": text}})
             write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "waiting"}]}})
             self.assertTrue(wake_warm.ours(payload, conf), text)
