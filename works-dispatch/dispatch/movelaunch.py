@@ -339,9 +339,12 @@ def _move_desk(cfg, company, dept, acc, text, ports, settings, old_acc=None, hol
     attrs, root = dept["attrs"], company["root"]
     job = _desk_job(attrs, old_acc, ports)
     pane = _desk_pane(dept, attrs, ports, job)
+    if pane is None and job:
+        return 1, (f"窓口の会話の居るペインが分からない（窓口は裏の会話 {job} で、それを開いた attach の画面がどのペインにも無い。"
+                   f"本社の窓で `{chat.attach_command(old_acc.command if old_acc else None, job)}` を打って開いてから打ち直す）")
     if pane is None:
-        return 1, ("窓口の会話の居るペインが分からない（--desk が書いた会話の処理 company.pid が前に居るペインも、その会話を開いた attach の画面の"
-                   "ペインも、会話の印が属性の会話 company.session のペインも無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
+        return 1, ("窓口の会話の居るペインが分からない（--desk が書いた会話の処理 company.pid が前に居るペインも、会話の印が属性の会話 "
+                   "company.session のペインも無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
     held = _exit_held(pane, ports, "窓口", attrs)
     if held:
         return held
@@ -397,7 +400,7 @@ def _desk_job(attrs, old_acc, ports):
 def _end_desk(pane, job, attrs, old_acc, command, root, ports):
     """窓口の会話を終えて、窓をシェルに戻す。(終えられない訳か None, 前の会話へ戻るコマンド, 裏の Bash を止めた結果)。窓が裏の会話 job を開いた
     attach の画面なら、部署と同じく画面を閉じて会話を止める（/exit は attach だけを閉じ、会話が残る）。ほかは /exit を打つ。
-    old_acc は前の会話のアカウント（分からなければ None。_desk_job が job を見つけた置き場で止める）、command は前の会話へ戻るときの起動のコマンド。"""
+    old_acc は前の会話のアカウント（分からなければ None。_desk_job が job を見つけた置き場で止める）、command は手前の会話へ --resume で戻るときの起動のコマンド。"""
     sid = attrs.get("session")
     try:
         attached = bool(job) and windows.holds_talk(ports.term.front_processes(pane), (), {job})
@@ -407,7 +410,7 @@ def _end_desk(pane, job, attrs, old_acc, command, root, ports):
         stuck = keys.exit_talk(pane, ports.term, ports.pause, lambda text: provision.mark(
             root, root, {wakenames.TYPED: wakenames.typed_mark(sid, text)}, ports.git))
         return stuck, f"{command} --resume {sid}", {}
-    back_command = chat.attach_command(command, job)
+    back_command = chat.attach_command(old_acc.command if old_acc else None, job)
     if not launch.to_shell(pane, ports.term, ports.pause):
         return f"窓 {pane} をシェルに戻せない（{launch.front_note(pane, ports.term)}）", back_command, {}
     stuck, shells = _stop_job(old_acc, attrs, job, ports)
