@@ -1460,6 +1460,14 @@ print("told-before の行 %d・返し直さなかった詰まり %d・呼び起�
 - 既製品: プラグインの `bin/` は Bash の PATH に載るが、利用者の PATH の後ろに足されるので bun の前に立てない（https://code.claude.com/docs/en/plugins/components#executables ）。打つ前のフックの `updatedInput` で PATH を足す形は、auto mode では書き換えた呼び出しが断られうる（https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode ）。フックの `if` は hooks.json に書く決まった字で、宣言から取るプログラムの名前を書けない。CwdChanged のフックは CLAUDE_ENV_FILE に書けるが、`cd` を打った時にしか走らない。どれも合わないので、知らせるだけのフックを足した。
 - 限り: 打つ前の字を読むので、起動スクリプトのファイル名を変数に入れた 1 行には知らせが出ない（認証の足し方は中継のままで、字の読みには頼らない）。2026-12-13 の e53cc19f の後、この直しの前に始まった会話は、中継を持つが印を持たないので、1 回だけ知らせが出る。知らせの文は「足されないかもしれない」と言い、`launch-auth: 認証の段` の行が出れば無視してよいと書く（中継が効くかは、その会話の Bash の PATH に `bin` が在るかで決まる。打つ前のフックには会話の PATH が渡らず、`bin` のフォルダは全部の会話で 1 つなので、フォルダが在ることからもその会話の PATH に入ったかは分からない）。
 
+## タスク 64b620（2026-12-23、works-dispatch から arsenal への依存を外し、PR を人に渡す前の確かめを会社の形のコマンドにする。arsenal の窓口から）
+
+- 起きた事: 取り込み方 pr の `--land` と `gh pr ready` などの前のフックが、arsenal の deep-review の実行の記録が無いとどの会社でも止めた。外す設定が無く、arsenal の設定 1 行の急ぎの PR が下書きから外せなかった。持ち主「deepreviewは任意で」、続けて「dispatchがarsenal依存してるってこと？」「それはダメじゃないかな。相互依存じゃん」。
+- 原因の作り: 何を確かめるか（arsenal のワークフローの名前・記録の形・費用の目安）を、部署を回す側の works-dispatch が持っていた。会社ごとに違う決まりを共通の部品に書いたので、要らない会社にも効き、arsenal の記録の形が変わるたびに works-dispatch を直すことになる。
+- 決めた形: 会社の形の `[land]` の `pr_check`（コマンド）。works-dispatch は、PR を人に渡す前にそれを走らせ、終わりの値と出力だけを見る。書かなければ何も求めない。git の pre-push フック（0 以外で push をやめる。https://git-scm.com/docs/githooks#_pre_push ）と同じ形で、会社の形に既に在る `check`・`deliver_check`・`ask_check`・`note_check` とも揃う。
+- 採らなかった形: `self_review = "optional"` の鍵で止めるのをやめる形（works-dispatch が deep-review を知ったままになる）。git の pre-push フックそのもの（PR の下書きを外す・レビュアーを頼む操作は push を通らない）。GitHub の必須の検査（deep-review の記録は手元の arsenal に在り、GitHub から読めない）。
+- 移した先: deep-review の記録の確かめと、deep-review・review-docs の起動の前の確かめ（持ち主への問いが閉じていない・メインブランチを取り込んでいない・同じ変更に前の実行が在る）は、dotfiles（個人の設定のリポジトリ）に頼んだ（タスク 20261223-103650-2e1b17）。確かめが黙って消えないよう、dotfiles の側を先に用意してから works-dispatch の側を main に入れる順にした。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。

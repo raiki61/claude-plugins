@@ -89,19 +89,13 @@
           {
             "type": "command",
             "if": "Bash(gh pr *)",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --once \"${CLAUDE_PLUGIN_ROOT}/dispatch/selfreview_hook.py\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --once \"${CLAUDE_PLUGIN_ROOT}/dispatch/prcheck_hook.py\"",
             "shell": "bash"
           },
           {
             "type": "command",
             "if": "Bash(gh api *)",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --once \"${CLAUDE_PLUGIN_ROOT}/dispatch/selfreview_hook.py\"",
-            "shell": "bash"
-          },
-          {
-            "type": "command",
-            "if": "Bash(* workflow run *)",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --once \"${CLAUDE_PLUGIN_ROOT}/dispatch/reviewlaunch_hook.py\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --once \"${CLAUDE_PLUGIN_ROOT}/dispatch/prcheck_hook.py\"",
             "shell": "bash"
           }
         ]

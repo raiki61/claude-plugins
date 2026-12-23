@@ -19,7 +19,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
    │                                  │
    ▼                                  ▼
-外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust _price）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  arsenalx  vscode
+外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust _price）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
 下回り  cmdrun  filex  jsonio  config  known_keys  installed
@@ -51,9 +51,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
 - `limit_hook.py` — StopFailure のフック。部署（畳む部署はタスクを受けている間だけ。PR の部署はいつも）と窓口の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
 - `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
-- `selfreview_hook.py` — Bash のツールを使う前のフック（`gh pr *`・`gh api *` のときだけ起動）。役の在る場所で、PR を人に渡す gh のコマンド（draft を外す・draft でない PR を出す・レビュアーを頼む）を、PR の先頭につながる deep-review の実行が無ければ止める（探すのは `selfreview.py`）。
-- `reviewlaunch_hook.py` — Bash のツールを使う前のフック（`* workflow run *` のときだけ起動）。役の在る場所で、arsenal の deep-review・review-docs の起動を、持ち主への問いが閉じていない・メインブランチを取り込んでいない・同じ変更に前の実行が在る、のどれかに当たれば止め、訳と直し方を出す（訳を 1 行書いた環境変数を付ければ通す）。
-- `shellread.py` — ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語の並びに分ける部品（`selfreview_hook.py`・`reviewlaunch_hook.py` が読む）。
+- `prcheck_hook.py` — Bash のツールを使う前のフック（`gh pr *`・`gh api *` のときだけ起動）。役の在る場所で、PR を人に渡す gh のコマンド（draft を外す・draft でない PR を出す・レビュアーを頼む）の前に、会社の形の `pr_check` を走らせ、通らなければ止める（走らせるのは `prcheck.py`）。
+- `shellread.py` — ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語の並びに分ける部品（`prcheck_hook.py` が読む）。
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
 - `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。表示（show）は、起動した物が落ちても代わりの字を出し、訳を控えに残す。
 - `mcp_stdio.py` — MCP の stdio のサーバー（`dispatch.py --mcp`）。
@@ -93,7 +92,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `deliver_find.py` — `--deliver` が返すタスクを引き当てる部品（`--for` の引き当て・結果報告済みの止め・担当者に書けるタスク番号・持ち主の問いの写しの検査）。`delivers.py` から分けた。
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
-- `selfreview.py` — 人にレビューを頼む前の見直し（arsenal の deep-review）の実行を、arsenal の記録から探す（部署の先頭か先頭の祖先を見た実行・リベースしただけで変更が同じ実行）。止める訳・費用の目安の文も持つ。`--land`（取り込み方 pr）・`--deliver`・`selfreview_hook.py` が口の束の `Ports.self_review` から呼ぶ。`reviewlaunch_hook.py` も、同じワークフローの前の実行を `find` で探す（実行の並びは `Ports.review_runs`）。
+- `prcheck.py` — PR を人に渡す前の確かめ（会社の形の `[land]` の `pr_check` のコマンド）を走らせ、通ったかと出力の終わりを文にする。コマンドの中身は知らない。`--land`（取り込み方 pr）・`--deliver`・`prcheck_hook.py` が呼ぶ。
 - `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）と、`--deliver` が送る前に、まだ会話に渡っていない足しを渡して止める確かめ（`hand_untold`）。
 - `nudges.py` — 止まって見える部署への催促（`--nudge`）。
 - `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。
@@ -215,7 +214,6 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `gitland.py` — メインブランチに入れる・リベースするための git を書く部品（push・リベース一式・ローカルのブランチを進める・一時の worktree の作成と削除・commit を残す）。
 - `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
 - `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。
-- `arsenalx.py` — arsenal の実行の記録への口（arsenal が宣言した起動スクリプトの場所と、部署の作業場のプロジェクトの終わった実行の一覧）。
 - `rentx.py` — 借りるか買うかの判断（rent-or-buy プラグイン）への口。
 - `vscode.py` — VS Code への口（attention の拡張にファイルで頼み、フォーカスを取らずにページを開く）。
 

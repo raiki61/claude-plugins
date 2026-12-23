@@ -52,7 +52,7 @@ root_module = "allow"
 path = "cmdrun"
 depends_on = []
 
-# ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語に分ける部品（selfreview_hook・reviewlaunch_hook が読む）
+# ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語に分ける部品（prcheck_hook が読む）
 [[modules]]
 path = "shellread"
 depends_on = []
@@ -112,11 +112,6 @@ depends_on = []
 
 [[modules]]
 path = "tierx"
-depends_on = ["installed"]
-
-# arsenal（Archon の上のワークフロー）の実行の記録への口。人に渡す前の見直しの記録（selfreview）が読む
-[[modules]]
-path = "arsenalx"
 depends_on = ["installed"]
 
 [[modules]]
@@ -225,11 +220,6 @@ depends_on = []
 [[modules]]
 path = "ports"
 depends_on = ["claudex", "claudex_price", "claudex_proc", "claudex_talk", "claudex_trust", "herdr"]
-
-# 人にレビューを頼む前の見直し（deep-review）の記録を arsenal の記録から探す。--land・--deliver・selfreview_hook が口の束（wiring）から呼ぶ
-[[modules]]
-path = "selfreview"
-depends_on = ["arsenalx", "gitx"]
 
 # 段 3
 [[modules]]
@@ -431,8 +421,8 @@ depends_on = ["limits_entry", "limits_tabbar"]
 # wiring は段 5 の termsettings（herdr の設定を読む注記。wiring から分けた。タスク a1e13d）を読むので、termsettings の次に置く
 [[modules]]
 path = "wiring"
-depends_on = ["arsenalx", "cleankeep", "config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
-    "nodes.prs", "ports", "selfreview", "tierx", "tmproom", "vendor.login_shell", "vscode"]
+depends_on = ["cleankeep", "config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
+    "nodes.prs", "ports", "tierx", "tmproom", "vendor.login_shell", "vscode"]
 
 # 段 6
 # board.py を役目で分けた（タスク a1e13d）: 射影と読み手 boardview・ログの写し boardsnap・HTTP の受け手 boardhttp・--settle boardsettle・起動と止める手順 board
@@ -493,16 +483,10 @@ path = "reorg"
 depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree", "ports",
     "rolelaunch", "roleload", "roleseat", "roster", "wakenames"]
 
-# 部署が PR を人に渡す gh のコマンドを、見直しの記録が無ければ止める、ツールを使う前のフック（入口）
+# 部署が PR を人に渡す gh のコマンドの前に、会社の形の pr_check を走らせ、通らなければ止める、ツールを使う前のフック（入口）
 [[modules]]
-path = "selfreview_hook"
-depends_on = ["ghx", "gitx", "ports", "selfreview", "shellread", "wiring"]
-
-# 部署が deep-review・review-docs を無駄になりやすい形（持ち主への問いが開いている・メインブランチを取り込んでいない・同じ変更に
-# 前の実行が在る）で起動するのを、訳を書かせて止める、ツールを使う前のフック（入口）
-[[modules]]
-path = "reviewlaunch_hook"
-depends_on = ["gitx", "ports", "roleopen", "selfreview", "shellread", "wiring"]
+path = "prcheck_hook"
+depends_on = ["config", "ghx", "gitx", "landgate", "nodes.land", "nodes.tree", "ports", "prcheck", "shellread"]
 
 # 段 7
 [[modules]]
@@ -596,6 +580,11 @@ depends_on = ["convos", "nodes.deliver", "nodes.role", "nodes.wake", "queues", "
 [[modules]]
 path = "landgate"
 depends_on = ["gitx", "nodes.deliver", "nodes.land", "nodes.landcheck"]
+
+# PR を人に渡す前に、会社の形の pr_check を走らせる共有の部品（landing・delivers・prcheck_hook が読む）
+[[modules]]
+path = "prcheck"
+depends_on = ["landgate"]
 
 [[modules]]
 path = "landtidy"
@@ -727,8 +716,8 @@ depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "landtidy", "node
 [[modules]]
 path = "delivers"
 depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx", "inboxio",
-    "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "relays", "roster",
-    "says", "selfreview", "todo", "wakemark", "wakenames"]
+    "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "prcheck", "relays", "roster",
+    "says", "todo", "wakemark", "wakenames"]
 
 [[modules]]
 path = "landbatch"
@@ -739,8 +728,8 @@ depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "
 [[modules]]
 path = "landing"
 depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land",
-    "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "roleload",
-    "selfreview"]
+    "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "prcheck",
+    "roleload"]
 
 [[modules]]
 path = "deptfind"

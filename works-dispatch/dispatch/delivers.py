@@ -27,10 +27,10 @@ import inboxio
 import installed
 import askboss
 import orders
+import prcheck
 import relays
 import roster
 import says
-import selfreview
 import todo
 import deliver_close
 import deliver_find
@@ -215,9 +215,9 @@ def _check_items(d):
     branch = d.branch = d.ports.branch(d.cwd)
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
-    seen = _self_review_line(d)
+    seen = _pr_check_line(d)
     if seen:
-        items[selfreview.ITEM] = seen
+        items[prcheck.ITEM] = seen
     missing = deliver.check(items, required)
     notes = d.notes = list(d.problems) + ([d.told] if d.told else [])
     why = orders.gate_keys(d.the_role, "送らなかった")
@@ -231,16 +231,16 @@ def _check_items(d):
     return None
 
 
-def _self_review_line(d):
-    """取り込み方 pr の会社（main へは人のレビューの後に入れる）で、部署のブランチにメインブランチより先の commit が在れば、先頭に
-    つながる deep-review の実行を arsenal の記録から引いた 1 行（無ければ無い訳）。部署が書いた字でなく機械が引くので、窓口は結果報告の
-    この項目で見直しの有無を見る（selfreview.py）。ほかの会社・先の commit の無いブランチ・読めないときは None（結果報告は止めない）。"""
+def _pr_check_line(d):
+    """取り込み方 pr の会社（main へは人のレビューの後に入れる）で、会社の形に pr_check が在り、部署のブランチにメインブランチより先の commit が
+    在れば、それを走らせた結果の文（prcheck.result）。部署が書いた字でなく機械が確かめるので、窓口は結果報告のこの項目で見る。
+    ほかの会社・先の commit の無いブランチ・読めないときは None。通らなくても結果報告は止めない。"""
     g = d.ports.git
     if not d.common or not d.branch:
         return None
     info = tree.read_info(gitx.root_of(d.common), d.settings, g)
     rules = land.read_rules(info.get("path"), d.attrs.get("role"), info.get("text"))
-    if rules["mode"] != "pr":
+    if rules["mode"] != "pr" or not rules["pr_check"]:
         return None
     place = g.toplevel(d.cwd) or d.cwd
     try:
@@ -250,10 +250,7 @@ def _self_review_line(d):
     head = g.rev(place, "HEAD")
     if not head or g.is_ancestor(place, head, base):
         return None
-    try:
-        return selfreview.found_text(d.ports.self_review(place, base, head), head)
-    except selfreview.Missing as e:
-        return f"無い: {e}。取り込み方 pr の --land は、これが無いと PR を出さない・push しない"
+    return prcheck.result(rules["pr_check"], place, base, head)[1]
 
 
 def _follow_heir(d):

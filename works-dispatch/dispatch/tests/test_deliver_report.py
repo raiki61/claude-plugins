@@ -10,8 +10,8 @@ from unittest import mock
 
 from .worlds import FlowWorld
 import claudex_talk
+import prcheck
 import rolelaunch
-import selfreview
 import stops
 import endings
 import wake_hook
@@ -188,9 +188,9 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.assertEqual(self.g.rev(self.src, "refs/heads/main"), head)
         self.assertIn(f"代表の clone の main をメインブランチ {head[:7]} へ進めた", out)
 
-    def delivered_with_pr_landing(self):
+    def delivered_with_pr_landing(self, more=""):
         """取り込み方 pr の会社の部署が、メインブランチより先の commit を持って結果報告した要約の本文。"""
-        self.shape('[land]\nmode = "pr"\n')
+        self.shape('[land]\nmode = "pr"\n' + more)
         summary = self.ask_then_summary(GOOD)
         fakegit.materialize(self.place, {"a.txt": "a\n"})
         self.g.commit(self.place, {"a.txt": "a\n"}, "部署の作業")
@@ -199,25 +199,26 @@ class FlowReport(FlowWorld, unittest.TestCase):
         last = [r for r in deliver.records(self.inbox) if r["kind"] == "deliver" and "status" in r][-1]
         return pathlib.Path(last["file"]).read_text(encoding="utf-8")
 
-    def test_a_company_landing_by_pr_gets_the_deep_review_the_machine_found_in_the_summary(self):
-        # 窓口が結果報告で、人にレビューを頼む前の見直しの有無を見る（2026-12-15、guided-resolver の PR #3233。タスク d51014）。
-        # 部署の書いた字でなく、arsenal の記録から機械が引いた実行を書く
-        self.assertIn(f"## {selfreview.ITEM}\ndeep-review の実行 run-1", self.delivered_with_pr_landing())
+    def said_by_the_check(self, code):
+        """会社の形の pr_check が、渡された先頭とマージ先を出して code で終わる会社の、結果報告の要約の本文。"""
+        script = pathlib.Path(scratch()) / "check.py"
+        script.write_text("import os, sys\nprint('見た先頭', os.environ['WORKS_PR_HEAD'], 'マージ先', os.environ['WORKS_PR_BASE'])\n"
+                          f"sys.exit({code})\n", encoding="utf-8")
+        command = " ".join(f'"{pathlib.Path(x).as_posix()}"' for x in (sys.executable, script))
+        return self.delivered_with_pr_landing(f"pr_check = {json.dumps(command)}\n")
 
-    def test_a_company_landing_by_pr_gets_why_when_no_deep_review_covers_the_head(self):
-        def missing(path, base, head, folder):
-            raise selfreview.Missing("先頭につながる実行が無い")
+    def test_a_company_landing_by_pr_gets_what_its_check_said_in_the_summary(self):
+        # 部署の書いた字でなく、機械が会社の形の pr_check を走らせた結果を書く
+        said = self.said_by_the_check(0)
+        self.assertIn(f"## {prcheck.ITEM}\n通った", said)
+        self.assertIn(f"見た先頭 {self.g.rev(self.place, 'HEAD')} マージ先 origin/main", said)
 
-        self.ports._self_review = missing
-        self.assertIn(f"## {selfreview.ITEM}\n無い: 先頭につながる実行が無い", self.delivered_with_pr_landing())
+    def test_a_check_that_fails_is_written_and_does_not_stop_the_delivery(self):
+        said = self.said_by_the_check(3)
+        self.assertIn(f"## {prcheck.ITEM}\n通らなかった（終わりの値 3）", said)
 
-    def test_a_company_landing_on_its_own_gets_no_deep_review_item(self):
-        summary = self.ask_then_summary(GOOD)
-        self.push_from_the_department({".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "true"\n'})
-        rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 0, out)
-        last = [r for r in deliver.records(self.inbox) if r["kind"] == "deliver" and "status" in r][-1]
-        self.assertNotIn(f"## {selfreview.ITEM}", pathlib.Path(last["file"]).read_text(encoding="utf-8"))
+    def test_a_company_without_a_check_gets_no_item(self):
+        self.assertNotIn(f"## {prcheck.ITEM}", self.delivered_with_pr_landing())
 
     def test_deliver_leaves_the_main_clone_of_a_company_without_land_alone(self):
         summary = self.ask_then_summary(GOOD)

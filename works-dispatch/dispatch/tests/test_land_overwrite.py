@@ -14,7 +14,6 @@ import gitx
 import landgate
 import landing
 import landtidy
-import selfreview
 from nodes import land, landcheck
 
 from . import scratch, write
@@ -284,32 +283,43 @@ class OtherModes(LandCase):
         self.assertEqual(w.origin("feat/a"), head)
         self.assertIn("https://pr/1", out)
 
-    def test_pr_mode_asks_for_the_deep_review_of_the_head_and_names_it(self):
-        w = FakeWorld(self.tmp, {".claude/company.toml": '[land]\nmode = "pr"\n'})
-        head = w.work()
-        ports = FakePorts(w)
-        code, out = self.land(w, ports)
-        self.assertEqual(code, 0, out)
-        self.assertEqual(ports.reviewed_asks, [(w.dept, "origin/main", head)])
-        self.assertIn("deep-review の実行 run-1", out)
+    PR_CHECK = '[land]\nmode = "pr"\npr_check = "見る"\n'
 
-    def test_pr_mode_without_a_deep_review_of_the_head_neither_pushes_nor_opens_a_pr(self):
-        # 2026-12-15、guided-resolver の PR #3233: 部署が見直しをかけずに PR を出し、人のレビューで最後の commit に 4 件の指摘が出た（タスク d51014）
+    def test_pr_mode_runs_the_company_check_on_the_head_and_goes_on_when_it_passes(self):
+        w = FakeWorld(self.tmp, {".claude/company.toml": self.PR_CHECK})
+        head, asked = w.work(), []
+
+        def checker(command, place, env):
+            asked.append((command, place, env))
+            return 0, "記録 r1\n"
+
+        ports = FakePorts(w)
+        code, out = self.land(w, ports, checker=checker)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(asked, [("見る", w.dept, {"WORKS_PR_HEAD": head, "WORKS_PR_BASE": "origin/main"})])
+        self.assertEqual(ports.gh.prs, [("feat/a", "main")])
+        self.assertIn("記録 r1", out)
+
+    def test_pr_mode_neither_pushes_nor_opens_a_pr_when_the_company_check_fails(self):
         for dry_run, open_pr in itertools.product((False, True), (None, {"number": 5, "state": "OPEN", "head_sha": "0" * 40,
                                                                           "base": "main", "url": "https://pr/5"})):
             with self.subTest(dry_run=dry_run, open_pr=bool(open_pr)):
-                w = FakeWorld(scratch(dir=self.tmp), {".claude/company.toml": '[land]\nmode = "pr"\n'})
+                w = FakeWorld(scratch(dir=self.tmp), {".claude/company.toml": self.PR_CHECK})
                 w.work()
                 gh = FakeGh(open_pr=open_pr) if open_pr else FakeGh()
-                ports = FakePorts(w, gh=gh)
-                ports.missing = "先頭につながる実行が無い"
-                code, out = self.land(w, ports, dry_run=dry_run)
+                code, out = self.land(w, FakePorts(w, gh=gh), dry_run=dry_run, checker=lambda *a: (3, "直し方: 見直しをかける\n"))
                 self.assertEqual(code, 1, out)
                 self.assertEqual(gh.prs, [])
                 self.assertFalse(w.has("feat/a"), "止めたのにブランチを push した")
-                self.assertIn("先頭につながる実行が無い", out)
-                self.assertIn("arsenal:deep-review", out)
-                self.assertIn(selfreview.COST, out)
+                self.assertIn("直し方: 見直しをかける", out)
+
+    def test_pr_mode_asks_for_nothing_when_the_company_writes_no_check(self):
+        w = FakeWorld(self.tmp, {".claude/company.toml": '[land]\nmode = "pr"\n'})
+        w.work()
+        ports, asked = FakePorts(w), []
+        code, out = self.land(w, ports, checker=lambda *a: asked.append(a) or (1, ""))
+        self.assertEqual((code, asked), (0, []), out)
+        self.assertEqual(ports.gh.prs, [("feat/a", "main")])
 
     def test_pr_mode_second_land_pushes_and_reuses_the_open_pr(self):
         # 2 回目の --land: 開いた PR が在れば gh pr create を呼ばず（already exists で断られる）、push だけして成功で返す

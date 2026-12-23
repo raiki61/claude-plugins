@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """ツールを使う前のフック（Bash。会社の形を持つ部署の会話だけ）: 部署が PR を人に渡す gh のコマンド（draft を外す `gh pr ready`・
-draft でない `gh pr create`・レビュアーを頼む `gh pr edit --add-reviewer` と API の requested_reviewers への書き込み）を、PR の先頭に
-つながる deep-review の実行が arsenal の記録に無ければ止める（selfreview.py）。--land の取り込み方 pr（landing.py）と同じ決まりを、
---land を通らない部署（組み込みの役「PR」の部署など）にも当てる。
-
-2026-12-15、guided-resolver の PR #3233 で、部署が見直しをかけずに PR を人に渡し、人のレビューで最後の commit に 4 件の指摘が出た
-（タスク d51014）。決まりを文書に書くだけでは、CI が通れば出せる流れが残る。
+draft でない `gh pr create`・レビュアーを頼む `gh pr edit --add-reviewer` と API の requested_reviewers への書き込み）の前に、会社の形の
+[land] の pr_check（コマンド）を走らせ、通らなければ止めて出力を見せる（prcheck.py）。--land の取り込み方 pr（landing.py）と同じ決まりを、
+--land を通らない部署（組み込みの役「PR」の部署など）にも当てる。pr_check を書いていない会社では何も求めない。
 
 止めるのは役の在る場所（部署の作業場と窓口の代表の clone。git の設定 company.role が在る）で打ったコマンドだけで、役の無い場所で持ち主が
 自分で開いた会話は止めない。フックの設定の if（Bash(gh pr *)・Bash(gh api *)）で、gh の外のコマンドではこの台本を起動しない。コマンドは打つ前の字で読む。
-1 つずつのコマンドに分ける読み方と見ない形（変数に入れたコマンドや引数〔$GH pr ready〕・eval など）は shellread.py の頭。PR が読めない・arsenal が読めないときは止めて訳を出す（確かめられないまま渡さない）。
+1 つずつのコマンドに分ける読み方と見ない形（変数に入れたコマンドや引数〔$GH pr ready〕・eval など）は shellread.py の頭。[land] を読めない
+（鍵の書き間違いも）ときと、pr_check が在るのに PR が読めないときは、止めて訳を出す（確かめられないまま渡さない。--land も [land] の誤りで止まる）。
 フック自身の誤りは会話を止めずに stderr に 1 行出す。
 """
 
@@ -19,11 +17,13 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import config  # noqa: E402
 import ghx  # noqa: E402
 import gitx  # noqa: E402
-import selfreview  # noqa: E402
+import landgate  # noqa: E402
+import prcheck  # noqa: E402
 import shellread  # noqa: E402
-import wiring  # noqa: E402
+from nodes import land, tree  # noqa: E402
 from ports import chat  # noqa: E402
 
 # gh pr ready・gh pr edit のオプションのうち値を取らない物（ほかは次の語を値に取る。PR を指す位置の引数と見分けるため）
@@ -103,27 +103,37 @@ def _tip(place, call, g=gitx, gh=ghx):
     return head, f"origin/{base}"
 
 
-def verdict(payload, ports=None, g=gitx, gh=ghx):
+def _rules(place, attrs, g):
+    """place の会社の形の [land] の決まりを、部署の役で読む（land.read_rules の形。--land が読むのと同じ会社の形と役）。"""
+    info = tree.read_info(gitx.root_of(g.common_dir(place)), os.path.dirname(config.path_of(attrs.get("config"), os.environ)), g)
+    return land.read_rules(info.get("path"), attrs["role"], info.get("text"))
+
+
+def verdict(payload, g=gitx, gh=ghx, checker=landgate.run_check):
     """止める訳（会話に見せる文）。止めなければ None。"""
     calls = handed(chat.tool_command(payload))
     place = payload.get("cwd") or os.getcwd()
-    if not calls or not g.worktree_attrs(place).get("role"):
+    attrs = g.worktree_attrs(place) if calls else {}
+    if not attrs.get("role"):
         return None
     place = g.toplevel(place) or place
-    ports = ports or wiring.Ports()
-    for call in calls:
+    rules = _rules(place, attrs, g)
+    if rules["problems"]:
+        return "\n".join(["works-dispatch: 会社の形の [land] を読めず、PR を人に渡す前の確かめ（pr_check）が要るか分からないので止めた"]
+                         + [f"- {p}" for p in rules["problems"]])
+    for call in calls if rules["pr_check"] else ():
         try:
             head, base = _tip(place, call, g, gh)
-            ports.self_review(place, base, head)
-        except (ValueError, selfreview.Missing) as e:
-            return "\n".join(["works-dispatch: 部署が PR を人に渡す前の見直し（deep-review）の記録が無いので止めた"
-                              "（--land の取り込み方 pr と同じ決まり。works-dispatch の skills/dispatch/references/land.md）"]
-                             + selfreview.missing_text(str(e)))
+        except ValueError as e:
+            return f"works-dispatch: PR を人に渡す前の確かめ（会社の形の [land] の pr_check）にかける commit が分からないので止めた: {e}"
+        ok, said = prcheck.result(rules["pr_check"], place, base, head, checker)
+        if not ok:
+            return f"works-dispatch: 部署が PR を人に渡す前の確かめが通らないので止めた（--land の取り込み方 pr と同じ決まり）\n{said}"
     return None
 
 
 def main(stdin=sys.stdin):
-    return chat.pre_tool_hook(verdict, "人に渡す前の見直しのフック", stdin)
+    return chat.pre_tool_hook(verdict, "PR を人に渡す前の確かめのフック", stdin)
 
 
 if __name__ == "__main__":

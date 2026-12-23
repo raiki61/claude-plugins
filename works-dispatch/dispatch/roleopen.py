@@ -51,8 +51,7 @@ def owner_open(payload, cwd, attrs, run, git=None):
 
 def open_lines(cwd, attrs, git=None):
     """cwd の作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物を、新しい順に 1 行ずつ
-    （「- `<結果報告の番号>#<n>`: 問いの頭」。OPEN_MAX 件まで）と、並べなかった古い物の数の組。無い・まだ結果報告していないなら ([], 0)。
-    部署の会話に足す文（owner_open）と、問いが開いたままのレビューの起動を止めるフック（reviewlaunch_hook.py）が読む。"""
+    （「- `<結果報告の番号>#<n>`: 問いの頭」。OPEN_MAX 件まで）と、並べなかった古い物の数の組。無い・まだ結果報告していないなら ([], 0)。"""
     if not (attrs.get(deliver.DELIVERED_TO) or attrs.get("delivered")):
         return [], 0
     git = git or gitx

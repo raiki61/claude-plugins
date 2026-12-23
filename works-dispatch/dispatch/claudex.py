@@ -467,7 +467,7 @@ def in_subagent(payload):
     return bool(payload.get("agent_id"))
 
 
-PRE_TOOL = "PreToolUse"   # ツールを使う前のフック（部署が人に PR を渡す gh のコマンドを止める selfreview_hook.py・レビューの起動を止める reviewlaunch_hook.py）
+PRE_TOOL = "PreToolUse"   # ツールを使う前のフック（部署が PR を人に渡す gh のコマンドの前に確かめる prcheck_hook.py）
 
 
 def tool_command(payload):
