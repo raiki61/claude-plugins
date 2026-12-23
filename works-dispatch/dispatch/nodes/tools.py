@@ -120,11 +120,11 @@ def base(env=None, home=None):
 
 
 @contextlib.contextmanager
-def place(root, g, parent=None):
+def place(root, g, parent=None, paths=()):
     """ツールを走らせる場所: origin の既定のブランチ（会社の形を読むのと同じ ref）の中身を、一時の worktree に出したもの。代表の clone の
     作業ツリーは、持ち主がほかのブランチを開いていることがあり、そのブランチにツールの台本が在るとは限らないため。origin/HEAD が無ければ
     代表の clone のルート（(場所, 注記) を渡す）。作る前に、前に殺された処理が残した場所を消す（sweep）。作るのは parent（省けば base）の
-    下。走らせ終えたら（ツールが落ちても、例外でも）settle で消す。書く口（一時の worktree を作って消す）。"""
+    下。paths（ルートからのフォルダの並び）を渡せば、ルートのファイルとそのフォルダだけを出す。走らせ終えたら（ツールが落ちても、例外でも）settle で消す。書く口（一時の worktree を作って消す）。"""
     ref = g.origin_head(root)
     sha = g.rev(root, ref) if ref else None
     if not sha:
@@ -135,7 +135,7 @@ def place(root, g, parent=None):
     os.makedirs(parent, exist_ok=True)
     path = os.path.join(tempfile.mkdtemp(prefix=PREFIX, dir=parent), "tree")
     try:
-        g.add_detached(root, path, sha, lock=f"{OWNER}{os.getpid()}")
+        g.add_detached(root, path, sha, lock=f"{OWNER}{os.getpid()}", paths=paths)
     except BaseException:
         shutil.rmtree(os.path.dirname(path), ignore_errors=True)
         raise

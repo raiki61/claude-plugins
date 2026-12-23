@@ -88,7 +88,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `asknew.py` — `--ask` の宛先の部署が無いときに、新しい部署を立てて最初の文でタスクを渡す段（部署の名前とブランチを決める・作業場を用意して会話を起動する `deptstart.py` の `--task` の処理に渡す・届いたかをログに書く）。`orders.py` の `_Asking` が継ぐ。`orders.py` から分けた。
 - `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
-- `toolplace.py` — 機械窓口のツールを走らせる場所を、同時に走る本数の上限とディスクの空きで絞って作る（余りは順番待ち）。場所の作り方と消し方は `nodes/tools.py`、列は `nodes/landqueue.py` が持つ。`calls.py` が使う。
+- `toolplace.py` — 機械窓口のツールを走らせる場所を、同時に走る本数の上限とディスクの空きで絞って作る（余りは順番待ち。要るフォルダを `paths` に書いたツールは本数の上限の外）。場所の作り方と消し方は `nodes/tools.py`、列は `nodes/landqueue.py` が持つ。`calls.py` が使う。
 - `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、依頼元への届け方・置いて知らせる段を持つ。返すタスクの引き当ては `deliver_find.py`、送った後の閉じ方は `deliver_close.py` に分けた。
 - `deliver_find.py` — `--deliver` が返すタスクを引き当てる部品（`--for` の引き当て・結果報告済みの止め・担当者に書けるタスク番号・持ち主の問いの写しの検査）。`delivers.py` から分けた。
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。

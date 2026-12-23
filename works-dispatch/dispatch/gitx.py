@@ -437,10 +437,10 @@ def merges_clean(cwd, a, b, runner=gitcore.default_runner):
     return {0: True, 1: False}.get(code)
 
 
-def tree_bytes(cwd, ref="HEAD", runner=gitcore.default_runner):
+def tree_bytes(cwd, ref="HEAD", runner=gitcore.default_runner, paths=()):
     """ref の木に載ったファイル（git が追う物）の大きさの和（バイト）。worktree を 1 つ作ると書き出される量の見積もり。
-    読めないときは None。submodule（大きさのフィールドが - の行）は数えない。"""
-    p = runner(["git", "-C", cwd, "ls-tree", "-r", "-l", "--full-tree", ref])
+    paths を渡せば、その下のファイルだけの和。読めないときは None。submodule（大きさのフィールドが - の行）は数えない。"""
+    p = runner(["git", "-C", cwd, "ls-tree", "-r", "-l", "--full-tree", ref, *(["--", *paths] if paths else [])])
     if p.returncode != 0:
         return None
     total = 0
