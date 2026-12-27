@@ -85,18 +85,19 @@ def task_title(path, width=60):
         head = (m.group(1) or "").strip() or next((x for x in lines[i + 1:] if x and not x.startswith("#")), None)
     if not head:
         return ask_title(path, width)
-    head = TITLE_ITEM_RE.sub("", head, count=1).strip()
-    if head.startswith("「"):
-        depth = 0
-        for i, ch in enumerate(head):
-            depth += {"「": 1, "」": -1}.get(ch, 0)
-            if not depth:
-                if head[i + 1:i + 2] in QUOTE_END:
-                    head = head[1:i]
-                break
-        else:
-            head = head[1:]   # 閉じの無い「
-    return deliver_front.cut(head, width)
+    return deliver_front.cut(_quoted_words(TITLE_ITEM_RE.sub("", head, count=1).strip()), width)
+
+
+def _quoted_words(head):
+    """題にする字。head が「で始まり、閉じの後ろに文が続かなければその「」の中、閉じが無ければ頭の「を外した字。ほかは head のまま。"""
+    if not head.startswith("「"):
+        return head
+    depth = 0
+    for i, ch in enumerate(head):
+        depth += {"「": 1, "」": -1}.get(ch, 0)
+        if not depth:
+            return head[1:i] if head[i + 1:i + 2] in QUOTE_END else head
+    return head[1:]   # 閉じの無い「
 
 
 # 古い要約の担当者の札（前の名前「持ち手」も読む）

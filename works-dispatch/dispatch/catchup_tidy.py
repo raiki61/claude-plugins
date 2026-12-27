@@ -92,31 +92,34 @@ def fold_pr_departments(a, repo, ports, places, names, listed):
     # 宛先の会社は --ask と待ち受けと同じ名前（会社の形の name、無ければフォルダの名前。tree.company_name）
     company = tree.company_name(repo.source, tree.read_info(repo.source, config.folder_of(a.config, os.environ), ports.git))
     for p in sorted(places, key=lambda p: p["path"]):
-        name = names[p["branch"]]
-        try:
-            got = ports.pr_for_branch(repo, p["branch"])
-        except clean.Unknown as e:
-            out.append(f"部署「{name}」: ブランチの PR を読めないので畳まない（{e}）")
-            continue
-        if not got or got.get("state") not in clean.FINISHED:
-            continue
-        where = f"#{got['number']} 部署「{name}」"
-        try:
-            attrs = ports.attrs(p["path"])
-            mine = catchup_depts.sessions_at(listed, p["path"])
-            other = [s.get("sessionId") or "?" for s in mine if s.get("sessionId") != attrs.get("session")]
-            why = (catchup_depts._department_busy(ports, p["path"], mine, landed=lambda: True)
-                   or catchup_depts._typing(ports, p.get("workspace"))
-                   or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
-        except (OSError, term.Error) as e:
-            why = f"畳んでよいかを読めない（{e}）"
-        if why:
-            out.append(f"{where}: 閉じた PR だが、{why}ので畳まない（畳むなら --retire '{company}/{name}'）")
-            continue
-        if a.dry_run:
-            out.append(f"{where}: 閉じた PR なので、部署を畳む（--retire と同じ手）")
-            continue
-        rc, said = catchup_depts._quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": f"{company}/{name}"}), ports,
-                                        repo.source, cleans._department_rows, cleans.DEPT_REASONS)
-        out.append(f"{where}: " + ("閉じた PR なので、部署を畳んだ" if rc == 0 else f"閉じた PR だが、部署を畳めなかった（{said}）"))
+        line = _fold_pr_one(a, repo, ports, p, names[p["branch"]], company, listed)
+        if line:
+            out.append(line)
     return out
+
+
+def _fold_pr_one(a, repo, ports, p, name, company, listed):
+    """fold_pr_departments の部署 1 つ分。報告の 1 行（PR の無いブランチと開いている PR の部署は None）。"""
+    try:
+        got = ports.pr_for_branch(repo, p["branch"])
+    except clean.Unknown as e:
+        return f"部署「{name}」: ブランチの PR を読めないので畳まない（{e}）"
+    if not got or got.get("state") not in clean.FINISHED:
+        return None
+    where = f"#{got['number']} 部署「{name}」"
+    try:
+        attrs = ports.attrs(p["path"])
+        mine = catchup_depts.sessions_at(listed, p["path"])
+        other = [s.get("sessionId") or "?" for s in mine if s.get("sessionId") != attrs.get("session")]
+        why = (catchup_depts._department_busy(ports, p["path"], mine, landed=lambda: True)
+               or catchup_depts._typing(ports, p.get("workspace"))
+               or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
+    except (OSError, term.Error) as e:
+        why = f"畳んでよいかを読めない（{e}）"
+    if why:
+        return f"{where}: 閉じた PR だが、{why}ので畳まない（畳むなら --retire '{company}/{name}'）"
+    if a.dry_run:
+        return f"{where}: 閉じた PR なので、部署を畳む（--retire と同じ手）"
+    rc, said = catchup_depts._quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": f"{company}/{name}"}), ports,
+                                    repo.source, cleans._department_rows, cleans.DEPT_REASONS)
+    return f"{where}: " + ("閉じた PR なので、部署を畳んだ" if rc == 0 else f"閉じた PR だが、部署を畳めなかった（{said}）")

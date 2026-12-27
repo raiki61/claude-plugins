@@ -20,6 +20,16 @@ STARTED_LOOKS = 20
 BACKGROUNDED = re.compile(r"backgrounded\s*·\s*([0-9a-f]{6,})\s*·")
 
 
+def _shown_on_screen(screen, items):
+    """画面に起きたと出た id の、一覧（items）の会話。画面に出ていないか、一覧に無ければ None。"""
+    shown = BACKGROUNDED.search(screen)
+    if not shown:
+        return None
+    # 画面には起きたと出た: 一覧のその id の会話を使う（名前の字が一覧で違って見えるときも拾う）
+    return next((s for s in items if (s.get("id") or "").startswith(shown.group(1))
+                 or (s.get("sessionId") or "").startswith(shown.group(1))), None)
+
+
 def started(ports, config_dir, name, path, pane):
     """起動した裏の会話を、そのアカウントの会話の一覧（終わった物も）から、名前と場所で探す。(会話の 1 件, None) か
     (None, 訳)。出るまで STARTED_LOOKS 回まで見直す。見つからなければ、ペインの画面の終わりを訳に添える。"""
@@ -39,10 +49,7 @@ def started(ports, config_dir, name, path, pane):
         except term.Error as e:
             screen = f"画面も読めない（{e}）"
         tail = " ".join(screen.split())[-300:]
-        shown = BACKGROUNDED.search(screen)
-        if shown:   # 画面には起きたと出た: 一覧のその id の会話を使う（名前の字が一覧で違って見えるときも拾う）
-            hit = [s for s in items if (s.get("id") or "").startswith(shown.group(1))
-                   or (s.get("sessionId") or "").startswith(shown.group(1))]
-            if hit:
-                return hit[0], None
+        hit = _shown_on_screen(screen, items)
+        if hit is not None:
+            return hit, None
     return None, f"打ち込んだが、会話の一覧に「{name}」の裏の会話が出ない（{STARTED_LOOKS} 回見た。画面の終わり: {tail}）"

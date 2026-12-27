@@ -9,6 +9,7 @@ import pathlib
 import re
 import tomllib
 
+from kit import filex
 import limits_entry
 import limits_tabbar
 
@@ -23,7 +24,7 @@ def gone_plugin_paths(texts, installed=None):
     使えないのは、もう無い・版のフォルダに .orphaned_at が付いた（前の版。Claude Code が 14 日で消す）・installed（今入っている
     場所の並び）を渡したとき、版の置き場（plugins/cache/ の下）に在ってそのどれでもない、の 3 つ。"""
     found, seen = [], set()
-    roots = {os.path.normcase(os.path.realpath(x)) for x in installed or ()}
+    roots = {filex.folded(x) for x in installed or ()}
     for text in texts:
         for m in PLUGIN_SCRIPT.findall(text):
             path = os.path.expanduser(m)
@@ -35,7 +36,7 @@ def gone_plugin_paths(texts, installed=None):
                 found.append((path, "もう無い"))
             elif (version / limits_entry.ORPHANED).exists():
                 found.append((path, f"前の版（{limits_entry.ORPHANED} が付き、Claude Code が消す）"))
-            elif roots and version.parent.parent.parent.name == "cache" and os.path.normcase(os.path.realpath(version)) not in roots:
+            elif roots and version.parent.parent.parent.name == "cache" and filex.folded(version) not in roots:
                 found.append((path, "今入っていない版"))
     return found
 

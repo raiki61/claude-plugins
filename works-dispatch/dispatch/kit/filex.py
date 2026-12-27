@@ -18,6 +18,7 @@
 - stream_dict: 開いたファイル（フックの標準入力など）から JSON の物を 1 つ読む。
 - tail: 大きなファイルの終わりだけを読む。
 - same: 2 つのパスが同じ場所か。
+- folded: パスを、同じ場所なら同じ字になる形に直す（鍵にする・集まりと突き合わせる）。
 - inside: cwd が置き場かその下か。リンクを辿った実際のパスで比べる（前はノードの 6 か所に写していた）。
 """
 
@@ -29,7 +30,7 @@ import sys
 import time
 import uuid
 
-__all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "inside", "lock", "read_dict", "read_jsonl", "read_rows", "replace", "rotate", "same", "stream_dict", "tail",
+__all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "folded", "inside", "lock", "read_dict", "read_jsonl", "read_rows", "replace", "rotate", "same", "stream_dict", "tail",
            "try_lock", "unlock", "warn", "write_json"]
 
 LOCK_SUFFIX = ".lock"
@@ -249,6 +250,11 @@ def read_rows(path, *, end=None, want=None):
 def same(a, b):
     """2 つのパスが同じ場所か。リンクを辿った実際のパスで比べる。"""
     return os.path.realpath(a) == os.path.realpath(b)
+
+
+def folded(path):
+    """path を、同じ場所なら同じ字になる形に直す（リンクを解き、OS の決まりで大文字小文字と区切りを揃える）。"""
+    return os.path.normcase(os.path.realpath(path))
 
 
 def inside(cwd, path):

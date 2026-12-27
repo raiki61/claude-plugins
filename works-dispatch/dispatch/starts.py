@@ -69,9 +69,8 @@ def _boss(report_to, company, companies, ports):
         if not hit:
             return None, f"返す先の会社「{where}」が {term.NAME} に開いていない"
         company = hit[0]
-    common = ports.git.common_dir(company["root"])
     return {"boss": name, "boss-account": None, "boss-session": None, "boss-pane": None,
-            "boss-inbox": deliver.inbox_of(common) if common else None}, None
+            "boss-inbox": deliver.inbox_at(company["root"], ports.git)}, None
 
 
 def _the_role(skill, info):
@@ -251,6 +250,16 @@ def _fold_company(fold, company):
         return [f"注記: {company['name']} の、終わりの印の無い部署を片付けるかを読めなかった（{e}）"]
 
 
+def _due_company(inbox, company, companies, settings, now, a, ports, task):
+    """会社 1 つの、周期の来た受け持ちの起動と、見る時の来たリマインダーの知らせ。(報告の行, 終了の値)。"""
+    records = deliver.records(inbox) if inbox else []
+    out, rc = _fire_due_skills(company, companies, settings, records, now, a, ports, task)
+    if inbox:
+        told, failed = _notify_reminds(inbox, company, companies, settings, now, a, ports, task)
+        out, rc = out + told, failed or rc
+    return out, rc
+
+
 def due_all(a, ports, task, fold=None):
     """--due。周期の来た受け持ちを全部起動する。終了の値（0 起動できなかった物が無い・1 1 つでも起動できなかった）。
     fold（会社の代表の clone を受けて報告の行を返す関数。catchup_depts.fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
@@ -263,22 +272,16 @@ def due_all(a, ports, task, fold=None):
     lines, worst, now = list(notes), 0, ports.now()
     folded = []   # 部署の片付けの行（周期の起動とリマインダーの「無い」の報告には数えない）
     for company in companies:
-        common = ports.git.common_dir(company["root"])
-        inbox = deliver.inbox_of(common) if common else None
+        inbox = deliver.inbox_at(company["root"], ports.git)
         # ログを読んでから起動した行を書くまで、ほかの --due に数えさせない（タスクと結果報告が続けて通ると、裏の --due が並んで走る）。
         # ほかの --due が錠を持っていれば、待たずにその会社を飛ばす（持っている方が、周期の来た物を起動する。待つ処理を積まない）
         with _due_lock(inbox) as got:
             if not got:
                 lines.append(f"飛ばした: {company['name']} はほかの --due が数えている")
                 continue
-            records = deliver.records(inbox) if inbox else []
-            out, rc = _fire_due_skills(company, companies, settings, records, now, a, ports, task)
+            out, rc = _due_company(inbox, company, companies, settings, now, a, ports, task)
             lines += out
             worst = max(worst, rc)
-            if inbox:
-                out, rc = _notify_reminds(inbox, company, companies, settings, now, a, ports, task)
-                lines += out
-                worst = rc or worst
             if fold:
                 folded += _fold_company(fold, company)
     if len(lines) == len(notes):

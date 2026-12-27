@@ -7,6 +7,8 @@ import json
 import os
 import re
 
+from kit import filex
+
 WAKE_DIR = "wake"   # 受信箱の下の、待ち受けの印と読んだ所の置き場
 QUEUE_DIR = "queue"  # 受信箱の下の、部署ごとの順番待ちの置き場
 LOG = "log.jsonl"   # 受信箱のログ（deliver ノードと同じ名前）
@@ -92,7 +94,7 @@ def addresses(company, attrs, former=()):
 
 def key(place):
     """場所（worktree の .git の場所）の鍵。印と読んだ所のファイル名。"""
-    return hashlib.sha1(os.path.normcase(os.path.realpath(place)).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha1(filex.folded(place).encode("utf-8")).hexdigest()[:16]
 
 
 def wake_dir(inbox):

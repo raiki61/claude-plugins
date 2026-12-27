@@ -23,7 +23,7 @@ def _same_folder(a, b):
     持つ字と違うことがある（Windows は区切りを / で書き、dispatch は逆スラッシュで書いた物を持つ。macOS の /tmp は
     /private/tmp の記号のリンク）。リンクを解き、OS の決まりで大文字小文字と区切りを揃えて比べる。"""
     def norm(p):
-        return os.path.normcase(os.path.realpath(os.path.expanduser(p)))
+        return filex.folded(os.path.expanduser(p))
     return norm(a) == norm(b)
 
 

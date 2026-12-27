@@ -122,7 +122,7 @@ class FlowCheck(FlowWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "担当"}, self.g)
         summary = self.ask_then_summary(GOOD)
         self.shape(good.replace("deliver_check =", "deliver_chek =", 1))
-        # 見本の会社の形には desk_role が在るので、上の --ask で本社の会話が窓口に名付く（reorg.auto_desk）。結果報告は部署の会話から打つ
+        # 見本の会社の形には desk_role が在るので、上の --ask で本社の会話が窓口に名付く（autodesk.auto_desk）。結果報告は部署の会話から打つ
         # （窓口の会話が打つと、own_place が窓口の場所で読む）
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}
         rc, out = self.main(self.place, "--deliver", summary)

@@ -113,6 +113,7 @@ import deptstart  # noqa: E402
 import installed  # noqa: E402
 import queuerun  # noqa: E402
 import rolelaunch  # noqa: E402
+import repocmds  # noqa: E402
 import routing  # noqa: E402
 import shapes  # noqa: E402
 
@@ -144,8 +145,8 @@ def _queue_run_others(argv):
     return out
 
 
-def _parser_tasks(ap):
-    """引数の定義: 部署の起動・タスクの一覧・頼む・移す・知らせる。"""
+def _parser_listing(ap):
+    """引数の定義: タスクと会社の一覧・表示の付け直し。"""
     ap.add_argument("--tree", action="store_true", help=f"{term.NAME} に開いている会社ごとに、会社の情報と部署の様子を出す")
     ap.add_argument("--json", action="store_true", help="--tree か --todo か --rent-effect と一緒に: JSON で出す")
     ap.add_argument("--todo", metavar="タスク番号", nargs="?", const="",
@@ -158,6 +159,10 @@ def _parser_tasks(ap):
                     "更新の古い順に出す（--state を省けば開いている物だけ、--all で全部の状態）")
     ap.add_argument("--html", metavar="ファイル", help="--todo と一緒に: 1 枚の HTML のページに書く（--all もタスク番号も無ければ完了したブランチを初めは隠し、ページの中で出せる）")
     ap.add_argument("--sync", action="store_true", help=f"部署の属性から、{term.NAME} のペインの名前・表示名・札を付け直す")
+
+
+def _parser_tasks(ap):
+    """引数の定義: タスクを頼む・移す・順番待ちを動かす・知らせる。"""
     ap.add_argument("--ask", metavar="宛先", help="「会社/役」か部署の名前の部署か、会社の名前だけならその会社の窓口に頼む（--text か --brief。部署が無ければ --task と --branch で立てる）")
     ap.add_argument("--text", help="--ask・--note・--say・--settle と一緒に: タスク・足し・知らせ・問いを閉じた訳の文（長い物は --brief のファイルで渡す）")
     ap.add_argument("--forward", action="store_true", help="--ask と一緒に: 部署か窓口の場所から、受けているタスクをこのタスクで回したとして"
@@ -195,7 +200,7 @@ def _parser_tasks(ap):
 
 
 def _parser_remind_goals(ap):
-    """引数の定義: 機械窓口・リマインダー・board・目標。"""
+    """引数の定義: 機械窓口・リマインダー・board。"""
     ap.add_argument("--call", nargs=2, metavar=("会社/役", "ツール"),
                     help="役の機械窓口のツールを呼ぶ（会社の形の [[roles.tools]]。片づかなければ同じ役か回す役の AI の部署に回す）")
     ap.add_argument("--input", help="--call と一緒に: ツールへの入力（JSON の字か @ファイル。省けば {}）")
@@ -216,6 +221,10 @@ def _parser_remind_goals(ap):
                     "「領域」・「完了」の 5 つの表示を切り替えるページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
     ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら止める
+
+
+def _parser_goals(ap):
+    """引数の定義: 目標（--ask と一緒にも使う --under・--single を含む）。"""
     ap.add_argument("--goal", metavar="題", help="目標をログに立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
                     "docs/ledger.md の「目標」）")
     ap.add_argument("--goal-set", metavar="目標", help="目標を直す（g- 付きの id か 6 文字。書いたフィールドだけ直し、値を - にすると消す。持ち主の目標の親・"
@@ -239,8 +248,8 @@ def _parser_remind_goals(ap):
                     "- で消す）")
 
 
-def _parser_areas_land(ap):
-    """引数の定義: 領域・未解決の質問・結果報告・待ち・メインブランチへ入れる。"""
+def _parser_areas(ap):
+    """引数の定義: 領域（--ask・--goal-move と一緒にも使う --area を含む）。"""
     ap.add_argument("--area-add", metavar="題", help="領域（終わりの無い分類。docs/ledger.md の「領域」）をログに立てる（--text・--order を付けられる）")
     ap.add_argument("--area-set", metavar="領域", help="領域を直す（a- 付きの id か 6 文字か題。--title・--text・--order・--area-status。値を - にすると消す）")
     ap.add_argument("--area-link", metavar="タスク番号", help="タスクを領域に結ぶ・結び直す（--area <領域>）か外す（--area -）")
@@ -250,6 +259,10 @@ def _parser_areas_land(ap):
     ap.add_argument("--area", metavar="領域", help="--ask と一緒に: タスクをその領域に結ぶ（ログに領域の在る会社のルートのタスクは要る）。"
                     "--area-link・--goal-move と一緒に: 結ぶ・移す先の領域")
     ap.add_argument("--area-status", metavar="状態", help="--area-set と一緒に: active・archived")
+
+
+def _parser_land(ap):
+    """引数の定義: --board の起動し直し・未解決の質問・結果報告・待ち・畳む・メインブランチへ入れる。"""
     ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
     ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（プラグインを更新した後など）")
     ap.add_argument("--settle", metavar="タスク番号[#番号]", nargs="*", help="持ち主が担当者の未解決の質問を閉じた印をログに残す（結果報告かタスク番号。"
@@ -345,12 +358,8 @@ def _parser_api(ap):
     ap.add_argument("--result", help=argparse.SUPPRESS)
 
 
-def _parser():
-    """dispatch.py の引数の定義（main が読む）。"""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config")
-    ap.add_argument("--repo")
-    ap.add_argument("--dry-run", action="store_true", help="することの案までを決めて報告し、何も起動しない（--land では決まりと見立てだけを出し、push しない）")
+def _parser_open(ap):
+    """引数の定義: PR と issue を開く回。"""
     ap.add_argument("--pr", type=int, action="append", metavar="N",
                     help="自分の番の一覧を使わず、この番号の PR だけを開く（繰り返して複数）")
     ap.add_argument("--issue", type=int, metavar="N",
@@ -361,6 +370,10 @@ def _parser():
     ap.add_argument("--then", action="append", metavar="コマンド",
                     help="--pr と一緒に: その PR の会話に、このスラッシュコマンドを前のターンが終わってから 1 本ずつ順に打つ（繰り返して複数。"
                          "会話が開いて手すきなら立て直さずにその会話に、開いていなければ開いて /catchup の後に。2 ターン目の文は送らない）")
+
+
+def _parser_setup(ap):
+    """引数の定義: 設定と会社の形の下書き・始める前の確かめ・片付け。"""
     ap.add_argument("--init", action="store_true", help="設定の下書きを書く（--repo と --source が要る。有れば上書きしない）")
     ap.add_argument("--source", help="--init と一緒に: そのリポジトリの代表の clone")
     ap.add_argument("--init-company", action="store_true",
@@ -370,6 +383,10 @@ def _parser():
     ap.add_argument("--check", action="store_true", help="始める前の確かめだけを走らせ、足りない物と直し方を出す")
     ap.add_argument("--clean", action="store_true", help="元の clone の worktree のうち消してよいものを並べる")
     ap.add_argument("--apply", action="store_true", help="--clean と一緒に: 並べたものを本当に消す")
+
+
+def _parser_task(ap):
+    """引数の定義: 部署を立てる（--task。幾つかは --ask と一緒にも使う）。"""
     ap.add_argument("--task", metavar="名前", help="部署を 1 つ起動する。名前は会話・ペイン・作業場の名前になる（--branch と --brief が要る）")
     ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
     ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませるタスクのファイル")
@@ -379,9 +396,23 @@ def _parser():
     ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {deptstart.DEFAULT_ROLE}）")
     ap.add_argument("--persistent", action="store_true",
                     help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
+
+
+def _parser():
+    """dispatch.py の引数の定義（main が読む）。"""
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config")
+    ap.add_argument("--repo")
+    ap.add_argument("--dry-run", action="store_true", help="することの案までを決めて報告し、何も起動しない（--land では決まりと見立てだけを出し、push しない）")
+    _parser_open(ap)
+    _parser_setup(ap)
+    _parser_task(ap)
+    _parser_listing(ap)
     _parser_tasks(ap)
     _parser_remind_goals(ap)
-    _parser_areas_land(ap)
+    _parser_goals(ap)
+    _parser_areas(ap)
+    _parser_land(ap)
     _parser_reorg(ap)
     _parser_api(ap)
     return ap
@@ -389,7 +420,7 @@ def _parser():
 
 def main(argv=None, ports=None):
     """引数を読み、入口を 1 つ選んで回す。段は上から順に、一緒に使えない引数を止める（終了の値 2）か、受け持つ入口を回して
-    その終了の値を返す。どの段も受け持たなければ、設定を読んでから回す入口（routing.repo_commands）へ進む。"""
+    その終了の値を返す。どの段も受け持たなければ、設定を読んでから回す入口（repocmds.repo_commands）へ進む。"""
     argv, command = _split_queue_run(sys.argv[1:] if argv is None else list(argv))
     ap = _parser()
     a = ap.parse_args(argv)
@@ -403,7 +434,7 @@ def main(argv=None, ports=None):
         rc = stage(a, ports)
         if rc is not routing.NEXT:
             return rc
-    return routing.repo_commands(a, ports)
+    return repocmds.repo_commands(a, ports)
 
 
 def _queue_run(a, argv, command, ports):

@@ -114,6 +114,14 @@ def _fields(a, goals, me=None):
     return row, None
 
 
+def _fields_or_say(a, goals, me=None):
+    """_fields の行のフィールド。誤りなら、文が在れば出して None。"""
+    fields, err = _fields(a, goals, me)
+    if err:
+        print(err)
+    return fields
+
+
 def title_and_text(a, row):
     """--title・--text を row に書く。誤りなら (None, 文)、無ければ None。領域（areas）の行も同じ書き方。"""
     if getattr(a, "goal_title", None) is not None:
@@ -220,10 +228,8 @@ def add(a, ports, cwd):
         return 2
     here, _, rows = got
     goals = G.project(rows)
-    fields, err = _fields(a, goals)
+    fields = _fields_or_say(a, goals)
     if fields is None:
-        if err:
-            print(err)
         return 2
     source = fields.pop("source", G.AI)
     if source == G.OWNER and not a.by_owner:
@@ -255,20 +261,17 @@ def change(a, ports, cwd):
     gid = _goal(goals, a.goal_set)
     if gid is None:
         return 2
-    fields, err = _fields(a, goals, me=gid)
+    fields = _fields_or_say(a, goals, me=gid)
     if fields is None:
-        if err:
-            print(err)
         return 2
     if not fields:
         print("止めた: 直すフィールドが無い（--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note・"
               "--done-when）")
         return 2
     g = goals[gid]
-    if not a.by_owner and G.OWNER in (g["source"], fields.get("source")):
-        why = _owner_only(g, fields)
-        if why:
-            return _refuse_owner(why)
+    why = None if a.by_owner else _owner_only(g, fields)
+    if why:
+        return _refuse_owner(why)
     shown = "・".join(f"{k}={v}" for k, v in fields.items())
     if a.dry_run:
         print(f"目標 {gid}（{g['title']}）を直す: {shown}（--dry-run なので書いていない）")
@@ -281,6 +284,8 @@ def change(a, ports, cwd):
 
 def _owner_only(g, fields):
     """持ち主の目標の直しのうち、持ち主だけが打てる物（--by-owner が要る物）なら、断る訳の字。ほかは None。"""
+    if G.OWNER not in (g["source"], fields.get("source")):
+        return None
     if "parent" in fields:
         return "持ち主の目標の親を変える"
     if fields.get("status") in G.CLOSED:
@@ -334,12 +339,10 @@ def link(a, ports, cwd):
         print(err)
         return 2
     now = G.links(rows, goals).get(ask_id)
-    gid = None
-    if a.under is not None:
-        gid = _goal(goals, a.under)
-        if gid is None:
-            return 2
-    elif now is None:
+    gid = None if a.under is None else _goal(goals, a.under)
+    if a.under is not None and gid is None:
+        return 2
+    if a.under is None and now is None:
         print(f"タスク {ask_id} はどの目標にも結ばれていない（書いていない）")
         return 0
     what = f"目標 {gid}（{goals[gid]['title']}）に結ぶ" if gid else f"目標 {now}（{goals[now]['title']}）から外す"
@@ -420,18 +423,34 @@ def for_ask(a, ports, cwd):
         return rule, None
     inboxes, rows = todo.inboxes_from([here], ports.git.common_dir)
     if a.under is not None:
-        goals = G.project(rows)
-        gid, _ = G.resolve(goals, a.under)
-        if gid is None:
-            return None, f"止めた: --under の目標 {a.under} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。タスクは出していない"
-        rule.update(goal=gid, title=goals[gid]["title"], inbox=_home(inboxes, gid) or here)
+        found, why = _goal_rule(a.under, rows, inboxes, here)
+        if why:
+            return None, why
+        rule.update(found)
     if getattr(a, "area", None) is not None:
-        areas = A.project(rows)
-        aid, hits = A.resolve(areas, a.area)
-        if aid is None:
-            return None, (f"止めた: --area の領域 {a.area} が" + ("ログに無い" if not hits else f" {hits} 件に当たる")
-                          + "（a- 付きの id か a- の後の 6 文字か題で渡す。--areas で見る）。タスクは出していない")
-        if areas[aid]["status"] != A.ACTIVE:
-            return None, f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）。ほかの領域を --area に渡す。タスクは出していない"
-        rule.update(area=aid, area_title=areas[aid]["title"], area_inbox=_home(inboxes, aid, A.AREA) or here)
+        found, why = _area_rule(a.area, rows, inboxes, here)
+        if why:
+            return None, why
+        rule.update(found)
     return rule, None
+
+
+def _goal_rule(under, rows, inboxes, here):
+    """for_ask の規則のうち --under の目標の分。(分か None, 断る文か None)。"""
+    goals = G.project(rows)
+    gid, _ = G.resolve(goals, under)
+    if gid is None:
+        return None, f"止めた: --under の目標 {under} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。タスクは出していない"
+    return {"goal": gid, "title": goals[gid]["title"], "inbox": _home(inboxes, gid) or here}, None
+
+
+def _area_rule(area, rows, inboxes, here):
+    """for_ask の規則のうち --area の領域の分。(分か None, 断る文か None)。"""
+    areas = A.project(rows)
+    aid, hits = A.resolve(areas, area)
+    if aid is None:
+        return None, (f"止めた: --area の領域 {area} が" + ("ログに無い" if not hits else f" {hits} 件に当たる")
+                      + "（a- 付きの id か a- の後の 6 文字か題で渡す。--areas で見る）。タスクは出していない")
+    if areas[aid]["status"] != A.ACTIVE:
+        return None, f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）。ほかの領域を --area に渡す。タスクは出していない"
+    return {"area": aid, "area_title": areas[aid]["title"], "area_inbox": _home(inboxes, aid, A.AREA) or here}, None

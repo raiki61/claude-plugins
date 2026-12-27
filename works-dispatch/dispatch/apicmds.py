@@ -21,6 +21,14 @@ def result(a, **value):
         pathlib.Path(a.result).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
 
 
+def _child_env(env, mcp):
+    """値を返す入口が打つ dispatch.py の環境。env を省けば今の環境で、mcp でなければ会話の id を外した物。"""
+    env = dict(os.environ if env is None else env)
+    if not mcp:
+        env.pop(chat.SESSION_ENV, None)
+    return env
+
+
 def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
     """受け口の層（api_core.Core）に渡す値を返す入口の 3 つ（設計の 3 の「値を返す入口」と 8）。どれも CLI の --ask・--note・--settle を、
     この dispatch.py を別の処理として打って通す（止める条件が CLI とずれない。--board の糸の中で print を拾い合わない。部署を立てる途中で
@@ -29,9 +37,7 @@ def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
     mcp が真（MCP の stdio。設計の 5）なら逆に、環境をそのまま渡し、Claude Code の会話の中で動くなら --from-name を付けない: 依頼元は CLI の --ask を
     打ったときと同じに、打った会話から決める。会話の外（Codex など）で動くなら --from-name に受け口の名前（local）を付け、依頼元を外の依頼元の
     「mcp:local」にする（設計 docs/specs/2026-12-16-outside-requester-design.md の 3）。"""
-    env = dict(os.environ if env is None else env)
-    if not mcp:
-        env.pop(chat.SESSION_ENV, None)
+    env = _child_env(env, mcp)
     in_chat = mcp and bool(chat.session_of(env))
 
     def boss(req):

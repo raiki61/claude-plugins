@@ -268,17 +268,12 @@ def _session_problems(cfg, ports):
     return out
 
 
-def _check(cfg, ports, task=None, lead=None):
-    """--check。task は部署の回の前提だけを確かめるか（省けば、設定に [[repos]] が無いとき）。lead は注記の先頭に置く 1 行。"""
-    if task is None:
-        task = not cfg.repos
-    tier_notes, code = _tier_step(cfg, ports, task)
-    if code:
-        return code
-    problems, notes = ports.preflight(cfg, task=task)
+def _check_notes(cfg, ports, tier_notes, preflight_notes, lead):
+    """--check が出す注記の並び。設定・段の点検・前提の注記に、元の clone と rent-or-buy の注記を足し、先頭に lead（無くて設定に
+    [[repos]] も無ければ、部署の回の前提だけを確かめた断り）を置く。"""
     # origin/HEAD が無い元の clone は、会社の形を作業ツリーから読む（止めずに直し方を出す）
     heads = [n for n in dict.fromkeys(tree.head_note(r.source, ports.git) for r in cfg.repos if r.source) if n]
-    notes = list(cfg.notes) + tier_notes + notes + heads
+    notes = list(cfg.notes) + tier_notes + preflight_notes + heads
     rent = rentx.missing_note()
     if rent:
         notes.append(rent)
@@ -287,6 +282,18 @@ def _check(cfg, ports, task=None, lead=None):
     elif not cfg.repos:
         notes.insert(0, "設定に [[repos]] が無いので、部署の回（--task・--ask・--land）の前提だけを確かめた"
                         "（PR を開く回も使うなら python3 dispatch.py --init --repo OWNER/NAME --source <代表の clone> で下書きを作る）")
+    return notes
+
+
+def _check(cfg, ports, task=None, lead=None):
+    """--check。task は部署の回の前提だけを確かめるか（省けば、設定に [[repos]] が無いとき）。lead は注記の先頭に置く 1 行。"""
+    if task is None:
+        task = not cfg.repos
+    tier_notes, code = _tier_step(cfg, ports, task)
+    if code:
+        return code
+    problems, notes = ports.preflight(cfg, task=task)
+    notes = _check_notes(cfg, ports, tier_notes, notes, lead)
     problems += _session_problems(cfg, ports)
     shown = _overview(cfg.accounts, ports)
     if shown:

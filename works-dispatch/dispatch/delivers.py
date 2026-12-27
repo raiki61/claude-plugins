@@ -207,11 +207,7 @@ def _check_items(d):
     if bad:
         return _refuse(["送らなかった: 持ち主の問いの写しを元の問いに結べない（同じ問いを 2 か所で持つと、片方を閉じても片方が残る）"]
                        + [f"  {x}" for x in bad] + [deliver_front.DELIVER_FORMAT])
-    if questions is not None:
-        items[deliver.OPEN] = deliver_front.render_open(questions)
-    review = d.review = d.data.get("review")
-    if review is not None:
-        items[deliver.REVIEW] = deliver_front.render_review(review)
+    _head_items(d)
     branch = d.branch = d.ports.branch(d.cwd)
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
@@ -225,10 +221,18 @@ def _check_items(d):
                                 f"- 必須の項目（{attrs['role']}）: " + "・".join(required)
                                 + f"。{deliver.OPEN}の外は見出し（## 結論）で書く。結論は 3 行以内、決め手には原典の URL",
                                 deliver_front.DELIVER_FORMAT])
-    seen = _pr_check_line(d)
-    if seen:
+    if seen := _pr_check_line(d):
         items[prcheck.ITEM] = seen
     return None
+
+
+def _head_items(d):
+    """頭書きの open と review を、要約の項目に書く（d.review も引く）。"""
+    if d.questions is not None:
+        d.items[deliver.OPEN] = deliver_front.render_open(d.questions)
+    review = d.review = d.data.get("review")
+    if review is not None:
+        d.items[deliver.REVIEW] = deliver_front.render_review(review)
 
 
 def _pr_check_line(d):
@@ -269,8 +273,7 @@ def _follow_heir(d):
         # 依頼元の部署が --handover で受け持ちを移した: 後継へ返す（前の会話の窓に打ち込まない。nodes/handover.py）。担当者の検査と
         # 結果報告の検査より前に読み替える（依頼元が持つ疑問は後継が持つ。--for・保留のタスクへの返しも、タスクと依頼元を替えた後に読み替える）
         d.notes.append(f"依頼元 {attrs.get('boss') or '-'} は引き継ぎ {heir['via']} で {heir['name']} へ移ったので、{heir['name']} へ返す")
-        d.attrs = {**attrs, "boss": heir["name"], "boss-session": heir["session"], "boss-account": heir["account"],
-                   "boss-pane": heir["pane"]}
+        d.attrs = {**attrs, "boss": heir["name"], "boss-session": heir["session"], "boss-account": heir["account"], "boss-pane": heir["pane"]}
     return None
 
 
@@ -298,8 +301,7 @@ def _run_deliver_check(d):
         return None
     attrs, items = d.attrs, d.items
     place = d.ports.git.toplevel(d.cwd) or d.cwd
-    code, out = deliver.gate(check, place, {"role": attrs["role"], "ask": attrs.get("ask"), "boss": attrs.get("boss"),
-                                            "branch": d.branch, "place": place,
+    code, out = deliver.gate(check, place, {"role": attrs["role"], "ask": attrs.get("ask"), "boss": attrs.get("boss"), "branch": d.branch, "place": place,
                                             "items": items, "open": d.questions or [], "summary": deliver.summary_text(items, d.required),
                                             "version": installed.plugin_version()},
                              subprocess.run)
@@ -360,8 +362,7 @@ def _survey_boss(d):
     d.notes += more
     d.sid, entry = deliver_target.boss_session(attrs, d.sessions)
     if not d.inbox and entry and entry.get("cwd"):
-        boss_common = ports.git.common_dir(entry["cwd"])
-        d.inbox = deliver.inbox_of(boss_common) if boss_common else None
+        d.inbox = deliver.inbox_at(entry["cwd"], ports.git)
     if not d.inbox:
         print("\n".join(d.notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無く、依頼元の会話も一覧に見えない）"]))
         return 1
@@ -431,8 +432,7 @@ def _preview_send(d, target, line):
         where = f"{d.to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{says.route_plan(d.route, d.pane)}）"
     else:
         where = f"窓なし（{d.how}）" + (f"。{d.to} への知らせをログに置く" if d.gone else "")
-    print("\n".join(d.notes + [f"送り先: {d.attrs.get('boss') or '-'}  {where}", f"受信箱: {target}",
-                               f"会話に渡す 1 行: {line}"]))
+    print("\n".join(d.notes + [f"送り先: {d.attrs.get('boss') or '-'}  {where}", f"受信箱: {target}", f"会話に渡す 1 行: {line}"]))
     return 0
 
 

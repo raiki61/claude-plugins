@@ -257,31 +257,33 @@ def ask_departments(a, repo, ports, owed, places):
     paths = {x["branch"]: x["path"] for x in places}
     out = []
     for p, name, gone in owed:
-        try:
-            attrs = ports.attrs(paths[p["head"]]) if p["head"] in paths else {}
-        except (gitx.GitError, OSError) as e:
-            out.append(f"#{p['number']}: 部署「{name}」の属性を読めないので頼まない（{e}）")
-            continue
-        rec = review_of(attrs)
-        act = _dept_activity(ports, repo, p, rec)
-        go, line = _dept_review(p, name, attrs, rec, act)
-        if not go:
-            out.append(line + gone)
-            continue
-        if a.dry_run:
-            out.append(f"{line} → 部署に頼む（試し打ちなので頼んでいない）{gone}")
-            continue
-        # 頼んだ時刻は頼む前に取る（頼む間に着いた発言を、次の回で頼んだ後の発言に数える。送った控えの時刻と同じ取り方）
-        at = ports.now()
-        rc, ask_id, told = _ask_department(a, ports, repo, name, p)
-        if rc != 0:
-            out += [f"{line}が、部署に頼めなかった（終了の値 {rc}。次の回で頼み直す）。--ask の出力:"] + [f"  {x}" for x in told]
-            continue
-        out += [f"{line} → 部署に頼んだ（タスク番号 {ask_id}）"] + [f"  {x}" for x in told]
-        try:
-            provision.mark(paths[p["head"]], repo.source, {REVIEW_AT: repr(float(at)), REVIEW_ASK: ask_id}, ports.git)
-        except (KeyError, gitx.GitError, OSError) as e:
-            out.append(f"#{p['number']}: 部署に頼んだ控えを属性に書けなかった（{e}）。部署が結果報告した後の回で、同じタスクをもう一度積む")
+        out += _ask_one(a, repo, ports, paths, p, name, gone)
+    return out
+
+
+def _ask_one(a, repo, ports, paths, p, name, gone):
+    """ask_departments の部署 1 つ分の報告の行。paths は {ブランチ: 作業場}、gone は行の後ろに添える字。"""
+    try:
+        attrs = ports.attrs(paths[p["head"]]) if p["head"] in paths else {}
+    except (gitx.GitError, OSError) as e:
+        return [f"#{p['number']}: 部署「{name}」の属性を読めないので頼まない（{e}）"]
+    rec = review_of(attrs)
+    act = _dept_activity(ports, repo, p, rec)
+    go, line = _dept_review(p, name, attrs, rec, act)
+    if not go:
+        return [line + gone]
+    if a.dry_run:
+        return [f"{line} → 部署に頼む（試し打ちなので頼んでいない）{gone}"]
+    # 頼んだ時刻は頼む前に取る（頼む間に着いた発言を、次の回で頼んだ後の発言に数える。送った控えの時刻と同じ取り方）
+    at = ports.now()
+    rc, ask_id, told = _ask_department(a, ports, repo, name, p)
+    if rc != 0:
+        return [f"{line}が、部署に頼めなかった（終了の値 {rc}。次の回で頼み直す）。--ask の出力:"] + [f"  {x}" for x in told]
+    out = [f"{line} → 部署に頼んだ（タスク番号 {ask_id}）"] + [f"  {x}" for x in told]
+    try:
+        provision.mark(paths[p["head"]], repo.source, {REVIEW_AT: repr(float(at)), REVIEW_ASK: ask_id}, ports.git)
+    except (KeyError, gitx.GitError, OSError) as e:
+        out.append(f"#{p['number']}: 部署に頼んだ控えを属性に書けなかった（{e}）。部署が結果報告した後の回で、同じタスクをもう一度積む")
     return out
 
 

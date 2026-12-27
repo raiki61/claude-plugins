@@ -210,6 +210,23 @@ def asker(company, companies, settings, ports, a, task):
     return reach
 
 
+def _notify_one(inbox, r, why, now, dry_run, reach):
+    """見る時の来たリマインダー r を担当者に渡して reminded の行を残し（dry_run なら書かない）、出す 1 行を返す。"""
+    line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {roster.RUN} --remind-done {r['id']} で閉じる"
+            "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
+    asked = reach(r, line, dry_run) if reach else None
+    if asked:
+        said, child = asked
+        if child:
+            deliver.log(inbox, {"id": r["id"], "kind": remind.REMINDED, "at": now, "why": why, "child": child})
+        return said
+    if dry_run:
+        return f"知らせる: リマインダー タスク番号 {r['id']}（{why}）を {r['holder']} に"
+    deliver.log(inbox, wake.notice(r["holder"], r["id"], wake.NOTE, None, line, now))
+    deliver.log(inbox, {"id": r["id"], "kind": remind.REMINDED, "at": now, "why": why})
+    return f"知らせた: リマインダー タスク番号 {r['id']}（{why}）を {r['holder']} に"
+
+
 def notify(inbox, common_dir, now, dry_run=False, reach=None):
     """--due の中で、その会社の受信箱のリマインダーのうち、見る時が来てまだ知らせていない物を、担当者の待ち受けへログの知らせで渡す。
     知らせの行そのものが知らせた印で（remind.project）、2 度は知らせない（RFC 9074 の VALARM の ACKNOWLEDGED と同じく、受けたかを
@@ -226,19 +243,5 @@ def notify(inbox, common_dir, now, dry_run=False, reach=None):
     for r, why in due(rems, tasks, now):
         if not r["holder"]:
             continue
-        line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {roster.RUN} --remind-done {r['id']} で閉じる"
-                "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
-        asked = reach(r, line, dry_run) if reach else None
-        if asked:
-            said, child = asked
-            out.append(said)
-            if child:
-                deliver.log(inbox, {"id": r["id"], "kind": remind.REMINDED, "at": now, "why": why, "child": child})
-            continue
-        if dry_run:
-            out.append(f"知らせる: リマインダー タスク番号 {r['id']}（{why}）を {r['holder']} に")
-            continue
-        deliver.log(inbox, wake.notice(r["holder"], r["id"], wake.NOTE, None, line, now))
-        deliver.log(inbox, {"id": r["id"], "kind": remind.REMINDED, "at": now, "why": why})
-        out.append(f"知らせた: リマインダー タスク番号 {r['id']}（{why}）を {r['holder']} に")
+        out.append(_notify_one(inbox, r, why, now, dry_run, reach))
     return out

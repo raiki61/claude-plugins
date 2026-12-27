@@ -87,14 +87,10 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
         return 2
     run = _TaskStart(cfg, repo, a, ports, brief, extra_attrs, tail, refreshed)
     for stage in (run.read_shape, run.preflight, run.read_talks, run.pick_flags, run.check_names, run.read_caller,
-                  run.rank_accounts, run.plan_row):
+                  run.rank_accounts, run.plan_row, run.build_attrs, run.check_room):   # build_attrs は止めない（None を返す）
         stopped = stage()
         if stopped is not None:
             return stopped
-    run.build_attrs()
-    stopped = run.check_room()
-    if stopped is not None:
-        return stopped
     if a.dry_run:
         return run.show_plan()
     stopped = run.prepare()

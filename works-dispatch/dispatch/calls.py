@@ -110,6 +110,17 @@ def _input(text):
         return None, f"入力を JSON として読めない（{e}）"
 
 
+def _place_failed(inbox, role_name, tool_name, value, ports, error):
+    """ツールを走らせる場所を作れなかった (終了の値 1, 出す行の並び)。失敗の行をログに残す。"""
+    lines = [f"止めた: ツールを走らせる場所を作れない（{error}）"]
+    try:   # ログにも書けないときは行で知らせ、合図の残りのツールを止めない
+        deliver.log(inbox, {"kind": "call", "status": "failed", "role": role_name, "tool": tool_name, "input": value,
+                            "why": f"ツールを走らせる場所を作れない（{error}）", "at": ports.now()})
+    except OSError as e2:
+        lines.append(f"失敗の行をログに書けなかった（{e2}）")
+    return 1, lines
+
+
 def invoke(root, company, role_name, tool_name, value, roles, ports, a, task, boss=None, cwd=None, env=None, causes=()):
     """ツールを 1 つ走らせ、片づかなければ回す。(終了の値 0・3・1・2, 出す行の並び)。boss は回すタスクの依頼元の属性の上書き。
     env はツールの環境に足す変数、causes は回すタスクのログの親に足すタスク番号の並び（束の合図。calls.fire）。"""
@@ -127,13 +138,7 @@ def invoke(root, company, role_name, tool_name, value, roles, ports, a, task, bo
     except (gitx.GitError, OSError) as e:
         # 一時の worktree を作れない（残ったパス・index.lock など）。--land の後の合図（fire）も、残りのツールと片付けまで進める。
         # ツールは走っていないので外れ（miss）とは数えず、ほかの部署へも回さない。後から追えるように失敗の行だけログに残す
-        lines = [f"止めた: ツールを走らせる場所を作れない（{e}）"]
-        try:   # ログにも書けないときは行で知らせ、合図の残りのツールを止めない
-            deliver.log(inbox, {"kind": "call", "status": "failed", "role": role_name, "tool": tool_name, "input": value,
-                                "why": f"ツールを走らせる場所を作れない（{e}）", "at": ports.now()})
-        except OSError as e2:
-            lines.append(f"失敗の行をログに書けなかった（{e2}）")
-        return 1, lines
+        return _place_failed(inbox, role_name, tool_name, value, ports, e)
     if code == 0:
         deliver.log(inbox, {"kind": "call", "status": "done", "role": role_name, "tool": tool_name, "at": ports.now()})
         return 0, [x for x in [note, out.rstrip("\n")] if x and x.strip()]

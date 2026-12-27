@@ -105,11 +105,9 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         who = self._api_caller(need)
         if who is None:   # 認証か範囲で断った（応答は送った）
             return None
-        body = {}
-        if method == "POST":
-            body = self._api_body()
-            if body is None:   # 本文を断った（応答は送った）
-                return None
+        body = self._api_body() if method == "POST" else {}
+        if body is None:   # 本文を断った（応答は送った）
+            return None
         core, now = self.api["core"], time.time()
         if name == "events":
             return self._events(api_only=True)
@@ -210,6 +208,10 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
             return self._send(403, "text/plain; charset=utf-8", "ローカルの名前（localhost）で開く\n".encode("utf-8"))
         if api:
             return self._api("GET")
+        return self._page_get()
+
+    def _page_get(self):
+        """API でない GET（ページ・/data・/health・/events・/text）に答える。ほかの道は 404。"""
         path, _, query = self.path.partition("?")
         if path == "/":
             return self._send(200, "text/html; charset=utf-8", self.page, PAGE_HEADERS)

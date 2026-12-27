@@ -96,6 +96,26 @@ def release(stamp, inboxes, git, env=os.environ, clock=time.time):
     return None if code == 200 else f"取ったタスクの取り（claim）を外せなかった（{code} {got.get('reason')}）"
 
 
+def _read_stamp(raw, ask):
+    """属性の値 raw の (タスク番号, 取り手, fence, 期限)。読めないか、今のタスク ask の物でなければ None。"""
+    try:
+        mine = json.loads(raw)
+        ask_id, full, fence, until = mine["ask"], mine["claimant"], mine["fence"], mine["until"]
+    except (ValueError, TypeError, KeyError):
+        return None
+    if ask_id != ask or not isinstance(until, (int, float)) or not isinstance(full, str):
+        return None
+    return ask_id, full, fence, until
+
+
+def _renew(core, ask_id, name, fence):
+    """lease を延ばし、期限が切れたか取り直されていれば取り直す。(終了の番号, 答え)。"""
+    code, got = core.claim("renew", ask_id, api_core.LOCAL, name, TTL, fence, via=None)
+    if code != 200 and got.get("reason") in ("not_holder", "stale"):
+        code, got = core.claim("acquire", ask_id, api_core.LOCAL, name, TTL, via=None)
+    return code, got
+
+
 def keep(attrs, cwd, git, env=os.environ, clock=time.time):
     """部署の会話のターンの終わりに、属性 company.claim の lease を延ばす。返すのは (属性 company.claim に書く値〔替えないなら ...、
     消すなら None〕, 持ち主に見せる訳か None)。期限まで TTL の半分より長く残っていれば何もしない。延ばせない（期限が切れた・取り直した）
@@ -103,23 +123,17 @@ def keep(attrs, cwd, git, env=os.environ, clock=time.time):
     raw = attrs.get(ATTR)
     if not raw:
         return ..., None
-    try:
-        mine = json.loads(raw)
-        ask_id, full, fence, until = mine["ask"], mine["claimant"], mine["fence"], mine["until"]
-    except (ValueError, TypeError, KeyError):
+    stamp = _read_stamp(raw, attrs.get("ask"))
+    if stamp is None:
         return None, None
-    if ask_id != attrs.get("ask") or not isinstance(until, (int, float)) or not isinstance(full, str):
-        return None, None
+    ask_id, full, fence, until = stamp
     if until - clock() > TTL / 2:
         return ..., None
     name = full.split("/", 1)[-1]
-    common = git.common_dir(cwd)
-    inboxes = [deliver.inbox_of(common) if common else None, attrs.get("boss-inbox")]
+    inboxes = [deliver.inbox_at(cwd, git), attrs.get("boss-inbox")]
     try:
         core = _core(inboxes, git, env, clock)
-        code, got = core.claim("renew", ask_id, api_core.LOCAL, name, TTL, fence, via=None)
-        if code != 200 and got.get("reason") in ("not_holder", "stale"):
-            code, got = core.claim("acquire", ask_id, api_core.LOCAL, name, TTL, via=None)
+        code, got = _renew(core, ask_id, name, fence)
     except OSError as e:
         return ..., f"works-dispatch: タスク番号 {ask_id} の取り（claim）を延ばせなかった（{e}）"
     if code == 200 and got.get("lease"):

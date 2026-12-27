@@ -107,8 +107,7 @@ class NewDept:
         # 立てた後に取る
         import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         a, ports, ask_id, company = self.a, self.ports, self.ask_id, self.company
-        dest_common = ports.git.common_dir(company["root"])
-        claim_boxes = [deliver.inbox_of(dest_common) if dest_common else None, self.inbox, self.boss["boss-inbox"]]
+        claim_boxes = [deliver.inbox_at(company["root"], ports.git), self.inbox, self.boss["boss-inbox"]]
         pre, stamp, claim_why = taskclaim.take(ask_id, self.repo.source, a.branch, claim_boxes, ports.git, ports.env)
         if pre == taskclaim.HELD:
             print("\n".join(self.notes + [f"止めた: {claim_why}"]))

@@ -340,9 +340,9 @@ class _Asking(asknew.NewDept):
         # 重ならないので、結果報告と知らせは会話を再開させず、台帳の行で依頼元へ返る（設計 docs/specs/2026-12-16-outside-requester-design.md の 3・4）
         named = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid) or roster.place_name(self.here, sid, ports)
         if not named and sid and not getattr(a, "from_boss", None) and not getattr(a, "tool_boss", None):
-            # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（reorg.auto_desk。タスク ee7368）
-            import reorg   # 窓口の名付けは --ask のときだけ要る。Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
-            named, more = reorg.auto_desk(a, ports, self.here, sid, self.sessions_, self.cfg, self.companies)
+            # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（autodesk.auto_desk。タスク ee7368）
+            import autodesk   # 窓口の名付けは --ask のときだけ要る。Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
+            named, more = autodesk.auto_desk(a, ports, self.here, sid, self.sessions_, self.cfg, self.companies)
             self.notes += more
         self.account, self.name = a.from_account or found_account, named or found_name
         self.sender = self.name or "名の無い会話"
@@ -447,8 +447,7 @@ class _Asking(asknew.NewDept):
                 queues.log_goal_link(self.goal, held, self.name, ports)
             print("\n".join(notes + [f"タスク {held} → {self.where}  同じ中身のタスクが動いている（新しく積まない）"]))
             return 0
-        dest_common = ports.git.common_dir(company["root"])
-        dest_inbox = deliver.inbox_of(dest_common) if dest_common else None
+        dest_inbox = deliver.inbox_at(company["root"], ports.git)
         place_dir = ports.git.git_dir(dept["path"])
         to, heard = convos.listener(dest_inbox, company["name"], dept["attrs"].get("name"))
         fresh = (self.the_role or {}).get("context") == NEW

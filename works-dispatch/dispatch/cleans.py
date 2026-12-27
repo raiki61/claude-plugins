@@ -123,6 +123,11 @@ def _running_note(d, attrs, ports):
         return f"。終わりの印で畳もうとして残った: {attrs[wakenames.RETIRE_KEPT]}"
     if attrs.get(wakenames.FINISHED):
         return f"。終わりの印が有る（ターンの終わりに畳む。裏の処理が残れば、終わるか {wakestate.STOP_GRACE // 60} 分たってから畳む）"
+    return _leftover_note(d, attrs, ports)
+
+
+def _leftover_note(d, attrs, ports):
+    """終わりの印の無い、会話がまだ動いている部署の手がかり。結果報告し終えた後に何が残っているか（endings.leftover）で決める。"""
     name = d["name"] or d["branch"]
     got = endings.leftover(d["path"], attrs, ports.git, ports.gh)
     if got is None:
@@ -252,10 +257,7 @@ def _clean(cfg, repo, apply, ports):
     dept_paths = {os.path.realpath(d["path"]) for d in depts}
     branches = clean.stale_branches(repo.source, apply, ports.git)
     swept = [landtidy.branch_line(r) for r in branches]
-    _print_departments(depts, ports)
-    _print_lost(cfg, repo, ports, listed, notes)
-    if notes or swept:
-        print("\n".join(notes + swept))
+    _print_survey(cfg, repo, ports, depts, listed, notes, swept)
     failed, stale = _tool_places(repo, ports, apply)
     cwds = {s.get("cwd") for items in listed.values() for s in items if s.get("cwd")}
     agent_notes = []
@@ -270,6 +272,14 @@ def _clean(cfg, repo, apply, ports):
              and not clean.is_agent_place(p.get("path"), repo.source)]
     removable = stale or agents or any(d["removable"] for d in depts) or any(r["status"] == "would" for r in branches)
     return _clean_places(cfg, repo, apply, ports, found, cwds, (depts, agent_count, removable), failed)
+
+
+def _print_survey(cfg, repo, ports, depts, listed, notes, swept):
+    """部署の行、作業場が先に消えた部署の行、注記（notes）と消えたブランチの行（swept）を順に出す。"""
+    _print_departments(depts, ports)
+    _print_lost(cfg, repo, ports, listed, notes)
+    if notes or swept:
+        print("\n".join(notes + swept))
 
 
 def _print_departments(depts, ports):

@@ -55,6 +55,31 @@ def _inbox_company(inbox, companies, ports):
     return None
 
 
+def _company_gate(ports, settings, company, here, dest, side, payload):
+    """note_gates の会社 1 つ分（side は company が足す先の to か、打った場所の from か）。(止めた訳の並び, 注記か None)。"""
+    try:
+        info = tree.read_info(company["root"], settings, ports.git)
+    except (gitx.GitError, OSError) as e:   # 会社の形を読めなければ、検査を緩めないように足さない
+        return [f"会社 {company['name']} の会社の形を読めないので、足しのゲート（note_check）を確かめられず足さない（{e}）"], None
+    shape = roleload.load(info["path"], info["text"])
+    if shape["note_check_bad"]:
+        return [f"会社 {company['name']} の会社の形の note_check の形が違うので、検査を緩めないように足さない（{shape['note_check_bad']}）"], None
+    check = shape["note_check"]
+    if not check:
+        return [], None
+    given = {**payload, "from_company": here["name"] if here else None, "to_company": dest["name"] if dest else None,
+             "side": side, "version": installed.plugin_version()}
+    try:
+        with tools.place(company["root"], ports.git) as (place, said):
+            code, out = deliver.gate(check, place, given, subprocess.run)
+    except (gitx.GitError, OSError) as e:
+        code, out, said = 1, str(e), None
+    if code == 0:
+        return [], said
+    return [f"会社 {company['name']} の足しのゲート（会社の形の note_check: {check}）が通さなかった（終了の値 {code}）"] \
+        + [f"  {x}" for x in out.splitlines()], said
+
+
 def note_gates(ports, settings, companies, here_root, dest, payload):
     """足し（--note）のゲート: 打った場所の会社（here_root がルートの会社）と、足す先の会社（dest。順番待ちの在る会社か、タスクを
     受けている部署の会社）の会社の形の頭の note_check を、その会社の origin の既定のブランチの中身で走らせる（--ask の ask_check と同じ
@@ -68,30 +93,10 @@ def note_gates(ports, settings, companies, here_root, dest, payload):
     for company, side in sides:
         if company is None:
             continue
-        try:
-            info = tree.read_info(company["root"], settings, ports.git)
-        except (gitx.GitError, OSError) as e:   # 会社の形を読めなければ、検査を緩めないように足さない
-            bad.append(f"会社 {company['name']} の会社の形を読めないので、足しのゲート（note_check）を確かめられず足さない（{e}）")
-            continue
-        shape = roleload.load(info["path"], info["text"])
-        if shape["note_check_bad"]:
-            bad.append(f"会社 {company['name']} の会社の形の note_check の形が違うので、検査を緩めないように足さない（{shape['note_check_bad']}）")
-            continue
-        check = shape["note_check"]
-        if not check:
-            continue
-        given = {**payload, "from_company": here["name"] if here else None, "to_company": dest["name"] if dest else None,
-                 "side": side, "version": installed.plugin_version()}
-        try:
-            with tools.place(company["root"], ports.git) as (place, said):
-                code, out = deliver.gate(check, place, given, subprocess.run)
-        except (gitx.GitError, OSError) as e:
-            code, out, said = 1, str(e), None
+        refused, said = _company_gate(ports, settings, company, here, dest, side, payload)
+        bad += refused
         if said:
             said_all.append(said)
-        if code != 0:
-            bad += [f"会社 {company['name']} の足しのゲート（会社の形の note_check: {check}）が通さなかった（終了の値 {code}）"] \
-                + [f"  {x}" for x in out.splitlines()]
     return bad, said_all
 
 
@@ -211,8 +216,7 @@ def _note_held(n, company, dept):
     if bad:
         print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
         return 2
-    dest_common = ports.git.common_dir(company["root"])
-    dest_inbox = deliver.inbox_of(dest_common) if dest_common else None
+    dest_inbox = deliver.inbox_at(company["root"], ports.git)
     place_dir = ports.git.git_dir(dept["path"])
     to, heard = convos.listener(dest_inbox, company["name"], dept["attrs"].get("name"))
     path = os.path.join(n.inbox, f"{n.note_id}-note.md")
@@ -456,8 +460,12 @@ def say(a, ports, cwd):
     rc, found = _find_dest(a, ports, cwd)
     if rc is not None:
         return rc
+    return _say_to(a, ports, cwd, body, deliver.inbox_of(common), found)
+
+
+def _say_to(a, ports, cwd, body, inbox, found):
+    """say の、引けた宛先（found は _find_dest の答え）に知らせを置いて渡させる段。inbox は打った場所の受信箱。終了の値。"""
     accounts_, sessions_, notes, company, dept = found
-    inbox = deliver.inbox_of(common)
     sid, name, by = _sender(a, ports, cwd, sessions_)
     say_id = deliver.new_id(ports.now())
     where = f"{company['name']}/{dept['attrs'].get('name') or dept.get('branch') or dept['path']}"

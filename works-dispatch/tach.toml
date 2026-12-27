@@ -23,7 +23,7 @@
 # - orders・landing・reorg・wake_hook: 会社と部署の一覧を読む部品を roster へ下ろし、結果報告（--deliver）を delivers へ、
 #   compact の区切り（--compact）を compacts へ、orders の上に分けた。
 # - nodes.accounts と wiring: 使用率の控えを読む read_limits を limits へ下ろした。
-# 残る関数の中の import（landplace → says・wake_warm → stops・orders → reorg・compacts → wake_compact・nodes.accounts → wiring・
+# 残る関数の中の import（landplace → says・wake_warm → stops・orders → autodesk・compacts → wake_compact・nodes.accounts → wiring・
 # shape_hook → shapes・wiring）は起動を軽くするための物で、循環は作らない。
 #
 # 大きかった入口の 2 本は役目で分けた（決まり 5。タスク 431aaa）。入口のパスとコマンド（dispatch.py・Stop フックの orders.py stop）は替えない。
@@ -32,7 +32,7 @@
 #   まま。タスク 4f1797）。順番待ちが止まった部署を動かす部品は unstick へ分けた（タスク 4f1797）。長さの目安で、依頼元と親のタスクを決める
 #   askboss・新しい部署を立てる段の asknew・順番待ちに積む段の askqueue・順番待ちのコマンド（--take・--withdraw・--first）の queuecmds へも分けた（タスク a1e13d）。
 # - dispatch.py から: catchups（PR と issue を開く回）・deptstart（--task）・shapes（--tree・--sync・--check）・inits（--init・
-#   --init-company）・cleans（--clean）。さらに長さの目安で、routing（引数の組み合わせを止め、入口へ回す段の並び）・apicmds（値を返す入口の部品と
+#   --init-company）・cleans（--clean）。さらに長さの目安で、routing（引数の組み合わせを止め、入口へ回す段の並び）・repocmds（設定と会社を読んでから回す入口）・apicmds（値を返す入口の部品と
 #   --claim・--token・目標と領域の口）へも分けた（タスク a1e13d）。
 # 待ち受けのフック wake_hook.py も役目で分けた（タスク 4f1797。入口のパスは替えない。形は docs/internals.md の「待ち受けのモジュール」）:
 # - wake_window（止まった会話の窓に /clear と /compact を打つ）・wake_compact（compact と keepalive の判断と、compact の区切りの回）・
@@ -275,7 +275,7 @@ depends_on = ["jsonio", "ports"]
 # wakenames は属性の名前と場所の鍵、wakestate は受信箱の wake/ の控えと読んだ所、wakemark は待ち受けの印と錠、wakequeue は順番待ち。
 [[modules]]
 path = "wakenames"
-depends_on = []
+depends_on = ["kit"]
 
 [[modules]]
 path = "wakequeue"
@@ -423,7 +423,7 @@ depends_on = ["deliver_legacy", "health", "jsonio", "kit", "nodes.deliver", "tas
 
 [[modules]]
 path = "termsettings"
-depends_on = ["limits_entry", "limits_tabbar"]
+depends_on = ["kit", "limits_entry", "limits_tabbar"]
 
 # wiring は段 5 の termsettings（herdr の設定を読む注記。wiring から分けた。タスク a1e13d）を読むので、termsettings の次に置く
 [[modules]]
@@ -496,6 +496,10 @@ path = "prcheck_hook"
 depends_on = ["config", "ghx", "gitx", "landgate", "nodes.land", "nodes.tree", "ports", "prcheck", "shellread"]
 
 # 段 7
+[[modules]]
+path = "autodesk"
+depends_on = ["gitx", "nodes.provision", "ports", "reorg", "roster"]
+
 [[modules]]
 path = "areas"
 depends_on = ["goals", "nodes.deliver", "taskcore"]
@@ -620,8 +624,8 @@ depends_on = ["deliver_target", "ghx", "gitx", "landtidy", "nodes.batch", "nodes
 
 [[modules]]
 path = "orders"
-depends_on = ["askboss", "asknew", "askqueue", "convos", "deliver_front", "deliver_target", "endings", "gitx", "inboxio", "installed",
-    "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "nodes.tree", "ports", "queues", "relays", "reorg", "roleload", "roster",
+depends_on = ["askboss", "asknew", "askqueue", "autodesk", "convos", "deliver_front", "deliver_target", "endings", "gitx", "inboxio", "installed",
+    "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "nodes.tree", "ports", "queues", "relays", "roleload", "roster",
     "stops", "wakestate", "windows"]
 
 # 段 11
@@ -796,11 +800,17 @@ depends_on = ["api_core", "areas", "boardview", "goals", "kit", "nodes.deliver",
 # 段 19（routing は段 18 の apicmds を読む）
 [[modules]]
 path = "routing"
-depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "catchups", "cleans", "compacts", "config", "convos",
-    "delivers", "deptstart", "endings", "goals", "handover", "inboxio", "inits", "landing", "landorder", "mcp_stdio", "move", "nudges",
-    "orders", "ports", "queuecmds", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes", "starts", "todo"]
+depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "cleans", "compacts",
+    "convos", "delivers", "deptstart", "endings", "goals", "handover", "inboxio", "inits", "mcp_stdio", "move",
+    "nudges", "orders", "ports", "queuecmds", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes",
+    "starts", "todo"]
 
-# 段 20
+# 段 20（repocmds は段 19 の routing の NEXT を読む）
+[[modules]]
+path = "repocmds"
+depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "routing", "shapes"]
+
+# 段 21
 [[modules]]
 path = "dispatch"
-depends_on = ["api_core", "board", "config", "deptstart", "installed", "nodes.role", "ports", "queuerun", "rolelaunch", "routing", "shapes", "wiring"]
+depends_on = ["api_core", "board", "config", "deptstart", "installed", "nodes.role", "ports", "queuerun", "repocmds", "rolelaunch", "routing", "shapes", "wiring"]

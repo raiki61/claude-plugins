@@ -35,6 +35,15 @@ def _area(areas, key, what="領域"):
     return aid
 
 
+def _active_area(areas, key, hint=""):
+    """使っている領域の id。引けないか archived なら、訳（archived の訳の後ろに hint）を出して None。"""
+    aid = _area(areas, key)
+    if aid is not None and areas[aid]["status"] != A.ACTIVE:
+        print(f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）{hint}")
+        return None
+    return aid
+
+
 def _fields(a):
     """--title・--text・--order・--area-status から、行に書くフィールド。誤りなら (None, 文)。"""
     row = {}
@@ -130,15 +139,10 @@ def link(a, ports, cwd):
         return 2
     now = A.links(rows, areas).get(ask_id)
     gone, _ = GS._clearable(a.area)
-    aid = None
-    if not gone:
-        aid = _area(areas, a.area)
-        if aid is None:
-            return 2
-        if areas[aid]["status"] != A.ACTIVE:
-            print(f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）")
-            return 2
-    elif now is None:
+    aid = None if gone else _active_area(areas, a.area)
+    if not gone and aid is None:
+        return 2
+    if gone and now is None:
         print(f"タスク {ask_id} はどの領域にも直に結ばれていない（書いていない）")
         return 0
     what = f"領域 {aid}（{areas[aid]['title']}）に結ぶ" if aid else f"領域 {now}（{areas[now]['title']}）から外す"
@@ -150,6 +154,16 @@ def link(a, ports, cwd):
                 A.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, aid, GS._by(a, origin)))
     print(f"タスク {ask_id} を{what}")
     return 0
+
+
+def _move_refused(g, gid, by_owner):
+    """目標 g（id は gid）を領域へ移せなければ、訳を出して終了の値。移せれば None。"""
+    if g["source"] == G.OWNER and not by_owner:
+        return GS._refuse_owner("持ち主の目標を領域へ移す")
+    if g["children"]:
+        print(f"止めた: 目標 {gid}（{g['title']}）は子の目標を持つ。先に子を移すか親を外す（--goal-set <子> --under -）")
+        return 2
+    return None
 
 
 def move(a, ports, cwd):
@@ -165,18 +179,13 @@ def move(a, ports, cwd):
     gid = GS._goal(goals, a.goal_move)
     if gid is None:
         return 2
-    aid = _area(areas, a.area)
+    aid = _active_area(areas, a.area, "。移す先には使っている領域を渡す")
     if aid is None:
         return 2
-    if areas[aid]["status"] != A.ACTIVE:
-        print(f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）。移す先には使っている領域を渡す")
-        return 2
     g = goals[gid]
-    if g["source"] == G.OWNER and not a.by_owner:
-        return GS._refuse_owner("持ち主の目標を領域へ移す")
-    if g["children"]:
-        print(f"止めた: 目標 {gid}（{g['title']}）は子の目標を持つ。先に子を移すか親を外す（--goal-set <子> --under -）")
-        return 2
+    stopped = _move_refused(g, gid, a.by_owner)
+    if stopped is not None:
+        return stopped
     tied = sum(1 for x in G.links(rows, goals).values() if x == gid)
     what = f"目標 {gid}（{g['title']}）を領域 {aid}（{areas[aid]['title']}）へ移す（結んだタスク {tied} 件も移る）"
     if a.dry_run:

@@ -97,6 +97,12 @@ def delivered_to(attrs, strict=False):
     return []
 
 
+def inbox_at(place, g):
+    """場所 place の会社の受信箱のパス（g は git の口）。git の場所でなければ None。"""
+    common = g.common_dir(place)
+    return inbox_of(common) if common else None
+
+
 def place_inboxes(common, attrs):
     """その作業場の行（出した結果報告・頼んだタスク）を引く起点の受信箱の並び: 作業場の会社の受信箱、依頼元の受信箱（company.boss-inbox）、
     結果報告を書いた受信箱（company.delivered-to）。ここから todo.inboxes_from で行が指すほかの受信箱へたどる。common が無ければ作業場の会社の物は除く。"""
