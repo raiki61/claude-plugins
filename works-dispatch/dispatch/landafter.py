@@ -13,6 +13,7 @@ import deptattrs
 import ghx
 import gitx
 import deliver_target
+import shaperole
 import wakenames
 from nodes import batch, deliver, land, landqueue, provision, tree, wake
 import landtidy
@@ -179,8 +180,8 @@ def tell_desk(source: str, info: Info, main: str, followed: Followed, g: Git) ->
                          f"代表の clone で git fetch origin {main} と git merge --ff-only origin/{main} を打つ")}[local]
     attrs = deptattrs.Attrs.of(g.worktree_attrs(source))
     company = tree.company_name(source, info)
-    to = wakenames.address(company, attrs.name) if attrs.name else info.get("desk")   # 会社の形の desk: ほかの会社の窓口が兼ねる
-    if not to:
+    desk = attrs.name or info.get("desk")   # 会社の形の desk: ほかの会社の窓口が兼ねる
+    if not desk:
         return f"注記: 代表の clone の {main} をメインブランチ {candidate[:7]} に進められなかった（{why}）。窓口が名付けられていないので知らせていない"
     seen = f"{local} {g.rev(source, f'refs/heads/{main}')}"
     if attrs.behind == seen:
@@ -188,17 +189,26 @@ def tell_desk(source: str, info: Info, main: str, followed: Followed, g: Git) ->
     text = (f"知らせ（返事は要らない）: {company} の代表の clone（{source}）の {main} をメインブランチ {candidate[:7]} に進められなかった（{why}）。"
             f"代表の clone の作業ツリーから読むフックと会社の形は前の版のまま。{fix}")
     try:
-        far, _ = deliver_target.parse_target(to)
-        inbox = _inbox_at(source, g)
-        if far and far != company:
-            # ほかの会社の窓口: その窓口の居る会社の受信箱のログに置く（待ち受けはその会社のログを読む）
-            inbox = next((_inbox_at(p, g) for p in _company_roots() if tree.company_name(p, tree.read_info(p, None, g)) == far),
-                         inbox)
+        # ほかの会社の窓口なら、その窓口の居る会社の受信箱のログに、今の名前宛てで置く（待ち受けはその会社のログの、自分の名前宛てだけを読む）
+        root, to = (source, wakenames.address(company, desk)) if attrs.name else _standing_desk(source, desk, g)
+        inbox = _inbox_at(root, g)
         deliver.log(inbox, wake.notice(to, wake.NOTE, wake.Letter(None, None, text), time.time()))
         provision.mark(source, source, {"behind": seen}, g)
-    except (gitx.GitError, OSError) as e:
+    except (gitx.GitError, OSError, term.Error, deliver_target.DeliverError) as e:
         return f"注記: 代表の clone の {main} を進められなかった（{why}）。窓口に知らせられなかった（{e}）"
     return f"注記: 代表の clone の {main} を進められなかった（{why}）。窓口 {to} にログの知らせで渡した"
+
+
+def _standing_desk(source: str, desk: str, g: Git) -> tuple[str, str]:
+    """代表の clone source の会社の形の desk が今指す窓口の (居る会社の代表の clone, 待ち受けの宛先「会社/今の名前」)。引き方は --ask の
+    宛先と同じ（deliver_target.find_standing）で、引けなければ deliver_target.DeliverError。"""
+    roots = list(dict.fromkeys(_company_roots()))
+    companies = tree.build(roots, {p: term.worktrees(p) for p in roots}, tree.Seen([]), lambda p: deptattrs.Attrs.of(g.worktree_attrs(p)),
+                           lambda p: tree.read_info(p, None, g))
+    company, dept = deliver_target.find_standing(deliver_target.Book(companies, source, shaperole.current_role(None, g)), desk)
+    name = dept["attrs"].name
+    assert name is not None   # find_standing は名付いた会話だけを返す
+    return company["root"], wakenames.address(company["name"], name)
 
 
 def _inbox_at(root: str, g: Git) -> str:

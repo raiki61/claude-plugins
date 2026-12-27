@@ -243,12 +243,12 @@ class Start(unittest.TestCase):
                 self.assertEqual(self.main(self.src, "--start", "調べ", "--from-name", "ほかの会話", "--dry-run")[0], 2)
 
     def test_the_tree_names_the_written_talks_it_cannot_find(self):
-        self.seated('desk = "src/居ない窓口"\n' + shape_text('report_to = "居ない名"\ntext = "見直す"\nby = ["居ない名", "社長室"]'))
+        self.seated('desk = "src/居ない窓口"\n' + shape_text('report_to = "居ない名"\ntext = "見直す"\nby = ["居ない名", "社長室", "desk"]'))
         rc, out = self.main(self.src, "--tree")
         self.assertEqual(rc, 0, out)
         self.assertRegex(out, "会社の形に書いた会話の名前「src/居ない窓口」を引けない（.*書いた所: desk。")
         self.assertRegex(out, "会社の形に書いた会話の名前「居ない名」を引けない（.*書いた所: 受け持ち「調べ」の report_to・受け持ち「調べ」の by。")
-        self.assertEqual(out.count("会社の形に書いた会話の名前"), 2, out)   # 名前ごとに 1 行。引ける 社長室 は出さない
+        self.assertEqual(out.count("会社の形に書いた会話の名前"), 2, out)   # 名前ごとに 1 行。引ける 社長室 と、部署でない開いている会話 desk は出さない
 
     def test_skill_without_start_cannot_be_started(self):
         self.shape('[[roles]]\nname = "調べ役"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\n')

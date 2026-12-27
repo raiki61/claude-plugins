@@ -131,6 +131,9 @@ class Target(unittest.TestCase):
         for written in ("司令塔", "my_notes/司令塔", "my_notes/担当", "zz/相談"):
             with self.subTest(written=written), self.assertRaises(deliver_target.DeliverError):
                 deliver_target.find_standing(book, written)
+        # 書いた会社の役は、ほかの会社の同じ名前の部署より先に当たる
+        namesake = company("d", "/r/d", dept_row(name="出荷役", path="/r/d-w"))
+        self.assertEqual(deliver_target.find_standing(deliver_target.Book([namesake, self.a], "/r/a"), "出荷役")[1]["path"], "/r/a-w2")
         # 会社の形の desk も同じ引き方なので、会社の名前だけの宛先は、替わる前の名前の desk でも今の窓口に届く
         plugins = {**company("claude-plugins", "/r/cp"), "info_source": "origin", "desk_of": "my_notes/段取り"}
         got = deliver_target.find_target(deliver_target.Book([notes, plugins], "/r/n", current), "claude-plugins")

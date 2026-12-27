@@ -153,9 +153,12 @@ def find_target(book: Book, target: str, task: str | None = None, ask: bool = Fa
 def find_standing(book: Book, written: str) -> tuple[Company, Department]:
     """会社の形に書いた会話の名前 written（[skills.start] の report_to・by と、頭の desk）が今指す (会社, 窓口か部署)。book の here は、その会社の形の
     会社のルート。引き方は --ask の宛先と同じ（find_target。部署の名前・前の名前・役の名前・役の前の名前・会社の名前）で、会社を書かない名前は、
-    ほかの会社に同じ名前の部署が在っても、書いた会社の部署を先に見る。会社の形の名前は、今居る会話を指すために書くので、
+    ほかの会社に同じ名前の部署が在っても、書いた会社の部署と役を先に見る。会社の形の名前は、今居る会話を指すために書くので、
     部署を新しく立てる答えは使わない。引けなければ、訳を持つ DeliverError（書いた名前のまま使わない）。"""
-    got = _by_name(book.home(), written, False) or find_target(book, written)
+    home = book.home()
+    got = _by_name(home, written, False) or (_by_role(home[0], written, book.current) if home else None)
+    if got is None or got["department"] is None:
+        got = find_target(book, written)
     dept = got["department"]
     if dept is None or not dept["attrs"].name:
         raise DeliverError(f"「{written}」に当たる、名付いた窓口も部署も {got['company']['name']} に立っていない")

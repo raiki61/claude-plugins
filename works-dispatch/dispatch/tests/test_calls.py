@@ -228,7 +228,7 @@ class Call(unittest.TestCase):
         self.assertIn("p2 で失敗", brief)
         # 外れは --tree で数えられる
         companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "desk_of": None}]   # tree.build の会社の 1 件の形
-        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
+        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g, {})
         self.assertEqual(companies[0]["tools"][0]["misses"], 1)
 
     def test_a_rerun_inside_the_handed_over_ask_returns_the_miss_instead_of_handing_over_again(self):
@@ -328,7 +328,7 @@ class Call(unittest.TestCase):
         self.use("true")
         self.shape(shape_text("true").replace('name = "調べ役"\n', 'name = "調べ役"\naccount = "cheapest"\n', 1))
         companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": [], "desk_of": None}]
-        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
+        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g, {})
         self.assertEqual(companies[0]["tools"][0]["account"], "cheapest")
         companies[0].update(info_source=None, description=None)
         self.assertIn("片づかなければ 調べ役 に回す（先に使うアカウント cheapest）  外れ 0 回", "\n".join(treelines.lines(companies)))
@@ -337,7 +337,7 @@ class Call(unittest.TestCase):
         # 外したツールは --land の合図で黙って呼ばれなくなるので、--tree の会社の注記に出す
         self.use("true", fallback='fallback_role = "見張り"')
         companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": [], "desk_of": None}]
-        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
+        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g, {})
         self.assertEqual(companies[0]["tools"], [])
         self.assertIn("回す先 見張り が会社の形の役にも受け持ちにも無いので外す", companies[0]["problems"][0])
 

@@ -33,7 +33,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from companytypes import Company, Department, Shape, Skill
     from depttypes import PaneOp
-    from porttypes import Workspace
+    from porttypes import Sessions, Workspace
     from wiring import Ports
 
 
@@ -82,13 +82,13 @@ def _company(a: argparse.Namespace, ports: Ports) -> int:
         print("\n".join(lines))
         return rc
     try:
-        accounts_, _, companies, settings, notes = survey_companies(a.config, ports, plugins=True)
+        accounts_, _, sessions_, companies, settings, notes = survey_companies(a.config, ports, plugins=True)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
     for d in (d for c in companies for d in c["departments"]):
         d["talk_away"] = convos.talk_away(d, ports)   # 窓は在るのに会話が居ない（部署の形 dept_state が見るので、annotate の前に置く）
-    treeasks.annotate(companies, settings, ports.git)
+    treeasks.annotate(companies, settings, ports.git, sessions_)
     shown = _overview(accounts_, ports)
     if a.json:
         jsonio.dump({"companies": tree.as_json(companies), "accounts": shown, "notes": notes}, None)
@@ -97,9 +97,9 @@ def _company(a: argparse.Namespace, ports: Ports) -> int:
     return 0
 
 
-def survey_companies(config_path: str | None, ports: Ports, only: str | None = None, plugins: bool = False) -> tuple[tuple[config.Account, ...], list[Workspace], list[Company], str, list[str]]:
+def survey_companies(config_path: str | None, ports: Ports, only: str | None = None, plugins: bool = False) -> tuple[tuple[config.Account, ...], list[Workspace], Sessions, list[Company], str, list[str]]:
     """herdr の作業場から会社を出し（tree.roots）、会社ごとに部署（herdr アダプタの worktrees）と属性（git）と会社の情報を読んで
-    組み立てる（tree.build）。only を渡せば、その代表の clone の会社だけ。(アカウントの並び, herdr の作業場の並び, 会社の並び,
+    組み立てる（tree.build）。only を渡せば、その代表の clone の会社だけ。(アカウントの並び, herdr の作業場の並び, 会話の一覧, 会社の並び,
     設定の置き場, 注記)。plugins が真なら、注記に termsettings.setting_notes（使えない版を指す設定など）と limits.expiry_notes
     （Keychain のトークンの期限）も足す（どちらも --tree だけが出す）。herdr を読めなければ term.Error。"""
     notes: list[str] = []
@@ -127,14 +127,14 @@ def survey_companies(config_path: str | None, ports: Ports, only: str | None = N
     notes += unread
     for d in (d for c in companies for d in c["departments"]):
         d["tool_place"] = not d["branch"] and tools.is_place(d["path"])   # 機械のツールを走らせる一時の worktree（--tree が「（ブランチ無し）」と分けて出す）
-    return accounts_, workspaces_, companies, settings, notes
+    return accounts_, workspaces_, sessions_, companies, settings, notes
 
 
 def sync_companies(config_path: str | None, ports: Ports, dry_run: bool = False, only: str | None = None) -> tuple[list[str], int]:
     """--sync の中身。会社の形の役を部署と本社の属性に写し直し（_sync_roles）、付ける物を決めて（sync.plan）herdr に書く（sync.apply）。
     only を渡せば、その代表の clone の会社だけ（会社の形が替わったときのターンの終わりのフック。shape_hook.py）。(出す行の並び, 終了の値)。"""
     try:
-        accounts_, workspaces_, companies, settings, notes = survey_companies(config_path, ports, only)
+        accounts_, workspaces_, _, companies, settings, notes = survey_companies(config_path, ports, only)
     except term.Error as e:
         return [f"止めた: {term.NAME} を読めない（{e}）"], 1
     try:

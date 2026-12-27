@@ -683,6 +683,10 @@ path = "wake_check"
 depends_on = ["deptattrs", "kit", "gitx", "nodes.deliver", "nodes.keys", "nodes.provision", "nodes.wake", "placeattrs", "ports", "wake_compact",
     "wake_handoff", "wake_knot", "wake_spawn", "wake_window", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
+[[modules]]
+path = "shaperole"
+depends_on = ["gitx", "nodes.role", "nodes.tree", "roleload"]
+
 # 段 10
 # 待ち受けの、会話の一時の置き場が大きくなりすぎたら本人に知らせる口（wake_hook が wake.watch の idle に渡す）
 [[modules]]
@@ -697,11 +701,7 @@ depends_on = ["deptattrs", "kit", "gitx", "nodes.deliver", "nodes.provision", "p
 [[modules]]
 path = "landafter"
 depends_on = ["deliver_target", "deptattrs", "ghx", "gitx", "landtidy", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue", "nodes.provision",
-    "nodes.tree", "nodes.wake", "ports", "wakenames"]
-
-[[modules]]
-path = "shaperole"
-depends_on = ["gitx", "nodes.role", "nodes.tree", "roleload"]
+    "nodes.tree", "nodes.wake", "ports", "shaperole", "wakenames"]
 
 [[modules]]
 path = "orders"

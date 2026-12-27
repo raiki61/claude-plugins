@@ -93,18 +93,23 @@ def _boss(report_to: str, book: deliver_target.Book, ports: Ports) -> tuple[dict
             "boss-inbox": deliver.inbox_at(company["root"], ports.git)}, name if book.here and filex.same(company["root"], book.here) else f"{company['name']}/{name}"
 
 
-def _starters(by: Iterable[str], book: deliver_target.Book) -> tuple[set[str], list[str]]:
-    """会社の形の by に書いた名前から (--start で起動してよい会話の名前の集まり, 引けない名前の並び)。書いた名前のほかに、その名前が今指す窓口か
-    部署の名前も入れる（会話の名前が替わっても、前の名前のままの by で止めない）。"""
-    names, lost = set(by), []
+def _refusal(name: str, by: Sequence[str], caller: str, book: deliver_target.Book, common: str | None) -> str | None:
+    """会話 caller が、受け持ち name を --start で起動してよい会話（会社の形の by）でないときの訳。よければ None。by に書いた名前のほかに、
+    その名前が今指す窓口か部署の名前でも通す（会話の名前が替わっても、前の名前のままの by で止めない）。common は打った場所の git の共通の
+    場所で、ほかの会社の会話を指す名前では通さない（打った会話は名前だけで比べるので、別の会社の同じ名前の会話を通してしまう）。"""
+    if caller in by:
+        return None
+    lost = []
     for written in by:
         try:
-            _, dept = deliver_target.find_standing(book, written)
+            company, dept = deliver_target.find_standing(book, written)
         except deliver_target.DeliverError:
             lost.append(written)
             continue
-        names.add(dept["attrs"].name or written)
-    return names, lost
+        if dept["attrs"].name == caller and common and filex.same(company["root"], gitx.root_of(common)):
+            return None
+    return (f"受け持ち「{name}」をコマンドで起動できるのは {'・'.join(by)}（会社の形の by）。打った会話は {caller}"
+            + (f"。by の {'・'.join(lost)} は、今立っている窓口にも部署にも当たらない" if lost else ""))
 
 
 def _the_role(name: str, info: Info) -> Role | None:
@@ -249,11 +254,8 @@ def start_now(a: argparse.Namespace, ports: Ports, cwd: str, task: TaskWay) -> i
         return 2
     caller = _caller(a, ports, cwd, found.sessions)
     by = st["by"] or []
-    starters, lost = _starters(by, _book(company, found, ports)) if by and caller is not None else (set(), [])
-    refused = bool(starters) and caller not in starters
-    if refused:
-        said = (f"受け持ち「{name}」をコマンドで起動できるのは {'・'.join(by)}（会社の形の by）。打った会話は {caller}"
-                + (f"。by の {'・'.join(lost)} は、今立っている窓口にも部署にも当たらない" if lost else ""))
+    said = _refusal(name, by, caller, _book(company, found, ports), ports.git.common_dir(cwd)) if by and caller is not None else None
+    if said:
         if not a.dry_run:
             print("\n".join(notes + [f"止めた: {said}"]))
             return 2
@@ -262,7 +264,7 @@ def start_now(a: argparse.Namespace, ports: Ports, cwd: str, task: TaskWay) -> i
     rc, lines = fire(company, skill, f"コマンド（{caller or '人'}）", found, autoask.AutoAsk(a, ports, task))
     print("\n".join(notes + lines))
     # 本当に打てば by で止まる試し打ちは、先を見立てても 2 を返す（--land --dry-run と同じく、本当に打った時の終了の値を返す）
-    return 2 if refused else rc
+    return 2 if said else rc
 
 
 @contextlib.contextmanager

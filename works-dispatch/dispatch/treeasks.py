@@ -28,6 +28,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Container, Iterable, Sequence
     from companytypes import Company, Department, Shape, Skill, ToolRow
     from gittypes import Git
+    from porttypes import Sessions
     from taskcore.viewtypes import LogRow, RowParty
 
 
@@ -52,9 +53,17 @@ def _annotate_dept(d: Department, inbox: str | None, here: str | None, now: floa
     d["finish_stuck"] = wakestate.finish_stuck(spot.inbox, spot.place, attrs, now) if spot else None
 
 
-def _written_names(company: Company, talks: Container[str | None]) -> dict[str, list[str]]:
+def _talk_names(companies: Sequence[Company], sessions: Sessions) -> set[str]:
+    """部署でも窓口でもない、開いている会話の名前（会話の一覧の名前）の集まり。名付いた部署と窓口の会話は、一覧の名前が前の名前のままでも、
+    --start は属性の名前で見る（roster.place_name）ので入れない。"""
+    seated = {d["attrs"].session for c in companies for d in c["departments"] if d["attrs"].name}
+    return {name for items in sessions.values() for s in items
+            if (name := s.get("name")) and s.get("state") not in (*tree.FALLEN, "done") and s.get("sessionId") not in seated}
+
+
+def _written_names(company: Company, talks: Container[str]) -> dict[str, list[str]]:
     """会社の形に書いた会話の名前 → 書いた所の並び（頭の desk と、受け持ちの起動方法の report_to・by）。by には部署でない会話の名前も
-    書けるので、開いている会話の名前 talks に在る物は入れない。"""
+    書けるので、開いている会話の名前 talks（_talk_names）に在る物は入れない。"""
     written = [(desk, "desk")] if (desk := company.get("desk_of")) else []
     for s in company["skills"]:
         if st := s.get("start"):
@@ -66,11 +75,10 @@ def _written_names(company: Company, talks: Container[str | None]) -> dict[str, 
     return places
 
 
-def _lost_names(company: Company, companies: Sequence[Company], current: deliver_target.Current) -> list[str]:
+def _lost_names(company: Company, companies: Sequence[Company], current: deliver_target.Current, talks: Container[str]) -> list[str]:
     """会社の形に書いた会話の名前のうち、今の窓口にも部署にも当たらない物の注記（名前ごとに 1 行）。引き方は、その名前を使う所
     （--start・会社の名前だけの宛先）と同じ deliver_target.find_standing。"""
     book = deliver_target.Book(companies, company["root"], current)
-    talks = {d.get("name") for c in companies for d in c["departments"]}
     notes = []
     for name, places in _written_names(company, talks).items():
         try:
@@ -81,16 +89,16 @@ def _lost_names(company: Company, companies: Sequence[Company], current: deliver
     return notes
 
 
-def annotate(companies: list[Company], settings: str, g: Git) -> list[Company]:
+def annotate(companies: list[Company], settings: str, g: Git, sessions: Sessions) -> list[Company]:
     """--tree にタスク番号を足す: 会社ごとにツール（役・名前・title・外れの回数）を tools に、部署ごとに順番待ちの件数と置き場を queue・
     queue_dir に、部署の今の形（順番待ちが止まっているか・窓に会話が居ないか・受けたタスクを結果報告していないか。unstick.dept_state の
     (種類, 値)。窓に会話が居ないかは、先に置いた talk_away を見る）を dept_state に、部署の属性に会話の id（company.session）が無いかを
     no_talk_id に、裏の処理を残したターンの終わりから同じタスクのまま
     長く動いていないか（wakestate.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wakestate.finish_stuck）を
     finish_stuck に。
-    会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）と、会社の形に書いた会話の名前のうち引けない物（_lost_names）を health に。
+    会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）と、会社の形に書いた会話の名前のうち引けない物（_lost_names。sessions は会話の一覧）を health に。
     会社の形の役を読んで外した物（roleload.load の problems）を problems に足す。"""
-    current = shaperole.current_role(settings, g)
+    current, talks = shaperole.current_role(settings, g), _talk_names(companies, sessions)
     for c in companies:
         common = g.common_dir(c["root"])
         inbox = deliver.inbox_of(common) if common else None
@@ -105,7 +113,7 @@ def annotate(companies: list[Company], settings: str, g: Git) -> list[Company]:
         now = time.time()
         c["health"] = (health.inbox_notes(inbox, now) + health.due(c["skills"], records, now)
                        + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now) if common else [])
-                       + _lost_names(c, companies, current))
+                       + _lost_names(c, companies, current, talks))
         for d in c["departments"]:
             _annotate_dept(d, inbox, g.git_dir(d["path"]) if inbox else None, now)
     asks_of(companies)

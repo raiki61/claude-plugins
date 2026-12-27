@@ -9,6 +9,7 @@ FakeWorld・FakePorts）で試す。本物の git は、git との境目を確�
 
 import contextlib
 import io
+import json
 import os
 import pathlib
 import subprocess
@@ -23,7 +24,7 @@ import landgate
 import landing
 import landplace
 from config import Repo
-from nodes import land, landrebase
+from nodes import land, landrebase, provision
 
 from . import scratch, write
 from .land_cases import git, commit, World, FakeGh, Ports, FakeWorld, FakePorts, no_fold, LandCase, CI_RULES, CI_FILES, StuckLocalMain
@@ -312,6 +313,23 @@ class FastForwardAfterCi(LandCase):
         self.assertEqual(pathlib.Path(w.source, "a.txt").read_text(encoding="utf-8"), "持ち主の書きかけ\n")   # 書きかけは触らない
         inbox = os.path.join(w.source, ".git", "company", "inbox", "log.jsonl")
         self.assertIn("進められなかった", pathlib.Path(inbox).read_text(encoding="utf-8"))
+
+    def test_the_notice_goes_to_the_current_name_of_the_desk_written_in_the_shape(self):
+        # 会社の形の desk は --ask の宛先と同じ引き方で今の窓口に当て、待ち受けの読む今の名前宛てに置く。引けなければ、知らせたと言わず、
+        # 知らせた印も残さない（次の --land でまた知らせようとする）
+        w = World(self.tmp, CI_FILES)
+        provision.mark(w.dept, w.source, {"name": "相談", "role": "相談", "lifecycle": "persistent", "former-names": '["前の名前"]'}, gitx)
+        log = pathlib.Path(w.source, ".git", "company", "inbox", "log.jsonl")
+        places = [{"path": w.source, "branch": "main", "linked": False}, {"path": w.dept, "branch": "feat/a", "linked": True}]
+        followed = landafter.Followed(w.origin("main"), "dirty")
+        with mock.patch.object(landafter, "_company_roots", lambda: [w.source]), mock.patch.object(landafter.term, "worktrees", lambda root: places):
+            for _ in range(2):
+                self.assertIn("窓口に知らせられなかった", landafter.tell_desk(w.source, {"name": None, "desk": "src/居ない名"}, "main", followed, gitx))
+            self.assertFalse(log.exists())
+            said = landafter.tell_desk(w.source, {"name": None, "desk": "src/前の名前"}, "main", followed, gitx)
+        self.assertIn("窓口 src/相談 にログの知らせで渡した", said)
+        (row,) = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(row["to"], "src/相談")
 
     def test_the_desk_is_told_when_git_fails_to_follow(self):
         # 代表の clone をそろえる git が誤りを返しても、黙らずに窓口に知らせる（今までは「そろえられなかった」を出すだけだった）
