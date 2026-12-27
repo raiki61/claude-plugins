@@ -16,7 +16,7 @@ ENTRY = pathlib.Path(__file__).resolve().parent.parent / "bin" / "rent-or-buy"
 
 @unittest.skipIf(os.name == "nt" or not shutil.which("sh"), "sh で起動する形は Windows の外で確かめる")
 class Launcher(unittest.TestCase):
-    def test_sh_finds_a_versioned_name_when_python3_is_too_old(self):
+    def test_sh_finds_a_versioned_name_when_python3_is_too_old(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             stub = pathlib.Path(d) / "python3"   # 古い Python の振る舞い: 版の確かめに 1 で答える
             stub.write_text('#!/bin/sh\ncase "$2" in *version_info*) exit 1 ;; esac\nexit 0\n', encoding="utf-8")
@@ -26,7 +26,7 @@ class Launcher(unittest.TestCase):
             # sh だけを置いたフォルダを PATH に足す（sh の在るフォルダをそのまま足すと、Ubuntu の CI では /usr/bin の Python が見つかる）
             only_sh = pathlib.Path(d) / "only-sh"
             only_sh.mkdir()
-            (only_sh / "sh").symlink_to(shutil.which("sh"))
+            (only_sh / "sh").symlink_to(shutil.which("sh") or "/bin/sh")
             env = {**os.environ, "PATH": os.pathsep.join([d, str(only_sh)])}
             p = subprocess.run(["sh", str(ENTRY), "prices", "no-such-model"], capture_output=True, text=True, encoding="utf-8",
                                env=env)

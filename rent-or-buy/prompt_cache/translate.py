@@ -25,10 +25,15 @@ _CONSULT_KEYS = ("consult_cost", "consult_output_tokens", "consult_miss")
 # 記録だけに残す鍵（呼ぶ側が判断の結果を後で結ぶ字。判断には使わない。rent-or-buy outcome がこの字で結果の行を足す）
 _KEY = ("key",)
 
-# 場面の事実（標準入力の JSON と、記録から埋めた値）のうち、名指して読む物。どちらの場面にも要る物は _check が在ることを確かめ、
+# 場面の事実（標準入力の JSON と、記録から埋めた値）が持てる鍵。どの鍵が要り、どの鍵を受けるかは場面ごとに _check が確かめ、
 # 値の型は使う所で確かめる
-Facts = TypedDict("Facts", {"model": object, "lifetime": object, "spent": object, "certain": object, "warm": object,
-                            "last_request_at": object, "turn_end_at": object, "key": object}, total=False)
+Facts = TypedDict("Facts", {"model": object, "lifetime": object, "context_tokens": object, "spent": object, "certain": object, "warm": object,
+                            "last_request_at": object, "turn_end_at": object, "key": object,
+                            "hazard": object, "miss": object, "policy": object,
+                            "write_tokens": object, "output_tokens": object, "margin_s": object,
+                            "after_write_tokens": object, "after_read_tokens": object, "summary_tokens": object,
+                            "consult_cost": object, "consult_output_tokens": object, "consult_miss": object,
+                            "forced": object, "ask": object, "deferred": object, "defer_limit": object, "answer": object}, total=False)
 
 
 class FactsError(ValueError):

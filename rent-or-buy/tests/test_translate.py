@@ -3,6 +3,8 @@
 記録は手で作った見本で、実際の会話の記録の中身は写していない。行の形（type・subtype・compactMetadata・
 message.usage など）は Claude Code 2.1.310 の記録で確かめた。
 """
+
+from __future__ import annotations
 import calendar
 import datetime
 import time
@@ -13,22 +15,26 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import typing
 import unittest
 
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN))
 from prompt_cache import prices, transcript, translate  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
 
-def usage(read, write=0, inp=2):
+
+def usage(read: int, write: int = 0, inp: int = 2) -> dict[str, int]:
     return {"input_tokens": inp, "cache_read_input_tokens": read, "cache_creation_input_tokens": write, "output_tokens": 9}
 
 
-def line(**kw):
+def line(**kw: object) -> str:
     return json.dumps(kw)
 
 
-def sample(tmp):
+def sample(tmp: str) -> pathlib.Path:
     rows = [
         line(type="api-request", timestamp="2026-10-24T04:00:00.000Z", querySource="repl_main_thread"),
         line(type="assistant", message={"id": "m1", "model": "claude-opus-5-5", "usage": usage(90000)}),
@@ -45,8 +51,15 @@ def sample(tmp):
     return path
 
 
+def num(out: Mapping[str, object], key: str) -> float:
+    """判断の出力 out の数のフィールド。"""
+    value = out[key]
+    assert isinstance(value, (int, float)), (key, value)
+    return value
+
+
 class TranslateTest(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         # 手元の上書き（値段のファイル・モデル名の対応表）が試験に入らないよう、継がない
         inherited = {k: v for k, v in os.environ.items() if k not in ("RENT_OR_BUY_PRICES", "RENT_OR_BUY_MODEL_ALIASES")}
@@ -54,7 +67,7 @@ class TranslateTest(unittest.TestCase):
                     "RENT_OR_BUY_RECORD": "off"}
         self.addCleanup(self.tmp.cleanup)
 
-    def test_transcript_facts(self):
+    def test_transcript_facts(self) -> None:
         tr = transcript.read(sample(self.tmp.name))
         self.assertEqual((tr["model"], tr["context_tokens"]), ("claude-opus-5-5", 31002))
         # compact の後の最初の応答（m2 の最後の行）の書き込み（キャッシュに無い入力 2 を含む）と読み。postTokens は使わない
@@ -68,7 +81,7 @@ class TranslateTest(unittest.TestCase):
         with self.assertRaises(transcript.TranscriptError):
             transcript.read(empty)
 
-    def test_transcript_with_truncated_multibyte_char_at_end_still_reads(self):
+    def test_transcript_with_truncated_multibyte_char_at_end_still_reads(self) -> None:
         # 書き込み中の記録は、最後の行で多バイトの字が途中で切れていることがある。その行だけ飛ばし、ほかの行は読む
         good = line(type="assistant", message={"id": "m1", "model": "claude-opus-5-5", "usage": usage(1000)})
         path = pathlib.Path(self.tmp.name) / "cut.jsonl"
@@ -76,7 +89,7 @@ class TranslateTest(unittest.TestCase):
         tr = transcript.read(path)
         self.assertEqual((tr["model"], tr["context_tokens"], tr["skipped_lines"]), ("claude-opus-5-5", 1002, 1))
 
-    def test_transcript_line_with_unicode_line_separator_is_read_whole(self):
+    def test_transcript_line_with_unicode_line_separator_is_read_whole(self) -> None:
         # JSON の文字列の値の中の U+2028・U+2029・U+0085 で、行を割らない（割るのは \n と \r だけ）
         rows = [json.dumps({"type": "api-request", "timestamp": "2026-10-24T04:00:00.000Z",
                             "querySource": "repl_main_thread", "note": "a b c\u0085d"}, ensure_ascii=False),
@@ -86,7 +99,7 @@ class TranslateTest(unittest.TestCase):
         tr = transcript.read(path)
         self.assertEqual((tr["skipped_lines"], tr["last_request_at"]), (0, "2026-10-24T04:00:00.000Z"))
 
-    def test_keepalive_numbers(self):
+    def test_keepalive_numbers(self) -> None:
         # 単価は snapshot.json（prices.lookup）、keepalive 1 本の量と送る間合いは prices.toml（prices.defaults）から引く
         d = prices.defaults()["keepalive"]
         opus = prices.lookup("claude-opus-5-5", env=self.env)
@@ -95,20 +108,22 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual(len({opus.rate("read", n), opus.rate("write_5m", n), opus.rate("write_1h", n)}), 3)
         out = translate.keepalive({"model": "claude-opus-5-5", "lifetime": 300, "context_tokens": n, "spent": 0,
                                    "certain": True, "last_request_at": "2026-10-24T04:48:48.895Z"}, env=self.env)
-        self.assertAlmostEqual(out["rent"], opus.rate("read", n) * n + opus.rate("write_5m", n) * d["write_tokens"]
+        self.assertAlmostEqual(num(out, "rent"), opus.rate("read", n) * n + opus.rate("write_5m", n) * d["write_tokens"]
                                + opus.rate("output", n) * d["output_tokens"])
-        self.assertAlmostEqual(out["buy"], (opus.rate("write_5m", n) - opus.rate("read", n)) * n)
+        self.assertAlmostEqual(num(out, "buy"), (opus.rate("write_5m", n) - opus.rate("read", n)) * n)
         next_at = (datetime.datetime(2026, 10, 24, 4, 48, 48, tzinfo=datetime.timezone.utc)
                    + datetime.timedelta(seconds=300 - d["margin_s"])).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self.assertEqual((out["action"], out["next_at"], out["prices"]["source"]), ("rent", next_at, "snapshot"))
+        self.assertEqual((out["action"], out["next_at"], out["prices"]), ("rent", next_at, opus.info()))
+        self.assertEqual(opus.info()["source"], "snapshot")
         self.assertFalse(out["consult"])
         self.assertEqual(out["reason"], "within_buy_cost")
         self.assertNotIn("guide", out)
 
-    def test_bad_facts(self):
-        ok = {"model": "claude-opus-5-5", "lifetime": 300, "context_tokens": 1000, "spent": 0, "certain": True}
-        for bad in ({"model": 5}, {"last_request_at": "2026-10-24T04:48:48"},  # 時差が無い
-                    {"context_tokens": float("nan")}, {"context_tokens": float("inf")}, {"turn_end_at": "2026-10-24T04:48:48"}):
+    def test_bad_facts(self) -> None:
+        ok: translate.Facts = {"model": "claude-opus-5-5", "lifetime": 300, "context_tokens": 1000, "spent": 0, "certain": True}
+        broken: tuple[translate.Facts, ...] = ({"model": 5}, {"last_request_at": "2026-10-24T04:48:48"},  # 時差が無い
+                                               {"context_tokens": float("nan")}, {"context_tokens": float("inf")}, {"turn_end_at": "2026-10-24T04:48:48"})
+        for bad in broken:
             with self.assertRaises(translate.FactsError, msg=bad):
                 translate.keepalive({**ok, **bad}, env=self.env)
         with self.assertRaises(translate.FactsError):
@@ -116,58 +131,58 @@ class TranslateTest(unittest.TestCase):
         out = translate.keepalive({**ok, "turn_end_at": "2026-10-24T13:00:00+09:00"}, env=self.env)
         self.assertEqual(out["turn_end_at"], "2026-10-24T04:00:00Z")
 
-    def test_compact_tiers_use_after_for_write_and_n_for_output(self):
+    def test_compact_tiers_use_after_for_write_and_n_for_output(self) -> None:
         haiku = prices.lookup("claude-haiku-5-5", env=self.env)
         out = translate.compact({"model": "claude-haiku-5-5", "lifetime": 300, "context_tokens": 150000, "spent": 0,
                                  "after_write_tokens": 20000, "after_read_tokens": 5000, "summary_tokens": 1000}, env=self.env)
         fixed = (20000 * haiku.rate("write_5m", 25000) + 5000 * haiku.rate("read", 25000)
                  + 1000 * haiku.rate("output", 150000))
-        self.assertAlmostEqual(out["compact_cost"], fixed)
-        self.assertAlmostEqual(out["rent"], 125000 * haiku.rate("read", 150000))
-        self.assertAlmostEqual(out["buy"], fixed + out["rent"])
+        self.assertAlmostEqual(num(out, "compact_cost"), fixed)
+        self.assertAlmostEqual(num(out, "rent"), 125000 * haiku.rate("read", 150000))
+        self.assertAlmostEqual(num(out, "buy"), fixed + num(out, "rent"))
         self.assertNotEqual(haiku.rate("output", 150000), haiku.rate("output", 20000))
         # compact の後が 10 万を超えれば、書き込みと読みは上の段（文脈 99,000 なら出力は下の段）
         big = translate.compact({"model": "claude-haiku-5-5", "lifetime": 300, "context_tokens": 99000, "spent": 0,
                                  "after_write_tokens": 90000, "after_read_tokens": 20000, "summary_tokens": 1000}, env=self.env)
-        self.assertAlmostEqual(big["compact_cost"], 90000 * haiku.rate("write_5m", 110000) + 20000 * haiku.rate("read", 110000)
+        self.assertAlmostEqual(num(big, "compact_cost"), 90000 * haiku.rate("write_5m", 110000) + 20000 * haiku.rate("read", 110000)
                                + 1000 * haiku.rate("output", 99000))
         self.assertNotEqual(haiku.rate("read", 110000), haiku.rate("read", 99000))
-        self.assertEqual(big["rent"], 0)
+        self.assertEqual(num(big, "rent"), 0)
 
-    def test_compact_buys_when_spent_reaches_fixed_cost_and_consult_cost(self):
+    def test_compact_buys_when_spent_reaches_fixed_cost_and_consult_cost(self) -> None:
         # 規則は spent ≥ F' + consult_cost（要約の要求が今の文脈を読むので、この 1 本の rent は浮かない）
-        base = {"model": "claude-opus-5-5", "lifetime": 3600, "context_tokens": 130000, "consult_cost": 0.01}
-        f = translate.compact({**base, "spent": 0}, env=self.env)["compact_cost"]
+        base: translate.Facts = {"model": "claude-opus-5-5", "lifetime": 3600, "context_tokens": 130000, "consult_cost": 0.01}
+        f = num(translate.compact({**base, "spent": 0}, env=self.env), "compact_cost")
         below = translate.compact({**base, "spent": f + 0.01 - 1e-6}, env=self.env)
         at = translate.compact({**base, "spent": f + 0.01}, env=self.env)
         self.assertEqual((below["action"], at["action"]), ("rent", "buy"))
 
-    def test_compact_prices_consult_output_tokens_at_the_output_rate(self):
+    def test_compact_prices_consult_output_tokens_at_the_output_rate(self) -> None:
         # 単価を呼ぶ側に写させないため、問いで増える出力のトークンと焦点が返らない割合で受け、部品が額にする（計画の 6 の足す 4）
         opus = prices.lookup("claude-opus-5-5", env=self.env)
-        base = {"model": "claude-opus-5-5", "lifetime": 3600, "context_tokens": 130000, "spent": 0}
+        base: translate.Facts = {"model": "claude-opus-5-5", "lifetime": 3600, "context_tokens": 130000, "spent": 0}
         plain = translate.compact(base, env=self.env)
         out = translate.compact({**base, "consult_output_tokens": 295, "consult_miss": 0.5, "consult_cost": 0.01}, env=self.env)
         q = 0.01 + 295 * opus.rate("output", 130000) / 0.5
-        self.assertAlmostEqual(out["consult_cost"], q)
-        self.assertAlmostEqual(out["buy"] - plain["buy"], q)
+        self.assertAlmostEqual(num(out, "consult_cost"), q)
+        self.assertAlmostEqual(num(out, "buy") - num(plain, "buy"), q)
         self.assertEqual((plain["consult_cost"], plain["spent"], plain["context_tokens"]), (0, 0, 130000))
         for bad in (1, 1.5, -0.1, True):
             with self.assertRaises(translate.FactsError):
                 translate.compact({**base, "consult_output_tokens": 295, "consult_miss": bad}, env=self.env)
 
-    def test_compact_defaults_come_from_prices_toml(self):
+    def test_compact_defaults_come_from_prices_toml(self) -> None:
         d = prices.defaults()["compact"]
         opus = prices.lookup("claude-opus-5-5", env=self.env)
         out = translate.compact({"model": "claude-opus-5-5", "lifetime": 3600, "context_tokens": 130000, "spent": 0},
                                 env=self.env)
         after = d["after_write_tokens"] + d["after_read_tokens"]
         self.assertEqual(translate.after_tokens({}), after)
-        self.assertAlmostEqual(out["compact_cost"], d["after_write_tokens"] * opus.rate("write_1h", after)
+        self.assertAlmostEqual(num(out, "compact_cost"), d["after_write_tokens"] * opus.rate("write_1h", after)
                                + d["after_read_tokens"] * opus.rate("read", after)
                                + d["summary_tokens"] * opus.rate("output", 130000))
 
-    def test_tier_fields_are_validated(self):
+    def test_tier_fields_are_validated(self) -> None:
         base = {"input_cost_per_token": 2e-6, "cache_creation_input_token_cost": 3e-6,
                 "cache_creation_input_token_cost_above_1hr": 4e-6, "cache_read_input_token_cost": 1e-7,
                 "output_cost_per_token": 1e-5}
@@ -177,11 +192,13 @@ class TranslateTest(unittest.TestCase):
         cleaned = prices.pick({"claude-x-1": entry})["claude-x-1"]
         self.assertEqual(sorted(k for k in cleaned if k.endswith("_above_100k_tokens")), ["cache_read_input_token_cost_above_100k_tokens"])
 
-    def test_latest_is_skipped_when_stale(self):
+    def test_latest_is_skipped_when_stale(self) -> None:
         # 日付は同梱の写しの取得日から数える（写しは値段の直しのたびに新しい日付で取り直すので、決め打ちの日付は写しより古くなって落ちる）
         d = pathlib.Path(self.tmp.name)
         taken = datetime.date.fromisoformat(json.loads((PLUGIN / "prompt_cache" / "snapshot.json").read_text(encoding="utf-8"))["fetched"])
-        after = lambda days: calendar.timegm((taken + datetime.timedelta(days=days)).timetuple())
+
+        def after(days: int) -> int:
+            return calendar.timegm((taken + datetime.timedelta(days=days)).timetuple())
         fresh = {"fetched": taken.isoformat(), "commit": "x", "models": {"claude-opus-5-5": {
             "input_cost_per_token": 4e-6, "cache_creation_input_token_cost": 5e-6, "cache_creation_input_token_cost_above_1hr": 8e-6,
             "cache_read_input_token_cost": 1e-7, "output_cost_per_token": 2e-5}}}
@@ -194,7 +211,7 @@ class TranslateTest(unittest.TestCase):
             got = prices.lookup("claude-opus-5-5", env=self.env, now=after(days))
             self.assertEqual((got.source, got.info()["latest_skipped"]), ("snapshot", "stale"))
 
-    def test_refresh_latest_survives_any_failure(self):
+    def test_refresh_latest_survives_any_failure(self) -> None:
         for bad in (ValueError("x"), RuntimeError("y"), ["not", "a", "dict"]):
             with mock.patch.object(prices, "_http_json", side_effect=bad if isinstance(bad, Exception) else None,
                                    return_value=None if isinstance(bad, Exception) else bad):
@@ -202,11 +219,11 @@ class TranslateTest(unittest.TestCase):
                 prices.refresh_latest(env, now=time.time())
                 self.assertFalse((pathlib.Path(env["RENT_OR_BUY_CACHE_DIR"]) / "latest.json").exists())
 
-    def test_fetch_snapshot_takes_prices_at_the_fetched_commit(self):
+    def test_fetch_snapshot_takes_prices_at_the_fetched_commit(self) -> None:
         # main の URL は CDN の写しが数分遅れうるので、値段表は取った commit の URL から取る（記録の source は変えない）
-        urls = []
+        urls: list[str] = []
 
-        def fake(url, deadline):
+        def fake(url: str, deadline: float) -> dict[str, str]:
             urls.append(url)
             return {"sha": "abc123"} if url == prices.COMMIT_URL else {}
         with mock.patch.object(prices, "_http_json", side_effect=fake):
@@ -214,17 +231,17 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual((urls[0], snap["commit"], snap["source"]), (prices.COMMIT_URL, "abc123", prices.LITELLM_URL))
         self.assertIn("/abc123/", urls[1])
 
-    def test_compact_numbers_and_haiku_tier(self):
+    def test_compact_numbers_and_haiku_tier(self) -> None:
         # 単価は snapshot.json（prices.lookup）、compact の後の量と要約の量は prices.toml（prices.defaults）から引く
         d = prices.defaults()["compact"]
         opus = prices.lookup("claude-opus-5-5", env=self.env)
         n, after = 150000, d["after_write_tokens"] + d["after_read_tokens"]
         self.assertNotEqual(opus.rate("write_5m", after), opus.rate("write_1h", after))   # 寿命 300 秒は 5 分の書き込みの単価
         out = translate.compact({"model": "claude-opus-5-5", "lifetime": 300, "context_tokens": n, "spent": 0}, env=self.env)
-        self.assertAlmostEqual(out["rent"], (n - after) * opus.rate("read", n))
-        self.assertAlmostEqual(out["buy"], d["after_write_tokens"] * opus.rate("write_5m", after)
+        self.assertAlmostEqual(num(out, "rent"), (n - after) * opus.rate("read", n))
+        self.assertAlmostEqual(num(out, "buy"), d["after_write_tokens"] * opus.rate("write_5m", after)
                                + d["after_read_tokens"] * opus.rate("read", after)
-                               + d["summary_tokens"] * opus.rate("output", n) + out["rent"])
+                               + d["summary_tokens"] * opus.rate("output", n) + num(out, "rent"))
         # Haiku は送る文が 10 万（prices.TIER_LIMIT）を超えると上の段の単価になる。境目ちょうどは下の段
         haiku = prices.lookup("claude-haiku-5-5", env=self.env)
         self.assertEqual(prices.TIER_LIMIT, 100000)
@@ -232,7 +249,7 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual(haiku.rate("read", 100000), haiku.rate("read", 0))
         self.assertEqual(haiku.rate("read", 100001), haiku.rate("read", 150000))
 
-    def test_cli_smoke(self):
+    def test_cli_smoke(self) -> None:
         path = sample(self.tmp.name)
         for cmd, stdin in (("keepalive", {"lifetime": 300, "spent": 0, "certain": True}), ("compact", {"lifetime": 300})):
             r = subprocess.run([sys.executable, str(PLUGIN / "bin" / "rent-or-buy"), cmd, "--transcript", str(path)],
@@ -245,7 +262,7 @@ class TranslateTest(unittest.TestCase):
                            capture_output=True, text=True, encoding="utf-8", env=self.env)
         self.assertEqual((r.returncode, json.loads(r.stdout)["error"]), (3, "unknown_model"))
 
-    def test_version_without_a_number_is_the_cache_folder_name(self):
+    def test_version_without_a_number_is_the_cache_folder_name(self) -> None:
         # plugin.json に version が無いとき、版は置き場のフォルダの名前（Claude Code が commit の SHA の頭 12 字を使う）。置き場の外は "?"
         cache = pathlib.Path(self.tmp.name) / "cache" / "raiki61" / "rent-or-buy" / "0123456789ab"
         (cache / ".claude-plugin").mkdir(parents=True)
@@ -258,11 +275,11 @@ class TranslateTest(unittest.TestCase):
         (clone / ".claude-plugin" / "plugin.json").write_text('{"name": "rent-or-buy", "version": "1.2.3"}', encoding="utf-8")
         self.assertEqual(translate.version(clone), "1.2.3")
 
-    def run_cli(self, *args, stdin="{}", **env):
+    def run_cli(self, *args: str, stdin: str = "{}", **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([sys.executable, str(PLUGIN / "bin" / "rent-or-buy"), *args], input=stdin,
                               capture_output=True, text=True, encoding="utf-8", env={**self.env, **env})
 
-    def test_failures_are_recorded_with_input(self):
+    def test_failures_are_recorded_with_input(self) -> None:
         log = pathlib.Path(self.tmp.name) / "log.jsonl"
         stdin = json.dumps({"model": "no-such-model", "lifetime": 300, "context_tokens": 1, "spent": 0, "certain": True})
         r = self.run_cli("keepalive", stdin=stdin, RENT_OR_BUY_RECORD=str(log))
@@ -276,7 +293,7 @@ class TranslateTest(unittest.TestCase):
         r = self.run_cli("decide", stdin=json.dumps({"rent": 1, "buy": 1, "spent": 0, "certain": True, "prices": {}}))
         self.assertEqual(r.returncode, 2)  # decide は prices を受けない
 
-    def test_transcript_without_needed_facts_exits_4(self):
+    def test_transcript_without_needed_facts_exits_4(self) -> None:
         path = pathlib.Path(self.tmp.name) / "only-boundary.jsonl"
         path.write_text(line(type="system", subtype="compact_boundary",
                              compactMetadata={"preTokens": 9, "postTokens": 5}) + "\n", encoding="utf-8")
@@ -287,19 +304,19 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)  # 標準入力で足りれば通る
 
 
-    def test_spent_from_transcript_uses_the_first_request_after_compact(self):
+    def test_spent_from_transcript_uses_the_first_request_after_compact(self) -> None:
         r = self.run_cli("compact", "--transcript", str(sample(self.tmp.name)), stdin=json.dumps({"lifetime": 300}))
         out = json.loads(r.stdout)
         read = prices.lookup("claude-opus-5-5", env=self.env).rate("read", 31002)
         # compact の後の文脈は m2 の書き込み 5002 + 読み 15000
-        self.assertAlmostEqual(out["rent"], (31002 - 20002) * read)
+        self.assertAlmostEqual(num(out, "rent"), (31002 - 20002) * read)
         r = self.run_cli("compact", "--transcript", str(sample(self.tmp.name)),
                          stdin=json.dumps({"lifetime": 300, "after_read_tokens": 25000}))
         out = json.loads(r.stdout)  # 標準入力の値が勝ち、spent もその値で数える（m2 の 20002 は 30002 を下回り、m3 だけが 1000 余分）
-        self.assertAlmostEqual(out["rent"], 1000 * read)
-        self.assertAlmostEqual(out["compact_cost"] + out["rent"], out["buy"])
+        self.assertAlmostEqual(num(out, "rent"), 1000 * read)
+        self.assertAlmostEqual(num(out, "compact_cost") + num(out, "rent"), num(out, "buy"))
 
-    def test_after_tokens_from_stdin_is_checked(self):
+    def test_after_tokens_from_stdin_is_checked(self) -> None:
         path = sample(self.tmp.name)
         for key in ("after_write_tokens", "after_read_tokens"):
             for bad in (None, "5", -1, True):
@@ -308,7 +325,7 @@ class TranslateTest(unittest.TestCase):
         r = self.run_cli("compact", "--transcript", str(path), stdin=json.dumps({"lifetime": 300, "post_tokens": 5}))
         self.assertEqual(r.returncode, 2)  # 前の版の post_tokens は知らない鍵
 
-    def test_override_is_validated_and_tiers_follow_base(self):
+    def test_override_is_validated_and_tiers_follow_base(self) -> None:
         for bad in ({"input_cost_per_token_above_100k_tokens": "x"}, {"output_cost_per_token_above_100k_tokens": float("inf")},
                     {"input_cost_per_token_above_100k_tokens": -1}):
             with self.assertRaises(prices.PricesError, msg=bad) as cm:
@@ -322,12 +339,12 @@ class TranslateTest(unittest.TestCase):
         got = prices.lookup("claude-haiku-5-5", {"claude-haiku-5-5": raised}, env=self.env)
         self.assertNotIn("input_cost_per_token_above_100k_tokens", got.entry)
 
-    def test_latest_with_non_object_top_level_is_unusable(self):
+    def test_latest_with_non_object_top_level_is_unusable(self) -> None:
         (pathlib.Path(self.tmp.name) / "latest.json").write_text("[1, 2]", encoding="utf-8")
         got = prices.lookup("claude-opus-5-5", env=self.env)
         self.assertEqual(got.source, "snapshot")
 
-    def test_key_is_kept_in_the_record_and_checked(self):
+    def test_key_is_kept_in_the_record_and_checked(self) -> None:
         log = pathlib.Path(self.tmp.name) / "log.jsonl"
         facts = {"model": "claude-opus-5-5", "lifetime": 300, "context_tokens": 1000, "spent": 0}
         for cmd, extra in (("keepalive", {"certain": True}), ("compact", {})):
@@ -338,7 +355,7 @@ class TranslateTest(unittest.TestCase):
                 with self.assertRaises(translate.FactsError):
                     getattr(translate, cmd)({**facts, **extra, "key": bad}, env=self.env)
 
-    def test_outcome_adds_each_key_once_and_checks_all_first(self):
+    def test_outcome_adds_each_key_once_and_checks_all_first(self) -> None:
         log = pathlib.Path(self.tmp.name) / "log.jsonl"
         r = self.run_cli("outcome", stdin=json.dumps({"outcomes": [{"key": "a", "paid": 0.1, "alternative": None},
                                                                    {"key": "b", "paid": 0, "detail": {"x": 1}}]}),
@@ -356,7 +373,7 @@ class TranslateTest(unittest.TestCase):
         r = self.run_cli("outcome", stdin=json.dumps({"key": "a", "paid": 1}))
         self.assertEqual((r.returncode, json.loads(r.stdout)["error"]), (2, "record_off"))
 
-    def test_records_reads_the_rotated_file_first_and_filters_by_time(self):
+    def test_records_reads_the_rotated_file_first_and_filters_by_time(self) -> None:
         log = pathlib.Path(self.tmp.name) / "log.jsonl"
         old = pathlib.Path(self.tmp.name) / "log.1.jsonl"
         old.write_text(line(scene="keepalive", ts="2026-10-01T00:00:00Z") + "\n{壊れた行\n", encoding="utf-8")
@@ -369,7 +386,7 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual([json.loads(x)["scene"] for x in r.stdout.splitlines()], ["compact"])
         self.assertEqual(self.run_cli("records").stdout, "")  # 記録を止めていれば何も出さない
 
-    def test_records_compares_since_and_until_as_instants_and_refuses_unreadable_ones(self):
+    def test_records_compares_since_and_until_as_instants_and_refuses_unreadable_ones(self) -> None:
         # 字の並びで比べると、+09:00 の書き方や秒の無い書き方で前後を取り違える。日時として読んで比べる
         log = pathlib.Path(self.tmp.name) / "log.jsonl"
         log.write_text("".join(line(scene=s, ts=t) + "\n" for s, t in (("a", "2026-10-01T23:59:59Z"),
@@ -385,7 +402,7 @@ class TranslateTest(unittest.TestCase):
                 r = self.run_cli("records", *bad, RENT_OR_BUY_RECORD=env)
                 self.assertEqual((r.returncode, json.loads(r.stdout)["error"]), (2, "invalid_input"), (bad, env))
 
-    def test_records_skips_a_line_cut_in_a_multibyte_char(self):
+    def test_records_skips_a_line_cut_in_a_multibyte_char(self) -> None:
         # 書きかけで切れた行（多バイト字の途中）は UTF-8 として読めない。その行だけ飛ばして残りを返す
         log = pathlib.Path(self.tmp.name) / "log.jsonl"
         log.write_bytes('{"scene":"判'.encode("utf-8")[:-1] + b"\n"
@@ -394,7 +411,7 @@ class TranslateTest(unittest.TestCase):
         self.assertEqual((r.returncode, [json.loads(x)["ts"] for x in r.stdout.splitlines()]),
                          (0, ["2026-10-02T00:00:00Z"]), r.stdout + r.stderr)
 
-    def test_snapshot_write_failure_exits_1(self):
+    def test_snapshot_write_failure_exits_1(self) -> None:
         # 書き込みを失敗させるため、取得を差し替えた台本を同じ口から呼ぶ（ネットワークには出ない）
         code = ("import runpy, sys, json\nfrom unittest import mock\nfrom prompt_cache import prices\n"
                 "snap = {'models': {}, 'commit': 'c', 'fetched': 'd'}\n"

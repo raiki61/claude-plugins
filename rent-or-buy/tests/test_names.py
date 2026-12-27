@@ -12,7 +12,7 @@ KNOWN = set(json.loads((PLUGIN / "prompt_cache" / "snapshot.json").read_text(enc
 
 
 class NamesTest(unittest.TestCase):
-    def test_real_names(self):
+    def test_real_names(self) -> None:
         # 2026-10-24 に確かめた実物: 会話の記録の名前と、LiteLLM の値段表のクラウド経由の項目名
         for raw, want in [("claude-opus-5-5", "claude-opus-5-5"),
                           ("us.anthropic.claude-opus-5-5", "claude-opus-5-5"),
@@ -22,7 +22,7 @@ class NamesTest(unittest.TestCase):
             self.assertEqual(names.normalize(raw), want)
             self.assertEqual(names.resolve(raw, KNOWN), want)
 
-    def test_unverified_names(self):
+    def test_unverified_names(self) -> None:
         # 揃え方の規則の試し。これらの名前が実際に記録に出るかは確かめていない（見本が集まったら実物に替える）
         for raw, want in [("claude-opus-5-5[1m]", "claude-opus-5-5"),
                           ("claude-opus-5-5@20261001", "claude-opus-5-5"),
@@ -31,7 +31,7 @@ class NamesTest(unittest.TestCase):
                           ("anthropic.claude-opus-5-5-20261001-v1:0", "claude-opus-5-5")]:
             self.assertEqual(names.normalize(raw), want)
 
-    def test_no_fuzzy_match_and_aliases(self):
+    def test_no_fuzzy_match_and_aliases(self) -> None:
         self.assertIsNone(names.resolve("claude-opus-9", KNOWN))
         self.assertIsNone(names.resolve("opus", KNOWN))  # 名前を含む項目を拾わない
         self.assertEqual(names.resolve("proxy-big", KNOWN, {"proxy-big": "claude-opus-5-5"}), "claude-opus-5-5")
@@ -41,7 +41,7 @@ class NamesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             names.parse_aliases("no-equals")
 
-    def test_snapshot_is_valid(self):
+    def test_snapshot_is_valid(self) -> None:
         snap = json.loads((PLUGIN / "prompt_cache" / "snapshot.json").read_text(encoding="utf-8"))
         self.assertTrue(snap["commit"] and snap["fetched"] and snap["source"].startswith("https://"))
         self.assertTrue(all(k.startswith("claude-") and "/" not in k and prices.usable(v) for k, v in snap["models"].items()))

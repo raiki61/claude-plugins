@@ -14,13 +14,13 @@ ENTRY = pathlib.Path(__file__).resolve().parent.parent / "bin" / "tiers"
 
 
 class Launcher(unittest.TestCase):
-    def test_python_reads_the_entry_as_a_script(self):
+    def test_python_reads_the_entry_as_a_script(self) -> None:
         p = subprocess.run([sys.executable, str(ENTRY), "--tier", "0", "--json"], capture_output=True, text=True,
                            encoding="utf-8")
         self.assertEqual(json.loads(p.stdout)["schema"], 1, p.stderr)
 
     @unittest.skipIf(os.name == "nt" or not shutil.which("sh"), "sh で起動する形は Windows の外で確かめる")
-    def test_sh_skips_a_python_that_does_not_run_and_uses_the_next(self):
+    def test_sh_skips_a_python_that_does_not_run_and_uses_the_next(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             stub = pathlib.Path(d) / "python3"   # Store へ誘う代わりの物の振る舞い: 案内を出して終わる
             stub.write_text("#!/bin/sh\necho 'Python was not found; run without arguments to install from the Microsoft Store'\n"
@@ -31,7 +31,7 @@ class Launcher(unittest.TestCase):
             # 見つかり、Python が見つからない形を作れなかった）
             only_sh = pathlib.Path(d) / "only-sh"
             only_sh.mkdir()
-            (only_sh / "sh").symlink_to(shutil.which("sh"))
+            (only_sh / "sh").symlink_to(shutil.which("sh") or "/bin/sh")
             env = {**os.environ, "PATH": os.pathsep.join([d, str(only_sh)])}
             p = subprocess.run(["sh", str(ENTRY), "--tier", "0", "--json"], capture_output=True, text=True, encoding="utf-8", env=env)
             self.assertEqual(json.loads(p.stdout)["schema"], 1, p.stderr)
@@ -41,7 +41,7 @@ class Launcher(unittest.TestCase):
             self.assertIn("アプリ実行エイリアス", p.stderr)
 
     @unittest.skipIf(os.name == "nt" or not shutil.which("sh"), "sh で起動する形は Windows の外で確かめる")
-    def test_sh_skips_a_python_older_than_the_floor(self):
+    def test_sh_skips_a_python_older_than_the_floor(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             # 古い Python の振る舞い: 版の確かめ（version_info を比べる -c）には 1 で答え、ほかの -c は通り、台本は読めずに落ちる
             stub = pathlib.Path(d) / "python3"
@@ -51,7 +51,7 @@ class Launcher(unittest.TestCase):
             (pathlib.Path(d) / "python").symlink_to(sys.executable)
             only_sh = pathlib.Path(d) / "only-sh"
             only_sh.mkdir()
-            (only_sh / "sh").symlink_to(shutil.which("sh"))
+            (only_sh / "sh").symlink_to(shutil.which("sh") or "/bin/sh")
             env = {**os.environ, "PATH": os.pathsep.join([d, str(only_sh)])}
             for name in ("tiers", "tiers-settings", "tiers-statusline"):
                 with self.subTest(name):
@@ -61,7 +61,7 @@ class Launcher(unittest.TestCase):
                     self.assertNotIn("SyntaxError", p.stderr)
 
     @unittest.skipIf(os.name == "nt" or not shutil.which("sh"), "sh で起動する形は Windows の外で確かめる")
-    def test_sh_finds_a_versioned_name_when_python3_is_too_old(self):
+    def test_sh_finds_a_versioned_name_when_python3_is_too_old(self) -> None:
         # uv で入れた Python は python3.14 のような版の付いた名前でだけ PATH に在り、PATH の python3 は macOS 付属の 3.9 のことがある
         # （docs/standards/cross-os.md の決まり 1）
         with tempfile.TemporaryDirectory() as d:
@@ -72,7 +72,7 @@ class Launcher(unittest.TestCase):
             named.symlink_to(sys.executable)
             only_sh = pathlib.Path(d) / "only-sh"
             only_sh.mkdir()
-            (only_sh / "sh").symlink_to(shutil.which("sh"))
+            (only_sh / "sh").symlink_to(shutil.which("sh") or "/bin/sh")
             env = {**os.environ, "PATH": os.pathsep.join([d, str(only_sh)])}
             for name in ("tiers", "tiers-settings", "tiers-statusline"):
                 with self.subTest(name):

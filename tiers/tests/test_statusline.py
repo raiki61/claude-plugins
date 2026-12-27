@@ -1,5 +1,7 @@
 """tiers_statusline と、tiers_check の statusline の点検の試験。herdr は起動せず、一時のフォルダを HOME と設定のフォルダにする。"""
 
+from __future__ import annotations
+
 import hashlib
 import io
 import json
@@ -11,7 +13,9 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import typing
 import unittest
+import unittest.mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lib"))
@@ -20,46 +24,65 @@ import tiers_check  # noqa: E402
 import tiers_statusline as sl  # noqa: E402
 from test_tiers_check import FakeProbe  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from typing import Any
+    from tiers_check import Item
+
 BASE = 'id = "claude"\nversion = "2026.10.11.1"\n\n[[rules]]\nid = "x"\nstate = "idle"\n'
 
 
+def tool(cmd: str) -> str:
+    """この機械に在るはずの外のコマンドのパス。"""
+    path = shutil.which(cmd)
+    assert path, f"{cmd} が PATH に無い"
+    return path
+
+
+def found(pattern: str, text: str, flags: int = 0) -> re.Match[str]:
+    """台本 text から切り出す所。無ければ赤（切り出す形と台本がずれた）。"""
+    hit = re.search(pattern, text, flags)
+    assert hit, f"台本に当たる所が無い: {pattern}"
+    return hit
+
+
 class Base(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.home = pathlib.Path(tempfile.mkdtemp())
         self.env = {"HOME": str(self.home)}
         self.over, self.remote = sl.herdr_paths(self.env)
-        self.ran = []
+        self.ran: list[list[str]] = []
 
-    def run_(self, argv, **kw):
+    def run_(self, argv: list[str], **kw: object) -> None:
         self.ran.append(argv)
 
-    def put(self, path, text):
+    def put(self, path: pathlib.Path, text: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
 
 class Compose(Base):
-    def test_puts_the_rule_after_the_handed_out_rules_and_reads_as_toml(self):
+    def test_puts_the_rule_after_the_handed_out_rules_and_reads_as_toml(self) -> None:
         got = sl.compose(BASE, sl.RULE.read_text(encoding="utf-8"))
         self.assertTrue(got.startswith(sl.MARK))
         ids = [r["id"] for r in tomllib.loads(got)["rules"]]
         self.assertEqual(ids, ["x", sl.RULE_ID])
         self.assertEqual(tomllib.loads(got)["version"], "2026.10.11.1", "版は herdr が配った物のまま")
 
-    def test_broken_toml_is_refused(self):
+    def test_broken_toml_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             sl.compose(BASE + "[[rules]\n", sl.RULE.read_text(encoding="utf-8"))
 
-    def test_the_mark_the_statusline_prints_is_what_the_rule_looks_for(self):
+    def test_the_mark_the_statusline_prints_is_what_the_rule_looks_for(self) -> None:
         # statusline.sh の printf の形と、claude-rule.toml の line_regex が食い違うと、印が出ても herdr は作業中と見分けない
         script = (sl.ROOT / "statusline" / "statusline.sh").read_text(encoding="utf-8")
-        fmt = re.search(r"printf '(⧖ [^']*)\\n' \"\$bg_n\"", script).group(1)
+        fmt = found(r"printf '(⧖ [^']*)\\n' \"\$bg_n\"", script)[1]
         rule = next(r for r in tomllib.loads(sl.RULE.read_text(encoding="utf-8"))["rules"] if r["id"] == sl.RULE_ID)
         (pattern,) = rule["line_regex"]
         self.assertRegex(fmt % 3, pattern)
         self.assertNotRegex(fmt % 0, pattern)
 
-    def test_handed_out_rules_cut_short_are_refused(self):
+    def test_handed_out_rules_cut_short_are_refused(self) -> None:
         # herdr が書いている途中の配られたルールを読むと、TOML として読めたまま規則が欠けうる
         for base in ('id = "claude"\nversion = "1"\n', 'id = "codex"\n' + BASE.split("\n", 1)[1]):
             with self.assertRaises(ValueError):
@@ -67,20 +90,20 @@ class Compose(Base):
 
 
 class Refresh(Base):
-    def test_without_the_handed_out_rules_it_says_how_to_get_them(self):
+    def test_without_the_handed_out_rules_it_says_how_to_get_them(self) -> None:
         ok, said = sl.refresh(self.env, run=self.run_)
         self.assertFalse(ok)
         self.assertIn("update-agent-manifests", said)
         self.assertFalse(self.over.exists())
 
-    def test_writes_the_override_and_asks_herdr_to_reload(self):
+    def test_writes_the_override_and_asks_herdr_to_reload(self) -> None:
         self.put(self.remote, BASE)
         ok, said = sl.refresh(self.env, run=self.run_)
         self.assertTrue(ok, said)
         self.assertIn(sl.RULE_ID, self.over.read_text(encoding="utf-8"))
         self.assertEqual(self.ran, [["herdr", "server", "reload-agent-manifests"]])
 
-    def test_the_same_override_is_only_touched(self):
+    def test_the_same_override_is_only_touched(self) -> None:
         self.put(self.remote, BASE)
         sl.refresh(self.env, run=self.run_)
         os.utime(self.over, (1, 1))
@@ -89,14 +112,14 @@ class Refresh(Base):
         self.assertEqual(len(self.ran), 1, "同じなら herdr に読み直させない")
         self.assertGreater(self.over.stat().st_mtime, 1, "statusline.sh が起動し続けないよう、時刻だけ進める")
 
-    def test_new_handed_out_rules_rebuild_our_override(self):
+    def test_new_handed_out_rules_rebuild_our_override(self) -> None:
         self.put(self.remote, BASE)
         sl.refresh(self.env, run=self.run_)
         self.put(self.remote, BASE.replace("2026.10.11.1", "2026.11.01.1"))
         sl.refresh(self.env, run=self.run_)
         self.assertIn("2026.11.01.1", self.over.read_text(encoding="utf-8"))
 
-    def test_a_failure_waits_for_the_next_handed_out_rules(self):
+    def test_a_failure_waits_for_the_next_handed_out_rules(self) -> None:
         self.put(self.remote, BASE)
         sl.refresh(self.env, run=self.run_)
         os.utime(self.over, (1, 1))
@@ -107,28 +130,25 @@ class Refresh(Base):
         self.assertIn(sl.RULE_ID, self.over.read_text(encoding="utf-8"), "壊れた上書きは書かない")
         self.assertGreater(self.over.stat().st_mtime, 1, "statusline.sh が 30 秒ごとに同じ失敗を繰り返さない")
 
-    def test_a_failure_is_not_stamped_when_the_handed_out_rules_changed_while_reading(self):
+    def test_a_failure_is_not_stamped_when_the_handed_out_rules_changed_while_reading(self) -> None:
         # herdr が書いている途中を読んで compose が落ち、そのあと herdr が書き終えた。そのあとで印（時刻）を付けると、完成した
         # 配られたルールより新しい印になり、次に herdr が配り直すまで作り直しを待たされる。変わっていたら印を付けず、次の描画で取り直す
         self.put(self.remote, 'id = "claude"\n')
         os.utime(self.remote, (1, 1))
         real = sl.read_file
 
-        def read_then_finish_writing(path):
+        def read_then_finish_writing(path: str | pathlib.Path) -> str | None:
             text = real(path)
             if pathlib.Path(path) == self.remote:
                 self.put(self.remote, BASE)   # 読んだあとに書き終わる
             return text
-        sl.read_file = read_then_finish_writing
-        try:
+        with unittest.mock.patch.object(sl, "read_file", read_then_finish_writing):
             ok, said = sl.refresh(self.env, run=self.run_)
-        finally:
-            sl.read_file = real
         self.assertFalse(ok)
         self.assertFalse(self.over.with_name(self.over.name + ".tiers-failed").exists(), "読んでいる間に変わったなら印を残さない")
 
     @unittest.skipIf(os.name == "nt", "リンクを張る権限が Windows では要る")
-    def test_a_linked_override_is_written_through_the_link(self):
+    def test_a_linked_override_is_written_through_the_link(self) -> None:
         self.put(self.remote, BASE)
         real = self.home / "dotfiles" / "claude.toml"
         self.put(real, "# 手で書いた\n" + BASE)
@@ -138,7 +158,7 @@ class Refresh(Base):
         self.assertTrue(self.over.is_symlink())
         self.assertTrue(real.read_text(encoding="utf-8").startswith(sl.MARK))
 
-    def test_someone_elses_override_is_kept_unless_forced(self):
+    def test_someone_elses_override_is_kept_unless_forced(self) -> None:
         self.put(self.remote, BASE)
         self.put(self.over, "# 手で書いた\n" + BASE)
         ok, said = sl.refresh(self.env, run=self.run_)
@@ -154,7 +174,7 @@ class Refresh(Base):
 
 @unittest.skipIf(os.name == "nt", "statusline は macOS と Linux だけ（リンクを張る権限も Windows では要る）")
 class Setup(Base):
-    def account(self, settings=None):
+    def account(self, settings: Mapping[str, object] | None = None) -> tuple[str, pathlib.Path]:
         conf = self.home / ".claude-x"
         root = self.home / "cache" / "tiers" / "0.9.0"
         root.mkdir(parents=True)
@@ -165,7 +185,7 @@ class Setup(Base):
             self.put(conf / "settings.json", json.dumps(settings))
         return str(conf), root
 
-    def test_points_status_line_at_the_link_and_keeps_the_rest(self):
+    def test_points_status_line_at_the_link_and_keeps_the_rest(self) -> None:
         conf, root = self.account({"model": "opus", "statusLine": {"type": "command", "command": "~/.claude/statusline.sh", "padding": 1}})
         ok, said = sl.setup_one(conf)
         self.assertTrue(ok, said)
@@ -180,32 +200,29 @@ class Setup(Base):
         self.assertIn("前から", said)
         self.assertEqual(len(list(pathlib.Path(conf).glob("settings.json.bak.*"))), 1, "替えないときは残さない")
 
-    def test_not_installed_says_how_to_install(self):
+    def test_not_installed_says_how_to_install(self) -> None:
         conf = str(self.home / ".claude-y")
         ok, said = sl.setup_one(conf)
         self.assertFalse(ok)
         self.assertIn(f"claude plugin install {sl.PLUGIN_ID}", said)
 
-    def test_main_setup_also_builds_the_override(self):
+    def test_main_setup_also_builds_the_override(self) -> None:
         conf, _ = self.account()
         self.put(self.remote, BASE)
         out = io.StringIO()
-        real, sl.subprocess.run = sl.subprocess.run, self.run_
-        try:
+        with unittest.mock.patch.object(subprocess, "run", self.run_):
             rc = sl.main(["setup", "--config-dir", conf], stdout=out, env=self.env)
-        finally:
-            sl.subprocess.run = real
         self.assertEqual(rc, 0, out.getvalue())
         self.assertTrue(self.over.read_text(encoding="utf-8").startswith(sl.MARK))
         self.assertEqual(self.ran, [["herdr", "server", "reload-agent-manifests"]], "本物の herdr は起動しない")
 
-    def test_a_failed_refresh_ends_with_1_on_stderr(self):
+    def test_a_failed_refresh_ends_with_1_on_stderr(self) -> None:
         out, err = io.StringIO(), io.StringIO()
         self.assertEqual(sl.main(["refresh"], stdout=out, env=self.env, stderr=err), 1)
         self.assertIn("できなかった", err.getvalue())
         self.assertEqual(out.getvalue(), "")
 
-    def test_windows_stops_at_the_door_with_the_reason(self):
+    def test_windows_stops_at_the_door_with_the_reason(self) -> None:
         conf, _ = self.account()
         settings = pathlib.Path(conf, "settings.json")
         out, err = io.StringIO(), io.StringIO()
@@ -214,7 +231,7 @@ class Setup(Base):
         self.assertFalse(os.path.lexists(sl.data_link(conf)), "リンクを張らない")
         self.assertFalse(settings.exists() and "statusLine" in settings.read_text(encoding="utf-8"), "statusLine を書かない")
 
-    def test_a_real_folder_at_the_link_is_not_replaced(self):
+    def test_a_real_folder_at_the_link_is_not_replaced(self) -> None:
         conf, _ = self.account()
         sl.data_link(conf).mkdir(parents=True)
         ok, said = sl.setup_one(conf)
@@ -222,14 +239,14 @@ class Setup(Base):
         self.assertIn("リンクでない", said)
         self.assertTrue(sl.data_link(conf).is_dir() and not sl.data_link(conf).is_symlink())
 
-    def test_unreadable_settings_are_not_overwritten(self):
+    def test_unreadable_settings_are_not_overwritten(self) -> None:
         conf, _ = self.account()
         self.put(pathlib.Path(conf, "settings.json"), "{ 壊れた")
         ok, said = sl.setup_one(conf)
         self.assertFalse(ok)
         self.assertEqual(pathlib.Path(conf, "settings.json").read_text(encoding="utf-8"), "{ 壊れた")
 
-    def test_wrong_usage_is_2(self):
+    def test_wrong_usage_is_2(self) -> None:
         real, sys.stderr = sys.stderr, io.StringIO()
         try:
             self.assertEqual(sl.main(["nothing"], stdout=io.StringIO(), env=self.env), 2)
@@ -241,12 +258,12 @@ class Setup(Base):
 class Shell(Base):
     """SessionStart のフックと、statusline.sh が refresh を起動する条件。"""
 
-    def hook(self, data, root):
+    def hook(self, data: pathlib.Path, root: pathlib.Path) -> None:
         (command,) = [h["command"] for g in json.loads((sl.ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"]
                       for h in g["hooks"]]
         subprocess.run(["sh", "-c", command], env={**os.environ, "CLAUDE_PLUGIN_DATA": str(data), "CLAUDE_PLUGIN_ROOT": str(root)}, check=True)
 
-    def test_the_hook_moves_only_a_link_setup_made(self):
+    def test_the_hook_moves_only_a_link_setup_made(self) -> None:
         data, old, new = self.home / "data", self.home / "v1", self.home / "v2"
         for d in (data, old, new):
             d.mkdir()
@@ -260,13 +277,13 @@ class Shell(Base):
         self.hook(data, new)
         self.assertEqual(list((data / "current").iterdir()), [], "リンクでない物の中にリンクを作らない")
 
-    def test_the_hook_makes_the_link_the_statusline_points_to(self):
+    def test_the_hook_makes_the_link_the_statusline_points_to(self) -> None:
         # 写した settings.json で、statusLine がこのアカウントのリンクを指すのにリンクが無い（新しい設定のフォルダ）
         config, root = self.home / "config", self.home / "v2"
         data = config / "plugins" / "data" / sl.DATA_NAME
         data.mkdir(parents=True)
         root.mkdir()
-        (config / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": sl.command_for(config)}}), encoding="utf-8")
+        (config / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": sl.command_for(str(config))}}), encoding="utf-8")
         self.hook(data, root)
         self.assertEqual(os.readlink(data / "current"), str(root))
         os.unlink(data / "current")
@@ -274,7 +291,7 @@ class Shell(Base):
         self.hook(data, root)
         self.assertFalse(os.path.lexists(data / "current"), "statusLine がほかを指すアカウントには張らない")
 
-    def starter(self):
+    def starter(self) -> tuple[pathlib.Path, Callable[[], bool]]:
         # statusline/ を写し、bin/tiers-statusline を、起動されたら印のファイルを書く偽物にする。(写した先, 起動したかを見る関数)
         top = self.home / "tiers"
         shutil.copytree(sl.ROOT / "statusline", top / "statusline")
@@ -287,7 +304,7 @@ class Shell(Base):
 
         self.sh_env = env
 
-        def started():
+        def started() -> bool:
             if called.exists():
                 called.unlink()
             subprocess.run(["bash", str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
@@ -299,7 +316,7 @@ class Shell(Base):
             return False
         return top, started
 
-    def launcher_with_no_python_3_11(self):
+    def launcher_with_no_python_3_11(self) -> tuple[pathlib.Path, dict[str, str]]:
         # starter の偽物に代えて本物の bin/ を丸ごと写す（入口は同じ置き場の vendor/ を読むので、配る形と同じに並べる）。
         # PATH の先頭には、版の確かめ（3.11 以上か）に必ず落ちる Python を名前の数だけ置く。(写した先, statusline.sh に渡す環境)
         top, _ = self.starter()
@@ -312,7 +329,7 @@ class Shell(Base):
         return top, {**self.sh_env, "PATH": f"{old}{os.pathsep}{os.environ['PATH']}"}
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
-    def test_the_statusline_starts_refresh_only_when_it_would_change_something(self):
+    def test_the_statusline_starts_refresh_only_when_it_would_change_something(self) -> None:
         top, started = self.starter()
         self.assertFalse(started(), "配られたルールがまだ無い")
         self.put(self.remote, BASE)
@@ -328,7 +345,7 @@ class Shell(Base):
         self.assertFalse(started(), "手で書いた上書きは起動しても変わらない")
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
-    def test_a_failure_with_no_override_waits_for_new_rules(self):
+    def test_a_failure_with_no_override_waits_for_new_rules(self) -> None:
         # 上書きが無いまま作れない（Python が 3.10 まで・配られたルールが壊れている）と、30 秒ごとにペインの数だけ失敗を繰り返し、
         # エラーの記録に書き足し続ける。失敗の印を残し、配られたルールか足す規則が新しくなるまで起動しない
         top, started = self.starter()
@@ -348,7 +365,7 @@ class Shell(Base):
         self.assertFalse(stamp.exists(), "作れたら失敗の印を消す")
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
-    def test_a_launcher_that_finds_no_python_3_11_still_leaves_the_failed_stamp(self):
+    def test_a_launcher_that_finds_no_python_3_11_still_leaves_the_failed_stamp(self) -> None:
         # PATH の python3 が 3.10 までだと、入口（bin/tiers-statusline）は Python を読み込む前に非ゼロで終わるので、refresh の
         # 失敗の印の書き込みまで行かない。statusline.sh の側で印を書かないと、30 秒ごとに入口を起動し直す
         top, env = self.launcher_with_no_python_3_11()
@@ -364,7 +381,7 @@ class Shell(Base):
         self.assertFalse(self.over.exists())
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
-    def test_a_launcher_that_finds_no_python_3_11_ages_our_override_instead_of_stamping(self):
+    def test_a_launcher_that_finds_no_python_3_11_ages_our_override_instead_of_stamping(self) -> None:
         # tiers の作った上書きが配られたルールより古いまま入口が落ちると、Python の refresh の失敗と同じに上書きの時刻を進めないと、
         # 30 秒ごとに入口を起動し直してエラーの記録に書き足し続ける
         top, env = self.launcher_with_no_python_3_11()
@@ -383,7 +400,7 @@ class Shell(Base):
         self.assertFalse(self.over.with_name(self.over.name + ".tiers-failed").exists(), "上書きがあるときは印を書かない")
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
-    def test_a_refresh_that_failed_in_python_is_left_to_python(self):
+    def test_a_refresh_that_failed_in_python_is_left_to_python(self) -> None:
         # refresh が Python で失敗した（終わりの値 1）ときの手当ては refresh が済ませている。herdr が書いている途中を読んだときは
         # わざと印を付けないので、statusline.sh が代わりに印を書くと、書き終わったルールを次に配り直すまで取り直さない
         top, _ = self.starter()
@@ -406,37 +423,37 @@ class Shell(Base):
 class BranchPrKey(unittest.TestCase):
     """statusline.sh の branch_pr_info が、作業場とブランチごとの PR の控えを読む所。"""
 
-    def read(self, path):
+    def read(self, path: Iterable[str]) -> str:
         # 控えが新しいうちは gh を起動しないので、控えを置いて読むだけを見る。PATH は find と cat と（あれば）python3 だけ
         with tempfile.TemporaryDirectory() as d:
             tmp, bin_ = pathlib.Path(d, "tmp"), pathlib.Path(d, "bin")
             tmp.mkdir()
             bin_.mkdir()
             for cmd in path:
-                (bin_ / cmd).symlink_to(shutil.which(cmd) if cmd != "python3" else sys.executable)
+                (bin_ / cmd).symlink_to(tool(cmd) if cmd != "python3" else sys.executable)
             key = hashlib.sha1("/w/日本語|feat/x".encode()).hexdigest()[:16]
             (tmp / f"herdr-pr-{key}").write_text("12\t題", encoding="utf-8")
             (tmp / "herdr-pr-").write_text("99\tほかのブランチ", encoding="utf-8")
             script = (sl.ROOT / "statusline" / "statusline.sh").read_text(encoding="utf-8")
-            func = re.search(r"^branch_pr_info\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
-            return subprocess.run([shutil.which("bash"), "-c", func + 'branch_pr_info /w/日本語 feat/x'],
+            func = found(r"^branch_pr_info\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
+            return subprocess.run([tool("bash"), "-c", func + 'branch_pr_info /w/日本語 feat/x'],
                                   env={"PATH": str(bin_), "TMPDIR": str(tmp)}, capture_output=True, text=True, encoding="utf-8").stdout
 
-    def test_key_is_the_sha1_head_of_the_workspace_and_branch(self):
+    def test_key_is_the_sha1_head_of_the_workspace_and_branch(self) -> None:
         # 0.11.0 までの shasum の鍵と同じ値なので、上げても控えを取り直さない
         self.assertEqual(self.read(["find", "cat", "python3"]), "12\t題")
 
-    def test_no_key_shows_no_pr_rather_than_another_branchs(self):
+    def test_no_key_shows_no_pr_rather_than_another_branchs(self) -> None:
         self.assertEqual(self.read(["find", "cat"]), "")
 
-    def refetch(self, gh_exit):
+    def refetch(self, gh_exit: int) -> str:
         # 古い控え（15 分より前）を置き、gh の偽物（出力無しで gh_exit で終わる）に取り直させて、控えに残った物を返す
         with tempfile.TemporaryDirectory() as d:
             tmp, bin_, work = pathlib.Path(d, "tmp"), pathlib.Path(d, "bin"), pathlib.Path(d, "work")
             for p in (tmp, bin_, work):
                 p.mkdir()
             for cmd in ("find", "cat", "mv", "touch"):
-                (bin_ / cmd).symlink_to(shutil.which(cmd))
+                (bin_ / cmd).symlink_to(tool(cmd))
             (bin_ / "python3").symlink_to(sys.executable)
             (bin_ / "gh").write_text(f"#!/bin/sh\nexit {gh_exit}\n", encoding="utf-8")
             (bin_ / "gh").chmod(0o755)
@@ -444,28 +461,28 @@ class BranchPrKey(unittest.TestCase):
             cache.write_text("12\t題", encoding="utf-8")
             os.utime(cache, (1, 1))
             script = (sl.ROOT / "statusline" / "statusline.sh").read_text(encoding="utf-8")
-            func = re.search(r"^branch_pr_info\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
-            subprocess.run([shutil.which("bash"), "-c", func + f'branch_pr_info "{work}" feat/x >/dev/null; wait'],
+            func = found(r"^branch_pr_info\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
+            subprocess.run([tool("bash"), "-c", func + f'branch_pr_info "{work}" feat/x >/dev/null; wait'],
                            env={"PATH": str(bin_), "TMPDIR": str(tmp)}, capture_output=True, check=True)
             self.assertGreater(cache.stat().st_mtime, 1, "失敗しても時刻は進め、30 秒ごとに gh を起動し直さない")
             return cache.read_text(encoding="utf-8")
 
-    def test_a_failed_gh_keeps_the_cached_pr(self):
+    def test_a_failed_gh_keeps_the_cached_pr(self) -> None:
         # ネットワークの断・20 秒の打ち切り（124）・認証の誤りで、開いた PR を「PR 無し」で 15 分上書きしない
         for code in (1, 124):
             self.assertEqual(self.refetch(code), "12\t題", code)
 
-    def test_no_open_pr_is_cached_as_none(self):
+    def test_no_open_pr_is_cached_as_none(self) -> None:
         self.assertEqual(self.refetch(0), "-")
 
-    def fetch_with_gh_user(self, gh_user):
+    def fetch_with_gh_user(self, gh_user: str) -> str:
         # 作業場の git の属性 company.gh-user を偽の git で答え、偽の gh が受けた GH_TOKEN を PR のタイトルとして控えに書かせる
         with tempfile.TemporaryDirectory() as d:
             tmp, bin_, work = pathlib.Path(d, "tmp"), pathlib.Path(d, "bin"), pathlib.Path(d, "work")
             for p in (tmp, bin_, work):
                 p.mkdir()
             for cmd in ("find", "cat", "mv", "touch"):
-                (bin_ / cmd).symlink_to(shutil.which(cmd))
+                (bin_ / cmd).symlink_to(tool(cmd))
             (bin_ / "python3").symlink_to(sys.executable)
             (bin_ / "git").write_text(f'#!/bin/sh\n[ -n "{gh_user}" ] && echo "{gh_user}"\n', encoding="utf-8")
             (bin_ / "gh").write_text(
@@ -476,16 +493,16 @@ class BranchPrKey(unittest.TestCase):
                 (bin_ / cmd).chmod(0o755)
             cache = tmp / f"herdr-pr-{hashlib.sha1(f'{work}|feat/x'.encode()).hexdigest()[:16]}"
             script = (sl.ROOT / "statusline" / "statusline.sh").read_text(encoding="utf-8")
-            func = re.search(r"^branch_pr_info\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
-            subprocess.run([shutil.which("bash"), "-c", func + f'branch_pr_info "{work}" feat/x >/dev/null; wait'],
+            func = found(r"^branch_pr_info\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
+            subprocess.run([tool("bash"), "-c", func + f'branch_pr_info "{work}" feat/x >/dev/null; wait'],
                            env={"PATH": str(bin_), "TMPDIR": str(tmp)}, capture_output=True, check=True)
             return cache.read_text(encoding="utf-8")
 
-    def test_the_workspace_gh_user_reads_the_pr(self):
+    def test_the_workspace_gh_user_reads_the_pr(self) -> None:
         # 会社のリポジトリは個人のアカウントで読めないので、作業場の company.gh-user の鍵で引く
         self.assertEqual(self.fetch_with_gh_user("company"), "7\ttok-company")
 
-    def test_no_gh_user_keeps_the_current_account(self):
+    def test_no_gh_user_keeps_the_current_account(self) -> None:
         self.assertEqual(self.fetch_with_gh_user(""), "7\tnone")
 
 
@@ -493,7 +510,7 @@ class BranchPrKey(unittest.TestCase):
 class FindClaude(unittest.TestCase):
     """bg-count.sh の find_claude が、背景の Bash の親の Claude を探す所。ps と readlink は PATH の偽物で答える。"""
 
-    def find(self, comm, exe):
+    def find(self, comm: str, exe: str) -> str:
         # 処理 50（背景の Bash）の親が 100（Claude）。100 の名前を comm、実行ファイルのパスを exe で答える
         with tempfile.TemporaryDirectory() as d:
             bin_ = pathlib.Path(d)
@@ -505,18 +522,18 @@ class FindClaude(unittest.TestCase):
             for f in bin_.iterdir():
                 f.chmod(0o755)
             script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
-            func = re.search(r"^find_claude\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
+            func = found(r"^find_claude\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
             return subprocess.run(["bash", "-c", func + "find_claude 50"], env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"},
                                   capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
-    def test_linux_versions_binary_is_found_by_its_executable_path(self):
+    def test_linux_versions_binary_is_found_by_its_executable_path(self) -> None:
         # Linux の comm はパスを持たず版の数字だけになる（2026-10-26 に python:3.14-slim で見た）
         self.assertEqual(self.find("2.1.302", "/home/u/.local/share/claude/versions/2.1.302"), "100")
 
-    def test_macos_versions_binary_is_found_by_its_name(self):
+    def test_macos_versions_binary_is_found_by_its_name(self) -> None:
         self.assertEqual(self.find("/Users/u/.local/share/claude/versions/2.1.302", ""), "100")
 
-    def test_other_processes_are_not_taken_for_claude(self):
+    def test_other_processes_are_not_taken_for_claude(self) -> None:
         self.assertEqual(self.find("2.1.302", "/usr/bin/node"), "")
 
 
@@ -526,7 +543,7 @@ class FindClaude(unittest.TestCase):
 class BgAgentsBorn(unittest.TestCase):
     """bg-count.sh が、Claude のプロセスより前に最後の行を書いた背景のサブエージェントを数えない所。"""
 
-    def test_a_subagent_from_before_the_process_is_not_counted_under_a_japanese_locale(self):
+    def test_a_subagent_from_before_the_process_is_not_counted_under_a_japanese_locale(self) -> None:
         # 起きた時刻が読めないと、知らせ無しに終わった下請けを 6 時間走っていると数える。LC_TIME が日本語だと date が
         # C の言葉の ps の lstart（"Fri Oct 30 …"）を読めない。今の bash を Claude と見なし、2020 年に止まった下請けを置く
         with tempfile.TemporaryDirectory() as d:
@@ -538,8 +555,8 @@ class BgAgentsBorn(unittest.TestCase):
             (sub / "agent-a1.jsonl").write_text(json.dumps({"type": "user", "timestamp": "2020-01-01T00:00:00.000Z",
                                                             "message": {"content": "x"}}) + "\n", encoding="utf-8")
             script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
-            func = re.search(r"^bg_agents\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
-            born = re.search(r"^born=\"\"\n.*?(?=^echo )", script, re.M | re.S).group(0)
+            func = found(r"^bg_agents\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
+            born = found(r"^born=\"\"\n.*?(?=^echo )", script, re.M | re.S)[0]
             got = subprocess.run(["bash", "-c", func + "claude_pid=$$\n" + born + 'bg_agents "$1" "$born"', "_", str(t)],
                                  env={**os.environ, "LC_ALL": "ja_JP.UTF-8", "LANG": "ja_JP.UTF-8"},
                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
@@ -550,7 +567,7 @@ class BgAgentsBorn(unittest.TestCase):
 class BgAgentsBornEtime(unittest.TestCase):
     """bg-count.sh が、Claude のプロセスの起きた時刻を BSD の date に頼らず ps の経過時間で出す所。"""
 
-    def born(self, etime):
+    def born(self, etime: str) -> tuple[int, str]:
         # 偽の ps は経過時間 etime を答える。偽の date は GNU の物（-j を知らず、illegal option で落ちる）のふりをする
         with tempfile.TemporaryDirectory() as d:
             bin_ = pathlib.Path(d)
@@ -560,13 +577,13 @@ class BgAgentsBornEtime(unittest.TestCase):
             for f in bin_.iterdir():
                 f.chmod(0o755)
             script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
-            born = re.search(r"^born=\"\"\n.*?(?=^echo )", script, re.M | re.S).group(0)
+            born = found(r"^born=\"\"\n.*?(?=^echo )", script, re.M | re.S)[0]
             now = int(subprocess.run(["date", "+%s"], capture_output=True, text=True, encoding="utf-8").stdout)
             out = subprocess.run(["bash", "-c", "claude_pid=77\n" + born + 'echo "$born"'], env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"},
                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
             return now, out
 
-    def test_the_born_time_comes_from_etime_in_every_format_even_with_a_gnu_date(self):
+    def test_the_born_time_comes_from_etime_in_every_format_even_with_a_gnu_date(self) -> None:
         # macOS で GNU coreutils の date が先に PATH に在る（Homebrew の gnubin）と、date -j は落ちて起きた時刻が空になり、
         # 知らせ無しに終わった下請けを 6 時間走っていると数える
         for etime, secs in (("05:09", 5 * 60 + 9), ("03:05:09", 3 * 3600 + 5 * 60 + 9), ("2-03:05:09", 2 * 86400 + 3 * 3600 + 5 * 60 + 9),
@@ -580,11 +597,11 @@ class BgAgentsBornEtime(unittest.TestCase):
 class BgPidsNarrowPane(unittest.TestCase):
     """bg-count.sh の bg_pids が、幅の狭いペイン（Claude Code が statusline に渡す COLUMNS が小さい）でも裏のシェルを数える所。"""
 
-    def test_a_long_command_line_is_not_cut_by_columns(self):
+    def test_a_long_command_line_is_not_cut_by_columns(self) -> None:
         # ps はコマンド行を COLUMNS の幅で切る。幅 86 のペインでは目印の shell-snapshots/snapshot- が切れて 0 本と数えた（タスク 7518c4）。
         # 本物の ps に、長いコマンド行の子を数えさせる（子の bash は、最後の : があるので sleep に置き換わらず、コマンド行が残る）
         script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
-        func = re.search(r"^bg_pids\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
+        func = found(r"^bg_pids\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
         long = "/home/u/" + "x" * 120 + "/shell-snapshots/snapshot-bash-1-a.sh"
         got = subprocess.run(["bash", "-c", func + f'bash -c ": {long}; sleep 5; :" &\nkid=$!\nsleep 0.5\nbg_pids $$ | wc -l\nkill $kid'],
                              env={**os.environ, "COLUMNS": "40"}, capture_output=True, text=True, encoding="utf-8").stdout.strip()
@@ -597,7 +614,7 @@ class BgPane(unittest.TestCase):
     """statusline.sh の bg_pane が、裏の会話（claude --bg）の送る先を、環境変数でなく `claude attach <job の id>` の居るペインで決める所。
     herdr は PATH の偽物で答える。"""
 
-    def pane(self, fronts, cwd="/w/a"):
+    def pane(self, fronts: Mapping[str, list[str]], cwd: str = "/w/a") -> tuple[str, str | None]:
         # fronts: ペインの id → 窓の前のプロセスの argv。ペインの場所は w1 だけ会話と同じ /w/a、ほかは /w/b。(答え, 控え)
         with tempfile.TemporaryDirectory() as d:
             bin_ = pathlib.Path(d, "bin")
@@ -613,26 +630,26 @@ class BgPane(unittest.TestCase):
                 f'  "pane process-info") f="{d}/$(echo "$4" | tr : _).json"; [ -f "$f" ] && cat "$f" ;;\nesac\n', encoding="utf-8")
             (bin_ / "herdr").chmod(0o755)
             script = (sl.ROOT / "statusline" / "statusline.sh").read_text(encoding="utf-8")
-            funcs = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", script, re.M | re.S).group(0) for n in ("shows_job", "bg_pane"))
+            funcs = "".join(found(rf"^{n}\(\) \{{\n.*?^\}}\n", script, re.M | re.S)[0] for n in ("shows_job", "bg_pane"))
             env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "TMPDIR": d}
             out = subprocess.run(["bash", "-c", funcs + 'bg_pane "$1" "$2"', "_", "job1", cwd],
                                  env=env, capture_output=True, text=True, encoding="utf-8").stdout.strip()
             cache = pathlib.Path(d, "tiers-bg-pane-job1")
             return out, cache.read_text(encoding="utf-8").strip() if cache.exists() else None
 
-    def test_the_pane_holding_the_attach_is_taken_even_in_another_place(self):
+    def test_the_pane_holding_the_attach_is_taken_even_in_another_place(self) -> None:
         out, cache = self.pane({"w1:p1": ["claude", "attach", "job2"], "w2:p1": ["claude", "attach", "job1"]})
         self.assertEqual(out, "w2:p1 w2")
         self.assertEqual(cache, "w2:p1 w2")
 
-    def test_no_attached_window_sends_nowhere_and_remembers_it(self):
+    def test_no_attached_window_sends_nowhere_and_remembers_it(self) -> None:
         out, cache = self.pane({"w1:p1": ["claude", "attach", "job2"], "w2:p1": ["bash"]})
         self.assertEqual(out, "")
         self.assertEqual(cache, "-")
 
 
 class Check(Base):
-    def probe(self, uses=True, link=True, over=None):
+    def probe(self, uses: bool = True, link: bool = True, over: str | None = None) -> tuple[FakeProbe, str]:
         p = FakeProbe()
         p.env = self.env
         conf = "/c"
@@ -645,29 +662,29 @@ class Check(Base):
             p.files[str(self.over)] = over
         return p, conf
 
-    def one(self, p, conf):
+    def one(self, p: FakeProbe, conf: str) -> Item:
         (item,) = tiers_check.check_statusline(p, [conf])
         return item
 
-    def test_not_used_is_ok_and_says_how_to_start(self):
+    def test_not_used_is_ok_and_says_how_to_start(self) -> None:
         item = self.one(*self.probe(uses=False))
         self.assertTrue(item["ok"])
-        self.assertIn("tiers-statusline setup", item["found"])
+        self.assertIn("tiers-statusline setup", item["found"] or "")
 
-    def test_missing_link_or_override_points_to_setup(self):
+    def test_missing_link_or_override_points_to_setup(self) -> None:
         for kw in ({"link": False}, {"over": None}, {"over": "# 手で書いた\n" + BASE}):
             item = self.one(*self.probe(**kw))
             self.assertFalse(item["ok"], kw)
             self.assertIn("tiers-statusline setup --config-dir /c", item["fix"], kw)
 
-    def test_rules_that_cannot_be_composed_point_to_refresh(self):
+    def test_rules_that_cannot_be_composed_point_to_refresh(self) -> None:
         p, conf = self.probe(over=sl.MARK + "\n")
         p.files[str(self.remote)] = 'id = "claude"\n'
         item = self.one(p, conf)
         self.assertFalse(item["ok"])
-        self.assertIn("作れない", item["problem"])
+        self.assertIn("作れない", item["problem"] or "")
 
-    def test_an_old_override_points_to_refresh_and_a_fresh_one_is_ok(self):
+    def test_an_old_override_points_to_refresh_and_a_fresh_one_is_ok(self) -> None:
         want = sl.compose(BASE, sl.RULE.read_text(encoding="utf-8"))
         item = self.one(*self.probe(over=want.replace("2026.10.11.1", "2026.09.11.1")))
         self.assertEqual(item["fix"], ["tiers-statusline refresh"])
