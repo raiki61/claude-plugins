@@ -9,7 +9,7 @@ import unittest
 
 from . import DISPATCH, fakegit  # noqa: F401
 from . import land_cases, test_deliver_ask, test_deliver_check, test_deliver_fallen, test_deliver_report
-from .worlds import FlowWorld
+from .worlds import AskWorld
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 import claudex
 import config
@@ -127,7 +127,7 @@ class TaskWithoutRepos(unittest.TestCase):
         self.assertIn("[[repos]]", out)
 
 
-class AskWithoutRepos(FlowWorld, unittest.TestCase):
+class AskWithoutRepos(AskWorld, unittest.TestCase):
     """頼む・結果報告する（--ask・--deliver）の流れを、[[repos]] の無い設定で回す。--ask・--deliver の道で設定の [[repos]] が効くのは、
     新しい部署を立てるときに会社の repo を決める所（orders.ask の config.repo_at。最小の repo になり、source は代表の clone）だけなので、
     test_deliver_*.py の Flow の組（FlowAsk・FlowReport など）のうちその道を通る本と、設定を読んで打った場所から会社を決めて頼んで結果報告するひと回りの本だけを回し直す（ほかの本は

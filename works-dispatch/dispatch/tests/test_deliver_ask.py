@@ -7,7 +7,7 @@ import pathlib
 import sys
 import unittest
 
-from .worlds import FlowWorld
+from .worlds import AskWorld
 import gitx
 import orders
 import asknew
@@ -20,8 +20,8 @@ from nodes import deliver, provision
 from .deliver_cases import dept_row, duty_shape, recording_task
 
 
-class FlowAsk(FlowWorld, unittest.TestCase):
-    """--ask を入口から: 窓に打たず順番待ちに積む・依頼元の名前の引き方・役と部署の起動の仕方。場の作りは tests/worlds.py の FlowWorld。"""
+class FlowAsk(AskWorld, unittest.TestCase):
+    """--ask を入口から: 窓に打たず順番待ちに積む・依頼元の名前の引き方・役と部署の起動の仕方。場の作りは tests/worlds.py の AskWorld。"""
 
     def test_ask_queues_the_ask_without_typing_into_the_department_window(self):
         # 立っている部署の窓（herdr のペイン）には、部署がどの状態でも打たず、順番待ちに積む。部署の待ち受けが裏で渡し、渡すときに
@@ -171,12 +171,6 @@ class FlowAsk(FlowWorld, unittest.TestCase):
         self.assertNotIn("ask", self.g.worktree_attrs(self.place))
         self.assertFalse(os.path.exists(self.inbox))
 
-    def ask_directly(self, task, **given):
-        """本社から orders.ask を、部署の立て方を task に替えて直に呼ぶ。出力。"""
-        with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
-            orders.ask(self.ask_args(**given), self.ports, self.src, task)
-        return buf.getvalue()
-
     def test_ask_to_a_duty_raised_only_when_asked_starts_its_department_with_a_branch_of_its_own(self):
         # until-idle の受け持ち（lifetime = "until-idle"）: --task・--branch を渡さなくても、受け持ちの名前の部署を立てる（813bb8）
         self.shape(duty_shape("見渡し", "担当", "until-idle"))
@@ -241,23 +235,6 @@ class FlowAsk(FlowWorld, unittest.TestCase):
         self.assertIsNone(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"])
         bare["attrs"].update(name="見渡し", lifecycle=gitx.PERSISTENT)
         self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"]["path"], "/r/w")
-
-    def held_by_the_bare_department(self, *texts):
-        """受け持ち「調べ」が until-idle の間に素の名前の部署「調べ」に積まれたタスク（texts）を残して、受け持ちを per-ask に替えた形。
-        積まれたタスクの並び。"""
-        self.shape(duty_shape("調べ", "調べ役", "until-idle"))
-        for text in texts:
-            self.expect(0, self.src, "--ask", "調べ", "--text", text)
-        held = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
-        self.assertEqual(len(held), len(texts))
-        self.shape(duty_shape("調べ", "調べ役", "per-ask"))
-        return held
-
-    def bare_department(self):
-        """--tree と同じ読みで引いた、(会社 src の行, 素の名前の部署「調べ」の行)。"""
-        companies = roster.survey(self.cfg, self.ports)[4]
-        company = next(c for c in companies if c["name"] == "src")
-        return company, next(d for d in company["departments"] if os.path.realpath(d["path"]) == os.path.realpath(self.place))
 
     def test_an_ask_to_a_per_ask_duty_skips_a_stray_department_of_the_bare_name(self):
         # 前の版の周期の起動は、per-ask の受け持ち「調べ」の部署を素の名前「調べ」（always でない）で立て、後のタスクがみなその順番待ちに

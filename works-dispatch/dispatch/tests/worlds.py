@@ -1,12 +1,14 @@
 """試験の場の作り（試験でない helper）。いくつもの試験のファイルが同じ場で回る所を、試験のクラスから借りずにここの 1 か所に置く。
 
-- FlowWorld: --ask と --deliver を入口から回す場（test_deliver.Flow・test_retire・test_setup.AskWithoutRepos などが継ぐ）
+- FlowWorld: --ask と --deliver を入口から回す場（test_deliver.Flow・test_retire などが継ぐ）
+- AskWorld: --ask が部署を立てる道を回す場（test_deliver_ask.FlowAsk・test_setup.AskWithoutRepos が継ぐ）
 - TaskWorld: 入口の --task を回す場（test_task.Task・test_role.TaskWithRole が継ぐ）
 
 どちらも unittest.TestCase と一緒に継ぐ mixin で、自分の試験を持たない（継いでも試験は二度走らない）。
 """
 
 import contextlib
+import io
 import os
 import pathlib
 import re
@@ -15,6 +17,7 @@ from unittest import mock
 
 from . import fakegit
 from .company_cases import CompanyHerdr
+from .deliver_cases import duty_shape
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, make_cfg, run_main
 from .test_provision import git
 import dispatch
@@ -35,6 +38,7 @@ import wake_window
 import wake_knot
 import wake_spawn
 import role_hook
+import roster
 import limit_hook
 import refresh_hook
 import shape_hook
@@ -193,6 +197,33 @@ class FlowWorld(Steps):
         shape = pathlib.Path(self.src) / ".claude" / "company.toml"
         shape.parent.mkdir(exist_ok=True)
         shape.write_text(text, encoding="utf-8")
+
+
+class AskWorld(FlowWorld):
+    """--ask が部署を立てる道を回す場。test_deliver_ask.FlowAsk と、その本の一部を [[repos]] の無い設定で回し直す test_setup.AskWithoutRepos が継ぐ。"""
+
+    def ask_directly(self, task, **given):
+        """本社から orders.ask を、部署の立て方を task に替えて直に呼ぶ。出力。"""
+        with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
+            orders.ask(self.ask_args(**given), self.ports, self.src, task)
+        return buf.getvalue()
+
+    def held_by_the_bare_department(self, *texts):
+        """受け持ち「調べ」が until-idle の間に素の名前の部署「調べ」に積まれたタスク（texts）を残して、受け持ちを per-ask に替えた形。
+        積まれたタスクの並び。"""
+        self.shape(duty_shape("調べ", "調べ役", "until-idle"))
+        for text in texts:
+            self.expect(0, self.src, "--ask", "調べ", "--text", text)
+        held = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
+        self.assertEqual(len(held), len(texts))
+        self.shape(duty_shape("調べ", "調べ役", "per-ask"))
+        return held
+
+    def bare_department(self):
+        """--tree と同じ読みで引いた、(会社 src の行, 素の名前の部署「調べ」の行)。"""
+        companies = roster.survey(self.cfg, self.ports)[4]
+        company = next(c for c in companies if c["name"] == "src")
+        return company, next(d for d in company["departments"] if os.path.realpath(d["path"]) == os.path.realpath(self.place))
 
 
 class TaskWorld:
