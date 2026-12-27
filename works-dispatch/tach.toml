@@ -360,7 +360,7 @@ depends_on = ["deptattrs", "nodes.role", "wakenames"]
 path = "wake_knot"
 depends_on = ["deptattrs", "kit", "gitx", "nodes.deliver", "nodes.wake", "placeattrs", "taskcore", "wakemark", "wakequeue"]
 
-# 受け口の層（API と MCP の stdio が共通に呼ぶ。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・8）。流れの入口（orders など）は
+# 受け口の層（API と MCP の stdio が共通に呼ぶ。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・8）。流れの入口（askflow など）は
 # import せず、関数で受ける
 [[modules]]
 path = "api_tokens"
@@ -646,7 +646,7 @@ depends_on = ["config", "convos", "deptattrs", "ghx", "gitx", "inboxio", "leftov
 path = "unstick"
 depends_on = ["convos", "deptattrs", "nodes.deliver", "nodes.launch", "nodes.wake", "ports", "treelines", "wakemark", "wakenames", "wakestate"]
 
-# orders から分けた、依頼元と親のタスクを決める部品（askboss）・新しい部署を立てる段（asknew）・順番待ちに積む段（askqueue）。orders が読む
+# orders から分けた、依頼元と親のタスクを決める部品（askboss）・新しい部署を立てる段（asknew）・順番待ちに積む段（askqueue）。askflow が読む
 # （タスク a1e13d）
 [[modules]]
 path = "askboss"
@@ -701,7 +701,7 @@ path = "askflow"
 depends_on = ["askboss", "asknew", "askqueue", "autodesk", "convos", "deliver_front", "deliver_target", "deptattrs", "endings", "gitx", "inboxio", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "ports", "queues", "relays", "roster", "shaperole", "wakequeue", "wakestate", "windows"]
 
 # 段 11
-# orders から分けた、順番待ちのタスクを扱うコマンド（--take・--withdraw・--first。--take --ask が orders.ask を呼ぶので orders の上。タスク a1e13d）
+# orders から分けた、順番待ちのタスクを扱うコマンド（--take・--withdraw・--first。--take --ask が askflow.ask を呼ぶので askflow の上。タスク a1e13d）
 [[modules]]
 path = "queuecmds"
 depends_on = ["deliver_front", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.wake", "askflow", "ports", "queues", "roster", "taskclaim", "taskcore", "wakemark", "wakequeue", "installed"]
@@ -975,4 +975,4 @@ depends_on = ["apicmds", "askcmds", "companycmds", "config", "goalcmds", "instal
 # Stop フックの入口（python3 orders.py stop）。依頼の流れは askflow に在る
 [[modules]]
 path = "orders"
-depends_on = ["stops"]
+depends_on = ["stops", "kit"]

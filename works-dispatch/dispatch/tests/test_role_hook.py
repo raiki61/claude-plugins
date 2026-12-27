@@ -438,7 +438,7 @@ class Hook(unittest.TestCase):
         def version(name: str) -> tuple[pathlib.Path, contextlib.AbstractContextManager[object]]:
             script = pathlib.Path(self.src) / "cache" / name / "dispatch" / "dispatch.py"
             write(script, "")
-            return script, mock.patch.multiple(role_hook, DISPATCH_PY=str(script), RUN=f"python3 {script}")
+            return script, mock.patch.multiple(installed, DISPATCH_PY=str(script), RUN=f"python3 {script}")
         (old, as_old), (new, as_new) = version("aaaa"), version("bbbb")
         with as_old:
             self.assertIn(str(old), given(role_hook.changed(payload, self.env)))

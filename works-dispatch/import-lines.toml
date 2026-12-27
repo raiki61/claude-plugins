@@ -8,62 +8,62 @@
 name = "発言の前（部署でない）"
 run = ["dispatch/role_hook.py", "--prompt"]
 stdin = '{"cwd": "/", "session_id": "s1", "hook_event_name": "UserPromptSubmit"}'
-modules = 20
+modules = 21
 
 [[entry]]
 name = "発言の前（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "UserPromptSubmit", "--prompt"]
-modules = 43
+modules = 44
 
 [[entry]]
 name = "会話の始まり（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "SessionStart"]
-modules = 43
+modules = 44
 
 [[entry]]
 name = "ターンの終わりの差し戻し（部署でない）"
 run = ["dispatch/orders.py", "stop"]
 stdin = '{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}'
-modules = 16
+modules = 17
 
 [[entry]]
 name = "ターンの終わりの差し戻し（部署）"
 run = ["dispatch/tests/dept_scene.py", "orders.py", "Stop", "stop"]
-modules = 36
+modules = 37
 
 [[entry]]
 name = "待ち受け（部署でない）"
 run = ["dispatch/wake_hook.py"]
 stdin = '{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}'
-modules = 16
+modules = 17
 
 [[entry]]
 name = "発言の前に回答待ちの印を外す口（部署）"
 run = ["dispatch/tests/dept_scene.py", "wake_hook.py", "UserPromptSubmit", "--resume"]
-modules = 16
+modules = 17
 
 # 部署の待ち受けは知らせが来るまで終わらないので、待つ段の部品の import だけを測る
 [[entry]]
 name = "待ち受けの待つ段（部署）"
 run = ["-c", "import sys; sys.path.insert(0, 'dispatch'); import wake_wait"]
-modules = 74
+modules = 75
 
 [[entry]]
 name = "ターンの終わりのプラグインの読み直し（部署でない）"
 run = ["dispatch/refresh_hook.py"]
 stdin = '{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}'
-modules = 15
+modules = 16
 
 [[entry]]
 name = "ターンの終わりのプラグインの読み直し（部署）"
 run = ["dispatch/tests/dept_scene.py", "refresh_hook.py", "Stop"]
-modules = 23
+modules = 24
 
 [[entry]]
 name = "ターンの終わりの会社の形の見直し（会社でない）"
 run = ["dispatch/shape_hook.py"]
 stdin = '{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}'
-modules = 9
+modules = 10
 
 [[entry]]
 name = "PR を渡す前の確かめ（部署でない）"

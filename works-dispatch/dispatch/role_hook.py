@@ -81,6 +81,7 @@ import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
+    from kit import py311  # noqa: E402,F401 読むだけで版を確かめる
     # 持ち主の発言のたびに待たせて走るので、頭で読むのは部署か会社の場所かを見分ける部品だけ。ほかは、要ると分かった後に使う関数の中で読む
     # （docs/internals.md の「起動で読む物」）
     from kit import filex  # noqa: E402

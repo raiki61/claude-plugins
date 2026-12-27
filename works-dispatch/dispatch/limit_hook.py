@@ -29,6 +29,7 @@ import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
+    from kit import py311  # noqa: E402,F401 読むだけで版を確かめる
     from kit import filex  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402

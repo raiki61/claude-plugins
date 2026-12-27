@@ -147,7 +147,7 @@
 
 フックは、works-dispatch を入れた全部の会話でターンごとに走る（部署でない会話でも）。そのうち発言の前とターンの終わりの口は、部品を読む時間がそのまま会話の待ち時間になる。だから、どの入口も要ると分かった物だけを読む。
 
-- フックの入口のファイルの頭で import するのは、部署か（作業場の git の設定に `company.role` が在るか）を見分ける部品だけ。部署と分かった後に要る部品は、使う関数の中で import する。待ち受けの待つ段（`wake_wait.py`）は、会話の裏で何時間も動くので、要る部品をまとめて頭で読む。
+- フックの入口のファイルの頭で import するのは、部署か（作業場の git の設定に `company.role` が在るか）を見分ける部品だけ。部署と分かった後に要る部品は、使う関数の中で import する。待ち受けの待つ段（`wake_wait.py`）は、会話の裏で何時間も動くので、直に使う部品をまとめて頭で読む。`tomllib` を使う部品を後で読むので、Python が 3.11 以上かは `kit/py311.py` を頭で読んで確かめる。
 - `dispatch.py` は、口ごとの `*cmds.py`（引数の定義と段）を全部読み、流れの部品は、受け持つ段が決まってから、その段の中で読む。引数の説明に値を出すだけの定数は、流れの部品でなく `routing.py` に置く。
 - 口の束 `ports.py` は、アダプタを、その口の名前が初めて引かれたときに読む（モジュールの `__getattr__`。https://peps.python.org/pep-0562/ ）。
 - 遅らせる import のほかの既製の手は使わない。標準の `importlib.util.LazyLoader` は、読み込みの失敗が後の別の所で出る（Python の文書も、起動の時間が大事な場合のほかは勧めない。https://docs.python.org/3/library/importlib.html#importlib.util.LazyLoader ）。`lazy import` の文（https://peps.python.org/pep-0810/ ）は Python 3.15 からで、works-dispatch が動く下限の 3.11 では書けない。

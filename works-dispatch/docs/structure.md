@@ -22,7 +22,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 外への口  ports（束ね役）  herdr（+ _call _argv）  claudex（+ _talk _proc _trust _price _hook _screen）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
-下回り  kit/（使い回せる部品。cmdrun  filex  procx  timex）  jsonio  config  known_keys  installed
+下回り  kit/（使い回せる部品。cmdrun  filex  procx  py311  timex）  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
 写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
@@ -121,7 +121,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `endings.py` — 部署の会話が自分で打つ、止まり方と終わり方（`--wait`・`--rest`・`--done`）。印（部署の属性に書く。`--wait` は人の回答待ち、`--rest` は会話を空にしてよい区切り、`--done` は部署を片付けてよい終わり）を書く条件と、断る訳を持つ。
 - `askedwork.py` — 部署がほかへ頼んだタスクのうち、答えの出ていない物を受信箱のログから引く（どのログを読み、どの行をこの部署が頼んだと見るか）。`--done` を断るかと、結果報告した部署のターンの終わりを Stop フックが差し戻す（終わらせずに続けさせる）かを決めるのに使う。`endings.py` から分けた。
 - `leftovers.py` — 結果報告した部署が畳まれずに残る訳（`leftover`）と、ブランチがメインブランチに入ったか（`landed`・`merged_into`）、結果報告の後に人が話しかけたか（`talked_since`）。`--clean`・一覧を開く回・Stop フックが使う。`endings.py` から分けた。
-- `autoask.py` — 人の代わりに台本が `--ask` を打つ口（`AutoAsk`）。片づかなかったツールの仕事（`calls.py`）・受け持ちの起動（`starts.py`）・担当者の部署が立っていないリマインダー（`reminds.py`）が、`orders.ask` へ同じ渡し方でタスクを渡す。
+- `autoask.py` — 人の代わりに台本が `--ask` を打つ口（`AutoAsk`）。片づかなかったツールの仕事（`calls.py`）・受け持ちの起動（`starts.py`）・担当者の部署が立っていないリマインダー（`reminds.py`）が、`askflow.ask` へ同じ渡し方でタスクを渡す。
 - `starts.py` — 受け持ちを起動する流れ。
 - `move.py` — `--move` と `--move --from <アカウント>`。立っている部署か窓口の会話を、ほかのアカウントで起動し直す入口と、1 回分の流れ（設定を読み、移る先を選び、起動し直すか待つかを決める）。
 - `movestop.py` — 立っている部署か窓口の会話を、入れ替えるために終える所と、終えた会話へ戻る手（窓の前に居る物の見分け・`/exit` か `claude stop` か・ターンの途中なら止めない守り・残った裏の Bash）。`--move` と、PR の部署の送り直し（`catchups.py`）が使う。会話の終え方を替えるときに直すのはここ。
@@ -267,6 +267,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
   - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
   - `kit/filex.py` — ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・終わりだけの読み（`tail`）・パスの比べ（`same`・`inside`・`folded`）。
   - `kit/procx.py` — ほかの処理が居るか（`alive`）と、コマンドの並びをシェルに打てる字にする `command_text`。外のコマンドは起動しない（起動は `cmdrun`）。
+  - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。`tomllib` を使う部品を後で読むフックの入口が、頭で一番先に読む。
   - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。

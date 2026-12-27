@@ -120,7 +120,7 @@ class Installed(unittest.TestCase):
         theirs.write_text("", encoding="utf-8")
         (other / "plugins" / "installed_plugins.json").write_text(
             json.dumps({"plugins": {"works-dispatch@raiki61": [{"scope": "user", "installPath": str(theirs.parent.parent)}]}}), encoding="utf-8")
-        with mock.patch.object(roster, "DISPATCH_PY", str(self.new)):
+        with mock.patch.object(installed, "DISPATCH_PY", str(self.new)):
             self.assertIn(theirs.as_posix(), roster.run_for(str(other)))
             self.assertIn(theirs.as_posix(), roster.run_for(None, {"CLAUDE_CONFIG_DIR": str(other)}))   # 設定に書いていないアカウントは env のフォルダ
             self.assertEqual(roster.run_for(None, {"HOME": str(self.root.parent / "nohome")}), installed.RUN)   # ~/.claude に控えが無い

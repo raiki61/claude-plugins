@@ -124,7 +124,7 @@ class RoleSize(unittest.TestCase):
 
     def test_the_count_does_not_depend_on_where_the_plugin_is_installed(self) -> None:
         here = measured(shape())
-        with mock.patch.object(role_hook, "RUN", "/x/python3 /a/much/longer/place/" + "p" * 300 + "/dispatch.py"):
+        with mock.patch.object(installed, "RUN", "/x/python3 /a/much/longer/place/" + "p" * 300 + "/dispatch.py"):
             self.assertEqual(measured(shape()), here)
 
     def test_an_unreadable_shape_stops(self) -> None:
