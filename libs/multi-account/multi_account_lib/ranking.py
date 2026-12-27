@@ -79,18 +79,25 @@ def lasting_hot(windows, early_percent, reset_hours, now):
             and (windows[k]["resets_at"] is None or windows[k]["resets_at"] - now > reset_hours * 3600)]
 
 
+def _barred(a, w, limit_percent, now, margin_minutes):
+    """アカウント a を選べない (訳の並び, 選べるようになる時刻, 時間帯で閉じているか)。時刻は、訳が無いか、時刻の分からない訳が在れば None。
+    w は枠の名 → window の形。"""
+    over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= limit_percent]
+    closed = shut(a.hours, now, margin_minutes)
+    why = [f"{k} が {w[k]['used']}% で上限 {limit_percent}% に達した" for k in over] + ([closed] if closed else [])
+    ends = [w[k]["resets_at"] for k in over] + ([reopens(a.hours, now)] if closed else [])
+    return why, max(ends) if ends and None not in ends else None, closed is not None
+
+
 def _row(a, limits, limit_percent, now, running, margin_minutes, early_percent, early_reset_hours):
     """アカウント 1 つの行（rank の 1 要素）。"""
     raw = limits.get(a.name) if a.limits else None
     old = stale(raw, now)   # 古い控え（取り直せていない）は、使用率が分からない物と同じに扱う
     known = isinstance(raw, dict) and not old
     w = {k: window(raw.get(k) if known else None, now) for k in WINDOWS}
-    over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= limit_percent]
     used = [w[k]["used"] for k in WINDOWS if w[k]["used"] is not None]
     last = [window(raw.get(k), now)["used"] for k in WINDOWS] if old else []
-    closed = shut(a.hours, now, margin_minutes)
-    ends = [w[k]["resets_at"] for k in over] + ([reopens(a.hours, now)] if closed else [])
-    why_not = [f"{k} が {w[k]['used']}% で上限 {limit_percent}% に達した" for k in over] + ([closed] if closed else [])
+    why_not, opens, closed = _barred(a, w, limit_percent, now, margin_minutes)
     named_only = getattr(a, "named_only", False)
     return {
         "name": a.name,
@@ -106,9 +113,9 @@ def _row(a, limits, limit_percent, now, running, margin_minutes, early_percent, 
         "reason": "、".join(why_not) or (NAMED_ONLY if named_only else None),
         "named_only": named_only,
         "named_ok": named_only and not why_not,
-        "eligible_at": max(ends) if why_not and None not in ends and not named_only else None,
+        "eligible_at": None if named_only else opens,
         "hours": a.hours.text if a.hours else None,
-        "shut": closed is not None,
+        "shut": closed,
         "score": urgency(w["seven_day"], w["five_hour"], limit_percent, now) if known else None,
         "held": known and bool(lasting_hot(w, early_percent, early_reset_hours, now)),
         "peak": max(used) if used else None,
