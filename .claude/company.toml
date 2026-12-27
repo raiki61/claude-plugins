@@ -11,11 +11,12 @@ name = "claude-plugins"
 description = "持ち主の Claude Code のプラグインと、それを配る marketplace"
 gh_user = "raiki61"
 # 窓口は本社（代表の clone ~/src/claude-plugins。main を出しておく）の会話で、役は下の [[roles]] の「窓口」（持ち主 2026-10-26「はい。窓口たてていいよ。mainに」）。
-# 前は my_notes の司令塔が兼ねていた（業務改革の案 1-3、社長室の答え bce452）。司令塔はこれまでどおり、この会社の部署へ部署の名前で直に頼んでよい
+# 前は my_notes の司令塔が兼ねていた（業務改革の案 1-3、社長室の答え bce452）。司令塔はこれまでどおり、この会社の部署へ部署の名前で直に頼んでよい。
+# 司令塔は呼び名で、コマンドと下の値（desk・report_to・by・holders）には、その会話の名前で、my_notes の会社の形の役の名前でもある「相談」を書く（「司令塔」では引けない。タスク 1f10ca）
 desk_role = "窓口"   # --desk で --role を省いたときの役（本社の会話の役）
 # 本社の会話が --desk で名付くまでの窓口。works-dispatch は本社に名付いた窓口が在ればそちらを先に引き、無いときだけこれを使う。
 # 消すと、名付くまで会社の名前だけで宛てた頼み（--ask claude-plugins）が止まる（nodes/deliver.py の「窓口が名付けられていない」）
-desk = "my_notes/司令塔"
+desk = "my_notes/相談"
 
 default_role = "作業"   # --task で --role を省いたときの役
 
@@ -119,8 +120,8 @@ effort = "medium"   # 標準を書き、ずれを見つけて頼む。規約の�
 # 持ち主 2026-10-17「一旦cronは不要で。役や部署として書いておき。呼び出したいときに呼び出せたらいいです」）。
 # 返す先と起動してよい会話は、同じ形の my_notes の業務改革にそろえて司令塔。部署がまだ無ければこの名前で立ち、在れば順番待ちに積む。
 [skills.start]
-report_to = "my_notes/司令塔"
-by = ["司令塔"]
+report_to = "my_notes/相談"
+by = ["相談"]
 text = """\
 標準として、プラグインをまたぐ標準（docs/standards/）と各プラグインの今の作りを見比べ、\
 ずれの大きい順に 1〜3 個を選んで片付けてください（プラグインの中の直しはその担当に頼む）。\
@@ -150,15 +151,15 @@ lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 # 業務改革の部署にだけ足される文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md のタスク 79eacf）
 # terms: english-begin
 description = """\
-Inspect claude-plugins' organization (departments, roles, and the ask flow in the company shape .claude/company.toml) from outside and carry it end to end: proposals, landing approved fixes yourself, and reporting to `my_notes/司令塔` (the control tower) whether they worked. \
+Inspect claude-plugins' organization (departments, roles, and the ask flow in the company shape .claude/company.toml) from outside and carry it end to end: proposals, landing approved fixes yourself, and reporting to `my_notes/相談` (the control tower) whether they worked. \
 Each ask and delivery arrives in an empty conversation, so every time, before doing anything else, read all of docs/reform/procedure.md and follow it; it holds the files, steps and rules of this duty"""
 # terms: english-end
 paths = ["docs/reform/"]
 role = "担当"
 effort = "medium"   # 改善の記録を読んで組織を点検し、案と報告を書く。判断なのでモデルは Opus のまま
 [skills.start]
-report_to = "my_notes/司令塔"
-by = ["司令塔"]
+report_to = "my_notes/相談"
+by = ["相談"]
 text = """\
 業務改革として、claude-plugins の部署の組織を外から点検し、改善点を大きい順に挙げてください。\
 前提が違う、点検しない方がいい、と思ったら、そう返してください。\
@@ -201,7 +202,7 @@ context = "new"
 # 数: 2026-10-24 11〜21 時の要求 1,154 回で、5 分を超えて 1 時間以内の間が 27 回、そのうち keepalive を送れない間（ターンの中の前景の --land や、何も待たずにターンを終えた後）が 14 回。
 # 条件: my_notes の指南 llm-agent-workflow-cost-design-guide.md の 3.3 の「1 時間が得 ⇔ 5 分で切れて書き直す量 Q が、書き込み W0 の 0.625 倍を超える」。この窓では Q 165 万・0.625 × W0 185 万、10-21〜24 の窓では Q 438 万・407 万
 # 未解決の質問（要約の頭書きの [[open]]）の 1 件ごとの担当者（holder）を --deliver が確かめる。書けるのはタスク番号・owner:choose・owner:confirm・依頼元の名前（my_notes の司令塔は持ち主への中継を兼ねるので除く。タスク 24e521・b6778d）
-holders = ["司令塔"]
+holders = ["相談"]
 # 結果報告の必須の項目。既定の 4 つに「見直し」（main に入れる前に変更を見せた見直し役と判定。要約の頭書きの [review]）を足し、
 # 欠ければ --deliver が送らない（役の本文の「Before landing, show your changes to a fresh reviewer」を機械で守らせる。タスク 5c841f。
 # works-dispatch の skills/dispatch/references/deliver.md の「見直しのフィールド」）
@@ -229,7 +230,7 @@ If something needing the front desk's or the owner's judgment comes up after del
 Before writing a question or steps for the owner, or an open question, settle inside the company what can be settled there: run what you can yourself, route what is outside your duty with --ask, and if a tool has no entry point for it, ask that tool's 「担当」 to fix the tool. \
 Ask the owner only about choices of value (what to build, which to adopt; holder owner:choose) and things to confirm before doing (outward writes and irreversible operations, 「判断の線」 of the root CLAUDE.md; holder owner:confirm). \
 Write each open question as one [[open]] entry in the summary's front matter (TOML whose first and closing lines are +++) with question and holder (the one who follows it to the end); if none, open = []; no open-questions heading in the body. \
-For items not aimed at the owner, the holder is the id of the ask you routed with --ask (--todo cannot follow a department name), or the asker's name if you cannot decide where to route it (the asker keeps it). Never make `my_notes/司令塔` (the control tower) a holder; it doubles as the relay to the owner. \
+For items not aimed at the owner, the holder is the id of the ask you routed with --ask (--todo cannot follow a department name), or the asker's name if you cannot decide where to route it (the asker keeps it). Never make `my_notes/相談` (the control tower) a holder; it doubles as the relay to the owner. \
 Compact breaks (step 7-2 of works-dispatch/docs/specs/2026-10-25-compact-restart-plan.md, 5.1): mid-ask, when one part of the work is done (reading, a fix, etc.) and more follows, run dispatch.py --compact <focus> and end the turn. The focus holds the ask id and the next step; for anything longer, give the path of compact-next.md in your workspace's git dir (`git rev-parse --git-dir`) and write that file only after the command says it set the mark, before ending the turn. Do not estimate the context size; the command decides whether compacting pays, and if not yet, go on and run it again at the next break. Do not run it when delivery looks closer than about 30 requests (6–9 turns), and never after delivering. \
 Language: everything the owner reads (deliveries, questions, docs, commit messages, the screen) is in Japanese; only text that AI alone reads is in English (「会話」 of the root CLAUDE.md). Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
@@ -265,7 +266,7 @@ main への取り込みは、人のレビューの代わりに、会社の形（
 name = "窓口"
 model = "opus"
 effort = "medium"
-holders = ["司令塔"]   # 理由は役「担当」の holders のコメント（窓口も部署のタスクに結果報告で返す）
+holders = ["相談"]   # 理由は役「担当」の holders のコメント（窓口も部署のタスクに結果報告で返す）
 deliver_check = "python3 works-dispatch/dispatch/terms.py --deliver"   # 役「担当」と同じ
 # AI だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md のタスク 79eacf）
 # terms: english-begin
@@ -279,7 +280,7 @@ Also take asks that departments send by company name (--ask claude-plugins): for
 For rooms left in the --clean list, read the reasons and decide whether to clean them up; if so, run --retire <department>. \
 Of the open questions in departments' deliveries, ask the owner only those whose holder is owner:choose or owner:confirm. \
 Keep main checked out in the head office; do not switch branches there and do not edit there (so conversations that read the head office directly see the current main; 「ローカルの操作」 of the root CLAUDE.md). \
-`my_notes/司令塔` (the control tower) also asks this company's departments directly, so do not relay its asks. \
+`my_notes/相談` (the control tower) also asks this company's departments directly, so do not relay its asks. \
 Language: talk with the owner in Japanese, and keep everything the owner reads in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
 [roles.settings]
@@ -298,7 +299,7 @@ name = "作業"
 model = "opus"   # 理由は頭の「受け持ちごとの model・effort」のコメントの「ただし model は」の項
 effort = "medium"
 # 未解決の質問（要約の頭書きの [[open]]）の 1 件ごとの担当者（holder）を --deliver が確かめる。書けるのはタスク番号・owner:choose・owner:confirm・依頼元の名前（my_notes の司令塔は持ち主への中継を兼ねるので除く。タスク 24e521・b6778d）
-holders = ["司令塔"]
+holders = ["相談"]
 # 結果報告の必須の項目。既定の 4 つに「見直し」（main に入れる前に変更を見せた見直し役と判定。要約の頭書きの [review]）を足し、
 # 欠ければ --deliver が送らない（役の本文の「Before landing, show your changes to a fresh reviewer」を機械で守らせる。タスク 5c841f。
 # works-dispatch の skills/dispatch/references/deliver.md の「見直しのフィールド」）
@@ -324,7 +325,7 @@ If something needing the front desk's or the owner's judgment comes up after del
 Before writing a question or steps for the owner, or an open question, settle inside the company what can be settled there: run what you can yourself, route what is outside your duty with --ask, and if a tool has no entry point for it, ask that tool's 「担当」 to fix the tool. \
 Ask the owner only about choices of value (what to build, which to adopt; holder owner:choose) and things to confirm before doing (outward writes and irreversible operations, 「判断の線」 of the root CLAUDE.md; holder owner:confirm). \
 Write each open question as one [[open]] entry in the summary's front matter (TOML whose first and closing lines are +++) with question and holder (the one who follows it to the end); if none, open = []; no open-questions heading in the body. \
-For items not aimed at the owner, the holder is the id of the ask you routed with --ask (--todo cannot follow a department name), or the asker's name if you cannot decide where to route it (the asker keeps it). Never make `my_notes/司令塔` (the control tower) a holder; it doubles as the relay to the owner. \
+For items not aimed at the owner, the holder is the id of the ask you routed with --ask (--todo cannot follow a department name), or the asker's name if you cannot decide where to route it (the asker keeps it). Never make `my_notes/相談` (the control tower) a holder; it doubles as the relay to the owner. \
 A 「作業」 department is cleaned up after delivery, so do not make yourself a holder. \
 Finally, once the branch is in main and delivered (after the delivery, for an ask with no commits), run dispatch.py --done and end the turn (the room is cleaned up at the end of that turn). \
 If --done refuses: for an undelivered ask, deliver first and run it again; if it says the branch is not in main, run git fetch origin and run it again. For any other reason (uncommitted changes, commits not in main, etc.), do not delete or commit anything; deliver the reason with --deliver --again and stop without running --done (the front desk sees it in the --clean list and decides whether to clean it up). \

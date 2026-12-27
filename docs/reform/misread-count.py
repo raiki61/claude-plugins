@@ -15,7 +15,7 @@ lang の en・ja は役の本文の言語だけを指す。
 - undelivered_again: その差し戻しの 2 回目以降（差し戻しの後も納品せずに止まった）
 - unlanded: 納品した後、main に入れずに止まろうとして差し戻された（「納品済みだが」/「is delivered, but the branch」）
 - undone: 納品して main に入れた後、--done を打たずに止まろうとして差し戻された（「納品済みで、ブランチも」/「is delivered and the branch」）
-- holder_reject: 納品の検査が担当者（holder）の値で止めた（「担当者「…」は … のどれでもない」）。うち司令塔（前の名前の社長室・段取りも）か自分の受け持ちの名前を書いた物は holder_relay_or_self
+- holder_reject: 納品の検査が担当者（holder）の値で止めた（「担当者「…」は … のどれでもない」）。うち司令塔（会話の名前の相談と、前の名前の社長室・段取りも）か自分の受け持ちの名前を書いた物は holder_relay_or_self
 - commit_after: 通った納品（出力に「納品 <受付> →」）の後、次の頼み（「頼みです（受付」）が届く前に git commit を打った（--again の納品の前の commit も数える）
 
 拾う文の版: works-dispatch 0.187.0（タスク a8b7bb）で、納品の出力は「結果報告 <タスク番号> →」に、届いた頼みの頭は「タスクです（タスク番号」に
@@ -42,8 +42,8 @@ STOP = ("Stop hook blocking error from command", "Stop hook feedback:")
 # 待ち受けが遅れて送る差し戻しは、利用者の文として頭に LATE_NOTE（wake_hook.py）を付けて届く
 LATE = ("（ターンの終わりに", "(A notice left")
 KINDS = ("undelivered", "undelivered_again", "unlanded", "undone", "holder_reject", "holder_relay_or_self", "commit_after")
-# 持ち主への中継の会話の名前（司令塔は 2026-10-24 に社長室・段取りから名前が替わった）
-RELAYS = ("司令塔", "社長室", "段取り")
+# 持ち主への中継の会話の名前（2026-10-24 に社長室・段取りから司令塔に、2026-11-11 に会話の名前が相談に替わった）
+RELAYS = ("相談", "司令塔", "社長室", "段取り")
 AGAIN = re.compile(r"(\d+) 回目）|this is #(\d+)")
 COMMIT = re.compile(r"\bgit(\s+-\S+(\s+\S+)?)*\s+commit(?![\w-])")
 # 英語にした役の本文にだけ在る文（担当・作業・窓口のどれにも在る Language の行の頭）
