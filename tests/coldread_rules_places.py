@@ -8,7 +8,9 @@ from typing import NoReturn
 
 import child_cpu
 
-from coldread_rules_fixtures import BODY, check, g, GATE, patched, posting_bodies, put, rule, run_main, sh_path, WORK
+from coldread_rules_fixtures import BODY, check, g, GATE, posting_bodies, put, rule, run_main, sh_path, WORK
+from typed_fakes import swap
+import coldread_postnotes   # 上の部品が、試すゲートの隣の置き場を sys.path に足した後に読む
 
 
 
@@ -469,10 +471,14 @@ def substitutions_inside_braces_run() -> None:
 # 飛ばしの印を見る所(wants_skip)が落ちても、フックを倒さずに下の検査へ進む(前は try の外で、落ちるとフックが倒れ、無検査で通った)
 @rule
 def broken_skip_check_does_not_bypass_the_gate() -> None:
-    def broken(command: str) -> NoReturn:
+    asked: list[str] = []
+
+    def broken(command: str, prepared: tuple[str | None, list[str]] | None = None) -> NoReturn:
+        asked.append(command)
         raise RuntimeError("boom")
-    with patched(wants_skip=broken):
+    with swap(g, coldread_postnotes.wants_skip)(broken):
         _, out = run_main("gh issue comment 1 --body-file /nonexistent/x.md", WORK)
+    check(bool(asked), "落ちる wants_skip の代役が呼ばれていない")
     check('"deny"' in out, "wants_skip が落ちたときに止めなかった: %r" % out[:200])
 
 

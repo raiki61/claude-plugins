@@ -62,7 +62,7 @@ class AccountToken(unittest.TestCase):
         own = "Claude Code-credentials-ba563974"   # sha256("/h/.claude-w") の頭 8 桁
         run = Keychain({own: login})
         tok, note = claude_auth.account_token("/h/.claude-w", {}, None, "darwin", run)
-        self.assertEqual((tok, note), (TOK, f"Keychain({own})"))
+        self.assertEqual((tok, note), (TOK, f"keychain({own})"))
 
     def test_default_folder_uses_the_plain_item(self) -> None:
         # CLAUDE_CONFIG_DIR を入れずに起動する claude は、名前に足し書きの無い項目を使う
