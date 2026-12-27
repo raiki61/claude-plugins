@@ -9,6 +9,7 @@ from unittest import mock
 
 from .portstubs import swap
 from . import DISPATCH, fakegit, scratch, write
+import installed
 import claudex
 import role_hook
 import rolesize
@@ -144,7 +145,7 @@ class RoleSize(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), swap(role_hook, "put_tmpdir", role_hook.put_tmpdir)(lambda *_: rolesize.SAMPLE_TMP):
             role_hook.main(io.StringIO(json.dumps({"cwd": place, "session_id": "s1", "source": "startup"})), env)
-        text = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"].replace(role_hook.RUN, rolesize.SAMPLE_RUN)
+        text = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"].replace(installed.RUN, rolesize.SAMPLE_RUN)
         self.assertIn(f"受け持ち 調べ（役 担当） {len(text):,}", measured(shape())[1])
 
     def test_the_shape_of_this_repository_fits(self) -> None:

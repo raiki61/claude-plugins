@@ -14,7 +14,7 @@ import sys
 import time
 import typing
 
-from kit import procx
+import installed
 import config
 import deptattrs
 import gitx
@@ -29,8 +29,6 @@ if typing.TYPE_CHECKING:
     from waketypes import Ending, Restart, Spawn, WakeEdge, WakePlan
 
 
-DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-RUN = procx.command_text((sys.executable, DISPATCH_PY))   # roster.RUN と同じ字
 RETIRES = "retires"   # 受信箱の下の、--retire を走らせた出力の置き場
 MOVES = "moves"   # 受信箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
 
@@ -65,7 +63,7 @@ def retire_later(got: WakePlan, attrs: deptattrs.Attrs, spawner: Spawner = Spawn
     終わりの値を .done に書く（0 でなければ --tree と --todo が出す。health.py）。"""
     name = attrs.name
     assert name is not None   # 名前の無い場所には待ち受けを張らない（wake_hook.plan）
-    argv = ([sys.executable, "-u", DISPATCH_PY, "--retire", f"{got['company']}/{name}"]
+    argv = ([sys.executable, "-u", installed.DISPATCH_PY, "--retire", f"{got['company']}/{name}"]
             + (["--config", attrs.config] if attrs.config else []))
     provision.mark(got["cwd"], got["root"], {wakenames.FINISHED: None}, gitx)
     try:
@@ -115,7 +113,7 @@ def untie(got: WakePlan, edges: Sequence[WakeEdge], spawner: Spawner = Spawner()
             f"取り出し、タスク番号と依頼元はそのままに{crew}の部署で受ける。受け持ちは {owner}。）")
     tail = ask_id[-6:]
     # ブランチ名はタスクの部署の既定と同じ選び方（在るブランチとぶつかれば次の候補。my_notes のタスク e77306）
-    argv = ([sys.executable, "-u", DISPATCH_PY, "--take", ask_id, "--ask", f"{company}/{crew}", "--task", f"{owner}：{tail}",
+    argv = ([sys.executable, "-u", installed.DISPATCH_PY, "--take", ask_id, "--ask", f"{company}/{crew}", "--task", f"{owner}：{tail}",
              "--branch", gitx.ask_branch(tail, gitx.branch_names(root)), "--text", note] + (["--config", attrs.config] if attrs.config else []))
     try:   # 会話の処理が止まっても --take を止めない（restart_first と同じ殻）
         out, waiter = spawner.run_logged(argv, os.path.join(got["inbox"], TAKES), ask_id, root)
@@ -139,7 +137,7 @@ def restart_first(got: WakePlan, key: str, light: bool = True, spawner: Spawner 
     attrs = placeattrs.read(got["cwd"])
     name = attrs.name
     assert name is not None   # 名前の無い場所には待ち受けを張らない（wake_hook.plan）
-    argv = ([sys.executable, "-u", DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
+    argv = ([sys.executable, "-u", installed.DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
             + ([] if light else ["--mid-task"])   # 移す費用の安い時でなければ、--if-changed は使用率の目安の腕で移さない（wake_move.light）
             + (["--config", attrs.config] if attrs.config else []))   # -u: 途中で止まっても、そこまでの出力を残す
     provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: got["session"]}, gitx)

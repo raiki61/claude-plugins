@@ -10,17 +10,10 @@ import subprocess
 import sys
 import typing
 
-from kit import timex
-from ports import chat
-import api_core
-import api_tokens
-import boardview
-import mcp_stdio
 import routing
-from nodes import deliver
-from taskcore import claim as claim_rules
 
 if typing.TYPE_CHECKING:
+    import api_core
     import argparse
     from apitypes import AskRequest, EntryOut, NoteRequest, SettleRequest
     from collections.abc import Callable, Iterable, Mapping
@@ -34,13 +27,15 @@ def options(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--release", metavar="タスク番号", help="取ったタスクを外す（--claimant と --fence が要る）")
     ap.add_argument("--claimant", metavar="名前", help="--claim・--heartbeat・--release と一緒に: 取り手の名前（[a-z0-9._-] の 1〜64 字。"
                     "ログには local/<名前> で残る。既定は無い）")
+    from taskcore import claim as claim_rules
     ap.add_argument("--ttl", type=int, metavar="秒", help=f"--claim・--heartbeat と一緒に: 期限の長さ（{claim_rules.TTL_MIN}〜{claim_rules.TTL_MAX}。"
                     f"省けば --claim は {claim_rules.TTL_DEFAULT}、--heartbeat は今の期限の長さ）")
     ap.add_argument("--fence", type=int, metavar="番号", help="--heartbeat・--release と一緒に: --claim が出した fence の番号")
     ap.add_argument("--token", nargs="+", metavar=("new|revoke", "名前"), help="API のトークンを作る（new <名前> --scope <範囲>。値は 1 度だけ出す）"
                     "か消す（revoke <名前>）。置き場は ~/.config/works-dispatch/tokens.toml")
-    ap.add_argument("--scope", choices=api_tokens.SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
+    ap.add_argument("--scope", choices=routing.TOKEN_SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
                     "対話の端末からだけ作れる）")
+    from ports import chat
     ap.add_argument("--mcp", action="store_true", help=f"MCP の stdio のサーバーとして動く（{chat.NAME}・Codex の設定から起動する。範囲は環境変数 "
                     "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
 
@@ -55,6 +50,7 @@ def _child_env(env: Mapping[str, str] | None, mcp: bool) -> dict[str, str]:
     """値を返す入口が打つ dispatch.py の環境。env を省けば今の環境で、mcp でなければ会話の id を外した物。"""
     out = dict(os.environ if env is None else env)
     if not mcp:
+        from ports import chat
         out.pop(chat.SESSION_ENV, None)
     return out
 
@@ -68,6 +64,7 @@ def api_entries(cwd: str, env: Mapping[str, str] | None = None, run: Callable[..
     打ったときと同じに、打った会話から決める。会話の外（Codex など）で動くなら --from-name に受け口の名前（local）を付け、依頼元を外の依頼元の
     「mcp:local」にする（設計 docs/specs/2026-12-16-outside-requester-design.md の 3）。"""
     env = _child_env(env, mcp)
+    from ports import chat
     in_chat = mcp and bool(chat.session_of(env))
 
     def boss(req: AskRequest | NoteRequest | SettleRequest) -> list[str]:
@@ -101,6 +98,7 @@ def api_entries(cwd: str, env: Mapping[str, str] | None = None, run: Callable[..
         said = ["--answer", f"--text={req['answer']}"] if req.get("answer") else [f"--text={req['why']}"] if req.get("why") else []
         return call(["--settle", req["question"], *boss(req), f"--via={req['via']}", *said])
 
+    import api_core
     return api_core.Entries(ask, note, settle)
 
 
@@ -122,7 +120,9 @@ def mcp(a: argparse.Namespace, ports: Ports) -> object:
     """--mcp。"""
     if not a.mcp:
         return routing.NEXT
+    import mcp_stdio
     where = mcp_stdio.place(ports.env, os.getcwd())
+    import api_core
     return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(api_entries(where, env=ports.env, mcp=True), inbox_for,
                                                                          env=ports.env, spawn=mcp_stdio.spawn))
 
@@ -136,10 +136,14 @@ def _claim(a: argparse.Namespace, ports: Ports, op: str, tid: str) -> int:
     if not common:
         print("止めた: 打った場所が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
+    import api_core
+    import boardview
+    from nodes import deliver
     core = api_core.Core(None, boardview.inbox_for([deliver.inbox_of(common)], ports.git.common_dir), env=ports.env)
     code, got = core.claim(op, tid, api_core.Taker(api_core.LOCAL, a.claimant, via=None), a.ttl, a.fence)
     lease = got.get("lease")
     if code == 200:
+        from kit import timex
         print(f"{tid}: " + (f"取り手 {lease['claimant']}・fence {lease['fence']}・期限 "
                             f"{timex.local(lease['lease_expires_at'], '%Y-%m-%d %H:%M:%S')}" if lease else "誰も取っていない"))
         return 0
@@ -151,6 +155,7 @@ def _claim(a: argparse.Namespace, ports: Ports, op: str, tid: str) -> int:
 
 def _token(a: argparse.Namespace) -> int:
     """--token new <名前> --scope <範囲> / --token revoke <名前>（設計の 3 の「認証」）。"""
+    import api_tokens
     path = api_tokens.tokens_path()
     verb, rest = a.token[0], a.token[1:]
     if verb not in ("new", "revoke") or len(rest) != 1:

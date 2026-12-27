@@ -25,10 +25,7 @@ import placeattrs
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     from kit import filex  # noqa: E402
-    import config  # noqa: E402
     import gitx  # noqa: E402
-    from nodes import tree  # noqa: E402
-    from ports import term  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     print(f"works-dispatch: 会社の形の替わりを herdr に揃えるフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
     sys.exit(0)
@@ -59,6 +56,8 @@ def run(payload: Payload, env: Mapping[str, str] = os.environ, sync: Callable[[s
     common = gitx.common_dir(cwd)
     if not common:
         return False, []
+    import config
+    from nodes import tree
     root = gitx.root_of(common)
     config_path = placeattrs.read(cwd).config
     info = tree.read_info(root, config.folder_of(config_path, env), gitx)
@@ -89,6 +88,7 @@ def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ)
     except Exception as e:  # フックの誤りで会話を止めない
         lines = [str(e)]
     if lines:
+        from ports import term
         print(f"works-dispatch: 会社の形の替わりを {term.NAME} に揃え切れなかった（次のターンの終わりにもう一度揃える。手でなら --sync）: "
               + " / ".join(lines), file=sys.stderr)
     return 0

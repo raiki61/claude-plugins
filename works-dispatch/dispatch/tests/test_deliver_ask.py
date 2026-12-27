@@ -11,11 +11,11 @@ import typing
 import unittest
 
 from .worlds import AskWorld
+import installed
 import gitx
-import orders
+import askflow
 import asknew
 import queuecmds
-import roster
 import retire
 import deliver_target
 import wakequeue
@@ -154,8 +154,8 @@ class FlowAsk(AskWorld):
         self.assertEqual(self.g.worktree_attrs(self.place).get("boss"), "desk")
 
     def test_the_command_handed_to_the_department_is_quoted_with_forward_slashes(self) -> None:
-        self.assertNotIn("\\", roster.RUN)
-        self.assertTrue(roster.RUN.endswith("/dispatch.py") or roster.RUN.endswith("/dispatch.py'"))
+        self.assertNotIn("\\", installed.RUN)
+        self.assertTrue(installed.RUN.endswith("/dispatch.py") or installed.RUN.endswith("/dispatch.py'"))
 
     def test_a_second_ask_waits_in_the_queue_until_the_first_is_delivered(self) -> None:
         self.ask_taken("調べ", "--text", "一つ目")
@@ -317,7 +317,7 @@ class FlowAsk(AskWorld):
                 brief = pathlib.Path(self.root).parent / "b.md"
                 brief.write_text('+++\ntitle = "出荷する"\n+++\n長いタスク\n二行目', encoding="utf-8")
                 a.brief = str(brief)
-                rc = orders.ask(a, self.ports, self.src, task)
+                rc = askflow.ask(a, self.ports, self.src, task)
         self.assertEqual(rc, 0, buf.getvalue())
         self.assertEqual((seen["name"], seen["branch"], seen["role"]), ("出荷", "ship/1", "出荷役"))
         self.assertEqual(os.path.realpath(seen["source"]), os.path.realpath(self.src))
@@ -355,7 +355,7 @@ class FlowAsk(AskWorld):
                     buf = io.StringIO()
                     with contextlib.redirect_stdout(buf):
                         a = self.ask_args(ask="出荷役", text="x", task="出荷", branch="ship/1", forward=True)
-                        rc = orders.ask(a, self.ports, self.src, task)
+                        rc = askflow.ask(a, self.ports, self.src, task)
                 self.assertEqual(rc, code, buf.getvalue())
                 sent = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
                 self.assertEqual([r["status"] for r in sent], [status])
@@ -376,7 +376,7 @@ class FlowAsk(AskWorld):
         sha = self.g.push_origin("main", {".claude/company.toml": '[[roles]]\nname = "出荷役"\ndeliver = ["結論", "差分"]\n'}, "shape")
         a = self.ask_args(ask="出荷役", text="x", task="出荷", branch="ship/1")
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()):
-            orders.ask(a, self.ports, self.src, task)
+            askflow.ask(a, self.ports, self.src, task)
         self.assertEqual(self.g.rev(self.src, "origin/main"), sha)
         self.assertIn("結論・差分", seen["tail"]("<受け手>"))
 

@@ -14,8 +14,8 @@ from . import DISPATCH  # noqa: F401
 from . import schemacheck
 import claudex
 import config
-import limits as limits_
 from config import Account
+from vendor.multi_account_lib import usage
 from nodes import accounts
 from . import scratch
 from .portstubs import BarePorts
@@ -321,7 +321,7 @@ class NoFiveHourWindow(unittest.TestCase):
         d = pathlib.Path(scratch())
         (d / "p2.json").write_text(json.dumps({"five_hour": None, "seven_day": {"used_percentage": 28, "resets_at": 1}}),
                                    encoding="utf-8")
-        self.assertIsNone(given(limits_.read_limits(d, ["p2"])["p2"])["five_hour"])
+        self.assertIsNone(given(usage.read_usage(d, ["p2"])["p2"])["five_hour"])
 
 
 class Running(unittest.TestCase):
@@ -509,7 +509,7 @@ class ReadLimits(unittest.TestCase):
         (d / "main.json").write_text(json.dumps(limits()["main"]), encoding="utf-8")
         (d / "p2.json").write_text("{broken", encoding="utf-8")
         (d / "p3.json").write_text(json.dumps({"seven_day": "x"}), encoding="utf-8")
-        got = limits_.read_limits(str(d), ["main", "p1", "p2", "p3"])
+        got = usage.read_usage(str(d), ["main", "p1", "p2", "p3"])
         self.assertEqual(given(given(got["main"])["seven_day"])["used_percentage"], 86)
         self.assertIsNone(got["p1"])
         self.assertIsNone(got["p2"])
@@ -520,7 +520,7 @@ class ReadLimits(unittest.TestCase):
         # 断られているアカウントを使用率の分からない物として選んでいた
         d = pathlib.Path(scratch())
         (d / "p1.json").write_text(json.dumps({"five_hour": {"used_percentage": 100, "resets_at": 2000}, "seven_day": None}), encoding="utf-8")
-        got = limits_.read_limits(str(d), ["p1"])
+        got = usage.read_usage(str(d), ["p1"])
         self.assertEqual(given(given(got["p1"])["five_hour"])["used_percentage"], 100)
         (row,) = accounts.rank([config.Account(name="p1", command="claude")], got, accounts.Rules(95), 1000)
         self.assertFalse(row["eligible"])

@@ -31,6 +31,7 @@ import boardsnap
 import boardview
 import installed
 import notify
+import routing
 from nodes import deliver
 
 if typing.TYPE_CHECKING:
@@ -41,7 +42,6 @@ if typing.TYPE_CHECKING:
     from wiring import Ports
     ApiFactory = Callable[[Callable[[str], tuple[str, str] | None]], api_core.Core]
 
-PORT = 8790
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = pathlib.Path(HERE, "templates", "board.html")
 PARTS = PAGE.with_suffix("")   # ページの JavaScript の部品（templates/board/*.js）
@@ -188,7 +188,7 @@ def serve(a: argparse.Namespace, ports: Ports, cwd: str, api: ApiFactory | None 
     if not common:
         print(f"止めた: {cwd} が git でないので、ログをたどる元の受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
-    port = a.port or PORT
+    port = a.port or routing.BOARD_PORT
     url = f"http://localhost:{port}/"
     done = _check_running(a, port, url)
     if done is not None:

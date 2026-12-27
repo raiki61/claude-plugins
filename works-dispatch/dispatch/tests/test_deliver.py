@@ -1,4 +1,4 @@
-"""依頼と結果報告（会社の形の設計 4.5・4.10 の 3）: deliver ノード、orders の --ask・--deliver の流れ、Stop フック。
+"""依頼と結果報告（会社の形の設計 4.5・4.10 の 3）: deliver ノード、askflow の --ask・--deliver の流れ、Stop フック。
 git は一時のフォルダの本物、herdr・claude は偽物で回す。"""
 
 from __future__ import annotations

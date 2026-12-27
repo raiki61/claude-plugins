@@ -12,17 +12,17 @@ import os
 import sys
 import typing
 
-import config
 from kit import filex
 import deptattrs
 import gitx
 import placeattrs
 import wakenames
-from nodes import launch, provision
-from ports import chat, chat_proc, term
+from nodes import provision
+from ports import chat, chat_proc
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
+    import config
     from delivertypes import BlockedStart
     from porttypes import Payload, Session
 
@@ -165,6 +165,8 @@ def vacated(attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> bool
 def _attach_later(blocked: str, job: str, cwd: str) -> str | None:
     """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ
     （打つのは launch ノード。D4）。打てなければ訳。"""
+    from nodes import launch
+    from ports import term
     try:
         mark: BlockedStart = json.loads(blocked)
         pane, command = mark["pane"], mark.get("command")
@@ -234,6 +236,7 @@ STANDDOWN_REASON = ("works-dispatch: この会話は、部署の会話（{held}�
 
 def _accounts(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[config.Account, ...]:
     """dispatch の設定のアカウントの並び。読めなければ空（会話の始まりを止めない）。"""
+    import config
     try:
         return config.load(attrs.config, env, missing_ok=True).accounts
     except Exception:   # noqa: BLE001（設定が読めなくても会話の始まりを止めない）

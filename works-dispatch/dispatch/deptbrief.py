@@ -9,13 +9,13 @@ import shlex
 import typing
 from collections.abc import Callable
 
-import roster
+import installed
 
 if typing.TYPE_CHECKING:
     from depttypes import TalkRef
 
 
-def contact(caller: TalkRef, account: str, run: str = roster.RUN) -> str:
+def contact(caller: TalkRef, account: str, run: str = installed.RUN) -> str:
     """サブエージェントの最初の文の後ろに書き足す、連絡の道の 1 文。呼んだ会話と同じアカウントで、その名前が分かれば SendMessage。
     アカウントが違うと SendMessage が届かない（2026-10-16 に持ち主のローカルで、別のアカウントの会話どうしで両方向とも
     「No agent named … is reachable」になり、各会話の一覧にも同じアカウントの会話しか出なかった）ので、タスク番号を通す --say で
@@ -38,7 +38,7 @@ class Brief:
     path: str | None = None
     tail: Callable[[str], str] | None = None
 
-    def text(self, caller: TalkRef, account: str, run: str = roster.RUN) -> str | None:
+    def text(self, caller: TalkRef, account: str, run: str = installed.RUN) -> str | None:
         """送る文（1 行。path が None なら None）。caller は呼んだ会話、account は起動するアカウント。コマンドの字（run）は、立てる側でなく
         起動するアカウントの置き場で組む（立てる側の置き場のパスを、別のアカウントの部署に渡さない。タスク 0e4a5d）。
         「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""

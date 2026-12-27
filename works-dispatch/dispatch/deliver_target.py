@@ -142,7 +142,7 @@ def find_target(book: Book, target: str, task: str | None = None, ask: bool = Fa
         return _by_task(company, task, duty, name, book.current)
     if duty and (owner := duty["role"]):
         # 頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask。tree.read_info が受け持ちの役の lifetime まで解いた物）で、
-        # その名前の部署が今は無い: その名前の畳む部署を立てる（orders.ask が部署の名前とブランチを決める）。until-idle の受け持ちで立つ
+        # その名前の部署が今は無い: その名前の畳む部署を立てる（askflow.ask が部署の名前とブランチを決める）。until-idle の受け持ちで立つ
         # 部署は名前で 1 つに決まるので、立っている間の次のタスクはその部署の順番待ちに積む。per-ask の受け持ちは、タスクごとに別の部署
         # （「<受け持ち>：<タスク番号の終わり 6 字>」）を立てるので、積まずに並ぶ
         return {"company": company, "department": None, "role": book.current(company, owner), "asked": duty["name"],

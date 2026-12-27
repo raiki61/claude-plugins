@@ -6,14 +6,7 @@ from __future__ import annotations
 import os
 import typing
 
-import aftercalls
-import calls
-import catchup_fold
-import deptstart
-import reminds
 import routing
-import starts
-from ports import term
 
 if typing.TYPE_CHECKING:
     import argparse
@@ -29,6 +22,7 @@ def options(ap: argparse.ArgumentParser) -> None:
                     "（部署を新しく立てるたびに裏で打つ。手で打ってもよい）")
     ap.add_argument("--start", metavar="受け持ち", help="会社の形の起動方法（[skills.start]）の有る受け持ちを今起動する（名前か「会社/名前」。"
                     "結果報告は起動方法の report_to に返る）")
+    from ports import term
     ap.add_argument("--due", action="store_true", help=f"{term.NAME} に開いている会社の、周期（[skills.start] の every）の来た受け持ちを全部起動し、"
                     "見る時の来たリマインダーを担当者に知らせる（--ask と --deliver が通るたびに裏で打つ。手で打ってもよい）")
     ap.add_argument("--remind", metavar="何を見るか", help="部署か窓口の場所から、後で見ることをログにリマインダーとして残す（--on か --after を"
@@ -50,12 +44,18 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
     if (a.on is not None or a.after) and a.remind is None:
         return routing.refused("--on と --after は --remind・--goal・--goal-set と一緒にだけ使う")
     if a.remind is not None:
+        import reminds
         return reminds.put(a, ports, os.getcwd())
     if a.remind_done is not None:
+        import reminds
         return reminds.close(a, ports, os.getcwd())
     if a.call is not None:
+        import calls
+        import deptstart
         return calls.call(a, ports, os.getcwd(), deptstart._task)
     if a.after_task is not None:
+        import aftercalls
+        import deptstart
         return aftercalls.after_task(a, ports, deptstart._task)
     if a.start is not None or a.due:
         return _start_or_due(a, ports)
@@ -67,5 +67,10 @@ def _start_or_due(a: argparse.Namespace, ports: Ports) -> int:
     if a.start is not None and a.due:
         return routing.refused("--start と --due は一緒に使えない（--start は 1 つを今、--due は周期の来た物を全部）")
     if a.start is not None:
+        import deptstart
+        import starts
         return starts.start_now(a, ports, os.getcwd(), deptstart._task)
+    import catchup_fold
+    import deptstart
+    import starts
     return starts.due_all(a, ports, deptstart._task, fold=lambda root: catchup_fold.fold_company(a, ports, root))

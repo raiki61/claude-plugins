@@ -6,14 +6,7 @@ from __future__ import annotations
 import os
 import typing
 
-import deptstart
-import desks
-import inits
-import reorg
-import retire
 import routing
-import shapes
-from ports import term
 
 if typing.TYPE_CHECKING:
     import argparse
@@ -32,12 +25,14 @@ def options_init(ap: argparse.ArgumentParser) -> None:
 
 def options_tree(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 会社の一覧。"""
+    from ports import term
     ap.add_argument("--tree", action="store_true", help=f"{term.NAME} に開いている会社ごとに、会社の情報と部署の様子を出す")
     ap.add_argument("--json", action="store_true", help="--tree か --todo か --rent-effect と一緒に: JSON で出す")
 
 
 def options_sync(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 表示の付け直し。"""
+    from ports import term
     ap.add_argument("--sync", action="store_true", help=f"部署の属性から、{term.NAME} のペインの名前・表示名・札を付け直す")
 
 
@@ -50,6 +45,7 @@ def options_retire(ap: argparse.ArgumentParser) -> None:
 
 def options_reorg(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 付け替え・窓口。"""
+    from ports import term
     ap.add_argument("--reorg", action="store_true",
                     help=f"今いる部署の名前・役・always かどうか・依頼元・席の会話を付け替え、{term.NAME} の表示を付け直す（--name・--role・--persistent か --ephemeral・--boss・--seat）")
     ap.add_argument("--name", help="--reorg と一緒に: 部署の新しい名前（前の名前は覚え、--land・--ask は前の名前でも引く）")
@@ -66,13 +62,18 @@ def options_reorg(ap: argparse.ArgumentParser) -> None:
 
 def init(a: argparse.Namespace, ports: Ports) -> object:
     """--init。"""
-    return inits._init(a, ports) if a.init else routing.NEXT
+    if not a.init:
+        return routing.NEXT
+    import inits
+    return inits._init(a, ports)
 
 
 def retire_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--retire。"""
     if a.retire is None:
         return routing.NEXT
+    import deptstart
+    import retire
     return retire.retire(a, ports, os.getcwd(), deptstart._task)
 
 
@@ -81,6 +82,8 @@ def reorg_commands(a: argparse.Namespace, ports: Ports) -> object:
     if a.reorg and a.desk is not None:
         return routing.refused("--reorg と --desk は一緒に使えない（部署は --reorg、本社の窓口は --desk）")
     if a.reorg or a.desk is not None:
+        import desks
+        import reorg
         return reorg.reorg(a, ports, ports.cwd()) if a.reorg else desks.desk(a, ports, ports.cwd())
     return routing.NEXT
 
@@ -91,8 +94,10 @@ def shape_commands(a: argparse.Namespace, ports: Ports) -> object:
     if why:
         return routing.refused(why)
     if a.tree or a.sync or a.json:
+        import shapes
         return shapes._company(a, ports)
     if a.init_company:
+        import inits
         return inits._init_company(a, ports, ports.cwd())
     return routing.NEXT
 

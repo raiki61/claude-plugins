@@ -1,5 +1,5 @@
 """タスク・結果報告の宛先と、--ask の流れが持ち回る値の形。宛先を作るのは deliver_target.py（find_target）、結び忘れの規則は goals.py（for_ask）、
-タスクの行の結び付きと依頼元の属性は orders.py・askboss.py で、読むのは orders.py・delivers.py・queues.py などの流れ。
+タスクの行の結び付きと依頼元の属性は askflow.py・askboss.py で、読むのは orders.py・delivers.py・queues.py などの流れ。
 
 どれも実行時は普通の dict で、ここは型だけを持つ。
 """

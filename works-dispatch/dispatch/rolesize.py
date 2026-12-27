@@ -18,6 +18,7 @@ from nodes import role, tree  # noqa: E402
 from ports import chat  # noqa: E402
 import deptattrs  # noqa: E402
 import gitx  # noqa: E402
+import installed  # noqa: E402
 import role_hook  # noqa: E402
 import roleload  # noqa: E402
 
@@ -64,8 +65,8 @@ def sizes(info: Info, shape: Shape) -> list[tuple[str, int]]:
     """会話ごとの (見出し, 足す文の字数)。"""
     out = []
     for label, attrs, desk in seats(info, shape):
-        text = role_hook.compose(SAMPLE_ROOT, info, shape, attrs, head_office=desk).replace(role_hook.RUN, SAMPLE_RUN)
-        out.append((label, len(text + "\n\n" + role_hook.TMPDIR_NOTE.format(where=SAMPLE_TMP))))
+        text = role_hook.compose(SAMPLE_ROOT, info, shape, attrs, head_office=desk).replace(installed.RUN, SAMPLE_RUN)
+        out.append((label, len(text + "\n\n" + role_hook.tmpdir_note(SAMPLE_TMP))))
     return out
 
 

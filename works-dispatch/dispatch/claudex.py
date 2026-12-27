@@ -17,7 +17,6 @@ import typing
 
 import claudex_talk
 from kit import cmdrun, filex
-from vendor import claude_auth
 # 会話の口の形（ports.chat の名前）に入る、画面の読み方とフックの入出力。中身は claudex_screen.py と claudex_hook.py が持つ
 from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PROMPT, START, added_context, event, in_subagent, pre_tool_hook, tool_command  # noqa: F401
 from claudex_screen import input_box, typed  # noqa: F401
@@ -213,6 +212,7 @@ def catchup_commands(config_dir: str) -> list[str]:
 def auth_env(env: Mapping[str, str]) -> tuple[dict[str, str], str, bool]:
     """子に渡す環境（認証だけを足した写し）・足した段の名前・足せたか。会話の Bash の子には認証が渡らないので、会話から別の処理に
     Claude Code を起動させるときに使う。正本はリポジトリの libs/claude-auth/claude_auth.py の auth_env（写しは vendor/claude_auth.py）。"""
+    from vendor import claude_auth   # 会話を起動するときだけ使う
     out, note = claude_auth.auth_env(env)
     return out, note, claude_auth.added(note)
 

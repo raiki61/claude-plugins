@@ -13,6 +13,7 @@ import typing
 import unittest
 from unittest import mock
 
+import installed
 from deptattrs import Attrs
 import placeattrs
 import role_hook
@@ -249,7 +250,7 @@ class HookBreak(HookBase):
             return done
         self.assertFalse(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(spawn, now=lambda: 5)))
         (argv, cwd), = seen
-        self.assertEqual(argv[1:], ["-u", wake_spawn.DISPATCH_PY, "--move", "co/調べ", "--if-changed"])
+        self.assertEqual(argv[1:], ["-u", installed.DISPATCH_PY, "--move", "co/調べ", "--if-changed"])
         self.assertEqual(cwd, self.place)
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.RESTARTING, attrs)

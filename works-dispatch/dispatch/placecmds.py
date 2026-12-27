@@ -6,13 +6,7 @@ from __future__ import annotations
 import os
 import typing
 
-import compacts
-import convos
-import delivers
-import endings
-import handover
 import routing
-import starts
 
 if typing.TYPE_CHECKING:
     import argparse
@@ -60,6 +54,7 @@ def handover_commands(a: argparse.Namespace, ports: Ports) -> object:
     if a.park and a.wait is None:
         return routing.refused("--park は --wait と一緒にだけ使う")
     if a.handover is not None:
+        import handover
         return handover.handover(a, ports, ports.cwd())
     return routing.checked(_deliver_flags_refused(a))
 
@@ -80,23 +75,30 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
     if not (a.deliver is not None or a.wait is not None or a.rest or a.compact is not None or a.done):
         return routing.NEXT
     # 場所に結び付く口は、打った会話の部署の場所で読む（会話がシェルでほかの部署の場所へ移って打っても。convos.own_place）
+    import convos
     cwd, moved = convos.own_place(ports, os.getcwd())
     if moved:
         print(moved)
     if a.deliver is not None:
         return _deliver_here(a, ports, cwd)
     if a.wait is not None:
+        import endings
         return endings.wait_for_input(a, ports, cwd)
     if a.rest:
+        import endings
         return endings.rest_here(a, ports, cwd)
     if a.compact is not None:
+        import compacts
         return compacts.compact_here(a, ports, cwd)
+    import endings
     return endings.finish_here(a, ports, cwd)   # 残るのは --done
 
 
 def _deliver_here(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--deliver。通れば（--dry-run でなければ）--due を裏で打つ。終了の値を返す。"""
+    import delivers
     rc = delivers.deliver_summary(a, ports, cwd)
     if rc == 0 and not a.dry_run:
+        import starts
         starts.due_later(a, ports, cwd, "結果報告")
     return rc

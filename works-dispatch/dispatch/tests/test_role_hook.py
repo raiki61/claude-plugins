@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import installed
 from deptattrs import Attrs
 import shlex
 import typing
@@ -21,7 +22,7 @@ import claudex
 import claudex_proc
 import dispatch
 import health
-import orders
+import askflow
 import asknew
 import askboss
 import queuecmds
@@ -30,6 +31,7 @@ import shaperole
 import stops
 import role_hook
 import wake_hook
+import wake_wait
 import wake_move
 import wake_compact
 import wake_window
@@ -39,7 +41,7 @@ import wake_knot
 import wake_vacant
 import wake_warm
 import wake_spawn
-from nodes import deliver, provision, role, tree
+from nodes import deliver, provision, role
 from . import rmtree, scratch, write
 from .role_cases import SHAPE, OTHER
 from .typed import given
@@ -55,7 +57,7 @@ if typing.TYPE_CHECKING:
 class Hook(unittest.TestCase):
     def setUp(self) -> None:
         self.g, self.src, root = fakegit.world()
-        fakegit.wire(self, self.g, role_hook, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact,
+        fakegit.wire(self, self.g, role_hook, askflow, asknew, askboss, queuecmds, stops, wake_hook, wake_wait, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact,
                      wake_knot, wake_spawn)
         self.place = self.g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
         self.env = {"WORKS_DISPATCH_CONFIG": str(pathlib.Path(root).parent / "conf" / "dispatch.toml"),
@@ -130,15 +132,15 @@ class Hook(unittest.TestCase):
         real = {o for act in dispatch._parser()._actions for o in act.option_strings}
 
         def commands(got: str) -> set[str]:
-            """文のうち dispatch のコマンドの行（role_hook.RUN を含む行の RUN から後ろ）に出るフラグの集まり。"""
-            return {f for line in got.splitlines() if role_hook.RUN in line
-                    for f in re.findall(r"--[a-z][a-z-]*", line[line.index(role_hook.RUN):])}
+            """文のうち dispatch のコマンドの行（installed.RUN を含む行の RUN から後ろ）に出るフラグの集まり。"""
+            return {f for line in got.splitlines() if installed.RUN in line
+                    for f in re.findall(r"--[a-z][a-z-]*", line[line.index(installed.RUN):])}
         flags = commands(given(text))
         # 文に出るフラグは、どれも dispatch が受ける（引数の名前が替わって文が古くなれば、部署が打って断られる前にここで止まる）
         self.assertEqual(flags - real, set(), flags)
         self.assertLessEqual({"--deliver", "--land", "--ask", "--text", "--done", "--say", "--note"}, flags)
-        self.assertIn(f"{role_hook.RUN} --land {shlex.quote('見渡し：d1')}", given(text))   # 部署の名前を引用して差し込む
-        self.assertIn(f"{role_hook.RUN} --done", given(text))
+        self.assertIn(f"{installed.RUN} --land {shlex.quote('見渡し：d1')}", given(text))   # 部署の名前を引用して差し込む
+        self.assertIn(f"{installed.RUN} --done", given(text))
         # always の部署は --done を断られるので書かない。本社の窓口には足さない
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         self.assertNotIn("--done", given(role_hook.text_for(self.place, self.env)))
@@ -152,7 +154,7 @@ class Hook(unittest.TestCase):
         self.assertNotIn("--land", given(desk))
         # 窓口にも部署にも、ほかの会社のリポジトリに直に書かず --ask で頼む 1 文を足す（works-factory の窓口が my_notes の日記に直に書いた。タスク 9ba857）
         for got in (text, desk):
-            self.assertIn(role_hook.OTHER_REPO.format(run=role_hook.RUN), given(got))
+            self.assertIn(role_hook.OTHER_REPO.format(run=installed.RUN), given(got))
 
     # 上限（1 万字）を超えた文は、会話に頭の 2,000 字しか入らない。頭に置き場を読めという 1 行を足し、--tree・--todo の注記に出す
     OVER = role_hook.OVER_HEAD.split("{", 1)[0]
@@ -477,13 +479,13 @@ class Hook(unittest.TestCase):
         write(pathlib.Path(self.src) / ".claude" / "company.toml", 'name = "co"\n' + SHAPE.replace('name = "試しの会社"\n', ""))
         got = given(started(self.place, "s-b"))
         self.assertIn("会社「co」", got)
-        self.assertIn(f"{role_hook.RUN} --ask <会社の名前> --text <タスク>", got)
+        self.assertIn(f"{installed.RUN} --ask <会社の名前> --text <タスク>", got)
         self.assertEqual(len(got.splitlines()), 1)   # 毎回の起動の量に入るので 1 行
-        self.assertIn(role_hook.OTHER_REPO.format(run=role_hook.RUN), got)   # 部署でない会話にも、ほかの会社に直に書かない 1 文を足す（タスク 9ba857）
+        self.assertIn(role_hook.OTHER_REPO.format(run=installed.RUN), got)   # 部署でない会話にも、ほかの会社に直に書かない 1 文を足す（タスク 9ba857）
         provision.mark(self.src, self.src, {"role": "調べ役", "name": "調べ", "session": "s-desk", "pid": "999999999"}, self.g)
         desk = given(started(self.src, "s-c", "調べ"))   # 本社で窓口の名前を名乗った、窓口でない会話には、席を取り直す道も足す（タスク番号 d46e09、タスク 2827a8）
         self.assertEqual(desk.splitlines()[0], got)
-        self.assertIn(f"窓口「調べ」の会話（会話 s-desk）が持つ。前の窓口の会話を継ぐなら `{role_hook.RUN} --desk` で席を取り直す", desk)
+        self.assertIn(f"窓口「調べ」の会話（会話 s-desk）が持つ。前の窓口の会話を継ぐなら `{installed.RUN} --desk` で席を取り直す", desk)
         self.assertEqual(started(self.src, "s-e"), got)   # 名前の無い試し（claude -p）には席の道を足さない（読んで --desk を打ちうる）
         self.assertEqual(started(self.src, "s-f", "別"), got)
         self.assertEqual(started(self.src, "s-desk"), role_hook.text_for(self.src, self.env))   # 窓口と部署は役の本文だけ（今までどおり）

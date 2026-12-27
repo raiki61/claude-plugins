@@ -1,5 +1,5 @@
 """順番待ちのタスクを扱うコマンドの流れ。`--take`（取り出す・ほかの部署に頼み直す）・`--withdraw`（中止する）・`--first`（先頭に回す）。
-タスクを積む段（askqueue.py）と、`--ask` の流れ（orders.py）は持たない（`--take --ask` は orders.ask を呼ぶ）。
+タスクを積む段（askqueue.py）と、`--ask` の流れ（askflow.py）は持たない（`--take --ask` は askflow.ask を呼ぶ）。
 
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。
 """
@@ -12,10 +12,11 @@ import os
 import pathlib
 import typing
 
+import installed
 from kit import filex
 import deptattrs
 import gitx
-import orders
+import askflow
 import queues
 import roster
 import deliver_front
@@ -79,7 +80,7 @@ def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, i
     marks = item.get("marks") or {}
     ns = argparse.Namespace(**{**vars(a), "brief": brief, "text": None, "ask_id": item.get("id"), "title": item.get("title"),
                                "from_boss": {k: v for k, v in marks.items() if k == "boss" or k.startswith("boss-")}})
-    asked = orders.send(ns, ports, cwd, task)
+    asked = askflow.send(ns, ports, cwd, task)
     rc = asked.code
     if rc != 0 and not asked.id:
         _put_back(item, body)
@@ -151,7 +152,7 @@ def _take_locked(a: argparse.Namespace, ports: Ports, cwd: str, common: str, pla
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"name": attrs.name, "role": attrs.role}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
-                      + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(taken, roster.RUN, wake.wake_text)]))
+                      + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(taken, installed.RUN, wake.wake_text)]))
     return 0
 
 

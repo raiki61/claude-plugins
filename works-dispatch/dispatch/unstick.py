@@ -1,6 +1,6 @@
 """順番待ちが渡らずに止まった部署を、窓に字を打たずに動かす部品。部署の今の形を 1 つに決め（dept_state。--tree の行と --nudge が
 共に見る）、止まった訳を読み（stuck_why）、動かせない形なら動かす手の言葉を返し（seat_state から seat_lost・vacant_desk）、動かせる形なら
-attach で戻すか裏の会話を起動し直す（wake_stuck・restart_quiet）。頼む（orders.py）・知らせる（says.py）・催促する（nudges.py）・
+attach で戻すか裏の会話を起動し直す（wake_stuck・restart_quiet）。頼む（askflow.py）・知らせる（says.py）・催促する（nudges.py）・
 部署を移す（movehold.py）・--tree（treeasks.annotate）の流れが共に使う。
 
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク 4f1797）。

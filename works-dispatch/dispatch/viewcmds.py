@@ -7,13 +7,7 @@ import argparse
 import os
 import typing
 
-import api_core
-import apicmds
-import board
-import boardsettle
-import rentfx
 import routing
-import todo
 
 if typing.TYPE_CHECKING:
     from boardtypes import SettleOut
@@ -37,7 +31,7 @@ def options_board(ap: argparse.ArgumentParser) -> None:
     """引数の定義: --board。"""
     ap.add_argument("--board", action="store_true", help="ログだけから、「お知らせ」・「要対応」（回答待ちのタスク・期限の近い目標・目標にするかを決める物）・「目標」・"
                     "「領域」・「完了」の 5 つの表示を切り替えるページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
-    ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
+    ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {routing.BOARD_PORT}）")
     ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら止める
 
 
@@ -68,7 +62,10 @@ def rent_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--rent-effect と、それとだけ一緒に使う引数の確かめ。"""
     if (a.since or a.until) and not a.rent_effect:
         return routing.refused("--since と --until は --rent-effect と一緒にだけ使う")
-    return rentfx.main(a.since, a.until, a.json) if a.rent_effect else routing.NEXT
+    if not a.rent_effect:
+        return routing.NEXT
+    import rentfx
+    return rentfx.main(a.since, a.until, a.json)
 
 
 def gone_md(a: argparse.Namespace, ports: Ports) -> object:
@@ -81,6 +78,7 @@ def todo_commands(a: argparse.Namespace, ports: Ports) -> object:
     if (a.all or a.html or a.state or a.to) and a.todo is None:
         return routing.refused("--all・--html・--state・--to は --todo と一緒にだけ使う")
     if a.todo is not None:
+        import todo
         return todo.todo(a, ports, os.getcwd())
     if (a.port is not None or a.detach or a.restart) and not a.board:
         return routing.refused("--port・--detach・--restart は --board と一緒にだけ使う")
@@ -92,10 +90,15 @@ def todo_commands(a: argparse.Namespace, ports: Ports) -> object:
 def board_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--board と --settle。"""
     if a.board:
+        import api_core
+        import apicmds
+        import board
         return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(apicmds.api_entries(os.getcwd()), inbox_for, env=ports.env))
     if a.settle is not None:
         out: SettleOut = {}
+        import boardsettle
         rc = boardsettle.settle(a, ports, os.getcwd(), out)
+        import apicmds
         apicmds.result(a, **out)
         return rc
     return routing.NEXT

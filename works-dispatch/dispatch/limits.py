@@ -65,7 +65,6 @@ if typing.TYPE_CHECKING:
 TRUST_HOURS = ma_usage.TRUST_HOURS
 stale = ma_usage.stale
 _num = ma_settings.is_num
-read_limits = ma_usage.read_usage
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
