@@ -451,6 +451,13 @@ def _desk_refusal(account, entry, held, pid, others, name, companies, source, po
     return clash and f"「{name}」という名前の部署がもう在る（{clash}）", False
 
 
+def _other_owner_talks(ports, sessions_, sid, common):
+    """本社で動いている、持ち主と話す会話（会話 sid のほか）の名前の並び。"""
+    return sorted({s.get("name") or s.get("sessionId") or "-" for items in sessions_.values() for s in items
+                   if s.get("sessionId") != sid and s.get("kind") == "interactive" and s.get("state") not in roster.FALLEN
+                   and _at_office(ports, s.get("cwd"), common)})
+
+
 def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
     """auto_desk の本体。git か会社の形を読めなければ gitx.GitError か OSError。"""
     common = ports.git.common_dir(here)
@@ -460,26 +467,25 @@ def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
     shape, _ = _shape(source, a, ports.git)
     if not shape.get("desk_role"):
         return None, []   # 会社の形に desk_role の無い会社は今までどおり（--desk を手で打つ）
+
+    def unnamed(why, more=""):
+        return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{why}）{more}"]
     attrs = ports.attrs(source)
     account, talk_name = ports.caller(sessions_)
     pid = ports.caller_pid(sessions_)
     entry = next((s for items in sessions_.values() for s in items if s.get("sessionId") == sid), None)
     the_role = desk_role(shape, attrs, None)
     name = attrs.get("name") or the_role
-    held = attrs.get("pid")
-    others = sorted({s.get("name") or s.get("sessionId") or "-" for items in sessions_.values() for s in items
-                     if s.get("sessionId") != sid and s.get("kind") == "interactive" and s.get("state") not in roster.FALLEN
-                     and _at_office(ports, s.get("cwd"), common)})
-    why, pick = _desk_refusal(account, entry, held, pid, others, name, companies, source, ports)
+    others = _other_owner_talks(ports, sessions_, sid, common)
+    why, pick = _desk_refusal(account, entry, attrs.get("pid"), pid, others, name, companies, source, ports)
     if why:
         # --desk を勧めるのは、持ち主の会話が 2 つ居て機械が選べないときだけ（試しの会話が読んで席を取らない。role_hook の DESK_HINT と同じ）
-        return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{why}）。依頼元は会話の一覧の名前 {talk_name or '-'} で書く"
-                      + ("（この会話が窓口なら --desk を打つ）" if pick else "")]
+        return unnamed(why, f"。依頼元は会話の一覧の名前 {talk_name or '-'} で書く" + ("（この会話が窓口なら --desk を打つ）" if pick else ""))
     try:
         changes, _ = _seat_changes(attrs, shape, cfg, source, ports, the_role, name, account, sid, pid, talk_name)
     except gitx.AttrError as e:
-        return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{e}）"]
-    added = [n for n in gitx.former_names({"former-names": changes.get("former-names")}) if n == talk_name]
+        return unnamed(e)
+    added = talk_name in gitx.former_names({"former-names": changes.get("former-names")})
     said = (f"本社のこの会話を窓口 {name}（役 {the_role}。会社の形の desk_role）に名付け" + ("る（空打ちなので書かない）" if a.dry_run else "た")
             + "。--desk を手で打たなくてよい" + (f"。前に会話の一覧の名前 {talk_name} で頼んだ物の結果報告もこの窓口に届く" if added else ""))
     if a.dry_run:
@@ -487,5 +493,5 @@ def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
     try:
         provision.mark(source, source, changes, ports.git)
     except (gitx.GitError, OSError) as e:
-        return None, [f"注記: 本社のこの会話を窓口に名付けなかった（属性を書けなかった: {e}）"]
+        return unnamed(f"属性を書けなかった: {e}")
     return name, [said + f"（{term.NAME} のペインの名前は --sync で付け直す）"]

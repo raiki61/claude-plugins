@@ -340,10 +340,20 @@ def _step(t, r, kind, at, i, asked, received):
         t["notes"] += 1
 
 
+def _guess_parent(t, tasks, received):
+    """親を書いていない古い行のタスク t の親の番号（打った場所と名前から推す）。無ければ None。その場所がその時受けていて、まだ閉じて
+    いないタスク（窓口のようにタスクを受けては返す always の部署の会話が、閉じた前のタスクの子としてタスクを出したと読まない）。"""
+    frm, made = t["_row"].get("from") or {}, t["created"] or 0
+    if not frm.get("place"):
+        return None
+    got = [ask for at, place, name, ask in received if (at or 0) <= made and ask != t["id"]
+           and _inside(frm.get("place"), place) and (not name or name == frm.get("name"))
+           and (tasks[ask]["closed"] is None or tasks[ask]["closed"] > made)]
+    return got[-1] if got else None
+
+
 def _link_parents(rows, tasks, received):
-    """親を結ぶ。received は _play の物で、時刻の順に並べ替える。"""
-    # 親: 回した行が先、次にタスクの行の cause、どちらも無い古い行は打った場所と名前から（その場所がその時受けていて、まだ閉じて
-    # いないタスク。窓口のようにタスクを受けては返す always の部署の会話が、閉じた前のタスクの子としてタスクを出したと読まない）
+    """親を結ぶ。回した行が先、次にタスクの行の cause、どちらも無い古い行は推す（_guess_parent）。received は _play の物で、時刻の順に並べ替える。"""
     for r in rows:
         if r.get("kind") == "forwarded" and r.get("id") in tasks and r.get("child") in tasks:
             _link(tasks, r["id"], r["child"], "forwarded")
@@ -351,17 +361,10 @@ def _link_parents(rows, tasks, received):
     for t in sorted(tasks.values(), key=lambda t: t["created"] or 0):
         if t["parent"]:
             continue
-        row = t["_row"]
-        if "cause" in row:
-            if row["cause"] in tasks:
-                _link(tasks, row["cause"], t["id"], "cause")
-            continue
-        frm = row.get("from") or {}
-        got = [x for x in received if (x[0] or 0) <= (t["created"] or 0) and x[3] != t["id"]
-               and _inside(frm.get("place"), x[1]) and (not x[2] or x[2] == frm.get("name"))
-               and (tasks[x[3]]["closed"] is None or tasks[x[3]]["closed"] > (t["created"] or 0))]
-        if got and frm.get("place"):
-            _link(tasks, got[-1][3], t["id"], "inferred")
+        named = "cause" in t["_row"]
+        parent = t["_row"]["cause"] if named else _guess_parent(t, tasks, received)
+        if parent in tasks:
+            _link(tasks, parent, t["id"], "cause" if named else "inferred")
 
 
 def _link_causes(tasks):

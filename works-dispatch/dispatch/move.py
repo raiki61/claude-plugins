@@ -125,6 +125,23 @@ def move(a, ports, cwd, task):
 GONE = "gone"   # --move --from の 1 件の結末: 順番が来た時に、もうそのアカウントに居ない
 
 
+def _living_at(account, sessions_, companies):
+    """アカウント account で動いている会話を持つ部署と窓口の宛先（会社/名前）の並び。"""
+    alive = {s.get("name") for s in sessions_.get(account, []) if s.get("state") not in ("done", "failed", "stopped")}
+    return [f"{c['name']}/{d['attrs']['name']}" for c in companies for d in c["departments"]
+            if d["attrs"].get("account") == account and d["attrs"].get("role") and d["attrs"].get("name") in alive]
+
+
+def _moved_lines(account, done):
+    """--move --from の結末 done（宛先 → 終了の値）を報告する行と、移せなかった宛先の並び。"""
+    kinds = (("今移した", (0,)), ("ターンの終わりに移すよう予約した", (movelaunch.NOT_NOW,)),
+             ("もうほかのアカウントに居るので触らなかった", (GONE,)))
+    lines = [f"{what}: {'、'.join(t for t, rc in done.items() if rc in codes)}" for what, codes in kinds
+             if any(rc in codes for rc in done.values())]
+    bad = [t for t, rc in done.items() if rc not in (0, movelaunch.NOT_NOW, GONE)]
+    return [f"アカウント {account} の {len(done)} 件の会話:"] + lines + ([f"移せなかった: {'、'.join(bad)}"] if bad else []), bad
+
+
 def move_from(a, ports, cwd, task):
     """--move --from <アカウント>。そのアカウントで動いている全部の会社の部署と窓口に、1 つずつ --move を打つ（移す先は会話ごとに使用率の
     順で選ぶ）。手の空いた会話は今移り、ターンの途中の会話はそのターンの終わりに移す予約になる（movelaunch.relaunch）。1 つずつ移す間に、
@@ -139,9 +156,7 @@ def move_from(a, ports, cwd, task):
         print("\n".join(notes + [f"止めた: --from の {a.move_from} が設定の accounts に無い"
                                  + (f"（{', '.join(x.name for x in cfg.accounts)}）" if cfg else "")]))
         return 2
-    alive = {s.get("name") for s in sessions_.get(a.move_from, []) if s.get("state") not in ("done", "failed", "stopped")}
-    targets = [f"{c['name']}/{d['attrs']['name']}" for c in companies for d in c["departments"]
-               if d["attrs"].get("account") == a.move_from and d["attrs"].get("role") and d["attrs"].get("name") in alive]
+    targets = _living_at(a.move_from, sessions_, companies)
     if not targets:
         print("\n".join(notes + [f"アカウント {a.move_from} で動いている部署も窓口も無い"]))
         return 0
@@ -154,12 +169,8 @@ def move_from(a, ports, cwd, task):
         except Exception as e:   # noqa: BLE001  1 つの会話で落ちても、ほかの会話は移す
             print(f"{target}: 移せなかった（{type(e).__name__}: {e}）")
             done[target] = 1
-    kinds = (("今移した", (0,)), ("ターンの終わりに移すよう予約した", (movelaunch.NOT_NOW,)),
-             ("もうほかのアカウントに居るので触らなかった", (GONE,)))
-    lines = [f"{what}: {'、'.join(t for t, rc in done.items() if rc in codes)}" for what, codes in kinds
-             if any(rc in codes for rc in done.values())]
-    bad = [t for t, rc in done.items() if rc not in (0, movelaunch.NOT_NOW, GONE)]
-    print("\n".join([f"アカウント {a.move_from} の {len(targets)} 件の会話:"] + lines + ([f"移せなかった: {'、'.join(bad)}"] if bad else [])))
+    lines, bad = _moved_lines(a.move_from, done)
+    print("\n".join(lines))
     return 1 if bad else 0
 
 

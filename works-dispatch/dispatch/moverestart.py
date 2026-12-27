@@ -15,6 +15,20 @@ import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, role  # noqa: E402
 
 
+def _restart_pick(early, old, roomy, changed):
+    """起動し直すアカウントと、その訳（ログの why）。早めに移す先が在ればそこ、無ければ今のアカウント（空きが無ければ順の先頭）。"""
+    if early and early["to"]:
+        return early["to"], movetext.EARLY
+    return old if old in roomy else roomy[0], movetext.CHANGED if changed else movetext.SAME
+
+
+def _dry_why(why, early, was, now_key):
+    """--dry-run で言う、起動し直す訳。was・now_key は起動の設定の前と今。"""
+    if why == movetext.EARLY:
+        return f"{movetext.EARLY}: {early['why']}"
+    return movetext.SAME if why == movetext.SAME else f"{movetext.CHANGED}: {was} → {now_key}"
+
+
 def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     """--if-changed。new の部署か、区切りと印した（--rest）部署・窓口を、会社の形の起動の設定が起動したときと違えば
     起動し直す。ほかのアカウントへ移す訳（accounts.early。使用率の控えは取り直してから読む）が在れば、区切りの印の無い部署と窓口も
@@ -31,9 +45,10 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     if now_key is None:
         print("\n".join(notes + [f"起動し直さない: {where} の会社の形を読めない（役が無いか、読めない所がある）"]))
         return 0
-    changed = now_key != (attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS)
+    was = attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS
+    changed = now_key != was
     old = attrs.get("account")
-    ranked, early, now = _restart_ranked(a, ports, cfg, sessions_, company, dept, old)
+    ranked, early = _restart_ranked(a, ports, cfg, sessions_, company, dept, old)
     if not (early and early["to"] and early["to"] != old) and not attrs.get(wakenames.REST) and (head or attrs.get("fresh") != role.FRESH):
         print("\n".join(notes + [f"止めた: {where} は new の部署でなく、区切りの印（--rest）も無い（会話を引き継ぐ部署と窓口は、"
                                  "話の流れを切らないよう、区切りのターンの終わりにだけ起動し直す）。ほかのアカウントへ移す訳も無い"
@@ -44,11 +59,9 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     rc = _restart_stays(a, company, dept, notes, where, now_key, changed, again, early, roomy, ports)
     if rc is not None:
         return rc
-    chosen, why = ((early["to"], movetext.EARLY) if early and early["to"] else (old if old in roomy else roomy[0], movetext.CHANGED if changed else movetext.SAME))
+    chosen, why = _restart_pick(early, old, roomy, changed)
     if a.dry_run:
-        print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {chosen} で起動し直す（"
-                                 + (f"{movetext.EARLY}: {early['why']}" if why == movetext.EARLY else movetext.SAME if why == movetext.SAME else
-                                    f"{movetext.CHANGED}: {attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS} → {now_key}") + "）"]))
+        print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {chosen} で起動し直す（{_dry_why(why, early, was, now_key)}）"]))
         return 0
     return movelaunch.relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, early_why=early and early["why"])
 
@@ -93,7 +106,7 @@ def _restart_ranked(a, ports, cfg, sessions_, company, dept, old):
         # 文脈が長いので待つ（heavy）は待つだけの答えなので、今のアカウントのまま起動し直す印も残す
         provision.mark(dept["path"], company["root"], {**({} if early["kind"] == "heavy" else {wakenames.MOVE_TO: None}),
                                                        wakenames.MOVE_SKIPPED: seen}, ports.git)
-    return ranked, early, now
+    return ranked, early
 
 
 def _restart_stays(a, company, dept, notes, where, now_key, changed, again, early, roomy, ports):

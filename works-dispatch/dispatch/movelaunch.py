@@ -45,6 +45,23 @@ def blocker(ports, company, dept):
     return provision.task_blockers(dept, places)
 
 
+def _keep_failed(company, dept, chosen, ports):
+    """早めの移しで移せなかった先 chosen を覚え、同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。"""
+    # 前に移せなかった先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、
+    # 持ち主か窓口が名指し直せば外れる（move._Once.prepare）。窓の前に部署の会話でない会話が居て移せなかったとき（_foreign_front）も覚える
+    provision.mark(dept["path"], company["root"], {wakenames.MOVE_KEPT: accounts.kept_with(dept["attrs"].get(wakenames.MOVE_KEPT), chosen)}, ports.git)
+
+
+def _book(a, ports, company, dept, old, chosen):
+    """今は起動し直せないので、後で起動し直すよう予約する。予約したことの字（訳の後ろに足す）。"""
+    # ほかのアカウントへは、そのターンの終わりに待ち受けが移す（wake_handoff.move_due。名指さなければ、移す時に空いている
+    # 物を選ぶ〔accounts.ANY〕）。今のアカウントを名指したなら、区切り（new の部署は次のタスクを渡す前、ほかは --rest のターンの終わり）
+    # で同じアカウントのまま起動し直す
+    provision.mark(dept["path"], company["root"], {wakenames.MOVE_TO: (a.account or accounts.ANY) if chosen != old else chosen}, ports.git)
+    return ("。次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を打ったターンの終わり）で"
+            "起動し直すよう印した" if chosen == old else "。そのターンの終わりに移すよう予約した") + f"（属性 company.{wakenames.MOVE_TO}）"
+
+
 def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, cwd=None, early_why=None, hold=None):
     """前の会話を止めて、アカウント chosen で起動し直し、ログに kind moved で残す。終了の値。cwd は --move を打った場所
     （その会話の外から打って、今は起動し直さないで終わったら、訳をその会話に知らせる）。early_why は区切りで早めに移す訳（ログに添える）。
@@ -61,23 +78,14 @@ def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, no
     deliver.log(inbox, {"kind": "moved", "at": ports.now(), "name": attrs.get("name"), "path": dept["path"], "from": old,
                         "to": chosen, "why": why, "status": "done" if rc == 0 else "failed",
                         "detail": "。".join(x for x in (early_why, said) if x) or None})
-    where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
-    told = None
     if why == movetext.EARLY and rc not in (0, NOT_NOW):
-        # 移せずに前の会話へ戻した。同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に移せなかった
-        # 先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、
-        # 持ち主か窓口が名指し直せば外れる（move._Once.prepare）。窓の前に部署の会話でない会話が居て移せなかったとき（_foreign_front）も覚える
-        provision.mark(dept["path"], company["root"], {wakenames.MOVE_KEPT: accounts.kept_with(attrs.get(wakenames.MOVE_KEPT), chosen)}, ports.git)
+        _keep_failed(company, dept, chosen, ports)
+    told = None
     if rc == NOT_NOW and not (a.if_changed or a.if_limited):
-        # 予約する。ほかのアカウントへは、そのターンの終わりに待ち受けが移す（wake_handoff.move_due。名指さなければ、移す時に空いている
-        # 物を選ぶ〔accounts.ANY〕）。今のアカウントを名指したなら、区切り（new の部署は次のタスクを渡す前、ほかは --rest のターンの終わり）
-        # で同じアカウントのまま起動し直す
-        provision.mark(dept["path"], company["root"], {wakenames.MOVE_TO: (a.account or accounts.ANY) if chosen != old else chosen}, ports.git)
-        said += ("。次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を打ったターンの終わり）で"
-                 "起動し直すよう印した" if chosen == old else "。そのターンの終わりに移すよう予約した") + f"（属性 company.{wakenames.MOVE_TO}）"
-    if rc == NOT_NOW and not (a.if_changed or a.if_limited) and cwd and not filex.inside(cwd, dept["path"]):
-        told = _tell(inbox, company["name"], dept, old, chosen, said, ports)
-    print("\n".join(notes + [f"{'窓口' if head else '部署'} {where}: アカウント {old or '-'} → {chosen}  "
+        said += _book(a, ports, company, dept, old, chosen)
+        if cwd and not filex.inside(cwd, dept["path"]):
+            told = _tell(inbox, company["name"], dept, old, chosen, said, ports)
+    print("\n".join(notes + [f"{'窓口' if head else '部署'} {company['name']}/{attrs.get('name') or dept['branch']}: アカウント {old or '-'} → {chosen}  "
                              + ("起動し直した" if rc == 0 else "起動し直せなかった") + (f"（{said}）" if said else "")]
                      + ([told] if told else [])))
     return rc

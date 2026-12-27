@@ -51,7 +51,6 @@ CALLED = 3   # 片づかず AI に回した --call の終了の値
 DRY_RUN = "dry_run"
 TASK_AFTER_LOG = "task-after.log"     # 受信箱の下の、部署を立てた後の合図の出力の置き場（打つたびに書き足す。task_later）
 TASK_AFTER_LOCK = "task-after.lock"   # 受信箱の下の、部署を立てた後の合図が会社ごとに掛ける錠（after_task）
-DISPATCH_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch.py")
 WORKS_LAND_MEMBERS = "WORKS_LAND_MEMBERS"   # 束の合図でツールに渡す、束の部署の名前の並び（改行で区切る。束の設計 9）
 # ツールに渡す環境変数の名（ツールが works-dispatch を打ち返すため。docs/land.md の「外のツールが列に並ぶ」）
 WORKS_DISPATCH, WORKS_DISPATCH_PYTHON = "WORKS_DISPATCH", "WORKS_DISPATCH_PYTHON"
@@ -289,6 +288,30 @@ def _fallback_account(shape, skills, to):
     return rolelaunch.launch_account(the_role, duty)[0]
 
 
+def _held_asks(companies):
+    """部署が受けていて、まだ結果報告していないタスク番号の集まり。"""
+    attrs = [d.get("attrs") or {} for c in companies for d in c["departments"]]
+    return {x["ask"] for x in attrs if x.get("ask") and x.get("delivered") != x["ask"]}
+
+
+def _receiver(companies, to):
+    """タスクの宛先 to の (会社。無ければ None, 宛先の部署がもう無い〔畳まれた・消えた〕か)。同じ名前の会社（同じリポジトリの別の clone）が
+    並ぶので、宛先の部署の場所を持つ会社を先に、無ければ名前の合う最初の会社。"""
+    named = [c for c in companies if c["name"] == to.get("company")]
+    here = os.path.realpath(to["path"]) if to.get("path") else None
+    c = next((c for c in named if here and any(os.path.realpath(d["path"]) == here for d in c["departments"])), None)
+    return c or (named[0] if named else None), c is None and bool(here)
+
+
+def _ask_state(company, ask_id, gone):
+    """まだ閉じていないタスク 1 件の、宛先の会社での状態の字。"""
+    item = wakequeue.find(company["inbox"], ask_id) if company.get("inbox") else None
+    if not item:
+        return "宛先の部署が無い（畳まれたか消えた。閉じる記録が無い）" if gone else "渡った"
+    line = [q.get("id") for q in wakequeue.listed(os.path.dirname(item["path"]))]
+    return f"順番待ち {line.index(ask_id) + 1} 件目" if ask_id in line else "順番待ち"
+
+
 def asks_of(companies):
     """会社ごとに、まだ閉じていないタスク（deliver.open_asks。依頼元と宛先の会社のログを足し合わせて見るので、会社をまたぐタスクも
     出る）を、宛先の会社の asks に足す。1 件は {id, at, from, to, state, title}。state は「順番待ち n 件目」か「渡った」か、宛先の
@@ -297,26 +320,12 @@ def asks_of(companies):
     records = sorted((r for x in inboxes for r in deliver.records(x)), key=lambda r: r.get("at") or 0)
     for c in companies:
         c["asks"] = []
-    held = {(d.get("attrs") or {}).get("ask") for c in companies for d in c["departments"]
-            if (d.get("attrs") or {}).get("ask") and (d.get("attrs") or {}).get("delivered") != (d.get("attrs") or {}).get("ask")}
-    for r in deliver.open_asks(records, held):
+    for r in deliver.open_asks(records, _held_asks(companies)):
         to = r.get("to") or {}
-        # 同じ名前の会社（同じリポジトリの別の clone）が並ぶので、宛先の部署の場所を持つ会社を先に、無ければ名前の合う最初の会社
-        named = [c for c in companies if c["name"] == to.get("company")]
-        here = os.path.realpath(to["path"]) if to.get("path") else None
-        c = next((c for c in named if here and any(os.path.realpath(d["path"]) == here for d in c["departments"])), None)
-        gone = c is None and bool(here)   # 宛先の部署がもう無い（畳まれた・消えた）
-        c = c or (named[0] if named else None)
-        if c is None:
-            continue
-        item = wakequeue.find(c["inbox"], r["id"]) if c.get("inbox") else None
-        if item:
-            line = [q.get("id") for q in wakequeue.listed(os.path.dirname(item["path"]))]
-            state = f"順番待ち {line.index(r['id']) + 1} 件目" if r["id"] in line else "順番待ち"
-        else:
-            state = "宛先の部署が無い（畳まれたか消えた。閉じる記録が無い）" if gone else "渡った"
-        c["asks"].append({"id": r["id"], "at": r.get("at"), "from": (r.get("from") or {}).get("name"), "to": to.get("name"),
-                          "state": state, "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})
+        c, gone = _receiver(companies, to)
+        if c is not None:
+            c["asks"].append({"id": r["id"], "at": r.get("at"), "from": (r.get("from") or {}).get("name"), "to": to.get("name"),
+                              "state": _ask_state(c, r["id"], gone), "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})
 
 
 def fire(after, root, ports, a, task, attrs, members=()):

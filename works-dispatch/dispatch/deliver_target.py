@@ -260,23 +260,26 @@ def _same_place(pane, cwd):
     return bool(cwd and pane.get("cwd")) and filex.same(pane["cwd"], cwd)
 
 
+def _pane_of(sid, cwd, panes, companies):
+    """会話 sid の居るペインと結び方の組。部署の窓が先、無ければ会話の印の付いたペインが 1 つに決まるとき。どちらも無ければ None。"""
+    for c in companies:
+        for d in c["departments"]:
+            if d["attrs"].get("session") == sid and window(d):
+                return window(d), "部署の窓"
+    hits = [p for p in panes if p.get("agent_session") == sid and p.get("agent") and (not cwd or _same_place(p, cwd))]
+    return (hits[0]["pane_id"], "会話の印") if len(hits) == 1 else None
+
+
 def boss_window(attrs, sid, entry, panes, companies):
     """依頼元の窓のペイン。(ペイン, 結び方) か (None, 訳)。"""
     cwd = entry.get("cwd") if entry else None
-    if sid:
-        for c in companies:
-            for d in c["departments"]:
-                if d["attrs"].get("session") == sid and window(d):
-                    return window(d), "部署の窓"
-        hits = [p for p in panes if p.get("agent_session") == sid and p.get("agent")]
-        good = [p for p in hits if _same_place(p, cwd)] if cwd else hits
-        if len(good) == 1:
-            return good[0]["pane_id"], "会話の印"
+    got = _pane_of(sid, cwd, panes, companies) if sid else None
+    if got:
+        return got
     hint = attrs.get("boss-pane")
-    if hint:
-        p = next((p for p in panes if p["pane_id"] == hint), None)
-        if p and p.get("agent") and (not cwd or _same_place(p, cwd)):
-            return hint, "頼んだときのペイン"
+    p = next((p for p in panes if p["pane_id"] == hint), None) if hint else None
+    if p and p.get("agent") and (not cwd or _same_place(p, cwd)):
+        return hint, "頼んだときのペイン"
     if not sid and not hint:
         return None, "依頼元（company.boss-session か、company.boss とそのアカウントで 1 つに決まる会話）が分からない"
     return None, f"依頼元の会話の居るペインが {term.NAME} に見つからない（窓を閉じたか、会話が終わった）"

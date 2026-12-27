@@ -315,6 +315,24 @@ def _background(payload, shells):
     return count, ids if ids is not None else [f"count:{count}"]
 
 
+def _note_waiting(got, payload, attrs, tasks, now):
+    """ターンの終わりに裏の処理 tasks を残したことを控えに書く。書けなくても待ち受けは続ける（--tree に長い待ちが出ないだけ）。"""
+    try:
+        wakestate.waiting_note(got["inbox"], got["place"], got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(payload))
+    except OSError as e:
+        filex.warn(f"注記: 裏の処理を残したターンの控えを書けない（{e}）")
+
+
+def _unwarmed(got, payload, attrs, conf):
+    """このターンの終わりから keepalive を送らない訳。送るなら空。conf は keepalive の設定（rent-or-buy の効かない場所では None）。"""
+    if not conf:
+        return "rent-or-buy を切っている（役か受け持ちの rent_or_buy = false）か、会社の形か寿命の値が読めない"
+    why = work_unwanted(got, attrs)
+    if not why and not chat_talk.transcript(payload):
+        return "会話の記録の場所が分からず、会話が動いたかを見られない"
+    return why
+
+
 def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.read, shells=chat_proc.background_shells, now=time.time, again=False,
              line_of=forced_line):
     """この待ち受けが keepalive を送るなら Warm、送らないなら None。送るのは、その場所の役か受け持ちが rent-or-buy を切っておらず（rent_or_buy = false を書いていない）、会話の記録の
@@ -334,18 +352,13 @@ def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.r
         return None
     count, tasks = _background(payload, shells)
     attrs = attrs_of(got["cwd"])
-    try:
-        if not again:
-            wakestate.waiting_note(got["inbox"], got["place"], got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(payload))
-    except OSError as e:
-        filex.warn(f"注記: 裏の処理を残したターンの控えを書けない（{e}）")   # --tree に長い待ちが出ないだけ
+    if not again:
+        _note_waiting(got, payload, attrs, tasks, now)
     model = chat_talk.last_model(payload)
     rate = chat_price.read_rate(model)
     conf = conf_of(got["cwd"], attrs, read=chat_price.CACHE_READ_RATE if rate is None else rate)   # 上限は会話のモデルの読みの値段で決める
     work = work_of(got, attrs) if conf else []   # ログを読む（awaited）のは keepalive を送りうる場所だけ
-    why = work_unwanted(got, attrs) if conf else "rent-or-buy を切っている（役か受け持ちの rent_or_buy = false）か、会社の形か寿命の値が読めない"
-    if not why and not chat_talk.transcript(payload):
-        why = "会話の記録の場所が分からず、会話が動いたかを見られない"
+    why = _unwarmed(got, payload, attrs, conf)
     if why:
         if not again and (conf and (count or work) or count and asking(attrs)):
             warm_log(got, attrs, tasks + work, now, status="skipped", detail=why)

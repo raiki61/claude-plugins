@@ -157,41 +157,39 @@ def _newer(o, n):
     return o
 
 
+def _bare(w):
+    """statusline の枠 w の、控えに書く 2 つのフィールドだけの写し。枠の形でなければ None。"""
+    return {"used_percentage": w.get("used_percentage"), "resets_at": w.get("resets_at")} if isinstance(w, dict) else None
+
+
+def _five_hour(old, new, now):
+    """5 時間の枠: 新しい方（_newer）を採り、採った値が変わったときだけ updated_at を今にする。"""
+    w = _newer(old, new)
+    if w is None or old is not None and all(w.get(k) == old.get(k) for k in ("resets_at", "used_percentage")):
+        return w
+    return {**w, "updated_at": now}
+
+
+def _seven_day(old, new, now):
+    """7 日の枠: 大きさで採らない。移動する窓なので古い使用が抜けると下がり、放置した会話の古い高い値が probe の測った今の値を潰すため。
+    枠が進んだときと、控えに無いときだけ書く。"""
+    ahead = old is None or new and _num(new.get("resets_at")) and _num(old.get("resets_at")) and new["resets_at"] > old["resets_at"]
+    return {**new, "updated_at": now} if new and ahead else old
+
+
 def merge_statusline(old, rate_limits, now):
     """statusline の rate_limits を控えに取り込んだ形を返す。何も変わらなければ None（書かない）。
 
-    statusline の値は、その会話が最後に受けた応答の値で、放置した会話は古い値を渡し続ける。そこで上書きせず枠ごとに見る。
-    - 5 時間の枠: 新しい方（_newer）を採り、採った値が変わったときだけ updated_at を今にする。
-    - 7 日の枠: 大きさで採らない。移動する窓なので古い使用が抜けると下がり、放置した会話の古い高い値が
-      probe の測った今の値を潰すため。枠が進んだときと、控えに無いときだけ書く。
-    updated_at は「値が最後に動いた時刻」で、probe はこれで古さを測る。
+    statusline の値は、その会話が最後に受けた応答の値で、放置した会話は古い値を渡し続ける。そこで上書きせず枠ごとに見る
+    （_five_hour・_seven_day）。updated_at は「値が最後に動いた時刻」で、probe はこれで古さを測る。
     """
     rl = rate_limits if isinstance(rate_limits, dict) else {}
-    n5, n7 = rl.get("five_hour"), rl.get("seven_day")
-    if not n5 and not n7:
+    if not rl.get("five_hour") and not rl.get("seven_day"):
         return None
     o = old if isinstance(old, dict) else {}
-    o5, o7 = o.get("five_hour"), o.get("seven_day")
-
-    def strip(w):
-        return {"used_percentage": w.get("used_percentage"), "resets_at": w.get("resets_at")}
-
-    n5 = strip(n5) if isinstance(n5, dict) else None
-    n7 = strip(n7) if isinstance(n7, dict) else None
-
-    w5 = _newer(o5, n5)
-    if w5 is not None and (o5 is None or w5.get("resets_at") != o5.get("resets_at")
-                           or w5.get("used_percentage") != o5.get("used_percentage")):
-        w5 = {**w5, "updated_at": now}
-
-    if o7 is None:
-        w7 = {**n7, "updated_at": now} if n7 else None
-    elif n7 and _num(n7.get("resets_at")) and _num(o7.get("resets_at")) and n7["resets_at"] > o7["resets_at"]:
-        w7 = {**n7, "updated_at": now}
-    else:
-        w7 = o7
-
-    if w5 == o5 and w7 == o7:
+    w5 = _five_hour(o.get("five_hour"), _bare(rl.get("five_hour")), now)
+    w7 = _seven_day(o.get("seven_day"), _bare(rl.get("seven_day")), now)
+    if w5 == o.get("five_hour") and w7 == o.get("seven_day"):
         return None
     got = {"five_hour": w5, "seven_day": w7, "updated_at": now}
     if o.get("unknown"):

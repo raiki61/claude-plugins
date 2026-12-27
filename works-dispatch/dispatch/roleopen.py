@@ -49,15 +49,11 @@ def owner_open(payload, cwd, attrs, run, git=None):
     return OPEN_NOTE.format(run=run, items="\n".join(lines)) if lines else None
 
 
-def open_lines(cwd, attrs, git=None):
-    """cwd の作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物を、新しい順に 1 行ずつ
-    （「- `<結果報告の番号>#<n>`: 問いの頭」。OPEN_MAX 件まで）と、並べなかった古い物の数の組。無い・まだ結果報告していないなら ([], 0)。"""
-    if not (attrs.get(deliver.DELIVERED_TO) or attrs.get("delivered")):
-        return [], 0
-    git = git or gitx
+def _open_questions(cwd, attrs, git):
+    """cwd の作業場から出した結果報告の、まだ閉じていない未解決の質問の (日時の字, 番号, 結果報告のファイル, 何件目か) の並び。新しい順。"""
     common, top = git.common_dir(cwd), git.toplevel(cwd)
     if not common or not top:
-        return [], 0
+        return []
     from taskcore import goal as G, ledger, questions as Q   # ここでだけ使う（ログを読まない会話の起動を重くしない）
     # 読むのは、この作業場が結果報告を書いた受信箱だけで、行が指すほかの会社のログはたどらない。--settle は、束（元の問いとその写し）の全部の
     # 結果報告に、その結果報告の在る受信箱で閉じた印を書く（boardsettle._write_marks）ので、開いているかはこの受信箱だけで決まる。毎ターン走る
@@ -65,16 +61,22 @@ def open_lines(cwd, attrs, git=None):
     rows = ledger.merge(*[inboxio.records(x, kinds=("deliver", Q.SETTLED)) for x in deliver.place_inboxes(common, attrs)])
     mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(r.get("from"), dict)
             and _under(r["from"].get("place"), top)}
-    if not mine:
-        return [], 0
     items = []
-    for q in Q.groups(rows):
+    for q in Q.groups(rows) if mine else []:
         m = next((m for m in q["members"] if m["deliver"] in mine), None) if q["settled"] is None else None
         if m:   # 写しで束ねた問いは 1 件に数える（--settle はどの番号でも束の全部を閉じる）
             items.append((G.stamp(q["members"][0]["at"]), f"{m['deliver']}#{m['n']}", m["file"], m["n"]))
+    return sorted(items, key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
+
+
+def open_lines(cwd, attrs, git=None):
+    """cwd の作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物を、新しい順に 1 行ずつ
+    （「- `<結果報告の番号>#<n>`: 問いの頭」。OPEN_MAX 件まで）と、並べなかった古い物の数の組。無い・まだ結果報告していないなら ([], 0)。"""
+    if not (attrs.get(deliver.DELIVERED_TO) or attrs.get("delivered")):
+        return [], 0
+    items = _open_questions(cwd, attrs, git or gitx)
     if not items:
         return [], 0
-    items.sort(key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
     import boardview   # 問いの字を読む部品。並べる物が在るときだけ要る
     lines = []
     for _, key, path, n in items[:OPEN_MAX]:

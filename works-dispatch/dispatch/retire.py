@@ -113,24 +113,27 @@ class _Retire:
         self.inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
         return None
 
-    def lost(self, companies, here, accounts, sessions, panes, notes):
-        """作業場が先に消えた部署（retirelost.find）のうち、宛てた名前に当たる物を畳む。当たらなければ None、ほかは終了の値。
-        「会社/名前」で宛てたときは、その会社の元の clone の物（元の clone の分からない物も）に絞る。会話の一時の置き場は、その部署の
-        元の clone か、打った場所の会社の共通の .git の company/kept-tmp/ に写す。"""
-        ports = self.ports
+    def _lost_hits(self, companies, accounts, sessions, panes, notes):
+        """作業場が先に消えた部署（retirelost.find）のうち、宛てた名前に当たる物の並び。「会社/名前」で宛てたときは、その会社の元の
+        clone の物（元の clone の分からない物も）に絞る。端末を読めなければ訳を notes に足す。"""
         try:
             company_name, name = deliver_target.parse_target(self.a.retire)
         except deliver_target.DeliverError:
-            return None
+            return []
         try:
-            found = retirelost.find(ports.term.workspaces(), panes, sessions, {acc.name: acc.config_dir for acc in accounts})
+            found = retirelost.find(self.ports.term.workspaces(), panes, sessions, {acc.name: acc.config_dir for acc in accounts})
         except term.Error as e:
             notes.append(f"作業場が先に消えた部署を探せなかった（{term.NAME} を読めない: {e}）")
-            return None
+            return []
         roots = None if company_name is None else {os.path.realpath(c["root"]) for c in companies
                                                    if company_name in (c["name"], os.path.basename(os.path.normpath(c["root"])))}
-        hits = [e for e in found if (name in retirelost.names(e) or self.a.retire in retirelost.names(e))
+        return [e for e in found if (name in retirelost.names(e) or self.a.retire in retirelost.names(e))
                 and (roots is None or e["root"] is None or os.path.realpath(e["root"]) in roots)]
+
+    def lost(self, companies, here, accounts, sessions, panes, notes):
+        """作業場が先に消えた部署のうち、宛てた名前に当たる物（_lost_hits）を畳む。当たらなければ None、ほかは終了の値。会話の一時の
+        置き場は、その部署の元の clone か、打った場所の会社の共通の .git の company/kept-tmp/ に写す。"""
+        hits = self._lost_hits(companies, accounts, sessions, panes, notes)
         if not hits:
             return None
         if len(hits) > 1:
@@ -149,6 +152,11 @@ class _Retire:
                                        f"{'・'.join(retirelost.jobs(e)) or '無し'} を止めて消し、端末の作業場 {e['workspace'] or '無し'} を閉じる"
                                        "（--dry-run なので何もしていない）"]))
             return 0
+        return self._retire_lost(e, source, notes)
+
+    def _retire_lost(self, e, source, notes):
+        """作業場が先に消えた部署 e を畳み、ログに残して言う。終了の値。source は会話の一時の置き場を写す元の clone。"""
+        ports = self.ports
         inbox = deliver.inbox_of(ports.git.common_dir(source))
         ok, detail = retirelost.retire(e, source, ports)
         deliver.log(inbox, {"kind": "retired", "at": ports.now(), "name": retirelost.title(e), "path": e["path"], "lost": True,

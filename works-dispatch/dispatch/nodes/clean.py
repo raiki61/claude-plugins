@@ -251,6 +251,16 @@ def ended(s):
     return state in DONE and not (state == "done" and s.get("pid"))
 
 
+def _department_row(place, attrs, s, talks, head):
+    """departments の返す 1 行の、消してよいかを決める前の形。s は部署の会話の 1 件（一覧に無ければ None）、head はブランチの今の先頭。"""
+    path, talk = place["path"], s or {}
+    return {"path": path, "branch": place.get("branch"), "name": attrs.get("name"), "account": attrs.get("account"),
+            "session": talk.get("id") or talk.get("sessionId"), "config_dir": talk.get("config_dir"),
+            "state": talk.get("state") or talk.get("status") or "gone", "pid": talk.get("pid"), "pr_head": head,
+            "removable": False, "reason": None, "waiting": [],
+            "former": former([x for x in talks if x.get("cwd") and filex.inside(x["cwd"], path)], s)}
+
+
 def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_sha, source=None, queued=lambda path: False,
                 waiting=lambda path, attrs: [], talks=()):
     """部署ごとに、消してよいか。attrs_of(場所) は部署の git の属性。session_of(属性, 場所) は会話の 1 件（{id, sessionId, state, …,
@@ -270,7 +280,7 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
     no_branch・waiting（ほかの訳が無く、頼んだ返事だけを待つ。--retire はこの訳の部署を畳み、返事は受信箱に届く）。"""
     rows = []
     for place in sorted((p for p in places if p.get("linked") and not p.get("prunable")), key=lambda p: p.get("path") or ""):
-        path, branch = place["path"], place.get("branch")
+        path = place["path"]
         if source and _same(path, source):
             continue
         attrs = attrs_of(path)
@@ -279,10 +289,7 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
         s = session_of(attrs, path)
         if s is None and not attrs.get("session"):
             continue   # 短い id の会話が一覧に無い（id が古いか、一覧を読めない）。止まったと決められないので並べない
-        row = {"path": path, "branch": branch, "name": attrs.get("name"), "account": attrs.get("account"),
-               "session": (s or {}).get("id") or (s or {}).get("sessionId"), "config_dir": (s or {}).get("config_dir"),
-               "state": (s or {}).get("state") or (s or {}).get("status") or "gone", "pid": (s or {}).get("pid"), "pr_head": head_sha(path),
-               "removable": False, "reason": None, "waiting": [], "former": former([x for x in talks if x.get("cwd") and filex.inside(x["cwd"], path)], s)}
+        row = _department_row(place, attrs, s, talks, head_sha(path))
         rows.append(row)
         _decide_removable(row, attrs, s, is_clean, unpushed, merged, queued, waiting)
     return rows

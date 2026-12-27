@@ -23,31 +23,42 @@ OWN = "部署だけのモデル・effort を替えた"   # ログの why（--mod
 EARLY = wakenames.EARLY   # ログの why（--if-changed で、使用率の目安か --move の名指しで移したとき・移さなかったとき）
 
 
+# why → 最初の文の頭。ほかの why（ほかのアカウントの名指しなど）は _MOVED
+_OPENINGS = {
+    LIMITED: "前の会話（アカウント {old}）が使用上限に当たったので、アカウント {chosen} で起動し直した。",
+    CLOSED: "前の会話（アカウント {old}）が使える時間帯の外か終わる手前で止まったので、アカウント {chosen} で起動し直した。",
+    CHANGED: CHANGED + "ので、アカウント {chosen} で起動し直した。",
+    SAME: "前の会話を、同じアカウント {chosen} のまま、会社の形の今の起動の設定で起動し直した（--move）。",
+    OWN: "部署だけのモデル・effort を替えたので、同じアカウント {chosen} のまま起動し直した（--move）。",
+    EARLY: "前の会話（アカウント {old}）を、使用上限か使える時間帯の終わりに当たる前の区切りで、アカウント {chosen} へ移して起動し直した。",
+}
+_MOVED = "前の会話（アカウント {old}）を、アカウント {chosen} へ移して起動し直した（--move）。"
+
+
+def _pending_file(attrs):
+    """受けていて、まだ結果報告していないタスクの (番号, 本文の場所の字)。無ければ None。"""
+    ask = attrs.get("ask")
+    if not ask or attrs.get("delivered") == ask:
+        return None
+    file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md")
+    return ask, file if os.path.isfile(file) else "受信箱の " + ask + "-ask.md"
+
+
 def first_text(attrs, dept, old, chosen, why, head):
     """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（タスクとブランチ）を渡す。"""
-    ask = attrs.get("ask")
-    pending = ask and attrs.get("delivered") != ask
-    file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md") if pending else None
-    head_line = (f"前の会話（アカウント {old or '-'}）が使用上限に当たったので、アカウント {chosen} で起動し直した。" if why == LIMITED else
-                 f"前の会話（アカウント {old or '-'}）が使える時間帯の外か終わる手前で止まったので、アカウント {chosen} で起動し直した。" if why == CLOSED else
-                 f"{CHANGED}ので、アカウント {chosen} で起動し直した。" if why == CHANGED else
-                 f"前の会話を、同じアカウント {chosen} のまま、会社の形の今の起動の設定で起動し直した（--move）。" if why == SAME else
-                 f"部署だけのモデル・effort を替えたので、同じアカウント {chosen} のまま起動し直した（--move）。" if why == OWN else
-                 f"前の会話（アカウント {old or '-'}）を、使用上限か使える時間帯の終わりに当たる前の区切りで、アカウント {chosen} へ移して起動し直した。" if why == EARLY else
-                 f"前の会話（アカウント {old or '-'}）を、アカウント {chosen} へ移して起動し直した（--move）。") + "前の会話の記憶は引き継いでいない。"
+    text = _OPENINGS.get(why, _MOVED).format(old=old or "-", chosen=chosen) + "前の会話の記憶は引き継いでいない。"
     if head:
-        head_line += (f" まず、この会話の中から works-dispatch の --desk {attrs.get('name') or ''} を打って、窓口の席をこの会話に移す。"
-                      "次に、受信箱のログ（log.jsonl）と、本社の属性のタスク（company.ask）から、受けていた仕事の続きへ戻る。")
+        text += (f" まず、この会話の中から works-dispatch の --desk {attrs.get('name') or ''} を打って、窓口の席をこの会話に移す。"
+                 "次に、受信箱のログ（log.jsonl）と、本社の属性のタスク（company.ask）から、受けていた仕事の続きへ戻る。")
+    pending = _pending_file(attrs)
     if pending:
-        head_line += (f" 受けているタスクはタスク番号 {ask}（本文: {file if file and os.path.isfile(file) else '受信箱の ' + ask + '-ask.md'}）。"
-                      f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
-    elif role.is_pr(attrs):
+        return text + (f" 受けているタスクはタスク番号 {pending[0]}（本文: {pending[1]}）。"
+                       f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
+    if role.is_pr(attrs):
         # PR の部署（prdept.open_pr）はタスクを受けない。続きの手がかりは PR そのもの
-        head_line += (f" この部署は {attrs.get('name') or '-'}（ブランチ {dept['branch'] or '-'}）の PR・issue の部署。"
-                      f"gh pr view（issue なら gh issue view）と作業場の commit と差分（git status・git log）から今の状態を読み直し、続きを再開する。")
-    elif not head:
-        head_line += " 受けているタスクは無い。次のタスクを待つ。"
-    return head_line
+        return text + (f" この部署は {attrs.get('name') or '-'}（ブランチ {dept['branch'] or '-'}）の PR・issue の部署。"
+                       f"gh pr view（issue なら gh issue view）と作業場の commit と差分（git status・git log）から今の状態を読み直し、続きを再開する。")
+    return text if head else text + " 受けているタスクは無い。次のタスクを待つ。"
 
 
 def handoff(folder):

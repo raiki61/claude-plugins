@@ -18,6 +18,7 @@ import deptstart
 import gitx
 from config import Repo
 import rolelaunch
+import starts
 from nodes import provision
 
 
@@ -127,7 +128,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         path = self.place(ports)
         ((argv, cwd, log, env),) = ports.spawned
-        self.assertEqual((argv[1:4], cwd), ([calls.DISPATCH_PY, "--after-task", path], gitx_source(self.cfg)))
+        self.assertEqual((argv[1:4], cwd), ([starts.DISPATCH_PY, "--after-task", path], gitx_source(self.cfg)))
         self.assertEqual(os.path.basename(log), calls.TASK_AFTER_LOG)
         self.assertIn("部署 task-fix を立てた後", pathlib.Path(log).read_text(encoding="utf-8"))
         self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)

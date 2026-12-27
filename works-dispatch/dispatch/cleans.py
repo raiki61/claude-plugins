@@ -308,28 +308,32 @@ def _retire_departments(depts, repo, ports):
     return failed
 
 
+def _remove_places(rows, repo, ports):
+    """消せる PR の作業場を消す（--apply）。消せなかった件数。"""
+    failed = 0
+    for r in (r for r in rows if r["removable"]):
+        got = clean.remove(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git)
+        print(f"{_where(r)} {'消した' if got['removed'] else '消せなかった'}" + (f": {got['detail']}" if got["detail"] else ""))
+        failed += not got["removed"]
+    return failed
+
+
 def _clean_places(cfg, repo, apply, ports, found, cwds, seen, failed):
     """_clean の PR の作業場の段。seen は (部署の行, 会話の置き場の数, 消せる物が有るか)。終わりの値を返す。"""
     depts, agent_count, removable = seen
     # 設定の [[repos]] に無い会社: PR の作業場は見ない（PR の状態を GitHub に問うのは、PR を開く回に使うリポジトリだけ）
     known = any(filex.same(r.source, repo.source) for r in cfg.repos)
     rows = _candidates(repo, ports, found, cwds, _changed(repo)) if known else []
-    if not rows:
-        if not depts and not agent_count:
-            print(f"元の clone {repo.source} の worktree は無い" if known else
-                  f"元の clone {repo.source} に部署は無い（設定の [[repos]] に無いので、PR の作業場は見ない）")
-        if not apply and removable:
-            print("消すには --clean --apply を付けて打ち直す")
-        return 1 if failed else 0
+    if not rows and not depts and not agent_count:
+        print(f"元の clone {repo.source} の worktree は無い" if known else
+              f"元の clone {repo.source} に部署は無い（設定の [[repos]] に無いので、PR の作業場は見ない）")
     for r in rows:
         mark = "消せる" if r["removable"] else f"残す（{r['reason']}{': ' + ', '.join(r['files']) if r['files'] else ''}）"
         print(f"{_where(r)}  {r['state'] or '-'}  {mark}")
-    if not apply:
-        if removable or any(r["removable"] for r in rows):
-            print("消すには --clean --apply を付けて打ち直す")
+    if not apply and (removable or any(r["removable"] for r in rows)):
+        print("消すには --clean --apply を付けて打ち直す")
+    if apply:
+        failed += _remove_places(rows, repo, ports)
+    elif rows:
         return 0
-    for r in (r for r in rows if r["removable"]):
-        got = clean.remove(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git)
-        print(f"{_where(r)} {'消した' if got['removed'] else '消せなかった'}" + (f": {got['detail']}" if got["detail"] else ""))
-        failed += not got["removed"]
     return 1 if failed else 0

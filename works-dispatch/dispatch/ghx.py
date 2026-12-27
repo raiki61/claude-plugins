@@ -187,11 +187,8 @@ ACTIVITY_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
 }"""
 
 
-def pr_activity(repo, number, me, runner=_default_runner, env=None):
-    """PR の動きのうち、送り直す判断と、作者の PR にレビュアーが居るかの判断に要る物。
-    {"reviewers": 人へのレビューの依頼か、作者のほかの人のレビューが有るか, "last_other": me のほかの人の最後のコメント・レビュー・
-    commit の時刻（秒）, "head_sha": PR の今の head の commit}。Bot（copilot など）は、レビュアーにも、動きにも数えない。見分けは whose-turn と同じく GraphQL の
-    __typename（login の形では見分けない）。レビューのスレッドへの返事は、返した人のレビューとして reviews に入る。読めなければ GhError。"""
+def _activity(repo, number, runner, env):
+    """ACTIVITY_QUERY の答えの pullRequest。読めなければ GhError。"""
     owner, name = repo.split("/", 1)
     p = runner(["gh", "api", "graphql", "-f", f"query={ACTIVITY_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
                 "-F", f"number={number}"], env=env)
@@ -201,18 +198,43 @@ def pr_activity(repo, number, me, runner=_default_runner, env=None):
         got = None
     if not isinstance(got, dict):
         raise GhError(f"{repo} の #{number} の動きを読めない: {_said(p)}")
-    nodes = lambda k: (got.get(k) or {}).get("nodes") or []
-    who = lambda actor: (actor or {}).get("login")
-    author = who(got.get("author"))
-    human = lambda actor: (actor or {}).get("__typename") != "Bot"
-    times = [timex.epoch(c.get("createdAt")) for c in nodes("comments") if who(c.get("author")) != me and human(c.get("author"))]
-    times += [timex.epoch(r.get("submittedAt")) for r in nodes("reviews") if who(r.get("author")) != me and human(r.get("author"))]
-    times += [timex.epoch((c.get("commit") or {}).get("committedDate")) for c in nodes("commits")
-              if me not in [who(a.get("user")) for a in ((c.get("commit") or {}).get("authors") or {}).get("nodes") or []]]
-    people = [r for r in nodes("reviews") if human(r.get("author")) and who(r.get("author")) not in (author, None)]
-    asked = [q for q in nodes("reviewRequests") if ((q.get("requestedReviewer") or {}).get("__typename")) in ("User", "Team")]
-    return {"reviewers": bool(asked or people), "last_other": max([t for t in times if t is not None], default=None),
-            "head_sha": got.get("headRefOid")}
+    return got
+
+
+def _nodes(got, key):
+    """GraphQL の答え got の、並び key の要素（null は空）。"""
+    return (got.get(key) or {}).get("nodes") or []
+
+
+def _who(actor):
+    return (actor or {}).get("login")
+
+
+def _human(actor):
+    return (actor or {}).get("__typename") != "Bot"
+
+
+def _last_other(got, me):
+    """me のほかの人の、最後のコメント・レビュー・commit の時刻（秒）。無ければ None。"""
+    said = [(c.get("author"), c.get("createdAt")) for c in _nodes(got, "comments")]
+    said += [(r.get("author"), r.get("submittedAt")) for r in _nodes(got, "reviews")]
+    times = [timex.epoch(at) for author, at in said if _who(author) != me and _human(author)]
+    for commit in (c.get("commit") or {} for c in _nodes(got, "commits")):
+        if me not in [_who(a.get("user")) for a in _nodes(commit, "authors")]:
+            times.append(timex.epoch(commit.get("committedDate")))
+    return max([t for t in times if t is not None], default=None)
+
+
+def pr_activity(repo, number, me, runner=_default_runner, env=None):
+    """PR の動きのうち、送り直す判断と、作者の PR にレビュアーが居るかの判断に要る物。
+    {"reviewers": 人へのレビューの依頼か、作者のほかの人のレビューが有るか, "last_other": me のほかの人の最後のコメント・レビュー・
+    commit の時刻（秒）, "head_sha": PR の今の head の commit}。Bot（copilot など）は、レビュアーにも、動きにも数えない。見分けは whose-turn と同じく GraphQL の
+    __typename（login の形では見分けない）。レビューのスレッドへの返事は、返した人のレビューとして reviews に入る。読めなければ GhError。"""
+    got = _activity(repo, number, runner, env)
+    author = _who(got.get("author"))
+    people = [r for r in _nodes(got, "reviews") if _human(r.get("author")) and _who(r.get("author")) not in (author, None)]
+    asked = [q for q in _nodes(got, "reviewRequests") if ((q.get("requestedReviewer") or {}).get("__typename")) in ("User", "Team")]
+    return {"reviewers": bool(asked or people), "last_other": _last_other(got, me), "head_sha": got.get("headRefOid")}
 
 
 # ゲートの CI を待つ・PR を出す（取り込みのコマンド --land。nodes/land.py）

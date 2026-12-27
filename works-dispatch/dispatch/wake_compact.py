@@ -220,6 +220,24 @@ def mark_judge(cwd, attrs, transcript, ttl_of=roleshape.cache_ttl_of, line_of=fo
     return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークン以上（{heard}）"}
 
 
+def _resumed(focus, judged):
+    """compact の後に始まった会話に渡す文。judged は、会話の頼みでなく費用の判断で打ったか。"""
+    said = f"。焦点: {focus}" if focus else ""
+    if judged:
+        return (f"（待ちの間に、費用の判断で会話を compact した{said}。compact の前に受けていたタスクと待っていた物を要約から読む。"
+                "待つ物がまだ届いていなければ、そのままターンを終える。裏の処理の終わりの知らせは compact の後にも届く）")
+    return (f"（区切り〔--compact〕で会話を compact した{said}。compact の前に受けていたタスクと"
+            "次の手を要約から読み、続ける。続きが回答待ちなどで今は無ければ、そのままターンを終える。裏の処理の終わりの知らせは"
+            " compact の後にも届く）")
+
+
+def _judged_failed(got, attrs, why):
+    """費用の判断で付けた印の compact を打てなかった（訳 why）ことを、控えとログに残す。"""
+    mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
+    wakestate.compact_note(got["inbox"], got["place"], got["session"], deferred=mine["deferred"], ending=mine["ending"])
+    warm_log(got, attrs, [], status="compact-failed", detail=why)
+
+
 def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pause=None, looks=None, ttl_of=roleshape.cache_ttl_of,
                  line_of=forced_line):
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
@@ -233,20 +251,14 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
     if not attrs.get(wakenames.COMPACT) or attrs.get(wakenames.COMPACT) != got["session"]:
         return None
     clear = {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}
-    judged = wakestate.compact_state(got["inbox"], got["place"], got["session"])
-    mouth = "forced" if judged["forced"] else "keepalive" if judged["judged"] else "mark"
-    judged = judged["judged"]
+    state = wakestate.compact_state(got["inbox"], got["place"], got["session"])
+    judged = state["judged"]
+    mouth = "forced" if state["forced"] else "keepalive" if judged else "mark"
     focus = attrs.get(wakenames.COMPACT_FOCUS)
     if chat.event(payload) == chat.START and payload.get("source") == "compact":
         provision.mark(got["cwd"], got["root"], clear, gitx)
         wakestate.compact_forget(got["inbox"], got["place"])
-        said = f"。焦点: {focus}" if focus else ""
-        if judged:
-            return "wake", (f"（待ちの間に、費用の判断で会話を compact した{said}。compact の前に受けていたタスクと待っていた物を要約から読む。"
-                            "待つ物がまだ届いていなければ、そのままターンを終える。裏の処理の終わりの知らせは compact の後にも届く）")
-        return "wake", (f"（区切り〔--compact〕で会話を compact した{said}。compact の前に受けていたタスクと"
-                        "次の手を要約から読み、続ける。続きが回答待ちなどで今は無ければ、そのままターンを終える。裏の処理の終わりの知らせは"
-                        " compact の後にも届く）")
+        return "wake", _resumed(focus, judged)
     if chat.event(payload) != "Stop" or attrs.get(wakenames.REST) or attrs.get(wakenames.FINISHED):
         return None
     still = still_since(chat_talk.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
@@ -258,9 +270,7 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
         return None   # 会話は裏の処理の知らせで動いている。起動せずに印を残し、そのターンの終わりにまた試す
     provision.mark(got["cwd"], got["root"], clear, gitx)
     if judged:
-        mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
-        wakestate.compact_note(got["inbox"], got["place"], got["session"], deferred=mine["deferred"], ending=mine["ending"])
-        warm_log(got, attrs, [], status="compact-failed", detail=why)
+        _judged_failed(got, attrs, why)
         return None   # 判断で付けた印は会話が頼んだ物でないので、起動せずに待ちを続ける（次の keepalive の時刻にまた判断する）
     return "wake", (f"（区切り〔--compact〕で compact できなかった: {why}。この会話のまま続ける。続きが今は無ければ、そのままターンを"
                     "終える）")

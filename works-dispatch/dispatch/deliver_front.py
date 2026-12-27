@@ -304,28 +304,47 @@ def canon(name):
     return ITEM_ALIASES.get(name) or ENGLISH.get(name.casefold()) or name
 
 
+def _fence_after(fence, line):
+    """行 line を読んだ後の、開いているコードブロックの囲みの字（無ければ None）。fence は読む前の物。"""
+    f = FENCE.match(line)
+    if not fence:
+        return f.group(1) if f else None
+    return None if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) else fence
+
+
+def _heading_of(line, items):
+    """見出しの行なら (深さ, 項目の名前)、そうでなければ None。# の後ろに空白の無い行は、決まった項目 items の名前のときだけ見出しに読む。"""
+    h = HEADING.match(line)
+    if h and h.group(2):
+        return len(h.group(1)), canon(h.group(2))
+    t = TIGHT.match(line)
+    return (len(t.group(1)), canon(t.group(2))) if t and canon(t.group(2)) in items else None
+
+
+def _label_of(names):
+    """行の頭の札（`結論: …`）の正規表現。names（決まった項目）が無ければ None。"""
+    known = set(names) | {old for old, new in ITEM_ALIASES.items() if new in names}
+    if not known:
+        return None
+    alt = "|".join(re.escape(n) for n in sorted(known, key=len, reverse=True))
+    # 行の頭の札は日本語の名前だけ（英語の名前を札に読むと、本文の「Branch: …」の行で項目が切り替わる）
+    return re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?({alt})(?:\*\*)?\s*[:：]\s*(.*)$")
+
+
 def parse(text, names=()):
     """要約の本文（頭書きを除いた物）から {項目: 本文}。項目は見出し（`## 結論`）で始まり、次の同じか浅い見出しまで続く（深い見出しと
     コードブロックの中は本文）。見出しの名前は決まった項目でなくても落とさない（決まった項目の外の見出しのセクションを、知らせずに落として
     送っていた。タスク番号 6a65a9）。names（決まった項目）だけは行の頭の札（`結論: …`）でも始められる。前の名前・英語の名前で書いた物は今の
     名前で返す。最初の項目の前に字が在れば、それを PREAMBLE の鍵で返す（送る側が止める）。"""
-    known = set(names) | {old for old, new in ITEM_ALIASES.items() if new in names}
-    alt = "|".join(re.escape(n) for n in sorted(known, key=len, reverse=True))
-    # 行の頭の札は日本語の名前だけ（英語の名前を札に読むと、本文の「Branch: …」の行で項目が切り替わる）
-    label = re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?({alt})(?:\*\*)?\s*[:：]\s*(.*)$") if known else None
+    label = _label_of(names)
     items = set(names) | {OPEN}   # 深さに依らず項目を始める見出し（「# 結果報告」の下の「## 結論」も、「### 未解決の質問」も項目にする）
     out, cur, level, fence = {PREAMBLE: []}, PREAMBLE, 0, None
     for line in text.splitlines():
-        f = FENCE.match(line)
-        if fence:
-            fence = None if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) else fence
-        elif f:
-            fence = f.group(1)
-        else:
-            h = HEADING.match(line)
-            h = h if h and h.group(2) else (t if (t := TIGHT.match(line)) and canon(t.group(2)) in items else None)
-            if h and (cur == PREAMBLE or len(h.group(1)) <= level or canon(h.group(2)) in items):
-                cur, level = canon(h.group(2)), len(h.group(1))
+        before, fence = fence, _fence_after(fence, line)
+        if not before and not fence:   # コードブロックの中と囲みの行は本文
+            h = _heading_of(line, items)
+            if h and (cur == PREAMBLE or h[0] <= level or h[1] in items):
+                level, cur = h
                 out.setdefault(cur, [])
                 continue
             m = label.match(line) if label else None

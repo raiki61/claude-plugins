@@ -194,29 +194,32 @@ def _read_role(r, where, out):
     _read_former_names(r, where, out)
 
 
+def _filled(v):
+    """空白だけでない文字列か。"""
+    return isinstance(v, str) and bool(v.strip())
+
+
+def _is_holders(v):
+    """担当者の決まり（holders・ask_holders）の形か。真偽値か、空でない文字列の並び。"""
+    return isinstance(v, bool) or isinstance(v, list) and all(isinstance(x, str) and x for x in v)
+
+
+# 役のフィールド → 書いてあるときに合っていなければならない形。並びは problems に出す順
+_ROLE_KEYS = {
+    "instructions": lambda v: isinstance(v, str), "model": lambda v: isinstance(v, str),
+    "account": _filled, "deliver_check": _filled, "ask_check": _filled,
+    "settings": lambda v: isinstance(v, dict),
+    "machine": lambda v: isinstance(v, bool), "rent_or_buy": lambda v: isinstance(v, bool),
+    "lifetime": lambda v: v in (role.PER_ASK, role.ALWAYS), "context": lambda v: v in role.CONTEXTS,
+    "holders": _is_holders, "ask_holders": _is_holders,
+    "effort": lambda v: v in role.EFFORTS + (role.INHERIT,),
+    "deliver": lambda v: isinstance(v, list) and bool(v) and all(_filled(x) for x in v),
+}
+
+
 def _bad_role_keys(r):
     """役の 1 件のうち、形の違うフィールドの名前の並び。"""
-    bad = [k for k in ("instructions", "model") if k in r and not isinstance(r[k], str)]
-    if "account" in r and not (isinstance(r["account"], str) and r["account"].strip()):
-        bad.append("account")
-    for k in ("deliver_check", "ask_check"):
-        if k in r and not (isinstance(r[k], str) and r[k].strip()):
-            bad.append(k)
-    if "settings" in r and not isinstance(r["settings"], dict):
-        bad.append("settings")
-    bad += [k for k in ("machine", "rent_or_buy") if k in r and not isinstance(r[k], bool)]
-    if "lifetime" in r and r["lifetime"] not in (role.PER_ASK, role.ALWAYS):
-        bad.append("lifetime")
-    if "context" in r and r["context"] not in role.CONTEXTS:
-        bad.append("context")
-    bad += [k for k in ("holders", "ask_holders") if k in r and not (isinstance(r[k], bool) or isinstance(r[k], list)
-                                                                    and all(isinstance(x, str) and x for x in r[k]))]
-    if "effort" in r and r["effort"] not in role.EFFORTS + (role.INHERIT,):
-        bad.append("effort")
-    if "deliver" in r and not (isinstance(r["deliver"], list) and r["deliver"]
-                               and all(isinstance(x, str) and x.strip() for x in r["deliver"])):
-        bad.append("deliver")
-    return bad
+    return [k for k, fits in _ROLE_KEYS.items() if k in r and not fits(r[k])]
 
 
 def _role_entry(r, where, problems):
@@ -256,30 +259,38 @@ def _settle_former(path, out):
             out["former"][old] = now[0]
 
 
-def _drop_bad_tool_targets(raw, path, out):
-    """役のツールのうち、回す先（fallback_role）が AI の部署を持つ役に当たらない物を problems に書いて外す。"""
-    # 回す先は --ask 会社/<名前> と同じ宛て方なので、受け持ちの名前（[[skills]] の name）でも書ける。その受け持ちの役で確かめる。
-    # 引く順は deliver_target.find_target と同じ（until-idle の受け持ちが役より先、同じ名前の受け持ちは先の物）
+def _duties_by_name(raw):
+    """会社の形の受け持ち（[[skills]]）を名前で引く表。同じ名前なら先の物。"""
     duties = {}
     for s in raw.get("skills", []) if isinstance(raw.get("skills", []), list) else []:
         if isinstance(s, dict) and isinstance(s.get("name"), str):
             duties.setdefault(s["name"], s)
+    return duties
+
+
+def _tool_target(name, duty, out):
+    """ツールの回す先の名前 name が当たる役と、その役で受けられないときの訳。duty は同じ名前の受け持ち（無ければ None）。"""
+    # 引く順は deliver_target.find_target と同じ（until-idle の受け持ちが役より先）
+    owner = out["roles"].get(role.current(out, duty["role"])) if duty is not None and isinstance(duty.get("role"), str) else None
+    life = (duty.get("lifetime") if duty is not None and duty.get("lifetime") in role.LIFETIMES else None) or (owner or {}).get("lifetime")
+    if duty is not None and (life in (role.UNTIL_IDLE, role.PER_ASK) or name not in out["roles"]):
+        return owner, f"受け持ち {name} の役" + ("が無い" if owner is None else "が機械だけの役（AI の部署を持たない）")
+    to = out["roles"].get(role.current(out, name))   # 前の名前でも、--ask 会社/<前の名前> と同じく今の役に引く
+    return to, "会社の形の役にも受け持ちにも無い" if to is None else "機械だけの役（AI の部署を持たない）"
+
+
+def _drop_bad_tool_targets(raw, path, out):
+    """役のツールのうち、回す先（fallback_role）が AI の部署を持つ役に当たらない物を problems に書いて外す。"""
+    # 回す先は --ask 会社/<名前> と同じ宛て方なので、受け持ちの名前（[[skills]] の name）でも書ける。その受け持ちの役で確かめる
+    duties = _duties_by_name(raw)
     for r in out["roles"].values():
         keep = []
         for t in r["tools"]:
-            name, duty = t["fallback_role"], duties.get(t["fallback_role"])
-            owner = out["roles"].get(role.current(out, duty["role"])) if duty is not None and isinstance(duty.get("role"), str) else None
-            life = (duty.get("lifetime") if duty is not None and duty.get("lifetime") in role.LIFETIMES else None) or (owner or {}).get("lifetime")
-            if duty is not None and (life in (role.UNTIL_IDLE, role.PER_ASK) or name not in out["roles"]):
-                to = out["roles"].get(role.current(out, duty["role"])) if isinstance(duty.get("role"), str) else None
-                why = f"受け持ち {name} の役" + ("が無い" if to is None else "が機械だけの役（AI の部署を持たない）")
-            else:
-                to = out["roles"].get(role.current(out, name))   # 前の名前でも、--ask 会社/<前の名前> と同じく今の役に引く
-                why = "会社の形の役にも受け持ちにも無い" if to is None else "機械だけの役（AI の部署を持たない）"
+            to, why = _tool_target(t["fallback_role"], duties.get(t["fallback_role"]), out)
             if to is None or to["machine"]:
-                out["problems"].append(f"{path}: 役 {r['name']} のツール {t['name']} の回す先 {name} が{why}ので外す")
-                continue
-            keep.append(t)
+                out["problems"].append(f"{path}: 役 {r['name']} のツール {t['name']} の回す先 {t['fallback_role']} が{why}ので外す")
+            else:
+                keep.append(t)
         r["tools"] = keep
 
 

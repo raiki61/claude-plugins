@@ -300,16 +300,20 @@ class _Watch:
             self.holding = self.holding or verdict == HOLD
             if verdict and verdict[0] == "end" and not said and not broken:
                 return 0
+            if said:
+                self._note_told(said, now_names)
             text = "\n".join(x for x in [wake_text(said) if said else "", broken,
                                           verdict[1] if verdict and verdict[0] == "wake" else ""] if x)
-            if said:
-                try:
-                    filex.append_line(log, json.dumps(told_line(said, now_names, time.time()), ensure_ascii=False, sort_keys=True))
-                except OSError:  # noqa: S110
-                    pass   # 渡すことは止めない（印の行が無いだけで、知らせは会話に届く）
             if text:
                 return _finish(("wake", text), self.err)
         return None
+
+    def _note_told(self, said, now_names):
+        """知らせ said を会話に渡した印の行をログに足す。書けなくても渡すことは止めない（印の行が無いだけで、知らせは会話に届く）。"""
+        try:
+            filex.append_line(self.log, json.dumps(told_line(said, now_names, time.time()), ensure_ascii=False, sort_keys=True))
+        except OSError:  # noqa: S110
+            pass
 
     def _beat_and_idle(self):
         """BEAT ごとの印の更新（渡せる時を待っていれば check も）と、渡す知らせが無い周の idle。字が返れば会話を再開させる終了の値、無ければ待って None。"""

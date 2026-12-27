@@ -17,6 +17,7 @@ docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 --ask … --under はその目標の最初の行が在る受信箱。
 """
 
+import collections
 import re
 import time
 
@@ -358,6 +359,24 @@ def _line(g):
     return "  ".join(b for b in bits if b)
 
 
+def _task_lines(mine, depth):
+    """目標に結んだタスク mine の行（状態ごとの件数の行と、1 件ずつの行）。"""
+    if not mine:
+        return []
+    counts = collections.Counter(t["label"] for t in mine)
+    pad = "  " * depth
+    return ([f"{pad}タスク {len(mine)} 件（" + "・".join(f"{k} {n}" for k, n in counts.items()) + "）"]
+            + [f"{pad}- [{t['label']}] {t['title'] or '（題なし）'}  {t['id']}" for t in mine])
+
+
+def _goal_lines(g, depth, mine):
+    """目標 1 つの行（題・終わりの条件・結んだタスク）。"""
+    pad = "  " * depth
+    return ([f"{pad}- {g['title'] or '（題なし）'}  {g['id']}  {_line(g)}"]
+            + ([f"{pad}  終わりの条件: {g['done_when']}"] if g["done_when"] else [])
+            + _task_lines(mine, depth + 1))
+
+
 def show(a, ports, cwd):
     """--goals。終了の値を返す。"""
     got = inbox_rows(ports, cwd)
@@ -365,33 +384,20 @@ def show(a, ports, cwd):
         return 2
     _, _, rows = got
     goals, tasks = G.project(rows), ledger.build(rows)["tasks"]
-    by_goal = {}
+    by_goal = collections.defaultdict(list)
     for ask_id, gid in G.links(rows, goals).items():
-        by_goal.setdefault(gid, []).append(ask_id)
+        if ask_id in tasks:
+            by_goal[gid].append(tasks[ask_id] | {"id": ask_id})
     keep = (lambda g: True) if a.all else (lambda g: g["status"] in G.OPEN)
     tops = sorted((g for g in goals.values() if not g["parent"] and keep(g)), key=G.sort_key)
     if not tops:
         print("開いている目標は無い" if not a.all else "目標は無い")
         return 0
-
-    def asks_of(gid, depth):
-        mine = [tasks[i] | {"id": i} for i in by_goal.get(gid, []) if i in tasks]
-        if not mine:
-            return []
-        counts = {}
-        for t in mine:
-            counts[t["label"]] = counts.get(t["label"], 0) + 1
-        out = [f"{'  ' * depth}タスク {len(mine)} 件（" + "・".join(f"{k} {n}" for k, n in counts.items()) + "）"]
-        return out + [f"{'  ' * depth}- [{t['label']}] {t['title'] or '（題なし）'}  {t['id']}" for t in mine]
     lines = []
     for g in tops:
-        lines.append(f"- {g['title'] or '（題なし）'}  {g['id']}  {_line(g)}")
-        lines += [f"  終わりの条件: {g['done_when']}"] if g["done_when"] else []
-        lines += asks_of(g["id"], 1)
+        lines += _goal_lines(g, 0, by_goal[g["id"]])
         for c in sorted((goals[c] for c, _ in G.descendants(goals, g["id"]) if keep(goals[c])), key=G.sort_key):
-            lines.append(f"  - {c['title'] or '（題なし）'}  {c['id']}  {_line(c)}")
-            lines += [f"    終わりの条件: {c['done_when']}"] if c["done_when"] else []
-            lines += asks_of(c["id"], 2)
+            lines += _goal_lines(c, 1, by_goal[c["id"]])
     print("\n".join(lines))
     return 0
 
