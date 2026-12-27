@@ -106,7 +106,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（`--call`）。会社の形に書いたツールを 1 本走らせ（`invoke`）、片づかなければ AI へのタスクにして回す。
 - `aftercalls.py` — 出来事の後に、会社の形に書いたツールを順に呼ぶ合図（メインブランチに入れた後の `[[land.after]]` と、部署を立てた後の `[[task.after]]`）。どの出来事に・どの並びを・どの依頼元で呼ぶかを持ち、走らせ方は `calls.invoke`。`calls.py` から分けた。
-- `treeasks.py` — `--tree` の会社と部署の行に、ツール・順番待ち・部署の今の形・開いているタスクを足す（`annotate`）。読むだけ。`calls.py` から分けた。
+- `treeasks.py` — `--tree` の会社と部署の行に、ツール・順番待ち・部署の今の形・開いているタスク・会社の形に書いた会話の名前のうち引けない物を足す（`annotate`）。読むだけ。`calls.py` から分けた。
 - `toolplace.py` — 機械窓口のツールを走らせる一時の worktree を、呼び出しのたびに作る。作る前に、同時に走る本数の上限とディスクの空きを確かめ、足りなければ申し出た順に待たせる。会社の形（`.claude/company.toml`）のツールの項目に `paths`（要るフォルダの並び）が在れば、worktree にはそのフォルダだけを出し、本数の上限は掛けない。worktree の作り方と消し方は `nodes/tools.py`、順番待ちの列の実装は `nodes/landqueue.py` が持つ。`calls.py` が使う。
 - `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、要約を確かめて受信箱に置く段を持つ。返すタスクの引き当ては `deliver_find.py`、依頼元への届け方は `deliver_reach.py`、送った後の閉じ方は `deliver_close.py` に分けた。
 - `deliver_reach.py` — 結果報告が依頼元にどう届くか（待ち受け・会話の終わった依頼元・外の依頼元などの届け方の種類と選ぶ順）と、その届け方での知らせ方。`delivers.py` は届け方を選り分けずに使う。
@@ -183,7 +183,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `treelines.py` — `--tree` の人の読む形（会社・受ける仕事・窓口・部署の行）と、窓に会話が居ない部署の添え字（`away_note`）。部署の止まりと添え字は、`unstick.dept_state` が決めた部署の形を字にするだけ。組み立ては `nodes/tree.py`。`shapes.py` と `unstick.py` が呼ぶ。
 - `unstick.py` — 部署の今の形を 1 つに決め（`dept_state`。`--tree` と `--nudge` が共に見る）、順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`askqueue.py`・`posts.py`・`treeasks.py`・`catchup_depts.py`・`nudges.py`・`movehold.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
-- `deliver_target.py` — 宛先（「会社/役」か部署の名前か会社の名前）と依頼元の窓を決める（`find_target`・`boss_session`・`boss_window`）。`nodes/deliver.py` から分けた。
+- `deliver_target.py` — 宛先（「会社/役」か部署の名前か会社の名前）と依頼元の窓を決める（`find_target`・`boss_session`・`boss_window`）。会社の形に書いた会話の名前（`report_to`・`by`・`desk`）を今の会話に当てるのもここ（`find_standing`）。`nodes/deliver.py` から分けた。
 - `deliver_front.py` — タスクと結果報告の書式の部品。頭書き（本文の頭の TOML）の読みと形の検査、タスクと要約の書き方の文、未解決の質問を字にすること、見出しで分ける要約の本文の読み（`parse`）と項目の検査（`check`）。`nodes/deliver.py` から分けた。
 - `inboxio.py` — 受信箱と台帳の読み書きの部品（タスク番号 `new_id`・本文の指紋 `digest`・本文を置く `put`・台帳に 1 行足す `log`・台帳を読む `records`・待ち受けの動きの行を読む `watch_records`）と、外の依頼元の名前の決まり（`outside_name`・`is_outside`。設計 [specs/2026-12-16-outside-requester-design.md](specs/2026-12-16-outside-requester-design.md)）。部署の属性・herdr・Claude Code の会話を知らない。`nodes/deliver.py` から分けた。
 - `deliver_legacy.py` — 頭書きの無い古いタスクと結果報告を読む部品（題の拾い方と、古い要約の担当者）。`nodes/deliver.py` から分けた。

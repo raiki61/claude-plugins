@@ -782,7 +782,7 @@ depends_on = ["deliver_target", "deptattrs", "gitx", "nodes.landcheck", "nodes.l
 [[modules]]
 path = "starts"
 depends_on = ["autoask", "deliver_target", "kit", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "ports", "reminds",
-    "roleload", "roster"]
+    "roleload", "roster", "shaperole"]
 
 # delivers から分けた 2 本（長さの目安。タスク a1e13d）。delivers が読むので 1 段下に置いた
 [[modules]]
@@ -801,8 +801,8 @@ depends_on = ["convos", "deliver_target", "gitx", "movehold", "movelaunch", "mov
 
 [[modules]]
 path = "treeasks"
-depends_on = ["cleankeep", "deliver_legacy", "deptattrs", "health", "nodes.deliver", "nodes.role", "nodes.tree", "rolelaunch", "roleload",
-    "taskcore", "unstick", "wakequeue", "wakestate"]
+depends_on = ["cleankeep", "deliver_legacy", "deliver_target", "deptattrs", "health", "nodes.deliver", "nodes.role", "nodes.tree", "rolelaunch",
+    "roleload", "shaperole", "taskcore", "unstick", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "aftercalls"

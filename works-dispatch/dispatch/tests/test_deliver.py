@@ -118,6 +118,24 @@ class Target(unittest.TestCase):
                 deliver_target.find_target(deliver_target.Book([notes, {**plugins, "desk_of": far}], "/r/n"), "claude-plugins")
             self.assertIn("その窓口が見つからない", str(e.exception))
 
+    def test_a_name_written_in_the_shape_finds_a_standing_talk_or_stops(self):
+        # 会社の形の report_to・by・desk の引き方: --ask の宛先と同じ引き方で、書いた会社の会話を先に見て、部署を新しく立てる答えは使わない
+        desk = {**dept_row(name="相談", role="相談", lifecycle="persistent", path="/r/n"), "head_office": True}
+        notes = {**company("my_notes", "/r/n", desk, dept_row(name="調べ", role="担当", path="/r/n-w")), "info_source": "origin"}
+        current = lambda c, name: {"段取り": "相談"}.get(name, name) if c["name"] == "my_notes" else name
+        book = deliver_target.Book([notes, self.a, self.b], "/r/a", current)
+        for written, path in (("調べ", "/r/a-w1"), ("my_notes/調べ", "/r/n-w"), ("相談", "/r/n"), ("my_notes/段取り", "/r/n"), ("my_notes", "/r/n"),
+                              ("出荷役", "/r/a-w2")):
+            with self.subTest(written=written):
+                self.assertEqual(deliver_target.find_standing(book, written)[1]["path"], path)
+        for written in ("司令塔", "my_notes/司令塔", "my_notes/担当", "zz/相談"):
+            with self.subTest(written=written), self.assertRaises(deliver_target.DeliverError):
+                deliver_target.find_standing(book, written)
+        # 会社の形の desk も同じ引き方なので、会社の名前だけの宛先は、替わる前の名前の desk でも今の窓口に届く
+        plugins = {**company("claude-plugins", "/r/cp"), "info_source": "origin", "desk_of": "my_notes/段取り"}
+        got = deliver_target.find_target(deliver_target.Book([notes, plugins], "/r/n", current), "claude-plugins")
+        self.assertEqual((got["company"]["name"], got["department"]["path"]), ("my_notes", "/r/n"))
+
     def test_company_and_role_with_two_clones_uses_the_one_with_departments_or_stops(self):
         # 同じ会社の clone が複数在るとき、部署を立てていない clone は会社に数えず（herdr の開いた順で、そこに新しい部署が立たない）、
         # 部署を持つ clone が 2 つ以上なら、どちらかを選ばずに止める。宛て方（会社の名前だけ・会社/役）も順番も結果を変えない

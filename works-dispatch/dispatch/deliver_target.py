@@ -133,7 +133,7 @@ def find_target(book: Book, target: str, task: str | None = None, ask: bool = Fa
     pool = companies if company_name is None else _named_pool(companies, company_name)
     hit = _by_name(pool, name, ask)
     if hit is None and company_name is None:
-        hit = _company_desk(companies, name)
+        hit = _company_desk(book, name)
     if hit is not None:
         return hit
     company = _home(book, name) if company_name is None else one_company(pool, company_name)
@@ -148,6 +148,18 @@ def find_target(book: Book, target: str, task: str | None = None, ask: bool = Fa
         return {"company": company, "department": None, "role": book.current(company, owner), "asked": duty["name"],
                 "per_ask": duty["lifetime"] == "per-ask"}
     return _by_role(company, name, book.current)
+
+
+def find_standing(book: Book, written: str) -> tuple[Company, Department]:
+    """会社の形に書いた会話の名前 written（[skills.start] の report_to・by と、頭の desk）が今指す (会社, 窓口か部署)。book の here は、その会社の形の
+    会社のルート。引き方は --ask の宛先と同じ（find_target。部署の名前・前の名前・役の名前・役の前の名前・会社の名前）で、会社を書かない名前は、
+    ほかの会社に同じ名前の部署が在っても、書いた会社の部署を先に見る。会社の形の名前は、今居る会話を指すために書くので、
+    部署を新しく立てる答えは使わない。引けなければ、訳を持つ DeliverError（書いた名前のまま使わない）。"""
+    got = _by_name(book.home(), written, False) or find_target(book, written)
+    dept = got["department"]
+    if dept is None or not dept["attrs"].name:
+        raise DeliverError(f"「{written}」に当たる、名付いた窓口も部署も {got['company']['name']} に立っていない")
+    return got["company"], dept
 
 
 def _named_pool(companies: Sequence[Company], company_name: str) -> list[Company]:
@@ -183,9 +195,9 @@ def _by_name(pool: Sequence[Company], name: str, ask: bool) -> Target | None:
     return None
 
 
-def _company_desk(companies: Sequence[Company], name: str) -> Target | None:
+def _company_desk(book: Book, name: str) -> Target | None:
     """会社の名前（会社の形の在る会社だけ）だけで宛てたときの宛先（その会社の窓口）。会社の名前でなければ None、窓口が決まらなければ止める。"""
-    whole = [c for c in companies if c.get("info_source") and name in (c["name"], os.path.basename(os.path.normpath(c["root"])))]
+    whole = [c for c in book.companies if c.get("info_source") and name in (c["name"], os.path.basename(os.path.normpath(c["root"])))]
     if not whole:
         return None
     whole = [one_company(whole, name)]
@@ -194,7 +206,7 @@ def _company_desk(companies: Sequence[Company], name: str) -> Target | None:
     head = next((d for d in whole[0]["departments"] if d.get("head_office") and d["attrs"].name), None) \
         or desk_heir(whole[0])
     if head is None and (desk_of := whole[0]["desk_of"]):
-        return _far_desk(companies, desk_of, name)
+        return _far_desk(book, desk_of, name)
     if head is None:
         raise DeliverError(f"会社「{name}」の窓口が名付けられていない（その会社の本社で持ち主と話す会話が --desk を打つと名付く。"
                            "ほかの会社の窓口が兼ねるなら、会社の形の頭に desk = \"<会社>/<名前>\" と書く）。"
@@ -202,18 +214,17 @@ def _company_desk(companies: Sequence[Company], name: str) -> Target | None:
     return {"company": whole[0], "department": head, "role": head["attrs"].role}
 
 
-def _far_desk(companies: Sequence[Company], desk_of: str, name: str) -> Target:
+def _far_desk(book: Book, desk_of: str, name: str) -> Target:
     """会社の形の desk に書いたほかの会社の窓口の宛先（返しに via を添える）。1 つに決まらなければ止める。"""
     # 本社に窓口が無く、会社の形の desk にほかの会社の窓口が書いてあれば、そこへ届ける（--tree の窓口と同じ物。claude-plugins の
-    # 窓口は my_notes の段取り）。書いた先は部署の名前で当たったときだけ使う（役の道に落として、ほかの会社に部署を立てない）
-    far, far_name = parse_target(desk_of)
-    hits = [(c, d) for c in companies if c["name"] == far for d in c["departments"]
-            if d["attrs"].name == far_name or far_name in gitx.former_names(d["attrs"])]
-    if len({d["path"] for _, d in hits}) != 1:
-        raise DeliverError(f"会社「{name}」の窓口は会社の形の desk で {desk_of} と書いてあるが、その窓口が"
-                           + (f"見つからない（その会社が {term.NAME} に開いていないか、その名前の窓口が無い）" if not hits else "2 つ以上ある"))
-    c, d = hits[0]
-    return {"company": c, "department": d, "role": d["attrs"].role, "via": f"{name} の窓口（会社の形の desk）"}
+    # 窓口は my_notes の段取り）。立っている会話に当たったときだけ使う（役の道に落として、ほかの会社に部署を立てない）
+    try:
+        if parse_target(desk_of)[0] is None:   # 会社の無い名前は、desk を書いた会社自身の名前にも当たり、同じ desk を引き続ける
+            raise DeliverError("「会社/名前」の形でない")
+        company, dept = find_standing(book, desk_of)
+    except DeliverError as e:
+        raise DeliverError(f"会社「{name}」の窓口は会社の形の desk で {desk_of} と書いてあるが、その窓口が見つからない（{e}）") from e
+    return {"company": company, "department": dept, "role": dept["attrs"].role, "via": f"{name} の窓口（会社の形の desk）"}
 
 
 def _home(book: Book, name: str) -> Company:

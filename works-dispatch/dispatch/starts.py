@@ -12,7 +12,8 @@
 起動するのは orders.ask と同じ宛て方（宛先「会社/受け持ちの役」、部署の名前は受け持ちの名前。per-ask の受け持ちはタスクと同じく
 「<受け持ち>：<タスク番号の終わり 6 字>」。受け持ちの名前の always の部署が立っていれば受け持ちの名前）: その名前の always の部署が
 在ればその順番待ちに積み、無ければその名前の部署を立てる。
-結果報告の返り先（依頼元の属性）は起動した者でなく report_to。
+結果報告の返り先（依頼元の属性）は起動した者でなく report_to。report_to と by の名前は --ask の宛先と同じ引き方で今の会話に当て
+（deliver_target.find_standing）、report_to を引けなければ起動しない（結果報告が誰にも届かないため）。
 一度きりの受け持ち（役が always でない）で、前の回の部署（受け持ちの名前の部署か、per-ask なら前の起動のタスク番号の名前の部署）が
 まだ立っている（結果報告していない・畳まれていない）なら起動しない（Kubernetes の CronJob の concurrencyPolicy: Forbid と同じ。
 回が重なって進まないように。同じ名前の部署が 2 つ立つと、名前で宛てられなくもなる）。
@@ -36,6 +37,7 @@ import roleload
 import roster
 import reminds
 import deliver_target
+import shaperole
 from nodes import deliver, role, start, tree
 
 if typing.TYPE_CHECKING:
@@ -77,16 +79,32 @@ def _text(root: str, info: Info, st: Start, g: Git) -> tuple[str, None] | tuple[
         return None, f"タスクの本文 {rel} を読めない（{e}）"
 
 
-def _boss(report_to: str, company: Company, companies: Sequence[Company], ports: Ports) -> tuple[dict[str, str | None], None] | tuple[None, str]:
-    """report_to（名前か「会社/名前」）から依頼元の属性。(属性, 訳か None)。"""
-    where, sep, name = report_to.rpartition("/")
-    if sep and where:
-        hit = deliver_target.company_pool(companies, where)
-        if not hit:
-            return None, f"返す先の会社「{where}」が {term.NAME} に開いていない"
-        company = hit[0]
+def _book(company: Company, found: roster.Survey, ports: Ports) -> deliver_target.Book:
+    """会社 company の会社の形に書いた会話の名前（report_to・by）を引く名簿。"""
+    return deliver_target.Book(found.companies, company["root"], shaperole.current_role(found.settings, ports.git))
+
+
+def _boss(report_to: str, book: deliver_target.Book, ports: Ports) -> tuple[dict[str, str | None], str]:
+    """report_to が今指す会話から (依頼元の属性, 返す先の今の名前〔ほかの会社なら「会社/名前」〕)。引けなければ deliver_target.DeliverError。"""
+    company, dept = deliver_target.find_standing(book, report_to)
+    name = dept["attrs"].name
+    assert name is not None   # find_standing は名付いた会話だけを返す
     return {"boss": name, "boss-account": None, "boss-session": None, "boss-pane": None,
-            "boss-inbox": deliver.inbox_at(company["root"], ports.git)}, None
+            "boss-inbox": deliver.inbox_at(company["root"], ports.git)}, name if book.here and filex.same(company["root"], book.here) else f"{company['name']}/{name}"
+
+
+def _starters(by: Iterable[str], book: deliver_target.Book) -> tuple[set[str], list[str]]:
+    """会社の形の by に書いた名前から (--start で起動してよい会話の名前の集まり, 引けない名前の並び)。書いた名前のほかに、その名前が今指す窓口か
+    部署の名前も入れる（会話の名前が替わっても、前の名前のままの by で止めない）。"""
+    names, lost = set(by), []
+    for written in by:
+        try:
+            _, dept = deliver_target.find_standing(book, written)
+        except deliver_target.DeliverError:
+            lost.append(written)
+            continue
+        names.add(dept["attrs"].name or written)
+    return names, lost
 
 
 def _the_role(name: str, info: Info) -> Role | None:
@@ -172,13 +190,15 @@ def fire(company: Company, skill: Skill, by: str, found: roster.Survey, asks: au
     text, why = _text(company["root"], info, st, ports.git)
     if text is None:
         return 1, [f"止めた: {why}"]
-    boss, why = _boss(st["report_to"], company, found.companies, ports)
-    if boss is None:
-        return 1, [f"止めた: {why}"]
+    try:
+        boss, report_to = _boss(st["report_to"], _book(company, found, ports), ports)
+    except deliver_target.DeliverError as e:
+        return 1, [f"止めた: 受け持ち「{name}」の結果報告を返す先「{st['report_to']}」（会社の形の report_to）を引けない（{e}）。"
+                   "起動しても結果報告が誰にも届かないので起動しない。会話の名前が替わったなら、会社の形を今の名前に直してメインブランチに入れる"]
     ask_id = deliver.new_id(ports.now())
-    made = _Start(by, start.body(name, by, text), ask_id, role.per_ask_name(name, ask_id) if per_ask else name, boss, st["report_to"])
+    made = _Start(by, start.body(name, by, text), ask_id, role.per_ask_name(name, ask_id) if per_ask else name, boss, report_to)
     if asks.args.dry_run:
-        return 0, [f"起動する: {company['name']}/{made.dept}（役 {skill['role']}、{by}）→ 結果報告は {st['report_to']} に返す",
+        return 0, [f"起動する: {company['name']}/{made.dept}（役 {skill['role']}、{by}）→ 結果報告は {report_to} に返す",
                    f"- タスクの本文の頭: {made.body.splitlines()[0]}"]
     return _send_start(company, skill, made, asks)
 
@@ -229,9 +249,11 @@ def start_now(a: argparse.Namespace, ports: Ports, cwd: str, task: TaskWay) -> i
         return 2
     caller = _caller(a, ports, cwd, found.sessions)
     by = st["by"] or []
-    refused = bool(by) and caller is not None and caller not in by
+    starters, lost = _starters(by, _book(company, found, ports)) if by and caller is not None else (set(), [])
+    refused = bool(starters) and caller not in starters
     if refused:
-        said = f"受け持ち「{name}」をコマンドで起動できるのは {'・'.join(by)}（会社の形の by）。打った会話は {caller}"
+        said = (f"受け持ち「{name}」をコマンドで起動できるのは {'・'.join(by)}（会社の形の by）。打った会話は {caller}"
+                + (f"。by の {'・'.join(lost)} は、今立っている窓口にも部署にも当たらない" if lost else ""))
         if not a.dry_run:
             print("\n".join(notes + [f"止めた: {said}"]))
             return 2

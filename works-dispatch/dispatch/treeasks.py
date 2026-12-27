@@ -12,8 +12,10 @@ import typing
 
 import cleankeep
 import deptattrs
+import deliver_target
 import rolelaunch
 import roleload
+import shaperole
 import health
 import unstick
 import deliver_legacy
@@ -23,7 +25,7 @@ from nodes import deliver, role, tree
 from taskcore import logrow
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Container, Iterable, Sequence
     from companytypes import Company, Department, Shape, Skill, ToolRow
     from gittypes import Git
     from taskcore.viewtypes import LogRow, RowParty
@@ -50,6 +52,35 @@ def _annotate_dept(d: Department, inbox: str | None, here: str | None, now: floa
     d["finish_stuck"] = wakestate.finish_stuck(spot.inbox, spot.place, attrs, now) if spot else None
 
 
+def _written_names(company: Company, talks: Container[str | None]) -> dict[str, list[str]]:
+    """会社の形に書いた会話の名前 → 書いた所の並び（頭の desk と、受け持ちの起動方法の report_to・by）。by には部署でない会話の名前も
+    書けるので、開いている会話の名前 talks に在る物は入れない。"""
+    written = [(desk, "desk")] if (desk := company.get("desk_of")) else []
+    for s in company["skills"]:
+        if st := s.get("start"):
+            written.append((st["report_to"], f"受け持ち「{s['name']}」の report_to"))
+            written += [(n, f"受け持ち「{s['name']}」の by") for n in st["by"] or [] if n not in talks]
+    places: dict[str, list[str]] = {}
+    for name, place in written:
+        places.setdefault(name, []).append(place)
+    return places
+
+
+def _lost_names(company: Company, companies: Sequence[Company], current: deliver_target.Current) -> list[str]:
+    """会社の形に書いた会話の名前のうち、今の窓口にも部署にも当たらない物の注記（名前ごとに 1 行）。引き方は、その名前を使う所
+    （--start・会社の名前だけの宛先）と同じ deliver_target.find_standing。"""
+    book = deliver_target.Book(companies, company["root"], current)
+    talks = {d.get("name") for c in companies for d in c["departments"]}
+    notes = []
+    for name, places in _written_names(company, talks).items():
+        try:
+            deliver_target.find_standing(book, name)
+        except deliver_target.DeliverError as e:
+            notes.append(f"会社の形に書いた会話の名前「{name}」を引けない（{e}）。書いた所: {'・'.join(places)}。会話の名前が替わったなら、"
+                         "会社の形を今の名前に直す（report_to を引けない受け持ちは起動しない）")
+    return notes
+
+
 def annotate(companies: list[Company], settings: str, g: Git) -> list[Company]:
     """--tree にタスク番号を足す: 会社ごとにツール（役・名前・title・外れの回数）を tools に、部署ごとに順番待ちの件数と置き場を queue・
     queue_dir に、部署の今の形（順番待ちが止まっているか・窓に会話が居ないか・受けたタスクを結果報告していないか。unstick.dept_state の
@@ -57,8 +88,9 @@ def annotate(companies: list[Company], settings: str, g: Git) -> list[Company]:
     no_talk_id に、裏の処理を残したターンの終わりから同じタスクのまま
     長く動いていないか（wakestate.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wakestate.finish_stuck）を
     finish_stuck に。
-    会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）を health に。
+    会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）と、会社の形に書いた会話の名前のうち引けない物（_lost_names）を health に。
     会社の形の役を読んで外した物（roleload.load の problems）を problems に足す。"""
+    current = shaperole.current_role(settings, g)
     for c in companies:
         common = g.common_dir(c["root"])
         inbox = deliver.inbox_of(common) if common else None
@@ -72,7 +104,8 @@ def annotate(companies: list[Company], settings: str, g: Git) -> list[Company]:
         c["inbox"] = inbox
         now = time.time()
         c["health"] = (health.inbox_notes(inbox, now) + health.due(c["skills"], records, now)
-                       + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now) if common else []))
+                       + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now) if common else [])
+                       + _lost_names(c, companies, current))
         for d in c["departments"]:
             _annotate_dept(d, inbox, g.git_dir(d["path"]) if inbox else None, now)
     asks_of(companies)

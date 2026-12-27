@@ -10,6 +10,7 @@ import unittest.mock
 from . import test_deliver
 import autoask
 import starts
+import wakequeue
 from nodes import deliver, provision, start, tree
 
 
@@ -68,12 +69,17 @@ class Start(unittest.TestCase):
     take_queued = Flow.take_queued
     del Flow
 
+    def seated(self, text, name="社長室", **attrs):
+        """会社の形 text を置き、本社に名付いた窓口 name（役 相談）を居させる（report_to と by が指す会話）。"""
+        provision.mark(self.src, self.src, {"name": name, "role": "相談", "lifecycle": "persistent", **attrs}, self.g)
+        self.shape(text)
+
     def starts(self):
         return [r for r in deliver.records(self.inbox) if r.get("kind") == "start"]
 
     def test_start_asks_the_resident_department_and_reports_to_report_to(self):
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
-        self.shape(shape_text('report_to = "社長室"\ntext = "部署の作りを見直す"'))
+        self.seated(shape_text('report_to = "社長室"\ntext = "部署の作りを見直す"'))
         rc, out = self.main(self.src, "--start", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("起動した: ", out)
@@ -91,7 +97,7 @@ class Start(unittest.TestCase):
     def test_start_of_a_duty_taken_per_ask_still_goes_to_the_department_of_the_duty_name(self):
         # per_ask = true（タスクごとの部署）の受け持ちでも、[skills.start] の起動は今までどおり受け持ちの名前の部署（調べ）へ頼む
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
-        self.shape(shape_text('report_to = "社長室"\ntext = "見直す"').replace(
+        self.seated(shape_text('report_to = "社長室"\ntext = "見直す"').replace(
             'role = "調べ役"\n[skills.start]', 'role = "調べ役"\nlifetime = "per-ask"\n[skills.start]'))
         rc, out = self.main(self.src, "--start", "調べ")
         self.assertEqual(rc, 0, out)
@@ -103,7 +109,7 @@ class Start(unittest.TestCase):
     def test_start_of_a_duty_taken_per_ask_raises_a_department_of_its_own_name(self):
         # 受け持ちの名前の always の部署が無ければ、per-ask の起動はタスクと同じく「<受け持ち>：<タスク番号の終わり 6 字>」で部署を立てる。
         # 前は素の名前「調べ」で立て、後のタスクがみなその部署の順番待ちに積まれた（タスク番号 36ea2a）
-        self.shape(shape_text('report_to = "社長室"\ntext = "見直す"').replace(
+        self.seated(shape_text('report_to = "社長室"\ntext = "見直す"').replace(
             'role = "調べ役"\n[skills.start]', 'role = "調べ役"\nlifetime = "per-ask"\n[skills.start]'))
         provision.mark(self.place, self.src, {"name": "調べ：abc123"}, self.g)   # 素の名前の部署は無く、ふつうのタスクの部署が立っている
         seen = []
@@ -126,7 +132,7 @@ class Start(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
     def test_by_limits_who_may_start_by_command(self):
-        self.shape(shape_text('report_to = "社長室"\ntext = "見直す"\nby = ["社長室"]'))
+        self.seated(shape_text('report_to = "社長室"\ntext = "見直す"\nby = ["社長室"]'))
         rc, out = self.main(self.src, "--start", "調べ", "--from-name", "段取り")
         self.assertEqual(rc, 2, out)
         self.assertIn("コマンドで起動できるのは 社長室（会社の形の by）。打った会話は 段取り", out)
@@ -137,7 +143,7 @@ class Start(unittest.TestCase):
         self.assertIn("起動する: ", out)
 
     def test_a_person_outside_claude_code_may_always_start(self):
-        self.shape(shape_text('report_to = "社長室"\ntext = "見直す"\nby = ["社長室"]'))
+        self.seated(shape_text('report_to = "社長室"\ntext = "見直す"\nby = ["社長室"]'))
         self.ports.env = {}
         rc, out = self.main(self.src, "--start", "調べ", "--dry-run")
         self.assertEqual(rc, 0, out)
@@ -153,7 +159,7 @@ class Start(unittest.TestCase):
 
     def test_due_starts_only_what_is_due(self):
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
-        self.shape(shape_text('report_to = "社長室"\ntext = "見直す"\nevery = "1d"'))
+        self.seated(shape_text('report_to = "社長室"\ntext = "見直す"\nevery = "1d"'))
         rc, out = self.main(self.src, "--due")
         self.assertEqual(rc, 0, out)
         self.assertIn("起動した: ", out)
@@ -199,7 +205,7 @@ class Start(unittest.TestCase):
         # 裏の --due が 2 つ並ぶと、会社の錠を持つ方だけが数えて起動し、もう一方は待たずにその会社を飛ばす（同じ受け持ちを 2 度
         # 起動せず、待つ処理も積まない）
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
-        self.shape(shape_text('report_to = "社長室"\ntext = "見直す"\nevery = "1d"'))
+        self.seated(shape_text('report_to = "社長室"\ntext = "見直す"\nevery = "1d"'))
         with starts._due_lock(self.inbox) as got:
             self.assertTrue(got)
             rc, out = self.main(self.src, "--due")
@@ -209,6 +215,40 @@ class Start(unittest.TestCase):
         rc, out = self.main(self.src, "--due")   # 錠が外れれば数える
         self.assertIn("起動した: ", out)
         self.assertEqual(len(self.starts()), 1)
+
+    def test_a_report_to_that_points_at_no_talk_starts_nothing(self):
+        # 引けない名前のまま起動すると、結果報告は誰の待ち受けも拾わない宛先に置かれる。起動する道のどれも、頼む前に止まる
+        provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
+        for report_to in ("居ない名", "src/居ない名", "開いていない会社/社長室"):
+            self.seated(shape_text(f'report_to = "{report_to}"\ntext = "見直す"\nevery = "1d"'))
+            for argv in (["--start", "調べ"], ["--start", "調べ", "--dry-run"], ["--due"]):
+                with self.subTest(report_to=report_to, argv=argv):
+                    rc, out = self.main(self.src, *argv)
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn(f"結果報告を返す先「{report_to}」（会社の形の report_to）を引けない", out)
+                    self.assertNotIn("起動する: ", out)
+        self.assertEqual((self.starts(), wakequeue.queued(self.inbox, self.g.git_dir(self.place))), ([], []))
+
+    def test_report_to_and_by_follow_a_talk_whose_name_changed(self):
+        # --ask の宛先と同じく、会話の前の名前・役の名前・役の前の名前でも今の会話に当たり、結果報告は今の名前に返る
+        provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
+        role = '[[roles]]\nname = "相談"\nlifetime = "always"\nformer_names = ["段取り"]\n'
+        for written in ("社長室", "前の社長室", "相談", "段取り", "src/段取り"):
+            with self.subTest(written=written):
+                self.seated(role + shape_text(f'report_to = "{written}"\ntext = "見直す"\nby = ["{written}"]'),
+                            **{"former-names": '["前の社長室"]'})
+                rc, out = self.main(self.src, "--start", "調べ", "--from-name", "社長室", "--dry-run")
+                self.assertEqual(rc, 0, out)
+                self.assertIn("結果報告は 社長室 に返す", out)
+                self.assertEqual(self.main(self.src, "--start", "調べ", "--from-name", "ほかの会話", "--dry-run")[0], 2)
+
+    def test_the_tree_names_the_written_talks_it_cannot_find(self):
+        self.seated('desk = "src/居ない窓口"\n' + shape_text('report_to = "居ない名"\ntext = "見直す"\nby = ["居ない名", "社長室"]'))
+        rc, out = self.main(self.src, "--tree")
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, "会社の形に書いた会話の名前「src/居ない窓口」を引けない（.*書いた所: desk。")
+        self.assertRegex(out, "会社の形に書いた会話の名前「居ない名」を引けない（.*書いた所: 受け持ち「調べ」の report_to・受け持ち「調べ」の by。")
+        self.assertEqual(out.count("会社の形に書いた会話の名前"), 2, out)   # 名前ごとに 1 行。引ける 社長室 は出さない
 
     def test_skill_without_start_cannot_be_started(self):
         self.shape('[[roles]]\nname = "調べ役"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\n')
