@@ -149,7 +149,7 @@ def _offer_pr(repo, ports, rules, path, branch, main, head, env, checker):
     """取り込み方 pr の道。確かめが通れば PR を出す（開いていれば push だけ）。終了の値。"""
     if not _pr_checked(rules, path, main, head, checker):
         return 1
-    url, how, onto = land.offer_pr(repo.source, repo.repo, branch, main, ports.git, ports.gh, env)
+    url, how, onto = land.offer_pr(repo.source, branch, main, ports.git, land.Hub(repo.repo, ports.gh, env))
     if how == "stacked":
         print(land.stacked_text(branch, url, onto, main))
         return 1

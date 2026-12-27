@@ -17,8 +17,10 @@
 ここに在るのは、決まりを読む・ゲートに出す・PR を出す・メインブランチへ入れる手。リベースは landrebase.py、点検の文は landcheck.py。
 """
 
+import dataclasses
 import os
 import pathlib
+import typing
 import re
 import tomllib
 
@@ -27,6 +29,16 @@ import known_keys
 MODES = ("ff-after-ci", "pr", "none")
 GATE_CHECK = "check"   # ゲートを CI でなくローカルの検証にする印
 FIELDS = ("mode", "gate", "check", "main", "pr_check")
+
+
+@dataclasses.dataclass(frozen=True)
+class Hub:
+    """GitHub の 1 つのリポジトリに問う口。repo は OWNER/NAME、gh は gh を打つ口（ghx）、env はそのリポジトリを読むアカウントの鍵（要らなければ
+    None）。gh のどの操作にも 3 つ揃えて渡す。"""
+
+    repo: str
+    gh: typing.Any
+    env: dict | None = None
 
 
 def _queue(raw, path, problems):
@@ -174,7 +186,7 @@ def ci_on(root, gate):
     return any(head in f.read_text(encoding="utf-8", errors="replace") for f in files)
 
 
-def wait_gate(repo, ref, sha, gh, env=None, pause=lambda: None):
+def wait_gate(hub, ref, sha, pause=lambda: None):
     """そのブランチのその commit の run が現れるまで見に行き（回数に上限を置かない。CI が起きる設定は ci_on で先に確かめる）、
     現れた run を全部（ゲートのブランチを書いたワークフローが複数在れば、1 つの push で run も複数起きる）終わりまで待つ。
     ワークフローごとの run は並びに載るのが数秒ずれることがあるので、待ち終えたら一息おいて並びを読み直し、新しい run が出ていればそれも待つ（その読み直しより遅れて出た run は見ない）。
@@ -182,12 +194,12 @@ def wait_gate(repo, ref, sha, gh, env=None, pause=lambda: None):
     赤と数えない（GitHub は飛んだ job を成功と数える）が、success の run が 1 つも無ければ赤。"""
     done = {}
     while True:
-        got = gh.runs_for(repo, ref, sha, env=env)
+        got = hub.gh.runs_for(hub.repo, ref, sha, env=hub.env)
         new = [r for r in got if r.get("id") not in done]
         if not new and done:
             break
         for r in new:
-            done[r.get("id")] = r if r.get("status") == "completed" else gh.watch_run(repo, r["id"], env=env)
+            done[r.get("id")] = r if r.get("status") == "completed" else hub.gh.watch_run(hub.repo, r["id"], env=hub.env)
         pause()
     order = [r.get("id") for r in got]
     runs = [done[i] for i in order if i in done] + [r for i, r in done.items() if i not in order]
@@ -236,17 +248,17 @@ def _drop_one(source, b, landed, g, open_pr):
     return f"origin の {b} を消した（中身はメインブランチに入った）"
 
 
-def drop_landed(source, main, branches, landed, g, open_pr):
+def drop_landed(source, branches, landed, g, open_pr):
     """入れたブランチ branches を origin から消す（GitHub がマージした PR の head のブランチを消すのと同じ片付け。--land は PR をマージせずに
     メインブランチを進めるので、GitHub は消さない。2026-12-12 に claude-plugins の origin に、メインブランチの祖先の work/* が 93 本残っていた。
     タスク番号 9536d9）。消すのは、origin の先頭が入れた commit landed の祖先で（origin のブランチの commit が全部メインブランチに在る）、
     開いた PR に関わらない物だけ。open_pr(ブランチ) は、消さない訳（そのブランチから開いた PR・そのブランチをマージ先にした開いた PR が在る）
     か None で、読めなければ LookupError。読んだ後に push されたら消さない（gitx.drop_remote の expect）。出す行の並び。書く口。"""
-    lines = (_drop_one(source, b, landed, g, open_pr) for b in dict.fromkeys(b for b in branches if b and b != main))
+    lines = (_drop_one(source, b, landed, g, open_pr) for b in dict.fromkeys(b for b in branches if b))
     return [line for line in lines if line is not None]
 
 
-def offer_pr(source, repo, branch, main, g, gh, env=None):
+def offer_pr(source, branch, main, g, hub):
     """部署のブランチを origin に出し、メインブランチへの PR を出す。(PR の URL, どうしたか, その PR のマージ先) を返す。
     どうしたかは made（新しく出した）・reused（そのブランチからメインブランチへの開いた PR が既に在り、push だけした。2 回目の --land。
     GitHub は同じ head と base の開いた PR を 2 つ作らせず、gh pr create が already exists で断るため）・stacked（メインブランチへの開いた PR は
@@ -255,13 +267,13 @@ def offer_pr(source, repo, branch, main, g, gh, env=None):
     持ち主が見ていないメインブランチへの PR が立つため（2026-11-28、example-app の #3098〔マージ先は #3096 のブランチ〕と同じブランチから
     main への #3112 が立った。タスク a82db6）。push はする（その PR に今の commit が載る。2 回目の --land と同じ）。"""
     g.push(source, g.rev(source, f"refs/heads/{branch}"), branch)
-    had = gh.pr_for_branch(repo, branch, env=env, base=main)   # マージ先で絞る（ほかのマージ先の開いた PR が先に選ばれないように）
+    had = hub.gh.pr_for_branch(hub.repo, branch, env=hub.env, base=main)   # マージ先で絞る（ほかのマージ先の開いた PR が先に選ばれないように）
     if had and had.get("state") == "OPEN" and had.get("base") == main and had.get("url"):
         return had["url"], "reused", main
-    other = gh.pr_for_branch(repo, branch, env=env)   # マージ先で絞らない（開いた PR が有れば、それを先に返す）
+    other = hub.gh.pr_for_branch(hub.repo, branch, env=hub.env)   # マージ先で絞らない（開いた PR が有れば、それを先に返す）
     if other and other.get("state") == "OPEN" and other.get("url"):
         return other["url"], "stacked", other.get("base")
-    return gh.create_pr(repo, branch, main, env=env), "made", main
+    return hub.gh.create_pr(hub.repo, branch, main, env=hub.env), "made", main
 
 
 def stacked_text(branch, url, base, main):

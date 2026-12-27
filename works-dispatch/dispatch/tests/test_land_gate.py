@@ -160,7 +160,7 @@ class WaitGate(unittest.TestCase):
                 self.watched.append(run_id)
                 return {"id": run_id, "status": "completed", "conclusion": "failure" if run_id == 1 else "success", "url": f"u{run_id}"}
         gh = Gh()
-        got = land.wait_gate("o/r", "release/a", "abc", gh)
+        got = land.wait_gate(land.Hub("o/r", gh), "release/a", "abc")
         self.assertEqual((got["result"], got["run"]["id"], gh.watched), ("red", 1, [2, 1]))
 
     def test_a_run_of_another_workflow_that_shows_up_later_is_waited_for(self):
@@ -176,7 +176,7 @@ class WaitGate(unittest.TestCase):
 
             def watch_run(self, repo, run_id, env=None):
                 return {"id": run_id, "status": "completed", "conclusion": "failure", "url": f"u{run_id}"}
-        got = land.wait_gate("o/r", "release/a", "abc", Gh())
+        got = land.wait_gate(land.Hub("o/r", Gh()), "release/a", "abc")
         self.assertEqual((got["result"], got["run"]["id"]), ("red", 2))
 
     def test_a_workflow_whose_jobs_all_skip_is_not_red(self):
@@ -185,14 +185,14 @@ class WaitGate(unittest.TestCase):
             def runs_for(self, repo, branch, sha, env=None):
                 return [{"id": 2, "status": "completed", "conclusion": "skipped", "url": "u2"},
                         {"id": 1, "status": "completed", "conclusion": "success", "url": "u1"}]
-        got = land.wait_gate("o/r", "release/a", "abc", Gh())
+        got = land.wait_gate(land.Hub("o/r", Gh()), "release/a", "abc")
         self.assertEqual((got["result"], got["run"]["id"]), ("green", 1))
 
     def test_only_skipped_runs_are_not_green(self):
         class Gh:
             def runs_for(self, repo, branch, sha, env=None):
                 return [{"id": 1, "status": "completed", "conclusion": "skipped", "url": "u1"}]
-        self.assertEqual(land.wait_gate("o/r", "release/a", "abc", Gh())["result"], "red")
+        self.assertEqual(land.wait_gate(land.Hub("o/r", Gh()), "release/a", "abc")["result"], "red")
 
 
 class FailurePoints(unittest.TestCase):

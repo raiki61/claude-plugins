@@ -86,7 +86,7 @@ def drop_landed(run, branches, landed):
         if pr and pr.get("state") == "OPEN":
             return f"このブランチから開いた PR #{pr.get('number')} が在る"
         return f"消すと GitHub が閉じる、このブランチをマージ先にした開いた PR #{onto[0]} が在る" if onto else None
-    return land.drop_landed(run.source, run.main, branches, landed, ports.git, open_pr)
+    return land.drop_landed(run.source, [b for b in branches if b != run.main], landed, ports.git, open_pr)
 
 
 def suspects_without(run, branches, add=None):

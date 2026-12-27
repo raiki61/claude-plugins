@@ -74,9 +74,10 @@ def gate(run, head, candidate, where, riders=()):
     ref = gate_ref(rules["gate"], run.name, run.branch, where, (run.main, run.branch, *riders))
     land.publish(where if riders else run.path, candidate, ref, g)   # push は部署の作業場から（下の advance と同じ訳）。束は候補の木から
     print(f"ゲートに出した: {ref}（commit {candidate[:7]}）")
-    verdict = land.wait_gate(run.repo.repo, ref, candidate, run.ports.gh, run.env, run.pause)
+    hub = land.Hub(run.repo.repo, run.ports.gh, run.env)
+    verdict = land.wait_gate(hub, ref, candidate, run.pause)
     label = f"CI {ref}" + (f" {verdict['run'].get('url')}" if verdict.get("run") else "")
-    points = run.ports.gh.run_failure(run.repo.repo, verdict["run"]["id"], landcheck.FAIL_LINES, env=run.env) \
+    points = hub.gh.run_failure(hub.repo, verdict["run"]["id"], landcheck.FAIL_LINES, env=hub.env) \
         if verdict["result"] == "red" else []
     return verdict, label, points, ref
 
