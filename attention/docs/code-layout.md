@@ -33,10 +33,10 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_node（取った PR・issue の型と、答えを直す読み）→ ghnode。上の 11 本のうち catchup_local のほかの 10 本が読む（行には略した）
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
-                catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_figure のほかのページを書く部品と catchup_fetch・catchup_page が読む
+                catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_fetch・catchup_page が読む
 処理の部品（scripts/lib/。/my-turn の --sync〔my-turn-prep.py〕の役目）
   my_turn_git（git の呼び口と止める例外）→ extcmd・localgit
-処理の部品（scripts/lib/。名前にハイフンの在る入口の本体。訳は下の決まり 1）
+処理の部品（scripts/lib/。名前にハイフンの在る入口の本体。理由は下の決まり 1）
   what_am_i_doing（/what-am-i-doing の本体）→ changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   figure_check（端末の絵の幅と縦線の検査）→ eawidth     open_file（attention-open の本体）→ vscode_opener
 処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/whose-turn/lib/ に写しが在る）
@@ -106,7 +106,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 1. 試す本体は、`scripts/lib/` を `sys.path` に足して `import` 文で読む。パスから読まない（中の型が見えず、材料と偽物の間違いも見えない）。
 2. GitHub の答えの材料は、`tests/gh_answers.py` の形（TypedDict）と、`tests/catchup_case_fixtures.py`・`tests/whose_turn_suite_fixtures.py` の `PrAnswer` などで答えの JSON を組み、本物の読みに通す（下の「外から来た JSON を型に直す入口」）。問いに取るフィールドを足したら、同じ形にも足す。
 3. 本体の関数の差し替えは `tests/typed_fakes.py` の `swap(モジュール, 本体の関数)(偽物)` で書く。偽物の型を本体の関数の型と比べる。名前を字で受ける `mock.patch.object` は、標準ライブラリ（`subprocess.run` など）と定数だけに使う。
-4. 無いことの有る値は `tests/typed_values.py` の `given`、正規表現の当たりは `found` で取り出す。
+4. None になりうる値は `tests/typed_values.py` の `given`、正規表現の当たりは `found` で取り出す。
 5. `Any`・`type: ignore` は、jsdom の答えのような形の決まらない物の受け口だけに置く。
 
 ## 外から来た JSON を型に直す入口
@@ -135,7 +135,7 @@ GitHub に取るフィールドを足すときは、問い（GraphQL）・型の
 
 ### /catchup の HTML の部品（`scripts/lib/catchup_html.py`、1494 行を 5 本に。後で catchup_fields から catchup_figure を分けて 6 本）
 
-変わる訳の違う 4 つの物が 1 本に在った。分けた後の向き（下が上を読む）:
+変わる訳の違う 4 つの物が 1 本に在った。分けた後の向き（下が上を読む。逆は 2 つで、`catchup_fields` が `catchup_figure` を、`vscode_view` が `vscode_opener` を読む）:
 
 - `catchup_diff.py`: 差分の文字列を file ごとに解き、指摘の行の前後の抜粋を作る（差分の形が変わるときに直す）。
 - `catchup_code.py`: 変更点と図の箱が指すコードを差分から引く（`catchup_diff` を読む）。
@@ -410,7 +410,7 @@ GitHub の答えの辞書を、判定と報告の部品までそのまま渡し�
 
 ### 試験も型の検査に（2026-12-28、タスク 651b91）
 
-試験は型の検査の外に在り、偽物の引数の名前や数、材料の鍵が本体とずれても、試験は緑のままだった。試験の 27 本を本体と同じ strict に入れ（それまでの指摘は 4,491 件）、材料を GitHub の答えの形で、偽物を本体の関数の型で組んだ（決まりは上の「試験」）。
+試験は型の検査の外に在り、偽物の引数の名前や数、材料の鍵が本体とずれても、試験は緑のままだった。試験の 27 本を本体と同じ strict に入れ（入れる前にこの 27 本を測ると、mypy の strict のエラーは 4,491 件）、材料を GitHub の答えの形で、偽物を本体の関数の型で組んだ（決まりは上の「試験」）。
 
 - 移した物: 試験が中の関数を呼ぶ、名前にハイフンの在る入口 4 本の本体を `whose_turn_cli`・`what_am_i_doing`・`figure_check`・`open_file` へ。入口のファイルとコマンドは同じ。
 - 見つけたずれ: 偽物の引数の名前と、欠けた引数（`resolve_target`・`frames_section`・`page_commit`）、型に直した後も辞書のまま渡していた issue、本体が取らない鍵の在る材料。どれも本体の形に直した。

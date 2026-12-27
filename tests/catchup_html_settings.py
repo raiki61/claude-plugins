@@ -14,13 +14,14 @@ import time
 import unittest
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Optional, Union
+from typing import Any, NoReturn, Optional, Union
 from unittest import mock
 
 import catchup_case_fixtures  # noqa: F401  attention/scripts/ を sys.path に足す
 import catchup_html
 import open_file
 import page_js
+from typed_fakes import swap
 from typed_values import found, given
 import vscode_opener
 
@@ -286,7 +287,11 @@ class VscodeTest(unittest.TestCase):
         self.assertIn("紐付けがない", self.open())
 
     def test_failure_inside_is_swallowed(self) -> None:
-        with mock.patch.object(vscode_opener, "request_open", side_effect=RuntimeError("x")):
+        def broken(path: str | os.PathLike[str], view_type: str | None, home: str | os.PathLike[str] | None = None,
+                   now: Callable[[], float] | None = None, sleep: Callable[[float], object] | None = None, wait: float | None = None,
+                   line: int | None = None, preview: bool | None = None, proto: int = 1) -> NoReturn:
+            raise RuntimeError("x")
+        with swap(vscode_opener, vscode_opener.request_open)(broken):
             self.assertIn("開けなかった", catchup_html.open_in_vscode("/p", env=self.env, home=self.dir))
 
     def test_remote_cli_fallback_picks_newest_server(self) -> None:

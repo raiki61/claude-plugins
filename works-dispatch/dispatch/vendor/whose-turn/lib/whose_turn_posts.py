@@ -55,7 +55,7 @@ class Mention:
     excerpt: str
     text: str
     reply_to_own: bool     # 直前の人の発言が、呼ばれた本人の物か
-    reacted: bool = False  # 本人のリアクションが付いているか（入口が後から引いて埋める）
+    reacted: bool = False  # 本人のリアクションが付いているか（whose_turn_cli が後から引いて埋める）
 
 
 def local_time(ts: str, fmt: str = "%m-%d %H:%M") -> str:

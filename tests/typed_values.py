@@ -1,4 +1,4 @@
-"""試験の部品: 無いことの有る値から、在る値を取り出す。型の検査は TestCase.assertIsNotNone では「在る」と分からない。"""
+"""試験の部品: None になりうる値から、在る値を取り出す。型の検査は TestCase.assertIsNotNone では「在る」と分からない。"""
 from __future__ import annotations
 
 import re

@@ -49,7 +49,7 @@ ISSUE_KINDS_NOT_SEEN = """
 
 @dataclasses.dataclass(frozen=True)
 class View:
-    """どのリポジトリを、誰の目で、どこまで見るか（引数と gh の答えから入口が決める）。"""
+    """どのリポジトリを、誰の目で、どこまで見るか（引数と gh の答えからwhose_turn_cli が決める）。"""
 
     repo: str
     me: str
@@ -66,7 +66,7 @@ class Wait(NamedTuple):
     item: Item
 
 
-# メンションに、本人のリアクションが付いているかを埋めた並びと、走査の上限に当たった行を返す（gh を呼ぶので入口が渡す）
+# メンションに、本人のリアクションが付いているかを埋めた並びと、走査の上限に当たった行を返す（gh を呼ぶのでwhose_turn_cli が渡す）
 FillReactions = Callable[[Sequence[Wait]], tuple[list[Wait], list[str]]]
 
 
