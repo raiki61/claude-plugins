@@ -73,7 +73,7 @@ class Recall(unittest.TestCase):
         old = thread(comment(user("bob"), T0, "ここはなぜですか"))
         p = pr(reviews=conn(review(user("bob"), "COMMENTED", T0)), commits=self.pushed(T1), reviewThreads=conn(old),
                comments=conn(comment(user("alice"), T2, "@bob 直したので見てください")))
-        self.assertTrue(whose_turn_signals.before_turn(p, "bob", old))
+        self.assertTrue(whose_turn_signals.before_turn(p, "bob", p.threads.nodes[0]))
         self.assertEqual(tiers(p)["bob"], 0)
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"], (["recall"], T2))
 
@@ -82,7 +82,7 @@ class Recall(unittest.TestCase):
         old = thread(comment(user("bob"), T0, "ここはなぜですか"))
         p = pr(reviewRequests=requests(user("bob")), timelineItems=conn(requested(user("bob"), T1)),
                reviewThreads=conn(old))
-        self.assertTrue(whose_turn_signals.before_turn(p, "bob", old))
+        self.assertTrue(whose_turn_signals.before_turn(p, "bob", p.threads.nodes[0]))
         self.assertEqual(tiers(p)["bob"], 0)
         # 日数は依頼の日から数える（古い待ちのスレッドの日へ引き戻さない）
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"], (["review"], T1))
@@ -90,7 +90,7 @@ class Recall(unittest.TestCase):
         new = thread(comment(user("bob"), T2, "ここはなぜですか"))
         q = pr(reviewRequests=requests(user("bob")), timelineItems=conn(requested(user("bob"), T1)),
                reviewThreads=conn(new))
-        self.assertFalse(whose_turn_signals.before_turn(q, "bob", new))
+        self.assertFalse(whose_turn_signals.before_turn(q, "bob", q.threads.nodes[0]))
         self.assertEqual(tiers(q)["bob"], 3)
 
 

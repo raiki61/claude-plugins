@@ -48,6 +48,8 @@ def load(path, name=None):
         del sys.modules[loaded]
     spec = importlib.util.spec_from_file_location(name or path.stem.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
+    # dataclass は、定義するモジュールを sys.modules から引く（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

@@ -2,6 +2,7 @@
 from catchup_case_fixtures import (
     case, catchup, check_run, checks, comment, commit, conn, issue, ME, pr, render, T1, T2, T3, thread, user, verdict,
 )
+import ghnode  # catchup が sys.path に足した attention/scripts/lib/ から読む
 
 
 def unresolved(node):
@@ -209,7 +210,7 @@ def _thread_speaker_and_mentions():
         "alert_body_kept": catchup.catchup_events.their_lines(alert) == ["> [!NOTE]", "> fix this", ""],
         "ask_text_kept": bool(ask2) and ask2.said.text == alert,
         "own_new_thread_counted": "未解決スレッド 1 件" in " ".join(catchup.catchup_judge.my_turn(own, ME, ())),
-        "left_where": catchup.catchup_events.thread_where(catchup.ghnode.thread(left)) == "app/m.py:10（削除された側。base の版の行）",
+        "left_where": catchup.catchup_events.thread_where(ghnode.thread(left)) == "app/m.py:10（削除された側。base の版の行）",
     }
     return verdict("THREAD_SPEAKER_AND_MENTIONS", want, str(want))
 
