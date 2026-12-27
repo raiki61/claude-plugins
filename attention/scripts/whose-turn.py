@@ -100,136 +100,17 @@ Bash の出力に乗って、また退避される。
 
 from __future__ import annotations
 
-import argparse
-import concurrent.futures
-import dataclasses
-import datetime as dt
 import io
-import json
 import os
 import sys
-from collections.abc import Callable, Sequence
-from typing import Optional, TypeVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import ghnode  # noqa: E402 — GitHub の答えを直す型。/catchup と共用
-import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/catchup と共用
-from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/catchup と共用
-from ghpage import MissingField, fetch_all, stop_on_errors, truncated  # noqa: E402 — 全ページの取得と上限の行
-import turn  # noqa: E402 — PR のターンの持ち主と指摘対応の判定。/catchup と共用
-# ここから下は /whose-turn だけの部品（置き場と依存の向きは docs/code-layout.md の「/whose-turn の判定と報告」）
-import whose_turn_open as opened  # noqa: E402 — 問い（GraphQL）と、答えを直す型
-import whose_turn_posts  # noqa: E402 — 発言・メンション・時刻と幅の読み
-import whose_turn_report  # noqa: E402 — --json と文の報告の形（行に添える事実は whose_turn_facts）
-import whose_turn_scan  # noqa: E402 — 全件の判定（信号は whose_turn_signals・段は whose_turn_tiers）
-
-ItemT = TypeVar("ItemT", bound=ghnode.Item)
+import whose_turn_cli  # noqa: E402 — 本体。引数の読み・取得・報告（置き場と依存の向きは docs/code-layout.md の「/whose-turn の判定と報告」）
 
 for _stream in (sys.stdout, sys.stderr):
     if isinstance(_stream, io.TextIOWrapper):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-# ---- 取得 ------------------------------------------------------------------
-
-
-def fetch_kinds(query: str, legacy: str, owner: str, name: str, field: str, read: Callable[[ghnode.Raw], ItemT]) -> list[ItemT]:
-    """open な PR か issue の全件。assignedActors のない GitHub では種別なしで取り直す——止めると、その GitHub では
-    /whose-turn が丸ごと走らない。取り直したものには kinds_unknown の印を付ける"""
-    try:
-        return fetch_all(query, owner, name, field, read, optional={turn.KINDS_FIELD})
-    except MissingField:
-        return [dataclasses.replace(item, kinds_unknown=True) for item in fetch_all(legacy, owner, name, field, read)]
-
-
-def fetch_prs(owner: str, name: str) -> list[opened.OpenPr]:
-    return fetch_kinds(opened.PR_QUERY, opened.LEGACY_PR_QUERY, owner, name, "pullRequests", opened.read_pr)
-
-
-def fetch_issues(owner: str, name: str) -> list[opened.OpenIssue]:
-    return fetch_kinds(opened.ISSUE_QUERY, opened.LEGACY_ISSUE_QUERY, owner, name, "issues", opened.read_issue)
-
-
-def fetch_reactions(ids: Sequence[str]) -> list[opened.Reactions]:
-    """投稿ごとのリアクション。50 件ずつ引く。"""
-    found: list[opened.Reactions] = []
-    for start in range(0, len(ids), 50):
-        batch = [a for i in ids[start : start + 50] for a in ("-f", f"ids[]={i}")]
-        answer = ghnode.answer(gh("api", "graphql", "-f", "query=" + opened.REACTIONS_QUERY, *batch, graphql_errors=True))
-        # 本体の取得から今までの間に発言が消えると、その id は NOT_FOUND で null になる。それだけは進め、ほかのエラーは止める
-        stop_on_errors([e for e in answer.errors if e.kind != "NOT_FOUND"])
-        found += opened.read_reactions(answer.data)
-    return found
-
-
-def fill_reactions(waits: Sequence[whose_turn_scan.Wait]) -> tuple[list[whose_turn_scan.Wait], list[str]]:
-    """メンション候補の投稿に、呼ばれた本人がリアクションしているかを埋めた並びと、上限到達の行。"""
-    found = fetch_reactions(sorted({w.info.post_id for w in waits}))
-    logins = {r.post_id: r.logins.nodes for r in found}
-    cuts = [truncated(r.logins, "リアクション", r.post_id) for r in found]
-    return [_with_reaction(w, logins.get(w.info.post_id, ())) for w in waits], [line for line in cuts if line]
-
-
-def _with_reaction(w: whose_turn_scan.Wait, logins: Sequence[Optional[str]]) -> whose_turn_scan.Wait:
-    reacted = any(whose_turn_posts.same_login(w.who, r) for r in logins)
-    return w._replace(info=dataclasses.replace(w.info, reacted=reacted))
-
-
-def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
-        description=__doc__ + "\n" + whose_turn_scan.NOT_SEEN.format(teams="", unverified="", kinds=""),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    ap.add_argument(
-        "login", nargs="?", help="対象の GitHub ログイン（省略時は gh の認証ユーザー）"
-    )
-    ap.add_argument("--repo", help="OWNER/NAME（省略時はカレントリポジトリ）")
-    ap.add_argument("--all", action="store_true", help="自分ではなく全員分を人別に出す")
-    ap.add_argument(
-        "--materials",
-        action="store_true",
-        help="末尾に、メンションの投稿と、返すターンがあるスレッドの最後の発言の全文を判定の入力データとして付ける（印より下は貼らない前提。gh で読み直さずに済む）",
-    )
-    ap.add_argument(
-        "--json",
-        action="store_true",
-        help="「自分の番」の PR だけを機械が読む JSON で出す（番号・URL・タイトル・head のブランチ・役割・日数）。"
-        "集合と並びは報告の「自分の番」のセクションと同じ。limited に、判定に使う入力データ（コメント・レビュー・スレッド・チェック・"
-        "履歴）が走査の上限に当たった open な PR の番号（自分の番かの判定が取りこぼしで外れうるもの。prs にないものも含む）。"
-        "--materials・--all・--out と一緒に使え、報告と同じ中身（人ごとのセクション・メンション・担当 issue・上限・見ていないもの・入力データ）をキーで出す",
-    )
-    outfile.add_flag(ap)
-    return ap
-
-
-def main(argv: Optional[Sequence[str]] = None) -> None:
-    ap = parser()
-    a = ap.parse_args(argv)
-    if not a.out:
-        return report(a)
-    return outfile.run_to_file(
-        lambda: report(a), "whose-turn", stop=(whose_turn_report.MATERIALS_MARK, "入力データ")
-    )
-
-
-def report(a: argparse.Namespace) -> None:
-    s = scan(a)
-    if a.json:
-        print(json.dumps(whose_turn_report.json_report(s), ensure_ascii=False, indent=2))
-        return
-    whose_turn_report.text_report(s)
-
-
-def scan(a: argparse.Namespace) -> whose_turn_scan.Scan:
-    """引数の指すリポジトリの、open な PR と issue の全件を取って判定する。"""
-    repo = a.repo or gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").strip()
-    owner, name = repo.split("/", 1)
-    me = a.login or gh("api", "user", "--jq", ".login").strip()
-    view = whose_turn_scan.View(repo, me, dt.datetime.now(dt.timezone.utc), everyone=a.all, materials=a.materials)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        prs = pool.submit(fetch_prs, owner, name)
-        issues = pool.submit(fetch_issues, owner, name)
-        return whose_turn_scan.Scan(view, prs.result(), issues.result(), fill_reactions)
-
 
 if __name__ == "__main__":
-    main()
+    whose_turn_cli.main(__doc__)

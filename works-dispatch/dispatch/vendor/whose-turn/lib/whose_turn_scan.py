@@ -1,7 +1,7 @@
 """/whose-turn の 1 回の走査の判定。取った PR と issue の全件から、人ごとの段・返していないメンション・担当・走査の上限・
 見ていないものを集め、報告（whose_turn_report）が並べる値にする。
 
-gh は呼ばない。取るのは入口 whose-turn.py で、リアクションだけは判定の途中で要るので、引く関数を入口から受ける。
+gh は呼ばない。取るのは whose_turn_cli で、リアクションだけは判定の途中で要るので、引く関数をそこから受ける。
 """
 
 # shared-copy: attention/scripts/lib/whose_turn_scan.py

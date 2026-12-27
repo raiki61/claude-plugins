@@ -2,7 +2,7 @@
 取得の上限に当たった行と、時刻と表示の幅。
 
 判定（whose_turn_signals・whose_turn_tiers）と報告（whose_turn_facts・whose_turn_report）が読むいちばん下の層で、
-ほかの whose_turn_ の部品を読まない。gh は呼ばない（GitHub から取るのは入口 whose-turn.py）。
+ほかの whose_turn_ の部品を読まない。gh は呼ばない（GitHub から取るのは whose_turn_cli）。
 メンションの決まりは、入口 whose-turn.py の冒頭の docstring の〈メンション〉。
 """
 

@@ -1,7 +1,7 @@
 """/whose-turn が GitHub から取る物。open な PR と issue・投稿のリアクションの問い（GraphQL）と、答えを 1 度だけ直す型
 （OpenPr・OpenIssue・Reactions）。
 
-判定と報告（whose_turn_posts から上）は、ここの型のフィールドだけを読む。gh は呼ばない（呼ぶのは入口 whose-turn.py）。
+判定と報告（whose_turn_posts から上）は、ここの型のフィールドだけを読む。gh は呼ばない（呼ぶのは whose_turn_cli）。
 /catchup と同じ形の値の読みは ghnode に在る。
 """
 

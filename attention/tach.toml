@@ -51,7 +51,7 @@ path = "kit.gitremote"
 depends_on = ["kit.extcmd", "kit.localgit"]
 
 # 下の層: ほかの部品を import しない（ghtext だけは ghnode の型を読む）。
-# 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。入口の what-am-i-doing.py が
+# 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。what_am_i_doing が
 # `from vendor import claude_auth` で読む）。
 [[modules]]
 path = "vendor.claude_auth"
@@ -255,3 +255,25 @@ depends_on = ["ghnode", "people", "whose_turn_open", "whose_turn_posts", "whose_
 path = "whose_turn_report"
 depends_on = ["ghtext", "people", "whose_turn_facts", "whose_turn_open", "whose_turn_posts", "whose_turn_scan",
               "whose_turn_signals"]
+
+# /whose-turn の本体（引数の読み・GitHub からの取得・出力）。入口の scripts/whose-turn.py は、判定の定義の docstring と起動だけを持つ。
+[[modules]]
+path = "whose_turn_cli"
+depends_on = ["ghcli", "ghnode", "ghpage", "outfile", "turn", "whose_turn_open", "whose_turn_posts", "whose_turn_report",
+              "whose_turn_scan"]
+
+# /what-am-i-doing の本体（入口の scripts/what-am-i-doing.py は起動だけ）。
+[[modules]]
+path = "what_am_i_doing"
+depends_on = ["changeframe", "changemap", "filelang", "ghtext", "kit.extcmd", "kit.localgit", "outfile", "stance", "transcript",
+              "vendor.claude_auth"]
+
+# 端末の絵の検査の本体（入口の scripts/figure-check.py は起動だけ）。
+[[modules]]
+path = "figure_check"
+depends_on = ["kit.eawidth"]
+
+# attention-open（bin/）の本体（入口の scripts/open-file.py は起動だけ）。
+[[modules]]
+path = "open_file"
+depends_on = ["vscode_opener"]
