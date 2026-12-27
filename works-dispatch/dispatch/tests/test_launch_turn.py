@@ -154,6 +154,79 @@ class StartBackground(unittest.TestCase):
         self.assertEqual(launch.attach(ROW, "w:p1", "x", FakeHerdr(run_error="boom"))["status"], "launch_failed")
 
 
+def said(text, **fields):
+    """会話の記録の、人かツールが会話に渡した 1 行。"""
+    return {"type": "user", "message": {"role": "user", "content": text}, **fields}
+
+
+def text(t):
+    return {"type": "text", "text": t}
+
+
+def answer(*content, **fields):
+    """会話の記録の、答えの 1 行（content は text() かツールの呼び）。"""
+    return {"type": "assistant", "message": {"role": "assistant", "content": list(content)}, **fields}
+
+
+class KeepReport(unittest.TestCase):
+    """turn.keep_report: 会話の記録から、最初の /catchup の後のターンごとの最後の答えを書き残す。"""
+
+    TYPED = said(f"<command-message>attention:catchup</command-message>\n<command-name>{CATCHUP}</command-name>\n<command-args>7</command-args>")
+
+    def setUp(self):
+        self.d = scratch()
+        self.folder = os.path.join(self.d, "reports")
+
+    def talk(self, name, *rows):
+        path = os.path.join(self.d, name)
+        pathlib.Path(path).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        return path
+
+    def kept(self, talk, catchup=CATCHUP):
+        """書き残した報告の本文。"""
+        return pathlib.Path(turn.keep_report(talk, self.folder, catchup)).read_text(encoding="utf-8")
+
+    def test_writes_the_last_answer_of_each_turn_after_catchup(self):
+        first = self.talk("s1.jsonl",
+                          self.TYPED, answer(text("PR の今")),
+                          said("<task-notification>\n<task-id>b1</task-id>\n</task-notification>"), answer(text("catchup の続き")),
+                          said(f"/attention:my-turn この会話の前のターン（{CATCHUP}）で調べた物は…"),
+                          answer({"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}),
+                          said([{"type": "tool_result", "tool_use_id": "t1", "content": "out"}]),
+                          answer(text("途中の字")), answer(text("報告: helm test に寄せれば写しも守りも消える")),
+                          said("Caveat: …", isMeta=True), answer(text("サブエージェントの答え"), isSidechain=True),
+                          said("<command-name>/exit</command-name>"),
+                          said("続けて"), answer(text("追加の発見")),
+                          said("<local-command-stdout>done</local-command-stdout>"), answer(text("続きの答え")),
+                          said(f"{CATCHUP} 7"), answer(text("後から打った catchup の答え")))
+        self.assertEqual(turn.keep_report(first, self.folder, CATCHUP), os.path.join(self.folder, "s1.md"))
+        body = self.kept(first)
+        self.assertIn(f"会話の記録: {first}", body)
+        self.assertIn("## /attention:my-turn", body)
+        self.assertLess(body.index("報告: helm test"), body.index("## 続けて"))
+        self.assertLess(body.index("## 続けて"), body.index("続きの答え"))
+        self.assertNotIn("追加の発見", body, "スラッシュコマンドの出力の行は前のターンの続きで、その答えが最後の答えになる")
+        self.assertIn("後から打った catchup の答え", body, "落とすのは最初の /catchup のターンだけ")
+        for gone in ("PR の今", "catchup の続き", "task-notification", "途中の字", "サブエージェントの答え", "/exit"):
+            self.assertNotIn(gone, body)
+        self.assertIn("catchup の続き", self.kept(first, None), "コマンドの名前が分からなければ見分けずに残す")
+
+    def test_a_talk_without_a_report_leaves_no_file(self):
+        only = self.talk("s2.jsonl", self.TYPED, answer(text("PR の今")))
+        self.assertIsNone(turn.keep_report(only, self.folder, CATCHUP), "/catchup だけで終えた会話には報告が無い")
+        self.assertIsNone(turn.keep_report(os.path.join(self.d, "none.jsonl"), self.folder, CATCHUP))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "s2.md")))
+
+    def test_a_catchup_typed_as_plain_text_is_told_from_other_commands(self):
+        body = self.kept(self.talk("s3.jsonl", said("<task-notification>x</task-notification>"), answer(text("先頭の知らせ")),
+                                   said(f"{CATCHUP} 7"), answer(text("PR の今")),
+                                   said(f"{CATCHUP}-foo"), answer(text("別のコマンド"))))
+        self.assertNotIn("PR の今", body, "打った字のままの /catchup も見分ける")
+        self.assertIn("別のコマンド", body, "名前が /catchup で始まるだけの別のコマンドは残す")
+        self.assertNotIn("先頭の知らせ", body, "続ける前のターンの無い知らせの行は捨てる")
+        self.assertEqual(os.listdir(self.folder), ["s3.md"])
+
+
 class Turn(unittest.TestCase):
     def test_idle_after_catchup_sends_second_without_waiting(self):
         h = FakeHerdr(prompts=["idle", "sent"])
@@ -185,53 +258,6 @@ class Turn(unittest.TestCase):
         self.assertEqual(turn.catchup_then_second(7, "wB:p1", SECOND, h, catchup=CATCHUP, earlier="/r.md"), "sent")
         self.assertEqual(h.calls[1][2], turn.with_carry(SECOND, CATCHUP, "/r.md"))
         self.assertIn("/r.md", h.calls[1][2])
-
-    def test_keep_report_writes_the_last_answer_of_each_turn_after_catchup(self):
-        d = scratch()
-        folder = os.path.join(d, "reports")
-        def talk(name, *rows):
-            path = os.path.join(d, name)
-            pathlib.Path(path).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-            return path
-        said = lambda text, **k: {"type": "user", "message": {"role": "user", "content": text}, **k}
-        answer = lambda *content, **k: {"type": "assistant", "message": {"role": "assistant", "content": list(content)}, **k}
-        text = lambda t: {"type": "text", "text": t}
-        catchup = said(f"<command-message>attention:catchup</command-message>\n<command-name>{CATCHUP}</command-name>\n<command-args>7</command-args>")
-        first = talk("s1.jsonl",
-                     catchup, answer(text("PR の今")),
-                     said("<task-notification>\n<task-id>b1</task-id>\n</task-notification>"), answer(text("catchup の続き")),
-                     said(f"/attention:my-turn この会話の前のターン（{CATCHUP}）で調べた物は…"),
-                     answer({"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}),
-                     said([{"type": "tool_result", "tool_use_id": "t1", "content": "out"}]),
-                     answer(text("途中の字")), answer(text("報告: helm test に寄せれば写しも守りも消える")),
-                     said("Caveat: …", isMeta=True), answer(text("サブエージェントの答え"), isSidechain=True),
-                     said("<command-name>/exit</command-name>"),
-                     said("続けて"), answer(text("追加の発見")),
-                     said("<local-command-stdout>done</local-command-stdout>"), answer(text("続きの答え")),
-                     said(f"{CATCHUP} 7"), answer(text("後から打った catchup の答え")))
-        kept = turn.keep_report(first, folder, CATCHUP)
-        self.assertEqual(kept, os.path.join(folder, "s1.md"))
-        body = pathlib.Path(kept).read_text(encoding="utf-8")
-        self.assertIn(f"会話の記録: {first}", body)
-        self.assertIn("## /attention:my-turn", body)
-        self.assertLess(body.index("報告: helm test"), body.index("## 続けて"))
-        self.assertLess(body.index("## 続けて"), body.index("続きの答え"))
-        self.assertNotIn("追加の発見", body, "スラッシュコマンドの出力の行は前のターンの続きで、その答えが最後の答えになる")
-        self.assertIn("後から打った catchup の答え", body, "落とすのは最初の /catchup のターンだけ")
-        for gone in ("PR の今", "catchup の続き", "task-notification", "途中の字", "サブエージェントの答え", "/exit"):
-            self.assertNotIn(gone, body)
-        self.assertIsNone(turn.keep_report(talk("s2.jsonl", catchup, answer(text("PR の今"))), folder, CATCHUP),
-                          "/catchup だけで終えた会話には報告が無い")
-        typed = pathlib.Path(turn.keep_report(talk("s3.jsonl", said("<task-notification>x</task-notification>"), answer(text("先頭の知らせ")),
-                                                   said(f"{CATCHUP} 7"), answer(text("PR の今")),
-                                                   said(f"{CATCHUP}-foo"), answer(text("別のコマンド"))), folder, CATCHUP)).read_text(encoding="utf-8")
-        self.assertNotIn("PR の今", typed, "打った字のままの /catchup も見分ける")
-        self.assertIn("別のコマンド", typed, "名前が /catchup で始まるだけの別のコマンドは残す")
-        self.assertNotIn("先頭の知らせ", typed, "続ける前のターンの無い知らせの行は捨てる")
-        self.assertEqual(sorted(os.listdir(folder)), ["s1.md", "s3.md"])
-        self.assertIn("catchup の続き", pathlib.Path(turn.keep_report(first, folder, None)).read_text(encoding="utf-8"),
-                      "コマンドの名前が分からなければ見分けずに残す")
-        self.assertIsNone(turn.keep_report(os.path.join(d, "none.jsonl"), folder, CATCHUP))
 
     def test_without_second_sends_only_catchup_and_does_not_wait(self):
         h = FakeHerdr(prompts=["sent"])

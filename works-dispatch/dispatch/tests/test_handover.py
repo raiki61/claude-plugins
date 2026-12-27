@@ -46,17 +46,7 @@ class Handover(unittest.TestCase):
         fakegit.forbid_real_git(self)
         self.src = gitx_source(self.cfg)
         self.company = os.path.basename(self.src)
-        self.check = pathlib.Path(self.root).parent / "check.py"
-        self.check.write_text("import json, sys\nd = json.loads(sys.stdin.buffer.read())\n"
-                              "sys.exit(0 if d['type'] in ('task', 'question') else 3)\n", encoding="utf-8")
-        shape = pathlib.Path(self.src, ".claude", "company.toml")
-        shape.parent.mkdir(exist_ok=True)
-        # 担当の結果報告の検査: 渡された JSON を gate.json にバイトのまま写して通す（文字で書くと Windows の既定の cp1252 で日本語を書けない）
-        self.gate = pathlib.Path(self.root).parent / "gate.py"
-        self.gate.write_text(f"import sys\nopen({str(self.gate.with_suffix('.json'))!r}, 'wb').write(sys.stdin.buffer.read())\n",
-                             encoding="utf-8")
-        py = pathlib.Path(sys.executable).as_posix()   # TOML の基本文字列に書くので / 区切り（Windows の \ は TOML の逃がしになる）
-        shape.write_text(SHAPE.format(check=f"{py} {self.check.as_posix()}", gate=f"{py} {self.gate.as_posix()}"), encoding="utf-8")
+        self.write_shape()
         self.place = self.g.add_worktree(str(pathlib.Path(self.root) / "office"), "work/office", "origin/main")
         provision.mark(self.src, self.src, {"role": "段取り", "lifecycle": "persistent", "account": "a1", "name": "段取り",
                                             "session": "s-desk"}, self.g)
@@ -76,6 +66,21 @@ class Handover(unittest.TestCase):
         self.log = os.path.join(self.inbox, deliver.LOG)
         self.desk_place = self.g.git_dir(self.src)
         self.office_place = self.g.git_dir(self.place)
+
+    def write_shape(self):
+        """会社の形と、その 2 つの検査の台本を書く: self.check は相談の ask_check（type が task か question のタスクだけを通す）、self.gate は
+        担当の deliver_check。"""
+        self.check = pathlib.Path(self.root).parent / "check.py"
+        self.check.write_text("import json, sys\nd = json.loads(sys.stdin.buffer.read())\n"
+                              "sys.exit(0 if d['type'] in ('task', 'question') else 3)\n", encoding="utf-8")
+        shape = pathlib.Path(self.src, ".claude", "company.toml")
+        shape.parent.mkdir(exist_ok=True)
+        # 担当の結果報告の検査: 渡された JSON を gate.json にバイトのまま写して通す（文字で書くと Windows の既定の cp1252 で日本語を書けない）
+        self.gate = pathlib.Path(self.root).parent / "gate.py"
+        self.gate.write_text(f"import sys\nopen({str(self.gate.with_suffix('.json'))!r}, 'wb').write(sys.stdin.buffer.read())\n",
+                             encoding="utf-8")
+        py = pathlib.Path(sys.executable).as_posix()   # TOML の基本文字列に書くので / 区切り（Windows の \ は TOML の逃がしになる）
+        shape.write_text(SHAPE.format(check=f"{py} {self.check.as_posix()}", gate=f"{py} {self.gate.as_posix()}"), encoding="utf-8")
 
     def main(self, *argv):
         return run_main(["--config", self.cfg, *argv], self.ports)
@@ -251,8 +256,14 @@ class Handover(unittest.TestCase):
         self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
         self.assertEqual(sorted(r["id"] for r in self.rows(wake.QUEUED) if r.get(handover.KIND)), ["q1", "q2"])
 
-    def test_a_crash_before_clearing_the_desk_rechecks_what_it_holds(self):
-        # 後継の属性を書いた後、前の場所の属性を消す手前で落ちる。その間に前の部署がタスクを受けたら、打ち直しは止まる
+    def run_handover(self, code):
+        """--handover 段取り を打ち、終わりの値が code なのを確かめる。出力。"""
+        rc, out = self.main("--handover", "段取り")
+        self.assertEqual(rc, code, out)
+        return out
+
+    def crash_before_clearing_the_desk(self):
+        """後継の属性を書いた後、前の場所の属性を消す手前で落ちた引き継ぎ。"""
         real = provision.mark
 
         def crash(place, source, marks, g):
@@ -260,52 +271,52 @@ class Handover(unittest.TestCase):
                 raise OSError("落ちた")
             return real(place, source, marks, g)
         with mock.patch.object(provision, "mark", crash):
-            rc, out = self.main("--handover", "段取り")
-        self.assertEqual(rc, 1, out)
-        real(self.src, self.src, {"ask": "t9", "boss": "窓口をたたむ"}, self.g)
-        rc, out = self.main("--handover", "段取り")
-        self.assertEqual(rc, 2, out)
-        self.assertIn("タスク番号 t9", out)
-        self.assertEqual(self.g.worktree_attrs(self.src).get("ask"), "t9")   # 受けたタスクの返し先を消さない
-        real(self.src, self.src, {"delivered": "t9"}, self.g)
-        # 始めた後に積まれたタスクも、後継の役の ask_check を通してから移す
-        self.queue("n1", kind="note")
-        rc, out = self.main("--handover", "段取り")
-        self.assertEqual(rc, 2, out)
-        self.assertIn("後継の役が受けない", out)
-        wakequeue.pull(wakequeue.queued(self.inbox, self.desk_place)[0])
-        real_lock = wakemark.ask_lock
+            self.run_handover(1)
 
-        @contextlib.contextmanager
-        def late(inbox, place, *args, **kw):   # 続きで、錠を取るまでの間に通らないタスクが積まれる
-            if not wakequeue.queued(self.inbox, self.desk_place):
-                self.queue("n2", kind="note")
-            with real_lock(inbox, place, *args, **kw):
-                yield
-        with mock.patch.object(wakemark, "ask_lock", late):
-            rc, out = self.main("--handover", "段取り")
-        self.assertEqual(rc, 2, out)
-        self.assertIn("始めた後に前の部署の順番待ちに積まれた", out)
-        self.assertEqual([r["status"] for r in self.rows(handover.KIND)], [handover.STARTED])
-        wakequeue.pull(wakequeue.queued(self.inbox, self.desk_place)[0])
-        self.queue("q2")
-        rc, out = self.main("--handover", "段取り")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual([r["status"] for r in self.rows(handover.KIND)], [handover.STARTED, handover.DONE])
-        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])
-
-    def test_stops_when_the_queue_or_the_read_position_moves_before_the_lock(self):
+    def queued_before_the_lock(self, ask_id, kind="task"):
+        """引き継ぎが錠を取るまでの間に、前の部署の順番待ちにタスクが積まれる形にする（with で使う）。"""
         real = wakemark.ask_lock
 
         @contextlib.contextmanager
-        def late(inbox, place, *args, **kw):   # 錠を取るまでの間にタスクが積まれる
+        def late(inbox, place, *args, **kw):
             if not wakequeue.queued(self.inbox, self.desk_place):
-                self.queue("q3")
+                self.queue(ask_id, kind=kind)
             with real(inbox, place, *args, **kw):
                 yield
-        with mock.patch.object(wakemark, "ask_lock", late):
-            rc, out = self.main("--handover", "段取り")
-        self.assertEqual(rc, 2, out)
+        return mock.patch.object(wakemark, "ask_lock", late)
+
+    def handover_states(self):
+        return [r["status"] for r in self.rows(handover.KIND)]
+
+    def test_a_crash_before_clearing_the_desk_is_finished_by_running_it_again(self):
+        self.crash_before_clearing_the_desk()
+        self.assertEqual(self.handover_states(), [handover.STARTED])
+        self.queue("q2")   # 始めた後に積まれたタスクも移す
+        self.run_handover(0)
+        self.assertEqual(self.handover_states(), [handover.STARTED, handover.DONE])
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])
+
+    def test_after_a_crash_an_ask_the_desk_took_meanwhile_stops_the_rerun(self):
+        self.crash_before_clearing_the_desk()
+        provision.mark(self.src, self.src, {"ask": "t9", "boss": "窓口をたたむ"}, self.g)
+        self.assertIn("タスク番号 t9", self.run_handover(2))
+        self.assertEqual(self.g.worktree_attrs(self.src).get("ask"), "t9")   # 受けたタスクの返し先を消さない
+        provision.mark(self.src, self.src, {"delivered": "t9"}, self.g)   # 結果報告すれば、打ち直しで終わる
+        self.run_handover(0)
+
+    def test_after_a_crash_asks_queued_meanwhile_pass_the_successor_check_before_they_move(self):
+        # 始めた後に積まれたタスクも、後継の役の ask_check を通してから移す
+        self.crash_before_clearing_the_desk()
+        self.queue("n1", kind="note")
+        self.assertIn("後継の役が受けない", self.run_handover(2))
+        wakequeue.pull(wakequeue.queued(self.inbox, self.desk_place)[0])
+        with self.queued_before_the_lock("n2", kind="note"):   # 続きで、錠を取るまでの間に通らないタスクが積まれる
+            self.assertIn("始めた後に前の部署の順番待ちに積まれた", self.run_handover(2))
+        self.assertEqual(self.handover_states(), [handover.STARTED])
+
+    def test_stops_when_the_queue_or_the_read_position_moves_before_the_lock(self):
+        with self.queued_before_the_lock("q3"):
+            out = self.run_handover(2)
         self.assertIn("読み進めたか、順番待ちにタスクが積まれた", out)
         self.assertEqual(self.rows(handover.KIND), [])
         self.assertEqual(self.g.worktree_attrs(self.src).get("name"), "段取り")

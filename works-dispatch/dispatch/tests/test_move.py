@@ -247,81 +247,93 @@ class Move(MoveWorld, unittest.TestCase):
                 self.assertEqual(rc, 2, out)
         self.assertEqual(self.g.worktree_attrs(self.place)[rolelaunch.OWN_EFFORT], "medium")
 
-    def test_a_department_talking_in_its_window_is_not_stopped_and_is_told_why(self):
-        # 部署の窓で持ち主と話す会話も、窓口と同じくターンの途中と打ちかけの字の上からは止めない。会話の外から打った --move なら、
-        # 止めた訳をその会話にログの知らせで渡す（入力フィールドには打たない）
+    # 部署の窓で持ち主と話す会話も、窓口と同じくターンの途中と打ちかけの字の上からは止めない。会話の外から打った --move なら、
+    # 止めた訳をその会話にログの知らせで渡す（入力フィールドには打たない）
+    def department_with_a_draft(self, listened=True):
+        """部署の窓の入力フィールドに、人の打ちかけの字が在る形。listened なら、部署の待ち受けがログを読んだ跡も在る。"""
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1"}, self.g)
-        h = self.ports.term
-        h.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
-        seen, task = self.fake_task()
-        with mock.patch.object(deptstart, "_task", task):
-            rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")   # 待ち受けの跡が無ければ知らせない（届かない）
-            self.assertEqual(rc, movelaunch.NOT_NOW, out)
-            self.assertIn("待ち受けの跡が無い", out)
-            self.assertFalse([r for r in deliver.records(self.inbox) if r.get("kind") == wake.NOTE])
+        self.ports.term.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
+        if listened:
             filex.replace(wakestate.pos_path(self.inbox, self.g.git_dir(self.place)), "0")
-            rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
-            self.assertEqual(rc, movelaunch.NOT_NOW, out)
-            self.assertIn("入力フィールドに字（「打ちかけ」）が在るので止めない", out)
-            # 会社の形の起動の設定で起動し直す待ち受けの --if-changed は、出力で訳を見るので知らせない
+
+    def not_stopped(self, seen):
+        """会話を止めず、窓に字も打たず、起動し直しもしていない。"""
+        self.assertEqual((seen, self.stopped), ([], []))
+        self.assertFalse([w for w in self.ports.term.writes if w[0] == "send_keys"])
+
+    def test_a_department_talking_in_its_window_is_not_stopped_and_is_told_why(self):
+        self.department_with_a_draft(listened=False)
+        with self.starts() as seen:
+            out = self.type_move(movelaunch.NOT_NOW, "--account", "a1")   # 待ち受けの跡が無ければ知らせない（届かない）
+            self.assertIn("待ち受けの跡が無い", out)
+            self.assertEqual(self.logged(wake.NOTE), [])
+            self.department_with_a_draft()
+            out = self.type_move(movelaunch.NOT_NOW, "--account", "a1")
+        self.assertIn("入力フィールドに字（「打ちかけ」）が在るので止めない", out)
+        (told,) = self.logged(wake.NOTE)
+        self.assertTrue(told["to"].endswith("/調べ"), told)
+        self.assertIn("打ちかけ", told["text"])
+        self.assertIn("--rest", told["text"])
+        self.not_stopped(seen)
+
+    def test_a_move_whose_typist_reads_the_output_sends_no_notice_to_the_talk(self):
+        self.department_with_a_draft()
+        with self.starts() as seen:
+            # 会社の形の起動の設定で起動し直す待ち受けの --if-changed は、出力で訳を見る
             test_deliver.Flow.shape(self, '[[roles]]\nname = "調べ役"\nlifetime = "always"\nmodel = "opus"\n')
             provision.mark(self.place, self.src, {wakenames.REST: "1"}, self.g)
-            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
-            self.assertEqual(rc, movelaunch.NOT_NOW, out)
-            self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == wake.NOTE]), 1)
+            self.type_move(movelaunch.NOT_NOW, "--if-changed")
             provision.mark(self.place, self.src, {wakenames.REST: None}, self.g)
-            (told,) = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.NOTE]
-            self.assertTrue(told["to"].endswith("/調べ"), told)
-            self.assertIn("打ちかけ", told["text"])
-            self.assertIn("--rest", told["text"])
-            # その会話の中から打った --move は、出力で訳を見るので知らせない
-            h.screen = ""
-            h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
-            rc, out = self.main(self.place, "--move", "調べ", "--account", "a1")
-            self.assertEqual(rc, movelaunch.NOT_NOW, out)
-            self.assertIn("ターンの途中", out)
-            self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == wake.NOTE]), 1)
-            self.assertEqual((seen, self.stopped), ([], []))
-            self.assertFalse([w for w in h.writes if w[0] == "send_keys"])
-            # 使用上限で止まった会話は、待っても動かないので移す
-            full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
-            self.ports.limits_seq = [{"a1": full, "a2": {"five_hour": {"used_percentage": 1}, "seven_day": {"used_percentage": 1}}}]
+            # その会話の中から打った --move も、出力で訳を見る
+            self.ports.term.screen = ""
+            self.window_says("working")
+            self.assertIn("ターンの途中", self.type_move(movelaunch.NOT_NOW, "--account", "a1", cwd=self.place))
+        self.assertEqual(self.logged(wake.NOTE), [])
+        self.not_stopped(seen)
+
+    def test_a_talk_stopped_by_the_usage_limit_is_moved_even_mid_turn(self):
+        # 使用上限で止まった会話は、待っても動かないので移す
+        self.department_with_a_draft()
+        self.ports.term.screen = ""
+        self.window_says("working")
+        full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
+        self.ports.limits_seq = [{"a1": full, "a2": {"five_hour": {"used_percentage": 1}, "seven_day": {"used_percentage": 1}}}]
+        with self.starts() as seen:
             self.ports.on_sleep = self.ends_well_after(seen)
-            rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
-        self.assertEqual(rc, 0, out)
+            self.type_move(0, "--if-limited")
         self.assertEqual(self.stopped, [("c1", "d")])
 
-
-    def test_a_turn_ended_with_background_work_is_not_mid_turn_and_is_stopped_after_the_grace(self):
-        # herdr は裏の処理が動く間、ターンを終えた会話も working と出す。裏の処理を残したターンの終わりの控え（waiting_note）が在り、
-        # その後に会話が動いていなければ、ターンの途中と見ない。裏の処理は会話と一緒に止まるので、猶予（STOP_GRACE）の間は止めずに
-        # 予約し、過ぎたら止めて移し、止めた裏の処理の数を最初の文に書く（2026-12-11 の my_notes の部署 ABC は、予約のまま移らなかった）
+    # herdr は裏の処理が動く間、ターンを終えた会話も working と出す。裏の処理を残したターンの終わりの控え（waiting_note）が在り、
+    # その後に会話が動いていなければ、ターンの途中と見ない。裏の処理は会話と一緒に止まるので、猶予（STOP_GRACE）の間は止めずに
+    # 予約し、過ぎたら止めて移し、止めた裏の処理の数を最初の文に書く（2026-12-11 の my_notes の部署 ABC は、予約のまま移らなかった）
+    def turn_ended_with_background_work(self, ago):
+        """部署の会話が、裏の処理 2 本を残して ago 秒前にターンを終えた形（窓は working のまま）。会話の記録のパス。"""
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "session": "s-dept", "account": "a1"}, self.g)
-        h = self.ports.term
-        h.screen = self.READY
-        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        self.ports.term.screen = self.READY
+        self.window_says("working")
         log = os.path.join(scratch(), "talk.jsonl")
         pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
-        place = self.g.git_dir(self.place)
-        seen, task = self.fake_task()
-        with mock.patch.object(deptstart, "_task", task):
-            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1", "b2"], self.ports.now() - wakestate.STOP_GRACE, log)
-            with open(log, "a", encoding="utf-8") as f:   # 控えの後に会話が動いた: working はターンの途中
-                f.write(json.dumps({"type": "user"}) + "\n")
-            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
-            self.assertEqual(rc, movelaunch.NOT_NOW, out)
-            self.assertIn("ターンの途中", out)
-            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1", "b2"], self.ports.now() - wakestate.STOP_GRACE + 1, log)
-            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
-            self.assertEqual(rc, movelaunch.NOT_NOW, out)
-            self.assertIn("裏の処理", out)
+        wakestate.waiting_note(self.inbox, self.g.git_dir(self.place), "s-dept", None, ["b1", "b2"], self.ports.now() - ago, log)
+        return log
+
+    def test_a_turn_ended_with_background_work_is_reserved_in_the_grace_and_stopped_after_it(self):
+        self.turn_ended_with_background_work(ago=wakestate.STOP_GRACE - 1)
+        with self.starts() as seen:
+            self.assertIn("裏の処理", self.type_move(movelaunch.NOT_NOW, "--account", "a2"))
             self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a2")   # 予約し、待ち受けが猶予の後に移す
             self.assertEqual((seen, self.stopped), ([], []))
-            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1", "b2"], self.ports.now() - wakestate.STOP_GRACE, log)
-            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
-        self.assertEqual(rc, 0, out)
+            self.turn_ended_with_background_work(ago=wakestate.STOP_GRACE)
+            self.type_move(0, "--account", "a2")
         self.assertEqual(self.stopped, [("c1", "d")])
         self.assertIn("裏の処理 2 本", seen[0]["brief"])
+
+    def test_a_talk_that_moved_after_the_background_note_is_mid_turn(self):
+        log = self.turn_ended_with_background_work(ago=wakestate.STOP_GRACE)
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user"}) + "\n")
+        with self.starts() as seen:
+            self.assertIn("ターンの途中", self.type_move(movelaunch.NOT_NOW, "--account", "a2"))
+        self.assertEqual((seen, self.stopped), ([], []))
 
     def test_a_pr_talk_whose_shells_would_not_stop_is_not_replaced(self):
         # 送り直す PR の部署（stop_talk）は、裏の処理が止まらなければ訳を返し、同じ作業場に新しい会話を立てさせない。会話の id は残し、

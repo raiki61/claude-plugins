@@ -81,6 +81,18 @@ def _same(a, b):
     return os.path.realpath(a or "") == os.path.realpath(b or "")
 
 
+def porcelain_worktrees(source):
+    """本物の git worktree list を読んだ、場所ごとの {path, branch, prunable}。herdr アダプタと同じく、git から受け取ったパスを入口で
+    1 回だけ normpath にそろえる。"""
+    out = []
+    for block in git("-C", source, "worktree", "list", "--porcelain").split("\n\n"):
+        lines = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if "worktree" in lines:
+            out.append({"path": os.path.normpath(lines["worktree"]), "branch": lines.get("branch", "").removeprefix("refs/heads/") or None,
+                        "prunable": "prunable" in lines})
+    return out
+
+
 class WorktreeHerdr:
     """herdr アダプタの場所の口と作業場の口の偽物。worktree は本物の git worktree で作り（g に git の偽物〔fakegit.FakeGit〕を渡せば
     その偽物の worktree で作り）、作業場とペインはローカルの表で持つ。"""
@@ -127,29 +139,10 @@ class WorktreeHerdr:
 
     # 場所（git worktree）
     def worktrees(self, source):
-        if self.g is not None:
-            out = []
-            for w in self.g.listed_worktrees(source):
-                ws = self._ws(w["path"])
-                out.append({"path": os.path.normpath(w["path"]), "branch": w["branch"], "prunable": False, "linked": bool(out),
-                            "workspace": ws["workspace_id"] if ws else None})
-            return out
-        out, cur = [], None
-        for line in git("-C", source, "worktree", "list", "--porcelain").splitlines() + [""]:
-            if line.startswith("worktree "):
-                # herdr アダプタと同じく、外（git）から受け取ったパスを入口で 1 回だけ normpath にそろえる
-                cur = {"path": os.path.normpath(line[len("worktree "):]), "branch": None, "prunable": False}
-            elif line.startswith("branch refs/heads/") and cur:
-                cur["branch"] = line[len("branch refs/heads/"):]
-            elif line.startswith("prunable") and cur:
-                cur["prunable"] = True
-            elif not line and cur:
-                cur["linked"] = bool(out)
-                ws = self._ws(cur["path"])
-                cur["workspace"] = ws["workspace_id"] if ws else None
-                out.append(cur)
-                cur = None
-        return out
+        listed = porcelain_worktrees(source) if self.g is None else [
+            {"path": os.path.normpath(w["path"]), "branch": w["branch"], "prunable": False} for w in self.g.listed_worktrees(source)]
+        spaces = [self._ws(w["path"]) for w in listed]
+        return [{**w, "linked": n > 0, "workspace": ws and ws["workspace_id"]} for n, (w, ws) in enumerate(zip(listed, spaces))]
 
     def _open(self, path):
         ws = self._ws(path) or self.open_at(path)

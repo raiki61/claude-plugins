@@ -34,6 +34,12 @@ def recorder(events, lock):
     return note
 
 
+def await_event(events, event, going=lambda: True):
+    """events に event が起きるまで待つ。going が偽を返したら、起きないまま戻る。"""
+    while event not in events and going():
+        time.sleep(0.01)
+
+
 def noting_wait(note):
     """landqueue._wait の代わり: 待つ行を出した後に眠るとき、"wait" を note に記録する。"""
     real_wait = landqueue._wait
@@ -85,45 +91,42 @@ class Queue(LandCase):
         poll.start()
         self.addCleanup(poll.stop)
 
-    def race(self, rules, until):
-        """部署 a のゲートを止めている間に部署 b の --land を打ち、b に until（"wait": 列で待ち始めた・"refresh": メインブランチを取り直した）が
-        起きてから a を放し、b がメインブランチを取り直したのが a の push の前か後かを返す。"""
+    def two_departments(self, rules):
+        """部署 a（feat/a）と b（feat/b）が、別のファイルの commit を 1 つずつ持つ世界。(世界, 2 つの部署の口)。"""
         w = FakeWorld(self.tmp, {".claude/company.toml": rules})
         w.work()
         second = w.g.add_worktree(os.path.join(self.tmp, "wt", "b"), "feat/b", "origin/main")
         w.g.commit(second, {"c.txt": "c\n"}, "部署 b の作業")
-        ports = TwoPorts(w, second)
+        return w, TwoPorts(w, second)
+
+    def race(self, rules, until):
+        """部署 a のゲートを止めている間に部署 b の --land を打ち、b に until（"wait": 列で待ち始めた・"refresh": メインブランチを取り直した）が
+        起きてから a を放す。(終わりの値, 起きた事の並び, 出力)。"""
+        w, ports = self.two_departments(rules)
         repo = Repo("o/r", "", w.source, (), None, None)
-        events, lock = [], threading.Lock()
-        gate_a = threading.Event()
-        note = recorder(events, lock)
+        codes, events, release_a = {}, [], threading.Event()
+        note = recorder(events, threading.Lock())
         watch_git(w.g, note)
-        wait = noting_wait(note)
 
         def checker(command, cwd, env=None):
             if threading.current_thread().name == "a":
                 note("gate")
-                gate_a.wait()
+                release_a.wait()
             return 0, ""
-        codes = {}
 
         def run(name):
             codes[name] = landing.main(None, repo, name, ports, no_rows, {"running": "-", "persistent": "-"}, self.config,
                                        pause=lambda: None, checker=checker)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch.object(landqueue, "_wait", wait):
-            a = threading.Thread(target=run, args=("a",), name="a")
+        a, b = (threading.Thread(target=run, args=(name,), name=name) for name in ("a", "b"))
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(landqueue, "_wait", noting_wait(note)):
             a.start()
-            while ("a", "gate") not in events:   # a が列の先頭を持ってゲートに入るまで
-                time.sleep(0.01)
-            b = threading.Thread(target=run, args=("b",), name="b")
+            await_event(events, ("a", "gate"))   # a が列の先頭を持ってゲートに入るまで
             b.start()
             # b に until が起きてから a を放す。時計（0.5 秒）で放すと、遅い runner では b がその間に取り直しにも列の待ちにも届かなかった。
             # 起きないまま b が終わるか期限が来たら放し、順の照合で赤にする（列が壊れて b が待たない・列が無いのに b が待つ）
             deadline = time.monotonic() + 30
-            while ("b", until) not in events and b.is_alive() and time.monotonic() < deadline:
-                time.sleep(0.01)
-            gate_a.set()
+            await_event(events, ("b", until), lambda: b.is_alive() and time.monotonic() < deadline)
+            release_a.set()
             a.join()
             b.join()
         return codes, events, out.getvalue()
@@ -215,7 +218,8 @@ class Queue(LandCase):
         self.assertEqual(landqueue.alive(queue), [])
         self.assertFalse((queue / (dead + landqueue.WHO)).exists())
 
-    def test_land_order_shows_the_queue_with_the_files_each_land_changes_and_writes_the_order(self):
+    def two_waiting_lands(self):
+        """同じ shared.txt を変えた部署 a（120 秒待ち）と部署 b（60 秒待ち。c.txt も変えた）の札が並ぶ列。(世界, 列の置き場)。"""
         w = FakeWorld(self.tmp, {".claude/company.toml": QUEUE_RULES})
         w.work("shared.txt")
         second = w.g.add_worktree(os.path.join(self.tmp, "wt", "b"), "feat/b", "origin/main")
@@ -227,22 +231,23 @@ class Queue(LandCase):
         self.addCleanup(grace.stop)
         self.ticket(queue, 120, 1, ("部署 a", "feat/a"))
         self.ticket(queue, 60, 2, ("部署 b", "feat/b"))
-        repo = Repo("o/r", "", w.source, (), None, None)
+        return w, queue
 
-        def run(names):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                code = landorder.main(repo, names, FakePorts(w), self.config)
-            return code, out.getvalue()
-        code, out = run([])
-        self.assertEqual(code, 0, out)
+    def test_land_order_shows_the_queue_with_the_files_each_land_changes_and_writes_the_order(self):
+        w, queue = self.two_waiting_lands()
+
+        def order(*names):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = landorder.main(Repo("o/r", "", w.source, (), None, None), list(names), FakePorts(w), self.config)
+            self.assertEqual(code, 0, out.getvalue())
+            return out.getvalue()
+        out = order()
         self.assertIn("1. 部署 部署 a（ブランチ feat/a）: 待って 2 分、変えたファイル 1 件、ほかの待ちと重なる 1 件（shared.txt）", out)
         self.assertIn("2. 部署 部署 b（ブランチ feat/b）: 待って 1 分、変えたファイル 2 件", out)
-        code, out = run(["部署 b"])
+        out = order("部署 b")
         self.assertLess(out.index("部署 部署 b"), out.index("部署 部署 a"), out)
         self.assertIn("入れる順の指定: 部署 b", out)
-        code, out = run(["-"])
-        self.assertIn("申し出た順", out)
+        self.assertIn("申し出た順", order("-"))
         self.assertFalse((queue / landqueue.ORDER).exists())
 
     def test_a_land_that_leaves_the_queue_takes_its_name_out_of_the_order(self):
@@ -292,46 +297,38 @@ class QueueRun(LandCase):
         self.repo = Repo("o/r", "", self.w.source, (), None, None)
         self.queue = os.path.join(self.tmp, "src", ".git", "land-queue")
 
+    HOLDS = {"land": "gate", "queue-run": "start"}   # 列の先頭を持ったときに、それぞれに最初に起きる事
+
     def race(self, first):
-        """first（"land" か "queue-run"）を先に申し出させて止めている間に、もう片方を申し出させ、起きた事の並びを返す。"""
-        events, lock, hold = [], threading.Lock(), threading.Event()
-        note = recorder(events, lock)
+        """first（"land" か "queue-run"）を先に申し出させて止めている間に、もう片方を申し出させ、起きた事の並びと標準エラーを返す。"""
+        events, codes, hold = [], {}, threading.Event()
+        note = recorder(events, threading.Lock())
         watch_git(self.w.g, note)
-        wait = noting_wait(note)
 
-        def checker(command, cwd, env=None):
-            note("gate")
-            if first == "land":
+        def held(name):
+            """列の先頭を持った。first なら、もう片方が待ち始めるまで持ち続ける。"""
+            note(self.HOLDS[name])
+            if name == first:
                 hold.wait()
-            return 0, ""
-
-        def command(argv):
-            note("start")
-            if first == "queue-run":
-                hold.wait()
-            note("end")
-            return 0
-        codes = {}
 
         def run_land():
-            codes["land"] = landing.main(None, self.repo, "a", FakePorts(self.w), no_rows, {"running": "-", "persistent": "-"},
-                                         self.config, pause=lambda: None, checker=checker)
+            codes["land"] = landing.main(None, self.repo, "a", FakePorts(self.w), no_rows, {"running": "-", "persistent": "-"}, self.config,
+                                         pause=lambda: None, checker=lambda command, cwd, env=None: held("land") or (0, ""))
 
         def run_queue():
-            codes["queue-run"] = queuerun.main(self.repo, ["collect"], FakePorts(self.w), self.config, run=command)
+            codes["queue-run"] = queuerun.main(self.repo, ["collect"], FakePorts(self.w), self.config,
+                                               run=lambda argv: held("queue-run") or note("end") or 0)
         threads = {"land": threading.Thread(target=run_land, name="land"),
                    "queue-run": threading.Thread(target=run_queue, name="queue-run")}
-        second = "queue-run" if first == "land" else "land"
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(landqueue, "_wait", wait):
+        (second,) = threads.keys() - {first}
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(landqueue, "_wait", noting_wait(note)):
             threads[first].start()
-            while (first, "gate" if first == "land" else "start") not in events:   # 先のほうが列の先頭を持つまで
-                time.sleep(0.01)
+            await_event(events, (first, self.HOLDS[first]))
             threads[second].start()
             # 後のほうが列で待ち始めてから先のほうを放す。時計で放すと、遅い runner では後のほうが待つ行を出す前に先のほうが
             # 終わった（2026-10-29 の main の CI の windows。タスク 89e17d）
-            while (second, "wait") not in events:
-                time.sleep(0.01)
+            await_event(events, (second, "wait"))
             hold.set()
             for t in threads.values():
                 t.join()

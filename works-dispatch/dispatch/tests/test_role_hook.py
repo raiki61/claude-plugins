@@ -140,50 +140,62 @@ class Hook(unittest.TestCase):
         for got in (text, desk):
             self.assertIn(role_hook.OTHER_REPO.format(run=role_hook.RUN), got)
 
-    def test_a_role_text_over_the_hook_limit_is_flagged_in_the_notes_and_at_its_head(self):
-        # 上限（1 万字）を超えた文は、会話に頭の 2,000 字しか入らない。頭に置き場を読めという 1 行を足し、--tree・--todo の注記に出す
+    # 上限（1 万字）を超えた文は、会話に頭の 2,000 字しか入らない。頭に置き場を読めという 1 行を足し、--tree・--todo の注記に出す
+    OVER = role_hook.OVER_HEAD.split("{", 1)[0]
+
+    def role_text_length(self, over):
+        """会社の形の役の本文を、フックの上限を超える長さ（over）か、ふつうの長さにする。"""
+        write(pathlib.Path(self.src) / ".claude" / "company.toml",
+              SHAPE.replace("結論と原典の一句を返す。", "長い。" * (claudex.CONTEXT_LIMIT // 3)) if over else SHAPE)
+
+    def hooked(self, hook, **payload):
+        """部署の会話 s-dept でフック hook を走らせて、会話に足す文。"""
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            hook(io.StringIO(json.dumps({"cwd": self.place, "session_id": "s-dept", **payload})), self.env)
+        return json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"]
+
+    def department_over_the_limit(self):
+        """役の本文がフックの上限を超えたまま会話が始まった部署。(受信箱, 会話に足した文)。"""
         inbox = deliver.inbox_of(self.g.common_dir(self.place))
         os.makedirs(inbox, exist_ok=True)
-        sizes = os.path.join(inbox, health.SIZES_DIR)
         provision.mark(self.place, self.src, {"role": "調べ役", "name": "見渡し：d1", "session": "s-dept"}, self.g)
-        head = role_hook.OVER_HEAD.split("{", 1)[0]
+        self.role_text_length(over=True)
+        return inbox, self.hooked(role_hook.main, source="startup")
 
-        def start(long):
-            write(pathlib.Path(self.src) / ".claude" / "company.toml",
-                  SHAPE.replace("結論と原典の一句を返す。", "長い。" * (claudex.CONTEXT_LIMIT // 3)) if long else SHAPE)
-            out = io.StringIO()
-            with mock.patch("sys.stdout", out):
-                role_hook.main(io.StringIO(json.dumps({"cwd": self.place, "session_id": "s-dept", "source": "startup"})), self.env)
-            return json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"]
+    def sizes(self, inbox):
+        """上限を超えた文の控え。"""
+        folder = os.path.join(inbox, health.SIZES_DIR)
+        return [json.loads(pathlib.Path(folder, n).read_text(encoding="utf-8")) for n in sorted(os.listdir(folder))]
 
-        def kept():
-            return [json.loads(pathlib.Path(sizes, n).read_text(encoding="utf-8")) for n in sorted(os.listdir(sizes))]
-        text = start(True)
-        self.assertTrue(text.startswith(head))
+    def test_a_role_text_over_the_hook_limit_is_flagged_in_the_notes_and_at_its_head(self):
+        inbox, text = self.department_over_the_limit()
+        self.assertTrue(text.startswith(self.OVER))
         self.assertLess(len(role_hook.OVER_HEAD), claudex.CONTEXT_PREVIEW)   # 頭の 1 行は会話に入る字の内に収まる
-        [got] = kept()
+        [got] = self.sizes(inbox)
         self.assertEqual((got["name"], got["chars"]), ("見渡し：d1", len(text) - len(text.split("\n", 1)[0]) - 1))
         self.assertGreater(got["chars"], claudex.CONTEXT_LIMIT)
         self.assertEqual(len(health.oversize(inbox)), 1)
         self.assertIn(health.oversize(inbox)[0], health.inbox_notes(inbox, 0))
+
+    def test_the_flag_goes_when_the_text_is_shortened_and_follows_a_change_mid_talk(self):
         # 縮めれば控えが消え、注記も頭の 1 行も出ない
-        self.assertFalse(start(False).startswith(head))
-        self.assertEqual((kept(), health.oversize(inbox)), ([], []))
+        inbox, _ = self.department_over_the_limit()
+        self.role_text_length(over=False)
+        self.assertFalse(self.hooked(role_hook.main, source="startup").startswith(self.OVER))
+        self.assertEqual((self.sizes(inbox), health.oversize(inbox)), ([], []))
         # 動いている会話のターンの始まり（prompt）と、待ち受けが再開させる字（changed）で文が替わったときも、控えを今の文にそろえる
-        write(pathlib.Path(self.src) / ".claude" / "company.toml",
-              SHAPE.replace("結論と原典の一句を返す。", "長い。" * (claudex.CONTEXT_LIMIT // 3)))
-        out = io.StringIO()
-        with mock.patch("sys.stdout", out):
-            role_hook.prompt(io.StringIO(json.dumps({"cwd": self.place, "session_id": "s-dept"})), self.env)
-        self.assertTrue(json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"].startswith(head))
-        self.assertEqual(len(kept()), 1)
-        write(pathlib.Path(self.src) / ".claude" / "company.toml", SHAPE)
+        self.role_text_length(over=True)
+        self.assertTrue(self.hooked(role_hook.prompt).startswith(self.OVER))
+        self.assertEqual(len(self.sizes(inbox)), 1)
+        self.role_text_length(over=False)
         self.assertIsNotNone(role_hook.changed({"cwd": self.place, "session_id": "s-dept"}, self.env))
-        self.assertEqual(kept(), [])
-        # 超えたまま部署が畳まれたら、控えは読むときに消す
-        start(True)
+        self.assertEqual(self.sizes(inbox), [])
+
+    def test_the_flag_of_a_folded_department_is_dropped_when_read(self):
+        inbox, _ = self.department_over_the_limit()
         self.g.remove_worktree(self.place, force=True)
-        self.assertEqual((health.oversize(inbox), kept()), ([], []))
+        self.assertEqual((health.oversize(inbox), self.sizes(inbox)), ([], []))
 
     def test_a_department_per_ask_gets_the_lifetime_line_of_its_duty(self):
         # タスクごとの部署（lifetime = "per-ask"）は名前が「<受け持ち>：…」でも、受け持ちの説明と寿命の文が足される。until-idle の

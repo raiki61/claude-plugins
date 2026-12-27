@@ -2,6 +2,7 @@
 git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from .retire_cases import RetireWorld
+from .deliver_cases import duty_shape, recording_task
 import json
 import os
 import sys
@@ -232,35 +233,38 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, [])
 
-    def test_retire_of_a_stray_per_ask_department_hands_its_queue_to_departments_of_their_own(self):
-        # per-ask の受け持ち「調べ」の素の名前で立った部署を畳むと、順番待ちのタスクを先にタスクごとの部署へ回す（タスク番号 36ea2a の足し）
-        self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "per-ask"\n')
+    # per-ask の受け持ち「調べ」の素の名前で立った部署を畳むと、順番待ちのタスクを先にタスクごとの部署へ回す（タスク番号 36ea2a の足し）
+    def stray_with_a_queue(self):
+        """per-ask の受け持ち「調べ」の素の名前で立ち、順番待ちにタスク 1 件（番号の終わりが abc123）が在る部署。"""
+        self.shape(duty_shape("調べ", "調べ役", "per-ask"))
         brief = os.path.join(self.root, "q2-ask.md")
         with open(brief, "w", encoding="utf-8") as f:
             f.write("積まれていたタスク\n")
         wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "20261111-000000-abc123", "line": "タスクです", "file": brief,
                                                              "title": "積まれていたタスク", "marks": {"ask": "20261111-000000-abc123"}})
-        made = []
 
-        def fail(cfg, repo, ns, ports, **kw):
-            made.append(ns.task)
-            return 1
-        with mock.patch.object(deptstart, "_task", fail):   # 立てられなければ元の順番待ちに戻り、畳まない
-            rc, out = self.main(self.src, "--retire", "調べ")
-        self.assertEqual(rc, 2, out)
-        self.assertEqual(made, ["調べ：abc123"])
+    def test_retire_of_a_stray_per_ask_department_stops_when_its_queue_cannot_be_handed_on(self):
+        # 立てられなければ元の順番待ちに戻り、畳まない
+        self.stray_with_a_queue()
+        made = []
+        with mock.patch.object(deptstart, "_task", recording_task(made)):
+            out = self.expect(2, self.src, "--retire", "調べ")
+        self.assertEqual([name for name, _, _ in made], ["調べ：abc123"])
         self.assertIn("順番待ちの 1 件をタスクごとの部署へ回す", out)
         self.assertIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, [])
-        place_dir = self.g.git_dir(self.place)
-        self.assertEqual(len(wakequeue.queued(self.inbox, place_dir)), 1)
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
 
-        def ok(cfg, repo, ns, ports, **kw):
+    def test_retire_of_a_stray_per_ask_department_hands_its_queue_to_departments_of_their_own(self):
+        self.stray_with_a_queue()
+
+        def start(ns, extra_attrs):
             path = os.path.join(self.root, "per-ask")
             self.g.add_worktree(path, ns.branch, "origin/main")
-            provision.mark(path, self.src, {**(kw.get("extra_attrs") or {}), "role": ns.role, "session": "s-new"}, self.g)
+            provision.mark(path, self.src, {**(extra_attrs or {}), "role": ns.role, "session": "s-new"}, self.g)
             return 0
-        with mock.patch.object(deptstart, "_task", ok):   # 回せたら順番待ちが空になり、そのまま畳む
+        place_dir = self.g.git_dir(self.place)
+        with mock.patch.object(deptstart, "_task", recording_task([], start)):   # 回せたら順番待ちが空になり、そのまま畳む
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(wakequeue.queued(self.inbox, place_dir), [], out)
         self.assertNotIn("順番待ちにタスクが在る", out)

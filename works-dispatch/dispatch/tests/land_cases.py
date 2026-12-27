@@ -17,6 +17,7 @@ from config import Repo
 
 from . import fakegit
 from . import scratch, write
+from .test_provision import porcelain_worktrees
 
 
 def git(*args):
@@ -90,15 +91,9 @@ class FakeHerdr:
         return list(self._panes)
 
     def worktrees(self, source):
-        out = []
-        for block in git("-C", source, "worktree", "list", "--porcelain").split("\n\n"):
-            lines = dict(line.split(" ", 1) if " " in line else (line, "") for line in block.splitlines())
-            if "worktree" in lines:
-                path = os.path.normpath(lines["worktree"])
-                out.append({"path": path, "branch": lines.get("branch", "").replace("refs/heads/", "") or None,
-                            "linked": os.path.realpath(path) != os.path.realpath(source), "prunable": False,
-                            "workspace": "W1" if os.path.realpath(path) == os.path.realpath(self.world.dept) else None})
-        return out
+        return [{**w, "prunable": False, "linked": os.path.realpath(w["path"]) != os.path.realpath(source),
+                 "workspace": "W1" if os.path.realpath(w["path"]) == os.path.realpath(self.world.dept) else None}
+                for w in porcelain_worktrees(source)]
 
     def prompt(self, target, text, wait):
         self.prompts.append((target, text))

@@ -294,36 +294,40 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                 self.assertEqual(len(self.said()), 1, out)
                 self.assertEqual(self.g.worktree_attrs(self.place)[endings.FOLD_TOLD], "q1")
 
+    def _talks(self, *talks):
+        """部署の場所に居る会話の一覧を talks だけにする。"""
+        self.ports.list_sessions = lambda cdir, include_done=False: [{"cwd": self.place, **talk} for talk in talks]
+
+    def _screen(self, text):
+        self.ports.term.screen = text
+
     def test_departments_with_work_left_are_neither_folded_nor_signaled(self):
-        for case, why in (("busy", "会話が作業中か回答待ち"), ("dirty", "未コミットの変更が有る"),
-                          ("typing", "の入力フィールドに打ちかけの字が在る"), ("no_box", "の入力フィールドが見えない"),
-                          ("other_talk", "同じ場所に部署の会話のほかの会話（s-mine）が開いている"), ("not_finished", None)):
+        dept = {"id": "d", "sessionId": "s-dept", "kind": "background"}
+        for case, leave, why in (   # leave は、畳まない訳になる残り物を作る
+                ("busy", lambda: self._talks({**dept, "status": "busy"}), "会話が作業中か回答待ち"),
+                ("dirty", lambda: self.g.dirty.add(self.place), "未コミットの変更が有る"),
+                ("typing", lambda: self._screen("─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20), "の入力フィールドに打ちかけの字が在る"),
+                # 確かめの画面などで入力フィールドが出ていない。打ちかけが無いと言い切れない
+                ("no_box", lambda: self._screen("Do you want to proceed?\n❯ 1. Yes"), "の入力フィールドが見えない"),
+                ("other_talk", lambda: self._talks({**dept, "status": "idle"}, {"sessionId": "s-mine", "kind": "interactive", "status": "idle"}),
+                 "同じ場所に部署の会話のほかの会話（s-mine）が開いている")):
             with self.subTest(case):
                 self.setUp()
                 self.transcript(self.user("human", "1970-01-01T00:10:00Z"))
-                if case == "busy":
-                    self.ports.list_sessions = lambda cdir, include_done=False: [
-                        {"id": "d", "sessionId": "s-dept", "cwd": self.place, "kind": "background", "status": "busy"}]
-                if case == "dirty":
-                    self.g.dirty.add(self.place)
-                if case == "typing":
-                    self.ports.term.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
-                if case == "no_box":   # 確かめの画面などで入力フィールドが出ていない。打ちかけが無いと言い切れない
-                    self.ports.term.screen = "Do you want to proceed?\n❯ 1. Yes"
-                if case == "other_talk":
-                    self.ports.list_sessions = lambda cdir, include_done=False: [
-                        {"id": "d", "sessionId": "s-dept", "cwd": self.place, "kind": "background", "status": "idle"},
-                        {"sessionId": "s-mine", "cwd": self.place, "kind": "interactive", "status": "idle"}]
-                if case == "not_finished":
-                    provision.mark(self.place, self.src, {wakenames.FINISHED: "s-dept"}, self.g)
-                rc, out = self.main(self.src)
+                leave()
+                out = self.main(self.src)[1]
                 self.assertTrue(os.path.exists(self.place), out)
                 self.assertEqual(self.said(), [])
-                if why:
-                    self.assertIn("部署「調べ」（タスク番号 q1）: 結果報告済みで main に入ったが、", out)
-                    self.assertIn(f"{why}ので今回は畳まない", out)
-                else:
-                    self.assertNotIn("部署「調べ」（タスク番号 q1）", out)
+                self.assertIn("部署「調べ」（タスク番号 q1）: 結果報告済みで main に入ったが、", out)
+                self.assertIn(f"{why}ので今回は畳まない", out)
+
+    def test_a_department_that_marked_its_own_end_is_not_named_by_the_listing(self):
+        self.transcript(self.user("human", "1970-01-01T00:10:00Z"))
+        provision.mark(self.place, self.src, {wakenames.FINISHED: "s-dept"}, self.g)
+        out = self.main(self.src)[1]
+        self.assertTrue(os.path.exists(self.place), out)
+        self.assertEqual(self.said(), [])
+        self.assertNotIn("部署「調べ」（タスク番号 q1）", out)
 
     def test_a_squash_merged_department_whose_branch_is_gone_from_origin_is_still_folded(self):
         # マージの後に head のブランチが消え、ローカルの commit が remote のどのブランチにも無い形（--done と同じくローカルの作業と数えない）

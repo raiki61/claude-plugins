@@ -29,6 +29,11 @@ def ask(i, at, status="sent"):
             "to": {"company": "co", "name": "割り振り", "path": "/co/dept"}, "file": None, "cause": None}
 
 
+def same_role(company, name):
+    """役の名前を今の名前に直す口の偽物（名前を替えていない会社）。"""
+    return name
+
+
 class Node(unittest.TestCase):
     def test_parse_on_reads_a_date_or_a_date_and_time_in_local_time(self):
         self.assertEqual(remind.parse_on("2026-10-22"), time.mktime((2026, 10, 22, 0, 0, 0, 0, 0, -1)))
@@ -200,43 +205,61 @@ class Flow(unittest.TestCase):
         return {"name": "co", "root": str(self.root), "info_source": "origin", "departments": list(departments),
                 "skills": list(skills)}
 
-    def test_a_reminder_goes_by_note_while_its_holder_stands_and_by_an_ask_once_it_is_folded(self):
-        # 担当者の部署が畳まれた（until-idle の受け持ちの畳む部署）後は、知らせを拾う待ち受けが無い（タスク d3a7a1）
-        duty = {"name": "仕組み", "role": "担当", "lifetime": "until-idle"}
-        desk = {"attrs": {"name": "窓口", "role": "窓口"}, "path": str(self.root), "branch": "main", "head_office": True}
-        standing = {"attrs": {"name": "仕組み", "role": "担当"}, "path": "/co/w", "branch": "work/ask-1"}
-        same = lambda company, name: name
-        self.assertIsNone(reminds.route("co/仕組み", [self.company([desk, standing], [duty])], str(self.root), same))
-        self.assertEqual(reminds.route("co/仕組み", [self.company([desk], [duty])], str(self.root), same)[0], "co/仕組み")
-        self.assertEqual(reminds.route("co/作業：abc123", [self.company([desk], [duty])], str(self.root), same)[0], "co")
-        self.assertIsNone(reminds.route("co/窓口", [self.company([desk], [duty])], str(self.root), same))
-        self.assertIsNone(reminds.route("far/仕組み", [self.company([desk], [duty])], str(self.root), same))   # 会社が開いていない
-        kept = {"attrs": {"name": "点検", "role": "担当", "lifecycle": gitx.PERSISTENT}, "path": "/co/k", "branch": "work/k"}
-        self.assertEqual(reminds.route("co/担当", [self.company([desk, kept])], str(self.root), same)[0], "co/点検")   # 役の名前の担当者
-        with mock.patch.object(orders, "current_role", lambda settings, g: same):   # 窓口が無ければ頼まない（結果報告の返り先が無い）
-            self.assertIsNone(reminds.asker(self.company([], [duty]), [self.company([], [duty])], None, self.ports,
-                                            argparse.Namespace(dry_run=True), None)({"holder": "co/仕組み", "id": "x"}, "", True))
+    DUTY = {"name": "仕組み", "role": "担当", "lifetime": "until-idle"}   # 頼まれたときに立つ受け持ち
 
+    def desk(self):
+        return {"attrs": {"name": "窓口", "role": "窓口"}, "path": str(self.root), "branch": "main", "head_office": True}
+
+    def folded_company(self):
+        """窓口だけが居て、受け持ち DUTY の部署は畳まれている会社。"""
+        return self.company([self.desk()], [self.DUTY])
+
+    def held_by_the_duty(self, text):
+        """受け持ち DUTY の部署が自分で立て、見直す日の来たリマインダー。"""
         self.attrs = {"role": "担当", "name": "仕組み", "session": "s1"}
-        self.call(reminds.put, remind="効き目を測る", on="2026-01-01")
-        sent = []
-
-        def fake_ask(ns, ports, cwd, task):
-            sent.append(ns)
-            return 0
-        a = argparse.Namespace(dry_run=False, config=None)
+        self.call(reminds.put, remind=text, on="2026-01-01")
         self.now = time.time()
-        with mock.patch.object(orders, "current_role", lambda settings, g: same), mock.patch.object(orders, "ask", fake_ask):
-            reach = reminds.asker(self.company([desk], [duty]), [self.company([desk], [duty])], None, self.ports, a, None)
-            dry = reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, dry_run=True, reach=reach)
+
+    @contextlib.contextmanager
+    def asker(self, company, ask):
+        """立っていない担当者へ頼む口（reminds.asker）。頼む道（orders.ask）は ask に替える。"""
+        with mock.patch.object(orders, "current_role", lambda settings, g: same_role), mock.patch.object(orders, "ask", ask):
+            yield reminds.asker(company, [company], None, self.ports, argparse.Namespace(dry_run=False, config=None), None)
+
+    def notified(self, **kw):
+        return reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, **kw)
+
+    # 担当者の部署が畳まれた（until-idle の受け持ちの畳む部署）後は、知らせを拾う待ち受けが無い（タスク d3a7a1）
+    def test_a_reminder_is_routed_to_an_ask_only_when_its_holder_is_folded(self):
+        standing = {"attrs": {"name": "仕組み", "role": "担当"}, "path": "/co/w", "branch": "work/ask-1"}
+        kept = {"attrs": {"name": "点検", "role": "担当", "lifecycle": gitx.PERSISTENT}, "path": "/co/k", "branch": "work/k"}
+
+        def route(holder, company):
+            return reminds.route(holder, [company], str(self.root), same_role)
+        self.assertIsNone(route("co/仕組み", self.company([self.desk(), standing], [self.DUTY])))
+        self.assertEqual(route("co/仕組み", self.folded_company())[0], "co/仕組み")
+        self.assertEqual(route("co/作業：abc123", self.folded_company())[0], "co")
+        self.assertIsNone(route("co/窓口", self.folded_company()))
+        self.assertIsNone(route("far/仕組み", self.folded_company()))   # 会社が開いていない
+        self.assertEqual(route("co/担当", self.company([self.desk(), kept]))[0], "co/点検")   # 役の名前の担当者
+
+    def test_a_reminder_of_a_folded_holder_is_not_asked_without_a_desk(self):
+        # 窓口が無ければ頼まない（結果報告の返り先が無い）
+        with self.asker(self.company([], [self.DUTY]), lambda *a: self.fail("頼んだ")) as reach:
+            self.assertIsNone(reach({"holder": "co/仕組み", "id": "x"}, "", True))
+
+    def test_a_reminder_of_a_folded_holder_goes_once_by_an_ask(self):
+        self.held_by_the_duty("効き目を測る")
+        sent = []
+        with self.asker(self.folded_company(), lambda ns, ports, cwd, task: sent.append(ns) or 0) as reach:
+            dry = self.notified(dry_run=True, reach=reach)
             self.assertEqual((len(dry), sent), (1, []))
             self.assertIn("頼む", dry[0])
-            got = reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, reach=reach)
-            self.assertEqual(reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, reach=reach), [])   # 2 度は頼まない
+            self.assertIn("頼んだ", self.notified(reach=reach)[0])
+            self.assertEqual(self.notified(reach=reach), [])   # 2 度は頼まない
         (ns,) = sent
         self.assertEqual((ns.ask, ns.task, ns.from_boss["boss"], ns.from_boss["boss-inbox"]), ("co/仕組み", None, "窓口", str(self.inbox)))
         self.assertIn("--remind-done", ns.text)
-        self.assertIn("頼んだ", got[0])
         self.assertFalse([r for r in self.rows() if isinstance(r.get("to"), str)])   # 知らせの行は書かない
         (row,) = [r for r in self.rows() if r["kind"] == remind.REMINDED]
         self.assertEqual(row["child"], ns.ask_id)
@@ -244,27 +267,18 @@ class Flow(unittest.TestCase):
 
     def test_a_refused_ask_is_asked_again_on_the_next_due(self):
         # タスクが通らなければ reminded を書かず、次の --due で頼み直す（知らせに落とすと、立っていない担当者宛てで誰にも届かない）
-        duty = {"name": "仕組み", "role": "担当", "lifetime": "until-idle"}
-        desk = {"attrs": {"name": "窓口", "role": "窓口"}, "path": str(self.root), "branch": "main", "head_office": True}
-        self.attrs = {"role": "担当", "name": "仕組み", "session": "s1"}
-        self.call(reminds.put, remind="見る", on="2026-01-01")
-        self.now = time.time()
+        self.held_by_the_duty("見る")
         calls = []
 
-        def fake_ask(ns, ports, cwd, task):
+        def ask(ns, ports, cwd, task):
             calls.append(ns)
             if len(calls) == 2:   # 2 度目: 部署に届いた後に立てる道が 0 以外を返した（ログは sent）
                 deliver.log(str(self.inbox), {"id": ns.ask_id, "kind": "ask", "at": self.now, "status": "sent"})
             return 1
-        co = self.company([desk], [duty])
-        with mock.patch.object(orders, "current_role", lambda settings, g: lambda company, name: name), \
-                mock.patch.object(orders, "ask", fake_ask):
-            reach = reminds.asker(co, [co], None, self.ports, argparse.Namespace(dry_run=False), None)
-            first = reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, reach=reach)
-            self.assertIn("頼めなかった", first[0])
+        with self.asker(self.folded_company(), ask) as reach:
+            self.assertIn("頼めなかった", self.notified(reach=reach)[0])
             self.assertFalse([r for r in self.rows() if r["kind"] == remind.REMINDED or isinstance(r.get("to"), str)])
-            second = reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, reach=reach)
-        self.assertIn("頼んだ", second[0])
+            self.assertIn("頼んだ", self.notified(reach=reach)[0])
         self.assertEqual(len([r for r in self.rows() if r["kind"] == remind.REMINDED]), 1)
 
     def test_a_reminder_whose_holder_stands_goes_by_the_note(self):

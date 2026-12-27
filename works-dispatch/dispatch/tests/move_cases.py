@@ -1,10 +1,14 @@
 """--move の試験が共に使う場（MoveWorld。試験を持たない）と、起動の 1 行の引用符（Q・q）。"""
 
+import contextlib
 import os
 import pathlib
 import re
+from unittest import mock
 
 from . import test_deliver
+from .worlds import Steps
+import deptstart
 import move
 import movehold
 import wakenames
@@ -18,7 +22,7 @@ def q(text):
     return re.escape(launch._quote(text, os.name != "nt"))
 
 
-class MoveWorld:
+class MoveWorld(Steps):
     """--move の試験の場（試験を持たない。test_move*.py の試験が継ぐ）。場の作りは test_deliver.Flow の物を借りる（継ぐと、その試験が二度走る）。アカウントは a1（今）と a2（移る先）。"""
 
     Flow = test_deliver.Flow
@@ -52,6 +56,21 @@ class MoveWorld:
                          "brief": pathlib.Path(ns.brief).read_text(encoding="utf-8"), "attrs": self.g.worktree_attrs(self.place)})
             return rc
         return seen, task
+
+    @contextlib.contextmanager
+    def starts(self, rc=0):
+        """部署を立て直す道（deptstart._task）を、rc を返す偽物に替える。渡された物の並び（fake_task）。"""
+        seen, task = self.fake_task(rc)
+        with mock.patch.object(deptstart, "_task", task):
+            yield seen
+
+    def type_move(self, code, *argv, cwd=None):
+        """cwd（省けば本社）で --move 調べ <argv> を打ち、終わりの値が code なのを確かめる。出力。"""
+        return self.expect(code, cwd or self.src, "--move", "調べ", *argv)
+
+    def window_says(self, status):
+        """部署の窓の会話の様子（herdr の agent_status）を status にする。"""
+        self.ports.term.agent = lambda pane: {"agent": "claude", "agent_status": status}
 
     READY = f"{'─' * 20}\n❯ \n{'─' * 20}\n"   # 手の空いた窓（入力フィールドが空）
 

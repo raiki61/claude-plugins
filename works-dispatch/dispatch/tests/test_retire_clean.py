@@ -16,7 +16,7 @@ import retire
 import wakenames
 import wakequeue
 from nodes import deliver, provision
-from . import rmtree, scratch
+from . import scratch
 
 
 class RetireClean(RetireWorld, unittest.TestCase):
@@ -137,40 +137,54 @@ class RetireClean(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "ask", "id": "c4", "status": "sent", "at": 5, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
         self.assertIn("--land '調べ'", self.after())
 
-    def test_an_ask_sent_after_delivery_without_a_cause_counts_as_handed_and_rearms_the_limit(self):
-        # 差し戻しの文が勧める形: 結果報告の後に --ask で入れるのを頼む（--ask は結果報告の後には cause を書かない）
+    def asked(self, ask_id, at, by=None, to="段取り"):
+        """by（省けばこの場の部署）が to に頼んだタスクの行をログに置く（結果報告の後の --ask と同じく、親のタスク cause は書かない）。"""
+        deliver.log(self.inbox, {"kind": "ask", "id": ask_id, "status": "sent", "at": at, "cause": None,
+                                 "from": {"name": by} if by else {"name": self.DEPT, "place": self.place}, "to": {"name": to}})
+
+    def answered(self, ask_id, at, *holders):
+        """タスク ask_id の結果報告の行をログに置く。holders は、未解決の質問の担当者に書いたタスク番号。"""
+        deliver.log(self.inbox, {"kind": "deliver", "id": f"d-{ask_id}", "ask": ask_id, "status": "sent", "at": at,
+                                 **({"holders": [{"holder": x, "ask": x} for x in holders]} if holders else {})})
+
+    def sent_back(self):
+        """部署のターンの終わりに、Stop のフックが差し戻す文（差し戻さなければ None）。"""
+        out = io.StringIO()
+        payload = json.dumps({"session_id": "s-dept", "cwd": self.place, "background_tasks": []})
+        stops.stop_hook(io.StringIO(payload), out, tmp_dir=self.stop_counts)
+        return json.loads(out.getvalue())["reason"] if out.getvalue() else None
+
+    def sent_back_to_the_limit(self):
+        """結果報告し終えたが main に入れていない部署を、差し戻しの回数の上限まで差し戻した形。"""
         self.shape(self.LAND)
         # 今のタスクの結果報告の行は依頼元の受信箱（ここでは別の会社の物）に在る
-        boss = scratch()
-        self.addCleanup(rmtree, boss)
+        boss, self.stop_counts = scratch(), scratch()
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1", "config": self.cfg, "boss-inbox": boss}, self.g)
         self.g.commit(self.place, {}, "x")
-        dept = {"name": "調べ", "place": self.place}
-        deliver.log(self.inbox, {"kind": "ask", "id": "c0", "status": "sent", "at": 1, "cause": None, "from": dept, "to": {"name": "段取り"}})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d0", "ask": "c0", "status": "sent", "at": 2})
+        self.asked("c0", 1)   # 結果報告の前に出したタスクは、入れるのを頼んだ物と数えない
+        self.answered("c0", 2)
         deliver.log(boss, {"kind": "deliver", "id": "dq", "ask": "q1", "status": "sent", "at": 3, "to": {"name": "依頼元"}})
-        payload = json.dumps({"session_id": "s-dept", "cwd": self.place, "background_tasks": []})
-        with tempfile.TemporaryDirectory() as tmp:
-            def stop():
-                out = io.StringIO()
-                stops.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
-                return json.loads(out.getvalue())["reason"] if out.getvalue() else None
-            got = [stop() for _ in range(deliver.STOP_LIMIT + 1)]
-            self.assertEqual([x is not None for x in got], [True] * deliver.STOP_LIMIT + [False], got)   # 結果報告の前に出した c0 は数えない
-            self.assertIn("--land '調べ'", got[0])
-            deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 4, "cause": None, "from": dept, "to": {"name": "段取り"}})
-            deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "sent", "at": 5, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
-            deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 6, "holders": [{"holder": "c2", "ask": "c2"}]})
-            self.assertIsNone(stop())
-            deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "c2", "status": "sent", "at": 7})
-            self.assertIn("--land '調べ'", stop())   # 上限まで差し戻した後でも、預けた先の答えが出れば、また差し戻す
-            for _ in range(deliver.STOP_LIMIT):
-                stop()
-            # 返事を待つ間（waiting）も回数を 0 に戻す。担当者の無い返事が来れば、また差し戻す
-            deliver.log(self.inbox, {"kind": "ask", "id": "c5", "status": "sent", "at": 8, "cause": None, "from": dept, "to": {"name": "段取り"}})
-            self.assertIsNone(stop())
-            deliver.log(self.inbox, {"kind": "deliver", "id": "d5", "ask": "c5", "status": "sent", "at": 9})
-            self.assertIn("--land '調べ'", stop())
+        got = [self.sent_back() for _ in range(deliver.STOP_LIMIT + 1)]
+        self.assertEqual([x is not None for x in got], [True] * deliver.STOP_LIMIT + [False], got)
+        self.assertIn("--land '調べ'", got[0])
+
+    def test_an_ask_sent_after_delivery_without_a_cause_counts_as_handed_and_rearms_the_limit(self):
+        # 差し戻しの文が勧める形: 結果報告の後に --ask で入れるのを頼む
+        self.sent_back_to_the_limit()
+        self.asked("c1", 4)
+        self.asked("c2", 5, by="段取り", to="社長室")
+        self.answered("c1", 6, "c2")
+        self.assertIsNone(self.sent_back())
+        self.answered("c2", 7)
+        self.assertIn("--land '調べ'", self.sent_back() or "")   # 上限まで差し戻した後でも、預けた先の答えが出れば、また差し戻す
+
+    def test_waiting_for_an_answer_rearms_the_limit_too(self):
+        # 返事を待つ間（waiting）も回数を 0 に戻す。担当者の無い返事が来れば、また差し戻す
+        self.sent_back_to_the_limit()
+        self.asked("c5", 8)
+        self.assertIsNone(self.sent_back())
+        self.answered("c5", 9)
+        self.assertIn("--land '調べ'", self.sent_back() or "")
 
     def test_a_resident_department_is_sent_back_only_for_an_unlanded_branch(self):
         self.shape(self.LAND)

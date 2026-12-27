@@ -25,6 +25,11 @@ from . import scratch
 from .dispatch_cases import make_cfg, quiet_ports, FakePorts, gitx_source, run_main
 
 
+def tab_account(name, limits=True):
+    """タブバーに使用率を並べるアカウント（limits が偽なら、使用率の枠が無い）。"""
+    return config.Account(name, f"claude-{name}", None, None, limits)
+
+
 class RealPorts(unittest.TestCase):
     def test_real_trust_writes_in_the_accounts_config_file(self):
         d = pathlib.Path(scratch())
@@ -124,35 +129,37 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(len(notes), 1, notes)
         self.assertIn(f"入口 {d / 'limits-entry.py'} が無い", notes[0])
 
-    def test_tab_bar_notes_name_accounts_that_are_not_or_not_reliably_shown(self):
-        account = lambda name, limits=True: config.Account(name, f"claude-{name}", None, None, limits)   # noqa: E731
-        known = (account("main"), account("p1"))
+    def tab_bar_notes(self, entries, accounts):
+        """herdr の設定の tab_bar_right に entries を貼った形で、使用率の並びについて出る注記。"""
         toml = pathlib.Path(scratch()) / "config.toml"
-        lines = limits_tabbar.herdr_entries(known, "/l/limits-entry.py", "/l/accounts.json")
+        toml.write_text("[ui]\ntab_bar_right = [\n" + "\n".join(entries) + "\n]\n", encoding="utf-8")
+        return termsettings.tab_bar_notes(toml, accounts)
 
-        def notes(entries, accts):
-            toml.write_text("[ui]\ntab_bar_right = [\n" + "\n".join(entries) + "\n]\n", encoding="utf-8")
-            return termsettings.tab_bar_notes(toml, accts)
-        self.assertEqual(notes(lines, (*known, account("nim", False))), [])   # 使用率の枠の無いアカウントは、並ばないのが正しい
-        got = notes(lines, (*known, account("p2")))   # 行を貼った後に足したアカウント
+    def test_tab_bar_notes_name_accounts_that_are_not_shown(self):
+        known = tab_account("main"), tab_account("p1")
+        lines = limits_tabbar.herdr_entries(known, "/l/limits-entry.py", "/l/accounts.json")
+        self.assertEqual(self.tab_bar_notes(lines, (*known, tab_account("nim", False))), [])   # 使用率の枠の無いアカウントは、並ばないのが正しい
+        got = self.tab_bar_notes(lines, (*known, tab_account("p2")))   # 行を貼った後に足したアカウント
         self.assertEqual(len(got), 1, got)
         self.assertIn(" p2 ", got[0])
-        short = re.sub(r"timeout_seconds = \d+", "timeout_seconds = 5", lines[1])   # 前の版の行を貼ったまま
-        got = notes([lines[0], short, lines[2]], known)
-        self.assertEqual(len(got), 1, got)
-        self.assertIn("p1 は timeout_seconds = 5（", got[0])
-        self.assertNotIn("main", got[0])
-        bare = re.sub(r", timeout_seconds = \d+", "", lines[1])   # 書いていなければ herdr の既定で、雛形の長さは効かない
-        got = notes([lines[0], bare, lines[2]], known)
-        self.assertEqual(len(got), 1, got)
-        self.assertIn("p1 は timeout_seconds = なし（", got[0])
+        many = tuple(tab_account(f"a{i}") for i in range(limits_tabbar.HERDR_MAX_ENTRIES + 1))
+        self.assertEqual(len(self.tab_bar_notes(lines, many)), 1)   # herdr に並べられる数を超えても落ちない
+        self.assertEqual(self.tab_bar_notes(lines, ()), [])   # 設定を読めないときは、比べる物が無い
+        self.assertEqual(self.tab_bar_notes(['{ type = "hostname" },'], known), [])   # 使用率の行を貼っていない
+        self.assertEqual(termsettings.tab_bar_notes(pathlib.Path(scratch()) / "missing.toml", known), [])
+
+    def test_tab_bar_notes_name_accounts_whose_line_gives_up_too_soon(self):
+        known = tab_account("main"), tab_account("p1")
+        lines = limits_tabbar.herdr_entries(known, "/l/limits-entry.py", "/l/accounts.json")
+        for p1, said in ((re.sub(r"timeout_seconds = \d+", "timeout_seconds = 5", lines[1]), "5"),   # 前の版の行を貼ったまま
+                         (re.sub(r", timeout_seconds = \d+", "", lines[1]), "なし")):   # 書いていなければ herdr の既定で、雛形の長さは効かない
+            with self.subTest(said=said):
+                got = self.tab_bar_notes([lines[0], p1, lines[2]], known)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(f"p1 は timeout_seconds = {said}（", got[0])
+                self.assertNotIn("main", got[0])
         longer = [re.sub(r"timeout_seconds = \d+", "timeout_seconds = 600", x).replace("interval_seconds = 30", "interval_seconds = 60") for x in lines]
-        self.assertEqual(notes(longer, known), [])   # 長い打ち切りと別の間隔は、行が消えないので言わない
-        many = tuple(account(f"a{i}") for i in range(limits_tabbar.HERDR_MAX_ENTRIES + 1))
-        self.assertEqual(len(notes(lines, many)), 1)   # herdr に並べられる数を超えても落ちない
-        self.assertEqual(notes(lines, ()), [])   # 設定を読めないときは、比べる物が無い
-        self.assertEqual(notes(['{ type = "hostname" },'], known), [])   # 使用率の行を貼っていない
-        self.assertEqual(termsettings.tab_bar_notes(toml.with_name("missing.toml"), known), [])
+        self.assertEqual(self.tab_bar_notes(longer, known), [])   # 長い打ち切りと別の間隔は、行が消えないので言わない
 
     def test_gone_plugin_paths_finds_orphaned_and_not_installed_versions(self):
         # 2026-10-18、herdr のタブバーが .orphaned_at の付いた 0.1.3 を呼び続けていた。在るうちは「もう無い」で見つからない

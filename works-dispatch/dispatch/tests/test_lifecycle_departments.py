@@ -1,5 +1,6 @@
 """部署の場所・窓の扱い（立て直さない・片付けない・ブランチを離れた部署・自分の番でなくなった PR の部署の窓）を入口から。"""
 
+import contextlib
 import itertools
 import pathlib
 import unittest
@@ -11,6 +12,7 @@ import dispatch
 import orders
 from nodes import clean
 from .lifecycle_cases import LifecycleWorld, run_main, line
+from .worlds import show_agent
 
 
 class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
@@ -59,31 +61,42 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         rc, out = run_main(self.cfg, ports, "--dry-run")
         self.assertIn("重ねて頼まない。部署の窓に会話が居ない。タスク番号 q9 を結果報告していないので、--nudge '部署の作業' で戻して結果報告を促す", out)
 
-    def test_asking_a_department_writes_the_record_and_waits_for_new_words(self):
-        path, ports = self.owed_department()
+    @contextlib.contextmanager
+    def asks_taken(self):
+        """部署に頼む口（orders.ask）を、積んだと答える偽物に替える。頼まれた引数の並び。"""
         asked = []
 
-        def ask(ns, ports_, source, task):
+        def ask(ns, ports, source, task):
             asked.append(ns)
             print(f"タスク番号 {ns.ask_id} を部署「{ns.ask}」に積んだ")
             return 0
         with mock.patch.object(orders, "ask", side_effect=ask):
+            yield asked
+
+    def test_asking_a_department_names_the_pr_and_writes_the_record(self):
+        path, ports = self.owed_department()
+        with self.asks_taken() as asked:
             rc, out = run_main(self.cfg, ports)
-            self.assertEqual(rc, 0, out)
-            self.assertEqual([(ns.ask, ns.dry_run) for ns in asked], [("部署の作業", False)])
-            # タスクの文は 1 行で、PR の番号・URL・返していないスレッドの本数（外から渡した値）が届く
-            self.assertNotIn("\n", asked[0].text)
-            self.assertIn("PR #3（u3）に、返事を待たれている人のレビューのスレッドが 2 本ある", asked[0].text)
-            self.assertIn(f"→ 部署に頼んだ（タスク番号 {asked[0].ask_id}）", out)
-            # 頼んだ控えは部署の属性に書く（dispatch-sent.json は 2026-12-10 に消した）
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([(ns.ask, ns.dry_run) for ns in asked], [("部署の作業", False)])
+        # タスクの文は 1 行で、PR の番号・URL・返していないスレッドの本数（外から渡した値）が届く
+        self.assertNotIn("\n", asked[0].text)
+        self.assertIn("PR #3（u3）に、返事を待たれている人のレビューのスレッドが 2 本ある", asked[0].text)
+        self.assertIn(f"→ 部署に頼んだ（タスク番号 {asked[0].ask_id}）", out)
+        # 頼んだ控えは部署の属性に書く（dispatch-sent.json は 2026-12-10 に消した）
+        self.assertEqual(catchup_depts.review_of(self.g.worktree_attrs(path))["ask"], asked[0].ask_id)
+
+    def test_a_department_that_answered_is_asked_again_only_after_new_words(self):
+        path, ports = self.owed_department()
+        with self.asks_taken() as asked:
+            run_main(self.cfg, ports)
             rec = catchup_depts.review_of(self.g.worktree_attrs(path))
-            self.assertEqual(rec["ask"], asked[0].ask_id)
             # 部署が結果報告した後も、頼んだ後に自分のほかの人の動きが無ければ頼み直さない。head が替わっても（部署の push）数えない
-            self.g.set_worktree_attr(path, "ask", asked[0].ask_id)
-            self.g.set_worktree_attr(path, "delivered", asked[0].ask_id)
+            self.g.set_worktree_attr(path, "ask", rec["ask"])
+            self.g.set_worktree_attr(path, "delivered", rec["ask"])
             ports.acts = {3: {"reviewers": True, "last_other": rec["at"], "head_sha": "b" * 40}}
             rc, out = run_main(self.cfg, ports)
-            self.assertIn(f"前に頼んだ（タスク番号 {asked[0].ask_id}）後に自分のほかの人の動きが無いので、頼み直さない", out)
+            self.assertIn(f"前に頼んだ（タスク番号 {rec['ask']}）後に自分のほかの人の動きが無いので、頼み直さない", out)
             self.assertEqual(len(asked), 1)
             # 頼んだ後に人が動いたら、もう一度頼む
             ports.acts = {3: {"reviewers": True, "last_other": rec["at"] + 1}}
@@ -97,41 +110,46 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         self.assertIn("部署に頼めなかった（終了の値 1。次の回で頼み直す）。--ask の出力:\n  止めた: 名前が無い", out)
         self.assertIsNone(catchup_depts.review_of(self.g.worktree_attrs(path)))
 
-    def test_listing_says_when_a_departments_window_has_no_talk(self):
-        # PC の再起動で部署の窓がシェルだけになった（2026-11-01、example-app の部署「1911の詳しさの列」。タスク番号 29b389）。
-        # 開かない訳の行に、窓に会話が居ないことを添える。窓には何も打たない
+    # PC の再起動で部署の窓がシェルだけになった（2026-11-01、example-app の部署「1911の詳しさの列」。タスク番号 29b389）。
+    # 開かない訳の行に、窓に会話が居ないことを添える。窓には何も打たない
+    def talking_department(self):
+        """自分の番の PR #3 の部署が窓で話している形。(場所, 口, 窓のペイン)。"""
         path = self.place(3)
         ports = FakePorts([pr(3)], git=self.g)
         pane = self.talking_in(ports, path)
         ports.acts = {3: {"reviewers": True, "last_other": 500.0}}
         self.department(path)
+        return path, ports, pane
+
+    def listed_line(self, ports):
+        """一覧を回して出る、部署の PR #3 を開かない訳の行。"""
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
-        talking = self.dept_line(out)   # 窓に会話が居る形の行（添える言葉が無い）
+        self.assertEqual(ports.term.writes, [], out)
+        return self.dept_line(out)
+
+    def test_listing_says_when_a_departments_window_has_no_talk(self):
+        path, ports, pane = self.talking_department()
+        talking = self.listed_line(ports)   # 窓に会話が居る形の行（添える言葉が無い）
         self.assertNotIn("--nudge", talking)
         ports.term.talking.discard(pane["pane_id"])
-        for p in ports.term._panes:
-            if p["pane_id"] == pane["pane_id"]:
-                p["agent"] = None
+        show_agent(ports.term, pane["pane_id"], None)
         # 会話が居なければ、同じ行の括弧の中に言葉を添える。受けたタスクを結果報告し終えていれば、戻す手（--nudge）は出さない
-        rc, out = run_main(self.cfg, ports)
-        self.assertEqual(rc, 0, out)
-        away = self.dept_line(out)
+        away = self.listed_line(ports)
         self.assertTrue(away.startswith(talking[:-1]) and away != talking, (talking, away))
         self.assertNotIn("--nudge", away)
         self.g.set_worktree_attr(path, "ask", "q9")   # 結果報告していないタスクを持つなら、--nudge で戻す手を出す（--ask は戻しても新しいタスクを送らない）
-        rc, out = run_main(self.cfg, ports)
-        held = self.dept_line(out)
+        held = self.listed_line(ports)
         self.assertTrue(held.startswith(talking[:-1]) and held not in (talking, away), (talking, away, held))
         self.assertIn("q9", held)
         self.assertIn("--nudge '部署の作業'", held)
-        self.assertEqual(ports.term.writes, [], out)
-        # herdr が窓を答えなければ、言葉を添えないだけで、ほかは今までどおり（行は会話が居る形と同じ）
+
+    def test_listing_adds_no_words_when_herdr_does_not_answer_about_the_window(self):
+        # 言葉を添えないだけで、ほかは今までどおり（行は会話が居る形と同じ）
+        _, ports, _ = self.talking_department()
+        talking = self.listed_line(ports)
         with mock.patch.object(ports.term, "panes", side_effect=dispatch.term.Error(["herdr"], "答えない")):
-            rc, out = run_main(self.cfg, ports)
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.dept_line(out), talking)
-        self.assertEqual(ports.term.writes, [], out)
+            self.assertEqual(self.listed_line(ports), talking)
 
     def test_a_branch_the_department_left_is_still_the_departments(self):
         # 2026-11-02 に example-app の部署「設計書の書き直し」が PR ごとに同じ作業場でブランチを替え、前の PR を自分の番の作業場として
@@ -213,29 +231,26 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         self.assertIn("#3 部署「部署の作業」: 自分の番でない PR なので、部署の窓を閉じる（会話と worktree は残す）", out)
         self.assertEqual(ports.term.writes, [])
 
+    def _write_a_draft(self, path):
+        pathlib.Path(path, "draft.py").write_text("x\n")
+        self.g.dirty.add(path)
+
     def test_off_turn_departments_window_with_work_left_is_kept_and_named(self):
-        for case, why in (("busy", "会話が作業中か回答待ち"), ("blocked", "会話が作業中か回答待ち"),
-                          ("ask", "結果報告していないタスク（タスク番号 a1b2c3）が在る"), ("commit", "ローカルにしか無い commit か stash が有る"),
-                          ("file", "未コミットの変更が有る"), ("editor", "attach の画面でない物が動いている"),
-                          ("limited", "whose-turn が材料を取り切れなかった")):
+        def talk(ports, **state):
+            ports.agents = [{**x, **state} for x in ports.agents]
+        for case, leave, why in (   # leave は (部署の場所, 口, 窓のペイン) に、残っている仕事を作る
+                ("busy", lambda path, ports, pane: talk(ports, status="busy"), "会話が作業中か回答待ち"),
+                ("blocked", lambda path, ports, pane: talk(ports, state="blocked"), "会話が作業中か回答待ち"),
+                ("ask", lambda path, ports, pane: self.g.set_worktree_attr(path, "ask", "a1b2c3"),
+                 "結果報告していないタスク（タスク番号 a1b2c3）が在る"),
+                ("commit", lambda path, ports, pane: self.g.commit(path, {}, "x"), "ローカルにしか無い commit か stash が有る"),
+                ("file", lambda path, ports, pane: self._write_a_draft(path), "未コミットの変更が有る"),
+                ("editor", lambda path, ports, pane: setattr(ports.term, "front", {pane["pane_id"]: ["vim"]}), "attach の画面でない物が動いている"),
+                ("limited", lambda path, ports, pane: setattr(ports, "_limited", {3}), "whose-turn が材料を取り切れなかった")):
             with self.subTest(case):
                 self.setUp()
                 path, ports, pane = self.off_turn_department()
-                if case == "busy":
-                    ports.agents = [{**x, "status": "busy"} for x in ports.agents]
-                if case == "blocked":
-                    ports.agents = [{**x, "state": "blocked"} for x in ports.agents]
-                if case == "ask":
-                    self.g.set_worktree_attr(path, "ask", "a1b2c3")
-                if case == "commit":
-                    self.g.commit(path, {}, "x")
-                if case == "file":
-                    pathlib.Path(path, "draft.py").write_text("x\n")
-                    self.g.dirty.add(path)
-                if case == "editor":
-                    ports.term.front = {pane["pane_id"]: ["vim"]}
-                if case == "limited":
-                    ports._limited = {3}
+                leave(path, ports, pane)
                 rc, out = run_main(self.cfg, ports)
                 self.assertEqual(rc, 0, out)
                 got = next((x for x in out.splitlines() if x.startswith("#3 ")), "")

@@ -236,44 +236,62 @@ class Log(unittest.TestCase):
         self.assertEqual(ledger.merge([a, b], [dict(a), first]), [first, a, b])
 
 
+class ConstantNames:
+    """コードに出る名前を、そのモジュールの文字の定数の値まで引く。trees は {ファイルのパス: 構文木}。"""
+
+    def __init__(self, trees):
+        self.consts = {(p.stem, t.id): n.value.value for p, tree in trees.items() for n in tree.body
+                       if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+                       for t in n.targets if isinstance(t, ast.Name)}
+        froms = {p: [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)] for p, tree in trees.items()}
+        self.aliases = {p: {a.asname: a.name for n in found for a in n.names if a.asname} for p, found in froms.items()}
+        # from で引いた定数（boardsettle.py の from taskcore.questions import SETTLED）は、引いた元のファイルの定数で引く
+        # （CI の run 47600938709 で、引けずに名前の字 SETTLED のまま残り、KINDS に無いと赤になった）
+        self.imported = {p: {a.asname or a.name: (n.module.rsplit(".", 1)[-1], a.name) for n in found if n.module for a in n.names}
+                         for p, found in froms.items()}
+
+    def value(self, p, node):
+        """ファイル p の式 node の値（引けない名前は名前の字のまま、名前でも定数でもない式は None）。"""
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return self.consts.get((p.stem, node.id), self.consts.get(self.imported[p].get(node.id), node.id))
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):   # import の別名（from nodes import handover as ho）も引く
+            mod = self.aliases[p].get(node.value.id, node.value.id)
+            return self.consts.get((mod, node.attr), ast.unparse(node))
+        return None
+
+
+def row_kinds(tree):
+    """ログの行の辞書（種類 kind と時刻 at を持つ物）の、種類の式。"""
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Dict):
+            keys = [k.value if isinstance(k, ast.Constant) else None for k in n.keys]
+            if "kind" in keys and "at" in keys:
+                yield n.values[keys.index("kind")]
+
+
+def notice_kinds(tree):
+    """知らせの行を組む wake.notice の呼びの、種類の引数の式。"""
+    return [n.args[2] for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and ast.unparse(n.func).endswith("wake.notice") and len(n.args) >= 3]
+
+
 class Catalog(unittest.TestCase):
     """ログに行を書くコードの種類（kind）が、みな ledger.KINDS と行の形（schemas/ledger.schema.json）に載っている。"""
 
     def written_kinds(self):
+        """ログに行を書くコードの種類（kind）→ 書いた所。"""
         files = sorted(DISPATCH.glob("*.py")) + sorted(DISPATCH.glob("nodes/*.py")) + sorted(DISPATCH.glob("taskcore/*.py"))   # taskcore は芯（目標を結ぶ行を作る）
-        consts = {}
         trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in files}
+        names, found = ConstantNames(trees), {}
         for p, tree in trees.items():
-            for n in tree.body:
-                if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str):
-                    consts.update({(p.stem, t.id): n.value.value for t in n.targets if isinstance(t, ast.Name)})
-        aliases = {p: {a.asname: a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names if a.asname}
-                   for p, tree in trees.items()}
-        # from で引いた定数（boardsettle.py の from taskcore.questions import SETTLED）は、引いた元のファイルの定数で引く
-        # （CI の run 47600938709 で、引けずに名前の字 SETTLED のまま残り、KINDS に無いと赤になった）
-        imported = {p: {a.asname or a.name: (n.module.rsplit(".", 1)[-1], a.name) for n in ast.walk(tree)
-                        if isinstance(n, ast.ImportFrom) and n.module for a in n.names}
-                    for p, tree in trees.items()}
-        def value(p, v):
-            if isinstance(v, ast.Constant):
-                return v.value
-            if isinstance(v, ast.Name):
-                return consts.get((p.stem, v.id), consts.get(imported[p].get(v.id), v.id))
-            if isinstance(v, ast.Attribute) and isinstance(v.value, ast.Name):   # import の別名（from nodes import handover as ho）も引く
-                mod = aliases[p].get(v.value.id, v.value.id)
-                return consts.get((mod, v.attr), ast.unparse(v))
-            return None
-        found = {}
-        for p, tree in trees.items():
-            for n in ast.walk(tree):
-                if isinstance(n, ast.Dict):   # ログの行は種類（kind）と時刻（at）を持つ辞書
-                    keys = [k.value if isinstance(k, ast.Constant) else None for k in n.keys]
-                    if "kind" in keys and "at" in keys:
-                        got = value(p, n.values[keys.index("kind")])
-                        if got is not None:
-                            found.setdefault(got, f"{p.name}:{n.lineno}")
-                if isinstance(n, ast.Call) and ast.unparse(n.func).endswith("wake.notice") and len(n.args) >= 3:
-                    found.setdefault(value(p, n.args[2]), f"{p.name}:{n.lineno}")
+            for node in row_kinds(tree):
+                got = names.value(p, node)
+                if got is not None:
+                    found.setdefault(got, f"{p.name}:{node.lineno}")
+            for node in notice_kinds(tree):
+                found.setdefault(names.value(p, node), f"{p.name}:{node.lineno}")
         found.pop("kind", None)   # wake.notice の中の辞書（種類は呼ぶ側の引数）
         return found
 
@@ -446,27 +464,33 @@ class Todo(unittest.TestCase):
         self.ports.attrs = lambda cwd: {deliver.DELIVERED_TO: json.dumps([str(far)])}
         self.assertEqual([q["id"] for q in json.loads(self.run_todo(json=True)[1])["owner_questions"]], ["z#1"])
 
+    def listed_ids(self, **kw):
+        """絞り込んだ --todo の平らな一覧に並ぶタスク番号。"""
+        rc, out = self.run_todo(**kw)
+        self.assertEqual(rc, 0, out)
+        return re.findall(r"^- \[[^]]+\] .*?  (\d{8}-\d{6}-[0-9a-f]{6})  ", out, re.M)
+
     def test_filters_by_state_and_destination_into_a_flat_list(self):
         self.ports.now = lambda: 5 + 3600
-        def ids(**kw):
-            rc, out = self.run_todo(**kw)
-            self.assertEqual(rc, 0, out)
-            return re.findall(r"^- \[[^]]+\] .*?  (\d{8}-\d{6}-[0-9a-f]{6})  ", out, re.M)
-        self.assertEqual(ids(to="調べ"), [C])                    # --state を省けば開いている物だけ
-        self.assertEqual(ids(to="調べ", all=True), [C, A])       # 更新の古い順
-        self.assertEqual(ids(to="theirs/作業", all=True), [B])
-        self.assertEqual(ids(state="完了"), [B, A])
-        self.assertEqual(ids(state="done,queued"), [B, C, A])
-        self.assertEqual(ids(to="nobody"), [])
-        rc, out = self.run_todo(to="調べ", all=True)
+        self.assertEqual(self.listed_ids(to="調べ"), [C])                    # --state を省けば開いている物だけ
+        self.assertEqual(self.listed_ids(to="調べ", all=True), [C, A])       # 更新の古い順
+        self.assertEqual(self.listed_ids(to="theirs/作業", all=True), [B])
+        self.assertEqual(self.listed_ids(state="完了"), [B, A])
+        self.assertEqual(self.listed_ids(state="done,queued"), [B, C, A])
+        self.assertEqual(self.listed_ids(to="nobody"), [])
+        out = self.run_todo(to="調べ", all=True)[1]
         self.assertIn("件数: 順番待ち 1・進行中 0・回答待ち 0・完了 1・", out)   # 数えは宛先で絞った範囲
         self.assertIn(f"{C}  {timex.when(4)}  宛先 co/調べ  1 時間前", out)
-        got = json.loads(self.run_todo(state="queued", to="調べ", json=True)[1])
-        self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
-        self.assertEqual(([n["task"]["id"] for n in got["forest"]], got["summary"]["filter"]), ([C], {"states": ["queued"], "to": "調べ"}))
         rc, out = self.run_todo(state="完了,bogus")
         self.assertEqual(rc, 2)
         self.assertIn("知らない状態", out)
+
+    def test_a_filtered_list_in_json_carries_its_filter(self):
+        got = json.loads(self.run_todo(state="queued", to="調べ", json=True)[1])
+        self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
+        self.assertEqual(([n["task"]["id"] for n in got["forest"]], got["summary"]["filter"]), ([C], {"states": ["queued"], "to": "調べ"}))
+
+    def test_a_filtered_page_shows_each_task_by_its_own_state(self):
         page = pathlib.Path(self.tmp.name, "f.html")
         self.assertEqual(self.run_todo(state="完了", html=str(page))[0], 0)
         text = page.read_text(encoding="utf-8")
