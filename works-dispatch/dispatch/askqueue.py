@@ -44,7 +44,8 @@ def moved_text(where: str) -> str:
 class Ask:
     """頼むタスク 1 件（頼む側が決めた物）。id はタスク番号、sender は渡す 1 行に書く頼み手の名前、inbox は頼む側の受信箱、required は
     結果報告の項目、boss は渡すときに部署に書く依頼元の属性、origin と links はログの行の from と結び付き（cause など）、goal は結ぶ
-    目標（goals.for_ask の辞書）、fresh はタスクごとに空の会話で受けるか。"""
+    目標（goals.for_ask の辞書）、fresh はタスクごとに空の会話で受けるか、
+    hand はほかの順番待ちから手元に取った件を頼み直すとき（--take --ask）のその件。"""
     id: AskId
     sender: str
     body: str
@@ -56,6 +57,7 @@ class Ask:
     links: LogRow
     goal: GoalRule | None
     fresh: bool
+    hand: wakequeue.Held | None = None
 
     @property
     def digest(self) -> str:
@@ -172,6 +174,8 @@ class _QueueAsk:
             wakequeue.enqueue(dest.spot.inbox, dest.spot.place,
                               {"id": ask.id, "to": dest.to, "file": path, "line": line, "required": list(ask.required), "digest": ask.digest,
                                "marks": marks, "at": self.ports.now(), "from": ask.sender, "title": ask.title})
+            if ask.hand:
+                ask.hand.requeued()
         return detail
 
     def wake_dept(self) -> str | None:

@@ -1,5 +1,5 @@
 """順番待ち（wakequeue）を本物の一時のフォルダの上で動かす状態の機械（test_stateful.py が回す）。2 つの部署の順番待ちと、同じ件を
-同時に扱う 3 人。どのコマンドも「件を見つける（look）」と「変える（take・withdraw・first・note・move）」の 2 つの操作に分け、間にほかの人の操作が
+同時に扱う 3 人。どのコマンドも「件を見つける（look）」と「変える（take・hand_on・withdraw・first・note・move）」の 2 つの操作に分け、間にほかの人の操作が
 挟まる列も作る。
 
 処理が落ちる操作（die_…）も混ぜる。子の処理で同じ操作を動かし、ファイルの名前を替えるか消す書き込みの前か後のどれかで、後始末をさせずに
@@ -32,7 +32,8 @@ if typing.TYPE_CHECKING:
 PLACES = st.sampled_from(["甲", "乙"])
 ACTORS = st.sampled_from(["待ち受け", "回す会話", "引き継ぐ会話"])
 PICK = st.integers(0, 999)   # 当たるタスクのうち何番目か（余りで選ぶ）
-WRITES = st.integers(0, 2)   # 落ちるまでに済む書き込みの数
+WRITES = st.integers(0, 2)   # 落ちるまでに済む書き込みの数（どの操作も、書き込みは 2 回まで）
+WRITES_3 = st.integers(0, 3)   # 書き込みが 3 回の操作の物
 CAN_DIE = hasattr(os, "fork")   # Windows には、途中で落ちる子の処理を今の状態から作る口が無い
 
 
@@ -159,6 +160,38 @@ class QueueMachine(RuleBasedStateMachine):
         held.handed()
         holding.__exit__(None, None, None)
         self.gone.add(i)
+
+    def requeue(self, item: wakequeue.Found, to: str, told: bool = True) -> None:
+        """--take --ask: 件を手元に取り、部署 to の順番待ちに積む。told が偽なら、積んだ直後に例外で抜けた形（積んだことを知らせない）。"""
+        with wakequeue.hold(item) as held:
+            if held:
+                now = typing.cast("wakequeue.Item", {k: v for k, v in held.item.items() if k != "path"})
+                wakequeue.enqueue(self.inbox, self.place(to), {**now, "to": f"会社/{to}"})
+                if told:
+                    held.requeued()
+
+    def requeued(self, name: str, i: AskId, to: str) -> None:
+        self.lines[name].remove(i)
+        self.lines[to].add(i)
+        self.to[i] = to
+
+    @precondition(lambda self: self.seen)
+    @rule(pick=PICK, to=PLACES, told=st.booleans())
+    def hand_on(self, pick: int, to: str, told: bool) -> None:
+        """--take --ask: 見つけた件を、ほかの部署の順番待ちへ頼み直す。積んだ後に例外で抜けても、件は積んだ先にだけ在る。"""
+        name, item, there = self.looked(pick)
+        self.requeue(item, to, told)
+        if there:
+            self.requeued(name, item["id"], to)
+
+    @precondition(lambda self: CAN_DIE and self.seen)
+    @rule(pick=PICK, to=PLACES, writes=WRITES_3)
+    def die_handing_on(self, pick: int, to: str, writes: int) -> None:
+        """--take --ask が落ちる。積む前に落ちれば元の場所に、積んだ後に落ちれば積んだ先にだけ在る。"""
+        name, item, there = self.looked(pick)
+        die_after(writes, lambda: self.requeue(item, to))
+        if there and writes >= 2:
+            self.requeued(name, item["id"], to)
 
     @precondition(lambda self: self.seen)
     @rule(pick=PICK)

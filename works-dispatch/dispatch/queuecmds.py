@@ -62,8 +62,8 @@ def take(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
 
 
 def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, held: wakequeue.Held) -> int:
-    """順番待ちから手元に取った件 held を、ほかの部署に頼み直す（--take --ask）。頼めたら handed を呼び、頼めなければ呼ばずに返す
-    （元の順番待ちに戻る）。終了の値を返す。"""
+    """順番待ちから手元に取った件 held を、ほかの部署に頼み直す（--take --ask）。届けた段（askqueue の enqueue・deptstart の attach）が、
+    渡した hand で届いたことを知らせる。届かないまま返るか例外が出れば、件は元の順番待ちに戻る。終了の値を返す。"""
     item = held.item
     brief, body = item.get("file"), None
     added = [x for x in item.get("added") or [] if isinstance(x, str)]
@@ -80,19 +80,22 @@ def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, h
         brief = deliver.put(deliver.inbox_of(common) if common else wakequeue.inbox_of(item), f"{item.get('id')}-ask.md",
                             deliver_front.wrap(a.text, text) if a.text else text)
     marks = item.get("marks") or {}
-    ns = argparse.Namespace(**{**vars(a), "brief": brief, "text": None, "ask_id": item.get("id"), "title": item.get("title"),
+    ns = argparse.Namespace(**{**vars(a), "brief": brief, "text": None, "ask_id": item.get("id"), "title": item.get("title"), "hand": held,
                                "from_boss": {k: v for k, v in marks.items() if k == "boss" or k.startswith("boss-")}})
-    asked = askflow.send(ns, ports, cwd, task)
-    rc = asked.code
-    if rc != 0 and not asked.id:
-        _restore_body(item, body)
+    try:
+        asked = askflow.send(ns, ports, cwd, task)
+        # 0 以外でも、タスクが宛先に届いていれば（部署の会話は起動したが窓につなげなかったなど）戻さない。戻すと同じタスクが 2 度渡る
+        if asked.code == 0 or asked.id:
+            held.handed()
+    finally:
+        if not held.done:
+            _restore_body(item, body)
+    if not held.done:
         print(f"タスク番号 {a.take} を {a.ask} に頼み直せなかったので、元の順番待ちの同じ場所に戻した")
-        return rc
-    # 0 以外でも、タスクが宛先に届いていれば（部署の会話は起動したが窓につなげなかったなど）戻さない。戻すと同じタスクが 2 度渡る
-    held.handed()
+        return asked.code
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"ask": a.ask}, "name": a.task, "by": {"session": chat.session_of(ports.env), "place": cwd}})
-    return rc
+    return asked.code
 
 
 def _restore_body(item: wakequeue.Found, body: str | None) -> None:
@@ -230,7 +233,7 @@ def _not_open(logs: todo.Logs, i: AskId) -> str | None:
 def _close_stray(a: argparse.Namespace, ports: Ports, cwd: str, logs: todo.Logs, notes: list[str]) -> int:
     """手元にも無いと確かめたタスクに、中止の行を足す。行には前の状態（was）と訳（why）を書く。順番待ちに在るか、受けた部署がまだそのタスクを
     受けていれば（属性のタスクがその番号で、まだ結果報告していない）閉じない。確かめと書き込みは、その部署の待ち受けと --ask と同じ錠の中でする
-    （--ask は頼んだ行を書いてから件を積み、待ち受けは件を消してから属性を書くので、その間に確かめると、積んでいるか渡している最中の
+    （--ask は頼んだ行を書いてから件を積み、待ち受けは件を手元へ移してから属性を書くので、その間に確かめると、積んでいるか渡している最中の
     タスクを閉じてしまう）。終了の値を返す。"""
     i = a.withdraw
     t = ledger.build(logs.rows)["tasks"][i]

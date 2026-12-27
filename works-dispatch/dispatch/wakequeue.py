@@ -19,6 +19,7 @@ from kit import filex
 import wakenames
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Callable
     from taskcore.ids import AskId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
@@ -204,34 +205,46 @@ def pull(item: Found) -> Found | None:
 
 @dataclasses.dataclass
 class Held:
-    """渡す間だけ手元に取った件（hold）。item は取った時の中身（path は元の順番待ちの場所）、file は手元の置き場のファイル。"""
+    """渡す間だけ手元に取った件（hold）。item は取った時の中身（path は元の順番待ちの場所）、file は手元の置き場のファイル、let_go は件の錠
+    （in_hand）を外す関数、done は渡し終えたか。渡し終えたことは、件を届けた段が、届けたその場で知らせる（handed か requeued）。"""
     item: Found
     file: str
+    let_go: Callable[[], object]
+    done: bool = False
 
     def handed(self) -> None:
-        """件を渡し終えた（受ける部署の属性を書いた・頼み直した先に届いた）ので、手元から消す。"""
-        os.unlink(self.file)
+        """件が部署に届いた（受ける部署の属性を書いた・立てた部署の会話が始まった）ので、手元から消す。もう順番待ちには戻らない。錠は hold を
+        抜けるまで持つ（ログに受けた部署が載るまで、--withdraw に「どこにも無い」と見せない）。2 度呼んでもよい。"""
+        if not self.done:
+            os.unlink(self.file)
+            self.done = True
+
+    def requeued(self) -> None:
+        """件を、ほかの部署の順番待ちに積んだ。手元から消し、積んだ先の待ち受けがすぐ取れるように錠も外す。"""
+        self.handed()
+        self.let_go()
 
 
 @contextlib.contextmanager
 def hold(item: Found) -> typing.Iterator[Held | None]:
-    """find か queued で見つけた件を、部署に渡す間だけ手元に取る。ほかが先に取っていれば None を渡す。渡し終えたら Held.handed を呼ぶ。
+    """find か queued で見つけた件を、部署に渡す間だけ手元に取る。ほかが先に取っていれば None を渡す。届けたら Held の handed か requeued を呼ぶ。
     呼ばずに抜ければ（渡せなかった・途中で例外が出た）元の順番待ちの同じ場所に戻すので、積んだ順は変わらない。持つ間は in_hand の錠を
     持ち、件はどの順番待ちにも見えない。
 
-    渡してから handed を呼ぶまでに処理が落ちた件は、渡し済みでも順番待ちに戻る（少なくとも 1 度は渡す at-least-once。消えるよりよい）。
-    2 度渡さないのは受ける側の務めで、待ち受けは自分が受けたタスクの件を捨て（wake_check の _take）、ほかの部署の件は taskclaim の lease が止める。"""
+    届けてから handed を呼ぶまでの一瞬に処理が落ちた件は、届いていても順番待ちに戻る（少なくとも 1 度は渡す at-least-once。消えるよりよい）。
+    戻った件を 2 度渡さないように、待ち受けは自分の部署が受けたタスクの件を捨てる（wake_check の _not_yet_handed）。"""
     inbox = inbox_of(item)
-    with in_hand(inbox, item["id"]) as mine:
-        got = _pick_up(inbox, item) if mine else None
+    with contextlib.ExitStack() as hands:
+        mine = hands.enter_context(in_hand(inbox, item["id"]))
+        got = _pick_up(inbox, item, hands.close) if mine else None
         try:
             yield got
         finally:
-            if got:
+            if got and not got.done:
                 _lay_back(inbox, got.file)
 
 
-def _pick_up(inbox: InboxDir, item: Found) -> Held | None:
+def _pick_up(inbox: InboxDir, item: Found, let_go: Callable[[], object]) -> Held | None:
     """hold の、順番待ちから手元へ移す段。"""
     folder = os.path.join(inbox, HELD_DIR)
     os.makedirs(folder, exist_ok=True)
@@ -241,36 +254,34 @@ def _pick_up(inbox: InboxDir, item: Found) -> Held | None:
         if now is None:
             return None
         os.replace(item["path"], file)
-    return Held(now, file)
+    return Held(now, file, let_go)
 
 
 def _lay_back(inbox: InboxDir, file: str) -> None:
-    """手元の件 file を、元の順番待ちの同じ場所に戻す。渡し終えて消えていれば何もしない。in_hand の錠を持って呼ぶ。"""
+    """手元の件 file を、元の順番待ちの同じ場所に戻す。同じタスクがもうこの受信箱の順番待ちに在れば（ほかの部署に積んだ直後に落ちたか、例外で
+    抜けた）、戻さずに消す。渡し終えて消えていれば何もしない。in_hand の錠を持って呼ぶ。"""
     key, _, name = os.path.basename(file).partition("-")
     home = os.path.join(inbox, wakenames.QUEUE_DIR, key, name)
-    with changing(inbox):
+    with changing(inbox):   # 探す間に、ほかの件の移しで見落とさないように、探すのも錠の中
         if not os.path.exists(file):
+            return
+        if _look(inbox, typing.cast("AskId", name.removesuffix(".json"))):
+            os.unlink(file)
             return
         os.makedirs(os.path.dirname(home), exist_ok=True)   # 空の置き場は片付け（health.stale_queue）が消す
         os.replace(file, home)
 
 
 def _reclaim(inbox: InboxDir) -> None:
-    """渡す途中で処理が落ちて手元に残った件を、元の順番待ちに戻す（順番待ちを読む前に呼ぶ）。持ち主の生きている件は錠を取れないので触らない。
-    同じタスクがもう順番待ちに在れば（ほかの部署の順番待ちに積んだ直後に落ちた）、戻さずに消す。"""
+    """渡す途中で処理が落ちて手元に残った件を、元の順番待ちに戻す（順番待ちを読む前に呼ぶ）。持ち主の生きている件は錠を取れないので触らない。"""
     try:
         names = os.listdir(os.path.join(inbox, HELD_DIR))
     except OSError:
         return
     for name in (n for n in names if n.endswith(".json")):
-        ask_id = typing.cast("AskId", name.partition("-")[2].removesuffix(".json"))
-        file = os.path.join(inbox, HELD_DIR, name)
-        with in_hand(inbox, ask_id) as mine:
-            if mine and _look(inbox, ask_id):
-                with contextlib.suppress(FileNotFoundError):   # 錠を取るまでの間に、渡し終えて消えた
-                    os.unlink(file)
-            elif mine:
-                _lay_back(inbox, file)
+        with in_hand(inbox, typing.cast("AskId", name.partition("-")[2].removesuffix(".json"))) as mine:
+            if mine:
+                _lay_back(inbox, os.path.join(inbox, HELD_DIR, name))
 
 
 @contextlib.contextmanager

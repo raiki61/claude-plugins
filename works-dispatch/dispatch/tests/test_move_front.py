@@ -202,9 +202,14 @@ class StopSession(unittest.TestCase):
         # 動いている会話を止めたと見て、移した先と 2 つの会話が並ぶ
         talk = SessionId("35f0e1c2-aaaa-bbbb-cccc-dddddddddddd")
         dept = department(attrs={"session": talk}, panes=[dept_pane("P")])
-        moved = movestop.DeptTalk(movestop.Target({"name": "co", "root": "/src"}, dept), None, BarePorts())
+        ports = BarePorts()
+        ports.list_sessions = lambda config_dir, include_done=False: []
+        moved = movestop.DeptTalk(movestop.Target({"name": "co", "root": "/src"}, dept), None, ports)
         self.assertEqual(moved.job, "35f0e1c2")
         self.assertEqual(moved.way_back(False, talk), "claude attach 35f0e1c2")
+        # /clear の後は、会話の id の頭が短い id と違う。会話の一覧に在れば、一覧の短い id を使う
+        ports.list_sessions = lambda config_dir, include_done=False: [{"id": JobId("0a1b2c3d"), "sessionId": talk}]
+        self.assertEqual(moved.job, "0a1b2c3d")
 
     def test_stop_reports_other_refusals(self) -> None:
         def runner(argv: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:

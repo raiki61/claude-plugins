@@ -213,7 +213,13 @@ class DeptTalk(_Talk):
     @property
     def job(self) -> JobId | None:
         attrs = self.target.attrs
-        return attrs.job or (chat.short_id(attrs.session) if attrs.session else None)
+        if attrs.job or not attrs.session:
+            return attrs.job
+        try:
+            items = self.ports.list_sessions(self.account.config_dir if self.account else None)
+        except chat.Error:   # 一覧を読めなければ、会話の id の頭から作る
+            items = []
+        return chat.attach_id(next((x for x in items if x.get("sessionId") == attrs.session), None), attrs.session)
 
     def idle(self) -> IdleWait | None:
         """部署の会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）か None。読めなければ None（herdr の状態だけで見る）。"""

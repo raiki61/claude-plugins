@@ -422,6 +422,9 @@ class _TaskStart:
             self.result = "launch_failed"
             self.notes.append(talk.why)
             return
+        hand = getattr(a, "hand", None)   # 順番待ちから手元に取って頼み直す件（--take --ask。wakequeue.Held）
+        if hand:
+            hand.handed()   # 会話が始まり、最初の文でタスクが届いた
         sid = chat.attach_id(talk)
         assert sid is not None   # 一覧の会話には、短い id か会話の id が在る
         try:
@@ -433,15 +436,19 @@ class _TaskStart:
         self.result = "started" if got["status"] == "attached" else got["status"]
         if got["detail"]:
             self.notes.append(f"裏の会話 {sid} は始まったが、窓につなげなかった（{got['detail']}）")
-        # 表示名と札は、書いた属性を git から読み戻して付ける（--sync と同じ組み立て。名前は launch が付けた）
-        written = ports.attrs(path)
+        self._label()
+        self.route += f"（会話 {sid}）"
+
+    def _label(self) -> None:
+        """窓と作業場に、表示名と札を付ける。書いた属性を git から読み戻して組む（--sync と同じ組み立て。名前は launch が付けた）。"""
+        ports, pane = self.ports, self.window
+        written = ports.attrs(self.path)
         shown = sync.apply([sync.op(pane, written, self.many, current_label=self.pane_label)], ports.term)
         self.notes += [f"ペインに表示名と札を付けられなかった（{x['detail']}）" for x in shown if x["status"] != "done"]
         if workspace := self.prov.get("workspace"):
             sealed = sync.apply_workspaces([sync.kind_op(workspace, role.seat(written, self.info["skills"], self.shape))], ports.term)
             self.notes += [f"作業場に席の印（寿命と会話）を付けられなかった（{x['detail']}）" for x in sealed if x["status"] != "done"]
             self.notes += _order_company(self.repo.source, self.info["skills"], self.shape, ports)
-        self.route += f"（会話 {sid}）"
 
     def finish(self) -> int:
         """新しく立てた部署の後の合図を呼び、結末を出して終了の値を返す。"""

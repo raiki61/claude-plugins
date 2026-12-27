@@ -273,6 +273,22 @@ class WakeFlowQueue(FlowBase):
         self.assertTrue(pathlib.Path(given(first["file"])).read_text(encoding="utf-8").startswith(note), "届いた部署が読む本文を戻さない")
         self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "taken"], [first["id"]])
 
+    def test_an_ask_handed_on_to_a_queue_can_be_received_at_once_and_stays_only_there_when_the_rest_fails(self) -> None:
+        # 積んだ後に部署を動かす段は数十秒かかる。その間も積んだ先は件を取れ、その段が例外で終わっても、件は元の順番待ちに戻らない
+        first, urgent = self.queue_two()
+        received: list[bool] = []
+        inbox = self.inbox
+
+        def wake_dept(self: askqueue._QueueAsk) -> str | None:
+            with wakequeue.hold(given(wakequeue.find(inbox, first["id"]))) as got:
+                received.append(got is not None)
+            raise OSError("端末の口が落ちた")
+        with swap(askqueue._QueueAsk, "wake_dept", askqueue._QueueAsk.wake_dept)(wake_dept), contextlib.suppress(OSError):
+            self.main(self.src, "--take", first["id"], "--ask", "調べ")
+        self.assertEqual(received, [True])
+        self.assertEqual([q["id"] for q in self.queued()], [first["id"], urgent["id"]])
+        self.assertEqual(os.listdir(os.path.join(self.inbox, wakequeue.HELD_DIR)), [])
+
     def test_withdraw_drops_an_ask_and_leaves_it_in_the_ledger(self) -> None:
         first, urgent = self.queue_two()
         rc, out = self.main(self.place, "--withdraw", first["id"], "--dry-run")

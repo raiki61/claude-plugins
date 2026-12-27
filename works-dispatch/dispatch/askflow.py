@@ -428,7 +428,8 @@ class _Asking(asknew.NewDept):
     def _queue(self, dest: askqueue.Dest) -> asknew.Asked:
         """順番待ちに積み、待ち受けが渡す（タスク番号の設計 4.1）。窓には打たない（タスク番号 9dccfe・d70b23）。"""
         ask = askqueue.Ask(self.ask_id, self.sender, self.body, self.title, self.inbox, self.required, self.boss, self.origin, self.links, self.goal,
-                           fresh=self.the_role is not None and self.the_role["context"] == NEW)   # タスクごとに空の会話で受ける役か
+                           fresh=self.the_role is not None and self.the_role["context"] == NEW,   # タスクごとに空の会話で受ける役か
+                           hand=getattr(self.a, "hand", None))
         talks = convos.Talks(self.accounts_, self.ports, self.sessions_, self.company["root"])
         code, got = askqueue.queue_ask(ask, dest, talks, self.notes, self.a.dry_run)
         return self.reached(code, got, dest.name) if got else asknew.Asked(code)
