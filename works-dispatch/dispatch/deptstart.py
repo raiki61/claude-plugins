@@ -232,8 +232,9 @@ class _TaskStart:
         if only:
             ranked = accounts.named(ranked, only)   # --move の名指しは、名指しのときだけ使うアカウントも使う
         wished = next((x for x in cfg.accounts if x.name == self.wish), None)
-        self.ranked, self.wish_note = accounts.prefer(ranked, self.wish, accounts.count_open(listed.get(self.wish, [])), self.wisher,
-                                                      wished.max_open if wished else 1, bool(wished and wished.named_only))
+        self.ranked, self.wish_note = accounts.prefer(ranked, accounts.Wish(
+            self.wish, accounts.count_open(listed.get(self.wish, [])), self.wisher, wished.max_open if wished else 1,
+            bool(wished and wished.named_only)))
         if self.wish_note and not self.ranked:   # 名指しのときだけ使うアカウントの名指しが使えない。ほかのアカウントで立てずに止める
             print("\n".join(self.notes + [f"止めた: {self.wish_note}（使えるようになってから頼み直す。会話の数で止まったなら、設定の max_open を上げてもよい）"]))
             return 1

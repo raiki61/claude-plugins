@@ -56,7 +56,7 @@ class Node(unittest.TestCase):
 
     def test_notice_rows_and_the_catalog(self):
         rows = [{"id": "r", "kind": "remind", "at": 1, "text": "見る", "holder": "co/段取り", "on": 1, "after": []},
-                wake.notice("co/段取り", "r", wake.NOTE, None, "知らせ", 2)]
+                wake.notice("co/段取り", wake.NOTE, wake.Letter("r", None, "知らせ"), 2)]
         self.assertEqual(list(remind.project(rows)), ["r"])
         self.assertEqual(remind.project(rows)["r"]["reminded"], 2)   # reminded の行の前に落ちても、知らせの行が印になる
         self.assertEqual(ledger.build(rows)["tasks"], {})   # リマインダーはタスクの木に入らない

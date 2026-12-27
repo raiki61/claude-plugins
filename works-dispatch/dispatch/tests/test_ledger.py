@@ -525,7 +525,7 @@ class Todo(unittest.TestCase):
         # setUp の行は試験が組んだ物で、ほかの試験の入力が本物のログと同じ形であることを守る。知らせの行（順番待ち・足し・知らせ）は
         # コードの wake.notice が組み、deliver.log が書いた物を読み戻して照合する（--ask・--deliver が書く行は test_deliver の流れが見る）
         for kind, text in ((wake.QUEUED, None), (wake.NOTE, "足し"), (wake.SAY, "知らせ")):
-            deliver.log(str(self.theirs), wake.notice("theirs/調べ", C, kind, str(self.queued_c), text, 7))
+            deliver.log(str(self.theirs), wake.notice("theirs/調べ", kind, wake.Letter(C, str(self.queued_c), text), 7))
         for inbox in (self.mine, self.theirs):
             rows = deliver.records(str(inbox))
             self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])

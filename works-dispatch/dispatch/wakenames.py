@@ -9,7 +9,7 @@ import json
 import os
 import re
 import typing
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 
 import deptattrs
 from kit import filex

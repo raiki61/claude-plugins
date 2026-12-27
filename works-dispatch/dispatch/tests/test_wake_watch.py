@@ -57,12 +57,12 @@ class Watch(unittest.TestCase):
         return rc, err.getvalue()
 
     def test_wakes_only_on_its_own_notice_and_says_one_line(self):
-        write_line(self.log, wake.notice("co/調べ", "old", "deliver", "/old.md", "古い結果報告", 1))   # 張る前の行は読まない
+        write_line(self.log, wake.notice("co/調べ", "deliver", wake.Letter("old", "/old.md", "古い結果報告"), 1))   # 張る前の行は読まない
         rc, err = self.run_watch([
             lambda: None,
-            lambda: write_line(self.log, wake.notice("co/ほか", "x", "deliver", "/x.md", "ほか宛て", 2)),
+            lambda: write_line(self.log, wake.notice("co/ほか", "deliver", wake.Letter("x", "/x.md", "ほか宛て"), 2)),
             lambda: write_line(self.log, {"id": "r", "kind": "ask", "to": {"name": "調べ"}}),   # 送った記録（to が辞書）
-            lambda: write_line(self.log, wake.notice("co/前の名前", "d1", "deliver", "/d1.md", "結果報告です（タスク番号 d1）: 完了した\n続き", 3)),
+            lambda: write_line(self.log, wake.notice("co/前の名前", "deliver", wake.Letter("d1", "/d1.md", "結果報告です（タスク番号 d1）: 完了した\n続き"), 3)),
         ])
         self.assertEqual((rc, err), (2, "結果報告です（タスク番号 d1）: 完了した 続き\n"))
         # 読んだ所が残り、次の待ち受けは同じ行で起動しない
@@ -76,14 +76,12 @@ class Watch(unittest.TestCase):
         def check():
             seen.append(1)
             return ("wake", "タスクです（タスク番号 q1）") if len(seen) > 1 else None
-        rc, err = self.run_watch([lambda: None, lambda: write_line(self.log, wake.notice("co/調べ", "q1", wake.QUEUED, "/q1.md",
-                                                                                          None, 1))], check=check)
+        rc, err = self.run_watch([lambda: None, lambda: write_line(self.log, wake.notice("co/調べ", wake.QUEUED, wake.Letter("q1", "/q1.md", None), 1))], check=check)
         self.assertEqual((rc, err, len(seen)), (2, "タスクです（タスク番号 q1）\n", 2))   # 張った時に 1 回、知らせで 1 回
 
     def test_a_note_on_the_held_ask_wakes_with_its_line_even_while_an_ask_is_undelivered(self):
         # 足しは結果報告と同じに字をそのまま渡す（check は未結果報告なら None を返すが、足しは待たない）
-        rc, err = self.run_watch([lambda: None, lambda: write_line(self.log, wake.notice("co/調べ", "n1", wake.NOTE, "/n1.md",
-                                                                                          "タスクの足しです（タスク番号 a0 への）", 1))],
+        rc, err = self.run_watch([lambda: None, lambda: write_line(self.log, wake.notice("co/調べ", wake.NOTE, wake.Letter("n1", "/n1.md", "タスクの足しです（タスク番号 a0 への）"), 1))],
                                  check=lambda: None)
         self.assertEqual((rc, err), (2, "タスクの足しです（タスク番号 a0 への）\n"))
 
@@ -93,7 +91,7 @@ class Watch(unittest.TestCase):
         def lines():
             write_line(self.log, wake.told_line([{"id": "n2"}], ["co/調べ"], 1))
             for n in ("n1", "n2", "n3"):
-                write_line(self.log, wake.notice("co/調べ", n, wake.NOTE, f"/{n}.md", f"足し {n}", 2))
+                write_line(self.log, wake.notice("co/調べ", wake.NOTE, wake.Letter(n, f"/{n}.md", f"足し {n}"), 2))
             write_line(self.log, wake.told_line([{"id": "n1"}, {"id": "n3"}], ["co/調べ"], 3))
             write_line(self.log, wake.told_line([{"id": "n2"}], ["co/ほか"], 3))
         rc, err = self.run_watch([lambda: None, lines])
@@ -107,8 +105,8 @@ class Watch(unittest.TestCase):
             seen.append(1)
             return ("wake", "タスクです（タスク番号 q1）") if len(seen) > 1 else None
         rc, err = self.run_watch([
-            lambda: write_line(self.log, wake.notice("co/調べ", "d1", "deliver", "/d1.md", "結果報告です（タスク番号 d1）", 1)),
-            lambda: write_line(self.log, wake.notice("co/調べ", "q1", wake.QUEUED, "/q1.md", None, 2)),
+            lambda: write_line(self.log, wake.notice("co/調べ", "deliver", wake.Letter("d1", "/d1.md", "結果報告です（タスク番号 d1）"), 1)),
+            lambda: write_line(self.log, wake.notice("co/調べ", wake.QUEUED, wake.Letter("q1", "/q1.md", None), 2)),
             lambda: self.assertEqual(seen, []),
             lambda: up.__setitem__(0, True),
         ], check=check, ready=lambda: up[0])
@@ -125,7 +123,7 @@ class Watch(unittest.TestCase):
 
     def test_a_new_watcher_at_the_same_place_ends_the_old_one(self):
         rc, err = self.run_watch([lambda: None, lambda: wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, "s1", 7), "new", 0),
-                                  lambda: write_line(self.log, wake.notice("co/調べ", "a", "deliver", "/a.md", "結果報告", 1))])
+                                  lambda: write_line(self.log, wake.notice("co/調べ", "deliver", wake.Letter("a", "/a.md", "結果報告"), 1))])
         self.assertEqual((rc, err), (0, ""))
         self.assertEqual(wakemark.read_mark(self.inbox, self.place)["token"], "new")   # 新しい物の印は消さない
 
@@ -214,7 +212,7 @@ class Watch(unittest.TestCase):
 
     def stalled(self, attrs, *now, posix=True, **more):
         with posix_kill():
-            return wake.stalled(self.inbox, self.place, attrs, *now, posix=posix, **more)
+            return wake.stalled(wakequeue.Spot(self.inbox, self.place), attrs, *now, posix=posix, **more)
 
     DONE = {"ask": "a0", "delivered": "a0"}   # 前のタスクを結果報告し終えた部署の属性
 
@@ -373,22 +371,22 @@ class Watch(unittest.TestCase):
         cwd = scratch()
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, "s1", os.getpid()), "t", 0)
         write_line(self.log, {"id": "a1", "kind": "held", "place": cwd, "session": "s1", "detail": "窓を確かめられない"})
-        self.assertIsNone(wake.held(self.inbox, cwd, self.place))   # 順番待ちが無い
+        self.assertIsNone(wake.held(wakequeue.Spot(self.inbox, self.place), cwd))   # 順番待ちが無い
         wakequeue.enqueue(self.inbox, self.place, {"id": "a2", "line": "a2"})
-        self.assertEqual(wake.held(self.inbox, cwd, self.place), "窓を確かめられない")
-        self.assertEqual(wake.held(self.inbox, os.path.dirname(cwd) + os.sep + os.path.basename(cwd), self.place),
+        self.assertEqual(wake.held(wakequeue.Spot(self.inbox, self.place), cwd), "窓を確かめられない")
+        self.assertEqual(wake.held(wakequeue.Spot(self.inbox, self.place), os.path.dirname(cwd) + os.sep + os.path.basename(cwd)),
                          "窓を確かめられない")
-        self.assertIsNone(wake.held(self.inbox, scratch(), self.place))   # ほかの場所の行
-        self.assertIsNone(wake.held(self.inbox, cwd, self.place, Attrs.of({"ask": "a9"})))   # 取ったタスクをまだ結果報告していない（--take）
-        self.assertEqual(wake.held(self.inbox, cwd, self.place, Attrs.of({"ask": "a9"}), gone=True), "窓を確かめられない")   # 受けた会話がもう居ない
+        self.assertIsNone(wake.held(wakequeue.Spot(self.inbox, self.place), scratch()))   # ほかの場所の行
+        self.assertIsNone(wake.held(wakequeue.Spot(self.inbox, self.place), cwd, Attrs.of({"ask": "a9"})))   # 取ったタスクをまだ結果報告していない（--take）
+        self.assertEqual(wake.held(wakequeue.Spot(self.inbox, self.place), cwd, Attrs.of({"ask": "a9"}), gone=True), "窓を確かめられない")   # 受けた会話がもう居ない
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, "s2", os.getpid()), "t", 0)
-        self.assertIsNone(wake.held(self.inbox, cwd, self.place))   # 前の会話の行（/clear で会話が替わった）
+        self.assertIsNone(wake.held(wakequeue.Spot(self.inbox, self.place), cwd))   # 前の会話の行（/clear で会話が替わった）
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, "s1", os.getpid()), "t", 0)
         write_line(self.log, {"id": "a1", "kind": "handed", "place": cwd, "session": "s1"})
-        self.assertIsNone(wake.held(self.inbox, cwd, self.place))   # 渡した後
+        self.assertIsNone(wake.held(wakequeue.Spot(self.inbox, self.place), cwd))   # 渡した後
         write_line(self.log, {"id": "a2", "kind": "held", "place": cwd, "session": "s1", "detail": "x"})
         os.unlink(wakemark.mark_path(self.inbox, self.place))
-        self.assertIsNone(wake.held(self.inbox, cwd, self.place))   # 待ち受けが居ないのは stalled の方
+        self.assertIsNone(wake.held(wakequeue.Spot(self.inbox, self.place), cwd))   # 待ち受けが居ないのは stalled の方
 
     def test_the_tree_shows_why_a_queue_is_held_and_which_attr_is_missing(self):
         line = dept_line(queue=1, queue_dir="/q", facts={"stalled": False, "held": "窓を確かめられない"})

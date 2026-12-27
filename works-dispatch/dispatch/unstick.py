@@ -32,9 +32,9 @@ def stuck_facts(spot, dept):
     if not spot:
         return {"stalled": False, "wait_blocks": None, "held": None}
     a, gone = dept.get("attrs") or deptattrs.NONE, dept.get("talk_gone")
-    stalled = wake.stalled(spot.inbox, spot.place, a, gone=gone)
-    blocks = None if stalled else wake.wait_blocks(spot.inbox, spot.place, a)
-    held = None if stalled or blocks else wake.held(spot.inbox, dept["path"], spot.place, a, gone)
+    stalled = wake.stalled(spot, a, gone=gone)
+    blocks = None if stalled else wake.wait_blocks(spot, a)
+    held = None if stalled or blocks else wake.held(spot, dept["path"], a, gone)
     return {"stalled": stalled, "wait_blocks": blocks, "held": held}
 
 

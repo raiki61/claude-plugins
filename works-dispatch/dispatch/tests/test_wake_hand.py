@@ -337,9 +337,9 @@ class HookHand(HookBase):
                                               "waiting": "a0", "waiting-why": "11-07 まで測らない", "fresh": role.FRESH}, self.g)
         self.assertIsNone(self.checker()())   # 順番待ちが空なら待つ
         place = self.g.git_dir(self.place)
-        self.assertIsNone(wake.wait_blocks(self.inbox, place, Attrs.of(self.g.worktree_attrs(self.place))))
+        self.assertIsNone(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(self.g.worktree_attrs(self.place))))
         self.put("a1")
-        self.assertEqual(wake.wait_blocks(self.inbox, place, Attrs.of(self.g.worktree_attrs(self.place))), ("a0", "11-07 まで測らない"))
+        self.assertEqual(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(self.g.worktree_attrs(self.place))), ("a0", "11-07 まで測らない"))
         w = Window(self.place)
         verdict, text = self.checker(window=w)()
         self.assertEqual(verdict, "wake")
@@ -376,13 +376,13 @@ class HookHand(HookBase):
         self.put("a1")
         place = self.g.git_dir(self.place)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual(wake.wait_blocks(self.inbox, place, Attrs.of(attrs)), ("a0", "回答待ち"))
+        self.assertEqual(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs)), ("a0", "回答待ち"))
         wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getpid()), "t1", time.time())
-        self.assertIsNone(wake.wait_blocks(self.inbox, place, Attrs.of(attrs), posix=True))
+        self.assertIsNone(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs), posix=True))
         mark = wakemark.read_mark(self.inbox, place)
         del mark[wakemark.PARKS]
         pathlib.Path(wakemark.mark_path(self.inbox, place)).write_text(json.dumps(mark), encoding="utf-8")
-        self.assertEqual(wake.wait_blocks(self.inbox, place, Attrs.of(attrs), posix=True), ("a0", "回答待ち"))
+        self.assertEqual(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs), posix=True), ("a0", "回答待ち"))
 
     def test_a_persistent_department_follows_the_main_branch_before_the_next_ask_and_restarts_for_its_agents(self):
         # always の部署の作業場はタスクのたびに作り直さないので、渡す前にメインブランチの先頭へ進める。役の定義が替われば、

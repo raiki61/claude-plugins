@@ -28,33 +28,33 @@ from .lifecycle_cases import session
 
 class Decide(unittest.TestCase):
     def test_news_after_the_last_send_refreshes(self):
-        self.assertEqual(fresh.decide(session(), {"last_other": 300.0}, 200.0, True, False), "refresh")
+        self.assertEqual(fresh.decide(session(), {"last_other": 300.0}, fresh.Sent(200.0), fresh.Local(True, False)), "refresh")
 
     def test_no_news_since_the_later_of_send_and_start_keeps_the_session(self):
-        self.assertEqual(fresh.decide(session(started=400.0), {"last_other": 300.0}, 200.0, True, False), "no_news")
-        self.assertEqual(fresh.decide(session(), {"last_other": 150.0}, 200.0, True, False), "no_news")
-        self.assertEqual(fresh.decide(session(), {"last_other": None}, None, True, False), "no_news")
+        self.assertEqual(fresh.decide(session(started=400.0), {"last_other": 300.0}, fresh.Sent(200.0), fresh.Local(True, False)), "no_news")
+        self.assertEqual(fresh.decide(session(), {"last_other": 150.0}, fresh.Sent(200.0), fresh.Local(True, False)), "no_news")
+        self.assertEqual(fresh.decide(session(), {"last_other": None}, fresh.Sent(None), fresh.Local(True, False)), "no_news")
 
     def test_a_moved_head_is_news_even_without_newer_activity(self):
         # 作者の push（force-push で古い時刻の commit が来ても）。会話の無い PR の判断（quiet_since_sent）と同じ見方
         moved = {"last_other": 150.0, "head_sha": "b" * 40}
-        self.assertEqual(fresh.decide(session(), moved, 200.0, True, False, sent_head="a" * 40), "refresh")
-        self.assertEqual(fresh.decide(session(), moved, 200.0, True, False, sent_head="b" * 40), "no_news")
-        self.assertEqual(fresh.decide(session(), moved, 200.0, True, False), "no_news")   # 古い控え（head 無し）
-        self.assertEqual(fresh.decide(session("busy"), moved, 200.0, True, False, sent_head="a" * 40), "busy")
+        self.assertEqual(fresh.decide(session(), moved, fresh.Sent(200.0, "a" * 40), fresh.Local(True, False)), "refresh")
+        self.assertEqual(fresh.decide(session(), moved, fresh.Sent(200.0, "b" * 40), fresh.Local(True, False)), "no_news")
+        self.assertEqual(fresh.decide(session(), moved, fresh.Sent(200.0), fresh.Local(True, False)), "no_news")   # 古い控え（head 無し）
+        self.assertEqual(fresh.decide(session("busy"), moved, fresh.Sent(200.0, "a" * 40), fresh.Local(True, False)), "busy")
 
     def test_a_named_pr_is_refreshed_without_news_but_never_over_work(self):
         # --pr で名指した PR は、相手の新しい返事が無くても立て直す（タスク 2d6839）。作業中とローカルの作業は名指しでも守る
-        self.assertEqual(fresh.decide(session(), {}, 200.0, True, False, named=True), "refresh")
-        self.assertEqual(fresh.decide(session("busy"), {}, 200.0, True, False, named=True), "busy")
-        self.assertEqual(fresh.decide(session(), {}, 200.0, False, False, named=True), "dirty")
-        self.assertEqual(fresh.decide(session(), {}, 200.0, True, True, named=True), "unpushed")
+        self.assertEqual(fresh.decide(session(), {}, fresh.Sent(200.0), fresh.Local(True, False), named=True), "refresh")
+        self.assertEqual(fresh.decide(session("busy"), {}, fresh.Sent(200.0), fresh.Local(True, False), named=True), "busy")
+        self.assertEqual(fresh.decide(session(), {}, fresh.Sent(200.0), fresh.Local(False, False), named=True), "dirty")
+        self.assertEqual(fresh.decide(session(), {}, fresh.Sent(200.0), fresh.Local(True, True), named=True), "unpushed")
 
     def test_busy_or_local_work_is_never_refreshed(self):
         news = {"last_other": 999.0}
-        self.assertEqual(fresh.decide(session("busy"), news, None, True, False), "busy")
-        self.assertEqual(fresh.decide(session(), news, None, False, False), "dirty")
-        self.assertEqual(fresh.decide(session(), news, None, True, True), "unpushed")
+        self.assertEqual(fresh.decide(session("busy"), news, fresh.Sent(None), fresh.Local(True, False)), "busy")
+        self.assertEqual(fresh.decide(session(), news, fresh.Sent(None), fresh.Local(False, False)), "dirty")
+        self.assertEqual(fresh.decide(session(), news, fresh.Sent(None), fresh.Local(True, True)), "unpushed")
 
     def test_inside_follows_symlinks_like_clean(self):
         import os

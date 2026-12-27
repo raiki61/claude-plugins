@@ -19,6 +19,8 @@ own_unreviewed は、自分が作者でレビュアーの付いていない PR�
 （2026-10-16「いつも開くようにして、my-turn はいらない」）で、開くが /catchup だけを送り、2 ターン目の文は送らない。
 """
 
+import dataclasses
+
 
 def own_unreviewed(pr, activity):
     return pr.get("role") == "implementer" and not activity.get("reviewers")
@@ -44,22 +46,36 @@ def _head_moved(sent_head, activity):
     return bool(sent_head and now and sent_head != now)
 
 
-def decide(session, activity, sent_at, clean, unpushed, sent_head=None, named=False):
+@dataclasses.dataclass(frozen=True)
+class Sent:
+    """前に送った控え: 時刻 at と、その時の PR の head（どちらも、分からなければ None）。"""
+    at: float | None
+    head: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Local:
+    """PR の場所に残るローカルの作業: 作業ツリーがきれいか（clean）と、ローカルにしか無い commit か stash が在るか（unpushed）。"""
+    clean: bool
+    unpushed: bool
+
+
+def decide(session, activity, sent, local, named=False):
     """refresh・busy・dirty・unpushed・no_news のどれか。session は sessions ノードの 1 行、activity は {last_other, head_sha}。
-    sent_head は前に送った時の head。今の PR の head と違えば、時刻に依らず動きとする（quiet_since_sent と同じ見方）。
+    sent（Sent）の head が今の PR の head と違えば、時刻に依らず動きとする（quiet_since_sent と同じ見方）。
     named は --pr で名指した PR。手すきでローカルの作業も無ければ、動きを見ずに refresh（activity は読まない）。"""
     if session.get("status") != "idle":
         return "busy"
-    if not clean:
+    if not local.clean:
         return "dirty"
-    if unpushed:
+    if local.unpushed:
         return "unpushed"
     if named:
         return "refresh"
-    if _head_moved(sent_head, activity):
+    if _head_moved(sent.head, activity):
         return "refresh"
     last = activity.get("last_other")
-    since = max([t for t in (sent_at, session.get("started")) if isinstance(t, (int, float))], default=None)
+    since = max([t for t in (sent.at, session.get("started")) if isinstance(t, (int, float))], default=None)
     if last is None or (since is not None and last <= since):
         return "no_news"
     return "refresh"

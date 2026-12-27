@@ -128,7 +128,7 @@ def _tell(inbox, target, chosen, said, ports):
                 f"作業場の git ディレクトリ（git rev-parse --git-dir）の {wakenames.HANDOFF} に引継ぎ（完了したこと・次の手）を書いてから"
                 "ターンを終えると、新しい会話がそこから続ける")
     try:
-        deliver.log(inbox, wake.notice(to, None, wake.NOTE, None, text, ports.now()))
+        deliver.log(inbox, wake.notice(to, wake.NOTE, wake.Letter(None, None, text), ports.now()))
     except OSError as e:
         return f"注記: 止めた訳を {to} の会話に知らせられなかった（{e}）"
     return f"注記: 止めた訳を {to} の会話にログの知らせで渡した（持ち主はその会話の窓で見る）"

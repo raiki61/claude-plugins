@@ -10,7 +10,7 @@ import re
 import sys
 import typing
 
-from kit import filex, procx
+from kit import procx
 import config
 import deliver_target
 import ghx

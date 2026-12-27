@@ -86,7 +86,7 @@ class Rank(unittest.TestCase):
         got = accounts.rank(ACCTS, lim, 95, NOW)
         self.assertEqual(names(got), ["main", "p1", "p3", "p2"])
         self.assertEqual((by(got, "p2")["held"], by(got, "p2")["eligible"]), (True, True))
-        self.assertEqual(accounts.early(got, "p2", 93, 1, NOW)["to"], "main")   # 早めに移す先も同じ順の頭
+        self.assertEqual(accounts.early(got, "p2", accounts.Line(93, 1, NOW))["to"], "main")   # 早めに移す先も同じ順の頭
         # 目安を設定で上げれば後ろへ回さない
         self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW, early_percent=95))[0], "p2")
         # 達した枠が 1 時間以内に戻るなら後ろへ回さない（early も移さない）。切り替わりが最も早いので頭
@@ -295,7 +295,7 @@ class NoFiveHourWindow(unittest.TestCase):
     def test_moving_early_looks_at_the_week_alone(self):
         lim = self.lim()
         lim["p2"]["seven_day"] = {"used_percentage": 92, "resets_at": 1792119600}
-        got = accounts.early(accounts.rank(ACCTS, lim, 95, NOW), "p2", 90, 1, NOW)
+        got = accounts.early(accounts.rank(ACCTS, lim, 95, NOW), "p2", accounts.Line(90, 1, NOW))
         self.assertEqual(got["to"], "main")   # 目安に届かないアカウントのうち、週の切り替わりの早い main
         self.assertIn("週の枠 92%", got["why"])
         self.assertNotIn("5 時間", got["why"])
@@ -573,17 +573,17 @@ class Hours(unittest.TestCase):
     def test_early_moves_off_the_account_before_its_hours_end(self):
         accts = (Account("p1", "c1"), self.cheap)
         lim = {"p1": {"seven_day": {"used_percentage": 50}, "five_hour": {"used_percentage": 1}}}
-        self.assertIsNone(accounts.early(accounts.rank(accts, lim, 95, self.inside), "cheap", 90, 1, self.inside))
-        got = accounts.early(accounts.rank(accts, lim, 95, self.closing), "cheap", 90, 1, self.closing)
+        self.assertIsNone(accounts.early(accounts.rank(accts, lim, 95, self.inside), "cheap", accounts.Line(90, 1, self.inside)))
+        got = accounts.early(accounts.rank(accts, lim, 95, self.closing), "cheap", accounts.Line(90, 1, self.closing))
         self.assertEqual((got["to"], got["kind"]), ("p1", "hours"))
         self.assertIn("20 分", got["why"])   # 終わりまでの残りが訳に届く
         full = {"p1": {"seven_day": {"used_percentage": 99}, "five_hour": {"used_percentage": 1}}}
-        got = accounts.early(accounts.rank(accts, full, 95, self.closing), "cheap", 90, 1, self.closing)
+        got = accounts.early(accounts.rank(accts, full, 95, self.closing), "cheap", accounts.Line(90, 1, self.closing))
         self.assertEqual((got["to"], got["kind"]), (None, "hours_none"))
-        got = accounts.early(accounts.rank(accts, lim, 95, self.outside), "p1", 90, 1, self.outside, wish="cheap")
+        got = accounts.early(accounts.rank(accts, lim, 95, self.outside), "p1", accounts.Line(90, 1, self.outside), wish="cheap")
         self.assertEqual((got["to"], got["kind"]), (None, "bad"))   # 名指しの先が時間帯の外
         self.assertIn("cheap", got["why"])
-        got = accounts.early(accounts.rank(accts, lim, 95, self.closing), "cheap", 90, 1, self.closing, wish="p9")
+        got = accounts.early(accounts.rank(accts, lim, 95, self.closing), "cheap", accounts.Line(90, 1, self.closing), wish="p9")
         self.assertEqual((got["to"], got["kind"]), ("p1", "hours"))   # 名指しが使えなくても、終わる手前ならほかへ移す
 
 
@@ -601,35 +601,35 @@ class Prefer(unittest.TestCase):
 
     def test_a_usable_wish_goes_first_even_without_limits(self):
         self.assertEqual(names(self.rows()), ["p1", "cheap"])   # 名指しが無ければ、控えの無い cheap は後
-        got, note = accounts.prefer(self.rows(), "cheap", 0, "役 写しの後始末")
+        got, note = accounts.prefer(self.rows(), accounts.Wish("cheap", 0, "役 写しの後始末"))
         self.assertEqual((names(got), note), (["cheap", "p1"], None))
-        self.assertEqual(accounts.prefer(self.rows(), None, 0, None), (self.rows(), None))
+        self.assertEqual(accounts.prefer(self.rows(), accounts.Wish(None, 0, None)), (self.rows(), None))
 
     def test_an_unusable_wish_keeps_the_usage_order_and_says_why(self):
         for at, opened in ((Hours.outside, 0), (Hours.closing, 0), (Hours.inside, 1)):
             with self.subTest(at=at, opened=opened):
-                got, note = accounts.prefer(self.rows(at), "cheap", opened, "役 写しの後始末")
+                got, note = accounts.prefer(self.rows(at), accounts.Wish("cheap", opened, "役 写しの後始末"))
                 self.assertEqual(names(got), ["p1", "cheap"])   # 名指しを使わず、使用率の順のまま
                 self.assertIn("役 写しの後始末", note)   # 名指した所と名指したアカウントが注記に届く
                 self.assertIn("cheap", note)
                 reason = by(self.rows(at), "cheap")["reason"]
                 if reason:   # 時間帯で外れたときは、rank の訳がそのまま注記に届く
                     self.assertIn(reason, note)
-        got, note = accounts.prefer(self.rows(), "p9", 0, "受け持ち 写し")
+        got, note = accounts.prefer(self.rows(), accounts.Wish("p9", 0, "受け持ち 写し"))
         self.assertEqual(names(got), ["p1", "cheap"])
         self.assertIn("p9", note)
 
     def test_max_open_allows_that_many_open_conversations(self):
-        got, note = accounts.prefer(self.rows(), "cheap", 2, "役 写しの後始末", max_open=3)
+        got, note = accounts.prefer(self.rows(), accounts.Wish("cheap", 2, "役 写しの後始末", max_open=3))
         self.assertEqual((names(got)[0], note), ("cheap", None))
-        got, note = accounts.prefer(self.rows(), "cheap", 3, "役 写しの後始末", max_open=3)
+        got, note = accounts.prefer(self.rows(), accounts.Wish("cheap", 3, "役 写しの後始末", max_open=3))
         self.assertEqual(names(got)[0], "p1")
         self.assertIn("cheap", note)
         self.assertIn("3", note)   # 開いている数と上限が注記に届く
 
     def test_an_account_over_its_limit_is_not_used_even_when_named(self):
         lim = {"p1": {"seven_day": {"used_percentage": 99, "resets_at": Hours.inside + 86400}, "five_hour": {"used_percentage": 1}}}
-        got, note = accounts.prefer(accounts.rank(self.accts, lim, 95, Hours.inside), "p1", 0, "役 作業")
+        got, note = accounts.prefer(accounts.rank(self.accts, lim, 95, Hours.inside), accounts.Wish("p1", 0, "役 作業"))
         self.assertEqual(names(got)[0], "cheap")
         self.assertIn("p1", note)   # 外した枠と使用率が注記に届く
         self.assertIn("seven_day", note)
@@ -656,22 +656,22 @@ class Early(unittest.TestCase):
         return accounts.rank(ACCTS, lim, 95, self.now)
 
     def test_the_hot_account_moves_to_the_head_of_the_order_below_the_mark(self):
-        got = accounts.early(self.rows(), "p3", 90, 1, self.now)
+        got = accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now))
         self.assertEqual(got["to"], "main")   # p2 は上限、main（81%）と p1（85%）のうち使用率の順の頭
         self.assertIn("週の枠 98%", got["why"])
 
     def test_no_move_under_the_mark_or_when_the_hot_window_resets_soon_or_without_a_roomy_account(self):
-        self.assertIsNone(accounts.early(self.rows(), "p1", 90, 1, self.now))   # 目安に届かない
-        self.assertIsNone(accounts.early(self.rows(), "p9", 90, 1, self.now))   # 控えの無いアカウント
-        got = accounts.early(self.rows(), "p3", 90, 4, self.now)   # 週の枠は 3 時間 56 分で戻る
+        self.assertIsNone(accounts.early(self.rows(), "p1", accounts.Line(90, 1, self.now)))   # 目安に届かない
+        self.assertIsNone(accounts.early(self.rows(), "p9", accounts.Line(90, 1, self.now)))   # 控えの無いアカウント
+        got = accounts.early(self.rows(), "p3", accounts.Line(90, 4, self.now))   # 週の枠は 3 時間 56 分で戻る
         self.assertEqual((got["to"], got["kind"]), (None, "soon"))
-        got = accounts.early(self.rows(), "p3", 80, 1, self.now)   # main 81%・p1 85% も目安に達する
+        got = accounts.early(self.rows(), "p3", accounts.Line(80, 1, self.now))   # main 81%・p1 85% も目安に達する
         self.assertEqual((got["to"], got["kind"]), (None, "none"))
 
     def test_every_account_that_failed_to_start_is_avoided(self):
         # 起動できなかった先を 1 つだけ覚えると、2 つの先を交互に選び直す。覚えた先は全部避ける
-        self.assertEqual(accounts.early(self.rows(), "p3", 90, 1, self.now, avoid="main")["to"], "p1")
-        got = accounts.early(self.rows(), "p3", 90, 1, self.now, avoid=accounts.kept_with("main", "p1"))
+        self.assertEqual(accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now), avoid="main")["to"], "p1")
+        got = accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now), avoid=accounts.kept_with("main", "p1"))
         self.assertIsNone(got["to"])
         self.assertEqual(accounts.kept_with("p1", "main"), "main,p1")
         self.assertEqual(accounts.kept_with(None, "p1"), "p1")
@@ -679,15 +679,15 @@ class Early(unittest.TestCase):
         self.assertIsNone(accounts.kept_without("p1", "p1"))   # 残りが無ければ属性を消す
 
     def test_a_named_reservation_on_a_remembered_account_says_how_to_try_again(self):
-        got = accounts.early(self.rows(), "p3", 90, 1, self.now, wish="p1", avoid="p1")
+        got = accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now), wish="p1", avoid="p1")
         self.assertEqual((got["to"], got["kind"]), (None, "bad"))
         self.assertIn("--move で名指し直す", got["why"])
 
     def test_the_named_account_is_taken_unless_it_is_over_its_limit(self):
-        self.assertEqual(accounts.early(self.rows(), "p3", 90, 1, self.now, wish="p1")["to"], "p1")
-        self.assertEqual(accounts.early(self.rows(), "main", 90, 1, self.now, wish="p1")["to"], "p1")   # 目安を待たない
-        self.assertIsNone(accounts.early(self.rows(), "p3", 90, 1, self.now, wish="p2")["to"])   # 上限に達した
-        self.assertIsNone(accounts.early(self.rows(), "p3", 90, 1, self.now, wish="p9")["to"])
+        self.assertEqual(accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now), wish="p1")["to"], "p1")
+        self.assertEqual(accounts.early(self.rows(), "main", accounts.Line(90, 1, self.now), wish="p1")["to"], "p1")   # 目安を待たない
+        self.assertIsNone(accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now), wish="p2")["to"])   # 上限に達した
+        self.assertIsNone(accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now), wish="p9")["to"])
 
 
 class TurnEnd(unittest.TestCase):
@@ -702,7 +702,7 @@ class TurnEnd(unittest.TestCase):
         return accounts.rank(ACCTS, lim, 97, NOW, early_percent=95)
 
     def early(self, rows, light=True, **kw):
-        return accounts.early(rows, "p2", 95, 1, NOW, limit_percent=97, light=light, **kw)
+        return accounts.early(rows, "p2", accounts.Line(95, 1, NOW, limit_percent=97, light=light), **kw)
 
     def test_each_arm_moves_or_waits_by_the_line_the_reset_and_the_cost_of_the_moment(self):
         table = {  # 場合: (p2 の週の枠, 移す費用の安い時か, 移る先, 種類)
@@ -726,7 +726,7 @@ class TurnEnd(unittest.TestCase):
                 got = self.early(rows, False)
                 self.assertEqual(got["to"], head)
                 self.assertEqual(got["kind"], "limit" if head else "none")
-                self.assertEqual(accounts.spare(rows, "p2", roomy=(95, 1, NOW)), head)
+                self.assertEqual(accounts.spare(rows, "p2", roomy=accounts.Line(95, 1, NOW)), head)
         self.assertEqual(by(self.rows(window(10, NOW + hours(100))), "p1")["held"], True)   # 立てる時も p1 は後ろ
 
     def test_a_reservation_without_a_name_takes_the_head_of_the_order_at_the_turn_end(self):
@@ -761,16 +761,16 @@ class NamedOnly(unittest.TestCase):
         only = accounts.rank(self.accts[:1] + (self.nim,), {"p1": {"seven_day": window(99, NOW + 86400), "five_hour": window(1, NOW + 3600)}},
                              95, NOW)
         self.assertFalse(any(r["eligible"] for r in only))
-        self.assertIsNone(accounts.early(only, "p1", 90, 1, NOW)["to"])
+        self.assertIsNone(accounts.early(only, "p1", accounts.Line(90, 1, NOW))["to"])
         self.assertEqual(accounts.next_look(only, NOW, 600), NOW + 86400)   # nim を待たず、p1 の週の枠の切り替わりまで待つ
 
     def test_naming_it_from_the_company_shape_or_move_uses_it(self):
-        got, note = accounts.prefer(self.rows(), "nim", 0, "役 下書き")
+        got, note = accounts.prefer(self.rows(), accounts.Wish("nim", 0, "役 下書き"))
         self.assertEqual((names(got)[0], got[0]["eligible"], note), ("nim", True, None))
         self.assertEqual(names(accounts.named(self.rows(), "nim"))[0], "nim")
         self.assertTrue(accounts.named(self.rows(), "nim")[0]["eligible"])
         self.assertEqual(accounts.named(self.rows(), "cheap")[0], by(self.rows(), "cheap"))   # ふつうのアカウントの行は替えない
-        self.assertEqual(accounts.early(self.rows(), "p1", 90, 1, NOW, wish="nim")["to"], "nim")
+        self.assertEqual(accounts.early(self.rows(), "p1", accounts.Line(90, 1, NOW), wish="nim")["to"], "nim")
 
     def test_named_but_closed_or_busy_it_is_still_not_used(self):
         shut = Account("nim", "claude-nim", limits=False, named_only=True, hours=config.parse_hours("08:00-09:00 UTC"))
@@ -778,22 +778,22 @@ class NamedOnly(unittest.TestCase):
         self.assertFalse(by(rows, "nim")["named_ok"])
         self.assertTrue(by(rows, "nim")["shut"])
         self.assertIn("08:00-09:00 UTC", by(rows, "nim")["reason"])   # 時間帯が訳に届く
-        got, note = accounts.prefer(rows, "nim", 0, "役 下書き")
+        got, note = accounts.prefer(rows, accounts.Wish("nim", 0, "役 下書き"))
         self.assertNotEqual(names(got)[0], "nim")
         self.assertIn("08:00-09:00 UTC", note)
-        got, note = accounts.prefer(self.rows(), "nim", 1, "役 下書き")
+        got, note = accounts.prefer(self.rows(), accounts.Wish("nim", 1, "役 下書き"))
         self.assertEqual(names(got)[0], "p1")
         self.assertIn("nim", note)
         # strict（名指しのときだけ使うアカウントの名指し）なら、ほかのアカウントへ回さず空の並び
-        got, note = accounts.prefer(self.rows(), "nim", 1, "役 下書き", strict=True)
+        got, note = accounts.prefer(self.rows(), accounts.Wish("nim", 1, "役 下書き", strict=True))
         self.assertEqual(got, [])
         self.assertIn("nim", note)
-        got, note = accounts.prefer(rows, "nim", 0, "役 下書き", strict=True)
+        got, note = accounts.prefer(rows, accounts.Wish("nim", 0, "役 下書き", strict=True))
         self.assertEqual(got, [])
         self.assertIn("08:00-09:00 UTC", note)
-        got, note = accounts.prefer(self.rows(), "nim", 1, "役 下書き", max_open=2, strict=True)
+        got, note = accounts.prefer(self.rows(), accounts.Wish("nim", 1, "役 下書き", max_open=2, strict=True))
         self.assertEqual((names(got)[0], note), ("nim", None))
-        self.assertIsNone(accounts.early(rows, "p1", 90, 1, NOW, wish="nim")["to"])
+        self.assertIsNone(accounts.early(rows, "p1", accounts.Line(90, 1, NOW), wish="nim")["to"])
 
     def test_output_matches_schema(self):
         self.assertEqual(schemacheck.check({"schema": 1, "accounts": self.rows(), "notes": []}, schemacheck.schema("accounts")), [])

@@ -24,7 +24,6 @@ import os
 
 from kit import timex
 import deptattrs
-import wakenames
 from nodes import role
 from ports import chat, chat_talk
 

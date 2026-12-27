@@ -16,7 +16,7 @@ from deptattrs import Attrs
 from . import schemacheck
 import boardhttp
 import boardsettle
-from nodes import deliver
+from nodes import deliver, wake
 from taskcore import ledger
 from taskcore.questions import SETTLED
 from .board_cases import A, B, D1, D2, rid, ask, delivered, copied, CHOOSE, CONFIRM
@@ -246,7 +246,7 @@ class Tell(unittest.TestCase):
 
     def test_a_listener_hands_it_over(self):
         with mock.patch.object(self.posts.wakemark, "listening", lambda inbox, to: {"names": [to]}):
-            got = self.posts.tell("co/窓口", self.inbox, self.posts.Letter("aid", "/p", "1 行"), self.posts.Caller(self.ports, "/x"), [])
+            got = self.posts.tell("co/窓口", self.inbox, wake.Letter("aid", "/p", "1 行"), self.posts.Caller(self.ports, "/x"), [])
         self.assertEqual(got[0], "noticed")
         self.assertEqual([(r["to"], r["kind"], r["text"]) for r in self.notices()], [("co/窓口", "note", "1 行")])
 
@@ -254,7 +254,7 @@ class Tell(unittest.TestCase):
         def gone(*_):
             raise self.posts.term.Error(["herdr"], "herdr が無い")
         with mock.patch.object(self.posts.wakemark, "listening", lambda inbox, to: None), mock.patch.object(self.posts.roster, "survey", gone):
-            status, detail = self.posts.tell("co/窓口", self.inbox, self.posts.Letter("aid", "/p", "1 行"), self.posts.Caller(self.ports, "/x"), [])
+            status, detail = self.posts.tell("co/窓口", self.inbox, wake.Letter("aid", "/p", "1 行"), self.posts.Caller(self.ports, "/x"), [])
         self.assertEqual(status, "posted")
         self.assertIn("待ち受けが張られたら届く", detail)
         self.assertEqual([r["to"] for r in self.notices()], ["co/窓口"])

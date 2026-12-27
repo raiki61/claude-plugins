@@ -87,7 +87,7 @@ class Handover(unittest.TestCase):
         return run_main(["--config", self.cfg, *argv], self.ports)
 
     def say(self, to, ask_id, kind="ask"):
-        deliver.log(self.inbox, wake.notice(f"{self.company}/{to}", ask_id, kind, f"/f/{ask_id}", None, 1.0))
+        deliver.log(self.inbox, wake.notice(f"{self.company}/{to}", kind, wake.Letter(ask_id, f"/f/{ask_id}", None), 1.0))
 
     def read_to_end(self, place):
         """その場所の待ち受けがログを終わりまで読んだ形。"""

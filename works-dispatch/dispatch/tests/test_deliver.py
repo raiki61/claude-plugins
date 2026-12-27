@@ -652,7 +652,7 @@ class AskerRoute(unittest.TestCase):
                 mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
                 mock.patch.object(convos, "start_reading"):
             self.ports.now = lambda: 100.0
-            said = posts.post_to_asker(route, posts.Letter("a1", "/x.md", "結果報告です"), "P1", convos.Talks((), self.ports, {}), [])
+            said = posts.post_to_asker(route, wake.Letter("a1", "/x.md", "結果報告です"), "P1", convos.Talks((), self.ports, {}), [])
         self.assertEqual(said, "待ち受けが渡す")
         restart.assert_not_called()
         revive.assert_not_called()

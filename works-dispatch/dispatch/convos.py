@@ -11,7 +11,6 @@ import re
 from typing import Any
 
 import deptattrs
-import endings
 import gitx
 from kit import filex, timex
 import roster
@@ -414,5 +413,5 @@ def nudge_notice(dept, to, dest_inbox, ports, fell=True):
         return [f"部署の名前（company.name）が無いので、タスク番号 {held} の結果報告を促す 1 行をログに置けない（戻った会話で続きを頼む）"]
     notes = []
     start_reading(wakequeue.Spot(dest_inbox, ports.git.git_dir(dept["path"])), notes)
-    deliver.log(dest_inbox, wake.notice(to, held, wake.SAY, None, nudge_line(held, dept["attrs"].boss, ports.now(), fell), ports.now()))
+    deliver.log(dest_inbox, wake.notice(to, wake.SAY, wake.Letter(held, None, nudge_line(held, dept["attrs"].boss, ports.now(), fell)), ports.now()))
     return notes + [f"タスク番号 {held} の結果報告を促す 1 行をログに置いた（戻った会話の始まりの待ち受けが渡す）"]

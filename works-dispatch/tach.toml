@@ -332,7 +332,7 @@ depends_on = ["kit", "ports", "wakenames", "wakestate"]
 
 [[modules]]
 path = "nodes.wake"
-depends_on = ["deptattrs", "kit", "wakemark", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["deptattrs", "kit", "wakemark", "wakenames", "wakestate"]
 
 [[modules]]
 path = "rentx"
@@ -400,7 +400,7 @@ depends_on = ["config", "deptattrs", "ghx", "gitx", "jsonio", "kit", "ports"]
 
 [[modules]]
 path = "nodes.refresh"
-depends_on = ["deptattrs", "kit", "nodes.role", "ports", "wakenames"]
+depends_on = ["deptattrs", "kit", "nodes.role", "ports"]
 
 [[modules]]
 path = "nodes.sessions"
@@ -498,7 +498,8 @@ depends_on = ["boardview", "mdview", "nodes.deliver", "notify", "taskcore"]
 
 [[modules]]
 path = "boardsettle"
-depends_on = ["boardview", "config", "convos", "kit", "gitx", "inboxio", "nodes.deliver", "ports", "posts", "taskcore", "todo", "wakenames"]
+depends_on = ["boardview", "config", "convos", "gitx", "inboxio", "kit", "nodes.deliver", "nodes.wake", "ports", "posts", "taskcore",
+    "todo", "wakenames"]
 
 [[modules]]
 path = "board"
@@ -617,8 +618,8 @@ depends_on = ["config", "deptattrs", "kit", "gitx", "nodes.batch", "nodes.delive
 
 [[modules]]
 path = "convos"
-depends_on = ["deliver_target", "deptattrs", "endings", "gitx", "kit", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.sync", "nodes.tree",
-    "nodes.wake", "ports", "rolelaunch", "roster", "wakemark", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["deliver_target", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.sync",
+    "nodes.tree", "nodes.wake", "ports", "rolelaunch", "roster", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 # 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
@@ -698,8 +699,7 @@ depends_on = ["config", "convos", "deptattrs", "kit", "gitx", "movestop", "movet
 
 [[modules]]
 path = "nudges"
-depends_on = ["convos", "deliver_target", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster", "unstick",
-    "wakemark", "wakequeue"]
+depends_on = ["convos", "deliver_target", "nodes.deliver", "nodes.wake", "ports", "posts", "roster", "unstick", "wakemark", "wakequeue"]
 
 # 台本が --ask を打つ口（starts・calls・repocmds が読む）
 [[modules]]
@@ -722,8 +722,8 @@ depends_on = ["convos", "deliver_target", "gitx", "nodes.deliver", "nodes.wake",
 
 [[modules]]
 path = "says"
-depends_on = ["convos", "deliver_target", "gitx", "inboxio", "installed", "kit", "nodes.deliver", "nodes.tools", "nodes.tree", "nodes.wake", "orders",
-    "ports", "posts", "queues", "roleload", "roster", "unstick", "wakemark", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["convos", "deliver_target", "gitx", "inboxio", "installed", "kit", "nodes.deliver", "nodes.tools", "nodes.tree",
+    "nodes.wake", "orders", "ports", "posts", "queues", "roleload", "roster", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "wake_hook"
@@ -783,8 +783,8 @@ depends_on = ["askboss", "autoask", "cleankeep", "config", "deliver_legacy", "de
 
 [[modules]]
 path = "cleans"
-depends_on = ["cleankeep", "config", "deptattrs", "endings", "ghx", "gitx", "kit", "landtidy", "nodes.agentplaces", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
-    "retirelost", "retiresafe", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["cleankeep", "config", "deptattrs", "endings", "ghx", "gitx", "kit", "landtidy", "nodes.agentplaces", "nodes.clean",
+    "nodes.deliver", "nodes.provision", "nodes.tools", "ports", "retirelost", "retiresafe", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "deliver_reach"
@@ -800,7 +800,7 @@ depends_on = ["askboss", "config", "deliver_close", "deliver_find", "deliver_fro
 [[modules]]
 path = "landbatch"
 depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land", "nodes.landcheck",
-    "nodes.landqueue", "nodes.landrebase", "nodes.provision"]
+    "nodes.landqueue", "nodes.landrebase"]
 
 # 段 14
 # 部署の行と残す訳は、段 13 の cleans（--clean）と同じ物を使う

@@ -58,11 +58,11 @@ class Reach:
         if self.way == _OUTSIDE:
             return deliver_close.OUTSIDE, self.how
         if self.way == _ROUTED:
-            return "sent", posts.post_to_asker(self.route, posts.Letter(ask_id, path, line), self.pane,
+            return "sent", posts.post_to_asker(self.route, wake.Letter(ask_id, path, line), self.pane,
                                                convos.Talks(self.accounts, ports, self.sessions), notes)
         if self.way == _LOST:
             return "failed", self.how
-        deliver.log(self.inbox, wake.notice(self.to, ask_id, "deliver", path, line, ports.now()))
+        deliver.log(self.inbox, wake.notice(self.to, "deliver", wake.Letter(ask_id, path, line), ports.now()))
         if self.way == _HEARD:
             return "sent", self.how
         return deliver_close.POSTED, f"{self.how}。{self.to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"

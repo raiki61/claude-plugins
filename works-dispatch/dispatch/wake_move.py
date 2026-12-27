@@ -61,8 +61,8 @@ def judge(got, attrs: deptattrs.Attrs, light_now, env=os.environ, now=time.time)
     rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
                          margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
                          early_reset_hours=cfg.early_reset_hours)
-    got_ = accounts.early(rows, attrs.account, cfg.early_percent, cfg.early_reset_hours, at, attrs.move_to,
-                          attrs.move_kept, cfg.limit_percent, light_now)
+    got_ = accounts.early(rows, attrs.account, accounts.Line(cfg.early_percent, cfg.early_reset_hours, at, cfg.limit_percent, light_now),
+                          attrs.move_to, attrs.move_kept)
     _note(got, attrs, got_, at)
     return got_
 

@@ -23,14 +23,6 @@ from ports import term
 
 
 @dataclasses.dataclass(frozen=True)
-class Letter:
-    """ログの知らせで会話に渡す 1 通。id は知らせの番号（結果報告ならタスク番号）、path は本文のファイル、line は会話に渡す 1 行。"""
-    id: str
-    path: str
-    line: str
-
-
-@dataclasses.dataclass(frozen=True)
 class Caller:
     """コマンドを打った場所。会社と部署を見渡して宛先を引く（roster.survey・find_place）のに要る物で、外への口 ports・打った作業
     フォルダ cwd・dispatch の設定のファイル config（None なら既定）。"""
@@ -46,6 +38,15 @@ class Route:
     dept: dict
     to: str
     spot: wakequeue.Spot
+
+
+def find(seen, to, caller):
+    """見渡した会社と部署 seen（roster.survey の答え）から、打った場所 caller で宛てた to の (会社, 場所の 1 行)。引き方は roster.find_place。
+    当たらなければ deliver_target.DeliverError。"""
+    ports = caller.ports
+    common = ports.git.common_dir(caller.cwd)
+    book = deliver_target.Book(seen.companies, gitx.root_of(common) if common else None, orders.current_role(seen.settings, ports.git))
+    return roster.find_place(book, to, seen.cfg, ports)
 
 
 def handoff(dept, heard, pane, spot, talks):
@@ -110,7 +111,7 @@ def post_to_asker(route, letter, pane, talks, notes):
     窓には打たない。タスク番号 7714db）。ログの detail に書く言葉を返す。"""
     dept, spot, ports = route.dept, route.spot, talks.ports
     convos.start_reading(spot, notes)
-    deliver.log(spot.inbox, wake.notice(route.to, letter.id, "deliver", letter.path, letter.line, ports.now()))
+    deliver.log(spot.inbox, wake.notice(route.to, "deliver", letter, ports.now()))
     heard = wakemark.listening(spot.inbox, route.to)   # 依頼元の名前（company.boss）と違う宛先の待ち受けが居れば、起動し直さない
     if not (heard or dept.get("head_office")):
         pane = convos.live_window(dept, ports)   # 依頼元の窓（boss_window）は印だけで選ぶので、落ちた会話を見分け直す
@@ -122,19 +123,17 @@ def tell(to, inbox, letter, caller, notes):
     打たない）。宛先の会話を引けなければ、知らせをログに置くだけにする（その宛先の待ち受けが張られたら届く。--deliver の依頼元の会話が
     終わったときと同じ）。(ログの status〔noticed か posted〕, detail)。--settle --answer が、持ち主の答えを結果報告の受け手へ届けるのに使う。"""
     ports = caller.ports
-    notice = wake.notice(to, letter.id, wake.NOTE, letter.path, letter.line, ports.now())
+    notice = wake.notice(to, wake.NOTE, letter, ports.now())
     if wakemark.listening(inbox, to):
         deliver.log(inbox, notice)
         return "noticed", "待ち受けが渡す"
     try:
-        cfg, accounts_, sessions_, _, companies, settings, more = roster.survey(caller.config, ports)
-        common = ports.git.common_dir(caller.cwd)
-        company, dept = roster.find_place(deliver_target.Book(companies, gitx.root_of(common) if common else None,
-                                                              orders.current_role(settings, ports.git)), to, cfg, ports)
+        seen = roster.survey(caller.config, ports)
+        company, dept = find(seen, to, caller)
     except (term.Error, deliver_target.DeliverError) as e:
         deliver.log(inbox, notice)
         return "posted", f"宛先の会話を引けない（{e}）。知らせをログに置いた（{to} の待ち受けが張られたら届く）"
-    notes += more
+    notes += seen.notes
     place_dir = ports.git.git_dir(dept["path"])
     if not place_dir:
         deliver.log(inbox, notice)
@@ -143,7 +142,7 @@ def tell(to, inbox, letter, caller, notes):
     convos.start_reading(spot, notes)
     deliver.log(inbox, notice)
     pane = convos.live_window(dept, ports)
-    return "noticed", handoff(dept, None, pane, spot, convos.Talks(accounts_, ports, sessions_, company["root"]))
+    return "noticed", handoff(dept, None, pane, spot, convos.Talks(seen.accounts, ports, seen.sessions, company["root"]))
 
 
 def how_handed(heard, dept, pane, spot):

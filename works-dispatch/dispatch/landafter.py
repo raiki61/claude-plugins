@@ -182,7 +182,7 @@ def tell_desk(source, info, main, followed, g):
             # ほかの会社の窓口: その窓口の居る会社の受信箱のログに置く（待ち受けはその会社のログを読む）
             inbox = next((deliver.inbox_of(g.common_dir(p)) for p in _company_roots() if tree.company_name(p, tree.read_info(p, None, g)) == far),
                          inbox)
-        deliver.log(inbox, wake.notice(to, None, wake.NOTE, None, text, time.time()))
+        deliver.log(inbox, wake.notice(to, wake.NOTE, wake.Letter(None, None, text), time.time()))
         provision.mark(source, source, {"behind": seen}, g)
     except (gitx.GitError, OSError) as e:
         return f"注記: 代表の clone の {main} を進められなかった（{why}）。窓口に知らせられなかった（{e}）"

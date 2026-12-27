@@ -41,7 +41,7 @@ def stalled(attrs: deptattrs.Attrs, settings_dir, company_of=None, now=time.time
     if not company:
         return False
     at = now()   # 知らせの番号は新しく取る（タスク番号で書くと、--todo がそのタスクに足しが来たと数える。ledger.subject）
-    deliver.log(inbox, wake.notice(wakenames.address(company, boss), deliver.new_id(at), wake.NOTE, None, deliver.stall_line(attrs, roster.RUN), at))
+    deliver.log(inbox, wake.notice(wakenames.address(company, boss), wake.NOTE, wake.Letter(deliver.new_id(at), None, deliver.stall_line(attrs, roster.RUN)), at))
     return True
 
 

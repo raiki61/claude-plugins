@@ -121,8 +121,8 @@ def _restart_ranked(a, ports, survey, target):
                            accounts.count_running(survey.sessions), margin_minutes=cfg.hours_margin_minutes,
                            early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
     # 使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（上限で移す --if-limited はターンの途中で切られ、そのターンの作業が消える）
-    early = accounts.early(ranked, old, cfg.early_percent, cfg.early_reset_hours, now, attrs.move_to, attrs.move_kept,
-                           cfg.limit_percent, light=not getattr(a, "mid_task", False))
+    early = accounts.early(ranked, old, accounts.Line(cfg.early_percent, cfg.early_reset_hours, now, cfg.limit_percent, not getattr(a, "mid_task", False)),
+                           attrs.move_to, attrs.move_kept)
     if early and early["to"] is None and not a.dry_run:
         # 移さなかった訳をログに残す（同じ訳は 1 度だけ）。待ち受けが同じ訳で何度も打たないよう、名指しの印は外す
         seen = f"{old}/{early['kind']}"

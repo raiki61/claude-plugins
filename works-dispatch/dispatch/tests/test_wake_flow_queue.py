@@ -696,7 +696,7 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(rc, 0, out)
         (sent,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note" and isinstance(r.get("to"), dict)]
         deliver.log(self.inbox, {"id": "n-other", "kind": "note", "ask": "other", "status": "noticed", "to": {"wake": "co/x"}})
-        deliver.log(self.inbox, wake.notice("co/x", "n-other", wake.NOTE, None, "ほかのタスクへの足し", 1))
+        deliver.log(self.inbox, wake.notice("co/x", wake.NOTE, wake.Letter("n-other", None, "ほかのタスクへの足し"), 1))
         for dry in (["--dry-run"], []):
             rc, out = self.main(self.place, "--deliver", summary, *dry)
             self.assertEqual(rc, 2, out)

@@ -21,7 +21,7 @@ import inboxio
 import posts
 import todo
 import wakenames
-from nodes import deliver
+from nodes import deliver, wake
 from ports import chat
 from taskcore import ledger, remind
 from taskcore import goal as G
@@ -272,7 +272,7 @@ def _send_answer(desk, q, to):
     line = ANSWER_LINE.format(sender=getattr(a, "from_name", None) or "--settle を打った会話", ask=q["ask"], deliver=q["deliver"], n=q["n"],
                               question=" ".join((q.get("text") or "（問いの字を読めなかった）").split()), id=aid, body=shown)
     notes = []
-    status, detail = posts.tell(to, inbox, posts.Letter(aid, path, line), posts.Caller(desk.ports, desk.cwd, a.config), notes)
+    status, detail = posts.tell(to, inbox, wake.Letter(aid, path, line), posts.Caller(desk.ports, desk.cwd, a.config), notes)
     for x in notes:
         print(x)
     print(f"答え {aid} → {to}  {status}（{detail}）")

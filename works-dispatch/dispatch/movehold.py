@@ -171,7 +171,7 @@ def go_on(w, talks, mine):
         to = wakenames.address(company["name"], attrs.name)
         if not any(r.get("kind") == wake.SAY and r.get("id") == w.token and r.get("to") == to for r in deliver.records(inbox)):
             convos.start_reading(wakequeue.Spot(inbox, place), w.notes)
-            deliver.log(inbox, wake.notice(to, w.token, wake.SAY, None, GO_ON.format(account=mine["name"]), ports.now()))
+            deliver.log(inbox, wake.notice(to, wake.SAY, wake.Letter(w.token, None, GO_ON.format(account=mine["name"])), ports.now()))
         status, said = _hand_go_on(dept, talks, pane, wakequeue.Spot(inbox, place), to)
     else:
         status, said = "failed", "部署の名前（company.name）か作業場の git の場所が無いので、続きの知らせの宛先を作れない"

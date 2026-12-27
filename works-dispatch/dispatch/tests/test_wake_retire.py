@@ -317,7 +317,7 @@ class HookRetire(HookBase):
 
         def queue_an_ask():   # ログの知らせで、次の check が版を見直す
             self.put("a1")
-            deliver.log(self.inbox, wake.notice("co/調べ", "a1", wake.QUEUED, "/a1.md", "a1", 1))
+            deliver.log(self.inbox, wake.notice("co/調べ", wake.QUEUED, wake.Letter("a1", "/a1.md", "a1"), 1))
         newer = mock.Mock(side_effect=itertools.chain([None], itertools.repeat(there)))   # 起動の直後の確かめではまだ今の版。その後に版が上がる
         jump = mock.Mock(return_value=2)
         with self.after_the_first_look(queue_an_ask):
@@ -467,7 +467,7 @@ class HookProcess(unittest.TestCase):
             time.sleep(0.1)
         self.assertIsNotNone(wakemark.read_mark(self.inbox, place), "待ち受けの印が出ない")
         time.sleep(wake.GRACE + 0.5)   # 読み始めの所（ログの終わり）を決めた後に書く
-        deliver.log(self.inbox, wake.notice("co/調べ", "d1", "deliver", "/d1.md", "結果報告です（タスク番号 d1）", 1))
+        deliver.log(self.inbox, wake.notice("co/調べ", "deliver", wake.Letter("d1", "/d1.md", "結果報告です（タスク番号 d1）"), 1))
         try:
             rc = proc.wait(30)
         finally:

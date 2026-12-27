@@ -161,7 +161,7 @@ class Steps:
         for q in wakequeue.queued(inbox, self.prev.place) if self.prev.place else []:
             item = {k: v for k, v in q.items() if k != "path"}
             if item["id"] not in logged:
-                deliver.log(inbox, {**wake.notice(heir.address, item["id"], wake.QUEUED, item.get("file"), None, self.ports.now()), ho.KIND: hid})
+                deliver.log(inbox, {**wake.notice(heir.address, wake.QUEUED, wake.Letter(item["id"], item.get("file"), None), self.ports.now()), ho.KIND: hid})
             wakequeue.move(q, inbox, heir.place, {**item, "to": heir.address, "marks": {**(item.get("marks") or {}), "fresh": fresh}})
             out.append(f"- 順番待ちの {item['id']} を移した")
         return out

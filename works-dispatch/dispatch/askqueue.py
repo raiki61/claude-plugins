@@ -93,7 +93,7 @@ def queue_ask(ask, dest, talks, notes, dry_run):
     if stop is not None:
         return stop
     convos.start_reading(dest.spot, q.notes)
-    deliver.log(dest.spot.inbox, wake.notice(dest.to, ask.id, wake.QUEUED, path, None, talks.ports.now()))
+    deliver.log(dest.spot.inbox, wake.notice(dest.to, wake.QUEUED, wake.Letter(ask.id, path, None), talks.ports.now()))
     q.record(path, q.wake_dept())
     return 0, ask.id
 

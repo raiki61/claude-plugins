@@ -34,7 +34,6 @@ from kit import filex
 import deptattrs
 import wakemark
 import wakenames
-import wakequeue
 import wakestate
 
 POLL = 1.0          # ログを見る間（秒）
@@ -54,7 +53,7 @@ def pending(attrs: deptattrs.Attrs):
     return held if held and attrs.delivered != held else None
 
 
-def stalled(inbox, place, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt", gone=False):
+def stalled(spot, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt", gone=False):
     """順番待ちが渡されずに止まっているか: 順番待ちが在り、部署は今のタスクを結果報告済み（かタスクが無い）なのに、渡す待ち受けが動いて
     いない。待ち受けはターンの終わりに張られるので、会話がターンを終えて止まったまま待ち受けが居なければ、次のターンが来るまで誰も渡さない
     （2026-10-17 に my_notes のノートの手入れで約 70 分止まった）。gone（属性の会話がもう居ない。tree.talk_gone）なら、今のタスクを
@@ -62,23 +61,23 @@ def stalled(inbox, place, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt
     held = attrs.ask
     if held and attrs.delivered != held and not gone:
         return False   # 今のタスクのターンの終わりに待ち受けが張られる
-    return bool(wakequeue.queued(inbox, place)) and not wakemark.watching(inbox, place, now, posix)
+    return bool(spot.queued()) and not wakemark.watching(spot.inbox, spot.place, now, posix)
 
 
-def wait_blocks(inbox, place, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt"):
+def wait_blocks(spot, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt"):
     """部署が回答待ち（--wait。属性 company.waiting が今のタスク）のタスクを結果報告せずに持ち、順番待ちが在り、それを保留にして渡す待ち受け
     （印に PARKS の在る今の版の待ち受け。wake_handoff.park_waiting）が動いていなければ、その (タスク番号, 訳)。ほかは None。
     今の版の待ち受けが動いていれば、順番待ちの知らせを見て保留にして渡すので、止まっていない（--ask が積んだ直後に --nudge と同じ
     手で会話を起動し直さない）。待ち受けが居ないか、前の版の待ち受けなら、回答待ちの間は誰も渡さない。"""
     ask = pending(attrs)
-    if not ask or attrs.waiting != ask or not wakequeue.queued(inbox, place):
+    if not ask or attrs.waiting != ask or not spot.queued():
         return None
-    if wakemark.watching(inbox, place, now, posix) and (wakemark.read_mark(inbox, place) or {}).get(wakemark.PARKS):
+    if wakemark.watching(spot.inbox, spot.place, now, posix) and (wakemark.read_mark(spot.inbox, spot.place) or {}).get(wakemark.PARKS):
         return None
     return ask, attrs.waiting_why or "回答待ち"
 
 
-def held(inbox, cwd, place, attrs: deptattrs.Attrs = deptattrs.NONE, gone=False):
+def held(spot, cwd, attrs: deptattrs.Attrs = deptattrs.NONE, gone=False):
     """順番待ちが在り、部署は今のタスクを結果報告済み（かタスクが無い）で、その場所の待ち受けが動いているのに渡さずに待っている（ログの
     その場所の、今の待ち受けの会話の行のうち最後の渡した handed か渡さずに待つ held の行が held）なら、その訳。ほかは None。
     待ち受けは渡せない訳が替わるまでログに書き直さないので、行が古くても待ち続けている。--take で取ったタスクは handed を残さないので、
@@ -86,11 +85,11 @@ def held(inbox, cwd, place, attrs: deptattrs.Attrs = deptattrs.NONE, gone=False)
     部署の場所の下のフォルダでもよい）。gone は stalled と同じ（属性の会話がもう居なければ、結果報告していないタスクが在っても見る）。"""
     if attrs.ask and attrs.delivered != attrs.ask and not gone:
         return None
-    mark = wakemark.read_mark(inbox, place)
-    if not wakequeue.queued(inbox, place) or not mark or not wakemark.watching(inbox, place):
+    mark = wakemark.read_mark(spot.inbox, spot.place)
+    if not spot.queued() or not mark or not wakemark.watching(spot.inbox, spot.place):
         return None
     here, last = os.path.realpath(cwd), None
-    path = os.path.join(inbox, wakenames.LOG)
+    path = os.path.join(spot.inbox, wakenames.LOG)
     try:
         rows = filex.read_rows(path)
     except OSError:
@@ -103,9 +102,18 @@ def held(inbox, cwd, place, attrs: deptattrs.Attrs = deptattrs.NONE, gone=False)
     return (last.get("detail") or "渡さずに待っている") if last and last.get("kind") == "held" else None
 
 
-def notice(to, ask_id, kind, file, text, now):
-    """宛先の会社のログに足す知らせの 1 行。"""
-    return {"to": to, "id": ask_id, "kind": kind, "file": file, "text": text, "at": now}
+@dataclasses.dataclass(frozen=True)
+class Letter:
+    """ログの知らせで会話に渡す 1 通。id は知らせの番号（結果報告ならタスク番号）、path は本文のファイル、line は会話に渡す 1 行
+    （順番待ちに積んだ知らせのように、渡す側が後で 1 行を組む物は None）。"""
+    id: str | None
+    path: str | None
+    line: str | None
+
+
+def notice(to, kind, letter, now):
+    """宛先の会社のログに足す、知らせ letter（Letter）の 1 行。"""
+    return {"to": to, "id": letter.id, "kind": kind, "file": letter.path, "text": letter.line, "at": now}
 
 
 def mine(record, names):

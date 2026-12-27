@@ -145,7 +145,8 @@ class Judge:
             self.verdicts[p["number"]] = "unread_news"
             return
         local = catchup_sent.local_work(self.rnd.ports, path, p["head"], rec)
-        v = fresh.decide(inside[0], act, rec["at"], self.rnd.ports.is_clean(path), local, sent_head=rec["head"], named=self.named)
+        v = fresh.decide(inside[0], act, fresh.Sent(rec["at"], rec["head"]),
+                         fresh.Local(self.rnd.ports.is_clean(path), local), named=self.named)
         if v == "refresh":
             self.refresh[p["number"]] = inside[0]
         else:

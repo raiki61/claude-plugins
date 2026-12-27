@@ -16,7 +16,6 @@ import gitx
 import landtidy
 import retirelost
 import retiresafe
-import wakenames
 import wakequeue
 import wakestate
 from nodes import agentplaces, clean, deliver, provision, tools

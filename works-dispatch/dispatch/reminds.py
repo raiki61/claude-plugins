@@ -220,7 +220,7 @@ def _notify_one(inbox, came, now, dry_run, reach):
         return said
     if dry_run:
         return f"知らせる: リマインダー タスク番号 {r['id']}（{why}）を {r['holder']} に"
-    deliver.log(inbox, wake.notice(r["holder"], r["id"], wake.NOTE, None, line, now))
+    deliver.log(inbox, wake.notice(r["holder"], wake.NOTE, wake.Letter(r["id"], None, line), now))
     deliver.log(inbox, {"id": r["id"], "kind": remind.REMINDED, "at": now, "why": why})
     return f"知らせた: リマインダー タスク番号 {r['id']}（{why}）を {r['holder']} に"
 

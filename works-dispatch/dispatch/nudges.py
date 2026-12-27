@@ -7,8 +7,7 @@ import dataclasses
 import os
 
 import convos
-import gitx
-import orders
+import posts
 import roster
 import unstick
 import deliver_target
@@ -55,18 +54,17 @@ def nudge(a, ports, cwd):
       回答待ちなら戻さない。
     - 窓に会話が居て、受けたタスクを結果報告しないまま手の空いた部署（本社の窓口を除く）には結果報告を促す（nudge_idle）。回答待ちなら
       促さない。"""
-    common = ports.git.common_dir(cwd)
     try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
+        survey = roster.survey(a.config, ports)
         # 宛先の引き方は --say と同じ（部署の名前・「会社/名前」・PR の番号・「ブランチ」か「会社/ブランチ」。roster.find_place）
-        company, dept = roster.find_place(deliver_target.Book(companies, gitx.root_of(common) if common else None,
-                                                              orders.current_role(settings, ports.git)), a.nudge, cfg, ports)
+        company, dept = posts.find(survey, a.nudge, posts.Caller(ports, cwd, a.config))
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
     except deliver_target.DeliverError as e:
         print(f"止めた: {e}")
         return 2
+    notes = survey.notes
     if not dept["attrs"].role and not dept.get("head_office"):
         # 役の無い場所（前の版の dispatch が開いた PR の会話の作業場など。ブランチか PR の番号で当たる）。受けたタスクも順番待ちも無いので、促す物が無い
         print("\n".join(notes + [f"止めた: 「{a.nudge}」は役の無い場所（{dept.get('branch') or dept['path']}）で、受けたタスクが無いので"
@@ -81,7 +79,7 @@ def nudge(a, ports, cwd):
         return 2
     seen = {**unstick.stuck_facts(spot, dept), "talk_away": convos.talk_away(dept, ports), "queue": len(spot.queued())}
     kind, x = unstick.dept_state(dept, seen)
-    talks = convos.Talks(accounts_, ports, sessions_, company["root"])
+    talks = convos.Talks(survey.accounts, ports, survey.sessions, company["root"])
     to = convos.listener(spot.inbox, company["name"], dept["attrs"].name)[0]
     return NUDGE[kind](_Nudge(dept, where, to, spot, talks, kind, x, notes, a.dry_run))
 
