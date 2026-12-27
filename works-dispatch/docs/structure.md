@@ -235,7 +235,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 芯（`taskcore/`）
 
-- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `ledger.py`・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
+- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`viewtypes.py`（射影が出す辞書の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
 
 ### 写し（`vendor/`）
 
