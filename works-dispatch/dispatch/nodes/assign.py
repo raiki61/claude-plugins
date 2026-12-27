@@ -18,6 +18,7 @@
 """
 
 import argparse
+import dataclasses
 import math
 import os
 import pathlib
@@ -32,6 +33,22 @@ import jsonio  # noqa: E402
 WINDOWS = ("seven_day", "five_hour")
 
 
+@dataclasses.dataclass(frozen=True)
+class Opened:
+    """もう開いている会話。keys は (リポジトリ, ブランチ) の集合、cwds は作業フォルダの集合。どちらかに当たる PR は開かない。"""
+    keys: set
+    cwds: set
+
+
+@dataclasses.dataclass(frozen=True)
+class Pool:
+    """振り先のアカウント。accounts は順に並べた物（accounts.rank の行）、limit_percent は使う上限、cost は {枠: 1 件あたりの使用率}（cost ノードの
+    estimate。None はまだ測っていない）。どのアカウントに何件入るかは、この 3 つで決まる。"""
+    accounts: list
+    limit_percent: float = 95
+    cost: dict = None
+
+
 def _capacity(account, limit_percent, cost):
     """そのアカウントに、上限に届かずに入る件数。縛れないなら math.inf。"""
     if not account.get("known", True):
@@ -44,24 +61,24 @@ def _capacity(account, limit_percent, cost):
     return min(caps) if caps else math.inf
 
 
-def _spread(accounts, n, limit_percent, cost):
+def _spread(pool, n):
     """開く n 件に、順にアカウントを 1 つずつ（入らなければ None）。"""
-    eligible = [a for a in accounts if a.get("eligible")]
+    eligible = [a for a in pool.accounts if a.get("eligible")]
     if not eligible:
         return [None] * n
-    if cost is None:
+    if pool.cost is None:
         return [eligible[i % len(eligible)] for i in range(n)]
     out = []
     for a in eligible:
-        cap = _capacity(a, limit_percent, cost)
+        cap = _capacity(a, pool.limit_percent, pool.cost)
         while len(out) < n and cap > 0:
             out.append(a)
             cap -= 1
     return out + [None] * (n - len(out))
 
 
-def plan(repo, prs, open_keys, open_cwds, accounts, limit_percent=95, cost=None, places=None):
-    """cost は {枠: 1 件あたりの使用率}（cost ノードの estimate）。None はまだ測っていない。
+def plan(repo, prs, opened, pool, places=None):
+    """opened は開いている会話（Opened）、pool は振り先（Pool）。
     places は {ブランチ: そのブランチの場所のパス}。prs の 1 件の kind（pr・issue。無ければ pr）と fork（fork の PR か）は、そのまま行に写す。"""
     places = places or {}
     rows = []
@@ -69,11 +86,11 @@ def plan(repo, prs, open_keys, open_cwds, accounts, limit_percent=95, cost=None,
         path = places.get(p["head"]) if p.get("head") else None
         row = {"number": p["number"], "kind": p.get("kind", "pr"), "title": p["title"], "head": p.get("head"),
                "url": p.get("url"), "fork": bool(p.get("fork")), "outcome": "assigned", "account": None, "path": path}
-        if (repo.repo, p.get("head")) in open_keys or (path and any(filex.inside(c, path) for c in open_cwds if c)):
+        if (repo.repo, p.get("head")) in opened.keys or (path and any(filex.inside(c, path) for c in opened.cwds if c)):
             row["outcome"] = "already_open"
         rows.append(row)
     to_open = [r for r in rows if r["outcome"] == "assigned"]
-    for row, account in zip(to_open, _spread(accounts, len(to_open), limit_percent, cost)):
+    for row, account in zip(to_open, _spread(pool, len(to_open))):
         if account is None:
             row["outcome"] = "no_account"
         else:
@@ -95,7 +112,7 @@ def main(argv=None):
     keys = {(s["repo"], s["branch"]) for s in sessions if s.get("repo") and s.get("branch")}
     cwds = {s["cwd"] for s in sessions if s.get("cwd")}
     places = jsonio.load(a.places)["places"] if a.places else {}
-    rows = plan(repo, jsonio.load(a.prs)["prs"], keys, cwds, jsonio.load(a.accounts)["accounts"], places=places)
+    rows = plan(repo, jsonio.load(a.prs)["prs"], Opened(keys, cwds), Pool(jsonio.load(a.accounts)["accounts"]), places)
     jsonio.dump({"plan": rows}, a.out)
     return 0
 

@@ -366,8 +366,8 @@ def _move_desk(cfg, company, dept, acc, text, ports, settings, old_acc=None, hol
                                 wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold},
                    ports.git)
     handoff, settle_handoff = movetext.handoff(ports.git.git_dir(root))
-    got = launch.start_named(acc.command, pane, attrs.get("name") or "窓口", text + movetext.shells_said(shells) + handoff, ports.term,
-                             settings=conf, model=model, effort=effort)
+    talk = launch.Talk(attrs.get("name") or "窓口", conf, text + movetext.shells_said(shells) + handoff, model=model, effort=effort)
+    got = launch.start_named(acc.command, pane, talk, ports.term)
     if got["status"] == "ready":
         settle_handoff()
         return 0, "。".join(x for x in (warn, distrust, movetext.shells_said(shells).strip()) if x) or None

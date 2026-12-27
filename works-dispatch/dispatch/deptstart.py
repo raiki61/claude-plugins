@@ -274,8 +274,8 @@ class _TaskStart:
         # 会話の一覧には人の会話と同じ形で載るので、それらを開いている会話と数えて止めない。部署の会話が残っていれば check_names が止める
         others = [] if getattr(a, "replaces", None) is not None else self.sess
         row = self.row = assign.plan(self.repo, [{"number": None, "kind": "task", "title": a.task, "head": a.branch}],
-                                     sessions.open_keys(others), {s["cwd"] for s in others if s["cwd"]}, self.ranked,
-                                     cfg.limit_percent, None, _branch_places(self.found))[0]
+                                     assign.Opened(sessions.open_keys(others), {s["cwd"] for s in others if s["cwd"]}),
+                                     assign.Pool(self.ranked, cfg.limit_percent), _branch_places(self.found))[0]
         row["label"] = a.task
         if row["outcome"] != "assigned":
             why = {"already_open": "そのブランチの場所で会話がもう開いている（会話を閉じるのは持ち主だけ）",
@@ -408,8 +408,9 @@ class _TaskStart:
                 settings = rolelaunch.write_settings(ports.git.git_dir(prov["path"]), rolelaunch.settings_for(self.the_role, self.duty))
             except (OSError, TypeError) as e:
                 self.notes.append(f"役 {self.role_name} と受け持ちの設定を書けなかったので、それらの設定なしで起動する（{e}）")
-        got = launch.start_background(row, self.pane, a.task, settings, _brief_text(self.brief, self.caller, self.account, self.tail, self.run),
-                                      ports.term, pause=ports.pause, model=self.model, effort=self.effort)
+        talk = launch.Talk(a.task, settings, _brief_text(self.brief, self.caller, self.account, self.tail, self.run), model=self.model,
+                           effort=self.effort)
+        got = launch.start_background(row, self.pane, talk, ports.term, launch.Shell(pause=ports.pause))
         if got["detail"]:
             self.notes.append(got["detail"])
         self.result = got["status"]
