@@ -65,6 +65,16 @@ class OpenAsks(unittest.TestCase):
         self.assertIn("動いているタスク（ログでまだ閉じていない物。1 件）:", line)
         self.assertIn("    a1  ", line)
 
+    def test_an_ask_moved_by_a_handover_shows_the_successor(self):
+        from nodes import deliver, handover
+        inbox, heir = scratch(), scratch()
+        deliver.log(inbox, {"kind": "ask", "id": "a1", "status": "queued", "at": 1, "from": {"name": "段取り"},
+                            "to": {"company": "co", "name": "調べ", "path": "/畳んだ"}, "file": "/無い"})
+        deliver.log(inbox, handover.inherited("a1", {"company": "co", "name": "作業", "path": heir}, "h1", 2))
+        company = {"name": "co", "inbox": inbox, "departments": [{"path": heir}]}
+        treeasks.asks_of([company])
+        self.assertEqual([(x["to"], x["state"]) for x in company["asks"]], [("作業", "渡った")])
+
     def test_an_ask_whose_resend_was_refused_stays_with_the_department_that_holds_it(self):
         # 調べに積まれた a1 をほかの会社の作業へ頼み直して断られ、その後に調べが受けた（company.ask が a1）
         from nodes import deliver

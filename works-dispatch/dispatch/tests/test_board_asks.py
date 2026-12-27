@@ -355,6 +355,11 @@ class Retired(unittest.TestCase):
         taken = {"id": A, "kind": "taken", "at": 2, "to": {"name": "担当"}, "by": {"place": "/co/dept3"}}
         self.assertEqual(self.state([ask(A, 1, status="queued"), taken, retired(3, path="/co/dept3")]), "failed")
 
+    def test_an_ask_moved_to_a_successor_follows_the_successor(self):
+        moved = {"id": A, "kind": "inherited", "at": 2, "to": {"company": "co", "name": "後継", "path": "/co/heir"}}
+        self.assertEqual(self.state([ask(A, 1, status="queued"), moved, retired(3)]), "working")   # 前の部署は、移した後に畳んでよい
+        self.assertEqual(self.state([ask(A, 1, status="queued"), moved, retired(3, path="/co/heir")]), "failed")
+
 
 if __name__ == "__main__":
     unittest.main()

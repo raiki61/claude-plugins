@@ -12,6 +12,7 @@ import deptattrs
 import gitx
 import orders
 import delivers
+import queues
 import wakequeue
 import wakestate
 from nodes import deliver, handover as ho, provision, wake
@@ -100,9 +101,9 @@ class Steps:
         refused = self._gate_left_queue()
         if refused:
             return refused, False
-        out = self._inherit_attrs(parked)
-        # 2. 未読の知らせを写し直す（後継の待ち受けは動いていないので、写した行は後継が次に読む）
         records = deliver.records(self.company.inbox)
+        out = self._inherit_attrs(parked, records)
+        # 2. 未読の知らせを写し直す（後継の待ち受けは動いていないので、写した行は後継が次に読む）
         out += self._copy_unread(records)
         # 4. 前の場所の属性を全部消す（本社なら窓口を解く）。この後は、前の場所を宛てた --ask が錠の中で読み直して止まる（askqueue.moved_away）
         left = ports.git.worktree_attrs(prev.path) if prev.path else {}   # 知らない名前の物も消すので、型に直す前の dict で読む
@@ -122,7 +123,15 @@ class Steps:
                 + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"]
         return None
 
-    def _inherit_attrs(self, parked):
+    def _log_inherited(self, task, boss_inbox, records):
+        """タスク task の宛先が後継に替わった行を、依頼元の会社（boss_inbox）と後継の会社の受信箱のログに足す（--take と同じ 2 か所。依頼元の
+        会社の待ち受けは自分の受信箱だけで回答待ちの輪を見る）。もう書いたかは後継の会社のログ records で見るので、そちらを後に書く。"""
+        hid, heir = self.begun.id, self.heir
+        if task not in ho.logged(records, ho.INHERITED, hid):
+            to = {"company": self.company.name, "name": heir.name, "path": heir.path}
+            queues.log_each([boss_inbox, self.company.inbox], ho.inherited(task, to, hid, self.ports.now()))
+
+    def _inherit_attrs(self, parked, records):
         """手順 1。後継の属性に、前の名前と継いだ物と（まだ継いでいなければ）保留のタスクを書く。出す行の並び。"""
         # 1. 後継の属性: 前の名前と継いだ物。保留のタスクは、まだ継いでいない（この引き継ぎの印が無い）ときだけ移す（打ち直しで、後継が
         #    もう --for で返して外した物を戻さない）
@@ -136,6 +145,9 @@ class Steps:
         former = [n for n in gitx.former_names(succ) + [prev.name] + list(gitx.former_names(prev.attrs)) if n != succ.name]
         held = deliver.parked_of(succ)
         moved = [p for p in parked if p["id"] not in {x["id"] for x in held}] if first else []
+        # 行は印より先に書く（印の後で落ちると、打ち直しが first=False で、移した保留を知らない）
+        for p in moved:
+            self._log_inherited(p["id"], p.get("boss-inbox"), records)
         # 引き継ぎの印は最後に書く（mark は 1 つずつ書くので、印を先に書いて保留を書けずに落ちると、打ち直しが first=False で保留を移さない）
         provision.mark(heir.path, self.company.root,
                        {"former-names": json.dumps(list(dict.fromkeys(former)), ensure_ascii=False),
@@ -166,10 +178,11 @@ class Steps:
         # 5. 順番待ちを移す。1 件ずつ、宛先を書き直してから rename で後継の順番待ちへ移す（件はいつもどちらか 1 か所にだけ在るので、
         #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの知らせの行は移す前に書き、引き継ぎの id で 2 度書かない
         fresh = orders.FRESH if (heir.role or {}).get("context") == orders.NEW else None
-        logged = {r.get("id") for r in records if r.get("kind") == wake.QUEUED and r.get(ho.KIND) == hid}
+        logged = ho.logged(records, wake.QUEUED, hid)
         for q in self.prev.queued(inbox):
             if q["id"] not in logged:
                 deliver.log(inbox, {**wake.notice(heir.address, wake.QUEUED, wake.Letter(q["id"], q.get("file"), None), self.ports.now()), ho.KIND: hid})
+            self._log_inherited(q["id"], (q.get("marks") or {}).get("boss-inbox"), records)
             moved = wakequeue.move(q, inbox, heir.place, lambda now: {**now, "to": heir.address, "marks": {**(now.get("marks") or {}), "fresh": fresh}})
             out.append(f"- 順番待ちの {q['id']} を移した" if moved else f"- 順番待ちの {q['id']} は、移す前にほかが取ったか中止したので移さない")
         return out

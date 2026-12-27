@@ -31,8 +31,8 @@ def asked_here(row, attrs: deptattrs.Attrs, top):
 
 def received_inboxes(rows, top):
     """この部署（作業場 top）が受けたタスクの依頼元の受信箱の並び。rows はローカルの会社の受信箱のログの行。受けたタスクは、待ち受けが渡した行
-    （kind が handed。場所は渡した部署の作業場）と、部署を立てたタスクの行（宛先の場所 to.path）で当て、そのタスク番号の行が指す受信箱
-    （本文のファイルの置き場と依頼元の受信箱。ledger.inboxes_in）を返す。ほかの会社から受けたタスクの結果報告の行は、その会社の受信箱に在る。"""
+    （kind が handed。場所は渡した部署の作業場）と、部署を立てたタスクの行と後継へ移った行（宛先の場所 to.path）で当て、
+    そのタスク番号の行が指す受信箱（本文のファイルの置き場と依頼元の受信箱。ledger.inboxes_in）を返す。ほかの会社から受けたタスクの結果報告の行は、その会社の受信箱に在る。"""
     got = {r.get("id") for r in rows if r.get("id") and (
         (r.get("kind") == "handed" and isinstance(r.get("place"), str) and r["place"] and filex.inside(r["place"], top))
         or (isinstance(r.get("to"), dict) and isinstance(r["to"].get("path"), str) and r["to"]["path"] and filex.inside(r["to"]["path"], top)))}

@@ -10,6 +10,8 @@ handover.py が持つ。
   見る（since より前は前の部署が読んだか、移すときに後継の宛先へ写し直した物。wake.watch の since）。
 - 結果報告の返し先: 依頼元が前の部署で、移すより前に頼んだ物なら、依頼元の受信箱のログの handover の行で後継に読み替える（successor）。後継が後で名前を替えていれば、後継の場所の
   company.former-names で今の名前に読み替える（renamed）。前の会話のペインに打ち込まない。
+- 順番待ちと保留のタスクの宛先: 移したタスク 1 件ごとに kind inherited の行（to が後継）を足す。タスクの一覧・--tree・回答待ちの輪は、この行で
+  後継の物と読む（taskcore/ledger・logrow.placed）。
 """
 
 from kit import filex
@@ -18,6 +20,7 @@ import gitx
 
 KIND = "handover"
 STARTED, DONE = "started", "done"
+INHERITED = "inherited"   # 順番待ちか保留のまま後継へ移ったタスク 1 件の行
 
 
 def rows_of(records, hid=None):
@@ -77,6 +80,16 @@ def renamed(heir, attrs: deptattrs.Attrs):
     if not heir or not name or name == heir.get("name") or heir.get("name") not in gitx.former_names(attrs):
         return heir
     return {**heir, "name": name}
+
+
+def inherited(task, to, hid, now):
+    """タスク task が、引き継ぎ hid で後継 to（{company, name, path}。ask の行の to と同じ形）へ移ったことを残すログの行。"""
+    return {"id": task, "kind": INHERITED, "at": now, "to": to, KIND: hid}
+
+
+def logged(records, kind, hid):
+    """引き継ぎ hid で、種類 kind の行をもう書いたタスク番号の集まり（打ち直しで 2 度書かない）。"""
+    return {r.get("id") for r in records if r.get("kind") == kind and r.get(KIND) == hid}
 
 
 def copy_key(r):

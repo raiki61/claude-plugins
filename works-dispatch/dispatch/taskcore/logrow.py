@@ -73,6 +73,7 @@ KINDS: dict[str, str | None] = {
                           # ない。同じ id の行を時刻の順に当て、行に在るフィールドだけ上書きする。taskcore/area）
     "area_link": None,    # タスクを領域に結んだ・外した（--ask … --area・--area-link。ask がタスク、area が領域の id か null〔外す〕。
                           # 1 つのタスクについては一番新しい行が効く。タスクの状態は変えない。taskcore/area.links）
+    "inherited": "id",    # 部署か窓口の受け持ちを移した（--handover）ときに、順番待ちか保留のまま後継へ移ったタスク 1 件（to が後継。handover に引き継ぎの id）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
     "claim": None,        # タスクを期限つきで取った・延ばした・外した（op が acquire・renew・release。id がタスク、claimant が取り手の名前の全体、
@@ -104,6 +105,20 @@ class Party(typing.NamedTuple):
     place: str | None = None
 
 
+def placed(row: LogRow) -> str | None:
+    """行 row が、指すタスク（id）を受けた（か、これから受ける）部署を決める行なら、その作業場のパス。ほかの行は None。決めるのは、宛先に届いた
+    ask の行（status が failed でない物）と、後継へ移した inherited の行の to.path、待ち受けが渡した handed の行の place、その場で受けた
+    taken の行の by.place。「どこで受けたか」を読む所（ledger.received_at・views）は、どれもこの決まりを使う。"""
+    kind, to = row.get("kind"), row.get("to")
+    if kind in ("ask", "inherited") and isinstance(to, dict) and row.get("status") != "failed":
+        return _text(to.get("path")) or None
+    if kind == "handed":
+        return _text(row.get("place")) or None
+    if kind == "taken" and took_here(row):
+        return _text(row["by"]["place"])
+    return None
+
+
 class Holder(typing.NamedTuple):
     """結果報告の未解決の質問 1 件の担当者の字と、担当者がタスクかリマインダーならその番号。"""
 
@@ -133,6 +148,12 @@ class Received(typing.NamedTuple):
     taken: bool = False
 
 
+class Inherited(typing.NamedTuple):
+    """順番待ちか保留のまま、後継の部署へ移った行（--handover）。to が後継。"""
+
+    to: Party
+
+
 class Waiting(typing.NamedTuple):
     """回答待ちにした行。"""
 
@@ -155,6 +176,9 @@ class Report(typing.NamedTuple):
     holders: tuple[Holder, ...] | None
 
 
+Body = typing.Union[Ask, Received, Inherited, Waiting, Forwarded, Report]   # 射影が読む種類ごとのフィールド
+
+
 class Row(typing.NamedTuple):
     """タスクを指すログの行 1 つ。kind は種類、task はタスク番号、at は時刻、copied は引き継ぎで写し直した知らせか、end はその行がタスクを
     閉じるときの状態（states.closing）、body は種類ごとのフィールド（射影が読む種類だけ）。ログの全部の行を開くたびに読むので、
@@ -165,7 +189,7 @@ class Row(typing.NamedTuple):
     at: float | None
     copied: bool
     end: str | None
-    body: Ask | Received | Waiting | Forwarded | Report | None
+    body: Body | None
 
 
 def _text(value: object) -> str | None:
@@ -202,6 +226,10 @@ def _taken(row: LogRow) -> Received | None:
     return Received(_text(row["by"]["place"]), _text(row["to"].get("name")), taken=True) if took_here(row) else None
 
 
+def _inherited(row: LogRow) -> Inherited:
+    return Inherited(_party(row.get("to"), "path"))
+
+
 def _waiting(row: LogRow) -> Waiting:
     return Waiting(_text(row.get("why")))
 
@@ -216,8 +244,8 @@ def _report(row: LogRow) -> Report | None:
     return Report(row, holders_of(row["holders"]) if isinstance(row.get("holders"), list) else None)
 
 
-_BODIES: dict[str, typing.Callable[[LogRow], Ask | Received | Waiting | Forwarded | Report | None]] = {
-    "ask": _ask, "handed": _handed, "taken": _taken, "waiting": _waiting, "forwarded": _forwarded, "deliver": _report}
+_BODIES: dict[str, typing.Callable[[LogRow], Body | None]] = {
+    "ask": _ask, "handed": _handed, "taken": _taken, "inherited": _inherited, "waiting": _waiting, "forwarded": _forwarded, "deliver": _report}
 
 
 def parse(row: LogRow) -> Row | None:

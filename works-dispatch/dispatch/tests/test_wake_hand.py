@@ -24,7 +24,7 @@ import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, keys, provision, role, wake
+from nodes import deliver, handover, keys, provision, role, wake
 from .wake_cases import ME, accounts_config, Window, HookBase
 
 
@@ -186,6 +186,19 @@ class HookRing(HookBase):
         self.listens(other, "点検")
         edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"])
         self.assertEqual(self.ring(edges), [("c1", "調べ", "点検"), ("q1", "点検", "調べ")])
+
+    def test_a_ring_stays_found_after_its_ask_moves_to_a_successor(self):
+        # 点検の順番待ちの c1 が、--handover で見直しへ移った。輪は、前の部署でなく見直しとの間に在る
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
+        old, heir = self.dept("dept/b", role="担当", name="点検"), self.dept("dept/c", **held, name="見直し", ask="c0")
+        self.asked("c1", "調べ", self.place, old)
+        self.asked("q1", "見直し", heir, self.place)
+        deliver.log(self.inbox, handover.inherited("c1", {"company": "co", "name": "見直し", "path": heir}, "h1", 3))
+        wakequeue.move(wakequeue.find(self.inbox, "c1"), self.inbox, self.g.git_dir(heir), lambda now: now)
+        self.listens(heir, "見直し")
+        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"])
+        self.assertEqual(self.ring(edges), [("c1", "調べ", "見直し"), ("q1", "見直し", "調べ")])
 
     def test_a_ring_across_two_companies_is_followed_through_each_inbox(self):
         held = {"role": "担当", "fresh": role.FRESH}

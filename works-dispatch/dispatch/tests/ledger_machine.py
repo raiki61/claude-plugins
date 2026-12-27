@@ -97,6 +97,14 @@ class LedgerMachine(RuleBasedStateMachine):
         self.add(logs, {"id": i, "kind": "taken", "to": {"ask": dept}, "by": {"session": "s", "place": "/会社"}})
         self.state[i], self.holder[i] = "working" if status == "sent" else "queued", dept
 
+    @precondition(lambda self: self.among("queued", "waiting"))
+    @rule(logs=LOGS, pick=PICK, dept=DEPTS)
+    def hand_over(self, logs, pick, dept):
+        """--handover: 順番待ちか保留（回答待ち）のタスクが、状態はそのままで後継の部署へ移る。"""
+        i = self.pick(pick, "queued", "waiting")
+        self.add(logs, {"id": i, "kind": "inherited", "to": party(dept, "path"), "handover": "h"})
+        self.holder[i] = dept
+
     @precondition(lambda self: self.among("working"))
     @rule(logs=LOGS, pick=PICK)
     def wait(self, logs, pick):
@@ -141,7 +149,7 @@ class LedgerMachine(RuleBasedStateMachine):
         self.state[i] = "dropped"
 
     @precondition(lambda self: self.among("done", "dropped"))
-    @rule(logs=LOGS, pick=PICK, kind=st.sampled_from(["waiting", "resumed", "handed", "note", "ask", "withdrawn", "deliver"]))
+    @rule(logs=LOGS, pick=PICK, kind=st.sampled_from(["waiting", "resumed", "handed", "inherited", "note", "ask", "withdrawn", "deliver"]))
     def late_row(self, logs, pick, kind):
         """閉じたタスクに遅れて届いた行。状態は戻らない。"""
         i = self.pick(pick, "done", "dropped")
@@ -158,7 +166,7 @@ class LedgerMachine(RuleBasedStateMachine):
         assert len(rows) == self.written, "2 つのログに書いた同じ行を 2 度数えたか、行が消えた"
         tasks = ledger.build(rows)["tasks"]
         assert {i: t["state"] for i, t in tasks.items()} == self.state
-        assert {r["id"] for r in ledger.open_asks(rows)} == set(self.among(*OPEN))
+        assert {r["id"]: r["to"]["name"] for r in ledger.open_asks(rows)} == {i: self.holder[i] for i in self.among(*OPEN)}
         for i in self.among(*OPEN):
             assert ledger.received_at(rows, i) == f"/会社/{self.holder[i]}"
             assert tasks[i]["to"]["name"] == self.holder[i]

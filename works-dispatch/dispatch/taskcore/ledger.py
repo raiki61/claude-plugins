@@ -67,28 +67,26 @@ def open_asks(records: Sequence[LogRow], held: Container[str] = ()) -> list[LogR
     """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
     queued。同じタスク番号が頼み直されたら後の行）。閉じたと見るのは closed_ids と同じ行（states.closing）。
     held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
-    タスクも、ここに在れば数える（最初の頼みだけ。頼み直しが断られた failed の行は、元の頼みの行を替えない）。"""
+    タスクも、ここに在れば数える（最初の頼みだけ。頼み直しが断られた failed の行は、元の頼みの行を替えない）。後継へ移ったタスク（inherited の
+    行）は、返す行の宛先 to を後継に読み替える。"""
     asks: dict[str, LogRow] = {}
     for r in records:
         i = r.get("id")
         if r.get("kind") == "ask" and i and (r.get("status") in ("sent", "queued") or (i in held and i not in asks)):
             asks.pop(i, None)
             asks[i] = r
+        elif r.get("kind") == "inherited" and i in asks:
+            asks[i] = {**asks[i], "to": r.get("to")}
     closed = closed_ids(records)
     return [r for i, r in asks.items() if i not in closed]
 
 
 def received_at(rows: Iterable[LogRow], i: str) -> str | None:
-    """タスク i を最後に受けた（か、受ける）作業場のパス（無ければ None）。宛先の作業場（ask の行の to.path。届かなかった行は除く）と、
-    待ち受けが渡した場所（handed の行の place）のうち、時刻の順で最後の物。"""
+    """タスク i を最後に受けた（か、受ける）作業場のパス（無ければ None）。どの行が場所を決めるかは logrow.placed で、時刻の順で最後の物。"""
     place: str | None = None
     for r in rows:
-        if r.get("kind") == "ask" and r.get("id") == i and isinstance(r.get("to"), dict) and r.get("status") != "failed":
-            place = r["to"].get("path") or place
-        elif r.get("kind") == "handed" and r.get("id") == i and isinstance(r.get("place"), str):
-            place = r["place"] or place
-        elif r.get("kind") == "taken" and r.get("id") == i and logrow.took_here(r):
-            place = r["by"]["place"]
+        if r.get("id") == i:
+            place = logrow.placed(r) or place
     return place
 
 
@@ -213,6 +211,8 @@ def _step(t: Task, r: logrow.Row, asked: set[str], received: list[Receipt]) -> N
         _step_ask(t, r, body, asked, received)
     elif isinstance(body, logrow.Received):
         _step_received(t, r, body, received)
+    elif isinstance(body, logrow.Inherited):   # 順番待ち・回答待ちのまま、受ける部署だけが替わる
+        t.to = body.to
     elif isinstance(body, logrow.Waiting):
         t.state, t.why = "waiting", body.why
     elif r.kind == "resumed" and t.state == "waiting":

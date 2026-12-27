@@ -150,6 +150,25 @@ class Handover(unittest.TestCase):
         # ログの射影は写しの行を数えない（a2 は 1 件のタスクのまま）
         self.assertEqual(list(ledger.build(self.rows())["tasks"]), [])   # 知らせの行と写しはタスクの木に入らない
 
+    def test_the_asks_that_moved_belong_to_the_successor_in_every_ledger_that_lists_them(self):
+        # 順番待ちの q1 はほかの会社から、保留の p1 は同じ会社から頼まれた。どちらも状態は替えずに、宛先と場所だけが後継になる
+        theirs = os.path.join(self.root, "ほかの会社", ".git", "company", "inbox")
+        os.makedirs(theirs)
+        at_desk = {"company": self.company, "name": "段取り", "path": self.src}
+        for ask_id, status, inboxes in (("q1", "queued", (self.inbox, theirs)), ("p1", "sent", (self.inbox,))):
+            for inbox in inboxes:
+                deliver.log(inbox, {"id": ask_id, "kind": "ask", "at": 1.0, "status": status, "from": {"name": "窓口をたたむ"}, "to": at_desk})
+        deliver.log(self.inbox, {"id": "p1", "kind": "waiting", "at": 2.0, "why": "答え", "parked": True})
+        self.queue("q1")
+        wakequeue.edit(wakequeue.find(self.inbox, "q1"), lambda now: {**now, "marks": {**now["marks"], "boss-inbox": theirs}})
+        provision.mark(self.src, self.src, {deliver.PARKED: json.dumps([{"id": "p1", "boss-inbox": self.inbox}])}, self.g)
+        self.run_handover(0)
+        rows = self.rows()
+        tasks = ledger.build(ledger.merge(rows))["tasks"]
+        self.assertEqual({i: (t["state"], t["to"]["name"]) for i, t in tasks.items()}, {"q1": ("queued", "社長室"), "p1": ("waiting", "社長室")})
+        for ask_id, got in (("q1", rows), ("p1", rows), ("q1", deliver.records(theirs))):
+            self.assertTrue(filex.same(ledger.received_at(got, ask_id), self.place), ask_id)
+
     def _tail_bytes(self):
         """ログのうち、引き継ぎの後に書いた行（started の行から後）のバイト数。"""
         data = pathlib.Path(self.log).read_bytes()
@@ -256,6 +275,7 @@ class Handover(unittest.TestCase):
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])   # q1 を 2 度積まない
         self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
         self.assertEqual(sorted(r["id"] for r in self.rows(wake.QUEUED) if r.get(handover.KIND)), ["q1", "q2"])
+        self.assertEqual(sorted(r["id"] for r in self.rows(handover.INHERITED)), ["q1", "q2"])
 
     def test_an_ask_withdrawn_and_a_note_added_while_the_queue_moves_are_kept(self):
         # 順番待ちを読んでから 1 件ずつ移すまでの間に、q1 が中止され、q2 に足しが付いた
@@ -485,6 +505,7 @@ class Handover(unittest.TestCase):
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
         self.assertEqual([p["id"] for p in deliver.parked_of(Attrs.of(self.g.worktree_attrs(self.place)))], ["p1"])
+        self.assertEqual([r["id"] for r in self.rows(handover.INHERITED)], ["p1"])
         self.assertEqual(len(gitx.inherited(Attrs.of(self.g.worktree_attrs(self.place)))), 1)
 
     def test_the_head_office_cannot_take_the_inherited_name_with_desk(self):

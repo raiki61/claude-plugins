@@ -842,8 +842,8 @@ depends_on = ["cleans", "config", "deliver_target", "gitx", "kit", "leftovers", 
 # 引き継ぎ（--handover）の、書く手順（段 15 の handover が読む）
 [[modules]]
 path = "handoversteps"
-depends_on = ["delivers", "deptattrs", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.wake", "orders", "wakequeue",
-    "wakestate"]
+depends_on = ["delivers", "deptattrs", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.wake", "orders", "queues",
+    "wakequeue", "wakestate"]
 
 [[modules]]
 path = "landing"

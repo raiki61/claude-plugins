@@ -58,7 +58,7 @@ def blocked(attrs: deptattrs.Attrs, inbox, place):
 
 def queued_children(children, records):
     """子のタスクのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の番号, 宛先の部署の場所)]。宛先は
-    ledger.received_at の場所（--take で頼み直されたら、頼み直した先。断られた頼み直しは数えない）。"""
+    ledger.received_at の場所（--take で頼み直されたら、頼み直した先。--handover で移ったら、後継。断られた頼み直しは数えない）。"""
     out = []
     for c in children:
         dest = ledger.received_at(records, c)

@@ -71,30 +71,13 @@ def _party(x: object) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def _received_place(r: LogRow) -> str | None:
-    """行 r でタスクを受けた作業場のパス。受けた行でなければ None。"""
-    kind = r.get("kind")
-    place = None
-    if kind == "ask" and isinstance(r.get("to"), dict) and r.get("status") != "failed":
-        place = r["to"].get("path")
-    elif kind == "handed":
-        place = r.get("place")
-    elif kind == "taken" and logrow.took_here(r):
-        place = r["by"]["place"]
-    return place if isinstance(place, str) else None
-
-
 def _received(rows: Iterable[LogRow]) -> dict[str, tuple[float, str]]:
-    """タスク → それを最後に受けた作業場 (時刻, パス)。見る行と条件は ledger.received_at と同じ 3 つ: 届いた ask の行（status が failed
-    でない）の to.path、待ち受けが部署に渡した handed の行の place、部署の場所から --take でその場で受けた taken の行の by.place
-    （to が受けた部署の名前で、by に打った場所が在る行。logrow.took_here）。retired の行の時刻と比べるので、時刻も持つ。"""
+    """タスク → それを最後に受けた作業場 (時刻, パス)。どの行が場所を決めるかは ledger.received_at と同じ logrow.placed。retired の行の時刻と
+    比べるので、時刻も持つ。"""
     out: dict[str, tuple[float, str]] = {}
     for r in rows:
-        i = r.get("id")
-        if not i or isinstance(r.get("to"), str):   # 知らせの行は数えない
-            continue
-        place = _received_place(r)
-        if place:
+        i, place = r.get("id"), logrow.placed(r)
+        if i and place:
             out[i] = (G.stamp(r.get("at")), os.path.normpath(place))
     return out
 
@@ -126,9 +109,8 @@ def a2a(t: TaskView, asking: bool, gone: bool, held: bool = False) -> str:
 
 
 def states(rows: Sequence[LogRow], view: LedgerView) -> dict[str, str]:
-    """タスクごとの状態 {タスク番号: 状態}。タスクを受けた部署が畳まれたかは、タスクを最後に受けた作業場（_received。ask の to.path・handed の
-    place・taken の by.place）を、retired の行の path と正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。閉じていない持ち主の
-    問いが在るかは questions.asking（--todo と同じ関数）で見る。"""
+    """タスクごとの状態 {タスク番号: 状態}。タスクを受けた部署が畳まれたかは、タスクを最後に受けた作業場（_received）を、retired の行の path と
+    正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。閉じていない持ち主の問いが在るかは questions.asking（--todo と同じ関数）で見る。"""
     got, gone = _received(rows), _retired(rows)
     asking = questions.asking(rows)
     out = {}
