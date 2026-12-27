@@ -3,10 +3,10 @@
 # 版を固定するのは、チェック fence.py（飛ばした試験と、試験が 1 件も無いファイルを失敗にする）が使う pytest のフックの振る舞いと、
 # 性質の試験が作る入力の列を揃えるため
 pytest==9.1.1
-# 性質の試験（入力を作り、成り立たない入力を縮めて見せる）。CI では環境変数 CI を見て、毎回同じ入力の列で回る（組み込みの設定 ci。
+# 性質の試験（入力を作り、成り立たない入力を縮めて見せる）。works-dispatch の test_stateful.py も使う。CI では環境変数 CI を見て、毎回同じ入力の列で回る（組み込みの設定 ci。
 # https://hypothesis.readthedocs.io/en/latest/reference/api.html#built-in-profiles ）
 hypothesis==6.179.0
 # 出力を丸ごと写して比べる試験（承認済みの写しは __snapshots__/*.ambr）
 syrupy==7.0.4
-# workflow とスキルの頭の YAML を読む（版は test.yml の test の job の pyyaml の段と同じ）
+# workflow とスキルの頭の YAML を読む
 pyyaml==6.0.3

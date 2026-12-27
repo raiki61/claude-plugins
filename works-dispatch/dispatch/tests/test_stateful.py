@@ -2,7 +2,7 @@
 queue_machine.py と ledger_machine.py。
 
 操作の列は Hypothesis（https://hypothesis.readthedocs.io/en/latest/stateful.html ）が作り、条件が崩れたら短く縮めた列を出す。Hypothesis は試験だけの
-依存で、版は scripts/lint-requirements.txt。入っていないローカルでは見送り、CI は .github/workflows/test.yml が入れる（入れ忘れは
+依存で、版は tests/py/requirements.txt。入っていないローカルでは見送り、CI は .github/workflows/test.yml が入れる（入れ忘れは
 tests/run/70-attention-plugins.sh の「# SKIP hypothesis」の行が赤にする）。
 """
 
@@ -16,7 +16,7 @@ from . import scratch
 HAS_HYPOTHESIS = importlib.util.find_spec("hypothesis") is not None
 
 
-@unittest.skipUnless(HAS_HYPOTHESIS, "hypothesis: 操作の列を作る Hypothesis が入っていない（版は scripts/lint-requirements.txt。CI はどの OS にも入れる）")
+@unittest.skipUnless(HAS_HYPOTHESIS, "hypothesis: 操作の列を作る Hypothesis が入っていない（版は tests/py/requirements.txt。CI はどの OS にも入れる）")
 class Machines(unittest.TestCase):
     def setUp(self):
         # Hypothesis は控えを今のフォルダの .hypothesis に書く。作業ツリーに残さないよう、一時のフォルダへ向ける（読み込みより前に要る）
