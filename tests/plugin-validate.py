@@ -157,31 +157,43 @@ def self_check():
         "配る形のチェックが、入れ方の行の欠け・別の名前・別の marketplace を拾えていない"
 
 
+def official_report(claude):
+    """公式の検査 claude plugin validate の結果の JSON。JSON でなければ ValueError(出力を添える)。"""
+    run = subprocess.run([claude, "plugin", "validate", str(ROOT), "--json"], capture_output=True, text=True, encoding="utf-8")
+    try:
+        return json.loads(run.stdout)
+    except json.JSONDecodeError:
+        raise ValueError(f"公式の検査の出力が JSON でない（終了の値 {run.returncode}）:\n{run.stdout}{run.stderr}")
+
+
+def repo_gaps(entry, mk):
+    """marketplace.json(mk)の項目 entry の、このリポジトリの決まりの欠けの並び。"""
+    found = [entry_gap(entry)]
+    if local(entry):
+        sub = ROOT/entry["source"]
+        d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+        readme = sub/"README.md"
+        text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
+        found += [manifest_gap(d), author_gap(d, mk["owner"]["name"]), install_gap(entry["name"], mk["name"], text)]
+    return [g for g in found if g]
+
+
 def main():
     self_check()
     claude = shutil.which("claude")
     if not claude:
         print("PATH に claude（Claude Code）が無い。CI は test.yml の validate の job が入れる", file=sys.stderr)
         return 2
-    run = subprocess.run([claude, "plugin", "validate", str(ROOT), "--json"], capture_output=True, text=True, encoding="utf-8")
     try:
-        report = json.loads(run.stdout)
-    except json.JSONDecodeError:
-        print(f"公式の検査の出力が JSON でない（終了の値 {run.returncode}）:\n{run.stdout}{run.stderr}", file=sys.stderr)
+        report = official_report(claude)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
         return 1
     mk = json.loads((ROOT/".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
     listed = {p["name"]: p for p in mk["plugins"]}
     assert EXEMPT <= set(listed), f"外す物 {sorted(EXEMPT - set(listed))} が marketplace.json に無い（外す一覧から消す）"
     gaps = official_gaps(report, mk["plugins"], ROOT)
-    for name, entry in sorted(listed.items()):
-        found = [entry_gap(entry)]
-        if local(entry):
-            sub = ROOT/entry["source"]
-            d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-            readme = sub/"README.md"
-            text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
-            found += [manifest_gap(d), author_gap(d, mk["owner"]["name"]), install_gap(name, mk["name"], text)]
-        gaps += [(name, "repo", g) for g in found if g]
+    gaps += [(name, "repo", g) for name, entry in sorted(listed.items()) for g in repo_gaps(entry, mk)]
     bad = [f"{name or 'marketplace'}: {g}（docs/standards/plugin-manifest.md）"
            for name, kind, g in gaps if name not in EXEMPT or kind == "error"]
     # 外した物が標準を満たしたら、外す一覧に残る理由が無い

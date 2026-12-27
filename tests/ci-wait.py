@@ -150,22 +150,29 @@ def main(argv, runner=watch.run, sleep=time.sleep, clock=time.monotonic):
     if why:
         print(f"止めた: {why}")
         return 2
-    end, trouble = clock() + LIMIT.total_seconds(), None
+    try:
+        code, lines = wait(sha, runner, sleep, clock)
+    except RuntimeError as e:
+        print(f"GitHub を読めない: {e}。緑か赤かは分かっていないので、少し後にこのコマンドを打ち直す")
+        return 3
+    print("\n".join(lines))
+    return code
+
+
+def wait(sha, runner, sleep, clock):
+    """commit sha を含む main の run が決着するまで、EVERY ごとに読み直す。→ (終了の値, 出す行の並び)。GitHub を読めなければ
+    RuntimeError のまま投げる。"""
+    end = clock() + LIMIT.total_seconds()
     while True:
         try:
             done, trouble = verdict(sha, look(sha, runner), runner), None
         except watch.Limited as e:   # 利用制限と通信の失敗は、次の見直しで読み直す
             done, trouble = None, e
-        except RuntimeError as e:
-            print(f"GitHub を読めない: {e}。緑か赤かは分かっていないので、少し後にこのコマンドを打ち直す")
-            return 3
         if done:
-            print("\n".join(done[1]))
-            return done[0]
+            return done
         if clock() >= end:
-            print(f"commit {sha[:8]} を含む main の run が、{LIMIT} のうちに決着しなかった" + (f"（{trouble}）" if trouble else "")
-                  + "。gh run list --workflow test.yml --branch main で run の様子を見て、このコマンドを打ち直す")
-            return 3
+            return 3, [f"commit {sha[:8]} を含む main の run が、{LIMIT} のうちに決着しなかった" + (f"（{trouble}）" if trouble else "")
+                       + "。gh run list --workflow test.yml --branch main で run の様子を見て、このコマンドを打ち直す"]
         sleep(EVERY.total_seconds())
 
 

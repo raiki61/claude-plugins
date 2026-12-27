@@ -222,6 +222,19 @@ def show_spent(seconds):
     print("land-check: %d 分 %d 秒かかった（終わりの load average %s）" % (seconds // 60, seconds % 60, load))
 
 
+def report(out, rc, known):
+    """tests/run.sh の出力 out と終わりの値 rc を一覧 known と照合して、知らせと止める理由を出す。止める理由の並びを返す。"""
+    stop, notes = judge(out, rc, known)
+    for line in notes + stop:
+        print(line)
+    for line in show_fails(out, [f for f in FAIL_LINE.findall(out) if f not in known]):
+        print(line)   # 止める物の後ろ、最後の行の前に置く（--land は出力の末尾 20 行を部署に渡す）
+    skipped = sum(1 for n in OK_LINE.findall(out) if SCOPE_SKIP in n)   # 見送りの一覧（report_skips）の行は数えない
+    if skipped:
+        print("land-check: 入力の変わっていない検査 %d 件を見送った（main に入った後の CI が回す）" % skipped)
+    return stop
+
+
 def main(argv):
     started, ran = time.monotonic(), not argv
     if argv[:1] == ["--judge"] and len(argv) == 3:
@@ -234,18 +247,8 @@ def main(argv):
     else:
         print(__doc__.split("使い方: ")[1].split("\n終わりの値:")[0].rstrip())
         return 2
-    try:
-        known = known_red(KNOWN.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        known = []   # 一覧が無い: メインブランチに残っている赤が無い形
-    stop, notes = judge(out, rc, known)
-    for line in notes + stop:
-        print(line)
-    for line in show_fails(out, [f for f in FAIL_LINE.findall(out) if f not in known]):
-        print(line)   # 止める物の後ろ、最後の行の前に置く（--land は出力の末尾 20 行を部署に渡す）
-    skipped = sum(1 for n in OK_LINE.findall(out) if SCOPE_SKIP in n)   # 見送りの一覧（report_skips）の行は数えない
-    if skipped:
-        print("land-check: 入力の変わっていない検査 %d 件を見送った（main に入った後の CI が回す）" % skipped)
+    # 一覧が無いのは、メインブランチに残っている赤が無い形
+    stop = report(out, rc, known_red(KNOWN.read_text(encoding="utf-8")) if KNOWN.exists() else [])
     if ran:
         show_spent(int(time.monotonic() - started))
     print("land-check: %s" % ("止める物 %d 件" % len(stop) if stop else "tests/run.sh に、一覧の外の赤は無い"))

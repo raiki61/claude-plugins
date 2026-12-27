@@ -16,6 +16,8 @@ import sys
 try:
     import resource
 except ImportError:   # Windows
+    import ctypes
+    from ctypes import wintypes
     resource = None
 
 
@@ -29,17 +31,16 @@ def run(argv, data, env, timeout=None, cwd=None):
     timeout は止まらない子を打ち切る壁時計の秒(過ぎたら subprocess.TimeoutExpired)。CPU の上限は呼ぶ側が比べる。
     Windows では子の分だけを数え、子が起動した孫の分は入らない。
     同じプロセスの中で並べて呼ばない(POSIX の差には、間に終わったほかの子の分も入る)。"""
-    if resource is not None:
-        before = _children_cpu()
-        p = subprocess.run(argv, input=data, capture_output=True, env=env, timeout=timeout, cwd=cwd)
-        return p, _children_cpu() - before
-    import ctypes
-    from ctypes import wintypes
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    k32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
-    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    if resource is None:
+        return _run_windows(argv, data, env, timeout, cwd)
+    before = _children_cpu()
+    p = subprocess.run(argv, input=data, capture_output=True, env=env, timeout=timeout, cwd=cwd)
+    return p, _children_cpu() - before
+
+
+def _run_windows(argv, data, env, timeout, cwd):
+    """run の Windows の形。子の handle を開いたまま終わりを待ち、使った CPU の秒を読む。"""
+    k32 = _kernel32()
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                           cwd=cwd) as proc:
         # PROCESS_QUERY_LIMITED_INFORMATION。Popen が子の handle を持っているので、子が先に終わっていても開ける
@@ -48,20 +49,40 @@ def run(argv, data, env, timeout=None, cwd=None):
             proc.kill()
             raise OSError(ctypes.get_last_error(), "子のプロセスを開けない(OpenProcess)")
         try:
-            try:
-                out, err = proc.communicate(data, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.communicate()
-                raise
-            times = [wintypes.FILETIME() for _ in range(4)]
-            if not k32.GetProcessTimes(h, *[ctypes.byref(t) for t in times]):
-                raise OSError(ctypes.get_last_error(), "子の CPU の秒を読めない(GetProcessTimes)")
+            out, err = _communicate(proc, data, timeout)
+            cpu = _handle_cpu(k32, h)
         finally:
             k32.CloseHandle(h)
-    # FILETIME は 100 ナノ秒の単位。times の 3 つ目がカーネル、4 つ目がユーザーの時間
-    cpu = sum((t.dwHighDateTime << 32 | t.dwLowDateTime) for t in times[2:]) / 1e7
     return subprocess.CompletedProcess(argv, proc.returncode, out, err), cpu
+
+
+def _kernel32():
+    """使う 3 つの関数の型を付けた kernel32。"""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return k32
+
+
+def _communicate(proc, data, timeout):
+    """子に data を渡して終わりを待つ → (標準出力, 標準エラー)。timeout を過ぎたら子を止めて TimeoutExpired を投げる。"""
+    try:
+        return proc.communicate(data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise
+
+
+def _handle_cpu(k32, h):
+    """プロセスの handle から、使った CPU の秒。"""
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not k32.GetProcessTimes(h, *[ctypes.byref(t) for t in times]):
+        raise OSError(ctypes.get_last_error(), "子の CPU の秒を読めない(GetProcessTimes)")
+    # FILETIME は 100 ナノ秒の単位。times の 3 つ目がカーネル、4 つ目がユーザーの時間
+    return sum((t.dwHighDateTime << 32 | t.dwLowDateTime) for t in times[2:]) / 1e7
 
 
 if __name__ == "__main__":

@@ -584,6 +584,16 @@ def remember(told, found, seen):
     return kept
 
 
+def print_tell(tell, now):
+    """知らせる件 tell の行を出す。"""
+    print("\n".join(tell_line(x) for x in tell))
+    print_stuck([x for x in tell if x["late"]], now)
+    print(json.dumps({KEYS_FIELD: [x["key"] for x in tell]}, ensure_ascii=False))   # 次の回の mine が、回したタスクの件を読む行
+    # 数の行は最後に出す（works-dispatch がタスクに載せるのは出力の末尾の行なので、件が多いと頭の行が落ちる）
+    print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせた時より落ちた試験が増えた件か、前に知らせたタスクが閉じた後に"
+          f"新しく赤になった件か、前に知らせたタスクが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたがタスクに渡せなかった件）")
+
+
 def main(stdin=None, runner=run, now=None):
     dry, stop = read_dry(stdin)
     if stop is not None:
@@ -593,7 +603,6 @@ def main(stdin=None, runner=run, now=None):
         cdir = common_dir(runner)
         state_path = os.path.join(cdir, STATE)
         state = load_state(state_path)
-        told = state["told"]
         try:
             found = findings(runner, now)
         except Limited as e:
@@ -604,19 +613,14 @@ def main(stdin=None, runner=run, now=None):
         return 1
     fixed = [x for x in found if x.get("fixed")]
     waiting = [x for x in found if x.get("wait") and not x.get("fixed")]
-    judged = [judge(x, told, log, now) for x in found if not x.get("fixed") and not x.get("wait")]
+    judged = [judge(x, state["told"], log, now) for x in found if not x.get("fixed") and not x.get("wait")]
     tell = [x for x in judged if x["tell"]]
     if not dry:
-        save_state(state_path, remember(told, found, judged))
+        save_state(state_path, remember(state["told"], found, judged))
     if not tell:
         print(quiet_message(judged, fixed, waiting))
         return 0
-    print("\n".join(tell_line(x) for x in tell))
-    print_stuck([x for x in tell if x["late"]], now)
-    print(json.dumps({KEYS_FIELD: [x["key"] for x in tell]}, ensure_ascii=False))   # 次の回の mine が、回したタスクの件を読む行
-    # 数の行は最後に出す（works-dispatch がタスクに載せるのは出力の末尾の行なので、件が多いと頭の行が落ちる）
-    print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせた時より落ちた試験が増えた件か、前に知らせたタスクが閉じた後に"
-          f"新しく赤になった件か、前に知らせたタスクが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたがタスクに渡せなかった件）")
+    print_tell(tell, now)
     return 0 if dry else 1
 
 

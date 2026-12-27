@@ -135,6 +135,20 @@ def show_lines(paths):
             print(f"{p}:{n}: rule3 日本語の定数で比べている")
 
 
+def update(now):
+    """今の数 now を基準に書く。"""
+    BASELINE.write_text(json.dumps(now, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"VALUE_RULES_UPDATED {len(now)} ファイル")
+
+
+def show_moved(up, down):
+    for x in up:
+        print(f"NG 増えた {x}（python3 tests/value-rules.py --list {x.split(':')[0]} で行を見て、"
+              "docs/standards/machine-readable-values.md の決まり 3 に合わせて直す）")
+    for x in down:
+        print(f"NG 減った {x}（直したなら python3 tests/value-rules.py --update で基準を書き直して一緒に commit する）")
+
+
 def main(argv):
     if argv[:1] == ["--list"]:
         show_lines(argv[1:])
@@ -143,22 +157,16 @@ def main(argv):
     for u in unread:
         print(f"NG 構文木にできない・読めない: {u}")
     if argv[:1] == ["--update"]:
-        if unread:
-            return 1
-        BASELINE.write_text(json.dumps(now, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"VALUE_RULES_UPDATED {len(now)} ファイル")
-        return 0
+        if not unread:
+            update(now)
+        return 1 if unread else 0
     try:
         base = json.loads(BASELINE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"NG 基準 {BASELINE.relative_to(ROOT)} を読めない: {exc}")
         return 1
     up, down = moved(base, now)
-    for x in up:
-        print(f"NG 増えた {x}（python3 tests/value-rules.py --list {x.split(':')[0]} で行を見て、"
-              "docs/standards/machine-readable-values.md の決まり 3 に合わせて直す）")
-    for x in down:
-        print(f"NG 減った {x}（直したなら python3 tests/value-rules.py --update で基準を書き直して一緒に commit する）")
+    show_moved(up, down)
     if up or down or unread:
         return 1
     total = {r: sum(v.get(r, 0) for v in now.values()) for r in RULES}
