@@ -22,6 +22,7 @@ import time
 import traceback
 
 import api_core
+import api_tokens
 import boardview
 import installed
 from ports import chat
@@ -122,7 +123,7 @@ class Server:
 
     def __init__(self, core, read, scope, now=time.time):
         self.core, self.read, self.scope, self.now = core, read, scope, now
-        self.tools = {t["name"]: t for t in TOOLS if api_core.allowed(scope, t["need"])}
+        self.tools = {t["name"]: t for t in TOOLS if api_tokens.allowed(scope, t["need"])}
 
     def handle(self, msg):
         """1 つのメッセージへの答え（送らない物は None）。"""

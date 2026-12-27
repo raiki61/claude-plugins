@@ -1,45 +1,36 @@
 """受け口の層: API（--board の /api/v1/）と MCP の stdio（mcp_stdio。--mcp）が共通に呼ぶ関数の集まり。設計は
 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・7・8。
 
-持つのは次の 4 つだけで、タスクの決まり（止める条件など）は持たない。止める条件は、渡された入口の関数（CLI と同じ入口）が決める。
-- トークン: 会社の外の設定ファイル（tokens.toml、権限 600）に、値でなく SHA-256 の値で置き、名前と範囲（read・ask・owner）を結ぶ。
-- 予約: 同じ番号の 2 度目の POST を 1 つにするファイル（api-requests/<番号>.json）。中身を書いた一時のファイルを os.link で予約の名前に
-  結ぶので、名前が在れば失敗し、プロセスが 2 つでも割り込まれない。同じ番号の 2 度目には、成否に依らず 1 度目の答えを返す。
+持つのは次の 2 つだけで、タスクの決まり（止める条件など）は持たない。止める条件は、渡された入口の関数（CLI と同じ入口）が決める。
 - 起動を裏の糸で回すこと: タスクを足す POST は、検査（すぐ終わる）までを待って 202 を返し、起動（順番待ちに積むか部署を立てる）は
-  裏の糸で回して、結果を予約に書く。
+  裏の糸で回して、結果を予約（api_reserve.py）に書く。同じ番号の 2 度目には、成否に依らず 1 度目の答えを返す。
 - タスクを取る操作（claim・heartbeat・release）の錠と書き: 錠（claims/<タスク番号>.lock）の中でログを読み直し、答えを芯の
   taskcore/claim.py に聞いて、claim の行を足す。
 
-流れの入口（orders など）は import しない。ask・note・settle の 3 つの関数と、タスク番号から受けた会社と頼んだ会社の受信箱を引く
+トークンは api_tokens.py が持つ（ここは、値から引いた名前だけを受け取る）。流れの入口（orders など）は import しない。ask・note・settle の 3 つの関数と、タスク番号から受けた会社と頼んだ会社の受信箱を引く
 inbox_for を受け取って呼ぶ（設計の 8。分けたときは、この 4 つを差し替えれば会社の形の無い使い方ができる）。
 """
 
 import dataclasses
-import hashlib
-import hmac
 import json
 import os
 import re
-import secrets
 import threading
 import time
-import tomllib
 import typing
 
-from kit import filex, procx, timex
+from kit import filex
+import api_reserve
 import inboxio
 from taskcore import claim as C
 from taskcore import ledger, states
 
-SCOPES = ("read", "ask", "owner")   # 範囲。後ろほど広い（owner は ask に加えて持ち主の問いを閉じられる）
 LOCAL = "local"                     # CLI と stdio の取り手の名前の前に付ける字。トークンの名前には使えない
-PAGE = "board"                      # --board のページの使い捨ての鍵（page_token）の名前。トークンの名前には使えない
 VIA = inboxio.VIA                   # 行の直下の via の値（外の口。API・stdio の MCP・会話の外から打つ CLI）
 ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\Z")          # inboxio.new_id の形
 QUESTION_RE = re.compile(r"(?:\d{8}-\d{6}-)?[0-9a-f]{6}(?:#\d+)?\Z")   # 問いの番号（--board と同じ <結果報告の番号>#<n>）
 FULL_NAME_RE = re.compile(r"[a-z0-9._-]{1,64}/[a-z0-9._-]{1,64}\Z")   # 取り手の名前の全体（<トークンの名前か local>/<claimant>）
 TITLE_MAX = 200
-STARTING, FAILED = "starting", "failed"
 RETRY_AFTER = 5   # 起動の途中のタスクへの足しに返す Retry-After（秒）
 
 
@@ -48,165 +39,10 @@ def state_dir(env=os.environ):
     return os.path.join(env.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "works-dispatch")
 
 
-def config_dir(env=os.environ):
-    """会社の外の設定の置き場（XDG_CONFIG_HOME〔既定 ~/.config〕の下の works-dispatch）。トークンと通知の設定を置く。"""
-    return os.path.join(env.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "works-dispatch")
-
-
-def tokens_path(env=os.environ):
-    return os.path.join(config_dir(env), "tokens.toml")
-
-
 # ---- トークン ----
-
-def _hash(value):
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def load_tokens(path):
-    """tokens.toml の [[token]] の並び [{"name", "scope", "sha256"}]。無ければ []。形の外れた項目は飛ばす（範囲を広げない）。"""
-    try:
-        with open(path, "rb") as f:
-            raw = tomllib.load(f)
-    except FileNotFoundError:
-        return []
-    out = []
-    for t in raw.get("token") or []:
-        if isinstance(t, dict) and C.NAME.fullmatch(str(t.get("name") or "")) and t.get("scope") in SCOPES \
-                and re.fullmatch(r"[0-9a-f]{64}", str(t.get("sha256") or "")):
-            out.append({"name": t["name"], "scope": t["scope"], "sha256": t["sha256"], "created": t.get("created")})
-    return out
-
-
-def _dump(entries):
-    """トークンの並びを tokens.toml の字にする。値は名前（C.NAME の字だけ）・範囲・16 進の字・日時なので、引用符の中で逃がす字は無い。"""
-    lines = ["# works-dispatch の API のトークン（値でなく SHA-256 の値。--token new・--token revoke で書く）", ""]
-    for t in entries:
-        lines += ["[[token]]", f'name = "{t["name"]}"', f'scope = "{t["scope"]}"', f'sha256 = "{t["sha256"]}"']
-        if t.get("created"):
-            lines.append(f'created = "{t["created"]}"')
-        lines.append("")
-    return "\n".join(lines)
-
-
-def _change_tokens(path, change):
-    """錠の中で tokens.toml を読み直し、change(並び) の返した並びで書き替える。初めて作るときは先に中身の無いファイルを 600 で作り、
-    filex.replace がその権限を引き継ぐ（umask のままの権限で置かれる間を作らない）。change の返す None は書かない。"""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with filex.lock(path + filex.LOCK_SUFFIX):
-        entries = load_tokens(path)
-        got = change(entries)
-        if got is None:
-            return False
-        if not os.path.exists(path):
-            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-        filex.replace(path, _dump(got))
-        os.chmod(path, 0o600)
-        return True
-
-
-def new_token(path, name, scope, now=time.time):
-    """名前 name・範囲 scope のトークンを作って書き、値を返す（値は 1 度だけ呼び手が画面に出す）。止める訳は ValueError。"""
-    if not C.NAME.fullmatch(name or "") or name in (LOCAL, PAGE):
-        raise ValueError(f"トークンの名前は [a-z0-9._-] の 1〜64 字で、{LOCAL}・{PAGE} 以外にする")
-    if scope not in SCOPES:
-        raise ValueError(f"範囲は {'・'.join(SCOPES)} のどれか")
-    value = secrets.token_urlsafe(32)
-    stamp = timex.utc(now())
-    if not _change_tokens(path, lambda entries: None if any(t["name"] == name for t in entries)
-                          else entries + [{"name": name, "scope": scope, "sha256": _hash(value), "created": stamp}]):
-        raise ValueError(f"名前 {name} のトークンはもう在る（--token revoke {name} で消してから作り直す）")
-    return value
-
-
-def revoke_token(path, name):
-    """名前 name のトークンを消す。在れば True。"""
-    if not os.path.exists(path):
-        return False
-    return _change_tokens(path, lambda entries: None if all(t["name"] != name for t in entries)
-                          else [t for t in entries if t["name"] != name])
-
-
-def page_token():
-    """--board のページに埋める使い捨ての鍵: (値, Tokens の extra に渡す項目)。範囲は owner で、名前は PAGE（足しと閉じの記録の
-    from に残る）。ファイルには書かず、--board を止めれば効かなくなる。"""
-    value = secrets.token_urlsafe(32)
-    return value, {"name": PAGE, "scope": "owner", "sha256": _hash(value)}
-
-
-class Tokens:
-    """要求ごとに設定ファイルの更新時刻を見て、変わっていれば読み直す（取り消しは --board を立て直さずに効く）。
-    extra はファイルの外の項目（page_token の物）で、ファイルの項目と同じく比べる。"""
-
-    def __init__(self, path, extra=()):
-        self.path, self.key, self.entries, self.lock = path, None, [], threading.Lock()
-        self.extra = list(extra)
-
-    def _fresh(self):
-        try:
-            st = os.stat(self.path)
-            key = (st.st_mtime_ns, st.st_size)
-        except FileNotFoundError:
-            key = None
-        with self.lock:
-            if key != self.key:
-                self.entries, self.key = (load_tokens(self.path) if key else []), key
-            return self.entries
-
-    def who(self, value):
-        """トークンの値 → {"name", "scope"} か None。全部の項目と compare_digest で比べる（途中で抜けない）。"""
-        if not value:
-            return None
-        got, h = None, _hash(value)
-        for t in self._fresh() + self.extra:
-            if hmac.compare_digest(t["sha256"], h):
-                got = {"name": t["name"], "scope": t["scope"]}
-        return got
-
-
-def allowed(scope, need):
-    """範囲 scope で、need（read・ask・owner）の操作ができるか。"""
-    return scope in SCOPES and SCOPES.index(scope) >= SCOPES.index(need)
 
 
 # ---- 予約 ----
-
-class Reservations:
-    """api-requests/<番号>.json。作るのは os.link（名前が在れば失敗）、書き足しは一時のファイルから os.replace。"""
-
-    def __init__(self, folder):
-        self.folder = folder
-
-    def path(self, i):
-        return os.path.join(self.folder, f"{i}.json")
-
-    def read(self, i):
-        return filex.read_dict(self.path(i))
-
-    def create(self, i, data):
-        """予約を作る。もう在れば False。"""
-        os.makedirs(self.folder, exist_ok=True)
-        tmp = os.path.join(self.folder, f".{i}.{os.getpid()}-{secrets.token_hex(4)}.tmp")
-        with open(tmp, "x", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, sort_keys=True)
-        try:
-            os.link(tmp, self.path(i))
-            return True
-        except FileExistsError:
-            return False
-        finally:
-            os.unlink(tmp)
-
-    def update(self, i, data):
-        filex.write_json(self.path(i), data, sort_keys=True)
-
-    def live(self, i):
-        """予約を読む。起動の途中（starting）で、起動を回すプロセスが居なければ failed に書き直す（列の先頭で 503 が続かない）。"""
-        rec = self.read(i)
-        if rec and rec.get("state") == STARTING and not procx.alive(rec.get("pid")):
-            rec = {**rec, "state": FAILED, "said": "起動を回していたプロセスが途中で終わった（同じ中身は新しい番号で送り直す）"}
-            self.update(i, rec)
-        return rec
 
 
 # ---- 受け口 ----
@@ -288,7 +124,7 @@ class Core:
     def __init__(self, entries, inbox_for, now=time.time, env=os.environ, spawn=None):
         self.entries, self.inbox_for = entries, inbox_for
         self.now, self.env = now, env
-        self.res = Reservations(os.path.join(state_dir(env), "api-requests"))
+        self.res = api_reserve.Reservations(os.path.join(state_dir(env), "api-requests"))
         self.spawn = spawn or (lambda f: threading.Thread(target=f, daemon=True).start())
 
     # ---- タスクを足す ----
@@ -308,11 +144,11 @@ class Core:
         got = self.entries.ask(req, True)
         if got.get("rc"):
             return (422 if got["rc"] == 2 else 500), {"reason": "refused", "said": got.get("said")}
-        rec = {"kind": "ask", "id": tid, "digest": dig, "token": who, "state": STARTING, "pid": os.getpid(), "at": self.now()}
+        rec = {"kind": "ask", "id": tid, "digest": dig, "token": who, "state": api_reserve.STARTING, "pid": os.getpid(), "at": self.now()}
         if not self.res.create(tid, rec):
             return self._again(self.res.live(tid) or {}, dig)
         self.spawn(lambda: self._launch(tid, req, rec))
-        return 202, {"id": tid, "state": STARTING}
+        return 202, {"id": tid, "state": api_reserve.STARTING}
 
     def _launch(self, tid, req, rec):
         try:
@@ -321,7 +157,7 @@ class Core:
             got = {"rc": 1, "said": f"{type(e).__name__}: {e}"}
         sent = got.get("id")
         if got.get("rc") or not sent:
-            state, held = FAILED, None
+            state, held = api_reserve.FAILED, None
         elif sent != tid:
             state, held = "held", sent
         else:
@@ -338,9 +174,9 @@ class Core:
         out = {"id": rec.get("id"), "state": rec.get("state")}
         if rec.get("held"):
             out["held"] = rec["held"]
-        if rec.get("said") and rec.get("state") in (FAILED,):
+        if rec.get("said") and rec.get("state") in (api_reserve.FAILED,):
             out["said"] = rec["said"]
-        return (202 if rec.get("state") == STARTING else 200), out
+        return (202 if rec.get("state") == api_reserve.STARTING else 200), out
 
     # ---- 読み ----
 
@@ -379,7 +215,7 @@ class Core:
         """足し先のタスク番号と、足せない答え（起動の途中の 503。足せるなら None）の組。同じ中身の動いているタスクへ寄せた物は、寄せた先に足す。"""
         target = self.res.live(tid)
         if target and target.get("kind", "ask") == "ask":
-            if target.get("state") == STARTING:
+            if target.get("state") == api_reserve.STARTING:
                 return tid, (503, {"reason": "starting", "retry_after": RETRY_AFTER, "said": "タスクを起動している途中。少し置いて同じ番号で送り直す"})
             if target.get("held"):
                 tid = target["held"]   # 同じ中身の動いているタスクへ寄せた: 寄せた先に足す（GET と同じ読み方）

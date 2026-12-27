@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.request
 
-import api_core
+import api_tokens
 import boardhttp
 import boardsnap
 import boardview
@@ -124,13 +124,13 @@ def _build_snapshot(ports, common):
 
 
 def _api_wiring(snap, ports, api):
-    """/api/v1/ の受け口の組（core・tokens・fails）と、ページに埋める使い捨ての鍵（api_core.page_token）の値の組。
+    """/api/v1/ の受け口の組（core・tokens・fails）と、ページに埋める使い捨ての鍵（api_tokens.page_token）の値の組。
     api が無ければ (None, "")（鍵が無いので、ページは答える口を出さない）。"""
     if api is None:
         return None, ""
-    key, entry = api_core.page_token()
+    key, entry = api_tokens.page_token()
     return {"core": api(boardview.inbox_for(snap.starts, snap.common_dir)),
-            "tokens": api_core.Tokens(api_core.tokens_path(ports.env), extra=[entry]), "fails": boardhttp.Fails()}, key
+            "tokens": api_tokens.Tokens(api_tokens.tokens_path(ports.env), extra=[entry]), "fails": boardhttp.Fails()}, key
 
 
 def page_template():

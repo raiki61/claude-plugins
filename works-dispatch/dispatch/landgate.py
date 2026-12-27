@@ -29,7 +29,7 @@ def run_check(command, cwd, env=None):
 @dataclasses.dataclass(frozen=True)
 class Outer:
     """--land が外とやり取りする口。ports は git・gh・herdr・claude の口、pause はゲートのブランチに push した後 run が現れるのを見に行く間の待ち、
-    checker はローカルの検証のコマンドを回す関数、after は push し終えた後に合図（[[land.after]]）を呼ぶ関数（calls.fire。出す行の並びを返す。
+    checker はローカルの検証のコマンドを回す関数、after は push し終えた後に合図（[[land.after]]）を呼ぶ関数（aftercalls.fire。出す行の並びを返す。
     無ければ None）。打った所（入口か試験）が決め、回し直しても替わらない。"""
 
     ports: typing.Any

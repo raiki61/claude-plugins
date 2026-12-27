@@ -9,6 +9,7 @@ import sys
 from kit import timex
 from ports import chat
 import api_core
+import api_tokens
 import boardview
 import mcp_stdio
 import routing
@@ -27,7 +28,7 @@ def options(ap):
     ap.add_argument("--fence", type=int, metavar="番号", help="--heartbeat・--release と一緒に: --claim が出した fence の番号")
     ap.add_argument("--token", nargs="+", metavar=("new|revoke", "名前"), help="API のトークンを作る（new <名前> --scope <範囲>。値は 1 度だけ出す）"
                     "か消す（revoke <名前>）。置き場は ~/.config/works-dispatch/tokens.toml")
-    ap.add_argument("--scope", choices=api_core.SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
+    ap.add_argument("--scope", choices=api_tokens.SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
                     "対話の端末からだけ作れる）")
     ap.add_argument("--mcp", action="store_true", help=f"MCP の stdio のサーバーとして動く（{chat.NAME}・Codex の設定から起動する。範囲は環境変数 "
                     "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
@@ -138,13 +139,13 @@ def _claim(a, ports, op, tid):
 
 def _token(a):
     """--token new <名前> --scope <範囲> / --token revoke <名前>（設計の 3 の「認証」）。"""
-    path = api_core.tokens_path()
+    path = api_tokens.tokens_path()
     verb, rest = a.token[0], a.token[1:]
     if verb not in ("new", "revoke") or len(rest) != 1:
         print("止めた: --token new <名前> --scope <範囲> か --token revoke <名前> の形で打つ")
         return 2
     if verb == "revoke":
-        if not api_core.revoke_token(path, rest[0]):
+        if not api_tokens.revoke_token(path, rest[0]):
             print(f"止めた: 名前 {rest[0]} のトークンは無い（{path}）")
             return 2
         print(f"消した: トークン {rest[0]}（動いている --board にも次の要求から効く）")
@@ -156,7 +157,7 @@ def _token(a):
         print("止めた: 範囲 owner のトークンは、対話の端末（標準入力が端末）からだけ作る（AI が自分で持ち主の範囲を持たないため）")
         return 2
     try:
-        value = api_core.new_token(path, rest[0], a.scope)
+        value = api_tokens.new_token(path, rest[0], a.scope)
     except (ValueError, OSError) as e:
         print(f"止めた: {e}")
         return 2

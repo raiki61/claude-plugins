@@ -19,10 +19,10 @@ import typing
 import config
 import convos
 import deptattrs
-import endings
 import ghx
 import gitx
 import inboxio
+import leftovers
 import placeattrs
 import relays
 import roster
@@ -73,7 +73,7 @@ class SentBack:
 
 
 def stop_after(payload, site, sent, settings):
-    """結果報告し終えた部署のターンの終わりに差し戻す訳（endings.leftover が unlanded か finish のとき）。差し戻さないなら None。site は部署の作業場
+    """結果報告し終えた部署のターンの終わりに差し戻す訳（leftovers.leftover が unlanded か finish のとき）。差し戻さないなら None。site は部署の作業場
     （Site）、sent は差し戻しの数え方（SentBack）、settings は dispatch の設定の置き場。unlanded は --land を使う会社（会社の形の [land] の取り込み方が
     ff-after-ci）だけ（PR で入れる会社は、ブランチがメインブランチに入るのを人の見直しが待つ）。未解決の質問に担当者を書いただけでは、その担当者が
     タスクを受けていなければ誰も追わない。leftover が waiting（頼んだ返事を待つ）か handed（入れる手を別のタスクに預けた）なら、sent の rearm() で
@@ -81,7 +81,7 @@ def stop_after(payload, site, sent, settings):
     sid, attrs, g = payload.get("session_id"), site.attrs, site.g
     if attrs.session and sid and attrs.session != sid:
         return None
-    got = endings.leftover(site.cwd, attrs, g, site.gh)
+    got = leftovers.leftover(site.cwd, attrs, g, site.gh)
     if got is not None and got[0] in ("waiting", "handed") and sent.rearm:
         sent.rearm()
     if sent.count >= deliver.STOP_LIMIT or got is None or got[0] in ("waiting", "handed"):

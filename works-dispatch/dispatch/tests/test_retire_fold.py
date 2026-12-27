@@ -12,6 +12,7 @@ import dispatch
 import claudex_talk
 import cleans
 import deliver_target
+import leftovers
 import says
 import endings
 import retire
@@ -274,8 +275,8 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         self.assertTrue(os.path.exists(self.place))
         said = self.said()
         self.assertEqual(len(said), 1)
-        self.assertIn(f": {endings.fold_line('q1')} ", said[0]["text"])   # 本文を指すファイルでなく、1 行に本文ごと載る
-        self.assertEqual(self.g.worktree_attrs(self.place)[endings.FOLD_TOLD], "q1")
+        self.assertIn(f": {leftovers.fold_line('q1')} ", said[0]["text"])   # 本文を指すファイルでなく、1 行に本文ごと載る
+        self.assertEqual(self.g.worktree_attrs(self.place)[leftovers.FOLD_TOLD], "q1")
         rc, out = self.main(self.src)   # 次の回は 2 度送らない。畳む手を示す
         self.assertIn("--retire '調べ'", self.line(out))
         self.assertTrue(os.path.exists(self.place))
@@ -292,7 +293,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                 self.assertTrue(self.line(out), out)
                 self.assertTrue(os.path.exists(self.place))   # 畳まずに、合図を 1 行送って印す
                 self.assertEqual(len(self.said()), 1, out)
-                self.assertEqual(self.g.worktree_attrs(self.place)[endings.FOLD_TOLD], "q1")
+                self.assertEqual(self.g.worktree_attrs(self.place)[leftovers.FOLD_TOLD], "q1")
 
     def _talks(self, *talks):
         """部署の場所に居る会話の一覧を talks だけにする。"""
@@ -361,7 +362,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         self.assertIn("--retire '調べ'", got)
         self.assertTrue(os.path.exists(self.place))
         self.assertEqual(self.said(), [])
-        self.assertNotIn(endings.FOLD_TOLD, self.g.worktree_attrs(self.place))
+        self.assertNotIn(leftovers.FOLD_TOLD, self.g.worktree_attrs(self.place))
 
     def test_an_unlanded_department_without_a_merged_pr_says_nothing(self):
         # PR のレビューか --land を待つ部署（PR で入れる会社のふつうの形）。回ごとに行を出さない
@@ -374,7 +375,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
 
     def test_already_signaled_department_is_folded_once_the_transcript_says_nobody_typed(self):
         self.transcript(self.user("human", "1970-01-01T00:10:00Z"))
-        provision.mark(self.place, self.src, {endings.FOLD_TOLD: "q1"}, self.g)
+        provision.mark(self.place, self.src, {leftovers.FOLD_TOLD: "q1"}, self.g)
         rc, out = self.main(self.src)
         self.assertIn("会話を再開させずに畳んだ", out)
 
@@ -390,7 +391,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
             rc, out = self.main(self.src)
             self.assertIn("部署 co/調べ は残した（訳）", self.line(out))   # --retire の手の最後の行をそのまま添える
             self.assertTrue(os.path.exists(self.place))
-            self.assertEqual(self.g.worktree_attrs(self.place)[endings.FOLD_TRIED], "q1")
+            self.assertEqual(self.g.worktree_attrs(self.place)[leftovers.FOLD_TRIED], "q1")
             rc, out = self.main(self.src)
             got = self.line(out)
             self.assertIn("--retire '調べ'", got)
@@ -404,7 +405,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("止めた: 訳", self.line(out))   # --say の手の最後の行をそのまま添える
         self.assertTrue(os.path.exists(self.place))
-        self.assertNotIn(endings.FOLD_TOLD, self.g.worktree_attrs(self.place))
+        self.assertNotIn(leftovers.FOLD_TOLD, self.g.worktree_attrs(self.place))
 
         why = "書けない"
 
@@ -415,4 +416,4 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertTrue(any(self.DEPT in x and why in x for x in out.splitlines()), out)   # 部署の名前と、止めた訳を 1 行に出す
         self.assertTrue(os.path.exists(self.place))
-        self.assertNotIn(endings.FOLD_TOLD, self.g.worktree_attrs(self.place))
+        self.assertNotIn(leftovers.FOLD_TOLD, self.g.worktree_attrs(self.place))

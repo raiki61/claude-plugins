@@ -30,11 +30,11 @@ from kit import filex
 import deptattrs
 import gitx
 from ports import term
-import orders
 import delivers
 import roster
 import reorg
 from handoversteps import Begun, Company, Heir, Prev, Steps, unread
+import shaperole
 import windows
 import wakemark
 import wakenames
@@ -133,7 +133,7 @@ def handover(a, ports, cwd):
 
 class _Handover:
     """handover の 1 回の状態（後継の場所と属性・前の部署・移す物・出す行）と、その段。段は、続けるなら None、止めるなら終了の値を返す。
-    notes は orders.shape_role が返した list で、段は同じ list に足す。"""
+    notes は shaperole.shape_role が返した list で、段は同じ list に足す。"""
 
     def __init__(self, a, ports, cwd):
         self.a, self.ports, self.cwd = a, ports, cwd
@@ -211,7 +211,7 @@ class _Handover:
     def read_plan(self):
         """後継の役で順番待ちを通し、読んだ所と写す未読の知らせを読み、移す物の行（plan）を作る。"""
         ports, old, prev, attrs, company, inbox = self.ports, self.old, self.prev, self.attrs, self.company, self.company.inbox
-        the_role, notes = orders.shape_role(company.root, self.settings, attrs.role, ports.git)
+        the_role, notes = shaperole.shape_role(company.root, self.settings, attrs.role, ports.git)
         self.notes = notes
         self.queue = queue = wakequeue.queued(inbox, prev.place) if prev.place else []
         bad = delivers.gate_queued(queue, the_role, f"{company.name}/{attrs.name}", company.root, ports)

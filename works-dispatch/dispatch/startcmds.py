@@ -3,6 +3,7 @@
 
 import os
 
+import aftercalls
 import calls
 import catchup_fold
 import deptstart
@@ -48,7 +49,7 @@ def commands(a, ports):
     if a.call is not None:
         return calls.call(a, ports, os.getcwd(), deptstart._task)
     if a.after_task is not None:
-        return calls.after_task(a, ports, deptstart._task)
+        return aftercalls.after_task(a, ports, deptstart._task)
     if a.start is not None or a.due:
         return _start_or_due(a, ports)
     return routing.NEXT

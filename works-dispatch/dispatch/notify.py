@@ -23,7 +23,7 @@
 - 待ちの上限: 1 通を SEND_WAIT 秒で打ち切る（期限を足さない決まり D5 の狭い例外。設計 docs/specs/2026-10-14-catchup-dispatch-design.md の D5）。
   上限が無いと、届かないサーバーを OS の接続の時間切れまで待ち、その間ほかの会社の --board も控えの錠で待つ。
 
-設定は <設定の置き場>/notify.toml（api_core.config_dir。トークンの設定ファイルと同じ所）。
+設定は <設定の置き場>/notify.toml（api_tokens.config_dir。トークンの設定ファイルと同じ所）。
 
     base = "https://ntfy.example.ts.net"   # ntfy のサーバーの URL。環境変数 NTFY_BASE が在ればそちらを使う
     topic = "works-xxxxxxxx"                # トピック
@@ -48,6 +48,7 @@ import urllib.parse
 import urllib.request
 
 import api_core
+import api_tokens
 from kit import filex
 from taskcore import goal as G
 from taskcore import questions as Q
@@ -71,7 +72,7 @@ PUBLIC = ("ntfy.sh",)   # 誰でもトピックを読み書きできる公開の
 
 
 def config_path(env=os.environ):
-    return os.path.join(api_core.config_dir(env), CONFIG)
+    return os.path.join(api_tokens.config_dir(env), CONFIG)
 
 
 def record_path(env=os.environ):

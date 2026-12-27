@@ -1,7 +1,7 @@
 """順番待ちが渡らずに止まった部署を、窓に字を打たずに動かす部品。部署の今の形を 1 つに決め（dept_state。--tree の行と --nudge が
 共に見る）、止まった訳を読み（stuck_why）、動かせない形なら動かす手の言葉を返し（seat_state から seat_lost・vacant_desk）、動かせる形なら
 attach で戻すか裏の会話を起動し直す（wake_stuck・restart_quiet）。頼む（orders.py）・知らせる（says.py）・催促する（nudges.py）・
-部署を移す（movehold.py）・--tree（calls.annotate）の流れが共に使う。
+部署を移す（movehold.py）・--tree（treeasks.annotate）の流れが共に使う。
 
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク 4f1797）。
 """
@@ -43,7 +43,7 @@ STUCK = treelines.STUCK
 
 
 def dept_state(dept, seen):
-    """部署の今の形を 1 つに決める (種類, 値)。--tree の行（calls.annotate が部署の dept_state に置き、treelines が字にする）と、--nudge の
+    """部署の今の形を 1 つに決める (種類, 値)。--tree の行（treeasks.annotate が部署の dept_state に置き、treelines が字にする）と、--nudge の
     すること（nudges.nudge が種類で手を引く）は、どちらもこの答えだけを見る。seen は stuck_facts の見立てに、talk_away（窓は在るのに会話が
     居ない。convos.talk_away）と queue（順番待ちの件数）を足した物。種類は、先に当たった物:
     1. 順番待ちが止まっている（STUCK の stalled・wait_blocks・held。stuck_facts の順）。

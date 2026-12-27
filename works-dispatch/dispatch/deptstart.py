@@ -7,7 +7,7 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 import json
 import os
 
-import calls
+import aftercalls
 import config
 import deptbrief
 import deptfind
@@ -432,10 +432,10 @@ class _TaskStart:
         a, prov, pane = self.a, self.prov, self.pane
         if self.result == "started" and not self.existed:
             # 部署を新しく立てた後の合図（会社の形の [[task.after]]）。開き直し（--task の打ち直し・--move）では呼ばない
-            after, bad = calls.task_rules(self.info)
+            after, bad = aftercalls.task_rules(self.info)
             self.notes += [f"注記: {b}" for b in bad]
             if after:
-                self.notes += [n for n in [calls.task_later(a, self.ports, self.repo.source, prov["path"])] if n]
+                self.notes += [n for n in [aftercalls.task_later(a, self.ports, self.repo.source, prov["path"])] if n]
         print("\n".join(self.notes + [f"部署 {self.where}  {a.branch}  {self.account}  {self.result}"] +
                         ([f"- ペイン {pane}（{self.pane_label}）、作業場 {prov['path']}、連絡の道: {self.route}"] if pane else [])))
         return 0 if self.result == "started" else 1   # 起きなかった（launch_failed・blocked など）を、呼んだ側（--ask・台本）に終了の値で知らせる

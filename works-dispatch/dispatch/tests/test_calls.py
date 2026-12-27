@@ -14,12 +14,14 @@ from deptattrs import Attrs
 from . import test_deliver
 from .test_provision import git
 from .worlds import Steps
+import aftercalls
 import calls
 from kit import filex, procx
 import askboss
 import autoask
 import roleload
 import roster
+import treeasks
 import treelines
 import gitx
 import wakequeue
@@ -148,11 +150,11 @@ class Fields(unittest.TestCase):
 
     def test_task_after_is_read_like_land_after(self):
         text = '[[task.after]]\nrole = "配布"\ntool = "spread-plugins"\ninput = { dry_run = true }\n[[task.after]]\ntool = "x"\n'
-        got, problems = calls.task_rules({"path": "/c.toml", "text": text})
+        got, problems = aftercalls.task_rules({"path": "/c.toml", "text": text})
         self.assertEqual(got, [{"role": "配布", "tool": "spread-plugins", "input": {"dry_run": True}}])
         self.assertEqual(problems, ["/c.toml: task.after[1] は role・tool（空でない文字列）と input（表。省けば空）で書く"])
-        self.assertEqual(calls.task_rules({"path": "/c.toml", "text": 'task = 1\n'}), ([], ["/c.toml: task が表で無い"]))
-        self.assertEqual(calls.task_rules({"path": None, "text": None}), ([], []))
+        self.assertEqual(aftercalls.task_rules({"path": "/c.toml", "text": 'task = 1\n'}), ([], ["/c.toml: task が表で無い"]))
+        self.assertEqual(aftercalls.task_rules({"path": None, "text": None}), ([], []))
 
 
 class ToolEnv(unittest.TestCase):
@@ -226,7 +228,7 @@ class Call(unittest.TestCase):
         self.assertIn("p2 で失敗", brief)
         # 外れは --tree で数えられる
         companies = [{"root": self.src, "name": "src", "skills": [], "departments": []}]   # tree.build の会社の 1 件の形
-        calls.annotate(companies, os.path.dirname(self.cfg), self.g)
+        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
         self.assertEqual(companies[0]["tools"][0]["misses"], 1)
 
     def test_a_rerun_inside_the_handed_over_ask_returns_the_miss_instead_of_handing_over_again(self):
@@ -250,7 +252,7 @@ class Call(unittest.TestCase):
         # 合図（--land の後に呼ぶ）は打ち直しを見分けず、今までどおり回しに行く
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
-        calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {"dry": True}}], self.src, autoask.AutoAsk(a, self.ports, None),
+        aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {"dry": True}}], self.src, autoask.AutoAsk(a, self.ports, None),
                    Attrs.of({"ask": first, "boss": "窓口", "boss-inbox": self.inbox}))
         last = [r for r in deliver.records(self.inbox) if r["kind"] == "miss"][-1]
         self.assertEqual((last.get("rerun_of"), bool(last.get("ask"))), (None, True))
@@ -284,16 +286,16 @@ class Call(unittest.TestCase):
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, after_task=self.place)
-        rc, out = self.capture(lambda: calls.after_task(a, self.ports, None))
+        rc, out = self.capture(lambda: aftercalls.after_task(a, self.ports, None))
         self.assertEqual((rc, out.strip()), (0, "呼ぶ物は無い（会社の形に [[task.after]] が無い）"))
         with open(os.path.join(self.src, ".claude", "company.toml"), "a", encoding="utf-8") as f:
             f.write('\n[[task.after]]\nrole = "配布"\ntool = "spread-plugins"\n')
         provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
         provision.mark(self.place, self.src, {"name": "調べ", "boss": "別の部署", "boss-inbox": "/elsewhere"}, self.g)
-        with filex.lock(os.path.join(self.inbox, calls.TASK_AFTER_LOCK), wait=False):   # 同じ会社のほかの合図が呼んでいる
-            rc, out = self.capture(lambda: calls.after_task(a, self.ports, None))
+        with filex.lock(os.path.join(self.inbox, aftercalls.TASK_AFTER_LOCK), wait=False):   # 同じ会社のほかの合図が呼んでいる
+            rc, out = self.capture(lambda: aftercalls.after_task(a, self.ports, None))
         self.assertEqual((rc, out.strip(), deliver.records(self.inbox)), (0, "飛ばした: 同じ会社の、部署を立てた後のほかの合図が呼んでいる", []))
-        rc, out = self.capture(lambda: calls.after_task(a, self.ports, None))
+        rc, out = self.capture(lambda: aftercalls.after_task(a, self.ports, None))
         self.assertEqual(rc, 0, out)
         self.assertIn("合図（部署 調べ を立てた後）: 配布/spread-plugins AI に回した", out)
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
@@ -326,7 +328,7 @@ class Call(unittest.TestCase):
         self.use("true")
         self.shape(shape_text("true").replace('name = "調べ役"\n', 'name = "調べ役"\naccount = "cheapest"\n', 1))
         companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": []}]
-        calls.annotate(companies, os.path.dirname(self.cfg), self.g)
+        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
         self.assertEqual(companies[0]["tools"][0]["account"], "cheapest")
         companies[0].update(info_source=None, description=None)
         self.assertIn("片づかなければ 調べ役 に回す（先に使うアカウント cheapest）  外れ 0 回", "\n".join(treelines.lines(companies)))
@@ -335,7 +337,7 @@ class Call(unittest.TestCase):
         # 外したツールは --land の合図で黙って呼ばれなくなるので、--tree の会社の注記に出す
         self.use("true", fallback='fallback_role = "見張り"')
         companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": []}]
-        calls.annotate(companies, os.path.dirname(self.cfg), self.g)
+        treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
         self.assertEqual(companies[0]["tools"], [])
         self.assertIn("回す先 見張り が会社の形の役にも受け持ちにも無いので外す", companies[0]["problems"][0])
 
@@ -389,7 +391,7 @@ class Call(unittest.TestCase):
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
-        lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
+        lines = aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
                            Attrs.of({"boss": "窓口", "boss-account": "a1", "boss-inbox": self.inbox}))
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         # 回したタスクの依頼元は、メインブランチに入れた部署の依頼元（順番待ちの件の印。渡すときに部署の属性へ書く）
@@ -406,7 +408,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         place_dir = self.g.git_dir(self.place)
-        fire = lambda: calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
+        fire = lambda: aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
                                   self.g.worktree_attrs(self.place))
         # 待ち受けの居た跡が無ければ積んでも渡す者が居ないので止める。訳は合図の行のすぐ下に出る
         lines = fire()
@@ -437,7 +439,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
-        lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
+        lines = aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))   # 回したタスクの依頼元は会社の窓口
         self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-inbox")), ("タスク番号", self.inbox))
@@ -450,7 +452,7 @@ class Call(unittest.TestCase):
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
-        lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
+        lines = aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         self.assertNotIn("依頼元が分からない", "\n".join(lines))
         (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
@@ -465,7 +467,7 @@ class Call(unittest.TestCase):
                                brief=None, task=None, branch=None, role=None, persistent=False)
         provision.mark(self.src, self.src, {"ask": "20261029-005748-29e7fd", "boss": "窓口", "boss-session": "s0",
                                             "boss-inbox": self.inbox}, self.g)
-        calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
+        aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
         (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         marks = item["marks"]
         self.assertEqual((marks.get("boss"), marks.get("boss-session"), marks.get("boss-inbox")), ("窓口", "s0", self.inbox))
@@ -484,11 +486,11 @@ class Call(unittest.TestCase):
 
     def test_fire_after_a_batch_names_every_member_and_parents_the_riders_asks(self):
         # 束（束の設計 9）: 合図は 1 回。ツールに部署の名前の並びを渡し、回したタスクの親に乗った部署の受けているタスクを並べる（結果報告済みと束ね役と同じタスクは除く）
-        self.use(self.script(f"import os, sys; print(os.environ['{calls.WORKS_LAND_MEMBERS}'].replace(chr(10), ',')); sys.exit(1)"))
+        self.use(self.script(f"import os, sys; print(os.environ['{aftercalls.WORKS_LAND_MEMBERS}'].replace(chr(10), ',')); sys.exit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         members = [{"name": "b", "ask": "r-b"}, {"name": "c", "ask": "r-c", "delivered": "r-c"}, {"name": "d", "ask": "l"}, {"name": "e"}]
-        calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
+        aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
                    Attrs.of({"name": "a", "ask": "l", "boss": "窓口", "boss-inbox": self.inbox}), members=members)
         rows = deliver.records(self.inbox)
         self.assertEqual([r["tail"] for r in rows if r["kind"] == "miss"], ["a,b,c,d,e"])

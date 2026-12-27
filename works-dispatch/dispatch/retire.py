@@ -45,10 +45,10 @@ from ports import chat, term  # noqa: E402
 import cleans  # noqa: E402
 import config  # noqa: E402
 import gitx  # noqa: E402
+import leftovers  # noqa: E402
 import queuecmds  # noqa: E402
 import retirelost  # noqa: E402
 import retiresafe  # noqa: E402
-import endings  # noqa: E402
 import roster  # noqa: E402
 import deliver_target  # noqa: E402
 import wakenames  # noqa: E402
@@ -77,7 +77,7 @@ class _Retire:
     def __init__(self, a, ports, cwd, task):
         self.a, self.ports, self.cwd, self.task = a, ports, cwd, task
         self.parked = None   # 入れずに origin に残したブランチ（メインブランチに入っていないが、origin に同じ先頭が在る）
-        self.merged = []   # 先頭を含むマージ済みの PR（endings.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
+        self.merged = []   # 先頭を含むマージ済みの PR（leftovers.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
         self.held = None   # 部署の先頭を持つローカルのほかのブランチ（控え）
 
     def _target(self, companies, here):
@@ -254,7 +254,7 @@ class _Retire:
         if self.held or before["reason"] == "waiting":
             pass   # 回答待ちだけが残す訳なら畳む（返事は受信箱に届き、--todo で追える。--clean の一覧と --done は残す）
         elif before["reason"] == "not_merged":
-            self.merged = endings.merged_into(self.path, self.attrs, self.ports.git, self.ports.gh)
+            self.merged = leftovers.merged_into(self.path, self.attrs, self.ports.git, self.ports.gh)
             self.parked, why = retiresafe.on_origin(before, self.ports.git, self.merged)
             if not self.parked:
                 return self.kept(why, 2)

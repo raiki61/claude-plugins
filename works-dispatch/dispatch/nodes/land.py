@@ -54,7 +54,7 @@ def _queue(raw, path, problems):
 
 def _after(raw, path, problems, name="land.after"):
     """[[land.after]]（メインブランチに入れた後に呼ぶツールの並び。タスク番号の設計 5.5）を読む。形の違う項目は problems に書いて外す。
-    name は注記に出す表の名前（[[task.after]] も同じ形で読む。calls.task_rules）。"""
+    name は注記に出す表の名前（[[task.after]] も同じ形で読む。aftercalls.task_rules）。"""
     if not isinstance(raw, list):
         problems.append(f"{path}: {name} が表の並び（[[{name}]]）で無い")
         return []

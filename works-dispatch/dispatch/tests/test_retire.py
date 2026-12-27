@@ -1,4 +1,4 @@
-"""終わりの印（--done。endings.finish_here）と、畳む部署を止めて畳む --retire（retire.py）の止め方と、endings.landed・endings.delivered_at・endings.talked_since。
+"""終わりの印（--done。endings.finish_here）と、畳む部署を止めて畳む --retire（retire.py）の止め方と、leftovers.landed・leftovers.delivered_at・leftovers.talked_since。
 git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from deptattrs import Attrs
@@ -11,12 +11,14 @@ import unittest
 
 from unittest import mock
 
+import askedwork
 import dispatch
 import deptstart
 import cleans
 import ghx
 import gitx
 import endings
+import leftovers
 import retire
 import wakenames
 import wakequeue
@@ -84,10 +86,10 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c2）", out)
-        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c2"]))
+        self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c2"]))
         deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "q1", "status": "sent", "at": 5,   # --again で c2 も担当者にした
                                  "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
-        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)[0], "finish")
+        self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)[0], "finish")
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
     def test_done_counts_holders_of_a_delivery_returned_to_another_company(self):
@@ -108,7 +110,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c1）", out)
         deliver.log(other, {"kind": "deliver", "id": "d0", "ask": "q0", "status": "sent", "at": 5,
                             "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c1", "ask": "c1"}]})
-        self.assertEqual(endings.received_inboxes(deliver.records(self.inbox), self.place), [other])
+        self.assertEqual(askedwork.received_inboxes(deliver.records(self.inbox), self.place), [other])
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
     def test_done_passes_a_department_without_commits_and_refuses_desks_and_residents(self):
@@ -375,7 +377,7 @@ class Retire(RetireWorld, unittest.TestCase):
 
 
 class Landed(unittest.TestCase):
-    """endings.landed（祖先か、マージ済みの PR に入ったか）と ghx.merged_pr_of。git と gh は偽物。"""
+    """leftovers.landed（祖先か、マージ済みの PR に入ったか）と ghx.merged_pr_of。git と gh は偽物。"""
 
     class G:
         GitError = gitx.GitError
@@ -409,16 +411,16 @@ class Landed(unittest.TestCase):
 
     def test_an_ancestor_is_landed_without_asking_github(self):
         gh = self.Gh(None)
-        self.assertTrue(endings.landed("/w", "main", Attrs.of({}), self.G(True), gh))
+        self.assertTrue(leftovers.landed("/w", "main", Attrs.of({}), self.G(True), gh))
         self.assertEqual(gh.asked, [])
 
     def test_a_merged_pr_counts_and_anything_unreadable_does_not(self):
         gh = self.Gh(7)
-        self.assertTrue(endings.landed("/w", "main", Attrs.of({"gh-user": "u"}), self.G(False), gh))
+        self.assertTrue(leftovers.landed("/w", "main", Attrs.of({"gh-user": "u"}), self.G(False), gh))
         self.assertEqual(gh.asked, [("o/r", "h" * 40, "main", {"GH_TOKEN": "u"})])
-        self.assertFalse(endings.landed("/w", "main", Attrs.of({}), self.G(False), self.Gh(None)))
-        self.assertFalse(endings.landed("/w", "main", Attrs.of({}), self.G(False), self.Gh(ghx.GhError("no"))))
-        self.assertFalse(endings.landed("/w", "main", Attrs.of({}), self.G(False, repo=None), self.Gh(7)))   # origin が GitHub でない
+        self.assertFalse(leftovers.landed("/w", "main", Attrs.of({}), self.G(False), self.Gh(None)))
+        self.assertFalse(leftovers.landed("/w", "main", Attrs.of({}), self.G(False), self.Gh(ghx.GhError("no"))))
+        self.assertFalse(leftovers.landed("/w", "main", Attrs.of({}), self.G(False, repo=None), self.Gh(7)))   # origin が GitHub でない
 
     def test_merged_pr_of_reads_only_prs_merged_into_the_base(self):
         class P:
@@ -463,7 +465,7 @@ class RetireStaleMain(RetireWorld, unittest.TestCase):
 
 
 class DeliveredAndTalked(unittest.TestCase):
-    """endings.delivered_at と endings.talked_since（引数なしの dispatch が、部署の会話を再開させずに畳めるかを決める材料）。"""
+    """leftovers.delivered_at と leftovers.talked_since（引数なしの dispatch が、部署の会話を再開させずに畳めるかを決める材料）。"""
 
     def setUp(self):
         self.dir = scratch()
@@ -479,8 +481,8 @@ class DeliveredAndTalked(unittest.TestCase):
                   {"kind": "deliver", "ask": "q2", "at": 1, "from": {"place": place}},             # ほかのタスク
                   {"kind": "ask", "id": "q1", "at": 2, "from": {"place": place}}):
             deliver.log(self.inbox, r)
-        self.assertEqual(endings.delivered_at([None, self.inbox, os.path.join(self.dir, "none")], "q1", place), 20)
-        self.assertIsNone(endings.delivered_at([self.inbox], "q9", place))
+        self.assertEqual(leftovers.delivered_at([None, self.inbox, os.path.join(self.dir, "none")], "q1", place), 20)
+        self.assertIsNone(leftovers.delivered_at([self.inbox], "q9", place))
 
     def test_talked_since_reads_only_human_rows_after_the_time(self):
         path = os.path.join(self.dir, "t.jsonl")
@@ -492,18 +494,18 @@ class DeliveredAndTalked(unittest.TestCase):
         note = {"type": "user", "timestamp": "1970-01-01T00:01:40Z", "origin": {"kind": "task-notification"}}
         side = {"type": "user", "timestamp": "1970-01-01T00:01:40Z", "origin": {"kind": "human"}, "isSidechain": True}
         write(human, note, side, {"type": "assistant", "timestamp": "1970-01-01T00:01:40Z"})
-        self.assertIs(endings.talked_since(path, 10 + 40), False)   # 人の文は 50 秒。since と同じ時刻は数えない
-        self.assertIs(endings.talked_since(path, 49), True)
+        self.assertIs(leftovers.talked_since(path, 10 + 40), False)   # 人の文は 50 秒。since と同じ時刻は数えない
+        self.assertIs(leftovers.talked_since(path, 49), True)
         with open(path, "a", encoding="utf-8") as f:
             f.write('{"type": "user", "timestamp": "1970-01-01T00:01:4')   # 改行の無い書きかけの最後の行は読まない
-        self.assertIs(endings.talked_since(path, 50), False)
+        self.assertIs(leftovers.talked_since(path, 50), False)
         write({"type": "user", "timestamp": "1970-01-01T00:01:40Z"})   # origin を書かない Claude Code
-        self.assertIsNone(endings.talked_since(path, 0))
+        self.assertIsNone(leftovers.talked_since(path, 0))
         write(human, "{broken")   # 読めない行は人の文かもしれない
-        self.assertIsNone(endings.talked_since(path, 100))
+        self.assertIsNone(leftovers.talked_since(path, 100))
         write({**human, "timestamp": "not a time"})
-        self.assertIsNone(endings.talked_since(path, 0))
-        self.assertIsNone(endings.talked_since(os.path.join(self.dir, "missing.jsonl"), 0))
+        self.assertIsNone(leftovers.talked_since(path, 0))
+        self.assertIsNone(leftovers.talked_since(os.path.join(self.dir, "missing.jsonl"), 0))
 
 
 if __name__ == "__main__":

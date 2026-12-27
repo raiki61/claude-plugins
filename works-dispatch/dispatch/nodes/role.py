@@ -6,7 +6,7 @@
 会社の形の設計（docs/specs/2026-10-16-company-shape-design.md）の 4.7（役ごとに起動時の文脈を絞る）と 4.8（役の渡し方）に当たる。
 役は会社の形の [[roles]] に 1 つずつ書く。フィールドは次のとおり（一覧は known_keys.COMPANY）。知らないフィールドと外したフィールドは
 読まず、役の項目の odd に名前を残す（注記は tree.read_info が出す）。odd の有る役へは、--deliver も --ask も送らない（その役の結果報告とタスクの
-ゲート〔deliver_check・holders・ask_check・ask_holders〕の鍵を書き間違えたか、鍵が版で消えたかもしれず、黙って通すと検査を緩めるため。orders.gate_keys）。
+ゲート〔deliver_check・holders・ask_check・ask_holders〕の鍵を書き間違えたか、鍵が版で消えたかもしれず、黙って通すと検査を緩めるため。shaperole.gate_keys）。
 - name: 役の名前（部署の属性 company.role と同じ字）
 - instructions: 部署の会話の指示に足す役の本文。SessionStart のフックが毎回の起動で足すので短くし、AGENTS.md と同じことは書かない
 - model: 部署を起動するときの --model。省けばそのアカウントの既定のまま起動する。受け持ち（[[skills]]）に model が有れば、

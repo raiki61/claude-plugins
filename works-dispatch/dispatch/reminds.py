@@ -12,9 +12,9 @@
 import config
 import gitx
 import askboss
-import orders
 import convos
 import roster
+import shaperole
 import todo
 from ports import chat
 import deliver_target
@@ -187,7 +187,7 @@ def asker(company, found, asks):
     同じ口で送る。依頼元は担当者の会社の窓口で、結果報告は窓口の待ち受けに届く。タスクが通らなければ (出す行, None) を返し、
     reminded の行を書かずに次の --due で頼み直す。"""
     git = asks.ports.git
-    book = deliver_target.Book(found.companies, company["root"], orders.current_role(found.settings, git))
+    book = deliver_target.Book(found.companies, company["root"], shaperole.current_role(found.settings, git))
 
     def reach(r, line, dry_run):
         how = route(r["holder"], book)

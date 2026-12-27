@@ -8,7 +8,6 @@ import os
 import time
 
 from kit import filex
-import calls
 import config
 import convos
 import deptattrs
@@ -19,6 +18,7 @@ import limits
 import rentx
 import roleload
 import roster
+import treeasks
 import treelines
 import tierx
 from nodes import accounts, provision, role, sync, tools, tree
@@ -76,7 +76,7 @@ def _company(a, ports):
         return 1
     for d in (d for c in companies for d in c["departments"]):
         d["talk_away"] = convos.talk_away(d, ports)   # 窓は在るのに会話が居ない（部署の形 dept_state が見るので、annotate の前に置く）
-    calls.annotate(companies, settings, ports.git)
+    treeasks.annotate(companies, settings, ports.git)
     shown = _overview(accounts_, ports)
     if a.json:
         jsonio.dump({"companies": tree.as_json(companies), "accounts": shown, "notes": notes}, None)

@@ -12,8 +12,8 @@ from typing import Any
 import convos
 import deliver_target
 import gitx
-import orders
 import roster
+import shaperole
 import unstick
 import wakemark
 import wakenames
@@ -45,7 +45,7 @@ def find(seen, to, caller):
     当たらなければ deliver_target.DeliverError。"""
     ports = caller.ports
     common = ports.git.common_dir(caller.cwd)
-    book = deliver_target.Book(seen.companies, gitx.root_of(common) if common else None, orders.current_role(seen.settings, ports.git))
+    book = deliver_target.Book(seen.companies, gitx.root_of(common) if common else None, shaperole.current_role(seen.settings, ports.git))
     return roster.find_place(book, to, seen.cfg, ports)
 
 

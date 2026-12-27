@@ -1,4 +1,4 @@
-"""止められない会話と --clean の一覧の行と、結果報告し終えた部署がターンを終えて残る訳（endings.leftover・stops.stop_after・Stop のフック）。
+"""止められない会話と --clean の一覧の行と、結果報告し終えた部署がターンを終えて残る訳（leftovers.leftover・stops.stop_after・Stop のフック）。
 git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from deptattrs import Attrs
@@ -11,6 +11,7 @@ import unittest
 
 
 import cleans
+import leftovers
 import stops
 import endings
 import retire
@@ -108,7 +109,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "src", "name": "desk"}})
         self.assertIsNone(self.after())
-        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c1"]))
+        self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c1"]))
         row = self.clean_row()
         self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("タスク番号 c1", row)
@@ -125,7 +126,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "sent", "at": 2, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
         deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 3, "holders": [{"holder": "c2", "ask": "c2"}]})
         self.assertIsNone(self.after())
-        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("handed", ["c1"]))
+        self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("handed", ["c1"]))
         row = self.clean_row()   # 預けたタスク番号と、追う手（--todo）と、入れる手を出す
         self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("タスク番号 c1", row)
@@ -204,7 +205,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")
         self.assertIsNone(self.after())
-        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)[0], "unlanded")
+        self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)[0], "unlanded")
 
     def test_a_landed_one_time_department_is_sent_back_to_mark_done(self):
         self.shape(self.LAND)

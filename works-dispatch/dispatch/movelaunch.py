@@ -26,12 +26,12 @@ import config  # noqa: E402
 from kit import filex  # noqa: E402
 import deptattrs  # noqa: E402
 import gitx  # noqa: E402
-import orders  # noqa: E402
 import convos  # noqa: E402
 import rolelaunch  # noqa: E402
 import movestop  # noqa: E402
 import movetext  # noqa: E402
 import rounds  # noqa: E402
+import shaperole  # noqa: E402
 import wakenames  # noqa: E402
 import wakestate  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role, wake  # noqa: E402
@@ -190,7 +190,7 @@ def _stopped_marks(attrs: deptattrs.Attrs, hold):
 def _pending_tail(target, attrs: deptattrs.Attrs, settings, ports):
     """受けていてまだ結果報告していないタスクがあるときの、最初の文の結び（返し方。deliver.tail）を組む関数。無ければ None。"""
     ask = attrs.ask
-    the_role, _ = orders.shape_role(target.root, settings, attrs.role, ports.git)
+    the_role, _ = shaperole.shape_role(target.root, settings, attrs.role, ports.git)
     # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptbrief.Brief.text）
     return functools.partial(deliver.tail, deliver.required_items(the_role)) if ask and attrs.delivered != ask else None
 
@@ -239,7 +239,7 @@ def _move_desk(command, survey, target, order):
     held = talk.exit_held()
     if held:
         return held
-    the_role, _ = orders.shape_role(root, survey.settings, attrs.role, ports.git)
+    the_role, _ = shaperole.shape_role(root, survey.settings, attrs.role, ports.git)
     conf, warn = _desk_conf(root, the_role, attrs, ports)
     key = None if warn else rolelaunch.launch_key(the_role)   # 設定を書けなければ、起動した値を知らないと見る
     model, effort = rolelaunch.desk_flags(the_role)

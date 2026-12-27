@@ -3,8 +3,8 @@
 
 import os
 
+import aftercalls
 import autoask
-import calls
 import catchups
 import cleans
 import config
@@ -141,7 +141,7 @@ def _land_entry(a, ports, cfg, repo):
         return routing.refused("--land はほかの入口（--task・--pr・--issue・--clean・--check・--no-second）と一緒に使えない")
     fold = landtidy.Fold(cfg, cleans._department_rows, cleans.DEPT_REASONS)
     asks = autoask.AutoAsk(a, ports, deptstart._task)
-    outer = landgate.Outer(ports, after=lambda rules, source, attrs, members=(): calls.fire(rules, source, asks, attrs, members))
+    outer = landgate.Outer(ports, after=lambda rules, source, attrs, members=(): aftercalls.fire(rules, source, asks, attrs, members))
     return landing.main(landing.Request(repo, a.land, fold, a.config, a.keep_removal), outer, dry_run=a.dry_run)
 
 

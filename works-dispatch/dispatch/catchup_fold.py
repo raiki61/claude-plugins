@@ -13,9 +13,9 @@ import catchup_depts
 import config
 import deliver_target
 import deptattrs
-import endings
 import ghx
 import gitx
+import leftovers
 import retire
 import rounds
 import says
@@ -46,15 +46,15 @@ def _held(ports, p, mine, other):
 
 
 def fold_departments(rnd, places, names):
-    """結果報告し終えてブランチが main に入ったのに、終わりの印（--done）の無い畳む部署（endings.leftover が finish）を片付ける（一覧の回だけ）。
+    """結果報告し終えてブランチが main に入ったのに、終わりの印（--done）の無い畳む部署（leftovers.leftover が finish）を片付ける（一覧の回だけ）。
     PR で入れる会社では、部署は結果報告して PR のマージを待ちながらターンを終えるので、持ち主がマージしても部署にターンが来ず、--done を
     打つきっかけが無い（2026-11-01 に example-app で残った。持ち主の決め: タスク番号 0d6927）。会話を再開させると、手が空いて時間が経った会話は
     キャッシュが切れていて文脈を全部読み直すので、機械で決められる部署は会話を再開させずに畳む:
-    - 会話が手すきか止まっていて、--done の断る条件（endings.leftover と catchup_busy.busy: 結果報告していないタスク・回答待ち・順番待ち・
+    - 会話が手すきか止まっていて、--done の断る条件（leftovers.leftover と catchup_busy.busy: 結果報告していないタスク・回答待ち・順番待ち・
       未コミットの変更・ローカルにしか無い commit か stash・main に入っていない）に当たらず、窓の入力フィールドが見えて打ちかけの字が無く、
-      同じ場所にほかの会話が無く、最初の結果報告より後に人がその会話へ文を打っていない（endings.talked_since。--done の印が人の文で外れるのと同じ守り）なら、
+      同じ場所にほかの会話が無く、最初の結果報告より後に人がその会話へ文を打っていない（leftovers.talked_since。--done の印が人の文で外れるのと同じ守り）なら、
       --retire と同じ手で畳む。
-    - 結果報告の後に人が打った・会話の記録で見分けられないときだけ、--say と同じ道で短い合図（endings.fold_line）を 1 本送り、印を打つかは
+    - 結果報告の後に人が打った・会話の記録で見分けられないときだけ、--say と同じ道で短い合図（leftovers.fold_line）を 1 本送り、印を打つかは
       部署が決める。同じタスクには 2 度送らない（属性 company.fold-told）。
     --retire の手が断った部署は、同じタスクでは試し直さない（属性 company.fold-tried）。leftover が finish でない部署は何も出さない。
     返すのは報告の行。"""
@@ -94,7 +94,7 @@ def _fold_one(rnd, p, name, listed):
     path, ports = p["path"], rnd.ports
     try:
         attrs = ports.attrs(path)
-        got = endings.leftover(path, attrs, ports.git, ports.gh)
+        got = leftovers.leftover(path, attrs, ports.git, ports.gh)
     except (gitx.GitError, ghx.GhError, OSError) as e:
         return f"部署「{name}」: 終わりの印が要るかを読めないので触らない（{e}）"
     if got is None or got[0] not in ("finish", "unlanded"):
@@ -118,7 +118,7 @@ def _merged_into(path, attrs: deptattrs.Attrs, ports):
     ほかの部署のブランチへ積み重ねた PR が squash で入った部署は、先頭がどのブランチの祖先にもならず、メインブランチにも入らない
     （2026-11-01、example-app の #2280。タスク番号 bc8c0b）。PR のマージ先が origin に在れば成果はそこに残るので、main に入った
     部署と同じに扱う。マージ済みの PR の無い部署は、PR のレビューか --land を待つので何も出さない。"""
-    merged = endings.merged_into(path, attrs, ports.git, ports.gh)
+    merged = leftovers.merged_into(path, attrs, ports.git, ports.gh)
     if not merged:
         return None, None
     try:
@@ -153,9 +153,9 @@ class _Fold:
         dirs = {acc.name: acc.config_dir for acc in self.rnd.cfg.accounts}
         talked = None
         if attrs.session and dirs.get(attrs.account):
-            since = endings.delivered_at(deliver.place_inboxes(ports.git.common_dir(path), attrs), self.ask, path)
+            since = leftovers.delivered_at(deliver.place_inboxes(ports.git.common_dir(path), attrs), self.ask, path)
             if since is not None:
-                talked = endings.talked_since(os.path.join(chat_talk.talk_dir(dirs[attrs.account], path, ports.account_env),
+                talked = leftovers.talked_since(os.path.join(chat_talk.talk_dir(dirs[attrs.account], path, ports.account_env),
                                                           f"{attrs.session}.jsonl"), since)
         return talked
 
@@ -172,7 +172,7 @@ class _Fold:
             return f"{where}: 結果報告済みで {self.landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳んだ"
         try:
             if os.path.isdir(path):
-                rnd.mark(path, {endings.FOLD_TRIED: ask})
+                rnd.mark(path, {leftovers.FOLD_TRIED: ask})
         except (gitx.GitError, OSError) as e:
             said += f"。試した印を書けなかったので、次の回にまた試す（{e}）"
         return f"{where}: 会話を再開させずに畳もうとしたが残した（{said}）"
@@ -189,12 +189,12 @@ class _Fold:
             return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図は送り済みで、部署の --done を待つ（畳むなら --retire '{name}'）"
         if rnd.a.dry_run:
             return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を 1 行送る（印を打つかは部署が決める）"
-        rc, said = _quiet(says.say, rnd.typed(say=name, text=endings.fold_line(ask), brief=None, from_name="dispatch").a, rnd.ports,
+        rc, said = _quiet(says.say, rnd.typed(say=name, text=leftovers.fold_line(ask), brief=None, from_name="dispatch").a, rnd.ports,
                           rnd.repo.source)
         if rc != 0:
             return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図を送れなかった（{said}）"
         try:
-            rnd.mark(path, {endings.FOLD_TOLD: ask})
+            rnd.mark(path, {leftovers.FOLD_TOLD: ask})
         except (gitx.GitError, OSError) as e:
             said += f"。送った印を書けなかったので、次の回にまた送る（{e}）"
         return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を送った（{said}）"

@@ -12,6 +12,8 @@ import unittest
 
 from kit import procx
 import api_core
+import api_reserve
+import api_tokens
 import board
 import boardhttp
 from nodes import deliver
@@ -37,58 +39,58 @@ class Env(unittest.TestCase):
 
 class Tokens(Env):
     def test_new_writes_only_the_hash_with_mode_600_and_who_finds_it(self):
-        path = api_core.tokens_path(self.env)
-        value = api_core.new_token(path, "memoria", "owner")
+        path = api_tokens.tokens_path(self.env)
+        value = api_tokens.new_token(path, "memoria", "owner")
         text = open(path, encoding="utf-8").read()
         self.assertNotIn(value, text)
-        self.assertIn(api_core._hash(value), text)
+        self.assertIn(api_tokens._hash(value), text)
         if os.name != "nt":   # Windows の chmod は読み取り専用の印しか持たず、0o600 は 0o666 と読める（POSIX の権限が無い）
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
-        self.assertEqual(api_core.Tokens(path).who(value), {"name": "memoria", "scope": "owner"})
-        self.assertIsNone(api_core.Tokens(path).who("wrong"))
-        self.assertIsNone(api_core.Tokens(path).who(""))
+        self.assertEqual(api_tokens.Tokens(path).who(value), {"name": "memoria", "scope": "owner"})
+        self.assertIsNone(api_tokens.Tokens(path).who("wrong"))
+        self.assertIsNone(api_tokens.Tokens(path).who(""))
 
     def test_refuses_local_bad_names_bad_scope_and_duplicates(self):
-        path = api_core.tokens_path(self.env)
-        for name, scope in (("local", "ask"), (api_core.PAGE, "read"), ("Bad", "ask"), ("a/b", "ask"), ("x" * 65, "ask"), ("muse", "admin")):
+        path = api_tokens.tokens_path(self.env)
+        for name, scope in (("local", "ask"), (api_tokens.PAGE, "read"), ("Bad", "ask"), ("a/b", "ask"), ("x" * 65, "ask"), ("muse", "admin")):
             with self.assertRaises(ValueError):
-                api_core.new_token(path, name, scope)
-        api_core.new_token(path, "muse", "ask")
+                api_tokens.new_token(path, name, scope)
+        api_tokens.new_token(path, "muse", "ask")
         with self.assertRaises(ValueError):
-            api_core.new_token(path, "muse", "read")
+            api_tokens.new_token(path, "muse", "read")
 
     def test_the_page_token_is_checked_like_file_entries_but_never_written(self):
         # --board のページの鍵（範囲 owner・名前 board）は extra で渡し、ファイルの項目と同じく比べる。ファイルには書かない
-        path = api_core.tokens_path(self.env)
-        value, entry = api_core.page_token()
-        tokens = api_core.Tokens(path, extra=[entry])
-        self.assertEqual(tokens.who(value), {"name": api_core.PAGE, "scope": "owner"})
+        path = api_tokens.tokens_path(self.env)
+        value, entry = api_tokens.page_token()
+        tokens = api_tokens.Tokens(path, extra=[entry])
+        self.assertEqual(tokens.who(value), {"name": api_tokens.PAGE, "scope": "owner"})
         self.assertIsNone(tokens.who(value[:-1]))
         self.assertFalse(os.path.exists(path))
-        other = api_core.new_token(path, "muse", "ask")
-        self.assertEqual((tokens.who(value)["name"], tokens.who(other)["name"]), (api_core.PAGE, "muse"))
+        other = api_tokens.new_token(path, "muse", "ask")
+        self.assertEqual((tokens.who(value)["name"], tokens.who(other)["name"]), (api_tokens.PAGE, "muse"))
         self.assertNotIn(value, open(path, encoding="utf-8").read())
-        self.assertNotEqual(api_core.page_token()[0], value)   # 起動ごとに別の鍵
+        self.assertNotEqual(api_tokens.page_token()[0], value)   # 起動ごとに別の鍵
 
     def test_revoke_takes_effect_without_restart(self):
-        path = api_core.tokens_path(self.env)
-        value = api_core.new_token(path, "muse", "ask")
-        tokens = api_core.Tokens(path)
+        path = api_tokens.tokens_path(self.env)
+        value = api_tokens.new_token(path, "muse", "ask")
+        tokens = api_tokens.Tokens(path)
         self.assertIsNotNone(tokens.who(value))
-        self.assertTrue(api_core.revoke_token(path, "muse"))
+        self.assertTrue(api_tokens.revoke_token(path, "muse"))
         self.assertIsNone(tokens.who(value))
-        self.assertFalse(api_core.revoke_token(path, "muse"))
+        self.assertFalse(api_tokens.revoke_token(path, "muse"))
 
     def test_scopes_are_ordered(self):
-        self.assertTrue(api_core.allowed("owner", "ask"))
-        self.assertTrue(api_core.allowed("ask", "read"))
-        self.assertFalse(api_core.allowed("ask", "owner"))
-        self.assertFalse(api_core.allowed("read", "ask"))
+        self.assertTrue(api_tokens.allowed("owner", "ask"))
+        self.assertTrue(api_tokens.allowed("ask", "read"))
+        self.assertFalse(api_tokens.allowed("ask", "owner"))
+        self.assertFalse(api_tokens.allowed("read", "ask"))
 
 
 class Reservations(Env):
     def test_create_is_exclusive_and_update_replaces(self):
-        res = api_core.Reservations(os.path.join(self.tmp.name, "r"))
+        res = api_reserve.Reservations(os.path.join(self.tmp.name, "r"))
         self.assertTrue(res.create(TID, {"id": TID, "state": "starting"}))
         self.assertFalse(res.create(TID, {"id": TID, "state": "other"}))
         self.assertEqual(res.read(TID)["state"], "starting")
@@ -97,7 +99,7 @@ class Reservations(Env):
         self.assertEqual([n for n in os.listdir(res.folder) if n.endswith(".tmp")], [])
 
     def test_starting_with_a_dead_pid_turns_failed(self):
-        res = api_core.Reservations(os.path.join(self.tmp.name, "r"))
+        res = api_reserve.Reservations(os.path.join(self.tmp.name, "r"))
         res.create(TID, {"id": TID, "state": "starting", "pid": 2 ** 22 + 12345})
         # Windows では処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）ので、居ない pid でも starting のまま
         self.assertEqual(res.live(TID)["state"], "failed" if os.name != "nt" else "starting")
@@ -282,9 +284,9 @@ class Routes(Env):
 
     def setUp(self):
         super().setUp()
-        path = api_core.tokens_path(self.env)
-        self.owner = api_core.new_token(path, "memoria", "owner")
-        self.reader = api_core.new_token(path, "viewer", "read")
+        path = api_tokens.tokens_path(self.env)
+        self.owner = api_tokens.new_token(path, "memoria", "owner")
+        self.reader = api_tokens.new_token(path, "viewer", "read")
         self.seen = []
         fake_core = types.SimpleNamespace(
             add_task=lambda body, who: (self.seen.append(("add", body, who)) or (202, {"id": TID, "state": "starting"})),
@@ -366,7 +368,7 @@ class Routes(Env):
     def test_the_page_key_answers_through_the_settle_route_as_board(self):
         # ページの「送る」と同じ要求（答えを届けて閉じる）。書いた人の名前は board（閉じの記録の from と、届けた答えの送り手に残る）
         self.assertEqual(self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.page_key, body={"answer": "A にする"})[0], 200)
-        self.assertEqual(self.seen, [("settle", "abcdef#1", api_core.PAGE)])
+        self.assertEqual(self.seen, [("settle", "abcdef#1", api_tokens.PAGE)])
 
     def test_a_post_from_another_origin_is_refused_before_the_token_is_read(self):
         port = self.server.server_address[1]

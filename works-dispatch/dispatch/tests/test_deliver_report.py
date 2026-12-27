@@ -10,6 +10,7 @@ from unittest import mock
 
 from deptattrs import Attrs
 from .worlds import FlowWorld
+import askedwork
 import claudex_talk
 import prcheck
 import rolelaunch
@@ -411,7 +412,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
             self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
         (rec,) = deliver.records(self.inbox)
         self.assertEqual(rec["from"]["place"], self.place)
-        self.assertTrue(endings.asked_here(rec, Attrs.of(self.g.worktree_attrs(self.place)), self.place))
+        self.assertTrue(askedwork.asked_here(rec, Attrs.of(self.g.worktree_attrs(self.place)), self.place))
 
     def test_model_and_effort_go_to_a_new_department_and_stop_an_ask_to_a_standing_one(self):
         # 部署だけのモデルと effort（my_notes のタスク bd043e）。新しく立てる部署へは --task の道に渡す。立っている部署へのタスクに付けても

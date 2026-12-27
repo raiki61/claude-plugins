@@ -1,26 +1,24 @@
-"""部署の止まり方と終わり方（入口の dispatch.py --wait・--rest・--done と、引数なしの dispatch.py が畳めるかを決める材料）。
-結果報告の後に部署が残る訳（leftover）もここが持つ。そのときの差し戻しの文は stops.stop_after。
+"""部署の会話が自分で打つ、止まり方と終わり方（入口の dispatch.py --wait・--rest・--done）: 印を書く条件と、断る訳。
+頼んだタスクの答えが出たかは askedwork.py、結果報告の後に部署が残る訳は leftovers.py が持つ。
 Stop フックの入口は orders.py stop のまま。
 
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
-import json
 import os
 
-from kit import filex, timex
+from kit import filex
+import askedwork
 import deptattrs
-import ghx
 import gitx
+import leftovers
 import queues
 import relays
 import roster
-import todo
 import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, provision
-from taskcore import ledger, remind, states, todoview
 
 
 # 人の回答待ちの印（部署の属性）。値はタスク番号と訳。A2A の input-required（人の入力が要って止まっているタスク）に当たる
@@ -162,7 +160,7 @@ def _done_refuse_open_work(attrs: deptattrs.Attrs, common, place, cwd, ports):
     if wakequeue.queued(deliver.inbox_of(common), place):
         print("止めた: 順番待ちにタスクが在る。待ち受けが渡す次のタスクを済ませてから印す")
         return 2
-    waiting = asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(cwd) or cwd)
+    waiting = askedwork.asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(cwd) or cwd)
     if waiting:
         # この部署が頼んで、まだ返事（結果報告）の来ていないタスク。畳むと、返事が届いても受ける会話が居ない（業務改革が社長室の答えを待つ間など）。
         # この部署の結果報告の未解決の質問の担当者に書いたタスク番号は数えない（handed_over）
@@ -185,7 +183,7 @@ def _done_refuse_open_work(attrs: deptattrs.Attrs, common, place, cwd, ports):
 
 def _done_refuse_unlanded(cwd, main, attrs: deptattrs.Attrs, ports):
     """ローカルにしか無い commit か、メインブランチに入っていないブランチが在れば、止めた行を出して 2。無ければ None。"""
-    merged = landed(cwd, main, attrs, ports.git, ports.gh)
+    merged = leftovers.landed(cwd, main, attrs, ports.git, ports.gh)
     if ports.unpushed(cwd, landed=lambda: merged):
         print("止めた: ローカルにしか無い commit か stash が在る（片付けると消える）。メインブランチに入れてから印す")
         return 2
@@ -241,214 +239,3 @@ def finish_here(a, ports, cwd):
           "裏の処理（run_in_background の Bash・裏のサブエージェントなど）が残っていれば、要らない物は止めてからターンを終える"
           f"（残したままなら、終わるか {wakestate.STOP_GRACE // 60} 分たつまで待ち、会話ごと止めて畳む）")
     return 0
-
-
-def asked_open(inbox, attrs: deptattrs.Attrs, cwd):
-    """この部署（名前と場所）が頼んで、まだ返事（結果報告）の来ていないタスク番号の並び。タスクの行は頼んだ側の会社の受信箱に残る。
-    この部署の結果報告で、未解決の質問の担当者に書いたタスク番号（handed_over）は除く。"""
-    handed = handed_over(inbox, attrs, cwd)
-    return [r["id"] for r in deliver.open_asks(deliver.records(inbox)) if asked_here(r, attrs, cwd) and r["id"] not in handed]
-
-
-def asked_here(row, attrs: deptattrs.Attrs, top):
-    """ログのタスクの行 row を、この部署（名前と作業場 top）が出したか。行の場所は頼んだ会話の部署の場所で、作業場の下のフォルダのことも在る（前の版の行は --ask を打った所）ので、下のフォルダも当てる。"""
-    sender = row.get("from") or {}
-    if sender.get("name") != attrs.name or not sender.get("place"):
-        return False
-    return filex.inside(sender["place"], top)
-
-
-def received_inboxes(rows, top):
-    """この部署（作業場 top）が受けたタスクの依頼元の受信箱の並び。rows はローカルの会社の受信箱のログの行。受けたタスクは、待ち受けが渡した行
-    （kind が handed。場所は渡した部署の作業場）と、部署を立てたタスクの行（宛先の場所 to.path）で当て、そのタスク番号の行が指す受信箱
-    （本文のファイルの置き場と依頼元の受信箱。ledger.inboxes_in）を返す。ほかの会社から受けたタスクの結果報告の行は、その会社の受信箱に在る。"""
-    got = {r.get("id") for r in rows if r.get("id") and (
-        (r.get("kind") == "handed" and isinstance(r.get("place"), str) and r["place"] and filex.inside(r["place"], top))
-        or (isinstance(r.get("to"), dict) and isinstance(r["to"].get("path"), str) and r["to"]["path"] and filex.inside(r["to"]["path"], top)))}
-    return ledger.inboxes_in([r for r in rows if r.get("id") in got])
-
-
-def handed_over(inbox, attrs: deptattrs.Attrs, top=None):
-    """この部署（名前）が結果報告の未解決の質問の担当者（結果報告の行の holders の ask）に書いたタスク番号の集まり。今のタスクの結果報告に限らず、順番待ちから
-    受けた前のタスクの結果報告・--again で返し直した結果報告・--for で返した結果報告の分も足す（--todo のログ〔ledger.build〕も --for の行の担当者を追う）。
-    届かなかった結果報告（status が failed）は数えない。結果報告の行は依頼元の受信箱（attrs の boss-inbox）に在るので、inbox と両方を見る。
-    結果報告の行の場所は打った所（作業場の下のフォルダのこともある）なので、名前で当てる（タスクの側は asked_open が場所でも当てる）。
-    担当者に書いたタスクの返事は、部署が畳まれても受信箱に届き、--todo がその番号で追うので、この部署が残って受けなくてよい（2026-10-20 に
-    my_notes の作業の部署が、役の本文どおり業務改革への測りのタスクを担当者に書いて結果報告したのに、--done に断られて畳めなかった。
-    タスク番号 20261020-054702-182900）。
-    前に受けたタスクの依頼元がほかの会社なら、その結果報告の行はその会社の受信箱にだけ在り、今の依頼元の受信箱（boss-inbox）とも違うので、
-    作業場 top を渡されたときは、この部署が受けたタスクの依頼元の受信箱（received_inboxes）も見る（2026-12-06 に claude-plugins の
-    部署「仕組み」が、my_notes から受けたタスク 3d08a5 の結果報告で担当者に書いたタスク 5e268b を数えてもらえず、点検から受けた次の
-    タスクの後の --done に断られた。タスク番号 20261206-051921-10c396）。"""
-    local = deliver.records(inbox) if inbox and os.path.isdir(inbox) else []
-    more = received_inboxes(local, top) if top else []
-    rows = ledger.merge(*[deliver.records(x) for x in dict.fromkeys([inbox, *deliver.place_inboxes(None, attrs), *more]) if x and os.path.isdir(x)])
-    return {q["ask"] for r in rows
-            if r.get("kind") == "deliver" and r.get("status") != "failed" and (r.get("from") or {}).get("name") == attrs.name
-            for q in r.get("holders") or [] if isinstance(q, dict) and q.get("ask")}
-
-
-def _asked_since(rows, attrs: deptattrs.Attrs, cwd):
-    """行の並び rows のうち、この部署が今のタスク（attrs の ask）を受けてから出したタスクの番号の並び。cause が今のタスクの物（結果報告の前に
-    出した物）と、cause が無く、今のタスクを結果報告した後に出した物（--ask は結果報告の後には cause を書かない。cause_of）。"""
-    ask = attrs.ask
-    # 今のタスクを結果報告した時（結果報告の行は依頼元の受信箱に在る）。cause の無いタスクは、この時より後に出した物だけ数える
-    after = min((r.get("at") or 0 for r in rows if states.is_report(r) and r["ask"] == ask), default=None)
-
-    def of_this(r):
-        return r.get("cause") == ask or "cause" in r and r["cause"] is None and after is not None and (r.get("at") or 0) >= after
-    return [r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and not isinstance(r.get("to"), str)
-            and of_this(r) and asked_here(r, attrs, cwd)]
-
-
-def handed_open(common, attrs: deptattrs.Attrs, cwd, g=gitx):
-    """この部署が今のタスク（attrs の ask）を受けてから出したタスク（_asked_since）のうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（todoview.awaited）の
-    タスク番号の並び。返事（結果報告）が来ても、返事の未解決の質問の担当者のタスクが終わっていなければ答えは出ていない（--todo にも開いているタスクとして出る）。
-    入れられない訳を別のタスクに預けた部署（--land を窓口や段取りに依頼し、その返事が「持ち主の回答待ち」の番号を担当者に書いて返った形）を、
-    預けた先の答えが出るまで差し戻さないのに使う（2026-10-19 に my_notes の写しの部署が、段取りに預けた後も 3 回差し戻された。
-    タスク番号 2a2001）。前のタスクを受けていた間に出した物と、ほかの部署のタスクは数えない。
-    会社をまたいでログをたどるので、ブランチが入っていないときだけ呼び、ローカルの受信箱に出したタスクが無ければたどらない。"""
-    # ローカルと依頼元の受信箱だけで出したタスクが無ければ、会社をまたいでたどらない
-    starts = [x for x in deliver.place_inboxes(common, attrs) if os.path.isdir(x)]
-    if not _asked_since(ledger.merge(*[deliver.records(x) for x in starts]), attrs, cwd):
-        return []
-    _, rows = todo.inboxes_from(starts, g.common_dir)
-    view = ledger.build(rows, questions_of=todo.questions, reminders=remind.project(rows))
-    return [i for i in dict.fromkeys(_asked_since(rows, attrs, cwd)) if todoview.awaited(view, i)]
-
-
-def landed(cwd, main, attrs: deptattrs.Attrs, g=gitx, gh=ghx):
-    """部署のブランチの先頭がメインブランチ main に入ったか。origin/<main> のローカルの控えの祖先なら入った。祖先でなくても、先頭の commit を
-    含む PR が GitHub で main にマージ済みなら入ったとみなす（squash でのマージと、束ねた別の PR で入れた形。どちらも先頭は祖先にならない。
-    2026-10-19 に works-factory の #776・#789・#790 で、マージ済みの部署が --done・--retire・--clean で止まった）。gh に問う鍵は部署の
-    属性 company.gh-user（無ければこの処理の環境のまま）。origin が GitHub でない・gh で読めないときは入っていないとみなす（消さない側に倒す）。"""
-    if g.is_merged(cwd, f"refs/remotes/origin/{main}"):
-        return True
-    repo, sha = g.origin_repo(cwd), g.head_sha(cwd)
-    if not repo or not sha:
-        return False
-    try:
-        env = gh.env_for(attrs.gh_user, dict(os.environ)) if attrs.gh_user else None
-        return gh.merged_pr_of(repo, sha, main, env=env) is not None
-    except (gh.GhError, OSError):
-        return False
-
-
-def merged_into(cwd, attrs: deptattrs.Attrs, g=gitx, gh=ghx):
-    """部署のブランチの先頭の commit を含み、GitHub でマージ済みの PR の (番号, マージ先のブランチ) の並び。メインブランチ以外へのマージ
-    （ほかの部署のブランチへ積み重ねた PR）も含む。squash で入ると先頭はどのブランチの祖先にもならず、マージの後に head のブランチも
-    消えるので、成果の在りかはここでしか分からない（2026-11-01、example-app の #2280。タスク番号 bc8c0b）。gh に問う鍵は landed と同じ。
-    origin が GitHub でない・gh で読めないときは空（消さない側に倒す）。"""
-    repo, sha = g.origin_repo(cwd), g.head_sha(cwd)
-    if not repo or not sha or gh is None:
-        return []
-    try:
-        env = gh.env_for(attrs.gh_user, dict(os.environ)) if attrs.gh_user else None
-        return gh.merged_prs_of(repo, sha, env=env)
-    except (gh.GhError, OSError):
-        return []
-
-
-def leftover(cwd, attrs: deptattrs.Attrs, g=gitx, gh=ghx):
-    """受けたタスクを結果報告し終えた部署が、ターンを終えて残る訳。(種類, 中身) か None。種類は waiting（この部署が頼んだ返事を待つ。中身は
-    タスク番号の並び）・handed（ブランチがメインブランチに入っていないが、この部署が今のタスクを受けてから出したタスクの答えがまだ出ていない
-    〔handed_open〕。中身はタスク番号の並び）・unlanded（ブランチの先頭がメインブランチに入っていない〔landed〕。中身はメインブランチの名前）・
-    finish（tmp の
-    部署で、ブランチもメインブランチに入っているのに終わりの印〔--done〕が無い）。部署でない・窓口・結果報告していないタスクが在る・終わりの印が在る・
-    順番待ちにタスクが在る（待ち受けが次を渡す）・メインブランチを読めない・always の部署でブランチが入っている、ときは None。
-    --clean の一覧（入れ損ねた部署と、返事を待つだけの部署を分けて出す）と Stop フック（stops.stop_after）が使う。2026-10-17 に my_notes で、
-    --land が止まって入れ損ねた部署が、未解決の質問に「担当者: 段取り」と書いただけで段取りに頼まず、1 日残った。--clean はこれを、
-    返事を待つだけの部署と同じ一行で出していた。"""
-    ask = attrs.ask
-    if not attrs.role or not ask or attrs.delivered != ask or attrs.finished:
-        return None
-    common, place = g.common_dir(cwd), g.git_dir(cwd)
-    if not common or not place or filex.same(place, common):
-        return None
-    inbox = deliver.inbox_of(common)
-    if wakequeue.queued(inbox, place):
-        return None
-    root = g.toplevel(cwd) or cwd
-    waiting = asked_open(inbox, attrs, root)
-    if waiting:
-        return "waiting", waiting
-    try:
-        main = g.default_branch(gitx.root_of(common))
-    except g.GitError:
-        return None
-    if not landed(root, main, attrs, g, gh):
-        handed = handed_open(common, attrs, root, g)
-        return ("handed", handed) if handed else ("unlanded", main)
-    return None if attrs.lifecycle == gitx.PERSISTENT else ("finish", main)
-
-
-def delivered_at(inboxes, ask, place):
-    """部署（作業場 place）がタスク ask を最初に結果報告した時刻（ログの kind deliver の行の at。--again の分より前の物）。見つからなければ None。
-    結果報告の行は依頼元の受信箱に書くので、呼ぶ側が部署の作業場の行を引く起点（deliver.place_inboxes）を渡す。"""
-    times = [r["at"] for inbox in inboxes if inbox and os.path.isdir(inbox) for r in deliver.records(inbox)
-             if r.get("kind") == "deliver" and r.get("ask") == ask and isinstance(r.get("at"), (int, float))
-             and (r.get("from") or {}).get("place") and filex.inside((r.get("from") or {})["place"], place)]
-    return min(times) if times else None
-
-
-_UNREADABLE = object()   # 会話の記録の行が JSON として読めない
-_PARTIAL = object()   # 改行の無い最後の行（書きかけ）。決めるのに使わない
-
-
-def _parse_row(line, last):
-    """会話の記録の 1 行を読む。読めなければ _UNREADABLE。改行の無い最後の行は書きかけ（Claude Code が書いている途中）なので _PARTIAL。"""
-    try:
-        return json.loads(line)
-    except ValueError:
-        return _PARTIAL if last and not line.endswith("\n") else _UNREADABLE
-
-
-def _origin_kind(row):
-    """人かコマンドか知らせかを、origin の kind で返す。origin を書かない行・ユーザーの行でない行・書きかけの行は None。"""
-    if row is _PARTIAL or not isinstance(row, dict) or row.get("type") != "user" or row.get("isSidechain"):
-        return None
-    origin = row.get("origin")
-    return origin.get("kind") or "" if isinstance(origin, dict) else None
-
-
-def talked_since(transcript, since):
-    """会話の記録（transcript。Claude Code の <会話の id>.jsonl）に、時刻 since より後の人の文が在るか。True（在る）・False（無い）・
-    None（記録を読めない・人の文の印を書かない Claude Code で見分けられない）。人の文は、Claude Code が行に書く origin の kind が human の
-    文（入力フィールドに打った文。窓に打ち込まれたタスクもここに入る）。待ち受けが渡した知らせ（origin の kind が task-notification）と、
-    /clear・/compact・/exit などのコマンドの行（origin を書かない）は人の文と数えない。引数なしの dispatch が、結果報告した後に人がその会話へ
-    打ったか（人と話している途中か）を、会話を再開させずに見分けるのに使う（--done の印が人の文で外れるのと同じ守り）。"""
-    try:
-        with open(transcript, encoding="utf-8") as f:
-            lines = f.readlines()
-    except (OSError, UnicodeDecodeError):
-        return None
-    marked = False   # origin を書く Claude Code か（一度も見なければ、人の文を見分けられない）
-    rows = (_parse_row(line, i == len(lines) - 1) for i, line in enumerate(lines) if line.strip())
-    for row in rows:
-        if row is _UNREADABLE:
-            return None   # 読めない行が人の文かもしれない。見分けられないとして、畳まずに合図の側へ倒す
-        kind = _origin_kind(row)
-        marked = marked or kind is not None
-        if kind == "human":
-            at = timex.epoch(row.get("timestamp"))
-            if at is None or at > since:
-                return None if at is None else True
-    return False if marked else None
-
-
-# 部署の属性 company.fold-told: 引数なしの dispatch が、畳んでよいかの合図（fold_line）を送ったタスク番号。同じタスクには 2 度送らない
-# （合図 1 本ごとに、手の空いた会話を再開させて文脈を読み直す費用がかかる）
-FOLD_TOLD = "fold-told"
-
-
-# 部署の属性 company.fold-tried: 引数なしの dispatch が会話を再開させずに畳もうとして、--retire の手が断ったタスク番号。同じタスクでは
-# 試し直さない（回ごとにログへ同じ retired の行を足さない。断った訳は --retire が company.retire-kept とログに残す）
-FOLD_TRIED = "fold-tried"
-
-
-def fold_line(ask):
-    """main に入ったのに終わりの印の無い部署へ、引数なしの dispatch が送る合図の本文（--say の知らせの本文。部署だけが読むので英語）。
-    読み直す物を増やさないよう、短い決まった 1 行にする。"""
-    # terms: english-begin
-    return f"Ask {ask} is delivered and its branch is in main. Run --done unless you are in a talk with the owner."
-    # terms: english-end

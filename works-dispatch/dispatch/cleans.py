@@ -7,13 +7,14 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 import os
 
 from kit import filex
+import askedwork
 import cleankeep
 import config
 import deptattrs
-import endings
 import ghx
 import gitx
 import landtidy
+import leftovers
 import retirelost
 import retiresafe
 import wakequeue
@@ -38,7 +39,7 @@ def _changed(repo):
 
 def _department_rows(cfg, repo, ports, found, assume_stopped=()):
     """部署（--task が立てた worktree）の片付けの候補（clean.departments）と、注記の並び。会話は全アカウントの一覧（終わった物も）で引く。
-    メインブランチは origin の既定のブランチのローカルの控え。ブランチが入ったかは endings.landed で見る（マージ済みの PR も入ったとみなす）。
+    メインブランチは origin の既定のブランチのローカルの控え。ブランチが入ったかは leftovers.landed で見る（マージ済みの PR も入ったとみなす）。
     読めなければ、部署は並べない（消さない側に倒す）。assume_stopped の会話の id
     （sessionId か短い id）は、止まった物とみなす（--retire が、止める前に会話のほかに残す訳が無いかを見る）。"""
     try:
@@ -86,7 +87,7 @@ class _DeptLookup:
     def landed(self, path):   # gh に問うことがあるので、部署の場所ごとに 1 度だけ
         ports = self.ports
         if path not in self.merged:
-            self.merged[path] = endings.landed(path, self.main, ports.attrs(path), ports.git, ports.gh)
+            self.merged[path] = leftovers.landed(path, self.main, ports.attrs(path), ports.git, ports.gh)
         return self.merged[path]
 
     def kept_on_github(self, path):
@@ -96,13 +97,13 @@ class _DeptLookup:
         if self.landed(path):
             return True
         if path not in self.into:
-            self.into[path] = bool(endings.merged_into(path, ports.attrs(path), ports.git, ports.gh))
+            self.into[path] = bool(leftovers.merged_into(path, ports.attrs(path), ports.git, ports.gh))
         return self.into[path]
 
     def waiting(self, path, attrs: deptattrs.Attrs):   # この部署が頼んで返事の来ていないタスク（--done が断るのと同じ見方。タスク番号 e7bbd1・d70b23）
         ports = self.ports
         common = ports.git.common_dir(path)
-        return endings.asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(path) or path) if common else []
+        return askedwork.asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(path) or path) if common else []
 
 
 DEPT_REASONS = {"persistent": "always の部署は畳まない", "running": "会話がまだ動いている", "dirty": "未コミットの変更が有る", "unpushed": "ローカルにしか無い commit か stash が有る",
@@ -127,9 +128,9 @@ def _running_note(d, attrs: deptattrs.Attrs, ports):
 
 
 def _leftover_note(d, attrs: deptattrs.Attrs, ports):
-    """終わりの印の無い、会話がまだ動いている部署の手がかり。結果報告し終えた後に何が残っているか（endings.leftover）で決める。"""
+    """終わりの印の無い、会話がまだ動いている部署の手がかり。結果報告し終えた後に何が残っているか（leftovers.leftover）で決める。"""
     name = d["name"] or d["branch"]
-    got = endings.leftover(d["path"], attrs, ports.git, ports.gh)
+    got = leftovers.leftover(d["path"], attrs, ports.git, ports.gh)
     if got is None:
         return ""
     if got[0] == "waiting":
@@ -147,7 +148,7 @@ def _unlanded_note(d, attrs: deptattrs.Attrs, ports, name, base):
     try:
         # 入れ先のブランチの先頭は GitHub が作った commit（マージの commit など）でローカルに無いことがあるので、取ってから比べる
         parked = retiresafe.parked_on(d["path"], d["pr_head"], d["branch"], ports.git,
-                                      endings.merged_into(d["path"], attrs, ports.git, ports.gh))
+                                      leftovers.merged_into(d["path"], attrs, ports.git, ports.gh))
     except gitx.GitError:
         parked = None   # origin を読めなければ、入れ損ねの訳のまま出す
     if parked == base:

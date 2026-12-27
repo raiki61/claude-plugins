@@ -11,6 +11,7 @@ import time
 import urllib.parse
 
 import api_core
+import api_tokens
 import installed
 
 APP = "works-dispatch-board"
@@ -122,7 +123,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
                      if verb == method and (m := pattern.fullmatch(rest))), None)
 
     def _api_caller(self, need):
-        """Bearer トークンの持ち主（api_core.Tokens.who）。トークンが外れるか範囲 need が足りなければ、401 か 403 を返して None。"""
+        """Bearer トークンの持ち主（api_tokens.Tokens.who）。トークンが外れるか範囲 need が足りなければ、401 か 403 を返して None。"""
         auth = self.headers.get("Authorization") or ""
         key = self.client_address[0] if self.client_address else "-"
         who = self.api["tokens"].who(auth[7:].strip()) if auth[:7].lower() == "bearer " else None
@@ -131,7 +132,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
             self._json(401, {"reason": "unauthorized"}, [("WWW-Authenticate", "Bearer")])
             return None
         self.api["fails"].passed(key)
-        if not api_core.allowed(who["scope"], need):
+        if not api_tokens.allowed(who["scope"], need):
             self._json(403, {"reason": "scope", "said": f"範囲 {who['scope']} では {need} の操作はできない"})
             return None
         return who
@@ -263,6 +264,6 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
 
 
 def handler(snap, page, api=None):
-    """api は {"core": api_core.Core, "tokens": api_core.Tokens, "fails": Fails} か None（/api/v1/ を出さない）。
+    """api は {"core": api_core.Core, "tokens": api_tokens.Tokens, "fails": Fails} か None（/api/v1/ を出さない）。
     返すのは、この 3 つを持たせた _BoardHandler の子のクラス（http.server の受け手。呼ぶたびに別のクラス）。"""
     return type("H", (_BoardHandler,), {"snap": snap, "page": page, "api": api})

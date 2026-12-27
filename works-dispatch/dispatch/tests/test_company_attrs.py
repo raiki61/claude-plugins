@@ -9,6 +9,7 @@ from .test_provision import git, make_world
 import gitx
 import herdr as real_herdr
 import herdr_call
+import treeasks
 import treelines
 from nodes import provision, role, tree
 from . import scratch, write
@@ -16,7 +17,7 @@ from .company_cases import fake_runner
 
 
 class OpenAsks(unittest.TestCase):
-    """--tree がログから出す、まだ閉じていないタスク（deliver.open_asks・calls.asks_of）と、ほかの会社が兼ねる窓口（会社の形の desk）。"""
+    """--tree がログから出す、まだ閉じていないタスク（deliver.open_asks・treeasks.asks_of）と、ほかの会社が兼ねる窓口（会社の形の desk）。"""
 
     def test_an_ask_closes_by_its_delivery_its_notice_a_forward_or_a_withdrawal(self):
         import deliver_legacy
@@ -55,7 +56,7 @@ class OpenAsks(unittest.TestCase):
                             "to": {"company": "co", "name": "調べ", "path": place}, "file": "/無い"})
         first = {"name": "co", "inbox": None, "departments": []}
         second = {"name": "co", "inbox": inbox, "departments": [{"path": place}]}
-        calls.asks_of([first, second])
+        treeasks.asks_of([first, second])
         self.assertEqual(first["asks"], [])
         (got,) = second["asks"]
         self.assertEqual((got["id"], got["from"], got["to"], got["state"]), ("a1", "段取り", "調べ", "渡った"))

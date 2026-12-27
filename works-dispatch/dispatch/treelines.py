@@ -16,7 +16,7 @@ STUCK = ("stalled", "wait_blocks", "held")
 
 
 def _state(d):
-    """部署の形 (種類, 値)（calls.annotate が置いた dept_state）。置かれていなければ何も出さない fine。"""
+    """部署の形 (種類, 値)（treeasks.annotate が置いた dept_state）。置かれていなければ何も出さない fine。"""
     return d.get("dept_state") or ("fine", {})
 
 

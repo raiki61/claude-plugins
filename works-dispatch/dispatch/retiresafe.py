@@ -26,7 +26,7 @@ def kept_here(row, ports):
 
 def on_origin(row, g, merged=()):
     """メインブランチに入っていない部署の行（reason が not_merged）の先頭が、origin のどれかのブランチに在るか（parked_on。merged は
-    endings.merged_into の並び）。(ブランチ, None) か (None, 残す訳)。ローカルの origin/* の控えは古いことがあるので、origin に問い合わせる。"""
+    leftovers.merged_into の並び）。(ブランチ, None) か (None, 残す訳)。ローカルの origin/* の控えは古いことがあるので、origin に問い合わせる。"""
     branch = row["branch"]
     try:
         there = parked_on(row["path"], row["pr_head"], branch, g, merged)
@@ -51,7 +51,7 @@ def parked_on(path, sha, branch, g, merged=()):
     返す。ほかはブランチの名前の順で、メインブランチは最後。無ければ None。origin を読めなければ GitError。ローカルに無い先頭は取ってから比べる（書く口）。
     部署の PR が main でなくほかの部署のブランチに入り（積み重ねた PR）、GitHub が head のブランチを消しても、成果はそのブランチに
     残る（2026-10-29、example-app の #2240 が feat/base-docs に入り、--retire が push を求めた。タスク番号 5f175e）。
-    squash で入った形（sha がどこからも辿れない）は、merged（endings.merged_into の (PR の番号, マージ先のブランチ) の並び）のマージ先が
+    squash で入った形（sha がどこからも辿れない）は、merged（leftovers.merged_into の (PR の番号, マージ先のブランチ) の並び）のマージ先が
     origin に在れば、そのブランチを返す（2026-11-01、example-app の #2280 が feat/base に squash で入り、
     --retire が push を求めた。タスク番号 bc8c0b）。"""
     heads = g.remote_heads(path)

@@ -16,6 +16,7 @@ from . import schemacheck
 import autoask
 import gitx
 import orders
+import shaperole
 import convos
 import deliver_target
 import deliver_find
@@ -227,7 +228,7 @@ class Flow(unittest.TestCase):
     @contextlib.contextmanager
     def asker(self, company, ask):
         """立っていない担当者へ頼む口（reminds.asker）。頼む道（orders.ask）は ask に替える。"""
-        with mock.patch.object(orders, "current_role", lambda settings, g: same_role), mock.patch.object(orders, "ask", ask):
+        with mock.patch.object(shaperole, "current_role", lambda settings, g: same_role), mock.patch.object(orders, "ask", ask):
             yield reminds.asker(company, roster.Survey(None, (), {}, [], [company], None, []),
                                 autoask.AutoAsk(argparse.Namespace(dry_run=False, config=None), self.ports, None))
 

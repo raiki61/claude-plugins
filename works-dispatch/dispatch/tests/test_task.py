@@ -11,6 +11,7 @@ from . import DISPATCH, fakegit  # noqa: F401
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import WorktreeHerdr
 from .worlds import BG, TaskWorld
+import aftercalls
 import dispatch
 import calls
 import deptfind
@@ -130,7 +131,7 @@ class Task(TaskWorld, unittest.TestCase):
         path = self.place(ports)
         ((argv, cwd, log, env),) = ports.spawned
         self.assertEqual((argv[1:4], cwd), ([starts.DISPATCH_PY, "--after-task", path], gitx_source(self.cfg)))
-        self.assertEqual(os.path.basename(log), calls.TASK_AFTER_LOG)
+        self.assertEqual(os.path.basename(log), aftercalls.TASK_AFTER_LOG)
         self.assertIn("部署 task-fix を立てた後", pathlib.Path(log).read_text(encoding="utf-8"))
         self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
         self.assertIn("task.after[1] は role・tool", out)   # 形の違う項目は注記に出して外す

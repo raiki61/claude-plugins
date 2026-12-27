@@ -26,10 +26,10 @@ import endings
 import gitx
 import installed
 import askboss
-import orders
 import prcheck
 import relays
 import says
+import shaperole
 import todo
 import deliver_close
 import deliver_find
@@ -180,7 +180,7 @@ def _refuse(lines):
 def _check_form(d):
     """会社の形から役を読み、要約の頭書き（機械が読むフィールド）と見出しの形を確かめる。違えば送らずに 2。"""
     ports, common = d.dept.ports, d.dept.common
-    d.the_role, problems = orders.shape_role(gitx.root_of(common) if common else None, d.settings, d.attrs.role, ports.git)
+    d.the_role, problems = shaperole.shape_role(gitx.root_of(common) if common else None, d.settings, d.attrs.role, ports.git)
     required = deliver.required_items(d.the_role)
     data, body, bad = deliver_front.front(d.text)
     bad += deliver_front.front_problems(data, deliver_front.DELIVER_FIELDS)
@@ -210,7 +210,7 @@ def _check_items(d):
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
     missing = deliver.check(items, required)
-    why = orders.gate_keys(d.the_role, "送らなかった")
+    why = shaperole.gate_keys(d.the_role, "送らなかった")
     if why:
         return _refuse(d.notes + [f"送らなかった: {why}"])
     if missing:

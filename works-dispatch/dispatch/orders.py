@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import deptattrs
+import shaperole
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -77,37 +78,6 @@ except (ImportError, SyntaxError) as _e:
 for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-
-
-def current_role(settings, g=gitx):
-    """find_target に渡す (会社, 役の名前) → 今の役の名前（その会社の形の former_names）。会社ごとに 1 度だけ読む。"""
-    shapes = {}
-
-    def current(company, name):
-        if company["root"] not in shapes:
-            info = tree.read_info(company["root"], settings, g)
-            shapes[company["root"]] = roleload.load(info["path"], info["text"])
-        return role.current(shapes[company["root"]], name)
-    return current
-
-
-def shape_role(root, settings, name, g=gitx):
-    """会社の形（--task と同じ読み方。root が None なら無い）からその役の項目と、会社の形の注記（読み方の注記と形の誤り）。"""
-    info = tree.read_info(root, settings, g) if root else {"path": None, "text": None, "notes": []}
-    shape = roleload.load(info["path"], info["text"])
-    return shape["roles"].get(role.current(shape, name)), info["notes"] + shape["problems"]
-
-
-def gate_keys(the_role, what):
-    """役の項目に知らない鍵か外した鍵（roleload.load の odd）が有れば、その役の --deliver・--ask を止める訳。無ければ None。
-    その役の結果報告とタスクのゲート（deliver_check・holders・ask_check・ask_holders）の鍵を書き間違えたか、鍵が版で消えたかもしれず、
-    黙って通すと検査を緩めるため（Kubernetes のフィールドの検査の Strict に当たる。ゲートを持たない表は注記だけ）。"""
-    odd = (the_role or {}).get("odd")
-    if not odd:
-        return None
-    return (f"役「{the_role['name']}」の会社の形に、この版の読まない鍵 {'・'.join(odd)} があるので{what}（ゲートの鍵の書き間違いか、"
-            f"版で消えた鍵なら、検査をせずに通してしまうため）。会社の形の役の鍵を直してメインブランチに入れるか、works-dispatch の版を"
-            f"会社の形に合わせてから打ち直す")
 
 
 # タスクごとに空の会話で受ける部署の属性の値と、それを写す役の context の値（ask の中では role が役の名前の字なので、ここで写す）
@@ -234,7 +204,7 @@ class _Asking(asknew.NewDept):
             self.survey = roster.survey(a.config, ports)
             self.cfg, self.accounts_, self.sessions_, self.panes, self.companies, self.settings, self.notes = self.survey
             self.target = deliver_target.find_target(deliver_target.Book(self.companies, gitx.root_of(self.common),
-                                                                         current_role(self.settings, ports.git)), a.ask, a.task, ask=True)
+                                                                         shaperole.current_role(self.settings, ports.git)), a.ask, a.task, ask=True)
         except term.Error as e:
             print(f"止めた: {term.NAME} を読めない（{e}）")
             return 1
@@ -293,10 +263,10 @@ class _Asking(asknew.NewDept):
             # 部署を新しく立てる: 結果報告の項目と起動するときの設定を、立てた後のフックと同じ会社の形で決める（--task と同じ。task には
             # 取り直したことを渡し、2 度は取らない）
             self.notes += [n for n in [provision.refresh_shape(company["root"], ports.git)] if n]
-        self.the_role, problems = shape_role(company["root"], self.settings, self.role, ports.git)
+        self.the_role, problems = shaperole.shape_role(company["root"], self.settings, self.role, ports.git)
         self.required = deliver.required_items(self.the_role)
         self.notes += problems
-        why = gate_keys(self.the_role, "頼まなかった")
+        why = shaperole.gate_keys(self.the_role, "頼まなかった")
         if why:
             print("\n".join(self.notes + [f"止めた: {why}"]))
             return 2
@@ -404,13 +374,13 @@ class _Asking(asknew.NewDept):
         return None
 
     def _lend_boss(self, tool):
-        # 合図で回したタスク（calls.fire）・リマインダーのタスク: 依頼元は渡された物。会話の外から --call したツールのタスクは、頼んだ会話が
+        # 合図で回したタスク（aftercalls.fire）・リマインダーのタスク: 依頼元は渡された物。会話の外から --call したツールのタスクは、頼んだ会話が
         # 無いので、合図のタスクと同じく親のタスクの依頼元か窓口を借りる
         a, ports, boss, companies, settings = self.a, self.ports, self.boss, self.companies, self.settings
         home = next((c for c in companies if filex.same(c["root"], gitx.root_of(self.common))), self.company)   # 頼む側の会社
         # 窓口も決まらないときは、ツールの役の名前を依頼元に残す（askboss.lent_boss。今の依頼元に重ねても空のときだけ）
         boss.update(askboss.lent_boss(a.from_boss or {}, self.cause_boss,
-                                      lambda: askboss.desk_boss(home["name"], companies, home["root"], current_role(settings, ports.git), ports.git),
+                                      lambda: askboss.desk_boss(home["name"], companies, home["root"], shaperole.current_role(settings, ports.git), ports.git),
                                       tool, dict(boss)))
         self.name = boss.get("boss")
         self.sender = self.name or self.sender
@@ -418,7 +388,7 @@ class _Asking(asknew.NewDept):
     def link_fields(self):
         """タスクの行に書く結び付き（links）・依頼元（origin）・宛先の名（where）を決める。機械だけの役なら断る。"""
         a = self.a
-        # タスクの行の親の鍵。束の合図で回したタスクは、乗った部署のタスクも親に並べる（calls.fire）
+        # タスクの行の親の鍵。束の合図で回したタスクは、乗った部署のタスクも親に並べる（aftercalls.fire）
         # assignee（取り手の名前の全体。その取り手だけがタスクを取れる）と via（api・mcp。API から来た行の印）も、タスクの行に書くフィールド
         self.links = {"cause": self.cause, **({"causes": a.causes} if getattr(a, "causes", None) else {}),
                       **({"cause_boss": self.cause_boss} if self.cause_boss else {}),

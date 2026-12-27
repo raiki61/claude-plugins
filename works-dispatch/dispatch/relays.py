@@ -35,7 +35,7 @@ def relays_owed(inbox, attrs: deptattrs.Attrs, top):
 
 
 def _sent_by(row, attrs: deptattrs.Attrs, top):
-    """行 row を、この部署（名前と作業場 top。行の場所は作業場の下のフォルダのことも在る）が書いたか（endings.asked_here と同じ見分け）。"""
+    """行 row を、この部署（名前と作業場 top。行の場所は作業場の下のフォルダのことも在る）が書いたか（askedwork.asked_here と同じ見分け）。"""
     sender = row.get("from") or {}
     return sender.get("name") == attrs.name and bool(sender.get("place")) and filex.inside(sender["place"], top)
 

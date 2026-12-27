@@ -22,6 +22,7 @@ import asknew
 import askboss
 import queuecmds
 import roleload
+import shaperole
 import stops
 import role_hook
 import wake_hook
@@ -229,8 +230,8 @@ class Hook(unittest.TestCase):
         self.g.heads[self.src] = "old"   # 元の clone はほかの会話が古いブランチで使っている（会社の形を持たない）
         provision.mark(self.place, self.src, {"role": "調べ役"}, self.g)
         self.assertEqual(role_hook.text_for(self.place, self.env), self.want("調べ役"))
-        # --ask・--deliver の読み方（orders.shape_role）も同じ物を読む
-        got, problems = orders.shape_role(self.src, None, "調べ役", self.g)
+        # --ask・--deliver の読み方（shaperole.shape_role）も同じ物を読む
+        got, problems = shaperole.shape_role(self.src, None, "調べ役", self.g)
         self.assertEqual((got["instructions"], problems), ("結論と原典の一句を返す。", []))
 
     def test_shape_outside_the_repo_is_read_and_a_missing_role_gets_only_the_head_line(self):

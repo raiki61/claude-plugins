@@ -77,8 +77,8 @@ class Attrs:
     # main に入れる・畳む・一覧を開く回が覚えておく物
     landed: Optional[str] = None
     behind: Optional[str] = None          # 本社だけ
-    fold_told: Optional[str] = None       # endings.FOLD_TOLD
-    fold_tried: Optional[str] = None      # endings.FOLD_TRIED
+    fold_told: Optional[str] = None       # leftovers.FOLD_TOLD
+    fold_tried: Optional[str] = None      # leftovers.FOLD_TRIED
     opened: Optional[str] = None
     sent_at: Optional[str] = None         # catchup_sent.py
     sent_head: Optional[str] = None
