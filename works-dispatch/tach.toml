@@ -68,6 +68,24 @@ depends_on = []
 path = "claudex_talk"
 depends_on = ["kit"]
 
+# claudex から分けた、フックの入出力の形と、会話の画面の入力フィールドの読み方（claudex が名前を出し直す）
+[[modules]]
+path = "claudex_hook"
+depends_on = []
+
+[[modules]]
+path = "claudex_screen"
+depends_on = []
+
+# herdr から分けた、herdr を呼ぶ道と答えの包みと、処理の argv の読み方（herdr だけが使う）
+[[modules]]
+path = "herdr_argv"
+depends_on = []
+
+[[modules]]
+path = "herdr_call"
+depends_on = ["kit"]
+
 [[modules]]
 path = "jsonio"
 depends_on = []
@@ -140,7 +158,7 @@ depends_on = ["kit", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "claudex"
-depends_on = ["claudex_talk", "kit", "vendor.claude_auth"]
+depends_on = ["claudex_hook", "claudex_screen", "claudex_talk", "kit", "vendor.claude_auth"]
 
 [[modules]]
 path = "claudex_proc"
@@ -169,7 +187,7 @@ depends_on = ["gitattrs", "gitcore", "gitland", "kit"]
 
 [[modules]]
 path = "herdr"
-depends_on = ["kit"]
+depends_on = ["herdr_argv", "herdr_call", "kit"]
 
 [[modules]]
 path = "nodes.cost"

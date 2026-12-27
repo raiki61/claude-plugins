@@ -1,6 +1,7 @@
 """Claude Code への口。dispatch で Claude Code を呼ぶ・その設定を触るのはこの 1 か所だけ。書くのは、裏の会話（claude --bg）を
 止める stop と消す rm の 2 つ。フォルダの信頼の印は claudex_trust.py、会話の処理を ps で読むのは claudex_proc.py、設定のフォルダと
-会話の記録を読むのは claudex_talk.py、モデルごとのキャッシュの値段は claudex_price.py に分けてある。
+会話の記録を読むのは claudex_talk.py、モデルごとのキャッシュの値段は claudex_price.py、会話の画面の入力フィールドの読み方は
+claudex_screen.py、フックの入出力の形は claudex_hook.py に分けてある。
 
 開いている会話は `claude agents --json` で読む。Claude Code の文書は、これを外から会話の状態を読む公式の口としている。
 返る 1 件の形は、2026-10-14 に 2.1.299 で見た `{"pid", "cwd", "kind", "startedAt", "sessionId", "name", "status"}`。
@@ -10,12 +11,13 @@
 
 import json
 import os
-import re
-import sys
 
 import claudex_talk
 from kit import cmdrun, filex
 from vendor import claude_auth
+# 会話の口の形（ports.chat の名前）に入る、画面の読み方とフックの入出力。中身は claudex_screen.py と claudex_hook.py が持つ
+from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PROMPT, START, added_context, event, in_subagent, pre_tool_hook, tool_command  # noqa: F401
+from claudex_screen import input_box, typed  # noqa: F401
 
 
 NAME = "Claude Code"   # 使う人に見せる文で、この口の向こうのツールを呼ぶ名前（口の外の文はこれを差し込み、ツールの名前を書かない）
@@ -74,13 +76,6 @@ LOCAL_SETTINGS = ".claude/settings.local.json"   # リポジトリの中の、�
 AGENT_WORKTREES = (".claude", "worktrees")   # リポジトリの中の、isolation: worktree のサブエージェントの作業場を切る置き場（https://code.claude.com/docs/en/worktrees ）
 # 会話が起動するときにしか読まないファイル（/clear では読み直さない）。.claude/ の下（役の定義・設定・フックなど）と、ルートのこれら
 STARTUP_DIR, STARTUP_FILES = ".claude/", ("CLAUDE.md", "CLAUDE.local.md", ".mcp.json")
-# フックの入力の、会話の始まり・人の文の出来事の名前（hook_event_name）
-START, PROMPT = "SessionStart", "UserPromptSubmit"
-# フックが会話に足す文（additionalContext）の上限の字数と、超えたときに会話に入る頭の字数（https://code.claude.com/docs/en/hooks
-# 「capped at 10,000 characters」「a preview of up to the first 2,000 characters」。上限を上げる設定は無い）
-CONTEXT_LIMIT, CONTEXT_PREVIEW = 10000, 2000
-
-
 class ClaudeError(Exception):
     pass
 
@@ -388,111 +383,3 @@ def account_env(env, found):
     if found:
         out[CONFIG_ENV] = os.path.expanduser(found)
     return out
-
-
-# ---- 会話の画面（端末の口の read の字）の読み方。Claude Code の入力フィールドの描き方に縛られるので、ここに置く ----
-
-def _rule(x):
-    """会話の画面の横の罫線の行か（入力フィールドの上と下に引かれる「────」。上の罫線には部署の名前が入ることがある）。"""
-    return x.count("─") >= 10
-
-
-def input_box(screen):
-    """会話の画面の入力フィールドの字（下から 2 本の罫線の間の行をつないだ物）。罫線が 2 本無ければ None（字を受けられる形でない）。"""
-    lines = (screen or "").splitlines()
-    rules = [i for i, x in enumerate(lines) if _rule(x)]
-    if len(rules) < 2:
-        return None
-    return " ".join(" ".join(lines[rules[-2] + 1:rules[-1]]).split())
-
-
-_ESC = re.compile(r"\x1b\[([0-9;:?<=>]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|[\x0e\x0f]")
-
-
-def _faint_after(codes, faint):
-    """SGR の制御の番号の並び codes（; で区切った字）の後に、字が薄字か。faint はその前。"""
-    codes = codes.split(";")
-    while codes:
-        code = codes.pop(0)
-        if code in ("38", "48", "58"):   # 色の指定の続き（5;n か 2;r;g;b）は薄字の 2 と読まない
-            del codes[:2 if codes[:1] == ["5"] else 4]
-        elif code in ("", "0", "22"):
-            faint = False
-        elif code == "2":
-            faint = True
-    return faint
-
-
-def _solid(screen):
-    """ANSI の画面の字を、行ごとに (制御の字を除いた字, そのうち薄字〔SGR 2〕でない字) の組にする。薄字は Claude Code が入力フィールドに
-    出す次の文の候補と、空の入力フィールドの例の字（打てば消える。https://code.claude.com/docs/en/interactive-mode#prompt-suggestions ）。
-    人が打った字と貼った字（[Pasted text …]）は薄字でない（2026-10-18 に claude を端末で起動して見た）。"""
-    out, faint = [], False
-    for line in (screen or "").splitlines():
-        pieces, at = [], 0   # (字, 薄字か)
-        for m in _ESC.finditer(line):
-            pieces.append((line[at:m.start()], faint))
-            at = m.end()
-            if m.group(2) == "m":
-                faint = _faint_after(m.group(1) or "0", faint)
-        pieces.append((line[at:], faint))
-        out.append(("".join(x for x, _ in pieces), "".join(x for x, dim in pieces if not dim)))
-    return out
-
-
-def typed(screen):
-    """会話の画面（herdr.read の ansi の字）の入力フィールドに、人が打った字（薄字の候補と頭の ❯ を除く）。入力フィールドが空なら ""、
-    罫線が 2 本無ければ None（字を受けられる形でない）。打ちかけの字を消さないための見分け（/clear・/exit・1 行を打つ前に見る）。
-    2026-10-18 に my_notes の段取りで、入力フィールドの候補「消していいよ」を打ちかけと見て、区切りの /clear と起動し直しを 1 時間打たなかった。"""
-    rows = _solid(screen)
-    rules = [i for i, (x, _) in enumerate(rows) if _rule(x)]
-    if len(rules) < 2:
-        return None
-    return " ".join(" ".join(x for _, x in rows[rules[-2] + 1:rules[-1]]).split()).lstrip("❯").strip()
-
-
-# ---- フックの入出力（Claude Code のフックが標準入力に渡す JSON と、会話に字を足す答えの形） ----
-
-def event(payload):
-    """フックの出来事の名前（START・PROMPT・Stop など）。"""
-    return payload.get("hook_event_name")
-
-
-def in_subagent(payload):
-    """フックがサブエージェントの中で動いたか（agent_id が在る）。サブエージェントが compact すると、その中で SessionStart の compact が
-    会話の id と場所を本体と同じにして動く（2026-10-24、my_notes のタスク 5ccb69 の部署の記録で、サブエージェントの compact の 1〜2 秒後に
-    待ち受けが立ち直っていた）。"""
-    return bool(payload.get("agent_id"))
-
-
-PRE_TOOL = "PreToolUse"   # ツールを使う前のフック（部署が PR を人に渡す gh のコマンドの前に確かめる prcheck_hook.py）
-
-
-def tool_command(payload):
-    """ツールを使う前のフックの入力のうち、Bash のツールが打つコマンドの字（無ければ空）。"""
-    got = payload.get("tool_input")
-    return (got.get("command") or "") if isinstance(got, dict) else ""
-
-
-def pre_tool_hook(verdict, what, stdin):
-    """使う前のフックの芯: stdin の JSON を verdict（止める訳か None）に渡し、訳を答えに出す。誤りは会話を止めず stderr に出す。"""
-    try:
-        payload = json.loads(stdin.read() or "{}") or {}
-        why = verdict(payload if isinstance(payload, dict) else {})
-        if why:
-            print(denied(PRE_TOOL, why))
-    except Exception as e:  # フックの誤りで会話を止めない
-        print(f"works-dispatch: {what}が誤りで止まった（{e}）。このコマンドは止めていない", file=sys.stderr)
-    return 0
-
-
-def denied(event_name, text):
-    """ツールを使わせないフックの答え（標準出力に 1 行で出す JSON。text は会話に見せる訳。
-    https://code.claude.com/docs/en/hooks の PreToolUse の permissionDecision）。"""
-    return json.dumps({"hookSpecificOutput": {"hookEventName": event_name, "permissionDecision": "deny",
-                                              "permissionDecisionReason": text}}, ensure_ascii=False)
-
-
-def added_context(event_name, text):
-    """会話に text を足すフックの答え（標準出力に 1 行で出す JSON）。"""
-    return json.dumps({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": text}}, ensure_ascii=False)
