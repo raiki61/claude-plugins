@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 14 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 15 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
 # 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・部署に足す役の文の字数・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
-# actionlint・型の検査の mypy・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
+# actionlint・型の検査の mypy・モジュールの依存の向きの Tach・毎回走る入口が読むモジュールの数の線）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
 # main への push の前のフック（.githooks/pre-push）。--land を通さない急ぎの直接の push でも、フックがこれを回し、落ちれば push を止める
@@ -76,6 +76,10 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # CI を赤にした（run 47632087952、タスク e138bf）。持ち主の決め（2026-12-05、タスク 20b983 の答え: 赤を減らすなら速い物だけを
 # main へ入れる前に回す。作るかは点検が決める）に沿って足した
 "$PY_BIN" works-dispatch/dispatch/tests/fences.py --check
+# 毎回走る入口（フックなど）が起動で読む自前のモジュールの数が、<プラグイン>/import-lines.toml の線に収まるか（数え方と、既製品を使わない訳は
+# 台本の頭。main に入った後は tests/py/test_repo_code.py が回す）。入口を空の設定で 1 度ずつ起動するだけで、約 1 秒。2026-12-27 に部品を細かく
+# 分けた後、フックの読み込みが 1.2 倍に延びていたのに、どの検査も言わなかったので足した（タスク 101ff2）
+"$PY_BIN" scripts/import-lines.py
 # 会社の形（.claude/company.toml）が部署と窓口に足す役の文が、フックの上限 10,000 字から余裕を引いた線に収まるか（数え方と線は台本の頭）。約 0.1 秒。
 # 超えたことは会話が始まった後の --tree の注記でしか分からず、超えた会社の形が 2 度 main に入った（タスク d32ad0・26ccf8）ので足した
 "$PY_BIN" works-dispatch/dispatch/rolesize.py .

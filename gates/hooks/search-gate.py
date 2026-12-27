@@ -18,7 +18,7 @@ Claude Code の Glob・Grep のツール。`bash -c "…"`・`eval`・`$( … )`
 if・繰り返しの中の代入も、走ったときの値として解く。解けない起点(読めない変数)は止めない——止める理由が字面に無いので。
 
 止めるのは決定的(LLM なし)で、逃げ道は無い。検査そのものが落ちたら止める(coldread・destgate と同じ倒し方)。
-解析部(トークン化・単純コマンド分割・変数と cd の追い方)は coldread-gate.py から読み込んで共有する。
+解析部(トークン化・単純コマンド分割・変数と cd の追い方)は coldread の部品(coldread_syntax が名前を集める)を共有する。
 
 中身は役目ごとに隣の searchgate_*.py に分けてある(このファイルは入口で、フックが起動する)。並びは読む向きの順で、後ろの物は前の物だけを
 読む(向きは gates/tach.toml に書き、CI の Tach が見る):
@@ -318,9 +318,9 @@ def check_tool(hook: HookInput, cwd: str | None) -> None:
     check_path(tool, path, cwd)
 
 
-def deny(cr: types.ModuleType, tool: str, start: str) -> None:
+def deny(tool: str, start: str) -> None:
     gate_shell.refuse(
-        cr, "searchgate", "deny %s %s" % (tool, start),
+        "searchgate", "deny %s %s" % (tool, start),
         "searchgate: %s の起点 %s は / やホームの全体なので止めた。全体を探すとマシン全体が重くなり"
         "（2026-10-24 に / からの find 2 本で 1 時間に CPU 860%%）、時間切れの後も残る。"
         "作業場の中か、探す物の置き場（例: ~/.cache/<ツール>/・~/src/<リポジトリ>）を起点にして打ち直すこと。"
@@ -336,24 +336,24 @@ def main() -> None:
     cwd = hook.cwd or None
     if tool not in ("Glob", "Grep") and not (tool == "Bash" and has_search_word(command)):
         return
-    cr = load_coldread()
+    cr = load_syntax()
     try:
         if tool == "Bash":
             check_command(cr, command, cwd)
         else:
             check_tool(hook, cwd)
     except Hit as hit:
-        deny(cr, hit.tool, hit.start)
+        deny(hit.tool, hit.start)
 
 
-def load_coldread() -> types.ModuleType:
-    cr = gate_shell.load_coldread()
+def load_syntax() -> types.ModuleType:
+    import coldread_syntax as cr   # 探す語が在るときだけ読む
     global Scope
     Scope = scope_class(cr)
     return cr
 
 
-Scope: type[ScopeFlow] = None  # type: ignore[assignment]  # 解析部を読む load_coldread が入れる(読むのはその後だけ)
+Scope: type[ScopeFlow] = None  # type: ignore[assignment]  # 解析部を読む load_syntax が入れる(読むのはその後だけ)
 
 
 if __name__ == "__main__":

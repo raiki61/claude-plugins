@@ -1,0 +1,58 @@
+# 毎回走るフックが起動で読む、自前のモジュールの数の線。見るのは scripts/import-lines.py（書き方と訳はその頭）。
+# 数は 2026-12-28 に、口ごとに要る部品だけを読む形にしたときの実物の数。それまでは coldread-gate.py のどの口も 48 本、
+# grep を見る search-gate.py は 56 本を読んでいた。
+
+[[entry]]
+name = "Bash の前の投稿のゲート（投稿でないコマンド）"
+run = ["hooks/coldread-gate.py"]
+stdin = '{"tool_name": "Bash", "tool_input": {"command": "ls -la"}, "session_id": "s", "tool_use_id": "t"}'
+modules = 11
+
+# Bash のコマンドの字から書き込み先を読むので、シェルの字の読みの部品（12 本）が要る
+[[entry]]
+name = "Bash の後の文書の記録"
+run = ["hooks/coldread-gate.py", "docs-record"]
+stdin = '{"tool_name": "Bash", "tool_input": {"command": "ls -la"}, "session_id": "s", "tool_use_id": "t"}'
+modules = 23
+
+[[entry]]
+name = "Write・Edit の後の文書の記録"
+run = ["hooks/coldread-gate.py", "docs-record"]
+stdin = '{"tool_name": "Write", "tool_input": {"file_path": "/x/a.py"}, "session_id": "s", "tool_use_id": "t"}'
+modules = 11
+
+[[entry]]
+name = "ターンの終わり（読む文書が無い）"
+run = ["hooks/coldread-gate.py", "docs-check"]
+stdin = '{"session_id": "s", "hook_event_name": "Stop"}'
+modules = 12
+
+[[entry]]
+name = "ターンの終わりの裏の口（読む文書が無い）"
+run = ["hooks/coldread-gate.py", "docs-check-async"]
+stdin = '{"session_id": "s", "hook_event_name": "Stop"}'
+modules = 12
+
+[[entry]]
+name = "探しのゲート（探す語が無い）"
+run = ["hooks/search-gate.py"]
+stdin = '{"tool_name": "Bash", "tool_input": {"command": "ls -la"}}'
+modules = 10
+
+[[entry]]
+name = "探しのゲート（grep）"
+run = ["hooks/search-gate.py"]
+stdin = '{"tool_name": "Bash", "tool_input": {"command": "grep -rn word src"}}'
+modules = 24
+
+[[entry]]
+name = "待ちのゲート"
+run = ["hooks/wait-gate.py"]
+stdin = '{"tool_name": "Bash", "tool_input": {"command": "ls -la"}}'
+modules = 9
+
+[[entry]]
+name = "宛先のゲート（許可一覧が無い）"
+run = ["hooks/dest-gate.py"]
+stdin = '{"tool_name": "Bash", "tool_input": {"command": "gh pr list"}}'
+modules = 4

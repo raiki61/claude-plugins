@@ -13,7 +13,7 @@ from gate_hook import HOOKS, load, load_gate
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-Modules = tuple[types.ModuleType, types.ModuleType, types.ModuleType]   # (searchgate, waitgate, 投稿のゲート)
+Modules = tuple[types.ModuleType, types.ModuleType, types.ModuleType, types.ModuleType]
 Searched = Callable[[str], object]       # コマンド → searchgate の答え（fixture の searched）
 Waited = Callable[[str], str | None]     # コマンド → waitgate の止める訳（fixture の waited）
 
@@ -36,20 +36,20 @@ BLANKS = st.text(" \t", min_size=1, max_size=4)
 
 @pytest.fixture(scope="module")
 def modules(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Modules]:
-    """(searchgate, waitgate, 投稿のゲート)。例ごとに読み直さない（どれも、読むだけの口しか使わない）"""
+    """(searchgate, waitgate, searchgate が引く解析部, 投稿のゲート)。例ごとに読み直さない（どれも、読むだけの口しか使わない）"""
     with pytest.MonkeyPatch.context() as patch:
-        load_gate(patch, tmp_path_factory.mktemp("gate-config"))   # 設定の置き場と sys.path を試験の物にする
+        gate = load_gate(patch, tmp_path_factory.mktemp("gate-config"))   # 設定の置き場と sys.path を試験の物にする
         search = load(HOOKS / "search-gate.py")
-        # フックと同じく、searchgate が読み込んだ投稿のゲートを使う（変数と cd を追う Scope もここで作る）。別に読んだ写しを渡すと、
+        # フックと同じく、searchgate が読み込んだ解析部を使う（変数と cd を追う Scope もここで作る）。別に読んだ写しを渡すと、
         # 区切りの型（coldread_shell の Operator）が写しごとに別の物になり、searchgate が区切りを語と読む
-        cr = search.load_coldread()
-        yield search, load(HOOKS / "wait-gate.py"), cr
+        cr = search.load_syntax()
+        yield search, load(HOOKS / "wait-gate.py"), cr, gate
 
 
 @pytest.fixture(scope="module")
 def searched(modules: Modules) -> Searched:
     """コマンド → searchgate の答え（通すなら None、止めるなら (ツール, 起点) か読み切れない訳）"""
-    search, _, cr = modules
+    search, _, cr, _ = modules
 
     def answer(command: str) -> object:
         try:
@@ -92,7 +92,7 @@ def test_waitgate_answers_any_text(waited: Waited, command: str) -> None:
 
 @given(command=SHELL)
 def test_the_post_reader_answers_any_text(modules: Modules, command: str) -> None:
-    assert modules[2].analyze(command).parsed in (True, False)
+    assert modules[3].analyze(command).parsed in (True, False)
 
 
 @given(text=SHELL, bare=st.booleans(), heredoc=st.booleans())
@@ -129,13 +129,13 @@ def test_waitgate_reads_no_loop_in_single_quotes(waited: Waited, text: str) -> N
 
 @given(text=IN_QUOTES)
 def test_a_quoted_body_reaches_the_reader_as_written(modules: Modules, text: str) -> None:
-    got = modules[2].analyze("gh issue comment 1 --body '%s'" % text)
+    got = modules[3].analyze("gh issue comment 1 --body '%s'" % text)
     assert (got.parsed, got.candidates, got.blocked) == (True, [text], [])
 
 
 @given(text=SHELL)
 def test_a_quoted_heredoc_reaches_the_reader_as_written(modules: Modules, text: str) -> None:
-    got = modules[2].analyze("gh issue comment 1 --body-file - <<'%s'\n%s\n%s" % (HERE_END, text, HERE_END))
+    got = modules[3].analyze("gh issue comment 1 --body-file - <<'%s'\n%s\n%s" % (HERE_END, text, HERE_END))
     assert (got.parsed, got.blocked) == (True, [])
     assert [body.rstrip("\n") for body in got.candidates] == [text.rstrip("\n")]
 
@@ -143,7 +143,7 @@ def test_a_quoted_heredoc_reaches_the_reader_as_written(modules: Modules, text: 
 @given(text=SHELL)
 def test_a_quoted_heredoc_is_dropped_once(modules: Modules, text: str) -> None:
     """引用したヒアドキュメントの本文を除いた字には、除く本文がもう無い"""
-    search, _, cr = modules
+    search, _, cr, _ = modules
     rest = search.without_quoted_bodies(cr, "cat <<'%s'\n%s\n%s\n" % (HERE_END, text, HERE_END))
     assume(rest is not None)
     assert rest == "cat <<'%s'\n%s\n" % (HERE_END, HERE_END)

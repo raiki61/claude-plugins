@@ -4,15 +4,15 @@
 # Tach が見る物と見ない物:
 # - フックの入口（coldread-gate.py・dest-gate.py・search-gate.py・wait-gate.py）のファイル名は、[[modules]] の path に書かない。Tach はそれらを
 #   「<root>」（どのモジュールにも入らないコードの集まり）として扱う。名前に - が在っても [[modules]] の path には書け、その中の import も
-#   検査される（Tach 0.35.3 で確かめた。頼み 7f6c7e）。書かないのは選んだ形で、4 本を <root> にまとめ、読む先を 1 つの
+#   検査される（Tach 0.35.3 で確かめた。タスク 7f6c7e）。書かないのは選んだ形で、4 本を <root> にまとめ、読む先を 1 つの
 #   depends_on に書く（入口ごとに読む先を分けたいときは、入口を [[modules]] に書けばよい）。
 #   root_module = "allow" にして、入口から読むモジュールを <root> の depends_on に書く（既定の "ignore" だと入口の import を見ない）。
 #   "allow" は、置き場に書いていない新しいファイル（<root> に落ちる）をモジュールが import したときも赤にする（"ignore" だと通る）。
 #   <root> にまとめた入口をほかのモジュールの読んでよい先にするには、depends_on に "<root>" と書くしかなく、4 本のどれかを分けて指せない。
-# - 見えない読み込み: gate_shell.load_coldread() は隣の coldread-gate.py を importlib でパスから読む（dest-gate・search-gate・wait-gate が
-#   解析部と記録の書き方を共有する口）。この向き（gate_shell → coldread-gate.py）は import の文でないので、Tach は見ない。
+# - 見えない読み込み: coldread_facade は隣の coldread_*.py をファイルの一覧から読む（試験が入口を import したときだけ）。import の文で
+#   ないので、Tach は見ない。
 #   coldread-gate.py の branch-check の --fixer も、渡された Python のファイルをパスから読む（gates の外の物で、向きの対象でない）。
-# - 関数の中の import も数える（gate_shell は記録を書くときだけ vendor.claude_auth を読む）。
+# - 関数の中の import も数える（gate_shell は止めるときだけ coldread の部品を、落ちた記録を書くときだけ vendor.claude_auth を読む）。
 # hooks/vendor/ はほかの場所からの写し（印の行 `shared-copy: <正本の path>` を持つ。置き場と読み方の決まりはリポジトリの
 # docs/standards/shared-libraries.md の決まり 5・7）。中身は scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
 # vendor/__init__.py は空で、vendor をほかの置き場の vendor と混ざらない普通のパッケージにする。
@@ -29,46 +29,8 @@ depends_on = [
     "vendor.claude_auth",
     "gate_shell",
     "hook_input",
-    "coldread_lib",
-    "coldread_common",
-    "coldread_lex",
-    "coldread_subst",
-    "coldread_shield",
-    "coldread_normalize",
-    "coldread_shell",
-    "coldread_dispatch",
-    "coldread_heads",
-    "coldread_values",
-    "coldread_ghargs",
-    "coldread_classify",
-    "coldread_ghview",
-    "coldread_screen",
-    "coldread_bodyenv",
-    "coldread_bodywriters",
-    "coldread_bodyfiles",
-    "coldread_body",
-    "coldread_log",
-    "coldread_findings",
-    "coldread_verdict",
-    "coldread_result",
-    "coldread_reader",
-    "coldread_doc_state",
-    "coldread_doc_rows",
-    "coldread_doc_writes",
-    "coldread_doc_base",
-    "coldread_doc_excerpt",
-    "coldread_doc_pick",
-    "coldread_doc_queue",
-    "coldread_doc_read",
-    "coldread_doc_record",
-    "coldread_doc_told",
-    "coldread_docs",
-    "coldread_postnotes",
-    "coldread_postround",
-    "coldread_post",
-    "coldread_branchmarks",
-    "coldread_branchdocs",
-    "coldread_branch",
+    "coldread_syntax",
+    "coldread_ghcalls",
     "searchgate_limits",
     "searchgate_paths",
     "searchgate_text",
@@ -76,6 +38,8 @@ depends_on = [
     "searchgate_scope",
     "waitgate_flags",
     "waitgate_text",
+    "coldread_run",
+    "coldread_facade",
 ]
 
 # Claude Code の設定の置き場と読み手の資格の決め方（正本 libs/claude-auth/claude_auth.py の写し。読む側は `from vendor import claude_auth`）。
@@ -93,7 +57,7 @@ depends_on = []
 # dest-gate・search-gate・wait-gate の殻が共有する部品
 [[modules]]
 path = "gate_shell"
-depends_on = ["vendor.claude_auth"]
+depends_on = ["vendor.claude_auth", "coldread_common", "coldread_log", "coldread_verdict"]
 
 # シェルの字の位置の探し（閉じる字・行の終わり・引用の中か）。coldread_*・searchgate_*・waitgate_* の字の読みが共有し、文法も決まりも持たない
 [[modules]]
@@ -208,10 +172,40 @@ depends_on = [
     "coldread_bodyfiles",
 ]
 
+# 探しのゲート（search-gate）に貸す、シェルの字の読みの名前
+[[modules]]
+path = "coldread_syntax"
+depends_on = [
+    "coldread_lex",
+    "coldread_subst",
+    "coldread_normalize",
+    "coldread_shell",
+    "coldread_heads",
+    "coldread_values",
+    "coldread_bodyenv",
+    "coldread_bodyfiles",
+]
+
 # 記録の書き方・続けて止まった回数・入っている版と期限の知らせ
 [[modules]]
 path = "coldread_log"
 depends_on = ["vendor.claude_auth", "coldread_lib", "coldread_common"]
+
+# 宛先のゲート（dest-gate）に貸す、gh の呼び出しの読みの名前
+[[modules]]
+path = "coldread_ghcalls"
+depends_on = [
+    "coldread_lex",
+    "coldread_normalize",
+    "coldread_shell",
+    "coldread_heads",
+    "coldread_ghargs",
+    "coldread_classify",
+    "coldread_ghview",
+    "coldread_screen",
+    "coldread_body",
+    "coldread_log",
+]
 
 # 読み手の指摘（種類の表・答えの JSON Schema・Finding と Findings への読み・止めない側に下げる口）
 [[modules]]
@@ -254,12 +248,16 @@ depends_on = ["hook_input", "coldread_lib", "coldread_common"]
 path = "coldread_doc_rows"
 depends_on = []
 
+# Bash が走る前の文書の控えと、その読み・片付け（投稿のゲートが Bash のたびに呼ぶ）
+[[modules]]
+path = "coldread_doc_snap"
+depends_on = ["hook_input", "coldread_lib", "coldread_common", "coldread_doc_state", "coldread_doc_rows"]
+
 # 書いた文書の見分け（Bash のコマンドの字と、書くツールの入力）
 [[modules]]
 path = "coldread_doc_writes"
 depends_on = [
     "gate_chars",
-    "hook_input",
     "coldread_shield",
     "coldread_normalize",
     "coldread_shell",
@@ -303,6 +301,7 @@ depends_on = [
     "coldread_common",
     "coldread_doc_state",
     "coldread_doc_rows",
+    "coldread_doc_snap",
     "coldread_doc_writes",
     "coldread_doc_base",
 ]
@@ -311,6 +310,11 @@ depends_on = [
 [[modules]]
 path = "coldread_doc_told"
 depends_on = ["coldread_lib", "coldread_findings"]
+
+# /clear で終わった会話の帳面（docs-session-end）
+[[modules]]
+path = "coldread_doc_clear"
+depends_on = ["hook_input", "coldread_doc_state", "coldread_doc_rows"]
 
 # 書いた役の終わりの読みと知らせ（docs-check）
 [[modules]]
@@ -332,19 +336,28 @@ depends_on = [
     "coldread_doc_read",
     "coldread_doc_record",
     "coldread_doc_told",
+    "coldread_doc_clear",
+]
+
+# 書いた役の終わりの口（docs-check）。読む物が在るときだけ coldread_docs を関数の中で読む
+[[modules]]
+path = "coldread_doc_end"
+depends_on = [
+    "hook_input",
+    "coldread_common",
+    "coldread_log",
+    "coldread_doc_state",
+    "coldread_doc_rows",
+    "coldread_doc_snap",
+    "coldread_doc_queue",
+    "coldread_doc_read",
+    "coldread_docs",
 ]
 
 # 投稿のゲートが書き手に返す文と、もう効かない逃げ道の印
 [[modules]]
 path = "coldread_postnotes"
-depends_on = [
-    "coldread_common",
-    "coldread_normalize",
-    "coldread_shell",
-    "coldread_heads",
-    "coldread_verdict",
-    "coldread_doc_state",
-]
+depends_on = ["coldread_common", "coldread_normalize", "coldread_shell", "coldread_heads", "coldread_verdict", "coldread_doc_state"]
 
 # 投稿のゲートの書き直しの回の記録と、読み手に読ませる本文の選び
 [[modules]]
@@ -369,7 +382,6 @@ path = "coldread_post"
 depends_on = [
     "hook_input",
     "coldread_common",
-    "coldread_lex",
     "coldread_normalize",
     "coldread_dispatch",
     "coldread_heads",
@@ -382,10 +394,14 @@ depends_on = [
     "coldread_verdict",
     "coldread_reader",
     "coldread_doc_state",
-    "coldread_doc_record",
     "coldread_postnotes",
     "coldread_postround",
 ]
+
+# 投稿のゲートの口（main）と、投稿でないコマンドを通す速い道。送る語が在るときだけ coldread_post を関数の中で読む
+[[modules]]
+path = "coldread_pretool"
+depends_on = ["hook_input", "coldread_common", "coldread_lex", "coldread_log", "coldread_doc_snap", "coldread_post"]
 
 # main に入れる前のゲートの判定の控えと問い直し
 [[modules]]
@@ -405,11 +421,7 @@ depends_on = [
 # ブランチが書いた文書と、その版の決め方
 [[modules]]
 path = "coldread_branchdocs"
-depends_on = [
-    "coldread_lib",
-    "coldread_doc_state",
-    "coldread_doc_base",
-]
+depends_on = ["coldread_lib", "coldread_doc_state", "coldread_doc_base"]
 
 # main に入れる前のゲート（branch-check）
 [[modules]]
@@ -428,8 +440,34 @@ depends_on = [
     "coldread_branchdocs",
 ]
 
+# ---- 入口の 2 つの使われ方。フックが起動したときは coldread_run が口の部品だけを読み、試験が import したときは coldread_facade が全部を読む ----
+
+# 口の振り分け（どの口の部品も、その口に入ってから関数の中で読む）
+[[modules]]
+path = "coldread_run"
+depends_on = [
+    "hook_input",
+    "coldread_common",
+    "coldread_log",
+    "coldread_findings",
+    "coldread_verdict",
+    "coldread_reader",
+    "coldread_doc_state",
+    "coldread_doc_read",
+    "coldread_doc_record",
+    "coldread_doc_clear",
+    "coldread_doc_end",
+    "coldread_pretool",
+    "coldread_branch",
+]
+
+# 部品の名前を全部引ける窓口。隣の coldread_*.py をファイルの一覧から読むので、読む先はここに現れない
+[[modules]]
+path = "coldread_facade"
+depends_on = []
+
 # ---- search-gate.py の部品。並びは読む向きの順で、後ろの物は前の物だけを読む。coldread の部品は import せず、入口が
-# gate_shell.load_coldread() で読んだ物を引数(cr)で渡す ----
+# 読んだ coldread_syntax を引数(cr)で渡す ----
 
 # 1 つのコマンドの検査で読む量の上限と、読んだ量
 [[modules]]

@@ -1,19 +1,17 @@
-"""coldread-gate.py の部品: 書いた文書の記録(docs-record)。Bash が走る前の変更一覧の控え(docs_snapshot)・走った後の差と
-書いた役の commit からの拾い・並べた役の書き分け・待ちの一覧への書き足しを持つ。読まない・止めない。"""
+"""coldread-gate.py の部品: 書いた文書の記録(docs-record)。Bash が走った後の、走る前の控え(coldread_doc_snap)との差と
+書いた役の commit からの拾い・書くツールの入力の読み・並べた役の書き分け・待ちの一覧への書き足しを持つ。読まない・止めない。"""
 from __future__ import annotations
 
-import json
 import os
 import re
-import stat
 import time
 import typing
 from collections.abc import Iterable, Mapping, Sequence
 
-from coldread_lib import git_bytes, git_text, locked, read_dict, replace_text, safe_name
+from coldread_lib import git_bytes, git_text, locked, read_dict
 from coldread_common import _lost
-from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_PENDING_LOCK, DOC_SNAP_KEEP, docs_off, _ledger, _note, _pending, _role, _who
-from coldread_doc_writes import _named, _tool_docs, _written_by_command
+from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_PENDING_LOCK, _ledger, _note, _pending, _role, _who
+from coldread_doc_snap import DOC_SNAP_DIR, _git_docs, _load_snap, _reflog
 from coldread_doc_rows import Base, Claim, Move, Snap, Window
 from coldread_doc_base import _base_dir, _base_file, _keep_base, _prune_bases, _rev_entry
 from hook_input import HookInput
@@ -28,32 +26,6 @@ from hook_input import HookInput
 # - MCP のツール: 名前が書くツールらしいもの(write・edit・create…)の入力の path のフィールドを拾う
 # 同じ checkout を並行の会話が触っていると、その間の他人の書き込みも拾いうる。読むのは中身のハッシュで 1 回だけなので、
 # 同じ中身を 2 つの会話が読むことは無いが、先に終わった方に指摘が返る(gates/README.md の射程)。
-DOC_SNAP_DIR = os.path.join(DOC_DIR, "snap")
-
-
-def _git_docs(root: str) -> dict[str, tuple[int, int]] | None:
-    """git の作業ツリー root の変更一覧(追跡外も含む)のうち文書 → {実パス: (mtime_ns, 大きさ)}。取れなければ None。"""
-    out = git_text(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], root)
-    if out is None:
-        return None
-    docs = {}
-    for ent in out.split("\0"):
-        if len(ent) < 4 or not ent[3:].lower().endswith(DOC_EXTS) or ent[:2] in UNMERGED:
-            continue
-        full = os.path.realpath(os.path.join(root, ent[3:]))   # porcelain のパスは作業ツリーのルートから
-        try:
-            st = os.stat(full)
-        except OSError:  # noqa: S112
-            continue   # 消された文書
-        if stat.S_ISREG(st.st_mode):
-            docs[full] = (st.st_mtime_ns, st.st_size)
-    return docs
-
-
-def _snap_file(hook: HookInput) -> str:
-    return os.path.join(DOC_SNAP_DIR, safe_name(hook.tool_use_id) + ".json")
-
-
 # 書いた役が書いた文書と、git が作業ツリーに持ち込んだ文書(リベース・merge・pull・checkout など)を分ける。
 # フックの入力はツールの入力と出力だけで、Bash が変えたファイルは載らない(公式の hooks の文書の入力のフィールド)。だから git の記録で分ける:
 # HEAD の移動の記録(reflog)の 1 件ごとの見出しは、移したコマンドが書く。git commit は「commit」「commit (initial)」
@@ -69,15 +41,7 @@ def _snap_file(hook: HookInput) -> str:
 # (builtin/commit.c の reflog_msg。_() で囲まない)、git_bytes は LC_ALL=C で読む。知らない見出しは commit 以外の移動と見て、
 # 変更一覧の差を拾わない側(書いていない文書を読まない側)に倒れる
 OWN_COMMIT_MSGS = ("commit", "commit (initial)", "commit (amend)")
-UNMERGED = ("DD", "AU", "UD", "UA", "DU", "AA", "UU")   # git status --porcelain の衝突の印(git-status の文書の Short Format)
 REFLOG_MAX = 500   # 1 回のコマンドの間に足された移動を探す上限(長いリベースでも 1 commit に 1 件と数件)
-
-
-def _reflog(root: str, n: int) -> list[Move]:
-    """HEAD の移動の記録を新しい順に n 件まで。無い・取れなければ []。"""
-    out = git_text(["log", "-g", "-n", str(n), "--date=raw", "--format=%H%x1f%gd%x1f%gs%x1e", "HEAD", "--"], root)
-    rows = [r.lstrip("\n").split("\x1f") for r in (out or "").split("\x1e")]
-    return [Move(*r) for r in rows if len(r) == 3]
 
 
 def _reflog_time(move: Move | None) -> int:
@@ -137,7 +101,6 @@ def _head_moves(snap: Snap) -> tuple[list[_Commit], bool]:
 # 最後の印がほかの役なら読まない(最後に書いた役が読む)。
 DOC_CLAIMS = os.path.join(DOC_DIR, "claims")
 DOC_WINDOWS = os.path.join(DOC_DIR, "windows")
-COMMIT_RE = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b")
 
 
 def _windows(root: str) -> list[Window]:
@@ -159,21 +122,6 @@ def _windows(root: str) -> list[Window]:
     except FileNotFoundError:  # noqa: S110
         pass   # 控えの置き場がまだ無い: 走っている役は無い
     return done + live
-
-
-def _drop_snaps(role: str) -> None:
-    """終わった役の走る前の控えを消す。後のフックが来なかった控え(投稿のゲートや利用者に止められた Bash)を、走っている窓と
-    見続けないため。"""
-    try:
-        for e in os.scandir(DOC_SNAP_DIR):
-            raw = read_dict(e.path)
-            try:
-                if raw is not None and Snap.of(raw).role == role:
-                    os.remove(e.path)
-            except OSError:  # noqa: S112
-                continue   # ほかの役が先に消した(読めない・書きかけの控えは残し、DOC_SNAP_KEEP の秒で消える)
-    except FileNotFoundError:  # noqa: S110
-        pass   # 控えの置き場がまだ無い: 消す物も無い
 
 
 class _Changed(typing.NamedTuple):
@@ -205,45 +153,6 @@ def _theirs(snap: Snap, role: str, items: Sequence[_Changed], now: float) -> set
     return out
 
 
-def docs_snapshot(hook: HookInput) -> None:
-    """PreToolUse(Bash): 走る前の、cwd の git の変更一覧の文書の状態を控える。git の外ならルートは空で、静的な読みだけになる。"""
-    if docs_off() or hook.tool_name != "Bash" or not hook.tool_use_id:
-        return
-    t0 = time.time()   # 変更一覧を取る前の時刻。差に出る書き込みは、この後に起きている
-    top = git_text(["rev-parse", "--show-toplevel"], hook.cwd) if os.path.isdir(hook.cwd) else None
-    root = top.strip() if top else None
-    docs = _git_docs(root) if root else None
-    if root is None or docs is None:
-        root, docs = "", {}
-    head = git_bytes(["rev-parse", "--verify", "-q", "HEAD"], root) if root else None   # 書く前の版の在り処
-    last = _reflog(root, 1) if root else []   # 走る前の HEAD の移動の記録の頭(走った間に足された分を見分ける)
-    os.makedirs(DOC_SNAP_DIR, exist_ok=True)
-    now = time.time()
-    for e in os.scandir(DOC_SNAP_DIR):
-        try:
-            if now - e.stat().st_mtime > DOC_SNAP_KEEP:
-                os.remove(e.path)
-        except OSError:  # noqa: S110
-            pass   # 消せない古い控えは次の回にまた消す(古い控えは時刻で外れるので、残っても見分けを崩さない)
-    command = hook.command()
-    snap = Snap(root, docs, head.decode("ascii", "replace").strip() if head else "", last[0] if last else None,
-                _role(*_who(hook)), t0, tuple(_named(command)), bool(COMMIT_RE.search(command)))
-    replace_text(_snap_file(hook), json.dumps(snap.raw()))
-
-
-def _load_snap(hook: HookInput) -> Snap | None:
-    """走る前の控え(_snap_file。読めなければ None)。読んだ控えは消す。"""
-    # 無ければ None(走る前のフックが来なかった): git の差を取らず、書き込み先の読みだけで拾う
-    raw = read_dict(_snap_file(hook), _lost, "走る前の文書の控えを読めない")
-    if raw is None:
-        return None
-    try:
-        os.remove(_snap_file(hook))
-    except OSError as exc:
-        _lost("読んだ走る前の文書の控えを消せない(古い控えは時刻で消える)", exc)
-    return Snap.of(raw)
-
-
 def _commit_docs(snap: Snap, commits: list[str], bases: dict[str, str | None], items: list[_Changed]) -> bool:
     """HEAD が走る前の控え(snap)から動いたなら、動いた間の書いた役の commit が変えた文書を commits に、その commit の前の版を
     bases に、文書ごとの _Changed を items に足す。返すのは、HEAD の動きに commit 以外の移動
@@ -271,6 +180,22 @@ def _commit_docs(snap: Snap, commits: list[str], bases: dict[str, str | None], i
     return moved
 
 
+# 名前で推すのは、フックの入力に MCP のツールの注記(readOnlyHint など)が載らないから。外れた名前の書くツールは拾い漏れる
+# (書いた文書を読まないだけで、投稿のゲートには関わらない)
+MCP_WRITE_RE = re.compile(r"write|edit|create|update|save|put|append|move|copy|rename|replace|insert", re.I)
+PATH_KEYS = ("file_path", "path", "filePath", "notebook_path", "filename", "destination", "target")
+
+
+def _tool_docs(hook: HookInput) -> list[str]:
+    """Write・Edit・NotebookEdit と MCP の書くツールの入力の path のフィールド。"""
+    tool = hook.tool_name
+    if tool.startswith("mcp__") and not MCP_WRITE_RE.search(tool.rsplit("__", 1)[-1]):
+        return []
+    if tool.startswith("mcp__"):
+        return [os.path.realpath(v) for v in hook.texts(*PATH_KEYS)]
+    return [os.path.abspath(v) for v in hook.texts("file_path", "notebook_path")]
+
+
 def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, str | None]]:
     """PostToolUse(Bash): (書いた文書, 走る前の控え, {書いた役の commit で拾った文書: その commit の前の版})。
 
@@ -289,6 +214,7 @@ def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, str |
         # commit ごとの差の文書も拾う(リベース・merge・checkout などで動いた分は拾わない)
         moved = _commit_docs(snap, commits, bases, items)
     try:
+        from coldread_doc_writes import _written_by_command   # コマンドの解析の部品を連れて来るので、Bash のときだけ読む
         wrote, copied, git_tree = _written_by_command(hook.command(), hook.cwd or None)
     except Exception:
         wrote, copied, git_tree = [], [], False   # 静的な読みの失敗で記録の口を落とさない(ローカルの文書は止めない側)

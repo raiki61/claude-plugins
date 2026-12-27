@@ -1,7 +1,7 @@
 """searchgate の cd と変数の追い: k 番目のコマンドが走りうる cwd(ScopeFlow)。前の cd を順にたどり、繰り返しは回の頭と抜けた後の場所を見る。
 囲むブロックと区切りの読みは searchgate_layout、cd の効果が届くか・必ず走ったかは searchgate_reach(基底の CdReach)。
 
-ScopeFlow は coldread の BodyFiles に足して使う(scope_class。self._cr は読み込んだ coldread-gate.py)。coldread-gate.py は重いので、
+ScopeFlow は coldread の BodyFiles に足して使う(scope_class。self._cr は読み込んだ coldread_syntax)。解析部は coldread の部品をまとめて連れて来るので、
 入口の main は探すツールの語が在るときだけ読み込み、そのときに型を作る。
 """
 from __future__ import annotations
@@ -370,6 +370,6 @@ def _joined(base: str | None, dest: str | None) -> str | None:
 
 
 def scope_class(cr: types.ModuleType) -> type[ScopeFlow]:
-    """coldread の BodyFiles に ScopeFlow を足した Scope の型。cr は読み込んだ coldread-gate.py(gate_shell.load_coldread の答え)。"""
+    """coldread の BodyFiles に ScopeFlow を足した Scope の型。cr は読み込んだ coldread_syntax(search-gate の load_syntax の答え)。"""
     scope: type[ScopeFlow] = type("Scope", (ScopeFlow, cr.BodyFiles), {"_cr": cr})
     return scope

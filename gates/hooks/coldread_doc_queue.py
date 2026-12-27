@@ -51,6 +51,11 @@ class _Left(typing.NamedTuple):
     lines: list[str]   # 中身の行
 
 
+def _waiting(pending: str) -> bool:
+    """取る物(待ちの一覧 pending か、同じ役の口の読みかけ)が在りうるか。無ければ _take_pending は何も取らない。"""
+    return os.path.exists(pending) or bool(_left_claims(pending, ""))
+
+
 def _take_pending(pending: str) -> tuple[str | None, list[str]]:
     """待ちの一覧を、この口の読みかけに替えて取る。同じ役の前の口が切られて残した読みかけ(DOC_READING_STALE より古い物)も
     取り戻して足し、その口が覚えた中身のうち読み終えていない物を忘れる(もう一度読む)。(読みかけの場所, パスの並び)。

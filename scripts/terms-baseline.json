@@ -12,10 +12,9 @@
  "docs/reform/dispatch-overhead.py": 15,
  "docs/reform/misread-count.py": 18,
  "docs/trials/README.md": 5,
- "gates/hooks/coldread-gate.py": 1,
  "gates/hooks/coldread_doc_read.py": 1,
  "gates/hooks/coldread_post.py": 1,
- "gates/tach.toml": 1,
+ "gates/hooks/coldread_run.py": 1,
  "tests/run/20-loop-records.sh": 1,
  "works-dispatch/dispatch/deliver_front.py": 2,
  "works-dispatch/dispatch/deliver_legacy.py": 1

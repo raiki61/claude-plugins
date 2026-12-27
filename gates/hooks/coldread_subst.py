@@ -27,6 +27,11 @@ def live_substitutions(text: str) -> list[str]:
     return [head.group(0) for i in live_places(text) if (text[i] == "`" or text.startswith("$(", i)) and (head := _SUB_HEAD_RE.match(text, i))]
 
 
+# 中に引用符を持つ置換の中身を替える埋め草。変数の名前に使えない字にする(_ だと `${x:-"…"}` が `${____}` という名前の
+# 変数に見え、前の `____=…` の代入の値を本文と読んでいた)
+SUB_FILL = "."
+
+
 def substitution_spans(norm: str) -> list[tuple[int, int, str, bool]] | None:
     """bash が 1 つの語の中で走らせる置換の、(頭, 閉じる字の位置, 種類, 二重引用の中か) の並び。閉じる所を言い切れなければ None。
 

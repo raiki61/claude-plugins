@@ -114,7 +114,7 @@ def main() -> None:
     reason = reason_for(command)
     if reason is None:
         return
-    gate_shell.refuse(gate_shell.load_coldread(), "waitgate", "deny %s" % " ".join(command.split())[:200], reason)
+    gate_shell.refuse("waitgate", "deny %s" % " ".join(command.split())[:200], reason)
 
 
 if __name__ == "__main__":

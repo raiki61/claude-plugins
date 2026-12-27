@@ -9,7 +9,7 @@ coldread と別フックにしてあるのは、通じやすさの検査の倒�
 宛先の検査を巻き込まないため(前は coldread に逃げ道 COLDREAD_SKIP=1 が在り、それで宛先の検査まで
 外れる経路を作らないためでもあった)。宛先の判定は決定的(LLM なし)なので、
 このゲート自身には逃げ道が無い——通したければ人が一覧へ追記する。それが記録になる。
-解析部(トークン化・単純コマンド分割・旗表)は coldread-gate.py から読み込んで共有する。
+解析部(トークン化・単純コマンド分割・旗表)は coldread の部品(coldread_ghcalls が名前を集める)を共有する。
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from vendor import claude_auth  # noqa: E402
 import gate_shell  # noqa: E402
 from hook_input import HookInput, read_hook_input  # noqa: E402
 
-# 解析部の coldread-gate.py は、許可一覧が在るときだけ読む(眠っている既定の形では、Bash のたびに読まない)
+# 解析部(coldread_ghcalls)は、許可一覧が在るときだけ読む(眠っている既定の形では、Bash のたびに読まない)
 cr: types.ModuleType = None  # type: ignore[assignment]  # main が読み込んでから使う
 
 CONFIG_DIR = claude_auth.config_dir(os.environ)   # 隣の coldread-gate と同じ置き場（決め方の正本は共通の claude_auth）
@@ -38,7 +38,7 @@ DENY_LOG = os.path.join(CONFIG_DIR, "destgate", "denies.log")
 # gh に宛先を引かせる時間の合計。hooks.json の destgate の timeout(30 秒)より短くする: フックが時間切れで終わると
 # Claude Code は止めずに通すので、引き切れないときはこのゲートが自分で止める(宛先不明)
 GH_BUDGET = 20
-_DEADLINE: float | None = None   # coldread-gate.py を読んだ時から GH_BUDGET 秒
+_DEADLINE: float | None = None   # main が解析部を読んだ時から GH_BUDGET 秒
 # どのサブコマンドでも値に本文・題を取ると見る旗(その値は宛先でない)。ほかの本文の旗は coldread の表(text_value)
 TEXT_FLAGS = {"-b", "--body", "-t", "--title", "--subject"}
 # 投稿先を指す issue・PR・discussion の URL(gh はこれを位置引数に受ける)。gh は綴りの大文字の scheme(HTTPS://)も受けるので
@@ -397,7 +397,7 @@ def _read_input() -> tuple[HookInput, str]:
     except Exception as exc:
         # 読めない入力を通さない(決まり 4: ゲートは入力を読めなかったら通さない側に倒す)
         why = str(exc)[:150]
-        gate_shell.refuse(cr, "destgate", "deny 入力を読めない: %s" % why,
+        gate_shell.refuse("destgate", "deny 入力を読めない: %s" % why,
                           "外部投稿ゲート(destgate): フックの入力(JSON)を読めないので、宛先を検査できない: %s" % why)
     return hook, command
 
@@ -414,13 +414,13 @@ def _check_calls(analysis: _Analysis, allow_patterns: Sequence[str], unsure: boo
             continue  # works-dispatch の結果報告・タスクはローカルの会社の中で届き、GitHub の宛先を持たない(本文は coldread が読む)
         dests = dest_of(args, sub, cwd, unsure, resolve)
         if dests is None:
-            gate_shell.refuse(cr, "destgate", "deny 宛先不明: " + snippet,
+            gate_shell.refuse("destgate", "deny 宛先不明: " + snippet,
                               "外部投稿ゲート(destgate): 宛先の許可制が有効だが、この投稿の宛先を"
                               "コマンドから特定できない。-R owner/repo で宛先を明示して再実行すること。")
         for dest in sorted(dests):
             if any(fnmatch.fnmatchcase(dest.lower(), pat.lower()) for pat in allow_patterns):
                 continue
-            gate_shell.refuse(cr, "destgate", f"deny {dest}: " + snippet,
+            gate_shell.refuse("destgate", f"deny {dest}: " + snippet,
                               f"外部投稿ゲート(destgate): この投稿の宛先 {dest} は許可一覧に無い。\n"
                               f"許可一覧は {ALLOWLIST}(owner/repo か owner/* を 1 行ずつ)。\n"
                               "一覧の管理は人の仕事——この deny を受けたモデルは一覧を自分で編集せず、"
@@ -432,7 +432,8 @@ def main() -> None:
     allow_patterns = patterns()
     if not allow_patterns:
         return   # 一覧が無ければ眠る(入力も読まない)
-    cr = gate_shell.load_coldread()
+    import coldread_ghcalls
+    cr = coldread_ghcalls
     _DEADLINE = time.time() + GH_BUDGET
     hook, command = _read_input()
     if not cr.GH_WORD_RE.search(command):
@@ -445,7 +446,7 @@ def main() -> None:
     if not analysis.parsed:
         # 解析できない gh のコマンドは宛先を確かめられないので通さない。宛先の軸は coldread(通じやすさの軸)に任せず
         # このゲートが自分で止める
-        gate_shell.refuse(cr, "destgate", "deny 解析不能: " + snippet,
+        gate_shell.refuse("destgate", "deny 解析不能: " + snippet,
                           "外部投稿ゲート(destgate): 宛先の許可制が有効だが、このコマンドを解析できず(%s)、宛先を確かめられない。"
                           "そこを直し、-R owner/repo で宛先を明示して再実行すること。" % (getattr(analysis, "why", None) or "引用符の閉じ忘れなど"))
     # GH_REPO・GIT_DIR などはコマンドのどこで書いても(前置・export)後の gh に効くので、値を追わず、書いてあれば -R の無い
@@ -463,4 +464,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     gate_shell.run(main, lambda why: "外部投稿ゲート(destgate): 検査自体に失敗した(%s)。" % why,
-                   lambda reason: gate_shell.load_coldread().deny(reason))
+                   gate_shell.refuse_plain)

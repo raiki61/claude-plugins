@@ -1,4 +1,4 @@
-"""coldread-gate.py の部品: ローカルの文書の初見読みの、書いた役の終わりの読み(docs-check)と知らせ。
+"""coldread-gate.py の部品: ローカルの文書の初見読みの、書いた役の終わりの読み(docs-check)と知らせ。口は coldread_doc_end。
 待ちの一覧を取り、読む文書を選んで並べて読ませ、指摘を書いた役(サブエージェント)か親の会話に返す。
 置き場と帳面は coldread_doc_state、記録は coldread_doc_record、1 本の読みは coldread_doc_read に在る。"""
 from __future__ import annotations
@@ -8,34 +8,34 @@ import json
 import os
 import shutil
 import sys
-import time
 import typing
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Dict
 
 from coldread_lib import locked
-from coldread_common import _lost, READER_NOTICES
-from coldread_log import _expiry_lines, _version_once, log_line
+from coldread_common import _lost
+from coldread_log import _version_once, log_line
 from coldread_findings import Findings
 from coldread_verdict import INLINE_MAX, model_notices, notices
 from coldread_reader import mark_source
 from coldread_doc_state import (
-    DOC_DIR, DOC_LOG, DOC_PENDING_LOCK, DOC_READ_MAX, DOC_READ_TIMEOUT, DOC_WORKERS, _forget, _ledger, _note, _pending, _remember, _role,
+    DOC_LOG, DOC_PENDING_LOCK, DOC_READ_MAX, DOC_READ_TIMEOUT, DOC_WORKERS, _forget, _ledger, _pending, _remember, _role,
     _seen, _tell, _told, _who, _write_findings,
 )
-from coldread_doc_rows import Base, Claim, Cleared, LeftTold
+from coldread_doc_rows import Base, Claim
 from coldread_doc_base import _base_dir, _bases, _keep_base
 from coldread_doc_excerpt import doc_excerpt
 from coldread_doc_pick import doc_to_read, _generated, GENERATED_ATTR, SKIP_ATTR
-from coldread_doc_queue import _claim_parts, DOC_DONE_MARK, DOC_READING, DOC_SEEN_MARK, _drop_claim, _take_pending
+from coldread_doc_queue import DOC_DONE_MARK, DOC_SEEN_MARK, _drop_claim, _take_pending
 from coldread_doc_read import DOC_EFFORT, doc_feedback, DOC_FOCUS_MARK, DOC_MODEL, _down_reason, read_cmd, Reading, skill_premise, _timed_read
-from coldread_doc_record import DOC_CLAIMS, _drop_snaps
+from coldread_doc_clear import _cleared
+from coldread_doc_record import DOC_CLAIMS
 from coldread_doc_told import _doc_key, _drop_told, Tops
 from hook_input import HookInput
 
 
 # ---- ローカルの文書(書いた後に記録し、書いた役の終わりにまとめて読む) -----------------------------
-# gh への投稿は出したら取り消せないので、書く前に止める(coldread_post の main)。ローカルの文書は書いた後でも直せるので止めない。
+# gh への投稿は出したら取り消せないので、書く前に止める(coldread_pretool・coldread_post)。ローカルの文書は書いた後でも直せるので止めない。
 # 書くたびに読み手を起動すると、Edit のたびに待たされ、同じ文書を何度も読む(Vale も書いた後に走らせ、止めずに指摘を返す)。
 # だから書いた後(PostToolUse)は書いた文書の名前を記録するだけにし、書いた役が終わるときに、その役が書いた
 # 文書を 1 本 1 回だけ読ませる。読み手と観点は投稿と同じ COLD_PROMPT で、正本はこの 1 か所。
@@ -74,61 +74,6 @@ from hook_input import HookInput
 # 詰まりが在るときは、推測で埋めた箇所と疑問も一緒に返す(書いた役はどのみち呼び起こされるので、誤読を知る機会は残る)。
 
 
-# これより古い待ちの一覧・読みかけは、書いた役が終わったまま読まれずに残った物(サブエージェントが切られた・会話を閉じた)。
-# 1 度だけ親の会話の終わりに知らせる(2026-10-18 に、ある会話の待ちの一覧に 38 本が読まれずに残っていた)
-DOC_LEFT_AGE = 24 * 3600
-DOC_LEFT_TOLD = os.path.join(DOC_DIR, "left-told")   # 知らせた残り物の帳面
-
-
-def _left_old(entries: Iterable[os.DirEntry[str]], now: float) -> list[tuple[float, str]]:
-    """フォルダの項目 entries のうち、DOC_LEFT_AGE より古い待ちの一覧・読みかけの (更新時刻, パス) の列。"""
-    old = []
-    for e in entries:
-        if e.name.endswith(".pending") or e.name.endswith(DOC_READING):
-            try:
-                mtime = e.stat().st_mtime
-            except OSError:  # noqa: S112
-                continue   # 見ている間に消えた(ほかの口が読み終えた): 残った物に数えない
-            if now - mtime > DOC_LEFT_AGE:
-                old.append((mtime, e.path))
-    return old
-
-
-def _forget_left(new: Iterable[tuple[float, str]]) -> None:
-    """知らせる残り物 new((更新時刻, パス) の列)のうち読みかけの物が、読む前に覚えた中身を忘れる。"""
-    for _, p in new:   # 切られた読みかけが読む前に覚えた中身は、読まれていないので忘れる(書き直さなくても、ほかの口がまた読める)
-        if p.endswith(DOC_READING):
-            try:
-                with open(p, encoding="utf-8") as f:
-                    _forget(_claim_parts(f.read().splitlines())[1])
-            except OSError:  # noqa: S112
-                continue   # 消えたか読めない: 忘れる中身が分からない(覚えは残る)
-
-
-def _left_behind() -> str:
-    """書いた役が終わったまま読まれずに残った待ちの一覧・読みかけのうち、まだ知らせていない物の知らせの文。無ければ ""。"""
-    try:
-        entries = list(os.scandir(DOC_DIR))
-    except OSError:
-        return ""
-    now = time.time()
-    old = _left_old(entries, now)
-    if not old:
-        return ""
-    told = {(row.path, row.mtime) for row in _ledger(DOC_LEFT_TOLD, LeftTold.of)}
-    new = sorted((m, p) for m, p in old if (p, m) not in told)
-    if not new:
-        return ""
-    _note(DOC_LEFT_TOLD, [LeftTold(p, m, now) for m, p in new])
-    _forget_left(new)
-    shown = [p for _, p in new[:5]]
-    return ("初見読みの待ちの一覧 %d 本が、書いた会話が終わったまま読まれずに残っている(一番古い物は %d 日前。ほかの会話か、"
-            "切られたサブエージェントの物)。一覧の各行(# で始まる行を除く)が読まれていない文書のパス。読むなら %s <文書のパス>、要らなければ"
-            "一覧のファイルを消す。持ち主に 1 行で伝え、この会話の作業では読まない: %s%s"
-            % (len(new), (now - new[0][0]) // 86400, read_cmd(), "、".join(shown),
-               "(ほか %d 本)" % (len(new) - len(shown)) if len(new) > len(shown) else ""))
-
-
 class DocsRead(typing.NamedTuple):
     """書いた役の終わりの読みの結果。件数は、指摘を返す文書の物だけを数える。"""
     notes: Sequence[str] = ()   # 指摘のセクション(文書 1 本に 1 つ)
@@ -136,6 +81,10 @@ class DocsRead(typing.NamedTuple):
     guess: int = 0              # 推測で埋めた箇所の件数
     down: Sequence[str] = ()    # 読めなかった文書と訳
     later: int = 0              # 次の終わりに回した文書の数
+
+    def tells(self) -> bool:
+        """書いた役か親の会話に返す物が在るか。"""
+        return bool(self.notes or self.down or self.later)
 
 
 class _ToRead(typing.NamedTuple):
@@ -316,24 +265,6 @@ def _clip_notes(notes: Sequence[str], limit: int = INLINE_MAX) -> tuple[Sequence
     return notes, []
 
 
-# ---- ターンの終わりを塞がない ----
-# 親の Stop で読み終えるまで待たせていた頃は、ターンの終わりごとに持ち主と部署が読み役 1 回ぶん(xhigh で数十秒〜210 秒)
-# 待った(持ち主 2026-10-16「coldreadがながいな」)。対話の会話では、Stop のフックを asyncRewake(公式の hooks の文書
-# 「runs in the background and wakes Claude on exit code 2. The hook's stderr … is shown to Claude as a system reminder」)
-# で裏で走らせ、ターンは待たずに終える。指摘が在れば終了コード 2 と標準エラーで会話を呼び起こして返す。2026-10-16 に
-# claude 2.1.301 で実測: Stop の asyncRewake のフックが 8 秒後に 2 で終わると、終えたターンの後に会話が起きて標準エラーの
-# 文に答えた。
-# 画面の無い会話(claude -p)では、裏のフックは終わりに切られる(同じ文書「kills any async hook still running at
-# teardown」)ので、今までどおり待って読む。見分けは Claude Code がフックに渡す環境の CLAUDE_CODE_ENTRYPOINT(実測:
-# 対話と agent view の会話は cli、-p は sdk-cli)。無いか sdk で始まるときは待って読む側に倒す(読み落とすより待つ)。
-# hooks.json の Stop には同じ読みを 2 つの口(待つ docs-check と裏の docs-check-async)で置き、この見分けでどちらか
-# 片方だけが読む。サブエージェントの終わり(SubagentStop)は、指摘をその役に返して直させるので待って読む
-# 裏の読みの間に /clear が打たれると、読み終えた知らせは /clear の後の空の会話を呼び起こす(公式の hooks の文書の asyncRewake は
-# 窓の会話を呼び起こす)。受けた会話は書いたときの意図を持たないのに、自分が書いた物かが分からず、意図と照合できない推測の扱いに迷う
-# (2026-10-17 10:35 ごろに my_notes の本社で、前の会話が書いた 2 本の指摘を受けた会話が、意図を確かめずにサブエージェントへ任せた)。
-# /clear で終わる会話は SessionEnd のフック(reason が clear)で覚え、その会話の分の知らせには、前の会話の id と、意図を
-# 確かめられない推測の扱いを書く
-DOC_CLEARED = os.path.join(DOC_DIR, "cleared")   # /clear で終わった会話の帳面
 # 直させるサブエージェントのモデルと作業量(effort)は、使う側のリポジトリが決める(安い後始末は能力の低い側のモデルに回す、など)。
 # 決まりは使う側の指示ファイルに在り、知らせが何も言わないと、止められた会話は自分のモデルをサブエージェントに継がせやすい
 # (2026-10-19 のタスク ca284c)。モデルの名前はここに書かず、直させるその場で、使う側の決まりに従うことだけを言う
@@ -341,43 +272,19 @@ DOC_FIXER = ("そのサブエージェントのモデルと作業量(effort)は�
              "そのとおりに Agent のツールに渡す(決まりが無ければ指定しない)。")
 
 
-def docs_session_end(hook: HookInput) -> None:
-    """SessionEnd: /clear で終わった会話の id を覚える。"""
-    if hook.reason == "clear" and hook.session_id:
-        _note(DOC_CLEARED, [Cleared(hook.session_id, time.time())])
-
-
-def _cleared(session: str) -> bool:
-    """この会話が /clear で終わっているか。"""
-    return any(row.session == session for row in _ledger(DOC_CLEARED, Cleared.of))
-
-
-def rewakes() -> bool:
-    """この会話の親の Stop を裏で読むか(対話の会話)。"""
-    entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")
-    return bool(entry) and not entry.startswith("sdk")
-
-
-def docs_check(hook: HookInput, background: bool = False) -> None:
-    """Stop・SubagentStop: 終わろうとしている役が書いた文書を 1 本 1 回だけ読ませ、指摘が在れば止めずに返して直させる。
-
-    サブエージェント(agent_id が有る)には指摘の全文を返す。親には全文をファイルに書き、短い知らせだけを返す。
-    background は Stop の裏の口(asyncRewake)。知らせは標準エラーに書いて 2 で終わり、終えたターンの後に会話を呼び起こす。
-    """
+def read_docs(hook: HookInput, background: bool) -> DocsRead:
+    """終わろうとしている役の待ちの一覧の文書を読ませる。"""
     session, agent = _who(hook)
-    _drop_snaps(_role(session, agent))
-    if not agent and background != rewakes():
-        return   # 親の Stop はもう片方の口が読む
-    if agent and background:
-        return
     # 上限で回した残りを次の終わりに読めるのは、知らせで終わりがもう 1 度来る役(サブエージェントと、会話を呼び起こす裏の口)だけ。
     # 待って読む親の Stop(claude -p)は知らせで次のターンが始まらないので、上限を掛けずに全部読む(切られたら、読み終えた印の無い
     # 物が残り、1 日の後に残り物として知らされる)
     mark_source(hook)
-    read = _read_pending(session, agent, DOC_READ_MAX if agent or background else None)
-    left = "" if agent else _left_behind()
-    if not read.notes and not read.down and not left and not read.later and not READER_NOTICES and not _expiry_lines():   # 期限の注記は今日の 1 度きりなので落とさない
-        return
+    return _read_pending(session, agent, DOC_READ_MAX if agent or background else None)
+
+
+def tell(hook: HookInput, read: DocsRead, left: str, background: bool) -> None:
+    """読んだ結果 read と、読まれずに残った物の知らせ left を、書いた役か親の会話に返す。"""
+    session, agent = _who(hook)
     event = hook.event or ("SubagentStop" if agent else "Stop")
     reader = "coldread(文脈を持たない初見の読み手 coldreader、モデル %s・effort %s)" % (DOC_MODEL, DOC_EFFORT)
     tail = _unread_tail(read.down, read.later)

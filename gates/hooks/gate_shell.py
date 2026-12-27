@@ -1,18 +1,16 @@
-"""searchgate・waitgate・destgate の殻が共有する部品: 標準入出力を UTF-8 にする・隣の coldread-gate.py を読み込む口・
+"""searchgate・waitgate・destgate の殻が共有する部品: 標準入出力を UTF-8 にする・
 止めた記録を書いて拒む口・検査に失敗したら拒む包み。
 
 前は 3 本がそれぞれ同じ物を書いていた。止めた記録の置き場のフォルダは coldread の log_line が作る。
 """
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import os
 import sys
 import time
 import traceback
-import types
 from collections.abc import Callable
 from typing import NoReturn
 
@@ -21,26 +19,18 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
     if isinstance(_stream, io.TextIOWrapper):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-_coldread: types.ModuleType | None = None
+def refuse(gate: str, entry: str, reason: str) -> NoReturn:
+    """止めた記録（<設定の置き場>/<gate>/denies.log）に entry を 1 行書き、reason で拒む。記録の書き方と拒む出し方は coldread と同じ
+    1 本を使う。止めるときにだけ要るので、ここで読む。"""
+    from coldread_common import CONFIG_DIR
+    from coldread_log import log_line
+    log_line(os.path.join(CONFIG_DIR, gate, "denies.log"), entry)
+    refuse_plain(reason)
 
 
-def load_coldread() -> types.ModuleType:
-    """止めた記録の置き場・記録の書き方・deny の出し方と解析部は coldread と同じ 1 本を使う。1 回のフックで 1 度だけ読む。"""
-    global _coldread
-    if _coldread is None:
-        spec = importlib.util.spec_from_file_location(
-            "coldread_gate", os.path.join(os.path.dirname(os.path.abspath(__file__)), "coldread-gate.py"))
-        assert spec is not None and spec.loader is not None   # .py の場所から作るので、必ず在る
-        cr = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cr)
-        _coldread = cr
-    return _coldread
-
-
-def refuse(cr: types.ModuleType, gate: str, entry: str, reason: str) -> NoReturn:
-    """止めた記録（<設定の置き場>/<gate>/denies.log）に entry を 1 行書き、reason で拒む。"""
-    cr.log_line(os.path.join(cr.CONFIG_DIR, gate, "denies.log"), entry)
-    deny: Callable[[str], NoReturn] = cr.deny   # 答えを出して終える(sys.exit)
+def refuse_plain(reason: str) -> NoReturn:
+    """記録を書かずに、reason で拒んで終える(coldread の deny。版のずれと認証の期限の注記も添える)。"""
+    from coldread_verdict import deny
     deny(reason)
 
 
@@ -51,7 +41,7 @@ CRASH_LOG_MAX = 1 << 20   # 超えたら .1 に替える(落ちるのは稀な�
 
 def keep_traceback() -> str | None:
     """今の例外の traceback を CRASH_LOG の末尾に足し、その場所を返す。書けなければ None(止めるのは続ける)。
-    coldread-gate.py を読み込めずに落ちた場合も書けるよう、置き場は claude_auth だけで決める。"""
+    coldread の部品を読み込めずに落ちた場合も書けるよう、置き場は claude_auth だけで決める。"""
     try:
         from vendor import claude_auth   # 隣の vendor/ の共有の部品。読めなければ記録を諦めるだけにするため、ここで読む
         folder = os.path.join(claude_auth.config_dir(os.environ), "coldread-gate")
@@ -89,7 +79,7 @@ def run(main: Callable[[], object], failed: Callable[[str], str], deny: Callable
         try:
             (deny or _print_deny)(reason)
         except Exception:
-            # 渡した deny 自体が落ちても(coldread-gate.py を読めないなど)、例外のまま終えると Claude Code は止めずに通すので、
+            # 渡した deny 自体が落ちても(coldread の部品を読めないなど)、例外のまま終えると Claude Code は止めずに通すので、
             # 自前の deny で止める
             _print_deny(reason)
 

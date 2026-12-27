@@ -1,9 +1,8 @@
-"""coldread-gate.py の部品: 書いた文書の見分け。Bash のコマンドの字と、Write・Edit・MCP のツールの入力から、
-どの文書を書いたか(中身が字面に在る書き込み先か、ほかから来た写しか)を読む。ファイルも git も見ない。"""
+"""coldread-gate.py の部品: 書いた文書の見分け。Bash のコマンドの字から、
+どの文書を書いたか(中身が字面に在る書き込み先か、ほかから来た写しか)を読む。git を見ない。"""
 from __future__ import annotations
 
 import os
-import re
 
 from coldread_normalize import prepare
 from coldread_shell import Simple, split_commands, tokenize
@@ -13,13 +12,8 @@ from coldread_heads import command_start
 from coldread_bodyenv import WRITE_OPS
 from coldread_bodyfiles import BodyFiles
 from coldread_doc_state import DOC_EXTS
-from hook_input import HookInput
 
 
-# 名前で推すのは、フックの入力に MCP のツールの注記(readOnlyHint など)が載らないから。外れた名前の書くツールは拾い漏れる
-# (書いた文書を読まないだけで、投稿のゲートには関わらない)
-MCP_WRITE_RE = re.compile(r"write|edit|create|update|save|put|append|move|copy|rename|replace|insert", re.I)
-PATH_KEYS = ("file_path", "path", "filePath", "notebook_path", "filename", "destination", "target")
 # git が作業ツリーに書く下位のコマンド。これを走らせた Bash では、変更一覧の差を git の持ち込みと見る(coldread_doc_record の OWN_COMMIT_MSGS の注)
 GIT_TREE_CMDS = ("checkout", "restore", "reset", "rebase", "merge", "pull", "cherry-pick", "revert", "am", "apply", "stash")
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")   # 値を次の語に取る git の旗
@@ -37,14 +31,6 @@ def _git_subcommand(args: list[str]) -> str:
         else:
             return a
     return ""
-
-
-DOC_NAME_RE = re.compile(r"[^\s'\"`<>|;&()=,]+")
-
-
-def _named(command: str) -> list[str]:
-    """コマンドの字面に現れた文書の名前(小文字)。"""
-    return sorted({os.path.basename(w).lower() for w in DOC_NAME_RE.findall(command) if w.lower().endswith(DOC_EXTS)})
 
 
 # Bash の書き込み先のうち、人(書いた役)が書いた文書と見るのは、中身がコマンドの字面に在るものだけにする:
@@ -158,13 +144,3 @@ def _written_by_command(command: str, cwd: str | None) -> tuple[list[str], list[
                 copied.append(os.path.realpath(p))
         authored_prev = authored
     return (wrote, [], False) if lenient else (wrote, copied, git_tree)
-
-
-def _tool_docs(hook: HookInput) -> list[str]:
-    """Write・Edit・NotebookEdit と MCP の書くツールの入力の path のフィールド。"""
-    tool = hook.tool_name
-    if tool.startswith("mcp__") and not MCP_WRITE_RE.search(tool.rsplit("__", 1)[-1]):
-        return []
-    if tool.startswith("mcp__"):
-        return [os.path.realpath(v) for v in hook.texts(*PATH_KEYS)]
-    return [os.path.abspath(v) for v in hook.texts("file_path", "notebook_path")]

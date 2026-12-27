@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from coldread_lex import BODY_FLAG_RE
 from coldread_normalize import normalize_shell, prepare
 from coldread_shell import mark_words, Simple, split_commands, tokenize
-from coldread_subst import has_live_variable, live_substitutions, substitution_spans
+from coldread_subst import SUB_FILL, has_live_variable, live_substitutions, substitution_spans
 from coldread_classify import classify, classify_dispatch, dispatch_flag, dispatch_mode
 from coldread_ghargs import NON_POSTING, subcommand
 from coldread_heads import (
@@ -251,11 +251,6 @@ def _sub_tokens(code: str, depth: int) -> list[str] | None:
 # 二重引用の中の置換を、中身を別のコマンドとして読む入れ子の深さの上限。深い入れ子は段ごとに全体を読み直すので、
 # 100KB に 100 段で 1 分かかり、フックの timeout(275s)を過ぎるとコマンドは素通しになる(2026-10-30 に実測。タスク cae1e2)
 SUB_DEPTH = 4
-
-
-# 中に引用符を持つ置換の中身を替える埋め草。変数の名前に使えない字にする(_ だと `${x:-"…"}` が `${____}` という名前の
-# 変数に見え、前の `____=…` の代入の値を本文と読んでいた)
-SUB_FILL = "."
 
 
 # ${ } の中身の頭の、変数の名前(長さの # と間接の !)。配列の添字は外さない(添字の中の $( ) も走るので、`"${a[$(gh …)]}"` の

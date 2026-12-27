@@ -1,10 +1,11 @@
-"""リポジトリのコードの全体を走査する検査: 試験の件数の定数・名前表の並べ直し・子の出力の encoding。
+"""リポジトリのコードの全体を走査する検査: 試験の件数の定数・名前表の並べ直し・子の出力の encoding・入口が読むモジュールの数の線。
 
 本物の木を見る検査は、走査が黙って空回りしても緑になりうるので、違反を 1 つ足した小さな木でも赤になることを確かめる。
 """
 import ast
 import pathlib
 import re
+import subprocess
 from collections.abc import Iterator
 
 import pytest
@@ -175,3 +176,40 @@ def test_every_child_is_read_with_an_encoding() -> None:
 @pytest.mark.parametrize("change, code, want", [row[1:] for row in ENCODING], ids=[row[0] for row in ENCODING])
 def test_a_missing_encoding_is_found(tmp_path: pathlib.Path, change: dict[str, str], code: int, want: str) -> None:
     check(Row("違反を足した木", "scripts/sub-encoding.py", (str(written(tmp_path, {**GOOD, **change})),), want, code))
+
+
+# ---- 毎回走る入口が読む自前のモジュールの数の線（scripts/import-lines.py。訳はその頭） ----
+# 入口 run.py は、いつも own と json を読み、標準入力が more のときだけ own_more も読む
+LINED = {"plugin/run.py": "import json\nimport sys\nimport own\nif sys.stdin.read() == 'more':\n    import own_more\n",
+         "plugin/own.py": "", "plugin/own_more.py": ""}
+LINES = [
+    ("線に収まれば緑。標準ライブラリは数えない", "modules = 1", {}, 0, "1 つのうち 0 つが赤"),
+    ("線を超えれば赤", "modules = 0", {}, 1, "自前のモジュールを 1 本読んだ"),
+    ("if の中の import も、その起動で通れば数える", 'stdin = "more"\nmodules = 1', {}, 1, "自前のモジュールを 2 本読んだ"),
+    ("途中で落ちて少なく数えた物は緑にしない", "modules = 9", {"plugin/own.py": "raise SystemExit(2)"}, 1, "数えられない"),
+]
+
+
+def lined(root: pathlib.Path, files: dict[str, str]) -> str:
+    """git の作業ツリーにした小さな木のパス（検査は git に一覧を訊く）"""
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return str(written(root, files))
+
+
+def test_every_hook_reads_only_what_it_needs() -> None:
+    """毎回走る入口は、線の数までの自前のモジュールだけを読む"""
+    check(Row("本物の木", "scripts/import-lines.py", (str(REPO),), "のうち 0 つが赤"))
+
+
+@pytest.mark.parametrize("line, change, code, want", [row[1:] for row in LINES], ids=[row[0] for row in LINES])
+def test_an_entry_over_its_line_is_found(tmp_path: pathlib.Path, line: str, change: dict[str, str], code: int, want: str) -> None:
+    toml = '[[entry]]\nname = "x"\nrun = ["run.py"]\n%s\n' % line
+    root = lined(tmp_path, {**LINED, **change, "plugin/import-lines.toml": toml})
+    check(Row("線を置いた木", "scripts/import-lines.py", (root,), want, code))
+
+
+@pytest.mark.parametrize("files, want", [({}, "入口 0 つ"), ({"plugin/import-lines.toml": ""}, "[[entry]] が 1 つも無い")],
+                         ids=["線のファイルが無い", "線のファイルが空"])
+def test_a_tree_without_lines_is_not_green(tmp_path: pathlib.Path, files: dict[str, str], want: str) -> None:
+    """線が消えたら赤（走査が空回りしたまま緑にしない）"""
+    check(Row("線の無い木", "scripts/import-lines.py", (lined(tmp_path, {**LINED, **files}),), want, 1))

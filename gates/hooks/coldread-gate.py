@@ -103,55 +103,14 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
   COLDREAD_KEYCHAIN_SERVICE  macOS Keychain の OAuth トークンのサービス名(未指定なら
                              CLAUDE_CONFIG_DIR の末尾から推定: ~/.claude-p1 → claude-code-oauth-p1)
 
-中身は役目ごとに隣の coldread_*.py に分けてある(このファイルは入口で、フックと手で打つコマンドが起動する)。並びは読む向きの順で、
-後ろの物は前の物だけを読む(循環しない。向きは gates/tach.toml に書き、CI の Tach が見る):
-  coldread_lib          OS のファイルと git の扱い(ロック・原子的な書き込み・控えと記録の読み書き・git の呼び方)
-  coldread_common       記録と状態の置き場・上限と時間切れの値・失敗の知らせ
-  coldread_lex          シェルの字を読む下回り(本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語・括弧と case と # の読み)
-  coldread_subst        $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け
-  coldread_shield       ヒアドキュメントの盾(本文を印に替える)と $'…' の書き直し
-  coldread_normalize    行継続と注釈の除去と、盾と合わせた前処理の口(prepare)
-  coldread_shell        トークン化と単純コマンドへの区切り
-  coldread_dispatch     works-dispatch の結果報告の読み(持ち主への問いの取り出し・送った本文の鍵)
-  coldread_heads        コマンドの頭の見分けと gh・works-dispatch の呼び出しの見つけ方
-  coldread_values       本文の旗の値の読み(積む口 BodySink・gh api の JSON と graphql の本文)
-  coldread_ghargs       gh の引数列の表と読み(旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・api の宛先)
-  coldread_classify     投稿の判定の口(gh の投稿か・本文を運ぶ旗。投稿の判定の正本)
-  coldread_ghview       画面の材料として gh から取る JSON の形(issue・PR・コメント・リポジトリ)
-  coldread_screen       投稿先の画面
-  coldread_bodyenv      本文ファイルと変数を静的に解く下回り(コマンドの表・パスの写し・本文ファイルの読み)
-  coldread_bodywriters  本文ファイルを同じコマンドの中で書く物の見分け(BodyFiles の mixin)
-  coldread_bodyfiles    gh が読む本文ファイルと変数の静的な解き(BodyFiles)
-  coldread_body         本文の取り出し(コマンドの解析 analyze と、置換の中の読み)
-  coldread_log          記録の書き方・続けて止まった回数・入っている版と期限の知らせ
-  coldread_findings     読み手の指摘(種類の表・答えの JSON Schema・Finding と Findings への読み・止めない側に下げる口)
-  coldread_verdict      読み手への依頼文(初見で読む観点の正本 COLD_PROMPT)・前の回の引き継ぎ・allow と deny
-  coldread_result       読み手の claude が返す JSON の読み(答えと使用量)
-  coldread_reader       読み手(claude -p)の起動
-  coldread_doc_state    ローカルの文書の初見読みの状態の置き場と帳面・読みの時間と数の上限・指摘の全文の書き出し
-  coldread_doc_rows     帳面の行と控えの JSON の形(書いた印・Bash の窓・走る前の控え・書く前の版)
-  coldread_doc_writes   書いた文書の見分け(Bash のコマンドの字と、書くツールの入力)
-  coldread_doc_base     書く前の版の控えと取り出し
-  coldread_doc_excerpt  書き換えた所を含むセクションの抜き出し
-  coldread_doc_pick     待ちの一覧の文書のうち、読む物の選び
-  coldread_doc_queue    書いた役ごとの待ちの一覧の取り方(読みかけ)
-  coldread_doc_read     文書 1 本の読み(依頼文・読み手の起動・指摘の文の形・手で読ませるコマンド)
-  coldread_doc_record   書いた文書の記録(docs-record)
-  coldread_doc_told     前に返した詰まりを、引いた文が変わらない間は返し直さない見分け
-  coldread_docs         書いた役の終わりの読みと知らせ(docs-check)
-  coldread_postnotes    投稿のゲートが書き手に返す文(止めた理由の見出しと直し方・持ち主への案内)と、もう効かない逃げ道の印
-  coldread_postround    投稿のゲートの書き直しの回の記録(本文の指紋)と、読み手に読ませる本文の選び
-  coldread_post         投稿のゲートの本体(main)
-  coldread_branchmarks  main に入れる前のゲートの判定の控えと問い直し(メインブランチの版との比べ・前の回の詰まり)
-  coldread_branchdocs   main に入れる前のゲートの、ブランチが書いた文書とその版(分かれ目・--land との環境変数の約束)
-  coldread_branch       main に入れる前のゲート(branch-check)
+中身は役目ごとに隣の coldread_*.py に分けてある(このファイルは入口で、フックと手で打つコマンドが起動する)。どの部品が何を持ち、
+何を読むかは gates/docs/hooks-layout.md の構成図に在る(向きは gates/tach.toml に書き、CI の Tach が見る)。
 """
 from __future__ import annotations
 
 import io
 import os
 import sys
-import types
 
 # Windows では stdio が locale 既定の code page になり(GitHub Actions windows-latest で
 # cp1252 を実測。日本語 Windows なら cp932)、日本語の deny メッセージが UnicodeEncodeError で
@@ -164,185 +123,10 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
 # **`sys.path[0]` に頼らない**——検査は importlib でパスから読み込むので、自分の在り処から明示で足す。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# 部品は、この入口を読み込むたびに読み直す。1 つのプロセスで入口を 2 度読む(試験が別の置き場の写しを読むなど)と、前に読んだ
-# 部品(別の置き場の物や、値を差し替えた物)を使い回してしまうため。1 本のファイルだった頃と同じく、読み込みごとに別の中身にする。
-_PART_NAMES = ("coldread_lib", "coldread_common", "coldread_lex", "coldread_subst", "coldread_shield", "coldread_normalize",
-               "coldread_shell", "coldread_dispatch", "coldread_heads", "coldread_values", "coldread_ghargs",
-               "coldread_classify", "coldread_ghview", "coldread_screen", "coldread_bodyenv", "coldread_bodywriters", "coldread_bodyfiles",
-               "coldread_body", "coldread_log", "coldread_findings", "coldread_verdict", "coldread_result", "coldread_reader",
-               "coldread_doc_state", "coldread_doc_rows", "coldread_doc_writes", "coldread_doc_base", "coldread_doc_excerpt", "coldread_doc_pick",
-               "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record", "coldread_doc_told", "coldread_docs", "coldread_postnotes",
-               "coldread_postround", "coldread_post", "coldread_branchmarks", "coldread_branchdocs", "coldread_branch")
-for _name in _PART_NAMES:
-    sys.modules.pop(_name, None)
-del _name
-
-import coldread_lib  # noqa: E402
-import coldread_common  # noqa: E402
-import coldread_lex  # noqa: E402
-import coldread_subst  # noqa: E402
-import coldread_shield  # noqa: E402
-import coldread_normalize  # noqa: E402
-import coldread_shell  # noqa: E402
-import coldread_dispatch  # noqa: E402
-import coldread_heads  # noqa: E402
-import coldread_values  # noqa: E402
-import coldread_ghargs  # noqa: E402
-import coldread_classify  # noqa: E402
-import coldread_ghview  # noqa: E402
-import coldread_screen  # noqa: E402
-import coldread_bodyenv  # noqa: E402
-import coldread_bodywriters  # noqa: E402
-import coldread_bodyfiles  # noqa: E402
-import coldread_body  # noqa: E402
-import coldread_log  # noqa: E402
-import coldread_findings  # noqa: E402
-import coldread_verdict  # noqa: E402
-import coldread_result  # noqa: E402
-import coldread_reader  # noqa: E402
-import coldread_doc_state  # noqa: E402
-import coldread_doc_rows  # noqa: E402
-import coldread_doc_writes  # noqa: E402
-import coldread_doc_base  # noqa: E402
-import coldread_doc_excerpt  # noqa: E402
-import coldread_doc_pick  # noqa: E402
-import coldread_doc_queue  # noqa: E402
-import coldread_doc_read  # noqa: E402
-import coldread_doc_record  # noqa: E402
-import coldread_doc_told  # noqa: E402
-import coldread_docs  # noqa: E402
-import coldread_postnotes  # noqa: E402
-import coldread_postround  # noqa: E402
-import coldread_post  # noqa: E402
-import coldread_branchmarks  # noqa: E402
-import coldread_branchdocs  # noqa: E402
-import coldread_branch  # noqa: E402
-
-_PARTS = (coldread_lib, coldread_common, coldread_lex, coldread_subst, coldread_shield, coldread_normalize, coldread_shell,
-          coldread_dispatch, coldread_heads, coldread_values, coldread_ghargs, coldread_classify, coldread_ghview, coldread_screen,
-          coldread_bodyenv, coldread_bodywriters, coldread_bodyfiles, coldread_body, coldread_log, coldread_findings, coldread_verdict,
-          coldread_result, coldread_reader, coldread_doc_state, coldread_doc_rows, coldread_doc_writes, coldread_doc_base,
-          coldread_doc_excerpt, coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_doc_told,
-          coldread_docs, coldread_postnotes, coldread_postround, coldread_post, coldread_branchmarks, coldread_branchdocs, coldread_branch)
-
-# 1 本のファイルだった頃の名前を、この入口からも全部引けるようにする。隣のフック(gate_shell.load_coldread)と試験は、
-# この入口を読み込んで cr.log_line・g.KINDS のように名前で引く。
-for _part in _PARTS:
-    for _key, _value in vars(_part).items():
-        if not _key.startswith("__"):
-            globals().setdefault(_key, _value)
-del _part, _key, _value
-
-from coldread_common import READER_NOTICES, _lost  # noqa: E402
-from coldread_log import _expiry_lines  # noqa: E402
-from coldread_findings import finding_lines  # noqa: E402
-from coldread_verdict import COLD_PROMPT, section  # noqa: E402
-from coldread_reader import mark_source  # noqa: E402
-from coldread_doc_state import docs_off  # noqa: E402
-from coldread_doc_read import _down_reason, doc_feedback, read_doc, skill_premise  # noqa: E402
-from coldread_doc_record import docs_record  # noqa: E402
-from coldread_docs import docs_check, docs_session_end  # noqa: E402
-from coldread_post import main  # noqa: E402
-from coldread_branch import branch_check  # noqa: E402
-from hook_input import read_hook_input  # noqa: E402
-
-_ABSENT = object()
-
-
-class _Entry(types.ModuleType):
-    """入口の名前を差し替える(試験の g.X = … や mock.patch.object(g, "X"))と、同じ物を持つ部品の名前も替える。
-    1 本のファイルだった頃は名前の置き場が 1 つで、差し替えがどの関数にも効いた。分けた後も同じ効き方にする。"""
-
-    def __setattr__(self, name: str, value: object) -> None:
-        old = vars(self).get(name, _ABSENT)
-        super().__setattr__(name, value)
-        if old is not _ABSENT:
-            for part in _PARTS:
-                if vars(part).get(name, _ABSENT) is old:
-                    setattr(part, name, value)
-
-    def __delattr__(self, name: str) -> None:
-        old = vars(self).get(name, _ABSENT)
-        super().__delattr__(name)
-        if old is not _ABSENT:
-            for part in _PARTS:
-                if vars(part).get(name, _ABSENT) is old:
-                    delattr(part, name)
-
-
-def _this_module() -> types.ModuleType | None:
-    """この入口のモジュールの物を探す。__main__ と import で読んだときは sys.modules に在る。importlib の
-    module_from_spec で読んだとき(試験・gate_shell)は sys.modules に入らないので、読み込みの途中の呼び出し元(exec_module)の
-    ローカルから、名前の置き場がこの globals() である物を探す。見つからなければ None(差し替えは入口の名前にだけ効く)。"""
-    mod = sys.modules.get(__name__)
-    if mod is not None and vars(mod) is globals():
-        return mod
-    frame: types.FrameType | None = sys._getframe(1)
-    while frame is not None:
-        for value in list(frame.f_locals.values()):
-            if isinstance(value, types.ModuleType) and vars(value) is globals():
-                return value
-        frame = frame.f_back
-    return None
-
-
-_self = _this_module()
-if _self is not None:
-    _self.__class__ = _Entry
-del _self
-
-
-def read_now(path: str) -> int:
-    """手で 1 本を読ませる(記録もハッシュも見ない)。指摘を出し、詰まりが在れば 1 で終わる。"""
-    mark_source()
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    try:
-        found = read_doc(text, premise=skill_premise(path))
-    except Exception as exc:
-        print("\n".join(["読めなかった: %s" % _down_reason(exc), *_expiry_lines(), *sorted(READER_NOTICES)]))
-        return 1
-    body = doc_feedback(path, found)
-    print(body or "CLEAN(詰まりも補完も無い)" + ("\n" + section("残った疑問:", finding_lines(found, "question"))
-                                                 if found.question else ""))
-    for note in _expiry_lines():
-        print(note)
-    return 1 if found.stuck else 0
-
-
-def hook_main(mode: str) -> None:
-    """ローカルの文書の口。フックの入力は JSON の stdin。失敗しても書き手の作業を止めない(ローカルの文書は書いた後でも直せる)。"""
-    if docs_off() or os.environ.get("COLDREAD_IN_READER") == "1":
-        return
-    try:
-        hook = read_hook_input()
-    except Exception as exc:
-        # 書いた後の口なので止める物が無い(書き込みは済んでいる)。黙らずに、読めなかったことを出す(決まり 4)
-        _lost("フックの入力(JSON)を読めない(%s の口。この回の文書は記録・読みをしない)" % mode, exc)
-        return
-    if mode == "docs-record":
-        docs_record(hook)
-    elif mode == "docs-session-end":
-        docs_session_end(hook)
-    else:
-        docs_check(hook, background=mode == "docs-check-async")
-
-
 if __name__ == "__main__":
-    MODE = sys.argv[1] if len(sys.argv) > 1 else ""
-    coldread_common.MODE = MODE   # 読み役の記録が口ごとに数える(coldread_reader の run_reader)
-    if MODE in ("docs-record", "docs-check", "docs-check-async", "docs-session-end"):
-        hook_main(MODE)
-    elif MODE == "branch-check":
-        sys.exit(branch_check(sys.argv[2:]))
-    elif MODE == "read" and len(sys.argv) == 3:
-        sys.exit(read_now(sys.argv[2]))
-    elif MODE == "prompt":
-        # 初見で読む観点の正本はこの 1 か所(COLD_PROMPT)。手で読み手を立てるときも、これを依頼文にする。
-        # バイトで出す(Windows の文字の出力は改行を \r\n に替え、正本と同じバイトにならない)
-        sys.stdout.flush()
-        sys.stdout.buffer.write(COLD_PROMPT.encode("utf-8"))
-    elif MODE:
-        sys.exit("使い方: coldread-gate.py [docs-record | docs-check | docs-check-async | branch-check [--base <ref>] [--fixer <Python のファイル>] | read <パス> | prompt](引数なしは投稿のゲート)")
-    else:
-        main()
+    from coldread_run import run
+    run(sys.argv[1:])
+else:
+    # 1 本のファイルだった頃の名前を、この入口からも全部引けるようにする。試験は、この入口を読み込んで g.KINDS のように名前で引く
+    from coldread_facade import open_names
+    open_names(globals())

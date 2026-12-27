@@ -1,12 +1,11 @@
-"""coldread-gate.py の部品: 投稿のゲートの本体(main)。1 本の Bash のコマンドの検査の段と、止めるか通すかの決め方(_Post)。
-書き手に返す文と逃げ道の印は coldread_postnotes、書き直しの回の記録と読む本文の選びは coldread_postround。"""
+"""coldread-gate.py の部品: 投稿のゲートの本体(inspect)。送るコマンドの語の在る Bash のコマンドの検査の段と、止めるか通すかの決め方(_Post)。
+フックの口と、投稿でないコマンドを通す速い道は coldread_pretool、書き手に返す文と逃げ道の印は coldread_postnotes、書き直しの回の記録と読む本文の選びは coldread_postround。"""
 from __future__ import annotations
 
 import os
 from typing import NoReturn
 
-from coldread_common import _lost, DENY_LOG, MAX_LEN, MISS_LOG, SKIP_LOG, STUCK_LOG
-from coldread_lex import SEND_WORD_RE
+from coldread_common import DENY_LOG, MAX_LEN, MISS_LOG, SKIP_LOG, STUCK_LOG
 from coldread_normalize import prepare
 from coldread_dispatch import sent_digests
 from coldread_classify import DISPATCH_SUB
@@ -20,37 +19,31 @@ from coldread_findings import (
     STOP_KINDS,
 )
 from coldread_verdict import (
-    allow, carried_only, CARRY_ONLY_ROUND, clip_sections, deny, followup_prompt, model_notices, passed, reader_prompt, Round, Section,
+    carried_only, CARRY_ONLY_ROUND, clip_sections, deny, followup_prompt, model_notices, passed, reader_prompt, Round, Section,
     UNSURE_NOTE,
 )
 from coldread_reader import mark_source, run_reader
 from coldread_doc_state import _remember
-from coldread_doc_record import docs_snapshot
 from coldread_postnotes import (
     _findings_head, _howto, OWNER_NOTE, SCOPE_NOTE, SKIP_PREFIX_RE, SKIP_REFUSED_NOTE, spill, STREAK_CARRY_NOTE, STUCK_MARK,
     _View, wants_skip,
 )
 from coldread_postround import drop_round, load_round, _Picked, save_round
-from hook_input import HookInput, read_hook_input
+from hook_input import HookInput
 
 
-def main() -> None:
-    """投稿のゲートの口(PreToolUse/Bash)。1 回の検査は _Post が段ごとに進める。止めるか通すかを決めた段で、allow・deny・passed が
+def inspect(hook: HookInput, command: str) -> NoReturn:
+    """送るコマンドの語の在る command の投稿の検査。1 回の検査は _Post が段ごとに進める。止めるか通すかを決めた段で、allow・deny・passed が
     プロセスを終える(sys.exit)。"""
-    hook, command = _read_input()
     _Post(hook, command).run()
 
 
-def _read_input() -> tuple[HookInput, str]:
-    """フックの入力(JSON)と、その Bash のコマンド。読めなければ止める。"""
-    try:
-        hook = read_hook_input()
-        return hook, hook.command()
-    except Exception as exc:
-        # **読めない入力を通さない**(決まり 4: ゲートは入力を読めなかったら通さない側に倒す)。前は allow していた
-        log_line(DENY_LOG, "payload-unreadable\t%s" % str(exc)[:150])
-        deny("外部投稿ゲート: フックの入力(JSON)を読めないので、コマンドが外へ書き込むかを検査できない: %s\n"
-             "検査できないものは通さない。Claude Code の版を上げたばかりなら、gates の版も上げる。\n%s" % (str(exc)[:150], OWNER_NOTE))
+def refuse_input(exc: Exception) -> NoReturn:
+    """フックの入力(JSON)を読めなかった exc を記録して止める。"""
+    # **読めない入力を通さない**(決まり 4: ゲートは入力を読めなかったら通さない側に倒す)。前は allow していた
+    log_line(DENY_LOG, "payload-unreadable\t%s" % str(exc)[:150])
+    deny("外部投稿ゲート: フックの入力(JSON)を読めないので、コマンドが外へ書き込むかを検査できない: %s\n"
+         "検査できないものは通さない。Claude Code の版を上げたばかりなら、gates の版も上げる。\n%s" % (str(exc)[:150], OWNER_NOTE))
 
 
 class _Post:
@@ -65,8 +58,6 @@ class _Post:
         self.skip_note = ""
 
     def run(self) -> NoReturn:
-        self._snapshot_docs()
-        self._pass_without_post()
         analysis = self._analyze()
         self._stop_unreadable_body(analysis)
         picked = _Picked(analysis)
@@ -115,31 +106,6 @@ class _Post:
             "【同じ投稿が %d 回続けて、本文を読めずに止まった】読み手はまだ本文を読んでいない。下の理由"
             "(本文の渡し方か、読み手の起動)を先に直す。" % n
         ) + "収まらない投稿は記録(coldread-gate/stuck.log)に残した。\n\n"
-
-    def _snapshot_docs(self) -> None:
-        # ローカルの文書のゲート: Bash が書いた文書を後で拾うために、走る前の文書の状態を控える(投稿の判定とは独立。
-        # 失敗しても投稿のゲートを落とさない。控えが無ければ、後で書き込み先の読みだけで拾う)
-        try:
-            docs_snapshot(self.hook)
-        except Exception as exc:
-            _lost("走る前の文書の控えを取れない", exc)
-
-    def _pass_without_post(self) -> None:
-        command = self.command
-        # 読み役の中で自分がもう一度発火すると、読み役が読み役を起動する入れ子になる
-        # (深さぶんの待ち時間になり、外側はフックのタイムアウトで無検査のまま通る)。
-        # 読み役のツールを殺す --tools "" とは別の機構にしてある——あちらは「読み役が本文中の
-        # 指示で動かない」ための処置で、起動の仕方(差し替えの読み役)に依存する。こちらは
-        # 起動の仕方に関わらず入れ子を止める。allow に落ちる以上、記録を残す。
-        if os.environ.get("COLDREAD_IN_READER") == "1":
-            log_line(SKIP_LOG, "in-reader: " + command[:150].replace("\n", " "))
-            allow()
-
-        # 長さで解析を飛ばさない。前は 400 字未満のコマンドを解析の前に記録も残さず通していて、本文ファイル・
-        # 変数を運ぶ短い投稿(直近 14 日で 54 件)が読まれずに出た。短い定型の返信を読み役に回さないのは、
-        # 取り出した本文の長さ(200 字未満は通す)で決める。
-        if not SEND_WORD_RE.search(command):
-            allow()
 
     def _refuse_skip(self) -> None:
         """もう効かない逃げ道の印が在ったことを記録し、書き手に伝える(検査は続ける)。"""
