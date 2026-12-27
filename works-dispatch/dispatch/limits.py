@@ -288,7 +288,7 @@ def main(argv=None, env=os.environ, stdin=sys.stdin):
         snap = filex.read_dict(pathlib.Path(limits_dir) / f"{a.name}.json")
         print(render(a.name, snap, now, limits_store.failure(limits_dir, a.name)))
     elif a.cmd == "probe":
-        limits_probe.probe_all(accts, limits_dir, env, now)
+        limits_probe.probe_all(accts, limits_dir, now, limits_probe.Asker(env))
     elif a.cmd == "plan":
         plans = [plan_of(x, env) for x in accts]
         print(json.dumps(plans, ensure_ascii=False, indent=2) if a.json else "\n".join(render_plan(p) for p in plans))
