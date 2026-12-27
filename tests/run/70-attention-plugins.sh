@@ -2,7 +2,7 @@
 # tests/run.sh が頭の番号の順にこの同じシェルで読む部品（置き場の決まりは tests/layout.md）。変数は tests/run.sh の頭・前後の部品と
 # 受け渡す（ROOT・WORK・PY_BIN を読み、fail に書く）ので、1 本ずつ見る shellcheck に見えない代入の指摘（SC2154）と読む側の指摘（SC2034）は外す
 # ---- attention・works-dispatch・tiers・rent-or-buy・multi-account・login-shell の部品とツール ----
-scope attention tests/catchup tests/changemap tests/attention-run-python
+scope attention tests/catchup tests/changemap tests/attention-run-python tests/vscode-opener
 # ---- attention/catchup: 1 件の PR / issue の「前回から何が起きたか」 ----
 # 取得(gh / GraphQL)はテストの外。ここで検査するのは材料 → 出力の規則だけで、取得をモックすると
 # 検査対象が自分で書いたモックになる
@@ -330,6 +330,10 @@ if "$PY_BIN" "$ROOT/tests/catchup-dom-suite.py" --has-jsdom; then
 else
     skip_check "catchup のページを描く試験" "jsdom: DOM の実装（npm の jsdom）がローカルに無い（CI はどの OS にも入れる）"
 fi
+# ---- attention/vscode-opener: フォーカスを取らずに開く VS Code の拡張 ----
+# 偽の vscode の API を渡して node で動かす。VS Code は要らない
+expect_output 0 "OK" "vscode-opener: 頼みを古い順に 1 回ずつ開く・行とプレビュー・前からのタブ・無いエディタ・断る頼みと訳・動いている印（unittest）" \
+    "$PY_BIN" "$ROOT/tests/vscode-opener-suite.py"
 
 scope
 # ---- scripts/spread-plugins.py: 会社の形の役「配布」のツール（全アカウントに配る） ----

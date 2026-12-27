@@ -64,30 +64,47 @@ function allowedFile(p) {
   return real;
 }
 
-// line（1 から数える行）が有ればその行の頭にカーソルを置く。preview が真偽で来ればそれに従い、無ければ前のタブに合わせる
-async function openQuietly(uri, viewType, line, preview) {
-  const tab = findTab(uri);
+// 開き方。フォーカスは取らない。line（1 から数える行）が有ればその行の頭にカーソルを置く。preview が真偽で来ればそれに従い、
+// 無ければ前のタブに合わせる（前のタブも無ければプレビュー）
+function showOptions(tab, line, preview) {
+  const shown = tab || { isPreview: true, group: { viewColumn: vscode.ViewColumn.Beside } };
   const options = {
     preserveFocus: true,
-    preview: typeof preview === 'boolean' ? preview : (tab ? tab.isPreview : true),
-    viewColumn: tab ? tab.group.viewColumn : vscode.ViewColumn.Beside,
+    preview: typeof preview === 'boolean' ? preview : shown.isPreview,
+    viewColumn: shown.group.viewColumn,
   };
   if (Number.isInteger(line) && line >= 1) {
     options.selection = new vscode.Range(line - 1, 0, line - 1, 0);
   }
-  let editor = viewType;
-  if (tab) {
-    editor = tab.input instanceof vscode.TabInputCustom ? tab.input.viewType : 'default';
+  return options;
+}
+
+// 開くエディタの view type。もう開いていれば、そのタブと同じエディタにする
+function editorFor(tab, viewType) {
+  if (!tab) {
+    return viewType;
   }
-  if (editor) {
-    try {
-      await vscode.commands.executeCommand('vscode.openWith', uri, editor, options);
-      return;
-    } catch (e) {
-      // その view type の拡張が無い。下の既定の開き方（設定の紐付けに従う）へ
-    }
+  return tab.input instanceof vscode.TabInputCustom ? tab.input.viewType : 'default';
+}
+
+// そのエディタで開けたか。開けない訳の多くは、その view type の拡張が無いこと
+async function openedWith(uri, editor, options) {
+  try {
+    await vscode.commands.executeCommand('vscode.openWith', uri, editor, options);
+    return true;
+  } catch (e) {
+    return false;
   }
-  await vscode.commands.executeCommand('vscode.open', uri, options);
+}
+
+async function openQuietly(uri, viewType, line, preview) {
+  const tab = findTab(uri);
+  const options = showOptions(tab, line, preview);
+  const editor = editorFor(tab, viewType);
+  if (editor && await openedWith(uri, editor, options)) {
+    return;
+  }
+  await vscode.commands.executeCommand('vscode.open', uri, options); // 既定の開き方（設定の紐付けに従う）
 }
 
 // 生きている印（pid・窓の名前・時刻）を書き直す
@@ -120,36 +137,54 @@ async function handleRequest(req, host) {
   }
 }
 
+// 頼みのファイルの名前の並び。置き場を読めなければ null
+function requestNames() {
+  try {
+    return fs.readdirSync(path.join(ROOT, 'requests')).filter((n) => n.endsWith('.json'));
+  } catch (e) {
+    return null;
+  }
+}
+
+// 頼み 1 件の中身。書きかけで読めないか、id と path が字でなければ null
+function readRequest(name) {
+  const req = readJson(path.join(ROOT, 'requests', name));
+  return req && typeof req.path === 'string' && typeof req.id === 'string' ? req : null;
+}
+
+function isFresh(req, now) {
+  return typeof req.at === 'number' && now - req.at <= FRESH_SEC;
+}
+
+// 描く側が消した頼みは覚えておかない
+function forgetGone(seen, names) {
+  for (const name of [...seen]) {
+    if (!names.includes(name)) {
+      seen.delete(name);
+    }
+  }
+}
+
 // まだ見ていない新しい頼みを、古い順に返す。seen（見た頼みのファイル名）を書き換える
 function takeRequests(seen) {
-  let names = [];
-  try {
-    names = fs.readdirSync(path.join(ROOT, 'requests')).filter((n) => n.endsWith('.json'));
-  } catch (e) {
+  const names = requestNames();
+  if (!names) {
     return [];
   }
   const now = Date.now() / 1000;
   const todo = [];
-  for (const name of names) {
-    if (seen.has(name)) {
-      continue;
-    }
-    const req = readJson(path.join(ROOT, 'requests', name));
-    if (!req || typeof req.path !== 'string' || typeof req.id !== 'string') {
-      continue;
+  for (const name of names.filter((n) => !seen.has(n))) {
+    const req = readRequest(name);
+    if (!req) {
+      continue; // 次の回にもう一度読む
     }
     seen.add(name);
-    if (typeof req.at === 'number' && now - req.at <= FRESH_SEC) {
+    if (isFresh(req, now)) {
       todo.push(req);
     }
   }
-  for (const name of [...seen]) {
-    if (!names.includes(name)) {
-      seen.delete(name); // 描く側が消した頼みは覚えておかない
-    }
-  }
-  todo.sort((a, b) => a.at - b.at);
-  return todo;
+  forgetGone(seen, names);
+  return todo.sort((a, b) => a.at - b.at);
 }
 
 function activate(context) {
