@@ -26,11 +26,10 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import tempfile
 import typing
 
-from kit import procx
+from kit import filex, procx
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -44,6 +43,8 @@ TAIL_LINES = 20   # 外れの記録と回すタスクに載せる、ツールの
 PREFIX = "works-dispatch-tool-"   # 走らせる場所の親のフォルダの名前の頭（tempfile.mkdtemp の prefix）
 OWNER = "works-dispatch-tool pid "   # 走らせる場所の鍵の訳。後ろに作った処理の pid
 KEPT_REF = "refs/company/kept-tools/"   # 消した場所の先頭の commit がどのブランチにも無いか、未コミットの変更が在ったとき、残す ref の頭（後ろに commit の id）
+SAVED = "saved.json"   # 場所の隣（親の一時のフォルダ）に置く、中身を残し終えた控え（残した commit と、書きかけだったか）
+LET_GO = "let-go"   # 場所の隣に置く、作った処理が片付けを終えられずに手放した印。在れば、鍵の pid を見ずに残り物とみる
 TYPES: dict[str, type] = {"string": str, "boolean": bool, "array": list, "object": dict}
 
 
@@ -150,17 +151,17 @@ def place(root: str, g: Git, parent: str | None = None, paths: Sequence[str] = (
     try:
         g.add_detached(root, path, sha, lock=f"{OWNER}{os.getpid()}", paths=paths)
     except BaseException:
-        shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+        filex.rmtree(os.path.dirname(path))
         raise
     try:
         yield path, None
     finally:
-        # 残り物を消すとき（sweep）と同じく、どのブランチにも無い先頭の commit と未コミットの変更を KEPT_REF に残してから消す。git が
-        # 落ちて残せなければ消さない（鍵は残す。この処理が居なくなれば、次の sweep と --clean が残して消す）
+        # 残り物を消すとき（sweep）と同じく、どのブランチにも無い先頭の commit と未コミットの変更を KEPT_REF に残してから消す。
+        # 残せないか消し切れなければ、git の記録と手放した印が残り、次の sweep と --clean が続きをする
         try:
             settle({"path": path, "head": g.rev(path, "HEAD")}, g, root)
-        except g.GitError:  # noqa: S110 残せなければ消さない（上の注記）
-            pass
+        except (g.GitError, OSError) as e:
+            filex.warn(f"注記: ツールの一時の場所 {path} を片付けられずに残した（{e}）。--clean で見る")
 
 
 def is_place(path: str | None) -> bool:
@@ -170,6 +171,7 @@ def is_place(path: str | None) -> bool:
 
 def leftovers(entries: Iterable[Worktree], alive: Callable[[int], bool] = procx.alive, exists: Callable[[str], bool] = os.path.exists) -> list[str]:
     """git の worktree の並び（gitx.listed_worktrees）のうち、ツールを走らせる場所で、作った処理がもう居ない物のパスの並び。
+    手放した印（LET_GO）の在る物は、鍵に依らず残り物とみる（処理が居るかを確かめない Windows でも、消し残しを続きから消せる）。
     鍵の訳が OWNER と pid の物はその pid の処理が居なければ、ほかの物は親のフォルダがもう無ければ、残り物とみる。ほかの物は、鍵の無い
     物（この版より前の place が作った。この版の place は作っている途中から鍵が在る）と、ほかの訳の鍵（git が作る途中に掛ける
     initializing・人が掛けた物）。鍵の無い物を残り物とみないのは、アカウントごとに入っている版が違う間、前の版のツールが今走っている
@@ -177,6 +179,9 @@ def leftovers(entries: Iterable[Worktree], alive: Callable[[int], bool] = procx.
     out = []
     for e in entries:
         if not is_place(e["path"]):
+            continue
+        if exists(os.path.join(os.path.dirname(e["path"]), LET_GO)):
+            out.append(e["path"])
             continue
         why = e.get("locked")
         pid = why[len(OWNER):].strip() if why is not None and why.startswith(OWNER) else ""
@@ -191,34 +196,64 @@ def leftovers(entries: Iterable[Worktree], alive: Callable[[int], bool] = procx.
 
 # 残り物の場所を消せなかった訳のキー（呼ぶ側は文でなくこれで比べる。文は語の置き換えで替わりうる）
 GIT_FAILED = "git"   # 残すか消す git のコマンドが失敗した
+IN_THE_WAY = "files"   # 中身は残したが、場所のファイルを消し切れなかった（使用中・権限が無い）
 
 
 def judge(entry: ToolSpot, g: Git, root: str) -> ToolLeft:
-    """残り物の場所 1 つの扱い（消す前に並べる・手で消す手順を書く口）。{path, keep, dirty}。dirty は未コミットの変更か git に足して
+    """残り物の場所 1 つの扱い（消す前に並べる・手で消す手順を書く口）。{path, keep, dirty, saved}。dirty は未コミットの変更か git に足して
     いないファイルが在るか（.gitignore に当たる物は数えない。読めなければ在るとみる）。在れば消す前にその中身の commit を作って残す
-    （settle）。keep は、消す前に KEPT_REF に残す先頭の commit（どのブランチにも在れば None）。読む口。"""
+    （settle）。keep は、消す前に KEPT_REF に残す先頭の commit（どのブランチにも在れば None）。saved は、前の settle が中身を残し終えて
+    いるか（控え SAVED が在る。keep と dirty はその控えの値で、消しかけの中身は見ない）。読む口。"""
     path, head = entry["path"], entry.get("head")
+    note = filex.read_dict(os.path.join(os.path.dirname(path), SAVED))
+    if note is not None:
+        return {"path": path, "keep": note.get("keep"), "dirty": bool(note.get("dirty")), "saved": True}
     keep = head if head and not g.on_some_ref(root, head) else None
-    return {"path": path, "keep": keep, "dirty": os.path.isdir(path) and not g.is_clean(path)}
+    return {"path": path, "keep": keep, "dirty": os.path.isdir(path) and not g.is_clean(path), "saved": False}
 
 
 def settle(entry: ToolSpot, g: Git, root: str) -> ToolLeft:
     """場所 1 つを、中身を残してから消す: 未コミットの変更が在れば先頭の commit の上にその中身の commit を作り（gitx.save_changes。
-    親を辿れば先頭の commit も残る）、無ければどのブランチにも無い先頭の commit を、KEPT_REF の下に残してから、git の worktree の記録と
-    親の一時のフォルダを消す。
-    judge に、残した commit（keep。残さなければ None）を入れた物を返す。git が落ちれば GitError（消さない）。書く口。"""
-    got = judge(entry, g, root)
-    if got["dirty"]:
-        got["keep"] = g.save_changes(entry["path"], f"works-dispatch: ツールの一時の場所 {entry['path']} に残った変更（消す前に残した）")
-    if got["keep"]:
-        g.keep_commit(root, KEPT_REF + got["keep"], got["keep"])
-    g.remove_detached(root, entry["path"])
-    shutil.rmtree(os.path.dirname(entry["path"]), ignore_errors=True)
+    親を辿れば先頭の commit も残る）、無ければどのブランチにも無い先頭の commit を、KEPT_REF の下に残してから、場所と git の worktree の
+    記録と親の一時のフォルダを消す。judge に、残した commit（keep。残さなければ None）を入れた物を返す。書く口。
+    中身を残せなければ GitError で、消さない。中身を消し切れなければ OSError。どちらも git の記録は残り、手放した印（LET_GO）を置くので、
+    sweep と --clean がまた見つけて続きをする。git の記録は、中身が消え切ってから消す。git worktree remove に中身ごと消させると、git は
+    中身を消し切れなくても記録を消す（git の builtin/worktree.c の remove_worktree の "continue on even if ret is non-zero"）ので、
+    残った場所をどこからも辿れなくなる。"""
+    try:
+        got = judge(entry, g, root)
+        if not got["saved"]:
+            _save(got, g, root)
+        if not filex.rmtree(entry["path"]):
+            raise OSError("中身を消し切れない（ほかの処理が使っているか、消す権限が無い）"
+                          + (f"。残す物は {KEPT_REF}{got['keep']} に残した" if got["keep"] else ""))
+        g.remove_detached(root, entry["path"])
+    except (g.GitError, OSError):
+        _put_beside(entry["path"], LET_GO, "")
+        raise
+    filex.rmtree(os.path.dirname(entry["path"]))
     return got
 
 
+def _save(got: ToolLeft, g: Git, root: str) -> None:
+    """judge の返した場所の中身を KEPT_REF に残し、残した commit を got の keep に入れて、控え（SAVED）を書く。"""
+    if got["dirty"]:
+        got["keep"] = g.save_changes(got["path"], f"works-dispatch: ツールの一時の場所 {got['path']} に残った変更（消す前に残した）")
+    if got["keep"]:
+        g.keep_commit(root, KEPT_REF + got["keep"], got["keep"])
+    _put_beside(got["path"], SAVED, json.dumps({"keep": got["keep"], "dirty": got["dirty"]}))
+
+
+def _put_beside(path: str, name: str, text: str) -> None:
+    """場所 path の隣（親の一時のフォルダ）に、控えか印のファイルを置く。フォルダがもう無ければ作らない（ほかの処理が片付け終えた後に
+    作り直すと、git の記録の無いフォルダが残り、誰も消さない）。書けなくても（ディスクが満杯など）片付けは止めない。そのとき消し残しが
+    出ると、続きは鍵の pid と場所の中身だけで決まり、機械が消せずに --clean の並びに残ることがある（中身は KEPT_REF に在る）。"""
+    with contextlib.suppress(OSError), open(os.path.join(os.path.dirname(path), name), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def sweep(root: str, g: Git, alive: Callable[[int], bool] = procx.alive) -> tuple[list[ToolLeft], list[tuple[str, str, str]]]:
-    """leftovers を settle で消す。(消した settle の並び, 消せなかった (パス, 訳のキー〔GIT_FAILED〕, 人向けの訳) の並び)。書く口。"""
+    """leftovers を settle で消す。(消した settle の並び, 消せなかった (パス, 訳のキー〔GIT_FAILED・IN_THE_WAY〕, 人向けの訳) の並び)。書く口。"""
     done, failed = [], []
     entries = g.listed_worktrees(root)
     stale = set(leftovers(entries, alive))
@@ -227,6 +262,8 @@ def sweep(root: str, g: Git, alive: Callable[[int], bool] = procx.alive) -> tupl
             done.append(settle(e, g, root))
         except g.GitError as err:
             failed.append((e["path"], GIT_FAILED, str(err)))
+        except OSError as err:
+            failed.append((e["path"], IN_THE_WAY, str(err)))
     return done, failed
 
 

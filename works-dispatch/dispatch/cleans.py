@@ -191,7 +191,9 @@ def _tool_places(repo: config.Repo, ports: Ports, apply: bool) -> tuple[int, boo
                      if got["keep"] else "")
                   + f" git -C {repo.source} worktree remove -f -f {e['path']} で消す）")
             continue
-        print(f"ツールの一時の場所 {e['path']}  消せる（作った処理がもう居ない" + (
+        let_go = os.path.exists(os.path.join(os.path.dirname(e["path"]), tools.LET_GO))
+        print(f"ツールの一時の場所 {e['path']}  消せる（" + ("前の片付けを終えられなかった" if let_go else "作った処理がもう居ない") + (
+            (f"。中身は {tools.KEPT_REF}{got['keep']} に残してある" if got["keep"] else "") if got["saved"] else
             f"。未コミットの変更を commit にして {tools.KEPT_REF} の下に残してから消す" if got["dirty"] else
             f"。どのブランチにも無い先頭の commit を {tools.KEPT_REF}{got['keep']} に残してから消す" if got["keep"] else "") + "）")
     removable = bool(stale)

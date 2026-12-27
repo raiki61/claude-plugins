@@ -17,6 +17,7 @@
 - read_rows: read_jsonl の行だけが要る読み手の口（読めない行は標準エラーに知らせて飛ばす）。
 - stream_dict: 開いたファイル（フックの標準入力など）から JSON の物を 1 つ読む。
 - tail: 大きなファイルの終わりだけを読む。
+- rmtree: フォルダを木ごと消し、消え切ったかを返す（Windows の読み取り専用と、一時の使用中では諦めない）。
 - same: 2 つのパスが同じ場所か。
 - folded: パスを、同じ場所なら同じ字になる形に直す（鍵にする・集まりと突き合わせる）。
 - inside: cwd が置き場かその下か。リンクを辿った実際のパスで比べる（前はノードの 6 か所に写していた）。
@@ -28,19 +29,23 @@ import contextlib
 import json
 import os
 import pathlib
+import shutil
+import stat
 import sys
 import time
 import typing
 import uuid
 
 if typing.TYPE_CHECKING:
+    import types
     from collections.abc import Callable, Iterator, Sequence
     from _typeshed import StrPath, SupportsWrite
 
-__all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "folded", "inside", "lock", "read_dict", "read_jsonl", "read_rows", "replace", "rotate", "same", "stream_dict", "tail",
-           "try_lock", "unlock", "warn", "write_json"]
+__all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "folded", "inside", "lock", "read_dict", "read_jsonl", "read_rows", "replace", "rmtree", "rotate", "same", "stream_dict",
+           "tail", "try_lock", "unlock", "warn", "write_json"]
 
 LOCK_SUFFIX = ".lock"
+REMOVE_WAIT = 2.0   # rmtree が Windows で消し直しを続ける長さ（秒。Go の testing.removeAll と同じ長さ）。外の仕事に足す期限（決まり D5）ではなく、自分の消し直しの限り
 
 
 def replace(path: StrPath, text: str) -> None:
@@ -267,6 +272,36 @@ def read_rows(path: StrPath, *, end: int | None = None, want: Callable[[bytes], 
     if got.bad:
         warn("注記: " + bad_text(path, got.bad) + "（その行を飛ばして読んだ）")
     return got.rows
+
+
+def _again_writable(func: Callable[..., object], name: str, err: BaseException | tuple[type[BaseException], BaseException, types.TracebackType]) -> None:
+    """shutil.rmtree の失敗の受け口（err は 3.12 からの onexc なら例外、前の onerror なら sys.exc_info の組）。Windows の読み取り専用の
+    ファイル（git の objects など）は、書ける印にしてから消し直す。ほかの失敗は飛ばす（消え切ったかは rmtree が終わりに見る）。"""
+    cause = err[1] if isinstance(err, tuple) else err
+    if os.name == "nt" and isinstance(cause, PermissionError):
+        with contextlib.suppress(OSError):   # 使用中などで消し直しも断られた物
+            os.chmod(name, stat.S_IWRITE)
+            func(name)
+
+
+def rmtree(path: StrPath, pause: Callable[[float], object] = time.sleep) -> bool:
+    """path の木を消し、消え切ったか（初めから無くても真）を返す。消せない物が在っても、残りは消す。
+    Windows では、ほかの処理（ウイルスの検査・終わりかけの子の処理など）が開いているファイルを消せない。たいてい一瞬なので、
+    間を倍に延ばしながら REMOVE_WAIT 秒まで消し直す（Go の testing.removeAll・CPython の test.support.os_helper と同じ解）。
+    shutil.rmtree の ignore_errors は、消し残しても黙って戻るので使わない。"""
+    wait, waited = 0.001, 0.0
+    while True:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=_again_writable)
+        else:
+            shutil.rmtree(path, onerror=_again_writable)
+        if not os.path.lexists(path):
+            return True
+        if os.name != "nt" or wait <= 0:
+            return False
+        pause(wait)
+        waited += wait
+        wait = min(wait * 2, REMOVE_WAIT - waited)
 
 
 def same(a: StrPath, b: StrPath) -> bool:

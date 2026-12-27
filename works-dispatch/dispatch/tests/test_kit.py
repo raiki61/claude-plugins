@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from kit import filex, procx, timex
 from . import scratch
@@ -43,6 +44,26 @@ class Files(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(filex.read_rows(self.path), [{"a": 1}, {"b": 2}])
         self.assertIn(self.path, err.getvalue())
+
+    def test_rmtree_waits_out_a_file_in_use_and_tells_when_it_stays(self):
+        unlink, refusals = os.unlink, 0
+
+        def in_use(path, *a, **kw):   # Windows と同じく、ほかの処理が開いているファイルは消せない
+            nonlocal refusals
+            if refusals:
+                refusals -= 1
+                raise PermissionError(13, "The process cannot access the file", path)
+            return unlink(path, *a, **kw)
+        self.write("x")
+        folder = os.path.dirname(self.path)
+        with mock.patch.object(os, "unlink", in_use), mock.patch.object(os, "name", "nt"):
+            refusals, waits = 10 ** 6, []
+            self.assertFalse(filex.rmtree(folder, pause=waits.append))
+            self.assertAlmostEqual(sum(waits), filex.REMOVE_WAIT)   # 待つ長さには限りが在る
+            refusals, waits = 5, []
+            self.assertTrue(filex.rmtree(folder, pause=waits.append))
+        self.assertTrue(waits)
+        self.assertFalse(os.path.exists(folder))
 
     def test_same_ignores_how_the_path_is_written(self):
         here = os.path.dirname(self.path)

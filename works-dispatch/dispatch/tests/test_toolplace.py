@@ -1,6 +1,8 @@
 """機械窓口のツールを走らせる場所を、同時に走る本数とディスクの空きで絞る部品（toolplace.py。タスク 59ec24）。git の worktree と
 ファイルのロックの振る舞いそのものを見るので、git は一時のフォルダの本物。"""
 
+import contextlib
+import io
 import os
 import pathlib
 import subprocess
@@ -11,10 +13,11 @@ import types
 import unittest
 from unittest import mock
 
-from . import DISPATCH, rmtree, scratch
+from . import DISPATCH, scratch
 from .test_provision import git
 import gitx
 import toolplace
+from kit import filex
 from nodes import landqueue, provision, tools
 
 DEADLINE = 60   # 起きるはずの事を待つ期限（秒）。過ぎたら照合で赤にする
@@ -59,9 +62,8 @@ class Place(unittest.TestCase):
 
     def drop_places(self):
         """残った場所を消す（Windows では sweep が残すので、試験の一時の親に残さない）。"""
-        for path in self.places():
-            gitx.remove_detached(self.src, path)
-            rmtree(os.path.dirname(path))
+        _, failed = tools.sweep(self.src, gitx, alive=lambda pid: False)
+        self.assertEqual((failed, self.places()), ([], []))
 
     def start(self, body, tool="copy", paths=()):
         """別のスレッドで、場所を取って body(場所) を走らせる。"""
@@ -189,6 +191,27 @@ class Place(unittest.TestCase):
             with self.assertRaises(RuntimeError), self.place():
                 raise RuntimeError("ツールが落ちた")
         self.assertEqual(self.places(), [])
+
+    def test_a_place_that_cannot_be_emptied_stays_on_record_until_a_sweep_finishes_it(self):
+        def kept():
+            return git("-C", self.src, "for-each-ref", "--format=%(refname)", tools.KEPT_REF).splitlines()
+        err = io.StringIO()
+        with mock.patch.object(filex, "rmtree", return_value=False), contextlib.redirect_stderr(err):   # ほかの処理が中のファイルを使っている
+            with self.place() as (here, _):
+                pathlib.Path(here, "half.txt").write_text("書きかけ", encoding="utf-8")
+            done, failed = tools.sweep(self.src, gitx)
+        self.assertIn(here, err.getvalue())   # 黙って残さない
+        self.assertEqual((done, [why for _, why, _ in failed]), ([], [tools.IN_THE_WAY]))
+        self.assertTrue([p for p in self.places() if filex.same(p, here)])   # git の記録は、場所が消え切るまで残る
+        saved = kept()
+        self.assertEqual([git("-C", self.src, "show", f"{ref}:half.txt") for ref in saved], ["書きかけ"])
+        done, failed = tools.sweep(self.src, gitx)   # 場所を作った処理（この試験）が居るままでも、手放した場所は消す
+        self.assertEqual(([tools.KEPT_REF + e["keep"] for e in done], failed, self.places()), (saved, [], []))   # どこに残したかを、消し終えた回にも返す
+        self.assertFalse(os.path.exists(os.path.dirname(here)))
+        self.assertEqual(kept(), saved)   # 消しかけの場所を、書きかけとしてもう一度は残さない
+        with self.assertRaises(gitx.GitError):   # 同じ場所を見ていた別の処理が、遅れて片付けに来た
+            tools.settle({"path": here, "head": None}, gitx, self.src)
+        self.assertFalse(os.path.exists(os.path.dirname(here)))   # 誰も消さないフォルダを作り直さない
 
     def test_killed_calls_leave_neither_slots_nor_the_queue(self):
         ran_dir = scratch()

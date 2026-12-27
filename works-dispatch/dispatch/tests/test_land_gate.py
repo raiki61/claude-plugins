@@ -43,7 +43,7 @@ class Unstage(unittest.TestCase):
         stage = scratch(prefix="dispatch-land-")
         out = io.StringIO()
         with mock.patch.object(land, "unstage"), contextlib.redirect_stdout(out), \
-                mock.patch.object(landgate.shutil, "rmtree", rmtree or landgate.shutil.rmtree):
+                mock.patch.object(landgate.filex, "rmtree", rmtree or landgate.filex.rmtree):
             landgate.unstage("/src", stage, gitx)
         return stage, out.getvalue()
 
@@ -53,13 +53,13 @@ class Unstage(unittest.TestCase):
         self.assertEqual(out, "")
 
     def test_says_when_the_stage_stays(self):
-        stage, out = self.run_unstage(rmtree=lambda *a, **kw: None)
+        stage, out = self.run_unstage(rmtree=lambda path: False)
         self.assertTrue(os.path.exists(stage))
         self.assertIn(f"一時のフォルダ {stage} が消えずに残った", out)
 
 
 class ScratchRemoval(unittest.TestCase):
-    """試験の一時のフォルダを消す tests.rmtree は、読み取り専用のファイル（Windows の git の objects。ignore_errors では消えずに残った）も消し、無い物では止まらない。"""
+    """フォルダを木ごと消す部品（filex.rmtree。試験の一時のフォルダもこれで消す）は、読み取り専用のファイル（Windows の git の objects。ignore_errors では消えずに残った）も消し、無い物では止まらない。"""
 
     def test_removes_read_only_files_and_skips_missing(self):
         d = scratch(prefix="dispatch-ro-")
