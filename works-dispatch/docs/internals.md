@@ -169,7 +169,7 @@
 
 モジュールの分け方:
 
-- `dispatch/wake_wait.py`: 待つと決めた会話で待つ段（`wait`）。次の 3 つを持つ。(1) 待っている間に works-dispatch が更新されていれば、同じ処理のまま（exec）更新された版の `wake_hook.py` に入れ替わる（`newer_self`・`hop`）。(2) 知らせを待つ本体（`_Waiter`）。(3) 部署に与える指示の文（役の本文。設定ファイル `.claude/company.toml` の `[[roles]]` の `instructions`）が、会話に前に渡した後で書き替わっていれば、会話を再開させる文の先頭に新しい指示の文を足す（`WithRole`）。待たない会話がこれらの部品を読まずに終わるよう `wake_hook.py` から分けた（下の「起動で読む物」。タスク a54539）。
+- `dispatch/wake_wait.py`: 待つと決めた会話で待つ段（`wait`）。次の 3 つを持つ。(1) 待っている間に works-dispatch が更新されていれば、同じ処理のまま（exec）更新された版の `wake_hook.py` に入れ替わる（`newer_self`・`hop`。Windows では入れ替わらない）。(2) 知らせを待つ本体（`_Waiter`）。(3) 部署に与える指示の文（設定ファイル `.claude/company.toml` の `[[roles]]` の `instructions` に、受け持ちとコマンドの一覧を足した物）が、会話に前に渡した物と変わっていれば、会話を再開させる文の先頭に新しい指示の文を足す（`WithRole`）。待たない会話がこれらの部品を読まずに終わるよう `wake_hook.py` から分けた（下の「起動で読む物」。タスク a54539）。
 - `dispatch/wake_window.py`: 止まった会話の自分の窓に `/clear`（`clear_now`）と `/compact`（`compact_now`）を打つ部品。打つ前の窓の確かめ（`talk_window`・手が空いているか・入力フィールドが空か）が同じなので 1 本にまとめた。
 - `dispatch/wake_compact.py`: compact と keepalive の判断（費用から、keepalive を送ってキャッシュを借り続けるか、compact して買い直すかを決める、このリポジトリの rent-or-buy プラグイン〔`rent-or-buy/`。`dispatch/rentx.py` 経由〕に聞く関数 `RENT`〔`rentx.ask`。試験が差し替える〕・`compact_judge`・`mark_judge`・`keepalive_plan`）、焦点の問いとその答えの読み（`CONSULT_TEXT`・`consult_answer`）、compact の区切りのターンの終わりの回（`compact_turn`）、受信箱のログの compact の行と、`watch.jsonl` の keepalive の行（`compact_log`・`warm_log`）。`--compact` の印のコマンド（`compacts.py`）は、待ち受けのフックの全部でなく、このモジュールだけを読む。
 - `dispatch/wake_knot.py`: 部署の出したタスク（子のタスク）のうち返事の来ていない物（`open_children`）と、返事待ちが部署どうしで輪になって、どのタスクも進まなくなったか（`knot`）を読む。読むだけで、何も書かない。

@@ -92,22 +92,25 @@ class HookPython(unittest.TestCase):
 
 
 class OldPython(unittest.TestCase):
-    """run-python.sh を通さずに 3.10 以前で打たれたときも、フックは会話を止めない（止めるのは終了の値 2）。traceback も出さない。"""
+    """run-python.sh を通さずに 3.10 以前で打たれたとき、フックは自前の部品（git の口 gitx など）を読む前に終わる。会話は止めず（止めるのは終了の
+    値 2）、traceback も出さない。動かせないことを言うのは、会話の始まりとターンの終わりのフックだけ（裏で走る物は黙って終わる）。"""
 
-    def test_the_hooks_step_aside_without_a_traceback(self) -> None:
-        for hook in ("orders.py stop", "role_hook.py", "role_hook.py --prompt", "refresh_hook.py", "wake_hook.py", "shape_hook.py", "limit_hook.py"):
+    HOOKS = {"orders.py stop": (1, True), "role_hook.py": (0, True), "role_hook.py --prompt": (0, True), "shape_hook.py": (0, True),
+             "refresh_hook.py": (0, False), "wake_hook.py": (0, False), "limit_hook.py": (0, False)}
+
+    def test_the_hooks_step_aside_before_reading_their_parts(self) -> None:
+        for hook, (code, says) in self.HOOKS.items():
             with self.subTest(hook), tempfile.TemporaryDirectory() as d:
                 name, *args = hook.split()
                 script = str(DISPATCH / name)
-                code = f"import runpy, sys; sys.version_info = (3, 10, 0); sys.argv = {[script, *args]!r}; runpy.run_path({script!r}, run_name='__main__')"
-                p = subprocess.run([sys.executable, "-c", code], input='{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}',
+                run = (f"import atexit, runpy, sys; atexit.register(lambda: print('gitx' in sys.modules)); sys.version_info = (3, 10, 0); "
+                       f"sys.argv = {[script, *args]!r}; runpy.run_path({script!r}, run_name='__main__')")
+                p = subprocess.run([sys.executable, "-c", run], input='{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}',
                                    capture_output=True, text=True, encoding="utf-8", cwd=DISPATCH,   # 台本の置き場を sys.path の頭に置く
                                    env={**os.environ, "TMPDIR": d, "TEMP": d, "TMP": d, "PYTHONIOENCODING": "utf-8"})
-                self.assertIn(p.returncode, (0, 1), p.stderr)
-                self.assertEqual(p.stdout, "")
+                self.assertEqual((p.returncode, p.stdout.strip()), (code, "False"), p.stderr)
+                (self.assertIn if says else self.assertNotIn)("Python 3.11 以上が要る", p.stderr)
                 self.assertNotIn("Traceback", p.stderr)
-                if p.returncode:
-                    self.assertIn("Python 3.11 以上が要る", p.stderr)
 
 
 if __name__ == "__main__":
