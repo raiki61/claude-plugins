@@ -72,17 +72,20 @@ function dagreOf(G, size, dir) {
   return g;
 }
 // 向き dir で組んだ配置。箱（box）と線（line）の置き場所は真ん中の座標、囲み（group）は左上の角の座標。
-// span は横の範囲: dagre の幅（0〜width）に、そこからはみ出す囲みを足す（範囲の外は .g-panel が切るので、描くものは全部この中に
-// 入れる）。横の位置は前後の 2 枚で同じに保つので、両方の枚の箱で取る
+// span は横の範囲: dagre の幅（0〜width）に、そこからはみ出す囲みと線の字を足す（範囲の外は .g-panel が切るので、描くものは全部この中に
+// 入れる。dagre は LR の自分への線の字を縦横を入れ替えて幅に数えるので、箱より広い字がはみ出す）。横の位置は前後の 2 枚で同じに
+// 保つので、両方の枚の箱と線で取る
 function layoutGraph(G, size, dir) {
   const g = dagreOf(G, size, dir);
   const box = n => { const { x, y } = g.node(boxName(n.id)); return { x, y, ...size.node.get(n.id) }; };
-  const line = (e, i) => ({ ...g.edge(boxName(e.from), boxName(e.to), "e" + i), h: size.label[i].h });
+  const line = (e, i) => ({ ...g.edge(boxName(e.from), boxName(e.to), "e" + i), ...size.label[i] });
   // 囲みは、その枚にある箱だけを包む（dagre の囲みは前後の両方の箱を包むので、片方の枚では空の所まで伸びる）
   const group = (gr, ph) => CALC.groupBox(G.nodes.filter(n => n.group === gr.id && inPanel(n, ph)).map(box), size.groupName.get(gr.id));
   const groups = G.groups.map(gr => group(gr, null)).filter(Boolean);
+  const labels = G.edges.map(line).filter(at => at.w);
   const { width, height } = g.graph();
-  return { box, line, group, height, span: CALC.extent([0, width, ...groups.flatMap(b => [b.x - 8, b.x + b.w + 8])], 0) };
+  return { box, line, group, height, span: CALC.extent([0, width, ...groups.flatMap(b => [b.x - 8, b.x + b.w + 8]),
+    ...labels.flatMap(at => [at.x - at.w / 2, at.x + at.w / 2])], 0) };
 }
 
 // ── 描く ──
