@@ -72,6 +72,13 @@ class _Picked:
     whys: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
+@dataclasses.dataclass(frozen=True)
+class _AnswerTo:
+    """持ち主の答えの届け先。to は受けた会話の宛先（「会社/名前」）、inbox は答えの本文と知らせを置く受信箱（問いを載せた結果報告の置き場）。"""
+    to: str
+    inbox: str
+
+
 COPIES_WHY = "写しの結果報告 {} の問いを閉じた後に、元の側が開いたまま残っていた（--settle --copies）"
 
 
@@ -128,19 +135,26 @@ def _pick_all(a: argparse.Namespace, asked: _Asked, picked: _Picked) -> int | No
     return already
 
 
-def _answer_to(a: argparse.Namespace, ports: Ports, chosen: Mapping[str, Question]) -> str | None:
-    """--answer の届け先（_reply_to）。問いが 1 つでないか、届け先が決まらなければ訳を出して None（止める）。"""
+def _answer_to(a: argparse.Namespace, ports: Ports, chosen: Mapping[str, Question]) -> _AnswerTo | None:
+    """--answer の届け先。問いが 1 つでないか、届け先（受信箱か、受けた会話の宛先〔_reply_to〕）が決まらなければ訳を出して None（止める）。"""
     if len(chosen) != 1:
         print(f"止めた: --answer は問い 1 つに答える。{a.settle[0]} に当たる閉じていない問いが {len(chosen)} 件ある（#番号で何番目かを指す）")
         return None
-    to = _reply_to(next(iter(chosen.values())), a, ports)
+    q = next(iter(chosen.values()))
+    if not q["file"]:
+        print(f"止めた: 問いを載せた結果報告 {q['deliver']} の行に要約のファイル（file）が無く、答えを置く受信箱が決まらない。"
+              "答えを依頼元に伝えてから、--answer なしで閉じる")
+        return None
+    inbox = os.path.dirname(q["file"])
+    to = _reply_to(q, inbox, a, ports)
     if not to:
         print("止めた: 問いを載せた結果報告の行に、受けた会話の宛先（to.wake か to.name）が無いか、受けたのが会話を持たない外の依頼元なので、"
               "答えを届ける先が決まらない。答えを依頼元に伝えてから、--answer なしで閉じる")
-    return to
+        return None
+    return _AnswerTo(to, inbox)
 
 
-def _close(desk: _Desk, qs: Sequence[Question], picked: _Picked, to: str | None, out: SettleOut) -> int:
+def _close(desk: _Desk, qs: Sequence[Question], picked: _Picked, to: _AnswerTo | None, out: SettleOut) -> int:
     """集めた問い picked（_Picked）を閉じる。qs は読んだ全部の問い。to が在れば、閉じる前に答えをそこへ届ける。--dry-run なら見立てだけ。終了の値。"""
     a, chosen = desk.a, picked.chosen
     marks, whole = _marks(picked, qs)
@@ -148,18 +162,18 @@ def _close(desk: _Desk, qs: Sequence[Question], picked: _Picked, to: str | None,
     if a.dry_run:
         _show_marks(marks, whole, chosen, linked)
         if to:
-            print(f"答えを届ける先: {to}（問いを載せた結果報告を受けた会話）")
+            print(f"答えを届ける先: {to.to}（問いを載せた結果報告を受けた会話）")
         return 0
     if to:
         q = next(iter(chosen.values()))
         # 届けると閉じるを、問いごとのロックの中で 1 組にする（2 つのタブから同時に送っても、届けるのは閉じていないと見た 1 本だけ）
-        with filex.lock(os.path.join(os.path.dirname(_home(q)), f"{_answer_id(q)}{filex.LOCK_SUFFIX}")):
-            if _closed_now(q):
+        with filex.lock(os.path.join(to.inbox, f"{_answer_id(q)}{filex.LOCK_SUFFIX}")):
+            if _closed_now(q, to.inbox):
                 out["already"] = True
                 print(f"{a.settle[0]} の問いはもう閉じている（もう閉じた問いには答えを届けない）")
                 return 0
             sent = _send_answer(desk, q, to)
-            out["answer_to"], out["answer_status"] = to, sent["status"]
+            out["answer_to"], out["answer_status"] = to.to, sent["status"]
             _write_marks(desk, marks, whole, sent)
     else:
         _write_marks(desk, marks, whole)
@@ -237,17 +251,16 @@ ANSWER_LINE = ("持ち主の答えです（{sender} から。タスク番号 {as
                "{body} 結果報告を受けた側として、この答えで次を決める（続きの仕事が要れば --ask で頼む。問いはこの答えで閉じた）。")
 
 
-def _reply_to(q: Question, a: argparse.Namespace, ports: Ports) -> str | None:
+def _reply_to(q: Question, inbox: str, a: argparse.Namespace, ports: Ports) -> str | None:
     """持ち主の答えを届ける先（「会社/名前」）か None。問いを載せた結果報告を受けた会話（questions の reply。結果報告の行の to.wake）。
-    to.wake の無い行（依頼元がこの部署自身で知らせずに閉じた結果報告など）は、結果報告の置き場の会社と to.name から組む。"""
+    to.wake の無い行（依頼元がこの部署自身で知らせずに閉じた結果報告など）は、結果報告の置き場 inbox の会社と to.name から組む。"""
     reply = q["reply"]
     if wake_to := reply.get("wake"):
         return wake_to
     if inboxio.is_outside(reply.get("name")):
         return None   # 外の依頼元は会話の待ち受けを持たず、答えを渡す先が無い（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
-    inbox = os.path.dirname(q.get("file") or "")
     name = reply.get("name")
-    if not (name and inbox):
+    if not name:
         return None
     try:
         company = convos.inbox_company(inbox, config.folder_of(a.config, ports.env), ports.git)
@@ -256,30 +269,23 @@ def _reply_to(q: Question, a: argparse.Namespace, ports: Ports) -> str | None:
     return wakenames.address(company, name) if company else None
 
 
-def _home(q: Question) -> str:
-    """問いを載せた結果報告の要約のファイル。"""
-    path = q["file"]
-    assert path is not None   # 答えを届ける問いは、結果報告の行が file を持つ
-    return path
-
-
 def _answer_id(q: Question) -> str:
     """問いへの答えの番号。問い（束の代表の「結果報告の番号#番号」）から決まるので、1 つの問いに届ける答えは 1 本だけになる。"""
     return f"{q['deliver']}-q{q['n']}-answer"
 
 
-def _closed_now(q: Question) -> bool:
-    """問いが今閉じているか（ロックの中で、代表の結果報告の置き場のログを読み直す。--settle は束の全部の結果報告に閉じた印を書くので、
+def _closed_now(q: Question, inbox: str) -> bool:
+    """問いが今閉じているか（ロックの中で、代表の結果報告の置き場 inbox のログを読み直す。--settle は束の全部の結果報告に閉じた印を書くので、
     代表の物を見れば足りる）。"""
-    mark = Q.settled_of(deliver.records(os.path.dirname(_home(q)))).get(q["deliver"])
+    mark = Q.settled_of(deliver.records(inbox)).get(q["deliver"])
     return bool(mark and (mark["all"] or q["n"] in mark["n"]))
 
 
-def _send_answer(desk: _Desk, q: Question, to: str) -> SettledAnswer:
-    """持ち主の答えの本文と、宛先 to への知らせを、問いを載せた結果報告の置き場の受信箱に置く（posts.tell。待ち受けが渡す）。
+def _send_answer(desk: _Desk, q: Question, dest: _AnswerTo) -> SettledAnswer:
+    """持ち主の答えの本文と、届け先 dest への知らせを、問いを載せた結果報告の置き場の受信箱に置く（posts.tell。待ち受けが渡す）。
     閉じる前に届けるので、閉じた印の後に届け損ねることは無い。届けた後に閉じ損ねて打ち直したときは、同じ答えの番号の知らせが
     もうログに在るので届け直さず、閉じるだけにする。閉じた印の行に足す {"to", "id", "file", "status", "detail"}。"""
-    a, inbox = desk.a, os.path.dirname(_home(q))
+    a, to, inbox = desk.a, dest.to, dest.inbox
     aid = _answer_id(q)
     path = os.path.join(inbox, f"{aid}-answer.md")
     sent = next((r for r in deliver.records(inbox) if r.get("id") == aid and r.get("to") == to and r.get("kind") == "note"), None)

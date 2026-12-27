@@ -183,6 +183,19 @@ class Answer(Settle):
         self.assertEqual(rc, 0, out)
         self.assertEqual(len([r for r in self.settled() if r["deliver"] == d4]), 1)
 
+    def test_an_answer_to_a_delivery_without_a_file_is_refused_and_can_be_closed_without_it(self):
+        # 要約のファイルの無い結果報告（file が null）は、宛先が在っても、答えを置く受信箱が決まらない
+        d4 = rid(504)
+        deliver.log(str(self.inbox), {**delivered(d4, self.C, 700, [CHOOSE], None), "to": {"name": "窓口", "wake": "co/窓口"}})
+        for dry_run in (True, False):
+            rc, out = self.call(settle=[f"{d4}#1"], answer=True, text="C にする", dry_run=dry_run)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("要約のファイル（file）が無く", out)
+        self.assertEqual((self.told, [r for r in self.settled() if r["deliver"] == d4]), ([], []))
+        rc, out = self.call(settle=[f"{d4}#1"], text="答えずに閉じる")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len([r for r in self.settled() if r["deliver"] == d4]), 1)
+
     def test_a_closed_question_gets_no_second_answer(self):
         self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
         rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
