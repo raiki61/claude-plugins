@@ -115,21 +115,21 @@ class TurnEnd(unittest.TestCase):
         # herdr は「動き出した」だけを返し、終わりは Claude Code が idle を返した所（herdr が作業中と見続けても進む）
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
         states = iter(["busy", "busy", "idle"])
-        got = turn.catchup_then_second(7, "p", SECOND, h, catchup=CATCHUP, state=lambda: next(states), pause=lambda: None)
+        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: next(states), pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "sent")
         prompts = [c for c in h.calls if c[0] == "prompt"]
         self.assertEqual([c[2] for c in prompts], [f"{CATCHUP} 7", turn.with_carry(SECOND, CATCHUP)])
 
     def test_blocked_on_screen_stops_before_the_second_turn(self):
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "blocked"})
-        got = turn.catchup_then_second(7, "p", SECOND, h, catchup=CATCHUP, state=lambda: "busy", pause=lambda: None)
+        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "blocked")
         self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), 1)
 
     def test_waiting_from_claude_stops_before_the_second_turn(self):
         # Claude Code が waiting（確かめの画面で人の答えを待つ）を返せば、herdr が作業中と見ていても blocked で止める
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
-        got = turn.catchup_then_second(7, "p", SECOND, h, catchup=CATCHUP, state=lambda: "waiting", pause=lambda: None)
+        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "waiting", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "blocked")
         self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), 1)
 
@@ -140,7 +140,7 @@ class TurnEnd(unittest.TestCase):
         def gone(pane):
             raise TurnHerdr.Error(["herdr", "agent"], "pane_not_found")
         h.agent = gone
-        got = turn.catchup_then_second(7, "p", SECOND, h, catchup=CATCHUP, state=lambda: "busy", pause=lambda: None)
+        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "send_failed")
 
 

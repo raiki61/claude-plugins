@@ -230,7 +230,7 @@ class KeepReport(unittest.TestCase):
 class Turn(unittest.TestCase):
     def test_idle_after_catchup_sends_second_without_waiting(self):
         h = FakeHerdr(prompts=["idle", "sent"])
-        self.assertEqual(turn.catchup_then_second(7, "wB:p1", SECOND, h, catchup=CATCHUP), "sent")
+        self.assertEqual(turn.catchup_then_second(turn.Talk("wB:p1", h), 7, SECOND, catchup=CATCHUP), "sent")
         self.assertEqual(h.calls, [("prompt", "wB:p1", "/attention:catchup 7", True),
                                    ("prompt", "wB:p1", turn.with_carry(SECOND, CATCHUP), False)])
 
@@ -255,18 +255,18 @@ class Turn(unittest.TestCase):
         self.assertNotIn("\n", got)
         self.assertNotIn("my-turn", turn.EARLIER)
         h = FakeHerdr(prompts=["idle", "sent"])
-        self.assertEqual(turn.catchup_then_second(7, "wB:p1", SECOND, h, catchup=CATCHUP, earlier="/r.md"), "sent")
+        self.assertEqual(turn.catchup_then_second(turn.Talk("wB:p1", h), 7, SECOND, catchup=CATCHUP, earlier="/r.md"), "sent")
         self.assertEqual(h.calls[1][2], turn.with_carry(SECOND, CATCHUP, "/r.md"))
         self.assertIn("/r.md", h.calls[1][2])
 
     def test_without_second_sends_only_catchup_and_does_not_wait(self):
         h = FakeHerdr(prompts=["sent"])
-        self.assertEqual(turn.catchup_then_second(7, "wB:p1", None, h, catchup=CATCHUP), "sent")
+        self.assertEqual(turn.catchup_then_second(turn.Talk("wB:p1", h), 7, None, catchup=CATCHUP), "sent")
         self.assertEqual(h.calls, [("prompt", "wB:p1", "/attention:catchup 7", False)])
 
     def test_sends_the_catchup_command_it_is_given(self):
         h = FakeHerdr(prompts=["sent"])
-        turn.catchup_then_second(7, "p", None, h, catchup="/watch:catchup")
+        turn.catchup_then_second(turn.Talk("p", h), 7, None, catchup="/watch:catchup")
         self.assertEqual(h.calls, [("prompt", "p", "/watch:catchup 7", False)])
 
     def test_the_second_goes_only_after_a_first_turn_that_ends(self):
@@ -274,11 +274,11 @@ class Turn(unittest.TestCase):
         for first, want, sends in (("idle", "sent", 2), ("done", "sent", 2), ("blocked", "blocked", 1), ("stalled", "stalled", 1)):
             with self.subTest(first=first):
                 h = FakeHerdr(prompts=[first, "sent"])
-                self.assertEqual(turn.catchup_then_second(7, "p", SECOND, h, catchup=CATCHUP), want)
+                self.assertEqual(turn.catchup_then_second(turn.Talk("p", h), 7, SECOND, catchup=CATCHUP), want)
                 self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), sends)
 
     def test_herdr_error_is_send_failed(self):
-        self.assertEqual(turn.catchup_then_second(7, "p", SECOND, FakeHerdr(prompt_error="boom"), catchup=CATCHUP), "send_failed")
+        self.assertEqual(turn.catchup_then_second(turn.Talk("p", FakeHerdr(prompt_error="boom")), 7, SECOND, catchup=CATCHUP), "send_failed")
 
     BOX = "─" * 20 + "\n❯ \n" + "─" * 20
 
@@ -303,7 +303,7 @@ class Turn(unittest.TestCase):
         def state():
             seen.append(len([c for c in h.calls if c[0] == "prompt"]))
             return "busy" if len(seen) < 3 else "idle"
-        self.assertEqual(turn.in_order("p", ["/a", "/b"], h, state=state, pause=lambda: None), ("sent", 2))
+        self.assertEqual(turn.in_order(turn.Talk("p", h, state=state, pause=lambda: None), ["/a", "/b"]), ("sent", 2))
         prompts = [c for c in h.calls if c[0] == "prompt"]
         self.assertEqual(prompts, [("prompt", "p", "/a", True, ("working", "blocked")), ("prompt", "p", "/b", False)])
         self.assertEqual(seen, [1, 1, 1])   # 2 本目を打つ前に、1 本目の終わりを 3 回問うた
@@ -311,31 +311,31 @@ class Turn(unittest.TestCase):
     def test_in_order_trusts_claude_code_idle_over_a_herdr_working_left_by_a_background_wait(self):
         # 会話が裏に待ちのコマンドを残すと、herdr はターンが終わっても working と見続ける（#2003）。Claude Code が idle を返したら 2 本目を打つ
         h = self.boxed([self.BOX], statuses=["idle", "working"], prompts=["working", "sent"])
-        self.assertEqual(turn.in_order("p", ["/a", "/b"], h, state=lambda: "idle", pause=lambda: None), ("sent", 2))
+        self.assertEqual(turn.in_order(turn.Talk("p", h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), ("sent", 2))
 
     def test_in_order_stops_before_a_command_when_text_is_typed_or_the_box_is_not_seen(self):
         typed = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
         for screens, want in (([self.BOX, typed], ("typing", 1)), ([typed], ("typing", 0)), ([""], ("typing", 0))):
             with self.subTest(screens=screens):
                 h = self.boxed(screens)
-                self.assertEqual(turn.in_order("p", ["/a", "/b"], h, state=lambda: "idle", pause=lambda: None), want)
+                self.assertEqual(turn.in_order(turn.Talk("p", h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), want)
                 self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), want[1])
 
     def test_in_order_does_not_type_into_a_working_conversation(self):
         h = self.boxed([self.BOX], statuses=["working"])
-        self.assertEqual(turn.in_order("p", ["/a"], h), ("busy", 0))
+        self.assertEqual(turn.in_order(turn.Talk("p", h), ["/a"]), ("busy", 0))
         self.assertNotIn("prompt", [c[0] for c in h.calls])
 
     def test_in_order_stops_after_a_blocked_or_stalled_command(self):
         for word in ("blocked", "stalled"):
             with self.subTest(word):
                 h = self.boxed([self.BOX], prompts=[word])
-                self.assertEqual(turn.in_order("p", ["/a", "/b"], h, state=lambda: "idle", pause=lambda: None), (word, 1))
+                self.assertEqual(turn.in_order(turn.Talk("p", h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), (word, 1))
 
     def test_in_order_herdr_error_is_send_failed_with_what_was_typed(self):
         h = self.boxed([self.BOX])
         h._prompt_error = "boom"
-        self.assertEqual(turn.in_order("p", ["/a", "/b"], h), ("send_failed", 0))
+        self.assertEqual(turn.in_order(turn.Talk("p", h), ["/a", "/b"]), ("send_failed", 0))
 
     def test_send_returns_schema_shaped_result(self):
         out = {"schema": 1, "turn": turn.send("p", "x", True, FakeHerdr(prompts=["blocked"]))}
