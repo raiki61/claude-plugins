@@ -12,7 +12,7 @@ import urllib.error
 
 import notify
 from taskcore import ledger
-from .typed import given
+from .typed import given, refusal, taken
 
 if typing.TYPE_CHECKING:
     from collections.abc import Sequence
@@ -98,9 +98,7 @@ class Config(unittest.TestCase):
             f.write(text)
 
     def test_missing_file_disables_quietly(self) -> None:
-        conf, note = notify.load(self.env)
-        self.assertIsNone(conf)
-        self.assertIsNone(note)
+        self.assertIsNone(notify.load(self.env))
         n, note = notify.from_env(self.env)
         self.assertFalse(n.enabled)
         self.assertEqual(n.state(), {"enabled": False})
@@ -109,18 +107,17 @@ class Config(unittest.TestCase):
 
     def test_missing_topic_or_base_disables_with_a_note_that_hides_the_token(self) -> None:
         self.write('base = "https://ntfy.example"\ntoken = "tk_hidden"\n')
-        conf, note = notify.load(self.env)
-        self.assertIsNone(conf)
-        self.assertIn("topic", given(note))
-        self.assertNotIn("tk_hidden", given(note))
+        note = refusal(notify.load(self.env))
+        self.assertIn("topic", note)
+        self.assertNotIn("tk_hidden", note)
         self.write('topic = "works"\n')
-        self.assertIsNone(notify.load(self.env)[0])
+        refusal(notify.load(self.env))   # base が無いので使わない
 
     def test_ntfy_base_overrides_and_public_server_drops_click(self) -> None:
         self.write('base = "https://ntfy.example"\ntopic = "works-x"\ntoken = "tk_hidden"\nclick_base = "https://m.t.ts.net"\n')
-        conf, _ = notify.load(self.env)
-        self.assertEqual(given(conf)["base"], "https://ntfy.example")
-        self.assertEqual(given(conf)["click_base"], "https://m.t.ts.net")
+        conf = taken(notify.load(self.env))
+        self.assertEqual(conf["base"], "https://ntfy.example")
+        self.assertEqual(conf["click_base"], "https://m.t.ts.net")
         n, note = notify.from_env({**self.env, "NTFY_BASE": "https://ntfy.sh/"})
         self.assertTrue(n.enabled)
         self.assertEqual(given(n.conf)["base"], "https://ntfy.sh")

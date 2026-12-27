@@ -24,6 +24,7 @@ import sys
 import typing
 
 from kit import procx
+from kit.outcome import Refused
 
 if typing.TYPE_CHECKING:
     from accounttypes import InstallEntry
@@ -102,64 +103,66 @@ def _caller_entries(env: Mapping[str, str], root: pathlib.Path, key: str) -> tup
     return (record, entries) if entries else None
 
 
-def _entries_for(env: Mapping[str, str], root: pathlib.Path, key: str) -> tuple[pathlib.Path, list[InstallEntry], str | None]:
-    """key のプラグインの入れた物の (控え, 並び, 読めない訳か None)。打った会話のアカウントの控えを先に、無ければ root（script の置き場の
+def _entries_for(env: Mapping[str, str], root: pathlib.Path, key: str) -> tuple[pathlib.Path, list[InstallEntry]] | Refused:
+    """key のプラグインの入れた物の (控え, 並び)。読めないか無ければ訳。打った会話のアカウントの控えを先に、無ければ root（script の置き場の
     アカウント）の控えを読む。"""
     mine = _caller_entries(env, root, key)
     if mine:
-        return *mine, None
+        return mine
     record = root / RECORD
     try:
         entries = entries_of(record, key)
     except (OSError, ValueError, AttributeError) as e:
-        return record, [], f"入れた物の控え {record} が読めない（{e}）"
-    return record, entries, None if entries else f"入れた物の控え {record} に {key} の installPath が無い"
+        return Refused(f"入れた物の控え {record} が読めない（{e}）")
+    return (record, entries) if entries else Refused(f"入れた物の控え {record} に {key} の installPath が無い")
 
 
-def _odd_place(here: pathlib.Path) -> str | None:
+def _odd_place(here: pathlib.Path) -> Refused | None:
     """版の置き場の形でない here がプラグインの置き場の中なら、乗り換えられない訳。置き場の外なら None。"""
     if "cache" in here.parts and "plugins" in here.parts:
-        return f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない"
+        return Refused(f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない")
     return None
 
 
-def look(script: StrPath, env: Mapping[str, str] = os.environ) -> tuple[str | None, str | None]:
-    """(script の代わりに起動する dispatch.py のパス, 乗り換えられない訳)。乗り換えるなら訳は None。乗り換えないのが正しい
-    （今の版・置き場の外・乗り換えた先）なら両方 None。版の置き場の中なのに控えの形が思っていたのと違って乗り換えられなければ、
-    パスは None で訳を返す（黙って前の版のまま動くと、新しい版の決まりを飛ばしても誰も気づかない）。
+def look(script: StrPath, env: Mapping[str, str] = os.environ) -> str | Refused | None:
+    """script の代わりに起動する dispatch.py のパス。乗り換えないのが正しい（今の版・置き場の外・乗り換えた先）なら None。版の置き場の中なのに控えの形が思っていたのと違って乗り換えられなければ、
+    訳を返す（黙って前の版のまま動くと、新しい版の決まりを飛ばしても誰も気づかない）。
     控えは、打った会話のアカウント（CLAUDE_CONFIG_DIR）にこのプラグインが入っていればその物を先に読む。別のアカウントの会話が書いた
     コマンドの字（ほかのアカウントの置き場のパス）を打っても、打った会話のアカウントに今入っている版で動く（2026-12-17、p1 の会話が渡した
     p1 の置き場のパスを、p3 の窓口が打った。タスク 0e4a5d）。"""
     if env.get(HOPPED):
-        return None, None
+        return None
     here = pathlib.Path(script).resolve()
     if len(here.parents) < 6 or here.parents[4].name != "cache":
-        return None, _odd_place(here)
+        return _odd_place(here)
     version_dir, plugin, market, root = here.parents[1], here.parents[2].name, here.parents[3].name, here.parents[5]
-    record, entries, why = _entries_for(env, root, f"{plugin}@{market}")
-    if why:
-        return None, why
+    found = _entries_for(env, root, f"{plugin}@{market}")
+    if isinstance(found, Refused):
+        return found
+    record, entries = found
     if any(_same(e["installPath"], version_dir) for e in entries):
-        return None, None
+        return None
     for e in entries:
         there = pathlib.Path(e["installPath"]) / here.parent.name / here.name
         if there.is_file():
-            return str(there), None
-    return None, f"入れた物の控え {record} の指す置き場（{'、'.join(e['installPath'] for e in entries)}）に {here.parent.name}/{here.name} が無い"
+            return str(there)
+    return Refused(f"入れた物の控え {record} の指す置き場（{'、'.join(e['installPath'] for e in entries)}）に {here.parent.name}/{here.name} が無い")
 
 
 def target(script: StrPath, env: Mapping[str, str] = os.environ) -> str | None:
     """script（動いている dispatch.py）の代わりに起動する dispatch.py のパス。乗り換えないなら None。"""
-    return look(script, env)[0]
+    there = look(script, env)
+    return None if isinstance(there, Refused) else there
 
 
 def hop(script: str, argv: Sequence[str], env: Mapping[str, str] = os.environ) -> int | None:
     """乗り換えるなら、今の版を起動して終了の値を返す。乗り換えないなら None。exec でなく子として起動するのは、Windows の os.execv が
     呼んだ側のシェルに先に戻ってしまうため。"""
-    there, why = look(script, env)
-    if why:
-        print(f"works-dispatch: 今入っている版を探せないので、{script} のまま動く（{why}）", file=sys.stderr)
-    if not there:
+    there = look(script, env)
+    if isinstance(there, Refused):
+        print(f"works-dispatch: 今入っている版を探せないので、{script} のまま動く（{there.why}）", file=sys.stderr)
+        return None
+    if there is None:
         return None
     print(f"works-dispatch: {script} は前の版なので、今入っている版 {there} で打ち直す", file=sys.stderr)
     return subprocess.call([sys.executable, there, *argv], env={**env, HOPPED: "1"})

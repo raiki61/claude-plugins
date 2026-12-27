@@ -31,7 +31,7 @@ import wakestate
 from nodes import deliver, land, provision, tools, tree
 from . import rmtree, scratch
 from .portstubs import unanswered
-from .typed import company, department, given, info, party, tool as tool_of
+from .typed import company, department, given, info, party, refusal, taken, tool as tool_of
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -197,11 +197,11 @@ class CompanyRoot(unittest.TestCase):
         for found, want in (([clone, real], "/x/co"), ([clone, company("co", "/x/co2")], None)):
             with self.subTest(want=want), mock.patch.object(roster, "survey", return_value=roster.Survey(None, (), {}, [], found, "", [])), \
                     mock.patch.object(tree, "read_info", return_value={}):
-                got, why = calls._company_root("co/調べ", mock.Mock(), "/", None)   # 口は survey と read_info を差し替えたので使わない
+                got = calls._company_root("co/調べ", mock.Mock(), "/", None)   # 口は survey と read_info を差し替えたので使わない
                 if want:
-                    self.assertEqual(given(got)[0], want)
+                    self.assertEqual(taken(got)[0], want)
                 else:
-                    self.assertIn("2 つ以上", given(why))
+                    self.assertIn("2 つ以上", refusal(got))
 
 
 class CallStage(FlowStage):

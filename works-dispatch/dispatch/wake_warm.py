@@ -13,6 +13,7 @@ import os
 import typing
 
 from kit import filex
+from kit.outcome import Refused
 import deptattrs
 import gitx
 import placeattrs
@@ -102,12 +103,11 @@ class Wait:
 @dataclasses.dataclass(frozen=True)
 class Terms:
     """この待ちで keepalive を続けるか compact するかを決める値段の側: conf は会社の形の keepalive の設定（every・text・ttl・limit）、plan は借りるか買うかの
-    部品の答え（keepalive_plan。無ければ None）、fixed は plan が無い訳（ログの行に添える）、line は強制の線（トークン。forced_line。分からなければ
+    部品の答えか、聞けなかった訳（keepalive_plan。訳はログの行に添える。聞いていなければ None）、line は強制の線（トークン。forced_line。分からなければ
     None）、unpriced は読みの倍率の分からないモデルの名前（上限で止める待ちの行に足し、health.unpriced が注記に出す）。"""
 
     conf: Keepalive
-    plan: KeepPlan | None = None
-    fixed: str | None = None
+    plan: KeepPlan | Refused | None = None
     line: int | None = None
     unpriced: str | None = None
 
@@ -132,7 +132,9 @@ class Warm:
     def __init__(self, turn: Turn, wait: Wait, terms: Terms, sight: placeattrs.Sight = placeattrs.Sight(), compact_with: CompactWith = compact_now) -> None:
         self.turn, self.got, self.payload, self.sight = turn, turn.got, turn.payload, sight
         self.tasks, self.running = wait.tasks, wait.running
-        self.conf, self.plan, self.fixed, self.line = terms.conf, terms.plan, terms.fixed, terms.line
+        self.conf, self.line = terms.conf, terms.line
+        self.plan = None if isinstance(terms.plan, Refused) else terms.plan
+        self.fixed = terms.plan.why if isinstance(terms.plan, Refused) else None
         self.unpriced: WarmExtra = {"unpriced": terms.unpriced} if terms.unpriced else {}
         self.compact = bool(self.plan) or self.line is not None   # 部品が無くても、強制の線に着いた会話は送る時刻に compact する（compact_judge）
         self.ended = wait.ended and self.line is not None   # ターンの終わりの強制の線の判断（_turn_end）をまだしていない
@@ -265,13 +267,14 @@ class Warm:
         mine = wakestate.compact_state(inbox, place, session)
         kept = mine.kept()
         if forced_only or mine.ending:
-            found = forced_buy(self.payload, self.line)
-            why = None if forced_only else "会話が仕事の終わり際と答えた（skip: end）待ちなので、強制の線のほかは compact しない"
+            found = forced_buy(self.payload, self.line) or (
+                None if forced_only else Refused("会話が仕事の終わり際と答えた（skip: end）待ちなので、強制の線のほかは compact しない"))
         else:
-            found, why = compact_judge(self.payload, self.conf["ttl"], Consult(True, kept.deferred), line=self.line)
-        if not found or found["action"] != "buy":
-            if found or why:
-                self.compact_note = found.get("reason") if found else why
+            found = compact_judge(self.payload, self.conf["ttl"], Consult(True, kept.deferred), line=self.line)
+        if found is None:
+            return None
+        if isinstance(found, Refused) or found["action"] != "buy":
+            self.compact_note = found.why if isinstance(found, Refused) else found.get("reason")
             return None
         if found.get("consult"):
             wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, asked=True))
@@ -434,12 +437,12 @@ def warm_for(turn: Turn, shape: Shape = Shape(), sight: placeattrs.Sight = place
             warm_log(got, attrs, tasks + work, sight.now, status="skipped", detail=why)
         return None
     state = wakestate.warm_state(got["inbox"], got["place"], got["session"], tasks + work)
-    plan, fixed = keepalive_plan(payload, conf, state.spent, sight.now)
-    line = shape.line_of(got, attrs)[0]
+    plan = keepalive_plan(payload, conf, state.spent, sight.now)
+    line = shape.line_of(got, attrs)
     ended = not again and not ours(payload, conf)
     if ended:
         _drop_ending(got)
-    return Warm(turn, Wait(tasks + work, count, ended), Terms(conf, plan, fixed, line, model if rate is None else None), sight)
+    return Warm(turn, Wait(tasks + work, count, ended), Terms(conf, plan, line, model if rate is None else None), sight)
 
 
 def ours(payload: Payload, conf: Keepalive) -> bool:

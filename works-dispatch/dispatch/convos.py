@@ -233,8 +233,8 @@ def _running_elsewhere(acc: config.Account | None, full: str, ports: Ports) -> s
                         f"裏で続けさせない（2 つ目の写しを立てない）。その会話を {chat.EXIT} で閉じてから打ち直す")
 
 
-def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str | None, str | None]:
-    """部署を立てたときの (model, effort)（属性 company.launched）。effort の inherit は、立てたときと同じ解き方で、打った会話の effort
+def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> rolelaunch.Flags:
+    """部署を立てたときの model と effort（属性 company.launched）。effort の inherit は、立てたときと同じ解き方で、打った会話の effort
     〔chat.effort_of〕に解く。値は戻すコマンドを打った会話の物で、立てたときの依頼元の値とは違いうる。分からなければ None（旗を付けない）。"""
     try:
         got = json.loads(attrs.launched or "{}")
@@ -242,7 +242,7 @@ def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str
         got = {}
     launched: Launched = typing.cast("Launched", got if isinstance(got, dict) else {})
     effort = launched.get("effort")
-    return launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort
+    return rolelaunch.Flags(launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort)
 
 
 def _resume_background(back: _Return, pane: str) -> tuple[str | None, str]:

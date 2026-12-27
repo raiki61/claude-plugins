@@ -19,6 +19,7 @@ import typing
 import unicodedata
 
 from kit import filex, timex
+from kit.outcome import Refused
 import deptattrs
 import gitx
 import rentx
@@ -37,14 +38,13 @@ if typing.TYPE_CHECKING:
     from companytypes import Keepalive
     from delivertypes import CompactJudged
     from porttypes import Payload
-    from renttypes import KeepPlan, RentAnswer, RentAsk
+    from renttypes import KeepPlan, RentAnswer, RentAsk, RentHeard
     from taskcore.viewtypes import ConsultReply, LogRow, WatchRow
     from wakestate import Turn
     from waketypes import Verdict, WakeHere, WakeTalk, WarmExtra
 
-    _Size = tuple[int | None, str | None]                                # トークンの数か、分からない訳
-    WindowOf = Callable[[str, deptattrs.Attrs], _Size]                   # 場所の会話の自動の compact の線（roleshape.auto_compact_of）
-    LineOf = Callable[[WakeHere, deptattrs.Attrs], _Size]                # 場所の会話の強制の線（forced_line）
+    WindowOf = Callable[[str, deptattrs.Attrs], int | Refused]           # 場所の会話の自動の compact の線（roleshape.auto_compact_of）
+    LineOf = Callable[[WakeHere, deptattrs.Attrs], int | None]           # 場所の会話の強制の線（forced_line）
     TtlOf = Callable[[str, deptattrs.Attrs], int | None]                 # 場所の会話のキャッシュの寿命（roleshape.cache_ttl_of）
 
 
@@ -106,10 +106,10 @@ def decision_key(payload: Payload) -> dict[str, str]:
     return {"key": f"{sid}/{os.urandom(4).hex()}"} if isinstance(sid, str) and sid and len(sid) <= 180 else {}
 
 
-def forced_line(got: WakeHere, attrs: deptattrs.Attrs, window_of: WindowOf = roleshape.auto_compact_of) -> _Size:
-    """その場所の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）。(トークン, None) か、無ければ (None, 訳)。"""
-    window, why = window_of(got["cwd"], attrs)
-    return (rolelaunch.forced_line(window), None) if window else (None, why)
+def forced_line(got: WakeHere, attrs: deptattrs.Attrs, window_of: WindowOf = roleshape.auto_compact_of) -> int | None:
+    """その場所の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）のトークン。線が分からなければ None。"""
+    window = window_of(got["cwd"], attrs)
+    return None if isinstance(window, Refused) else rolelaunch.forced_line(window)
 
 
 def forced_buy(payload: Payload, line: int | None) -> RentAnswer | None:
@@ -132,9 +132,9 @@ class Consult:
     answer: ConsultReply | None = None
 
 
-def compact_judge(payload: Payload, ttl: int | None, consult: Consult, line: int | None = None) -> tuple[RentAnswer | None, str | None]:
+def compact_judge(payload: Payload, ttl: int | None, consult: Consult, line: int | None = None) -> RentHeard:
     """compact を打つかを部品に聞く（rent-or-buy compact。文脈の大きさ・モデル・前の compact からの余分な読みの累計は部品が会話の記録から
-    読む）。(部品の答え, None) か、聞けなければ (None, 訳)。consult は会話への焦点の問いの進み具合（Consult。answer が在れば 2 回目の判断）。
+    読む）。聞けなければ訳。consult は会話への焦点の問いの進み具合（Consult。answer が在れば 2 回目の判断）。
     line は強制の線（forced_line。無ければ None）で、会話の文脈がそこに着いていれば forced を真にして渡す（部品は聞かずに buy と答える。
     設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 2.3）。部品が答えない・buy でない（forced を知らない古い版）ときも、着いて
     いれば buy（reason は forced）を返す（部品が無い会社でも、自動の compact の線を上げた後に会話が伸び続けない）。
@@ -147,16 +147,16 @@ def compact_judge(payload: Payload, ttl: int | None, consult: Consult, line: int
             "forced": forced is not None, **decision_key(payload), **({} if consult.answer is None else {"answer": consult.answer})}
         cost = ({"consult_output_tokens": CONSULT_OUTPUT_TOKENS, "consult_miss": CONSULT_MISS}
                 if consult.ask and consult.answer is None else {})
-        found, why = RENT("compact", {**facts, **cost}, chat_talk.transcript(payload))
-        if found is None and cost and "consult_" in (why or ""):   # 古い部品は知らない鍵の名を添えて断る（unknown keys）
-            found, why = RENT("compact", facts, chat_talk.transcript(payload))
+        found = RENT("compact", {**facts, **cost}, chat_talk.transcript(payload))
+        if isinstance(found, Refused) and cost and "consult_" in found.why:   # 古い部品は知らない鍵の名を添えて断る（unknown keys）
+            found = RENT("compact", facts, chat_talk.transcript(payload))
     else:
-        found, why = None, "キャッシュの寿命が分からない"
-    if forced and (found is None or found.get("action") != "buy"):
-        heard = f"部品に聞けない: {why}" if found is None else f"部品の答えは {found.get('action')!r}"
+        found = Refused("キャッシュの寿命が分からない")
+    if forced and (isinstance(found, Refused) or found.get("action") != "buy"):
+        heard = f"部品に聞けない: {found.why}" if isinstance(found, Refused) else f"部品の答えは {found.get('action')!r}"
         said: RentAnswer = {**forced, "why": f"{forced['why']}（{heard}）"}
-        return said, None
-    return found, why
+        return said
+    return found
 
 
 def reply_answer(reply: str | None) -> ConsultReply:
@@ -216,9 +216,9 @@ def consult_answer(turn: Turn, attrs: deptattrs.Attrs, ttl_of: TtlOf = roleshape
         return attrs
     reply = got_reply[0]
     answer = reply_answer(reply)
-    found, why = compact_judge(payload, ttl_of(got["cwd"], attrs), Consult(True, kept.deferred, answer), line_of(got, attrs)[0])
+    found = compact_judge(payload, ttl_of(got["cwd"], attrs), Consult(True, kept.deferred, answer), line_of(got, attrs))
     row: WarmExtra = {"status": "answered", "answer": answer, "reply": reply_kind(answer)}
-    if found and found["action"] == "buy":
+    if not isinstance(found, Refused) and found["action"] == "buy":
         prep = found.get("prep") if isinstance(found.get("prep"), dict) else answer.get("prep")   # 強制の buy は prep を返さない
         focus = (prep or {}).get("focus")
         marks = {wakenames.COMPACT: session, wakenames.COMPACT_FOCUS: " ".join(str(focus).split()) if focus else None}
@@ -228,8 +228,8 @@ def consult_answer(turn: Turn, attrs: deptattrs.Attrs, ttl_of: TtlOf = roleshape
         warm_log(got, attrs, [], **row)
         return attrs.over(marks)
     wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, ending=True) if ending(answer)
-                           else dataclasses.replace(kept, deferred=kept.deferred + (1 if found else 0)))
-    row["compact"] = found.get("reason") if found else why
+                           else dataclasses.replace(kept, deferred=kept.deferred + (0 if isinstance(found, Refused) else 1)))
+    row["compact"] = found.why if isinstance(found, Refused) else found.get("reason")
     warm_log(got, attrs, [], **row)
     return attrs
 
@@ -244,17 +244,17 @@ def mark_judge(cwd: str, attrs: deptattrs.Attrs, transcript: str | None, ttl_of:
         return {"worth": None, "context": None, "reason": None, "spent": None, "compact_cost": None,
                 "why": "会話の記録が見つからない" if not transcript else "会話の記録から文脈の大きさを読めない"}
     payload = chat_talk.payload_of(attrs.session, transcript)
-    found, heard = compact_judge(payload, ttl_of(cwd, attrs), Consult(False), line=line_of({"cwd": cwd}, attrs)[0])
+    found = compact_judge(payload, ttl_of(cwd, attrs), Consult(False), line=line_of({"cwd": cwd}, attrs))
     row: CompactJudged = {"worth": None, "context": size, "reason": None, "spent": None, "compact_cost": None, "why": None}
-    if found:
+    if not isinstance(found, Refused):
         row["reason"], row["spent"], row["compact_cost"] = found.get("reason"), found.get("spent"), found.get("compact_cost")
         if found["action"] == "buy":
             return {**row, "worth": True, "why": found.get("why")}
         return {**row, "worth": False, "why": f"借りるか買うかの部品が、まだ compact の費用の元が取れないと答えた（{found.get('why')}）"}
     if size < wakenames.COMPACT_FLOOR:
         return {**row, "worth": False, "reason": "floor",
-                "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークンより小さく、compact の費用の元が取れない（{heard}）"}
-    return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークン以上（{heard}）"}
+                "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークンより小さく、compact の費用の元が取れない（{found.why}）"}
+    return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークン以上（{found.why}）"}
 
 
 def _resumed(focus: str | None, judged: bool) -> str:
@@ -327,19 +327,19 @@ def warm_log(got: WakeTalk, attrs: deptattrs.Attrs, tasks: list[str], now: Calla
         filex.warn(f"注記: keepalive の行を書けない（{e}）")   # 書けなくても送る・止める（控えの本数で上限は効く）
 
 
-def keepalive_plan(payload: Payload, conf: Keepalive, spent: float, now: Callable[[], float] = time.time) -> tuple[KeepPlan | None, str | None]:
+def keepalive_plan(payload: Payload, conf: Keepalive, spent: float, now: Callable[[], float] = time.time) -> KeepPlan | Refused:
     """この待ちで keepalive を送るか（action が rent なら送る、buy なら止める）と送る時刻（due。秒）を、借りるか買うかの部品に聞く
     （rent-or-buy keepalive。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。spent はこの待ちで送った分の費用の累計（ドル。
-    wakestate.warm_state）。({action, due, rent, reason, why}, None) か、聞けなければ (None, 訳)（Warm は conf の every と limit で動く）。
+    wakestate.warm_state）。聞けなければ訳（Warm は conf の every と limit で動く）。
     due は部品の next_at（会話の記録の最後の要求の始まり + 寿命 − 部品の余裕 margin_s）。rent か next_at が読めない答えは、聞けなかったのと同じに扱う。"""
-    got, why = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": timex.utc(now()),
+    got = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": timex.utc(now()),
                                   **decision_key(payload)}, chat_talk.transcript(payload))
-    if got is None:
-        return None, why
+    if isinstance(got, Refused):
+        return got
     rent = got.get("rent")
     if isinstance(rent, bool) or not isinstance(rent, (int, float)) or not rent >= 0:
-        return None, f"借りるか買うかの部品の答えの rent が 0 以上の数でない（{rent!r}）"   # 費用が数えられないと止め時が来ない
+        return Refused(f"借りるか買うかの部品の答えの rent が 0 以上の数でない（{rent!r}）")   # 費用が数えられないと止め時が来ない
     due = timex.epoch(got.get("next_at"))
     if due is None:
-        return None, f"借りるか買うかの部品の答えの next_at を読めない（{got.get('next_at')!r}）"
-    return {"action": got["action"], "due": due, "rent": rent, "reason": got.get("reason"), "why": got.get("why")}, None
+        return Refused(f"借りるか買うかの部品の答えの next_at を読めない（{got.get('next_at')!r}）")
+    return {"action": got["action"], "due": due, "rent": rent, "reason": got.get("reason"), "why": got.get("why")}

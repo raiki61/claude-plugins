@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 import typing
 
+from kit.outcome import Refused
 import goals as GS
 from nodes import deliver
 from taskcore import ledger
@@ -53,8 +54,8 @@ def _active_area(areas: Mapping[str, Area], key: str | None, hint: str = "") -> 
     return aid
 
 
-def _fields(a: argparse.Namespace) -> tuple[LogRow | None, str | None]:
-    """--title・--text・--order・--area-status から、行に書くフィールド。誤りなら (None, 文)。"""
+def _fields(a: argparse.Namespace) -> LogRow | Refused:
+    """--title・--text・--order・--area-status から、行に書くフィールド。誤りなら、その文。"""
     row: LogRow = {}
     stop = GS.title_and_text(a, row)
     if stop:
@@ -62,13 +63,13 @@ def _fields(a: argparse.Namespace) -> tuple[LogRow | None, str | None]:
     if a.order is not None:
         gone, text = GS._clearable(a.order)
         if not gone and not re.fullmatch(r"-?\d+", text):
-            return None, f"止めた: --order {a.order} は整数（小さいほど上。消すなら -）"
+            return Refused(f"止めた: --order {a.order} は整数（小さいほど上。消すなら -）")
         row["order"] = None if gone else int(text)
     if getattr(a, "area_status", None) is not None:
         if a.area_status not in A.STATUSES:
-            return None, f"止めた: --area-status は {'・'.join(A.STATUSES)} のどれか"
+            return Refused(f"止めた: --area-status は {'・'.join(A.STATUSES)} のどれか")
         row["status"] = a.area_status
-    return row, None
+    return row
 
 
 def add(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
@@ -86,9 +87,9 @@ def add(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     if same:
         print(f"止めた: 同じ題の領域 {same[0]} がもうログに在る（--areas で見る）")
         return 2
-    fields, err = _fields(a)
-    if fields is None:
-        print(err)
+    fields = _fields(a)
+    if isinstance(fields, Refused):
+        print(fields.why)
         return 2
     origin = GS.origin_of(ports, cwd)
     aid = A.new_id(areas)
@@ -111,9 +112,9 @@ def change(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     aid = _area(areas, a.area_set)
     if aid is None:
         return 2
-    fields, err = _fields(a)
-    if fields is None:
-        print(err)
+    fields = _fields(a)
+    if isinstance(fields, Refused):
+        print(fields.why)
         return 2
     if not fields:
         print("止めた: 直すフィールドが無い（--title・--text・--order・--area-status）")
@@ -142,9 +143,9 @@ def link(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         return 2
     here, inboxes, rows = got
     areas = A.project(rows)
-    ask_id, err = GS._ask_id(ledger.build(rows)["tasks"], a.area_link)
-    if ask_id is None:
-        print(err)
+    ask_id = GS._ask_id(ledger.build(rows)["tasks"], a.area_link)
+    if isinstance(ask_id, Refused):
+        print(ask_id.why)
         return 2
     now = A.links(rows, areas).get(ask_id)
     gone, _ = GS._clearable(a.area)

@@ -19,7 +19,7 @@ import wakenames
 import wakequeue
 from nodes import tools, wake
 from . import scratch
-from .typed import given, role, tool as tool_of
+from .typed import refusal, role, tool as tool_of
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -127,9 +127,8 @@ class Schema(unittest.TestCase):
 
     def test_a_tool_with_unchecked_words_is_not_run(self) -> None:
         schema = typing.cast("ToolSchema", {"type": "object", "properties": {"a": {"type": "string", "enum": ["x"]}}})   # 検査の読まない語 enum をわざと入れる
-        found, why = tools.find({"担当": role("担当", tools=[tool_of("t", schema=schema)])}, "担当", "t")
-        self.assertIsNone(found)
-        self.assertIn("enum", given(why))
+        found = tools.find({"担当": role("担当", tools=[tool_of("t", schema=schema)])}, "担当", "t")
+        self.assertIn("enum", refusal(found))
 
 
 class Terms(unittest.TestCase):

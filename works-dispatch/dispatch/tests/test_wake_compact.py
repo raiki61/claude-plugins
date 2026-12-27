@@ -9,6 +9,7 @@ import typing
 import unittest
 from unittest import mock
 
+from kit.outcome import Refused
 from deptattrs import Attrs
 import inboxio
 import renttalk
@@ -27,7 +28,7 @@ from nodes import deliver, keys, provision
 from . import scratch
 from .wake_cases import write_line, ME, Window, HookBase
 from .portstubs import swap
-from .typed import answered, given, noted
+from .typed import answered, given, noted, taken
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import ConsultReply
@@ -225,7 +226,7 @@ class HookCompact(HookBase):
             # 費用の判断で打った compact の印（renttalk.JUDGED_MARK。費用の読みが記録から見分ける）と、会話が答えた焦点を添える
             self.assertIn(renttalk.JUDGED_MARK, given(text))
             self.assertIn("直しの残りと試験の結果", given(text))
-        with self.rent_or_buy((go, None)):
+        with self.rent_or_buy(go):
             self.assertEqual(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                                        keys.Hands(w, lambda: ME, pause=compacted, looks=1)), ("end", None))
         self.assertEqual(self.asked_part[0][1]["answer"], {"go": True, "prep": {"focus": "直しの残りと試験の結果"}})
@@ -241,7 +242,7 @@ class HookCompact(HookBase):
         write_line(log, {"type": "user", "message": {"content": wake_compact.CONSULT_TEXT}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "skip: 試験の途中"}]}})
         deferred: RentAnswer = {"action": "rent", "consult": False, "reason": "consult_deferred", "why": "w"}
-        with self.rent_or_buy((deferred, None)):
+        with self.rent_or_buy(deferred):
             self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                                         keys.Hands(Window(self.place), lambda: ME)))
         self.assertEqual(self.asked_part[0][1]["answer"], {"go": False, "why": "試験の途中"})
@@ -257,7 +258,7 @@ class HookCompact(HookBase):
         self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=1, ending=False, judged=False, forced=False))
 
     # 延ばした回数が上限に着くと部品は聞かずに buy を返す。焦点なしで打つ
-    PAST_LIMIT: tuple[RentAnswer, None] = ({"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}, None)
+    PAST_LIMIT: RentAnswer = {"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}
 
     def compact_state(self) -> wakestate.CompactNote:
         """会話 s1 の compact の判断の控え。"""
@@ -307,16 +308,16 @@ class HookCompact(HookBase):
 
     # --compact の印は、打った時に部品の action で決める（計画の 4.2。問いの費用は入れない）。部品が答えなければ文脈の下限
     # （COMPACT_FLOOR）か強制の線で決め、記録を読めなければ決めない（worth は None。呼ぶ側は印を書く）
-    NO_PART = (None, "部品が入っていない")
+    NO_PART = Refused("部品が入っていない")
 
-    def mark_judged(self, transcript: str | None, line: tuple[int | None, str | None] = (None, "線が分からない")) -> CompactJudged:
+    def mark_judged(self, transcript: str | None, line: int | None = None) -> CompactJudged:
         """会話の記録が transcript のとき、印のコマンドの費用の判断が返す物。line は強制の線（か、分からない訳）。"""
         return wake_compact.mark_judge(self.place, Attrs.of({"role": "作業", "name": "調べ", "session": "s1"}), transcript, lambda cwd, attrs: 300,
                                        lambda got, attrs: line)
 
     def test_the_mark_command_asks_the_part_whether_compact_pays_when_it_is_typed(self) -> None:
         not_yet: RentAnswer = {"action": "rent", "reason": "within_buy_cost", "why": "not yet", "spent": 0.1, "compact_cost": 0.5}
-        with self.rent_or_buy((not_yet, None)):
+        with self.rent_or_buy(not_yet):
             judged = self.mark_judged(self.transcript(wakenames.COMPACT_FLOOR * 2))
         self.assertEqual((judged["worth"], judged["reason"], judged["spent"], judged["compact_cost"], judged["context"]),
                          (False, "within_buy_cost", 0.1, 0.5, wakenames.COMPACT_FLOOR * 2))
@@ -332,7 +333,7 @@ class HookCompact(HookBase):
             small = self.mark_judged(self.transcript(1000))
             self.assertEqual((small["worth"], small["reason"]), (False, "floor"))
             # 下限より小さくても、強制の線に着いていれば元が取れると見る
-            self.assertTrue(self.mark_judged(self.transcript(1000), line=(1000, None))["worth"])
+            self.assertTrue(self.mark_judged(self.transcript(1000), line=1000)["worth"])
 
     def test_the_mark_command_leaves_it_undecided_without_a_readable_transcript(self) -> None:
         with self.rent_or_buy():
@@ -379,19 +380,19 @@ class HookCompact(HookBase):
     def test_the_forced_line_overrides_a_part_that_does_not_answer_buy(self) -> None:
         # forced を知らない古い版の部品が rent と答えても、線に着いていれば buy にする（線は自動の compact を上げた後の歯止め）
         payload: Payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(150000)}
-        rent: tuple[RentAnswer, None] = ({"action": "rent", "reason": "within_buy_cost", "why": "old"}, None)
+        rent: RentAnswer = {"action": "rent", "reason": "within_buy_cost", "why": "old"}
         with self.rent_or_buy(rent, rent, rent):
-            found, _ = wake_compact.compact_judge(payload, 300, wake_compact.Consult(True), line=150000)
-            self.assertEqual((given(found)["action"], given(found)["reason"], given(found)["consult"]), ("buy", "forced", False))
-            self.assertIn("部品の答えは 'rent'", given(found)["why"])
+            found = taken(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True), line=150000))
+            self.assertEqual((found["action"], found["reason"], found["consult"]), ("buy", "forced", False))
+            self.assertIn("部品の答えは 'rent'", found["why"])
             self.assertEqual(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True), line=150001), rent)
             self.assertEqual(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True)), rent)   # 線が無ければ文脈を見ない
         self.assertEqual([facts["forced"] for _, facts in self.asked_part], [True, False, False])
         # 寿命が分からず部品に聞けなくても、線に着いていれば打つ。文脈を読めなければ着いたとは見ない
-        self.assertEqual(given(wake_compact.compact_judge(payload, None, wake_compact.Consult(True), line=150000)[0])["reason"], "forced")
+        self.assertEqual(taken(wake_compact.compact_judge(payload, None, wake_compact.Consult(True), line=150000))["reason"], "forced")
         self.assertEqual(wake_compact.compact_judge({**payload, "transcript_path": "/none/t.jsonl"}, None, wake_compact.Consult(True),
                                                     line=1),
-                         (None, "キャッシュの寿命が分からない"))
+                         Refused("キャッシュの寿命が分からない"))
 
     def test_a_forced_buy_after_the_question_keeps_the_focus_the_talk_gave(self) -> None:
         # 焦点を問うた後に線に着くと、部品は prep の無い buy（forced）を返す。会話が返した焦点で打つ
@@ -404,7 +405,7 @@ class HookCompact(HookBase):
         w = Window(self.place)
         with self.rent_or_buy(answered(action="buy", consult=False, reason="forced", prep=None, why="w")):
             wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
-                                      keys.Hands(w, lambda: ME, pause=lambda: None, looks=1), line_of=lambda got, attrs: (150000, None))
+                                      keys.Hands(w, lambda: ME, pause=lambda: None, looks=1), line_of=lambda got, attrs: 150000)
         self.assertTrue(self.asked_part[0][1]["forced"])
         self.assertEqual(w.writes[0], "/compact 直しの残り")
 
@@ -482,7 +483,7 @@ class HookCompact(HookBase):
         tried: list[int] = []
         warm.ended, warm.line = True, 150000
         warm.compact_with = lambda turn, attrs, still: noted(tried, 1, "窓の入力フィールドに打ちかけの字が在る")
-        forced: tuple[RentAnswer, None] = ({"action": "buy", "consult": False, "reason": "forced", "why": "w"}, None)
+        forced: RentAnswer = {"action": "buy", "consult": False, "reason": "forced", "why": "w"}
         with self.rent_or_buy(forced, forced):
             self.assertEqual(warm(), "（keepalive）")
         self.assertEqual(len(tried), 1)
@@ -552,9 +553,9 @@ class HookCompact(HookBase):
             return self.g.worktree_attrs(self.place)
 
         def turn_end() -> None:
-            with swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: (None, "部品が入っていない")):
+            with swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: Refused("部品が入っていない")):
                 self.assertIsNotNone(wake_warm.warm_for(wakestate.Turn(self.plan(), stop),
-                                                        wake_warm.Shape(conf_of=lambda cwd, attrs, read: conf, line_of=lambda got, attrs: (None, "線が分からない")),
+                                                        wake_warm.Shape(conf_of=lambda cwd, attrs, read: conf, line_of=lambda got, attrs: None),
                                                         placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs_of(cwd)))))
         write_line(log, {"type": "user", "message": {"content": "Stop hook blocking error: （keepalive）"}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "waiting"}]}})
@@ -589,11 +590,11 @@ class HookCompact(HookBase):
     def test_the_first_judgment_asks_again_without_the_question_cost_if_an_old_part_refuses_it(self) -> None:
         payload: Payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(150000)}
         buy: RentAnswer = {"action": "buy", "consult": True, "reason": "reached_buy_cost", "why": "w"}
-        with self.rent_or_buy((None, "unknown key consult_output_tokens"), (buy, None)):
-            self.assertEqual(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True)), (buy, None))
+        with self.rent_or_buy(Refused("unknown key consult_output_tokens"), buy):
+            self.assertEqual(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True)), buy)
         self.assertEqual(["consult_output_tokens" in facts for _, facts in self.asked_part], [True, False])
         # 2 回目の判断（問いへの答え）と問わない判断には足さない
-        with self.rent_or_buy((buy, None), (buy, None)):
+        with self.rent_or_buy(buy, buy):
             wake_compact.compact_judge(payload, 300, wake_compact.Consult(True, answer={"go": False, "why": "x"}))
             wake_compact.compact_judge(payload, 300, wake_compact.Consult(False))
         self.assertEqual(["consult_output_tokens" in facts for _, facts in self.asked_part], [False, False])

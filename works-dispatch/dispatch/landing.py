@@ -198,7 +198,7 @@ def _land_rules(request: Request, ports: Ports, dept: landplace.Dept) -> int | R
         print("止めた（取り込みの決まりが読めない）:\n" + "\n".join(f"- {p}" for p in rules["problems"]))
         return 2
     # gh のアカウントは --task と同じ決め方（dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user）
-    repo = dept.repo._replace(gh_user=role.gh_user(dept.repo.gh_user, roleload.load(info.get("path"), info.get("text")))[0])
+    repo = dept.repo._replace(gh_user=role.gh_user(dept.repo.gh_user, roleload.load(info.get("path"), info.get("text"))))
     print(f"部署 {dept.name}（ブランチ {dept.branch or '-'}）: 取り込み方 {rules['mode']}、ゲート {rules['gate'] or '-'}")
     if rules["mode"] == "none":
         print("取り込みの決まりが none なので、何もしない（会社の形の [land] で決める）")
@@ -279,9 +279,10 @@ def _carry_out(run: Run, plan: Plan) -> int:
         return 1
     landplace.notices(ports.git, dept, run.shape, plan.onto, head)
     if plan.batch > 1:
-        code, head = landbatch.bundle(run, head, plan.onto)
-        if code is not None:
-            return code
+        ended = landbatch.bundle(run, head, plan.onto)
+        if isinstance(ended, int):
+            return ended
+        head = ended.head
     return _gate_and_publish(run, head)
 
 

@@ -185,7 +185,7 @@ def _sync_company_roles(c: Company, settings: str, ports: Ports, dry_run: bool, 
     info = tree.read_info(c["root"], settings, ports.git)
     shape = roleload.load(info["path"], info["text"])
     listed = next((r.gh_user for r in repos if r.source and filex.same(r.source, c["root"])), None)
-    gh_user = role.gh_user(listed, shape)[0]   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
+    gh_user = role.gh_user(listed, shape)   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
     office = next((_Office(d["attrs"], ports.git.worktree_attrs(d["path"])) for d in c["departments"] if d["head_office"]), None)
     for d in c["departments"]:
         changes, why = _dept_role_changes(d, shape, gh_user, office, ports)

@@ -42,7 +42,30 @@ if typing.TYPE_CHECKING:
 ATTR = "claim"            # 部署の属性 company.claim（JSON {"ask", "claimant", "fence", "until"}）
 TTL = claim_rules.TTL_MAX  # 部署が取る期限の長さ（秒）
 PREFIX = "dept-"          # 部署の取り手の名前の頭（取り手の名前の全体は local/dept-<ブランチ>-<8 字>）
-TAKEN, HELD, SKIP = "taken", "held", "skip"
+
+
+@dataclasses.dataclass(frozen=True)
+class Taken:
+    """取った。stamp は部署の属性 company.claim に書く値。"""
+
+    stamp: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Held:
+    """ほかの部署が生きた lease を持つので、渡さない。why は人に見せる訳。"""
+
+    why: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Skipped:
+    """取りの仕組みが使えないか取る相手でないので、取らずに今までどおり渡す。why は訳。"""
+
+    why: str
+
+
+Claimed = Taken | Held | Skipped
 
 
 def claimant_of(source: str | None, branch: str | None) -> str | None:
@@ -92,26 +115,26 @@ def held_text(ask_id: str, lease: Lease | None) -> str:
     return text + "）"
 
 
-def take(ask_id: str | None, source: str | None, branch: str | None, book: Book) -> tuple[str, str | None, str | None]:
+def take(ask_id: str | None, source: str | None, branch: str | None, book: Book) -> Claimed:
     """タスク ask_id を、clone source のブランチ branch の部署が、台帳 book（Book）で取る。
-    返すのは (答え TAKEN・HELD・SKIP, 属性 company.claim に書く値〔TAKEN のときだけ〕, 訳の文〔HELD と SKIP のとき〕)。
-    取り手が決まらない・タスクがログに無い（404）・閉じている・割り当てがほかの者（403）・錠やログを読めないときは SKIP（取らずに
+    返すのは Taken・Held・Skipped のどれか。
+    取り手が決まらない・タスクがログに無い（404）・閉じている・割り当てがほかの者（403）・錠やログを読めないときは Skipped（取らずに
     今までどおり渡す。取りの仕組みの外れで渡すのを止めない）。"""
     name = claimant_of(source, branch)
     if not (ask_id and name):
-        return SKIP, None, "部署のブランチが分からないので、タスクを取らない"
+        return Skipped("部署のブランチが分からないので、タスクを取らない")
     try:
         code, got = book.core().claim("acquire", ask_id, _me(name), TTL)
     except Exception as e:   # noqa: BLE001（取りの仕組みの外れ〔錠・ログの読み・形の外れた行〕で、タスクを渡すのを止めない）
-        return SKIP, None, f"タスク番号 {ask_id} を取れなかった（{e}）。取らずに渡す"
+        return Skipped(f"タスク番号 {ask_id} を取れなかった（{e}）。取らずに渡す")
     lease = got.get("lease")
     if code == 200 and lease:
-        return TAKEN, _stamp(ask_id, lease), None
+        return Taken(_stamp(ask_id, lease))
     if code == 409 and got.get("reason") == "held":
-        return HELD, None, held_text(ask_id, lease)
+        return Held(held_text(ask_id, lease))
     why = {404: "ログにまだ無い", 403: "割り当て（assignee）がほかの取り手"}.get(code) or (
         f"閉じている（{got.get('state')}）" if got.get("reason") == "closed" else f"{code} {got.get('reason')}")
-    return SKIP, None, f"タスク番号 {ask_id} は{why}ので、取らずに渡す"
+    return Skipped(f"タスク番号 {ask_id} は{why}ので、取らずに渡す")
 
 
 def release(stamp: str, book: Book) -> str | None:

@@ -3,33 +3,34 @@
 # 一時の場所に作る。何をいつ読むかは docs/internals.md の「起動で読む物」。
 # 数は 2026-12-28 に、要ると分かった後に読む形にしたときの実物の数。それまでは、どちらの場所でも、発言の前が 56 本・ターンの終わりが 83 本・
 # 待ち受けが 86 本・dispatch.py が 198 本を読んでいた（タスク a54539）。
+# 2026-12-28 に、値か訳かを返す型だけの部品 kit/outcome.py（標準の dataclasses だけを読む）を足し、それを読む口を 1 本ずつ上げた（タスク a77eab）。
 
 [[entry]]
 name = "発言の前（部署でない）"
 run = ["dispatch/role_hook.py", "--prompt"]
 stdin = '{"cwd": "/", "session_id": "s1", "hook_event_name": "UserPromptSubmit"}'
-modules = 21
+modules = 22
 
 [[entry]]
 name = "発言の前（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "UserPromptSubmit", "--prompt"]
-modules = 44
+modules = 45
 
 [[entry]]
 name = "会話の始まり（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "SessionStart"]
-modules = 44
+modules = 45
 
 [[entry]]
 name = "ターンの終わりの差し戻し（部署でない）"
 run = ["dispatch/orders.py", "stop"]
 stdin = '{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}'
-modules = 17
+modules = 18
 
 [[entry]]
 name = "ターンの終わりの差し戻し（部署）"
 run = ["dispatch/tests/dept_scene.py", "orders.py", "Stop", "stop"]
-modules = 37
+modules = 38
 
 [[entry]]
 name = "待ち受け（部署でない）"
@@ -46,7 +47,7 @@ modules = 17
 [[entry]]
 name = "待ち受けの待つ段（部署）"
 run = ["-c", "import sys; sys.path.insert(0, 'dispatch'); import wake_wait"]
-modules = 75
+modules = 76
 
 [[entry]]
 name = "ターンの終わりのプラグインの読み直し（部署でない）"
@@ -57,7 +58,7 @@ modules = 16
 [[entry]]
 name = "ターンの終わりのプラグインの読み直し（部署）"
 run = ["dispatch/tests/dept_scene.py", "refresh_hook.py", "Stop"]
-modules = 24
+modules = 25
 
 [[entry]]
 name = "ターンの終わりの会社の形の見直し（会社でない）"
@@ -75,4 +76,4 @@ modules = 14
 [[entry]]
 name = "dispatch.py の引数を読むまで"
 run = ["dispatch/dispatch.py", "--help"]
-modules = 47
+modules = 48

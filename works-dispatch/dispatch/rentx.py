@@ -17,6 +17,7 @@ import subprocess
 import sys
 import typing
 
+from kit.outcome import Refused
 import installed
 from ports import chat
 
@@ -59,72 +60,72 @@ class Launch:
     env: Mapping[str, str] | None = None
 
 
-def _start(args: list[str], stdin: str, launch: Launch) -> subprocess.CompletedProcess[str] | str:
+def _start(args: list[str], stdin: str, launch: Launch) -> subprocess.CompletedProcess[str] | Refused:
     """部品を args で、launch（Launch）の仕方で起動した結末。起動できなければ、訳の文。"""
     entry = locate(launch.here)
     if entry is None:
-        return f"借りるか買うかの部品（{NAME}）が入っていない"
+        return Refused(f"借りるか買うかの部品（{NAME}）が入っていない")
     try:
         p: subprocess.CompletedProcess[str] = launch.runner(
             [sys.executable, entry] + args, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace",
             env=dict(os.environ if launch.env is None else launch.env))
     except (OSError, subprocess.SubprocessError, ValueError) as e:
-        return f"{NAME} を起動できない（{type(e).__name__}: {e}）"
+        return Refused(f"{NAME} を起動できない（{type(e).__name__}: {e}）")
     return p
 
 
-def _not_json(p: subprocess.CompletedProcess[str]) -> str:
-    return f"{NAME} の出力が JSON でない（終了コード {p.returncode}）: {(p.stdout or p.stderr or '').strip()[:200]}"
+def _not_json(p: subprocess.CompletedProcess[str]) -> Refused:
+    return Refused(f"{NAME} の出力が JSON でない（終了コード {p.returncode}）: {(p.stdout or p.stderr or '').strip()[:200]}")
 
 
-def _run(args: list[str], stdin: str, launch: Launch) -> dict[str, typing.Any] | str:
+def _run(args: list[str], stdin: str, launch: Launch) -> dict[str, typing.Any] | Refused:
     """部品を起動して（_start）、出力を JSON の表に読んだ物。読めないか、部品が誤りを答えれば、訳の文。"""
     p = _start(args, stdin, launch)
-    if isinstance(p, str):
+    if isinstance(p, Refused):
         return p
     try:
         got = json.loads(p.stdout)
     except (TypeError, ValueError):
         return _not_json(p)
     if not isinstance(got, dict):
-        return f"{NAME} の出力が表でない（終了コード {p.returncode}）"
+        return Refused(f"{NAME} の出力が表でない（終了コード {p.returncode}）")
     if p.returncode != 0 or got.get("error"):
-        return f"{NAME} が答えなかった（終了コード {p.returncode}、{got.get('error')}: {str(got.get('why') or '')[:200]}）"
+        return Refused(f"{NAME} が答えなかった（終了コード {p.returncode}、{got.get('error')}: {str(got.get('why') or '')[:200]}）")
     return got
 
 
 def ask(scene: str, facts: Mapping[str, object], transcript: str | None = None, launch: Launch = Launch()) -> RentHeard:
-    """部品の場面（keepalive か compact）に facts を渡した答え。(答えの dict, None) か、答えられなければ (None, 訳)。
+    """部品の場面（keepalive か compact）に facts を渡した答え。答えられなければ訳。
     transcript は会話の記録のファイル（部品がモデル・文脈の量・最後の要求の時刻などを読む）。"""
     got = _run([scene] + (["--transcript", transcript] if transcript else []), json.dumps(facts, ensure_ascii=False), launch)
-    if isinstance(got, str):
-        return None, got
+    if isinstance(got, Refused):
+        return got
     if got.get("action") not in ("rent", "buy"):
-        return None, f"{NAME} の答えの action が rent・buy のどちらでもない（{got.get('action')!r}）"
-    return typing.cast("RentAnswer", got), None
+        return Refused(f"{NAME} の答えの action が rent・buy のどちらでもない（{got.get('action')!r}）")
+    return typing.cast("RentAnswer", got)
 
 
-def prices(model: str, launch: Launch = Launch()) -> tuple[PriceAnswer | None, str | None]:
-    """モデルの単価（部品の prices の答え。rates に input・write_5m・write_1h・read・output の 1 トークンの額）。(答え, None) か (None, 訳)。"""
+def prices(model: str, launch: Launch = Launch()) -> PriceAnswer | Refused:
+    """モデルの単価（部品の prices の答え。rates に input・write_5m・write_1h・read・output の 1 トークンの額）。答えられなければ訳。"""
     got = _run(["prices", model], "", launch)
-    return (None, got) if isinstance(got, str) else (typing.cast("PriceAnswer", got), None)
+    return got if isinstance(got, Refused) else typing.cast("PriceAnswer", got)
 
 
-def records(since: str | None = None, until: str | None = None, launch: Launch = Launch()) -> tuple[list[RentRecord] | None, str | None]:
-    """部品の判断の記録の行（since ≤ ts < until。時刻は ISO 8601 の日時の字で、部品が日時として比べる）。(行の並び, None) か (None, 訳)。"""
+def records(since: str | None = None, until: str | None = None, launch: Launch = Launch()) -> list[RentRecord] | Refused:
+    """部品の判断の記録の行（since ≤ ts < until。時刻は ISO 8601 の日時の字で、部品が日時として比べる）。読めなければ訳。"""
     args = ["records"] + (["--since", since] if since else []) + (["--until", until] if until else [])
     p = _start(args, "", launch)
-    if isinstance(p, str):
-        return None, p
+    if isinstance(p, Refused):
+        return p
     try:
         rows: list[RentRecord] = [json.loads(x) for x in (p.stdout or "").splitlines() if x.strip()]
     except ValueError:
-        return None, _not_json(p)
-    return (rows, None) if p.returncode == 0 else (None, f"{NAME} が答えなかった（終了コード {p.returncode}）")
+        return _not_json(p)
+    return rows if p.returncode == 0 else Refused(f"{NAME} が答えなかった（終了コード {p.returncode}）")
 
 
-def outcome(items: Iterable[OutcomeRow], launch: Launch = Launch()) -> tuple[OutcomeCount | None, str | None]:
+def outcome(items: Iterable[OutcomeRow], launch: Launch = Launch()) -> OutcomeCount | Refused:
     """判断の鍵に結果の行を足す（items は key・paid・alternative・detail の表の並び。結果の在る鍵は部品が飛ばす）。
-    ({"recorded", "duplicates"}, None) か (None, 訳)。"""
+    足した数と飛ばした数。答えられなければ訳。"""
     got = _run(["outcome"], json.dumps({"outcomes": list(items)}, ensure_ascii=False), launch)
-    return (None, got) if isinstance(got, str) else (typing.cast("OutcomeCount", got), None)
+    return got if isinstance(got, Refused) else typing.cast("OutcomeCount", got)

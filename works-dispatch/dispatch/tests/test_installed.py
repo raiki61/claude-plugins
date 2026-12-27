@@ -15,7 +15,7 @@ from unittest import mock
 import installed
 import roster
 from . import scratch
-from .typed import given
+from .typed import given, refusal
 
 
 class Installed(unittest.TestCase):
@@ -61,17 +61,17 @@ class Installed(unittest.TestCase):
         self.assertIsNone(installed.target(self.old, {}))
 
     def test_a_record_in_an_unexpected_shape_says_why_instead_of_staying_silent(self) -> None:
-        self.assertEqual(installed.look(pathlib.Path(installed.__file__), {}), (None, None))   # リポジトリの checkout は言わない
+        self.assertIsNone(installed.look(pathlib.Path(installed.__file__), {}))   # リポジトリの checkout は言わない
         self.record(self.entry("0.25.0"))
-        self.assertEqual(installed.look(self.new, {}), (None, None))
+        self.assertIsNone(installed.look(self.new, {}))
         for broken, why in (("{", "読めない"), (json.dumps({"version": 3, "plugins": {"works-dispatch@raiki61": {"path": "x"}}}), "installPath が無い")):
             (self.root / "installed_plugins.json").write_text(broken, encoding="utf-8")
             with self.subTest(why=why):
-                self.assertIn(why, given(installed.look(self.old, {})[1]))
+                self.assertIn(why, refusal(installed.look(self.old, {})))
         self.record(self.entry("0.24.0"))
-        self.assertIn("が無い", given(installed.look(self.old, {})[1]))
+        self.assertIn("が無い", refusal(installed.look(self.old, {})))
         deeper = self.root / "cache" / "raiki61" / "works-dispatch" / "0.25.0" / "x" / "dispatch" / "dispatch.py"
-        self.assertIn("の形でない", installed.look(deeper, {})[1] or "")
+        self.assertIn("の形でない", refusal(installed.look(deeper, {})))
 
     def test_the_real_record_still_reads(self) -> None:
         # 2026-10-19 の本物の控え（tests/samples。パスだけ試験の置き場に替えた）。形が変われば、ここで落ちる
@@ -79,7 +79,7 @@ class Installed(unittest.TestCase):
         for e in sample["plugins"]["works-dispatch@raiki61"]:
             e["installPath"] = str(self.root / "cache" / "raiki61" / "works-dispatch" / "0.25.0")
         (self.root / "installed_plugins.json").write_text(json.dumps(sample), encoding="utf-8")
-        self.assertEqual(installed.look(self.old, {}), (str(self.new), None))
+        self.assertEqual(installed.look(self.old, {}), str(self.new))
 
     def test_hop_runs_the_installed_script_with_the_same_arguments(self) -> None:
         self.record(self.entry("0.25.0"))
@@ -104,11 +104,11 @@ class Installed(unittest.TestCase):
         with self.subTest('打った会話のアカウントの控えが指す版へ乗り換える'):
             (caller / "plugins" / "installed_plugins.json").write_text(
                 json.dumps({"plugins": {"works-dispatch@raiki61": [listed]}}), encoding="utf-8")
-            self.assertEqual(installed.look(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}), (str(mine), None))
+            self.assertEqual(installed.look(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}), str(mine))
             self.assertIsNone(installed.target(mine, {"CLAUDE_CONFIG_DIR": str(caller)}))   # そのアカウントの今の版はそのまま
         with self.subTest('打った会話のアカウントに入っていなければ、打ったパスのアカウントの控えで探す'):
             (caller / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {}}), encoding="utf-8")
-            self.assertEqual(installed.look(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}), (None, None))
+            self.assertIsNone(installed.look(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}))
             self.record(self.entry("0.25.0"))
             self.assertEqual(installed.target(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}), str(self.new))
 

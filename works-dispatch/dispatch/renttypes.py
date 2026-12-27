@@ -12,6 +12,8 @@ import typing
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from kit.outcome import Refused
+
     from talktypes import SaidEvent
 
 
@@ -37,9 +39,8 @@ class RentAnswer(typing.TypedDict, total=False):
     context: int
 
 
-RentHeard = tuple[RentAnswer, None] | tuple[None, str]   # 部品の答えか、答えられない訳
-
 if typing.TYPE_CHECKING:
+    RentHeard = RentAnswer | Refused   # 部品の答えか、答えられない訳
     RentAsk = Callable[[str, Mapping[str, object], str | None], RentHeard]   # (場面, 事実, 会話の記録のファイル) → 答え（rentx.ask）
 
 

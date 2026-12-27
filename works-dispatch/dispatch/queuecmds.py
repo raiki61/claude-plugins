@@ -139,16 +139,17 @@ def _take_locked(a: argparse.Namespace, ports: Ports, cwd: str, common: str, pla
     import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
     root = gitx.root_of(common)
     book = taskclaim.Book([inbox, deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox], ports.git, ports.env)
-    answer, stamp, why = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), book)
-    if answer == taskclaim.HELD:
-        print(f"止めた: {why}")
+    claimed = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), book)
+    if isinstance(claimed, taskclaim.Held):
+        print(f"止めた: {claimed.why}")
         return 1
+    stamp = claimed.stamp if isinstance(claimed, taskclaim.Taken) else None
     taken = wakequeue.pull(item)
     if taken is None:
         print("\n".join([f"止めた: タスク番号 {a.take} はほかが先に取った"]
                         + [f"注記: {x}" for x in [taskclaim.release(stamp, book) if stamp else None] if x]))
         return 2
-    provision.mark(cwd, root, {**(taken.get("marks") or {}), taskclaim.ATTR: stamp if answer == taskclaim.TAKEN else None}, ports.git)
+    provision.mark(cwd, root, {**(taken.get("marks") or {}), taskclaim.ATTR: stamp}, ports.git)
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"name": attrs.name, "role": attrs.role}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")

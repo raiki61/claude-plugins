@@ -15,12 +15,13 @@ import landafter
 import landgate
 import landplace
 import landtidy
+from landtypes import Moved, Pushed, Shrunk, Stopped, Untied
 
 if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Sequence
     import landing
     from batchtypes import BatchRow, TicketFacts
-    from landtypes import BatchEnd, BatchStop, Pushed
+    from landtypes import BatchEnd
 
 
 def _look(run: landing.Run, base: str, only: Collection[str] | None = None) -> list[TicketFacts]:
@@ -84,37 +85,35 @@ def _stack(run: landing.Run, head: str, base: str, riders: Iterable[TicketFacts]
 
 
 def _batch_once(run: landing.Run, head: str, base: str, riders: Sequence[TicketFacts], stage: str) -> BatchEnd:
-    """束を 1 回作って回す（重ねる → ゲート → 出す）。(結末, 値)。結末は single（束にしない）・red（赤。束をほどいた）・
-    gone（乗る札が抜けた。値は残す札の並び）・moved（メインブランチが進んだ。値は新しい先頭）・stop（値は終わりの値）・
-    pushed（値は (候補, ゲートのブランチ, 乗せた札の並び)）。"""
+    """束を 1 回作って回す（重ねる → ゲート → 出す）。"""
     queue, _ = run.hold.held()
     try:
         candidate, kept = _stack(run, head, base, riders, stage)
         if not kept:
             print("束: 乗せられる札が無いので、1 本で通す")
-            return "single", None
+            return Untied(head)
         landqueue.mark_riders(queue, [f["ticket"] for f in kept], run.dept.name)
         print(f"束: {run.dept.name} と {'・'.join(f['name'] for f in kept)} の {1 + len(kept)} 本を、1 回のゲートで入れる")
         verdict, label, points, ref = landgate.gate(run, candidate, stage, [f["branch"] for f in kept])
     except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
         print(f"止めた: {e}")
-        return "stop", 1
+        return Stopped(1)
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
     if verdict["result"] == "red":
         landafter.suspects_without(run, (), {f["branch"]: f["original"] for f in kept})
         print("束が赤だったので束をほどき、束ね役 1 本で回し直す（乗っていた札には疑いの印を付け、それぞれの順番で 1 本ずつ通る）")
-        return "red", None
+        return Untied(head)
     alive = landqueue.alive(queue)
     gone = next((i for i, f in enumerate(kept) if f["ticket"] not in alive), None)
     if gone is not None:
         print(f"束: 札 {kept[gone]['name']} がゲートの間に列を抜けたので、その札から後ろを外して束を作り直す")
-        return "gone", kept[:gone]
-    return _note_batch(run, head, base, candidate, kept) or _push_batch(run, stage, candidate) or ("pushed", (candidate, ref, kept))
+        return Shrunk(kept[:gone])
+    return _note_batch(run, head, base, candidate, kept) or _push_batch(run, stage, candidate) or Pushed(candidate, ref, kept)
 
 
-def _note_batch(run: landing.Run, head: str, base: str, candidate: str, kept: Sequence[TicketFacts]) -> BatchStop | None:
+def _note_batch(run: landing.Run, head: str, base: str, candidate: str, kept: Sequence[TicketFacts]) -> Moved | Stopped | None:
     """束の控えを書く。push の前に書く（push の後に落ちても、乗った部署が写しを引ける。束の設計 8.1）。push されなければ次の掃除が消す。
-    出せないなら _batch_once の (結末, 値)、書けたら None。"""
+    出せないなら _batch_once の結末、書けたら None。"""
     queue, ticket = run.hold.held()
     members: list[BatchRow] = [{"ticket": ticket, "name": run.dept.name, "branch": run.dept.work_branch, "original": head, "stacked": head}]
     members += [{"ticket": f["ticket"], "name": f["name"], "branch": f["branch"], "original": f["original"], "stacked": f["stacked"]} for f in kept]
@@ -122,18 +121,18 @@ def _note_batch(run: landing.Run, head: str, base: str, candidate: str, kept: Se
     try:
         now = land.main_tip(run.dept.source, run.shape.main, g)
         if not g.is_ancestor(run.dept.source, now, candidate):
-            return "moved", now
+            return Moved(now)
         landqueue.write_batch(queue, ticket,
                               {"leader": run.dept.name, "main_before": base, "candidate": candidate, "members": members})
     except (gitx.GitError, OSError) as e:
         print(f"止めた: {e}")
-        return "stop", 1
+        return Stopped(1)
     return None
 
 
-def _push_batch(run: landing.Run, stage: str, candidate: str) -> BatchStop | None:
+def _push_batch(run: landing.Run, stage: str, candidate: str) -> Moved | Stopped | None:
     """候補をメインブランチへ push する。候補の木から出す（push の前のフックを候補の木から走らせる。束の設計 5.2）。出せなければ
-    _batch_once の (結末, 値)、出せたら None。"""
+    _batch_once の結末、出せたら None。"""
     g = run.outer.ports.git
     try:
         land.advance(stage, run.shape.main, candidate, g)
@@ -144,9 +143,9 @@ def _push_batch(run: landing.Run, stage: str, candidate: str) -> BatchStop | Non
         except gitx.GitError:
             now = None
         if now is not None and not g.is_ancestor(run.dept.source, now, candidate):
-            return "moved", now
+            return Moved(now)
         print(f"止めた: メインブランチ {run.shape.main} への push が断られた（{e}）")
-        return "stop", 1
+        return Stopped(1)
 
 
 def _staged_once(run: landing.Run, head: str, base: str, riders: Sequence[TicketFacts]) -> BatchEnd:
@@ -158,44 +157,44 @@ def _staged_once(run: landing.Run, head: str, base: str, riders: Sequence[Ticket
         landgate.unstage(run.dept.source, stage, run.outer.ports.git)
 
 
-def _run_batches_until_pushed(run: landing.Run, head: str, base: str, riders: list[TicketFacts], marked: set[str]) -> tuple[tuple[int | None, str], None] | tuple[None, tuple[Pushed, str]]:
-    """束を押し込めるまで組み直して回し、乗せた札を marked に足していく。押し込めたら (None, ((候補, ゲートのブランチ, 乗った部署), 部署の先頭))、
-    そうでなければ (bundle が返す組, None)。"""
+def _run_batches_until_pushed(run: landing.Run, head: str, base: str, riders: list[TicketFacts], marked: set[str]) -> Pushed | Untied | Stopped:
+    """束を押し込めるか、束をやめるまで組み直して回し、乗せた札を marked に足していく。"""
     while True:
         marked |= {f["ticket"] for f in riders}
         ended = _staged_once(run, head, base, riders)
-        if ended[0] == "single" or ended[0] == "red":
-            return (None, head), None
-        if ended[0] == "stop":
-            return (ended[1], head), None
-        if ended[0] == "pushed":
-            return None, (ended[1], head)
-        if ended[0] == "gone":
-            riders = ended[1]
-            continue
-        stop, base, head, riders = _batch_moved(run, head, ended[1], riders)
-        if stop is not None:
-            return stop, None
+        if isinstance(ended, Shrunk):
+            riders = ended.riders
+        elif isinstance(ended, Moved):
+            again = _batch_moved(run, head, ended.tip, riders)
+            if isinstance(again, Stopped):
+                return again
+            base, head, riders = again
+        else:
+            return ended
 
 
-def bundle(run: landing.Run, head: str, base: str) -> tuple[int | None, str]:
+def bundle(run: landing.Run, head: str, base: str) -> int | Untied:
     """束の道（束の設計 4〜8）。列の先頭を取ったこの --land が束ね役になり、後ろに待つ札の部署のブランチを一時の場所に重ねて、1 回の
-    ゲートで入れる。束にしない・ほどいたなら (None, head)（呼ぶ側が束の数 1 の道を head で回す）、止まるか入れたなら (終わりの値, head)。"""
+    ゲートで入れる。束にしない・ほどいたなら Untied（呼ぶ側が束の数 1 の道をその head で回す）、止まるか入れたなら終わりの値。"""
     queue, _ = run.hold.held()
     riders = _first_riders(run, head, base)
     if not riders:
-        return None, head
+        return Untied(head)
     marked: set[str] = set()
     try:
-        done, pushed = _run_batches_until_pushed(run, head, base, riders, marked)
+        ended = _run_batches_until_pushed(run, head, base, riders, marked)
     finally:
         landqueue.unmark_riders(queue, sorted(marked))
-    if done is not None:
-        return done
-    assert pushed is not None   # 止まらなかったので、push し終えた束が在る
-    (candidate, ref, kept), head = pushed
-    print(f"束で入れた: {run.dept.name}・{'・'.join(f['name'] for f in kept)}（乗った部署は、それぞれの --land か作業場の追いつきで受け取る）")
-    return landafter.finish(run, candidate, ref, kept), head
+    match ended:
+        case Untied():
+            return ended
+        case Stopped(code):
+            return code
+        case Pushed():
+            print(f"束で入れた: {run.dept.name}・{'・'.join(f['name'] for f in ended.kept)}（乗った部署は、それぞれの --land か作業場の追いつきで受け取る）")
+            return landafter.finish(run, ended.candidate, ended.ref, ended.kept)
+        case never:
+            typing.assert_never(never)
 
 
 def _first_riders(run: landing.Run, head: str, base: str) -> list[TicketFacts]:
@@ -209,21 +208,21 @@ def _first_riders(run: landing.Run, head: str, base: str) -> list[TicketFacts]:
     return riders
 
 
-def _batch_moved(run: landing.Run, head: str, base: str, riders: list[TicketFacts]) -> tuple[tuple[int, str] | None, str, str, list[TicketFacts]]:
-    """束のゲートの間にメインブランチが進んだ回の続き。(止めるなら bundle の返す組 else None, base, head, riders)。"""
+def _batch_moved(run: landing.Run, head: str, base: str, riders: list[TicketFacts]) -> tuple[str, str, list[TicketFacts]] | Stopped:
+    """束のゲートの間にメインブランチが進んだ回の続き。組み直す束の (base, head, riders) か、止める値。"""
     # ゲートの間にメインブランチが進んだ: 束ね役を部署の場所でリベースし、同じ顔ぶれで重ね直してゲートから回し直す（束の設計 8.1）
     if not run.outer.ports.git.is_ancestor(run.dept.source, base, head):
         rebased = landplace.rebase_here(run.outer.ports, run.dept, base, run.shape.main, run.request.config_path)
         if rebased is None:
-            return (1, head), base, head, riders
+            return Stopped(1)
         head = rebased
     if not landplace.clear_to_land(run.outer.ports, run.dept, base, head, run.request):
-        return (1, head), base, head, riders
+        return Stopped(1)
     print("メインブランチが先に進んでいたので、同じ顔ぶれで重ね直してゲートから回し直す")
     riders, closed, why = batch.select(_look(run, base, {f["ticket"] for f in riders}), run.shape.rules["batch"])
     if closed is not None:
         print(f"束: 札 {closed['name']} で閉じた（{why}）")
-    return None, base, head, riders
+    return base, head, riders
 
 
 def _move_onto(run: landing.Run, step: str, row: BatchRow, leader: str) -> str | None:

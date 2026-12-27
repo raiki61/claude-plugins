@@ -9,6 +9,7 @@ import re
 import typing
 
 from kit import filex
+from kit.outcome import Refused
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
@@ -38,9 +39,9 @@ def _shown_on_screen(screen: str, items: Iterable[Session]) -> Session | None:
                  or (s.get("sessionId") or "").startswith(shown.group(1))), None)
 
 
-def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: str) -> tuple[Session, None] | tuple[None, str]:
-    """起動した裏の会話を、そのアカウントの会話の一覧（終わった物も）から、名前と場所で探す。(会話の 1 件, None) か
-    (None, 訳)。出るまで STARTED_LOOKS 回まで見直す。見つからなければ、ペインの画面の終わりを訳に添える。"""
+def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: str) -> Session | Refused:
+    """起動した裏の会話を、そのアカウントの会話の一覧（終わった物も）から、名前と場所で探す。無ければ訳。
+    出るまで STARTED_LOOKS 回まで見直す。見つからなければ、ペインの画面の終わりを訳に添える。"""
     tail = ""
     for look in range(STARTED_LOOKS):
         if look:
@@ -48,10 +49,10 @@ def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: st
         try:
             items = ports.list_sessions(config_dir, include_done=True)
         except chat.Error as e:
-            return None, f"起動した後に会話の一覧を読めない（{e}）"
+            return Refused(f"起動した後に会話の一覧を読めない（{e}）")
         mine = [s for s in items if s.get("name") == name and s.get("cwd") and filex.inside(s["cwd"], path)]
         if mine:
-            return max(mine, key=lambda s: s.get("startedAt") or 0), None
+            return max(mine, key=lambda s: s.get("startedAt") or 0)
         try:
             screen = ports.term.read(pane, 6)
         except term.Error as e:
@@ -59,5 +60,5 @@ def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: st
         tail = " ".join(screen.split())[-300:]
         hit = _shown_on_screen(screen, items)
         if hit is not None:
-            return hit, None
-    return None, f"打ち込んだが、会話の一覧に「{name}」の裏の会話が出ない（{STARTED_LOOKS} 回見た。画面の終わり: {tail}）"
+            return hit
+    return Refused(f"打ち込んだが、会話の一覧に「{name}」の裏の会話が出ない（{STARTED_LOOKS} 回見た。画面の終わり: {tail}）")

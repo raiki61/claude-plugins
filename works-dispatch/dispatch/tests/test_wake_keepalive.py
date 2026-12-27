@@ -14,6 +14,7 @@ import typing
 import unittest
 from unittest import mock
 
+from kit.outcome import Refused
 from deptattrs import Attrs
 import health
 import inboxio
@@ -31,7 +32,7 @@ from nodes import deliver, wake
 from .portstubs import swap
 from . import scratch
 from .wake_cases import dept_line
-from .typed import answered, given, noted, wake_plan, without
+from .typed import answered, given, noted, refusal, taken, wake_plan, without
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -56,7 +57,7 @@ class Keepalive(unittest.TestCase):
         self.conf: KeepaliveConf = {"every": 210, "text": "（keepalive）", "ttl": 300, "limit": 2}
         self.clock = [1000.0]
         self.attrs: dict[str, str] = {"ask": "a1"}   # 結果報告していないタスクを受けている部署
-        quiet = swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: (None, "試験では部品に聞かない"))   # 決まった数で動く
+        quiet = swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: Refused("試験では部品に聞かない"))   # 決まった数で動く
         quiet.start()
         self.addCleanup(quiet.stop)
 
@@ -151,7 +152,7 @@ class Keepalive(unittest.TestCase):
         self.assertEqual((type(warm), given(warm).tasks), (wake_warm.Warm, ["b1", "ask:a1"]))
         self.assertEqual(self.skipped(), [])
         # compact を聞ける（部品が答えるか強制の線が分かる）なら、ターンの終わりの判断も聞く。前の版の待ち受けから替わった時は聞かない
-        line = lambda got, attrs: (150000, None)
+        line = lambda got, attrs: 150000
         self.assertTrue(given(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf, line_of=line),
                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))).ended)
         self.assertFalse(given(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf, line_of=line),
@@ -319,7 +320,7 @@ class Keepalive(unittest.TestCase):
             self.add({"type": "assistant", "message": {"model": model, "usage": {}}})
             seen: list[float] = []
             warm = wake_warm.warm_for(wakestate.Turn(self.got, self.payload),
-                                      wake_warm.Shape(conf_of=lambda cwd, attrs, *, read: noted(seen, read, self.conf), line_of=lambda got, attrs: (None, None)),
+                                      wake_warm.Shape(conf_of=lambda cwd, attrs, *, read: noted(seen, read, self.conf), line_of=lambda got, attrs: None),
                                       placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
             self.clock[0] += 210
             self.assertEqual(given(warm)(), "（keepalive）")
@@ -528,25 +529,22 @@ class Keepalive(unittest.TestCase):
         def part(scene: str, facts: Mapping[str, object], transcript: str | None) -> RentHeard:
             seen.append((scene, dict(facts), transcript))
             answer: RentAnswer = {"action": "rent", "next_at": "2026-10-24T00:04:00Z", "rent": 0.02, "reason": "within_buy_cost", "why": "w"}
-            return answer, None
+            return answer
         with swap(wake_compact, "RENT", wake_compact.RENT)(part):
-            plan, why = wake_compact.keepalive_plan(self.payload, self.conf, 0.05, now=lambda: 0)
-            self.assertIsNone(why)
+            plan = taken(wake_compact.keepalive_plan(self.payload, self.conf, 0.05, now=lambda: 0))
             # 判断の記録に結果を結ぶ鍵（会話の id と 8 桁の hex。docs/rent-effect.md）を添える
             self.assertRegex(str(seen[0][1].pop("key")), r"^s1/[0-9a-f]{8}$")
             self.assertEqual(seen, [("keepalive", {"lifetime": 300, "spent": 0.05, "certain": True,
                                                    "turn_end_at": "1970-01-01T00:00:00Z"}, self.log)])
-            self.assertEqual((given(plan)["action"], given(plan)["due"], given(plan)["rent"]), ("rent", 1792800240.0, 0.02))
+            self.assertEqual((plan["action"], plan["due"], plan["rent"]), ("rent", 1792800240.0, 0.02))
         # rent か next_at を読めない答えは、聞けなかったのと同じに扱う（費用が数えられないと止め時が来ない）
         for bad in ({"rent": None}, {"rent": -1}, {"next_at": "あした"}):
-            heard = typing.cast("RentHeard", ({"action": "rent", "next_at": "2026-10-24T00:04:00Z", "rent": 0.02, **bad}, None))
+            heard = typing.cast("RentHeard", {"action": "rent", "next_at": "2026-10-24T00:04:00Z", "rent": 0.02, **bad})
             with self.part_says(heard):
-                plan, why = wake_compact.keepalive_plan(self.payload, self.conf, 0, now=lambda: 0)
-            self.assertIsNone(plan)
-            self.assertIn("借りるか買うかの部品の答えの", given(why))
+                refused = wake_compact.keepalive_plan(self.payload, self.conf, 0, now=lambda: 0)
+            self.assertIn("借りるか買うかの部品の答えの", refusal(refused))
         # 部品が答えなければ訳を返す（Warm は every と limit で動き、ログの行に訳を添える）
-        plan, why = wake_compact.keepalive_plan(self.payload, self.conf, 0)
-        self.assertEqual((plan, why), (None, "試験では部品に聞かない"))
+        self.assertEqual(wake_compact.keepalive_plan(self.payload, self.conf, 0), Refused("試験では部品に聞かない"))
         warm = wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=self.conf_of),
                                   placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         self.clock[0] += 210
@@ -564,17 +562,17 @@ class Keepalive(unittest.TestCase):
             self.assertTrue(given(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
                                                placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))).compact)
         # 部品が答えなくても、強制の線が分かれば送る時刻に compact を聞く（線に着いていれば打つ。compact_judge）
-        with self.part_says((None, "部品が入っていない")):
+        with self.part_says(Refused("部品が入っていない")):
             warm = wake_warm.warm_for(wakestate.Turn(self.got, idle),
-                                      wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: (800000, None)),
+                                      wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: 800000),
                                       placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))
             self.assertEqual((given(warm).compact, given(warm).line), (True, 800000))
             self.assertFalse(given(wake_warm.warm_for(wakestate.Turn(self.got, idle),
-                                                wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: (None, "書いていない")),
+                                                wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: None),
                                                 placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))).compact)
             # 裏の処理が残る間も、線が分かれば聞く
             self.assertTrue(given(wake_warm.warm_for(wakestate.Turn(self.got, self.payload),
-                                               wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: (800000, None)),
+                                               wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: 800000),
                                                placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))).compact)
 
 

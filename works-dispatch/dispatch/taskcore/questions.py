@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import typing
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -302,9 +303,16 @@ def pick(qs: Sequence[Question], target: str) -> list[Question]:
     return where("deliver") or where("ask")
 
 
-def resolve(rows: Sequence[LogRow], target: object) -> tuple[str | None, str | None]:
+@dataclasses.dataclass(frozen=True)
+class Unmatched:
+    """番号を問いに引けない訳（why）。"""
+
+    why: str
+
+
+def resolve(rows: Sequence[LogRow], target: object) -> str | Unmatched:
     """結果報告の [[open]] の of（元の問いの「結果報告かタスクの番号[#番号]」）を、束の id（元の問いの「結果報告の番号#番号」）に引く。
-    (束の id, None) か、引けなければ (None, 訳)。番号は末尾の 6 文字でもよく、#番号を省けるのは当たる持ち主の問いが 1 つだけのとき。
+    引けなければ訳（Unmatched）。番号は末尾の 6 文字でもよく、#番号を省けるのは当たる持ち主の問いが 1 つだけのとき。
     写しを指しても、その写しの元（束の id）に引く（3 段の写しも一番下の元を指す）。"""
     key, _, n = str(target).partition("#")
     match, n = hit(key.strip()), n.strip()
@@ -315,16 +323,16 @@ def resolve(rows: Sequence[LogRow], target: object) -> tuple[str | None, str | N
         if got:
             break
     else:
-        return None, "たどったログに、その番号の結果報告かタスクの、持ち主が担当者の未解決の質問が無い（結果報告かタスクの番号。何番目かは #番号）"
+        return Unmatched("たどったログに、その番号の結果報告かタスクの、持ち主が担当者の未解決の質問が無い（結果報告かタスクの番号。何番目かは #番号）")
     if len({m["deliver"] for _, m in got}) > 1:
-        return None, "当たる結果報告が 2 つ以上ある（結果報告の長い番号で指す）: " + "・".join(sorted({m["deliver"] for _, m in got}))
+        return Unmatched("当たる結果報告が 2 つ以上ある（結果報告の長い番号で指す）: " + "・".join(sorted({m["deliver"] for _, m in got})))
     if n:
         got = [(g, m) for g, m in got if str(m["n"]) == n]
         if not got:
-            return None, f"その結果報告の持ち主の問いに #{n} が無い（番号は持ち主が担当者の問いだけを 1 から数える。--settle の #番号と同じ）"
+            return Unmatched(f"その結果報告の持ち主の問いに #{n} が無い（番号は持ち主が担当者の問いだけを 1 から数える。--settle の #番号と同じ）")
     if len(got) > 1:
-        return None, f"その結果報告に持ち主の問いが {len(got)} つある。#番号で何番目かを指す（持ち主が担当者の問いだけを 1 から数える）"
-    return got[0][0], None
+        return Unmatched(f"その結果報告に持ち主の問いが {len(got)} つある。#番号で何番目かを指す（持ち主が担当者の問いだけを 1 から数える）")
+    return got[0][0]
 
 
 def unlinked(rows: Sequence[LogRow], below: Iterable[str], ask_id: str, linked: Collection[str]) -> list[Group]:

@@ -11,6 +11,7 @@ import io
 import os
 import typing
 
+from kit.outcome import Refused
 import catchup_busy
 import catchup_depts
 import config
@@ -113,9 +114,12 @@ def _fold_one(rnd: Round, p: Place, name: str, listed: Iterable[Session]) -> str
         return None
     into = None
     if got[0] == "unlanded":
-        into, why = _merged_into(path, attrs, ports)
-        if into is None:
-            return f"部署「{name}」: {why}" if why else None
+        merged = _merged_into(path, attrs, ports)
+        if merged is None:
+            return None
+        if isinstance(merged, Refused):
+            return f"部署「{name}」: {merged.why}"
+        into = merged
     fold = _Fold(rnd, p, attrs, into)
     why = _held(ports, p, attrs, listed)
     if why:
@@ -124,20 +128,20 @@ def _fold_one(rnd: Round, p: Place, name: str, listed: Iterable[Session]) -> str
     return fold.retire() if talked is False else fold.signal(talked)
 
 
-def _merged_into(path: str, attrs: deptattrs.Attrs, ports: Ports) -> tuple[tuple[int, str] | None, str | None]:
-    """メインブランチに入っていない部署の成果が、マージ済みの PR のマージ先に残っているか。((PR の番号, マージ先), None)、残っていなければ
-    (None, 触らない訳か None)。
+def _merged_into(path: str, attrs: deptattrs.Attrs, ports: Ports) -> tuple[int, str] | Refused | None:
+    """メインブランチに入っていない部署の成果が、マージ済みの PR のマージ先に残っているか。(PR の番号, マージ先)。残っていなければ None、
+    確かめられなければ触らない訳。
     ほかの部署のブランチへ積み重ねた PR が squash で入った部署は、先頭がどのブランチの祖先にもならず、メインブランチにも入らない
     （2026-11-01、example-app の #2280。タスク番号 bc8c0b）。PR のマージ先が origin に在れば成果はそこに残るので、main に入った
     部署と同じに扱う。マージ済みの PR の無い部署は、PR のレビューか --land を待つので何も出さない。"""
     merged = leftovers.merged_into(path, attrs, ports.git, ports.gh)
     if not merged:
-        return None, None
+        return None
     try:
         heads = ports.git.remote_heads(path)
     except gitx.GitError as e:
-        return None, f"origin のブランチを読めないので触らない（{e}）"
-    return next(((n, b) for n, b in merged if b in heads), None), None
+        return Refused(f"origin のブランチを読めないので触らない（{e}）")
+    return next(((n, b) for n, b in merged if b in heads), None)
 
 
 class _Fold:

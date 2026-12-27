@@ -14,6 +14,7 @@ import json
 import time
 import typing
 
+from kit.outcome import Refused
 import renttalk
 import rentx
 from kit import timex
@@ -232,10 +233,11 @@ def main(since: str | None, until: str | None, as_json: bool = False, home: str 
         return 2
     p = renttalk.Prices()
     got, sessions = measure(t0, t1, home, p)
-    records, why = rentx.records(timex.utc(t0), timex.utc(t1))
-    rows, keyless = outcomes(sessions, records or [], p)
+    records = rentx.records(timex.utc(t0), timex.utc(t1))
+    rows, keyless = outcomes(sessions, [] if isinstance(records, Refused) else records, p)
     none_added: OutcomeCount = {"recorded": 0, "duplicates": 0}
-    written, why2 = rentx.outcome(rows) if rows else (none_added, None)
-    got["outcomes"] = {**(written or none_added), "keyless": keyless, "why": why or why2}
+    written = rentx.outcome(rows) if rows else none_added
+    why = next((x.why for x in (records, written) if isinstance(x, Refused)), None)
+    got["outcomes"] = {**(none_added if isinstance(written, Refused) else written), "keyless": keyless, "why": why}
     print(json.dumps(got, ensure_ascii=False, indent=1) if as_json else render(got))
     return 0

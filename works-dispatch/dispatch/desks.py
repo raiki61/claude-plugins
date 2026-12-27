@@ -22,6 +22,7 @@ import os
 import typing
 
 from kit import filex
+from kit.outcome import Refused
 import config
 import deptattrs
 import gitx
@@ -101,7 +102,7 @@ def seat_changes(office: Office, post: Post, caller: Caller, cfg: config.Config 
     changes: dict[str, str | None] = {"role": post.role, "lifecycle": gitx.PERSISTENT, "name": post.name}
     # 本社の会話の gh のアカウント（role_hook.put_env が GH_TOKEN に入れる）。--task と同じ決め方（設定の [[repos]] の gh_user を先に、
     # 無ければ会社の形の gh_user）。無ければ今の値のまま（手で書いた物を消さない）。タスク 4a8deb
-    gh_user = role.gh_user(config.repo_at(cfg, office.root, ports.origin).gh_user if cfg else None, office.shape)[0]
+    gh_user = role.gh_user(config.repo_at(cfg, office.root, ports.origin).gh_user if cfg else None, office.shape)
     if gh_user:
         changes.update({"gh-user": gh_user})
     if caller.account:
@@ -233,9 +234,9 @@ def _desk_misplaced(a: argparse.Namespace, ports: Ports, office: Office) -> bool
 def _desk_check_role(a: argparse.Namespace, shape: Shape, the_role: str, notes: list[str]) -> bool:
     """--role の確かめ。名指しの役が選べなければ訳を出して False。役が会社の形に無ければ notes に足す。"""
     if a.role:
-        _, why = role.pick(shape, a.role, True)
-        if why:
-            print(f"止めた: {why}")
+        picked = role.pick(shape, a.role, True)
+        if isinstance(picked, Refused):
+            print(f"止めた: {picked.why}")
             return False
     elif shape["roles"] and the_role not in shape["roles"]:
         notes.append(f"会社の形に役 {the_role} が無いので、窓口の会話に足す役の本文は無い（要るなら会社の形の頭に "

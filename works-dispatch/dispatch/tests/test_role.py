@@ -22,7 +22,7 @@ import roleload
 from nodes import deliver, launch, provision, role, tree
 from . import scratch, write
 from .role_cases import SHAPE
-from .typed import given, role as role_of, shape as shape_of, skill
+from .typed import given, refusal, role as role_of, shape as shape_of, skill, taken
 
 if typing.TYPE_CHECKING:
     import companytypes
@@ -61,11 +61,11 @@ class Shape(unittest.TestCase):
         self.assertIn("AskUserQuestion", given(given(got)["settings"])["permissions"]["deny"])   # 選択肢の画面で止まると、窓を開くまで進まない
         self.assertIn("pr_check", given(given(got)["instructions"]))   # 通らずに止められたとき、何を直すかを部署が分かる
         self.assertEqual(given(given(got)["settings"])["env"]["ATTENTION_CATCHUP_OPEN"], "0")   # 裏の会話は起動したシェルの環境を継がない
-        self.assertEqual(role.pick(empty, role.PR, True), (got, None))
+        self.assertEqual(role.pick(empty, role.PR, True), got)
         self.assertEqual(empty["roles"], {})
         self.assertEqual(role.default(empty, "作業"), ("作業", None))
         shaped = roleload.load(write(f"{self.d}/c.toml", SHAPE))
-        self.assertEqual(given(role.pick(shaped, role.PR, True)[0])["name"], role.PR)   # 役を書いた会社でも名指せる
+        self.assertEqual(taken(role.pick(shaped, role.PR, True))["name"], role.PR)   # 役を書いた会社でも名指せる
         own = roleload.load(write(f"{self.d}/d.toml", SHAPE + '\n[[roles]]\nname = "PR"\ninstructions = "自前の手順"\n'))
         self.assertEqual(given(role.entry(own, role.PR))["instructions"], "自前の手順")
 
@@ -125,10 +125,10 @@ deliver_check = ""
 
     def test_pick_stops_only_on_an_explicit_role_missing_from_a_shape_that_has_roles(self) -> None:
         shape = roleload.load(write(f"{self.d}/c.toml", SHAPE))
-        self.assertEqual(given(role.pick(shape, "調べ役", True)[0])["name"], "調べ役")
-        self.assertIn("在る役: 調べ役, 出荷役", given(role.pick(shape, "調べやく", True)[1]))
-        self.assertEqual(role.pick(shape, "サブエージェント", False), (None, None))
-        self.assertEqual(role.pick(roleload.load(None), "何か", True), (None, None))
+        self.assertEqual(taken(role.pick(shape, "調べ役", True))["name"], "調べ役")
+        self.assertIn("在る役: 調べ役, 出荷役", refusal(role.pick(shape, "調べやく", True)))
+        self.assertIsNone(role.pick(shape, "サブエージェント", False))
+        self.assertIsNone(role.pick(roleload.load(None), "何か", True))
 
     def test_default_role_and_lifetime_are_read_and_checked(self) -> None:
         got = roleload.load(write(f"{self.d}/d.toml", 'default_role = "b"\n[[roles]]\nname = "a"\nlifetime = "always"\n[[roles]]\nname = "b"\n'))
@@ -157,11 +157,10 @@ deliver_check = ""
         self.assertEqual(json.loads(pathlib.Path(path).read_text(encoding="utf-8")), rolelaunch.settings_for(r))
 
     def test_users_own_gh_user_comes_first(self) -> None:
-        self.assertEqual(role.gh_user(None, shape_of(gh_user="co")), ("co", None))
-        self.assertEqual(role.gh_user("me", shape_of()), ("me", None))
-        user, note = role.gh_user("me", shape_of(gh_user="co"))
-        self.assertEqual(user, "me")
-        self.assertIn("co", given(note))
+        self.assertEqual((role.gh_user(None, shape_of(gh_user="co")), role.gh_user_note(None, shape_of(gh_user="co"))), ("co", None))
+        self.assertEqual((role.gh_user("me", shape_of()), role.gh_user_note("me", shape_of())), ("me", None))
+        self.assertEqual(role.gh_user("me", shape_of(gh_user="co")), "me")
+        self.assertIn("co", given(role.gh_user_note("me", shape_of(gh_user="co"))))
 
     def test_turning_this_plugin_off_is_warned(self) -> None:
         r = role_of("x", settings={"enabledPlugins": {"works-dispatch@m": False, "other@m": False}})
@@ -248,10 +247,10 @@ class ModelAndEffort(unittest.TestCase):
 
     def test_launch_flags(self) -> None:
         r = role_of("担当", model="opus", effort="max")
-        self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}), ("opus", "max", None))
-        self.assertEqual(rolelaunch.launch_flags(None, {"CLAUDE_EFFORT": "low"}), (None, None, None))
-        self.assertEqual(rolelaunch.launch_flags({**r, "effort": "inherit"}, {"CLAUDE_EFFORT": "low"}), ("opus", "low", None))
-        model, effort, note = rolelaunch.launch_flags({**r, "effort": "inherit"}, {})
+        self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}), (("opus", "max"), None))
+        self.assertEqual(rolelaunch.launch_flags(None, {"CLAUDE_EFFORT": "low"}), ((None, None), None))
+        self.assertEqual(rolelaunch.launch_flags({**r, "effort": "inherit"}, {"CLAUDE_EFFORT": "low"}), (("opus", "low"), None))
+        (model, effort), note = rolelaunch.launch_flags({**r, "effort": "inherit"}, {})
         self.assertEqual((model, effort), ("opus", None))
         self.assertIn("CLAUDE_EFFORT が無い", given(note))
 
@@ -339,36 +338,33 @@ class ModelAndEffort(unittest.TestCase):
     def test_the_auto_compact_line_is_read_like_claude_code_and_the_forced_line_sits_below_it(self) -> None:
         # 環境変数が設定より先に効き、k・M を後ろに付けた値も読む。受け持ちの設定が役の設定より先に効く（起動の設定と同じ重ね方）
         r = role_of("作業", settings={"autoCompactWindow": 1000000})
-        self.assertEqual(rolelaunch.auto_compact_for(r), (1000000, None))
-        self.assertEqual(rolelaunch.auto_compact_for(r, env={"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500k"}), (500000, None))
-        self.assertEqual(rolelaunch.auto_compact_for(r, skill("調べもの", settings={"autoCompactWindow": "200k"})), (200000, None))
-        self.assertEqual(rolelaunch.auto_compact(" 1M ", {}), (1000000, None))
+        self.assertEqual(rolelaunch.auto_compact_for(r), 1000000)
+        self.assertEqual(rolelaunch.auto_compact_for(r, env={"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500k"}), 500000)
+        self.assertEqual(rolelaunch.auto_compact_for(r, skill("調べもの", settings={"autoCompactWindow": "200k"})), 200000)
+        self.assertEqual(rolelaunch.auto_compact(" 1M ", {}), 1000000)
         self.assertEqual(rolelaunch.forced_line(1000000), 800000)
         # 書いていない（Claude Code がモデルに合わせて選ぶ）・幅の外・数でない値は、線が分からないので訳を返す
         for written, env, why in ((None, {}, "書いていない"), (99999, {}, "99999"), (2000000, {}, "2000000"),
                                   ("auto", {}, "'auto'"), (True, {}, "True"),
                                   (1000000, {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200"}, "環境変数")):
-            got, note = rolelaunch.auto_compact(written, env)
-            self.assertIsNone(got, (written, env))
-            self.assertIn(why, given(note))
+            with self.subTest(written=written, env=env):
+                self.assertIn(why, refusal(rolelaunch.auto_compact(written, env)))
 
     def test_the_auto_compact_percent_sets_the_line_against_the_model_window(self) -> None:
         # 割合だけなら窓はモデルの窓（今は 1M）で、線は 1M × 50% = 50 万。受け持ちの割合が役の割合より先に効き、環境変数がさらに先
         r = role_of("担当", settings={"autoCompactPercent": 50})
-        self.assertEqual(rolelaunch.auto_compact_for(r), (500000, None))
-        self.assertEqual(rolelaunch.auto_compact_for(r, skill("仕組み", settings={"autoCompactPercent": 30})), (300000, None))
-        self.assertEqual(rolelaunch.auto_compact_for(r, env={"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70"}), (700000, None))
+        self.assertEqual(rolelaunch.auto_compact_for(r), 500000)
+        self.assertEqual(rolelaunch.auto_compact_for(r, skill("仕組み", settings={"autoCompactPercent": 30})), 300000)
+        self.assertEqual(rolelaunch.auto_compact_for(r, env={"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70"}), 700000)
         # 窓を書いた会話は、その窓に割合を掛ける。窓はモデルの窓で頭を打ち、1M を切った会話のモデルの窓は 200K
-        self.assertEqual(rolelaunch.auto_compact(400000, {}, 50), (200000, None))
-        self.assertEqual(rolelaunch.auto_compact(None, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 50), (100000, None))
-        self.assertEqual(rolelaunch.auto_compact(1000000, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 100), (167000, None))
+        self.assertEqual(rolelaunch.auto_compact(400000, {}, 50), 200000)
+        self.assertEqual(rolelaunch.auto_compact(None, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 50), 100000)
+        self.assertEqual(rolelaunch.auto_compact(1000000, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 100), 167000)
         # 窓の約 3.3 万手前（Claude Code の既定の線）より上の割合は、そこで頭を打つ（"higher ones stop at its default threshold"）
-        self.assertEqual(rolelaunch.auto_compact(None, {}, 99), (967000, None))
+        self.assertEqual(rolelaunch.auto_compact(None, {}, 99), 967000)
         # 1〜100 の整数でない割合は、線が分からないので訳を返し、会社の形を読むときにも注記を出す
         for bad in (0, 101, "half", True, 50.5, "²", "５０"):
-            got, note = rolelaunch.auto_compact(None, {}, bad)
-            self.assertIsNone(got, bad)
-            self.assertIn("autoCompactPercent", given(note))
+            self.assertIn("autoCompactPercent", refusal(rolelaunch.auto_compact(None, {}, bad)))
             self.assertIn("autoCompactPercent", given(rolelaunch.compact_problem({"autoCompactPercent": bad}, "見本")))
         self.assertIsNone(rolelaunch.compact_problem({"autoCompactPercent": 50}, "見本"))
         self.assertIsNone(rolelaunch.compact_problem({}, "見本"))
@@ -379,7 +375,7 @@ class ModelAndEffort(unittest.TestCase):
         tree._skills([{"name": "仕組み", "settings": {"autoCompactPercent": "half"}}], "w", problems)
         self.assertTrue(any("autoCompactPercent" in p for p in problems), problems)
         # 会話の環境変数の形が違えば、Claude Code と同じく使わず、会社の形の割合で線を出す
-        self.assertEqual(rolelaunch.auto_compact(None, {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "abc"}, 50), (500000, None))
+        self.assertEqual(rolelaunch.auto_compact(None, {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "abc"}, 50), 500000)
 
     def test_the_auto_compact_percent_reaches_claude_code_as_this_conversations_env_only(self) -> None:
         # works-dispatch の鍵は --settings から外し、その会話の env の CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替える。役の env は残す
@@ -425,12 +421,12 @@ class ModelAndEffort(unittest.TestCase):
     def test_launch_flags_take_the_duty_before_the_role(self) -> None:
         # 決める順はフィールドごとに、部署（受け持ち）・役・アカウントの既定。受け持ちに無いフィールドは役の値
         r = role_of("担当", model="opus", effort="max")
-        self.assertEqual(rolelaunch.launch_flags(r, {}, skill("割り振り", model="sonnet", effort="low")), ("sonnet", "low", None))
-        self.assertEqual(rolelaunch.launch_flags(r, {}, skill("割り振り", effort="low")), ("opus", "low", None))
-        self.assertEqual(rolelaunch.launch_flags(None, {}, skill("割り振り", model="haiku")), ("haiku", None, None))
+        self.assertEqual(rolelaunch.launch_flags(r, {}, skill("割り振り", model="sonnet", effort="low")), (("sonnet", "low"), None))
+        self.assertEqual(rolelaunch.launch_flags(r, {}, skill("割り振り", effort="low")), (("opus", "low"), None))
+        self.assertEqual(rolelaunch.launch_flags(None, {}, skill("割り振り", model="haiku")), (("haiku", None), None))
         self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "xhigh"}, skill("割り振り", effort="inherit")),
-                         ("opus", "xhigh", None))
-        _, effort, note = rolelaunch.launch_flags(r, {}, skill("割り振り", effort="inherit"))
+                         (("opus", "xhigh"), None))
+        (_, effort), note = rolelaunch.launch_flags(r, {}, skill("割り振り", effort="inherit"))
         self.assertIsNone(effort)
         self.assertIn("部署 割り振り の effort は inherit", given(note))
 
@@ -441,9 +437,9 @@ class ModelAndEffort(unittest.TestCase):
         duty = skill("割り振り", model="haiku")
         own = rolelaunch.own_of(Attrs.of({rolelaunch.OWN_MODEL: "opus", rolelaunch.OWN_EFFORT: "medium", "name": "ABC"}))
         self.assertEqual(own, {"model": "opus", "effort": "medium"})
-        self.assertEqual(rolelaunch.launch_flags(r, {}, duty, own), ("opus", "medium", None))
-        self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}, duty, {"model": None, "effort": None}), ("haiku", "low", None))
-        self.assertEqual(rolelaunch.launch_flags(r, {}, None, rolelaunch.own_of(Attrs.of({rolelaunch.OWN_EFFORT: "high"}))), ("sonnet", "high", None))
+        self.assertEqual(rolelaunch.launch_flags(r, {}, duty, own), (("opus", "medium"), None))
+        self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}, duty, {"model": None, "effort": None}), (("haiku", "low"), None))
+        self.assertEqual(rolelaunch.launch_flags(r, {}, None, rolelaunch.own_of(Attrs.of({rolelaunch.OWN_EFFORT: "high"}))), (("sonnet", "high"), None))
         self.assertEqual(json.loads(rolelaunch.launch_key(r, duty, own)), {"model": "opus", "effort": "medium"})
         self.assertEqual(rolelaunch.launch_key(r, duty, rolelaunch.own_of(Attrs.of({}))), rolelaunch.launch_key(r, duty))
         self.assertEqual(rolelaunch.own_of(Attrs.of({})), {"model": None, "effort": None})

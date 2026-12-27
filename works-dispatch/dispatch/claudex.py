@@ -314,20 +314,27 @@ def caller_pid(listed: Sessions, session_id: str | None, ancestors: Container[in
     return None
 
 
-def caller(listed: Sessions, session_id: str | None, ancestors: Container[int | None] = ()) -> tuple[str | None, str | None]:
-    """呼んだ会話（このコマンドを走らせている Claude Code の会話）の (アカウントの名, 会話の名前)。見つからなければ (None, None)。
+class CallerTalk(typing.NamedTuple):
+    """呼んだ会話のアカウントの名と、会話の名前。分からない物は None。"""
+
+    account: str | None
+    name: str | None
+
+
+def caller(listed: Sessions, session_id: str | None, ancestors: Container[int | None] = ()) -> CallerTalk:
+    """呼んだ会話（このコマンドを走らせている Claude Code の会話）。見つからなければ、どちらも None の CallerTalk。
 
     listed は アカウントの名 → そのアカウントの `claude agents --json` の並び。session_id は Claude Code が Bash のツールの子に渡す
     CLAUDE_CODE_SESSION_ID（文書は、フックに渡す session_id と同じ値で、外のツールと会話を結ぶのに使うと書く）。一覧はアカウントの
     設定のフォルダごとなので、その識別子が載っている一覧のアカウントが、呼んだ会話のアカウントである。同じ識別子が複数並ぶときの
     選び方は latest。"""
     if not session_id:
-        return None, None
+        return CallerTalk(None, None)
     for account, items in listed.items():
         s = latest(items, session_id, ancestors)
         if s:
-            return account, s.get("name") or None
-    return None, None
+            return CallerTalk(account, s.get("name") or None)
+    return CallerTalk(None, None)
 
 
 def session_of(env: Mapping[str, str]) -> str | None:

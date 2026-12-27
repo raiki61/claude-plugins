@@ -19,6 +19,7 @@ import typing
 
 import config
 from kit import filex
+from kit.outcome import Refused
 import gitx
 from nodes import batch, land, landqueue, tree
 
@@ -43,25 +44,19 @@ class Line:
     limit: int = 1
 
 
-def place(repo: config.Repo, ports: Ports, config_path: str | None) -> tuple[str | None, str | None]:
-    """(列の置き場, 会社の形に書いたメインブランチ〔無ければ None〕) か、読めなければ (None, 訳)。--queue-run（queuerun.py）も同じ置き場を使う。"""
-    got, why = _rules(repo, ports, config_path)
-    return (None, why) if got is None else (got.queue, got.main)
-
-
-def _rules(repo: config.Repo, ports: Ports, config_path: str | None) -> tuple[Line, None] | tuple[None, str]:
-    """(列〔Line〕, None) か、読めなければ (None, 訳)。"""
+def line_of(repo: config.Repo, ports: Ports, config_path: str | None) -> Line | Refused:
+    """会社の形の列。読めないか列が無ければ訳。--queue-run（queuerun.py）も同じ列を使う。"""
     g = ports.git
     info = tree.read_info(repo.source, config.folder_of(config_path, os.environ),
                           committed=lambda root: tree.committed_info(root, g))
     rules = land.read_rules(info.get("path"), None, info.get("text"))
     if rules["problems"]:
-        return None, "取り込みの決まりが読めない: " + " / ".join(rules["problems"])
+        return Refused("取り込みの決まりが読めない: " + " / ".join(rules["problems"]))
     if not rules["queue"]:
-        return None, NO_QUEUE
+        return Refused(NO_QUEUE)
     common = g.common_dir(repo.source)
     assert common is not None   # 代表の clone なので git の場所
-    return Line(os.path.join(common, rules["queue"]), rules["main"], rules["batch"]), None
+    return Line(os.path.join(common, rules["queue"]), rules["main"], rules["batch"])
 
 
 def write(queue: str, names: Sequence[str]) -> None:
@@ -143,9 +138,9 @@ def main(repo: config.Repo, names: list[str], ports: Ports, config_path: str | N
 
 
 def _main(repo: config.Repo, names: list[str], ports: Ports, config_path: str | None) -> int:
-    line, why = _rules(repo, ports, config_path)
-    if line is None:
-        print(f"止めた: {why}" + ("（列が無いので、入れる順は打った順に決まる）" if why == NO_QUEUE else ""))
+    line = line_of(repo, ports, config_path)
+    if isinstance(line, Refused):
+        print(f"止めた: {line.why}" + ("（列が無いので、入れる順は打った順に決まる）" if line.why == NO_QUEUE else ""))
         return 1
     line = dataclasses.replace(line, main=line.main or ports.default_branch(repo))
     queue = line.queue

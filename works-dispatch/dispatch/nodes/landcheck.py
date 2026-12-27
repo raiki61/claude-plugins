@@ -126,7 +126,7 @@ def taken(source: str, since: str, main: str, head: str, g: Git) -> list[TakenLi
         for old_start, old_count, _, _, _ in hs:
             for n in range(old_start, old_start + old_count):
                 if n in added[path]:
-                    sha, subject = g.blame_line(source, main, path, n)
+                    sha, subject = g.blame_line(source, main, path, n) or (None, None)
                     out.append({"path": path, "line": n, "text": added[path][n], "commit": sha, "subject": subject})
     return out
 

@@ -15,6 +15,7 @@ import config
 import deptbrief
 import deptfind
 from kit import filex
+from kit.outcome import Refused
 import ghx
 import gitx
 import rolelaunch
@@ -96,9 +97,9 @@ class _TaskStart:
         self.where = f"{tree.company_name(self.repo.source, info)}/{a.task}"
         shape = self.shape = roleload.load(info["path"], info["text"])
         role_name, why = (a.role, None) if a.role else role.default(shape, DEFAULT_ROLE)
-        the_role, why = (None, why) if why else role.pick(shape, role_name, a.role is not None)
-        if why:
-            print(f"止めた: {why}")
+        the_role = Refused(why) if why else role.pick(shape, role_name, a.role is not None)
+        if isinstance(the_role, Refused):
+            print(f"止めた: {the_role.why}")
             return 2
         self.role_name, self.the_role = role_name, the_role
         # 部署の名前で引いた受け持ち（[[skills]]。名前が同じ物か、「<受け持ち>：<何をするか>」の受け持ちの物。role.duty_of）に model・effort・
@@ -116,7 +117,7 @@ class _TaskStart:
     def preflight(self) -> int | None:
         """gh のアカウントを決め、始める前の確かめをして、注記を集める。"""
         a, shape, info = self.a, self.shape, self.info
-        self.gh_user, gh_note = role.gh_user(self.repo.gh_user, shape)
+        self.gh_user, gh_note = role.gh_user(self.repo.gh_user, shape), role.gh_user_note(self.repo.gh_user, shape)
         self.repo = self.repo._replace(gh_user=self.gh_user)
         # 始める前の確かめは、部署を立てるこの repo だけを見る（設定の [[repos]] に無い repo も、ほかの repo の足りない物で止めない）
         cfg = self.cfg = self.cfg._replace(repos=(self.repo,))
@@ -159,7 +160,7 @@ class _TaskStart:
                 kept = {"model": None, "effort": None}
             own = {"model": own["model"] or kept["model"], "effort": own["effort"] or kept["effort"]}
         self.own = own
-        self.model, self.effort, flags_note = rolelaunch.launch_flags(self.the_role, ports.env, self.duty, own)
+        (self.model, self.effort), flags_note = rolelaunch.launch_flags(self.the_role, ports.env, self.duty, own)
         if flags_note:
             self.notes.append(flags_note)
         return None
@@ -416,11 +417,10 @@ class _TaskStart:
     def attach(self) -> None:
         """起動した裏の会話を一覧で見つけ、id を属性に書いて窓につなぎ、表示名と札を付ける。"""
         a, ports, path, pane = self.a, self.ports, self.path, self.window
-        talk, why = deptfind.started(ports, self.chosen.get("config_dir"), a.task, path, pane)
-        if talk is None:
+        talk = deptfind.started(ports, self.chosen.get("config_dir"), a.task, path, pane)
+        if isinstance(talk, Refused):
             self.result = "launch_failed"
-            assert why is not None   # 会話が見つからなければ、訳が在る（deptfind.started）
-            self.notes.append(why)
+            self.notes.append(talk.why)
             return
         sid = chat.attach_id(talk)
         assert sid is not None   # 一覧の会話には、短い id か会話の id が在る

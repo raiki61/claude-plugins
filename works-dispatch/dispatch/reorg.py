@@ -20,6 +20,7 @@ import os
 import typing
 
 from kit import filex
+from kit.outcome import Refused
 import config
 import deptattrs
 import gitx
@@ -163,10 +164,11 @@ def reorg(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     source = gitx.root_of(common)
     shape, notes = shape_of(source, a, ports.git)
     notes += shape["problems"]
-    the_role, got, why = _picked_role(a, shape, attrs)
-    if why:
-        print(f"止めた: {why}")
+    picked = _picked_role(a, shape, attrs)
+    if isinstance(picked, Refused):
+        print(f"止めた: {picked.why}")
         return 2
+    the_role, got = picked
     changes, talk_name = _role_changes(a, the_role, got), None
     if a.name:
         ok, talk_name = _name_change(a, ports, attrs, cwd, changes)
@@ -180,14 +182,14 @@ def reorg(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
                   Report(f"部署 {attrs.name or cwd}（役 {the_role}）を組み直す", notes, [SEATED] if seat else [], talk_name))
 
 
-def _picked_role(a: argparse.Namespace, shape: Shape, attrs: deptattrs.Attrs) -> tuple[str, Role | None, str | None]:
-    """組み直した後の役。--role が無ければ今の役。(役の名前, 会社の形の役の項目, 止める訳か None)。"""
+def _picked_role(a: argparse.Namespace, shape: Shape, attrs: deptattrs.Attrs) -> tuple[str, Role | None] | Refused:
+    """組み直した後の役。--role が無ければ今の役。(役の名前, 会社の形の役の項目)。選べなければ止める訳。"""
     if a.role:
-        got, why = role.pick(shape, a.role, True)
-        return role.current(shape, a.role), got, why
+        got = role.pick(shape, a.role, True)
+        return got if isinstance(got, Refused) else (role.current(shape, a.role), got)
     assert attrs.role is not None   # 役の無い場所は reorg が先に断る
     the_role = role.current(shape, attrs.role)
-    return the_role, shape["roles"].get(the_role), None
+    return the_role, shape["roles"].get(the_role)
 
 
 # --seat で席に付いた会話への注記
@@ -213,7 +215,7 @@ def _seat_change(a: argparse.Namespace, ports: Ports, attrs: deptattrs.Attrs, no
         return f"{term.NAME} を読めないので、打った会話と部署の会話を確かめられない（{e}）", {}
     notes += survey.notes
     session = chat.session_of(ports.env)
-    account = ports.caller(survey.sessions)[0] if session else None
+    account = ports.caller(survey.sessions).account if session else None
     if not account:
         return "このコマンドを打った会話が会話の一覧に見えないので、席に付けられない（部署の作業場で動く会話の中から打つ）", {}
     if attrs.session == session:
@@ -258,7 +260,7 @@ def _name_change(a: argparse.Namespace, ports: Ports, attrs: deptattrs.Attrs, cw
         _, _, sessions_, _, companies, _, _ = roster.survey(a.config, ports)
     except term.Error:
         sessions_, companies = {}, []   # 名前のぶつかりを確かめられないだけ（属性は書ける）
-    talk_name = ports.caller(sessions_)[1]
+    talk_name = ports.caller(sessions_).name
     clash = name_clash(companies, cwd, a.name, ports.git)
     if clash:
         print(f"止めた: 「{a.name}」という名前の部署がもう在る（{clash}）。宛先が 1 つに決まらないので、別の名前にする")

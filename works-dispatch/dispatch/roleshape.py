@@ -10,6 +10,7 @@ import typing
 
 import config
 from kit import filex
+from kit.outcome import Refused
 import deptattrs
 import gitx
 import rolelaunch
@@ -92,12 +93,13 @@ def cache_ttl_of(cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.e
     """その場所の会話のプロンプトキャッシュの寿命の秒（rolelaunch.cache_ttl。会社の形の役と受け持ちの promptCacheTtl と会話の環境変数から読む）。
     役が無ければ環境変数だけで決める。決められなければ None。rent-or-buy を切った場所でも読む（wake_compact.compact_turn）。"""
     found = role_duty(cwd, attrs, env)
-    return (rolelaunch.cache_ttl_for(*found, env) if found else rolelaunch.cache_ttl(None, env))[0]
+    ttl = rolelaunch.cache_ttl_for(*found, env) if found else rolelaunch.cache_ttl(None, env)
+    return None if isinstance(ttl, Refused) else ttl
 
 
-def auto_compact_of(cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> tuple[int, None] | tuple[None, str]:
+def auto_compact_of(cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> int | Refused:
     """その場所の会話の、Claude Code の自動の compact の線（rolelaunch.auto_compact。会社の形の役と受け持ちの autoCompactPercent・
-    autoCompactWindow と会話の環境変数から読む）。(トークン, None) か、決められなければ (None, 訳)。役が無ければ環境変数だけで決める。"""
+    autoCompactWindow と会話の環境変数から読む）。決められなければ訳。役が無ければ環境変数だけで決める。"""
     found = role_duty(cwd, attrs, env)
     return rolelaunch.auto_compact_for(*found, env) if found else rolelaunch.auto_compact(None, env)
 

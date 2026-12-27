@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import typing
 
+from kit.outcome import Refused
 import gitx
 
 if typing.TYPE_CHECKING:
@@ -35,18 +36,18 @@ def kept_here(row: CleanRow, ports: Ports) -> list[str]:
     return ports.git.holding_branches(path, head, branch)
 
 
-def on_origin(row: CleanRow, g: Git, merged: Sequence[tuple[int, str]] = ()) -> tuple[str | None, str | None]:
+def on_origin(row: CleanRow, g: Git, merged: Sequence[tuple[int, str]] = ()) -> str | Refused:
     """メインブランチに入っていない部署の行（reason が not_merged）の先頭が、origin のどれかのブランチに在るか（parked_on。merged は
-    leftovers.merged_into の並び）。(ブランチ, None) か (None, 残す訳)。ローカルの origin/* の控えは古いことがあるので、origin に問い合わせる。"""
+    leftovers.merged_into の並び）。在ればそのブランチ、無いか読めなければ残す訳。ローカルの origin/* の控えは古いことがあるので、origin に問い合わせる。"""
     branch = row["branch"]
     try:
         there = parked_on(row["path"], row["pr_head"], branch, g, merged)
     except gitx.GitError as e:
-        return None, f"ブランチがメインブランチに入っておらず、origin のブランチを読めない（{e}）"
+        return Refused(f"ブランチがメインブランチに入っておらず、origin のブランチを読めない（{e}）")
     if there:
-        return there, None
-    return None, (f"ブランチがメインブランチに入っておらず、origin のどのブランチにもローカルのブランチの先頭 {(row['pr_head'] or '-')[:9]} が無い"
-                  + f"。入れずに畳むなら、git push origin {branch} でローカルのブランチの先頭を origin に残してから打ち直す")
+        return there
+    return Refused(f"ブランチがメインブランチに入っておらず、origin のどのブランチにもローカルのブランチの先頭 {(row['pr_head'] or '-')[:9]} が無い"
+                   f"。入れずに畳むなら、git push origin {branch} でローカルのブランチの先頭を origin に残してから打ち直す")
 
 
 def main_of(path: str, g: Git) -> str | None:

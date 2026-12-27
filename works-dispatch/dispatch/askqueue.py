@@ -102,9 +102,9 @@ def queue_ask(ask: Ask, dest: Dest, talks: convos.Talks, notes: list[str], dry_r
     if dry_run:
         return q.preview(waiting, file)
     path = deliver.put(ask.inbox, os.path.basename(file), ask.body)
-    stop, queued = q.enqueue(path)
-    if stop is not None:
-        return stop
+    queued = q.enqueue(path)
+    if not isinstance(queued, str):
+        return queued
     convos.start_reading(dest.spot, q.notes)
     deliver.log(dest.spot.inbox, wake.notice(dest.to, wake.QUEUED, wake.Letter(ask.id, path, None), talks.ports.now()))
     failed = q.wake_dept()
@@ -148,9 +148,9 @@ class _QueueAsk:
                  "渡すときに書く属性: " + "、".join(f"company.{k}={v}" for k, v in ask.boss.items() if v))
         return 0, None
 
-    def enqueue(self, path: str) -> tuple[_Done, None] | tuple[None, str]:
-        """錠の中で、ログに積んだ行を足してから順番待ちに積む。(終わりの組, 積んだ行の detail)。積まずに終わるなら、終わりの組（宛先が
-        畳まれた 1・同じ中身が先に積まれた 0）だけ、積んだら detail だけが在り、もう片方は None。"""
+    def enqueue(self, path: str) -> _Done | str:
+        """錠の中で、ログに積んだ行を足してから順番待ちに積む。積んだら、積んだ行の detail。積まずに終わるなら、終わりの組
+        （宛先が畳まれた 1・同じ中身が先に積まれた 0）。"""
         ask, dest = self.ask, self.dest
         line = deliver.ask_head(ask.id, ask.sender, ask.body, path)   # 返し方のコマンドの字は渡す側が組む（deliver.queued_text）
         marks = {**ask.boss, "fresh": role.FRESH if ask.fresh else None, "ask-digest": ask.digest}
@@ -158,19 +158,19 @@ class _QueueAsk:
             # 錠の中で宛先の属性を読み直す（読んでから今までの間に --handover が宛先を畳んでいれば、誰も渡さない順番待ちに積まない）
             if moved_away(dest.dept["attrs"], self.ports.attrs(dest.dept["path"])):
                 self.say(moved_text(dest.where))
-                return (1, None), None
+                return 1, None
             # 同じ中身の確かめを錠の中でし直す（錠の外で見てから今までの間に、同じタスクを打ったほかの --ask が積んでいれば 2 度渡る）
             same = self.same_in(dest.spot.queued())
             if same:
                 self.link_goal(same.get("id"))   # dry-run は錠の前で返っている
-                return self.report_same(same), None
+                return self.report_same(same)
             # 件が見えた時から、待ち受け・--take・--withdraw・--handover が取ったか移した行を書けるので、頼んだ行はその前に書く（射影は行を時刻の
             # 順に当てる）。書いた後に落ちて件が無ければ、--todo が注記に出し、--withdraw で閉じられる（逆の順だと、頼んだ行の無いタスクが渡る）
             detail = self.record(path)
             wakequeue.enqueue(dest.spot.inbox, dest.spot.place,
                               {"id": ask.id, "to": dest.to, "file": path, "line": line, "required": list(ask.required), "digest": ask.digest,
                                "marks": marks, "at": self.ports.now(), "from": ask.sender, "title": ask.title})
-        return None, detail
+        return detail
 
     def wake_dept(self) -> str | None:
         """積んだ後に部署を動かす。戻せなかったときだけ、その訳をログの nudged の行に残し、出す文を返す。"""

@@ -34,6 +34,7 @@ import typing
 
 import cleankeep
 from kit import filex
+from kit.outcome import Refused
 import inboxio
 import wakenames
 import wakequeue
@@ -103,17 +104,17 @@ def _listed_logs(d: str) -> tuple[list[str], str | None]:
         return [], f"裏の処理の置き場 {d} を読めない（{e.strerror or e}）。この置き場の失敗と止まった物は出ない"
 
 
-def _log_time(kind: str, n: str, log: str) -> tuple[float | None, str | None]:
-    """出力の時刻と、読めない注記の文。名前に時刻が無ければ mtime を見る。並べた後に消えた物は (None, None)。"""
+def _log_time(kind: str, n: str, log: str) -> float | Refused | None:
+    """出力の時刻。名前に時刻が無ければ mtime を見る。並べた後に消えた物は None、読めなければ注記の文。"""
     at = _stamp(n)
     if at is not None:
-        return at, None
+        return at
     try:
-        return os.stat(log).st_mtime, None
+        return os.stat(log).st_mtime
     except FileNotFoundError:
-        return None, None   # 並べた後に消えた（ほかの --tree が古い物として先に消した）
+        return None   # 並べた後に消えた（ほかの --tree が古い物として先に消した）
     except OSError as e:
-        return None, f"裏の処理の出力 {kind}/{n} を読めない（{e.strerror or e}）。終わり方が分からない"
+        return Refused(f"裏の処理の出力 {kind}/{n} を読めない（{e.strerror or e}）。終わり方が分からない")
 
 
 def _run_name(n: str) -> str:
@@ -165,10 +166,11 @@ def background(inbox: str, now: float) -> list[str]:
         fine = _last_fine(d, names, now)
         for n in names:
             log = os.path.join(d, n)
-            at, note = _log_time(kind, n, log)
+            at = _log_time(kind, n, log)
             if at is None:
-                if note:
-                    out.append(note)
+                continue
+            if isinstance(at, Refused):
+                out.append(at.why)
                 continue
             note = _log_note(kind, n, log, now - at, settled=at < fine.get(_run_name(n), at))
             if note:

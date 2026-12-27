@@ -158,14 +158,14 @@ class NewDept:
         import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         a, ports, ask_id, company = self.a, self.ports, self.ask_id, self.company
         book = taskclaim.Book([deliver.inbox_at(company["root"], ports.git), self.inbox, deptattrs.Attrs.of(self.boss).boss_inbox], ports.git, ports.env)
-        pre, stamp, claim_why = taskclaim.take(ask_id, self.repo.source, a.branch, book)
-        if pre == taskclaim.HELD:
-            print("\n".join(self.notes + [f"止めた: {claim_why}"]))
+        claimed = taskclaim.take(ask_id, self.repo.source, a.branch, book)
+        if isinstance(claimed, taskclaim.Held):
+            print("\n".join(self.notes + [f"止めた: {claimed.why}"]))
             return Asked(1)
         path = deliver.put(self.inbox, f"{ask_id}-ask.md", self.body)
         rc, said = self._run_task(path)
         got, status = self._log_new(path, rc, said)
-        self._settle_claim(status, got, (pre, stamp, claim_why), book)
+        self._settle_claim(status, got, claimed, book)
         print("\n".join(self.notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
         return self.reached(rc, ask_id, a.task) if status == "sent" else Asked(rc or 1)
 
@@ -203,19 +203,20 @@ class NewDept:
         queues.log_goal_link(self.goal, ask_id, self.name, ports)
         return got, status
 
-    def _settle_claim(self, status: str, got: Place | None, claim: tuple[str, str | None, str | None], book: taskclaim.Book) -> None:
-        """タスクの取り（claim。台帳 book で taskclaim.take が返した (結末, 印, 訳)）の後始末: 届けば取り（まだなら今取る）を部署の属性に書き、届かなければ放す。"""
+    def _settle_claim(self, status: str, got: Place | None, claimed: taskclaim.Claimed, book: taskclaim.Book) -> None:
+        """タスクの取り（claimed。台帳 book で taskclaim.take が返した物）の後始末: 届けば取り（まだなら今取る）を部署の属性に書き、届かなければ放す。"""
         import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         ports = self.ports
-        pre, stamp, claim_why = claim
-        if status == "sent" and pre != taskclaim.TAKEN:
-            pre, stamp, claim_why = taskclaim.take(self.ask_id, self.repo.source, self.a.branch, book)
-            if pre == taskclaim.HELD:   # 番号を知る者がほかに無いので起きないはず。起きたら訳を出す（立てた部署は止めない）
-                self.notes.append(f"注記: {claim_why}")
-        if status == "sent" and pre == taskclaim.TAKEN and got:
+        if status == "sent" and not isinstance(claimed, taskclaim.Taken):
+            claimed = taskclaim.take(self.ask_id, self.repo.source, self.a.branch, book)
+            if isinstance(claimed, taskclaim.Held):   # 番号を知る者がほかに無いので起きないはず。起きたら訳を出す（立てた部署は止めない）
+                self.notes.append(f"注記: {claimed.why}")
+        if not isinstance(claimed, taskclaim.Taken):
+            return
+        if status == "sent" and got:
             try:
-                provision.mark(got["path"], self.repo.source, {taskclaim.ATTR: stamp}, ports.git)
+                provision.mark(got["path"], self.repo.source, {taskclaim.ATTR: claimed.stamp}, ports.git)
             except (gitx.GitError, OSError) as e:
                 self.notes.append(f"タスクの取り（claim）を部署の属性に書けなかった（{e}）。期限〔{taskclaim.TTL // 60} 分〕を延ばせない")
-        elif pre == taskclaim.TAKEN and stamp:   # 取った（TAKEN）なら、印はいつも在る
-            self.notes += [f"注記: {x}" for x in [taskclaim.release(stamp, book)] if x]
+        else:
+            self.notes += [f"注記: {x}" for x in [taskclaim.release(claimed.stamp, book)] if x]

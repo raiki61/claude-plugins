@@ -53,6 +53,7 @@ import urllib.request
 import api_core
 import api_tokens
 from kit import filex
+from kit.outcome import Refused
 from taskcore import goal as G
 from taskcore import questions as Q
 from taskcore import views as V
@@ -92,29 +93,29 @@ def _url(value: object) -> typing.TypeGuard[str]:
     return isinstance(value, str) and urllib.parse.urlsplit(value).scheme in ("http", "https") and bool(urllib.parse.urlsplit(value).netloc)
 
 
-def load(env: Mapping[str, str] = os.environ, path: str | None = None) -> tuple[NotifyConfig | None, str | None]:
-    """notify.toml と NTFY_BASE から (設定 {"base", "topic", "token", "click_base"} か None, 知らせの字か None)。ファイルが無ければ (None, None)
-    （通知を使わない人に毎回知らせない）。形の外れた物は (None, 訳)。訳にトークンの値は入れない。"""
+def load(env: Mapping[str, str] = os.environ, path: str | None = None) -> NotifyConfig | Refused | None:
+    """notify.toml と NTFY_BASE から設定 {"base", "topic", "token", "click_base"}。ファイルが無ければ None
+    （通知を使わない人に毎回知らせない）。形の外れた物は、訳（知らせの字）。訳にトークンの値は入れない。"""
     path = path or config_path(env)
     try:
         with open(path, "rb") as f:
             raw = tomllib.load(f)
     except FileNotFoundError:
-        return None, None
+        return None
     except (OSError, tomllib.TOMLDecodeError):
-        return None, f"注記: 通知の設定 {path} が TOML として読めないので、通知を出さない"
+        return Refused(f"注記: 通知の設定 {path} が TOML として読めないので、通知を出さない")
     base = env.get("NTFY_BASE") or raw.get("base")
     topic, token, click = raw.get("topic"), raw.get("token"), raw.get("click_base")
     if not _url(base):
-        return None, f"注記: 通知の設定 {path} の base（か NTFY_BASE）が http か https の URL でないので、通知を出さない"
+        return Refused(f"注記: 通知の設定 {path} の base（か NTFY_BASE）が http か https の URL でないので、通知を出さない")
     if not isinstance(topic, str) or not TOPIC_RE.match(topic):
-        return None, f"注記: 通知の設定 {path} の topic が無いか、英数字と - _ の 64 字までの名前でないので、通知を出さない"
+        return Refused(f"注記: 通知の設定 {path} の topic が無いか、英数字と - _ の 64 字までの名前でないので、通知を出さない")
     if token is not None and (not isinstance(token, str) or not token.strip()):
-        return None, f"注記: 通知の設定 {path} の token が字でないので、通知を出さない"
+        return Refused(f"注記: 通知の設定 {path} の token が字でないので、通知を出さない")
     if click is not None and not _url(click):
-        return None, f"注記: 通知の設定 {path} の click_base が http か https の URL でないので、通知を出さない"
+        return Refused(f"注記: 通知の設定 {path} の click_base が http か https の URL でないので、通知を出さない")
     return {"base": base.rstrip("/"), "topic": topic, "token": token.strip() if token else None,
-            "click_base": click.rstrip("/") if click else None}, None
+            "click_base": click.rstrip("/") if click else None}
 
 
 def describe(conf: NotifyConfig) -> str:
@@ -332,9 +333,9 @@ class Notifier:
 
 def from_env(env: Mapping[str, str] = os.environ) -> tuple[Notifier, str | None]:
     """(Notifier, 起動の時に出す字か None)。設定が無い・外れていれば、enabled が偽の Notifier。"""
-    conf, note = load(env)
-    if conf is not None:
-        if (urllib.parse.urlsplit(conf["base"]).hostname or "") in PUBLIC and conf.get("click_base"):
-            conf = {**conf, "click_base": None}   # 公開のサーバーには Click を付けない（tailnet の名前が漏れる。設計の 4）
-        note = describe(conf)
-    return Notifier(conf, record_path(env)), note
+    conf = load(env)
+    if conf is None or isinstance(conf, Refused):
+        return Notifier(None, record_path(env)), conf.why if conf else None
+    if (urllib.parse.urlsplit(conf["base"]).hostname or "") in PUBLIC and conf.get("click_base"):
+        conf = {**conf, "click_base": None}   # 公開のサーバーには Click を付けない（tailnet の名前が漏れる。設計の 4）
+    return Notifier(conf, record_path(env)), describe(conf)

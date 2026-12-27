@@ -49,7 +49,7 @@ exact = true
 root_module = "allow"
 
 # 段 0
-# 使い回せる部品の置き場（ライブラリの元。フォルダごと 1 つ。中は filex・cmdrun・procx・timex）。標準ライブラリだけを読む（depends_on は空のまま。
+# 使い回せる部品の置き場（ライブラリの元。フォルダごと 1 つ。中は filex・cmdrun・outcome・procx・timex・py311）。標準ライブラリだけを読む（depends_on は空のまま。
 # libs/ へそのまま切り出せる形に保つ。docs/standards/shared-libraries.md の決まり 3）
 [[modules]]
 path = "kit"
@@ -93,6 +93,11 @@ depends_on = []
 
 [[modules]]
 path = "known_keys"
+depends_on = []
+
+# 束の回の結末（landbatch が作って読む。ほかの *types は型の検査だけが読むので、置き場に書かない）
+[[modules]]
+path = "landtypes"
 depends_on = []
 
 [[modules]]
@@ -254,7 +259,7 @@ depends_on = ["claudex", "claudex_price", "claudex_proc", "claudex_talk", "claud
 # 部署を消しても成果が残るか（retire と cleans が読む）
 [[modules]]
 path = "retiresafe"
-depends_on = ["gitx"]
+depends_on = ["gitx", "kit"]
 
 # 段 3
 [[modules]]
@@ -306,7 +311,7 @@ depends_on = ["jsonio", "ports"]
 
 [[modules]]
 path = "nodes.role"
-depends_on = ["deptattrs", "gitx"]
+depends_on = ["deptattrs", "gitx", "kit"]
 
 [[modules]]
 path = "nodes.turn"
@@ -336,7 +341,7 @@ depends_on = ["deptattrs", "kit", "wakemark", "wakenames", "wakestate"]
 
 [[modules]]
 path = "rentx"
-depends_on = ["installed", "ports"]
+depends_on = ["installed", "kit", "ports"]
 
 [[modules]]
 path = "windows"
@@ -346,7 +351,7 @@ depends_on = ["ports"]
 # role ノードから分けた 2 本（タスク 4f1797）。ノードでなく共有の部品として置く（ノードの nodes.tree が読むので、ノードに置くと D3 を破る）。
 [[modules]]
 path = "rolelaunch"
-depends_on = ["deptattrs", "known_keys", "nodes.role", "ports"]
+depends_on = ["deptattrs", "kit", "known_keys", "nodes.role", "ports"]
 
 [[modules]]
 path = "roleload"
@@ -425,7 +430,7 @@ depends_on = ["deptattrs", "kit", "gitx", "known_keys", "nodes.role", "nodes.sta
 # 会話 1 つの測り。期間の全部の会話をまとめて出す rentfx から分けた（タスク 24c666）
 [[modules]]
 path = "renttalk"
-depends_on = ["ports", "rentx", "wakenames"]
+depends_on = ["kit", "ports", "rentx", "wakenames"]
 
 [[modules]]
 path = "rentfx"
@@ -443,7 +448,8 @@ depends_on = ["config", "deptattrs", "gitx", "nodes.deliver", "nodes.provision",
 
 [[modules]]
 path = "wake_window"
-depends_on = ["deptattrs", "gitx", "nodes.keys", "nodes.provision", "placeattrs", "ports", "wakemark", "wakenames", "wakestate", "windows"]
+depends_on = ["deptattrs", "gitx", "kit", "nodes.keys", "nodes.provision", "placeattrs", "ports", "wakemark", "wakenames", "wakestate",
+    "windows"]
 
 # 電話への通知（ntfy。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4）。--board の見張りが射影の差分を渡す
 [[modules]]
@@ -525,7 +531,7 @@ depends_on = ["api_core", "boardview", "deptattrs", "nodes.deliver", "taskcore"]
 
 [[modules]]
 path = "goals"
-depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo"]
+depends_on = ["kit", "nodes.deliver", "ports", "roster", "taskcore", "todo"]
 
 [[modules]]
 path = "nodes.accounts"
@@ -538,7 +544,7 @@ depends_on = ["kit", "nodes.landqueue", "nodes.provision", "nodes.tools"]
 
 [[modules]]
 path = "queuerun"
-depends_on = ["gitx", "landorder", "nodes.landqueue"]
+depends_on = ["gitx", "kit", "landorder", "nodes.landqueue"]
 
 [[modules]]
 path = "queues"
@@ -562,7 +568,7 @@ depends_on = ["config", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.laun
 
 [[modules]]
 path = "areas"
-depends_on = ["goals", "nodes.deliver", "taskcore"]
+depends_on = ["goals", "kit", "nodes.deliver", "taskcore"]
 
 [[modules]]
 path = "relays"
@@ -802,8 +808,8 @@ depends_on = ["autoask", "calls", "config", "deptattrs", "gitx", "kit", "nodes.d
 
 [[modules]]
 path = "calls"
-depends_on = ["askboss", "autoask", "config", "deliver_target", "gitx", "nodes.deliver", "nodes.role", "nodes.tools", "nodes.tree",
-    "ports", "roleload", "roster", "shaperole", "toolplace"]
+depends_on = ["askboss", "autoask", "config", "deliver_target", "gitx", "kit", "nodes.deliver", "nodes.role", "nodes.tools",
+    "nodes.tree", "ports", "roleload", "roster", "shaperole", "toolplace"]
 
 [[modules]]
 path = "cleans"
@@ -824,7 +830,7 @@ depends_on = ["askboss", "config", "deliver_close", "deliver_find", "deliver_fro
 
 [[modules]]
 path = "landbatch"
-depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land", "nodes.landcheck",
+depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "landtypes", "nodes.batch", "nodes.land", "nodes.landcheck",
     "nodes.landqueue", "nodes.landrebase"]
 
 # 段 14
@@ -896,8 +902,8 @@ depends_on = ["deptattrs", "deptstart", "ghx", "gitx", "nodes.deliver", "nodes.w
 
 [[modules]]
 path = "catchup_fold"
-depends_on = ["catchup_busy", "catchup_depts", "config", "deliver_target", "deptattrs", "ghx", "gitx", "leftovers", "nodes.clean",
-    "nodes.deliver", "nodes.tree", "ports", "retire", "rounds", "says", "shapes"]
+depends_on = ["catchup_busy", "catchup_depts", "config", "deliver_target", "deptattrs", "ghx", "gitx", "kit", "leftovers",
+    "nodes.clean", "nodes.deliver", "nodes.tree", "ports", "retire", "rounds", "says", "shapes"]
 
 [[modules]]
 path = "prdept"
@@ -960,7 +966,8 @@ depends_on = ["aftercalls", "autoask", "catchups", "cleans", "config", "deptstar
 # 段 20（段 19 の apicmds の result を読む口）
 [[modules]]
 path = "askcmds"
-depends_on = ["api_core", "apicmds", "deptstart", "goals", "inboxio", "nudges", "askflow", "ports", "queuecmds", "routing", "says", "starts"]
+depends_on = ["api_core", "apicmds", "askflow", "deptstart", "goals", "inboxio", "kit", "nudges", "ports", "queuecmds", "routing",
+    "says", "starts"]
 
 [[modules]]
 path = "viewcmds"

@@ -30,6 +30,7 @@ import sys
 import typing
 
 from kit import filex, timex
+from kit.outcome import Refused
 import gitx
 from ports import chat, term
 import autoask
@@ -61,21 +62,21 @@ def _skill(info: Info, name: str) -> Skill | None:
     return next((s for s in info.get("skills", []) if s["name"] == name), None)
 
 
-def _text(root: str, info: Info, st: Start, g: Git) -> tuple[str, None] | tuple[None, str]:
+def _text(root: str, info: Info, st: Start, g: Git) -> str | Refused:
     """タスクの本文の字か、読めない訳。brief は会社の形と同じ所（origin の既定のブランチ、無ければ代表の clone の作業ツリー）から読む。"""
     text, rel = st.get("text"), st.get("brief")
     if text:
-        return text, None
+        return text
     assert rel is not None   # 起動方法は brief か text のどちらかを持つ（nodes/start.py の parse）
     ref = g.origin_head(root) if info.get("source") == "origin" else None
     if ref:
         got = g.file_at(root, ref, rel)
-        return (got, None) if got is not None else (None, f"タスクの本文 {ref}:{rel} が無い")
+        return got if got is not None else Refused(f"タスクの本文 {ref}:{rel} が無い")
     try:
         with open(os.path.join(root, rel), encoding="utf-8") as f:
-            return f.read(), None
+            return f.read()
     except OSError as e:
-        return None, f"タスクの本文 {rel} を読めない（{e}）"
+        return Refused(f"タスクの本文 {rel} を読めない（{e}）")
 
 
 def _book(company: Company, found: roster.Survey, ports: Ports) -> deliver_target.Book:
@@ -191,9 +192,9 @@ def fire(company: Company, skill: Skill, by: str, found: roster.Survey, asks: au
     # 立て、後から同じ受け持ちへ頼んだ物がみなその部署の順番待ちに積まれた（タスク番号 36ea2a）。受け持ちの名前の always の部署が立って
     # いれば、今までどおりその順番待ちに積む。per-ask かはタスクと同じく、tree.read_info が解いた受け持ちの lifetime（deliver_target.find_target の per_ask）
     per_ask = skill.get("lifetime") == role.PER_ASK and not resident
-    text, why = _text(company["root"], info, st, ports.git)
-    if text is None:
-        return 1, [f"止めた: {why}"]
+    text = _text(company["root"], info, st, ports.git)
+    if isinstance(text, Refused):
+        return 1, [f"止めた: {text.why}"]
     try:
         boss, report_to = _boss(st["report_to"], _book(company, found, ports), ports)
     except deliver_target.DeliverError as e:
@@ -212,11 +213,11 @@ def _caller(a: argparse.Namespace, ports: Ports, cwd: str, sessions_: Sessions) 
     sid = chat.session_of(ports.env)
     if not sid:
         return None
-    return a.from_name or roster.place_name(cwd, sid, ports) or ports.caller(sessions_)[1] or "名の無い会話"
+    return a.from_name or roster.place_name(cwd, sid, ports) or ports.caller(sessions_).name or "名の無い会話"
 
 
-def _company_to_start(target: str, companies: Sequence[Company], ports: Ports, cwd: str) -> tuple[Company, str, None] | tuple[None, str, str]:
-    """--start の宛先（「会社/受け持ち」か、打った場所の会社の受け持ちの名前）の (会社, 受け持ちの名前, 止める訳か None)。"""
+def _company_to_start(target: str, companies: Sequence[Company], ports: Ports, cwd: str) -> tuple[Company, str] | Refused:
+    """--start の宛先（「会社/受け持ち」か、打った場所の会社の受け持ちの名前）の (会社, 受け持ちの名前)。会社が決まらなければ止める訳。"""
     where, sep, name = target.strip().rpartition("/")
     if sep and where:
         pool = deliver_target.company_pool(companies, where)
@@ -225,11 +226,11 @@ def _company_to_start(target: str, companies: Sequence[Company], ports: Ports, c
         here = gitx.root_of(common) if common else None
         pool = [c for c in companies if here and filex.same(c["root"], here)]
     if not pool:
-        return None, name, f"受け持ち「{target}」の会社が {term.NAME} に開いていない（「会社/受け持ち」で渡すか、会社の場所から打つ）"
+        return Refused(f"受け持ち「{target}」の会社が {term.NAME} に開いていない（「会社/受け持ち」で渡すか、会社の場所から打つ）")
     try:
-        return deliver_target.one_company(pool, where or pool[0]["name"]), name, None
+        return deliver_target.one_company(pool, where or pool[0]["name"]), name
     except deliver_target.DeliverError as e:
-        return None, name, str(e)
+        return Refused(str(e))
 
 
 def start_now(a: argparse.Namespace, ports: Ports, cwd: str, task: TaskWay) -> int:
@@ -240,10 +241,11 @@ def start_now(a: argparse.Namespace, ports: Ports, cwd: str, task: TaskWay) -> i
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
     notes = found.notes
-    company, name, why = _company_to_start(a.start, found.companies, ports, cwd)
-    if company is None:
-        print("\n".join(notes + [f"止めた: {why}"]))
+    target = _company_to_start(a.start, found.companies, ports, cwd)
+    if isinstance(target, Refused):
+        print("\n".join(notes + [f"止めた: {target.why}"]))
         return 2
+    company, name = target
     info = tree.read_info(company["root"], found.settings, ports.git)
     skill = _skill(info, name)
     st = skill.get("start") if skill else None

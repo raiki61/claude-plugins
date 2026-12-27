@@ -23,6 +23,7 @@ import subprocess
 import sys
 import typing
 
+from kit.outcome import Refused
 import config
 import gitx
 from ports import term
@@ -115,42 +116,43 @@ def run_tool(command: str, cwd: str, value: object, env: Mapping[str, str] | Non
     return p.returncode, p.stdout or "", (p.stdout or "") + (p.stderr or "")
 
 
-def _company_root(target: str, ports: Ports, cwd: str, config_path: str | None) -> tuple[tuple[str, str, str, Info], None] | tuple[None, str]:
+def _company_root(target: str, ports: Ports, cwd: str, config_path: str | None) -> tuple[str, str, str, Info] | Refused:
     """「会社/役」の会社の (代表の clone のルート, 会社の名前, 役) か、止める訳。会社を省けば打った場所の会社。"""
     company, sep, name = target.strip().rpartition("/")
     if not name:
-        return None, f"宛先「{target}」に役が無い（「会社/役」か役で渡す）"
+        return Refused(f"宛先「{target}」に役が無い（「会社/役」か役で渡す）")
     settings = config.folder_of(config_path, os.environ)
     if sep and company:
         try:
             companies = roster.survey(config_path, ports).companies
         except term.Error as e:
-            return None, f"{term.NAME} を読めないので会社「{company}」を探せない（{e}）"
+            return Refused(f"{term.NAME} を読めないので会社「{company}」を探せない（{e}）")
         hit = deliver_target.company_pool(companies, company)
         if not hit:
-            return None, f"会社「{company}」が {term.NAME} に開いていない"
+            return Refused(f"会社「{company}」が {term.NAME} に開いていない")
         try:
             root = deliver_target.one_company(hit, company)["root"]
         except deliver_target.DeliverError as e:
-            return None, str(e)
+            return Refused(str(e))
     else:
         common = ports.git.common_dir(cwd)
         if not common:
-            return None, f"{cwd} が git でないので会社が決まらない（「会社/役」で渡す）"
+            return Refused(f"{cwd} が git でないので会社が決まらない（「会社/役」で渡す）")
         root = gitx.root_of(common)
     info = tree.read_info(root, settings, ports.git)
-    return (root, tree.company_name(root, info), name, info), None
+    return root, tree.company_name(root, info), name, info
 
 
-def _input(text: str | None) -> tuple[object, str | None]:
-    """--input の字（JSON の字か @ファイル。省けば {}）を読む。(値, 訳か None)。"""
+def _input(text: str | None) -> object | Refused:
+    """--input の字（JSON の字か @ファイル。省けば {}）を読む。読めなければ訳。"""
     raw = text or "{}"
     try:
         if raw.startswith("@"):
             raw = pathlib.Path(os.path.expanduser(raw[1:])).read_text(encoding="utf-8")
-        return json.loads(raw), None
+        value: object = json.loads(raw)
+        return value
     except (OSError, ValueError) as e:
-        return None, f"入力を JSON として読めない（{e}）"
+        return Refused(f"入力を JSON として読めない（{e}）")
 
 
 def _place_failed(inbox: str, req: Request, ports: Ports, error: Exception) -> tuple[int, list[str]]:
@@ -164,22 +166,21 @@ def _place_failed(inbox: str, req: Request, ports: Ports, error: Exception) -> t
     return 1, lines
 
 
-def _find(company: Company, req: Request) -> tuple[Tool | None, str | None]:
-    """呼び req のツールの定義。(定義か None, 止める訳か None)。役にそのツールが無い・入力が形に合わないなら止める。"""
-    found, why = tools.find(company.shape["roles"], req.role, req.tool)
-    if found is None:
-        return None, why
-    _, tool = found
+def _find(company: Company, req: Request) -> Tool | Refused:
+    """呼び req のツールの定義。役にそのツールが無い・入力が形に合わないなら、止める訳。"""
+    tool = tools.find(company.shape["roles"], req.role, req.tool)
+    if isinstance(tool, Refused):
+        return tool
     bad = tools.check_input(tool["inputSchema"], req.value)
-    return tool, f"ツール {req} の入力が形に合わない: " + "、".join(bad) if bad else None
+    return Refused(f"ツール {req} の入力が形に合わない: " + "、".join(bad)) if bad else tool
 
 
 def invoke(company: Company, req: Request, asks: autoask.AutoAsk, origin: Origin = Origin()) -> tuple[int, list[str]]:
     """会社 company（Company）のツールを 1 つ、呼び req（Request）で走らせ、片づかなければ asks（autoask.AutoAsk）で回す。
     (終了の値 0・3・1・2, 出す行の並び)。origin（Origin）は呼びの出どころ。"""
-    tool, why = _find(company, req)
-    if why or tool is None:
-        return 2, [f"止めた: {why}"]
+    tool = _find(company, req)
+    if isinstance(tool, Refused):
+        return 2, [f"止めた: {tool.why}"]
     ports, cwd = asks.ports, origin.cwd or company.root
     common = ports.git.common_dir(company.root)
     assert common is not None   # 代表の clone なので git の場所
@@ -274,24 +275,23 @@ def hand_over(company: Company, req: Request, miss: Miss, asks: autoask.AutoAsk,
 def call(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
     """--call。終了の値（0 片づいた・3 AI に回した・1 回せなかったか、打ち直しか空打ちなので回さなかった・2 使い方の誤り）。"""
     target, tool_name = a.call
-    got, why = _company_root(target, ports, cwd, a.config)
-    if got is None:
-        print(f"止めた: {why}")
+    got = _company_root(target, ports, cwd, a.config)
+    if isinstance(got, Refused):
+        print(f"止めた: {got.why}")
         return 2
     root, _, role_name, info = got
-    value, why = _input(a.input)
-    if why:
-        print(f"止めた: {why}")
+    value = _input(a.input)
+    if isinstance(value, Refused):
+        print(f"止めた: {value.why}")
         return 2
     company = Company.read(root, info)
     role_name = role.current(company.shape, role_name)   # 前の名前（former_names）で呼んでも今の役のツールを引く
     notes = [f"注記: {p}" for p in info.get("problems", []) + company.shape["problems"]]
     if a.dry_run:
-        found, why = tools.find(company.shape["roles"], role_name, tool_name)
-        if found is None:
-            print("\n".join(notes + [f"止めた: {why}"]))
+        tool = tools.find(company.shape["roles"], role_name, tool_name)
+        if isinstance(tool, Refused):
+            print("\n".join(notes + [f"止めた: {tool.why}"]))
             return 2
-        _, tool = found
         bad = tools.check_input(tool["inputSchema"], value)
         print("\n".join(notes + [f"呼ぶツール: {company.name}/{role_name} の {tool_name}（{tools.label(tool)}）",
                                  f"- 走らせる: {tool['command']}（origin の既定のブランチの中身を一時の worktree に出し、そのルートで。"

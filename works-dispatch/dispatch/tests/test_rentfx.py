@@ -23,7 +23,7 @@ import wakenames
 import wakestate
 from ports import chat, chat_talk
 from . import scratch
-from .typed import given, wake_plan
+from .typed import given, refusal, taken, wake_plan
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -68,7 +68,7 @@ def write(rows: Iterable[Mapping[str, object]], path: str | None = None) -> str:
 
 
 def prices() -> renttalk.Prices:
-    return renttalk.Prices(ask=lambda model: ({"rates": RATES}, None))
+    return renttalk.Prices(ask=lambda model: {"rates": RATES})
 
 
 class Marks(unittest.TestCase):
@@ -287,17 +287,15 @@ class PartCommands(unittest.TestCase):
     def test_the_real_part_keeps_outcomes_once_and_reads_them_back(self) -> None:
         # リポジトリの隣の部品を本当に起動する。記録は一時のファイルに書かせる
         env = dict(os.environ, RENT_OR_BUY_RECORD=os.path.join(scratch(), "d.jsonl"))
-        got, why = rentx.prices("claude-opus-5-5", launch=rentx.Launch(env=env))
-        self.assertIsNone(why)
-        self.assertEqual(set(given(got)["rates"]), set(RATES))
+        got = rentx.prices("claude-opus-5-5", launch=rentx.Launch(env=env))
+        self.assertEqual(set(taken(got)["rates"]), set(RATES))
         item: OutcomeRow = {"key": "s1/0000abcd", "paid": 0.1, "alternative": None, "detail": {"action": None, "gap": None}}
-        self.assertEqual(rentx.outcome([item], launch=rentx.Launch(env=env)), ({"recorded": 1, "duplicates": 0}, None))
-        self.assertEqual(rentx.outcome([item], launch=rentx.Launch(env=env)), ({"recorded": 0, "duplicates": 1}, None))
-        rows, why = rentx.records(since="2000-01-01T00:00:00Z", launch=rentx.Launch(env=env))
-        self.assertEqual(([r["scene"] for r in given(rows)], why), (["outcome"], None))
-        done, why = rentx.outcome([typing.cast("OutcomeRow", {"key": "", "paid": 0})], launch=rentx.Launch(env=env))
-        self.assertIsNone(done)
-        self.assertIn("終了コード 2", given(why))
+        self.assertEqual(rentx.outcome([item], launch=rentx.Launch(env=env)), {"recorded": 1, "duplicates": 0})
+        self.assertEqual(rentx.outcome([item], launch=rentx.Launch(env=env)), {"recorded": 0, "duplicates": 1})
+        rows = rentx.records(since="2000-01-01T00:00:00Z", launch=rentx.Launch(env=env))
+        self.assertEqual([r["scene"] for r in taken(rows)], ["outcome"])
+        done = rentx.outcome([typing.cast("OutcomeRow", {"key": "", "paid": 0})], launch=rentx.Launch(env=env))
+        self.assertIn("終了コード 2", refusal(done))
 
 
 class Command(unittest.TestCase):

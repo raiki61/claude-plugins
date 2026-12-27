@@ -30,6 +30,7 @@ import tempfile
 import typing
 
 from kit import filex, procx
+from kit.outcome import Refused
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -48,20 +49,20 @@ LET_GO = "let-go"   # 場所の隣に置く、作った処理が片付けを終�
 TYPES: dict[str, type] = {"string": str, "boolean": bool, "array": list, "object": dict}
 
 
-def find(roles: Mapping[str, Role], role_name: str, tool_name: str) -> tuple[tuple[Role, Tool], None] | tuple[None, str]:
-    """(役の項目, ツール) か、見つからない訳の文。"""
+def find(roles: Mapping[str, Role], role_name: str, tool_name: str) -> Tool | Refused:
+    """会社の形の役のツールの定義。使える物が見つからなければ訳。"""
     the_role = roles.get(role_name)
     if the_role is None:
-        return None, f"役「{role_name}」が会社の形に無い（在る役: {'、'.join(roles) or 'なし'}）"
+        return Refused(f"役「{role_name}」が会社の形に無い（在る役: {'、'.join(roles) or 'なし'}）")
     tool = next((t for t in the_role.get("tools") or [] if t["name"] == tool_name), None)
     if tool is None:
         names = "、".join(t["name"] for t in the_role.get("tools") or []) or "なし"
-        return None, f"役「{role_name}」にツール「{tool_name}」が無い（在るツール: {names}）"
+        return Refused(f"役「{role_name}」にツール「{tool_name}」が無い（在るツール: {names}）")
     unchecked = schema_problems(tool["inputSchema"])
     if unchecked:   # 書いた制約が黙って効かないまま走らせない
-        return None, (f"役「{role_name}」のツール「{tool_name}」の inputSchema の {', '.join(unchecked)} は入力の検査が確かめないので走らせない。"
-                      f"使えるのは {', '.join(sorted(SCHEMA_KEYS))} と、各鍵の {', '.join(sorted(PROPERTY_KEYS))}")
-    return (the_role, tool), None
+        return Refused(f"役「{role_name}」のツール「{tool_name}」の inputSchema の {', '.join(unchecked)} は入力の検査が確かめないので走らせない。"
+                       f"使えるのは {', '.join(sorted(SCHEMA_KEYS))} と、各鍵の {', '.join(sorted(PROPERTY_KEYS))}")
+    return tool
 
 
 def _typed(value: object, kind: str) -> bool:

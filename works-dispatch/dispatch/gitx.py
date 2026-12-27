@@ -386,13 +386,13 @@ def diff_zero(cwd: str, a: str, b: str, runner: Runner = gitcore.default_runner)
                   "--src-prefix=a/", "--dst-prefix=b/", a, b], runner)
 
 
-def blame_line(cwd: str, rev: str, path: str, line: int, runner: Runner = gitcore.default_runner) -> tuple[str | None, str | None]:
-    """rev の path の line 行目を最後に変えた commit の (id, 件名)。読めなければ (None, None)。"""
+def blame_line(cwd: str, rev: str, path: str, line: int, runner: Runner = gitcore.default_runner) -> tuple[str, str] | None:
+    """rev の path の line 行目を最後に変えた commit の (id, 件名)。読めなければ None。"""
     out = gitcore.run_git(cwd, ["blame", "--porcelain", "-L", f"{line},{line}", rev, "--", path], runner) or ""
     lines = out.splitlines()
     sha = lines[0].split()[0] if lines and lines[0].split() else None
-    summary = next((x[len("summary "):] for x in lines if x.startswith("summary ")), None)
-    return sha, summary
+    summary = next((x[len("summary "):] for x in lines if x.startswith("summary ")), "")
+    return (sha, summary) if sha else None
 
 
 def origin_head(cwd: str, runner: Runner = gitcore.default_runner) -> str | None:

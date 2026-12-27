@@ -69,7 +69,7 @@ def _typer(pane: str, h: Term, cwd: str, common: str, sid: str | None) -> Callab
     return lambda text: keys.type_command(pane, h, text, record)
 
 
-def _jobs(payload: Payload, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str | None, str | None, str | None]:
+def _jobs(payload: Payload, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str | None, ...]:
     """この会話の裏の処理の短い id になりうる物（窓の前で attach している claude を、この会話の物と見分ける）。"""
     return attrs.job, chat.job_of(env), chat.attach_id(None, payload.get("session_id"))
 

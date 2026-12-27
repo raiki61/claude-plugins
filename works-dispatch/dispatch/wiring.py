@@ -350,8 +350,8 @@ class Ports:
         import vscode
         return vscode.open_pages([p for p in (vscode.page_path(repo.repo, n) for n in numbers) if p.is_file()], self.env)
 
-    def caller(self, listed: Sessions) -> tuple[str | None, str | None]:
-        """このコマンドを走らせている会話の (アカウントの名, 会話の名前)。Claude Code の中から走っていなければ (None, None)。"""
+    def caller(self, listed: Sessions) -> chat.CallerTalk:
+        """このコマンドを走らせている会話。Claude Code の中から走っていなければ、どちらも None。"""
         from ports import chat_proc
         return chat.caller(listed, self.env.get("CLAUDE_CODE_SESSION_ID"), chat_proc.ancestors())
 

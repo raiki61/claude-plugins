@@ -1,11 +1,12 @@
 """部署の成果をメインブランチに入れる流れ（--land）と、機械窓口のツールを走らせる場所の値の形。作るのは nodes/land.py（ゲートの結末）・
 nodes/landcheck.py（消す行）・landbatch.py（束の回の結末）・nodes/tools.py（場所の扱い）で、読むのは landing.py とそこから分けた land*.py・toolplace.py。
 
-どれも実行時は普通の dict か組で、ここは型だけを持つ。
+束の回の結末（BatchEnd）は、結末ごとに別の型の物にする。ほかは実行時には普通の dict か組で、ここは型だけを持つ。
 """
 
 from __future__ import annotations
 
+import dataclasses
 import typing
 
 if typing.TYPE_CHECKING:
@@ -17,10 +18,47 @@ if typing.TYPE_CHECKING:
     from porttypes import Run
 
 Hunk = tuple[int, int, int, int, list[str]]   # 差分の 1 か所（古い側の始まり・数・新しい側の始まり・数・行の並び）
-Pushed = tuple[str, "str | None", "list[TicketFacts]"]   # push し終えた束（候補の commit・ゲートのブランチ・乗せた札）
-BatchStop = tuple[typing.Literal["stop"], int] | tuple[typing.Literal["moved"], str]   # 束を push せずに終えた回（終わりの値・新しい先頭）
-BatchEnd = (BatchStop | tuple[typing.Literal["single", "red"], None] | tuple[typing.Literal["gone"], "list[TicketFacts]"]
-            | tuple[typing.Literal["pushed"], Pushed])   # 束を 1 回回した結末と、結末ごとの値（landbatch._batch_once）
+
+
+# 束を 1 回回した結末（landbatch._batch_once）。結末ごとに要る値だけを持つ
+@dataclasses.dataclass(frozen=True)
+class Pushed:
+    """束をメインブランチへ push し終えた。"""
+
+    candidate: str
+    ref: str | None   # ゲートのブランチ
+    kept: list[TicketFacts]   # 乗せた札
+
+
+@dataclasses.dataclass(frozen=True)
+class Untied:
+    """束にしないか、赤でほどいた。束ね役 1 本を先頭 head で回す。"""
+
+    head: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Shrunk:
+    """ゲートの間に乗る札が抜けた。残す札 riders で束を作り直す。"""
+
+    riders: list[TicketFacts]
+
+
+@dataclasses.dataclass(frozen=True)
+class Moved:
+    """ゲートの間にメインブランチが tip へ進んだ。"""
+
+    tip: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Stopped:
+    """終わりの値 code で止める。"""
+
+    code: int
+
+
+BatchEnd = Pushed | Untied | Shrunk | Moved | Stopped
 
 
 class GateVerdict(typing.TypedDict):

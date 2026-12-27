@@ -10,6 +10,7 @@ import dataclasses
 import math
 import typing
 
+from kit.outcome import Refused
 import rentx
 from ports import chat
 import wakenames
@@ -18,7 +19,7 @@ if typing.TYPE_CHECKING:
     from talktypes import Event, RequestEvent, SaidEvent
     from collections.abc import Callable, Iterable
     from renttypes import CompactRow, CompactSide, PriceAnswer, RateName, Rates, RequestRow, TalkTurn, Wait, WaitSum
-    AskPrices = Callable[[str], tuple[PriceAnswer | None, str | None]]   # モデルの名前 → (部品の答え, 答えられない訳)
+    AskPrices = Callable[[str], PriceAnswer | Refused]   # モデルの名前 → 部品の答えか、答えられない訳
 
 # 会話の記録の中で、待ち受けが渡した文を見分ける印（試験 test_rentfx が、今の文に含まれることを確かめる）
 ASK_MARK = "good time to compact"                      # compact の焦点の問い（wake_compact.CONSULT_TEXT。前の版のターンの終わりの問いも同じ字を持つ）
@@ -56,10 +57,11 @@ class Prices:
 
     def of(self, model: str) -> Rates | None:
         if model not in self.rates:
-            got, why = self.ask(model)
-            self.rates[model] = got.get("rates") if got else None
-            if why:
-                self.unknown[model] = why
+            got = self.ask(model)
+            if isinstance(got, Refused):
+                self.rates[model], self.unknown[model] = None, got.why
+            else:
+                self.rates[model] = got.get("rates")
         return self.rates[model]
 
     def cost(self, r: RequestRow) -> float:

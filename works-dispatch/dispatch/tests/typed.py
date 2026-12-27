@@ -8,6 +8,7 @@ from __future__ import annotations
 import typing
 
 from deptattrs import Attrs
+from kit.outcome import Refused
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -28,6 +29,20 @@ def given(value: T | None) -> T:
     if value is None:
         raise AssertionError("値が無い")
     return value
+
+
+def taken(value: T | Refused | None) -> T:
+    """取れたはずの値（kit.outcome の形の返り値から）。無いか、取れない訳なら試験を赤にする。"""
+    if isinstance(value, Refused):
+        raise AssertionError(f"取れなかった: {value.why}")
+    return given(value)
+
+
+def refusal(value: object) -> str:
+    """取れないはずの訳の字（kit.outcome の形の返り値から）。訳でなければ試験を赤にする。"""
+    if not isinstance(value, Refused):
+        raise AssertionError(f"訳でない: {value!r}")
+    return value.why
 
 
 def party(value: RowParty | str | None) -> RowParty:
@@ -161,9 +176,9 @@ def place(path: str, branch: str | None, *, linked: bool = True, workspace: str 
     return {"path": path, "branch": branch, "linked": linked, "workspace": workspace, "prunable": prunable}
 
 
-def answered(**answer: Unpack[RentAnswer]) -> tuple[RentAnswer, None]:
+def answered(**answer: Unpack[RentAnswer]) -> RentAnswer:
     """借りるか買うかの部品が答えられたときの、口の答え（renttypes.RentHeard）。"""
-    return answer, None
+    return answer
 
 
 def noted(log: list[T], item: T, answer: R) -> R:

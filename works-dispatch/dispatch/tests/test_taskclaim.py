@@ -38,8 +38,14 @@ class TaskClaim(unittest.TestCase):
         """この場の受信箱と時計で取る台帳。"""
         return taskclaim.Book([self.box], GIT, self.env, clock=lambda: self.now[0])
 
-    def take(self, branch: str | None, ask_id: str = TID) -> tuple[str, str | None, str | None]:
+    def take(self, branch: str | None, ask_id: str = TID) -> taskclaim.Claimed:
         return taskclaim.take(ask_id, self.src, branch, self.book())
+
+    def stamp(self, branch: str | None) -> str:
+        """branch の部署が取った印。取れなければ試験を赤にする。"""
+        got = self.take(branch)
+        assert isinstance(got, taskclaim.Taken), got
+        return got.stamp
 
     def test_the_claimant_is_a_valid_short_name_per_clone_and_branch(self) -> None:
         a = taskclaim.claimant_of(self.src, "work/ask-f0e56a")
@@ -51,21 +57,18 @@ class TaskClaim(unittest.TestCase):
         self.assertIsNone(taskclaim.claimant_of(self.src, None))
 
     def test_another_department_cannot_take_a_task_held_by_a_live_department(self) -> None:
-        answer, stamp, _ = self.take("work/a")
-        self.assertEqual(answer, taskclaim.TAKEN)
-        mine = json.loads(given(stamp))
+        mine = json.loads(self.stamp("work/a"))
         self.assertEqual((mine["ask"], mine["fence"], mine["until"]), (TID, 1, 1000.0 + taskclaim.TTL))
-        self.assertEqual(self.take("work/a")[0], taskclaim.TAKEN, "同じ部署の起動し直しは通る")
-        answer, stamp, why = self.take("work/b")
-        self.assertEqual((answer, stamp), (taskclaim.HELD, None))
-        self.assertIn(mine["claimant"], given(why))
+        self.assertIsInstance(self.take("work/a"), taskclaim.Taken, "同じ部署の起動し直しは通る")
+        held = self.take("work/b")
+        assert isinstance(held, taskclaim.Held), held
+        self.assertIn(mine["claimant"], held.why)
         self.now[0] += taskclaim.TTL   # 落ちた部署の lease は期限で切れる
-        self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
+        self.assertIsInstance(self.take("work/b"), taskclaim.Taken)
 
     def test_release_lets_another_department_take_it_at_once(self) -> None:
-        _, stamp, _ = self.take("work/a")
-        self.assertIsNone(taskclaim.release(given(stamp), self.book()))
-        self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
+        self.assertIsNone(taskclaim.release(self.stamp("work/a"), self.book()))
+        self.assertIsInstance(self.take("work/b"), taskclaim.Taken)
 
     def test_a_claim_is_kept_with_the_task_after_another_company_refused_it(self) -> None:
         # ほかの会社 co2 への頼み直しが断られ、その行だけが co2 のログに在る。co2 から見て取っても、取りは co に残り、co から見える
@@ -73,20 +76,20 @@ class TaskClaim(unittest.TestCase):
         os.makedirs(refused)
         deliver.log(refused, {"id": TID, "kind": "ask", "at": 2.0, "status": "failed", "to": {"company": "co2", "name": "作業"}, "from": {"name": "相談"}})
         both = taskclaim.Book([refused, self.box], GIT, self.env, clock=lambda: self.now[0])
-        self.assertEqual(taskclaim.take(TID, self.src, "work/a", both)[0], taskclaim.TAKEN)
-        self.assertEqual(self.take("work/b")[0], taskclaim.HELD)
+        self.assertIsInstance(taskclaim.take(TID, self.src, "work/a", both), taskclaim.Taken)
+        self.assertIsInstance(self.take("work/b"), taskclaim.Held)
 
     def test_unknown_or_closed_tasks_are_handed_without_a_claim(self) -> None:
-        self.assertEqual(self.take("work/a", "20261207-010203-000000")[0], taskclaim.SKIP)
+        self.assertIsInstance(self.take("work/a", "20261207-010203-000000"), taskclaim.Skipped)
         deliver.log(self.box, {"id": TID, "kind": "withdrawn", "at": 2.0})
-        self.assertEqual(self.take("work/a")[0], taskclaim.SKIP)
-        self.assertEqual(taskclaim.take(TID, self.src, None, taskclaim.Book([self.box], GIT, self.env))[0], taskclaim.SKIP)
+        self.assertIsInstance(self.take("work/a"), taskclaim.Skipped)
+        self.assertIsInstance(taskclaim.take(TID, self.src, None, taskclaim.Book([self.box], GIT, self.env)), taskclaim.Skipped)
 
     def keep(self, attrs: Mapping[str, str | None]) -> tuple[str | types.EllipsisType | None, str | None]:
         return taskclaim.keep(Attrs.of(attrs), self.tmp.name, GIT, self.env, clock=lambda: self.now[0])
 
     def test_keep_renews_only_past_half_the_ttl_and_retakes_a_lapsed_lease(self) -> None:
-        _, stamp, _ = self.take("work/a")
+        stamp = self.stamp("work/a")
         attrs: dict[str, str | None] = {"ask": TID, "claim": stamp, "boss-inbox": self.box}
         self.assertEqual(self.keep(attrs), (..., None))   # まだ半分より長く残る
         self.now[0] += taskclaim.TTL * 0.75
@@ -101,16 +104,16 @@ class TaskClaim(unittest.TestCase):
         self.assertEqual(json.loads(stamp3)["fence"], 2)
 
     def test_keep_drops_the_mark_when_another_holds_the_task_or_it_closed(self) -> None:
-        _, stamp, _ = self.take("work/a")
+        stamp = self.stamp("work/a")
         attrs: dict[str, str | None] = {"ask": TID, "claim": stamp, "boss-inbox": self.box}
         self.now[0] += taskclaim.TTL
-        self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
+        self.assertIsInstance(self.take("work/b"), taskclaim.Taken)
         stamp2, told = self.keep(attrs)
         self.assertIsNone(stamp2)
         self.assertIn("ほかの取り手", given(told))
         self.assertEqual(self.keep({**attrs, "ask": "20261207-010203-111111"}), (None, None), "前のタスクの印は消す")
         self.assertEqual(self.keep({"ask": TID}), (..., None), "印が無ければ何もしない")
-        _, stamp_b, _ = self.take("work/b")
+        stamp_b = self.stamp("work/b")
         deliver.log(self.box, {"id": TID, "kind": "withdrawn", "at": 3.0})
         self.now[0] += taskclaim.TTL * 0.75   # 延ばす時刻まで進める
         self.assertEqual(self.keep({**attrs, "claim": stamp_b}), (None, None), "閉じたタスクの印は消す")

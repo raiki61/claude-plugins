@@ -11,6 +11,7 @@ import sys
 import time
 import typing
 
+from kit.outcome import Refused
 from deptattrs import Attrs
 from . import fakegit
 from .worlds import FlowWorld, Steps
@@ -177,7 +178,7 @@ class HookBase(Steps):
                      role_hook, askflow, asknew, askboss, queuecmds, stops)
         self.inbox = deliver.inbox_of(given(self.g.common_dir(self.src)))
         self.env = {"WORKS_DISPATCH_CONFIG": "/none/c.toml", "TMPDIR": scratch()}   # 会話に足した役の文の控え（role_hook.seen_path）の置き場
-        quiet = swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: (None, "試験では部品に聞かない"))   # 決まった数で動く
+        quiet = swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: Refused("試験では部品に聞かない"))   # 決まった数で動く
         quiet.start()
         self.addCleanup(quiet.stop)
 

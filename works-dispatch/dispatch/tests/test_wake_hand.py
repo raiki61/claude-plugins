@@ -13,6 +13,7 @@ import typing
 import unittest
 from unittest import mock
 
+from kit.outcome import Refused
 import wake_wait
 from deptattrs import Attrs
 from depttypes import MainFollowed
@@ -338,11 +339,11 @@ class HookHand(HookBase):
         # 訳はログに 1 度だけ残す。取り直すのは CLAIM_RETRY 秒ごと。取れたら渡し、取りの印を属性に書く
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
         self.put("a1")
-        answers: list[tuple[str, str | None, str | None]] = [("held", None, "ほかの取り手 local/dept-x が取っている")]
+        answers: list[str | Refused] = [Refused("ほかの取り手 local/dept-x が取っている")]
         clock = [5.0]
         asked: list[str] = []
 
-        def claim(got: WakePlan, item: Found) -> tuple[str, str | None, str | None]:
+        def claim(got: WakePlan, item: Found) -> str | Refused:
             asked.append(item["id"])
             return answers[-1]
 
@@ -358,7 +359,7 @@ class HookHand(HookBase):
         held = [r for r in deliver.records(self.inbox) if r.get("kind") == "held"]
         self.assertEqual(len(held), 1, "訳はタスクごとに 1 度だけ")
         self.assertIn("local/dept-x", given(held[0]["detail"]))
-        answers.append(("taken", '{"ask": "a1"}', None))
+        answers.append('{"ask": "a1"}')
         clock[0] += wake_handoff.CLAIM_RETRY
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertEqual(self.g.worktree_attrs(self.place)["claim"], '{"ask": "a1"}')
@@ -370,10 +371,10 @@ class HookHand(HookBase):
         self.put("a2")
         released = []
 
-        def claim(got: WakePlan, item: Found) -> tuple[str, str | None, str | None]:
+        def claim(got: WakePlan, item: Found) -> str | Refused:
             if item["id"] == "a1":
                 wakequeue.pull(given(wakequeue.find(self.inbox, "a1")))
-            return "taken", f"{item['id']} の取り", None
+            return f"{item['id']} の取り"
 
         check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
                                    handoff=wake_handoff.Handoff(claim=claim, release=lambda got, item, stamp: released.append((item["id"], stamp))),
@@ -387,7 +388,7 @@ class HookHand(HookBase):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
         self.put("a1")
         check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
-                                   handoff=wake_handoff.Handoff(claim=lambda got, item: ("skip", None, "ログにまだ無い")),
+                                   handoff=wake_handoff.Handoff(claim=lambda got, item: None),
                                    sight=placeattrs.Sight(now=lambda: 5))
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertNotIn("claim", self.g.worktree_attrs(self.place))

@@ -149,18 +149,18 @@ def release(inbox: str, place: str, token: str) -> None:
                 pass   # 残った印は、会話が終われば送る側が待ち受けを探すとき（listening）の _drop_dead が消し、会話が生きていれば次の待ち受けが書き直す（claim）
 
 
-def _mark_at(path: str) -> tuple[WakeMark, float] | tuple[None, None]:
-    """待ち受けの印のファイル path の (中身, 更新の時刻)。消えた・読めない・印の形でなければ (None, None)。"""
+def _mark_at(path: str) -> tuple[WakeMark, float] | None:
+    """待ち受けの印のファイル path の (中身, 更新の時刻)。消えた・読めない・印の形でなければ None。"""
     try:
         mtime = os.stat(path).st_mtime
         with open(path, encoding="utf-8") as f:
             got = json.load(f)
     except FileNotFoundError:
-        return None, None   # 並べた後に消えた（印は差し替えで書く filex.write_json なので、書きかけは無い）
+        return None   # 並べた後に消えた（印は差し替えで書く filex.write_json なので、書きかけは無い）
     except (OSError, ValueError) as e:
         filex.warn(f"注記: 待ち受けの印 {path} が読めない（{e}）。居ない待ち受けとした。直すか、要らなければ消す")
-        return None, None
-    return (typing.cast("WakeMark", got), mtime) if isinstance(got, dict) else (None, None)
+        return None
+    return (typing.cast("WakeMark", got), mtime) if isinstance(got, dict) else None
 
 
 def _mark_paths(inbox: str) -> list[str] | None:
@@ -184,9 +184,10 @@ def _living(inbox: str, now: float | None, posix: bool, starts: Mapping[int, flo
     if posix and starts is None:
         starts = chat_proc.start_times()
     for path in paths:
-        got, mtime = _mark_at(path)
-        if got is None:
+        mark = _mark_at(path)
+        if mark is None:
             continue
+        got, mtime = mark
         if alive({**got, "_mtime": mtime}, now, posix, starts):
             yield got
         elif posix:

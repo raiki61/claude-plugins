@@ -17,6 +17,7 @@ import typing
 
 import config
 from kit import filex
+from kit.outcome import Refused
 import deptattrs
 import gitx
 import roleshape
@@ -371,15 +372,24 @@ def park_waiting(got: WakePlan, attrs: deptattrs.Attrs, now: Callable[[], float]
 CLAIM_RETRY = 60
 
 
-def claim_item(got: WakePlan, item: Found) -> tuple[str, str | None, str | None]:
+def claim_item(got: WakePlan, item: Found) -> str | Refused | None:
     """順番待ちの先頭の件 item のタスクを、この部署（clone とブランチ）が取る（taskclaim.take。同じタスクに会話を 2 本立てない。
-    my_notes のタスク f0e56a）。(答え〔taskclaim の TAKEN・HELD・SKIP の字〕, 属性 company.claim に書く値, 訳の文)。取りの仕組みが
-    動かなければ、取らずに渡す答え。"""
+    my_notes のタスク f0e56a）。取れば属性 company.claim に書く値、
+    ほかの部署が生きた lease で持てば渡さずに待つ訳、取らずに渡すなら None（取りの仕組みが動かないときも）。"""
     try:
         import taskclaim   # 待ち受けが渡すときだけ要る。フックが読み込む物を増やさないため、ここで読む
-        return taskclaim.take(item.get("id"), got["root"], gitx.branch(got["cwd"]), _claim_book(taskclaim, got, item))
-    except Exception as e:   # noqa: BLE001（取りの仕組みの外れで、タスクを渡すのを止めない）
-        return "skip", None, f"タスクを取れなかった（{e}）。取らずに渡す"
+        claimed = taskclaim.take(item.get("id"), got["root"], gitx.branch(got["cwd"]), _claim_book(taskclaim, got, item))
+    except Exception:   # noqa: BLE001（取りの仕組みの外れで、タスクを渡すのを止めない）
+        return None
+    match claimed:
+        case taskclaim.Taken(stamp):
+            return stamp
+        case taskclaim.Held(why):
+            return Refused(why)
+        case taskclaim.Skipped():
+            return None
+        case never:
+            typing.assert_never(never)
 
 
 def release_item(got: WakePlan, item: Found, stamp: str) -> str | None:
@@ -404,5 +414,5 @@ class Handoff:
     key_of: KeyOf = roleshape.launch_key
     follow: Say = follow_main
     lag: Say = lag_note
-    claim: Callable[[WakePlan, Found], tuple[str, str | None, str | None]] = claim_item
+    claim: Callable[[WakePlan, Found], str | Refused | None] = claim_item
     release: Callable[[WakePlan, Found, str], str | None] = release_item

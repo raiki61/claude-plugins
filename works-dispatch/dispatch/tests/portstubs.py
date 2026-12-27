@@ -190,7 +190,7 @@ class GitStub(gittypes.Git):
     def applied_in(self, cwd: str, sha: str, upstream: str) -> bool:
         unanswered("git.applied_in")
 
-    def blame_line(self, cwd: str, rev: str, path: str, line: int) -> tuple[str | None, str | None]:
+    def blame_line(self, cwd: str, rev: str, path: str, line: int) -> tuple[str, str] | None:
         unanswered("git.blame_line")
 
     def branch(self, cwd: str) -> str | None:

@@ -11,6 +11,7 @@ import os
 import re
 import typing
 
+from kit.outcome import Refused
 import deptattrs
 import known_keys
 from nodes.role import EFFORTS, INHERIT as INHERIT, rent_or_buy_of
@@ -53,11 +54,18 @@ def own_problem(model: str | None, effort: str | None, clear: bool = False) -> s
     return None
 
 
-def launch_spec(role: Role | None, duty: Skill | None = None, own: Own | None = None) -> tuple[str | None, str | None]:
-    """部署を起動する (model, effort)。フィールドごとに、部署だけの値（own。own_of が属性から読む）、受け持ち（duty）の値、役の値の順。
+class Flags(typing.NamedTuple):
+    """会話を起動する --model と --effort の値。None なら旗を付けない（アカウントの既定のまま）。"""
+
+    model: str | None
+    effort: str | None
+
+
+def launch_spec(role: Role | None, duty: Skill | None = None, own: Own | None = None) -> Flags:
+    """部署を起動する model と effort。フィールドごとに、部署だけの値（own。own_of が属性から読む）、受け持ち（duty）の値、役の値の順。
     effort の inherit は解かずにそのまま（launch_flags が呼んだ会話の値に解く）。"""
     layers = [x for x in (own, duty, role) if x]
-    return (next((x["model"] for x in layers if x.get("model")), None), next((x["effort"] for x in layers if x.get("effort")), None))
+    return Flags(next((x["model"] for x in layers if x.get("model")), None), next((x["effort"] for x in layers if x.get("effort")), None))
 
 
 def launch_account(role: Role | None, duty: Skill | None = None) -> tuple[str, str] | tuple[None, None]:
@@ -70,22 +78,22 @@ def launch_account(role: Role | None, duty: Skill | None = None) -> tuple[str, s
     return None, None
 
 
-def desk_flags(role: Role | None) -> tuple[str | None, str | None]:
-    """本社の窓口の会話を起動するときの (--model の値, --effort の値)。役のフィールドの値で、effort の inherit は旗を付けない（窓口には
-    引き継ぐ呼んだ会話が無い）。None なら旗を付けない。"""
+def desk_flags(role: Role | None) -> Flags:
+    """本社の窓口の会話を起動するときの旗。役のフィールドの値で、effort の inherit は旗を付けない（窓口には
+    引き継ぐ呼んだ会話が無い）。"""
     model, effort = launch_spec(role)
-    return model, None if effort == INHERIT else effort
+    return Flags(model, None if effort == INHERIT else effort)
 
 
-def desk_spec(role: Role | None) -> tuple[str | None, str | None]:
-    """窓口の会話が起きるときに効く (model, effort)。--tree の窓口の行に出す。フィールドごとに、旗（desk_flags）が --settings に渡す
+def desk_spec(role: Role | None) -> Flags:
+    """窓口の会話が起きるときに効く model と effort。--tree の窓口の行に出す。フィールドごとに、旗（desk_flags）が --settings に渡す
     役の設定（[roles.settings]）の model・effortLevel より先に効き（CLI の文書）、どちらも無ければ None（アカウントの既定）。"""
     model, effort = desk_flags(role)
     conf = (role.get("settings") if role else None) or {}
 
     def pick(v: object) -> str | None:
         return v if isinstance(v, str) and v else None
-    return model or pick(conf.get("model")), effort or pick(conf.get("effortLevel"))
+    return Flags(model or pick(conf.get("model")), effort or pick(conf.get("effortLevel")))
 
 
 def launch_key(role: Role | None, duty: Skill | None = None, own: Own | None = None) -> str:
@@ -101,19 +109,19 @@ def launch_key(role: Role | None, duty: Skill | None = None, own: Own | None = N
                       sort_keys=True)
 
 
-def launch_flags(role: Role | None, env: Mapping[str, str], duty: Skill | None = None, own: Own | None = None) -> tuple[str | None, str | None, str | None]:
-    """部署を起動するときの (--model の値, --effort の値, 注記)。値が None なら旗を付けない（アカウントの既定のまま）。
+def launch_flags(role: Role | None, env: Mapping[str, str], duty: Skill | None = None, own: Own | None = None) -> tuple[Flags, str | None]:
+    """部署を起動するときの (旗, 注記か None)。
     決める順はフィールドごとに、部署だけの値（own。立てるときの --model・--effort）、部署（duty。部署の名前で duty_of が引いた受け持ち
     [[skills]] の項目）の値、役の値、アカウントの既定。
     effort が inherit なら、呼んだ会話の今の effort（env の CLAUDE_EFFORT）。読めなければ旗を付けず、注記にする（止めない）。"""
     model, effort = launch_spec(role, duty, own)
     if effort != INHERIT:
-        return model, effort, None
+        return Flags(model, effort), None
     if chat.effort_of(env):
-        return model, chat.effort_of(env), None
+        return Flags(model, chat.effort_of(env)), None
     who = f"部署 {duty['name']}" if duty and duty.get("effort") else f"役 {role['name']}" if role else "この部署"
-    return model, None, (f"{who} の effort は inherit だが、呼んだ会話の effort が分からない（{chat.EFFORT_ENV} が無い。"
-                         f"{chat.NAME} の外から打ったか、依頼元のモデルが effort を持たない）ので、アカウントの既定の effort で起動する")
+    return Flags(model, None), (f"{who} の effort は inherit だが、呼んだ会話の effort が分からない（{chat.EFFORT_ENV} が無い。"
+                                f"{chat.NAME} の外から打ったか、依頼元のモデルが effort を持たない）ので、アカウントの既定の effort で起動する")
 
 
 def _merge(base: Settings, top: Settings) -> Settings:
@@ -159,10 +167,10 @@ def keepalive_for(role: Role | None, duty: Skill | None = None, notes: list[str]
     会話のモデルのキャッシュの読みの倍率（chat_price.read_rate）。"""
     if not rent_or_buy_of(role, duty):
         return None
-    ttl, why = cache_ttl_for(role, duty, env)
-    if ttl is None:
+    ttl = cache_ttl_for(role, duty, env)
+    if isinstance(ttl, Refused):
         if notes is not None:
-            notes.append(f"{why}ので、keepalive を送らない")
+            notes.append(f"{ttl.why}ので、keepalive を送らない")
         return None
     # 続けて送るのは、送った分の読みの値段が、切れたときの書き直し 1 回の値段に届くまで（スキーのレンタルと購入の問題の、借り続けて
     # 買値に届いたら買う手。待ちの長さを知らなくても、最善の手の 2 倍の費用で収まる）。読みが 0.1 倍のモデルで 5 分なら 13 本、1 時間なら
@@ -171,28 +179,28 @@ def keepalive_for(role: Role | None, duty: Skill | None = None, notes: list[str]
     return {"every": ttl - KEEPALIVE_MARGIN, "text": KEEPALIVE_TEXT, "ttl": ttl, "limit": limit}
 
 
-def cache_ttl_for(role: Role | None, duty: Skill | None = None, env: Mapping[str, str] | None = None) -> tuple[int, None] | tuple[None, str]:
+def cache_ttl_for(role: Role | None, duty: Skill | None = None, env: Mapping[str, str] | None = None) -> int | Refused:
     """部署か窓口の会話のキャッシュの寿命（cache_ttl。起動の設定は役と受け持ちの設定を重ねた promptCacheTtl〔_layered〕）。"""
     return cache_ttl((_layered(role, duty) or {}).get(chat.CACHE_TTL_SETTING), env or {})
 
 
-def cache_ttl(written: object, env: Mapping[str, str]) -> tuple[int, None] | tuple[None, str]:
-    """会話の本体のキャッシュの寿命の秒と、決められないときの訳（(秒, None) か (None, 訳)）。Claude Code が先に効かせる順
+def cache_ttl(written: object, env: Mapping[str, str]) -> int | Refused:
+    """会話の本体のキャッシュの寿命の秒か、決められない訳。Claude Code が先に効かせる順
     （https://code.claude.com/docs/en/prompt-caching の「Choose the TTL yourself」）に、5 分に決める環境変数・寿命の環境変数・
     起動の設定の promptCacheTtl（written）・1 時間を頼む環境変数を見て、どれも無ければ chat.CACHE_TTL_UNSET。env は会話の環境変数
     （フックは会話の環境を継ぐ）。キャッシュを切っている会話と、受けない値（Claude Code は無視する）は、寿命が無い・分からないので訳を返す。"""
     if env.get(chat.CACHE_OFF_ENV) == "1":
-        return None, f"環境変数 {chat.CACHE_OFF_ENV} でキャッシュを切っている"
+        return Refused(f"環境変数 {chat.CACHE_OFF_ENV} でキャッシュを切っている")
     if env.get(chat.CACHE_TTL_FORCE_5M) == "1":
-        return chat.CACHE_TTLS["5m"], None
+        return chat.CACHE_TTLS["5m"]
     for name, value in ((f"環境変数 {chat.CACHE_TTL_ENV}", env.get(chat.CACHE_TTL_ENV) or None), (chat.CACHE_TTL_SETTING, written)):
         if value is not None:
             if value in chat.CACHE_TTLS:
-                return chat.CACHE_TTLS[value], None
-            return None, f"{name} の {value!r} は {'・'.join(chat.CACHE_TTLS)} のどれでもない"
+                return chat.CACHE_TTLS[value]
+            return Refused(f"{name} の {value!r} は {'・'.join(chat.CACHE_TTLS)} のどれでもない")
     if env.get(chat.CACHE_TTL_ASK_1H) == "1":
-        return chat.CACHE_TTLS["1h"], None
-    return chat.CACHE_TTL_UNSET, None
+        return chat.CACHE_TTLS["1h"]
+    return chat.CACHE_TTL_UNSET
 
 
 # 強制の線（借りるか買うかの部品の compact の入力 forced。docs/specs/2026-10-24-rent-or-buy-design.md の 2.3）を、Claude Code の自動の
@@ -204,25 +212,25 @@ FORCED_SHARE = 0.8
 _TOKENS = re.compile(r"(\d+)([kKmM]?)")
 
 
-def auto_compact_for(role: Role | None, duty: Skill | None = None, env: Mapping[str, str] | None = None) -> tuple[int, None] | tuple[None, str]:
+def auto_compact_for(role: Role | None, duty: Skill | None = None, env: Mapping[str, str] | None = None) -> int | Refused:
     """部署か窓口の会話の、Claude Code の自動の compact の線（auto_compact。起動の設定は役と受け持ちの設定を重ねた物〔_layered〕の
     autoCompactPercent〔chat.AUTO_COMPACT_PCT_SETTING〕と autoCompactWindow〔chat.AUTO_COMPACT_SETTING〕）。"""
     got = _layered(role, duty) or {}
     return auto_compact(got.get(chat.AUTO_COMPACT_SETTING), env or {}, got.get(chat.AUTO_COMPACT_PCT_SETTING))
 
 
-def compact_percent(value: object) -> tuple[int | None, str | None]:
-    """自動の compact の割合の値（会社の形の autoCompactPercent か、環境変数の字）を読む。(1〜100 の整数, None) か、無ければ
-    (None, None)、形が違えば (None, 訳)。"""
+def compact_percent(value: object) -> int | Refused | None:
+    """自動の compact の割合の値（会社の形の autoCompactPercent か、環境変数の字）を読む。1〜100 の整数か、無ければ
+    None、形が違えば訳。"""
     if value is None or value == "":
-        return None, None
+        return None
     low, high = chat.AUTO_COMPACT_PCT_RANGE
     text = value.strip() if isinstance(value, str) else ""
     got = None if isinstance(value, bool) else value if isinstance(value, int) else (
         int(text) if text.isascii() and text.isdecimal() else None)   # 外から来る環境変数の「²」などで int が落ちない
     if got is None or not low <= got <= high:
-        return None, f"{value!r} は {low} から {high} までの整数でない"
-    return got, None
+        return Refused(f"{value!r} は {low} から {high} までの整数でない")
+    return got
 
 
 def model_window(env: Mapping[str, str]) -> int:
@@ -230,8 +238,8 @@ def model_window(env: Mapping[str, str]) -> int:
     return chat.NO_1M_WINDOW if env.get(chat.NO_1M_ENV) == "1" else chat.MODEL_WINDOW
 
 
-def _window_setting(written: object, env: Mapping[str, str]) -> tuple[int | None, str | None]:
-    """自動の compact の窓の指定（環境変数が起動の設定 written より先）。(トークン か None, 訳 か None)。どちらも無ければ (None, None)。"""
+def _window_setting(written: object, env: Mapping[str, str]) -> int | Refused | None:
+    """自動の compact の窓の指定（環境変数が起動の設定 written より先）。形が違えば訳。どちらも無ければ None。"""
     low, high = chat.AUTO_COMPACT_RANGE
     for name, value in ((f"環境変数 {chat.AUTO_COMPACT_ENV}", env.get(chat.AUTO_COMPACT_ENV) or None), (chat.AUTO_COMPACT_SETTING, written)):
         if value is None:
@@ -240,27 +248,25 @@ def _window_setting(written: object, env: Mapping[str, str]) -> tuple[int | None
         if got is not None and not isinstance(got, int):
             got = int(got[1]) * {"": 1, "k": 1000, "m": 1000000}[got[2].lower()]
         if got is None or not low <= got <= high:
-            return None, f"{name} の {value!r} は {low} から {high} までのトークンの数でない"
-        return got, None
-    return None, None
+            return Refused(f"{name} の {value!r} は {low} から {high} までのトークンの数でない")
+        return got
+    return None
 
 
-def _percent_setting(env: Mapping[str, str], percent: object) -> tuple[int | None, str | None]:
-    """自動の compact の割合の指定（環境変数が会社の形の値 percent より先）。(割合 か None, 訳 か None)。"""
-    pct = None
+def _percent_setting(env: Mapping[str, str], percent: object) -> int | Refused | None:
+    """自動の compact の割合の指定（環境変数が会社の形の値 percent より先）。形が違えば訳。どちらも無ければ None。"""
     for name, value in ((f"環境変数 {chat.AUTO_COMPACT_PCT_ENV}", env.get(chat.AUTO_COMPACT_PCT_ENV)), (chat.AUTO_COMPACT_PCT_SETTING, percent)):
-        pct, why = compact_percent(value)
-        if why and name != chat.AUTO_COMPACT_PCT_SETTING:
-            continue   # 会話の環境変数の形が違えば、Claude Code と同じく使わず、会社の形の割合を読む
-        if why:
-            return None, f"{name} の {why}"
-        if pct is not None:
-            break
-    return pct, None
+        pct = compact_percent(value)
+        if isinstance(pct, int):
+            return pct
+        # 会話の環境変数の形が違えば、Claude Code と同じく使わず、会社の形の割合を読む
+        if isinstance(pct, Refused) and name == chat.AUTO_COMPACT_PCT_SETTING:
+            return Refused(f"{name} の {pct.why}")
+    return None
 
 
-def auto_compact(written: object, env: Mapping[str, str], percent: object = None) -> tuple[int, None] | tuple[None, str]:
-    """Claude Code の自動の compact が打つ文脈の量（トークン）と、決められないときの訳（(トークン, None) か (None, 訳)）。
+def auto_compact(written: object, env: Mapping[str, str], percent: object = None) -> int | Refused:
+    """Claude Code の自動の compact が打つ文脈の量（トークン）か、決められない訳。
     窓は、環境変数 chat.AUTO_COMPACT_ENV が起動の設定の値（written）より先に効き、どちらも無ければモデルの窓（model_window）。
     割合は、環境変数 chat.AUTO_COMPACT_PCT_ENV が会社の形の値（percent）より先に効く。割合が在れば、線は窓 × 割合（窓が頭）で、
     モデルの窓が広がれば線も一緒に上がる。窓 × 割合が窓の chat.AUTO_COMPACT_BUFFER 手前より上なら、そこで頭を打つ（文書
@@ -268,19 +274,19 @@ def auto_compact(written: object, env: Mapping[str, str], percent: object = None
     打つ。窓だけのときはモデルの窓で頭を打たない。前の版と同じで、references/roles.md の autoCompactWindow の項 2 に書いた）。
     会話の環境変数の割合の形が違えば、使わずに会社の形の割合を読む。どれも書いていない（Claude Code がモデルに合わせて選ぶ）とき・幅の外か数でない値（Claude Code は 10 万に直すか無視する）は、
     線が分からないので訳を返す。env は会話の環境変数（フックは会話の環境を継ぐ）。"""
-    window, why = _window_setting(written, env)
-    if why:
-        return None, why
-    pct, why = _percent_setting(env, percent)
-    if why:
-        return None, why
+    window = _window_setting(written, env)
+    if isinstance(window, Refused):
+        return window
+    pct = _percent_setting(env, percent)
+    if isinstance(pct, Refused):
+        return pct
     if pct is None:
         if window is None:
-            return None, (f"{chat.AUTO_COMPACT_PCT_SETTING} も {chat.AUTO_COMPACT_SETTING} も書いていない（{chat.NAME} がモデルに"
-                          f"合わせて選ぶ線は分からない）")
-        return window, None
+            return Refused(f"{chat.AUTO_COMPACT_PCT_SETTING} も {chat.AUTO_COMPACT_SETTING} も書いていない（{chat.NAME} がモデルに"
+                           f"合わせて選ぶ線は分からない）")
+        return window
     cap = min(window or model_window(env), model_window(env))
-    return min(cap * pct // 100, cap - chat.AUTO_COMPACT_BUFFER), None
+    return min(cap * pct // 100, cap - chat.AUTO_COMPACT_BUFFER)
 
 
 def chat_settings(data: Settings) -> Settings:
@@ -291,9 +297,9 @@ def chat_settings(data: Settings) -> Settings:
     if not isinstance(data, dict) or not any(k in data for k in known_keys.SETTINGS_OWN):
         return data
     out = {k: v for k, v in data.items() if k not in known_keys.SETTINGS_OWN}
-    pct, _ = compact_percent(data.get(chat.AUTO_COMPACT_PCT_SETTING))
+    pct = compact_percent(data.get(chat.AUTO_COMPACT_PCT_SETTING))
     env = out["env"] if isinstance(out.get("env"), dict) else {}
-    if pct is not None and chat.AUTO_COMPACT_PCT_ENV not in env:
+    if isinstance(pct, int) and chat.AUTO_COMPACT_PCT_ENV not in env:
         out["env"] = {**env, chat.AUTO_COMPACT_PCT_ENV: str(pct)}
     return out
 
@@ -302,9 +308,9 @@ def compact_problem(settings: object, where: str) -> str | None:
     """会社の形の設定の表（[roles.settings] か受け持ちの settings）の autoCompactPercent の形が違えば、注記の文。正しいか無ければ None。"""
     if not isinstance(settings, dict):
         return None
-    _, why = compact_percent(settings.get(chat.AUTO_COMPACT_PCT_SETTING))
-    return (f"{where}: {chat.AUTO_COMPACT_PCT_SETTING} の {why}（外して、{chat.NAME} の既定の線で起動する。受け持ちに書いたなら、役の"
-            f"割合も効かない）") if why else None
+    pct = compact_percent(settings.get(chat.AUTO_COMPACT_PCT_SETTING))
+    return (f"{where}: {chat.AUTO_COMPACT_PCT_SETTING} の {pct.why}（外して、{chat.NAME} の既定の線で起動する。受け持ちに書いたなら、役の"
+            f"割合も効かない）") if isinstance(pct, Refused) else None
 
 
 def forced_line(window: int) -> int:

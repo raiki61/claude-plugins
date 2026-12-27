@@ -21,6 +21,7 @@ import deptattrs
 import gitx
 import installed
 from kit import filex
+from kit.outcome import Refused
 import placeattrs
 import role_hook
 import roleseat
@@ -65,7 +66,7 @@ def woken(got: WakePlan, attrs_of: deptattrs.Reader = placeattrs.read) -> None:
         provision.mark(got["cwd"], got["root"], {"cleared": None}, gitx)
 
 
-def newer_self(script: str = ENTRY, look: Callable[[str, Mapping[str, str]], tuple[str | None, str | None]] = installed.look, posix: bool = os.name != "nt") -> str | None:
+def newer_self(script: str = ENTRY, look: Callable[[str, Mapping[str, str]], str | Refused | None] = installed.look, posix: bool = os.name != "nt") -> str | None:
     """今入っている版の wake_hook.py が、この待ち受けの版と別の置き場に在れば、そのパス（無い・この版なら None）。
     /reload-plugins は裏で待っている待ち受けを止めないので（nodes/refresh.py）、プラグインを更新する前に立った待ち受けは、何時間も前の版のまま
     タスクを渡しうる（2026-10-21 に my_notes の調べものへ、0.103.1 で足した作業場を進める直しの無い前の版が、入ってから 9 時間半後に渡した。
@@ -74,9 +75,10 @@ def newer_self(script: str = ENTRY, look: Callable[[str, Mapping[str, str]], tup
     子が残って生きた待ち受けに見え続ける）。"""
     if not posix:
         return None
-    there, why = look(script, {})
-    if why:
-        filex.warn(f"注記: 今入っている版の待ち受けを探せないので、この版のまま待つ（{why}）")
+    there = look(script, {})
+    if isinstance(there, Refused):
+        filex.warn(f"注記: 今入っている版の待ち受けを探せないので、この版のまま待つ（{there.why}）")
+        return None
     return there
 
 

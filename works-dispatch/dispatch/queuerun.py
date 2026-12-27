@@ -26,6 +26,7 @@ import threading
 import typing
 
 import gitx
+from kit.outcome import Refused
 import landorder
 from nodes import landqueue
 
@@ -87,17 +88,17 @@ def main(repo: config.Repo, command: Sequence[str], ports: Ports, config_path: s
         _say("止めた: --queue-run の後に -- と走らせるコマンドを書く（例 --queue-run -- git push origin HEAD:master）")
         return 2
     try:
-        queue, why = landorder.place(repo, ports, config_path)
+        line = landorder.line_of(repo, ports, config_path)
     except (OSError, gitx.GitError) as e:
-        queue, why = None, f"会社の形を読めない（{e}）"
-    if queue is None:
-        _say(f"止めた: メインブランチへ入れる列に入れない: {why}。コマンドは走らせていない")
+        line = Refused(f"会社の形を読めない（{e}）")
+    if isinstance(line, Refused):
+        _say(f"止めた: メインブランチへ入れる列に入れない: {line.why}。コマンドは走らせていない")
         return QUEUE_FAILED
     with contextlib.ExitStack() as stack:
         try:
-            stack.enter_context(landqueue.turn(queue, say=_say))
+            stack.enter_context(landqueue.turn(line.queue, say=_say))
         except OSError as e:
-            _say(f"止めた: メインブランチへ入れる列（{queue}）に入れない: {e}。コマンドは走らせていない")
+            _say(f"止めた: メインブランチへ入れる列（{line.queue}）に入れない: {e}。コマンドは走らせていない")
             return QUEUE_FAILED
         except KeyboardInterrupt:
             return 130

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import typing
 
+from kit.outcome import Refused
 import deptattrs
 import gitx
 import placeattrs
@@ -56,8 +57,8 @@ def _own_window(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> str | 
     return talk_window(turn.got["cwd"], hands.h, [hands.me()], jobs)
 
 
-def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[str, bool, None] | tuple[None, bool, str]:
-    """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか, None)、打てないなら (None, False, 訳)。
+def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[str, bool] | Refused:
+    """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか)、打てないなら訳。
     入力フィールドに機械が打って残った字（wakenames.own_typed）は人の打ちかけと見ない。/clear なら Enter で送り直し（left）、
     ほかのコマンドは送り直さずに Ctrl+U で消して（keys.wipe_box）、空になったのを読み直してから /clear を打つ。"""
     h, pause = hands.h, hands.pause
@@ -65,20 +66,20 @@ def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[
     try:
         pane = _own_window(turn, attrs, hands)
         if pane is None:
-            return None, False, "この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）"
+            return Refused("この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）")
         if h.agent(pane).get("agent_status") not in IDLE:
-            return None, False, "会話がまだ動いている"   # ほかの止まる前のフックがターンを続けさせたなど
+            return Refused("会話がまだ動いている")   # ほかの止まる前のフックがターンを続けさせたなど
         box = chat.typed(h.read(pane, 40, ansi=True))
         own = wakenames.own_typed(box, attrs, turn.got["session"])
         if own and own != chat.CLEAR:
             box, own = keys.wipe_box(pane, h, pause), None
         if box is None:
-            return None, False, "窓の入力フィールドが見えない"
+            return Refused("窓の入力フィールドが見えない")
         if box and not own:
-            return None, False, f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」。薄字の候補は数えない）"
+            return Refused(f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」。薄字の候補は数えない）")
     except h.Error as e:
-        return None, False, f"{term.NAME} を読めない（{e}）"
-    return pane, bool(own), None
+        return Refused(f"{term.NAME} を読めない（{e}）")
+    return pane, bool(own)
 
 
 def clear_now(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Hands(), marks: Mapping[str, str | None] | None = None) -> str | None:
@@ -92,9 +93,10 @@ def clear_now(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Hands
     if turn.payload.get("background_tasks"):
         return NOT_CLEARED_BACKGROUND
     hands = hands.paced(1)
-    pane, left, reason = _clear_pane(turn, attrs, hands)
-    if pane is None:
-        return reason
+    window = _clear_pane(turn, attrs, hands)
+    if isinstance(window, Refused):
+        return window.why
+    pane, left = window
     status, detail = keys.clear_talk(pane, hands, lambda: _session_changed(got), _recorder(got), left)
     if status == "failed":
         return f"{chat.CLEAR} を打てない（{detail}）"
@@ -141,28 +143,28 @@ def _box_or_why(pane: str, h: Term) -> str | None:
     return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）" if box else None
 
 
-def _compact_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, still: Callable[[], bool] | None) -> tuple[str, None] | tuple[None, str]:
-    """/compact を打つ窓の確かめ。打てるなら (窓, None)、打てないなら (None, 訳)。"""
+def _compact_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, still: Callable[[], bool] | None) -> str | Refused:
+    """/compact を打つ窓の確かめ。打てるなら窓、打てないなら訳。"""
     busy, h, pause = turn.payload.get("background_tasks"), hands.h, hands.pause
     assert pause is not None   # compact_now が paced で埋めた束を渡す
     try:
         pane = _own_window(turn, attrs, hands)
         if pane is None:
-            return None, "この会話の居る窓を 1 つに確かめられない"
+            return Refused("この会話の居る窓を 1 つに確かめられない")
         if busy:
             pause()   # Stop の直後は、窓に入力フィールドがまだ戻っていないことがある
             assert still is not None   # 裏の処理が残るのに still が無い回は、compact_now が先に返す
             if not still():
-                return None, MOVED
+                return Refused(MOVED)
         reason = None if busy else _idle_or_why(pane, hands)
         if reason:
-            return None, reason
+            return Refused(reason)
         why = _box_or_why(pane, h)
         if why:
-            return None, why
+            return Refused(why)
     except h.Error as e:
-        return None, f"{term.NAME} を読めない（{e}）"
-    return pane, None
+        return Refused(f"{term.NAME} を読めない（{e}）")
+    return pane
 
 
 def compact_now(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Hands(), still: Callable[[], bool] | None = None) -> str | None:
@@ -178,9 +180,9 @@ def compact_now(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Han
     if turn.payload.get("background_tasks") and still is None:
         return NOT_CLEARED_BACKGROUND
     hands = hands.paced(5, COMPACT_LOOKS)
-    pane, reason = _compact_pane(turn, attrs, hands, still)
-    if pane is None:
-        return reason
+    pane = _compact_pane(turn, attrs, hands, still)
+    if isinstance(pane, Refused):
+        return pane.why
     focus = attrs.compact_focus
     why = keys.compact_talk(pane, hands, lambda: not placeattrs.read(got["cwd"]).value(wakenames.COMPACT),
                             f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, _recorder(got))

@@ -7,6 +7,7 @@ import argparse
 import os
 import typing
 
+from kit.outcome import Refused
 import routing
 
 if typing.TYPE_CHECKING:
@@ -147,9 +148,9 @@ def _ask(a: argparse.Namespace, ports: Ports) -> int:
     if a.under is not None and a.single:
         return routing.refused("--under（目標に結ぶ）と --single（どの目標にも結ばない）は一緒に使わない")
     import goals
-    rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは askflow._Asking。cause を決めた後）
-    if why:
-        print(why)
+    rule = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは askflow._Asking。cause を決めた後）
+    if isinstance(rule, Refused):
+        print(rule.why)
         return 2
     import deptstart
     import askflow

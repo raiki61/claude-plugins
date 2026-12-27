@@ -44,6 +44,7 @@ import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from kit import filex  # noqa: E402
+from kit.outcome import Refused
 from ports import chat, term  # noqa: E402
 import cleans  # noqa: E402
 import config  # noqa: E402
@@ -270,9 +271,10 @@ class _Retire:
             pass   # 回答待ちだけが残す訳なら畳む（返事は受信箱に届き、--todo で追える。--clean の一覧と --done は残す）
         elif before["reason"] == "not_merged":
             self.merged = leftovers.merged_into(self.path, self.attrs, self.ports.git, self.ports.gh)
-            self.parked, why = retiresafe.on_origin(before, self.ports.git, self.merged)
-            if why is not None:
-                return self.kept(why, 2)
+            parked = retiresafe.on_origin(before, self.ports.git, self.merged)
+            if isinstance(parked, Refused):
+                return self.kept(parked.why, 2)
+            self.parked = parked
         elif not before["removable"]:
             return self.kept(cleans.DEPT_REASONS[clean.kept_for(before)], 2)
         return None
@@ -355,9 +357,10 @@ class _Retire:
                 return self.kept(f"会話を止めたが、{cleans.DEPT_REASONS[clean.kept_for(r)]}")
         elif self.parked:
             # 止めるのを待つ間に origin のブランチが書き換わっていないかを、消す直前に問い直す（ローカルの控えとの比べでは分からない）
-            self.parked, why = retiresafe.on_origin(r, self.ports.git, self.merged)
-            if why is not None:
-                return self.kept(f"会話を止めたが、{why}")
+            parked = retiresafe.on_origin(r, self.ports.git, self.merged)
+            if isinstance(parked, Refused):
+                return self.kept(f"会話を止めたが、{parked.why}")
+            self.parked = parked
         return None
 
     def clean_up(self) -> int:

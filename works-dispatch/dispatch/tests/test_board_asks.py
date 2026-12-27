@@ -12,7 +12,7 @@ import todo
 import deliver_front
 from nodes import deliver
 from taskcore import ledger
-from taskcore.questions import asking as questions_asking, resolve as questions_resolve, unlinked as questions_unlinked
+from taskcore.questions import Unmatched, asking as questions_asking, resolve as questions_resolve, unlinked as questions_unlinked
 from taskcore.questions import ACTED, SETTLED, forgotten as questions_forgotten, pick
 from taskcore.views import TITLE_MAX
 from .board_cases import A, B, D1, D2, rid, ask, delivered, copied, retired, CHOOSE, CONFIRM, run, ids, asks_of, summary_text
@@ -23,6 +23,12 @@ if typing.TYPE_CHECKING:
     from delivertypes import OpenQuestion
     from taskcore.viewtypes import LogRow, Question, RowParty
     from taskcore import pagetypes
+
+
+def unmatched(got: object) -> str:
+    """引けないはずの訳の字。引けたら試験を赤にする。"""
+    assert isinstance(got, Unmatched), got
+    return got.why
 
 
 class Questions(unittest.TestCase):
@@ -163,12 +169,12 @@ class Copies(unittest.TestCase):
 
     def test_resolve_follows_a_copy_down_to_its_original(self) -> None:
         rows = self.rows()
-        self.assertEqual(questions_resolve(rows, f"{self.E2[-6:]}"), (f"{self.E1}#1", None))
-        self.assertEqual(questions_resolve(rows, self.C1), (f"{self.E1}#1", None))
-        self.assertIn("無い", given(questions_resolve(rows, "ffffff")[1]))
+        self.assertEqual(questions_resolve(rows, f"{self.E2[-6:]}"), f"{self.E1}#1")
+        self.assertEqual(questions_resolve(rows, self.C1), f"{self.E1}#1")
+        self.assertIn("無い", unmatched(questions_resolve(rows, "ffffff")))
         two = ledger.merge(rows + [delivered(rid(305), rid(205), 7, [CHOOSE, CONFIRM]), ask(rid(205), 6)])
-        self.assertIn("#番号で何番目か", given(questions_resolve(two, rid(305))[1]))
-        self.assertEqual(questions_resolve(two, rid(305) + "#2"), (rid(305) + "#2", None))
+        self.assertIn("#番号で何番目か", unmatched(questions_resolve(two, rid(305))))
+        self.assertEqual(questions_resolve(two, rid(305) + "#2"), rid(305) + "#2")
 
     def test_unlinked_finds_a_childs_open_question_not_pointed_at(self) -> None:
         rows = ledger.merge([ask(self.C2, 2), ask(self.C1, 3, cause=self.C2), delivered(self.E1, self.C1, 4, [CHOOSE])])

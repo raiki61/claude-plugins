@@ -166,11 +166,10 @@ def copy_problems(questions: Sequence[OpenQuestion] | None, attrs: deptattrs.Att
     out: list[str] = []
     for n, q in enumerate(questions or [], 1):
         if isinstance(q.get("of"), str) and q["of"].strip():
-            root, why = Q.resolve(rows, q["of"].strip())
-            if why:
-                out.append(f"頭書きの open の {n} 件目の of {q['of'].strip()}: {why}")
+            root = Q.resolve(rows, q["of"].strip())
+            if isinstance(root, Q.Unmatched):
+                out.append(f"頭書きの open の {n} 件目の of {q['of'].strip()}: {root.why}")
             else:
-                assert root is not None   # resolve は、番号か訳のどちらかを必ず返す
                 q["of"] = root
     ask_id = attrs.ask
     if out or not ask_id:

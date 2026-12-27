@@ -78,6 +78,7 @@ import dataclasses
 import shlex
 import typing
 
+from kit.outcome import Refused
 import deptattrs
 import gitx
 
@@ -217,13 +218,13 @@ def default(shape: Shape, builtin: str) -> tuple[str, str | None]:
     return name, None
 
 
-def pick(shape: Shape, name: str, explicit: bool) -> tuple[Role | None, str | None]:
-    """役の名前から役の項目。(項目か None, 止める訳か None)。会社の形に役が書かれていて、名前を明示したのに無ければ止める
+def pick(shape: Shape, name: str, explicit: bool) -> Role | Refused | None:
+    """役の名前から役の項目（無ければ None）。会社の形に役が書かれていて、名前を明示したのに無ければ、止める訳を返す
     （書き損じで設定が黙って効かないのを防ぐ）。明示していない既定の役が無いのはここでは止めない（--role を省いた道は、先に default が止める）。"""
     got = entry(shape, name)
     if got is None and explicit and shape["roles"]:
-        return None, f"役 {name} が会社の形に無い（在る役: {', '.join(shape['roles'])}）"
-    return got, None
+        return Refused(f"役 {name} が会社の形に無い（在る役: {', '.join(shape['roles'])}）")
+    return got
 
 
 def seat_problem(shape: Shape, role_name: str, role: Role | None, duties: Iterable[Skill], name: str) -> str | None:
@@ -281,13 +282,18 @@ def per_ask_name(duty_name: str, ask_id: str) -> str:
     return f"{duty_name}{DUTY_SEP}{ask_id[-6:]}"
 
 
-def gh_user(repo_user: str | None, shape: Shape) -> tuple[str | None, str | None]:
-    """部署の会話に渡す gh のアカウントと、注記。dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user。
+def gh_user(repo_user: str | None, shape: Shape) -> str | None:
+    """部署の会話に渡す gh のアカウント。dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user。
     利用者のローカルの設定を先にするのは、commit された会社の形に書かれたアカウントは、ほかの人のものでありうるため。"""
+    return repo_user or shape.get("gh_user")
+
+
+def gh_user_note(repo_user: str | None, shape: Shape) -> str | None:
+    """dispatch の設定と会社の形の gh のアカウントが食い違い、設定の方を使う（gh_user）ときの注記。"""
     company = shape.get("gh_user")
     if repo_user and company and repo_user != company:
-        return repo_user, f"gh のアカウントは dispatch の設定の {repo_user} を使う（会社の形の gh_user {company} より先）"
-    return repo_user or company, None
+        return f"gh のアカウントは dispatch の設定の {repo_user} を使う（会社の形の gh_user {company} より先）"
+    return None
 
 
 @dataclasses.dataclass(frozen=True)
