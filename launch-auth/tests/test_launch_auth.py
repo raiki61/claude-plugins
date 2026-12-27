@@ -23,6 +23,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,7 +36,11 @@ HOOKS = pathlib.Path(__file__).resolve().parent.parent / "hooks"
 sys.path.insert(0, str(HOOKS))
 
 import kit  # noqa: E402
+import launch  # noqa: E402
 import launch_auth  # noqa: E402
+import own  # noqa: E402
+import shims  # noqa: E402
+from vendor import claude_auth  # noqa: E402
 
 TOKEN = "sk-ant-oat01-" + "x" * 20
 LAUNCH = "engine/launch/arsenal.ts"
@@ -86,7 +91,7 @@ class World(unittest.TestCase):
         write(self.cfg / "plugins" / "installed_plugins.json", json.dumps({"version": 2, "plugins": plugins}))
 
     def shims(self):
-        bindir = self.data / launch_auth.BIN
+        bindir = self.data / own.BIN
         return sorted(p.name for p in bindir.iterdir()) if bindir.is_dir() else []
 
 
@@ -99,24 +104,24 @@ class Session(World):
                       "py@x": [{"installPath": str(other)}], "broken": "x"})
         self.assertEqual(launch_auth.session(self.env), ["bun", "python3"])
         self.assertEqual(self.shims(), ["bun", "python3"])
-        shim = (self.data / launch_auth.BIN / "bun").read_text(encoding="utf-8")
+        shim = (self.data / own.BIN / "bun").read_text(encoding="utf-8")
         self.assertIn("launch_auth.py", shim)
-        self.assertTrue(os.access(self.data / launch_auth.BIN / "bun", os.X_OK) or os.name == "nt")
+        self.assertTrue(os.access(self.data / own.BIN / "bun", os.X_OK) or os.name == "nt")
         # 会話の再開・compact で二度走っても、ほかのフックの行を残し、同じ行を二度書かない
         launch_auth.session(self.env)
         lines = self.env_file.read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines[0], "export OTHER=1")
         self.assertEqual(len(lines), 2)
-        self.assertIn(kit.bash_path(str(self.data / launch_auth.BIN)), lines[1])
+        self.assertIn(kit.bash_path(str(self.data / own.BIN)), lines[1])
         self.assertTrue(lines[1].startswith("export PATH=") and lines[1].endswith(':$PATH"'), lines[1])
 
     def test_token_is_written_nowhere(self):
         launch_auth.session(dict(self.env, CLAUDE_CODE_OAUTH_TOKEN=TOKEN))
-        for path in [self.env_file] + list((self.data / launch_auth.BIN).iterdir()):
+        for path in [self.env_file] + list((self.data / own.BIN).iterdir()):
             self.assertNotIn(TOKEN, path.read_text(encoding="utf-8"))
 
     def test_shims_of_programs_no_longer_declared_are_removed(self):
-        write(self.data / launch_auth.BIN / "node", "old")
+        write(self.data / own.BIN / "node", "old")
         launch_auth.session(self.env)
         self.assertEqual(self.shims(), ["bun"])
 
@@ -142,7 +147,7 @@ class Run(World):
         err = io.StringIO()
         with unittest.mock.patch.object(kit, "become", lambda a, e: ran.append((a, e)) or 3), \
                 unittest.mock.patch("sys.stderr", err):
-            got = launch_auth.run(argv, env, cwd=cwd or str(self.base))
+            got = launch.run(argv, env, cwd=cwd or str(self.base))
         return got, ran, err.getvalue()
 
     def test_declared_launchers_get_auth_wherever_they_live(self):
@@ -221,7 +226,7 @@ class Check(World):
     def test_a_conversation_without_shims_is_told_once_how_to_get_them(self):
         note = launch_auth.check(self.env, self.hook(self.LINE))
         self.assertIsNotNone(note)
-        for said in ("bun %s" % LAUNCH, "claude --resume sess-1", "/reload-plugins", "`%s`" % launch_auth._direct("bun")):
+        for said in ("bun %s" % LAUNCH, "claude --resume sess-1", "/reload-plugins", "`%s`" % shims.direct("bun")):
             self.assertIn(said, note)
         self.assertIsNone(launch_auth.check(self.env, self.hook(self.LINE)))   # 同じ会話には 2 回目を言わない
         self.assertIsNotNone(launch_auth.check(self.env, self.hook(self.LINE, sid="sess-2")))   # 別の会話には言う
@@ -254,7 +259,7 @@ class Check(World):
         self.assertIn("claude --resume", got["systemMessage"])
 
     def test_the_way_the_notice_gives_runs_the_launcher_through_the_same_entry_as_the_shim(self):
-        words = launch_auth._direct("bun").split()
+        words = shims.direct("bun").split()
         self.assertEqual(words[0], "bash")
         self.assertEqual(words[-2:], ["run", "bun"])
         for name in ("run-python.sh", "launch_auth.py"):
@@ -263,8 +268,8 @@ class Check(World):
 
     def test_shims_that_are_missing_or_point_to_a_removed_version_are_mended_before_any_line(self):
         launch_auth.session(self.env, {"session_id": "sess-1"})
-        bindir = self.data / launch_auth.BIN
-        here = kit.bash_path(str(launch_auth.HERE / "launch_auth.py"))
+        bindir = self.data / own.BIN
+        here = kit.bash_path(str(HOOKS / "launch_auth.py"))
         elsewhere = write(self.base / "other-version" / "launch_auth.py")
         tool(self.base / "py-tool", manifest={"metadata": {"launchers": [{"program": "python3", "script": "run.py"}]}})
         self.install({"arsenal@arsenal": [{"installPath": str(self.arsenal)}],
@@ -279,7 +284,7 @@ class Check(World):
                 write(bindir / "python3", "#!/usr/bin/env bash\n# 前の形（src の行が無い）\n")
                 launch_auth.check(self.env, self.hook("ls", sid=sid))
                 for name in ("bun", "python3"):
-                    self.assertIn("src=%s\n" % launch_auth.shlex.quote(here), (bindir / name).read_text(encoding="utf-8"))
+                    self.assertIn("src=%s\n" % shlex.quote(here), (bindir / name).read_text(encoding="utf-8"))
                 self.assertEqual((bindir / "node").read_text(encoding="utf-8"), kept)
         # 置き場をパスの字で書いた前の形は、指す先が在っても書き直す（置き場が symlink 越しだと自分を呼び続けた）
         write(bindir / "bun", "#!/usr/bin/env bash\nbin=%s\nsrc=%s\n" % (self.base / "link" / "bin", here))
@@ -302,7 +307,7 @@ class Check(World):
         self.assertEqual(kit.native_path(kit.bash_path(path, nt=True), nt=True), path.replace("\\", "/"))
 
     def marks(self):
-        sessions = self.data / launch_auth.SESSIONS
+        sessions = self.data / own.SESSIONS
         return sorted(p.name for p in sessions.iterdir()) if sessions.is_dir() else []
 
     def test_only_a_conversation_whose_shims_were_placed_is_marked(self):
@@ -318,9 +323,9 @@ class Check(World):
                 self.assertEqual(self.marks(), [])
 
     def test_old_marks_go_and_marks_in_use_are_kept_fresh(self):
-        old = time.time() - (launch_auth.SESSION_DAYS + 1) * 86400
+        old = time.time() - (own.SESSION_DAYS + 1) * 86400
         for sid in ("gone", "in-use"):
-            os.utime(write(self.data / launch_auth.SESSIONS / sid), (old, old))
+            os.utime(write(self.data / own.SESSIONS / sid), (old, old))
         self.assertIsNone(launch_auth.check(self.env, self.hook(self.LINE, sid="in-use")))
         launch_auth.session(self.env, {"session_id": "sess-1"})
         self.assertEqual(self.marks(), ["in-use", "sess-1"])
@@ -329,7 +334,7 @@ class Check(World):
         write(self.data / "tickets" / "old.json", "{}")
         write(self.data / "stray", "x")
         launch_auth.session(self.env, {"session_id": "sess-1"})
-        self.assertEqual(sorted(p.name for p in self.data.iterdir()), [launch_auth.BIN, launch_auth.SESSIONS])
+        self.assertEqual(sorted(p.name for p in self.data.iterdir()), [own.BIN, own.SESSIONS])
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "偽の bun をシェルの台本で置くので POSIX だけ")
@@ -341,8 +346,8 @@ class Through(World):
         helper.chmod(0o755)
         clone = tool(self.base / "src" / "arsenal")
         launch_auth.session(self.env)
-        shim_bin = str(self.data / launch_auth.BIN)
-        env = {k: v for k, v in os.environ.items() if k not in launch_auth.claude_auth.INHERITED}
+        shim_bin = str(self.data / own.BIN)
+        env = {k: v for k, v in os.environ.items() if k not in claude_auth.INHERITED}
         env.update(self.env, PATH="%s:%s" % (self.bindir, os.environ.get("PATH", "")), CLAUDE_TOKEN_HELPER=str(helper))
         launcher = str(self.arsenal / LAUNCH)
         for command, token in (
@@ -369,12 +374,12 @@ class Through(World):
         launch_auth.session(self.env)
         link = self.base / "link"
         link.symlink_to(self.base, target_is_directory=True)
-        place = self.data / launch_auth.BIN
-        env = {k: v for k, v in os.environ.items() if k not in launch_auth.claude_auth.INHERITED}
+        place = self.data / own.BIN
+        env = {k: v for k, v in os.environ.items() if k not in claude_auth.INHERITED}
         env.update(self.env, PATH=os.environ.get("PATH", ""), CLAUDE_CODE_OAUTH_TOKEN=TOKEN)   # bash と env はこの環境の PATH で引く
-        for spelled in (str(place), str(place) + "/", str(link / "data" / launch_auth.BIN), "data/" + launch_auth.BIN):
+        for spelled in (str(place), str(place) + "/", str(link / "data" / own.BIN), "data/" + own.BIN):
             with self.subTest(spelled=spelled):
-                for written in (place, link / "data" / launch_auth.BIN):   # 中継を本物のパスからも symlink 越しにも打つ
+                for written in (place, link / "data" / own.BIN):   # 中継を本物のパスからも symlink 越しにも打つ
                     path = "%s:%s:%s" % (spelled, written, self.bindir)
                     p = subprocess.run(["bash", "-c", 'PATH="%s:$PATH"; bun "%s" workflow list' % (path, self.arsenal / LAUNCH)],
                                        env=env, cwd=str(self.base), capture_output=True, text=True, encoding="utf-8", timeout=60)
