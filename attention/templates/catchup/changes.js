@@ -1,24 +1,3 @@
-// ── 差分の描き方（diff2html + highlight.js） ──
-const D2H = { outputFormat: "line-by-line", drawFileList: false, matching: "none", diffStyle: "word", matchWordsThreshold: 0.25,
-  maxLineSizeInBlockForComparison: 4000, highlight: true, fileContentToggle: false, fileListToggle: false,
-  synchronisedScroll: false, stickyFileHeaders: false, smartSelection: false, colorScheme: "light", renderNothingWhenEmpty: false };
-function drawDiff(target, text) {
-  const ui = new Diff2HtmlUI(target, text, D2H, hljs);
-  ui.draw();
-  ui.highlightCode();
-  // 行の中の差は、似た行どうしのときだけ残す。行の半分より多くに印が付くなら、別の行どうしを並べただけなので外す
-  target.querySelectorAll(".d2h-code-line-ctn").forEach(c => {
-    const marks = c.querySelectorAll("ins, del");
-    if (!marks.length) return;
-    const total = c.textContent.replace(/\s+/g, "").length;
-    const marked = [...marks].reduce((n, m) => n + m.textContent.replace(/\s+/g, "").length, 0);
-    if (total && marked / total > 0.5) marks.forEach(m => m.replaceWith(...m.childNodes));
-  });
-  target.querySelectorAll(".d2h-file-wrapper").forEach(w => { if (/\.(md|markdown|txt|rst)$/i.test(fileName(w))) w.classList.add("md-wrap"); });
-  return target;
-}
-const fileName = w => (w.querySelector(".d2h-file-name") || {}).textContent || "";
-
 // ── 5 分: 指摘（GitHub のレビューのスレッドの形） ──
 function thread(th, i) {
   const box = el("article", { class: "thread", id: "thread-" + (i + 1) });

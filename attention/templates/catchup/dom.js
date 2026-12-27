@@ -15,6 +15,14 @@ function el(tag, attrs = {}, ...kids) {
   for (const kid of kids.flat(Infinity).filter(x => x != null && x !== false)) e.append(kid.nodeType ? kid : String(kid));
   return e;
 }
+// 空でない名前だけを並べた class
+const classes = (...names) => names.filter(Boolean).join(" ");
+// 押せる所の属性。hit でなければ何も付けない。Enter と空白のキーでも押せる
+function pressable(hit, title, onpress) {
+  if (!hit) return {};
+  return { role: "button", tabindex: "0", title, onclick: onpress,
+    onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onpress(e); } } };
+}
 // 字を re の当たりで切り、当たりは token(当たり)、間の字は plain(字)（並びを返す）に替えた並びを返す
 function splitBy(text, re, token, plain) {
   const out = [];
@@ -26,4 +34,17 @@ function splitBy(text, re, token, plain) {
   }
   if (last < text.length) out.push(...plain(text.slice(last)));
   return out;
+}
+// 実物の要素を見えない所に置いて測る（字の幅を推し量らない）。run に測る関数を渡し、run の戻り値を返す
+function measuring(run) {
+  const host = el("div", { class: "g-measure" });
+  document.body.append(host);
+  const got = run(e => {
+    host.append(e);
+    const size = { w: Math.ceil(e.offsetWidth) + 1, h: Math.ceil(e.offsetHeight) };
+    e.remove();
+    return size;
+  });
+  host.remove();
+  return got;
 }

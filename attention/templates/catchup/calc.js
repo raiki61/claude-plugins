@@ -25,6 +25,23 @@ const CALC = {
   extent(vals, margin) {
     return vals.length ? [Math.min(...vals) - margin, Math.max(...vals) + margin] : [0, 0];
   },
+  // 囲みの矩形（左上の角と大きさ）。boxes は中の箱（真ん中の座標 x・y と大きさ w・h）、nameWidth は囲みの名前の幅。中に箱が無ければ null。
+  // 幅は囲みの名前の字も包む（字は折り返さないので、狭い囲みでは字が囲みの外へ出た）
+  groupBox(boxes, nameWidth) {
+    if (!boxes.length) return null;
+    const x = Math.min(...boxes.map(b => b.x - b.w / 2)) - 14, y = Math.min(...boxes.map(b => b.y - b.h / 2)) - 28;
+    const right = Math.max(...boxes.map(b => b.x + b.w / 2)) + 14, bottom = Math.max(...boxes.map(b => b.y + b.h / 2)) + 12;
+    return { x, y, w: Math.max(right - x, nameWidth + 16), h: bottom - y };
+  },
+  // 点の並びを滑らかにつないだ線（SVG の path の d）。角は、次の点との真ん中までの曲線で丸める
+  curve(pts) {
+    return pts.map((p, i) => {
+      if (!i) return `M${p.x},${p.y}`;
+      if (i === pts.length - 1) return `L${p.x},${p.y}`;
+      const q = pts[i + 1];
+      return `Q${p.x},${p.y} ${(p.x + q.x) / 2},${(p.y + q.y) / 2}`;
+    }).join(" ");
+  },
   // 図の形の候補（向きと並べ方ごと）から 1 つを選ぶ。候補は zoom（倍率）・cost（描いた高さ。低いほど良い）・
   // over（その倍率で窓の幅から出る px。0 以下なら入る）を持つ。窓に入る形のうち、文字が等倍以上で読める形を先に取り、
   // その中で高さが一番低いもの。入る形がどれも縮めてあれば、縮め方が一番小さいもの。高さだけで選ぶと、縮めた形ほど
@@ -50,6 +67,13 @@ const CALC = {
   },
   // 同じ所をもう一度押したか。押した所（要素）で比べる。題で比べると、同じ言葉の別の線・箱（「呼ぶ」が 2 本など）で開かずに閉じる
   isAgain(pop, anchorEl) { return !!pop && pop.anchor === anchorEl; },
+  // 変更点を束ね（group）ごとに並べる。同じ束ねの項は、その束ねが最初に出た所へ寄せる。戻り値は {name, points} の並びで、
+  // points は変更点の番号（1 から。図と合わせるので付け直さない）、束ねの無い項の name は空の字
+  groupPoints(items) {
+    const groups = new Map();
+    items.forEach((it, i) => { const g = it.group || ""; groups.set(g, [...(groups.get(g) || []), i + 1]); });
+    return [...groups].map(([name, points]) => ({ name, points }));
+  },
   // 差分の file の箱（名前の並び）と v.files を組む。両方とも同じ diff の同じ順（v.files は parse_diff）なので、数が合えば順で組む。
   // 名前の後ろ一致で組むと、package.json が packages/web/package.json の箱を取り、同じ階層の改名（src/{a.py → b.py}）は
   // どれにも当たらない。数が合わないときだけ、後ろ一致の一番長いもの。当たらなければ null
