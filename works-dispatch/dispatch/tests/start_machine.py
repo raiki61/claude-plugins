@@ -1,5 +1,5 @@
 """順番待ちのタスクを、新しく立てる部署へ頼み直す（--take --ask）状態の機械（test_stateful.py が回す）。部署を立てる道（deptstart）は本物で、
-端末と会話の一覧と git が偽物。起動の結末（始まる・窓につなげない・確認の画面で止まる・始まらない・打ち込めない・属性を書けない）と、後で人が確認に答える操作を、
+端末と会話の一覧と git が偽物。起動の結末（始まる・窓につなげない・確認の画面で止まる・始まらない・打ち込めない・属性を書けない・会話の一覧を読めない・端末を読めない）と、後で人が確認に答える操作を、
 でたらめな順で動かす。
 
 比べる相手（模型）は、タスクごとの「どの部署が持つか（無ければ元の順番待ち）」だけを持つ。どの操作の後も、タスクを進める所は 1 つだけ:
@@ -14,6 +14,7 @@ import typing
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
+import claudex
 import gitx
 import herdr
 import roleseat
@@ -31,8 +32,10 @@ if typing.TYPE_CHECKING:
     from porttypes import PaneAgent, Session
 
 STARTS, UNSEEN, ASKS, DIES, UNTYPED, UNMARKED = "始まる", "窓につなげない", "確認の画面で止まる", "始まらない", "打ち込めない", "属性を書けない"
-ENDS = st.sampled_from([STARTS, UNSEEN, ASKS, DIES, UNTYPED, UNMARKED])
-REACHED = (STARTS, UNSEEN, ASKS)   # タスクが部署に届く結末
+UNLISTED, UNREAD = "始まるが、会話の一覧を読めない", "始まるが、打ち込んだ後の端末を読めない"
+ENDS = st.sampled_from([STARTS, UNSEEN, ASKS, DIES, UNTYPED, UNMARKED, UNLISTED, UNREAD])
+TALKING = (STARTS, UNSEEN, UNLISTED, UNREAD)   # 会話が始まる結末
+REACHED = (*TALKING, ASKS)   # タスクが部署に届く結末
 PICK = st.integers(0, 999)   # 当たる物のうち何番目か（余りで選ぶ）
 
 
@@ -40,6 +43,7 @@ class Scene(FlowWorld):
     """順番待ちを持つ部署「調べ」と、起動の結末を選べる端末の場。"""
 
     end = STARTS   # 次の起動の結末
+    typed_start = False   # その起動のコマンドを打ち込んだか
 
     def runTest(self) -> None:
         """試験は持たない（unittest.TestCase を、名前を渡さずに作るため）。"""
@@ -52,7 +56,8 @@ class Scene(FlowWorld):
         self.asking: dict[str, str] = {}   # 確認の画面で止まっているペイン → 作業場
         self.typing_in, self.talks, self.marking = self.ports.term.run, self.ports.list_sessions, self.g.set_worktree_attr
         self.ports.term.run = self.type_in
-        self.ports.term.agent = self.agent_in
+        self.ports.term.agent, self.fronts = self.agent_in, self.ports.term.shell_in_front
+        self.ports.term.shell_in_front = self.shell_in
         self.ports.list_sessions = self.listed
         self.g.set_worktree_attr = self.mark
 
@@ -68,18 +73,25 @@ class Scene(FlowWorld):
         self.typing_in(pane, command)
         if launching:
             place = next(p["cwd"] for p in self.ports.term.panes() if p["pane_id"] == pane) or ""
-            self.launched[place] = self.end, command
+            self.launched[place], self.typed_start = (self.end, command), True
             if self.end == ASKS:
                 self.asking[pane] = place
                 self.ports.term.talking.add(pane)
+
+    def shell_in(self, pane: str) -> bool:
+        if self.end == UNREAD and self.typed_start:
+            raise herdr.Error(["herdr", "pane", "process-info"], "timeout")
+        return self.fronts(pane)
 
     def agent_in(self, target: str) -> PaneAgent:
         return {"agent": "claude", "agent_status": "blocked" if target in self.asking else "idle"}
 
     def listed(self, config_dir: str | None, include_done: bool = False) -> list[Session]:
         """会話の一覧。起動した会話は、始まった物だけが出る。"""
+        if self.end == UNLISTED and self.typed_start:
+            raise claudex.Error("一覧が時間切れ")
         return self.talks(config_dir, include_done) + [
-            x for x in self.ports.background(config_dir) if self.launched[x["cwd"] or ""][0] in (STARTS, UNSEEN)]
+            x for x in self.ports.background(config_dir) if self.launched[x["cwd"] or ""][0] in TALKING]
 
     def answer(self, pane: str) -> str:
         """人が確認の画面に答え、会話が始まる。始まった会話の作業場。"""
@@ -110,7 +122,7 @@ class StartMachine(RuleBasedStateMachine):
         """--take <タスク> --ask 作業 で、結末 end の新しい部署へ頼み直す。(終了の値, 部署のブランチ)。"""
         self.tried += 1
         branch = f"b/{self.tried}"
-        self.scene.end = end
+        self.scene.end, self.scene.typed_start = end, False
         try:
             rc, _ = self.scene.main(self.scene.src, "--take", task, "--ask", "作業", "--task", f"作業{self.tried}", "--branch", branch)
         finally:
@@ -134,7 +146,7 @@ class StartMachine(RuleBasedStateMachine):
         waiting = [i for i, held in self.holder.items() if held is None]
         task = waiting[pick % len(waiting)]
         rc, branch = self.hand_on(task, end)
-        assert (rc == 0) == (end == STARTS)
+        assert (rc == 0) == (end in (STARTS, UNREAD))   # 端末を読めなくても、一覧に出れば始まったと分かる
         if end in REACHED:
             self.holder[task] = branch
 

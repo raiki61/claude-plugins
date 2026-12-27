@@ -350,26 +350,25 @@ class _TaskStart:
         """用意できた作業場に属性を書き、裏の会話を起動し、起動を送れたら窓につなぐ。
 
         --ask のタスク（extra_attrs の ask）を誰が持つかは、作業場の属性 company.ask の 1 つで決まる: 終わった後にこの作業場に在れば
-        この部署が持ち、無ければ持たない。起動した会話が始まりに読むので起動の前に書き（書けなければ起動しない）、届かなければ消す
-        （例外で抜けるときも）。ログの sent・取り（taskclaim）・順番待ちに戻すかは、どれもこの属性に従う（asknew._log_new）。"""
+        この部署が持ち、無ければ持たない。起動した会話が始まりに読むので起動の前に書き（書けなければ起動しない）、届いていないと分かれば消す
+        （例外で抜けるときも）。打ち込んだ後に会話が起きたかを確かめられなければ、届いたとみなして残す（消すと 2 つの部署が持ちうる）。ログの sent・取り（taskclaim）・順番待ちに戻すかは、どれもこの属性に従う（asknew._log_new）。"""
         path, pane = self.prov["path"], self.prov["pane"]
         assert path is not None and pane is not None   # 用意できた（ready の）場所には、パスもペインも在る
         self.path, self.window = path, pane
         task = (self.extra_attrs or {}).get("ask")
-        self.mark_place()
-        if task and self.ports.attrs(path).ask != task:
-            self.result = "launch_failed"
-            self.notes.append("受けたタスクの番号を部署の属性に書けないので、会話を起動しなかった")
-            return
         try:
-            if self.launch() == "sent":
+            self.mark_place()
+            if task and self.ports.attrs(path).ask != task:
+                self.result = "launch_failed"
+                self.notes.append("受けたタスクの番号を部署の属性に書けないので、会話を起動しなかった")
+            elif self.launch() == "sent":
                 self.attach()
         finally:
             if task and not self.received:
                 self._let_go()
 
     def _receive(self) -> None:
-        """最初の文が部署に届いた（会話が始まったか、確認の画面に人が答えれば始まる）。順番待ちから手元に取って頼み直した件（--take --ask。
+        """最初の文が部署に届いた（会話が始まった・確認の画面に人が答えれば始まる・始まっていないと言い切れない）。順番待ちから手元に取って頼み直した件（--take --ask。
         wakequeue.Held）なら、届いたその場で知らせる。ここから後は、どう終わっても部署がタスクを持つ。"""
         self.received = True
         hand = getattr(self.a, "hand", None)
@@ -377,7 +376,7 @@ class _TaskStart:
             hand.handed()
 
     def _let_go(self) -> None:
-        """会話が起きず、タスクが部署に届かなかったので、受けた印（属性 company.ask）を消す。"""
+        """タスクが部署に届いていないと分かったので、受けた印（属性 company.ask）を消す。"""
         try:
             provision.mark(self.path, self.repo.source, {"ask": None}, self.ports.git)
         except (gitx.GitError, OSError) as e:
@@ -450,6 +449,8 @@ class _TaskStart:
         a, ports, path, pane = self.a, self.ports, self.path, self.window
         talk = deptfind.started(ports, self.chosen.get("config_dir"), a.task, path, pane)
         if isinstance(talk, Refused):
+            if isinstance(talk, deptfind.Unsure):
+                self._receive()
             self.result = "launch_failed"
             self.notes.append(talk.why)
             return

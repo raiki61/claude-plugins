@@ -124,7 +124,7 @@ def start_background(row: LaunchRow, pane: PaneId, talk: Talk, h: Term = term, s
     """部署の会話 talk（Talk）を裏で起動する: ペインに名前（row の label）を付け、
     `<アカウントのコマンド> --bg [--resume <会話の id>] --name <名前> --settings <ファイル> [--model <モデル>] [--effort <段>] [<最初の文>]` を打ち込み、シェルが前に戻る（--bg は起動してすぐ戻る）のを待つ。{pane, status, detail}。
     talk.resume が在れば、その会話を同じ id のまま裏で続ける（`claude --help` の --bg の「With --resume <session-id>, continues
-    that session in the background under the same ID」）。status は sent（打ち込んで戻った。会話が在るかは入口が会話の一覧で確かめる）・pane_busy・blocked（確認の画面で止まった）・launch_failed。
+    that session in the background under the same ID」）。status は sent（打ち込んで戻ったか、打ち込んだ後にペインを読めなくなった。会話が在るかは入口が会話の一覧で確かめる）・pane_busy・blocked（確認の画面で止まった）・launch_failed。
     gh のアカウントの鍵は、ここで環境変数として前に置いても裏の会話に届かない（--bg の会話は起動したシェルの環境を継がない。2026-10-16 に 2.1.301 で見た）ので、部署の属性から SessionStart のフックが入れる。
     確認の画面（フォルダの信頼など）で止まると、--bg も戻らない（2026-10-16 に信頼していないフォルダで見た）。herdr がその会話を
     blocked と見たら返す。期限は足さない（D5）。"""
@@ -141,15 +141,17 @@ def start_background(row: LaunchRow, pane: PaneId, talk: Talk, h: Term = term, s
         if row.get("label"):
             result["detail"] = _label_pane(h, pane, row["label"])
         h.run(pane, command)
-        shell.pause()
-        if _stops_at_prompt(h, pane, shell.pause):
-            result.update({"status": "blocked", "detail": "起動するときに確認の画面で止まっている（フォルダの信頼・ログインなど）。"
-                                                          "そのペインで答えると会話が裏で始まる"})
-            return result
     except h.Error as e:
         result["detail"] = str(e)
         return result
     result["status"] = "sent"
+    shell.pause()
+    try:
+        if _stops_at_prompt(h, pane, shell.pause):
+            result.update({"status": "blocked", "detail": "起動するときに確認の画面で止まっている（フォルダの信頼・ログインなど）。"
+                                                          "そのペインで答えると会話が裏で始まる"})
+    except h.Error as e:
+        result["detail"] = f"起動を打ち込んだ後に、ペインの様子を読めなかった（{e}）"
     return result
 
 
