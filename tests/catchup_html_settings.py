@@ -268,12 +268,12 @@ class OpenerExtensionTest(unittest.TestCase):
 
     def setUp(self):
         self.js = (vscode_opener.SOURCE / "extension.js").read_text(encoding="utf-8")
-        self.manifest = vscode_opener.manifest()
 
     def test_runs_on_the_remote_and_starts_with_the_window(self):
-        self.assertEqual(self.manifest["extensionKind"], ["workspace"])
-        self.assertEqual(self.manifest["activationEvents"], ["onStartupFinished"])
-        self.assertEqual(self.manifest["main"], "./extension.js")
+        manifest = json.loads((vscode_opener.SOURCE / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["extensionKind"], ["workspace"])
+        self.assertEqual(manifest["activationEvents"], ["onStartupFinished"])
+        self.assertEqual(manifest["main"], "./extension.js")
 
     def test_opens_without_focus_through_the_shared_files(self):
         self.assertIn("preserveFocus: true", self.js)
