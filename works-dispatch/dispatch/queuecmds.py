@@ -173,7 +173,7 @@ def _withdraw_stray(a, ports, cwd, companies, logs, notes):
     ログに閉じる行の無いまま、順番待ちの件が消えた（--withdraw の無かった 2026-10-17 の朝に、段取りが my_notes の 6 件を手で
     動かした）か、受けた部署の作業場が結果報告せずに消えた（my_notes の 75aeee）タスクで、閉じないと --todo に開いている物として残り続ける。
     古い行は書き換えず、行を足す（docs/ledger.md）。順番待ちに無いだけでは閉じない: --take --ask が件を手元に持って頼み直している間も
-    順番待ちには無いので、手元に持つ錠（wakequeue.in_hand）を取り、その中で順番待ちとログを読み直してから決める（_close_stray）。終了の値を返す。"""
+    順番待ちには無いので、手元に持つ錠（wakequeue.in_hand）を取り、その中でログと順番待ちを読み直してから決める（_close_stray）。終了の値を返す。"""
     i = a.withdraw
     why = _not_open(logs, i)
     if why:
@@ -185,8 +185,7 @@ def _withdraw_stray(a, ports, cwd, companies, logs, notes):
             print("\n".join(notes + [f"止めた: タスク番号 {i} は、今ほかの会話がほかの部署へ頼み直している（--take --ask）。終わってからもう一度打つ"]))
             return 2
         logs = queues.read_ledger(ports, cwd, companies)
-        why = _not_open(logs, i) or (f"止めた: タスク番号 {i} は、探した後に順番待ちに積まれた。もう一度打つと中止する"
-                                     if any(wakequeue.find(x, i) for x in logs.inboxes) else None)
+        why = _not_open(logs, i)
         if why:
             print("\n".join(notes + [why]))
             return 2
@@ -204,9 +203,10 @@ def _not_open(logs, i):
 
 
 def _close_stray(a, ports, cwd, logs, notes):
-    """どの順番待ちにも手元にも無いと確かめたタスクに、中止の行を足す。行には前の状態（was）と訳（why）を書く。受けた部署がまだそのタスクを
-    受けていれば（属性のタスクがその番号で、まだ結果報告していない）閉じない。確かめと書き込みは、その部署の待ち受けと同じ錠の中でする
-    （待ち受けは順番待ちの件を消してから属性を書くので、その間に確かめると、渡している最中のタスクを閉じてしまう）。終了の値を返す。"""
+    """手元にも無いと確かめたタスクに、中止の行を足す。行には前の状態（was）と訳（why）を書く。順番待ちに在るか、受けた部署がまだそのタスクを
+    受けていれば（属性のタスクがその番号で、まだ結果報告していない）閉じない。確かめと書き込みは、その部署の待ち受けと --ask と同じ錠の中でする
+    （--ask は頼んだ行を書いてから件を積み、待ち受けは件を消してから属性を書くので、その間に確かめると、積んでいるか渡している最中の
+    タスクを閉じてしまう）。終了の値を返す。"""
     i = a.withdraw
     t = ledger.build(logs.rows)["tasks"][i]
     place = ledger.received_at(logs.rows, i)
@@ -214,6 +214,9 @@ def _close_stray(a, ports, cwd, logs, notes):
     common = ports.git.common_dir(place) if there else None
     lock = wakemark.ask_lock(deliver.inbox_of(common), ports.git.git_dir(place)) if common else contextlib.nullcontext()
     with lock:
+        if any(wakequeue.find(x, i) for x in logs.inboxes):
+            print("\n".join(notes + [f"止めた: タスク番号 {i} は、探した後に順番待ちに積まれた。もう一度打つと中止する"]))
+            return 2
         if there and wake.pending(ports.attrs(place)) == i:
             print("\n".join(notes + [f"止めた: タスク番号 {i} は {place} の部署がまだ受けている（中止するなら、その旨を --note {i} で足す）"]))
             return 2

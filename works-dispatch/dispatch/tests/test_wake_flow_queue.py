@@ -83,8 +83,9 @@ class WakeFlowQueue(FlowBase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["ask"], attrs["boss"]), ("a1", "段取り"))
         (item,) = wakequeue.queued(self.inbox, self.dept_place())
-        self.assertEqual((item["marks"]["boss"], deliver.records(self.inbox)[-1]["status"]), ("desk", "queued"))
-        self.assertIn(deliver.records(self.inbox)[-1]["detail"], out)   # ログに残した訳と同じ物を出す
+        [rec] = self.logged("ask")
+        self.assertEqual((item["marks"]["boss"], rec["status"]), ("desk", "queued"))
+        self.assertIn(rec["detail"], out)   # ログに残した訳と同じ物を出す
 
     def test_ask_dry_run_names_the_queue(self):
         self.listen("調べ", self.dept_place())
@@ -280,6 +281,21 @@ class WakeFlowQueue(FlowBase):
         self.assertIn(row["why"], out)   # ログに残した訳を出す
         self.assertEqual((row["id"], row["was"], row["why"]), (first["id"], "queued", "順番待ちの置き場に無い"))
         self.assertEqual(self.main(self.place, "--withdraw", first["id"])[0], 2)
+
+    def test_withdraw_does_not_close_an_ask_queued_while_it_waits_for_the_department(self):
+        # --ask は、頼んだ行をログに書いてから件を積む。その間に打った --withdraw は、部署の錠を待つ間に積まれた件を見て止まる
+        first, _ = self.queue_two()
+        os.unlink(first["path"])
+        real = wakemark.ask_lock
+
+        def ask_lock(*a, **kw):
+            wakequeue.put_back(first)
+            return real(*a, **kw)
+        with mock.patch.object(wakemark, "ask_lock", ask_lock):
+            rc, out = self.main(self.src, "--withdraw", first["id"])
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.logged("withdrawn"), [])
+        self.assertIsNotNone(wakequeue.find(self.inbox, first["id"]))
 
     def test_withdraw_does_not_close_an_ask_the_department_still_holds(self):
         self.ask_taken("調べ", "--text", "これを調べて")

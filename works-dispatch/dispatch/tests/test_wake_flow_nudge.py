@@ -32,7 +32,7 @@ class WakeFlowNudge(FlowBase):
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて")
         self.assertEqual(rc, 0, out)
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("prompt", "run")], [])
-        notice, rec = deliver.records(self.inbox)
+        rec, notice = deliver.records(self.inbox)   # 頼んだ行は、件を積む前に書く
         self.assertEqual((notice["to"], notice["kind"], notice["id"]), (to, wake.QUEUED, rec["id"]))
         self.assertEqual((rec["status"], rec["to"]["wake"]), ("queued", to))
         (item,) = wakequeue.queued(self.inbox, self.dept_place())
