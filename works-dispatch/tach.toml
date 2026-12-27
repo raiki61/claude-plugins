@@ -813,7 +813,7 @@ depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_d
 # 段 20（repocmds は段 19 の routing の NEXT を読む）
 [[modules]]
 path = "repocmds"
-depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "routing", "shapes"]
+depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landgate", "landing", "landorder", "landtidy", "routing", "shapes"]
 
 # 段 21
 [[modules]]

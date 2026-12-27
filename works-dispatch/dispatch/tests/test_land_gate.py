@@ -12,6 +12,7 @@ from unittest import mock
 
 from . import DISPATCH  # noqa: F401
 import ghx
+import gitx
 import landgate
 import landplace
 from nodes import land
@@ -40,11 +41,10 @@ class Unstage(unittest.TestCase):
 
     def run_unstage(self, rmtree=None):
         stage = scratch(prefix="dispatch-land-")
-        run = mock.Mock(source="/src")
         out = io.StringIO()
         with mock.patch.object(land, "unstage"), contextlib.redirect_stdout(out), \
                 mock.patch.object(landgate.shutil, "rmtree", rmtree or landgate.shutil.rmtree):
-            landgate.unstage(run, stage)
+            landgate.unstage("/src", stage, gitx)
         return stage, out.getvalue()
 
     def test_removes_the_stage(self):

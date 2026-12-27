@@ -12,18 +12,42 @@ import io
 import os
 import pathlib
 import subprocess
+import unittest
 from unittest import mock
 
 from . import DISPATCH  # noqa: F401
 import gitx
 import landafter
+import landgate
 import landing
 import landplace
 from config import Repo
 from nodes import land, landrebase
 
 from . import scratch, write
-from .land_cases import git, commit, World, FakeGh, Ports, FakeWorld, FakePorts, no_rows, LandCase, CI_RULES, CI_FILES, StuckLocalMain
+from .land_cases import git, commit, World, FakeGh, Ports, FakeWorld, FakePorts, no_fold, LandCase, CI_RULES, CI_FILES, StuckLocalMain
+
+
+class Decide(unittest.TestCase):
+    """landing.decide は、決まりと読んだ先頭だけから、することを決める（空打ちと本当の流れが同じ答えを使う）。"""
+
+    def plan(self, extra="", **tips):
+        rules = land.read_rules("/c.toml", None, CI_RULES + extra)
+        self.assertEqual(rules["problems"], [])
+        return landing.decide(rules, landing.Tips("h", "b", **tips))
+
+    def test_the_step_follows_from_where_the_two_tips_stand(self):
+        self.assertEqual(self.plan().step, landing.GATE)
+        self.assertEqual(self.plan(behind=True).step, landing.REBASE)
+        self.assertEqual(self.plan(landed=True).step, landing.LANDED)
+        pr = land.read_rules("/c.toml", None, '[land]\nmode = "pr"\n')
+        self.assertEqual(landing.decide(pr, landing.Tips("h")).step, landing.OFFER_PR)
+
+    def test_the_plan_carries_the_queue_the_batch_limit_and_the_signals(self):
+        plain = self.plan()
+        self.assertEqual((plain.queue, plain.batch, plain.after), (None, 1, []))
+        full = self.plan('queue = "q"\nbatch = 3\n[[land.after]]\nrole = "r"\ntool = "t"\n')
+        self.assertEqual((full.queue, full.batch, full.after), ("q", 3, [{"role": "r", "tool": "t", "input": {}}]))
 
 
 class FastForwardAfterCi(LandCase):
@@ -159,8 +183,8 @@ class FastForwardAfterCi(LandCase):
         repo = Repo("o/r", "", w.source, (), None, None)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = landing.main(None, repo, "a", FakePorts(w), no_rows, {"persistent": "-"}, self.config, pause=lambda: None,
-                                after=after)
+            code = landing.main(landing.Request(repo, "a", no_fold(), self.config),
+                                landgate.Outer(FakePorts(w), pause=lambda: None, after=after))
         self.assertEqual(code, 0, out.getvalue())
         self.assertEqual(calls, [([{"role": "r", "tool": "t", "input": {}}], w.source, "a", head, {})])
         self.assertIn("合図の行", out.getvalue())
@@ -282,7 +306,7 @@ class FastForwardAfterCi(LandCase):
         self.assertIn("ローカルの main: dirty", out)
         self.assertIn("窓口 src/窓口 にログの知らせで渡した", out)
         info = {"name": None, "desk": None}
-        again = landafter.tell_desk(w.source, info, "main", w.origin("main"), "dirty", gitx)
+        again = landafter.tell_desk(w.source, info, "main", landafter.Followed(w.origin("main"), "dirty"), gitx)
         self.assertIn("同じ形は前に窓口へ知らせたので、知らせ直さない", again)   # 進められない間、--land のたびに窓口を起動しない
         self.assertEqual(pathlib.Path(w.source, "a.txt").read_text(encoding="utf-8"), "持ち主の書きかけ\n")   # 書きかけは触らない
         inbox = os.path.join(w.source, ".git", "company", "inbox", "log.jsonl")

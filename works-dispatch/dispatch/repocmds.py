@@ -7,8 +7,10 @@ import catchups
 import cleans
 import config
 import deptstart
+import landgate
 import landing
 import landorder
+import landtidy
 import shapes
 from routing import NEXT
 
@@ -84,9 +86,9 @@ def _land_entry(a, ports, cfg, repo):
     if a.task is not None or a.pr or a.issue is not None or a.clean or a.check or a.no_second:
         print("止めた: --land はほかの入口（--task・--pr・--issue・--clean・--check・--no-second）と一緒に使えない")
         return 2
-    return landing.main(cfg, repo, a.land, ports, cleans._department_rows, cleans.DEPT_REASONS, a.config, dry_run=a.dry_run,
-                        keep_removal=a.keep_removal,
-                        after=lambda rules, source, attrs, members=(): calls.fire(rules, source, ports, a, deptstart._task, attrs, members))
+    fold = landtidy.Fold(cfg, cleans._department_rows, cleans.DEPT_REASONS)
+    outer = landgate.Outer(ports, after=lambda rules, source, attrs, members=(): calls.fire(rules, source, ports, a, deptstart._task, attrs, members))
+    return landing.main(landing.Request(repo, a.land, fold, a.config, a.keep_removal), outer, dry_run=a.dry_run)
 
 
 def _repo_entry(a, ports, cfg, repo, clone):

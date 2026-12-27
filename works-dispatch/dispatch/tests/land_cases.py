@@ -11,8 +11,10 @@ from unittest import mock
 from . import DISPATCH  # noqa: F401
 import gitx
 import herdr as real_herdr
+import landgate
 import landing
 import landplace
+import landtidy
 from config import Repo
 
 from . import fakegit
@@ -211,6 +213,11 @@ def no_rows(cfg, repo, ports, found):
     return [], []
 
 
+def no_fold():
+    """片付けの候補が無い回の、片付けの決め手。"""
+    return landtidy.Fold(None, no_rows, {"running": "-", "persistent": "-"})
+
+
 class StuckLocalMain:
     """本物の git（gitx）の口のうち、ローカルのブランチを進める advance_branch だけが誤りを返す。"""
 
@@ -240,15 +247,15 @@ class LandCase(unittest.TestCase):
         self.told.append((name, text))
         return 0, ""
 
-    def land(self, world, ports, rows=None, checker=None, today="2026-10-16", name="a", dry_run=False, keep_removal=False):
+    def land(self, world, ports, rows=None, checker=landgate.run_check, name="a", dry_run=False, keep_removal=False):
         """rows は部署の行の並びを返す関数（省けば行は無い）。"""
         repo = Repo("o/r", "", world.source, (), None, None)
         read = (lambda *a: (rows(*a), [])) if rows else no_rows
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = landing.main(None, repo, name, ports, read, {"running": "会話がまだ動いている", "persistent": "always の部署は畳まない"},
-                                self.config, pause=lambda: None, today=today, dry_run=dry_run, keep_removal=keep_removal,
-                                **({"checker": checker} if checker else {}))
+            fold = landtidy.Fold(None, read, {"running": "会話がまだ動いている", "persistent": "always の部署は畳まない"})
+            code = landing.main(landing.Request(repo, name, fold, self.config, keep_removal),
+                                landgate.Outer(ports, pause=lambda: None, checker=checker), dry_run=dry_run)
         return code, out.getvalue()
 
 

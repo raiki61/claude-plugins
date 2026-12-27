@@ -17,6 +17,7 @@ from . import DISPATCH  # noqa: F401
 import dispatch
 import shapes
 import gitx
+import landgate
 import landing
 import landorder
 import queuerun
@@ -24,7 +25,7 @@ from config import Repo
 from nodes import land, landqueue
 
 from . import write
-from .land_cases import World, Ports, FakeWorld, FakePorts, no_rows, LandCase, CI_RULES, QUEUE_RULES
+from .land_cases import World, Ports, FakeWorld, FakePorts, no_fold, LandCase, CI_RULES, QUEUE_RULES
 
 
 def recorder(events, lock):
@@ -116,8 +117,8 @@ class Queue(LandCase):
             return 0, ""
 
         def run(name):
-            codes[name] = landing.main(None, repo, name, ports, no_rows, {"running": "-", "persistent": "-"}, self.config,
-                                       pause=lambda: None, checker=checker)
+            codes[name] = landing.main(landing.Request(repo, name, no_fold(), self.config),
+                                       landgate.Outer(ports, pause=lambda: None, checker=checker))
         a, b = (threading.Thread(target=run, args=(name,), name=name) for name in ("a", "b"))
         with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(landqueue, "_wait", noting_wait(note)):
             a.start()
@@ -313,8 +314,8 @@ class QueueRun(LandCase):
                 hold.wait()
 
         def run_land():
-            codes["land"] = landing.main(None, self.repo, "a", FakePorts(self.w), no_rows, {"running": "-", "persistent": "-"}, self.config,
-                                         pause=lambda: None, checker=lambda command, cwd, env=None: held("land") or (0, ""))
+            codes["land"] = landing.main(landing.Request(self.repo, "a", no_fold(), self.config), landgate.Outer(
+                FakePorts(self.w), pause=lambda: None, checker=lambda command, cwd, env=None: held("land") or (0, "")))
 
         def run_queue():
             codes["queue-run"] = queuerun.main(self.repo, ["collect"], FakePorts(self.w), self.config,
