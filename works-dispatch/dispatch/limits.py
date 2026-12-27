@@ -156,22 +156,23 @@ def _newer(o: SnapshotWindow | None, n: SnapshotWindow | None) -> SnapshotWindow
     """5 時間の枠の新しい方。切り替わりの後の枠が新しい。同じ枠なら高い方（枠の中で使用率は下がらない）。"""
     if n is None:
         return o
-    if o is None or not _num(old_at := o.get("resets_at")):
+    if o is None or not _num(o.get("resets_at")):
         return n
-    if not _num(new_at := n.get("resets_at")):
-        return o
-    if new_at > old_at:
-        return n
-    if new_at == old_at:
-        used, was = n.get("used_percentage", 0), o.get("used_percentage", 0)
-        assert used is not None and was is not None   # 切り替わりの時刻の在る枠は、使用率も持つ（Claude Code の statusline と probe）
-        return n if used > was else o
-    return o
+    return n if _order(n) > _order(o) else o
+
+
+def _order(w: SnapshotWindow) -> tuple[float, float]:
+    """枠 w の新しさ（切り替わりの時刻, 使用率）。無い・数でない値は、どの数よりも前に置く。"""
+    at, used = w.get("resets_at"), w.get("used_percentage")
+    return at if _num(at) else -math.inf, used if _num(used) else -math.inf
 
 
 def _bare(w: SnapshotWindow | None) -> SnapshotWindow | None:
-    """statusline の枠 w の、控えに書く 2 つのフィールドだけの写し。枠の形でなければ None。"""
-    return {"used_percentage": w.get("used_percentage"), "resets_at": w.get("resets_at")} if isinstance(w, dict) else None
+    """枠 w の、statusline から控えに書く 2 つのフィールドだけの写し。枠の形でないか、使用率が数でなければ None（測った値の無い枠は、枠の無いのと
+    同じに扱い、控えに在る値を消さない）。"""
+    if not isinstance(w, dict) or not _num(used := w.get("used_percentage")):
+        return None
+    return {"used_percentage": used, "resets_at": w.get("resets_at")}
 
 
 def _five_hour(old: SnapshotWindow | None, new: SnapshotWindow | None, now: float) -> SnapshotWindow | None:
