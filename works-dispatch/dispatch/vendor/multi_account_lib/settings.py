@@ -4,16 +4,24 @@ shared-copy: libs/multi-account/multi_account_lib/settings.py
 **この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `libs/multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
 """
 
+from __future__ import annotations
+
 import datetime
 import os
 import re
 import zoneinfo
-from typing import NamedTuple, Optional
+from typing import TYPE_CHECKING, NamedTuple, Optional, TypeVar, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from typing import Any, TypeGuard
 
 # 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
 __all__ = ["DEFAULT_LIMIT", "DEFAULT_LIMITS_DIR", "DEFAULT_EARLY_PERCENT", "DEFAULT_EARLY_RESET_HOURS",
            "DEFAULT_HOURS_MARGIN_MINUTES", "HOURS_FORM", "HOURS_EXAMPLE", "Hours", "Account", "Settings", "zone_of",
            "parse_hours", "is_num", "parse_accounts", "parse_settings"]
+
+_T = TypeVar("_T")
 
 DEFAULT_LIMIT = 95
 DEFAULT_LIMITS_DIR = "~/.cache/claude-limits"
@@ -49,13 +57,13 @@ class Account(NamedTuple):
 class Settings(NamedTuple):
     limit_percent: int
     limits_dir: str
-    accounts: tuple
+    accounts: tuple[Account, ...]
     early_percent: int = DEFAULT_EARLY_PERCENT
     early_reset_hours: float = DEFAULT_EARLY_RESET_HOURS
     hours_margin_minutes: float = DEFAULT_HOURS_MARGIN_MINUTES
 
 
-def zone_of(name):
+def zone_of(name: str) -> Optional[datetime.tzinfo]:
     """時刻の基準の名前の tzinfo。UTC は地域の表（tzdata）の無い環境〔Windows など〕でも読めるよう、表を引かない。読めなければ None。"""
     if name == "UTC":
         return datetime.timezone.utc
@@ -69,10 +77,11 @@ def zone_of(name):
         return None   # 表に在っても読めない物は、読めない基準として呼び手が止める
 
 
-def parse_hours(text):
+def parse_hours(text: object) -> Hours | str:
     """「HH:MM-HH:MM <時刻の基準>」を Hours にする。形が違えば、直し方を添えた訳の文（str）を返す。
     時刻の基準は書き落としを許さない（日本時間か UTC かを書き手が取り違えないため）。終わりが始まり以下か 24:00 を超えれば、翌日にまたぐ。"""
-    m = HOURS_FORM.fullmatch(text.strip()) if isinstance(text, str) else None
+    said = text.strip() if isinstance(text, str) else ""
+    m = HOURS_FORM.fullmatch(said)
     if not m:
         return f"hours が「HH:MM-HH:MM <時刻の基準>」の形で無い（時刻の基準は UTC か Asia/Tokyo などの地域の名前を必ず書く。例 {HOURS_EXAMPLE}）"
     sh, sm, eh, em, zone = int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5]
@@ -86,24 +95,44 @@ def parse_hours(text):
         if not zoneinfo.available_timezones():
             return f"hours の時刻の基準 {zone} を読めない（この機械には地域の時刻の表〔tzdata〕が無いので、UTC で書く）"
         return f"hours の時刻の基準 {zone} を読めない（UTC か Asia/Tokyo などの IANA の地域の名前を書く。JST・EST のような略は読まない）"
-    return Hours(start, length, zone, text.strip())
+    return Hours(start, length, zone, said)
 
 
-def _int(v):
+def _int(v: object) -> TypeGuard[int]:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def is_num(v):
+def _text(v: object) -> TypeGuard[str]:
+    return isinstance(v, str)
+
+
+def _filled(v: object) -> TypeGuard[str]:
+    return isinstance(v, str) and v != ""
+
+
+def _text_or_none(v: object) -> TypeGuard[Optional[str]]:
+    return v is None or isinstance(v, str)
+
+
+def _flag(v: object) -> TypeGuard[bool]:
+    return isinstance(v, bool)
+
+
+def _not_negative(v: object) -> TypeGuard[float]:
+    return is_num(v) and not v < 0
+
+
+def is_num(v: object) -> TypeGuard[float]:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 class _Table(NamedTuple):
     """読む表 values と、形の違う値を見つけた時の問題の文を足す先 problems と、その文の頭に付ける表の在りか where。"""
-    values: dict
-    problems: list
+    values: Mapping[str, object]
+    problems: list[str]
     where: str = ""
 
-    def take(self, key, default, ok, bad):
+    def take(self, key: str, default: _T, ok: Callable[[object], TypeGuard[_T]], bad: str) -> _T:
         """key の値（無ければ default）。ok(値) が偽なら「<where><key> が<bad>」を problems に足し、default を返す。
         bad は「が」の直後に字のまま続く（英数字で始まる bad は頭に空白を持つ）。"""
         v = self.values.get(key, default)
@@ -113,33 +142,36 @@ class _Table(NamedTuple):
         return default
 
 
-def _account_of(a, where, margin, seen, problems):
+def _account_of(a: Mapping[str, object], where: str, margin: float, seen: dict[str, str], problems: list[str]) -> Account:
     """表 1 つ（accounts の 1 要素）から Account を作る。name の重なりと、margin（hours_margin_minutes）が hours の長さ以上で
     一度も選ばれないことも問題にする。"""
     at = f"{where}: "
     got = _Table(a, problems, at)
-    name, command = [got.take(k, None, lambda v: isinstance(v, str) and v != "", "文字列で無い") for k in ("name", "command")]
+    name, command = [got.take(k, None, _filled, "文字列で無い") for k in ("name", "command")]
     if name in seen:   # 名前で引く表（使用率の控えのファイル <limits_dir>/<name>.json など）で、後の 1 つが前の 1 つを隠す
         problems.append(f"{at}name の {name} が {seen[name]} と重なる")
     elif name:
         seen[name] = where
-    cdir = got.take("config_dir", None, lambda v: v is None or isinstance(v, str), "文字列で無い")
-    has_limits = got.take("limits", True, lambda v: isinstance(v, bool), " true か false で無い")
-    named_only = got.take("named_only", False, lambda v: isinstance(v, bool), " true か false で無い")
+    cdir = got.take("config_dir", None, _text_or_none, "文字列で無い")
+    has_limits = got.take("limits", True, _flag, " true か false で無い")
+    named_only = got.take("named_only", False, _flag, " true か false で無い")
     hours = None if a.get("hours") is None else parse_hours(a["hours"])
     if isinstance(hours, str):
         problems.append(at + hours)
         hours = None
     elif hours is not None and hours.length < 24 * 60 and margin >= hours.length:
         problems.append(f"{at}hours_margin_minutes（{margin:g} 分）が hours の長さ以上なので、このアカウントは一度も選ばれない")
-    return Account(name, command, os.path.expanduser(cdir) if cdir else None, has_limits, hours, named_only)
+    # 形の違う name と command は None のまま入る。訳が problems に在り、呼び手は使う前に止めるか、name が None の物を飛ばす
+    return Account(cast(str, name), cast(str, command), os.path.expanduser(cdir) if cdir else None, has_limits, hours, named_only)
 
 
-def parse_accounts(items, margin):
+def parse_accounts(items: Iterable[object], margin: float) -> tuple[list[Account], list[str]]:
     """設定の accounts の並び（TOML を読んだ表の並び）を (Account の並び, 問題の文の並び) にする。margin は hours_margin_minutes。
     Account は表の要素 1 つにつき 1 つ、並びの順に返す（表で無い要素は問題にして飛ばす）。問題が在っても、読めた分は返す（呼び手が
     問題をまとめて止める）。知らない鍵は見ない（呼び手が注記にするか、自分の鍵として読む）。"""
-    accounts, seen, problems = [], {}, []
+    accounts: list[Account] = []
+    seen: dict[str, str] = {}
+    problems: list[str] = []
     for i, a in enumerate(items):
         if isinstance(a, dict):
             accounts.append(_account_of(a, f"accounts[{i}]", margin, seen, problems))
@@ -148,16 +180,16 @@ def parse_accounts(items, margin):
     return accounts, problems
 
 
-def parse_settings(raw):
+def parse_settings(raw: Mapping[str, Any]) -> tuple[Settings, list[str]]:
     """TOML を読んだ表 raw の、アカウントの選び方の鍵（limit_percent・limits_dir・move_early_percent・move_early_reset_hours・
     hours_margin_minutes・accounts）を (Settings, 問題の文の並び) にする。ほかの鍵は見ない（同じファイルにほかのツールの鍵が在ってよい）。
     形の違う値は既定の値に替える。accounts を書かなければ Settings.accounts は空（既定の 1 つを足すかは呼び手が決める）。"""
-    problems = []
+    problems: list[str] = []
     got = _Table(raw, problems)
     limit = got.take("limit_percent", DEFAULT_LIMIT, _int, "整数で無い")
-    limits_dir = got.take("limits_dir", DEFAULT_LIMITS_DIR, lambda v: isinstance(v, str), "文字列で無い")
+    limits_dir = got.take("limits_dir", DEFAULT_LIMITS_DIR, _text, "文字列で無い")
     early = got.take("move_early_percent", DEFAULT_EARLY_PERCENT, _int, "整数で無い")
-    early_hours = got.take("move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い")
-    margin = got.take("hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い")
+    early_hours = got.take("move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, _not_negative, " 0 以上の数で無い")
+    margin = got.take("hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, _not_negative, " 0 以上の数で無い")
     accounts, bad = parse_accounts(raw.get("accounts", []), margin)
     return Settings(limit, os.path.expanduser(limits_dir), tuple(accounts), early, early_hours, margin), problems + bad

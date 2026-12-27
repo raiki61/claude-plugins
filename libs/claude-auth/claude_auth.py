@@ -42,6 +42,9 @@ Bash から見える環境では `CLAUDE_CODE_OAUTH_TOKEN` も `CLAUDE_CONFIG_DI
 ——**認証を足せたかどうかが見えないと、認証落ちが役の返答の不良と区別できない**。
 段の名前にトークンそのものは出さない。
 """
+
+from __future__ import annotations
+
 import datetime
 import hashlib
 import json
@@ -51,11 +54,21 @@ import re
 import subprocess
 import sys
 import unicodedata
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Any, Union
+
+    Token = Union[tuple[str, str], tuple[None, str]]   # (トークン, 採った段の名前) か (None, 取れなかった訳)
 
 # 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
 __all__ = ["INHERITED", "TOKEN_PREFIX", "AUTH_FAILURE_MAX_BYTES", "QUIET_FAILURE_NOTE", "config_dir", "keychain_service",
            "read_keychain", "keychain_age_days", "expiry_note", "auth_failed", "claude_code_items", "login_json_runner",
            "account_token", "inherited", "auth_env", "added"]
+
+# 外のコマンドを起動する口（subprocess.run と同じ引数を受け、出力を字で返す。試験が差し替える）
+Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 
 # 親の環境に在れば認証は足さない。子（claude）が読む経路——サブスクの OAuth・API キー・
 # 企業のゲートウェイ・Bedrock / Vertex / Microsoft Foundry（旗の名は https://code.claude.com/docs/en/microsoft-foundry ）。
@@ -74,11 +87,11 @@ EXPIRY_WARN_DAYS = 30   # 切れる日の何日前から知らせるか
 AUTH_FAILURE_MAX_BYTES = 300
 
 
-def config_dir(env):
+def config_dir(env: Mapping[str, str]) -> str:
     return env.get("CLAUDE_CONFIG_DIR") or str(pathlib.Path(env.get("HOME") or pathlib.Path.home()) / ".claude")
 
 
-def keychain_service(cfg, env, explicit=None):
+def keychain_service(cfg: str, env: Mapping[str, str], explicit: str | None = None) -> str:
     """Keychain のサービス名。プロファイルごとに別項目なので `CLAUDE_CONFIG_DIR` の末尾から導く。
 
     呼ぶ側が自分の環境変数（gates の `COLDREAD_KEYCHAIN_SERVICE` 等）で上書きしたいことがあるので、
@@ -93,7 +106,7 @@ def keychain_service(cfg, env, explicit=None):
     return "claude-code-oauth-" + ("default" if base == ".claude" else base.replace(".claude-", ""))
 
 
-def read_keychain(service, runner=subprocess.run):
+def read_keychain(service: str, runner: Runner = subprocess.run) -> Token:
     """`(トークン, 段の名前)`。取れなければ `(None, 空振りの理由)`——**例外は投げない**。
 
     取れないことは異常ではない（mac 以外・項目が無い・利用者が別経路で認証している）。ここで落とすと、
@@ -113,7 +126,7 @@ def read_keychain(service, runner=subprocess.run):
     return tok, "keychain"
 
 
-def keychain_age_days(service, runner=subprocess.run, now=None):
+def keychain_age_days(service: str, runner: Runner = subprocess.run, now: datetime.datetime | None = None) -> int | None:
     """Keychain の項目を最後に書き換えてから経った日数。項目が無い・読めなければ None——例外は投げない。
 
     属性（mdat。書き換えた時刻）だけを読み、値（トークン）は読まない（`-w` を付けない）。当てるのは、利用者が
@@ -133,7 +146,7 @@ def keychain_age_days(service, runner=subprocess.run, now=None):
     return ((now or datetime.datetime.now(datetime.timezone.utc)) - at).days
 
 
-def expiry_note(service, runner=subprocess.run, now=None):
+def expiry_note(service: str, runner: Runner = subprocess.run, now: datetime.datetime | None = None) -> str | None:
     """Keychain の項目のトークンが、切れる日（書き換えた日から TOKEN_LIFETIME_DAYS 日）の EXPIRY_WARN_DAYS 日前を過ぎていれば
     人に見せる 1 行、まだなら None。書き換えた日を読めない（項目が無い・mac でない）ときも None。"""
     age = keychain_age_days(service, runner, now)
@@ -150,7 +163,7 @@ def expiry_note(service, runner=subprocess.run, now=None):
             "この項目に書き直す" % (service, age, when))
 
 
-def auth_failed(out):
+def auth_failed(out: str | bytes | None) -> bool:
     """子の標準出力が認証の失敗の形か。次のどちらかなら真。
     - 空でなく、AUTH_FAILURE_MAX_BYTES 以下の 1 行で、JSON として読めない（実測 2026-09-15 の形）
     - JSON の結果で `is_error` が真、`result` に authenticate か /login を含む（`--output-format json` の版で失敗がこの形で返る場合）
@@ -177,7 +190,7 @@ HELPER_ENV = "CLAUDE_TOKEN_HELPER"
 HELPER_TIMEOUT_S = 10
 
 
-def read_helper(cfg, env, runner=subprocess.run):
+def read_helper(cfg: str, env: Mapping[str, str], runner: Runner = subprocess.run) -> Token:
     """利用者の窓口（`CLAUDE_TOKEN_HELPER`）に、設定のフォルダ cfg のアカウントの OAuth トークンを頼む。
     `(トークン, 注)` を返し、窓口が無い・使えない回は `(None, 注)`。注にトークン（形違いの値も）は出さない。
     窓口は argv の 1 つ目として起動し、シェルを通さない（空白を含むパスもそのまま使える）。"""
@@ -196,7 +209,7 @@ def read_helper(cfg, env, runner=subprocess.run):
     return tok, "helper"
 
 
-def claude_code_items(user_config, home=None):
+def claude_code_items(user_config: str | None, home: str | None = None) -> list[str]:
     """Claude Code 自身が Keychain に認証を置く項目の名の候補（先に試す物から）。CLAUDE_CONFIG_DIR を設定した Claude Code は
     `Claude Code-credentials-<その値（NFC）の sha256 の頭 8 桁>` に置き、無ければ `Claude Code-credentials`。
     user_config は Claude Code を起動するときの CLAUDE_CONFIG_DIR の値（入れずに起動するなら None）。
@@ -212,7 +225,7 @@ def claude_code_items(user_config, home=None):
     return items
 
 
-def _login_token(raw):
+def _login_token(raw: str | None) -> str:
     """Claude Code が置いた認証の値（JSON の claudeAiOauth.accessToken か、トークンそのもの）からトークンを取り出す。"""
     raw = (raw or "").strip()
     try:
@@ -222,16 +235,16 @@ def _login_token(raw):
     return tok if isinstance(tok, str) else ""
 
 
-def login_json_runner(runner):
+def login_json_runner(runner: Runner) -> Runner:
     """read_keychain に渡す runner。Claude Code の項目の値が JSON なら、トークンだけに替えて返す
     （時間切れ・例外・sk-ant-oat01- の検査は read_keychain に任せる）。"""
-    def run(args, **kw):
+    def run(args: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
         p = runner(args, **kw)
         return subprocess.CompletedProcess(args, getattr(p, "returncode", 0), stdout=_login_token(p.stdout))
     return run
 
 
-def _file_token(path):
+def _file_token(path: str) -> tuple[str, None] | tuple[None, str]:
     """Claude Code が Keychain の無い環境で置く .credentials.json（path）の (トークン, 読めない訳)。どちらかが None。"""
     try:
         with open(path, encoding="utf-8") as f:
@@ -244,7 +257,8 @@ def _file_token(path):
     return (tok, None) if tok.startswith(TOKEN_PREFIX) else (None, "file-malformed")
 
 
-def account_token(user_config, env, explicit=None, platform=sys.platform, runner=subprocess.run):
+def account_token(user_config: str | None, env: Mapping[str, str], explicit: str | None = None, platform: str = sys.platform,
+                  runner: Runner = subprocess.run) -> Token:
     """1 つのアカウントの OAuth トークンを探し、`(トークン, 出どころ)` を返す。無ければ `(None, 探した所)`——例外は投げない。
 
     アカウントの持ち方は人で違うので、次の順に探す。
@@ -268,14 +282,14 @@ def account_token(user_config, env, explicit=None, platform=sys.platform, runner
                 return tok, "keychain(%s)" % service
             tried.append("%s:%s" % (service, note))
     path = os.path.join(cfg, ".credentials.json")
-    tok, note = _file_token(path)
+    tok, lost = _file_token(path)
     if tok:
         return tok, "file(.credentials.json)"
-    tried.append("%s:%s" % (path, note))
+    tried.append("%s:%s" % (path, lost))
     return None, "見つからない: " + "、".join(tried)
 
 
-def inherited(env):
+def inherited(env: Mapping[str, str]) -> str | None:
     """親の環境に在る認証の名前（無ければ None）。旗は値が「使わない」でないことまで見る。"""
     for k in INHERITED:
         v = env.get(k)
@@ -284,7 +298,8 @@ def inherited(env):
     return None
 
 
-def auth_env(env, platform=sys.platform, runner=subprocess.run, service=None):
+def auth_env(env: Mapping[str, str], platform: str = sys.platform, runner: Runner = subprocess.run,
+             service: str | None = None) -> tuple[dict[str, str], str]:
     """子に渡す環境と、採った段の名前を返す。渡された env は壊さない（写しを返す）。"""
     out = dict(env)
     cfg = config_dir(out)
@@ -307,7 +322,7 @@ def auth_env(env, platform=sys.platform, runner=subprocess.run, service=None):
     return out, "%s(%s)" % (note, svc)
 
 
-def added(note):
+def added(note: str) -> bool:
     """認証を足せた段か。足せていない回だけ、呼ぶ側が静かな落ち方の注意を出せるようにする。"""
     return note == "helper" or note.startswith(("inherited(", "keychain("))
 

@@ -4,19 +4,91 @@ shared-copy: libs/multi-account/multi_account_lib/ranking.py
 **この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `libs/multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
 """
 
+from __future__ import annotations
+
 import datetime
-from typing import NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, Optional, Protocol, TypedDict, Union
 
 from .settings import DEFAULT_EARLY_PERCENT, DEFAULT_EARLY_RESET_HOURS, DEFAULT_HOURS_MARGIN_MINUTES, zone_of
 from .usage import TRUST_HOURS, WINDOWS, stale
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from .settings import Hours
+    from .usage import Snapshot, SnapshotWindow, WindowName
+
 # 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
-__all__ = ["WEEK_HOURS", "MIN_HOURS", "NAMED_ONLY", "window", "opening", "shut", "reopens", "urgency", "lasting_hot",
-           "Rules", "rank", "named", "pct", "left", "why"]
+__all__ = ["WEEK_HOURS", "MIN_HOURS", "NAMED_ONLY", "Window", "Windows", "Opening", "Row", "AccountLike", "Lines",
+           "window", "opening", "shut", "reopens", "urgency", "lasting_hot", "Rules",
+           "rank", "named", "pct", "left", "why"]
 
 WEEK_HOURS = 7 * 24   # 週の枠の長さ。切り替わりの時刻が分からない週の枠は、今から 1 週間で切り替わるとみなす
 MIN_HOURS = 1   # 週の切り替わりまでの時間の下限。切り替わりの直前で点数が際限なく大きくならないため
 NAMED_ONLY = "名指しのときだけ使うアカウント（設定の named_only = true）"   # 自動で選ばない訳
+
+
+# 切り替わりを見た後の枠 1 つ（window）。使用率も時刻も、控えから分からなければ None
+Window = TypedDict("Window", {"used": "float | None", "resets_at": "int | None"})
+
+# 枠の名 → window の形。Row もこの 2 つの鍵を持つので、行をそのまま渡せる
+Windows = TypedDict("Windows", {"seven_day": Window, "five_hour": Window})
+
+# 使える時間帯の様子（opening）。中か外かで、分かる時刻が替わる
+_Open = TypedDict("_Open", {"open": Literal[True], "closes_at": int, "opens_at": None})
+_Closed = TypedDict("_Closed", {"open": Literal[False], "closes_at": None, "opens_at": int})
+Opening = Union[_Open, _Closed]
+
+# アカウント 1 つの行（rank の 1 要素）。フィールドの意味は rank の説明
+Row = TypedDict("Row", {
+    "name": str,
+    "command": str,
+    "config_dir": "str | None",
+    "seven_day": Window,
+    "five_hour": Window,
+    "known": bool,
+    "absent": "list[WindowName]",
+    "stale": bool,
+    "stale_over": bool,
+    "eligible": bool,
+    "reason": "str | None",
+    "named_only": bool,
+    "named_ok": bool,
+    "eligible_at": "int | None",
+    "hours": "str | None",         # 使える時間帯の、設定に書いた字
+    "shut": bool,
+    "score": "float | None",       # 使用率の分からない（known でない）アカウントは None
+    "held": bool,
+    "peak": "float | None",        # 使用率の分かる枠のうち、一番高い使用率
+    "running": int,
+})
+
+
+class AccountLike(Protocol):
+    """rank が読むアカウントの属性（settings.Account と、使う側の同じ名前の属性を持つ型）。named_only は無くてもよい。"""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def command(self) -> str: ...
+    @property
+    def config_dir(self) -> str | None: ...
+    @property
+    def limits(self) -> bool: ...
+    @property
+    def hours(self) -> Hours | None: ...
+
+
+class Lines(Protocol):
+    """順を決める線の属性（Rules と settings.Settings と、使う側の設定）。意味は Rules。"""
+
+    @property
+    def limit_percent(self) -> float: ...
+    @property
+    def early_percent(self) -> float: ...
+    @property
+    def early_reset_hours(self) -> float: ...
+    @property
+    def hours_margin_minutes(self) -> float: ...
 
 
 class Rules(NamedTuple):
@@ -27,7 +99,7 @@ class Rules(NamedTuple):
     hours_margin_minutes: float = DEFAULT_HOURS_MARGIN_MINUTES   # 使える時間帯の終わりのこの分数より手前からは選ばない
 
 
-def window(raw, now):
+def window(raw: SnapshotWindow | None, now: float) -> Window:
     """控えの 1 つの枠を {used, resets_at} にする。切り替わりの過ぎた枠は used 0・resets_at None。"""
     if not isinstance(raw, dict):
         return {"used": None, "resets_at": None}
@@ -38,7 +110,7 @@ def window(raw, now):
             "resets_at": int(at) if isinstance(at, (int, float)) else None}
 
 
-def opening(hours, now):
+def opening(hours: Hours, now: float) -> Opening:
     """使える時間帯 hours（Hours）の今 now の様子。{"open": 中か, "closes_at": 中なら終わりの Unix 時刻, "opens_at": 外なら次の始まり}。"""
     tz = zone_of(hours.zone)
     day = datetime.datetime.fromtimestamp(now, tz).date()
@@ -51,7 +123,7 @@ def opening(hours, now):
     return {"open": False, "closes_at": None, "opens_at": int(next(s.timestamp() for s in starts if s.timestamp() > now))}
 
 
-def shut(hours, now, margin_minutes):
+def shut(hours: Hours | None, now: float, margin_minutes: float) -> str | None:
     """使える時間帯の外か、終わりまで margin_minutes を切ったなら、訳の文。ほかは None。"""
     if hours is None or hours.length >= 24 * 60:
         return None   # 一日中（00:00-24:00）は、日の境目で終わらない
@@ -64,13 +136,13 @@ def shut(hours, now, margin_minutes):
     return None
 
 
-def reopens(hours, now):
+def reopens(hours: Hours, now: float) -> int | None:
     """使える時間帯 hours の外か終わる手前なら、次に時間帯が始まる Unix 時刻。"""
     got = opening(hours, now)
     return got["opens_at"] if not got["open"] else opening(hours, got["closes_at"])["opens_at"]
 
 
-def urgency(seven_day, five_hour, limit_percent, now):
+def urgency(seven_day: Window, five_hour: Window, limit_percent: float, now: float) -> float:
     """選ぶ順の点数。5 時間の枠の上限までの残りの割合 ÷ 週の切り替わりまでの時間（MIN_HOURS より短くしない）。週の切り替わりの早いほど高い。
     枠は window の形。使用率の分からない枠と、控えに無い枠（5 時間の枠の無いアカウント）は 0% とみなす（その項は 1）。上限に達した枠が在れば 0。
     週の残りの量は点数に入れない（残りの少ないアカウントも、切り替わりが早ければ先に上限の手前まで使う）。週の上限は eligible で外す。"""
@@ -82,30 +154,39 @@ def urgency(seven_day, five_hour, limit_percent, now):
     return (max(limit_percent - used5, 0) / limit_percent) / hours_left
 
 
-def lasting_hot(windows, early_percent, reset_hours, now):
+def _reached(w: Window, percent: float) -> bool:
+    """使用率の分かる枠が percent に達しているか。"""
+    return w["used"] is not None and w["used"] >= percent
+
+
+def lasting_hot(windows: Windows, early_percent: float, reset_hours: float, now: float) -> list[WindowName]:
     """早めに移す目安 early_percent に達し、reset_hours より先まで戻らない枠の名の並び。windows は枠の名 → window の形。"""
-    return [k for k in WINDOWS if windows[k]["used"] is not None and windows[k]["used"] >= early_percent
-            and (windows[k]["resets_at"] is None or windows[k]["resets_at"] - now > reset_hours * 3600)]
+    return [k for k in WINDOWS if _reached(windows[k], early_percent)
+            and ((at := windows[k]["resets_at"]) is None or at - now > reset_hours * 3600)]
 
 
-def _barred(a, w, rules, now):
+def _barred(a: AccountLike, w: Windows, rules: Lines, now: float) -> tuple[list[str], Optional[int], bool]:
     """アカウント a を選べない (訳の並び, 選べるようになる時刻, 時間帯で閉じているか)。時刻は、訳が無いか、時刻の分からない訳が在れば None。
     w は枠の名 → window の形。"""
-    over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= rules.limit_percent]
+    over = [k for k in WINDOWS if _reached(w[k], rules.limit_percent)]
     closed = shut(a.hours, now, rules.hours_margin_minutes)
     why = [f"{k} が {w[k]['used']}% で上限 {rules.limit_percent}% に達した" for k in over] + ([closed] if closed else [])
-    ends = [w[k]["resets_at"] for k in over] + ([reopens(a.hours, now)] if closed else [])
-    return why, max(ends) if ends and None not in ends else None, closed is not None
+    ends = [w[k]["resets_at"] for k in over] + ([reopens(a.hours, now)] if closed and a.hours else [])
+    times = [t for t in ends if t is not None]
+    return why, max(times) if times and len(times) == len(ends) else None, closed is not None
 
 
-def _row(a, limits, rules, now, running):
+def _row(a: AccountLike, limits: Mapping[str, Optional[Snapshot]], rules: Lines, now: float,
+         running: Mapping[str, int]) -> Row:
     """アカウント 1 つの行（rank の 1 要素）。"""
     raw = limits.get(a.name) if a.limits else None
     old = stale(raw, now)   # 古い控え（取り直せていない）は、使用率が分からない物と同じに扱う
-    known = isinstance(raw, dict) and not old
-    w = {k: window(raw.get(k) if known else None, now) for k in WINDOWS}
-    used = [w[k]["used"] for k in WINDOWS if w[k]["used"] is not None]
-    last = [window(raw.get(k), now)["used"] for k in WINDOWS] if old else []
+    fresh = raw if isinstance(raw, dict) and not old else None
+    known = fresh is not None
+    w: Windows = {"seven_day": window(fresh.get("seven_day") if fresh else None, now),
+                  "five_hour": window(fresh.get("five_hour") if fresh else None, now)}
+    used = [u for k in WINDOWS if (u := w[k]["used"]) is not None]
+    last = [window(raw.get(k), now)["used"] for k in WINDOWS] if old and raw else []
     why_not, opens, closed = _barred(a, w, rules, now)
     named_only = getattr(a, "named_only", False)
     return {
@@ -115,7 +196,7 @@ def _row(a, limits, rules, now, running):
         "seven_day": w["seven_day"],
         "five_hour": w["five_hour"],
         "known": known,
-        "absent": [k for k in WINDOWS if known and raw.get(k) is None and any(isinstance(raw.get(j), dict) for j in WINDOWS)],
+        "absent": [k for k in WINDOWS if fresh and fresh.get(k) is None and any(isinstance(fresh.get(j), dict) for j in WINDOWS)],
         "stale": old,
         "stale_over": any(u is not None and u >= rules.limit_percent for u in last),
         "eligible": not why_not and not named_only,
@@ -132,7 +213,8 @@ def _row(a, limits, rules, now, running):
     }
 
 
-def rank(accounts, limits, rules, now, running=None):
+def rank(accounts: Iterable[AccountLike], limits: Mapping[str, Optional[Snapshot]], rules: Lines, now: float,
+         running: Mapping[str, int] | None = None) -> list[Row]:
     """アカウントを選ぶ順に並べた行の並び。limits は名 → 控え（read_usage の形）、rules は順を決める線（Rules か設定）、running は名 → 動いている会話の数（無い名は 0）。
     並びは、選べる（eligible）物 → 使用率の分かる（known）物 → 早めに移す目安に達していない（held でない）物 → 点数（score。urgency）の
     高い順 → 動いている会話の少ない順 → 設定の順。
@@ -150,7 +232,7 @@ def rank(accounts, limits, rules, now, running=None):
     return sorted(rows, key=lambda r: (not r["eligible"], not r["known"], r["held"], -(r["score"] or 0), r["running"]))
 
 
-def named(rows, name):
+def named(rows: list[Row], name: str) -> list[Row]:
     """名指したアカウント name を rows（rank の並び）の頭に出す。名指しのときだけ使うアカウントで名指せば使える（named_ok）なら、
     その行を選べる（eligible）にする。ほかの行はそのまま。"""
     row = next((r for r in rows if r["name"] == name), None)
@@ -159,16 +241,16 @@ def named(rows, name):
     return [{**row, "eligible": True} if row.get("named_ok") else row] + [r for r in rows if r is not row]
 
 
-def pct(v):
+def pct(v: float | None) -> str:
     return "不明" if v is None else f"{v:g}%"
 
 
-def left(sec):
+def left(sec: float) -> str:
     h, m = divmod(max(int(sec), 0) // 60, 60)
     return f"{h} 時間 {m} 分" if h else f"{m} 分"
 
 
-def why(row, now):
+def why(row: Row, now: float) -> str:
     """順の頭に来た 1 件を選んだ訳を、人が読む 1 文にする。"""
     tail = f"動いている会話 {row['running']} 件"
     if row.get("stale"):

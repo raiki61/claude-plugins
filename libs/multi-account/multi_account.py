@@ -15,14 +15,20 @@ multi_account_lib/ を、正本の同じ commit の SHA から写す（設計 do
 選べるアカウントが無ければ、終了の値は 1。設定の形が違えば 2。exec と gh-exec は子の終了の値を返す。
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import subprocess
 import sys
 import time
+import typing
 
 from multi_account_lib import gh, ranking, settings, usage
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
 
 CONFIG_ENV = "CLAUDE_CONFIG_DIR"   # Claude Code の設定のフォルダを指す環境変数
 SETTINGS_ENV = "MULTI_ACCOUNT_CONFIG"   # この部品の設定のファイルを指す環境変数
@@ -30,7 +36,7 @@ OWNERS_ENV = "MULTI_ACCOUNT_GH_OWNERS"   # gh の OWNER → アカウントの�
 DEFAULT_COMMAND = "claude"   # アカウントを書かない設定のときの、起動のコマンド
 
 
-def config_env(env, config_dir):
+def config_env(env: Mapping[str, str], config_dir: str | None) -> dict[str, str]:
     """env の写しに、アカウントの設定のフォルダ config_dir を CLAUDE_CONFIG_DIR として入れて返す。config_dir が None なら写しのまま
     （親の CLAUDE_CONFIG_DIR か、無ければ Claude Code の既定の ~/.claude を使う）。env は変えない。"""
     out = dict(env)
@@ -39,7 +45,7 @@ def config_env(env, config_dir):
     return out
 
 
-def load_settings(path, env=os.environ):
+def load_settings(path: str | None, env: Mapping[str, str] = os.environ) -> tuple[settings.Settings | None, list[str]]:
     """設定のファイル（TOML）を読んで (Settings, 問題の文の並び)。accounts を書かなければ、`claude` 1 つだけのアカウントにする。"""
     import tomllib   # 3.11 から。CLI だけが要る（ライブラリとして読むだけの 3.9 では import しない）
     where = os.path.expanduser(path or env.get(SETTINGS_ENV) or "")
@@ -58,13 +64,13 @@ def load_settings(path, env=os.environ):
     return s, problems
 
 
-def _say(msg, code):
+def _say(msg: object, code: int) -> int:
     """msg を標準エラーに出し、終わりの値 code を返す。"""
     print(msg, file=sys.stderr)
     return code
 
 
-def _child(cmd, env):
+def _child(cmd: list[str], env: Mapping[str, str]) -> int:
     """子を起動して終了の値を返す。起動できなければ 127。"""
     cmd = cmd[1:] if cmd[:1] == ["--"] else cmd
     if not cmd:
@@ -75,7 +81,7 @@ def _child(cmd, env):
         return _say(f"{cmd[0]} を起動できない（{e.strerror}）", 127)
 
 
-def _parser():
+def _parser() -> argparse.ArgumentParser:
     """コマンドの引数の表（rank・pick・exec・gh-exec）。"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", help=f"設定のファイル（TOML）。省くと環境変数 {SETTINGS_ENV}")
@@ -97,7 +103,7 @@ def _parser():
     return ap
 
 
-def _gh_exec(a, env):
+def _gh_exec(a: argparse.Namespace, env: Mapping[str, str]) -> int:
     """gh-exec。gh のアカウントの鍵を子の環境にだけ入れて起動し、終わりの値を返す。OWNER が対応表に無ければ、gh の今の設定のまま起動する。"""
     user, owner, table = a.user, a.owner or gh.owner_of(a.repo), a.owners or env.get(OWNERS_ENV)
     if not user:
@@ -119,29 +125,30 @@ def _gh_exec(a, env):
     return _child(a.rest, child)
 
 
-def _none_eligible(rows):
+def _none_eligible(rows: list[ranking.Row]) -> int:
     """選べるアカウントが無いときの訳を出し、終わりの値を返す。"""
     return _say("選べるアカウントが無い: " + "／".join(f"{x['name']}（{x['reason']}）" for x in rows), 1)
 
 
-def _rank(a, rows, now, env):
+def _rank(a: argparse.Namespace, rows: list[ranking.Row], now: float, env: Mapping[str, str]) -> int:
     """rank。全部のアカウントの順（rows）を JSON で出す。"""
     print(json.dumps({"accounts": rows}, ensure_ascii=False, indent=2))
     return 0
 
 
-def _pick(a, rows, now, env):
+def _pick(a: argparse.Namespace, rows: list[ranking.Row], now: float, env: Mapping[str, str]) -> int:
     """pick。順の頭のアカウントを、選んだ訳と一緒に出す。"""
     if not rows or not rows[0]["eligible"]:
         return _none_eligible(rows)
     head = rows[0]
-    pick = {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"], "why": ranking.why(head, now)}
+    why = ranking.why(head, now)
+    pick = {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"], "why": why}
     print(json.dumps({"pick": pick, "accounts": rows}, ensure_ascii=False, indent=2) if a.json
-          else f"{pick['name']}: {pick['command']} — {pick['why']}")
+          else f"{head['name']}: {head['command']} — {why}")
     return 0
 
 
-def _exec(a, rows, now, env):
+def _exec(a: argparse.Namespace, rows: list[ranking.Row], now: float, env: Mapping[str, str]) -> int:
     """exec。名指したアカウント（省けば順の頭）の CLAUDE_CONFIG_DIR を子の環境に入れて起動し、終わりの値を返す。"""
     if a.account:
         rows = ranking.named(rows, a.account)
@@ -154,13 +161,14 @@ def _exec(a, rows, now, env):
     return _child(a.rest, config_env(env, rows[0]["config_dir"]))
 
 
-def main(argv=None, env=os.environ):
+def main(argv: list[str] | None = None, env: Mapping[str, str] = os.environ) -> int:
     a = _parser().parse_args(argv)
     if a.cmd == "gh-exec":
         return _gh_exec(a, env)
     s, problems = load_settings(a.config, env)
     if problems:
         return _say("設定の形が違う: " + "／".join(problems), 2)
+    assert s is not None   # 問題の文が無ければ、設定は読めている（load_settings）
     now = a.now or time.time()
     rows = ranking.rank(s.accounts, usage.read_usage(s.limits_dir, [x.name for x in s.accounts if x.limits]), s, now)
     return {"rank": _rank, "pick": _pick, "exec": _exec}[a.cmd](a, rows, now, env)

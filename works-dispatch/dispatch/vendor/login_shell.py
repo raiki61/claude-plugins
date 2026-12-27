@@ -14,11 +14,20 @@ shared-copy: libs/login-shell/login_shell.py
   $PROFILE を読む）に Get-Command で聞く。$PROFILE に書いた関数は PATH に無いため。
 """
 
+from __future__ import annotations
+
 import os
 import shlex
 import shutil
 import subprocess
 import sys
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    Run = Callable[[list[str]], int | None]   # コマンドの並びを起動し、終了コード（起動できなければ None）を返す口
+    Which = Callable[[str], str | None]       # コマンドの名前からパスか None を返す口
 
 # 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
 __all__ = ["POWERSHELLS", "posix_shell", "ps_quote", "shell_has"]
@@ -26,7 +35,7 @@ __all__ = ["POWERSHELLS", "posix_shell", "ps_quote", "shell_has"]
 POWERSHELLS = ("pwsh", "powershell")   # 聞く順。pwsh は PowerShell 7 以降、powershell は Windows に付いてくる 5.1
 
 
-def posix_shell(env, platform=None):
+def posix_shell(env: Mapping[str, str], platform: str | None = None) -> str | None:
     """利用者のログインのシェル（env の SHELL、無ければ /bin/sh）。POSIX のシェルの無い所（platform が win で始まる。省けば
     sys.platform）では None。"""
     if (sys.platform if platform is None else platform).startswith("win"):
@@ -34,12 +43,12 @@ def posix_shell(env, platform=None):
     return env.get("SHELL") or "/bin/sh"
 
 
-def ps_quote(text):
+def ps_quote(text: str) -> str:
     """PowerShell の単引用符で囲んだ字（中の ' は '' に重ねる）。"""
     return "'" + text.replace("'", "''") + "'"
 
 
-def _code(argv):
+def _code(argv: list[str]) -> int | None:
     """argv を起動した終了コード。起動できなければ None。出力は捨てる。"""
     try:
         return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace").returncode
@@ -47,7 +56,8 @@ def _code(argv):
         return None
 
 
-def shell_has(cmd, env=None, platform=None, run=None, which=None):
+def shell_has(cmd: str, env: Mapping[str, str] | None = None, platform: str | None = None, run: Run | None = None,
+              which: Which | None = None) -> bool:
     """利用者のシェルでコマンド cmd が見つかるか。シェルの関数と別名も数える。
     env は SHELL と PATH を読む環境（省けば os.environ）、platform は sys.platform の形の字（省けば今の OS）。
     run(argv) は終了コード（起動できなければ None）を返す口、which(名前) はパスか None を返す口で、試験が差し替える
@@ -55,7 +65,7 @@ def shell_has(cmd, env=None, platform=None, run=None, which=None):
     env = os.environ if env is None else env
     run = run or _code
     if which is None:
-        def which(name):
+        def which(name: str) -> str | None:
             return shutil.which(name, path=env.get("PATH"))
     shell = posix_shell(env, platform)
     if shell is not None:
