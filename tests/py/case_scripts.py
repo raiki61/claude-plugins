@@ -20,26 +20,26 @@ SKIPPED = re.compile(r"# (SKIP [a-z0-9][a-z0-9-]*: .*)")
 class Row(typing.NamedTuple):
     was: str
     script: str
-    args: tuple
+    args: tuple[str, ...]
     want: str
     code: int = 0
-    env: tuple = ()
+    env: tuple[tuple[str, str], ...] = ()
 
 
-def rows(script, *cases):
+def rows(script: str, *cases: tuple[typing.Any, ...]) -> list[typing.Any]:
     """script（リポジトリのルートからのパス）を起動する表の行を、pytest の引数にする"""
     return [pytest.param(Row(was, script, tuple(args.split() if isinstance(args, str) else args), *rest), id=was)
             for was, args, *rest in cases]
 
 
-def ran(argv, **env):
+def ran(argv: list[str], **env: str) -> tuple[int, str]:
     """argv を、試験を回す側の環境で答えを変えずに起動し、(終わりの値, 標準出力と標準エラーの字) を返す"""
     base = {name: value for name, value in os.environ.items() if not name.startswith((*OWN, "PYTHONOPTIMIZE"))}
     got = subprocess.run(argv, env={**base, **env}, cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return got.returncode, got.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
-def check(row, **env):
+def check(row: Row, **env: str) -> None:
     """表の行のとおりに起動し、終わりの値と出力を確かめる。台本が一部を見ていないと言えば、その能力の名前で見送る（許すのは fence.py）"""
     path = REPO / row.script
     runner = [shutil.which("bash") or "bash", path.as_posix()] if path.suffix == ".sh" else [sys.executable, str(path)]

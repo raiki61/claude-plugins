@@ -21,7 +21,7 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 
-def finding(arg):
+def finding(arg: str) -> dict[str, object]:
     head, sep, text = arg.partition("=")
     if not sep:
         sys.exit("coldread-reply: KIND=TEXT の形でない: %r" % arg)
@@ -30,7 +30,7 @@ def finding(arg):
         sys.exit("coldread-reply: 知らない印: %r" % arg)
     kind, _, cause = head.partition("/")
     text, *quotes = text.split("::")
-    item = {"kind": kind, "text": text}
+    item: dict[str, object] = {"kind": kind, "text": text}
     if quotes:
         item["quotes"] = quotes
     if cause:
@@ -42,7 +42,7 @@ def finding(arg):
     return item
 
 
-def reply(args):
+def reply(args: list[str]) -> dict[str, object]:
     """引数の並び(頭の使い方の形)から、claude -p --output-format json と同じ形の答えを組む"""
     if args[:1] == ["--error"]:
         return {"type": "result", "subtype": "success", "is_error": True, "result": " ".join(args[1:])}
@@ -55,7 +55,7 @@ def reply(args):
             "result": json.dumps(out, ensure_ascii=False), "structured_output": out}
 
 
-def encoded(args):
+def encoded(args: list[str]) -> bytes:
     """reply の答えの UTF-8 の bytes(Windows の stdout の code page に依らせない。ゲートは UTF-8 strict で読む)"""
     return json.dumps(reply(args), ensure_ascii=False).encode("utf-8") + b"\n"
 

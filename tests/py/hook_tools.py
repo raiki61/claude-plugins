@@ -7,6 +7,7 @@ COLDREAD_GH_CMD に入れる。置き場は環境変数 STUB_DIR。
 
 依頼文は標準入力のバイトのまま写す（届いた字がフックの外でどう書かれたかと同じかを見る試験が在る）。
 """
+import io
 import json
 import os
 import pathlib
@@ -15,14 +16,14 @@ import sys
 DESK = pathlib.Path(os.environ["STUB_DIR"])
 
 
-def reader():
+def reader() -> int:
     got = sys.stdin.buffer.read()
     (DESK / ("prompt-%d" % len(list(DESK.glob("prompt-*"))))).write_bytes(got)
     sys.stdout.buffer.write((DESK / "reply").read_bytes())
     return int((DESK / "exit").read_text(encoding="ascii"))
 
 
-def gh(args):
+def gh(args: list[str]) -> int:
     answer = json.loads((DESK / "gh.json").read_text(encoding="utf-8")).get(" ".join(args))
     if isinstance(answer, dict):
         here = pathlib.Path(answer["here"])
@@ -36,5 +37,6 @@ def gh(args):
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8")
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     raise SystemExit(reader() if sys.argv[1] == "reader" else gh(sys.argv[2:]))
