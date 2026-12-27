@@ -120,7 +120,7 @@ def _check_text(cr, text, cwd, depth, outer, bodies):
     cmds = cr.split_commands(tokens)
     files = Scope(cmds, cwd, bodies, text, tokens)
     files.outer = outer
-    seen, places, ticks = set(), {cwd}, set()
+    seen, places, ticks = set(), {cwd: None}, {}   # places と ticks は、書いた順に見るので dict(集合の代わり)
     for k in range(len(cmds)):
         _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks)
     # 語に割れなかった中身(` … ` など)は、どのコマンドの中かを語の列から決められないので、` を語に持つコマンドの走りうる
@@ -148,38 +148,40 @@ def _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks):
     c = cmds[k]
     at = cr.command_start(c.args)
     heres = files.at(k, c.args[:at]).cwds_here()
-    places.update(heres)
+    places.update(dict.fromkeys(heres))
     if any("`" in a for a in c.args):
-        ticks.update(heres)
-    # 引用の外の $( … )・<( … ) などは、tokenize が 1 語に留めて中身を語の subs に残す(リダイレクトの行き先の `< <(…)` も)。
-    # 語の残りの字(二重引用の中の $( … ) と ` … `)は語から読む
+        ticks.update(dict.fromkeys(heres))
+    written = _written_substitutions(cr, c, bodies)
+    seen.update(inner for inner, _ in written)
+    for inner, upto in written:
+        # 代入の語の中の置換は、その語(upto 番目)の前までの代入を足した Scope で見る。files.at の解く変数も解くので、files では読み直さない
+        # (前は両方で読み、置換ごとに読む数が 2 倍になって、長いスクリプトで読む字の上限に当たっていた)
+        before = None if upto is None else before_scope(cr, cmds, k, files, bodies, inner, upto=upto)
+        for here in heres:
+            # 1 語に残った $( … )(二重引用の中)は、その語を持つコマンドの cwd と、外の代入で見る(前はフックの cwd だけで見て、
+            # `cd / && echo "$(find . …)"` を通し、`cd /tmp && echo "$(find . …)"` をホームの cwd で止めていた)
+            check_command(cr, inner, here, depth + 1, before or files.at(k, c.args[:at]), bodies)
+    for here in heres:
+        check_simple(cr, files.at(k, c.args[:at]), cmds, k, c.args[at:], bodies, here, depth)
+
+
+def _written_substitutions(cr, c, bodies):
+    """単純コマンド c が走らせる置換の (中身, 代入の語の番号か None) の並び。引数の語・リダイレクトの行き先(引用の外の置換だけ。
+    引用の中の物は _check_text が全部のコマンドの後に見る)・ヒアドキュメントの本文の順で、それぞれの中は書いた順。止める理由には最初に当たった 1 つを返すので、集合に入れて順を失わない(前は集合の順で見て、
+    同じコマンドでも理由が起動ごとに替わった)。"""
+    # 引用の外の $( … )・<( … ) などは、tokenize が 1 語に留めて中身を語の subs に残す(リダイレクトの行き先の `< <(…)` も)
     # 代入だけのコマンド(`D=/ x=$(rg foo $D)`)は、bash が左から順に代入するので、語の中の置換は前の語の代入を見る
-    # (前は同じコマンドの代入を見ず、起点の $D を解けずに通していた)。中身ごとに、前の語までの代入を足した Scope で見る。
-    # その語の置換は inners に入れない(前の語までの代入を足した Scope は、files.at の解く変数も解く。前は両方で読み、
-    # 置換ごとに読む数が 2 倍になって、長いスクリプトで読む字の上限に当たっていた)
+    # (前は同じコマンドの代入を見ず、起点の $D を解けずに通していた)。そこで、2 つ目からの代入の語には、語の番号を添える。
     # 頭に並んだ代入の語(`D=/ x=$(rg foo $D) true` の x=…)も同じ(前は代入だけのコマンドでしか前の語を見ず、通していた)
     lead = next((i for i, a in enumerate(c.args) if not cr.ENV_PREFIX_RE.match(a)), len(c.args))
-    chained = range(1, lead)
-    assigns = [(x, before_scope(cr, cmds, k, files, bodies, x, upto=i)) for i in chained
-               for x in dict.fromkeys(tuple(getattr(c.args[i], "subs", ())) + tuple(word_substitutions(c.args[i])))]
-    own = [a for i, a in enumerate(c.args) if i not in chained]
-    inners = {x for a in own + [d for _, d in c.redirects] for x in getattr(a, "subs", ())}
-    inners |= {x for a in own for x in word_substitutions(a)}
+    out = [(x, i if 0 < i < lead else None) for i, a in enumerate(c.args) for x in word_substitutions(a)]
+    out += [(x, None) for _, d in c.redirects for x in getattr(d, "subs", ())]
     # 区切りを引用しないヒアドキュメントの本文の $( … ) と ` … ` は、どのコマンドの本文でも、そのコマンドの場所で走る
     # (前は本文をシェルに渡すときだけ読み、`cat <<EOF > out.txt` の次の行の `$(find / …)` を通していた)。
     # 区切りを引用した本文(Expands でない)は展開しないので読まない
-    inners |= {x for b in cr.own_heredocs(c.args, bodies) if isinstance(b, cr.Expands)
-               for x in substitutions(b, heredoc=True)}
-    seen |= inners
-    seen.update(x for x, _ in assigns)
-    for here in heres:
-        # 1 語に残った $( … )(二重引用の中)は、その語を持つコマンドの cwd と、外の代入で見る(前はフックの cwd だけで見て、
-        # `cd / && echo "$(find . …)"` を通し、`cd /tmp && echo "$(find . …)"` をホームの cwd で止めていた)
-        for inner in inners:
-            check_command(cr, inner, here, depth + 1, files.at(k, c.args[:at]), bodies)
-        for inner, before in assigns:
-            check_command(cr, inner, here, depth + 1, before, bodies)
-        check_simple(cr, files.at(k, c.args[:at]), cmds, k, c.args[at:], bodies, here, depth)
+    out += [(x, None) for b in cr.own_heredocs(c.args, bodies) if isinstance(b, cr.Expands)
+            for x in substitutions(b, heredoc=True)]
+    return list(dict.fromkeys(out))
 
 
 def check_simple(cr, files, cmds, k, words, bodies, here, depth):

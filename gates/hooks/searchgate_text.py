@@ -132,16 +132,23 @@ def substitutions(text, bare=True, heredoc=False):
     返さない(トークン化がその語に中身を subs として残すか、閉じる所を言い切れなければ単純コマンドに割り、外のコマンドの cd と
     代入の中で見るので)。heredoc が真なら、text は
     区切りを引用しないヒアドキュメントの本文で、' と " は引用でなく字(シェルは本文の中のどこの $( … ) も走らせる)。"""
+    return [inner for _, inner in _placed_substitutions(text, bare, heredoc)]
+
+
+def _placed_substitutions(text, bare=True, heredoc=False):
+    """substitutions の中身に、置換の頭の位置を添えた (位置, 中身) の並び(位置の順)。"""
     out, i, in_dq, n = [], 0, False, len(text)
     while i < n:
         c = text[i]
         if text.startswith("$(", i) and not text.startswith("$((", i):
-            i = _paren_substitution(text, i, n, bare or in_dq, out)
+            head, inners = i, []
+            i = _paren_substitution(text, i, n, bare or in_dq, inners)
+            out += [(head, inner) for inner in inners]
         elif c == "`":
             j = text.find("`", i + 1)
             if j < 0:
                 break
-            out.append(text[i + 1:j])
+            out.append((i, text[i + 1:j]))
             i = j + 1
         elif heredoc:
             i += 2 if c == "\\" else 1
@@ -442,5 +449,9 @@ def _filled_copy(cr, text):
 
 
 def word_substitutions(word):
-    """語に残った置換(二重引用の中の $( … ) と ` … `)の中身。引用の外の $( … ) は語の subs に在るので、残りの字から探す。"""
-    return substitutions(word if getattr(word, "rest", None) is None else word.rest)
+    """語の中の置換の中身を、書いた順に並べる。引用の外の $( … )・<( … ) は語の subs に在り(抜いた位置が cuts)、二重引用の中の
+    $( … ) と ` … ` は残りの字(rest)から探す。"""
+    bare = list(zip(getattr(word, "cuts", ()), getattr(word, "subs", ())))
+    quoted = _placed_substitutions(word if getattr(word, "rest", None) is None else word.rest)
+    # 残りの字の同じ位置なら、抜いた置換が先(sorted は同じ鍵の順を保つ)
+    return [inner for _, inner in sorted(bare + quoted, key=lambda placed: placed[0])]

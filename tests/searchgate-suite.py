@@ -13,10 +13,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from searchgate_hook import HOME, HOOK, WORK, cpu_used, run  # noqa: E402
+from searchgate_hook import HOME, HOOK, WORK, cpu_used, posix_cd, run  # noqa: E402
 
 PARTS = ("searchgate_reading",)   # 試験の部品（コマンドの字の読み）。load_tests が足す
 
@@ -169,6 +170,34 @@ class Bash(unittest.TestCase):
     def test_names_the_start_it_stopped(self):
         reason, _ = run("Bash", {"command": "find ~ -name x"})
         self.assertIn("find の起点 /home/tester は", reason)
+
+    def test_names_the_first_written_start_in_every_process(self):
+        """止める起点が 2 つ以上在るコマンドは、決まった順に見て、最初に当たる起点を理由に出す。順は、単純コマンドごとに、引数の語の中の
+        置換・リダイレクトの行き先の引用の外の置換・ヒアドキュメントの本文の置換・コマンド自身の起点で、それぞれの中は書いた順。
+        リダイレクトの行き先の引用の中の置換と、語に割れた引用の外の ` … ` は、全部のコマンドの後。理由は、文字列のハッシュの種(PYTHONHASHSEED。省けばプロセスごとに替わる)に依らない。"""
+        commands = (
+            # 引用の中と外の置換が、別の語に並ぶ
+            'echo "$(find /usr -name a)" $(find /opt -name b) "$(find /srv -name c)" $(find /home -name d)',
+            # 1 つの語の中に並ぶ
+            'echo "$(find /usr -name a)"$(find /opt -name b)"$(find /srv -name c)"$(find /home -name d)',
+            # 同じ字が、置換でない字としても在る
+            'echo "find /opt -name b $(find /usr -name a)"$(find /opt -name b)',
+            # 波括弧で開く起点と、語の中の置換の後に見るコマンド自身の起点
+            "find /{usr,opt,srv} -name a",
+            'find /opt -name "$(find /usr -name a)"',
+            # 頭に並んだ代入と、その後ろのコマンドの語
+            'A=1 B=$(find /usr -name a) C=$(find /opt -name b) true "$(find /srv -name c)" $(find /home -name d)',
+            # 引数の語の後ろの、リダイレクトの行き先とヒアドキュメントの本文
+            'cat "$(find /usr -name a)" < <(find /opt -name b) <<EOF\n$(find /srv -name c) `find /home -name d`\nEOF',
+            # 前の cd が 2 つ在り、どちらの場所で走るかを語から決められない置換(引用したリダイレクトの行き先)
+            # と、語に割れた引用の外の ` … `
+            *posix_cd(('cd /usr; cd /opt; cd /srv; cat > "$(find . -name a)"',
+                       "cd /usr; echo `find . -name a`; cd /opt; echo `find . -name b`")),
+        )
+        for command in commands:
+            for seed in ("0", "1", "2"):
+                with self.subTest(command=command, seed=seed), mock.patch.dict(os.environ, PYTHONHASHSEED=seed):
+                    self.assertIn("find の起点 /usr は", run("Bash", {"command": command})[0] or "")
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
     def test_relative_start_after_cd(self):

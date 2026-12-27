@@ -125,7 +125,7 @@ BRACE_RE = re.compile(r"(?<!\$)\{([^{}]*)\}")   # 一番内側の波括弧(${名
 
 
 def braces(word):
-    """シェルの波括弧(~/{*,.*}・~/{,.}*)を、開いた後の語の並びにする。{a..z} の並びは * と読む。"""
+    """シェルの波括弧(~/{*,.*}・~/{,.}*)を、開いた後の語の並び(入れ子でなければ書いた順)にする。{a..z} の並びは * と読む。"""
     out, todo = [], [word]
     while todo:
         w = todo.pop()
@@ -135,7 +135,7 @@ def braces(word):
             continue
         parts = m.group(1).split(",") if "," in m.group(1) and len(out) + len(todo) < BRACES_MAX else ["*"]
         todo += [w[:m.start()] + part + w[m.end():] for part in parts]
-    return out
+    return out[::-1]   # 後ろの項目から開いたので、逆に並べる
 
 
 BRACKET_RE = re.compile(r"\[[!^]?\]?(?:\[:\w+:\]|[^\]])*\]")   # 角括弧の型([a-z]・[!.]・[]x]・[[:alnum:]])

@@ -200,8 +200,8 @@ def _opaque_heads(tokens, skipped):
         return tokens
     out = list(tokens)
     for n in skipped:
-        w = OpaqueHead(out[n])
-        w.marked, w.subs, w.rest = getattr(out[n], "marked", None), getattr(out[n], "subs", ()), getattr(out[n], "rest", None)
+        w = OpaqueHead(out[n]).with_subs_of(out[n])
+        w.marked = getattr(out[n], "marked", None)
         out[n] = w
     return out
 

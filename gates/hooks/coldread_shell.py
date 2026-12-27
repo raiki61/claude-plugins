@@ -2,6 +2,7 @@
 gh の呼び出しかどうかは見ない(それは coldread_classify)。字句の下回りは coldread_lex、置換の範囲は coldread_subst、ヒアドキュメントの盾は
 coldread_shield、行継続と注釈の除去は coldread_normalize。"""
 import bisect
+import itertools
 import re
 import shlex
 
@@ -17,14 +18,21 @@ LIVE_DOLLAR, LIVE_TICK, HELD_DOLLAR = "", "", ""
 class Word(str):
     """tokenize の語 1 つ。marked は同じ長さの写しで、展開される $・` だけを LIVE_DOLLAR・LIVE_TICK に替えた物
     (重ねられなければ None)。shlex は引用を落とすので、語の字だけでは '$t'(字のまま)と "$t"(展開)を見分けられない。
-    subs は、語に留めた引用の外の $( )・<( ) など(bare_spans)の中身の並びで、rest はそれらを語から抜いた残り(無ければ None)。
+    subs は、語に留めた引用の外の $( )・<( ) など(bare_spans)の中身の並びで、rest はそれらを語から抜いた残り(無ければ None)、cuts は
+    subs の 1 つずつを抜いた、rest の中の位置の並び。
     語の字は引用を落とした後なので、語から置換を探し直すと引用の中の ) で閉じたと読み違える(探しのゲートは subs を読む)。"""
     marked = None
     subs = ()
+    cuts = ()
     rest = None
     # 引用か \ の後の ( ) だけでできた語(`echo ")"` の `)`・`\(`)。split_commands は演算子の字だけの語を区切りと読むので、括弧の
     # 区切りに数えるが、シェルは字と読む。tokenize が印を付け、閉じたサブシェルの読み(BodyFiles._closed_before)は印が在れば止める側に倒す
     quoted_op = False
+
+    def with_subs_of(self, tok):
+        """tok(tokenize の語)の置換の値(subs・cuts・rest)を写した、この語。"""
+        self.subs, self.cuts, self.rest = getattr(tok, "subs", ()), getattr(tok, "cuts", ()), getattr(tok, "rest", None)
+        return self
 
 
 def mark_words(norm, tokens):
@@ -53,8 +61,8 @@ def mark_words(norm, tokens):
     for tok, m in zip(tokens, marked):
         if m.replace(LIVE_DOLLAR, "$").replace(LIVE_TICK, "`") != tok:
             return tokens
-        w = Word(tok)
-        w.marked, w.subs, w.rest = m, getattr(tok, "subs", ()), getattr(tok, "rest", None)
+        w = Word(tok).with_subs_of(tok)
+        w.marked = m
         w.quoted_op = getattr(tok, "quoted_op", False)
         words.append(w)
     return words
@@ -214,10 +222,11 @@ def _mark_quoted_ops(text, tokens):
 
 
 def _slot_word(tok, text, spans):
-    """tokenize が置いた印を元の置換の字に戻した語(Word。subs と rest を付ける)。"""
+    """tokenize が置いた印を元の置換の字に戻した語(Word。subs・cuts・rest を付ける)。"""
     held = [spans[int(k)] for k in _SUB_SLOT_RE.findall(tok)]
     w = Word(_SUB_SLOT_RE.sub(lambda m: text[spans[int(m.group(1))][0]:spans[int(m.group(1))][1] + 1], tok))
     w.subs = tuple(text[a + 2:b] for a, b in held)
+    w.cuts = tuple(itertools.accumulate(len(part) for part in _SUB_SLOT_RE.split(tok)[:-1:2]))   # 印と印の間の残りの字を足した長さ
     w.rest = _SUB_SLOT_RE.sub("", tok)
     return w
 
