@@ -32,8 +32,9 @@
 #   まま。タスク 4f1797）。順番待ちが止まった部署を動かす部品は unstick へ分けた（タスク 4f1797）。長さの目安で、依頼元と親のタスクを決める
 #   askboss・新しい部署を立てる段の asknew・順番待ちに積む段の askqueue・順番待ちのコマンド（--take・--withdraw・--first）の queuecmds へも分けた（タスク a1e13d）。
 # - dispatch.py から: catchups（PR と issue を開く回）・deptstart（--task）・shapes（--tree・--sync・--check）・inits（--init・
-#   --init-company）・cleans（--clean）。さらに長さの目安で、routing（引数の組み合わせを止め、入口へ回す段の並び）・repocmds（設定と会社を読んでから回す入口）・apicmds（値を返す入口の部品と
-#   --claim・--token・目標と領域の口）へも分けた（タスク a1e13d）。
+#   --init-company）・cleans（--clean）。さらに長さの目安で、routing・repocmds・apicmds へも分け
+#   （タスク a1e13d）、引数の定義と、組み合わせの確かめと、入口へ回す段を、コマンドの口ごとの *cmds に一緒に持たせた（タスク 2a3479。
+#   約束は routing、並べる順は dispatch）。
 # 待ち受けのフック wake_hook.py も役目で分けた（タスク 4f1797。入口のパスは替えない。形は docs/internals.md の「待ち受けのモジュール」）:
 # - wake_window（止まった会話の窓に /clear と /compact を打つ）・wake_compact（compact と keepalive の判断と、compact の区切りの回）・
 #   wake_knot（子のタスクの返事待ちと回答待ちの輪を読む）・wake_spawn（dispatch.py の --retire・--take・--move を切り離して走らせる）・
@@ -836,25 +837,51 @@ depends_on = ["catchup_ask", "catchup_depts", "catchup_fold", "catchup_judge", "
     "deptstart", "ghx", "gitx", "movelaunch", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.cost", "nodes.provision", "nodes.prs",
     "nodes.report", "nodes.sessions", "nodes.turn", "ports", "prdept"]
 
-# 段 18（dispatch から分けた apicmds と routing。タスク a1e13d）
-[[modules]]
-path = "apicmds"
-depends_on = ["api_core", "areas", "boardview", "goals", "kit", "nodes.deliver", "ports"]
-
-# 段 19（routing は段 18 の apicmds を読む）
+# 段 18（コマンドの口の約束。dispatch から分けた。タスク a1e13d・2a3479）
 [[modules]]
 path = "routing"
-depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_fold", "cleans", "compacts",
-    "convos", "delivers", "deptstart", "endings", "goals", "handover", "inboxio", "inits", "mcp_stdio", "move",
-    "nudges", "orders", "ports", "queuecmds", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes",
-    "starts", "todo"]
+depends_on = []
 
-# 段 20（repocmds は段 19 の routing の NEXT を読む）
+# 段 19（コマンドの口。引数の定義と段を口ごとに持つ）
+[[modules]]
+path = "apicmds"
+depends_on = ["api_core", "boardview", "kit", "mcp_stdio", "nodes.deliver", "ports", "routing"]
+
+[[modules]]
+path = "goalcmds"
+depends_on = ["areas", "goals", "routing"]
+
+[[modules]]
+path = "movecmds"
+depends_on = ["deptstart", "move", "nodes.role", "rolelaunch", "routing"]
+
+[[modules]]
+path = "placecmds"
+depends_on = ["compacts", "convos", "delivers", "endings", "handover", "routing", "starts"]
+
+[[modules]]
+path = "startcmds"
+depends_on = ["calls", "catchup_fold", "deptstart", "ports", "reminds", "routing", "starts"]
+
+[[modules]]
+path = "companycmds"
+depends_on = ["cleans", "deptstart", "inits", "ports", "reorg", "retire", "routing", "shapes"]
+
 [[modules]]
 path = "repocmds"
-depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "rounds", "routing", "shapes"]
+depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "ports", "rounds", "routing", "shapes"]
+
+# 段 20（段 19 の apicmds の result を読む口）
+[[modules]]
+path = "askcmds"
+depends_on = ["api_core", "apicmds", "deptstart", "goals", "inboxio", "nudges", "orders", "ports", "queuecmds", "routing", "says", "starts"]
+
+[[modules]]
+path = "viewcmds"
+depends_on = ["api_core", "apicmds", "board", "boardsettle", "rentfx", "routing", "todo"]
 
 # 段 21
 [[modules]]
 path = "dispatch"
-depends_on = ["api_core", "board", "config", "deptstart", "installed", "nodes.role", "ports", "queuerun", "repocmds", "rolelaunch", "routing", "shapes", "wiring"]
+depends_on = ["apicmds", "askcmds", "companycmds", "config", "goalcmds", "installed", "movecmds", "placecmds", "queuerun", "repocmds", "routing",
+    "shapes", "startcmds", "viewcmds", "wiring"]

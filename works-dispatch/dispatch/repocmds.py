@@ -1,5 +1,6 @@
-"""設定と会社（repo）を読んでから回す入口（repo_commands）。--land-order・--land・--task・--clean・--check と、PR と issue を開く回と、
-それらの引数の組み合わせの確かめ。dispatch.py の main が、routing.py の段がどれも受け持たなかったときに呼ぶ。"""
+"""設定と会社（repo）を読んでから回す口の引数と段（commands）: --land-order・--land・--task・--clean・--check と、PR と issue を開く回。ほかの口の
+段がどれも受け持たなかったときに、dispatch.py が最後に回す（引数なしの一覧の回もここ）。"""
+
 import os
 
 import calls
@@ -10,11 +11,65 @@ import deptstart
 import landing
 import landorder
 import rounds
+import routing
 import shapes
-from routing import NEXT
+from ports import chat
 
 
-def repo_commands(a, ports):
+def options_open(ap):
+    """引数の定義: PR と issue を開く回。"""
+    ap.add_argument("--pr", type=int, action="append", metavar="N",
+                    help="自分の番の一覧を使わず、この番号の PR だけを開く（繰り返して複数）")
+    ap.add_argument("--issue", type=int, metavar="N",
+                    help="この issue に結んだブランチの場所を開き（無ければブランチを作って結ぶ）、/catchup N まで送って止める")
+    ap.add_argument("--no-second", action="store_true", help="2 ターン目の文を送らず、/catchup だけで止める")
+    ap.add_argument("--open-only", action="store_true",
+                    help="--pr か --issue と一緒に: 作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（会話で手で打つ）")
+    ap.add_argument("--then", action="append", metavar="コマンド",
+                    help="--pr と一緒に: その PR の会話に、このスラッシュコマンドを前のターンが終わってから 1 本ずつ順に打つ（繰り返して複数。"
+                         "会話が開いて手すきなら立て直さずにその会話に、開いていなければ開いて /catchup の後に。2 ターン目の文は送らない）")
+
+
+def options_upkeep(ap):
+    """引数の定義: 始める前の確かめ・片付け。"""
+    ap.add_argument("--check", action="store_true", help="始める前の確かめだけを走らせ、足りない物と直し方を出す")
+    ap.add_argument("--clean", action="store_true", help="元の clone の worktree のうち消してよいものを並べる")
+    ap.add_argument("--apply", action="store_true", help="--clean と一緒に: 並べたものを本当に消す")
+
+
+def options_task(ap):
+    """引数の定義: 部署を立てる（--task。幾つかは --ask と一緒にも使う）。"""
+    ap.add_argument("--task", metavar="名前", help="部署を 1 つ起動する。名前は会話・ペイン・作業場の名前になる（--branch と --brief が要る）")
+    ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
+    ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませるタスクのファイル")
+    ap.add_argument("--base", help="--task と一緒に: ブランチを新しく作るときの元にする origin のブランチ（省けば既定のブランチ）")
+    ap.add_argument("--from-name", help=f"--task か --ask と一緒に: 呼んだ会話の名前（{chat.NAME} の中から走らせれば自分で探す）")
+    ap.add_argument("--from-account", help="--task か --ask と一緒に: 呼んだ会話のアカウントの名（同上）")
+    ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {deptstart.DEFAULT_ROLE}）")
+    ap.add_argument("--persistent", action="store_true",
+                    help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
+
+
+def options_land(ap):
+    """引数の定義: メインブランチへ入れる。"""
+    ap.add_argument("--land", metavar="部署", help="部署の成果を、会社の形の [land] の決まりでメインブランチに入れる（ゲートを待ち、緑なら fast-forward）")
+    ap.add_argument("--land-order", nargs="*", metavar="部署",
+                    help="メインブランチへ入れる列（会社の形の [land] の queue）を出す。部署の名前かブランチを並べれば、その順に先に入れる"
+                         "（判断役が決める。- だけなら指定を消して申し出た順に戻す。決め手は docs/land.md の「入れる順を決める」）")
+
+
+def options_keep_removal(ap):
+    """引数の定義: --land のゲートを通す旗。"""
+    ap.add_argument("--keep-removal", action="store_true",
+                    help="--land と一緒に: 部署がメインブランチを知った後にほかの部署が入れた行を、このブランチが消していても入れる（わざと消すとき）")
+
+
+def stray_keep_removal(a, ports):
+    """--land の無い --keep-removal を止める。"""
+    return routing.checked("--keep-removal は --land と一緒にだけ使う" if a.keep_removal and a.land is None else None)
+
+
+def commands(a, ports):
     """設定と会社（repo）を読んでから回す入口（--land-order・--land・--task・--clean・--check と、PR と issue を開く回）。"""
     # 部署の回（--task・--land）は、[[repos]] が無くても、代表の clone の場所から会社を決める（_department_repo）
     # --check は、[[repos]] が無ければ部署の回の前提だけを確かめる（_check）
@@ -26,10 +81,9 @@ def repo_commands(a, ports):
         repo = (shapes._department_repo(cfg, a.repo, ports, ports.cwd()) if department else
                 None if a.check and (not cfg.repos or clone) else config.pick_repo(cfg, a.repo))
     except config.ConfigError as e:
-        print(f"止めた: {e}")
-        return 2
+        return routing.refused(e)
     rc = _open_flag_checks(a)
-    if rc is not NEXT:
+    if rc is not routing.NEXT:
         return rc
     return _repo_entry(a, ports, cfg, repo, clone)
 
@@ -65,26 +119,23 @@ def _open_flag_checks(a):
     """PR と issue を開く回・--task の引数の組み合わせを確かめる（--then は前後の空白を落として a に書き戻す）。"""
     why = _open_problem(a)
     if why:
-        print(f"止めた: {why}")
-        return 2
+        return routing.refused(why)
     if a.then:
         a.then = [c.strip() for c in a.then]
-    return NEXT
+    return routing.NEXT
 
 
 def _land_order_entry(a, ports, repo):
     """--land-order。終了の値を返す。"""
     if a.land is not None or a.task is not None or a.pr or a.issue is not None or a.clean or a.check:
-        print("止めた: --land-order はほかの入口（--land・--task・--pr・--issue・--clean・--check）と一緒に使えない")
-        return 2
+        return routing.refused("--land-order はほかの入口（--land・--task・--pr・--issue・--clean・--check）と一緒に使えない")
     return landorder.main(repo, a.land_order, ports, a.config)
 
 
 def _land_entry(a, ports, cfg, repo):
     """--land。終了の値を返す。"""
     if a.task is not None or a.pr or a.issue is not None or a.clean or a.check or a.no_second:
-        print("止めた: --land はほかの入口（--task・--pr・--issue・--clean・--check・--no-second）と一緒に使えない")
-        return 2
+        return routing.refused("--land はほかの入口（--task・--pr・--issue・--clean・--check・--no-second）と一緒に使えない")
     return landing.main(cfg, repo, a.land, ports, cleans._department_rows, cleans.DEPT_REASONS, a.config, dry_run=a.dry_run,
                         keep_removal=a.keep_removal,
                         after=lambda rules, source, attrs, members=(): calls.fire(rules, source, ports, a, deptstart._task, attrs, members))
@@ -108,11 +159,9 @@ def _repo_entry(a, ports, cfg, repo, clone):
 def _task_entry(a, ports, cfg, repo):
     """--task の入口。ほかの入口と混ぜず、名前と --branch と --brief が揃っているのを確かめて回す。"""
     if a.pr or a.issue is not None or a.clean or a.check or a.no_second:
-        print("止めた: --task は --pr・--issue・--clean・--check・--no-second と一緒に使えない（1 回に 1 つの入口）")
-        return 2
+        return routing.refused("--task は --pr・--issue・--clean・--check・--no-second と一緒に使えない（1 回に 1 つの入口）")
     if not (a.task.strip() and a.branch and a.brief):
-        print("止めた: --task には、名前と --branch <ブランチ> と --brief <タスクのファイル> が要る")
-        return 2
+        return routing.refused("--task には、名前と --branch <ブランチ> と --brief <タスクのファイル> が要る")
     return deptstart._task(rounds.Round(a, cfg, repo, ports))
 
 

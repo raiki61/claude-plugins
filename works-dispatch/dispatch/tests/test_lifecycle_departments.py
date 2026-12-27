@@ -8,9 +8,9 @@ from unittest import mock
 
 from .dispatch_cases import FakePorts, pr
 import catchup_ask
-import dispatch
 import orders
 from nodes import clean
+from ports import term
 from .lifecycle_cases import LifecycleWorld, run_main, line
 from .worlds import show_agent
 
@@ -151,7 +151,7 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         ports.term.talking.discard(pane["pane_id"])
         show_agent(ports.term, pane["pane_id"], None)
         self.g.set_worktree_attr(path, "ask", "q9")
-        with mock.patch.object(ports.term, "panes", side_effect=dispatch.term.Error(["herdr"], "答えない")):
+        with mock.patch.object(ports.term, "panes", side_effect=term.Error(["herdr"], "答えない")):
             self.assertEqual(self.listed_line(ports), talking)
 
     def test_a_branch_the_department_left_is_still_the_departments(self):

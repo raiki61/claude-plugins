@@ -1,5 +1,5 @@
-"""値を返す入口（API・MCP）の部品と、タスクの取り手（--claim など）・トークン（--token）・目標と領域（--goal など）の口。dispatch.py の振り分け（routing.py）が呼ぶ。
-引数の表と、どの口を呼ぶかの順は持たない（dispatch.py・routing.py）。"""
+"""タスクを外から操作する口: 値を返す入口（API・MCP）の部品と、タスクの取り手（--claim など）・トークン（--token）・MCP のサーバー（--mcp）の引数と段。
+受け口の層は api_core.py、MCP のサーバーは mcp_stdio.py が持つ。"""
 import json
 import os
 import pathlib
@@ -9,10 +9,28 @@ import sys
 from kit import timex
 from ports import chat
 import api_core
-import areas
 import boardview
-import goals
+import mcp_stdio
+import routing
 from nodes import deliver
+
+
+def options(ap):
+    """引数の定義: タスクを外から操作する API・MCP。"""
+    ap.add_argument("--claim", metavar="タスク番号", help="タスクを期限つきで取る（--claimant が要る。--ttl で期限の秒。答えに fence の番号が出る）")
+    ap.add_argument("--heartbeat", metavar="タスク番号", help="取ったタスクの期限を延ばす（--claimant と --fence が要る。--ttl で期限の秒）")
+    ap.add_argument("--release", metavar="タスク番号", help="取ったタスクを外す（--claimant と --fence が要る）")
+    ap.add_argument("--claimant", metavar="名前", help="--claim・--heartbeat・--release と一緒に: 取り手の名前（[a-z0-9._-] の 1〜64 字。"
+                    "ログには local/<名前> で残る。既定は無い）")
+    ap.add_argument("--ttl", type=int, metavar="秒", help=f"--claim・--heartbeat と一緒に: 期限の長さ（{api_core.C.TTL_MIN}〜{api_core.C.TTL_MAX}。"
+                    f"省けば --claim は {api_core.C.TTL_DEFAULT}、--heartbeat は今の期限の長さ）")
+    ap.add_argument("--fence", type=int, metavar="番号", help="--heartbeat・--release と一緒に: --claim が出した fence の番号")
+    ap.add_argument("--token", nargs="+", metavar=("new|revoke", "名前"), help="API のトークンを作る（new <名前> --scope <範囲>。値は 1 度だけ出す）"
+                    "か消す（revoke <名前>）。置き場は ~/.config/works-dispatch/tokens.toml")
+    ap.add_argument("--scope", choices=api_core.SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
+                    "対話の端末からだけ作れる）")
+    ap.add_argument("--mcp", action="store_true", help=f"MCP の stdio のサーバーとして動く（{chat.NAME}・Codex の設定から起動する。範囲は環境変数 "
+                    "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
 
 
 def result(a, **value):
@@ -73,7 +91,30 @@ def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
     return ask, note, settle
 
 
-def claim(a, ports, op, tid):
+def commands(a, ports):
+    """--claim・--heartbeat・--release・--token と、それらとだけ一緒に使う引数の確かめ。"""
+    claims = [(op, v) for op, v in (("acquire", a.claim), ("renew", a.heartbeat), ("release", a.release)) if v is not None]
+    if len(claims) > 1:
+        return routing.refused("--claim・--heartbeat・--release は 1 つずつ打つ")
+    if (a.claimant is not None or a.ttl is not None or a.fence is not None) and not claims:
+        return routing.refused("--claimant・--ttl・--fence は --claim・--heartbeat・--release と一緒にだけ使う")
+    if claims:
+        return _claim(a, ports, *claims[0])
+    if a.scope is not None and a.token is None:
+        return routing.refused("--scope は --token new と一緒にだけ使う")
+    return _token(a) if a.token is not None else routing.NEXT
+
+
+def mcp(a, ports):
+    """--mcp。"""
+    if not a.mcp:
+        return routing.NEXT
+    where = mcp_stdio.place(ports.env, os.getcwd())
+    return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(*api_entries(where, env=ports.env, mcp=True), inbox_for,
+                                                                         env=ports.env, spawn=mcp_stdio.spawn))
+
+
+def _claim(a, ports, op, tid):
     """--claim・--heartbeat・--release（設計の 3 の「タスクを取る（claim）」）。取り手は local/<--claimant>。"""
     if not a.claimant:
         print("止めた: --claimant <名前> が要る（既定は置かない。書き忘れた 2 本が同じ名前で取り合いに勝たないため）")
@@ -95,7 +136,7 @@ def claim(a, ports, op, tid):
     return 2 if code in (400, 404) else 1
 
 
-def token(a):
+def _token(a):
     """--token new <名前> --scope <範囲> / --token revoke <名前>（設計の 3 の「認証」）。"""
     path = api_core.tokens_path()
     verb, rest = a.token[0], a.token[1:]
@@ -122,25 +163,3 @@ def token(a):
     print(f"作った: トークン {rest[0]}（範囲 {a.scope}。{path} には SHA-256 の値だけを置いた）")
     print(f"値（この 1 度だけ出す。Authorization: Bearer <値> で送る）: {value}")
     return 0
-
-
-def goal(a, ports, which):
-    """目標の口（goals.py）へ渡す。一緒に使えないオプションを先に止める。"""
-    allowed = {"--goal": ("goal-source", "by-owner", "under", "text", "on", "order", "done-when"),
-               "--goal-set": ("title", "text", "under", "on", "order", "goal-status", "goal-source", "momentum", "momentum-note", "by-owner",
-                              "done-when"),
-               "--goal-update": ("text", "about", "by-owner"), "--goal-link": ("under", "single", "by-owner"), "--goals": ("all",),
-               "--area-add": ("text", "order"), "--area-set": ("title", "text", "order", "area-status"),
-               "--area-link": ("area",), "--areas": ("all",), "--goal-move": ("area", "by-owner")}[which]
-    flags = {"goal-source": a.goal_source, "goal-status": a.goal_status, "by-owner": a.by_owner, "under": a.under, "text": a.text, "on": a.on,
-             "order": a.order, "momentum": a.momentum, "momentum-note": a.momentum_note, "about": a.about, "single": a.single,
-             "title": a.goal_title, "state": a.state, "all": a.all, "after": a.after, "ask": a.ask, "board": a.board, "todo": a.todo,
-             "remind": a.remind, "done-when": a.done_when, "area": a.area, "area-status": a.area_status}
-    extra = [f"--{k}" for k, v in flags.items() if v not in (None, False, []) and k not in allowed]
-    if extra:
-        print(f"止めた: {'・'.join(extra)} は {which} と一緒に使えない")
-        return 2
-    cwd = os.getcwd()
-    return {"--goal": goals.add, "--goal-set": goals.change, "--goal-update": goals.note, "--goal-link": goals.link,
-            "--goals": goals.show, "--area-add": areas.add, "--area-set": areas.change,
-            "--area-link": areas.link, "--areas": areas.show, "--goal-move": areas.move}[which](a, ports, cwd)

@@ -93,8 +93,8 @@ PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れ�
 --reorg と --desk（部署と窓口の属性の付け替え）の流れは reorg.py が持つ。
 --handover（部署か窓口の受け持ちを同じ会社のほかの部署へ移す）の流れは handover.py が持つ。
 --retire（畳む部署の会話を止めて片付ける）の流れは retire.py が持つ。
-引数の表 `_parser` と main と --queue-run は、このファイルが持つ。どの引数の組み合わせを止め、どの入口へ回すかの段の並びは routing.py、値を返す入口（API・MCP）の部品と
---claim・--token・目標と領域の口は apicmds.py が持つ。
+引数の定義と、どの引数の組み合わせを止めるかは、口ごとのファイル（*cmds.py）が一緒に持つ。このファイルは、それを --help に並べる順（OPTIONS）と、
+止める・回す順（STAGES）と、main と --queue-run を持つ。
 """
 
 import argparse
@@ -103,19 +103,21 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from ports import chat, term  # noqa: E402
 from wiring import Ports  # noqa: E402,F401  口の束は wiring が組み立てる（試験は dispatch.Ports で取る）
-from nodes import role  # noqa: E402
-import api_core  # noqa: E402
-import board  # noqa: E402
+import apicmds  # noqa: E402
+import askcmds  # noqa: E402
+import companycmds  # noqa: E402
 import config  # noqa: E402
-import deptstart  # noqa: E402
+import goalcmds  # noqa: E402
 import installed  # noqa: E402
+import movecmds  # noqa: E402
+import placecmds  # noqa: E402
 import queuerun  # noqa: E402
-import rolelaunch  # noqa: E402
 import repocmds  # noqa: E402
 import routing  # noqa: E402
 import shapes  # noqa: E402
+import startcmds  # noqa: E402
+import viewcmds  # noqa: E402
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -145,257 +147,30 @@ def _queue_run_others(argv):
     return out
 
 
-def _parser_listing(ap):
-    """引数の定義: タスクと会社の一覧・表示の付け直し。"""
-    ap.add_argument("--tree", action="store_true", help=f"{term.NAME} に開いている会社ごとに、会社の情報と部署の様子を出す")
-    ap.add_argument("--json", action="store_true", help="--tree か --todo か --rent-effect と一緒に: JSON で出す")
-    ap.add_argument("--todo", metavar="タスク番号", nargs="?", const="",
-                    help="受信箱のログからタスクの木（タスク → 回した先・出したタスク、と未解決の質問の続き）を作って出す。完了したブランチは出さない"
-                         "（タスク番号を渡せばそのタスクから下を全部。誰のターンかは出さない。作った物は保存せず、開くたびに作り直す）")
-    ap.add_argument("--all", action="store_true", help="--todo と一緒に: 完了したブランチも出す")
-    ap.add_argument("--state", metavar="状態", help="--todo と一緒に: その状態のタスクだけを、木にせず更新の古い順に出す（カンマで区切って幾つでも。"
-                    "queued・working・waiting・done・dropped・failed か、順番待ち・進行中・回答待ち・完了・中止・失敗）")
-    ap.add_argument("--to", metavar="宛先", help="--todo と一緒に: 宛先がその部署の名前・会社の名前・「会社/名前」のタスクだけを、木にせず"
-                    "更新の古い順に出す（--state を省けば開いている物だけ、--all で全部の状態）")
-    ap.add_argument("--html", metavar="ファイル", help="--todo と一緒に: 1 枚の HTML のページに書く（--all もタスク番号も無ければ完了したブランチを初めは隠し、ページの中で出せる）")
-    ap.add_argument("--sync", action="store_true", help=f"部署の属性から、{term.NAME} のペインの名前・表示名・札を付け直す")
-
-
-def _parser_tasks(ap):
-    """引数の定義: タスクを頼む・移す・順番待ちを動かす・知らせる。"""
-    ap.add_argument("--ask", metavar="宛先", help="「会社/役」か部署の名前の部署か、会社の名前だけならその会社の窓口に頼む（--text か --brief。部署が無ければ --task と --branch で立てる）")
-    ap.add_argument("--text", help="--ask・--note・--say・--settle と一緒に: タスク・足し・知らせ・問いを閉じた訳の文（長い物は --brief のファイルで渡す）")
-    ap.add_argument("--forward", action="store_true", help="--ask と一緒に: 部署か窓口の場所から、受けているタスクをこのタスクで回したとして"
-                    "閉じる（回した先はログにだけ書き、依頼元の会話は起動しない。回した先の結果報告はこの会話に届き、--deliver --for <受けていたタスク> で"
-                    "依頼元へ返す。返すまで Stop フックが差し戻す）")
-    ap.add_argument("--take", metavar="タスク番号", help="順番待ちの 1 件を、積んだ順を飛ばして取り出す。部署の場所から打てばその部署が今受け、"
-                    "--ask <宛先>（と --task・--branch）を添えれば、タスク番号と依頼元をそのままにほかの部署へ頼み直す（--text は元の本文の前に置く添え書き）")
-    ap.add_argument("--move", metavar="部署か窓口", nargs="?", const="", help="立っている部署か本社の窓口の会話を、ほかのアカウントで起動し直す（前の会話を"
-                    "止めてから。--account が無ければ使用率の順で空いている物。ターンの途中ならそのターンの終わりに移す予約。--from でアカウントの全部）")
-    ap.add_argument("--account", help="--move と一緒に: 移る先のアカウントの名（今のアカウントを名指せば、同じアカウントのまま"
-                    "会社の形の今の起動の設定で起動し直す）")
-    ap.add_argument("--model", help="--task か --ask（部署を新しく立てるとき）か --move と一緒に: その部署だけのモデル（opus・sonnet など）。"
-                    "会社の形の受け持ち・役の model より先に効き、部署の属性 company.model に残る（起動し直しても戻さない）。"
-                    f"--move では、立っている部署の値を替えて起動し直す（{rolelaunch.OWN_CLEAR} なら外して会社の形の値に戻す）")
-    ap.add_argument("--effort", help="--model と同じく、その部署だけの effort（" + "・".join(role.EFFORTS) + "）。属性 company.effort に残る")
-    ap.add_argument("--if-limited", action="store_true",
-                    help="--move と一緒に: 今のアカウントの使用率が上限に達しているときだけ移す（上限で止まったときのフックが付ける）")
-    ap.add_argument("--if-changed", action="store_true", help="--move と一緒に: 会社の形の model・effort が起動したときと違うときか、ほかのアカウントへ"
-                    "移す訳が在るときだけ起動し直す（今のアカウントに空きがあれば同じアカウントで。待ち受けが区切りとターンの終わりに付ける）")
-    ap.add_argument("--mid-task", action="store_true", help="--if-changed と一緒に: 移す費用の安い時でないので、move_early_percent では移さない（待ち受けが付ける）")
-    ap.add_argument("--from", dest="move_from", metavar="アカウント", help="--move と一緒に: そのアカウントで動いている全部の部署と窓口を移す（ターンの途中なら予約）")
-    ap.add_argument("--withdraw", metavar="タスク番号", help="順番待ちの 1 件を、渡さずに中止する（ログに残す）。順番待ちに無いタスク番号なら、ログで開いていると出るタスクを、"
-                    "中止の行を足して閉じる（受けた部署がまだ受けていれば止まる）")
-    ap.add_argument("--nudge", metavar="部署", help="順番待ちが渡らずに止まった部署を動かす（会話が落ちていれば attach で戻し、"
-                    "待ち受けが居ないか渡さずに待っていれば、窓に字を打たずに、手の空いた裏の会話を止めて attach で起動し直す。"
-                    "受けたタスクを結果報告しないまま手の空いた部署には、順番待ちが空でも結果報告を促す 1 行をログに置く。ログに残す）")
-    ap.add_argument("--first", metavar="タスク番号", help="順番待ちの 1 件を、その順番待ちの先頭に回す（急ぐ物を先にする。ログに残す）")
-    ap.add_argument("--note", metavar="タスク番号", help="タスク番号のタスクに、変更・足し・中止を届ける（--text か --brief。部署がターンの途中でも、"
-                    "ログの知らせでターンの終わりに待ち受けが渡す。そのターンのうちに結果報告するなら --deliver が渡して止まる。"
-                    "順番待ちのタスクなら、渡すときの 1 行に添える）")
-    ap.add_argument("--say", metavar="宛先", help="タスクに結び付かない、返事の要らない知らせを届ける（--text か --brief。宛先は部署の名前・"
-                    "「会社/名前」・会社の名前〔窓口〕・作業場のブランチの名前・PR の「#番号」か「会社/#番号」。窓には打たず、いつもログに"
-                    "知らせを置き、待ち受けが裏で渡す〔居なければ、ターンの終わりか会話の始まりに張られる待ち受けが渡す。手の空いた部署の"
-                    "会話は裏で起動し直す〕。端末のペインに直に打つ代わり）")
-
-
-def _parser_remind(ap):
-    """引数の定義: 機械窓口・リマインダー・board。"""
-    ap.add_argument("--call", nargs=2, metavar=("会社/役", "ツール"),
-                    help="役の機械窓口のツールを呼ぶ（会社の形の [[roles.tools]]。片づかなければ同じ役か回す役の AI の部署に回す）")
-    ap.add_argument("--input", help="--call と一緒に: ツールへの入力（JSON の字か @ファイル。省けば {}）")
-    ap.add_argument("--after-task", metavar="部署の場所", help="部署を立てた後の合図: その部署の会社の形の [[task.after]] のツールを順に呼ぶ"
-                    "（部署を新しく立てるたびに裏で打つ。手で打ってもよい）")
-    ap.add_argument("--start", metavar="受け持ち", help="会社の形の起動方法（[skills.start]）の有る受け持ちを今起動する（名前か「会社/名前」。"
-                    "結果報告は起動方法の report_to に返る）")
-    ap.add_argument("--due", action="store_true", help=f"{term.NAME} に開いている会社の、周期（[skills.start] の every）の来た受け持ちを全部起動し、"
-                    "見る時の来たリマインダーを担当者に知らせる（--ask と --deliver が通るたびに裏で打つ。手で打ってもよい）")
-    ap.add_argument("--remind", metavar="何を見るか", help="部署か窓口の場所から、後で見ることをログにリマインダーとして残す（--on か --after を"
-                    "付ける。見る時が来たら --due がこの会話に知らせ、--todo にも出る）")
-    ap.add_argument("--on", metavar="日時", help="--remind と一緒に: 見る日（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）。"
-                    "条件を文でしか書けない待ちは、見直す日をここに付ける")
-    ap.add_argument("--after", metavar="タスク番号", action="append", help="--remind と一緒に: このタスクが閉じたら見る（何度でも付けられ、"
-                    "--on と合わせて先に来た方で知らせる）")
-    ap.add_argument("--remind-done", metavar="タスク番号", help="見たリマインダーを閉じる")
-    ap.add_argument("--board", action="store_true", help="ログだけから、「お知らせ」・「要対応」（回答待ちのタスク・期限の近い目標・目標にするかを決める物）・「目標」・"
-                    "「領域」・「完了」の 5 つの表示を切り替えるページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
-    ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
-    ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら止める
-
-
-def _parser_goals(ap):
-    """引数の定義: 目標（--ask と一緒にも使う --under・--single を含む）。"""
-    ap.add_argument("--goal", metavar="題", help="目標をログに立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
-                    "docs/ledger.md の「目標」）")
-    ap.add_argument("--goal-set", metavar="目標", help="目標を直す（g- 付きの id か 6 文字。書いたフィールドだけ直し、値を - にすると消す。持ち主の目標の親・"
-                    "completed・retired・owner への上げには --by-owner が要る）")
-    ap.add_argument("--goal-update", metavar="目標", help="目標の進みの一言を書く（--text に一言、--about にタスク番号）")
-    ap.add_argument("--goal-link", metavar="タスク番号", help="タスクを目標に結ぶ・結び直す（--under <目標>）か外す（--single）")
-    ap.add_argument("--goals", action="store_true", help="開いている目標の木と、結んだタスクの数と状態を出す（--all で completed・retired も）")
-    ap.add_argument("--goal-source", metavar="owner|ai", help="--goal・--goal-set と一緒に: 持ち主の目標（owner）か AI が追っている物（ai。--goal の既定）")
-    ap.add_argument("--goal-status", metavar="状態", help="--goal-set と一緒に: active・paused・retired・completed")
-    ap.add_argument("--by-owner", action="store_true", help="--goal・--goal-set・--goal-update・--goal-link と一緒に: 持ち主の言葉で書く"
-                    "（行の by が owner になる。持ち主の目標を立てる・親を変える・閉じる・上げる時に要る）")
-    ap.add_argument("--order", metavar="数", help="--goal・--goal-set と一緒に: 並び（小さいほど上。- で消す）")
-    ap.add_argument("--momentum", metavar="勢い", help="--goal-set と一緒に: on_track・at_risk・behind（- で消す）")
-    ap.add_argument("--momentum-note", metavar="文", help="--goal-set と一緒に: 勢いの一言（- で消す）")
-    ap.add_argument("--about", metavar="タスク番号", help="--goal-update と一緒に: どのタスクについての記録か")
-    ap.add_argument("--under", metavar="目標", help="--goal・--goal-set と一緒に: 親の目標（- で外す）。--ask・--goal-link と一緒に: "
-                    "タスクをその目標に結ぶ")
-    ap.add_argument("--single", action="store_true", help="--ask と一緒に: どの目標にも結ばない（ログに領域の在る会社では要らない）。--goal-link と一緒に: 結びを外す")
-    ap.add_argument("--title", dest="goal_title", metavar="題", help="--goal-set・--area-set と一緒に: 目標・領域の題を替える")
-    ap.add_argument("--done-when", metavar="1 行", help="--goal・--goal-set と一緒に: 目標の終わりの条件（何をしたら終わるか。AI の目標を立てる時に要る。"
-                    "- で消す）")
-
-
-def _parser_areas(ap):
-    """引数の定義: 領域（--ask・--goal-move と一緒にも使う --area を含む）。"""
-    ap.add_argument("--area-add", metavar="題", help="領域（終わりの無い分類。docs/ledger.md の「領域」）をログに立てる（--text・--order を付けられる）")
-    ap.add_argument("--area-set", metavar="領域", help="領域を直す（a- 付きの id か 6 文字か題。--title・--text・--order・--area-status。値を - にすると消す）")
-    ap.add_argument("--area-link", metavar="タスク番号", help="タスクを領域に結ぶ・結び直す（--area <領域>）か外す（--area -）")
-    ap.add_argument("--areas", action="store_true", help="領域の並びと、領域ごとの終わっていないタスクの数を出す（--all で archived も）")
-    ap.add_argument("--goal-move", metavar="目標", help="終わりの無い分類だった目標を領域へ移す（--area に移す先。結んだタスクも移る。"
-                    "持ち主の目標は --by-owner が要る）")
-    ap.add_argument("--area", metavar="領域", help="--ask と一緒に: タスクをその領域に結ぶ（ログに領域の在る会社のルートのタスクは要る）。"
-                    "--area-link・--goal-move と一緒に: 結ぶ・移す先の領域")
-    ap.add_argument("--area-status", metavar="状態", help="--area-set と一緒に: active・archived")
-
-
-def _parser_land(ap):
-    """引数の定義: --board の起動し直し・未解決の質問・結果報告・待ち・畳む・メインブランチへ入れる。"""
-    ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
-    ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（プラグインを更新した後など）")
-    ap.add_argument("--settle", metavar="タスク番号[#番号]", nargs="*", help="持ち主が担当者の未解決の質問を閉じた印をログに残す（結果報告かタスク番号。"
-                    "#番号でその結果報告の何番目の問いだけ。--text に訳。--board から消える。--answer で答えを届けてから閉じる）")
-    ap.add_argument("--answer", action="store_true", help="--settle と一緒に: --text を持ち主の答えとして、問いを載せた結果報告を受けた会話へ"
-                    "届けてから閉じる（問いの番号 1 つだけ。部署が次の仕事に移った・畳まれた後でも届く）")
-    ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
-                    "結果報告された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
-    ap.add_argument("--copies", action="store_true", help="--settle と一緒に: 上へ写して返した問いの写しの側だけ閉じて、元の側（下のタスクの"
-                    "結果報告）が開いたまま残った物を拾って閉じる（of の無かった頃の写しの片づけ。--dry-run で先に見る）")
-    ap.add_argument("--deliver", metavar="要約のファイル", help="部署の場所から、要約を依頼元へ返す（項目が足りなければ送らない。- は標準入力）")
-    ap.add_argument("--for", dest="for_ask", metavar="タスク番号", help="--deliver と一緒に: --ask … --forward で回して閉じたタスク（回した元か"
-                    "回した先の番号）か、--forward なしの --ask で回した子のタスク（子の番号か、その親（回した時に受けていたタスク）の番号）の、元の依頼元へ返す。--wait --park で保留にした"
-                    "タスク番号なら、そのタスクを依頼元へ返して閉じる。前に結果報告したタスク（company.delivered）の番号なら、その後に別のタスクを"
-                    "受けていても、そのタスクの続きとして前の結果報告と同じ依頼元へ返す（回した行にも当たる番号は、この部署が書いた行なら回した行で返す。"
-                    "どれも今受けているタスクは閉じない）")
-    ap.add_argument("--again", action="store_true", help="--deliver と一緒に: 今受けているタスクを結果報告した後に、同じタスクの続き（結果報告の後に"
-                    "出た、判断の要ること・直し）をもう一度返す（無ければ、結果報告済みのタスクへの --deliver は止まる）。今受けているタスクを"
-                    "まだ結果報告していなければ、どのタスクの続きか決まらないので止まる")
-    ap.add_argument("--wait", metavar="訳", help="部署の場所から、今のタスクを人の回答待ちと印す（止まる前のフックが結果報告を促さない。"
-                    "人がその会話に打つか、結果報告すると外れる）")
-    ap.add_argument("--park", action="store_true", help="--wait と一緒に: 回答待ちのタスクを保留にして今のタスクを空ける（順番待ちの次のタスクを"
-                    "受けられる。保留のタスクはログで回答待ちのまま閉じず、答えは --deliver --for <タスク番号> で返す）")
-    ap.add_argument("--handover", metavar="前の名前", help="後継の部署の場所から、そのターンの中で: 同じ会社の部署か窓口（前の名前）の宛先・"
-                    "未読の知らせ・順番待ち・保留のタスクをこの部署へ移し、前の場所の属性を消す（タスク番号と依頼元は替えない。--dry-run で移す物を出す）")
-    ap.add_argument("--rest", action="store_true", help="部署か窓口の場所から、今は会話を空にしてよい区切りと印す（このターンの終わりに、"
-                    "入力フィールドが空なら機械が窓に /clear を打つ。人がその会話に打つと外れる）")
-    ap.add_argument("--compact", nargs="?", const="", metavar="焦点", help="部署か窓口の場所から、同じ仕事の前の部分が完了したので、ここで"
-                    "compact してよい区切りと印す（このターンの終わりに、文脈が大きく入力フィールドが空なら、機械が窓に /compact <焦点> を打ち、"
-                    "完了したら続きをさせる 1 行を会話に渡す。結果報告の前でも印せる。人がその会話に打つと外れる）")
-    ap.add_argument("--done", action="store_true", help="畳む部署の場所から、結果報告してメインブランチに入れ終えたので片付けてよいと印す（このターンの"
-                    "終わりに、機械が会話を止めて部屋を --clean と同じ決まりで片付ける。人がその会話に打つと外れる）")
-    ap.add_argument("--retire", metavar="部署", help="畳む部署の会話を止めてから、部屋を --clean と同じ決まりで片付ける（--done の"
-                    "ターンの終わりに機械が打つ。段取りが残った部屋を止めると決めたときも打つ。作業場が先に消えた部署は、"
-                    "残った会話と作業場を名前か会話の id で引いて畳む）")
-    ap.add_argument("--land", metavar="部署", help="部署の成果を、会社の形の [land] の決まりでメインブランチに入れる（ゲートを待ち、緑なら fast-forward）")
-    ap.add_argument("--land-order", nargs="*", metavar="部署",
-                    help="メインブランチへ入れる列（会社の形の [land] の queue）を出す。部署の名前かブランチを並べれば、その順に先に入れる"
-                         "（判断役が決める。- だけなら指定を消して申し出た順に戻す。決め手は docs/land.md の「入れる順を決める」）")
+def _option_queue_run(ap):
+    """引数の定義: 外のツールが --land と同じ列に並ぶ口。"""
     ap.add_argument("--queue-run", action="store_true",
                     help="-- の後ろのコマンドを、メインブランチへ入れる列（会社の形の [land] の queue）の先頭を取ってから走らせ、"
                          "終わったら次に渡す（works-dispatch の外のツールが --land と同じ列に並ぶ口。ほかの引数は --queue-run の前に書く。"
                          "終了の値はコマンドの物で、列に入れなければ 125。docs/land.md の「外のツールが列に並ぶ」）")
 
 
-def _parser_reorg(ap):
-    """引数の定義: 借りるか買うかの集計・付け替え・窓口。"""
-    ap.add_argument("--rent-effect", action="store_true",
-                    help="借りるか買うかの部品（rent-or-buy）が効いたかの集計の点を出す（--since・--until の期間の会話の記録で、部品の"
-                         "無かった世界との差を keepalive・compact の得失に分けて出し、閉じた待ちの結果を部品の判断の記録に足す。定義は docs/rent-effect.md）")
-    ap.add_argument("--since", metavar="T", help="--rent-effect と一緒に: 期間の始まり（YYYY-MM-DDTHH:MM:SSZ。省けば 7 日前）")
-    ap.add_argument("--until", metavar="T", help="--rent-effect と一緒に: 期間の終わり（含まない。省けば今）")
-    ap.add_argument("--keep-removal", action="store_true",
-                    help="--land と一緒に: 部署がメインブランチを知った後にほかの部署が入れた行を、このブランチが消していても入れる（わざと消すとき）")
-    ap.add_argument("--reorg", action="store_true",
-                    help=f"今いる部署の名前・役・always かどうか・依頼元・席の会話を付け替え、{term.NAME} の表示を付け直す（--name・--role・--persistent か --ephemeral・--boss・--seat）")
-    ap.add_argument("--name", help="--reorg と一緒に: 部署の新しい名前（前の名前は覚え、--land・--ask は前の名前でも引く）")
-    ap.add_argument("--ephemeral", action="store_true",
-                    help="--reorg と一緒に: 畳む部署にする（always をやめる）")
-    ap.add_argument("--boss", help="--reorg と一緒に: 新しい依頼元（結果報告を返す会話）の名前")
-    ap.add_argument("--boss-account", help="--reorg と一緒に: 新しい依頼元のアカウントの名（省けば名前だけで引く）")
-    ap.add_argument("--seat", action="store_true",
-                    help="--reorg と一緒に: 打った会話（手で起動した物）を部署の会話の席に付ける（前の部署の会話が動いていれば止まる）")
-    ap.add_argument("--desk", metavar="名前", nargs="?", const="",
-                    help="本社で持ち主と話す今の会話を窓口として名付ける（役は --role、会社の形の desk_role、今の役、窓口 の順。"
-                         f"名前を省けば今の名前か役の名前）。{term.NAME} の表示も付け直す")
+# 引数の定義。並びは --help に並ぶ順（変えると --help の出力が変わる）。どの口がどの引数を持つかは、各々のモジュールの options* が持つ
+OPTIONS = (
+    repocmds.options_open, companycmds.options_init, repocmds.options_upkeep, repocmds.options_task,
+    companycmds.options_tree, viewcmds.options_todo, companycmds.options_sync,
+    askcmds.options_ask, movecmds.options, askcmds.options_queue, startcmds.options, viewcmds.options_board,
+    goalcmds.options_goals, goalcmds.options_areas, viewcmds.options_settle, placecmds.options, companycmds.options_retire,
+    repocmds.options_land, _option_queue_run, viewcmds.options_rent, repocmds.options_keep_removal, companycmds.options_reorg,
+    askcmds.options_assignee, apicmds.options, askcmds.options_outside)
 
-
-def _parser_api(ap):
-    """引数の定義: タスクを外から操作する API・MCP。"""
-    # タスクを外から操作する API と取る操作（設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）
-    ap.add_argument("--assignee", metavar="取り手", help="--ask と一緒に: その取り手（<トークンの名前か local>/<名前>）だけがタスクを取れる"
-                    "（--claim。省けば誰でも取れる）")
-    ap.add_argument("--claim", metavar="タスク番号", help="タスクを期限つきで取る（--claimant が要る。--ttl で期限の秒。答えに fence の番号が出る）")
-    ap.add_argument("--heartbeat", metavar="タスク番号", help="取ったタスクの期限を延ばす（--claimant と --fence が要る。--ttl で期限の秒）")
-    ap.add_argument("--release", metavar="タスク番号", help="取ったタスクを外す（--claimant と --fence が要る）")
-    ap.add_argument("--claimant", metavar="名前", help="--claim・--heartbeat・--release と一緒に: 取り手の名前（[a-z0-9._-] の 1〜64 字。"
-                    "ログには local/<名前> で残る。既定は無い）")
-    ap.add_argument("--ttl", type=int, metavar="秒", help=f"--claim・--heartbeat と一緒に: 期限の長さ（{api_core.C.TTL_MIN}〜{api_core.C.TTL_MAX}。"
-                    f"省けば --claim は {api_core.C.TTL_DEFAULT}、--heartbeat は今の期限の長さ）")
-    ap.add_argument("--fence", type=int, metavar="番号", help="--heartbeat・--release と一緒に: --claim が出した fence の番号")
-    ap.add_argument("--token", nargs="+", metavar=("new|revoke", "名前"), help="API のトークンを作る（new <名前> --scope <範囲>。値は 1 度だけ出す）"
-                    "か消す（revoke <名前>）。置き場は ~/.config/works-dispatch/tokens.toml")
-    ap.add_argument("--scope", choices=api_core.SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
-                    "対話の端末からだけ作れる）")
-    ap.add_argument("--mcp", action="store_true", help=f"MCP の stdio のサーバーとして動く（{chat.NAME}・Codex の設定から起動する。範囲は環境変数 "
-                    "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
-    # API の値を返す入口（apicmds.api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
-    ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
-    ap.add_argument("--via", choices=api_core.VIA, help=f"--ask・--note・--settle と一緒に: 外の口から来た印。{chat.NAME} の会話の外から打つ"
-                    "エージェントは cli と --from-name <名前> を付け、依頼元を外の依頼元「cli:<名前>」にする（結果報告は会話を再開させず台帳の行で返る。"
-                    "--todo <タスク番号> --json で読む。docs/api.md）")
-    ap.add_argument("--result", help=argparse.SUPPRESS)
-
-
-def _parser_open(ap):
-    """引数の定義: PR と issue を開く回。"""
-    ap.add_argument("--pr", type=int, action="append", metavar="N",
-                    help="自分の番の一覧を使わず、この番号の PR だけを開く（繰り返して複数）")
-    ap.add_argument("--issue", type=int, metavar="N",
-                    help="この issue に結んだブランチの場所を開き（無ければブランチを作って結ぶ）、/catchup N まで送って止める")
-    ap.add_argument("--no-second", action="store_true", help="2 ターン目の文を送らず、/catchup だけで止める")
-    ap.add_argument("--open-only", action="store_true",
-                    help="--pr か --issue と一緒に: 作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（会話で手で打つ）")
-    ap.add_argument("--then", action="append", metavar="コマンド",
-                    help="--pr と一緒に: その PR の会話に、このスラッシュコマンドを前のターンが終わってから 1 本ずつ順に打つ（繰り返して複数。"
-                         "会話が開いて手すきなら立て直さずにその会話に、開いていなければ開いて /catchup の後に。2 ターン目の文は送らない）")
-
-
-def _parser_setup(ap):
-    """引数の定義: 設定と会社の形の下書き・始める前の確かめ・片付け。"""
-    ap.add_argument("--init", action="store_true", help="設定の下書きを書く（--repo と --source が要る。有れば上書きしない）")
-    ap.add_argument("--source", help="--init と一緒に: そのリポジトリの代表の clone")
-    ap.add_argument("--init-company", action="store_true",
-                    help="会社の形（.claude/company.toml）の下書きを書く（--repo に代表の clone のパス。省けば今いる場所。有れば上書きしない）")
-    ap.add_argument("--local", action="store_true",
-                    help="--init-company と一緒に: リポジトリの中でなく、設定の置き場の companies/ に書く（commit しない側）")
-    ap.add_argument("--check", action="store_true", help="始める前の確かめだけを走らせ、足りない物と直し方を出す")
-    ap.add_argument("--clean", action="store_true", help="元の clone の worktree のうち消してよいものを並べる")
-    ap.add_argument("--apply", action="store_true", help="--clean と一緒に: 並べたものを本当に消す")
-
-
-def _parser_task(ap):
-    """引数の定義: 部署を立てる（--task。幾つかは --ask と一緒にも使う）。"""
-    ap.add_argument("--task", metavar="名前", help="部署を 1 つ起動する。名前は会話・ペイン・作業場の名前になる（--branch と --brief が要る）")
-    ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
-    ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませるタスクのファイル")
-    ap.add_argument("--base", help="--task と一緒に: ブランチを新しく作るときの元にする origin のブランチ（省けば既定のブランチ）")
-    ap.add_argument("--from-name", help=f"--task か --ask と一緒に: 呼んだ会話の名前（{chat.NAME} の中から走らせれば自分で探す）")
-    ap.add_argument("--from-account", help="--task か --ask と一緒に: 呼んだ会話のアカウントの名（同上）")
-    ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {deptstart.DEFAULT_ROLE}）")
-    ap.add_argument("--persistent", action="store_true",
-                    help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
+# 段の並び（routing.py の約束）。上から順に、一緒に使えない引数を止めるか、受け持つ入口を回す。幾つも打ち間違えたときに出る訳も、この順で決まる
+STAGES = (
+    movecmds.own_flags, viewcmds.rent_commands, companycmds.init, startcmds.stray_input, viewcmds.gone_md,
+    goalcmds.commands, startcmds.commands, movecmds.commands, askcmds.stray_forward, placecmds.handover_commands,
+    viewcmds.todo_commands, apicmds.commands, askcmds.marks, apicmds.mcp, viewcmds.board_commands, askcmds.commands, placecmds.commands,
+    companycmds.retire_commands, askcmds.stray_text, companycmds.reorg_commands, repocmds.stray_keep_removal, companycmds.shape_commands,
+    repocmds.commands)
 
 
 def _parser():
@@ -404,37 +179,23 @@ def _parser():
     ap.add_argument("--config")
     ap.add_argument("--repo")
     ap.add_argument("--dry-run", action="store_true", help="することの案までを決めて報告し、何も起動しない（--land では決まりと見立てだけを出し、push しない）")
-    _parser_open(ap)
-    _parser_setup(ap)
-    _parser_task(ap)
-    _parser_listing(ap)
-    _parser_tasks(ap)
-    _parser_remind(ap)
-    _parser_goals(ap)
-    _parser_areas(ap)
-    _parser_land(ap)
-    _parser_reorg(ap)
-    _parser_api(ap)
+    for options in OPTIONS:
+        options(ap)
     return ap
 
 
 def main(argv=None, ports=None):
     """引数を読み、入口を 1 つ選んで回す。段は上から順に、一緒に使えない引数を止める（終了の値 2）か、受け持つ入口を回して
-    その終了の値を返す。どの段も受け持たなければ、設定を読んでから回す入口（repocmds.repo_commands）へ進む。"""
+    その終了の値を返す（STAGES）。最後の段（repocmds.commands）は必ず受け持つ。"""
     argv, command = _split_queue_run(sys.argv[1:] if argv is None else list(argv))
     ap = _parser()
     a = ap.parse_args(argv)
     ports = ports or Ports()
-    if a.handover is not None and routing.handover_mixed(a, ap):
+    if a.handover is not None and placecmds.handover_mixed(a, ap):
         return 2
     if a.queue_run:
         return _queue_run(a, argv, command, ports)
-    for stage in (routing.model_effort_checks, routing.first_commands, routing.goal_commands, routing.remind_call_start_move, routing.handover_and_flags,
-                  routing.todo_claim_token, routing.api_and_orders, routing.own_place_commands, routing.company_commands):
-        rc = stage(a, ports)
-        if rc is not routing.NEXT:
-            return rc
-    return repocmds.repo_commands(a, ports)
+    return routing.first_taken(STAGES, a, ports)
 
 
 def _queue_run(a, argv, command, ports):
