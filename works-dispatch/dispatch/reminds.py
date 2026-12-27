@@ -34,7 +34,6 @@ if typing.TYPE_CHECKING:
     import autoask
     from collections.abc import Callable, Iterable, Mapping
     from companytypes import Company
-    from gittypes import Git
     from taskcore.viewtypes import Reminder, TaskView
     from wiring import Ports
 
@@ -161,9 +160,9 @@ def due(rems: Mapping[AskId, Reminder], tasks: Mapping[AskId, TaskView], now: fl
     return [(r, why) for r in rems.values() for why in [remind.came(r, tasks, now)] if why]
 
 
-def route(holder: str, book: deliver_target.Book) -> tuple[str, str, Company] | None:
+def route(holder: str, book: deliver_target.Book) -> tuple[str, str] | None:
     """担当者 holder（「会社/名前」）に、名簿 book（deliver_target.Book）で引いて届ける道。None なら担当者の名前の部署か窓口が立っているので、今までどおり担当者の待ち受けへ
-    ログの知らせで渡す。立っていなければ (宛先, 訳, 宛先の会社)。宛先は次の順で決める。
+    ログの知らせで渡す。立っていなければ (宛先, 訳)。宛先は次の順で決める。
     - 担当者の名前が会社の形の until-idle の受け持ち（頼まれたときに部署を立て、手が空いたら畳む受け持ち）なら、その受け持ち。--ask と同じく、
       受け持ちの名前の部署が立つ。
     - 担当者の名前が役で、その役の always の部署が別の名前で立っているなら、その部署。
@@ -179,24 +178,14 @@ def route(holder: str, book: deliver_target.Book) -> tuple[str, str, Company] | 
         now = d["attrs"].name
         if now == name or name in gitx.former_names(d["attrs"]):
             return None
-        return f"{company}/{now}", f"担当者 {holder} の名前の部署が無く、同じ役の部署 {now} が立っているので、そこに頼む", got["company"]
+        return f"{company}/{now}", f"担当者 {holder} の名前の部署が無く、同じ役の部署 {now} が立っているので、そこに頼む"
     if got.get("asked") and not got.get("per_ask"):   # until-idle の受け持ち（per-ask はタスクごとの部署なので担当者の名前で立たない）
-        return holder, f"担当者の部署が立っていないので、until-idle の受け持ち {name} に頼んで部署を立てる", got["company"]
+        return holder, f"担当者の部署が立っていないので、until-idle の受け持ち {name} に頼んで部署を立てる"
     try:
-        desk = deliver_target.find_target(book, company)
+        deliver_target.find_target(book, company)
     except deliver_target.DeliverError:
         return None
-    return company, f"担当者 {holder} の部署が立っておらず、名前で立て直せないので、会社 {company} の窓口に頼む", desk["company"]
-
-
-def asked(company: Company, ask_id: AskId, git: Git) -> bool:
-    """タスク番号 ask_id のタスクが company のログで届いたか（sent）か積まれた（queued）か。askflow.ask は、タスクが部署に届いた後に立てる道が
-    0 以外を返しても、その値を返すので、終了の値でなくログで見る。"""
-    common = git.common_dir(company["root"])
-    if not common:
-        return False
-    return any(r.get("id") == ask_id and r.get("kind") == "ask" and r.get("status") in ("sent", "queued")
-               for r in deliver.records(deliver.inbox_of(common)))
+    return company, f"担当者 {holder} の部署が立っておらず、名前で立て直せないので、会社 {company} の窓口に頼む"
 
 
 def asker(company: Company, found: roster.Survey, asks: autoask.AutoAsk) -> Reach:
@@ -213,16 +202,16 @@ def asker(company: Company, found: roster.Survey, asks: autoask.AutoAsk) -> Reac
         how = route(holder, book)
         if how is None:
             return None
-        to, why, there = how
+        to, why = how
         boss = askboss.desk_boss(holder.rpartition("/")[0], book.companies, book.here, book.current, git)
         if boss is None:
             return None
         if dry_run:
             return f"頼む: リマインダー タスク番号 {r['id']} を {to} に（{why}）", None
         ask_id = deliver.new_id(asks.ports.now())
-        rc, _ = asks.send(company["root"], to, text=line, ask_id=ask_id, forward=False, title=f"リマインダー（タスク番号 {r['id']}）", from_boss=boss)
-        if rc != 0 and not asked(there, ask_id, git):
-            return f"頼めなかった: リマインダー タスク番号 {r['id']} を {to} に（終了の値 {rc}。次の --due で頼み直す）", None
+        asked, _ = asks.send(company["root"], to, text=line, ask_id=ask_id, forward=False, title=f"リマインダー（タスク番号 {r['id']}）", from_boss=boss)
+        if asked.id is None:
+            return f"頼めなかった: リマインダー タスク番号 {r['id']} を {to} に（終了の値 {asked.code}。次の --due で頼み直す）", None
         return f"頼んだ: リマインダー タスク番号 {r['id']} を {to} に タスク番号 {ask_id}（{why}）", ask_id
     return reach
 

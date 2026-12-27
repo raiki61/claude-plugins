@@ -264,13 +264,13 @@ def hand_over(company: Company, req: Request, miss: Miss, asks: autoask.AutoAsk,
     said = io.StringIO()
     try:
         with contextlib.redirect_stdout(said):
-            rc, ns = asks.send(origin.cwd, ask, **fields)
+            asked, ns = asks.send(origin.cwd, ask, **fields)
     except BaseException:
         sys.stdout.write(said.getvalue())   # 誤りで抜けても、そこまでに書いた物を捨てない
         raise
     told = [x for x in said.getvalue().splitlines() if x.strip()]
-    if rc != 0:
-        return 1, [f"{head}が、タスクが通らなかった（終了の値 {rc}）。--ask の出力:"] + [f"  {x}" for x in told]
+    if asked.id is None:
+        return 1, [f"{head}が、タスクが通らなかった（終了の値 {asked.code}）。--ask の出力:"] + [f"  {x}" for x in told]
     return CALLED, [f"{head}: タスク番号 {miss.ask_id}" + (f"（部署 {ns.task} を立てた）" if dept else "")] + [f"  {x}" for x in told]
 
 

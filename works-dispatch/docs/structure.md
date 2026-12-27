@@ -84,9 +84,10 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
 - `prdept.py` — dispatch が開く PR・issue の部署を立てる口（`deptstart.py` の段を使う。`deptstart.py` から分けた）。
 - `rounds.py` — 入口の 1 回の値 `Round`（打った引数・設定・会社・外への口の 4 つ）。会社を 1 つ決めてから回す入口（`--task` と、PR と issue を開く回）の段が、4 つを別々の引数で引き回さずにこれを受ける。
-- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`・`deptbrief.py`。
+- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`・`deptbrief.py`・`deptorder.py`。
 - `deptbrief.py` — 立てた部署に最初に送る文と、連絡の道の決め方（`deptstart.py` から分けた）。
 - `deptfind.py` — 起動した裏の会話が会話の一覧に出るのを見て探す段（`deptstart.py` から分けた）。
+- `deptorder.py` — 部署を立てた後に、会社の作業場を仕事の流れの順へ並べ直す段（`deptstart.py` から分けた）。
 - `shapes.py` — 会社を決めて読み、herdr の表示をそろえる回（`--tree`・`--sync`・`--check`）。
 - `inits.py` — 初めの設定（`--init`・`--init-company`）。
 - `cleans.py` — 片付け（`--clean`）。

@@ -12,6 +12,7 @@ import contextlib
 import dataclasses
 import functools
 import io
+import os
 import sys
 import typing
 
@@ -22,7 +23,6 @@ import gitx
 import queues
 import rounds
 from nodes import deliver, provision, role
-from ports import term
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
@@ -30,7 +30,6 @@ if typing.TYPE_CHECKING:
     import taskclaim
     from asktypes import GoalRule, Marks, StartDept, Target
     from gittypes import Git
-    from porttypes import Place
     from companytypes import Company
     from taskcore.viewtypes import LogRow, RowParty
     from wiring import Ports
@@ -166,9 +165,11 @@ class NewDept:
             return Asked(1)
         path = deliver.put(self.inbox, f"{ask_id}-ask.md", self.body)
         rc, said = self._run_task(path)
-        got, status = self._log_new(path, rc, said)
-        self._settle_claim(status, got, claimed, book)
-        print("\n".join(self.notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
+        place, status = self._log_new(path, rc, said)
+        self._settle_claim(status, place, claimed, book)
+        print("\n".join(self.notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]
+                        + (["- タスクはこの部署が持っているので、頼み直さない。上の訳（確認の画面など）は、この部署のペインで片付ける"]
+                           if status == "sent" and rc != 0 else [])))
         return self.reached(rc, ask_id, a.task) if status == "sent" else Asked(rc or 1)
 
     def _run_task(self, path: str) -> tuple[int, io.StringIO]:
@@ -184,29 +185,26 @@ class NewDept:
             sys.stdout.write(said.getvalue())   # 立てる道が誤りで抜けても、そこまでに書いた物を捨てない
         return rc, said
 
-    def _log_new(self, path: str, rc: int, said: io.StringIO) -> tuple[Place | None, typing.Literal["sent", "failed"]]:
-        """立てた部署の場所（got）を引き、届いたか（sent か failed）を決めてタスクの行と goal_link をログに書く。(got, 届いたかの語)。"""
+    def _log_new(self, path: str, rc: int, said: io.StringIO) -> tuple[str | None, typing.Literal["sent", "failed"]]:
+        """立てた部署の作業場を引き、届いたか（sent か failed）を決めてタスクの行と goal_link をログに書く。(作業場のパス, 届いたかの語)。"""
         a, ports, ask_id = self.a, self.ports, self.ask_id
-        try:
-            got = next((p for p in ports.places(self.repo) if p.get("branch") == a.branch), None)
-        except term.Error as e:
-            got = None
-            self.notes.append(f"立てた後に部署の場所を読めない（{e}）")
-        attrs = ports.attrs(got["path"]) if got else deptattrs.NONE
-        # 届いたか（sent）は、部署にこのタスクの属性が在り、かつ会話の id（company.session）が書かれたか、立てる道が会話を起動して窓に
-        # つないだ（rc 0）かで決める。会話の id は届いたことの証の 1 つにすぎず、無くても rc 0 なら届いている（sent の番号は --forward と
-        # 未解決の質問の担当者の検査が使う）。会話の id が無いまま届いたときと届かなかったときは、立てる道の訳を detail に残す
-        status: typing.Literal["sent", "failed"] = "sent" if attrs.ask == ask_id and (attrs.session or rc == 0) else "failed"
+        # 作業場は、属性と同じく git から引く（端末の口が答えないときに、届いたタスクを failed と書かない）
+        place = next((os.path.normpath(w["path"]) for w in ports.git.listed_worktrees(self.repo.source) if w["branch"] == a.branch), None)
+        attrs = ports.attrs(place) if place else deptattrs.NONE
+        # 届いたか（sent）は、部署の属性 company.ask がこのタスクかだけで決める。立てる道が、届いたときだけ残す（deptstart の start）。終了の値
+        # rc では決めない: 起動が確認の画面で止まった部署は、rc は 1 でもタスクを持ち、人が答えれば始める。会話の id が無いまま届いたとき
+        # （確認で止まったなど）と届かなかったときは、立てる道の訳を detail に残す
+        status: typing.Literal["sent", "failed"] = "sent" if attrs.ask == ask_id else "failed"
         queues.log_ask(self.inbox, deptattrs.Attrs.of(self.boss).boss_inbox, {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
                             "detail": None if status == "sent" and attrs.session else (why_not(said.getvalue()) or f"rc={rc}"),
                             **self.links, "from": self.origin,
                             "to": {"company": self.company["name"], "name": a.task, "role": self.role, "branch": a.branch,
-                                   "path": got["path"] if got else None, "pane": None}, "file": path, "title": self.title})
+                                   "path": place, "pane": None}, "file": path, "title": self.title})
         queues.log_goal_link(self.goal, ask_id, self.name, ports)
-        return got, status
+        return place, status
 
-    def _settle_claim(self, status: typing.Literal["sent", "failed"], got: Place | None, claimed: taskclaim.Claimed, book: taskclaim.Book) -> None:
-        """タスクの取り（claimed。台帳 book で taskclaim.take が返した物）の後始末: 届けば取り（まだなら今取る）を部署の属性に書き、届かなければ放す。"""
+    def _settle_claim(self, status: typing.Literal["sent", "failed"], place: str | None, claimed: taskclaim.Claimed, book: taskclaim.Book) -> None:
+        """タスクの取り（claimed。台帳 book で taskclaim.take が返した物）の後始末: 届けば取り（まだなら今取る）を部署（作業場 place）の属性に書き、届かなければ放す。"""
         import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         ports = self.ports
         if status == "sent" and not isinstance(claimed, taskclaim.Taken):
@@ -215,9 +213,9 @@ class NewDept:
                 self.notes.append(f"注記: {claimed.why}")
         if not isinstance(claimed, taskclaim.Taken):
             return
-        if status == "sent" and got:
+        if status == "sent" and place:
             try:
-                provision.mark(got["path"], self.repo.source, {taskclaim.ATTR: claimed.stamp}, ports.git)
+                provision.mark(place, self.repo.source, {taskclaim.ATTR: claimed.stamp}, ports.git)
             except (gitx.GitError, OSError) as e:
                 self.notes.append(f"タスクの取り（claim）を部署の属性に書けなかった（{e}）。期限〔{taskclaim.TTL // 60} 分〕を延ばせない")
         else:

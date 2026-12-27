@@ -330,13 +330,15 @@ class FlowAsk(AskWorld):
         self.assertIsNone(deliver.records(self.inbox)[0]["detail"])   # 会話の id を書けた
         self.assertEqual(deliver.records(self.inbox)[0]["title"], "出荷する")   # 題はログの行のフィールドに残す（--todo は文から拾わない）
 
-    def test_ask_that_starts_a_department_is_delivered_by_its_ask_attr_and_its_talk_id_or_start(self) -> None:
-        # 新しく立てた部署に届いたか（sent）は、部署の属性にこのタスク（company.ask）が在り、かつ会話の id（company.session）が書かれたか、
-        # 立てる道が会話を起動した（rc 0）かで決まる。会話の id が無ければ、立てる道の訳を detail に残す。--forward で受けたタスクを閉じる
-        # のは、届いて終了の値が 0 のときだけ。表: (タスクの属性, 会話の id, 立てる道の rc) → (届いたか, detail に訳, 終了の値)
+    def test_ask_that_starts_a_department_is_delivered_by_its_ask_attr_alone(self) -> None:
+        # 新しく立てた部署に届いたか（sent）は、部署の属性にこのタスク（company.ask）が在るかだけで決まる（終了の値と会話の id では決めない。
+        # 起動が確認の画面で止まった部署は、会話の id が無く rc も 1 だが、タスクを持つ）。会話の id が無ければ、立てる道の訳を detail に
+        # 残す。--forward で受けたタスクを閉じるのは、届いて終了の値が 0 のときだけ。
+        # 表: (タスクの属性, 会話の id, 立てる道の rc) → (届いたか, detail に訳, 終了の値)
         said = "部署 出荷  ship/1  p1  立てる道が書いた訳"
         table = (((True, True, 0), ("sent", False, 0)), ((True, False, 0), ("sent", True, 0)),
-                 ((True, True, 1), ("sent", False, 1)), ((True, False, 1), ("failed", True, 1)),
+                 ((True, True, 1), ("sent", False, 1)), ((True, False, 1), ("sent", True, 1)),
+                 ((False, False, 1), ("failed", True, 1)),
                  ((False, True, 0), ("failed", True, 1)))
         for (has_ask, has_talk, start_rc), (status, why, code) in table:
             with self.subTest(ask=has_ask, session=has_talk, rc=start_rc):
