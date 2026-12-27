@@ -29,7 +29,8 @@ def swap(place: ModuleType, real: _lru_cache_wrapper[T]) -> Callable[[Callable[.
 @overload
 def swap(place: ModuleType, real: F) -> Callable[[F], With]: ...
 def swap(place: ModuleType, real: Callable[..., Any]) -> Callable[[Callable[..., Any]], With]:
-    """place の中の関数 real を、with の間だけ、渡した偽物に替える。real は place から引いた物を渡す。"""
+    """place の中の関数 real を、with の間だけ、渡した偽物に替える。real は place から引いた物を渡す。
+    差し替えている間に同じ関数をもう 1 度は差し替えられない（place に在るのは偽物で、本体の名前を引けない）。途中で答えを替えるなら、偽物の側で替える。"""
     name = real.__name__
     if getattr(place, name, None) is not real:
         raise ValueError(f"{place.__name__} の {name} は、渡した関数でない（{real.__module__} の物）")

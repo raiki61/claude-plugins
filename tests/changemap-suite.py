@@ -7,6 +7,7 @@ changeframe・filetree・localgit・gitremote・eawidth）の規則を固定す�
 変更の枠（今の姿に帯）、木の描画と周辺の選び方、git status --porcelain の読み方、remote URL の
 末尾（owner/name）の読み方と差し替え。
 """
+from __future__ import annotations
 
 import os
 import pathlib
@@ -15,6 +16,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
+from unittest import mock
+
+from typed_fakes import keep, swap, With
+from typed_values import given
+
+if TYPE_CHECKING:
+    from kit import extcmd
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -22,7 +32,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 部品どうしは `import localgit` の形で読み合うので、試験も lib/ を sys.path に足して同じ形で読む——差し替え
-# （localgit.git = …）が、どの部品からの呼び出しにも効く（ファイルから別のモジュールとして読むと、部品が読む物と別になる）
+# （swap(localgit, localgit.git)）が、どの部品からの呼び出しにも効く（ファイルから別のモジュールとして読むと、部品が読む物と別になる）
 sys.path.insert(0, str(ROOT / "attention" / "scripts" / "lib"))
 import changeframe  # noqa: E402
 import changemap  # noqa: E402
@@ -70,11 +80,11 @@ Binary files a/img.png and b/img.png differ
 
 
 class Diff(unittest.TestCase):
-    def test_unquote_octal_utf8(self):
+    def test_unquote_octal_utf8(self) -> None:
         self.assertEqual(gitdiff.unquote_git_path('"docs/\\346\\227\\245\\346\\234\\254.md"'), "docs/日本.md")
         self.assertEqual(gitdiff.unquote_git_path("plain/x.py"), "plain/x.py")
 
-    def test_split_handles_quoted_rename_space_deleted_binary(self):
+    def test_split_handles_quoted_rename_space_deleted_binary(self) -> None:
         files, renames = gitdiff.split_diff(DIFF)
         self.assertEqual(set(files), {"docs/日本.md", "new/name.py", "weird b/dir/f.txt", "gone.txt", "img.png"})
         self.assertEqual(gitdiff.added_lines(files["docs/日本.md"]), ["# 見出し", "本文"])
@@ -83,43 +93,43 @@ class Diff(unittest.TestCase):
         self.assertEqual(files["gone.txt"], ["@@ -1 +0,0 @@", "-bye"])
         self.assertEqual(files["img.png"], [])
 
-    def test_hunk_line_starting_with_dashes_is_not_a_header(self):
+    def test_hunk_line_starting_with_dashes_is_not_a_header(self) -> None:
         d = "diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1 +1 @@\n--- old comment\n+-- new comment\n"
         files, _ = gitdiff.split_diff(d)
         self.assertEqual(files["q.sql"], ["@@ -1 +1 @@", "--- old comment", "+-- new comment"])
 
 
 class Head(unittest.TestCase):
-    def test_py_docstring_after_coding_line_and_prefix(self):
+    def test_py_docstring_after_coding_line_and_prefix(self) -> None:
         h, cut = fileoutline.file_head("a.py", ['#!/usr/bin/env python3', '# -*- coding: utf-8 -*-', 'r"""Doc 1', 'line 2"""', 'x=1'])
         self.assertEqual(h, ['# -*- coding: utf-8 -*-', 'r"""Doc 1', 'line 2"""'])
         self.assertFalse(cut)
 
-    def test_py_one_liner_and_comment_only(self):
+    def test_py_one_liner_and_comment_only(self) -> None:
         self.assertEqual(fileoutline.file_head("b.py", ['"""one"""', 'def f(): pass']), (['"""one"""'], False))
         self.assertEqual(fileoutline.file_head("d.py", ['# only', '# here', '', 'import os']), (['# only', '# here'], False))
 
-    def test_truncation_is_reported(self):
+    def test_truncation_is_reported(self) -> None:
         h, cut = fileoutline.file_head("c.py", ['"""long'] + [f"l{i}" for i in range(12)])
         self.assertEqual(len(h), fileoutline.HEAD_LINES)
         self.assertTrue(cut)
         h, cut = fileoutline.file_head("w2.yml", ["# " + str(i) for i in range(10)])
         self.assertEqual((len(h), cut), (fileoutline.HEAD_LINES, True))
 
-    def test_yaml_comment_block_after_name(self):
+    def test_yaml_comment_block_after_name(self) -> None:
         self.assertEqual(fileoutline.file_head("w.yml", ["name: X", "# c1", "# c2", "on:"]), (["# c1", "# c2"], False))
         self.assertEqual(fileoutline.file_head("w.yml", ["on:", "  push:", "jobs:"]), ([], False))
 
 
 class Outline(unittest.TestCase):
-    def test_yaml_steps_including_uses_and_id(self):
+    def test_yaml_steps_including_uses_and_id(self) -> None:
         o = fileoutline.outline("w.yml", ["jobs:", "  build:", "    steps:", "      - uses: actions/checkout@v4",
                                  "      - name: Build", "        uses: docker/bake-action@v7",
                                  "      - id: detect", "        run: echo"])
         self.assertEqual(o, ["jobs:", "  build:", "      - uses: actions/checkout@v4", "      - name: Build",
                              "        uses: docker/bake-action@v7", "      - id: detect"])
 
-    def test_python_shell_bats_hcl_adoc(self):
+    def test_python_shell_bats_hcl_adoc(self) -> None:
         self.assertEqual(fileoutline.outline("a.py", ["async def f():", "def g():", "class C:", "    async def m(self):", "x = 1"]),
                          ["async def f():", "def g():", "class C:", "    async def m(self):"])
         self.assertEqual(fileoutline.outline("s.sh", ["my-func() {", "function other-one {", "x=1"]), ["my-func() {", "function other-one {"])
@@ -128,7 +138,7 @@ class Outline(unittest.TestCase):
         self.assertEqual(fileoutline.outline("d.adoc", ["== セクション", "本文", "=== 小セクション"]), ["== セクション", "=== 小セクション"])
         self.assertEqual(fileoutline.outline("z.unknown", ["a", "b"]), [])
 
-    def test_fence_lang_is_a_highlightjs_name_or_plaintext(self):
+    def test_fence_lang_is_a_highlightjs_name_or_plaintext(self) -> None:
         """枠の言語名は機械が決める（AI に選ばせると .md を plaintext にした）。表に無い種類は拡張子そのまま
         （知らない名前でも害は無い）。plaintext は拡張子が無い file と .txt だけ。"""
         for path, lang in [("a.py", "python"), ("docs/x.md", "markdown"), ("s.sh", "bash"), ("w.yml", "yaml"),
@@ -140,7 +150,7 @@ class Outline(unittest.TestCase):
 
 
 class Refs(unittest.TestCase):
-    def test_mentions_with_lines_and_action_dir_name(self):
+    def test_mentions_with_lines_and_action_dir_name(self) -> None:
         hunks = {
             "a.yml": ["@@", "+  run: python3 deploy/x.py go", "+# x.py is nice", "+  uses: ./.github/actions/setup-thing"],
             "deploy/x.py": ["@@", "+print(1)"],
@@ -155,7 +165,7 @@ class Refs(unittest.TestCase):
 
 
 class Tree(unittest.TestCase):
-    def test_tree_marks_notes_siblings_and_rest_counts(self):
+    def test_tree_marks_notes_siblings_and_rest_counts(self) -> None:
         entries = [
             filetree.Entry(".github/workflows/kind-deploy-check.yml", "+", "+526"),
             filetree.Entry(".github/workflows/helm-chart-check.yml", "~", "+5/-1"),
@@ -183,14 +193,14 @@ class Tree(unittest.TestCase):
         self.assertIn("actions", text)
         self.assertNotRegex(text, r"repo/  … ほか")
 
-    def test_tree_long_name_moves_note_to_next_line(self):
+    def test_tree_long_name_moves_note_to_next_line(self) -> None:
         long = "deploy/scripts/tests/release_verify_notify_with_long_suffix_name.bats"
         lines = filetree.render_tree([filetree.Entry(long, "+", "+327")], None)
         self.assertTrue(all(eawidth.width(l) <= 60 for l in lines), lines)
         self.assertEqual(lines[-1].strip(), "+327")
         self.assertTrue(lines[-2].startswith("+") and lines[-2].endswith(".bats"))
 
-    def test_tree_sibling_dirs_keep_slash_and_are_not_double_counted(self):
+    def test_tree_sibling_dirs_keep_slash_and_are_not_double_counted(self) -> None:
         entries = [filetree.Entry("a/x.py", "~", "+1")]
         lines = filetree.render_tree(entries, {".": ["a/", "b/", "c.txt"], "a": ["x.py", "y.py", "sub/"]})
         text = "\n".join(lines)
@@ -198,18 +208,18 @@ class Tree(unittest.TestCase):
         self.assertIn("sub/", text)
         self.assertNotRegex(text, r"\./  … ほか")   # a/ は木に出ているので残りに数えない
 
-    def test_tree_without_siblings(self):
+    def test_tree_without_siblings(self) -> None:
         lines = filetree.render_tree([filetree.Entry("a/b.py", "~", "+1")], None)
         self.assertEqual(lines, [" ./", "   a/", "~    b.py" + " " * (filetree.TREE_NOTE_COL - len("~    b.py")) + "+1"])
 
-    def test_rank_siblings_prefers_shared_tokens_then_extension(self):
+    def test_rank_siblings_prefers_shared_tokens_then_extension(self) -> None:
         names = ["zeta.py", "kind-tests.bats", "verify-values.py", "readme.md", "ci-kind-checks.py"]
         picked = filetree.rank_siblings(names, {"ci-kind-checks.py"}, shown=2)
         self.assertEqual(picked, ["kind-tests.bats", "verify-values.py"])
 
 
 class Porcelain(unittest.TestCase):
-    def test_entries_from_porcelain_and_numstat(self):
+    def test_entries_from_porcelain_and_numstat(self) -> None:
         # git status --porcelain -z と git diff --numstat -z の形。改名は元の path が次のフィールドに来る。
         # path に " -> " や " => " が入っても割らない
         por = (" M a/b.py\0?? new.txt\0D  gone.txt\0R  new.md\0old.md\0MM docs/日.md\0"
@@ -284,10 +294,10 @@ diff --git a/docs/d.md b/docs/d.md
 class Frame(unittest.TestCase):
     """変更の枠: 今の姿に帯を入れる。今の行は 1 文字も変えない。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.fr = changeframe.framed_diff(FRAME_DIFF)
 
-    def test_bands_wrap_changes_and_old_lines_become_aligned_comments(self):
+    def test_bands_wrap_changes_and_old_lines_become_aligned_comments(self) -> None:
         block = self.fr["src/a.py"].blocks[0]
         self.assertEqual(block[0], "def f():")                       # 今の行はそのまま
         self.assertTrue(block[2].startswith("    # ┏━━ 追加 ━━"))     # y = 2 の前に帯（字下げは区間の最浅）
@@ -300,7 +310,7 @@ class Frame(unittest.TestCase):
         self.assertTrue(block[i + 2].startswith("    # ┗━━━"))
         self.assertEqual({eawidth.width(l) for l in block if "━" in l or "┅" in l}, {78})  # 帯の幅は 78 に揃う
 
-    def test_old_line_mark_differs_from_added_comment_line(self):
+    def test_old_line_mark_differs_from_added_comment_line(self) -> None:
         """前の行の印は専用——コメント記号だけだと、今足したコメント行と同じ字面になり読み方が 2 つになる。"""
         out = changeframe.frame_hunk("a.py", [" import os", "-x = 1", "+# x = 1", "+x = 2", " z = 3"])
         self.assertEqual(out[2], "#│ x = 1")                        # 前
@@ -309,7 +319,7 @@ class Frame(unittest.TestCase):
         shallow = changeframe.old_line(("#", ""), "  foo")                   # 字下げが印より浅い行は 1 桁だけずれる
         self.assertEqual(shallow, "#│ foo")
 
-    def test_delete_only_and_other_languages(self):
+    def test_delete_only_and_other_languages(self) -> None:
         h = self.fr["src/a.py"].blocks[1]
         self.assertTrue(h[1].startswith("    # ┏━━ 変更 ━━"))
         self.assertEqual(h[2], "#│  old = 1")
@@ -333,13 +343,13 @@ class Frame(unittest.TestCase):
         self.assertEqual(eawidth.width(go[1].expandtabs(8)), 78)
         self.assertEqual(go[2], "//│ \tx := 1")
 
-    def test_new_file_has_no_bands_and_gaps_between_hunks(self):
+    def test_new_file_has_no_bands_and_gaps_between_hunks(self) -> None:
         new = self.fr["docs/new.md"]
         self.assertTrue(new.new)
         self.assertEqual(new.blocks, [["# t", "body"]])
         self.assertEqual(self.fr["src/a.py"].gaps, [42 - 12])    # 2 つ目の hunk までの行数
 
-    def test_join_caps_at_function_boundary_and_separates_hunks(self):
+    def test_join_caps_at_function_boundary_and_separates_hunks(self) -> None:
         rows = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=None)
         texts = [t for _, t in rows]
         self.assertTrue(any(t.startswith("# ┅┅┅ 30 行省略") for t in texts))  # hunk の間は点線
@@ -351,7 +361,7 @@ class Frame(unittest.TestCase):
         self.assertEqual(frames[0], "def f():")                      # 上限に収まる分は関数まるごと
         self.assertIn("残り 1 コードブロック 6 行", capped[-1][1])                  # 申告の数字は残りの枠と行数
 
-    def test_long_function_folds_unchanged_runs_and_caps_old_lines(self):
+    def test_long_function_folds_unchanged_runs_and_caps_old_lines(self) -> None:
         body = [" line%d" % i for i in range(120)] + ["-o", "+n"] + [" tail%d" % i for i in range(120)]
         out = changeframe.frame_hunk("x.py", body)
         folds = [l for l in out if "行省略" in l]
@@ -365,7 +375,7 @@ class Frame(unittest.TestCase):
         self.assertTrue(any("前の行 17 行省略" in l for l in many))
         self.assertEqual(sum(1 for l in many if l.startswith("#│ o")), 3)
 
-    def test_gap_rule_splits_far_changes(self):
+    def test_gap_rule_splits_far_changes(self) -> None:
         near = changeframe.frame_hunk("x.py", ["+a", " 1", " 2", " 3", "+b"])
         far = changeframe.frame_hunk("x.py", ["+a", " 1", " 2", " 3", " 4", "+b"])
         self.assertEqual(sum(1 for l in near if "┏" in l), 1)
@@ -377,15 +387,15 @@ class Frame(unittest.TestCase):
 class Jumps(unittest.TestCase):
     """飛び先（path:行）: 各枠の head 側の先頭行。AI が箇所の見出しと枠の上の注釈に写す。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.fr = changeframe.framed_diff(FRAME_DIFF)
 
-    def test_starts_match_new_side_of_hunk_headers(self):
+    def test_starts_match_new_side_of_hunk_headers(self) -> None:
         self.assertEqual(self.fr["src/a.py"].starts, [1, 42])          # @@ -1,9 +1,11 @@ と @@ -40,3 +42,3 @@
         self.assertEqual(self.fr["web/app.ts"].starts, [1])
         self.assertEqual(len(self.fr["src/a.py"].starts), len(self.fr["src/a.py"].blocks))
 
-    def test_jump_line_precedes_each_block_and_frame_rows_are_untouched(self):
+    def test_jump_line_precedes_each_block_and_frame_rows_are_untouched(self) -> None:
         rows = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=None)
         blocks = self.fr["src/a.py"].blocks
         framed = [t for p, t in rows if p == "| " and "┅" not in t]
@@ -399,32 +409,32 @@ class Jumps(unittest.TestCase):
         self.assertEqual(changeframe.frame_lines("src/a.py", self.fr["src/a.py"], cap=None),
                          ["    " + p + t for p, t in rows])
 
-    def test_cap_keeps_jump_before_the_first_block_only(self):
+    def test_cap_keeps_jump_before_the_first_block_only(self) -> None:
         capped = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=15)
         self.assertEqual(capped[0], ("", "ジャンプ先 src/a.py:1"))
         self.assertEqual(sum(1 for _, t in capped if t.startswith("ジャンプ先 ")), 1)  # 止めた枠の飛び先は出ない
         self.assertIn("--frame src/a.py", capped[-1][1])
 
-    def test_cap_also_applies_to_the_first_block(self):
+    def test_cap_also_applies_to_the_first_block(self) -> None:
         """先頭の枠だけ素通しすると、file 全体が 1 つの hunk になる書き換え（散文でよく起きる）が
         上限ゼロで全部出る。出さずに「残り N 枠 M 行は --frame」と申告する。"""
         capped = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=5)
         self.assertEqual(capped, [("", "（残り 2 コードブロック 21 行は --frame src/a.py で全部出る）")])
 
-    def test_new_file_jumps_to_its_first_line(self):
+    def test_new_file_jumps_to_its_first_line(self) -> None:
         """新規は全行が追加で帯が何も伝えないが、開く場所は要る——飛び先は 1 行目。"""
         new = self.fr["docs/new.md"]
         self.assertEqual(new.starts, [1])
         rows = changeframe.join_frames("docs/new.md", new, cap=None)
         self.assertEqual(rows, [("", "ジャンプ先 docs/new.md:1"), ("| ", "# t"), ("| ", "body")])
 
-    def test_head_and_outline_starts_with_the_jump(self):
+    def test_head_and_outline_starts_with_the_jump(self) -> None:
         """新規 file の材料（先頭と骨組み）にも同じ飛び先を置く——地図の「新規ファイルの先頭と骨組み」と
         /what-am-i-doing の未追跡 file は、枠でなくこちらを通る。"""
         rows = fileoutline.head_and_outline("src/n.py", ['"""new one"""', "def g():", "    return 1"])
         self.assertEqual(rows[0], ("", "ジャンプ先 src/n.py:1"))
 
-    def test_deleted_file_has_no_jump_line(self):
+    def test_deleted_file_has_no_jump_line(self) -> None:
         """file ごと削除の hunk は新側が 0 行（+0,0）。head に開く行が無いので飛び先は置かない（置くと
         `gone.py:0` が見出しに写る）。削除の帯は今までどおり出る。"""
         gone = changeframe.framed_diff("diff --git a/gone.py b/gone.py\ndeleted file mode 100644\n"
@@ -435,94 +445,90 @@ class Jumps(unittest.TestCase):
         self.assertTrue(rows[0][1].startswith("# ┏━━ 削除 ━━"))
 
 
+def git_answers(answer: Callable[[tuple[str, ...]], str | None]) -> With:
+    """with の間、git が、打たれた引数だけを見て answer の答えを返す。"""
+    def git(*args: str, cwd: extcmd.Where = None) -> str | None:
+        return answer(args)
+    return swap(localgit, localgit.git)(git)
+
+
 class FrameDiff(unittest.TestCase):
     """枠のための diff の取り方: コードは -W（関数まるごと）、散文・設定は文脈 10 行（-U10）。git は差し替える。"""
 
-    def setUp(self):
-        self.calls = []
-        self.saved = localgit.git
-        localgit.git = lambda *a, cwd=None: self.fake(a)
+    def setUp(self) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self.answer: Callable[[tuple[str, ...]], str | None] = lambda args: (
+            "M\0src/a.py\0M\0docs/b.md\0" if "--name-status" in args else "diff " + " ".join(args[-2:]) + "\n")
+        keep(self, swap(localgit, localgit.git)(self.fake))
 
-    def tearDown(self):
-        localgit.git = self.saved
-
-    def fake(self, args):
+    def fake(self, *args: str, cwd: extcmd.Where = None) -> str | None:
+        """打たれた引数を calls に残し、answer の答えを返す。答えを替える試験は answer を入れ替える"""
         self.calls.append(args)
-        if "--name-status" in args:
-            return "M\0src/a.py\0M\0docs/b.md\0"
-        return "diff " + " ".join(args[-2:]) + "\n"
+        return self.answer(args)
 
-    def diffs(self):
+    def diffs(self) -> list[tuple[str, ...]]:
         """中身の diff の呼び出しだけ（HEAD の有無を聞く rev-parse と、変更 file を聞く --name-status を除く）。"""
         return [a for a in self.calls if "diff" in a and "--name-status" not in a]
 
-    def test_code_uses_W_and_prose_uses_three_lines(self):
+    def test_code_uses_W_and_prose_uses_three_lines(self) -> None:
         out = changemap.frame_diff(cwd="/x", rev="HEAD", paths=("src/a.py", "docs/b.md"))
         wide = [a for a in self.diffs() if "-W" in a]
         narrow = [a for a in self.diffs() if "-W" not in a]
         self.assertEqual([a[-1] for a in wide], [":(top,literal)src/a.py"])    # -W はコードだけ
         self.assertEqual([a[-1] for a in narrow], [":(top,literal)docs/b.md"])  # 散文は -U10
         self.assertTrue(all("-U10" in a for a in narrow))
-        self.assertEqual(out.count("diff "), 2)                     # 2 本を繋いだ 1 本
+        self.assertEqual(given(out).count("diff "), 2)                     # 2 本を繋いだ 1 本
 
-    def test_paths_omitted_asks_git_which_files_changed(self):
+    def test_paths_omitted_asks_git_which_files_changed(self) -> None:
         changemap.frame_diff(cwd="/x", rev="a...b")
         self.assertEqual(self.calls[0][-4:], ("--name-status", "-z", "a...b", "--"))  # HEAD でなければ rev-parse しない
         self.assertEqual([a[-1] for a in self.diffs()],
                          [":(top,literal)src/a.py", ":(top,literal)docs/b.md"])
 
-    def test_rename_keeps_old_and_new_in_the_same_pathspec(self):
+    def test_rename_keeps_old_and_new_in_the_same_pathspec(self) -> None:
         """新側だけを pathspec に渡すと git が対を作れず、中身の変更が消えて全行 + の「新規」になる。"""
-        localgit.git = lambda *a, cwd=None: ("R096\0src/old.py\0src/new.py\0" if "--name-status" in a
-                                       else "diff\n")
+        self.answer = lambda args: "R096\0src/old.py\0src/new.py\0" if "--name-status" in args else "diff\n"
         pairs = localgit.changed_pairs(cwd="/x")
         self.assertEqual(pairs, [("src/new.py", ("src/old.py", "src/new.py"))])
 
-    def test_rename_across_kinds_stays_in_one_group(self):
+    def test_rename_across_kinds_stays_in_one_group(self) -> None:
         """py → md の改名で新旧が別の diff に割れると、どちらの側でも対が作れない。"""
-        self.calls = []
-        localgit.git = lambda *a, cwd=None: (self.calls.append(a) or
-                                       ("R096\0src/old.py\0docs/new.md\0" if "--name-status" in a
-                                        else "diff\n"))
+        self.answer = lambda args: "R096\0src/old.py\0docs/new.md\0" if "--name-status" in args else "diff\n"
         changemap.frame_diff(cwd="/x")
         diffs = self.diffs()
         self.assertEqual(len(diffs), 1)                             # 1 本にまとまる
         self.assertNotIn("-W", diffs[0])                            # 振り分けは新側（md）で決まる
         self.assertEqual(diffs[0][-2:], (":(top,literal)src/old.py", ":(top,literal)docs/new.md"))
 
-    def test_one_group_only_runs_one_diff(self):
+    def test_one_group_only_runs_one_diff(self) -> None:
         changemap.frame_diff(cwd="/x", paths=("docs/b.md",))
         self.assertEqual(len(self.diffs()), 1)
         self.assertNotIn("-W", self.diffs()[0])
 
-    def test_any_failure_returns_none(self):
+    def test_any_failure_returns_none(self) -> None:
         """半分の diff を返すと、落ちた側の file が「変更なし」に見える。"""
-        localgit.git = lambda *a, cwd=None: None if "-W" in a else "diff\n"
+        self.answer = lambda args: None if "-W" in args else "diff\n"
         self.assertIsNone(changemap.frame_diff(cwd="/x", paths=("src/a.py", "docs/b.md")))
-        localgit.git = lambda *a, cwd=None: None
+        self.answer = lambda args: None
         self.assertIsNone(changemap.frame_diff(cwd="/x"))
 
 
 class GitFailure(unittest.TestCase):
     """commit_tree / working_tree の戻り: git の失敗は「変更なし」の [] にしない。"""
 
-    def setUp(self):
-        self.saved = (localgit.git, localgit.repo_top)
-        localgit.repo_top = lambda cwd=None: None
+    def setUp(self) -> None:
+        keep(self, swap(localgit, localgit.repo_top)(lambda cwd=None: None))
 
-    def tearDown(self):
-        localgit.git, localgit.repo_top = self.saved
-
-    def test_git_failure_is_none_not_empty(self):
+    def test_git_failure_is_none_not_empty(self) -> None:
         """timeout などで落ちたのを ([], []) で返すと、呼び手が「変更なし」「未コミットの変更なし」と断定する。"""
-        localgit.git = lambda *a, cwd=None: None
-        self.assertEqual(changemap.commit_tree("a..b"), (None, None))
-        self.assertEqual(changemap.working_tree(), (None, None))
+        with git_answers(lambda a: None):
+            self.assertEqual(changemap.commit_tree("a..b"), (None, None))
+            self.assertEqual(changemap.working_tree(), (None, None))
 
-    def test_clean_tree_is_still_empty(self):
-        localgit.git = lambda *a, cwd=None: ""
-        self.assertEqual(changemap.working_tree(), ([], []))
-        self.assertEqual(changemap.commit_tree("a..b"), ([], []))
+    def test_clean_tree_is_still_empty(self) -> None:
+        with git_answers(lambda a: ""):
+            self.assertEqual(changemap.working_tree(), ([], []))
+            self.assertEqual(changemap.commit_tree("a..b"), ([], []))
 
 
 @unittest.skipUnless(shutil.which("git"), "git が無い")
@@ -530,28 +536,26 @@ class RealGitConfig(unittest.TestCase):
     """読み手の git 設定（diff.mnemonicPrefix・diff.relative）と下の階層からの呼び出しで、実物の git の出力が
     読めること。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.top = os.path.realpath(self.tmp.name)
         self.sub = os.path.join(self.top, "sub")
         os.makedirs(self.sub)
-        self.saved_env = dict(os.environ)
-        os.environ.update({"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "diff.mnemonicPrefix",
+        keep(self, mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "diff.mnemonicPrefix",
                            "GIT_CONFIG_VALUE_0": "true", "GIT_CONFIG_KEY_1": "diff.relative",
                            "GIT_CONFIG_VALUE_1": "true", "GIT_CONFIG_GLOBAL": os.devnull,
-                           "GIT_CONFIG_NOSYSTEM": "1"})
+                           "GIT_CONFIG_NOSYSTEM": "1"}))
         self.addCleanup(self.tmp.cleanup)
-        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self.saved_env)))
 
-    def git(self, *args, cwd=None):
+    def git(self, *args: str, cwd: str | None = None) -> None:
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd or self.top, check=True,
                        capture_output=True, stdin=subprocess.DEVNULL)
 
-    def write(self, rel, data):
+    def write(self, rel: str, data: bytes) -> None:
         with open(os.path.join(self.top, rel), "wb") as f:
             f.write(data)
 
-    def test_frames_survive_prefix_and_relative_config_from_a_subdir(self):
+    def test_frames_survive_prefix_and_relative_config_from_a_subdir(self) -> None:
         self.write("sub/in.py", b"def f():\n    return 1\n")
         self.write("out.py", b"def g():\n    return 1\n")
         self.write("blob.bin", b"\0\1\2")
@@ -562,7 +566,7 @@ class RealGitConfig(unittest.TestCase):
         self.write("out.py", b"def g():\n    return 2\n")
         self.write("blob.bin", b"\0\1\3")
         self.write("new.txt", b"hello\n")
-        paths, _ = changemap.working_tree(self.sub)
+        paths = given(changemap.working_tree(self.sub)[0])
         self.assertCountEqual(paths, ["sub/in.py", "out.py", "blob.bin", "new.txt"])  # cwd の外も落ちない
         text = "\n".join(changemap.frames_section(self.sub, paths))
         self.assertNotIn("out.py （中身が diff にない", text)
@@ -571,11 +575,11 @@ class RealGitConfig(unittest.TestCase):
         self.assertIn("blob.bin （中身が diff にない", text)   # バイナリは追跡 file として断る（tracked_set が当たる）
         self.assertIn("=== new.txt （未追跡の新規", text)       # 下の階層から呼んでもルートに繋いで読める
 
-    def commit_all(self):
+    def commit_all(self) -> None:
         self.git("add", ".")
         self.git("commit", "-qm", "init")
 
-    def test_frame_of_a_renamed_file_is_the_edit_not_a_new_file(self):
+    def test_frame_of_a_renamed_file_is_the_edit_not_a_new_file(self) -> None:
         """--frame 新しい名前（paths に新側だけ）でも旧側を足す。新側だけを pathspec にすると git が対を作れず、
         全行 + の「新規」になる（what-am-i-doing.py --frame b.py が「（新規）」と出した。実測）。"""
         self.git("init", "-q")
@@ -583,12 +587,11 @@ class RealGitConfig(unittest.TestCase):
         self.commit_all()
         self.git("mv", "a.py", "b.py")
         self.write("b.py", b"def f():\n    return 1\n\n\ndef g():\n    return 3\n")
-        info = changeframe.framed_diff(changemap.frame_diff(cwd=self.sub, paths=("b.py",))).get("b.py")
-        self.assertIsNotNone(info)
+        info = changeframe.framed_diff(given(changemap.frame_diff(cwd=self.sub, paths=("b.py",))))["b.py"]
         self.assertFalse(info.new)
         self.assertIn("    return 3", "\n".join(info.blocks[0]))
 
-    def test_reader_git_config_cannot_change_the_diff(self):
+    def test_reader_git_config_cannot_change_the_diff(self) -> None:
         """color.ui=always は ANSI を、diff.external は unified でない何かを、textconv は書き換えた行を、
         diff.noprefix は a/・b/ の無い見出しを返す。どれも split_diff を外して「中身が diff に無い」の嘘になる
         （実測）。実物の git に読み手の設定を入れ、コード（-W）と散文（-U10）の両方の枠が読めるかで見る。"""
@@ -611,14 +614,14 @@ class RealGitConfig(unittest.TestCase):
             self.assertNotIn("\x1b[", text)
             self.assertNotIn("EXTERNAL", text)
 
-    def test_repo_without_commits_frames_new_files(self):
+    def test_repo_without_commits_frames_new_files(self) -> None:
         """git init の直後（HEAD が無い）は空の木と比べる。HEAD のまま渡すと git diff が失敗し、木は出るのに
         中身が「出せない」、--frame は「git diff が失敗した」で止まった（実測）。"""
         self.git("init", "-q")
         self.write("new.py", b"print(1)\n")
         self.write("sub/x.md", b"# x\n")
         self.git("add", "sub/x.md")
-        paths, tree = changemap.working_tree(self.top)
+        paths, tree = map(given, changemap.working_tree(self.top))
         self.assertCountEqual(paths, ["new.py", "sub/x.md"])
         self.assertRegex("\n".join(tree), r"x\.md\s+\+1")              # numstat も空の木と比べて取れる
         text = "\n".join(changemap.frames_section(self.top, paths))
@@ -628,7 +631,7 @@ class RealGitConfig(unittest.TestCase):
         info = changeframe.framed_diff(changemap.frame_diff(cwd=self.top, paths=("sub/x.md",)) or "").get("sub/x.md")
         self.assertTrue(info and info.new)
 
-    def _renamed_and_copied(self, value):
+    def _renamed_and_copied(self, value: str | None) -> tuple[str, str, str]:
         """1 つの元を複写と改名に割った file（a.py → b.py と c.py）と、元も変わった複写（sub/big.txt → sub/big2.txt）を持つ
         リポジトリの (add しただけのときの木, commit した後の木, コードブロック)。value は改名の探し方の設定（None なら設定しない）。"""
         body = "".join(f"v{i}=1\n" for i in range(1, 61)).encode()
@@ -636,24 +639,25 @@ class RealGitConfig(unittest.TestCase):
         top = os.path.join(self.top, f"r-{value}", "repo")    # 木の頭はディレクトリ名なので揃える
         os.makedirs(os.path.join(top, "sub"))
 
-        def add(files):
+        def add(files: Mapping[str, bytes]) -> None:
             for rel, data in files.items():
                 pathlib.Path(top, rel).write_bytes(data)
             self.git("add", "-A", cwd=top)
         self.git("init", "-q", cwd=top)
-        for key in ("diff.renames", "status.renames") if value else ():
-            self.git("config", key, value, cwd=top)
+        if value:
+            for key in ("diff.renames", "status.renames"):
+                self.git("config", key, value, cwd=top)
         add({"a.py": body, "sub/big.txt": big})
         self.git("commit", "-qm", "1", cwd=top)
         self.git("mv", "a.py", "c.py", cwd=top)
         add({"b.py": body + b"x=1\n", "c.py": body + b"y=2\nz=3\n", "sub/big2.txt": big, "sub/big.txt": big + b"51\n"})
-        staged = "\n".join(changemap.working_tree(top)[1])
+        staged = "\n".join(given(changemap.working_tree(top)[1]))
         self.git("commit", "-qm", "2", cwd=top)
-        rev = localgit.commit_range(localgit.commit_oid("HEAD", top), top)
+        rev = localgit.commit_range(given(localgit.commit_oid("HEAD", top)), top)
         frames = changemap.frames_section(top, ["b.py", "c.py", "sub/big2.txt"], rev=rev, new_from_file=False)
-        return staged, "\n".join(changemap.commit_tree(rev, top)[1]), "\n".join(frames)
+        return staged, "\n".join(given(changemap.commit_tree(rev, top)[1])), "\n".join(frames)
 
-    def _assert_renamed_and_copied(self, staged, committed, frames):
+    def _assert_renamed_and_copied(self, staged: str, committed: str, frames: str) -> None:
         """_renamed_and_copied の木の印と行数・コードブロックの中身が、改名 1 つ・複写 2 つの読みになっている。"""
         for tree in (staged, committed):
             self.assertRegex(tree, r"(?m)^~\s+b\.py\s+\+1  旧: a\.py$")
@@ -668,7 +672,7 @@ class RealGitConfig(unittest.TestCase):
         self.assertIn("50", big2_frame)
         self.assertNotIn("中身が diff にない", frames)
 
-    def test_reader_rename_setting_cannot_change_the_tree_or_the_frames(self):
+    def test_reader_rename_setting_cannot_change_the_tree_or_the_frames(self) -> None:
         """改名の探し方（diff.renames・status.renames）を読み手がどう設定しても、木・行数・コードブロックは設定の無いときと同じ。
         ローカルの add 済み（working_tree）と commit（commit_tree）の両方で見る。木の印と行数は、コードブロックの対と同じ組で数える。"""
         seen = {}
@@ -682,7 +686,7 @@ class RealGitConfig(unittest.TestCase):
 class Prose(unittest.TestCase):
     """散文・設定も枠で出す（file の種類で地図の中身を出し分けない）。文脈 3 行の diff から枠と飛び先。"""
 
-    def test_markdown_gets_frames_and_a_jump(self):
+    def test_markdown_gets_frames_and_a_jump(self) -> None:
         info = changeframe.framed_diff(
             "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n"
             "@@ -10,3 +10,4 @@\n # 見出し\n+足した行\n 本文\n 末尾\n")["README.md"]
@@ -691,11 +695,11 @@ class Prose(unittest.TestCase):
         self.assertIn("<!-- ┏━━ 追加 ", rows[2][1])          # 帯は md のコメント記法で入る
         self.assertIn(("| ", "足した行"), rows)
 
-    def test_is_prose_is_only_about_how_the_diff_is_taken(self):
+    def test_is_prose_is_only_about_how_the_diff_is_taken(self) -> None:
         self.assertTrue(filelang.is_prose("docs/a.md") and filelang.is_prose("x.json"))
         self.assertFalse(filelang.is_prose("src/a.py") or filelang.is_prose("run.sh"))
 
-    def test_config_files_take_the_three_line_context(self):
+    def test_config_files_take_the_three_line_context(self) -> None:
         """yaml/toml は -W だと top-level key まで文脈が広がり、枠が 60 行・飛び先が 28 行ずれる（実測）。"""
         for path in ("ci.yml", "a.yaml", "pyproject.toml", "setup.cfg", "tox.ini"):
             self.assertTrue(filelang.is_prose(path), path)
@@ -707,7 +711,7 @@ class Literals(unittest.TestCase):
     SQL = (["    async def save(self):", '        query = """', "        INSERT INTO t ("]
            + [f"            c{i}," for i in range(12)] + ["        ) VALUES (%s)", '        """', "        row = 1"])
 
-    def test_fold_assigned_literal_keeps_head_and_tail(self):
+    def test_fold_assigned_literal_keeps_head_and_tail(self) -> None:
         self.assertEqual(changeframe.literal_ranges(self.SQL, "a.py"), [(1, 16)])
         rows = changeframe.fold_literals(self.SQL, "a.py")
         texts = [t for _, t in rows]
@@ -719,7 +723,7 @@ class Literals(unittest.TestCase):
         self.assertEqual(eawidth.width(fold), 78)                          # 点線は帯と同じ幅
         self.assertEqual([k for k, _ in rows if k is not None], [0, 1, 2, 3, 4, 15, 16, 17])
 
-    def test_docstring_short_and_unknown_ext_not_folded(self):
+    def test_docstring_short_and_unknown_ext_not_folded(self) -> None:
         doc = ["def f():", '    """長い docstring'] + ["    説明"] * 12 + ['    """', "    return 1"]
         self.assertEqual(changeframe.literal_ranges(doc, "a.py"), [])
         self.assertEqual(changeframe.fold_literals(doc, "a.py"), list(enumerate(doc)))
@@ -728,11 +732,11 @@ class Literals(unittest.TestCase):
         js = ["const q = `"] + ["  x"] * 10 + ["`;"]
         self.assertEqual(changeframe.literal_ranges(js, "a.ts"), [(0, 11)])
 
-    def test_closing_line_is_not_a_new_opening(self):
+    def test_closing_line_is_not_a_new_opening(self) -> None:
         texts = ['    """doc', "    x", '    """', '    q = """'] + ["    l"] * 10 + ['    """']
         self.assertEqual(changeframe.literal_ranges(texts, "a.py"), [(3, 14)])
 
-    def test_frame_hunk_folds_unchanged_literal_only(self):
+    def test_frame_hunk_folds_unchanged_literal_only(self) -> None:
         ctx = [" " + t for t in self.SQL]
         out = changeframe.frame_hunk("a.py", ctx[:-1] + ["-        row = 1", "+        row = 2"])
         self.assertTrue(any("文字列の中 10 行省略" in l for l in out))
@@ -743,7 +747,7 @@ class Literals(unittest.TestCase):
         self.assertFalse(any("文字列の中" in l for l in out2))        # 変更を含むリテラルは畳まない
         self.assertIn("            c2_renamed,", out2)
 
-    def test_common_indent_and_dedent(self):
+    def test_common_indent_and_dedent(self) -> None:
         texts = ["        a", "", "            b", "        c"]
         self.assertEqual(changeframe.common_indent(texts), "        ")
         self.assertEqual(changeframe.dedent(texts, "        "), ["a", "", "    b", "c"])
@@ -760,7 +764,7 @@ class Remote(unittest.TestCase):
 
     WIN = r"C:\Users\RUNNER~1\AppData\Local\Temp\tmp1\o\r.git"
 
-    def test_origin_is_reads_both_separators(self):
+    def test_origin_is_reads_both_separators(self) -> None:
         for url in ("https://github.com/o/r.git", "git@github.com:o/r.git",
                     "https://github.com/o/r/", "ssh://git@github.com/o/r", self.WIN):
             self.assertTrue(gitremote.origin_is(url, "O", "R"), url)   # 大小は無視する
@@ -768,7 +772,7 @@ class Remote(unittest.TestCase):
         self.assertFalse(gitremote.origin_is("https://github.com/org/platform-docs", "org", "platform"))
         self.assertFalse(gitremote.origin_is(self.WIN, "tmp1", "o"))
 
-    def test_swap_repo_keeps_the_separator_it_found(self):
+    def test_swap_repo_keeps_the_separator_it_found(self) -> None:
         # scheme・host・.git はそのまま。`\` の path に `/` を混ぜない（混ぜると、書いた追跡先が
         # gh pr checkout の値と 1 字違いになる）
         self.assertEqual(gitremote.swap_repo("https://github.com/o/r.git", "other/r"),
