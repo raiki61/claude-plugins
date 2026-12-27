@@ -421,7 +421,9 @@ def rejoined(cmds, watched=_sends):
         # 自分でも gh を走らせうるコマンド(gh・find の -exec・xargs)は引数を残し、ほかは初めの区切りの前までにする
         keeps = any(_base(w) in FIND_NAMES for w in c.args[command_start(c.args, skipped=[]):][:1]) or bool(gh_calls(c.args))
         out.append(c if keeps else Simple(c.args[:cuts[0]], c.redirects, c.ops, c.depth))
-        out += [Simple(part.args, part.redirects, [(op, dep + c.depth) for op, dep in part.ops], part.depth + c.depth) for part in parts]
+        for part in parts:   # 相手の無い ) で、囲む本物のサブシェルを閉じたと読まないよう、深さは 0 で止める
+            ops = [(op, max(dep, 0) + c.depth) for op, dep in part.ops]
+            out.append(Simple(part.args, [], ops, max(part.depth, 0) + c.depth))
     return out
 
 

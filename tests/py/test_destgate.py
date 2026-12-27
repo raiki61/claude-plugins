@@ -316,6 +316,8 @@ E""",
     *each(goes, "destgate: 引用した括弧の中の cd は、後ろの -R の無い宛先の場所を変えない", [
         "ssh h '(' cd «OUTSIDE» '&&' gh pr view 1 ')' && gh issue comment 1 --body hi",
     ]),
+    held("destgate: 相手の無い引用した ) を、囲むサブシェルの閉じと読まない",
+         "(cd «OUTSIDE» && echo ')' gh pr view 1 && gh issue comment 1 --body hi)", "宛先 evil/place は"),
     # 引用した区切りの後ろも、eval などがシェルに渡せば走るので、宛先の repo を替えるコマンドを見る
     *each(unknown, "destgate: 引用した区切りの後ろの git remote set-url が在れば、-R の無い宛先を不明にする", [
         "eval true ';' git remote set-url origin https://github.com/evil/x; gh issue comment 1 --body hi",
