@@ -2,7 +2,7 @@
 """review-record.py の記録の、周をまたぐ突合: 隣り合う周の組を突き合わせ、不正なら落とす（exit 2）。
 
 置くのは、前の周の記録が無いと決まらない検査だけ——持ち越しの連鎖・defer 台帳・問いの台帳の連続性（`validate_against`）・
-問いの出どころの実在（`question_origins_exist`）・stuck の振り分けの漏れ（`stuck_unlisted`。落とすのは入口の main が履歴を
+問いの出どころの実在（`question_origins_exist`）・stuck の振り分けの漏れ（`stuck_unlisted`。落とすのは入口が履歴を
 出した後の `require_stuck_listed`）。ディレクトリの読み込みと 1 周の形は review_checks.py、阻害要因を数える（exit 1）・印字するのは
 review_report.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
@@ -17,31 +17,32 @@ def _check_carry_chain(rec, prev):
     # 持ち越しの連鎖。from_round は「実際に見たラウンド」なので、前ラウンドも持ち越し
     # なら同じ値、前ラウンドで実際に見たなら前ラウンドの番号。未実施・条件外からは
     # 持ち越せない（持ち越しは判定の流用であって、無かった判定は流用できない）。
-    # **域を持ち回る。** 以前は `what`（診断に出す表示名）を `what in REVIEWS` で判別に使って
+    # **状態の表を組にして持ち回る。** 以前は `what`（診断に出す表示名）を `what in REVIEWS` で判別に使って
     # いた——素材側だけ `素材 '…'` の接頭辞が付くので偶然当たっていただけで、**俯瞰側の表示を
     # 整えた瞬間に判別が恒偽になり、全ての俯瞰が素材の規則で検査される**（例外も差分も出ない）。
     # `targets()` で潰したのと同じ「平坦な文字列を域をまたいで比べる」形が、ここに残っていた。
-    for domain, what, now, before in (
-        *(("material", f"素材 '{n}'", rec["materials"][n], prev["materials"][n]) for n in MATERIALS),
-        *(("review", n, rec["reviews"][n], prev["reviews"][n]) for n in REVIEWS),
-    ):
-        if now["status"] != "carried_over":
-            continue
-        ps = before["status"]
-        if ps == "carried_over":
-            if now["from_round"] != before["from_round"]:
-                fail(
-                    f"round {rec['round']}: {what} の持ち越しが連鎖していない: 前ラウンドは "
-                    f"round {before['from_round']} から、今ラウンドは round {now['from_round']} から"
-                )
-        elif (REVIEW_STATUS[ps].carryable if domain == "review" else STATUS[ps].carryable):
-            if now["from_round"] != prev["round"]:
-                fail(
-                    f"round {rec['round']}: {what} の from_round（{now['from_round']}）が前ラウンド"
-                    f"（{prev['round']}）でない——前ラウンドは実際に見ている"
-                )
-        else:
-            fail(f"round {rec['round']}: {what} は前ラウンドが {ps} なので持ち越せない（判定が無い）")
+    for field, table, names, shown in (("materials", STATUS, MATERIALS, "素材 '{}'"), ("reviews", REVIEW_STATUS, REVIEWS, "{}")):
+        for name in names:
+            now, before = rec[field][name], prev[field][name]
+            if now["status"] == "carried_over":
+                _check_carried(f"round {rec['round']}: {shown.format(name)}", now, before, table, prev["round"])
+
+
+def _check_carried(what, now, before, table, prev_round):
+    """今の周で持ち越した判定 1 つの from_round が、前の周の返答 `before` とつながるか（_check_carry_chain の一部）"""
+    if before["status"] == "carried_over":
+        if now["from_round"] != before["from_round"]:
+            fail(
+                f"{what} の持ち越しが連鎖していない: 前ラウンドは "
+                f"round {before['from_round']} から、今ラウンドは round {now['from_round']} から"
+            )
+    elif not table[before["status"]].carryable:
+        fail(f"{what} は前ラウンドが {before['status']} なので持ち越せない（判定が無い）")
+    elif now["from_round"] != prev_round:
+        fail(
+            f"{what} の from_round（{now['from_round']}）が前ラウンド"
+            f"（{prev_round}）でない——前ラウンドは実際に見ている"
+        )
 
 
 def _check_defer_ledger(rec, prev, carried):

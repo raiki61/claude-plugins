@@ -47,7 +47,7 @@ cli_base.py                      → （なし）
 - `cli_base.py`（下回り。ライブラリの元）: 手順書が起動する Python の台本が共有する、記録もレビューも知らない部品。公開の名前は `__all__` に在る——出力を UTF-8 にする `utf8_output`・git の標準出力を読む `git_text`・JSON を読む `read_json`・一覧を上限つきで出す `print_list`・処理中の例外の traceback を一時ファイルに残す `save_traceback`・使えない入力を表す例外 `InputError`。終了の値は決めない（台本ごとに違うので、起動の口が `InputError` を受けて決める）。ほかを import しない
 - `record_common.py`（下回り。ライブラリの元）: 3 本の検証器（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。公開の名前は `__all__` に在る——終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る `run` と `fail`・記録を読む `load`・属性の書き忘れを import の時に落とす表の組み立て `table_rows`・フィールドが無いときと中身が誤りのときを別の診断にする `require_*`。import するのは `cli_base.py` だけ
 - `record_publish.py`（下回り）: `doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）の記録が同じ形で持つ項目の検査と、入口の本体 `publish_main`。`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末
-- `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`main` は呼ぶ順だけ）
+- `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`review` は呼ぶ順だけで、終了コードと止める訳のキーを返す）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
   - `review_checks.py`: 記録の不正（2）に倒す検査のうち、1 周の記録だけで決まる物。ディレクトリの読み込み・1 周の形（素材・R1〜R4・units・問いの台帳）
   - `review_across.py`: 記録の不正（2）に倒す検査のうち、前の周の記録が要る物。周をまたぐ突合（持ち越しの連鎖・defer 台帳・問いの台帳の連続性・出どころの実在）・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ

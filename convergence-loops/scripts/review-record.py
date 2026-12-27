@@ -81,6 +81,8 @@ exit 1 なので、**例外を素通しした時点でこの契約は破れる�
 あちらの検証をハーネスが持っているため。
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -104,58 +106,63 @@ from review_report import (  # noqa: E402
     blockers, over_limit, past_block_keys, print_blockers, print_context, print_gone_keys, print_open_questions, round_accounting,
 )
 
-_stop = None   # main が決めた止める訳のキー（--json の stop に出す）
-
-
-def main():
-    if len(sys.argv) != 2:
-        print(__doc__, file=sys.stderr)
-        fail(f"引数は記録のディレクトリ 1 個（受け取った数: {len(sys.argv) - 1}）")
-    if not os.path.isdir(sys.argv[1]):
-        fail(f"{sys.argv[1]}: ディレクトリでない（記録は round-<N>.json をまとめた"
-             "ディレクトリごと渡せ。ファイル 1〜2 個を渡す入口は消した——"
-             "隣り合う 1 ラウンドしか見ないので、1 ラウンド書かずに飛ばすだけで"
-             "defer 台帳と過去の [block] の縛りが外れた）")
-
-    rounds = load_dir(sys.argv[1])
+def review(args):
+    """記録のディレクトリを検べて人向けの文を出し、(終了コード, 止める訳のキー) を返す。記録の不正（2）は fail がその場で終わらせる"""
+    where = _record_dir(args)
+    rounds = load_dir(where)
     rec = rounds[-1]
     prev = rounds[-2] if len(rounds) > 1 else None
     ledger = check_across_rounds(rounds)
-    print_context(rounds, sys.argv[1])
+    print_context(rounds, where)
     require_stuck_listed(rounds)
     prev_blocks = past_block_keys(rounds)
     found = blockers(rec, prev, ledger, prev_blocks)
     print_gone_keys(rec, prev, ledger, prev_blocks)
     accounting = round_accounting(prev)
-    global _stop
-    _stop = print_blockers(found, accounting, rec, sys.argv[1])
+    stop = print_blockers(found, accounting, rec, where)
     print_open_questions(rec)
     if found or accounting:
-        sys.exit(1)
+        return 1, stop
     print(
         "機械で見つけられる阻害要因は、今ラウンドにも前ラウンドにも無い（連続 2 ラウンド）。"
         "**これは収束の宣言ではない**——記録に載らない懸念の有無と、持ち越しが古すぎないかは人が見ろ。"
         + over_limit(rec)
     )
+    return 0, None
 
 
-def _run_json():
-    """--json の口。人向けの文は捕まえて text に入れ、止める訳はキーで stop に入れる。exit 2（記録が不正）でも、それまでに
-    出した文を落とさない（落とす前に診断を出し切る main の約束を、JSON の口でも保つ）"""
-    import contextlib
-    import io
-    buf, code = io.StringIO(), 0
+def _record_dir(args):
+    """引数から記録のディレクトリを取る"""
+    if len(args) != 1:
+        print(__doc__, file=sys.stderr)
+        fail(f"引数は記録のディレクトリ 1 個（受け取った数: {len(args)}）")
+    if not os.path.isdir(args[0]):
+        fail(f"{args[0]}: ディレクトリでない（記録は round-<N>.json をまとめた"
+             "ディレクトリごと渡せ。ファイル 1〜2 個を渡す入口は消した——"
+             "隣り合う 1 ラウンドしか見ないので、1 ラウンド書かずに飛ばすだけで"
+             "defer 台帳と過去の [block] の縛りが外れた）")
+    return args[0]
+
+
+def review_as_json(args):
+    """--json の口。人向けの文は捕まえて text に入れ、止める訳はキーで stop に入れて、終了コードを返す。exit 2（記録が不正）でも、
+    それまでに出した文を落とさない（落とす前に診断を出し切る review の約束を、JSON の口でも保つ）"""
+    buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            run(main)   # **終了コードの契約を担保する例外境界**は record_common.run
-    except SystemExit as e:
-        code = e.code if isinstance(e.code, int) else (0 if e.code is None else 2)
-    print(json.dumps({"exit": code, "stop": _stop if code == 1 else None, "text": buf.getvalue()}, ensure_ascii=False))
-    sys.exit(code)
+            code, stop = run(review, args)
+    except SystemExit as e:   # fail が 2 で終わらせた
+        code, stop = e.code, None
+    print(json.dumps({"exit": code, "stop": stop, "text": buf.getvalue()}, ensure_ascii=False))
+    return code
+
+
+def main(argv):
+    if argv[:1] == ["--json"]:
+        return review_as_json(argv[1:])
+    code, _ = run(review, argv)   # **終了コードの契約を担保する例外境界**は record_common.run
+    return code
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--json"]:
-        del sys.argv[1]
-        _run_json()
-    run(main)
+    sys.exit(main(sys.argv[1:]))

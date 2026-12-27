@@ -8,7 +8,7 @@ review_report.py。値の表と述語は review_rules.py が正本で、ここ�
 import os
 import re
 
-from record_common import fail, is_int, load, require_dict, require_key, require_list
+from record_common import fail, is_int, load, require_choice, require_dict, require_list, require_objects
 from review_rules import (
     ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, ORIGIN_NOTE, QUESTION_FIELDS,
     QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, UNIT_FIELDS,
@@ -83,9 +83,7 @@ def _check_worktree(rec, path):
     """P1 の前後の作業ツリーの突合: object で、status が表 WORKTREE_CHECK に在り、その状態で要るフィールドが在る（validate の一部）"""
     where = f"{path}: worktree_check"
     wc = require_dict(rec["worktree_check"], f"{path}: 'worktree_check'")
-    status = require_key(wc, "status", where)
-    if status not in WORKTREE_CHECK:
-        fail(f"{where} の status が不正: {status!r}（{'/'.join(WORKTREE_CHECK)}）")
+    status = require_choice(wc, "status", WORKTREE_CHECK, where, "/".join(WORKTREE_CHECK))
     require_fields(wc, WORKTREE_CHECK[status].fields, where, "何を戻したか・なぜ取らなかったかを書け", f"status={status}")
 
 
@@ -96,9 +94,7 @@ def _check_materials(rec, path):
             fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
         where = f"{path}: 素材 '{name}'"
         m = require_dict(rec["materials"][name], f"{where} の返答")
-        status = require_key(m, "status", where)
-        if status not in STATUS:
-            fail(f"{where} の status が不正: {status!r}（{'/'.join(STATUS)}）")
+        status = require_choice(m, "status", STATUS, where, "/".join(STATUS))
         require_fields(m, STATUS[status].fields, where, "何を見たかを書け", f"status={status}")
         if status == "carried_over":
             validate_carry(m, rec, path, f"素材 '{name}'")
@@ -107,70 +103,64 @@ def _check_materials(rec, path):
 def _check_reviews(rec, path):
     """R1〜R4: 全部に判定があり、その R に許す値で、状態ごとに要るフィールドと持ち越しの周（validate の一部）"""
     for name in REVIEWS:
+        where = f"{path}: {name}"
         if name not in rec["reviews"]:
-            fail(f"{path}: {name} の verdict が無い（R1〜R4 は全て明示返答が要る）")
-        r = require_dict(rec["reviews"][name], f"{path}: {name} の verdict")
-        status = require_key(r, "status", f"{path}: {name}")
-        if status not in REVIEW_STATUS:
-            fail(
-                f"{path}: {name} の status が不正: {status!r}（{'/'.join(REVIEW_STATUS)}）"
-            )
-        allowed = REVIEW_STATUS[status].only_for
-        if name not in allowed:
-            fail(
-                f"{path}: {name} は {status} にできない（許されるのは {'/'.join(allowed)}）"
-            )
-        require_fields(r, REVIEW_STATUS[status].fields, f"{path}: {name}",
-                       "何を見たかを書け", f"status={status}")
+            fail(f"{where} の verdict が無い（R1〜R4 は全て明示返答が要る）")
+        r = require_dict(rec["reviews"][name], f"{where} の verdict")
+        status = require_choice(r, "status", REVIEW_STATUS, where, "/".join(REVIEW_STATUS))
+        rule = REVIEW_STATUS[status]
+        if name not in rule.only_for:
+            fail(f"{where} は {status} にできない（許されるのは {'/'.join(rule.only_for)}）")
+        require_fields(r, rule.fields, where, "何を見たかを書け", f"status={status}")
         if status == "carried_over":
             validate_carry(r, rec, path, name)
 
 
 def _check_units(rec, path):
     """units: key の重複・知らないフィールド・label と suggest の処置（validate の一部）。
-    key → units の添字を返す（問いの台帳の検査が、出どころのユニットを引くのに使う）"""
-    seen_keys = {}
-    for i, u in enumerate(rec["units"]):
-        where = f"{path}: units[{i}]"
-        require_dict(u, where)
-        _check_unit_key(u, where, seen_keys)
-        seen_keys[u["key"]] = i
-        unknown = sorted(set(u) - set(UNIT_FIELDS))
-        if unknown:
-            fail(f"{where} に知らないフィールドが在る: {', '.join(unknown)}"
-                 f"（書けるのは {'/'.join(UNIT_FIELDS)}）")
-        if require_key(u, "label", where) not in LABELS:
-            fail(f"{where} の label が不正: {u['label']!r}")
+    key → ユニットを返す（問いの台帳の検査が、出どころのユニットを引くのに使う）"""
+    seen_at = {}
+    for i, (where, u) in enumerate(require_objects(rec["units"], f"{path}: units")):
+        _check_key(u, where, "ラウンド間の突合に使う")
+        # 後勝ちで潰れると、重い方が消えて受容していないものが受容扱いになる。
+        if u["key"] in seen_at:
+            fail(
+                f"{where} の key が units[{seen_at[u['key']]}] と同じ: "
+                f"{u['key']}（突合の識別子なので 1 ラウンドに 1 つ）"
+            )
+        seen_at[u["key"]] = i
+        _reject_unknown_fields(u, UNIT_FIELDS, where)
+        require_choice(u, "label", LABELS, where)
         if u["label"] == "suggest":
             _check_suggest_disposition(u, where)
-    return seen_keys
+    return {u["key"]: u for u in rec["units"]}
 
 
-def _check_unit_key(u, where, seen_keys):
-    """ユニット 1 件の key: 在り、空でなく、前のユニットと重ならない（_check_units の一部）"""
-    if "key" not in u:
-        fail(f"{where} に key が無い（ラウンド間の突合に使う）")
-    if not u["key"]:
-        fail(f"{where} の key が空: {u['key']!r}（ラウンド間の突合に使う）")
-    # 後勝ちで潰れると、重い方が消えて受容していないものが受容扱いになる。
-    if u["key"] in seen_keys:
-        fail(
-            f"{where} の key が units[{seen_keys[u['key']]}] と同じ: "
-            f"{u['key']}（突合の識別子なので 1 ラウンドに 1 つ）"
-        )
+def _check_key(item, where, purpose):
+    """突合の識別子 key が在り、空でないこと。`purpose` は何に使うか（ユニットと問いの検査が使う）"""
+    if "key" not in item:
+        fail(f"{where} に key が無い（{purpose}）")
+    if not item["key"]:
+        fail(f"{where} の key が空: {item['key']!r}（{purpose}）")
+
+
+def _reject_unknown_fields(item, known, where, why=""):
+    """`known` に無いフィールドが在れば落とす（綴り違いが黙って無効になる側でなく、書いた本人に返る側へ倒す）"""
+    unknown = sorted(set(item) - set(known))
+    if unknown:
+        fail(f"{where} に知らないフィールドが在る: {', '.join(unknown)}（書けるのは {'/'.join(known)}{why}）")
 
 
 def _check_suggest_disposition(u, where):
     """suggest のユニットの処置: do-now か defer で、defer なら構造的理由が要る（_check_units の一部）"""
     if "disposition" not in u:
         fail(f"{where} は suggest なので disposition が要る")
-    if u["disposition"] not in ("do-now", "defer"):
-        fail(f"{where} の disposition が不正: {u['disposition']!r}（do-now/defer）")
-    if u["disposition"] == "defer":
-        if "reason" not in u:
-            fail(f"{where} の defer に構造的理由が無い")
-        if not u["reason"]:
-            fail(f"{where} の defer の構造的理由（reason）が空: {u['reason']!r}")
+    if require_choice(u, "disposition", ("do-now", "defer"), where, "do-now/defer") == "do-now":
+        return
+    if "reason" not in u:
+        fail(f"{where} の defer に構造的理由が無い")
+    if not u["reason"]:
+        fail(f"{where} の defer の構造的理由（reason）が空: {u['reason']!r}")
 
 
 def validate(rec, path, hint=None):
@@ -192,60 +182,45 @@ def validate(rec, path, hint=None):
     _check_worktree(rec, path)
     _check_materials(rec, path)
     _check_reviews(rec, path)
-    seen_keys = _check_units(rec, path)
-    validate_questions(rec, path, seen_keys)
+    validate_questions(rec, path, _check_units(rec, path))
 
 
-def validate_questions(rec, path, unit_index):
-    """問いの台帳の 1 ラウンド内の整合。素材・R 由来の出どころは実在と状態まで見る。
+def validate_questions(rec, path, units):
+    """問いの台帳の 1 ラウンド内の整合。素材・R 由来の出どころは実在と状態まで見る。`units` は key → ユニット。
     units 由来の出どころ（origin と depends）の実在は defer 台帳が要るので、周をまたぐ突合の側
-    （question_origins_exist。入口の main が周ごとに呼ぶ）。人の起動待ちの素材・人に諮る verdict は必ず台帳に
+    （question_origins_exist。入口が周ごとに呼ぶ）。人の起動待ちの素材・人に諮る verdict は必ず台帳に
     載っている（聞く候補が散文にだけ在って、台帳を見た人が「無い」と読む形を塞ぐ）。"""
     seen = set()
-    for i, q in enumerate(rec["questions"]):
-        where = f"{path}: questions[{i}]"
-        require_dict(q, where)
-        if "key" not in q:
-            fail(f"{where} に key が無い（周をまたぐ突合に使う。何を決めるかを一文で）")
-        if not q["key"]:
-            fail(f"{where} の key が空: {q['key']!r}（周をまたぐ突合に使う。何を決めるかを一文で）")
+    for where, q in require_objects(rec["questions"], f"{path}: questions"):
+        _check_key(q, where, "周をまたぐ突合に使う。何を決めるかを一文で")
         if q["key"] in seen:
             fail(f"{where} の key が重複: {q['key']}（突合の識別子なので 1 ラウンドに 1 つ）")
         seen.add(q["key"])
         _check_question_fields(q, where)
-        _check_question_origin(rec, q, where, unit_index)
+        _check_question_origin(rec, q, where, units)
     _check_waits_listed(rec, path)
 
 
 def _check_question_fields(q, where):
     """1 件の問いのフィールド: 知らないフィールド・種類と状態の値・種類と状態ごとに要るフィールド・fork の選択肢・depends の形"""
-    unknown = sorted(set(q) - set(QUESTION_FIELDS))
-    if unknown:
-        fail(f"{where} に知らないフィールドが在る: {', '.join(unknown)}"
-             f"（書けるのは {'/'.join(QUESTION_FIELDS)}。綴り違いは黙って無効になる）")
-    kind = require_key(q, "kind", where)
-    if kind not in QUESTION_KINDS:
-        fail(f"{where} の kind が不正: {kind!r}（{'/'.join(QUESTION_KINDS)}）")
-    status = require_key(q, "status", where)
-    if status not in QUESTION_STATUS:
-        fail(f"{where} の status が不正: {status!r}（{'/'.join(QUESTION_STATUS)}）")
+    _reject_unknown_fields(q, QUESTION_FIELDS, where, "。綴り違いは黙って無効になる")
+    kind = require_choice(q, "kind", QUESTION_KINDS, where, "/".join(QUESTION_KINDS))
+    status = require_choice(q, "status", QUESTION_STATUS, where, "/".join(QUESTION_STATUS))
     extra_fields = QUESTION_KINDS[kind].fields
     require_fields(q, ("reason",) + extra_fields + QUESTION_STATUS[status], where,
                    "きっかけ・根拠を書け", f"kind={kind} / status={status}")
-    if "options" in extra_fields:
-        opts = q["options"]
-        if (
-            not isinstance(opts, list)
-            or len(opts) < 2
-            or not all(isinstance(o, str) and o for o in opts)
-        ):
-            fail(f"{where} の options は選択肢 2 つ以上の配列（各項に帰結まで書け）")
-    deps = q.get("depends", [])
-    if not isinstance(deps, list) or not all(isinstance(d, str) and d for d in deps):
+    if "options" in extra_fields and not (_is_filled_strs(q["options"]) and len(q["options"]) >= 2):
+        fail(f"{where} の options は選択肢 2 つ以上の配列（各項に帰結まで書け）")
+    if not _is_filled_strs(q.get("depends", [])):
         fail(f"{where} の depends は、この答え待ちで手を止めるユニットの key の配列")
 
 
-def _check_question_origin(rec, q, where, unit_index):
+def _is_filled_strs(v):
+    """長さのある文字列だけの配列か（record_common.is_str_list と違い、空白だけの文字列は通す）"""
+    return isinstance(v, list) and all(isinstance(s, str) and s for s in v)
+
+
+def _check_question_origin(rec, q, where, units):
     """1 件の問いの出どころ: 決着の状態と出どころの食い違い・開いたユニットを指せない種類・種類の域ごとの origin の実在と状態。
     種類と状態の値は _check_question_fields が先に確かめてある"""
     kind = q["kind"]
@@ -257,7 +232,7 @@ def _check_question_origin(rec, q, where, unit_index):
     # （`depends` は域に依らずユニットの key なので、その種類でも開いたユニットを指せる）。
     # 「表に足して書き忘れたら落ちる」という当のファイルの規律の、例外になっていた。
     if q["status"] in ASKING and kind in NO_OPEN_ORIGIN:
-        _check_no_open_target(rec, q, where, unit_index)
+        _check_no_open_target(q, where, units)
     if domain != "none" and "origin" not in q:
         fail(f"{where} は kind={kind} なので origin が要る（{ORIGIN_NOTE[domain]}）")
     check = _ORIGIN_CHECKS.get(domain)
@@ -267,10 +242,10 @@ def _check_question_origin(rec, q, where, unit_index):
     check(rec, q, where)
 
 
-def _check_no_open_target(rec, q, where, unit_index):
+def _check_no_open_target(q, where, units):
     """origin / depends が、開いたユニット（[block] か do-now）を指していない（_check_question_origin の一部）"""
     for _, _domain, k in targets(q):
-        if k in unit_index and is_open(rec["units"][unit_index[k]]):
+        if k in units and is_open(units[k]):
             fail(
                 f"{where}: {q['kind']} の origin / depends が [block] / do-now: {k}"
                 "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）"
@@ -346,31 +321,39 @@ def _check_waits_listed(rec, path):
                 )
 
 
+def _round_number(path, name):
+    """ディレクトリの中の名前 1 つの、記録の番号。記録でなくてよい物（下位のディレクトリとドットで始まる物）は None、ほかの名前は落とす（_round_files の一部）"""
+    # 受理は厳しく: `\d` は Unicode の桁（`round-\u0661.json` 等）を拾い `int()` も
+    # それを解釈するので、**正規でない綴りが黙って受理される**。ASCII の桁に限る。
+    m = re.fullmatch(r"round-([0-9]+)\.json", name)
+    if not m:
+        # **検知は受理の補集合で持つ。** 「正規名に近い」を正規表現の軸（桁・英字の大小）
+        # で定義していたとき、桁の軸を塞いだら区切り・語・拡張子の軸から同じ逃げ道が
+        # 通った（実測: `round\u20111.json`〈非改行ハイフン〉・`\uff52ound-1.json`・
+        # `round-1.js\u03bfn`〈ギリシャ文字 o〉はどれも黙って捨てられた）。軸を足す形は
+        # 足すたびに残りの軸から通られるので、**受理しなかったものを全部鳴らす**。
+        # 除くのは 2 つだけ——ディレクトリは退避先（`archive-<BASE>`）で、下位は読まない
+        # 規約。ドットで始まるものは OS・ツールの成果物で記録ではない。
+        if os.path.isdir(os.path.join(path, name)) or name.startswith("."):
+            return None
+        fail(f"{path}: {name} は記録の名前でない（`round-<N>.json`。N は ASCII の数字）"
+             "——綴り違いが黙って捨てられると、1 ラウンド書かずに飛ばしたのと同じに"
+             "なる。記録でないファイルをこのディレクトリに置くな")
+    n = int(m.group(1))
+    # 0 番は load_dir の range(1, ...) から外れ、読まれも検証もされずに捨てられる。
+    # 連番の穴は落とすのに 0 番だけ黙って消えるのは、同じ形の取りこぼし。
+    if n < 1:
+        fail(f"{path}: {name} は 1 から始まる番号でない（round-1.json から始めろ）")
+    return n
+
+
 def _round_files(path):
-    """ディレクトリの中の `round-<N>.json` を 番号 → パス で返す。記録の名前でないファイル・0 番・同じ番号の別名・1 つも無いのは落とす（load_dir の一部）"""
+    """ディレクトリの中の `round-<N>.json` を 番号 → パス で返す。同じ番号の別名と、1 つも無いのは落とす（load_dir の一部）"""
     found = {}
     for name in sorted(os.listdir(path)):
-        # 受理は厳しく: `\d` は Unicode の桁（`round-\u0661.json` 等）を拾い `int()` も
-        # それを解釈するので、**正規でない綴りが黙って受理される**。ASCII の桁に限る。
-        m = re.fullmatch(r"round-([0-9]+)\.json", name)
-        if not m:
-            # **検知は受理の補集合で持つ。** 「正規名に近い」を正規表現の軸（桁・英字の大小）
-            # で定義していたとき、桁の軸を塞いだら区切り・語・拡張子の軸から同じ逃げ道が
-            # 通った（実測: `round\u20111.json`〈非改行ハイフン〉・`\uff52ound-1.json`・
-            # `round-1.js\u03bfn`〈ギリシャ文字 o〉はどれも黙って捨てられた）。軸を足す形は
-            # 足すたびに残りの軸から通られるので、**受理しなかったものを全部鳴らす**。
-            # 除くのは 2 つだけ——ディレクトリは退避先（`archive-<BASE>`）で、下位は読まない
-            # 規約。ドットで始まるものは OS・ツールの成果物で記録ではない。
-            if not os.path.isdir(os.path.join(path, name)) and not name.startswith("."):
-                fail(f"{path}: {name} は記録の名前でない（`round-<N>.json`。N は ASCII の数字）"
-                     "——綴り違いが黙って捨てられると、1 ラウンド書かずに飛ばしたのと同じに"
-                     "なる。記録でないファイルをこのディレクトリに置くな")
+        n = _round_number(path, name)
+        if n is None:
             continue
-        n = int(m.group(1))
-        # 0 番は load_dir の range(1, ...) から外れ、読まれも検証もされずに捨てられる。
-        # 連番の穴は落とすのに 0 番だけ黙って消えるのは、同じ形の取りこぼし。
-        if n < 1:
-            fail(f"{path}: {name} は 1 から始まる番号でない（round-1.json から始めろ）")
         # ゼロ詰めの別名（round-01.json）は同じ番号に潰れ、片方が読まれもせずに
         # 捨てられる。連番の穴は落とすのに重複が通ると、静かに別の記録を検証する。
         if n in found:
