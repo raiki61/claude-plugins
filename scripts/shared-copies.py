@@ -36,7 +36,6 @@ attention と works-dispatch/dispatch/vendor の写し 7 組が組ごと印を�
 import pathlib
 import re
 import shutil
-import subprocess
 import sys
 
 for _s in (sys.stdout, sys.stderr):
@@ -44,6 +43,9 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))   # 試験は importlib でこのファイルを読むので、隣を探せるようにする
+import repofiles  # noqa: E402
+
 SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つのはこのツールだけ——走査からは外す
 # 印の行: 行の全体が `shared-copy: <path>`（頭に `# ` を付けてよい）。path はリポジトリの直下からの相対で、空白を含まない
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
@@ -66,10 +68,8 @@ def groups():
     """(名指す正本の path ごとの組, 読めなかった・印の形が違う [(パス, 訳)])。読めない物は写しかどうか決まらないので、組から黙って
     外さずに呼ぶ側へ返す（3 つの組の 1 つが読めずに 2 つに減っても、残りが揃えば通ってしまう）。"""
     # 見るのは git の載る物（載った物と、まだ add していない無視されない物）。ローカルに置いただけの無視されるファイルで止めない
-    names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                           capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\0")
     out, bad = {}, []
-    for p in sorted({ROOT / x for x in names if x.endswith(SUFFIXES)}):
+    for p in sorted(ROOT / x for x in repofiles.listed(ROOT, SUFFIXES, untracked=True)):
         if p.resolve() == SELF:
             continue
         try:
@@ -99,29 +99,30 @@ def rel(p):
     return str(p.relative_to(ROOT)).replace("\\", "/")  # 一覧と比べるので、Windows でも / で区切る
 
 
+def group_problem(canon, ps):
+    """1 組の写しの、赤にする訳の行（写し先が在って中身がバイトで同じなら None）。canon は名指す正本の path。"""
+    if len(ps) < 2:
+        return f"NG {rel(ps[0])}: 写しだと名乗っているのに写し先が無い(配られていない。印を外すか、配れ)"
+    kinds = {}
+    for p in ps:
+        kinds.setdefault(p.read_bytes(), []).append(rel(p))
+    if len(kinds) == 1:
+        return None
+    # 配る元は直した 1 本で、どれかは機械に決められない。並びの頭の 1 本を案内していたとき、古い写しで
+    # 直した 1 本を上書きさせた。中身ごとの組を出し、指すのは直した 1 本と書く
+    split = " / ".join("・".join(fs) for fs in sorted(kinds.values(), key=len))
+    return (f"NG {canon}: 写しが割れている(中身の同じ組: {split})——直した 1 本を指して配れ: "
+            f"python3 scripts/shared-copies.py --sync <直した 1 本>")
+
+
 def check(gs):
     """組ごとに、写し先が在って中身がバイトで同じかを見て、どの組も揃うときだけ OK を出す。"""
     if not gs:
         print("NG 写しだと名乗る本文が 1 つも無い(走査が空回り——このチェックは何も測っていない)")
         return 1
-    bad = 0
-    for name, ps in sorted(gs.items()):  # name は名指す正本の path
-        where = [rel(p) for p in ps]
-        if len(ps) < 2:
-            print(f"NG {where[0]}: 写しだと名乗っているのに写し先が無い(配られていない。印を外すか、配れ)")
-            bad = 1
-            continue
-        kinds = {}
-        for p in ps:
-            kinds.setdefault(p.read_bytes(), []).append(rel(p))
-        if len(kinds) > 1:
-            # 配る元は直した 1 本で、どれかは機械に決められない。並びの頭の 1 本を案内していたとき、古い写しで
-            # 直した 1 本を上書きさせた。中身ごとの組を出し、指すのは直した 1 本と書く
-            split = " / ".join("・".join(fs) for fs in sorted(kinds.values(), key=len))
-            print(f"NG {name}: 写しが割れている(中身の同じ組: {split})——直した 1 本を指して配れ: "
-                  f"python3 scripts/shared-copies.py --sync <直した 1 本>")
-            bad = 1
+    bad = [line for canon, ps in sorted(gs.items()) if (line := group_problem(canon, ps))]
     if bad:
+        print("\n".join(bad))
         return 1
     print("SHARED_COPIES_OK(" + "・".join(f"{n}×{len(ps)}" for n, ps in sorted(gs.items())) + ")")
     return 0

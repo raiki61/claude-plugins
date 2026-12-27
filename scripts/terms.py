@@ -21,7 +21,6 @@ import importlib.util
 import json
 import pathlib
 import re
-import subprocess
 import sys
 
 for _s in (sys.stdout, sys.stderr):
@@ -29,6 +28,9 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))   # 試験は importlib でこのファイルを読むので、隣を探せるようにする
+import repofiles  # noqa: E402
+
 BASELINE = ROOT / "scripts" / "terms-baseline.json"
 _spec = importlib.util.spec_from_file_location("terms", ROOT / "works-dispatch" / "dispatch" / "terms.py")
 terms = importlib.util.module_from_spec(_spec)
@@ -41,8 +43,7 @@ SKIPPED = re.compile(r"(^|/)docs/adr/|(^|/)vendor/|/20\d\d-\d\d-\d\d[^/]*$|^docs
 
 def targets():
     """見るファイルのパス（git の追っているファイルのうち、SUFFIXES で終わり SKIPPED に当たらない物）。"""
-    files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    return sorted(x for x in files.split("\0") if x.endswith(SUFFIXES) and not SKIPPED.search(x))
+    return [x for x in repofiles.listed(ROOT, SUFFIXES) if not SKIPPED.search(x)]
 
 
 def counts():
@@ -59,30 +60,43 @@ def counts():
     return out, unread
 
 
+def show(paths):
+    """ファイルの当たった行を出す（--list）。"""
+    for p in paths:
+        for n, found, expected in terms.text_problems((ROOT / p).read_text(encoding="utf-8")):
+            print(f"{p}:{n}: {terms.describe(found, expected)}")
+    return 0
+
+
+def update(now):
+    """今の件数を基準に書く（--update）。"""
+    BASELINE.write_text(json.dumps(now, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"基準を書いた: {len(now)} ファイル・{sum(now.values())} 件")
+    return 0
+
+
+def compare(now, base):
+    """今の件数と基準が違うファイルの、人に見せる行の並び（増えた物、減った物の順）。"""
+    more = [f"増えた: {p}（基準 {base.get(p, 0)} 件 → {n} 件）。python3 scripts/terms.py --list {p} で行を見て、"
+            f"python3 works-dispatch/dispatch/terms.py --fix {p} で直す" for p, n in now.items() if n > base.get(p, 0)]
+    less = [f"減った: {p}（基準 {n} 件 → {now.get(p, 0)} 件）。python3 scripts/terms.py --update で基準を書き直して commit する"
+            for p, n in base.items() if now.get(p, 0) < n]
+    return more + less
+
+
 def main(argv):
     if argv[:1] == ["--list"]:
-        for p in argv[1:]:
-            for n, found, expected in terms.text_problems((ROOT / p).read_text(encoding="utf-8")):
-                print(f"{p}:{n}: {terms.describe(found, expected)}")
-        return 0
+        return show(argv[1:])
     now, unread = counts()
     for p, e in unread:
         print(f"読めない: {p}（{type(e).__name__}: {e}）。件数を数えられないので止める")
     if unread:
         return 1
     if argv[:1] == ["--update"]:
-        BASELINE.write_text(json.dumps(now, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"基準を書いた: {len(now)} ファイル・{sum(now.values())} 件")
-        return 0
-    base = json.loads(BASELINE.read_text(encoding="utf-8"))
-    more = [(p, base.get(p, 0), n) for p, n in now.items() if n > base.get(p, 0)]
-    less = [(p, n, now.get(p, 0)) for p, n in base.items() if now.get(p, 0) < n]
-    for p, was, n in more:
-        print(f"増えた: {p}（基準 {was} 件 → {n} 件）。python3 scripts/terms.py --list {p} で行を見て、"
-              f"python3 works-dispatch/dispatch/terms.py --fix {p} で直す")
-    for p, was, n in less:
-        print(f"減った: {p}（基準 {was} 件 → {n} 件）。python3 scripts/terms.py --update で基準を書き直して commit する")
-    if more or less:
+        return update(now)
+    differs = compare(now, json.loads(BASELINE.read_text(encoding="utf-8")))
+    if differs:
+        print("\n".join(differs))
         return 1
     print(f"TERMS_OK 基準どおり（{len(now)} ファイル・{sum(now.values())} 件が直し待ち）")
     return 0
