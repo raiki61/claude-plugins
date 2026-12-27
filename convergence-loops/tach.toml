@@ -30,7 +30,7 @@ depends_on = ["cli_base"]
 path = "record_publish"
 depends_on = ["cli_base", "record_common"]
 
-# review-record.py の中身を分けた 4 つの部品（分け方は docs/structure.md）。向きは 表と述語 ← 検査・出力 ← 入口 の一方向。
+# review-record.py の中身を分けた部品（分け方は docs/structure.md）。向きは 表と述語 ← 検査・数え方・推移 ← 出力 ← 入口 の一方向。
 [[modules]]
 path = "review_rules"
 depends_on = ["record_common"]
@@ -44,12 +44,20 @@ path = "review_across"
 depends_on = ["record_common", "review_rules"]
 
 [[modules]]
+path = "review_blockers"
+depends_on = ["review_rules"]
+
+[[modules]]
+path = "review_history"
+depends_on = ["review_rules"]
+
+[[modules]]
 path = "review_report"
-depends_on = ["cli_base", "record_common", "review_rules"]
+depends_on = ["cli_base", "record_common", "review_history", "review_rules"]
 
 [[modules]]
 path = "review-record"
-depends_on = ["cli_base", "record_common", "review_across", "review_checks", "review_report"]
+depends_on = ["cli_base", "record_common", "review_across", "review_blockers", "review_checks", "review_report"]
 
 [[modules]]
 path = "research-record"

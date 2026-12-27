@@ -2,8 +2,8 @@
 """review-record.py の記録の検査: 記録のディレクトリを読み、1 周の中の形を見て、不正なら落とす（exit 2）。
 
 置くのは、1 周の記録だけで決まる、記録が不正（2）に倒れる検査——ディレクトリの読み込み（`load_dir`）・1 周の形（`validate`・
-`validate_questions`）。前の周との突合と stuck の振り分けの漏れは review_across.py、阻害要因を数える（exit 1）・印字するのは
-review_report.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
+`validate_questions`）。前の周との突合と stuck の振り分けの漏れは review_across.py、阻害要因を数えるのは
+review_blockers.py、印字するのは review_report.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
 import os
 import re
@@ -188,7 +188,7 @@ def validate(rec, path, hint=None):
 def validate_questions(rec, path, units):
     """問いの台帳の 1 ラウンド内の整合。素材・R 由来の出どころは実在と状態まで見る。`units` は key → ユニット。
     units 由来の出どころ（origin と depends）の実在は defer 台帳が要るので、周をまたぐ突合の側
-    （question_origins_exist。入口が周ごとに呼ぶ）。人の起動待ちの素材・人に諮る verdict は必ず台帳に
+    （question_origins_exist。check_across_rounds が周ごとに呼ぶ）。人の起動待ちの素材・人に諮る verdict は必ず台帳に
     載っている（聞く候補が散文にだけ在って、台帳を見た人が「無い」と読む形を塞ぐ）。"""
     seen = set()
     for where, q in require_objects(rec["questions"], f"{path}: questions"):

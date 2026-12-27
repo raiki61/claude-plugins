@@ -3,8 +3,8 @@
 
 置くのは、前の周の記録が無いと決まらない検査だけ——持ち越しの連鎖・defer 台帳・問いの台帳の連続性（`validate_against`）・
 問いの出どころの実在（`question_origins_exist`）・stuck の振り分けの漏れ（`stuck_unlisted`。落とすのは入口が履歴を
-出した後の `require_stuck_listed`）。ディレクトリの読み込みと 1 周の形は review_checks.py、阻害要因を数える（exit 1）・印字するのは
-review_report.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
+出した後の `require_stuck_listed`）。ディレクトリの読み込みと 1 周の形は review_checks.py、阻害要因を数えるのは
+review_blockers.py、印字するのは review_report.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
 from record_common import fail
 from review_rules import (

@@ -3,7 +3,7 @@
 
 置くのは、記録のフィールドが取れる値・値の性質（阻害要因になるか・持ち越せるか など）・問いの台帳の種類と状態と、
 それらの表だけを読んで答えを出す小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読む・落とす（exit 2）・
-阻害要因を数える（exit 1）・印字するのは、隣の review_checks.py・review_across.py・review_report.py と入口の review-record.py の仕事で、ここは持たない。
+阻害要因を数える（exit 1）・印字するのは、隣の review_checks.py・review_across.py・review_blockers.py・review_history.py・review_report.py と入口の review-record.py の仕事で、ここは持たない。
 
 表の行の組み立て（`table_rows`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
 （理由は record_common.py の冒頭）。

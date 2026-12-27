@@ -98,13 +98,14 @@ from record_common import fail, run  # noqa: E402
 # 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は cli_base.utf8_output）
 utf8_output()
 
-# 中身は 4 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/structure.md）: 語彙の表と述語（review_rules）・
-# 記録の不正（2）に倒す検査（1 周の形は review_checks、周をまたぐ突合は review_across）・阻害要因（1）と履歴の出力（review_report）。このファイルは入口と順番だけを持つ。
+# 中身は 6 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/structure.md）: 語彙の表と述語（review_rules）・
+# 記録の不正（2）に倒す検査（1 周の形は review_checks、周をまたぐ突合は review_across）・
+# 阻害要因（1）の数え方（review_blockers）・周をまたぐ推移（review_history）・出力（review_report）。このファイルは入口と順番だけを持つ。
 from review_across import check_across_rounds, require_stuck_listed  # noqa: E402
+from review_blockers import blockers, past_block_keys, round_accounting  # noqa: E402
 from review_checks import load_dir  # noqa: E402
-from review_report import (  # noqa: E402
-    blockers, over_limit, past_block_keys, print_blockers, print_context, print_gone_keys, print_open_questions, round_accounting,
-)
+from review_report import over_limit, print_blockers, print_context, print_gone_keys, print_open_questions  # noqa: E402
+
 
 def review(args):
     """記録のディレクトリを検べて人向けの文を出し、(終了コード, 止める訳のキー) を返す。記録の不正（2）は fail がその場で終わらせる"""
