@@ -51,7 +51,8 @@ function measureGraph(G) {
       const sizes = G.panels.filter(ph => inPanel(n, ph)).map(ph => measure(nodeEl(n, ph)));
       return [n.id, { w: Math.max(...sizes.map(s => s.w)), h: Math.max(...sizes.map(s => s.h)) }];
     })),
-    label: G.edges.map(e => hasLabel(e) ? measure(edgeLabel(e, lineClass(e))) : { w: 0, h: 0 }),
+    // コマ送りで光る字は太くなるので、光らせた形で測る（置くときに幅を決めるので、細い字で測ると光った時に折り返す）
+    label: G.edges.map(e => hasLabel(e) ? measure(edgeLabel(e, classes(lineClass(e), "on"))) : { w: 0, h: 0 }),
     groupName: new Map(G.groups.map(gr => [gr.id, measure(el("div", { class: "g-glabel" }, gr.text)).w])),
   }));
 }
