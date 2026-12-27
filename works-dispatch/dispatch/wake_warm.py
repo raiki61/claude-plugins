@@ -19,7 +19,7 @@ import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, provision
-from wake_compact import (CONSULT_TEXT, compact_judge, compact_log, forced_buy, forced_line, keepalive_plan,
+from wake_compact import (CONSULT_TEXT, Consult, compact_judge, compact_log, forced_buy, forced_line, keepalive_plan,
                           sent, warm_log)
 from wake_knot import open_children
 from wake_spawn import RUN
@@ -216,7 +216,7 @@ class Warm:
             found = forced_buy(self.payload, self.line)
             why = None if forced_only else "会話が仕事の終わり際と答えた（skip: end）待ちなので、強制の線のほかは compact しない"
         else:
-            found, why = compact_judge(self.payload, self.conf["ttl"], True, kept.deferred, line=self.line)
+            found, why = compact_judge(self.payload, self.conf["ttl"], Consult(True, kept.deferred), line=self.line)
         if not found or found["action"] != "buy":
             if found or why:
                 self.compact_note = found.get("reason") if found else why

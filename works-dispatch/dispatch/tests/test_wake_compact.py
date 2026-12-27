@@ -350,15 +350,16 @@ class HookCompact(HookBase):
         payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(150000)}
         rent = ({"action": "rent", "reason": "within_buy_cost", "why": "old"}, None)
         with self.rent_or_buy(rent, rent, rent):
-            found, _ = wake_compact.compact_judge(payload, 300, True, line=150000)
+            found, _ = wake_compact.compact_judge(payload, 300, wake_compact.Consult(True), line=150000)
             self.assertEqual((found["action"], found["reason"], found["consult"]), ("buy", "forced", False))
             self.assertIn("部品の答えは 'rent'", found["why"])
-            self.assertEqual(wake_compact.compact_judge(payload, 300, True, line=150001), rent)
-            self.assertEqual(wake_compact.compact_judge(payload, 300, True), rent)   # 線が無ければ文脈を見ない
+            self.assertEqual(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True), line=150001), rent)
+            self.assertEqual(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True)), rent)   # 線が無ければ文脈を見ない
         self.assertEqual([facts["forced"] for _, facts in self.asked_part], [True, False, False])
         # 寿命が分からず部品に聞けなくても、線に着いていれば打つ。文脈を読めなければ着いたとは見ない
-        self.assertEqual(wake_compact.compact_judge(payload, None, True, line=150000)[0]["reason"], "forced")
-        self.assertEqual(wake_compact.compact_judge({**payload, "transcript_path": "/none/t.jsonl"}, None, True, line=1),
+        self.assertEqual(wake_compact.compact_judge(payload, None, wake_compact.Consult(True), line=150000)[0]["reason"], "forced")
+        self.assertEqual(wake_compact.compact_judge({**payload, "transcript_path": "/none/t.jsonl"}, None, wake_compact.Consult(True),
+                                                    line=1),
                          (None, "キャッシュの寿命が分からない"))
 
     def test_a_forced_buy_after_the_question_keeps_the_focus_the_talk_gave(self):
@@ -551,12 +552,12 @@ class HookCompact(HookBase):
         payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(150000)}
         buy = {"action": "buy", "consult": True, "reason": "reached_buy_cost", "why": "w"}
         with self.rent_or_buy((None, "unknown key consult_output_tokens"), (buy, None)):
-            self.assertEqual(wake_compact.compact_judge(payload, 300, True), (buy, None))
+            self.assertEqual(wake_compact.compact_judge(payload, 300, wake_compact.Consult(True)), (buy, None))
         self.assertEqual(["consult_output_tokens" in facts for _, facts in self.asked_part], [True, False])
         # 2 回目の判断（問いへの答え）と問わない判断には足さない
         with self.rent_or_buy((buy, None), (buy, None)):
-            wake_compact.compact_judge(payload, 300, True, answer={"go": False, "why": "x"})
-            wake_compact.compact_judge(payload, 300, False)
+            wake_compact.compact_judge(payload, 300, wake_compact.Consult(True, answer={"go": False, "why": "x"}))
+            wake_compact.compact_judge(payload, 300, wake_compact.Consult(False))
         self.assertEqual(["consult_output_tokens" in facts for _, facts in self.asked_part], [False, False])
 
     def test_a_typed_mark_leaves_a_compact_row_with_its_mouth(self):

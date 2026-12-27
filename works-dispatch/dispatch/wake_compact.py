@@ -13,6 +13,7 @@ import json
 import os
 import re
 import time
+import typing
 import unicodedata
 
 from kit import filex, timex
@@ -98,9 +99,19 @@ def forced_buy(payload, line):
             "why": f"文脈が {size} トークンで、強制の線 {line} トークンに着いた", "context": size}
 
 
-def compact_judge(payload, ttl, ask, deferred=0, answer=None, line=None):
+@dataclasses.dataclass(frozen=True)
+class Consult:
+    """会話への焦点の問いの進み具合: ask は打つ前に会話に焦点を問うか、deferred は会話が skip と答えて延ばした回数、answer は問いへの会話の答え
+    （reply_answer。問う前の判断なら None）。"""
+
+    ask: bool
+    deferred: int = 0
+    answer: typing.Any = None
+
+
+def compact_judge(payload, ttl, consult, line=None):
     """compact を打つかを部品に聞く（rent-or-buy compact。文脈の大きさ・モデル・前の compact からの余分な読みの累計は部品が会話の記録から
-    読む）。(部品の答え, None) か、聞けなければ (None, 訳)。ask は打つ前に会話に焦点を問うか、answer は問いへの会話の答え（2 回目）。
+    読む）。(部品の答え, None) か、聞けなければ (None, 訳)。consult は会話への焦点の問いの進み具合（Consult。answer が在れば 2 回目の判断）。
     line は強制の線（forced_line。無ければ None）で、会話の文脈がそこに着いていれば forced を真にして渡す（部品は聞かずに buy と答える。
     設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 2.3）。部品が答えない・buy でない（forced を知らない古い版）ときも、着いて
     いれば buy（reason は forced）を返す（部品が無い会社でも、自動の compact の線を上げた後に会話が伸び続けない）。
@@ -108,13 +119,14 @@ def compact_judge(payload, ttl, ask, deferred=0, answer=None, line=None):
     その入力を知らない古い部品が断ったら（訳にその鍵の名が出る）、足さずに聞き直す。"""
     forced = forced_buy(payload, line)
     if ttl:
-        facts = {"lifetime": ttl, "ask": ask, "deferred": deferred, "defer_limit": DEFER_LIMIT if ask else 0,
+        facts = {"lifetime": ttl, "ask": consult.ask, "deferred": consult.deferred, "defer_limit": DEFER_LIMIT if consult.ask else 0,
                  "forced": forced is not None, **decision_key(payload)}
-        if answer is not None:
-            facts["answer"] = answer
-        consult = {"consult_output_tokens": CONSULT_OUTPUT_TOKENS, "consult_miss": CONSULT_MISS} if ask and answer is None else {}
-        found, why = RENT("compact", {**facts, **consult}, chat_talk.transcript(payload))
-        if found is None and consult and "consult_" in (why or ""):   # 古い部品は知らない鍵の名を添えて断る（unknown keys）
+        if consult.answer is not None:
+            facts["answer"] = consult.answer
+        cost = ({"consult_output_tokens": CONSULT_OUTPUT_TOKENS, "consult_miss": CONSULT_MISS}
+                if consult.ask and consult.answer is None else {})
+        found, why = RENT("compact", {**facts, **cost}, chat_talk.transcript(payload))
+        if found is None and cost and "consult_" in (why or ""):   # 古い部品は知らない鍵の名を添えて断る（unknown keys）
             found, why = RENT("compact", facts, chat_talk.transcript(payload))
     else:
         found, why = None, "キャッシュの寿命が分からない"
@@ -180,7 +192,7 @@ def consult_answer(got, payload, attrs, ttl_of=roleshape.cache_ttl_of, line_of=f
         return attrs
     reply = got_reply[0]
     answer = reply_answer(reply)
-    found, why = compact_judge(payload, ttl_of(got["cwd"], attrs), True, kept.deferred, answer, line_of(got, attrs)[0])
+    found, why = compact_judge(payload, ttl_of(got["cwd"], attrs), Consult(True, kept.deferred, answer), line_of(got, attrs)[0])
     row = {"status": "answered", "answer": answer, "reply": reply_kind(answer)}
     if found and found["action"] == "buy":
         prep = found.get("prep") if isinstance(found.get("prep"), dict) else answer.get("prep")   # 強制の buy は prep を返さない
@@ -206,7 +218,7 @@ def mark_judge(cwd, attrs, transcript, ttl_of=roleshape.cache_ttl_of, line_of=fo
         return {"worth": None, "context": None, "reason": None, "spent": None, "compact_cost": None,
                 "why": "会話の記録が見つからない" if not transcript else "会話の記録から文脈の大きさを読めない"}
     payload = chat_talk.payload_of(attrs.get("session"), transcript)
-    found, heard = compact_judge(payload, ttl_of(cwd, attrs), False, line=line_of({"cwd": cwd}, attrs)[0])
+    found, heard = compact_judge(payload, ttl_of(cwd, attrs), Consult(False), line=line_of({"cwd": cwd}, attrs)[0])
     row = {"context": size, "reason": None, "spent": None, "compact_cost": None}
     if found:
         row.update(reason=found.get("reason"), spent=found.get("spent"), compact_cost=found.get("compact_cost"))
