@@ -13,6 +13,7 @@ import os
 import re
 import tomllib
 
+from kit import filex
 import known_keys
 from ports import chat
 from vendor import claude_auth
@@ -104,6 +105,11 @@ def _odd(table, d, where):
 def path_of(path=None, env=os.environ):
     """設定のファイルの場所。引数 → 環境変数 WORKS_DISPATCH_CONFIG → 既定の順。"""
     return _path(path or env.get(ENV) or DEFAULT_PATH)
+
+
+def folder_of(path=None, env=os.environ):
+    """設定のファイルの在るフォルダ（会社ごとの設定や控えの置き場）。設定の場所は path_of と同じに決める。"""
+    return os.path.dirname(path_of(path, env))
 
 
 def _read_raw(path, missing_ok):
@@ -215,7 +221,7 @@ def pick_repo(cfg, name):
         if r.repo == name:
             return r
     for r in cfg.repos:
-        if r.source and os.path.realpath(_path(name)) == os.path.realpath(r.source):
+        if r.source and filex.same(_path(name), r.source):
             return r
     raise ConfigError(f"設定の repos に {name} が無い（OWNER/NAME か、source に書いた代表の clone のパスで指す）")
 
@@ -224,7 +230,7 @@ def repo_at(cfg, root, origin):
     """代表の clone のルート root の repo。設定の [[repos]] に source がそのルートの物が有ればそれ、無ければそのルートを代表の clone とする
     最小の repo（名前は origin の OWNER/NAME、無ければフォルダの名前。gh_user などは会社の形から読む）。部署の回の選び方。"""
     for r in cfg.repos:
-        if r.source and os.path.realpath(r.source) == os.path.realpath(root):
+        if r.source and filex.same(r.source, root):
             return r
     return Repo(origin(root) or os.path.basename(os.path.normpath(root)), "", root)
 

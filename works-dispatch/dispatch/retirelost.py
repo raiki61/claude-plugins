@@ -15,6 +15,7 @@ git worktree remove で消した。タスク番号 c8c864）。残る物を、�
 
 import os
 
+from kit import filex
 from nodes import clean, launch
 from ports import chat
 
@@ -67,7 +68,7 @@ def title(e):
 
 def of_root(lost, root):
     """元の clone root の lost の並び（端末の作業場で元の clone が分かる物だけ）。"""
-    return [e for e in lost if e["root"] and os.path.realpath(e["root"]) == os.path.realpath(root)]
+    return [e for e in lost if e["root"] and filex.same(e["root"], root)]
 
 
 def retire(e, source, ports):

@@ -13,7 +13,7 @@ import unittest
 from . import test_deliver
 from .test_provision import git
 import calls
-from kit import filex
+from kit import filex, procx
 import askboss
 import roleload
 import roster
@@ -134,8 +134,8 @@ class Fields(unittest.TestCase):
                    {"path": "/w/dept/tree", "locked": None}, {"path": f"/tmp/{tools.PREFIX}x/other", "locked": None}]
         got = tools.leftovers(entries, alive=lambda pid: pid == 10, exists=lambda d: d.endswith(("making", "odd", "old")))
         self.assertEqual(got, [t("dead"), t("oldgone"), t("gone")])
-        self.assertFalse(tools._alive(10 ** 30, posix=True))   # 大きすぎる pid で落ちない
-        self.assertTrue(tools._alive(os.getpid(), posix=False))   # Windows は確かめずに居るとみなす（消さない）
+        self.assertFalse(procx.alive(10 ** 30, posix=True))   # 大きすぎる pid で落ちない
+        self.assertTrue(procx.alive(os.getpid(), posix=False))   # Windows は確かめずに居るとみなす（消さない）
 
     def test_land_after_is_read(self):
         text = '[land]\nmode = "none"\n[[land.after]]\nrole = "配布"\ntool = "spread-plugins"\n[[land.after]]\nrole = ""\n'

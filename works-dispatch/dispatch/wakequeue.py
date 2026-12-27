@@ -72,23 +72,23 @@ def pull(item):
 
 def put_back(item):
     """pull で取った件を、同じ順番待ちの同じ場所（同じファイルの名前なので、積んだ順も同じ）に戻す。"""
-    filex.replace(item["path"], json.dumps({k: v for k, v in item.items() if k != "path"}, ensure_ascii=False))
+    filex.write_json(item["path"], {k: v for k, v in item.items() if k != "path"})
 
 
 def enqueue(inbox, place, item):
     """順番待ちに 1 件積み、そのファイルのパスを返す。item には id が要る。"""
     path = os.path.join(queue_dir(inbox, place), f"{item['id']}.json")
     try:
-        filex.replace(path, json.dumps(item, ensure_ascii=False))
+        filex.write_json(path, item)
     except FileNotFoundError:   # 作った置き場を、片付け（health.stale_queue の古い空の置き場）が書く前に消した。作り直して 1 度だけ書き直す
-        filex.replace(path, json.dumps(item, ensure_ascii=False))
+        filex.write_json(path, item)
     return path
 
 
 def move(item, inbox, place, body):
     """find か queued で見つけた件を、中身を body に書き直してから、ほかの場所の順番待ちへ rename で移す（同じ受信箱の中なので、
     件はどの時点でもどちらか 1 か所にだけ在る。途中で落ちても、2 か所に残らず、消えもしない）。移した先のパスを返す。"""
-    filex.replace(item["path"], json.dumps(body, ensure_ascii=False))
+    filex.write_json(item["path"], body)
     path = os.path.join(queue_dir(inbox, place), f"{body['id']}.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     os.replace(item["path"], path)

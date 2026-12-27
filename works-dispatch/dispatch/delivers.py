@@ -180,7 +180,7 @@ def _check_form(d):
     """会社の形から役を読み、要約の頭書き（機械が読むフィールド）と見出しの形を確かめる。違えば送らずに 2。"""
     ports, attrs = d.ports, d.attrs
     common = d.common = ports.git.common_dir(d.cwd)
-    d.settings = os.path.dirname(config.path_of(d.a.config, os.environ))
+    d.settings = config.folder_of(d.a.config, os.environ)
     d.the_role, d.problems = orders.shape_role(gitx.root_of(common) if common else None, d.settings, attrs["role"], ports.git)
     required = d.required = deliver.required_items(d.the_role)
     data, body, bad = deliver_front.front(d.text)

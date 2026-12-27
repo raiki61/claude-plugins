@@ -7,6 +7,7 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 import os
 import time
 
+from kit import filex
 import config
 import gitx
 import placeattrs
@@ -40,7 +41,7 @@ def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.get
     if not (sid and attrs.get("role") and attrs.get("name") and attrs.get("session") and attrs.get("pid")) or attrs["session"] == sid:
         return None
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
-    if not common or not place or os.path.realpath(common) != os.path.realpath(place):
+    if not common or not place or not filex.same(common, place):
         return None   # 本社（代表の clone）だけ。部署の場所のほかの会話は、部署の会話を戻せば済む（unstick.seat_lost）
     inbox = deliver.inbox_of(common)
     if not os.path.isdir(inbox) or running(attrs["pid"]):
@@ -49,7 +50,7 @@ def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.get
     if held and wakemark.alive(held):
         return None
     root = gitx.root_of(common)
-    info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
     company = tree.company_name(root, info)
     return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": wakenames.addresses(company, attrs, gitx.former_names(attrs)),
             "session": sid, "owner": parent(), "company": company, "desk": attrs["name"], "seat": attrs["session"], "vacant": True}

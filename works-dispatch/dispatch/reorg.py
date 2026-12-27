@@ -23,6 +23,7 @@ desk_role、本社が今持つ役、DESK_ROLE の順に決め、名前を省け�
 import json
 import os
 
+from kit import filex
 import config
 import gitx
 from ports import chat, term
@@ -39,10 +40,6 @@ DESK_ROLE = "窓口"   # 会社の形に desk_role も本社の役も無いと�
 def desk_role(shape, attrs, given):
     """--desk で書く役の名前。--role、会社の形の desk_role、本社が今持つ役（前の名前 former_names なら今の名前）、DESK_ROLE の順。"""
     return role.current(shape, given or shape.get("desk_role") or attrs.get("role") or DESK_ROLE)
-
-
-def _same(a, b):
-    return os.path.realpath(a) == os.path.realpath(b)
 
 
 def _renamed(attrs, new_name, also=()):
@@ -103,7 +100,7 @@ def _clash(companies, place, name, g):
         if os.path.realpath(g.common_dir(c["root"]) or c["root"]) != here:
             continue
         for d in c["departments"]:
-            if not _same(d["path"], place) and (d["attrs"].get("name") == name or name in gitx.inherited_names(d["attrs"])):
+            if not filex.same(d["path"], place) and (d["attrs"].get("name") == name or name in gitx.inherited_names(d["attrs"])):
                 return f"{c['name']}/{d['branch'] or d['path']}"
     return None
 
@@ -116,7 +113,7 @@ def _resync(a, ports, place, notes):
     except term.Error as e:
         return [f"{term.NAME} を読めないので表示を付け直せなかった（{e}）。{term.NAME} が戻ったら --sync を打つ"]
     notes += more
-    mine = [{**c, "departments": [d for d in c["departments"] if _same(d["path"], place)]} for c in companies]
+    mine = [{**c, "departments": [d for d in c["departments"] if filex.same(d["path"], place)]} for c in companies]
     ops, why = sync.plan(mine, len(accounts_) > 1)
     ws_ops = sync.workspace_ops(mine, workspaces_)
     done = sync.apply_workspaces(ws_ops, ports.term) + sync.apply(ops, ports.term)
@@ -174,7 +171,7 @@ def _launch_line(a, ports, source, shape, the_role, name, command):
 
 
 def _shape(source, a, g):
-    info = tree.read_info(source, os.path.dirname(config.path_of(a.config, os.environ)), g)
+    info = tree.read_info(source, config.folder_of(a.config, os.environ), g)
     return roleload.load(info["path"], info["text"]), info["notes"]
 
 
@@ -394,7 +391,7 @@ def _at_office(ports, cwd, common):
         place = cwd and ports.git.git_dir(cwd)
     except (gitx.GitError, OSError):
         return False
-    return bool(place) and _same(place, common)
+    return bool(place) and filex.same(place, common)
 
 
 def auto_desk(a, ports, here, sid, sessions_, cfg, companies):

@@ -109,7 +109,7 @@ def type_then(cfg, repo, ports, then, ready, direct, results):
 def place_gh_user(repo, config_path, g):
     """その repo の作業場（部署・PR の作業場・本社）に書く gh のアカウント（属性 company.gh-user）。--task と同じ決め方
     （role.gh_user: dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user）。無ければ None。"""
-    info = tree.read_info(repo.source, os.path.dirname(config.path_of(config_path, os.environ)), g)
+    info = tree.read_info(repo.source, config.folder_of(config_path, os.environ), g)
     return role.gh_user(repo.gh_user, roleload.load(info["path"], info["text"]))[0]
 
 

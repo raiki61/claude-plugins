@@ -6,12 +6,17 @@
 決まり 4・5）。macOS 付属の Python 3.9 でも読める形で書く（limits.py が herdr のタブバーから 3.9 で引く）。
 
 - replace: 一時ファイル（同じフォルダに一意の名前）に書いてから差し替える。読む側は書きかけを見ない。
+- write_json: 値を 1 行の JSON にして replace で書く。
 - lock: 開いたファイルに掛けるロック（POSIX は flock、Windows は msvcrt.locking）。持つ処理が落ちれば OS が外す。
 - rotate: 大きくなり過ぎた JSON Lines のファイルを <名前>.1 に退ける（1 世代だけ残す）。
 - append_line: ロックを取って 1 行足す。前に書いた処理が改行の前で落ちていれば、改行を補ってから足す（切れた行に次の行を
   つなげない。切れた行は、読む側が読めない行として出す）。
 - read_jsonl: 書き終わった行（改行まで）だけを読み、読めない行を数えて返す（黙って飛ばさない）。
 - read_dict: 控えの JSON（1 つの物）を読む。無い・読めない・物でなければ None（前は wakestate と limits_store に同じ物を写していた。タスク 8a91a7）。
+- read_rows: read_jsonl の行だけが要る読み手の口（読めない行は標準エラーに知らせて飛ばす）。
+- stream_dict: 開いたファイル（フックの標準入力など）から JSON の物を 1 つ読む。
+- tail: 大きなファイルの終わりだけを読む。
+- same: 2 つのパスが同じ場所か。
 - inside: cwd が置き場かその下か。リンクを辿った実際のパスで比べる（前はノードの 6 か所に写していた）。
 """
 
@@ -23,7 +28,8 @@ import sys
 import time
 import uuid
 
-__all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "inside", "lock", "read_dict", "read_jsonl", "replace", "rotate", "warn"]
+__all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "inside", "lock", "read_dict", "read_jsonl", "read_rows", "replace", "rotate", "same", "stream_dict", "tail",
+           "warn", "write_json"]
 
 LOCK_SUFFIX = ".lock"
 
@@ -46,6 +52,11 @@ def replace(path, text):
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+
+
+def write_json(path, value, **form):
+    """path を value の JSON に替える（replace で書く。日本語はそのまま書く）。form は json.dumps に渡す形（indent・sort_keys）。"""
+    replace(path, json.dumps(value, ensure_ascii=False, **form))
 
 
 @contextlib.contextmanager
@@ -130,6 +141,22 @@ def read_dict(path):
     return got if isinstance(got, dict) else None
 
 
+def stream_dict(stream):
+    """開いたファイル stream の JSON の物（dict）。空か null なら {}。読めない・物でないときは None。"""
+    try:
+        got = json.loads(stream.read() or "{}") or {}
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def tail(path, size):
+    """path の終わりの size バイト（ファイルが小さければ全部）。頭の行や字は途中から始まることがある。読めなければ OSError。"""
+    with open(path, "rb") as f:
+        f.seek(max(0, os.path.getsize(path) - size))
+        return f.read()
+
+
 class _Read:
     """read_jsonl の結果。rows は読めた行（dict）の並び、pos は読み終えた所（バイト）、bad は読めない行の並び
     [{"at": 行の頭のバイト, "why": 訳, "text": 行の頭の字}]。"""
@@ -188,6 +215,19 @@ def bad_text(path, bad, what="ログ"):
     more = f"ほか {len(bad) - 1} 行。" if len(bad) > 1 else ""
     return (f"{what} {path} の {first['at']} バイト目の行が読めない（{first['why']}。行の頭: {first['text']}）。{more}"
             "その行を直すか消す")
+
+
+def read_rows(path, *, end=None, want=None):
+    """read_jsonl の読めた行の並び。読めない行は飛ばし、標準エラーに知らせる（黙って飛ばすと、その行が無かったのと同じに見える）。"""
+    got = read_jsonl(path, end=end, want=want)
+    if got.bad:
+        warn("注記: " + bad_text(path, got.bad) + "（その行を飛ばして読んだ）")
+    return got.rows
+
+
+def same(a, b):
+    """2 つのパスが同じ場所か。リンクを辿った実際のパスで比べる。"""
+    return os.path.realpath(a) == os.path.realpath(b)
 
 
 def inside(cwd, path):

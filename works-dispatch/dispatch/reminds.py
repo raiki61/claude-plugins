@@ -10,7 +10,6 @@
 """
 
 import argparse
-import os
 
 import config
 import gitx
@@ -97,7 +96,7 @@ def put(a, ports, cwd):
     if after is None:
         return 2
     # 会社の名前は待ち受けと同じ読み方で決める（wake_hook.plan。設定の置き場の会社の形も読む。違えば知らせが届かない）
-    settings = os.path.dirname(config.path_of(ports.attrs(cwd).get("config"), ports.env))
+    settings = config.folder_of(ports.attrs(cwd).get("config"), ports.env)
     holder = wakenames.address(convos.inbox_company(inbox, settings, ports.git), name)
     rid = deliver.new_id(ports.now())
     waits = remind.waits_for({"on": on, "after": after})

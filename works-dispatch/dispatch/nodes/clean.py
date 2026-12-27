@@ -54,7 +54,7 @@ FINISHED = ("MERGED", "CLOSED")
 
 
 def _same(a, b):
-    return os.path.realpath(a or "") == os.path.realpath(b or "")
+    return filex.same(a or "", b or "")
 
 
 class Unknown(Exception):

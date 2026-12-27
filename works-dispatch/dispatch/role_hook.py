@@ -77,6 +77,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
+    from kit import filex, procx  # noqa: E402
     from ports import chat, term  # noqa: E402
     import cleankeep  # noqa: E402
     import config  # noqa: E402
@@ -99,7 +100,7 @@ for _s in (sys.stdout, sys.stderr):
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 # 会話に「この字で頼め」と渡す dispatch.py の起動コマンド（roster.RUN と同じ作り。この会話のフックは orders を読み込まずに済ませる）
-RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))
+RUN = procx.command_text((sys.executable, DISPATCH_PY))
 
 # 部署でない会話に足す、ほかの会社への頼み方（毎回の起動の量に入るので 1 行に保つ）
 HINT = ("works-dispatch: ここは会社「{company}」のリポジトリだが、この会話は部署ではない。ほかの会社に頼むときは SendMessage でなく "
@@ -256,13 +257,13 @@ def hint_for(cwd, env=os.environ, attrs=None, title=None):
         return None
     attrs = gitx.worktree_attrs(cwd) if attrs is None else attrs
     root = gitx.root_of(common)
-    info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
     if not info.get("source"):
         return None
     text = HINT.format(company=tree.company_name(root, info), run=RUN, other=OTHER_REPO.format(run=RUN))
     here = gitx.git_dir(cwd)
     named = bool(title) and title in [attrs.get("name"), *gitx.former_names(attrs)]
-    if attrs.get("role") and named and here and os.path.realpath(here) == os.path.realpath(common):   # 本社で、席は別の会話が持つ
+    if attrs.get("role") and named and here and filex.same(here, common):   # 本社で、席は別の会話が持つ
         text += "\n" + DESK_HINT.format(name=attrs.get("name") or attrs["role"], session=attrs.get("session") or "-", run=RUN)
     return text
 
@@ -338,17 +339,9 @@ def late_hint(payload, cwd, attrs, env=os.environ, seated_=None):
     return text
 
 
-def _payload(stdin):
-    try:
-        payload = json.loads(stdin.read() or "{}") or {}
-    except ValueError:
-        payload = {}
-    return payload if isinstance(payload, dict) else {}
-
-
 def prompt(stdin=sys.stdin, env=os.environ):
     """UserPromptSubmit（--prompt）。2 本目の会話（stood_down）なら発言を止める。ほかは、役の文が替わっていれば、今の文を足す。"""
-    payload = _payload(stdin)
+    payload = filex.stream_dict(stdin) or {}
     reason = roleseat.stood_down(env)
     if reason:
         # 発言を止める答え（https://code.claude.com/docs/en/hooks の UserPromptSubmit の decision: "block"。発言は会話に入らない）
@@ -436,7 +429,7 @@ def _append_notes(text, cwd, attrs, flags):
 
 
 def main(stdin=sys.stdin, env=os.environ):
-    payload = _payload(stdin)
+    payload = filex.stream_dict(stdin) or {}
     if chat.in_subagent(payload):
         return 0   # サブエージェントの compact の SessionStart。役の本文は本体の会話の物で、サブエージェントに部署を名乗らせない
     if roleseat.stood_down(env):

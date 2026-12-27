@@ -66,7 +66,7 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     if reason is None and count == deliver.STOP_LIMIT and deliver.stop_verdict(payload, attrs, 0, roster.RUN):
         # 差し戻しを使い切った: 止まるのは通すが、知られずに止まらないよう依頼元へ 1 度だけ知らせる（数を上限より 1 つ進めて、2 度は知らせない）
         try:
-            stalled(attrs, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), company_of)
+            stalled(attrs, config.folder_of(attrs.get("config"), os.environ), company_of)
         except Exception as e:  # 知らせの誤りで Stop フックや待ち受けを落とさない（止まるのは通す）。訳は利用者に見せる
             print(f"works-dispatch が、止まった知らせを依頼元へ置けなかった: {e}", file=sys.stderr)
         pathlib.Path(path).write_text(str(count + 1), encoding="utf-8")
@@ -74,7 +74,7 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     if reason is None and attrs.get("delivered") == attrs["ask"]:
         # 結果報告の後: ブランチをメインブランチに入れずに、か畳む部署が終わりの印を打たずに、ターンを終えて残らない（leftover）。数えるのは別の控え
         path, count = read_sent_back(payload, f"{attrs['ask']}-after", tmp_dir)
-        reason = endings.stop_after(payload, cwd, attrs, count, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), gitx,
+        reason = endings.stop_after(payload, cwd, attrs, count, config.folder_of(attrs.get("config"), os.environ), gitx,
                             rearm=lambda: pathlib.Path(path).unlink(missing_ok=True), gh=ghx)   # gh の口も呼ぶ時に引く（試験は偽物に替える）
     if reason is None:
         return None

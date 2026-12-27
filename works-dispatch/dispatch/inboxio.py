@@ -55,13 +55,6 @@ def log(inbox, record):
     filex.append_line(path, json.dumps(record, ensure_ascii=False, sort_keys=True))
 
 
-def _read(path, want=None):
-    got = filex.read_jsonl(path, want=want)
-    if got.bad:
-        filex.warn("注記: " + filex.bad_text(path, got.bad) + "（その行を飛ばして読んだ）")
-    return got.rows
-
-
 _WATCH_MARKS = tuple(f'"kind": "{k}"'.encode() for k in sorted(WATCH_KINDS))   # log が書く字の形（中の文に在る引用符は \\" になるので当たらない）
 
 
@@ -79,12 +72,12 @@ def records(inbox, kinds=None):
 
         def want(line):
             return any(m in line for m in marks)
-    return [r for r in _read(os.path.join(inbox, LOG), want) if (r.get("kind") in kinds if kinds is not None else r.get("kind") not in WATCH_KINDS)]
+    return [r for r in filex.read_rows(os.path.join(inbox, LOG), want=want) if (r.get("kind") in kinds if kinds is not None else r.get("kind") not in WATCH_KINDS)]
 
 
 def watch_records(inbox):
     """待ち受けの動きの行（ledger.WATCH_KINDS）の並び。退けた前の世代（filex.rotate）は読まない。"""
-    return _read(os.path.join(inbox, WATCH_LOG))
+    return filex.read_rows(os.path.join(inbox, WATCH_LOG))
 
 
 def outside_name(via, name):

@@ -5,9 +5,10 @@
 使う側は `from kit import filex` の形でモジュールを読み、各モジュールの `__all__` に在る名前だけを使う。向きは tach.toml の kit（depends_on = []）が守る。
 macOS 付属の Python 3.9 でも読める文法で書く（herdr のタブバーから呼ぶ limits.py が 3.9 で読む）。
 
-- filex: ファイルの原子的な書き込み・ロック・JSON Lines の足しと読み
+- filex: ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・パスの比べ
 - cmdrun: 外のコマンドを起動して待ち、出力を字で受ける
+- procx: ほかの処理が居るかと、コマンドの並びの字
 - timex: UNIX 時刻と字の間の書き換え
 """
 
-__all__ = ["cmdrun", "filex", "timex"]
+__all__ = ["cmdrun", "filex", "procx", "timex"]

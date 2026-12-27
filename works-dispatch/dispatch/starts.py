@@ -65,7 +65,7 @@ def _boss(report_to, company, companies, ports):
     """report_to（名前か「会社/名前」）から依頼元の属性。(属性, 訳か None)。"""
     where, sep, name = report_to.rpartition("/")
     if sep and where:
-        hit = [c for c in companies if c["name"] == where or os.path.basename(os.path.normpath(c["root"])) == where]
+        hit = deliver_target.company_pool(companies, where)
         if not hit:
             return None, f"返す先の会社「{where}」が {term.NAME} に開いていない"
         company = hit[0]
@@ -168,11 +168,11 @@ def start_now(a, ports, cwd, task):
         return 1
     where, sep, name = a.start.strip().rpartition("/")
     if sep and where:
-        pool = [c for c in companies if c["name"] == where or os.path.basename(os.path.normpath(c["root"])) == where]
+        pool = deliver_target.company_pool(companies, where)
     else:
         common = ports.git.common_dir(cwd)
         here = gitx.root_of(common) if common else None
-        pool = [c for c in companies if here and os.path.realpath(c["root"]) == os.path.realpath(here)]
+        pool = [c for c in companies if here and filex.same(c["root"], here)]
     if not pool:
         print("\n".join(notes + [f"止めた: 受け持ち「{a.start}」の会社が {term.NAME} に開いていない（「会社/受け持ち」で渡すか、会社の場所から打つ）"]))
         return 2
@@ -281,6 +281,17 @@ def due_all(a, ports, task, fold=None):
     return worst
 
 
+def dispatch_later(a, ports, cwd, args, log, head):
+    """dispatch.py を引数 args で、会話から切り離して裏で打つ。出力は log に、時刻と head の行の後に書き足す。打った会話の印
+    （CALLER_ENV）は渡さない。"""
+    argv = [sys.executable, DISPATCH_PY, *args] + (["--config", a.config] if a.config else [])
+    env = {k: v for k, v in ports.env.items() if k not in CALLER_ENV}
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(f"--- {timex.utc(ports.now())} {head}\n")
+    ports.spawn(argv, cwd, log, env)
+
+
 def due_later(a, ports, cwd, trigger):
     """入口の --ask か --deliver が通った後に、--due を会話から切り離して裏で打つ（タスクと結果報告が周期を刻む。終わりを待たない）。
     出力は打った場所の会社の受信箱の due.log に書き足す。trigger は出力の頭に書く、打たせた物（タスクか結果報告）。
@@ -291,12 +302,6 @@ def due_later(a, ports, cwd, trigger):
         common = ports.git.common_dir(cwd)
         if not common:
             return
-        log = os.path.join(deliver.inbox_of(common), DUE_LOG)
-        argv = [sys.executable, DISPATCH_PY, "--due"] + (["--config", a.config] if a.config else [])
-        env = {k: v for k, v in ports.env.items() if k not in CALLER_ENV}
-        os.makedirs(os.path.dirname(log), exist_ok=True)
-        with open(log, "a", encoding="utf-8") as f:
-            f.write(f"--- {timex.utc(ports.now())} {trigger}の後\n")
-        ports.spawn(argv, cwd, log, env)
+        dispatch_later(a, ports, cwd, ["--due"], os.path.join(deliver.inbox_of(common), DUE_LOG), f"{trigger}の後")
     except Exception as e:  # タスクと結果報告はもう通った。裏の --due を打てなくても、その終了の値を変えない
         print(f"注記: 周期の来た受け持ちを起動する --due を裏で打てなかった（{e}）。要れば --due を手で打つ")

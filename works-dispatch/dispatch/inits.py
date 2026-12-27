@@ -298,7 +298,7 @@ def _init_company(a, ports, cwd):
     if not root:
         print(f"止めた: {place} が git のリポジトリでない（--repo に代表の clone のパスを渡すか、その clone の中から打つ）")
         return 2
-    settings = os.path.dirname(config.path_of(a.config, os.environ))
+    settings = config.folder_of(a.config, os.environ)
     path = tree.settings_info_path(settings, root) if a.local else os.path.join(root, *tree.INFO_FILE)
     if os.path.exists(path):
         print(f"会社の形はもうある: {path}（上書きしない）")

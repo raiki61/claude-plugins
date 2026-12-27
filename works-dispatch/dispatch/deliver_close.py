@@ -5,6 +5,7 @@
 import json
 import os
 
+from kit import filex
 import config
 import deliver_front
 import endings
@@ -24,7 +25,7 @@ def to_self(mine, attrs, own_inbox):
     この部署の今の名前か --handover で継いだ名前か、依頼元の会話の id がこの部署の会話の id。--reorg --name で替える前の名前は見ない
     （替えた後にその名前を名乗ったほかの部署への結果報告を、自分宛てと見て閉じない）。"""
     inbox = attrs.get("boss-inbox")
-    if not inbox or os.path.realpath(inbox) != os.path.realpath(own_inbox):
+    if not inbox or not filex.same(inbox, own_inbox):
         return False
     names = [mine.get("name")] + gitx.inherited_names(mine)
     return bool(attrs.get("boss") and attrs["boss"] in names
@@ -95,7 +96,7 @@ def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, re
     notes += sent_to(cwd, common, mine, inbox, ports)
     notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
     if common:
-        notes += follow_main(gitx.root_of(common), os.path.dirname(config.path_of(a.config, os.environ)), attrs.get("role"), ports.git)
+        notes += follow_main(gitx.root_of(common), config.folder_of(a.config, os.environ), attrs.get("role"), ports.git)
     print("\n".join(notes + [f"結果報告 {file_id} → {attrs.get('boss') or '依頼元'}  {SELF}（{how}）", f"- 要約: {path}"]))
     return 0
 

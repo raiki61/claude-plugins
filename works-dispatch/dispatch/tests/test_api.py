@@ -10,6 +10,7 @@ import threading
 import types
 import unittest
 
+from kit import procx
 import api_core
 import board
 import boardhttp
@@ -100,7 +101,7 @@ class Reservations(Env):
         res.create(TID, {"id": TID, "state": "starting", "pid": 2 ** 22 + 12345})
         # Windows では処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）ので、居ない pid でも starting のまま
         self.assertEqual(res.live(TID)["state"], "failed" if os.name != "nt" else "starting")
-        self.assertTrue(api_core.pid_alive(2 ** 22 + 12345, posix=False))
+        self.assertTrue(procx.alive(2 ** 22 + 12345, posix=False))
         res.create(TID2, {"id": TID2, "state": "starting", "pid": os.getpid()})
         self.assertEqual(res.live(TID2)["state"], "starting")
 

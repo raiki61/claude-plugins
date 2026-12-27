@@ -10,6 +10,7 @@ import re
 import subprocess
 import types
 
+from kit import filex
 import convos
 import gitx
 import inboxio
@@ -49,7 +50,7 @@ def _inbox_company(inbox, companies, ports):
     """受信箱 inbox を持つ会社（companies の 1 つ）。無ければ None。"""
     for c in companies:
         common = ports.git.common_dir(c["root"])
-        if common and os.path.realpath(deliver.inbox_of(common)) == os.path.realpath(inbox):
+        if common and filex.same(deliver.inbox_of(common), inbox):
             return c
     return None
 
@@ -61,7 +62,7 @@ def note_gates(ports, settings, companies, here_root, dest, payload):
     (止めた訳の並び, 注記の並び)。止めた訳が空なら通した。会社の足しの決まり（my_notes の「## 持ち主の言葉」「## 司令塔の見立て」の
     見出しの印）を、その会社のフックが見えない所（ほかの会社の会話・フックの外・変数を挟んだコマンド）から打った足しにも効かせる
     （タスク 6b548f）。"""
-    here = next((c for c in companies if here_root and os.path.realpath(c["root"]) == os.path.realpath(here_root)), None)
+    here = next((c for c in companies if here_root and filex.same(c["root"], here_root)), None)
     sides = [(dest, "to")] + ([(here, "from")] if here is not None and (dest is None or here["root"] != dest["root"]) else [])
     bad, said_all = [], []
     for company, side in sides:

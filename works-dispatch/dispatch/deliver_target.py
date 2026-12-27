@@ -4,6 +4,7 @@
 
 import os
 
+from kit import filex
 import gitx
 from ports import term
 
@@ -61,8 +62,7 @@ def one_company(pool, name):
 
 def pr_company(name, target, companies, here_root):
     """PR の番号の宛先 target（「#番号」か「会社/#番号」。name は会社の部分か None）の会社。無ければ DeliverError。"""
-    pool = [c for c in companies if ((c["name"] == name or os.path.basename(os.path.normpath(c["root"])) == name) if name
-                                     else here_root and os.path.realpath(c["root"]) == os.path.realpath(here_root))]
+    pool = company_pool(companies, name) if name else [c for c in companies if here_root and filex.same(c["root"], here_root)]
     if not pool:
         raise DeliverError(f"「{target}」の会社が {term.NAME} に開いていない" + (
             "" if name else "（ほかの会社の PR なら「会社/#番号」で宛てる）"))
@@ -186,7 +186,7 @@ def _far_desk(companies, company, name):
 
 def _home(companies, here_root, name):
     """会社を書かずに役で宛てたときの会社（頼む側の会社）。開いていなければ止める。"""
-    home = [c for c in companies if os.path.realpath(c["root"]) == os.path.realpath(here_root)] if here_root else []
+    home = [c for c in companies if filex.same(c["root"], here_root)] if here_root else []
     if not home:
         raise DeliverError(f"「{name}」という部署が無く、頼む側の会社も {term.NAME} に開いていないので役で宛てられない"
                            "（「会社/役」で渡す）")
@@ -257,7 +257,7 @@ def _latest(items):
 
 
 def _same_place(pane, cwd):
-    return bool(cwd and pane.get("cwd")) and os.path.realpath(pane["cwd"]) == os.path.realpath(cwd)
+    return bool(cwd and pane.get("cwd")) and filex.same(pane["cwd"], cwd)
 
 
 def boss_window(attrs, sid, entry, panes, companies):

@@ -110,7 +110,7 @@ def _land_target(ports, repo, name):
 def _land_rules(ports, repo, name, place, attrs, config_path):
     """会社の形を読み、部署の役で [land] の決まりを読む。gh のアカウントも決める。取り込み方が none なら 0 で終える。
     (止めるときの終了の値, (会社の形, 決まり, gh のアカウントを決めた repo))。"""
-    info = tree.read_info(repo.source, os.path.dirname(config.path_of(config_path, os.environ)), ports.git)
+    info = tree.read_info(repo.source, config.folder_of(config_path, os.environ), ports.git)
     rules = land.read_rules(info.get("path"), attrs.get("role"), info.get("text"))
     for n in info["notes"]:
         if n not in rules["problems"]:   # [land] の知らない鍵は、下の止めた訳に出す

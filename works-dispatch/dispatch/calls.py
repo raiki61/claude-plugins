@@ -27,7 +27,7 @@ import tomllib
 
 import cleankeep
 import config
-from kit import filex, timex
+from kit import filex
 import gitx
 from ports import term
 import askboss
@@ -77,13 +77,13 @@ def _company_root(target, ports, cwd, config_path):
     company, sep, name = target.strip().rpartition("/")
     if not name:
         return None, f"宛先「{target}」に役が無い（「会社/役」か役で渡す）"
-    settings = os.path.dirname(config.path_of(config_path, os.environ))
+    settings = config.folder_of(config_path, os.environ)
     if sep and company:
         try:
             *_, companies, _, _ = roster.survey(config_path, ports)
         except term.Error as e:
             return None, f"{term.NAME} を読めないので会社「{company}」を探せない（{e}）"
-        hit = [c for c in companies if c["name"] == company or os.path.basename(os.path.normpath(c["root"])) == company]
+        hit = deliver_target.company_pool(companies, company)
         if not hit:
             return None, f"会社「{company}」が {term.NAME} に開いていない"
         try:
@@ -326,7 +326,7 @@ def fire(after, root, ports, a, task, attrs, members=()):
     どの部署の変更が原因か分からないので、乗った部署の受けているタスクも回すタスクの親に並べる（タスクの行の causes）。"""
     if not after:
         return []
-    info = tree.read_info(root, os.path.dirname(config.path_of(a.config, os.environ)), ports.git)
+    info = tree.read_info(root, config.folder_of(a.config, os.environ), ports.git)
     company = tree.company_name(root, info)
     shape = roleload.load(info["path"], info["text"])
     boss = {k: attrs.get(k) for k in ("ask", "boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")}
@@ -367,16 +367,11 @@ def task_rules(info):
 def task_later(a, ports, source, place):
     """部署を新しく立てた後に、会社の形の [[task.after]] を、--after-task <部署の場所> で会話から切り離して裏で呼ぶ（終わりを待たない。
     ツールが --land まで打つと何分もかかるので、部署を立てる --task・--ask を待たせない。starts.due_later と同じ形）。出力は会社の受信箱の
-    task-after.log に書き足す。打った会話の印（starts.CALLER_ENV）は渡さない。打てなければ注記の 1 行、打てたら None を返す。"""
+    task-after.log に書き足す。打てなければ注記の 1 行、打てたら None を返す。"""
     try:
         common = ports.git.common_dir(source)
-        log = os.path.join(deliver.inbox_of(common), TASK_AFTER_LOG)
-        argv = [sys.executable, DISPATCH_PY, "--after-task", place] + (["--config", a.config] if a.config else [])
-        env = {k: v for k, v in ports.env.items() if k not in starts.CALLER_ENV}
-        os.makedirs(os.path.dirname(log), exist_ok=True)
-        with open(log, "a", encoding="utf-8") as f:
-            f.write(f"--- {timex.utc(ports.now())} 部署 {os.path.basename(place)} を立てた後\n")
-        ports.spawn(argv, source, log, env)
+        starts.dispatch_later(a, ports, source, ["--after-task", place], os.path.join(deliver.inbox_of(common), TASK_AFTER_LOG),
+                              f"部署 {os.path.basename(place)} を立てた後")
     except Exception as e:  # 部署はもう立った。合図を打てなくても、--task の終了の値を変えない
         return f"注記: 部署を立てた後の合図（[[task.after]]）を裏で打てなかった（{e}）。要れば dispatch.py --after-task {place} を手で打つ"
     return None
@@ -392,7 +387,7 @@ def after_task(a, ports, task):
         print(f"止めた: {place} は git の作業場で無い")
         return 2
     root = gitx.root_of(common)
-    info = tree.read_info(root, os.path.dirname(config.path_of(a.config, os.environ)), ports.git)
+    info = tree.read_info(root, config.folder_of(a.config, os.environ), ports.git)
     after, notes = task_rules(info)
     lines = [f"注記: {n}" for n in notes]
     if not after:

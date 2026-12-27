@@ -23,6 +23,31 @@ class GhError(Exception):
     pass
 
 
+def _said(p):
+    """失敗した gh の言い分（長ければ頭の 200 字）。"""
+    return (p.stderr or p.stdout).strip()[:200]
+
+
+def _is_list(got):
+    return isinstance(got, list)
+
+
+def _is_dict(got):
+    return isinstance(got, dict)
+
+
+def _read(argv, what, ok, runner, env):
+    """gh の答えの JSON。gh が失敗したか、JSON でないか、ok(答え) が偽なら GhError（「what を読めない」と gh の言い分）。"""
+    p = runner(argv, env=env)
+    try:
+        got = json.loads(p.stdout) if p.returncode == 0 else None
+    except ValueError:
+        got = None
+    if not ok(got):
+        raise GhError(f"{what} を読めない: {_said(p)}")
+    return got
+
+
 def env_for(user, base_env, runner=_default_runner):
     """base_env の写しに、gh のアカウント user の鍵を GH_TOKEN として入れて返す。base_env は変えない。
     鍵の取り出しは複数アカウントの部品（vendor/multi_account_lib/gh.py の gh_env。正本はリポジトリの libs/multi-account/）に在る。"""
@@ -35,27 +60,17 @@ def env_for(user, base_env, runner=_default_runner):
 def pr_info(repo, number, runner=_default_runner, env=None):
     """1 件の PR を、whose-turn --json の 1 件と同じ名前のフィールド（number・title・head・url）に、状態（state）と fork の PR か（fork。
     head が別のリポジトリ）を足して返す。読めなければ GhError。"""
-    p = runner(["gh", "pr", "view", str(number), "--repo", repo, "--json",
-                "number,title,headRefName,url,state,isCrossRepository"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, dict) or "headRefName" not in got:
-        raise GhError(f"{repo} の #{number} を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    got = _read(["gh", "pr", "view", str(number), "--repo", repo, "--json",
+                "number,title,headRefName,url,state,isCrossRepository"],
+                f"{repo} の #{number}", lambda x: isinstance(x, dict) and "headRefName" in x, runner, env)
     return {"number": got["number"], "title": got["title"], "head": got["headRefName"], "url": got.get("url"),
             "state": got.get("state"), "fork": bool(got.get("isCrossRepository"))}
 
 
 def pr_tip(repo, target, runner=_default_runner, env=None):
     """target（PR の番号・URL・head のブランチの名前）の PR の (先頭の commit, マージ先のブランチ)。読めなければ GhError。"""
-    p = runner(["gh", "pr", "view", str(target), "--repo", repo, "--json", "headRefOid,baseRefName"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, dict) or not got.get("headRefOid") or not got.get("baseRefName"):
-        raise GhError(f"{repo} の PR {target} を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    got = _read(["gh", "pr", "view", str(target), "--repo", repo, "--json", "headRefOid,baseRefName"],
+                f"{repo} の PR {target}", lambda x: isinstance(x, dict) and x.get("headRefOid") and x.get("baseRefName"), runner, env)
     return got["headRefOid"], got["baseRefName"]
 
 
@@ -63,15 +78,10 @@ def pr_for_branch(repo, branch, runner=_default_runner, env=None, base=None):
     """そのブランチを head にする、このリポジトリの PR（fork の PR は数えない。base を渡せば、そこへマージする PR だけ）。
     開いているものが有ればそれ、無ければいちばん新しいもの。
     {number, state, head_sha, base, url} か、PR が無ければ None。読めなければ GhError（片付けは消さない側に倒す）。"""
-    p = runner(["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--limit", "20"]
+    got = _read(["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--limit", "20"]
                + (["--base", base] if base else [])
-               + ["--json", "number,state,headRefOid,isCrossRepository,baseRefName,url"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, list):
-        raise GhError(f"{repo} のブランチ {branch} の PR を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+               + ["--json", "number,state,headRefOid,isCrossRepository,baseRefName,url"],
+                f"{repo} のブランチ {branch} の PR", _is_list, runner, env)
     mine = [x for x in got if isinstance(x, dict) and not x.get("isCrossRepository")]
     pick = next((x for x in mine if x.get("state") == "OPEN"), mine[0] if mine else None)
     return None if pick is None else {"number": pick.get("number"), "state": pick.get("state"),
@@ -82,13 +92,8 @@ def pr_for_branch(repo, branch, runner=_default_runner, env=None, base=None):
 def open_prs_onto(repo, base, runner=_default_runner, env=None):
     """base のブランチをマージ先にした、開いた PR の番号の並び（fork の PR も数える）。読めなければ GhError。
     base のブランチを消すと、GitHub はそれをマージ先にした開いた PR を閉じる（積み重ねた PR）ので、消す前に見る。"""
-    p = runner(["gh", "pr", "list", "--repo", repo, "--base", base, "--state", "open", "--limit", "20", "--json", "number"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, list):
-        raise GhError(f"{repo} のブランチ {base} をマージ先にした PR を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    got = _read(["gh", "pr", "list", "--repo", repo, "--base", base, "--state", "open", "--limit", "20", "--json", "number"],
+                f"{repo} のブランチ {base} をマージ先にした PR", _is_list, runner, env)
     return [x.get("number") for x in got if isinstance(x, dict)]
 
 
@@ -104,13 +109,8 @@ def merged_prs_of(repo, sha, runner=_default_runner, env=None):
     読む所は merged_pr_of と同じ。ほかの部署のブランチへ squash でマージした PR（積み重ねた PR）の commit は、どのブランチの祖先にも
     ならないので、マージ先をここで知る（2026-11-01、example-app の #2280 が feat/base に squash で入り、--retire と
     引数なしの dispatch が部署を畳めなかった。タスク番号 bc8c0b）。"""
-    p = runner(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, list):
-        raise GhError(f"{repo} の commit {sha[:12]} の PR を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    got = _read(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"],
+                f"{repo} の commit {sha[:12]} の PR", _is_list, runner, env)
     return [(x.get("number"), x["base"]["ref"]) for x in got if isinstance(x, dict) and x.get("merged_at")
             and isinstance(x.get("base"), dict) and x["base"].get("ref")]
 
@@ -127,14 +127,9 @@ def issue_info(repo, number, runner=_default_runner, env=None):
     """1 件の issue の {number, title, url, state, prs}。prs は、その issue を閉じる PR（Development のフィールド）の番号のうち、
     このリポジトリのもの。issue に結んだブランチから PR を作ると、GitHub はブランチの結びつきを外して PR に置き換える（GitHub の文書
     「Creating a branch to work on an issue」）ので、ブランチが見えなくなった issue は、この PR からブランチを辿る。読めなければ GhError。"""
-    p = runner(["gh", "issue", "view", str(number), "--repo", repo, "--json",
-                "number,title,url,state,closedByPullRequestsReferences"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, dict) or "title" not in got:
-        raise GhError(f"{repo} の issue #{number} を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    got = _read(["gh", "issue", "view", str(number), "--repo", repo, "--json",
+                "number,title,url,state,closedByPullRequestsReferences"],
+                f"{repo} の issue #{number}", lambda x: isinstance(x, dict) and "title" in x, runner, env)
     owner, name = repo.split("/", 1)
     prs = [r.get("number") for r in got.get("closedByPullRequestsReferences") or []
            if isinstance(r, dict) and (r.get("repository") or {}).get("name") == name
@@ -154,7 +149,7 @@ def issue_branches(repo, number, runner=_default_runner, env=None):
     p = runner(["gh", "api", "graphql", "-f", f"query={LINKED_BRANCHES}", "-f", f"owner={owner}", "-f", f"name={name}",
                 "-F", f"number={int(number)}"], env=env)
     if p.returncode != 0:
-        raise GhError(f"{repo} の issue #{number} に結んだブランチを読めない: {(p.stderr or p.stdout).strip()[:200]}")
+        raise GhError(f"{repo} の issue #{number} に結んだブランチを読めない: {_said(p)}")
     try:
         issue = json.loads(p.stdout)["data"]["repository"]["issue"]
         nodes = issue["linkedBranches"]["nodes"]
@@ -168,7 +163,7 @@ def issue_develop(repo, number, base, runner=_default_runner, env=None):
     作った後に issue_branches で読み戻す（ここでは返さない）。失敗は GhError。"""
     p = runner(["gh", "issue", "develop", str(number), "--repo", repo, "--base", base], env=env)
     if p.returncode != 0:
-        raise GhError(f"{repo} の issue #{number} にブランチを結べない: {(p.stderr or p.stdout).strip()[:200]}")
+        raise GhError(f"{repo} の issue #{number} にブランチを結べない: {_said(p)}")
 
 
 def login(runner=_default_runner, env=None):
@@ -176,7 +171,7 @@ def login(runner=_default_runner, env=None):
     p = runner(["gh", "api", "user", "--jq", ".login"], env=env)
     name = p.stdout.strip()
     if p.returncode != 0 or not name:
-        raise GhError(f"gh のログイン名を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+        raise GhError(f"gh のログイン名を読めない: {_said(p)}")
     return name
 
 
@@ -205,7 +200,7 @@ def pr_activity(repo, number, me, runner=_default_runner, env=None):
     except (ValueError, KeyError, TypeError):
         got = None
     if not isinstance(got, dict):
-        raise GhError(f"{repo} の #{number} の動きを読めない: {(p.stderr or p.stdout).strip()[:200]}")
+        raise GhError(f"{repo} の #{number} の動きを読めない: {_said(p)}")
     nodes = lambda k: (got.get(k) or {}).get("nodes") or []
     who = lambda actor: (actor or {}).get("login")
     author = who(got.get("author"))
@@ -225,14 +220,9 @@ def pr_activity(repo, number, me, runner=_default_runner, env=None):
 
 def runs_for(repo, branch, sha, runner=_default_runner, env=None):
     """そのブランチのその commit の GitHub Actions の run を新しい順に [{id, status, conclusion, url}]。読めなければ GhError。"""
-    p = runner(["gh", "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20",
-                "--json", "databaseId,status,conclusion,url,createdAt"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, list):
-        raise GhError(f"{repo} のブランチ {branch} の run を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    got = _read(["gh", "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20",
+                "--json", "databaseId,status,conclusion,url,createdAt"],
+                f"{repo} のブランチ {branch} の run", _is_list, runner, env)
     got = sorted((x for x in got if isinstance(x, dict)), key=lambda x: x.get("createdAt") or "", reverse=True)
     return [{"id": x.get("databaseId"), "status": x.get("status"), "conclusion": x.get("conclusion"), "url": x.get("url")}
             for x in got]
@@ -242,13 +232,8 @@ def watch_run(repo, run_id, runner=_default_runner, env=None):
     """run が終わるまで待ち（gh run watch）、終わりの {id, status, conclusion, url} を読み直して返す。
     緑か赤かは、watch の終わりの値でなく読み直した conclusion で決める。読めない・まだ終わっていなければ GhError。"""
     runner(["gh", "run", "watch", str(run_id), "--repo", repo], env=env)
-    p = runner(["gh", "run", "view", str(run_id), "--repo", repo, "--json", "databaseId,status,conclusion,url"], env=env)
-    try:
-        got = json.loads(p.stdout) if p.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, dict):
-        raise GhError(f"{repo} の run {run_id} を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    got = _read(["gh", "run", "view", str(run_id), "--repo", repo, "--json", "databaseId,status,conclusion,url"],
+                f"{repo} の run {run_id}", _is_dict, runner, env)
     if got.get("status") != "completed":
         # watch が途中で切れた（通信・認証）。途中の run を赤と取り違えない
         raise GhError(f"{repo} の run {run_id} を待ち終える前に gh run watch が戻った（今の状態 {got.get('status')}）")
@@ -280,5 +265,5 @@ def create_pr(repo, branch, base, runner=_default_runner, env=None):
     p = runner(["gh", "pr", "create", "--repo", repo, "--head", branch, "--base", base, "--fill"], env=env)
     url = (p.stdout or "").strip().splitlines()[-1:] if p.returncode == 0 else []
     if not url:
-        raise GhError(f"{repo} のブランチ {branch} から PR を出せない: {(p.stderr or p.stdout).strip()[:200]}")
+        raise GhError(f"{repo} のブランチ {branch} から PR を出せない: {_said(p)}")
     return url[0]

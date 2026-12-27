@@ -95,12 +95,9 @@ def read_part(got):
         return None
     path = os.path.join(got["inbox"], wakenames.LOG)
     try:
-        read = filex.read_jsonl(path, end=pos)
+        return filex.read_rows(path, end=pos)
     except OSError:
         return None
-    if read.bad:
-        filex.warn("注記: " + filex.bad_text(path, read.bad) + "（その行を飛ばして読んだ）")
-    return read.rows
 
 
 def must_clear(payload, attrs):
@@ -196,7 +193,7 @@ def adopt_batch(got, attrs, main):
     替える（--land の受け取りと同じ手。batch.adoptable と landrebase.adopt）。受け取ったら添える文、受け取る物が無ければ None。
     束の後に commit を足した作業場（受け取りの手が onto）は替えない（足した commit は書きかけで、部署の次の --land が受け取って入れる）。"""
     root, cwd = got["root"], got["cwd"]
-    info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.get("config"), os.environ), gitx)
     rules = land.read_rules(info.get("path"), attrs.get("role"), info.get("text"))
     branch = gitx.branch(cwd)
     if rules["problems"] or rules["batch"] < 2 or not rules["queue"] or not branch:

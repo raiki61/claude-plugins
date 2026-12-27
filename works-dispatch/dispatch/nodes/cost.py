@@ -81,7 +81,7 @@ def save(path, new):
     path = pathlib.Path(path)
     old = load(path)
     data = {"schema": 1, **{w: (old[w] + list(new.get(w) or []))[-KEEP:] for w in WINDOWS}}
-    filex.replace(path, json.dumps(data, ensure_ascii=False))
+    filex.write_json(path, data)
 
 
 def main(argv=None):

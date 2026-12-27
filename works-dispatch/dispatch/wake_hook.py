@@ -135,7 +135,7 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
         if not (roleseat.renews(payload, cwd, attrs, env, lambda a: same(a.get("pid"))) or (desk and same(attrs.get("pid")))):
             return None   # 窓口は、--desk が書いた会話の処理（company.pid）の会話なら、ターンの終わりでも続きと見る
         adopt = True
-    info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
     company = tree.company_name(root, info)
     names = wakenames.addresses(company, attrs, gitx.former_names(attrs))
     return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": names, "session": sid, "owner": parent(),
@@ -422,17 +422,9 @@ def _adopt_here(got, payload, env):
     return True
 
 
-def _hook_payload(stdin):
-    """フックの入力（JSON）を読む。読めなければ None。"""
-    try:
-        return json.loads(stdin.read() or "{}") or {}
-    except ValueError:
-        return None
-
-
 def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop, now=time.time, env=os.environ):
     argv = sys.argv[1:] if argv is None else argv
-    payload = _hook_payload(stdin)
+    payload = filex.stream_dict(stdin)
     if payload is None:
         return 0
     if chat.in_subagent(payload):

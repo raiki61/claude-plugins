@@ -81,7 +81,7 @@ def inherit_trust(path_of_file, source, clone, vouchers=()):
         # 鍵は効いた。2026-10-16 に 2.1.301 で確かめた）を、Claude Code が書いた区切りに揃えて書く
         key = mine or key_like(found, os.path.realpath(clone))
         projects[key] = {**(have or {}), "hasTrustDialogAccepted": True}
-    filex.replace(path_of_file, json.dumps(data, ensure_ascii=False, indent=2))   # 前のファイルの権限を引き継ぐ
+    filex.write_json(path_of_file, data, indent=2)   # 前のファイルの権限を引き継ぐ
     return "inherited"
 
 

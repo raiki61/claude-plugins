@@ -12,8 +12,7 @@ handover.py が持つ。
   company.former-names で今の名前に読み替える（renamed）。前の会話のペインに打ち込まない。
 """
 
-import os
-
+from kit import filex
 import gitx
 
 KIND = "handover"
@@ -30,7 +29,7 @@ def unfinished(records, from_name, to_place):
     done = {r.get("id") for r in rows_of(records) if r.get("status") == DONE}
     hits = [r for r in rows_of(records) if r.get("status") == STARTED and r.get("id") not in done
             and (r.get("from") or {}).get("name") == from_name
-            and os.path.realpath((r.get("to") or {}).get("place") or "") == os.path.realpath(to_place)]
+            and filex.same((r.get("to") or {}).get("place") or "", to_place)]
     return hits[-1] if hits else None
 
 

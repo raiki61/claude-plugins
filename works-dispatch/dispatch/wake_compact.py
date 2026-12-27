@@ -31,9 +31,7 @@ def context_of(path, tail=2_000_000):
     """会話の記録（transcript_path）の最後の応答が読んだ文脈のトークン（input + cache_read + cache_creation）。読めなければ None。
     数が全部 0 の行（Claude Code が書く <synthetic> の応答。エラーや割り込みの行）は飛ばす。"""
     try:
-        with open(path, "rb") as f:
-            f.seek(max(0, os.path.getsize(path) - tail))
-            lines = f.read().splitlines()
+        lines = filex.tail(path, tail).splitlines()
     except (OSError, TypeError):
         return None
     for line in reversed(lines):

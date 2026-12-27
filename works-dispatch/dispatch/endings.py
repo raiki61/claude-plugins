@@ -192,7 +192,7 @@ def finish_here(a, ports, cwd):
         print(f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す")
         return 2
     common, place = ports.git.common_dir(cwd), ports.git.git_dir(cwd)
-    if not common or not place or os.path.realpath(place) == os.path.realpath(common):
+    if not common or not place or filex.same(place, common):
         print("止めた: 窓口は畳まない。会話を空にしてよい区切りなら --rest で印す")
         return 2
     if attrs.get("lifecycle") == gitx.PERSISTENT:
@@ -350,7 +350,7 @@ def leftover(cwd, attrs, g=gitx, gh=ghx):
     if not attrs.get("role") or not ask or attrs.get("delivered") != ask or attrs.get(wakenames.FINISHED):
         return None
     common, place = g.common_dir(cwd), g.git_dir(cwd)
-    if not common or not place or os.path.realpath(place) == os.path.realpath(common):
+    if not common or not place or filex.same(place, common):
         return None
     inbox = deliver.inbox_of(common)
     if wakequeue.queued(inbox, place):

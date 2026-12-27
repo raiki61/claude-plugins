@@ -6,7 +6,6 @@
 （チェック D9〔tests/fences.py〕の外す所）。ツールを替えるときは ports とここを直す。
 """
 
-import json
 import os
 import pathlib
 import shlex
@@ -367,14 +366,9 @@ class Ports:
         """--then の控え（THEN_FILE）の key の 1 件を record に書き替える（ほかの PR の物は残す）。今の控えが読めなければ、
         その 1 件だけの控えに書き直す（読むのは人だけで、送り直しの判断には使わない）。"""
         path = pathlib.Path(limits_dir) / THEN_FILE
-        try:
-            got = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            got = {}
-        if not isinstance(got, dict):
-            got = {}
+        got = filex.read_dict(path) or {}
         got[key] = record
-        filex.replace(path, json.dumps(got, ensure_ascii=False, indent=1, sort_keys=True))
+        filex.write_json(path, got, indent=1, sort_keys=True)
 
     def state(self, config_dir, path):
         """そのフォルダの中の会話の状態を Claude Code 自身に問う（claude agents --json の status。idle・busy・waiting など）。

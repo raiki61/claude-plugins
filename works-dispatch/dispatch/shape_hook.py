@@ -14,13 +14,13 @@ git fetch の後）。そのターンを終えた会話のこのフックが、�
 """
 
 import hashlib
-import json
 import os
 import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
+    from kit import filex  # noqa: E402
     import config  # noqa: E402
     import gitx  # noqa: E402
     from nodes import tree  # noqa: E402
@@ -53,7 +53,7 @@ def run(payload, env=os.environ, sync=_sync):
         return False, []
     root = gitx.root_of(common)
     config_path = gitx.worktree_attrs(cwd).get("config")
-    info = tree.read_info(root, os.path.dirname(config.path_of(config_path, env)), gitx)
+    info = tree.read_info(root, config.folder_of(config_path, env), gitx)
     if not info.get("text"):
         return False, []
     digest = hashlib.sha256(info["text"].encode("utf-8")).hexdigest()
@@ -74,12 +74,9 @@ def run(payload, env=os.environ, sync=_sync):
 
 
 def main(stdin=sys.stdin, env=os.environ):
+    payload = filex.stream_dict(stdin) or {}
     try:
-        payload = json.loads(stdin.read() or "{}") or {}
-    except ValueError:
-        payload = {}
-    try:
-        _, lines = run(payload if isinstance(payload, dict) else {}, env)
+        _, lines = run(payload, env)
     except Exception as e:  # フックの誤りで会話を止めない
         lines = [str(e)]
     if lines:

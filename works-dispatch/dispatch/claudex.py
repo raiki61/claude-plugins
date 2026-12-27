@@ -14,7 +14,7 @@ import re
 import sys
 
 import claudex_talk
-from kit import cmdrun
+from kit import cmdrun, filex
 from vendor import claude_auth
 
 
@@ -158,12 +158,8 @@ def model_aliases(config_dir, env):
     書いていない別名は入れない（その別名は Anthropic のモデルのまま）。正本は settings.json で、dispatch の設定には写さない。
     中継（LiteLLM など）がその名前をさらに別のモデルへ送るか（付け替え）は、ここでは読まない。読めない・JSON でなければ {}。"""
     folder = claudex_talk.settings_folder(config_dir, env)
-    try:
-        with open(os.path.join(os.path.expanduser(folder), "settings.json"), encoding="utf-8") as f:
-            raw = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(raw, dict):
+    raw = filex.read_dict(os.path.join(os.path.expanduser(folder), "settings.json"))
+    if raw is None:
         return {}
     got = raw.get("env") if isinstance(raw.get("env"), dict) else {}
     out = {alias: got[key] for alias, key in MODEL_ENV if isinstance(got.get(key), str) and got[key]}

@@ -39,6 +39,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from kit import filex  # noqa: E402
 from ports import chat, term  # noqa: E402
 import config  # noqa: E402
 import gitx  # noqa: E402
@@ -159,7 +160,7 @@ class _Retire:
     def row(self, assume_stopped=()):
         """部署の行（rows の並びのうち、この部署の作業場の物）。無ければ None。"""
         got = self.rows(self.cfg, self.repo, self.ports, self.ports.places(self.repo), self.notes, assume_stopped)
-        return next((r for r in got if os.path.realpath(r["path"]) == os.path.realpath(self.path)), None)
+        return next((r for r in got if filex.same(r["path"], self.path)), None)
 
     def kept(self, why, code=1):
         """残した訳を属性 company.retire-kept とログに書いて出す（--dry-run なら出すだけ）。code。"""

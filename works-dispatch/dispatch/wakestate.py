@@ -33,8 +33,8 @@ def warm_state(inbox, place, session, tasks):
 def warm_note(inbox, place, session, tasks, sent, stopped=False, spent=0):
     """keepalive を送った本数と、止めたかと、送った分の費用の累計を控えに書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
-    filex.replace(warm_path(inbox, place), json.dumps({"session": session, "tasks": tasks, "sent": sent, "stopped": stopped,
-                                                         "spent": spent}, ensure_ascii=False))
+    filex.write_json(warm_path(inbox, place), {"session": session, "tasks": tasks, "sent": sent, "stopped": stopped,
+                                              "spent": spent})
 
 
 def compact_path(inbox, place):
@@ -61,8 +61,8 @@ def compact_state(inbox, place, session):
 def compact_note(inbox, place, session, asked=False, deferred=0, judged=False, ending=False, forced=False):
     """compact の判断の控えを書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
-    filex.replace(compact_path(inbox, place), json.dumps({"session": session, "asked": asked, "deferred": deferred, "ending": ending,
-                                                            "judged": judged, "forced": forced}, ensure_ascii=False))
+    filex.write_json(compact_path(inbox, place), {"session": session, "asked": asked, "deferred": deferred, "ending": ending,
+                                                 "judged": judged, "forced": forced})
 
 
 def compact_forget(inbox, place):
@@ -139,8 +139,7 @@ def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
             and (before.get("session"), before.get("ask"), before.get("tasks")) == (session, ask, tasks)):
         at = before["at"]
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
-    filex.replace(path, json.dumps({"session": session, "ask": ask, "tasks": tasks, "at": at, "transcript": transcript, "pos": pos},
-                                     ensure_ascii=False))
+    filex.write_json(path, {"session": session, "ask": ask, "tasks": tasks, "at": at, "transcript": transcript, "pos": pos})
 
 
 def idle_wait(inbox, place, session):
@@ -162,7 +161,7 @@ def waiting_kept(inbox, place):
     path = waiting_path(inbox, place)
     got = filex.read_dict(path)
     if got:
-        filex.replace(path, json.dumps({**got, "kept": True}, ensure_ascii=False))
+        filex.write_json(path, {**got, "kept": True})
 
 
 def long_wait(inbox, place, attrs, now=None):
@@ -228,7 +227,7 @@ def read_vacant(inbox, place):
 
 
 def write_vacant(inbox, place, state):
-    filex.replace(vacant_path(inbox, place), json.dumps(state, ensure_ascii=False))
+    filex.write_json(vacant_path(inbox, place), state)
 
 
 def has_history(inbox, place):

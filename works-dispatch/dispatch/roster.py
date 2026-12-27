@@ -7,9 +7,9 @@ orders.py から下ろした（orders.py と reorg.py が互いを import する
 import os
 import pathlib
 import re
-import shlex
 import sys
 
+from kit import filex, procx
 import config
 import deliver_target
 import ghx
@@ -129,7 +129,7 @@ def _pr_place(pr, target, companies, here_root, cfg, ports):
             raise deliver_target.DeliverError(f"PR #{number} のブランチ {head or '-'} の作業場が {company['name']} に"
                                               + ("無い（--pr で開いてから打つ）" if not hits else "2 つ以上ある"))
         return company, hits[0]
-    here = [c for c in companies if here_root and os.path.realpath(c["root"]) == os.path.realpath(here_root)]
+    here = [c for c in companies if here_root and filex.same(c["root"], here_root)]
     unread = []
     for group in (here, [c for c in companies if c not in here]):
         hits = []
@@ -225,7 +225,7 @@ DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 
 # 部署に「この字で返せ」と渡す dispatch.py の起動コマンド。今動いている Python で、パスは / 区切りで引用符を付ける
 # （Windows の Claude Code の Bash のツールは Git Bash で、\ と空白のパスがそのままでは崩れ、python3 が無いこともある）
-RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))
+RUN = procx.command_text((sys.executable, DISPATCH_PY))
 
 
 def run_for(config_dir, env=os.environ):
@@ -243,4 +243,4 @@ def run_for(config_dir, env=os.environ):
     except (OSError, ValueError, AttributeError):
         return RUN
     there = next((p for p in (pathlib.Path(e["installPath"]) / here.parent.name / here.name for e in entries) if p.is_file()), None)
-    return " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, there)) if there else RUN
+    return procx.command_text((sys.executable, there)) if there else RUN

@@ -68,9 +68,7 @@ def _exit(done):
 
 def _tail(path, n=160):
     try:
-        with open(path, "rb") as f:
-            f.seek(max(0, os.path.getsize(path) - n))
-            return " ".join(f.read().decode("utf-8", "ignore").split())   # 切った所で割れた字は捨てる（「�」を出さない）
+        return " ".join(filex.tail(path, n).decode("utf-8", "ignore").split())   # 切った所で割れた字は捨てる（「�」を出さない）
     except OSError:
         return ""
 
@@ -267,7 +265,7 @@ def note_size(inbox, place, name, chars):
         except FileNotFoundError:  # noqa: S110
             pass   # 前から収まっている（控えは超えたときだけ書く）
         return
-    filex.replace(path, json.dumps({"place": place, "name": name, "chars": chars, "at": time.time()}, ensure_ascii=False))
+    filex.write_json(path, {"place": place, "name": name, "chars": chars, "at": time.time()})
 
 
 def oversize(inbox):

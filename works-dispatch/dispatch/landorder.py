@@ -31,7 +31,7 @@ def place(repo, ports, config_path):
 def _rules(repo, ports, config_path):
     """((列の置き場, メインブランチ〔無ければ None〕, 束の上限), None) か、読めなければ (None, 訳)。"""
     g = ports.git
-    info = tree.read_info(repo.source, os.path.dirname(config.path_of(config_path, os.environ)),
+    info = tree.read_info(repo.source, config.folder_of(config_path, os.environ),
                           committed=lambda root: tree.committed_info(root, g))
     rules = land.read_rules(info.get("path"), None, info.get("text"))
     if rules["problems"]:

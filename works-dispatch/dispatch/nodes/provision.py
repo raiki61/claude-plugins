@@ -36,6 +36,7 @@ import shutil
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from kit import filex  # noqa: E402
 import config  # noqa: E402
 import ghx  # noqa: E402
 import gitx  # noqa: E402
@@ -165,7 +166,7 @@ def _read_back(out, made, seen, branch, notes, g):
     misses = []
     if seen is None or not seen.get("workspace"):
         misses.append(f"作った後の読み戻しで、ブランチ {branch} の場所の作業場が {term.NAME} に見えない")
-    elif os.path.realpath(seen["path"]) != os.path.realpath(made["path"]):
+    elif not filex.same(seen["path"], made["path"]):
         misses.append(f"作った後の読み戻しで、ブランチ {branch} の場所が {seen['path']}（{made['path']} のはず）")
     elif g.branch(made["path"]) != branch:
         misses.append(f"作った後の読み戻しで、{made['path']} のブランチが {g.branch(made['path'])}（{branch} のはず）")
@@ -374,7 +375,7 @@ def desk_seat(place, common, attrs):
     本社でない worktree の窓口の属性は、gitx.worktree_attrs が写しと見て空と読むので、それで読んだ属性ならここには来ない。"""
     if not place or not common:
         return False
-    return os.path.realpath(place) == os.path.realpath(common) or bool(attrs.get("pid"))
+    return filex.same(place, common) or bool(attrs.get("pid"))
 
 
 def mark(path, source, attrs, g=gitx):

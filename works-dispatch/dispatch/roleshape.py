@@ -20,7 +20,7 @@ def shape_at(cwd, attrs, env):
     if not common:
         return None
     root = gitx.root_of(common)
-    info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
     return root, info, roleload.load(info["path"], info["text"])
 
 
@@ -43,7 +43,7 @@ def launch_key(cwd, attrs, env=os.environ):
     if the_role is None or shape["problems"] or info.get("problems"):
         return None
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
-    if here and common and os.path.realpath(here) == os.path.realpath(common):
+    if here and common and filex.same(here, common):
         return rolelaunch.launch_key(the_role)   # 窓口は部署でないので受け持ちを引かない（--move の _move_desk が起動する値と揃える）
     # 部署だけの値（立てるときの --model・--effort。属性 company.model・company.effort）も入れる（会社の形の値へ戻して起動し直さない）
     return rolelaunch.launch_key(the_role, role.duty_of(info.get("skills", []), attrs.get("name")), rolelaunch.own_of(attrs))
@@ -76,7 +76,7 @@ def role_duty(cwd, attrs, env):
     if the_role is None and (shape["problems"] or info.get("problems")):
         return None
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
-    desk = here and common and os.path.realpath(here) == os.path.realpath(common)
+    desk = here and common and filex.same(here, common)
     return the_role, None if desk else role.duty_of(info.get("skills", []), attrs.get("name"))
 
 

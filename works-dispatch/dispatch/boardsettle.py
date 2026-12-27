@@ -209,7 +209,7 @@ def _reply_to(q, a, ports):
     if not (reply.get("name") and inbox):
         return None
     try:
-        company = convos.inbox_company(inbox, os.path.dirname(config.path_of(a.config, ports.env)), ports.git)
+        company = convos.inbox_company(inbox, config.folder_of(a.config, ports.env), ports.git)
     except (OSError, gitx.GitError):
         return None
     return wakenames.address(company, reply["name"]) if company else None

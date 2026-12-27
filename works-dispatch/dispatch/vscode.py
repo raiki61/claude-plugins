@@ -23,11 +23,12 @@ attention の描く側は 1 回に 1 件を頼むが、ここは全件の頼み�
 ページは開かない。開けなくても dispatch は失敗にしない（path を添えた、人に見せる 1 行を返すだけ）。
 """
 
-import json
 import os
 import pathlib
 import secrets
 import time
+
+from kit import filex
 
 OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら開かない。未設定とほかの値は開く（attention の /catchup と同じ旗・同じ意味）
 VIEW_TYPE = "simpleHtmlViewer.preview"  # 拡張 Simple HTML Viewer の view type（attention の /catchup setup が紐付ける）
@@ -63,20 +64,8 @@ def windows(base, now):
 
 def _proto(beat):
     """印に書かれた頼みの版。版を書かない前の拡張と、書きかけ・消えかけで読めない印は 1。"""
-    try:
-        got = json.loads(beat.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 1
-    got = got.get("proto", 1) if isinstance(got, dict) else 1
+    got = (filex.read_dict(beat) or {}).get("proto", 1)
     return got if isinstance(got, int) else 1
-
-
-def _write(path, data):
-    """書きかけを拡張に読ませない（拡張は .json で終わる名前だけを読むので、.tmp に書いてから置き換える）。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def _acks(base, rid, alive):
@@ -86,14 +75,8 @@ def _acks(base, rid, alive):
 
 def _answers(base, rid, alive):
     """頼み rid への、頼んだ窓の返事の dict の並び。読めない返事は失敗の返事として数える。"""
-    out = []
-    for p in _acks(base, rid, alive):
-        try:
-            got = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            got = None
-        out.append(got if isinstance(got, dict) else {"ok": False, "error": "返事を読めない"})
-    return out
+    seen = (filex.read_dict(p) for p in _acks(base, rid, alive))
+    return [{"ok": False, "error": "返事を読めない"} if got is None else got for got in seen]
 
 
 def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
@@ -107,8 +90,8 @@ def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
     rids = {}
     for i, p in enumerate(paths):
         rid = f"{int(clock() * 1000)}-{os.getpid()}-{i}-{secrets.token_hex(3)}"
-        _write(base / "requests" / f"{rid}.json",
-               {"id": rid, "path": p, "view_type": VIEW_TYPE, "preview": False, "at": clock()})
+        filex.write_json(base / "requests" / f"{rid}.json",
+                         {"id": rid, "path": p, "view_type": VIEW_TYPE, "preview": False, "at": clock()})
         rids[p] = rid
     want, seen, last = len(alive) * len(rids), 0, clock()
     while True:

@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 
+from kit import filex
 from nodes import deliver, land, landcheck
 import gitx
 
@@ -36,7 +37,7 @@ def sweep(place, made):
         except OSError:  # noqa: S112 消せないファイルは飛ばす（片付けの失敗で止めない）
             continue
         folder = os.path.dirname(target)
-        while os.path.realpath(folder) != os.path.realpath(place):
+        while not filex.same(folder, place):
             try:
                 os.rmdir(folder)   # 空になったフォルダだけ消える
             except OSError:

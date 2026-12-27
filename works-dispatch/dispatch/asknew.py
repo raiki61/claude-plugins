@@ -9,9 +9,9 @@ import argparse
 import contextlib
 import functools
 import io
-import os
 import sys
 
+from kit import filex
 import config
 import gitx
 import queues
@@ -28,7 +28,7 @@ def asked_name(target, ask_id):
 def own_branch(cwd, branch, source, g=gitx):
     """頼んだ会話の居る場所（cwd）が、同じリポジトリのブランチの作業場（linked worktree）で、そのブランチ（branch）を開いているか。"""
     common, theirs = g.common_dir(cwd), g.common_dir(source)
-    if not common or not theirs or os.path.realpath(common) != os.path.realpath(theirs):
+    if not common or not theirs or not filex.same(common, theirs):
         return False
     return g.is_main_worktree(cwd) is False and g.branch(cwd) == branch
 

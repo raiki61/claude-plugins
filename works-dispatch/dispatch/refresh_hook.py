@@ -15,7 +15,6 @@
 裏で走るのでターンの終わりを待たせない。誤りは stderr に 1 行出し、会話は止めない。
 """
 
-import json
 import os
 import pathlib
 import sys
@@ -23,6 +22,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
+    from kit import filex  # noqa: E402
     from ports import chat, chat_proc, term  # noqa: E402
     import windows  # noqa: E402
     import gitx  # noqa: E402
@@ -86,12 +86,9 @@ def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_
 
 
 def main(stdin=sys.stdin, env=os.environ):
+    payload = filex.stream_dict(stdin) or {}
     try:
-        payload = json.loads(stdin.read() or "{}") or {}
-    except ValueError:
-        payload = {}
-    try:
-        status = run(payload if isinstance(payload, dict) else {}, env)
+        status = run(payload, env)
     except Exception as e:  # フックの誤りで会話を止めない
         status = str(e)
     if status == "failed" or status not in (None, "sent", "busy", "typing", "clearing", "unseen"):

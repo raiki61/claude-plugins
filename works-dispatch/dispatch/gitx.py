@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 
+from kit import filex
 import gitcore
 
 # gitx はモジュールそのものが git の口（Ports.git）で、呼ぶ側と試験の偽物（tests/fakegit.py）は gitx の名前で呼ぶ。役目で分けた先の名前を、ここから出し直す
@@ -113,7 +114,7 @@ def is_main_worktree(cwd, runner=gitcore.default_runner):
     lines = (out or "").splitlines()
     if len(lines) != 2:
         return None
-    return os.path.realpath(lines[0]) == os.path.realpath(lines[1])
+    return filex.same(lines[0], lines[1])
 
 
 def head_sha(cwd, runner=gitcore.default_runner):

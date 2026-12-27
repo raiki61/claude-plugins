@@ -10,7 +10,7 @@ import time
 import uuid
 
 from ports import chat_proc
-from kit import filex
+from kit import filex, procx
 import wakenames
 import wakestate
 
@@ -63,9 +63,9 @@ def claim(inbox, place, names, session, owner, token, now):
     """その場所の待ち受けの印を書く（前の待ち受けの印を上書きして、前の物を終わらせる）。読んだ所が無ければログの終わりを書く
     （待ち受けが居た跡。順番待ちに積んでよい印になる）。"""
     with _mark_lock(mark_path(inbox, place)):
-        filex.replace(mark_path(inbox, place), json.dumps(
-            {"names": names, "session": session, "owner": owner, "pid": os.getpid(), "token": token, "place": place,
-             "since": now, PARKS: True}, ensure_ascii=False))
+        filex.write_json(mark_path(inbox, place), {
+            "names": names, "session": session, "owner": owner, "pid": os.getpid(), "token": token, "place": place, "since": now,
+            PARKS: True})
     if wakestate.read_pos(inbox, place) is None:
         filex.replace(wakestate.pos_path(inbox, place), str(wakestate.size_of(os.path.join(inbox, wakenames.LOG))))
 
@@ -90,13 +90,7 @@ def alive(mark, now=None, posix=os.name != "nt", starts=None):
     （会話が終わった後に同じ番号の処理が起きると、os.kill だけでは生きて見えた）。since の無い・0 の印（前の版の印と試験）は見ない。"""
     if posix:
         owner = mark.get("owner")
-        if not isinstance(owner, int) or owner <= 1:
-            return False
-        try:
-            os.kill(owner, 0)
-        except PermissionError:  # noqa: S110
-            pass   # 処理は在り、別の利用者の物（生きている）
-        except OSError:
+        if not isinstance(owner, int) or owner <= 1 or not procx.alive(owner, posix):
             return False
         since = mark.get("since")
         born = (starts or {}).get(owner)

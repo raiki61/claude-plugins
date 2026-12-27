@@ -105,7 +105,7 @@ def _tip(place, call, g=gitx, gh=ghx):
 
 def _rules(place, attrs, g):
     """place の会社の形の [land] の決まりを、部署の役で読む（land.read_rules の形。--land が読むのと同じ会社の形と役）。"""
-    info = tree.read_info(gitx.root_of(g.common_dir(place)), os.path.dirname(config.path_of(attrs.get("config"), os.environ)), g)
+    info = tree.read_info(gitx.root_of(g.common_dir(place)), config.folder_of(attrs.get("config"), os.environ), g)
     return land.read_rules(info.get("path"), attrs["role"], info.get("text"))
 
 

@@ -62,8 +62,8 @@ def _owed(records, old, prev_path):
     out = []
     for r in records:
         sender = r.get("from") or {}
-        if r.get("kind") == "forwarded" and (sender.get("name") == old or os.path.realpath(sender.get("place") or "-")
-                                             == os.path.realpath(prev_path)) and not {r.get("id"), r.get("child")} & back:
+        if r.get("kind") == "forwarded" and (sender.get("name") == old or filex.same(sender.get("place") or "-", prev_path)) \
+                and not {r.get("id"), r.get("child")} & back:
             out.append(r["id"])
     return list(dict.fromkeys(out))
 
@@ -72,14 +72,14 @@ def _children(companies, old, inbox):
     """依頼元が前の部署で、まだ結果報告していない部署（どの会社でも）の「会社/名前（タスク番号）」の並び。"""
     return [f"{c['name']}/{d['attrs'].get('name') or d['branch']}（{d['attrs'].get('ask')}）" for c in companies for d in c["departments"]
             if wake.pending(d["attrs"]) and d["attrs"].get("boss") == old
-            and os.path.realpath(d["attrs"].get("boss-inbox") or "-") == os.path.realpath(inbox)]
+            and filex.same(d["attrs"].get("boss-inbox") or "-", inbox)]
 
 
 def _find_prev(ports, source, old, here):
     """同じ会社の場所のうち、今の名前が old の物の並び（[{path, attrs, place, head}]）と、old を前の名前に持つほかの場所の並び。"""
     hits, former = [], []
     for w in ports.git.listed_worktrees(source):
-        if os.path.realpath(w["path"]) == os.path.realpath(here):
+        if filex.same(w["path"], here):
             continue
         got = ports.attrs(w["path"])
         if not got.get("role"):
@@ -153,7 +153,7 @@ class _Handover:
         self.place = ports.git.git_dir(self.here)
         self.inbox = inbox = deliver.inbox_of(common)
         self.log = os.path.join(inbox, deliver.LOG)
-        self.settings = settings = os.path.dirname(config.path_of(a.config, os.environ))
+        self.settings = settings = config.folder_of(a.config, os.environ)
         self.company = tree.company_name(source, tree.read_info(source, settings, ports.git))
         self.records = deliver.records(inbox) if os.path.isdir(inbox) else []
         return None
@@ -170,7 +170,7 @@ class _Handover:
         hits, former = _find_prev(self.ports, self.source, old, self.here)
         if not hits:
             done = [r for r in ho.rows_of(self.records) if r.get("status") == ho.DONE and (r.get("from") or {}).get("name") == old
-                    and os.path.realpath((r.get("to") or {}).get("place") or "-") == os.path.realpath(place)]
+                    and filex.same((r.get("to") or {}).get("place") or "-", place)]
             if done:
                 print(f"{old} はもうこの部署へ移してある（引き継ぎ {done[-1]['id']}）。移す物は無い")
                 return 0

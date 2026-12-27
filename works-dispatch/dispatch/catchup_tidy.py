@@ -10,6 +10,7 @@ catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.
 import argparse
 import os
 
+from kit import filex
 import catchup_depts
 import cleans
 import config
@@ -21,7 +22,7 @@ from ports import chat, term
 def pane_at(h, path):
     """作業フォルダがちょうど path で、herdr が Claude Code の会話を見ているペインの ID（無ければ None）。読めなければ HerdrError。"""
     return next((p["pane_id"] for p in h.panes()
-                 if p.get("agent") == chat.AGENT and os.path.realpath(p.get("cwd") or "") == os.path.realpath(path)), None)
+                 if p.get("agent") == chat.AGENT and filex.same(p.get("cwd") or "", path)), None)
 
 
 def busy_panes(h, place):
@@ -89,7 +90,7 @@ def fold_pr_departments(a, repo, ports, places, names, listed):
     PR の無いブランチ（PR を出す前の issue の部署）と開いている PR の部署は触らない。返すのは報告の行。"""
     out = []
     # 宛先の会社は --ask と待ち受けと同じ名前（会社の形の name、無ければフォルダの名前。tree.company_name）
-    company = tree.company_name(repo.source, tree.read_info(repo.source, os.path.dirname(config.path_of(a.config, os.environ)), ports.git))
+    company = tree.company_name(repo.source, tree.read_info(repo.source, config.folder_of(a.config, os.environ), ports.git))
     for p in sorted(places, key=lambda p: p["path"]):
         name = names[p["branch"]]
         try:

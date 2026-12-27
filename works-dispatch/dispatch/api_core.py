@@ -24,7 +24,7 @@ import threading
 import time
 import tomllib
 
-from kit import filex, timex
+from kit import filex, procx, timex
 import inboxio
 from taskcore import claim as C
 from taskcore import ledger, states
@@ -169,20 +169,6 @@ def allowed(scope, need):
 
 # ---- 予約 ----
 
-def pid_alive(pid, posix=os.name != "nt"):
-    """その処理が居るか。Windows では確かめない（os.kill は 0 を渡しても処理を止める。nodes/tools._alive と同じ）ので、居るとみなす
-    （starting の予約を failed に倒さない側）。"""
-    if not posix:
-        return True
-    try:
-        os.kill(int(pid), 0)
-    except ProcessLookupError:
-        return False
-    except (PermissionError, ValueError, TypeError, OverflowError):
-        return isinstance(pid, int)   # 居るが権限が無い（ほかの利用者の処理）
-    return True
-
-
 class Reservations:
     """api-requests/<番号>.json。作るのは os.link（名前が在れば失敗）、書き足しは一時のファイルから os.replace。"""
 
@@ -193,12 +179,7 @@ class Reservations:
         return os.path.join(self.folder, f"{i}.json")
 
     def read(self, i):
-        try:
-            with open(self.path(i), encoding="utf-8") as f:
-                got = json.load(f)
-            return got if isinstance(got, dict) else None
-        except (OSError, ValueError):
-            return None
+        return filex.read_dict(self.path(i))
 
     def create(self, i, data):
         """予約を作る。もう在れば False。"""
@@ -215,12 +196,12 @@ class Reservations:
             os.unlink(tmp)
 
     def update(self, i, data):
-        filex.replace(self.path(i), json.dumps(data, ensure_ascii=False, sort_keys=True))
+        filex.write_json(self.path(i), data, sort_keys=True)
 
     def live(self, i):
         """予約を読む。起動の途中（starting）で、起動を回すプロセスが居なければ failed に書き直す（列の先頭で 503 が続かない）。"""
         rec = self.read(i)
-        if rec and rec.get("state") == STARTING and not pid_alive(rec.get("pid")):
+        if rec and rec.get("state") == STARTING and not procx.alive(rec.get("pid")):
             rec = {**rec, "state": FAILED, "said": "起動を回していたプロセスが途中で終わった（同じ中身は新しい番号で送り直す）"}
             self.update(i, rec)
         return rec

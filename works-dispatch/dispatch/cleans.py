@@ -6,6 +6,7 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 
 import os
 
+from kit import filex
 import cleankeep
 import config
 import endings
@@ -69,7 +70,7 @@ class _DeptLookup:
         # 長い id（company.session）が無い部署は、短い id（company.job。会話の一覧の id）で引く。job は前の裏の会話のまま残りうるので、
         # 部署の場所でほかの会話が動いていればそちらを返す（動いているとみなして畳まない）
         here = [self.entry(acc, s) for acc, items in self.listed.values() for s in items
-                if s.get("cwd") and os.path.realpath(s["cwd"]) == os.path.realpath(path)]
+                if s.get("cwd") and filex.same(s["cwd"], path)]
         live = [s for s in here if not clean.ended(s)]
         return next(iter(live), None) or next((s for s in here if s.get("id") == attrs.get("job")), None)
 
@@ -311,7 +312,7 @@ def _clean_places(cfg, repo, apply, ports, found, cwds, seen, failed):
     """_clean の PR の作業場の段。seen は (部署の行, 会話の置き場の数, 消せる物が有るか)。終わりの値を返す。"""
     depts, agent_count, removable = seen
     # 設定の [[repos]] に無い会社: PR の作業場は見ない（PR の状態を GitHub に問うのは、PR を開く回に使うリポジトリだけ）
-    known = any(os.path.realpath(r.source) == os.path.realpath(repo.source) for r in cfg.repos)
+    known = any(filex.same(r.source, repo.source) for r in cfg.repos)
     rows = _candidates(repo, ports, found, cwds, _changed(repo)) if known else []
     if not rows:
         if not depts and not agent_count:

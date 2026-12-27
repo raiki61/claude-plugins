@@ -6,11 +6,11 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 
 import os
 import pathlib
-import shlex
 import subprocess
 import sys
 import time
 
+from kit import procx
 import config
 import gitx
 import roleload
@@ -20,7 +20,7 @@ from nodes import deliver, provision, role, tree, wake
 
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))   # roster.RUN と同じ字
+RUN = procx.command_text((sys.executable, DISPATCH_PY))   # roster.RUN と同じ字
 RETIRES = "retires"   # 受信箱の下の、--retire を走らせた出力の置き場
 MOVES = "moves"   # 受信箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
 
@@ -80,7 +80,7 @@ def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os
     common = gitx.common_dir(where)
     root = gitx.root_of(common) if common else got["root"]
     try:
-        info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
+        info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
         if info.get("problems"):
             raise ValueError("; ".join(info["problems"]))
         company = tree.company_name(root, info)

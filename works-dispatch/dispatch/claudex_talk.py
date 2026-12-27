@@ -8,6 +8,7 @@ import os
 import re
 import time
 
+from kit import filex
 
 PLUGINS_FILE = "installed_plugins.json"   # 設定のフォルダの plugins/ の下の、入れたプラグインの控え
 TAIL_BYTES = 262144   # 会話の記録の終わりから読む大きさ（tail_lines。最後の答えの行が入る大きさ）
@@ -39,9 +40,7 @@ def tail_lines(payload):
     """会話の記録（transcript_path）の終わりの方（TAIL_BYTES）の行の並び。記録が無い・読めなければ None。頭の行は切れていることがある。"""
     path = transcript(payload)
     try:
-        with open(path, "rb") as f:
-            f.seek(max(0, os.path.getsize(path) - TAIL_BYTES))
-            return f.read().decode("utf-8", "replace").splitlines()
+        return filex.tail(path, TAIL_BYTES).decode("utf-8", "replace").splitlines()
     except (OSError, TypeError):
         return None
 

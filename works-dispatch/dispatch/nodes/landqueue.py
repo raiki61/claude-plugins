@@ -247,11 +247,8 @@ def batches(queue):
     """束の控えの並び [(札の名, 控え)]（名の順）。読めない控えは飛ばす。"""
     out = []
     for path in sorted((Path(queue) / BATCHES).glob("*.json")):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):  # noqa: S112
-            continue   # 書きかけか壊れた控え。入ったかの正は写しが祖先かなので、飛ばしても誤って受け取らない（束の設計 8.1）
-        if isinstance(record, dict) and isinstance(record.get("members"), list):
+        record = filex.read_dict(path)   # None は書きかけか壊れた控え。入ったかの正は写しが祖先かなので、飛ばしても誤って受け取らない（束の設計 8.1）
+        if record and isinstance(record.get("members"), list):
             out.append((path.name[:-len(".json")], record))
     return out
 

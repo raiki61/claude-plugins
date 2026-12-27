@@ -90,12 +90,10 @@ def held(inbox, cwd, place, attrs=None, gone=False):
     here, last = os.path.realpath(cwd), None
     path = os.path.join(inbox, wakenames.LOG)
     try:
-        read = filex.read_jsonl(path)
+        rows = filex.read_rows(path)
     except OSError:
         return None
-    if read.bad:
-        filex.warn("注記: " + filex.bad_text(path, read.bad) + "（その行を飛ばして読んだ）")
-    for got in read.rows:
+    for got in rows:
         at = os.path.realpath(got.get("place") or "")
         if (got.get("kind") in ("held", "handed") and got.get("place") and (at == here or at.startswith(here + os.sep))
                 and got.get("session") == mark.get("session")):

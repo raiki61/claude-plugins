@@ -10,7 +10,7 @@ import re
 
 import endings
 import gitx
-from kit import timex
+from kit import filex, timex
 import roster
 import rolelaunch
 import deliver_target
@@ -308,7 +308,7 @@ def dept_talk(dept, items):
     if mine:
         return mine
     here = [x for x in items if x.get("kind") == "background" and x.get("state") not in ("done", "failed", "stopped")
-            and x.get("cwd") and os.path.realpath(x["cwd"]) == os.path.realpath(dept["path"])]
+            and x.get("cwd") and filex.same(x["cwd"], dept["path"])]
     return here[0] if len(here) == 1 else None
 
 

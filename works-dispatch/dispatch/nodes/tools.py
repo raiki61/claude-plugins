@@ -27,6 +27,8 @@ import re
 import shutil
 import tempfile
 
+from kit import procx
+
 TAIL_LINES = 20   # 外れの記録と回すタスクに載せる、ツールの出力の終わりの行数
 PREFIX = "works-dispatch-tool-"   # 走らせる場所の親のフォルダの名前の頭（tempfile.mkdtemp の prefix）
 OWNER = "works-dispatch-tool pid "   # 走らせる場所の鍵の訳。後ろに作った処理の pid
@@ -155,20 +157,7 @@ def is_place(path):
     return os.path.basename(path or "") == "tree" and os.path.basename(os.path.dirname(path or "")).startswith(PREFIX)
 
 
-def _alive(pid, posix=os.name != "nt"):
-    """その処理が居るか。Windows では確かめない（os.kill は 0 を渡しても処理を止める）ので、居るとみなす（消さない側に倒す）。"""
-    if not posix:
-        return True
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        return True
-    except (OSError, OverflowError):
-        return False
-    return True
-
-
-def leftovers(entries, alive=_alive, exists=os.path.exists):
+def leftovers(entries, alive=procx.alive, exists=os.path.exists):
     """git の worktree の並び（gitx.listed_worktrees）のうち、ツールを走らせる場所で、作った処理がもう居ない物のパスの並び。
     鍵の訳が OWNER と pid の物はその pid の処理が居なければ、ほかの物は親のフォルダがもう無ければ、残り物とみる。ほかの物は、鍵の無い
     物（この版より前の place が作った。この版の place は作っている途中から鍵が在る）と、ほかの訳の鍵（git が作る途中に掛ける
@@ -217,7 +206,7 @@ def settle(entry, g, root):
     return got
 
 
-def sweep(root, g, alive=_alive):
+def sweep(root, g, alive=procx.alive):
     """leftovers を settle で消す。(消した settle の並び, 消せなかった (パス, 訳のキー〔GIT_FAILED〕, 人向けの訳) の並び)。書く口。"""
     done, failed = [], []
     entries = g.listed_worktrees(root)

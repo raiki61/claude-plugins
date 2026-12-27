@@ -7,6 +7,7 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 import os
 import time
 
+from kit import filex
 import calls
 import config
 import convos
@@ -107,7 +108,7 @@ def survey_companies(config_path, ports, only=None, plugins=False):
     roots = tree.roots(workspaces_, panes, ports.common_of,
                        list(dict.fromkeys(s["cwd"] for items in sessions_.values() for s in items if s.get("cwd"))))
     if only:
-        roots = [r for r in roots if os.path.realpath(r) == os.path.realpath(only)]
+        roots = [r for r in roots if filex.same(r, only)]
     settings = os.path.dirname(path)
     companies = roster.companies_of(roots, panes, sessions_, settings, ports, notes)
     for d in (d for c in companies for d in c["departments"]):
@@ -170,7 +171,7 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
     out = []
     info = tree.read_info(c["root"], settings, ports.git)
     shape = roleload.load(info["path"], info["text"])
-    listed = next((r.gh_user for r in repos if r.source and os.path.realpath(r.source) == os.path.realpath(c["root"])), None)
+    listed = next((r.gh_user for r in repos if r.source and filex.same(r.source, c["root"])), None)
     gh_user = role.gh_user(listed, shape)[0]   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
     office = next((d["attrs"] for d in c["departments"] if d["head_office"]), {})
     for d in c["departments"]:

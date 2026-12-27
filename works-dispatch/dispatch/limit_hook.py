@@ -17,7 +17,6 @@ dispatch.py --move <会社>/<名前> --if-limited を、この会話から切り
 movehold.WAIT はこの AGAIN と同じにする: 続けたターンがまた断られたら、このフックがまた走る）。
 """
 
-import json
 import os
 import pathlib
 import subprocess
@@ -26,6 +25,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
+    from kit import filex  # noqa: E402
     import config  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
@@ -73,7 +73,7 @@ def plan(payload, attrs_of=placeattrs.read, closed_of=closed):
         return None   # 畳む部署は、タスクを受けている間だけ移す（until-idle の受け持ちの部署は、タスクの途中で枠が尽きうる）
     # 会社を添えて宛てる（ほかの会社に同じ名前の部署が在ると、名前だけの --move は止まる。wake_hook.py の起動し直しと同じ宛て方）
     root = gitx.root_of(common)
-    info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.get("config"), os.environ), gitx)
     target = f"{tree.company_name(root, info)}/{name}"
     argv = [sys.executable, DISPATCH_PY, "--move", target, "--if-limited"] + (["--config", attrs["config"]] if attrs.get("config") else [])
     out = os.path.join(deliver.inbox_of(common), MOVES, f"{_label(target)}-{int(time.time())}.log")
@@ -95,11 +95,8 @@ def _recent(out_dir, target, now):
 
 
 def main(stdin=sys.stdin, spawn=subprocess.Popen, now=time.time):
-    try:
-        payload = json.loads(stdin.read() or "{}") or {}
-    except ValueError:
-        return 0
-    got = plan(payload) if isinstance(payload, dict) else None
+    payload = filex.stream_dict(stdin)
+    got = None if payload is None else plan(payload)
     if not got:
         return 0
     argv, cwd, out = got

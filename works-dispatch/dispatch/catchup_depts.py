@@ -91,7 +91,7 @@ def talk_away_places(ports, places, listed):
         mine = [x for x in panes if p.get("workspace") and x.get("workspace_id") == p["workspace"]]
         attrs = ports.attrs(p["path"])
         here = sorted((s for items in listed.values() for s in items
-                       if s.get("cwd") and os.path.realpath(s["cwd"]) == os.path.realpath(p["path"])),
+                       if s.get("cwd") and filex.same(s["cwd"], p["path"])),
                       key=lambda s: -(s.get("startedAt") or 0))
         talk = next((s for s in here if attrs.get("session") and s.get("sessionId") == attrs["session"]), None) or next(iter(here), None)
         if convos.talk_away({"panes": mine, "state": tree.session_state(talk)}, ports):
@@ -109,7 +109,7 @@ def department_worktrees(places, ports, source, pr=False):
     ブランチに居ない作業場は、消えかけ（prunable。フォルダが無い）でない物だけ（前に開いていたブランチを reflog から読むため）。"""
     out = []
     for p in places:
-        if (not p.get("linked") or os.path.realpath(p["path"]) == os.path.realpath(source)
+        if (not p.get("linked") or filex.same(p["path"], source)
                 or not p.get("branch") and p.get("prunable")):
             continue
         attrs = ports.attrs(p["path"])
