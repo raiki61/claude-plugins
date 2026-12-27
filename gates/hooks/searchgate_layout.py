@@ -4,6 +4,9 @@
 # 繰り返しの頭の語(kinds の値。ScopeFlow と CdReach が繰り返しを見分ける)
 LOOPS = {"for", "select", "while", "until"}
 
+# if・while・until のブロックで次の区画を始める語 → その区画が条件か
+_NEXT_PART = {"then": False, "do": False, "else": False, "elif": True}
+
 
 def layout(cr, tokens, kinds=None, negs=None, braces=None):
     """単純コマンドごと(split_commands と同じ順)の (囲むブロックの道, 括弧の深さ, 直前の区切り((演算子, 深さ) の列), 語の頭)。
@@ -100,8 +103,7 @@ class _Layout:
 
     def _on_reserved(self, i, tok):
         """コマンドの頭の予約語。`{`・`!` と、if・while・until のブロックの開きと区画の替わり(then・do・else・elif)を覚える。"""
-        stack = self.stack
-        top = stack[-1] if stack else None
+        top = self.stack[-1] if self.stack else None
         if tok == "{":
             self.opened.append(len(self.out))
         if tok == "!":
@@ -109,16 +111,17 @@ class _Layout:
         elif self.neg and tok in ("{", "if", "while", "until"):
             self.neg = "?"
         if tok in ("if", "while", "until"):
-            self.nid += 1
-            stack.append([self.nid, tok, 0, True, False])
-            if self.kinds is not None:
-                self.kinds[self.nid] = tok
-        elif top and tok in ("then", "do", "else"):
-            top[2], top[3] = top[2] + 1, False
-        elif top and tok == "elif":
-            top[2], top[3] = top[2] + 1, True
-        i += 1
-        return i
+            self._open_block(tok)
+        elif top and tok in _NEXT_PART:
+            top[2], top[3] = top[2] + 1, _NEXT_PART[tok]
+        return i + 1
+
+    def _open_block(self, tok):
+        """if・while・until のブロックを開く。初めの区画は条件。"""
+        self.nid += 1
+        self.stack.append([self.nid, tok, 0, True, False])
+        if self.kinds is not None:
+            self.kinds[self.nid] = tok
 
     def _on_head(self, tok):
         """コマンドの頭の語。頭(囲むブロックの道・深さ・前の区切り・語)を決め、for・select・case のブロックの開きと閉じを覚える。"""

@@ -25,7 +25,7 @@ if・繰り返しの中の代入も、走ったときの値として解く。解
   searchgate_limits  1 つのコマンドの検査で読む量の上限と、読んだ量(SPENT)
   searchgate_paths   起点の場所の決まり(広い場所 WIDE・パスを比べる形・起点の解き方・Hit)
   searchgate_text    コマンドの字の読み(置換の中身・引用したヒアドキュメントの本文を除く)
-  searchgate_tools   探すツールごとの引数の読み(起点・前置を越えた走るコマンド・殻に渡す中身。粗選別の WORD_RE)
+  searchgate_tools   探すツールごとの引数の読み(起点・前置を越えた走るコマンド・殻に渡す中身。粗選別の has_search_word)
   searchgate_layout  単純コマンドごとの囲むブロックと区切り(layout)
   searchgate_reach   cd の効果が後ろのコマンドに届くか・必ず走ったか(ScopeFlow の基底 CdReach)
   searchgate_scope   cd と変数の追い(coldread の BodyFiles に足す ScopeFlow)
@@ -46,7 +46,7 @@ from searchgate_limits import READ_COST, READS_MAX, SPENT  # noqa: E402
 from searchgate_paths import WIDE_TEXT, Hit, check_path, glob_root, is_abs, resolve  # noqa: E402
 from searchgate_text import _filled_copy, substitutions, without_quoted_bodies, word_substitutions  # noqa: E402
 from searchgate_tools import (  # noqa: E402
-    FD, FD_PLACEHOLDER_RE, FIND, SHELLS, WORD_RE, command_words, fd_split, find_execs, glued_find_args, parallel_lines,
+    FD, FD_PLACEHOLDER_RE, FIND, SHELLS, command_words, fd_split, find_execs, glued_find_args, has_search_word, parallel_lines,
     parallel_words, shell_script, shell_stdin, starts_of, stdin_scripts)
 from searchgate_scope import scope_class  # noqa: E402
 
@@ -82,7 +82,7 @@ def _worth_reading(command, depth):
     if depth > MAX_DEPTH:
         # 読む段の終わりより深い中身(二重引用の中の $( )・bash -c・eval など)に探すツールの語が在れば、読み切れないとして止める
         # (前は黙って通し、9 段より深い `$(echo …"$(rg foo /)"…)`・`$(… bash -c 'rg foo /' …)` を通していた)
-        if WORD_RE.search(command.replace("\\n", "\n").replace("\\t", "\t")):
+        if has_search_word(command):
             raise ValueError("$( )・bash -c などの入れ子が深く、探す場所を読み切れない")
         return False
     if not command.strip():
@@ -104,7 +104,7 @@ def _unparsed(cr, command):
     # ただし、探すツールの語が、区切りを引用したヒアドキュメントの本文(シェルが展開も実行もしない字)の中にしか無ければ
     # 通す(前は `git commit -m "$(cat <<'EOF'` の本文の「grep -r」「find (x)」の字で止めていた)
     rest = without_quoted_bodies(cr, command)
-    if rest is not None and not WORD_RE.search(rest.replace("\\n", "\n").replace("\\t", "\t")):
+    if rest is not None and not has_search_word(rest):
         return
     raise ValueError("コマンドを読めない形(`$[ ]`・`<<\\EOF` など)なので、探す起点を決められない")
 
@@ -115,10 +115,7 @@ def _check_text(cr, text, cwd, depth, outer, bodies):
     # 読む。語に留めたままだと、9 段より深い `$(echo $(…$(rg foo /)…))` の中を読まずに通す
     tokens = cr.tokenize(text, words=depth < MAX_DEPTH)
     if tokens is None:
-        # 引用が閉じないなどで読めない: 素の find / だけは字面で拾う(シェルもたいてい走らせないが、落とすと黙って通る)
-        m = re.search(r"(?:^|[\s;&|(`])(?:find|bfs|gfind)\s+(?:-[HLP]\s+)*(\S+)", text)
-        if m:
-            check_path(m.group(0).split()[0].lstrip(";&|(`"), m.group(1).strip("'\""), cwd)
+        _check_literal(text, cwd)
         return
     cmds = cr.split_commands(tokens)
     files = Scope(cmds, cwd, bodies, text, tokens)
@@ -136,6 +133,13 @@ def _check_text(cr, text, cwd, depth, outer, bodies):
         if inner not in seen:
             for place in ticks or places:
                 check_command(cr, inner, place, depth + 1, files if cmds else outer, bodies)
+
+
+def _check_literal(text, cwd):
+    """引用が閉じないなどで語に割れない字: 素の find / だけは字面で拾う(シェルもたいてい走らせないが、落とすと黙って通る)。"""
+    m = re.search(r"(?:^|[\s;&|(`])(?:find|bfs|gfind)\s+(?:-[HLP]\s+)*(\S+)", text)
+    if m:
+        check_path(m.group(0).split()[0].lstrip(";&|(`"), m.group(1).strip("'\""), cwd)
 
 
 def _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks):
@@ -188,23 +192,21 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
     if hops == "parallel" and _check_parallel_lines(cr, files, words, here, depth):
         return
     name = os.path.basename(words[0])
-    if name in SHELLS:
-        _check_shell(cr, files, cmds, k, c, words, bodies, here, depth)
+    if name in SHELLS or name == "eval":
+        for script in _scripts(cr, cmds, k, name, words, bodies):
+            check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
         return
-    if name == "eval":
-        check_command(cr, " ".join(words[1:]), here, depth + 1, before_scope(cr, cmds, k, files, bodies, " ".join(words[1:])))
-        return
-    args = words[1:]
-    if name in FIND:
-        args = glued_find_args(cmds, k)[len(c.args) - len(words) + 1:]
-    if hops == "parallel":
-        args = parallel_words(args)
+    args = _tool_args(cmds, k, name, words, hops)
     _check_runs(cr, files, name, args, here, depth)
     piped = any(op == "|" for op, _ in c.ops)
     for start in starts_of(name, args, piped, hops):
-        if "$" in start:
-            start = files.var(start)
-        check_path(name, start, here)
+        check_path(name, files.var(start) if "$" in start else start, here)
+
+
+def _tool_args(cmds, k, name, words, hops):
+    """k 番目のコマンドが走らせるツール name(words[0])の引数。find は割れた式を繋ぎ直し、parallel は ::: の後ろの値を足す。"""
+    args = glued_find_args(cmds, k)[len(cmds[k].args) - len(words) + 1:] if name in FIND else words[1:]
+    return parallel_words(args) if hops == "parallel" else args
 
 
 def _check_parallel_lines(cr, files, words, here, depth):
@@ -217,14 +219,14 @@ def _check_parallel_lines(cr, files, words, here, depth):
     return False
 
 
-def _check_shell(cr, files, cmds, k, c, words, bodies, here, depth):
-    """bash・sh などの殻(words[0])が走らせる中身(-c の字か、標準入力のスクリプト)を見る。"""
+def _scripts(cr, cmds, k, name, words, bodies):
+    """eval と殻(bash・sh など)の name が走らせる中身の字の並び: eval の引数か、殻の -c の字か、標準入力のスクリプト。"""
+    if name == "eval":
+        return [" ".join(words[1:])]
     script = shell_script(words[1:])
     if script is not None:
-        check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
-    elif shell_stdin(words[1:]):
-        for script in stdin_scripts(cr, cmds, k, c, bodies):
-            check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
+        return [script]
+    return stdin_scripts(cr, cmds, k, cmds[k], bodies) if shell_stdin(words[1:]) else []
 
 
 def _check_runs(cr, files, name, args, here, depth):
@@ -302,13 +304,10 @@ def main():
     cwd = raw.get("cwd") or None
     if not isinstance(args, dict):
         raise ValueError("tool_input が object でない")
-    if tool == "Bash":
-        command = args.get("command", "")
-        if not isinstance(command, str):
-            raise ValueError("tool_input.command が文字列でない")
-        if not WORD_RE.search(command.replace("\\n", "\n").replace("\\t", "\t")):
-            return   # 探すツールの語が無い(bash -c・eval・$( ) の中も字としては同じ文字列に在る。printf 'cd /\nfind .' | sh の \n は改行と見る)
-    elif tool not in ("Glob", "Grep"):
+    command = args.get("command", "")
+    if tool == "Bash" and not isinstance(command, str):
+        raise ValueError("tool_input.command が文字列でない")
+    if tool not in ("Glob", "Grep") and not (tool == "Bash" and has_search_word(command)):
         return
     cr = load_coldread()
     try:

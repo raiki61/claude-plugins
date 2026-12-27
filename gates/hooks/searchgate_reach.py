@@ -251,36 +251,48 @@ class CdReach:
         && の後ろの `{ }` のまとまりは 1 つのコマンドと見て、まとまりの頭から ; 改行だけで繋がる cd を同じ組に入れ、まとまりの
         印を区画の道の代わりに返す(2 つ目からの cd は、区画と同じく必ず走ると見る)。"""
         if j not in self._units:
-            self._units[j] = (None, None)
-            path, d, ops, _ = self.lay[j]
-            after = self.lay[j + 1][2] if j + 1 < len(self.lay) else []
-            if any(op == "||" and dep <= d for op, dep in after):
-                return self._units[j]   # cd が落ちても後ろが走る
-            # cd がまとまり(`{ }`)の頭か、頭から ; 改行だけで繋がる所に在れば、まとまりを 1 つのコマンドと見て、頭の前の && と
-            # 閉じの } の後ろの && の繋がりまでを組にする(前は cd の前の区切りだけを見て、`[ -d build ] && { cd build; make; cd ..; }`
-            # の組を make の前で切り、入らなかった場所にも cd .. を当てていた)
-            got = self._brace_unit(j, path, d)
-            if got is None:
-                return self._units[j]   # まとまりが落ちても後ろが走る
-            head, scan, key = got
-            plain = [(op, dep) for op, dep in self.lay[head][2] if op not in "()"]
-            if plain and all(op == "&&" and dep == d for op, dep in plain):
-                for m in range(scan, len(self.lay)):
-                    if len(self.lay[m][0]) <= len(path) and any(
-                            op not in ("&&", "(", ")") and dep <= d or op == ")" and dep < d
-                            for op, dep in self.lay[m][2]):
-                        self._units[j] = (m, key)
-                        break
-                else:
-                    self._units[j] = (len(self.lay), key)   # 組がコマンドの終わりまで続く(`a && { b; cd x; rg y .; }`)
-            elif path and not path[-1][2] and self.kinds.get(path[-1][0]) == "if":
-                inside = [m for m in self._inside(path[-1][0]) if self.lay[m][0] == path]
-                # 区画の中で cd より前に break・continue・return が在れば(入れ子の中も)、区画に入った場所が cd の前で抜けて
-                # 後ろに来る(前は組と見て後ろの cd を必ず走ると読み、`for i in 1 2; do if true; then cd ..; if [ -f .zshrc ]; then
-                # break; fi; cd src; fi; done; rg foo .` を ~/src で通していた)。exit はシェルを抜けるので後ろに来ない
-                jumps = any(self.lay[m][3] in ("break", "continue", "return") for m in self._inside(path[-1][0])
-                            if m < j and self.lay[m][0][:len(path)] == path)
-                if not jumps and all(op in (";", "\n", "(", ")") for m in inside if m <= j and self.lay[m][1] == d
-                                     for op, _ in self.lay[m][2]):
-                    self._units[j] = (inside[-1] + 1, path)
+            self._units[j] = self._unit_of(j)
         return self._units[j]
+
+    def _unit_of(self, j):
+        """_unit_end の答え(_unit_end が j ごとに 1 度だけ引く)。"""
+        path, d, _, _ = self.lay[j]
+        after = self.lay[j + 1][2] if j + 1 < len(self.lay) else []
+        if any(op == "||" and dep <= d for op, dep in after):
+            return None, None   # cd が落ちても後ろが走る
+        # cd がまとまり(`{ }`)の頭か、頭から ; 改行だけで繋がる所に在れば、まとまりを 1 つのコマンドと見て、頭の前の && と
+        # 閉じの } の後ろの && の繋がりまでを組にする(前は cd の前の区切りだけを見て、`[ -d build ] && { cd build; make; cd ..; }`
+        # の組を make の前で切り、入らなかった場所にも cd .. を当てていた)
+        got = self._brace_unit(j, path, d)
+        if got is None:
+            return None, None   # まとまりが落ちても後ろが走る
+        head, scan, key = got
+        plain = [(op, dep) for op, dep in self.lay[head][2] if op not in "()"]
+        if plain and all(op == "&&" and dep == d for op, dep in plain):
+            return self._chain_end(scan, path, d), key
+        if path and not path[-1][2] and self.kinds.get(path[-1][0]) == "if":
+            return self._part_unit(j, path, d)
+        return None, None
+
+    def _chain_end(self, scan, path, d):
+        """&& の組の後ろのコマンドの番号。scan から見て、道 path・深さ d の && の繋がりが切れる所。"""
+        for m in range(scan, len(self.lay)):
+            if len(self.lay[m][0]) <= len(path) and any(
+                    op not in ("&&", "(", ")") and dep <= d or op == ")" and dep < d
+                    for op, dep in self.lay[m][2]):
+                return m
+        return len(self.lay)   # 組がコマンドの終わりまで続く(`a && { b; cd x; rg y .; }`)
+
+    def _part_unit(self, j, path, d):
+        """if の区画 path のじかの j 番目の cd(深さ d)の、区画の組 → _unit_end の答え。"""
+        block = self._inside(path[-1][0])
+        inside = [m for m in block if self.lay[m][0] == path]
+        # 区画の中で cd より前に break・continue・return が在れば(入れ子の中も)、区画に入った場所が cd の前で抜けて
+        # 後ろに来る(前は組と見て後ろの cd を必ず走ると読み、`for i in 1 2; do if true; then cd ..; if [ -f .zshrc ]; then
+        # break; fi; cd src; fi; done; rg foo .` を ~/src で通していた)。exit はシェルを抜けるので後ろに来ない
+        jumps = any(self.lay[m][3] in ("break", "continue", "return") for m in block
+                    if m < j and self.lay[m][0][:len(path)] == path)
+        if not jumps and all(op in (";", "\n", "(", ")") for m in inside if m <= j and self.lay[m][1] == d
+                             for op, _ in self.lay[m][2]):
+            return inside[-1] + 1, path
+        return None, None

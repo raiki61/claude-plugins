@@ -1,7 +1,8 @@
 """searchgate の探すツールごとの引数の読み: find・bfs・fd・rg・grep -r の起点、前置(nice・sudo・xargs・parallel など)を
-越えた走るコマンド、殻(bash -c・標準入力)に渡す中身。前段の粗選別の WORD_RE もここに在る。
+越えた走るコマンド、殻(bash -c・標準入力)に渡す中身。前段の粗選別の has_search_word もここに在る。
 """
 import itertools
+import math
 import os
 import posixpath
 import re
@@ -66,33 +67,48 @@ WORD_RE = re.compile(r"(?<![\w.-])(?:find|bfs|gfind|fd|fdfind|rg|rgrep)(?![\w.-]
                      r"|--dereference-recursive|--directories|--depth)", re.S)
 
 
+def has_search_word(text):
+    """text に探すツールの語が在るか。bash -c・eval・$( ) の中も、字としては同じ文字列に在る。`printf 'cd /\\nfind .' | sh` の \\n は
+    改行と見る。"""
+    return bool(WORD_RE.search(text.replace("\\n", "\n").replace("\\t", "\t")))
+
+
 def scan(args, short_val, long_val):
     """旗と位置引数を分ける → (旗の (名前, 値) の列, 位置引数の列)。-abc の束ね・--x=v・-- の後を読む。"""
-    opts, pos, i, rest = [], [], 0, False
+    opts, pos, i = [], [], 0
     while i < len(args):
         a = args[i]
-        if rest or a == "-" or not a.startswith("-"):
+        if a == "--":
+            pos += args[i + 1:]
+            break
+        if a == "-" or not a.startswith("-"):
             pos.append(a)
-        elif a == "--":
-            rest = True
         elif a.startswith("--"):
             name, eq, val = a.partition("=")
             if not eq and name in long_val:
-                i += 1
-                val = args[i] if i < len(args) else ""
+                i, val = _next_word(args, i)
             opts.append((name, val))
         else:
-            for j in range(1, len(a)):
-                if a[j] in short_val:
-                    val = a[j + 1:]
-                    if not val:
-                        i += 1
-                        val = args[i] if i < len(args) else ""
-                    opts.append(("-" + a[j], val))
-                    break
-                opts.append(("-" + a[j], ""))
+            i = _scan_short(args, i, short_val, opts)
         i += 1
     return opts, pos
+
+
+def _next_word(args, i):
+    """旗が値に取る、args[i] の次の語 → (その位置, 語。無ければ空の字)。"""
+    return i + 1, args[i + 1] if i + 1 < len(args) else ""
+
+
+def _scan_short(args, i, short_val, opts):
+    """scan の、束ねた短い旗の語 args[i]。旗を opts に足し、読み終えた語の位置(次の語を値に取ったなら、その位置)を返す。"""
+    a = args[i]
+    for j in range(1, len(a)):
+        if a[j] in short_val:
+            i, val = (i, a[j + 1:]) if a[j + 1:] else _next_word(args, i)
+            opts.append(("-" + a[j], val))
+            break
+        opts.append(("-" + a[j], ""))
+    return i
 
 
 # find の式のうち値を取る物(値は起点でない)。-newerXY は FIND_NEWER_RE で見る。-fprintf は値を 2 つ取る
@@ -200,33 +216,36 @@ FD_PLACEHOLDER_RE = re.compile(r"\{(?:/|//|\.|/\.)?\}")
 def fd_split(args):
     """fd の引数 → (fd そのものの引数, -x・-X・--exec・--exec-batch の後ろの走らせるコマンドの語の列の列)。走らせるコマンドは、
     ; の語か fd の引数の終わりまで(fd は ; の後ろをまた fd の引数と読む)。"""
-    own, runs, i, rest = [], [], 0, False
+    own, runs, i = [], [], 0
     while i < len(args):
         a, start = args[i], None
-        if rest or a == "-" or not a.startswith("-"):
-            own.append(a)
-        elif a == "--":
-            rest = True
-            own.append(a)
-        elif a.startswith("--"):
-            name, eq, val = a.partition("=")
-            if name in ("--exec", "--exec-batch"):
-                start = [val] if eq else []
-            else:
-                own.append(a)
-                if not eq and name in FD_LONG and i + 1 < len(args):
-                    i += 1
-                    own.append(args[i])
-        else:
+        if a == "--":
+            own += args[i:]
+            break
+        if a.startswith("--"):
+            i, start = _fd_long(args, i, a, own)
+        elif a.startswith("-") and a != "-":
             i, start = _fd_short(args, i, a, own)
-        if start is not None:
-            j = i + 1
-            while j < len(args) and args[j] != ";":
-                j += 1
-            runs.append(start + args[i + 1:j])
-            i = j
+        else:
+            own.append(a)
         i += 1
+        if start is not None:
+            j = args.index(";", i) if ";" in args[i:] else len(args)
+            runs.append(start + args[i:j])
+            i = j + 1
     return own, runs
+
+
+def _fd_long(args, i, a, own):
+    """fd_split の、-- で始まる長い旗の語 a(args[i])。答えは _fd_short と同じ。"""
+    name, eq, val = a.partition("=")
+    if name in ("--exec", "--exec-batch"):
+        return i, [val] if eq else []
+    own.append(a)
+    if not eq and name in FD_LONG and i + 1 < len(args):
+        i += 1
+        own.append(args[i])
+    return i, None
 
 
 def _fd_short(args, i, a, own):
@@ -316,37 +335,50 @@ def glued_find_args(cmds, k):
     (本物のサブシェルの閉じ)そこで止め、無ければ引用符で囲んだ字と見て繋ぐ(前はどちらも止め、`find fd -name ')' -exec rg x / \;`
     の rg を見落とした)。式の括弧か -exec が開いたまま、ほかの区切りで止まったら(読み切れない)、後ろに探すツールの語が在れば止める
     (投稿の前のゲート〔coldread-gate.py の glued_find〕と同じ読み方)。"""
-    args, open_, closed = [], 0, True
-    closed = _add_find_words(args, cmds[k].args, closed)
+    glue = _FindArgs(cmds[k].depth > 0)
+    glue.add(cmds[k].args)
     for m in range(k + 1, len(cmds)):
-        for op, _ in cmds[m].ops:
-            if op == ";" and not closed:
-                closed = _add_find_words(args, [";"], closed)
-            elif op in ("(", ")"):
-                open_ += 1 if op == "(" else -1
-                if open_ < 0 and cmds[k].depth > 0:
-                    return args
-                open_ = max(open_, 0)   # 囲むサブシェルの無い所の閉じ括弧は、引用符で囲んだ字(`-name ')'`・`\)`)
-                args.append(op)
-            else:
-                if (open_ > 0 or not closed) and any(WORD_RE.search(" ".join(c.args)) for c in cmds[m:]):
-                    raise ValueError("find の式の括弧か -exec が開いたまま区切りが来て、find の引数を読み切れない")
-                return args
+        if not all(glue.take_op(op) for op, _ in cmds[m].ops):
+            if glue.stuck and any(WORD_RE.search(" ".join(c.args)) for c in cmds[m:]):
+                raise ValueError("find の式の括弧か -exec が開いたまま区切りが来て、find の引数を読み切れない")
+            break
         if not cmds[m].ops:
             break
-        closed = _add_find_words(args, cmds[m].args, closed)
-    return args
+        glue.add(cmds[m].args)
+    return glue.args
 
 
-def _add_find_words(args, words, closed):
-    """glued_find_args の、find の引数 args に words を足す。closed は足す前に -exec が閉じているか。→ 足した後に閉じているか。"""
-    for w in words:   # 足した語だけを見る(繋ぐたびに全体を読み直さない)
-        if w in FIND_EXEC:
-            closed = False
-        elif w == ";" or (w == "+" and args[-1:] == ["{}"]):
-            closed = True
-        args.append(w)
-    return closed
+class _FindArgs:
+    """glued_find_args の 1 回の読み。繋いだ引数(args)・開いた式の括弧の数(open_)・-exec が閉じたか(closed)・式の途中で
+    止まったか(stuck)を持つ。in_subshell は、find を囲むサブシェルが在るか。"""
+
+    def __init__(self, in_subshell):
+        self.args, self.open_, self.closed, self.stuck = [], 0, True, False
+        self.in_subshell = in_subshell
+
+    def add(self, words):
+        """語を繋ぐ。足した語だけを見る(繋ぐたびに全体を読み直さない)。"""
+        for w in words:
+            if w in FIND_EXEC:
+                self.closed = False
+            elif w == ";" or (w == "+" and self.args[-1:] == ["{}"]):
+                self.closed = True
+            self.args.append(w)
+
+    def take_op(self, op):
+        """後ろのコマンドの前の区切り op を、式の語として繋ぐ。find の引数がそこで終わるなら偽。"""
+        if op == ";" and not self.closed:
+            self.add([";"])
+            return True
+        if op not in ("(", ")"):
+            self.stuck = self.open_ > 0 or not self.closed
+            return False
+        self.open_ += 1 if op == "(" else -1
+        if self.open_ < 0 and self.in_subshell:
+            return False
+        self.open_ = max(self.open_, 0)   # 囲むサブシェルの無い所の閉じ括弧は、引用符で囲んだ字(`-name ')'`・`\)`)
+        self.args.append(op)
+        return True
 
 
 def shell_stdin(args):
@@ -360,12 +392,9 @@ def shell_stdin(args):
         if not a.startswith(("-", "+")):
             return False   # スクリプトのファイル
         if not a.startswith("--"):
-            if "c" in a[1:]:
-                return False
-            if "s" in a[1:]:
-                return True
-            if a[-1:] in ("o", "O"):
-                i += 1   # 値を取る旗(-o pipefail)
+            if "c" in a[1:] or "s" in a[1:]:
+                return "c" not in a[1:]
+            i += a[-1:] in ("o", "O")   # 値を取る旗(-o pipefail)
         i += 1
     return True
 
@@ -382,19 +411,29 @@ def stdin_scripts(cr, cmds, k, c, bodies):
     return out
 
 
+# GNU parallel の、後ろの語が入力の値になる印。: が 4 つの物の後ろは、値を読むファイル
+_PARALLEL_MARKS = (":::", ":::+", "::::", "::::+")
+
+
+def _parallel_inputs(words):
+    """parallel の後ろの語を (コマンドの語の列, 印ごとの値の列) に分ける。値を読むファイルの印の値は、決まらない値の印 {} 1 つ。"""
+    cut = next((i for i, w in enumerate(words) if w in _PARALLEL_MARKS), len(words))
+    groups, files = [], False
+    for w in words[cut:]:
+        if w in _PARALLEL_MARKS:
+            files = w.startswith("::::")
+            groups.append(["{}"] if files else [])
+        elif not files:
+            groups[-1].append(w)
+    return words[:cut], groups
+
+
 def parallel_words(words):
     """GNU parallel の後ろのコマンドの語。::: の後ろの値は、コマンドに {} が在ればそこに、無ければ後ろに足して走らせるので、
     ::: の印を除いて後ろに並べる(`parallel rg foo ::: / ~` は rg foo / と rg foo ~ を走らせる)。:::: の後ろは値を読むファイル
     なので、決まらない値の印 {} に替える。"""
-    out, files = [], False
-    for w in words:
-        if w in (":::", ":::+", "::::", "::::+"):
-            files = w.startswith("::::")
-            if files:
-                out.append("{}")   # ファイルから読む値(字面では決まらない)
-        elif not files:
-            out.append(w)
-    return out
+    cmd, groups = _parallel_inputs(words)
+    return cmd + [w for g in groups for w in g]
 
 
 def parallel_lines(words):
@@ -403,32 +442,21 @@ def parallel_lines(words):
     シェルが走らせるコマンドの文字列の列(でなければ None)。parallel は ::: の後ろの値を {} に入れるか後ろに足し、シェルに
     渡して走らせる(前は 1 語のコマンドを名前と読み、どれも通していた)。:::: の後ろ(値を読むファイル)と標準入力の値は
     決まらないので {} のまま残す。値の組は PARALLEL_MAX 個までにし、超えたら値を 1 つずつ入れる。"""
-    marks = (":::", ":::+", "::::", "::::+")
-    cut = next((i for i, w in enumerate(words) if w in marks), len(words))
-    cmd = words[:cut]
-    if not (not cmd or len(cmd) == 1 and re.search(r"\s", cmd[0])
-            or os.path.basename(cmd[0]) in SHELLS or os.path.basename(cmd[0]) == "eval"):
+    cmd, groups = _parallel_inputs(words)
+    if not (not cmd or len(cmd) == 1 and re.search(r"\s", cmd[0]) or os.path.basename(cmd[0]) in SHELLS | {"eval"}):
         return None
     template = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
-    groups, files = [], False
-    for w in words[cut:]:
-        if w in marks:
-            files = w.startswith("::::")
-            groups.append(["{}"] if files else [])
-        elif not files:
-            groups[-1].append(w)
     groups = [g for g in groups if g]
     if not groups:
         return [template] if template else []
-    count = 1
-    for g in groups:
-        count *= len(g)
-    combos = itertools.product(*groups) if count <= PARALLEL_MAX else [(v,) for g in groups for v in g]
-    lines = []
-    for combo in combos:
-        values = " ".join(combo)
-        lines.append(template.replace("{}", values) if "{}" in template else (template + " " + values).strip())
-    return lines
+    small = math.prod(map(len, groups)) <= PARALLEL_MAX
+    combos = itertools.product(*groups) if small else [(v,) for g in groups for v in g]
+    return [_filled_template(template, " ".join(combo)) for combo in combos]
+
+
+def _filled_template(template, values):
+    """parallel が走らせる 1 行。値は {} の所に、{} が無ければ終わりに足す。"""
+    return template.replace("{}", values) if "{}" in template else (template + " " + values).strip()
 
 
 def after_hop(words):

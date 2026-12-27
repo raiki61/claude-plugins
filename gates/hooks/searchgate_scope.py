@@ -165,64 +165,11 @@ class ScopeFlow(CdReach):
         k より前に閉じる繰り返しの中の cd は、回の頭の走りうる場所(_heads。回ごとに cd が重なる)から回の中身をたどった場所に
         する(_through。前は 1 回だけたどり、`for i in 1 2; do cd ..; done; find .` の 2 回目の cd .. を見落として通していた)。js が繰り返し
         within の中身なら、within そのものはまとめない。"""
-        closed = -1   # 回の頭からまとめてたどった繰り返しの、閉じの done の番号
-        passed = []   # cd が落ちて、後ろの cd を飛ばして k に来る場所
-        stays = []    # 条件の中の cd が落ちて、then・do を飛ばす場所と、then・do の後ろのコマンドの番号の組の列(_then_end)
-        entered = set()   # 入らなかった側の場所を stays に回した区画の道(後ろの cd の場所は、どれも区画に入った側の物)
-        escape = -1   # 前の cd の逃げ口(_escapes)の最後のコマンドの番号。逃げ口の中の cd は k に届かない
         self._spend(len(js))
+        walk = _Walk(self, places, k, within)
         for j in js:
-            places, stays = self._rejoin(places, stays, j)
-            if j <= closed or j <= escape:
-                continue
-            c = self.cmds[j]
-            if (within is not None and self.lay[j][3] == "continue" and c.args[1:] in ([], ["1"])
-                    and k == self._inside(within)[-1] and self._loop_of(j) == within):
-                passed += places   # この繰り返しの continue は、そこまでの場所のまま次の回の頭に来る(_heads)
-            if j not in self._cds:
-                continue
-            loop = self._closed(j, k, within) if self.lay else None
-            if loop is not None:
-                places, closed = self._through(loop, places, k), self._inside(loop)[-1]
-                continue
-            reach, surely, via, out = self._flow_at(j, k)
-            if not reach:
-                continue
-            escape = max(escape, out)
-            if via:
-                passed += places   # cd が落ちると、continue・break で後ろの cd を飛ばして k に来る(_skips_pass)
-            surely, end = self._skip_end(j, surely, entered)
-            if end is not None:
-                stays = sorted(stays + [(end, p) for p in places], key=lambda e: e[0])
-            alone = surely or end is not None   # 落ちた側の場所は stays で then・do を飛ばす
-            places = self._cd_places(j, c, places, alone)
-        # then・do を飛ばした場所は、k が then・do の後ろなら k に来る(k が then・do の中なら、cd が移れたときにだけ走る)
-        passed += [p for r, p in stays if r <= k]
-        return _shallow(list(dict.fromkeys(places + passed))) if passed else places
-
-    @staticmethod
-    def _rejoin(places, stays, j):
-        """_walk の、then・do を飛ばした場所(stays。番号の順)のうち、j 番目までに then・do の後ろへ来た物を places に合わせる
-        → (places, 残りの stays)。"""
-        if not stays or j < stays[0][0]:
-            return places, stays
-        return (_shallow(list(dict.fromkeys(places + [p for r, p in stays if r <= j]))),
-                [(r, p) for r, p in stays if r > j])
-
-    def _skip_end(self, j, surely, entered):
-        """届く j 番目の cd の (必ず走ったか, 落ちた側の場所が飛ばす所の後ろのコマンドの番号か None)。飛ばす所は、条件の cd の
-        then・do(_then_end)か、まとめて走る組(_unit_end)。entered は _walk の、入らなかった側の場所を回した区画の道で、ここで足す。"""
-        end = None if surely else self._then_end(j)
-        if end is not None:
-            path = self.lay[j][0]
-            entered.add(path[:-1] + ((path[-1][0], path[-1][1] + 1, False),))
-        elif not surely:
-            end, key = self._unit_end(j)
-            if key in entered:
-                return True, None   # 区画に入った側の場所だけが来る: 区画のじかの cd は必ず走る
-            if key is not None:
-                entered.add(key)
-        return surely, end
+            walk.step(j)
+        return walk.result()
 
     def _flow_at(self, j, k):
         """j 番目の cd から k 番目への届き方(_flow_of の答え)。(j, k) ごとに 1 度だけ引いて self._flow に覚える。"""
@@ -279,21 +226,88 @@ class ScopeFlow(CdReach):
             args = args[1:]
         if args[:1] not in (["cd"], ["pushd"]):
             return None
-        rest = args[1:]
-        if args[0] == "cd":
-            rest = _cd_operands(rest)
-            if not rest:
-                return home()
-        if len(rest) != 1 or rest[0] == "-" or rest[0].startswith(("-", "+")) and args[0] == "pushd":
+        operands = _cd_operands(args[1:]) if args[0] == "cd" else args[1:]
+        if args[0] == "cd" and not operands:
+            return home()
+        if len(operands) != 1 or operands[0] == "-" or args[0] == "pushd" and operands[0].startswith(("-", "+")):
             return None
-        dest = self.var(rest[0])
-        if dest is None:
-            return None
-        if os.path.isabs(dest):
-            return dest
-        if dest.startswith("~") or not base or not os.path.isabs(base):
-            return None
-        return os.path.normpath(os.path.join(base, dest))
+        return _joined(base, self.var(operands[0]))
+
+
+class _Walk:
+    """ScopeFlow._walk の 1 回のたどり。flow は ScopeFlow で、届き方と cd の行き先はそこから引く。k 番目へ来る場所を 3 つに
+    分けて持つ: places は今の場所、passed は後ろの cd を飛ばして k に来る場所、stays は then・do(か、まとめて走る組)を飛ばす場所。"""
+
+    def __init__(self, flow, places, k, within):
+        self.flow, self.places, self.k, self.within = flow, places, k, within
+        self.passed = []
+        self.stays = []       # (飛ばす所の後ろのコマンドの番号, 場所) の列。番号の順
+        self.entered = set()  # 入らなかった側の場所を stays に回した区画の道(後ろの cd の場所は、どれも区画に入った側の物)
+        # この番号までのコマンドは見ない: まとめてたどった繰り返しの閉じの done と、cd の逃げ口(_escapes。中の cd は k に届かない)の終わり
+        self.past = -1
+
+    def step(self, j):
+        """j 番目のコマンドを通る。"""
+        self._rejoin(j)
+        if j <= self.past:
+            return
+        if self._next_pass(j):
+            self.passed += self.places
+        flow = self.flow
+        if j not in flow._cds:
+            return
+        loop = flow._closed(j, self.k, self.within) if flow.lay else None
+        if loop is None:
+            self._cd(j)
+        else:
+            self.places, self.past = flow._through(loop, self.places, self.k), flow._inside(loop)[-1]
+
+    def result(self):
+        """k に来る場所の列。"""
+        # then・do を飛ばした場所は、k が then・do の後ろなら k に来る(k が then・do の中なら、cd が移れたときにだけ走る)
+        passed = self.passed + [p for r, p in self.stays if r <= self.k]
+        return _shallow(list(dict.fromkeys(self.places + passed))) if passed else self.places
+
+    def _rejoin(self, j):
+        """then・do を飛ばした場所のうち、j 番目までに then・do の後ろへ来た物を places に合わせる。"""
+        if self.stays and j >= self.stays[0][0]:
+            self.places = _shallow(list(dict.fromkeys(self.places + [p for r, p in self.stays if r <= j])))
+            self.stays = [(r, p) for r, p in self.stays if r > j]
+
+    def _next_pass(self, j):
+        """j 番目が、たどっている繰り返し within の continue で、k が次の回の頭か(そこまでの場所のまま回の頭に来る。_heads)。"""
+        flow, within = self.flow, self.within
+        return (within is not None and flow.lay[j][3] == "continue" and flow.cmds[j].args[1:] in ([], ["1"])
+                and self.k == flow._inside(within)[-1] and flow._loop_of(j) == within)
+
+    def _cd(self, j):
+        """j 番目の cd を通る。k に届かない cd は場所を変えない。"""
+        reach, surely, via, out = self.flow._flow_at(j, self.k)
+        if not reach:
+            return
+        self.past = max(self.past, out)
+        if via:
+            self.passed += self.places   # cd が落ちると、continue・break で後ろの cd を飛ばして k に来る(_skips_pass)
+        surely, end = self._skip_end(j, surely)
+        if end is not None:
+            self.stays = sorted(self.stays + [(end, p) for p in self.places], key=lambda e: e[0])
+        alone = surely or end is not None   # 落ちた側の場所は stays で then・do を飛ばす
+        self.places = self.flow._cd_places(j, self.flow.cmds[j], self.places, alone)
+
+    def _skip_end(self, j, surely):
+        """届く j 番目の cd の (必ず走ったか, 落ちた側の場所が飛ばす所の後ろのコマンドの番号か None)。飛ばす所は、条件の cd の
+        then・do(_then_end)か、まとめて走る組(_unit_end)。入らなかった側の場所を回した区画の道は、ここで entered に足す。"""
+        end = None if surely else self.flow._then_end(j)
+        if end is not None:
+            path = self.flow.lay[j][0]
+            self.entered.add(path[:-1] + ((path[-1][0], path[-1][1] + 1, False),))
+        elif not surely:
+            end, key = self.flow._unit_end(j)
+            if key in self.entered:
+                return True, None   # 区画に入った側の場所だけが来る: 区画のじかの cd は必ず走る
+            if key is not None:
+                self.entered.add(key)
+        return surely, end
 
 
 def _cd_operands(rest):
@@ -303,6 +317,15 @@ def _cd_operands(rest):
     if rest[:1] == ["--"]:
         rest = rest[1:]
     return rest
+
+
+def _joined(base, dest):
+    """base から見た dest の絶対パス。dest が解けない(None)・~ で始まる・相対なのに base が決まらないなら None。"""
+    if dest is None or os.path.isabs(dest):
+        return dest
+    if dest.startswith("~") or not base or not os.path.isabs(base):
+        return None
+    return os.path.normpath(os.path.join(base, dest))
 
 
 def scope_class(cr):
