@@ -2,24 +2,60 @@
 渡すかどうかの決めは持たない（nodes/wake.py の watch と wake_check.py）。
 """
 
+from __future__ import annotations
+
 import json
 import os
+import typing
 
 from kit import filex
 import wakenames
 
 
-def queue_dir(inbox, place):
+class _Ident(typing.TypedDict):
+    id: str
+
+
+_More = typing.TypedDict("_More", {
+    "to": str,                                    # 宛先（「会社/名前」）
+    "file": "str | None",                         # タスクの本文のファイル
+    "line": str,                                  # 会話に渡す 1 行
+    "required": "list[str]",                      # 結果報告に要る項目
+    "digest": str,                                # 同じ中身のタスクを 2 度積まないための、本文の要約値
+    "marks": "dict[str, typing.Any]",             # 受けた部署の属性に書く物（依頼元など）
+    "at": float,                                  # 積んだ時刻
+    "from": "dict[str, typing.Any]",              # 頼んだ側
+    "title": "str | None",
+    "front": float,                               # 先頭に回した時刻（--first）
+    "added": "list[str]",                         # 後から打った足しの行（--note）
+    "notes": "list[dict[str, typing.Any]]",       # 後から打った足しの控え
+}, total=False)
+
+
+class Item(_Ident, _More):
+    """順番待ちの 1 件（ファイルの JSON の物）。id のほか（_More）は、積んだ版と後から足した物によって無いことがある。
+
+    積む側も渡す側も辞書のまま読み書きし、知らないフィールドも落とさずに書き戻す（put_back・move）ので、値を包み直さない TypedDict にする
+    （実行時は普通の dict と同じで、フィールドの名前は型の検査 scripts/typecheck.sh が見る）。"""
+
+
+class Found(Item):
+    """順番待ちから読んだ 1 件。path は読んだファイルで、取る・戻す・移すときに使う（ファイルには書かない）。"""
+
+    path: str
+
+
+def queue_dir(inbox: str, place: str) -> str:
     return os.path.join(inbox, wakenames.QUEUE_DIR, wakenames.key(place))
 
 
-def queued(inbox, place):
+def queued(inbox: str, place: str) -> list[Found]:
     """その場所の順番待ちの並び（渡す順。各件に path を添える）。先頭に回した件（front に回した時刻）が、新しく回した物から先に
     並び、ほかは積んだ順。"""
     return listed(queue_dir(inbox, place))
 
 
-def _item(path):
+def _item(path: str) -> Found | None:
     """順番待ちの 1 件のファイルを読む。無ければ None。読めない・JSON の物でなければ、標準エラーに知らせて None（積むのは
     filex.replace なので書きかけは無く、読めないのは壊れた物。黙って飛ばすと、そのタスクが順番待ちからも --todo からも消えて見える）。"""
     try:
@@ -33,21 +69,32 @@ def _item(path):
     if not isinstance(got, dict):
         filex.warn(f"注記: 順番待ちの {path} が JSON の物でない（{type(got).__name__}）。このタスクを飛ばした。直すか、要らなければ消す")
         return None
-    return {**got, "path": path}
+    return typing.cast(Found, {**got, "path": path})
 
 
-def listed(d):
+def listed(d: str) -> list[Found]:
     """順番待ちの置き場 d（queue/<場所の鍵>）の並び（queued と同じ順）。"""
     try:
         names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
     except FileNotFoundError:
         return []
     out = [x for x in (_item(os.path.join(d, n)) for n in names) if x]
-    out.sort(key=lambda q: (0, -float(q["front"])) if isinstance(q.get("front"), (int, float)) else (1, 0))
+    out.sort(key=_order)
     return out
 
 
-def find(inbox, ask_id):
+def _order(q: Found) -> tuple[int, float]:
+    """渡す順の鍵。先頭に回した件（front に回した時刻）が、新しく回した物から先に並ぶ。ほかは同じ鍵で、並べ替えの前の順（ファイルの名前の順）のまま。"""
+    front = q["front"] if "front" in q else None
+    return (0, -float(front)) if isinstance(front, (int, float)) else (1, 0)
+
+
+def _bare(item: Item) -> Item:
+    """件の、ファイルに書く中身（path を除く）。"""
+    return typing.cast(Item, {k: v for k, v in item.items() if k != "path"})
+
+
+def find(inbox: str, ask_id: str) -> Found | None:
     """受信箱のどれかの順番待ちに積まれたタスク番号 ask_id の件（path を添える）。無ければ None。"""
     root = os.path.join(inbox, wakenames.QUEUE_DIR)
     try:
@@ -61,7 +108,7 @@ def find(inbox, ask_id):
     return None
 
 
-def pull(item):
+def pull(item: Found) -> bool:
     """順番待ちから、find で見つけた件を取る（ファイルを消す）。ほかが先に取っていれば False。"""
     try:
         os.unlink(item["path"])
@@ -70,12 +117,12 @@ def pull(item):
     return True
 
 
-def put_back(item):
+def put_back(item: Found) -> None:
     """pull で取った件を、同じ順番待ちの同じ場所（同じファイルの名前なので、積んだ順も同じ）に戻す。"""
-    filex.write_json(item["path"], {k: v for k, v in item.items() if k != "path"})
+    filex.write_json(item["path"], _bare(item))
 
 
-def enqueue(inbox, place, item):
+def enqueue(inbox: str, place: str, item: Item) -> str:
     """順番待ちに 1 件積み、そのファイルのパスを返す。item には id が要る。"""
     path = os.path.join(queue_dir(inbox, place), f"{item['id']}.json")
     try:
@@ -85,7 +132,7 @@ def enqueue(inbox, place, item):
     return path
 
 
-def move(item, inbox, place, body):
+def move(item: Found, inbox: str, place: str, body: Item) -> str:
     """find か queued で見つけた件を、中身を body に書き直してから、ほかの場所の順番待ちへ rename で移す（同じ受信箱の中なので、
     件はどの時点でもどちらか 1 か所にだけ在る。途中で落ちても、2 か所に残らず、消えもしない）。移した先のパスを返す。"""
     filex.write_json(item["path"], body)
@@ -95,12 +142,12 @@ def move(item, inbox, place, body):
     return path
 
 
-def take(inbox, place):
+def take(inbox: str, place: str) -> Item | None:
     """順番待ちの先頭を取り（ファイルを消し）、その件を返す。無ければ None。"""
     for item in queued(inbox, place):
         try:
             os.unlink(item["path"])
         except OSError:  # noqa: S112
             continue   # ほかが先に取った
-        return {k: v for k, v in item.items() if k != "path"}
+        return _bare(item)
     return None
