@@ -103,6 +103,18 @@ const press = x => x.dispatchEvent(new MouseEvent("click", { bubbles: true, canc
 const key = (x, k) => x.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
 """
 
+# 図ごとに、自分への線の 1 本ずつを [箱のどちらの側に収まるか, 両端が箱の縁に付くか] にする（0.5px までのずれは許す）
+LOOPS = """
+return $$(".fig").map(fig => $$("path.g-edge", fig).filter(p => p.dataset.e.split(">")[0] === p.dataset.e.split(">")[1]).map(p => {
+  const { left, top, width, minHeight } = $(`.g-node[data-id="${p.dataset.e.split(">")[0]}"]`, p.closest(".g-panel")).style;
+  const [L, T, W, H] = [left, top, width, minHeight].map(parseFloat), R = L + W, B = T + H;
+  const at = p.getAttribute("d").match(/[^MLQ, ]+/g).map(Number), pts = at.flatMap((x, i) => i % 2 ? [] : [[x, at[i + 1]]]);
+  const right = pts.every(([x]) => x >= R - .5), below = pts.every(([, y]) => y >= B - .5);
+  const touches = ([x, y]) => x >= L - .5 && x <= R + .5 && y >= T - .5 && y <= B + .5;
+  return [right ? "右" : below ? "下" : "重なる", touches(pts[0]) && touches(pts[pts.length - 1])];
+}));
+"""
+
 
 class SectionsTest(unittest.TestCase):
     """どのセクションが、どの順で、何を持って出るか。"""
@@ -194,6 +206,16 @@ class FiguresTest(unittest.TestCase):
             return { figs: $$(".fig").map(x => [$$(".g-node", x).length, $$("path.g-edge", x).length, x.outerHTML.includes("NaN")]), last: $("#local pre").textContent };""")
         self.assertEqual(got["figs"], [[len(g["nodes"]), len(g["edges"]), False] for g in graphs])
         self.assertIn("変更なし", got["last"])
+
+    def test_a_line_back_to_its_own_box_stays_beside_the_box_and_touches_it(self):
+        # 自分への線は、箱の縁から出て同じ箱の縁へ戻り、箱に重ならない（配置の部品 dagre の 3.1.0〜3.1.5 の配布物では、重なるか離れた）。
+        # 線の付く側は図の向きで決まる: つながらない箱は横 1 列（TB）で右、つながる箱は左から右（LR）で下。字のある線とない線の両方で見る
+        nodes = [{"id": i, "text": "箱" * n} for i, n in (("a", 1), ("b", 6), ("c", 14))]
+        loops = [{"from": "a", "to": "a"}, {"from": "b", "to": "b", "text": "もう一度"}, {"from": "c", "to": "c"}, {"from": "c", "to": "c", "text": "回す"}]
+        row = {"kind": "graph", "dir": "TB", "nodes": nodes, "edges": loops}
+        chain = {"kind": "graph", "dir": "LR", "nodes": nodes, "edges": [*loops, {"from": "a", "to": "b"}, {"from": "b", "to": "c"}]}
+        got = draw(full_data(), full_fields(figure=[row, chain]), LOOPS)
+        self.assertEqual(got, [[["右", True]] * len(loops), [["下", True]] * len(loops)])
 
     def test_a_figure_that_cannot_be_drawn_leaves_the_rest_of_the_page(self):
         # 例外を投げた図は、その枠に描けなかったことを書く。ほかの図と下のセクションは全部出る。例外は隠さず外へ知らせる
