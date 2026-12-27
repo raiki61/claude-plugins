@@ -142,6 +142,16 @@ class EachFenceCatches(unittest.TestCase):
         self.assertCaught(lambda root: fences.d9_tools_behind_ports(root, {"nodes/a.py": 1}), files)
         self.assertCaught(lambda root: fences.d9_tools_behind_ports(root, {"nodes/a.py": 3}), files)
 
+    def test_d10_the_file_list_names_every_module_and_type_file_once(self):
+        def found(listed):
+            files = {"tach.toml": '[[modules]]\npath = "a"\n', "docs/structure.md": "".join(f"- `{x}` — 説明。\n" for x in listed),
+                     "dispatch/a.py": "", "dispatch/atypes.py": ""}
+            return fences.d10_structure_lists_modules(tree(files) / "dispatch")
+        self.assertEqual(found(["a.py", "atypes.py"]), [])
+        for listed in (["a.py"], ["atypes.py"], ["a.py", "atypes.py", "atypes.py"], ["a.py", "atypes.py", "gone.py"]):
+            with self.subTest(listed=listed):
+                self.assertNotEqual(found(listed), [])
+
     def test_tests_and_vendor_are_not_scanned(self):
         files = {"tests/t.py": "import subprocess\nV = 'raiki61 timeout darkfactory'\n",
                  "vendor/w.py": "import subprocess\nV = 'timeout'\n"}

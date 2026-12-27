@@ -272,7 +272,37 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 芯（`taskcore/`）
 
-- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`viewtypes.py`（射影が出す辞書の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
+- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`viewtypes.py`（ログの行と、射影が出す辞書の型）・`pagetypes.py`（`--board` のページの JSON の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
+
+### 値の形（`*types.py`）
+
+型だけを持つファイル。値を作る所も I/O も持たず、使う側は `if typing.TYPE_CHECKING:` の中で import する（実行時には読まないので、tach の段は持たない）。芯の値の形は `taskcore/` の中に在る。
+
+- `accounttypes.py` — アカウントの設定と使用率の読む側が要るフィールド、使用率の取り直しとアカウントの選びの答え。
+- `apitypes.py` — API と MCP の受け口（`api_*.py`・`apicmds.py`）が受ける要求の本文・答え・予約・トークンの項目。
+- `asktypes.py` — タスクと結果報告の宛先（`deliver_target.py` が引く）と、`--ask` の流れが持ち回る値。
+- `batchtypes.py` — 束（1 回のゲートでまとめて入れるブランチの組）の札の事実と控え。
+- `boardtypes.py` — `--board` の受け口と `--settle` が持ち回る値。
+- `cleantypes.py` — 片付け（`nodes/clean.py`・`retirelost.py`）の行と、消した結果。
+- `companytypes.py` — 会社の形を読んだ物（役・受け持ち・入れる決まり）と、今の部署を合わせた会社の木。
+- `delivertypes.py` — 結果報告の頭書きの質問・保留にしたタスク・引き継ぎの後継など、結果報告とターンの終わりが持ち回る値。
+- `depttypes.py` — 部署を立てる・起動する・表示をそろえる段が持ち回る値。
+- `ghtypes.py` — gh が返す JSON（`ghx.py` だけが読む）。
+- `gittypes.py` — git の口の形（`gitx.py` の関数のうち、口の外が使う物）。
+- `herdrtypes.py` — herdr が返す JSON（herdr の口だけが読む）。
+- `landtypes.py` — メインブランチに入れる流れ（`--land`）のゲートの結末と、ツールを走らせる場所。
+- `mcptypes.py` — MCP の stdio のサーバーのツールの表と要求。
+- `mdtypes.py` — `--board` の本文のパネルに渡す、Markdown を分けた物。
+- `movetypes.py` — 起動し直し・畳む回・会話を窓へ戻す所が持ち回る値。
+- `notifytypes.py` — 電話への通知が持ち回る値。
+- `plantypes.py` — PR と issue を開く回と部署を立てる回の、割り振りの項目と計画の行。
+- `porttypes.py` — 外への口（端末・会話・gh・whose-turn・フックの入力）が返す値と、端末と gh の口の形。
+- `renttypes.py` — 借りるか買うかの部品の答えと、待ち受けの判断と集計が組み直した行。
+- `smalltypes.py` — 1 つの部品の中だけで作って読む、小さい控え。
+- `stucktypes.py` — 部署の今の形（止まっているか・会話が居るか）の見立て。
+- `talktypes.py` — Claude Code が書くファイル（会話の記録・入れたプラグインの控え・信頼の印）と、会話の口が読み替えた出来事。
+- `todotypes.py` — `--todo --json` がタスクの木に添えて出す物。
+- `waketypes.py` — 待ち受けの席・印・控えと、順番待ちの件に足した控え。
 
 ### 写し（`vendor/`）
 
@@ -307,8 +337,9 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
    - 窓に字やキーを打つ回（会話への `/clear`・`/compact`・`/exit`、残った字への Enter など）は、口（`ports.term`）を引数で受けるノードに置き、`WRITES` の `prompt`・`send_keys` にそのノードを載せる。今は `nodes/keys.py` が持つ。中身を決めるノード（`nodes/deliver.py` など）には置かない（窓に打つ部品が中身を決めるノードの中に在ると、窓に打たないノードまで `WRITES` に載ることになる）。
 5. 複数のモジュールが使う小さな部品: 標準ライブラリだけで書けて works-dispatch の言葉を知らない物（ファイル・時刻・コマンドの起動など）は `kit/` に置く。それ以外は、それを使う全部のモジュールが読める、一番下の段に置く。使う側の一つに置いて、ほかが上向きに読む形にしない。tach が向きと循環を止める。
 6. 受信箱のログの行から、タスクや目標の状態を決める決まり（I/O を持たない物）: `taskcore/` に置く。tach が、芯から外への import を止める。
-7. ほかのプラグインの物の写し: `vendor/` に置く。正本を別に持ち、`scripts/shared-copies.py` が一致を見る。写しを直接直さない。tach に載せるのは、dispatch が import する写しだけ。
-8. どれにも当たらない任意のツール: 「流れの外のツール」に置く。検査は無いので、これを増やす前に 1〜7 に当たらないかをよく見る。
+7. 流れとノードと口のあいだで受け渡す辞書の形（TypedDict と Protocol）: 作る側ごとの `*types.py` に置く（芯の値は `taskcore/` の中の `*types.py`）。値を作る関数や定数は置かない（使われていないコードの検査 vulture が、名前の終わり `types.py` のファイルを見ないため）。検査は D10。
+8. ほかのプラグインの物の写し: `vendor/` に置く。正本を別に持ち、`scripts/shared-copies.py` が一致を見る。写しを直接直さない。tach に載せるのは、dispatch が import する写しだけ。
+9. どれにも当たらない任意のツール: 「流れの外のツール」に置く。検査は無いので、これを増やす前に 1〜8 に当たらないかをよく見る。
 
 どの場合も共通の決まり。
 
@@ -344,4 +375,4 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 モジュールを足す・分ける・消す・名前を替えるときは、同じ commit でこの文書の一覧の行も直す（足す行・移す行・消す行）。新しいモジュールを、どの役目のセクションに入れるかは上の「新しいファイルを置く場所」で決める。
 
-一覧と tach.toml の食い違いは、決まりのチェック D10（`dispatch/tests/fences.py`。`bash scripts/light-check.sh` と CI が回す）が赤にする。tach.toml の `[[modules]]` の `path` が一覧に 1 行ずつ在るか、一覧の行のファイルが在るかを見る。一覧の行は、箇条書きの頭にファイルの名前をコードの印（バッククォート）で囲んで置き、その後に「 — 説明」を続ける（チェックはこの形の行だけを数える）。
+一覧と tach.toml の食い違いは、決まりのチェック D10（`dispatch/tests/fences.py`。`bash scripts/light-check.sh` と CI が回す）が赤にする。tach.toml の `[[modules]]` の `path` と、型だけのファイル（`dispatch/*types.py`。tach の段を持たない）が一覧に 1 行ずつ在るか、一覧の行のファイルが在るかを見る。一覧の行は、箇条書きの頭にファイルの名前をコードの印（バッククォート）で囲んで置き、その後に「 — 説明」を続ける（チェックはこの形の行だけを数える）。
