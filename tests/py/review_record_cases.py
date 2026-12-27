@@ -2,7 +2,7 @@
 
 1 行が、ルートの台本の review-record.py のセクション（2026-12-09 に消した）の ok 行 1 件に当たる。フィールド:
 - id: pytest の id（行の並べ順に依らない名前。同じ記録を複数の行が読むときは、何を見るかの接尾辞を付ける）
-- args: 検証器に渡す引数。`--json` は旗としてそのまま渡す。素の名前は壊した記録の置き場（broken_records.py の <書き出す置き場>。work の fixture が渡す）の下、repo: で始まる物はリポジトリのルートの下
+- args: 検証器に渡す引数。`--json` は旗としてそのまま渡す。素の名前は壊した記録の置き場（broken_records.write_all の置き場。work の fixture が渡す）の下、repo: で始まる物はリポジトリのルートの下
 - exit: 期待する終了コード（0 = 阻害なし / 1 = 阻害あり / 2 = 記録が不正）
 - want: 出力に在るべき文言（ANY は終了コードだけを見る）。exit 2 は標準エラー、0 と 1 は標準出力に在ることを求める（`--json` は exit 2 でも標準出力）
 - was: 台本の検査の説明文（台本の行と、ここへ移した行き先の対応は、この表の was と id で読む）
@@ -10,12 +10,21 @@
 
 台本の側は、被覆の包含を CI で示してから消した（記録は MIGRATION.md の「外した台本」）。検査はここが 1 か所。
 """
-import collections
+import typing
 
 ANY = "__any_output__"   # 終了コードだけを見る行の番兵（want に置く）
-Case = collections.namedtuple("Case", "id args exit want was where", defaults=("inproc",))
 
-CASES = [
+
+class Case(typing.NamedTuple):
+    id: str
+    args: tuple[str, ...]
+    exit: typing.Literal[0, 1, 2]
+    want: str
+    was: str
+    where: typing.Literal["inproc", "smoke"] = "inproc"
+
+
+CASES: list[Case] = [
     Case("tmpl-1-no-prev", ("tmpl-1",), 1, "前ラウンドの記録が無い",
          "round-1 だけの記録は、比較の欠落を阻害要因に数える"),
     Case("tmpl-12-prev-blockers", ("tmpl-12",), 1, "前ラウンドに阻害要因が 4 件あった",
