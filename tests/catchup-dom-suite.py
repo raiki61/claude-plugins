@@ -115,11 +115,12 @@ return $$(".fig").map(fig => $$("path.g-edge", fig).filter(p => p.dataset.e.spli
 }));
 """
 
-# 図ごとに、線の字の 1 つずつが、範囲の外を切る枠（.g-panel）の横の幅に入るか（1px までのずれは許す）。字の left は字の真ん中
+# 図ごとに、線の字の 1 つずつが、字の要る幅を持ち、範囲の外を切る枠（.g-panel）の横の幅に入るか（1px までのずれは許す）。
+# 幅を決めずに置くと、ブラウザは右の端に近い字を残りの幅に押し縮めて折り返す。字の left は字の真ん中
 LABELS = """
 return $$(".fig").map(fig => $$(".g-elabel", fig).map(x => {
-  const mid = parseFloat(x.style.left) + parseFloat(x.parentNode.style.left), half = x.offsetWidth / 2;
-  return mid - half >= -1 && mid + half <= parseFloat(x.closest(".g-panel").style.width) + 1;
+  const mid = parseFloat(x.style.left) + parseFloat(x.parentNode.style.left), w = parseFloat(x.style.width);
+  return w >= x.offsetWidth && mid - w / 2 >= -1 && mid + w / 2 <= parseFloat(x.closest(".g-panel").style.width) + 1;
 }));
 """
 
@@ -226,11 +227,14 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual(got, [[["右", True]] * len(loops), [["下", True]] * len(loops)])
 
     def test_the_words_of_every_line_fit_in_the_panel_that_cuts_off_the_rest(self):
-        # 図の枠は範囲の外を切るので、線の字はどれも横の範囲に入る。箱より広い字を、端の箱の自分への線に置く
-        nodes, ends = [{"id": i, "text": "箱"} for i in "abc"], [("a", "a"), ("a", "b"), ("b", "c"), ("c", "c")]
-        edges = [{"from": a, "to": b, "text": "字" * 40 if a == b else "次"} for a, b in ends]
-        got = draw(full_data(), full_fields(figure=[{"kind": "graph", "dir": d, "nodes": nodes, "edges": edges} for d in ("LR", "TB")]), LABELS)
-        self.assertEqual(got, [[True] * len(ends)] * 2)
+        # 図の枠は範囲の外を切るので、線の字はどれも横の範囲に入る。箱より広い字を、端の箱の自分への線に置く。
+        # 箱がつながる図は左から右（LR）、つながらない図は横 1 列（TB）で組まれる
+        nodes = [{"id": i, "text": "箱"} for i in "abc"]
+        loops = [{"from": i, "to": i, "text": "字" * 40} for i in "ac"]
+        chain = {"kind": "graph", "dir": "LR", "nodes": nodes, "edges": [*loops, {"from": "a", "to": "b", "text": "次"}, {"from": "b", "to": "c", "text": "次"}]}
+        row = {"kind": "graph", "dir": "TB", "nodes": nodes, "edges": loops}
+        got = draw(full_data(), full_fields(figure=[chain, row]), LABELS)
+        self.assertEqual(got, [[True] * 4, [True] * 2])
 
     def test_a_figure_that_cannot_be_drawn_leaves_the_rest_of_the_page(self):
         # 例外を投げた図は、その枠に描けなかったことを書く。ほかの図と下のセクションは全部出る。例外は隠さず外へ知らせる

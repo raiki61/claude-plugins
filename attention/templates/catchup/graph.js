@@ -51,7 +51,7 @@ function measureGraph(G) {
       const sizes = G.panels.filter(ph => inPanel(n, ph)).map(ph => measure(nodeEl(n, ph)));
       return [n.id, { w: Math.max(...sizes.map(s => s.w)), h: Math.max(...sizes.map(s => s.h)) }];
     })),
-    label: G.edges.map(e => hasLabel(e) ? measure(edgeLabel(e, "")) : { w: 0, h: 0 }),
+    label: G.edges.map(e => hasLabel(e) ? measure(edgeLabel(e, lineClass(e))) : { w: 0, h: 0 }),
     groupName: new Map(G.groups.map(gr => [gr.id, measure(el("div", { class: "g-glabel" }, gr.text)).w])),
   }));
 }
@@ -126,7 +126,7 @@ function graphPanel(G, lay, zoom, ph) {
     parts.edges.map(({ e, at }) => edgePath(e, at, uid)));
   const inner = el("div", { style: `position:absolute;left:${-left}px;top:${-top}px;width:${right}px;height:${H1}px` }, svg,
     parts.groups.map(({ gr, at }) => el("div", { class: "g-glabel", style: `left:${at.x + 8}px;top:${at.y + 4}px` }, gr.text)),
-    parts.edges.filter(({ e }) => hasLabel(e)).map(({ e, at }) => placed(edgeLabel(e, lineClass(e)), `left:${at.x}px;top:${at.y}px`)),
+    parts.edges.filter(({ e }) => hasLabel(e)).map(({ e, at }) => placed(edgeLabel(e, lineClass(e)), `left:${at.x}px;top:${at.y}px;width:${at.w}px`)),
     parts.nodes.map(({ n, at }) => placed(nodeEl(n, ph), `left:${at.x - at.w / 2}px;top:${at.y - at.h / 2}px;width:${at.w}px;min-height:${at.h}px`)));
   const scale = zoom !== 1 ? `;transform:scale(${zoom.toFixed(3)})` : "";
   return el("div", { class: "g-fit", style: `width:${Math.ceil(w * zoom)}px;height:${Math.ceil(h * zoom)}px` },
