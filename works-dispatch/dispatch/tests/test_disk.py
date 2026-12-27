@@ -19,12 +19,14 @@ from . import scratch
 import cleankeep
 import config
 import gitx
+import placeattrs
 import role_hook
 import tmproom
 import wake_hook
 import wake_room
 import wakemark
 import wakenames
+import wakestate
 import wiring
 from nodes import clean, provision, wake
 
@@ -69,7 +71,7 @@ class Swollen(unittest.TestCase):
         self.got = {"cwd": scratch(), "inbox": scratch(), "place": scratch()}
 
     def room(self):
-        return wake_room.Room(self.got, self.job, now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
+        return wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]),
                               measure=lambda root: {root: self.size, os.path.join(root, "old"): self.size}, free=lambda path: 5 * GIB)
 
     def look(self, gib):
@@ -110,7 +112,8 @@ class Swollen(unittest.TestCase):
         def slow(root):
             self.clock[0] += 30
             return {root: self.size}
-        room = wake_room.Room(self.got, self.job, now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs, measure=slow)
+        room = wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]),
+                              measure=slow)
         self.assertIsNone(room())
         self.assertEqual(room.due, self.clock[0] + 30 * wake_room.SHARE)
 
@@ -152,10 +155,10 @@ class Swollen(unittest.TestCase):
         pathlib.Path(self.tmp, "x").write_bytes(b"x" * 100_000)
         payload = {"hook_event_name": "SessionStart", "cwd": self.got["cwd"]}
         with mock.patch.object(tmproom, "LINE", 50_000), mock.patch.dict(os.environ, {"CLAUDE_JOB_DIR": self.job}):
-            self.assertTrue(wake_hook._idle_for(self.got, payload, None, io.StringIO())().startswith(tmproom.HEAD))
+            self.assertTrue(wake_hook._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO())().startswith(tmproom.HEAD))
         with mock.patch.dict(os.environ):
             os.environ.pop("CLAUDE_JOB_DIR", None)
-            self.assertIsNone(wake_hook._idle_for(self.got, payload, None, io.StringIO()))   # 裏の会話でない
+            self.assertIsNone(wake_hook._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO()))   # 裏の会話でない
 
     def test_the_largest_areas_are_listed_with_the_names_of_their_conversations(self):
         home = scratch()

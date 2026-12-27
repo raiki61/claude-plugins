@@ -11,6 +11,7 @@ from unittest import mock
 
 from . import fakegit
 import gitx
+import placeattrs
 import roleshape
 import wake_check
 import wake_handoff
@@ -21,6 +22,7 @@ import rolelaunch
 import wakemark
 import wakenames
 import wakequeue
+import wakestate
 from nodes import deliver, keys, provision, role, wake
 from .wake_cases import ME, accounts_config, Window, HookBase
 
@@ -57,8 +59,9 @@ class HookRing(HookBase):
         self.asked("20261018-000001-c00001", "調べ", self.place, other)
         self.asked("20261018-000002-q00002", "点検", other, self.place)
         tied, done = [], os.path.join(self.inbox, "take.done")
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   unknot=lambda got, edges: tied.append(edges) or (edges[0][0], wake_spawn._DoneFile(done)))
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(unknot=lambda got, edges: tied.append(edges) or (edges[0][0], wake_spawn._DoneFile(done))),
+                                   sight=placeattrs.Sight(now=lambda: 5))
         self.assertIsNone(check())
         self.assertEqual(tied, [], "点検の待ち受けが居ない間は、点検は止まっていると見ない")
         self.listens(other, "点検")
@@ -88,8 +91,8 @@ class HookRing(HookBase):
         def broken(got, edges):
             calls.append(edges)
             raise OSError("ログに書けない")
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   unknot=broken)
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(unknot=broken), sight=placeattrs.Sight(now=lambda: 5))
         for _ in range(5):
             self.assertIsNone(check())
         self.assertEqual(len(calls), wake_check.UNTIE_TRIES, "落ちた回も数え、上限で止める")
@@ -153,19 +156,21 @@ class HookRing(HookBase):
             self.listens(path, name)
         tied = []
         stop = {"hook_event_name": "Stop"}
-        check = wake_check.checker(self.plan(), stop, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   unknot=lambda got, edges: tied.append(edges))
+        check = wake_check.checker(wakestate.Turn(self.plan(), stop), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(unknot=lambda got, edges: tied.append(edges)), sight=placeattrs.Sight(now=lambda: 5))
         self.assertIsNone(check())   # 結果報告していない部署は渡さないが、輪は見る
         # 先頭が回すタスク（どこから見ても、輪の一番古いタスク）。その後に輪を順にたどる
         self.assertEqual([e[0] for e in tied[0]], ["20261018-000001-c00002", "20261018-000002-c00003", "20261018-000003-c00001"])
         self.listens(self.place, "割り振り")
         got = wake_hook.plan({"cwd": review, "session_id": "s-見直し"}, env=self.env, parent=lambda: 7, same=lambda pid: False)
         seen = []
-        wake_check.checker(got, stop, keys.Hands(Window(review), lambda: ME), now=lambda: 5, unknot=lambda got, edges: seen.append(edges))()
+        wake_check.checker(wakestate.Turn(got, stop), keys.Hands(Window(review), lambda: ME),
+                           wake_spawn.Runs(unknot=lambda got, edges: seen.append(edges)), sight=placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(seen[0][0][0], "20261018-000001-c00002")
         tied.clear()
-        wake_check.checker(self.plan(), {**stop, "background_tasks": [{"id": "x"}]}, keys.Hands(Window(self.place), lambda: ME),
-                           now=lambda: 5, unknot=lambda got, edges: tied.append(edges))()
+        wake_check.checker(wakestate.Turn(self.plan(), {**stop, "background_tasks": [{"id": "x"}]}),
+                           keys.Hands(Window(self.place), lambda: ME), wake_spawn.Runs(unknot=lambda got, edges: tied.append(edges)),
+                           sight=placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(tied, [], "裏の処理を待つだけの部署は、輪に入って止まっていると見ない")
 
     def test_a_ring_across_two_companies_is_followed_through_each_inbox(self):
@@ -297,8 +302,8 @@ class HookHand(HookBase):
             asked.append(item["id"])
             return answers[-1]
 
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place), lambda: ME),
-                                   now=lambda: clock[0], claim=claim)
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                   handoff=wake_handoff.Handoff(claim=claim), sight=placeattrs.Sight(now=lambda: clock[0]))
         self.assertEqual(check(), wake.HOLD)
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.g.git_dir(self.place))], ["a1"])   # 同じ場所に戻した
         clock[0] += 1
@@ -317,8 +322,9 @@ class HookHand(HookBase):
     def test_a_handed_ask_without_a_claim_clears_the_last_claim_mark(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
         self.put("a1")
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   claim=lambda got, item: ("skip", None, "ログにまだ無い"))
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                   handoff=wake_handoff.Handoff(claim=lambda got, item: ("skip", None, "ログにまだ無い")),
+                                   sight=placeattrs.Sight(now=lambda: 5))
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertNotIn("claim", self.g.worktree_attrs(self.place))
 
@@ -390,8 +396,10 @@ class HookHand(HookBase):
         self.put("a0b")
         busy = {**stop, "background_tasks": [{"id": "b"}]}
         seen = []
-        check = wake_check.checker(self.plan(), busy, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   restart=lambda got_, key: False, key_of=lambda cwd, a: same, follow=lambda got_, attrs: seen.append(1))
+        check = wake_check.checker(wakestate.Turn(self.plan(), busy), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key: False),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: same, follow=lambda got_, attrs: seen.append(1)),
+                                   placeattrs.Sight(now=lambda: 5))
         head = self.g.head_sha(self.place)
         verdict, text = check()
         self.assertEqual(verdict, "wake")
@@ -412,8 +420,9 @@ class HookHand(HookBase):
         # a0b を受けて結果報告し終え、空にした部署（受けたタスク company.ask も a0b。結果報告していないタスクを持つ間は次を渡さない）
         provision.mark(self.place, self.src, {"ask": "a0b", "delivered": "a0b", "cleared": "a0b"}, self.g)
         self.put("a1")
-        check = wake_check.checker(self.plan(), stop, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   restart=lambda got_, key: False, key_of=lambda cwd, a: same)
+        check = wake_check.checker(wakestate.Turn(self.plan(), stop), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key: False), wake_handoff.Handoff(key_of=lambda cwd, a: same),
+                                   placeattrs.Sight(now=lambda: 5))
         verdict, text = check()
         self.assertEqual(verdict, "wake")
         followed = deliver.records(self.inbox)[-1]["followed"]   # 進めたことを、渡す字の頭とログの handed の行に添える
@@ -459,8 +468,9 @@ class HookHand(HookBase):
         self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same, config=cfg)
         self.put("a1")
         tried = []
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: same)
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key: tried.append(key) or True),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: same), placeattrs.Sight(now=lambda: 5))
         self.assertEqual(check(), ("end", None))   # 起動し直した会話の待ち受けが渡す
         self.assertEqual(tried, [same])
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a1")
@@ -503,9 +513,11 @@ class HookHand(HookBase):
         self.department_with_unlanded_work(cleared=None)   # 前のタスクの後をまだ空にしていない
         self.put("a1")
         seen = []
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place, status="working"), lambda: ME),
-                                   now=lambda: 5, restart=lambda got_, key: False, key_of=lambda cwd, a: None,
-                                   follow=lambda got_, a: seen.append(1) or "訳")
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}),
+                                   keys.Hands(Window(self.place, status="working"), lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key: False),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: None, follow=lambda got_, a: seen.append(1) or "訳"),
+                                   placeattrs.Sight(now=lambda: 5))
         self.assertEqual((check(), check()), (wake.HOLD, wake.HOLD))
         self.assertEqual(seen, [1])
         self.assertEqual([r["next"] for r in self.logged("followed")], ["a1"])
@@ -554,8 +566,8 @@ class HookHand(HookBase):
             if len(reads) == 2:   # 錠の中の読み直しの前に、ほかの道がタスクを書いた
                 provision.mark(self.place, self.src, {"ask": "b1", "boss": "段取り"}, self.g)
             return self.g.worktree_attrs(cwd)
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
-                                   attrs_of=attrs_of)
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                   sight=placeattrs.Sight(attrs_of=attrs_of, now=lambda: 5))
         self.assertIsNone(check())
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["ask"], attrs["boss"]), ("b1", "段取り"))
@@ -572,7 +584,8 @@ class HookHand(HookBase):
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
         self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
         # 空にした後（SessionStart）は渡す
-        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart"}, keys.Hands(Window(self.place)), now=lambda: 5)
+        got = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "SessionStart"}), keys.Hands(Window(self.place)),
+                                 sight=placeattrs.Sight(now=lambda: 5))
         self.assertEqual(got(), ("wake", "タスクです（タスク番号 a1）"))
 
     def test_a_clear_not_seen_to_empty_the_talk_keeps_this_watcher_holding(self):

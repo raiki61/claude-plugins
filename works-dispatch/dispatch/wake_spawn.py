@@ -151,6 +151,16 @@ def restart_first(got, key, light=True, spawner=Spawner(), clock=wake.Clock()):
     return False
 
 
+@dataclasses.dataclass(frozen=True)
+class Runs:
+    """ターンの終わりの確かめの段が、dispatch.py を走らせる口。spawn は --retire を起動する口（retire_later に渡す）、restart は起動し直す口
+    （restart_first）、unknot は回答待ちの輪をほどく口（untie。(席, 輪のタスクの並び) を受ける）。"""
+
+    spawn: typing.Callable = subprocess.Popen
+    restart: typing.Callable = restart_first
+    unknot: typing.Callable = untie
+
+
 class _DoneFile:
     """切り離して走らせたコマンドの終わりを、殻が書く終わりの値のファイルで見る（Popen の poll と同じ形。数でない値は 1）。"""
 

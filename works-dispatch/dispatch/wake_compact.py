@@ -171,13 +171,14 @@ def compact_log(got, attrs, now=time.time, **extra):
         filex.warn(f"注記: compact の行をログに書けない（{e}）")
 
 
-def consult_answer(got, payload, attrs, ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
+def consult_answer(turn, attrs, ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
     """keepalive の時刻に compact の焦点を問うた（Warm が CONSULT_TEXT を送った）ターンの終わり（Stop）に、
     会話の最後の答えを読んで部品に 2 回目の判断を聞く。打つなら compact の印（company.compact・company.compact-focus）を付けて、
     印を足した属性を返す。打たないなら延ばした回数を 1 足し、attrs をそのまま返す。問うていない・そのターンが問いで始まっていない（間に人の文などが入った）なら何もしない。
     終わり際の skip（skip: end。ending）は延ばした回数に数えず、控えの ending を立てて、その待ちでは問い直さない（Warm._compact。
     次の、待ち受けの送った文で始まっていないターンの終わりに warm_for が下ろす）。keepalive の行（watch.jsonl）の reply に、答えの種類
     （reply_kind か unreadable・interrupted）を書く（計画の 6 の足す 7）。"""
+    got, payload = turn.got, turn.payload
     inbox, place, session = got["inbox"], got["place"], got["session"]
     mine = wakestate.compact_state(inbox, place, session)
     if not mine.asked:
@@ -249,15 +250,16 @@ def _judged_failed(got, attrs, why):
     warm_log(got, attrs, [], status="compact-failed", detail=why)
 
 
-def compact_turn(got, payload, attrs, hands=keys.Hands(), ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
+def compact_turn(turn, attrs, hands=keys.Hands(), ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
     印を付けた時に完了している（--compact は compacts.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
     終わりまでに、前の compact から余分に読んだ額は減らない）ので、ここでは判断し直さずに打つ。判断で付けた印
     （wakestate.compact_state の judged）は、打てなければ会話を起動せずに印を外す（会話は待ちを続ける）。打てたら、ログの compact の行に
-    打った口（mark か keepalive。keepalive の時刻の判断が強制の線で付けた印なら forced）を書く。"""
+    打った口（mark か keepalive。keepalive の時刻の判断が強制の線で付けた印なら forced）を書く。hands は窓に打つ口の束（keys.Hands）。"""
+    got, payload = turn.got, turn.payload
     if chat.event(payload) == "Stop" and not attrs.get(wakenames.REST) and not attrs.get(wakenames.FINISHED):
-        attrs = consult_answer(got, payload, attrs, ttl_of, line_of)
+        attrs = consult_answer(turn, attrs, ttl_of, line_of)
     if not attrs.get(wakenames.COMPACT) or attrs.get(wakenames.COMPACT) != got["session"]:
         return None
     clear = {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}
@@ -272,7 +274,7 @@ def compact_turn(got, payload, attrs, hands=keys.Hands(), ttl_of=roleshape.cache
     if chat.event(payload) != "Stop" or attrs.get(wakenames.REST) or attrs.get(wakenames.FINISHED):
         return None
     still = still_since(chat_talk.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
-    why = compact_now(got, payload, attrs, hands, still)
+    why = compact_now(turn, attrs, hands, still)
     if why is None:
         compact_log(got, attrs, status="compacted", mouth=mouth, focus=bool(focus))
         return "end", None   # compact の後の会話の始まりの待ち受けが、続きをさせる

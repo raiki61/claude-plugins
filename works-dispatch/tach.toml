@@ -603,7 +603,7 @@ depends_on = ["gitx", "nodes.clean", "nodes.provision", "ports"]
 
 [[modules]]
 path = "wake_check"
-depends_on = ["kit", "gitx", "nodes.deliver", "nodes.keys", "nodes.provision", "nodes.wake", "placeattrs", "ports", "roleshape", "wake_compact",
+depends_on = ["kit", "gitx", "nodes.deliver", "nodes.keys", "nodes.provision", "nodes.wake", "placeattrs", "ports", "wake_compact",
     "wake_handoff", "wake_knot", "wake_spawn", "wake_window", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 # 段 10

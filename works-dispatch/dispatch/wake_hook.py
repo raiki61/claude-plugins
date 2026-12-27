@@ -73,6 +73,7 @@ company.session の会話だけ（部署で属性に id が無ければ誰でも
 宛先の会社の名前は、--ask と --tree と同じ読み方（tree.read_info と tree.company_name）で決める。
 """
 
+import dataclasses
 import json
 import os
 import pathlib
@@ -80,6 +81,7 @@ import signal
 import sys
 import tempfile
 import time
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -312,42 +314,51 @@ def _release_on_signal(got, token):
             signal.signal(getattr(signal, name), stop)
 
 
-def _idle_for(got, payload, handed, err):
+def _idle_for(turn, handed, err):
     """知らせの無いまま待つ間に呼ぶ口（wake.watch の idle）。遅れた差し戻し（late_for）・一時の置き場の大きさの知らせ
     （wake_room.room_for）・keepalive（warm_for）の順に見て、初めに返った字を渡す。どれも決められなければ None にして、タスクと結果報告の知らせは待つ。"""
     try:
-        warm = wake_warm.warm_for(got, payload, again=bool(handed))
+        warm = wake_warm.warm_for(turn, again=bool(handed))
     except Exception as e:  # keepalive を決められなくても、タスクと結果報告の知らせは待つ
         filex.warn(f"注記: keepalive を送るかを決められないので送らない（{type(e).__name__}: {e}）", err)
         warm = None
     try:
-        late = wake_warm.late_for(got, payload, again=bool(handed))
+        late = wake_warm.late_for(turn, again=bool(handed))
     except Exception as e:  # 遅れた差し戻しを決められなくても、タスクと結果報告の知らせは待つ
         filex.warn(f"注記: 待ち行列に残った知らせで会話が再開しないときの差し戻しを決められない（{type(e).__name__}: {e}）", err)
         late = None
-    looks = [x for x in (late, wake_room.room_for(got), warm) if x]
+    looks = [x for x in (late, wake_room.room_for(turn.got), warm) if x]
     return (lambda: next(filter(None, (look() for look in looks)), None)) if looks else None
+
+
+@dataclasses.dataclass(frozen=True)
+class Hopper:
+    """今入っている版の待ち受けへ替わる口: newer は替わる先を探す口（newer_self）、jump は替わる口（hop）、now は替わったことのログの行に書く時刻。"""
+
+    newer: typing.Callable = newer_self
+    jump: typing.Callable = hop
+    now: typing.Callable = time.time
 
 
 class _Waiter:
     """main の待つ段。checker の check の前に今入っている版を見て（look）、別の版が在ればそこへ替わる（jump_to）。
     there は替わる先（[] はまだ見つけていない。末が None なら替われなかった）。"""
 
-    def __init__(self, got, payload, argv, err, newer, jump, now, handed):
-        self.got, self.payload, self.argv, self.err, self.newer, self.jump, self.now = got, payload, argv, err, newer, jump, now
-        self.inner, self.there = wake_check.checker(got, payload), []
+    def __init__(self, turn, argv, err, hopper, handed):
+        self.turn, self.got, self.payload, self.argv, self.err, self.hopper = turn, turn.got, turn.payload, argv, err, hopper
+        self.inner, self.there = wake_check.checker(turn), []
         self.early = [] if handed else [True]   # 起動の直後に今の版を見た（読み始めの check では見直さない）
 
     def look(self):
         try:
-            return self.newer()
+            return self.hopper.newer()
         except (OSError, ValueError, TypeError, AttributeError) as e:   # 控えの形が思っていたのと違う。この版のまま待つ
             filex.warn(f"注記: 今入っている版の待ち受けを探せないので、この版のまま待つ（{type(e).__name__}: {e}）", self.err)
             return None
 
     def jump_to(self, to, token):
         # 替わる。替われなければ、この版のまま待ち直す（待ち受けが居なくなると、次のターンの終わりまで順番待ちを渡す者が居ない）
-        got, err, now = self.got, self.err, self.now
+        got, err, now = self.got, self.err, self.hopper.now
         row = {"kind": "hopped", "at": now(), "place": got["cwd"], "session": got["session"],
                "from": str(pathlib.Path(__file__).resolve().parent.parent), "to": str(pathlib.Path(to).parent.parent)}
         try:
@@ -355,7 +366,7 @@ class _Waiter:
         except OSError as e:  # ログに書けなくても替わる
             filex.warn(f"注記: 待ち受けを今の版に替えたことをログに書けない（{e}）", err)
         try:
-            return self.jump(to, self.argv, self.payload, token)
+            return self.hopper.jump(to, self.argv, self.payload, token)
         except OSError as e:
             filex.warn(f"注記: 今入っている版の待ち受け {to} に替われないので、この版のまま待つ（{e}）", err)
             self.there.append(None)
@@ -392,7 +403,7 @@ class _Waiter:
             return code
         seat = wakemark.Seat(got["inbox"], got["place"], got["names"], got["session"], got["owner"], got.get("since"))
         asks = wake.Asks(self.check, lambda: not wake_handoff.unready(payload, got["job"], bare=got.get("bare")),
-                         _idle_for(got, payload, handed, self.err))
+                         _idle_for(self.turn, handed, self.err))
         while True:
             token = wakemark.new_token()
             _release_on_signal(got, token)
@@ -426,7 +437,7 @@ def _adopt_here(got, payload, env):
     return True
 
 
-def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop, now=time.time, env=os.environ):
+def main(argv=None, stdin=sys.stdin, err=sys.stderr, hopper=Hopper(), env=os.environ):
     argv = sys.argv[1:] if argv is None else argv
     payload = filex.stream_dict(stdin)
     if payload is None or chat.in_subagent(payload):
@@ -450,7 +461,7 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
     if got["adopt"] and not _adopt_here(got, payload, env):
         return 0
     keep_job(got)
-    return _Waiter(got, payload, argv, err, newer, jump, now, handed).wait(handed)
+    return _Waiter(wakestate.Turn(got, payload), argv, err, hopper, handed).wait(handed)
 
 
 if __name__ == "__main__":

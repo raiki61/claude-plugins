@@ -39,25 +39,25 @@ def _recorder(got):
     return lambda text: provision.mark(got["cwd"], got["root"], {wakenames.TYPED: wakenames.typed_mark(got["session"], text)}, gitx)
 
 
-def _own_window(got, payload, attrs, hands):
+def _own_window(turn, attrs, hands):
     """この会話の居る窓（talk_window）。1 つに確かめられなければ None。"""
-    jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
-    return talk_window(got["cwd"], hands.h, [hands.me()], jobs)
+    jobs = (attrs.get("job"), turn.got.get("job"), chat.attach_id(None, turn.payload.get("session_id")))
+    return talk_window(turn.got["cwd"], hands.h, [hands.me()], jobs)
 
 
-def _clear_pane(got, payload, attrs, hands):
+def _clear_pane(turn, attrs, hands):
     """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか, None)、打てないなら (None, False, 訳)。
     入力フィールドに機械が打って残った字（wakenames.own_typed）は人の打ちかけと見ない。/clear なら Enter で送り直し（left）、
     ほかのコマンドは送り直さずに Ctrl+U で消して（keys.wipe_box）、空になったのを読み直してから /clear を打つ。"""
     h = hands.h
     try:
-        pane = _own_window(got, payload, attrs, hands)
+        pane = _own_window(turn, attrs, hands)
         if pane is None:
             return None, False, "この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）"
         if (h.agent(pane) or {}).get("agent_status") not in IDLE:
             return None, False, "会話がまだ動いている"   # ほかの止まる前のフックがターンを続けさせたなど
         box = chat.typed(h.read(pane, 40, ansi=True))
-        own = wakenames.own_typed(box, attrs, got["session"])
+        own = wakenames.own_typed(box, attrs, turn.got["session"])
         if own and own != chat.CLEAR:
             box, own = keys.wipe_box(pane, h, hands.pause), None
         if box is None:
@@ -69,17 +69,18 @@ def _clear_pane(got, payload, attrs, hands):
     return pane, bool(own), None
 
 
-def clear_now(got, payload, attrs, hands=keys.Hands(), marks=None):
+def clear_now(turn, attrs, hands=keys.Hands(), marks=None):
     """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
     None（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。空にしなかった訳を返すのは、裏の処理が残る・会話が
     まだ動いている・窓の入力フィールドに字が在る・自分の会話の居る窓だと確かめられない（talk_window）・herdr が受け付けない・打ったが空に
     なったのを見られないとき（印も書かない）。入力フィールドに機械が打って送られずに残った字
     （wakenames.own_typed。打つ直前に属性 company.typed に控える）は打ちかけと見ない（扱いは _clear_pane）。見られないまま None を返すと、
     この待ち受けは終わるのに次の待ち受けが張られず、順番待ちを渡す者が居なくなる。hands は窓に打つ口の束（keys.Hands。間は 1 秒ごと）。"""
-    if payload.get("background_tasks"):
+    got = turn.got
+    if turn.payload.get("background_tasks"):
         return NOT_CLEARED_BACKGROUND
     hands = hands.paced(1)
-    pane, left, reason = _clear_pane(got, payload, attrs, hands)
+    pane, left, reason = _clear_pane(turn, attrs, hands)
     if reason:
         return reason
     status, detail = keys.clear_talk(pane, hands, lambda: _session_changed(got), _recorder(got), left)
@@ -127,11 +128,11 @@ def _box_or_why(pane, h):
     return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）" if box else None
 
 
-def _compact_pane(got, payload, attrs, hands, still):
+def _compact_pane(turn, attrs, hands, still):
     """/compact を打つ窓の確かめ。打てるなら (窓, None)、打てないなら (None, 訳)。"""
-    busy, h = payload.get("background_tasks"), hands.h
+    busy, h = turn.payload.get("background_tasks"), hands.h
     try:
-        pane = _own_window(got, payload, attrs, hands)
+        pane = _own_window(turn, attrs, hands)
         if pane is None:
             return None, "この会話の居る窓を 1 つに確かめられない"
         if busy:
@@ -149,7 +150,7 @@ def _compact_pane(got, payload, attrs, hands, still):
     return pane, None
 
 
-def compact_now(got, payload, attrs, hands=keys.Hands(), still=None):
+def compact_now(turn, attrs, hands=keys.Hands(), still=None):
     """止まった会話の窓に /compact <焦点> を打ち、完了した（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
     None。打たなかった・完了したのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
     いる・入力フィールドが空）。裏の処理（background_tasks）が残る会話は、herdr がターンを終えていても working と出すので、窓の会話の
@@ -158,10 +159,11 @@ def compact_now(got, payload, attrs, hands=keys.Hands(), still=None):
     会話に届くため（2026-10-25 にローカルの全アカウントの会話の記録で、裏の処理の起動と終わりの間に compact が挟まった 325 件は、どれも知らせが
     compact の後に届いた。compact の後の会話には Claude Code が動いている処理を task_status の行で添える。my_notes のタスク 807aee）。
     hands は窓に打つ口の束（keys.Hands。間は 5 秒ごと、完了を見る回数は COMPACT_LOOKS）。"""
-    if payload.get("background_tasks") and still is None:
+    got = turn.got
+    if turn.payload.get("background_tasks") and still is None:
         return NOT_CLEARED_BACKGROUND
     hands = hands.paced(5, COMPACT_LOOKS)
-    pane, reason = _compact_pane(got, payload, attrs, hands, still)
+    pane, reason = _compact_pane(turn, attrs, hands, still)
     if reason:
         return reason
     focus = attrs.get(wakenames.COMPACT_FOCUS)

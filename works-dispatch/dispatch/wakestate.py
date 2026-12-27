@@ -13,6 +13,15 @@ from kit import filex
 import wakenames
 
 
+@dataclasses.dataclass(frozen=True)
+class Turn:
+    """待ち受けが見る、会話のターンの終わりか始まり: got は待ち受けの席（wake_hook.plan の返しの dict。場所・受信箱・宛先・会話の id など）、payload は
+    待ち受けを起動したフックの入力（どの出来事か・残した裏の処理・会話の記録の場所）。属性は待つ間に替わるので持たない。"""
+
+    got: typing.Any
+    payload: typing.Any
+
+
 def warm_path(inbox, place):
     """keepalive の控え（{session, tasks, sent, stopped, spent}。同じ会話が同じ物〔裏の処理とタスク〕を待つ間に続けて送った本数と、
     止めたかと、送った分の費用の累計〔ドル。借りるか買うかの部品の rent の和〕）。"""

@@ -143,6 +143,17 @@
 
 待ち受けのフック `dispatch/wake_hook.py`（会話のターンの終わりに走り、タスクや知らせを待って会話を再開させる）は、次のモジュールに分けた（初めの 8 本はタスク 4f1797。`wake_hook.py` の分割の作業の番号）。keepalive は、プロンプトキャッシュが切れる前にフックが送る短い一言で、キャッシュを保つ。compact は、Claude Code の `/compact`（会話を要約して縮める）。`wake_hook.py` には、待つ会話を決める回（`plan`）・人の文とターンの終わりの印の外し（`resume_from_wait`・`ended_well`・`pause_here`）・今の版への替わり（`newer_self`・`hop`）・入口（`main`）が残る。
 
+これらのモジュールは、いつも一緒に渡る引数を次の値にまとめて受け渡す。引数を足すときは、関数の引数でなく、その物を持つ値に足す。
+
+- `wakestate.Turn`: 待ち受けの席（`plan` の返し）と、待ち受けを起動したフックの入力。場所の属性は待つ間に替わるので持たず、読む口 `placeattrs.Sight`（属性と時刻）を別に渡す。
+- `wakemark.Seat`: 印（`wakemark.claim`）と待ち受けの本体（`wake.watch`）が受ける席（場所・宛先・会話）。`wake.Asks` は待つ間に聞く口（`check`・`ready`・`idle`）、`wake.Clock` は時計と間と親の処理。
+- `keys.Hands`: 会話の窓を読んで字を打つ口（herdr・会話の処理の番号・間・見直す回数）。
+- `wake_spawn.Runs` と `wake_handoff.Handoff`: ターンの終わりの確かめ（`wake_check.checker`）が、dispatch.py を走らせる口と、次のタスクを渡す前に部署を整える口。試験は要る口だけ偽物に替える。
+- `wake_warm.Wait` と `wake_warm.Terms`: keepalive の時計が受ける、待つ物と、続けるかを決める値段の側（設定・部品の答え・強制の線）。
+- `wake_hook.Hopper`: 入口（`main`）が今入っている版の待ち受けへ替わる口。
+
+モジュールの分け方:
+
 - `dispatch/wake_window.py`: 止まった会話の自分の窓に `/clear`（`clear_now`）と `/compact`（`compact_now`）を打つ部品。打つ前の窓の確かめ（`talk_window`・手が空いているか・入力フィールドが空か）が同じなので 1 本にまとめた。
 - `dispatch/wake_compact.py`: compact と keepalive の判断（費用から、keepalive を送ってキャッシュを借り続けるか、compact して買い直すかを決める、このリポジトリの rent-or-buy プラグイン〔`rent-or-buy/`。`dispatch/rentx.py` 経由〕に聞く関数 `RENT`〔`rentx.ask`。試験が差し替える〕・`compact_judge`・`mark_judge`・`keepalive_plan`）、焦点の問いとその答えの読み（`CONSULT_TEXT`・`consult_answer`）、compact の区切りのターンの終わりの回（`compact_turn`）、受信箱のログの compact の行と、`watch.jsonl` の keepalive の行（`compact_log`・`warm_log`）。`--compact` の印のコマンド（`compacts.py`）は、待ち受けのフックの全部でなく、このモジュールだけを読む。
 - `dispatch/wake_knot.py`: 部署の出したタスク（子のタスク）のうち返事の来ていない物（`open_children`）と、返事待ちが部署どうしで輪になって、どのタスクも進まなくなったか（`knot`）を読む。読むだけで、何も書かない。

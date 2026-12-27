@@ -11,9 +11,11 @@ import types
 import unittest
 from unittest import mock
 
+import placeattrs
 import wake_check
 import wake_handoff
 import wake_hook
+import wake_spawn
 import wake_vacant
 import wake_knot
 import nudges
@@ -693,8 +695,9 @@ class HookPlan(HookBase):
         self.put("a1")
         w = self.emptied()
         tried = []
-        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(w, lambda: ME), now=lambda: 5,
-                                        restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: "other")()
+        kind, text = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(w, lambda: ME),
+                                        wake_spawn.Runs(restart=lambda got_, key: tried.append(key) or True),
+                                        wake_handoff.Handoff(key_of=lambda cwd, a: "other"), placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(tried, [], "起動し直すと、子の返事を受ける会話が居なくなる")
         self.assertEqual(kind, "wake")
         self.assertTrue(text.endswith("タスクです（タスク番号 a1）"))
