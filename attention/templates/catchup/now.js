@@ -80,9 +80,7 @@ function sinceColumn() {
   const log = eventLog();
   if (!A.where && !log) return null;
   const from = M.anchor === "mine" && M.mine ? el("span", { class: "muted" }, `（${CALC.shortDay(M.mine.when)} から）`) : null;
-  const col = el("div", { class: "nb-col", id: "since" }, el("div", { class: "nb-h" }, M.anchor_label || "前回から", from));
-  col.append(facts(A.where, "nb-where"), log);
-  return col;
+  return el("div", { class: "nb-col", id: "since" }, el("div", { class: "nb-h" }, M.anchor_label || "前回から", from), facts(A.where, "nb-where"), log);
 }
 const blockersColumn = () => A.turn ? el("div", { class: "nb-col" }, el("div", { class: "nb-h" }, "止めているもの"), facts(A.turn, "nb-turn")) : null;
 

@@ -133,6 +133,17 @@ class SectionsTest(unittest.TestCase):
             return { ids: $$("#app > section.sec").map(x => x.id), h1: $("h1").textContent.trim(), pill: text(".pr-head .state"), foot: $$(".foot").length };""")
         self.assertEqual(got, {"ids": ["now"], "h1": "話題", "pill": ["会話の話題"], "foot": 0})
 
+    def test_missing_material_never_turns_into_words(self):
+        # 値の無い所（null・undefined）を DOM にそのまま渡すと、その名前の字が読む人に見える。前回からの出来事が無いときに出た
+        bare = full_data(anchor="", mine=None, events=[], status=[], threads=[], ci=[], views=[], local="", head={}, links={})
+        least = {"title": "話題", "headline": "一言", "where": "昨日話した", "turn": "無い", "next": ["読む"], "unseen": []}
+        for data, f in ((full_data(events=[], mine=None), full_fields()), (bare, full_fields(points=None, figure=None)), (bare, least), (None, least)):
+            with self.subTest(events=(data or {}).get("events"), fields=sorted(f)):
+                got = draw(data, f, """
+                    const words = $$("body *:not(script):not(style)").flatMap(x => [...x.childNodes]).filter(n => n.nodeType === 3).map(n => n.data);
+                    return { bad: words.filter(w => /null|undefined|NaN/.test(w)), since: $$("#since > :not(.nb-h)").map(x => x.textContent) };""")
+                self.assertEqual(got, {"bad": [], "since": [f["where"]]})
+
     def test_words_of_this_page_are_marked_with_the_longest_match(self):
         got = draw(full_data(), full_fields(), """
             const p = $("#explain p");
