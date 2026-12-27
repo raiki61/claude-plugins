@@ -35,7 +35,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - ローカルの文書の部品 `coldread_doc_*`（下の「ローカルの文書の初見読み」）→ 上の部品
   - `coldread_docs`: 文書を書いた会話（「役」。サブエージェントのこともある）がターンを終えるときに、その役が書いた文書のうちまだ読ませていない物を読み手に読ませ、指摘をその役に返す。入口のサブコマンド `docs-check` の中身 → 文書の部品
   - 投稿のゲート: `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（本体の `main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
-  - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branch`（入口のサブコマンド `branch-check` の中身。ブランチが足したか書き換えた文書を読み手に読ませ、詰まりが在れば main に入れるのを止める）→ branchmarks と `coldread_doc_state`・`coldread_doc_base`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
+  - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branchdocs`（ブランチが書いた文書とその版の決め方。分かれ目・移しただけの行・`--land` との環境変数の約束）→ lib・`coldread_doc_state`・`coldread_doc_base`・`coldread_branch`（入口のサブコマンド `branch-check` の中身。ブランチが足したか書き換えた文書を読み手に読ませ、詰まりが在れば main に入れるのを止める）→ branchmarks・branchdocs と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
 - searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → gate_chars・limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
 - waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → gate_chars・flags・`waitgate_hash` → gate_chars・flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → gate_chars・ends・hash・shells・`waitgate_text` → gate_chars・ends・hash・shells・heredoc
 - `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。gates の名前と、`--min` を省いたときの版（3.9）を決めて、選び方の本体 `vendor/pick-python.sh` を読む。`vendor/pick-python.sh` はリポジトリの `libs/pick-python/pick-python.sh` を正本とする写しで、`scripts/shared-copies.py` が同じ中身かを確かめる（直すのは正本）。
@@ -87,6 +87,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_docs`: 読む口。待ちの一覧を取り、読む物を選び、並べて読ませ、前に返した変わっていない文への詰まりを外し、指摘を書いた役か親の会話に返す。全体の設計の注（なぜ書いた後に記録して終わりに読むか）は、このファイルの頭に在る。
 
 main に入れる前のゲートと投稿のゲートの部品（`coldread_branch*`・`coldread_post*`）は、要る部品を直に読み、`coldread_docs` を読まない。
+`coldread_branch` と `coldread_post` は 1 つに戻さない。2026-12-27 に、2 つを一緒に変えた 8 つの commit（`4b9af8d58` から `d23d4204a`）の中身を読むと、どれも 8〜57 ファイルをまとめて変えた作り直しか語の直しで、2 つが同じ決めごとを持つための変更は無かった。代わりに、`coldread_branch` に同居していた決めごと（どの文書のどの版をブランチが書いた物と見るか）を `coldread_branchdocs` に分けた。git の読みと `--land` の約束が変わる変更はそこだけに、読ませ方と止め方が変わる変更は `coldread_branch` だけに当たる（タスク 92aa54）。
 長かった `_read_claimed`（93 行）・`docs_check`（81 行）・`_take_pending`（63 行）・`branch_check`（107 行）は、段ごとの関数に分けた。段の順と記録の行は変えていない。
 
 ## searchgate（/ やホームの全体から探すのを止める）

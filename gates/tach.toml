@@ -61,6 +61,7 @@ depends_on = [
     "coldread_postround",
     "coldread_post",
     "coldread_branchmarks",
+    "coldread_branchdocs",
     "coldread_branch",
     "searchgate_limits",
     "searchgate_paths",
@@ -339,6 +340,14 @@ depends_on = [
 
 # main に入れる前のゲート（branch-check）
 [[modules]]
+path = "coldread_branchdocs"
+depends_on = [
+    "coldread_lib",
+    "coldread_doc_state",
+    "coldread_doc_base",
+]
+
+[[modules]]
 path = "coldread_branch"
 depends_on = [
     "coldread_lib",
@@ -347,10 +356,10 @@ depends_on = [
     "coldread_verdict",
     "coldread_reader",
     "coldread_doc_state",
-    "coldread_doc_base",
     "coldread_doc_excerpt",
     "coldread_doc_pick",
     "coldread_doc_read",
+    "coldread_branchdocs",
     "coldread_branchmarks",
 ]
 

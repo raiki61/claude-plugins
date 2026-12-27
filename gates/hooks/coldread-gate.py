@@ -138,6 +138,7 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
   coldread_postround    投稿のゲートの書き直しの回の記録(本文の指紋)と、読み手に読ませる本文の選び
   coldread_post         投稿のゲートの本体(main)
   coldread_branchmarks  main に入れる前のゲートの判定の控えと問い直し(メインブランチの版との比べ・前の回の詰まり)
+  coldread_branchdocs   main に入れる前のゲートの、ブランチが書いた文書とその版(分かれ目・--land との環境変数の約束)
   coldread_branch       main に入れる前のゲート(branch-check)
 """
 import json
@@ -164,7 +165,7 @@ _PART_NAMES = ("coldread_lib", "coldread_common", "coldread_lex", "coldread_subs
                "coldread_body", "coldread_log", "coldread_verdict", "coldread_reader", "coldread_doc_state",
                "coldread_doc_writes", "coldread_doc_base", "coldread_doc_excerpt", "coldread_doc_pick",
                "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record", "coldread_docs", "coldread_postnotes",
-               "coldread_postround", "coldread_post", "coldread_branchmarks", "coldread_branch")
+               "coldread_postround", "coldread_post", "coldread_branchmarks", "coldread_branchdocs", "coldread_branch")
 for _name in _PART_NAMES:
     sys.modules.pop(_name, None)
 del _name
@@ -202,6 +203,7 @@ import coldread_postnotes  # noqa: E402
 import coldread_postround  # noqa: E402
 import coldread_post  # noqa: E402
 import coldread_branchmarks  # noqa: E402
+import coldread_branchdocs  # noqa: E402
 import coldread_branch  # noqa: E402
 
 _PARTS = (coldread_lib, coldread_common, coldread_lex, coldread_subst, coldread_shield, coldread_normalize, coldread_shell,
@@ -209,7 +211,7 @@ _PARTS = (coldread_lib, coldread_common, coldread_lex, coldread_subst, coldread_
           coldread_bodyenv, coldread_bodywriters, coldread_bodyfiles, coldread_body, coldread_log, coldread_verdict,
           coldread_reader, coldread_doc_state, coldread_doc_writes, coldread_doc_base, coldread_doc_excerpt,
           coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_docs, coldread_postnotes,
-          coldread_postround, coldread_post, coldread_branchmarks, coldread_branch)
+          coldread_postround, coldread_post, coldread_branchmarks, coldread_branchdocs, coldread_branch)
 
 # 1 本のファイルだった頃の名前を、この入口からも全部引けるようにする。隣のフック(gate_shell.load_coldread)と試験は、
 # この入口を読み込んで cr.log_line・g.KINDS のように名前で引く。
