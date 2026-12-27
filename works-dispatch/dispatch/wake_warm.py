@@ -6,6 +6,7 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 """
 
 import contextlib
+import dataclasses
 import os
 import time
 
@@ -144,7 +145,7 @@ class Warm:
             self._skip(attrs, why)
             return None
         state = wakestate.warm_state(self.got["inbox"], self.got["place"], self.got["session"], self.tasks)
-        if state["stopped"]:
+        if state.stopped:
             self.off = True
             return None
         said = self._compact(attrs, state) if self.compact and not self.failed else None
@@ -157,31 +158,30 @@ class Warm:
 
     def _spent_enough(self, state):
         """この仕事の間は keepalive をもう送らなくてよいか。部品の答え（plan）が在ればその答え、無ければ送った本数の上限で決める。"""
-        return self.plan["action"] == "buy" if self.plan else state["sent"] >= self.conf["limit"]
+        return self.plan["action"] == "buy" if self.plan else state.sent >= self.conf["limit"]
 
     def _stop(self, attrs, state):
         """この仕事の間は keepalive をもう送らないと控えに書き、訳をログに残す。"""
         self.off = True
-        wakestate.warm_note(self.got["inbox"], self.got["place"], self.got["session"], self.tasks, state["sent"], stopped=True,
-                            spent=state["spent"])
+        wakestate.warm_note(self.got["inbox"], self.got["place"], self.got["session"], self.tasks, dataclasses.replace(state, stopped=True))
         if self.plan:
-            self._log(attrs, sent=state["sent"], spent=state["spent"], status="stopped", reason=self.plan["reason"],
+            self._log(attrs, sent=state.sent, spent=state.spent, status="stopped", reason=self.plan["reason"],
                       detail=f"借りるか買うかの部品が止めると答えた（{self.plan['why']}）")
         else:
-            self._log(attrs, sent=state["sent"], limit=self.conf["limit"], status="stopped", detail="送る本数の上限に着いた",
+            self._log(attrs, sent=state.sent, limit=self.conf["limit"], status="stopped", detail="送る本数の上限に着いた",
                       **self.unpriced)
 
     def _send(self, attrs, state, text, **extra):
         """text を送る（keepalive の文か compact の焦点の問い）。送った本数と費用の累計を控えに足し、ログに行を残す。"""
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
-        spent = state["spent"] + (self.plan["rent"] if self.plan else 0)
-        wakestate.warm_note(inbox, place, session, self.tasks, state["sent"] + 1, spent=spent)
+        spent = state.spent + (self.plan["rent"] if self.plan else 0)
+        wakestate.warm_note(inbox, place, session, self.tasks, wakestate.WarmNote(sent=state.sent + 1, spent=spent))
         wakestate.waiting_kept(inbox, place)
         if self.plan:
             extra.update(spent=spent, reason=self.plan["reason"])
         else:
             extra.update(limit=self.conf["limit"], fixed=self.fixed, **self.unpriced)
-        self._log(attrs, sent=state["sent"] + 1, **extra)
+        self._log(attrs, sent=state.sent + 1, **extra)
         return text
 
     def _turn_end(self):
@@ -200,7 +200,7 @@ class Warm:
             # （2026-10-26 の見渡し。タスク番号 3ddd8e）
             return None
         state = wakestate.warm_state(self.got["inbox"], self.got["place"], self.got["session"], self.tasks)
-        if state["stopped"]:
+        if state.stopped:
             return None
         return self._compact(attrs, state, forced_only=True)
 
@@ -211,18 +211,18 @@ class Warm:
         強制の線だけを見る（問わない。延期の上限を超えて問わずに打つこともしない）。"""
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
         mine = wakestate.compact_state(inbox, place, session)
-        kept = {"deferred": mine["deferred"], "ending": mine["ending"]}
-        if forced_only or mine["ending"]:
+        kept = mine.kept()
+        if forced_only or mine.ending:
             found = forced_buy(self.payload, self.line)
             why = None if forced_only else "会話が仕事の終わり際と答えた（skip: end）待ちなので、強制の線のほかは compact しない"
         else:
-            found, why = compact_judge(self.payload, self.conf["ttl"], True, kept["deferred"], line=self.line)
+            found, why = compact_judge(self.payload, self.conf["ttl"], True, kept.deferred, line=self.line)
         if not found or found["action"] != "buy":
             if found or why:
                 self.compact_note = found.get("reason") if found else why
             return None
         if found.get("consult"):
-            wakestate.compact_note(inbox, place, session, asked=True, **kept)
+            wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, asked=True))
             return (self._send(attrs, state, CONSULT_TEXT, status="asked", compact=found.get("reason")),)
         return self._compact_now(attrs, kept, found.get("reason"), {"when": "turn-end"} if forced_only else {})
 
@@ -232,7 +232,7 @@ class Warm:
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
         marks = {wakenames.COMPACT: session, wakenames.COMPACT_FOCUS: None}
         provision.mark(self.got["cwd"], self.got["root"], marks, gitx)
-        wakestate.compact_note(inbox, place, session, **kept, judged=True, forced=reason == "forced")
+        wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, judged=True, forced=reason == "forced"))
         try:   # 裏の処理が残る会話は、窓の会話の状態の代わりに、この待ちで会話が動いていないかを見る（compact_now の still）
             failed = self.compact_with(self.got, self.payload, {**attrs, **marks}, still=lambda: not self._moved())
         except Exception as e:  # 印を残すと keepalive が止まるので、打てなかったのと同じに扱って印を外す
@@ -244,7 +244,7 @@ class Warm:
                         focus=False, **turn)
             return (None,)   # compact の後の会話の始まりの待ち受けが、会話を起動する
         provision.mark(self.got["cwd"], self.got["root"], {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}, gitx)
-        wakestate.compact_note(inbox, place, session, **kept)
+        wakestate.compact_note(inbox, place, session, kept)
         if failed == MOVED:
             self.off = True   # 会話が動いた。送らなくてよいのでログにも書かない（_tick と同じ）
             return (None,)
@@ -307,9 +307,9 @@ def late_for(got, payload, attrs_of=placeattrs.read, shells=chat_proc.background
 def _drop_ending(got):
     """待ち受けの送った文で始まっていないターンが終わった: 新しい待ちなので、compact の控えの終わり際の skip（ending）を下ろす。"""
     mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
-    if mine["ending"]:
-        wakestate.compact_note(got["inbox"], got["place"], got["session"], asked=mine["asked"], deferred=mine["deferred"],
-                               judged=mine["judged"])
+    if mine.ending:
+        wakestate.compact_note(got["inbox"], got["place"], got["session"],
+                               wakestate.CompactNote(asked=mine.asked, deferred=mine.deferred, judged=mine.judged))
 
 
 def _background(payload, shells):
@@ -324,7 +324,8 @@ def _background(payload, shells):
 def _note_waiting(got, payload, attrs, tasks, now):
     """ターンの終わりに裏の処理 tasks を残したことを控えに書く。書けなくても待ち受けは続ける（--tree に長い待ちが出ないだけ）。"""
     try:
-        wakestate.waiting_note(got["inbox"], got["place"], got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(payload))
+        wakestate.waiting_note(got["inbox"], got["place"],
+                               wakestate.EndedTurn(got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(payload)))
     except OSError as e:
         filex.warn(f"注記: 裏の処理を残したターンの控えを書けない（{e}）")
 
@@ -370,7 +371,7 @@ def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.r
             warm_log(got, attrs, tasks + work, now, status="skipped", detail=why)
         return None
     state = wakestate.warm_state(got["inbox"], got["place"], got["session"], tasks + work)
-    plan, fixed = keepalive_plan(payload, conf, state["spent"], now)
+    plan, fixed = keepalive_plan(payload, conf, state.spent, now)
     line = line_of(got, attrs)[0]   # 部品が無くても、強制の線に着いた会話は送る時刻に compact する（compact_judge）
     ended = not again and not ours(payload, conf)
     if ended:

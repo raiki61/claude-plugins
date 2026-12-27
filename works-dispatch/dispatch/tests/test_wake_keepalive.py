@@ -68,7 +68,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         self.clock[0] += 1
         self.assertEqual(warm(), "（keepalive）")
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]), {"sent": 1, "stopped": False, "spent": 0})
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0))
         self.clock[0] += 210
         self.assertEqual(self.warm()(), None)   # 次の待ち受けの時計はその時から
         self.clock[0] += 210
@@ -89,8 +89,8 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         self.assertEqual(len(inboxio.watch_records(self.inbox)), 3)
         # 待つ裏の処理か会話が替われば数え直す
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1", "b2"])["sent"], 0)
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s2", ["b1"])["sent"], 0)
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1", "b2"]).sent, 0)
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s2", ["b1"]).sent, 0)
 
     def test_a_turn_row_added_to_the_transcript_stops_the_wait_and_other_rows_do_not(self):
         warm = self.warm()
@@ -195,7 +195,7 @@ class Keepalive(unittest.TestCase):
         warm = wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0])
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["child:c1"]), {"sent": 1, "stopped": False, "spent": 0})
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["child:c1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0))
         # 保留のタスク（--wait --park）の答えも待つ物に入る。並びが替われば数え直す
         self.attrs = {"name": "調べ", "parked": json.dumps([{"id": "p1"}])}
         self.assertEqual(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs).tasks,
@@ -323,7 +323,7 @@ class Keepalive(unittest.TestCase):
         wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
         self.assertFalse(os.path.exists(wakestate.waiting_path(self.inbox, self.place)))
         # 数だけ分かる裏の処理（count:N）は数を出す
-        wakestate.waiting_note(self.inbox, self.place, "s1", "a1", ["count:2"], 0.0, self.log)
+        wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn("s1", "a1", ["count:2"], 0.0, self.log))
         self.assertEqual(wakestate.long_wait(self.inbox, self.place, attrs, now=long)["tasks"], 2)
         # 時刻はローカルの時刻で 11-03 09:05 になる時点を置き、書式は試験の側の字で見る（対象と同じ strftime で期待値を作らない）
         since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))
@@ -397,7 +397,7 @@ class Keepalive(unittest.TestCase):
         self.assertEqual(wakestate.turned(self.log, size + 10), (True, size))   # 記録が作り直された
         self.assertEqual(wakestate.turned(self.log, -1), (False, -1))   # 読めない位置
         self.assertEqual(wakestate.turned(os.path.join(self.cwd, "none.jsonl"), 0), (False, 0))
-        wakestate.waiting_note(self.inbox, self.place, "s1", "a1", ["b1"], 0.0, self.log)
+        wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn("s1", "a1", ["b1"], 0.0, self.log))
         with open(wakestate.waiting_path(self.inbox, self.place), "w", encoding="utf-8") as f:
             json.dump({"session": "s1", "ask": "a1", "tasks": ["b1"], "at": 0.0, "transcript": self.log, "pos": -5}, f)
         self.assertIsNone(wakestate.long_wait(self.inbox, self.place, {"ask": "a1", "session": "s1"}, now=wakestate.LONG_WAIT + 1))
@@ -448,7 +448,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         self.clock[0] = 1100.0
         self.assertEqual(warm(), "（keepalive）")
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]), {"sent": 1, "stopped": False, "spent": 0.01})
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0.01))
         row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["sent"], row["spent"], row["reason"]), (1, 0.01, "within_buy_cost"))
         warm = wake_warm.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
@@ -456,7 +456,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["status"], row["reason"], row["spent"]), ("stopped", "reached_buy_cost", 0.01))
-        self.assertTrue(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"])["stopped"])
+        self.assertTrue(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]).stopped)
         # 止めた後の待ちは、同じ物を待つ間は送らず、ログにも書き足さない
         warm = wake_warm.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
                               plan=self.planned(due=1000.0))

@@ -68,7 +68,7 @@ class Seat:
     自分宛てと見る。無ければ None）。印（claim）と待ち受けの本体（nodes/wake.py の watch）が、同じ席を受ける。"""
 
     inbox: str
-    place: str
+    place: typing.Any
     names: list
     session: typing.Any
     owner: int

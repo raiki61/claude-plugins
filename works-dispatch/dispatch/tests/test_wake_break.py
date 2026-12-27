@@ -467,7 +467,7 @@ class HookBreak(HookBase):
         pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
         stop = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
         got = self.plan()
-        wakestate.waiting_note(got["inbox"], got["place"], "s1", "a0", ["b1"], 1000, log)
+        wakestate.waiting_note(got["inbox"], got["place"], wakestate.EndedTurn("s1", "a0", ["b1"], 1000, log))
         clock, tried = [1000 + wakestate.STOP_GRACE - 1], []
         reserved = lambda got_, attrs, light: {"to": "a2", "kind": "wish", "why": "予約"}
         check = wake_check.checker(got, stop, keys.Hands(Window(self.place), lambda: ME), now=lambda: clock[0],

@@ -302,7 +302,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
         # タスクの途中でも、同じ仕事の前の部分が完了した区切りで compact を印せる（compact するのはターンの終わりの待ち受け）
         self.ask_then_summary(GOOD)
         inbox, place = deliver.inbox_of(self.g.common_dir(self.src)), self.g.git_dir(self.place)
-        wakestate.compact_note(inbox, place, "s-dept", deferred=1, judged=True)   # 待ち受けが費用の判断で付けた印の控え
+        wakestate.compact_note(inbox, place, "s-dept", wakestate.CompactNote(deferred=1, judged=True))   # 待ち受けが費用の判断で付けた印の控え
         self.ports.env = {**self.ports.env, "HOME": scratch()}   # 会話の記録は見つからない（決められないので印を書く）
         rc, out = self.main(self.place, "--compact", "次は  直しを書く")
         self.assertEqual(rc, 0, out)

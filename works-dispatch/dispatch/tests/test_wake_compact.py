@@ -179,7 +179,7 @@ class HookCompact(HookBase):
                                                         "defer_limit": wake_compact.DEFER_LIMIT, "forced": False,
                                                         "consult_output_tokens": wake_compact.CONSULT_OUTPUT_TOKENS,
                                                         "consult_miss": wake_compact.CONSULT_MISS})])
-        self.assertTrue(wakestate.compact_state(self.inbox, place, "s1")["asked"])
+        self.assertTrue(wakestate.compact_state(self.inbox, place, "s1").asked)
         self.assertEqual(inboxio.watch_records(self.inbox)[-1]["status"], "asked")
         # 問いで始まったターンの最後の答えを読み、2 回目の判断に渡す。打つなら焦点付きで打ち、compact の後の会話に待ちを続けさせる
         write_line(log, {"type": "user", "message": {"content": "Stop hook blocking error: " + wake_compact.CONSULT_TEXT}})
@@ -214,16 +214,16 @@ class HookCompact(HookBase):
             self.assertIsNone(wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place),
                                                         keys.Hands(Window(self.place), lambda: ME)))
         self.assertEqual(self.asked_part[0][1]["answer"], {"go": False, "why": "試験の途中"})
-        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), {"asked": False, "deferred": 1, "ending": False, "judged": False, "forced": False})
+        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=1, ending=False, judged=False, forced=False))
         # 問うた後に人の文などでターンが始まったら、その答えは問いへの答えと読まない（部品に聞かず、問うた印だけ外す）
-        wakestate.compact_note(self.inbox, place, "s1", asked=True, deferred=1)
+        wakestate.compact_note(self.inbox, place, "s1", wakestate.CompactNote(asked=True, deferred=1))
         write_line(log, {"type": "user", "message": {"content": "どう？"}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "進んでいる"}]}})
         with self.rent_or_buy():
             self.assertIsNone(wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place),
                                                         keys.Hands(Window(self.place), lambda: ME)))
         self.assertEqual(self.asked_part, [])
-        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), {"asked": False, "deferred": 1, "ending": False, "judged": False, "forced": False})
+        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=1, ending=False, judged=False, forced=False))
 
     # 延ばした回数が上限に着くと部品は聞かずに buy を返す。焦点なしで打つ
     PAST_LIMIT = ({"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}, None)
@@ -235,24 +235,24 @@ class HookCompact(HookBase):
     def test_past_the_defer_limit_it_sends_the_keepalive_when_it_cannot_type_compact(self):
         # 打てなければ印を外し、keepalive の文を送る
         _, warm = self.judged_warm(self.transcript(150000), [1240.0])
-        wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", deferred=wake_compact.DEFER_LIMIT)
+        wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", wakestate.CompactNote(deferred=wake_compact.DEFER_LIMIT))
         with self.rent_or_buy(self.PAST_LIMIT):
             self.assertEqual(warm(), "（keepalive）")
         self.assertEqual(self.asked_part[0][1]["deferred"], wake_compact.DEFER_LIMIT)
         self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
-        self.assertFalse(self.compact_state()["judged"])
+        self.assertFalse(self.compact_state().judged)
         row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["sent"], row["compact"]), (1, "compact を打てなかった（窓の入力フィールドに打ちかけの字が在る）"))
 
     def test_past_the_defer_limit_a_typed_compact_replaces_the_keepalive(self):
         # 打てれば keepalive は送らない（compact の要求がキャッシュを読む。compact の後の会話の始まりの待ち受けが会話を起動する）
         _, warm = self.judged_warm(self.transcript(150000), [1240.0])
-        wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", deferred=wake_compact.DEFER_LIMIT)
+        wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", wakestate.CompactNote(deferred=wake_compact.DEFER_LIMIT))
         warm.compact_with = lambda got, payload, attrs, still: self.assertEqual(attrs[wakenames.COMPACT], "s1")
         with self.rent_or_buy(self.PAST_LIMIT):
             self.assertIsNone(warm())
         self.assertEqual(self.asked_part[0][1]["deferred"], wake_compact.DEFER_LIMIT)
-        self.assertTrue(self.compact_state()["judged"])
+        self.assertTrue(self.compact_state().judged)
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], "compacted")
 
     def test_a_talk_that_moves_while_compact_is_typed_gets_neither_compact_nor_keepalive(self):
@@ -272,7 +272,7 @@ class HookCompact(HookBase):
             self.assertEqual((warm(), warm()), (None, None))
         self.assertEqual((seen, inboxio.watch_records(self.inbox)), ([True, False], []))
         self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
-        self.assertFalse(self.compact_state()["judged"])
+        self.assertFalse(self.compact_state().judged)
 
     # --compact の印は、打った時に部品の action で決める（計画の 4.2。問いの費用は入れない）。部品が答えなければ文脈の下限
     # （COMPACT_FLOOR）か強制の線で決め、記録を読めなければ決めない（worth は None。呼ぶ側は印を書く）
@@ -416,7 +416,7 @@ class HookCompact(HookBase):
         turn_end()
         for item in wakequeue.queued(self.inbox, place):
             os.remove(item["path"])
-        wakestate.warm_note(self.inbox, place, "s1", ["ask:a0"], 1, stopped=True, spent=0.01)
+        wakestate.warm_note(self.inbox, place, "s1", ["ask:a0"], wakestate.WarmNote(1, stopped=True, spent=0.01))
         turn_end()
         os.remove(wakestate.warm_path(self.inbox, place))
         provision.mark(self.place, self.src, {wakenames.FINISHED: "1"}, self.g)
@@ -482,7 +482,7 @@ class HookCompact(HookBase):
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "skip: end, delivering next"}]}})
         with self.rent_or_buy(({"action": "rent", "consult": False, "reason": "consult_deferred", "why": "w"}, None)):
             wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place), keys.Hands(Window(self.place), lambda: ME))
-        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), {"asked": False, "deferred": 0, "ending": True, "judged": False, "forced": False})
+        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=0, ending=True, judged=False, forced=False))
         self.assertEqual(inboxio.watch_records(self.inbox)[-1]["reply"], "end")
         payload, warm = self.judged_warm(log, clock)
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: self.fail("終わり際の待ちで部品に聞いた")):
@@ -510,7 +510,7 @@ class HookCompact(HookBase):
         log, clock, place, payload = self.skip_end_scene()
         payload, warm = self.judged_warm(log, clock)
         provision.mark(self.place, self.src, {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}, self.g)
-        wakestate.compact_note(self.inbox, place, "s1", deferred=1, ending=True)
+        wakestate.compact_note(self.inbox, place, "s1", wakestate.CompactNote(deferred=1, ending=True))
         conf = {"every": 240, "text": "（keepalive）", "ttl": 300, "limit": 2}
         stop = {**payload, "cwd": self.place}
         attrs_of = lambda cwd: self.g.worktree_attrs(self.place)
@@ -522,11 +522,11 @@ class HookCompact(HookBase):
         write_line(log, {"type": "user", "message": {"content": "Stop hook blocking error: （keepalive）"}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "waiting"}]}})
         turn_end()
-        self.assertTrue(wakestate.compact_state(self.inbox, place, "s1")["ending"])
+        self.assertTrue(wakestate.compact_state(self.inbox, place, "s1").ending)
         write_line(log, {"type": "user", "message": {"content": "次はこれ"}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "やった"}]}})
         turn_end()
-        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), {"asked": False, "deferred": 1, "ending": False, "judged": False, "forced": False})
+        self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=1, ending=False, judged=False, forced=False))
         self.assertTrue(wake_compact.ending({"go": False, "why": "End"}))
         self.assertFalse(wake_compact.ending({"go": False, "why": "endless loop"}))
         self.assertTrue(wake_compact.ending({"go": False, "why": "end. delivering next"}))
@@ -573,17 +573,17 @@ class HookCompact(HookBase):
         # keepalive の時刻の判断が強制の線で付けた印は forced、ほかの判断で付けた印は keepalive と書く
         for forced, mouth in ((True, "forced"), (False, "keepalive")):
             provision.mark(self.place, self.src, {wakenames.COMPACT: "s1", wakenames.COMPACT_FOCUS: None}, self.g)
-            wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", judged=True, forced=forced)
+            wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", wakestate.CompactNote(judged=True, forced=forced))
             wake_compact.compact_turn(self.plan(), stop, self.g.worktree_attrs(self.place), keys.Hands(w, lambda: ME, pause=pause, looks=1))
             self.assertEqual({k: deliver.records(self.inbox)[-1].get(k) for k in ("mouth", "focus")}, {"mouth": mouth, "focus": False})
 
     def test_a_note_of_the_old_version_with_the_turn_end_count_reads_without_it(self):
         place = self.g.git_dir(self.place)
-        wakestate.compact_note(self.inbox, place, "s1")
+        wakestate.compact_note(self.inbox, place, "s1", wakestate.CompactNote())
         with open(wakestate.compact_path(self.inbox, place), "w", encoding="utf-8") as f:
             json.dump({"session": "s1", "asked": True, "deferred": 2, "judged": False, "turned": 3}, f)
         self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"),
-                         {"asked": True, "deferred": 2, "ending": False, "judged": False, "forced": False})
+                         wakestate.CompactNote(asked=True, deferred=2, ending=False, judged=False, forced=False))
 
     def test_talk_of_finds_the_largest_record_of_a_session_across_accounts(self):
         home = pathlib.Path(scratch())

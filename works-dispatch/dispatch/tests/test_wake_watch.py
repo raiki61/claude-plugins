@@ -163,13 +163,13 @@ class Watch(unittest.TestCase):
     def test_looking_for_a_listener_leaves_the_notes_beside_the_marks(self):
         # keepalive・compact・待ちの控えは印と同じ置き場に在る。前は印と読み、持ち主の無い印として消していた（keepalive の本数の上限が効かない）
         with posix_kill():
-            wakestate.warm_note(self.inbox, self.place, "s1", ["t1"], 3, stopped=True)
-            wakestate.compact_note(self.inbox, self.place, "s1", deferred=2)
+            wakestate.warm_note(self.inbox, self.place, "s1", ["t1"], wakestate.WarmNote(3, stopped=True))
+            wakestate.compact_note(self.inbox, self.place, "s1", wakestate.CompactNote(deferred=2))
             notes = [wakestate.warm_path(self.inbox, self.place), wakestate.compact_path(self.inbox, self.place)]
             self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", posix=True))
             self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", time.time(), posix=False), "Windows でも控えを待ち受けと読まない")
         self.assertTrue(all(os.path.exists(p) for p in notes))
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["t1"])["sent"], 3)
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["t1"]).sent, 3)
 
     @unittest.skipIf(os.name == "nt", "死んだ印を消すのは POSIX だけ")
     def test_a_dead_mark_is_not_removed_while_a_new_one_is_being_written(self):

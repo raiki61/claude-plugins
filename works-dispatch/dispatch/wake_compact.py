@@ -8,6 +8,7 @@
 wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -167,32 +168,30 @@ def consult_answer(got, payload, attrs, ttl_of=roleshape.cache_ttl_of, line_of=f
     （reply_kind か unreadable・interrupted）を書く（計画の 6 の足す 7）。"""
     inbox, place, session = got["inbox"], got["place"], got["session"]
     mine = wakestate.compact_state(inbox, place, session)
-    if not mine["asked"]:
+    if not mine.asked:
         return attrs
-    kept = {"deferred": mine["deferred"], "ending": mine["ending"]}
+    kept = mine.kept()
     got_reply = chat_talk.last_reply(payload)
     if got_reply is None or CONSULT_TEXT not in got_reply[1]:
-        wakestate.compact_note(inbox, place, session, **kept)   # 延ばした回数は足さない（次の keepalive の時刻にまた問う）
+        wakestate.compact_note(inbox, place, session, kept)   # 延ばした回数は足さない（次の keepalive の時刻にまた問う）
         warm_log(got, attrs, [], status="skipped", reply="unreadable" if got_reply is None else "interrupted",
                  detail="会話の記録を読めず、焦点の問いへの答えを読めない" if got_reply is None
                  else "そのターンが焦点の問いで始まっていない（間に人の文か知らせが入った）ので、答えを読まない")
         return attrs
     reply = got_reply[0]
     answer = reply_answer(reply)
-    found, why = compact_judge(payload, ttl_of(got["cwd"], attrs), True, kept["deferred"], answer, line_of(got, attrs)[0])
+    found, why = compact_judge(payload, ttl_of(got["cwd"], attrs), True, kept.deferred, answer, line_of(got, attrs)[0])
     row = {"status": "answered", "answer": answer, "reply": reply_kind(answer)}
     if found and found["action"] == "buy":
         prep = found.get("prep") if isinstance(found.get("prep"), dict) else answer.get("prep")   # 強制の buy は prep を返さない
         focus = (prep or {}).get("focus")
         marks = {wakenames.COMPACT: session, wakenames.COMPACT_FOCUS: " ".join(str(focus).split()) if focus else None}
         provision.mark(got["cwd"], got["root"], marks, gitx)
-        wakestate.compact_note(inbox, place, session, **kept, judged=True, forced=found.get("reason") == "forced")
+        wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, judged=True, forced=found.get("reason") == "forced"))
         warm_log(got, attrs, [], **row, compact=found.get("reason"))
         return {**attrs, **marks}
-    if ending(answer):
-        wakestate.compact_note(inbox, place, session, deferred=kept["deferred"], ending=True)
-    else:
-        wakestate.compact_note(inbox, place, session, **{**kept, "deferred": kept["deferred"] + (1 if found else 0)})
+    wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, ending=True) if ending(answer)
+                           else dataclasses.replace(kept, deferred=kept.deferred + (1 if found else 0)))
     warm_log(got, attrs, [], **row, compact=found.get("reason") if found else why)
     return attrs
 
@@ -234,7 +233,7 @@ def _resumed(focus, judged):
 def _judged_failed(got, attrs, why):
     """費用の判断で付けた印の compact を打てなかった（訳 why）ことを、控えとログに残す。"""
     mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
-    wakestate.compact_note(got["inbox"], got["place"], got["session"], deferred=mine["deferred"], ending=mine["ending"])
+    wakestate.compact_note(got["inbox"], got["place"], got["session"], mine.kept())
     warm_log(got, attrs, [], status="compact-failed", detail=why)
 
 
@@ -251,8 +250,8 @@ def compact_turn(got, payload, attrs, hands=keys.Hands(), ttl_of=roleshape.cache
         return None
     clear = {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}
     state = wakestate.compact_state(got["inbox"], got["place"], got["session"])
-    judged = state["judged"]
-    mouth = "forced" if state["forced"] else "keepalive" if judged else "mark"
+    judged = state.judged
+    mouth = "forced" if state.forced else "keepalive" if judged else "mark"
     focus = attrs.get(wakenames.COMPACT_FOCUS)
     if chat.event(payload) == chat.START and payload.get("source") == "compact":
         provision.mark(got["cwd"], got["root"], clear, gitx)
