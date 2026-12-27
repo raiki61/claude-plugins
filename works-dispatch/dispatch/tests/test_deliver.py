@@ -339,10 +339,10 @@ class Summary(unittest.TestCase):
         self.assertEqual(deliver.required_items({"name": "担当", "deliver": ["結論", old]}), ["結論", deliver.BRANCH_ITEM])
 
     def test_short_text_is_typed_and_long_text_points_at_the_file(self):
-        line = deliver.ask_line("id1", "desk", "直して", "/i/id1-ask.md", ["結論"], "py /p/dispatch.py")
+        line = deliver.ask_head("id1", "desk", "直して", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
         self.assertTrue(line.startswith("タスクです（タスク番号 id1、desk から）: 直して 終わったら"))
         self.assertIn("py /p/dispatch.py --deliver <要約のファイル>", line)
-        line = deliver.ask_line("id1", "desk", "一\n二", "/i/id1-ask.md", ["結論"], "py /p/dispatch.py")
+        line = deliver.ask_head("id1", "desk", "一\n二", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
         self.assertIn("/i/id1-ask.md を読んで", line)
         self.assertNotIn("\n", line)
 
@@ -603,7 +603,7 @@ class LeftShells:
 
     def stop(self, posix=True):
         """処理 51（この処理）から止める。(結果, 送った合図)。"""
-        return claudex_proc.stop_shells(self.MARK, self.ps, self.kill, lambda s: None, me=51, posix=posix), self.sent
+        return claudex_proc.stop_shells(self.MARK, claudex_proc.Hands(self.ps, self.kill, lambda s: None), me=51, posix=posix), self.sent
 
 
 class AskerRoute(unittest.TestCase):

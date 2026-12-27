@@ -2,6 +2,7 @@
 裏で走る Bash の数。会話の一覧や会話の記録は claudex.py と claudex_talk.py。
 """
 
+import dataclasses
 import os
 import re
 import signal
@@ -88,19 +89,32 @@ def _shell_groups(procs, mark, mine):
     return out
 
 
-def _wait_groups(left, seconds, runner, sleep):
+def _send(group, sig):
+    os.killpg(group, sig)
+
+
+@dataclasses.dataclass(frozen=True)
+class Hands:
+    """処理を止めるときに外へ伸ばす手。runner は ps を読む起動、kill(組の番号, 合図) は合図を送る、sleep(秒) は終わったかを見直すまで待つ。
+    合図を送っては ps で読み戻すので、3 つは同じ処理の一覧を相手にする。"""
+    runner: object = _default_runner
+    kill: object = _send
+    sleep: object = time.sleep
+
+
+def _wait_groups(left, seconds, hands):
     """処理の組の番号の集合 left が消えるのを seconds 秒まで見て待ち、残った組を返す。ps を読めない回は前のままと見る。"""
     for _ in range(round(seconds / STOP_LOOK)):
         if not left:
             break
-        procs = _processes(runner)
+        procs = _processes(hands.runner)
         left = left if procs is None else left & {group for _, group, _ in procs.values()}
         if left:
-            sleep(STOP_LOOK)
+            hands.sleep(STOP_LOOK)
     return left
 
 
-def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=None, posix=os.name != "nt"):
+def stop_shells(mark, hands=Hands(), me=None, posix=os.name != "nt"):
     """止めた会話が残した Bash のツールのシェルを、子孫の処理の組ごと止める。{"stopped": 子孫まで止まったシェルの数, "left": 止まらなかった組の番号の
     並び}。ps を読めない所（Windows など）では、残っているかも分からないので None。
 
@@ -109,18 +123,18 @@ def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=No
     Claude started in it carry over to its next process"）。mark は、その会話の Bash に足してある TMPDIR のパスの終わり
     （role_hook.put_tmpdir）。親の番号でなく字で探すのは、残ったシェルの親は init に替わり、会話の処理が前に 1 度入れ替わっていれば
     止める前からそうだから。親が先に終わって init の子になっていた孫の、別の組は見つけられない。この処理を起動したシェルは止めない。"""
-    procs = _processes(runner) if posix else None
+    procs = _processes(hands.runner) if posix else None
     if procs is None:
         return None
-    shells = _shell_groups(procs, mark, set(ancestors(runner, me)))
+    shells = _shell_groups(procs, mark, set(ancestors(hands.runner, me)))
     left = set().union(*shells.values())
     for sig, seconds in STOP_SIGNALS:
         for group in left:
             try:
-                (kill or os.killpg)(group, sig)
+                hands.kill(group, sig)
             except OSError:  # noqa: S110 もう終わった組か、送れない組。残ったかは下で読み戻す
                 pass
-        left = _wait_groups(left, seconds, runner, sleep)
+        left = _wait_groups(left, seconds, hands)
     return {"stopped": sum(not groups & left for groups in shells.values()), "left": sorted(left)}
 
 

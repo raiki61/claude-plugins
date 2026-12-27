@@ -81,7 +81,7 @@ class _QueueAsk:
     def preview(self, waiting, file):
         """--dry-run: 積む先と、会話に渡す 1 行を出す。"""
         ask, heard = self.ask, self.heard
-        line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], file, ask["required"], "<dispatch.py>")   # 渡す側が自分の置き場で組む
+        line = deliver.ask_head(ask["id"], ask["sender"], ask["body"], file) + deliver.tail(ask["required"], "<dispatch.py>")   # 渡す側が自分の置き場で組む
         print("\n".join(self.notes + [f"頼む先: {self.where}  順番待ちに積む（{len(waiting) + 1} 件目。窓には打たない。"
                                       + ("待ち受けが渡す）" if heard else "待ち受けが居ないので、窓に会話が居なければ attach で戻し、"
                                          "居れば手が空いてから裏で起動し直して、会話の始まりの待ち受けが渡す）"),

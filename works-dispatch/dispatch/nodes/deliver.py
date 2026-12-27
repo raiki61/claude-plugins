@@ -189,7 +189,7 @@ def rules_of(required):
 
 
 def tail(required, run):
-    """タスクの後ろに付ける、返し方の 1 文。要る項目と、その項目に付く決まり（URL が要るか など）を書く。"""
+    """タスクの後ろに付ける、返し方の 1 文。run は渡す会話のアカウントの dispatch.py を起動する字にする。要る項目と、その項目に付く決まり（URL が要るか など）を書く。"""
     rules = rules_of(required)
     return (f" 終わったら、要約を {'・'.join(required)} の項目で書いたファイルにして、{deliver_command(run)} で"
             "依頼元へ返す（項目が足りなければ送られずに返ってくる" + (f"。{'・'.join(rules)}" if rules else "") + "）。")
@@ -201,11 +201,6 @@ def ask_head(ask_id, sender, text, file):
     タスクの文がそれを打ち消さないように）。"""
     head = f"タスクです（タスク番号 {ask_id}、{sender} から）: "
     return head + (text if text and "\n" not in text and len(text) <= SHORT_TEXT else f"{file} を読んで進めてください。")
-
-
-def ask_line(ask_id, sender, text, file, required, run):
-    """宛先の部署の会話に渡す 1 行（ask_head と、run で打つ返し方）。run は渡す会話のアカウントの dispatch.py を起動する字にする。"""
-    return ask_head(ask_id, sender, text, file) + tail(required, run)
 
 
 def queued_text(item, run, plain):
