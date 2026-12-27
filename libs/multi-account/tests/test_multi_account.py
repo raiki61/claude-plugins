@@ -53,6 +53,22 @@ class Settings(unittest.TestCase):
             "accounts[0]: name が文字列で無い", "accounts[0]: command が文字列で無い", "accounts[0]: config_dir が文字列で無い",
             "accounts[0]: limits が true か false で無い", "accounts[0]: named_only が true か false で無い"])
 
+    def test_a_value_that_is_not_an_array_of_tables_is_one_problem(self):
+        # 数・字・表 1 つ（[accounts] と書いた形）・真偽。字や表を 1 字・1 鍵ずつの要素として読まない
+        for bad in (1, 0, "abc", "", {"name": "a", "command": "c"}, True):
+            with self.subTest(bad=bad):
+                s, problems = settings.parse_settings({"accounts": bad})
+                self.assertEqual((s.accounts, problems), ((), ["accounts が表の並び（[[accounts]]）で無い"]))
+
+    def test_tables_keep_their_place_and_line_up_with_the_accounts(self):
+        # 使う側は同じ並びから自分の鍵も読む（works-dispatch の max_open など）。飛ばした要素が在っても組がずれない
+        raw = {"accounts": [{"name": "a", "command": "c"}, "bad", {"name": "b", "command": "c"}]}
+        tables, problems = settings.tables_of(raw, "accounts")
+        self.assertEqual([where for where, _ in tables], ["accounts[0]", "accounts[2]"])
+        self.assertEqual(problems, ["accounts[1] が表で無い"])
+        self.assertEqual([t["name"] for _, t in tables], [a.name for a in settings.parse_settings(raw)[0].accounts])
+        self.assertEqual(settings.tables_of({}, "accounts"), ([], []))
+
     def test_other_keys_are_ignored(self):
         # 使う側の鍵（表の外も、アカウントの表の中も）は見ない。アカウントの表の中の鍵は、使う側が自分で読む
         s, problems = settings.parse_settings({"repos": [{"repo": "x/y"}], "anything": 1,

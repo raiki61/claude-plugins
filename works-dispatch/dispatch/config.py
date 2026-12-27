@@ -145,12 +145,8 @@ def _second_prompt(r: Mapping[str, typing.Any], where: str, problems: list[str])
     return ""
 
 
-def _repo(i: int, r: object, path: str, problems: list[str], notes: list[str]) -> Repo | None:
-    """[[repos]] の i 番目の表 r から Repo。表で無ければ None（訳は problems に、知らない鍵の注記は notes に足す）。"""
-    where = f"repos[{i}]"
-    if not isinstance(r, dict):
-        problems.append(f"{where} が表で無い")
-        return None
+def _repo(where: str, r: Mapping[str, typing.Any], path: str, problems: list[str], notes: list[str]) -> Repo:
+    """[[repos]] の表 r（在りかは where）から Repo（形の違う値の訳は problems に、知らない鍵の注記は notes に足す）。"""
     name = _str(r, "repo", where, problems)
     notes += _odd("repos", r, f"{path}: {where}（{name}）")
     prompt = _second_prompt(r, where, problems)
@@ -198,19 +194,17 @@ def load(path: str | None = None, env: Mapping[str, str] = os.environ, missing_o
 
     notes = _odd("", raw, path)
     picked, problems = ma_settings.parse_settings(raw)
-    tables = [(i, a) for i, a in enumerate(raw.get("accounts", [])) if isinstance(a, dict)]   # 部品は表 1 つにつき 1 つを順に返す
+    tables, _ = ma_settings.tables_of(raw, "accounts")   # 部品は表 1 つにつき 1 つを順に返す。形の違う値は problems に出ている
     accounts = []
-    for base, (i, a) in zip(picked.accounts, tables):
-        notes += _odd("accounts", a, f"{path}: accounts[{i}]")
-        accounts.append(_account(base, a, f"accounts[{i}]", problems))
+    for base, (where, a) in zip(picked.accounts, tables):
+        notes += _odd("accounts", a, f"{path}: {where}")
+        accounts.append(_account(base, a, where, problems))
     if not raw.get("accounts"):
         accounts = [Account("default", chat.COMMAND, None)]
 
-    repos = []
-    for i, r in enumerate(raw.get("repos", [])):
-        repo = _repo(i, r, path, problems, notes)
-        if repo is not None:
-            repos.append(repo)
+    repo_tables, bad = ma_settings.tables_of(raw, "repos")
+    problems += bad
+    repos = [_repo(where, r, path, problems, notes) for where, r in repo_tables]
     if problems:
         raise ConfigError(f"設定の形が違う（{path}）: " + "／".join(problems))
     return Config(picked.limit_percent, picked.limits_dir, tuple(accounts), tuple(repos), tuple(notes), picked.early_percent,

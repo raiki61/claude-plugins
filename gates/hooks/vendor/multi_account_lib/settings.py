@@ -13,13 +13,13 @@ import zoneinfo
 from typing import TYPE_CHECKING, NamedTuple, Optional, TypeVar, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Mapping
     from typing import Any, TypeGuard
 
 # 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
 __all__ = ["DEFAULT_LIMIT", "DEFAULT_LIMITS_DIR", "DEFAULT_EARLY_PERCENT", "DEFAULT_EARLY_RESET_HOURS",
            "DEFAULT_HOURS_MARGIN_MINUTES", "HOURS_FORM", "HOURS_EXAMPLE", "Hours", "Account", "Settings", "zone_of",
-           "parse_hours", "is_num", "parse_accounts", "parse_settings"]
+           "parse_hours", "is_num", "tables_of", "parse_accounts", "parse_settings"]
 
 _T = TypeVar("_T")
 
@@ -165,19 +165,25 @@ def _account_of(a: Mapping[str, object], where: str, margin: float, seen: dict[s
     return Account(cast(str, name), cast(str, command), os.path.expanduser(cdir) if cdir else None, has_limits, hours, named_only)
 
 
-def parse_accounts(items: Iterable[object], margin: float) -> tuple[list[Account], list[str]]:
-    """設定の accounts の並び（TOML を読んだ表の並び）を (Account の並び, 問題の文の並び) にする。margin は hours_margin_minutes。
-    Account は表の要素 1 つにつき 1 つ、並びの順に返す（表で無い要素は問題にして飛ばす）。問題が在っても、読めた分は返す（呼び手が
-    問題をまとめて止める）。知らない鍵は見ない（呼び手が注記にするか、自分の鍵として読む）。"""
-    accounts: list[Account] = []
+def tables_of(raw: Mapping[str, Any], key: str) -> tuple[list[tuple[str, Mapping[str, Any]]], list[str]]:
+    """TOML を読んだ表 raw の、表の並びの鍵 key（[[accounts]] など）を (表の並び, 問題の文の並び) にする。表は在りか（例 accounts[0]）と組で、
+    並びの順に返す。並びで無い値と、並びの中の表で無い要素は、問題にして飛ばす。鍵が無ければ空。
+    使う側が同じ並びから自分の鍵も読むときは、raw から直に回さず、これで読む（部品と同じ要素が同じ順に並ぶ）。"""
+    items = raw.get(key, [])
+    if not isinstance(items, list):
+        return [], [f"{key} が表の並び（[[{key}]]）で無い"]
+    placed = [(f"{key}[{i}]", item) for i, item in enumerate(items)]
+    return ([(where, item) for where, item in placed if isinstance(item, dict)],
+            [f"{where} が表で無い" for where, item in placed if not isinstance(item, dict)])
+
+
+def parse_accounts(raw: Mapping[str, Any], margin: float) -> tuple[list[Account], list[str]]:
+    """TOML を読んだ表 raw の accounts を (Account の並び, 問題の文の並び) にする。margin は hours_margin_minutes。
+    Account は表 1 つにつき 1 つ、tables_of と同じ順に返す。問題が在っても、読めた分は返す（呼び手が問題をまとめて止める）。
+    知らない鍵は見ない（呼び手が注記にするか、自分の鍵として読む）。"""
     seen: dict[str, str] = {}
-    problems: list[str] = []
-    for i, a in enumerate(items):
-        if isinstance(a, dict):
-            accounts.append(_account_of(a, f"accounts[{i}]", margin, seen, problems))
-        else:
-            problems.append(f"accounts[{i}] が表で無い")
-    return accounts, problems
+    tables, problems = tables_of(raw, "accounts")
+    return [_account_of(a, where, margin, seen, problems) for where, a in tables], problems
 
 
 def parse_settings(raw: Mapping[str, Any]) -> tuple[Settings, list[str]]:
@@ -191,5 +197,5 @@ def parse_settings(raw: Mapping[str, Any]) -> tuple[Settings, list[str]]:
     early = got.take("move_early_percent", DEFAULT_EARLY_PERCENT, _int, "整数で無い")
     early_hours = got.take("move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, _not_negative, " 0 以上の数で無い")
     margin = got.take("hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, _not_negative, " 0 以上の数で無い")
-    accounts, bad = parse_accounts(raw.get("accounts", []), margin)
+    accounts, bad = parse_accounts(raw, margin)
     return Settings(limit, os.path.expanduser(limits_dir), tuple(accounts), early, early_hours, margin), problems + bad

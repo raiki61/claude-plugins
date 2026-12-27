@@ -217,6 +217,17 @@ class Load(unittest.TestCase):
         self.assertIn("repos[0] が表で無い", str(e.exception))
         self.assertIn("limit_percent", str(e.exception))
 
+    def test_accounts_and_repos_that_are_not_arrays_are_one_problem_each(self):
+        # 数や字で書いても、落ちたり 1 字ごとの訳を並べたりせず、鍵ごとに 1 つの訳で止まる。ほかの問題も一緒に出す
+        for value in ("1", '"abc"', "{ repo = 1 }"):
+            with self.subTest(value=value):
+                with self.assertRaises(config.ConfigError) as e:
+                    config.load(write(self.d, "c.toml", f'limit_percent = "x"\naccounts = {value}\nrepos = {value}\n'), env={})
+                said = str(e.exception)
+                self.assertEqual([said.count(f"{k} が表の並び（[[{k}]]）で無い") for k in ("accounts", "repos")], [1, 1], said)
+                self.assertEqual(said.count("／"), 2, said)
+                self.assertIn("limit_percent", said)
+
     def test_two_accounts_with_the_same_name_stop(self):
         # 名前で引く表（使用率の控えのファイル・会話の居る場所）で、後の 1 つが前の 1 つを隠す（タスク cce9a3）
         body = ('accounts = [{ name = "a", command = "c" }, { name = "a", command = "c2" }]\n'

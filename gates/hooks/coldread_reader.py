@@ -245,10 +245,10 @@ def direct_accounts(env: Mapping[str, str]) -> list[_Direct]:
     if problems:   # works-dispatch は同じ設定で止まる。読み手は読めた分のアカウントで走らせる
         _lost("works-dispatch の設定に形の違う値が在る(%s。読めた分で選ぶ)" % path, "／".join(problems))
     here = os.path.realpath(claude_auth.config_dir(env))
-    tables = [a for a in raw.get("accounts", []) if isinstance(a, dict)]   # 部品は表 1 つにつき 1 つを順に返す
+    tables, _ = ma_settings.tables_of(raw, "accounts")   # 部品は表 1 つにつき 1 つを順に返す。形の違う値は problems に出ている
     direct: dict[str, _Direct] = {}
     found, seen = [], set()
-    for account, table in zip(picked.accounts, tables):
+    for account, (_, table) in zip(picked.accounts, tables):
         # 名前の無い・前と重なるアカウントは problems に出ている。前の物が下で外れても、後の物は使わない
         if account.name is None or account.name in seen:
             continue

@@ -215,6 +215,13 @@ def test_a_redirected_talk_reads_with_other_accounts(redirected, asked, tmp_path
     assert not {*SOL, "ANTHROPIC_API_KEY", "CLAUDE_KEYCHAIN_SERVICE"} & set(first)
 
 
+def test_accounts_of_a_wrong_shape_leave_no_other_account(redirected, asked, tmp_path, capsys):
+    """works-dispatch の設定の accounts が並びでなければ、落ちずに訳を残し、ほかのアカウントは無い物として扱う"""
+    (tmp_path / "dispatch.toml").write_text("accounts = 1\n", encoding="utf-8")
+    assert redirected.direct_accounts(dict(os.environ)) == []
+    assert "accounts が表の並び" in capsys.readouterr().err
+
+
 def test_a_failed_account_hands_over_to_the_next(redirected, child):
     seen = child(EXPIRED, ran_on("claude-haiku-4-5-20251001"))
     assert redirected.read_doc("本文") == redirected.Findings()
