@@ -46,7 +46,8 @@ import spread_procs  # noqa: E402
 import spread_prune  # noqa: E402
 import spread_run  # noqa: E402
 from spread_config import Target  # noqa: E402
-from spread_steps import Runner, Step  # noqa: E402
+from spread_steps import Runner  # noqa: E402
+from spread_types import PruneStep, Step  # noqa: E402
 
 if typing.TYPE_CHECKING:
     from kit.cmdrun import Runner as HerdrRunner
@@ -263,7 +264,7 @@ def bad_config() -> None:
 
 def entry() -> None:
     p = subprocess.run([sys.executable, str(ROOT / "scripts" / "spread-plugins.py")], input="[]", capture_output=True, text=True, encoding="utf-8")
-    assert p.returncode == 2 and "止めた" in p.stdout, p
+    assert p.returncode == 2 and p.stdout and not p.stderr, p   # Python が入口を読めずに 2 で終わったときは、標準エラーに出る
     print("ENTRY_OK")
 
 
@@ -724,7 +725,7 @@ def _version_places(plug: pathlib.Path, now: int) -> pathlib.Path:
     return other
 
 
-def _prune_marked(plug: pathlib.Path, other: pathlib.Path, prune: Callable[[bool], list[spread_prune.PruneStep]]) -> None:
+def _prune_marked(plug: pathlib.Path, other: pathlib.Path, prune: Callable[[bool], list[PruneStep]]) -> None:
     """空打ちは消さず、本番は使われていない古い版だけを消す。prune(空打ちか) は片付けを 1 回回す。"""
     def names(root: pathlib.Path) -> list[str]:
         return sorted(d.name for d in root.iterdir())

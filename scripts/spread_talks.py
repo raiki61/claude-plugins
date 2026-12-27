@@ -28,18 +28,12 @@ if typing.TYPE_CHECKING:
     from kit.cmdrun import Runner as HerdrRunner
     from porttypes import Pane
     from spread_steps import Runner
+    from spread_types import Talk
 
 RELOAD = refresh.RELOAD
 # herdr が会話に付ける状態のうち知っている物。手の空いた物は refresh.IDLE、ターンの途中は refresh.BUSY。unknown は herdr が
 # 状態をまだ決めていない会話（herdr 0.9.3 の実物の pane list に出る）で、ターンの途中と同じに飛ばす
 KNOWN_STATUS = refresh.IDLE + refresh.BUSY + ("unknown",)
-
-
-class Talk(typing.TypedDict):
-    """1 つの会話の行（作るのは talk）。"""
-    kind: str
-    text: str
-    failed: bool
 
 
 def talk(kind: str, text: str, failed: bool) -> Talk:

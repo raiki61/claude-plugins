@@ -4,22 +4,15 @@ import subprocess
 import typing
 from collections.abc import Mapping
 
-__all__ = ["Runner", "Step", "run", "step"]
+from spread_types import Step
+
+__all__ = ["Runner", "run", "step"]
 
 
 class Runner(typing.Protocol):
     """run と同じ形の起動の口（部品に runner として渡す物）。"""
 
     def __call__(self, argv: list[str], env: Mapping[str, str] | None = None) -> tuple[int, str]: ...
-
-
-class Step(typing.TypedDict):
-    """1 つの手の結果（作るのは step）。"""
-    account: str | None          # アカウントの名前（どのアカウントの物でもなければ None）
-    kind: str
-    text: str
-    failed: bool
-    id: typing.NotRequired[str]  # kind が left の行だけが持つ
 
 
 def run(argv: list[str], env: Mapping[str, str] | None = None) -> tuple[int, str]:

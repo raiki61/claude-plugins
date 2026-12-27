@@ -43,11 +43,11 @@ import time
 import typing
 
 import spread_procs
-from spread_steps import Step
 
 if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
     from spread_config import Target
+    from spread_types import PruneStep
 
 GRACE_MS = 60 * 60 * 1000          # 前の版の印から消すまで待つ間（ミリ秒）。読み直しと印の書き込みの間の行き違いをよける
 ORPHANED = ".orphaned_at"          # Claude Code が前の版に書く印（中身は書いた時刻のミリ秒）
@@ -62,14 +62,6 @@ class Unreadable(enum.Enum):
 
 
 UNREADABLE: typing.Final = Unreadable.MARK
-
-
-class PruneStep(Step, total=False):
-    """片付けの行。まとめの行と飛ばした行だけが、下のフィールドも持つ（頭の「返す行」）。"""
-    removed: int
-    freed: int
-    kept: dict[str, int]
-    skipped: bool
 
 
 def line(account: str | None, text: str, failed: bool = False) -> PruneStep:

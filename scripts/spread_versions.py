@@ -12,7 +12,8 @@ if typing.TYPE_CHECKING:
     import pathlib
     from collections.abc import Collection, Iterable, Mapping
     from spread_account import Copy
-    from spread_steps import Runner, Step
+    from spread_steps import Runner
+    from spread_types import Step
 
 __all__ = ["Main", "check", "drifted", "read_main", "reconcile"]
 

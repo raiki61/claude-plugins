@@ -25,7 +25,8 @@ if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
     from kit.cmdrun import Runner as HerdrRunner
     from spread_account import Copy
-    from spread_steps import Runner, Step
+    from spread_steps import Runner
+    from spread_types import Step
 
 __all__ = ["ROOT", "main", "marketplace_name"]
 

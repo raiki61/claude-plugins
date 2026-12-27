@@ -12,7 +12,7 @@ import typing
 from collections.abc import Collection, Iterable, Mapping
 
 import spread_steps
-from spread_steps import Step
+from spread_types import Step
 
 __all__ = ["Account", "Copy", "claude_env"]
 
