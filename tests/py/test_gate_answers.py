@@ -5,9 +5,11 @@
 文を直したら、CI の赤が出す差分を読んで、同じ commit で写しを直す（手で直すか、syrupy の --snapshot-update で書き直す）。
 """
 import json
+import pathlib
+import re
 
 import pytest
-from gate_hook import DOWN, POST, REPO, Reader, fill, says
+from gate_hook import DOWN, POST, Reader, fill, says
 from test_coldread_screens import REPLY, THREADS
 
 EVERY_STOP = says("stuck/word=F3 が分からない", "stuck/referent=「それ」が何を指すか分からない", "stuck/flow=前の段とつながらない",
@@ -24,19 +26,21 @@ POSTS = {
     "解析できない": ("gh issue comment 1 --body '«LONG»", None),
     "読み手が起動できない": (POST, DOWN),
     "読み手の認証切れ": (POST, says("--error", "Failed to authenticate")),
-    "読み手の答えの形違い": (POST, Reader(b"plain text\n")),
+    "読み手の答えの形違い": (POST, Reader(b'{"type": "result", "is_error": false, "result": "plain text"}\n')),
 }
 
 
 @pytest.fixture
 def shown(desk, gate, snapshot):
-    """フックが出した JSON の、見せる文を写しと比べる口。試験ごとに変わる字（置き場・版）は名前に替える"""
+    """フックが出した JSON の、見せる文を写しと比べる口。試験と OS で変わる字（置き場・ホーム・版）は名前に替える"""
+    def named(text):
+        config = str(desk.config)
+        text = re.sub(re.escape(config) + r"[\w\\/.-]*", lambda m: "«設定の置き場»" + m.group()[len(config):].replace("\\", "/"), text)
+        return text.replace(pathlib.Path.home().as_posix(), "«ホーム»").replace(gate.GATE_VERSION, "«版»")
+
     def compare(answer):
-        text = json.dumps(answer.out, ensure_ascii=False)
-        for value, name in ((str(desk.config), "«設定の置き場»"), (str(REPO), "«リポジトリ»"), (gate.GATE_VERSION, "«版»")):
-            text = text.replace(json.dumps(value)[1:-1], name)
-        out = json.loads(text)
-        assert {"system": out.get("systemMessage"), **out["hookSpecificOutput"]} == snapshot
+        told = {"systemMessage": answer.out.get("systemMessage"), **answer.out["hookSpecificOutput"]}
+        assert {key: value and named(value) for key, value in told.items()} == snapshot
     return compare
 
 
