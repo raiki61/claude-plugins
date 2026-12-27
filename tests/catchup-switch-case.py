@@ -18,6 +18,7 @@ Windows では作業場を消せないことがあるので、片づけは `Temp
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 import os
 import shlex
 import shutil
@@ -32,7 +33,10 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-from catchup_case_fixtures import Head, HeadRepository, issue, pr, PrAnswer  # noqa: E402
+from catchup_case_fixtures import HeadRepository, issue, pr, PrAnswer  # noqa: E402
+from catchup_switch_fixtures import (  # noqa: E402
+    call, call_dying, current, git, GIT, head_at, HEAD_REF, heads, make_origin, make_repo, new_commit, node, NUM, read, REPO, tracking, write,
+)
 import catchup_local  # noqa: E402
 import catchup_node  # noqa: E402
 import catchup_switch  # noqa: E402
@@ -44,19 +48,6 @@ from kit.localgit import Branch, Oid  # noqa: E402
 if TYPE_CHECKING:
     from typing_extensions import Unpack
 
-GIT = ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t",
-       "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"]
-REPO = Repo("o", "r")
-HEAD_REF = "feat/1569-x"
-NUM = 1569
-
-
-def git(repo: str, *args: str) -> str:
-    r = subprocess.run([*GIT, "-C", repo, *args], check=True, capture_output=True,
-                       encoding="utf-8", errors="replace")
-    return r.stdout.strip()
-
-
 def git_runs_sh(tmp: str) -> bool:
     """git が sh でコマンドを起動できるか（hook と GIT_SSH_COMMAND は git が sh で起動する）。OS の名前で推し量らず、git に sh の
     別名を 1 回起動させて確かめる——Git for Windows は同梱の sh で起動するので、PATH に sh が在るかとも別の問い"""
@@ -65,73 +56,6 @@ def git_runs_sh(tmp: str) -> bool:
                               capture_output=True).returncode == 0
     except OSError:
         return False
-
-
-def write(repo: str, rel: str, text: str) -> str:
-    path = os.path.join(repo, rel)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-    return path
-
-
-def read(repo: str, rel: str) -> str:
-    with open(os.path.join(repo, rel), encoding="utf-8") as f:
-        return f.read()
-
-
-def make_repo(tmp: str) -> str:
-    """main に 2 file の commit、origin は o/r、head のブランチ feat/1569-x は main と同じ先端。"""
-    repo = os.path.join(tmp, "r")
-    os.makedirs(repo)
-    git(repo, "init", "-q")
-    write(repo, "a.txt", "a\n")
-    write(repo, "same.txt", "same\n")
-    git(repo, "add", ".")
-    git(repo, "commit", "-q", "-m", "init")
-    git(repo, "remote", "add", "origin", "https://github.com/o/r.git")
-    git(repo, "branch", HEAD_REF)
-    return repo
-
-
-def make_origin(tmp: str, repo: str, owner: str = "o", name: str = "r") -> str:
-    """origin を、その場に作った bare リポジトリに向ける（path の末尾が owner/name.git なので origin_is が
-    通る）。ローカルに無いブランチを fetch する検査用——GitHub には触らない。戻り値は bare の path。"""
-    bare = os.path.join(tmp, owner, f"{name}.git")
-    os.makedirs(os.path.dirname(bare), exist_ok=True)
-    git(tmp, "init", "-q", "--bare", bare)
-    git(repo, "remote", "set-url", "origin", bare)
-    return bare
-
-
-def new_commit(repo: str, parent: str, msg: str) -> str:
-    """parent の子 commit を、木はそのままで作る（ブランチは動かさない）。"""
-    return git(repo, "commit-tree", git(repo, "write-tree"), "-p", parent, "-m", msg)
-
-
-def head_at(oid: str) -> Head:
-    """head の commit が oid の PR の答え（チェックは 1 本も無い）"""
-    return {"nodes": [{"commit": {"oid": oid, "statusCheckRollup": None}}]}
-
-
-def node(repo: str, **over: Unpack[PrAnswer]) -> catchup_node.PullRequest:
-    """読み終えた PR。over は GitHub の答えの形で渡す（state・既定ブランチ・maintainerCanModify などの既定は pr が持つ）。"""
-    answer: PrAnswer = {"headRefName": HEAD_REF, "head": head_at(git(repo, "rev-parse", "HEAD")), **over}
-    return pr(**answer)
-
-
-def call(repo: str, n: Optional[catchup_node.Node] = None, num: int = NUM) -> tuple[str, Optional[str]]:
-    """戻り値は (見出しの行, 居るブランチ名 or None)。"""
-    lines, on = catchup_switch.switch_branch(REPO, num, n if n is not None else node(repo), cwd=repo)
-    return "\n".join(lines), on
-
-
-def current(repo: str) -> str:
-    return git(repo, "branch", "--show-current")
-
-
-def heads(repo: str) -> list[str]:
-    return git(repo, "for-each-ref", "--format=%(refname)", "refs/heads/").splitlines()
 
 
 def verdict(want: Mapping[str, object], out: str) -> str:
@@ -419,8 +343,7 @@ def _fork_remote(tmp: str) -> str:
         return call(repo, pr)
 
     def cfg() -> tuple[str, ...]:
-        return tuple(git(repo, "config", "--get", f"branch.fork-feat.{k}")
-                     for k in ("remote", "pushRemote", "merge"))
+        return tracking(repo, "fork-feat")
 
     out1, on1 = call(repo, n)
     moved1 = current(repo) == "fork-feat" and git(repo, "rev-parse", "HEAD") == head
@@ -450,6 +373,45 @@ def _fork_remote(tmp: str) -> str:
         and "追跡先を書けなかった（branch.fork-feat.remote / pushRemote / merge）" in out4,
         "main_kept": git(repo, "rev-parse", "main") != head,
     }, "\n".join((out1, out2, out3, out4)))
+
+
+@case("fork-tracking")
+def _fork_tracking(tmp: str) -> str:
+    """fork の PR のブランチの追跡先は、作った回が途中で落ちても（書いた数が 0〜2 個のどこでも）、次の回に揃う——既に居る回も、main から
+    移る回も同じ。/my-turn の --sync は追跡先で PR のブランチと見分けるので、欠けたままだと「/catchup で切り替えて」と返り続ける。
+    人が付けた追跡先は替えない。"""
+    repo = make_repo(tmp)
+    make_origin(tmp, repo)
+    head = new_commit(repo, "main", "on-fork")
+    git(repo, "push", "-q", "origin", f"{head}:refs/pull/{NUM}/head")
+    n = node(repo, headRefName="fork-feat", headRepository={"nameWithOwner": "other/r"}, head=head_at(head))
+    whole = ("origin", "origin", f"refs/pull/{NUM}/head")
+    want, out = {}, ""
+    for writes, stay in ((0, True), (1, False), (2, True)):
+        died = call_dying(repo, n, writes) and current(repo) == "fork-feat" and not tracking(repo, "fork-feat")[2]
+        if not stay:
+            git(repo, "switch", "-q", "main")
+        out, on = call(repo, n)
+        want[f"died_after_{writes}"] = died and on == "fork-feat" and tracking(repo, "fork-feat") == whole
+        git(repo, "switch", "-q", "main")
+        git(repo, "branch", "-q", "-D", "fork-feat")
+    call(repo, n)
+    git(repo, "config", "branch.fork-feat.merge", "refs/heads/mine")
+    call(repo, n)
+    want["own_tracking_kept"] = tracking(repo, "fork-feat")[2] == "refs/heads/mine"
+    return verdict(want, out)
+
+
+@case("any-order")
+def _any_order(tmp: str) -> str:
+    """切り替えと、その間に人がする操作を、でたらめな順に重ねても守られる事（中身は catchup_switch_machine）。"""
+    if importlib.util.find_spec("hypothesis") is None:
+        return "SWITCH_OK # SKIP hypothesis: 操作の列を作る Hypothesis が入っていない（版は tests/py/requirements.txt。CI はどの OS にも入れる）"
+    # Hypothesis は控えを今のフォルダの .hypothesis に書く。作業場に残さないよう、一時のフォルダへ向ける（読み込みより前に要る）
+    os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = os.path.join(tmp, "hypothesis")
+    import catchup_switch_machine
+    catchup_switch_machine.run()
+    return "SWITCH_OK"
 
 
 @case("origin-mismatch")

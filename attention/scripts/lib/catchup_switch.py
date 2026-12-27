@@ -28,7 +28,7 @@ Branches = Mapping[Branch, str]  # ローカルのブランチ名 → それを 
 # ないブランチで「gh pr checkout で取れる」と案内して止まり、戻るツールなのに戻れなかった）。作る名前と元は
 # gh pr checkout と同じ——同じリポジトリの PR は refs/heads/<head> を origin/<head> に取って追跡させ、fork の
 # PR は refs/pull/N/head を取って <head>（head が base の既定ブランチ名なら <fork の owner>/<head>）に作り、
-# branch.<名前>.remote / merge を gh と同じ値にする。ローカルにあるブランチは fetch でも動かさない（更新するのは
+# branch.<名前>.remote / merge を（なければ）gh と同じ値にする。ローカルにあるブランチは fetch でも動かさない（更新するのは
 # origin/<head> の追跡 ref だけ。pull・merge・stash・commit・gh pr checkout はしない）。ローカルの origin/<head> の
 # ref を見るだけで作らないのは、fetch していない ref は古いから（--no-guess もそのため）。issue は origin を
 # 探さない（番号で origin のブランチを選ぶのは当て推量）。fetch は端末に認証を聞かない（GIT_TERMINAL_PROMPT=0）
@@ -214,9 +214,14 @@ def _fetch_failure(done: extcmd.Done, num: int, node: PullRequest, fork: Optiona
 
 
 def track_fork(top: Top, branch: Branch, num: int, node: PullRequest, fork: Fork, origin: str) -> list[str]:
-    """fork の PR から作ったブランチの追跡先を gh pr checkout と同じにする——PR が maintainer の push を許していれば
+    """fork の PR のブランチに追跡先がなければ、gh pr checkout と同じ物を書く——PR が maintainer の push を許していれば
     fork の URL の refs/heads/<head>（pull も push もそこへ）、そうでなければ origin の refs/pull/N/head（pull は
-    効き、push は上流名が違うので git が拒む）。書けなかった key を返す。"""
+    効き、push は上流名が違うので git が拒む）。書けなかった key を返す。
+    作った回かどうかでなく merge の有無で決める（gh の missingMergeConfigForBranch と同じ）。作った直後に落ちたか書けなかった
+    ブランチも、次の回に揃う。merge は最後に書くので、在れば 3 つとも書けている。人が付けた追跡先は替えない。"""
+    # 終了の値 1 が「その key はない」。読めなかった回（ほかの値・時間切れ）は、在るかもしれないので書かない
+    if localgit.run("config", "--get", f"branch.{branch}.merge", cwd=top).code != 1:
+        return []
     remote, merge = "origin", pull_ref(num)
     if node.maintainer_can_modify and fork.repo:
         remote, merge = gitremote.swap_repo(origin, fork.repo.slug), f"refs/heads/{node.head_ref}"
@@ -312,7 +317,7 @@ def switch_branch(repo: Repo, num: int, node: Node, cwd: extcmd.Where = None) ->
         if goal.pr and goal.fork and not goal.fresh:
             _require_pr_head(goal, goal.fork, num, goal.pr, top)
         if here.cur == goal.target:
-            return [goal.label + "既にチェックアウトしている"], goal.target
+            return [goal.label + "既にチェックアウトしている", *_indented(_track(top, url, num, goal))], goal.target
         # 片付けた後の一手。origin から作るブランチはまだないので git switch では取れない
         nxt = f"もう一度 /catchup {num}（機械が origin から取って作る）" if goal.fresh else f"git switch {goal.target}"
         untracked = _require_switchable(top, goal.target, known, nxt)
@@ -422,11 +427,14 @@ def _switch(here: Here, url: str, num: int, goal: _Goal, untracked: int) -> list
     if not moved:
         refused = _refusal(done, goal.fresh, "origin からは取れたが")
         raise _Stay(goal.label + refused, *(_indented(git_notes(done.err, failed=True)) if done.code is not None else []))
-    notes = git_notes(done.err)
-    failed_keys = track_fork(top, goal.target, num, goal.pr, goal.fork, url) if goal.pr and goal.fork and goal.fresh else []
-    if failed_keys:
-        notes.append(f"追跡先を書けなかった（branch.{goal.target}.{' / '.join(failed_keys)}）")
+    notes = [*git_notes(done.err), *_track(top, url, num, goal)]
     return [moved_line(goal.label + made, here.cur, untracked), *_indented(notes)]
+
+
+def _track(top: Top, url: str, num: int, goal: _Goal) -> list[str]:
+    """fork の PR のブランチの追跡先を揃え、書けなかったときの注記を返す。同じリポジトリの PR は git switch --track が付ける。"""
+    failed = track_fork(top, goal.target, num, goal.pr, goal.fork, url) if goal.pr and goal.fork else []
+    return [f"追跡先を書けなかった（branch.{goal.target}.{' / '.join(failed)}）"] if failed else []
 
 
 def _create_args(top: Top, num: int, node: PullRequest, goal: _Goal) -> tuple[Sequence[str], str]:
