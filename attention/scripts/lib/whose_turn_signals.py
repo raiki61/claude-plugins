@@ -288,24 +288,32 @@ def conversation_balls(pr):
     if draft:
         rows.append((draft["by"], "pending_review", draft["since"]))
     turns = turn.thread_turns(pr)
-    for kind, owes in (("recheck", False), ("thread_reply", True)):
-        for who in sorted({w for _, w, _, ps in turns if bool(ps) == owes}, key=str):
-            rows.append((who, kind, min(c["createdAt"] for _, w, c, ps in turns if w == who and bool(ps) == owes)))
+    rows += _thread_rows("recheck", [(w, c["createdAt"]) for _, w, c, ps in turns if not ps])
+    rows += _thread_rows("thread_reply", [(w, c["createdAt"]) for _, w, c, ps in turns if ps])
+    rows += _waiting_rows(pr, turns, holders)
+    rows += [(a, "assigned", received_at(pr, a) or created) for a in people.assigned_people(pr) if a not in holders]
+    rows += [(w, "recall", at) for w, at in recalled(pr).items()]
+    return rows
+
+
+def _thread_rows(kind, spoken):
+    """(ターンの人, 読む発言の日時) を人ごとにまとめた行。いつからは、その人の最も古い発言"""
+    return [(who, kind, min(at for w, at in spoken if w == who)) for who in sorted({w for w, _ in spoken}, key=str)]
+
+
+def _waiting_rows(pr, turns, holders):
+    """自分の問いに返事を待っている人の awaiting_reply の行"""
     # 持ち主が 2 人いて両方に返すターンが立っても、待っている側から見れば 1 スレッド。持ち主が自分で
     # 立てた問いには立てない——持ち主の形式上の行（draft・マージなど）は持ち主にしか動かせず、問いを
     # 1 本投げただけで相手の番へ沈めたり、日数を問いの日へ戻したりすると誰も動かさない
     # 依頼か呼び戻しより前に返事を待ち始めたスレッド（before_turn）は、その人の待ちに数えない。数えると merge_rows が since を
     # そのスレッドの日へ倒し、依頼し直された人の日数が古い問いの日まで引き戻される（#1962）
     owed = list({id(t): (t, c, ps) for t, _, c, ps in turns if ps}.values())
+    rows = []
     for p in sorted({p for _, _, waiting in owed for p in waiting} - set(holders), key=str):
         since = [c["createdAt"] for t, c, waiting in owed if p in waiting and not before_turn(pr, p, t)]
         if since:
             rows.append((p, "awaiting_reply", min(since)))
-
-    for a in people.assigned_people(pr):
-        if a not in holders:
-            rows.append((a, "assigned", received_at(pr, a) or created))
-    rows += [(w, "recall", at) for w, at in recalled(pr).items()]
     return rows
 
 

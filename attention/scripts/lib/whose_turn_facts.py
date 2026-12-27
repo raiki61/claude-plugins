@@ -321,23 +321,18 @@ def stale_reference_facts(pr, targets, repo):
     立った行き先だけが「逃がした先」で、それが止まっているのは指摘が落ちた印。"""
     if not targets:
         return []
-    stale = set()
-    for t in pr["reviewThreads"]["nodes"]:
-        if t["isResolved"]:
-            continue
-        for c in t["comments"]["nodes"]:
-            for n in whose_turn_posts.issue_refs(c["body"], repo):
-                to = targets.get(n)
-                if (
-                    to
-                    and n != pr["number"]
-                    and to["createdAt"] > pr["createdAt"]
-                    and to["updatedAt"] <= c["createdAt"]
-                ):
-                    stale.add((to.get("headRefName") is not None, n))
+    said = [c for t in pr["reviewThreads"]["nodes"] if not t["isResolved"] for c in t["comments"]["nodes"]]
+    stale = {(targets[n].get("headRefName") is not None, n)
+             for c in said for n in whose_turn_posts.issue_refs(c["body"], repo)
+             if n != pr["number"] and _stalled(pr, c, targets.get(n))}
     if not stale:
         return []
     return [
         "スレッドが切り出し先で、参照後に動いていないもの: "
         + ", ".join(f"{'PR ' if is_pr else ''}#{n}" for is_pr, n in sorted(stale))
     ]
+
+
+def _stalled(pr, c, to):
+    """発言 c が指した行き先 to（open な issue か PR。ほかの物なら None）が、この PR の後に立ち、参照の後に動いていないか"""
+    return bool(to) and to["createdAt"] > pr["createdAt"] and to["updatedAt"] <= c["createdAt"]

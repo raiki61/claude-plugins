@@ -96,7 +96,6 @@ def tier(pr, who, kinds, reviewers, waiting, shared=False):
 
     2 を 3 から分けるのは、渡していない PR は誰も待っていないが動かせるのは本人だけで、
     相手待ちと同じ段に置くと本当のボールが沈むため。"""
-    holders = turn.owners(pr)
     # 作者が自分を入れずに assignee を付けた未依頼の PR は、レビュー依頼のボタンを押さずに人へ渡してある
     # （turn.author_holds_handed。作者が持ち主のまま残るのは assignee の種別が取れない GitHub だけ）。誰も発言して
     # いなくても相手が閉じるか進めるかを決めるターンで、作者には相手の番。作者も assignee に入っていれば作者が
@@ -114,15 +113,19 @@ def tier(pr, who, kinds, reviewers, waiting, shared=False):
         return 3
     if waiting or blocked_by_others(pr, who, kinds):
         return 3
-    if shared or (kinds == ["review"] and reviewers > 1):
+    if shared or (kinds == ["review"] and reviewers > 1) or shared_by_owners(pr, kinds):
         return 1
-    if len(holders) > 1:
-        # 共有する行は持ち主にしか立たないので、持ち主かは見なくてよい。本人だけの行（自分の問いの再確認など）は段 0
-        author = people.login(pr["author"])
-        shared_rows = {k for w, k, _ in whose_turn_signals.formal_rows(pr) if w == author} - HANDOFF - {"awaiting_review"}
-        if shared_rows & set(kinds):
-            return 1
     return 0
+
+
+def shared_by_owners(pr, kinds):
+    """持ち主が 2 人以上いる PR で、持ち主の全員へ写した形式上の行（draft・未依頼・awaiting_review を除く）を持つか。
+    共有する行は持ち主にしか立たないので、持ち主かは見なくてよい。本人だけの行（自分の問いの再確認など）は数えない"""
+    if len(turn.owners(pr)) < 2:
+        return False
+    author = people.login(pr["author"])
+    rows = {k for w, k, _ in whose_turn_signals.formal_rows(pr) if w == author} - HANDOFF - {"awaiting_review"}
+    return bool(rows & set(kinds))
 
 
 def pr_tiers(pr):

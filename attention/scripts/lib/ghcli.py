@@ -27,30 +27,37 @@ def _has_errors(out):
     return isinstance(data, dict) and bool(data.get("errors"))
 
 
+def _run(exe, args):
+    """gh を 1 回走らせる。上限の秒で返らなければ None。"""
+    try:
+        return subprocess.run(  # noqa: S603 — gh は which で解決。引数は呼ぶ側のリテラルと番号・GraphQL のカーソルだけ
+            # 復号を UTF-8 に固定する。Windows の既定は locale の code page（cp1252 など）で、日本語のタイトルや本文が
+            # 化けるか UnicodeDecodeError で落ちる（実測 2026-09-13: CI の windows-latest）
+            [exe, *args], capture_output=True, encoding="utf-8", errors="replace",
+            timeout=GH_TIMEOUT_SEC,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def _overloaded(r):
+    """単発の過負荷とみて、やり直してよい失敗か。返らないのも 504 と同じに扱う"""
+    return r is None or (r.returncode != 0 and "504" in r.stderr)
+
+
 def gh(*args, graphql_errors=False):
     exe = shutil.which("gh")
     if not exe:
         sys.exit("gh が見つからない（PATH に通す）")
-    for attempt in (1, 2):
-        try:
-            r = subprocess.run(  # noqa: S603 — gh は which で解決。引数は呼ぶ側のリテラルと番号・GraphQL のカーソルだけ
-                # 復号を UTF-8 に固定する。Windows の既定は locale の code page（cp1252 など）で、日本語のタイトルや本文が
-                # 化けるか UnicodeDecodeError で落ちる（実測 2026-09-13: CI の windows-latest）
-                [exe, *args], capture_output=True, encoding="utf-8", errors="replace",
-                timeout=GH_TIMEOUT_SEC,
-            )
-        except subprocess.TimeoutExpired:
-            # 504 と同じ「単発の過負荷」として、やり直しの腕に相乗りさせる
-            if attempt == 2:
-                sys.exit(f"gh {' '.join(args[:2])} が {GH_TIMEOUT_SEC} 秒で返らない")
-            continue
-        if r.returncode == 0:
-            return r.stdout
-        # 一時的な失敗かは状態だけで先に決める——504 でも gh は本文を標準出力に出すので、本文の errors を先に見ると
-        # やり直さずに返る
-        if "504" in r.stderr and attempt == 1:
-            continue
-        if graphql_errors and args[:2] == ("api", "graphql") and _has_errors(r.stdout):
-            return r.stdout
-        sys.exit(f"gh {' '.join(args[:2])} が失敗: {r.stderr.strip()}")
-    return None
+    r = _run(exe, args)
+    # 一時的な失敗かは状態だけで先に決める——504 でも gh は本文を標準出力に出すので、本文の errors を先に見ると
+    # やり直さずに返る
+    if _overloaded(r):
+        r = _run(exe, args)
+    if r is None:
+        sys.exit(f"gh {' '.join(args[:2])} が {GH_TIMEOUT_SEC} 秒で返らない")
+    if r.returncode == 0:
+        return r.stdout
+    if graphql_errors and args[:2] == ("api", "graphql") and _has_errors(r.stdout):
+        return r.stdout
+    sys.exit(f"gh {' '.join(args[:2])} が失敗: {r.stderr.strip()}")
