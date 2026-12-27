@@ -31,12 +31,12 @@ POSTS = {
 
 
 @pytest.fixture
-def shown(desk, gate, snapshot):
-    """フックが出した JSON の、見せる文を写しと比べる口。試験と OS で変わる字（置き場・ホーム・版）は名前に替える"""
+def shown(desk, snapshot):
+    """フックが出した JSON の、見せる文を写しと比べる口。試験と OS で変わる字（置き場・ホーム）は名前に替える"""
     def named(text):
         config = str(desk.config)
         text = re.sub(re.escape(config) + r"[\w\\/.-]*", lambda m: "«設定の置き場»" + m.group()[len(config):].replace("\\", "/"), text)
-        return text.replace(pathlib.Path.home().as_posix(), "«ホーム»").replace(gate.GATE_VERSION, "«版»")
+        return text.replace(pathlib.Path.home().as_posix(), "«ホーム»")
 
     def compare(answer):
         told = {"systemMessage": answer.out.get("systemMessage"), **answer.out["hookSpecificOutput"]}

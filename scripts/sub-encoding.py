@@ -7,8 +7,8 @@ UnicodeDecodeError で落ち、標準出力を直さずに日本語を print す
 windows-latest だけで落ちた。知識はリポジトリに在ったのに、新しい場所に適用されなかった）。母数を機械で持つ。
 バイトで読む呼び（text= を付けない）は対象外——復号が起きないので既定コーデックに依らない。
 
-回すのは 2 か所: 軽い検査（scripts/light-check.sh。--land のゲートと main への push の前のフック）と、main に入った後の CI（tests/run.sh の
-部品 tests/run/80-repo-lint.sh の SUB_ENCODING_OK。照合の腕ごとの見本の表も同じ部品の scan-arms.py）。試験を走らせず、ast で木を読むだけで
+回すのは 2 か所: 軽い検査（scripts/light-check.sh。--land のゲートと main への push の前のフック）と、main に入った後の CI（照合の腕ごとの
+見本の表と一緒に tests/py/test_repo_code.py が回す）。試験を走らせず、ast で木を読むだけで
 約 3 秒（2026-12-08 の実測で 2.6 秒）。2026-12-08 まではその部品の中の台本で、main に入った後の CI でしか回らず、入口を足した部署が気づかないまま
 main を赤にした（run 47997376795。57db0d5d と 39cc4b33 が足した 2 件。タスク 9fc694）ので、軽い検査でも回せるよう移した。
 引数はリポジトリのルート（無ければこのファイルの 1 つ上）。終わりの値: 0 は緑、1 は赤。
@@ -28,7 +28,7 @@ for _s in (sys.stdout, sys.stderr):
 # 許さず、`str(pathlib.Path(x).resolve())` を含む呼びが母数から静かに落ちた（実測 2026-09-13:
 # AST で 68 件・正規表現で 67 件。落ちた 1 件は graphloops/tests/simulate.py の `Run.cmd` で、
 # **チェックが防ぐと名乗った当の事故（台本の全 engine 呼びを通す 1 行）が母数の外**だった）。
-# 同じ差分の table-copies.py は同種の走査を ast で解いている——定番解はこの中に在った。
+# 名前表の並べ直しの検査（tests/py/test_repo_code.py）は同種の走査を ast で解いている——定番解はこの中に在った。
 RUNNERS = ("run", "check_output", "Popen")
 
 

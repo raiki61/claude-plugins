@@ -31,7 +31,7 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8", errors="replace")
 
 from marketplace_plugins import local_plugins  # noqa: E402
-import yaml  # noqa: E402  ——無い環境は tests/run.sh が先に見て、見送り（# SKIP pyyaml）にする
+import yaml  # noqa: E402  ——tests/py/requirements.txt が入れる
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILL_MAX = 1024

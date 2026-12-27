@@ -1,5 +1,5 @@
 """coldread のローカルの文書の読みが、前に書き手へ返した詰まりを、引いた文が変わっていない限り返し直さないかの検査。
-tests/run/40-gates-coldread.sh の expect_output "DOCS_TOLD_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する。
+tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する。
 ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
 import json, os, pathlib, re, sys
 for _s in (sys.stdout, sys.stderr):

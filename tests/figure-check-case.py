@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""figure-check.py（絵の幅と縦線の検査）を固定の図で叩く。run.sh から case 名で呼ぶ。
+"""figure-check.py（絵の幅と縦線の検査）を固定の図で叩く。tests/py/test_attention_cases.py が case 名で起動する。
 
 gh にも git にも触らない。通る図は /what-am-i-doing のコマンドの本文の例（14 行。仕様で検査済み）をそのまま使い、
 崩し方は「1 行だけ 1 桁ずらす」「1 行だけ幅を超える」のように、目視では見落とす形にする。

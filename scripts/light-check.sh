@@ -64,11 +64,11 @@ PY_BIN=$(command -v python3 || command -v python || true)
 "$PY_BIN" scripts/terms.py
 "$PY_BIN" tests/value-rules.py
 # 文書とコメントが名指す大文字の名が、コードに実在するか（決まりと、外の名に出典の URL で印を付ける書き方は scripts/doc-symbols.py の頭。
-# tests/run.sh の DOC_SYMBOLS_OK も同じ口）。約 1 秒。2026-12-06 の 1 日に、外の名を書いた文書が main に入るたびに CI を 3 回赤にした
+# main に入った後は tests/py/test_repo_docs.py が回す）。約 1 秒。2026-12-06 の 1 日に、外の名を書いた文書が main に入るたびに CI を 3 回赤にした
 # （run 47620822955・run 47638430237 と GET の名指し。タスク 1a899f）ので、main に入る前に書いた部署が気づけるよう足した
 "$PY_BIN" scripts/doc-symbols.py >/dev/null
 # 子の出力を文字で読む呼びが encoding を付けているか、日本語を出す入口と tests/run.sh の台本に埋めた Python が標準出力の encoding を直しているか
-# （Windows の既定 cp1252 で落ちる形。訳と母数の取り方は scripts/sub-encoding.py の頭。tests/run.sh の SUB_ENCODING_OK も同じ口）。ast で読むだけで約 3 秒。
+# （Windows の既定 cp1252 で落ちる形。訳と母数の取り方は scripts/sub-encoding.py の頭。main に入った後は tests/py/test_repo_code.py が回す）。ast で読むだけで約 3 秒。
 # main に入った後の CI でしか見ていなかったので、入口を足した部署が気づかないまま main を赤にした（run 47997376795。タスク 9fc694）ので足した
 "$PY_BIN" scripts/sub-encoding.py
 # works-dispatch の決まり D1〜D9（外に書く関数を呼んでよい所・外のツールの名前を書いてよい所など。works-dispatch/dispatch/tests/fences.py の頭）。

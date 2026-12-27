@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # workflow（.github/workflows/）の書き方を、版を固定した actionlint で見る。回すのは 2 か所: 軽い検査（scripts/light-check.sh）と、
 # CI の段（.github/workflows/test.yml の actionlint。pip で同じ版の actionlint-py を入れて、この台本を回す）。
-# 足した訳: 前は tests/run.sh の CI_LINT_OK が test.yml を YAML の読み手（PyYAML）で読むだけだった。PyYAML は重複した key を黙って後勝ちで
+# 足した訳: 前は CI の設定の検査（今は tests/py/test_workflows.py）が test.yml を YAML の読み手（PyYAML）で読むだけだった。PyYAML は重複した key を黙って後勝ちで
 # 読み、test.yml のほかの workflow は誰も読まなかった。actionlint は重複した key・式の型・runner の名前・危ない式の展開を、全部の workflow で見る
 # （https://github.com/rhysd/actionlint 。Anthropic の buffa の CI も回す: https://github.com/anthropics/buffa/blob/main/.github/workflows/ci.yml ）。
 # 版は scripts/lint-requirements.txt の actionlint-py の行（PyPI の actionlint-py の版。頭の 3 つが actionlint の版）。CI も同じファイルから入れる。

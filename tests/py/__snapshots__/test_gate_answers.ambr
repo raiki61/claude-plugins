@@ -1,0 +1,208 @@
+# serializer version: 1
+# name: test_a_post_over_the_limit
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: このコマンドは長すぎて解析しない(726 文字 > 上限 100)。
+      本文を短くして再実行すること(上限を変えるにはフックを起動する側の環境変数 COLDREAD_MAX_LEN を設定する——コマンド先頭に書いてもフック自身には届かない)。
+      直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_a_post_that_keeps_stopping
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      【同じ投稿が 3 回続けて止まった】3 回目の検査からは、前の回から残った詰まり・なぞりだけが投稿を止め、止める数は直すたびに減る(新しく気づいた物は止めずに疑問として返る)。挙がった所だけを直して打ち直す。収まらない投稿は記録(coldread-gate/stuck.log)に残した。
+      
+      外部投稿ゲート: coldreader(文脈ゼロの別プロセスの読み手)がこの本文で詰まった(3 回目の検査。前の回から残った詰まり・なぞりだけで止めた(止める数は直すたびに減る))。詰まりを直してから同じ形で再実行すること(再実行時は新しい coldreader が、この回の指摘と直した差分を渡されて読み、回を追って止める物を絞る):
+      
+      投稿を止めている詰まり(直せば通る):
+      詰まり: (前の回) F3 が何か本文で解決できない
+      
+      直し方: 挙がった所だけを直す(次の回の読み手は、この回の指摘が解けたかと、直した所だけを見る。直していない所で新しく気づいた物では止めない)。詳細は skill『coldread』。
+      この検査が見るのは通じやすさのみ——出してよい投稿か・名義・宛先は検査していない(宛先の許可制は同梱の destgate)。
+      投稿先はスレッドだが、画面の中身(題・元の指摘・これまでの返信)を gh で取れなかった(代役の gh に答えが無い: issue view 1 --json number,title,body,comments,url,state)ので文脈ゼロで読んだ。画面に有るもの(PR/issue 番号・相手の名前・元の指摘)への詰まりは無視してよい。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_command[sleep の待ち]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      waitgate: `sleep` を回す `while`・`until` の待ちのループは、前景でも裏でも置かない。待つ条件(出力ファイルの文字、pid の生き死に)が満たされなければ終わらず、止まったことに気づけない。前景で打っても、Bash の時間の上限を超えると Claude Code が止めずに裏へ移し、終わらずに残る(28 時間回った会話がある)。
+      待つ対象のコマンドそのものを Bash の `run_in_background` で走らせ、ターンを終えて終わりの知らせを待つ(`nohup … &` で出した処理には終わりの知らせが来ない)。待つ先が出力ファイルなら、それを書くコマンドを `run_in_background` で走らせる。外の状態(PR の検査・マージキュー・ほかの PR のマージ)を待つときは、状態が変わると終わるコマンドが在れば、それ(PR の検査なら `gh pr checks <番号> --watch`)を `run_in_background` で走らせる。待つコマンドの無い状態(PR のマージ・マージキューなど)は、回数の決まった `for` のループ(例: `for i in $(seq 1 120); do s=$(gh pr view <番号> --json state -q .state); [ -n "$s" ] && [ "$s" != OPEN ] && break; sleep 60; done; echo $s`)を `run_in_background` で走らせる。`sleep` を回す `for` は、`pgrep -f`・`pkill -0`・`ps | grep` を一緒に置かなければこのゲートを通る。回数を使い切って終わったら、状態を確かめて置き直す。止めた形のまま通す逃げ道は無い。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_command[コマンド行の全体で探す待ち]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      waitgate: 裏の処理の終わりを `pgrep -f`・`pkill -0`・`ps | grep` のループで待たない。コマンド行の全体から探すので、同じ文字列を持つ別の裏のシェル(同じ形の待ちのループ)に当たり、互いに相手を見つけて終わらない(調べものの部署が約 11 時間止まった)。待ちでないループ(回数の決まった `for` など)と一緒に打ったなら、`pgrep -f` を別の Bash の呼び出しに分けて打てば通る。
+      待つ対象のコマンドそのものを Bash の `run_in_background` で走らせ、ターンを終えて終わりの知らせを待つ(`nohup … &` で出した処理には終わりの知らせが来ない)。待つ先が出力ファイルなら、それを書くコマンドを `run_in_background` で走らせる。外の状態(PR の検査・マージキュー・ほかの PR のマージ)を待つときは、状態が変わると終わるコマンドが在れば、それ(PR の検査なら `gh pr checks <番号> --watch`)を `run_in_background` で走らせる。待つコマンドの無い状態(PR のマージ・マージキューなど)は、回数の決まった `for` のループ(例: `for i in $(seq 1 120); do s=$(gh pr view <番号> --json state -q .state); [ -n "$s" ] && [ "$s" != OPEN ] && break; sleep 60; done; echo $s`)を `run_in_background` で走らせる。`sleep` を回す `for` は、`pgrep -f`・`pkill -0`・`ps | grep` を一緒に置かなければこのゲートを通る。回数を使い切って終わったら、状態を確かめて置き直す。止めた形のまま通す逃げ道は無い。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_command[広い所からの探し]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': 'searchgate: find の起点 / は / やホームの全体なので止めた。全体を探すとマシン全体が重くなり（2026-10-24 に / からの find 2 本で 1 時間に CPU 860%）、時間切れの後も残る。作業場の中か、探す物の置き場（例: ~/.cache/<ツール>/・~/src/<リポジトリ>）を起点にして打ち直すこと。置き場が分からなければ、先にそのツールの文書か設定を読む。止める起点は /・/Users・/System・/System/Volumes/Data・/Volumes・/private・/opt・/home・/usr・/var・/mnt・/media・/root・/srv・ドライブのルート(C:/・/c/ など)とその下の Users・Windows・Program Files・Program Files (x86)・ProgramData・ホームそのもの(«ホーム») で、それより下は通る。このゲートに逃げ道は無い。',
+    'systemMessage': None,
+  })
+# ---
+# name: test_command[読み切れない探し]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      searchgate: 探す起点の検査自体に失敗した(コマンドを読めない形(`$[ ]`・`<<\EOF` など)なので、探す起点を決められない)。
+      検査できないので止めた(落ちたまま通すと、検査なしで出る)。同じコマンドを 1 回だけ打ち直してよい。また同じ訳で止まるなら、打ち直しを重ねず、この訳と traceback の在り処を持ち主に 1 行で伝えて止まる。traceback は «設定の置き場»/coldread-gate/gate-errors.log の末尾。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_destination[一覧に無い宛先]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート(destgate): この投稿の宛先 evil/place は許可一覧に無い。
+      許可一覧は «設定の置き場»/destgate/allowlist(owner/repo か owner/* を 1 行ずつ)。
+      一覧の管理は人の仕事——この deny を受けたモデルは一覧を自分で編集せず、宛先を許してよいか人に確認すること。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_destination[決まらない宛先]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '外部投稿ゲート(destgate): 宛先の許可制が有効だが、この投稿の宛先をコマンドから特定できない。-R owner/repo で宛先を明示して再実行すること。',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[スレッドへの返信]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: coldreader(この返信を受け取る相手として、スレッドの画面と本文を読んだ別プロセスの読み手)がこの本文で詰まった(1 回目の検査。本文の全体を読んだ)。詰まりを直してから同じ形で再実行すること(再実行時は新しい coldreader が、この回の指摘と直した差分を渡されて読み、回を追って止める物を絞る):
+      
+      投稿を止めている、相手の言い回しを地の文に写した箇所(自分の言葉に直せば通る。説明を足すのではない):
+      なぞり: 「ニアバイして」は相手の語をそのまま使っている
+      
+      画面に有るものを本文で説明している箇所(削ってよい):
+      冗長: 冒頭で PR 番号を説明している
+      
+      直し方: 足すより削る。読み手は PR/issue の題と番号と状態・リポジトリ・相手の名前・元の指摘の文言と印・file と行・変更ファイルの一覧・これまでの返信の中身・参照されている番号の題 を画面で見ているので、それらを本文で説明しない(説明は「冗長」として返る)。詰まりは画面と本文を合わせても解けないものだけなので、その語の初出 1 か所に中身を添える。相手の語は指してよいが、相手の語で書かない(相手の言い回しを地の文に写した箇所は、画面に同じ語が有っても「なぞり」として止まる。直し方は自分の言葉に置き換える)。詳細は skill『coldread』。
+      この検査が見るのは通じやすさのみ——出してよい投稿か・名義・宛先は検査していない(宛先の許可制は同梱の destgate)。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[本文を取り出せない]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: この投稿は本文を取り出せない形をしている(変数・コマンド置換渡し)。検査できないものは通せない。
+      本文はヒアドキュメント(<<'EOF' ... EOF)・本文旗(--body / --notes 等)・本文ファイル(--body-file <絶対パス> 等。同じコマンドの中で書き換えない)のどれかで渡して再実行すること。
+      直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[止める種類の全部]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: coldreader(文脈ゼロの別プロセスの読み手)がこの本文で詰まった(1 回目の検査。本文の全体を読んだ)。詰まりを直してから同じ形で再実行すること(再実行時は新しい coldreader が、この回の指摘と直した差分を渡されて読み、回を追って止める物を絞る):
+      
+      投稿を止めている詰まり(直せば通る):
+      詰まり: (語) F3 が分からない
+      詰まり: (指す先) 「それ」が何を指すか分からない
+      詰まり: (筋) 前の段とつながらない
+      詰まり: (求めること・急ぐか) 何を求めているか言えない
+      
+      直し方: 指摘の類型を言語化してから、同型を本文全体で掃討する(指摘された 1 箇所だけ直さない)。詳細は skill『coldread』。
+      この検査が見るのは通じやすさのみ——出してよい投稿か・名義・宛先は検査していない(宛先の許可制は同梱の destgate)。
+      投稿先はスレッドだが、画面の中身(題・元の指摘・これまでの返信)を gh で取れなかった(代役の gh に答えが無い: issue view 1 --json number,title,body,comments,url,state)ので文脈ゼロで読んだ。画面に有るもの(PR/issue 番号・相手の名前・元の指摘)への詰まりは無視してよい。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[解析できない]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: このコマンドは解析できない(引用が閉じていない等)。gh か works-dispatch の dispatch.py を含むため、送るかどうか確かめられないものは通せない。
+      引用を直して再実行すること。
+      直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[読み手が起動できない]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: coldreader(文脈ゼロの読み手)の起動に失敗した(empty output)。
+      検査できていないので止めた。手で検査するなら skill『coldread』の手順で coldreader を立てること。
+      直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[読み手の答えの形違い]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: coldreader の答えが決めた形(JSON の findings)をしていない: structured_output が無い: '{"type": "result", "is_error": false, "result": "plain text"}'
+      検査できていないので止める(認証切れはこの形で出る——読み役の標準エラーを見よ)。
+      直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[読み手の認証切れ]
+  dict({
+    'hookEventName': 'PreToolUse',
+    'permissionDecision': 'deny',
+    'permissionDecisionReason': '''
+      外部投稿ゲート: coldreader(文脈ゼロの読み手)が読めなかった(読み手が認証の失敗か使用枠の上限の形で返した: '{"type": "result", "subtype": "success", "is_error": true, "result": "Failed to authenticate"}')。
+      検査できていないので止めた。認証が切れたなら `claude setup-token` で作り直す。使用枠なら空くまで待つ。
+      直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。
+    ''',
+    'systemMessage': None,
+  })
+# ---
+# name: test_post[通過（申し送りつき）]
+  dict({
+    'additionalContext': '''
+      coldreader の検査を通過(詰まりゼロ)
+      この検査が見るのは通じやすさのみ——出してよい投稿か・名義・宛先は検査していない(宛先の許可制は同梱の destgate)。
+      投稿先はスレッドだが、画面の中身(題・元の指摘・これまでの返信)を gh で取れなかった(代役の gh に答えが無い: issue view 1 --json number,title,body,comments,url,state)ので文脈ゼロで読んだ。画面に有るもの(PR/issue 番号・相手の名前・元の指摘)への詰まりは無視してよい。
+      coldreader が推測で埋めた箇所——意図と違うなら投稿を編集して直すこと:
+      補完: 担当は書き手だと補った
+      
+      投稿は通したが、coldreader(初見の読み手)に残った疑問(必要なら本文に反映して編集してよい):
+      疑問: 期限はいつか
+    ''',
+    'hookEventName': 'PreToolUse',
+    'systemMessage': None,
+  })
+# ---

@@ -13,8 +13,7 @@
 （2026-12-06、タスク 1a899f。表に 1 行足すだけの直しが同じ日に 3 回〔run 47620822955・run 47638430237・GET〕main の CI を赤にした後で、
 赤は main に入った後に見つかり、表は点検の受け持ちで書き手の部署が直せなかった）。
 
-回すのは 2 か所: 軽い検査（scripts/light-check.sh。--land のゲートと main への push の前のフック）と、main に入った後の CI（tests/run.sh の
-DOC_SYMBOLS_OK）。走るのは 1 秒ほど（2026-12-06 の実測で 0.6 秒）。引数はリポジトリのルート（無ければこのファイルの 1 つ上）。終わりの値: 0 は緑、1 は赤。
+回すのは 2 か所: 軽い検査（scripts/light-check.sh。--land のゲートと main への push の前のフック）と、main に入った後の CI（tests/py/test_repo_docs.py）。走るのは 1 秒ほど（2026-12-06 の実測で 0.6 秒）。引数はリポジトリのルート（無ければこのファイルの 1 つ上）。終わりの値: 0 は緑、1 は赤。
 """
 import dataclasses
 import pathlib
@@ -122,18 +121,19 @@ def found_in(files, pattern, flags=0):
 
 # ---- コードに在る名 ----
 
-# この台本の検査の合格の印（`expect_output 0 "DOC_SYMBOLS_OK" …` の期待文字列）も、文書が検査を指す名として名指す。
+# 台本の検査の合格の印（`expect_output 0 "LAND_CHECK_OK" …` の期待文字列）も、文書が検査を指す名として名指す。
 # 代入の行は無いので、印として台本に在れば実在と見る（除外の表に足さない——印を改名すれば文書の側が赤くなる）。
 # 拾うのは `_OK` で終わる印だけ——期待文字列には環境変数の名（`COLDREAD_MAX_LEN`）も並ぶので、全部を拾うと接頭辞の除外と重なる
-# ルートの tests/ の python の台本が `print("PLUGIN_VALIDATE_OK", …)` の形で出す合格の印も同じ扱いにする。CI の validate の job が
+# ルートの tests/ と scripts/ の python の台本が `print("PLUGIN_VALIDATE_OK", …)` の形で出す合格の印も同じ扱いにする。CI の validate の job が
 # tests/plugin-validate.py を直に回し、tests/run.sh の expect_output を通らないので、上の拾い方では外れて main の CI が赤になった
 # （run 46262828115。docs/standards/plugin-manifest.md が名指す）。拾うのは同じく `_OK` で終わる印だけ
 def success_marks(root):
     """検査の台本が出す合格の印。"""
     expected = found_in(run_parts(root), r'^expect_output \d+ "([A-Z][A-Z0-9_]*_OK)"', re.M)
-    assert "DOC_SYMBOLS_OK" in expected, "自己検査: 台本の合格の印の拾い方が、この検査自身の印を外す"
-    printed = found_in(sorted((root / "tests").glob("*.py")), r'^\s*print\(\s*"([A-Z][A-Z0-9_]*_OK)"', re.M)
-    assert "PLUGIN_VALIDATE_OK" in printed, "自己検査: ルートの tests/ の台本が出す合格の印の拾い方が、plugin-validate.py の印を外す"
+    assert "LAND_CHECK_OK" in expected, "自己検査: 台本の合格の印の拾い方が、メインブランチに入れるゲートの検査の印を外す"
+    scripts = [p for folder in ("tests", "scripts") for p in sorted((root / folder).glob("*.py"))]
+    printed = found_in(scripts, r'^\s*print\(\s*"([A-Z][A-Z0-9_]*_OK)"', re.M)
+    assert {"PLUGIN_VALIDATE_OK", "DOC_SYMBOLS_OK"} <= printed, "自己検査: tests/ と scripts/ の台本が出す合格の印の拾い方が、plugin-validate.py かこの検査の印を外す"
     return expected | printed
 
 

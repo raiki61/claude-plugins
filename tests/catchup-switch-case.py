@@ -8,12 +8,12 @@ git 自身が止めない状態で組んで、guard を消したら赤くなる�
 status --porcelain・for-each-ref）で見る。
 
 テストの外: main の配線（fetch の後・render の前に呼ぶ、this と --switch 無しでは呼ばない、地図は移った後の
-HEAD で描く）。数行なのでレビューで読む。run.sh は --help に --switch が出ることだけ固定する。
+HEAD で描く）。数行なのでレビューで読む。tests/py/test_attention_cases.py は --help に --switch が出ることだけ固定する。
 status-none（git status が読めない）は git を決定的に失敗させる方法が無いので、純関数 tree_blocker で見る。
 
 Windows では作業場を消せないことがあるので、片づけは `TemporaryDirectory(ignore_cleanup_errors=True)` に
 任せる（手で持っていたのはこの引数が 3.10 からで配布の下限が 3.9 だった頃の名残）。cwd は変えず、path を渡す
-（chdir を忘れた検査が run.sh からこのリポジトリ本体に git switch を打つのを防ぐ）。"""
+（chdir を忘れた検査が 試験からこのリポジトリ本体に git switch を打つのを防ぐ）。"""
 
 import importlib.util
 import os
@@ -691,7 +691,7 @@ def _behind(tmp):
 
 def main():
     if sys.argv[1:] == ["--list"]:
-        # tests/run.sh が表のケースと CASES のずれを照合するための一覧（1 行に 1 つ）
+        # tests/py/test_attention_cases.py が表のケースと CASES のずれを照合するための一覧（1 行に 1 つ）
         print("\n".join(CASES))
         return 0
     if len(sys.argv) != 2 or sys.argv[1] not in CASES:

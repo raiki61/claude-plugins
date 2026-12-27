@@ -18,7 +18,7 @@ DOC_WORKERS = 4      # 1 回の終わりに読む文書を並べる数
 # 同じメモを 299 秒・333 秒で読み終えた。docs.log の時間切れ 95 件は全部 210 秒の上限で、読み終えた読みの最長は 412 秒)。
 # hooks.json の Stop・SubagentStop の timeout(900s)に、DOC_WORKERS 本ずつ 2 巡で収める
 DOC_READ_TIMEOUT = 420
-DOC_STOP_TIMEOUT = 900   # hooks.json の Stop・SubagentStop の timeout。変えたら合わせる(tests/run.sh の DOCS_CLAIM_OK が照合する)
+DOC_STOP_TIMEOUT = 900   # hooks.json の Stop・SubagentStop の timeout。変えたら合わせる(tests/coldread-docs-claim-case.py が照合する)
 # 1 回の終わりに読む文書の数の上限。超えた分は待ちの一覧に戻し、次の終わりに読む。上限が無かった頃は、多く書いた役の終わりの
 # 読みが Stop の timeout を超えて切られ、切られた読みを次の終わりに全部読み直してまた切られる回りになりえた(タスク f18e0a の
 # 見直しの指摘)。上限は、DOC_WORKERS 本ずつ並べた読みが、読みの外の手間の 60 秒を残して timeout に収まる巡の数

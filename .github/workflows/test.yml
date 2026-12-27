@@ -4,7 +4,7 @@ name: test
 # main で走らせるのは、取り込みのコマンド（works-dispatch の --land）がゲートをローカルの検証で済ませて main へ直接 push し、release/* を通らないから
 # ——main で走らないと、入った後に赤を見つける役を誰も果たさない（2026-10-16）。入る前のゲートにはしない（--land は CI を待たない。
 # 部署は入れた後に tests/ci-wait.py で結果を見てから結果報告する。docs/adr/0080-deliver-after-main-ci-green.md）。
-# 形は tests/run.sh の CI_LINT_OK が縛る
+# 形は tests/py/test_workflows.py が縛る
 on:
   push:
     branches: [main, "release/**"]
@@ -57,7 +57,7 @@ jobs:
       # **README が宣言した最小版を 1 本固定して測る。** runner の既定に任せると、宣言した下限で
       # 通るかを誰も測っていない状態になる（実測 2026-09-12: 必須要件が 3.8 のまま graphcheck.py が
       # graphlib（3.9 追加）を import していたのに、版を固定していないので CI は緑のままだった）。
-      # 数値は README の「必須」の行と揃える——片方を上げたらもう片方も上げる（tests/run.sh の突合が両方向で赤くする）。
+      # 数値は README の「必須」の行と揃える——片方を上げたらもう片方も上げる（tests/py/test_workflows.py の突合が両方向で赤くする）。
       # 3.9 から 3.12 へ上げた（2026-09-13）: ローカルの python は 3.14 で、3.9 でだけ落ちる構文（f-string の中の
       # 同じ引用符の入れ子は 3.12 以降）がローカルの全件緑をすり抜けて 3 OS すべてを赤にした。ast.parse の
       # feature_version=(3,9) もこの差を捕まえない（構文木でなくトークナイザの違い）。**測れない下限を宣言しない**
@@ -71,8 +71,8 @@ jobs:
       - name: install shellcheck
         shell: bash
         run: python -m pip install -c scripts/lint-requirements.txt shellcheck-py
-      # スキルの説明のチェック（tests/run.sh の skill-descriptions-case.py）が使う YAML の読み手。版は固定する。
-      # 無ければそのチェックは「# SKIP pyyaml」の見送りになり、SKIP_ALLOW に無いので FAIL_ON_SKIP=1 で赤になる。
+      # 手順書と役の定義の頭を見る検査（tests/run/30-manifests-docs.sh。読むのは tests/frontmatter.py）が使う YAML の読み手。版は固定する。
+      # 無ければその検査は「# SKIP pyyaml」の見送りになり、SKIP_ALLOW に無いので FAIL_ON_SKIP=1 で赤になる。
       # 入れる先は tests/run.sh が選ぶのと同じ解釈系（PY_BIN: python3、無ければ python）——Windows で python3 が別の物を指しても入れ違えない
       - name: install pyyaml
         shell: bash

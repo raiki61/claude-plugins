@@ -19,11 +19,17 @@
   - 終了の値は、コマンドの終了コードの期待。期待の字は、コマンドの出力に含まれるはずの字で、`DOCS_GATE_OK` のように検査の最後に出す合図。
   - `scope <プラグイン> <パス…>` は、その後の検査が見る入力の宣言。`tests/land-check.py` で回すと、`scope` を宣言した検査は、宣言したプラグイン（変わった物と、それに依存する物）か、宣言したパスの頭に当たる変わったファイルが在る物だけが走り、ほかは見送られる（`scope` の無い検査と、`tests/run.sh` 自身か `tests/run/` の部品が変わった回は全部が走る）。宣言は部品の境目で切れず、次の部品へ続く。
   - 今の `--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`）は `tests/land-check.py` を回さない（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。試験は main に入った後の CI が全部回す。`scope` と `land-check.py` は、ローカルで試験を回す形へ戻すときのために残してある。
-- `tests/<名前>-case.py`・`<名前>-case.sh`: `tests/run.sh` の 1 件（か数件）の検査の本体。`run.sh` が引数を渡して起動し、最後に期待の字（検査が通ったときの合図で、`DOCS_GATE_OK` など）を出す。
+- `tests/<名前>-case.py`・`<名前>-case.sh`: ケースの台本。引数のケースを 1 つ回し、最後に期待の字（検査が通ったときの合図で、`DOCS_GATE_OK` など）か、確かめる出力を出す。起動するのは `tests/py/test_*_cases.py` の表（説明・引数・出力に要る字の行）か、`tests/run/` の部品の `expect_output`。
 - `tests/<名前>-suite.py`: 1 つの部品を細かく見る unittest の一式。`run.sh` が起動する。
 - `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_suite_*`・`catchup_html_*`・`catchup_case_*`・`my_turn_prep_*`・`searchgate_*`（頭の `whose_turn_suite`・`catchup`・`searchgate` は、試す本体のファイルや部品の名前で、プラグイン名とは限らない）。
 - `tests/<頭>_<役目>.mjs`: 1000 行を超えた `-dry.mjs` を分けた部品。入口の `-dry.mjs`（`run.sh` が node で起動する）はケースの名前の表と起動だけを持ち、部品が export するケースの関数を import する。偽物の agent と共有の部品は `<頭>_fixtures.mjs` に在る。
-- `tests/py/`: pytest の試験（`test.yml` の `pytest` の job）。`MIGRATION.md` は `run.sh` から移して消した台本のセクションの記録。
+- `tests/py/`: pytest の試験（`test.yml` の `pytest` の job。依存と版は `requirements.txt`）。`MIGRATION.md` は `run.sh` から移して消した台本のセクションの記録。
+  - gates のフックに投稿のコマンドを渡し、出た JSON と読み手に届いた字を見る表: `test_coldread_commands.py`（投稿の書き方）・`test_coldread_screens.py`（投稿先の画面）・`test_coldread_bodies.py`（本文の取り出し）・`test_destgate.py`（宛先）。同じ会話の書き直しを重ねる `test_coldread_rounds.py`。モジュールとして読んで見る `test_coldread_reader.py`・`test_coldread_parts.py` と、入っている版のずれの `test_coldread_versions.py`。
+  - `test_gate_answers.py`: ゲートが見せる文の全体を、答えの種類ごとに 1 件、承認済みの写し（`__snapshots__/`）と比べる。
+  - `test_shell_reading.py`: 作った字でシェルの字の読みの決まり（例外で落ちない・引用の外の空白で答えが変わらない・引用の中はコマンドでない）を見る性質の試験。
+  - `test_attention_cases.py`・`test_gate_cases.py`・`test_tool_cases.py`: ケースの台本を起動する表。
+  - `test_workflows.py`（CI の設定）・`test_repo_docs.py`（文書とスキルの本文）・`test_repo_code.py`（コードの全体の走査）: リポジトリの全体の照合。
+  - 部品: `gate_hook.py`（フックを起動する机と表の行の作り）・`hook_tools.py`（読み手と gh の代役）・`case_scripts.py`（ケースの台本の表の行と起動）・`fence.py`（飛ばしと空のファイルを失敗にするチェック）・`coverage_proof.py`（移した検査の被覆の照合）。
 - `tests/fixtures/`: 試験が読む固定の入力。
 - 試験の部品: `coldread_docs_bench.py`（coldread のローカルの文書の試験 `coldread-docs-*-case.py` などが使う作業の置き場。会話の環境を継がせずにゲートを子として起動する・git を打つ・待ちの一覧を読む・読み手の代役）・`run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`marketplace_plugins.py`（marketplace に載る、このリポジトリの中のプラグインをたどる）・`page_js.py`（ページの JS を node で呼び、ページを jsdom で描く）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
 - 試験の外の検査とツール:
@@ -36,11 +42,11 @@
 
 ## 新しいファイルの置き場の決まり
 
-1. 検査の本体が 20 行を超える Python なら、`tests/run.sh` とその部品（`tests/run/`）に heredoc で埋めず `tests/<プラグインか部品>-<何を見るか>-case.py` に置き、`run.sh` の `expect_output` から `"$PY_BIN" "$ROOT/tests/…-case.py" <引数>` で起動する。名前の頭は、`run.sh` のその検査の `scope` のパスの頭に合わせる（例: `scope gates tests/coldread` の検査は `tests/coldread-…`。合わないと、本体だけを直したときに `tests/land-check.py` がその検査を見送る）。
-2. `expect_output` の説明と期待の字は、検査を移すときも変えない（`removed-tests.py` が説明の字で消えた試験を数える）。
+1. 入力と期待の表で書ける検査と、フック 1 回の答えを見る検査は、`tests/py/` の表に行を足す（新しい表は `tests/py/test_<何を見るか>.py`）。手順の長い検査の本体は、`tests/run.sh` とその部品（`tests/run/`）に heredoc で埋めず `tests/<プラグインか部品>-<何を見るか>-case.py` に置き、`tests/py/test_*_cases.py` の表から起動する。`run.sh` の `expect_output` から起動するのは、unittest の一式（見送りの本数を数える）と、`run.sh` 自身・ゲートの台本を見る検査だけ。名前の頭は、`run.sh` のその検査の `scope` のパスの頭に合わせる（例: `scope gates tests/coldread` の検査は `tests/coldread-…`。合わないと、本体だけを直したときに `tests/land-check.py` がその検査を見送る）。
+2. `expect_output` の説明と期待の字は、検査を移すときも変えない。`tests/py/` へ移すときは、説明の字をそのまま表の行か docstring の 1 行に写す（`removed-tests.py` が、説明の字で、消えた試験と移しただけの試験を見分ける）。
 3. 2 つ以上の検査が使う部品は、`tests/<役目>.py`（`_` 区切りの import できる名前）に置く。
 4. 試験ファイルの頭の、部品をパスから読む 3 行（`importlib.util.spec_from_file_location` → `module_from_spec` → `exec_module`）は、各ファイルに書いたままにする（1 本の試験を部品に分けたときは、決まり 6 のとおり `<頭>_fixtures.py` に 1 回だけ書く）。Python の文書の書き方（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）そのままで、共有の関数に寄せると、試験を 1 本だけ起動するときにも試験の部品への依存が増える。
-5. 2 つ以上の workflow が使う手順は `.github/actions/<名前>/action.yml`（複合アクション。`action.yml` の `runs.using` が `composite` の種類）に置き、`uses: ./.github/actions/<名前>` で呼ぶ。`tests/run.sh` の CI の設定のチェック（期待の字が CI_LINT_OK と CLAUDE_LATEST_OK の検査）が workflow の形を見ているので、同じ commit で直す。
+5. 2 つ以上の workflow が使う手順は `.github/actions/<名前>/action.yml`（複合アクション。`action.yml` の `runs.using` が `composite` の種類）に置き、`uses: ./.github/actions/<名前>` で呼ぶ。`tests/py/test_workflows.py` が workflow の形を見ているので、同じ commit で直す。
 6. 試験のファイルは 1 本 1000 行以下、試験の関数は 1 本 50 行以下にする。ファイルが超えるなら、入口を残して役目ごとの部品 `tests/<頭>_<役目>.py` に分ける。unittest の一式は、入口が `load_tests`（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で部品の試験を足す。ケースの名前で起動する `-case.py` は、入口が部品を読み、部品が `case` で表に載せる（`case(名前)` は `<頭>_fixtures.py` に定義するデコレータの関数で、飾った関数をケース名で辞書 `CASES` に登録する。入口は部品を import して登録させ、コマンドラインで渡されたケース名の関数を回す。例は `tests/catchup_case_fixtures.py` の `def case(name)`）。試す本体の読み込み（決まり 4 の 3 行）は `<頭>_fixtures.py` に 1 回だけ書き、部品はそこから名前を引く（部品ごとに読むと別のモジュールになり、試験が `mock.patch.object` や `setattr` で差し替えた、試す本体の関数がほかの部品に届かない）。部品の名前は、試す本体が `sys.path` の頭に足す置き場のモジュールと同じにしない（`whose-turn.py` は `attention/scripts/lib/` を頭に足し、そこに `whose_turn_facts.py` などが在る。同じ名前の部品は、入口の `import` で本体の側のモジュールに取り違えられ、部品の試験が黙って抜ける。whose-turn の部品の頭を `whose_turn_suite` にしたのはこのため）。部品の名前の頭が `scope` のパスの頭に当たらないとき（`tests/whose-turn` と `tests/whose_turn` のように `-` と `_` が違うとき）は、`tests/run.sh` の検査に付ける `scope <プラグイン> <パス…>` の宣言（上の「`scope`」の項）の `<パス…>` に、`_` の頭のパスも足す。50 行の目安はファイルの数と別に、関数 1 本ごとに見る。関数が超えるなら、場合ごとの関数か、入力と期待の表に分ける。ファイルの 1000 行は、軽い検査（`scripts/light-check.sh`）の中のコードの汚れの照合（`scripts/code-dirt.sh`）が守らせ、1000 行を超える試験のファイルが 1 本でも在れば赤になる。試験の関数の 50 行は、機械では見ず、人が守る上限として扱う（照合が関数を見るのは本体だけで、それも行でなく文の数〔ruff の PLR0915〕）。
 7. `tests/run.sh` の検査は、そのプラグインのセクションを持つ部品（`tests/run/NN-<何を見るか>.sh`）に足す。部品が 1000 行を超えるなら、セクションの境目（heredoc・`if`・`for`・関数・行末の `\` で続く行の外）で切って新しい部品にし、番号は前後の部品の間の空いた 2 桁にする（`30` と `40` の間なら `35`）。
    - 部品の頭は、ほかの部品と同じ 3 行（shellcheck の `shell=bash` と、1 本ずつ見ると読めない変数の受け渡しの指摘 SC2154・SC2034 を外す行と、その訳）と、`# ---- … ----` の見出しにする。
@@ -54,7 +60,8 @@
 
 - `tests/run.sh` は heredoc の検査を移す前に 7645 行（移した後は 6070 行で、その後 tests/run/ の部品に分けた）で、そのうち約 1640 行は gates のローカルの文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc（シェルの `<<EOF` 形式で、`run.sh` の中に Python のコードを文字列として埋める書き方）で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
 - 移した 13 本は `.py` になったので、`value-rules.py` の決まり 3（日本語の定数で比べる所）の数に入るようになった。基準（`value-rules-baseline.json`）に足したのは、heredoc の中では数えられず、`.py` になって初めて数えられた分（移す前と同じ比べで、移すときに比べる式を新しく書き足してはいない）。つまり基準の数は増えたが、日本語の定数で比べる所そのものは増えていない。
-- `tests/run.sh` とその部品に残る heredoc（attention・works-dispatch などのセクション）は、そのセクションを直すときに同じ形で移す。
+- `tests/run.sh` とその部品に残る heredoc は、そのセクションを直すときに同じ形で移す。
+- 2026-12-27 に、gates の投稿と宛先のゲート・attention のケースの台本の起動・CI の設定と文書とコードの走査の検査（部品 5 本で 3208 行）を、台本から `tests/py/` へ移した（タスク 92aa54）。1 件ごとに `sh -c` の判定と引用の重なりを書く形は、入力と期待が読めず、足すときに前後の準備の順に縛られていた。写しと比べる試験を答えの種類ごとに 1 件だけにした訳は `test_gate_answers.py` の頭に在る。
 - `tests/run.sh` は heredoc を移した後も 6070 行で、試験のファイルを 1000 行以下にする決まり（決まり 6）に残った最後の 1 本だった。2026-12-08 に、頭の共通の部分と最後の集計を `tests/run.sh` に残し、検査の本体を `tests/run/` の 9 本の部品に分けた（タスク a967e5）。行は 1 行も変えずに並びのまま移し、足したのは部品の頭と見出し、部品を読む所と RUN_PARTS_OK の検査、本文を読むツールの直しだけ。
   - 部品は別のプロセスで起動せず、同じシェルで `source` する。変数・関数・`scope` の宣言・trap・`exit`・`$0` が 1 本だった頃と同じに効き、検査の中身と順を変えずに済む。
   - 読む部品は手で並べた一覧でなく置き場の glob から取る。一覧を持つと、一覧に書き忘れた部品が黙って読まれず、検査が抜けても緑のままになる。glob なら置き場の `.sh` は必ず読まれ、残る穴（`.sh` でない名前・番号の重なりでロケールにより順が変わること）は RUN_PARTS_OK が赤にする。
