@@ -100,9 +100,10 @@ class Findings:
     @classmethod
     def of(cls, raw: object, kinds: Iterable[str]) -> Findings:
         """覚えた判定の JSON(raw() の形)から。kinds の種類が並びで在ることを求め、ほかの種類は無ければ空。形が違えば ReaderShape。"""
-        if not isinstance(raw, dict) or not all(isinstance(raw.get(kind), list) for kind in kinds):
+        got = {**dict.fromkeys(KINDS, []), **dict.fromkeys(kinds), **raw} if isinstance(raw, dict) else {}
+        if not got or not all(isinstance(got[kind], list) for kind in KINDS):
             raise ReaderShape("覚えた判定の形が違う: %r" % str(raw)[:150])
-        return cls(**{kind: tuple(map(Finding.of, raw.get(kind) or ())) for kind in KINDS})
+        return cls(**{kind: tuple(map(Finding.of, got[kind])) for kind in KINDS})
 
     def raw(self) -> dict[str, Any]:
         """JSON に書く形。"""

@@ -22,6 +22,8 @@ class Entry:
     @classmethod
     def of(cls, raw: Mapping[str, typing.Any]) -> Entry:
         source = raw.get("source")
+        if not isinstance(source, (str, dict)):   # 黙ってほかのリポジトリの物と数えると、検査がこの項目を見ずに緑になる
+            raise ValueError(f"marketplace.json の項目 {raw['name']} の source が、相対パスでも object でもない: {source!r}")
         return cls(raw["name"], source if isinstance(source, str) else None, tuple(k for k in ("description", "version") if k in raw))
 
 

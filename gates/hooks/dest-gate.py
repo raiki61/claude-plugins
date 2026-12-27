@@ -142,7 +142,7 @@ def current_repo(cwd: str) -> str | None:
         assert _DEADLINE is not None   # cr を読む main が同じ所で入れる
         screen.deadline = min(screen.deadline, _DEADLINE)
         got = screen.json(["repo", "view", "--json", "nameWithOwner"])
-        name = got.get("nameWithOwner") if isinstance(got, dict) else None
+        name = cr.RepoInfo.of(got).name if isinstance(got, dict) else None
     except Exception as exc:   # 起動できない・gh が失敗した・JSON でない: 宛先不明として止める(呼び元)
         cr.log_line(DENY_LOG, "gh repo view で宛先を引けない: %s" % str(exc)[:150].replace("\n", " "))
         return None

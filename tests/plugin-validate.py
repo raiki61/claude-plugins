@@ -183,7 +183,7 @@ def _check_official() -> None:
 def self_check() -> None:
     """**チェックそのものを標本で測る**（違反が今 0 件でも、チェックが生きていることを毎回踏む）。"""
     _check_official()
-    assert entry_gap(Entry.of({"name": "a", "description": "x"})) and entry_gap(Entry.of({"name": "a", "version": "1.0.0"})), \
+    assert entry_gap(Entry.of({"name": "a", "source": "./a", "description": "x"})) and entry_gap(Entry.of({"name": "a", "source": "./a", "version": "1.0.0"})), \
         "配る形のチェックが、項目の説明・版を拾えていない"
     assert entry_gap(Entry.of({"name": "a", "source": "./a", "strict": False})) is None, "配る形のチェックが、説明の無い項目まで拾っている"
     assert Entry.of({"name": "a", "source": "./a"}).folder == "./a" and Entry.of({"name": "g", "source": {"source": "github", "repo": "o/g"}}).folder is None, \

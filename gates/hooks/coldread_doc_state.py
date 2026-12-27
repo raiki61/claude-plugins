@@ -73,8 +73,12 @@ class Row(Protocol):
     def raw(self) -> dict[str, Any]:
         """帳面に書く JSON の形。"""
 
+    @property
+    def at(self) -> float:
+        """古い行を捨てるときに見る時刻。"""
 
-_R = TypeVar("_R")
+
+_R = TypeVar("_R", bound=Row)
 
 
 def _ledger(path: str, of: Callable[[Mapping[str, Any]], _R]) -> list[_R]:
@@ -92,7 +96,7 @@ def _ledger(path: str, of: Callable[[Mapping[str, Any]], _R]) -> list[_R]:
             _lost("帳面を読めない(%s)" % path, exc)
             return []
         rows = _ledger_rows(path, lines)
-        return list(map(of, _drop_old_rows(path, rows, len(lines) - len(rows))))
+        return _drop_old_rows(path, [of(row) for row in rows], len(lines) - len(rows))
 
 
 def _ledger_rows(path: str, lines: Iterable[str]) -> list[dict[str, Any]]:
@@ -111,13 +115,13 @@ def _ledger_rows(path: str, lines: Iterable[str]) -> list[dict[str, Any]]:
     return rows
 
 
-def _drop_old_rows(path: str, rows: list[dict[str, Any]], bad: int) -> list[dict[str, Any]]:
+def _drop_old_rows(path: str, rows: list[_R], bad: int) -> list[_R]:
     """帳面が LEDGER_MAX を超えていたら、DOC_SNAP_KEEP より古い行を捨てて書き直す。残した行を返す。bad は読めなかった行の数。"""
     try:
         if os.path.getsize(path) > LEDGER_MAX:
             cut = time.time() - DOC_SNAP_KEEP
-            rows = [r for r in rows if (r.get("t1") or r.get("t") or 0) >= cut]
-            replace_text(path, json_lines(rows))
+            rows = [r for r in rows if r.at >= cut]
+            replace_text(path, json_lines(row.raw() for row in rows))
             if bad:   # 書き直しは読めた行だけを残す。読めなかった行も消えたことを、消えた後に分かるように残す
                 _lost("帳面の古い行を捨てるときに、読めない行も捨てた(%s)" % path, "%d 行" % bad)
     except OSError as exc:

@@ -51,7 +51,7 @@ Neg = Optional[Union[bool, str]]
 def layout(cr: types.ModuleType, tokens: list[str], kinds: dict[int, str] | None = None, negs: dict[int, bool | str] | None = None,
            braces: dict[int, int] | None = None) -> list[Head]:
     """単純コマンドごと(split_commands と同じ順)の (囲むブロックの道, 括弧の深さ, 直前の区切り((演算子, 深さ) の列), 語の頭)。
-    split_commands と数が合わなければ None。kinds を渡せば、ブロックの番号 → 頭の語(if・while・for など)を書き込む。
+    閉じの足りない・余るコマンドでは split_commands と数が合わないことがある(呼ぶ側が比べる)。kinds を渡せば、ブロックの番号 → 頭の語(if・while・for など)を書き込む。
     negs を渡せば、`!` で終わりの値を裏返したコマンドの番号 → True を書き込む(`if ! cd x`)。`!` の後に `{`・`(`・if・while・
     until・`!` が続くときは、裏返すのが中の 1 つのコマンドか分からないので、続く頭のコマンドに "?" を書き込む。braces を渡せば、
     `{ }` のまとまりの最初のコマンドの番号 → 閉じの `}` の番号を書き込む。

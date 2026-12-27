@@ -83,6 +83,7 @@ def test_a_vanishing_file_does_not_stop_the_cleanup(gate, monkeypatch, tmp_path)
         os.utime(kept, (n, n))
     passing = tmp_path / "0.json.1.1.tmp"
     passing.write_text("{}", encoding="utf-8")
+    os.utime(passing, (0, 0))   # Windows の DirEntry.stat は一覧の時の値を返し、消えていても落ちない。消す側に入れて、消す所で当てる
     real = os.scandir
 
     def scandir(folder):
@@ -93,6 +94,33 @@ def test_a_vanishing_file_does_not_stop_the_cleanup(gate, monkeypatch, tmp_path)
         patch.setattr(os, "scandir", scandir)
         gate.drop_oldest(str(tmp_path), 2)
     assert sorted(os.listdir(tmp_path)) == ["3.json", "4.json"]
+
+
+# ---- ファイルに残した JSON の読み ----
+WRONG = [None, 1, "x", [1], {"a": 1}]
+
+
+@pytest.mark.parametrize("wrong", WRONG, ids=repr)
+def test_a_broken_field_of_a_kept_row_reads_as_empty(gate, wrong):
+    """帳面の行と控えは、どのフィールドの形が違っても例外にせず、そのフィールドを空と読む。残したままの控えはそのまま戻る"""
+    kept = [gate.Snap("/r", {"/r/a.md": (1, 2)}, "abc", gate.Move("abc", "HEAD@{0}", "commit: x"), "s1", 3.5, ("a.md",), True),
+            gate.Window("/r", "s1", 1.5, 2.5, ("a.md",), True), gate.Claim("/r/a.md", "s1", 1.5)]
+    for row in kept:
+        raw = json.loads(json.dumps(row.raw()))
+        assert type(row).of(raw) == row
+        for key in raw:
+            type(row).of({**raw, key: wrong})
+
+
+@pytest.mark.parametrize("wrong", WRONG, ids=repr)
+def test_a_broken_kept_judgement_is_told_apart(gate, wrong):
+    """覚えた判定は、どの種類の形が違っても ReaderShape（呼ぶ側が捨てて出し直す）で、残したままの判定はそのまま戻る"""
+    kept = gate.Findings(stuck=(gate.Finding("分からない", "word", quotes=("引いた文",)),), guess=(gate.Finding("推した"),))
+    raw = json.loads(json.dumps(kept.raw()))
+    assert gate.Findings.of(raw, gate.COLD_KINDS) == kept
+    for kind in raw:
+        with pytest.raises(gate.ReaderShape):
+            gate.Findings.of({**raw, kind: wrong}, gate.COLD_KINDS)
 
 
 # ---- Windows のパスの直し ----

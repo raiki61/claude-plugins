@@ -18,7 +18,7 @@ from vendor import claude_auth
 from vendor.multi_account_lib import ranking, settings as ma_settings, usage as ma_usage
 
 import coldread_common
-from coldread_lib import git_bytes, json_lines, locked, read_toml, rotate, write_private
+from coldread_lib import CAN_READ_TOML, git_bytes, json_lines, locked, read_toml, rotate, write_private
 from coldread_common import _lost, READER_LOG, READER_NOTICES, READER_TIMEOUT, STATE_DIR
 from coldread_findings import ReaderAuth, ReaderShape
 from coldread_log import _expiry, GATE_VERSION, LOG_MAX
@@ -96,7 +96,7 @@ def reader_source(hook: HookInput = HookInput(), cwd: str | None = None, branch:
 
 def _company_name(root: str, cwd: str) -> str | None:
     """会社の形に書いた会社の名前。書いていない・読む物が無ければ None。"""
-    text = _company_toml(root, cwd)
+    text = _company_toml(root, cwd) if CAN_READ_TOML else None   # 読めない Python では、git に中身を問わない
     name = (read_toml(text.decode("utf-8")) or {}).get("name") if text is not None else None
     return name if isinstance(name, str) else None
 

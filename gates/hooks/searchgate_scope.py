@@ -79,9 +79,9 @@ class ScopeFlow(CdReach, _BodyFiles):
         self._dests: dict[tuple[int, str | None], str | None] = {}
         self._insides: dict[int, list[int]] = {}
         self._tops: dict[int, list[str | None]] = {}
+        # (繰り返し, 1 回目の頭の場所) → 回の頭の場所・(繰り返し, 場所, k) → 抜けた後の場所
         self._passes: dict[tuple[int, str | None], list[str | None]] = {}
         self._afters: dict[tuple[int, str | None, int], list[str | None]] = {}
-        # (繰り返し, 1 回目の頭の場所) → 回の頭の場所・(繰り返し, 場所, k) → 抜けた後の場所
         self._ends = {}   # 条件の中の cd の番号 → then・do の後ろのコマンドの番号(_then_end)
         self._units = {}   # cd の番号 → まとめて走る組の後ろのコマンドの番号(_unit_end)
         self._facts = {}   # cd の番号 → k に依らない届き方の控え(_fact)
@@ -89,7 +89,7 @@ class ScopeFlow(CdReach, _BodyFiles):
         self._cds = {m for m, c in enumerate(cmds) if any(t in self._cr.CD_WORDS for t in c.args)}
         self._via = False   # _surely の中で、cd が落ちた側が後ろの cd を飛ばして k に来ると見たか(_skips_pass)
         lay = layout(self._cr, list(tokens), self.kinds, self.negs, self.braces)
-        self.lay = lay if lay is not None and len(lay) == len(cmds) else None  # type: ignore[assignment]  # 数が合わないときの None は、読む側が真偽で見分ける
+        self.lay = lay if len(lay) == len(cmds) else []   # 数が合わないときは空にし、読む側が真偽で見分ける
 
     def cwds_here(self, k: int | None = None) -> list[str | None]:
         """k 番目(既定は今のコマンド)が走りうる cwd の列(None は決まらない)。前の cd を順にたどる: 必ず走る cd は行き先、

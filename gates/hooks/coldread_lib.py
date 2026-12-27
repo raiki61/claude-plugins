@@ -22,7 +22,7 @@ else:
 if sys.version_info >= (3, 11):
     import tomllib
 
-__all__ = ["drop_oldest", "git_bytes", "git_text", "json_lines", "locked", "read_dict", "read_toml", "remove_file", "replace_text",
+__all__ = ["CAN_READ_TOML", "drop_oldest", "git_bytes", "git_text", "json_lines", "locked", "read_dict", "read_toml", "remove_file", "replace_text",
            "rotate", "safe_name", "tail_lines", "write_private"]
 
 Warn = Callable[[str, object], None]   # 続けられる失敗の知らせ方(何が, 訳)
@@ -94,6 +94,9 @@ def read_dict(path: str, warn: Warn | None = None, what: str = "") -> dict[str, 
         if warn:
             warn(what, exc)
         return None
+
+
+CAN_READ_TOML = sys.version_info >= (3, 11)   # TOML を読む標準ライブラリ(tomllib)が在るか
 
 
 def read_toml(text: str) -> dict[str, Any] | None:

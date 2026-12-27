@@ -54,6 +54,11 @@ def _need(raw: Mapping[str, typing.Any], key: str, kind: type[_T]) -> _T:
     return got
 
 
+def _text(raw: Mapping[str, typing.Any], key: str) -> str:
+    """JSON の object の、null になりうる字のフィールド（null は ""）。無いか字でなければ RuntimeError。"""
+    return "" if key in raw and raw[key] is None else _need(raw, key, str)
+
+
 def _objects(value: object) -> list[dict[str, typing.Any]]:
     """JSON の object の並び（null は空）。ほかの形なら RuntimeError。"""
     rows = [] if value is None else value
@@ -100,8 +105,8 @@ class Run:
     @classmethod
     def of(cls, raw: Mapping[str, typing.Any]) -> Run:
         at = _need(raw, "createdAt", str)
-        return cls(_need(raw, "databaseId", int), _need(raw, "status", str), raw.get("conclusion") or "", _need(raw, "event", str),
-                   _need(raw, "headSha", str), when(at), at, when(raw.get("updatedAt") or at), _need(raw, "url", str))
+        return cls(_need(raw, "databaseId", int), _need(raw, "status", str), _text(raw, "conclusion"), _need(raw, "event", str),
+                   _need(raw, "headSha", str), when(at), at, when(_text(raw, "updatedAt") or at), _need(raw, "url", str))
 
     @property
     def red(self) -> bool:
@@ -141,8 +146,8 @@ class Job:
 
     @classmethod
     def of(cls, raw: Mapping[str, typing.Any]) -> Job:
-        steps = tuple(Step(_need(s, "name", str), s.get("conclusion") or "") for s in _objects(raw.get("steps")))
-        return cls(_need(raw, "databaseId", int), _need(raw, "name", str), raw.get("conclusion") or "", steps)
+        steps = tuple(Step(_need(s, "name", str), _text(s, "conclusion")) for s in _objects(raw.get("steps")))
+        return cls(_need(raw, "databaseId", int), _need(raw, "name", str), _text(raw, "conclusion"), steps)
 
 
 def run(argv: list[str]) -> tuple[int, str, str]:

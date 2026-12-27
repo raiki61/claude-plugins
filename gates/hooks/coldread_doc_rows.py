@@ -1,6 +1,6 @@
 """coldread-gate.py の部品: ローカルの文書の初見読みが、ファイルに置いてまた読む JSON の形。帳面の行(書いた印・Bash の窓・/clear で終わった会話・
 知らせた残り物)と、Bash が走る前の控え・書く前の版の控え。鍵の字を知るのはここだけで、書く側は raw()、読む側は of() を通す。
-欠けたフィールドは空か 0 と読む(前の版が書いた行を落とさない)。"""
+欠けたフィールドと形の違うフィールドは空か 0 と読む(前の版が書いた行を落とさず、壊れた控え 1 つで読む口を止めない)。"""
 from __future__ import annotations
 
 import dataclasses
@@ -17,6 +17,11 @@ def _num(raw: Mapping[str, Any], key: str) -> float:
 def _str(raw: Mapping[str, Any], key: str) -> str:
     got = raw.get(key)
     return got if isinstance(got, str) else ""
+
+
+def _words(raw: Mapping[str, Any], key: str) -> tuple[str, ...]:
+    got = raw.get(key)
+    return tuple(word for word in got if isinstance(word, str)) if isinstance(got, list) else ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -46,10 +51,15 @@ class Window:
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> Window:
-        return cls(_str(raw, "root"), _str(raw, "r"), _num(raw, "t0"), _num(raw, "t1") or None, tuple(raw.get("w") or ()), bool(raw.get("c")))
+        return cls(_str(raw, "root"), _str(raw, "r"), _num(raw, "t0"), _num(raw, "t1") or None, _words(raw, "w"), bool(raw.get("c")))
 
     def raw(self) -> dict[str, Any]:
         return {"root": self.root, "r": self.role, "t0": self.start, "t1": self.end, "w": self.words, "c": self.commits}
+
+    @property
+    def at(self) -> float:
+        """帳面の古い行を捨てるときに見る時刻(終わり)。"""
+        return self.end or 0
 
 
 class Move(typing.NamedTuple):
@@ -73,9 +83,10 @@ class Snap:
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> Snap:
-        last = raw.get("reflog")
-        return cls(_str(raw, "root"), {path: (st[0], st[1]) for path, st in (raw.get("docs") or {}).items()}, _str(raw, "head"),
-                   Move(*last) if last else None, _str(raw, "r"), _num(raw, "t0"), tuple(raw.get("w") or ()), bool(raw.get("c")))
+        docs, last = raw.get("docs"), _words(raw, "reflog")
+        stats = {path: st for path, st in docs.items() if isinstance(st, list) and list(map(type, st)) == [int, int]} if isinstance(docs, dict) else {}
+        return cls(_str(raw, "root"), {path: (st[0], st[1]) for path, st in stats.items()}, _str(raw, "head"),
+                   Move(*last) if len(last) == len(Move._fields) else None, _str(raw, "r"), _num(raw, "t0"), _words(raw, "w"), bool(raw.get("c")))
 
     def raw(self) -> dict[str, Any]:
         return {"root": self.root or None, "docs": self.docs, "head": self.head or None, "reflog": self.reflog,
