@@ -24,8 +24,8 @@ import sys
 from cli_base import InputError, read_json, save_traceback
 
 __all__ = [
-    "BLOCKERS_SHOWN", "fail", "is_int", "is_str_list", "load", "require_bool", "require_dict", "require_int", "require_key", "require_labels",
-    "require_list", "require_str", "require_str_list", "run", "table_rows",
+    "BLOCKERS_SHOWN", "fail", "is_int", "is_str_list", "load", "require_bool", "require_choice", "require_dict", "require_int", "require_key",
+    "require_labels", "require_list", "require_objects", "require_str", "require_str_list", "run", "table_rows",
 ]
 
 def fail(msg):
@@ -128,3 +128,16 @@ def require_bool(rec, key, where, why=""):
     if not isinstance(v, bool):
         fail(f"{where}: '{key}' が bool でない: {v!r}{why}")
     return v
+
+def require_choice(rec, key, allowed, where, shown=""):
+    """フィールドの値が `allowed` に在ること。`shown` は診断に添える、許す値の一覧"""
+    v = require_key(rec, key, where)
+    if v not in allowed:
+        fail(f"{where} の {key} が不正: {v!r}" + (f"（{shown}）" if shown else ""))
+    return v
+
+def require_objects(items, where):
+    """配列の各項が object であることを確かめながら、(診断に出す場所, 項) を順に返す"""
+    for i, item in enumerate(items):
+        at = f"{where}[{i}]"
+        yield at, require_dict(item, at)

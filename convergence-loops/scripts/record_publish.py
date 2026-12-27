@@ -9,11 +9,13 @@ import collections
 import sys
 
 from cli_base import print_list
-from record_common import BLOCKERS_SHOWN, fail, load, require_dict, require_int, require_key, require_list, require_str
+from record_common import (
+    BLOCKERS_SHOWN, fail, load, require_choice, require_dict, require_int, require_key, require_list, require_objects, require_str,
+)
 
 __all__ = [
-    "DECIDERS", "THICKNESS", "Gate", "check_convergence", "check_gates", "check_lists", "check_sampling", "check_thickness", "choices",
-    "gate_blockers", "not_applicable", "publish_main", "require_record",
+    "DECIDERS", "THICKNESS", "Gate", "check_convergence", "check_gates", "check_lists", "check_outcome", "check_sampling",
+    "check_thickness", "choices", "gate_blockers", "not_applicable", "publish_main", "require_record",
 ]
 
 def require_record(rec, path, keys):
@@ -69,83 +71,95 @@ def check_gates(rec, path, table, outcome):
     """ゲートの表 `table`（名前 → Gate）の全部: 省略（not_applicable）は必須でない段だけ、飛ばし（not_run と理由）は止まった記録の必須のゲートだけ、
     走ったゲートは形を見る。**not_run は not_applicable と別の値**——収束を名乗る記録で受けると、走らなかったゲートが緑と区別できなくなる"""
     gates = require_dict(rec["gates"], f"{path}: 'gates'")
+    thickness = rec["thickness"]
     for g, row in table.items():
         if g not in gates:
             fail(f"{path}: gates に '{g}' が無い")
         v = gates[g]
-        required = _gate_required(row, rec["thickness"])
+        required = _gate_required(row, thickness)
         if not_applicable(v):
             if required:
-                fail(f"{path}: {rec['thickness']} 段でゲート '{g}' を省略している——{row.why}"
+                fail(f"{path}: {thickness} 段でゲート '{g}' を省略している——{row.why}"
                      "（止まった run で走らなかったなら status=not_run と reason）")
-            continue
-        if isinstance(v, dict) and v.get("status") == "not_run":
-            require_str(v, "reason", f"{path}: gates.{g}（not_run）")
-            if outcome != "stopped":
-                fail(f"{path}: outcome={outcome} の記録でゲート '{g}' を飛ばしている（not_run は outcome=stopped の記録でだけ受ける）")
-            if not required:
-                fail(f"{path}: {rec['thickness']} 段で走らせないゲート '{g}' を飛ばしたと名乗っている（not_applicable と reason で書け）")
-            continue
-        _check_gate(g, v, path, row)
+        elif _is_not_run(v):
+            _check_not_run(g, v, path, thickness, required, outcome)
+        else:
+            _check_ran(g, v, path, row)
+
+def _is_not_run(v):
+    """一度も走らずに止まったゲートの返答か"""
+    return isinstance(v, dict) and v.get("status") == "not_run"
+
+def _check_not_run(g, v, path, thickness, required, outcome):
+    """飛ばしたゲート 1 つ: 理由が在り、止まった記録の、その段で必須のゲートである"""
+    require_str(v, "reason", f"{path}: gates.{g}（not_run）")
+    if outcome != "stopped":
+        fail(f"{path}: outcome={outcome} の記録でゲート '{g}' を飛ばしている（not_run は outcome=stopped の記録でだけ受ける）")
+    if not required:
+        fail(f"{path}: {thickness} 段で走らせないゲート '{g}' を飛ばしたと名乗っている（not_applicable と reason で書け）")
 
 def _gates_ran(rec, table):
-    """走ったゲートの (名前, 行, 返答) の並び（省略と飛ばしを除く。blockers が読む）"""
+    """走ったゲートの (名前, 行, 返答) の並び（省略と飛ばしを除く。gate_blockers が読む）"""
     return [(g, row, rec["gates"][g]) for g, row in table.items()
-            if not not_applicable(rec["gates"][g]) and rec["gates"][g].get("status") != "not_run"]
+            if not not_applicable(rec["gates"][g]) and not _is_not_run(rec["gates"][g])]
 
 def gate_blockers(rec, table, claim):
     """走ったのに pass していないゲートの阻害要因。`claim` は名乗っているもの（収束・飽和）"""
     return [f"{g} が pass していないのに{claim}を名乗っている（{_gate_verdict(row, v)}）"
             for g, row, v in _gates_ran(rec, table) if _gate_verdict(row, v) != "pass"]
 
-def _check_gate(g, v, path, row):
+def _check_ran(g, v, path, row):
     """走ったゲート 1 つの形。周の並び（row.rounds）なら周ごとの判定と指摘の数、他は判定と理由。row.ints の整数も要る"""
-    require_dict(v, f"{path}: gates.{g}")
+    where = f"{path}: gates.{g}"
+    require_dict(v, where)
     if row.rounds:
-        rounds = require_key(v, "rounds", f"{path}: gates.{g}")
-        if not isinstance(rounds, list) or not rounds:
-            fail(f"{path}: {g} の rounds が空か配列でない: {rounds!r}")
-        for i, r in enumerate(rounds):
-            require_dict(r, f"{path}: {g} rounds[{i}]")
-            if require_key(r, "verdict", f"{path}: {g} rounds[{i}]") not in _GATE_VERDICTS:
-                fail(f"{path}: {g} rounds[{i}] の verdict が不正: {r['verdict']!r}")
-            require_int(r, "findings", f"{path}: {g} rounds[{i}]")
+        _check_rounds(require_key(v, "rounds", where), f"{path}: {g}")
     else:
-        if require_key(v, "verdict", f"{path}: gates.{g}") not in _GATE_VERDICTS:
+        if require_key(v, "verdict", where) not in _GATE_VERDICTS:
             fail(f"{path}: {g} の verdict が不正: {v['verdict']!r}")
-        require_str(v, "reason", f"{path}: gates.{g}")
+        require_str(v, "reason", where)
     for k in row.ints:
-        require_int(v, k, f"{path}: gates.{g}")
+        require_int(v, k, where)
+
+def _check_rounds(rounds, gate):
+    """周の並び: 空でない配列で、周ごとに判定と指摘の数を持つ"""
+    if not isinstance(rounds, list) or not rounds:
+        fail(f"{gate} の rounds が空か配列でない: {rounds!r}")
+    for at, r in require_objects(rounds, f"{gate} rounds"):
+        require_choice(r, "verdict", _GATE_VERDICTS, at)
+        require_int(r, "findings", at)
 
 def check_sampling(smp, path, field, known, noun):
     """抜き取りは status=done か「該当なし+理由」。`field` は抜いた物の一覧の鍵、`known` はその母集団、`noun` は診断の呼び名"""
     if not_applicable(smp):
         return
-    if isinstance(smp, dict) and smp.get("status") == "done":
-        sampled = require_key(smp, field, f"{path}: sampling")
-        if not isinstance(sampled, list) or not sampled:
-            fail(f"{path}: sampling.{field} が空か配列でない: {sampled!r}")
-        unknown = [s for s in sampled if s not in known]
-        if unknown:
-            fail(f"{path}: sampling.{field} に無い{noun}: {unknown}")
-        require_int(smp, "overturned", f"{path}: sampling")
-    else:
+    if not isinstance(smp, dict) or smp.get("status") != "done":
         fail(f"{path}: 'sampling' は status=done か「該当なし+理由」のどちらかの形")
+    sampled = require_key(smp, field, f"{path}: sampling")
+    if not isinstance(sampled, list) or not sampled:
+        fail(f"{path}: sampling.{field} が空か配列でない: {sampled!r}")
+    unknown = [s for s in sampled if s not in known]
+    if unknown:
+        fail(f"{path}: sampling.{field} に無い{noun}: {unknown}")
+    require_int(smp, "overturned", f"{path}: sampling")
 
 def check_lists(rec, path, specs):
     """`(フィールド名, 各項に要る文字列のフィールド)` の組ごとに、配列で、各項が object で文字列が埋まっていること"""
     for name, fields in specs:
-        for i, item in enumerate(require_list(rec[name], f"{path}: '{name}'")):
-            require_dict(item, f"{path}: {name}[{i}]")
+        for at, item in require_objects(require_list(rec[name], f"{path}: '{name}'"), f"{path}: {name}"):
             for k in fields:
-                require_str(item, k, f"{path}: {name}[{i}]")
+                require_str(item, k, at)
+
+def check_outcome(conv, path, outcomes):
+    """結末が `outcomes` に在ること"""
+    if require_key(conv, "outcome", f"{path}: convergence") not in outcomes:
+        fail(f"{path}: convergence.outcome が不正: {conv['outcome']!r}（{'/'.join(outcomes)}）")
 
 def check_convergence(conv, path, outcomes):
     """周の数・連続ゼロの数・結末と、止まったときの理由"""
     require_int(conv, "rounds_total", f"{path}: convergence", 1)
     require_int(conv, "consecutive_zero", f"{path}: convergence")
-    if require_key(conv, "outcome", f"{path}: convergence") not in outcomes:
-        fail(f"{path}: convergence.outcome が不正: {conv['outcome']!r}（{'/'.join(outcomes)}）")
+    check_outcome(conv, path, outcomes)
     if conv["outcome"] == "stopped":
         require_str(conv, "stopped_reason", f"{path}: convergence（outcome=stopped）")
 

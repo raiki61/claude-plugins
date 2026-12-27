@@ -65,6 +65,8 @@ GATES = common.table_rows("ゲート", publish.Gate, {
     "rederiver_comparison": ("heavy", False, (), "重厚段は独立再導出の突合までを含む段"),
 })
 FEASIBILITY = ("high", "medium", "low")
+# 消化の三分類
+TRIAGE_CLASSES = ("discretion", "verification_decides", "human_only")
 # **値は ASCII のキーで持ち、比べる。** 日本語の語は人に見せる表示で、キーから引く（docs/standards/machine-readable-values.md の
 # 決まり 3）。以前は値そのものが日本語の語（推奨・軽量など）で、文言を直すと記録と検証器の比較が黙って割れた
 LABELS = {
@@ -106,12 +108,11 @@ def _check_scouts(rec, path):
     if not common.require_list(rec["scouts"], f"{path}: 'scouts'"):
         common.fail(f"{path}: 'scouts' が空——走査なしの報告は診断ではない")
     common.require_str_list(rec["unseen"], f"{path}: 'unseen'")
-    for i, s in enumerate(rec["scouts"]):
-        common.require_dict(s, f"{path}: scouts[{i}]")
-        common.require_str(s, "area", f"{path}: scouts[{i}]")
-        common.require_str(s, "lens", f"{path}: scouts[{i}]")
-        returned = common.require_bool(s, "candidates_returned", f"{path}: scouts[{i}]")
-        diag = common.require_bool(s, "diagnosis_returned", f"{path}: scouts[{i}]")
+    for at, s in common.require_objects(rec["scouts"], f"{path}: scouts"):
+        common.require_str(s, "area", at)
+        common.require_str(s, "lens", at)
+        returned = common.require_bool(s, "candidates_returned", at)
+        diag = common.require_bool(s, "diagnosis_returned", at)
         if not (returned and diag) and s["area"] not in rec["unseen"]:
             common.fail(
                 f"{path}: scout（{s['area']}×{s['lens']}）の返答が欠けているのに"
@@ -121,81 +122,66 @@ def _check_scouts(rec, path):
 
 def _check_nodes(rec, path):
     """ノード: キーの重複・高さ・判定ごとに要るフィールド・確度・重さ・採用候補の検証計画と固定化案・親の実在（validate の一部）。
-    キーの集合・増し掛けの対象の数・採用候補の数を返す（一撃・消化の三分類・抜き取り・process の検査が読む）"""
-    common.require_list(rec["nodes"], f"{path}: 'nodes'")
-    keys = set()
-    for i, n in enumerate(rec["nodes"]):
-        _check_node(n, path, i, keys)
-    for n in rec["nodes"]:
+    キー → ノードを返す（一撃と抜き取りの検査が読む）"""
+    nodes = {}
+    for at, n in common.require_objects(common.require_list(rec["nodes"], f"{path}: 'nodes'"), f"{path}: nodes"):
+        key = common.require_str(n, "key", at)
+        if key in nodes:
+            common.fail(f"{path}: ノードのキー '{key}' が重複（安定キーは突合に使うため一意）")
+        nodes[key] = n
+        _check_node(n, f"{path}: ノード '{key}'")
+    for key, n in nodes.items():
         parent = n.get("parent")
-        if parent is not None and parent not in keys:
-            common.fail(f"{path}: ノード '{n['key']}' の parent '{parent}' が nodes に無い")
-    escalation_targets = sum(n.get("weight") in ESCALATION_WEIGHTS for n in rec["nodes"])
-    adoptable = sum(n["verdict"] in ADOPTABLE for n in rec["nodes"])
-    return keys, escalation_targets, adoptable
+        if parent is not None and parent not in nodes:
+            common.fail(f"{path}: ノード '{key}' の parent '{parent}' が nodes に無い")
+    return nodes
 
 
-def _check_node(n, path, i, keys):
-    """ノード 1 件: キーが前のノードと重ならない・高さ・判定ごとに要るフィールド・確度・根拠・重さ・採用候補の
-    検証計画と固定化案。キーを `keys` に足す（_check_nodes の一部）"""
-    common.require_dict(n, f"{path}: nodes[{i}]")
-    key = common.require_str(n, "key", f"{path}: nodes[{i}]")
-    if key in keys:
-        common.fail(f"{path}: ノードのキー '{key}' が重複（安定キーは突合に使うため一意）")
-    keys.add(key)
-    where = f"{path}: ノード '{key}'"
-    common.require_int(n, "height", where, 1)
-    if n["height"] > 4:
+def _check_node(n, where):
+    """ノード 1 件: 高さ・判定ごとに要るフィールド・確度・根拠・重さ・採用候補の検証計画と固定化案（_check_nodes の一部）"""
+    if common.require_int(n, "height", where, 1) > 4:
         common.fail(f"{where} の height が 4 を超えている（高さは固定 4 段）")
-    verdict = common.require_key(n, "verdict", where)
-    if verdict not in NODE_VERDICTS:
-        common.fail(f"{where} の verdict が不正: {verdict!r}")
+    verdict = common.require_choice(n, "verdict", NODE_VERDICTS, where)
     for field in VERDICT_FIELDS[verdict]:
         common.require_str(n, field, f"{where}（verdict={verdict}）")
-    if common.require_key(n, "confidence", where) not in CONFIDENCES:
-        common.fail(f"{where} の confidence が不正: {n['confidence']!r}（{publish.choices(CONFIDENCES, LABELS)}）")
+    common.require_choice(n, "confidence", CONFIDENCES, where, publish.choices(CONFIDENCES, LABELS))
     common.require_str(n, "evidence", where)
     # 重さは scout が付けるフィールド。prospector 生成の親は null でよい（増し掛けの対象外）。
-    w = n.get("weight")
-    if w is not None and w not in WEIGHTS:
-        common.fail(f"{where} の weight が不正: {w!r}")
+    if n.get("weight") is not None:
+        common.require_choice(n, "weight", WEIGHTS, where)
     if verdict in ADOPTABLE:
         # 採用一覧に載るノードは検証計画と固定化案を欠かせない（「検証済み」は名乗れない）。
         common.require_str(n, "verification_plan", where)
         common.require_str(n, "fixation", where)
 
 
-def _check_oneshot(rec, path, keys):
+def _check_oneshot(one, path, nodes):
     """一撃: 選定の記録か「該当なし+理由」で、選んだノードが推奨・条件付きで、票が 3 つ（validate の一部）"""
-    one = rec["oneshot"]
     if publish.not_applicable(one):
-        pass
-    elif isinstance(one, dict):
-        okey = common.require_str(one, "key", f"{path}: oneshot")
-        if okey not in keys:
-            common.fail(f"{path}: oneshot のノード '{okey}' が nodes に無い")
-        target = next(n for n in rec["nodes"] if n["key"] == okey)
-        if target["verdict"] not in ADOPTABLE:
-            common.fail(f"{path}: 一撃に選べるのは推奨・条件付きのノードだけ（'{okey}' は {target['verdict']}）")
-        common.require_int(one, "descendants", f"{path}: oneshot")
-        common.require_int(one, "descendants_with_unverifiable", f"{path}: oneshot")
-        if common.require_key(one, "feasibility", f"{path}: oneshot") not in FEASIBILITY:
-            common.fail(f"{path}: oneshot の feasibility が不正: {one['feasibility']!r}（{publish.choices(FEASIBILITY, LABELS)}）")
-        votes = common.require_key(one, "votes", f"{path}: oneshot")
-        if not common.is_str_list(votes) or len(votes) != 3:
-            common.fail(f"{path}: oneshot の votes は 3 票の文字列——prospector が自分の統合を自分で確定するな")
-    else:
+        return
+    if not isinstance(one, dict):
         common.fail(f"{path}: 'oneshot' は選定の記録か「該当なし+理由」のどちらかの形")
+    where = f"{path}: oneshot"
+    key = common.require_str(one, "key", where)
+    if key not in nodes:
+        common.fail(f"{where} のノード '{key}' が nodes に無い")
+    if nodes[key]["verdict"] not in ADOPTABLE:
+        common.fail(f"{path}: 一撃に選べるのは推奨・条件付きのノードだけ（'{key}' は {nodes[key]['verdict']}）")
+    common.require_int(one, "descendants", where)
+    common.require_int(one, "descendants_with_unverifiable", where)
+    common.require_choice(one, "feasibility", FEASIBILITY, where, publish.choices(FEASIBILITY, LABELS))
+    votes = common.require_key(one, "votes", where)
+    if not common.is_str_list(votes) or len(votes) != 3:
+        common.fail(f"{where} の votes は 3 票の文字列——prospector が自分の統合を自分で確定するな")
 
 
-def _check_triage(rec, path, adoptable):
+def _check_triage(rec, path):
     """消化の三分類: 各分類が文字列の配列で、採用候補があるなら全部は空でない（validate の一部）"""
     tri = common.require_dict(rec["triage"], f"{path}: 'triage'")
-    for k in ("discretion", "verification_decides", "human_only"):
+    for k in TRIAGE_CLASSES:
         common.require_str_list(common.require_key(tri, k, f"{path}: triage"), f"{path}: triage.{k}")
-    if adoptable > 0 and not any(
-        tri[k] for k in ("discretion", "verification_decides", "human_only")
-    ):
+    adoptable = sum(n["verdict"] in ADOPTABLE for n in rec["nodes"])
+    if adoptable and not any(tri[k] for k in TRIAGE_CLASSES):
         common.fail(f"{path}: 採用候補が {adoptable} 件あるのに消化の三分類が全部空")
 
 
@@ -209,13 +195,13 @@ def _check_mod_check(rec, path):
         common.require_str(mc, "note", f"{path}: mod_check（status={mc['status']}）")
 
 
-def _check_process(rec, path, escalation_targets):
+def _check_process(rec, path):
     """process: 引き直しの数と、増し掛けの対象ゼロの理由（validate の一部）"""
     proc = common.require_dict(rec["process"], f"{path}: 'process'")
     common.require_int(proc, "rerolls", f"{path}: process")
     # 増し掛け（独立 3 票）の対象ゼロは「その旨と重さの根拠」の明示が要る——
     # 選定ゼロで素通りする降格の禁止（P2b）。
-    if escalation_targets == 0:
+    if not any(n.get("weight") in ESCALATION_WEIGHTS for n in rec["nodes"]):
         common.require_str(proc, "escalation_zero_reason", f"{path}: process（増し掛けの対象がゼロ）")
     elif proc.get("escalation_zero_reason"):
         common.fail(f"{path}: 増し掛けの対象があるのに escalation_zero_reason がある（申告の腐り）")
@@ -236,19 +222,19 @@ def validate(rec, path):
     common.require_str(rec, "area", path)
     publish.check_thickness(rec, path, LABELS)
     _check_scouts(rec, path)
-    keys, escalation_targets, adoptable = _check_nodes(rec, path)
-    _check_oneshot(rec, path, keys)
-    _check_triage(rec, path, adoptable)
+    nodes = _check_nodes(rec, path)
+    _check_oneshot(rec["oneshot"], path, nodes)
+    _check_triage(rec, path)
     publish.check_lists(rec, path, (
         ("ledger_candidates", ("claim", "reason", "revisit", "evidence")),
         ("out_of_scope", ("finding",)),
     ))
-    publish.check_sampling(rec["sampling"], path, "sampled_keys", keys, "ノード")
+    publish.check_sampling(rec["sampling"], path, "sampled_keys", nodes, "ノード")
     conv = common.require_dict(rec["convergence"], f"{path}: 'convergence'")
     publish.check_convergence(conv, path, OUTCOMES)
     publish.check_gates(rec, path, GATES, conv["outcome"])   # 止まった記録でだけ飛ばし（not_run）を受けるので、結末を先に見る
     _check_mod_check(rec, path)
-    _check_process(rec, path, escalation_targets)
+    _check_process(rec, path)
     _check_rescan(rec, path)
 
 
@@ -258,10 +244,8 @@ def blockers(rec):
     if rec["convergence"]["outcome"] == "stopped":
         return []
 
-    out = []
-    for n in rec["nodes"]:
-        if n["verdict"] == "unverified":
-            out.append(f"ノード '{n['key']}' が未検証のまま——飽和は全ノードに判定が付いてから")
+    out = [f"ノード '{n['key']}' が未検証のまま——飽和は全ノードに判定が付いてから"
+           for n in rec["nodes"] if n["verdict"] == "unverified"]
 
     smp = rec["sampling"]
     if publish.not_applicable(smp):
