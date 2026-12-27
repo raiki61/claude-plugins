@@ -89,7 +89,7 @@ class Build(unittest.TestCase):
 
     def build(self, panes=(), sessions=None):
         return tree.build(["/s/r"], self.PLACES, tree.Seen(list(panes), sessions), lambda p: Attrs.of(self.ATTRS.get(p, {})),
-                          lambda root: {"source": None, "name": None, "skills": [], "problems": []})
+                          lambda root: tree.blank())
 
     def test_departments_carry_attrs_session_state_and_window(self):
         sessions = {"p2": [{"id": "a1", "sessionId": "s-a", "name": "調べ", "cwd": "/elsewhere", "kind": "background",
@@ -117,7 +117,7 @@ class Build(unittest.TestCase):
         places = [{"path": os.path.realpath(e["path"]), "branch": e["branch"], "linked": os.path.realpath(e["path"]) != src}
                   for e in gitx.listed_worktrees(src)]
         [c] = tree.build([src], {src: places}, tree.Seen([]), lambda cwd: Attrs.of(gitx.worktree_attrs(cwd)),
-                         lambda root: {"source": None, "name": None, "skills": [], "problems": []})
+                         lambda root: tree.blank())
         return c, places
 
     def test_a_worktree_carrying_a_copy_of_the_head_office_attrs_is_not_a_department(self):
@@ -255,7 +255,7 @@ class Build(unittest.TestCase):
         self.assertIn("skills[2]（直し）の account は空でないアカウントの名前", problems[0])
         shape = roleload.load("t", '[[roles]]\nname = "写しの後始末"\naccount = "cheapest"\n[[roles]]\nname = "担当"\n')
         company = tree.contacts({"name": "c", "root": "/s/c", "info_source": "origin", "description": None, "problems": [],
-                                 "skills": skills, "departments": []}, shape)
+                                 "skills": skills, "departments": [], "desk_of": None}, shape)
         text = "\n".join(treelines.lines([company]))
         self.assertIn("受ける仕事: 写し → 写しの後始末  先に使うアカウント cheapest", text)
         self.assertIn("受ける仕事: 割り振り → 担当  先に使うアカウント p2", text)

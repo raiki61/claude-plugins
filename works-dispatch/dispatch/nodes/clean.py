@@ -198,6 +198,12 @@ def _department_row(place: Place, attrs: deptattrs.Attrs, s: Talk | None, talks:
             "former": former([x for x in talks if x.get("cwd") and filex.inside(x["cwd"], path)], s)}
 
 
+def kept_for(row: DeptRow) -> str:
+    """片付けられない（removable が偽の）部署の行が必ず持つ、消さない訳の語。"""
+    assert row["reason"] is not None   # _decide_removable は、訳の無い行だけを removable にする
+    return row["reason"]
+
+
 @dataclasses.dataclass(frozen=True)
 class DeptWork:
     """部署の成果に、消すと失う物が残っているかを見る口。is_clean(場所)・unpushed(場所)・merged(場所)（ブランチの先頭がメインブランチに

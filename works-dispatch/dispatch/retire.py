@@ -81,13 +81,6 @@ def retire(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept | None
     return run.clean_up()
 
 
-def _reason_text(row: DeptRow) -> str:
-    """部署の行の残す訳の文。"""
-    reason = row["reason"]
-    assert reason is not None   # 消してよくない（removable が偽の）行には、残す訳が在る
-    return cleans.DEPT_REASONS[reason]
-
-
 class _Retire:
     """retire の 1 回の状態（畳む部署・部署の行・残す訳の見立て）と、その段。段は、続けるなら None、終えるなら終了の値を返す。
     r は今の部署の行、before は会話を止めた後の見立ての行。parked・merged・held は止める前に見た、畳んでよい訳（retire の 2）。"""
@@ -282,7 +275,7 @@ class _Retire:
             if why is not None:
                 return self.kept(why, 2)
         elif not before["removable"]:
-            return self.kept(_reason_text(before), 2)
+            return self.kept(cleans.DEPT_REASONS[clean.kept_for(before)], 2)
         return None
 
     def preview(self) -> int | None:
@@ -322,7 +315,7 @@ class _Retire:
         same = r["pr_head"] == before["pr_head"] and r["branch"] == before["branch"]
         if (not r["removable"] and r["reason"] != "waiting" and not (self.parked and r["reason"] == "not_merged" and same)
                 and not (self.held and same)):
-            return self.kept(f"会話を止めたが、{_reason_text(r)}")
+            return self.kept(f"会話を止めたが、{cleans.DEPT_REASONS[clean.kept_for(r)]}")
         return None
 
     def _reread(self, assume_stopped: Collection[str] = ()) -> int | None:
@@ -360,7 +353,7 @@ class _Retire:
             # 止める間に控えのブランチを消されていないか・ローカルの作業が足されていないかを、消す直前に見直す
             self.held = retiresafe.kept_here(r, self.ports)
             if not self.held:
-                return self.kept(f"会話を止めたが、{_reason_text(r)}")
+                return self.kept(f"会話を止めたが、{cleans.DEPT_REASONS[clean.kept_for(r)]}")
         elif self.parked:
             # 止めるのを待つ間に origin のブランチが書き換わっていないかを、消す直前に問い直す（ローカルの控えとの比べでは分からない）
             self.parked, why = retiresafe.on_origin(r, self.ports.git, self.merged)

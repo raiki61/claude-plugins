@@ -325,7 +325,8 @@ def write_desk_settings(folder: str, role: Role | None) -> str | None:
     """本社の窓口の会話を起動するときの設定を、代表の clone の .git の場所（folder）に書いてパスを返す。役に設定が無ければ None。
     役の設定だけを書き、部署の FIXED は重ねない（裏の会話が自分で worktree を作らないための鍵で、前で動く窓口には要らない）。"""
     settings = role.get("settings") if role else None
-    return write_settings(folder, chat_settings(settings)) if settings else None
+    data = chat_settings(settings) if settings else None
+    return write_settings(folder, data) if data else None
 
 
 NO_FLAGS = launch_key(None)   # company.launched の無い部署（この版より前に起動した）は、旗なしで起動したと見る

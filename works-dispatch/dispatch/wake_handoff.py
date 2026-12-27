@@ -397,7 +397,8 @@ def release_item(got: WakePlan, item: Found, stamp: str) -> str | None:
 
 def _claim_book(claims: types.ModuleType, got: WakePlan, item: Found) -> taskclaim.Book:
     """件 item のタスクの取りを読み書きする台帳（受けた会社と頼んだ会社の受信箱）。"""
-    return taskclaim.Book([got["inbox"], deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox], gitx)
+    book: taskclaim.Book = claims.Book([got["inbox"], deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox], gitx)
+    return book
 
 
 @dataclasses.dataclass(frozen=True)

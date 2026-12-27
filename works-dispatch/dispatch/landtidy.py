@@ -83,12 +83,6 @@ NOT_LISTED = ("片付けの候補にならない。会話の属性 company.sessi
               "書かれる")
 
 
-def _kept(row: DeptRow, reasons: Mapping[str, str]) -> str:
-    """片付けられない部署の行 row の、残す訳の文。"""
-    assert row["reason"] is not None   # 片付けられない行はいつも訳を持つ（clean.departments）
-    return reasons[row["reason"]]
-
-
 def _planned(row: DeptRow | None, reasons: Mapping[str, str]) -> str:
     """空打ちで、部署の行 row の部署をどうするかの行。"""
     if row is None:
@@ -96,8 +90,8 @@ def _planned(row: DeptRow | None, reasons: Mapping[str, str]) -> str:
     if row["removable"]:
         return "入れた後、部署を片付ける（--clean と同じ部品）"
     if row["reason"] == "persistent":
-        return f"部署は残す（{_kept(row, reasons)}）"
-    return f"部署は残し、入れた印（company.landed）を書く（{_kept(row, reasons)}）"
+        return f"部署は残す（{reasons[clean.kept_for(row)]}）"
+    return f"部署は残し、入れた印（company.landed）を書く（{reasons[clean.kept_for(row)]}）"
 
 
 def _retire_own(repo: config.Repo, ports: Ports, row: DeptRow) -> int:
@@ -126,9 +120,9 @@ def _tidy_own(reasons: Mapping[str, str], ports: Ports, dept: landplace.Dept, ro
     elif row["reason"] == "persistent":
         # always の部署は作業場を残す。入れたブランチは、部署が次のタスクでブランチを移った後に、どの worktree も開いていない、メインブランチに
         # 入ったブランチとして消える（clean.stale_branches）
-        print(f"部署は残した（{_kept(row, reasons)}）。入れたブランチは、部署が次のブランチに移った後の --land か --clean --apply が消す")
+        print(f"部署は残した（{reasons[clean.kept_for(row)]}）。入れたブランチは、部署が次のブランチに移った後の --land か --clean --apply が消す")
     else:
-        _mark_landed(ports, dept, _kept(row, reasons), landed)
+        _mark_landed(ports, dept, reasons[clean.kept_for(row)], landed)
     return 0
 
 

@@ -329,10 +329,12 @@ def worktrees(source: str, runner: Runner = _default_runner) -> list[Place]:
 
 def _opened(result: OpenedAnswer) -> Opened:
     """worktree create・open の結果から {path, branch, workspace_id, pane_id}。"""
-    wt, workspace, pane = result["worktree"], result.get("workspace"), result.get("root_pane")
+    wt, workspace, pane = result.get("worktree"), result.get("workspace"), result.get("root_pane")
+    if not wt or not wt.get("path"):
+        raise HerdrError(["herdr", "worktree"], f"答えに worktree の path が無い: {result!r}"[:300])
     return {"path": _norm(wt["path"]), "branch": wt.get("branch"),
-            "workspace_id": workspace["workspace_id"] if workspace else wt.get("open_workspace_id"),
-            "pane_id": pane["pane_id"] if pane else None}
+            "workspace_id": (workspace.get("workspace_id") if workspace else None) or wt.get("open_workspace_id"),
+            "pane_id": pane.get("pane_id") if pane else None}
 
 
 def create_worktree(source: str, branch: str, base: str, label: str, runner: Runner = _default_runner) -> Opened:

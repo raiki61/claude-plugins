@@ -309,8 +309,9 @@ def _write_marks(desk: _Desk, marks: Mapping[str, Mark], whole: Mapping[str, boo
     for d, v in marks.items():
         place = os.path.dirname(v["file"] or "")
         inbox = place if place and os.path.isfile(os.path.join(place, deliver.LOG)) else here
+        sender: RowParty = {"session": sid, "place": desk.cwd}
         row: LogRow = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v["ask"],
-               "n": None if whole[d] else sorted(v["n"]), "from": (sender := RowParty(session=sid, place=desk.cwd))}
+               "n": None if whole[d] else sorted(v["n"]), "from": sender}
         if getattr(a, "from_name", None):   # 会話の外から外の口で閉じた物は外の依頼元の名前（inboxio.requester_name）
             sender["name"] = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid)
         if getattr(a, "via", None):
