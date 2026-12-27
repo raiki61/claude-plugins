@@ -219,9 +219,9 @@ expect_output 0 "OK" "共有の認証の部品: アカウントのトークン�
     "$PY_BIN" -B "$ROOT/tests/claude-auth-suite.py"
 
 # **検証器の同型部分は、順序まで揃っていること。** 検証器は 1 本ずつ配る前提で共有モジュールを持たないので
-# `_rows`（表の組み立て）と `fail`（exit 2 で落とす口）が各本に写される。**写しは中身でなく順序で割れた**
-# ——`_rows` は import 時に呼ばれるので `fail` が後ろに在ると、属性の書き忘れが NameError → 未処理例外の
-# exit 1 になり、`_rows` の docstring が名乗る当の壊れ方になる（実測 2026-09-14: research 側だけ exit 1、
+# `table_rows`（表の組み立て。2026-12-27 までの名前は `_rows`）と `fail`（exit 2 で落とす口）が各本に写される。**写しは中身でなく順序で割れた**
+# ——`table_rows` は import 時に呼ばれるので `fail` が後ろに在ると、属性の書き忘れが NameError → 未処理例外の
+# exit 1 になり、`table_rows` の docstring が名乗る当の壊れ方になる（実測 2026-09-14: research 側だけ exit 1、
 # review 側は exit 2）。注記は赤くならないので順序を機械で縛る。
 cat > "$WORK/validator-order.py" <<'VORDER'
 import ast, sys, pathlib
@@ -244,30 +244,30 @@ for v in vals:
     tree = ast.parse(v.read_text(encoding="utf-8"))
     at = {n.name: n.lineno for n in tree.body
           if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    if "_rows" not in at:
-        outside.append(v.stem)  # _rows を持たない検証器はこの不変条件の外
+    if "table_rows" not in at:
+        outside.append(v.stem)  # table_rows を持たない検証器はこの不変条件の外
         continue
     checked += 1
     if "fail" not in at:
-        print(f"NG {v.relative_to(root)}: _rows が在るのに fail が無い（表の組み立ての失敗を exit 2 で落とせない）")
+        print(f"NG {v.relative_to(root)}: table_rows が在るのに fail が無い（表の組み立ての失敗を exit 2 で落とせない）")
         bad = 1
-    elif at["fail"] > at["_rows"]:
+    elif at["fail"] > at["table_rows"]:
         print(f"NG {v.relative_to(root)}: fail（{at['fail']} 行目）が "
-              f"_rows（{at['_rows']} 行目）より後ろ——_rows は import 時に呼ばれるので、"
+              f"table_rows（{at['table_rows']} 行目）より後ろ——table_rows は import 時に呼ばれるので、"
               "属性の書き忘れが NameError の exit 1 になり、記録の不正（exit 2）と区別が付かない")
         bad = 1
 if bad:
     sys.exit(1)
 if not checked:
-    print("NG _rows を持つ検証器が 1 本も無い（走査が空回り——このチェックは何も測っていない）")
+    print("NG table_rows を持つ検証器が 1 本も無い（走査が空回り——このチェックは何も測っていない）")
     sys.exit(1)
-print(f"VALIDATOR_ORDER_OK（検証器 {len(vals)} 本のうち _rows を持つ {checked} 本を突合"
+print(f"VALIDATOR_ORDER_OK（検証器 {len(vals)} 本のうち table_rows を持つ {checked} 本を突合"
       f"／対象外 {len(outside)} 本={outside}: 表の組み立てを持たない）")
 VORDER
 # 説明文に ` を書くな——ここはシェルの二重引用符の中なので、`fail` がコマンド置換として**実行される**
 # （実測 2026-09-14: 説明が「検証器の  が  より前に在る」と穴あきで出て、stderr に `fail: command not found`
 # と `_rows: command not found` の 2 行が出た。検査自体は緑のままなので、印字を読まないと気づかない）
-expect_output 0 "VALIDATOR_ORDER_OK" "検証器の fail() が _rows() より前に在る（表の組み立ての失敗が exit 2 で落ちる）" \
+expect_output 0 "VALIDATOR_ORDER_OK" "検証器の fail() が table_rows() より前に在る（表の組み立ての失敗が exit 2 で落ちる）" \
     "$PY_BIN" "$WORK/validator-order.py" "$ROOT"
 
 # メインブランチに入れるゲートの照合（tests/land-check.py）: 一覧（tests/land-known-red.txt）に無い赤・一覧に在るのに緑・「 — 」の無い赤の行・

@@ -5,29 +5,20 @@
 `comment_ratio.py <BASE の SHA> <比較先の ref か空> <1 か 0（--json の有無）>` の形で起動する。手順書から直に打たない。
 以前は comment-ratio.sh の中のヒアドキュメントに埋め込んでいた（2026-12-08 に分けた。理由は docs/structure.md）。
 """
-import json, pathlib, re, subprocess, sys, io, tokenize
+import dataclasses
+import io
+import json
+import pathlib
+import re
+import sys
+import tokenize
 
-# 隣の record_common の utf8_output（Windows の既定コンソール〔cp932 など〕で本文の記号を書いて落ちないように、
-# 出力を UTF-8 に固定する。落ちた場合の終了コードが、測れなかったことを示す 2 と混ざらないようにする）。
-# 検証器と同じく、自分の在り処から明示でパスに足す。
+# 検証器と同じく、自分の在り処から明示でパスに足して、隣の下回りを読む。出力を UTF-8 に固定するのは、Windows の既定コンソール
+# 〔cp932 など〕で本文の記号を書いて落ち、その終了の値が、測れなかったことを示す 2 と混ざらないようにするため。
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from record_common import utf8_output  # noqa: E402
+from cli_base import InputError, git_text, utf8_output  # noqa: E402
 
 utf8_output()
-
-
-# 認証待ちで固まる git 操作（credential helper のプロンプト等）で無制限に待たない。
-# 待ち続けると P4 が進まないまま止まる。メッセージからも参照するので定数で持つ。
-GIT_TIMEOUT_SEC = 120
-
-
-def fail(msg):
-    """計測不成立で止まる。名前を `record_common.py` の `fail()`（review-record.py も使う）と揃えてあるのは、同じ契約の
-    実装名が 2 つあると片方を読んだ者がもう片方を grep で見つけられないため。
-    **`raise SystemExit("...")` は exit 1 になるので使うな**（終了の値の契約は comment-ratio.sh の頭が正本）。"""
-    print(f"comment-ratio: {msg}", file=sys.stderr)
-    sys.exit(2)
-
 
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 # Python は tokenize、それ以外は C 系コメントとして数える。`#` 系の言語（Ruby・
@@ -36,29 +27,54 @@ EXTS = (".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java", ".kt",
         ".cs", ".cpp", ".cc", ".c", ".h", ".hpp", ".swift", ".scala", ".php")
 
 
-def git(*args):
-    """git の出力。**失敗を握り潰さない**——空を返すと、読めなかったファイルが
-    「注釈ゼロ」として集計に混じり、しかも数字は自信ありげに出てしまう。"""
-    # text=True は locale のエンコーディングで読むため、Windows（cp932）では日本語を
-    # 含む diff を読んだ時点で UnicodeDecodeError になり、reader thread の中で落ちて
-    # returncode の検査より前に p.stdout が None になる。リポジトリの中身は UTF-8 と
-    # 決めて読む（不正なバイトはパス名を壊さない surrogateescape で通す）。
-    try:
-        p = subprocess.run(
-            ["git", *args],
-            capture_output=True,
-            encoding="utf-8",
-            errors="surrogateescape",
-            timeout=GIT_TIMEOUT_SEC,
-        )
-    except subprocess.TimeoutExpired:
-        fail(f"git {' '.join(args)} が {GIT_TIMEOUT_SEC} 秒で応答しない")
-    if p.returncode != 0:
-        fail(f"git {' '.join(args)} が失敗: {p.stderr.strip()}")
-    return p.stdout
+@dataclasses.dataclass(frozen=True)
+class Comparison:
+    """比べる 2 点（BASE と、比較先の ref。ref が空なら作業ツリー）と、その間の変更の読み方"""
+    base: str
+    ref: str
+
+    def changed_files(self):
+        """差分に載っている対象言語のファイル"""
+        return _target_paths(git_text("diff", "--name-only", "-z", *self._points()))
+
+    def untracked_files(self):
+        """差分に載っていない未追跡の対象言語ファイル。**列挙するだけで、止める判断は
+        呼び出し側**（comment-ratio.sh の頭の「両者が原理的に区別できなくなる場合だけ止まる」を参照）。
+
+        ref を指定した ref 間比較は作業ツリーを見ないので対象外。
+        """
+        if self.ref:
+            return []
+        return _target_paths(git_text("ls-files", "--others", "--exclude-standard", "-z"))
+
+    def added_lines(self, path):
+        """差分で追加された行の、変更後ファイルにおける行番号。"""
+        nums = set()
+        for line in git_text("diff", "-U0", *self._points(), "--", path).splitlines():
+            m = HUNK.match(line)
+            if m:
+                start, count = int(m.group(1)), int(m.group(2) or 1)
+                nums.update(range(start, start + count))
+        return nums
+
+    def post_image(self, path):
+        """変更後のファイル全文。tokenize は構文的に完全なソースを要求するので、差分の
+        断片でなくこちらを読む（断片を読ませると、多行文字列の閉じ引用符を docstring の
+        開始と取り違えて以降を数え続ける）。"""
+        if self.ref:
+            return git_text("show", f"{self.ref}:{path}")
+        # 非 UTF-8 のソース（Shift_JIS で保存された .java 等）でも読み切る。数えるのは行なので、
+        # 化けた文字は行の数え方を変えない。**`surrogateescape` は使わない**——復号できても
+        # 後段で encode し直すときに落ち、測れないのと同じになる。
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+
+    def _points(self):
+        """git diff に渡す比べる点（作業ツリーと比べるときは BASE だけ）"""
+        return [self.base, self.ref] if self.ref else [self.base]
 
 
-def target_paths(out):
+def _target_paths(out):
     """`-z` 区切りの git 出力から対象言語のパスだけを取る。
 
     `-z` を使うのは、空白や非 ASCII を含むパスが git の既定の引用で壊れるため。
@@ -66,47 +82,12 @@ def target_paths(out):
     return [p for p in out.split("\0") if p.endswith(EXTS)]
 
 
-def changed_files():
-    return target_paths(git("diff", "--name-only", "-z", base, *([ref] if ref else [])))
+def annotation_lines(src, path):
+    """注釈（コメント・docstring）の行の行番号。数え方は拡張子で選ぶ"""
+    return _python_annotation_lines(src, path) if path.endswith(".py") else _c_style_annotation_lines(src)
 
 
-def untracked_target_files():
-    """差分に載っていない未追跡の対象言語ファイル。**列挙するだけで、止める判断は
-    呼び出し側**（comment-ratio.sh の頭の「両者が原理的に区別できなくなる場合だけ止まる」を参照）。
-
-    ref を指定した ref 間比較は作業ツリーを見ないので対象外。
-    """
-    if ref:
-        return []
-    return target_paths(git("ls-files", "--others", "--exclude-standard", "-z"))
-
-
-def added_line_numbers(path):
-    """差分で追加された行の、変更後ファイルにおける行番号。"""
-    out = git("diff", "-U0", base, *([ref] if ref else []), "--", path)
-    nums = set()
-    for line in out.splitlines():
-        m = HUNK.match(line)
-        if m:
-            start, count = int(m.group(1)), int(m.group(2) or 1)
-            nums.update(range(start, start + count))
-    return nums
-
-
-def post_image(path):
-    """変更後のファイル全文。tokenize は構文的に完全なソースを要求するので、差分の
-    断片でなくこちらを読む（断片を読ませると、多行文字列の閉じ引用符を docstring の
-    開始と取り違えて以降を数え続ける）。"""
-    if ref:
-        return git("show", f"{ref}:{path}")
-    # 非 UTF-8 のソース（Shift_JIS で保存された .java 等）でも読み切る。数えるのは行なので、
-    # 化けた文字は行の数え方を変えない。**`surrogateescape` は使わない**——復号できても
-    # 後段で encode し直すときに落ち、測れないのと同じになる。
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return f.read()
-
-
-def python_annotation_lines(src, path):
+def _python_annotation_lines(src, path):
     """コメント行と docstring 行の行番号。
 
     docstring の判定は「文の位置に単独で置かれた文字列」——直前の意味のあるトークンが
@@ -128,14 +109,14 @@ def python_annotation_lines(src, path):
                 lines.update(range(tok.start[0], tok.end[0] + 1))
             if tok.type not in (tokenize.NL, tokenize.COMMENT):
                 prev = tok.type
-    except (tokenize.TokenError, IndentationError, SyntaxError):
+    except (tokenize.TokenError, IndentationError, SyntaxError) as e:
         # 構文が壊れたファイルが 1 つでもあれば計測全体を中断する——部分的な数字は
         # ラウンド間の比較に使えず、0 を返すより「測れなかった」と表に出す方がよい。
-        fail(f"{path} を解析できない（構文エラー）")
+        raise InputError(f"{path} を解析できない（構文エラー）") from e
     return lines
 
 
-def c_style_annotation_lines(src):
+def _c_style_annotation_lines(src):
     """行全体がコメントである行だけを数える。
 
     完全な字句解析はしない。**文字列やテンプレートリテラルの中に `/*` が
@@ -157,55 +138,79 @@ def c_style_annotation_lines(src):
     return lines
 
 
-def main():
-    missed = untracked_target_files()
+@dataclasses.dataclass(frozen=True)
+class Measurement:
+    """測った行数と、数えられていない（未追跡の）対象言語ファイル"""
+    added: int
+    annotated: int
+    unmeasured: list
+
+    def scalars(self):
+        """規模の数値の名前と値。**名前もここが決める。** 名前を出さなかった頃は、写す側が周ごとにその場で名付け、同じ量が
+        3 回改名されて周の間の推移が作れなかった（実走の申し送り）。写す側はこの名前と値をそのまま使う"""
+        out = {"added_lines": self.added, "comment_lines": self.annotated}
+        if self.added:
+            out["comment_ratio_pct"] = self.annotated * 100 // self.added
+        return out
+
+
+def measure(comparison):
+    """差分の追加行と、そのうちの注釈の行を数える。計測漏れと区別できない 0 は InputError"""
+    unmeasured = comparison.untracked_files()
     total = annotated = 0
-    for path in changed_files():
-        added = added_line_numbers(path)
+    for path in comparison.changed_files():
+        added = comparison.added_lines(path)
         if not added:
             continue
         total += len(added)
-        src = post_image(path)
-        marked = (
-            python_annotation_lines(src, path)
-            if path.endswith(".py")
-            else c_style_annotation_lines(src)
-        )
-        annotated += len(added & marked)
-
-    if total == 0:
+        annotated += len(added & annotation_lines(comparison.post_image(path), path))
+    if total == 0 and unmeasured:
         # ここだけが両者を区別できない状態（条件と理由は comment-ratio.sh の頭）。
-        if missed:
-            fail(
-                "追加行が無いが未追跡の対象言語ファイルが在り、計測漏れと区別できない"
-                "（`git add -N` で載せてから測れ）: " + " ".join(missed)
-            )
-    # **規模の数値の名前もここが決める。** 名前を出さなかった頃は、写す側が周ごとにその場で名付け、同じ量が
-    # 3 回改名されて周の間の推移が作れなかった（実走の申し送り）。写す側はこの名前と値をそのまま使う
-    scalars = {"added_lines": total, "comment_lines": annotated}
-    if total:
-        scalars["comment_ratio_pct"] = annotated * 100 // total
-    if as_json:
-        print(json.dumps({"scalars": scalars, "unmeasured": missed}, ensure_ascii=False))
-        return
-    if total == 0:
+        raise InputError(
+            "追加行が無いが未追跡の対象言語ファイルが在り、計測漏れと区別できない"
+            "（`git add -N` で載せてから測れ）: " + " ".join(unmeasured)
+        )
+    return Measurement(total, annotated, unmeasured)
+
+
+def print_text(m):
+    """人と手順書の writer が読む形"""
+    scalars = m.scalars()
+    if m.added == 0:
         print(f"対象言語（{' '.join(EXTS)}）のファイルに追加行なし")
     else:
-        print(f"追加行 {total} / 注釈 {annotated} ({annotated * 100 // total}%)")
+        print(f"追加行 {m.added} / 注釈 {m.annotated} ({scalars['comment_ratio_pct']}%)")
     print("scalars: " + " ".join(f"{k}={v}" for k, v in scalars.items()))
-    if missed:
+    if m.unmeasured:
         # 数えられているので止めない。ただし黙るな——この列挙が無いと、漏れのある数字と
         # 完全な数字が同じ出力になる（ラウンド間で比べる値なので差が意味を持つ）。
-        print("未計測（未追跡・差分に載っていない）: " + " ".join(missed))
+        print("未計測（未追跡・差分に載っていない）: " + " ".join(m.unmeasured))
+
+
+def main(base, ref, as_json):
+    try:
+        m = measure(Comparison(base, ref))
+    except InputError as e:
+        fail(e)
+    if as_json:
+        print(json.dumps({"scalars": m.scalars(), "unmeasured": m.unmeasured}, ensure_ascii=False))
+    else:
+        print_text(m)
+
+
+def fail(msg):
+    """計測不成立で止まる。名前を `record_common.py` の `fail()`（review-record.py も使う）と揃えてあるのは、同じ契約の
+    実装名が 2 つあると片方を読んだ者がもう片方を grep で見つけられないため。
+    **`raise SystemExit("...")` は exit 1 になるので使うな**（終了の値の契約は comment-ratio.sh の頭が正本）。"""
+    print(f"comment-ratio: {msg}", file=sys.stderr)
+    sys.exit(2)
 
 
 if __name__ == "__main__":
-    base, ref, as_json = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+    args = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
     # **終了コードの契約を担保するのはここ 1 箇所**（`record_common.run` と同じ構造。理由は
     # comment-ratio.sh の頭の終了コードのセクション）。
     try:
-        main()
-    except SystemExit:
-        raise
-    except Exception as _e:
-        fail(f"想定外の例外（{type(_e).__name__}）: {_e}")
+        main(*args)
+    except Exception as e:
+        fail(f"想定外の例外（{type(e).__name__}）: {e}")

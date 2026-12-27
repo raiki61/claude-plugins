@@ -5,12 +5,12 @@
 それらの表だけを読んで答えを出す小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読む・落とす（exit 2）・
 阻害要因を数える（exit 1）・印字するのは、隣の review_checks.py・review_across.py・review_report.py と入口の review-record.py の仕事で、ここは持たない。
 
-表の行の組み立て（`_rows`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
+表の行の組み立て（`table_rows`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
 （理由は record_common.py の冒頭）。
 """
 import collections
 
-from record_common import _rows, require_labels
+from record_common import require_labels, table_rows
 
 
 # 明示返答を要求する素材。ここが正本で、手順書は列挙を持たない。
@@ -52,7 +52,7 @@ Rule = collections.namedtuple("Rule", "fields blocks carryable observed")
 # not_run（逸脱）が同じ「未実施」に潰れ、さらに not_applicable にまで化ける。
 # not_applicable は持ち越しでなく not_applicable と書く（条件に当たらないのは今ラウンドの
 # 事実で、前ラウンドの判定の流用ではない）。
-STATUS = _rows("素材の状態", Rule, {
+STATUS = table_rows("素材の状態", Rule, {
     "found": (("count", "detail"), False, True, True),
     # 今ラウンドに見たが無かった（何を見たかを要求する）。
     "clean": (("checked",), False, True, True),
@@ -73,7 +73,7 @@ STATUS = _rows("素材の状態", Rule, {
 # 前後で取る 3 つ（手順書が正本。検証器の案内の文はここを読む——診断と阻害要因の行に別々に書くと片方だけ直る）
 WORKTREE_COMMANDS = "git status --short・git stash list・git diff --shortstat <BASE>"
 WRule = collections.namedtuple("WRule", "fields blocks")
-WORKTREE_CHECK = _rows("作業ツリーの突合", WRule, {
+WORKTREE_CHECK = table_rows("作業ツリーの突合", WRule, {
     "match": ((), False),               # 前後が一致した
     "restored": (("restored",), False),  # 差が出たので戻した（何を戻したか・分かればどの役が書いたか）
     "not_run": (("reason",), True),     # 取らなかった（blocks=True なので黙らない）
@@ -99,7 +99,7 @@ RRule = collections.namedtuple("RRule", "fields blocks carryable only_for machin
 # exit 0 が出る（実測: round 1 を unverifiable、round 2・3 を carried_over(from_round=1) にした
 # 記録で「阻害要因は、今ラウンドにも前ラウンドにも無い」）。諮る義務が続く限り、同じ値を
 # そのラウンドにもう一度書けばよい（それが「今も諮っている」の正直な記録である）。
-REVIEW_STATUS = _rows("俯瞰の判定", RRule, {
+REVIEW_STATUS = table_rows("俯瞰の判定", RRule, {
     "pass": (("reason",), False, True, REVIEWS, False),
     "redesign-needed": (("reason",), True, False, REVIEWS, False),
     # 独立に確かめられない——収束でも再設計でもなく人へ。
@@ -138,7 +138,7 @@ LABELS = ("block", "suggest", "nit", "question", "info")
 # 域: unit=units の key ／ material=素材名 ／ review=R1〜R4 ／ none=出どころを持たない。
 # note は種類の意味（読んでプロンプトに貼っていた graphloops の engine は 2026-12-06 に消え、今は読む所が無い）。
 Kind = collections.namedtuple("Kind", "domain fields note")
-QUESTION_KINDS = _rows("問いの種類", Kind, {
+QUESTION_KINDS = table_rows("問いの種類", Kind, {
     "fork": ("unit", ("options",),
              "設計の岐路——処方が機構の新設・共有面の拡大に及び、候補が複数で、世界の解（標準仕様・著名 OSS の定番）を当たっても"
              "決まらない（手順書 P2「処方の列挙」・REVIEW.md「処方の最小性」）。世界の解で決まるなら岐路ではなく処方として採る。"

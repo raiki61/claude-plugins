@@ -5,7 +5,8 @@
 持ち越しと scalar の一覧・履歴（`history`）・阻害要因と「聞く時」の印字（`print_blockers`。止める訳のキーを返す）。
 記録の不正（2）に倒すのは review_checks.py（1 周の形）と review_across.py（周をまたぐ突合）。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
-from record_common import BLOCKERS_SHOWN, print_list
+from cli_base import print_list
+from record_common import BLOCKERS_SHOWN
 from review_rules import (
     ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, QUESTION_STATUS_LABEL, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, RUNAWAY_ROUNDS,
     STATUS, WORKTREE_CHECK, WORKTREE_COMMANDS, is_open, targets,

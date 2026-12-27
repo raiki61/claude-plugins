@@ -15,10 +15,15 @@ source_roots = ["scripts"]
 forbid_circular_dependencies = true
 root_module = "allow"
 
-# 検証器と dep-names が共有する土台。ほかを import しない。
+# 記録を知らない下回り（出力の文字コード・git の呼び出し・JSON の読み込みなど）。ほかを import しない。
+[[modules]]
+path = "cli_base"
+depends_on = []
+
+# 検証器が共有する土台。
 [[modules]]
 path = "record_common"
-depends_on = []
+depends_on = ["cli_base"]
 
 # review-record.py の中身を分けた 4 つの部品（分け方は docs/structure.md）。向きは 表と述語 ← 検査・出力 ← 入口 の一方向。
 [[modules]]
@@ -35,25 +40,25 @@ depends_on = ["record_common", "review_rules"]
 
 [[modules]]
 path = "review_report"
-depends_on = ["record_common", "review_rules"]
+depends_on = ["cli_base", "record_common", "review_rules"]
 
 [[modules]]
 path = "review-record"
-depends_on = ["record_common", "review_across", "review_checks", "review_report"]
+depends_on = ["cli_base", "record_common", "review_across", "review_checks", "review_report"]
 
 [[modules]]
 path = "research-record"
-depends_on = ["record_common"]
+depends_on = ["cli_base", "record_common"]
 
 [[modules]]
 path = "doctor-record"
-depends_on = ["record_common"]
+depends_on = ["cli_base", "record_common"]
 
 [[modules]]
 path = "dep-names"
-depends_on = ["record_common"]
+depends_on = ["cli_base"]
 
-# comment-ratio.sh が run-python.sh を通して起動する、注釈の比率の測り。出力を UTF-8 にする関数だけを record_common から読む。
+# comment-ratio.sh が run-python.sh を通して起動する、注釈の比率の測り。
 [[modules]]
 path = "comment_ratio"
-depends_on = ["record_common"]
+depends_on = ["cli_base"]

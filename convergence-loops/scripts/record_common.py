@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""検証器（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、出力を UTF-8 にする口と、記録を読む口と、型を確かめる部品。
+"""検証器（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、記録を読む口と、型を確かめる部品。記録を知らない下回りは cli_base。
 
 **なぜ共有できるか。** 検証器は手順書が `scripts/<loop>-record.py` としてプラグインの中のパスで呼ぶ
 （2026-12-06 に消した graphloops の find_validator も、同じ置き場から解決していた）。どの入れ方でも `scripts/` ごと在るので、
 隣を import できる。
 以前は「1 本ずつ配る前提で共有モジュールを持たない」として写していたが、**写しは黙って割れた**
-（実測 2026-09-14: `fail` が `_rows` より後ろに在る本が 1 つあり、契約の 3 値のうち exit 2 が潰れて
+（実測 2026-09-14: `fail` が `_rows`（今の `table_rows`）より後ろに在る本が 1 つあり、契約の 3 値のうち exit 2 が潰れて
 未処理例外の exit 1 になっていた）。順序の不変条件はここに 1 回だけ在ればよい。
 
-**代償**（承知の上で受ける）: `--validator /どこか/自作.py` で外のファイルを指すときは、この本文も
-隣に置くことになる。単体で持ち出せる性質が 1 つ減る。検証器でない `dep-names.py`・`comment_ratio.py` も出力を UTF-8 にする
-関数だけをここから読むので、`scripts/` ごと在ることを前提にする（隣に無いと import の時に exit 1 で落ちる）。
+**代償**（承知の上で受ける）: `--validator /どこか/自作.py` で外のファイルを指すときは、このファイルと
+cli_base.py も隣に置くことになる。単体で持ち出せる性質が 1 つ減る（隣に無いと import の時に exit 1 で落ちる）。
 
 契約の 3 値: 0 = 収束 / 1 = 阻害要因あり / 2 = 記録が不正。**`fail` はこのファイルの先頭に置く**
-——`_rows` はインポート時に呼ばれるので、`fail` が後ろに在ると属性の書き忘れが
+——`table_rows` はインポート時に呼ばれるので、`fail` が後ろに在ると属性の書き忘れが
 NameError（未処理例外の exit 1）になり、「記録が不正」と「阻害要因あり」の区別が付かなくなる。
 """
 import collections
-import json
 import sys
+
+from cli_base import InputError, print_list, read_json, save_traceback
 
 def fail(msg):
     print(f"記録が不正: {msg}", file=sys.stderr)
@@ -36,65 +36,19 @@ def run(main):
     （docs/standards/agent-output.md の決まり 3。型の名前だけでは、直して打ち直すのか止めて知らせるのかが決まらない）。"""
     try:
         main()
-    except SystemExit:
-        raise
     except Exception as e:
         fail(f"想定外の例外（{type(e).__name__}）: {e}——記録の誤り（形や型の違う値）か、この検証器の欠陥かは機械に分けられない。"
-             f"{_save_traceback()}。traceback で落ちた行を見て、その行が読む記録の値を確かめ、誤りなら直して打ち直す。"
+             f"{save_traceback()}。traceback で落ちた行を見て、その行が読む記録の値を確かめ、誤りなら直して打ち直す。"
              "記録が正しいなら検証器の欠陥なので、打ち直さずに止めて人に知らせる（traceback のファイルを添える）")
-
-def _save_traceback():
-    """処理中の例外の traceback を一時ファイルに書き、在り処を言う句を返す。書けなければ例外の場所だけを言う。
-    **ここから例外を出さない**——例外の口の中で上がると契約の 2 が 1 に化けるので、何が起きても握る（記録の孤立サロゲートが
-    traceback に載っても書けるよう errors="replace"）。検証器は記録を書き換えないので、残す物はこれだけ。ファイルは消さない
-    （人に知らせるときに添える物なので、OS の一時の置き場の掃除に任せる）"""
-    import os
-    import tempfile
-    import traceback
-    tb = sys.exc_info()[2]   # 元の例外の場所（下の except の中では、書けなかった側の例外に替わる）
-    try:
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", errors="replace", delete=False, suffix=".txt",
-                                         prefix=os.path.basename(sys.argv[0] or "record") + "-traceback-") as f:
-            f.write(traceback.format_exc())
-        return f"traceback は {f.name} に書いた"
-    except Exception:
-        try:
-            frames = traceback.extract_tb(tb)
-            at = f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else ""
-        except Exception:
-            at = ""
-        return f"traceback はファイルに書けなかった{at}"
-
-def utf8_output():
-    """標準出力と標準エラーを UTF-8 に固定する。各本が import の直後（例外境界 `run` より前）に 1 回呼ぶ。
-
-    Windows の既定コンソールは cp932 等で、本文の記号（—）を encode できずに落ちる。落ちると終了コードが 1 になり
-    「阻害要因あり」と区別が付かないため、収束を永久に宣言できなくなる。
-
-    **try で包む。** ここは例外境界より前（インポート時）に走る。`hasattr` で守ってもメソッドの有無しか見ないので、
-    detach 済み・クローズ済みのストリームでは `reconfigure` が例外を投げ、未捕捉のまま終了コード 1 になる
-    ——塞ごうとしている当の状態を、塞ぐ処理自体が作る。出力の文字化けは致命ではないので、失敗したら黙って諦める。
-    以前は 4 本が同じ try/except を 1 つずつ写していた（2026-10-26、タスク 0ed9d5 で寄せた）。
-    """
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except (AttributeError, ValueError, OSError):  # noqa: S110
-            pass   # 出力の文字化けは致命でないので諦める（1 で落とすより良い）
 
 def load(path):
     """記録を読む。**読めないことは記録の不正（2）で、発行阻害（1）ではない。**"""
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except OSError as e:
-        fail(f"{path}: 開けない（{e.strerror}）")
-    except json.JSONDecodeError as e:
-        fail(f"{path}: JSON として読めない（{e}）")
-    except UnicodeDecodeError as e:
-        fail(f"{path}: UTF-8 として読めない（{e}）")
+        return read_json(path)
+    except InputError as e:
+        fail(e)
 
-def _rows(what, cls, rows):
+def table_rows(what, cls, rows):
     """状態の表を組む。**属性の書き忘れをここで落とす。** 素の namedtuple で組むと、書き忘れは TypeError に
     なるが**末尾の例外境界より前（インポート時）**なので未処理例外の exit 1 になり、「阻害要因あり」と
     区別が付かない——契約の 3 値が 1 つ潰れる。
@@ -145,19 +99,6 @@ def choices(keys, labels=None):
     （research は語を添えずにキーだけを渡していた）。2026-12-08 にここへ寄せた"""
     labels = labels or {}
     return "/".join(f"{k}（{labels[k]}）" if k in labels else k for k in keys)
-
-def print_list(header, lines, item=lambda s: f"  - {s}", limit=None, rest=""):
-    """見出しと項目の行。項目が無ければ何も出さない。
-
-    `limit` を渡すと先頭の `limit` 件だけを出し、切った件数と残りの在り処 `rest` を最後の項目に書く
-    （docs/standards/agent-output.md の決まり 2。項目の切れ目で切り、黙って切らない）"""
-    if lines:
-        print(header)
-        shown = lines if limit is None else lines[:limit]
-        for line in shown:
-            print(item(line))
-        if len(lines) > len(shown):
-            print(item(f"ほか {len(lines) - len(shown)} 件（{rest}）"))
 
 def exit_on_blockers(found, heading, path):
     """阻害要因 `found` が在れば、見出し（`heading` に件数を付ける）と BLOCKERS_SHOWN 件までの項目を出して 1 で終わる。

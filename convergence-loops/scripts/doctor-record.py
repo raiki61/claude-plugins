@@ -32,13 +32,14 @@ import sys
 # importlib でパスから読み込まれる場でも効くように、自分の在り処から明示で足す。
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
+from cli_base import utf8_output  # noqa: E402
 from record_common import (  # noqa: E402
-    DECIDERS, THICKNESS, Gate, _rows, check_convergence, check_gates, check_lists, check_sampling, check_thickness, choices, fail,
+    DECIDERS, THICKNESS, Gate, check_convergence, check_gates, check_lists, check_sampling, check_thickness, choices, fail,
     gate_blockers, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list, require_record,
-    require_str, require_str_list, run, utf8_output,
+    require_str, require_str_list, run, table_rows,
 )
 
-utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は record_common.utf8_output
+utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は cli_base.utf8_output
 
 # ここが正本で、手順書は列挙を持たない（二重管理を避ける）。
 # 「未検証」は判定の不在（フィールドの初期値）——停止した実行でだけ記録に残ってよい。
@@ -63,7 +64,7 @@ ESCALATION_WEIGHTS = ("library", "architecture")  # 増し掛け（独立 3 票�
 OUTCOMES = ("saturated", "stopped")
 # ゲートと、必須になる段（厚みの三段の表が正本: cartographer の突合と cold-reader は標準以上、rederiver の突合は重厚だけ）。
 # 検査は record_common.check_gates が行の属性で分ける（名前で分岐しない）
-GATES = _rows("ゲート", Gate, {
+GATES = table_rows("ゲート", Gate, {
     "cartographer_comparison": ("standard", False, (), "これ無しで「掘り尽くした」を名乗るな"),
     "cold_reader": ("standard", True, (), "初見の読み手なしで報告を出すな"),
     "rederiver_comparison": ("heavy", False, (), "重厚段は独立再導出の突合までを含む段"),

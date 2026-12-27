@@ -28,10 +28,9 @@ import pathlib
 import re
 import sys
 
-# 隣の record_common の utf8_output（Windows の既定コンソール〔cp932 など〕で日本語を書いて落ちないように、出力を UTF-8 に固定する）。
-# 検証器と同じく、自分の在り処から明示でパスに足す。
+# 検証器と同じく、自分の在り処から明示でパスに足して、隣の下回りを読む。
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from record_common import utf8_output  # noqa: E402
+from cli_base import InputError, utf8_output  # noqa: E402
 
 PLUGIN = "pr-review-toolkit"
 REF = re.compile(re.escape(PLUGIN) + r":([a-z0-9][a-z0-9-]*)")
@@ -40,16 +39,12 @@ SKIP_NAMES = {"CHANGELOG.md"}   # 過去の版の記録。消えた名前が残�
 TEXT_SUFFIXES = {".md", ".json", ".py", ".js", ".sh", ".toml", ".yaml", ".yml"}
 
 
-class Unreadable(Exception):
-    """照合できない入力（終わりの値 2）。main が 1 か所で受けて、訳を標準エラーに出して 2 で終わる"""
-
-
 def read_lines(path):
-    """ファイルの行。UTF-8 で読み、読めないバイトは置き換える（照合するのは ASCII の名前だけ）。開けなければ Unreadable"""
+    """ファイルの行。UTF-8 で読み、読めないバイトは置き換える（照合するのは ASCII の名前だけ）。開けなければ InputError"""
     try:
         return path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as e:
-        raise Unreadable(f"{path}: 読めない（{e}）") from e
+        raise InputError(f"{path}: 読めない（{e}）") from e
 
 
 def frontmatter_name(path):
@@ -80,49 +75,51 @@ def skipped(f):
     return f.name in SKIP_NAMES or f.suffix not in TEXT_SUFFIXES or ".git" in f.parts
 
 
+def files_to_read(base):
+    """調べる置き場 1 つの中の、読む対象のファイル。ファイルを名指したのに対象の外なら InputError"""
+    if not base.is_file():
+        return sorted(p for p in base.rglob("*") if p.is_file() and not skipped(p))
+    if skipped(base):
+        raise InputError(f"{base}: 読む対象の外（拡張子 {', '.join(sorted(TEXT_SUFFIXES))} の物だけを読み、CHANGELOG.md は読まない）")
+    return [base]
+
+
 def referenced(paths):
     """調べる置き場の中の `pr-review-toolkit:<名前>` を {名前: [ファイル:行]} で集める"""
     refs = {}
     for base in paths:
-        if base.is_file() and skipped(base):
-            raise Unreadable(f"{base}: 読む対象の外（拡張子 {', '.join(sorted(TEXT_SUFFIXES))} の物だけを読み、CHANGELOG.md は読まない）")
-        files = [base] if base.is_file() else sorted(p for p in base.rglob("*") if p.is_file() and not skipped(p))
-        for f in files:
+        for f in files_to_read(base):
             for n, line in enumerate(read_lines(f), 1):
                 for m in REF.finditer(line):
                     refs.setdefault(m.group(1), []).append(f"{f}:{n}")
     return refs
 
 
-def default_paths():
-    """このプラグインのルート"""
-    return [ROOT]
-
-
 def main():
+    # 照合できない入力（終わりの値 2）は、InputError をここ 1 か所で受けて、訳を標準エラーに出して終わる
     utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--toolkit", required=True, type=pathlib.Path, help="pr-review-toolkit のプラグインのルート")
     ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルート）")
     a = ap.parse_args()
     try:
-        return compare(a.toolkit, a.paths or default_paths())
-    except Unreadable as e:
+        return compare(a.toolkit, a.paths or [ROOT])
+    except InputError as e:
         print(e, file=sys.stderr)
         return 2
 
 
 def compare(toolkit, paths):
-    """相手が出す名前と、調べる置き場で呼んでいる名前を照合して、終わりの値（0 か 1）を返す。照合できなければ Unreadable"""
+    """相手が出す名前と、調べる置き場で呼んでいる名前を照合して、終わりの値（0 か 1）を返す。照合できなければ InputError"""
     have = provided(toolkit)
     if not have:
-        raise Unreadable(f"{toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} のルートを渡したか確かめる）")
+        raise InputError(f"{toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} のルートを渡したか確かめる）")
     missing = [p for p in paths if not p.exists()]
     if missing:
-        raise Unreadable(f"調べる置き場が無い: {', '.join(map(str, missing))}")
+        raise InputError(f"調べる置き場が無い: {', '.join(map(str, missing))}")
     refs = referenced(paths)
     if not refs:
-        raise Unreadable(f"{PLUGIN}:<名前> の形が 1 件も見つからない（調べた置き場: {', '.join(map(str, paths))}）。照合していないので 0 にしない")
+        raise InputError(f"{PLUGIN}:<名前> の形が 1 件も見つからない（調べた置き場: {', '.join(map(str, paths))}）。照合していないので 0 にしない")
     gone = {k: v for k, v in sorted(refs.items()) if k not in have}
     for name, where in gone.items():
         print(f"{PLUGIN}:{name} が相手に無い（呼んでいる所: {', '.join(where)}）")

@@ -46,13 +46,14 @@ import sys
 # importlib でパスから読み込まれる場でも効くように、自分の在り処から明示で足す。
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
+from cli_base import utf8_output  # noqa: E402
 from record_common import (  # noqa: E402
     check_convergence, check_gates, check_lists, check_sampling, check_thickness, DECIDERS, fail, Gate, gate_blockers,
     is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list,
-    require_record, require_str, require_str_list, _rows, run, THICKNESS, utf8_output,
+    require_record, require_str, require_str_list, run, table_rows, THICKNESS,
 )
 
-utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は record_common.utf8_output
+utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は cli_base.utf8_output
 
 # ここが正本で、手順書は列挙を持たない（二重管理を避ける）。
 VERDICTS = ("confirmed", "contradicted", "qualified", "unverifiable")
@@ -65,7 +66,7 @@ CHECKED_VERDICTS = tuple(v for v in VERDICTS if v != "unverifiable")
 
 
 Verdict = collections.namedtuple("Verdict", "fields note")
-VERDICT_FIELDS = _rows("判定語", Verdict, {
+VERDICT_FIELDS = table_rows("判定語", Verdict, {
     "confirmed": (("conditions",), "一次情報が主張どおり。conditions に適用条件・限界を必ず書く"
                           "（適用条件のない確証は不完全で、後段の適応で使えない）"),
     "contradicted": (("correction",), "一次情報と食い違う。correction に文書へ書くべき正しい記述"),
@@ -74,7 +75,7 @@ VERDICT_FIELDS = _rows("判定語", Verdict, {
 })
 # ゲートと、必須になる段（厚みの三段の表が正本: rederiver / cold-reader は標準以上、cartographer は重厚だけ）。
 # 検査は record_common.check_gates が行の属性で分ける（名前で分岐しない）
-GATES = _rows("ゲート", Gate, {
+GATES = table_rows("ゲート", Gate, {
     "rederiver": ("standard", False, (), "独立導出なしで収束を名乗るな"),
     "cold_reader": ("standard", True, (), "初見の読み手なしで報告を出すな"),
     "cartographer": ("heavy", False, ("new_blind_spots",), "これ無しで盲点ゼロを名乗るな"),

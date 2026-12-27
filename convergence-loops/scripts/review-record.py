@@ -89,10 +89,11 @@ import sys
 # importlib でパスから読み込まれる場でも効くように、自分の在り処から明示で足す。
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
-from record_common import fail, run, utf8_output  # noqa: E402
+from cli_base import utf8_output  # noqa: E402
+from record_common import fail, run  # noqa: E402
 
 # 出力を UTF-8 にするのは部品の import より前——部品は import の時に表を組み、壊れていれば日本語の診断を出して 2 で落ちる。
-# 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は record_common.utf8_output）
+# 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は cli_base.utf8_output）
 utf8_output()
 
 # 中身は 4 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/structure.md）: 語彙の表と述語（review_rules）・
