@@ -132,7 +132,7 @@
   "rule3": 16
  },
  "tests/whose_turn_suite_output.py": {
-  "rule3": 3
+  "rule3": 2
  },
  "tiers/tests/test_tiers_check.py": {
   "rule3": 1

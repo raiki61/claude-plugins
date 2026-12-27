@@ -13,13 +13,20 @@ jsdom は npm の global に入れて使う（CI は .github/workflows/test.yml 
     python3 tests/catchup-dom-suite.py --has-jsdom   # jsdom を読めれば 0、読めなければ 1 で終わる
 """
 
+from __future__ import annotations
+
 import datetime as dt
 import itertools
 import random
 import sys
 import unittest
+from collections.abc import Mapping
+from typing import Any, cast, Optional
 
-from catchup_html_fixtures import ch, DIFF, fields, page_js
+from catchup_html_fixtures import DIFF, fields
+import catchup_html
+from catchup_pagetypes import Page, PageThread, View
+import page_js
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -27,7 +34,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 # 前回から変わったのは app/retry.py だけで、全体では docs/x.md も変わっている
 SINCE = DIFF[:DIFF.index("diff --git a/docs/x.md")]
-RETRY, DOCS = [ref["anchor"] for ref in ch.summary(ch.parse_diff(DIFF))]
+RETRY, DOCS = [ref["anchor"] for ref in catchup_html.summary(catchup_html.parse_diff(DIFF))]
 
 GRAPH = {"kind": "graph", "caption": "流れ", "groups": [{"id": "g", "text": "中"}], "nodes": [
     {"id": "a", "text": "入口"},
@@ -60,29 +67,34 @@ POINTS = {"caption": "変えたこと", "items": [
     {"title": "文書を直す", "after": "b にする", "code": [{"path": "docs/x.md"}]},
     {"title": "名前を替える", "before": "x", "after": "y", "group": "判定"}]}
 
-THREADS = [
-    {"path": "app/retry.py", "line": 12, "my_turn": True, "who": "hanako", "when": "10-15 15:44", "changed": True, "outdated": True,
+THREADS: list[PageThread] = [
+    {"path": "app/retry.py", "line": 12, "left": False, "my_turn": True, "side_last": None, "owes": [], "who": "hanako", "when": "10-15 15:44", "changed": True, "outdated": True,
      "quote": "**直した** `new` を見て #12\n\n<img src=x onerror=alert(1)> [危ない](javascript:alert(1)) [安全](https://example.invalid/)",
      "mine": {"when": "10-15 09:41", "quote": "中も見てほしい"}, "href": "https://example.invalid/t/1", "excerpt": SINCE},
-    {"path": "app/retry.py", "line": 11, "left": True, "my_turn": False, "who": "jiro", "when": "10-15 16:00", "changed": False,
+    {"path": "app/retry.py", "line": 11, "left": True, "my_turn": False, "side_last": None, "owes": [], "who": "jiro", "when": "10-15 16:00", "changed": False,
      "quote": "前の行", "mine": {"when": "10-15 10:00", "quote": "了解"}, "href": "", "outdated": False, "excerpt": SINCE}]
 
 
-def full_data(**over):
+SINCE_VIEW: View = {
+    "id": "since", "name": "前回から", "label": "abc1234..def5678", "sha": "abc1234567", "text": SINCE,
+    "url": "https://example.invalid/compare", "note": "2 commit", "files": catchup_html.summary(catchup_html.parse_diff(SINCE))}
+ALL_VIEW: View = {"id": "all", "name": "PR 全体", "text": DIFF, "url": "", "note": "",
+                  "files": catchup_html.summary(catchup_html.parse_diff(DIFF))}
+
+
+def full_data() -> Page:
     """全部のセクションの材料が揃った PR。"""
-    data = dict(ch.SAMPLE_DATA, anchor="mine", threads=THREADS, local="$ git status\n変更なし", scale="2 ファイル",
-                ci=[{"name": "test", "url": "https://example.invalid/run", "log": ["準備", "x ##[error]落ちた"]},
-                    {"name": "lint", "url": "", "log": [], "note": "ログの期限切れ"}],
-                views=[{"id": "since", "name": "前回から", "label": "abc1234..def5678", "sha": "abc1234567", "text": SINCE,
-                        "url": "https://example.invalid/compare", "note": "2 commit", "files": ch.summary(ch.parse_diff(SINCE))},
-                       {"id": "all", "name": "PR 全体", "text": DIFF, "url": "", "note": "",
-                        "files": ch.summary(ch.parse_diff(DIFF))}])
-    data["head"] = dict(ch.SAMPLE_DATA["head"], url="https://github.com/o/r/pull/7", number=7, ref="#7")
-    data["links"] = {"closes": [{"number": 5}], "stacked": [], "refs": []}
-    return {**data, **over}
+    return {
+        **catchup_html.SAMPLE_DATA, "anchor": "mine", "threads": THREADS, "local": "$ git status\n変更なし", "scale": "2 ファイル",
+        "ci": [{"name": "test", "url": "https://example.invalid/run", "log": ["準備", "x ##[error]落ちた"], "note": ""},
+               {"name": "lint", "url": "", "log": [], "note": "ログの期限切れ"}],
+        "views": [SINCE_VIEW, ALL_VIEW],
+        "head": {**catchup_html.SAMPLE_DATA["head"], "url": "https://github.com/o/r/pull/7", "ref": "#7"},
+        "links": {"closes": [{"number": 5, "state": "open", "title": "困りごと"}], "stacked": [], "refs": []},
+    }
 
 
-def full_fields(**over):
+def full_fields(**over: object) -> dict[str, object]:
     """AI が書くフィールドを全部使う。"""
     base = fields(headline="一言", lead="ひとこと", next=["差分を読む", "指摘に返信する", "CI の赤を見る", "残りの指摘も見る"], unseen=["口頭の話"],
                   terms=[{"term": "連鎖", "means": "例外の親子"}, {"term": "連鎖の端", "means": "一番内側の例外"}],
@@ -90,9 +102,9 @@ def full_fields(**over):
     return {**base, **over}
 
 
-def draw(data, f, probe, width=1400):
+def draw(data: Optional[Page], f: Mapping[str, object], probe: str, width: int = 1400) -> Any:
     """材料 data とフィールド f のページを描き、probe（JS。$・$$・text・press・key が使える）の値を返す。"""
-    page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, ch.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
+    page = catchup_html.build_html(catchup_html.page_template(), data, f, catchup_html.index_entry(data, catchup_html.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
     return page_js.render(page, HELPERS + probe, width)
 
 
@@ -128,7 +140,7 @@ return $$(".fig").map(fig => $$(".g-elabel", fig).map(x => {
 class SectionsTest(unittest.TestCase):
     """どのセクションが、どの順で、何を持って出るか。"""
 
-    def test_every_material_gets_its_section_in_reading_order(self):
+    def test_every_material_gets_its_section_in_reading_order(self) -> None:
         got = draw(full_data(), full_fields(), """
             return { ids: $$("#app > section.sec").map(x => x.id), pill: text(".pr-head .state"), meta: $(".pr-meta").textContent,
               strip: $(".strip .nx").textContent, foot: $(".foot summary").textContent, next: [".next:not(.rest)", ".next.rest"].map(q => $$(q + " > li > span").map(x => x.firstChild.textContent)),
@@ -150,24 +162,27 @@ class SectionsTest(unittest.TestCase):
         self.assertIn("変更なし", got["local"])
         self.assertIn("2 件", got["foot"])  # AI の分と機械の分を合わせる
 
-    def test_a_topic_without_material_shows_only_what_it_has(self):
+    def test_a_topic_without_material_shows_only_what_it_has(self) -> None:
         # 会話の話題には、PR の入力データが無い。空のセクションを出さず、描く間に落ちない
         got = draw(None, {"title": "話題", "headline": "一言", "where": "昨日話した", "turn": "止めている物は無い", "next": ["読む"], "unseen": []}, """
             return { ids: $$("#app > section.sec").map(x => x.id), h1: $("h1").textContent.trim(), pill: text(".pr-head .state"), foot: $$(".foot").length };""")
         self.assertEqual(got, {"ids": ["now"], "h1": "話題", "pill": ["会話の話題"], "foot": 0})
 
-    def test_missing_material_never_turns_into_words(self):
+    def test_missing_material_never_turns_into_words(self) -> None:
         # 値の無い所（null・undefined）を DOM にそのまま渡すと、その名前の字が読む人に見える。前回からの出来事が無いときに出た
-        bare = full_data(anchor="", mine=None, events=[], status=[], threads=[], ci=[], views=[], local="", head={}, links={})
+        quiet: Page = {**full_data(), "events": [], "mine": None}
+        # 見出しとつながる件の鍵まで無い物は、本体の組む関数は作らない。ページの JS が無い鍵で落ちないことを見るため、型を外して渡す
+        bare = cast(Page, {**full_data(), "anchor": "", "mine": None, "events": [], "status": [], "threads": [], "ci": [], "views": [],
+                           "local": "", "head": {}, "links": {}})
         least = {"title": "話題", "headline": "一言", "where": "昨日話した", "turn": "無い", "next": ["読む"], "unseen": []}
-        for data, f in ((full_data(events=[], mine=None), full_fields()), (bare, full_fields(points=None, figure=None)), (bare, least), (None, least)):
-            with self.subTest(events=(data or {}).get("events"), fields=sorted(f)):
+        for data, f in ((quiet, full_fields()), (bare, full_fields(points=None, figure=None)), (bare, least), (None, least)):
+            with self.subTest(events=data and data["events"], fields=sorted(f)):
                 got = draw(data, f, """
                     const words = $$("body *:not(script):not(style)").flatMap(x => [...x.childNodes]).filter(n => n.nodeType === 3).map(n => n.data);
                     return { bad: words.filter(w => /null|undefined|NaN/.test(w)), since: $$("#since > :not(.nb-h)").map(x => x.textContent) };""")
                 self.assertEqual(got, {"bad": [], "since": [f["where"]]})
 
-    def test_words_of_this_page_are_marked_with_the_longest_match(self):
+    def test_words_of_this_page_are_marked_with_the_longest_match(self) -> None:
         got = draw(full_data(), full_fields(), """
             const p = $("#explain p");
             return { terms: $$(".term", p).map(x => [x.textContent, x.title]), dt: text(".terms dt"), code: $("#explain code").textContent,
@@ -180,7 +195,7 @@ class SectionsTest(unittest.TestCase):
 class FiguresTest(unittest.TestCase):
     """図の形ごとに、AI が宣言した物が出るか。"""
 
-    def test_graph_draws_before_and_after_with_only_their_own_boxes(self):
+    def test_graph_draws_before_and_after_with_only_their_own_boxes(self) -> None:
         got = draw(full_data(), full_fields(figure=GRAPH), """
             const panels = $$(".g-panel").map(p => ({ boxes: $$(".g-node", p).map(n => [n.dataset.id, n.classList.contains("new"), n.classList.contains("gone")]),
               b: [$('.g-node[data-id="b"]', p).firstChild.textContent, $$(".flds > span", p).map(x => x.textContent)], lines: $$("path.g-edge", p).map(e => e.dataset.e), groups: $$("rect.g-group", p).length }));
@@ -194,7 +209,7 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual((before["lines"], after["lines"]), (["a>b", "b>d"], ["a>b", "b>c"]))
         self.assertEqual((before["groups"], after["groups"], got["hit"], got["plain"], got["nan"]), (1, 1, True, True, False))
 
-    def test_any_graph_the_field_check_accepts_is_laid_out_in_full(self):
+    def test_any_graph_the_field_check_accepts_is_laid_out_in_full(self) -> None:
         # 箱・線・囲みの組み合わせと id の付け方によって、配置の部品 dagre が例外を投げ、ページがそこで止まった。id には、くっつけると
         # 同じ字になる組（a と bc・ab と c。dagre は両端の id をつないで線の鍵にする）と、囲みと同じ id を入れる
         rng, graphs = random.Random(1), []
@@ -210,13 +225,13 @@ class FiguresTest(unittest.TestCase):
                 if rng.random() < 0.6:
                     e["text"] = "線" * rng.randint(1, 18)
             graphs.append({"kind": "graph", "dir": rng.choice(["LR", "TB"]), "groups": groups, "nodes": nodes, "edges": edges})
-            self.assertEqual(ch.validate_fields(fields(figure=graphs[-1])), [])
+            self.assertEqual(catchup_html.validate_fields(fields(figure=graphs[-1])), [])
         got = draw(full_data(), full_fields(figure=graphs), """
             return { figs: $$(".fig").map(x => [$$(".g-node", x).length, $$("path.g-edge", x).length, x.outerHTML.includes("NaN")]), last: $("#local pre").textContent };""")
         self.assertEqual(got["figs"], [[len(g["nodes"]), len(g["edges"]), False] for g in graphs])
         self.assertIn("変更なし", got["last"])
 
-    def test_a_line_back_to_its_own_box_stays_beside_the_box_and_touches_it(self):
+    def test_a_line_back_to_its_own_box_stays_beside_the_box_and_touches_it(self) -> None:
         # 自分への線は、箱の縁から出て同じ箱の縁へ戻り、箱に重ならない（配置の部品 dagre の 3.1.0〜3.1.5 の配布物では、重なるか離れた）。
         # 線の付く側は図の向きで決まる: つながらない箱は横 1 列（TB）で右、つながる箱は左から右（LR）で下。字のある線とない線の両方で見る
         nodes = [{"id": i, "text": "箱" * n} for i, n in (("a", 1), ("b", 6), ("c", 14))]
@@ -226,7 +241,7 @@ class FiguresTest(unittest.TestCase):
         got = draw(full_data(), full_fields(figure=[row, chain]), LOOPS)
         self.assertEqual(got, [[["右", True]] * len(loops), [["下", True]] * len(loops)])
 
-    def test_the_words_of_every_line_fit_in_the_panel_that_cuts_off_the_rest(self):
+    def test_the_words_of_every_line_fit_in_the_panel_that_cuts_off_the_rest(self) -> None:
         # 図の枠は範囲の外を切るので、線の字はどれも横の範囲に入る。箱より広い字を、端の箱の自分への線に置く。
         # 箱がつながる図は左から右（LR）、つながらない図は横 1 列（TB）で組まれる
         nodes = [{"id": i, "text": "箱"} for i in "abc"]
@@ -236,11 +251,11 @@ class FiguresTest(unittest.TestCase):
         got = draw(full_data(), full_fields(figure=[chain, row]), LABELS)
         self.assertEqual(got, [[True] * 4, [True] * 2])
 
-    def test_a_figure_that_cannot_be_drawn_leaves_the_rest_of_the_page(self):
+    def test_a_figure_that_cannot_be_drawn_leaves_the_rest_of_the_page(self) -> None:
         # 例外を投げた図は、その枠に描けなかったことを書く。ほかの図と下のセクションは全部出る。例外は隠さず外へ知らせる
-        page = ch.page_template().replace("function compareFigure(F) {", 'function compareFigure(F) { throw new Error("描けない図");', 1)
+        page = catchup_html.page_template().replace("function compareFigure(F) {", 'function compareFigure(F) { throw new Error("描けない図");', 1)
         data, f = full_data(), full_fields(figure=[GRAPH, COMPARE, SEQUENCE])
-        page = ch.build_html(page, data, f, ch.index_entry(data, ch.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
+        page = catchup_html.build_html(page, data, f, catchup_html.index_entry(data, catchup_html.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
         with self.assertRaisesRegex(AssertionError, "描けない図"):
             page_js.render(page, "return 1;")
         got = page_js.render(page, HELPERS + """
@@ -249,7 +264,7 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual(got, {"ids": ["about", "now", "threads", "ci", "changes", "local"], "notes": [0, 1, 0], "captions": ["流れ", "値", "やり取り"],
                                "boxes": True, "actors": ["利用者", "server"], "toc": True})
 
-    def test_boxes_and_lines_of_the_same_name_keep_their_own_code_and_highlight(self):
+    def test_boxes_and_lines_of_the_same_name_keep_their_own_code_and_highlight(self) -> None:
         # 箱の id は図ごとにしか一意でない（変更前と変更後の図に同じ "api" を置く）。同じ箱の間に、同じ言葉の線が 2 本在ることもある
         retry, docs = [{"path": "app/retry.py"}], [{"path": "docs/x.md"}]
         first = {"kind": "graph", "nodes": [{"id": "a", "text": "入口"}, {"id": "api", "text": "前の受け口", "points": [1], "code": retry}],
@@ -264,7 +279,7 @@ class FiguresTest(unittest.TestCase):
             return out;""")
         self.assertEqual(got, {"boxes": ["app/retry.py", "docs/x.md"], "lines": ["app/retry.py", "docs/x.md"], "lit": [False, True]})
 
-    def test_graph_is_drawn_again_for_the_room_it_has(self):
+    def test_graph_is_drawn_again_for_the_room_it_has(self) -> None:
         # 目次の形を決めた後の幅で描き、幅が変わったら描き直す（描いた時の幅のままだと、狭めた窓で図が枠からはみ出した）。
         # 外れた箱に付いた札は閉じる
         got = draw(full_data(), full_fields(figure=GRAPH), """
@@ -277,7 +292,7 @@ class FiguresTest(unittest.TestCase):
             return { steady, shrunk: narrow < wide, pops, kept: drawn === $(".g-fit") };""")
         self.assertEqual(got, {"steady": True, "shrunk": True, "pops": 0, "kept": True})
 
-    def test_playing_a_figure_lights_the_boxes_and_lines_of_the_step(self):
+    def test_playing_a_figure_lights_the_boxes_and_lines_of_the_step(self) -> None:
         got = draw(full_data(), full_fields(figure=[GRAPH, SEQUENCE, STEPS]), """
             const out = $$(".fig").map(fig => {
               press($$(".pl-dot", fig)[1]);
@@ -296,7 +311,7 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual([x["rest"] for x in got["out"]], [0, 0, 0])
         self.assertEqual((got["started"], got["stopped"]), ("⏸ 止める", "▶ 順に見る"))
 
-    def test_sequence_compare_table_and_steps_show_what_changed(self):
+    def test_sequence_compare_table_and_steps_show_what_changed(self) -> None:
         got = draw(full_data(), full_fields(figure=[SEQUENCE, COMPARE, TABLE]), """
             return { actors: text(".seq-actor"), rows: text(".seq-row"), gone: $$(".seq-row.gone").length, cmp: text(".cmp > div"),
               cells: text(".tb td"), tags: text(".tb .sc-tag"), chg: $$(".tb td.chg").length, legend: text(".g-legend span") };""")
@@ -307,7 +322,7 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual((got["cells"], got["tags"], got["chg"]), (["✓", "– → ✓", "–", "–"], ["新"], 1))
         self.assertEqual(got["legend"], ["この PR で増えるやり取り", "この PR でなくなるやり取り"])
 
-    def test_screen_shows_each_part_before_and_after(self):
+    def test_screen_shows_each_part_before_and_after(self) -> None:
         got = draw(full_data(), full_fields(figure=[SCREEN, STEPS]), """
             const [before, after] = $$(".sc-win");
             return { bar: text(".sc-bar span"), input: [before, after].map(w => $(".sc-input", w).textContent), on: $$(".sc-opt.on", after).map(x => x.textContent),
@@ -321,7 +336,7 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual(got["rows"], [["sc-btn pri", "sc-btn"]])  # inline の部品は前の部品と同じ行に並ぶ
         self.assertEqual((got["dis"], got["lanes"], got["cards"]), (1, ["人", "機械"], ["朝手打つ", "描く0.5 秒"]))
 
-    def test_free_html_is_drawn_inside_a_shadow_without_scripts_images_or_handlers(self):
+    def test_free_html_is_drawn_inside_a_shadow_without_scripts_images_or_handlers(self) -> None:
         got = draw(full_data(), full_fields(figure=HTML_FIGURE), """
             const root = $(".hf-host").shadowRoot;
             return { text: $("div", root).textContent, attrs: $("div", root).attributes.length, bad: $$("script, img", root).length, hacked: window.hacked === undefined };""")
@@ -331,7 +346,7 @@ class FiguresTest(unittest.TestCase):
 class PressTest(unittest.TestCase):
     """押したときに起きること。"""
 
-    def test_pressing_a_box_opens_its_changes_and_code_and_pressing_again_closes(self):
+    def test_pressing_a_box_opens_its_changes_and_code_and_pressing_again_closes(self) -> None:
         got = draw(full_data(), full_fields(figure=GRAPH), """
             const box = $('.g-node[data-id="b"]'), out = {};
             press(box);
@@ -346,7 +361,7 @@ class PressTest(unittest.TestCase):
         self.assertEqual(got, {"title": "判定", "items": ["1連鎖をたどる"], "marked": True, "code": True, "closed": True, "again": 0,
                                "line": ["2文書を直す"], "escape": 0, "enter": 1, "outside": 0, "scrolled": 0})
 
-    def test_changes_list_opens_in_place_and_lights_the_boxes(self):
+    def test_changes_list_opens_in_place_and_lights_the_boxes(self) -> None:
         got = draw(full_data(), full_fields(figure=GRAPH), """
             const sum = $("#point-1 summary"), lit = () => $$(".g-node.pk-hl").map(x => x.dataset.id), out = { titles: text(".pk-t"), off: text(".pk-off"), groups: text(".pk-grp") };
             sum.dispatchEvent(new MouseEvent("mouseenter")); out.lit = lit();
@@ -359,7 +374,7 @@ class PressTest(unittest.TestCase):
         self.assertEqual(got, {"titles": ["連鎖をたどる", "名前を替える", "文書を直す"], "off": ["図の外"], "groups": ["判定"],
                                "lit": ["b", "b"], "after": [], "open": 3, "label": "すべて閉じる", "shut": 0, "code": "2. 文書を直す"})
 
-    def test_changes_switch_ranges_and_fold_files_untouched_since(self):
+    def test_changes_switch_ranges_and_fold_files_untouched_since(self) -> None:
         got = draw(full_data(), full_fields(), """
             const files = () => $$("#changes .d2h-file-wrapper").map(w => [w.id, w.classList.contains("collapsed"), $(".d2h-file-header", w).getAttribute("aria-expanded")]);
             const out = { first: files(), note: $("#changes .note").textContent };
@@ -379,7 +394,7 @@ class PressTest(unittest.TestCase):
         self.assertEqual(got["link"], f"https://github.com/o/r/pull/7/files#{RETRY}")
         self.assertEqual((got["back"], got["scrolled"]), (1, [retry]))  # 指摘から飛ぶと「前回から」に戻って file を出す
 
-    def test_threads_mark_the_line_and_draw_comments_harmless(self):
+    def test_threads_mark_the_line_and_draw_comments_harmless(self) -> None:
         got = draw(full_data(), full_fields(), """
             const [mine, other] = $$("#threads .thread");
             return { sub: $("#threads .sub").textContent, labels: $$(".thread-head .label", mine).map(x => x.textContent), where: text("#threads .path-link"), who: [mine, other].map(t => $$(".c-head b", t).map(b => b.textContent)),
@@ -396,7 +411,7 @@ class PressTest(unittest.TestCase):
         self.assertEqual(got["hrefs"], ["https://github.com/o/r/issues/12", "https://example.invalid/"])
         self.assertEqual((got["reply"], got["after"]), (["https://example.invalid/t/1"], 1))
 
-    def test_toc_folds_on_wide_windows_and_overlays_on_narrow_ones(self):
+    def test_toc_folds_on_wide_windows_and_overlays_on_narrow_ones(self) -> None:
         probe = """
             const cls = () => ["toc-on", "toc-narrow", "toc-shut"].filter(c => document.body.classList.contains(c)), btn = $(".toc-btn");
             const out = { start: cls(), label: btn.textContent };
@@ -411,7 +426,7 @@ class PressTest(unittest.TestCase):
         self.assertEqual(narrow, {"start": ["toc-narrow", "toc-shut"], "label": "目次を開く", "pressed": ["toc-narrow"], "kept": None,
                                   "escape": ["toc-narrow", "toc-shut"], "resized": ["toc-on"]})
 
-    def test_overlaid_toc_closes_when_a_link_or_the_page_is_pressed(self):
+    def test_overlaid_toc_closes_when_a_link_or_the_page_is_pressed(self) -> None:
         # 本文に重ねたままだと、飛んだ先の本文を隠す。広い時は本文の左に並ぶので閉じない
         probe = """
             const shut = () => document.body.classList.contains("toc-shut"), btn = $(".toc-btn"), out = [];
@@ -420,11 +435,11 @@ class PressTest(unittest.TestCase):
         self.assertEqual(draw(full_data(), full_fields(), probe, width=900), [[False, True], [False, True]])
         self.assertEqual(draw(full_data(), full_fields(), probe), [[False, False], [False, False]])
 
-    def test_sections_above_a_broken_one_stay_on_the_page(self):
+    def test_sections_above_a_broken_one_stay_on_the_page(self) -> None:
         # 差分を描く部品が読めないと指摘のセクションで止まる。その上の「いまのターン」までは読める
-        page = ch.page_template().replace("const D2H = ", "window.Diff2HtmlUI = null; const D2H = ", 1)
+        page = catchup_html.page_template().replace("const D2H = ", "window.Diff2HtmlUI = null; const D2H = ", 1)
         data, f = full_data(), full_fields(points=None, figure=None)
-        page = ch.build_html(page, data, f, ch.index_entry(data, ch.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
+        page = catchup_html.build_html(page, data, f, catchup_html.index_entry(data, catchup_html.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
         with self.assertRaisesRegex(AssertionError, "Diff2HtmlUI"):
             page_js.render(page, "return 1;")
         ids = page_js.render(page, HELPERS + 'return $$("#app > section.sec").map(x => x.id);', broken=True)

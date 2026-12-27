@@ -3,9 +3,9 @@
 
 記録の場所の解決（CLAUDE_CONFIG_DIR と cwd から辿る）まで含めて回すため、
 作業用の設定ディレクトリを毎回作って差し替える。"""
+from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -13,36 +13,43 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-from unittest import mock
+from collections.abc import Callable, Mapping, Sequence
+
+from typed_fakes import swap
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location(
-    "what-am-i-doing", ROOT / "attention" / "scripts" / "what-am-i-doing.py")
-wai = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = wai  # dataclass は、定義するモジュールを sys.modules から引く
-spec.loader.exec_module(wai)
+# 部品どうしは `import changemap` の形で読み合うので、試験も lib/ を sys.path に足して同じ形で読む
+sys.path.insert(0, str(ROOT / "attention" / "scripts" / "lib"))
+import changeframe  # noqa: E402
+import changemap  # noqa: E402
+import filetree  # noqa: E402
+from stance import stance  # noqa: E402
+import what_am_i_doing as wai  # noqa: E402
+
+Rec = dict[str, object]    # 会話の記録（JSONL）の 1 行
+Case = Callable[[str], str]
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 T0 = "2026-08-30T01:00:00.000Z"
 
 
-def ask(text, at=T0):
+def ask(text: str, at: str = T0) -> Rec:
     return {"type": "user", "promptSource": "typed", "timestamp": at,
             "message": {"content": text}, "sessionId": SESSION}
 
 
-def tool_result(text="ツールの出力"):
+def tool_result(text: str = "ツールの出力") -> Rec:
     """ツールの出力も user レコードとして落ちる。依頼に数えてはいけない。"""
     return {"type": "user", "message": {"content": [
         {"type": "tool_result", "content": text}]}, "sessionId": SESSION}
 
 
-def reply(text, tools=(), at=T0):
-    blocks = [{"type": "text", "text": text}]
+def reply(text: str, tools: Sequence[tuple[str, str | None]] = (), at: str = T0) -> Rec:
+    blocks: list[Rec] = [{"type": "text", "text": text}]
     for name, cmd in tools:
         blocks.append({"type": "tool_use", "name": name,
                        "input": ({"command": cmd} if cmd else {})})
@@ -50,14 +57,15 @@ def reply(text, tools=(), at=T0):
             "message": {"content": blocks}, "sessionId": SESSION}
 
 
-def slug(cwd):
+def slug(cwd: pathlib.Path) -> str:
     """Claude Code の実物の置き場の名前（英数字以外を全部 `-`）。実物の例は
     `/Users/me/.herdr/wt` → `-Users-me--herdr-wt`（`.herdr` の `.` も `-` になる）。
     試験の側で本体の project_folder を使わない——同じ間違いを両方に書くと試験が通ってしまう。"""
     return "".join(c if c.isascii() and c.isalnum() else "-" for c in str(cwd))
 
 
-def build(tmp, records, title="テストの題", work="work", sid=SESSION):
+def build(tmp: str, records: Sequence[Rec], title: str | None = "テストの題", work: str = "work",
+          sid: str | None = SESSION) -> pathlib.Path:
     cwd = pathlib.Path(tmp) / work
     cwd.mkdir(parents=True, exist_ok=True)
     # macOS の一時ディレクトリは /var → /private/var の symlink。chdir 後に見える
@@ -83,36 +91,36 @@ def build(tmp, records, title="テストの題", work="work", sid=SESSION):
     return cwd
 
 
-def run(argv=()):
+def run(argv: Sequence[str] = ()) -> str:
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         wai.main(list(argv))
     return buf.getvalue()
 
 
-CASES = {}
+CASES: dict[str, Case] = {}
 
 
-def verdict(tag, want, detail):
+def verdict(tag: str, want: Mapping[str, object], detail: str) -> str:
     """want の値がどれも真なら「<tag>_OK」、偽が在れば「<tag>_NG <偽の名前,…>」の行に detail を続ける。"""
     bad = [k for k, v in want.items() if not v]
     return tag + "_OK" if not bad else tag + "_NG " + ",".join(bad) + "\n" + detail
 
 
-def git(cwd, *args):
+def git(cwd: pathlib.Path, *args: str) -> None:
     """試しの作業場で git を打つ(名前と宛先は試し用の物)。"""
     subprocess.run(["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", *args], cwd=cwd, check=True)
 
 
-def case(name):
-    def deco(fn):
+def case(name: str) -> Callable[[Case], Case]:
+    def deco(fn: Case) -> Case:
         CASES[name] = fn
         return fn
     return deco
 
 
 @case("pairs")
-def _pairs(tmp):
+def _pairs(tmp: str) -> str:
     """依頼と、それに対する返答が対で並ぶ。片方だけでは追いつけない。"""
     build(tmp, [ask("最初のお願い"), reply("承知しました。まず調べます"),
                 ask("次のお願い"), reply("直して push しました")])
@@ -120,7 +128,7 @@ def _pairs(tmp):
 
 
 @case("ignores-tool-results")
-def _ignores(tmp):
+def _ignores(tmp: str) -> str:
     """ツールの出力も user レコードとして落ちる。依頼に数えると往復数が壊れる。"""
     build(tmp, [ask("ほんとうの依頼"), tool_result(), tool_result(),
                 reply("やりました")])
@@ -128,7 +136,7 @@ def _ignores(tmp):
 
 
 @case("landmarks")
-def _landmarks(tmp):
+def _landmarks(tmp: str) -> str:
     """区切りになる操作（コミット・push・テスト）は名前で拾う。"""
     build(tmp, [ask("直して出して"),
                 reply("直します", tools=[("Bash", "bash tests/run.sh"),
@@ -137,7 +145,7 @@ def _landmarks(tmp):
 
 
 @case("tool-counts")
-def _tools(tmp):
+def _tools(tmp: str) -> str:
     """何のツールを何回使ったかを添える。作業の重さの手がかりになる。"""
     build(tmp, [ask("調べて"), reply("調べます", tools=[("Bash", "ls"),
                                                         ("Bash", "cat x"),
@@ -146,7 +154,7 @@ def _tools(tmp):
 
 
 @case("first-reply-only")
-def _first_reply(tmp):
+def _first_reply(tmp: str) -> str:
     """返答は最初のひとまとまりだけ。全文を並べると記録の写しになる。"""
     build(tmp, [ask("お願い"), reply("さいしょの結論"), reply("あとの続き")])
     out = run()
@@ -156,21 +164,21 @@ def _first_reply(tmp):
 
 
 @case("no-title")
-def _no_title(tmp):
+def _no_title(tmp: str) -> str:
     build(tmp, [ask("題のないセッションでのお願い"), reply("はい")], title=None)
     return run()
 
 
 @case("start-time")
-def _start(tmp):
+def _start(tmp: str) -> str:
     """開始は記録の 1 件目から取る。ファイルの ctime は追記のたび動く。"""
     build(tmp, [ask("ふるいお願い", at="2026-01-05T00:00:00.000Z"), reply("はい")])
     return run()
 
 
 @case("elide")
-def _elide(tmp):
-    recs = []
+def _elide(tmp: str) -> str:
+    recs: list[Rec] = []
     for i in range(30):
         recs += [ask(f"{i:02d} 番目のお願いです"), reply(f"{i:02d} に答えました")]
     build(tmp, recs)
@@ -178,8 +186,8 @@ def _elide(tmp):
 
 
 @case("full")
-def _full(tmp):
-    recs = []
+def _full(tmp: str) -> str:
+    recs: list[Rec] = []
     for i in range(30):
         recs += [ask(f"{i:02d} 番目のお願いです"), reply(f"{i:02d} に答えました")]
     build(tmp, recs)
@@ -187,7 +195,7 @@ def _full(tmp):
 
 
 @case("missing")
-def _missing(tmp):
+def _missing(tmp: str) -> str:
     cwd = pathlib.Path(tmp) / "empty"
     cwd.mkdir(parents=True, exist_ok=True)
     os.environ["CLAUDE_CONFIG_DIR"] = str(pathlib.Path(tmp) / "nowhere")
@@ -197,7 +205,7 @@ def _missing(tmp):
 
 
 @case("dotted-cwd")
-def _dotted(tmp):
+def _dotted(tmp: str) -> str:
     """作業場のパスに `.` を含む（herdr の `~/.herdr/worktrees/…`）ときも記録を見つける。
     置き場の名前は英数字以外が全部 `-` になるので、`/` だけを替えると外れていた（2026-10-19）。
     session id が有れば名前を作らずに探し、無ければ実物と同じ規則の名前で探す。"""
@@ -214,7 +222,7 @@ def _dotted(tmp):
 
 
 @case("other-session")
-def _other(tmp):
+def _other(tmp: str) -> str:
     """session id の記録が無いとき、同じ置き場の別の会話の記録へ黙って倒れない。
     並んだ会話の記録を、この会話の物として見せてしまう。"""
     build(tmp, [ask("並んだ別の会話のお願い"), reply("はい")],
@@ -227,19 +235,19 @@ def _other(tmp):
 
 
 @case("dirty-paths")
-def _dirty(tmp):
+def _dirty(tmp: str) -> str:
     """git status の行からパスを取るとき、位置で切らない。
 
     出力全体を strip すると 1 行目の先頭空白が消え、桁で切ると 1 文字欠ける。"""
     stripped = "M deploy/local/README.adoc\0 M hack/prune-disk.sh\0?? new.txt\0"
-    ft = wai.changemap.filetree
+    ft = filetree
     got = [e.path for e in ft.entries_from_records(ft.porcelain_records(stripped))]
     want = ["deploy/local/README.adoc", "hack/prune-disk.sh", "new.txt"]
     return ("DIRTY_OK" if got == want else f"DIRTY_NG {got}")
 
 
 @case("topic")
-def _topic(tmp):
+def _topic(tmp: str) -> str:
     """--topic はその語が出た往復だけを出す（/catchup が番号でない語で呼ばれたときの背骨）。
     大文字小文字は区別せず、返答の冒頭にしか無い語でも当てる。"""
     build(tmp, [ask("A の話"), reply("a に答えた"),
@@ -258,11 +266,11 @@ def _topic(tmp):
 
 
 @case("unseen-wording")
-def _unseen_wording(tmp):
+def _unseen_wording(tmp: str) -> str:
     """「見ていないもの」は実際の状態に合わせる: 省いた往復と話題で外した往復は件数と、それで何を
     見落としうるかを書き、--full で省いていなければ書かない。返答は --full でも最初のひとまとまり
     なので「冒頭だけ」は常に言う。"""
-    recs = []
+    recs: list[Rec] = []
     for i in range(30):
         recs += [ask(f"{i:02d} 番目のお願いです"), reply(f"{i:02d} に答えました")]
     build(tmp, recs)
@@ -276,10 +284,10 @@ def _unseen_wording(tmp):
 
 
 @case("stance")
-def _stance(tmp):
+def _stance(tmp: str) -> str:
     """立場の判定は lib/stance.py の純関数（/catchup と共用）。レビューを送った後は GitHub が
     依頼から外すので、送ったレビューも数える。「どちらでもない」とは言わない。"""
-    s = wai.stance
+    s = stance
     got = [s("me", "me"), s("me", "me", is_pr=False), s("me", "x", requested=["me"]),
            s("me", "x", reviewed=True), s("me", "x", assignees=["me"]),
            s("me", "x", spoke=True), s("me", "x")]
@@ -288,7 +296,7 @@ def _stance(tmp):
 
 
 @case("dirty-tree")
-def _dirty_tree(tmp):
+def _dirty_tree(tmp: str) -> str:
     """未コミットの変更が木で出る。周辺の追跡ファイルも薄く並び、新規は行頭 +、変更は ~。
     そのまま diff の枠に貼れる形（行頭 1 桁が印）。"""
     cwd = build(tmp, [ask("木を見せて"), reply("はい")])
@@ -318,7 +326,7 @@ def _dirty_tree(tmp):
     return verdict("TREE", want, out)
 
 
-def _frames_setup(cwd):
+def _frames_setup(cwd: pathlib.Path) -> None:
     """枠の試験の作業場: 初期の commit のあと、変更・未追跡・add 済み・バイナリ・改名＋変更を作る。"""
     git(cwd, "init", "-q")
     (cwd / "src").mkdir()
@@ -346,7 +354,7 @@ def _frames_setup(cwd):
     (cwd / "src" / "new_name.py").write_text("def moved():\n    return 99\n" + tail, encoding="utf-8")
 
 
-def _frames_want(out, one, refused):
+def _frames_want(out: str, one: str, refused: str) -> dict[str, bool]:
     """枠の出力 out・--frame の出力 one・拒まれた文 refused から、枠の検査の真偽を返す。"""
     return {
         "heading": "変更の中身（" in out and "=== src/x.py" in out,
@@ -360,7 +368,7 @@ def _frames_want(out, one, refused):
         "frame_option": "=== src/x.py" in one and "    | #│  x = 1" in one and "変更の中身" not in one,
         "frame_refuses_no_diff": "diff にない" in refused,
         "jump": "    ジャンプ先 src/x.py:1\n    | def f():" in out and "    ジャンプ先 src/x.py:1\n    | def f():" in one,
-        "jump_in_heading": wai.changeframe.JUMP_NOTE in out,
+        "jump_in_heading": changeframe.JUMP_NOTE in out,
         "jump_for_new": "    ジャンプ先 src/n.py:1" in out and "    ジャンプ先 src/s.py:1" in out,
         "prose_framed": "=== doc.md" in out and "    ジャンプ先 doc.md:1" in out
                         and "    | 足した行" in out and "    | <!-- ┏━━ 追加 " in out,
@@ -374,7 +382,7 @@ def _frames_want(out, one, refused):
 
 
 @case("frames")
-def _frames(tmp):
+def _frames(tmp: str) -> str:
     """未コミットの変更の中身は、今の姿に機械が帯を入れた枠で出る（関数まるごと、言語のコメント記法）。
     未追跡の新規 file は diff に無いので先頭と骨組みだけ。--frame path は 1 file を上限なしで出す。
     各枠の前の「飛び先 path:行」はローカルの file の行番号（-W なので関数の先頭。def f() は 1 行目）。"""
@@ -388,8 +396,8 @@ def _frames(tmp):
     except SystemExit as e:
         refused = str(e)
     want = _frames_want(out, one, refused)
-    with mock.patch.object(wai.changemap, "frame_diff", lambda **kw: None):
-        failed = "\n".join(wai.changemap.frames_section(cwd, ["src/x.py"]))
+    with swap(changemap, changemap.frame_diff)(lambda cwd=None, rev="HEAD", paths=(): None):
+        failed = "\n".join(changemap.frames_section(cwd, ["src/x.py"]))
     # 文の言い回しは見ない。失敗と言い、file ごとの枠や「diff に無い」の断定（変更なしに読める）を出さないこと
     want["diff_failure_is_not_a_verdict"] = (
         "失敗" in failed and "===" not in failed and "diff にない" not in failed)
@@ -397,7 +405,7 @@ def _frames(tmp):
 
 
 @case("pick-reference")
-def _pick(tmp):
+def _pick(tmp: str) -> str:
     """立場の対象は、会話で一番呼ばれている番号を最優先にする。
 
     ブランチから引くと、別件のブランチに居るだけで別の PR を拾う。頻度が同じなら
@@ -409,11 +417,11 @@ def _pick(tmp):
 
 
 @case("prompt-sources")
-def _sources(tmp):
+def _sources(tmp: str) -> str:
     """人の発言は transcript.prompt_source で見分ける。Claude Code が足した suggestion_accepted
     （出された次の発言の候補を人が受けて送った物）も依頼に数え、sdk・system は数えない。知らない値は数えずに
     注記で知らせ、返答が有るのに依頼が 0 件のときも知らせる"""
-    def said(text, source):
+    def said(text: str, source: str) -> Rec:
         return {**ask(text), "promptSource": source}
     build(tmp, [said("打った依頼", "typed"), reply("はい"), said("候補を受けた依頼", "suggestion_accepted"),
                 reply("続けます"), said("裏の知らせ", "system"), said("声の依頼", "voice_input"), reply("ok")])
@@ -427,7 +435,7 @@ def _sources(tmp):
     return verdict("SOURCES", want, out + "\n---\n" + zero)
 
 
-def main():
+def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in CASES:
         sys.exit("使い方: what-am-i-doing-case.py <" + "|".join(CASES) + ">")
     # ケースは作業場へ chdir する。戻さずに片づけると、Windows は使用中の

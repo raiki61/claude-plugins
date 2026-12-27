@@ -6,11 +6,13 @@ git の状態を動かす物は、台本が一時のリポジトリを作って�
 import contextlib
 import io
 import os
+import pathlib
 import re
 import stat
+import types
 
 import pytest
-from case_scripts import PYTHON, check, ran, rows
+from case_scripts import PYTHON, Row, check, ran, rows
 from gate_hook import REPO, load
 
 SCRIPTS = REPO / "attention" / "scripts"
@@ -219,11 +221,11 @@ CASES = [
 
 
 @pytest.mark.parametrize("row", CASES)
-def test_attention(row):
+def test_attention(row: Row) -> None:
     check(row)
 
 
-def test_every_switch_case_is_in_the_table():
+def test_every_switch_case_is_in_the_table() -> None:
     """catchup --switch: 表のケースと台本のケース（CASES）が 1 つずつ揃う
 
     台本に足して表に足し忘れたケースは、誰にも回されない"""
@@ -234,26 +236,27 @@ def test_every_switch_case_is_in_the_table():
 
 # ---- --out（報告を一時のファイルに書き、置き場とセクションの行番号だけを出す旗） ----
 @pytest.fixture
-def outfile(monkeypatch):
+def outfile(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     monkeypatch.syspath_prepend(str(SCRIPTS / "lib"))
     return load(SCRIPTS / "lib" / "outfile.py")
 
 
-@pytest.mark.parametrize("name, argv, field, want, call", [
-    ("whose-turn", ["--materials", "taro", "--out"], "login", "taro", "--materials $ARGUMENTS --out"),
-    ("catchup", ["--switch", "1569", "指摘", "--out"], "words", ["1569", "指摘"], "`catchup.py --switch <それ> --out`"),
-    ("what-am-i-doing", ["--topic", "今の修正", "--out"], "topic", ["今の修正"], 'what-am-i-doing.py" --out'),
+@pytest.mark.parametrize("name, body, definition, argv, field, want, call", [
+    ("whose-turn", "lib/whose_turn_cli.py", ["判定の定義"], ["--materials", "taro", "--out"], "login", "taro", "--materials $ARGUMENTS --out"),
+    ("catchup", "catchup.py", [], ["--switch", "1569", "指摘", "--out"], "words", ["1569", "指摘"], "`catchup.py --switch <それ> --out`"),
+    ("what-am-i-doing", "lib/what_am_i_doing.py", [], ["--topic", "今の修正", "--out"], "topic", ["今の修正"], 'what-am-i-doing.py" --out'),
 ])
-def test_out_takes_no_value(monkeypatch, name, argv, field, want, call):
+def test_out_takes_no_value(monkeypatch: pytest.MonkeyPatch, name: str, body: str, definition: list[str], argv: list[str], field: str,
+                            want: str | list[str], call: str) -> None:
     """--out に値を取らせると、`<位置引数> --out` の並びで位置引数を吸う。手順書が同じ並びで呼び、読み戻しの Read を allowed-tools に持つ"""
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    parsed = load(SCRIPTS / (name + ".py")).parser().parse_args(argv)
+    monkeypatch.syspath_prepend(str(SCRIPTS / "lib"))
+    parsed = load(SCRIPTS / body).parser(*definition).parse_args(argv)
     assert parsed.out is True and getattr(parsed, field) == want
     skill = (REPO / "attention" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
     assert "allowed-tools: Bash, Read" in skill and call in skill
 
 
-def test_the_section_lines_stop_at_the_mark(outfile):
+def test_the_section_lines_stop_at_the_mark(outfile: types.ModuleType) -> None:
     """セクションの行番号は Read の offset に直に使う。材料の本文は行頭に ## を持ちうるので、印を渡した呼び手ではそこで止める"""
     body = "# 題\n## 経過（依頼と）\n本文\n## いま手元\n==== 印 ====\n## 人の本文が持つ見出し"
     assert outfile.index(body) == ["2 経過", "4 いま手元", "6 人の本文が持つ見出し"]
@@ -262,7 +265,7 @@ def test_the_section_lines_stop_at_the_mark(outfile):
     assert len(folded) < 30 and folded[-1] == "…"
 
 
-def test_the_report_file_is_only_for_its_owner(outfile, monkeypatch, tmp_path):
+def test_the_report_file_is_only_for_its_owner(outfile: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """open() で作ると umask 任せで 0644 になり、/tmp では同じ機械の別の利用者が PR や issue の中身を読める"""
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     said = io.StringIO()

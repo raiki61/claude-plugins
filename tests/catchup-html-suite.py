@@ -15,6 +15,7 @@ VS Code の socket の選び方（新しい順・生きているものだけ・�
 import importlib
 import sys
 import unittest
+from typing import Optional
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -23,7 +24,7 @@ for _stream in (sys.stdout, sys.stderr):
 PARTS = ("catchup_html_page", "catchup_html_settings", "catchup_html_wiring")
 
 
-def load_tests(loader, tests, pattern):
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: Optional[str]) -> unittest.TestSuite:
     """unittest の load_tests の決まり（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で、部品の試験を足す。"""
     for name in PARTS:
         tests.addTests(loader.loadTestsFromModule(importlib.import_module(name)))

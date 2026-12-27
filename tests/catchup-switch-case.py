@@ -15,6 +15,8 @@ Windows では作業場を消せないことがあるので、片づけは `Temp
 任せる（手で持っていたのはこの引数が 3.10 からで配布の下限が 3.9 だった頃の名残）。cwd は変えず、path を渡す
 （chdir を忘れた検査が 試験からこのリポジトリ本体に git switch を打つのを防ぐ）。"""
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import shlex
@@ -22,12 +24,22 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable, Mapping
+from typing import Optional, TYPE_CHECKING
+from unittest import mock
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-from catchup_case_fixtures import catchup, pr  # noqa: E402
+from catchup_case_fixtures import Head, HeadRepository, issue, pr, PrAnswer  # noqa: E402
+import catchup_local  # noqa: E402
+import catchup_node  # noqa: E402
+import catchup_switch  # noqa: E402
+from kit import localgit  # noqa: E402
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 GIT = ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t",
        "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"]
@@ -35,13 +47,13 @@ HEAD_REF = "feat/1569-x"
 NUM = 1569
 
 
-def git(repo, *args):
+def git(repo: str, *args: str) -> str:
     r = subprocess.run([*GIT, "-C", repo, *args], check=True, capture_output=True,
                        encoding="utf-8", errors="replace")
     return r.stdout.strip()
 
 
-def git_runs_sh(tmp):
+def git_runs_sh(tmp: str) -> bool:
     """git が sh でコマンドを起動できるか（hook と GIT_SSH_COMMAND は git が sh で起動する）。OS の名前で推し量らず、git に sh の
     別名を 1 回起動させて確かめる——Git for Windows は同梱の sh で起動するので、PATH に sh が在るかとも別の問い"""
     try:
@@ -51,7 +63,7 @@ def git_runs_sh(tmp):
         return False
 
 
-def write(repo, rel, text):
+def write(repo: str, rel: str, text: str) -> str:
     path = os.path.join(repo, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -59,12 +71,12 @@ def write(repo, rel, text):
     return path
 
 
-def read(repo, rel):
+def read(repo: str, rel: str) -> str:
     with open(os.path.join(repo, rel), encoding="utf-8") as f:
         return f.read()
 
 
-def make_repo(tmp):
+def make_repo(tmp: str) -> str:
     """main に 2 file の commit、origin は o/r、head のブランチ feat/1569-x は main と同じ先端。"""
     repo = os.path.join(tmp, "r")
     os.makedirs(repo)
@@ -78,7 +90,7 @@ def make_repo(tmp):
     return repo
 
 
-def make_origin(tmp, repo, owner="o", name="r"):
+def make_origin(tmp: str, repo: str, owner: str = "o", name: str = "r") -> str:
     """origin を、その場に作った bare リポジトリに向ける（path の末尾が owner/name.git なので origin_is が
     通る）。ローカルに無いブランチを fetch する検査用——GitHub には触らない。戻り値は bare の path。"""
     bare = os.path.join(tmp, owner, f"{name}.git")
@@ -88,48 +100,54 @@ def make_origin(tmp, repo, owner="o", name="r"):
     return bare
 
 
-def new_commit(repo, parent, msg):
+def new_commit(repo: str, parent: str, msg: str) -> str:
     """parent の子 commit を、木はそのままで作る（ブランチは動かさない）。"""
     return git(repo, "commit-tree", git(repo, "write-tree"), "-p", parent, "-m", msg)
 
 
-def node(repo, **over):
+def head_at(oid: str) -> Head:
+    """head の commit が oid の PR の答え（チェックは 1 本も無い）"""
+    return {"nodes": [{"commit": {"oid": oid, "statusCheckRollup": None}}]}
+
+
+def node(repo: str, **over: Unpack[PrAnswer]) -> catchup_node.PullRequest:
     """読み終えた PR。over は GitHub の答えの形で渡す（state・既定ブランチ・maintainerCanModify などの既定は pr が持つ）。"""
-    head = {"nodes": [{"commit": {"oid": git(repo, "rev-parse", "HEAD")}}]}
-    return pr(**{"headRefName": HEAD_REF, "head": head, **over})
+    answer: PrAnswer = {"headRefName": HEAD_REF, "head": head_at(git(repo, "rev-parse", "HEAD")), **over}
+    return pr(**answer)
 
 
-def call(repo, n=None, num=NUM):
+def call(repo: str, n: Optional[catchup_node.Node] = None, num: int = NUM) -> tuple[str, Optional[str]]:
     """戻り値は (見出しの行, 居るブランチ名 or None)。"""
-    lines, on = catchup.catchup_switch.switch_branch("o", "r", num, n if n is not None else node(repo), cwd=repo)
+    lines, on = catchup_switch.switch_branch("o", "r", num, n if n is not None else node(repo), cwd=repo)
     return "\n".join(lines), on
 
 
-def current(repo):
+def current(repo: str) -> str:
     return git(repo, "branch", "--show-current")
 
 
-def heads(repo):
+def heads(repo: str) -> list[str]:
     return git(repo, "for-each-ref", "--format=%(refname)", "refs/heads/").splitlines()
 
 
-def verdict(want, out):
+def verdict(want: Mapping[str, object], out: str) -> str:
     bad = [k for k, v in want.items() if not v]
     return "SWITCH_OK" if not bad else "SWITCH_NG " + ",".join(bad) + "\n" + out
 
 
-CASES = {}
+Case = Callable[[str], str]  # 一時の置き場を受け、結果の行を返す
+CASES: dict[str, Case] = {}
 
 
-def case(name):
-    def deco(fn):
+def case(name: str) -> Callable[[Case], Case]:
+    def deco(fn: Case) -> Case:
         CASES[name] = fn
         return fn
     return deco
 
 
 @case("moved")
-def _moved(tmp):
+def _moved(tmp: str) -> str:
     """きれいな木なら移る。元のブランチ名が行に残る（git switch - の戻り先）。"""
     repo = make_repo(tmp)
     out, on = call(repo)
@@ -139,7 +157,7 @@ def _moved(tmp):
 
 
 @case("dirty")
-def _dirty(tmp):
+def _dirty(tmp: str) -> str:
     """追跡ファイルの未コミット（両ブランチで中身が同じ file の変更 + staged の追加）では移らず、変更もそのまま。
     ブランチで中身が違う file だと guard を消しても git が拒んで緑のままなので、同じ file で汚す。"""
     repo = make_repo(tmp)
@@ -154,7 +172,7 @@ def _dirty(tmp):
 
 
 @case("untracked")
-def _untracked(tmp):
+def _untracked(tmp: str) -> str:
     """未追跡だけなら移り、file は持ち越される（行にその数）。"""
     repo = make_repo(tmp)
     write(repo, "stray.txt", "u\n")
@@ -165,7 +183,7 @@ def _untracked(tmp):
 
 
 @case("ignored")
-def _ignored(tmp):
+def _ignored(tmp: str) -> str:
     """ignored の file を対象のブランチが追跡していれば、上書きせずに止まる（--no-overwrite-ignore）。
     邪魔している path が行に出る（拒否文の 1 行目は総称で、path は 2 行目以降）。"""
     repo = make_repo(tmp)
@@ -184,7 +202,7 @@ def _ignored(tmp):
 
 
 @case("already")
-def _already(tmp):
+def _already(tmp: str) -> str:
     """既に居れば移らず、居る扱い（ローカルのセクションが付く）。"""
     repo = make_repo(tmp)
     git(repo, "switch", "-q", HEAD_REF)
@@ -194,7 +212,7 @@ def _already(tmp):
 
 
 @case("worktree")
-def _worktree(tmp):
+def _worktree(tmp: str) -> str:
     """別の worktree に checkout 済みのブランチには移らず、機械の言葉でその旨（git の fatal を出さない）。
     その worktree の dir が消えていれば（prune 前）「そこで続ける」とは言わず、prune を案内する。"""
     repo = make_repo(tmp)
@@ -210,7 +228,7 @@ def _worktree(tmp):
                     "still": current(repo) == "main"}, out + "\n" + out2)
 
 
-def _origin_only_branch(tmp):
+def _origin_only_branch(tmp: str) -> tuple[str, str]:
     """origin にだけ有るブランチ only-origin（main より 1 commit 先）を持つ repo を作り、(repo, その先端) を返す。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
@@ -233,25 +251,25 @@ def _origin_only_branch(tmp):
 
 
 @case("branch-name")
-def _branch_name(tmp):
+def _branch_name(tmp: str) -> str:
     """ブランチ名で呼ばれたときの switch_to_branch: ローカルのブランチへ移る／origin にだけ有るブランチは origin/<名前> を追跡する
     ブランチを作って移る／既に居ればその旨／追跡 file に未コミットがあれば移らず理由と今の位置。移ったブランチで
     ahead_of_default が既定ブランチより先の commit の変更（木と枠）を出し、main では何も出さない。"""
     repo, new = _origin_only_branch(tmp)
-    exists = catchup.localgit.branch_exists("only-origin", cwd=repo)
-    local_exists = catchup.localgit.branch_exists(HEAD_REF, cwd=repo)
-    none_exists = catchup.localgit.branch_exists("nope", cwd=repo)
+    exists = localgit.branch_exists("only-origin", cwd=repo)
+    local_exists = localgit.branch_exists(HEAD_REF, cwd=repo)
+    none_exists = localgit.branch_exists("nope", cwd=repo)
     git(repo, "remote", "set-head", "origin", "main")   # origin/HEAD が有っても HEAD・HEAD~1 はブランチではない
-    not_a_branch = not any(catchup.localgit.branch_exists(t, cwd=repo) for t in ("HEAD", "HEAD~1", "main~1"))
-    on_main = catchup.catchup_local.ahead_of_default(cwd=repo)
-    lines1, on1 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # origin から作って移る
+    not_a_branch = not any(localgit.branch_exists(t, cwd=repo) for t in ("HEAD", "HEAD~1", "main~1"))
+    on_main = catchup_local.ahead_of_default(cwd=repo)
+    lines1, on1 = catchup_switch.switch_to_branch("only-origin", cwd=repo)   # origin から作って移る
     tip1 = git(repo, "rev-parse", "HEAD")
     upstream1 = git(repo, "rev-parse", "--symbolic-full-name", "only-origin@{upstream}")
-    ahead = "\n".join(catchup.catchup_local.ahead_of_default(cwd=repo))
-    lines2, on2 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 既に居る
-    lines3, on3 = catchup.catchup_switch.switch_to_branch(HEAD_REF, cwd=repo)        # ローカルのブランチへ
+    ahead = "\n".join(catchup_local.ahead_of_default(cwd=repo))
+    lines2, on2 = catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 既に居る
+    lines3, on3 = catchup_switch.switch_to_branch(HEAD_REF, cwd=repo)        # ローカルのブランチへ
     write(repo, "a.txt", "dirty\n")
-    lines4, on4 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 追跡 file が汚れている → 移らない
+    lines4, on4 = catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 追跡 file が汚れている → 移らない
     return verdict({
         "exists": exists and local_exists and not none_exists,
         "head_is_not_a_branch": not_a_branch,
@@ -274,7 +292,7 @@ def _branch_name(tmp):
 
 
 @case("remote-only")
-def _remote_only(tmp):
+def _remote_only(tmp: str) -> str:
     """origin にだけあるブランチは、その 1 本を fetch して作り、移る（名前・追跡先は gh pr checkout と同じ）。ローカルの
     origin/<ブランチ> の追跡 ref が古くても、fetch した先端で作る（fetch せずにローカルの ref から作ると古いブランチになる）。
     ローカルにあるブランチ（main・feat）は動かない。"""
@@ -288,7 +306,7 @@ def _remote_only(tmp):
     git(repo, "update-ref", "refs/remotes/origin/pr-head", old)  # ローカルの追跡 ref は古い
     git(repo, "update-ref", "refs/heads/origin/pr-head", old)  # 短縮名 origin/pr-head を曖昧にする同名のブランチ
     write(repo, "stray.txt", "u\n")
-    out, on = call(repo, node(repo, headRefName="pr-head", head={"nodes": [{"commit": {"oid": new}}]}))
+    out, on = call(repo, node(repo, headRefName="pr-head", head=head_at(new)))
     return verdict({"line": "ブランチ pr-head: ローカルになかったので origin/pr-head から作って main から切り替えた"
                     "（未追跡 1 件は持ち越した）" in out and "gh pr checkout" not in out,
                     "branch": current(repo) == "pr-head", "on": on == "pr-head",
@@ -302,7 +320,7 @@ def _remote_only(tmp):
 
 
 @case("remote-dirty")
-def _remote_dirty(tmp):
+def _remote_dirty(tmp: str) -> str:
     """ローカルに無いブランチでも guard は先——追跡ファイルに未コミットがあれば fetch もせず止まる（古い追跡 ref が
     そのまま＝fetch していない証拠）。ブランチは作らない。止まった行に今どこに居るかが添う。"""
     repo = make_repo(tmp)
@@ -312,7 +330,7 @@ def _remote_dirty(tmp):
     git(repo, "push", "-q", "origin", f"{new}:refs/heads/pr-head")
     git(repo, "update-ref", "refs/remotes/origin/pr-head", old)
     write(repo, "same.txt", "same\nedited\n")
-    out, on = call(repo, node(repo, headRefName="pr-head", head={"nodes": [{"commit": {"oid": new}}]}))
+    out, on = call(repo, node(repo, headRefName="pr-head", head=head_at(new)))
     # 片付けた後の一手は「もう一度 /catchup」——git switch pr-head はブランチが無いので失敗するか、古い追跡 ref から作る
     return verdict({"line": "未コミットの変更 1 件" in out and "（ローカルは main のまま）" in out
                     and f"→ もう一度 /catchup {NUM}" in out and "git switch pr-head" not in out,
@@ -322,7 +340,7 @@ def _remote_dirty(tmp):
 
 
 @case("remote-ignored")
-def _remote_ignored(tmp):
+def _remote_ignored(tmp: str) -> str:
     """origin から作るときも ignored の file を上書きしない（switch -c にも --no-overwrite-ignore）。拒まれたら
     ブランチは作られず、ローカルの file もそのまま。"""
     repo = make_repo(tmp)
@@ -337,7 +355,7 @@ def _remote_ignored(tmp):
     with open(os.path.join(repo, ".git", "info", "exclude"), "a", encoding="utf-8") as f:
         f.write(".vscode/\n")
     write(repo, ".vscode/settings.json", "PRIVATE\n")
-    out, on = call(repo, node(repo, headRefName="vs-branch", head={"nodes": [{"commit": {"oid": head}}]}))
+    out, on = call(repo, node(repo, headRefName="vs-branch", head=head_at(head)))
     return verdict({"line": "作れなかった" in out and "settings.json" in out and "（ローカルは main のまま）" in out,
                     "branch": current(repo) == "main", "not_on": not on,
                     "no_new_branch": "refs/heads/vs-branch" not in heads(repo),
@@ -345,7 +363,7 @@ def _remote_ignored(tmp):
 
 
 @case("none")
-def _none(tmp):
+def _none(tmp: str) -> str:
     """ローカルにも origin にも無ければそう言い、ブランチは作らない——merge 済みでブランチが削除された PR ならその旨と、
     refs/pull/N/head からの取り方。origin に届かなければ（認証・URL 違い）git の言い分を添える。どちらも
     ローカルの origin/<ブランチ> の古い ref からは作らない。"""
@@ -364,11 +382,9 @@ def _none(tmp):
         slow = write(tmp, "slow-ssh", "#!/bin/sh\nsleep 5\n")
         os.chmod(slow, 0o755)
         # git は GIT_SSH_COMMAND を sh のコマンドとして読むので、Windows の逆斜線の path は前向きに直して引用する
-        os.environ["GIT_SSH_COMMAND"] = shlex.quote(slow.replace(os.sep, "/"))
-        saved, catchup.catchup_switch.FETCH_TIMEOUT = catchup.catchup_switch.FETCH_TIMEOUT, short
-        out3, on3 = call(repo, node(repo, headRefName="nope"))
-        catchup.catchup_switch.FETCH_TIMEOUT = saved
-        del os.environ["GIT_SSH_COMMAND"]
+        ssh = shlex.quote(slow.replace(os.sep, "/"))
+        with mock.patch.dict(os.environ, GIT_SSH_COMMAND=ssh), mock.patch.object(catchup_switch, "FETCH_TIMEOUT", short):
+            out3, _ = call(repo, node(repo, headRefName="nope"))
     else:
         print("  ok   応答の無い origin は FETCH_TIMEOUT 秒で切る # SKIP sh: git が ssh の代役の script を起動する sh が無い")
     return verdict({"gone": "origin にももうない（PR は merge 済みで、ブランチは削除済み）" in out
@@ -381,7 +397,7 @@ def _none(tmp):
 
 
 @case("fork-remote")
-def _fork_remote(tmp):
+def _fork_remote(tmp: str) -> str:
     """fork の PR のブランチがローカルに無ければ origin の refs/pull/N/head から作って移る。追跡先は gh pr checkout と
     同じ——既定は origin の refs/pull/N/head（pull は効き、push は上流名が違うので git が拒む）、PR が
     maintainer の push を許していれば fork の URL の refs/heads/<head>。"""
@@ -390,26 +406,27 @@ def _fork_remote(tmp):
     head = new_commit(repo, "main", "on-fork")
     git(repo, "push", "-q", "origin", f"{head}:refs/pull/{NUM}/head")
     n = node(repo, headRefName="fork-feat", headRepository={"nameWithOwner": "other/r"},
-             head={"nodes": [{"commit": {"oid": head}}]})
-    def again(**over):
+             head=head_at(head))
+
+    def again(pr: catchup_node.PullRequest) -> tuple[str, Optional[str]]:
         """main に戻してブランチを消してから、もう一度呼ぶ（毎回「ローカルに無い」状態から始める）。"""
         git(repo, "switch", "-q", "main")
         git(repo, "branch", "-q", "-D", "fork-feat")
-        return call(repo, dataclasses.replace(n, **over))
+        return call(repo, pr)
 
-    def cfg():
+    def cfg() -> tuple[str, ...]:
         return tuple(git(repo, "config", "--get", f"branch.fork-feat.{k}")
                      for k in ("remote", "pushRemote", "merge"))
 
     out1, on1 = call(repo, n)
     moved1 = current(repo) == "fork-feat" and git(repo, "rev-parse", "HEAD") == head
     cfg1 = cfg()
-    out2, on2 = again(maintainer_can_modify=True)
+    out2, on2 = again(dataclasses.replace(n, maintainer_can_modify=True))
     moved2 = current(repo) == "fork-feat" and git(repo, "rev-parse", "HEAD") == head
     cfg2 = cfg()
     fork_bare = bare.replace(os.path.join(tmp, "o", "r.git"), os.path.join(tmp, "other", "r.git"))
     # 消えた fork（headRepository null）は maintainerCanModify でも fork の URL が無いので origin の refs/pull へ
-    out3, on3 = again(head_repo=None, maintainer_can_modify=True)
+    out3, on3 = again(dataclasses.replace(n, head_repo=None, maintainer_can_modify=True))
     cfg3 = cfg()
     # 追跡先が書けなければ（他のセッションが .git/config を書いている最中 = config.lock）移った上で注釈
     git(repo, "switch", "-q", "main")
@@ -432,7 +449,7 @@ def _fork_remote(tmp):
 
 
 @case("origin-mismatch")
-def _origin_mismatch(tmp):
+def _origin_mismatch(tmp: str) -> str:
     """origin が別のリポジトリなら移らない。origin が無くてもその旨。"""
     repo = make_repo(tmp)
     git(repo, "remote", "set-url", "origin", "https://github.com/x/y.git")
@@ -447,32 +464,32 @@ def _origin_mismatch(tmp):
 
 
 @case("no-git")
-def _no_git(tmp):
+def _no_git(tmp: str) -> str:
     """git の checkout でない場所なら移らない（落ちない）。"""
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
-    lines, on = catchup.catchup_switch.switch_branch("o", "r", NUM, pr(headRefName=HEAD_REF), cwd=plain)
+    lines, on = catchup_switch.switch_branch("o", "r", NUM, pr(headRefName=HEAD_REF), cwd=plain)
     out = "\n".join(lines)
     return verdict({"line": "git の checkout がない" in out, "not_on": not on}, out)
 
 
 @case("status-none")
-def _status_none(tmp):
+def _status_none(tmp: str) -> str:
     """guard の git status が読めなければ（None）止める（空 "" と同じにしない＝fail-open にしない）。
     git status を決定的に失敗させる方法が無いので、判断を持つ純関数 tree_blocker で見る。"""
-    none = catchup.catchup_switch.tree_blocker(None, "x")
-    clean = catchup.catchup_switch.tree_blocker("", "x")
+    none = catchup_switch.tree_blocker(None, "x")
+    clean = catchup_switch.tree_blocker("", "x")
     return verdict({"none_blocks": none[0] is not None and "読めない" in none[0],
                     "clean_passes": clean == (None, 0)}, f"{none} {clean}")
 
 
 @case("fork")
-def _fork(tmp):
+def _fork(tmp: str) -> str:
     """fork の PR は名前だけでは移らない。ローカルの同名のブランチが head の commit を含めば移る（ローカルが先でも）。
     含まなければ（無関係・ローカルが head より古い）移らない。head の commit を持っていなければ照合できない。
     逆向きだけ（ローカルの先端が head の先祖）で移ると、head が main の fork PR でローカルの main に移る。"""
     repo = make_repo(tmp)
-    fork = {"nameWithOwner": "other/r"}
+    fork: HeadRepository = {"nameWithOwner": "other/r"}
     base = git(repo, "rev-parse", "HEAD")
     # ローカルの feat を main より 1 commit 先にする（head = main の先端。ローカルが head を含む）
     git(repo, "update-ref", f"refs/heads/{HEAD_REF}", new_commit(repo, base, "ahead"))
@@ -481,12 +498,12 @@ def _fork(tmp):
     git(repo, "switch", "-q", "main")
     # head がローカルの feat の子（ローカルが古い）。逆向きの判定なら移ってしまう
     child = new_commit(repo, HEAD_REF, "newer-on-fork")
-    out_old, on_old = call(repo, node(repo, headRepository=fork, head={"nodes": [{"commit": {"oid": child}}]}))
+    out_old, on_old = call(repo, node(repo, headRepository=fork, head=head_at(child)))
     orphan = git(repo, "commit-tree", git(repo, "write-tree"), "-m", "orphan")  # 親が無いので new_commit では作れない
     out_unrel, on_unrel = call(repo, node(repo, headRepository=fork,
-                                          head={"nodes": [{"commit": {"oid": orphan}}]}))
+                                          head=head_at(orphan)))
     out_none, on_none = call(repo, node(repo, headRepository=fork,
-                                        head={"nodes": [{"commit": {"oid": "0" * 40}}]}))
+                                        head=head_at("0" * 40)))
     still = current(repo) == "main"
     return verdict({
         "ahead_moves": "から切り替えた" in out_ahead and on_ahead == HEAD_REF and moved,
@@ -499,7 +516,7 @@ def _fork(tmp):
 
 
 @case("fork-main")
-def _fork_main(tmp):
+def _fork_main(tmp: str) -> str:
     """head が main の fork PR: ローカルの main は候補にしない（base 側のブランチで、fork の main とは別物）。gh pr checkout が
     付ける <fork の owner>/main の名前がローカルに無ければ refs/pull/N/head からその名前で作って移り、あればそれに
     移る。既定ブランチ名が node に無ければ（取れなかったとき）従来どおりローカルの main を照合して「含まない」で
@@ -507,13 +524,14 @@ def _fork_main(tmp):
     決められないと言う。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
-    fork = {"nameWithOwner": "other/r"}
+    fork: HeadRepository = {"nameWithOwner": "other/r"}
     base = git(repo, "rev-parse", "main")
     head = new_commit(repo, "main", "on-fork-main")
     git(repo, "push", "-q", "origin", f"{head}:refs/pull/{NUM}/head")
-    from_main = {"headRefName": "main", "headRepository": fork, "head": {"nodes": [{"commit": {"oid": head}}]}}
+    from_main: PrAnswer = {"headRefName": "main", "headRepository": fork, "head": head_at(head)}
     n = node(repo, **from_main)
-    out_nodef, on_nodef = call(repo, node(repo, baseRepository=None, **from_main))
+    no_default: PrAnswer = {**from_main, "baseRepository": None}
+    out_nodef, on_nodef = call(repo, node(repo, **no_default))
     stayed = current(repo) == "main"
     out_made, on_made = call(repo, n)
     made = current(repo) == "other/main" and git(repo, "rev-parse", "HEAD") == head
@@ -521,9 +539,9 @@ def _fork_main(tmp):
     out_pref, on_pref = call(repo, n)
     moved = current(repo) == "other/main"
     git(repo, "switch", "-q", "main")
-    out_null, on_null = call(repo, node(repo, headRepository=None, head={"nodes": [{"commit": {"oid": head}}]}))
+    out_null, on_null = call(repo, node(repo, headRepository=None, head=head_at(head)))
     out_null_main, on_null_main = call(repo, node(repo, headRefName="main", headRepository=None,
-                                                  head={"nodes": [{"commit": {"oid": head}}]}))
+                                                  head=head_at(head)))
     return verdict({
         "no_default_stays": "既にチェックアウトしている" not in out_nodef and "含まない" in out_nodef and not on_nodef and stayed,
         "made": "ブランチ other/main: ローカルになかったので PR の head" in out_made and on_made == "other/main"
@@ -537,7 +555,7 @@ def _fork_main(tmp):
 
 
 @case("triangular")
-def _triangular(tmp):
+def _triangular(tmp: str) -> str:
     """三角 workflow（origin が自分の fork で、PR の head がその fork）: ローカルは head の側なので名前一致で移る。"""
     repo = make_repo(tmp)
     git(repo, "remote", "set-url", "origin", "https://github.com/other/r.git")
@@ -547,7 +565,7 @@ def _triangular(tmp):
 
 
 @case("hook")
-def _hook(tmp):
+def _hook(tmp: str) -> str:
     """post-checkout hook が非 0 でも HEAD は移っているので、移った扱い（終了コードで判定しない）。
     hook の言い分は行に添える（git が hook の sh を起動できない環境では、そこは見ない。global の
     core.hooksPath は main() で読ませないようにしてある）。"""
@@ -564,7 +582,7 @@ def _hook(tmp):
 
 
 @case("lock")
-def _lock(tmp):
+def _lock(tmp: str) -> str:
     """index.lock（他のセッションが git を動かしている最中）なら移れず、その file 名が行に出る。"""
     repo = make_repo(tmp)
     write(repo, os.path.join(".git", "index.lock"), "")
@@ -574,7 +592,7 @@ def _lock(tmp):
 
 
 @case("tag-shadow")
-def _tag_shadow(tmp):
+def _tag_shadow(tmp: str) -> str:
     """同名のタグがあってもブランチを見失わない（%(refname:short) は heads/x になる）。"""
     repo = make_repo(tmp)
     git(repo, "tag", HEAD_REF)
@@ -583,7 +601,7 @@ def _tag_shadow(tmp):
 
 
 @case("dash-name")
-def _dash_name(tmp):
+def _dash_name(tmp: str) -> str:
     """- で始まるブランチ名をオプションと取り違えない（--）。"""
     repo = make_repo(tmp)
     git(repo, "update-ref", "refs/heads/-foo", "HEAD")
@@ -593,7 +611,7 @@ def _dash_name(tmp):
 
 
 @case("detached")
-def _detached(tmp):
+def _detached(tmp: str) -> str:
     """detached から移れる。置き去りになる commit があれば git の警告を行に添える。"""
     repo = make_repo(tmp)
     git(repo, "switch", "-q", "--detach")
@@ -608,7 +626,7 @@ def _detached(tmp):
 
 
 @case("rebase")
-def _rebase(tmp):
+def _rebase(tmp: str) -> str:
     """衝突した rebase の途中なら「途中」と言って移らない（commit か stash の助言は違う）。"""
     repo = make_repo(tmp)
     write(repo, "a.txt", "b\n")
@@ -625,7 +643,7 @@ def _rebase(tmp):
 
 
 @case("merge")
-def _merge(tmp):
+def _merge(tmp: str) -> str:
     """衝突を解決し終えた merge（MERGE_HEAD あり・衝突の行なし）は普通の staged 変更に見えるが、
     「途中」と言って移らない（commit か stash と言うと、stash が MERGE_HEAD を消す）。"""
     repo = make_repo(tmp)
@@ -645,17 +663,16 @@ def _merge(tmp):
 
 
 @case("issue")
-def _issue(tmp):
+def _issue(tmp: str) -> str:
     """issue は名前に番号を持つローカルのブランチが 1 本のときだけ移る。0 本・2 本以上は理由（候補名）を出す。"""
     repo = make_repo(tmp)
     git(repo, "branch", "chore/1513-a")
-    issue = {"__typename": "Issue"}
-    out1, on1 = call(repo, issue, num=1513)
+    out1, on1 = call(repo, issue(), num=1513)
     moved = current(repo) == "chore/1513-a"
     git(repo, "switch", "-q", "main")
     git(repo, "branch", "fix/1513-b")
-    out2, on2 = call(repo, issue, num=1513)
-    out0, on0 = call(repo, issue, num=99)
+    out2, on2 = call(repo, issue(), num=1513)
+    out0, on0 = call(repo, issue(), num=99)
     return verdict({"one": "ブランチ chore/1513-a: main から切り替えた" in out1 and on1 == "chore/1513-a" and moved,
                     "two": "2 本ある（chore/1513-a, fix/1513-b）" in out2 and not on2,
                     "zero": "名前に #99 を持つローカルのブランチはない" in out0 and not on0,
@@ -663,16 +680,16 @@ def _issue(tmp):
 
 
 @case("behind")
-def _behind(tmp):
+def _behind(tmp: str) -> str:
     """ローカルのセクション: ローカルが PR の head より後ろなら数える。head の commit を持っていなければそう言う。"""
     repo = make_repo(tmp)
     git(repo, "switch", "-q", HEAD_REF)
     git(repo, "commit", "-q", "--allow-empty", "-m", "pushed-elsewhere")
     tip = git(repo, "rev-parse", "HEAD")
     git(repo, "reset", "-q", "--hard", "HEAD~1")
-    out_behind = catchup.catchup_local.render_local(why="x", pr_head=tip, cwd=repo)
-    out_none = catchup.catchup_local.render_local(why="x", pr_head="0" * 40, cwd=repo)
-    out_same = catchup.catchup_local.render_local(why="x", pr_head=git(repo, "rev-parse", "HEAD"), cwd=repo)
+    out_behind = catchup_local.render_local(why="x", pr_head=tip, cwd=repo)
+    out_none = catchup_local.render_local(why="x", pr_head="0" * 40, cwd=repo)
+    out_same = catchup_local.render_local(why="x", pr_head=git(repo, "rev-parse", "HEAD"), cwd=repo)
     return verdict({"heading": f"## ローカルのブランチ {HEAD_REF}（x）" in out_behind,
                     "behind": f"PR の head {tip[:7]} より 1 commit 後ろ" in out_behind,
                     "none": "をローカルに持っていない" in out_none,
@@ -680,7 +697,7 @@ def _behind(tmp):
                    "\n".join((out_behind, out_none, out_same)))
 
 
-def main():
+def main() -> int:
     if sys.argv[1:] == ["--list"]:
         # tests/py/test_attention_cases.py が表のケースと CASES のずれを照合するための一覧（1 行に 1 つ）
         print("\n".join(CASES))

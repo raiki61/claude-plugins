@@ -8,14 +8,17 @@ gh にも git にも触らない。通る図は /what-am-i-doing のコマンド
 
 CLI（file 引数・標準入力・終了コード）は pass の case で 1 回だけ subprocess で確かめ、
 他の case は純関数 report() を直接呼ぶ。"""
+from __future__ import annotations
 
-import importlib.util
 import os
 import pathlib
 import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable, Mapping, Sequence
+
+from typed_values import found
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -23,50 +26,49 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "attention" / "scripts" / "figure-check.py"
-spec = importlib.util.spec_from_file_location("figure_check", SCRIPT)
-fc = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(fc)
+sys.path.insert(0, str(ROOT / "attention" / "scripts" / "lib"))
+import figure_check as fc  # noqa: E402
+
+Case = Callable[[], str]
 
 # コマンドの本文（図の別ファイル）の例をそのまま使う（写しを別に持つと、例を直したときに検査だけ古い図を守り続ける）。
 # 縦線の列は 4, 15, 31, 45（0 始まり）。最終行に改行を付けて file / heredoc の形に揃える
 # /catchup は図を HTML の箱で描くようになったので、端末の絵を描くのは /what-am-i-doing だけ
 _DOC = (ROOT / "attention" / "skills" / "what-am-i-doing" / "references" / "figures.md").read_text(encoding="utf-8")
-_M = re.search(r"^```text\n(.*?)\n```$", _DOC, re.S | re.M)
-assert _M, "what-am-i-doing の図の別ファイル（references/figures.md）に ```text の絵の例が無い"
-GOOD = _M.group(1) + "\n"
+GOOD = found(r"^```text\n(.*?)\n```$", _DOC, re.S | re.M).group(1) + "\n"
 GOOD_LINES = GOOD.split("\n")[:-1]
 
 
-def verdict(want, out):
+def verdict(want: Mapping[str, bool], out: str) -> str:
     bad = [k for k, v in want.items() if not v]
     return "FIGURE_OK" if not bad else "FIGURE_NG " + ",".join(bad) + "\n" + out
 
 
-def replaced(lineno, new_line):
+def replaced(lineno: int, new_line: str) -> str:
     """GOOD の lineno 行目（1 始まり）だけを差し替えた図。"""
     lines = list(GOOD_LINES)
     lines[lineno - 1] = new_line
     return "\n".join(lines) + "\n"
 
 
-def run_cli(args, stdin_text):
+def run_cli(args: Sequence[str], stdin_text: str) -> tuple[int, str]:
     r = subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin_text,
                        capture_output=True, encoding="utf-8", errors="replace")
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
-CASES = {}
+CASES: dict[str, Case] = {}
 
 
-def case(name):
-    def deco(fn):
+def case(name: str) -> Callable[[Case], Case]:
+    def deco(fn: Case) -> Case:
         CASES[name] = fn
         return fn
     return deco
 
 
 @case("pass")
-def _pass():
+def _pass() -> str:
     """通る例は 14 行・最大 48 桁で通る。file でも標準入力でも同じ 1 行で exit 0。"""
     code, lines = fc.report(GOOD)
     # Windows は使用中の作業場を消せないので握り潰す（ignore_cleanup_errors）。手で mkdtemp + try/finally を
@@ -86,7 +88,7 @@ def _pass():
 
 
 @case("width")
-def _width():
+def _width() -> str:
     """縦線の右に全角の注釈を足して 60 桁を超えた行は、行番号と実際の幅で落ちる（縦線は元の桁の
     ままなので、落ちるのは幅の 1 件だけ）。短い注釈なら通る。"""
     line7 = "    │ 「gh pr checkout N で取れる」の案内    │ ← 前の版は案内だけで止まる"
@@ -106,7 +108,7 @@ def _width():
 
 
 @case("lines")
-def _lines():
+def _lines() -> str:
     """15 行目（空行でも）を足すと落ちる。行数が出る。"""
     code, lines = fc.report(GOOD + "\n")
     out = "\n".join(lines)
@@ -115,7 +117,7 @@ def _lines():
 
 
 @case("bar")
-def _bar():
+def _bar() -> str:
     """1 行の 2 本目の │ だけを 1 桁右にずらす（後ろの 2 本は元の桁のまま）と、その行と桁で
     落ちて縦線の列が添う。全角のラベルで 1 桁ずれるのが典型（「番号」の後ろの空白が 1 つ多い）。"""
     shifted = replaced(3, "    │ 番号  ───→│              │             │")
@@ -127,7 +129,7 @@ def _bar():
 
 
 @case("bar-lone")
-def _bar_lone():
+def _bar_lone() -> str:
     """縦線の列が 1 つも無い図（│ が 1 本だけ）では、その 1 本がずれとして出て列は「無い」。"""
     code, lines = fc.report("a │ b\nc\n")
     out = "\n".join(lines)
@@ -136,7 +138,7 @@ def _bar_lone():
 
 
 @case("box")
-def _box():
+def _box() -> str:
     """┌┐ の幅と └┘ の幅が違えば箱がずれ。合っていれば通る（箱の │ も縦線の列に入る。
     中身が 1 行の箱は │ が 1 行にしか無いので縦線の列にならない——中身は 2 行以上）。"""
     good = "┌────┐\n│ ab │\n│ cd │\n└────┘\n"
@@ -156,14 +158,14 @@ def _box():
 
 
 @case("empty")
-def _empty():
+def _empty() -> str:
     """空の入力は通さない（何も渡っていないのに「通った」と言わない）。"""
     code, lines = fc.report("")
     return verdict({"exit": code == 1, "line": lines == ["図が空（何も渡されていない）"]},
                    "\n".join(lines))
 
 
-def main():
+def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in CASES:
         sys.exit("使い方: figure-check-case.py <" + "|".join(CASES) + ">")
     print(CASES[sys.argv[1]]())

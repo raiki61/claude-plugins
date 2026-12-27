@@ -6,12 +6,13 @@
 食い違う（持ち主 2026-11-04「それぞれ担保してるロジックはmyturnと共有してるだろうが、それを綺麗に担保していかないと
 修正で崩れるのは怖いね。例えばさっきいれたPRが入ってれば実質担当だみたいなのとか」）。
 """
+from __future__ import annotations
 
-import importlib.util
 import pathlib
 import re
 import sys
 import unittest
+from typing import Optional
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -20,44 +21,28 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "attention" / "scripts"
 sys.path.insert(0, str(SCRIPTS / "lib"))
+import catchup_events  # noqa: E402
+import catchup_fetch  # noqa: E402
+import catchup_judge  # noqa: E402
+import catchup_node  # noqa: E402
 import people  # noqa: E402
 import turn  # noqa: E402
-from catchup_case_fixtures import catchup as cu, comment, conn, issue, pr, thread  # noqa: E402
+import whose_turn_open  # noqa: E402
+import whose_turn_scan  # noqa: E402
+from catchup_case_fixtures import comment, issue, pr, thread  # noqa: E402
 from ghnode import Actor, actor  # noqa: E402
+from gh_answers import Actor as ActorAnswer, bot, Comment, conn, mannequin, team, user  # noqa: E402
+
+USER, COPILOT, OLD, TEAM = map(actor, (user("a"), bot("Copilot"), mannequin("old"), team("o/core")))
 
 
-def load(name, file):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / file)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-wt = load("whose_turn", "whose-turn.py")
-
-
-def user(login):
-    return {"__typename": "User", "login": login}
-
-
-def bot(login):
-    return {"__typename": "Bot", "login": login}
-
-
-def mannequin(login):
-    return {"__typename": "Mannequin", "login": login}
-
-
-USER, COPILOT, OLD, TEAM = map(actor, (user("a"), bot("Copilot"), mannequin("old"), {"__typename": "Team", "combinedSlug": "o/core"}))
-
-
-def assigned(*actors, unknown=False):
+def assigned(*actors: ActorAnswer, unknown: bool = False) -> catchup_node.Issue:
     """actors（GitHub の答えの形）が担当の件"""
     return issue(assignees=conn(list(actors)), kinds_unknown=unknown)
 
 
 class Login(unittest.TestCase):
-    def test_deleted_account_is_none(self):
+    def test_deleted_account_is_none(self) -> None:
         # 実測: 退会済みのアカウントは author・actor が null で返る（GitHub の「ghost」）
         self.assertIsNone(people.login(None))
         self.assertEqual(people.login(USER), "a")
@@ -68,14 +53,14 @@ class Answerable(unittest.TestCase):
     """返答できる人は User だけ（attention の決まり「人に数えるのは返答できるアカウント（User）だけで、Copilot
     などの Bot・Mannequin（他のサービスから移した履歴の、実在しない名義）・退会済みは数えない」）。"""
 
-    def test_user_only(self):
+    def test_user_only(self) -> None:
         self.assertEqual(people.answerable(USER), "a")
         for nobody in (COPILOT, OLD, Actor("Organization", "o"), None):
             self.assertIsNone(people.answerable(nobody), nobody)
         # login の有無で見分けない（クエリに Bot { login } を足した途端 Bot が人になる）
         self.assertIsNone(people.answerable(actor({"login": "x"})))
 
-    def test_assigned_people(self):
+    def test_assigned_people(self) -> None:
         self.assertEqual(people.assigned_people(assigned(user("a"), bot("Copilot"), mannequin("m"))), ["a"])
         # 種別を返さない GitHub（GHES など、assignedActors が無い）では、人か Bot か分からないので login の取れた全員
         self.assertEqual(people.assigned_people(assigned({"login": "a"}, {"login": "Copilot"}, {}, unknown=True)),
@@ -83,7 +68,7 @@ class Answerable(unittest.TestCase):
 
 
 class Logins(unittest.TestCase):
-    def test_bots_stay_in_github_order(self):
+    def test_bots_stay_in_github_order(self) -> None:
         # 担当者の表示と「担当未設定」の数には Bot も入れる。Copilot を Assignees に入れると Copilot が進めて PR を出す
         # （https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-github
         # 「You can ask Copilot to start working on an issue by assigning the issue to Copilot.」）
@@ -95,7 +80,7 @@ class BotAssignee(unittest.TestCase):
     """Copilot だけに振った issue は、担当者の表示では Copilot が担当の物、ターンの規則では誰にも渡っていない物。
     問いが違う（担当は誰か・返答できる人か）ので揃えない、を 1 か所で止める。"""
 
-    def test_display_counts_it_turn_does_not(self):
+    def test_display_counts_it_turn_does_not(self) -> None:
         node = assigned(bot("Copilot"))
         self.assertEqual(people.logins(node), ["Copilot"])
         self.assertEqual(people.assigned_people(node), [])
@@ -106,7 +91,7 @@ class Reviewer(unittest.TestCase):
     """レビューの依頼先の名前。Team は org/slug（combinedSlug）。GitHub の画面の依頼先と @ の呼びかけの字で、/whose-turn と
     /catchup で同じ Team が別の字（org/slug と name）で出ていた（タスク 48676c）。"""
 
-    def test_user_team_and_others(self):
+    def test_user_team_and_others(self) -> None:
         self.assertEqual(people.reviewer(USER), "a")
         self.assertEqual(people.reviewer(TEAM), "o/core")
         self.assertEqual(people.team_slug(TEAM), "o/core")
@@ -114,11 +99,11 @@ class Reviewer(unittest.TestCase):
             self.assertIsNone(people.reviewer(nobody), nobody)
         self.assertIn("... on Team { combinedSlug }", people.REVIEWER)
 
-    def test_whose_turn_and_catchup_show_the_same_name(self):
-        self.assertIs(cu.catchup_judge.reviewer_name, people.reviewer)
-        self.assertIs(wt.whose_turn_scan.people.reviewer, people.reviewer)
-        self.assertEqual(cu.catchup_fetch.QUERY.count("requestedReviewer " + people.REVIEWER), 2)
-        self.assertIn("requestedReviewer " + people.REVIEWER, wt.opened.PR_QUERY)
+    def test_whose_turn_and_catchup_show_the_same_name(self) -> None:
+        self.assertIs(catchup_judge.reviewer_name, people.reviewer)
+        self.assertIs(vars(whose_turn_scan)["people"], people)
+        self.assertEqual(catchup_fetch.QUERY.count("requestedReviewer " + people.REVIEWER), 2)
+        self.assertIn("requestedReviewer " + people.REVIEWER, whose_turn_open.PR_QUERY)
 
 
 class DeletedAuthor(unittest.TestCase):
@@ -126,42 +111,42 @@ class DeletedAuthor(unittest.TestCase):
     （タスク 48676c）。/catchup が「（不明）」の字で比べていた間は、退会済みの作者が持ち主の側（turn.owner_side。退会済みの
     作者は None で入る）の外の人に数えられ、/whose-turn のスレッドのターン（turn.thread_turns）と言い方が割れた。"""
 
-    def handed(self, *comments):
-        """作者が退会済みで、私（me）に渡された PR。スレッドは comments の順"""
-        said = [{**comment(f"2026-11-0{i + 1}T00:00:00Z", "", "b"), "author": a} for i, a in enumerate(comments)]
+    def handed(self, *authors: Optional[ActorAnswer]) -> catchup_node.PullRequest:
+        """作者が退会済みで、私（me）に渡された PR。スレッドは authors の順"""
+        said: list[Comment] = [{**comment(f"2026-11-0{i + 1}T00:00:00Z", "", "b"), "author": a} for i, a in enumerate(authors)]
         return pr(author=None, assignees=conn([user("me")]), reviewThreads=conn([thread("a.py", False, *said)]))
 
-    def test_side_of_a_deleted_author_matches_thread_turns(self):
+    def test_side_of_a_deleted_author_matches_thread_turns(self) -> None:
         # bob が指摘し、退会済みの作者（持ち主の側）が返した。/whose-turn では bob が再確認するターンで、私のターンではない
         node = self.handed(user("bob"), None)
         self.assertEqual([(w, ps) for _, w, _, ps in turn.thread_turns(node)], [("bob", set())])
-        (th,) = cu.catchup_judge.unresolved_threads(node, "me")
+        (th,) = catchup_judge.unresolved_threads(node, "me")
         self.assertFalse(th.my_turn)
         # 前は「（不明）」が側の外に数えられ、「私は入っていない（他の人同士の会話）」と出ていた
         self.assertEqual(th.side_last, "（不明）")
 
-    def test_names_are_filled_only_for_display(self):
-        self.assertEqual(cu.catchup_events.name_of(None), "（不明）")
-        self.assertEqual(cu.catchup_events.name_of(USER), "a")
+    def test_names_are_filled_only_for_display(self) -> None:
+        self.assertEqual(catchup_events.name_of(None), "（不明）")
+        self.assertEqual(catchup_events.name_of(USER), "a")
 
 
 class IssueAssignee(unittest.TestCase):
     """issue を持つのは返答できる担当（turn の assigned_people）。Copilot などの Bot だけに振った issue は起票者が持ち、
     /catchup の理由の表（reason_table）にも Bot の行を立てない（タスク 48676c。PR の側の turn.owners と同じ）。"""
 
-    def test_catchup_reason_table_skips_bots(self):
-        self.assertEqual(cu.catchup_judge.reason_table(assigned(bot("Copilot")), ()), {})
-        self.assertEqual(cu.catchup_judge.reason_table(assigned(bot("Copilot"), user("me")), ()), {"me": [cu.catchup_judge.ASSIGNED]})
+    def test_catchup_reason_table_skips_bots(self) -> None:
+        self.assertEqual(catchup_judge.reason_table(assigned(bot("Copilot")), ()), {})
+        self.assertEqual(catchup_judge.reason_table(assigned(bot("Copilot"), user("me")), ()), {"me": [catchup_judge.ASSIGNED]})
 
-    def test_issue_and_pr_take_assignees_with_the_same_fragment(self):
-        self.assertEqual(wt.opened.ISSUE_QUERY.count(people.ASSIGNEES), 1)
-        self.assertEqual(wt.opened.LEGACY_ISSUE_QUERY.count(people.LEGACY_ASSIGNEES), 1)
-        self.assertEqual(wt.opened.PR_QUERY.count(people.ASSIGNEES), 1)
-        self.assertEqual(cu.catchup_fetch.QUERY.count(people.ASSIGNEES), 2)
+    def test_issue_and_pr_take_assignees_with_the_same_fragment(self) -> None:
+        self.assertEqual(whose_turn_open.ISSUE_QUERY.count(people.ASSIGNEES), 1)
+        self.assertEqual(whose_turn_open.LEGACY_ISSUE_QUERY.count(people.LEGACY_ASSIGNEES), 1)
+        self.assertEqual(whose_turn_open.PR_QUERY.count(people.ASSIGNEES), 1)
+        self.assertEqual(catchup_fetch.QUERY.count(people.ASSIGNEES), 2)
 
 
 class RequestedPerson(unittest.TestCase):
-    def test_user_or_team(self):
+    def test_user_or_team(self) -> None:
         # attention の決まり「Copilot などの Bot だけへの依頼は依頼に数えない（`/whose-turn` と同じ）」
         self.assertTrue(people.requested_person(USER))
         self.assertTrue(people.requested_person(TEAM))
@@ -187,13 +172,13 @@ READBACK = {
 FACTS = {SCRIPTS / "lib" / "people.py", SCRIPTS / "lib" / "ghtext.py"}
 
 
-def readbacks(text):
+def readbacks(text: str) -> list[str]:
     return [why for why, pat in READBACK.items() if re.search(pat, text)]
 
 
 class Readback(unittest.TestCase):
-    def test_scripts_read_facts_from_people(self):
-        hits = []
+    def test_scripts_read_facts_from_people(self) -> None:
+        hits: list[str] = []
         scanned = [p for p in sorted(SCRIPTS.rglob("*.py")) if p not in FACTS]
         # 走査の空振りを防ぐ（場所を変えて 1 本も読まなくなっても緑にならない）
         self.assertTrue({"catchup.py", "whose-turn.py", "turn.py"} <= {p.name for p in scanned})
@@ -202,7 +187,7 @@ class Readback(unittest.TestCase):
                 hits += [f"{path.relative_to(ROOT)}:{n}: {why}" for why in readbacks(line)]
         self.assertEqual(hits, [], "人の事実は attention/scripts/lib/people.py から読む")
 
-    def test_patterns_catch_the_old_forms(self):
+    def test_patterns_catch_the_old_forms(self) -> None:
         # 検査の空振りを防ぐ。people.py へ移す前の、各スクリプトに在った字と、同じことを型のフィールドで書いた字
         for old in ('return (reviewer or {}).get("__typename") in ("User", "Team")',
                     'return actor["login"] if (actor or {}).get("__typename") == "User" else None',
@@ -235,7 +220,7 @@ class Readback(unittest.TestCase):
         self.assertEqual(readbacks('author = (pr.get("author") or {}).get("login", "")'), [])
         self.assertEqual(readbacks("return people.login(actor) or UNKNOWN"), [])
 
-    def test_commands_share_the_same_functions(self):
+    def test_commands_share_the_same_functions(self) -> None:
         # turn.py は people.py の事実を名前ごと引き継ぐだけで、同じ名前を自分で定義し直さない
         for name in ("ASSIGNEES", "KINDS_FIELD", "LEGACY_ASSIGNEES", "answerable", "assigned_people", "login"):
             self.assertIs(getattr(turn, name), getattr(people, name), name)

@@ -1,27 +1,17 @@
-"""catchup の HTML のページの試験（tests/catchup-html-suite.py）の部品: 試す catchup_html.py と catchup.py の読み込みと、材料（差分の本文・ページのフィールド・PR の答えの形）を作る関数。"""
-import importlib.util
-import pathlib
-import sys
+"""catchup の HTML のページの試験（tests/catchup-html-suite.py）の部品: 材料（差分の本文・ページのフィールド・PR の答えの形）を作る関数。"""
+from __future__ import annotations
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / "attention" / "scripts"
-sys.path.insert(0, str(SCRIPTS / "lib"))
-sys.path.append(str(ROOT / "tests"))
-# 下の 3 つは、部品が from catchup_html_fixtures import で引く
-import page_js  # noqa: E402, F401  雛形の DOM に触らない計算（<script id="calc">）を node で呼ぶ
-from kit import gitdiff  # noqa: E402, F401  diff の本文の読み（ページの差分の解析と path の読み方が同じかを比べる）
-import vscode_opener  # noqa: E402, F401  フォーカスを取らずに開く拡張との受け渡し（偽の返事を置く）
+from typing import TYPE_CHECKING, Optional
 
+import catchup_case_fixtures  # attention/scripts/ を sys.path に足す。PR の答えの形も同じ物を使う
+from catchup_case_fixtures import blank_page, check_run, checks, ME, PrAnswer
+from gh_answers import conn, requests, Thread, user
+import catchup_events
+import catchup_node
+import catchup_pagetypes
 
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-ch = load("catchup_html", SCRIPTS / "lib" / "catchup_html.py")
-cu = load("catchup", SCRIPTS / "catchup.py")
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 DIFF = """diff --git a/app/retry.py b/app/retry.py
 --- a/app/retry.py
@@ -41,59 +31,42 @@ diff --git a/docs/x.md b/docs/x.md
 """
 
 
-def fields(**over):
-    base = {"headline": "#1 は自分の番。", "where": "昨日指摘した。", "turn": "止めているのは自分の返事。",
-            "next": ["差分を読む", "返信する"], "unseen": [], "explain": ["背景", "変更", "使う側"]}
+def fields(**over: object) -> dict[str, object]:
+    """AI が書くフィールドの JSON。形の間違いを検査に見せる試験も使うので、値の型は決めない"""
+    base: dict[str, object] = {
+        "headline": "#1 は自分の番。", "where": "昨日指摘した。", "turn": "止めているのは自分の返事。",
+        "next": ["差分を読む", "返信する"], "unseen": [], "explain": ["背景", "変更", "使う側"]}
     base.update(over)
     return base
 
 
 # ---- catchup.py の HTML の材料 ----
 
-ME = "me"
+THREAD: Thread = {
+    "isResolved": False, "isOutdated": False, "path": "app/retry.py", "line": 12,
+    "comments": conn([
+        {"createdAt": "2026-09-01T01:00:00Z", "body": "包まれた例外も見て", "url": "u1",
+         "author": user(ME), "originalCommit": {"oid": "a" * 40}},
+        {"createdAt": "2026-09-01T02:00:00Z", "body": "> 引用\n直しました", "url": "u2",
+         "author": user("hanako"), "originalCommit": None}])}
 
 
-def user(login):
-    return {"__typename": "User", "login": login}
+def pr_node(**over: Unpack[PrAnswer]) -> catchup_node.PullRequest:
+    """読み終えた PR。私にレビューの依頼が来ていて、CI が赤く、コンフリクトが有り、私のスレッドに相手が返している"""
+    answer: PrAnswer = {
+        "number": 7, "title": "直し", "url": "https://github.com/o/r/pull/7",
+        "additions": 3, "deletions": 1, "changedFiles": 1, "mergeable": "CONFLICTING", "author": user("hanako"),
+        "headRefOid": "b" * 40, "reviewRequests": requests(user(ME)), "reviewThreads": conn([THREAD]),
+        "head": checks(check_run("test", "FAILURE", url="https://github.com/o/r/actions/runs/1/job/2")),
+        **over}
+    return catchup_case_fixtures.pr(**answer)
 
 
-def conn(nodes):
-    return {"totalCount": len(nodes), "nodes": nodes}
+def page_of(diff: str) -> catchup_pagetypes.Page:
+    """差分 diff だけを持つページの入力データ"""
+    return {**blank_page(), "views": [{"id": "all", "name": "", "text": diff, "url": "", "note": "", "files": []}]}
 
 
-def pr_node(**over):
-    """読み終えた PR"""
-    return cu.catchup_node.read_item(raw_pr(**over))
-
-
-def raw_pr(**over):
-    """PR 1 件の GitHub の答え"""
-    node = {
-        "__typename": "PullRequest", "number": 7, "title": "直し", "url": "https://github.com/o/r/pull/7",
-        "state": "OPEN", "isDraft": False, "createdAt": "2026-09-01T00:00:00Z", "body": "",
-        "additions": 3, "deletions": 1, "changedFiles": 1, "mergeable": "CONFLICTING",
-        "reviewDecision": "REVIEW_REQUIRED", "author": user("hanako"),
-        "baseRepository": {"defaultBranchRef": {"name": "main"}}, "baseRefName": "main", "baseRef": None,
-        "headRefName": "topic", "headRepository": {"nameWithOwner": "o/r"}, "maintainerCanModify": False,
-        "baseRefOid": "0" * 40, "headRefOid": "b" * 40, "files": conn([]),
-        "suggestedReviewers": [], "assignees": conn([]),
-        "reviewRequests": conn([{"requestedReviewer": user(ME)}]), "closingIssuesReferences": conn([]),
-        "comments": conn([]), "reviews": conn([]), "latestReviews": conn([]), "latestOpinionatedReviews": conn([]), "requestEvents": conn([]),
-        "reviewThreads": conn([{"isResolved": False, "isOutdated": False, "path": "app/retry.py", "line": 12,
-                                "comments": conn([
-                                    {"createdAt": "2026-09-01T01:00:00Z", "body": "包まれた例外も見て", "url": "u1",
-                                     "author": user(ME), "originalCommit": {"oid": "a" * 40}},
-                                    {"createdAt": "2026-09-01T02:00:00Z", "body": "> 引用\n直しました", "url": "u2",
-                                     "author": user("hanako"), "originalCommit": None}])}]),
-        "allCommits": conn([]),
-        "head": {"nodes": [{"commit": {"oid": "b" * 40, "statusCheckRollup": {"contexts": conn([
-            {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE",
-             "detailsUrl": "https://github.com/o/r/actions/runs/1/job/2"}])}}}]},
-        "timelineItems": conn([]),
-    }
-    node.update(over)
-    return node
-
-
-def event(who, cat, key="comment", to=None, text="", t="2026-08-01T00:00:00Z"):
-    return cu.catchup_events.Moment(cu.catchup_events.ts(t), who, "", text, cat, key, to=to)
+def event(who: str, cat: str, key: str = "comment", to: Optional[str] = None, text: str = "",
+          t: str = "2026-08-01T00:00:00Z") -> catchup_events.Moment:
+    return catchup_events.Moment(catchup_events.ts(t), who, "", text, cat, key, to=to)

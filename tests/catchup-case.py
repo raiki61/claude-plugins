@@ -24,7 +24,7 @@ for _name in PARTS:
     importlib.import_module(_name)
 
 
-def main():
+def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in CASES:
         sys.exit("使い方: catchup-case.py <" + "|".join(CASES) + ">")
     print(CASES[sys.argv[1]]())
