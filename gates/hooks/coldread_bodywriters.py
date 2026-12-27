@@ -73,8 +73,8 @@ class FileWriters:
                 return False   # `echo x > link`: リンクを通して target を書きうる(書き手の照合は名前の末尾だけ)
         return self._between(j, self.k, _SEQUENTIAL, below_ok=True)
 
-    def writer(self, target: str) -> str | None:
-        """同じコマンドの中で target を書く単純コマンド。無ければ None、`cat > f <<EOF` 1 本ならその本文、ほかは "writer"。"""
+    def writer(self, target: str) -> str | Unread | None:
+        """同じコマンドの中で target を書く単純コマンド。無ければ None、`cat > f <<EOF` 1 本ならその本文、ほかは読めない物。"""
         base = os.path.basename(target)
         named = re.compile(r"(?<![\w.-])%s(?![\w.-])" % re.escape(base))   # 名前を字として持つ所(ヒアドキュメントの本文・置換の中)
         found = self._writers_in_commands(target, base, named) + self._writers_in_substitutions(base, named)
@@ -82,7 +82,7 @@ class FileWriters:
             return None
         first = found[0]
         if len(found) > 1 or not isinstance(first, int):
-            return "writer"
+            return Unread("writer")
         return self.heredocs[first]
 
     def _writers_in_commands(self, target: str, base: str, named: re.Pattern[str]) -> list[_Writer]:
@@ -174,8 +174,6 @@ class FileWriters:
         if target is None:
             return Unread("path")
         w = self.writer(target)
-        if w == "writer":
-            return Unread("writer")
         if isinstance(w, Expands):
             return Unread("expand")
         return read_body_file(target) if w is None else w

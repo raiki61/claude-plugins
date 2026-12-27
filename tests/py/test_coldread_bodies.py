@@ -60,6 +60,10 @@ EOF""", "MARK_C"),
 MARK_HD «LONG»
 EOF
 gh issue comment 1 --body-file «FILES»/w.md""", "MARK_HD"),
+    # 読めなかった訳の合図の字と本文が同じでも、本文は本文として読む(短いので読み手に渡さずに通す)
+    *(silent("同じコマンドで書いた本文が %s の 1 語でも、本文ファイルを読めない物として止めない" % word,
+             "cat > «FILES»/w.md <<'EOF'\n%s\nEOF\ngh issue comment 1 --body-file «FILES»/w.md" % word)
+      for word in ("writer", "path", "expand")),
     refused("同じコマンドの中で別のコマンドが本文ファイルを書き換えうるなら止める", "cp «FILES»/w.md «FILES»/body.md && gh issue comment 1 --body-file «FILES»/body.md"),
     # 名前を引数でなくヒアドキュメントの中に持つ書き手(python3 - <<'EOF' … open(p,'w'))も止める。読むと書き換える前の中身を検査する(タスク 6d61ca)
     refused("ヒアドキュメントの中で本文ファイルの名前を持つ python も書き手に数えて止める",
