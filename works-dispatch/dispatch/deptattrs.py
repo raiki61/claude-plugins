@@ -104,8 +104,9 @@ class Attrs:
         return got
 
     def over(self, changes: Mapping[str, Any]) -> "Attrs":
-        """changes（`-` の名前 → 値。None は消す）を重ねた物。provision.mark で書いた後に、読み直さずに今の値を持つ。"""
-        return dataclasses.replace(self, **{_field(k): v or None for k, v in changes.items()})
+        """changes（`-` の名前 → 値。None は消す）を重ねた物。provision.mark で書いた後に、読み直さずに今の値を持つ（読み直したときと同じく、
+        知らない名前は落とす）。"""
+        return Attrs.of({**self.raw(), **changes})
 
 
 NONE = Attrs()

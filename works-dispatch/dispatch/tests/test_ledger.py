@@ -244,6 +244,7 @@ class ConstantNames:
         self.consts = {(p.stem, t.id): n.value.value for p, tree in trees.items() for n in tree.body
                        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
                        for t in n.targets if isinstance(t, ast.Name)}
+        self.modules = {p.stem for p in trees}
         froms = {p: [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)] for p, tree in trees.items()}
         self.aliases = {p: {a.asname: a.name for n in found for a in n.names if a.asname} for p, found in froms.items()}
         # from で引いた定数（boardsettle.py の from taskcore.questions import SETTLED）は、引いた元のファイルの定数で引く
@@ -259,7 +260,7 @@ class ConstantNames:
             return self.consts.get((p.stem, node.id), self.consts.get(self.imported[p].get(node.id), node.id))
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):   # import の別名（from nodes import handover as ho）も引く
             mod = self.aliases[p].get(node.value.id, node.value.id)
-            return self.consts.get((mod, node.attr), ast.unparse(node))
+            return self.consts.get((mod, node.attr), ast.unparse(node)) if mod in self.modules else None   # 値の属性（e.kind）は定数でない
         return None
 
 

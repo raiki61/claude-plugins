@@ -595,7 +595,7 @@ class WakeFlowQueue(FlowBase):
 
     def relay_reason(self, session="s-desk"):
         """本社の会話 session のターンの終わりに、返す務めで差し戻す訳（差し戻さなければ None）。"""
-        return stops.relay_reason({"session_id": session}, self.src, self.g.worktree_attrs(self.src), os.path.join(self.root, "stop-tmp"))
+        return stops.relay_reason({"session_id": session}, self.src, Attrs.of(self.g.worktree_attrs(self.src)), os.path.join(self.root, "stop-tmp"))
 
     def report_of(self, child):
         deliver.log(self.inbox, {"id": "d1", "kind": "deliver", "ask": child, "at": 9e9, "status": "sent", "from": {"name": "調べ"}})
