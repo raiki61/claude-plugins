@@ -113,7 +113,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `areas.py` — 領域（`--area-add` など）の流れ。
 - `taskclaim.py` — 部署がタスクを取る（claim）所。
 - `todo.py` — `--todo` の流れ。
-- `board.py` — 持ち主の TODO のダッシュボード（`--board`）の起動と止める手順（もう動いているかの確かめ・`--detach`・`--restart`・前景の HTTP の組み立て）。部品は `boardview.py`・`boardsnap.py`・`boardhttp.py`。問いを閉じる印（`--settle`）は `boardsettle.py`。
+- `board.py` — 持ち主の TODO のダッシュボード（`--board`）の起動と止める手順（もう動いているかの確かめ・`--detach`・`--restart`・前景の HTTP の組み立て）。ページは雛形 `templates/board.html` に JavaScript の部品 `templates/board/*.js` を差し込んで 1 枚にする（`page_template`）。部品は `boardview.py`・`boardsnap.py`・`boardhttp.py`。問いを閉じる印（`--settle`）は `boardsettle.py`。
 - `boardview.py` — `--board`・`--settle`・MCP の stdio が共に使う、ログと結果報告のファイルを読む手と射影（`model`・`questions`・`read_view`・担当者の札の `holder_at`・タスク番号から受信箱を引く `inbox_for`）。`board.py` から分けた。
 - `boardsnap.py` — `--board` の見張りが持つ、作った中身と版の数（`Snapshot`）。ログの更新を見て射影を作り直し、通知へ出来事を渡す。`board.py` から分けた。
 - `boardhttp.py` — `--board` の HTTP の受け手（ページ・`/data`・`/text`・`/events`・`/health`）と `/api/v1/` の道、認証の外れを遅らせる `Fails`。`board.py` から分けた。

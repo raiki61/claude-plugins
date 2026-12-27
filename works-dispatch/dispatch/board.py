@@ -12,6 +12,8 @@
 import http.server
 import json
 import os
+import pathlib
+import re
 import signal
 import subprocess
 import sys
@@ -30,7 +32,9 @@ from nodes import deliver
 
 PORT = 8790
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGE = os.path.join(HERE, "templates", "board.html")
+PAGE = pathlib.Path(HERE, "templates", "board.html")
+PARTS = PAGE.with_suffix("")   # ページの JavaScript の部品（templates/board/*.js）
+PART_SLOT = re.compile(r"^/\*__PART__ ([\w-]+\.js)\*/\n", re.M)
 LOG = "~/.cache/works-dispatch/board.log"
 KEY_SLOT = b'<meta name="works-dispatch-key" content="">'   # ページの中の、持ち主の問いに答える鍵を埋める所
 
@@ -129,6 +133,11 @@ def _api_wiring(snap, ports, api):
             "tokens": api_core.Tokens(api_core.tokens_path(ports.env), extra=[entry]), "fails": boardhttp.Fails()}, key
 
 
+def page_template():
+    """ページの字。JavaScript の部品の差し込み口（PART_SLOT の行）を、部品のファイルの中身に替えて 1 枚にする。"""
+    return PART_SLOT.sub(lambda m: (PARTS / m.group(1)).read_text(encoding="utf-8"), PAGE.read_text(encoding="utf-8"))
+
+
 def page_with_key(page, key):
     """ページの字（bytes）の KEY_SLOT に鍵を埋める。鍵は token_urlsafe の字（英数と - と _）だけなので、属性の中で逃がす字は無い。
     ページは Host がローカルの名前の要求にだけ出し（boardhttp._local）、ほかのサイトのページからは同一オリジンポリシーで読めない。"""
@@ -137,8 +146,7 @@ def page_with_key(page, key):
 
 def _serve_foreground(snap, ports, api, port, url):
     """前景で HTTP を出す。止める合図（Ctrl+C・SIGTERM）が来るまで返らない。"""
-    with open(PAGE, "rb") as f:
-        page = f.read()
+    page = page_template().encode("utf-8")
     wired, key = _api_wiring(snap, ports, api)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), boardhttp.handler(snap, page_with_key(page, key), wired))
     server.daemon_threads = True

@@ -18,7 +18,7 @@ class PageFile(unittest.TestCase):
     タスク 4b1110（持ち主「ボードから返信打ったりもできるかな。」）。"""
 
     def setUp(self):
-        self.text = pathlib.Path(board.PAGE).read_text(encoding="utf-8")
+        self.text = board.page_template()
 
     def test_the_page_loads_nothing_from_outside(self):
         refs = re.findall(r"""\b(?:src|href)\s*=\s*["']?([^"'\s>]+)""", self.text, re.I)
@@ -304,7 +304,7 @@ class Page(unittest.TestCase):
         self.assertIn(preview, h)   # board.py が作ったプレビューをそのまま入れる
         self.assertIn('<pre class="raw">## 結論\n- 箇条 &lt;b&gt;x&lt;/b&gt;</pre>', h)   # ソースは切り替え用に字のまま持つ
         self.assertEqual(got["errors"], [])
-        self.assertIn('data-text-view="md"', pathlib.Path(board.PAGE).read_text(encoding="utf-8"))   # 「プレビュー｜ソース」の切り替え
+        self.assertIn('data-text-view="md"', board.page_template())   # 「プレビュー｜ソース」の切り替え
 
 
 if __name__ == "__main__":

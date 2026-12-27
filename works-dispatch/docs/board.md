@@ -167,7 +167,7 @@ dispatch.py --ask <宛先> --text <タスク> (--under <目標> | --single)     
 
 ## 自動・リアルタイムの仕組み
 
-- サーバーは Python の標準ライブラリだけで書いた HTTP サーバー（`http.server.ThreadingHTTPServer`）。ページ（`dispatch/templates/board.html`）は 1 枚で完結し、スクリプトと CSS をページの中に持ち、外のファイルを読まない。
+- サーバーは Python の標準ライブラリだけで書いた HTTP サーバー（`http.server.ThreadingHTTPServer`）。ページは 1 枚で完結し、スクリプトと CSS をページの中に持ち、外のファイルを読まない。元は雛形 `dispatch/templates/board.html` と、JavaScript の部品 `dispatch/templates/board/*.js`（部品の役目は各ファイルの頭のコメント）で、`board.py` の `page_template` が起動のときに部品を差し込んで 1 枚にする。部品の関数の大きさは `scripts/code-dirt.sh` の ESLint が見る。
 - 射影（ログの行 → セクションの JSON。`boardview.model`）と描き方（ページ）を分けた。ページは受けた JSON を描く。ページから書くのは、持ち主の問いに答える小窓だけ。
 - 見張り: 1 秒ごとに、読んだ受信箱の `log.jsonl` の更新時刻と大きさを見て、変わっていれば作り直す（作り直しは 2 秒に 1 度まで）。ページを開いている人が居ない間は作り直さず、次に開かれたときに作り直す。
 - 流し方: ページは `/events` に Server-Sent Events（`EventSource`）でつなぎ、作り直すたびに全部の中身を `update` の知らせで受けて描き直す。15 秒ごとに空の知らせを送り、切れたらブラウザーがつなぎ直す。ほかに `/data`（JSON）・`/health`（名前・版・pid・打った場所）・`/text?id=<タスク番号>`（そのタスクの本文と結果報告の字と、それを Markdown として描いた HTML）を持つ。

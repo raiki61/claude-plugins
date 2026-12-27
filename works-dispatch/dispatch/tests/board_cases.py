@@ -164,14 +164,16 @@ STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "compl
 
 
 def browse(data, updates=(), permission="granted", storage=None, texts=None, click=None, key=""):
-    """templates/board.html のスクリプトを偽のブラウザー（tests/board_page.js）で動かす。data は /data と、つないだ直後の SSE の
+    """組んだページ（board.page_template）のスクリプトを偽のブラウザー（tests/board_page.js）で動かす。data は /data と、つないだ直後の SSE の
     update で届く JSON、updates はその後に届く update の並び、key は --board がページに埋める鍵（空なら答える口を出さない）。
     返す物は board_page.js の頭のコメントのとおり。"""
     with tempfile.TemporaryDirectory() as tmp:
         sc = pathlib.Path(tmp, "scenario.json")
         sc.write_text(json.dumps({"data": data, "updates": list(updates), "permission": permission, "storage": storage or {},
                                   "texts": texts or {}, "click": click, "key": key}, ensure_ascii=False), encoding="utf-8")
-        p = subprocess.run([NODE, str(HARNESS), board.PAGE, str(sc)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        page = pathlib.Path(tmp, "board.html")
+        page.write_text(board.page_template(), encoding="utf-8")
+        p = subprocess.run([NODE, str(HARNESS), str(page), str(sc)], capture_output=True, text=True, encoding="utf-8", timeout=60)
     if p.returncode != 0:
         raise AssertionError(f"node が止まった: {p.stderr}")
     return json.loads(p.stdout)
