@@ -107,7 +107,7 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
 後ろの物は前の物だけを読む(循環しない。向きは gates/tach.toml に書き、CI の Tach が見る):
   coldread_lib          OS のファイルと git の扱い(ロック・原子的な書き込み・控えと記録の読み書き・git の呼び方)
   coldread_common       記録と状態の置き場・上限と時間切れの値・失敗の知らせ
-  coldread_lex          シェルの字を読む下回り(本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み)
+  coldread_lex          シェルの字を読む下回り(本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語・括弧と case と # の読み)
   coldread_subst        $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け
   coldread_shield       ヒアドキュメントの盾(本文を印に替える)と $'…' の書き直し
   coldread_normalize    行継続と注釈の除去と、盾と合わせた前処理の口(prepare)
