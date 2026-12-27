@@ -158,7 +158,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 `wake_hook.py` から役目ごとに分けたモジュール（詳しくは internals.md の「待ち受けのモジュール」）。
 
-- `wake_wait.py` — 待つと決めた会話で知らせを待つ段（`wait`）。今入っている版の待ち受けへの替わりと、会話を再開させる字に今の役の文を足す口も持つ。
+- `wake_wait.py` — 待つと決めた会話で知らせを待つ段（`wait`）。プラグインの別の版が入っていれば、起動の直後かタスクを渡す前に、同じ処理のまま（exec）その版の `wake_hook.py` に入れ替わって待ち続ける（`hop`）。会話を再開させる文の頭に、会社の形の今の役の文を足す処理（`WithRole`）も持つ。
 - `wake_window.py` — 止まった会話の窓に `/clear` と `/compact` を打つ。
 - `wake_compact.py` — compact と keepalive の判断と、compact の区切りのターンの終わりに打つ回。
 - `wake_knot.py` — 子のタスクの返事待ちと、返事待ちが部署どうしで輪になったか（回答待ちの輪）を読む。読むだけで書かない。
@@ -267,7 +267,7 @@ import の向きは上から下だけで、import の向きを検査するツー
   - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
   - `kit/filex.py` — ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・終わりだけの読み（`tail`）・パスの比べ（`same`・`inside`・`folded`）。
   - `kit/procx.py` — ほかの処理が居るか（`alive`）と、コマンドの並びをシェルに打てる字にする `command_text`。外のコマンドは起動しない（起動は `cmdrun`）。
-  - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。古い Python でも会話を止めずに終わるフックの入口（`prcheck_hook.py` のほか）が、頭で一番先に読む。`tomllib` を使う部品を、入口が後で読むため。
+  - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。フックの入口（`prcheck_hook.py` を除く）が一番先に読み、ImportError を受けたら、会話を止めない終了の値で終わる。`tomllib`（3.11 から）を使う部品は後で読むので、ここで確かめないと途中で落ちる。
   - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。
