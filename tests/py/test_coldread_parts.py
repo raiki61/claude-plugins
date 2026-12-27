@@ -73,6 +73,28 @@ def test_parallel_writers_do_not_lose_each_other(gate):
     assert len(gate._seen()) == 40
 
 
+def test_a_vanishing_file_does_not_stop_the_cleanup(gate, monkeypatch, tmp_path):
+    """控えの掃除は、見て回る間にほかの口が消した物を飛ばし、残りを新しい順に keep 個だけ残す
+
+    前は、並んだ読み手の一時のファイルの名前が替わるのに当たると、覚えた後なのに「結果を覚えられない」と知らせた"""
+    for n in range(5):
+        kept = tmp_path / ("%d.json" % n)
+        kept.write_text("{}", encoding="utf-8")
+        os.utime(kept, (n, n))
+    passing = tmp_path / "0.json.1.1.tmp"
+    passing.write_text("{}", encoding="utf-8")
+    real = os.scandir
+
+    def scandir(folder):
+        entries = list(real(folder))
+        passing.unlink()
+        return iter(entries)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", scandir)
+        gate.drop_oldest(str(tmp_path), 2)
+    assert sorted(os.listdir(tmp_path)) == ["3.json", "4.json"]
+
+
 # ---- Windows のパスの直し ----
 @pytest.fixture
 def on_windows(gate, monkeypatch):

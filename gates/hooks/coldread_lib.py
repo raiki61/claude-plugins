@@ -137,9 +137,15 @@ def remove_file(path: str, warn: Warn, what: str) -> None:
 
 
 def drop_oldest(folder: str, keep: int) -> None:
-    """folder の中を、新しい keep 個を残して古い順に消す。消せなければ OSError。"""
-    for e in sorted(os.scandir(folder), key=lambda e: e.stat().st_mtime)[:-keep]:
-        os.remove(e.path)
+    """folder の中を、新しい keep 個を残して古い順に消す。見て回る間に、並んだ口が名前を替えたか消した物(replace_text の一時の
+    ファイルなど)は飛ばす。消せなければ OSError。"""
+    found = []
+    for e in os.scandir(folder):
+        with contextlib.suppress(FileNotFoundError):
+            found.append((e.stat().st_mtime, e.path))
+    for _, path in sorted(found)[:-keep]:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
 
 
 def rotate(path: str, limit: int, warn: Warn) -> None:
