@@ -42,7 +42,7 @@ if typing.TYPE_CHECKING:
     from asktypes import StartDept
     from collections.abc import Sequence
     from companytypes import Department
-    from depttypes import PaneResult
+    from depttypes import LaunchStatus, PaneResult
     from movetypes import CompanyRoot
     from roster import Survey
     from wiring import Ports
@@ -233,7 +233,7 @@ def _task_values(attrs: deptattrs.Attrs, names: Sequence[str]) -> dict[str, obje
 def _risen(name: str | None, account: config.Account | None, ports: Ports) -> bool:
     """移る先のアカウント account に、名前 name の新しい会話が立っているか。確かめられなければ真（前の会話を戻さない側に倒す）。"""
     try:
-        return any(x.get("name") == name and x.get("state") not in ("done", "failed", "stopped")
+        return any(x.get("name") == name and not chat.finished(x)
                    for x in ports.list_sessions(account.config_dir if account else None))
     except chat.Error:
         return True
@@ -312,7 +312,7 @@ def _desk_ready(command: Command, survey: Survey, target: movestop.Target, acc: 
     return _DeskReady(conf, key, model, effort, warn, distrust)
 
 
-def _desk_back(talk: movestop.DeskTalk, back_command: str, got: PaneResult, key: str | None) -> str:
+def _desk_back(talk: movestop.DeskTalk, back_command: str, got: PaneResult[LaunchStatus], key: str | None) -> str:
     """新しい会話が立たなかったとき、前の会話 talk を同じペインに戻す（窓口を消したままにしない。2026-10-17 に段取りが 22 分消えた）。戻した
     結果の言葉。back_command は前の会話へ戻るコマンド（way_back）、got は起動の結果、key は起動を試した値（知らなければ None）。"""
     target, ports = talk.target, talk.ports

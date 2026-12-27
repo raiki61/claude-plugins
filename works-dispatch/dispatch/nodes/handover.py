@@ -30,8 +30,9 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow, RowParty
 
 KIND: typing.Final = "handover"
-STARTED, DONE = "started", "done"
-INHERITED = "inherited"   # 順番待ちか保留のまま後継へ移ったタスク 1 件の行
+STARTED: typing.Final = "started"
+DONE: typing.Final = "done"
+INHERITED: typing.Final = "inherited"   # 順番待ちか保留のまま後継へ移ったタスク 1 件の行
 
 
 def rows_of(records: Iterable[LogRow], hid: str | None = None) -> list[LogRow]:

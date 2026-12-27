@@ -22,6 +22,7 @@ if typing.TYPE_CHECKING:
     from boardtypes import ApiBody, BoardApi
     from collections.abc import Callable, Iterable
     import boardsnap
+    from taskcore.wordtypes import ClaimOp
 
 APP = "works-dispatch-board"
 PING = 15        # ページへの空の知らせの間隔（秒）。つながりが切れたのを両側が知るため
@@ -48,7 +49,7 @@ API_ROUTES = (         # (メソッド, 道の形, 要る範囲, 名前)
     ("POST", re.compile(r"questions/([^/]+)/settle"), "owner", "settle"),
     ("POST", re.compile(r"tasks/([^/]+)/(claim|heartbeat|release)"), "ask", "claim"),
 )
-CLAIM_OPS = {"claim": "acquire", "heartbeat": "renew", "release": "release"}
+CLAIM_OPS: dict[str, ClaimOp] = {"claim": "acquire", "heartbeat": "renew", "release": "release"}
 
 
 class Fails:

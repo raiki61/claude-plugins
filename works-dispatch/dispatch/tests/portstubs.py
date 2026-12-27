@@ -20,12 +20,14 @@ import porttypes
 import wiring
 
 if typing.TYPE_CHECKING:
+    from gittypes import DeleteEnd
+    from depttypes import FollowStatus
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 
     from accounttypes import AccountPlace, Probed
     from asktypes import StartDept
     from nodes.cost import History
-    from porttypes import Worktree
+    from porttypes import AgentStatus, PromptEnd, Worktree
     from smalltypes import TierResult
     from talktypes import StoppedShells
 
@@ -87,7 +89,7 @@ class TermStub(porttypes.Term):
     def panes(self) -> list[porttypes.Pane]:
         unanswered("term.panes")
 
-    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[str] = ()) -> str:
+    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[AgentStatus] = ()) -> PromptEnd:
         unanswered("term.prompt")
 
     def read(self, pane: str, lines: int, *, ansi: bool = False) -> str:
@@ -117,7 +119,7 @@ class TermStub(porttypes.Term):
     def shell_in_front(self, pane: str) -> bool:
         unanswered("term.shell_in_front")
 
-    def wait_ready(self, pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[str] = ()) -> str:
+    def wait_ready(self, pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[AgentStatus] = ()) -> AgentStatus:
         unanswered("term.wait_ready")
 
     def workspaces(self) -> list[porttypes.Workspace]:
@@ -208,7 +210,7 @@ class GitStub(gittypes.Git):
     def default_branch(self, cwd: str) -> str:
         unanswered("git.default_branch")
 
-    def delete_branch(self, source: str, branch: str, expected_sha: str) -> str:
+    def delete_branch(self, source: str, branch: str, expected_sha: str) -> DeleteEnd:
         unanswered("git.delete_branch")
 
     def detach(self, cwd: str, sha: str) -> None:
@@ -232,10 +234,10 @@ class GitStub(gittypes.Git):
     def exclude(self, source: str, pattern: str) -> str:
         unanswered("git.exclude")
 
-    def fast_forward(self, cwd: str, branch: str) -> str:
+    def fast_forward(self, cwd: str, branch: str) -> FollowStatus:
         unanswered("git.fast_forward")
 
-    def fast_forward_to(self, cwd: str, ref: str) -> str:
+    def fast_forward_to(self, cwd: str, ref: str) -> FollowStatus:
         unanswered("git.fast_forward_to")
 
     def fetch(self, cwd: str, branch: str) -> None:

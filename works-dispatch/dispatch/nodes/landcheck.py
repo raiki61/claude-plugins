@@ -28,7 +28,7 @@ WARN_LINE = re.compile(r"\s*(::)?warn(ing)?\b", re.I)
 ERROR_LINE = re.compile(r"(?i:\b(errors?|fail(s|ed|ure)?|fatal|traceback)\b)|\w(Error|Exception)\b")
 
 
-def _kind(line: str) -> str | None:
+def _kind(line: str) -> typing.Literal["warn", "error"] | None:
     return "warn" if WARN_LINE.match(line) else "error" if ERROR_LINE.search(line) else None
 
 

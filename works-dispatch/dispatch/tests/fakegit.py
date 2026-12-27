@@ -36,10 +36,11 @@ from .portstubs import GitStub
 from .typed import given
 
 if typing.TYPE_CHECKING:
+    from depttypes import FollowStatus
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from types import ModuleType
     from typing import Any
-    from gittypes import Git
+    from gittypes import DeleteEnd, Git
     from porttypes import Worktree
 
 
@@ -478,7 +479,7 @@ class FakeGit(GitStub):
         self.local[branch] = sha
         return "updated"
 
-    def fast_forward_to(self, cwd: str, ref: str) -> str:
+    def fast_forward_to(self, cwd: str, ref: str) -> FollowStatus:
         """今のブランチを ref の先頭まで fast-forward だけする（current・updated・local_only）。未コミットの変更と重なって git が断る形は
         持たない（本物の git の試験で確かめる）。"""
         target, head = self._resolve(cwd, ref), self._resolve(cwd, "HEAD")
@@ -491,7 +492,7 @@ class FakeGit(GitStub):
         self.local[self._on_branch(cwd)] = target
         return "updated"
 
-    def fast_forward(self, cwd: str, branch: str) -> str:
+    def fast_forward(self, cwd: str, branch: str) -> FollowStatus:
         """ローカルのブランチが origin/<branch> の祖先なら fast-forward だけする（current・updated・local_only）。"""
         target, head = self.tracking.get(branch), self._resolve(cwd, "HEAD")
         if head == target:
@@ -592,7 +593,7 @@ class FakeGit(GitStub):
                 dropped.append((b, ref))
         return dropped
 
-    def delete_branch(self, source: str, branch: str, expected_sha: str) -> str:
+    def delete_branch(self, source: str, branch: str, expected_sha: str) -> DeleteEnd:
         now = self.local.get(branch)
         if not now:
             return "absent"

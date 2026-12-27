@@ -10,11 +10,26 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from depttypes import PlaceStatus, SendWord, StartWord
+    from porttypes import OpenKind, TalkState, TalkStatus
     from typing_extensions import ReadOnly
 
     from vendor.multi_account_lib.ranking import Row
 
 Number = typing.TypeVar("Number", int, None)   # PR か issue の番号。部署を立てる回（--task）の行は番号を持たない
+
+
+# 計画の行の結末: 割り当てた・会話がもう開いている・使えるアカウントが無い・閉じた issue・相手の動きが無い・部署の作業場
+PlanOutcome = typing.Literal["assigned", "already_open", "no_account", "issue_closed", "no_news", "department"]
+
+
+# --dry-run の見込み: 作る・使い直す・立て直して送る・開いている会話に打つ
+ForeseenWord = typing.Literal["create", "reuse", "refresh", "type_in"]
+FreshWord = typing.Literal["refresh", "busy", "dirty", "unpushed", "no_news"]   # 部署の会話を立て直して送るか、そのままにする訳（nodes/fresh.py）
+# 開いている会話をそのままにした訳（catchup_judge）と、開いただけ・立て直して送った・前の会話を終えられない
+KeptWord = typing.Literal["not_department", "unread_news", "open_only", "opened", "refreshed", "close_failed"]
+if typing.TYPE_CHECKING:
+    OpenWord = PlanOutcome | PlaceStatus | StartWord | SendWord | ForeseenWord | FreshWord | KeptWord   # PR・issue 1 件の結末（nodes/report.py の WHY）
 
 
 class PlanItem(typing.TypedDict, typing.Generic[Number]):
@@ -23,7 +38,7 @@ class PlanItem(typing.TypedDict, typing.Generic[Number]):
     number: ReadOnly[Number]
     title: ReadOnly[str]
     head: ReadOnly[str | None]
-    kind: typing.NotRequired[ReadOnly[str]]
+    kind: typing.NotRequired[ReadOnly[OpenKind | typing.Literal["task"]]]
     url: typing.NotRequired[ReadOnly[str | None]]
     fork: typing.NotRequired[ReadOnly[bool]]
 
@@ -41,7 +56,7 @@ class IssueItem(typing.TypedDict):
     """--issue の 1 件（catchup_open.issue_item）。closed は閉じた issue にだけ在る。"""
 
     number: int
-    kind: str
+    kind: OpenKind
     title: str
     head: str | None
     url: str | None
@@ -55,12 +70,12 @@ class Planned(typing.TypedDict, typing.Generic[Number]):
     """計画の 1 行。outcome は assigned・already_open・no_account など。account は assigned の行の、割り当てたアカウントの行（ranking.rank）。"""
 
     number: Number
-    kind: str
+    kind: OpenKind | typing.Literal["task"]
     title: str
     head: str | None
     url: str | None
     fork: bool
-    outcome: str
+    outcome: PlanOutcome
     account: Row | None
     path: str | None
     label: typing.NotRequired[str]              # 部署の名前（deptstart.py が足す）
@@ -78,7 +93,7 @@ class SessionRow(typing.TypedDict):
     account: str
     session_id: str | None
     cwd: str | None
-    status: str | None
+    status: TalkStatus | TalkState | None
     started: float | None
     repo: str | None
     branch: str | None

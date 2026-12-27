@@ -39,7 +39,7 @@ if typing.TYPE_CHECKING:
     from contextlib import AbstractContextManager
     from companytypes import Keepalive as KeepaliveConf
     from porttypes import Payload
-    from renttypes import KeepPlan, RentAnswer, RentHeard
+    from renttypes import KeepPlan, RentAction, RentAnswer, RentHeard
     from taskcore.viewtypes import LogRow
 
 
@@ -492,7 +492,7 @@ class Keepalive(unittest.TestCase):
                         wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
         self.assertEqual((rc, err.getvalue()), (2, "（keepalive）\n"))
 
-    def planned(self, action: str = "rent", *, due: float, rent: float = 0.01) -> KeepPlan:
+    def planned(self, action: RentAction = "rent", *, due: float, rent: float = 0.01) -> KeepPlan:
         return {"action": action, "due": due, "rent": rent, "reason": "within_buy_cost" if action == "rent" else "reached_buy_cost",
                 "why": "w"}
 

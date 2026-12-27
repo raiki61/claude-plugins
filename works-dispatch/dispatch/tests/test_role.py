@@ -27,7 +27,7 @@ from .typed import given, refusal, role as role_of, shape as shape_of, skill, ta
 if typing.TYPE_CHECKING:
     import companytypes
     from collections.abc import Mapping
-    from depttypes import LaunchRow, PaneResult
+    from depttypes import LaunchRow, LaunchStatus, PaneResult
     from porttypes import Session
     from .dispatch_cases import FakePorts
 
@@ -457,7 +457,7 @@ class ModelAndEffort(unittest.TestCase):
 class Launch(unittest.TestCase):
     ROW: LaunchRow = {"account": {"command": "claude-a1"}}
 
-    def started(self, posix: bool, **kw: str) -> tuple[PaneResult, str]:
+    def started(self, posix: bool, **kw: str) -> tuple[PaneResult[LaunchStatus], str]:
         h = FakeHerdr()
         got = launch.start_background(self.ROW, "P0", launch.Talk("直し", "s.json", "タスク", **kw), h, launch.Shell(posix=posix, pause=lambda: None))
         return got, [w[2] for w in h.writes if w[0] == "run"][0]

@@ -12,7 +12,13 @@ from porttypes import Session
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
-    from porttypes import Pane
+    from porttypes import Pane, PrState
+
+
+# 消さない訳。PR の場所: ブランチが無い・PR が無い・PR の状態が分からない・PR が開いている・会話が居る・写し元と違うファイル。部署: 常駐・
+# 動いている・順番待ち・結果報告していないタスク・入っていない・回答待ち。両方: 未コミット・未 push
+KeepReason = typing.Literal["no_branch", "no_pr", "pr_state_unknown", "pr_open", "session", "local_files", "persistent", "running", "queued",
+                            "open_ask", "not_merged", "waiting", "dirty", "unpushed"]
 
 
 class CleanRow(typing.TypedDict):
@@ -23,7 +29,7 @@ class CleanRow(typing.TypedDict):
     branch: str | None
     pr_head: str | None
     removable: bool
-    reason: str | None
+    reason: KeepReason | None
     head: typing.NotRequired[str | None]
 
 
@@ -31,7 +37,7 @@ class PrRow(CleanRow):
     """PR の場所の行（clean.candidates）。files は写し元と中身の違う copy_files。"""
 
     number: int | None
-    state: str | None
+    state: PrState | None
     files: list[str]
 
 
@@ -67,16 +73,19 @@ class Removed(typing.TypedDict):
 class Released(typing.TypedDict):
     """作業場を閉じた結果（clean.release）。status は closed・none・close_failed。"""
 
-    status: str
+    status: typing.Literal["closed", "none", "close_failed"]
     workspace: str | None
     detail: str | None
+
+
+SweepStatus = typing.Literal["deleted", "would", "moved", "failed"]
 
 
 class SweptBranch(typing.TypedDict):
     """どの worktree も開いていないローカルのブランチ 1 つの扱い（clean.stale_branches）。status は deleted・would・moved・failed。"""
 
     branch: str
-    status: str
+    status: SweepStatus
 
 
 class Lost(typing.TypedDict):

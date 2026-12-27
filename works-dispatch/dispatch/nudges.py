@@ -21,11 +21,12 @@ from ports import chat, chat_talk, term
 
 if typing.TYPE_CHECKING:
     import argparse
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from companytypes import Department
     from wiring import Ports
     import config
-    from stucktypes import DeptSeen, DeptState
+    from stucktypes import DeptForm, DeptSeen, DeptState
+    from taskcore.wordtypes import NudgeStatus
 
 
 @dataclasses.dataclass(frozen=True)
@@ -37,7 +38,7 @@ class _Nudge:
     to: str | None
     spot: wakequeue.Spot
     talks: convos.Talks
-    kind: str
+    kind: DeptForm
     x: DeptState
     notes: list[str]
     dry_run: bool
@@ -47,7 +48,7 @@ class _Nudge:
         """部署が受けて、まだ結果報告していないタスク番号。"""
         return wake.pending(self.dept["attrs"])
 
-    def log(self, pane: str | None, why: str, status: str, detail: str) -> None:
+    def log(self, pane: str | None, why: str, status: NudgeStatus, detail: str) -> None:
         """受けたままのタスクへ催促したことを、受信箱のログに kind nudged で残す。"""
         deliver.log(self.spot.inbox, {"id": self.held, "kind": "nudged", "at": self.talks.ports.now(), "place": self.dept["path"], "pane": pane,
                                       "why": why, "status": status, "detail": detail})
@@ -220,7 +221,7 @@ def nudge_away(n: _Nudge) -> int:
 
 
 # 部署の形（unstick.dept_state の種類）ごとの --nudge の手。どの種類にも 1 つずつ在る（無い種類は KeyError で落ちる）
-NUDGE = {
+NUDGE: dict[DeptForm, Callable[[_Nudge], int]] = {
     "stalled": _stuck, "wait_blocks": _stuck, "held": _stuck,
     "away": nudge_away,
     "away_waiting": _away_waiting,

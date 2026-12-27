@@ -19,7 +19,7 @@ from .lifecycle_cases import LifecycleWorld, run_main, line
 from .typed import branch_pr, given, noted
 
 if typing.TYPE_CHECKING:
-    from porttypes import Session
+    from porttypes import Session, TalkStatus
 
 NOT_DEPT = "部署でない会話が開いているので残した（会話を閉じれば、次の回に片付ける）"
 CLOSED = ("#3 部署「#3」: 自分の番でない PR なので、部署の窓を閉じた（会話と worktree は残した。続きは --say '#3' で知らせるか、"
@@ -246,7 +246,8 @@ class LifecycleTidy(LifecycleWorld):
                 self.assertEqual(self.g.worktree_attrs(path)["session"], "s-pr3")
 
     def test_off_turn_pr_with_a_busy_session_or_local_work_is_kept_and_named(self) -> None:
-        for status, local in (("busy", None), ("idle", "commit"), ("idle", "file")):
+        cases: tuple[tuple[TalkStatus, str | None], ...] = (("busy", None), ("idle", "commit"), ("idle", "file"))
+        for status, local in cases:
             with self.subTest(status=status, local=local):
                 self.setUp()
                 path, ports, _ = self.off_turn()

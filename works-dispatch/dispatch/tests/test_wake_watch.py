@@ -38,6 +38,7 @@ from .wake_cases import write_line, dept_line, stuck_of, dead_pid, posix_kill, M
 from .typed import given, noted, dept_pane, department
 
 if typing.TYPE_CHECKING:
+    from claudex_hook import StartSource
     from taskcore.viewtypes import LogRow
     from stucktypes import DeptLook, DeptSeen
     from porttypes import Payload
@@ -474,7 +475,7 @@ class HookPlan(HookBase):
     # /clear・resume の後の会話の始まりでは、役の本文のフックと待ち受けのフックが並んで走る。待ち受けの親はフックごとに違うシェルなので、
     # 前の待ち受けの印の親では見分けられない。役の本文のフックが属性の会話の id を書き直す前に待ち受けが属性を読んでも、同じ決まり
     # （roleseat.renews）で決める（2026-12-08 の点検・見渡しは、待ち受けが張られず /clear が十数秒ごとに打ち直された。タスク 267afc）
-    def start(self, source: str, cwd: str | None = None, env: Mapping[str, str] | None = None,
+    def start(self, source: StartSource, cwd: str | None = None, env: Mapping[str, str] | None = None,
               same: Callable[[str | None], bool] = lambda pid: False) -> tuple[WakePlan | None, bool]:
         """会話 s9 の始まり（source）の待ち受けの plan と、役の本文のフックの決まり renews の答え。"""
         cwd, env = cwd or self.place, env or self.env
@@ -553,14 +554,15 @@ class HookPlan(HookBase):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "account": "a"}, self.g)
         attrs = self.g.worktree_attrs(self.place)
 
-        def start(source: str, mine: str | None, listed: list[Session]) -> tuple[WakePlan | None, bool, bool]:
+        def start(source: StartSource, mine: str | None, listed: list[Session]) -> tuple[WakePlan | None, bool, bool]:
             env = {**self.env, **({chat.PID_ENV: mine} if mine else {})}
             payload: Payload = {"cwd": self.place, "session_id": "s9", "hook_event_name": "SessionStart", "source": source}
             with swap(chat, "sessions", chat.sessions)(lambda *a, **k: listed):
                 got, renews = self.start(source, env=env)
                 return got, renews, roleseat.seated(payload, self.place, Attrs.of(attrs), env=env)
         running: list[Session] = [{"sessionId": "s1", "pid": 10, "state": "working"}]
-        for source in roleseat.RENEWED + ("startup",):
+        sources: tuple[StartSource, ...] = (*roleseat.RENEWED, "startup")
+        for source in sources:
             self.assertEqual(start(source, "20", running), (None, False, False), source)   # 部署の会話は処理 10 で動いている
         for source in roleseat.RENEWED:
             got, renews, seated = start(source, "10", running)   # 同じ処理の /clear・compact（一覧が前の id を残していても）

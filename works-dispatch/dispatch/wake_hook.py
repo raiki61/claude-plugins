@@ -145,7 +145,7 @@ def plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of: deptat
             "since": gitx.inherited_since(attrs)}
 
 
-RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
+RESUMED: typing.Final = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
 
 
 def resume_from_wait(payload: Payload, attrs_of: deptattrs.Reader = placeattrs.read, now: Callable[[], float] = time.time) -> None:

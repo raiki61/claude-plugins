@@ -27,12 +27,12 @@ import wakemark
 import wakenames
 
 from . import scratch
-from .typed import department, skill, start_of
+from .typed import department, odd_talk, skill, start_of
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from companytypes import Skill
-    from porttypes import Session
+    from porttypes import Session, TalkStatus
     from taskcore.viewtypes import LogRow
     from waketypes import WakeMark
 
@@ -283,7 +283,7 @@ class Agents(unittest.TestCase):
         self.assertEqual({x.get("state") for x in sample} - set(claudex.KNOWN_STATE), set())
 
     def test_unknown_values_are_counted(self) -> None:
-        listed: list[Session] = [{"status": "busy"}, {"status": "paused"}, {"status": "paused", "state": "queued"}]
+        listed: list[Session] = [{"status": "busy"}, odd_talk({"status": "paused"}), odd_talk({"status": "paused", "state": "queued"})]
         self.assertEqual(claudex.unknown_values(listed), {"status=paused": 2, "state=queued": 1})
 
     def test_waiting_is_mid_turn_and_marked(self) -> None:
@@ -291,8 +291,9 @@ class Agents(unittest.TestCase):
         import convos
         from .portstubs import BarePorts
         dept = department("/r/co-w", attrs={"session": "s1"})
-        for status, mid, waiting in (("busy", True, False), ("waiting", True, True), ("idle", False, False)):
-            def listed(config_dir: str | None, include_done: bool = False, s: str = status) -> list[Session]:
+        cases: tuple[tuple[TalkStatus, bool, bool], ...] = (("busy", True, False), ("waiting", True, True), ("idle", False, False))
+        for status, mid, waiting in cases:
+            def listed(config_dir: str | None, include_done: bool = False, s: TalkStatus = status) -> list[Session]:
                 return [{"sessionId": "s1", "status": s}]
             ports = BarePorts()
             ports.list_sessions = listed

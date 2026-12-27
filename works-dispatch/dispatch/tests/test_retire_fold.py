@@ -220,7 +220,7 @@ class FoldFromListing(RetireWorld):
 
     def setUp(self) -> None:
         super().setUp()
-        self.state = "idle"
+        self.state = "working"   # 起動したまま、status は idle で手が空いている（samples/claude-agents.json に在る組）
         self.ports.list_sessions = lambda config_dir, include_done=False: [
             {"id": "d", "sessionId": "s-dept", "name": "調べ", "cwd": self.place, "kind": "background", "status": "idle",
              "state": self.state}]

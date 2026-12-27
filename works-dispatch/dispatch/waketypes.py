@@ -13,6 +13,7 @@ if typing.TYPE_CHECKING:
     import subprocess
     from collections.abc import Callable
     from taskcore.viewtypes import ConsultReply
+    from taskcore.wordtypes import CompactStatus, WarmStatus
 
 
 class WakeHere(typing.TypedDict):
@@ -130,7 +131,7 @@ class ItemNote(_NoteFrom):
     at: float
 
 
-Verdict = tuple[str, str | None]   # ターンの終わりの確かめの答え: ("wake", 会話に渡す字)・("end", None)・("hold", None)（nodes/wake.py の Asks）
+Verdict = tuple[typing.Literal["wake"], str] | tuple[typing.Literal["end", "hold"], None]   # ターンの終わりの確かめの答え: ("wake", 会話に渡す字)・("end", None)・("hold", None)（nodes/wake.py の Asks）
 WakeEdge = tuple[str, str, str, str]   # 回答待ちの輪の線: (タスク番号, 頼んだ部署の名前, 積まれた部署の名前, 積まれた部署の場所)
 
 
@@ -144,7 +145,7 @@ class TurnMark(typing.TypedDict, total=False):
 class WarmExtra(TurnMark, total=False):
     """keepalive の行（watch.jsonl）に、送った・止めた・送らなかったの別で足すフィールド（wake_compact.warm_log）。"""
 
-    status: str
+    status: WarmStatus
     detail: str | None
     reply: str
     answer: ConsultReply
@@ -160,7 +161,7 @@ class WarmExtra(TurnMark, total=False):
 class CompactExtra(TurnMark, total=False):
     """compact の行（受信箱のログ）に、印のコマンドの判断か、打った口の別で足すフィールド（wake_compact.compact_log）。"""
 
-    status: str
+    status: CompactStatus
     mouth: str
     focus: bool
     worth: bool | None

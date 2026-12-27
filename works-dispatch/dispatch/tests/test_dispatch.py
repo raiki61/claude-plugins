@@ -26,7 +26,7 @@ from .typed import given, pr_info
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from plantypes import PlanRow
-    from porttypes import PrInfo, Session
+    from porttypes import AgentStatus, IssueState, PrInfo, Session
     from vendor.multi_account_lib.ranking import Row, Window
     from vendor.multi_account_lib.usage import SnapshotWindow
 
@@ -42,7 +42,7 @@ def account_row(name: str) -> Row:
 class IssueExtra(typing.TypedDict, total=False):
     """偽物の issue に、題のほかに書くフィールド。"""
 
-    state: str
+    state: IssueState
     branches: list[str]
     prs: list[int]
 
@@ -309,7 +309,7 @@ class Main(unittest.TestCase):
         ports = FakePorts([pr(1)], git=self.g)
         marks: list[int] = []
 
-        def ready(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[str] = ()) -> str:
+        def ready(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[AgentStatus] = ()) -> AgentStatus:
             marks.append(len(ports.term.writes))
             return "idle"
         ports.term.wait_ready = ready
@@ -322,10 +322,10 @@ class Main(unittest.TestCase):
         self.assertTrue(by_number(out)["#1"].endswith("sent"))
 
     def test_a_window_that_shows_no_ready_talk_gets_no_catchup(self) -> None:
-        def blocked(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[str] = ()) -> str:
+        def blocked(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[AgentStatus] = ()) -> AgentStatus:
             return "blocked"
 
-        def never_starts(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[str] = ()) -> str:
+        def never_starts(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[AgentStatus] = ()) -> AgentStatus:
             raise real_herdr.Error(["herdr", "agent", "wait", pane], "会話が始まらなかった")
         for ready, word in ((blocked, "blocked"), (never_starts, "launch_failed")):
             with self.subTest(word=word):
@@ -339,7 +339,7 @@ class Main(unittest.TestCase):
         # --open-only は窓に打たないので、窓に会話が出るのを待たない（herdr が会話を見つけない窓でも戻る）
         ports = FakePorts([pr(1)], git=self.g)
 
-        def no_wait(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[str] = ()) -> str:
+        def no_wait(pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[AgentStatus] = ()) -> AgentStatus:
             self.fail("--open-only は窓を待たない")
         ports.term.wait_ready = no_wait
         rc, out = run_main(["--config", self.cfg, "--pr", "1", "--open-only"], ports)

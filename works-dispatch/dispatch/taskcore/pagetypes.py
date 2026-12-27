@@ -8,6 +8,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.wordtypes import OwnerAct, Severity
     from taskcore.viewtypes import Acted, Answered, FileRef, Update
 
 
@@ -17,8 +18,8 @@ class OpenQuestion(typing.TypedDict):
     id: str
     deliver: str
     n: int
-    kind: str
-    severity: str
+    kind: OwnerAct
+    severity: Severity
     text: str | None
     since: float | None
     at: float | None

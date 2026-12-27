@@ -37,6 +37,7 @@ except (ImportError, SyntaxError) as _e:
     sys.exit(0)
 
 if typing.TYPE_CHECKING:
+    from depttypes import ReloadEnd
     from collections.abc import Callable, Mapping
     from nodes import keys
     from porttypes import Payload, Term
@@ -85,7 +86,7 @@ def _common_if_reloadable(payload: Payload, cwd: str, attrs: deptattrs.Attrs, sa
     return common
 
 
-def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running = Running(), hands: keys.Hands | None = None, now: Callable[[], float] = time.time) -> str | None:
+def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running = Running(), hands: keys.Hands | None = None, now: Callable[[], float] = time.time) -> ReloadEnd | None:
     """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。
     打ち先の窓は、/clear と同じく、窓の前のプロセスにこの会話が居ると確かめた窓だけ（会話の印と場所だけでは、前に居た会話や別の
     部署の会話の窓に打ちうる。c52730 の 5）。会話の処理の番号か、この会話の裏の処理へ attach した claude で確かめる。"""
@@ -121,12 +122,12 @@ def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running 
 def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ) -> int:
     payload = typing.cast("Payload", filex.stream_dict(stdin) or {})   # フックの入力の表
     try:
-        status = run(payload, env)
+        why = "failed" if run(payload, env) == "failed" else None
     except Exception as e:  # フックの誤りで会話を止めない
-        status = str(e)
-    if status == "failed" or status not in (None, "sent", "busy", "typing", "clearing", "unseen"):
+        why = str(e)
+    if why is not None:
         from nodes import refresh
-        print(f"works-dispatch: 古い版のプラグインのまま動いている会話を替えられなかった（{status}。次のターンの終わりにもう一度見る。"
+        print(f"works-dispatch: 古い版のプラグインのまま動いている会話を替えられなかった（{why}。次のターンの終わりにもう一度見る。"
               f"手でなら {refresh.RELOAD}）", file=sys.stderr)
     return 0
 

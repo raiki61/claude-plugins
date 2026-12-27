@@ -14,6 +14,12 @@ if typing.TYPE_CHECKING:
     from deptattrs import Attrs
 
 
+# 部署の今の形（unstick.dept_state の 1 つ目。意味はその説明）
+StuckForm = typing.Literal["stalled", "wait_blocks", "held"]
+DeptForm = StuckForm | typing.Literal["away_done", "away_waiting", "away", "idle_waiting", "idle_holder", "fine"]
+SeatForm = typing.Literal["desk_other", "dept_other", "desk_no_window", "desk_unknown"]   # 席の会話が居ない部署の窓（unstick.seat_state）
+
+
 class DeptLook(typing.TypedDict, total=False):
     """部署の行のうち、今の形を決めるのに読むフィールド。読むだけなので、部署の行（companytypes.Department）も、属性だけの物も渡せる。"""
 

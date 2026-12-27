@@ -47,6 +47,7 @@ if typing.TYPE_CHECKING:
     from delivertypes import Heir
     from wakequeue import Item
     from wiring import Ports
+    from taskcore.wordtypes import DeliverStatus
 
 
 def deliver_summary(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
@@ -367,7 +368,7 @@ def _send_summary(d: _Delivery) -> int:
                                   f"- 要約: {path}"])
 
 
-def _close_out(d: _Delivery, status: str, said: list[str]) -> int:
+def _close_out(d: _Delivery, status: DeliverStatus, said: list[str]) -> int:
     """届いたら結果報告済みの印を書き、代表の clone のメインブランチをそろえ、結果 said を注記の後に出す。終了の値。"""
     notes, dept = d.notes, d.dept
     notes += deliver_close.sent_to(dept, d.reach.inbox)

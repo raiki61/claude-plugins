@@ -26,7 +26,7 @@ from config import Repo
 import rolelaunch
 import starts
 from nodes import provision
-from .typed import given
+from .typed import given, odd_talk
 
 if typing.TYPE_CHECKING:
     from porttypes import Session
@@ -412,7 +412,7 @@ class Task(TaskWorld):
         self.assertIn("task/fix  a2  started", out)
         self.assertNotIn("名指した", out)
         # a2 に終わっていない裏の会話（待機中）が在れば、使用率の順で a1
-        ports = self.ports({dirs["a2"]: [{"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "idle"}]})
+        ports = self.ports({dirs["a2"]: [odd_talk({"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "idle"})]})
         rc, out = self.run_task(ports, name="別", branch="task/other")
         self.assertEqual(rc, 0, out)
         self.assertIn("task/other  a1  started", out)
@@ -427,7 +427,7 @@ class Task(TaskWorld):
                                                            'name = "a2", command = "claude-a2", max_open = 2,'),
                      encoding="utf-8")
         push_shape(self.g, '[[roles]]\nname = "作業"\naccount = "a2"\n')
-        idle: Session = {"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "idle"}
+        idle: Session = odd_talk({"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "idle"})
         rc, out = self.run_task(self.ports({dirs["a2"]: [idle]}))
         self.assertEqual(rc, 0, out)
         self.assertIn("task/fix  a2  started", out)
@@ -448,7 +448,7 @@ class Task(TaskWorld):
         self.assertEqual(rc, 0, out)
         self.assertIn("task/fix  a2  started", out)
         self.g.fetch(self.g.source, "main")   # --dry-run は origin を取り直さないので、ローカルの控えに入れておく
-        busy: dict[str, list[Session]] = {dirs["a2"]: [{"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "idle"}]}
+        busy: dict[str, list[Session]] = {dirs["a2"]: [odd_talk({"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "idle"})]}
         rc, out = self.run_task(self.ports(busy), "--dry-run", name="別", branch="task/other")   # 試しでも同じに止まる
         self.assertEqual(rc, 1, out)
         self.assertIn("止めた: 役 作業 が名指したアカウント a2 は", out)

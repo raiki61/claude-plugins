@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import typing
 
+if typing.TYPE_CHECKING:
+    from porttypes import AgentStatus
+
 
 class RawAgentSession(typing.TypedDict, total=False):
     value: str
@@ -19,7 +22,7 @@ class RawPane(typing.TypedDict, total=False):
     cwd: str
     label: str
     agent: str
-    agent_status: str
+    agent_status: AgentStatus
     agent_session: RawAgentSession
 
 
@@ -50,7 +53,7 @@ class WorkspaceList(typing.TypedDict, total=False):
 
 class RawAgent(typing.TypedDict, total=False):
     agent: str
-    agent_status: str
+    agent_status: AgentStatus
 
 
 class AgentAnswer(typing.TypedDict, total=False):

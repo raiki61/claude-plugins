@@ -57,9 +57,9 @@ import gitx  # noqa: E402
 from ports import chat, term  # noqa: E402
 
 if typing.TYPE_CHECKING:
-    from cleantypes import CleanChat, CleanRow, DeptRow, Lost, PrRow, Released, Removed, SweptBranch, Talk
+    from cleantypes import CleanChat, CleanRow, DeptRow, KeepReason, Lost, PrRow, Released, Removed, SweepStatus, SweptBranch, Talk
     from collections.abc import Collection, Iterable, Mapping, Sequence
-    from gittypes import Git
+    from gittypes import DeleteEnd, Git
     from porttypes import BranchPr, Place, Session, Term
 
 FINISHED = ("MERGED", "CLOSED")
@@ -178,14 +178,10 @@ def release(source: str, path: str, h: Term = term) -> Released:
     return out
 
 
-DONE = ("done", "stopped", "failed")
-
-
 def ended(s: Session) -> bool:
     """会話の一覧の 1 件 s が終わっているか。state が stopped・failed か、done で処理の番号（pid）が無い物。done で pid の有る会話は、
     ターンを終えて手が空いただけで処理は生きている（タスク番号 e7bbd1 で、手が空いた部署を --clean が「消せる」と出していた。タスク番号 d70b23）。"""
-    state = s.get("state")
-    return state in DONE and not (state == "done" and s.get("pid"))
+    return chat.finished(s) and not (s.get("state") == "done" and s.get("pid"))
 
 
 def _department_row(place: Place, attrs: deptattrs.Attrs, s: Talk | None, talks: Iterable[Talk], head: str | None) -> DeptRow:
@@ -268,7 +264,7 @@ def former(here: Iterable[Talk], s: Talk | None) -> list[Talk]:
 def _decide_removable(row: DeptRow, attrs: deptattrs.Attrs, s: Talk | None, work: DeptWork, flight: InFlight) -> None:
     """部署 1 件の行 row に、消してよいか（removable）と、消せない訳（reason。waiting のときは waiting も）を書く。訳は上から順に当て、最初の物で止める。"""
     path, branch = row["path"], row["branch"]
-    reasons: tuple[tuple[str, Callable[[], object]], ...] = (
+    reasons: tuple[tuple[KeepReason, Callable[[], object]], ...] = (
         ("persistent", lambda: attrs.lifecycle == gitx.PERSISTENT),
         ("running", lambda: s is not None and not ended(s)),
         ("queued", lambda: flight.queued(path)),
@@ -388,7 +384,7 @@ def _safe_list(h: Term, source: str) -> list[Place]:
         return []
 
 
-SWEPT = {"deleted": "deleted", "absent": "deleted", "moved": "moved"}   # gitx.delete_branch の値 → stale_branches の status
+SWEPT: dict[DeleteEnd, SweepStatus] = {"deleted": "deleted", "absent": "deleted", "moved": "moved"}   # gitx.delete_branch の値 → stale_branches の status
 
 
 def stale_branches(source: str, apply: bool, g: Git = gitx) -> list[SweptBranch]:
@@ -410,7 +406,7 @@ def stale_branches(source: str, apply: bool, g: Git = gitx) -> list[SweptBranch]
     for branch, sha in sorted(tips.items()):
         if branch in opened or not g.applied_in(source, sha, f"refs/remotes/origin/{main}"):
             continue
-        status = "would"
+        status: SweepStatus = "would"
         if apply:
             try:
                 status = SWEPT[g.delete_branch(source, branch, sha)]

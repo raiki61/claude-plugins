@@ -28,7 +28,7 @@ if typing.TYPE_CHECKING:
 
 
 # 会話の id が変わるやり直し（SessionStart の source）
-RENEWED = ("clear", "compact", "resume")
+RENEWED: tuple[chat.StartSource, ...] = ("clear", "compact", "resume")
 START = "startup"   # 新しく起動した会話の始まり（SessionStart の source）
 
 
@@ -133,7 +133,6 @@ def refresh_session(payload: Payload, cwd: str, attrs: deptattrs.Attrs, same: Ca
 # 2 本目の会話の印（裏の会話の置き場 CLAUDE_JOB_DIR の下のファイル）。会話の始まり（take_seat）が書き、UserPromptSubmit（prompt）が
 # 見て、この会話への発言を止める。置き場は会話を消すと一緒に消える
 STANDDOWN = "works-dispatch-standdown"
-ENDED = ("done", "failed", "stopped")
 
 
 def _listed(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> list[Session] | None:
@@ -147,7 +146,7 @@ def _listed(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> list[Session] | N
 
 def _held_in(attrs: deptattrs.Attrs, listed: Iterable[Session] | None) -> Session | None:
     """会話の一覧 listed の中で動いている、属性の会話（company.session）の 1 件。居なければ None。"""
-    return next((x for x in listed or () if x.get("sessionId") == attrs.session and x.get("state") not in ENDED), None)
+    return next((x for x in listed or () if x.get("sessionId") == attrs.session and not chat.finished(x)), None)
 
 
 def _held_alive(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> Session | None:

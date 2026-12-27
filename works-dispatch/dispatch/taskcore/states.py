@@ -8,12 +8,13 @@ import typing
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow
+    from taskcore.wordtypes import Closing, RowKind, TaskState
 
-FINAL = ("done", "dropped")
-ENDED = FINAL + ("failed",)   # 自分の状態が開いていない物（failed は最初に出したときに断られたタスク。打った会話がその場で知って打ち直す。タスク 2816d3。出し直しで断られても failed にしない。設計の 5）
+FINAL: typing.Final[tuple[TaskState, ...]] = ("done", "dropped")
+ENDED: typing.Final[tuple[TaskState, ...]] = FINAL + ("failed",)   # 自分の状態が開いていない物（failed は最初に出したときに断られたタスク。打った会話がその場で知って打ち直す。タスク 2816d3。出し直しで断られても failed にしない。設計の 5）
 
 
-def is_open(state: str | None) -> bool:
+def is_open(state: TaskState | None) -> bool:
     """自分の状態が開いているか（順番待ち・進行中・回答待ちと、まだ決まらない None）。"""
     return state not in ENDED
 
@@ -25,10 +26,10 @@ def is_report(row: LogRow) -> bool:
             and row.get("status") != "failed" and not row.get("for"))
 
 
-_ENDS = {"forwarded": "forwarded", "withdrawn": "dropped"}   # 行の id のタスクを閉じる種類 → 閉じた後の状態
+_ENDS: dict[RowKind, Closing] = {"forwarded": "forwarded", "withdrawn": "dropped"}   # 行の id のタスクを閉じる種類 → 閉じた後の状態
 
 
-def closing(row: LogRow) -> tuple[str, str] | None:
+def closing(row: LogRow) -> tuple[str, Closing] | None:
     """行がタスクを閉じるなら (タスク番号, 閉じた後の状態)、閉じないなら None。閉じるのは、本物の結果報告（done）・依頼元の待ち受けへの
     結果報告の知らせ（to が字の deliver。id がタスク番号。done）・回した（forwarded。回した印。射影の最後に done へ直す）・中止した（withdrawn。dropped）。
     引き継ぎで写し直した行（copied）は、元の行で数えるので閉じない。"""
@@ -39,5 +40,5 @@ def closing(row: LogRow) -> tuple[str, str] | None:
         return (i, "done") if i else None
     if ask and is_report(row):
         return (ask, "done")
-    end = _ENDS.get(kind or "")
+    end = _ENDS.get(kind) if kind else None
     return (i, end) if i and end else None

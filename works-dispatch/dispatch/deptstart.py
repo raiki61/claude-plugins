@@ -28,7 +28,7 @@ from ports import chat, term
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from companytypes import Own, Shape, Skill
-    from depttypes import TalkRef
+    from depttypes import PlaceStatus, StartWord, TalkRef
     from plantypes import PlanItem, PlanRow, TaskRow
     from porttypes import Place, Workspace
     from rounds import Round
@@ -177,7 +177,7 @@ class _TaskStart:
         # 宛て方（「会社/名前」）は会社の中で 1 つに決まれば足りる。同じ会社の中の重なりは止め、ほかの会社の重なりは、そのアカウントを
         # 避けて振る（部署の名前に会社の名前を付けない決まりのまま、会社ごとに同じ名前の受け持ちを並べて立てるため）
         alive = [(acc, s) for acc, items in self.listed.items() for s in items
-                 if s.get("name") == a.task and s.get("state") not in ("done", "failed", "stopped")]
+                 if s.get("name") == a.task and not chat.finished(s)]
         here = [acc for acc, s in alive if s.get("cwd") and any(filex.inside(s["cwd"], p["path"]) for p in found if p.get("path"))]
         if here:
             print(f"止めた: 「{a.task}」という名前の会話がこの会社にもう開いている（アカウント {', '.join(sorted(set(here)))}）。"
@@ -340,7 +340,7 @@ class _TaskStart:
         prov = self.prov = provision.prepare_task({"head": self.row["head"], "label": a.task}, repo, base, ports.term, ports.git)
         if prov["detail"]:
             self.notes.append(prov["detail"])
-        self.result = prov["status"]
+        self.result: StartWord | PlaceStatus = prov["status"]
         self.pane = prov["pane"]
         return None
 
@@ -385,7 +385,7 @@ class _TaskStart:
             self.notes.append(f"部署の属性を書けなかった（{e}）。--tree に役・依頼元が出ず、--sync で札を付け直せず、--clean が部署を片付けない"
                               "。前の会話の id が残っていれば、起動した会話は手で起動した物と見られ、次の区切りで起動し直される")
 
-    def launch(self) -> str:
+    def launch(self) -> StartWord | PlaceStatus:
         """役と受け持ちの設定を書き、裏の会話を起動する。起動の結末（sent・blocked など）を返す。"""
         a, ports, path = self.a, self.ports, self.path
         self.row["label"] = self.pane_label

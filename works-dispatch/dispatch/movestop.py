@@ -160,7 +160,7 @@ class _Talk:
                 items = ports.list_sessions(folder)
             except chat.Error:
                 break
-            if not any(chat.same_talk(s, (self.target.attrs.session, job)) and s.get("state") not in ("done", "failed", "stopped")
+            if not any(chat.same_talk(s, (self.target.attrs.session, job)) and not chat.finished(s)
                        for s in items):
                 break
             ports.pause()

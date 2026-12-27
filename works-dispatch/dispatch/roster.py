@@ -196,7 +196,6 @@ def _pr_head(company: Company, number: str, cfg: config.Config, ports: Ports) ->
     return info["head"]
 
 
-FALLEN = tree.FALLEN   # 会話の一覧の状態のうち、会話が落ちている物
 
 
 def place_name(here: str, sid: str | None, ports: Ports) -> str | None:
@@ -256,7 +255,7 @@ def place_talk(dept: Department, sessions_: Sessions | None) -> tuple[str, Sessi
     mine = dept["attrs"].account
     hits = [(name, x) for name, items in (sessions_ or {}).items() if not mine or name == mine for x in items
             if x.get("kind") == "background" and x.get("sessionId") and x.get("cwd") and os.path.realpath(x["cwd"]) == here]
-    live = [h for h in hits if h[1].get("state") in ("working", "blocked")]
+    live = [h for h in hits if h[1].get("state") in chat.RUNNING]
     named = [h for h in (live or hits) if h[1].get("name") == dept["attrs"].name]
     return max(named or live or hits, key=lambda h: h[1].get("startedAt") or 0, default=None)
 

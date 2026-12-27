@@ -21,10 +21,10 @@ from taskcore import goal as G
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Area, LogRow
 
-AREA = "area"
-LINK = "area_link"
-ACTIVE = "active"
-ARCHIVED = "archived"   # もう使わない領域（新しいタスクを結べない。結んだタスクはそのまま領域に出る）
+AREA: typing.Final = "area"
+LINK: typing.Final = "area_link"
+ACTIVE: typing.Final = "active"
+ARCHIVED: typing.Final = "archived"   # もう使わない領域（新しいタスクを結べない。結んだタスクはそのまま領域に出る）
 STATUSES = (ACTIVE, ARCHIVED)
 TEXTS = ("title", "summary", "by")   # 文字か null のフィールド
 FIELDS = TEXTS + ("status", "order")

@@ -27,6 +27,7 @@ if typing.TYPE_CHECKING:
     from delivertypes import OpenQuestion
     from taskcore.pagetypes import AskEntry, GoalEntry, Page
     from taskcore.viewtypes import LogRow
+    from taskcore.wordtypes import RetireStatus
 
 
 class Write(typing.TypedDict):
@@ -120,7 +121,7 @@ def gone(i: str, at: float, /, company: str = "co", **kw: Unpack[LogRow]) -> lis
     return [row, retired(at + 0.5, path=place)]
 
 
-def retired(at: float, path: str = "/co/dept", status: str = "done") -> LogRow:
+def retired(at: float, path: str = "/co/dept", status: RetireStatus = "done") -> LogRow:
     """部署を畳んだ行（--retire。retire.py が書く形）。status kept は畳まずに残した行。"""
     return {"kind": "retired", "at": at, "name": "担当", "path": path, "status": status}
 

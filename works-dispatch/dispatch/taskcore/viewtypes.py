@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import typing
 
+if typing.TYPE_CHECKING:
+    from taskcore.wordtypes import ActedHow, AreaStatus, ClaimOp, ClaimRefusal, GoalSource, GoalStatus, Momentum, OwnerAct, ParentBy, RowKind, RowStatus, Severity, TaskState
+
 
 class RowParty(typing.TypedDict, total=False):
     """行の from・to・by・boss・cause_boss（だれが・どこで）。行の種類で在るフィールドが違う。"""
@@ -79,10 +82,10 @@ class LogRow(_RowWords, total=False):
     値の型は書く側が書く形で、行は外から来る JSON なので、前の版の行や手で直した行ではフィールドが無い・形の違うことがある。読む側は .get で読み、
     形に頼る所は isinstance で確かめる（to は知らせの行では字、ほかの行では辞書か null）。"""
 
-    kind: str
+    kind: RowKind
     id: str | None
     at: float
-    status: str | None
+    status: RowStatus | None
     detail: str | None
     to: RowParty | str | None
     by: RowParty | str | None
@@ -105,7 +108,7 @@ class LogRow(_RowWords, total=False):
     boss: RowParty
     child: str
     relay: bool
-    was: str
+    was: TaskState
     skipped: list[str]
     passed: list[str]
     unrested: str
@@ -152,7 +155,7 @@ class LogRow(_RowWords, total=False):
     focus: bool
     when: str
     # タスクを期限つきで取る
-    op: str
+    op: ClaimOp
     claimant: str
     lease_expires_at: float
     ttl_seconds: int
@@ -166,10 +169,10 @@ class LogRow(_RowWords, total=False):
     area: str | None
     parent: str | None
     summary: str | None
-    source: str
+    source: GoalSource
     due: str | None
     order: int | None
-    momentum: str | None
+    momentum: Momentum | None
     momentum_note: str | None
     done_when: str | None
     moved_to: str | None
@@ -249,11 +252,11 @@ class PublicTask(_Sender, ForwardedMark):
 
     id: str
     title: str | None
-    state: str
+    state: TaskState
     created: float | None
     updated: float | None
     parent: str | None
-    parent_by: str | None
+    parent_by: ParentBy | None
     children: list[str]
     follows: list[str]
     reminders: list[str]
@@ -288,7 +291,7 @@ class Answer(typing.TypedDict):
     """入口の答え（decide の docstring）。"""
 
     code: int
-    reason: str | None
+    reason: ClaimRefusal | None
     lease: Lease | None
     row: LogRow | None
     ttl_seconds: int | None
@@ -311,11 +314,11 @@ class Goal(typing.TypedDict):
     title: str | None
     summary: str | None
     parent: str | None
-    source: str
-    status: str
+    source: GoalSource
+    status: GoalStatus
     due: str | None
     order: int | None
-    momentum: str | None
+    momentum: Momentum | None
     momentum_note: str | None
     by: str | None
     done_when: str | None
@@ -333,7 +336,7 @@ class Area(typing.TypedDict):
     id: str
     title: str | None
     summary: str | None
-    status: str
+    status: AreaStatus
     order: int | None
     by: str | None
     created: float
@@ -354,8 +357,8 @@ class Member(typing.TypedDict):
     deliver: str
     ask: str | None
     n: int
-    kind: str
-    severity: str
+    kind: OwnerAct
+    severity: Severity
     at: float | None
     file: str | None
     row: LogRow
@@ -369,7 +372,7 @@ class Group(typing.TypedDict):
     members: list[Member]
     rep: Member
     settled: float | None
-    severity: str
+    severity: Severity
 
 
 class Reply(typing.TypedDict):
@@ -386,7 +389,7 @@ class QuestionRef(typing.TypedDict):
     ask: str | None
     n: int
     file: str | None
-    severity: str
+    severity: Severity
 
 
 class Question(typing.TypedDict):
@@ -395,8 +398,8 @@ class Question(typing.TypedDict):
     id: str
     deliver: str
     n: int
-    kind: str
-    severity: str
+    kind: OwnerAct
+    severity: Severity
     ask: str | None
     company: str | None
     who: str | None
@@ -413,7 +416,7 @@ class Question(typing.TypedDict):
 class Acted(typing.TypedDict):
     """閉じ忘れの疑いの訳（forgotten）。"""
 
-    how: str
+    how: ActedHow
     what: str
     id: str | None
     at: float | None
@@ -447,7 +450,7 @@ class Oldest(typing.TypedDict):
 class Tally(typing.TypedDict):
     """タスクの数え（tally）。"""
 
-    counts: dict[str, int]
+    counts: dict[TaskState, int]
     total: int
     done_ratio: float | None
     oldest_open: Oldest | None
@@ -456,7 +459,7 @@ class Tally(typing.TypedDict):
 class FileRef(_Sender):
     """/text が出してよいファイル 1 つ（files_of）。"""
 
-    kind: str
+    kind: typing.Literal["ask", "deliver"]
     id: str | None
     at: float | None
     path: str

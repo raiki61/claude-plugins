@@ -24,6 +24,7 @@ if typing.TYPE_CHECKING:
     from typing import Any
     from _typeshed import ReadableBuffer
     from taskcore.viewtypes import LogRow, RowParty
+    from taskcore.wordtypes import AskStatus
 
 
 class OpenAsks(unittest.TestCase):
@@ -94,7 +95,7 @@ class OpenAsks(unittest.TestCase):
         # 調べに積まれた a1 をほかの会社の作業へ頼み直して断られ、その後に調べが受けた（company.ask が a1）
         from nodes import deliver
         inbox, place = scratch(), scratch()
-        tries: tuple[tuple[int, str, RowParty], ...] = ((1, "queued", {"company": "co", "name": "調べ", "path": place}),
+        tries: tuple[tuple[int, AskStatus, RowParty], ...] = ((1, "queued", {"company": "co", "name": "調べ", "path": place}),
                                                        (2, "failed", {"company": "co2", "name": "作業", "path": None}))
         for at, status, to in tries:
             deliver.log(inbox, {"kind": "ask", "id": "a1", "status": status, "at": at, "from": {"name": "段取り"}, "to": to, "file": "/無い"})

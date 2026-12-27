@@ -31,14 +31,15 @@ from nodes import role
 from ports import chat, chat_talk
 
 if typing.TYPE_CHECKING:
+    from depttypes import ReloadEnd
     from collections.abc import Callable
     from talktypes import PluginEntry, PluginRecord
-    from porttypes import Term
+    from porttypes import AgentStatus, Term
 
 RELOAD = chat.RELOAD   # 起きている会話にプラグインを読み直させる打ち込み（会話の口の物）
 ATTR = "reloaded"           # 属性 company.reloaded = "<会話の処理の番号> <打った時刻（秒）>"
-IDLE = ("idle", "done")     # herdr が会話の手が空いたと見る状態（done はターンを終えたまま見られていない物）
-BUSY = ("working", "blocked")
+IDLE: tuple[AgentStatus, ...] = ("idle", "done")     # herdr が会話の手が空いたと見る状態（done はターンを終えたまま見られていない物）
+BUSY: tuple[AgentStatus, ...] = ("working", "blocked")
 LOOKS = 15                  # ターンの終わりのすぐ後は、まだ動いていると出ることがある。/clear が済むのも待つ。この回数だけ見直す
 
 
@@ -101,7 +102,7 @@ def clearing(attrs: deptattrs.Attrs) -> bool:
                 and attrs.cleared != ask)
 
 
-def _window_state(pane: str, h: Term) -> str | None:
+def _window_state(pane: str, h: Term) -> typing.Literal["busy", "unseen", "typing"] | None:
     """今の窓の見立ての語（busy・unseen・typing）。手が空いていて入力フィールドが空なら None。"""
     try:
         state = h.agent(pane).get("agent_status")
@@ -115,12 +116,12 @@ def _window_state(pane: str, h: Term) -> str | None:
     return "typing" if box else None
 
 
-def reload_when_free(pane: str, h: Term, pause: Callable[[], object], type_in: Callable[[str], object], hold: Callable[[], object] = lambda: False) -> str:
+def reload_when_free(pane: str, h: Term, pause: Callable[[], object], type_in: Callable[[str], object], hold: Callable[[], object] = lambda: False) -> ReloadEnd:
     """手が空いていて入力フィールドが空なら、窓に /reload-plugins を type_in(RELOAD) で打つ（呼ぶ側が、打った字を控えてから打つ
     keys.type_command を渡す。ノードはほかのノードを読まない）。hold() が真の間（ほかのフックが窓に打つ途中）は待つ。書く口。
     結末の語を返す: sent（打った）・busy（ターンが続いている）・typing（入力フィールドに字が在る）・clearing（/clear が済まない）・
     unseen（窓を読めない・形が見えない）・failed（herdr が受け付けない）。"""
-    status = "unseen"
+    status: ReloadEnd = "unseen"
     for _ in range(LOOKS):
         pause()
         if hold():

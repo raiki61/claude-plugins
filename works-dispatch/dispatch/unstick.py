@@ -22,11 +22,12 @@ from ports import chat, term
 
 if typing.TYPE_CHECKING:
     from companytypes import Department
-    from stucktypes import DeptLook, DeptSeen, DeptState
+    from stucktypes import DeptForm, DeptLook, DeptSeen, DeptState, SeatForm
     from wiring import Ports
     import config
     import wakequeue
     from waketypes import WaitNote
+    from taskcore.wordtypes import NudgeStatus
 
 STALLED = "渡す待ち受けが居ない"   # stuck_why の訳のうち、ターンを終えたのに渡す待ち受けが居ない物
 
@@ -53,7 +54,7 @@ def stuck_facts(spot: wakequeue.Spot | None, dept: Department) -> DeptSeen:
 STUCK = treelines.STUCK
 
 
-def dept_state(dept: DeptLook, seen: DeptSeen) -> tuple[str, DeptState]:
+def dept_state(dept: DeptLook, seen: DeptSeen) -> tuple[DeptForm, DeptState]:
     """部署の今の形を 1 つに決める (種類, 値)。--tree の行（treeasks.annotate が部署の dept_state に置き、treelines が字にする）と、--nudge の
     すること（nudges.nudge が種類で手を引く）は、どちらもこの答えだけを見る。seen は stuck_facts の見立てに、talk_away（窓は在るのに会話が
     居ない。convos.talk_away）と queue（順番待ちの件数）を足した物。種類は、先に当たった物:
@@ -84,7 +85,7 @@ def dept_state(dept: DeptLook, seen: DeptSeen) -> tuple[str, DeptState]:
     return "fine", x
 
 
-def stuck_text(kind: str, x: DeptState) -> str | None:
+def stuck_text(kind: DeptForm, x: DeptState) -> str | None:
     """dept_state の答えが順番待ちの止まり（STUCK）なら、その訳の字（ログの nudged の why と --nudge の行に出す）。ほかは None。"""
     if kind == "stalled":
         return f"{STALLED}（受けたままのタスク {x['task']} を持つ会話 {x['session']} がもう居ない）" if x["holder_gone"] else STALLED
@@ -98,7 +99,7 @@ def stuck_why(spot: wakequeue.Spot, dept: Department) -> str | None:
     return stuck_text(*dept_state(dept, stuck_facts(spot, dept)))
 
 
-def seat_state(dept: Department, pane: str | None) -> tuple[str | None, str | None]:
+def seat_state(dept: Department, pane: str | None) -> tuple[SeatForm | None, str | None]:
     """席の会話（属性の company.session）がもう居ない部署（tree.talk_gone）の、窓 pane の形。(形, 窓の会話の id か None)。形は:
     - desk_other・dept_other: 窓に、属性の会話と別の会話が居る（本社の窓口か部署か）。待ち受けは属性の会話の id の会話にしか張られない
       （wake_hook.plan）ので、その会話のターンの終わりにも張られない。
@@ -198,7 +199,7 @@ def wake_stuck(dept: Department, where: str, spot: wakequeue.Spot, talks: convos
     head = f"宛先の部署 {where} の順番待ちが止まっていた（{why}）"
     first_id = next((q.get("id") for q in spot.queued()), None)
 
-    def logged(status: str, detail: str) -> None:
+    def logged(status: NudgeStatus, detail: str) -> None:
         deliver.log(spot.inbox, {"id": first_id, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
                                  "why": why, "status": status, "detail": detail})
     pane = convos.live_window(dept, ports)
@@ -316,7 +317,7 @@ def _wait_stopped(dept: Department, acc: config.Account | None, ports: Ports) ->
         except chat.Error:
             return False
         talk = convos.dept_talk(dept, items)
-        if not talk or talk.get("state") in ("done", "failed", "stopped"):
+        if not talk or chat.finished(talk):
             return True
         ports.pause()
     return False

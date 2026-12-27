@@ -29,7 +29,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from accounttypes import AccountPlace, Probed
     from talktypes import StoppedShells
-    from porttypes import BranchPr, Gh, IssueInfo, MinePr, Place, PrActivity, PrInfo, Room, Session, Sessions, Term
+    from porttypes import BranchPr, Gh, IssueInfo, MinePr, Place, PrActivity, PrInfo, Room, Session, Sessions, TalkState, TalkStatus, Term
     from smalltypes import TierResult
     from vendor.multi_account_lib.usage import Snapshot
     from nodes.cost import History
@@ -408,7 +408,7 @@ class Ports:
         got[key] = record
         filex.write_json(path, got, indent=1, sort_keys=True)
 
-    def state(self, config_dir: str | None, path: str) -> str | None:
+    def state(self, config_dir: str | None, path: str) -> TalkStatus | TalkState | None:
         """そのフォルダの中の会話の状態を Claude Code 自身に問う（claude agents --json の status。idle・busy・waiting など）。
         会話が見えない・読めなければ None。"""
         try:

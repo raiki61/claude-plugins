@@ -51,9 +51,9 @@ def files_of(rows: Iterable[LogRow]) -> dict[str, list[FileRef]]:
         path = r.get("file")
         if isinstance(r.get("to"), str) or not isinstance(path, str) or INBOX not in os.path.normpath(path).replace(os.sep, "/"):
             continue
-        kind = r.get("kind")
-        key = r.get("id") if kind == "ask" else r.get("ask") if kind == "deliver" and r.get("status") != "failed" else None
-        if kind is None or not isinstance(key, str) or not key or (key, path) in seen:
+        kind: typing.Literal["ask", "deliver"] = "ask" if r.get("kind") == "ask" else "deliver"
+        key = r.get("id") if kind == "ask" else r.get("ask") if r.get("kind") == "deliver" and r.get("status") != "failed" else None
+        if not isinstance(key, str) or not key or (key, path) in seen:
             continue
         seen.add((key, path))
         out.setdefault(key, []).append({"kind": kind, "id": r.get("id"), "at": r.get("at"), "path": path,

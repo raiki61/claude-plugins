@@ -190,9 +190,10 @@ def _momentum_done_when(a: argparse.Namespace, row: LogRow) -> Refused | None:
     """--momentum・--momentum-note・--done-when を row に書く。誤りなら、その文。"""
     if a.momentum is not None:
         gone, text = _clearable(a.momentum)
-        if not gone and text not in G.MOMENTUM:
+        known = next((m for m in G.MOMENTUM if m == text), None)
+        if not gone and known is None:
             return Refused(f"止めた: --momentum は {'・'.join(G.MOMENTUM)} のどれか（消すなら -）")
-        row["momentum"] = None if gone else text
+        row["momentum"] = known
     if a.momentum_note is not None:
         gone, text = _clearable(a.momentum_note)
         row["momentum_note"] = None if gone or not text else " ".join(text.split())

@@ -20,7 +20,7 @@ from nodes import provision, role
 
 if typing.TYPE_CHECKING:
     from typing import Any
-    from porttypes import Pane, Place
+    from porttypes import Pane, Place, PrState, TalkStatus
     from smalltypes import SentRecord
 
 
@@ -63,7 +63,7 @@ class LifecycleWorld(unittest.TestCase):
         self.g.origin[branch] = self.g.tracking[branch] = rewritten
         return rewritten
 
-    def talking_in(self, ports: FakePorts, path: str, status: str = "idle", started: float = 100.0) -> Pane:
+    def talking_in(self, ports: FakePorts, path: str, status: TalkStatus = "idle", started: float = 100.0) -> Pane:
         """その場所で会話が開いている形を作る（herdr のペインと claude agents の行）。"""
         pane = ports.term.open_at(path, agent="claude")
         ports.term.talking.add(pane["pane_id"])
@@ -93,7 +93,7 @@ class LifecycleWorld(unittest.TestCase):
         provision.mark(path, self.src, {"role": role.PR, "name": f"#{n}", "account": "a1",
                                         "lifecycle": "ephemeral", "session": session, "job": session and session[:8]}, self.g)
 
-    def pr_department(self, ports: FakePorts, path: str, n: int, status: str = "idle", started: float = 100.0, session: str | None = None) -> Pane:
+    def pr_department(self, ports: FakePorts, path: str, n: int, status: TalkStatus = "idle", started: float = 100.0, session: str | None = None) -> Pane:
         """その場所に、dispatch が前に立てた PR の部署（組み込みの役「PR」・名前 #n）が居る形を作る。部署の窓の前には裏の会話を
         開いた attach の画面が居て（Ctrl+Z でシェルに戻る）、会話はアカウント a1 の一覧に出る。窓のペインを返す。"""
         session = session or f"s-pr{n}"
@@ -106,7 +106,7 @@ class LifecycleWorld(unittest.TestCase):
                                               "status": status, "startedAt": started * 1000, "pane": pane["pane_id"]}]
         return pane
 
-    def merged(self, ports: FakePorts, n: int, path: str, state: str = "MERGED") -> None:
+    def merged(self, ports: FakePorts, n: int, path: str, state: PrState = "MERGED") -> None:
         ports.branch_prs = {f"feat/{n}": branch_pr(n, state, self.g.head_sha(path))}
 
 

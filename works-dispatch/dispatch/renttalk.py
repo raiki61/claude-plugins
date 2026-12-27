@@ -18,7 +18,7 @@ import wakenames
 if typing.TYPE_CHECKING:
     from talktypes import Event, RequestEvent, SaidEvent
     from collections.abc import Callable, Iterable
-    from renttypes import CompactRow, CompactSide, PriceAnswer, RateName, Rates, RequestRow, TalkTurn, Wait, WaitSum
+    from renttypes import CompactRow, CompactSide, PriceAnswer, RateName, Rates, RequestRow, TalkTurn, TurnKind, Wait, WaitSum
     AskPrices = Callable[[str], PriceAnswer | Refused]   # モデルの名前 → 部品の答えか、答えられない訳
 
 # 会話の記録の中で、待ち受けが渡した文を見分ける印（試験 test_rentfx が、今の文に含まれることを確かめる）
@@ -73,7 +73,7 @@ class Prices:
         return 0.0 if p is None else p[name]
 
 
-def _turn_kind(e: SaidEvent) -> str:
+def _turn_kind(e: SaidEvent) -> TurnKind:
     """said の出来事が始めるターンの種類（ask・ping・real）。hook の文だけが ask か ping になる。"""
     if e["by"] == "hook" and ASK_MARK in e["text"]:
         return "ask"
@@ -103,7 +103,8 @@ def turns(events: Iterable[Event]) -> list[TalkTurn]:
     opens（ターンを始めた文の直後の要求か）を足す。"""
     out: list[TalkTurn] = []
     pending: CompactRow | None = None
-    kind, life, opens = "real", HOUR, False
+    kind: TurnKind = "real"
+    life, opens = HOUR, False
     for e in events:
         at = e["at"]
         if at is None:   # 時刻の無い行は待ちの長さを測れない

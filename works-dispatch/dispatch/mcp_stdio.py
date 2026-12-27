@@ -37,6 +37,7 @@ if typing.TYPE_CHECKING:
     from mcptypes import RpcParams, ToolArgs, ToolSpec
     from taskcore.viewtypes import LedgerView, Question
     from wiring import Ports
+    from taskcore.wordtypes import ClaimOp
     RpcReply = dict[str, object]
     CoreFactory = Callable[[Callable[[str], tuple[str, str] | None]], api_core.Core]
 
@@ -113,7 +114,7 @@ TOOLS: tuple[ToolSpec, ...] = (
                          ["task", "claimant", "fence"])},
 )
 # terms: english-end
-CLAIM_OPS = {"claim": "acquire", "heartbeat": "renew", "release": "release"}
+CLAIM_OPS: dict[str, ClaimOp] = {"claim": "acquire", "heartbeat": "renew", "release": "release"}
 
 
 def _listed(tool: ToolSpec) -> dict[str, object]:

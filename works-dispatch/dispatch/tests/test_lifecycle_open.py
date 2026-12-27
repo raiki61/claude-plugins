@@ -20,6 +20,11 @@ from nodes import report, role, turn
 from .lifecycle_cases import LifecycleWorld, run_main, line
 from .typed import acted, given
 
+if typing.TYPE_CHECKING:
+    from plantypes import FreshWord
+    from depttypes import SendWord
+    from porttypes import TalkStatus
+
 
 class LifecycleOpen(LifecycleWorld):
 
@@ -126,8 +131,9 @@ class LifecycleOpen(LifecycleWorld):
         self.assertEqual(self.sent_record(path)["at"], 1000.0)   # /catchup を打っていないので、送った時刻は動かさない
 
     def test_then_does_not_type_over_typed_text_or_into_a_busy_conversation(self) -> None:
-        for status, screen, want in (("idle", "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20, "typing"), ("idle", "", "typing"),
-                                     ("busy", self.BOX, "busy")):
+        cases: tuple[tuple[TalkStatus, str, SendWord], ...] = (("idle", "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20, "typing"), ("idle", "", "typing"),
+                                                          ("busy", self.BOX, "busy"))
+        for status, screen, want in cases:
             with self.subTest(want=want, screen=screen):
                 self.setUp()
                 path = self.place(1)
@@ -162,7 +168,8 @@ class LifecycleOpen(LifecycleWorld):
         self.assertEqual(ports.term.writes, [])
 
     def test_naming_a_pr_whose_conversation_has_work_keeps_it_and_says_why_at_the_end(self) -> None:
-        for status, dirty, want in (("busy", False, "busy"), ("idle", True, "dirty")):
+        cases: tuple[tuple[TalkStatus, bool, FreshWord], ...] = (("busy", False, "busy"), ("idle", True, "dirty"))
+        for status, dirty, want in cases:
             with self.subTest(want):
                 self.setUp()
                 path = self.place(1)
@@ -422,8 +429,9 @@ class LifecycleOpen(LifecycleWorld):
         self.assertEqual((ports.term.writes, ports.stopped), ([], ()))
 
     def test_sessions_without_news_or_with_work_are_left_alone(self) -> None:
-        for status, dirty, news, want in (("idle", False, None, "no_news"), ("busy", False, 500.0, "busy"),
-                                          ("idle", True, 500.0, "dirty")):
+        cases: tuple[tuple[TalkStatus, bool, float | None, str], ...] = (("idle", False, None, "no_news"), ("busy", False, 500.0, "busy"),
+                                                                         ("idle", True, 500.0, "dirty"))
+        for status, dirty, news, want in cases:
             with self.subTest(want):
                 self.setUp()
                 path = self.place(1)

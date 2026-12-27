@@ -15,9 +15,10 @@ from collections.abc import Iterable, Mapping, Sequence
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Answer, Lease, LogRow
+    from taskcore.wordtypes import ClaimOp, ClaimRefusal
 
-KIND = "claim"
-OPS = ("acquire", "renew", "release")   # 取る・延ばす・外す。並べ方の op の順もこの順
+KIND: typing.Final = "claim"
+OPS: typing.Final[tuple[ClaimOp, ...]] = ("acquire", "renew", "release")   # 取る・延ばす・外す。並べ方の op の順もこの順
 TTL_DEFAULT = 300   # 期限の長さの既定（秒。Beads の既定 5 分に合わせる）
 TTL_MIN = 60
 TTL_MAX = 3600
@@ -111,7 +112,7 @@ def leases(rows: Iterable[LogRow], assignees: Mapping[str, str | None]) -> dict[
 class Request:
     """取り手の頼み 1 つ: 操作（OPS のどれか）・前に付けた全体の名前・期限の長さ・取ったときに返した番号。"""
 
-    op: str
+    op: ClaimOp
     claimant: str
     ttl: int | None = None
     fence: int | None = None
@@ -134,16 +135,18 @@ def decide(request: Request, target: Target, now: float) -> Answer:
     行の at は「今の時刻」と「そのタスクの最後の claim の行の at」の大きい方にし、生きているかもその時刻で比べる（射影はその行を
     同じ時刻で読むので、入口の答えと射影がずれない）。"""
     state = _Standing(target, request.claimant, now)
-    if request.op == "acquire":
-        return state.acquire(request.ttl)
-    if request.op == "renew":
-        return state.renew(request.fence, request.ttl)
-    if request.op == "release":
-        return state.release(request.fence)
-    raise ValueError(f"操作 {request.op!r} は {'・'.join(OPS)} のどれでもない")
+    match request.op:
+        case "acquire":
+            return state.acquire(request.ttl)
+        case "renew":
+            return state.renew(request.fence, request.ttl)
+        case "release":
+            return state.release(request.fence)
+        case never:
+            typing.assert_never(never)
 
 
-def _answer(code: int, reason: str | None = None, lease: Lease | None = None, row: LogRow | None = None) -> Answer:
+def _answer(code: int, reason: ClaimRefusal | None = None, lease: Lease | None = None, row: LogRow | None = None) -> Answer:
     """入口の答えの 1 件（decide の返す形）。"""
     return {"code": code, "reason": reason, "lease": lease, "row": row, "ttl_seconds": lease["ttl_seconds"] if lease else None}
 
@@ -160,7 +163,7 @@ class _Standing:
         self.mine = self.held if self.held is not None and self.held["claimant"] == claimant else None
         self.other = self.held is not None and self.mine is None
 
-    def row_of(self, kind_op: str, lease_fence: int, length: int | None = None) -> LogRow:
+    def row_of(self, kind_op: ClaimOp, lease_fence: int, length: int | None = None) -> LogRow:
         """足す行。length があれば期限（lease_expires_at・ttl_seconds）も書く。"""
         row: LogRow = {"kind": KIND, "op": kind_op, "claimant": self.claimant, "at": self.at, "fence": lease_fence}
         if length is not None:

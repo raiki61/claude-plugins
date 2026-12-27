@@ -27,7 +27,7 @@ import typing
 if typing.TYPE_CHECKING:
     from porttypes import PrActivity
     from smalltypes import SentRecord
-    from plantypes import OpenItem, SessionRow
+    from plantypes import FreshWord, OpenItem, SessionRow
 
 
 def own_unreviewed(pr: OpenItem, activity: PrActivity) -> bool:
@@ -68,7 +68,7 @@ class Local:
     unpushed: bool
 
 
-def decide(session: SessionRow, activity: PrActivity | None, sent: Sent, local: Local, named: bool = False) -> str:
+def decide(session: SessionRow, activity: PrActivity | None, sent: Sent, local: Local, named: bool = False) -> FreshWord:
     """refresh・busy・dirty・unpushed・no_news のどれか。session は sessions ノードの 1 行、activity は {last_other, head_sha}。
     sent（Sent）の head が今の PR の head と違えば、時刻に依らず動きとする（quiet_since_sent と同じ見方）。
     named は --pr で名指した PR。手すきでローカルの作業も無ければ、動きを見ずに refresh（activity は読まない）。"""

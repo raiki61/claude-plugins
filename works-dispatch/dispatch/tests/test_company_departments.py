@@ -22,6 +22,7 @@ from .typed import given, noted
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
     from cleantypes import DeptRow
+    from porttypes import TalkState
 
 
 def finished_row(path: str) -> DeptRow:
@@ -40,7 +41,7 @@ class Departments(unittest.TestCase):
         self.ports = FakePorts([], git=self.g)
         self.ports._cwd = self.src   # 本社（代表の clone）から打つ
         self.place = self.dept("dept/a", "s-a")
-        self.state = {"s-a": "done"}
+        self.state: dict[str, TalkState] = {"s-a": "done"}
         self.removed: list[tuple[str | None, str]] = []
         self.rm_env: list[Mapping[str, str] | None] = []
         self.ports.list_sessions = lambda config_dir, include_done=False: [

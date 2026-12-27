@@ -17,6 +17,7 @@ import typing
 from ports import chat, chat_proc, term
 
 if typing.TYPE_CHECKING:
+    from depttypes import ClearEnd
     from collections.abc import Callable
     from porttypes import Term
     Record = Callable[[str], object]   # 打つ前に、打つ字を控えに書く口
@@ -56,7 +57,7 @@ def type_command(pane: str, h: Term, text: str, record: Record) -> None:
     h.prompt(pane, text, False)
 
 
-def clear_talk(pane: str, hands: Hands, cleared: Callable[[], bool], record: Record, left: bool = False) -> tuple[str, str | None]:
+def clear_talk(pane: str, hands: Hands, cleared: Callable[[], bool], record: Record, left: bool = False) -> tuple[ClearEnd, str | None]:
     """窓の会話に /clear を打ち（type_command。record は控えを書く口）、会話が空になった（cleared() が真。会話の一覧の id が変わった）のを
     見てから返す。書く口。(cleared・unconfirmed・failed, 訳)。入力フィールドに /clear が残っていれば Enter を 1 回足す（残ったままタスクを
     打つと、タスクの頭に /clear が付いて届く）。見えなくても打ち直さない（2 度打っても害は無いが、空になったかは一覧でしか分からない）。

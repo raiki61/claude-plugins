@@ -284,7 +284,7 @@ def restartable(turn: Turn, attrs: deptattrs.Attrs, background_ok: bool = False)
     return not provision.task_blockers({"head_office": False, "branch": gitx.branch(got["cwd"])}, source)
 
 
-EASY = "move"   # accounts.early の腕のうち、移す費用の安い時だけ移す急がない物（使用率の目安）。ほかの移す腕（wish・hours・limit）は急ぐ
+EASY: typing.Final = "move"   # accounts.early の腕のうち、移す費用の安い時だけ移す急がない物（使用率の目安）。ほかの移す腕（wish・hours・limit）は急ぐ
 
 
 def move_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launch_key, judge_of: JudgeOf | None = None, light_of: LightOf | None = None) -> tuple[str, bool, str] | None:

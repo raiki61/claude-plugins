@@ -46,7 +46,7 @@ from ports import term  # noqa: E402
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from companytypes import Company, Department, DeptPane, Skill
-    from depttypes import PaneOp, PaneResult, WorkspaceMove, WorkspaceOp, WorkspaceResult
+    from depttypes import PaneOp, PaneResult, WorkspaceMove, WorkspaceOp, WorkspaceResult, WriteStatus
     from porttypes import Term, Workspace
 
 SOURCE = "company"  # herdr pane report-metadata・workspace report-metadata の出どころ
@@ -157,9 +157,9 @@ def apply_workspaces(ops: Iterable[WorkspaceOp], h: Term) -> list[WorkspaceResul
     return out
 
 
-def apply(ops: Iterable[PaneOp], h: Term) -> list[PaneResult]:
+def apply(ops: Iterable[PaneOp], h: Term) -> list[PaneResult[WriteStatus]]:
     """herdr に書く。1 件ごとに {pane, status: done|failed, detail}。1 件の失敗で残りを止めない。"""
-    out: list[PaneResult] = []
+    out: list[PaneResult[WriteStatus]] = []
     for o in ops:
         try:
             if o["label"]:

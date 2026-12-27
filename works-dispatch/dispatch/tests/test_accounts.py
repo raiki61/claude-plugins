@@ -19,7 +19,7 @@ from vendor.multi_account_lib import usage
 from nodes import accounts
 from . import scratch
 from .portstubs import BarePorts
-from .typed import given
+from .typed import given, odd_talk
 
 if typing.TYPE_CHECKING:
     from collections.abc import Container, Iterable, Mapping, Sequence
@@ -330,7 +330,7 @@ class Running(unittest.TestCase):
         items: list[Session] = [
             {"kind": "background", "state": "working", "status": "busy"},
             {"kind": "background", "state": "blocked"},
-            {"kind": "background", "state": "idle", "status": "busy"},
+            odd_talk({"kind": "background", "state": "idle", "status": "busy"}),
             {"kind": "interactive", "status": "busy"},
             {"kind": "interactive", "status": "idle"},
             {"kind": "interactive"},
@@ -652,7 +652,7 @@ class Prefer(unittest.TestCase):
         self.assertIn("99%", given(note))
 
     def test_open_conversations_count_idle_background_ones(self) -> None:
-        items: list[Session] = [{"state": "idle"}, {"state": "done"}, {"state": "stopped"}, {"state": "failed"},
+        items: list[Session] = [odd_talk({"state": "idle"}), {"state": "done"}, {"state": "stopped"}, {"state": "failed"},
                  {"status": "idle"}, {"status": "busy"}, {"state": "working"}]
         self.assertEqual(accounts.count_open(items), 3)   # 待機中の裏の会話・動いている対話の会話・作業中の裏の会話
         self.assertEqual(accounts.count_open([]), 0)

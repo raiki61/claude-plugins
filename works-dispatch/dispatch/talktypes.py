@@ -82,12 +82,15 @@ class RequestEvent(typing.TypedDict):
     output: int
 
 
+SaidBy = typing.Literal["hook", "notice", "command", "person"]   # ターンを始めた文を打った者
+
+
 class SaidEvent(typing.TypedDict):
     """ターンを始めた文の出来事。by は hook・notice・command・person のどれかで、event はフックの出来事の名前（フックでなければ None）。"""
 
     type: typing.Literal["said"]
     at: float | None
-    by: str
+    by: SaidBy
     event: str | None
     text: str
 

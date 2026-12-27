@@ -9,7 +9,24 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from porttypes import PromptEnd
+    from plantypes import PlanOutcome
     from typing_extensions import ReadOnly
+
+    TurnEnd = PromptEnd | typing.Literal["failed"]   # 会話に文を打った結末（nodes/turn.py の send）
+
+
+FollowStatus = typing.Literal["current", "updated", "local_only"]   # fast-forward の結末: もう同じ・進めた・ローカルだけの commit が在る
+PlaceStatus = typing.Literal["ready", "branch_busy", "provision_failed"]   # 場所を用意した結末（nodes/provision.py）
+LaunchStatus = typing.Literal["sent", "attached", "ready", "pane_busy", "blocked", "launch_failed"]   # ペインに起動を打った結末（nodes/launch.py）
+StartWord = LaunchStatus | typing.Literal["started"]           # 部署を立てた結末（deptstart.py）: 起動の結末と、窓までつないだ
+# コマンドの並びを送った結末: 送った・確かめの画面で止まった・動き出さない・送れない・ターンの途中・人の打ちかけの字
+SendWord = typing.Literal["sent", "blocked", "stalled", "send_failed", "busy", "typing"]
+# 手の空いた窓にプラグインの読み直しを打った結末: 打った・ターンの途中・打ちかけの字・/clear が済まない・窓を読めない・受け付けない
+ReloadEnd = typing.Literal["sent", "busy", "typing", "clearing", "unseen", "failed"]
+ClearEnd = typing.Literal["cleared", "unconfirmed", "failed"]         # 会話を空にするコマンドを打った結末（nodes/keys.py の clear_talk）
+WriteStatus = typing.Literal["done", "failed", "skipped"]             # 端末の表示に書いた結末（nodes/sync.py）
+Status = typing.TypeVar("Status", bound=str)
 
 
 class BranchRow(typing.TypedDict):
@@ -29,7 +46,7 @@ class PlaceRow(BranchRow):
 class AssignedRow(PlaceRow):
     """割り振りの控え（plan の JSON）の行のうち、provision を単独で打ったときに 1 件を選ぶのに読むフィールド。"""
 
-    outcome: str
+    outcome: PlanOutcome
 
 
 class TaskPlaceRow(typing.TypedDict):
@@ -49,7 +66,7 @@ class Prepared(typing.TypedDict):
     pane: str | None
     workspace: str | None
     created: bool
-    status: str
+    status: PlaceStatus
     detail: str | None
 
 
@@ -72,7 +89,7 @@ class MainFollowed(MainLag):
     """メインブランチの先頭へ進めた結末（provision.follow_main）。startup は、替わったファイルのうち会話が起動するときにしか読まない物
     （比べられなければ None）。"""
 
-    status: str
+    status: FollowStatus
     startup: list[str] | None
 
 
@@ -89,11 +106,11 @@ class LaunchRow(typing.TypedDict):
     label: typing.NotRequired[str]
 
 
-class PaneResult(typing.TypedDict):
-    """ペイン 1 つに打った・書いた結末（launch・turn.send・sync.apply）。"""
+class PaneResult(typing.TypedDict, typing.Generic[Status]):
+    """ペイン 1 つに打った・書いた結末（launch は LaunchStatus、turn.send は PromptEnd か failed、sync.apply は WriteStatus）。"""
 
     pane: str
-    status: str
+    status: Status
     detail: str | None
 
 
@@ -101,7 +118,7 @@ class WorkspaceResult(typing.TypedDict):
     """作業場 1 つに書いた結末（sync.apply_workspaces・apply_order）。"""
 
     workspace: str
-    status: str
+    status: WriteStatus
     detail: str | None
 
 

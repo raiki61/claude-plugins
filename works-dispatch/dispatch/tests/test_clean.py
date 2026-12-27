@@ -23,7 +23,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Collection, Mapping
     from typing import Literal
     from cleantypes import CleanRow, PrRow
-    from porttypes import BranchPr, Place
+    from porttypes import BranchPr, Place, PrState
 
 
 def place(path: str, branch: str | None, linked: bool = True) -> Place:
@@ -38,7 +38,7 @@ if typing.TYPE_CHECKING:
         """残す訳を立てる条件（keep_row が重ねる）。"""
 
         branch: str | None
-        prs: dict[str, str]
+        prs: dict[str, PrState | Literal["unknown"]]
         open_cwds: Collection[str]
         dirty: Collection[str]
         stashed: Collection[str]
@@ -57,7 +57,7 @@ class Candidates(unittest.TestCase):
                                changed=lambda p: list(changed))
         return clean.candidates(places, pr_for, set(open_cwds), work)
 
-    def merged(self, n: int = 1, state: str = "MERGED") -> BranchPr:
+    def merged(self, n: int = 1, state: PrState = "MERGED") -> BranchPr:
         return branch_pr(n, state, SHA)
 
     def test_only_linked_worktrees_are_looked_at(self) -> None:

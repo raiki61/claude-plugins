@@ -25,14 +25,14 @@ from nodes import clean
 from porttypes import Session
 from . import scratch
 from .portstubs import GhStub
-from .typed import acted, given
+from .typed import acted, given, odd_talk
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from typing import Any
     from accounttypes import AccountPlace, Probed
     from nodes.cost import History
-    from porttypes import BranchPr, IssueInfo, MinePr, PaneAgent, Place, PrActivity, PrInfo, Proc, Sessions, Workspace
+    from porttypes import AgentStatus, BranchPr, IssueInfo, IssueState, MinePr, PaneAgent, Place, PrActivity, PrInfo, Proc, PromptEnd, Sessions, Workspace
     from talktypes import StoppedShells
     from vendor.multi_account_lib.usage import Snapshot
 
@@ -90,7 +90,7 @@ class Issue(typing.TypedDict, total=False):
     """偽物の GitHub の issue 1 件。"""
 
     title: typing.Required[str]
-    state: str
+    state: IssueState
     branches: list[str]
     prs: list[int]
 
@@ -157,13 +157,13 @@ class FakeHerdr(WorktreeHerdr):
     def read(self, pane: str, lines: int, *, ansi: bool = False) -> str:
         return self.screen
 
-    def wait_ready(self, pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[str] = ()) -> str:
+    def wait_ready(self, pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[AgentStatus] = ()) -> AgentStatus:
         return "idle"
 
     def agent(self, target: str) -> PaneAgent:
         return {"agent": "claude", "agent_status": "idle"}
 
-    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[str] = ()) -> str:
+    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[AgentStatus] = ()) -> PromptEnd:
         self.writes.append(("prompt", target, text, wait))
         if text == "/exit":
             self.talking.discard(target)
@@ -248,7 +248,8 @@ class FakePorts(wiring.Ports):
     def _as_stopped(talk: Talking) -> Session:
         """claude stop で止めた会話の、一覧の行。"""
         gone = talk.copy()
-        gone["state"] = gone["status"] = "stopped"
+        gone["state"] = "stopped"
+        gone.pop("status", None)   # 終わった裏の会話に status は無い
         return gone
 
     def background(self, config_dir: str | None) -> list[Session]:
@@ -260,9 +261,10 @@ class FakePorts(wiring.Ports):
                 continue
             cwd = next((p["cwd"] for p in self.term.panes() if p["pane_id"] == w[1]), None) or ""
             sid = f"bg{i}"
-            state = "stopped" if {sid, f"{sid}-full"} & set(self.stopped) else "idle"
-            got.append({"id": sid, "sessionId": f"{sid}-full", "name": words[words.index("--name") + 1], "cwd": cwd,
-                        "kind": "background", "state": state, "status": state, "startedAt": 10 ** 13 + i})   # 試験の場の会話より後に起きた
+            row: Session = {"id": sid, "sessionId": f"{sid}-full", "name": words[words.index("--name") + 1], "cwd": cwd,
+                            "kind": "background", "startedAt": 10 ** 13 + i}   # 試験の場の会話より後に起きた
+            stopped = {sid, f"{sid}-full"} & set(self.stopped)
+            got.append({**row, "state": "stopped"} if stopped else odd_talk({**row, "state": "idle", "status": "idle"}))
         return got
 
     def stop_session(self, config_dir: str | None, job: str) -> tuple[bool, str]:

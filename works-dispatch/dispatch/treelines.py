@@ -13,7 +13,7 @@ from ports import term
 if typing.TYPE_CHECKING:
     from collections.abc import Sequence
     from companytypes import Company, Department, Skill, ToolRow
-    from stucktypes import DeptState
+    from stucktypes import DeptForm, DeptState, StuckForm
 
 
 # 回答待ちのタスクが順番待ちを止めている訳（--tree の行と --nudge の stuck_why の字。{0} はタスク番号、{1} は --wait の訳）
@@ -21,10 +21,10 @@ WAIT_BLOCKS = "回答待ちのタスク {0}（{1}）を持ったまま順番待�
 
 
 # 部署の形（unstick.dept_state の種類）のうち、順番待ちが渡らずに止まっている物（unstick.STUCK はこれを指す）
-STUCK = ("stalled", "wait_blocks", "held")
+STUCK: tuple[StuckForm, ...] = ("stalled", "wait_blocks", "held")
 
 
-def _state(d: Department) -> tuple[str, DeptState]:
+def _state(d: Department) -> tuple[DeptForm, DeptState]:
     """部署の形 (種類, 値)（treeasks.annotate が置いた dept_state）。置かれていなければ何も出さない fine。"""
     return d.get("dept_state") or ("fine", {"task": None, "waiting": False, "waiting_why": None, "away": False, "queue": 0})
 
@@ -90,7 +90,7 @@ def _tool_line(t: ToolRow) -> str:
             + (f"（先に使うアカウント {t['account']}）" if t.get("account") else "") + f"  外れ {t['misses']} 回")
 
 
-def _stuck_text(kind: str, x: DeptState) -> str | None:
+def _stuck_text(kind: DeptForm, x: DeptState) -> str | None:
     """順番待ちが止まっている部署（部署の形が STUCK）の、--tree の訳。ほかは None。"""
     if kind == "stalled" and x["seat_vacant"]:
         return ("渡す待ち受けが居ない（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"

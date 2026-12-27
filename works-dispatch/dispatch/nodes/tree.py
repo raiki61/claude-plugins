@@ -38,10 +38,11 @@ import known_keys
 import rolelaunch
 import roleload
 from nodes import role, start
+from ports import chat
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
-    from companytypes import Company, Department, Desk, Info, Shape, Skill
+    from companytypes import Company, Department, Desk, Info, Lifetime, Shape, Skill
     from gittypes import Git
     from porttypes import Pane, Place, Session, Sessions, Workspace
 
@@ -96,7 +97,7 @@ def _skill_settings(s: _Table, label: str, got: Skill, problems: list[str]) -> N
             problems.append(odd_pct)
 
 
-def _skill_life(s: _Table, label: str, got: Skill, problems: list[str], lifetimes: Mapping[str, str | None]) -> None:
+def _skill_life(s: _Table, label: str, got: Skill, problems: list[str], lifetimes: Mapping[str, Lifetime | None]) -> None:
     """受け持ち 1 件の起動方法（start）と部署の寿命（lifetime）を got に足す。形が違えば外して知らせる。"""
     # 起動方法（周期かコマンド・返す先。start ノード）。形が違えば外し、その受け持ちは起動しない
     got["start"] = start.parse(s.get("start"), label, problems)
@@ -127,7 +128,7 @@ def _str(table: _Table, key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _skills(raw: object, where: str, problems: list[str], lifetimes: Mapping[str, str | None] | None = None) -> list[Skill]:
+def _skills(raw: object, where: str, problems: list[str], lifetimes: Mapping[str, Lifetime | None] | None = None) -> list[Skill]:
     """会社の形の受け持ち（[[skills]]）の並びを読む。lifetimes は役の名前 → 役の lifetime（受け持ちに lifetime が無いときに使う。前の
     名前でも引ける）。"""
     lifetimes = lifetimes or {}
@@ -297,20 +298,16 @@ def session_state(s: Session | None) -> str:
     return STATUS.get(s.get("status") or "", "idle")
 
 
-# 会話の一覧の状態のうち、会話が落ちている物（STATES の鍵）
-FALLEN = ("stopped", "failed")
-
-
 def talk_gone(attrs: deptattrs.Attrs, sessions: Sessions | None) -> bool:
     """部署の属性の会話（company.session）がもう居ないと分かるか: 属性のアカウント（company.account）の会話の一覧を読めていて、どの
-    アカウントの一覧にも、その会話が落ちていない形（FALLEN でない状態）で無い。窓口の会話は手前の会話なので、終われば一覧から消える
+    アカウントの一覧にも、その会話が落ちていない形（chat.fallen でない状態）で無い。窓口の会話は手前の会話なので、終われば一覧から消える
     （2026-10-31 に example-app の本社で、10-19 の席の会話 a0bb7898 が一覧に無く、受けたままのタスクを持ったまま順番待ちを 4 日止めた）。
     会話の id かアカウントが属性に無いか、そのアカウントの一覧を読めていなければ、分からないので False。待ち受けが起動し直している間
     （属性 restarting。wakenames.py の RESTARTING）は、前の会話を止めて次を起動する途中なので False。"""
     sid = attrs.session
     if not (sid and sessions and attrs.account in sessions) or attrs.restarting:
         return False
-    return not any(s.get("sessionId") == sid and s.get("state") not in FALLEN for items in sessions.values() for s in items)
+    return not any(s.get("sessionId") == sid and not chat.fallen(s) for items in sessions.values() for s in items)
 
 
 def copied_from(office: deptattrs.Attrs, attrs: deptattrs.Attrs) -> bool:

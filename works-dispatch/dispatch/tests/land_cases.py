@@ -33,7 +33,7 @@ if typing.TYPE_CHECKING:
     from typing import Any
     from cleantypes import DeptRow
     from landtypes import Checker
-    from porttypes import BranchPr, Pane, Place, Run
+    from porttypes import AgentStatus, BranchPr, Pane, Place, PromptEnd, Run
 
 
 AnyWorld = typing.Union["World", "FakeWorld"]
@@ -114,7 +114,7 @@ class FakeHerdr(TermStub):
                       workspace="W1" if os.path.realpath(w["path"]) == os.path.realpath(self.world.dept) else None)
                 for w in porcelain_worktrees(source)]
 
-    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[str] = ()) -> str:
+    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[AgentStatus] = ()) -> PromptEnd:
         self.prompts.append((target, text))
         return "sent"
 

@@ -23,11 +23,15 @@ class RentPrep(typing.TypedDict, total=False):
     focus: str | None
 
 
+RentAction = typing.Literal["rent", "buy"]          # 温め続ける（借りる）・止めて compact する（買う）
+RentScene = typing.Literal["keepalive", "compact"]   # 部品に聞く場面
+
+
 class RentAnswer(typing.TypedDict, total=False):
     """部品の場面（keepalive か compact）の答え。action は rentx.ask が rent か buy と確かめた物で、ほかは部品の版によって無いことがある。
     rent と next_at は、読む側が形を確かめてから使う（読めなければ、聞けなかったのと同じに扱う）。"""
 
-    action: typing.Required[str]
+    action: typing.Required[RentAction]
     reason: str
     why: str
     rent: object
@@ -47,7 +51,7 @@ if typing.TYPE_CHECKING:
 class KeepPlan(typing.TypedDict):
     """keepalive を送るか（action が rent なら送る、buy なら止める）と、送る時刻 due（秒）・1 本の費用 rent（ドル）。"""
 
-    action: str
+    action: RentAction
     due: float
     rent: float
     reason: str | None
@@ -82,7 +86,7 @@ class JudgedFacts(typing.TypedDict, total=False):
 class JudgedAnswer(typing.TypedDict, total=False):
     """判断の記録の行の output のうち、結果を結ぶ所が読むフィールド。error は答えられなかった判断にだけ在る。"""
 
-    action: str
+    action: RentAction
     error: str
     rent: object
 
@@ -90,7 +94,7 @@ class JudgedAnswer(typing.TypedDict, total=False):
 class RentRecord(typing.TypedDict, total=False):
     """部品の判断の記録の 1 行（rentx.records）。"""
 
-    scene: str
+    scene: RentScene | typing.Literal["decide"]   # 部品のほかの場面の行も同じ記録に在る
     ts: str
     input: JudgedFacts
     output: JudgedAnswer
@@ -106,7 +110,7 @@ class OutcomeCount(typing.TypedDict, total=False):
 class OutcomeDetail(typing.TypedDict):
     """結果の行に添える、判断の答えと待ちの長さ（秒）。"""
 
-    action: str | None
+    action: RentAction | None
     gap: float | None
 
 
@@ -139,6 +143,7 @@ class RequestRow(typing.TypedDict):
     opens: bool
 
 
+TurnKind = typing.Literal["ping", "ask", "real"]   # ターンの種類: keepalive の文・焦点の問い・ほか（本当のターン）
 CompactHow = typing.Literal["judged", "cut", "auto", "person"]
 
 
@@ -154,7 +159,7 @@ class CompactRow(typing.TypedDict):
 
 
 if typing.TYPE_CHECKING:
-    TalkTurn = tuple[str, RequestRow | CompactRow | SaidEvent]   # (種類, 行)。SaidEvent は /clear
+    TalkTurn = tuple[TurnKind | typing.Literal["compact", "clear"], RequestRow | CompactRow | SaidEvent]   # (種類, 行)。SaidEvent は /clear
 
 
 class Wait(typing.TypedDict):

@@ -182,7 +182,7 @@ class NewDept:
             sys.stdout.write(said.getvalue())   # 立てる道が誤りで抜けても、そこまでに書いた物を捨てない
         return rc, said
 
-    def _log_new(self, path: str, rc: int, said: io.StringIO) -> tuple[Place | None, str]:
+    def _log_new(self, path: str, rc: int, said: io.StringIO) -> tuple[Place | None, typing.Literal["sent", "failed"]]:
         """立てた部署の場所（got）を引き、届いたか（sent か failed）を決めてタスクの行と goal_link をログに書く。(got, 届いたかの語)。"""
         a, ports, ask_id = self.a, self.ports, self.ask_id
         try:
@@ -194,7 +194,7 @@ class NewDept:
         # 届いたか（sent）は、部署にこのタスクの属性が在り、かつ会話の id（company.session）が書かれたか、立てる道が会話を起動して窓に
         # つないだ（rc 0）かで決める。会話の id は届いたことの証の 1 つにすぎず、無くても rc 0 なら届いている（sent の番号は --forward と
         # 未解決の質問の担当者の検査が使う）。会話の id が無いまま届いたときと届かなかったときは、立てる道の訳を detail に残す
-        status = "sent" if attrs.ask == ask_id and (attrs.session or rc == 0) else "failed"
+        status: typing.Literal["sent", "failed"] = "sent" if attrs.ask == ask_id and (attrs.session or rc == 0) else "failed"
         queues.log_ask(self.inbox, deptattrs.Attrs.of(self.boss).boss_inbox, {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
                             "detail": None if status == "sent" and attrs.session else (why_not(said.getvalue()) or f"rc={rc}"),
                             **self.links, "from": self.origin,
@@ -203,7 +203,7 @@ class NewDept:
         queues.log_goal_link(self.goal, ask_id, self.name, ports)
         return got, status
 
-    def _settle_claim(self, status: str, got: Place | None, claimed: taskclaim.Claimed, book: taskclaim.Book) -> None:
+    def _settle_claim(self, status: typing.Literal["sent", "failed"], got: Place | None, claimed: taskclaim.Claimed, book: taskclaim.Book) -> None:
         """タスクの取り（claimed。台帳 book で taskclaim.take が返した物）の後始末: 届けば取り（まだなら今取る）を部署の属性に書き、届かなければ放す。"""
         import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         ports = self.ports

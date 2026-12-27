@@ -60,7 +60,7 @@ class Heir(typing.TypedDict, total=False):
 class HandedCall(typing.TypedDict):
     """PR を人に渡す gh の呼び出し 1 つ（prcheck_hook.handed）。kind は ready・create・reviewer。"""
 
-    kind: str
+    kind: typing.Literal["ready", "create", "reviewer"]
     target: str | None
     repo: str | None
     base: str | None

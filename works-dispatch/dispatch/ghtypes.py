@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import typing
 
+if typing.TYPE_CHECKING:
+    from porttypes import IssueState, PrState
+
 _Item = typing.TypeVar("_Item")
 
 
@@ -18,7 +21,7 @@ class RawPr(typing.TypedDict):
     title: str
     headRefName: str
     url: str
-    state: str
+    state: PrState
     isCrossRepository: bool
 
 
@@ -33,7 +36,7 @@ class RawBranchPr(RawTip):
     """gh pr list --head（number,state,headRefOid,isCrossRepository,baseRefName,url）"""
 
     number: int
-    state: str
+    state: PrState
     isCrossRepository: bool
     url: str
 
@@ -76,7 +79,7 @@ class RawIssue(typing.TypedDict):
     number: int
     title: str
     url: str
-    state: str
+    state: IssueState
     closedByPullRequestsReferences: list[RawClosingPr]
 
 

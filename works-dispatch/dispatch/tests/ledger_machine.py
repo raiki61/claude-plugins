@@ -15,6 +15,7 @@ from taskcore import claim, ledger, states
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Lease, LogRow, RowParty, TaskView
+    from taskcore.wordtypes import AskStatus, ClaimOp, DeliverStatus, RowKind
 
 DEPTS = st.sampled_from(["調べ", "作業", "点検"])
 LOGS = st.sampled_from([(0,), (1,), (0, 1)])   # 行を書くログ
@@ -71,10 +72,10 @@ class LedgerMachine(RuleBasedStateMachine):
         got = self.among(*wanted)
         return got[pick % len(got)]
 
-    def ask_row(self, i: str, dept: str, status: str, sender: str = "窓口") -> LogRow:
+    def ask_row(self, i: str, dept: str, status: AskStatus, sender: str = "窓口") -> LogRow:
         return {"id": i, "kind": "ask", "status": status, "from": party(sender), "to": party(dept, "path"), "title": f"題 {i}", "file": None}
 
-    def new_task(self, logs: Logs, dept: str, status: str, sender: str = "窓口", cause: str | None = None) -> str:
+    def new_task(self, logs: Logs, dept: str, status: AskStatus, sender: str = "窓口", cause: str | None = None) -> str:
         i = self.number()
         self.add(logs, {**self.ask_row(i, dept, status, sender), "cause": cause})
         self.state[i] = {"sent": "working", "queued": "queued", "failed": "failed"}[status]
@@ -84,12 +85,12 @@ class LedgerMachine(RuleBasedStateMachine):
     # ---- 操作 ----
 
     @rule(logs=LOGS, dept=DEPTS, status=st.sampled_from(["sent", "queued", "queued", "failed"]))
-    def ask(self, logs: Logs, dept: str, status: str) -> None:
+    def ask(self, logs: Logs, dept: str, status: AskStatus) -> None:
         self.new_task(logs, dept, status)
 
     @precondition(lambda self: self.among("working"))
     @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued"]))
-    def ask_from_a_task(self, logs: Logs, pick: int, dept: str, status: str) -> None:
+    def ask_from_a_task(self, logs: Logs, pick: int, dept: str, status: AskStatus) -> None:
         """部署が、受けているタスクの途中で別のタスクを出した。"""
         parent = self.pick(pick, "working")
         self.new_task(logs, dept, status, self.holder[parent], parent)
@@ -106,7 +107,7 @@ class LedgerMachine(RuleBasedStateMachine):
 
     @precondition(lambda self: self.among("queued"))
     @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued", "failed"]))
-    def ask_again(self, logs: Logs, pick: int, dept: str, status: str) -> None:
+    def ask_again(self, logs: Logs, pick: int, dept: str, status: AskStatus) -> None:
         """--take --ask: 順番待ちのタスクを、同じ番号のままほかの部署に頼み直す。断られたら元の順番待ちに戻る。"""
         i = self.pick(pick, "queued")
         self.add(logs, self.ask_row(i, dept, status))
@@ -139,7 +140,7 @@ class LedgerMachine(RuleBasedStateMachine):
 
     @precondition(lambda self: self.among("working", "waiting"))
     @rule(logs=LOGS, pick=PICK, status=st.sampled_from(["sent", "posted", "failed"]), notice=st.booleans(), next_one=PICK)
-    def deliver(self, logs: Logs, pick: int, status: str, notice: bool, next_one: int) -> None:
+    def deliver(self, logs: Logs, pick: int, status: DeliverStatus, notice: bool, next_one: int) -> None:
         """結果報告。未解決の質問の担当者に、どれかのタスクを書く。届かなかった物（failed）は閉じず、続きにも結ばない。依頼元の待ち受けへの知らせの行（to が字）が続くことがある。"""
         i, follow = self.pick(pick, "working", "waiting"), self.pick(next_one, *OPEN, *CLOSED)
         self.add(logs, {"id": self.number(), "kind": "deliver", "ask": i, "status": status, "from": party(self.holder[i]), "to": party("窓口"),
@@ -152,7 +153,7 @@ class LedgerMachine(RuleBasedStateMachine):
 
     @precondition(lambda self: self.among("working"))
     @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued"]))
-    def forward(self, logs: Logs, pick: int, dept: str, status: str) -> None:
+    def forward(self, logs: Logs, pick: int, dept: str, status: AskStatus) -> None:
         """受けたタスクをほかの部署へ回して閉じる。"""
         i = self.pick(pick, "working")
         child = self.new_task(logs, dept, status, self.holder[i], i)
@@ -168,10 +169,10 @@ class LedgerMachine(RuleBasedStateMachine):
 
     @precondition(lambda self: self.among("done", "dropped"))
     @rule(logs=LOGS, pick=PICK, kind=st.sampled_from(["waiting", "resumed", "handed", "inherited", "note", "ask", "withdrawn", "deliver"]))
-    def late_row(self, logs: Logs, pick: int, kind: str) -> None:
+    def late_row(self, logs: Logs, pick: int, kind: RowKind) -> None:
         """閉じたタスクに遅れて届いた行。状態は戻らない。"""
         i = self.pick(pick, "done", "dropped")
-        rows: dict[str, LogRow] = {"note": {"id": self.number(), "kind": "note", "ask": i}, "ask": self.ask_row(i, "調べ", "sent"),
+        rows: dict[RowKind, LogRow] = {"note": {"id": self.number(), "kind": "note", "ask": i}, "ask": self.ask_row(i, "調べ", "sent"),
                                    "deliver": {"id": self.number(), "kind": "deliver", "ask": i, "status": "sent"}}
         self.add(logs, rows.get(kind, {"id": i, "kind": kind, "place": "/会社/調べ"}))
 
@@ -230,7 +231,7 @@ class ClaimMachine(RuleBasedStateMachine):
         self.rows: list[LogRow] = [{"id": self.TASK, "kind": "ask", "at": self.clock, "status": "sent", "from": party("窓口"),
                       "to": party("調べ", "path")}]
 
-    def ask(self, op: str, who: str, ttl: int | None = None, fence: int | None = None) -> tuple[int, Lease | None, LogRow | None]:
+    def ask(self, op: ClaimOp, who: str, ttl: int | None = None, fence: int | None = None) -> tuple[int, Lease | None, LogRow | None]:
         """入口（api_core）と同じに答えを聞き、行が在れば足す。答えの番号と lease と、足した行を返す。時計は呼ぶ側が先に進めておく（同じ時刻の行の
         順は claim.sort_key が期限の早い順に決めるので、打った順と違うことがある）。"""
         mine = [r for r in self.rows if r["kind"] == claim.KIND]

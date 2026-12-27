@@ -13,11 +13,12 @@ from taskcore import states
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow, RowParty
+    from taskcore.wordtypes import AskStatus, Closing, RowKind
 
 # ログの行の種類（kind）と、行が指すタスク番号を持つフィールド。None はタスクを指さない行（部署やツールの出来事）。
 # 知らせ（to が字の行。宛先の待ち受けが拾う）の id は、どの種類でもタスクか足しの番号（リマインダーの知らせならリマインダーの番号。
 # タスクを指さない知らせは None）
-KINDS: dict[str, typing.Literal["id", "ask"] | None] = {
+KINDS: dict[RowKind, typing.Literal["id", "ask"] | None] = {
     "ask": "id",          # 頼んだ（status: sent 届いた・queued 順番待ちに積んだ・failed 届かなかった）。cause は親のタスク
     "queued": "id",       # 知らせ: 順番待ちに積んだ
     "handed": "id",       # 待ち受けが順番待ちのタスクを部署の会話に渡した
@@ -84,7 +85,8 @@ KINDS: dict[str, typing.Literal["id", "ask"] | None] = {
 
 def subject(row: LogRow) -> str | None:
     """行が指すタスク番号（無ければ None）。"""
-    field = KINDS.get(row.get("kind", ""))
+    kind = row.get("kind")
+    field = KINDS.get(kind) if kind else None
     if isinstance(row.get("to"), str) or field == "id":   # 知らせの行は、どの種類でも id
         return row.get("id")
     return row.get("ask") if field else None
@@ -131,7 +133,7 @@ class Holder(typing.NamedTuple):
 class Ask(typing.NamedTuple):
     """タスクを頼んだ行（知らせでない ask）。named は、親を書くフィールド cause が行に在るか（在って None は、親が無いと書いてある）。"""
 
-    status: str | None = None
+    status: AskStatus | None = None
     title: str | None = None
     file: str | None = None
     sender: Party = Party()
@@ -182,20 +184,23 @@ Body = typing.Union[Ask, Received, Inherited, Waiting, Forwarded, Report]   # �
 
 
 class Row(typing.NamedTuple):
-    """タスクを指すログの行 1 つ。kind は種類、task はタスク番号、at は時刻、copied は引き継ぎで写し直した知らせか、end はその行がタスクを
+    """タスクを指すログの行 1 つ。kind は種類（知らない種類の知らせの行なら None）、task はタスク番号、at は時刻、copied は引き継ぎで写し直した知らせか、end はその行がタスクを
     閉じるときの状態（states.closing）、body は種類ごとのフィールド（射影が読む種類だけ）。ログの全部の行を開くたびに読むので、
     作るのの速い NamedTuple にする（frozen の dataclass はフィールドごとに __setattr__ を通る）。"""
 
-    kind: str
+    kind: RowKind | None
     task: str
     at: float | None
     copied: bool
-    end: str | None
+    end: Closing | None
     body: Body | None
 
 
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+_ASKED: dict[object, AskStatus] = {"sent": "sent", "queued": "queued", "failed": "failed"}   # 行の字 → 閉じた型の字
 
 
 def _party(value: object, place: str = "place") -> Party:
@@ -215,7 +220,7 @@ def _ask(row: LogRow) -> Ask | None:
     if isinstance(row.get("to"), str):
         return None
     causes = row.get("causes")
-    return Ask(_text(row.get("status")), _text(row.get("title")), _text(row.get("file")), _party(row.get("from")), _party(row.get("to"), "path"),
+    return Ask(_ASKED.get(_text(row.get("status"))), _text(row.get("title")), _text(row.get("file")), _party(row.get("from")), _party(row.get("to"), "path"),
                _text(row.get("assignee")), "cause" in row, _text(row.get("cause")),
                tuple(c for c in causes if isinstance(c, str)) if isinstance(causes, list) else ())
 
@@ -248,7 +253,7 @@ def _report(row: LogRow) -> Report | None:
     return Report(row, holders_of(holders) if isinstance(holders, list) else None)
 
 
-_BODIES: dict[str, typing.Callable[[LogRow], Body | None]] = {
+_BODIES: dict[RowKind, typing.Callable[[LogRow], Body | None]] = {
     "ask": _ask, "handed": _handed, "taken": _taken, "inherited": _inherited, "waiting": _waiting, "forwarded": _forwarded, "deliver": _report}
 
 
@@ -257,7 +262,9 @@ def parse(row: LogRow) -> Row | None:
     task = subject(row)
     if not isinstance(task, str) or not task:
         return None
-    kind, at, shut = str(row.get("kind")), row.get("at"), states.closing(row)
-    body = _BODIES.get(kind)
+    kind, at, shut = row.get("kind"), row.get("at"), states.closing(row)
+    if kind not in KINDS:
+        kind = None
+    body = _BODIES.get(kind) if kind else None
     return Row(kind, task, at if isinstance(at, (int, float)) else None, bool(row.get("copied")), shut[1] if shut else None,
                body(row) if body else None)

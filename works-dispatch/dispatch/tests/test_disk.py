@@ -38,6 +38,7 @@ from nodes import agentplaces, provision, wake
 from .typed import given, wake_plan
 
 if typing.TYPE_CHECKING:
+    from gittypes import DeleteEnd
     from typing import Unpack
     from collections.abc import Collection, Mapping, Sequence
     from depttypes import AgentPlace
@@ -335,7 +336,7 @@ class AgentPlaces(unittest.TestCase):
                 calls.append(("remove", source, path))
                 os.rmdir(path)
 
-            def delete_branch(self, source: str, branch: str, expected_sha: str) -> str:
+            def delete_branch(self, source: str, branch: str, expected_sha: str) -> DeleteEnd:
                 calls.append(("branch", branch, expected_sha))
                 return "deleted"
 
@@ -351,7 +352,7 @@ class AgentPlaces(unittest.TestCase):
             def remove_worktree(self, source: str, path: str) -> None:
                 raise gitx.GitError("contains modified or untracked files")
 
-            def delete_branch(self, source: str, branch: str, expected_sha: str) -> str:
+            def delete_branch(self, source: str, branch: str, expected_sha: str) -> DeleteEnd:
                 raise AssertionError("場所を消せなかったらブランチを消さない")
 
         out = agentplaces.remove(row, self.source, G())

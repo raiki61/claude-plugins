@@ -35,6 +35,7 @@ if typing.TYPE_CHECKING:
     from wakequeue import Found
     from wakestate import Turn
     from waketypes import Ending, Verdict
+    from taskcore.wordtypes import RetiringStatus
 
 
 UNTIE_TRIES = 3   # 1 つの待ち受けが同じ輪のタスクを回す回数の上限（最初の回を含む。--take が 0 以外で終わったときだけ回し直す）
@@ -238,7 +239,7 @@ class _Checker:
         self._log_retiring("late", self.sight.now(), f"裏の処理が {wakestate.STOP_GRACE // 60} 分たっても終わらないので、会話ごと止めて畳む")
         return _GO
 
-    def _log_retiring(self, status: str, at: float, detail: str) -> None:
+    def _log_retiring(self, status: RetiringStatus, at: float, detail: str) -> None:
         """裏の処理が残る部署を畳むのを待つ・待ち終えたことを、ログに kind retiring で残す。"""
         got, payload = self.got, self.payload
         deliver.log(got["inbox"], {"kind": "retiring", "status": status, "at": at, "place": got["cwd"], "session": got["session"],

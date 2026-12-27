@@ -10,9 +10,18 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from ports import chat
     from collections.abc import Callable, Iterable, Mapping
 
     from ports import term
+
+
+# 端末が見立てる会話の状態（herdr agent get・wait の agent_status）。見つけていない窓は字が無い
+AgentStatus = typing.Literal["idle", "working", "blocked", "done", "unknown"]
+PromptEnd = AgentStatus | typing.Literal["sent", "stalled"]   # 会話に文を送った結末: 待った状態・待たずに送った・動き出さなかった
+PrState = typing.Literal["OPEN", "CLOSED", "MERGED"]          # GitHub の PullRequestState
+IssueState = typing.Literal["OPEN", "CLOSED"]                 # GitHub の IssueState
+OpenKind = typing.Literal["pr", "issue"]                      # 開く物の種類
 
 
 class Pane(typing.TypedDict):
@@ -23,7 +32,7 @@ class Pane(typing.TypedDict):
     cwd: str | None
     label: str | None
     agent: str | None          # ペインで動く会話のツールの名前（会話の口の AGENT と比べる）
-    agent_status: str | None   # idle・working・blocked・done・unknown
+    agent_status: AgentStatus | None
     agent_session: str | None  # ペインに居る会話の id
 
 
@@ -31,7 +40,7 @@ class PaneAgent(typing.TypedDict):
     """1 つのペインの会話の情報（herdr.agent）。"""
 
     agent: str | None
-    agent_status: str | None
+    agent_status: AgentStatus | None
 
 
 class Proc(typing.TypedDict):
@@ -78,15 +87,21 @@ class RemovedPlace(typing.TypedDict):
     workspace_id: str | None
 
 
+# 会話の一覧の 1 件の決まった字。知らない字が来たら --tree などの注記が知らせる（claudex.unknown_values。値の出典もその上）
+TalkKind = typing.Literal["interactive", "background"]
+TalkState = typing.Literal["working", "blocked", "done", "failed", "stopped"]   # 裏の会話
+TalkStatus = typing.Literal["busy", "waiting", "idle"]                          # ターン
+
+
 class Session(typing.TypedDict, total=False):
     """会話の一覧（claudex.sessions。claude agents --json）の 1 件。手前の会話には id と state が無く、終わった裏の会話には status が無い。"""
 
     id: str          # 裏の会話の短い id
     sessionId: str
     name: str
-    kind: str        # interactive・background
-    state: str
-    status: str
+    kind: TalkKind
+    state: TalkState
+    status: TalkStatus
     cwd: str
     pid: int
     startedAt: float
@@ -107,8 +122,8 @@ class Payload(typing.TypedDict, total=False):
 
     session_id: str
     cwd: str
-    hook_event_name: str
-    source: str
+    hook_event_name: chat.HookEvent
+    source: chat.StartSource
     prompt: str
     session_title: str
     transcript_path: str
@@ -127,9 +142,9 @@ class PrInfo(typing.TypedDict):
     title: str
     head: str
     url: str | None
-    state: str | None
+    state: PrState | None
     fork: bool
-    kind: typing.NotRequired[str]   # この 4 つは PR には無い（一覧の PR・issue の項目と同じ並びで読む。plantypes.OpenItem）。kind が無ければ pr
+    kind: typing.NotRequired[OpenKind]   # この 4 つは PR には無い（一覧の PR・issue の項目と同じ並びで読む。plantypes.OpenItem）。kind が無ければ pr
     role: typing.NotRequired[str]
     owed_threads: typing.NotRequired[int]
     closed: typing.NotRequired[bool]
@@ -139,7 +154,7 @@ class BranchPr(typing.TypedDict):
     """ブランチの PR（ghx.pr_for_branch）。"""
 
     number: int
-    state: str
+    state: PrState
     head_sha: str | None
     base: str | None
     url: str | None
@@ -151,7 +166,7 @@ class IssueInfo(typing.TypedDict):
     number: int
     title: str
     url: str | None
-    state: str | None
+    state: IssueState | None
     prs: list[int]
 
 
@@ -182,7 +197,7 @@ class MinePr(typing.TypedDict):
     role: str
     days: float | None
     owed_threads: int
-    kind: typing.NotRequired[str]    # この 2 つは一覧の PR には無い（assign.plan が、issue の項目と同じ並びで読む。無ければ pr で、
+    kind: typing.NotRequired[OpenKind]    # この 2 つは一覧の PR には無い（assign.plan が、issue の項目と同じ並びで読む。無ければ pr で、
     fork: typing.NotRequired[bool]   # fork かは開く時に問う）
     closed: typing.NotRequired[bool]   # issue だけ（plantypes.OpenItem）
 
@@ -235,7 +250,7 @@ class Term(typing.Protocol):
     def move_workspace(self, workspace_id: str, insert_index: int) -> None: ...
     def open_worktree(self, source: str, path: str, label: str) -> Opened: ...
     def panes(self) -> list[Pane]: ...
-    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[str] = ...) -> str: ...
+    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[AgentStatus] = ...) -> PromptEnd: ...
     def read(self, pane: str, lines: int, *, ansi: bool = ...) -> str: ...
     def remove_worktree(self, source: str, path: str, label: str) -> RemovedPlace: ...
     def rename_pane(self, pane: str, label: str) -> None: ...
@@ -245,7 +260,7 @@ class Term(typing.Protocol):
     def run(self, pane: str, command: str) -> None: ...
     def send_keys(self, pane: str, *keys: str) -> None: ...
     def shell_in_front(self, pane: str) -> bool: ...
-    def wait_ready(self, pane: str, *, pause: Callable[[], object] = ..., until: Iterable[str] = ...) -> str: ...
+    def wait_ready(self, pane: str, *, pause: Callable[[], object] = ..., until: Iterable[AgentStatus] = ...) -> AgentStatus: ...
     def workspaces(self) -> list[Workspace]: ...
     def worktrees(self, source: str) -> list[Place]: ...
 

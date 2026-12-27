@@ -84,14 +84,17 @@ import gitx
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
-    from companytypes import Role, Shape, Skill
+    from companytypes import Lifetime, Role, Shape, Skill
 
 # 役の effort に書ける値（CLI の文書の --effort の Options）と、依頼元と同じ値で起動する印
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultracode")
 INHERIT = "inherit"
 
 # 部署の寿命（会社の形の lifetime の値）と、次のタスクのときの会話（context の値）。書かなければ per-ask と carry
-LIFETIMES = PER_ASK, UNTIL_IDLE, ALWAYS = ("per-ask", "until-idle", "always")
+PER_ASK: typing.Final = "per-ask"
+UNTIL_IDLE: typing.Final = "until-idle"
+ALWAYS: typing.Final = "always"
+LIFETIMES: tuple[Lifetime, ...] = (PER_ASK, UNTIL_IDLE, ALWAYS)
 # 外した寿命の値 → 今の値。読まずに注記を出すだけ（古い値を読む期間は置かない。外した鍵の known_keys.COMPANY_RETIRED と同じ扱い）。
 # on-demand は「頼まれたら立てる」を言い、always との違い（手が空いたら畳むか）が名前に出なかったので until-idle に替えた（持ち主 2026-11-01。タスク 76a031）
 LIFETIMES_RETIRED = {"on-demand": UNTIL_IDLE}
@@ -160,11 +163,12 @@ def flow_rank(key: str | None, name: str | None, duties: Iterable[str]) -> tuple
     return rank, names.index(name)
 
 
-def lifetime_of(value: object, where: str, problems: list[str], allowed: Sequence[str] = LIFETIMES) -> str | None:
+def lifetime_of(value: object, where: str, problems: list[str], allowed: Sequence[Lifetime] = LIFETIMES) -> Lifetime | None:
     """会社の形の lifetime の値を読む。書いていなければ None。形が違えば problems に書いて None（書いていないのと同じ）。外した値
     （LIFETIMES_RETIRED）は、今の値を添えて problems に書き、同じく None。"""
-    if value is None or isinstance(value, str) and value in allowed:
-        return value
+    known = next((x for x in allowed if x == value), None)
+    if value is None or known:
+        return known
     now = LIFETIMES_RETIRED.get(value) if isinstance(value, str) else None
     if now in allowed:
         problems.append(f"{where}: 外した値 lifetime = \"{value}\" は読まない（{now} に名前を替えた。lifetime = \"{now}\" と書く）")
@@ -173,7 +177,7 @@ def lifetime_of(value: object, where: str, problems: list[str], allowed: Sequenc
     return None
 
 
-def lifetime_at(role: Role | None, skills: Iterable[Skill], name: str | None) -> str:
+def lifetime_at(role: Role | None, skills: Iterable[Skill], name: str | None) -> Lifetime:
     """役 role で名前 name の部署を立てるときの寿命。部署の名前で引いた受け持ち（duty_of）の寿命（受け持ちの lifetime、無ければ
     受け持ちの役の lifetime。tree.read_info が解いた物）が、名前が受け持ちと同じ部署か per-ask の受け持ちのタスクごとの部署なら先に効き、
     ほかは役の lifetime（書かなければ per-ask）。"""

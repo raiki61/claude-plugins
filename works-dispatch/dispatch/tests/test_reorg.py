@@ -129,7 +129,7 @@ class Reorg(ReorgStage):
     def test_seat_puts_the_talk_started_by_hand_in_the_seat_once_the_old_talk_has_ended(self) -> None:
         provision.mark(self.place, self.src, {"job": "a", "launched": "k1", "restart-kept": "k2", "model": "fable", "move-to": "a1"}, self.g)
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-hand"}
-        self.sessions.append({"id": "h", "sessionId": "s-hand", "cwd": self.place, "kind": "interactive", "state": "idle", "pid": 42})
+        self.sessions.append({"id": "h", "sessionId": "s-hand", "cwd": self.place, "kind": "interactive", "status": "idle", "pid": 42})
         rc, out = self.main("--reorg", "--seat")
         self.assertEqual(rc, 2, out)
         self.assertIn("部署の会話（会話 s-a）がまだ動いている", out)
@@ -427,7 +427,7 @@ class AutoDesk(ReorgStage):
             provision.mark(self.src, self.src, {"role": "相談", "name": "相談", "session": "s-old", "pid": "777"}, self.g)
             self.ports.running_chat = lambda pid: pid == "777"
 
-        cases: tuple[tuple[str, Callable[[], object], str, bool], ...] = (("試しや裏の処理（kind が interactive でない）", lambda: self.sessions[1].update({"kind": "bg"}), "持ち主と話す会話でない", False),
+        cases: tuple[tuple[str, Callable[[], object], str, bool], ...] = (("試しや裏の処理（kind が interactive でない）", lambda: self.sessions[1].update({"kind": "background"}), "持ち主と話す会話でない", False),
                  ("ほかの持ち主の会話も本社に居る",
                   lambda: self.sessions.append({"id": "o", "sessionId": "s-other", "name": "my-notes-9f", "cwd": self.src,
                                                 "kind": "interactive", "status": "idle"}), "my-notes-9f", True),

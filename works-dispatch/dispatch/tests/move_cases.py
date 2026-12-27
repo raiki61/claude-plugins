@@ -15,6 +15,7 @@ import wakenames
 from nodes import deliver, launch, provision, role, wake
 
 if typing.TYPE_CHECKING:
+    from porttypes import AgentStatus
     import argparse
     from collections.abc import Callable, Iterator, Mapping, Sequence
     from asktypes import StartDept
@@ -87,7 +88,7 @@ class MoveWorld(FlowWorld):
         """cwd（省けば本社）で --move 調べ <argv> を打ち、終わりの値が code なのを確かめる。出力。"""
         return self.expect(code, cwd or self.src, "--move", "調べ", *argv)
 
-    def window_says(self, status: str) -> None:
+    def window_says(self, status: AgentStatus) -> None:
         """部署の窓の会話の様子（herdr の agent_status）を status にする。"""
         self.ports.term.agent = lambda target: {"agent": "claude", "agent_status": status}
 

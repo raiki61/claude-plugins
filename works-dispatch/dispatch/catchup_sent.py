@@ -19,7 +19,7 @@ if typing.TYPE_CHECKING:
 # 1 つに寄せる。タスク 1ff462 の足し 2b4d94）
 SENT_AT, SENT_HEAD, SENT_VIA = "sent-at", "sent-head", "sent-via"
 LISTING = "listing"   # 一覧の回で送った
-OPEN_ONLY = "open_only"   # --open-only で開いただけで、/catchup を送っていない（持ち主が手で打つ）
+OPEN_ONLY: typing.Final = "open_only"   # --open-only で開いただけで、/catchup を送っていない（持ち主が手で打つ）
 
 
 def sent_of(attrs: deptattrs.Attrs) -> SentRecord:

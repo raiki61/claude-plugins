@@ -48,10 +48,10 @@ import jsonio  # noqa: E402
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from depttypes import PaneResult
-    from porttypes import Term
+    from depttypes import PaneResult, SendWord, TurnEnd
+    from porttypes import AgentStatus, TalkState, TalkStatus, Term
 
-FINISHED = ("idle", "done")
+FINISHED: tuple[AgentStatus, ...] = ("idle", "done")
 
 
 POLL_S = 5                         # 1 ターン目の終わりを Claude Code に問う間
@@ -95,7 +95,7 @@ def keep_report(talk: str, folder: str, catchup: str | None, replies: Callable[[
     return path
 
 
-def send(pane: str, text: str, wait: bool, h: Term = term, until: Sequence[str] = ()) -> PaneResult:
+def send(pane: str, text: str, wait: bool, h: Term = term, until: Sequence[AgentStatus] = ()) -> PaneResult[TurnEnd]:
     try:
         status = h.prompt(pane, text, wait, until=until) if until else h.prompt(pane, text, wait)
         return {"pane": pane, "status": status, "detail": None}
@@ -110,11 +110,11 @@ class Talk:
 
     pane: str
     h: Term = term
-    state: Callable[[], str | None] | None = None
+    state: Callable[[], TalkStatus | TalkState | None] | None = None
     pause: Callable[[], object] = lambda: time.sleep(POLL_S)
 
 
-def _turn_over(pane: str, h: Term, got: str | None) -> str | None:
+def _turn_over(pane: str, h: Term, got: TalkStatus | TalkState | None) -> typing.Literal["idle", "blocked"] | None:
     """state() の答え got と herdr の見立てから、ターンの終わり方（idle・blocked）。まだ終わっていなければ None。"""
     if got == "idle":
         return "idle"
@@ -126,7 +126,7 @@ def _turn_over(pane: str, h: Term, got: str | None) -> str | None:
     return "blocked" if seen == "blocked" else None
 
 
-def _turn_end(talk: Talk) -> str:
+def _turn_end(talk: Talk) -> typing.Literal["idle", "blocked"]:
     """動き出した後、Claude Code が idle を返すまで待つ。idle・blocked のどちらか。Claude Code が waiting（確かめの画面で人の答えを
     待つ）を返せば blocked。state() が None（会話が見えない）の回は herdr の見立てを使う。"""
     assert talk.state is not None   # 呼ぶ側は、状態を問う口が在るときだけ呼ぶ
@@ -137,7 +137,14 @@ def _turn_end(talk: Talk) -> str:
         talk.pause()
 
 
-def catchup_then_second(talk: Talk, number: int, second: str | None, *, catchup: str, earlier: str | None = None) -> str:
+def _held(end: TurnEnd) -> typing.Literal["blocked", "stalled"] | None:
+    """待って送った文の結末 end が、次を続けない物ならその語（blocked のほかは、動き出したのを見ていないので stalled）。続けてよければ None。"""
+    if end in FINISHED:
+        return None
+    return "blocked" if end == "blocked" else "stalled"
+
+
+def catchup_then_second(talk: Talk, number: int, second: str | None, *, catchup: str, earlier: str | None = None) -> SendWord:
     """結末の語 sent・blocked・stalled・send_failed のどれかを返す。second が None なら 1 ターン目だけ送る。
     catchup は送るコマンドの名前（例 /attention:catchup）。入口がアカウントのプラグインから組み立てて渡す。
     talk は送る相手の会話（Talk）。earlier は前の会話の報告を残したパス（keep_report。無ければ None）。"""
@@ -148,22 +155,23 @@ def catchup_then_second(talk: Talk, number: int, second: str | None, *, catchup:
     first = send(pane, f"{catchup} {number}", True, h, until=("working", "blocked") if talk.state else ())
     if first["status"] == "failed":
         return "send_failed"
-    if talk.state is not None and first["status"] == "working":
+    end = first["status"]
+    if talk.state is not None and end == "working":
         try:
-            first["status"] = _turn_end(talk)
+            end = _turn_end(talk)
         except h.Error:   # 長い 1 ターン目の間に窓が閉じた・herdr が落ちた。ほかの PR の結末を道連れにしない
             return "send_failed"
-    if first["status"] not in FINISHED:
-        return first["status"]  # blocked か stalled
+    if held := _held(end):
+        return held
     second_result = send(pane, with_carry(second, catchup, earlier), False, h)
     return "sent" if second_result["status"] == "sent" else "send_failed"
 
 
-BUSY = ("working", "blocked")   # herdr の見立てで、会話がターンの途中か確かめの画面で止まっている
-TYPING = "typing"   # 入力フィールドに人の打ちかけの字が在るか、入力フィールドが見えない（打つと字が混ざる・消える）
+BUSY: tuple[AgentStatus, ...] = ("working", "blocked")   # herdr の見立てで、会話がターンの途中か確かめの画面で止まっている
+TYPING: typing.Final = "typing"   # 入力フィールドに人の打ちかけの字が在るか、入力フィールドが見えない（打つと字が混ざる・消える）
 
 
-def free(pane: str, h: Term = term, busy: bool = True) -> str | None:
+def free(pane: str, h: Term = term, busy: bool = True) -> typing.Literal["busy", "typing"] | None:
     """会話に今 1 行を打ってよいか。打ってよければ None、だめなら busy（herdr の見立てでターンの途中か確かめの画面）か TYPING。
     入力フィールドの薄字（Claude Code の次の文の候補）は打ちかけと数えない（claudex.typed）。窓を読めなければ h.Error。
     busy が偽なら herdr の見立ては見ない（Claude Code 自身が idle を返した直後。会話が裏に待ちのコマンドを残すと、herdr はターンが
@@ -174,7 +182,7 @@ def free(pane: str, h: Term = term, busy: bool = True) -> str | None:
     return TYPING if box is None or box else None
 
 
-def _type_one(talk: Talk, text: str, last: bool, ended: bool) -> tuple[str | None, bool, bool]:
+def _type_one(talk: Talk, text: str, last: bool, ended: bool) -> tuple[SendWord | None, bool, bool]:
     """in_order の 1 本を打つ。last は最後の 1 本か、ended は前の 1 本の終わりを Claude Code 自身の idle で見たか。
     (止まる結末の語。続けてよければ None, この 1 本を打ったか, この 1 本の終わりを idle で見たか)。"""
     pane, h = talk.pane, talk.h
@@ -190,18 +198,17 @@ def _type_one(talk: Talk, text: str, last: bool, ended: bool) -> tuple[str | Non
     if last or got["status"] == "failed":
         sent = got["status"] == "sent"
         return "sent" if sent else "send_failed", sent, False
-    idle = ended
-    if talk.state is not None and got["status"] == "working":
+    end, idle = got["status"], ended
+    if talk.state is not None and end == "working":
         try:
-            got["status"] = _turn_end(talk)
+            end = _turn_end(talk)
         except h.Error:
             return "send_failed", True, False
-        idle = got["status"] == "idle"
-    # 続けないのは blocked か stalled。打った 1 本は数える
-    return None if got["status"] in FINISHED else got["status"], True, idle
+        idle = end == "idle"
+    return _held(end), True, idle   # 続けない回も、打った 1 本は数える
 
 
-def in_order(talk: Talk, commands: Sequence[str]) -> tuple[str, int]:
+def in_order(talk: Talk, commands: Sequence[str]) -> tuple[SendWord, int]:
     """commands（1 行ずつのコマンド）を、前のターンが終わってから 1 本ずつ順に打つ。(結末の語, 打った本数) を返す。
     結末の語は sent（全部打った）・busy・typing（打つ前に会話が手すきでない・入力フィールドに字が在る）・blocked・stalled・send_failed。
     どの 1 本も、打つ直前に free で確かめる。最後の 1 本は終わりを待たずに打つ（catchup_then_second の 2 ターン目と同じ）。

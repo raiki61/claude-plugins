@@ -425,7 +425,7 @@ depends_on = ["deptattrs", "nodes.role", "ports"]
 
 [[modules]]
 path = "nodes.tree"
-depends_on = ["deptattrs", "kit", "gitx", "known_keys", "nodes.role", "nodes.start", "rolelaunch", "roleload"]
+depends_on = ["deptattrs", "gitx", "kit", "known_keys", "nodes.role", "nodes.start", "ports", "rolelaunch", "roleload"]
 
 # 会話 1 つの測り。期間の全部の会話をまとめて出す rentfx から分けた（タスク 24c666）
 [[modules]]
@@ -798,8 +798,8 @@ depends_on = ["convos", "deliver_target", "gitx", "movehold", "movelaunch", "mov
 
 [[modules]]
 path = "treeasks"
-depends_on = ["cleankeep", "deliver_legacy", "deliver_target", "deptattrs", "health", "nodes.deliver", "nodes.role", "nodes.tree", "rolelaunch",
-    "roleload", "shaperole", "taskcore", "unstick", "wakequeue", "wakestate"]
+depends_on = ["cleankeep", "deliver_legacy", "deliver_target", "deptattrs", "health", "nodes.deliver", "nodes.role", "nodes.tree",
+    "ports", "rolelaunch", "roleload", "shaperole", "taskcore", "unstick", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "aftercalls"
@@ -829,6 +829,10 @@ depends_on = ["askboss", "config", "deliver_close", "deliver_find", "deliver_fro
     "todo"]
 
 [[modules]]
+path = "landoffer"
+depends_on = ["nodes.land", "prcheck"]
+
+[[modules]]
 path = "landbatch"
 depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "landtypes", "nodes.batch", "nodes.land", "nodes.landcheck",
     "nodes.landqueue", "nodes.landrebase"]
@@ -848,8 +852,8 @@ depends_on = ["delivers", "deptattrs", "kit", "gitx", "nodes.deliver", "nodes.ha
 
 [[modules]]
 path = "landing"
-depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land",
-    "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "prcheck",
+depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "landoffer", "landplace", "landtidy", "nodes.batch",
+    "nodes.land", "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports",
     "roleload"]
 
 [[modules]]

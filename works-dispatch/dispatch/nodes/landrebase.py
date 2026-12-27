@@ -12,6 +12,7 @@ import pathlib
 import typing
 
 if typing.TYPE_CHECKING:
+    from landtypes import MoveStep
     from batchtypes import BatchRow
     from collections.abc import Callable
     from gittypes import Git
@@ -136,7 +137,7 @@ def drop_to(stage: str, sha: str, g: Git) -> None:
     g.detach(stage, sha)
 
 
-def adopt(place: str, branch: str, row: BatchRow, step: str, g: Git) -> tuple[str | None, list[str]]:
+def adopt(place: str, branch: str, row: BatchRow, step: MoveStep, g: Git) -> tuple[str | None, list[str]]:
     """受け取りの git の手（束の設計 8.2）。部署の場所 place でだけ打つ。step が reset なら部署のブランチを写しへ替え（git reset --keep。重なる
     書きかけが有れば GitError）、onto なら束の後に足した commit を写しの上へ移す。どちらも origin の部署のブランチも替える（断られれば注記）。
     (受け取った後の HEAD か None, 並び)。並びは、移せなければ解けなかったファイル、移せたら注記。"""

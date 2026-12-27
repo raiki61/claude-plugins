@@ -73,7 +73,7 @@ def send_reload(where: str, pane_id: str, dry: bool, herdr_run: HerdrRunner) -> 
     if dry:
         return talk("reload", f"{where}: {RELOAD}（空打ち）", False)
     try:
-        got = herdr.prompt(pane_id, RELOAD, False, herdr_run)
+        got: str = herdr.prompt(pane_id, RELOAD, False, herdr_run)
     except (herdr.Error, OSError) as e:
         got = str(e)
     ok = got == "sent"   # herdr の見張りが止めた打ち込みは "stalled" で返る（herdr.prompt）

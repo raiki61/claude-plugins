@@ -231,7 +231,7 @@ def _seat_held(attrs: deptattrs.Attrs, survey: roster.Survey, ports: Ports) -> s
         return f"部署の会話のアカウント {attrs.account} の会話の一覧を読めないので、前の会話（{held}）が動いているかを確かめられない"
     pid = ports.caller_pid(sessions_)
     alive = next(((acc, x) for acc, items in sessions_.items() for x in items if held and x.get("sessionId") == held
-                  and x.get("state") not in roleseat.ENDED and x.get("pid") != pid), None)
+                  and not chat.finished(x) and x.get("pid") != pid), None)
     if not alive:
         return None
     acc, entry = alive

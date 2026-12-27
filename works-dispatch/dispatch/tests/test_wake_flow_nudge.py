@@ -29,6 +29,7 @@ from .typed import given, department, party
 
 if typing.TYPE_CHECKING:
     from typing import Any
+    from porttypes import TalkState, TalkStatus
 
 
 class WakeFlowNudge(FlowBase):
@@ -185,7 +186,7 @@ class WakeFlowNudge(FlowBase):
         self.assertIn("結果報告を促す 1 行をログに置き", out)
         self.assertEqual(self.logged(wake.SAY, "nudged"), [])
 
-    def idle_holder(self, state: str = "blocked", status: str = "idle", said: str = "この 1 コマンドを打ってください: git checkout tools/hook.py") -> None:
+    def idle_holder(self, state: TalkState = "blocked", status: TalkStatus = "idle", said: str = "この 1 コマンドを打ってください: git checkout tools/hook.py") -> None:
         """部署がタスク番号 a0 を結果報告しないまま手を空けた形（会話の一覧の state・status を替える）。会話の記録の終わりに said の答えを置く。"""
         provision.mark(self.place, self.src, {"ask": "a0", "boss": "desk"}, self.g)
         listed = self.ports.list_sessions

@@ -45,7 +45,7 @@ class InstallEntry(typing.TypedDict, total=False):
 class Probed(typing.TypedDict):
     """アカウント 1 つの使用率の取り直しの結果（limits_probe.probe_all）。result は ok・fresh・failed・over_budget のどれか。"""
 
-    result: str
+    result: typing.Literal["ok", "fresh", "failed", "over_budget"]
     reason: str | None
 
 
@@ -90,7 +90,7 @@ class MoveChoice(typing.TypedDict):
 
     to: str | None
     why: str
-    kind: str   # wish・hours・limit・move・soon・heavy・none・bad・hours_none
+    kind: typing.Literal["wish", "hours", "limit", "move", "soon", "heavy", "none", "bad", "hours_none"]
 
 
 class Overview(typing.TypedDict):
@@ -111,7 +111,7 @@ class PlanInfo(typing.TypedDict):
     tier: str | None
     type: str | None
     fetched_at: str | None
-    source: str | None
+    source: typing.Literal["record", "told"] | None
     told: str | None
     record: str
     reason: str | None

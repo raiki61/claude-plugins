@@ -21,6 +21,7 @@ if typing.TYPE_CHECKING:
     from delivertypes import CompactJudged
     from waketypes import CompactExtra, WakeTalk
     from wiring import Ports
+    from taskcore.wordtypes import CompactStatus
 
     Judge = Callable[[str, deptattrs.Attrs, str | None], CompactJudged]   # wake_compact.mark_judge
     FindTalk = Callable[[str | None, str | None], str | None]             # chat_talk.talk_of
@@ -67,7 +68,7 @@ def compact_here(a: argparse.Namespace, ports: Ports, cwd: str, judge: Judge | N
     return 0
 
 
-def _row(judged: CompactJudged, status: str) -> CompactExtra:
+def _row(judged: CompactJudged, status: CompactStatus) -> CompactExtra:
     """判断と、印を付けたか（status）を、受信箱のログの compact の行に足すフィールドにした物。"""
     return {"status": status, "worth": judged.get("worth"), "context": judged.get("context"), "spent": judged.get("spent"),
             "compact_cost": judged.get("compact_cost"), "reason": judged.get("reason"), "why": judged.get("why")}

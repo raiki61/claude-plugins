@@ -14,7 +14,7 @@ import typing
 from kit import filex
 
 if typing.TYPE_CHECKING:
-    from talktypes import CacheCreation, CompactEvent, Content, Event, RequestEvent, SaidEvent, TalkRow
+    from talktypes import CacheCreation, CompactEvent, Content, Event, RequestEvent, SaidBy, SaidEvent, TalkRow
     from collections.abc import Callable, Iterable, Iterator, Mapping
     from porttypes import Payload
 
@@ -312,7 +312,7 @@ def _epoch_of(text: str | None) -> float | None:
         return None
 
 
-def _said(content: Content) -> tuple[str, str | None, str] | None:
+def _said(content: Content) -> tuple[SaidBy, str | None, str] | None:
     """user の行の字から (by, event, text)。by は hook（フックの文。event はその出来事）・notice（裏の処理の知らせ）・command（打ち込んだ
     スラッシュコマンド。text はその名前）・person（人の文）。コマンドの出力の行は None。"""
     text = "\n".join(_texts(content))

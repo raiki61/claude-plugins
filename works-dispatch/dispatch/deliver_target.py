@@ -11,7 +11,7 @@ import typing
 from kit import filex
 import deptattrs
 import gitx
-from ports import term
+from ports import chat, term
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -293,7 +293,7 @@ def boss_session(attrs: deptattrs.Attrs, sessions: Sessions) -> tuple[str | None
         return None, None
     alive: dict[str | None, list[Session]] = {}
     for s in pool:
-        if s.get("name") == attrs.boss and s.get("state") not in ("done", "failed", "stopped"):
+        if s.get("name") == attrs.boss and not chat.finished(s):
             alive.setdefault(s.get("sessionId"), []).append(s)
     return (next(iter(alive)), _latest(next(iter(alive.values())))) if len(alive) == 1 else (None, None)
 

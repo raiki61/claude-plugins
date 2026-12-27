@@ -19,7 +19,7 @@ from .typed import given
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from depttypes import CommandRef, LaunchRow
-    from porttypes import PaneAgent
+    from porttypes import AgentStatus, PaneAgent, PromptEnd, TalkStatus
     from typing import Any
 
 
@@ -29,8 +29,8 @@ def labelled(label: str) -> _Row:
 
 
 class FakeHerdr(TermStub):
-    def __init__(self, agent: PaneAgent | None = None, run_error: str | None = None, prompts: Sequence[str] | None = None, prompt_error: str | None = None,
-                 shell: bool | list[bool] = True, ready: str = "idle", rename_error: str | None = None) -> None:
+    def __init__(self, agent: PaneAgent | None = None, run_error: str | None = None, prompts: Sequence[PromptEnd] | None = None, prompt_error: str | None = None,
+                 shell: bool | list[bool] = True, ready: AgentStatus = "idle", rename_error: str | None = None) -> None:
         self.calls: list[tuple[Any, ...]] = []
         self._rename_error = rename_error
         self._shell = shell
@@ -52,7 +52,7 @@ class FakeHerdr(TermStub):
             return self._shell.pop(0) if len(self._shell) > 1 else self._shell[0]
         return self._shell
 
-    def wait_ready(self, pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[str] = ()) -> str:
+    def wait_ready(self, pane: str, *, pause: Callable[[], object] = lambda: None, until: Iterable[AgentStatus] = ()) -> AgentStatus:
         self.calls.append(("wait_ready", pane) + ((tuple(until),) if until else ()))
         return self._ready
 
@@ -65,7 +65,7 @@ class FakeHerdr(TermStub):
         if self._rename_error:
             raise real_herdr.Error(["herdr", "pane", "rename"], self._rename_error)
 
-    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[str] = ()) -> str:
+    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[AgentStatus] = ()) -> PromptEnd:
         self.calls.append(("prompt", target, text, wait) + ((tuple(until),) if until else ()))
         if self._prompt_error:
             raise real_herdr.Error(["herdr", "agent", "prompt"], self._prompt_error)
@@ -298,7 +298,8 @@ class Turn(unittest.TestCase):
 
     def test_the_second_goes_only_after_a_first_turn_that_ends(self) -> None:
         # 1 ターン目の結末の表。終わった（idle・done）なら 2 ターン目を送り、確かめの画面（blocked）か止まった（stalled）なら送らずに返す
-        for first, want, sends in (("idle", "sent", 2), ("done", "sent", 2), ("blocked", "blocked", 1), ("stalled", "stalled", 1)):
+        ends: tuple[tuple[PromptEnd, str, int], ...] = (("idle", "sent", 2), ("done", "sent", 2), ("blocked", "blocked", 1), ("stalled", "stalled", 1))
+        for first, want, sends in ends:
             with self.subTest(first=first):
                 h = FakeHerdr(prompts=[first, "sent"])
                 self.assertEqual(turn.catchup_then_second(turn.Talk("p", h), 7, SECOND, catchup=CATCHUP), want)
@@ -309,11 +310,12 @@ class Turn(unittest.TestCase):
 
     BOX = "─" * 20 + "\n❯ \n" + "─" * 20
 
-    def boxed(self, screens: list[str], statuses: list[str] | None = None, prompts: list[str] | None = None) -> FakeHerdr:
+    def boxed(self, screens: list[str], statuses: list[AgentStatus] | None = None, prompts: list[PromptEnd] | None = None) -> FakeHerdr:
         """入力フィールドの画面（read）と herdr の見立て（agent）を、呼ばれるたびに頭から 1 つずつ返す偽物（最後の 1 つは返し続ける）。"""
         h = FakeHerdr(prompts=prompts)
         reads = list(screens)
-        agents: list[PaneAgent] = [{"agent": "claude", "agent_status": x} for x in (statuses or ["idle"])]
+        default: list[AgentStatus] = ["idle"]
+        agents: list[PaneAgent] = [{"agent": "claude", "agent_status": x} for x in statuses or default]
 
         def take(kind: str, got: list[T], pane: str) -> T:
             h.calls.append((kind, pane))
@@ -330,7 +332,7 @@ class Turn(unittest.TestCase):
         h = self.boxed([self.BOX], prompts=["working", "sent"])
         seen: list[int] = []
 
-        def state() -> str:
+        def state() -> TalkStatus:
             seen.append(len([c for c in h.calls if c[0] == "prompt"]))
             return "busy" if len(seen) < 3 else "idle"
         self.assertEqual(turn.in_order(turn.Talk("p", h, state=state, pause=lambda: None), ["/a", "/b"]), ("sent", 2))

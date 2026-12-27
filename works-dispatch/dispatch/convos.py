@@ -143,7 +143,7 @@ def live_window(dept: SeenDept, ports: Ports) -> str | None:
     pane = deliver_target.window(dept)
     if pane is None:
         return None
-    if dept.get("state") in roster.FALLEN:
+    if dept.get("state") in chat.FALLEN:
         # 会話の一覧が止まったと言う。裏の処理が止まった後も、窓の attach が「Waking session …」のまま前に残る（Linux で見た。
         # まっさらな環境での 7 回目の試しの 2）ので、窓の前のプロセスだけでは見分けられない
         return None
@@ -224,7 +224,7 @@ def _running_elsewhere(acc: config.Account | None, full: str, ports: Ports) -> s
     裏で続けさせない訳。会話の一覧に出ない会話は見分けられない。"""
     try:
         running = next((x for x in ports.list_sessions(acc.config_dir if acc else None)
-                        if x.get("sessionId") == full and x.get("state") not in ("done", "failed", "stopped")), None)
+                        if x.get("sessionId") == full and not chat.finished(x)), None)
     except chat.Error:
         return None
     if not running:
@@ -384,7 +384,7 @@ def dept_talk(dept: Department, items: Iterable[Session]) -> Session | None:
     mine = next((x for x in items if full and x.get("sessionId") == full), None)
     if mine:
         return mine
-    here = [x for x in items if x.get("kind") == "background" and x.get("state") not in ("done", "failed", "stopped")
+    here = [x for x in items if x.get("kind") == "background" and not chat.finished(x)
             and x.get("cwd") and filex.same(x["cwd"], dept["path"])]
     return here[0] if len(here) == 1 else None
 

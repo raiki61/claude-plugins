@@ -30,7 +30,7 @@ from ports import chat, term  # noqa: E402
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from plantypes import PlanRow
+    from plantypes import OpenWord, PlanRow
     from smalltypes import PlanFile
 
 # Windows の既定の標準出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
@@ -40,10 +40,10 @@ for _s in (sys.stdout, sys.stderr):
 
 NONE = "自分の番の PR は無い"
 SKIPPED = "PR のうち /catchup が届いていない物と訳:"
-DELIVERED = ("sent", "refreshed", "create", "reuse", "refresh", "type_in")   # 届いた（--dry-run の 4 語は届く見込み）
-UNASKED = ("opened",)   # --open-only で開いただけ。/catchup を打たないと頼まれたので、届かなかった物に数えない
+DELIVERED: tuple[OpenWord, ...] = ("sent", "refreshed", "create", "reuse", "refresh", "type_in")   # 届いた（--dry-run の 4 語は届く見込み）
+UNASKED: tuple[OpenWord, ...] = ("opened",)   # --open-only で開いただけ。/catchup を打たないと頼まれたので、届かなかった物に数えない
 AT_TOP = "訳は上の注記"
-WHY = {
+WHY: dict[OpenWord, str] = {
     "already_open": "同じブランチの会話がもう開いている。PR の作業場の外（代表の clone や別の場所）の会話と、--issue で開いた作業場の会話は終えない",
     "no_news": "前に /catchup を送った後に、相手の新しい返事（コメント・レビュー・commit）も head の変化も無い。打ち直すなら --pr <番号> で名指す",
     "busy": "作業場の会話が作業中か、確認の画面で答えを待っている。終えず、--then のコマンドも打たない",
@@ -67,7 +67,7 @@ WHY = {
 }
 
 
-def lines(plan: Sequence[PlanRow], results: Mapping[int, str], notes: list[str]) -> list[str]:
+def lines(plan: Sequence[PlanRow], results: Mapping[int, OpenWord], notes: list[str]) -> list[str]:
     out = list(notes)
     if not plan:
         return out + [NONE]
@@ -79,7 +79,7 @@ def lines(plan: Sequence[PlanRow], results: Mapping[int, str], notes: list[str])
     return out + skipped(plan, results)
 
 
-def skipped(plan: Sequence[PlanRow], results: Mapping[int, str]) -> list[str]:
+def skipped(plan: Sequence[PlanRow], results: Mapping[int, OpenWord]) -> list[str]:
     """/catchup が届かなかった PR の 1 本 1 行（見出しの後に `- #<番号>: <訳>（<結末>）`）。全部届いたなら空。"""
     rows = []
     for r in plan:

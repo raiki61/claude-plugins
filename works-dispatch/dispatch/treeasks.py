@@ -22,6 +22,7 @@ import deliver_legacy
 import wakequeue
 import wakestate
 from nodes import deliver, role, tree
+from ports import chat
 from taskcore import logrow
 
 if typing.TYPE_CHECKING:
@@ -58,7 +59,7 @@ def _talk_names(companies: Sequence[Company], sessions: Sessions) -> set[str]:
     --start は属性の名前で見る（roster.place_name）ので入れない。"""
     seated = {d["attrs"].session for c in companies for d in c["departments"] if d["attrs"].name}
     return {name for items in sessions.values() for s in items
-            if (name := s.get("name")) and s.get("state") not in (*tree.FALLEN, "done") and s.get("sessionId") not in seated}
+            if (name := s.get("name")) and not chat.finished(s) and s.get("sessionId") not in seated}
 
 
 def _written_names(company: Company, talks: Container[str]) -> dict[str, list[str]]:

@@ -13,10 +13,10 @@ from kit.outcome import Refused
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from companytypes import Company, Department, DeptPane, DeptSession, Info, Role, Settings, Shape, Skill, Start, Tool, ToolSchema
+    from companytypes import Company, Department, DeptPane, DeptSession, Info, Lifetime, Role, Settings, Shape, Skill, Start, Tool, ToolSchema
     from renttypes import RentAnswer
     from typing import Unpack
-    from porttypes import BranchPr, Pane, Payload, Place, PrActivity, PrInfo, Workspace
+    from porttypes import AgentStatus, BranchPr, Pane, Payload, Place, PrActivity, PrInfo, PrState, Session, Workspace
     from taskcore.viewtypes import RowParty
     from waketypes import WakePlan
 
@@ -53,13 +53,18 @@ def party(value: RowParty | str | None) -> RowParty:
 
 
 def pane(pane_id: str, *, workspace_id: str | None = None, cwd: str | None = None, label: str | None = None, agent: str | None = None,
-         agent_status: str | None = None, agent_session: str | None = None) -> Pane:
+         agent_status: AgentStatus | None = None, agent_session: str | None = None) -> Pane:
     """端末のペイン 1 つ（herdr.panes の 1 件）。"""
     return {"pane_id": pane_id, "workspace_id": workspace_id, "cwd": cwd, "label": label, "agent": agent, "agent_status": agent_status,
             "agent_session": agent_session}
 
 
-def dept_pane(pane_id: str, *, label: str | None = None, agent: str | None = None, agent_status: str | None = None,
+def odd_talk(row: Mapping[str, object]) -> Session:
+    """会話の一覧の 1 件のうち、読み方を知らない字の state や status を持つ物（外の答えなので、型の外の字も来る。claudex.unknown_values）。"""
+    return typing.cast("Session", row)
+
+
+def dept_pane(pane_id: str, *, label: str | None = None, agent: str | None = None, agent_status: AgentStatus | None = None,
               agent_session: str | None = None) -> DeptPane:
     """部署のペイン 1 つ（会社の木の中の形）。"""
     return {"pane_id": pane_id, "label": label, "agent": agent, "agent_status": agent_status, "agent_session": agent_session}
@@ -97,7 +102,7 @@ def start_of(every: str | None = None, *, report_to: str = "", brief: str | None
 
 def skill(name: str, *, id: str | None = None, description: str | None = None, role: str | None = None, model: str | None = None,
           effort: str | None = None, account: str | None = None, rent_or_buy: bool | None = None, paths: list[str] | None = None,
-          start: Start | None = None, lifetime: str = "until-idle", settings: Settings | None = None) -> Skill:
+          start: Start | None = None, lifetime: Lifetime = "until-idle", settings: Settings | None = None) -> Skill:
     """受け持ち 1 つ（[[skills]] を読んだ形）。"""
     return {"id": id, "name": name, "description": description, "role": role, "model": model, "effort": effort, "settings": settings,
             "account": account, "rent_or_buy": rent_or_buy, "paths": paths, "start": start, "lifetime": lifetime}
@@ -105,7 +110,7 @@ def skill(name: str, *, id: str | None = None, description: str | None = None, r
 
 def role(name: str, *, instructions: str | None = None, model: str | None = None, effort: str | None = None, account: str | None = None,
          settings: Settings | None = None, deliver: list[str] | None = None, deliver_check: str | None = None, ask_check: str | None = None,
-         lifetime: str | None = None, context: str | None = None, rent_or_buy: bool | None = None, machine: bool = False,
+         lifetime: Lifetime | None = None, context: str | None = None, rent_or_buy: bool | None = None, machine: bool = False,
          tools: Iterable[Tool] = (), holders: list[str] | None = None, ask_holders: list[str] | None = None, odd: Iterable[str] = ()) -> Role:
     """役 1 つ（[[roles]] を読んだ形）。"""
     return {"name": name, "instructions": instructions, "model": model, "effort": effort, "account": account, "settings": settings,
@@ -150,12 +155,12 @@ def without(payload: Payload, *keys: str) -> Payload:
     return typing.cast("Payload", {k: v for k, v in payload.items() if k not in keys})
 
 
-def pr_info(number: int, *, title: str = "t", head: str = "b", url: str | None = None, state: str | None = "OPEN", fork: bool = False) -> PrInfo:
+def pr_info(number: int, *, title: str = "t", head: str = "b", url: str | None = None, state: PrState | None = "OPEN", fork: bool = False) -> PrInfo:
     """PR 1 件（ghx.pr_info の答え）。"""
     return {"number": number, "title": title, "head": head, "url": url, "state": state, "fork": fork}
 
 
-def branch_pr(number: int, state: str, head_sha: str | None = None, base: str | None = None, url: str | None = None) -> BranchPr:
+def branch_pr(number: int, state: PrState, head_sha: str | None = None, base: str | None = None, url: str | None = None) -> BranchPr:
     """ブランチの PR（ghx.pr_for_branch の答え）。"""
     return {"number": number, "state": state, "head_sha": head_sha, "base": base, "url": url}
 

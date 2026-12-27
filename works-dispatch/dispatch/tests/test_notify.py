@@ -15,6 +15,7 @@ from taskcore import ledger
 from .typed import given, refusal, taken
 
 if typing.TYPE_CHECKING:
+    from taskcore.wordtypes import Severity
     from collections.abc import Sequence
     from typing import Any, Unpack
     from notifytypes import NoticeEvent, NotifyConfig
@@ -38,7 +39,7 @@ def deliver_row(i: str, task: str, at: float) -> LogRow:
     return {"id": i, "kind": "deliver", "ask": task, "at": at, "from": {"name": "担当"}, "to": {"name": "窓口"}, "file": "x.md"}
 
 
-def question(qid: str, task: str, severity: str = "P2", settled: float | None = None) -> Question:
+def question(qid: str, task: str, severity: Severity = "P2", settled: float | None = None) -> Question:
     return {"id": qid, "kind": "choose", "severity": severity, "ask": task, "title": TITLE, "text": TEXT, "settled": settled, "deliver": "", "n": 1,
             "company": None, "who": None, "since": None, "at": None, "file": None, "reply": {"wake": None, "name": None}, "members": []}
 

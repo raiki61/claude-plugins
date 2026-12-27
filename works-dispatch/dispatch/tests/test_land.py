@@ -37,12 +37,12 @@ from .typed import info as info_of, noted, place
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from cleantypes import DeptRow
+    from cleantypes import DeptRow, KeepReason
     from companytypes import AfterCall
     from porttypes import BranchPr, RemovedPlace
 
 
-def dept_row(path: str, branch: str, removable: bool, reason: str | None = None, *, name: str | None = None, pr_head: str | None = None) -> DeptRow:
+def dept_row(path: str, branch: str, removable: bool, reason: KeepReason | None = None, *, name: str | None = None, pr_head: str | None = None) -> DeptRow:
     """部署の行 1 つ（clean.departments の 1 件）。"""
     return {"path": path, "branch": branch, "name": name, "account": None, "session": None, "config_dir": None, "state": "none", "pid": None,
             "pr_head": pr_head, "removable": removable, "reason": reason, "waiting": [], "former": []}
@@ -57,11 +57,11 @@ class Decide(unittest.TestCase):
         return landing.decide(rules, landing.Tips("h", "b", **tips))
 
     def test_the_step_follows_from_where_the_two_tips_stand(self) -> None:
-        self.assertEqual(self.plan().step, landing.GATE)
-        self.assertEqual(self.plan(behind=True).step, landing.REBASE)
-        self.assertEqual(self.plan(landed=True).step, landing.LANDED)
+        self.assertEqual(self.plan().step, "gate")
+        self.assertEqual(self.plan(behind=True).step, "rebase")
+        self.assertEqual(self.plan(landed=True).step, "landed")
         pr = land.read_rules("/c.toml", None, '[land]\nmode = "pr"\n')
-        self.assertEqual(landing.decide(pr, landing.Tips("h")).step, landing.OFFER_PR)
+        self.assertEqual(landing.decide(pr, landing.Tips("h")).step, "offer-pr")
 
     def test_the_plan_carries_the_queue_the_batch_limit_and_the_signals(self) -> None:
         plain = self.plan()
@@ -596,7 +596,7 @@ class Leftover(LandCase):
             if os.path.realpath(path) == os.path.realpath(self.w.dept) else
             {"name": "b", "session": "s2", "role": "worker"} if os.path.realpath(path) == os.path.realpath(self.b) else {})
 
-    def row(self, path: str, branch: str, removable: bool, reason: str | None = None) -> DeptRow:
+    def row(self, path: str, branch: str, removable: bool, reason: KeepReason | None = None) -> DeptRow:
         return dept_row(path, branch, removable, reason, name=os.path.basename(path), pr_head=git("-C", path, "rev-parse", "HEAD"))
 
     def test_left_department_is_marked_and_the_next_land_retires_it(self) -> None:

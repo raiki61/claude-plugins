@@ -23,21 +23,22 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Goal, LogRow
+    from taskcore.wordtypes import Momentum
 
-GOAL = "goal"
-UPDATE = "goal_update"
-LINK = "goal_link"
-ACTIVE = "active"
-PAUSED = "paused"
-RETIRED = "retired"
-COMPLETED = "completed"
+GOAL: typing.Final = "goal"
+UPDATE: typing.Final = "goal_update"
+LINK: typing.Final = "goal_link"
+ACTIVE: typing.Final = "active"
+PAUSED: typing.Final = "paused"
+RETIRED: typing.Final = "retired"
+COMPLETED: typing.Final = "completed"
 STATUSES = (ACTIVE, PAUSED, RETIRED, COMPLETED)   # Muse の GoalStatus の 4 値
 OPEN = (ACTIVE, PAUSED)
 CLOSED = (RETIRED, COMPLETED)
-OWNER = "owner"   # 持ち主の目標（source）・持ち主の言葉で書いた行（by）
-AI = "ai"         # AI が追っている物（source）
+OWNER: typing.Final = "owner"   # 持ち主の目標（source）・持ち主の言葉で書いた行（by）
+AI: typing.Final = "ai"         # AI が追っている物（source）
 SOURCES = (OWNER, AI)
-MOMENTUM = ("on_track", "at_risk", "behind")
+MOMENTUM: typing.Final[tuple[Momentum, ...]] = ("on_track", "at_risk", "behind")
 TEXTS = ("title", "summary", "parent", "due", "momentum_note", "by", "done_when", "moved_to")   # 文字か null のフィールド
 FIELDS = TEXTS + ("source", "status", "order", "momentum")   # 行に在れば上書きするフィールド
 ID = re.compile(r"^g-[0-9a-f]{6}$")

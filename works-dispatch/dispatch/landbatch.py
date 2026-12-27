@@ -21,7 +21,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Sequence
     import landing
     from batchtypes import BatchRow, TicketFacts
-    from landtypes import BatchEnd
+    from landtypes import AdoptStep, BatchEnd
 
 
 def _look(run: landing.Run, base: str, only: Collection[str] | None = None) -> list[TicketFacts]:
@@ -225,7 +225,7 @@ def _batch_moved(run: landing.Run, head: str, base: str, riders: list[TicketFact
     return base, head, riders
 
 
-def _move_onto(run: landing.Run, step: str, row: BatchRow, leader: str) -> str | None:
+def _move_onto(run: landing.Run, step: AdoptStep, row: BatchRow, leader: str) -> str | None:
     """束で入った写しを部署の場所で受け取った後の先頭。受け取れなければ、部署に頼む文を出して None。"""
     g, ports = run.outer.ports.git, run.outer.ports
     again = f"中身はメインブランチに入った（束ね役 {leader}）。ローカルの変更を commit してから --land を打ち直す"

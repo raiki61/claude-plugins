@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 def busy(ports: Ports, path: str, mine: Iterable[Session], landed: Callable[[], object] | None = None) -> str | None:
     """部署の窓を閉じない訳（無ければ None）。mine はその場所の会話の一覧の行。landed（引数なしで呼ぶ関数）が真を返せば、remote の
     どのブランチにも無い commit をローカルの作業と数えない（gitx.unpushed。マージの後に head のブランチが消えた PR の部署。--done と同じ）。"""
-    if any(s.get("state") == "blocked" or (s.get("status") or s.get("state")) not in ("idle",) + clean.DONE for s in mine):
+    if any(s.get("state") == "blocked" or (s.get("status") or s.get("state")) not in ("idle", *chat.FINISHED) for s in mine):
         return "会話が作業中か回答待ち"
     attrs = ports.attrs(path)
     if attrs.ask and attrs.delivered != attrs.ask:

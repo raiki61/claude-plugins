@@ -38,11 +38,12 @@ from taskcore.logs import (  # noqa: F401  ログの置き場から分けた名�
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import ForwardedMark, Lease, LedgerView, LogRow, Reminder, TaskView
+    from taskcore.wordtypes import AskStatus, ParentBy, TaskState
 
 SCHEMA = 1
 
 # タスクの状態。値は (画面の字, JSCalendar〔RFC 8984〕の Task の progress)
-STATES = {
+STATES: dict[TaskState, tuple[str, str]] = {
     "queued": ("順番待ち", "needs-action"),
     "working": ("進行中", "in-process"),
     "waiting": ("回答待ち", "in-process"),
@@ -52,7 +53,7 @@ STATES = {
 }
 FINAL = states.FINAL   # 閉じた自分の状態（taskcore/states）
 # 前の画面の字（2026-12-06 に用語集 docs/glossary.md の語へ替えた。前の字で打った --state も通す）
-OLD_STATE_WORDS = {"動いている": "working", "答え待ち": "waiting", "済": "done", "取り下げ": "dropped", "届かず": "failed"}
+OLD_STATE_WORDS: dict[str, TaskState] = {"動いている": "working", "答え待ち": "waiting", "済": "done", "取り下げ": "dropped", "届かず": "failed"}
 
 SHORT_ID = re.compile(r"(?<![0-9a-f-])[0-9a-f]{6}(?![0-9a-f])")
 
@@ -102,13 +103,13 @@ class Task:
     to: logrow.Party
     title: str | None
     file: str | None
-    state: str | None = None
+    state: TaskState | None = None
     forwarded: bool = False
     closed: float | None = None
     why: str | None = None
     notes: int = 0
     parent: str | None = None
-    parent_by: str | None = None
+    parent_by: ParentBy | None = None
     children: list[str] = dataclasses.field(default_factory=list)
     follows: list[str] = dataclasses.field(default_factory=list)
     reminders: list[str] = dataclasses.field(default_factory=list)
@@ -219,7 +220,10 @@ def _step(t: Task, r: logrow.Row, asked: set[str], received: list[Receipt]) -> N
         t.state = "working"
     elif r.end is not None:   # 結果報告・その知らせ・回した・中止した（taskcore/states）
         t.forwarded = r.end == "forwarded"
-        t.state = "done" if t.forwarded else r.end   # 回して閉じた物は完了で、回した印を付ける
+        t.state = "done" if r.end == "forwarded" else r.end   # 回して閉じた物は完了で、回した印を付ける
+
+
+_ASKED_STATE: dict[AskStatus, TaskState] = {"sent": "working", "queued": "queued", "failed": "failed"}   # 頼みが届いたか → タスクの状態
 
 
 def _step_ask(t: Task, r: logrow.Row, ask: logrow.Ask, asked: set[str], received: list[Receipt]) -> None:
@@ -231,7 +235,7 @@ def _step_ask(t: Task, r: logrow.Row, ask: logrow.Ask, asked: set[str], received
     asked.add(r.task)
     if ask.status == "failed" and not first:
         return
-    t.state = {"sent": "working", "queued": "queued", "failed": "failed"}.get(ask.status or "", t.state)
+    t.state = _ASKED_STATE.get(ask.status, t.state) if ask.status else t.state
     if ask.to.name:
         t.to = ask.to
     if ask.status == "sent" and ask.to.place:
@@ -327,7 +331,7 @@ def _read_titles(tasks: dict[str, Task], title_of: Callable[[str], str | None]) 
 def _view(t: Task, lease: Lease | None, live: bool) -> TaskView:
     """読む側に渡す辞書の形（docs/ledger.md の「--todo --json」。フィールドの順も出力の形のうち）。状態の付かなかったタスクは動いていると見る。
     閉じたタスクは lease を持たない。"""
-    state = t.state or "working"
+    state: TaskState = t.state or "working"
     label, progress = STATES[state]
     mark: ForwardedMark = {"forwarded": True} if t.forwarded else {}
     return {
@@ -338,7 +342,7 @@ def _view(t: Task, lease: Lease | None, live: bool) -> TaskView:
         **mark, "open": live, "label": label, "progress": progress}
 
 
-def _link(tasks: dict[str, Task], parent: str, child: str, by: str) -> None:
+def _link(tasks: dict[str, Task], parent: str, child: str, by: ParentBy) -> None:
     if parent == child or tasks[child].parent or _below(tasks, child, parent):
         return
     tasks[child].parent, tasks[child].parent_by = parent, by

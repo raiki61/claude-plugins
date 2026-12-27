@@ -30,12 +30,12 @@ import known_keys
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
-    from companytypes import AfterCall, LandField, LandRules
+    from companytypes import AfterCall, LandField, LandMode, LandRules
     from gittypes import Git
-    from landtypes import GateVerdict
+    from landtypes import GateVerdict, OfferEnd
     from porttypes import Gh, Run
 
-MODES = ("ff-after-ci", "pr", "none")
+MODES: tuple[LandMode, ...] = ("ff-after-ci", "pr", "none")
 GATE_CHECK = "check"   # ゲートを CI でなくローカルの検証にする印
 FIELDS: tuple[LandField, ...] = ("mode", "gate", "check", "main", "pr_check")
 
@@ -121,8 +121,9 @@ def read_rules(path: str | None, role: str | None = None, text: str | None = Non
     roles = raw.get("roles", {})
     if role and isinstance(roles, dict) and isinstance(layer := roles.get(role), dict):
         layers.append(layer)
-    _layer_fields(layers, path, out)
-    _check_mode(path, out)
+    words = _layer_fields(layers, path, out["problems"])
+    out["gate"], out["check"], out["main"], out["pr_check"] = words.get("gate"), words.get("check"), words.get("main"), words.get("pr_check")
+    _check_mode(path, out, words.get("mode", "none"))
     return out
 
 
@@ -148,23 +149,28 @@ def _land_table(path: str | None, text: str | None, out: LandRules) -> dict[str,
     return raw
 
 
-def _layer_fields(layers: Iterable[Mapping[str, object]], path: str, out: LandRules) -> None:
-    """頂きの [land]、続けて役の [land.roles.<役>] の順に、文字列の項目（FIELDS）を out に重ねる。空・文字列でなければ problems に書く。"""
+def _layer_fields(layers: Iterable[Mapping[str, object]], path: str, problems: list[str]) -> dict[LandField, str]:
+    """頂きの [land]、続けて役の [land.roles.<役>] の順に、文字列の項目（FIELDS）を重ねた表。空・文字列でない値は problems に書いて外す。"""
+    words: dict[LandField, str] = {}
     for layer in layers:
         for k in FIELDS:
             if k in layer:
                 value = layer[k]
                 if isinstance(value, str) and value.strip():
-                    out[k] = value.strip()
+                    words[k] = value.strip()
                 else:
-                    out["problems"].append(f"{path}: land の {k} が空でない文字列で無い")
+                    problems.append(f"{path}: land の {k} が空でない文字列で無い")
+    return words
 
 
-def _check_mode(path: str, out: LandRules) -> None:
-    """land.mode と、ff-after-ci のときの land.gate・land.check の整合を確かめ、違えば out の problems に書く。"""
-    if out["mode"] not in MODES:
-        out["problems"].append(f"{path}: land.mode は {'・'.join(MODES)} のどれか（{out['mode']} は知らない）")
-    if out["mode"] == "ff-after-ci":
+def _check_mode(path: str, out: LandRules, mode: str) -> None:
+    """重ねた land.mode の字 mode を out に入れ、知らない字と、ff-after-ci のときの land.gate・land.check の整合を確かめ、違えば out の problems に書く。"""
+    known = next((m for m in MODES if m == mode), None)
+    if known is None:
+        out["problems"].append(f"{path}: land.mode は {'・'.join(MODES)} のどれか（{mode} は知らない）")
+        return
+    out["mode"] = known
+    if known == "ff-after-ci":
         if not out["gate"]:
             out["problems"].append(f"{path}: land.mode が ff-after-ci なのに land.gate（CI のブランチの形か check）が無い")
         elif out["gate"] == GATE_CHECK and not out["check"]:
@@ -268,7 +274,7 @@ def drop_landed(source: str, branches: Iterable[str | None], landed: str, g: Git
     return [line for line in lines if line is not None]
 
 
-def offer_pr(source: str, branch: str, main: str, g: Git, hub: Hub) -> tuple[str, str, str | None]:
+def offer_pr(source: str, branch: str, main: str, g: Git, hub: Hub) -> tuple[str, OfferEnd, str | None]:
     """部署のブランチを origin に出し、メインブランチへの PR を出す。(PR の URL, どうしたか, その PR のマージ先) を返す。
     どうしたかは made（新しく出した）・reused（そのブランチからメインブランチへの開いた PR が既に在り、push だけした。2 回目の --land。
     GitHub は同じ head と base の開いた PR を 2 つ作らせず、gh pr create が already exists で断るため）・stacked（メインブランチへの開いた PR は

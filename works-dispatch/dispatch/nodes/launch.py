@@ -27,7 +27,7 @@ from ports import chat, term  # noqa: E402
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
-    from depttypes import LaunchRow, PaneResult
+    from depttypes import LaunchRow, LaunchStatus, PaneResult
     from porttypes import Term
 
     Pause = Callable[[], object]   # 見直す前に間を置く口
@@ -65,7 +65,7 @@ class Talk:
 BUSY = "作業場のペインの前で、シェルではない物が動いている（打ち込まない。そのペインを空けてから打ち直す）"
 
 
-def _run_ready(h: Term, pane: str, command: str, result: PaneResult, blocked_tail: str = "") -> PaneResult:
+def _run_ready(h: Term, pane: str, command: str, result: PaneResult[LaunchStatus], blocked_tail: str = "") -> PaneResult[LaunchStatus]:
     """ペインの前がシェルなら command（最初の文を付けた起動）を打ち、会話が始まるまで待って、result の status と detail を書いて返す。
     status は ready・pane_busy・blocked・launch_failed（result の始めの値）。blocked_tail は確認の画面で止まったときの訳に足す字。"""
     try:
@@ -119,7 +119,7 @@ def _stops_at_prompt(h: Term, pane: str, pause: Pause) -> bool:
     return False
 
 
-def start_background(row: LaunchRow, pane: str, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult:
+def start_background(row: LaunchRow, pane: str, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult[LaunchStatus]:
     """部署の会話 talk（Talk）を裏で起動する: ペインに名前（row の label）を付け、
     `<アカウントのコマンド> --bg [--resume <会話の id>] --name <名前> --settings <ファイル> [--model <モデル>] [--effort <段>] [<最初の文>]` を打ち込み、シェルが前に戻る（--bg は起動してすぐ戻る）のを待つ。{pane, status, detail}。
     talk.resume が在れば、その会話を同じ id のまま裏で続ける（`claude --help` の --bg の「With --resume <session-id>, continues
@@ -132,7 +132,7 @@ def start_background(row: LaunchRow, pane: str, talk: Talk, h: Term = term, shel
     command = (f"{row['account']['command']} --bg " + (f"--resume {quote(talk.resume)} " if talk.resume else "")
                + f"--name {quote(talk.name)} --settings {quote(talk.settings)} " + _own_flags(talk, quote)
                + ("" if talk.text is None else quote(talk.text))).rstrip()
-    result: PaneResult = {"pane": pane, "status": "launch_failed", "detail": None}
+    result: PaneResult[LaunchStatus] = {"pane": pane, "status": "launch_failed", "detail": None}
     try:
         if not h.shell_in_front(pane):
             result.update({"status": "pane_busy", "detail": BUSY})
@@ -170,7 +170,7 @@ def run_when_shell(pane: str, command: str, h: Term = term, pause: Pause | None 
     return False
 
 
-def attach(row: LaunchRow, pane: str, session_id: str, h: Term = term) -> PaneResult:
+def attach(row: LaunchRow, pane: str, session_id: str, h: Term = term) -> PaneResult[LaunchStatus]:
     """同じペインで `<アカウントのコマンド> attach <id>` を打ち込み、裏の会話の画面をペインに出す。ペインを閉じても会話は続く
     （2026-10-16 に試した）。{pane, status: attached|launch_failed, detail}。"""
     try:
@@ -261,7 +261,7 @@ def _shell_after_escape(pane: str, h: Term, pause: Pause, looks: int) -> bool:
     return False
 
 
-def start_named(command: str, pane: str, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult:
+def start_named(command: str, pane: str, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult[LaunchStatus]:
     """前の会話（持ち主の前で動く会話。窓口など）talk（Talk）を、そのペインのシェルで `<アカウントのコマンド> --name <名前> [--model <値>]
     [--effort <値>] [--settings <ファイル>] <最初の文>` で起動する。{pane, status: ready|pane_busy|blocked|launch_failed, detail}。"""
     quote = shell.quote

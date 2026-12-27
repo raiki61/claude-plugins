@@ -73,7 +73,7 @@ import sys
 import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from ports import term  # noqa: E402
+from ports import chat, term  # noqa: E402
 import gitx  # noqa: E402
 import rolelaunch  # noqa: E402
 import roster  # noqa: E402
@@ -136,7 +136,7 @@ GONE = "gone"   # --move --from の 1 件の結末: 順番が来た時に、も�
 
 def _living_at(account: str, sessions_: Sessions, companies: Iterable[Company]) -> list[str]:
     """アカウント account で動いている会話を持つ部署と窓口の宛先（会社/名前）の並び。"""
-    alive = {s.get("name") for s in sessions_.get(account, []) if s.get("state") not in ("done", "failed", "stopped")}
+    alive = {s.get("name") for s in sessions_.get(account, []) if not chat.finished(s)}
     return [f"{c['name']}/{d['attrs'].name}" for c in companies for d in c["departments"]
             if d["attrs"].account == account and d["attrs"].role and d["attrs"].name in alive]
 

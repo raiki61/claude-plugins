@@ -19,6 +19,7 @@ from taskcore import views as V
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from taskcore.viewtypes import HolderRow, LedgerView, LogRow, TaskView
+    from taskcore.wordtypes import AskStatus
 
 SEEDS = range(300)
 OWNER = sorted(questions.OWNER_KEYS.values())   # ログの holders に書く持ち主の担当者の字
@@ -39,7 +40,7 @@ class World:
         self.rows: list[LogRow] = []
         self.at, self.n = 0, 0
         self.tasks: list[str] = []
-        self.status: dict[str, str] = {}
+        self.status: dict[str, AskStatus] = {}
         self.reports: list[tuple[str, str, int]] = []   # タスク番号の並び・最初の ask の status・持ち主の問いを持つ結果報告 (番号, タスク, 問いの数)
         for _ in range(self.rnd.randint(3, 40)):
             self.step()
@@ -65,13 +66,14 @@ class World:
             return self.act_ask()
         getattr(self, f"act_{act}")(rnd.choice(live))
 
-    def ask_row(self, i: str, status: str) -> LogRow:
+    def ask_row(self, i: str, status: AskStatus) -> LogRow:
         return {"id": i, "kind": "ask", "status": status, "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
                 "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None}
 
     def act_ask(self) -> None:
         i = tid(len(self.tasks) + 1)
-        status = self.rnd.choice(["sent"] * 3 + ["queued", "failed"])
+        choices: tuple[AskStatus, ...] = ("sent", "sent", "sent", "queued", "failed")
+        status = self.rnd.choice(choices)
         row = self.ask_row(i, status)
         if self.tasks and self.rnd.random() < 0.4:
             row["cause"] = self.rnd.choice(self.tasks)

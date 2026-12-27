@@ -36,6 +36,7 @@ if typing.TYPE_CHECKING:
     from gittypes import Git
     from taskcore.viewtypes import LogRow, RowParty
     from delivertypes import Heir
+    from taskcore.wordtypes import AskStatus, RowKind
 
 SHAPE = """desk_role = "段取り"
 [[roles]]
@@ -97,7 +98,7 @@ class Handover(unittest.TestCase):
     def main(self, *argv: str) -> tuple[int | None, str]:
         return run_main(["--config", self.cfg, *argv], self.ports)
 
-    def say(self, to: str, ask_id: str, kind: str = "ask") -> None:
+    def say(self, to: str, ask_id: str, kind: RowKind = "ask") -> None:
         deliver.log(self.inbox, wake.notice(f"{self.company}/{to}", kind, wake.Letter(ask_id, f"/f/{ask_id}", None), 1.0))
 
     def read_to_end(self, place: str) -> None:
@@ -166,7 +167,8 @@ class Handover(unittest.TestCase):
         theirs = os.path.join(self.root, "ほかの会社", ".git", "company", "inbox")
         os.makedirs(theirs)
         at_desk: RowParty = {"company": self.company, "name": "段取り", "path": self.src}
-        for ask_id, status, inboxes in (("q1", "queued", (self.inbox, theirs)), ("p1", "sent", (self.inbox,))):
+        asks: tuple[tuple[str, AskStatus, tuple[str, ...]], ...] = (("q1", "queued", (self.inbox, theirs)), ("p1", "sent", (self.inbox,)))
+        for ask_id, status, inboxes in asks:
             for inbox in inboxes:
                 deliver.log(inbox, {"id": ask_id, "kind": "ask", "at": 1.0, "status": status, "from": {"name": "窓口をたたむ"}, "to": at_desk})
         deliver.log(self.inbox, {"id": "p1", "kind": "waiting", "at": 2.0, "why": "答え", "parked": True})

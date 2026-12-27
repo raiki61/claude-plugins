@@ -61,10 +61,16 @@ class Stopped:
 BatchEnd = Pushed | Untied | Shrunk | Moved | Stopped
 
 
+LandStep = typing.Literal["offer-pr", "landed", "rebase", "gate"]   # --land がすること（landing.decide）
+OfferEnd = typing.Literal["made", "reused", "stacked"]              # PR を出した結末（nodes/land.py の offer_pr）
+MoveStep = typing.Literal["reset", "onto"]                          # 束の写しを部署の場所で受け取る git の手（nodes/landrebase.py の adopt）
+AdoptStep = MoveStep | typing.Literal["dirty"]                      # 受け取る物が在るときの手（nodes/batch.py の adopt_step）
+
+
 class GateVerdict(typing.TypedDict):
     """ゲートの結末。result は green か red。run は CI のゲートだけが持つ。"""
 
-    result: str
+    result: typing.Literal["green", "red"]
     run: typing.NotRequired[Run]
 
 

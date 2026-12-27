@@ -29,6 +29,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from typing import Unpack
     from taskcore.viewtypes import HolderRow, LogRow, RowParty, TaskView
+    from taskcore.wordtypes import AskStatus, RowKind
 
 A, B, C, D = (f"20261018-0000{n:02d}-{h}" for n, h in ((1, "aaaaaa"), (2, "bbbbbb"), (3, "cccccc"), (4, "dddddd")))
 
@@ -40,7 +41,7 @@ class Extra(typing.TypedDict, total=False):
     causes: list[str]
 
 
-def ask(i: str, at: float, status: str = "sent", frm: RowParty | None = None, to: RowParty | None = None, **extra: Unpack[Extra]) -> LogRow:
+def ask(i: str, at: float, status: AskStatus = "sent", frm: RowParty | None = None, to: RowParty | None = None, **extra: Unpack[Extra]) -> LogRow:
     row: LogRow = {"id": i, "kind": "ask", "at": at, "status": status, "from": frm or {"name": "desk", "place": "/desk"},
                    "to": to or {"company": "co", "name": "調べ", "path": "/co/dept"}, "file": None}
     if "cause" in extra:
@@ -572,7 +573,8 @@ class Todo(unittest.TestCase):
     def test_the_rows_of_this_setup_and_the_notices_the_code_builds_fit_the_row_schema(self) -> None:
         # setUp の行は試験が組んだ物で、ほかの試験の入力が本物のログと同じ形であることを守る。知らせの行（順番待ち・足し・知らせ）は
         # コードの wake.notice が組み、deliver.log が書いた物を読み戻して照合する（--ask・--deliver が書く行は test_deliver の流れが見る）
-        for kind, text in ((wake.QUEUED, None), (wake.NOTE, "足し"), (wake.SAY, "知らせ")):
+        notices: tuple[tuple[RowKind, str | None], ...] = ((wake.QUEUED, None), (wake.NOTE, "足し"), (wake.SAY, "知らせ"))
+        for kind, text in notices:
             deliver.log(str(self.theirs), wake.notice("theirs/調べ", kind, wake.Letter(C, str(self.queued_c), text), 7))
         for inbox in (self.mine, self.theirs):
             rows = deliver.records(str(inbox))

@@ -177,7 +177,7 @@ class Move(MoveWorld):
         # アカウントを空ける 1 つの口（タスク 1abaa4）。手の空いた会話は今移し、ターンの途中の会話は断らずに予約する（そのターンの終わりに
         # 待ち受けが移す）。2026-12-08 に窓口が会社ごと・会話ごとに --move を打ち、ターンの途中で断られては打ち直した
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "ask": "q1", "boss-inbox": self.inbox, "job": "d", "account": "a1"}, self.g)
-        self.ports.agents = [{"name": "調べ", "state": "idle"}]
+        self.ports.agents = [{"name": "調べ", "status": "idle"}]
         seen, task = self.fake_task()
         with swap_start(task):
             self.ports.term.agent = lambda target: {"agent": "claude", "agent_status": "working"}

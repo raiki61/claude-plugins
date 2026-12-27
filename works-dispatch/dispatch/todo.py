@@ -39,6 +39,7 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import DueReminder, HolderRow, LedgerView, LogRow, Node, Reminder, Tally
     from todotypes import OpenLine, ReportRef
     from wiring import Ports
+    from taskcore.wordtypes import TaskState
 
 
 class Logs(typing.NamedTuple):
@@ -121,7 +122,7 @@ def _target(a: argparse.Namespace, view: LedgerView, inboxes: list[str], ports: 
     return hits[0], None
 
 
-def _states_of(a: argparse.Namespace) -> tuple[list[str] | None, bool]:
+def _states_of(a: argparse.Namespace) -> tuple[list[TaskState] | None, bool]:
     """--state の状態の並び。(並びか None, 知らない状態が在るか)。在れば止めた行を出す。"""
     if not getattr(a, "state", None):
         return None, False
@@ -147,7 +148,7 @@ class _Seen:
 class _Narrow:
     """出すタスクの絞り方。top は木のルートにするタスク番号、states は出す状態の並び（None なら平らに並べず木で出す）、to は宛先。"""
     top: str | None
-    states: list[str] | None
+    states: list[TaskState] | None
     to: str | None
 
     @property

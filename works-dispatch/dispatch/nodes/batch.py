@@ -14,6 +14,7 @@ import dataclasses
 import typing
 
 if typing.TYPE_CHECKING:
+    from landtypes import AdoptStep
     from batchtypes import BatchRecord, BatchRow, TicketFacts
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from gittypes import Git
@@ -68,7 +69,7 @@ def upcoming(waiting: Sequence[tuple[str, tuple[str, str] | None]], limit: int, 
     return [lead[0]] + [f["ticket"] for f in riders]
 
 
-def adopt_step(clean: bool, head: str, original: str, ahead: bool) -> str:
+def adopt_step(clean: bool, head: str, original: str, ahead: bool) -> AdoptStep | typing.Literal["none"]:
     """受け取りの手（束の設計 8.2・12.3）。clean は部署の場所が汚れていないか、head は部署の場所の HEAD、original は束に重ねる前の先頭（元）、
     ahead は元が HEAD の祖先か。reset（HEAD が元のまま。写しへ替える）・onto（束の後に commit を足した。足した物を写しの上へ移す）・
     dirty（受け取るはずだが、部署の場所が汚れている）・none（元を含まない。受け取らずに今の道を通る）のどれか。"""
@@ -79,7 +80,7 @@ def adopt_step(clean: bool, head: str, original: str, ahead: bool) -> str:
     return "reset" if head == original else "onto"
 
 
-def adoptable(records: Iterable[tuple[str, BatchRecord]], tip: Tip, base: str, g: Git) -> tuple[str, BatchRecord, BatchRow] | None:
+def adoptable(records: Iterable[tuple[str, BatchRecord]], tip: Tip, base: str, g: Git) -> tuple[AdoptStep, BatchRecord, BatchRow] | None:
     """束の控えの並び（landqueue.batches）から、ブランチ tip（Tip）の写しがメインブランチ base に入っている行を探し、受け取りの手を決める。
     (手, 控え, 行) か None。手は adopt_step の値（none の行と、写しが元と同じ束ね役の行は飛ばす）。入ったかの正は、控えでなく写しがメインブランチの祖先か（8.1）。"""
     for _, record in records:

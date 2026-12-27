@@ -16,7 +16,7 @@ import deptstart
 from nodes import role
 
 if typing.TYPE_CHECKING:
-    from depttypes import Prepared
+    from depttypes import PlaceStatus, Prepared, StartWord
     from plantypes import PlanRow
     from porttypes import Term
     from rounds import Round
@@ -27,7 +27,7 @@ def pr_name(number: int) -> str:
     return f"#{number}"
 
 
-def open_pr(rnd: Round, row: PlanRow, prov: Prepared, gh_user: str | None) -> tuple[str, list[str]]:
+def open_pr(rnd: Round, row: PlanRow, prov: Prepared, gh_user: str | None) -> tuple[StartWord | PlaceStatus, list[str]]:
     """PR・issue の部署を立てる。rnd は入口の 1 回（rounds.Round）。
     作業場は呼んだ側が provision.prepare で開いた物（prov）、アカウントは呼んだ側の割り振り（row の
     account）、gh のアカウントは呼んだ側が会社の形と設定から決めた物（gh_user）。役は組み込みの「PR」（roleload.builtin_roles。会社の形が
@@ -62,7 +62,7 @@ def open_pr(rnd: Round, row: PlanRow, prov: Prepared, gh_user: str | None) -> tu
     return run.result, run.notes + told
 
 
-def _window_ready(term: Term, pane: str, notes: list[str]) -> str:
+def _window_ready(term: Term, pane: str, notes: list[str]) -> StartWord:
     """attach を打った窓に会話が出て、入力を待つまで待つ（herdr.wait_ready。期限は足さない）。結末の語（started・blocked・launch_failed）。
     呼んだ側はこの窓に /catchup と --then のコマンドを herdr の agent prompt で打つ。attach を打った直後は herdr がまだ窓の会話を
     見つけておらず、打つと agent_not_found で断られる（2026-12-16 に example-app の #3033 で、--pr を 3 回打って 3 回とも send_failed

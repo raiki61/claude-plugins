@@ -42,6 +42,8 @@ from gitland import (
 )
 
 if typing.TYPE_CHECKING:
+    from gittypes import DeleteEnd
+    from depttypes import FollowStatus
     from collections.abc import Callable, Collection, Container, Iterable, Sequence
     from kit.cmdrun import Runner
     from porttypes import Worktree
@@ -83,7 +85,7 @@ def fetch(cwd: str, branch: str, runner: Runner = gitcore.default_runner) -> Non
     gitcore.must(["git", "-C", cwd, "fetch", "--quiet", "origin", branch], runner)
 
 
-def fast_forward(cwd: str, branch: str, runner: Runner = gitcore.default_runner) -> str:
+def fast_forward(cwd: str, branch: str, runner: Runner = gitcore.default_runner) -> FollowStatus:
     """そのブランチを開いている worktree（cwd）で、ローカルのブランチが origin/<ブランチ> の祖先なら fast-forward だけする。書く口。
     current（もう同じ）・updated（fast-forward した）・local_only（ローカルにしか無い commit が有るので動かさない）のどれか。
     未コミットの変更と重なって git が断れば GitError（変更は消さない）。"""
@@ -95,7 +97,7 @@ def fast_forward(cwd: str, branch: str, runner: Runner = gitcore.default_runner)
     return "updated"
 
 
-def fast_forward_to(cwd: str, ref: str, runner: Runner = gitcore.default_runner) -> str:
+def fast_forward_to(cwd: str, ref: str, runner: Runner = gitcore.default_runner) -> FollowStatus:
     """worktree（cwd）の今のブランチを、ref（例 refs/remotes/origin/main）の先頭を含むところまで fast-forward だけする。書く口。
     current（もう ref の先頭を含む）・updated（fast-forward した）・local_only（ref に無い commit が有るので動かさない）のどれか。
     未コミットの変更と重なって git が断れば GitError（変更は消さない）。ref が読めなければ GitError。"""
@@ -130,7 +132,7 @@ def head_sha(cwd: str, runner: Runner = gitcore.default_runner) -> str | None:
     return gitcore.run_git(cwd, ["rev-parse", "HEAD"], runner) or None
 
 
-def delete_branch(source: str, branch: str, expected_sha: str, runner: Runner = gitcore.default_runner) -> str:
+def delete_branch(source: str, branch: str, expected_sha: str, runner: Runner = gitcore.default_runner) -> DeleteEnd:
     """元の clone のローカルのブランチを消す。先頭が expected_sha（PR の head）と同じときだけ消す。書く口。
     deleted・moved（先頭が違うので消さない）・absent（もう無い）のどれか。どこかの worktree が開いているブランチは git が断る（GitError）。"""
     now = gitcore.run_git(source, ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], runner)

@@ -13,9 +13,9 @@ from taskcore import states
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Awaited, LogRow, Reminder, TaskView
 
-REMIND = "remind"             # 立てた（id はリマインダーの番号。text・holder・on・after）
-REMINDED = "reminded"         # 見る時が来て、担当者に知らせた（1 度だけ。why に来た訳）
-REMIND_DONE = "remind-done"   # 閉じた
+REMIND: typing.Final = "remind"             # 立てた（id はリマインダーの番号。text・holder・on・after）
+REMINDED: typing.Final = "reminded"         # 見る時が来て、担当者に知らせた（1 度だけ。why に来た訳）
+REMIND_DONE: typing.Final = "remind-done"   # 閉じた
 # after のタスクが閉じたと見る状態（ledger.STATES の、開いていない物。回して閉じたタスクも done で、forwarded の印が付く）
 CLOSED = states.ENDED
 FORMATS = ("%Y-%m-%d", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M")

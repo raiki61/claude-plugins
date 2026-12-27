@@ -38,6 +38,7 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow, RowParty
     from wiring import Ports
     from waketypes import ItemNote
+    from taskcore.wordtypes import NoteStatus, ToldStatus
 
     _Dest = tuple[convos.Talks, list[str], Company, Department]   # 引けた宛先: 会話を戻す材料・注記・会社・部署
 
@@ -182,7 +183,7 @@ class _Note:
         """会話に渡す 1 行（本文のファイルは path）。"""
         return note_line(self.a.note, self.id, self.by.name or "名の無い会話", self.body, path)
 
-    def row(self, status: str, path: str, more: LogRow | None = None) -> LogRow:
+    def row(self, status: NoteStatus, path: str, more: LogRow | None = None) -> LogRow:
         """ログに残す kind note の行。more は、届けた後に足すフィールド（届け方と宛先）。API から来た足しは、行の直下に via を書く。"""
         row: LogRow = {"id": self.id, "kind": "note", "ask": self.a.note, "at": self.caller.ports.now(), "status": status, "from": self.by.row,
                        "file": path}
@@ -287,7 +288,8 @@ def _note_held(n: _Note, company: Company, dept: Department) -> int:
     path = deliver.put(n.inbox, f"{n.id}-note.md", n.body)
     convos.start_reading(spot, notes)
     deliver.log(spot.inbox, wake.notice(to, wake.NOTE, wake.Letter(n.id, path, line), ports.now()))
-    status, detail = "noticed", posts.handoff(dept, heard, pane, spot, convos.Talks(n.survey.accounts, ports, n.survey.sessions, company["root"]))
+    status: ToldStatus = "noticed"
+    detail = posts.handoff(dept, heard, pane, spot, convos.Talks(n.survey.accounts, ports, n.survey.sessions, company["root"]))
     queues.log_each([n.inbox, spot.inbox, dept["attrs"].boss_inbox],
                     n.row(status, path, {"detail": detail, "to": {"company": company["name"], "name": dept["attrs"].name, "path": dept["path"],
                                                                  "pane": pane, "wake": to}}))
@@ -421,7 +423,8 @@ def _say_to(a: argparse.Namespace, cwd: str, body: str, inbox: str, found: _Dest
     path = deliver.put(inbox, f"{say_id}-say.md", body)
     _mark_listening(spot, notes)
     deliver.log(spot.inbox, wake.notice(to, wake.SAY, wake.Letter(say_id, path, line), ports.now()))
-    status, detail = "noticed", posts.handoff(dept, heard, pane, spot, talks)
+    status: ToldStatus = "noticed"
+    detail = posts.handoff(dept, heard, pane, spot, talks)
     queues.log_each([inbox, spot.inbox],
               {"id": say_id, "kind": "say", "at": ports.now(), "status": status, "detail": detail, "from": by,
                "to": {"company": company["name"], "name": dept["attrs"].name, "branch": dept.get("branch"),

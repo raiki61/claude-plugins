@@ -285,13 +285,14 @@ class LifecycleDepartments(LifecycleWorld):
         self.assertNotIn("部署の窓を閉じる", out)
 
     def test_departments_window_that_cannot_be_closed_or_is_already_gone_is_named(self) -> None:
-        for status, said in (("close_failed", "部署の窓を閉じられなかった（boom）"), ("none", "部署の窓は herdr にもう開いていなかった")):
+        cases: tuple[tuple[typing.Literal["close_failed", "none"], str], ...] = (("close_failed", "部署の窓を閉じられなかった（boom）"), ("none", "部署の窓は herdr にもう開いていなかった"))
+        for status, said in cases:
             with self.subTest(status):
                 self.setUp()
                 path, ports, pane = self.off_turn_department()
                 real_release = clean.release
 
-                def release(source: str, path: str, h: porttypes.Term = term, status: str = status) -> Released:
+                def release(source: str, path: str, h: porttypes.Term = term, status: typing.Literal["close_failed", "none"] = status) -> Released:
                     return {"status": status, "workspace": None, "detail": "boom"}
                 clean.release = release
                 self.addCleanup(setattr, clean, "release", real_release)

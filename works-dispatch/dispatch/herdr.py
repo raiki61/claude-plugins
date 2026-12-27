@@ -40,7 +40,7 @@ from kit import cmdrun
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from kit.cmdrun import Runner
-    from porttypes import Opened, Pane, PaneAgent, Place, Proc, RemovedPlace, Workspace
+    from porttypes import AgentStatus, Opened, Pane, PaneAgent, Place, Proc, PromptEnd, RemovedPlace, Workspace
     from herdrtypes import (AgentAnswer, OpenedAnswer, PaneList, ProcessAnswer, ProcessInfo, RawPane, RawProcess, RawWorkspace, RawWorktree,
                             RemovedAnswer, WorkspaceList, WorktreeList)
 
@@ -254,10 +254,10 @@ def shell_in_front(pane: str, runner: Runner = _default_runner) -> bool:
 
 
 # 会話が始まったと見る状態（wait_ready の until）。最初の文を付けて起動した会話と、戻した会話は、入力を待たずに動き出す
-STARTED = ("working", "idle", "done", "blocked")
+STARTED: tuple[AgentStatus, ...] = ("working", "idle", "done", "blocked")
 
 
-def wait_ready(pane: str, runner: Runner = _default_runner, pause: Callable[[], object] = lambda: time.sleep(0.5), until: Iterable[str] = ()) -> str:
+def wait_ready(pane: str, runner: Runner = _default_runner, pause: Callable[[], object] = lambda: time.sleep(0.5), until: Iterable[AgentStatus] = ()) -> AgentStatus:
     """起動した直後に、会話が見つかって入力を待つか、確認の画面（フォルダの信頼・ログインなど）で止まるまで待ち、状態を返す。
     until を渡すと、その状態のどれかを見た所で返す（herdr agent wait --until）。会話が始まったかだけを見る呼び手は STARTED を渡す。渡さないと、
     動き出した会話のターンと裏の処理が終わるまで返らない（2026-12-23 に、--move が窓口を起動した後、新しい会話の手が空くまで 29 分待った）。
@@ -285,7 +285,7 @@ def wait_ready(pane: str, runner: Runner = _default_runner, pause: Callable[[], 
         pause()
 
 
-def prompt(target: str, text: str, wait: bool, runner: Runner = _default_runner, until: Iterable[str] = ()) -> str:
+def prompt(target: str, text: str, wait: bool, runner: Runner = _default_runner, until: Iterable[AgentStatus] = ()) -> PromptEnd:
     """会話にプロンプトを送る。書く口その 2。文は argv の 1 つでそのまま渡し、シェルを通さない。
 
     wait が真なら、送った後に動き出したのを見てから止まるまで待ち、その状態（idle・done・blocked）を返す。

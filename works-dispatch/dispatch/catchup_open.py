@@ -19,9 +19,10 @@ from nodes import role, tree, turn
 from ports import chat_talk
 
 if typing.TYPE_CHECKING:
+    from porttypes import OpenKind
     from collections.abc import Mapping, Sequence
     from gittypes import Git
-    from plantypes import IssueItem, OpenItem, PlanRow, SessionRow
+    from plantypes import IssueItem, OpenItem, OpenWord, PlanOutcome, PlanRow, SessionRow
     from rounds import Round
     from vendor.multi_account_lib.ranking import Row
     from wiring import Ports
@@ -103,7 +104,7 @@ def cost_note(est: Mapping[str, float] | None, limit_percent: float) -> str:
             f"各アカウントに、使用率が {limit_percent}% に届かない件数まで入れた")
 
 
-def type_then(rnd: Round, ready: Sequence[tuple[PlanRow, str]], direct: Mapping[int, tuple[str, SessionRow]], results: dict[int, str]) -> tuple[list[str], list[int]]:
+def type_then(rnd: Round, ready: Sequence[tuple[PlanRow, str]], direct: Mapping[int, tuple[str, SessionRow]], results: dict[int, OpenWord]) -> tuple[list[str], list[int]]:
     """--then のコマンドを、PR ごとに 1 本ずつ前のターンの終わりを待って順に打つ（turn.in_order。PR どうしは並べて走らせる）。
     ready は起動したばかりの会話（/catchup <番号> を頭に足して打つ）、direct は開いていた手すきの会話（PR の番号 → (ペイン, sessions の行)。
     --then のコマンドだけを打つ）。結末の語を results に書き、何本目まで打ったかを PR ごとに控え（wiring.THEN_FILE）に書く。
@@ -153,6 +154,6 @@ def name(row: PlanRow) -> str:
     return f"{'issue ' if row.get('kind') == 'issue' else ''}#{row['number']}"
 
 
-def held_row(p: OpenItem, outcome: str, places: Mapping[str, str], kind: str = "pr") -> PlanRow:
+def held_row(p: OpenItem, outcome: PlanOutcome, places: Mapping[str, str], kind: OpenKind = "pr") -> PlanRow:
     return {"number": p["number"], "kind": kind, "title": p["title"], "head": p["head"], "url": p.get("url"), "fork": False,
             "outcome": outcome, "account": None, "path": places.get(p["head"] or "")}

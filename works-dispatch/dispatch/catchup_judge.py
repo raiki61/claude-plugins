@@ -17,7 +17,7 @@ from ports import chat, term
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
-    from plantypes import OpenItem, SessionRow
+    from plantypes import OpenItem, OpenWord, SessionRow
     from porttypes import PrActivity, Term
     from rounds import Round
 
@@ -44,7 +44,7 @@ class Judge:
         self.catchup_only: set[int] = set()
         self.quiet: set[int] = set()
         self.in_dept: set[int] = set()
-        self.verdicts: dict[int, str] = {}
+        self.verdicts: dict[int, OpenWord] = {}
         self.refresh: dict[int, SessionRow] = {}
         self.direct: dict[int, tuple[str, SessionRow]] = {}
         self.open_keys = sessions.open_keys(sess)

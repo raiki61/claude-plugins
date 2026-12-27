@@ -36,12 +36,12 @@ if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
     from depttypes import Prepared
     from movetypes import StoppedPlace
-    from plantypes import OpenItem, PlanRow
+    from plantypes import OpenItem, OpenWord, PlanRow
     from porttypes import Place, Term
     from rounds import Round
 
 
-THEN_IN = "type_in"   # --dry-run の結末の語: --then のコマンドを、開いている会話に立て直さずに打つ見込み
+THEN_IN: typing.Final = "type_in"   # --dry-run の結末の語: --then のコマンドを、開いている会話に立て直さずに打つ見込み
 
 
 def _listing(rnd: Round) -> int:
@@ -149,7 +149,7 @@ class _Listing:
 
     def open_assigned(self) -> None:
         """割り振った PR を開いて /catchup と 2 ターン目の文を送る（--dry-run なら見込みの結末だけ）。結末は results に。"""
-        self.results = dict(self.judged.verdicts)
+        self.results: dict[int, OpenWord] = dict(self.judged.verdicts)
         assigned = self._assigned()
         if self.a.open_only and assigned:
             self.notes.append("--open-only なので、開いた会話に /catchup も 2 ターン目の文も送らない（会話で手で打つ）")

@@ -37,11 +37,12 @@ if typing.TYPE_CHECKING:
     from rounds import Round
     from taskcore.viewtypes import LogRow, Reminder, TaskView
     from wiring import Ports
+    from taskcore.wordtypes import AskStatus, TaskState
 
 A = "20261019-000001-aaaaaa"
 
 
-def ask(i: str, at: float, status: str = "sent") -> LogRow:
+def ask(i: str, at: float, status: AskStatus = "sent") -> LogRow:
     return {"id": i, "kind": "ask", "at": at, "status": status, "from": {"name": "段取り", "place": "/desk"},
             "to": {"company": "co", "name": "割り振り", "path": "/co/dept"}, "file": None, "cause": None}
 
@@ -51,7 +52,7 @@ def same_role(company: Company, name: str) -> str:
     return name
 
 
-def task_view(state: str, label: str, *, forwarded: bool = False) -> TaskView:
+def task_view(state: TaskState, label: str, *, forwarded: bool = False) -> TaskView:
     """ledger.build のタスク 1 件のうち、state・label・forwarded だけを選んで作る。"""
     got: TaskView = {"id": A, "title": None, "state": state, "label": label, "from": None, "created": None, "updated": None, "parent": None,
                      "parent_by": None, "children": [], "follows": [], "reminders": [], "questions": [], "notes": 0,

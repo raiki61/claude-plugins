@@ -15,6 +15,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
     from typing_extensions import Unpack
     from taskcore.viewtypes import Answer, Lease, LogRow
+    from taskcore.wordtypes import AskStatus, ClaimOp
 
 T = "20261207-000001-aaaaaa"
 A, B = "local/a", "local/b"
@@ -27,11 +28,11 @@ class Asked(typing.TypedDict, total=False):
     fence: int | None
 
 
-def decide(op: str, rows: Sequence[LogRow], who: str, now: float, is_open: bool = True, assignee: str | None = None, ttl: int | None = None, fence: int | None = None) -> Answer:
+def decide(op: ClaimOp, rows: Sequence[LogRow], who: str, now: float, is_open: bool = True, assignee: str | None = None, ttl: int | None = None, fence: int | None = None) -> Answer:
     return claim.decide(claim.Request(op, who, ttl, fence), claim.Target(is_open, assignee, rows), now)
 
 
-def run(rows: list[LogRow], op: str, who: str, now: float, **kw: Unpack[Asked]) -> Answer:
+def run(rows: list[LogRow], op: ClaimOp, who: str, now: float, **kw: Unpack[Asked]) -> Answer:
     """入口と同じに答えを聞き、行を足すなら id と from を付けて rows に足す。答えを返す。"""
     got = decide(op, rows, who, now, **kw)
     if got["row"] is not None:
@@ -186,7 +187,7 @@ class Clock(unittest.TestCase):
 
 
 class Reading(unittest.TestCase):
-    def row(self, op: str, who: str, at: float, fence: int, ttl: int = 60) -> LogRow:
+    def row(self, op: ClaimOp, who: str, at: float, fence: int, ttl: int = 60) -> LogRow:
         r: LogRow = {"kind": "claim", "id": T, "op": op, "claimant": who, "at": at, "fence": fence}
         if op != "release":
             r["lease_expires_at"], r["ttl_seconds"] = at + ttl, ttl
@@ -254,12 +255,12 @@ class EntryAndProjectionAgree(unittest.TestCase):
                     self.assertEqual(claim.lease_of(shuffled, assignee), claim.lease_of(rows, assignee))
 
 
-def ask(i: str, at: float, status: str = "sent", /, **extra: Unpack[LogRow]) -> LogRow:
+def ask(i: str, at: float, status: AskStatus = "sent", /, **extra: Unpack[LogRow]) -> LogRow:
     return {"id": i, "kind": "ask", "at": at, "status": status, "from": {"name": "desk", "place": "/desk"},
             "to": {"company": "co", "name": "調べ", "path": "/co/dept"}, "file": None, **extra}
 
 
-def claim_row(i: str, op: str, who: str, at: float, fence: int, ttl: int = 60) -> LogRow:
+def claim_row(i: str, op: ClaimOp, who: str, at: float, fence: int, ttl: int = 60) -> LogRow:
     r: LogRow = {"kind": "claim", "id": i, "op": op, "claimant": who, "at": at, "fence": fence, "from": {"name": "local"}}
     if op != "release":
         r["lease_expires_at"], r["ttl_seconds"] = at + ttl, ttl

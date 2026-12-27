@@ -39,7 +39,7 @@ if typing.TYPE_CHECKING:
     from contextlib import AbstractContextManager
     from typing import Any
     from delivertypes import CompactJudged
-    from porttypes import Payload
+    from porttypes import AgentStatus, Payload, PromptEnd
     from renttypes import RentAnswer, RentHeard
     from waketypes import Verdict
     from wakestate import Turn
@@ -123,10 +123,10 @@ class HookCompact(HookBase):
         # 打った /compact が入力フィールドに残れば Enter を 1 回だけ足す（残ったまま次の字に連なって届かない）
         w = Window(self.place)
 
-        def prompt(target: str, text: str, wait: bool, *, until: Iterable[str] = ()) -> str:
+        def prompt(target: str, text: str, wait: bool, *, until: Iterable[AgentStatus] = ()) -> PromptEnd:
             w.writes.append(text)
             w.box = text
-            return ""
+            return "sent"
         w.prompt = prompt
         self.compact_turn(self.break_marked(), w, looks=3)
         self.assertEqual(w.writes, ["/compact", ("enter",)])

@@ -13,14 +13,18 @@ if typing.TYPE_CHECKING:
     from porttypes import Payload
 
 
+HookEvent = typing.Literal["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop",
+                           "StopFailure", "SubagentStop", "Notification"]   # このプラグインが見るフックの出来事
+StartSource = typing.Literal["startup", "resume", "clear", "compact"]   # 会話の始まり方（SessionStart の source）
 # フックの入力の、会話の始まり・人の文の出来事の名前（hook_event_name）
-START, PROMPT = "SessionStart", "UserPromptSubmit"
+START: typing.Final = "SessionStart"
+PROMPT: typing.Final = "UserPromptSubmit"
 # フックが会話に足す文（additionalContext）の上限の字数と、超えたときに会話に入る頭の字数（https://code.claude.com/docs/en/hooks
 # 「capped at 10,000 characters」「a preview of up to the first 2,000 characters」。上限を上げる設定は無い）
 CONTEXT_LIMIT, CONTEXT_PREVIEW = 10000, 2000
 
 
-def event(payload: Payload) -> str | None:
+def event(payload: Payload) -> HookEvent | None:
     """フックの出来事の名前（START・PROMPT・Stop など）。"""
     return payload.get("hook_event_name")
 

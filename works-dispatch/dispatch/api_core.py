@@ -28,6 +28,7 @@ from taskcore import claim as C
 from taskcore import ledger, states
 
 if typing.TYPE_CHECKING:
+    from taskcore.wordtypes import ClaimOp
     from apitypes import (
         ApiAnswer, AskFields, AskRequest, EntryOut, NoteBody, NoteRequest, Reserved, SettleBody, SettleRequest, TaskAnswer, TaskBody,
         TaskTree)
@@ -305,7 +306,7 @@ class Core:
 
     # ---- タスクを取る ----
 
-    def claim(self, op: str, tid: str, taker: Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
+    def claim(self, op: ClaimOp, tid: str, taker: Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
         """POST /api/v1/tasks/<番号>/claim・heartbeat・release と CLI の --claim・--heartbeat・--release。taker は取り手
         （Taker）。(状態の番号, 答えの辞書)。"""
         bad = C.check(op, taker.name, ttl, fence)

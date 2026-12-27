@@ -13,6 +13,7 @@ from taskcore.ledger import OLD_STATE_WORDS, STATES
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LedgerView, Node, Tally, TaskView
+    from taskcore.wordtypes import TaskState
 
 When = typing.Callable[[typing.Optional[float]], str]   # 時刻 → 日時の字（呼ぶ側が渡す）
 
@@ -91,11 +92,9 @@ def select(view: LedgerView, top: str | None = None, everything: bool = False) -
     return [node(i, set()) for i in sorted(roots, key=lambda i: tasks[i]["updated"] or 0, reverse=True)]
 
 
-def state_of(word: str) -> str | None:
+def state_of(word: str) -> TaskState | None:
     """--state に渡した 1 語（STATES の名前か、画面の字か、前の画面の字）を状態の名前にする（知らなければ None）。"""
-    if word in STATES:
-        return word
-    return next((k for k, v in STATES.items() if v[0] == word), OLD_STATE_WORDS.get(word))
+    return next((k for k, v in STATES.items() if word in (k, v[0])), OLD_STATE_WORDS.get(word))
 
 
 def scope(view: LedgerView, top: str | None = None, to: str | None = None) -> list[str]:

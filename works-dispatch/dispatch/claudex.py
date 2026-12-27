@@ -18,13 +18,13 @@ import typing
 import claudex_talk
 from kit import cmdrun, filex
 # 会話の口の形（ports.chat の名前）に入る、画面の読み方とフックの入出力。中身は claudex_screen.py と claudex_hook.py が持つ
-from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PROMPT, START, added_context, event, in_subagent, pre_tool_hook, tool_command  # noqa: F401
+from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PROMPT, START, HookEvent, StartSource, added_context, event, in_subagent, pre_tool_hook, tool_command  # noqa: F401
 from claudex_screen import input_box, typed  # noqa: F401
 
 if typing.TYPE_CHECKING:
     from collections.abc import Container, Iterable, Mapping, Sequence
     from kit.cmdrun import Runner
-    from porttypes import Session, Sessions
+    from porttypes import Session, Sessions, TalkState, TalkStatus
     from talktypes import PluginEntry, PluginRecord
 
 
@@ -122,13 +122,27 @@ def sessions(config_dir: str | None, runner: Runner = _default_runner, base_env:
 # state は無く、終わった裏の会話に status は無い）。2026-10-19 に 2.1.303 で見た値（tests/samples/claude-agents.json。waiting の 1 件は
 # 2026-10-31 に 2.1.314 で見た物の id と時刻を伏せた写し）と、文書の値（https://code.claude.com/docs/en/agent-view の「List sessions as
 # JSON」の表。status は busy・waiting・idle のどれか）
-KNOWN_STATUS = ("busy", "waiting", "idle", None)
-KNOWN_STATE = ("working", "blocked", "done", "failed", "stopped", None)
+KNOWN_STATUS: tuple[TalkStatus | None, ...] = ("busy", "waiting", "idle", None)
+FALLEN: tuple[TalkState, ...] = ("stopped", "failed")          # 会話が落ちている
+FINISHED: tuple[TalkState, ...] = ("done", *FALLEN)            # 会話が終わったと一覧が言う
+RUNNING: tuple[TalkState, ...] = ("working", "blocked")        # 裏の会話が動いている（blocked は人の返事か確かめを待つ）
+KNOWN_STATE: tuple[TalkState | None, ...] = (*RUNNING, *FINISHED, None)
 # status のうち、ターンの途中の物。動いている busy と、確かめの画面（許可・Claude の問い・sandbox など）を開いて人の答えを待つ
 # waiting（何を待つかはフィールド waitingFor に入る。同じ表の「What the session is blocked on」。2026-10-31 に 2.1.314 で、許可の確認で止まった裏の
 # 会話が status=waiting・waitingFor=permission prompt・state=blocked なのを見た）。waiting の会話の窓に字を打つと、確かめの画面が受ける
-MID_TURN = ("busy", "waiting")
-WAITING = "waiting"
+MID_TURN: tuple[TalkStatus, ...] = ("busy", "waiting")
+WAITING: typing.Final = "waiting"
+
+
+def finished(item: Session) -> bool:
+    """会話の一覧の 1 件が、終わったと言うか（state が FINISHED のどれか）。state の無い手前の会話は、動いている間だけ一覧に出るので偽。
+    done で処理の番号の有る会話は、ターンを終えて次の文を待っているだけのことがある（処理まで終わったかは nodes/clean.py の ended）。"""
+    return item.get("state") in FINISHED
+
+
+def fallen(item: Session) -> bool:
+    """会話の一覧の 1 件が、落ちたと言うか（state が FALLEN のどちらか。終わって手の空いた done は入らない）。"""
+    return item.get("state") in FALLEN
 
 
 def unknown_values(listed: Iterable[Session]) -> dict[str, int]:

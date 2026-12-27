@@ -43,16 +43,17 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from taskcore.viewtypes import LogRow
     from waketypes import Verdict, WakeOut
+    from taskcore.wordtypes import RowKind
 
 POLL = 1.0          # ログを見る間（秒）
 BEAT = 5.0          # 印の更新の時刻を進める間（秒）
 GRACE = 2.0         # 新しい待ち受けが、前の待ち受けが終わるのを待つ秒（前の物は POLL ごとに印を見る）
 KINDS = {"ask": "タスク", "deliver": "結果報告", "queued": "タスク", "note": "タスクの足し", "say": "知らせ"}
 HOLD: Verdict = ("hold", None)  # check の返り: 今は渡さず、BEAT ごとに check を呼び直す（fresh の部署を空にできるまで待つ）
-QUEUED = "queued"   # 順番待ちに積んだ知らせの種類（待ち受けは check で渡すタスクを決める）
-NOTE = "note"       # 今受けているタスクへの足し（--note）。結果報告と同じに text をそのまま渡す（ターンの途中なら、ターンの終わりの待ち受けが渡す）
-SAY = "say"         # タスクに結び付かない、返事の要らない知らせ（--say）。足しと同じに text をそのまま渡す
-TOLD = "told"       # ログの種類: 待ち受けが知らせ（結果報告・足し・--say など。順番待ちのタスクは handed）を会話に渡した（told_line）
+QUEUED: typing.Final = "queued"   # 順番待ちに積んだ知らせの種類（待ち受けは check で渡すタスクを決める）
+NOTE: typing.Final = "note"       # 今受けているタスクへの足し（--note）。結果報告と同じに text をそのまま渡す（ターンの途中なら、ターンの終わりの待ち受けが渡す）
+SAY: typing.Final = "say"         # タスクに結び付かない、返事の要らない知らせ（--say）。足しと同じに text をそのまま渡す
+TOLD: typing.Final = "told"       # ログの種類: 待ち受けが知らせ（結果報告・足し・--say など。順番待ちのタスクは handed）を会話に渡した（told_line）
 
 
 def pending(attrs: deptattrs.Attrs) -> str | None:
@@ -120,7 +121,7 @@ class Letter:
     line: str | None
 
 
-def notice(to: str, kind: str, letter: Letter, now: float) -> LogRow:
+def notice(to: str, kind: RowKind, letter: Letter, now: float) -> LogRow:
     """宛先の会社のログに足す、知らせ letter（Letter）の 1 行。"""
     return {"to": to, "id": letter.id, "kind": kind, "file": letter.path, "text": letter.line, "at": now}
 

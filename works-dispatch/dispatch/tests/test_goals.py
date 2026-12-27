@@ -33,6 +33,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from typing import Unpack
     from taskcore.viewtypes import Area, Goal, LogRow
+    from taskcore.wordtypes import AreaStatus
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 G1, G2, G3, G4 = "g-111111", "g-222222", "g-333333", "g-444444"
@@ -216,7 +217,7 @@ class AreaProject(unittest.TestCase):
 
     def test_rows_overlay_in_time_order_and_bad_rows_are_skipped(self) -> None:
         rows = [area(R1, 1, title="仕組み", summary="要約", order=2), area(R1, 2, summary=None, status="archived"),
-                area("a-zz", 3, title="壊れた id"), area(R2, 4, title="ノート", status="bogus")]
+                area("a-zz", 3, title="壊れた id"), area(R2, 4, title="ノート", status=typing.cast("AreaStatus", "bogus"))]
         got = AR.project(rows)
         self.assertEqual(set(got), {R1, R2})
         self.assertEqual((got[R1]["title"], got[R1]["summary"], got[R1]["order"], got[R1]["status"]), ("仕組み", None, 2, "archived"))
@@ -785,7 +786,7 @@ class AskUnder(FlowWorld):
 
     AREA_ID = "a-1a2b3c"
 
-    def put_area(self, status: str = "active") -> None:
+    def put_area(self, status: AreaStatus = "active") -> None:
         deliver.log(self.inbox, area(self.AREA_ID, 1.0, title="仕組み", status=status, by="相談"))
 
     def test_a_root_ask_without_area_is_refused_where_areas_exist(self) -> None:

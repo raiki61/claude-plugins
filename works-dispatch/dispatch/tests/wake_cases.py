@@ -49,7 +49,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from contextlib import AbstractContextManager
     from typing import Any, Unpack
-    from porttypes import Pane, PaneAgent, Payload, Proc
+    from porttypes import AgentStatus, Pane, PaneAgent, Payload, Proc, PromptEnd
     from stucktypes import DeptSeen
     from waketypes import LongWait, Verdict, WakePlan
 
@@ -121,7 +121,7 @@ def busy_reason(cwd: str) -> str | None:
 class Window(TermStub):
     """部署の窓の偽物（herdr の口）。"""
 
-    def __init__(self, cwd: str, status: str = "done", box: str = "", front: list[Proc] | None = None, on_clear: Callable[[], object] | None = None) -> None:
+    def __init__(self, cwd: str, status: AgentStatus = "done", box: str = "", front: list[Proc] | None = None, on_clear: Callable[[], object] | None = None) -> None:
         self.cwd, self.status, self.box, self.on_clear = cwd, status, box, on_clear
         self.writes: list[str | tuple[str, ...]] = []   # 打った文と、押したキーの並び
         # 窓の前のプロセス。既定はこの会話の処理（checker が clear_now に渡す me の番号）が居る窓
@@ -139,7 +139,7 @@ class Window(TermStub):
     def read(self, pane: str, lines: int, *, ansi: bool = False) -> str:
         return f"{'─' * 20}\n❯ {self.box}\n{'─' * 20}\n"
 
-    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[str] = ()) -> str:
+    def prompt(self, target: str, text: str, wait: bool, *, until: Iterable[AgentStatus] = ()) -> PromptEnd:
         self.writes.append(text)
         if text == keys.CLEAR and self.on_clear:
             self.on_clear()   # 会話が空になり、空にした後の会話の始まりの待ち受けが印を書いた

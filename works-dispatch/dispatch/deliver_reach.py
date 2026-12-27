@@ -23,6 +23,7 @@ from ports import chat, term
 if typing.TYPE_CHECKING:
     from porttypes import Sessions
     from wiring import Ports
+    from taskcore.wordtypes import DeliverStatus
 
 
 # 届け方（Reach.way）
@@ -61,7 +62,7 @@ class Reach:
             return f"{self.to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{posts.route_plan(self.route, self.pane)}）"
         return f"窓なし（{self.how}）" + (f"。{self.to} への知らせをログに置く" if self.way == _LEFT else "")
 
-    def tell(self, ask_id: str | None, path: str, line: str, ports: Ports, notes: list[str]) -> tuple[str, str | None]:
+    def tell(self, ask_id: str | None, path: str, line: str, ports: Ports, notes: list[str]) -> tuple[DeliverStatus, str | None]:
         """受信箱に置いた要約 path を、会話に渡す 1 行 line で依頼元に知らせる。(ログの status, detail)。"""
         if self.way == _OUTSIDE:
             return deliver_close.OUTSIDE, self.how
@@ -116,7 +117,7 @@ def _survey(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, known
         return None
     pane, how = deliver_target.boss_window(attrs, sid, entry, seen.panes, seen.companies)
     reach = Reach(inbox, to=to, sid=sid, pane=pane, how=how, accounts=seen.accounts, sessions=seen.sessions)
-    living = any(s.get("sessionId") == sid and s.get("state") not in roster.FALLEN for items in seen.sessions.values() for s in items)
+    living = any(s.get("sessionId") == sid and not chat.fallen(s) for items in seen.sessions.values() for s in items)
     company = convos.inbox_company(inbox, seen.settings, ports.git)
     names = convos.resting_listener(inbox, company, entry if living else None, ports)
     if names:

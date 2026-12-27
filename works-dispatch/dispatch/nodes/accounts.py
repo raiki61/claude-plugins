@@ -83,7 +83,6 @@ named = ma_ranking.named
 _pct = ma_ranking.pct
 _left = ma_ranking.left
 why = ma_ranking.why
-RUNNING_STATES = ("working", "blocked")  # 背景の会話の state のうち、動いているもの
 # --pick の取り直しの全体の時間の上限（秒）。多くて PICK_PROBE_BUDGET + limits_probe.FETCH_WAIT と鍵の探しの分（50 秒ほど）で答えを返し、
 # 呼び手の時間切れ（my_notes の research.py は 120 秒）より先に返す
 PICK_PROBE_BUDGET = 30
@@ -104,7 +103,7 @@ def is_running(item: Session) -> bool:
     確かめの画面で人の答えを待つ waiting もターンの途中なので数える（裏の会話の同じ待ちは state が blocked で数えている）。"""
     state = item.get("state")
     if state is not None:
-        return state in RUNNING_STATES
+        return state in chat.RUNNING
     return item.get("status") in chat.MID_TURN
 
 
@@ -129,8 +128,7 @@ def gather_running(accounts: Iterable[config.Account], list_sessions: Callable[[
 def count_open(items: Iterable[Session]) -> int:
     """1 つのアカウントの `claude agents --json` の並びのうち、終わっていない会話の数。背景の会話は state が done・failed・stopped の
     どれでもないもの（待機中も数える。次のタスクでいつ動き出すか分からない）、state の無い対話の会話は動いているもの（is_running）。"""
-    return sum(1 for s in items if isinstance(s, dict) and (s.get("state") not in (None, "done", "failed", "stopped")
-                                                             if s.get("state") is not None else is_running(s)))
+    return sum(1 for s in items if isinstance(s, dict) and (not chat.finished(s) if s.get("state") is not None else is_running(s)))
 
 
 @dataclasses.dataclass(frozen=True)

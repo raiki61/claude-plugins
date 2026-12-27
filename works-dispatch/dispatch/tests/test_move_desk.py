@@ -22,7 +22,7 @@ from .move_cases import MoveWorld, Q, q
 from .typed import given
 
 if typing.TYPE_CHECKING:
-    from depttypes import PaneResult
+    from depttypes import LaunchStatus, PaneResult
     from .dispatch_cases import FakeHerdr
     from porttypes import Session
     from vendor.multi_account_lib.usage import Snapshot
@@ -85,7 +85,7 @@ class MoveDesk(MoveWorld):
         self.assertTrue(run.startswith("claude-a2 --name "), run)
 
     def test_a_desk_shown_by_attach_that_cannot_be_moved_is_attached_back(self) -> None:
-        failed: PaneResult = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+        failed: PaneResult[LaunchStatus] = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
         for what, stops, detail in (("止められない", (False, "断り"), "窓口の会話を終えられない"), ("起動できない", (True, ""), "前の会話を attach で戻した")):
             with self.subTest(what=what):
                 self.ports.term.writes.clear()
@@ -110,7 +110,7 @@ class MoveDesk(MoveWorld):
                 self.setUp()
                 getattr(self, make)()
                 provision.mark(self.src, self.src, {"session": None}, self.g)
-                failed: PaneResult = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+                failed: PaneResult[LaunchStatus] = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
                 with mock.patch.object(launch, "start_named", return_value=failed):
                     rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
                 self.assertEqual(rc, 1, out)
@@ -161,7 +161,7 @@ class MoveDesk(MoveWorld):
         self.desk_world()
         h = self.ports.term
 
-        def blocked(*_a: object, **_k: object) -> PaneResult:
+        def blocked(*_a: object, **_k: object) -> PaneResult[LaunchStatus]:
             h.talking.add(self.desk)   # 確認の画面が窓の前に居る。Esc でシェルに戻る（MoveWorld の send_keys）
             return {"pane": self.desk, "status": "blocked", "detail": "確認の画面で止まっている"}
         with swap(launch, "start_named", launch.start_named)(blocked):
@@ -178,7 +178,7 @@ class MoveDesk(MoveWorld):
             if p["pane_id"] == self.desk:
                 p["agent_session"] = "s-desk"
         self.ports.term.talking.add(self.desk)
-        failed: PaneResult = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+        failed: PaneResult[LaunchStatus] = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
         with swap(launch, "start_named", launch.start_named)(lambda *a, **k: failed):
             rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 1, out)

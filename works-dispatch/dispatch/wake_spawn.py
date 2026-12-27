@@ -75,7 +75,7 @@ def retire_later(got: WakePlan, attrs: deptattrs.Attrs, spawner: Spawner = Spawn
 
 
 TAKES = "takes"   # 受信箱の下の、輪をほどく --take を走らせた出力の置き場
-KNOT = "knot"     # ログの種類: 回答待ちの輪を見つけ、輪のタスクを --take で回した（chain に輪の部署の名前、edges に輪のタスク）
+KNOT: typing.Final = "knot"     # ログの種類: 回答待ちの輪を見つけ、輪のタスクを --take で回した（chain に輪の部署の名前、edges に輪のタスク）
 
 
 class UntieError(Exception):

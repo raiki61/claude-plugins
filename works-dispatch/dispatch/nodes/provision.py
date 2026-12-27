@@ -44,9 +44,10 @@ import gitx  # noqa: E402
 from ports import chat  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from plantypes import ForeseenWord
     import config
     from collections.abc import Container, Iterable, Mapping, Sequence
-    from depttypes import AssignedRow, BranchRow, MainFollowed, MainLag, MovedSpot, PlaceRow, Prepared, TaskPlaceRow
+    from depttypes import AssignedRow, BranchRow, MainFollowed, MainLag, MovedSpot, PlaceRow, PlaceStatus, Prepared, TaskPlaceRow
     from gittypes import Git
     from porttypes import Gh, Opened, Place, Term
 
@@ -68,7 +69,7 @@ def source_holds(places: Iterable[Place], branch: str | None) -> bool:
     return any(not p.get("linked") and p.get("branch") == branch for p in places)
 
 
-def would(row: BranchRow, places: Sequence[Place]) -> str:
+def would(row: BranchRow, places: Sequence[Place]) -> ForeseenWord | PlaceStatus:
     """--dry-run の報告用: create（作る）・reuse（使い直す）・branch_busy・provision_failed（fork の PR）のどれか。
     issue でまだブランチが無い行（head が None）は create。"""
     if row.get("fork"):
@@ -130,7 +131,7 @@ class _Attempt:
         self.out: Prepared = {"number": number, "branch": branch, "path": None, "pane": None, "workspace": None,
                     "created": False, "status": "provision_failed", "detail": None}
 
-    def refused(self, detail: str, status: str = "provision_failed") -> Prepared:
+    def refused(self, detail: str, status: PlaceStatus = "provision_failed") -> Prepared:
         """場所を用意しない訳を detail に書いて返す。"""
         self.out.update({"status": status, "detail": detail})
         return self.out

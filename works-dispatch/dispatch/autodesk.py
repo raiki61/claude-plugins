@@ -8,7 +8,7 @@ import typing
 
 import deptattrs
 import gitx
-from ports import term
+from ports import chat, term
 import desks
 import reorg
 import roster
@@ -67,7 +67,7 @@ def _desk_refusal(ports: Ports, office: desks.Office, name: str, caller: desks.C
 def _other_owner_talks(ports: Ports, sessions_: Sessions, sid: str | None, common: str) -> list[str]:
     """本社で動いている、持ち主と話す会話（会話 sid のほか）の名前の並び。"""
     return sorted({s.get("name") or s.get("sessionId") or "-" for items in sessions_.values() for s in items
-                   if s.get("sessionId") != sid and s.get("kind") == "interactive" and s.get("state") not in roster.FALLEN
+                   if s.get("sessionId") != sid and s.get("kind") == "interactive" and not chat.fallen(s)
                    and desks.at_office(ports, s.get("cwd"), common)})
 
 

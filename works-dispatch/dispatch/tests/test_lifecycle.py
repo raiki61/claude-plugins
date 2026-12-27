@@ -30,11 +30,11 @@ from .typed import acted
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from porttypes import PrActivity
+    from porttypes import PrActivity, TalkStatus
     from plantypes import OpenItem, SessionRow
 
 
-def session_row(status: str = "idle", started: float = 100.0) -> SessionRow:
+def session_row(status: TalkStatus = "idle", started: float = 100.0) -> SessionRow:
     return {"account": "a1", "session_id": None, "cwd": None, "status": status, "started": started, "repo": None, "branch": None}
 
 
@@ -129,7 +129,8 @@ class TurnEnd(unittest.TestCase):
     def test_turn_end_comes_from_claude_not_from_the_herdr_screen(self) -> None:
         # herdr は「動き出した」だけを返し、終わりは Claude Code が idle を返した所（herdr が作業中と見続けても進む）
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
-        states = iter(["busy", "busy", "idle"])
+        answers: list[TalkStatus] = ["busy", "busy", "idle"]
+        states = iter(answers)
         got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: next(states), pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "sent")
         prompts = [c for c in h.calls if c[0] == "prompt"]

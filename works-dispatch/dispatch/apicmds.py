@@ -18,6 +18,7 @@ if typing.TYPE_CHECKING:
     from apitypes import AskRequest, EntryOut, NoteRequest, SettleRequest
     from collections.abc import Callable, Iterable, Mapping
     from wiring import Ports
+    from taskcore.wordtypes import ClaimOp
 
 
 def options(ap: argparse.ArgumentParser) -> None:
@@ -104,7 +105,8 @@ def api_entries(cwd: str, env: Mapping[str, str] | None = None, run: Callable[..
 
 def commands(a: argparse.Namespace, ports: Ports) -> object:
     """--claim・--heartbeat・--release・--token と、それらとだけ一緒に使う引数の確かめ。"""
-    claims = [(op, v) for op, v in (("acquire", a.claim), ("renew", a.heartbeat), ("release", a.release)) if v is not None]
+    asked: tuple[tuple[ClaimOp, str | None], ...] = (("acquire", a.claim), ("renew", a.heartbeat), ("release", a.release))
+    claims = [(op, v) for op, v in asked if v is not None]
     if len(claims) > 1:
         return routing.refused("--claim・--heartbeat・--release は 1 つずつ打つ")
     if (a.claimant is not None or a.ttl is not None or a.fence is not None) and not claims:
@@ -127,7 +129,7 @@ def mcp(a: argparse.Namespace, ports: Ports) -> object:
                                                                          env=ports.env, spawn=mcp_stdio.spawn))
 
 
-def _claim(a: argparse.Namespace, ports: Ports, op: str, tid: str) -> int:
+def _claim(a: argparse.Namespace, ports: Ports, op: ClaimOp, tid: str) -> int:
     """--claim・--heartbeat・--release（設計の 3 の「タスクを取る（claim）」）。取り手は local/<--claimant>。"""
     if not a.claimant:
         print("止めた: --claimant <名前> が要る（既定は置かない。書き忘れた 2 本が同じ名前で取り合いに勝たないため）")

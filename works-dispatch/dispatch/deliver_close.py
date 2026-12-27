@@ -28,10 +28,10 @@ if typing.TYPE_CHECKING:
     from wiring import Ports
 
 
-POSTED = "posted"   # 結果報告のログの status: 依頼元の窓が無いので、依頼元の名前に宛てた知らせをログに置いた（結果報告済みにする）
-OUTSIDE = "outside"   # 結果報告のログの status: 依頼元が外の依頼元（inboxio.is_outside。会話を持たない）なので、知らせを置かず、結果報告の行だけで返した
+POSTED: typing.Final = "posted"   # 結果報告のログの status: 依頼元の窓が無いので、依頼元の名前に宛てた知らせをログに置いた（結果報告済みにする）
+OUTSIDE: typing.Final = "outside"   # 結果報告のログの status: 依頼元が外の依頼元（inboxio.is_outside。会話を持たない）なので、知らせを置かず、結果報告の行だけで返した
                       # （結果報告済みにする。依頼元は --todo <タスク番号> --json か API で、行と要約のファイルを読む）
-SELF = "self"   # 結果報告のログの status: 依頼元がこの部署自身（引き継ぎで依頼元の受け持ちを継いだ）なので、知らせずに閉じた
+SELF: typing.Final = "self"   # 結果報告のログの status: 依頼元がこの部署自身（引き継ぎで依頼元の受け持ちを継いだ）なので、知らせずに閉じた
 
 
 @dataclasses.dataclass(frozen=True)

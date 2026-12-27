@@ -9,8 +9,9 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from porttypes import AgentStatus
     from deptattrs import Attrs
-    from stucktypes import DeptState
+    from stucktypes import DeptForm, DeptState
     from waketypes import LongWait
 
 Settings = dict[str, typing.Any]   # Claude Code の設定（--settings）の表。中身の形は Claude Code が決める
@@ -47,6 +48,9 @@ class Tool(typing.TypedDict):
     fallback_role: str
 
 
+Lifetime = typing.Literal["per-ask", "until-idle", "always"]   # 部署の寿命（nodes/role.py の LIFETIMES）
+
+
 class Role(typing.TypedDict):
     """役 1 つ（[[roles]]）。書いていないフィールドは None。"""
 
@@ -59,7 +63,7 @@ class Role(typing.TypedDict):
     deliver: list[str] | None
     deliver_check: str | None
     ask_check: str | None
-    lifetime: str | None
+    lifetime: Lifetime | None
     context: str | None
     rent_or_buy: bool | None
     machine: bool
@@ -108,7 +112,7 @@ class Skill(typing.TypedDict):
     rent_or_buy: bool | None
     paths: list[str] | None
     start: Start | None
-    lifetime: str
+    lifetime: Lifetime
     account_wish: typing.NotRequired[str | None]    # ここから下は --tree が足す
     ask: typing.NotRequired[str | None]
     last_started: typing.NotRequired[float | None]
@@ -136,7 +140,7 @@ class DeptPane(typing.TypedDict):
     pane_id: str
     label: str | None
     agent: str | None
-    agent_status: str | None
+    agent_status: AgentStatus | None
     agent_session: str | None
 
 
@@ -175,7 +179,7 @@ class Department(typing.TypedDict):
     talk_away: typing.NotRequired[bool | None]      # 窓は在るのに会話が居ない（shapes.py が足す）。ここから下は --tree だけで、残りは treeasks.annotate が足す
     queue: typing.NotRequired[int]
     queue_dir: typing.NotRequired[str | None]
-    dept_state: typing.NotRequired[tuple[str, DeptState]]
+    dept_state: typing.NotRequired[tuple[DeptForm, DeptState]]
     no_talk_id: typing.NotRequired[bool]
     long_wait: typing.NotRequired[LongWait | None]
     finish_stuck: typing.NotRequired[LongWait | None]
@@ -247,10 +251,13 @@ class AfterCall(typing.TypedDict):
 LandField = typing.Literal["mode", "gate", "check", "main", "pr_check"]   # [land] の、役ごとに替えられる文字列の項目（nodes/land.py の FIELDS）
 
 
+LandMode = typing.Literal["ff-after-ci", "pr", "none"]   # 取り込み方（[land] の mode）
+
+
 class LandRules(typing.TypedDict):
     """メインブランチに入れる決まり（[land]。nodes/land.py の read_rules）。"""
 
-    mode: str
+    mode: LandMode
     gate: str | None
     check: str | None
     main: str | None

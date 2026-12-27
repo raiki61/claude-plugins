@@ -9,24 +9,25 @@ import typing
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 if typing.TYPE_CHECKING:
+    from taskcore.wordtypes import ActedHow, OwnerAct, Severity
     from taskcore.viewtypes import Acted, Answered, Group, HolderRow, LedgerView, LogRow, Member, Question, Reply, RowParty, Settled
 
 OwnerQuestions = typing.Callable[[typing.Optional[str]], typing.Optional[Sequence[tuple[str, typing.Optional[str], str]]]]   # 要約のファイルのパス → 持ち主の問い（questions の owner_qs）
 
 OWNER_KEYS = {"owner:choose": "持ち主（価値で選ぶ）", "owner:confirm": "持ち主（確認してからやる）"}   # 担当者の持ち主の値 → 見せる字
-SEVERITIES = ("P0", "P1", "P2")   # 重大度（Gas Town の gt escalate の 3 段）。重い順。P0 は部署が止まっていて答えまで進めない物、P1 は今日中に答えが要る物、P2 はそれ以外
-SEVERITY_DEFAULT = "P2"   # 書かなければ P2（severity の無い古い行も P2 と読む）
-SETTLED = "settled"   # ログの行の種類: 持ち主の未解決の質問を閉じた（--settle）
-OWNER = {v: k.split(":", 1)[1] for k, v in OWNER_KEYS.items()}   # 見せる字（ログの holders）→ choose・confirm
-OWNER.update({k: k.split(":", 1)[1] for k in OWNER_KEYS})       # 頭書きの値（owner:choose）もそのまま引く
+SEVERITIES: tuple[Severity, ...] = ("P0", "P1", "P2")   # 重大度（Gas Town の gt escalate の 3 段）。重い順。P0 は部署が止まっていて答えまで進めない物、P1 は今日中に答えが要る物、P2 はそれ以外
+SEVERITY_DEFAULT: typing.Final = "P2"   # 書かなければ P2（severity の無い古い行も P2 と読む）
+SETTLED: typing.Final = "settled"   # ログの行の種類: 持ち主の未解決の質問を閉じた（--settle）
+_ACTS: dict[str, OwnerAct] = {"owner:choose": "choose", "owner:confirm": "confirm"}
+OWNER = {**{OWNER_KEYS[k]: act for k, act in _ACTS.items()}, **_ACTS}   # 見せる字（ログの holders）か頭書きの値（owner:choose）→ choose・confirm
 
 
-def severity_value(value: object) -> str:
+def severity_value(value: object) -> Severity:
     """重大度の値 → P0〜P2。書かないか、P0〜P2 でない値なら P2。"""
-    return value if isinstance(value, str) and value in SEVERITIES else SEVERITY_DEFAULT
+    return next((x for x in SEVERITIES if x == value), SEVERITY_DEFAULT)
 
 
-def heaviest(levels: Iterable[object]) -> str:
+def heaviest(levels: Iterable[object]) -> Severity:
     """重大度の並びの一番重い段（P0 が一番重い）。空なら P2。"""
     return min((severity_value(x) for x in levels), key=SEVERITIES.index, default=SEVERITY_DEFAULT)
 
@@ -59,11 +60,11 @@ def settled_of(rows: Iterable[LogRow]) -> dict[str, Settled]:
     return out
 
 
-def _owner_rows(rows: Iterable[LogRow]) -> list[tuple[str, LogRow, list[tuple[str, str | None, str]]]]:
+def _owner_rows(rows: Iterable[LogRow]) -> list[tuple[str, LogRow, list[tuple[OwnerAct, str | None, Severity]]]]:
     """持ち主の問いを持つ結果報告の番号と行と、その問いの並び [(番号, 行, [(choose か confirm, 元の問い〔holders の of〕か None, 重大度〔holders の severity。無ければ P2〕)])]。本物の結果報告（失敗の行と、
     待ち受けへの知らせを除く）で、同じ番号の行は最初の 1 つだけ（2 つのログに在っても 1 度だけ数える）。"""
     seen: set[str] = set()
-    out: list[tuple[str, LogRow, list[tuple[str, str | None, str]]]] = []
+    out: list[tuple[str, LogRow, list[tuple[OwnerAct, str | None, Severity]]]] = []
     for r in rows:
         i = r.get("id")
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
@@ -206,7 +207,7 @@ def _acting_keys(r: LogRow) -> list[str]:
     return [key] if isinstance(key, str) and key else []
 
 
-def _acted_on(r: LogRow, task: str) -> str | None:
+def _acted_on(r: LogRow, task: str) -> ActedHow | None:
     """行 r が、タスク task を動かした行なら ACTED の鍵（ask・for・note）、でなければ None。失敗の行と知らせの行は数えない。"""
     if r.get("status") == "failed" or isinstance(r.get("to"), str):
         return None
@@ -220,12 +221,12 @@ def _acted_on(r: LogRow, task: str) -> str | None:
     return None
 
 
-def _acted_after(candidates: Iterable[LogRow], rep: Member, task: str) -> list[tuple[LogRow, str]]:
+def _acted_after(candidates: Iterable[LogRow], rep: Member, task: str) -> list[tuple[LogRow, ActedHow]]:
     """candidates（動かしうる行）のうち、問い rep の届いた後に、その結果報告の行でなく、結果報告を受けた側（行の to）がタスク task を動かした
     行と動かし方の組の並び。"""
     since, to = _stamp(rep["at"]), rep["row"].get("to")
     seen: set[int] = set()
-    acted: list[tuple[LogRow, str]] = []
+    acted: list[tuple[LogRow, ActedHow]] = []
     for r in candidates:
         if id(r) in seen:
             continue

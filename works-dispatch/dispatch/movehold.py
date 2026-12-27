@@ -31,6 +31,7 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow
     from vendor.multi_account_lib.ranking import Row
     from wiring import Ports
+    from taskcore.wordtypes import NudgeStatus
 
 
 # --if-limited が移さずに待つとき、次に見直すまでの最短と最長の秒。最短はフックが続けて走らない間（limit_hook.AGAIN）と同じにする
@@ -40,7 +41,7 @@ WAIT = 600
 LONGEST = 3600
 GONE_ON = "使用上限か使える時間帯で止まった会話を、待った後に同じアカウントで続けた"   # ログの nudged の行の why
 GONE = "待っている間に部署か窓口が消えた"   # ログの moved の行の why（status は skipped。待つのをやめた）
-WAITING = "waiting"   # ログの moved の行の status: 移さずに待ち始めた（待った後に、起動し直すか、同じ会話に続きの知らせを渡す）
+WAITING: typing.Final = "waiting"   # ログの moved の行の status: 移さずに待ち始めた（待った後に、起動し直すか、同じ会話に続きの知らせを渡す）
 # 待った後に、止まった会話へログで渡す続きの知らせ（{account} は今のアカウント）
 GO_ON = ("続きの知らせです: 前のターンは、提供元が要求を断った誤り（使用上限・使える時間帯の外・同時の要求の超過など）で途中で止まった。"
          "アカウント {account} がまた使えるようになったので、止まった所から続ける。もう続けて済ませていれば、何もせずにこのターンを終える")
@@ -200,7 +201,7 @@ def go_on(w: Waiting, talks: convos.Talks, mine: Row) -> int | WaitAgain:
     return 0
 
 
-def _hand_go_on(dept: Department, talks: convos.Talks, pane: str | None, spot: wakequeue.Spot, to: str) -> tuple[str, str]:
+def _hand_go_on(dept: Department, talks: convos.Talks, pane: str | None, spot: wakequeue.Spot, to: str) -> tuple[NudgeStatus, str]:
     """ログに置いた続きの知らせを渡す待ち受けが、宛先 to に居る形にする。(ログの status, 言葉)。誤りで終わったターンでは Stop のフックが
     走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し（convos.revive）、居れば裏の会話を止めて
     attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。窓口は手前の会話で裏で起動し直せないので、
