@@ -2,6 +2,8 @@
 部署を立てる前の空きの確かめ（provision.room_need・room_short と --task）・サブエージェントの作業場の片付け（agentplaces.rows・remove）・
 一時の置き場の写しで写さない物（cleankeep.keep_tmp）・置き場が大きくなりすぎた会話への知らせ（tmproom・wake_room。タスク 917e0a）。"""
 
+from __future__ import annotations
+
 import contextlib
 import io
 import os
@@ -10,13 +12,15 @@ from deptattrs import Attrs
 import shlex
 import subprocess
 import time
+import typing
 import unittest
 from unittest import mock
 
 from . import DISPATCH, fakegit  # noqa: F401
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
-from .test_provision import git
+from .gitworld import git
 from . import scratch
+from .portstubs import GitStub
 import cleankeep
 import config
 import gitx
@@ -30,34 +34,41 @@ import wakenames
 import wakestate
 import wiring
 from nodes import agentplaces, provision, wake
+from .typed import given, noted, wake_plan
+
+if typing.TYPE_CHECKING:
+    from typing import Unpack
+    from collections.abc import Collection, Mapping, Sequence
+    from depttypes import AgentPlace
+    from porttypes import Payload, Worktree
 
 GIB = 1024 ** 3
 
 
 class TmpDir(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.job = scratch()
         self.env_file = os.path.join(scratch(), "env.sh")
         self.env = {"CLAUDE_ENV_FILE": self.env_file, "CLAUDE_JOB_DIR": self.job}
 
-    def lines(self):
+    def lines(self) -> list[str]:
         return pathlib.Path(self.env_file).read_text(encoding="utf-8").splitlines()
 
-    def test_department_bash_gets_tmpdir_under_the_job_folder_once(self):
+    def test_department_bash_gets_tmpdir_under_the_job_folder_once(self) -> None:
         where = role_hook.put_tmpdir(Attrs.of({"role": "担当"}), self.env, posix=True)
         self.assertEqual(where, os.path.join(self.job, "tmp", cleankeep.TMPDIR_NAME))
-        self.assertTrue(os.path.isdir(where))
+        self.assertTrue(os.path.isdir(given(where)))
         role_hook.put_tmpdir(Attrs.of({"role": "担当"}), self.env, posix=True)   # やり直しの SessionStart でも 1 行のまま
         # 1 行のまま、シェルが読み戻すと置き場のパスになる（Windows の runner のパスは \ と : を含むので引用で包まれる）
         self.assertEqual([shlex.split(line) for line in self.lines()], [["export", f"TMPDIR={where}"]])
 
-    def test_nothing_is_added_outside_a_background_department(self):
+    def test_nothing_is_added_outside_a_background_department(self) -> None:
         self.assertIsNone(role_hook.put_tmpdir(Attrs.of({}), self.env, posix=True))   # 部署でない
         self.assertIsNone(role_hook.put_tmpdir(Attrs.of({"role": "担当"}), {"CLAUDE_ENV_FILE": self.env_file}, posix=True))   # 裏の会話でない
         self.assertIsNone(role_hook.put_tmpdir(Attrs.of({"role": "担当"}), self.env, posix=False))   # Windows
         self.assertFalse(os.path.exists(self.env_file))
 
-    def test_a_path_with_a_space_is_quoted_for_the_shell(self):
+    def test_a_path_with_a_space_is_quoted_for_the_shell(self) -> None:
         job = os.path.join(scratch(), "a b")
         where = role_hook.put_tmpdir(Attrs.of({"role": "担当"}), {**self.env, "CLAUDE_JOB_DIR": job}, posix=True)
         self.assertEqual(self.lines(), [f"export TMPDIR='{where}'"])
@@ -66,29 +77,29 @@ class TmpDir(unittest.TestCase):
 class Swollen(unittest.TestCase):
     """会話の一時の置き場が大きくなりすぎたら、その会話にだけ知らせる。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.job, self.clock, self.attrs, self.size = scratch(), [1000.0], {"role": "担当"}, 0
         self.tmp = os.path.join(self.job, "tmp")
-        self.got = {"cwd": scratch(), "inbox": scratch(), "place": scratch()}
+        self.got = wake_plan(scratch(), scratch(), scratch(), session=None)
 
-    def room(self):
+    def room(self) -> wake_room.Room:
         return wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]),
                               measure=lambda root: {root: self.size, os.path.join(root, "old"): self.size}, free=lambda path: 5 * GIB)
 
-    def look(self, gib):
+    def look(self, gib: float) -> str | None:
         """大きさを gib GB にして、新しい待ち受け（次のターンの終わり）が最初の周に返す字。"""
         self.size = int(gib * GIB)
         return self.room()()
 
-    def test_it_tells_at_the_line_then_only_when_the_size_doubles(self):
+    def test_it_tells_at_the_line_then_only_when_the_size_doubles(self) -> None:
         self.assertIsNone(self.look(1.9))
-        said = self.look(2)
+        said = given(self.look(2))
         self.assertTrue(said.startswith(tmproom.HEAD), said)
         self.assertIn("2.0 GB  " + os.path.join(self.tmp, "old"), said)
         self.assertIn("5.0 GB free", said)
         self.assertEqual([bool(self.look(x)) for x in (2, 3.9, 4, 7, 14)], [False, False, True, False, True])
 
-    def test_after_a_cleanup_it_tells_again_but_not_at_every_cycle(self):
+    def test_after_a_cleanup_it_tells_again_but_not_at_every_cycle(self) -> None:
         # 大きい版を 1 つずつ取り出しては消す仕事で、版ごとに知らせない。片づけた後にまた膨らんだままなら、間を空けて知らせる
         self.assertTrue(self.look(3))
         for gib in (0.1, 3, 0.1, 3):
@@ -99,7 +110,7 @@ class Swollen(unittest.TestCase):
         self.clock[0] += tmproom.QUIET
         self.assertTrue(self.look(2))
 
-    def test_it_looks_again_while_the_conversation_waits(self):
+    def test_it_looks_again_while_the_conversation_waits(self) -> None:
         # 会話が裏の処理を待つ間も同じ待ち受けが見る。間の周では測らない
         room = self.room()
         self.assertIsNone(room())
@@ -109,8 +120,8 @@ class Swollen(unittest.TestCase):
         self.clock[0] += 1
         self.assertTrue(room())
 
-    def test_a_slow_scan_is_repeated_less_often(self):
-        def slow(root):
+    def test_a_slow_scan_is_repeated_less_often(self) -> None:
+        def slow(root: str) -> dict[str, int]:
             self.clock[0] += 30
             return {root: self.size}
         room = wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]),
@@ -118,50 +129,51 @@ class Swollen(unittest.TestCase):
         self.assertIsNone(room())
         self.assertEqual(room.due, self.clock[0] + 30 * wake_room.SHARE)
 
-    def test_only_a_conversation_about_to_end_or_compact_is_not_told(self):
+    def test_only_a_conversation_about_to_end_or_compact_is_not_told(self) -> None:
         for mark in (wakenames.FINISHED, wakenames.RESTARTING, wakenames.COMPACT):
             self.attrs = {"role": "担当", mark: "s1"}
             self.assertIsNone(self.look(3), mark)
         self.attrs = {"role": "担当", wakenames.REST: "s1"}   # 裏の処理が残って空にできずに待つ会話は、まだ使い続けている
         self.assertTrue(self.look(3))
 
-    def test_it_stays_silent_when_it_cannot_remember_or_measure(self):
+    def test_it_stays_silent_when_it_cannot_remember_or_measure(self) -> None:
         # 覚えられないまま知らせると、知らせで始まったターンの終わりにまた同じ文を送り続ける
         os.mkdir(os.path.join(self.job, wake_room.MARK))
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertIsNone(self.look(3))
         self.assertIn("知らせられない", err.getvalue())
 
-    def test_the_watcher_wakes_the_conversation_only_over_the_line(self):
+    def test_the_watcher_wakes_the_conversation_only_over_the_line(self) -> None:
         for gib, code in ((3, 2), (1, 0)):
             with self.subTest(gib=gib):
-                self.size, err, rounds = gib * GIB, io.StringIO(), []
+                self.size, err = gib * GIB, io.StringIO()
+                rounds: list[float] = []
                 got = wake.watch(wakemark.Seat(self.got["inbox"], self.got["place"], ["c/d"], "s1", 7), f"t{gib}", err,
                                  wake.Asks(idle=self.room()),
                                  wake.Clock(now=lambda: self.clock[0], pause=rounds.append, parent=lambda: 7 if len(rounds) < 4 else 8))
                 self.assertEqual((got, err.getvalue().startswith(tmproom.HEAD)), (code, code == 2))
 
-    def test_a_turn_started_by_the_notice_keeps_the_waiting_mark(self):
+    def test_a_turn_started_by_the_notice_keeps_the_waiting_mark(self) -> None:
         # 人の文で始まったターンだけが回答待ちの印を外す。印を外す道に入れば attrs_of が呼ばれる
-        read = []
-        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "Stop hook blocking error from command: " + self.look(2)},
-                                   attrs_of=lambda cwd: Attrs.of(read.append(cwd) or {}))
+        read: list[str] = []
+        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "Stop hook blocking error from command: " + given(self.look(2))},
+                                   attrs_of=lambda cwd: Attrs.of(noted(read, cwd, {})))
         self.assertEqual(read, [])
-        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "どう？"}, attrs_of=lambda cwd: Attrs.of(read.append(cwd) or {}))
+        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "どう？"}, attrs_of=lambda cwd: Attrs.of(noted(read, cwd, {})))
         self.assertEqual(read, [self.got["cwd"]])
 
-    def test_the_hook_watches_the_area_of_a_background_conversation(self):
+    def test_the_hook_watches_the_area_of_a_background_conversation(self) -> None:
         # 待ち受けの入口が、keepalive も遅れた差し戻しも無い会話（SessionStart）でも、置き場を見る口を渡す
         pathlib.Path(self.tmp).mkdir()
         pathlib.Path(self.tmp, "x").write_bytes(b"x" * 100_000)
-        payload = {"hook_event_name": "SessionStart", "cwd": self.got["cwd"]}
+        payload: Payload = {"hook_event_name": "SessionStart", "cwd": self.got["cwd"]}
         with mock.patch.object(tmproom, "LINE", 50_000), mock.patch.dict(os.environ, {"CLAUDE_JOB_DIR": self.job}):
-            self.assertTrue(wake_hook._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO())().startswith(tmproom.HEAD))
+            self.assertTrue(given(given(wake_hook._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO()))()).startswith(tmproom.HEAD))
         with mock.patch.dict(os.environ):
             os.environ.pop("CLAUDE_JOB_DIR", None)
             self.assertIsNone(wake_hook._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO()))   # 裏の会話でない
 
-    def test_the_largest_areas_are_listed_with_the_names_of_their_conversations(self):
+    def test_the_largest_areas_are_listed_with_the_names_of_their_conversations(self) -> None:
         home = scratch()
         for job, size in (("aaaa1111", 100_000), ("bbbb2222", 400_000)):
             place = pathlib.Path(home, "jobs", job, "tmp")
@@ -173,7 +185,7 @@ class Swollen(unittest.TestCase):
         self.assertEqual([name for name, _ in rows], ["会話 bbbb2222", "調べもの"])
         self.assertGreaterEqual(rows[0][1], 400_000)
 
-    def test_measure_counts_what_is_on_the_disk_and_names_the_folders_to_delete(self):
+    def test_measure_counts_what_is_on_the_disk_and_names_the_folders_to_delete(self) -> None:
         for name in ("a", "b"):
             place = pathlib.Path(self.tmp, "tmpdir", "old", name)
             place.mkdir(parents=True)
@@ -188,38 +200,43 @@ class Swollen(unittest.TestCase):
 
 
 class Room(unittest.TestCase):
-    def test_need_is_the_reserve_and_the_checkout(self):
+    def test_need_is_the_reserve_and_the_checkout(self) -> None:
         self.assertEqual(provision.room_need(GIB), provision.ROOM_RESERVE + GIB)
         self.assertEqual(provision.room_need(None), provision.ROOM_RESERVE + provision.ROOM_FALLBACK)
 
-    def test_short_only_when_free_is_known_and_below_the_need(self):
+    def test_short_only_when_free_is_known_and_below_the_need(self) -> None:
         self.assertIsNone(provision.room_short(None, GIB))   # 読めないときは止めない
         self.assertIsNone(provision.room_short(2 * GIB, 2 * GIB))
         said = provision.room_short(GIB, 6 * GIB)
-        self.assertIn("ディスクの空きが足りない（空き 1.0 GB・要る空き 6.0 GB）", said)
-        self.assertIn("--clean --apply", said)
+        self.assertIn("ディスクの空きが足りない（空き 1.0 GB・要る空き 6.0 GB）", given(said))
+        self.assertIn("--clean --apply", given(said))
 
-    def test_tree_bytes_sums_the_size_column_and_skips_submodules(self):
+    def test_tree_bytes_sums_the_size_column_and_skips_submodules(self) -> None:
         out = ("100644 blob aaa      12\ta.txt\n"
                "160000 commit bbb       -\tsub\n"
                "100644 blob ccc       30\tdir/b b.txt\n")
-        got = gitx.tree_bytes("/x", runner=lambda argv: subprocess.CompletedProcess(argv, 0, out, ""))
+        def listed(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        def failed(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(argv, 128, "", "bad")
+        got = gitx.tree_bytes("/x", runner=listed)
         self.assertEqual(got, 42)
-        self.assertIsNone(gitx.tree_bytes("/x", runner=lambda argv: subprocess.CompletedProcess(argv, 128, "", "bad")))
+        self.assertIsNone(gitx.tree_bytes("/x", runner=failed))
 
 
 class TaskRoom(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.cfg, self.root, self.g = fake_cfg()
         fakegit.forbid_real_git(self)
         self.brief = str(pathlib.Path(self.root).parent / "brief.md")
         pathlib.Path(self.brief).write_text("タスク", encoding="utf-8")
 
-    def run_task(self, ports, *extra):
+    def run_task(self, ports: FakePorts, *extra: str) -> tuple[int | None, str]:
         ports._cwd = gitx_source(self.cfg)   # 本社（代表の clone）から打つ
         return run_main(["--config", self.cfg, "--task", "直し", "--branch", "task/fix", "--brief", self.brief, *extra], ports)
 
-    def test_a_new_department_is_refused_before_the_place_is_made_when_the_disk_is_short(self):
+    def test_a_new_department_is_refused_before_the_place_is_made_when_the_disk_is_short(self) -> None:
         ports = FakePorts([], git=self.g)
         ports.free = GIB
         rc, out = self.run_task(ports)
@@ -231,7 +248,7 @@ class TaskRoom(unittest.TestCase):
         self.assertIn("大きい順: 「移し替え」14.0 GB・「調べもの」1.0 GB（", out)   # 何が食っているかを、止めた文で分かるようにする
         self.assertNotIn("task/fix", self.g.heads.values())   # 作業場を作っていない
 
-    def test_dry_run_tells_the_free_and_needed_room(self):
+    def test_dry_run_tells_the_free_and_needed_room(self) -> None:
         ports = FakePorts([], git=self.g)
         ports.free = GIB
         rc, out = self.run_task(ports, "--dry-run")
@@ -240,36 +257,55 @@ class TaskRoom(unittest.TestCase):
         self.assertIn("足りないので、実際の回は止める", out)
 
 
+class Changed(typing.TypedDict, total=False):
+    """作業場の 1 件のうち、既定と違えるフィールド。"""
+
+    branch: str | None
+    head: str | None
+    locked: str | None
+
+
+class Looks(typing.TypedDict, total=False):
+    """AgentPlaces.rows に渡す、作業場の見え方。"""
+
+    open_cwds: Collection[str | None]
+    clean_: bool
+    stashed: bool
+    in_main: bool
+    touched: float | None
+
+
 class AgentPlaces(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.source = scratch()
         self.base = os.path.join(self.source, ".claude", "worktrees")
         os.makedirs(self.base)
         self.now = time.time()
 
-    def entry(self, name, **kw):
+    def entry(self, name: str, **kw: Unpack[Changed]) -> Worktree:
         path = os.path.join(self.base, name)
         os.makedirs(path, exist_ok=True)
         return {"path": path, "branch": f"worktree-{name}", "head": "a" * 40, "locked": None, **kw}
 
-    def rows(self, entries, open_cwds=(), clean_=True, stashed=False, in_main=True, touched=None):
+    def rows(self, entries: list[Worktree], open_cwds: Collection[str | None] = (), clean_: bool = True, stashed: bool = False, in_main: bool = True,
+             touched: float | None = None) -> list[AgentPlace]:
         last = self.now - 2 * agentplaces.IDLE_MIN * 60 if touched is None else touched
         work = agentplaces.Work(lambda p: clean_, lambda p, b: stashed, lambda p, sha: in_main, lambda p: last)
         return agentplaces.rows(entries, self.source, open_cwds, work, self.now)
 
-    def reason(self, entries, **kw):
+    def reason(self, entries: list[Worktree], **kw: Unpack[Looks]) -> str | None:
         [row] = self.rows(entries, **kw)
         return row["reason"]
 
-    def test_only_agent_worktrees_under_the_source_are_listed(self):
-        other = {"path": os.path.join(self.source, "elsewhere", "agent-x"), "branch": "b", "head": "a" * 40, "locked": None}
+    def test_only_agent_worktrees_under_the_source_are_listed(self) -> None:
+        other: Worktree = {"path": os.path.join(self.source, "elsewhere", "agent-x"), "branch": "b", "head": "a" * 40, "locked": None}
         os.makedirs(other["path"])
         named = self.entry("not-agent")
         rows = self.rows([self.entry("agent-a1"), other, named])
         self.assertEqual([r["path"] for r in rows], [os.path.join(self.base, "agent-a1")])
         self.assertTrue(rows[0]["removable"])
 
-    def test_reasons_to_keep(self):
+    def test_reasons_to_keep(self) -> None:
         self.assertEqual(self.reason([self.entry("agent-a", locked="claude agent")]), "locked")
         self.assertEqual(self.reason([self.entry("agent-a")], open_cwds=[os.path.join(self.base, "agent-a", "sub")]), "session")
         self.assertEqual(self.reason([self.entry("agent-a")], clean_=False), "dirty")
@@ -278,96 +314,92 @@ class AgentPlaces(unittest.TestCase):
         self.assertEqual(self.reason([self.entry("agent-a", head=None)]), "unpushed")
         self.assertEqual(self.reason([self.entry("agent-a")], touched=self.now - 60), "recent")
 
-    def test_a_stash_is_looked_for_on_a_detached_place_too(self):
+    def test_a_stash_is_looked_for_on_a_detached_place_too(self) -> None:
         # ブランチに乗っていない作業場も、stash の有無を口に聞く（ブランチは None のまま渡す）
         self.assertEqual(self.reason([self.entry("agent-a", branch=None)], stashed=True), "unpushed")
         self.assertIsNone(self.reason([self.entry("agent-b", branch=None)]))
 
-    def test_a_missing_folder_is_not_listed(self):
-        e = {"path": os.path.join(self.base, "agent-gone"), "branch": "b", "head": "a" * 40, "locked": None}
+    def test_a_missing_folder_is_not_listed(self) -> None:
+        e: Worktree = {"path": os.path.join(self.base, "agent-gone"), "branch": "b", "head": "a" * 40, "locked": None}
         self.assertEqual(self.rows([e]), [])
 
-    def test_remove_runs_worktree_remove_without_force_and_deletes_the_branch(self):
-        row = {"path": os.path.join(self.base, "agent-a"), "branch": "worktree-agent-a", "head": "a" * 40}
+    def test_remove_runs_worktree_remove_without_force_and_deletes_the_branch(self) -> None:
+        row: AgentPlace = {"path": os.path.join(self.base, "agent-a"), "branch": "worktree-agent-a", "head": "a" * 40, "removable": True, "reason": None}
         os.makedirs(row["path"])
-        calls = []
+        calls: list[tuple[str, str, str]] = []
 
-        class G:
-            @staticmethod
-            def remove_worktree(source, path):
+        class G(GitStub):
+            def remove_worktree(self, source: str, path: str) -> None:
                 calls.append(("remove", source, path))
                 os.rmdir(path)
 
-            @staticmethod
-            def delete_branch(source, branch, sha):
-                calls.append(("branch", branch, sha))
+            def delete_branch(self, source: str, branch: str, expected_sha: str) -> str:
+                calls.append(("branch", branch, expected_sha))
                 return "deleted"
 
-        out = agentplaces.remove(row, self.source, G)
+        out = agentplaces.remove(row, self.source, G())
         self.assertEqual(out, {"path": row["path"], "removed": True, "branch_deleted": True, "detail": None})
         self.assertEqual(calls, [("remove", self.source, row["path"]), ("branch", "worktree-agent-a", "a" * 40)])
 
-    def test_remove_keeps_the_branch_when_git_refuses(self):
-        row = {"path": os.path.join(self.base, "agent-a"), "branch": "worktree-agent-a", "head": "a" * 40}
+    def test_remove_keeps_the_branch_when_git_refuses(self) -> None:
+        row: AgentPlace = {"path": os.path.join(self.base, "agent-a"), "branch": "worktree-agent-a", "head": "a" * 40, "removable": True, "reason": None}
         os.makedirs(row["path"])
 
-        class G:
-            @staticmethod
-            def remove_worktree(source, path):
+        class G(GitStub):
+            def remove_worktree(self, source: str, path: str) -> None:
                 raise gitx.GitError("contains modified or untracked files")
 
-            @staticmethod
-            def delete_branch(source, branch, sha):
+            def delete_branch(self, source: str, branch: str, expected_sha: str) -> str:
                 raise AssertionError("場所を消せなかったらブランチを消さない")
 
-        out = agentplaces.remove(row, self.source, G)
+        out = agentplaces.remove(row, self.source, G())
         self.assertFalse(out["removed"])
-        self.assertIn("modified or untracked", out["detail"])
+        self.assertIn("modified or untracked", given(out["detail"]))
 
 
 class AppliedIn(unittest.TestCase):
     """gitx.applied_in: rebase・cherry-pick でメインブランチに入ったサブエージェントのブランチは、先頭が祖先でなくても入ったとみなす
     （my_notes で 2026-11-28 に、18 個中 10 個がこれで残った。タスク 3c8c5d）。merge の commit を含むブランチは git cherry が見ないので残す。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.repo = scratch()
         self.git("init", "-q", "-b", "main")
         self.commit("init", "a.txt", "a\n")
 
-    def git(self, *args):
+    def git(self, *args: str) -> str:
         return git("-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t", *args)
 
-    def commit(self, msg, name, text):
+    def commit(self, msg: str, name: str, text: str) -> str:
         pathlib.Path(self.repo, name).write_text(text, encoding="utf-8")
         self.git("add", name)
         self.git("commit", "-q", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
-    def branch(self, name, *files):
+    def branch(self, name: str, *files: str) -> list[str]:
         self.git("switch", "-q", "-c", name, "main")
         heads = [self.commit(f"{name} {f}", f, f"{name} {f}\n") for f in files]
         self.git("switch", "-q", "main")
         return heads
 
-    def test_ancestor_counts(self):
+    def test_ancestor_counts(self) -> None:
         [head] = self.branch("worktree-agent-a", "b.txt")
         self.git("merge", "-q", "--ff-only", "worktree-agent-a")
         self.assertTrue(gitx.applied_in(self.repo, head, "main"))
 
-    def test_cherry_picked_commits_count(self):
+    def test_cherry_picked_commits_count(self) -> None:
         heads = self.branch("worktree-agent-a", "b.txt", "c.txt")
         self.commit("main moves", "m.txt", "m\n")   # 先頭を祖先でなくする
         self.git("cherry-pick", *heads)
         self.assertFalse(gitx.is_ancestor(self.repo, heads[-1], "main"))
         self.assertTrue(gitx.applied_in(self.repo, heads[-1], "main"))
 
-    def test_one_commit_not_in_main_keeps_it(self):
+    def test_one_commit_not_in_main_keeps_it(self) -> None:
         heads = self.branch("worktree-agent-a", "b.txt", "c.txt")
         self.commit("main moves", "m.txt", "m\n")
         self.git("cherry-pick", heads[0])
         self.assertFalse(gitx.applied_in(self.repo, heads[-1], "main"))
 
-    def test_a_merge_commit_keeps_it(self):
+    def test_a_merge_commit_keeps_it(self) -> None:
         [side] = self.branch("side", "s.txt")
         self.git("switch", "-q", "-c", "worktree-agent-a", "main")
         self.git("merge", "-q", "--no-ff", "-m", "merge side", "side")
@@ -377,24 +409,23 @@ class AppliedIn(unittest.TestCase):
         self.git("cherry-pick", side)
         self.assertFalse(gitx.applied_in(self.repo, head, "main"))
 
-    def test_unreadable_upstream_keeps_it(self):
+    def test_unreadable_upstream_keeps_it(self) -> None:
         [head] = self.branch("worktree-agent-a", "b.txt")
         self.assertFalse(gitx.applied_in(self.repo, head, "origin/no-such"))
 
 
 class KeptTmpSkips(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = pathlib.Path(scratch())
-        self.common = scratch()
+        self.common = common = scratch()
 
-        class G:
-            @staticmethod
-            def common_dir(source):
-                return self.common
+        class G(GitStub):
+            def common_dir(self, cwd: str) -> str | None:
+                return common
 
-        self.g = G
+        self.g = G()
 
-    def test_tmpdir_rebuilt_folders_and_big_files_are_not_copied(self):
+    def test_tmpdir_rebuilt_folders_and_big_files_are_not_copied(self) -> None:
         (self.tmp / cleankeep.TMPDIR_NAME / "x").mkdir(parents=True)
         (self.tmp / cleankeep.TMPDIR_NAME / "x" / "f").write_text("tmp", encoding="utf-8")
         (self.tmp / "work" / ".venv" / "lib").mkdir(parents=True)
@@ -404,16 +435,16 @@ class KeptTmpSkips(unittest.TestCase):
             f.truncate(cleankeep.KEPT_FILE_LIMIT + 1)
         n, dest = cleankeep.keep_tmp(str(self.tmp), "/src", "s1", self.g)
         self.assertEqual(n, 2)   # work と big.bin（tmpdir は数えない）
-        self.assertEqual(pathlib.Path(dest, "work", "note.md").read_text(encoding="utf-8"), "keep")
-        self.assertFalse(os.path.exists(os.path.join(dest, cleankeep.TMPDIR_NAME)))
-        self.assertFalse(os.path.exists(os.path.join(dest, "work", ".venv")))
-        self.assertFalse(os.path.exists(os.path.join(dest, "big.bin")))
-        listed = pathlib.Path(dest, cleankeep.SKIPPED).read_text(encoding="utf-8")
+        self.assertEqual(pathlib.Path(given(dest), "work", "note.md").read_text(encoding="utf-8"), "keep")
+        self.assertFalse(os.path.exists(os.path.join(given(dest), cleankeep.TMPDIR_NAME)))
+        self.assertFalse(os.path.exists(os.path.join(given(dest), "work", ".venv")))
+        self.assertFalse(os.path.exists(os.path.join(given(dest), "big.bin")))
+        listed = pathlib.Path(given(dest), cleankeep.SKIPPED).read_text(encoding="utf-8")
         self.assertIn(f"work{os.sep}.venv/\t-", listed)
         self.assertIn(f"big.bin\t{cleankeep.KEPT_FILE_LIMIT + 1}", listed)
         self.assertIn(f"{cleankeep.TMPDIR_NAME}/\t-", listed)
 
-    def test_only_tmpdir_means_nothing_to_copy(self):
+    def test_only_tmpdir_means_nothing_to_copy(self) -> None:
         (self.tmp / cleankeep.TMPDIR_NAME).mkdir()
         (self.tmp / cleankeep.TMPDIR_NAME / "f").write_text("tmp", encoding="utf-8")
         self.assertEqual(cleankeep.keep_tmp(str(self.tmp), "/src", "s2", self.g), (0, None))

@@ -1,19 +1,21 @@
 """入口（dispatch.py）の設定と元の clone の読み方を見る組（RealPorts・Preflight・Init・Check）。git は一時のフォルダの本物。
 test_dispatch.py の続き。共通の物は dispatch_cases.py。"""
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import re
 import subprocess
+import typing
 import unittest
 
 from . import DISPATCH
-from .test_provision import git, make_world
+from .gitworld import git, make_world
 import claudex
 import claudex_trust
 import config
-import dispatch
 import wiring
 import ghx
 import gitx
@@ -23,34 +25,41 @@ import termsettings
 from . import scratch
 
 from .dispatch_cases import make_cfg, quiet_ports, FakePorts, gitx_source, run_main
+from .typed import given, noted
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from accounttypes import NamedPlace
 
 
-def tab_account(name, limits=True):
+def tab_account(name: str, limits: bool = True) -> config.Account:
     """タブバーに使用率を並べるアカウント（limits が偽なら、使用率の枠が無い）。"""
     return config.Account(name, f"claude-{name}", None, None, limits)
 
 
 class RealPorts(unittest.TestCase):
-    def test_real_trust_writes_in_the_accounts_config_file(self):
+    def test_real_trust_writes_in_the_accounts_config_file(self) -> None:
         d = pathlib.Path(scratch())
         (d / ".claude.json").write_text(json.dumps({"projects": {"/s": {"hasTrustDialogAccepted": True}}}))
-        ports = dispatch.Ports(env={"HOME": "/nowhere"})
-        self.assertEqual(ports.trust({"name": "p2", "config_dir": str(d)}, "/s", "/s-pr-1"), "inherited")
+        ports = wiring.Ports(env={"HOME": "/nowhere"})
+        account: NamedPlace = {"name": "p2", "config_dir": str(d)}
+        self.assertEqual(ports.trust(account, "/s", "/s-pr-1"), "inherited")
         # 鍵は記号のリンクを解いた形を、元の鍵（/s）の区切りに揃えた物（Windows では解くとドライブ名が付き D:/s-pr-1 になる）
         key = os.path.realpath("/s-pr-1").replace(os.sep, "/")
         self.assertTrue(json.loads((d / ".claude.json").read_text())["projects"][key]["hasTrustDialogAccepted"])
 
-    def test_real_trust_carries_the_source_mark_over_from_another_account(self):
+    def test_real_trust_carries_the_source_mark_over_from_another_account(self) -> None:
         mine, other = pathlib.Path(scratch()), pathlib.Path(scratch())
         (mine / ".claude.json").write_text(json.dumps({"projects": {}}))
         (other / ".claude.json").write_text(json.dumps({"projects": {"/s": {"hasTrustDialogAccepted": True}}}))
-        ports = dispatch.Ports(env={"HOME": "/nowhere"})
+        ports = wiring.Ports(env={"HOME": "/nowhere"})
         others = [config.Account("p1", "claude-p1", str(other)), config.Account("p2", "claude-p2", str(mine))]
-        self.assertEqual(ports.trust({"name": "p2", "config_dir": str(mine)}, "/s", "/s-pr-1", others), "inherited")
+        account: NamedPlace = {"name": "p2", "config_dir": str(mine)}
+        self.assertEqual(ports.trust(account, "/s", "/s-pr-1", others), "inherited")
         self.assertTrue(claudex_trust.is_trusted(str(mine / ".claude.json"), "/s"))
         self.assertTrue(claudex_trust.is_trusted(str(mine / ".claude.json"), "/s-pr-1"))
 
-    def test_account_without_config_dir_follows_a_fresh_login_shell_not_this_session(self):
+    def test_account_without_config_dir_follows_a_fresh_login_shell_not_this_session(self) -> None:
         # dispatch はふつう、別のアカウントの Claude Code の会話の中から走る。その会話の CLAUDE_CONFIG_DIR は、
         # 作業場のペインで起動する config_dir 無しのアカウントのフォルダではない。ペインの新しいログインのシェルが持つ値を使う
         session = {"HOME": "/h", "CLAUDE_CONFIG_DIR": "/h/.claude-p2"}
@@ -62,38 +71,38 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(config.effective_config_dir(config.Account("main", "claude"), ports.account_env), "/h/.claude-mine")
         self.assertEqual(session["CLAUDE_CONFIG_DIR"], "/h/.claude-p2")  # 渡した環境は壊さない
 
-    def test_login_config_dir_reads_only_the_marked_value(self):
+    def test_login_config_dir_reads_only_the_marked_value(self) -> None:
         # ログインのシェルは、起動のときに挨拶などを出すことがある。印で挟んだ所だけを読む。今の会話の値は渡さない
-        seen = []
+        seen: list[Mapping[str, str]] = []
 
-        def run(argv, **kw):
-            seen.append(kw["env"])
+        def run(argv: list[str], *, env: Mapping[str, str], **kw: object) -> subprocess.CompletedProcess[str]:
+            seen.append(env)
             return subprocess.CompletedProcess(argv, 0, "welcome!\n@@CLAUDE_CONFIG_DIR=/h/.claude-x@@\n", "")
-        argv = []
+        argv: list[list[str]] = []
 
-        def run2(a, **kw):
+        def run2(a: list[str], *, env: Mapping[str, str], **kw: object) -> subprocess.CompletedProcess[str]:
             argv.append(a)
-            return run(a, **kw)
+            return run(a, env=env, **kw)
         self.assertEqual(wiring._login_config_dir({"SHELL": "/bin/zsh", "CLAUDE_CONFIG_DIR": "/h/.claude-p2"}, run2, platform="linux"),
                          "/h/.claude-x")
         self.assertNotIn("CLAUDE_CONFIG_DIR", seen[0])
         # ペインのシェルと同じく、ログインのシェルの設定（.zprofile・.bash_profile）も、対話のシェルの設定も読ませる
         self.assertEqual(argv[0][:2], ["/bin/zsh", "-lic"])
 
-        def empty(argv, **kw):
+        def empty(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(argv, 0, "@@CLAUDE_CONFIG_DIR=@@\n", "")
         self.assertIsNone(wiring._login_config_dir({}, empty, platform="linux"))
 
-    def test_without_a_posix_shell_the_pane_uses_the_default_folder(self):
-        def boom(*a, **kw):
+    def test_without_a_posix_shell_the_pane_uses_the_default_folder(self) -> None:
+        def boom(*a: object, **kw: object) -> typing.NoReturn:
             raise AssertionError("シェルを起動した")
         self.assertIsNone(wiring._login_config_dir({"CLAUDE_CONFIG_DIR": "/h/.claude-p2"}, boom, platform="win32"))
 
-    def test_gone_plugin_paths_with_backslashes_are_found(self):
+    def test_gone_plugin_paths_with_backslashes_are_found(self) -> None:
         gone = r"C:\Users\me\.claude\plugins\cache\m\works-dispatch\0.1.0\dispatch\limits.py"
         self.assertEqual(termsettings.gone_plugin_paths([f'command = "py {gone} --accounts x show a"']), [(gone, "もう無い")])
 
-    def test_gone_plugin_paths_inside_escaped_json_and_toml_strings_are_read_unescaped(self):
+    def test_gone_plugin_paths_inside_escaped_json_and_toml_strings_are_read_unescaped(self) -> None:
         # settings.json と herdr の TOML は、文字列の中の \ を \\ と書く。書かれた形のままでは、パスが別物になる
         gone = r"C:\Users\me\.claude\plugins\cache\m\works-dispatch\0.1.0\dispatch\activity.py"
         d = pathlib.Path(scratch())
@@ -106,7 +115,7 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(termsettings.gone_plugin_paths(termsettings.setting_strings(d / "broken.toml")), [(gone, "もう無い")])  # 読めない形はそのまま
         self.assertEqual(termsettings.setting_strings(d / "missing.json"), [])
 
-    def test_plugin_notes_name_install_records_pointing_at_gone_folders(self):
+    def test_plugin_notes_name_install_records_pointing_at_gone_folders(self) -> None:
         # 2026-10-18、~/.claude-p2 の控えに、消えた置き場（gates 0.7.0・attention 0.10.1）を指す project の範囲の項目が残っていた
         cfg = pathlib.Path(scratch())
         here = cfg / "plugins" / "cache" / "m" / "gates" / "0.8.0"
@@ -119,7 +128,7 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("gates@m（project）", notes[0])
 
-    def test_plugin_notes_name_a_tab_bar_entry_that_was_removed(self):
+    def test_plugin_notes_name_a_tab_bar_entry_that_was_removed(self) -> None:
         # ~/.cache が掃除されて写した入口が消えると、タブバーの表示と使用率の取り直しが黙って止まる
         d = pathlib.Path(scratch())
         (d / "run-python.sh").write_text("")
@@ -129,13 +138,13 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(len(notes), 1, notes)
         self.assertIn(f"入口 {d / 'limits-entry.py'} が無い", notes[0])
 
-    def tab_bar_notes(self, entries, accounts):
+    def tab_bar_notes(self, entries: Iterable[str], accounts: Sequence[config.Account]) -> list[str]:
         """herdr の設定の tab_bar_right に entries を貼った形で、使用率の並びについて出る注記。"""
         toml = pathlib.Path(scratch()) / "config.toml"
         toml.write_text("[ui]\ntab_bar_right = [\n" + "\n".join(entries) + "\n]\n", encoding="utf-8")
         return termsettings.tab_bar_notes(toml, accounts)
 
-    def test_tab_bar_notes_name_accounts_that_are_not_shown(self):
+    def test_tab_bar_notes_name_accounts_that_are_not_shown(self) -> None:
         known = tab_account("main"), tab_account("p1")
         lines = limits_tabbar.herdr_entries(known, "/l/limits-entry.py", "/l/accounts.json")
         self.assertEqual(self.tab_bar_notes(lines, (*known, tab_account("nim", False))), [])   # 使用率の枠の無いアカウントは、並ばないのが正しい
@@ -148,7 +157,7 @@ class RealPorts(unittest.TestCase):
         self.assertEqual(self.tab_bar_notes(['{ type = "hostname" },'], known), [])   # 使用率の行を貼っていない
         self.assertEqual(termsettings.tab_bar_notes(pathlib.Path(scratch()) / "missing.toml", known), [])
 
-    def test_tab_bar_notes_name_accounts_whose_line_gives_up_too_soon(self):
+    def test_tab_bar_notes_name_accounts_whose_line_gives_up_too_soon(self) -> None:
         known = tab_account("main"), tab_account("p1")
         lines = limits_tabbar.herdr_entries(known, "/l/limits-entry.py", "/l/accounts.json")
         for p1, said in ((re.sub(r"timeout_seconds = \d+", "timeout_seconds = 5", lines[1]), "5"),   # 前の版の行を貼ったまま
@@ -161,7 +170,7 @@ class RealPorts(unittest.TestCase):
         longer = [re.sub(r"timeout_seconds = \d+", "timeout_seconds = 600", x).replace("interval_seconds = 30", "interval_seconds = 60") for x in lines]
         self.assertEqual(self.tab_bar_notes(longer, known), [])   # 長い打ち切りと別の間隔は、行が消えないので言わない
 
-    def test_gone_plugin_paths_finds_orphaned_and_not_installed_versions(self):
+    def test_gone_plugin_paths_finds_orphaned_and_not_installed_versions(self) -> None:
         # 2026-10-18、herdr のタブバーが .orphaned_at の付いた 0.1.3 を呼び続けていた。在るうちは「もう無い」で見つからない
         cache = pathlib.Path(scratch()) / "plugins" / "cache" / "m" / "works-dispatch"
         for v in ("0.1.3", "0.2.0", "0.3.0"):
@@ -175,15 +184,15 @@ class RealPorts(unittest.TestCase):
         self.assertNotIn(str(cache / "0.3.0" / "dispatch" / "limits.py"), got)
         self.assertEqual([p for p, _ in termsettings.gone_plugin_paths(texts)], [str(cache / "0.1.3" / "dispatch" / "limits.py")])  # 入っている場所が分からなければ版では比べない
 
-    def test_real_ports_carry_the_herdr_and_git_modules(self):
+    def test_real_ports_carry_the_herdr_and_git_modules(self) -> None:
         # 偽物の Ports は herdr と git を自分で持つので、本物から消えても Main の試験は通ってしまう
-        ports = dispatch.Ports()
+        ports = wiring.Ports()
         self.assertIs(ports.term, real_herdr)
         self.assertIs(ports.git, gitx)
 
 
 class Preflight(unittest.TestCase):
-    def test_reports_missing_herdr_methods_command_attention_source_and_notes_limits(self):
+    def test_reports_missing_herdr_methods_command_attention_source_and_notes_limits(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
         ports = quiet_ports(herdr_methods=lambda: {"pane.list"}, shell_has=lambda cmd: False, gh_ok=lambda repo, env=None: True)
@@ -196,7 +205,7 @@ class Preflight(unittest.TestCase):
         self.assertNotIn("元の clone", text)  # 元の clone は o/r の clone なので通る
         self.assertIn("a1", "\n".join(notes))  # 控えが無いのは止めずに 1 行
 
-    def test_task_needs_pane_names_and_background_flags_but_not_catchup(self):
+    def test_task_needs_pane_names_and_background_flags_but_not_catchup(self) -> None:
         # 部署の回は /catchup と 2 ターン目の文を見ず、ペインの名前と札（pane.rename・pane.report_metadata）と、裏の会話を起動する
         # claude の旗（--name・--bg・--settings）を見る。ほかの回では、それらは注記にとどめる（PR を開くのには要らない）
         cfg_path, root = make_cfg()
@@ -218,7 +227,7 @@ class Preflight(unittest.TestCase):
         self.assertIn("pane.rename", "\n".join(notes))
         self.assertIn("catchup", "\n".join(problems))
 
-    def test_spaces_rows_without_kind_stop_the_department_run_with_the_rows_to_add(self):
+    def test_spaces_rows_without_kind_stop_the_department_run_with_the_rows_to_add(self) -> None:
         # 部署の作業場の行に always か tmp かの印（$kind）を出すのは herdr の設定の前提。無ければ部署の回は止め、足す行を出す。
         # ほかの回（PR を開く）では注記にとどめる
         cfg_path, root = make_cfg()
@@ -244,7 +253,7 @@ class Preflight(unittest.TestCase):
         self.assertTrue(termsettings.spaces_show_kind(herdr_cfg))
         self.assertFalse(termsettings.spaces_show_kind(home / "missing.toml"))
 
-    def test_account_without_usage_window_gets_no_missing_limits_note(self):
+    def test_account_without_usage_window_gets_no_missing_limits_note(self) -> None:
         # 同じ設定・同じ口で、使用率の枠を持つ回と持たない回を比べる。枠を持たない回は、持つ回の注記から a1 の使用率の注記
         # （控えが無い・古い）だけが抜けた物になる。注記の言い回しに依らず、無い側の照合が常に緑にならない
         cfg_path, root = make_cfg()
@@ -258,7 +267,7 @@ class Preflight(unittest.TestCase):
         self.assertTrue(all("アカウント a1 " in n for n in dropped), dropped)
         self.assertEqual([n for n in with_window if n in without], without)
 
-    def test_missing_herdr_integration_is_a_note_with_the_install_command(self):
+    def test_missing_herdr_integration_is_a_note_with_the_install_command(self) -> None:
         # Claude Code の作業中の判定は herdr が画面から読むので、連携のフックが無くても動く。フックは会話の識別子を herdr に渡し、
         # herdr を立ち上げ直したときの会話の再開に使われる。止めずに、入れるコマンドを 1 行出す
         cfg_path, root = make_cfg()
@@ -273,7 +282,7 @@ class Preflight(unittest.TestCase):
         self.assertNotIn("integration", "\n".join(problems))
         self.assertEqual(text.count("integration install"), 1)
 
-    def test_herdr_and_hook_settings_pointing_at_a_gone_plugin_folder_are_noted(self):
+    def test_herdr_and_hook_settings_pointing_at_a_gone_plugin_folder_are_noted(self) -> None:
         # タブバーの行とサイドバーのフックは、プラグインの入った場所（版ごとのフォルダ）を指す。更新で消えると、
         # herdr はフィールドを黙って消し、フックは黙って何もしなくなるので、始める前の確かめで見つける
         cfg_path, root = make_cfg()
@@ -287,7 +296,7 @@ class Preflight(unittest.TestCase):
         herdr_cfg.parent.mkdir(parents=True)
         herdr_cfg.write_text(f'{{ command = "python3 {live}/limits.py --config x show a" }},\n'
                              f'{{ command = "python3 {gone}/limits.py --config x probe" }},\n')
-        settings = pathlib.Path(cfg.accounts[0].config_dir) / "settings.json"
+        settings = pathlib.Path(given(cfg.accounts[0].config_dir)) / "settings.json"
         settings.parent.mkdir(parents=True, exist_ok=True)
         settings.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"command": f"python3 {gone}/activity.py"}]}]}}))
         ports = quiet_ports(herdr_methods=lambda: wiring.HERDR_METHODS, shell_has=lambda c: True,
@@ -298,7 +307,7 @@ class Preflight(unittest.TestCase):
         self.assertIn(f"{gone}/activity.py", text)
         self.assertNotIn(f"{live}/limits.py", text)
 
-    def test_single_account_user_is_checked_in_the_default_folder(self):
+    def test_single_account_user_is_checked_in_the_default_folder(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
         home = pathlib.Path(root).parent / "home"
@@ -316,45 +325,45 @@ class Preflight(unittest.TestCase):
         self.assertNotIn("catchup", "\n".join(problems))
         self.assertNotIn("catchup", "\n".join(notes))
 
-    def test_repo_that_gh_cannot_read_is_a_problem(self):
+    def test_repo_that_gh_cannot_read_is_a_problem(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
-        asked = []
+        asked: list[str] = []
         ports = quiet_ports(herdr_methods=lambda: wiring.HERDR_METHODS, shell_has=lambda c: True,
-                               gh_ok=lambda repo, env=None: asked.append(repo) or False)
+                               gh_ok=lambda repo, env=None: noted(asked, repo, False))
         problems, _ = ports.preflight(cfg)
         self.assertEqual(asked, ["o/r"])
         self.assertIn("gh が o/r を読めない", "\n".join(problems))
 
-    def test_gh_check_uses_the_repos_gh_user_token(self):
+    def test_gh_check_uses_the_repos_gh_user_token(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
         cfg = cfg._replace(repos=(cfg.repos[0]._replace(gh_user="me-at-work"),))
-        seen = []
+        seen: list[dict[str, str] | None] = []
         ports = quiet_ports(herdr_methods=lambda: wiring.HERDR_METHODS, shell_has=lambda c: True,
-                               gh_ok=lambda repo, env=None: seen.append(env) or True,
+                               gh_ok=lambda repo, env=None: noted(seen, env, True),
                                gh_env=lambda repo: {"GH_TOKEN": f"token-of-{repo.gh_user}"})
         problems, _ = ports.preflight(cfg)
         self.assertEqual(seen, [{"GH_TOKEN": "token-of-me-at-work"}])
         # 一時のフォルダの名前に gh の 2 文字が混ざることがあるので、gh の問題の文の形で見る
         self.assertEqual([p for p in problems if p.startswith("gh ") or "gh が" in p or "gh のアカウント" in p], [])
 
-    def test_gh_user_without_a_token_is_a_problem(self):
+    def test_gh_user_without_a_token_is_a_problem(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
 
-        def no_token(repo):
+        def no_token(repo: config.Repo) -> typing.NoReturn:
             raise ghx.GhError("gh のアカウント me-at-work の鍵を取り出せない")
         ports = quiet_ports(herdr_methods=lambda: wiring.HERDR_METHODS, shell_has=lambda c: True,
                                gh_ok=lambda repo, env=None: True, gh_env=no_token)
         problems, _ = ports.preflight(cfg)
         self.assertIn("gh のアカウント me-at-work の鍵を取り出せない", "\n".join(problems))
 
-    def test_source_trusted_by_no_account_is_noted(self):
+    def test_source_trusted_by_no_account_is_noted(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
         cfg = cfg._replace(accounts=cfg.accounts + (config.Account("a2", "claude-a2", f"{root}/c2"),))
-        cdirs = [pathlib.Path(a.config_dir) for a in cfg.accounts]
+        cdirs = [pathlib.Path(given(a.config_dir)) for a in cfg.accounts]
         for cdir in cdirs:
             cdir.mkdir(parents=True, exist_ok=True)
             (cdir / ".claude.json").write_text(json.dumps({"projects": {}}))
@@ -364,14 +373,14 @@ class Preflight(unittest.TestCase):
         self.assertIn(f"どのアカウントも {cfg.repos[0].source} を信頼していない", "\n".join(notes))
         # 画面で起動できない会話にも手を示す: 手で書く信頼の印の置き場と鍵（Claude Code の文書の形。works-factory の会社のタスク 6ea42d）。
         # 置き場は設定の字に足した形のまま出す（Windows では / と \ が混じる）
-        self.assertIn(f'{os.path.join(cfg.accounts[0].config_dir, ".claude.json")} の projects["{os.path.realpath(cfg.repos[0].source)}"].hasTrustDialogAccepted を true にする',
+        self.assertIn(f'{os.path.join(given(cfg.accounts[0].config_dir), ".claude.json")} の projects["{os.path.realpath(cfg.repos[0].source)}"].hasTrustDialogAccepted を true にする',
                       "\n".join(notes))
         # どれか 1 つのアカウントが信頼していれば、ほかのアカウントには作業場を作るときに広げるので知らせない
         (cdirs[-1] / ".claude.json").write_text(json.dumps({"projects": {cfg.repos[0].source: {"hasTrustDialogAccepted": True}}}))
         _, notes = ports.preflight(cfg)
         self.assertNotIn("信頼していない", "\n".join(notes))
 
-    def test_copy_files_are_looked_for_in_copy_from(self):
+    def test_copy_files_are_looked_for_in_copy_from(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
         empty = pathlib.Path(root).parent / "keep"
@@ -381,18 +390,18 @@ class Preflight(unittest.TestCase):
         _, notes = ports.preflight(cfg)
         self.assertIn(f"写すファイルが {empty} に無い: frontend/.env.local", "\n".join(notes))
 
-    def test_herdr_that_cannot_list_the_sources_worktrees_is_a_problem(self):
+    def test_herdr_that_cannot_list_the_sources_worktrees_is_a_problem(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
 
-        def broken(source):
+        def broken(source: str) -> typing.NoReturn:
             raise real_herdr.Error(["herdr", "worktree", "list"], "not_a_git_repository")
         ports = quiet_ports(herdr_methods=lambda: wiring.HERDR_METHODS, shell_has=lambda c: True,
                             gh_ok=lambda repo, env=None: True, worktrees=broken)
         problems, _ = ports.preflight(cfg)
         self.assertIn("worktree を並べられない（herdr worktree list: not_a_git_repository）", "\n".join(problems))
 
-    def test_source_that_is_a_linked_worktree_is_a_problem(self):
+    def test_source_that_is_a_linked_worktree_is_a_problem(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
         linked = str(pathlib.Path(root, "feat-1"))
@@ -403,7 +412,7 @@ class Preflight(unittest.TestCase):
         problems, _ = ports.preflight(cfg)
         self.assertIn("linked worktree で、本体の checkout でない", "\n".join(problems))
 
-    def test_source_of_another_repo_is_a_problem(self):
+    def test_source_of_another_repo_is_a_problem(self) -> None:
         cfg_path, root = make_cfg()
         cfg = config.load(cfg_path, env={})
         cfg = cfg._replace(repos=(cfg.repos[0]._replace(repo="o/other"),))
@@ -414,11 +423,11 @@ class Preflight(unittest.TestCase):
 
 
 class Init(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.src, self.root = make_world()
         self.cfg = str(pathlib.Path(self.root).parent / "conf" / "dispatch.toml")
 
-    def test_writes_a_config_that_loads_with_the_sources_local_files(self):
+    def test_writes_a_config_that_loads_with_the_sources_local_files(self) -> None:
         rc, out = run_main(["--config", self.cfg, "--init", "--repo", "o/r", "--source", self.src], FakePorts([]))
         self.assertEqual(rc, 0, out)
         cfg = config.load(self.cfg, env={})
@@ -436,13 +445,13 @@ class Init(unittest.TestCase):
         for rel in pointed:
             self.assertTrue((DISPATCH.parent / rel).is_file(), rel)
 
-    def test_repo_that_is_not_the_origin_of_the_source_stops_before_writing(self):
+    def test_repo_that_is_not_the_origin_of_the_source_stops_before_writing(self) -> None:
         rc, out = run_main(["--config", self.cfg, "--init", "--repo", "o/other", "--source", self.src], FakePorts([]))
         self.assertEqual(rc, 2)
         self.assertIn("origin が o/r の clone で、--repo の o/other と合わない", out)
         self.assertFalse(pathlib.Path(self.cfg).exists())
 
-    def test_never_overwrites_an_existing_config(self):
+    def test_never_overwrites_an_existing_config(self) -> None:
         run_main(["--config", self.cfg, "--init", "--repo", "o/r", "--source", self.src], FakePorts([]))
         before = pathlib.Path(self.cfg).read_text(encoding="utf-8")
         rc, out = run_main(["--config", self.cfg, "--init", "--repo", "o/x", "--source", self.src], FakePorts([]))
@@ -450,17 +459,17 @@ class Init(unittest.TestCase):
         self.assertIn("上書きしない", out)
         self.assertEqual(pathlib.Path(self.cfg).read_text(encoding="utf-8"), before)
 
-    def test_needs_repo_and_source(self):
+    def test_needs_repo_and_source(self) -> None:
         rc, out = run_main(["--config", self.cfg, "--init"], FakePorts([]))
         self.assertEqual(rc, 2)
         self.assertIn("--repo", out)
 
 
 class Check(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.cfg, self.root = make_cfg()
 
-    def test_without_config_checks_the_department_needs_and_points_to_init(self):
+    def test_without_config_checks_the_department_needs_and_points_to_init(self) -> None:
         missing = str(pathlib.Path(self.root).parent / "none.toml")
         ports = FakePorts([])
         rc, out = run_main(["--config", missing, "--check"], ports)
@@ -468,14 +477,14 @@ class Check(unittest.TestCase):
         self.assertTrue(ports.preflight_task)
         self.assertIn("--init", out)
 
-    def test_all_good_says_so_and_writes_nothing(self):
+    def test_all_good_says_so_and_writes_nothing(self) -> None:
         ports = FakePorts([])
         rc, out = run_main(["--config", self.cfg, "--check"], ports)
         self.assertEqual(rc, 0)
         self.assertIn("足りない物は無い", out)
         self.assertEqual(ports.term.writes, [])
 
-    def test_clone_not_in_the_settings_checks_the_department_needs_instead_of_stopping(self):
+    def test_clone_not_in_the_settings_checks_the_department_needs_instead_of_stopping(self) -> None:
         # 2026-10-19 の works-factory の会社で「設定の repos に無い」で止まり、要らない [[repos]] を手で書いた
         other = str(pathlib.Path(self.root).parent / "other")
         git("clone", "-q", str(pathlib.Path(self.root).parent / "o" / "r.git"), other)
@@ -496,22 +505,22 @@ class Check(unittest.TestCase):
         rc, out = run_main(["--config", self.cfg, "--check", "--repo", "o/nope"], FakePorts([]))
         self.assertEqual(rc, 2, out)
 
-    def test_clone_without_origin_head_is_a_note_with_the_fix(self):
+    def test_clone_without_origin_head_is_a_note_with_the_fix(self) -> None:
         src = gitx_source(self.cfg)
         git("-C", src, "remote", "set-head", "origin", "--delete")
         rc, out = run_main(["--config", self.cfg, "--check"], FakePorts([]))
         self.assertEqual(rc, 0, out)   # 止めない（会社の形を使わない会社もある）
         self.assertIn(f"git -C {src} remote set-head origin --auto", out)
 
-    def test_problems_and_notes_are_listed(self):
+    def test_problems_and_notes_are_listed(self) -> None:
         rc, out = run_main(["--config", self.cfg, "--check"], FakePorts([], problems=["herdr に届かない"]))
         self.assertEqual(rc, 2)
         self.assertIn("- herdr に届かない", out)
 
-    def test_claude_agents_failure_is_a_problem(self):
+    def test_claude_agents_failure_is_a_problem(self) -> None:
         ports = FakePorts([])
 
-        def broken(config_dir):
+        def broken(config_dir: str | None, include_done: bool = False) -> typing.NoReturn:
             raise claudex.Error("claude agents --json（x）: unknown command")
         ports.list_sessions = broken
         rc, out = run_main(["--config", self.cfg, "--check"], ports)

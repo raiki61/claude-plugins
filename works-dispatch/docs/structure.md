@@ -359,7 +359,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - 本体のコード: 1 ファイル 500 行以下、1 関数 50 行以下（`def` の行から最後の行まで。docstring も数える）。
 - 試験のコード: 1 ファイル 1000 行以下。長い試験の関数は、場合ごとの関数か、入力と期待の表に分ける。
 - 複雑さと文の数（本体と試験のコード）: 1 関数の複雑さ（ruff の C901。McCabe の複雑さ）と文の数（ruff の PLR0915）は、ルートの `ruff.toml` の線以下。
-- 型: `works-dispatch/mypy.ini` が `dispatch/` の下を全部見る（試験と `vendor/` を除く）。全部の関数に型を書き、`scripts/typecheck.sh`（mypy の strict）が 1 件でも止める。外から来た値（JSON・TOML・git や gh の出力）は、読む入口で 1 度だけ形（TypedDict）を名指し、中では素の辞書を文字列の鍵で引かない。形は、値を作る側の `*types.py`（型だけを持つ。例 `companytypes.py`・`porttypes.py`・`taskcore/viewtypes.py`）に書き、使う側は `if typing.TYPE_CHECKING:` の中で import する。必ず在るフィールドは、打ち間違いを拾える `[]` で読む（mypy は `.get` の外れた鍵を拾わない）。
+- 型: `works-dispatch/mypy.ini` が `dispatch/` の下を、試験も含めて全部見る（`vendor/` を除く）。全部の関数に型を書き、`scripts/typecheck.sh`（mypy の strict）が 1 件でも止める。外から来た値（JSON・TOML・git や gh の出力）は、読む入口で 1 度だけ形（TypedDict）を名指し、中では素の辞書を文字列の鍵で引かない。形は、値を作る側の `*types.py`（型だけを持つ。例 `companytypes.py`・`porttypes.py`・`taskcore/viewtypes.py`）に書き、使う側は `if typing.TYPE_CHECKING:` の中で import する。必ず在るフィールドは、打ち間違いを拾える `[]` で読む（mypy は `.get` の外れた鍵を拾わない）。
 - 重なり（本体のコード）: 重なったコード無し（jscpd。見ない所などの設定はルートの `.jscpd.json`、重なりと見なす長さは jscpd の既定値）。
 
 線の数はここに写さない。`scripts/code-dirt.sh` は、ファイルの行数も含めて、main へ入れるゲートの軽い検査（`scripts/light-check.sh`）と CI で、線を超えた物を 1 件でも止める。

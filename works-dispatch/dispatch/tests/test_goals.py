@@ -4,17 +4,21 @@ goal_link の射影（時刻の順の重ね合わせ・2 段の親・進みの�
 種類 area・area_link と goal の行の moved_to）の射影とコマンド（--area-add・--area-set・--area-link・--areas・--goal-move）と --ask … --area。
 ログは一時のフォルダの本物。"""
 
+from __future__ import annotations
+
 import contextlib
 import io
 import os
 import pathlib
 import re
 import tempfile
-import types
+import typing
 import unittest
 
 from deptattrs import Attrs
 from . import schemacheck
+from .portstubs import BarePorts, GitStub
+from .typed import given, party
 from .worlds import FlowWorld
 import dispatch
 import deptstart
@@ -26,6 +30,11 @@ from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as AR
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from typing import Unpack
+    from taskcore.viewtypes import Area, Goal, LogRow
+
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 G1, G2, G3, G4 = "g-111111", "g-222222", "g-333333", "g-444444"
 GID = re.compile(r"^g-[0-9a-f]{6}$")
@@ -33,39 +42,39 @@ AID = re.compile(r"^a-[0-9a-f]{6}$")
 R1, R2 = "a-aaaaaa", "a-bbbbbb"
 
 
-def ask(i, at, **kw):
+def ask(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
     return {"id": i, "kind": "ask", "at": at, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
             "to": {"company": "co", "name": "担当", "path": "/co/dept"}, "file": None, **kw}
 
 
-def goal(i, at, **kw):
+def goal(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
     return {"id": i, "kind": G.GOAL, "at": at, **kw}
 
 
-def update(i, at, gid, text, **kw):
+def update(i: str, at: float, gid: str, text: str, /, **kw: Unpack[LogRow]) -> LogRow:
     return {"id": i, "kind": G.UPDATE, "at": at, "goal": gid, "summary": text, "by": "相談", **kw}
 
 
-def link(i, at, ask_id, gid):
+def link(i: str, at: float, ask_id: str, gid: str | None, /) -> LogRow:
     return {"id": i, "kind": G.LINK, "at": at, "ask": ask_id, "goal": gid, "by": "相談"}
 
 
-def area(i, at, **kw):
+def area(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
     return {"id": i, "kind": AR.AREA, "at": at, **kw}
 
 
-def area_link(i, at, ask_id, aid):
+def area_link(i: str, at: float, ask_id: str, aid: str | None, /) -> LogRow:
     return AR.link_row(i, at, ask_id, aid, "相談")
 
 
-def valid(rows):
+def valid(rows: Sequence[LogRow]) -> list[str]:
     return schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger"))
 
 
 class Kinds(unittest.TestCase):
     """3 つの種類はログの一覧と行の形に載り、タスクの木・タスクの状態に入らない（--todo・待ち受け・Stop フックが飛ばす）。"""
 
-    def test_the_three_kinds_are_in_the_catalog_and_the_schema(self):
+    def test_the_three_kinds_are_in_the_catalog_and_the_schema(self) -> None:
         enum = schemacheck.schema("ledger")["properties"]["rows"]["items"]["properties"]["kind"]["enum"]
         for kind in (G.GOAL, G.UPDATE, G.LINK):
             self.assertIn(kind, ledger.KINDS)
@@ -73,7 +82,7 @@ class Kinds(unittest.TestCase):
             self.assertIn(kind, enum)
         self.assertEqual((G.GOAL, G.UPDATE, G.LINK), ("goal", "goal_update", "goal_link"))
 
-    def test_the_area_kinds_are_in_the_catalog_and_the_schema_and_leave_the_tree_alone(self):
+    def test_the_area_kinds_are_in_the_catalog_and_the_schema_and_leave_the_tree_alone(self) -> None:
         enum = schemacheck.schema("ledger")["properties"]["rows"]["items"]["properties"]["kind"]["enum"]
         for kind in (AR.AREA, AR.LINK):
             self.assertIn(kind, ledger.KINDS)
@@ -89,28 +98,28 @@ class Kinds(unittest.TestCase):
             self.assertIsNone(ledger.subject(r), r)
         self.assertEqual(valid(asks + extra), [])
 
-    def test_prototype_fields_are_gone_from_the_schema(self):
+    def test_prototype_fields_are_gone_from_the_schema(self) -> None:
         props = schemacheck.schema("ledger")["properties"]["rows"]["items"]["properties"]
         for field in ("tags", "priority", "state", "link"):
             self.assertNotIn(field, props)
 
-    def test_rows_of_the_three_kinds_pass_the_schema_with_nulls(self):
-        rows = [goal(G1, 1, title="ABCD に近づく", summary="…", parent=None, source="owner", status="active", due="2026-12-20", order=3,
-                     momentum="at_risk", momentum_note="手土産の案が未決のまま 3 日", by="owner",
-                     **{"from": {"name": "相談", "session": "s", "place": "/p"}}),
+    def test_rows_of_the_three_kinds_pass_the_schema_with_nulls(self) -> None:
+        rows: list[LogRow] = [{**goal(G1, 1, title="ABCD に近づく", summary="…", parent=None, source="owner", status="active", due="2026-12-20", order=3,
+                        momentum="at_risk", momentum_note="手土産の案が未決のまま 3 日", by="owner"),
+                 "from": {"name": "相談", "session": "s", "place": "/p"}},
                 goal(G1, 2, due=None, order=None, momentum=None, momentum_note=None, summary=None),
                 update("20261205-000001-cccccc", 3, G1, "調べ直しの結果報告が来た", ask=A),
                 link("20261205-000002-dddddd", 4, A, G1), link("20261205-000003-eeeeee", 5, A, None)]
         self.assertEqual(valid(rows), [])
 
-    def test_by_keeps_the_object_form_of_the_existing_kinds(self):
+    def test_by_keeps_the_object_form_of_the_existing_kinds(self) -> None:
         # 既存の種類（taken・withdrawn・reordered・remind-done）は by を {"session", "place"} の object で書く。目標の行の文字列の by を
         # 足しても、既存の行の形は変えない（docs/ledger.md の taken・remind-done の行）
-        rows = [{"id": A, "kind": "taken", "at": 1, "from": "/p", "to": {"ask": "調べ"}, "name": "調べ", "by": {"session": "s", "place": "/desk"}},
+        rows: list[LogRow] = [{"id": A, "kind": "taken", "at": 1, "from": "/p", "to": {"ask": "調べ"}, "name": "調べ", "by": {"session": "s", "place": "/desk"}},
                 link("20261205-000002-dddddd", 2, A, G1)]
         self.assertEqual(valid(rows), [])
 
-    def test_the_rows_leave_the_ask_tree_and_its_states_alone(self):
+    def test_the_rows_leave_the_ask_tree_and_its_states_alone(self) -> None:
         asks = [ask(A, 1), ask(B, 2, cause=A)]
         extra = [goal(G1, 3, title="一"), update("20261205-000001-cccccc", 4, G1, "進んだ", ask=A),
                  link("20261205-000002-dddddd", 5, A, G1), link("20261205-000003-eeeeee", 6, B, None)]
@@ -121,7 +130,7 @@ class Kinds(unittest.TestCase):
 
 
 class Project(unittest.TestCase):
-    def test_rows_overlay_in_time_order_only_present_fields_and_null_clears(self):
+    def test_rows_overlay_in_time_order_only_present_fields_and_null_clears(self) -> None:
         rows = [goal(G1, 1, title="調べる", summary="要約", due="2026-12-06", order=2, momentum="at_risk", momentum_note="遅い",
                      source="owner", by="owner"),
                 goal(G1, 2, due=None, momentum="on_track"),
@@ -131,22 +140,22 @@ class Project(unittest.TestCase):
         self.assertEqual((g["momentum"], g["momentum_note"], g["source"], g["status"]), ("on_track", "遅い", "owner", "active"))
         self.assertEqual((g["created"], g["updated"]), (1, 3))
 
-    def test_defaults_are_active_and_ai_and_unknown_values_are_ignored(self):
+    def test_defaults_are_active_and_ai_and_unknown_values_are_ignored(self) -> None:
         g = G.project([goal(G1, 1, title="一"), goal(G2, 2, title="二", status="paused"), goal(G2, 3, status="done")])
         self.assertEqual((g[G1]["status"], g[G1]["source"], g[G1]["parent"], g[G1]["momentum"]), ("active", "ai", None, None))
         self.assertEqual(g[G2]["status"], "paused")   # 試作の state の値（done）は status にならない
 
-    def test_closed_is_set_by_completed_or_retired_and_cleared_on_reopen(self):
+    def test_closed_is_set_by_completed_or_retired_and_cleared_on_reopen(self) -> None:
         rows = [goal(G1, 1, title="一"), goal(G1, 4, status="completed")]
         self.assertEqual(G.project(rows)[G1]["closed"], 4)
         self.assertEqual(G.project(rows + [goal(G1, 5, status="retired")])[G1]["closed"], 4)   # 閉じたままなら最初に閉じた時刻
         self.assertIsNone(G.project(rows + [goal(G1, 6, status="active")])[G1]["closed"])
 
-    def test_only_goal_ids_are_projected(self):
+    def test_only_goal_ids_are_projected(self) -> None:
         g = G.project([goal(G1, 1, title="一"), goal("20261205-000001-111111", 2, title="試作のタスク番号の形")])
         self.assertEqual(list(g), [G1])
 
-    def test_parents_are_two_levels_and_bad_parents_become_top_level(self):
+    def test_parents_are_two_levels_and_bad_parents_become_top_level(self) -> None:
         rows = [goal(G1, 1, title="上"), goal(G2, 2, title="子", parent=G1), goal(G3, 3, title="孫", parent=G2),
                 goal(G4, 4, title="自分", parent=G4), goal("g-555555", 5, title="無い親", parent="g-999999")]
         g = G.project(rows)
@@ -156,33 +165,34 @@ class Project(unittest.TestCase):
         self.assertEqual(g[G1]["children"], [G2])
         self.assertEqual(g[G2]["children"], [])
 
-    def test_times_that_are_not_numbers_become_zero(self):
-        g = G.project([goal(G1, "x", title="一", status="completed"), goal(G2, None, title="二"), goal(G3, 3, title="三")])
+    def test_times_that_are_not_numbers_become_zero(self) -> None:
+        g = G.project([typing.cast("LogRow", {**goal(G1, 1, title="一", status="completed"), "at": "x"}),
+                       typing.cast("LogRow", {**goal(G2, 2, title="二"), "at": None}), goal(G3, 3, title="三")])
         self.assertEqual([(g[i]["created"], g[i]["closed"]) for i in (G1, G2, G3)], [(0, 0), (0, None), (3, None)])
         self.assertEqual([x["id"] for x in sorted(g.values(), key=G.sort_key)], [G1, G2, G3])   # 並べても落ちない
 
-    def test_a_goal_whose_parent_was_dropped_can_be_a_parent(self):
+    def test_a_goal_whose_parent_was_dropped_can_be_a_parent(self) -> None:
         g = G.project([goal(G1, 1, title="親", parent="g-999999"), goal(G2, 2, title="子", parent=G1)])
         self.assertEqual((g[G1]["parent"], g[G2]["parent"]), (None, G1))   # 親を外された G1 は親の無い目標なので、G2 の親になれる
         self.assertEqual(g[G1]["children"], [G2])
 
-    def test_a_two_goal_cycle_leaves_both_top_level(self):
+    def test_a_two_goal_cycle_leaves_both_top_level(self) -> None:
         g = G.project([goal(G1, 1, title="一", parent=G2), goal(G2, 2, title="二", parent=G1)])
         self.assertEqual((g[G1]["parent"], g[G2]["parent"]), (None, None))   # 行の順で片方だけ切らない
 
-    def test_top_of_and_descendants_follow_the_two_levels(self):
+    def test_top_of_and_descendants_follow_the_two_levels(self) -> None:
         g = G.project([goal(G1, 1, title="上"), goal(G2, 2, title="子", parent=G1), goal(G3, 3, title="子 2", parent=G1)])
         self.assertEqual(G.descendants(g, G1), [(G2, 1), (G3, 1)])
         self.assertEqual((G.top_of(g, G2), G.top_of(g, G1)), (G1, G1))
 
-    def test_updates_are_listed_per_goal_in_time_order(self):
+    def test_updates_are_listed_per_goal_in_time_order(self) -> None:
         rows = [goal(G1, 1, title="一"), update("20261205-000002-dddddd", 3, G1, "二つ目"),
                 update("20261205-000001-cccccc", 2, G1, "一つ目", ask=A), update("20261205-000003-eeeeee", 4, "g-999999", "無い目標")]
         g = G.project(ledger.merge(rows))
         self.assertEqual([u["summary"] for u in g[G1]["updates"]], ["一つ目", "二つ目"])
         self.assertEqual(g[G1]["updates"][0]["ask"], A)
 
-    def test_links_latest_row_wins_null_unlinks_and_unknown_goals_are_dropped(self):
+    def test_links_latest_row_wins_null_unlinks_and_unknown_goals_are_dropped(self) -> None:
         C = "20261201-000003-cccccc"
         rows = [goal(G1, 1, title="一"), goal(G2, 2, title="二"),
                 link("20261205-000001-000001", 3, A, G1), link("20261205-000002-000002", 4, A, G2),   # 結び直し
@@ -190,11 +200,11 @@ class Project(unittest.TestCase):
                 link("20261205-000005-000005", 7, C, G1), link("20261205-000006-000006", 8, C, "g-999999")]   # 無い目標は捨てる
         self.assertEqual(G.links(rows, G.project(rows)), {A: G2, C: G1})
 
-    def test_prototype_ask_goal_and_goal_link_fields_are_not_read(self):
-        rows = [goal(G1, 1, title="一", link=[B]), ask(A, 2, goal=G1)]
+    def test_prototype_ask_goal_and_goal_link_fields_are_not_read(self) -> None:
+        rows = [typing.cast("LogRow", {**goal(G1, 1, title="一"), "link": [B]}), ask(A, 2, goal=G1)]
         self.assertEqual(G.links(rows, G.project(rows)), {})
 
-    def test_resolve_takes_the_g_id_or_its_six_hex_chars(self):
+    def test_resolve_takes_the_g_id_or_its_six_hex_chars(self) -> None:
         g = G.project([goal("g-1a2b3c", 1, title="一")])
         self.assertEqual(G.resolve(g, "g-1a2b3c")[0], "g-1a2b3c")
         self.assertEqual(G.resolve(g, "1a2b3c")[0], "g-1a2b3c")
@@ -205,7 +215,7 @@ class Project(unittest.TestCase):
 class AreaProject(unittest.TestCase):
     """領域の射影（taskcore/area）と、目標から領域へ移した目標（goal の行の moved_to）。設計 10 章。"""
 
-    def test_rows_overlay_in_time_order_and_bad_rows_are_skipped(self):
+    def test_rows_overlay_in_time_order_and_bad_rows_are_skipped(self) -> None:
         rows = [area(R1, 1, title="仕組み", summary="要約", order=2), area(R1, 2, summary=None, status="archived"),
                 area("a-zz", 3, title="壊れた id"), area(R2, 4, title="ノート", status="bogus")]
         got = AR.project(rows)
@@ -214,13 +224,13 @@ class AreaProject(unittest.TestCase):
         self.assertEqual(got[R2]["status"], "active")   # 知らない status は捨てる
         self.assertEqual([x["id"] for x in sorted(got.values(), key=AR.sort_key)], [R1, R2])   # order の有る方が上
 
-    def test_links_take_the_newest_row_and_null_unlinks(self):
+    def test_links_take_the_newest_row_and_null_unlinks(self) -> None:
         areas = AR.project([area(R1, 1, title="一"), area(R2, 2, title="二")])
         rows = [area_link("x1", 3, A, R1), area_link("x2", 4, A, R2), area_link("x3", 5, B, R1), area_link("x4", 6, B, None),
                 area_link("x5", 7, A, "a-ffffff")]   # ログに無い領域は捨てて前の結びを残す
         self.assertEqual(AR.links(rows, areas), {A: R2})
 
-    def test_a_moved_goal_leaves_the_goal_list_and_its_tasks_go_to_the_area(self):
+    def test_a_moved_goal_leaves_the_goal_list_and_its_tasks_go_to_the_area(self) -> None:
         rows = [area(R1, 1, title="仕組み"), goal(G1, 2, title="仕組みの直し", source="ai", status="active"),
                 goal(G2, 3, title="残る", source="ai", status="active", done_when="main に入る"),
                 link("l1", 4, A, G1), link("l2", 5, B, G2), goal(G1, 6, moved_to=R1)]
@@ -234,7 +244,7 @@ class AreaProject(unittest.TestCase):
         rows.append(area_link("l3", 8, A, R2))
         self.assertEqual(AR.ties(rows, AR.project(rows)), {A: R2})
 
-    def test_resolve_takes_the_id_the_six_letters_or_the_exact_title(self):
+    def test_resolve_takes_the_id_the_six_letters_or_the_exact_title(self) -> None:
         areas = AR.project([area(R1, 1, title="仕組み"), area(R2, 2, title="仕組み"), area("a-cccccc", 3, title="ノート")])
         self.assertEqual(AR.resolve(areas, R1), (R1, 1))
         self.assertEqual(AR.resolve(areas, "bbbbbb"), (R2, 1))
@@ -243,10 +253,42 @@ class AreaProject(unittest.TestCase):
         self.assertEqual(AR.resolve(areas, "無い"), (None, 0))
 
 
+class PlacesGit(GitStub):
+    """作業場 → git の置き場だけを答える git。"""
+
+    def __init__(self, places: Mapping[str, str]) -> None:
+        self.places = places
+
+    def common_dir(self, cwd: str) -> str | None:
+        return next((git for root, git in self.places.items() if str(cwd).startswith(root)), None)
+
+    git_dir = common_dir
+
+
+class OnePlace(BarePorts):
+    """目標のコマンドが使う口: git の置き場・時計・会話の id。作業場の属性は無い。"""
+
+    def __init__(self, tick: Callable[[], float], places: Mapping[str, str]) -> None:
+        super().__init__(git=PlacesGit(places), env={"CLAUDE_CODE_SESSION_ID": "s1"})
+        self.tick = tick
+
+    def now(self) -> float:
+        return self.tick()
+
+    def attrs(self, path: str) -> Attrs:
+        return Attrs.of({})
+
+    def same_process(self, pid: int | str | None) -> bool:
+        return False
+
+    def cwd(self) -> str:
+        return os.getcwd()
+
+
 class Commands(unittest.TestCase):
     """目標のコマンドを入口（dispatch.main の引数の定義と振り分け）から。会社 co と、co の受信箱を指す行を持つ会社 other。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         base = pathlib.Path(self.tmp.name).resolve()
@@ -256,23 +298,15 @@ class Commands(unittest.TestCase):
         for d in (self.inbox, self.other_inbox):
             d.mkdir(parents=True)
         self.now = 1000.0
+        self.ports = OnePlace(self.tick, {str(r): str(r / ".git") for r in (self.root, self.other)})
 
-        def common(cwd):
-            for r in (self.root, self.other):
-                if str(cwd).startswith(str(r)):
-                    return str(r / ".git")
-            return None
-        self.ports = types.SimpleNamespace(
-            git=types.SimpleNamespace(common_dir=common, git_dir=common),
-            env={"CLAUDE_CODE_SESSION_ID": "s1"}, now=self.tick, attrs=lambda here: Attrs.of({}), same_process=lambda pid: False,
-            cwd=os.getcwd)
-
-    def tick(self):
+    def tick(self) -> float:
         self.now += 1
         return self.now
 
-    def run_at(self, where, *argv):
+    def run_at(self, where: pathlib.Path, *argv: str) -> tuple[str | int | None, str]:
         buf = io.StringIO()
+        rc: str | int | None
         with contextlib.chdir(where), contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
             try:
                 rc = dispatch.main(list(argv), ports=self.ports)
@@ -280,17 +314,17 @@ class Commands(unittest.TestCase):
                 rc = e.code
         return rc, buf.getvalue()
 
-    def cmd(self, *argv):
+    def cmd(self, *argv: str) -> tuple[str | int | None, str]:
         return self.run_at(self.root, *argv)
 
-    def rows(self, kind=None, inbox=None):
+    def rows(self, kind: str | None = None, inbox: pathlib.Path | None = None) -> list[LogRow]:
         got = deliver.records(str(inbox or self.inbox))
         return [r for r in got if kind is None or r.get("kind") == kind]
 
-    def goals(self):
+    def goals(self) -> dict[str, Goal]:
         return G.project(self.rows())
 
-    def made(self, *argv):
+    def made(self, *argv: str) -> str:
         """--goal <argv> を打ち、立った目標の id。AI の目標には終わりの条件（--done-when）が要るので、argv に無ければ足す。"""
         before = set(self.goals())
         if "--done-when" not in argv and "owner" not in argv:
@@ -300,12 +334,12 @@ class Commands(unittest.TestCase):
         (gid,) = set(self.goals()) - before
         return gid
 
-    def owner_goal(self, title="持ち主の目標", *argv):
+    def owner_goal(self, title: str = "持ち主の目標", *argv: str) -> str:
         return self.made(title, "--goal-source", "owner", "--by-owner", *argv)
 
     # ---- --goal ----
 
-    def test_goal_writes_one_goal_row_with_a_g_id_and_ai_by_default(self):
+    def test_goal_writes_one_goal_row_with_a_g_id_and_ai_by_default(self) -> None:
         gid = self.made("工場を作る", "--text", "要約", "--on", "2026-12-06", "--order", "3")
         self.assertRegex(gid, GID)
         g = self.goals()[gid]
@@ -313,10 +347,10 @@ class Commands(unittest.TestCase):
                          ("工場を作る", "要約", "2026-12-06", 3, "ai", "active"))
         (row,) = self.rows(G.GOAL)
         self.assertNotEqual(row.get("by"), "owner")
-        self.assertEqual(row["from"]["session"], "s1")
+        self.assertEqual(party(row["from"])["session"], "s1")
         self.assertEqual(valid(self.rows()), [])
 
-    def test_an_ai_goal_needs_a_one_line_done_when(self):
+    def test_an_ai_goal_needs_a_one_line_done_when(self) -> None:
         # 終わりの無い分類（「〇〇の直し」）は目標にせず領域にする（設計 10）。AI の目標は、何をしたら終わるかを 1 行で書ける物だけ
         rc, out = self.cmd("--goal", "仕組みの直し")
         self.assertEqual(rc, 2, out)
@@ -334,11 +368,11 @@ class Commands(unittest.TestCase):
         rc, out = self.cmd("--goals")
         self.assertEqual(rc, 0, out)
 
-    def test_goal_dry_run_writes_nothing(self):
+    def test_goal_dry_run_writes_nothing(self) -> None:
         rc, out = self.cmd("--goal", "見るだけ", "--dry-run", "--done-when", "見たら終わり")
         self.assertEqual((rc, self.rows()), (0, []), out)
 
-    def test_an_owner_goal_needs_by_owner(self):
+    def test_an_owner_goal_needs_by_owner(self) -> None:
         rc, out = self.cmd("--goal", "持ち主の", "--goal-source", "owner")
         self.assertEqual(rc, 2, out)
         self.assertIn("--by-owner", out)
@@ -347,32 +381,32 @@ class Commands(unittest.TestCase):
         g, (row,) = self.goals()[gid], self.rows(G.GOAL)
         self.assertEqual((g["source"], row["by"]), ("owner", "owner"))
 
-    def test_bad_values_are_refused_and_write_nothing(self):
+    def test_bad_values_are_refused_and_write_nothing(self) -> None:
         for argv in (("--goal", "  "), ("--goal", "a", "--on", "来週"), ("--goal", "a", "--under", "ffffff"),
                      ("--goal", "a", "--goal-source", "human"), ("--goal", "a", "--order", "上")):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
         self.assertEqual(self.rows(), [])
 
-    def test_prototype_options_are_gone(self):
+    def test_prototype_options_are_gone(self) -> None:
         gid = self.made("一")
         for argv in (("--goal-done", gid), ("--goal", "a", "--tag", "札"), ("--goal", "a", "--priority", "high"),
                      ("--goal", "a", "--link", A)):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
         self.assertEqual(len(self.rows()), 1)
 
-    def test_md_is_refused(self):
+    def test_md_is_refused(self) -> None:
         rc, out = self.cmd("--board", "--md", "todo.md")
         self.assertEqual(rc, 2, out)
         self.assertIn("--md はもう無い", out)
 
     # ---- 2 段の親 ----
 
-    def test_a_child_goal_under_a_top_goal(self):
+    def test_a_child_goal_under_a_top_goal(self) -> None:
         top = self.made("上")
         child = self.made("下", "--under", top[2:])   # g- の後の 6 文字でも引く
         self.assertEqual(self.goals()[child]["parent"], top)
 
-    def test_parents_beyond_two_levels_are_refused(self):
+    def test_parents_beyond_two_levels_are_refused(self) -> None:
         top = self.made("上")
         child = self.made("下", "--under", top)
         other = self.made("別")
@@ -385,7 +419,7 @@ class Commands(unittest.TestCase):
             self.assertEqual(rc, 2, (argv, out))
         self.assertEqual(len(self.rows()), n)
 
-    def test_under_dash_removes_the_parent(self):
+    def test_under_dash_removes_the_parent(self) -> None:
         top = self.made("上")
         child = self.made("下", "--under", top)
         self.assertEqual(self.cmd("--goal-set", child, "--under", "-")[0], 0)
@@ -393,7 +427,7 @@ class Commands(unittest.TestCase):
 
     # ---- --goal-set ----
 
-    def test_goal_set_changes_only_the_given_fields_and_dash_clears(self):
+    def test_goal_set_changes_only_the_given_fields_and_dash_clears(self) -> None:
         gid = self.made("一", "--text", "要約", "--on", "2026-12-06", "--order", "2")
         rc, out = self.cmd("--goal-set", gid, "--title", "一改め", "--on", "-", "--momentum", "at_risk", "--momentum-note", "遅れ気味")
         self.assertEqual(rc, 0, out)
@@ -407,7 +441,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.goals()[gid]["status"], "paused")
         self.assertEqual(valid(self.rows()), [])
 
-    def test_goal_set_refuses_bad_values_and_unknown_goals(self):
+    def test_goal_set_refuses_bad_values_and_unknown_goals(self) -> None:
         gid = self.made("一")
         n = len(self.rows())
         for argv in (("--goal-set", "ffffff", "--title", "x"), ("--goal-set", gid, "--goal-status", "done"),
@@ -415,13 +449,13 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
         self.assertEqual(len(self.rows()), n)
 
-    def test_goal_set_dry_run_writes_nothing(self):
+    def test_goal_set_dry_run_writes_nothing(self) -> None:
         gid = self.made("一")
         n = len(self.rows())
         self.assertEqual(self.cmd("--goal-set", gid, "--title", "二", "--dry-run")[0], 0)
         self.assertEqual(len(self.rows()), n)
 
-    def test_owner_goal_changes_that_need_by_owner(self):
+    def test_owner_goal_changes_that_need_by_owner(self) -> None:
         gid = self.owner_goal()
         top = self.made("上")
         n = len(self.rows())
@@ -441,7 +475,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.goals()[gid]["status"], "completed")
         self.assertEqual(self.rows(G.GOAL)[-1]["by"], "owner")
 
-    def test_owner_goal_wording_order_momentum_and_updates_need_no_by_owner(self):
+    def test_owner_goal_wording_order_momentum_and_updates_need_no_by_owner(self) -> None:
         gid = self.owner_goal()
         for argv in (("--goal-set", gid, "--title", "言い直し"), ("--goal-set", gid, "--text", "要約"),
                      ("--goal-set", gid, "--on", "2026-12-20"), ("--goal-set", gid, "--order", "1"),
@@ -449,7 +483,7 @@ class Commands(unittest.TestCase):
             rc, out = self.cmd(*argv)
             self.assertEqual(rc, 0, (argv, out))
 
-    def test_ai_goal_status_changes_need_no_by_owner(self):
+    def test_ai_goal_status_changes_need_no_by_owner(self) -> None:
         gid = self.made("AI の")
         self.assertEqual(self.cmd("--goal-set", gid, "--goal-status", "completed")[0], 0)
         self.assertEqual(self.goals()[gid]["status"], "completed")
@@ -457,18 +491,18 @@ class Commands(unittest.TestCase):
 
     # ---- --goal-update ----
 
-    def test_goal_update_writes_a_note_on_the_goal(self):
+    def test_goal_update_writes_a_note_on_the_goal(self) -> None:
         gid = self.made("一")
         deliver.log(str(self.inbox), ask(A, 1))
         rc, out = self.cmd("--goal-update", gid, "--text", "調べ直しの結果報告が来た", "--about", A[-6:])
         self.assertEqual(rc, 0, out)
         (row,) = self.rows(G.UPDATE)
         self.assertEqual((row["goal"], row["summary"], row["ask"]), (gid, "調べ直しの結果報告が来た", A))
-        self.assertNotRegex(row["id"], GID)   # 行の id はタスク番号
+        self.assertNotRegex(given(row["id"]), GID)   # 行の id はタスク番号
         self.assertEqual([u["summary"] for u in self.goals()[gid]["updates"]], ["調べ直しの結果報告が来た"])
         self.assertEqual(valid(self.rows()), [])
 
-    def test_goal_update_needs_text_and_a_known_ask(self):
+    def test_goal_update_needs_text_and_a_known_ask(self) -> None:
         gid = self.made("一")
         for argv in (("--goal-update", gid), ("--goal-update", gid, "--text", "x", "--about", "ffffff"),
                      ("--goal-update", "ffffff", "--text", "x")):
@@ -479,7 +513,7 @@ class Commands(unittest.TestCase):
 
     # ---- --goal-link ----
 
-    def test_goal_link_links_relinks_and_unlinks(self):
+    def test_goal_link_links_relinks_and_unlinks(self) -> None:
         one, two = self.made("一"), self.made("二")
         deliver.log(str(self.inbox), ask(A, 1))
         self.assertEqual(self.cmd("--goal-link", A[-6:], "--under", one)[0], 0)
@@ -491,7 +525,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.rows(G.LINK)[-1]["goal"], None)
         self.assertEqual(valid(self.rows()), [])
 
-    def test_goal_link_refuses_bad_combinations_and_unknowns(self):
+    def test_goal_link_refuses_bad_combinations_and_unknowns(self) -> None:
         gid = self.made("一")
         deliver.log(str(self.inbox), ask(A, 1))
         for argv in (("--goal-link", A), ("--goal-link", A, "--under", gid, "--single"), ("--goal-link", "ffffff", "--under", gid),
@@ -500,7 +534,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.cmd("--goal-link", A, "--under", gid, "--dry-run")[0], 0)
         self.assertEqual(self.rows(G.LINK), [])
 
-    def test_single_on_an_unlinked_ask_writes_nothing(self):
+    def test_single_on_an_unlinked_ask_writes_nothing(self) -> None:
         self.made("一")
         deliver.log(str(self.inbox), ask(A, 1))
         self.assertEqual(self.cmd("--goal-link", A, "--single")[0], 0)
@@ -508,17 +542,17 @@ class Commands(unittest.TestCase):
 
     # ---- 領域（--area-add・--area-set・--area-link・--areas・--goal-move） ----
 
-    def areas(self):
+    def areas(self) -> dict[str, Area]:
         return AR.project(self.rows())
 
-    def made_area(self, title, *argv):
+    def made_area(self, title: str, *argv: str) -> str:
         before = set(self.areas())
         rc, out = self.cmd("--area-add", title, *argv)
         self.assertEqual(rc, 0, out)
         (aid,) = set(self.areas()) - before
         return aid
 
-    def test_area_add_writes_one_area_row_and_refuses_the_same_title(self):
+    def test_area_add_writes_one_area_row_and_refuses_the_same_title(self) -> None:
         aid = self.made_area("仕組み", "--text", "ツールの直し", "--order", "2")
         self.assertRegex(aid, AID)
         x = self.areas()[aid]
@@ -528,7 +562,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(self.rows(AR.AREA)), 1)
         self.assertEqual(valid(self.rows()), [])
 
-    def test_area_set_changes_only_the_given_fields(self):
+    def test_area_set_changes_only_the_given_fields(self) -> None:
         aid, other = self.made_area("仕組み", "--text", "ツール"), self.made_area("ノート")
         self.assertEqual(self.cmd("--area-set", aid[2:], "--title", "ツールの手入れ")[0], 0)
         self.assertEqual(self.cmd("--area-set", aid, "--area-status", "archived", "--text", "-")[0], 0)
@@ -539,7 +573,7 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
         self.assertEqual(self.areas()[other]["title"], "ノート")
 
-    def test_area_link_links_relinks_unlinks_and_refuses_archived(self):
+    def test_area_link_links_relinks_unlinks_and_refuses_archived(self) -> None:
         one, two = self.made_area("一"), self.made_area("二")
         deliver.log(str(self.inbox), ask(A, 1))
         self.assertEqual(self.cmd("--area-link", A[-6:], "--area", "一")[0], 0)
@@ -557,11 +591,11 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(self.rows(AR.LINK)), n)
         self.assertEqual(valid(self.rows()), [])
 
-    def test_area_only_goes_with_ask_area_link_and_goal_move(self):
+    def test_area_only_goes_with_ask_area_link_and_goal_move(self) -> None:
         aid = self.made_area("一")
         self.assertEqual(self.cmd("--goals", "--area", aid)[0], 2)
 
-    def test_areas_lists_active_areas_with_open_task_counts(self):
+    def test_areas_lists_active_areas_with_open_task_counts(self) -> None:
         rc, out = self.cmd("--areas")
         self.assertEqual(rc, 0, out)
         self.assertIn("--area-add", out)
@@ -578,7 +612,7 @@ class Commands(unittest.TestCase):
         rc, out = self.cmd("--areas", "--all")
         self.assertIn(two, out)
 
-    def test_goal_move_turns_a_goal_into_an_area_and_keeps_owner_goals_and_parents(self):
+    def test_goal_move_turns_a_goal_into_an_area_and_keeps_owner_goals_and_parents(self) -> None:
         aid = self.made_area("仕組み")
         gid = self.made("仕組みの直し")
         deliver.log(str(self.inbox), ask(A, 1))
@@ -605,7 +639,7 @@ class Commands(unittest.TestCase):
 
     # ---- 置き場 ----
 
-    def test_rows_for_an_existing_goal_go_to_the_inbox_of_its_first_row(self):
+    def test_rows_for_an_existing_goal_go_to_the_inbox_of_its_first_row(self) -> None:
         gid = self.made("co の目標")
         deliver.log(str(self.inbox), ask(A, 1))
         # 会社 other のログから co の受信箱をたどれる（行の file が co の受信箱を指す）
@@ -619,15 +653,15 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.rows(inbox=self.other_inbox)[-1]["id"], mine)
         self.assertEqual([r["kind"] for r in self.rows()], [G.GOAL, "ask", G.GOAL, G.UPDATE, G.LINK])
 
-    def made_at_other(self, title):
+    def made_at_other(self, title: str) -> str:
         rc, out = self.run_at(self.other, "--goal", title, "--done-when", "終わりの条件")
         self.assertEqual(rc, 0, out)
         (row,) = self.rows(G.GOAL, inbox=self.other_inbox)
-        return row["id"]
+        return given(row["id"])
 
     # ---- --goals ----
 
-    def test_goals_lists_open_goals_and_all_shows_closed_ones(self):
+    def test_goals_lists_open_goals_and_all_shows_closed_ones(self) -> None:
         top = self.made("上の目標")
         self.made("下の目標", "--under", top)
         done = self.made("完了した目標")
@@ -645,28 +679,28 @@ class Commands(unittest.TestCase):
         self.assertIn("完了した目標", out)
 
 
-class AskUnder(FlowWorld, unittest.TestCase):
+class AskUnder(FlowWorld):
     """--ask の結び忘れの規則（設計 3 章）を入口から。依頼元は本社の窓（self.src）、宛先は立っている部署「調べ」。"""
 
     GOAL_ID = "g-1a2b3c"
 
-    def put_goal(self):
+    def put_goal(self) -> None:
         deliver.log(self.inbox, goal(self.GOAL_ID, 1.0, title="ABCD に近づく", source="owner", status="active", by="owner"))
 
-    def rows(self, kind):
+    def rows(self, kind: str) -> list[LogRow]:
         return [r for r in deliver.records(self.inbox) if r.get("kind") == kind]
 
-    def nothing_sent(self):
+    def nothing_sent(self) -> None:
         self.assertEqual(self.rows("ask"), [])
-        self.assertEqual(wakequeue.queued(self.inbox, self.g.git_dir(self.place)), [])
+        self.assertEqual(wakequeue.queued(self.inbox, self.g.admin_dir(self.place)), [])
         self.assertEqual(self.prompts(), [])
 
-    def test_a_company_without_goals_needs_neither(self):
+    def test_a_company_without_goals_needs_neither(self) -> None:
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.rows(G.LINK), [])
 
-    def test_a_root_ask_without_under_or_single_is_refused_before_sending(self):
+    def test_a_root_ask_without_under_or_single_is_refused_before_sending(self) -> None:
         self.put_goal()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 2, out)
@@ -674,7 +708,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.assertIn("--single", out)
         self.nothing_sent()
 
-    def test_under_writes_a_goal_link_with_the_ask(self):
+    def test_under_writes_a_goal_link_with_the_ask(self) -> None:
         self.put_goal()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--under", "1a2b3c")
         self.assertEqual(rc, 0, out)
@@ -685,7 +719,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.assertEqual(G.links(deliver.records(self.inbox), G.project(deliver.records(self.inbox))), {row["id"]: self.GOAL_ID})
         self.assertEqual(valid(deliver.records(self.inbox)), [])
 
-    def test_the_same_ask_queued_again_is_linked_to_the_returned_id(self):
+    def test_the_same_ask_queued_again_is_linked_to_the_returned_id(self) -> None:
         # 同じ本文の打ち直しは順番待ちのタスク番号を返す（新しく積まない）。結ぶと出すので、そのタスク番号への goal_link も書く
         self.put_goal()
         under = ("--ask", "調べ", "--text", "調べて", "--under", "1a2b3c")
@@ -697,7 +731,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.src, *under, "--dry-run")   # dry-run の打ち直しは書かない
         self.assertEqual((rc, len(self.rows(G.LINK))), (0, 2), out)
 
-    def test_the_same_ask_already_taken_is_linked_to_the_held_id(self):
+    def test_the_same_ask_already_taken_is_linked_to_the_held_id(self) -> None:
         # 部署が受けて動いているタスクと同じ本文を打ち直すと、動いているタスク番号を返す。そのタスク番号を目標に結ぶ
         self.put_goal()
         self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "調べて", "--single")[0], 0)
@@ -710,21 +744,21 @@ class AskUnder(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--under", "1a2b3c", "--dry-run")
         self.assertEqual((rc, len(self.rows(G.LINK))), (0, 1), out)
 
-    def test_an_unknown_goal_is_refused_before_sending(self):
+    def test_an_unknown_goal_is_refused_before_sending(self) -> None:
         self.put_goal()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--under", "ffffff")
         self.assertEqual(rc, 2, out)
         self.nothing_sent()
         self.assertEqual(self.rows(G.LINK), [])
 
-    def test_dry_run_writes_no_link(self):
+    def test_dry_run_writes_no_link(self) -> None:
         self.put_goal()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--under", self.GOAL_ID, "--dry-run")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.rows(G.LINK), [])
         self.assertEqual(self.rows("ask"), [])
 
-    def test_single_writes_nothing_extra(self):
+    def test_single_writes_nothing_extra(self) -> None:
         self.put_goal()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--single")
         self.assertEqual(rc, 0, out)
@@ -732,13 +766,13 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.assertNotIn("goal", row)
         self.assertEqual(self.rows(G.LINK), [])
 
-    def test_under_and_single_together_are_refused(self):
+    def test_under_and_single_together_are_refused(self) -> None:
         self.put_goal()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--under", self.GOAL_ID, "--single")
         self.assertEqual(rc, 2, out)
         self.nothing_sent()
 
-    def test_an_ask_with_a_cause_needs_neither(self):
+    def test_an_ask_with_a_cause_needs_neither(self) -> None:
         self.put_goal()
         held = "20261201-000009-999999"
         provision.mark(self.src, self.src, {"ask": held}, self.g)   # 打った場所が受けていて、まだ結果報告していないタスク
@@ -752,10 +786,10 @@ class AskUnder(FlowWorld, unittest.TestCase):
 
     AREA_ID = "a-1a2b3c"
 
-    def put_area(self, status="active"):
+    def put_area(self, status: str = "active") -> None:
         deliver.log(self.inbox, area(self.AREA_ID, 1.0, title="仕組み", status=status, by="相談"))
 
-    def test_a_root_ask_without_area_is_refused_where_areas_exist(self):
+    def test_a_root_ask_without_area_is_refused_where_areas_exist(self) -> None:
         self.put_area()
         self.put_goal()
         for extra in ((), ("--single",), ("--under", self.GOAL_ID)):
@@ -764,7 +798,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
             self.assertIn("--area", out)
         self.nothing_sent()
 
-    def test_area_writes_an_area_link_with_the_ask_and_under_is_optional(self):
+    def test_area_writes_an_area_link_with_the_ask_and_under_is_optional(self) -> None:
         self.put_area()
         self.put_goal()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--area", "仕組み")
@@ -779,7 +813,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.assertEqual(len(self.rows(G.LINK)), 1)
         self.assertEqual(valid(deliver.records(self.inbox)), [])
 
-    def test_an_unknown_or_archived_area_is_refused_before_sending(self):
+    def test_an_unknown_or_archived_area_is_refused_before_sending(self) -> None:
         self.put_area("archived")
         for key in ("ffffff", self.AREA_ID):
             rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--area", key)
@@ -787,7 +821,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.nothing_sent()
         self.assertEqual(self.rows(AR.LINK), [])
 
-    def test_an_ask_with_a_cause_needs_no_area(self):
+    def test_an_ask_with_a_cause_needs_no_area(self) -> None:
         self.put_area()
         held = "20261201-000009-999999"
         provision.mark(self.src, self.src, {"ask": held}, self.g)
@@ -795,7 +829,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.rows(AR.LINK), [])
 
-    def test_internal_callers_are_not_held_by_the_rule(self):
+    def test_internal_callers_are_not_held_by_the_rule(self) -> None:
         # リマインダー・起動・合図・PR のスレッドのタスクは vars(a) を写して orders.ask を呼ぶ。規則は入口の --ask だけに掛かる
         self.put_goal()
         buf = io.StringIO()

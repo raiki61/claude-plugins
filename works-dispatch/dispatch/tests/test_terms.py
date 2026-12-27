@@ -9,14 +9,14 @@ import terms
 
 
 class Find(unittest.TestCase):
-    def test_words_are_found_outside_quotes_code_and_quoted_lines(self):
+    def test_words_are_found_outside_quotes_code_and_quoted_lines(self) -> None:
         self.assertEqual(terms.line_problems("ブランチを本流に入れる命令"), [("本流", terms.MAIN), ("命令", "コマンド")])
         self.assertEqual(terms.line_problems("「本流に入れる」と `枝` を書く"), [])   # 人の言葉の引用とコード
         self.assertEqual(terms.line_problems("> 本流の枝"), [])                        # 引用の行
         self.assertEqual(terms.line_problems("[^a]: 本流の枝"), [])                    # 脚注の定義
         self.assertEqual(terms.text_problems("一\n手番"), [(2, "手番", "ターン")])
 
-    def test_ordinary_words_that_share_a_letter_are_not_found(self):
+    def test_ordinary_words_that_share_a_letter_are_not_found(self) -> None:
         for ok in ("節約する", "タスク番号", "一番目", "順番待ち", "根拠", "屋根", "引き起こす", "網羅する", "自分の番の PR",
                    "思い起こす", "障害を起こした", "定番", "出番", "二番", "網掛け", "空欄", "欄外", "根づく", "溜める", "溜め込む",
                    "門番", "連番", "欠番", "何番", "私の番"):
@@ -24,7 +24,7 @@ class Find(unittest.TestCase):
 
 
 class Fix(unittest.TestCase):
-    def test_verbs_are_fixed_by_their_form(self):
+    def test_verbs_are_fixed_by_their_form(self) -> None:
         cases = {"部署を起こす": "部署を起動する", "起こさない": "起動しない", "起こせる": "起動できる", "起こし方": "起動方法",
                  "起こし直す": "起動し直す", "照らし合わせた": "照合した", "照らしの結果": "照合の結果", "載せ直してから": "リベースしてから",
                  "載せ直せれば": "リベースできれば", "設計書 4 節の決まり": "設計書のセクション 4 の決まり", "タブ欄": "タブバー",
@@ -34,7 +34,7 @@ class Fix(unittest.TestCase):
         for before, after in cases.items():
             self.assertEqual(terms.fix_line(before), after, before)
 
-    def test_former_names_of_department_lifetimes_are_fixed_but_ordinary_words_are_not(self):
+    def test_former_names_of_department_lifetimes_are_fixed_but_ordinary_words_are_not(self) -> None:
         # 2026-10-31 に寿命の語を会社の形の鍵の値にそろえた（keep → always・clear → new・continue → carry。tmp は per-ask と
         # on-demand に分かれたので「畳む部署」）。前の語（常設・都度・永続・エフェメラル・毎回クリア・引き継ぎ・keep・tmp・clear）も直す。
         # 2026-11-01 に on-demand を until-idle に替えた（タスク 76a031）ので、部署の話の形の on-demand も直す
@@ -65,7 +65,7 @@ class Fix(unittest.TestCase):
         self.assertEqual(terms.fix_line("tmp で立てる"), "tmp で立てる")
         self.assertEqual(terms.line_problems("tmp で立てる"), [("tmp", "畳む部署（per-ask か until-idle）")])
 
-    def test_a_plan_written_as_a_step_is_fixed_but_steps_and_layers_are_not(self):
+    def test_a_plan_written_as_a_step_is_fixed_but_steps_and_layers_are_not(self) -> None:
         # サブスクのプランの意味の 段 だけを当てる（my_notes の tools/checks/terms.py の項を元にした形）
         cases = {"アカウントごとの契約の段（Max 20x など）": "アカウントごとのプラン（Max 20x など）",
                  "契約の段が引けない": "プランが引けない", "Max 20x の段で動く": "Max 20x のプランで動く",
@@ -81,12 +81,12 @@ class Fix(unittest.TestCase):
             self.assertEqual(terms.line_problems(ok), [], ok)
             self.assertEqual(terms.fix_line(ok), ok, ok)
 
-    def test_a_word_whose_meaning_splits_is_found_but_not_fixed(self):
+    def test_a_word_whose_meaning_splits_is_found_but_not_fixed(self) -> None:
         # 網 は通信ならネットワーク、検出の範囲（網に掛かる）ならゲートかテストで、機械では決められない
         self.assertEqual(terms.line_problems("回帰の網に掛かる"), [("網", "ネットワーク（検出の範囲の意味ならゲートかテスト）")])
         self.assertEqual(terms.fix_line("回帰の網に掛かる"), "回帰の網に掛かる")
 
-    def test_former_words_of_dispatch_are_fixed_but_ordinary_words_are_not(self):
+    def test_former_words_of_dispatch_are_fixed_but_ordinary_words_are_not(self) -> None:
         # 用語集（works-dispatch/docs/glossary.md）の前の語。名詞の 頼み・受付 は番号を添えた形だけ当てる（タスク fe73e7）
         cases = {
             "頼み元の会話": "依頼元の会話",
@@ -108,18 +108,18 @@ class Fix(unittest.TestCase):
         self.assertEqual(terms.fix_line("未納品のタスク"), "未納品のタスク")
         self.assertEqual(terms.fix_line("未納品の要約"), "未納品の要約")
 
-    def test_ascii_words_get_spaces_only_next_to_japanese_letters(self):
+    def test_ascii_words_get_spaces_only_next_to_japanese_letters(self) -> None:
         self.assertEqual(terms.fix_line("本流へ早送りする"), "メインブランチへ fast-forward する")
         self.assertEqual(terms.fix_line("窓口・本流", main="main"), "窓口・main")
         self.assertEqual(terms.fix_line("（本流）", main="main"), "（main）")
 
-    def test_quotes_and_code_are_kept_unless_asked(self):
+    def test_quotes_and_code_are_kept_unless_asked(self) -> None:
         self.assertEqual(terms.fix_line("「自分の枝」の枝と `枝`"), "「自分の枝」のブランチと `枝`")
         self.assertEqual(terms.fix_line("```toml"), "```toml")   # 囲みの頭の ``` を崩さない
         self.assertEqual(terms.fix_line("「自分の枝」", quoted=True), "「自分のブランチ」")
         self.assertEqual(terms.fix_line("> 本流の枝"), "> 本流の枝")
 
-    def test_fenced_code_is_neither_found_nor_fixed(self):
+    def test_fenced_code_is_neither_found_nor_fixed(self) -> None:
         text = '```toml\ndeliver = ["結論", "枝"]\n```\n枝\n'
         self.assertEqual(terms.fix_text(text), '```toml\ndeliver = ["結論", "枝"]\n```\nブランチ\n')
         self.assertEqual(terms.text_problems(text), [(4, "枝", "ブランチ")])
@@ -128,32 +128,32 @@ class Fix(unittest.TestCase):
 class English(unittest.TestCase):
     """英語の区画（terms: english-begin〜english-end の行の間。AI だけが読む文）。"""
 
-    def test_the_word_list_is_not_applied_inside_and_japanese_outside_quotes_is_found(self):
+    def test_the_word_list_is_not_applied_inside_and_japanese_outside_quotes_is_found(self) -> None:
         text = ("枝\n# terms: english-begin\nAsk the 「窓口」 with `--ask 作業`. 命令\nsend it 本流\n"
                 "# terms: english-end\n枝\n")
         self.assertEqual(terms.text_problems(text), [(1, "枝", "ブランチ"), (3, "命令", terms.ENGLISH),
                                                      (4, "本流", terms.ENGLISH), (6, "枝", "ブランチ")])
         self.assertIn("英語の区画に日本語の「命令」がある", terms.describe("命令", terms.ENGLISH))
 
-    def test_an_unclosed_region_is_found_and_the_rest_is_checked_as_japanese(self):
+    def test_an_unclosed_region_is_found_and_the_rest_is_checked_as_japanese(self) -> None:
         text = "# terms: english-begin\nok\n枝\n"
         self.assertEqual(terms.text_problems(text), [(1, "terms: english-begin", terms.UNCLOSED), (3, "枝", "ブランチ")])
         # 閉じる前の 2 つ目の始まりは、1 つ目を閉じの無い始まりとして当てる
         text = "# terms: english-begin\n# terms: english-begin\nok\n# terms: english-end\n"
         self.assertEqual(terms.text_problems(text), [(1, "terms: english-begin", terms.UNCLOSED)])
 
-    def test_fix_leaves_the_region_alone(self):
+    def test_fix_leaves_the_region_alone(self) -> None:
         text = "枝\n# terms: english-begin\n枝\n# terms: english-end\n"
         self.assertEqual(terms.text_problems("印は `# terms: english-begin` の行\n枝\n"), [(2, "枝", "ブランチ")])
         self.assertEqual(terms.fix_text(text), "ブランチ\n# terms: english-begin\n枝\n# terms: english-end\n")
 
-    def test_the_summary_of_a_delivery_does_not_honor_regions(self):
+    def test_the_summary_of_a_delivery_does_not_honor_regions(self) -> None:
         summary = "## 結論\nterms: english-begin\n枝\nterms: english-end"
         self.assertEqual(terms.deliver_problems({"summary": summary}), ["3 行目: 「枝」は IT の定着語でない。「ブランチ」と書く"])
 
 
 class Deliver(unittest.TestCase):
-    def test_the_summary_of_a_delivery_is_checked(self):
+    def test_the_summary_of_a_delivery_is_checked(self) -> None:
         for summary, code in (("## 結論\n枝を本流に入れた", 1), ("## 結論\n「枝」をブランチに替えた", 0)):
             with mock.patch("sys.stdin", io.StringIO(json.dumps({"summary": summary}))), \
                     mock.patch("sys.stdout", io.StringIO()) as out:
@@ -161,12 +161,12 @@ class Deliver(unittest.TestCase):
             if code:
                 self.assertIn("「枝」は IT の定着語でない。「ブランチ」と書く", out.getvalue())
 
-    def test_a_payload_that_is_not_an_object_has_no_summary(self):
+    def test_a_payload_that_is_not_an_object_has_no_summary(self) -> None:
         for raw in ("[]", '{"summary": 1}'):
             with mock.patch("sys.stdin", io.StringIO(raw)), mock.patch("sys.stdout", io.StringIO()):
                 self.assertEqual(terms.main(["--deliver"]), 0, raw)
 
-    def test_main_without_a_word_is_refused(self):
+    def test_main_without_a_word_is_refused(self) -> None:
         with mock.patch("sys.stdout", io.StringIO()) as out:
             self.assertEqual(terms.main(["--fix", "--main"]), 2)
         self.assertIn("--main の後に", out.getvalue())

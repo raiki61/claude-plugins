@@ -1,8 +1,11 @@
 """wake_move: 待ち受けがほかのアカウントへ移すかを決める部品（タスク 1abaa4）。1 つのアカウントで使う人には何もしないことと、移す費用の安い時の見分け。"""
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
+import typing
 import unittest
 
 from deptattrs import Attrs
@@ -11,7 +14,11 @@ import config
 import wake_move
 import wakenames
 from . import scratch
+from .typed import wake_plan
 from .wake_cases import accounts_config
+
+if typing.TYPE_CHECKING:
+    from porttypes import Payload
 
 
 class Movable(unittest.TestCase):
@@ -19,9 +26,9 @@ class Movable(unittest.TestCase):
 
     HOT = {"five_hour": {"used_percentage": 99, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 99, "resets_at": 10 ** 10}}
 
-    def test_nothing_is_read_or_written_without_another_account_to_move_to(self):
+    def test_nothing_is_read_or_written_without_another_account_to_move_to(self) -> None:
         d = scratch()
-        got = {"inbox": os.path.join(d, "無い受信箱"), "cwd": os.path.join(d, "無い場所"), "root": d}   # 書けば落ちる
+        got = wake_plan(os.path.join(d, "無い場所"), os.path.join(d, "無い受信箱"), root=d)   # 書けば落ちる
         table = {  # 場合: 設定（今のアカウントは a1）
             "アカウントが 1 つ": accounts_config({"a1": self.HOT}),
             "ほかは名指しのときだけ使うアカウント": accounts_config({"a1": self.HOT, "nim": self.HOT}, named_only=("nim",)),
@@ -44,13 +51,13 @@ class Movable(unittest.TestCase):
 class Light(unittest.TestCase):
     """移す費用の安い時: タスクの区切りか、文脈が compact の床より短い。"""
 
-    def transcript(self, tokens):
+    def transcript(self, tokens: int) -> Payload:
         path = os.path.join(scratch(), "t.jsonl")
         row = {"message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": tokens - 10, "cache_creation_input_tokens": 0}}}
         pathlib.Path(path).write_text(json.dumps(row) + "\n", encoding="utf-8")
         return {"transcript_path": path}
 
-    def test_a_break_or_a_short_context_is_cheap(self):
+    def test_a_break_or_a_short_context_is_cheap(self) -> None:
         floor = wakenames.COMPACT_FLOOR
         table = {  # 場合: (属性, 文脈のトークン〔None は記録が無い〕, 安いか)
             "タスクが無い": ({}, floor * 3, True),
@@ -61,7 +68,7 @@ class Light(unittest.TestCase):
         }
         for case, (attrs, tokens, want) in table.items():
             with self.subTest(case):
-                payload = self.transcript(tokens) if tokens else {}
+                payload: Payload = self.transcript(tokens) if tokens else {}
                 self.assertEqual(wake_move.light(payload, Attrs.of(attrs)), want)
 
 

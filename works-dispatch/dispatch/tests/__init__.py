@@ -29,7 +29,7 @@ ROOT_ENV = "DISPATCH_TEST_TMP"   # 回の一時の親のパス。子のプロセ
 CACHE = "xdg-cache"   # 回の親の下の、キャッシュの置き場（XDG_CACHE_HOME）のフォルダの名前
 
 
-def tmp_root():
+def tmp_root() -> str:
     """回の一時の親を作り、このプロセスと子のプロセスの一時の置き場（TMPDIR と tempfile.tempdir）をそこへ向ける。作った親のパス。"""
     root = os.path.realpath(tempfile.mkdtemp(prefix="dispatch-test-"))
     os.environ[ROOT_ENV] = os.environ["TMPDIR"] = root
@@ -38,7 +38,7 @@ def tmp_root():
     return root
 
 
-def leftovers(root):
+def leftovers(root: str) -> list[str]:
     """回の一時の親に残った物（親からの相対パスの並び）。試験の作った物はどれも scratch か with で消えるので、空が正しい。
     multiprocessing が子のプロセスとの通信に作る pymp-*（Linux の既定の forkserver など。消すのはプロセスの終わり）は数えない。
     キャッシュの置き場（CACHE）は、ツールを走らせる場所の親のフォルダが空で残るので、中に残ったファイルを 1 つずつ数える。"""
@@ -61,7 +61,7 @@ else:
     os.environ["XDG_CACHE_HOME"] = os.path.join(ROOT, CACHE)
 
 
-def scratch(**kw):
+def scratch(**kw: str) -> str:
     """一時のフォルダを作り、そのパスを返す（引数は tempfile.mkdtemp と同じ）。今の試験のモジュールが終わるとき（赤でも）消す。
     試験の中で一時のフォルダを作るときは tempfile.mkdtemp を直に呼ばず、これを使う（作った物を消し忘れない）。"""
     path = tempfile.mkdtemp(**kw)
@@ -69,7 +69,7 @@ def scratch(**kw):
     return path
 
 
-def write(path, text):
+def write(path: str | os.PathLike[str], text: str) -> str:
     """親のフォルダを作ってから text を UTF-8 で書き、パスを字で返す（試験の作り置きのファイル）。"""
     pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(path).write_text(text, encoding="utf-8")

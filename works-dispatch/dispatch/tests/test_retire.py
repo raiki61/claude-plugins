@@ -1,33 +1,39 @@
 """終わりの印（--done。endings.finish_here）と、畳む部署を止めて畳む --retire（retire.py）の止め方と、leftovers.landed・leftovers.delivered_at・leftovers.talked_since。
 git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
+from __future__ import annotations
+
 from deptattrs import Attrs
 from .retire_cases import RetireWorld
 from .deliver_cases import duty_shape, recording_task
 import json
 import os
+import subprocess
 import sys
+import typing
 import unittest
 
-from unittest import mock
 
 import askedwork
-import dispatch
-import deptstart
 import cleans
 import ghx
 import gitx
-import endings
 import leftovers
-import retire
 import wakenames
 import wakequeue
 from nodes import deliver, provision
 from . import rmtree, scratch
+from .portstubs import GhStub, GitStub, swap_start
+from .typed import given, noted
+
+if typing.TYPE_CHECKING:
+    from argparse import Namespace
+    from collections.abc import Mapping, Sequence
+    from taskcore.viewtypes import LogRow
 
 
-class Retire(RetireWorld, unittest.TestCase):
-    def test_done_refuses_until_the_department_has_delivered_and_landed(self):
+class Retire(RetireWorld):
+    def test_done_refuses_until_the_department_has_delivered_and_landed(self) -> None:
         provision.mark(self.place, self.src, {"ask": "q1"}, self.g)
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
@@ -52,7 +58,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.FINISHED], "s-dept")
 
-    def test_done_refuses_while_an_ask_this_department_made_has_no_answer(self):
+    def test_done_refuses_while_an_ask_this_department_made_has_no_answer(self) -> None:
         # 業務改革が社長室に問いを回して答えを待つ間に畳むと、答えを受ける会話が居ない（813bb8 の見直しの指摘）
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "社長室"}})
@@ -62,7 +68,7 @@ class Retire(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent"})
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
-    def test_done_counts_an_ask_made_from_a_folder_under_the_workspace(self):
+    def test_done_counts_an_ask_made_from_a_folder_under_the_workspace(self) -> None:
         # タスクの行の場所は --ask を打った所。作業場の下のフォルダ（cd works-dispatch など）から出したタスクも、回答待ちに数える
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}, "to": {"company": "co", "name": "点検"}})
@@ -70,7 +76,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c1）", out)
 
-    def test_done_passes_when_the_unanswered_ask_is_a_holder_of_the_delivery(self):
+    def test_done_passes_when_the_unanswered_ask_is_a_holder_of_the_delivery(self) -> None:
         # 測りのタスクを未解決の質問の担当者に書いて結果報告した部署は、返事を待たずに畳める（--todo がその番号で追う。タスク番号 20261020-054702-182900）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
@@ -89,10 +95,10 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c2"]))
         deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "q1", "status": "sent", "at": 5,   # --again で c2 も担当者にした
                                  "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
-        self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)[0], "finish")
+        self.assertEqual(given(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh))[0], "finish")
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
-    def test_done_counts_holders_of_a_delivery_returned_to_another_company(self):
+    def test_done_counts_holders_of_a_delivery_returned_to_another_company(self) -> None:
         # ほかの会社から受けた前のタスクの結果報告の行は、その会社の受信箱にだけ在る。待ち受けが渡した行（handed）からその受信箱をたどり、
         # 担当者に書いたタスクを返事待ちに数えない（2026-12-06、部署「仕組み」が my_notes へ返した 3d08a5 の担当者 5e268b で断られた。タスク番号 10c396）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
@@ -113,7 +119,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(askedwork.received_inboxes(deliver.records(self.inbox), self.place), [other])
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
-    def test_done_passes_a_department_without_commits_and_refuses_desks_and_residents(self):
+    def test_done_passes_a_department_without_commits_and_refuses_desks_and_residents(self) -> None:
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 0, out)   # commit の無い部署はメインブランチに入っているとみなす
         self.assertEqual(self.main(self.src, "--done")[0], 2)   # 部署でない所
@@ -126,7 +132,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("always の部署は畳まない", out)
 
-    def test_retire_stops_the_talk_then_removes_the_room_like_clean(self):
+    def test_retire_stops_the_talk_then_removes_the_room_like_clean(self) -> None:
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("を畳んだ", out)
@@ -136,10 +142,10 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertFalse(os.path.exists(self.place))
         self.assertEqual([r["status"] for r in self.retired()], ["done"])
 
-    def test_retire_removes_the_ended_former_talks_at_the_room_but_not_a_live_one(self):
+    def test_retire_removes_the_ended_former_talks_at_the_room_but_not_a_live_one(self) -> None:
         # --move は前のアカウントの会話を止めて残す。畳むときに今の会話だけを消すと、前の会話とその一時の置き場が残り続けた（タスク番号 7acbb6）
         now = self.ports.list_sessions
-        self.ports.list_sessions = lambda cdir, include_done=False: now(cdir, include_done) + [
+        self.ports.list_sessions = lambda config_dir, include_done=False: now(config_dir, include_done) + [
             {"id": "m", "sessionId": "s-moved", "cwd": self.place, "state": "stopped"},   # --move が止めて残した前の会話
             {"id": "n", "sessionId": "s-sub", "cwd": os.path.join(self.place, "sub"), "state": "done"},   # 作業場の下のフォルダで終わった会話
             {"id": "x", "sessionId": "s-idle", "cwd": self.place, "state": "done", "pid": 77},   # 手が空いただけで処理の生きた会話
@@ -149,7 +155,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(self.removed, ["m", "n", "d"])
         self.assertFalse(os.path.exists(self.place))
 
-    def test_retire_dry_run_stops_writes_and_removes_nothing(self):
+    def test_retire_dry_run_stops_writes_and_removes_nothing(self) -> None:
         # 2026-12-12 に --retire が --dry-run を見ずに部署を畳んだ（タスク番号 7acbb6）
         rc, out = self.main(self.src, "--retire", "調べ", "--dry-run")
         self.assertEqual(rc, 0, out)
@@ -164,7 +170,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(self.retired(), [])   # 残す訳もログと属性に書かない
         self.assertNotIn(wakenames.RETIRE_KEPT, self.g.worktree_attrs(self.place))
 
-    def test_retire_stops_nothing_while_work_would_be_lost_and_says_why_in_clean(self):
+    def test_retire_stops_nothing_while_work_would_be_lost_and_says_why_in_clean(self) -> None:
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")
         rc, out = self.main(self.src, "--retire", "調べ")
@@ -175,7 +181,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual([r["status"] for r in self.retired()], ["kept"])
         self.assertIn("ローカルにしか無い commit", self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
 
-    def test_retire_folds_an_unpushed_department_whose_head_a_backup_branch_holds(self):
+    def test_retire_folds_an_unpushed_department_whose_head_a_backup_branch_holds(self) -> None:
         # PR の無い試作の部署の commit を push せず、持ち主がローカルに控えのブランチを作ってから --retire を打った（2026-11-01、
         # example-app の trial-ci。タスク番号 bc8c0b・d70b23）。控えが先頭を持てば、部署のブランチだけを消して畳む
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
@@ -197,37 +203,37 @@ class Retire(RetireWorld, unittest.TestCase):
         done = self.retired()[-1]
         self.assertEqual(done["status"], "done", out)
         for got in (out, done["detail"]):   # 先頭の sha と、先頭を持つ控えのブランチと、消した部署のブランチを出す
-            self.assertIn(head[:9], got)
-            self.assertIn("backup/dept-a", got)
-            self.assertIn("dept/a", got)
+            self.assertIn(head[:9], given(got))
+            self.assertIn("backup/dept-a", given(got))
+            self.assertIn("dept/a", given(got))
         self.assertEqual(self.stopped, ["d"])
         self.assertFalse(os.path.exists(self.place))
         self.assertNotIn("dept/a", self.g.local)
         self.assertEqual(self.g.local["backup/dept-a"], head)
 
-    def test_retire_keeps_a_department_when_the_backup_branch_goes_while_the_talk_stops(self):
+    def test_retire_keeps_a_department_when_the_backup_branch_goes_while_the_talk_stops(self) -> None:
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.local["backup/dept-a"] = self.g.commit(self.place, {}, "x")
         real = self.ports.stop_session
 
-        def stop(cdir, job):
+        def stop(config_dir: str | None, job: str) -> tuple[bool, str]:
             del self.g.local["backup/dept-a"]   # 止める間に控えを消された
-            return real(cdir, job)
+            return real(config_dir, job)
         self.ports.stop_session = stop
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 1, out)
         self.assertIn("会話を止めたが、ローカルにしか無い commit", out)
         self.assertTrue(os.path.exists(self.place))
 
-    def test_retire_refuses_an_open_ask(self):
+    def test_retire_refuses_an_open_ask(self) -> None:
         provision.mark(self.place, self.src, {"ask": "q1"}, self.g)
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
         self.assertIn("結果報告していないタスク", out)
         self.assertEqual(self.stopped, [])
 
-    def test_done_and_retire_refuse_while_an_ask_waits_in_the_queue(self):
-        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
+    def test_done_and_retire_refuse_while_an_ask_waits_in_the_queue(self) -> None:
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("順番待ちにタスクが在る", out)
@@ -237,56 +243,56 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [])
 
     # per-ask の受け持ち「調べ」の素の名前で立った部署を畳むと、順番待ちのタスクを先にタスクごとの部署へ回す（タスク番号 36ea2a の足し）
-    def stray_with_a_queue(self):
+    def stray_with_a_queue(self) -> None:
         """per-ask の受け持ち「調べ」の素の名前で立ち、順番待ちにタスク 1 件（番号の終わりが abc123）が在る部署。"""
         self.shape(duty_shape("調べ", "調べ役", "per-ask"))
         brief = os.path.join(self.root, "q2-ask.md")
         with open(brief, "w", encoding="utf-8") as f:
             f.write("積まれていたタスク\n")
-        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "20261111-000000-abc123", "line": "タスクです", "file": brief,
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "20261111-000000-abc123", "line": "タスクです", "file": brief,
                                                              "title": "積まれていたタスク", "marks": {"ask": "20261111-000000-abc123"}})
 
-    def test_retire_of_a_stray_per_ask_department_stops_when_its_queue_cannot_be_handed_on(self):
+    def test_retire_of_a_stray_per_ask_department_stops_when_its_queue_cannot_be_handed_on(self) -> None:
         # 立てられなければ元の順番待ちに戻り、畳まない
         self.stray_with_a_queue()
-        made = []
-        with mock.patch.object(deptstart, "_task", recording_task(made)):
+        made: list[tuple[str | None, str | None, str | None]] = []
+        with swap_start(recording_task(made)):
             out = self.expect(2, self.src, "--retire", "調べ")
         self.assertEqual([name for name, _, _ in made], ["調べ：abc123"])
         self.assertIn("順番待ちの 1 件をタスクごとの部署へ回す", out)
         self.assertIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, [])
-        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.admin_dir(self.place))), 1)
 
-    def test_retire_of_a_stray_per_ask_department_hands_its_queue_to_departments_of_their_own(self):
+    def test_retire_of_a_stray_per_ask_department_hands_its_queue_to_departments_of_their_own(self) -> None:
         self.stray_with_a_queue()
 
-        def start(ns, extra_attrs):
+        def start(ns: Namespace, extra_attrs: Mapping[str, str | None] | None) -> int:
             path = os.path.join(self.root, "per-ask")
             self.g.add_worktree(path, ns.branch, "origin/main")
             provision.mark(path, self.src, {**(extra_attrs or {}), "role": ns.role, "session": "s-new"}, self.g)
             return 0
-        place_dir = self.g.git_dir(self.place)
-        with mock.patch.object(deptstart, "_task", recording_task([], start)):   # 回せたら順番待ちが空になり、そのまま畳む
+        place_dir = self.g.admin_dir(self.place)
+        with swap_start(recording_task([], start)):   # 回せたら順番待ちが空になり、そのまま畳む
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(wakequeue.queued(self.inbox, place_dir), [], out)
         self.assertNotIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, ["d"], out)
         self.assertEqual(self.retired()[-1]["status"], "done", out)
 
-    def test_done_clears_the_reason_a_former_retire_left(self):
+    def test_done_clears_the_reason_a_former_retire_left(self) -> None:
         provision.mark(self.place, self.src, {wakenames.RETIRE_KEPT: "前の訳"}, self.g)
         self.assertEqual(self.main(self.place, "--done")[0], 0)
         self.assertNotIn(wakenames.RETIRE_KEPT, self.g.worktree_attrs(self.place))
 
-    def test_done_refuses_a_department_without_its_talk_id(self):
+    def test_done_refuses_a_department_without_its_talk_id(self) -> None:
         provision.mark(self.place, self.src, {"session": None}, self.g)
         self.ports.env = {}   # Claude Code の外から打った（この会話の id も読めない）
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("会話の id", out)
 
-    def test_done_fills_a_missing_talk_id_with_its_own(self):
+    def test_done_fills_a_missing_talk_id_with_its_own(self) -> None:
         # 属性に会話の id が無い部署で --done を打つと、打った会話が部署の裏の会話（短い id が company.job と同じ）のときだけ、その id を書く
         provision.mark(self.place, self.src, {"session": None, "job": "d"}, self.g)
         # 部署の裏の会話でない会話（短い id が company.job と違う）が部署の場所で打っても、その id は書かない
@@ -300,7 +306,7 @@ class Retire(RetireWorld, unittest.TestCase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs[wakenames.FINISHED]), ("s-dept", "s-dept"))
 
-    def test_retire_finds_the_talk_by_its_short_id_when_the_long_id_is_missing(self):
+    def test_retire_finds_the_talk_by_its_short_id_when_the_long_id_is_missing(self) -> None:
         provision.mark(self.place, self.src, {"session": None, "job": "d"}, self.g)
         rc, out = self.main(self.src, "--clean")
         self.assertIn("会話がまだ動いている", out)   # 会話が動いている部署は、id が短い物しか無くても畳まない
@@ -309,65 +315,68 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(self.stopped, ["d"])
         self.assertFalse(os.path.exists(self.place))
 
-    def test_a_short_id_left_from_a_former_talk_does_not_hide_a_live_one(self):
+    def test_a_short_id_left_from_a_former_talk_does_not_hide_a_live_one(self) -> None:
         # company.job は前の裏の会話のまま残りうる。部署の場所でほかの会話が動いていれば、動いているとみなす
         self.state = "done"
         provision.mark(self.place, self.src, {"session": None, "job": "d"}, self.g)
-        self.ports.list_sessions = lambda cdir, include_done=False: [
+        self.ports.list_sessions = lambda config_dir, include_done=False: [
             {"id": "d", "sessionId": "s-dept", "cwd": self.place, "kind": "background", "state": "done"},
             {"id": "e", "sessionId": "s-new", "cwd": self.place, "kind": "background", "state": "working", "pid": 1}]
         rc, out = self.main(self.src, "--clean")
         self.assertIn("会話がまだ動いている", out)
         # 短い id の会話が一覧に無ければ、止まったと決められないので並べない
         provision.mark(self.place, self.src, {"job": "zz"}, self.g)
-        self.ports.list_sessions = lambda cdir, include_done=False: []
+        self.ports.list_sessions = lambda config_dir, include_done=False: []
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
         self.assertTrue(os.path.exists(self.place))
 
-    def test_retire_leaves_a_department_without_any_talk_id(self):
+    def test_retire_leaves_a_department_without_any_talk_id(self) -> None:
         provision.mark(self.place, self.src, {"session": None, "job": None}, self.g)
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
         self.assertIn("company.job も無い", out)
         self.assertTrue(os.path.exists(self.place))
 
-    def test_a_talk_already_stopped_is_not_stopped_again(self):
+    def test_a_talk_already_stopped_is_not_stopped_again(self) -> None:
         self.state = "stopped"
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, [])
         self.assertFalse(os.path.exists(self.place))
 
-    def test_a_talk_still_running_after_stop_is_left(self):
-        self.ports.stop_session = lambda cdir, job: (True, "")   # 止めたと答えるが、一覧では動いたまま
+    def test_a_talk_still_running_after_stop_is_left(self) -> None:
+        self.ports.stop_session = lambda config_dir, job: (True, "")   # 止めたと答えるが、一覧では動いたまま
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 1, out)
         self.assertIn("会話を止めたが、会話がまだ動いている", out)
         self.assertTrue(os.path.exists(self.place))
         self.assertEqual(self.removed, [])
 
-    def test_a_record_left_working_without_a_process_is_retired_after_stop(self):
+    def test_a_record_left_working_without_a_process_is_retired_after_stop(self) -> None:
         # 2026-10-19 に works-factory で、予約した繰り返しの仕事を残して終わった会話が、claude stop の後も一覧で working のまま
         # （処理の番号は無い）出続け、--retire が 7 回残した
         self.pid = None
-        self.ports.stop_session = lambda cdir, job: self.stopped.append(job) or (True, "stopped d")
+        self.ports.stop_session = lambda config_dir, job: noted(self.stopped, job, (True, "stopped d"))
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, ["d"])
         self.assertFalse(os.path.exists(self.place))
         self.assertEqual([r["status"] for r in self.retired()], ["done"])
 
-    def test_a_branch_landed_by_a_squashed_pr_is_done_and_retired(self):
+    def test_a_branch_landed_by_a_squashed_pr_is_done_and_retired(self) -> None:
         # 2026-10-19 に works-factory で、squash でマージした PR（#776・#789・#790）のブランチが main の祖先にならず、--done・--retire・
         # --clean が「メインブランチに入っていない」で止まった。マージの後に head のブランチが消え、ローカルの控えも消えた形でも畳める
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1", "gh-user": "someone"}, self.g)
         head = self.g.commit(self.place, {}, "x")
         self.g.push(self.place, "HEAD", "dept/a")
         del self.g.tracking["dept/a"]   # マージの後に head のブランチが消え、ローカルの控えも消えた
-        self.g.url, asked = "https://github.com/o/r.git", []
-        self.ports.gh.merged_pr_of = lambda repo, sha, base, env=None: asked.append((repo, sha, base, env["GH_TOKEN"])) or (
-            7 if (repo, sha, base) == ("o/r", head, "main") else None)
+        self.g.url = "https://github.com/o/r.git"
+        asked: list[tuple[str, str, str, str]] = []
+
+        def merged_pr_of(repo: str, sha: str, base: str, *, env: Mapping[str, str] | None = None) -> int | None:
+            return noted(asked, (repo, sha, base, given(env)["GH_TOKEN"]), 7 if (repo, sha, base) == ("o/r", head, "main") else None)
+        self.ports.gh.merged_pr_of = merged_pr_of
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 0, out)
         self.assertIn(("o/r", head, "main", "token-of-someone"), asked)
@@ -379,42 +388,39 @@ class Retire(RetireWorld, unittest.TestCase):
 class Landed(unittest.TestCase):
     """leftovers.landed（祖先か、マージ済みの PR に入ったか）と ghx.merged_pr_of。git と gh は偽物。"""
 
-    class G:
-        GitError = gitx.GitError
-
-        def __init__(self, ancestor, repo="o/r"):
+    class G(GitStub):
+        def __init__(self, ancestor: bool, repo: str | None = "o/r") -> None:
             self.ancestor, self.repo = ancestor, repo
 
-        def is_merged(self, cwd, target):
+        def is_merged(self, cwd: str, target: str) -> bool:
             return self.ancestor
 
-        def origin_repo(self, cwd):
+        def origin_repo(self, cwd: str) -> str | None:
             return self.repo
 
-        def head_sha(self, cwd):
+        def head_sha(self, cwd: str) -> str | None:
             return "h" * 40
 
-    class Gh:
-        GhError = ghx.GhError
+    class Gh(GhStub):
+        def __init__(self, got: int | Exception | None) -> None:
+            self.got = got
+            self.asked: list[tuple[str, str, str, Mapping[str, str] | None]] = []
 
-        def __init__(self, got):
-            self.got, self.asked = got, []
-
-        def env_for(self, user, base_env):
+        def env_for(self, user: str, base_env: Mapping[str, str]) -> dict[str, str]:
             return {"GH_TOKEN": user}
 
-        def merged_pr_of(self, repo, sha, base, env=None):
+        def merged_pr_of(self, repo: str, sha: str, base: str, env: Mapping[str, str] | None = None) -> int | None:
             self.asked.append((repo, sha, base, env))
             if isinstance(self.got, Exception):
                 raise self.got
             return self.got
 
-    def test_an_ancestor_is_landed_without_asking_github(self):
+    def test_an_ancestor_is_landed_without_asking_github(self) -> None:
         gh = self.Gh(None)
         self.assertTrue(leftovers.landed("/w", "main", Attrs.of({}), self.G(True), gh))
         self.assertEqual(gh.asked, [])
 
-    def test_a_merged_pr_counts_and_anything_unreadable_does_not(self):
+    def test_a_merged_pr_counts_and_anything_unreadable_does_not(self) -> None:
         gh = self.Gh(7)
         self.assertTrue(leftovers.landed("/w", "main", Attrs.of({"gh-user": "u"}), self.G(False), gh))
         self.assertEqual(gh.asked, [("o/r", "h" * 40, "main", {"GH_TOKEN": "u"})])
@@ -422,28 +428,29 @@ class Landed(unittest.TestCase):
         self.assertFalse(leftovers.landed("/w", "main", Attrs.of({}), self.G(False), self.Gh(ghx.GhError("no"))))
         self.assertFalse(leftovers.landed("/w", "main", Attrs.of({}), self.G(False, repo=None), self.Gh(7)))   # origin が GitHub でない
 
-    def test_merged_pr_of_reads_only_prs_merged_into_the_base(self):
-        class P:
-            def __init__(self, stdout, returncode=0):
-                self.stdout, self.returncode, self.stderr = stdout, returncode, ""
+    def test_merged_pr_of_reads_only_prs_merged_into_the_base(self) -> None:
+        def P(stdout: str, returncode: int = 0) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess([], returncode, stdout, "")
         rows = [{"number": 5, "merged_at": None, "base": {"ref": "main"}},
                 {"number": 6, "merged_at": "2026-10-19T05:22:25Z", "base": {"ref": "wf/bundle"}},
                 {"number": 7, "merged_at": "2026-10-19T05:22:25Z", "base": {"ref": "main"}}]
-        argv = []
-        got = ghx.merged_pr_of("o/r", "abc", "main", runner=lambda a, env=None: argv.append(a) or P(json.dumps(rows)))
+        argv: list[Sequence[str]] = []
+        def listed(argv_: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+            return noted(argv, argv_, P(json.dumps(rows)))
+        got = ghx.merged_pr_of("o/r", "abc", "main", runner=listed)
         self.assertEqual(got, 7)
         self.assertEqual(argv, [["gh", "api", "repos/o/r/commits/abc/pulls"]])
-        self.assertIsNone(ghx.merged_pr_of("o/r", "abc", "main", runner=lambda a, env=None: P(json.dumps(rows[:2]))))
+        self.assertIsNone(ghx.merged_pr_of("o/r", "abc", "main", runner=lambda argv_, env=None: P(json.dumps(rows[:2]))))
         with self.assertRaises(ghx.GhError):
-            ghx.merged_pr_of("o/r", "abc", "main", runner=lambda a, env=None: P("Not Found", 1))
+            ghx.merged_pr_of("o/r", "abc", "main", runner=lambda argv_, env=None: P("Not Found", 1))
 
 
-class RetireStaleMain(RetireWorld, unittest.TestCase):
-    def test_retire_says_the_local_copy_of_main_was_stale_after_the_room_is_removed(self):
+class RetireStaleMain(RetireWorld):
+    def test_retire_says_the_local_copy_of_main_was_stale_after_the_room_is_removed(self) -> None:
         # メインブランチの名前を、片付けで消した作業場で問うていた。本物の git は消えた場所では答えないので、「ローカルの控えが古かった」が出なかった
         real, refused = self.g.default_branch, []
 
-        def default_branch(cwd):
+        def default_branch(cwd: str) -> str:
             if self.g._place(cwd) is None:
                 refused.append(cwd)
                 raise gitx.GitError(f"{cwd}: git でない")
@@ -459,35 +466,36 @@ class RetireStaleMain(RetireWorld, unittest.TestCase):
         self.assertEqual(refused, [], out)   # メインブランチの名前は、作業場を消す前に問う
         done = self.retired()[-1]
         self.assertEqual(done["status"], "done", out)
-        self.assertIn("main", done["detail"])   # 先頭が在った origin のブランチ（main）
-        self.assertNotIn("work/b", done["detail"])
+        self.assertIn("main", given(done["detail"]))   # 先頭が在った origin のブランチ（main）
+        self.assertNotIn("work/b", given(done["detail"]))
         self.assertFalse(os.path.exists(self.place))
 
 
 class DeliveredAndTalked(unittest.TestCase):
     """leftovers.delivered_at と leftovers.talked_since（引数なしの dispatch が、部署の会話を再開させずに畳めるかを決める材料）。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.dir = scratch()
         self.addCleanup(rmtree, self.dir)
         self.inbox = os.path.join(self.dir, "inbox")
         os.makedirs(self.inbox)
 
-    def test_delivered_at_takes_the_first_delivery_of_the_ask_from_the_place(self):
+    def test_delivered_at_takes_the_first_delivery_of_the_ask_from_the_place(self) -> None:
         place = os.path.join(self.dir, "dept")
-        for r in ({"kind": "deliver", "ask": "q1", "at": 30, "from": {"place": place}},             # --again の分
+        rows: tuple[LogRow, ...] = ({"kind": "deliver", "ask": "q1", "at": 30, "from": {"place": place}},             # --again の分
                   {"kind": "deliver", "ask": "q1", "at": 20, "from": {"place": os.path.join(place, "sub")}},
                   {"kind": "deliver", "ask": "q1", "at": 5, "from": {"place": os.path.join(self.dir, "other")}},  # ほかの部署
                   {"kind": "deliver", "ask": "q2", "at": 1, "from": {"place": place}},             # ほかのタスク
-                  {"kind": "ask", "id": "q1", "at": 2, "from": {"place": place}}):
+                  {"kind": "ask", "id": "q1", "at": 2, "from": {"place": place}})
+        for r in rows:
             deliver.log(self.inbox, r)
         self.assertEqual(leftovers.delivered_at([None, self.inbox, os.path.join(self.dir, "none")], "q1", place), 20)
         self.assertIsNone(leftovers.delivered_at([self.inbox], "q9", place))
 
-    def test_talked_since_reads_only_human_rows_after_the_time(self):
+    def test_talked_since_reads_only_human_rows_after_the_time(self) -> None:
         path = os.path.join(self.dir, "t.jsonl")
 
-        def write(*rows):
+        def write(*rows: object) -> None:
             with open(path, "w", encoding="utf-8") as f:
                 f.write("\n".join(r if isinstance(r, str) else json.dumps(r) for r in rows) + "\n")
         human = {"type": "user", "timestamp": "1970-01-01T00:00:50Z", "origin": {"kind": "human"}}

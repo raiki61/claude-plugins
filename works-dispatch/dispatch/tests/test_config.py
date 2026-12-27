@@ -16,7 +16,7 @@ from . import schemacheck
 from . import scratch
 
 
-def write(dirpath, name, body):
+def write(dirpath: str | pathlib.Path, name: str, body: str) -> str:
     p = pathlib.Path(dirpath) / name
     p.write_text(body, encoding="utf-8")
     return str(p)
@@ -41,11 +41,11 @@ gh_user = "me-at-work"
 
 
 class Load(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.d = scratch()
         write(self.d, "second.md", "1. 深掘りして\n2. 世の中の解と照合して\n")
 
-    def test_full_config(self):
+    def test_full_config(self) -> None:
         cfg = config.load(write(self.d, "c.toml", FULL.format(d=self.d)), env={})
         self.assertEqual(cfg.limit_percent, 95)
         self.assertEqual(cfg.limits_dir, f"{self.d}/limits")
@@ -63,7 +63,7 @@ class Load(unittest.TestCase):
         self.assertEqual(cfg.notes, ())
         self.assertEqual(config.copy_root(repo), f"{self.d}/keep")
 
-    def test_task_cwd_is_ignored_with_a_note(self):
+    def test_task_cwd_is_ignored_with_a_note(self) -> None:
         # サブエージェントは自分の作業場で起動する（会社の形の設計 4.1）。書かれていても止めず、注記を出して無視する（形が違っても止めない）
         for value in ("'~/notes'", "3"):
             with self.subTest(value=value):
@@ -72,7 +72,7 @@ class Load(unittest.TestCase):
                 [note] = cfg.notes
                 self.assertIn("repos[0]（o/r）: 外した鍵 task_cwd は読まない（0.5.0 で外した", note)
 
-    def test_pick_repo_by_name_or_by_the_source_clone_path(self):
+    def test_pick_repo_by_name_or_by_the_source_clone_path(self) -> None:
         cfg = config.load(write(self.d, "c.toml", FULL.format(d=self.d)), env={})
         self.assertEqual(config.pick_repo(cfg, "o/r").repo, "o/r")
         os.makedirs(f"{self.d}/src", exist_ok=True)
@@ -80,7 +80,7 @@ class Load(unittest.TestCase):
         with self.assertRaises(config.ConfigError):
             config.pick_repo(cfg, f"{self.d}/elsewhere")
 
-    def test_defaults_without_accounts_or_limits(self):
+    def test_defaults_without_accounts_or_limits(self) -> None:
         body = f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\nsource = "s"\n'
         cfg = config.load(write(self.d, "c.toml", body), env={})
         self.assertEqual(cfg.accounts, (config.Account("default", "claude", None),))
@@ -93,7 +93,7 @@ class Load(unittest.TestCase):
         self.assertEqual(cfg.limit_percent, 95)
         self.assertEqual(cfg.limits_dir, os.path.expanduser("~/.cache/claude-limits"))
 
-    def test_retired_reset_soon_hours_still_loads_with_a_note(self):
+    def test_retired_reset_soon_hours_still_loads_with_a_note(self) -> None:
         # 古い版の設定に残った reset_soon_hours は、止めずに読み飛ばし、外した訳を注記に出す
         body = f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\nsource = "s"\n'
         cfg = config.load(write(self.d, "c.toml", "reset_soon_hours = 6.5\n" + body), env={})
@@ -133,7 +133,7 @@ class Load(unittest.TestCase):
          (("move_early_reset_hours = -1", "move_early_reset_hours"),)),
     )
 
-    def test_keys_are_read_and_bad_values_are_named(self):
+    def test_keys_are_read_and_bad_values_are_named(self) -> None:
         repos = f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\nsource = "s"\n'
         for key, head, good, read, want, default, bads in self.KEYS:
             with self.subTest(key=key):
@@ -148,7 +148,7 @@ class Load(unittest.TestCase):
                         config.load(write(self.d, "c.toml", head.format(v=bad) + repos), env={})
                     self.assertIn(word, str(e.exception))
 
-    def test_account_kinds(self):
+    def test_account_kinds(self) -> None:
         # アカウントの持ち方は人で違う。claude そのまま／設定のフォルダ＋自分で作った Keychain の項目／使用率の枠の無いもの（Ollama・Foundry など）
         body = (f'accounts = [\n'
                 f'  {{ name = "main", command = "claude" }},\n'
@@ -163,7 +163,7 @@ class Load(unittest.TestCase):
         ))
         self.assertTrue(cfg.accounts[0].limits)
 
-    def test_hours_need_the_time_base_and_may_cross_midnight(self):
+    def test_hours_need_the_time_base_and_may_cross_midnight(self) -> None:
         # CheapestInference の Europe 枠（UTC 08:00〜16:00、日本時間 17:00〜翌 1:00）。タスク番号 c66192
         self.assertEqual(config.parse_hours("08:00-16:00 UTC"), config.Hours(480, 480, "UTC", "08:00-16:00 UTC"))
         if zoneinfo.available_timezones():   # 地域の表（tzdata）の無い機械〔Windows の CI など〕では、下の test_a_region_needs_the_table で見る
@@ -177,7 +177,7 @@ class Load(unittest.TestCase):
             self.assertIsInstance(got, str, bad)
             self.assertIn(word, got, bad)
 
-    def test_a_region_needs_the_table(self):
+    def test_a_region_needs_the_table(self) -> None:
         # 地域の表（tzdata）の無い機械では、地域の名前を読まずに UTC で書けと言い、UTC は表を引かずに読む
         with mock.patch.object(zoneinfo, "available_timezones", return_value=set()):
             got = config.parse_hours("17:00-25:00 Asia/Tokyo")
@@ -185,7 +185,7 @@ class Load(unittest.TestCase):
             self.assertIn("tzdata", got)
             self.assertEqual(config.parse_hours("08:00-16:00 UTC")[:3], (480, 480, "UTC"))
 
-    def test_hours_and_the_margin_are_read_and_checked(self):
+    def test_hours_and_the_margin_are_read_and_checked(self) -> None:
         repos = f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\nsource = "s"\n'
         body = 'accounts = [{ name = "cheap", command = "claude-cheapest", limits = false, hours = "08:00-16:00 UTC" }]\n' + repos
         cfg = config.load(write(self.d, "c.toml", body), env={})
@@ -202,7 +202,7 @@ class Load(unittest.TestCase):
             config.load(write(self.d, "c.toml", "hours_margin_minutes = 480\n" + body), env={})
         self.assertIn("一度も選ばれない", str(e.exception))
 
-    def test_account_field_types_are_checked(self):
+    def test_account_field_types_are_checked(self) -> None:
         body = ('accounts = [{ name = "a", command = "c", keychain_service = 1, limits = "no" }]\n'
                 f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\nsource = "s"\n')
         with self.assertRaises(config.ConfigError) as e:
@@ -210,14 +210,14 @@ class Load(unittest.TestCase):
         self.assertIn("keychain_service", str(e.exception))
         self.assertIn("limits", str(e.exception))
 
-    def test_repos_that_are_not_tables_are_listed_as_problems(self):
+    def test_repos_that_are_not_tables_are_listed_as_problems(self) -> None:
         # repos = ["o/r"] で AttributeError の traceback になり、ほかの問題も並ばなかった（タスク cce9a3）
         with self.assertRaises(config.ConfigError) as e:
             config.load(write(self.d, "c.toml", 'limit_percent = "x"\nrepos = ["o/r"]\n'), env={})
         self.assertIn("repos[0] が表で無い", str(e.exception))
         self.assertIn("limit_percent", str(e.exception))
 
-    def test_accounts_and_repos_that_are_not_arrays_are_one_problem_each(self):
+    def test_accounts_and_repos_that_are_not_arrays_are_one_problem_each(self) -> None:
         # 数や字で書いても、落ちたり 1 字ごとの訳を並べたりせず、鍵ごとに 1 つの訳で止まる。ほかの問題も一緒に出す
         for value in ("1", '"abc"', "{ repo = 1 }"):
             with self.subTest(value=value):
@@ -228,7 +228,7 @@ class Load(unittest.TestCase):
                 self.assertEqual(said.count("／"), 2, said)
                 self.assertIn("limit_percent", said)
 
-    def test_two_accounts_with_the_same_name_stop(self):
+    def test_two_accounts_with_the_same_name_stop(self) -> None:
         # 名前で引く表（使用率の控えのファイル・会話の居る場所）で、後の 1 つが前の 1 つを隠す（タスク cce9a3）
         body = ('accounts = [{ name = "a", command = "c" }, { name = "a", command = "c2" }]\n'
                 f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\nsource = "s"\n')
@@ -236,14 +236,14 @@ class Load(unittest.TestCase):
             config.load(write(self.d, "c.toml", body), env={})
         self.assertIn("accounts[1]: name の a が accounts[0] と重なる", str(e.exception))
 
-    def test_tilde_is_expanded(self):
+    def test_tilde_is_expanded(self) -> None:
         body = ('[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'%s/second.md\'\n'
                 'source = "~/x"\ncopy_from = "~/y"\n') % self.d
         cfg = config.load(write(self.d, "c.toml", body), env={})
         self.assertEqual((cfg.repos[0].source, cfg.repos[0].copy_from),
                          (os.path.expanduser("~/x"), os.path.expanduser("~/y")))
 
-    def test_clone_root_left_from_the_previous_version_is_ignored(self):
+    def test_clone_root_left_from_the_previous_version_is_ignored(self) -> None:
         # 前の版は PR ごとの clone を <clone_root>/<名前>-pr-<番号> に作った。今は herdr の worktree の置き場に任せるので読まない。
         # 外した鍵として、知らない鍵と分けた注記を出して読み飛ばす（止めない）
         body = (f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\n'
@@ -254,7 +254,7 @@ class Load(unittest.TestCase):
         self.assertIn("repos[0]（o/r）: 外した鍵 clone_root は読まない（0.3.0 で外した", note)
         self.assertNotIn("知らない鍵", note)
 
-    def test_unknown_keys_are_noted_without_stopping(self):
+    def test_unknown_keys_are_noted_without_stopping(self) -> None:
         # 書き間違えた鍵（limit_percnt・comand・gh_usr）は読み飛ばす前に注記に出す。止めはしない（ゲートを持たない設定なので）
         body = FULL.format(d=self.d).replace("limit_percent = 95", "limit_percnt = 95").replace(
             'name = "a1",   command', 'name = "a1", comand = "x", command') + 'gh_usr = "me"\n'
@@ -265,13 +265,13 @@ class Load(unittest.TestCase):
         self.assertIn("accounts[1]: 知らない鍵 comand（読まない", cfg.notes[1])
         self.assertIn("repos[0]（o/r）: 知らない鍵 gh_usr（読まない", cfg.notes[2])
 
-    def test_missing_second_prompt_file_names_the_path(self):
+    def test_missing_second_prompt_file_names_the_path(self) -> None:
         body = '[[repos]]\nrepo = "o/r"\nsecond_prompt_file = "/nope/second.md"\nsource = "s"\n'
         with self.assertRaises(config.ConfigError) as e:
             config.load(write(self.d, "c.toml", body), env={})
         self.assertIn("/nope/second.md", str(e.exception))
 
-    def test_every_problem_is_listed_at_once(self):
+    def test_every_problem_is_listed_at_once(self) -> None:
         body = '[[repos]]\ncopy_files = "x"\n'
         with self.assertRaises(config.ConfigError) as e:
             config.load(write(self.d, "c.toml", body), env={})
@@ -279,22 +279,22 @@ class Load(unittest.TestCase):
         for word in ("repo", "source", "copy_files"):
             self.assertIn(word, msg)
 
-    def test_env_var_is_used_without_argument(self):
+    def test_env_var_is_used_without_argument(self) -> None:
         path = write(self.d, "c.toml", FULL.format(d=self.d))
         cfg = config.load(env={"WORKS_DISPATCH_CONFIG": path})
         self.assertEqual(cfg.repos[0].repo, "o/r")
 
-    def test_missing_file_is_a_config_error(self):
+    def test_missing_file_is_a_config_error(self) -> None:
         with self.assertRaises(config.ConfigError) as e:
             config.load(f"{self.d}/none.toml", env={})
         self.assertIn("none.toml", str(e.exception))
 
 
 class EffectiveConfigDir(unittest.TestCase):
-    def test_named_dir_wins(self):
+    def test_named_dir_wins(self) -> None:
         self.assertEqual(config.effective_config_dir(config.Account("a", "c", "/d"), {"CLAUDE_CONFIG_DIR": "/x"}), "/d")
 
-    def test_unset_follows_the_repository_common_rule(self):
+    def test_unset_follows_the_repository_common_rule(self) -> None:
         # 決め方の正本はリポジトリの libs/claude-auth/claude_auth.py の config_dir（写しは vendor/claude_auth.py）
         from vendor import claude_auth
         acct = config.Account("default", "claude", None)
@@ -304,7 +304,7 @@ class EffectiveConfigDir(unittest.TestCase):
 
 
 class PickRepo(unittest.TestCase):
-    def test_first_repo_by_default_and_named_repo(self):
+    def test_first_repo_by_default_and_named_repo(self) -> None:
         d = scratch()
         write(d, "second.md", "x")
         body = "".join(f'[[repos]]\nrepo = "{r}"\nsecond_prompt_file = \'{d}/second.md\'\nsource = "s"\n'
@@ -317,19 +317,19 @@ class PickRepo(unittest.TestCase):
 
 
 class JsonIO(unittest.TestCase):
-    def test_dump_adds_schema_and_load_reads_it(self):
+    def test_dump_adds_schema_and_load_reads_it(self) -> None:
         d = scratch()
         out = f"{d}/x.json"
         jsonio.dump({"items": []}, out)
         self.assertEqual(jsonio.load(out), {"schema": 1, "items": []})
 
-    def test_dump_to_stdout(self):
+    def test_dump_to_stdout(self) -> None:
         buf = io.StringIO()
         with redirect_stdout(buf):
             jsonio.dump({"a": "日本"}, None)
         self.assertEqual(json.loads(buf.getvalue()), {"schema": 1, "a": "日本"})
 
-    def test_unknown_schema_version_stops(self):
+    def test_unknown_schema_version_stops(self) -> None:
         d = scratch()
         write(d, "x.json", json.dumps({"schema": 2}))
         with self.assertRaises(jsonio.SchemaVersionError):
@@ -342,10 +342,10 @@ class SchemaCheck(unittest.TestCase):
         "items": {"type": "array", "items": {"type": "object", "required": ["k"],
                                              "properties": {"k": {"type": "string", "enum": ["a", "b"]}}}}}}
 
-    def test_ok(self):
+    def test_ok(self) -> None:
         self.assertEqual(schemacheck.check({"schema": 1, "items": [{"k": "a"}]}, self.S), [])
 
-    def test_finds_missing_wrong_type_and_enum(self):
+    def test_finds_missing_wrong_type_and_enum(self) -> None:
         errs = schemacheck.check({"schema": "1", "items": [{"k": "c"}, {}]}, self.S)
         self.assertEqual(len(errs), 3, errs)
 

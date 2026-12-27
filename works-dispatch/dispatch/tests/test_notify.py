@@ -1,14 +1,24 @@
 """電話への通知（notify）の試験。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4。ネットワークには出ない（送り手を差し替える）。"""
 
+from __future__ import annotations
+
 import io
 import json
 import os
 import tempfile
+import typing
 import unittest
 import urllib.error
 
 import notify
 from taskcore import ledger
+from .typed import given
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+    from typing import Any, Unpack
+    from notifytypes import NoticeEvent, NotifyConfig
+    from taskcore.viewtypes import LogRow, Question
 
 T1 = "20261207-010203-aaaaaa"
 T2 = "20261207-010204-bbbbbb"
@@ -16,57 +26,59 @@ T3 = "20261207-010205-cccccc"
 T4 = "20261207-010206-dddddd"
 TITLE = "秘密の題 secret-title"
 TEXT = "秘密の問い secret-question"
-CONF = {"base": "https://ntfy.example", "topic": "works-test", "token": "tk_secret", "click_base": None}
+CONF: NotifyConfig = {"base": "https://ntfy.example", "topic": "works-test", "token": "tk_secret", "click_base": None}
 
 
-def ask(i, at, **kw):
+def ask(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
     return {"id": i, "kind": "ask", "at": at, "status": "sent", "title": TITLE, "from": {"name": "窓口"},
             "to": {"company": "co", "name": "担当"}, **kw}
 
 
-def deliver_row(i, task, at):
+def deliver_row(i: str, task: str, at: float) -> LogRow:
     return {"id": i, "kind": "deliver", "ask": task, "at": at, "from": {"name": "担当"}, "to": {"name": "窓口"}, "file": "x.md"}
 
 
-def question(qid, task, severity="P2", settled=None):
-    return {"id": qid, "kind": "choose", "severity": severity, "ask": task, "title": TITLE, "text": TEXT, "settled": settled}
+def question(qid: str, task: str, severity: str = "P2", settled: float | None = None) -> Question:
+    return {"id": qid, "kind": "choose", "severity": severity, "ask": task, "title": TITLE, "text": TEXT, "settled": settled, "deliver": "", "n": 1,
+            "company": None, "who": None, "since": None, "at": None, "file": None, "reply": {"wake": None, "name": None}, "members": []}
 
 
-def ev(key, priority=3, task=T1):
+def ev(key: str, priority: int = 3, task: str = T1) -> NoticeEvent:
     return notify._event(key, priority, task, "問い（P2）", "問い 1 件（P2）")
 
 
 class Sender:
     """送った物を覚える送り手。fail が真の間は送れない。"""
 
-    def __init__(self):
-        self.sent, self.fail = [], False
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+        self.fail = False
 
-    def __call__(self, url, body, headers):
+    def __call__(self, url: str, body: bytes, headers: dict[str, str]) -> None:
         if self.fail:
             raise urllib.error.URLError("down")
         self.sent.append((url, json.loads(body.decode("utf-8")), dict(headers)))
 
 
 class Clock:
-    def __init__(self, t=1000.0):
+    def __init__(self, t: float = 1000.0) -> None:
         self.t = t
 
-    def __call__(self):
+    def __call__(self) -> float:
         return self.t
 
 
 class Base(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.record = os.path.join(self.tmp.name, "state", notify.RECORD)
         self.send, self.clock = Sender(), Clock()
 
-    def notifier(self, send=None):
-        return notify.Notifier(dict(CONF), self.record, send=send or self.send, now=self.clock, err=io.StringIO())
+    def notifier(self, send: notify.Send | None = None) -> notify.Notifier:
+        return notify.Notifier(CONF.copy(), self.record, send=send or self.send, now=self.clock, err=io.StringIO())
 
-    def started(self, evs=()):
+    def started(self, evs: Sequence[NoticeEvent] = ()) -> notify.Notifier:
         """控えを作った（初めの回を済ませた）送り手。"""
         n = self.notifier()
         n.observe(list(evs))
@@ -74,18 +86,18 @@ class Base(unittest.TestCase):
 
 
 class Config(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = {"XDG_CONFIG_HOME": os.path.join(self.tmp.name, "config"), "XDG_STATE_HOME": os.path.join(self.tmp.name, "state")}
 
-    def write(self, text):
+    def write(self, text: str) -> None:
         path = notify.config_path(self.env)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
 
-    def test_missing_file_disables_quietly(self):
+    def test_missing_file_disables_quietly(self) -> None:
         conf, note = notify.load(self.env)
         self.assertIsNone(conf)
         self.assertIsNone(note)
@@ -95,35 +107,35 @@ class Config(unittest.TestCase):
         n.observe([ev("question:a")])   # 何もしない
         self.assertFalse(os.path.exists(notify.record_path(self.env)))
 
-    def test_missing_topic_or_base_disables_with_a_note_that_hides_the_token(self):
+    def test_missing_topic_or_base_disables_with_a_note_that_hides_the_token(self) -> None:
         self.write('base = "https://ntfy.example"\ntoken = "tk_hidden"\n')
         conf, note = notify.load(self.env)
         self.assertIsNone(conf)
-        self.assertIn("topic", note)
-        self.assertNotIn("tk_hidden", note)
+        self.assertIn("topic", given(note))
+        self.assertNotIn("tk_hidden", given(note))
         self.write('topic = "works"\n')
         self.assertIsNone(notify.load(self.env)[0])
 
-    def test_ntfy_base_overrides_and_public_server_drops_click(self):
+    def test_ntfy_base_overrides_and_public_server_drops_click(self) -> None:
         self.write('base = "https://ntfy.example"\ntopic = "works-x"\ntoken = "tk_hidden"\nclick_base = "https://m.t.ts.net"\n')
         conf, _ = notify.load(self.env)
-        self.assertEqual(conf["base"], "https://ntfy.example")
-        self.assertEqual(conf["click_base"], "https://m.t.ts.net")
+        self.assertEqual(given(conf)["base"], "https://ntfy.example")
+        self.assertEqual(given(conf)["click_base"], "https://m.t.ts.net")
         n, note = notify.from_env({**self.env, "NTFY_BASE": "https://ntfy.sh/"})
         self.assertTrue(n.enabled)
-        self.assertEqual(n.conf["base"], "https://ntfy.sh")
-        self.assertIsNone(n.conf["click_base"])
-        self.assertNotIn("tk_hidden", note)
-        self.assertNotIn("works-x", note)   # 公開のサーバーのトピックは鍵なので出さない
+        self.assertEqual(given(n.conf)["base"], "https://ntfy.sh")
+        self.assertIsNone(given(n.conf)["click_base"])
+        self.assertNotIn("tk_hidden", given(note))
+        self.assertNotIn("works-x", given(note))   # 公開のサーバーのトピックは鍵なので出さない
 
 
 class Events(unittest.TestCase):
-    def build(self, rows, qs=()):
+    def build(self, rows: list[LogRow], qs: Sequence[Question] = ()) -> dict[str | None, NoticeEvent]:
         view = ledger.build(rows)
         return {e["key"]: e for e in notify.events(rows, view, list(qs))}
 
-    def test_priorities_and_which_deliveries(self):
-        rows = [ask(T1, 1), ask(T2, 2, via="api"), {**ask(T3, 3), "status": "failed"}, ask(T4, 4),
+    def test_priorities_and_which_deliveries(self) -> None:
+        rows: list[LogRow] = [ask(T1, 1), ask(T2, 2, via="api"), {**ask(T3, 3), "status": "failed"}, ask(T4, 4),
                 {"id": "g-aaaaaa", "kind": "goal", "at": 1, "title": "目標", "source": "owner", "status": "active"},
                 {"id": "l1", "kind": "goal_link", "at": 5, "ask": T1, "goal": "g-aaaaaa", "by": "owner"},
                 deliver_row("20261207-020000-111111", T1, 10), deliver_row("20261207-020001-222222", T2, 11),
@@ -139,13 +151,13 @@ class Events(unittest.TestCase):
         order = [e["priority"] for e in notify.events(rows, ledger.build(rows), qs)]
         self.assertEqual(order, sorted(order, reverse=True))
 
-    def test_ai_goal_delivery_is_not_sent(self):
-        rows = [ask(T1, 1), {"id": "g-bbbbbb", "kind": "goal", "at": 1, "title": "AI", "source": "ai", "status": "active"},
+    def test_ai_goal_delivery_is_not_sent(self) -> None:
+        rows: list[LogRow] = [ask(T1, 1), {"id": "g-bbbbbb", "kind": "goal", "at": 1, "title": "AI", "source": "ai", "status": "active"},
                 {"id": "l1", "kind": "goal_link", "at": 2, "ask": T1, "goal": "g-bbbbbb", "by": "ai"},
                 deliver_row("20261207-020000-111111", T1, 10)]
         self.assertEqual(self.build(rows), {})
 
-    def test_content_has_only_kind_and_short_id(self):
+    def test_content_has_only_kind_and_short_id(self) -> None:
         rows = [ask(T2, 2, via="mcp"), deliver_row("20261207-020001-222222", T2, 11)]
         evs = notify.events(rows, ledger.build(rows), [question("q0", T1, "P0")])
         for e in evs + [notify.summary(evs)]:
@@ -163,7 +175,7 @@ class Events(unittest.TestCase):
         data = json.loads(notify.payload(CONF, evs[0])[1].decode("utf-8"))
         self.assertEqual(data, {"topic": "works-test", "title": "問い（P0）", "message": "問い 1 件（P0）: aaaaaa", "priority": 5})
 
-    def test_click_and_view_only_with_click_base(self):
+    def test_click_and_view_only_with_click_base(self) -> None:
         e = ev("question:a")
         data = json.loads(notify.payload({**CONF, "click_base": "https://m.t.ts.net"}, e)[1].decode("utf-8"))
         self.assertEqual(data["click"], "https://m.t.ts.net/?id=aaaaaa")
@@ -171,7 +183,7 @@ class Events(unittest.TestCase):
 
 
 class Sending(Base):
-    def test_first_run_seeds_without_sending(self):
+    def test_first_run_seeds_without_sending(self) -> None:
         n = self.notifier()
         n.observe([ev("question:a"), ev("question:b")])
         self.assertEqual(self.send.sent, [])
@@ -182,13 +194,13 @@ class Sending(Base):
         n.observe([ev("question:a"), ev("question:b"), ev("question:c")])
         self.assertEqual(len(self.send.sent), 1)   # 同じ物を 2 度送らない
 
-    def test_first_run_with_nothing_open_still_creates_the_record(self):
+    def test_first_run_with_nothing_open_still_creates_the_record(self) -> None:
         n = self.notifier()
         n.observe([])
         n.observe([ev("question:a")])
         self.assertEqual(len(self.send.sent), 1)
 
-    def test_two_notifiers_sharing_the_record_send_once(self):
+    def test_two_notifiers_sharing_the_record_send_once(self) -> None:
         self.started()
         a, b = self.notifier(), self.notifier()
         a.observe([ev("question:x")])
@@ -198,12 +210,12 @@ class Sending(Base):
         self.notifier().observe([ev("question:x")])
         self.assertEqual(len(self.send.sent), 1)
 
-    def test_sends_highest_priority_first(self):
+    def test_sends_highest_priority_first(self) -> None:
         n = self.started()
         n.observe([ev("question:p0", 5), ev("failed:t", 4), ev("question:p2", 3)])
         self.assertEqual([s[1]["priority"] for s in self.send.sent], [5, 4, 3])
 
-    def test_stops_after_three_failures_and_probes_every_ten_minutes(self):
+    def test_stops_after_three_failures_and_probes_every_ten_minutes(self) -> None:
         n = self.started()
         self.send.fail = True
         evs = [ev("question:a", 5), ev("question:b", 3)]
@@ -232,16 +244,16 @@ class Sending(Base):
         self.assertFalse(n.stopped)
         self.assertEqual(n.pending, 0)
 
-    def test_probe_tries_only_one_message_while_down(self):
+    def test_probe_tries_only_one_message_while_down(self) -> None:
         n = self.started()
         self.send.fail = True
         evs = [ev("question:a", 5), ev("question:b", 3)]
-        calls = []
+        calls: list[tuple[str, bytes, dict[str, str]]] = []
         orig = self.send.__call__
 
-        def counting(*args):
-            calls.append(args)
-            return orig(*args)
+        def counting(url: str, body: bytes, headers: dict[str, str]) -> None:
+            calls.append((url, body, headers))
+            return orig(url, body, headers)
         n.send = counting
         for _ in range(3):
             n.observe(evs)
@@ -251,7 +263,7 @@ class Sending(Base):
         self.assertEqual(len(calls), 4)
         self.assertEqual(n.state()["next_try"], self.clock.t + notify.PROBE_GAP)
 
-    def test_more_than_five_pending_become_one_summary(self):
+    def test_more_than_five_pending_become_one_summary(self) -> None:
         n = self.started()
         evs = [ev(f"question:{i}", 5 if i == 0 else 3) for i in range(3)] + [ev(f"failed:{i}", 4) for i in range(4)]
         n.observe(evs)
@@ -262,7 +274,7 @@ class Sending(Base):
         n.observe(evs)
         self.assertEqual(len(self.send.sent), 1)   # まとめた物も控えに入る
 
-    def test_unsent_retry_on_next_diff_and_after_retry_gap(self):
+    def test_unsent_retry_on_next_diff_and_after_retry_gap(self) -> None:
         n = self.started()
         self.send.fail = True
         n.observe([ev("question:a")])

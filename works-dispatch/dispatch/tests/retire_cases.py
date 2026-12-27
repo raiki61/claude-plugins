@@ -1,13 +1,20 @@
 """--retire・--done の試験が共に使う場（RetireWorld。試験を持たない）。git（tests/fakegit.py）・gh・herdr・claude は偽物。"""
 
-from unittest import mock
+from __future__ import annotations
+
+import typing
 
 from deptattrs import Attrs
+from .portstubs import swap
 from .worlds import FlowWorld
 import endings
 import leftovers
-import retire
 from nodes import deliver, provision
+from ports import chat
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
+    from taskcore.viewtypes import LogRow
 
 
 class RetireWorld(FlowWorld):
@@ -16,15 +23,16 @@ class RetireWorld(FlowWorld):
 
     DEPT = "調べ"   # 場の部署の名前（一覧の行を引くのに使う）
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
-        self.state, self.pid = "working", 4242   # 動く処理の有る会話は、一覧に処理の番号（pid）が有る
-        self.ports.list_sessions = lambda cdir, include_done=False: [
+        self.state = "working"
+        self.pid: int | None = 4242   # 動く処理の有る会話は、一覧に処理の番号（pid）が有る
+        self.ports.list_sessions = lambda config_dir, include_done=False: [
             {"id": "d", "sessionId": "s-dept", "name": "調べ", "cwd": self.place, "kind": "background", "state": self.state,
              **({"pid": self.pid} if self.pid else {})}]
-        self.stopped = []
+        self.stopped: list[str] = []
 
-        def stop(cdir, job):
+        def stop(config_dir: str | None, job: str) -> tuple[bool, str]:
             self.stopped.append(job)
             self.state = "stopped"
             return True, ""
@@ -33,34 +41,38 @@ class RetireWorld(FlowWorld):
         h.front[self.window] = ["claude-a1", "attach", "d"]
         real_keys = h.send_keys
 
-        def keys(pane, *k):   # attach の画面は Ctrl+Z と Esc でシェルに戻る
+        def keys(pane: str, *k: str) -> None:   # attach の画面は Ctrl+Z と Esc でシェルに戻る
             real_keys(pane, *k)
             if k == ("escape",):
                 h.talking.discard(pane)
                 h.front.pop(pane, None)
         h.send_keys = keys
-        self.removed = []
-        for name, fake in (("remove_session", lambda cdir, sid, **kw: self.removed.append(sid) or (True, "removed")),
-                           ("job_tmp", lambda cdir, sid, env=None: "/nowhere")):
-            patcher = mock.patch.object(retire.chat, name, fake)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        self.removed: list[str] = []
 
-    def retired(self):
+        def remove(config_dir: str | None, session_id: str, runner: object = None, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
+            self.removed.append(session_id)
+            return True, "removed"
+
+        def job_tmp(config_dir: str | None, session_id: str, env: Mapping[str, str] | None = None) -> str:
+            return "/nowhere"
+        self.enterContext(swap(chat, "remove_session", chat.remove_session)(remove))
+        self.enterContext(swap(chat, "job_tmp", chat.job_tmp)(job_tmp))
+
+    def retired(self) -> list[LogRow]:
         return [r for r in deliver.records(self.inbox) if r.get("kind") == "retired"]
 
-    def clean_row(self):
+    def clean_row(self) -> str:
         """--clean の一覧の部署「調べ」の 1 行（無ければ空の字）。"""
         rc, out = self.main(self.src, "--clean")
         head = f"部署 {self.DEPT} "
         return next((x for x in out.splitlines() if x.startswith(head)), "")
 
-    def kind(self):
+    def kind(self) -> str | None:
         """leftovers.leftover の種類（結果報告し終えた部署が残る訳。None なら残る訳が無い）。"""
         got = leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)
         return got and got[0]
 
-    def squash_into_another_branch(self):
+    def squash_into_another_branch(self) -> str:
         """積み重ねた PR が squash でほかのブランチ（feat/x）に入り、head のブランチもローカルの控えも消えた形（2026-11-01、example-app の
         #2280。タスク番号 bc8c0b）。部署の先頭はどのブランチの祖先にもならず、GitHub だけが PR #2280 のマージ先を知っている。先頭を返す。"""
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)

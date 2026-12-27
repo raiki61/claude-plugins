@@ -9,10 +9,13 @@
 - 1 ターン目の終わりは Claude Code 自身の状態で見る（herdr の画面の見立てだけに頼らない）
 """
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import subprocess
+import typing
 import unittest
 
 from deptattrs import Attrs
@@ -23,40 +26,49 @@ from kit import filex
 import ghx
 from nodes import fresh, turn
 from . import scratch
-from .lifecycle_cases import session
+from .typed import acted
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from porttypes import PrActivity
+    from plantypes import OpenItem, SessionRow
+
+
+def session_row(status: str = "idle", started: float = 100.0) -> SessionRow:
+    return {"account": "a1", "session_id": None, "cwd": None, "status": status, "started": started, "repo": None, "branch": None}
 
 
 class Decide(unittest.TestCase):
-    def test_news_after_the_last_send_refreshes(self):
-        self.assertEqual(fresh.decide(session(), {"last_other": 300.0}, fresh.Sent(200.0), fresh.Local(True, False)), "refresh")
+    def test_news_after_the_last_send_refreshes(self) -> None:
+        self.assertEqual(fresh.decide(session_row(), acted(300.0), fresh.Sent(200.0), fresh.Local(True, False)), "refresh")
 
-    def test_no_news_since_the_later_of_send_and_start_keeps_the_session(self):
-        self.assertEqual(fresh.decide(session(started=400.0), {"last_other": 300.0}, fresh.Sent(200.0), fresh.Local(True, False)), "no_news")
-        self.assertEqual(fresh.decide(session(), {"last_other": 150.0}, fresh.Sent(200.0), fresh.Local(True, False)), "no_news")
-        self.assertEqual(fresh.decide(session(), {"last_other": None}, fresh.Sent(None), fresh.Local(True, False)), "no_news")
+    def test_no_news_since_the_later_of_send_and_start_keeps_the_session(self) -> None:
+        self.assertEqual(fresh.decide(session_row(started=400.0), acted(300.0), fresh.Sent(200.0), fresh.Local(True, False)), "no_news")
+        self.assertEqual(fresh.decide(session_row(), acted(150.0), fresh.Sent(200.0), fresh.Local(True, False)), "no_news")
+        self.assertEqual(fresh.decide(session_row(), acted(), fresh.Sent(None), fresh.Local(True, False)), "no_news")
 
-    def test_a_moved_head_is_news_even_without_newer_activity(self):
+    def test_a_moved_head_is_news_even_without_newer_activity(self) -> None:
         # 作者の push（force-push で古い時刻の commit が来ても）。会話の無い PR の判断（quiet_since_sent）と同じ見方
-        moved = {"last_other": 150.0, "head_sha": "b" * 40}
-        self.assertEqual(fresh.decide(session(), moved, fresh.Sent(200.0, "a" * 40), fresh.Local(True, False)), "refresh")
-        self.assertEqual(fresh.decide(session(), moved, fresh.Sent(200.0, "b" * 40), fresh.Local(True, False)), "no_news")
-        self.assertEqual(fresh.decide(session(), moved, fresh.Sent(200.0), fresh.Local(True, False)), "no_news")   # 古い控え（head 無し）
-        self.assertEqual(fresh.decide(session("busy"), moved, fresh.Sent(200.0, "a" * 40), fresh.Local(True, False)), "busy")
+        moved = acted(150.0, "b" * 40)
+        self.assertEqual(fresh.decide(session_row(), moved, fresh.Sent(200.0, "a" * 40), fresh.Local(True, False)), "refresh")
+        self.assertEqual(fresh.decide(session_row(), moved, fresh.Sent(200.0, "b" * 40), fresh.Local(True, False)), "no_news")
+        self.assertEqual(fresh.decide(session_row(), moved, fresh.Sent(200.0), fresh.Local(True, False)), "no_news")   # 古い控え（head 無し）
+        self.assertEqual(fresh.decide(session_row("busy"), moved, fresh.Sent(200.0, "a" * 40), fresh.Local(True, False)), "busy")
 
-    def test_a_named_pr_is_refreshed_without_news_but_never_over_work(self):
+    def test_a_named_pr_is_refreshed_without_news_but_never_over_work(self) -> None:
         # --pr で名指した PR は、相手の新しい返事が無くても立て直す（タスク 2d6839）。作業中とローカルの作業は名指しでも守る
-        self.assertEqual(fresh.decide(session(), {}, fresh.Sent(200.0), fresh.Local(True, False), named=True), "refresh")
-        self.assertEqual(fresh.decide(session("busy"), {}, fresh.Sent(200.0), fresh.Local(True, False), named=True), "busy")
-        self.assertEqual(fresh.decide(session(), {}, fresh.Sent(200.0), fresh.Local(False, False), named=True), "dirty")
-        self.assertEqual(fresh.decide(session(), {}, fresh.Sent(200.0), fresh.Local(True, True), named=True), "unpushed")
+        self.assertEqual(fresh.decide(session_row(), acted(), fresh.Sent(200.0), fresh.Local(True, False), named=True), "refresh")
+        self.assertEqual(fresh.decide(session_row("busy"), acted(), fresh.Sent(200.0), fresh.Local(True, False), named=True), "busy")
+        self.assertEqual(fresh.decide(session_row(), acted(), fresh.Sent(200.0), fresh.Local(False, False), named=True), "dirty")
+        self.assertEqual(fresh.decide(session_row(), acted(), fresh.Sent(200.0), fresh.Local(True, True), named=True), "unpushed")
 
-    def test_busy_or_local_work_is_never_refreshed(self):
-        news = {"last_other": 999.0}
-        self.assertEqual(fresh.decide(session("busy"), news, fresh.Sent(None), fresh.Local(True, False)), "busy")
-        self.assertEqual(fresh.decide(session(), news, fresh.Sent(None), fresh.Local(False, False)), "dirty")
-        self.assertEqual(fresh.decide(session(), news, fresh.Sent(None), fresh.Local(True, True)), "unpushed")
+    def test_busy_or_local_work_is_never_refreshed(self) -> None:
+        news = acted(999.0)
+        self.assertEqual(fresh.decide(session_row("busy"), news, fresh.Sent(None), fresh.Local(True, False)), "busy")
+        self.assertEqual(fresh.decide(session_row(), news, fresh.Sent(None), fresh.Local(False, False)), "dirty")
+        self.assertEqual(fresh.decide(session_row(), news, fresh.Sent(None), fresh.Local(True, True)), "unpushed")
 
-    def test_inside_follows_symlinks_like_clean(self):
+    def test_inside_follows_symlinks_like_clean(self) -> None:
         import os
         real = pathlib.Path(scratch()).resolve()
         (real / "feat-1").mkdir()
@@ -65,19 +77,21 @@ class Decide(unittest.TestCase):
         self.assertTrue(filex.inside(str(real / "feat-1" / "sub"), str(link / "feat-1")))
         self.assertFalse(filex.inside(str(real / "feat-10"), str(link / "feat-1")))
 
-    def test_own_pr_without_reviewers_is_held(self):
-        self.assertTrue(fresh.own_unreviewed({"role": "implementer"}, {"reviewers": False}))
-        self.assertFalse(fresh.own_unreviewed({"role": "implementer"}, {"reviewers": True}))
-        self.assertFalse(fresh.own_unreviewed({"role": "reviewer"}, {"reviewers": False}))
+    def test_own_pr_without_reviewers_is_held(self) -> None:
+        mine: OpenItem = {"number": 1, "title": "t", "head": "b", "role": "implementer"}
+        other: OpenItem = {"number": 1, "title": "t", "head": "b", "role": "reviewer"}
+        self.assertTrue(fresh.own_unreviewed(mine, acted(reviewers=False)))
+        self.assertFalse(fresh.own_unreviewed(mine, acted(reviewers=True)))
+        self.assertFalse(fresh.own_unreviewed(other, acted(reviewers=False)))
 
 
 class Activity(unittest.TestCase):
-    def run_with(self, pull):
-        def runner(argv, env=None):
+    def run_with(self, pull: dict[str, object]) -> PrActivity:
+        def runner(argv: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(argv, 0, json.dumps({"data": {"repository": {"pullRequest": pull}}}), "")
         return ghx.pr_activity("o/r", 1, "me", runner=runner)
 
-    def test_bots_are_neither_reviewers_nor_news(self):
+    def test_bots_are_neither_reviewers_nor_news(self) -> None:
         got = self.run_with({
             "author": {"login": "me"},
             "reviewRequests": {"nodes": [{"requestedReviewer": {"__typename": "Bot"}}]},
@@ -87,7 +101,7 @@ class Activity(unittest.TestCase):
             "commits": {"nodes": []}})
         self.assertEqual(got, {"reviewers": False, "last_other": None, "head_sha": None})
 
-    def test_people_count_and_my_own_moves_do_not(self):
+    def test_people_count_and_my_own_moves_do_not(self) -> None:
         got = self.run_with({
             "author": {"login": "me"},
             "reviewRequests": {"nodes": []},
@@ -99,12 +113,12 @@ class Activity(unittest.TestCase):
         self.assertTrue(got["reviewers"])
         self.assertEqual(got["last_other"], 1792026000.0)
 
-    def test_head_of_the_pr_is_read(self):
+    def test_head_of_the_pr_is_read(self) -> None:
         got = self.run_with({"author": {"login": "me"}, "headRefOid": "c" * 40, "reviewRequests": {"nodes": []},
                              "reviews": {"nodes": []}, "comments": {"nodes": []}, "commits": {"nodes": []}})
         self.assertEqual(got["head_sha"], "c" * 40)
 
-    def test_a_pending_request_to_a_person_is_a_reviewer(self):
+    def test_a_pending_request_to_a_person_is_a_reviewer(self) -> None:
         got = self.run_with({"author": {"login": "me"},
                              "reviewRequests": {"nodes": [{"requestedReviewer": {"__typename": "User"}}]},
                              "reviews": {"nodes": []}, "comments": {"nodes": []}, "commits": {"nodes": []}})
@@ -112,7 +126,7 @@ class Activity(unittest.TestCase):
 
 
 class TurnEnd(unittest.TestCase):
-    def test_turn_end_comes_from_claude_not_from_the_herdr_screen(self):
+    def test_turn_end_comes_from_claude_not_from_the_herdr_screen(self) -> None:
         # herdr は「動き出した」だけを返し、終わりは Claude Code が idle を返した所（herdr が作業中と見続けても進む）
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
         states = iter(["busy", "busy", "idle"])
@@ -121,24 +135,24 @@ class TurnEnd(unittest.TestCase):
         prompts = [c for c in h.calls if c[0] == "prompt"]
         self.assertEqual([c[2] for c in prompts], [f"{CATCHUP} 7", turn.with_carry(SECOND, CATCHUP)])
 
-    def test_blocked_on_screen_stops_before_the_second_turn(self):
+    def test_blocked_on_screen_stops_before_the_second_turn(self) -> None:
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "blocked"})
         got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "blocked")
         self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), 1)
 
-    def test_waiting_from_claude_stops_before_the_second_turn(self):
+    def test_waiting_from_claude_stops_before_the_second_turn(self) -> None:
         # Claude Code が waiting（確かめの画面で人の答えを待つ）を返せば、herdr が作業中と見ていても blocked で止める
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
         got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "waiting", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "blocked")
         self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), 1)
 
-    def test_a_pane_that_goes_away_during_the_first_turn_is_send_failed(self):
+    def test_a_pane_that_goes_away_during_the_first_turn_is_send_failed(self) -> None:
         # 1 ターン目の間に窓が閉じると herdr が Error を投げる。dispatch の全体を traceback で止めず、その PR を send_failed にする
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
 
-        def gone(pane):
+        def gone(target: str) -> typing.NoReturn:
             raise TurnHerdr.Error(["herdr", "agent"], "pane_not_found")
         h.agent = gone
         got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
@@ -148,7 +162,7 @@ class TurnEnd(unittest.TestCase):
 class SentRecord(unittest.TestCase):
     """PR の部署に /catchup を送った控え（部署の属性。catchup_sent.sent_marks で書き、sent_of で読む）。"""
 
-    def test_marks_round_trip_through_the_departments_attrs(self):
+    def test_marks_round_trip_through_the_departments_attrs(self) -> None:
         for via, listed, open_only in ((catchup_sent.LISTING, True, False), (catchup_sent.OPEN_ONLY, False, True), (None, False, False)):
             with self.subTest(via=via):
                 marks = catchup_sent.sent_marks(12.5, "h1", via)

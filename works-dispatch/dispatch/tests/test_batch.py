@@ -6,9 +6,12 @@ docs/specs/2026-10-26-land-batch-design.md。landing.py・landbatch.py・nodes/b
 乗る札は、列の置き場に後ろの時刻の札と名乗りを置いて作る（作ったばかりの札はロックが無くても生きていると見る。landqueue.GRACE）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import os
 import time
+import typing
 import unittest
 
 from deptattrs import Attrs
@@ -19,44 +22,53 @@ import landorder
 import wake_handoff
 from nodes import batch, land, landqueue
 
-from .land_cases import QUEUE_RULES, LandCase, Ports, World, commit, git, write
-from . import scratch
+from .land_cases import QUEUE_RULES, LandCase, Ports, World, commit, git
+from . import scratch, write
+from .typed import given, wake_plan
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Unpack
+
+    from batchtypes import TicketFacts
+    from companytypes import LandRules
+    from landtypes import Checker
 
 RULES = QUEUE_RULES + "batch = 3\n"
 
 
-def fact(**kw):
+def fact(**kw: Unpack[TicketFacts]) -> TicketFacts:
     """batch.select に渡す札の事実（乗れる形が既定）。"""
     return {"ticket": kw.get("ticket", "t"), "who": ("d", "feat/d"), "alive": True, "path": "/p", "landed": False,
             "same": True, "clean": True, "suspect": False, **kw}
 
 
 class Select(unittest.TestCase):
-    def test_closes_at_the_first_ticket_that_cannot_ride_and_skips_landed_ones(self):
+    def test_closes_at_the_first_ticket_that_cannot_ride_and_skips_landed_ones(self) -> None:
         cases = [
-            ({"who": None}, "名乗らない札（--queue-run など）"),
-            ({"alive": False}, "札が列を抜けた"),
-            ({"path": None}, "部署の場所が見つからない"),
-            ({"unadopted": True}, "前の束で入った中身をまだ受け取っていない"),
-            ({"same": False}, "取り込みの決まりが束ね役と違う"),
-            ({"clean": False}, "未コミットの変更が有る"),
-            ({"suspect": True}, "疑いの印が有る（前の束が赤だった）"),
+            (fact(ticket="2", who=None), "名乗らない札（--queue-run など）"),
+            (fact(ticket="2", alive=False), "札が列を抜けた"),
+            (fact(ticket="2", path=None), "部署の場所が見つからない"),
+            (fact(ticket="2", unadopted=True), "前の束で入った中身をまだ受け取っていない"),
+            (fact(ticket="2", same=False), "取り込みの決まりが束ね役と違う"),
+            (fact(ticket="2", clean=False), "未コミットの変更が有る"),
+            (fact(ticket="2", suspect=True), "疑いの印が有る（前の束が赤だった）"),
         ]
         for bad, why in cases:
             with self.subTest(why=why):
-                riders, closed, got = batch.select([fact(ticket="1"), fact(ticket="2", **bad), fact(ticket="3")], 4)
-                self.assertEqual(([f["ticket"] for f in riders], closed["ticket"], got), (["1"], "2", why))
-        riders, closed, why = batch.select([fact(ticket="1", landed=True), fact(ticket="2"), fact(ticket="3"), fact(ticket="4")], 3)
-        self.assertEqual(([f["ticket"] for f in riders], closed["ticket"], why), (["2", "3"], "4", "束の上限"))
+                riders, closed, got = batch.select([fact(ticket="1"), bad, fact(ticket="3")], 4)
+                self.assertEqual(([f["ticket"] for f in riders], given(closed)["ticket"], got), (["1"], "2", why))
+        riders, closed, reason = batch.select([fact(ticket="1", landed=True), fact(ticket="2"), fact(ticket="3"), fact(ticket="4")], 3)
+        self.assertEqual(([f["ticket"] for f in riders], given(closed)["ticket"], reason), (["2", "3"], "4", "束の上限"))
         self.assertEqual(batch.select([fact(ticket="1")], 4)[1:], (None, None))
 
-    def test_adopt_step(self):
+    def test_adopt_step(self) -> None:
         self.assertEqual(batch.adopt_step(True, "o", "o", True), "reset")
         self.assertEqual(batch.adopt_step(True, "n", "o", True), "onto")
         self.assertEqual(batch.adopt_step(False, "o", "o", True), "dirty")
         self.assertEqual(batch.adopt_step(False, "n", "o", False), "none")   # 部署が書き換えた: 汚れていても今の道へ
 
-    def test_upcoming_estimates_the_next_batch_from_names_and_marks(self):
+    def test_upcoming_estimates_the_next_batch_from_names_and_marks(self) -> None:
         a, b, c, d = (("a", "feat/a"), ("b", "feat/b"), ("c", "feat/c"), ("d", "feat/d"))
         self.assertEqual(batch.upcoming([("1", a), ("2", b), ("3", c), ("4", d)], 3, {}), ["1", "2", "3"])
         self.assertEqual(batch.upcoming([("1", None), ("2", b)], 3, {}), ["1"])   # 名乗らない札は 1 本で走る
@@ -66,10 +78,10 @@ class Select(unittest.TestCase):
 
 
 class ReadRules(unittest.TestCase):
-    def rules(self, text):
+    def rules(self, text: str) -> LandRules:
         return land.read_rules("/c.toml", None, text)
 
-    def test_batch_defaults_to_one_and_needs_a_queue(self):
+    def test_batch_defaults_to_one_and_needs_a_queue(self) -> None:
         self.assertEqual(self.rules(QUEUE_RULES)["batch"], 1)
         self.assertEqual(self.rules(RULES)["batch"], 3)
         self.assertIn("land.batch を 2 以上にするなら land.queue（列の置き場）が要る",
@@ -80,10 +92,10 @@ class ReadRules(unittest.TestCase):
 
 
 class Marks(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.queue = scratch(prefix="dispatch-batch-")
 
-    def test_suspects_and_batches_round_trip(self):
+    def test_suspects_and_batches_round_trip(self) -> None:
         self.assertEqual(landqueue.suspects(self.queue), {})
         landqueue.set_suspects(self.queue, {"feat/b": "s"})
         self.assertEqual(landqueue.suspects(self.queue), {"feat/b": "s"})
@@ -94,12 +106,12 @@ class Marks(unittest.TestCase):
         landqueue.drop_batch(self.queue, "t1")
         self.assertEqual(landqueue.batches(self.queue), [])
 
-    def test_a_rider_that_leaves_before_its_turn_says_the_leader_may_have_landed_it(self):
-        said = []
+    def test_a_rider_that_leaves_before_its_turn_says_the_leader_may_have_landed_it(self) -> None:
+        said: list[str] = []
         blocker = os.path.join(self.queue, f"{time.time_ns() - 10**9:020d}-1.ticket")   # 前に居る生きた札（作ったばかり）
         open(blocker, "w").close()
 
-        def sleep(_):
+        def sleep(_: float) -> None:
             mine = [n for n in landqueue.alive(self.queue) if n != os.path.basename(blocker)]
             landqueue.mark_riders(self.queue, mine, "a")
             raise KeyboardInterrupt
@@ -113,18 +125,18 @@ class Marks(unittest.TestCase):
 class Depts(Ports):
     """部署 a・b・c（feat/a・feat/b・feat/c）を持つ本物の git の口。"""
 
-    def __init__(self, world, places):
+    def __init__(self, world: World, places: Mapping[str, str]) -> None:
         super().__init__(world)
         self.by_path = {os.path.realpath(p): {"name": n, "session": f"s-{n}", "role": "worker"} for n, p in places.items()}
 
-    def attrs(self, path):
+    def attrs(self, path: str) -> Attrs:
         return Attrs.of(self.by_path.get(os.path.realpath(path), {}))
 
 
 class Bundle(LandCase):
     """3 つの部署のブランチを 1 回のゲートで入れ、乗った部署が自分の --land で受け取る。"""
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self.w = World(self.tmp, {".claude/company.toml": RULES, "README.md": "r\n"})
         self.places = {"a": self.w.dept}
@@ -133,16 +145,16 @@ class Bundle(LandCase):
             git("-C", self.w.source, "worktree", "add", "-q", "-b", f"feat/{n}", self.places[n], "origin/main")
         self.ports = Depts(self.w, self.places)
         self.queue = os.path.join(self.w.source, ".git", "land-queue")
-        self.gates = []
+        self.gates: list[tuple[str, dict[str, str]]] = []
 
-    def work(self, n, rel=None, text=None):
+    def work(self, n: str, rel: str | None = None, text: str | None = None) -> str:
         write(os.path.join(self.places[n], rel or f"{n}.txt"), text or f"{n}\n")
         return commit(self.places[n], f"部署 {n} の作業")
 
-    def wait(self, *names):
+    def wait(self, *names: str) -> dict[str, str]:
         """乗る札: 後ろの時刻の札と名乗りを列の置き場に置く（束ね役の札より後ろに並ぶ）。"""
         os.makedirs(self.queue, exist_ok=True)
-        out = {}
+        out: dict[str, str] = {}
         for i, n in enumerate(names, 1):
             t = f"{time.time_ns() + i * 10**12:020d}-9{i}.ticket"
             open(os.path.join(self.queue, t), "w").close()
@@ -150,33 +162,33 @@ class Bundle(LandCase):
             out[n] = t
         return out
 
-    def leave(self, ticket):
+    def leave(self, ticket: str) -> None:
         for suffix in ("", landqueue.WHO, landqueue.RIDER):
             with contextlib.suppress(OSError):
                 os.remove(os.path.join(self.queue, ticket + suffix))
 
-    def checker(self, red=False):
-        def run(command, cwd, env=None):
+    def checker(self, red: bool = False) -> Checker:
+        def run(command: str, cwd: str, env: Mapping[str, str] | None = None) -> tuple[int, str]:
             self.gates.append((cwd, dict(env or {})))
             return (1, "落ちた") if red and (env or {}).get(landgate.WORKS_LAND_KEY, "").endswith(" batch") else (0, "")
         return run
 
-    def g_base(self, n):
+    def g_base(self, n: str) -> str | None:
         return gitx.worktree_attrs(self.places[n]).get("base")
 
-    def on_main(self, rel):
+    def on_main(self, rel: str) -> bool:
         return subprocess_ok(["git", "--git-dir", self.w.remote, "cat-file", "-e", f"refs/heads/main:{rel}"])
 
-    def the_batch(self):
+    def the_batch(self) -> tuple[list[str], dict[str, str]]:
         """控えに残った 1 つの束の、(部署の名前の並び, 名前 → 重ねた commit)。"""
         ((_, record),) = landqueue.batches(self.queue)
         return [m["name"] for m in record["members"]], {m["name"]: m["stacked"] for m in record["members"]}
 
-    def adopt(self, name):
+    def adopt(self, name: str) -> str | None:
         """部署の待ち受けの追いつき（follow_main）が、束で入った写しを受け取る。会話へ言う文（受け取る物が無ければ None）。"""
-        return wake_handoff.adopt_batch({"root": self.w.source, "cwd": self.places[name]}, Attrs.of({"role": "worker"}), "main")
+        return wake_handoff.adopt_batch(wake_plan(self.places[name], "", session=None, root=self.w.source, company=""), Attrs.of({"role": "worker"}), "main")
 
-    def test_three_branches_go_in_with_one_gate_and_riders_adopt_on_their_own_land(self):
+    def test_three_branches_go_in_with_one_gate_and_riders_adopt_on_their_own_land(self) -> None:
         heads = {n: self.work(n) for n in ("a", "b", "c")}
         tickets = self.wait("b", "c")
         code, out = self.land(self.w, self.ports, checker=self.checker(), name="a")
@@ -204,7 +216,7 @@ class Bundle(LandCase):
         self.assertIn(stacked["c"][:7], self.adopt("c") or "")   # 替えた写しの先頭を会話へ言う
         self.assertEqual(gitx.rev(self.places["c"], "HEAD"), stacked["c"])
 
-    def test_a_conflicting_rider_closes_the_batch_and_later_tickets_do_not_overtake(self):
+    def test_a_conflicting_rider_closes_the_batch_and_later_tickets_do_not_overtake(self) -> None:
         self.work("a", "x.txt", "a\n")
         self.work("b", "x.txt", "b\n")
         self.work("c")
@@ -216,7 +228,7 @@ class Bundle(LandCase):
         self.assertFalse(self.on_main("c.txt"))
         self.assertEqual(landqueue.batches(self.queue), [])
 
-    def test_a_red_batch_marks_riders_and_the_leader_goes_alone(self):
+    def test_a_red_batch_marks_riders_and_the_leader_goes_alone(self) -> None:
         heads = {n: self.work(n) for n in ("a", "b", "c")}
         self.wait("b", "c")
         code, out = self.land(self.w, self.ports, checker=self.checker(red=True), name="a")
@@ -227,7 +239,7 @@ class Bundle(LandCase):
         self.assertFalse(self.on_main("b.txt"))
         self.assertEqual(landqueue.suspects(self.queue), {"feat/b": heads["b"], "feat/c": heads["c"]})
 
-    def test_a_rider_that_committed_after_the_batch_moves_its_commit_onto_the_copy(self):
+    def test_a_rider_that_committed_after_the_batch_moves_its_commit_onto_the_copy(self) -> None:
         self.work("a")
         self.work("b")
         tickets = self.wait("b")
@@ -242,7 +254,7 @@ class Bundle(LandCase):
         self.assertEqual(git("-C", self.places["b"], "rev-parse", "HEAD~1"), stacked)
         self.assertEqual(landqueue.batches(self.queue), [])
 
-    def test_the_leader_landing_again_while_the_record_remains_takes_the_usual_path(self):
+    def test_the_leader_landing_again_while_the_record_remains_takes_the_usual_path(self) -> None:
         # 束ね役の行（写しが元と同じ）は受け取りに当たらない。当たると company.base を前の束の候補へ戻してしまう
         self.work("a")
         self.work("b")
@@ -257,7 +269,7 @@ class Bundle(LandCase):
         self.assertTrue(self.on_main("e.txt"))
         self.assertEqual(self.g_base("a"), git("--git-dir", self.w.remote, "rev-parse", "refs/heads/main"))
 
-    def test_land_order_and_dry_run_show_the_next_batch(self):
+    def test_land_order_and_dry_run_show_the_next_batch(self) -> None:
         for n in ("a", "b", "c"):
             self.work(n)
         os.makedirs(self.queue, exist_ok=True)
@@ -286,7 +298,7 @@ class Bundle(LandCase):
 
 
 class GitBoundary(LandCase):
-    def test_rebase_onto_reset_to_and_merges_clean(self):
+    def test_rebase_onto_reset_to_and_merges_clean(self) -> None:
         w = World(self.tmp)
         base = w.origin("main")
         first = w.work("a.txt", "1\n")
@@ -306,7 +318,7 @@ class GitBoundary(LandCase):
         self.assertIs(gitx.merges_clean(w.dept, first, clash), False)
 
 
-def subprocess_ok(cmd):
+def subprocess_ok(cmd: list[str]) -> bool:
     import subprocess
     return subprocess.run(cmd, capture_output=True).returncode == 0
 

@@ -5,11 +5,17 @@
 書く関数は、口を引数で渡されて呼ぶ形（h.run(...)）も名前で数える。字の書き方を変えても逃げられないようにするため。
 """
 
+from __future__ import annotations
+
 import ast
 import json
 import pathlib
 import re
+import typing
 import warnings
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator
 
 SKIP = ("tests", "vendor")
 
@@ -106,7 +112,10 @@ OWNER_ENV = ("raiki61", "claude-code-oauth-", "/Users/")
 OWNER_COMMAND = re.compile(r"claude-p\d")
 
 
-def _files(root, pattern):
+Root = str | pathlib.Path   # 照合するフォルダ
+
+
+def _files(root: Root, pattern: str) -> Iterator[tuple[str, pathlib.Path]]:
     root = pathlib.Path(root)
     for p in sorted(root.rglob(pattern)):
         rel = p.relative_to(root)
@@ -115,7 +124,7 @@ def _files(root, pattern):
         yield rel.as_posix(), p
 
 
-def _text_hits(root, words, pattern="*.py", fold=False):
+def _text_hits(root: Root, words: Iterable[str], pattern: str = "*.py", fold: bool = False) -> list[str]:
     out = []
     for rel, p in _files(root, pattern):
         text = p.read_text(encoding="utf-8")
@@ -126,11 +135,11 @@ def _text_hits(root, words, pattern="*.py", fold=False):
     return out
 
 
-def d1_old_works(root):
+def d1_old_works(root: Root) -> list[str]:
     return [f"D1 {e}" for e in _text_hits(root, OLD_WORKS)]
 
 
-def d2_no_sh(root):
+def d2_no_sh(root: Root) -> list[str]:
     return [f"D2 {rel}: シェルの台本を置かない" for rel, _ in _files(root, "*.sh")]
 
 
@@ -147,7 +156,7 @@ D3_KNOWN = {("nodes/refresh.py", "role"),
             ("nodes/tree.py", "role"), ("nodes/tree.py", "start"), ("nodes/sync.py", "role")}
 
 
-def _imported(node):
+def _imported(node: ast.AST) -> list[str]:
     """import の 1 文が読むモジュールの名前（nodes の中の物は nodes を外した名前）。`from nodes import x`・`import nodes.x`・
     `from . import x` の形も、読む物の名前で返す。"""
     if isinstance(node, ast.Import):
@@ -161,10 +170,11 @@ def _imported(node):
     return [n.split(".")[1] if n.startswith("nodes.") else n.split(".")[0] for n in names]
 
 
-def d3_nodes_blind(root, known=D3_KNOWN):
+def d3_nodes_blind(root: Root, known: set[tuple[str, str]] = D3_KNOWN) -> list[str]:
     nodes = pathlib.Path(root) / "nodes"
     names = {p.stem for p in nodes.glob("*.py")} if nodes.is_dir() else set()
-    out, seen = [], set()
+    out: list[str] = []
+    seen: set[tuple[str, str]] = set()
     for rel, p in _files(root, "nodes/*.py"):
         me = p.stem
         for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
@@ -182,7 +192,7 @@ def d3_nodes_blind(root, known=D3_KNOWN):
     return out
 
 
-def _takes_cmdrun(node):
+def _takes_cmdrun(node: ast.AST) -> bool:
     """import の 1 文が、外のコマンドの既定の起動（kit の cmdrun）を取り込むか。"""
     if isinstance(node, ast.Import):
         return any(a.name == "kit.cmdrun" for a in node.names)
@@ -190,12 +200,12 @@ def _takes_cmdrun(node):
         node.module == "kit.cmdrun" or node.module == "kit" and any(a.name == "cmdrun" for a in node.names))
 
 
-def _may_write(name, rel):
+def _may_write(name: str, rel: str) -> bool:
     """rel のファイルが name を使ってよいか（書く関数でないか、書いてよい所に在る）。"""
     return name not in WRITES or rel in WRITES[name]
 
 
-def _takes_launchers(node, rel):
+def _takes_launchers(node: ast.AST, rel: str) -> list[str]:
     """D4: import の 1 文が、外のコマンドを起動する物（cmdrun・subprocess）を、外への口の外で取り込むか。"""
     out = []
     if _takes_cmdrun(node) and rel not in CMDRUN_OK:
@@ -209,7 +219,7 @@ def _takes_launchers(node, rel):
     return out
 
 
-def _takes_writes(node, rel):
+def _takes_writes(node: ast.AST, rel: str) -> list[str]:
     """D4: import の 1 文が、口の書く関数を、書いてよい所の外で取り込むか。"""
     if not (isinstance(node, ast.ImportFrom) and f"{node.module}.py" in PORTS):
         return []
@@ -217,7 +227,7 @@ def _takes_writes(node, rel):
             for a in node.names if not _may_write(a.name, rel)]
 
 
-def _calls_writes(node, rel):
+def _calls_writes(node: ast.AST, rel: str) -> list[str]:
     """D4: 1 つの呼びが、口の書く関数を、書いてよい所の外で呼ぶか。"""
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
         return []
@@ -227,14 +237,14 @@ def _calls_writes(node, rel):
     return [f"D4 {rel}: 書く関数 {f.attr} を呼んでいる（{sorted(WRITES[f.attr])} の外）"]
 
 
-def _type_only(tree):
+def _type_only(tree: ast.Module) -> list[ast.AST]:
     """`if typing.TYPE_CHECKING:` の中の文の並び。型の検査だけが読み、実行時には取り込まれない（PEP 484）ので、取り込んでも起動はできない。"""
     return [x for n in ast.walk(tree) if isinstance(n, ast.If) and ast.unparse(n.test) in ("typing.TYPE_CHECKING", "TYPE_CHECKING")
             for stmt in n.body for x in ast.walk(stmt)]
 
 
-def d4_outward(root):
-    out = []
+def d4_outward(root: Root) -> list[str]:
+    out: list[str] = []
     for rel, p in _files(root, "*.py"):
         tree = ast.parse(p.read_text(encoding="utf-8"))
         types = set(map(id, _type_only(tree)))
@@ -245,11 +255,11 @@ def d4_outward(root):
     return out
 
 
-def d5_no_timeout(root):
+def d5_no_timeout(root: Root) -> list[str]:
     return [f"D5 {e}（こちらから期限を足さない）" for e in _text_hits(root, ("timeout",), fold=True)]
 
 
-def d6_no_owner_env(root):
+def d6_no_owner_env(root: Root) -> list[str]:
     hits = [e for pattern in ("*.py", "*.json") for e in _text_hits(root, OWNER_ENV, pattern)]
     for pattern in ("*.py", "*.json"):
         for rel, p in _files(root, pattern):
@@ -259,7 +269,7 @@ def d6_no_owner_env(root):
     return [f"D6 {e}（持ち主の環境の値は設定で渡す）" for e in hits]
 
 
-def d8_schemas(root):
+def d8_schemas(root: Root) -> list[str]:
     out = []
     for rel, p in _files(root, "schemas/*.json"):
         try:
@@ -302,14 +312,14 @@ D9_KNOWN = {
 }
 
 
-def _docstrings(tree):
+def _docstrings(tree: ast.Module) -> set[int]:
     return {id(n.body[0].value) for n in ast.walk(tree)
             if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
             and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
 
 
 # 名前を持つ構文木のノードと、その名前の引き方
-NAMED = (
+NAMED: tuple[tuple[type[ast.AST] | tuple[type[ast.AST], ...], Callable[[typing.Any], list[str]]], ...] = (
     (ast.Name, lambda n: [n.id]),
     (ast.Attribute, lambda n: [n.attr]),
     ((ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), lambda n: [n.name]),
@@ -319,27 +329,27 @@ NAMED = (
 )
 
 
-def _names_of(node):
+def _names_of(node: ast.AST) -> list[str]:
     """構文木のノード 1 つが書く名前（変数・関数・属性・引数・import）の並び。"""
     return next((names(node) for kind, names in NAMED if isinstance(node, kind)), [])
 
 
-def _names_a_tool(node, docs):
+def _names_a_tool(node: ast.AST, docs: set[int]) -> list[str]:
     """構文木のノード 1 つが書く、外のツールの名前を含む字の並び（docs は、数えない docstring のノードの id の集合）。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
         return [node.value[:60]] if LOCKIN_TEXT.search(node.value) else []
     return [x for x in _names_of(node) if LOCKIN_NAME.search(x)]
 
 
-def lockin_sites(tree):
+def lockin_sites(tree: ast.Module) -> list[tuple[int, str]]:
     """構文木の中の、外のツールの名前を書いた所の (行, 字) の並び。"""
     docs = _docstrings(tree)
     return [(getattr(n, "lineno", 0), x) for n in ast.walk(tree) for x in _names_a_tool(n, docs)]
 
 
-def lockin_counts(root):
+def lockin_counts(root: Root) -> dict[str, int]:
     """口の外のファイルごとの、外のツールの名前を書いた所の数（0 の物は出さない）。"""
-    got = {}
+    got: dict[str, int] = {}
     for rel, p in _files(root, "*.py"):
         if rel in LOCKIN_OK:
             continue
@@ -349,7 +359,7 @@ def lockin_counts(root):
     return got
 
 
-def d9_tools_behind_ports(root, known=None):
+def d9_tools_behind_ports(root: Root, known: dict[str, int] | None = None) -> list[str]:
     known = D9_KNOWN if known is None else known
     got = lockin_counts(root)
     out = []
@@ -363,7 +373,7 @@ def d9_tools_behind_ports(root, known=None):
     return out
 
 
-def compiles_clean(root):
+def compiles_clean(root: Root) -> list[str]:
     """Python が警告を出さずに読める（文字列の中の不正なエスケープなど。今は SyntaxWarning で、先の版で SyntaxError になる）。"""
     out = []
     for rel, p in _files(root, "*.py"):
@@ -379,7 +389,7 @@ def compiles_clean(root):
 # D10: 構成図（プラグインの docs/structure.md）の一覧に、tach.toml の置き場（[[modules]] の path）が 1 行ずつ載り、一覧の行の
 # ファイルが在る。モジュールを足す・分ける・消すときに一覧を直し忘れると赤にする（docs/structure.md の「この文書を新しく保つ」）。
 # 構成図か tach.toml の無い木（試験の一時の木）では照合しない
-def d10_structure_lists_modules(root):
+def d10_structure_lists_modules(root: Root) -> list[str]:
     root = pathlib.Path(root)
     doc, tach = root.parent / "docs" / "structure.md", root.parent / "tach.toml"
     if not doc.is_file() or not tach.is_file():
@@ -404,7 +414,7 @@ FENCES = (d1_old_works, d2_no_sh, d3_nodes_blind, d4_outward, d5_no_timeout, d6_
           compiles_clean, d10_structure_lists_modules)
 
 
-def check_all(root):
+def check_all(root: Root) -> list[str]:
     return [e for f in FENCES for e in f(root)]
 
 

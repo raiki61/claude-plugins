@@ -1,10 +1,13 @@
 """古い版のプラグインで動いている会話を、ターンの終わりの手の空いた時に新しい版へ替える（refresh_hook.py と nodes/refresh.py）。"""
 
+from __future__ import annotations
+
 import datetime
 import json
 import os
 import pathlib
 import subprocess
+import typing
 import unittest
 
 from deptattrs import Attrs
@@ -16,26 +19,31 @@ import refresh_hook
 import wakenames
 from nodes import keys, provision, refresh, role
 from . import scratch
+from .typed import pane
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from porttypes import Pane
 
 T0 = 1_792_200_000.0   # 会話の処理が起きた時刻
 
 
-def typer(w, typed):
+def typer(w: Window, typed: list[str]) -> Callable[[str], object]:
     """refresh_hook と同じ打つ口（keys.type_command）。控えは typed に足す。"""
     return lambda text: keys.type_command("p1", w, text, typed.append)
 
 
-def iso(t):
+def iso(t: float) -> str:
     return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 class Node(unittest.TestCase):
-    def test_installed_file_is_beside_the_cache_the_plugin_was_read_from(self):
+    def test_installed_file_is_beside_the_cache_the_plugin_was_read_from(self) -> None:
         root = os.path.join("/c", "plugins", "cache", "m", "works-dispatch", "0.34.0")
         self.assertEqual(refresh.installed_file(root), os.path.normpath(os.path.join("/c", "plugins", "installed_plugins.json")))
         self.assertIsNone(refresh.installed_file("/src/claude-plugins/works-dispatch"))   # リポジトリの checkout から読んだ物
 
-    def test_newest_update_counts_user_plugins_and_projects_containing_the_place(self):
+    def test_newest_update_counts_user_plugins_and_projects_containing_the_place(self) -> None:
         d = scratch()
         path = os.path.join(d, "installed_plugins.json")
         here = os.path.join(d, "repo", "sub")
@@ -48,7 +56,7 @@ class Node(unittest.TestCase):
         self.assertEqual(refresh.newest_update(path, here), T0 + 5)   # ほかのプロジェクトの物は数えない
         self.assertIsNone(refresh.newest_update(os.path.join(d, "none.json"), here))
 
-    def test_stale_only_when_something_was_updated_after_the_last_load(self):
+    def test_stale_only_when_something_was_updated_after_the_last_load(self) -> None:
         self.assertTrue(refresh.stale(T0 + 1, T0))
         self.assertFalse(refresh.stale(T0 - 1, T0))              # 起きた後に更新が無い
         self.assertFalse(refresh.stale(T0 + 1, T0, T0 + 2))      # 更新の後に打った
@@ -56,13 +64,14 @@ class Node(unittest.TestCase):
         self.assertFalse(refresh.stale(None, T0))
         self.assertFalse(refresh.stale(T0 + 1, None))            # 起きた時刻が分からなければ打たない
 
-    def test_the_mark_belongs_to_one_process(self):
+    def test_the_mark_belongs_to_one_process(self) -> None:
         self.assertEqual(refresh.reloaded_at(refresh.mark_value(42, T0), 42), int(T0))
         self.assertIsNone(refresh.reloaded_at(refresh.mark_value(41, T0), 42))   # 起動し直す前の会話の控え
         self.assertIsNone(refresh.reloaded_at(None, 42))
 
-    def test_types_only_when_free_and_the_box_is_empty(self):
-        w, typed = Window("/x", status="idle"), []
+    def test_types_only_when_free_and_the_box_is_empty(self) -> None:
+        w = Window("/x", status="idle")
+        typed: list[str] = []
         self.assertEqual(refresh.reload_when_free("p1", w, lambda: None, typer(w, typed)), "sent")
         self.assertEqual(w.writes, [refresh.RELOAD])
         self.assertEqual(typed, [refresh.RELOAD])   # 打つ前に打った字を控える
@@ -70,11 +79,11 @@ class Node(unittest.TestCase):
             self.assertEqual(refresh.reload_when_free("p1", window, lambda: None, typer(window, [])), status)
             self.assertEqual(window.writes, [])   # ターンの途中と、人が書いている途中は打たない
 
-    def test_waits_for_the_end_of_the_turn_to_show(self):
+    def test_waits_for_the_end_of_the_turn_to_show(self) -> None:
         w = Window("/x", status="working")
-        seen = []
+        seen: list[int] = []
 
-        def pause():
+        def pause() -> None:
             seen.append(1)
             if len(seen) == 3:
                 w.status = "done"
@@ -82,7 +91,7 @@ class Node(unittest.TestCase):
         self.assertEqual(len(seen), 3)
 
 
-    def test_waits_for_the_clear_typed_by_the_other_hook(self):
+    def test_waits_for_the_clear_typed_by_the_other_hook(self) -> None:
         # 待ち受けのフックが同じターンの終わりに /clear を打つ会話では、その後に打つ（2 つの打ち込みを重ねない）
         attrs = {"role": "担当", "ask": "a1", "delivered": "a1", "fresh": role.FRESH}
         self.assertTrue(refresh.clearing(Attrs.of(attrs)))
@@ -90,9 +99,9 @@ class Node(unittest.TestCase):
         self.assertFalse(refresh.clearing(Attrs.of({**attrs, "cleared": "a1"})))
         self.assertFalse(refresh.clearing(Attrs.of({**attrs, "delivered": "a0"})))   # 結果報告前は空にしない
         w = Window("/x", status="idle")
-        looks = []
+        looks: list[int] = []
 
-        def pause():
+        def pause() -> None:
             looks.append(1)
             if len(looks) == 4:
                 attrs["cleared"] = "a1"
@@ -104,31 +113,34 @@ class Node(unittest.TestCase):
 
 
 class Elapsed(unittest.TestCase):
-    def test_reads_ps_etime(self):
+    def test_reads_ps_etime(self) -> None:
         self.assertEqual(claudex_proc.elapsed("05:07"), 307)
         self.assertEqual(claudex_proc.elapsed("01:00:00"), 3600)
         self.assertEqual(claudex_proc.elapsed("2-00:00:01"), 2 * 86400 + 1)
         self.assertIsNone(claudex_proc.elapsed("?"))
 
     @unittest.skipIf(os.name == "nt", "ps の無い所では見ない")
-    def test_host_is_the_claude_process_above_the_hook(self):
+    def test_host_is_the_claude_process_above_the_hook(self) -> None:
         class P:
             returncode = 0
             stdout = "10 1 01:00 /bin/zsh\n20 10 00:30 claude --model x\n30 20 00:01 bash -c hook\n40 30 00:01 python3 h.py\n"
-        self.assertEqual(claudex_proc.host(lambda argv: P, me=40, now=T0), (20, T0 - 30))
+
+        def ps(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(argv, P.returncode, P.stdout, "")
+        self.assertEqual(claudex_proc.host(ps, me=40, now=T0), (20, T0 - 30))
         P.stdout = "40 1 00:01 python3 h.py\n"
-        self.assertEqual(claudex_proc.host(lambda argv: P, me=40, now=T0), (None, None))
+        self.assertEqual(claudex_proc.host(ps, me=40, now=T0), (None, None))
 
 
 class Elsewhere(Window):
     """この会話の窓が見つからない herdr（ペインの場所が違う）。"""
 
-    def panes(self):
-        return [{"pane_id": "p9", "cwd": "/somewhere/else", "agent": "claude"}]
+    def panes(self) -> list[Pane]:
+        return [pane("p9", cwd="/somewhere/else", agent="claude")]
 
 
 class Hook(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         # git は偽物（tests/fakegit.py）。会社 co は origin の無い clone で、部署「dept」はメインブランチから切った worktree
         d = pathlib.Path(scratch())
         self.g = fakegit.FakeGit(str(d / "co"), {}, url="")
@@ -142,19 +154,20 @@ class Hook(unittest.TestCase):
         self.root = str(self.cfg / "cache" / "m" / "works-dispatch" / "0.34.0")
         os.makedirs(self.root)
         self.updated(T0 + 60)
-        self.env = {}
+        self.env: dict[str, str] = {}
 
-    def updated(self, t):
+    def updated(self, t: float) -> None:
         (self.cfg / "installed_plugins.json").write_text(
             json.dumps({"plugins": {"works-dispatch@m": [{"scope": "user", "lastUpdated": iso(t)}]}}), encoding="utf-8")
 
-    def run_hook(self, cwd=None, window=None, pid=20, same=lambda pid: False, now=T0 + 100):
+    def run_hook(self, cwd: str | None = None, window: Window | None = None, pid: int = 20,
+                 same: Callable[[int | str | None], bool] = lambda pid: False, now: float = T0 + 100) -> tuple[str | None, list[str | tuple[str, ...]]]:
         w = window or Window(cwd or self.place, status="done", front=[{"pid": pid, "argv": ["claude"]}])   # 窓の前にこの会話の処理
         got = refresh_hook.run({"cwd": cwd or self.place, "session_id": "s1"}, self.env,
                                refresh_hook.Running(lambda: (pid, T0), same, self.root), keys.Hands(w, pause=lambda: None), now=lambda: now)
         return got, w.writes
 
-    def test_reloads_a_department_running_plugins_older_than_the_installed_ones_once(self):
+    def test_reloads_a_department_running_plugins_older_than_the_installed_ones_once(self) -> None:
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
         self.assertEqual(self.run_hook(), ("sent", [refresh.RELOAD]))
         self.assertEqual(self.g.worktree_attrs(self.place)[refresh.ATTR], refresh.mark_value(20, T0 + 100))
@@ -165,7 +178,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook(now=T0 + 300), ("sent", [refresh.RELOAD]))   # 次の更新では打つ
         self.assertEqual(self.run_hook(pid=21, now=T0 + 400), ("sent", [refresh.RELOAD]))   # 控えはほかの処理の物
 
-    def test_leaves_fresh_conversations_and_busy_or_typed_windows(self):
+    def test_leaves_fresh_conversations_and_busy_or_typed_windows(self) -> None:
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
         self.updated(T0 - 1)
         self.assertEqual(self.run_hook(), (None, []))              # 起きた後に更新が無い
@@ -174,7 +187,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook(window=Window(self.place, box="打ちかけ", front=[{"pid": 20, "argv": ["claude"]}])), ("typing", []))
         self.assertNotIn(refresh.ATTR, self.g.worktree_attrs(self.place))   # 打てなければ控えず、次のターンの終わりに見直す
 
-    def test_does_nothing_outside_a_department_herdr_or_the_plugin_cache(self):
+    def test_does_nothing_outside_a_department_herdr_or_the_plugin_cache(self) -> None:
         self.assertEqual(self.run_hook(), (None, []))              # 部署でない（持ち主の作業の会話）
         provision.mark(self.place, self.src, {"role": "担当"}, self.g)
         self.assertEqual(self.run_hook(window=Elsewhere(self.place)), (None, []))   # herdr の外（窓が決まらない）
@@ -183,7 +196,7 @@ class Hook(unittest.TestCase):
                                keys.Hands(Window(self.place), pause=lambda: None))
         self.assertIsNone(got)                                     # リポジトリの checkout から読んだ物
 
-    def test_a_window_where_another_talk_is_in_front_is_not_reloaded(self):
+    def test_a_window_where_another_talk_is_in_front_is_not_reloaded(self) -> None:
         # 打ち先は、窓の前のプロセスにこの会話が居ると確かめた窓だけ（/clear と同じ確かめ方。c52730 の 5）
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
         other = Window(self.place, status="done", front=[{"pid": 99, "argv": ["claude"]}])
@@ -191,18 +204,18 @@ class Hook(unittest.TestCase):
         attached = Window(self.place, status="done", front=[{"pid": 99, "argv": ["claude", "attach", "s1"]}])
         self.assertEqual(self.run_hook(window=attached), ("sent", [refresh.RELOAD]))   # この会話へ attach した窓
 
-    def test_the_desk_reloads_only_its_own_conversation(self):
+    def test_the_desk_reloads_only_its_own_conversation(self) -> None:
         provision.mark(self.src, self.src, {"role": "段取り", "pid": "20"}, self.g)
         self.assertEqual(self.run_hook(cwd=self.src), (None, []))  # 代表の clone の、持ち主のほかの会話
         self.assertEqual(self.run_hook(cwd=self.src, same=lambda pid: pid == "20"), ("sent", [refresh.RELOAD]))
 
-    def test_plugin_declares_the_refresh_hook_in_the_background_at_stop(self):
+    def test_plugin_declares_the_refresh_hook_in_the_background_at_stop(self) -> None:
         hooks = json.loads((pathlib.Path(DISPATCH).parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         [h] = [h for grp in hooks["Stop"] for h in grp["hooks"] if "refresh_hook.py" in h["command"]]
         self.assertIn('"${CLAUDE_PLUGIN_ROOT}/dispatch/refresh_hook.py"', h["command"])
         self.assertTrue(h.get("async"))   # ターンの終わりを待たせない
 
-    def test_main_never_stops_the_conversation(self):
+    def test_main_never_stops_the_conversation(self) -> None:
         p = subprocess.run(["python3", str(pathlib.Path(DISPATCH) / "refresh_hook.py")], input="not json",
                            capture_output=True, text=True, encoding="utf-8", cwd=scratch())
         self.assertEqual(p.returncode, 0, p.stderr)
