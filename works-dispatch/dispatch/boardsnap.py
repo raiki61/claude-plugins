@@ -44,8 +44,9 @@ class Snapshot:
     def build(self):
         with self.build_lock:
             sig = self.signature()
-            inboxes, rows, view = boardview.read_view(self.starts, self.common_dir)
-            body = json.dumps(boardview.model(rows, view, self.now(), inboxes), ensure_ascii=False).encode("utf-8")
+            got = boardview.read_view(self.starts, self.common_dir)
+            inboxes, rows, view = got
+            body = json.dumps(boardview.model(got, self.now()), ensure_ascii=False).encode("utf-8")
             files = files_of(rows)
             qs = boardview.questions(rows, view)
             events = self._notice_events(rows, view, qs) if self.notifier is not None else None

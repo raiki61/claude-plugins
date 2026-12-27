@@ -27,8 +27,8 @@ class FakeCore:
         self.seen.append(("note", tid, body, who, via))
         return 200, {"id": "n", "task": tid}
 
-    def claim(self, op, tid, prefix, claimant, ttl=None, fence=None, via="api"):
-        self.seen.append(("claim", op, tid, prefix, claimant, ttl, fence, via))
+    def claim(self, op, tid, taker, ttl=None, fence=None):
+        self.seen.append(("claim", op, tid, taker.prefix, taker.name, ttl, fence, taker.via))
         return 409, {"id": tid, "lease": None, "reason": "held"}
 
     def task_view(self, view, tid, now=None):

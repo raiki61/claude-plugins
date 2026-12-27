@@ -44,12 +44,17 @@ def claimant_of(source, branch):
 
 def _core(inboxes, git, env, clock):
     starts = [x for x in dict.fromkeys(inboxes) if x]
-    return api_core.Core(None, None, None, boardview.inbox_for(starts, git.common_dir), now=clock, env=env)
+    return api_core.Core(None, boardview.inbox_for(starts, git.common_dir), now=clock, env=env)
 
 
 def _stamp(ask_id, lease):
     return json.dumps({"ask": ask_id, "claimant": lease["claimant"], "fence": lease["fence"], "until": lease["lease_expires_at"]},
                       ensure_ascii=False)
+
+
+def _me(name):
+    """部署の取り手 name（ログの行に来た口は書かない）。"""
+    return api_core.Taker(api_core.LOCAL, name, via=None)
 
 
 def held_text(ask_id, lease):
@@ -72,7 +77,7 @@ def take(ask_id, source, branch, inboxes, git, env=os.environ, clock=time.time):
     if not (ask_id and name):
         return SKIP, None, "部署のブランチが分からないので、タスクを取らない"
     try:
-        code, got = _core(inboxes, git, env, clock).claim("acquire", ask_id, api_core.LOCAL, name, TTL, via=None)
+        code, got = _core(inboxes, git, env, clock).claim("acquire", ask_id, _me(name), TTL)
     except Exception as e:   # noqa: BLE001（取りの仕組みの外れ〔錠・ログの読み・形の外れた行〕で、タスクを渡すのを止めない）
         return SKIP, None, f"タスク番号 {ask_id} を取れなかった（{e}）。取らずに渡す"
     if code == 200 and got.get("lease"):
@@ -89,8 +94,8 @@ def release(stamp, inboxes, git, env=os.environ, clock=time.time):
     ときに呼び、ほかの部署が期限まで待たずに取れるようにする。外せなければ訳の文、外せたか外す物が無ければ None。"""
     try:
         mine = json.loads(stamp)
-        code, got = _core(inboxes, git, env, clock).claim("release", mine["ask"], api_core.LOCAL, mine["claimant"].split("/", 1)[-1],
-                                                    fence=mine["fence"], via=None)
+        code, got = _core(inboxes, git, env, clock).claim("release", mine["ask"], _me(mine["claimant"].split("/", 1)[-1]),
+                                                          fence=mine["fence"])
     except Exception as e:   # noqa: BLE001（外せなくても呼んだ流れは止めない）
         return f"取ったタスクの取り（claim）を外せなかった（{e}）。期限が切れるまでほかの部署は取れない"
     return None if code == 200 else f"取ったタスクの取り（claim）を外せなかった（{code} {got.get('reason')}）"
@@ -110,9 +115,9 @@ def _read_stamp(raw, ask):
 
 def _renew(core, ask_id, name, fence):
     """lease を延ばし、期限が切れたか取り直されていれば取り直す。(終了の番号, 答え)。"""
-    code, got = core.claim("renew", ask_id, api_core.LOCAL, name, TTL, fence, via=None)
+    code, got = core.claim("renew", ask_id, _me(name), TTL, fence)
     if code != 200 and got.get("reason") in ("not_holder", "stale"):
-        code, got = core.claim("acquire", ask_id, api_core.LOCAL, name, TTL, via=None)
+        code, got = core.claim("acquire", ask_id, _me(name), TTL)
     return code, got
 
 

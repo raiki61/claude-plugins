@@ -262,10 +262,10 @@ def api_and_orders(a, ports):
     """--mcp・--board・--settle と、タスクのやりとり（--take・--withdraw・--first・--nudge・--note・--say・--ask）。"""
     if a.mcp:
         where = mcp_stdio.place(ports.env, os.getcwd())
-        return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(*apicmds.api_entries(where, env=ports.env, mcp=True), inbox_for,
+        return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(apicmds.api_entries(where, env=ports.env, mcp=True), inbox_for,
                                                                               env=ports.env, spawn=mcp_stdio.spawn))
     if a.board:
-        return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(*apicmds.api_entries(os.getcwd()), inbox_for, env=ports.env))
+        return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(apicmds.api_entries(os.getcwd()), inbox_for, env=ports.env))
     if a.settle is not None:
         out = {}
         rc = boardsettle.settle(a, ports, os.getcwd(), out)

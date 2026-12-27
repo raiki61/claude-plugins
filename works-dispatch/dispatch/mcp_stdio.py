@@ -203,8 +203,8 @@ class Server:
             return 400, {"reason": "bad_request", "said": "task（タスク番号の字）が要る"}
         if name == "note":
             return self.core.add_note(tid, {"text": args.get("text"), "id": args.get("id")}, api_core.LOCAL, via=VIA)
-        return self.core.claim(CLAIM_OPS[name], tid, api_core.LOCAL, args.get("claimant"), args.get("ttl_seconds"), args.get("fence"),
-                               via=VIA)
+        return self.core.claim(CLAIM_OPS[name], tid, api_core.Taker(api_core.LOCAL, args.get("claimant"), VIA),
+                               args.get("ttl_seconds"), args.get("fence"))
 
 
 def run(server, stdin, stdout):
