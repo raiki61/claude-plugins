@@ -15,13 +15,15 @@ from .test_launch_turn import CATCHUP
 import claudex_talk
 import catchup_sent
 import catchups
+import config
 from kit import filex
 import herdr as real_herdr
-from nodes import report, role, turn
+from nodes import prs, report, role, turn
 from .lifecycle_cases import LifecycleWorld, run_main, line
 from .typed import acted, given
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
     from plantypes import FreshWord
     from depttypes import SendWord
     from porttypes import TalkStatus
@@ -58,6 +60,26 @@ class LifecycleOpen(LifecycleWorld):
         run_main(self.cfg, ports, "--pr", "1")
         sent = [x[2] for x in ports.term.writes if x[0] == "prompt"]
         self.assertEqual((len(sent), sent[0]), (2, f"{CATCHUP} 1"))
+
+    def test_naming_several_prs_decides_each_by_its_own_role(self) -> None:
+        ports = FakePorts([], git=self.g)
+        ports.acts, ports.others = {1: acted(reviewers=False), 2: acted(reviewers=False)}, {2}
+        rc, out = run_main(self.cfg, ports, "--pr", "1", "--pr", "2")
+        self.assertEqual(rc, 0, out)
+        panes = [x[1] for x in ports.term.writes if x[0] == "prompt"]
+        first = {x[2]: x[1] for x in ports.term.writes if x[0] == "prompt"}
+        self.assertEqual((panes.count(first[f"{CATCHUP} 1"]), panes.count(first[f"{CATCHUP} 2"])), (1, 2))
+
+    def test_a_role_that_cannot_be_read_stops_before_opening_anything(self) -> None:
+        ports = FakePorts([], git=self.g)
+
+        def unread(repo: config.Repo, numbers: Sequence[int]) -> dict[int, str]:
+            raise prs.PrsError("whose-turn --role（o/r）が読めない")
+        ports.pr_roles = unread
+        rc, out = run_main(self.cfg, ports, "--pr", "1")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("止めた: whose-turn --role（o/r）が読めない", out)
+        self.assertEqual(ports.term.writes, [])
 
     def test_naming_a_pr_with_an_open_idle_conversation_reopens_it_without_news(self) -> None:
         # 持ち主 2026-11-23「開いてっていったときに絶対にcatchupうつの修正させて」（タスク 2d6839）。前は already_open で黙って飛ばした

@@ -40,7 +40,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   what_am_i_doing（/what-am-i-doing の本体）→ changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   figure_check（端末の絵の幅と縦線の検査）→ eawidth     open_file（attention-open の本体）→ vscode_opener
 処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/whose-turn/lib/ に写しが在る）
-  whose_turn_cli（本体。引数を読み、全件を取って判定に渡し、報告を出す）→ whose_turn_open・whose_turn_posts・whose_turn_scan・whose_turn_report・turn・ghnode・ghpage・ghcli・outfile
+  whose_turn_cli（本体。引数を読み、全件を取って判定に渡し、報告を出す。--role は番号の PR だけを取る）→ whose_turn_open・whose_turn_posts・whose_turn_scan・whose_turn_report・turn・ghnode・ghpage・ghcli・outfile
   whose_turn_report（--json・--role と文の報告の形）→ whose_turn_scan・whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
   whose_turn_scan（取った全件の判定。人ごとの段・返していないメンション・担当・走査の上限を集める）→ whose_turn_tiers・whose_turn_signals・whose_turn_posts・people
   whose_turn_facts（行に添える事実）→ whose_turn_signals・whose_turn_posts・turn・people・ghpage・ghtext

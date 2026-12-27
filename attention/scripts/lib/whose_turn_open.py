@@ -145,7 +145,8 @@ class Reactions:
 
 
 def read_pr(raw: ghnode.Raw) -> OpenPr:
-    head = raw["commits"]["nodes"][0]["commit"]
+    # 閉じた PR は、head を base まで戻してあると commit が 1 つも無い。最後に動かした日は、作成日とする
+    head: ghnode.Raw = next((c["commit"] for c in raw["commits"]["nodes"]), {"statusCheckRollup": None, "committedDate": raw["createdAt"]})
     return OpenPr(**ghnode.pull_fields(raw, head["statusCheckRollup"]), updated_at=raw["updatedAt"],
                   merge_state=raw["mergeStateStatus"], committed_at=head["committedDate"])
 

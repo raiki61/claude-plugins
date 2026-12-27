@@ -67,7 +67,7 @@ class Judge:
                 try:
                     self.acts[p["number"]] = self.rnd.ports.activity(self.rnd.repo, p["number"])
                 except ghx.GhError as e:
-                    self.notes.append(f"#{p['number']}: {e}（レビュアーの有無が分からないので 2 ターン目まで送る）")
+                    self.notes.append(f"#{p['number']}: {e}（レビュアーの有無が分からないので、レビュアーの居る PR として扱う）")
                 if p["number"] in self.acts and fresh.own_unreviewed(p, self.acts[p["number"]]):
                     self.catchup_only.add(p["number"])
 

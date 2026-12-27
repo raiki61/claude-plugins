@@ -236,7 +236,7 @@ def _last_other(got: RawActivity, me: str) -> float | None:
 
 
 def pr_activity(repo: str, number: int, me: str, runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> PrActivity:
-    """PR の動きのうち、送り直す判断と、作者の PR にレビュアーが居るかの判断に要る物。
+    """PR の動きのうち、送り直す判断と、自分の PR にレビュアーが居るかの判断に要る物。
     {"reviewers": 人へのレビューの依頼か、作者のほかの人のレビューが有るか, "last_other": me のほかの人の最後のコメント・レビュー・
     commit の時刻（秒）, "head_sha": PR の今の head の commit}。Bot（copilot など）は、レビュアーにも、動きにも数えない。見分けは whose-turn と同じく GraphQL の
     __typename（login の形では見分けない）。レビューのスレッドへの返事は、返した人のレビューとして reviews に入る。読めなければ GhError。"""

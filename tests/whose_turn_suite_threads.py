@@ -600,6 +600,11 @@ class Fetch(unittest.TestCase):
         self.assertEqual(self.roles("bob", (0, mine), (0, handed))[0]["roles"],
                          [{"number": 1, "role": "reviewer"}, {"number": 9, "role": "implementer"}])
 
+    def test_role_reads_a_closed_pr_that_has_no_commits(self) -> None:
+        emptied, handed = one(raw_pr(number=1, commits={"nodes": []})), one(raw_pr(number=9, assignees=conn(user("bob"))))
+        self.assertEqual(self.roles("alice", (0, emptied), (0, handed))[0]["roles"],
+                         [{"number": 1, "role": "implementer"}, {"number": 9, "role": "reviewer"}])
+
     def test_role_on_a_github_without_assigned_actors_stays_with_the_author(self) -> None:
         handed = one(raw_pr(number=9, assignees=conn({"login": "bob"})))
         got, _ = self.roles("alice", (1, missing("assignedActors")), (0, one(raw_pr(number=1))), (0, handed))
