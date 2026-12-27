@@ -276,16 +276,16 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 値の形（`*types.py`）
 
-型だけを持つファイル。値を作る所も I/O も持たず、使う側は `if typing.TYPE_CHECKING:` の中で import する（実行時には読まないので、tach の段は持たない）。芯の値の形は `taskcore/` の中に在る。
+型だけを持つファイル。型は、辞書のフィールドの名前と値の型（TypedDict）と、外への口が持つべき関数の形（Protocol）。読むのは型の検査（mypy）だけで、使う側は `if typing.TYPE_CHECKING:` の中で import する（実行時には読まないので、tach の段は持たない）。各行の説明は、そのファイルがどの値の形を書くか。芯の値の形は `taskcore/` の中に在る。
 
 - `accounttypes.py` — アカウントの設定と使用率の読む側が要るフィールド、使用率の取り直しとアカウントの選びの答え。
 - `apitypes.py` — API と MCP の受け口（`api_*.py`・`apicmds.py`）が受ける要求の本文・答え・予約・トークンの項目。
 - `asktypes.py` — タスクと結果報告の宛先（`deliver_target.py` が引く）と、`--ask` の流れが持ち回る値。
-- `batchtypes.py` — 束（1 回のゲートでまとめて入れるブランチの組）の札の事実と控え。
+- `batchtypes.py` — 束（1 回のゲートでまとめて入れるブランチの組）に入る順番待ちの 1 件ごとの事実（部署・ブランチ・先頭の commit など）と、入れた束の控え。
 - `boardtypes.py` — `--board` の受け口と `--settle` が持ち回る値。
 - `cleantypes.py` — 片付け（`nodes/clean.py`・`retirelost.py`）の行と、消した結果。
 - `companytypes.py` — 会社の形を読んだ物（役・受け持ち・入れる決まり）と、今の部署を合わせた会社の木。
-- `delivertypes.py` — 結果報告の頭書きの質問・保留にしたタスク・引き継ぎの後継など、結果報告とターンの終わりが持ち回る値。
+- `delivertypes.py` — 結果報告の頭書き（先頭の `+++` で囲んだ TOML）の未解決の質問・保留にしたタスク・依頼元の受け持ちを引き継いだ会話など、結果報告とターンの終わりが持ち回る値。
 - `depttypes.py` — 部署を立てる・起動する・表示をそろえる段が持ち回る値。
 - `ghtypes.py` — gh が返す JSON（`ghx.py` だけが読む）。
 - `gittypes.py` — git の口の形（`gitx.py` の関数のうち、口の外が使う物）。
@@ -293,16 +293,16 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `landtypes.py` — メインブランチに入れる流れ（`--land`）のゲートの結末と、ツールを走らせる場所。
 - `mcptypes.py` — MCP の stdio のサーバーのツールの表と要求。
 - `mdtypes.py` — `--board` の本文のパネルに渡す、Markdown を分けた物。
-- `movetypes.py` — 起動し直し・畳む回・会話を窓へ戻す所が持ち回る値。
+- `movetypes.py` — 会話の起動し直し（`--move`）・部署の片付け（`--retire`）・止まった会話を端末のペインで起動し直す所が持ち回る値。
 - `notifytypes.py` — 電話への通知が持ち回る値。
 - `plantypes.py` — PR と issue を開く回と部署を立てる回の、割り振りの項目と計画の行。
 - `porttypes.py` — 外への口（端末・会話・gh・whose-turn・フックの入力）が返す値と、端末と gh の口の形。
-- `renttypes.py` — 借りるか買うかの部品の答えと、待ち受けの判断と集計が組み直した行。
+- `renttypes.py` — プラグイン rent-or-buy の答え（待つ会話のプロンプトキャッシュを保つ keepalive を送り続けるか止めるか、compact を打つか）と、その答えから組み直した判断・集計の行。
 - `smalltypes.py` — 1 つの部品の中だけで作って読む、小さい控え。
 - `stucktypes.py` — 部署の今の形（止まっているか・会話が居るか）の見立て。
 - `talktypes.py` — Claude Code が書くファイル（会話の記録・入れたプラグインの控え・信頼の印）と、会話の口が読み替えた出来事。
 - `todotypes.py` — `--todo --json` がタスクの木に添えて出す物。
-- `waketypes.py` — 待ち受けの席・印・控えと、順番待ちの件に足した控え。
+- `waketypes.py` — 待ち受け（知らせを会話に渡す裏のプロセス）を起動するときの値（会話の場所・待つ宛先など）・動いている印・控えと、順番待ちのタスクに後から足した文の控え。
 
 ### 写し（`vendor/`）
 
@@ -337,7 +337,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
    - 窓に字やキーを打つ回（会話への `/clear`・`/compact`・`/exit`、残った字への Enter など）は、口（`ports.term`）を引数で受けるノードに置き、`WRITES` の `prompt`・`send_keys` にそのノードを載せる。今は `nodes/keys.py` が持つ。中身を決めるノード（`nodes/deliver.py` など）には置かない（窓に打つ部品が中身を決めるノードの中に在ると、窓に打たないノードまで `WRITES` に載ることになる）。
 5. 複数のモジュールが使う小さな部品: 標準ライブラリだけで書けて works-dispatch の言葉を知らない物（ファイル・時刻・コマンドの起動など）は `kit/` に置く。それ以外は、それを使う全部のモジュールが読める、一番下の段に置く。使う側の一つに置いて、ほかが上向きに読む形にしない。tach が向きと循環を止める。
 6. 受信箱のログの行から、タスクや目標の状態を決める決まり（I/O を持たない物）: `taskcore/` に置く。tach が、芯から外への import を止める。
-7. 流れとノードと口のあいだで受け渡す辞書の形（TypedDict と Protocol）: 作る側ごとの `*types.py` に置く（芯の値は `taskcore/` の中の `*types.py`）。値を作る関数や定数は置かない（使われていないコードの検査 vulture が、名前の終わり `types.py` のファイルを見ないため）。検査は D10。
+7. モジュールのあいだで受け渡す辞書の形（TypedDict）と、口が持つべき関数の形（Protocol）: 値を使う側でなく、作る側の `*types.py` に置く（上の「値の形」の一覧から、その値を受け持つファイルを選ぶ。芯の値は `taskcore/` の中の `*types.py`）。関数や定数は置かない（使われていないコードの検査 vulture が `*types.py` を見ないので、使われなくなっても見つからない）。D10 が見るのは、ファイルが一覧に載っているかだけ。
 8. ほかのプラグインの物の写し: `vendor/` に置く。正本を別に持ち、`scripts/shared-copies.py` が一致を見る。写しを直接直さない。tach に載せるのは、dispatch が import する写しだけ。
 9. どれにも当たらない任意のツール: 「流れの外のツール」に置く。検査は無いので、これを増やす前に 1〜8 に当たらないかをよく見る。
 
@@ -358,7 +358,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - 本体のコード: 1 ファイル 500 行以下、1 関数 50 行以下（`def` の行から最後の行まで。docstring も数える）。
 - 試験のコード: 1 ファイル 1000 行以下。長い試験の関数は、場合ごとの関数か、入力と期待の表に分ける。
 - 複雑さと文の数（本体と試験のコード）: 1 関数の複雑さ（ruff の C901。McCabe の複雑さ）と文の数（ruff の PLR0915）は、ルートの `ruff.toml` の線以下。
-- 型: `works-dispatch/mypy.ini` が `dispatch/` の下を全部見る（試験と `vendor/` を除く）。全部の関数に型を書き、`scripts/typecheck.sh`（mypy の strict）が 1 件でも止める。外から来た値（JSON・TOML・git や gh の出力）は、読む入口で 1 度だけ形（TypedDict）を名指し、中では素の辞書を文字列の鍵で引かない。形は、作る側ごとの `*types.py`（型だけを持つ。例 `companytypes.py`・`porttypes.py`・`taskcore/viewtypes.py`）に書き、使う側は `if typing.TYPE_CHECKING:` の中で import する。必ず在るフィールドは、打ち間違いを拾える `[]` で読む（mypy は `.get` の外れた鍵を拾わない）。
+- 型: `works-dispatch/mypy.ini` が `dispatch/` の下を全部見る（試験と `vendor/` を除く）。全部の関数に型を書き、`scripts/typecheck.sh`（mypy の strict）が 1 件でも止める。外から来た値（JSON・TOML・git や gh の出力）は、読む入口で 1 度だけ形（TypedDict）を名指し、中では素の辞書を文字列の鍵で引かない。形は、値を作る側の `*types.py`（型だけを持つ。例 `companytypes.py`・`porttypes.py`・`taskcore/viewtypes.py`）に書き、使う側は `if typing.TYPE_CHECKING:` の中で import する。必ず在るフィールドは、打ち間違いを拾える `[]` で読む（mypy は `.get` の外れた鍵を拾わない）。
 - 重なり（本体のコード）: 重なったコード無し（jscpd。見ない所などの設定はルートの `.jscpd.json`、重なりと見なす長さは jscpd の既定値）。
 
 線の数はここに写さない。`scripts/code-dirt.sh` は、ファイルの行数も含めて、main へ入れるゲートの軽い検査（`scripts/light-check.sh`）と CI で、線を超えた物を 1 件でも止める。
