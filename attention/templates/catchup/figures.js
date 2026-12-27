@@ -32,7 +32,7 @@ const stepPlayer = (steps, root, marks) => player(steps.map(s => ({ text: s.text
   marks.forEach((m, j) => m.classList.toggle("on", j === k));
 });
 
-// ── 値の前後（figure.kind = compare）: 名前・変更前・変更後を 1 行に ──
+// ── 値の前後（figure.kind = compare）: 名前・変更前・変更後を 1 行に。図の名前（aria-label）を付けないので、figure() を使わずに枠を組む ──
 function compareFigure(F) {
   const orNone = (v, none) => v ? rich(v) : el("span", { class: "none" }, none);
   const rows = (F.rows || []).map(r => [el("div", { class: "nm" }, rich(r.name)),

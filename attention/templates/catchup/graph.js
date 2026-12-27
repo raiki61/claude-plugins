@@ -46,7 +46,7 @@ function edgeLabel(e, cls) {
 // ── 測る・組む ──
 // 箱（前後の両方の枚で足りる大きさ）・線の文字・囲みの名前の幅
 function measureGraph(G) {
-  return measuring(measure => ({
+  return measuring("g-measure", measure => ({
     node: new Map(G.nodes.map(n => {
       const sizes = G.panels.filter(ph => inPanel(n, ph)).map(ph => measure(nodeEl(n, ph)));
       return [n.id, { w: Math.max(...sizes.map(s => s.w)), h: Math.max(...sizes.map(s => s.h)) }];

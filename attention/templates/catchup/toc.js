@@ -29,8 +29,8 @@ function tocItems(secs) {
       ...(TOC_SUBS[sec.id] || []).filter(([id]) => document.getElementById(id)).map(([id, name]) => item(id, "toc-sub", name))];
   });
 }
-// 目次の枠と、折りたたむ・開くのボタン。広い時に押した形は残す（tocSave）。開閉の途中では図を組み直さない
-// （図は描いた時の幅のまま。狭くなった分は図の枠の中で横にスクロールし、ページを開き直すと新しい幅で組む）
+// 目次の枠と、折りたたむ・開くのボタン。広い時に押した形は残す（tocSave）。開閉で本文の幅が変わると、
+// 幅で形を決める図は about.js の mountFigure が描き直す
 function tocNav(items) {
   const btn = el("button", { type: "button", class: "toc-btn", "aria-controls": "toc-list", onclick: () => {
     setShut(!tocShut());

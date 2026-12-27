@@ -52,7 +52,8 @@ function openCode(title, code) {
     el("span", { class: "muted" }, [...new Set(code.map(c => c.path))].join("・")),
     el("button", { type: "button", onclick: () => codeDlg.close() }, "閉じる（Esc）")), box);
   codeDlg.showModal();
-  box.append(...code.flatMap(codeBlock).filter(Boolean));
+  // 1 つずつ足す（途中の 1 つが描けなくても、その前のコードは窓に残る）
+  for (const c of code) box.append(...codeBlock(c).filter(Boolean));
   box.querySelectorAll("a.go").forEach(a => a.addEventListener("click", () => codeDlg.close()));
 }
 // 指したコードの file の名前（重ねずに「・」でつなぐ）

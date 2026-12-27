@@ -13,8 +13,8 @@ function phaseClass(x, ph, names) {
   if (x.was && names.was) return names.was[ph === "before" ? 0 : 1];
   return "";
 }
-const BOX_CLASS = { after: "new", before: "gone", was: ["bad", "good"] };    // 箱・画面の部品
-const LINE_CLASS = { after: "good", before: "bad" };                          // 線・やり取り・段
+const BOX_CLASS = { after: "new", before: "gone", was: ["bad", "good"] };    // 箱・画面の部品・表の行
+const LINE_CLASS = { after: "good", before: "bad" };                          // 線・やり取り
 const lineClass = x => classes(phaseClass(x, null, LINE_CLASS), x.in === "before" && "gone");
 // 増えた物に「新」、消えた物に「消」の札
 const PHASE_TAG = { new: "新", gone: "消" };

@@ -35,9 +35,10 @@ function splitBy(text, re, token, plain) {
   if (last < text.length) out.push(...plain(text.slice(last)));
   return out;
 }
-// 実物の要素を見えない所に置いて測る（字の幅を推し量らない）。run に測る関数を渡し、run の戻り値を返す
-function measuring(run) {
-  const host = el("div", { class: "g-measure" });
+// 実物の要素を見えない所に置いて測る（字の幅を推し量らない）。cls は置く所の class（見えなくする CSS を持つ物）。
+// run に測る関数を渡し、run の戻り値を返す
+function measuring(cls, run) {
+  const host = el("div", { class: cls });
   document.body.append(host);
   const got = run(e => {
     host.append(e);
