@@ -19,7 +19,7 @@ import wakestate
 from nodes import deliver, launch, provision
 from . import scratch
 from .move_cases import MoveWorld
-from .portstubs import TermStub, swap_start
+from .portstubs import BarePorts, TermStub, swap_start
 from .typed import department, dept_pane, given
 
 if typing.TYPE_CHECKING:
@@ -196,6 +196,15 @@ class StopSession(unittest.TestCase):
             def runner(argv: Sequence[str], env: Mapping[str, str] | None = None, said: str = said) -> subprocess.CompletedProcess[str]:
                 return subprocess.CompletedProcess(argv, 1, "", said)
             self.assertEqual(claudex.stop_session(None, JobId("d"), runner=runner, base_env={}), (True, said))
+
+    def test_a_department_without_the_short_id_attribute_is_reached_by_a_short_id(self) -> None:
+        # claude は会話の id（UUID）を「No session matching」と断り、stop_session はその答えを「もう居ない」と読む。会話の id を渡すと、
+        # 動いている会話を止めたと見て、移した先と 2 つの会話が並ぶ
+        talk = SessionId("35f0e1c2-aaaa-bbbb-cccc-dddddddddddd")
+        dept = department(attrs={"session": talk}, panes=[dept_pane("P")])
+        moved = movestop.DeptTalk(movestop.Target({"name": "co", "root": "/src"}, dept), None, BarePorts())
+        self.assertEqual(moved.job, "35f0e1c2")
+        self.assertEqual(moved.way_back(False, talk), "claude attach 35f0e1c2")
 
     def test_stop_reports_other_refusals(self) -> None:
         def runner(argv: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:

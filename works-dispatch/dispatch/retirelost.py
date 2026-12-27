@@ -89,7 +89,7 @@ def retire(e: Lost, source: str, ports: Ports) -> tuple[bool, str]:
         if not launch.to_shell(pane["pane_id"], ports.term, ports.pause):
             return False, f"窓 {pane['pane_id']} をシェルに戻せない（{launch.front_note(pane['pane_id'], ports.term)}）"
     for s in e["sessions"]:
-        job = s.get("id") or s.get("sessionId")
+        job = chat.attach_id(s)
         if not clean.ended(s):
             assert job is not None   # 動いている会話は、会話の一覧に短い id か長い id が載る
             ok, said = ports.stop_session(s["config_dir"], job)

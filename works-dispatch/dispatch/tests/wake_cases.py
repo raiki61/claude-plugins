@@ -53,6 +53,7 @@ if typing.TYPE_CHECKING:
     from contextlib import AbstractContextManager
     from typing import Any, Unpack
     from porttypes import AgentStatus, Pane, PaneAgent, Payload, Proc, PromptEnd
+    from porttypes import Session
     from stucktypes import DeptSeen
     from waketypes import LongWait, Verdict, WakePlan
 
@@ -266,14 +267,17 @@ class FlowBase(FlowWorld):
                 h.talking.add(pane)
                 h.front[pane] = command.split()
 
-        def stop(config_dir: str | None, job: str) -> tuple[bool, str]:
-            if not stop_ok:
-                return False, "No job matching"
-            self.stopped.append(job)
-            return True, ""
-        h.send_keys, h.run, self.ports.stop_session = keys, run, stop
+        h.send_keys, h.run = keys, run
+        self.ports.stop_session = lambda config_dir, job: self.stop_listed(job, listed(config_dir, True)) if stop_ok else (False, "No job matching")
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {**x, "state": "stopped"} if x.get("sessionId") in self.stopped else x for x in listed(config_dir, include_done)]
+            {**x, "state": "stopped"} if x.get("id") in self.stopped else x for x in listed(config_dir, include_done)]
+
+    def stop_listed(self, job: str, listed: Iterable[Session]) -> tuple[bool, str]:
+        """会話を止める口の偽物。claude は一覧の短い id だけを受け、ほかの字は無いと断る（口はその答えを、もう止まっていると読む）。"""
+        if job not in {x.get("id") for x in listed}:
+            return True, f"No session matching '{job}'"
+        self.stopped.append(job)
+        return True, ""
 
     def attaches(self) -> list[str]:
         return [w[2] for w in self.ports.term.writes if w[0] == "run" and " attach " in w[2]]

@@ -301,7 +301,7 @@ class _Retire:
                 return self.kept(f"窓 {pane['pane_id']} をシェルに戻せない（{launch.front_note(pane['pane_id'], self.ports.term)}）")
         session = self.r["session"]
         assert session is not None   # 動いている（running）と見た会話は、一覧に id が在る
-        ok, said = self.ports.stop_session(self.r["config_dir"], session)
+        ok, said = self.ports.stop_session(self.r["config_dir"], chat.short_id(session))
         if not ok:
             return self.kept(f"会話 {session} を止められない（{said}）")
         done = self._wait_stopped()

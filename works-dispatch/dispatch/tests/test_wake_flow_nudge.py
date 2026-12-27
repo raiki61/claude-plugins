@@ -67,8 +67,8 @@ class WakeFlowNudge(FlowBase):
         self.assertIn(unstick.STALLED, out)
         self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
         # 持ち主に打たせず、窓にも打たずに、裏の会話を止めて attach で起動し直す（戻った会話の始まりの待ち受けが渡す。タスク番号 9dccfe）
-        self.assertEqual((self.prompts(), self.stopped, self.attaches()), ([], ["s-dept"], ["claude-a1 attach d"]))
-        self.assertIn("s-dept", out)
+        self.assertEqual((self.prompts(), self.stopped, self.attaches()), ([], ["d"], ["claude-a1 attach d"]))
+        self.assertIn("部署の裏の会話 d を止めて", out)
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["why"], r["id"], r["status"]) for r in nudged],
                          [(unstick.STALLED, wakequeue.queued(self.inbox, self.dept_place())[0]["id"], "restarted")])
@@ -109,7 +109,7 @@ class WakeFlowNudge(FlowBase):
             with self.subTest(detail=detail):
                 self.held_for(detail)
                 self.assertIn(detail, self.nudge(0))   # ログの held の訳を出す
-                self.assertEqual(self.stopped, ["s-dept"])
+                self.assertEqual(self.stopped, ["d"])
                 self.assertEqual(self.g.worktree_attrs(self.place).get("rest"), "s")   # 字を打たないので区切りの印は外れない
                 self.stopped.clear()
 
@@ -142,14 +142,14 @@ class WakeFlowNudge(FlowBase):
         self.assertFalse([w for w in self.ports.term.writes if w[0] == "send_keys"])
         provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark(SessionId("s-dept"), "/clear")}, self.g)
         rc, out = self.main(self.src, "--nudge", "調べ")
-        self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["s-dept"]), out)
+        self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["d"]), out)
 
     # 受けたままのタスクを持つ会話（company.session）が会話の一覧から消えると、待ち受けを張る者が居ないので、止まっていると見分ける
     # （2026-10-31 の example-app の本社。タスク 8908ab）
     def holder_with_a_queue(self, gone: bool, window_talk: SessionId | None = None) -> None:
         """部署がタスク a0 を受けたままで、順番待ちに a1 が在り、窓の入力フィールドが空の形。gone なら部署の会話が一覧に無い。
         window_talk は窓の会話の印（None は herdr が落とした形）。"""
-        provision.mark(self.place, self.src, {"ask": "a0"}, self.g)   # 受けたまま、結果報告していない
+        provision.mark(self.place, self.src, {"ask": "a0", "job": "d"}, self.g)   # 受けたまま、結果報告していない
         wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
         for p in self.ports.term._panes:
             if p["pane_id"] == self.window:
@@ -176,7 +176,8 @@ class WakeFlowNudge(FlowBase):
     def test_a_gone_talk_whose_window_has_no_talk_mark_is_restarted(self) -> None:
         self.holder_with_a_queue(gone=True)
         _, out = self.main(self.src, "--nudge", "調べ")   # 動き出したかは偽の一覧が s-dept でしか見せないので見ない
-        self.assertEqual((self.prompts(), self.stopped), ([], ["s-dept"]), out)
+        self.assertEqual(self.prompts(), [], out)
+        self.assertIn("claude-a1 attach d", self.attaches(), out)
 
     def test_a_queue_behind_a_living_talk_holding_an_ask_is_not_stalled(self) -> None:
         # 会話が一覧に居れば、受けたままのタスクの間はターンの終わりに張られるので、順番待ちは止まっていない。手の空いた会話には、
@@ -240,7 +241,7 @@ class WakeFlowNudge(FlowBase):
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("この 1 コマンドを打ってください", out)   # 人の返事を待っていない（state が done）なら問いは出さない
-        self.assertEqual((self.prompts(), self.stopped, self.attaches()), ([], ["s-dept"], ["claude-a1 attach d"]))
+        self.assertEqual((self.prompts(), self.stopped, self.attaches()), ([], ["d"], ["claude-a1 attach d"]))
         self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY], ["a0"])
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("a0", "restarted")])
@@ -299,7 +300,7 @@ class WakeFlowNudge(FlowBase):
         self.restartable(stop_ok=False)
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual((rc, self.prompts(), self.attaches()), (1, [], ["claude-a1 attach d"]), out)
-        self.assertIn("s-dept", out)
+        self.assertIn("部署の会話 d を止められなかった", out)
         self.assertIn("No job matching", out)   # 止める口の答え
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("a1", "failed")])

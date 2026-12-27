@@ -21,7 +21,7 @@ from nodes import deliver, launch, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
-    from taskcore.ids import PaneId, TalkId
+    from taskcore.ids import JobId, PaneId
     from companytypes import Department
     from stucktypes import DeptForm, DeptLook, DeptSeen, DeptState, SeatForm
     from wiring import Ports
@@ -254,7 +254,7 @@ def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.T
     pane = convos.live_window(dept, ports)
     if pane is None:
         return convos.revive(dept, talks)[::-1]
-    job = a.job or a.session
+    job = convos.job_id(dept, a.session, talks.sessions) if a.session else a.job
     if not job:
         return "部署の属性に会話の id（company.job・company.session）が無いので、裏で起動し直せない", None
     kept_as = _quiet_refusal(dept, spot, ports, pane)
@@ -269,7 +269,7 @@ def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.T
     return _stop_and_revive(dept, job, talks)
 
 
-def _stop_and_revive(dept: Department, job: TalkId, talks: convos.Talks) -> tuple[str, PaneId | None]:
+def _stop_and_revive(dept: Department, job: JobId, talks: convos.Talks) -> tuple[str, PaneId | None]:
     """部署の裏の会話 job を claude stop で止めて attach で戻す。restart_quiet が返す (言葉, 戻った窓か None)。"""
     acc, ports = convos.account_of(dept, talks.accounts), talks.ports
     ok, said = ports.stop_session(acc.config_dir if acc else None, job)

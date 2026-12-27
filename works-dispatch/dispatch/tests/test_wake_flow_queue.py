@@ -532,9 +532,9 @@ class WakeFlowQueue(FlowBase):
         self.assertIn(busy["detail"], out)   # ログに残した渡り方と同じ物を出す
         self.ports.term.agent = lambda target: {"agent": "claude", "agent_status": "idle"}
         rc, out = self.main(self.src, "--say", "調べ", "--text", "もう 1 つ")
-        self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["s-dept"]), out)
+        self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["d"]), out)
         idle = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), dict)][-1]
-        self.assertIn("s-dept", given(idle["detail"]))   # 起動し直した会話
+        self.assertIn("部署の裏の会話 d を止めて", given(idle["detail"]))   # 起動し直した会話
         self.assertNotEqual(idle["detail"], busy["detail"])
         self.assertIn(idle["detail"], out)
         notices = [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)]

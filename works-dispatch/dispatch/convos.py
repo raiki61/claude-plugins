@@ -188,7 +188,7 @@ def revive(dept: Department, talks: Talks) -> tuple[PaneId | None, str]:
         # 属性に会話の id が無く、会話の一覧の部署の場所の裏の会話で決めた（roster.talk_id）: その会話で戻し、戻ったら属性に書き戻す
         dept = {**dept, "attrs": dept["attrs"].over(found)}
     acc = account_of(dept, talks.accounts)
-    sid = _attach_id(dept, full, talks.sessions)
+    sid = job_id(dept, full, talks.sessions)
     command = chat.attach_command(acc.command if acc else None, sid)
     dept, pane, why = _shell_pane(dept, talks)
     if pane is None:
@@ -282,8 +282,8 @@ def _resume_background(back: _Return, pane: PaneId) -> tuple[PaneId | None, str]
     return pane, said + (_mark_back(back) if back.found else "")
 
 
-def _attach_id(dept: Department, full: SessionId, sessions_: Sessions | None) -> JobId:
-    """attach に打つ会話の id。"""
+def job_id(dept: Department, full: SessionId, sessions_: Sessions | None) -> JobId:
+    """部署の会話 full の裏の会話の短い id（attach と stop に渡す物）。"""
     entry = next((x for items in (sessions_ or {}).values() for x in items if x.get("sessionId") == full), None)
     # attach は短い id で打つ（部署を立てるときと同じ）。一覧に無ければ属性の短い id（company.job。/clear で会話の id が変わっても
     # 変わらない）

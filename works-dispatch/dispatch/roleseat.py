@@ -250,7 +250,7 @@ def standdown_words(held: Session, job: JobId | None, attrs: deptattrs.Attrs, en
     own = _own_account(accounts_, env)
     theirs = next((x.command for x in accounts_ if x.name == attrs.account), None)
     remove = f"{own.command if own else chat.COMMAND} rm {job}"
-    shown = held.get("id") or attrs.job or held["sessionId"]
+    shown = held.get("id") or attrs.job or chat.short_id(held["sessionId"])
     return (STANDDOWN_TEXT.format(held=shown, remove=remove),
             STANDDOWN_REASON.format(held=shown, remove=remove, attach=chat.attach_command(theirs, shown)))
 

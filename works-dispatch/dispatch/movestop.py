@@ -37,7 +37,7 @@ import windows  # noqa: E402
 from nodes import deliver, keys, launch, provision  # noqa: E402
 
 if typing.TYPE_CHECKING:
-    from taskcore.ids import JobId, PaneId, SessionId, TalkId
+    from taskcore.ids import JobId, PaneId, SessionId
     from taskcore.logs import InboxDir
     from collections.abc import Iterable, Mapping
 
@@ -127,7 +127,7 @@ class _Talk:
         def pane(self) -> PaneId | None: ...
 
         @property
-        def job(self) -> TalkId | None: ...
+        def job(self) -> JobId | None: ...
 
     @property
     def _command(self) -> str | None:
@@ -211,8 +211,9 @@ class DeptTalk(_Talk):
         return next((p["pane_id"] for p in self.target.dept["panes"]), None)
 
     @property
-    def job(self) -> TalkId | None:
-        return self.target.attrs.job or self.target.attrs.session
+    def job(self) -> JobId | None:
+        attrs = self.target.attrs
+        return attrs.job or (chat.short_id(attrs.session) if attrs.session else None)
 
     def idle(self) -> IdleWait | None:
         """部署の会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）か None。読めなければ None（herdr の状態だけで見る）。"""

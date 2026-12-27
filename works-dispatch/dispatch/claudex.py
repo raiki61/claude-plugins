@@ -257,7 +257,9 @@ def attach_id(entry: Session | None, session_id: SessionId | None = None) -> Job
 
 
 def short_id(talk: TalkId) -> JobId:
-    """会話の id の頭から作る、裏の会話の短い id（短い id を渡せばそのまま）。会話の一覧で短い id を引けないときに使う。"""
+    """会話の id の頭から作る、裏の会話の短い id（短い id を渡せばそのまま）。会話の一覧で短い id を引けないときに使う。
+    attach・stop・rm・logs は短い id だけを受け、会話の id を「No session matching」と断る（2026-12-28 に 2.1.358 の logs で見た）。/clear の後は
+    会話の id が替わって頭が短い id と違うので、属性 company.job か会話の一覧の id が在ればそちらを使う。"""
     return typing.cast("JobId", talk.split("-")[0][:8])
 
 
@@ -282,7 +284,7 @@ def no_session(said: str | None) -> bool:
     return any(x in (said or "") for x in NO_JOB)
 
 
-def stop_session(config_dir: str | None, job: TalkId, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
+def stop_session(config_dir: str | None, job: JobId, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
     """そのアカウントの裏の会話を止める（`claude stop <id>`。会話の記録は残り、attach で戻せる）。書く口。(止まったか, claude の言葉)。
     窓に attach の画面が開いたままだと、attach が会話を再開させるので、先に窓をシェルに戻す（launch.to_shell）。
     stop がその id の裏の会話を見つけない（no_session）ときは、止める会話がもう無いので止まったとみなす（rm と同じ。2026-12-09 に、VM が
@@ -387,7 +389,7 @@ def attach_view(commands: Iterable[str] | None) -> bool:
     return any(" attach " in f" {c} " for c in commands or ())
 
 
-def attach_command(command: str | None, job: TalkId) -> str:
+def attach_command(command: str | None, job: JobId) -> str:
     """そのアカウントの起動のコマンド（アカウントが無く None なら COMMAND）で、裏の会話 job を窓に開く 1 行。"""
     return f"{COMMAND if command is None else command} attach {job}"
 
