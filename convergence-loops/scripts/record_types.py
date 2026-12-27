@@ -12,7 +12,8 @@ dataclass でなく TypedDict にした訳: 検証器は記録を書き換えず
 語ごとの性質と意味は各検証器の表（review_rules.py の STATUS など）が持つ。表と型の語がそろっていることは、表に余る語を mypy が、足りない語を
 record_common の table_rows と require_words（import の時）が見る。表に無い値は `validate` が落とす。
 
-取り違えると黙って違う物を指す識別子とパスは、NewType で字と分ける。字から作るのは、それだと確かめた所（`validate` の検査と入口）だけ。
+取り違えると黙って違う物を指す識別子とパスは、NewType で字と分ける。字から作るのは、何の名前かが決まる所だけ（`validate` の検査・入口・問いの種類の域が
+unit と分かった review_rules.origin_unit）。型が言うのは「何の名前か」までで、その名前の物が在ることは言わない（実在は検査が別に見る）。
 
 NotRequired は、状態や判定によって在ったり無かったりするフィールド（どの値で要るかも表が正本）。
 形を確かめるのは要る値のときだけなので、読む側は状態や判定を見てから読む。
@@ -78,7 +79,7 @@ class Unit(typing.TypedDict):
     """根本ユニット 1 件"""
     key: UnitKey
     label: UnitLabel
-    disposition: typing.NotRequired[Disposition]
+    disposition: typing.NotRequired[Disposition]   # 確かめてあるのは label が suggest のときだけ
     reason: typing.NotRequired[object]
     reopen_evidence: typing.NotRequired[object]
 
@@ -132,7 +133,7 @@ class GateRound(typing.TypedDict):
 
 class GateReply(typing.TypedDict, total=False):
     """ゲート 1 つの返答。走らせなかったなら status と reason、走ったなら verdict と reason か、周の並び rounds"""
-    status: typing.Literal["not_applicable", "not_run"]
+    status: typing.Literal["not_applicable", "not_run"]   # 走ったゲートの返答に在る status は確かめない（読む側は 2 語との一致だけを見る）
     reason: str
     verdict: GateVerdict
     rounds: list[GateRound]

@@ -104,8 +104,7 @@ RUNAWAY_ROUNDS = 5
 
 # P-R の俯瞰。収束条件の半分がここに載る。以前は「人が見る」として記録の外に置いていたが、
 # それは手順書自身が禁じる形——書いてあるだけの約束は writer が省略しても誰も気づかない。
-REVIEWS: tuple[ReviewName, ...] = ("R1", "R2", "R3", "R4")
-require_words("俯瞰", REVIEWS, typing.get_args(ReviewName))
+REVIEWS: tuple[ReviewName, ...] = typing.get_args(ReviewName)   # R1〜R4
 
 
 class RRule(typing.NamedTuple):
@@ -151,8 +150,7 @@ assert all(REVIEW_STATUS[st].blocks for st in REVIEW_TO_HUMAN), \
 
 # nit / question / info は**意図的に**阻害要因にしない。ここを塞ぐと、受容して
 # 再修正を止めるという連鎖の断ち方が使えなくなる。
-LABELS: tuple[UnitLabel, ...] = ("block", "suggest", "nit", "question", "info")
-require_words("ラベル", LABELS, typing.get_args(UnitLabel))
+LABELS: tuple[UnitLabel, ...] = typing.get_args(UnitLabel)
 DISPOSITIONS: tuple[Disposition, ...] = typing.get_args(Disposition)   # suggest のユニットの処置
 
 # 種類 → (origin の域, その種類で追加に要求するフィールド)。**域を表の中に持つ**のが要点——

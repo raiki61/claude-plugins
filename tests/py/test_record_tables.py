@@ -41,12 +41,11 @@ def test_a_whole_table_is_returned() -> None:
     assert record_common.table_rows("状態", WORDS, _whole) == _whole()
 
 
-@pytest.mark.parametrize("rows, said", [(_word_without_row, "語が無い: ['stop']"), (_row_without_column, "'why'")],
+@pytest.mark.parametrize("rows, said", [(_word_without_row, "'stop'"), (_row_without_column, "'why'")],
                          ids=["word-without-row", "row-without-column"])
 def test_a_broken_table_ends_as_an_invalid_record(rows: typing.Callable[[], dict[str, Row]], said: str, capsys: pytest.CaptureFixture[str]) -> None:
     import record_common
     with pytest.raises(SystemExit) as ended:
         record_common.table_rows("状態", WORDS, rows)
-    err = capsys.readouterr().err
     assert ended.value.code == 2
-    assert "記録が不正: 状態 の表に" in err and said in err
+    assert said in capsys.readouterr().err

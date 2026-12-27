@@ -50,7 +50,7 @@ cli_base.py                      → （なし）
 - `record_types.py`（下回り）: 検証器が読む記録の形。型（記録の TypedDict・状態や判定の語の Literal・識別子とパスの NewType）だけを持ち、値を作る所も確かめる所も持たない。使い方は下の「記録の読み方と型」
 - `record_common.py`（下回り。ライブラリの元）: 3 本の検証器（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。公開の名前は `__all__` に在る——終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る `run` と `fail`・記録を読む `load`・列の書き忘れと、行の無い語を import の時に落とす表の組み立て `table_rows` と `require_words`・値の形を確かめる `require_*`（フィールドの名前を受け取る物は、無いときと中身が誤りのときを別の診断にする）。import するのは `cli_base.py` と `record_types.py` だけ
 - `record_publish.py`（下回り）: `doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）の記録が同じ形で持つ項目の検査と、入口の本体 `publish_main`。`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末
-- `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`review` は呼ぶ順だけで、終了コードと止める訳のキーを返す）
+- `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`review` は関数を順に呼び、収束を妨げる物が在れば `Blocked`、無ければ None を返す。`Blocked` の `stop` は止める訳のキーで、None なら直し続ける。終了コードは入口の `_exit_code` が決める）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
   - `review_checks.py`: 記録の不正（2）に倒す検査のうち、1 周の記録だけで決まる物。ディレクトリの読み込み・1 周の形（素材・R1〜R4・units・問いの台帳）
   - `review_across.py`: 記録の不正（2）に倒す検査のうち、前の周の記録が要る物。周をまたぐ突合（持ち越しの連鎖・defer 台帳・問いの台帳の連続性・出どころの実在）・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ
@@ -74,12 +74,12 @@ cli_base.py                      → （なし）
 4. 型は TypedDict で書く。実行時は読んだ dict そのものなので、診断は記録のフィールドの名前と値をそのまま言える（dataclass に写すと、名前の対応が 1 段増える）
 5. 状態・判定・種類の語は、`record_types.py` に閉じた型（`typing.Literal`）で書き、語ごとの意味と性質は各検証器の表に書く。2 つの語はいつもそろう——表に余る語は mypy が、表に足りない語は import の時の `table_rows` と `require_words` が止める（終了の値は 2）。表が語の並びだけで、語ごとの説明も要らないなら、`typing.get_args` で型から作り、並びを 2 度書かない。記録に無い値を落とすのは `validate`
    - 語で分ける分岐は `match` で書き、最後に `case never: typing.assert_never(never)` を置く。語を足すと、書き忘れた分岐を mypy が止める。1 つの語だけを見る所は `==` でよい（打ち間違いは mypy の strict が止める）
-   - 語を足すときは、`record_types.py` の型に足し、軽い検査が赤にした表と分岐を埋める
-   - 確かめるだけで、後ろの分岐が読まない語（制約の出典 `ORIGINS`・実行可能性 `FEASIBILITY` など）は、型を作らずに表だけで持つ
+   - 語を足すときは、`record_types.py` の型に足し、軽い検査（`scripts/light-check.sh`）が赤にした表と分岐を埋める
+   - 確かめるだけで、`validate` より後ろのコードが読まない語（制約の出典 `ORIGINS`・実行可能性 `FEASIBILITY` など）は、型を作らずに表だけで持つ
 6. `NotRequired` のフィールドのうち、状態・判定が要求する物（`reason`・`from_round`・`resolution` など）の形は、要求するときだけ確かめる（どの値で要るかは表が正本）。`validate` より後ろは、状態を見てから読む。`options`・`depends`・`origin`・`scalars`・`weight`・`parent` は、在ればいつも確かめる。`materials`・`reviews`・`gates` に表に無い名前が在っても落とさず、中身も確かめないので、名前は表から引く
 7. フィールドを足すときは、`record_types.py` の型と、それを確かめる検査を同じ commit で足す
 8. 語を鍵にする表（`STATUS` など）の代入には、`dict[<語の型>, <行の型>]` の注記を書く。`table_rows` は注記から語の型を知るので、書かないと語の打ち間違いが止まらない。行は `lambda` の中で、列の名前を付けて作る（訳は `table_rows` の docstring）
-9. 取り違えると黙って別の物を指す識別子とパスは、`typing.NewType` で字と分ける（`UnitKey`・`ClaimId`・`ClusterKey`・`RecordPath`・`RecordDir`、`comment_ratio.py` の `Base`・`Ref`・`RepoPath`）。字から作るのは、それだと確かめた所（`validate` の検査と入口）だけ。診断の文に埋めるだけの字（`where`・`what`・`why`）には付けない
+9. 取り違えると黙って別の物を指す識別子とパスは、`typing.NewType` で字と分ける（`UnitKey`・`ClaimId`・`ClusterKey`・`RecordPath`・`RecordDir`、`comment_ratio.py` の `Base`・`Ref`・`RepoPath`）。字から作るのは、その字が何を名指すかが決まる所（`validate` の検査、入口、問いの種類の域が unit と分かった後に走る `review_rules.py` の `origin_unit`）だけ。型が言うのは何の名前かだけで、名指す物が在るとは言わない（在るかは検査が別に見る）。診断の文に埋めるだけの字（`where`・`what`・`why`）には付けない
 10. 値が在るか無いかで意味の変わる結果は、`(値 か None, 訳 か None)` の組で返さず、在るときの型と None に分ける（`review_report.py` の `Blocked`・`_Stop`）。記録の中の「済んだ・該当しない」も、`status` で分かれる 2 つの型（`Sampled`・`NotSampled`）にする
 
 ## 起動で読む物
@@ -142,5 +142,5 @@ cli_base.py                      → （なし）
 - 上の「型を付けた経緯」の時の決まり 5（語は `str` と書く）を改めた。`str` のままだと、比べる語の打ち間違いと、語を足したときの分岐の書き忘れを、試験でしか見つけられなかった。語の並びが型と表の 2 か所に在るのは、ずれた時に必ず止まる検査を付けて受けた
 - `table_rows` は、列の値の組でなく、行を作る `lambda` を受ける形にした。前の形は列の型を見られず、問いの種類の域を打ち間違えても、その種類を使う記録が来るまで分からなかった
 - 域 → 検査の関数の表 `_ORIGIN_CHECKS` は `match` に替えた。表に無い域を実行の時に落とす行は、型の検査が先に止めるので消した
-- ゲートの返答 `GateReply` は 1 つの型のまま残した。走った返答は `status` を持たず、周の並びで持つかはゲートの表が決めるので、値だけを見て型を分けられない
-- 記録の読み方・出力・終了の値は変えていない。前の版と、壊した記録 3,134 件の標準出力・標準エラー・終了の値を比べて、違いは無かった。変わったのは、表の行の列を書き忘れたときの診断の文だけ（行の名前でなく、足りない列の名前を言う）
+- ゲートの返答 `GateReply` は 1 つの型のまま残した（ゲートは、cold-reader や rederiver のような、報告が通すべき検査）。型を分けるには、返答の中の値で種類を見分ける必要がある。省いた返答は `status`（not_applicable か not_run）で見分けられる。実際に走らせたゲートの返答には、その目印の `status` が無い。中身は、判定 1 つ（`verdict`）か、周ごとの判定の並び（`rounds`）のどちらかで、どちらを書くかは返答の値でなく、ゲートの表の行がゲートごとに決める
+- 記録の読み方・出力・終了の値は変えていない。前の版と、壊した記録 3,134 件（試験が組み立てる物と、雛形を機械で 1〜2 か所壊した物）の標準出力・標準エラー・終了の値を比べて、違いは無かった。変わったのは、表の行の列を書き忘れたときと、表に語が足りないときの診断の文だけ（列の書き忘れは、行の名前でなく足りない列の名前を言う）。どちらも、プラグイン自身のソースが壊れているときにしか出ない
