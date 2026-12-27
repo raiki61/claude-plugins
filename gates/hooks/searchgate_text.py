@@ -4,7 +4,7 @@
 import re
 import typing
 
-from gate_chars import find_or_end, unescaped
+from gate_chars import find_or_end, past_plain, unescaped
 from searchgate_limits import CUT_QUOTES, READS_MAX, SPENT
 
 
@@ -32,21 +32,16 @@ def _close(text, i):
     return memo[i]
 
 
-def _pair_end(text, j):
-    """j の ` か ' の組の閉じの位置。閉じなければ文字列の長さ。"""
-    return (unescaped if text[j] == "`" else find_or_end)(text, text[j], j + 1)
-
-
 def _scan_nested(text, j, memo, stack):
-    """_close_scan の、j の $( か組(` … `・' … ')を越える手 → (次に読む位置, 越えた組の字の数)。$( は、memo に答えが在ればそれで
-    越え、無ければ stack に積んで中を読む。閉じないと分かれば、位置は文字列の終わり。"""
-    if text[j] != "$":
-        end = _pair_end(text, j)
-        return end + 1, (end - j if end < len(text) else 0)
-    if j in memo:
-        return (len(text) if memo[j] is None else memo[j]), 0
-    stack.append([j, 1, False])
-    return j + 2, 0
+    """_close_scan の、j の $( か組(` … `・' … ')を越える手 → (次に読む位置。閉じなければ None, 越えた組の字の数)。$( は、memo に
+    答えが在ればそれで越え、無ければ stack に積んで中を読む。"""
+    if text[j] == "$" and j not in memo:
+        stack.append([j, 1, False])
+        return j + 2, 0
+    if text[j] == "$":
+        return memo[j], 0
+    end = unescaped(text, "`", j + 1) if text[j] == "`" else find_or_end(text, "'", j + 1)
+    return (end + 1 if end < len(text) else None), end - j
 
 
 def _scan_char(c, j, top, stack, memo):
@@ -84,6 +79,8 @@ def _close_scan(text, i, memo):
             j += 2
         elif text.startswith("$(", j) or c == "`" or (c == "'" and not top[2]):
             j, skipped = _scan_nested(text, j, memo, stack)
+            if j is None:
+                break
             read += skipped
         else:
             j = _scan_char(c, j, top, stack, memo)
@@ -125,7 +122,9 @@ def _plain_end(text, j):
 
 def _past_quote(text, i):
     """i の ' か " を閉じる引用符の次の位置(" の中は \\ の後の字を飛ばす)。閉じなければ text の終わりより後ろ。"""
-    return (find_or_end if text[i] == "'" else unescaped)(text, text[i], i + 1) + 1
+    if text[i] == "'":
+        return find_or_end(text, "'", i + 1) + 1
+    return unescaped(text, '"', i + 1) + 1
 
 
 def substitutions(text, bare=True, heredoc=False):
@@ -144,20 +143,11 @@ def substitutions(text, bare=True, heredoc=False):
                 break
             out.append(text[i + 1:j])
             i = j + 1
+        elif heredoc:
+            i += 2 if c == "\\" else 1
         else:
-            i, in_dq = (i + 1 + (c == "\\"), False) if heredoc else _past_plain(text, i, in_dq)
+            i, in_dq = past_plain(text, i, in_dq)
     return out
-
-
-def _past_plain(text, i, in_dq):
-    """substitutions の、置換の始まりでない i の字 → (次に読む位置, その後が二重引用の中か)。\\ は次の字ごと、二重引用の外の '…' は
-    閉じまで越える。"""
-    c = text[i]
-    if c == "\\":
-        return i + 2, in_dq
-    if c == "'" and not in_dq:
-        return _past_quote(text, i), in_dq
-    return i + 1, not in_dq if c == '"' else in_dq
 
 
 def _paren_substitution(text, i, n, whole, out):

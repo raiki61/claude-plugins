@@ -235,7 +235,8 @@ class ScopeFlow(CdReach):
 
 
 class _Walk:
-    """ScopeFlow._walk の 1 回のたどり。flow は ScopeFlow で、届き方と cd の行き先はそこから引く。k 番目へ来る場所を 3 つに
+    """ScopeFlow._walk の 1 回のたどり。flow は ScopeFlow で、届き方と cd の行き先はそこの
+    中の表とメソッド(_ で始まる名前)から引く(_walk の本体を、たどりごとの状態を持たせるために分けた物なので)。k 番目へ来る場所を 3 つに
     分けて持つ: places は今の場所、passed は後ろの cd を飛ばして k に来る場所、stays は then・do(か、まとめて走る組)を飛ばす場所。"""
 
     def __init__(self, flow, places, k, within):

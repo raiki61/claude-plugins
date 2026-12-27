@@ -391,11 +391,10 @@ def shell_stdin(args):
             return i + 1 == len(args)
         if not a.startswith(("-", "+")):
             return False   # スクリプトのファイル
-        if not a.startswith("--"):
-            if "c" in a[1:] or "s" in a[1:]:
-                return "c" not in a[1:]
-            i += a[-1:] in ("o", "O")   # 値を取る旗(-o pipefail)
-        i += 1
+        letters = "" if a.startswith("--") else a[1:]
+        if "c" in letters or "s" in letters:
+            return "c" not in letters   # -s より -c が勝つ
+        i += 2 if letters[-1:] in ("o", "O") else 1   # -o・-O は次の語を値に取る(-o pipefail)
     return True
 
 

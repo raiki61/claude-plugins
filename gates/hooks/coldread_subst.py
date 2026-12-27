@@ -2,7 +2,7 @@
 import re
 
 from coldread_lex import _CASE_WORD_RE, push_open
-from gate_chars import find_or_end, quoted_chars, unescaped
+from gate_chars import past_plain, quoted_chars, unescaped
 
 
 def has_live_variable(text):
@@ -39,7 +39,7 @@ def substitution_spans(norm):
     while i < len(norm):
         kind = _substitution_kind(norm, i, in_dq)
         if kind is None or (kind == "(" and not in_dq and not bare):
-            i, in_dq = _past_plain(norm, i, in_dq)
+            i, in_dq = past_plain(norm, i, in_dq)
             continue
         end = substitution_end(norm, i)
         if end is not None:
@@ -61,17 +61,6 @@ def _substitution_kind(norm, i, in_dq):
     if norm.startswith("${", i):
         return "{"
     return "(" if c in ("$" if in_dq else "$<>") and norm.startswith("(", i + 1) else None
-
-
-def _past_plain(norm, i, in_dq):
-    """substitution_spans の、置換の始まりでない i の字 → (次に読む位置, その後が二重引用の中か)。\\ は次の字ごと、二重引用の外の
-    '…' は閉じまで越える。"""
-    c = norm[i]
-    if c == "\\":
-        return i + 2, in_dq
-    if c == "'" and not in_dq:
-        return find_or_end(norm, "'", i + 1) + 1, in_dq
-    return i + 1, not in_dq if c == '"' else in_dq
 
 
 def _quoted_step(text, i, stack, opens):

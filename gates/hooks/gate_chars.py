@@ -1,11 +1,11 @@
 r"""シェルの字を 1 字ずつ読む部品(coldread_*・searchgate_*・waitgate_*)が共有する、字の位置の探し。シェルの文法も、ゲートの決まりも
 持たない。
 
-どれも、見つからなければ文字列の長さを返す(閉じない引用と、行の終わりの無い最後の行は、残りの全部を中身と読む)。見つかったかで
+位置を返す物は、見つからなければ文字列の長さを返す(閉じない引用と、行の終わりの無い最後の行は、残りの全部を中身と読む)。見つかったかで
 分ける呼び手は、答えを文字列の長さと比べる。
 """
 
-__all__ = ["find_or_end", "past", "quoted_chars", "unescaped"]
+__all__ = ["find_or_end", "past", "past_plain", "quoted_chars", "unescaped"]
 
 
 def find_or_end(text, what, start):
@@ -44,3 +44,14 @@ def quoted_chars(text):
         else:
             yield i, quote
         i += 1
+
+
+def past_plain(text, i, in_dq):
+    r"""置換の始まりでない i の字を越える手 → (次に読む位置, その後が二重引用の中か)。in_dq は i の字が二重引用の中か。\ は次の字
+    ごと、二重引用の外の '…' は閉じまで越える。"""
+    c = text[i]
+    if c == "\\":
+        return i + 2, in_dq
+    if c == "'" and not in_dq:
+        return past(text, "'", i + 1), in_dq
+    return i + 1, not in_dq if c == '"' else in_dq
