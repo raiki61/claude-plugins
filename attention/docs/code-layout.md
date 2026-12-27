@@ -175,8 +175,8 @@ GitHub に取るフィールドを足すときは、問い（GraphQL）・型の
 
 ### 入口と部品の長い関数（6 本。ファイルの中で段ごとに分けた）
 
-- `my-turn-prep.py` の `prep`（151 行）: PR を引く `_pr_view`・見る範囲を決める `_pr_range`・指紋の `_fingerprints`・前の回との比べ `_compare_prior`・段 0 の足し `_stage0`。
-- `catchup.py` の `report`（103 行）: ブランチ名で呼ばれたときの `report_branch_name`・PR か issue 1 件の `report_item`・裏で並べて取る `stacked_and_since`。2026-12-28 に、口ごとに `catchup_report`・`catchup_item`・`catchup_render` へ移した（タスク 072f46）。
+- `my-turn-prep.py` の `prep`（151 行）: PR を引く `_pr_view`・見る範囲を決める `_pr_range`・指紋の `_fingerprints`・前の回との比べ `_compare_prior`・差分の行数や消した試験などを数えて出力に足す `_stage0`。
+- `catchup.py` の `report`（103 行）: ブランチ名で呼ばれたときの `report_branch_name`・PR か issue 1 件の `report_item`・裏で並べて取る `stacked_and_since`。2026-12-28 に、`report` とこの 3 つを入口の `catchup.py` から `scripts/lib/` へ移した: `report` と `report_branch_name` は `catchup_report.py`、`report_item` と `stacked_and_since` は `catchup_item.py`。`catchup.py` には、引数の読みと、起動する口の選びだけが残る（103 行は分ける前の数。タスク 072f46）。
 - `what-am-i-doing.py` の `render`（112 行）: セクションごとの `turn_lines`・`item_lines`・`commit_lines`・`local_lines`・`unseen_lines`。
 - `my-turn-headless.py` の `main`（94 行）: 入力を書く `write_args`・`claude -p` の引数の `claude_argv`・返りを読む `summarize`。
 - `catchup_map.render_map`（95 行）: 地図のセクションごとの `_sibling_lines`・`_tree_lines`・`_mention_lines`・`_new_file_lines`・`_changed_file_lines`。
