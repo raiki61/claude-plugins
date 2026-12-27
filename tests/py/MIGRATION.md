@@ -37,10 +37,13 @@
   - 「${scan##*/} の照合が違反の見本の表で…」→ `test_repo_code.py` の `test_a_copied_table_is_found`・`test_a_tree_without_validators_is_not_green`・`test_a_missing_encoding_is_found`
   - 「CI の設定が shellcheck を回す…」→ `test_workflows.py` の、`ci` を受ける試験の全部と `test_the_install_action_uses_the_given_version`
   - 「コマンドの本文 2 本と README と仕様書が…」→ `test_repo_docs.py` の `test_the_pages_of_catchup_use_the_words_of_the_machine`・`test_the_pages_with_frames_use_the_words_of_the_machine`
-- 条件 4（被覆）: 台本の検査が起動する入口 12 本で測り、どれもはみ出し 0 行（2026-12-27）。旧い側の台本からは、消さずに残す unittest の一式の起動 14 件を抜いて測った
-  （同じセクションに在り、抜かないとその一式だけが通す行まで、移した分のはみ出しに出る。`doc-symbols.py` だけは抜かずに測った）。投稿と宛先のゲートの回は、
-  試験を 1 件外した赤の腕も撃ち、外した分の行がはみ出しに出た（`test_coldread_parts.py` の `test_a_long_screen_drops_the_oldest_comments` で 1 行、
-  `test_destgate.py` の `test_an_unreadable_input_does_not_pass` で 4 行）
+- 条件 4（被覆）: 消した台本の検査が通したコードの行を、移した先の pytest も全部通すかを、[coverage_proof.py](coverage_proof.py) で測った（2026-12-27）。
+  台本の検査だけが通し、pytest が通さない行（はみ出し）は、検査が起動する入口 12 本のどれでも 0 行。測った回は下の一覧
+  - 台本の側からは、消さずに残す unittest の一式の起動 14 件を抜いて測った。消した検査と同じセクションに在り、抜かないと、その一式だけが通す行まで
+    はみ出しに数えられる（`scripts/doc-symbols.py` の回だけは抜かずに測り、それでも 0 行）
+  - この測り方が検査の減りを見つけることも確かめた。pytest の側から試験を 1 件外して測り直すと、はみ出しが出た: `coldread-gate.py` の回は
+    `test_coldread_parts.py` の `test_a_long_screen_drops_the_oldest_comments` を外して 1 行、`dest-gate.py` の回は `test_destgate.py` の
+    `test_an_unreadable_input_does_not_pass` を外して 4 行
   - `gates/hooks/coldread-gate.py`: https://github.com/raiki61/claude-plugins/actions/runs/52110565359
   - `gates/hooks/dest-gate.py`: https://github.com/raiki61/claude-plugins/actions/runs/52110568787
   - `attention/scripts/catchup.py`: https://github.com/raiki61/claude-plugins/actions/runs/52110571583
