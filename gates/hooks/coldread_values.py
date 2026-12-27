@@ -210,22 +210,14 @@ def graphql_bodies(query, fields, field):
     texts, used = [], set()
     for m in GQL_BODY_FIELD_RE.finditer(query):
         v = GQL_STRING_RE.match(query, m.end())
-        if v is None:
-            return None   # 入れ物の変数・列挙など、文字列でない値
-        name = v.group(3)
-        if name is None:
-            texts.append(_gql_literal(v))
-        elif name in fields:
-            used.add(name)
-            texts.append(field(*fields[name]))
-        else:
-            return None
-    for key, value in fields.items():
-        if key not in used and (key == "body" or key.endswith("[body]")):
-            texts.append(field(*value))
-    if any(t is None for t in texts):
-        return None
-    return texts
+        name = v.group(3) if v else None
+        if v is None or (name is not None and name not in fields):
+            return None   # 入れ物の変数・列挙など、文字列でない値か、値の渡されていない変数
+        used.add(name)
+        texts.append(_gql_literal(v) if name is None else field(*fields[name]))
+    texts += [field(*value) for key, value in fields.items()
+              if key not in used and (key == "body" or key.endswith("[body]"))]
+    return None if None in texts else texts
 
 
 def json_bodies(raw):

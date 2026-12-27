@@ -91,6 +91,32 @@ def global_flag_width(tok):
     return int(any(tok.startswith(f + "=") or (not f.startswith("--") and tok.startswith(f)) for f in GLOBAL_VALUE_FLAGS))
 
 
+def after_words(args, count):
+    """先頭の位置引数 count 語(サブコマンドの語)を越えた位置。前と間の gh の全体の旗は値ごと越える。語の綴りでなく位置で数えるので、
+    別名(`gh pr new`)でも同じ所を指す。"""
+    i = 0
+    while i < len(args) and count:
+        width = global_flag_width(args[i])
+        i += width or 1
+        count -= 0 if width else 1
+    return i
+
+
+def before_ddash(args):
+    """旗を読むのを終える印 -- より前の引数。-- が無ければ全部。"""
+    return args[:args.index("--")] if "--" in args else args
+
+
+def _api_flag_width(tok):
+    """tok が、gh api が endpoint の前に取る旗なら、旗と値で飛ばす語の数。旗でないか、知らない旗なら 0。"""
+    name, eq, _ = tok.partition("=")
+    if name in API_BOOL_FLAGS:
+        return 1
+    if name in API_VALUE_FLAGS:
+        return 1 if eq else 2
+    return int(not tok.startswith("--") and tok[:2] in API_VALUE_FLAGS)   # -XPOST・-fbody=… の融合形
+
+
 def subcommand(args):
     """引数列の先頭の位置引数(最大 2 語)。旗の意味が api 系かどうかで変わるため先に確定する。
 
@@ -101,21 +127,10 @@ def subcommand(args):
     words, i = [], 0
     while i < len(args) and len(words) < 2:
         tok = args[i]
-        width = global_flag_width(tok)
+        width = global_flag_width(tok) or (_api_flag_width(tok) if words == ["api"] else 0)
         if width:
             i += width
             continue
-        if words == ["api"] and tok.startswith("-") and tok != "-":
-            name = tok.split("=", 1)[0]
-            if name in API_BOOL_FLAGS:
-                i += 1
-                continue
-            if name in API_VALUE_FLAGS:
-                i += 1 if "=" in tok else 2
-                continue
-            if not tok.startswith("--") and tok[:2] in API_VALUE_FLAGS:   # -XPOST・-fbody=… の融合形
-                i += 1
-                continue
         if tok.startswith("-") and tok != "-":
             return None
         words.append(tok)
@@ -141,22 +156,18 @@ def fed_word_risk(args, sub):
     is_api = sub[:1] == ("api",)
     if any(FED_WORD in w for w in (sub[:1] if is_api else sub)):
         return True
-    ddash, prev_flag = False, False
-    for i, t in enumerate(args):
-        if t == "--" and not ddash:
-            ddash, prev_flag = True, False
-            continue
-        flag = not ddash and t.startswith("-") and t != "-"
-        if FED_WORD in t:
-            if flag or prev_flag:
-                return True
-            if not ddash and t.startswith(FED_WORD):
-                later = args[i + 1:]
-                later = later[:later.index("--")] if "--" in later else later
-                if not (sub in FED_COMMENT_SUBS and any(_body_flag(w) for w in later)):
-                    return True
+    shown, prev_flag = before_ddash(args), False
+    for i, t in enumerate(shown):
+        flag = t.startswith("-") and t != "-"
+        if FED_WORD in t and (flag or prev_flag or t.startswith(FED_WORD) and not _outranked(sub, shown[i + 1:])):
+            return True
         prev_flag = flag and "=" not in t and not (is_api and t in API_BOOL_FLAGS)
     return False
+
+
+def _outranked(sub, later):
+    """差し込む語が本文の旗になっても、後ろの引数 later に見えている本文の旗が勝つ(か gh が止まる)か(FED_COMMENT_SUBS)。"""
+    return sub in FED_COMMENT_SUBS and any(_body_flag(w) for w in later)
 
 
 # 案内の旗(-h など)の直前に在っても、値を取らない旗(gh の --help で確かめた)。ここに無い旗の直後の -h は旗の値と見る
@@ -177,7 +188,7 @@ def help_requested(args, sub):
     の -h を案内と見て、本文を読まずに通していた"""
     bools = HELP_BOOL_FLAGS | HELP_BOOL_FLAGS_BY_SUB.get(sub, set())
     prev = None
-    for t in args[:args.index("--")] if "--" in args else args:
+    for t in before_ddash(args):
         if t in HELP_FLAGS and (prev is None or prev in bools or not _BARE_FLAG_RE.fullmatch(prev)):
             return True
         prev = t
@@ -213,25 +224,20 @@ def gist_positionals(args, value_flags):
     短い旗は、gh の旗の読み方(pflag)と同じく束ねた形(`-pf a.md`・`-wd 説明`)を 1 字ずつ読む。値を取らない字(-p・-w など)は
     飛ばし、値を取る字はそこで語の残りか次の語を値に取る。前は語の頭の 2 字だけを見て、`cat long.md | gh gist create -pf short.md`
     の short.md を位置引数(読むファイル)と読み、gh が出す標準入力を読まずに通していた"""
-    pos, flags, seen, i, ddash = [], {}, 0, 0, False
+    pos, flags, i = [], {}, after_words(args, 2)
     while i < len(args):
         tok = args[i]
-        if seen < 2:
-            width = global_flag_width(tok)
-            if width:
-                i += width
-                continue
-            seen += 1
-        elif tok == "--" and not ddash:
-            ddash = True
-        elif not ddash and tok.startswith("--"):
+        if tok == "--":
+            pos += args[i + 1:]
+            break
+        if tok.startswith("--"):
             i = _long_value_flag(args, i, tok, value_flags, flags)
-        elif not ddash and tok.startswith("-") and tok != "-":
+        elif tok.startswith("-") and tok != "-":
             i = _short_value_flags(args, i, tok, value_flags, flags)
-        elif not tok.startswith("__HEREDOC"):
+        else:
             pos.append(tok)
         i += 1
-    return pos, flags
+    return [tok for tok in pos if not tok.startswith("__HEREDOC")], flags
 
 
 def _long_value_flag(args, i, tok, value_flags, flags):

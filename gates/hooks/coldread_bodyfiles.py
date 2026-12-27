@@ -11,6 +11,14 @@ from coldread_bodyenv import (
 )
 
 
+def _plain_assigns(c):
+    """単純コマンド c がただの代入だけ(`A=x B=y`・`export A=x`。リダイレクトも無い)なら、その (名前, 値) の並び。でなければ空。"""
+    args = c.args[1:] if c.args[:1] == ["export"] else c.args
+    if c.redirects or not all(ENV_PREFIX_RE.match(a) for a in args):
+        return []
+    return [tuple(a.split("=", 1)) for a in args]
+
+
 class BodyFiles(FileWriters):
     """1 つのコマンド文字列の中で、k 番目の単純コマンド(gh)が読む本文ファイルと変数を静的に解く。
 
@@ -109,22 +117,25 @@ class BodyFiles(FileWriters):
         if self._assigned is None:
             table, spoiled = {}, set()
             for j, c in enumerate(self.cmds):
-                spoiled.update(m.group(1) for m in (_APPEND_RE.match(a) for a in c.args) if m)
-                if c.args and c.args[0] in ("eval", "source", "."):
-                    spoiled.update(n for a in (cc.args for cc in self.cmds) for t in a for n in [t.split("=", 1)[0]])
-                    spoiled.add("*")   # どの名前でも入れ直しうる
-                if c.args and c.args[0] in REASSIGN_CMDS:
-                    spoiled.update(a.split("=", 1)[0] for a in c.args[1:])
-                args = c.args[1:] if c.args[:1] == ["export"] else c.args
-                if args and not c.redirects and all(ENV_PREFIX_RE.match(a) for a in args):
-                    for a in args:
-                        name, value = a.split("=", 1)
-                        if name in table:
-                            spoiled.add(name)
-                        table[name] = (value, j)
+                spoiled |= self._reassigned(c)
+                for name, value in _plain_assigns(c):
+                    if name in table:
+                        spoiled.add(name)
+                    table[name] = (value, j)
             self._assigned = {n: (None if n in spoiled or "*" in spoiled else v) for n, v in table.items()}
             self._assigned.update((n, None) for n in spoiled if n not in table)
         return self._assigned
+
+    def _reassigned(self, c):
+        """単純コマンド c が、ただの代入でない形で入れ直しうる名前の集まり。どの名前でも入れ直しうれば "*" も入れる。"""
+        names = {m.group(1) for m in map(_APPEND_RE.match, c.args) if m}
+        head = c.args[0] if c.args else None
+        if head in ("eval", "source", "."):
+            names.update(a.split("=", 1)[0] for cc in self.cmds for a in cc.args)
+            names.add("*")
+        if head in REASSIGN_CMDS:
+            names.update(a.split("=", 1)[0] for a in c.args[1:])
+        return names
 
     def inherited(self, name):
         """コマンドの中で代入も入れ直しもしない SHARED_ENV の名前の、フックの環境の値(絶対パスのときだけ)。ほかは None。

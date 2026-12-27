@@ -2,6 +2,7 @@
 走る場所・取りこぼしの疑いを Analysis にまとめる。置換の中も読む(read_substitutions)。"""
 import os
 import re
+import typing
 
 from coldread_lex import BODY_FLAG_RE, OP_CHARS, REDIRECT_OPS
 from coldread_normalize import normalize_shell, prepare
@@ -64,6 +65,14 @@ def _head_word(args):
     return "-"
 
 
+class _Source(typing.NamedTuple):
+    """1 つのコマンドの本文の読みが、どの単純コマンドでも同じに使う物。"""
+    files: object      # 本文ファイルと変数の解き(BodyFiles)
+    heredocs: list     # ヒアドキュメントの本文の並び
+    live: list         # 展開される $( か ` の頭の字(live_substitutions)
+    live_var: bool     # 展開される変数が在るか
+
+
 def analyze(command, cwd=None, prepared=None, depth=0):
     """コマンド文字列を解析する(Analysis)。解析できなければ parsed=False。
 
@@ -81,8 +90,7 @@ def analyze(command, cwd=None, prepared=None, depth=0):
         return Analysis(False)
     # 字句解析と同じ 1 本を見る。生の側を見ていると `--body "$\<改行>(cat x)"` が
     # 置換渡しと判定されず、実行時まで中身の無い文字列が本文候補として読み役へ回る
-    live = live_substitutions(norm)   # 空でなければ、展開される $( か ` が在る
-    live_var = has_live_variable(norm)
+    live, live_var = live_substitutions(norm), has_live_variable(norm)
     if live or live_var:
         tokens = mark_words(norm, tokens)   # 展開される $・` が無ければ印は要らない(100KB の本文で字句解析を 2 度回さない)
     cmds, inner_tokens = with_substitutions(split_commands(tokens), depth)
@@ -90,20 +98,27 @@ def analyze(command, cwd=None, prepared=None, depth=0):
     files = BodyFiles(cmds, cwd, heredoc_bodies, norm, tokens + inner_tokens, hidden, blind=depth > 0)
     out = Analysis(True)
     out.runs = [(c.args, c.redirects) for c in cmds] + hidden
-    for k, c in enumerate(cmds):
-        got = _calls_in(cmds, k)
-        if got is None:
-            # find の式を読み切れず、後ろの gh が -exec の中かも決まらない。引用は閉じているので、止める文に訳を書く(前は
-            # `find . -exec cat {} && gh …` を「引用が閉じていない等」で止め、どこを直せばよいか分からなかった)
-            return Analysis(False, why=FIND_OPEN_WHY)
-        found, sent = got
-        cands, blk, sub = _read_calls(out, files, k, found, sent, heredoc_bodies, live, live_var)
-        # 素通しの理由が「投稿でない」なのか「ゲートから漏れた」なのかを後から数える。本文旗の綴りが単純コマンドに
-        # 在るのに、その単純コマンドが候補も止めた理由も出さなかったら、解析の取りこぼしの疑いがある。
-        if not cands and not blk and sub not in NON_POSTING:
-            _note_miss(out, c, sent)
+    source = _Source(files, heredoc_bodies, live, live_var)
+    if not all(_read_command(out, source, cmds, k) for k in range(len(cmds))):
+        # find の式を読み切れず、後ろの gh が -exec の中かも決まらない。引用は閉じているので、止める文に訳を書く(前は
+        # `find . -exec cat {} && gh …` を「引用が閉じていない等」で止め、どこを直せばよいか分からなかった)
+        return Analysis(False, why=FIND_OPEN_WHY)
     _add_inner(out, cmds, inner)
     return out
+
+
+def _read_command(out, source, cmds, k):
+    """k 番目の単純コマンドの呼び出しを読み、out に積む。find の式を読み切れなければ偽。"""
+    got = _calls_in(cmds, k)
+    if got is None:
+        return False
+    found, sent = got
+    cands, blk, sub = _read_calls(out, source, k, found, sent)
+    # 素通しの理由が「投稿でない」なのか「ゲートから漏れた」なのかを後から数える。本文旗の綴りが単純コマンドに
+    # 在るのに、その単純コマンドが候補も止めた理由も出さなかったら、解析の取りこぼしの疑いがある。
+    if not cands and not blk and sub not in NON_POSTING:
+        _note_miss(out, cmds[k], sent)
+    return True
 
 
 def _calls_in(cmds, k):
@@ -124,19 +139,17 @@ def _calls_in(cmds, k):
     return found, sent
 
 
-def _read_calls(out, files, k, found, sent, heredoc_bodies, live, live_var):
+def _read_calls(out, source, k, found, sent):
     """k 番目の単純コマンドの呼び出しごとに本文を読み(classify・classify_dispatch)、out に積む。
     → (この単純コマンドの本文候補, 止めた理由, 最後の呼び出しのサブコマンド。呼び出しが無ければ None)。"""
+    files = source.files
     cands, blk, sub = [], [], None
+    read, sub_of = (classify, subcommand) if sent is None else (classify_dispatch, dispatch_mode)
     for before, args in found:
-        # 走る場所(files.at が覚える)は呼び出しごとに変わるので、classify と cwd_here を続けて読む
+        # 走る場所(files.at が覚える)は呼び出しごとに変わるので、本文の読みと cwd_here を続けて読む
         here = files.at(k, before)
-        if sent is None:
-            got, stop = classify(args, heredoc_bodies, live, here, live_var)
-            sub = subcommand(args)
-        else:
-            got, stop = classify_dispatch(args, heredoc_bodies, live, here, live_var)
-            sub = dispatch_mode(args)
+        got, stop = read(args, source.heredocs, source.live, here, source.live_var)
+        sub = sub_of(args)
         run = here.cwd_here()
         out.calls.append((sub, args, got, stop, run))
         out.lost.append(run is None and files.place_lost())
@@ -190,32 +203,38 @@ def with_substitutions(cmds, depth):
     その先は前の割り方(中の置換も単純コマンドに割る)で読む。"""
     out, extra = [], []
     for c in cmds:
-        subs = [x for a in list(c.args) + [d for _, d in c.redirects] for x in getattr(a, "subs", ())]
         plain = [(op, dep) for op, dep in c.ops if op not in "()"]
-        ops = c.ops
-        for code in subs:
-            toks = tokenize(code, words=depth + 1 < SUB_DEPTH)
+        ops, down = c.ops, c.depth + 1
+        for code in [x for a in list(c.args) + [d for _, d in c.redirects] for x in getattr(a, "subs", ())]:
+            toks = _sub_tokens(code, depth)
             if not toks:
                 continue
-            if live_substitutions(code) or has_live_variable(code):
-                toks = mark_words(code, toks)
-            extra += toks
             got, more = with_substitutions(split_commands(toks), depth + 1)
-            extra += more
-            down = c.depth + 1
-            for m, g in enumerate(got):
-                inner_ops = [(op, dep + down) for op, dep in g.ops]
-                out.append(Simple(g.args, g.redirects, (ops + [("(", c.depth)] if m == 0 else []) + inner_ops, g.depth + down))
-            # 中の末尾の区切り(後ろにコマンドが無いので split_commands が落とす)も残す。`$(find . -exec basename {} \;)` の \; は
-            # find の -exec を閉じる語で、落とすと glued_find が -exec を開いたままと読む
-            tail = []
-            for t in reversed(toks):
-                if not t or t in REDIRECT_OPS or not all(ch in OP_CHARS for ch in t):
-                    break
-                tail[:0] = [(op, down) for op in _OP_RE.findall(t)]
-            ops = tail + [(")", c.depth)] + plain
+            extra += toks + more
+            before = ops + [("(", c.depth)]   # 中の頭のコマンドの前にだけ置く
+            for g in got:
+                out.append(Simple(g.args, g.redirects, before + [(op, dep + down) for op, dep in g.ops], g.depth + down))
+                before = []
+            ops = _closing_ops(toks, down) + [(")", c.depth)] + plain
         out.append(c if ops is c.ops else Simple(c.args, c.redirects, ops, c.depth))
     return out, extra
+
+
+def _sub_tokens(code, depth):
+    """with_substitutions の、置換の中身 code の語の並び(展開される $・` の印を付けた物)。読めなければ None。"""
+    toks = tokenize(code, words=depth + 1 < SUB_DEPTH)
+    return mark_words(code, toks) if toks and (live_substitutions(code) or has_live_variable(code)) else toks
+
+
+def _closing_ops(toks, depth):
+    """語の並びの末尾の区切り(後ろにコマンドが無いので split_commands が落とす)の (演算子, 深さ) の並び。`$(find . -exec basename {} \\;)`
+    の \\; は find の -exec を閉じる語で、落とすと glued_find が -exec を開いたままと読む。"""
+    tail = []
+    for t in reversed(toks):
+        if not t or t in REDIRECT_OPS or not all(ch in OP_CHARS for ch in t):
+            break
+        tail[:0] = [(op, depth) for op in _OP_RE.findall(t)]
+    return tail
 
 
 # 二重引用の中の置換を、中身を別のコマンドとして読む入れ子の深さの上限。深い入れ子は段ごとに全体を読み直すので、

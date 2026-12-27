@@ -249,8 +249,7 @@ def api_input_post(args, sub):
     `gh api graphql --input q.json` で一覧の外へコメントを出せていた(`-f query='mutation{…}'` の形は宛先不明で止めていた)。"""
     if not (sub and sub[0] == "api" and len(sub) > 1):
         return False
-    head = args[:args.index("--")] if "--" in args else args
-    if not any(t == "--input" or t.startswith("--input=") for t in head):
+    if not any(t == "--input" or t.startswith("--input=") for t in cr.before_ddash(args)):
         return False
     return (cr.api_is_graphql(sub[1]) or cr.api_is_gist(sub[1])
             or cr.FED_WORD in re.split(r"[?#]", sub[1], maxsplit=1)[0] or any(cr.FED_MARK in t for t in args))
@@ -263,25 +262,22 @@ def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
     決まらなければ None)。here_unknown は、gh が -R の無い投稿の宛先を引く環境変数(GH_REPO・GIT_DIR など。DEST_ENV_RE)を
     コマンドが書いているか殻の環境に在るか、同じコマンドの中に宛先の repo を替えうるコマンド(retargets)が在る。
     resolve は語の $名前 を同じコマンドの中の代入で解く関数(coldread の Analysis.resolvers。解けなければ None)。"""
-    if fed_dest(args, sub):
-        return None
-    got = _explicit_dests(args, sub, resolve)
+    got = None if fed_dest(args, sub) else _explicit_dests(args, sub, resolve)
     if got is None:
         return None
     repos, urls, selector = got
     explicit = repos | urls
     if None in explicit or len(explicit) > 1:
         return None
-    if sub and sub[0] == "api":
+    kind = sub[0] if sub else None
+    if kind == "api":
         return _api_dest(sub, explicit, cwd, here_unknown)
-    if sub and sub[0] == "gist":
+    if kind == "gist":
         return {"gist"} | explicit
-    if repos:
-        return explicit
     # サブコマンドを読めない(`gh api --知らない旗 …`)なら、URL がどの位置かも決まらず、宛先は -R でしか決まらない。
     # 走る場所の repo に倒さない(前は倒していて、`gh api --bogus repos/外/x/… -f body=…` を走る場所の repo と取り違えて通していた)
-    if sub is None:
-        return None
+    if repos or sub is None:
+        return explicit if repos else None
     # URL が投稿先を選ぶ位置(サブコマンドの後の最初の位置引数)に在れば、それが宛先。旗の後ろの URL(`--approve <URL>`)は
     # 旗の値か投稿先かを決めきれないので、URL の repo と、-R の無いときの宛先の両方を宛先になりうると見る
     if urls and selector and ITEM_URL_RE.match(selector):
@@ -329,31 +325,37 @@ def _explicit_dests(args, sub, resolve):
 
 def _api_dest(sub, explicit, cwd, here_unknown):
     """dest_of の、gh api の宛先(パスの repos/・orgs/・gists)。分からなければ None。"""
-    if len(sub) < 2:
-        return None
     # GraphQL(`graphql`・`/graphql`・`https://api.github.com/graphql`)は宛先の repo をパスに持たない。パスの . と ..
     # (`repos/許可した/repo/../../外/repo/…`)は、送る先で畳まれると別の repo を指しうるので、宛先と読まない
-    if cr.api_is_graphql(sub[1]) or cr.api_endpoint_path(sub[1])[1]:
+    if len(sub) < 2 or cr.api_is_graphql(sub[1]) or cr.api_endpoint_path(sub[1])[1]:
         return None
     if cr.api_is_gist(sub[1]):
         # gist の作成・書き換え(`gists`・`gists/<id>`。GitHub Enterprise Server の `api/v3/gists` も)の宛先は、gh gist create と
         # 同じ gist。前は repos/・orgs/ でないパスと見て宛先不明にし、一覧に gist が在っても -R の明示を求めて止めていた
         return {"gist"} | explicit
-    path = re.sub(r"^[a-z+]+://[^/]+", "", sub[1]).lstrip("/")
-    if API_OWNER_RE.search(path) or API_REPO_RE.search(path):
-        # `repos/{owner}/{repo}/…` の印は、gh が -R の無い投稿と同じ repo で埋める。同じ解き方で引いて埋める
-        # (前は字のまま `{owner}/{repo}` を宛先と読み、一覧の repo への投稿まで止めていた)
-        here = _default_repo(cwd, here_unknown)
-        if here is None:
-            return None
-        owner, name = here.split("/")
-        path = API_REPO_RE.sub(lambda _: name, API_OWNER_RE.sub(lambda _: owner, path))
+    path = _filled_path(re.sub(r"^[a-z+]+://[^/]+", "", sub[1]).lstrip("/"), cwd, here_unknown)
+    if path is None:
+        return None
     seg = [p for p in path.split("/") if p]
     if len(seg) >= 3 and seg[0] == "repos":
         return {f"{seg[1]}/{seg[2]}"} | explicit
     if len(seg) >= 2 and seg[0] == "orgs":
         return {f"{seg[1]}/*"} | explicit
     return None  # users/... 等は宛先を特定できない
+
+
+def _filled_path(path, cwd, here_unknown):
+    """gh api のパスの `{owner}/{repo}` の印を埋めた物。埋める repo が決まらなければ None。
+
+    gh は印を -R の無い投稿と同じ repo で埋めるので、同じ解き方(_default_repo)で引く(前は字のまま `{owner}/{repo}` を宛先と読み、
+    一覧の repo への投稿まで止めていた)。"""
+    if not (API_OWNER_RE.search(path) or API_REPO_RE.search(path)):
+        return path
+    here = _default_repo(cwd, here_unknown)
+    if here is None:
+        return None
+    owner, name = here.split("/")
+    return API_REPO_RE.sub(lambda _: name, API_OWNER_RE.sub(lambda _: owner, path))
 
 
 def _read_input():

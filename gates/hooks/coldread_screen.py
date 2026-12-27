@@ -5,10 +5,11 @@ import re
 import shutil
 import subprocess
 import time
+import typing
 
 from coldread_lib import git_text
 from coldread_common import GH_BUDGET, GH_PAGES, GH_TIMEOUT
-from coldread_ghargs import global_flag_width
+from coldread_ghargs import after_words, global_flag_width
 from coldread_heads import FED_MARK, FED_WORD
 
 
@@ -140,16 +141,12 @@ def positional_after(args, sub):
     旗の値は位置引数と見ない。「旗の直後の語は値」と読むので、値を取らない旗(--web 等)の直後に
     番号が来る形は取りこぼして None になる(gh が今のブランチの PR に解決するのと同じ倒れ方)。
     """
-    i, seen, after_flag = 0, 0, False
+    i, after_flag = after_words(args, len(sub)), False
     while i < len(args):
         tok = args[i]
         width = global_flag_width(tok)
         if width:
             i += width
-            continue
-        if seen < len(sub):
-            seen += 1
-            i += 1
             continue
         if tok.startswith("-") and tok != "-":
             after_flag = "=" not in tok  # --旗=値 は値込みなので次の語は位置引数
@@ -185,19 +182,21 @@ def destination(args, sub):
     if not sub:
         return None
     if sub[0] == "api":
-        path = _api_path(sub)
-        if path is None:
-            return None
-        for rx, kind in API_DEST_RES:
-            m = rx.match(path)
-            if m:
-                return (kind, m.group(1) + "/" + m.group(2), m.group(3))
+        return _api_thread(_api_path(sub) or "")
+    kind = "pr" if sub in PR_THREAD_SUBS else "issue" if sub in ISSUE_THREAD_SUBS else None
+    if kind is None:
         return None
-    for kind, subs in (("pr", PR_THREAD_SUBS), ("issue", ISSUE_THREAD_SUBS)):
-        if sub in subs:
-            dest = (kind, repo_flag(args), positional_after(args, sub))
-            # xargs・find が差し込む番号(`xargs -I{} gh pr comment {}`)は、どのスレッドか決まらない(画面を引かない)
-            return None if any(FED_WORD in (x or "") or FED_MARK in (x or "") for x in dest[1:]) else dest
+    dest = (kind, repo_flag(args), positional_after(args, sub))
+    # xargs・find が差し込む番号(`xargs -I{} gh pr comment {}`)は、どのスレッドか決まらない(画面を引かない)
+    return None if any(FED_WORD in (x or "") or FED_MARK in (x or "") for x in dest[1:]) else dest
+
+
+def _api_thread(path):
+    """gh api の宛先のパスが既に在るスレッドなら、destination の答え。でなければ None。"""
+    for rx, kind in API_DEST_RES:
+        m = rx.match(path)
+        if m:
+            return (kind, m.group(1) + "/" + m.group(2), m.group(3))
     return None
 
 
@@ -302,6 +301,40 @@ def assemble(head, body, comments, tail):
     return clip(text(), SCREEN_MAX)
 
 
+class _Item(typing.NamedTuple):
+    """画面に出す PR・issue 1 件。"""
+    obj: dict        # 題・本文・状態(REST か gh view の形)
+    is_pr: bool
+    repo: object     # owner/repo。分からなければ None(題は「このリポジトリ」で出し、参照番号の題は引かない)
+    number: object
+    files: list      # 変更ファイルのパス
+    comments: list   # 古い順
+
+
+def _item_by_api(g, kind, repo, ref):
+    """gh api の宛先(issue・PR の番号か、直すコメントの ID)の _Item。直すコメントは comments から除く(新しい本文が置き換える)。"""
+    skip = None
+    if kind == "issue-comment-edit":
+        c = g.json(["api", "repos/%s/issues/comments/%s" % (repo, ref)])
+        ref, skip = str(c["issue_url"]).rstrip("/").rsplit("/", 1)[-1], c["id"]
+    # PR も issues 経由で取れる(state・draft・pull_request.merged_at も載るので pulls/N は要らない)
+    obj = g.json(["api", "repos/%s/issues/%s" % (repo, ref)])
+    comments = [t for t in g.pages("repos/%s/issues/%s/comments" % (repo, ref)) if t.get("id") != skip]
+    is_pr = bool(obj.get("pull_request"))
+    files = g.json(["api", "repos/%s/pulls/%s/files?per_page=%d" % (repo, ref, SCREEN_FILES)]) if is_pr else []
+    return _Item(obj, is_pr, repo, ref, [f.get("filename") for f in files], comments)
+
+
+def _item_by_view(g, kind, repo, ref):
+    """gh pr / issue の宛先の _Item。番号・URL・ブランチの解決は gh 自身に任せる。"""
+    argv = [kind, "view"] + ([ref] if ref else []) + (["-R", repo] if repo else [])
+    fields = "number,title,body,comments,url,state" + (",isDraft,files" if kind == "pr" else "")
+    obj = g.json(argv + ["--json", fields])
+    where = re.sub(r"^https?://[^/]+/", "", str(obj.get("url") or "")).split("/pull/")[0].split("/issues/")[0] or None
+    return _Item(obj, kind == "pr", where, obj.get("number"), [f.get("path") for f in (obj.get("files") or [])],
+                 obj.get("comments") or [])
+
+
 def screen_for(dest, cwd, body="", replaces=False):
     """投稿先の画面に既に見えているものを、読み手に渡す文章にして返す。取れなければ例外。
     body は投稿する本文——その中の #番号 の題を引くために見る。replaces は、body が PR・issue の本文を置き換える
@@ -311,36 +344,15 @@ def screen_for(dest, cwd, body="", replaces=False):
     g = Screen(cwd)
     if kind in ("review-reply", "review-edit"):
         return _review_screen(g, kind, repo, ref, body)
-    if kind in ("item", "issue-comment-edit"):
-        skip = None
-        if kind == "issue-comment-edit":
-            c = g.json(["api", "repos/%s/issues/comments/%s" % (repo, ref)])
-            ref, skip = str(c["issue_url"]).rstrip("/").rsplit("/", 1)[-1], c["id"]
-        # PR も issues 経由で取れる(state・draft・pull_request.merged_at も載るので pulls/N は要らない)
-        item = g.json(["api", "repos/%s/issues/%s" % (repo, ref)])
-        comments = [t for t in g.pages("repos/%s/issues/%s/comments" % (repo, ref)) if t.get("id") != skip]
-        is_pr, where = bool(item.get("pull_request")), repo
-        files = ([f.get("filename") for f in
-                  g.json(["api", "repos/%s/pulls/%s/files?per_page=%d" % (repo, ref, SCREEN_FILES)])]
-                 if is_pr else [])
-    else:  # 非 api の pr / issue。番号・URL・ブランチの解決は gh 自身に任せる
-        argv = [kind, "view"] + ([ref] if ref else []) + (["-R", repo] if repo else [])
-        fields = "number,title,body,comments,url,state" + (",isDraft,files" if kind == "pr" else "")
-        item = g.json(argv + ["--json", fields])
-        is_pr = kind == "pr"
-        # repo が取れなければ None——題は「このリポジトリ」で出し、参照番号の題は引かない
-        where = re.sub(r"^https?://[^/]+/", "", str(item.get("url") or "")).split("/pull/")[0].split("/issues/")[0] or None
-        files = [f.get("path") for f in (item.get("files") or [])]
-        comments = item.get("comments") or []
-        ref = item.get("number")
-    head = ["%s #%s「%s」(%s、%s)" % ("PR" if is_pr else "issue", ref, item.get("title", ""),
-                                  where or "このリポジトリ", item_state(item))]
-    old = None if replaces else item.get("body")
-    head += g.cut_lines() + files_lines(files) + ([] if replaces else ["[本文]"])
-    nums = referenced_numbers([body, old] + [t.get("body") for t in comments], ref)
+    item = (_item_by_api if kind in ("item", "issue-comment-edit") else _item_by_view)(g, kind, repo, ref)
+    head = ["%s #%s「%s」(%s、%s)" % ("PR" if item.is_pr else "issue", item.number, item.obj.get("title", ""),
+                                  item.repo or "このリポジトリ", item_state(item.obj))]
+    old = None if replaces else item.obj.get("body")
+    head += g.cut_lines() + files_lines(item.files) + ([] if replaces else ["[本文]"])
+    nums = referenced_numbers([body, old] + [t.get("body") for t in item.comments], item.number)
     return assemble(head, "" if replaces else clip(old, SCREEN_ITEM_BODY_MAX),
-                    comment_blocks("これまでのコメント", comments[-SCREEN_COMMENTS:]),
-                    referenced_lines(g, where, nums) if where else [])
+                    comment_blocks("これまでのコメント", item.comments[-SCREEN_COMMENTS:]),
+                    referenced_lines(g, item.repo, nums) if item.repo else [])
 
 
 def _review_screen(g, kind, repo, ref, body):
@@ -376,28 +388,28 @@ def _review_screen(g, kind, repo, ref, body):
 def create_flags(args, sub):
     """gh pr/issue create の旗を {長い形: 値} に読む。値を取らない旗は True。サブコマンド語より後ろだけを見る。"""
     out, longs = {}, set(CREATE_VALUE_FLAGS.values())
-    # サブコマンド語の後ろを、語の綴りでなく位置で探す(別名の `gh pr new` は args に create を持たない)
-    i, seen = 0, 0
-    while i < len(args) and seen < len(sub):
-        width = global_flag_width(args[i])
-        i, seen = (i + width, seen) if width else (i + 1, seen + 1)
+    i = after_words(args, len(sub))
     while i < len(args):
         tok = args[i]
-        name, _, val = tok.partition("=") if tok.startswith("--") else (tok, "", "")
         if tok in CREATE_VALUE_FLAGS or tok in longs:
-            if i + 1 < len(args):
-                out[CREATE_VALUE_FLAGS.get(tok, tok)] = args[i + 1]
-            i += 2
-            continue
-        if tok.startswith("--") and "=" in tok:
-            out[name] = val
-        elif tok.startswith("-") and not tok.startswith("--") and tok[:2] in CREATE_VALUE_FLAGS:
-            val = tok[2:]
-            out[CREATE_VALUE_FLAGS[tok[:2]]] = val[1:] if val.startswith("=") else val
+            i += 1   # 値は次の語
+            if i < len(args):
+                out[CREATE_VALUE_FLAGS.get(tok, tok)] = args[i]
         elif tok.startswith("-"):
-            out[tok] = True
+            name, val = _joined_flag(tok)
+            out[name] = val
         i += 1
     return out
+
+
+def _joined_flag(tok):
+    """create_flags の、値が次の語でない旗の語 → (長い形, 値)。`--title=x`・`-tx`・`-t=x` は値を、ほかの旗は True を返す。"""
+    if tok.startswith("--"):
+        name, eq, val = tok.partition("=")
+        return name, val if eq else True
+    if tok[:2] in CREATE_VALUE_FLAGS:
+        return CREATE_VALUE_FLAGS[tok[:2]], tok[2:].removeprefix("=")
+    return tok, True
 
 
 def _pr_branch_lines(g, flags, repo, default_branch, lines, missed):

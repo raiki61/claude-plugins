@@ -156,35 +156,31 @@ def command_start(tokens, feeders=False, skipped=None):
     コマンド名の前に書いたヒアドキュメント(`<<'EOF' gh …`。盾の印が残る)も読み飛ばす。前は印をコマンド名と読み、後ろの
     gh を引数と見て通していた(ほかのリダイレクトは split_commands が先に除く)。`coproc 名前 { gh …; }` の名前と { も越える。
     """
-    i, wrapper, need = 0, None, 0
+    i, wrapper, need = 0, None, 0   # wrapper は直前の前置、need はそれがまだ取る位置引数の数
     while i < len(tokens):
         tok = tokens[i]
-        if HEREDOC_MARK_RE.fullmatch(tok):
-            i += 1
+        width, wrapper, need = _wrapper_args(tokens, i, wrapper, need)
+        if width or ENV_PREFIX_RE.match(tok) or _passes_expansion(tok, i, wrapper, skipped):
+            i += width or 1
             continue
-        if wrapper == "coproc":
-            wrapper = None
-            if tok == "{" or tokens[i + 1:i + 2] == ["{"]:
-                i += 1 if tok == "{" else 2
-                continue
-        if wrapper and tok.startswith("-") and tok != "-":
-            # 値を取る旗は値ごと飛ばす(--signal=KILL・-sKILL の融合形は 1 語。束ねた旗は wrapper_flag_width)
-            i += wrapper_flag_width(wrapper, tok)
-            continue
-        if need:
-            need -= 1   # 前置が取る位置引数(timeout の時間)
-            i += 1
-            continue
-        if ENV_PREFIX_RE.match(tok) or _passes_expansion(tok, i, wrapper, skipped):
-            i += 1
-            continue
-        base = re.split(r"[\\/]", tok)[-1]
-        if base in WRAPPERS or (feeders and base in FEEDERS):
-            wrapper, need = base, WRAPPER_POSITIONALS.get(base, 0)
-            i += 1
-            continue
-        return i
+        base = _base(tok)
+        if base not in WRAPPERS and not (feeders and base in FEEDERS):
+            break
+        i, wrapper, need = i + 1, base, WRAPPER_POSITIONALS.get(base, 0)
     return i
+
+
+def _wrapper_args(tokens, i, wrapper, need):
+    """command_start の、i から前置 wrapper の物として越える語の数と、越えた後の wrapper と need。ヒアドキュメントの印・coproc の名前と
+    {・旗と値(--signal=KILL・-sKILL の融合形は 1 語。束ねた旗は wrapper_flag_width)・位置引数(timeout の時間)を越える。"""
+    tok = tokens[i]
+    if HEREDOC_MARK_RE.fullmatch(tok):
+        return 1, wrapper, need
+    if wrapper == "coproc":
+        return (1 if tok == "{" else 2 if tokens[i + 1:i + 2] == ["{"] else 0), None, need
+    if wrapper and tok.startswith("-") and tok != "-":
+        return wrapper_flag_width(wrapper, tok), wrapper, need
+    return (1, wrapper, need - 1) if need else (0, wrapper, need)
 
 
 def _passes_expansion(tok, i, wrapper, skipped):

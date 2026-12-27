@@ -166,18 +166,29 @@ def _read_up_to(fd, size):
     return b"".join(chunks)
 
 
-def read_body_file(path):
-    """通常のファイルを UTF-8 で読む → (本文, None) か (None, 理由)。理由は unreadable・notreg・large・utf8。
+# O_NONBLOCK で開くのは、FIFO が書き手を待ってフックを止めないため
+_OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_BINARY", 0)
 
-    開いてから fstat で確かめる(stat と open の間に差し替えられても FIFO を掴まない)。O_NONBLOCK で
-    開くのは、FIFO が書き手を待ってフックを止めないため。大きさの食い違い(読む間の書き換え)も止める。
-    """
-    limit = MAX_LEN * 4   # UTF-8 の 1 字は 4 バイトまで
-    flags = os.O_RDONLY
-    for name in ("O_NONBLOCK", "O_NOCTTY", "O_BINARY"):
-        flags |= getattr(os, name, 0)
+
+def read_body_file(path):
+    """通常のファイルを UTF-8 で読む → (本文, None) か (None, 理由)。理由は unreadable・notreg・large・utf8。"""
+    data, why = _read_regular(path, MAX_LEN * 4)   # UTF-8 の 1 字は 4 バイトまで
+    if data is None:
+        return None, why
     try:
-        fd = os.open(path, flags)
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, "utf8"
+    return (text, None) if len(text) <= MAX_LEN else (None, "large")
+
+
+def _read_regular(path, limit):
+    """limit バイトまでの通常のファイルの中身 → (bytes, None) か (None, 理由)。
+
+    開いてから fstat で確かめる(stat と open の間に差し替えられても FIFO を掴まない)。大きさの食い違い(読む間の書き換え)も止める。
+    """
+    try:
+        fd = os.open(path, _OPEN_FLAGS)
     except OSError:
         return None, ("notreg" if os.path.isdir(path) else "unreadable")   # Windows はディレクトリを開けない
     try:
@@ -191,10 +202,4 @@ def read_body_file(path):
         return None, "unreadable"
     finally:
         os.close(fd)
-    if len(data) != st.st_size:
-        return None, "unreadable"
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        return None, "utf8"
-    return (text, None) if len(text) <= MAX_LEN else (None, "large")
+    return (data, None) if len(data) == st.st_size else (None, "unreadable")

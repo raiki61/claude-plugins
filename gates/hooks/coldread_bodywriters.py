@@ -9,6 +9,13 @@ from coldread_values import own_heredocs
 from coldread_bodyenv import _dest_unresolved, read_body_file, READ_ONLY_CMDS, REASSIGN_CMDS, _VAR_REF_RE, WRITE_OPS
 
 
+# 入れ直すコマンドの引数のうち、変数の名前か `名前=値`・`名前+=値` の語
+_NAME_WORD_RE = re.compile(r"([A-Za-z_]\w*)(?:\+?=|$)")
+
+# `${名前:=値}`・`${名前=値}`(無ければ代入する展開)
+_DEFAULT_ASSIGN_RE = re.compile(r"\$\{([A-Za-z_]\w*):?=")
+
+
 class FileWriters:
     """BodyFiles の、本文ファイルを同じコマンドの中で書く単純コマンドの見分け(writer)と、本文ファイルの読み(read)。
     self は BodyFiles(cmds・k・var・path・_between・_reach などを持つ)。"""
@@ -102,34 +109,41 @@ class FileWriters:
         return found
 
     def _writers_in_substitutions(self, base, named):
-        """writer の、二重引用の中の置換で走るコマンド(self.hidden)の書き手。"writer" を並べて返す。"""
-        found = []
-        # 二重引用の中の置換で走るコマンド(`x="$(cp a f)"; gh … --body-file f`)。走る順は読まずに書き手に数える。
-        # 置換の中の代入(`"$(f=note.md; cp evil $f)"`)は外から見えないので、置換の中で代入した名前を使う語は同じファイルかもしれない物と見る
-        assigned = {t.split("=", 1)[0] for args, _ in self.hidden for t in args[:command_start(args)] if ENV_PREFIX_RE.match(t)}
-        assigned.update(re.match(r"[A-Za-z_]\w*", t).group() for args, _ in self.hidden
-                        if args[command_start(args):][:1] and args[command_start(args)] in REASSIGN_CMDS | {"export"}
-                        for t in args if re.match(r"[A-Za-z_]\w*(?:\+?=|$)", t))
-        assigned.update(m.group(1) for args, redirects in self.hidden for t in list(args) + [d for _, d in redirects]
-                        for m in re.finditer(r"\$\{([A-Za-z_]\w*):?=", t))
+        """writer の、二重引用の中の置換で走るコマンド(self.hidden)の書き手。"writer" を並べて返す。
+        `x="$(cp a f)"; gh … --body-file f` のような物で、走る順は読まずに書き手に数える。"""
+        inner = self._hidden_names()
+        return ["writer" for args, redirects in self.hidden if self._hidden_writes(args, redirects, inner, base, named)]
 
-        def hidden_target(t):
-            if any((m.group(1) or m.group(2)) in assigned for m in _VAR_REF_RE.finditer(t)):
-                return None
-            return self.var(t) or t
-
+    def _hidden_names(self):
+        """置換の中(self.hidden)で代入・入れ直しをする変数の名前の集まり。"""
+        names = set()
         for args, redirects in self.hidden:
             at = command_start(args)
-            writes = [hidden_target(d) for op, d in redirects if op in WRITE_OPS]
-            if any(d is None or os.path.basename(d) in ("", base) or "$" in d for d in writes):
-                found.append("writer")
-            elif at < len(args) and os.path.basename(args[at]) not in READ_ONLY_CMDS:
-                if any(tv is None or os.path.basename(tv.rstrip("/")) == base
-                       for tv in map(hidden_target, args[1:])) or _dest_unresolved(args, at, self.var):
-                    found.append("writer")
-                elif any(named.search(body) for body in own_heredocs(args, self.heredocs)):
-                    found.append("writer")
-        return found
+            names.update(t.split("=", 1)[0] for t in args[:at] if ENV_PREFIX_RE.match(t))
+            if at < len(args) and args[at] in REASSIGN_CMDS | {"export"}:
+                names.update(m.group(1) for m in map(_NAME_WORD_RE.match, args) if m)
+            names.update(m.group(1) for t in list(args) + [d for _, d in redirects] for m in _DEFAULT_ASSIGN_RE.finditer(t))
+        return names
+
+    def _hidden_target(self, tok, inner):
+        """置換の中の語 tok の指すパス。置換の中の代入(`"$(f=note.md; cp evil $f)"`)は外から見えないので、置換の中で代入した名前
+        (inner)を使う語は None(同じファイルかもしれない物)。"""
+        if any((m.group(1) or m.group(2)) in inner for m in _VAR_REF_RE.finditer(tok)):
+            return None
+        return self.var(tok) or tok
+
+    def _hidden_writes(self, args, redirects, inner, base, named):
+        """置換の中の単純コマンド 1 件が、本文ファイル(名前 base)を書きうるか。"""
+        writes = [self._hidden_target(d, inner) for op, d in redirects if op in WRITE_OPS]
+        if any(d is None or os.path.basename(d) in ("", base) or "$" in d for d in writes):
+            return True
+        at = command_start(args)
+        if at >= len(args) or os.path.basename(args[at]) in READ_ONLY_CMDS:
+            return False
+        targets = (self._hidden_target(t, inner) for t in args[1:])
+        return (any(t is None or os.path.basename(t.rstrip("/")) == base for t in targets)
+                or _dest_unresolved(args, at, self.var)
+                or any(named.search(body) for body in own_heredocs(args, self.heredocs)))
 
     def read(self, value):
         """本文ファイルの中身 → (本文, None) か (None, 理由)。"""
