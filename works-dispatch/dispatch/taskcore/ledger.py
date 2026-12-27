@@ -65,14 +65,15 @@ def closed_ids(records: Iterable[LogRow]) -> set[str]:
 
 def open_asks(records: Sequence[LogRow], held: Container[str] = ()) -> list[LogRow]:
     """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
-    queued。同じタスク番号が回し直されたら後の行）。閉じたと見るのは closed_ids と同じ行（states.closing）。
+    queued。同じタスク番号が頼み直されたら後の行）。閉じたと見るのは closed_ids と同じ行（states.closing）。
     held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
-    タスクも、ここに在れば数える。"""
+    タスクも、ここに在れば数える（最初の頼みだけ。頼み直しが断られた failed の行は、元の頼みの行を替えない）。"""
     asks: dict[str, LogRow] = {}
     for r in records:
-        if r.get("kind") == "ask" and (r.get("status") in ("sent", "queued") or r.get("id") in held) and r.get("id"):
-            asks.pop(r["id"], None)
-            asks[r["id"]] = r
+        i = r.get("id")
+        if r.get("kind") == "ask" and i and (r.get("status") in ("sent", "queued") or (i in held and i not in asks)):
+            asks.pop(i, None)
+            asks[i] = r
     closed = closed_ids(records)
     return [r for i, r in asks.items() if i not in closed]
 
@@ -164,7 +165,8 @@ def build(rows: Sequence[LogRow], title_of: Callable[[str], str | None] | None =
 
 
 def _gather(rows: Sequence[logrow.Row]) -> dict[str, Task]:
-    """タスクの行（知らせでない ask）から {タスク番号: タスク} を作る。同じタスク番号の後の行は、宛先の名前と、空の本文のファイル・題だけを埋める。"""
+    """タスクの行（知らせでない ask）から {タスク番号: タスク} を作る。同じタスク番号の後の行は、空の本文のファイル・題だけを埋める
+    （宛先は、頼み直しが断られたかで決まるので、状態と一緒に _step_ask が進める）。"""
     tasks: dict[str, Task] = {}
     for r in rows:
         if not isinstance(r.body, logrow.Ask):
@@ -173,8 +175,6 @@ def _gather(rows: Sequence[logrow.Row]) -> dict[str, Task]:
         if t is None:
             tasks[r.task] = _task(r, ask)
             continue
-        if ask.to.name:
-            t.to = ask.to
         t.file, t.title = t.file or ask.file, t.title or ask.title
     for r in rows:
         # 回した元のタスクの行が、読んだログに無い（ほかの会社のログにだけ在る）: 回した行からタスクの行を組み立てる（回した先をたどれるように）
@@ -188,7 +188,7 @@ def _task(row: logrow.Row, ask: logrow.Ask) -> Task:
 
 
 def _play(rows: Sequence[logrow.Row], tasks: dict[str, Task]) -> list[Receipt]:
-    """状態を変える行を時刻の順にタスクへ当てる（更新の時刻・状態・足しの数・閉じた時刻）。返すのは、タスクを受けた場所の並び
+    """状態を変える行を時刻の順にタスクへ当てる（更新の時刻・状態・宛先・足しの数・閉じた時刻）。返すのは、タスクを受けた場所の並び
     （古い行の親を見分けるのに使う）。"""
     received: list[Receipt] = []
     asked: set[str] = set()
@@ -225,11 +225,15 @@ def _step(t: Task, r: logrow.Row, asked: set[str], received: list[Receipt]) -> N
 def _step_ask(t: Task, r: logrow.Row, ask: logrow.Ask, asked: set[str], received: list[Receipt]) -> None:
     """ask の行（知らせでない物）を、開いているタスク t に当てる。"""
     # failed は、そのタスク番号の最初の ask の行でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
-    # 頼み直して断られた行で、タスクは順番待ちに戻っている（open_asks も前の行で開いたと見る。設計 docs/specs/2026-12-06-task-core-design.md の 5）
+    # 頼み直して断られた行で、タスクは元の部署の順番待ちに戻っているので、状態も宛先も変えない（open_asks も前の行で開いたと見る。
+    # 設計 docs/specs/2026-12-06-task-core-design.md の 5）
     first = r.task not in asked
     asked.add(r.task)
-    if ask.status != "failed" or first:
-        t.state = {"sent": "working", "queued": "queued", "failed": "failed"}.get(ask.status or "", t.state)
+    if ask.status == "failed" and not first:
+        return
+    t.state = {"sent": "working", "queued": "queued", "failed": "failed"}.get(ask.status or "", t.state)
+    if ask.to.name:
+        t.to = ask.to
     if ask.status == "sent" and ask.to.place:
         received.append(Receipt(r.at, ask.to.place, ask.to.name, r.task))
 

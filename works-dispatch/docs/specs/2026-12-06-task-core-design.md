@@ -122,7 +122,7 @@ Python の dict のまま持ち、型の名前とフィールドを `taskcore/ty
 
 自分の状態は、タスクを指す行を時刻の順に当てて決める（今の `ledger.build` の、行を時刻の順に当てるループと同じ。変えるのは 7 の手順 3 以降）。
 
-- 始まり: `ask` の行の `status` で、`sent` → working・`queued` → queued・`failed` → failed。`failed` を当てるのは、そのタスク番号の最初の `ask` の行のときだけ。2 つ目からの `ask` の行の `failed`（順番待ちのタスクを `--take` で頼み直して断られた行。タスクは順番待ちに戻っている）は状態を変えない（タスク df286c。前は失敗にしていて、待ち受けの「開いているか」〔`open_asks`〕と答えが割れていた）。
+- 始まり: `ask` の行の `status` で、`sent` → working・`queued` → queued・`failed` → failed。`failed` を当てるのは、そのタスク番号の最初の `ask` の行のときだけ。2 つ目からの `ask` の行の `failed`（順番待ちのタスクを `--take` で頼み直して断られた行。タスクは元の部署の順番待ちに戻っている）は、状態も宛先も変えない（タスク df286c と 0ab5a9。前は失敗にしていて、待ち受けの「開いているか」〔`open_asks`〕と答えが割れていた）。
 - working にする: `handed`、その場で受けた `taken`、`resumed`（waiting からだけ）。
 - waiting にする: `waiting`。
 - 閉じる: `withdrawn` → dropped、`forwarded` → done（回した印付き）、`deliver` → done。ただし `deliver` のうち、次の 2 つは閉じない。届かなかった結果報告の行（`status` が `failed`）と、回した先の答えを回した元へ返す行（`--deliver --for <回して閉じたタスク>` で書き、`for` のフィールドを持つ。回した元はもう閉じている）。
@@ -147,7 +147,7 @@ Python の dict のまま持ち、型の名前とフィールドを `taskcore/ty
 8. 目標の並びには終わりの在る物だけが出て、領域は出ない（fcc86a）。
 9. 出したときに断られただけのタスクは「失敗」に出ない（2816d3）。
 10. 書く行の種類は全部、行の種類の一覧とログのスキーマ（`dispatch/schemas/ledger.schema.json`）に在る（今の `test_ledger.py` の `Catalog` の試験。続ける）。
-11. 出し直しを断られても状態は変わらない: 同じタスク番号の 2 つ目からの `ask` の行が `failed` でも、そのタスクの自分の状態は行の前と後で同じ（df286c。`test_taskcore.py` の `test_11_a_refused_resend_does_not_change_the_state` と `test_ledger.py` の `test_a_refused_resend_leaves_a_queued_task_queued`）。
+11. 出し直しを断られても状態と宛先は変わらない: 同じタスク番号の 2 つ目からの `ask` の行が `failed` でも、そのタスクの自分の状態と宛先は行の前と後で同じ（df286c と 0ab5a9）。状態は `test_taskcore.py` の `test_11_a_refused_resend_does_not_change_the_state` が、状態と宛先の両方は `test_ledger.py` の `test_a_refused_resend_leaves_a_queued_task_queued` と、`ledger_machine.py` の状態機械が確かめる。
 
 試験の作り: 標準ライブラリの `random` に種（seed）を渡して、行の種類の小さな文法（タスクを出す・渡す・部署が順番待ちから取る・出し直す・出し直しを断られる・待つ・回す・結果報告する・質問を書く・閉じる・中止する）から行の並びを作り、種ごとに全部の条件を確かめる。崩れた種は試験の出力に出し、その種で同じ並びを作り直せる。hypothesis（Python の性質の試験の定番）は使わない。works-dispatch の試験は標準ライブラリだけで回る形だったので、CI に新しい依存を足す益が、種を固定した自前の生成より大きくない。2026-12-27 に、順番待ちと取り（claim）も含めて操作を 1 つずつ動かす試験（`dispatch/tests/test_stateful.py`）には Hypothesis の状態の機械を入れた（タスク 2a3479。操作の列を作り、崩れた列を短く縮める所を自前で持たないため。射影の性質の試験 `test_taskcore.py` はこの形のまま）。試験はローカルで回さず CI に任せる（ルートの CLAUDE.md の「試験」）。
 

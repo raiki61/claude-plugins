@@ -358,7 +358,7 @@ depends_on = ["deptattrs", "nodes.role", "wakenames"]
 
 [[modules]]
 path = "wake_knot"
-depends_on = ["deptattrs", "kit", "gitx", "nodes.deliver", "nodes.wake", "placeattrs", "wakemark", "wakequeue"]
+depends_on = ["deptattrs", "kit", "gitx", "nodes.deliver", "nodes.wake", "placeattrs", "taskcore", "wakemark", "wakequeue"]
 
 # 受け口の層（API と MCP の stdio が共通に呼ぶ。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・8）。流れの入口（orders など）は
 # import せず、関数で受ける

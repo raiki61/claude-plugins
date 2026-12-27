@@ -29,7 +29,6 @@ class LedgerMachine(RuleBasedStateMachine):
         self.holder = {}   # タスク → 受けている（順番待ちなら、受ける）部署
         self.parent = {}   # タスク → (親, 結びの元)。親が無ければ (None, None)
         self.follows = {}  # タスク → 結果報告の未解決の質問の担当者にしたタスク
-        self.refused = set()   # 頼み直しを断られたタスク
         self.closed = {}   # 射影が閉じたと出したタスク → そのときの状態
 
     # ---- 行と模型 ----
@@ -94,7 +93,6 @@ class LedgerMachine(RuleBasedStateMachine):
         i = self.pick(pick, "queued")
         self.add(logs, self.ask_row(i, dept, status))
         if status == "failed":
-            self.refused.add(i)
             return
         self.add(logs, {"id": i, "kind": "taken", "to": {"ask": dept}, "by": {"session": "s", "place": "/会社"}})
         self.state[i], self.holder[i] = "working" if status == "sent" else "queued", dept
@@ -163,8 +161,7 @@ class LedgerMachine(RuleBasedStateMachine):
         assert {r["id"] for r in ledger.open_asks(rows)} == set(self.among(*OPEN))
         for i in self.among(*OPEN):
             assert ledger.received_at(rows, i) == f"/会社/{self.holder[i]}"
-            if i not in self.refused:   # 射影の宛先の名前は、断った部署の名前になる（受けている場所は received_at が正しく出す）
-                assert tasks[i]["to"]["name"] == self.holder[i]
+            assert tasks[i]["to"]["name"] == self.holder[i]
 
     @invariant()
     def a_closed_task_stays_closed(self):

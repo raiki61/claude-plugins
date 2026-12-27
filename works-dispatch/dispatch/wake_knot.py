@@ -13,6 +13,7 @@ import placeattrs
 import wakemark
 import wakequeue
 from nodes import deliver, wake
+from taskcore import ledger
 
 
 def open_children(got, attrs: deptattrs.Attrs, records=None, read=None):
@@ -56,12 +57,11 @@ def blocked(attrs: deptattrs.Attrs, inbox, place):
 
 
 def queued_children(children, records):
-    """子のタスクのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の番号, 宛先の部署の場所)]。宛先はログの
-    その番号の最後のタスクの行の to.path（--take で回し直されたら、回した先）。"""
+    """子のタスクのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の番号, 宛先の部署の場所)]。宛先は
+    ledger.received_at の場所（--take で頼み直されたら、頼み直した先。断られた頼み直しは数えない）。"""
     out = []
     for c in children:
-        dest = next(((r.get("to") or {}).get("path") for r in reversed(records)
-                     if r.get("kind") == "ask" and r.get("id") == c and isinstance(r.get("to"), dict)), None)
+        dest = ledger.received_at(records, c)
         common, place = (gitx.common_dir(dest), gitx.git_dir(dest)) if dest and os.path.isdir(dest) else (None, None)
         if not common or not place:
             continue

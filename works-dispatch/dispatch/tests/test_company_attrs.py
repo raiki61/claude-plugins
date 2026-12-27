@@ -65,6 +65,15 @@ class OpenAsks(unittest.TestCase):
         self.assertIn("動いているタスク（ログでまだ閉じていない物。1 件）:", line)
         self.assertIn("    a1  ", line)
 
+    def test_an_ask_whose_resend_was_refused_stays_with_the_department_that_holds_it(self):
+        # 調べに積まれた a1 をほかの会社の作業へ頼み直して断られ、その後に調べが受けた（company.ask が a1）
+        from nodes import deliver
+        inbox, place = scratch(), scratch()
+        for at, status, to in ((1, "queued", {"company": "co", "name": "調べ", "path": place}), (2, "failed", {"company": "co2", "name": "作業", "path": None})):
+            deliver.log(inbox, {"kind": "ask", "id": "a1", "status": status, "at": at, "from": {"name": "段取り"}, "to": to, "file": "/無い"})
+        self.assertEqual([r["at"] for r in deliver.open_asks(deliver.records(inbox), held={"a1"})], [1])
+        self.assertEqual([r["at"] for r in deliver.open_asks(deliver.records(inbox)[1:], held={"a1"})], [2])   # 最初の頼みの failed は、受けていれば数える
+
 
 class Attrs(unittest.TestCase):
     """部署の属性（git の worktree ごとの設定 company.*）と、.git/info/exclude。"""

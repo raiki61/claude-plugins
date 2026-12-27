@@ -73,10 +73,14 @@ class Projection(unittest.TestCase):
     def test_a_refused_resend_leaves_a_queued_task_queued(self):
         # 順番待ちのタスクを --take で頼み直して断られた（同じ番号の ask failed）: 順番待ちに戻るので、状態は queued のまま開いている。
         # 待ち受け（open_asks）も前の queued の行で開いたと見るので、答えがそろう。最初の ask が failed なら failed（閉じている）
-        refused = [ask(A, 1, "queued"), ask(A, 2, "failed")]
+        elsewhere = {"company": "co", "name": "作業", "path": "/co/work"}
+        refused = [ask(A, 1, "queued"), ask(A, 2, "failed", to=elsewhere)]
         self.assertEqual((build(refused)[A]["state"], build(refused)[A]["open"]), ("queued", True))
         self.assertEqual([r["id"] for r in ledger.open_asks(ledger.merge(refused))], [A])
-        self.assertEqual(build(refused + [ask(A, 3)])[A]["state"], "working")
+        # 宛先も、積まれている部署のまま。届いた頼み直しでは、頼み直した先に替わる
+        self.assertEqual(build(refused)[A]["to"], {"company": "co", "name": "調べ"})
+        again = build(refused + [ask(A, 3, to=elsewhere)])[A]
+        self.assertEqual((again["state"], again["to"]["name"]), ("working", "作業"))
         self.assertEqual(build([ask(A, 1, "failed")])[A]["state"], "failed")
         # 最初の ask の行より前にほかの行（handed）が在っても、最初の ask の failed は失敗にする（状態の有無でなく、ask の行の順で見る）
         self.assertEqual(build([{"id": A, "kind": "handed", "at": 1, "place": "/p"}, ask(A, 2, "failed")])[A]["state"], "failed")

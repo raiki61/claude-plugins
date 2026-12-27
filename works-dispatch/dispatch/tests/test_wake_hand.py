@@ -174,6 +174,19 @@ class HookRing(HookBase):
                            sight=placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(tied, [], "裏の処理を待つだけの部署は、輪に入って止まっていると見ない")
 
+    def test_a_ring_stays_found_after_a_resend_of_its_ask_is_refused(self):
+        # --take で見直しに頼み直して断られた c1 は、点検の順番待ちに戻っているので、輪はそのまま
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
+        other, review = self.dept("dept/b", **held, name="点検", ask="b0"), self.dept("dept/c", **held, name="見直し", ask="c0")
+        self.asked("c1", "調べ", self.place, other)
+        self.asked("q1", "点検", other, self.place)
+        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "failed", "at": 3, "from": {"name": "調べ", "place": self.place},
+                                 "to": {"company": "co", "path": review}})
+        self.listens(other, "点検")
+        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"])
+        self.assertEqual(self.ring(edges), [("c1", "調べ", "点検"), ("q1", "点検", "調べ")])
+
     def test_a_ring_across_two_companies_is_followed_through_each_inbox(self):
         held = {"role": "担当", "fresh": role.FRESH}
         provision.mark(self.place, self.src, {**held, "name": "割り振り", "ask": "a0"}, self.g)

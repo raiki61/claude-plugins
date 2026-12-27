@@ -141,19 +141,21 @@ def read_view(starts, common_dir):
 
 def inbox_for(starts, common_dir):
     """タスク番号 → (受けた会社の受信箱, 頼んだ会社の受信箱) か None を返す関数（受け口の層の inbox_for。設計の 3 の「書く先と読む先」）。
-    受けた会社は、そのタスクの ask の行の宛先（to.company）の名前の受信箱。読んだ受信箱に無ければ、ask の行の在る受信箱。頼んだ会社は、
+    受けた会社は、そのタスクの ask の行の宛先（to.company。断られた行〔status が failed〕の宛先は、ほかに行が無いときだけ。幾つも在れば最初の頼み）の名前の受信箱。読んだ受信箱に無ければ、ask の行の在る受信箱。頼んだ会社は、
     ask の行の在る受信箱のうち受けた会社でない物（無ければ受けた会社と同じ）。"""
     def find(tid):
         inboxes, _ = todo.inboxes_from(starts, common_dir)
-        holding, company = [], None
+        holding, asks = [], []
         for inbox in inboxes:
-            for r in deliver.records(inbox):
-                if r.get("kind") == "ask" and r.get("id") == tid and isinstance(r.get("to"), dict):
-                    holding.append(inbox)
-                    company = company or r["to"].get("company")
-                    break
+            mine = [r for r in deliver.records(inbox) if r.get("kind") == "ask" and r.get("id") == tid and isinstance(r.get("to"), dict)]
+            if mine:
+                holding.append(inbox)
+                asks += mine
         if not holding:
             return None
+        asks.sort(key=lambda r: (r.get("status") == "failed", r.get("at") or 0))   # どの会社から読み始めても同じ答えにする
+        named = [r["to"]["company"] for r in asks if r["to"].get("company")]
+        company = named[0] if named else None
         dest = next((x for x in inboxes if company and ledger.company_of_inbox(x) == company), holding[0])
         return dest, next((x for x in holding if x != dest), dest)
     return find

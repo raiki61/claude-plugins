@@ -60,6 +60,15 @@ class TaskClaim(unittest.TestCase):
         self.assertIsNone(taskclaim.release(stamp, self.book()))
         self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
 
+    def test_a_claim_is_kept_with_the_task_after_another_company_refused_it(self):
+        # ほかの会社 co2 への頼み直しが断られ、その行だけが co2 のログに在る。co2 から見て取っても、取りは co に残り、co から見える
+        refused = os.path.join(self.tmp.name, "co2", ".git", "company", "inbox")
+        os.makedirs(refused)
+        deliver.log(refused, {"id": TID, "kind": "ask", "at": 2.0, "status": "failed", "to": {"company": "co2", "name": "作業"}, "from": {"name": "相談"}})
+        both = taskclaim.Book([refused, self.box], GIT, self.env, clock=lambda: self.now[0])
+        self.assertEqual(taskclaim.take(TID, self.src, "work/a", both)[0], taskclaim.TAKEN)
+        self.assertEqual(self.take("work/b")[0], taskclaim.HELD)
+
     def test_unknown_or_closed_tasks_are_handed_without_a_claim(self):
         self.assertEqual(self.take("work/a", "20261207-010203-000000")[0], taskclaim.SKIP)
         deliver.log(self.box, {"id": TID, "kind": "withdrawn", "at": 2.0})
