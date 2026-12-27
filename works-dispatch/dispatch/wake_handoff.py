@@ -357,8 +357,8 @@ def claim_item(got, item):
     動かなければ、取らずに渡す答え。"""
     try:
         import taskclaim   # 待ち受けが渡すときだけ要る。フックが読み込む物を増やさないため、ここで読む
-        return taskclaim.take(item.get("id"), got["root"], gitx.branch(got["cwd"]), [got["inbox"], (item.get("marks") or {}).get("boss-inbox")],
-                              gitx)
+        return taskclaim.take(item.get("id"), got["root"], gitx.branch(got["cwd"]),
+                              taskclaim.Book([got["inbox"], (item.get("marks") or {}).get("boss-inbox")], gitx))
     except Exception as e:   # noqa: BLE001（取りの仕組みの外れで、タスクを渡すのを止めない）
         return "skip", None, f"タスクを取れなかった（{e}）。取らずに渡す"
 

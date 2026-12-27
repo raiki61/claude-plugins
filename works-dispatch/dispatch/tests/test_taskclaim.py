@@ -26,8 +26,12 @@ class TaskClaim(unittest.TestCase):
         self.now = [1000.0]
         self.src = os.path.join(self.tmp.name, "co")
 
+    def book(self):
+        """この場の受信箱と時計で取る台帳。"""
+        return taskclaim.Book([self.box], GIT, self.env, clock=lambda: self.now[0])
+
     def take(self, branch, ask_id=TID):
-        return taskclaim.take(ask_id, self.src, branch, [self.box], GIT, self.env, clock=lambda: self.now[0])
+        return taskclaim.take(ask_id, self.src, branch, self.book())
 
     def test_the_claimant_is_a_valid_short_name_per_clone_and_branch(self):
         a = taskclaim.claimant_of(self.src, "work/ask-f0e56a")
@@ -52,14 +56,14 @@ class TaskClaim(unittest.TestCase):
 
     def test_release_lets_another_department_take_it_at_once(self):
         _, stamp, _ = self.take("work/a")
-        self.assertIsNone(taskclaim.release(stamp, [self.box], GIT, self.env, clock=lambda: self.now[0]))
+        self.assertIsNone(taskclaim.release(stamp, self.book()))
         self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
 
     def test_unknown_or_closed_tasks_are_handed_without_a_claim(self):
         self.assertEqual(self.take("work/a", "20261207-010203-000000")[0], taskclaim.SKIP)
         deliver.log(self.box, {"id": TID, "kind": "withdrawn", "at": 2.0})
         self.assertEqual(self.take("work/a")[0], taskclaim.SKIP)
-        self.assertEqual(taskclaim.take(TID, self.src, None, [self.box], GIT, self.env)[0], taskclaim.SKIP)
+        self.assertEqual(taskclaim.take(TID, self.src, None, taskclaim.Book([self.box], GIT, self.env))[0], taskclaim.SKIP)
 
     def keep(self, attrs):
         return taskclaim.keep(attrs, self.tmp.name, GIT, self.env, clock=lambda: self.now[0])
