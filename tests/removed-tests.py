@@ -19,6 +19,8 @@
 使い方: python3 tests/removed-tests.py [<分かれ目の rev>]   （rev の既定は origin/main との分かれ目）
 読む人: main へ入れるゲート（scripts/light-check.sh が回す）・結果報告の前の部署（一覧を要約の決め手に書く。ルートの CLAUDE.md の「試験」）
 """
+from __future__ import annotations
+
 import ast
 import itertools
 import pathlib
@@ -32,11 +34,11 @@ PY_TEST = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)\s*\(", re.M)
 SH_ARG = {"expect_output": 3, "expect_exit": 2}   # 検査の説明が何番目の語か（0 番目は関数の名前）
 
 
-def git(*args):
+def git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
-def sh_name(line):
+def sh_name(line: str) -> str | None:
     """シェルの 1 行が検査（SH_ARG の関数の呼び）なら、その説明。検査の行でなければ None"""
     head = line.split(None, 1)
     if not head or head[0] not in SH_ARG:
@@ -52,7 +54,7 @@ def sh_name(line):
     return words[-1].replace("\\$", "$").replace("\\`", "`")   # 二重引用の中の \$ と \` は、シェルが字の $ と ` にする（shlex は \ を残す）
 
 
-def names(path, text):
+def names(path: str, text: str) -> set[str]:
     """ファイルの本文から試験の名前の集合を取る（形の分からないファイルは空）"""
     if path.endswith(".py"):
         return set(PY_TEST.findall(text))
@@ -61,7 +63,7 @@ def names(path, text):
     return set()
 
 
-def mentions(path, text):
+def mentions(path: str, text: str) -> set[str]:
     """移した先として見る名前: 試験の名前と、.py では文字列の定数とその行（docstring の 1 行も）"""
     found = names(path, text)
     try:
@@ -74,12 +76,13 @@ def mentions(path, text):
     return found
 
 
-def removed(base):
+def removed(base: str) -> list[tuple[str, str]]:
     """[(パス, 名前)]。base の版にあって今の作業ツリーで消えた試験（移しただけの物を除く）"""
     diff = git("diff", "--name-only", "--no-renames", base, "--", "*.py", "*.sh")
     if diff.returncode != 0:
         raise RuntimeError(diff.stderr.strip())
-    gone, moved_in = set(), set()
+    gone: set[tuple[str, str]] = set()
+    moved_in: set[str] = set()
     for path in diff.stdout.splitlines():
         shown, now = git("show", f"{base}:{path}"), ROOT / path
         old = shown.stdout if shown.returncode == 0 else ""
@@ -89,7 +92,7 @@ def removed(base):
     return sorted((path, name) for path, name in gone if name not in moved_in)
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if len(argv) > 1:
         print("使い方: python3 tests/removed-tests.py [<分かれ目の rev>]")
         return 0

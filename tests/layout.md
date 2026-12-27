@@ -31,7 +31,8 @@
   - `test_workflows.py`（CI の設定）・`test_repo_docs.py`（文書とスキルの本文）・`test_repo_code.py`（コードの全体の走査）: リポジトリの全体の照合。
   - 部品: `gate_hook.py`（フックを起動する机と表の行の作り）・`hook_tools.py`（読み手と gh の代役）・`case_scripts.py`（ケースの台本の表の行と起動）・`fence.py`（飛ばしと空のファイルを失敗にするチェック）・`coverage_proof.py`（移した検査の被覆の照合）。
 - `tests/fixtures/`: 試験が読む固定の入力。
-- 試験の部品: `coldread_docs_bench.py`（coldread のローカルの文書の試験 `coldread-docs-*-case.py` などが使う作業の置き場。会話の環境を継がせずにゲートを子として起動する・git を打つ・待ちの一覧を読む・読み手の代役）・`run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`marketplace_plugins.py`（marketplace に載る、このリポジトリの中のプラグインをたどる）・`page_js.py`（ページの JS を node で呼び、ページを jsdom で描く）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
+- 試験の部品: `coldread_docs_bench.py`（coldread のローカルの文書の試験 `coldread-docs-*-case.py` などが使う作業の置き場。会話の環境を継がせずにゲートを子として起動する・git を打つ・待ちの一覧を読む・読み手の代役）・`run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`marketplace_plugins.py`（marketplace.json を読み、載っている、このリポジトリの中のプラグインをたどる。`plugin-validate.py` も使う）・`page_js.py`（ページの JS を node で呼び、ページを jsdom で描く）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
+- `tests/mypy.ini`: ツールと共有の部品の型の検査の設定（`scripts/typecheck.sh` が回す）。見るファイルは `files` に並べ、試験の一式は並べない。
 - 試験の外の検査とツール:
   - `removed-tests.py`: ブランチが消した試験の一覧。
   - `value-rules.py`: 機械が読む値の決まり 3（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所。決まり 4（訳の無い例外の握りつぶし）は ruff の S110・S112 を `scripts/code-dirt.sh` が回す。
@@ -39,6 +40,8 @@
   - `land-check.py`: `run.sh` のうち変わった入力に当たる検査を回し、赤を `land-known-red.txt` と照合する。今の `--land` のゲートは回さない（上の `tests/run.sh` の項）。
   - `ci-watch.py`: main の CI の赤を点検に届ける。
   - `ci-wait.py`: 部署が main に入れた後、結果報告の前に打つ。自分の commit を含む、最初に決着した main の run を待ち、緑か赤かと次の手を出す（[docs/adr/0080-deliver-after-main-ci-green.md](../docs/adr/0080-deliver-after-main-ci-green.md)）。
+  - `gh_runs.py`: `ci-watch.py` と `ci-wait.py` の部品。gh で読んだ workflow・run・job の JSON を値のクラスに直し、job のログから落ちた試験の名前を拾う。
+  - `fail_lines.py`: 試験の出力の赤の行の形。`land-check.py` と `gh_runs.py` が使う。
 
 ## 新しいファイルの置き場の決まり
 

@@ -24,6 +24,7 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ci_wait", ROOT / "tests" / "ci-wait.py")
 wait = importlib.util.module_from_spec(spec)
+sys.modules["ci_wait"] = wait   # dataclass が、字のままの注釈（from __future__ import annotations）を読むのに、載っている事を要る
 spec.loader.exec_module(wait)
 
 MAIN = "abcdef"   # 偽物の main の commit の並び（古い順。SHA は字を 8 つ並べた物）。x は main に無い commit

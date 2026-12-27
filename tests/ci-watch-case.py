@@ -47,6 +47,8 @@ import pathlib
 import sys
 import tempfile
 
+import gh_runs
+
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8", errors="replace")
@@ -54,6 +56,7 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ci_watch", ROOT / "tests" / "ci-watch.py")
 cw = importlib.util.module_from_spec(spec)
+sys.modules["ci_watch"] = cw   # dataclass が、字のままの注釈（from __future__ import annotations）を読むのに、載っている事を要る
 spec.loader.exec_module(cw)
 
 NOW = datetime.datetime(2026, 10, 19, 12, 0, tzinfo=datetime.timezone.utc)
@@ -174,13 +177,13 @@ def red_range():
     check(out.strip().splitlines()[-1].startswith("main の CI に、知らせる物が"), f"数の行が最後に無い: {out}")
     check("git log 00000000..aaaaaaaa" in out, f"最後の緑から赤までの範囲が無い: {out}")
     check(not os.path.exists(os.path.join(d, cw.STATE)), "dry_run なのに覚えた")
-    many = {1: [r(100 + i, "failure", "f") for i in range(cw.RUNS)] + [r(5, "success", "5")]}
+    many = {1: [r(100 + i, "failure", "f") for i in range(gh_runs.RUNS)] + [r(5, "success", "5")]}
     code, out = go(Fake(d, [TEST], many))
     check(code == 1 and "git log 55555555..ffffffff" in out, f"読む数の外の緑を引かない: {out}")
     check(list(told(d)) == [".github/workflows/test.yml:red:5"], f"鍵が最後の緑で決まらない: {told(d)}")
     code, out = go(Fake(setup(), [TEST], {1: [r(7, "failure", "a")]}))
     check(code == 1 and "1 度も緑になっていない" in out, f"緑の無い赤を書かない: {out}")
-    hidden = {1: [r(200 + i, "cancelled", "c") for i in range(cw.RUNS)] + [r(7, "failure", "a"), r(6, "success", "0")]}
+    hidden = {1: [r(200 + i, "cancelled", "c") for i in range(gh_runs.RUNS)] + [r(7, "failure", "a"), r(6, "success", "0")]}
     code, out = go(Fake(setup(), [TEST], hidden))
     check(code == 1 and "run 7" in out and "git log 00000000..aaaaaaaa" in out, f"取り消しに埋もれた赤を見ない: {code} {out}")
     gone = {"id": 9, "name": "pages", "path": "dynamic/pages/pages-build-deployment", "state": "active"}
@@ -207,7 +210,7 @@ def red_range_idle():
           f"step 0 の取り消しだけの赤を commit の赤と書いた: {out}")
     code, out = go(Fake(setup(), [TEST], red, jobs={7: idle + [job("test 2", "failure", 12)]}))
     check(code == 1 and "git log 00000000..aaaaaaaa" in out and "rerun" not in out, f"step の有る落ちた job の赤を範囲で書かない: {out}")
-    for odd in ([job("works 2", "failure", 0)], [{"name": "works 3", "conclusion": "cancelled"}]):
+    for odd in ([job("works 2", "failure", 0)], [{"databaseId": 0, "name": "works 3", "conclusion": "cancelled"}]):
         code, out = go(Fake(setup(), [TEST], red, jobs={7: odd}))
         want = "rerun" in out if "steps" not in odd[0] else "rerun" not in out
         check(code == 1 and want, f"step の無い failure を取り消しと見たか、steps の無い取り消しを見分けない: {odd} {out}")
@@ -336,7 +339,7 @@ def _question_of_closed_ask():
     check(code == 1 and "run 8" in out, f"「赤が多い」の回答待ちが、閉じた後に決着した赤を黙らせた: {code} {out}")
     # 「赤が多い」の件そのものは、その問いの答えを待つ間は黙る
     log = cw.mine(os.path.join(d, *cw.deliver.INBOX), lambda place: None)
-    got = {key: [x["id"] for x in cw.covering(log, key)[0]] for key in (KEY, OFTEN)}
+    got = {key: [x.id for x in cw.covering(log, key).still] for key in (KEY, OFTEN)}
     check(got == {KEY: [], OFTEN: [child["id"]]}, f"回答待ちの問いを、「赤が多い」の件のタスクとして数えない: {got}")
 
 
@@ -608,7 +611,7 @@ def age():
     fresh = [r(23, "success", "d", "2026-10-12T03:17:00Z", "schedule")] + weekly
     code, out = go(Fake(setup(), [dict(wfs[1], state="active")], {2: fresh}))
     check(code == 0, f"間隔の内の定期の run を止まったと見た: {out}")
-    pushes = [r(300 + i, "success", "e", "2026-10-19T00:00:00Z") for i in range(cw.RUNS)]
+    pushes = [r(300 + i, "success", "e", "2026-10-19T00:00:00Z") for i in range(gh_runs.RUNS)]
     code, out = go(Fake(setup(), [dict(wfs[1], state="active")], {2: pushes + weekly}))
     check(code == 1 and "定期の run が止まっている" in out, f"push の run に埋もれた定期の run を見ない: {out}")
     print("AGE_OK")
@@ -674,7 +677,7 @@ def unreachable():
     check(code == 1 and "HTTP 502" in out, f"届いた上での 502 を黙った: {code} {out}")
     code, out = go(Fake(d, [], {}), now=later)
     check(code == 0 and "limited" not in state(), f"読めた回に時刻を消さない: {code} {out} {state()}")
-    for word in cw.NET:
+    for word in gh_runs.NET:
         code, out = go(Fake(setup(), [TEST], {}, broken=True, err=f"gh: something: {word.upper()}"))
         check(code == 0, f"通信の失敗の字 {word} を黙らない: {code} {out}")
     red = {1: [r(2, "failure", "b"), r(1, "success", "a")]}
@@ -759,7 +762,8 @@ def often():
              r(8, "failure", "c", ago(days=2)), r(7, "failure", "b", ago(days=2, hours=1)), r(6, "success", "6", ago(days=3)),
              r(5, "failure", "5", ago(days=4)), r(4, "success", "4", ago(days=8))]
     key = f"{TEST['path']}:often"
-    check([x["databaseId"] for x in cw.red_starts(three)] == [10, 7, 5], f"赤の始まりを、続いた赤を 1 回にして数えない: {cw.red_starts(three)}")
+    starts = [x.id for x in cw.red_starts([gh_runs.Run.of(x) for x in three])]
+    check(starts == [10, 7, 5], f"赤の始まりを、続いた赤を 1 回にして数えない: {starts}")
     d = setup()
     code, out = go(Fake(d, [TEST], {1: three}))
     check(code == 1 and "0077" in out and "example.invalid" not in out and list(told(d)) == [key],
@@ -767,11 +771,11 @@ def often():
     two = three[:5] + [r(6, "success", "6", ago(days=3)), r(5, "failure", "5", ago(days=9)), r(4, "success", "4", ago(days=10))]
     code, out = go(Fake(setup(), [TEST], {1: two}))
     check(code == 0 and "0077" not in out, f"7 日の内に 2 回だけ始まった赤（7 日より前の 1 回は数えない）を知らせた: {code} {out}")
-    idle = [{"name": "works 0", "conclusion": "cancelled", "steps": []}]
+    idle = [{"databaseId": 0, "name": "works 0", "conclusion": "cancelled", "steps": []}]
     code, out = go(Fake(setup(), [TEST], {1: three}, jobs={5: idle}))
     check(code == 0 and "0077" not in out, f"ランナーを割り当てられなかった赤を数えた: {code} {out}")
     # 読む数（RUNS）が緑の run で埋まって 7 日を覆わなければ、7 日の分を引き直す（偽物の gh は --created を見ずに全部を返す）
-    full = [r(1000 + i, "success", "9", ago(minutes=i + 1)) for i in range(cw.RUNS)] + three[1:]
+    full = [r(1000 + i, "success", "9", ago(minutes=i + 1)) for i in range(gh_runs.RUNS)] + three[1:]
     d = setup()
     code, out = go(Fake(d, [TEST], {1: full}))
     check(code == 1 and list(told(d)) == [key], f"読む数の外の 7 日の赤を引き直さない: {code} {out}")
@@ -786,7 +790,7 @@ def title():
     other = dict(ours, id="20261026-000000-eeeeee", title=cw.tools.miss_title("CI の見張り", "other-tool"))
     d = setup(handed(ours) + [same, {"kind": "miss", "role": "CI の見張り", "tool": "other-tool", "ask": other["id"], "code": 1}, other])
     inbox = os.path.join(d, *cw.deliver.INBOX)
-    got = list(cw.mine(inbox, lambda place: None)["keys"])
+    got = list(cw.mine(inbox, lambda place: None).keys)
     check(got == [ours["id"]], f"tests/ci-watch.py の mine が、外れの行でこのツールのタスクを見分けない: {got}")
     print("TITLE_OK")
 

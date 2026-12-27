@@ -4,17 +4,19 @@ tests/run.sh は検査の本体を tests/run/ の部品（NN-<名前>.sh）に�
 名前の順に同じシェルで source する（決まりは tests/layout.md）。台本の本文を読むツール（セクションを抜き出して回す tests/py/coverage_proof.py
 など）が tests/run.sh だけを読むと、頭の部分しか見えずに黙って何も見ないので、ここで印の間を部品の本文に置き換える。部品が在るのに印が無ければ止める（部品をどこに置くか分からない）。
 """
+from __future__ import annotations
+
 import pathlib
 
 BEGIN, END = "# >>> parts", "# <<< parts"
 
 
-def parts(root):
+def parts(root: str | pathlib.Path) -> list[pathlib.Path]:
     """部品のパスの並び（tests/run.sh が source する順。名前の字の並び）"""
     return sorted((pathlib.Path(root) / "tests" / "run").glob("*.sh"))
 
 
-def script_lines(root):
+def script_lines(root: str | pathlib.Path) -> list[str]:
     """tests/run.sh の行のうち、印の間（部品を読む loop）を部品の本文の行に置き換えた並び"""
     lines = (pathlib.Path(root) / "tests" / "run.sh").read_text(encoding="utf-8").splitlines()
     found = parts(root)

@@ -36,6 +36,8 @@ CI は一覧を読まず、今までどおり全部を赤にする。
         python3 tests/land-check.py --affected [<分かれ目の rev>]   回す範囲を出すだけ（rev の既定は origin/main との分かれ目）
 終わりの値: 0 は止める物が無い、1 は止める物が在る、2 は使い方の誤り。
 """
+from __future__ import annotations
+
 import json
 import os
 import pathlib
@@ -44,15 +46,17 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Collection, Iterable, Mapping, Sequence
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))   # tests/run/ の台本は標準入力の Python から読むので、部品の置き場が sys.path に無い
+from fail_lines import ANY_FAIL, FAIL_LINE, inner_names, odd_fails  # noqa: E402
+
 KNOWN = ROOT / "tests" / "land-known-red.txt"
-FAIL_LINE = re.compile(r"^  FAIL (.+?) — ", re.M)   # tests/run.sh の expect_output が出す赤の行（名前と食い違いの間に「 — 」）
-ANY_FAIL = re.compile(r"^  FAIL ", re.M)   # 赤の行の全部（expect_output の外の検査は「 — 」を書かないことがある）
 OK_LINE = re.compile(r"^  ok   (.+)$", re.M)
 SKIP_MARK = " # SKIP"   # 見送りの行（tests/run.sh の SKIP_MARK）。走らなかった検査で、緑に数えない
 DONE = re.compile(r"^\d+ 件(すべて緑|のうち失敗あり)", re.M)   # tests/run.sh が最後まで走ったときだけ出す行
@@ -61,7 +65,7 @@ RUN_ALL = ("tests/run.sh", "tests/run/")
 SCOPE_SKIP = " # SKIP unchanged:"   # tests/run.sh が入力の変わっていない検査の「  ok   」の行に出す見送りの印
 
 
-def plugins(root):
+def plugins(root: pathlib.Path) -> dict[str, list[str]]:
     """プラグインの名前 → plugin.json の dependencies のうち、このリポジトリのプラグインの名前の並び。"""
     out = {}
     for pj in sorted(root.glob("*/.claude-plugin/plugin.json")):
@@ -70,12 +74,12 @@ def plugins(root):
     return out
 
 
-def runs_all(path):
+def runs_all(path: str) -> bool:
     """変われば全部を回すファイルか（RUN_ALL の 1 本と同じか、/ で終わる置き場の下に在る）"""
     return any(path == r or (r.endswith("/") and path.startswith(r)) for r in RUN_ALL)
 
 
-def affected(changed, graph):
+def affected(changed: Collection[str], graph: Mapping[str, Sequence[str]]) -> set[str] | None:
     """(変わったファイルの並び, plugins() の形) → 変わったプラグインの組（依存する側まで足す）。全部を回す回は None。"""
     if any(runs_all(c) for c in changed):
         return None
@@ -88,10 +92,11 @@ def affected(changed, graph):
     return hit & set(graph)
 
 
-def changed_files(root, base=None):
+def changed_files(root: pathlib.Path, base: str | None = None) -> list[str] | None:
     """メインブランチとの分かれ目から作業ツリーまでに変わったファイル（未追跡を含む）の並び。分かれ目を取れなければ None。
     --land は未コミットの変更の無い場所で回すが、ローカルで打つと tests/run.sh は作業ツリーの中身で走るので、作業ツリーまでを取る。"""
-    git = lambda *a: subprocess.run(["git", "-C", str(root)] + list(a), capture_output=True, text=True, encoding="utf-8")
+    def git(*a: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", "-C", str(root)] + list(a), capture_output=True, text=True, encoding="utf-8")
     if base is None:
         r = git("merge-base", "HEAD", "refs/remotes/origin/main")
         if r.returncode != 0:
@@ -104,7 +109,7 @@ def changed_files(root, base=None):
     return sorted({c for c in (r.stdout + "\0" + u.stdout).split("\0") if c})
 
 
-def scope_env(root, base=None):
+def scope_env(root: pathlib.Path, base: str | None = None) -> tuple[dict[str, str], str]:
     """tests/run.sh に渡す環境変数（全部を回す回は空）と、範囲の 1 行の説明。"""
     if os.environ.get("TESTS_LAND_ALL") == "1":
         return {}, "全部を回す（TESTS_LAND_ALL=1）"
@@ -118,32 +123,10 @@ def scope_env(root, base=None):
             "変わったファイル %d 本・変わったプラグイン（依存する側を含む）: %s" % (len(changed), " ".join(sorted(hit)) or "無し"))
 
 
-INNER = (re.compile(r"^(?:FAIL|ERROR): (\S+) \(([^)\s]+)\)", re.M),   # unittest の赤（名前と、モジュール.クラス。3.11 からはその後ろに .名前）
-         re.compile(r"^(?:FAIL|ERROR): (\S+)$", re.M),                    # works-dispatch/dispatch/tests/parallel.py の赤（試験の id だけ）
-         re.compile(r"^(?:FAILED|ERROR) (\S+::\S+)", re.M),             # pytest の -r の要約の行
-         re.compile(r"^\s*FAIL (.+?) — ", re.M))                          # 中で回した別の台本（tests/run.sh の形）の赤の行
 NAMES_SHOWN, NAMES_CHARS = 8, 400   # 1 つの赤の検査の中の落ちたテストの名前を出す上限（--land は出力の末尾 20 行だけを部署に渡す）
 
 
-def inner_names(text):
-    """出力の字 text に在る、中で落ちたテストの名前（INNER の形）の並び。同じ名前は 1 つ。"""
-    names = []
-    for i, pat in enumerate(INNER):
-        for m in pat.finditer(text):
-            n = m.group(1)
-            if i == 0:   # 名前と（モジュール.クラス）の形
-                n = m.group(2) if m.group(2).endswith("." + n) else "%s.%s" % (m.group(2), n)
-            if n not in names:
-                names.append(n)
-    return names
-
-
-def odd_fails(out):
-    """名前と食い違いの間に「 — 」の無い赤の行（ANY_FAIL に当たり FAIL_LINE に当たらない行）の、FAIL の後ろの字の並び。"""
-    return [line[len("  FAIL "):].strip() for line in out.splitlines() if ANY_FAIL.match(line) and not FAIL_LINE.match(line)]
-
-
-def inner_fails(out, name):
+def inner_fails(out: str, name: str) -> list[str]:
     """tests/run.sh の赤の検査 name の、捕った出力（赤の行の次から、次の検査の行の前まで）から、中で落ちたテストの名前を拾う。
     unittest・pytest・台本の赤の行が無ければ、最初の AssertionError か Error の行を 1 つ返す（Python のその場の検査の多くはこれで落ちる）。"""
     lines = out.splitlines()
@@ -165,7 +148,7 @@ def inner_fails(out, name):
     return names
 
 
-def show_fails(out, names):
+def show_fails(out: str, names: Iterable[str]) -> list[str]:
     """赤の検査ごとに 1 行（「落ちた: <検査> ← <中の落ちたテスト>」）。--land が渡す末尾に収まるよう、名前の数と字数を切る。"""
     rows = []
     for f in names:
@@ -177,17 +160,17 @@ def show_fails(out, names):
     return rows
 
 
-def known_red(text):
+def known_red(text: str) -> list[str]:
     """一覧の本文 → 検査の名前の並び（# で始まる行と空の行は飛ばす）。"""
     return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
 
 
-def judge(out, rc, known):
+def judge(out: str, rc: int, known: Collection[str]) -> tuple[list[str], list[str]]:
     """(止める理由の並び, 知らせの並び)。out は tests/run.sh の出力、rc はその終わりの値、known は一覧の名前の並び。"""
     fails = FAIL_LINE.findall(out)
     oks = {n for n in OK_LINE.findall(out) if SKIP_MARK not in n}
-    stop, notes = [], []
-    stop += ["一覧に無い赤: %s" % f for f in fails if f not in known]
+    notes: list[str] = []
+    stop = ["一覧に無い赤: %s" % f for f in fails if f not in known]
     for k in known:
         if k in fails:
             notes.append("一覧に在る赤（止めない）: %s" % k)
@@ -206,7 +189,7 @@ def judge(out, rc, known):
     return stop, notes
 
 
-def run_affected():
+def run_affected() -> tuple[str, int]:
     """変わった入力に当たる検査だけで tests/run.sh を回す。(出力の字, 終わりの値)。"""
     extra, said = scope_env(ROOT)
     print("land-check: " + said)
@@ -217,12 +200,12 @@ def run_affected():
     return (r.stdout + r.stderr).decode("utf-8", "replace").replace("\r\n", "\n"), r.returncode
 
 
-def show_spent(seconds):
+def show_spent(seconds: int) -> None:
     load = " ".join("%.1f" % x for x in os.getloadavg()) if hasattr(os, "getloadavg") else "取れない"
     print("land-check: %d 分 %d 秒かかった（終わりの load average %s）" % (seconds // 60, seconds % 60, load))
 
 
-def report(out, rc, known):
+def report(out: str, rc: int, known: Collection[str]) -> list[str]:
     """tests/run.sh の出力 out と終わりの値 rc を一覧 known と照合して、知らせと止める理由を出す。止める理由の並びを返す。"""
     stop, notes = judge(out, rc, known)
     for line in notes + stop:
@@ -235,7 +218,7 @@ def report(out, rc, known):
     return stop
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     started, ran = time.monotonic(), not argv
     if argv[:1] == ["--judge"] and len(argv) == 3:
         out, rc = pathlib.Path(argv[1]).read_text(encoding="utf-8"), int(argv[2])
@@ -245,7 +228,7 @@ def main(argv):
     elif not argv:
         out, rc = run_affected()
     else:
-        print(__doc__.split("使い方: ")[1].split("\n終わりの値:")[0].rstrip())
+        print((__doc__ or "").split("使い方: ")[1].split("\n終わりの値:")[0].rstrip())
         return 2
     # 一覧が無いのは、メインブランチに残っている赤が無い形
     stop = report(out, rc, known_red(KNOWN.read_text(encoding="utf-8")) if KNOWN.exists() else [])

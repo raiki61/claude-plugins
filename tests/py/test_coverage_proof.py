@@ -29,7 +29,7 @@ def test_boundary(monkeypatch, raised, code):
 
 
 def test_deselected_nothing_stops():
-    res = {"collected": [], "deselected": 0, "failed": [], "errors": []}
+    res = coverage_proof.pytest_nodes.Result()
     assert coverage_proof.deselected([], res, "181 passed in 1.8s") == 0
     with pytest.raises(SystemExit) as e:
         coverage_proof.deselected(["--deselect", "tests/py/test_review_record.py::test_validator[hist-carry-age]"],

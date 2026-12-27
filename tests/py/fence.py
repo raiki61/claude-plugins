@@ -33,9 +33,13 @@ pytest_testnodedown で node.workeroutput を受け取り、集めたモジュ�
 
 状態は config ごとの登録物に持つ（モジュールの大域に置くと、pytester で内側に回した pytest と数が混ざる）。
 """
+from __future__ import annotations
+
 import os
 import pathlib
 import re
+import typing
+from collections.abc import Mapping
 
 import pytest
 
@@ -45,57 +49,73 @@ NAME = "root-fence"
 SKIP_DECL = re.compile(r"^(?:Skipped: )?SKIP ([a-z0-9][a-z0-9-]*): ")
 
 
-def install(config, root):
+def install(config: pytest.Config, root: str | pathlib.Path) -> None:
     config.pluginmanager.register(Fence(pathlib.Path(root).resolve()), NAME)
 
 
-class Fence:
-    def __init__(self, root):
-        self.root = root
-        self.modules = set()   # 集めたモジュール
-        self.filled = set()    # テストを 1 件以上持つモジュール
-        self.workers = []   # controller が受け取った worker ごとの結果（-n の回だけ）
-        self.skipped = []
-        self.allowed = []   # 宣言して許した見送り（SKIP_ALLOW に能力が在る）
-        self.skip_allow = set(os.environ.get("SKIP_ALLOW", "").split())
-        self.notes = []
-        self.problems = []
+class Counted(typing.NamedTuple):
+    """worker 1 本が集めた物（パスの字）。"""
 
-    def _inside(self, path):
+    modules: tuple[str, ...]
+    filled: tuple[str, ...]
+
+    @classmethod
+    def of(cls, raw: Mapping[str, list[str]]) -> Counted:
+        """worker の workeroutput に入れた値から（xdist が運べるのは組み込みの型だけなので、辞書で渡る）。"""
+        return cls(tuple(raw["modules"]), tuple(raw["filled"]))
+
+
+class Fence:
+    def __init__(self, root: pathlib.Path) -> None:
+        self.root = root
+        self.modules: set[pathlib.Path] = set()   # 集めたモジュール
+        self.filled: set[pathlib.Path] = set()    # テストを 1 件以上持つモジュール
+        self.workers: list[Counted] = []   # controller が受け取った worker ごとの結果（-n の回だけ）
+        self.lost: list[str] = []   # 結果の届かなかった worker の訳
+        self.skipped: list[str] = []
+        self.allowed: list[str] = []   # 宣言して許した見送り（SKIP_ALLOW に能力が在る）
+        self.skip_allow = set(os.environ.get("SKIP_ALLOW", "").split())
+        self.notes: list[str] = []
+        self.problems: list[str] = []
+
+    def _inside(self, path: str | os.PathLike[str]) -> bool:
         return pathlib.Path(path).resolve().is_relative_to(self.root)
 
-    def files(self, config):
+    def files(self, config: pytest.Config) -> set[pathlib.Path]:
         """置き場のテストのファイル（python_files の形で glob）"""
         return {p.resolve() for pat in config.getini("python_files") for p in self.root.rglob(pat)}
 
-    def pytest_collectstart(self, collector):
+    def pytest_collectstart(self, collector: pytest.Collector) -> None:
         if isinstance(collector, pytest.Module) and self._inside(collector.path):
             self.modules.add(pathlib.Path(collector.path).resolve())
 
-    def pytest_itemcollected(self, item):
+    def pytest_itemcollected(self, item: pytest.Item) -> None:
         if self._inside(item.path):
             self.filled.add(pathlib.Path(item.path).resolve())
 
     @pytest.hookimpl(optionalhook=True)   # pytest-xdist の hook（入っていない回は呼ばれない）
-    def pytest_testnodedown(self, node, error):
+    def pytest_testnodedown(self, node: object, error: object) -> None:
         got = getattr(node, "workeroutput", {}).get(NAME)
-        self.workers.append(got if got is not None else {"lost": str(error or "結果が届かない")})
+        if got is None:
+            self.lost.append(str(error or "結果が届かない"))
+        else:
+            self.workers.append(Counted.of(got))
 
-    def _skip(self, report):
+    def _skip(self, report: pytest.CollectReport | pytest.TestReport) -> None:
         why = _why(report)
         m = None if hasattr(report, "wasxfail") else SKIP_DECL.match(why)
         (self.allowed if m and m.group(1) in self.skip_allow else self.skipped).append(f"{report.nodeid}: {why}")
 
-    def pytest_collectreport(self, report):
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         # モジュール丸ごとの飛ばしは収集の段で起き、テストの報告（runtest_logreport）には現れない
         if report.skipped:
             self._skip(report)
 
-    def pytest_runtest_logreport(self, report):
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.skipped:
             self._skip(report)
 
-    def pytest_sessionfinish(self, session):
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
         if hasattr(session.config, "workerinput"):   # worker は数えて controller へ渡すだけ（判定は controller）
             session.config.workeroutput[NAME] = {
                 "modules": sorted(map(str, self.modules)), "filled": sorted(map(str, self.filled))}
@@ -116,30 +136,28 @@ class Fence:
         if self.problems and session.exitstatus == pytest.ExitCode.OK:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
-    def _totals(self):
+    def _totals(self) -> tuple[set[pathlib.Path], set[pathlib.Path]]:
         """(集めたモジュール, テストを持つモジュール)。-n の回は worker から届いた値で組む"""
-        if not self.workers:
+        if not self.workers and not self.lost:
             return self.modules, self.filled
-        lost = [w["lost"] for w in self.workers if "lost" in w]
-        got = [w for w in self.workers if "lost" not in w]
-        if lost:
-            self.problems.append(f"worker {len(lost)} 本の数えた結果が届かない（{lost[0]}）——空のファイルのチェックを当てられない")
-        if not got:
+        if self.lost:
+            self.problems.append(f"worker {len(self.lost)} 本の数えた結果が届かない（{self.lost[0]}）——空のファイルのチェックを当てられない")
+        if not self.workers:
             return set(), set()
-        shapes = {(tuple(w["modules"]), tuple(w["filled"])) for w in got}
+        shapes = set(self.workers)
         if len(shapes) > 1:
             self.problems.append(f"worker ごとに集めた物が違う（{len(shapes)} 通り）——空のファイルのチェックを当てられない")
-        first = got[0]
-        return {pathlib.Path(m) for m in first["modules"]}, {pathlib.Path(m) for m in first["filled"]}
+        first = self.workers[0]
+        return {pathlib.Path(m) for m in first.modules}, {pathlib.Path(m) for m in first.filled}
 
-    def pytest_terminal_summary(self, terminalreporter):
+    def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None:
         for n in self.notes:
             terminalreporter.write_line(n)
         for p in self.problems:
             terminalreporter.write_line(p, red=True)
 
 
-def _why(report):
+def _why(report: pytest.CollectReport | pytest.TestReport) -> str:
     if hasattr(report, "wasxfail"):
         return f"xfail（{report.wasxfail}）"
     lr = report.longrepr

@@ -20,6 +20,8 @@
 - 終了: 0 = 含まれる / 1 = はみ出た行がある（行と、それを通した台本の検査の引数を出す）/ 2 = 空振りかツールの不備
   （どちらかの側が赤・測った行が 0・セクションの境目が無い・何も選び外していない・旧い側の測りの版違い・想定外の例外）
 """
+from __future__ import annotations
+
 import argparse
 import hashlib
 import modulefinder
@@ -29,6 +31,8 @@ import shutil
 import subprocess
 import sys
 import traceback
+import typing
+from collections.abc import Iterable, Mapping, Sequence
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -36,28 +40,33 @@ sys.path.insert(0, str(REPO / "tests"))
 import pytest_nodes  # noqa: E402  ——pytest の結果を JSON で受ける 1 か所（tests/pytest_nodes.py）
 import run_parts  # noqa: E402  ——tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む（tests/run_parts.py）
 
+if typing.TYPE_CHECKING:
+    import coverage   # 実行のときは --coverage-from の置き場を足してから読む（main）
+Section = typing.Tuple[str, str]   # セクションの始まりの行と終わりの行
+
 
 class Finder(modulefinder.ModuleFinder):
     """標準の modulefinder は、__init__.py の無い置き場（名前空間パッケージ。プラグインの vendor/ など）の import で AttributeError で落ちるので、
     見つからなかった import（ModuleFinder が飛ばす物）に数える"""
 
-    def find_module(self, name, path, parent=None):
+    def find_module(self, name: str, path: str | None, parent: modulefinder.Module | None = None,
+                    ) -> tuple[typing.IO[typing.Any] | None, str | None, tuple[str, str, int]]:
         try:
             return super().find_module(name, path, parent)
         except AttributeError as broken:
             raise ImportError(name) from broken
 
 
-def sibling_modules(entry):
+def sibling_modules(entry: pathlib.Path) -> set[pathlib.Path]:
     """entry（Python のファイル）と、それが同じ置き場から直にか間接に import するファイルのパスの集合。
     名前表の並べ直しの検査（test_repo_code.py）も、これで正本の置き場を求める"""
     finder = Finder(path=[str(entry.parent)])
     finder.run_script(str(entry))
-    files = {pathlib.Path(m.__file__).resolve() for m in finder.modules.values() if m.__file__}
+    files = {pathlib.Path(at).resolve() for m in finder.modules.values() if (at := getattr(m, "__file__", None))}
     return {f for f in files if f.parent == entry.parent.resolve()}
 
 
-def targets(entry):
+def targets(entry: pathlib.Path) -> list[pathlib.Path]:
     """測る行の在るファイル: 検証器の入口と、それが同じ置き場から import する部品の全部（間接の import も含む）。一覧を手で持たず、
     標準の modulefinder で入口の import をたどって求める（https://docs.python.org/3/library/modulefinder.html ）。手で持つと、
     入口から部品を分けるたびに、足し忘れた部品の行が包含の測りから黙って落ちる"""
@@ -91,7 +100,7 @@ if os.environ.get("COVERAGE_PROCESS_START"):
 '''
 
 
-def rc(out, side, files):
+def rc(out: pathlib.Path, side: str, files: Iterable[pathlib.Path]) -> pathlib.Path:
     # 動的な文脈は sitecustomize の switch_context で付ける（sysmon の core は動的な文脈を持てないので ctrace）。
     # dynamic_context = test_function は使えない——include の外（テストの関数）のフレームを tracer が見ないので付かない（実測）
     path = out / f"{side}.coveragerc"
@@ -100,7 +109,7 @@ def rc(out, side, files):
     return path
 
 
-def env_for(out, side, cov_from, entry):
+def env_for(out: pathlib.Path, side: str, cov_from: Iterable[str], entry: str) -> dict[str, str]:
     site = out / "site"
     site.mkdir(exist_ok=True)
     (site / "sitecustomize.py").write_text(SITE, encoding="utf-8")
@@ -109,7 +118,7 @@ def env_for(out, side, cov_from, entry):
             "PYTHONPATH": os.pathsep.join(paths)}
 
 
-def bounds(lines, section):
+def bounds(lines: Sequence[str], section: Section) -> tuple[int, int]:
     """台本の行の並びの中の、セクションの始まりの行と終わりの行の位置（どちらも 1 つずつ、この順に在ること）"""
     begin, end = section
     if lines.count(begin) != 1 or lines.count(end) != 1 or lines.index(end) < lines.index(begin):
@@ -117,7 +126,7 @@ def bounds(lines, section):
     return lines.index(begin), lines.index(end)
 
 
-def inputs_digest(root, section, entry, extra):
+def inputs_digest(root: pathlib.Path, section: Section, entry: str, extra: Iterable[str]) -> str:
     """旧い側の測りが依る入力（旧い側が回す台本の範囲・入口のプラグインの置き場の全部のファイルと extra の文字列）のハッシュ。
     セクションが読む記録や雛形がプラグインのどこに在るかは知らないので、置き場ごと見る（入力を広く取ると、無関係な変更でも
     旧い側を回し直させるだけで、変わった入力の古い測りを通すことはない）"""
@@ -134,10 +143,10 @@ def inputs_digest(root, section, entry, extra):
     return h.hexdigest()
 
 
-def run_old(out, env, section):
-    env = {**env, "PATH": os.pathsep.join([os.path.dirname(sys.executable), env.get("PATH", "")])}
+def run_old(out: pathlib.Path, env: Mapping[str, str], section: Section) -> subprocess.CompletedProcess[bytes]:
+    path = os.pathsep.join([os.path.dirname(sys.executable), env.get("PATH", "")])
     # 台本は PATH の python3（無ければ python）で検証器を起動する
-    picked = shutil.which("python3", path=env["PATH"]) or shutil.which("python", path=env["PATH"])
+    picked = shutil.which("python3", path=path) or shutil.which("python", path=path)
     if not picked or not os.path.samefile(picked, sys.executable):
         stop(f"台本が選ぶ python（{picked}）がこのツールを動かす {sys.executable} と違う——両側を同じ解釈系で測れない")
     lines = run_parts.script_lines(REPO)
@@ -149,32 +158,32 @@ def run_old(out, env, section):
     # source なので $0 は台本のパスのまま（台本は $0 から ROOT を出す）
     bash = shutil.which("bash") or "bash"
     return subprocess.run([bash, "-c", 'source "$1"', str(REPO / "tests" / "run.sh"), str(out / "old.sh")],
-                          env=env, cwd=REPO, capture_output=True)
+                          env={**env, "PATH": path}, cwd=REPO, capture_output=True)
 
 
-def run_new(env, extra):
+def run_new(env: Mapping[str, str], extra: Iterable[str]) -> tuple[subprocess.CompletedProcess[bytes], pytest_nodes.Result | None]:
     """新しい側の pytest ——（CompletedProcess, 結果の JSON）。選び外した件数は要約の「N deselected」でなく結果の JSON（tests/pytest_nodes.py）で受ける"""
     return pytest_nodes.run([sys.executable, "-m", "pytest", str(HERE), "-q", "-p", "no:cacheprovider", *extra], cwd=REPO, env=env)
 
 
-def deselected(pytest_args, res, summary):
+def deselected(pytest_args: Sequence[str], res: pytest_nodes.Result | None, summary: str) -> int:
     """選び外した件数。-- の後の引数を渡したのに 0 なら止める（赤の腕の空振り）。結果の JSON が無ければ止める"""
     if res is None:
         stop(f"新しい側の pytest の結果（tests/pytest_nodes.py の JSON）を読めない: {summary[-2000:]}")
-    n = res["deselected"]
+    n = res.deselected
     if pytest_args and not n:
         stop(f"-- の後の引数 {pytest_args} で新しい側から何も選び外していない（node id は tests/py をルートに書く）: {summary[-2000:]}")
     return n
 
 
-def stop(msg, got=None):
+def stop(msg: str, got: subprocess.CompletedProcess[bytes] | None = None) -> typing.NoReturn:
     print(msg)
     if got is not None:
         print(got.stdout.decode("utf-8", "replace")[-4000:], got.stderr.decode("utf-8", "replace")[-4000:], sep="\n")
     sys.exit(2)
 
 
-def measured(out, side):
+def measured(out: pathlib.Path, side: str) -> coverage.CoverageData:
     import coverage
     data = coverage.CoverageData(basename=str(out / side / ".coverage"))
     parts = list((out / side).glob(".coverage.*"))
@@ -184,7 +193,7 @@ def measured(out, side):
     return data
 
 
-def parse_args():
+def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
     p.add_argument("out", type=pathlib.Path)
     p.add_argument("--section", nargs=2, required=True, metavar=("BEGIN", "END"))
@@ -196,7 +205,7 @@ def parse_args():
     return p.parse_args()
 
 
-def emptied(folder):
+def emptied(folder: pathlib.Path) -> pathlib.Path:
     """folder を、中のファイルを消した空の置き場にして返す"""
     folder.mkdir(parents=True, exist_ok=True)
     for f in folder.iterdir():
@@ -204,7 +213,7 @@ def emptied(folder):
     return folder
 
 
-def check_old(out, digest):
+def check_old(out: pathlib.Path, digest: str) -> None:
     """--only-new が使う旧い側の測りが在り、今と同じ入力で取られたことを確かめる。違えば止める"""
     mark = out / "old" / "inputs"
     if not any((out / "old").glob(".coverage*")) or not mark.is_file():
@@ -213,7 +222,7 @@ def check_old(out, digest):
         stop("旧い側の測りが、今の台本・入口のプラグインの置き場・python・coverage.py と別の版で取られた——旧い側を回し直せ")
 
 
-def measure_old(out, digest, env, section):
+def measure_old(out: pathlib.Path, digest: str, env: Mapping[str, str], section: Section) -> None:
     """旧い側（台本のセクション）を回して測り、測った時の入力の印を残す。赤なら止める"""
     got = run_old(out, env, section)
     (out / "old.log").write_bytes(got.stdout + got.stderr)
@@ -222,7 +231,7 @@ def measure_old(out, digest, env, section):
     (out / "old" / "inputs").write_text(digest, encoding="utf-8")
 
 
-def main():
+def main() -> None:
     a = parse_args()
     sys.path[:0] = a.coverage_from
     try:
@@ -231,7 +240,7 @@ def main():
         stop("coverage.py を import できない——入れるか、--coverage-from で置き場を渡せ")
     out = a.out.resolve()
     emptied(out / "new")
-    section = tuple(a.section)
+    section: Section = (a.section[0], a.section[1])
     entry = pathlib.PurePosixPath(a.entry).as_posix()
     if not (REPO / entry).is_file():
         stop(f"--entry の {entry} がリポジトリのルートの下に無い")
@@ -251,7 +260,7 @@ def main():
     sys.exit(1 if judge(measured(out, "old"), measured(out, "new"), targets(REPO / entry)) else 0)
 
 
-def judge(old, new, files):
+def judge(old: coverage.CoverageData, new: coverage.CoverageData, files: Iterable[pathlib.Path]) -> int:
     """旧い側の行が新しい側の行に含まれるかを出し、はみ出た行の数を返す（files は測る行の在るファイル）"""
     seen = {c.split("|", 1)[1] for c in old.measured_contexts() if "|argv:" in c}
     print(f"旧い側の検証器の起動の引数 {len(seen)} 通り")
@@ -269,7 +278,7 @@ def judge(old, new, files):
     return excess
 
 
-def guarded_main():
+def guarded_main() -> None:
     """終了コードの境界: 文を渡した SystemExit（素のままだと 1）と想定外の例外を、はみ出し（1）と分けて 2 に倒す"""
     try:
         main()

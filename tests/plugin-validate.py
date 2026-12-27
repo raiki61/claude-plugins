@@ -19,13 +19,19 @@ plugin.json に version を書かない決め（docs/adr/0078-plugin-version-is-
 
 使い方: python3 tests/plugin-validate.py（リポジトリのどこからでも。PATH に claude が要る。CI は test.yml の validate の job が入れる）
 """
+from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import typing
+from collections.abc import Mapping, Sequence
+
+from marketplace_plugins import Entry, Market, read_market
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -34,73 +40,107 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "raiki61/claude-plugins"   # README で marketplace を足す行の宛先（標準の決まり 4 の例）
 # 標準の対象から外す物（docs/standards/README.md の「対象」）。今は無い（最後の works は 2026-12-09 にプラグインごと消した）
-EXEMPT = set()
+EXEMPT: set[str] = set()
 # 受け入れる公式の検査の警告（path の終わり, message の頭）。version の無い plugin.json の警告は、版を commit の SHA に任せる決め
 # （docs/adr/0078-plugin-version-is-commit-sha.md の決定 1）の結果なので数えない（版を消した後の CI の run 47609325835 で赤になった）
 ACCEPTED_WARNINGS = [("plugin.json → version", "No version specified")]
 
 
-def accepted(w):
+class Gap(typing.NamedTuple):
+    """標準との食い違い 1 件。"""
+
+    name: str | None   # プラグインの名前。どのプラグインの物でもなければ None
+    kind: str          # error・warning・advice（公式の検査）か repo（このリポジトリの決まり）
+    text: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Notice:
+    """公式の検査が出す誤り・警告・助言の 1 件。where は path（助言は file）で、フィールドが無ければ None。"""
+
+    where: str | None
+    message: str | None
+
+
+def _notices(rows: Sequence[Mapping[str, typing.Any]] | None, where: str = "path") -> tuple[Notice, ...]:
+    return tuple(Notice(x.get(where), x.get("message")) for x in rows or ())
+
+
+@dataclasses.dataclass(frozen=True)
+class Report:
+    """公式の検査 claude plugin validate --json の結果。"""
+
+    success: bool
+    errors: tuple[Notice, ...]
+    warnings: tuple[Notice, ...]
+    advice: tuple[Notice, ...]
+
+    @classmethod
+    def of(cls, raw: Mapping[str, typing.Any]) -> Report:
+        manifest = raw.get("manifest") or {}
+        return cls(bool(raw.get("success")), _notices(manifest.get("errors")), _notices(manifest.get("warnings")), _notices(raw.get("advice"), "file"))
+
+
+@dataclasses.dataclass(frozen=True)
+class PluginJson:
+    """plugin.json のうち、このチェックが見るフィールド。無いか形の違う物は None（欠けと形の違いは公式の検査が見る）。"""
+
+    description: str | None
+    author: str | None   # author.name
+
+    @classmethod
+    def of(cls, raw: Mapping[str, typing.Any]) -> PluginJson:
+        text, author = raw.get("description"), raw.get("author")
+        name = author.get("name") if isinstance(author, dict) else None
+        return cls(text if isinstance(text, str) else None, name if isinstance(name, str) else None)
+
+
+def accepted(w: Notice) -> bool:
     """公式の検査の警告 w が、受け入れる警告（ACCEPTED_WARNINGS）に当たるか。"""
-    path, msg = w.get("path") or "", w.get("message") or ""
+    path, msg = w.where or "", w.message or ""
     return any(path.endswith(p) and msg.startswith(m) for p, m in ACCEPTED_WARNINGS)
 
 
-def official_gaps(report, plugins, root):
-    """公式の検査の JSON report の、誤り・警告・助言を (プラグインの名前か None, 種別, 文) の並びで返す。種別は error・warning・advice。
+def official_gaps(report: Report, plugins: Sequence[Entry], root: pathlib.Path) -> list[Gap]:
+    """公式の検査の結果 report の、誤り・警告・助言の並び。
 
     受け入れる警告（ACCEPTED_WARNINGS）は返さない。plugins は marketplace.json の plugins の並び。警告の path の頭の plugins[<番号>] と、助言の file の置き場から、どのプラグインの物かを引く。
     どのプラグインの物でもない物（marketplace の誤り・警告）は名前を None にする。誤りは名前を引かない（外す一覧でも外さない）。
     """
-    out = []
-    manifest = report.get("manifest") or {}
-    errors = list(manifest.get("errors") or [])
-    if not report.get("success") and not errors:
-        errors.append({"path": "", "message": "success が false（誤りの一覧は空）"})
-    out += [(None, "error", f"誤り {e.get('path')}: {e.get('message')}") for e in errors]
-    for w in manifest.get("warnings") or []:
+    errors = report.errors
+    if not report.success and not errors:
+        errors = (Notice("", "success が false（誤りの一覧は空）"),)
+    out = [Gap(None, "error", f"誤り {e.where}: {e.message}") for e in errors]
+    for w in report.warnings:
         if accepted(w):
             continue
-        m = re.match(r"plugins\[(\d+)\]", w.get("path") or "")
-        name = plugins[int(m.group(1))]["name"] if m and int(m.group(1)) < len(plugins) else None
-        out.append((name, "warning", f"警告 {w.get('path')}: {w.get('message')}"))
-    dirs = {(root/p["source"]).resolve(): p["name"] for p in plugins if local(p)}
-    for a in report.get("advice") or []:
-        f = (root/(a.get("file") or "")).resolve()   # 相対のパスはルートから引く（絶対のパスは root/ を付けても変わらない）
+        m = re.match(r"plugins\[(\d+)\]", w.where or "")
+        name = plugins[int(m.group(1))].name if m and int(m.group(1)) < len(plugins) else None
+        out.append(Gap(name, "warning", f"警告 {w.where}: {w.message}"))
+    dirs = {(root/p.folder).resolve(): p.name for p in plugins if p.folder is not None}
+    for a in report.advice:
+        f = (root/(a.where or "")).resolve()   # 相対のパスはルートから引く（絶対のパスは root/ を付けても変わらない）
         name = next((n for d, n in dirs.items() if f.is_relative_to(d)), None)
-        out.append((name, "advice", f"助言 {a.get('file')}: {a.get('message')}"))
+        out.append(Gap(name, "advice", f"助言 {a.where}: {a.message}"))
     return out
 
 
-def local(entry):
-    """marketplace の項目が、このリポジトリの中のフォルダを指すか（相対パスの source）。
-
-    ほかのリポジトリを指す項目（source が github などの object。arsenal）は、ファイルがこのリポジトリに無いので、決まり 2〜4 の
-    手書きのチェックで見ない。その物の形はその物のリポジトリが守る（標準の「対象」）。項目そのもの（決まり 3 の description・version）は見る。
-    """
-    return isinstance(entry.get("source"), str)
-
-
-def entry_gap(entry):
+def entry_gap(entry: Entry) -> str | None:
     """marketplace の項目が、説明か版を自分で持つ理由（無ければ None）。決まり 3。"""
-    held = [k for k in ("description", "version") if k in entry]
-    return f"項目が {'・'.join(held)} を持つ（plugin.json の 1 か所に書く）" if held else None
+    return f"項目が {'・'.join(entry.held)} を持つ（plugin.json の 1 か所に書く）" if entry.held else None
 
 
-def manifest_gap(d):
+def manifest_gap(d: PluginJson) -> str | None:
     """plugin.json の説明が空白だけの理由（そうでなければ None）。欠けは公式の検査が警告する。決まり 3。"""
-    v = d.get("description")
-    return "plugin.json の description が空白だけ" if isinstance(v, str) and not v.strip() else None
+    return "plugin.json の description が空白だけ" if d.description is not None and not d.description.strip() else None
 
 
-def author_gap(d, owner):
+def author_gap(d: PluginJson, owner: str) -> str | None:
     """plugin.json の作者の名前が owner と違う理由（同じか、欠け・形の違いなら None。欠けと形の違いは公式の検査が見る）。決まり 2。"""
-    a = d.get("author")
-    name = a.get("name") if isinstance(a, dict) else None
-    return f"author.name が {name!r}（marketplace の owner.name {owner!r} と揃える）" if name and name != owner else None
+    return f"author.name が {d.author!r}（marketplace の owner.name {owner!r} と揃える）" if d.author and d.author != owner else None
 
 
-def install_gap(name, mk_name, text):
+def install_gap(name: str, mk_name: str, text: str) -> str | None:
     """README の本文 text に、入れ方の 2 行の欠け（揃えば None）。/plugin の形とシェルの形の両方を認める。決まり 4。"""
     lines = [
         ("marketplace を足す行", rf"(?<![\w./-])(?:/plugin|claude\s+plugin)\s+marketplace\s+add\s+{re.escape(REPO)}(?![\w./-])"),
@@ -110,40 +150,48 @@ def install_gap(name, mk_name, text):
     return f"README に {'・'.join(miss)} が無い" if miss else None
 
 
-def self_check():
-    """**チェックそのものを標本で測る**（違反が今 0 件でも、チェックが生きていることを毎回踏む）。"""
-    root = pathlib.Path("/r")
-    pl = [{"name": "a", "source": "./a"}, {"name": "w", "source": "./w"}]
-    rep = {"success": False,
-           "manifest": {"errors": [{"path": "owner", "message": "m"}],
-                        "warnings": [{"path": "plugins[1] plugin.json → author", "message": "m"},
-                                     {"path": "plugins", "message": "m"}, {"path": "plugins[9] x", "message": "m"}]},
-           "advice": [{"file": "/r/a/README.md", "message": "m"}, {"file": "/elsewhere/README.md", "message": "m"}]}
-    got = [(n, k) for n, k, _ in official_gaps(rep, pl, root)]
+def _kinds(report: Mapping[str, typing.Any], plugins: Sequence[Entry]) -> list[tuple[str | None, str]]:
+    """自己検査の手伝い: 公式の検査の JSON report から取れた食い違いの (名前, 種別) の並び。"""
+    return [(g.name, g.kind) for g in official_gaps(Report.of(report), plugins, pathlib.Path("/r"))]
+
+
+def _check_official() -> None:
+    """公式の検査の JSON の読み取りを標本で測る。"""
+    pl = [Entry.of({"name": "a", "source": "./a"}), Entry.of({"name": "w", "source": "./w"})]
+    got = _kinds({"success": False,
+                  "manifest": {"errors": [{"path": "owner", "message": "m"}],
+                               "warnings": [{"path": "plugins[1] plugin.json → author", "message": "m"},
+                                            {"path": "plugins", "message": "m"}, {"path": "plugins[9] x", "message": "m"}]},
+                  "advice": [{"file": "/r/a/README.md", "message": "m"}, {"file": "/elsewhere/README.md", "message": "m"}]}, pl)
     assert got == [(None, "error"), ("w", "warning"), (None, "warning"), (None, "warning"), ("a", "advice"), (None, "advice")], f"公式の検査の読み取りが、誤り・警告・助言をプラグインへ割り当て損ねている: {got}"
-    assert [(n, k) for n, k, _ in official_gaps({"success": False, "manifest": {}}, pl, root)] == [(None, "error")], \
+    assert _kinds({"success": False, "manifest": {}}, pl) == [(None, "error")], \
         "公式の検査の読み取りが、誤りの一覧の無い失敗を見落としている"
-    assert official_gaps({"success": True, "manifest": {"errors": [], "warnings": []}, "advice": []}, pl, root) == [], \
+    assert _kinds({"success": True, "manifest": {"errors": [], "warnings": []}, "advice": []}, pl) == [], \
         "公式の検査の読み取りが、何も無い結果から何かを拾っている"
     ver = {"path": "plugins[0] plugin.json → version", "message": "No version specified. Consider adding a version"}
-    assert official_gaps({"success": True, "manifest": {"warnings": [ver]}}, pl, root) == [], \
+    assert _kinds({"success": True, "manifest": {"warnings": [ver]}}, pl) == [], \
         "公式の検査の読み取りが、受け入れる version の無い警告を拾っている"
-    assert [(n, k) for n, k, _ in official_gaps({"success": True, "manifest": {"warnings": [
-        {**ver, "message": "Invalid version"}, {**ver, "path": "plugins[0] plugin.json → author"}]}}, pl, root)] == \
+    assert _kinds({"success": True, "manifest": {"warnings": [
+        {**ver, "message": "Invalid version"}, {**ver, "path": "plugins[0] plugin.json → author"}]}}, pl) == \
         [("a", "warning"), ("a", "warning")], "公式の検査の読み取りが、version の無い警告と違う警告まで捨てている"
-    assert entry_gap({"name": "a", "description": "x"}) and entry_gap({"name": "a", "version": "1.0.0"}), \
-        "配る形のチェックが、項目の説明・版を拾えていない"
-    assert entry_gap({"name": "a", "source": "./a", "strict": False}) is None, "配る形のチェックが、説明の無い項目まで拾っている"
-    assert local({"name": "a", "source": "./a"}) and not local({"name": "g", "source": {"source": "github", "repo": "o/g"}}), \
-        "配る形のチェックが、このリポジトリの中の項目とほかのリポジトリを指す項目を見分けられていない"
-    ext = [*pl, {"name": "g", "source": {"source": "github", "repo": "o/g"}}]
-    assert [(n, k) for n, k, _ in official_gaps({"success": True, "manifest": {"warnings": [{"path": "plugins[2] x", "message": "m"}]},
-                                                 "advice": [{"file": "/r/a/README.md", "message": "m"}]}, ext, root)] == \
+    ext = [*pl, Entry.of({"name": "g", "source": {"source": "github", "repo": "o/g"}})]
+    assert _kinds({"success": True, "manifest": {"warnings": [{"path": "plugins[2] x", "message": "m"}]},
+                   "advice": [{"file": "/r/a/README.md", "message": "m"}]}, ext) == \
         [("g", "warning"), ("a", "advice")], "公式の検査の読み取りが、ほかのリポジトリを指す項目の在る一覧で割り当てを損ねている"
-    assert manifest_gap({"description": " "}) and manifest_gap({"description": "x"}) is None and manifest_gap({}) is None, \
-        "配る形のチェックが、plugin.json の空白だけの説明を見分けられていない"
-    assert author_gap({"author": {"name": "x"}}, "o"), "配る形のチェックが、別の名前の作者を拾えていない"
-    assert author_gap({"author": {"name": "o", "email": "e"}}, "o") is None and author_gap({}, "o") is None, \
+
+
+def self_check() -> None:
+    """**チェックそのものを標本で測る**（違反が今 0 件でも、チェックが生きていることを毎回踏む）。"""
+    _check_official()
+    assert entry_gap(Entry.of({"name": "a", "description": "x"})) and entry_gap(Entry.of({"name": "a", "version": "1.0.0"})), \
+        "配る形のチェックが、項目の説明・版を拾えていない"
+    assert entry_gap(Entry.of({"name": "a", "source": "./a", "strict": False})) is None, "配る形のチェックが、説明の無い項目まで拾っている"
+    assert Entry.of({"name": "a", "source": "./a"}).folder == "./a" and Entry.of({"name": "g", "source": {"source": "github", "repo": "o/g"}}).folder is None, \
+        "配る形のチェックが、このリポジトリの中の項目とほかのリポジトリを指す項目を見分けられていない"
+    blank, filled, none = (manifest_gap(PluginJson.of(d)) for d in ({"description": " "}, {"description": "x"}, {}))
+    assert blank and filled is None and none is None, "配る形のチェックが、plugin.json の空白だけの説明を見分けられていない"
+    assert author_gap(PluginJson.of({"author": {"name": "x"}}), "o"), "配る形のチェックが、別の名前の作者を拾えていない"
+    assert author_gap(PluginJson.of({"author": {"name": "o", "email": "e"}}), "o") is None and author_gap(PluginJson.of({}), "o") is None, \
         "配る形のチェックが、正しい作者か、公式の検査が見る欠けまで拾っている"
     ok_slash = f"```\n/plugin marketplace add {REPO}\n/plugin install g@m\n```\n"
     ok_shell = f"1. 足す\n   claude plugin marketplace add {REPO}\n   claude  plugin install g@m\n"
@@ -157,39 +205,43 @@ def self_check():
         "配る形のチェックが、入れ方の行の欠け・別の名前・別の marketplace を拾えていない"
 
 
-def official_report(claude):
-    """公式の検査 claude plugin validate の結果の JSON。JSON でなければ、出力を添えて 1 で終わる。"""
+def official_report(claude: str) -> Report:
+    """公式の検査 claude plugin validate の結果。JSON でなければ、出力を添えて 1 で終わる。"""
     run = subprocess.run([claude, "plugin", "validate", str(ROOT), "--json"], capture_output=True, text=True, encoding="utf-8")
     try:
-        return json.loads(run.stdout)
+        return Report.of(json.loads(run.stdout))
     except json.JSONDecodeError:
         sys.exit(f"公式の検査の出力が JSON でない（終了の値 {run.returncode}）:\n{run.stdout}{run.stderr}")
 
 
-def repo_gaps(entry, mk):
-    """marketplace.json(mk)の項目 entry の、このリポジトリの決まりの欠けの並び。"""
+def repo_gaps(entry: Entry, mk: Market) -> list[str]:
+    """marketplace.json(mk)の項目 entry の、このリポジトリの決まりの欠けの並び。
+
+    ほかのリポジトリを指す項目（folder が None。arsenal）は、ファイルがこのリポジトリに無いので、決まり 2〜4 の手書きのチェックで見ない。
+    その物の形はその物のリポジトリが守る（標準の「対象」）。項目そのもの（決まり 3 の description・version）は見る。
+    """
     found = [entry_gap(entry)]
-    if local(entry):
-        sub = ROOT/entry["source"]
-        d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    if entry.folder is not None:
+        sub = ROOT/entry.folder
+        d = PluginJson.of(json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8")))
         readme = sub/"README.md"
         text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
-        found += [manifest_gap(d), author_gap(d, mk["owner"]["name"]), install_gap(entry["name"], mk["name"], text)]
+        found += [manifest_gap(d), author_gap(d, mk.owner), install_gap(entry.name, mk.name, text)]
     return [g for g in found if g]
 
 
-def main():
+def main() -> int:
     self_check()
     claude = shutil.which("claude")
     if not claude:
         print("PATH に claude（Claude Code）が無い。CI は test.yml の validate の job が入れる", file=sys.stderr)
         return 2
     report = official_report(claude)
-    mk = json.loads((ROOT/".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-    listed = {p["name"]: p for p in mk["plugins"]}
+    mk = read_market(ROOT)
+    listed = {p.name: p for p in mk.entries}
     assert EXEMPT <= set(listed), f"外す物 {sorted(EXEMPT - set(listed))} が marketplace.json に無い（外す一覧から消す）"
-    gaps = official_gaps(report, mk["plugins"], ROOT)
-    gaps += [(name, "repo", g) for name, entry in sorted(listed.items()) for g in repo_gaps(entry, mk)]
+    gaps = official_gaps(report, mk.entries, ROOT)
+    gaps += [Gap(name, "repo", g) for name, entry in sorted(listed.items()) for g in repo_gaps(entry, mk)]
     bad = [f"{name or 'marketplace'}: {g}（docs/standards/plugin-manifest.md）"
            for name, kind, g in gaps if name not in EXEMPT or kind == "error"]
     # 外した物が標準を満たしたら、外す一覧に残る理由が無い

@@ -11,13 +11,17 @@ render は、npm の global に入れた jsdom を使う（CI は .github/workfl
 （https://github.com/jsdom/jsdom#unimplemented-parts-of-the-web-platform ）ので、大きさは仮の値（要素の幅は字の数から・高さは 24px・
 描く所の幅は窓の幅から 100px と、本文の左に並べた目次の 236px を引いた物）で、置き場所の良し悪しは CALC の試験が見る。
 """
+from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import os
 import re
 import shutil
 import subprocess
+import typing
+from collections.abc import Mapping
 
 NODE = shutil.which("node")
 
@@ -79,18 +83,28 @@ process.stdin.on('end', async () => {
 """
 
 
-def _scripts(template):
+@dataclasses.dataclass(frozen=True)
+class Drawn:
+    """DOM_RUNNER が出す 1 行の JSON。"""
+
+    value: typing.Any   # probe が return した値（形は probe ごと）
+    errors: list[str]
+
+
+def _scripts(template: str) -> list[tuple[str, str]]:
     return [(attrs, body) for attrs, body in SCRIPT_RE.findall(template)]
 
 
-def _run(job, runner=RUNNER, env=None):
+def _run(job: Mapping[str, object], runner: str = RUNNER, env: Mapping[str, str] | None = None) -> typing.Any:
+    if NODE is None:
+        raise AssertionError("node が無い")
     got = subprocess.run([NODE, "-e", runner], input=json.dumps(job), capture_output=True, text=True, encoding="utf-8", env=env)
     if got.returncode != 0:
         raise AssertionError(f"node が落ちた: {got.stderr.strip()}")
     return json.loads(got.stdout)
 
 
-def body(template, name):
+def body(template: str, name: str) -> str:
     """雛形の中の関数 name（`function name(` の行から、同じ字下げの `}` の行まで）の字を返す。
 
     計算は calc で呼んで確かめ、ページがその計算を本当に呼ぶか（配線）だけをこの字で見る。無ければ AssertionError。
@@ -106,7 +120,7 @@ def body(template, name):
     raise AssertionError(f"雛形に関数 {name} が無い")
 
 
-def calc(template, expr):
+def calc(template: str, expr: str) -> typing.Any:
     """雛形の計算の塊（`<script id="calc">`）を読み、JS の式 expr の値を返す。"""
     blocks = [body for attrs, body in _scripts(template) if 'id="calc"' in attrs]
     if len(blocks) != 1:
@@ -115,7 +129,7 @@ def calc(template, expr):
 
 
 @functools.cache
-def _dom_env():
+def _dom_env() -> dict[str, str] | None:
     """npm の global のモジュールを require で読める環境変数の並び。npm が無ければ None。"""
     npm = shutil.which("npm")
     if not (NODE and npm):
@@ -124,18 +138,18 @@ def _dom_env():
     return {**os.environ, "NODE_PATH": got.stdout.strip()} if got.returncode == 0 else None
 
 
-def has_jsdom():
+def has_jsdom() -> bool:
     """render が使う jsdom を読めるか。"""
     env = _dom_env()
-    return env is not None and subprocess.run([NODE, "-e", "require('jsdom')"], capture_output=True, env=env).returncode == 0
+    return NODE is not None and env is not None and subprocess.run([NODE, "-e", "require('jsdom')"], capture_output=True, env=env).returncode == 0
 
 
-def render(page, probe, width=1400, broken=False):
+def render(page: str, probe: str, width: int = 1400, broken: bool = False) -> typing.Any:
     """ページの字 page を幅 width の窓に描き、JS の probe（async の関数の中身）が return した値を返す。
 
     描く間か probe の間にページのスクリプトが例外を投げたら、受け止めて reportError に渡した物も含めて AssertionError
     （broken が真なら、例外の後に残ったページを見る）。"""
-    got = _run({"page": page, "probe": probe, "width": width}, DOM_RUNNER, _dom_env())
-    if got["errors"] and not broken:
-        raise AssertionError("ページのスクリプトが例外を投げた:\n" + "\n".join(got["errors"]))
-    return got["value"]
+    got = Drawn(**_run({"page": page, "probe": probe, "width": width}, DOM_RUNNER, _dom_env()))
+    if got.errors and not broken:
+        raise AssertionError("ページのスクリプトが例外を投げた:\n" + "\n".join(got.errors))
+    return got.value

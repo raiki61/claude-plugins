@@ -24,12 +24,16 @@ Python の構文木（ast）だけで決める。
 
 終了コード: 0 = 基準どおり / 1 = 基準と違う・読めないファイルが在る
 """
+from __future__ import annotations
+
 import ast
 import json
 import pathlib
 import re
 import subprocess
 import sys
+import typing
+from collections.abc import Callable, Iterable, Sequence
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -43,40 +47,42 @@ CJK = re.compile("[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\u3400-\u
 CMP_OPS = (ast.Eq, ast.NotEq, ast.In, ast.NotIn)
 RE_FUNCS = {"compile", "search", "match", "fullmatch", "findall", "sub", "split"}
 RULES = ("rule3",)
+Counts = typing.Dict[str, typing.Dict[str, int]]   # {パス: {規則: 数}}（基準のファイルの形）
 
 
-def cjk(node):
+def cjk(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, str) and bool(CJK.search(node.value))
 
 
-def members(node):
+def members(node: ast.expr) -> list[ast.expr]:
     """node が定数なら [node]、タプル・リスト・集合ならその中の要素"""
     return list(node.elts) if isinstance(node, (ast.Tuple, ast.List, ast.Set)) else [node]
 
 
-def re_calls(tree):
+def re_calls(tree: ast.AST) -> Callable[[ast.expr], bool]:
     """re の関数の呼びかを答える関数。tree の import の別名（import re as X・from re import Y as Z）も見る"""
-    mods, names = {"re"}, set()
+    mods = {"re"}
+    names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             mods.update(a.asname or a.name for a in node.names if a.name == "re")
         elif isinstance(node, ast.ImportFrom) and node.module == "re":
             names.update(a.asname or a.name for a in node.names if a.name in RE_FUNCS)
 
-    def is_re(f):
+    def is_re(f: ast.expr) -> bool:
         if isinstance(f, ast.Name):
             return f.id in names
         return isinstance(f, ast.Attribute) and f.attr in RE_FUNCS and isinstance(f.value, ast.Name) and f.value.id in mods
     return is_re
 
 
-def compared(node):
+def compared(node: ast.Compare) -> list[ast.expr]:
     """比べる式（==・!=・in・not in）の両側。左はその物だけ、右はタプル・リスト・集合なら中も（標準の「守らせ方」の書き方どおり）"""
     sides = [node.left, *node.comparators]
     return [c for i, op in enumerate(node.ops) if isinstance(op, CMP_OPS) for c in [sides[i], *members(sides[i + 1])]]
 
 
-def called(node, is_re):
+def called(node: ast.Call, is_re: Callable[[ast.expr], bool]) -> list[ast.expr]:
     """呼びの引数のうち、字と比べる物（startswith・endswith の引数と、re の関数の型）"""
     if isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith"):
         return [c for a in node.args for c in members(a)]
@@ -85,26 +91,27 @@ def called(node, is_re):
     return node.args[:1] or [k.value for k in node.keywords if k.arg == "pattern"][:1]
 
 
-def hits(text):
+def hits(text: str) -> list[int]:
     """rule3 の行の一覧。構文木にできなければ SyntaxError のまま投げる"""
     tree = ast.parse(text)
     is_re = re_calls(tree)
-    r3 = {}   # 定数のノード → 行（比べる式の連なり a == "x" == b で同じ定数を 2 度数えない）
+    r3: dict[int, int] = {}   # 定数のノード → 行（比べる式の連なり a == "x" == b で同じ定数を 2 度数えない）
     for node in ast.walk(tree):
-        found = compared(node) if isinstance(node, ast.Compare) else called(node, is_re) if isinstance(node, ast.Call) else ()
+        found = compared(node) if isinstance(node, ast.Compare) else called(node, is_re) if isinstance(node, ast.Call) else []
         r3.update({id(c): c.lineno for c in found if cjk(c)})
     return sorted(r3.values())
 
 
-def files():
+def files() -> list[str]:
     out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", "*.py"], capture_output=True, text=True, encoding="utf-8",
                          check=True).stdout
     return sorted(p for p in out.split("\0") if p.endswith(".py"))
 
 
-def counts():
+def counts() -> tuple[Counts, list[str]]:
     """({パス: {rule: 数}}, 読めなかったファイルの一覧)。数が 0 のファイルと規則は載せない"""
-    out, unread = {}, []
+    out: Counts = {}
+    unread: list[str] = []
     for path in files():
         try:
             r3 = hits((ROOT / path).read_text(encoding="utf-8"))
@@ -118,9 +125,10 @@ def counts():
     return out, unread
 
 
-def moved(base, now):
+def moved(base: Counts, now: Counts) -> tuple[list[str], list[str]]:
     """基準 base と今の数 now の違い（増えた物の文の並び, 減った物の文の並び）"""
-    up, down = [], []
+    up: list[str] = []
+    down: list[str] = []
     for path in sorted(set(now) | set(base)):
         for rule in RULES:
             a, b = base.get(path, {}).get(rule, 0), now.get(path, {}).get(rule, 0)
@@ -129,19 +137,19 @@ def moved(base, now):
     return up, down
 
 
-def show_lines(paths):
+def show_lines(paths: Iterable[str]) -> None:
     for p in paths:
         for n in hits((ROOT / p).read_text(encoding="utf-8")):
             print(f"{p}:{n}: rule3 日本語の定数で比べている")
 
 
-def update(now):
+def update(now: Counts) -> None:
     """今の数 now を基準に書く。"""
     BASELINE.write_text(json.dumps(now, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print(f"VALUE_RULES_UPDATED {len(now)} ファイル")
 
 
-def show_moved(up, down):
+def show_moved(up: Sequence[str], down: Sequence[str]) -> None:
     for x in up:
         print(f"NG 増えた {x}（python3 tests/value-rules.py --list {x.split(':')[0]} で行を見て、"
               "docs/standards/machine-readable-values.md の決まり 3 に合わせて直す）")
@@ -149,7 +157,7 @@ def show_moved(up, down):
         print(f"NG 減った {x}（直したなら python3 tests/value-rules.py --update で基準を書き直して一緒に commit する）")
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if argv[:1] == ["--list"]:
         show_lines(argv[1:])
         return 0
@@ -161,7 +169,7 @@ def main(argv):
             update(now)
         return 1 if unread else 0
     try:
-        base = json.loads(BASELINE.read_text(encoding="utf-8"))
+        base: Counts = json.loads(BASELINE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"NG 基準 {BASELINE.relative_to(ROOT)} を読めない: {exc}")
         return 1

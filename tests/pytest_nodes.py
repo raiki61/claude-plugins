@@ -13,50 +13,64 @@ JUnit XML（--junitxml）を使わないのは、testcase の classname が node
   deselected は 0（読む側は並べない回でだけ使う）。
 - failed は呼び出し・前後の準備（setup・teardown）のどこかで落ちたテスト。errors は集めるときに落ちたファイル（読み込みの失敗など）。
 """
+from __future__ import annotations
+
+import dataclasses
 import json
 import os
+import subprocess
+import tempfile
+from collections.abc import Mapping, Sequence
 
 import pytest
 
 OUT = "PYTEST_NODES_OUT"
 
 
+@dataclasses.dataclass
+class Result:
+    """書く JSON の中身（フィールドの意味は頭の「書く形」）。"""
+
+    collected: list[str] = dataclasses.field(default_factory=list)
+    deselected: int = 0
+    failed: list[str] = dataclasses.field(default_factory=list)
+    errors: list[str] = dataclasses.field(default_factory=list)
+
+
 class _Nodes:
-    def __init__(self):
-        self.collected, self.deselected, self.failed, self.errors = [], 0, [], []
+    def __init__(self) -> None:
+        self.got = Result()
 
-    def pytest_collection_finish(self, session):
-        self.collected = [item.nodeid for item in session.items]
+    def pytest_collection_finish(self, session: pytest.Session) -> None:
+        self.got.collected = [item.nodeid for item in session.items]
 
-    def pytest_deselected(self, items):
-        self.deselected += len(items)
+    def pytest_deselected(self, items: Sequence[pytest.Item]) -> None:
+        self.got.deselected += len(items)
 
-    def pytest_collectreport(self, report):
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         if report.failed:
-            self.errors.append(report.nodeid)
+            self.got.errors.append(report.nodeid)
 
-    def pytest_runtest_logreport(self, report):
-        if report.failed and report.nodeid not in self.failed:
-            self.failed.append(report.nodeid)
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.failed and report.nodeid not in self.got.failed:
+            self.got.failed.append(report.nodeid)
 
     @pytest.hookimpl(tryfirst=True)   # ほかのプラグインの終わりの処理（空のファイルのチェックなど）が抜けても、先に書いておく
-    def pytest_sessionfinish(self, session):
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
         with open(os.environ[OUT], "w", encoding="utf-8") as f:
-            json.dump({"collected": self.collected, "deselected": self.deselected,
-                       "failed": self.failed, "errors": self.errors}, f, ensure_ascii=False)
+            json.dump(dataclasses.asdict(self.got), f, ensure_ascii=False)
 
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     # pytest-xdist の worker は書かない（報告は親へ送られ、親の同じフックに届く。worker も書くと同じファイルを奪い合う）
     if os.environ.get(OUT) and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Nodes(), "pytest_nodes_out")
 
 
-def run(argv, cwd, env=None):
-    """argv（`python -m pytest …` までの起動の列。`-p pytest_nodes` はここで足す）を走らせる ——（CompletedProcess, 結果の dict か None）。
+def run(argv: Sequence[str], cwd: str | os.PathLike[str],
+        env: Mapping[str, str] | None = None) -> tuple[subprocess.CompletedProcess[bytes], Result | None]:
+    """argv（`python -m pytest …` までの起動の列。`-p pytest_nodes` はここで足す）を走らせる ——（CompletedProcess, Result か None）。
     結果が None なのは pytest が終わりまで来なかった（起動の失敗・内部の誤り）とき。呼び元が終了コードと合わせて止める"""
-    import subprocess
-    import tempfile
     env = dict(os.environ if env is None else env)
     here = os.path.dirname(os.path.abspath(__file__))
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [here, env.get("PYTHONPATH")]))
@@ -67,7 +81,7 @@ def run(argv, cwd, env=None):
         got = subprocess.run([*argv, "-p", "pytest_nodes"], cwd=cwd, env=env, capture_output=True)
         try:
             with open(out, encoding="utf-8") as f:
-                return got, json.load(f)
+                return got, Result(**json.load(f))
         except ValueError:
             return got, None   # 空のまま（pytest が終わりまで来なかった）
     finally:

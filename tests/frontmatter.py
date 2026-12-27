@@ -5,14 +5,17 @@
 本文から分ける `---` の行だけ。読めない頭は黙って空にせず ValueError で止める（決まり 4）。
 PyYAML の無い環境は、呼ぶ側（tests/run.sh）が先に見て見送り（# SKIP pyyaml）にする。
 """
+from __future__ import annotations
+
 import re
+import typing
 
 import yaml
 
 FRONT_RE = re.compile(r"---\r?\n(.*?)\r?\n---\r?\n(.*)", re.S)
 
 
-def split(text):
+def split(text: str) -> tuple[dict[str, typing.Any], str]:
     """(頭の YAML の dict, 本文) を返す。頭が無い・YAML として読めない・dict でないときは ValueError。"""
     m = FRONT_RE.match(text.lstrip("﻿"))
     if not m:
