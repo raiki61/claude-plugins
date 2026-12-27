@@ -37,6 +37,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from nodes import role  # noqa: E402
+from ports import term  # noqa: E402
 
 SOURCE = "company"  # herdr pane report-metadata・workspace report-metadata の出どころ
 TOKENS = ("role", "account", "boss")  # 札に出す属性
@@ -149,7 +150,7 @@ def apply(ops, h):
         try:
             if o["label"]:
                 h.rename_pane(o["pane"], o["label"])
-            h.report_pane_metadata(o["pane"], SOURCE, o["display_agent"], o["title"], o["tokens"], o["clear_tokens"])
+            h.report_pane_metadata(o["pane"], SOURCE, term.PaneFace(o["display_agent"], o["title"], o["tokens"], o["clear_tokens"]))
             out.append({"pane": o["pane"], "status": "done", "detail": None})
         except h.Error as e:
             out.append({"pane": o["pane"], "status": "failed", "detail": str(e)})

@@ -12,6 +12,7 @@
 
 import os
 import re
+import typing
 
 import deliver_front
 import deliver_legacy
@@ -118,17 +119,24 @@ def questions(rows, view, read=read_text):
     return Q.questions(rows, view, _owner_qs(read))
 
 
-def model(rows, view, now, inboxes=(), notes=(), read=read_text):
-    """taskcore.views.model に、要約のファイルを read で読む読み手を付けて呼ぶ。"""
-    return V.model(rows, view, now, _owner_qs(read), inboxes, notes, gist=_gist(read))
+class Reading(typing.NamedTuple):
+    """たどって読んだログとその射影（read_view の答え）。inboxes は受信箱の並び、rows はログの行、view は rows を木にした射影（ledger.build）。"""
+    inboxes: list
+    rows: list
+    view: dict
+
+
+def model(got, now, notes=(), read=read_text):
+    """読んだログ got（Reading）から taskcore.views.model を、要約のファイルを read で読む読み手を付けて呼ぶ。"""
+    return V.model(got.rows, got.view, now, _owner_qs(read), got.inboxes, notes, gist=_gist(read))
 
 
 def read_view(starts, common_dir):
-    """打った場所の会社の受信箱から --todo と同じくログをたどり、(受信箱の並び, ログの行, 射影) を返す。--board の Snapshot（boardsnap）と、
+    """打った場所の会社の受信箱から --todo と同じくログをたどって読んだ Reading を返す。--board の Snapshot（boardsnap）と、
     MCP の stdio（mcp_stdio。毎回読み直す）が使う。"""
     inboxes, rows = todo.inboxes_from(starts, common_dir)
     view = ledger.build(rows, title_of=lambda f: deliver_legacy.task_title(f, 80), questions_of=todo.questions, reminders=remind.project(rows))
-    return inboxes, rows, view
+    return Reading(inboxes, rows, view)
 
 
 def inbox_for(starts, common_dir):

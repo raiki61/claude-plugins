@@ -132,7 +132,7 @@ class Fake:
 
 
 def core(env, fake, inbox_for=lambda i: None, spawn=None):
-    return api_core.Core(fake.ask, fake.note, fake.settle, inbox_for, now=lambda: 1800000000.0, env=env,
+    return api_core.Core(api_core.Entries(fake.ask, fake.note, fake.settle), inbox_for, now=lambda: 1800000000.0, env=env,
                          spawn=spawn or (lambda f: f()))
 
 
@@ -253,23 +253,23 @@ class Claim(Env):
         deliver.log(self.box, {"id": TID, "kind": "ask", "at": 1.0, "status": "sent", "title": "t",
                                "to": {"company": "co", "name": "dept"}, "from": {"name": "memoria"}})
         self.now = [1000.0]
-        self.c = api_core.Core(None, None, None, lambda i: (self.box, self.box) if i == TID else None, now=lambda: self.now[0], env=self.env)
+        self.c = api_core.Core(None, lambda i: (self.box, self.box) if i == TID else None, now=lambda: self.now[0], env=self.env)
 
     def test_acquire_heartbeat_release_write_claim_rows(self):
-        code, got = self.c.claim("acquire", TID, "memoria", "phone")
+        code, got = self.c.claim("acquire", TID, api_core.Taker("memoria", "phone"))
         self.assertEqual((code, got["lease"]["claimant"], got["lease"]["fence"]), (200, "memoria/phone", 1))
-        self.assertEqual(self.c.claim("acquire", TID, "muse", "ai")[0], 409)
+        self.assertEqual(self.c.claim("acquire", TID, api_core.Taker("muse", "ai"))[0], 409)
         self.now[0] += 10
-        self.assertEqual(self.c.claim("renew", TID, "memoria", "phone", fence=1)[0], 200)
-        self.assertEqual(self.c.claim("release", TID, "memoria", "phone", fence=1)[0], 200)
+        self.assertEqual(self.c.claim("renew", TID, api_core.Taker("memoria", "phone"), fence=1)[0], 200)
+        self.assertEqual(self.c.claim("release", TID, api_core.Taker("memoria", "phone"), fence=1)[0], 200)
         rows = [r for r in deliver.records(self.box) if r.get("kind") == "claim"]
         self.assertEqual([r["op"] for r in rows], ["acquire", "renew", "release"])
         self.assertTrue(all(r["id"] == TID and r["from"] == {"name": "memoria"} and r["via"] == "api" for r in rows))
 
     def test_unknown_task_is_404_and_bad_input_is_400(self):
-        self.assertEqual(self.c.claim("acquire", TID2, "memoria", "phone")[0], 404)
-        self.assertEqual(self.c.claim("acquire", TID, "memoria", "Bad/Name")[0], 400)
-        self.assertEqual(self.c.claim("renew", TID, "memoria", "phone")[0], 400)   # fence の書き忘れ
+        self.assertEqual(self.c.claim("acquire", TID2, api_core.Taker("memoria", "phone"))[0], 404)
+        self.assertEqual(self.c.claim("acquire", TID, api_core.Taker("memoria", "Bad/Name"))[0], 400)
+        self.assertEqual(self.c.claim("renew", TID, api_core.Taker("memoria", "phone"))[0], 400)   # fence の書き忘れ
 
     def test_public_task_hides_an_expired_lease(self):
         t = {"id": TID, "lease": {"claimant": "memoria/phone", "lease_expires_at": 10.0, "ttl_seconds": 300, "fence": 1}}
@@ -290,7 +290,7 @@ class Routes(Env):
             add_task=lambda body, who: (self.seen.append(("add", body, who)) or (202, {"id": TID, "state": "starting"})),
             add_note=lambda tid, body, who: (self.seen.append(("note", tid, body["text"], who)) or (200, {"id": NID, "task": tid})),
             settle=lambda qid, body, who: (self.seen.append(("settle", qid, who)) or (200, {"question": qid, "already": False, "closed": 1})),
-            claim=lambda op, tid, prefix, claimant, ttl, fence: (self.seen.append(("claim", op, prefix, claimant)) or (200, {"lease": None})),
+            claim=lambda op, tid, taker, ttl, fence: (self.seen.append(("claim", op, taker.prefix, taker.name)) or (200, {"lease": None})),
             task_view=lambda view, tid, now: (404, {"reason": "not_found"}))
         snap = types.SimpleNamespace(fresh=lambda: (b"{}", 1), view={"schema": 1, "tasks": {}, "roots": []}, qs=[],
                                      cond=threading.Condition(), starts=[], common_dir=lambda *a: None)

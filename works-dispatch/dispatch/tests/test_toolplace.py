@@ -52,7 +52,7 @@ class Place(unittest.TestCase):
         git("-C", self.src, "push", "-q", "origin", "main")
 
     def place(self, tool="copy", paths=()):
-        return toolplace.place(self.src, self.inbox, tool, self.ports, paths, say=self.said.append)
+        return toolplace.place(self.src, self.inbox, {"name": tool, "paths": paths}, self.ports, toolplace.Wait(say=self.said.append))
 
     def places(self):
         return [e["path"] for e in gitx.listed_worktrees(self.src) if tools.is_place(e["path"])]
@@ -195,7 +195,7 @@ class Place(unittest.TestCase):
         self.addCleanup(self.drop_places)
         code = ("import os, sys, time, types; sys.path.insert(0, sys.argv[1]); import gitx, toolplace; toolplace.PARALLEL = 2\n"
                 "ports = types.SimpleNamespace(git=gitx, free_bytes=lambda paths: None)\n"
-                "with toolplace.place(sys.argv[2], sys.argv[3], 'copy', ports):\n    open(os.path.join(sys.argv[4], str(os.getpid())), 'w').close(); time.sleep(600)\n")
+                "with toolplace.place(sys.argv[2], sys.argv[3], {'name': 'copy', 'paths': ()}, ports):\n    open(os.path.join(sys.argv[4], str(os.getpid())), 'w').close(); time.sleep(600)\n")
         killed = [subprocess.Popen([sys.executable, "-X", "utf8", "-c", code, str(DISPATCH), self.src, self.inbox, ran_dir], stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL) for _ in range(3)]   # 2 本が走り、1 本が待つ
         try:

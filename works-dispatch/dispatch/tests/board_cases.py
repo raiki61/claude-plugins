@@ -92,10 +92,10 @@ def retired(at, path="/co/dept", status="done"):
 CHOOSE, CONFIRM = deliver.OWNER_KEYS["owner:choose"], deliver.OWNER_KEYS["owner:confirm"]
 
 
-def run(rows, now=NOW, read=None, **kw):
+def run(rows, now=NOW, read=None, inboxes=(), notes=()):
     """ログの行から --board の射影（boardview.model）。行は ledger.merge で時刻の順にする。"""
     rows = ledger.merge(rows)
-    return boardview.model(rows, ledger.build(rows), now=now, read=read or (lambda _: None), **kw)
+    return boardview.model(boardview.Reading(inboxes, rows, ledger.build(rows)), now, notes, read or (lambda _: None))
 
 
 def ids(entries):

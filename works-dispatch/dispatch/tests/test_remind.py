@@ -12,11 +12,14 @@ import unittest
 from unittest import mock
 
 from . import schemacheck
+import autoask
 import gitx
 import orders
 import convos
+import deliver_target
 import deliver_find
 import reminds
+import roster
 import todo
 from nodes import deliver, wake
 from taskcore import ledger, remind, todoview
@@ -224,7 +227,8 @@ class Flow(unittest.TestCase):
     def asker(self, company, ask):
         """立っていない担当者へ頼む口（reminds.asker）。頼む道（orders.ask）は ask に替える。"""
         with mock.patch.object(orders, "current_role", lambda settings, g: same_role), mock.patch.object(orders, "ask", ask):
-            yield reminds.asker(company, [company], None, self.ports, argparse.Namespace(dry_run=False, config=None), None)
+            yield reminds.asker(company, roster.Survey(None, (), {}, [], [company], None, []),
+                                autoask.AutoAsk(argparse.Namespace(dry_run=False, config=None), self.ports, None))
 
     def notified(self, **kw):
         return reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, **kw)
@@ -235,7 +239,7 @@ class Flow(unittest.TestCase):
         kept = {"attrs": {"name": "点検", "role": "担当", "lifecycle": gitx.PERSISTENT}, "path": "/co/k", "branch": "work/k"}
 
         def route(holder, company):
-            return reminds.route(holder, [company], str(self.root), same_role)
+            return reminds.route(holder, deliver_target.Book([company], str(self.root), same_role))
         self.assertIsNone(route("co/仕組み", self.company([self.desk(), standing], [self.DUTY])))
         self.assertEqual(route("co/仕組み", self.folded_company())[0], "co/仕組み")
         self.assertEqual(route("co/作業：abc123", self.folded_company())[0], "co")

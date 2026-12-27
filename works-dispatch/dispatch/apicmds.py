@@ -48,7 +48,7 @@ def _child_env(env, mcp):
 
 
 def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
-    """受け口の層（api_core.Core）に渡す値を返す入口の 3 つ（設計の 3 の「値を返す入口」と 8）。どれも CLI の --ask・--note・--settle を、
+    """受け口の層（api_core.Core）に渡す値を返す入口の 3 つ（api_core.Entries。設計の 3 の「値を返す入口」と 8）。どれも CLI の --ask・--note・--settle を、
     この dispatch.py を別の処理として打って通す（止める条件が CLI とずれない。--board の糸の中で print を拾い合わない。部署を立てる途中で
     落ちても --board を巻き込まない）。期限は足さない（D5。CLI の --ask を手で打つのと同じに、終わるまで待つ）。会話の id（chat.SESSION_ENV）は渡さない: --board を会話の中から立てても、API から来たタスクの
     依頼元はトークンの名前で、その会話ではない。
@@ -88,7 +88,7 @@ def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
         said = ["--answer", f"--text={req['answer']}"] if req.get("answer") else [f"--text={req['why']}"] if req.get("why") else []
         return call(["--settle", req["question"], *boss(req), f"--via={req['via']}", *said])
 
-    return ask, note, settle
+    return api_core.Entries(ask, note, settle)
 
 
 def commands(a, ports):
@@ -110,7 +110,7 @@ def mcp(a, ports):
     if not a.mcp:
         return routing.NEXT
     where = mcp_stdio.place(ports.env, os.getcwd())
-    return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(*api_entries(where, env=ports.env, mcp=True), inbox_for,
+    return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(api_entries(where, env=ports.env, mcp=True), inbox_for,
                                                                          env=ports.env, spawn=mcp_stdio.spawn))
 
 
@@ -123,8 +123,8 @@ def _claim(a, ports, op, tid):
     if not common:
         print("止めた: 打った場所が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
-    core = api_core.Core(None, None, None, boardview.inbox_for([deliver.inbox_of(common)], ports.git.common_dir), env=ports.env)
-    code, got = core.claim(op, tid, api_core.LOCAL, a.claimant, a.ttl, a.fence, via=None)
+    core = api_core.Core(None, boardview.inbox_for([deliver.inbox_of(common)], ports.git.common_dir), env=ports.env)
+    code, got = core.claim(op, tid, api_core.Taker(api_core.LOCAL, a.claimant, via=None), a.ttl, a.fence)
     lease = got.get("lease")
     if code == 200:
         print(f"{tid}: " + (f"取り手 {lease['claimant']}・fence {lease['fence']}・期限 "

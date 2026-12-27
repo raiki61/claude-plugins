@@ -31,7 +31,7 @@ def forwarded_to(ask_id, ports, cwd, companies):
 
 
 def read_ledger(ports, cwd, companies):
-    """打った場所の会社と herdr に開いている会社の受信箱から、--todo と同じく行が指すほかの会社の受信箱へたどった (受信箱の並び, 全部の行)。"""
+    """打った場所の会社と herdr に開いている会社の受信箱から、--todo と同じく行が指すほかの会社の受信箱へたどって読んだ todo.Logs。"""
     return todo.inboxes_from(inboxes_of(ports, cwd, companies), ports.git.common_dir)
 
 
@@ -46,7 +46,7 @@ def find_queued(ask_id, config_path, ports, cwd, companies=None):
     notes = []
     if companies is None:
         try:
-            companies = roster.survey(config_path, ports)[4]
+            companies = roster.survey(config_path, ports).companies
         except term.Error as e:
             companies = []
             notes.append(f"{term.NAME} を読めないので、打った場所の会社の順番待ちだけを探した（{e}）")

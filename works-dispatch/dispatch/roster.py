@@ -8,7 +8,7 @@ import os
 import pathlib
 import re
 import sys
-from typing import NamedTuple
+import typing
 
 from kit import filex, procx
 import config
@@ -32,9 +32,10 @@ def load_accounts(config_path, notes):
     return cfg, cfg.accounts, path
 
 
-class Survey(NamedTuple):
-    """survey が 1 度に読んだ物: 設定（読めなければ None）・アカウントの並び・会話の一覧（アカウントの名前 → 並び）・ペイン・会社の並び・
-    設定の置き場・注記。同じ時に読んだ物どうしでないと名前と会話を引き合わせられないので、組のまま渡す。"""
+class Survey(typing.NamedTuple):
+    """herdr に開いている会社と部署を 1 回で読んだ物（survey の答え）。同じ時に読んだ物どうしでないと名前と会話を引き合わせられないので、
+    組のまま渡す。cfg は設定（読めなければ None）、sessions は会話の一覧（アカウントの名前 → 並び）、companies は会社の並び（tree.build）、
+    settings は設定の置き場、notes は注記。"""
     cfg: config.Config | None
     accounts: tuple
     sessions: dict
@@ -45,7 +46,7 @@ class Survey(NamedTuple):
 
 
 def survey(config_path, ports):
-    """herdr に開いている会社と部署を読む（shapes.survey_companies と同じ読み方）。Survey。herdr を読めなければ term.Error。"""
+    """herdr に開いている会社と部署を読む（shapes.survey_companies と同じ読み方）。Survey を返す。herdr を読めなければ term.Error。"""
     notes = []
     cfg, accounts_, path = load_accounts(config_path, notes)
     sessions_ = {}
@@ -63,30 +64,30 @@ def survey(config_path, ports):
     roots = tree.roots(ports.term.workspaces(), panes, ports.common_of,
                        list(dict.fromkeys(s["cwd"] for items in sessions_.values() for s in items if s.get("cwd"))))
     settings = os.path.dirname(path)
-    companies = companies_of(roots, panes, sessions_, settings, ports, notes)
-    return Survey(cfg, accounts_, sessions_, panes, companies, settings, notes)
+    companies, unread = companies_of(roots, panes, sessions_, settings, ports)
+    return Survey(cfg, accounts_, sessions_, panes, companies, settings, notes + unread)
 
 
-def companies_of(roots, panes, sessions_, settings, ports, notes):
-    """会社のルートの並び（tree.roots）から、会社ごとの部署を組み立てる（tree.build）。worktree を並べられない会社は部署を空にし、
-    訳を notes に足す（survey と shapes.survey_companies が同じ読み方をする）。"""
-    places_of = {}
+def companies_of(roots, panes, sessions_, settings, ports):
+    """会社のルートの並び（tree.roots）から、会社ごとの部署を組み立てる（tree.build）。(会社の並び, 注記の並び)。worktree を並べられない
+    会社は部署を空にし、訳を注記に書く（survey と shapes.survey_companies が同じ読み方をする）。"""
+    places_of, notes = {}, []
     for root in roots:
         try:
             places_of[root] = ports.term.worktrees(root)
         except term.Error as e:
             places_of[root] = []
             notes.append(f"{root}: worktree を並べられない（{e}）")
-    return tree.build(roots, places_of, tree.Seen(panes, sessions_), ports.attrs, lambda root: tree.read_info(root, settings, ports.git))
+    return tree.build(roots, places_of, tree.Seen(panes, sessions_), ports.attrs, lambda root: tree.read_info(root, settings, ports.git)), notes
 
 
 # --say・--nudge の宛先の「#番号」か「会社/#番号」（PR の番号）
 PR_TARGET = re.compile(r"^(?:(?P<company>.+)/)?#(?P<number>\d+)$")
 
 
-def find_place(companies, here_root, target, current, cfg, ports):
+def find_place(book, target, cfg, ports):
     """--say・--nudge の宛先から (会社, 場所の 1 行)。場所の 1 行は tree.build の部署の 1 行で、--pr・--issue で開いた役の無い会話の
-    作業場も入る。here_root は打った会社のルート、current は find_target の役の名前の引き直し。引く順は次のとおり。
+    作業場も入る。book は deliver_target.Book。引く順は次のとおり。
     1. PR の番号（「#番号」か「会社/#番号」）: その PR のブランチの作業場。会社を書かなければ打った会社を先に引き、無ければ開いている
        ほかの会社から引く（_pr_place）。
     2. 部署の名前・前の名前・「会社/名前」・会社の名前（その会社の窓口。deliver_target.find_target）。
@@ -95,15 +96,15 @@ def find_place(companies, here_root, target, current, cfg, ports):
     target = target.strip()
     pr = PR_TARGET.match(target)
     if pr:
-        return _pr_place(pr, target, companies, here_root, cfg, ports)
+        return _pr_place(pr, book, cfg, ports)
     try:
-        got = deliver_target.find_target(companies, here_root, target, None, current)
+        got = deliver_target.find_target(book, target)
         if got["department"] is not None:
             return got["company"], got["department"]
         why = f"「{target}」の役の部署が立っていない（--say・--nudge は部署を立てない。頼むなら --ask で頼む）"
     except deliver_target.DeliverError as e:
         why = str(e)
-    hit = _branch_place(companies, target)
+    hit = _branch_place(book.companies, target)
     if hit is not None:
         return hit
     raise deliver_target.DeliverError(f"{why}。ブランチの名前（「ブランチ」か「会社/ブランチ」）の作業場も無い（宛先は --tree で見る）")
@@ -125,9 +126,10 @@ def _branch_place(companies, target):
     return None
 
 
-def _pr_in_named(named, number, target, companies, here_root, cfg, ports):
-    """会社を書いた宛先の (会社, その PR のブランチの作業場の 1 行)。その会社で 1 つに決まらなければ DeliverError。"""
-    company = deliver_target.pr_company(named, target, companies, here_root)
+def _pr_in_named(pr, book, cfg, ports):
+    """会社を書いた宛先（pr は PR_TARGET の当たり）の (会社, その PR のブランチの作業場の 1 行)。その会社で 1 つに決まらなければ DeliverError。"""
+    number = pr.group("number")
+    company = deliver_target.pr_company(pr.group("company"), pr.string, book)
     head = _pr_head(company, number, cfg, ports)
     hits = [d for d in company["departments"] if head and d.get("branch") == head]
     if len(hits) != 1:
@@ -149,8 +151,8 @@ def _pr_hits(group, number, cfg, ports, unread):
     return hits
 
 
-def _pr_place(pr, target, companies, here_root, cfg, ports):
-    """PR の番号の宛先から (会社, その PR のブランチの作業場の 1 行)。会社を書いた宛先はその会社だけを引く。書かない「#番号」は、
+def _pr_place(pr, book, cfg, ports):
+    """PR の番号の宛先（pr は PR_TARGET の当たり）から (会社, その PR のブランチの作業場の 1 行)。会社を書いた宛先はその会社だけを引く。書かない「#番号」は、
     打った会社を先に引き、当たらなければ開いているほかの会社のうち、その番号の PR のブランチの作業場を持つ物を引く（PR の番号は
     リポジトリごとなので、ほかの会社の PR を、打った会社の PR として引いて断っていた。2026-12-10、claude-plugins の本社から
     example-app の #3291 に宛てた回。タスク 1ff462）。2 つ以上の会社で当たれば止める。当たらなければ DeliverError。"""
@@ -158,10 +160,10 @@ def _pr_place(pr, target, companies, here_root, cfg, ports):
     if cfg is None:
         raise deliver_target.DeliverError(f"設定を読めないので、PR #{number} のリポジトリを決められない（部署の名前かブランチの名前で宛てる）")
     if pr.group("company"):
-        return _pr_in_named(pr.group("company"), number, target, companies, here_root, cfg, ports)
-    here = [c for c in companies if here_root and filex.same(c["root"], here_root)]
+        return _pr_in_named(pr, book, cfg, ports)
+    here = book.home()
     unread = []
-    for group in (here, [c for c in companies if c not in here]):
+    for group in (here, [c for c in book.companies if c not in here]):
         hits = _pr_hits(group, number, cfg, ports, unread)
         if len(hits) == 1:
             return hits[0]

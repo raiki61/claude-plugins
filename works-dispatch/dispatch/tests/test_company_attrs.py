@@ -8,6 +8,7 @@ import urllib.parse
 from .test_provision import git, make_world
 import gitx
 import herdr as real_herdr
+import herdr_call
 import treelines
 from nodes import provision, role, tree
 from . import scratch, write
@@ -158,17 +159,17 @@ class HerdrPorts(unittest.TestCase):
                 pass
         env = {"HERDR_SOCKET_PATH": "/s/herdr.sock"}
         ok = lambda path: Sock(b'{"id":"works-dispatch","result":{"type":"workspace_list"}}\n')   # noqa: E731
-        real_herdr.move_workspace("w3", 1, request=lambda m, p: real_herdr._request(m, p, env=env, connect=ok))
+        real_herdr.move_workspace("w3", 1, request=lambda m, p: herdr_call.request(m, p, env=env, connect=ok))
         self.assertEqual((sent[0]["method"], sent[0]["params"]), ("workspace.move", {"workspace_id": "w3", "insert_index": 1}))
         bad = lambda path: Sock(b'{"id":"works-dispatch","error":{"code":"workspace_not_found","message":"x"}}\n')   # noqa: E731
         with self.assertRaises(real_herdr.Error) as got:
-            real_herdr._request("workspace.move", {}, env=env, connect=bad)
+            herdr_call.request("workspace.move", {}, env=env, connect=bad)
         self.assertEqual(got.exception.detail, "workspace_not_found")
         run = fake_runner(json.dumps({"status": "running", "running": True, "socket": "/c/herdr.sock"}))
-        self.assertEqual(real_herdr._socket_path({}, run), "/c/herdr.sock")   # herdr の外からは herdr status server --json で引く
+        self.assertEqual(herdr_call.socket_path({}, run), "/c/herdr.sock")   # herdr の外からは herdr status server --json で引く
         self.assertEqual(run.calls, [["herdr", "status", "server", "--json"]])
         with self.assertRaises(real_herdr.Error):
-            real_herdr._socket_path({}, fake_runner("server:\n  socket: /c/herdr.sock\n"))   # 人向けの文は読まない
+            herdr_call.socket_path({}, fake_runner("server:\n  socket: /c/herdr.sock\n"))   # 人向けの文は読まない
 
     def test_rename_workspace_passes_the_label_as_one_argument(self):
         run = fake_runner(json.dumps({"result": {"type": "workspace_info"}}))
@@ -177,7 +178,7 @@ class HerdrPorts(unittest.TestCase):
 
     def test_metadata_sets_and_clears_in_one_call(self):
         run = fake_runner("")
-        real_herdr.report_pane_metadata("p", "company", "調べ役", None, {"role": "調べ役"}, ["boss"], runner=run)
+        real_herdr.report_pane_metadata("p", "company", real_herdr.PaneFace("調べ役", None, {"role": "調べ役"}, ["boss"]), runner=run)
         self.assertEqual(run.calls, [["herdr", "pane", "report-metadata", "p", "--source", "company", "--display-agent", "調べ役",
                                       "--clear-title", "--token", "role=調べ役", "--clear-token", "boss"]])
 

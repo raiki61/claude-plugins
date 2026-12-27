@@ -252,7 +252,8 @@ def _move_desk(command, survey, target, order):
                  wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: order.hold}, ports)
     handoff, settle_handoff = movetext.handoff(ports.git.git_dir(root))
     text = movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + movetext.shells_said(ended.shells) + handoff
-    got = launch.start_named(acc.command, talk.pane, attrs.get("name") or "窓口", text, ports.term, settings=conf, model=model, effort=effort)
+    told = launch.Talk(attrs.get("name") or "窓口", conf, text, model=model, effort=effort)
+    got = launch.start_named(acc.command, talk.pane, told, ports.term)
     if got["status"] == "ready":
         settle_handoff()
         return 0, "。".join(x for x in (warn, distrust, movetext.shells_said(ended.shells).strip()) if x) or None

@@ -221,7 +221,7 @@ class AskWorld(FlowWorld):
 
     def bare_department(self):
         """--tree と同じ読みで引いた、(会社 src の行, 素の名前の部署「調べ」の行)。"""
-        companies = roster.survey(self.cfg, self.ports)[4]
+        companies = roster.survey(self.cfg, self.ports).companies
         company = next(c for c in companies if c["name"] == "src")
         return company, next(d for d in company["departments"] if os.path.realpath(d["path"]) == os.path.realpath(self.place))
 

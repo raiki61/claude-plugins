@@ -448,7 +448,7 @@ class Launch(unittest.TestCase):
 
     def started(self, posix, **kw):
         h = FakeHerdr()
-        got = launch.start_background(self.ROW, "P0", "直し", "s.json", "タスク", h, posix=posix, pause=lambda: None, **kw)
+        got = launch.start_background(self.ROW, "P0", launch.Talk("直し", "s.json", "タスク", **kw), h, launch.Shell(posix=posix, pause=lambda: None))
         return got, [w[2] for w in h.writes if w[0] == "run"][0]
 
     def test_model_is_put_before_the_first_text(self):

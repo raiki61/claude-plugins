@@ -73,7 +73,7 @@ def _compact_effect(sessions, base, asked_cost):
     comp = {"low": _comp_blank(), "high": _comp_blank()}
     for s in sessions:
         for side, line in zip(comp, lines_of(s, base["seen_line"])):
-            s.compacts(comp[side], line, base["auto_post"], base["turn_new"], base["rebuild"])
+            s.compacts(comp[side], renttalk.Baseline(line, base["auto_post"], base["turn_new"], base["rebuild"]))
     for c in comp.values():
         c["net"] = c["kept"] + c["first"] + c["base_first"] + c["base_summary"] - c["summary"] - asked_cost
         n_comp = c["count"]["judged"] + c["count"]["cut"]

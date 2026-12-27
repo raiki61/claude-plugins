@@ -85,7 +85,7 @@ def todo_commands(a, ports):
 def board_commands(a, ports):
     """--board と --settle。"""
     if a.board:
-        return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(*apicmds.api_entries(os.getcwd()), inbox_for, env=ports.env))
+        return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(apicmds.api_entries(os.getcwd()), inbox_for, env=ports.env))
     if a.settle is not None:
         out = {}
         rc = boardsettle.settle(a, ports, os.getcwd(), out)

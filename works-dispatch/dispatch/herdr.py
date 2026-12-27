@@ -1,7 +1,8 @@
-"""herdr への口。dispatch で herdr を呼ぶのはこの 1 か所だけ（設計書のセクション 4）。
+"""herdr への口。dispatch で herdr を呼ぶのはこの 1 か所だけ（設計書のセクション 4）。呼ぶ道と答えの包みは herdr_call.py、herdr が返さない
+処理の argv を読むのは herdr_argv.py に分けてある（どちらもこのファイルだけが使う）。
 
 herdr は版が 0.x で互換を約束していない。herdr の文書は、ローカルの版の API を `herdr api schema` で確かめるよう求めている。
-出力の形が変わって壊れたら、直すのはこのファイルだけになる。出力の形は 2026-10-14 と 2026-10-15 に herdr 0.9.3 の実物で読んだ。
+出力の形が変わって壊れたら、直すのはこの 3 本だけになる。出力の形は 2026-10-14 と 2026-10-15 に herdr 0.9.3 の実物で読んだ。
 
 作業場の場所（元の clone の git worktree）も、作る・並べる・開く・消すをここに寄せる（worktrees・create_worktree・open_worktree・
 remove_worktree）。ノードは「ブランチの場所」の言葉だけで書き、herdr の worktree の口の形を知らない。
@@ -22,12 +23,15 @@ agent_session〕にそろえた。herdr の名前と同じ字の鍵も、herdr �
 - 作業場（workspaces）・ブランチの場所（worktrees）・開いた場所（create_worktree・open_worktree）・消した場所（remove_worktree）は、各関数の説明
 """
 
+import dataclasses
 import json
 import os
-import socket
 import subprocess
 import time
 
+import herdr_argv
+import herdr_call
+from herdr_call import HerdrError
 from kit import cmdrun
 
 STALLED = "agent_prompt_stalled"
@@ -35,61 +39,10 @@ STALLED = "agent_prompt_stalled"
 
 NAME = "herdr"   # 使う人に見せる文で、この口の向こうのツールを呼ぶ名前（口の外の文はこれを差し込み、ツールの名前を書かない）
 PANE_ENV = "HERDR_PANE_ID"   # ペインの中の処理に渡る、そのペインの id（裏の会話では別のペインを指すことがある）
-
-
-class HerdrError(Exception):
-    """herdr の呼び出しの失敗。detail は herdr の誤りの code（無ければ出力の字）で、呼ぶ側が字で比べる（agent_not_found など）。
-    message は herdr が code に添えた文（git の断りの文など。無ければ None）で、画面とログの detail に出す字（str）にだけ入る。
-    前は code だけを出し、作業場を作れなかった訳が「worktree_create_failed」だけで分からなかった（my_notes のタスク e77306）。"""
-
-    def __init__(self, argv, detail, message=None):
-        super().__init__(f"{' '.join(argv[:3])}: {detail}" + (f"（{message}）" if message else ""))
-        self.argv = argv
-        self.detail = detail
-        self.message = message
-
-
 Error = HerdrError   # 口の外が受ける名前（ports.term.Error）
 
 
 _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
-
-
-def _error(text):
-    """herdr の誤りの答え（{"error": {"code": …, "message": …}}）から (code, message)。message は行を「 ／ 」でつないで 300 字まで
-    （git の断りは「Preparing worktree …」の後の行に fatal: の訳が来るので、後ろを残す）。誤りの答えでなければ (None, None)。"""
-    try:
-        obj = json.loads(text)
-    except (TypeError, ValueError):
-        return None, None
-    err = obj.get("error") if isinstance(obj, dict) else None
-    if not isinstance(err, dict):
-        return None, None
-    msg = err.get("message")
-    msg = " ／ ".join(x.strip() for x in msg.splitlines() if x.strip())[-300:] if isinstance(msg, str) else ""
-    return err.get("code"), (msg or None)
-
-
-def _failed(argv, p):
-    """0 以外で終わった herdr の呼び出し p の HerdrError。誤りの答えが無ければ、出力の字を detail にする。"""
-    code, message = _error(p.stdout)
-    if not code:
-        code, message = _error(p.stderr)
-    return HerdrError(argv, code or (p.stderr or p.stdout).strip()[:300], message)
-
-
-def _call(argv, runner, quiet_ok=False):
-    """herdr を呼び、成功なら result を返す。失敗は (code, 文) を持つ HerdrError。
-    quiet_ok は、成功しても何も出さない書く口（pane run・workspace close）のためのもの。"""
-    p = runner(argv)
-    if p.returncode != 0:
-        raise _failed(argv, p)
-    if quiet_ok and not p.stdout.strip():
-        return {}
-    try:
-        return json.loads(p.stdout).get("result", {})
-    except (ValueError, AttributeError):
-        raise HerdrError(argv, f"JSON でない出力: {p.stdout[:200]!r}")
 
 
 def _pane(p):
@@ -103,11 +56,11 @@ def _pane(p):
 
 def panes(runner=_default_runner):
     """ペインの並び（口の形のペイン）。読む口。"""
-    return [_pane(p) for p in _call(["herdr", "pane", "list"], runner).get("panes", [])]
+    return [_pane(p) for p in herdr_call.call(["herdr", "pane", "list"], runner).get("panes", [])]
 
 
 def workspace_labels(runner=_default_runner):
-    ws = _call(["herdr", "workspace", "list"], runner).get("workspaces", [])
+    ws = herdr_call.call(["herdr", "workspace", "list"], runner).get("workspaces", [])
     return {w["workspace_id"]: w.get("label") for w in ws}
 
 
@@ -118,7 +71,7 @@ def workspaces(runner=_default_runner):
     tokens は作業場の印（workspace report-metadata で付けた物。出どころを混ぜた 名前 → 値）。
     形は 2026-10-16 に herdr 0.9.3 で読んだ（workspace list の worktree フィールドの repo_root。tokens は 2026-10-17 に同じ版で見た）。"""
     out = []
-    for w in _call(["herdr", "workspace", "list"], runner).get("workspaces", []):
+    for w in herdr_call.call(["herdr", "workspace", "list"], runner).get("workspaces", []):
         wt = w.get("worktree") if isinstance(w.get("worktree"), dict) else {}
         out.append({"workspace_id": w["workspace_id"], "label": w.get("label"), "repo_root": _norm(wt.get("repo_root")),
                     "path": _norm(wt.get("checkout_path")), "linked": bool(wt.get("is_linked_worktree")),
@@ -128,7 +81,7 @@ def workspaces(runner=_default_runner):
 
 def agent(target, runner=_default_runner):
     """1 つのペインの会話の情報（口の形の {agent, agent_status}）。読む口。"""
-    got = _call(["herdr", "agent", "get", target], runner).get("agent") or {}
+    got = herdr_call.call(["herdr", "agent", "get", target], runner).get("agent") or {}
     return {"agent": got.get("agent"), "agent_status": got.get("agent_status")}
 
 
@@ -180,35 +133,45 @@ def report_activity(pane, text, ttl_ms, spawn=_spawn):
 
 def run(pane, command, runner=_default_runner):
     """ペインのシェルにコマンドを打ち込み、Enter まで送る。書く口その 1。"""
-    _call(["herdr", "pane", "run", pane, command], runner, quiet_ok=True)
+    herdr_call.call(["herdr", "pane", "run", pane, command], runner, quiet_ok=True)
 
 
 def rename_pane(pane, label, runner=_default_runner):
     """ペインに名前（label）を付ける。書く口。名前は 1 つの argv で渡す（herdr は残りの引数を空白でつなぐが、1 つなら字のまま）。"""
-    _call(["herdr", "pane", "rename", pane, label], runner)
+    herdr_call.call(["herdr", "pane", "rename", pane, label], runner)
 
 
 def rename_workspace(workspace, label, runner=_default_runner):
     """作業場に名前（label）を付ける。書く口。herdr のサイドバーの 1 行目は、ペインの名前でなくこの名前（2026-10-16 に 0.9.3 で見た）。"""
-    _call(["herdr", "workspace", "rename", workspace, label], runner)
+    herdr_call.call(["herdr", "workspace", "rename", workspace, label], runner)
 
 
-def report_pane_metadata(pane, source, display_agent, title, tokens, clear_tokens=(), runner=_default_runner):
-    """ペインの表示名（--display-agent）・題名（--title）・札（--token 名=値）を、出どころ source の分として付ける。書く口。
+@dataclasses.dataclass(frozen=True)
+class PaneFace:
+    """ペインの見せ方。表示名 display_agent・題名 title（None なら消す）と、付ける札 tokens（名前 → 値）・消す札 clear_tokens。
+    1 回の report-metadata で、出どころ 1 つの分をまるごと置き換える。"""
+    display_agent: str
+    title: str
+    tokens: dict
+    clear_tokens: tuple = ()
+
+
+def report_pane_metadata(pane, source, face, runner=_default_runner):
+    """ペインの見せ方 face（PaneFace。--display-agent・--title・--token 名=値）を、出どころ source の分として付ける。書く口。
     herdr は出どころごとに値を持ち、同じ出どころで打ち直すと置き換わる。値が None の表示名・題名と、clear_tokens の札は消す
     （正本から消えた物を表示に残さない。何度打っても同じ結果）。成功しても何も出さない（2026-10-16 に herdr 0.9.3 で見た。
     --token と --clear-token、--clear-display-agent・--clear-title は 1 回の呼び出しに混ぜられた）。"""
     argv = ["herdr", "pane", "report-metadata", pane, "--source", source]
-    argv += ["--display-agent", display_agent] if display_agent else ["--clear-display-agent"]
-    argv += ["--title", title] if title else ["--clear-title"]
-    _report(argv, tokens, clear_tokens, runner)
+    argv += ["--display-agent", face.display_agent] if face.display_agent else ["--clear-display-agent"]
+    argv += ["--title", face.title] if face.title else ["--clear-title"]
+    _report(argv, face.tokens, face.clear_tokens, runner)
 
 
 def _report(argv, tokens, clear_tokens, runner):
     """report-metadata の頭（argv）に、付ける札（--token 名=値。名前の順）と消す札（--clear-token）を足して打つ。"""
     argv = argv + [x for name, value in sorted(tokens.items()) for x in ("--token", f"{name}={value}")]
     argv += [x for name in clear_tokens for x in ("--clear-token", name)]
-    _call(argv, runner, quiet_ok=True)
+    herdr_call.call(argv, runner, quiet_ok=True)
 
 
 def report_workspace_metadata(workspace, source, tokens, clear_tokens=(), runner=_default_runner):
@@ -225,52 +188,8 @@ def read(pane, lines, runner=_default_runner, ansi=False):
     argv = ["herdr", "pane", "read", pane, "--lines", str(lines)] + (["--ansi"] if ansi else [])
     p = runner(argv)
     if p.returncode != 0:
-        raise _failed(argv, p)
+        raise herdr_call.failed(argv, p)
     return p.stdout
-
-
-PROC_READ_TRIES = 20   # 前の処理のコマンド行を読む処理（cat）が終わったかを見に行く回数（_proc_argv。間は PROC_READ_PAUSE 秒）
-PROC_READ_PAUSE = 0.1
-_STUCK_STATES = (b"D", b"Z", b"X", b"x")   # コマンド行を読まない処理の状態（herdr の process_state_allows_remote_memory_read と同じ）
-
-
-def _proc_argv(pid, tries=PROC_READ_TRIES, pause=lambda: time.sleep(PROC_READ_PAUSE)):
-    """前の処理の起動の argv を、ローカルの /proc/<pid>/cmdline から読む（Linux だけ。/proc の無い所と、読めない・読み終わらないときは []）。
-
-    herdr 0.9.5 は WSL の上で、会話のツールと名前で分かる処理（name が claude など）の argv も cmdline も返さない（読むと、終わりかけの
-    処理で止まったままになることがあるため。herdr の src/platform/linux.rs の foreground_job_from_members と、変更履歴の 0.9.5 の
-    「Linux process discovery stays responsive around stuck WSL agents」）。それでは窓の前の `claude attach` を見分けられず、
-    --retire・待ち受け・--take が窓をシェルに戻せなかった（タスク番号 36ea2a）。
-    ここは herdr と同じく、状態（/proc/<pid>/stat。読んでも止まらない）が止まりかけ（D・Z・X）なら読まない。それでも読むと止まる
-    隙は残るので、読むのは別の処理（cat）にさせ、終わったかを pause の間を置いて tries 回まで見に行き、終わっていなければ止めて
-    諦める（待たずに離れる。この処理は止まらない）。回数と間で決まる上限（2 秒）は実質の期限で、D5 の狭い例外として設計書に書いた
-    （docs/specs/2026-10-14-catchup-dispatch-design.md の 4 の D5。打ち切るのは自分で起動した読み手の cat だけで、部署の会話の仕事は
-    打ち切らない。上限が無いと、読みが止まったとき dispatch の処理ごと止まる）。
-    macOS と Windows の herdr は argv を返すので、ここへは来ない（src/platform/macos.rs・windows.rs）。"""
-    if not str(pid or "").isdigit():
-        return []
-    try:
-        with open(f"/proc/{pid}/stat", "rb") as f:
-            state = f.read().rpartition(b")")[2].split()[:1]   # 2 番目のフィールド（処理の名前）は括弧の中に空白を含みうる
-    except OSError:
-        return []
-    if not state or state[0] in _STUCK_STATES:
-        return []
-    try:
-        p = subprocess.Popen(["cat", f"/proc/{pid}/cmdline"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    except OSError:
-        return []
-    for _ in range(tries):
-        if p.poll() is not None:
-            break
-        pause()
-    else:
-        p.kill()   # 止まった読み手は待たない（待つとこちらも止まる）。口だけ閉じる
-        p.stdout.close()
-        return []
-    out = p.stdout.read()   # 終わった後に読む（コマンド行が管の大きさ〔Linux は 64KiB〕を超えると cat が終われず、上で諦めて [] になる）
-    p.stdout.close()
-    return [part.decode("utf-8", "replace") for part in out.split(b"\0") if part] if p.returncode == 0 else []
 
 
 def _argv(proc, read_argv):
@@ -284,26 +203,26 @@ def _argv(proc, read_argv):
 
 def _process_info(pane, runner):
     """herdr pane process-info の process_info（無ければ {}）。"""
-    return _call(["herdr", "pane", "process-info", "--pane", pane], runner).get("process_info", {})
+    return herdr_call.call(["herdr", "pane", "process-info", "--pane", pane], runner).get("process_info", {})
 
 
 def foreground(pane, runner=_default_runner, read_argv=None):
     """ペインの前で動いているプロセスの起動したコマンドの並び（herdr pane process-info の foreground_processes の cmdline。herdr が
-    返さなければ _proc_argv で読む）。読む口。"""
+    返さなければ herdr_argv.proc_argv で読む）。読む口。"""
     info = _process_info(pane, runner)
-    return [p.get("cmdline") or " ".join(_argv(p, read_argv or _proc_argv)) for p in info.get("foreground_processes") or []]
+    return [p.get("cmdline") or " ".join(_argv(p, read_argv or herdr_argv.proc_argv)) for p in info.get("foreground_processes") or []]
 
 
 def front_processes(pane, runner=_default_runner, read_argv=None):
     """ペインの前で動いているプロセスの並び（herdr pane process-info の foreground_processes を、口の形の {pid, argv} に。argv を
-    herdr が返さなければ _proc_argv で読む）。読む口。"""
+    herdr が返さなければ herdr_argv.proc_argv で読む）。読む口。"""
     info = _process_info(pane, runner)
-    return [{"pid": p.get("pid"), "argv": _argv(p, read_argv or _proc_argv)} for p in info.get("foreground_processes") or []]
+    return [{"pid": p.get("pid"), "argv": _argv(p, read_argv or herdr_argv.proc_argv)} for p in info.get("foreground_processes") or []]
 
 
 def send_keys(pane, *keys, runner=_default_runner):
     """ペインにキーを送る（herdr pane send-keys。例 ctrl+c・enter）。書く口。"""
-    _call(["herdr", "pane", "send-keys", pane, *keys], runner, quiet_ok=True)
+    herdr_call.call(["herdr", "pane", "send-keys", pane, *keys], runner, quiet_ok=True)
 
 
 def shell_in_front(pane, runner=_default_runner):
@@ -331,7 +250,7 @@ def wait_ready(pane, runner=_default_runner, pause=lambda: time.sleep(0.5), unti
     started = False
     while True:
         try:
-            got = _call(["herdr", "agent", "wait", pane, *(x for s in until for x in ("--until", s))], runner)
+            got = herdr_call.call(["herdr", "agent", "wait", pane, *(x for s in until for x in ("--until", s))], runner)
             return got.get("agent", {}).get("agent_status", "idle")
         except HerdrError as e:
             if e.detail != "agent_not_found":
@@ -355,7 +274,7 @@ def prompt(target, text, wait, runner=_default_runner, until=()):
     argv = ["herdr", "agent", "prompt", target, text] + (["--wait"] if wait else []) + \
         [x for s in (until if wait else ()) for x in ("--until", s)]
     try:
-        result = _call(argv, runner)
+        result = herdr_call.call(argv, runner)
     except HerdrError as e:
         if e.detail == STALLED:
             return "stalled"
@@ -382,7 +301,7 @@ def _place(worktree):
 def worktrees(source, runner=_default_runner):
     """元の clone（source）の worktree を全部（元の clone 自身も linked=False で入る）。読むだけで、作業場は開かない
     （2026-10-15 に herdr 0.9.3 で、herdr で開いていないリポジトリに打っても作業場が増えないことを見た）。"""
-    got = _call(["herdr", "worktree", "list", "--cwd", source], runner)
+    got = herdr_call.call(["herdr", "worktree", "list", "--cwd", source], runner)
     return [_place(w) for w in got.get("worktrees", [])]
 
 
@@ -401,14 +320,14 @@ def create_worktree(source, branch, base, label, runner=_default_runner):
     無ければ base から作る。元の clone が herdr で開いていなければ、herdr はその作業場も開く（2026-10-15 に 0.9.3 で見た）。
     --trust-repository は付けない。自分の持ち物のリポジトリでは要らなかった（2026-10-15 に 0.9.3 で見た）。herdr の文書は、
     持ち主が確かめたリポジトリにだけ付けるよう求めている。"""
-    return _opened(_call(["herdr", "worktree", "create", "--cwd", source, "--branch", branch, "--base", base,
+    return _opened(herdr_call.call(["herdr", "worktree", "create", "--cwd", source, "--branch", branch, "--base", base,
                           "--label", label, "--no-focus"], runner))
 
 
 def open_worktree(source, path, label, runner=_default_runner):
     """在る worktree の herdr の作業場を開く（もう開いていれば、その作業場を返す）。書く口。
     --path だけでは worktree_not_found になり、元の clone を --cwd で渡すと通った（2026-10-15 に 0.9.3 で見た）。"""
-    return _opened(_call(["herdr", "worktree", "open", "--cwd", source, "--path", path, "--label", label, "--no-focus"],
+    return _opened(herdr_call.call(["herdr", "worktree", "open", "--cwd", source, "--path", path, "--label", label, "--no-focus"],
                          runner))
 
 
@@ -416,78 +335,13 @@ def remove_worktree(source, path, label, runner=_default_runner):
     """worktree の checkout を消し、その作業場も閉じる。書く口。herdr の remove は作業場の ID で指すので、開いていなければ開いてから消す。
     --force は付けない。未コミットの変更か git に足していないファイルが有れば、herdr は dirty_worktree_requires_force で断る
     （2026-10-15 に 0.9.3 で見た）。ローカルのブランチは消さない（herdr も残す）。{path, workspace_id} を返す。"""
-    ws = _opened(_call(["herdr", "worktree", "open", "--cwd", source, "--path", path, "--label", label, "--no-focus"],
+    ws = _opened(herdr_call.call(["herdr", "worktree", "open", "--cwd", source, "--path", path, "--label", label, "--no-focus"],
                        runner))["workspace_id"]
-    got = _call(["herdr", "worktree", "remove", "--workspace", ws], runner)
+    got = herdr_call.call(["herdr", "worktree", "remove", "--workspace", ws], runner)
     return {"path": _norm(got.get("path")), "workspace_id": got.get("workspace_id")}
 
 
-def _socket_path(env=os.environ, runner=_default_runner):
-    """herdr のソケットの場所。herdr のペインの中なら環境変数 HERDR_SOCKET_PATH（herdr が渡す）、無ければ herdr status server --json の
-    socket（0.9.3 で見た形: {"status": …, "running": …, "socket": "<パス>"}。人向けの「socket:」の行は読まない）。"""
-    if env.get("HERDR_SOCKET_PATH"):
-        return env["HERDR_SOCKET_PATH"]
-    argv = ["herdr", "status", "server", "--json"]
-    p = runner(argv)
-    try:
-        sock = json.loads(p.stdout or "").get("socket")
-    except (ValueError, AttributeError):
-        sock = None
-    if not isinstance(sock, str) or not sock:
-        raise HerdrError(argv, f"ソケットの場所が分からない（答えの JSON に socket が無い: {(p.stdout or p.stderr or '').strip()[:200]}）")
-    return sock
-
-
-def _request(method, params, env=os.environ, runner=_default_runner, connect=None):
-    """CLI に口の無いメソッドを、herdr のソケットの API に 1 行の JSON で頼む（herdr 0.9.3 の CLI に作業場を並べ替えるコマンドが無い）。
-    答えの result を返す。失敗は HerdrError。形は 2026-10-17 に herdr 0.9.3（protocol 22）の実物で見た（タスク {id, method, params} の
-    1 行に、答え {id, result} か {id, error: {code, message}} の 1 行が返る）。"""
-    argv = ["herdr", "api", method]
-    if connect is None:
-        connect = _unix_connect(argv)
-    try:
-        buf = _exchange(connect(_socket_path(env, runner)), {"id": "works-dispatch", "method": method, "params": params})
-    except OSError as e:
-        raise HerdrError(argv, f"ソケットにつなげない（{e}）")
-    return _result(argv, buf)
-
-
-def _unix_connect(argv):
-    """ソケットのパスを受けてつなぐ関数。この Python でつなげなければ HerdrError。"""
-    if not hasattr(socket, "AF_UNIX"):
-        raise HerdrError(argv, "この Python では herdr のソケットにつなげない（AF_UNIX が無い）")
-
-    def connect(path):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(path)
-        return s
-    return connect
-
-
-def _exchange(s, request):
-    """つないだソケット s に request を 1 行で送り、答えの 1 行が揃うまで読んだバイトを返す。s は閉じる。"""
-    try:
-        s.sendall((json.dumps(request) + "\n").encode("utf-8"))
-        buf = b""
-        while b"\n" not in buf and (chunk := s.recv(65536)):
-            buf += chunk
-        return buf
-    finally:
-        s.close()
-
-
-def _result(argv, buf):
-    """答えのバイト buf の 1 行目の result。JSON でないか error の答えなら HerdrError。"""
-    try:
-        got = json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
-    except ValueError:
-        raise HerdrError(argv, f"JSON でない答え: {buf[:200]!r}")
-    if isinstance(got.get("error"), dict):
-        raise HerdrError(argv, got["error"].get("code") or got["error"].get("message") or "失敗")
-    return got.get("result", {})
-
-
-def move_workspace(workspace_id, insert_index, request=_request):
+def move_workspace(workspace_id, insert_index, request=herdr_call.request):
     """作業場を、herdr の並びの insert_index の位置へ動かす（workspace.move）。insert_index は動かす前の並びで数え、その位置に
     今いる作業場の前に入る（自分の位置か、その次を渡すと動かない。2026-10-17 に herdr 0.9.3 で確かめた）。"""
     request("workspace.move", {"workspace_id": workspace_id, "insert_index": insert_index})
@@ -495,4 +349,4 @@ def move_workspace(workspace_id, insert_index, request=_request):
 
 def close_workspace(workspace_id, runner=_default_runner):
     """herdr の作業場を閉じる。書く口。"""
-    _call(["herdr", "workspace", "close", workspace_id], runner, quiet_ok=True)
+    herdr_call.call(["herdr", "workspace", "close", workspace_id], runner, quiet_ok=True)

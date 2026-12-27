@@ -44,6 +44,7 @@ import filecmp
 import os
 import pathlib
 import sys
+import typing
 from collections.abc import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -276,10 +277,10 @@ class Removers:
     env は claude を呼ぶ環境で、config_dir を書かないアカウントの置き場をこの環境の CLAUDE_CONFIG_DIR で決める。
     打った会話の環境のままにせず、会話の一覧を読んだのと同じ環境を渡す（2026-10-17 に p2 の会話から打った --clean --apply が、main の
     会話を p2 の置き場で探して「No job matching」で断られた）。"""
-    term: object
-    git: object
-    chat: object
-    env: object = None
+    term: typing.Any
+    git: typing.Any
+    chat: typing.Any
+    env: typing.Any = None
 
 
 def retire(row, source, label, by):

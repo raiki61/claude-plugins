@@ -69,6 +69,24 @@ depends_on = []
 path = "claudex_talk"
 depends_on = ["kit"]
 
+# claudex から分けた、フックの入出力の形と、会話の画面の入力フィールドの読み方（claudex が名前を出し直す）
+[[modules]]
+path = "claudex_hook"
+depends_on = []
+
+[[modules]]
+path = "claudex_screen"
+depends_on = []
+
+# herdr から分けた、herdr を呼ぶ道と答えの包みと、処理の argv の読み方（herdr だけが使う）
+[[modules]]
+path = "herdr_argv"
+depends_on = []
+
+[[modules]]
+path = "herdr_call"
+depends_on = ["kit"]
+
 [[modules]]
 path = "jsonio"
 depends_on = []
@@ -149,7 +167,7 @@ depends_on = ["kit", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "claudex"
-depends_on = ["claudex_talk", "kit", "vendor.claude_auth"]
+depends_on = ["claudex_hook", "claudex_screen", "claudex_talk", "kit", "vendor.claude_auth"]
 
 [[modules]]
 path = "claudex_proc"
@@ -178,7 +196,7 @@ depends_on = ["gitattrs", "gitcore", "gitland", "kit"]
 
 [[modules]]
 path = "herdr"
-depends_on = ["kit"]
+depends_on = ["herdr_argv", "herdr_call", "kit"]
 
 [[modules]]
 path = "nodes.cost"
@@ -385,7 +403,7 @@ depends_on = ["config", "gitx", "jsonio", "ports"]
 
 [[modules]]
 path = "nodes.sync"
-depends_on = ["nodes.role"]
+depends_on = ["nodes.role", "ports"]
 
 [[modules]]
 path = "nodes.tree"
@@ -678,6 +696,11 @@ path = "nudges"
 depends_on = ["convos", "deliver_target", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster", "unstick",
     "wakemark", "wakequeue"]
 
+# 台本が --ask を打つ口（starts・calls・repocmds が読む）
+[[modules]]
+path = "autoask"
+depends_on = ["orders"]
+
 [[modules]]
 path = "reminds"
 depends_on = ["askboss", "config", "convos", "deliver_target", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster",
@@ -729,7 +752,7 @@ depends_on = ["deliver_target", "gitx", "nodes.landcheck", "nodes.landrebase", "
 
 [[modules]]
 path = "starts"
-depends_on = ["deliver_target", "kit", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "orders", "ports", "reminds",
+depends_on = ["autoask", "deliver_target", "kit", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "ports", "reminds",
     "roleload", "roster"]
 
 # delivers から分けた 2 本（長さの目安。タスク a1e13d）。delivers が読むので 1 段下に置いた
@@ -749,7 +772,7 @@ depends_on = ["convos", "deliver_target", "gitx", "movehold", "movelaunch", "mov
 
 [[modules]]
 path = "calls"
-depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_target", "kit", "gitx", "health", "nodes.deliver",
+depends_on = ["askboss", "autoask", "cleankeep", "config", "deliver_legacy", "deliver_target", "kit", "gitx", "health", "nodes.deliver",
     "nodes.land", "nodes.role", "nodes.tools", "nodes.tree", "orders", "ports", "rolelaunch", "roleload", "roster", "starts",
     "toolplace", "unstick", "wakequeue", "wakestate"]
 
@@ -759,10 +782,15 @@ depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "kit", "landtidy"
     "retirelost", "retiresafe", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
+path = "deliver_reach"
+depends_on = ["config", "convos", "deliver_close", "deliver_target", "inboxio", "nodes.deliver", "nodes.wake", "ports", "posts", "roster", "wakemark",
+    "wakenames"]
+
+# 同じ段の deliver_reach（依頼元への届け方。delivers から分けた）を読む
+[[modules]]
 path = "delivers"
-depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx", "inboxio",
-    "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "posts", "prcheck", "relays", "roster",
-    "says", "todo", "wakemark", "wakenames"]
+depends_on = ["askboss", "config", "deliver_close", "deliver_find", "deliver_front", "deliver_reach", "endings", "gitx", "installed", "nodes.deliver",
+    "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "orders", "prcheck", "relays", "says", "todo"]
 
 [[modules]]
 path = "landbatch"
@@ -897,7 +925,7 @@ depends_on = ["deptstart", "desks", "inits", "ports", "reorg", "retire", "routin
 
 [[modules]]
 path = "repocmds"
-depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landgate", "landing", "landorder", "landtidy", "ports", "rounds", "routing", "shapes"]
+depends_on = ["autoask", "calls", "catchups", "cleans", "config", "deptstart", "landgate", "landing", "landorder", "landtidy", "ports", "rounds", "routing", "shapes"]
 
 # 段 20（段 19 の apicmds の result を読む口）
 [[modules]]

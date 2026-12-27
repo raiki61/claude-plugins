@@ -20,6 +20,7 @@ import claudex_trust
 import ghx
 import gitx
 import herdr
+import herdr_argv
 from . import scratch
 
 
@@ -96,11 +97,11 @@ class Herdr(unittest.TestCase):
     def test_proc_argv_reads_a_live_process_and_gives_up_safely(self):
         with subprocess.Popen(["sleep", "30"]) as child:
             try:
-                self.assertEqual(herdr._proc_argv(child.pid), ["sleep", "30"])
+                self.assertEqual(herdr_argv.proc_argv(child.pid), ["sleep", "30"])
             finally:
                 child.kill()
-        self.assertEqual(herdr._proc_argv(None), [])
-        self.assertEqual(herdr._proc_argv("x1"), [])
+        self.assertEqual(herdr_argv.proc_argv(None), [])
+        self.assertEqual(herdr_argv.proc_argv("x1"), [])
         # 読み手の処理が回数のうちに終わらなければ、止めて [] を返す（待たずに離れる）
         class Stuck:
             killed = False
@@ -112,14 +113,14 @@ class Herdr(unittest.TestCase):
             def kill(self):
                 Stuck.killed = True
         waits = []
-        with unittest.mock.patch.object(herdr.subprocess, "Popen", Stuck):
-            self.assertEqual(herdr._proc_argv(os.getpid(), tries=3, pause=lambda: waits.append(1)), [])
+        with unittest.mock.patch.object(herdr_argv.subprocess, "Popen", Stuck):
+            self.assertEqual(herdr_argv.proc_argv(os.getpid(), tries=3, pause=lambda: waits.append(1)), [])
         self.assertTrue(Stuck.killed)   # 止めて口を閉じ、待たない
         self.assertEqual(len(waits), 3)
         # 止まりかけの状態（D・Z・X）の処理は読みに行かない
         with unittest.mock.patch("builtins.open", unittest.mock.mock_open(read_data=b"9 (claude x) Z 1 2")), \
-                unittest.mock.patch.object(herdr.subprocess, "Popen", side_effect=AssertionError("読んだ")):
-            self.assertEqual(herdr._proc_argv(9), [])
+                unittest.mock.patch.object(herdr_argv.subprocess, "Popen", side_effect=AssertionError("読んだ")):
+            self.assertEqual(herdr_argv.proc_argv(9), [])
 
     def test_workspace_labels(self):
         self.assertEqual(herdr.workspace_labels(runner=Fake(ok(WORKSPACES))), {"wW": "work0", "wB": "work8"})

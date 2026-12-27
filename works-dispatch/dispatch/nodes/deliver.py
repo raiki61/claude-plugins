@@ -27,6 +27,7 @@
   stops.stop_after が持つ。
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -189,7 +190,7 @@ def rules_of(required):
 
 
 def tail(required, run):
-    """タスクの後ろに付ける、返し方の 1 文。要る項目と、その項目に付く決まり（URL が要るか など）を書く。"""
+    """タスクの後ろに付ける、返し方の 1 文。run は渡す会話のアカウントの dispatch.py を起動する字にする。要る項目と、その項目に付く決まり（URL が要るか など）を書く。"""
     rules = rules_of(required)
     return (f" 終わったら、要約を {'・'.join(required)} の項目で書いたファイルにして、{deliver_command(run)} で"
             "依頼元へ返す（項目が足りなければ送られずに返ってくる" + (f"。{'・'.join(rules)}" if rules else "") + "）。")
@@ -203,11 +204,6 @@ def ask_head(ask_id, sender, text, file):
     return head + (text if text and "\n" not in text and len(text) <= SHORT_TEXT else f"{file} を読んで進めてください。")
 
 
-def ask_line(ask_id, sender, text, file, required, run):
-    """宛先の部署の会話に渡す 1 行（ask_head と、run で打つ返し方）。run は渡す会話のアカウントの dispatch.py を起動する字にする。"""
-    return ask_head(ask_id, sender, text, file) + tail(required, run)
-
-
 def queued_text(item, run, plain):
     """順番待ちの件 item を会話に渡す字。返し方のコマンドの字は、渡す側（受ける部署の待ち受けか --take を打った会話）の run で
     ここで組む。積む側が組むと、積んだ会話のアカウントのプラグインの置き場のパスが、別のアカウントの部署に渡った（2026-12-17、p1 の
@@ -219,11 +215,27 @@ def queued_text(item, run, plain):
     return "\n".join([base] + [x for x in item.get("added") or [] if isinstance(x, str)])
 
 
-def deliver_line(ask_id, sender, branch, items, required, path):
+@dataclasses.dataclass(frozen=True)
+class Report:
+    """1 通の結果報告の中身: 部署のブランチ branch・項目の名前ごとの文 items・役が求める項目の並び required と、要約の頭書きから読んだ
+    未解決の質問 questions（open の並び）・見直しの結果 review。受信箱のファイル・ログの行・会話に渡す 1 行は、どれもここから作る。"""
+    branch: str
+    items: dict
+    required: list
+    questions: list
+    review: dict
+
+    def text(self):
+        """受信箱に置く要約の全文。"""
+        return summary_text(self.items, self.required)
+
+
+def deliver_line(ask_id, sender, report, path):
     """依頼元の会話に渡す 1 行（要約を本文ごと。全文は受信箱）。"""
+    items, required = report.items, report.required
     order = list(required) + [k for k in items if k not in required]
     body = " ".join(f"【{k}】{flat(items[k])}" for k in order if items.get(k))
-    return f"結果報告です（タスク番号 {ask_id or '-'}、{sender}・ブランチ {branch or '-'} から）: {body} （全文: {path}）"
+    return f"結果報告です（タスク番号 {ask_id or '-'}、{sender}・ブランチ {report.branch or '-'} から）: {body} （全文: {path}）"
 
 
 # ---- Stop フック ----

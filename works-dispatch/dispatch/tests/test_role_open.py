@@ -49,7 +49,7 @@ class OwnerOpen(unittest.TestCase):
         path = deliver.put(inbox, f"{did}-deliver.md", summary(QUESTION))
         deliver.log(inbox, {"id": did, "kind": "deliver", "ask": ask_id, "at": self.now, "status": "sent", "from": {"name": "設計", "place": place},
                             "to": {"name": "相談"}, "file": path, "holders": [{"holder": OWNER_KEYS["owner:choose"], "ask": None}]})
-        return deliver_close.sent_to(place, self.g.common_dir(place), self.g.worktree_attrs(place), inbox, self.ports)
+        return deliver_close.sent_to(deliver_close.Dept(self.ports, place, self.g.common_dir(place), self.g.worktree_attrs(place)), inbox)
 
     def note(self, sid=SID):
         return roleopen.owner_open({"session_id": sid}, self.dept, self.g.worktree_attrs(self.dept), "RUN", git=self.g)

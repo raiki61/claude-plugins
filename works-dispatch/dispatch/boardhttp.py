@@ -186,8 +186,8 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         else:
             if body.get("claimant") is None:
                 return self._json(400, {"reason": "bad_request", "said": "claimant が要る"})
-            code, got = core.claim(CLAIM_OPS[args[1]], args[0], who["name"], str(body.get("claimant")), body.get("ttl_seconds"),
-                                   body.get("fence"))
+            code, got = core.claim(CLAIM_OPS[args[1]], args[0], api_core.Taker(who["name"], str(body.get("claimant"))),
+                                   body.get("ttl_seconds"), body.get("fence"))
         headers = [("Retry-After", str(got.get("retry_after")))] if code == 503 and got.get("retry_after") else []
         return self._json(code, got, headers)
 

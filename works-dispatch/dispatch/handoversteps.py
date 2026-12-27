@@ -105,8 +105,8 @@ class Steps:
         """手順 0。後継の役が受けない順番待ちが積まれていれば、止める行の並び。無ければ None。"""
         # 0. 引き継ぎを始めた後に前の部署の順番待ちに積まれた件は、ここで後継の役の ask_check を通す（通らなければ何も替えずに止める）
         left_queue = wakequeue.queued(self.company.inbox, self.prev.place) if self.prev.place else []
-        bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(self.begun.queue)], self.heir.role, self.company.name,
-                                   self.company.root, self.heir.name, self.ports)
+        bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(self.begun.queue)], self.heir.role,
+                                   f"{self.company.name}/{self.heir.name}", self.company.root, self.ports)
         if bad:
             return [f"止めた: 引き継ぎ {self.begun.id} を始めた後に前の部署の順番待ちに積まれたタスクを、後継の役が受けない（移さない）"] \
                 + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"]

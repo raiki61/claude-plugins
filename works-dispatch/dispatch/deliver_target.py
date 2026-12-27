@@ -2,7 +2,9 @@
 受信箱の記録・頭書き・要約の検査は持たない（nodes/deliver.py と deliver_front.py）。ノードや流れは読まない共有の部品。
 """
 
+import dataclasses
 import os
+import typing
 
 from kit import filex
 import gitx
@@ -14,6 +16,24 @@ ASKED = ("until-idle", "per-ask")
 
 class DeliverError(Exception):
     """宛先・依頼元・受信箱が決まらない。訳を 1 つの文で持つ。"""
+
+
+def _as_is(_company, name):
+    return name
+
+
+@dataclasses.dataclass(frozen=True)
+class Book:
+    """宛先を引く名簿。宛先の名前がどこを指すかは、開いている会社の並び companies（tree.build の結果）と、頼む側の会社のルート here
+    （会社を書かない宛先が指す会社。無ければ None）と、役の名前の引き直し current〔(会社, 役の名前) → 今の役の名前。会社の形の
+    former_names で、前の役の名前で宛てても、前の名前を属性に持つ部署でも、今の役に当たる〕の 3 つで決まる。"""
+    companies: list
+    here: str
+    current: typing.Callable = _as_is
+
+    def home(self):
+        """頼む側の会社の並び（開いていなければ空）。"""
+        return [c for c in self.companies if self.here and filex.same(c["root"], self.here)]
 
 
 # ---- 宛先 ----
@@ -60,9 +80,9 @@ def one_company(pool, name):
     return pool[0]
 
 
-def pr_company(name, target, companies, here_root):
+def pr_company(name, target, book):
     """PR の番号の宛先 target（「#番号」か「会社/#番号」。name は会社の部分か None）の会社。無ければ DeliverError。"""
-    pool = company_pool(companies, name) if name else [c for c in companies if here_root and filex.same(c["root"], here_root)]
+    pool = company_pool(book.companies, name) if name else book.home()
     if not pool:
         raise DeliverError(f"「{target}」の会社が {term.NAME} に開いていない" + (
             "" if name else "（ほかの会社の PR なら「会社/#番号」で宛てる）"))
@@ -84,9 +104,8 @@ def stray_duty(company, dept):
     return next((n for n in names if n and _stray(company, dept, n)), None)
 
 
-def find_target(companies, here_root, target, task=None, current=lambda company, name: name, ask=False):
-    """宛先を決める。companies は tree.build の結果、here_root は頼む側の会社のルート。current は (会社, 役の名前) → 今の役の名前
-    （会社の形の former_names で、前の役の名前で宛てても、前の名前を属性に持つ部署でも、今の役に当たる）。
+def find_target(book, target, task=None, ask=False):
+    """宛先 target を名簿 book（Book）から決める。
     返すのは {company, department（在れば tree の部署の 1 行）, role（役で宛てたとき）}。
     部署の名前（今の名前、無ければ前の名前）が先に当たる（会社を書けばその会社の中だけ）。会社を書かずに会社の名前（会社の形の在る会社だけ）
     だけで宛てれば、その会社の本社の名付いた会話（窓口）に届け、名付いていなければ、本社の窓口を --handover で継いだ部署（desk_heir）、
@@ -97,6 +116,7 @@ def find_target(companies, here_root, target, task=None, current=lambda company,
     ask（--ask・--take の頼み直し）なら、per-ask の受け持ちの素の名前を今の名前か前の名前に持つ always でない部署（_stray）は名前で当てず、
     受け持ちへのタスクとして解く（その部署を畳む --retire・--move は名前で当てる）。
     名前に「/」を含む部署（例「ルートの scripts/ のリファクタリング」）は、「/」を会社の区切りと読む前に、部署の名前として引く（slashed）。"""
+    companies = book.companies
     company_name, name = slashed(companies, target, lambda c, d, n: ask and _stray(c, d, n)) or parse_target(target)
     pool = companies if company_name is None else _named_pool(companies, company_name)
     hit = _by_name(pool, name, ask)
@@ -104,18 +124,18 @@ def find_target(companies, here_root, target, task=None, current=lambda company,
         hit = _company_desk(companies, name)
     if hit is not None:
         return hit
-    company = _home(companies, here_root, name) if company_name is None else one_company(pool, company_name)
+    company = _home(book, name) if company_name is None else one_company(pool, company_name)
     duty = next((s for s in company.get("skills", []) if s.get("name") == name and s.get("lifetime") in ASKED), None)
     if task:
-        return _by_task(company, task, duty, name, current)
+        return _by_task(company, task, duty, name, book.current)
     if duty and duty.get("role"):
         # 頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask。tree.read_info が受け持ちの役の lifetime まで解いた物）で、
         # その名前の部署が今は無い: その名前の畳む部署を立てる（orders.ask が部署の名前とブランチを決める）。until-idle の受け持ちで立つ
         # 部署は名前で 1 つに決まるので、立っている間の次のタスクはその部署の順番待ちに積む。per-ask の受け持ちは、タスクごとに別の部署
         # （「<受け持ち>：<タスク番号の終わり 6 字>」）を立てるので、積まずに並ぶ
-        return {"company": company, "department": None, "role": current(company, duty["role"]), "asked": duty["name"],
+        return {"company": company, "department": None, "role": book.current(company, duty["role"]), "asked": duty["name"],
                 "per_ask": duty["lifetime"] == "per-ask"}
-    return _by_role(company, name, current)
+    return _by_role(company, name, book.current)
 
 
 def _named_pool(companies, company_name):
@@ -184,9 +204,9 @@ def _far_desk(companies, company, name):
     return {"company": c, "department": d, "role": d["attrs"].get("role"), "via": f"{name} の窓口（会社の形の desk）"}
 
 
-def _home(companies, here_root, name):
+def _home(book, name):
     """会社を書かずに役で宛てたときの会社（頼む側の会社）。開いていなければ止める。"""
-    home = [c for c in companies if filex.same(c["root"], here_root)] if here_root else []
+    home = book.home()
     if not home:
         raise DeliverError(f"「{name}」という部署が無く、頼む側の会社も {term.NAME} に開いていないので役で宛てられない"
                            "（「会社/役」で渡す）")

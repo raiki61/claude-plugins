@@ -3,6 +3,7 @@
 
 import os
 
+import autoask
 import calls
 import catchups
 import cleans
@@ -139,7 +140,8 @@ def _land_entry(a, ports, cfg, repo):
     if a.task is not None or a.pr or a.issue is not None or a.clean or a.check or a.no_second:
         return routing.refused("--land はほかの入口（--task・--pr・--issue・--clean・--check・--no-second）と一緒に使えない")
     fold = landtidy.Fold(cfg, cleans._department_rows, cleans.DEPT_REASONS)
-    outer = landgate.Outer(ports, after=lambda rules, source, attrs, members=(): calls.fire(rules, source, ports, a, deptstart._task, attrs, members))
+    asks = autoask.AutoAsk(a, ports, deptstart._task)
+    outer = landgate.Outer(ports, after=lambda rules, source, attrs, members=(): calls.fire(rules, source, asks, attrs, members))
     return landing.main(landing.Request(repo, a.land, fold, a.config, a.keep_removal), outer, dry_run=a.dry_run)
 
 

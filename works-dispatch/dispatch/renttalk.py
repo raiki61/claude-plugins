@@ -4,6 +4,7 @@
 得失を会話ごとに数える（Session）。期間の全部の会話をまとめて出すのは rentfx.py。指標の定義は docs/rent-effect.md。
 """
 
+import dataclasses
 import math
 
 import rentx
@@ -216,12 +217,13 @@ class Session:
                 c = None
         return out
 
-    def compacts(self, out, auto_line, auto_post, g, rebuild):
+    def compacts(self, out, base):
         """部品の無かった世界（基準）の文脈を、実際の文脈との差 delta で追い、compact の得失を out に足す（docs/rent-effect.md の「compact」）。
+        base（Baseline）は、部品の無かった世界の compact の見積もり。
         実際の compact のうち、基準でも同じ所で打つ物（人の compact・基準の文脈が COMPACT_FLOOR 以上の区切り・delta が 0 以上のときの自動）は
         delta を 0 に戻して差に数えない。ほか（部品の判断・基準の文脈が COMPACT_FLOOR 未満の区切り・基準ではまだ線に着かない自動）は、実際
         だけが打つ compact で、その後の最初の本当の要求で、基準の文脈を「前の文脈 pre + ターンの分」にする（ターンの分は、その要求の新しい
-        部分と g の小さい方。g はターンの最初の要求の新しい部分の中央値）。基準の文脈（実際の文脈 + delta）が auto_line に着いた本当の要求の
+        部分と turn_new の小さい方。turn_new はターンの最初の要求の新しい部分の中央値）。基準の文脈（実際の文脈 + delta）が auto_line に着いた本当の要求の
         前で、基準だけが自動の compact を打ち、基準の文脈を rebuild（実際の自動の compact の後に書き直した大きさの中央値）とその要求の新しい
         部分にする（delta は負になりうる。早く縮めた世界は次も早く縮める）。
         - summary・base_summary: 実際だけ・基準だけが打った compact の要約の見積もり（前の文脈を読み、要約 post か auto_post を書き出す額）
@@ -229,7 +231,7 @@ class Session:
         - base_first: 基準だけが compact した後の最初の要求の、基準の額（全部を書く）− 実際の額
         - kept: ほかの本当の要求の delta × 単価（読めた要求は読み、書き直した要求は書き込みの単価）
         差はどれも「基準の額 − 実際の額」で、正なら部品が安くした。"""
-        walk = _CompactWalk(self, out, auto_line, auto_post, g, rebuild)
+        walk = _CompactWalk(self, out, base)
         for kind, r in self.rows:
             if kind == "clear":
                 walk.reset()
@@ -241,12 +243,35 @@ class Session:
                 walk.prev = r
 
 
+@dataclasses.dataclass(frozen=True)
+class Baseline:
+    """部品の無かった世界の compact の見積もり。auto_line は自動の compact を打つ文脈の線、auto_post はその要約、turn_new はターンの最初の要求の
+    新しい部分、rebuild は自動の compact の後に書き直す大きさ（どれもトークン）。"""
+    auto_line: int
+    auto_post: int
+    turn_new: int
+    rebuild: int
+
+
+@dataclasses.dataclass(frozen=True)
+class _Step:
+    """本当の要求 r を差の計算に読んだ値。ctx は文脈の量、warm はキャッシュが生きていたか、turn はターンの分、p_r・p_w は読みと書き込みの
+    単価、actual は実際の額。"""
+    r: dict
+    ctx: int
+    warm: bool
+    turn: int
+    p_r: float
+    p_w: float
+    actual: float
+
+
 class _CompactWalk:
     """Session.compacts の 1 回分の歩き。基準の文脈との差 delta と、実際だけが打った compact の後の状態（fresh_a・fresh_b）、
     直前の要求 prev を持ち、行ごとの段（clear・compact・本当の要求）で更新して out に足す。"""
 
-    def __init__(self, sess, out, auto_line, auto_post, g, rebuild):
-        self.s, self.out, self.auto_line, self.auto_post, self.g, self.rebuild = sess, out, auto_line, auto_post, g, rebuild
+    def __init__(self, sess, out, base):
+        self.s, self.out, self.base = sess, out, base
         self.delta, self.fresh_a, self.fresh_b, self.prev = 0, None, False, None
 
     def reset(self):
@@ -273,36 +298,39 @@ class _CompactWalk:
 
     def on_real(self, r):
         """本当の要求の行。delta を更新し（基準だけの自動 compact を含む）、差を first・base_first・kept のどれかのキーに足して状態を戻す。"""
-        s = self.s
-        inside, ctx, warm = s.within(r["at"]), context(r), was_warm(r)
-        p_r, p_w = s.p.rate(r, "read"), s.write_rate(r)
-        turn = min(fresh_part(r), self.g)
-        actual = r["input"] * s.p.rate(r, "input") + r["write_5m"] * s.p.rate(r, "write_5m") \
-            + r["write_1h"] * s.p.rate(r, "write_1h") + r["read"] * p_r
-        self._advance(r, inside, ctx, p_r, turn)
-        diff, slot = self._diff(r, ctx, warm, p_r, p_w, turn, actual)
+        inside, step = self.s.within(r["at"]), self._read(r)
+        self._advance(step, inside)
+        diff, slot = self._diff(step)
         if inside:
             self.out[slot] += diff
         self.fresh_a, self.fresh_b, self.prev = None, False, r
 
-    def _advance(self, r, inside, ctx, p_r, turn):
+    def _read(self, r):
+        """本当の要求 r の _Step。"""
+        s = self.s
+        p_r = s.p.rate(r, "read")
+        actual = r["input"] * s.p.rate(r, "input") + r["write_5m"] * s.p.rate(r, "write_5m") \
+            + r["write_1h"] * s.p.rate(r, "write_1h") + r["read"] * p_r
+        return _Step(r, context(r), was_warm(r), min(fresh_part(r), self.base.turn_new), p_r, s.write_rate(r), actual)
+
+    def _advance(self, step, inside):
         """この要求の前までの delta を決める。実際だけが compact した後なら基準の文脈を組み直し、基準が自動の線に着けば基準だけが自動 compact を打つ。"""
-        out, fresh_a = self.out, self.fresh_a
+        out, fresh_a, r, ctx = self.out, self.fresh_a, step.r, step.ctx
         if fresh_a is not None:
-            self.delta = fresh_a[2] + fresh_a[0]["pre"] + turn - ctx
-        if not self.fresh_b and ctx + self.delta >= self.auto_line:
+            self.delta = fresh_a[2] + fresh_a[0]["pre"] + step.turn - ctx
+        if not self.fresh_b and ctx + self.delta >= self.base.auto_line:
             if inside:
                 out["base_auto"] += 1
-                out["base_summary"] += (ctx + self.delta) * p_r + self.auto_post * self.s.p.rate(r, "output")
-            base_ctx = self.rebuild + (turn if fresh_a else fresh_part(r))
+                out["base_summary"] += (ctx + self.delta) * step.p_r + self.base.auto_post * self.s.p.rate(r, "output")
+            base_ctx = self.base.rebuild + (step.turn if fresh_a else fresh_part(r))
             self.delta, self.fresh_b = base_ctx - ctx, True
 
-    def _diff(self, r, ctx, warm, p_r, p_w, turn, actual):
+    def _diff(self, step):
         """(基準の額 − 実際の額, 足す先のキー)。実際だけが compact した後は first、基準だけは base_first、ほかは kept。"""
         if self.fresh_a is not None and not self.fresh_b:
             c, before, was = self.fresh_a
-            alive = before is not None and r["at"] - before["at"] <= before["life"]
-            return (c["pre"] + was) * (p_r if alive else p_w) + turn * p_w - actual, "first"
+            alive = before is not None and step.r["at"] - before["at"] <= before["life"]
+            return (c["pre"] + was) * (step.p_r if alive else step.p_w) + step.turn * step.p_w - step.actual, "first"
         if self.fresh_b:
-            return (ctx + self.delta) * p_w - actual, "base_first"
-        return self.delta * (p_r if warm else p_w), "kept"
+            return (step.ctx + self.delta) * step.p_w - step.actual, "base_first"
+        return self.delta * (step.p_r if step.warm else step.p_w), "kept"

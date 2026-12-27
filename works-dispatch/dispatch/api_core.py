@@ -14,6 +14,7 @@ docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・7・8。
 inbox_for を受け取って呼ぶ（設計の 8。分けたときは、この 4 つを差し替えれば会社の形の無い使い方ができる）。
 """
 
+import dataclasses
 import hashlib
 import hmac
 import json
@@ -23,6 +24,7 @@ import secrets
 import threading
 import time
 import tomllib
+import typing
 
 from kit import filex, procx, timex
 import inboxio
@@ -258,13 +260,33 @@ def _claim_answer(tid, ans, task):
     return ans["code"], out
 
 
-class Core:
-    """受け口の層の本体。ask(req, check) は値を返す入口（check が真なら検査だけ）で、{"rc", "said", "id"〔届いた先のタスク番号〕,
-    "status"} を返す。note(req)・settle(req) は {"rc", "said", ...}。inbox_for(タスク番号) は (受けた会社の受信箱, 頼んだ会社の受信箱)
-    か None（ログに無い）。"""
+class Entries(typing.NamedTuple):
+    """値を返す入口の組（apicmds.api_entries が作る。どれも CLI のコマンド 1 つに当たる）。ask(req, check) は check が真なら検査だけで、
+    {"rc", "said", "id"〔届いた先のタスク番号〕, "status"} を返す。note(req)・settle(req) は {"rc", "said", ...}。"""
+    ask: typing.Callable | None = None
+    note: typing.Callable | None = None
+    settle: typing.Callable | None = None
 
-    def __init__(self, ask, note, settle, inbox_for, now=time.time, env=os.environ, spawn=None):
-        self.ask_entry, self.note_entry, self.settle_entry, self.inbox_for = ask, note, settle, inbox_for
+
+@dataclasses.dataclass(frozen=True)
+class Taker:
+    """タスクの取り手。prefix はトークンの名前か local、name は取り手が名乗る名前、via は来た口（ログの行に書く。None なら書かない）。
+    prefix は受け口が決め、name だけを相手が決めるので、名前の全体 <prefix>/<name> はほかのトークンの取り手とぶつからない。"""
+    prefix: str
+    name: str
+    via: str = "api"
+
+    @property
+    def full(self):
+        return f"{self.prefix}/{self.name}"
+
+
+class Core:
+    """受け口の層の本体。entries（Entries）は値を返す入口（取り手の口だけを使うなら None）。inbox_for(タスク番号) は
+    (受けた会社の受信箱, 頼んだ会社の受信箱) か None（ログに無い）。"""
+
+    def __init__(self, entries, inbox_for, now=time.time, env=os.environ, spawn=None):
+        self.entries, self.inbox_for = entries, inbox_for
         self.now, self.env = now, env
         self.res = Reservations(os.path.join(state_dir(env), "api-requests"))
         self.spawn = spawn or (lambda f: threading.Thread(target=f, daemon=True).start())
@@ -283,7 +305,7 @@ class Core:
         if rec is not None:
             return self._again(rec, dig)
         req = {**fields, "id": tid, "boss": who, "via": via}
-        got = self.ask_entry(req, True)
+        got = self.entries.ask(req, True)
         if got.get("rc"):
             return (422 if got["rc"] == 2 else 500), {"reason": "refused", "said": got.get("said")}
         rec = {"kind": "ask", "id": tid, "digest": dig, "token": who, "state": STARTING, "pid": os.getpid(), "at": self.now()}
@@ -294,7 +316,7 @@ class Core:
 
     def _launch(self, tid, req, rec):
         try:
-            got = self.ask_entry(req, False)
+            got = self.entries.ask(req, False)
         except Exception as e:   # 裏の糸の誤りも予約に残す（starting のまま残すと、足しが 503 を返し続ける）
             got = {"rc": 1, "said": f"{type(e).__name__}: {e}"}
         sent = got.get("id")
@@ -386,7 +408,7 @@ class Core:
             return code, answer
 
     def _note_now(self, tid, text, who, via, nid):
-        got = self.note_entry({"task": tid, "text": text, "boss": who, "via": via, "id": nid})
+        got = self.entries.note({"task": tid, "text": text, "boss": who, "via": via, "id": nid})
         if got.get("rc"):
             return (422 if got["rc"] == 2 else 500), {"reason": "refused", "said": got.get("said")}
         return 200, {"id": nid, "task": tid}
@@ -411,7 +433,7 @@ class Core:
             return 400, {"reason": "bad_request", "said": "why と answer はどちらか 1 つ（答えは閉じた訳にも書く）"}
         if answer is not None and not answer.strip():
             return 400, {"reason": "bad_request", "said": "answer が空"}
-        got = self.settle_entry({"question": qid, "why": why, "answer": answer, "boss": who, "via": via})
+        got = self.entries.settle({"question": qid, "why": why, "answer": answer, "boss": who, "via": via})
         if got.get("rc"):
             return (422 if got["rc"] == 2 else 500), {"reason": "refused", "said": got.get("said")}
         return 200, {"question": qid, "already": bool(got.get("already")), "closed": got.get("closed") or 0,
@@ -419,17 +441,16 @@ class Core:
 
     # ---- タスクを取る ----
 
-    def claim(self, op, tid, prefix, claimant, ttl=None, fence=None, via="api"):
-        """POST /api/v1/tasks/<番号>/claim・heartbeat・release と CLI の --claim・--heartbeat・--release。prefix はトークンの名前か
-        local（取り手の名前の全体は <prefix>/<claimant>）。(状態の番号, 答えの辞書)。"""
-        bad = C.check(op, claimant, ttl, fence)
+    def claim(self, op, tid, taker, ttl=None, fence=None):
+        """POST /api/v1/tasks/<番号>/claim・heartbeat・release と CLI の --claim・--heartbeat・--release。taker は取り手
+        （Taker）。(状態の番号, 答えの辞書)。"""
+        bad = C.check(op, taker.name, ttl, fence)
         if bad or not ID_RE.match(tid or ""):
             return 400, {"reason": "bad_request", "said": bad or "タスク番号の形が違う"}
         boxes = self.inbox_for(tid)
         if not boxes or not boxes[0]:
             return 404, {"reason": "not_found"}
         dest = boxes[0]
-        full = f"{prefix}/{claimant}"
         with filex.lock(os.path.join(state_dir(self.env), "claims", f"{tid}{filex.LOCK_SUFFIX}")):
             rows = ledger.merge(*[inboxio.records(b) for b in dict.fromkeys(x for x in boxes if x)])
             task = (ledger.build(rows).get("tasks") or {}).get(tid)
@@ -437,11 +458,11 @@ class Core:
                 return 404, {"reason": "not_found"}
             mine = [r for r in rows if r.get("kind") == C.KIND and r.get("id") == tid]
             ans = C.decide(op, is_open=states.is_open(task["state"]), assignee=task.get("assignee"), claim_rows=mine,
-                           claimant=full, now=self.now(), ttl=ttl, fence=fence)
+                           claimant=taker.full, now=self.now(), ttl=ttl, fence=fence)
             if ans.get("row"):
-                row = {**ans["row"], "id": tid, "from": {"name": prefix}}
-                if via:
-                    row["via"] = via
+                row = {**ans["row"], "id": tid, "from": {"name": taker.prefix}}
+                if taker.via:
+                    row["via"] = taker.via
                 inboxio.log(dest, row)
         return _claim_answer(tid, ans, task)
 

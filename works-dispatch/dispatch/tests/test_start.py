@@ -8,6 +8,7 @@ import unittest
 import unittest.mock
 
 from . import test_deliver
+import autoask
 import starts
 from nodes import deliver, provision, start, tree
 
@@ -110,7 +111,7 @@ class Start(unittest.TestCase):
         def ask(ns, ports, root, task):
             seen.append((ns.task, ns.branch, ns.ask_id))
             return 0
-        with unittest.mock.patch.object(starts.orders, "ask", ask):
+        with unittest.mock.patch.object(autoask.orders, "ask", ask):
             rc, out = self.main(self.src, "--start", "調べ")
             self.assertEqual(rc, 0, out)
             ((name, branch, ask_id),) = seen

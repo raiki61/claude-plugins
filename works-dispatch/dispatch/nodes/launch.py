@@ -12,11 +12,13 @@ PR・issue の会話を前で動く会話として起動する start（`ATTENTIO
 付けた）は、2026-12-10 に PR・issue の会話を部署にしたときに消した（同じ 2 つは組み込みの役「PR」の設定が持つ。roleload.PR_SETTINGS。タスク 957fdb）。
 """
 
+import dataclasses
 import os
 import pathlib
 import shlex
 import sys
 import time
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat, term  # noqa: E402
@@ -25,6 +27,30 @@ from ports import chat, term  # noqa: E402
 def _quote(text, posix):
     """シェルに 1 語で渡す形。POSIX のシェルは shlex の形、それ以外（Windows の PowerShell・cmd）は二重引用符で囲む。"""
     return shlex.quote(text) if posix else '"' + text.replace('"', '') + '"'
+
+
+@dataclasses.dataclass(frozen=True)
+class Shell:
+    """作業場のペインのシェルの扱い方。posix は語の囲み方（None ならこの OS に合わせる）、pause は打ち込んだ後に、シェルが前に戻るのを見る間。"""
+    posix: bool = None
+    pause: typing.Callable = lambda: time.sleep(1)
+
+    def quote(self, text):
+        """シェルに 1 語で渡す形（_quote）。"""
+        return _quote(text, os.name != "nt" if self.posix is None else self.posix)
+
+
+@dataclasses.dataclass(frozen=True)
+class Talk:
+    """起動する会話の中身。name は会話の名前、settings はその会話にだけ効く設定のファイル（None なら付けない）、text は最初の文（None なら
+    付けず、会話は手の空いたまま居る）、model・effort は役の項目から入口が決めた値（会社の形の設計 4.8。rolelaunch.launch_flags。None なら
+    旗を付けない）、resume は同じ id のまま続ける前の会話の長い id。"""
+    name: str
+    settings: str = None
+    text: str = None
+    model: str = None
+    effort: str = None
+    resume: str = None
 
 
 BUSY = "作業場のペインの前で、シェルではない物が動いている（打ち込まない。そのペインを空けてから打ち直す）"
@@ -53,6 +79,11 @@ def _run_ready(h, pane, command, result, blocked_tail=""):
     return result
 
 
+def _own_flags(talk, quote):
+    """役の値で決まる起動の旗（--model・--effort）の字。値の無い旗は付けない。"""
+    return "".join(f"--{k} {quote(v)} " for k, v in (("model", talk.model), ("effort", talk.effort)) if v)
+
+
 def _label_pane(h, pane, label):
     """ペインに名前 label を付ける。付けられなければその訳の文、付けたら None。"""
     try:
@@ -79,21 +110,18 @@ def _stops_at_prompt(h, pane, pause):
     return False
 
 
-def start_background(row, pane, name, settings, text, h=term, posix=None, pause=lambda: time.sleep(1), model=None, effort=None, resume=None):
-    """部署の会話を裏で起動する: ペインに名前（row の label）を付け、`<アカウントのコマンド> --bg [--resume <会話の id>] --name <名前> --settings <ファイル>
-    [--model <モデル>] [--effort <段>] [<最初の文>]` を打ち込み、シェルが前に戻る（--bg は起動してすぐ戻る）のを待つ。{pane, status, detail}。
-    resume は前の会話の長い id で、その会話を同じ id のまま裏で続ける（`claude --help` の --bg の「With --resume <session-id>, continues
-    that session in the background under the same ID」）。text が None なら最初の文を付けず、会話は手の空いたまま裏に居る。status は
-    sent（打ち込んで戻った。会話が在るかは入口が会話の一覧で確かめる）・pane_busy・blocked（確認の画面で止まった）・launch_failed。
-    model と effort は役の項目から入口が決めた値（会社の形の設計 4.8。rolelaunch.launch_flags）。gh のアカウントの鍵は、ここで環境変数として前に置いても裏の会話に届かない
-    （--bg の会話は起動したシェルの環境を継がない。2026-10-16 に 2.1.301 で見た）ので、部署の属性から SessionStart のフックが入れる。
+def start_background(row, pane, talk, h=term, shell=Shell()):
+    """部署の会話 talk（Talk）を裏で起動する: ペインに名前（row の label）を付け、
+    `<アカウントのコマンド> --bg [--resume <会話の id>] --name <名前> --settings <ファイル> [--model <モデル>] [--effort <段>] [<最初の文>]` を打ち込み、シェルが前に戻る（--bg は起動してすぐ戻る）のを待つ。{pane, status, detail}。
+    talk.resume が在れば、その会話を同じ id のまま裏で続ける（`claude --help` の --bg の「With --resume <session-id>, continues
+    that session in the background under the same ID」）。status は sent（打ち込んで戻った。会話が在るかは入口が会話の一覧で確かめる）・pane_busy・blocked（確認の画面で止まった）・launch_failed。
+    gh のアカウントの鍵は、ここで環境変数として前に置いても裏の会話に届かない（--bg の会話は起動したシェルの環境を継がない。2026-10-16 に 2.1.301 で見た）ので、部署の属性から SessionStart のフックが入れる。
     確認の画面（フォルダの信頼など）で止まると、--bg も戻らない（2026-10-16 に信頼していないフォルダで見た）。herdr がその会話を
     blocked と見たら返す。期限は足さない（D5）。"""
-    posix = os.name != "nt" if posix is None else posix
-    command = (f"{row['account']['command']} --bg " + (f"--resume {_quote(resume, posix)} " if resume else "")
-               + f"--name {_quote(name, posix)} --settings {_quote(settings, posix)} "
-               + (f"--model {_quote(model, posix)} " if model else "") + (f"--effort {_quote(effort, posix)} " if effort else "")
-               + ("" if text is None else _quote(text, posix))).rstrip()
+    quote = shell.quote
+    command = (f"{row['account']['command']} --bg " + (f"--resume {quote(talk.resume)} " if talk.resume else "")
+               + f"--name {quote(talk.name)} --settings {quote(talk.settings)} " + _own_flags(talk, quote)
+               + ("" if talk.text is None else quote(talk.text))).rstrip()
     result = {"pane": pane, "status": "launch_failed", "detail": None}
     try:
         if not h.shell_in_front(pane):
@@ -102,8 +130,8 @@ def start_background(row, pane, name, settings, text, h=term, posix=None, pause=
         if row.get("label"):
             result["detail"] = _label_pane(h, pane, row["label"])
         h.run(pane, command)
-        pause()
-        if _stops_at_prompt(h, pane, pause):
+        shell.pause()
+        if _stops_at_prompt(h, pane, shell.pause):
             result.update(status="blocked", detail="起動するときに確認の画面で止まっている（フォルダの信頼・ログインなど）。"
                                                    "そのペインで答えると会話が裏で始まる")
             return result
@@ -223,14 +251,12 @@ def _shell_after_escape(pane, h, pause, looks):
     return False
 
 
-def start_named(command, pane, name, text, h=term, posix=None, settings=None, model=None, effort=None):
-    """前の会話（持ち主の前で動く会話。窓口など）を、そのペインのシェルで `<アカウントのコマンド> --name <名前> [--model <値>]
-    [--effort <値>] [--settings <ファイル>] <最初の文>` で起動する。settings は役の起動の設定のファイル（rolelaunch.write_desk_settings）、
-    model・effort は役の値（None なら旗を付けない）。{pane, status: ready|pane_busy|blocked|launch_failed, detail}。"""
-    posix = os.name != "nt" if posix is None else posix
-    command = (f"{command} --name {_quote(name, posix)} "
-               + "".join(f"--{k} {_quote(v, posix)} " for k, v in (("model", model), ("effort", effort)) if v)
-               + (f"--settings {_quote(settings, posix)} " if settings else "") + _quote(text, posix))
+def start_named(command, pane, talk, h=term, shell=Shell()):
+    """前の会話（持ち主の前で動く会話。窓口など）talk（Talk）を、そのペインのシェルで `<アカウントのコマンド> --name <名前> [--model <値>]
+    [--effort <値>] [--settings <ファイル>] <最初の文>` で起動する。{pane, status: ready|pane_busy|blocked|launch_failed, detail}。"""
+    quote = shell.quote
+    command = (f"{command} --name {quote(talk.name)} " + _own_flags(talk, quote)
+               + (f"--settings {quote(talk.settings)} " if talk.settings else "") + quote(talk.text))
     return _run_ready(h, pane, command, {"pane": pane, "status": "launch_failed", "detail": None})
 
 

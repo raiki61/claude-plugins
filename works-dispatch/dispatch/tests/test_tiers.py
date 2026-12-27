@@ -44,7 +44,7 @@ class CheckCallsTiers(unittest.TestCase):
         def preflight(cfg, task=False):
             ports.preflighted = True
             return real_preflight(cfg, task)
-        ports._tier_check = tier_check
+        ports.tiers = tier_check
         ports.preflight = preflight
         return ports
 

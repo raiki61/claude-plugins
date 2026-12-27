@@ -129,8 +129,8 @@ def tell(to, inbox, letter, caller, notes):
     try:
         cfg, accounts_, sessions_, _, companies, settings, more = roster.survey(caller.config, ports)
         common = ports.git.common_dir(caller.cwd)
-        company, dept = roster.find_place(companies, gitx.root_of(common) if common else None, to,
-                                          orders.current_role(settings, ports.git), cfg, ports)
+        company, dept = roster.find_place(deliver_target.Book(companies, gitx.root_of(common) if common else None,
+                                                              orders.current_role(settings, ports.git)), to, cfg, ports)
     except (term.Error, deliver_target.DeliverError) as e:
         deliver.log(inbox, notice)
         return "posted", f"宛先の会話を引けない（{e}）。知らせをログに置いた（{to} の待ち受けが張られたら届く）"

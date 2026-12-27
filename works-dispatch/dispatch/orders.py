@@ -232,8 +232,8 @@ class _Asking(asknew.NewDept):
         try:
             self.survey = roster.survey(a.config, ports)
             self.cfg, self.accounts_, self.sessions_, self.panes, self.companies, self.settings, self.notes = self.survey
-            self.target = deliver_target.find_target(self.companies, gitx.root_of(self.common), a.ask, a.task,
-                                              current_role(self.settings, ports.git), ask=True)
+            self.target = deliver_target.find_target(deliver_target.Book(self.companies, gitx.root_of(self.common),
+                                                                         current_role(self.settings, ports.git)), a.ask, a.task, ask=True)
         except term.Error as e:
             print(f"止めた: {term.NAME} を読めない（{e}）")
             return 1

@@ -131,8 +131,8 @@ class _Listing:
         except cost.CostError as e:
             est = None
             self.notes.append(f"{e}（まだ測っていないものとして割り振る）")
-        self.the_plan = assign.plan(self.repo, self.my_prs, sessions.open_keys(staying), {s["cwd"] for s in staying if s["cwd"]}, ranked,
-                                    cfg.limit_percent, est, self.places)
+        self.the_plan = assign.plan(self.repo, self.my_prs, assign.Opened(sessions.open_keys(staying), {s["cwd"] for s in staying if s["cwd"]}),
+                                    assign.Pool(ranked, cfg.limit_percent, est), self.places)
         if any(r["outcome"] in ("assigned", "no_account") for r in self.the_plan):
             self.notes.append(catchup_open.cost_note(est, cfg.limit_percent))
 

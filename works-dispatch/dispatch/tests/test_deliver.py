@@ -47,26 +47,26 @@ class Target(unittest.TestCase):
             deliver_target.parse_target("a/")
 
     def test_department_name_wins_anywhere_and_role_goes_to_the_resident(self):
-        got = deliver_target.find_target([self.a, self.b], "/r/a", "出荷b")
+        got = deliver_target.find_target(deliver_target.Book([self.a, self.b], "/r/a"), "出荷b")
         self.assertEqual((got["company"]["name"], got["department"]["path"]), ("b", "/r/b-w1"))
-        got = deliver_target.find_target([self.a, self.b], "/r/b", "a/出荷役")
+        got = deliver_target.find_target(deliver_target.Book([self.a, self.b], "/r/b"), "a/出荷役")
         self.assertEqual(got["department"]["path"], "/r/a-w2")
 
     def test_role_without_a_resident_department_means_a_new_one(self):
-        got = deliver_target.find_target([self.a, self.b], "/r/b", "出荷役")   # b の出荷役は畳む部署
+        got = deliver_target.find_target(deliver_target.Book([self.a, self.b], "/r/b"), "出荷役")   # b の出荷役は畳む部署
         self.assertEqual((got["company"]["name"], got["department"], got["role"]), ("b", None, "出荷役"))
 
     def test_unknown_company_and_twin_names_stop(self):
         with self.assertRaises(deliver_target.DeliverError) as e:
-            deliver_target.find_target([self.a], "/r/a", "zz/出荷役")
+            deliver_target.find_target(deliver_target.Book([self.a], "/r/a"), "zz/出荷役")
         self.assertIn("herdr に開いていない", str(e.exception))
         twin = company("c", "/r/c", dept_row(name="調べ", path="/r/c-w"))
         with self.assertRaises(deliver_target.DeliverError):
-            deliver_target.find_target([self.a, twin], "/r/a", "調べ")
-        self.assertEqual(deliver_target.find_target([self.a, twin], "/r/a", "c/調べ")["department"]["path"], "/r/c-w")
+            deliver_target.find_target(deliver_target.Book([self.a, twin], "/r/a"), "調べ")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book([self.a, twin], "/r/a"), "c/調べ")["department"]["path"], "/r/c-w")
         same = company("c", "/r/c", dept_row(name="調べ", path="/r/c-w"), dept_row(name="調べ", branch=None, path="/t/tree"))
         with self.assertRaises(deliver_target.DeliverError) as e:
-            deliver_target.find_target([same], "/r/c", "c/調べ")   # 同じ会社の中の重なりは、会社を添えても分けられない
+            deliver_target.find_target(deliver_target.Book([same], "/r/c"), "c/調べ")   # 同じ会社の中の重なりは、会社を添えても分けられない
         self.assertIn("c/（ブランチ無し） /t/tree", str(e.exception))
         self.assertIn("宛て方では分けられない", str(e.exception))
 
@@ -75,12 +75,12 @@ class Target(unittest.TestCase):
         slash = dept_row(name="ルートの scripts/ のリファクタリング", path="/r/a-w3")
         a = {**self.a, "departments": self.a["departments"] + [slash]}
         for target in ("ルートの scripts/ のリファクタリング", "a/ルートの scripts/ のリファクタリング"):
-            got = deliver_target.find_target([a, self.b], "/r/b", target)
+            got = deliver_target.find_target(deliver_target.Book([a, self.b], "/r/b"), target)
             self.assertEqual((got["company"]["name"], got["department"]["path"]), ("a", "/r/a-w3"), target)
         self.assertEqual(deliver_target.slashed([a, self.b], "a/出荷役"), None)   # 部署で当たらなければ「会社/役」で読む
-        self.assertEqual(deliver_target.find_target([a, self.b], "/r/b", "a/出荷役")["department"]["path"], "/r/a-w2")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book([a, self.b], "/r/b"), "a/出荷役")["department"]["path"], "/r/a-w2")
         with self.assertRaises(deliver_target.DeliverError):
-            deliver_target.find_target([a, self.b], "/r/b", "b/ルートの scripts/ のリファクタリング")   # ほかの会社の中には無い
+            deliver_target.find_target(deliver_target.Book([a, self.b], "/r/b"), "b/ルートの scripts/ のリファクタリング")   # ほかの会社の中には無い
 
 
     def test_a_company_name_alone_goes_to_its_desk(self):
@@ -88,17 +88,17 @@ class Target(unittest.TestCase):
         desk = {**dept_row(name="段取り", role="段取り", lifecycle="persistent", path="/r/n"), "head_office": True}
         notes = {**company("my_notes", "/r/n", desk, dept_row(name="調べもの", role="担当", path="/r/n-w")), "info_source": "origin"}
         a = {**self.a, "info_source": "repo"}
-        got = deliver_target.find_target([a, notes], "/r/a", "my_notes")
+        got = deliver_target.find_target(deliver_target.Book([a, notes], "/r/a"), "my_notes")
         self.assertEqual((got["company"]["name"], got["department"]["path"], got["role"]), ("my_notes", "/r/n", "段取り"))
         with self.assertRaises(deliver_target.DeliverError) as e:   # 窓口を名付けていない会社
-            deliver_target.find_target([a, notes], "/r/n", "a")
+            deliver_target.find_target(deliver_target.Book([a, notes], "/r/n"), "a")
         self.assertIn("窓口が名付けられていない", str(e.exception))
         # 会社の形の無いリポジトリの名前は会社に当たらず、今までどおり頼む側の会社の役で宛てる
         plain = company("出荷役", "/r/出荷役")
-        self.assertEqual(deliver_target.find_target([a, plain], "/r/a", "出荷役")["department"]["path"], "/r/a-w2")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book([a, plain], "/r/a"), "出荷役")["department"]["path"], "/r/a-w2")
         # 部署の名前は会社の名前より先に当たる
         named = company("c", "/r/c", dept_row(name="my_notes", role="担当", path="/r/c-w"))
-        self.assertEqual(deliver_target.find_target([a, notes, named], "/r/a", "my_notes")["department"]["path"], "/r/c-w")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book([a, notes, named], "/r/a"), "my_notes")["department"]["path"], "/r/c-w")
 
     def test_a_company_name_alone_goes_to_the_desk_written_in_its_shape_and_skips_a_bare_clone(self):
         # claude-plugins の窓口は my_notes の段取りが兼ねる（会社の形の desk）。部署を立てていない別の clone（claude-plugins-work1）は
@@ -109,12 +109,12 @@ class Target(unittest.TestCase):
                              dept_row(name="割り振り", role="担当", path="/r/cp-w")), "info_source": "origin", "desk_of": "my_notes/段取り"}
         bare = {**company("claude-plugins", "/r/cp-work1", {**dept_row(path="/r/cp-work1"), "head_office": True}),
                 "info_source": "origin", "desk_of": "my_notes/段取り"}
-        got = deliver_target.find_target([notes, plugins, bare], "/r/n", "claude-plugins")
+        got = deliver_target.find_target(deliver_target.Book([notes, plugins, bare], "/r/n"), "claude-plugins")
         self.assertEqual((got["company"]["name"], got["department"]["path"], got["role"]), ("my_notes", "/r/n", "段取り"))
         self.assertIn("会社の形の desk", got["via"])
         for far in ("claude-plugins", "my_notes/無い窓口"):   # 書いた先が部署の名前で当たらなければ、役の道に落とさずに止める
             with self.assertRaises(deliver_target.DeliverError) as e:
-                deliver_target.find_target([notes, {**plugins, "desk_of": far}], "/r/n", "claude-plugins")
+                deliver_target.find_target(deliver_target.Book([notes, {**plugins, "desk_of": far}], "/r/n"), "claude-plugins")
             self.assertIn("その窓口が見つからない", str(e.exception))
 
     def test_company_and_role_with_two_clones_uses_the_one_with_departments_or_stops(self):
@@ -133,10 +133,10 @@ class Target(unittest.TestCase):
             with self.subTest(address=address, roots=[c["root"] for c in clones]):
                 if root is None:
                     with self.assertRaises(deliver_target.DeliverError) as e:
-                        deliver_target.find_target(clones, here, address)
+                        deliver_target.find_target(deliver_target.Book(clones, here), address)
                     self.assertIn("2 つ以上ある", str(e.exception))
                 else:
-                    self.assertEqual(deliver_target.find_target(clones, here, address)["company"]["root"], root)
+                    self.assertEqual(deliver_target.find_target(deliver_target.Book(clones, here), address)["company"]["root"], root)
 
 
 class Holders(unittest.TestCase):
@@ -340,10 +340,10 @@ class Summary(unittest.TestCase):
         self.assertEqual(deliver.required_items({"name": "担当", "deliver": ["結論", old]}), ["結論", deliver.BRANCH_ITEM])
 
     def test_short_text_is_typed_and_long_text_points_at_the_file(self):
-        line = deliver.ask_line("id1", "desk", "直して", "/i/id1-ask.md", ["結論"], "py /p/dispatch.py")
+        line = deliver.ask_head("id1", "desk", "直して", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
         self.assertTrue(line.startswith("タスクです（タスク番号 id1、desk から）: 直して 終わったら"))
         self.assertIn("py /p/dispatch.py --deliver <要約のファイル>", line)
-        line = deliver.ask_line("id1", "desk", "一\n二", "/i/id1-ask.md", ["結論"], "py /p/dispatch.py")
+        line = deliver.ask_head("id1", "desk", "一\n二", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
         self.assertIn("/i/id1-ask.md を読んで", line)
         self.assertNotIn("\n", line)
 
@@ -605,7 +605,7 @@ class LeftShells:
 
     def stop(self, posix=True):
         """処理 51（この処理）から止める。(結果, 送った合図)。"""
-        return claudex_proc.stop_shells(self.MARK, self.ps, self.kill, lambda s: None, me=51, posix=posix), self.sent
+        return claudex_proc.stop_shells(self.MARK, claudex_proc.Hands(self.ps, self.kill, lambda s: None), me=51, posix=posix), self.sent
 
 
 class AskerRoute(unittest.TestCase):

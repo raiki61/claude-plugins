@@ -211,7 +211,7 @@ class _Once:
         common = ports.git.common_dir(self.cwd)
         try:
             found = roster.survey(a.config, ports)
-            return found, deliver_target.find_target(found.companies, gitx.root_of(common) if common else None, a.move)
+            return found, deliver_target.find_target(deliver_target.Book(found.companies, gitx.root_of(common) if common else None), a.move)
         except term.Error as e:
             if token:
                 raise   # 待っている間は、move が見直しを先へ延ばす

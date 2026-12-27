@@ -110,7 +110,8 @@ def survey_companies(config_path, ports, only=None, plugins=False):
     if only:
         roots = [r for r in roots if filex.same(r, only)]
     settings = os.path.dirname(path)
-    companies = roster.companies_of(roots, panes, sessions_, settings, ports, notes)
+    companies, unread = roster.companies_of(roots, panes, sessions_, settings, ports)
+    notes += unread
     for d in (d for c in companies for d in c["departments"]):
         d["tool_place"] = not d["branch"] and tools.is_place(d["path"])   # 機械のツールを走らせる一時の worktree（--tree が「（ブランチ無し）」と分けて出す）
     return accounts_, workspaces_, companies, settings, notes

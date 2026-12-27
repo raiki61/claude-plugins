@@ -19,7 +19,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
    │                                  │
    ▼                                  ▼
-外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust _price）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
+外への口  ports（束ね役）  herdr（+ _call _argv）  claudex（+ _talk _proc _trust _price _hook _screen）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
 下回り  kit/（使い回せる部品。cmdrun  filex  procx  timex）  jsonio  config  known_keys  installed
@@ -32,7 +32,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 守る向きは 3 つ。
 
 - ノードは、ほかのノードも流れも import しない（チェック D3。既知の例外は `dispatch/tests/fences.py` の `D3_KNOWN` に載せ、増やさない）。
-- 外への口は、`dispatch/` の中の下回りのほかは何も読まない（口どうしの例外は `ports.py` が束ねる側と、`claudex.py` が読む `claudex_talk.py` だけ）。
+- 外への口は、`dispatch/` の中の下回りのほかは何も読まない（口どうしの例外は `ports.py` が束ねる側と、同じツールの口を分けた先を読む `herdr.py`・`claudex.py`・`gitx.py` だけ）。
 - 芯は芯の外を何も読まない。
 
 段の数字（tach.toml の並び）は直す度に変わるので、ここには書かない。調べるときは tach.toml を見る。
@@ -104,7 +104,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
 - `toolplace.py` — 機械窓口のツールを走らせる一時の worktree を、呼び出しのたびに作る。作る前に、同時に走る本数の上限とディスクの空きを確かめ、足りなければ申し出た順に待たせる。会社の形（`.claude/company.toml`）のツールの項目に `paths`（要るフォルダの並び）が在れば、worktree にはそのフォルダだけを出し、本数の上限は掛けない。worktree の作り方と消し方は `nodes/tools.py`、順番待ちの列の実装は `nodes/landqueue.py` が持つ。`calls.py` が使う。
-- `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、依頼元への届け方・置いて知らせる段を持つ。返すタスクの引き当ては `deliver_find.py`、送った後の閉じ方は `deliver_close.py` に分けた。
+- `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、要約を確かめて受信箱に置く段を持つ。返すタスクの引き当ては `deliver_find.py`、依頼元への届け方は `deliver_reach.py`、送った後の閉じ方は `deliver_close.py` に分けた。
+- `deliver_reach.py` — 結果報告が依頼元にどう届くか（待ち受け・会話の終わった依頼元・外の依頼元などの届け方の種類と選ぶ順）と、その届け方での知らせ方。`delivers.py` は届け方を選り分けずに使う。
 - `deliver_find.py` — `--deliver` が返すタスクを引き当てる部品（`--for` の引き当て・結果報告済みの止め・担当者に書けるタスク番号・持ち主の問いの写しの検査）。`delivers.py` から分けた。
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
@@ -113,6 +114,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）と、`--deliver` が送る前に、まだ会話に渡っていない足しを渡して止める確かめ（`hand_untold`）。
 - `nudges.py` — 止まって見える部署への催促（`--nudge`）。
 - `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。
+- `autoask.py` — 人の代わりに台本が `--ask` を打つ口（`AutoAsk`）。片づかなかったツールの仕事（`calls.py`）・受け持ちの起動（`starts.py`）・担当者の部署が立っていないリマインダー（`reminds.py`）が、`orders.ask` へ同じ渡し方でタスクを渡す。
 - `starts.py` — 受け持ちを起動する流れ。
 - `move.py` — `--move` と `--move --from <アカウント>`。立っている部署か窓口の会話を、ほかのアカウントで起動し直す入口と、1 回分の流れ（設定を読み、移る先を選び、起動し直すか待つかを決める）。
 - `movestop.py` — 立っている部署か窓口の会話を、入れ替えるために終える所と、終えた会話へ戻る手（窓の前に居る物の見分け・`/exit` か `claude stop` か・ターンの途中なら止めない守り・残った裏の Bash）。`--move` と、PR の部署の送り直し（`catchups.py`）が使う。会話の終え方を替えるときに直すのはここ。
@@ -226,11 +228,15 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 外への口
 
-外のツール 1 つにつき 1 ファイル（Claude Code は役目で 5 本）。`dispatch/` の中のほかのファイルは、下回りの `kit/`（起動の `cmdrun`・ファイルの `filex`・時刻の `timex`）のほかは読まない（`claudex.py` が設定のフォルダの決め方を `claudex_talk.py` から読むのだけが口どうしの例外）。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
+外のツール 1 つにつき 1 ファイル（herdr と Claude Code と git は、隠す事ごとに分けた）。`dispatch/` の中のほかのファイルは、下回りの `kit/`（起動の `cmdrun`・ファイルの `filex`・時刻の `timex`）のほかは読まない（口どうしで読むのは、同じツールの口を分けた先だけ）。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
 
 - `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
-- `herdr.py` — herdr への口。
-- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・子に足す認証（`auth_env`）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 4 本に分けた残り。
+- `herdr.py` — herdr への口。作業場・ペイン・ブランチの場所を扱う関数と、herdr の JSON から works-dispatch の形への組み直し。
+- `herdr_call.py` — herdr を呼ぶ道（CLI とソケットの API）と、答えの包み（`result` と `error`）の開け方・エラー（`HerdrError`）。`herdr.py` だけが使う。
+- `herdr_argv.py` — 処理の argv を `/proc` から、止まっても dispatch ごと止まらないように読む。`herdr.py` だけが使う。
+- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・子に足す認証（`auth_env`）・会話を空にするなどの打ち込みの字。次の 6 本に分けた残りで、`claudex_hook.py` と `claudex_screen.py` の名前を出し直す。
+- `claudex_hook.py` — フックの入出力の JSON の形（イベントの名前・入力の読み方・文を足す答えと、ツールを止める答え）。
+- `claudex_screen.py` — 会話の画面の、入力フィールドの描かれ方と、そこに打たれた字の読み方。
 - `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・出来事・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
 - `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。止めた会話が残した裏の Bash を止める口（`stop_shells`）もここ。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
@@ -300,7 +306,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - 新しいモジュールは、同じ commit で `tach.toml` に段と `depends_on` を書く。書かない・使っていない向きを書くと、tach（`exact = true`）が赤にする。
 - ほかのモジュールから呼ぶ名前には、頭に `_` を付けない。
-- 上の「名前は移した先のモジュールの名前で呼ぶ（出し直さない）」の例外は `gitx.py` だけ: モジュールそのものが git の口（`Ports.git`）で、呼ぶ側と試験の偽物（`tests/fakegit.py` の `FakeGit`）は `gitx` の名前で呼ぶので、役目で分けた先（`gitcore`・`gitattrs`・`gitland`）の名前を `gitx` から出し直す（ほかのモジュールは出し直さない）。製品のコードは、分けた先を `gitx` の外から直接 import しない（試験と `tests/fakegit.py` は、移った非公開の名前や定数を差し替えるときだけ直接読む）。
+- 上の「名前は移した先のモジュールの名前で呼ぶ（出し直さない）」の例外は `gitx.py` と `claudex.py` だけ: `claudex.py` は、会話の口（`ports.chat`）の名前の一部を持つ `claudex_hook`・`claudex_screen` の名前を出し直す。`gitx.py` は、モジュールそのものが git の口（`Ports.git`）で、呼ぶ側と試験の偽物（`tests/fakegit.py` の `FakeGit`）は `gitx` の名前で呼ぶので、役目で分けた先（`gitcore`・`gitattrs`・`gitland`）の名前を `gitx` から出し直す（ほかのモジュールは出し直さない）。製品のコードは、分けた先を `gitx` の外から直接 import しない（試験と `tests/fakegit.py` は、移った非公開の名前や定数を差し替えるときだけ直接読む）。
 - 名前は、そのファイルが持つ物で付ける（`wake_knot` は待ち受けの輪の読み、のように）。`utils`・`helpers` のような、持ち物の見えない名前は付けない。
 - フックなどの単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、`dispatch/tests/fakegit.py` の `wire` の呼び出しにも足す。
 - 単独の入口のフックが、打たれた場所の部署の属性を既定の引数で読むときは、各フックに `_attrs` を書かず `placeattrs.read` を渡す（`wire` は `placeattrs` の `gitx` をいつも一緒に替える）。

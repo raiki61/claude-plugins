@@ -251,8 +251,8 @@ def _resume_background(back, pane):
         own = ""
     settings = own if own and os.path.isfile(own) else ports.department_settings()
     name = a.get("name") or os.path.basename(dept["path"])
-    got = launch.start_background({"account": {"command": command}}, pane, name, settings, None, ports.term, pause=ports.pause,
-                                  model=model, effort=effort, resume=full)
+    talk = launch.Talk(name, settings, model=model, effort=effort, resume=full)
+    got = launch.start_background({"account": {"command": command}}, pane, talk, ports.term, launch.Shell(pause=ports.pause))
     resumed = f"{command} --bg --resume {full}"
     if got["status"] != "sent":
         return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが起動できなかった（{got['detail'] or got['status']}）"

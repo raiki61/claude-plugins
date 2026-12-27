@@ -2,6 +2,7 @@
 入口 dispatch.main を回す run_main。"""
 
 import contextlib
+import dataclasses
 import io
 import os
 import pathlib
@@ -17,6 +18,7 @@ import dispatch
 import ghx
 import gitx
 import herdr as real_herdr
+import wiring
 from nodes import clean
 from . import scratch
 
@@ -95,8 +97,8 @@ class FakeHerdr(WorktreeHerdr):
     def rename_workspace(self, workspace, label):
         self.writes.append(("rename_workspace", workspace, label))
 
-    def report_pane_metadata(self, pane, source, display_agent, title, tokens, clear_tokens=()):
-        self.writes.append(("report_pane_metadata", pane, display_agent, title, dict(tokens), list(clear_tokens)))
+    def report_pane_metadata(self, pane, source, face):
+        self.writes.append(("report_pane_metadata", pane, face.display_agent, face.title, dict(face.tokens), list(face.clear_tokens)))
 
     def report_workspace_metadata(self, workspace, source, tokens, clear_tokens=()):
         self.writes.append(("report_workspace_metadata", workspace, dict(tokens), list(clear_tokens)))
@@ -146,12 +148,19 @@ class FakeHerdr(WorktreeHerdr):
 
 
 # 試験の Ports が本物の herdr とログインのシェルを呼ばないための偽物（試験の中で上書きするものはそちらが勝つ）
-QUIET = {"herdr_integration": lambda cdir: "current (v10)", "login_config_dir": lambda: None, "worktrees": lambda source: [],
-         "task_flags": lambda: [], "tier_check": lambda launchers: {"schema": 1, "tier": 2, "ok": True, "missing": 0, "checks": []}}
+QUIET = {"herdr_integration": lambda cdir, env: "current (v10)", "login_config_dir": lambda: None, "worktrees": lambda source: [],
+         "task_flags": lambda: [], "tier_check": lambda launchers, env=None: {"schema": 1, "tier": 2, "ok": True, "missing": 0, "checks": []}}
+
+
+def quiet(**kw):
+    """Ports に渡す引数。QUIET に kw を被せ、始める前の確かめの手（wiring.Probes のフィールド）は probes にまとめる。"""
+    kw = {**QUIET, **kw}
+    probes = {f.name: kw.pop(f.name) for f in dataclasses.fields(wiring.Probes) if f.name in kw}
+    return {"probes": wiring.Probes(**probes), **kw}
 
 
 def quiet_ports(**kw):
-    return dispatch.Ports(**{**QUIET, **kw})
+    return dispatch.Ports(**quiet(**kw))
 
 
 class FakePorts(dispatch.Ports):
@@ -159,7 +168,7 @@ class FakePorts(dispatch.Ports):
     渡せばその偽物）、herdr は偽物。"""
 
     def __init__(self, prs, problems=(), herdr=None, git=None):
-        super().__init__(herdr_methods=lambda: set(), shell_has=lambda c: True, gh_ok=lambda repo, env=None: True, **QUIET)
+        super().__init__(**quiet(herdr_methods=lambda: set(), shell_has=lambda c: True, gh_ok=lambda repo, env=None: True))
         self._prs = prs
         self._limited = set()   # whose-turn の limited
         self._problems = list(problems)

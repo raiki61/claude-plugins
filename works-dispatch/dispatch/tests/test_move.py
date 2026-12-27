@@ -487,8 +487,8 @@ class LimitHook(unittest.TestCase):
         companies = [test_deliver.company("src", self.src, mine),
                      test_deliver.company("other", "/r/other", test_deliver.dept_row(name="調べ", role="調べ役", path="/r/other-w"))]
         with self.assertRaises(deliver_target.DeliverError):
-            deliver_target.find_target(companies, self.src, "調べ")
-        self.assertIs(deliver_target.find_target(companies, self.src, argv[3])["department"], mine)
+            deliver_target.find_target(deliver_target.Book(companies, self.src), "調べ")
+        self.assertIs(deliver_target.find_target(deliver_target.Book(companies, self.src), argv[3])["department"], mine)
 
 
 if __name__ == "__main__":

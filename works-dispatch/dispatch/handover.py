@@ -213,7 +213,7 @@ class _Handover:
         the_role, notes = orders.shape_role(company.root, self.settings, attrs["role"], ports.git)
         self.notes = notes
         self.queue = queue = wakequeue.queued(inbox, prev.place) if prev.place else []
-        bad = delivers.gate_queued(queue, the_role, company.name, company.root, attrs["name"], ports)
+        bad = delivers.gate_queued(queue, the_role, f"{company.name}/{attrs['name']}", company.root, ports)
         if bad:
             print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
                             + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))

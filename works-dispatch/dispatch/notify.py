@@ -127,9 +127,10 @@ def _owner_goal(goals, gid):
     return g.get("source") == G.OWNER or bool(top and top.get("source") == G.OWNER)
 
 
-def _event(key, kind, priority, task, title, text):
+def _event(key, priority, task, title, text):
+    """知らせる出来事 1 つ。種類は鍵 key の頭（「種類:番号」）。"""
     short = task[-6:] if isinstance(task, str) else "------"
-    return {"key": key, "kind": kind, "priority": priority, "task": task, "short": short, "title": title, "text": f"{text}: {short}"}
+    return {"key": key, "kind": key.partition(":")[0], "priority": priority, "task": task, "short": short, "title": title, "text": f"{text}: {short}"}
 
 
 def _question_events(out, qs):
@@ -138,7 +139,7 @@ def _question_events(out, qs):
         if q.get("settled") or not q.get("id"):
             continue
         sev = Q.severity_value(q.get("severity"))
-        out[f"question:{q['id']}"] = _event(f"question:{q['id']}", "question", PRIORITY[sev], q.get("ask"), f"問い（{sev}）",
+        out[f"question:{q['id']}"] = _event(f"question:{q['id']}", PRIORITY[sev], q.get("ask"), f"問い（{sev}）",
                                             f"問い 1 件（{sev}）")
 
 
@@ -146,7 +147,7 @@ def _failed_events(out, view):
     """失敗したタスクごとの知らせを out に足す。"""
     for i, t in view["tasks"].items():
         if t.get("state") == "failed":
-            out[f"failed:{i}"] = _event(f"failed:{i}", "failed", FAILED_PRIORITY, i, "失敗", "失敗")
+            out[f"failed:{i}"] = _event(f"failed:{i}", FAILED_PRIORITY, i, "失敗", "失敗")
 
 
 def _deliver_events(out, rows, view):
@@ -162,9 +163,9 @@ def _deliver_events(out, rows, view):
             continue
         tid, key = r.get("ask"), f"deliver:{r['id']}"
         if tid in via:
-            out[key] = _event(key, "deliver", API_PRIORITY, tid, "結果報告", f"結果報告（{via[tid].upper()}）")
+            out[key] = _event(key, API_PRIORITY, tid, "結果報告", f"結果報告（{via[tid].upper()}）")
         elif tid in owned:
-            out[key] = _event(key, "deliver", GOAL_PRIORITY, tid, "結果報告", "結果報告（持ち主の目標）")
+            out[key] = _event(key, GOAL_PRIORITY, tid, "結果報告", "結果報告（持ち主の目標）")
 
 
 def events(rows, view, qs):

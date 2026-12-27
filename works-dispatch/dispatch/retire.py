@@ -83,7 +83,7 @@ class _Retire:
     def _target(self, companies, here):
         """(--retire の名前の指し先か None, 部署を引けなかったときに出す断りの文)。"""
         try:
-            target = deliver_target.find_target(companies, here, self.a.retire)
+            target = deliver_target.find_target(deliver_target.Book(companies, here), self.a.retire)
         except deliver_target.DeliverError as e:
             return None, f"止めた: {e}"
         return target, f"止めた: 「{self.a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"

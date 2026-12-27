@@ -66,7 +66,7 @@ class StartInFront(unittest.TestCase):
     """窓の前で会話を起動する・戻す口（start_named・bring_back）は、会話が始まったのを見たら返り、会話の手が空くのは待たない。"""
 
     def test_a_talk_that_is_already_working_has_started(self):
-        for what, call, good in (("start_named", lambda h: launch.start_named("claude-x", "w:p1", "窓口", "続き", h, posix=True)["status"], "ready"),
+        for what, call, good in (("start_named", lambda h: launch.start_named("claude-x", "w:p1", launch.Talk("窓口", text="続き"), h, launch.Shell(posix=True))["status"], "ready"),
                                  ("bring_back", lambda h: launch.bring_back("w:p1", "claude-x --resume s", h), None)):
             with self.subTest(what=what):
                 h = FakeHerdr(ready="working", agent={"agent": "claude", "agent_status": "working"})
@@ -76,7 +76,7 @@ class StartInFront(unittest.TestCase):
 
     def test_a_confirmation_screen_is_not_a_start(self):
         h = FakeHerdr(ready="blocked", agent={"agent": "claude", "agent_status": "blocked"})
-        self.assertEqual(launch.start_named("claude-x", "w:p1", "窓口", "続き", h, posix=True)["status"], "blocked")
+        self.assertEqual(launch.start_named("claude-x", "w:p1", launch.Talk("窓口", text="続き"), h, launch.Shell(posix=True))["status"], "blocked")
         self.assertIsNotNone(launch.bring_back("w:p1", "claude-x --resume s", h))
 
 
@@ -85,8 +85,7 @@ class StartBackground(unittest.TestCase):
 
     def test_names_the_pane_then_types_the_background_start_and_waits_for_the_shell(self):
         h = FakeHerdr(shell=[True, False, True])
-        got = launch.start_background({**ROW, "label": "直し p2"}, "w:p1", "直し 'a'", "/s/set.json", "タスク「x」", h, posix=True,
-                                      pause=lambda: None)
+        got = launch.start_background({**ROW, "label": "直し p2"}, "w:p1", launch.Talk("直し 'a'", "/s/set.json", "タスク「x」"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "sent")
         self.assertEqual([c for c in h.calls if c[0] in ("rename_pane", "run")],
                          [("rename_pane", "w:p1", "直し p2"),
@@ -94,24 +93,24 @@ class StartBackground(unittest.TestCase):
 
     def test_without_a_posix_shell_words_are_double_quoted(self):
         h = FakeHerdr()
-        launch.start_background(ROW, "w:p1", "直し", "C:\\s\\set.json", "タスク", h, posix=False, pause=lambda: None)
+        launch.start_background(ROW, "w:p1", launch.Talk("直し", "C:\\s\\set.json", "タスク"), h, launch.Shell(posix=False, pause=lambda: None))
         self.assertEqual([c for c in h.calls if c[0] == "run"],
                          [("run", "w:p1", 'claude-x --bg --name "直し" --settings "C:\\s\\set.json" "タスク"')])
 
     def test_a_confirmation_screen_is_blocked_not_a_hang(self):
         h = FakeHerdr(shell=[True, False], agent={"agent": "claude", "agent_status": "blocked"})
-        got = launch.start_background(ROW, "w:p1", "直し", "/s", "タスク", h, posix=True, pause=lambda: None)
+        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "blocked")
 
     def test_a_pane_name_that_cannot_be_set_does_not_stop_the_start(self):
         h = FakeHerdr(rename_error="pane_not_found")
-        got = launch.start_background({**ROW, "label": "x"}, "w:p1", "直し", "/s", "タスク", h, posix=True, pause=lambda: None)
+        got = launch.start_background({**ROW, "label": "x"}, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "sent")
         self.assertIn("ペインに名前を付けられなかった", got["detail"])
 
     def test_busy_pane_is_neither_named_nor_typed_into(self):
         h = FakeHerdr(shell=False)
-        got = launch.start_background({**ROW, "label": "x"}, "w:p1", "直し", "/s", "タスク", h, posix=True, pause=lambda: None)
+        got = launch.start_background({**ROW, "label": "x"}, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "pane_busy")
         self.assertFalse([c for c in h.calls if c[0] in ("rename_pane", "run")])
 
@@ -128,7 +127,7 @@ class StartBackground(unittest.TestCase):
                 raise got
             return got
         h.agent = agent
-        got = launch.start_background(ROW, "w:p1", "直し", "/s", "タスク", h, posix=True, pause=lambda: None)
+        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "sent")
         self.assertEqual(len([c for c in h.calls if c[0] == "agent"]), 2)
 
@@ -138,13 +137,12 @@ class StartBackground(unittest.TestCase):
         def agent(pane):
             raise real_herdr.Error(["herdr", "agent", "get"], "pane_not_found")
         h.agent = agent
-        got = launch.start_background(ROW, "w:p1", "直し", "/s", "タスク", h, posix=True, pause=lambda: None)
+        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "launch_failed")
         self.assertIn("pane_not_found", got["detail"])
 
     def test_herdr_error_is_launch_failed(self):
-        got = launch.start_background(ROW, "w:p1", "直し", "/s", "タスク", FakeHerdr(run_error="pane_not_found"), posix=True,
-                                      pause=lambda: None)
+        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), FakeHerdr(run_error="pane_not_found"), launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "launch_failed")
 
     def test_attach_types_the_account_command_with_the_id(self):
