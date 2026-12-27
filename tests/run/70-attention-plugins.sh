@@ -543,6 +543,11 @@ scope works-dispatch .claude/company.toml
 # 試験は git の子のプロセスを待つ時間が長いので、tests/parallel.py がクラスを小さい組に分けて別のプロセスで並べる（中身は unittest discover と同じ）
 expect_output 0 "OK" "works-dispatch/dispatch: ノードの試験と決まりのチェック（D1〜D6・D8）" \
     "$PY_BIN" -B "$ROOT/works-dispatch/dispatch/tests/parallel.py"
+# でたらめな順の操作で条件を確かめる試験（test_stateful.py）は、Hypothesis が無いと上の一式の中で見送られる。unittest の見送りは FAIL_ON_SKIP に
+# 数えないので、ここで見送りの行を出し、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（hypothesis）として赤にする（上の jsdom と同じ形）
+if ! "$PY_BIN" -c 'import hypothesis' >/dev/null 2>&1; then
+    skip_check "works-dispatch のでたらめな順の操作の試験" "hypothesis: 操作の列を作る Hypothesis がローカルに無い（CI はどの OS にも入れる）"
+fi
 
 scope tiers
 # ---- tiers: 要るツールの段ごとの点検（ほかのプラグインが依存として入れ、使い始めに bin/tiers を呼ぶ）----
