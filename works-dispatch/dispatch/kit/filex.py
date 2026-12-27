@@ -8,6 +8,7 @@
 - replace: 一時ファイル（同じフォルダに一意の名前）に書いてから差し替える。読む側は書きかけを見ない。
 - write_json: 値を 1 行の JSON にして replace で書く。
 - lock: 開いたファイルに掛けるロック（POSIX は flock、Windows は msvcrt.locking）。持つ処理が落ちれば OS が外す。
+- try_lock・unlock: 呼ぶ側が開いて持っているファイルに、待たずに掛ける・外す（札や列のように、掛けたファイルを自分で消す物）。
 - rotate: 大きくなり過ぎた JSON Lines のファイルを <名前>.1 に退ける（1 世代だけ残す）。
 - append_line: ロックを取って 1 行足す。前に書いた処理が改行の前で落ちていれば、改行を補ってから足す（切れた行に次の行を
   つなげない。切れた行は、読む側が読めない行として出す）。
@@ -29,7 +30,7 @@ import time
 import uuid
 
 __all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "inside", "lock", "read_dict", "read_jsonl", "read_rows", "replace", "rotate", "same", "stream_dict", "tail",
-           "warn", "write_json"]
+           "try_lock", "unlock", "warn", "write_json"]
 
 LOCK_SUFFIX = ".lock"
 
@@ -82,8 +83,13 @@ def _grab(f, wait, pause):
         pause(0.2)
 
 
-def _release(f):
-    """_grab で取ったロックを外す。"""
+def try_lock(f):
+    """開いたファイル f に、待たずに排他のロックを掛ける。掛かったか（ほかが持っていれば偽）。閉じるか unlock で外れる。"""
+    return _grab(f, False, None)
+
+
+def unlock(f):
+    """掛けたロックを外す（Windows は閉じたときの外しが遅れうるので、閉じる前に外す）。"""
     if os.name != "nt":
         import fcntl
         fcntl.flock(f.fileno(), fcntl.LOCK_UN)
@@ -104,7 +110,7 @@ def lock(path, wait=True, pause=time.sleep):
             yield got
         finally:
             if got:
-                _release(f)
+                unlock(f)
 
 
 def append_line(path, line):

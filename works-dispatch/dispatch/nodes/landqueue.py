@@ -35,12 +35,6 @@ from pathlib import Path
 
 from kit import filex
 
-try:
-    import fcntl
-except ImportError:  # Windows
-    fcntl = None
-    import msvcrt
-
 POLL = 1.0
 GRACE = 10
 ORDER = "order"   # 判断役が書く、入れる順（部署の名前かブランチを 1 行に 1 つ）
@@ -51,24 +45,16 @@ BATCHES = "batches"     # 束の控えのフォルダ（<束ね役の札の名>.
 
 
 def _try_lock(handle):
-    """handle のファイルに、待たずに排他のロックを掛ける。掛かれば True。"""
+    """handle のファイルに、待たずに排他のロックを掛ける。掛かれば True（ロックの誤りも、掛からなかったと扱う）。"""
     try:
-        if fcntl:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        else:
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        return filex.try_lock(handle)
     except OSError:
         return False
-    return True
 
 
 def _unlock(handle):
-    """Windows は閉じたときの外しが遅れうるので、閉じる前に外す。"""
-    if not fcntl:
-        with contextlib.suppress(OSError):
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    with contextlib.suppress(OSError):
+        filex.unlock(handle)
 
 
 def _age(name):
