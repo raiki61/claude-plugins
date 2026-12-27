@@ -5,7 +5,6 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 """
 
 import os
-import time
 
 from kit import filex
 import config
@@ -116,23 +115,23 @@ def _vacant_new(got, state, log):
     return [i for i in dict.fromkeys(ids) if i not in state["told"]], pos
 
 
-def watch_vacant(got, err, hands=keys.Hands(), attrs_of=placeattrs.read, now=time.time, pause=time.sleep, parent=os.getppid):
+def watch_vacant(got, err, hands=keys.Hands(), clock=wake.Clock(), attrs_of=placeattrs.read):
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
-    この会話が herdr のペインの前に居る会話でなければ（talk_window。hands は窓を読む口の束 keys.Hands。会話の中から起動した claude -p の試しなど）張らない。
+    この会話が herdr のペインの前に居る会話でなければ（talk_window。hands は窓を読む口の束 keys.Hands。clock は待つ間の時計と間と親の処理 wake.Clock。会話の中から起動した claude -p の試しなど）張らない。
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
     VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wakestate.vacant_path に会話ごとに残す）。
     タスクも知らせも渡さず、席の待ち受けの読んだ所（wakestate.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
     抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。
     席に付いたかを unstick.seat_state で見ないのは、張った時に覚えた席の会話（got の seat）から属性が替わったかだけを、会話の一覧を
     読まずに待ちの間ずっと見るため（seat_state は外から 1 回、会話の一覧と窓の会話で比べる）。"""
-    inbox, place = got["inbox"], got["place"]
+    inbox, place, now = got["inbox"], got["place"], clock.now
     begun = _vacant_begin(got, hands, now)
     if begun is None:
         return 0
     token, state, log = begun
     beat = now()
     while True:
-        if (wakestate.read_vacant(inbox, place) or {}).get("token") != token or parent() != got["owner"]:
+        if (wakestate.read_vacant(inbox, place) or {}).get("token") != token or clock.parent() != got["owner"]:
             return 0
         if now() - beat >= wake.BEAT:
             beat = now()
@@ -141,7 +140,7 @@ def watch_vacant(got, err, hands=keys.Hands(), attrs_of=placeattrs.read, now=tim
         code = _vacant_tell(got, state, log, err, attrs_of)
         if code is not None:
             return code
-        pause(wake.POLL)
+        clock.pause(wake.POLL)
 
 
 def _vacant_tell(got, state, log, err, attrs_of):

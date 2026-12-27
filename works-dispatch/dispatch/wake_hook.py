@@ -215,8 +215,8 @@ def pause_here(payload):
         return 0
     held = wakemark.read_mark(got["inbox"], got["place"])
     if held and held.get("session") == got["session"]:
-        wakemark.claim(got["inbox"], got["place"], held.get("names") or got["names"], got["session"], got["owner"], "paused",
-                   held.get("since") or time.time())
+        seat = wakemark.Seat(got["inbox"], got["place"], held.get("names") or got["names"], got["session"], got["owner"])
+        wakemark.claim(seat, "paused", held.get("since") or time.time())
     return 0
 
 
@@ -390,13 +390,13 @@ class _Waiter:
         code = self._jump_early()
         if code is not None:
             return code
-        idle = _idle_for(got, payload, handed, self.err)
+        seat = wakemark.Seat(got["inbox"], got["place"], got["names"], got["session"], got["owner"], got.get("since"))
+        asks = wake.Asks(self.check, lambda: not wake_handoff.unready(payload, got["job"], bare=got.get("bare")),
+                         _idle_for(got, payload, handed, self.err))
         while True:
             token = wakemark.new_token()
             _release_on_signal(got, token)
-            code = wake.watch(got["inbox"], got["place"], got["names"], got["session"], got["owner"], token,
-                              WithRole(self.err, payload, woke=lambda: woken(got)), check=self.check,
-                              ready=lambda: not wake_handoff.unready(payload, got["job"], bare=got.get("bare")), since=got.get("since"), idle=idle)
+            code = wake.watch(seat, token, WithRole(self.err, payload, woke=lambda: woken(got)), asks)
             if code or not there or there[-1] is None:   # 替わる先が無いか、前に替われなかった
                 return code
             if (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:

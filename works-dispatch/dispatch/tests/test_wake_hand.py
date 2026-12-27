@@ -42,7 +42,7 @@ class HookRing(HookBase):
         wakequeue.enqueue(self.inbox, self.repos.git_dir(dest), {"id": ask_id, "line": f"タスクです（タスク番号 {ask_id}）", "marks": {"ask": ask_id}})
 
     def listens(self, path, name):
-        wakemark.claim(self.inbox, self.g.git_dir(path), [f"co/{name}"], f"s-{name}", 7, f"t-{name}", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, self.g.git_dir(path), [f"co/{name}"], f"s-{name}", 7), f"t-{name}", 0)
 
     @staticmethod
     def ring(edges):
@@ -184,7 +184,7 @@ class HookRing(HookBase):
         deliver.log(inbox2, {"kind": "ask", "id": "q1", "status": "queued", "at": 2, "from": {"name": "調べもの", "place": other},
                              "to": {"company": "co", "path": self.place}})
         wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q1", "marks": {"ask": "q1"}})
-        wakemark.claim(inbox2, g2.git_dir(other), ["co2/調べもの"], "s2", 7, "t2", 0)
+        wakemark.claim(wakemark.Seat(inbox2, g2.git_dir(other), ["co2/調べもの"], "s2", 7), "t2", 0)
         edges = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"])
         self.assertEqual(self.ring(edges), [("c1", "割り振り", "調べもの"), ("q1", "調べもの", "割り振り")])
         runs = []
@@ -369,7 +369,7 @@ class HookHand(HookBase):
         place = self.g.git_dir(self.place)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual(wake.wait_blocks(self.inbox, place, attrs), ("a0", "回答待ち"))
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getpid(), "t1", time.time())
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getpid()), "t1", time.time())
         self.assertIsNone(wake.wait_blocks(self.inbox, place, attrs, posix=True))
         mark = wakemark.read_mark(self.inbox, place)
         del mark[wakemark.PARKS]

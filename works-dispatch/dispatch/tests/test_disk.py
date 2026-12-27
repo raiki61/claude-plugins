@@ -23,6 +23,7 @@ import role_hook
 import tmproom
 import wake_hook
 import wake_room
+import wakemark
 import wakenames
 import wiring
 from nodes import clean, provision, wake
@@ -131,8 +132,9 @@ class Swollen(unittest.TestCase):
         for gib, code in ((3, 2), (1, 0)):
             with self.subTest(gib=gib):
                 self.size, err, rounds = gib * GIB, io.StringIO(), []
-                got = wake.watch(self.got["inbox"], self.got["place"], ["c/d"], "s1", 7, f"t{gib}", err, now=lambda: self.clock[0],
-                                 pause=rounds.append, parent=lambda: 7 if len(rounds) < 4 else 8, idle=self.room())
+                got = wake.watch(wakemark.Seat(self.got["inbox"], self.got["place"], ["c/d"], "s1", 7), f"t{gib}", err,
+                                 wake.Asks(idle=self.room()),
+                                 wake.Clock(now=lambda: self.clock[0], pause=rounds.append, parent=lambda: 7 if len(rounds) < 4 else 8))
                 self.assertEqual((got, err.getvalue().startswith(tmproom.HEAD)), (code, code == 2))
 
     def test_a_turn_started_by_the_notice_keeps_the_waiting_mark(self):

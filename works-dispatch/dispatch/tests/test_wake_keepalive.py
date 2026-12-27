@@ -20,6 +20,7 @@ import wake_warm
 import wake_compact
 import wake_window
 from ports import chat_price, chat_talk
+import wakemark
 import wakenames
 import wakestate
 from nodes import deliver, wake
@@ -411,8 +412,9 @@ class Keepalive(unittest.TestCase):
             if clock[0] > 60:
                 raise AssertionError("待ち受けが終わらない")
         err = io.StringIO()
-        rc = wake.watch(inbox, place, ["co/調べ"], "s1", 7, "t1", err, now=lambda: clock[0], pause=pause, parent=lambda: 7,
-                        idle=lambda: "（keepalive）" if clock[0] >= 5 else None)
+        rc = wake.watch(wakemark.Seat(inbox, place, ["co/調べ"], "s1", 7), "t1", err,
+                        wake.Asks(idle=lambda: "（keepalive）" if clock[0] >= 5 else None),
+                        wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
         self.assertEqual(rc, 2)
         self.assertIn("結果報告が届いた", err.getvalue())
         self.assertNotIn("（keepalive）", err.getvalue())
@@ -429,7 +431,8 @@ class Keepalive(unittest.TestCase):
             said.append(clock[0])
             return "（keepalive）" if clock[0] >= 30 else None
         err = io.StringIO()
-        rc = wake.watch(inbox, place, ["co/調べ"], "s1", 7, "t1", err, now=lambda: clock[0], pause=pause, parent=lambda: 7, idle=idle)
+        rc = wake.watch(wakemark.Seat(inbox, place, ["co/調べ"], "s1", 7), "t1", err, wake.Asks(idle=idle),
+                        wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
         self.assertEqual((rc, err.getvalue()), (2, "（keepalive）\n"))
 
     def planned(self, action="rent", due=None, rent=0.01):

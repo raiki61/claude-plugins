@@ -248,7 +248,7 @@ class HookRetire(HookBase):
     def test_a_typed_prompt_pauses_the_watcher(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a1", "waiting": "a1"}, self.g)
         place = self.g.git_dir(self.place)
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "t", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "t", 0)
         with mock.patch.dict(os.environ, self.env):
             wake_hook.main(["--pause"], io.StringIO(json.dumps({"cwd": self.place, "session_id": "s1"})))
         self.assertEqual(wakemark.read_mark(self.inbox, place)["token"], "paused")
@@ -269,7 +269,7 @@ class HookRetire(HookBase):
         # 立て直し、本体の待ち受けを替えて keepalive の時計を 21 分間に 9 回戻した
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a1"}, self.g)
         place = self.g.git_dir(self.place)
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "t", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "t", 0)
         payload = {"cwd": self.place, "session_id": "s1", "hook_event_name": "SessionStart", "source": "compact", "agent_id": "a9de"}
         with mock.patch.dict(os.environ, self.env), mock.patch.object(wake_hook, "plan", side_effect=AssertionError("待ち受けを立てた")):
             self.assertEqual(wake_hook.main([], io.StringIO(json.dumps(payload)), io.StringIO(), env={}), 0)
@@ -376,14 +376,14 @@ class HookRetire(HookBase):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "limit-hold": "x"}, self.g)
         self.put("a1")
         place = self.g.git_dir(self.place)
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "paused", 0)   # 替わる間に人の文で --pause が書き替えた
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "paused", 0)   # 替わる間に人の文で --pause が書き替えた
         env = {wake_hook.HANDED_OVER: "old-token"}
         rc, _, _ = self.hop_main(lambda: None, lambda *a: 1 / 0, env)
         self.assertEqual((rc, env), (0, {}))   # 渡さずに終わり、印は子に継がせない
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, place)], ["a1"])
         self.assertEqual(wakemark.read_mark(self.inbox, place)["token"], "paused")
         self.assertEqual(self.g.worktree_attrs(self.place)["limit-hold"], "x")   # 何時間も前の Stop の後始末を繰り返さない
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "old-token", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "old-token", 0)
         rc, _, err = self.hop_main(lambda: None, lambda *a: 1 / 0, {wake_hook.HANDED_OVER: "old-token"})
         self.assertEqual(rc, 2)   # 印がまだ前の待ち受けの物なら、続けて渡す
         self.assertIn("タスクです（タスク番号 a1）", err)

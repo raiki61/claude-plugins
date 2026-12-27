@@ -20,6 +20,7 @@ import wake_spawn
 import unstick
 import rolelaunch
 import roleseat
+import wakemark
 import wakenames
 import wakequeue
 import wakestate
@@ -343,9 +344,10 @@ class HookBreak(HookBase):
             if clock[0] > 10:
                 w.status = "idle"   # ターンが終わって手が空いた
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
-            rc = wake.watch(got["inbox"], got["place"], got["names"], "s1", 7, "t1", io.StringIO(), now=lambda: clock[0],
-                            pause=pause, parent=lambda: 7, check=wake_check.checker(got, {"hook_event_name": "Stop"},
-                                                                                    keys.Hands(w, lambda: ME), now=lambda: 5))
+            rc = wake.watch(wakemark.Seat(got["inbox"], got["place"], got["names"], "s1", 7), "t1", io.StringIO(),
+                            wake.Asks(check=wake_check.checker(got, {"hook_event_name": "Stop"},
+                                                              keys.Hands(w, lambda: ME), now=lambda: 5)),
+                            wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
         self.assertEqual(rc, 0)
         self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")

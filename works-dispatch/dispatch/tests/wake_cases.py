@@ -162,7 +162,8 @@ class HookBase(Steps, unittest.TestCase):
 
     def emptied(self):
         """/clear を受けて空になる窓（空にした後の会話の始まりの待ち受けが、新しい会話の id で印を書く）。"""
-        return Window(self.place, on_clear=lambda: wakemark.claim(self.inbox, self.g.git_dir(self.place), ["co/調べ"], "s-new", 7, "t2", 0))
+        return Window(self.place, on_clear=lambda: wakemark.claim(wakemark.Seat(self.inbox, self.g.git_dir(self.place), ["co/調べ"], "s-new", 7),
+                                                                  "t2", 0))
 
     def put(self, ask_id, **marks):
         wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": ask_id, "line": f"タスクです（タスク番号 {ask_id}）",
@@ -194,7 +195,7 @@ class FlowBase(Steps, unittest.TestCase):
 
     def listen(self, name, place, owner=None):
         to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), name)
-        wakemark.claim(self.inbox, place, [to], "s", owner or os.getpid(), "t", time.time())
+        wakemark.claim(wakemark.Seat(self.inbox, place, [to], "s", owner or os.getpid()), "t", time.time())
         if owner:   # 居ない会話の印は古くもする（Windows は処理の番号でなく印の更新の新しさで居るかを見る）
             old = time.time() - wakemark.FRESH - 60
             os.utime(wakemark.mark_path(self.inbox, place), (old, old))
