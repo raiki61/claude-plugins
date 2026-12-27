@@ -1,7 +1,9 @@
 """coldread-gate.py の部品: 字句解析の前に、bash が入力段で落とす行継続と注釈を落とす(normalize_shell)。盾と合わせた前処理の口(prepare)。"""
+from __future__ import annotations
+
 import re
 
-from coldread_lex import _CASE_EVENT, _close_paren, _comment_at, HEREDOC_MARK_RE, StagedReader, _Unreadable
+from coldread_lex import _CASE_EVENT, _close_paren, _comment_at, HEREDOC_MARK_RE, Stage, StagedReader, _Unreadable
 from coldread_subst import live_anywhere
 from coldread_shield import shield_heredocs
 from gate_chars import find_or_end
@@ -20,7 +22,7 @@ _EVENT_RE = re.compile(r"""[#\\'"`$()}<]|__HEREDOC|=~|\[\[|\]\]|""" + _CASE_EVEN
 _QUOTED_DELIM_RE = re.compile(r"""[ \t]*[\\'"]""")
 
 
-def _cond_word(text, i, at, escaped_at):
+def _cond_word(text: str, i: int, at: int, escaped_at: int) -> bool:
     r"""i の `[[`・`]]`・`=~` が 1 つの語か(前が語の切れ目で、後が空白か区切り)。at は直前に出力した字の位置(行継続を落とした後は
     その手前の字。無ければ -1)、escaped_at は直前に \ で引用した字の位置。
 
@@ -41,7 +43,7 @@ def _cond_word(text, i, at, escaped_at):
     return before and at >= 0 and text[at] in " \t\n" and (nxt in ("", " ", "\t", "\r", "\n", ";", "&", "|", ")"))
 
 
-def normalize_shell(text, marks=None):
+def normalize_shell(text: str, marks: int | None = None) -> str | None:
     r"""字句解析の前に、bash が入力段で落とす 2 つ(行継続・注釈)を 1 度の走査で落とす。
 
     bash は行継続の除去と注釈の認識を同じ 1 パスでやる。こちらも 1 パスにしないと、
@@ -94,18 +96,19 @@ class _Normalize(StagedReader):
     """normalize_shell の 1 回の読み。StagedReader の状態のほかに、出力の切れ端と複製待ちの区間の頭・直前に出力した
     字・開いた [[ を持つ。読めない物と決めれば normalize_shell は None を返す。"""
 
-    def __init__(self, text, marks):
+    def __init__(self, text: str, marks: int | None) -> None:
         super().__init__(text)
         self.marks = marks
-        self.out, self.copied = [], 0
+        self.out: list[str] = []
+        self.copied = 0
         # 直前に出力した字の位置。複製待ちの区間が空のとき(行継続・注釈を落とした直後)に、# の前の字として見る
         self.gap_at = -1
         # 開いた [[ の積み。1 つの [[ ごとに [段の数, 括弧の積みの数, その中の =~ の正規表現の範囲に居るか](_cond_word)。]] は同じ深さの
         # 一番上の [[ だけを閉じる。前は 1 つしか覚えず、=~ の左の $( ) の中の [[ … ]](`[[ $([[ -n a ]] && echo a) =~ ^(a)#x ]]`)が外の
         # [[ を忘れさせ、=~ の右の # を注釈と読んで後ろの gh を落とした。どれかの [[ の正規表現の範囲に居れば、# は読めない物とする
-        self.cond = []
+        self.cond: list[list[int]] = []
 
-    def run(self):
+    def run(self) -> str | None:
         """→ 行継続と注釈を落とした字。読めない物なら None。"""
         if live_anywhere(self.text, lambda i: self.text.startswith(UNREADABLE_OPENERS, i)):
             return None
@@ -118,35 +121,35 @@ class _Normalize(StagedReader):
         self.out.append(self.text[self.copied:])
         return "".join(self.out)
 
-    def _real_mark(self, k):
+    def _real_mark(self, k: int) -> bool:
         got = HEREDOC_MARK_RE.match(self.text, k)
-        return bool(got) and (self.marks is None or int(got.group(0)[9:-2]) < self.marks)
+        return got is not None and (self.marks is None or int(got.group(0)[9:-2]) < self.marks)
 
-    def _read(self):
+    def _read(self) -> None:
         i = 0
         while (m := _EVENT_RE.search(self.text, i)) is not None:
             i = self._read_event(m)
 
-    def _on_mark(self, i, top):
+    def _on_mark(self, i: int, top: Stage) -> int:
         """引用の外の「__HEREDOC」の字。盾が置いた印でも、ただの字でも、越えるだけ。"""
         return i + len("__HEREDOC")
 
-    def _on_stray_mark(self, i, top):
+    def _on_stray_mark(self, i: int, top: Stage) -> int:
         """引用・${ } の段の中の「__HEREDOC」の字。盾が置いた印なら、盾とこちらで引用の読みが割れているので読めない。"""
         if self._real_mark(i):
             raise _Unreadable
         return self._on_mark(i, top)
 
-    def _on_open(self, i, top):
+    def _on_open(self, i: int, top: Stage) -> int:
         """'・"・` の段を開く。"""
-        self.stack.append([self.text[i], 0])
+        self.stack.append(Stage(self.text[i]))
         return i + 1
 
-    def _on_close_paren(self, i, top):
+    def _on_close_paren(self, i: int, top: Stage) -> int:
         """引用の外の )。$( の段の最後の ) なら段を閉じ、ほかは引用の外の ( の積みから下ろす。"""
-        if top[0] == "(":
-            top[1] -= 1
-        if top[0] == "(" and not top[1]:
+        if top.kind == "(":
+            top.opened -= 1
+        if top.kind == "(" and not top.opened:
             self.stack.pop()
             self.closed[i] = "word" if i < self.case_at else None
         else:
@@ -154,7 +157,7 @@ class _Normalize(StagedReader):
             _close_paren(i, self.parens, self.closed, self.case_at, self.case_marks)
         return i + 1
 
-    def _on_backslash(self, i, top):
+    def _on_backslash(self, i: int, top: Stage) -> int:
         """\\。改行の前なら行継続として落とし、ほかは次の字を引用する。"""
         text = self.text
         if text.startswith(("\\\r\n", "\\\n"), i):
@@ -169,7 +172,7 @@ class _Normalize(StagedReader):
             i += 2  # 退避された 1 文字は事象として見ない(`\#` は注釈の開始ではない)
         return i
 
-    def _on_cond(self, i, top):
+    def _on_cond(self, i: int, top: Stage) -> int:
         """引用の外の =~・[[・]]。1 つの語なら、開いた [[ の積みと、=~ の正規表現の範囲に居るかを覚える。"""
         c, cond, here = self.text[i], self.cond, [len(self.stack), len(self.parens)]
         if not _cond_word(self.text, i, i - 1 if i > self.copied else self.gap_at, self.escaped_at):
@@ -182,7 +185,7 @@ class _Normalize(StagedReader):
             cond.pop()
         return i + 2
 
-    def _on_redirect(self, i, top):
+    def _on_redirect(self, i: int, top: Stage) -> int:
         """<。盾が印に替えなかった << が残っていれば読めない(算術の桁送りは除く)。"""
         text = self.text
         if text.startswith("<<<", i):
@@ -195,7 +198,7 @@ class _Normalize(StagedReader):
             raise _Unreadable   # 盾が読めなかったヒアドキュメント
         return i
 
-    def _on_hash(self, i, top):
+    def _on_hash(self, i: int, top: Stage) -> int:
         """#。注釈なら行の終わりまでを落とす(改行は残す)。注釈か言い切れなければ読めない。"""
         text = self.text
         # # の前の字は、入力側の text[i-1] でなく直前に出力した字で見る。複製待ちの区間が残っていればその末尾、
@@ -233,7 +236,7 @@ class _Normalize(StagedReader):
     }
 
 
-def prepare(command):
+def prepare(command: str) -> tuple[str | None, list[str]]:
     r"""生のコマンド → (解析用に正規化した文字列, ヒアドキュメント本文)。解析する側は必ずここを通る。
 
     盾置換が先で正規化が後。順序は入れ替えられない——ヒアドキュメント本文の中の # や

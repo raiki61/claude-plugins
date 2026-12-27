@@ -1,11 +1,15 @@
 """waitgate の字の読みの部品: ヒアドキュメントの中身を外す(drop_heredoc_bodies)。中身をシェルが読む形(`bash <<EOF`)は残す。"""
+from __future__ import annotations
+
+import re
+
 from gate_chars import find_or_end, past, unescaped
-from waitgate_ends import end_mark, HEREDOC, heredoc_end, logical_line_start, shell_read_body
+from waitgate_ends import end_mark, HEREDOC, heredoc_end, HeredocFound, logical_line_start, shell_read_body
 from waitgate_hash import comment_at
 from waitgate_shells import SHELL_STDIN
 
 
-def drop_heredoc_bodies(command):
+def drop_heredoc_bodies(command: str) -> str:
     """シェルでないコマンドに渡すヒアドキュメントの中身を除く。終わりの語の行は印の行(end_mark)に替える。
 
     置換や `bash -c "…"` の中は executed_text が読み直すときにもう一度除く。終わりの語の行まで除いていると、2 度目は
@@ -14,12 +18,12 @@ def drop_heredoc_bodies(command):
     どの語のヒアドキュメントも閉じる印の行に替える。"""
     if "<<" not in command:
         return command   # ヒアドキュメントが無い(置換の入れ子ごとに読み直すと、深さ × 長さの手間になる)
-    found = []
+    found: list[HeredocFound] = []
     scan_code(command, 0, None, found)
-    out = []
+    out: list[str] = []
     copied = 0
-    starts = {}
-    for start, body_start, keep, word in sorted(found, key=lambda item: item[1]):
+    starts: dict[int, int] = {}
+    for start, body_start, keep, word in sorted(found, key=lambda item: item.body_start):
         if body_start < copied:
             continue
         line_start = logical_line_start(command, start, starts)
@@ -28,8 +32,10 @@ def drop_heredoc_bodies(command):
             # シェルが読む中身はコードなので残す。中身の中のヒアドキュメントは外の読みが飛ばしたので、ここで除く
             # (`bash <<'X'` の中の `cat <<'E'` の中身の `'` で、後の行のループを引用符の中と取り違えない)
             out.append(command[copied:body_start])
+            head = HEREDOC.match(command, start)
+            assert head is not None   # start は、この形に当たった位置
             body = shell_read_body(command[body_start:abs(keep)], command.startswith("<<-", start), keep < 0,
-                                   any(quote in HEREDOC.match(command, start).group("raw") for quote in "'\"\\"))
+                                   any(quote in head.group("raw") for quote in "'\"\\"))
             out.append(drop_heredoc_bodies(body))
             copied = abs(keep)
             continue
@@ -41,7 +47,7 @@ def drop_heredoc_bodies(command):
     return "".join(out)
 
 
-def _read_bodies(text, index, pending, found, stop):
+def _read_bodies(text: str, index: int, pending: list[re.Match[str]], found: list[HeredocFound], stop: str | None) -> int:
     """行の終わりの次の index から、その行で始まったヒアドキュメント(pending の順)の中身を読み、読み終えた位置を返す。"""
     for match in pending:
         index, closed = heredoc_end(text, index, match, found, stop)
@@ -50,14 +56,14 @@ def _read_bodies(text, index, pending, found, stop):
     return index
 
 
-def scan_code(text, index, stop, found):
+def scan_code(text: str, index: int, stop: str | None, found: list[HeredocFound]) -> int:
     """text の index から、シェルが語として読む所を読み、閉じる位置(stop の `)` か `` ` ``。無ければ末尾)を返す。
 
     ヒアドキュメントの演算子を見つけたら、(演算子の位置, 中身の頭, 写し直す位置, 終わりの語)を found に積む(heredoc_end)。引用符とコメントの
     中の `<<WORD` はヒアドキュメントを始めない(後の行を中身と見て落とすとループが見えない)。ダブルクォートの中の `$(…)` と
     `` `…` `` はシェルが走らせるので、中のヒアドキュメントも読む(`git commit -m "$(cat <<'EOF'` の中身の `'` で、後の行の
     ループを引用符の中と取り違えない)。行ごとでなくコマンドの全体で読むので、複数の行にまたがる引用符も閉じる所まで読む。"""
-    pending = []
+    pending: list[re.Match[str]] = []
     depth = 0
     # `` ` `` の中は、シェルが先に閉じる `` ` ``(`\` で引用していない物)で閉じる。中の引用符はそこを越えない
     close = unescaped(text, "`", index) if stop == "`" else len(text)
@@ -81,7 +87,7 @@ def scan_code(text, index, stop, found):
     return len(text)
 
 
-def _skip_span(text, index, char, found):
+def _skip_span(text: str, index: int, char: str, found: list[HeredocFound]) -> int | None:
     """scan_code の、index から読み飛ばす所(コメント・単一引用・二重引用・$( )・`` `…` ``)の次の位置。単一引用とコメントのほかは、
     中を scan_code で読む。どれでもなければ None。"""
     if char == "#" and comment_at(text, index):
@@ -97,7 +103,7 @@ def _skip_span(text, index, char, found):
     return None
 
 
-def _heredoc_head(text, index, char, pending):
+def _heredoc_head(text: str, index: int, char: str, pending: list[re.Match[str]]) -> int:
     """scan_code の、ほかの段に当たらない字。`<<WORD` なら pending に積んで演算子の後ろへ、ほかは 1 字進む。→ 次に読む位置。"""
     match = HEREDOC.match(text, index) if char == "<" else None
     if match:
@@ -108,7 +114,7 @@ def _heredoc_head(text, index, char, pending):
     return index
 
 
-def scan_double_quote(text, start, found):
+def scan_double_quote(text: str, start: int, found: list[HeredocFound]) -> int:
     """start のダブルクォートを閉じる位置(閉じていなければ末尾)。中の `$(…)` と `` `…` `` は scan_code で読む。"""
     index = start + 1
     while index < len(text):

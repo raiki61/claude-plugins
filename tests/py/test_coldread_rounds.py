@@ -306,6 +306,6 @@ def test_a_document_does_not_stop_on_what_is_asked(gate, monkeypatch):
     monkeypatch.setattr(gate, "reader_envs", lambda env: ([({}, "none")], False))
     monkeypatch.setattr(gate.subprocess, "run", lambda argv, **more: subprocess.CompletedProcess(argv, 0, answer, b""))
     read = gate.read_doc("本文")
-    assert [item["text"] for item in read["stuck"]] == ["ZZWORD が分からない"]
-    assert [item["text"] for item in read["question"]] == [
+    assert [item.text for item in read.stuck] == ["ZZWORD が分からない"]
+    assert [item.text for item in read.question] == [
         "(止めない。文書の検査は求めること・急ぐかで止めない) 詰まり: (求めること・急ぐか) ZZASK 何を求めているか言えない"]

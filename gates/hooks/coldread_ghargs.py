@@ -1,5 +1,7 @@
 """coldread-gate.py の部品: gh の引数列の表と読み。本文の旗の表・サブコマンドの読み(subcommand)・案内の旗・xargs などが足す語の危うさ・
 gist と agent-task の位置引数・gh api の宛先のパスの見分け。"""
+from __future__ import annotations
+
 import re
 import urllib.parse
 
@@ -41,7 +43,7 @@ SHORT_TEXT_FLAGS = {
 # 名前で知っているサブコマンドの物だけを置く。subcommand が本当の名前に直して返すので、旗の表(SHORT_TEXT_FLAGS)・FED_READ_SUBS・
 # 宛先のゲート(destgate)の dest_of も本当の名前で引ける。前は別名をそのまま返し、`gh pr new -b …`・`gh release new v1 -n …`・
 # `gh gist new a.md` の本文を読まず、宛先のゲートも投稿と見ずに通していた。`gh alias set` で足した別名は見ない
-SUB_ALIASES = {
+SUB_ALIASES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("pr", "new"): ("pr", "create"), ("pr", "ls"): ("pr", "list"), ("pr", "co"): ("pr", "checkout"),
     ("issue", "new"): ("issue", "create"), ("issue", "ls"): ("issue", "list"),
     ("release", "new"): ("release", "create"), ("release", "ls"): ("release", "list"),
@@ -83,7 +85,7 @@ FED_READ_SUBS = {("pr", "view"), ("pr", "list"), ("pr", "diff"), ("pr", "checks"
                  ("workflow", "list"), ("cache", "list"), ("cache", "delete"), ("pr", "checkout")}
 
 
-def global_flag_width(tok):
+def global_flag_width(tok: str) -> int:
     """tok が値を取る gh の全体の旗なら、旗と値で飛ばす語の数(値が次の語なら 2・融合形なら 1)。違えば 0。
     -R o/r・--repo=o/r・-Ro/r のどれでも来る(gh は pflag の融合形を受ける)。"""
     if tok in GLOBAL_VALUE_FLAGS:
@@ -91,7 +93,7 @@ def global_flag_width(tok):
     return int(any(tok.startswith(f + "=") or (not f.startswith("--") and tok.startswith(f)) for f in GLOBAL_VALUE_FLAGS))
 
 
-def after_words(args, count):
+def after_words(args: list[str], count: int) -> int:
     """先頭の位置引数 count 語(サブコマンドの語)を越えた位置。前と間の gh の全体の旗は値ごと越える。語の綴りでなく位置で数えるので、
     別名(`gh pr new`)でも同じ所を指す。"""
     i = 0
@@ -102,12 +104,12 @@ def after_words(args, count):
     return i
 
 
-def before_ddash(args):
+def before_ddash(args: list[str]) -> list[str]:
     """旗を読むのを終える印 -- より前の引数。-- が無ければ全部。"""
     return args[:args.index("--")] if "--" in args else args
 
 
-def _api_flag_width(tok):
+def _api_flag_width(tok: str) -> int:
     """tok が、gh api が endpoint の前に取る旗なら、旗と値で飛ばす語の数。旗でないか、知らない旗なら 0。"""
     name, eq, _ = tok.partition("=")
     if name in API_BOOL_FLAGS:
@@ -117,14 +119,15 @@ def _api_flag_width(tok):
     return int(not tok.startswith("--") and tok[:2] in API_VALUE_FLAGS)   # -XPOST・-fbody=… の融合形
 
 
-def subcommand(args):
+def subcommand(args: list[str]) -> tuple[str, ...] | None:
     """引数列の先頭の位置引数(最大 2 語)。旗の意味が api 系かどうかで変わるため先に確定する。
 
     先頭に知らない旗があってサブコマンドを特定できないときは None を返す。空タプルと
     区別するのは、「投稿でないと分かった」と「投稿かどうか判らなかった」を混ぜないため——
     混ぜると後者が黙って allow に落ちる。gh に組み込みの別名(`pr new`・`gist ls` など)は本当の名前に直して返す(SUB_ALIASES)。
     """
-    words, i = [], 0
+    words: list[str] = []
+    i = 0
     while i < len(args) and len(words) < 2:
         tok = args[i]
         width = global_flag_width(tok) or (_api_flag_width(tok) if words == ["api"] else 0)
@@ -138,13 +141,13 @@ def subcommand(args):
     return SUB_ALIASES.get(tuple(words), tuple(words))
 
 
-def _body_flag(tok):
+def _body_flag(tok: str) -> bool:
     """tok が gh の本文の旗(--body・-b・--body-file・-F。値の融合形も)か。"""
     return (tok in ("--body", "-b", "--body-file", "-F") or tok.startswith(("--body=", "--body-file="))
             or (not tok.startswith("--") and tok[:2] in ("-b", "-F")))
 
 
-def fed_word_risk(args, sub):
+def fed_word_risk(args: list[str], sub: tuple[str, ...]) -> bool:
     """1 語の中に差し込む語(FED_WORD)が、投稿の中身か宛先を変えうる所に在るか。
 
     変えうるのは: サブコマンドの語(`xargs -I view gh pr view …` は gh pr comment にもなる。api は先頭の api だけ。宛先のパスは
@@ -165,7 +168,7 @@ def fed_word_risk(args, sub):
     return False
 
 
-def _outranked(sub, later):
+def _outranked(sub: tuple[str, ...], later: list[str]) -> bool:
     """差し込む語が本文の旗になっても、後ろの引数 later に見えている本文の旗が勝つ(か gh が止まる)か(FED_COMMENT_SUBS)。"""
     return sub in FED_COMMENT_SUBS and any(_body_flag(w) for w in later)
 
@@ -173,12 +176,12 @@ def _outranked(sub, later):
 # 案内の旗(-h など)の直前に在っても、値を取らない旗(gh の --help で確かめた)。ここに無い旗の直後の -h は旗の値と見る
 HELP_BOOL_FLAGS = {"--web", "--draft", "--public", "--fill", "--dry-run", "--yes", "--paginate", "--silent", "--verbose"}
 
-HELP_BOOL_FLAGS_BY_SUB = {("gist", "create"): {"-p", "-w"}}
+HELP_BOOL_FLAGS_BY_SUB: dict[tuple[str, ...] | None, set[str]] = {("gist", "create"): {"-p", "-w"}}
 
 _BARE_FLAG_RE = re.compile(r"-[A-Za-z0-9]+|--[A-Za-z0-9][\w-]*")
 
 
-def help_requested(args, sub):
+def help_requested(args: list[str], sub: tuple[str, ...] | None) -> bool:
     """gh が案内(--help・-h・--version)を出して終わり、投稿しないか。-- より後ろは見ない。
 
     値を取る旗の直後の語は、- で始まっても旗の値(gh の旗の読み方〔pflag〕は次の語を値に取る)なので、案内と見ない。
@@ -197,7 +200,7 @@ def help_requested(args, sub):
 
 # gh gist create・edit の旗のうち値を取る物(gh 2.102.0 の `gh gist create --help`・`gh gist edit --help`)。長い形 → 短い形。
 # 値を位置引数と数えない
-GIST_VALUE_FLAGS = {
+GIST_VALUE_FLAGS: dict[tuple[str, ...], dict[str, str]] = {
     ("gist", "create"): {"-d": "-d", "--desc": "-d", "-f": "-f", "--filename": "-f"},
     ("gist", "edit"): {"-a": "-a", "--add": "-a", "-d": "-d", "--desc": "-d", "-f": "-f", "--filename": "-f",
                        "-r": "-r", "--remove": "-r"},
@@ -212,19 +215,21 @@ AGENT_TASK_VALUE_FLAGS = {"-b": "-b", "--base": "-b", "-a": "-a", "--custom-agen
                           "-R": "-R", "--repo": "-R"}
 
 
-def agent_task_parts(args):
+def agent_task_parts(args: list[str]) -> tuple[list[str], dict[str, str]]:
     """gh agent-task create の (位置引数の列, 値を取る旗の値)。1 つ目の位置引数が仕事の説明の本文。"""
     return gist_positionals(args, AGENT_TASK_VALUE_FLAGS)
 
 
-def gist_positionals(args, value_flags):
+def gist_positionals(args: list[str], value_flags: dict[str, str]) -> tuple[list[str], dict[str, str]]:
     """gh gist のサブコマンド語より後ろの (位置引数の列〔ヒアドキュメントの印を除く〕, 値を取る旗の値〔短い形 → 最後の値〕)。
 
     値を取る旗は、離れた形(`-f a.md`)・融合形(`-fa.md`・`-f=a.md`・`--filename=a.md`)のどちらも読む。-- の後ろは全部位置引数。
     短い旗は、gh の旗の読み方(pflag)と同じく束ねた形(`-pf a.md`・`-wd 説明`)を 1 字ずつ読む。値を取らない字(-p・-w など)は
     飛ばし、値を取る字はそこで語の残りか次の語を値に取る。前は語の頭の 2 字だけを見て、`cat long.md | gh gist create -pf short.md`
     の short.md を位置引数(読むファイル)と読み、gh が出す標準入力を読まずに通していた"""
-    pos, flags, i = [], {}, after_words(args, 2)
+    pos: list[str] = []
+    flags: dict[str, str] = {}
+    i = after_words(args, 2)
     while i < len(args):
         tok = args[i]
         if tok == "--":
@@ -240,7 +245,7 @@ def gist_positionals(args, value_flags):
     return [tok for tok in pos if not tok.startswith("__HEREDOC")], flags
 
 
-def _long_value_flag(args, i, tok, value_flags, flags):
+def _long_value_flag(args: list[str], i: int, tok: str, value_flags: dict[str, str], flags: dict[str, str]) -> int:
     """args[i] の長い旗 tok が値を取る旗なら、その値(= の後ろか次の語)を flags に入れる。次の語を値に取ったらその位置を、
     取らなければ i を返す。"""
     name = tok.split("=", 1)[0]
@@ -253,7 +258,7 @@ def _long_value_flag(args, i, tok, value_flags, flags):
     return i
 
 
-def _short_value_flags(args, i, tok, value_flags, flags):
+def _short_value_flags(args: list[str], i: int, tok: str, value_flags: dict[str, str], flags: dict[str, str]) -> int:
     """args[i] の短い旗の語 tok(束ねた形も)を 1 字ずつ読み、値を取る字の値(語の残りか次の語)を flags に入れる。次の語を値に
     取ったらその位置を、取らなければ i を返す。"""
     for k in range(1, len(tok)):
@@ -274,11 +279,12 @@ def _short_value_flags(args, i, tok, value_flags, flags):
 GIST_CONTENT_RE = re.compile(r"files\[[^\]]*\]\[content\]")
 
 
-def api_endpoint_path(endpoint):
+def api_endpoint_path(endpoint: str) -> tuple[list[str], bool]:
     """gh api の宛先が送る先の URL のパスの語の列(ホストと ? 以降を落とし、%xx を解き、. と .. を畳んだ物)と、. か .. を畳んだか。"""
     # maxsplit は名前で渡す(位置で渡すと Python 3.13 から DeprecationWarning が出る)
     path = re.split(r"[?#]", re.sub(r"(?i)^[a-z][a-z0-9+.-]*://[^/]*", "", endpoint), maxsplit=1)[0]
-    segs, dotted = [], False
+    segs: list[str] = []
+    dotted = False
     for seg in urllib.parse.unquote(path).split("/"):
         if seg in (".", ".."):
             dotted = True
@@ -289,13 +295,13 @@ def api_endpoint_path(endpoint):
     return segs, dotted
 
 
-def api_is_gist(endpoint):
+def api_is_gist(endpoint: str) -> bool:
     """gh api の宛先が gist(`gists`・`gists/<id>`。GitHub Enterprise Server の `api/v3/gists` も)か。大文字・小文字は分けない"""
     segs = [seg.lower() for seg in api_endpoint_path(endpoint)[0]]
     return (segs[2:] if segs[:2] == ["api", "v3"] else segs)[:1] == ["gists"]
 
 
-def api_is_graphql(endpoint):
+def api_is_graphql(endpoint: str) -> bool:
     """gh api の宛先が GitHub の GraphQL か。gh は `graphql` の 1 語だけを GraphQL と見て変数をまとめるが、ほかの綴り(`/graphql`・
     `https://api.github.com/graphql`・`x/../graphql`)も、REST の頭(https://api.github.com/。GitHub Enterprise Server は
     https://<host>/api/v3/)に付けるか、そのまま送るので、同じ GraphQL へ届く(cli/cli の pkg/cmd/api/http.go の httpRequest)。

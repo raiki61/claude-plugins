@@ -1,9 +1,16 @@
 """coldread-gate.py の部品: 記録の書き方・続けて止まった回数・同じ投稿の見分け(指紋)・
 入っている版との違いの知らせ・アカウントの期限の知らせ。"""
+from __future__ import annotations
+
+import dataclasses
 import json
 import os
 import threading
 import time
+import typing
+from collections.abc import Mapping
+from typing import Any
+
 from vendor import claude_auth
 
 from coldread_lib import drop_oldest, locked, read_dict, replace_text, rotate, safe_name, tail_lines
@@ -27,8 +34,20 @@ def log_line(path: str, text: str) -> None:
         _lost("記録を書けない(%s)" % path, exc)
 
 
-def _deny_row(line):
-    """止めた記録の 1 行の (時刻, 判定, 種別, 本文の長さか None, 列の名前 → 値)。行の形でなければ None。"""
+class _DenyRow(typing.NamedTuple):
+    """止めた記録の 1 行。後ろの 4 つは行の末尾の <名前>=<値> の列で、無ければ None。"""
+    at: float
+    verdict: str
+    kind: str
+    size: int | None   # 本文の長さ
+    sid: str | None
+    version: str | None
+    target: str | None
+    fp: str | None
+
+
+def _deny_row(line: str) -> _DenyRow | None:
+    """止めた記録の 1 行。行の形でなければ None。"""
     parts = line.split("\t")
     if len(parts) < 2:
         return None
@@ -38,28 +57,28 @@ def _deny_row(line):
         return None
     cols = dict(p.split("=", 1) for p in parts[2:] if "=" in p)
     size = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else None
-    return ts, parts[1], parts[2] if len(parts) > 2 else "-", size, cols
+    return _DenyRow(ts, parts[1], parts[2] if len(parts) > 2 else "-", size, *map(cols.get, ("sid", "v", "to", "fp")))
 
 
-def _streak_step(verdict, kind, cols, session, target, fp, inspected):
-    """deny_streak が辿る止めた記録の 1 行(判定 verdict・種別 kind・列 cols)を、飛ばす("skip")・連続を切る("stop")・数える
+def _streak_step(row: _DenyRow, session: str, target: str, fp: str | None, inspected: bool) -> str:
+    """deny_streak が辿る止めた記録の 1 行 row を、飛ばす("skip")・連続を切る("stop")・数える
     ("count")のどれにするか。見る順は deny_streak の注の決まりの順。"""
-    if cols.get("sid", "") != session:
+    if (row.sid or "") != session:
         return "skip"
-    if verdict != "deny" or cols.get("v") != GATE_VERSION:
+    if row.verdict != "deny" or row.version != GATE_VERSION:
         return "stop"
-    if cols.get("to", "-") != target or (kind == "finding") != inspected:
+    if ("-" if row.target is None else row.target) != target or (row.kind == "finding") != inspected:
         return "skip"
     # 本文の近さは、読んで止めた回どうしでだけ比べる。読めなかった回は指紋の有る物(読み手が動かない)と無い物
     # (本文を取り出せない)が混ざるので、投稿先だけで数える(比べると並び方しだいで数が変わる)
     if not inspected:
         return "count"
-    if not cols.get("fp"):
+    if not row.fp:
         return "skip"
-    return "count" if same_post(fp, cols.get("fp")) else "stop"
+    return "count" if same_post(fp, row.fp) else "stop"
 
 
-def deny_streak(session, target, fp=None, inspected=True):
+def deny_streak(session: str, target: str, fp: str | None = None, inspected: bool = True) -> tuple[int, list[int], list[str]]:
     """同じ書き手(session)の同じ投稿が直近に続けて止められた (回数, その間の本文の長さの列, 止めた種別の列)。列は古い順。
 
     log は profile で共有なので、他の session の行は無いものとして飛ばす——数えると並行セッションの
@@ -78,22 +97,23 @@ def deny_streak(session, target, fp=None, inspected=True):
         lines = tail_lines(DENY_LOG, 400)
     except OSError:
         return 0, [], []
-    n, lens, kinds = 0, [], []
+    n = 0
+    lens: list[int] = []
+    kinds: list[str] = []
     now = time.time()
     for line in reversed(lines):
         row = _deny_row(line)
-        if row is None or now - row[0] > DENY_STREAK_WINDOW:
+        if row is None or now - row.at > DENY_STREAK_WINDOW:
             break
-        _, verdict, kind, size, cols = row
-        step = _streak_step(verdict, kind, cols, session, target, fp, inspected)
+        step = _streak_step(row, session, target, fp, inspected)
         if step == "skip":
             continue
         if step == "stop":
             break
         n += 1
-        kinds.append(kind)
-        if size is not None:
-            lens.append(size)  # 逆順に辿っているので後で戻す
+        kinds.append(row.kind)
+        if row.size is not None:
+            lens.append(row.size)  # 逆順に辿っているので後で戻す
     lens.reverse()
     kinds.reverse()
     return n, lens, kinds
@@ -102,7 +122,7 @@ def deny_streak(session, target, fp=None, inspected=True):
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def plugin_version():
+def plugin_version() -> str:
     """このプラグインの版。plugin.json に version が在ればそれ、無ければ置き場(~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>)の
     フォルダの名前(版を書かないプラグインは commit の SHA が入る。https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version )。
     置き場の外(clone から直に読む --plugin-dir など)は "?"。"""
@@ -119,7 +139,7 @@ GATE_VERSION = plugin_version()
 SCOPES = ("local", "project", "user")   # installed_plugins.json の行の scope。狭い順——狭い scope の行が先に効く
 
 
-def _here():
+def _here() -> set[str]:
     """installed_plugins.json の project・local の行が効く場所: 今の作業フォルダと、それを含む git の作業ツリーのルートと、
     linked worktree なら主の作業ツリー(Claude Code は主の clone で入れた行の projectPath に主の clone を書く)と、
     CLAUDE_PROJECT_DIR。git は呼ばない(.git を上へたどり、linked worktree は .git のファイルの gitdir と commondir を読む)"""
@@ -147,7 +167,20 @@ def _here():
     return {os.path.normcase(p) for p in out}
 
 
-def installed_elsewhere():
+@dataclasses.dataclass(frozen=True)
+class _Installed:
+    """入っているプラグインの控え(installed_plugins.json)の 1 行。無いフィールドは ""。"""
+    scope: str
+    project: str   # projectPath
+    path: str      # installPath
+    version: str
+
+    @classmethod
+    def of(cls, row: Mapping[str, Any]) -> _Installed:
+        return cls(*(str(row.get(k) or "") for k in ("scope", "projectPath", "installPath", "version")))
+
+
+def installed_elsewhere() -> str | None:
     """入っている gates の版が、この会話のフックの版と違えばその版名。同じか、分からなければ None。
 
     ${CLAUDE_PLUGIN_ROOT} はセッション開始時に固定されるので、更新の後も開いたままのセッションは
@@ -161,18 +194,18 @@ def installed_elsewhere():
     """
     here = os.path.realpath(PLUGIN_DIR)
     # 狭い行の場所が無い・消す印が付いていても、広い行の版には倒さない(その場所は今の場で効いていない)
-    row = min(_live_rows(_installed_rows(here)), key=lambda r: SCOPES.index(r["scope"]), default=None)
-    if row is None or not row.get("installPath"):
+    row = min(_live_rows(_installed_rows(here)), key=lambda r: SCOPES.index(r.scope), default=None)
+    if row is None or not row.path:
         return None
-    path = os.path.realpath(str(row["installPath"]))
+    path = os.path.realpath(row.path)
     if os.path.normcase(path) == os.path.normcase(here) or os.path.exists(os.path.join(path, ".orphaned_at")):
         return None   # 自分が効いている版か、消す印の付いた場所
     if not os.path.isfile(os.path.join(path, "hooks", "coldread-gate.py")):
         return None   # 入りかけ
-    return str(row.get("version") or os.path.basename(path))
+    return row.version or os.path.basename(path)
 
 
-def _installed_rows(here):
+def _installed_rows(here: str) -> list[_Installed]:
     """入っているプラグインの控えの、フックの場所 here のプラグインの行。here が cache の下でないか、控えを読めなければ空。"""
     plugin_dir = os.path.dirname(here)
     market_dir = os.path.dirname(plugin_dir)
@@ -181,15 +214,14 @@ def _installed_rows(here):
         return []
     installed = read_dict(os.path.join(os.path.dirname(cache), "installed_plugins.json")) or {}
     rows = (installed.get("plugins") or {}).get("%s@%s" % (os.path.basename(plugin_dir), os.path.basename(market_dir)))
-    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    return [_Installed.of(row) for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
-def _live_rows(rows):
+def _live_rows(rows: list[_Installed]) -> list[_Installed]:
     """控えの行のうち、今の場(_here)で効く物。scope は SCOPES のどれか。"""
     places = _here() if rows else set()
-    return [row for row in rows if row.get("scope") == "user" or (
-        row.get("scope") in SCOPES and row.get("projectPath")
-        and os.path.normcase(os.path.realpath(str(row["projectPath"]))) in places)]
+    return [row for row in rows if row.scope == "user" or (
+        row.scope in SCOPES and row.project and os.path.normcase(os.path.realpath(row.project)) in places)]
 
 
 _INSTALLED = installed_elsewhere()
@@ -200,10 +232,10 @@ VERSION_TOLD = os.path.join(STATE_DIR, "version-told")
 VERSION_TOLD_KEEP = 200   # 残す印の数(古いものから消す)
 
 
-def _version_once(session):
+def _version_once(session: str) -> str:
     """裏の口で、版のずれの注記を会話に 1 回だけ返す(入っている版が替われば、また 1 回)。印を置けなければ毎回返す
     (知らせを落とすより、繰り返すほうがまし)。ずれが無ければ空文字。"""
-    if not VERSION_NOTE:
+    if not (_INSTALLED and VERSION_NOTE):
         return ""
     note = "持ち主に 1 行で伝える: " + VERSION_NOTE
     try:
@@ -229,12 +261,12 @@ def _version_once(session):
 # (読み手を起動した所で覚えると、出力の捨てられる口〔--land のゲートの branch-check は緑なら出力を捨てる〕や、
 # 出す前に切られた読みで、出さずに今日の分が済む)
 EXPIRY_TOLD = os.path.join(STATE_DIR, "expiry-told.json")
-_EXPIRY = {}   # 項目の名 → 期限の注記(遠ければ None)。1 回の起動で security を 1 度だけ引く
-_EXPIRY_SHOWN = {}   # 項目の名 → この起動で出す注記(今日もう出していれば None)。同じ出力の中で何度呼んでも同じ物を返す
+_EXPIRY: dict[str, str | None] = {}   # 項目の名 → 期限の注記(遠ければ None)。1 回の起動で security を 1 度だけ引く
+_EXPIRY_SHOWN: dict[str, str | None] = {}   # 項目の名 → この起動で出す注記(今日もう出していれば None)。同じ出力の中で何度呼んでも同じ物を返す
 _EXPIRY_LOCK = threading.Lock()   # 読み手は並べて起動する(DOC_WORKERS)
 
 
-def _expiry(service):
+def _expiry(service: str) -> None:
     """Keychain の項目 service のトークンの期限が近ければ、_EXPIRY に注記を置く(出すのは notices)。"""
     with _EXPIRY_LOCK:
         if service not in _EXPIRY:
@@ -246,7 +278,7 @@ def _expiry(service):
             _EXPIRY[service] = "coldread の読み手の認証(持ち主に 1 行で伝える): " + note if note else None
 
 
-def _expiry_lines(today=None):
+def _expiry_lines(today: str | None = None) -> list[str]:
     """今の出力で出す期限の注記の並び。今日まだ出していない項目だけを出し、出した日を EXPIRY_TOLD に覚える。"""
     with _EXPIRY_LOCK:
         due = [svc for svc, note in sorted(_EXPIRY.items()) if note and svc not in _EXPIRY_SHOWN]
@@ -267,7 +299,7 @@ def _expiry_lines(today=None):
 FP_SAME = 3        # 指紋が 16 個中これ以上一致すれば同じ投稿の書き直しと見る(推定の Jaccard ≥ 0.19)
 
 
-def same_post(fp_a, fp_b, need=FP_SAME):
+def same_post(fp_a: str | None, fp_b: str | None, need: int = FP_SAME) -> bool:
     if not fp_a or not fp_b or len(fp_a) != len(fp_b):
         return True   # 指紋の無い行(本文を取り出せなかった deny)は、宛先だけで同じ投稿と見る
     return sum(fp_a[i:i + 4] == fp_b[i:i + 4] for i in range(0, len(fp_a), 4)) >= need

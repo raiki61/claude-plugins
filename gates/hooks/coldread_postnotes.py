@@ -1,6 +1,9 @@
 """coldread-gate.py の部品: 投稿のゲートが書き手に返す文。止めた理由の見出しと直し方・持ち主へ渡す案内・保証範囲の断り・
 続けて止まった知らせと、もう効かない逃げ道の印(COLDREAD_SKIP=1)の見分け。読み手に渡す画面の組(_View)もここに置く。"""
+from __future__ import annotations
+
 import re
+import typing
 
 from coldread_common import _lost
 from coldread_normalize import prepare
@@ -10,7 +13,7 @@ from coldread_verdict import CARRY_ONLY_ROUND, NEW_SCREEN_ITEMS, SCREEN_ITEMS
 from coldread_doc_state import _write_findings, DOC_FINDINGS
 
 
-def spill(session, title, full, dropped):
+def spill(session: str, title: str, full: str, dropped: int) -> str:
     """clip_sections で落とした分の在り処の 1 行。全文 full を findings のファイルに書き、その場所を指す。書けなければ、
     書けなかった訳を言う。落とした物が無ければ空文字。"""
     if not dropped:
@@ -27,7 +30,7 @@ SKIP_TOKEN = "COLDREAD_SKIP=1"
 SKIP_PREFIX_RE = re.compile(r"\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*" + SKIP_TOKEN + r"(?=\s|$)")
 
 
-def wants_skip(command, prepared=None):
+def wants_skip(command: str, prepared: tuple[str | None, list[str]] | None = None) -> bool:
     """逃げ道(COLDREAD_SKIP=1)が書き手の前置として置かれているか。本文に文字列が入っているだけでは数えない。
 
     **逃げ道はもう効かない**(持ち主の判断 2026-10-16: エージェントに使わせない)。これは、書いた事実を
@@ -36,7 +39,8 @@ def wants_skip(command, prepared=None):
     """
     if SKIP_PREFIX_RE.match(command):
         return True
-    tokens = tokenize((prepared or prepare(command))[0], words=False)   # 置換の中の前置も見る
+    text = (prepared or prepare(command))[0]
+    tokens = None if text is None else tokenize(text, words=False)   # 置換の中の前置も見る
     if tokens is None:
         return False
     # 読み飛ばす範囲は gh_calls と同じ command_start(予約語は simple_commands が先に落とす)。
@@ -73,15 +77,15 @@ STREAK_CARRY_NOTE = ("【同じ投稿が %d 回続けて止まった%s】%d 回�
                      "止める数は直すたびに減る(新しく気づいた物は止めずに疑問として返る)。挙がった所だけを直して打ち直す。")
 
 
-class _View:
-    """読み手に渡す画面。screen は画面の字(無ければ None)、screen_note は書き手への添え書き、noun は新しい PR・issue の名、
-    mode は読み方(screen=スレッドの画面・new=新しい PR・issue の画面・cold=文脈ゼロ)。"""
+class _View(typing.NamedTuple):
+    """読み手に渡す画面。"""
+    screen: str | None   # 画面の字
+    screen_note: str     # 書き手への添え書き
+    noun: str | None     # 新しく作る物の名(PR・issue)
+    mode: str            # 読み方(screen=スレッドの画面・new=新しい PR・issue の画面・cold=文脈ゼロ)
 
-    def __init__(self, screen, screen_note, noun, mode):
-        self.screen, self.screen_note, self.noun, self.mode = screen, screen_note, noun, mode
 
-
-def _findings_head(view, round_no, prev):
+def _findings_head(view: _View, round_no: int, again: bool) -> str:
     """止めた理由の見出し: 誰が読んだか(読み方)と、何回目の検査で何を見て止めたか。"""
     role = {"screen": "この返信を受け取る相手として、スレッドの画面と本文を読んだ別プロセスの読み手",
             "new": "この %s を初めて開く人として、GitHub が本文の周りに出すものと本文を読んだ別プロセスの読み手" % view.noun,
@@ -92,12 +96,12 @@ def _findings_head(view, round_no, prev):
         % (role, "%d 回目の検査。前の回から残った詰まり・なぞりだけで止めた(止める数は直すたびに減る)" % round_no
                  if round_no >= CARRY_ONLY_ROUND else
                  "%d 回目の検査。前の回の指摘が解けたかと、直しが持ち込んだ物だけを見て、読み手が解けないと言い切った物で止めた"
-                 % round_no if prev
+                 % round_no if again
                  else "1 回目の検査。本文の全体を読んだ")
     )
 
 
-def _howto(view, prev):
+def _howto(view: _View, again: bool) -> str:
     """止めた理由に添える直し方。読み方で変える。画面モードで「同型を掃討」と言うと、画面に有るものの説明を
     本文全体に足す向きに働く(PR 1583 で実測: 宛先本人に本人の名前の説明が付いた)。"""
     if view.mode == "screen":
@@ -107,12 +111,12 @@ def _howto(view, prev):
             "その語の初出 1 か所に中身を添える。相手の語は指してよいが、相手の語で書かない(相手の言い回しを"
             "地の文に写した箇所は、画面に同じ語が有っても「なぞり」として止まる。直し方は自分の言葉に置き換える)。")
     else:
-        howto = (("" if prev else "直し方: 指摘の類型を言語化してから、同型を本文全体で掃討する(指摘された 1 箇所だけ直さない)。")
-                 + ("読み手は " + NEW_SCREEN_ITEMS.get(view.noun, "") + " を画面で見ているので、それらを本文で説明し直さなくてよい。"
+        howto = (("" if again else "直し方: 指摘の類型を言語化してから、同型を本文全体で掃討する(指摘された 1 箇所だけ直さない)。")
+                 + ("読み手は " + NEW_SCREEN_ITEMS.get(view.noun or "", "") + " を画面で見ているので、それらを本文で説明し直さなくてよい。"
                     if view.mode == "new" else ""))
     # 2 回目からは、次の回の読み手が見る所(前の指摘と直した所)に直しを絞らせる。掃討で直していない所まで書き換えると、
     # 書き換えた所がみな次の回に読まれる
-    if prev:
+    if again:
         howto = ("直し方: 挙がった所だけを直す(次の回の読み手は、この回の指摘が解けたかと、直した所だけを見る。"
                  "直していない所で新しく気づいた物では止めない)。") + howto
     return howto

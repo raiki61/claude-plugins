@@ -1,12 +1,17 @@
 """coldread-gate.py の部品: ローカルの文書の初見読みの状態の置き場と帳面。
 置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面(JSON の行)の読み書き・読んだ中身の一覧・詰まりを返した文の一覧・
 指摘の全文の書き出しを持つ。ほかの coldread_doc_* の部品はここを読み、ここは文書の部品を読まない。"""
+from __future__ import annotations
+
 import json
 import os
 import time
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from typing import Any, Protocol, TypeVar
 
 from coldread_lib import drop_oldest, json_lines, locked, replace_text, safe_name, write_private
 from coldread_common import _lost, STATE_DIR
+from hook_input import HookInput
 
 
 # 文書と見なす拡張子。記録の口はこれで終わるファイルだけを待ちの一覧に載せる
@@ -38,12 +43,12 @@ DOC_SNAP_KEEP = 24 * 3600   # 控えを残す秒数。投稿のゲートに止�
 LEDGER_MAX = 1 << 20   # 帳面がこの大きさ(バイト)を超えたら、DOC_SNAP_KEEP より古い行を捨てて書き直す
 
 
-def docs_off():
+def docs_off() -> bool:
     """ローカルの文書のゲートだけを切る(投稿のゲートは残す)。"""
     return os.environ.get("COLDREAD_DOCS_OFF") == "1"
 
 
-def _pending(session, agent=""):
+def _pending(session: str, agent: str = "") -> str:
     """書いた役ごとの待ちの一覧。親は <session>.pending、サブエージェントは <session>.<agent_id>.pending。
 
     区切りの「.」は safe_name が両方の名前から消すので、親の名前とサブエージェントの名前は重ならない。
@@ -52,18 +57,28 @@ def _pending(session, agent=""):
     return os.path.join(DOC_DIR, "%s.pending" % name)
 
 
-def _who(payload):
+def _who(hook: HookInput) -> tuple[str, str]:
     """(session_id, agent_id)。agent_id はサブエージェントの中のフックにだけ付く(親では空)。"""
-    return str(payload.get("session_id") or ""), str(payload.get("agent_id") or "")
+    return hook.session_id, hook.agent_id
 
 
-def _role(session, agent):
+def _role(session: str, agent: str) -> str:
     """役の名前(待ちの一覧と同じ)。"""
     return os.path.basename(_pending(session, agent))[:-len(".pending")]
 
 
-def _ledger(path):
-    """帳面の行(JSON)を読む。大きくなりすぎたら古い行を捨てる。帳面が無ければ []。
+class Row(Protocol):
+    """帳面の 1 行(coldread_doc_rows の型)。"""
+
+    def raw(self) -> dict[str, Any]:
+        """帳面に書く JSON の形。"""
+
+
+_R = TypeVar("_R")
+
+
+def _ledger(path: str, of: Callable[[Mapping[str, Any]], _R]) -> list[_R]:
+    """帳面の行(JSON)を読み、of(coldread_doc_rows の型の of)で直す。大きくなりすぎたら古い行を捨てる。帳面が無ければ []。
 
     読み書きは locked の中でする(並ぶ役のフックが足した行を、古い行を捨てる書き直しで消さない)。読めない行は
     _lost で知らせて飛ばす(帳面の行は見分けの材料で、欠けると見分けずに拾う側に倒れる)。"""
@@ -77,10 +92,10 @@ def _ledger(path):
             _lost("帳面を読めない(%s)" % path, exc)
             return []
         rows = _ledger_rows(path, lines)
-        return _drop_old_rows(path, rows, len(lines) - len(rows))
+        return list(map(of, _drop_old_rows(path, rows, len(lines) - len(rows))))
 
 
-def _ledger_rows(path, lines):
+def _ledger_rows(path: str, lines: Iterable[str]) -> list[dict[str, Any]]:
     """帳面の行 lines のうち、JSON の物(dict)として読めた物。読めない行は _lost で知らせて飛ばす。"""
     rows = []
     for line in lines:
@@ -96,7 +111,7 @@ def _ledger_rows(path, lines):
     return rows
 
 
-def _drop_old_rows(path, rows, bad):
+def _drop_old_rows(path: str, rows: list[dict[str, Any]], bad: int) -> list[dict[str, Any]]:
     """帳面が LEDGER_MAX を超えていたら、DOC_SNAP_KEEP より古い行を捨てて書き直す。残した行を返す。bad は読めなかった行の数。"""
     try:
         if os.path.getsize(path) > LEDGER_MAX:
@@ -110,36 +125,37 @@ def _drop_old_rows(path, rows, bad):
     return rows
 
 
-def _note(path, rows):
+def _note(path: str, rows: Iterable[Row]) -> None:
+    """帳面に行を足す。"""
     try:
         os.makedirs(DOC_DIR, exist_ok=True)
         with locked(path, _lost), open(path, "a", encoding="utf-8") as f:
-            f.write(json_lines(rows))
+            f.write(json_lines(row.raw() for row in rows))
     except OSError as exc:
         _lost("帳面に書けない(%s)" % path, exc)   # 書けなければ見分けずに拾う側(前と同じ)に倒れる
 
 
-def _seen():
+def _seen() -> set[str]:
     return set(_digests(DOC_SEEN))
 
 
-def _remember(digests):
+def _remember(digests: Collection[str]) -> None:
     if digests:
         _rewrite(DOC_SEEN, lambda old: [*old, *digests][-DOC_SEEN_KEEP:], "読んだ中身の一覧に書けない(同じ中身をまた読む)")
 
 
-def _forget(digests):
+def _forget(digests: Collection[str]) -> None:
     """覚えた中身のハッシュから digests を外す(読む前に覚えたが、読めなかった物)。"""
     if digests:
         drop = set(digests)
         _rewrite(DOC_SEEN, lambda old: [d for d in old if d not in drop], "読んだ中身の一覧から外せない(読めなかった中身を次も読まない)")
 
 
-def _told():
+def _told() -> set[str]:
     return set(_digests(DOC_TOLD))
 
 
-def _tell(digests):
+def _tell(digests: Collection[str]) -> None:
     """詰まりとして返した文のハッシュ digests を覚える。"""
     if digests:
         # 前から覚えている物は末尾へ移す(重ねて持つと、枠を食って古い物が早く押し出される)
@@ -148,7 +164,7 @@ def _tell(digests):
                  "詰まりを返した文の一覧に書けない(同じ文への詰まりをまた返す)")
 
 
-def _rewrite(path, new_lines, failed):
+def _rewrite(path: str, new_lines: Callable[[list[str]], Sequence[str]], failed: str) -> None:
     """ハッシュの一覧 path を new_lines(今の一覧) に書き直す。書けなければ failed を残す。"""
     try:
         with locked(path, _lost):   # 並んだ読みどうしで、片方が覚えた分を書き直しで消さない
@@ -158,7 +174,7 @@ def _rewrite(path, new_lines, failed):
         _lost(failed, exc)
 
 
-def _digests(path):
+def _digests(path: str) -> list[str]:
     """ハッシュの一覧 path の中身(古い順)。無ければ []。"""
     try:
         with open(path, encoding="utf-8") as f:
@@ -170,7 +186,7 @@ def _digests(path):
         return []
 
 
-def _write_findings(session, body):
+def _write_findings(session: str, body: str) -> str:
     """親に返す指摘の全文をファイルに書き、その場所を返す。古いものは DOC_FINDINGS_KEEP 本を残して消す。"""
     os.makedirs(DOC_FINDINGS, exist_ok=True)
     path = os.path.join(DOC_FINDINGS, "%s-%s-%d.txt" % (time.strftime("%Y%m%d-%H%M%S"), safe_name(session)[:8], os.getpid()))

@@ -1,10 +1,13 @@
 """coldread-gate.py の部品: シェルの字のトークン化と単純コマンドへの区切り。語の中の展開される $・` の印(mark_words)。
 gh の呼び出しかどうかは見ない(それは coldread_classify)。字句の下回りは coldread_lex、置換の範囲は coldread_subst、ヒアドキュメントの盾は
 coldread_shield、行継続と注釈の除去は coldread_normalize。"""
+from __future__ import annotations
+
 import bisect
 import itertools
 import re
 import shlex
+from collections.abc import Sequence
 
 from coldread_lex import FUNCTION_BODY_HEADS, OP_CHARS, REDIRECT_OPS, RESERVED, TIME_PREFIXES, TIMED_HEADS
 from coldread_subst import live_places, substitution_spans
@@ -28,20 +31,20 @@ class Word(str):
     語の字は引用を落とした後なので、語から置換を探し直すと引用の中の ) で閉じたと読み違える(探しのゲートは subs を読む)。
     shown は、rest(無ければ語)と同じ長さの写しで、単一引用の中と \\ の後の、字のままの $・` を DEAD に替えた物(無ければ None)。
     語の中の置換(二重引用の中の $( ) と ` … `)は、ここから探す。marked と違い、どのコマンドでも付く。"""
-    marked = None
-    subs = ()
-    cuts = ()
-    rest = None
-    shown = None
+    marked: str | None = None
+    subs: tuple[str, ...] = ()
+    cuts: tuple[int, ...] = ()
+    rest: str | None = None
+    shown: str | None = None
 
-    def with_subs_of(self, tok):
+    def with_subs_of(self, tok: str) -> Word:
         """tok(tokenize の語)の置換の値(subs・cuts・rest・shown)を写した、この語。"""
         self.subs, self.cuts, self.rest = getattr(tok, "subs", ()), getattr(tok, "cuts", ()), getattr(tok, "rest", None)
         self.shown = getattr(tok, "shown", None)
         return self
 
 
-def expanded_text(word):
+def expanded_text(word: str) -> tuple[str, str]:
     """語 word の (残りの字, その写しで、字のままの $・` を DEAD に替えた物)。残りの字は、引用の外の置換(subs)を抜いた物。"""
     rest = getattr(word, "rest", None)
     rest = str(word) if rest is None else rest
@@ -49,7 +52,7 @@ def expanded_text(word):
     return rest, rest if shown is None else shown
 
 
-def mark_words(norm, tokens):
+def mark_words(norm: str, tokens: list[str]) -> list[str]:
     """tokenize の語の列(tokens)に、どの $・` が展開されるかの印(Word.marked)を重ねる。重ねられなければ tokens のまま。
 
     印が無い頃は、本文の値の $名前 と置換の頭をコマンド全体で見ていた。`for t in …; do gh api graphql -f query='mutation($t: ID!) …'
@@ -71,7 +74,7 @@ def mark_words(norm, tokens):
     marked = tokenize("".join(chars))
     if marked is None or len(marked) != len(tokens):
         return tokens
-    words = []
+    words: list[str] = []
     for tok, m in zip(tokens, marked):
         if m.replace(LIVE_DOLLAR, "$").replace(LIVE_TICK, "`") != tok:
             return tokens
@@ -79,7 +82,7 @@ def mark_words(norm, tokens):
     return words
 
 
-def _marked_word(tok, marked):
+def _marked_word(tok: str, marked: str) -> str:
     """tokenize の語 tok に印 marked を重ねた語。区切り(Operator)には印が要らないので、そのまま返す。"""
     if isinstance(tok, Operator):
         return tok
@@ -88,7 +91,7 @@ def _marked_word(tok, marked):
     return w
 
 
-def _quote_in_substitution(norm, spots, in_dq):
+def _quote_in_substitution(norm: str, spots: list[int], in_dq: set[int]) -> bool:
     """二重引用の中で展開される $( ・ ${ と、`…` の中に引用符が在るか。在れば、bash が置換の中で引用を数え直す所を、quoted_chars・shlex は
     外の引用の続きと読む(`"$(printf %s "'")"`・`"${X:-"'"}"`)ので、語の印が bash と食い違う。mark_words は印を付けずに全体で見る
     側へ倒す。in_dq は、二重引用の中で展開される $ の位置。
@@ -115,7 +118,7 @@ def _quote_in_substitution(norm, spots, in_dq):
     return False
 
 
-def _quote_in_ticks(norm, spots):
+def _quote_in_ticks(norm: str, spots: list[int]) -> bool:
     """_quote_in_substitution の、展開される `…`(spots の ` を前から 2 つずつ組にした間。閉じなければ終わりまで)の中に引用符が在るか。"""
     ticks = [i for i in spots if norm[i] == "`"]
     for a, b in zip(ticks[::2], ticks[1::2] + [len(norm)]):
@@ -124,10 +127,11 @@ def _quote_in_ticks(norm, spots):
     return False
 
 
-def _quote_in_pairs(norm, opener, closer, heads, quotes):
+def _quote_in_pairs(norm: str, opener: str, closer: str, heads: set[int], quotes: list[int]) -> bool:
     """_quote_in_substitution の、1 種類の括弧(opener と closer)の読み。heads の位置で開いた括弧から、組になる閉じ(閉じなければ
     終わり)までの間に、引用符の位置(quotes。並べた物)が在るか。"""
-    opened, end = [], len(norm)
+    opened: list[int] = []
+    end = len(norm)
     for m in re.finditer(re.escape(opener) + "|" + re.escape(closer), norm):
         k = m.start()
         if norm[k] == opener:
@@ -141,7 +145,7 @@ def _quote_in_pairs(norm, opener, closer, heads, quotes):
     return False
 
 
-def _any_between(sorted_positions, a, b):
+def _any_between(sorted_positions: Sequence[int], a: int, b: int) -> bool:
     """並べた位置(sorted_positions)のどれかが a と b の間(両端を含まない)に在るか。"""
     k = bisect.bisect_right(sorted_positions, a)
     return k < len(sorted_positions) and sorted_positions[k] < b
@@ -158,13 +162,13 @@ DEAD = "."
 _UNMARK = str.maketrans({LIVE_DOLLAR: "$", LIVE_TICK: "`"})
 
 
-def bare_spans(text):
+def bare_spans(text: str) -> list[tuple[int, int]]:
     """text の、引用の外の $( )・$(( ))・<( )・>( ) の (頭, 閉じる字の位置) の並び(substitution_spans の、種類が ( で二重引用の
     外の物)。語の印(mark_words)の字は元の字に戻して読み、印を付けた写しでも元と同じ所を並べる。"""
     return [(a, b) for a, b, kind, in_dq in substitution_spans(text.translate(_UNMARK)) or () if kind == "(" and not in_dq]
 
 
-def tokenize(text, words=True):
+def tokenize(text: str | None, words: bool = True) -> list[str] | None:
     """POSIX の引用規則でトークン化し、語(str か Word)と区切り(Operator)の並びにする。引用が閉じない等で解析できなければ None。
 
     渡すのは prepare() を通した文字列。ここで正規化しないのは、生の文字列を見る検査
@@ -181,7 +185,8 @@ def tokenize(text, words=True):
     spans = bare_spans(text) if words and SUB_OPEN not in text and SUB_CLOSE not in text else []
     shown = text
     if spans:
-        parts, at = [], 0
+        parts: list[str] = []
+        at = 0
         for k, (a, b) in enumerate(spans):
             parts += [text[at:a], "%s%d%s" % (SUB_OPEN, k, SUB_CLOSE)]
             at = b + 1
@@ -193,7 +198,7 @@ def tokenize(text, words=True):
     return [Operator(t) if ops_only(t) else _word(t, text, spans, back, dead) for t in tokens]
 
 
-def _shlex_words(text):
+def _shlex_words(text: str) -> list[str] | None:
     """text を shlex で語と区切りに割った並び。引用が閉じない等で割れなければ None。"""
     lex = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
     lex.whitespace = " \t\r"  # 改行は区切りの演算子として残す
@@ -207,12 +212,12 @@ def _shlex_words(text):
         return None
 
 
-def ops_only(text):
+def ops_only(text: str) -> bool:
     """text が、区切りの字だけでできているか(空なら偽)。"""
     return text[:1] in OP_CHARS and OP_CHARS.issuperset(text)
 
 
-def _hold_quoted(text):
+def _hold_quoted(text: str) -> tuple[str, dict[int, str], dict[int, str]]:
     """text を shlex に渡す写しにする → (写し, 写しの字を元に戻す表, 語の写し〔Word.shown〕に替える表)。
 
     shlex は引用を落とすので、割った後の語の字だけでは、`')'` と区切りの )、`'$(x)'` と展開される "$(x)" を見分けられない。そこで、
@@ -230,7 +235,7 @@ def _hold_quoted(text):
     return "".join(chars), back, {k: DEAD if c in "$`" else c for k, c in back.items()}
 
 
-def _word(tok, text, spans, back, dead):
+def _word(tok: str, text: str, spans: list[tuple[int, int]], back: dict[int, str], dead: dict[int, str]) -> str:
     """_hold_quoted の写しを割った語 tok を、元の字に戻した語。引用の外の置換の印(SUB_OPEN)か、字のままの $・` を持てば Word で、
     印は text の spans の置換の字に戻し、subs・cuts・rest を付ける。"""
     if not spans or SUB_OPEN not in tok:
@@ -262,8 +267,13 @@ class Simple:
     """
 
     __slots__ = ("args", "redirects", "sep", "ops", "depth")
+    args: list[str]                     # 語(Word のことがある)
+    redirects: list[tuple[str, str]]    # (演算子, 行き先)
+    sep: str
+    ops: list[tuple[str, int]]          # (演算子, 括弧の深さ)
+    depth: int
 
-    def __init__(self, args, redirects, ops, depth):
+    def __init__(self, args: list[str], redirects: list[tuple[str, str]], ops: list[tuple[str, int]], depth: int) -> None:
         self.args, self.redirects, self.ops, self.depth = args, redirects, ops, depth
         plain = [op for op, _ in ops if op not in "()"] or [op for op, _ in ops][-1:]
         weak = [op for op in plain if op not in _SEQUENTIAL]
@@ -273,7 +283,7 @@ class Simple:
 _OP_RE = re.compile(r"&&|\|\||;;|[;&|()\n]")
 
 
-def head_break(cur, tok):
+def head_break(cur: Sequence[str], tok: str) -> str | None:
     """組み立て中の単純コマンドの語 cur の後ろの tok が、コマンドの頭として読まれるか。"time" は cur が `time`・`time -p` などで、
     tok がその後ろの予約語のとき(cur を捨て、tok からがコマンド)。"function" は cur が `function 名前` で、tok が本体の頭の
     ときで(cur を 1 つのコマンドとして閉じ、tok からが本体。`f() { …; }` と同じく、本体は定義の所で走ると読む)。でなければ None。
@@ -285,13 +295,13 @@ def head_break(cur, tok):
     return None
 
 
-def procsub_split(nxt):
+def procsub_split(nxt: Sequence[str]) -> bool:
     """リダイレクトの後ろの語(0 か 1 個の並び)が、shlex が区切りに割ったプロセス置換の頭(`<(`・`>(`)か。split_commands と探しの
     ゲートの layout が同じ所で読み飛ばすように、両方がここを通る。"""
     return bool(nxt) and isinstance(nxt[0], Operator) and nxt[0][:2] in ("<(", ">(")
 
 
-def _push_ops(tok, ops, depth):
+def _push_ops(tok: str, ops: list[tuple[str, int]], depth: int) -> int:
     """区切りの語 tok を演算子に割って (演算子, 括弧の深さ) を ops に積み、後ろの深さを返す。shlex は続いた区切りを 1 語にする(`);`)。"""
     for op in _OP_RE.findall(tok):
         if op == ")":
@@ -302,7 +312,7 @@ def _push_ops(tok, ops, depth):
     return depth
 
 
-def split_commands(tokens):
+def split_commands(tokens: Sequence[str]) -> list[Simple]:
     """演算子で区切った単純コマンド(Simple)の列。リダイレクトは引数列から除き、redirects に残す。
 
     区切りを残すのは、本文ファイルのパスを静的に解くとき(変数の代入・cd)に、前のコマンドの効果が
@@ -315,11 +325,16 @@ class _Splitter:
     """split_commands の 1 回の読み。閉じた単純コマンドの列(cmds)と、組み立て中のコマンドの語・リダイレクト・前の区切りと、
     括弧の深さ(depth は今、cmd_depth は組み立て中のコマンドの頭)を持つ。"""
 
-    def __init__(self):
+    cmds: list[Simple]
+    cur: list[str]
+    redirects: list[tuple[str, str]]
+    ops: list[tuple[str, int]]
+
+    def __init__(self) -> None:
         self.cmds, self.cur, self.redirects, self.ops = [], [], [], []
         self.depth = self.cmd_depth = 0
 
-    def run(self, tokens):
+    def run(self, tokens: Sequence[str]) -> list[Simple]:
         i = 0
         while i < len(tokens):
             tok = tokens[i]
@@ -336,13 +351,13 @@ class _Splitter:
         self._close()
         return self.cmds
 
-    def _close(self):
+    def _close(self) -> None:
         """組み立て中の単純コマンドを閉じる。語がまだ無ければ閉じる物が無く、リダイレクトと区切りは次の語のコマンドに残す。"""
         if self.cur:
             self.cmds.append(Simple(self.cur, self.redirects, self.ops, self.cmd_depth))
             self.cur, self.redirects, self.ops = [], [], []
 
-    def _on_word(self, tok):
+    def _on_word(self, tok: str) -> None:
         # 予約語はコマンド位置(蓄積中の単純コマンドが空)でだけ読み飛ばす。ここで捌くのは、
         # 同じ意味の `( gh … )` が `(` の区切りとして既に通っていたのに `{ gh …; }` は
         # 抜ける、という非対称を構成として消すため。gh_calls と wants_skip の両方が
@@ -359,7 +374,7 @@ class _Splitter:
             self.cmd_depth = self.depth
         self.cur.append(tok)
 
-    def _on_redirect(self, tokens, i, tok):
+    def _on_redirect(self, tokens: Sequence[str], i: int, tok: str) -> int:
         """i のリダイレクトの演算子 tok。行き先と組にして積み(先行の fd 番号は引数から外す)、次に読む位置を返す。"""
         # 2>&1 の 2 のような先行 fd 番号はリダイレクトの一部で、引数ではない
         if self.cur and self.cur[-1].isdigit():
@@ -371,7 +386,7 @@ class _Splitter:
         return i + (1 if procsub_split(tokens[i + 1:i + 2]) else 2)
 
 
-def simple_commands(tokens):
+def simple_commands(tokens: Sequence[str]) -> list[list[str]]:
     """演算子で区切った単純コマンドのトークン列を返す。リダイレクトは演算子と行き先ごと除く。"""
     return [c.args for c in split_commands(tokens)]
 

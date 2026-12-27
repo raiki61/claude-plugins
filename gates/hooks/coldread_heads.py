@@ -1,6 +1,9 @@
 """coldread-gate.py の部品: コマンドの頭の見分けと gh の呼び出しの見つけ方。前に付く env・sudo・xargs などを越えたコマンドの名前(command_start)・
 gh と works-dispatch の送るコマンドの呼び出し(gh_calls・dispatch_args)・find の式の閉じ忘れ(find_left_open)・引用した区切りの後ろのコマンド(rejoined)・cd の見分け。"""
+from __future__ import annotations
+
 import re
+from collections.abc import Callable
 
 from coldread_lex import HEREDOC_MARK_RE
 from coldread_shell import Operator, ops_only, Simple, split_commands, Word
@@ -66,7 +69,7 @@ WRAPPER_OPTIONAL_OPTS = {"xargs": {"-e", "-i", "-l"}, "sudo": {"-h"}}
 WRAPPER_NO_BUNDLE = {"arch"}
 
 
-def wrapper_flag_width(wrapper, tok):
+def wrapper_flag_width(wrapper: str, tok: str) -> int:
     """前置の旗 tok と、その値で飛ばす語の数(値が次の語なら 2、無いか融合形なら 1)。
 
     1 つの - の後に短い旗を束ねた語(`sudo -Eu me`・`xargs -0n 1`)は、1 字ずつ読み、値を取る旗の字が最後なら次の語を値に取る
@@ -107,7 +110,7 @@ INTERPRETER_RE = re.compile(r"(?:python[0-9.]*|py|bash|sh|run-python\.sh)(?:\.ex
 _SIMPLE_EXPANSION_RE = re.compile(r"\$(?:[A-Za-z_]\w*|[0-9@*]|\{[^{}]*\})|`[^`]*`")
 
 
-def _expansion_text(s):
+def _expansion_text(s: str) -> bool:
     """字 s が、展開(_SIMPLE_EXPANSION_RE の 1 つ分か、`$(` から任意の字を挟んだ `)` まで)を 1 つ以上並べただけの字か。
 
     前は 1 本の正規表現(`(?:…|\\$\\(.*\\))+`)で見ていて、`$()$()…$()x` のように最後で外れる語で .* の割り方を全部試し、
@@ -122,7 +125,7 @@ def _expansion_text(s):
     for j in range(n - 1, -1, -1):
         if s[j] in "$`":
             m = _SIMPLE_EXPANSION_RE.match(s, j)
-            tail[j] = bool(m) and tail[m.end()]
+            tail[j] = m is not None and tail[m.end()]
     if tail[0]:
         return True
     p = 0
@@ -134,7 +137,7 @@ def _expansion_text(s):
     return s.startswith("$(", p) and any(s[r] == ")" and tail[r + 1] for r in range(p + 2, n))
 
 
-def expansion_only(tok):
+def expansion_only(tok: str) -> bool:
     """語 tok が展開だけでできているか(引用の外の置換だけの語〔Word.subs が有り、残りが空〕も)。"""
     return bool(getattr(tok, "subs", ()) and getattr(tok, "rest", None) == "") or _expansion_text(tok)
 
@@ -144,7 +147,7 @@ class OpaqueHead(Word):
     物と見る(`$X gh …` の X は env -C にも、`env $(cat .env) gh …` の .env は GH_REPO= にも開きうる)。"""
 
 
-def command_start(tokens, feeders=False, skipped=None):
+def command_start(tokens: list[str], feeders: bool = False, skipped: list[int] | None = None) -> int:
     """単純コマンドのコマンド名の位置。前置(環境変数の代入・env/timeout 等とその旗と値)を読み飛ばす。無ければ len(tokens)。
     feeders なら xargs・parallel(FEEDERS)も前置として越える。skipped が list なら、コマンド名の位置に在る展開だけの語
     (expansion_only。`env $(cat .env | xargs) gh …`・`$(true) gh …`・`$SUDO gh …`)も越え、その位置を skipped に積む。展開は空にも
@@ -156,7 +159,9 @@ def command_start(tokens, feeders=False, skipped=None):
     コマンド名の前に書いたヒアドキュメント(`<<'EOF' gh …`。盾の印が残る)も読み飛ばす。前は印をコマンド名と読み、後ろの
     gh を引数と見て通していた(ほかのリダイレクトは split_commands が先に除く)。`coproc 名前 { gh …; }` の名前と { も越える。
     """
-    i, wrapper, need = 0, None, 0   # wrapper は直前の前置、need はそれがまだ取る位置引数の数
+    i: int = 0
+    wrapper: str | None = None
+    need: int = 0   # wrapper は直前の前置、need はそれがまだ取る位置引数の数
     while i < len(tokens):
         tok = tokens[i]
         width, wrapper, need = _wrapper_args(tokens, i, wrapper, need)
@@ -170,7 +175,7 @@ def command_start(tokens, feeders=False, skipped=None):
     return i
 
 
-def _wrapper_args(tokens, i, wrapper, need):
+def _wrapper_args(tokens: list[str], i: int, wrapper: str | None, need: int) -> tuple[int, str | None, int]:
     """command_start の、i から前置 wrapper の物として越える語の数と、越えた後の wrapper と need。ヒアドキュメントの印・coproc の名前と
     {・旗と値(--signal=KILL・-sKILL の融合形は 1 語。束ねた旗は wrapper_flag_width)・位置引数(timeout の時間)を越える。"""
     tok = tokens[i]
@@ -183,18 +188,18 @@ def _wrapper_args(tokens, i, wrapper, need):
     return (1, wrapper, need - 1) if need else (0, wrapper, need)
 
 
-def _passes_expansion(tok, i, wrapper, skipped):
+def _passes_expansion(tok: str, i: int, wrapper: str | None, skipped: list[int] | None) -> bool:
     """command_start が、i の語 tok を展開だけの語として越えるか。越える語は、skipped が list ならその位置を skipped に積む。"""
     # 前置(env・sudo など)の後ろの、引用の外の置換だけの語は、代入と同じに越える(どの呼び元でも。`env $(cat .env | xargs) find /`
     # の find を探しのゲートが見る)。前は置換を語に留めた後、その語をコマンド名と読み、後ろのコマンドを見ずに通していた
-    if (skipped is not None and expansion_only(tok)) or (wrapper and getattr(tok, "subs", ()) and getattr(tok, "rest", None) == ""):
+    if (skipped is not None and expansion_only(tok)) or (wrapper and getattr(tok, "subs", None) and getattr(tok, "rest", None) == ""):
         if skipped is not None:
             skipped.append(i)
         return True
     return False
 
 
-def _opaque_heads(tokens, skipped):
+def _opaque_heads(tokens: list[str], skipped: list[int]) -> list[str]:
     """tokens の skipped の位置の語を OpaqueHead に替えた写し(無ければ tokens のまま)。"""
     if not skipped:
         return tokens
@@ -206,7 +211,7 @@ def _opaque_heads(tokens, skipped):
     return out
 
 
-def _is_gh(tok):
+def _is_gh(tok: str) -> bool:
     return tok == "gh" or tok.endswith("/gh")
 
 FIND_NAMES = ("find", "gfind", "bfs")
@@ -226,7 +231,7 @@ FIND_VALUE_RE = re.compile(r"-(?:i?name|i?path|i?wholename|i?regex|i?lname|x?typ
 CHDIR_FLAGS = ("--chdir", "--workdir", "--wd", "-execdir", "-okdir")
 
 
-def moves_dir(tok):
+def moves_dir(tok: str) -> bool:
     """gh より前の語 tok が、gh の走る場所を変えうるか。1 つの - で始まる束は、C か D の字を持てば変えうると見る(env -C・
     sudo -D・`sudo -ED /x`。ほかの意味の -C・-D も数えるが、多めに見る分には本文ファイルを読まずに止める側に倒れるだけ)。
     command_start が越えた展開だけのコマンド名(OpaqueHead)も変えうると見る。"""
@@ -234,11 +239,11 @@ def moves_dir(tok):
                                                                           and ("C" in tok[1:] or "D" in tok[1:]))
 
 
-def _base(tok):
+def _base(tok: str) -> str:
     return re.split(r"[\\/]", tok)[-1]
 
 
-def replace_string(name, words):
+def replace_string(name: str, words: list[str]) -> tuple[str | None, bool, int]:
     """xargs・parallel(name)の後ろの語の列 words から、差し込む語の印(-I の値)。(印, 何語になるか分からないか, 旗の後ろの位置)。
     印が無ければ印は None。印の旗が 2 つ以上なら、どれが効くか言い切らず、何語になるか分からない側に倒す。
 
@@ -246,7 +251,9 @@ def replace_string(name, words):
     束ねた短い旗(`-0I{}`)も 1 字ずつ読む(wrapper_flag_width と同じ)。xargs の -n・-L・-l(GNU は -I を打ち消して末尾に足す
     版が有る)と、parallel の FED_PLAIN_PARALLEL でない旗(-m・-X・-N は {} を何語にもする)が在れば、何語になるか分からない側に倒す。"""
     opts, optional = WRAPPER_VALUE_OPTS.get(name, ()), WRAPPER_OPTIONAL_OPTS.get(name, ())
-    found, seen, k = [], [], 0
+    found: list[tuple[str, bool]] = []
+    seen: list[str] = []
+    k = 0
     while k < len(words):
         t = words[k]
         if not t.startswith("-") or t in ("-", "--"):
@@ -267,7 +274,8 @@ def replace_string(name, words):
     return found[-1][0], found[-1][1] or len(found) > 1 or loose, k
 
 
-def _short_flags(name, words, k, t, opts, optional, found, seen):
+def _short_flags(name: str, words: list[str], k: int, t: str, opts: set[str] | tuple[()], optional: set[str] | tuple[()],
+                 found: list[tuple[str, bool]], seen: list[str]) -> int:
     """replace_string の、k 番目の語 t(1 つの - で始まる短い旗の束)を 1 字ずつ読む。旗を seen に、印を found に積み、値を次の語に
     取ったならその語の位置(でなければ k)を返す。"""
     for j in range(1, len(t)):
@@ -288,7 +296,7 @@ def _short_flags(name, words, k, t, opts, optional, found, seen):
     return k
 
 
-def _gh_call(tokens, i):
+def _gh_call(tokens: list[str], i: int) -> tuple[list[str], list[str]]:
     """tokens[i] が gh のとき (gh より前の語, gh の引数列)。xargs・parallel の後ろなら、足す語の印を置く。
 
     差し込む語の印(-I の値)が有れば、その所だけを FED_WORD に替える(xargs は印の無い所には足さない)。印が無ければ(末尾に
@@ -321,7 +329,7 @@ def _gh_call(tokens, i):
     return tokens[:i], args + [t for t in tokens[:i] if HEREDOC_MARK_RE.fullmatch(t)]
 
 
-def gh_calls(tokens):
+def gh_calls(tokens: list[str]) -> list[tuple[list[str], list[str]]]:
     """単純コマンド 1 件が走らせる gh の呼び出しの列。1 件ごとに (gh より前の語, gh の引数列)。gh を走らせなければ空。
 
     xargs・parallel の後ろの gh と、find の -exec・-execdir・-ok・-okdir の後ろの gh も呼び出しと見る(前は見えず素通しだった)。
@@ -329,7 +337,7 @@ def gh_calls(tokens):
     1 件で、全部の -exec を見る(前は最初の gh で返し、`-exec gh pr view 1 {} + -exec gh pr comment …` の後ろの gh を見落とした)。
     gh より前の語には、find より前の前置・-exec の語・-exec の後ろの前置を並べる(moves_dir が走る場所を見る)。
     コマンド名の位置の展開だけの語(`$(true) gh …`)は越え、gh より前の語に OpaqueHead として置く(command_start)。"""
-    skipped = []
+    skipped: list[int] = []
     i = command_start(tokens, feeders=True, skipped=skipped)
     tokens = _opaque_heads(tokens, skipped)
     if i >= len(tokens):
@@ -339,11 +347,12 @@ def gh_calls(tokens):
     return _find_exec_calls(tokens, i) if _base(tokens[i]) in FIND_NAMES else []
 
 
-def _find_exec_calls(tokens, i):
+def _find_exec_calls(tokens: list[str], i: int) -> list[tuple[list[str], list[str]]]:
     """gh_calls の、i 番目の語が find のコマンドの、-exec などの後ろの gh の呼び出しの列。"""
     fed = any(_base(t) in FEEDERS for t in tokens[:i])   # xargs が find に足す語は、別の -exec にもなりうる
     marks = [t for t in tokens if HEREDOC_MARK_RE.fullmatch(t)]
-    calls, k, n = [], i + 1, len(tokens)
+    calls: list[tuple[list[str], list[str]]] = []
+    k, n = i + 1, len(tokens)
     while k < n:   # 1 度の走査で読む(-exec の後ろの語を -exec ごとに読み直さない)
         if tokens[k] not in FIND_EXEC:
             k += 1
@@ -352,7 +361,7 @@ def _find_exec_calls(tokens, i):
         start = m = k + 1
         while m < n and tokens[m] != ";" and not (tokens[m] == "+" and m > start and tokens[m - 1] == "{}"):
             m += 1
-        skipped = []
+        skipped: list[int] = []
         j = command_start(tokens[start:m], feeders=True, skipped=skipped)
         seg = _opaque_heads(tokens[start:m], skipped)
         if j < len(seg) and _is_gh(seg[j]):
@@ -369,7 +378,7 @@ def _find_exec_calls(tokens, i):
 FIND_OPEN_WHY = "find の -exec か括弧が閉じていない"
 
 
-def find_left_open(cmds, k):
+def find_left_open(cmds: list[Simple], k: int) -> bool:
     """k 番目のコマンド(find)が、式の括弧か -exec を開いたまま、後ろのコマンドとの区切りで終わるか。find は構文の誤りで止まるので、
     書いた人は区切りの後ろまでを find の引数のつもりで書いた見込みがある。呼び元は、後ろに見張る語(gh・探すツール)が在れば止める。
     区切りが ; なら、-exec は閉じたつもりと見る(`\\;` の \\ の書き忘れ。後ろは別のコマンドとして読む)。"""
@@ -391,25 +400,25 @@ def find_left_open(cmds, k):
     return opened > 0 or (in_exec and sep != ";")
 
 
-def shell_separator(word):
+def shell_separator(word: str) -> bool:
     """引数の語 word が、コマンドを区切る字(;・&&・||・|・&・改行・括弧)だけでできているか。区切りは引数に残らないので、引用した語と
     分かる。"""
     return ops_only(word) and not set(word) & set("<>")
 
 
-def _sends(args):
+def _sends(args: list[str]) -> bool:
     """単純コマンド 1 件(語の列)が、gh か works-dispatch の送るコマンドを走らせるか。"""
     return bool(gh_calls(args)) or dispatch_args(args) is not None
 
 
-def rejoined(cmds, watched=_sends):
+def rejoined(cmds: list[Simple], watched: Callable[[list[str]], bool] = _sends) -> list[Simple]:
     """単純コマンドの列に、引数の中の引用した区切りの後ろのコマンドを足した列。
 
     引用した区切りは字のままの引数だが、受け取ったコマンドが引数をつないでシェルに渡せば(`parallel cd {} '&&' gh …`・`ssh host cd /x '&&'
     gh …`・`eval`・`watch`)、そのシェルでは区切りになる。渡すコマンドは数え切れない(`sshpass … ssh`・`xargs ssh`・`find -exec ssh`・
     `gh codespace ssh`)ので、名前では見分けず、後ろに見張るコマンド(watched が真)が始まるなら走りうると見て、割った列を足す。無ければ
     字のままの引数とする。"""
-    out = []
+    out: list[Simple] = []
     for c in cmds:
         cuts = [i for i, a in enumerate(c.args) if shell_separator(a)]
         words = [Operator(a) if shell_separator(a) else a for a in c.args]
@@ -427,12 +436,12 @@ def rejoined(cmds, watched=_sends):
     return out
 
 
-def dispatch_args(tokens):
+def dispatch_args(tokens: list[str]) -> tuple[list[str], list[str]] | None:
     """単純コマンド 1 件が works-dispatch の dispatch.py を走らせるなら (dispatch.py より前の語, 後の語)、違えば None。
 
     走らせ方は `python3 <パス>/dispatch.py …` と、スキルが書く `bash <パス>/run-python.sh <パス>/dispatch.py …` の 2 つ。
     """
-    skipped = []
+    skipped: list[int] = []
     i = command_start(tokens, skipped=skipped)
     tokens = _opaque_heads(tokens, skipped)
     base = [re.split(r"[\\/]", t)[-1] for t in tokens[i:]]

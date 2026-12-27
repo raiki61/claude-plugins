@@ -19,19 +19,23 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_*`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `vendor.claude_auth`。
+- フックの入力の形: `hook_input`（何も読まない）。4 本の入口が、標準入力の JSON をここで 1 度だけ型 `HookInput` に直し（`read_hook_input`）、中の部品はフィールドで読む。形の違う入力は `HookInputError` にし、止めるか通すかは入口が決める。
 - 字の位置の探し: `gate_chars`（何も読まない）。閉じる字まで飛ぶ（`find_or_end`・`past`）・`\` で引用していない字を探す（`unescaped`）・字ごとに引用の中かを渡す（`quoted_chars`）・引用を数えながら 1 字越える（`past_plain`）。公開の名前は `__all__`。シェルの文法もゲートの決まりも持たず、coldread・searchgate・waitgate の字の読みが使う。
 - 認証: `vendor/claude_auth.py`（Tach では `vendor.claude_auth`、読む側は `from vendor import claude_auth`。読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。`coldread_common` は、状態の置き場を決めるときに、Claude Code の設定の置き場の求め方をこの部品から借りる）。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。`vendor/` は写しだけの置き場で、`vendor/__init__.py` は空（置き場と読み方の決まりは docs/standards/shared-libraries.md の決まり 5・7）。
 - coldread の部品（一覧の先に書いた物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
   - `coldread_lib`（何も読まない）: OS のファイルと git の扱い。ロック（`locked`）・一時のファイルを経た書き出し（`replace_text`）・本人だけが読める書き込み（`write_private`）・JSON の控えの読み（`read_dict`）・記録を `.1` に替える所（`rotate`）と末尾の読み（`tail_lines`）・git の呼び方（`git_bytes` は bytes、`git_text` は字）。公開の名前は `__all__`。ゲートの決まり（置き場・上限の値・知らせの文）を持たず、失敗の知らせ方は呼ぶ側が引数 `warn` で渡す。2 つ目のプラグインが要るときに `libs/` へ切り出す元（[docs/standards/shared-libraries.md](../../docs/standards/shared-libraries.md) の決まり 1）
   - `coldread_common`: 状態の置き場・上限と時間切れの値・失敗の知らせ（`_lost`）→ `vendor.claude_auth`
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst（lex のほかは `gate_chars` も読む）
-  - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）。ほかの部品を import しない
+  - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）→ lib
   - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
-  - `coldread_screen`: 投稿先の画面 → lib・common・heads・ghargs
+  - `coldread_ghview`（何も読まない）: 画面の材料として gh から取る JSON の形（issue・PR・コメント・リポジトリ）
+  - `coldread_screen`: 投稿先の画面 → lib・common・heads・ghargs・ghview
   - 本文の取り出し: `coldread_bodyenv` → common・shell・heads・`coldread_bodywriters` → bodyenv ほか・`coldread_bodyfiles` → bodywriters ほか・`coldread_body` → 上の部品
   - `coldread_log`: 記録の書き方・期限の知らせ → vendor.claude_auth・lib・common
-  - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・答えの形・指摘・allow と deny → common・screen・log
-  - `coldread_reader`: 読み手（`claude -p`）の起動 → vendor.claude_auth・lib・common・log・verdict
+  - `coldread_findings`（何も読まない）: 読み手の指摘。種類の表 `KINDS`・答えの JSON Schema・指摘 1 件の型 `Finding` と 1 回の読みの型 `Findings`・止めない側に下げる口 `demote`
+  - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・前の回の引き継ぎ・allow と deny → common・screen・log・findings
+  - `coldread_result`: 読み手の `claude` が返す JSON の読み（答えと使用量）→ findings
+  - `coldread_reader`: 読み手（`claude -p`）の起動 → vendor.claude_auth・hook_input・lib・common・log・findings・result
   - ローカルの文書の部品 `coldread_doc_*`（下の「ローカルの文書の初見読み」）→ 上の部品
   - `coldread_docs`: 文書を書いた会話（「役」。サブエージェントのこともある）がターンを終えるときに、その役が書いた文書のうちまだ読ませていない物を読み手に読ませ、指摘をその役に返す。入口のサブコマンド `docs-check` の中身 → 文書の部品
   - 投稿のゲート: `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（本体の `main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
@@ -80,6 +84,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（一覧の先に書いた物ほど下回り）。
 
 - `coldread_doc_state`: 状態の置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面（JSON の行）の読み書き・読んだ中身の一覧・詰まりを返した文の一覧・指摘の全文の書き出し。ほかの文書の部品を読まない。
+- `coldread_doc_rows`: 帳面の行と控えの JSON の形（書いた印 `Claim`・Bash の窓 `Window`・Bash が走る前の控え `Snap`・書く前の版 `Base` など）。ほかの部品を読まない。ファイルとの行き来は、各々の `of`（読む）と `raw`（書く）だけが知る。
 - `coldread_doc_writes`: Bash のコマンドの字と、書くツールの入力から、どの文書を書いたかを読む。ファイルも git も見ない。
 - `coldread_doc_base`: 書く前の版の控え（記録の口が置く）と、控えからの取り出し（読む口が読む）。
 - `coldread_doc_excerpt`: 前の版と比べて、書き換えた所を含むセクションを抜き出す。字の比べだけ。
@@ -87,6 +92,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_doc_queue`: 待ちの一覧を読みかけ（`.reading`）に替えて取る手順と、切られた口の読みかけの取り戻し。
 - `coldread_doc_read`: 文書 1 本の読み（依頼文・読み手の起動・指摘の文の形・読めなかった訳・手で読ませるコマンド `read_cmd`）。
 - `coldread_doc_record`: 記録の口。走る前の控え（`docs_snapshot`）・走った後の差と書いた役の commit からの拾い・並べた役の書き分け・待ちの一覧への書き足し。
+- `coldread_doc_told`: 前に返した詰まりを、引いた文が変わらない間は返し直さない見分け。
 - `coldread_docs`: 読む口。待ちの一覧を取り、読む物を選び、並べて読ませ、前に返した変わっていない文への詰まりを外し、指摘を書いた役か親の会話に返す。全体の設計の注（なぜ書いた後に記録して終わりに読むか）は、このファイルの頭に在る。
 
 main に入れる前のゲートと投稿のゲートの部品（`coldread_branch*`・`coldread_post*`）は、要る部品を直に読み、`coldread_docs` を読まない。
@@ -97,7 +103,7 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 
 分ける前は `search-gate.py` 1 本（1842 行）で、cd と変数の追い（`Scope`。520 行）は、読み込んだ coldread の型を親にするために関数の中で作っていた。今は次の 7 つの部品と入口に分けた。
 
-- `searchgate_limits`: 1 つのコマンドの検査で読む量の上限と、読んだ量 `SPENT`。`SPENT` は部品の間で 1 つの dict を共有するので、入れ替えずに中身だけを替える。
+- `searchgate_limits`: 1 つのコマンドの検査で読む量の上限と、読んだ量 `SPENT`。`SPENT` は部品の間で 1 つの `Spent` を共有するので、入れ替えずに中身だけを替える。
 - `searchgate_paths`: 何を広い場所と見るか・パスを比べる形・起点の解き方・止める合図の `Hit`。
 - `searchgate_text`: コマンドの字の読み（置換の中身・引用したヒアドキュメントの本文を除く）。
 - `searchgate_tools`: 探すツールごとの引数の読み（find・fd・rg・grep の起点、前置を越えた走るコマンド、殻に渡す中身、粗選別の `has_search_word`）。
@@ -132,8 +138,16 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 - 寄せなかった: `dest-gate.py` の `GIT_VALUE_OPTS` と `coldread_doc_writes.GIT_VALUE_OPTS`（値を次の語に取る git の旗）。dest-gate は coldread-gate.py を要るときだけ読み込む（毎回は読まない）ので、coldread の部品から import すると起動が重くなる。
 - 寄せなかった（タスク 19c87d）: `coldread_reader.settings_redirected` の settings.json の読み。無いとき（読み替えていない＝False）と読めないとき（分からない＝None）で返す値を分けるので、両方を None にする `read_dict` では足りない。`direct_accounts` の TOML の読み（`_dispatch_config`）も、読む形が違う。
 - 寄せなかった（タスク 19c87d）: 記録を `.1` に替える形は `coldread_lib.rotate` と `gate_shell.keep_traceback` に在るが、後者は coldread の部品を読めずに落ちたときも traceback を残すため、`vendor.claude_auth` のほかを読まない（ロックも取らない）。
-- 寄せなかった（タスク 19c87d）: フックの入力（標準入力の JSON）の読み。入口ごとに 1 行の `json.load(sys.stdin)` で、読めないときの倒し方（記録だけして通す・止める・止めた記録を書いて止める）が口ごとに違う。`coldread_postround.save_round` の書き出しは本文を持つので本人だけが読める権限で作り、`coldread_doc_base._keep_base` は先に書いた版を残すために在れば書かない（`open` の `x`）ので、`replace_text` にしない。
+- 寄せた（タスク d4dd9f）: フックの入力（標準入力の JSON）の読みと形の確かめは、入口ごとに `json.load(sys.stdin)` と `.get("session_id")` のような引きが散っていたので、`hook_input.read_hook_input` 1 つにした。読めないときの倒し方（記録だけして通す・止める・止めた記録を書いて止める）は、口ごとに違うので入口に残した。
+- 寄せなかった（タスク 19c87d）: `coldread_postround.save_round` の書き出しは本文を持つので本人だけが読める権限で作り、`coldread_doc_base._keep_base` は先に書いた版を残すために在れば書かない（`open` の `x`）ので、`replace_text` にしない。
 - 寄せなかった: 帳面（JSON の行）の読み書きは `coldread_doc_state._ledger`・`_note` と `coldread_log` に似た形が在るが、前者は古い行を時刻で捨て、後者は大きさで `.1` に替えるので、捨て方が違う。
+
+## 型
+
+`gates/hooks/` の Python は `gates/mypy.ini` の mypy（strict と `warn_unreachable`。回すのは軽い検査と CI の `scripts/typecheck.sh`）が見る。見ないのは `libs/` の写し `hooks/vendor/` だけ。
+
+- 外から来た JSON・TOML・git と gh の出力は、読む入口で 1 度だけ dataclass か NamedTuple に直し（`HookInput.of`・`ReaderResult.of`・`Findings.of` など）、中では文字列の鍵で引かない。ファイルに残す JSON の形は `of`（読む）と `raw`（書く）の対だけが知る。
+- フックは Python 3.9 でも走る。注釈は `from __future__ import annotations` で評価を遅らせるので新しい書き方でよいが、走るときに評価する型の別名は `typing.List`・`typing.Union` で書く。
 
 ## 長い関数の分け方
 

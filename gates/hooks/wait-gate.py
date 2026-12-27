@@ -24,8 +24,8 @@
 中身の字の読み(引用符・コメント・ヒアドキュメントを外して、シェルが走らせる所だけを取り出す)は隣の waitgate_text.py に在る。
 このファイルは入口で、ループと待ちの語の形・止める訳の文・判定(reason_in)を持つ。
 """
+from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -34,6 +34,7 @@ sys.dont_write_bytecode = True
 # `sys.path[0]` に頼らない(coldread-gate.py が claude_auth を読むのと同じ)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_shell  # noqa: E402
+from hook_input import read_hook_input  # noqa: E402
 from waitgate_flags import read_both_ways  # noqa: E402
 from waitgate_text import executed_text  # noqa: E402
 
@@ -81,13 +82,13 @@ REASON_SLEEP = (
 )
 
 
-def reason_for(command):
+def reason_for(command: str) -> str | None:
     """止める訳。通すなら None。読み方の迷う所(# と `$( )` の中のヒアドキュメントの閉じ方)は、waitgate_flags の read_both_ways が
     読み方を替えて reason_in を回す。"""
     return read_both_ways(command, reason_in)
 
 
-def reason_in(command):
+def reason_in(command: str) -> str | None:
     text = executed_text(command)
     while_until = WHILE_UNTIL.search(text)
     sleeps = SLEEP.search(text)
@@ -103,16 +104,11 @@ def reason_in(command):
     return None
 
 
-def main():
-    raw = json.load(sys.stdin)
-    if raw.get("tool_name") != "Bash":
+def main() -> None:
+    hook = read_hook_input()
+    if hook.tool_name != "Bash":
         return
-    args = raw.get("tool_input") or {}
-    if not isinstance(args, dict):
-        raise ValueError("tool_input が object でない")
-    command = args.get("command", "")
-    if not isinstance(command, str):
-        raise ValueError("tool_input.command が文字列でない")
+    command = hook.command()
     if not LOOP_WORD_RE.search(command):
         return   # ループの語が無い(bash -c・eval・$( ) の中も字としては同じ文字列に在る)
     reason = reason_for(command)

@@ -81,9 +81,9 @@ class UsageTests(unittest.TestCase):
             for note in notes:
                 self.assertIn(note, g.owner_note()["systemMessage"])
             with patch.object(g, "_drop_snaps"), patch.object(g, "rewakes", return_value=False), \
-                 patch.object(g, "_read_pending", return_value=([], {}, [], 0)), patch.object(g, "_left_behind", return_value=""), \
+                 patch.object(g, "_read_pending", return_value=g.DocsRead()), patch.object(g, "_left_behind", return_value=""), \
                  patch("builtins.print") as output:
-                g.docs_check({"session_id": "writer", "hook_event_name": "Stop"})
+                g.docs_check(g.HookInput.of({"session_id": "writer", "hook_event_name": "Stop"}))
             context = json.loads(output.call_args.args[0])["hookSpecificOutput"]["additionalContext"]
             for note in notes:
                 self.assertIn(note, context)
@@ -134,9 +134,9 @@ class UsageTests(unittest.TestCase):
         with patch.object(g.subprocess, "run", side_effect=fake), \
              patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "environment-session"}, clear=True):
             source = g.reader_source(cwd=self.tmp.name)
-        self.assertEqual(source["writer_session_id"], "environment-session")
-        self.assertEqual(source["company"], "configured-company")
-        self.assertEqual(source["request_id"], "request")
+        self.assertEqual(source.writer_session_id, "environment-session")
+        self.assertEqual(source.company, "configured-company")
+        self.assertEqual(source.request_id, "request")
 
     def test_company_name_from_dispatch_settings(self):
         root = Path(self.tmp.name) / "alias-clone"
@@ -152,7 +152,7 @@ class UsageTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 1, b"", b"")
         with patch.object(g.subprocess, "run", side_effect=fake), \
              patch.dict(os.environ, {"WORKS_DISPATCH_CONFIG": str(settings / "dispatch.toml")}, clear=True):
-            self.assertEqual(g.reader_source(cwd=self.tmp.name)["company"], "external-company")
+            self.assertEqual(g.reader_source(cwd=self.tmp.name).company, "external-company")
 
     def test_stage_uses_unique_branch_worktree(self):
         origin = str(Path(self.tmp.name) / "writer")
@@ -168,10 +168,10 @@ class UsageTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, raw, b"")
         with patch.object(g.subprocess, "run", side_effect=fake), patch.dict(os.environ, {}, clear=True):
             source = g.reader_source(cwd=self.tmp.name, branch="work/test")
-        self.assertEqual(source["writer_session_id"], "writer-session")
-        self.assertEqual(source["department"], "team")
-        self.assertEqual(source["request_id"], "request")
-        self.assertNotIn("cwd", source)
+        self.assertEqual(source.writer_session_id, "writer-session")
+        self.assertEqual(source.department, "team")
+        self.assertEqual(source.request_id, "request")
+        self.assertNotIn("cwd", source.raw())
 
     def test_stage_rejects_ambiguous_worktrees(self):
         def fake(argv, **kwargs):
@@ -181,9 +181,9 @@ class UsageTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 1, b"", b"")
         with patch.object(g.subprocess, "run", side_effect=fake), patch.dict(os.environ, {}, clear=True):
             source = g.reader_source(cwd=self.tmp.name, branch="work/test")
-        self.assertIsNone(source["request_id"])
-        self.assertIsNone(source["department"])
-        self.assertIsNone(source["writer_session_id"])
+        self.assertIsNone(source.request_id)
+        self.assertIsNone(source.department)
+        self.assertIsNone(source.writer_session_id)
 
     def test_auth_switch_records_each_attempt(self):
         envs = [({"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / name)}, "") for name in ("first", "second")]
@@ -263,15 +263,15 @@ class UsageTests(unittest.TestCase):
             g.hook_main("docs-record")
             g.hook_main("docs-session-end")
         source.assert_not_called()
-        record.assert_called_once_with(payload)
-        ended.assert_called_once_with(payload)
+        record.assert_called_once_with(g.HookInput.of(payload))
+        ended.assert_called_once_with(g.HookInput.of(payload))
 
     def test_source_uses_full_hook_identity(self):
-        source = g.reader_source({"session_id": "full-writer-session", "agent_id": "full-agent", "cwd": str(ROOT)})
-        self.assertEqual(source["writer_session_id"], "full-writer-session")
-        self.assertEqual(source["writer_agent_id"], "full-agent")
-        self.assertEqual(source["company"], "claude-plugins")
-        self.assertNotIn("cwd", source)
+        source = g.reader_source(g.HookInput.of({"session_id": "full-writer-session", "agent_id": "full-agent", "cwd": str(ROOT)}))
+        self.assertEqual(source.writer_session_id, "full-writer-session")
+        self.assertEqual(source.writer_agent_id, "full-agent")
+        self.assertEqual(source.company, "claude-plugins")
+        self.assertNotIn("cwd", source.raw())
 
 
 if __name__ == "__main__":

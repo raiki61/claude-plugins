@@ -11,21 +11,26 @@ coldread と別フックにしてあるのは、通じやすさの検査の倒�
 このゲート自身には逃げ道が無い——通したければ人が一覧へ追記する。それが記録になる。
 解析部(トークン化・単純コマンド分割・旗表)は coldread-gate.py から読み込んで共有する。
 """
+from __future__ import annotations
+
 import fnmatch
 import functools
-import json
 import os
 import re
 import sys
 import time
+import types
+from collections.abc import Callable, Sequence
+from typing import NamedTuple, Protocol
 
 # `sys.path[0]` に頼らない(coldread-gate.py が claude_auth を読むのと同じ)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vendor import claude_auth  # noqa: E402
 import gate_shell  # noqa: E402
+from hook_input import HookInput, read_hook_input  # noqa: E402
 
 # 解析部の coldread-gate.py は、許可一覧が在るときだけ読む(眠っている既定の形では、Bash のたびに読まない)
-cr = None
+cr: types.ModuleType = None  # type: ignore[assignment]  # main が読み込んでから使う
 
 CONFIG_DIR = claude_auth.config_dir(os.environ)   # 隣の coldread-gate と同じ置き場（決め方の正本は共通の claude_auth）
 ALLOWLIST = os.path.join(CONFIG_DIR, "destgate", "allowlist")
@@ -33,7 +38,7 @@ DENY_LOG = os.path.join(CONFIG_DIR, "destgate", "denies.log")
 # gh に宛先を引かせる時間の合計。hooks.json の destgate の timeout(30 秒)より短くする: フックが時間切れで終わると
 # Claude Code は止めずに通すので、引き切れないときはこのゲートが自分で止める(宛先不明)
 GH_BUDGET = 20
-_DEADLINE = None   # coldread-gate.py を読んだ時から GH_BUDGET 秒
+_DEADLINE: float | None = None   # coldread-gate.py を読んだ時から GH_BUDGET 秒
 # どのサブコマンドでも値に本文・題を取ると見る旗(その値は宛先でない)。ほかの本文の旗は coldread の表(text_value)
 TEXT_FLAGS = {"-b", "--body", "-t", "--title", "--subject"}
 # 投稿先を指す issue・PR・discussion の URL(gh はこれを位置引数に受ける)。gh は綴りの大文字の scheme(HTTPS://)も受けるので
@@ -49,7 +54,7 @@ DEST_ENV_RE = re.compile(r"GH_REPO|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONF
 # pr close の -c は本文の値を取る)ので、サブコマンドごとに引く。表に無い旗は今までどおり値を取ると見る(後の URL を投稿先と
 # 読まず、URL の repo と走る場所の repo の両方を宛先と見る側に倒す)
 _COMMENT_SWITCHES = {"--create-if-none", "--delete-last", "--edit-last", "-e", "--editor", "-w", "--web", "--yes"}
-SWITCH_FLAGS = {
+SWITCH_FLAGS: dict[tuple[str, ...], set[str]] = {
     ("pr", "merge"): {"--admin", "--auto", "-d", "--delete-branch", "--disable-auto",
                       "-m", "--merge", "-r", "--rebase", "-s", "--squash"},
     ("pr", "review"): {"-a", "--approve", "-c", "--comment", "-r", "--request-changes"},
@@ -71,7 +76,21 @@ GIT_REMOTE_READS = {"get-url", "show"}
 GH_RETARGET_SUBS = {("repo", "set-default"), ("repo", "clone"), ("repo", "fork"), ("repo", "create"), ("repo", "rename")}
 
 
-def patterns():
+class _Analysis(Protocol):
+    """coldread の Analysis のうち、宛先の検査が読む所。calls は (サブコマンド, 引数列, 本文候補, 止めた理由, cwd)。"""
+
+    calls: list[tuple[tuple[str, ...] | None, list[str], object, object, str | None]]
+    resolvers: list[Callable[[str], str | None]]
+
+
+class _Dests(NamedTuple):
+    """コマンドに書いた宛先(_explicit_dests)。"""
+    repos: set[str | None]     # -R・--repo の repo
+    urls: set[str]             # 投稿先の URL の repo
+    selector: str | None       # 投稿先を選ぶ語
+
+
+def patterns() -> list[str]:
     """許可一覧(1 行 1 パターン。owner/repo・owner/*・gist。# 始まりと空行は無視)。"""
     try:
         with open(ALLOWLIST, encoding="utf-8") as f:
@@ -81,7 +100,7 @@ def patterns():
         return []
 
 
-def owner_repo(value):
+def owner_repo(value: str) -> str | None:
     r"""-R の値から owner/repo を取り出す。取れなければ None。
 
     gh の -R は OWNER/REPO・HOST/OWNER/REPO・完全 URL(https/ssh)のどれも受けるので、
@@ -105,7 +124,7 @@ def owner_repo(value):
 
 
 @functools.lru_cache(maxsize=None)
-def current_repo(cwd):
+def current_repo(cwd: str) -> str | None:
     """-R の無い投稿の宛先。gh 自身に解かせて owner/repo を返す。解けなければ None(宛先不明で止める)。
 
     origin を読まない: gh は -R の無いとき、gh repo set-default で決めた repo か、remote の中から選んだ repo へ投稿する
@@ -120,6 +139,7 @@ def current_repo(cwd):
     try:
         # gh の呼び方(差し替えの口 COLDREAD_GH_CMD・時間の上限)は coldread の画面の取得と同じ 1 本
         screen = cr.Screen(cwd)
+        assert _DEADLINE is not None   # cr を読む main が同じ所で入れる
         screen.deadline = min(screen.deadline, _DEADLINE)
         got = screen.json(["repo", "view", "--json", "nameWithOwner"])
         name = got.get("nameWithOwner") if isinstance(got, dict) else None
@@ -132,7 +152,7 @@ def current_repo(cwd):
     return name
 
 
-def text_value(args, i, sub):
+def text_value(args: list[str], i: int, sub: tuple[str, ...] | None) -> bool:
     """args[i] が、本文・題を値に取る旗の値か(その値は宛先でない)。
 
     本文の旗の表は coldread と同じ物を引く(長い旗はどのサブコマンドでも本文。短縮形は本文を意味するサブコマンドでだけ)。
@@ -154,7 +174,7 @@ def text_value(args, i, sub):
     return sub in cr.NEW_ITEM_SUBS and prev in ({*cr.CREATE_VALUE_FLAGS, *cr.CREATE_VALUE_FLAGS.values()} - {"-R", "--repo"})
 
 
-def selector_of(args, sub):
+def selector_of(args: list[str], sub: tuple[str, ...]) -> str | None:
     """サブコマンドの後の最初の位置引数(投稿先の issue・PR を選ぶ語)。無ければ None。
 
     読み方は coldread の positional_after と同じで、違うのは、サブコマンドごとの値を取らない旗(SWITCH_FLAGS)の後の語を
@@ -182,7 +202,7 @@ def selector_of(args, sub):
     return None
 
 
-def retargets(args):
+def retargets(args: list[str]) -> bool:
     """単純コマンド 1 件(語の列)が、-R の無い gh が宛先に選ぶ repo を替えうるか(GIT_RETARGET_SUBS・GH_RETARGET_SUBS など)。"""
     i = cr.command_start(args, skipped=[])   # `$(true) git remote add …` の git も見る(展開だけのコマンド名は越える)
     name = os.path.basename(args[i]) if i < len(args) else ""
@@ -192,7 +212,7 @@ def retargets(args):
     return name == "git" and _git_retargets(rest)
 
 
-def _gh_retargets(rest):
+def _gh_retargets(rest: list[str]) -> bool:
     """gh の後ろの語の列 rest が、宛先に選ぶ repo を替えうるか(retargets の段)。"""
     sub = cr.subcommand(rest)
     if sub is None:
@@ -201,7 +221,7 @@ def _gh_retargets(rest):
     return tuple(sub) in GH_RETARGET_SUBS and not (sub == ("repo", "set-default") and {"-v", "--view"} & set(rest))
 
 
-def _git_retargets(rest):
+def _git_retargets(rest: list[str]) -> bool:
     """git の後ろの語の列 rest が、宛先に選ぶ repo を替えうるか(retargets の段)。"""
     j = 0
     while j < len(rest) and rest[j].startswith("-"):
@@ -221,7 +241,7 @@ def _git_retargets(rest):
     return False
 
 
-def fed_dest(args, sub):
+def fed_dest(args: list[str], sub: tuple[str, ...] | None) -> bool:
     """xargs・parallel・find -exec が足す語・差し込む語(coldread の gh_calls が置く FED_MARK・FED_WORD)が、宛先を変えうるか。
 
     足す語(FED_MARK)は何語になるか分からず、-R にもなりうるので、在れば変えうる。差し込む語(FED_WORD)が変えないのは、本文・題の
@@ -233,13 +253,14 @@ def fed_dest(args, sub):
     endpoint = None
     if sub and sub[0] == "api" and len(sub) > 1:
         endpoint = next((i for i, t in enumerate(args) if t == sub[1]), None)
-        lead = re.match(r"^(?:[A-Za-z+]+://[^/]*)?/*(?:[^/]+/+){0,2}[^/]*", sub[1]).group(0)
-        if cr.FED_WORD in lead:
+        lead = re.match(r"^(?:[A-Za-z+]+://[^/]*)?/*(?:[^/]+/+){0,2}[^/]*", sub[1])
+        assert lead is not None   # どの部分も空に当たれるので、必ず当たる
+        if cr.FED_WORD in lead.group(0):
             return True
     return any(cr.FED_WORD in t for i, t in enumerate(args) if i != endpoint and not text_value(args, i, sub))
 
 
-def api_input_post(args, sub):
+def api_input_post(args: list[str], sub: tuple[str, ...] | None) -> bool:
     """gh api の --input(ファイルか -)が、coldread の読みで本文が見つからなくても投稿になりうるか。
 
     coldread は --input の JSON の .body と comments[].body だけを読み、ほかの所の短い文字列(200 字未満)は本文と見ない。
@@ -251,11 +272,12 @@ def api_input_post(args, sub):
         return False
     if not any(t == "--input" or t.startswith("--input=") for t in cr.before_ddash(args)):
         return False
-    return (cr.api_is_graphql(sub[1]) or cr.api_is_gist(sub[1])
-            or cr.FED_WORD in re.split(r"[?#]", sub[1], maxsplit=1)[0] or any(cr.FED_MARK in t for t in args))
+    return bool(cr.api_is_graphql(sub[1]) or cr.api_is_gist(sub[1])
+                or cr.FED_WORD in re.split(r"[?#]", sub[1], maxsplit=1)[0] or any(cr.FED_MARK in t for t in args))
 
 
-def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
+def dest_of(args: list[str], sub: tuple[str, ...] | None, cwd: str | None, here_unknown: bool = False,
+            resolve: Callable[[str], str | None] | None = None) -> set[str] | None:
     """gh 引数列から投稿の宛先になりうる repo の集まりを返す。分からなければ None。
 
     呼び元は、集まりの全部が許可一覧に在るときだけ通す。cwd はその gh が走る場所(前の `cd <絶対パス> &&` を読んだもの。
@@ -266,11 +288,12 @@ def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
     if got is None:
         return None
     repos, urls, selector = got
-    explicit = repos | urls
-    if None in explicit or len(explicit) > 1:
+    written = repos | urls
+    if None in written or len(written) > 1:
         return None
+    explicit = {r for r in written if r is not None}
     kind = sub[0] if sub else None
-    if kind == "api":
+    if sub and kind == "api":
         return _api_dest(sub, explicit, cwd, here_unknown)
     if kind == "gist":
         return {"gist"} | explicit
@@ -283,7 +306,7 @@ def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
     return _url_dest(urls, selector, cwd, here_unknown)
 
 
-def _url_dest(urls, selector, cwd, here_unknown):
+def _url_dest(urls: set[str], selector: str | None, cwd: str | None, here_unknown: bool) -> set[str] | None:
     """-R の無い投稿の宛先になりうる repo の集合。urls は引数の URL の repo、selector はサブコマンドの後の最初の位置引数。
 
     URL が投稿先を選ぶ位置(selector)に在れば、それが宛先。旗の後ろの URL(`--approve <URL>`)は旗の値か投稿先かを決めきれない
@@ -294,7 +317,7 @@ def _url_dest(urls, selector, cwd, here_unknown):
     return None if here is None else urls | {here}
 
 
-def _default_repo(cwd, here_unknown):
+def _default_repo(cwd: str | None, here_unknown: bool) -> str | None:
     """宛先を書かない投稿で gh が選ぶ repo。cwd と here_unknown は dest_of の物。決められなければ None。
 
     明示が無ければ gh が GH_REPO か、走る場所のリポジトリから選んだ repo へ投稿する。GH_REPO・GIT_DIR などの値と走る場所が
@@ -303,7 +326,7 @@ def _default_repo(cwd, here_unknown):
     return None if here_unknown or not cwd else current_repo(cwd)
 
 
-def _explicit_dests(args, sub, resolve):
+def _explicit_dests(args: list[str], sub: tuple[str, ...] | None, resolve: Callable[[str], str | None] | None) -> _Dests | None:
     """dest_of の、コマンドに書いた宛先 → (-R・--repo の repo の集まり, 投稿先の URL の repo の集まり, 投稿先を選ぶ語か None)。
     -R の語が本文・題の値と区別できなければ None。"""
     # -R / --repo が最優先(gh 自身の解決順もこれが勝つ)。旗の読み方は coldread と同じ 1 本(cr.flag_value)。
@@ -328,10 +351,10 @@ def _explicit_dests(args, sub, resolve):
         if m:
             selector = value
             urls.add(f"{m['o']}/{m['r']}")
-    return repos, urls, selector
+    return _Dests(repos, urls, selector)
 
 
-def _api_dest(sub, explicit, cwd, here_unknown):
+def _api_dest(sub: tuple[str, ...], explicit: set[str], cwd: str | None, here_unknown: bool) -> set[str] | None:
     """dest_of の、gh api の宛先(パスの repos/・orgs/・gists)。分からなければ None。"""
     # GraphQL(`graphql`・`/graphql`・`https://api.github.com/graphql`)は宛先の repo をパスに持たない。パスの . と ..
     # (`repos/許可した/repo/../../外/repo/…`)は、送る先で畳まれると別の repo を指しうるので、宛先と読まない
@@ -352,7 +375,7 @@ def _api_dest(sub, explicit, cwd, here_unknown):
     return None  # users/... 等は宛先を特定できない
 
 
-def _filled_path(path, cwd, here_unknown):
+def _filled_path(path: str, cwd: str | None, here_unknown: bool) -> str | None:
     """gh api のパスの `{owner}/{repo}` の印を埋めた物。埋める repo が決まらなければ None。
 
     gh は印を -R の無い投稿と同じ repo で埋めるので、同じ解き方(_default_repo)で引く(前は字のまま `{owner}/{repo}` を宛先と読み、
@@ -366,22 +389,20 @@ def _filled_path(path, cwd, here_unknown):
     return API_REPO_RE.sub(lambda _: name, API_OWNER_RE.sub(lambda _: owner, path))
 
 
-def _read_input():
+def _read_input() -> tuple[HookInput, str]:
     """フックの入力の JSON と、Bash のコマンドの字(Bash でなければ空)。読めなければ止める。"""
     try:
-        raw = json.load(sys.stdin)
-        command = raw.get("tool_input", {}).get("command", "") if raw.get("tool_name") == "Bash" else ""
-        if not isinstance(command, str):
-            raise ValueError("tool_input.command が文字列でない")
+        hook = read_hook_input()
+        command = hook.command() if hook.tool_name == "Bash" else ""
     except Exception as exc:
         # 読めない入力を通さない(決まり 4: ゲートは入力を読めなかったら通さない側に倒す)
         why = str(exc)[:150]
         gate_shell.refuse(cr, "destgate", "deny 入力を読めない: %s" % why,
                           "外部投稿ゲート(destgate): フックの入力(JSON)を読めないので、宛先を検査できない: %s" % why)
-    return raw, command
+    return hook, command
 
 
-def _check_calls(analysis, allow_patterns, unsure, snippet):
+def _check_calls(analysis: _Analysis, allow_patterns: Sequence[str], unsure: bool, snippet: str) -> None:
     """解析した gh の呼び出しごとに宛先を読み、許可一覧に無い宛先か、読めない宛先が在れば止める。unsure は、-R の無い宛先を
     走る場所の repo と決められないか(GH_REPO などを書いた・宛先の repo を替えうるコマンドが在る)。snippet は記録に残すコマンドの頭。"""
     for n, (sub, args, candidates, blocked, cwd) in enumerate(analysis.calls):
@@ -406,20 +427,20 @@ def _check_calls(analysis, allow_patterns, unsure, snippet):
                               "宛先を許してよいか人に確認すること。")
 
 
-def main():
+def main() -> None:
     global cr, _DEADLINE
     allow_patterns = patterns()
     if not allow_patterns:
         return   # 一覧が無ければ眠る(入力も読まない)
     cr = gate_shell.load_coldread()
     _DEADLINE = time.time() + GH_BUDGET
-    raw, command = _read_input()
+    hook, command = _read_input()
     if not cr.GH_WORD_RE.search(command):
         return
     # 解析の入口は coldread と同じ cr.analyze 1 本。ここで独自に組むと、片方だけ
     # 正規化が入って宛先検査が黙って外れる(行継続の穴のとき現にそうなっていた)。gh が走る場所(前の cd)も同じ読み方で取る
     prepared = cr.prepare(command)
-    analysis = cr.analyze(command, raw.get("cwd") or None, prepared)
+    analysis = cr.analyze(command, hook.cwd or None, prepared)
     snippet = command[:150].replace("\n", " ")
     if not analysis.parsed:
         # 解析できない gh のコマンドは宛先を確かめられないので通さない。宛先の軸は coldread(通じやすさの軸)に任せず

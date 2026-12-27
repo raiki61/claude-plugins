@@ -1,11 +1,13 @@
 """coldread-gate.py の部品: 投稿の判定の口。gh の引数列(classify)と works-dispatch の送るコマンド(classify_dispatch)から、本文候補と
 検査できない本文の説明を返す(投稿の判定の正本)。コマンドの頭は coldread_heads、旗の値の読みは coldread_values、gh の引数列の表は coldread_ghargs。"""
+from __future__ import annotations
+
 import os
 import re
 
 from coldread_lex import LONG_TEXT_FLAGS
 from coldread_heads import FED_MARK, FED_WORD
-from coldread_values import BodySink, graphql_bodies, own_heredocs, word_tail
+from coldread_values import BodyReader, BodySink, graphql_bodies, Judged, Live, own_heredocs, word_tail
 from coldread_ghargs import (
     AGENT_TASK_CREATE, agent_task_parts, api_is_gist, api_is_graphql, FED_READ_SUBS, fed_word_risk, GIST_CONTENT_RE, gist_positionals, GIST_VALUE_FLAGS, help_requested, LONG_FLAG_NOT_BODY, NON_POSTING, SHORT_TEXT_FLAGS, subcommand,
 )
@@ -29,7 +31,7 @@ DISPATCH_SUB = "works-dispatch"   # Analysis.calls のサブコマンドの頭(g
 DRY_RUN = "--dry-run"   # dispatch.py の送らない試し(頭だけの綴り --dr も argparse は受ける。--d・--du は別の旗と分けられない)
 
 
-def dispatch_flag(tok):
+def dispatch_flag(tok: str) -> tuple[str | None, str | None]:
     """dispatch.py の引数の語 1 つ → (本文を運ぶ旗の正しい綴り, = の後の値か None)。本文の旗でなければ (None, None)。"""
     if not tok.startswith("--") or tok == "--":
         return None, None
@@ -38,7 +40,7 @@ def dispatch_flag(tok):
     return (hits[0], val) if len(hits) == 1 else (None, None)
 
 
-def dispatch_mode(args):
+def dispatch_mode(args: list[str]) -> tuple[str, ...]:
     """dispatch.py の引数列から、何を送るか("deliver"・"ask"・"note"・"task" と宛先)。log と前の回の記録の鍵に使う。"""
     for i, tok in enumerate(args):
         name, val = tok.split("=", 1) if "=" in tok else (tok, None)
@@ -49,10 +51,10 @@ def dispatch_mode(args):
     return (DISPATCH_SUB,)
 
 
-def classify_dispatch(args, heredoc_bodies, live_substitution=False, ctx=None, live_variable=True):
+def classify_dispatch(args: list[str], heredoc_bodies: list[str], live_substitution: Live = False,
+                      ctx: BodyReader | None = None, live_variable: bool = True) -> Judged:
     """works-dispatch の dispatch.py の引数列から (本文候補, 検査できない本文の説明) を返す。引数の意味は classify と同じ。"""
-    heredoc_bodies = own_heredocs(args, heredoc_bodies)
-    sink = BodySink(heredoc_bodies, live_substitution, ctx, live_variable)
+    sink = BodySink(own_heredocs(args, heredoc_bodies), live_substitution, ctx, live_variable)
     candidates, blocked, add = sink.candidates, sink.blocked, sink.add
     if "--" in args:
         args = args[:args.index("--")]   # argparse は -- より後を旗と読まない
@@ -70,7 +72,8 @@ def classify_dispatch(args, heredoc_bodies, live_substitution=False, ctx=None, l
     return candidates, blocked
 
 
-def classify(args, heredoc_bodies, live_substitution=False, ctx=None, live_variable=True):
+def classify(args: list[str], heredoc_bodies: list[str], live_substitution: Live = False,
+             ctx: BodyReader | None = None, live_variable: bool = True) -> Judged:
     """gh の引数列から (本文候補, 検査できない本文の説明) を返す。
 
     ctx(BodyFiles)が有れば、本文ファイル・変数で書いた値を同じコマンドの中で静的に解いて読む。無ければ
@@ -93,14 +96,14 @@ class _GhArgs:
     """classify の 1 回の読み。gh の引数列・サブコマンド・gh api の宛先の種類を持ち、本文の旗の値を sink(BodySink)に積む。
     段の順は、読みに進むかの判定(_posting)・旗(_flags)・位置引数が本文のサブコマンド(_positionals)・graphql(_graphql)。"""
 
-    def __init__(self, args, sink):
+    def __init__(self, args: list[str], sink: BodySink) -> None:
         self.args, self.sink = args, sink
         self.n = len(args)
         self.sub = subcommand(args)
         self.is_api = self.is_graphql = self.is_gist = self.fed_path = False   # _posting が決める
-        self.gql_fields = {}   # graphql の -f/-F のフィールド(名前 → (型付きか, 値))。query と変数を後でまとめて見る
+        self.gql_fields: dict[str, tuple[bool, str]] = {}   # graphql の -f/-F のフィールド(名前 → (型付きか, 値))。query と変数を後でまとめて見る
 
-    def read(self):
+    def read(self) -> None:
         """段を順に読み、本文の旗の値を sink に積む。"""
         if not self._posting():
             return
@@ -109,7 +112,7 @@ class _GhArgs:
         if self.is_graphql:
             self._graphql()
 
-    def _posting(self):
+    def _posting(self) -> bool:
         """本文を読みに進むか。進まないとき、検査できない物は blocked へ積む。gh api の宛先の種類もここで決める。"""
         args, sub, blocked = self.args, self.sub, self.sink.blocked
         if help_requested(args, sub):
@@ -149,7 +152,7 @@ class _GhArgs:
             return False
         return True
 
-    def _flags(self):
+    def _flags(self) -> None:
         """旗を左から読み(-- より後ろは位置引数)、本文の旗の値を積む。gh api の旗は _api_flag、ほかは _gh_flag。"""
         args, n = self.args, self.n
         i, seen_ddash = 0, False
@@ -158,7 +161,8 @@ class _GhArgs:
             if tok == "--":
                 seen_ddash = True
             elif not seen_ddash and tok.startswith("-") and tok != "-":
-                name, val = tok, None
+                name: str = tok
+                val: str | None = None
                 if tok.startswith("--") and "=" in tok:
                     name = tok.split("=", 1)[0]
                     val = word_tail(tok, len(name) + 1)   # 値の側に語の印(mark_words)を残す
@@ -170,7 +174,7 @@ class _GhArgs:
                     i = self._gh_flag(i, name, val)
             i += 1
 
-    def _api_flag(self, i, name, val):
+    def _api_flag(self, i: int, name: str, val: str | None) -> int:
         """gh api の旗 1 つ。-f・-F のフィールドのうち本文の物と、--input の中身を積む。graphql のフィールドは積まずに gql_fields に
         溜める(_graphql が後でまとめて読む)。値に次の語を取ったら、その位置を返す。"""
         if name in ("-f", "-F", "--field", "--raw-field"):
@@ -182,11 +186,11 @@ class _GhArgs:
             self.sink.add("json", val or "")
         return i
 
-    def _value(self, i, val):
+    def _value(self, i: int, val: str | None) -> tuple[int, str | None]:
         """旗の値。融合形の値 val が在ればそれ、無ければ次の語。(読み終えた語の位置, 値か None)。"""
         return (i + 1, self.args[i + 1]) if val is None and i + 1 < self.n else (i, val)
 
-    def _api_field(self, field, typed):
+    def _api_field(self, field: str, typed: bool) -> None:
         """gh api のフィールド 1 つ(key=値)。typed は、値の @ をファイルと読む旗(-F・--field)か。"""
         blocked = self.sink.blocked
         key = field.split("=", 1)[0]
@@ -202,7 +206,7 @@ class _GhArgs:
             else:
                 self.sink.add("text", fval)
 
-    def _gh_flag(self, i, name, val):
+    def _gh_flag(self, i: int, name: str, val: str | None) -> int:
         """gh api でないサブコマンドの旗 1 つ。本文の旗(LONG_TEXT_FLAGS・SHORT_TEXT_FLAGS)なら値を積む。値に次の語を取ったら、
         その位置を返す。"""
         sub = self.sub
@@ -217,7 +221,7 @@ class _GhArgs:
             self.sink.add(kind, val or "")
         return i
 
-    def _positionals(self):
+    def _positionals(self) -> None:
         """位置引数が本文かファイルの名前になるサブコマンド(gh gist create・edit と gh agent-task create)の本文を積む。"""
         args, sub, add = self.args, self.sub, self.sink.add
         # gist は本文旗を持たず、位置引数(- は stdin)が本文そのもの。
@@ -248,19 +252,19 @@ class _GhArgs:
             if "-F" in flags:
                 add("file", flags["-F"])
 
-    def _gist_create_files(self):
+    def _gist_create_files(self) -> None:
         """gh gist create の位置引数のファイル(- とファイルの名前の無い形は標準入力)を積む。決まりは _positionals の注に在る。"""
-        args, sub, add = self.args, self.sub, self.sink.add
-        files = gist_positionals(args, GIST_VALUE_FLAGS[sub])[0]
+        args, add = self.args, self.sink.add
+        files = gist_positionals(args, GIST_VALUE_FLAGS["gist", "create"])[0]
         if not files or "-" in files:
             add("file", "-")
         for name in dict.fromkeys(t for t in files if t != "-"):
             add("file", name)
 
-    def _gist_edit_files(self):
+    def _gist_edit_files(self) -> None:
         """gh gist edit の、id の後ろの位置引数か -a のファイルを積む。決まりは _positionals の注に在る。"""
-        args, sub, add = self.args, self.sub, self.sink.add
-        pos, flags = gist_positionals(args, GIST_VALUE_FLAGS[sub])
+        args, add = self.args, self.sink.add
+        pos, flags = gist_positionals(args, GIST_VALUE_FLAGS["gist", "edit"])
         # -a の値は、位置引数が無ければローカルのファイルの名前(- でも標準入力でなく、- という名前のファイル)。位置引数は 2 つまでで、
         # 3 つ目からは gh が止まるが、在れば読む(止める側に倒す)
         if len(pos) > 1:
@@ -269,11 +273,11 @@ class _GhArgs:
         elif "-a" in flags:
             add("file", "./-" if flags["-a"] == "-" else flags["-a"])
 
-    def _graphql(self):
+    def _graphql(self) -> None:
         """gh api graphql。query を読み、mutation なら本文のフィールドの値だけを候補に積む。"""
         candidates, blocked = self.sink.candidates, self.sink.blocked
         gql_fields, field = self.gql_fields, self.sink.field
-        query = None
+        query: str | None = None
         if "query" in gql_fields:
             # query も本文の旗と同じ決まりで読む(変数・置換・ファイル・@-)。読めなければ mutation かも分からないので止める
             query = field(*gql_fields.pop("query"))

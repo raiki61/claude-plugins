@@ -1,6 +1,10 @@
 """coldread-gate.py の部品: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語・括弧と case と # の読み(どの段の読みも使う小さな関数)・
 段を積んで読む class の土台(StagedReader)。"""
+from __future__ import annotations
+
+import dataclasses
 import re
+from collections.abc import Callable, Mapping
 
 
 # ---- 投稿の判定 ------------------------------------------------------------
@@ -104,7 +108,7 @@ _DELIM_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _WORD_END_RE = re.compile(r"(?=[ \t\r\n;&|<>()`]|$)")
 
 
-def heredoc_delimiter(text, j):
+def heredoc_delimiter(text: str, j: int) -> tuple[list[str], bool, str, int] | None:
     """j から始まる、ヒアドキュメントの区切りの語 → (書いた字のままの部品の並び, 語のどこかを引用したか, 引用を除いた区切り,
     語の次の位置)。引用を除いた後に区切りに使えない字の残る語(`<<E\\$`)と、語の切れ目で終わらない語は None。探しのゲートの
     without_quoted_bodies も同じ語を区切りと読むように、両方がここを通る。"""
@@ -122,7 +126,7 @@ def heredoc_delimiter(text, j):
 _CASE_EVENT = r"(?<![\w-])(?:case(?=[ \t\n])|esac(?=[ \t\r\n;&|)]|$))"
 
 
-def _comment_at(text, at, escaped_at, closed):
+def _comment_at(text: str, at: int, escaped_at: int, closed: Mapping[int, str | None]) -> bool | None:
     r"""# が注釈の始まりか。言い切れなければ None。at は # の直前の字の位置(行継続〔\ と改行〕は前後をつなぐので、その手前の字。
     無ければ -1)、escaped_at は直前に \ で引用した字の位置、closed は閉じた ) の位置ごとの種類(_close_paren が書く)。
 
@@ -144,7 +148,7 @@ def _comment_at(text, at, escaped_at, closed):
     return text[at] in " \t\n;|&("
 
 
-def _open_paren(text, i, parens):
+def _open_paren(text: str, i: int, parens: list[tuple[str, bool]]) -> None:
     """引用の外の ( を積む。積むのは (種類, 算術の中か)。種類は "word"=置換・プロセス置換・配列の括弧(閉じる ) の後も語が続く)、
     "group"=サブシェル・関数・(( )) の括弧(閉じる ) の後は語頭)。`((`・`$((` とその中の括弧は算術の中で、# は注釈にならない
     (bash は (( から )) までを 1 つの式として読み、行をまたいでも続く)。"""
@@ -152,7 +156,7 @@ def _open_paren(text, i, parens):
     parens.append(("word" if i and text[i - 1] in "$<>=" else "group", arith))
 
 
-def _close_paren(i, parens, closed, case_at, case_marks):
+def _close_paren(i: int, parens: list[tuple[str, bool]], closed: dict[int, str | None], case_at: int, case_marks: list[int]) -> None:
     """引用の外の ) で積んだ ( を降ろし、閉じた種類を closed に書く。開きの無い ) は種類を言い切れない(None)。
     case の後の ) は、パターンの ) か括弧を閉じる ) か見分けられないので、種類を None にする。case から esac までの間
     (case_marks。_case_word が積む)は、積みも降ろさない(降ろすと、算術の中の印が早く外れて、算術の中の # を注釈と読む)。
@@ -169,7 +173,7 @@ def _close_paren(i, parens, closed, case_at, case_marks):
     closed[i] = parens.pop()[0] if parens else None
 
 
-def _command_word_at(text, i):
+def _command_word_at(text: str, i: int) -> bool:
     """i の語がコマンドの語の位置に在るか(_CASE_WORD_RE と同じ字と予約語の後)。"""
     j = i
     while j > 0 and text[j - 1] in " \t":
@@ -183,7 +187,7 @@ def _command_word_at(text, i):
     return False
 
 
-def _case_word(text, i, word, parens, case_marks):
+def _case_word(text: str, i: int, word: str, parens: list[tuple[str, bool]], case_marks: list[int]) -> None:
     """引用の外の case・esac の語。コマンドの語の位置の case で括弧の積みの深さを積み、esac で降ろして、case の後に積んだ
     括弧を捨てる(パターンの ) で降ろさなかった開き〔`(a)` の ( 〕が残らないように)。引用の中・語の途中の case は数えない。"""
     if not _command_word_at(text, i):
@@ -194,13 +198,13 @@ def _case_word(text, i, word, parens, case_marks):
         del parens[case_marks.pop():]
 
 
-def _case_at(text, start=0):
+def _case_at(text: str, start: int = 0) -> int:
     """コマンドの語の位置に書いた最初の case の位置(無ければ文字列の長さ)。"""
     m = _CASE_WORD_RE.search(text, start)
     return m.start() if m else len(text)
 
 
-def _skip_escape(text, i, in_tick):
+def _skip_escape(text: str, i: int, in_tick: bool) -> int:
     r"""\ と、それが引用する字を越えた位置。`…` の中では、bash が先に \\ を \ にしてから中を読むので、\\ の後の字も引用された字
     になる(`` `echo \\'` `` の ' は引用符でない。前は ' を単一引用の始まりと読み、閉じる ` を越えて後ろのヒアドキュメントを
     読み飛ばした)。"""
@@ -220,10 +224,20 @@ class _Unreadable(Exception):
 _CASE_WORD_RE = re.compile(r"(?:^|[;&|(){}!`\n]|(?<![\w-])(?:do|then|else|elif|if|while|until|time))[ \t]*case(?=[ \t\n])")
 
 
-def push_open(text, i, stack):
+def push_open(text: str, i: int, stack: list[str]) -> int:
     """i の `$(` か `${` の段(閉じの字の ) か })を stack に積み、開きの 2 字目の位置を返す(置換の段を積んで読む関数の共通の手)。"""
     stack.append(")" if text[i + 1] == "(" else "}")
     return i + 1
+
+
+@dataclasses.dataclass
+class Stage:
+    """StagedReader の段 1 つ。"""
+
+    kind: str | None   # None=引用の外、"'"・'"'=引用、"`"=`…`、"("=$(…)、"{"=${ }
+    opened: int = 0    # $( の段で開いた括弧の数
+    end: int = 0       # 盾の `…` の段の、閉じる ` の位置
+    parens: list[tuple[str, bool]] = dataclasses.field(default_factory=list)   # 盾の `…` の段に入る前の括弧の積み
 
 
 class StagedReader:
@@ -233,56 +247,57 @@ class StagedReader:
     2 つの表に書く: _STEPS は段の種類 → {止まった字 → 読みのメソッド}、_CODE は _STEPS に無い段(引用の外)の同じ表。表に無い字は 1 字
     進むだけ。読みのメソッドは (字の位置, 一番上の段) を受け、次に読む位置を返す。読む所を言い切れないときは _Unreadable を投げる。"""
 
-    def __init__(self, text):
+    def __init__(self, text: str) -> None:
         self.text = text
-        # 段は [種類, $( の段なら開いた括弧の数]。種類は None=引用の外、"'"・'"'=引用、"`"=`…`、"("=$(…)、"{"=${ }
-        self.stack = [[None, 0]]
+        self.stack = [Stage(None)]
         # 引用の外の ( の積み(_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
-        self.parens, self.closed = [], {}
-        self.case_marks = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
+        self.parens: list[tuple[str, bool]] = []
+        self.closed: dict[int, str | None] = {}
+        self.case_marks: list[int] = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
         self.case_at = _case_at(text)
         self.escaped_at = -2   # \ で引用した字の位置。その後の # は語の途中(`a\ #x`。行継続をまたいでも同じ)
 
-    def _read_event(self, m):
+    def _read_event(self, m: re.Match[str]) -> int:
         """止まった所(正規表現の当たり m)を、今の段の表で引いた読みに渡す。"""
         top = self.stack[-1]
-        read = self._STEPS.get(top[0], self._CODE).get(m.group(0))
+        read = self._STEPS.get(top.kind, self._CODE).get(m.group(0))
         return m.start() + 1 if read is None else read(self, m.start(), top)
 
-    def _on_close(self, i, top):
+    def _on_close(self, i: int, top: Stage) -> int:
         """段の閉じの字。"""
         self.stack.pop()
         return i + 1
 
-    def _on_brace(self, i, top):
+    def _on_brace(self, i: int, top: Stage) -> int:
         """$( が段を開かない所の $。${ だけが段を開く。"""
         if not self.text.startswith("${", i):
             return i + 1
-        self.stack.append(["{", 0])
+        self.stack.append(Stage("{"))
         return i + 2
 
-    def _on_expansion(self, i, top):
+    def _on_expansion(self, i: int, top: Stage) -> int:
         """$( と ${ が段を開く所の $。"""
         if not self.text.startswith("$(", i):
             return self._on_brace(i, top)
-        self.stack.append(["(", 1])
+        self.stack.append(Stage("(", opened=1))
         return i + 2
 
-    def _on_case_word(self, i, top):
+    def _on_case_word(self, i: int, top: Stage) -> int:
         """case・esac の語(どちらも 4 字)。"""
         _case_word(self.text, i, self.text[i:i + 4], self.parens, self.case_marks)
         return i + 4
 
-    def _on_open_paren(self, i, top):
+    def _on_open_paren(self, i: int, top: Stage) -> int:
         """引用の外の (。$( の段なら開いた括弧の数を足し、引用の外の ( の積みに載せる。"""
-        if top[0] == "(":
-            top[1] += 1
+        if top.kind == "(":
+            top.opened += 1
         _open_paren(self.text, i, self.parens)
         return i + 1
 
-    # どちらの class でも同じ読みの字。下の class の表は、これに自分の読みを足す
-    _QUOTED = {'"': _on_close, "$": _on_expansion}   # 二重引用の段
-    _BRACE = {"}": _on_close, "$": _on_brace}         # ${ } の段
+    # どちらの class でも同じ読みの字。下の class の表は、これに自分の読みを足す。
+    # 表の値は class の関数そのもので、第 1 引数は下の class のことがあるので、引数の型は書かない
+    _QUOTED: dict[str, Callable[..., int]] = {'"': _on_close, "$": _on_expansion}   # 二重引用の段
+    _BRACE: dict[str, Callable[..., int]] = {"}": _on_close, "$": _on_brace}         # ${ } の段
     # 引用の外。$( は、盾では $ の読みが段を開き、normalize_shell では ( の読みが括弧として数える
-    _CODE = {"$": _on_brace, "(": _on_open_paren, "case": _on_case_word, "esac": _on_case_word}
-    _STEPS = {'"': _QUOTED, "{": _BRACE}
+    _CODE: dict[str, Callable[..., int]] = {"$": _on_brace, "(": _on_open_paren, "case": _on_case_word, "esac": _on_case_word}
+    _STEPS: dict[str | None, dict[str, Callable[..., int]]] = {'"': _QUOTED, "{": _BRACE}

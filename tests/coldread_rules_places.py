@@ -54,7 +54,7 @@ def gh_builtin_aliases_read_as_real_names():
                         (["gist", "ls"], ("gist", "list")), (["repo", "new", "x"], ("repo", "create")), (["-R", "o/r", "run", "ls"], ("run", "list")),
                         (["api", "new"], ("api", "new"))):
         check(g.subcommand(words) == real, "別名を本当の名前に直さなかった: %r → %r" % (words, g.subcommand(words)))
-    check(g.create_flags(["pr", "new", "-t", "TITLE_MARK"], ("pr", "create")).get("--title") == "TITLE_MARK",
+    check(g.create_flags(["pr", "new", "-t", "TITLE_MARK"], ("pr", "create")).title == "TITLE_MARK",
           "別名の新しい PR の題を読まなかった")
     cands, blk, parsed = posting_bodies("echo 1 | xargs -I{} gh pr co {}", WORK)
     check(parsed and not cands and not blk, "別名の pr co を xargs で止めた: %r" % blk)

@@ -1,12 +1,15 @@
 """coldread-gate.py の部品: 本文ファイルと変数を静的に解く下回り。書く・読むコマンドの表・変数の参照の形・Windows のパスの写し・
 cd と関数の定義の見分け・本文ファイルの読み(read_body_file)。"""
+from __future__ import annotations
+
 import os
 import re
 import stat
 import subprocess
+from collections.abc import Callable
 
 from coldread_common import MAX_LEN
-from coldread_shell import _DOLLAR_JOIN_RE
+from coldread_shell import _DOLLAR_JOIN_RE, Simple
 from coldread_heads import command_start
 
 
@@ -48,13 +51,15 @@ _APPEND_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\+=")
 _VAR_REF_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 
-def _dollar_names(norm):
+def _dollar_names(norm: str) -> tuple[set[str], set[str]] | None:
     """コマンドの $名前・${名前} を (字のままの所の名前, 展開される所の名前) に分ける。字のままの所は単一引用の中と \\$ の後。
     字のままの $ が後ろの字と $名前 の語を作りうる(_DOLLAR_JOIN_RE)なら None(名前では見分けられない)。"""
     if _DOLLAR_JOIN_RE.search(norm):
         return None
-    literal, live = set(), set()
-    i, quote = 0, None
+    literal: set[str] = set()
+    live: set[str] = set()
+    i = 0
+    quote: str | None = None
     while i < len(norm):
         c = norm[i]
         if c == "\\" and quote != "'":
@@ -68,7 +73,7 @@ def _dollar_names(norm):
     return literal, live
 
 
-def _add_ref(names, norm, at):
+def _add_ref(names: set[str], norm: str, at: int) -> None:
     """norm の at から $名前・${名前} が始まれば、その名前を names に足す(_dollar_names の手)。"""
     m = _VAR_REF_RE.match(norm, at)
     if m:
@@ -86,10 +91,10 @@ SHARED_ENV = ("HOME", "CLAUDE_JOB_DIR")
 
 _MSYS_DRIVE_RE = re.compile(r"/([A-Za-z])(?=/|$)")
 
-_native_cache = {}
+_native_cache: dict[str, str | None] = {}
 
 
-def native_path(p):
+def native_path(p: str) -> str | None:
     """コマンドに書かれたパスを、フックの Python が開ける形にする。直せなければ None(止める側)。
 
     Windows の Claude Code は Bash のツールを Git Bash(MSYS2)で走らせるので、コマンドの中のパスは `/c/Users/…`・
@@ -101,7 +106,7 @@ def native_path(p):
     if os.name != "nt" or not p.startswith("/") or p.startswith("//"):
         return p
     if p not in _native_cache:
-        out = None
+        out: str | None = None
         try:
             r = subprocess.run(["cygpath", "-w", p], capture_output=True, timeout=5,   # 掛かれば止める側に倒す
                                env=dict(os.environ, LC_ALL="C.UTF-8"))
@@ -116,7 +121,7 @@ def native_path(p):
     return _native_cache[p]
 
 
-def _dest_unresolved(args, at, resolve):
+def _dest_unresolved(args: list[str], at: int, resolve: Callable[[str], str | None]) -> bool:
     """args[at] が最後の引数を書き込み先に取るコマンド(DEST_CMDS)で、その書き込み先が resolve で解けないか。"""
     if at >= len(args) or os.path.basename(args[at]) not in DEST_CMDS:
         return False
@@ -129,7 +134,7 @@ def _dest_unresolved(args, at, resolve):
 _TEXT_CD_RE = re.compile(r"(?:^|(?<=[\s;&|(){}'\"`!\\]))(?:%s)(?=$|[\s;&|()<>{}'\"`])" % "|".join(sorted(CD_WORDS)))
 
 
-def changes_dir(args):
+def changes_dir(args: list[str]) -> bool:
     """単純コマンドの引数列が cwd を変えうるか。cd・pushd・popd を語のどこかに持つ(`if cd x`・`builtin cd x` も)か、eval・source・.
     で、引数の字に cd などの語を持つ(`eval "cd /x"`。前は引用の中の cd を見ず、`eval "cd /o"; gh … --body-file x.md` の gh の本文
     ファイルと -R の無い宛先を、cd の前の場所で読んでいた)。行き先は読まない(cd_dest は eval の形を解かないので、決まらない物になる)。
@@ -140,7 +145,7 @@ def changes_dir(args):
     return words[:1] in (["eval"], ["source"], ["."]) and any(_TEXT_CD_RE.search(t) for t in words[1:])
 
 
-def defines_function(cmds):
+def defines_function(cmds: list[Simple]) -> bool:
     """単純コマンドの列(split_commands)が関数の定義を持つか。`function 名前` で始まるコマンドか、1 語のコマンドの直後の空の `()`
     (`f() { …; }`・`f ( ) …`)が在れば持つ。本体が `{ }` でない定義(`f() ( gh …; )`・`f() if …; fi`)も同じに見る。
     空の `()` の前が代入の語(`a=()` の空の配列)なら定義に数えない。"""
@@ -154,9 +159,10 @@ def defines_function(cmds):
     return False
 
 
-def _read_up_to(fd, size):
+def _read_up_to(fd: int, size: int) -> bytes:
     """fd から、終わりまでか size バイトまでを読む(os.read は 1 回で全部を返すとは限らない)。"""
-    chunks, left = [], size
+    chunks: list[bytes] = []
+    left = size
     while left > 0:
         chunk = os.read(fd, left)
         if not chunk:
@@ -170,7 +176,7 @@ def _read_up_to(fd, size):
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_BINARY", 0)
 
 
-def read_body_file(path):
+def read_body_file(path: str) -> tuple[str | None, str | None]:
     """通常のファイルを UTF-8 で読む → (本文, None) か (None, 理由)。理由は unreadable・notreg・large・utf8。"""
     data, why = _read_regular(path, MAX_LEN * 4)   # UTF-8 の 1 字は 4 バイトまで
     if data is None:
@@ -182,7 +188,7 @@ def read_body_file(path):
     return (text, None) if len(text) <= MAX_LEN else (None, "large")
 
 
-def _read_regular(path, limit):
+def _read_regular(path: str, limit: int) -> tuple[bytes | None, str | None]:
     """limit バイトまでの通常のファイルの中身 → (bytes, None) か (None, 理由)。
 
     開いてから fstat で確かめる(stat と open の間に差し替えられても FIFO を掴まない)。大きさの食い違い(読む間の書き換え)も止める。

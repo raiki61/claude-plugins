@@ -1,22 +1,54 @@
 """searchgate の cd と変数の追いの部品: cd の効果が後ろのコマンドに届くか・必ず走ったか(ScopeFlow に足す CdReach)。
 届き方はパイプ・&・サブシェル・`{ }` のまとまりで、必ず走ったかは区切り(; 改行 && ||)・if や繰り返しの条件・逃げ口の `|| exit` などで決める。"""
-import bisect
+from __future__ import annotations
 
-from searchgate_layout import LOOPS
+import bisect
+import types
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, NamedTuple, Optional, Tuple, Union
+
+from searchgate_layout import LOOPS, Command, Head, Part
+
+# まとめて走る組の印: 区画の道か、("{", まとまりの頭のコマンドの番号)
+UnitKey = Union[Tuple[Part, ...], Tuple[str, int]]
+Unit = Tuple[Optional[int], Optional[UnitKey]]
+
+
+class Fact(NamedTuple):
+    """cd の、後ろのコマンドに依らない届き方(CdReach._fact)。"""
+    cut: int          # 届かなくなる最初のコマンドの番号
+    plain: bool       # 前の区切りが ; 改行 && だけか
+    chained: bool     # 前の区切りに && が在るか
+    sep: int          # ; 改行 & が来る最初の番号
+    ors: list[int]    # || が来る番号の列
 
 
 class CdReach:
     """cd の届き方の読み。ScopeFlow の基底で、self.lay・self.kinds・self.negs・self.braces と控えの表は ScopeFlow.__init__ が作る。"""
 
-    def _reaches(self, j, k):
+    lay: list[Head]
+    kinds: dict[int, str]
+    negs: dict[int, bool | str]
+    braces: dict[int, int]
+    cmds: list[Command]
+    _cr: types.ModuleType
+    _facts: dict[int, Fact]
+    _ends: dict[int, int | None]
+    _units: dict[int, Unit]
+    _via: bool
+
+    if TYPE_CHECKING:
+        def _inside(self, bid: int) -> list[int]: ...
+
+    def _reaches(self, j: int, k: int) -> bool:
         """j 番目の cd の効果が k 番目に届くか(同じシェルの中か)。届かないのは、パイプの中・& で後ろに回した・
         サブシェル(`( … )`・`$( … )`)が k より前に閉じたとき。cd を囲む `{ }` のまとまりがパイプの中か & で後ろに回したとき
         も、まとまりは別のシェルで走るので、閉じの `}` より後ろには届かない(前は届くと見て、`{ cd proj; } | cat; rg x .` を
         ホームで打つと ~/proj で探すと読んで通していた)。"""
-        cut, _, _, _, _ = self._fact(j)
+        cut = self._fact(j).cut
         return cut > k and self.lay[k][1] >= self.lay[j][1]
 
-    def _fact(self, j):
+    def _fact(self, j: int) -> Fact:
         """j 番目の cd の、後ろのコマンド(k)に依らない届き方の控え: (届かなくなる最初のコマンドの番号〔0 は、パイプの中か & で
         後ろに回して、どこにも届かない〕, 前の区切りが ; 改行 && だけか, 前の区切りに && が在るか, j より後ろで同じ深さ以浅に ; 改行 &
         が来る最初の番号, 同じ深さ以浅に || が来る番号の列)。届かなくなるのは、cd を囲む `{ }` のまとまりがパイプの中か & で後ろに
@@ -42,10 +74,10 @@ class CdReach:
             chained = any(op == "&&" for op, _ in ops)
             sep = next((m for m in range(j + 1, n) if any(op in (";", "\n", "&") and dep <= d for op, dep in self.lay[m][2])), n)
             ors = [m for m in range(j + 1, n) if any(op == "||" and dep <= d for op, dep in self.lay[m][2])]
-            self._facts[j] = (cut, plain, chained, sep, ors)
+            self._facts[j] = Fact(cut, plain, chained, sep, ors)
         return self._facts[j]
 
-    def _surely(self, j, k):
+    def _surely(self, j: int, k: int) -> bool:
         """届く cd(j 番目)が、k 番目が走るときには必ず走ったか。前の区切りが ; 改行 && だけ(&& なら k までも && だけ)で、k までに || が無い
         (`cd x || exit 1`・繰り返しの中の `cd x || continue` のような逃げ口〔_escapes〕の || は除く)うえ、cd を囲むブロックがどれも
         k も囲むか、cd が if・elif・while・until の条件の中で、k が cd の移れたときにだけ走る所に在るとき(_by_condition)。"""
@@ -75,7 +107,7 @@ class CdReach:
         bid, sec, cond = rest[0]
         return len(rest) == 1 and cond and self._by_condition(j, k, bid, sec, same)
 
-    def _by_condition(self, j, k, bid, sec, at):
+    def _by_condition(self, j: int, k: int, bid: int, sec: int, at: int) -> bool:
         """ブロック bid(if・while・until)の区画 sec の条件の中の cd(j 番目。囲むブロックの道の at 番目が bid)が、k 番目の走る
         ときに必ず移れたか。条件の値が cd の値で決まるのは、cd の後ろが && だけで条件の終わりまで繋がる(条件が通れば cd は移れた)
         か、`!` で裏返した cd が条件の最後で、必ず走る(条件が落ちれば cd は移れた)とき。
@@ -103,7 +135,7 @@ class CdReach:
             return ksec == 1 and (held if kind == "while" else failed)
         return self._after_block(k, bid, sec, at, d, held, failed)
 
-    def _after_block(self, k, bid, sec, at, d, held, failed):
+    def _after_block(self, k: int, bid: int, sec: int, at: int, d: int, held: bool, failed: bool) -> bool:
         """_by_condition の、ブロック bid の後ろの k 番目が走るときに、条件の中の深さ d の cd が必ず移れたか。held は条件が通れば
         移れたか、failed は条件が落ちれば移れたか。
 
@@ -129,7 +161,7 @@ class CdReach:
             return False
         return held if kind == "until" else failed
 
-    def _exits(self, bid, sec, at, d, k):
+    def _exits(self, bid: int, sec: int, at: int, d: int, k: int) -> bool:
         """ブロック bid の区画 sec が、必ずシェルを抜けるか、k 番目を走らせずに飛ばすか: その区画のじかの(入れ子のブロック・
         サブシェル・パイプ・&& || の中でない)exit・return か、k を飛ばす continue・break(_skips_pass)が在る(前は exit・return
         だけを見て、`for d in */; do if ! cd "$d"; then continue; fi; rg x .; cd ..; done` の cd を移れたと限らないと見て止めていた)。"""
@@ -144,7 +176,7 @@ class CdReach:
                 return True
         return False
 
-    def _skips_pass(self, m, k, before):
+    def _skips_pass(self, m: int, k: int, before: Sequence[int]) -> bool:
         """m 番目のコマンドが continue・break(引数が無いか 1)で、cd が落ちたときに k を走らせないか(before は、cd が落ちたときに
         m の前に走るコマンドの番号の列)。continue はその繰り返しのこの回の残り、break は繰り返しの全部を飛ばすので、k が m を囲む
         いちばん内の繰り返しの中の、閉じの done より前に在るとき。k がその done(次の回の頭の場所を引くとき。_heads)なら、break は
@@ -163,11 +195,11 @@ class CdReach:
         self._via = True
         return True
 
-    def _loop_of(self, m):
+    def _loop_of(self, m: int) -> int | None:
         """m 番目を囲むいちばん内の繰り返しの番号(無ければ None)。"""
         return next((bid for bid, _, _ in reversed(self.lay[m][0]) if self.kinds.get(bid) in LOOPS), None)
 
-    def _escapes(self, j, k, leaves=("exit", "return")):
+    def _escapes(self, j: int, k: int, leaves: tuple[str, ...] = ("exit", "return")) -> int | None:
         """j 番目の cd の後ろの `|| <コマンド>`・`|| { …; <コマンド>; }` が、cd が落ちたときに k 番目を走らせない逃げ口なら、
         逃げ口の最後のコマンドの番号(でなければ None)。逃げ口は、exit・return(シェルを抜ける)と、continue・break(その繰り返しの
         この回の残り〔break は繰り返しの全部〕を飛ばす。_skips_pass)。
@@ -189,14 +221,14 @@ class CdReach:
         if stop + 1 < len(self.lay) and any(op in ("|", "&") and dep <= d for op, dep in self.lay[stop + 1][2]):
             return None
         _, mdepth, ops, head = self.lay[last]
-        ops = [op for op, _ in ops]
+        words = [op for op, _ in ops]
         if last == m:
-            ops.remove("||")
-        if mdepth != d or any(op not in (";", "\n") for op in ops) or k <= stop:
+            words.remove("||")
+        if mdepth != d or any(op not in (";", "\n") for op in words) or k <= stop:
             return None
         return stop if head in leaves or self._skips_pass(last, k, range(m, last)) else None
 
-    def _then_end(self, j):
+    def _then_end(self, j: int) -> int | None:
         """j 番目の cd が if・elif・while の条件の最後のコマンドで、then・do が cd の移れたときにだけ走るなら、then・do の後ろの
         コマンドの番号(でなければ None)。cd の前が || でなく(`a || cd x` の条件は cd が走らずに通る)、裏返さない(`!`)とき。
         _walk は、cd が落ちた側の場所を then・do の中の cd に通さず、then・do の後ろに足す(前は落ちた側の場所にも then の
@@ -215,16 +247,17 @@ class CdReach:
                     self._ends[j] = body[-1] + 1
         return self._ends[j]
 
-    def _groups(self, j, own=False):
+    def _groups(self, j: int, own: bool = False) -> list[tuple[int, int]]:
         """j 番目を囲む `{ }` のまとまりの (頭のコマンドの番号, 閉じの } の番号) の列(内から順)。j が頭のまとまりは、own の
         ときだけ入れる。"""
         return sorted(((start, end) for start, end in self.braces.items() if (start <= j if own else start < j) and j < end),
                       reverse=True)
 
-    def _brace_unit(self, j, path, d):
+    def _brace_unit(self, j: int, path: tuple[Part, ...], d: int) -> tuple[int, int, tuple[str, int] | None] | None:
         """_unit_end の、j 番目の cd を頭か頭から ; 改行だけで繋がる所に持つ `{ }` のまとまりを外へ広げた (組の頭のコマンドの番号,
         組の後ろを探し始める番号, まとまりの印か None)。path・d は j の道と括弧の深さ。まとまりが落ちても後ろが走るなら None。"""
-        head, scan, key = j, j + 1, None
+        head, scan = j, j + 1
+        key: tuple[str, int] | None = None
         for start, end in self._groups(j, True):
             # cd がまとまりのじかのコマンドでなければ(if・case・サブシェルの中)、まとまりが走っても走るとは限らない。じかか
             # は閉じの } と道・深さが同じかで見る(頭のコマンドは if の条件の中のこともある)。前は見ず、`true && { cd ..;
@@ -240,7 +273,7 @@ class CdReach:
                 return None   # まとまりが落ちても後ろが走る
         return head, scan, key
 
-    def _unit_end(self, j):
+    def _unit_end(self, j: int) -> Unit:
         """j 番目の cd が、まとめて走るか走らない組(if の then・elif・else の区画と、&& の繋がり)の中に在り、組が走れば必ず
         走るなら、(組の後ろのコマンドの番号, 区画の組なら区画の道) (でなければ (None, None))。区画の組は、cd が区画のじかのコマンドで、区画の頭から cd までが
         ; 改行だけで繋がり、cd の後ろが || でないとき。&& の組は、cd の前が && のときで、組は cd の後ろの && だけで繋がる所まで。
@@ -254,7 +287,7 @@ class CdReach:
             self._units[j] = self._unit_of(j)
         return self._units[j]
 
-    def _unit_of(self, j):
+    def _unit_of(self, j: int) -> Unit:
         """_unit_end の答え(_unit_end が j ごとに 1 度だけ引く)。"""
         path, d, _, _ = self.lay[j]
         after = self.lay[j + 1][2] if j + 1 < len(self.lay) else []
@@ -274,7 +307,7 @@ class CdReach:
             return self._part_unit(j, path, d)
         return None, None
 
-    def _chain_end(self, scan, path, d):
+    def _chain_end(self, scan: int, path: tuple[Part, ...], d: int) -> int:
         """&& の組の後ろのコマンドの番号。scan から見て、道 path・深さ d の && の繋がりが切れる所。"""
         for m in range(scan, len(self.lay)):
             if len(self.lay[m][0]) <= len(path) and any(
@@ -283,7 +316,7 @@ class CdReach:
                 return m
         return len(self.lay)   # 組がコマンドの終わりまで続く(`a && { b; cd x; rg y .; }`)
 
-    def _part_unit(self, j, path, d):
+    def _part_unit(self, j: int, path: tuple[Part, ...], d: int) -> Unit:
         """if の区画 path のじかの j 番目の cd(深さ d)の、区画の組 → _unit_end の答え。"""
         block = self._inside(path[-1][0])
         inside = [m for m in block if self.lay[m][0] == path]

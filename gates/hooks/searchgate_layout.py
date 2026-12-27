@@ -1,5 +1,10 @@
 """searchgate の cd と変数の追いの部品: 単純コマンドごとの囲むブロックと区切り(layout)。
 ブロックは if・繰り返し・case と `{ }`・括弧で、ScopeFlow が cd の届き方と走る順を読む元になる。"""
+from __future__ import annotations
+
+import dataclasses
+import types
+from typing import NamedTuple, Optional, Protocol, Tuple, Union
 
 # 繰り返しの頭の語(kinds の値。ScopeFlow と CdReach が繰り返しを見分ける)
 LOOPS = {"for", "select", "while", "until"}
@@ -8,7 +13,43 @@ LOOPS = {"for", "select", "while", "until"}
 _NEXT_PART = {"then": False, "do": False, "else": False, "elif": True}
 
 
-def layout(cr, tokens, kinds=None, negs=None, braces=None):
+# 道の 1 段: (ブロックの番号, 区画の番号, 条件の区画か)
+Part = Tuple[int, int, bool]
+
+
+class Command(Protocol):
+    """coldread の単純コマンドのうち、cd の追いと探しのゲートが読む所。"""
+
+    args: list[str]
+    redirects: list[tuple[str, str]]
+    ops: list[tuple[str, int]]
+    depth: int
+
+
+class Head(NamedTuple):
+    """単純コマンド 1 つの layout。"""
+    path: tuple[Part, ...]        # 囲むブロックの道
+    depth: int                    # 括弧の深さ
+    ops: list[tuple[str, int]]    # 直前の区切り
+    word: str                     # 語の頭
+
+
+@dataclasses.dataclass
+class _Block:
+    """開いているブロック 1 つ。"""
+    nid: int
+    word: str            # 頭の語
+    sec: int             # 区画の番号
+    cond: bool           # 条件の区画か
+    in_pattern: bool     # case の型を読んでいるか
+
+
+# `!` の裏返し: True か "?"
+Neg = Optional[Union[bool, str]]
+
+
+def layout(cr: types.ModuleType, tokens: list[str], kinds: dict[int, str] | None = None, negs: dict[int, bool | str] | None = None,
+           braces: dict[int, int] | None = None) -> list[Head]:
     """単純コマンドごと(split_commands と同じ順)の (囲むブロックの道, 括弧の深さ, 直前の区切り((演算子, 深さ) の列), 語の頭)。
     split_commands と数が合わなければ None。kinds を渡せば、ブロックの番号 → 頭の語(if・while・for など)を書き込む。
     negs を渡せば、`!` で終わりの値を裏返したコマンドの番号 → True を書き込む(`if ! cd x`)。`!` の後に `{`・`(`・if・while・
@@ -24,19 +65,26 @@ class _Layout:
     """layout の 1 回の読み。語を左から 1 度だけ読み、読みの状態(開いたブロックの積み・括弧の深さ・前の区切り・今のコマンドの語と
     頭・`!` の裏返し・開いた `{`)を持つ。区切りの語は _on_operator、ほかの語は _on_word で読み、どちらも次に読む位置を返す。"""
 
-    def __init__(self, cr, tokens, kinds, negs, braces):
+    def __init__(self, cr: types.ModuleType, tokens: list[str], kinds: dict[int, str] | None, negs: dict[int, bool | str] | None,
+                 braces: dict[int, int] | None) -> None:
         self.cr, self.tokens, self.kinds, self.negs, self.braces = cr, tokens, kinds, negs, braces
-        self.out, self.stack, self.ops, self.depth, self.cur, self.head, self.nid, self.neg, self.opened = (
-            [], [], [], 0, [], None, 0, None, [])
-        self.taken = ([], None)   # 今のコマンドの頭で取った前の区切りと `!`(`time` を捨てるときに戻す)
+        self.out: list[Head] = []
+        self.stack: list[_Block] = []
+        self.ops: list[tuple[str, int]] = []
+        self.cur: list[str] = []
+        self.opened: list[int] = []
+        self.depth, self.nid = 0, 0
+        self.head: Head       # cur に語が在るときだけ読む(_on_head が入れる)
+        self.neg: Neg = None
+        self.taken: tuple[list[tuple[str, int]], Neg] = ([], None)   # 今のコマンドの頭で取った前の区切りと `!`(`time` を捨てるときに戻す)
 
-    def _close(self):
+    def _close(self) -> None:
         """今のコマンドに語が在れば、その頭を out に足して、今のコマンドを空にする。"""
         if self.cur:
             self.out.append(self.head)
             self.cur.clear()
 
-    def run(self):
+    def run(self) -> list[Head]:
         tokens = self.tokens
         i = 0
         while i < len(tokens):
@@ -48,7 +96,7 @@ class _Layout:
         self._close()
         return self.out
 
-    def _on_operator(self, i, tok):
+    def _on_operator(self, i: int, tok: str) -> int:
         """区切りの語(;・&&・|・( など)。リダイレクトは行き先ごと飛ばし、ほかは今のコマンドを閉じて区切りを覚える。"""
         cr, cur, tokens = self.cr, self.cur, self.tokens
         if tok in cr.REDIRECT_OPS:
@@ -65,14 +113,14 @@ class _Layout:
         i += 1
         return i
 
-    def _take_op(self, op):
+    def _take_op(self, op: str) -> None:
         """区切りの語を割った演算子 1 つ。case の ;; で区画を替え、括弧の深さを数えて、前の区切り(ops)に積む。"""
         top = self.stack[-1] if self.stack else None
-        if top and top[1] == "case" and top[4] and op in "()":
-            top[4] = op == "("   # 型の頭の ( と閉じの ): 括弧ではない
+        if top and top.word == "case" and top.in_pattern and op in "()":
+            top.in_pattern = op == "("   # 型の頭の ( と閉じの ): 括弧ではない
             return
-        if op == ";;" and top and top[1] == "case":
-            top[2], top[4] = top[2] + 1, True
+        if op == ";;" and top and top.word == "case":
+            top.sec, top.in_pattern = top.sec + 1, True
         if op == ")" and not self.depth:
             return   # 開いていない閉じ括弧。引用の外では構文の誤りなので、中に " を持つ置換(`"$(echo ")")"`)を割り違えた字。区切りでない
         if op == ")":
@@ -81,7 +129,7 @@ class _Layout:
         if op == "(":
             self.depth += 1
 
-    def _on_word(self, i, tok):
+    def _on_word(self, i: int, tok: str) -> int:
         """区切りでない語。`time`・`function` の頭を読み替え、予約語は _on_reserved、コマンドの頭の語は _on_head で読む。"""
         brk = self.cr.head_break(self.cur, tok)
         if brk == "time":
@@ -101,7 +149,7 @@ class _Layout:
         i += 1
         return i
 
-    def _on_reserved(self, i, tok):
+    def _on_reserved(self, i: int, tok: str) -> int:
         """コマンドの頭の予約語。`{`・`!` と、if・while・until のブロックの開きと区画の替わり(then・do・else・elif)を覚える。"""
         top = self.stack[-1] if self.stack else None
         if tok == "{":
@@ -113,20 +161,20 @@ class _Layout:
         if tok in ("if", "while", "until"):
             self._open_block(tok)
         elif top and tok in _NEXT_PART:
-            top[2], top[3] = top[2] + 1, _NEXT_PART[tok]
+            top.sec, top.cond = top.sec + 1, _NEXT_PART[tok]
         return i + 1
 
-    def _open_block(self, tok):
+    def _open_block(self, tok: str) -> None:
         """if・while・until のブロックを開く。初めの区画は条件。"""
         self.nid += 1
-        self.stack.append([self.nid, tok, 0, True, False])
+        self.stack.append(_Block(self.nid, tok, 0, True, False))
         if self.kinds is not None:
             self.kinds[self.nid] = tok
 
-    def _on_head(self, tok):
+    def _on_head(self, tok: str) -> None:
         """コマンドの頭の語。頭(囲むブロックの道・深さ・前の区切り・語)を決め、for・select・case のブロックの開きと閉じを覚える。"""
         stack, out = self.stack, self.out
-        self.head = (tuple((e[0], e[2], e[3]) for e in stack), self.depth, self.ops, tok)
+        self.head = Head(tuple((e.nid, e.sec, e.cond) for e in stack), self.depth, self.ops, tok)
         self.taken = (self.ops, self.neg)
         self.ops = []
         if self.neg and self.negs is not None:
@@ -138,7 +186,7 @@ class _Layout:
                 self.braces[at] = len(out)
         if tok in ("for", "select", "case"):
             self.nid += 1
-            stack.append([self.nid, tok, 1 if tok == "case" else 0, False, tok == "case"])
+            stack.append(_Block(self.nid, tok, 1 if tok == "case" else 0, False, tok == "case"))
             if self.kinds is not None:
                 self.kinds[self.nid] = tok
         elif tok in ("fi", "done", "esac") and stack:

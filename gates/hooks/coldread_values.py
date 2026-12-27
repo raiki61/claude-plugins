@@ -1,20 +1,27 @@
 """coldread-gate.py の部品: 本文の旗の値の読み。値を本文候補か検査できない本文の説明に積む口(BodySink)と、gh api の JSON・graphql の本文の取り出し。"""
+from __future__ import annotations
+
 import json
 import re
+from collections.abc import Callable
+from typing import Any, List, Protocol, Tuple, Union
 
 from coldread_lex import ANSI_C_MARK, Expands, HEREDOC_MARK
 from coldread_shell import LIVE_DOLLAR, LIVE_TICK, Word
 
+Live = Union[bool, List[str]]          # 展開される置換が在るか。並びなら、その頭の字(coldread_subst の live_substitutions)
+Judged = Tuple[List[str], List[str]]   # (本文候補, 検査できない本文の説明)
+
 VAR_RE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\Z")
 
 
-def own_heredocs(args, heredoc_bodies):
+def own_heredocs(args: list[str], heredoc_bodies: list[str]) -> list[str]:
     """この単純コマンドに付いたヒアドキュメント本文だけを返す。"""
     return [heredoc_bodies[i] for i in range(len(heredoc_bodies))
             if (HEREDOC_MARK % i) in args]
 
 
-def word_tail(tok, start):
+def word_tail(tok: str, start: int) -> Word:
     """語の start から後ろ(-f の key= の後・--body= の後)。語に印が有れば、印も同じ所で切って付ける。"""
     w = Word(tok[start:])
     marked = getattr(tok, "marked", None)
@@ -37,6 +44,14 @@ FILE_FAILED = {
 }
 
 
+class BodyReader(Protocol):
+    """BodySink の ctx(coldread_bodyfiles の BodyFiles)のうち、使う口。"""
+
+    def read(self, value: str) -> tuple[str | None, str | None]: ...
+
+    def var(self, value: str, marked: str | None = None) -> str | None: ...
+
+
 class BodySink:
     """本文旗の値を判定して積む口。積んだ物は candidates(読ませる本文候補)と blocked(検査できない本文の説明)。
 
@@ -44,25 +59,26 @@ class BodySink:
     標準入力の倒れ方を 2 か所に書くと、片方だけ外れる。引数の意味は classify と同じ。
     """
 
-    def __init__(self, heredoc_bodies, live_substitution, ctx, live_variable):
+    def __init__(self, heredoc_bodies: list[str], live_substitution: Live, ctx: BodyReader | None, live_variable: bool) -> None:
         self.heredoc_bodies, self.live_substitution, self.ctx, self.live_variable = (
             heredoc_bodies, live_substitution, ctx, live_variable)
-        self.candidates, self.blocked = [], []
+        self.candidates: list[str] = []
+        self.blocked: list[str] = []
         # live_substitution は真偽か、展開される置換の頭の並び(live_substitutions)。並びなら、値の途中の置換も見分ける
         self.heads = live_substitution if isinstance(live_substitution, list) else []
 
-    def _file_failed(self, why):
+    def _file_failed(self, why: str | None) -> None:
         """本文ファイルを読まなかった理由を blocked へ積む。"""
-        self.blocked.append(FILE_FAILED.get(why, FILE_FAILED["noctx"]))
+        self.blocked.append(FILE_FAILED.get(why or "noctx", FILE_FAILED["noctx"]))
 
-    def _read_file(self, value):
+    def _read_file(self, value: str) -> str | None:
         """本文ファイルの中身。読めなければ理由を blocked へ積んで None。"""
         text, why = self.ctx.read(value) if self.ctx else (None, "noctx")
         if text is None:
             self._file_failed(why)
         return text
 
-    def add(self, kind, value):
+    def add(self, kind: str, value: str) -> None:
         """本文旗 1 つ分を判定し、candidates(読ませる)か blocked(止める)へ必ず積む。
 
         積まないのは「本文でないと確かめた」ときだけで、それは not_body で明示する。
@@ -86,7 +102,7 @@ class BodySink:
             # 引き金は 2 つ: 表に知らない種別が足された・分岐が倒れ先を書き忘れた。
             blocked.append("本文旗の値を判定できない")
 
-    def _add_json(self, value):
+    def _add_json(self, value: str) -> bool:
         """gh api --input の値。本文らしい長さの文字列を持たない JSON だった(本文でないと確かめた)なら真。"""
         candidates, blocked = self.candidates, self.blocked
         not_body = False
@@ -106,7 +122,7 @@ class BodySink:
                 not_body = True  # 本文らしい長さの文字列を持たない JSON
         return not_body
 
-    def _json_inputs(self, value):
+    def _json_inputs(self, value: str) -> list[str]:
         """--input の値 value が指す JSON の字の並び。読めなければ理由を blocked へ積んで []。"""
         blocked = self.blocked
         if value not in ("-", ""):
@@ -121,7 +137,7 @@ class BodySink:
             blocked.append("別プロセスからの stdin 渡し")
         return self.heredoc_bodies
 
-    def _add_text(self, value):
+    def _add_text(self, value: str) -> None:
         """本文の字を直に渡す旗(--body など)の値。"""
         # 変数・コマンド置換は実行時まで中身が無い。変数だけは、同じコマンドの中の代入から
         # 静的に解けるなら読む(ctx.var)。解けなければ検査できない。
@@ -152,7 +168,7 @@ class BodySink:
         else:
             candidates.append(value)
 
-    def _add_file(self, value):
+    def _add_file(self, value: str) -> None:
         """本文をファイルで渡す旗(--body-file など)の値。- と @- は標準入力(ヒアドキュメント)。"""
         candidates, blocked = self.candidates, self.blocked
         if value in ("-", "@-"):
@@ -167,7 +183,7 @@ class BodySink:
             if text is not None:
                 candidates.append(text)
 
-    def field(self, typed, value):
+    def field(self, typed: bool, value: str) -> str | None:
         """gh api の -f(typed が偽)・-F のフィールドの値 1 つを、本文の旗と同じ決まりで読む。graphql の query と、mutation の
         本文の変数に使う。読めれば中身、読めなければ None(理由は blocked へ積む)。-F の @名前 はファイル、@- は標準入力。
 
@@ -190,24 +206,26 @@ GQL_BODY_FIELD_RE = re.compile(r"""(?<![\w$])(?:body|readme)\s*:\s*""")
 GQL_STRING_RE = re.compile(r'"""(.*?)"""|"((?:[^"\\]|\\.)*)"|\$([A-Za-z_]\w*)', re.S)
 
 
-def _gql_literal(v):
+def _gql_literal(v: re.Match[str]) -> str:
     """GQL_STRING_RE が当たった字の列(ブロック文字列か文字列)の中身。"""
     if v.group(1) is not None:
         return v.group(1)
     try:
-        return json.loads('"%s"' % v.group(2))
+        got: str = json.loads('"%s"' % v.group(2))
     except ValueError:
-        return v.group(2)
+        return str(v.group(2))
+    return got
 
 
-def graphql_bodies(query, fields, field):
+def graphql_bodies(query: str, fields: dict[str, tuple[bool, str]], field: Callable[[bool, str], str | None]) -> list[str] | None:
     """mutation の本文のフィールドの値の列。値が決まらないフィールドが 1 つでも在れば None(止める)。
 
     値はブロック文字列・文字列・変数($名前 は -f/-F の同じ名前のフィールド)。変数として使われなかった
     body・…[body] のフィールド(input[body]= のように入れ物ごと渡す形)も本文として読む。フィールドの値は
     field(BodySink.field。型付きか, 値)で、本文の旗と同じ決まりで読む。
     """
-    texts, used = [], set()
+    texts: list[str | None] = []
+    used: set[str | None] = set()
     for m in GQL_BODY_FIELD_RE.finditer(query):
         v = GQL_STRING_RE.match(query, m.end())
         name = v.group(3) if v else None
@@ -217,10 +235,11 @@ def graphql_bodies(query, fields, field):
         texts.append(_gql_literal(v) if name is None else field(*fields[name]))
     texts += [field(*value) for key, value in fields.items()
               if key not in used and (key == "body" or key.endswith("[body]"))]
-    return None if None in texts else texts
+    found = [t for t in texts if t is not None]
+    return None if len(found) < len(texts) else found
 
 
-def json_bodies(raw):
+def json_bodies(raw: str) -> tuple[str | None, str | None]:
     """--input の JSON → (本文, 理由)。本文を持たないと確かめたら (None, None)。理由は json・pos。
 
     本文の位置は .body と、review の行コメント comments[].body。.body だけを見ていた頃は、行コメントが
@@ -232,7 +251,8 @@ def json_bodies(raw):
         obj = json.loads(raw)
     except ValueError:
         return None, "json"
-    texts, rest = [], obj
+    texts: list[str] = []
+    rest = obj
     if isinstance(obj, dict):
         rest = _pop_bodies(obj, texts)
     if json_has_long_text(rest):
@@ -242,7 +262,7 @@ def json_bodies(raw):
     return "\n\n".join(t for t in texts if t.strip()), None
 
 
-def _pop_bodies(obj, texts):
+def _pop_bodies(obj: dict[str, Any], texts: list[str]) -> dict[str, Any]:
     """JSON の物 obj の本文の位置(.body と comments[].body)の文字列を texts に足し、それを抜いた残り(写し。obj は変えない)を返す。"""
     rest = dict(obj)
     body = rest.pop("body", None)
@@ -264,7 +284,7 @@ def _pop_bodies(obj, texts):
     return rest
 
 
-def json_has_long_text(obj, limit=200):
+def json_has_long_text(obj: object, limit: int = 200) -> bool:
     """JSON のどこかに本文らしい長さの文字列があるか(位置は問わない)。"""
     if isinstance(obj, str):
         return len(obj.strip()) >= limit

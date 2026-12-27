@@ -1,22 +1,27 @@
 """coldread-gate.py の部品: main に入れる前のゲート(branch-check)。ブランチが書いた文書を読み、詰まりが在れば止める。
 どの文書のどの版がブランチの書いた物かは coldread_branchdocs、判定の控えは coldread_branchmarks が決める。"""
+from __future__ import annotations
+
 import concurrent.futures
 import hashlib
 import importlib.util
 import os
-import typing
+from collections.abc import Sequence
+from typing import Callable
 
 from coldread_lib import git_text
 from coldread_common import READER_NOTICES
 from coldread_log import log_line
-from coldread_verdict import finding_line, finding_lines
-from coldread_reader import READER_SOURCE, reader_source
+from coldread_findings import Finding, finding_line, finding_lines
+from coldread_reader import mark_source
 from coldread_doc_state import _remember, _write_findings, DOC_LOG, DOC_WORKERS
 from coldread_doc_excerpt import doc_excerpt
 from coldread_doc_pick import _generated, DOC_MIN_LEN, DOC_SKIP_MARKS
 from coldread_doc_read import _down_reason, doc_feedback, doc_prompt, read_cmd, skill_premise
-from coldread_branchdocs import _branch_docs, _branch_text, _branch_where, _moved_base, _moved_lines, WhereError
-from coldread_branchmarks import _branch_verdict, _cache_key, _last_path, _load_last, _save_last
+from coldread_branchdocs import _branch_docs, _branch_text, _branch_where, _moved_base, _moved_lines, Where, WhereError
+from coldread_branchmarks import _branch_verdict, BranchDoc, _cache_key, Last, _last_path, _load_last, _save_last, Verdict
+
+Fixer = Callable[[str], str]   # 語の置き換え(本文 → 置き換えた本文)
 
 
 # ---- メインブランチに入れる前のゲート: ブランチが書いた文書を読む ----
@@ -37,7 +42,7 @@ from coldread_branchmarks import _branch_verdict, _cache_key, _last_path, _load_
 # 当たる詰まりは無かった)。そのファイルの fix_text(本文) を前の版に当て、置き換えが変えた語の所だけが違う今の行は書き換えに数えない
 # (片仮名・英数字の別の語を手で選んだ所も含む。_same_words)。語の所の外も変えた行は今までどおり読む。語の選び方の取り違えは、初見の読み手でなく
 # 置き換えた側が照合する(置き換えた語の意味が合うかは、語の前後だけを読む初見の読み手より、元の語と並べて見る側が分かる)
-def _load_fixer(path):
+def _load_fixer(path: str) -> Fixer:
     """path の Python のファイルの fix_text を、例外を出さない置き換え(出せば本文をそのまま返す)にして返す。読めなければ例外。"""
     spec = importlib.util.spec_from_file_location("coldread_fixer", os.path.abspath(path))
     if spec is None or spec.loader is None:
@@ -48,7 +53,7 @@ def _load_fixer(path):
     if not callable(fix_text):
         raise ImportError("fix_text(本文) が無い")
 
-    def fixer(text):
+    def fixer(text: str) -> str:
         try:
             out = fix_text(text)
         except Exception as exc:
@@ -65,7 +70,7 @@ class _Unusable(Exception):
     """渡された引数か、走らせた場所では、ブランチの文書を読めない(branch-check を 2 で止める)。"""
 
 
-def branch_check(argv):
+def branch_check(argv: list[str]) -> int:
     """--land のゲート: ブランチが書いた文書を読み、詰まりが在れば 1、読めない文書が在れば 1、無ければ 0。"""
     try:
         root, base, fixer = _branch_args(argv)
@@ -73,12 +78,12 @@ def branch_check(argv):
         if got is None:
             raise _Unusable("%s との分かれ目が取れない(--base <メインブランチの ref> で渡す)" % base)
         mb, docs = got
-        where, tip, branch = _branch_where(root, mb)
+        where = _branch_where(root, mb)
     except (_Unusable, WhereError) as exc:
         print("coldread branch-check: %s" % exc)
         return 2
-    READER_SOURCE.update(reader_source(cwd=root, branch=branch))
-    picked, unread = _branch_picked(root, mb, docs, where, tip, fixer)
+    mark_source(cwd=root, branch=where.branch)
+    picked, unread = _branch_picked(root, mb, docs, where, fixer)
     result = _branch_read(picked)
     # ターンの終わりの読みと重ねない。覚えるのは読み終えた文書だけ(読み手が落ちた文書を覚えると、ターンの終わりの読みも
     # 読んだ物として飛ばし、どこでも読まれない。_read_claimed が読めなかった物を _forget するのと同じ)
@@ -89,7 +94,7 @@ def branch_check(argv):
     return 1 if result.stuck or result.down or unread else 0
 
 
-def _branch_args(argv):
+def _branch_args(argv: list[str]) -> tuple[str, str, Fixer | None]:
     """branch-check の引数と走らせた場所から (作業ツリーのルート, メインブランチの ref, 語の置き換えか None)。"""
     fixer = _fixer_arg(argv)
     top = git_text(["rev-parse", "--show-toplevel"], os.getcwd())
@@ -103,12 +108,12 @@ def _branch_args(argv):
     return root, base, fixer
 
 
-def _flag_arg(argv, flag):
+def _flag_arg(argv: list[str], flag: str) -> str | None:
     """argv の旗 flag の次の語。旗が無いか、次の語が無ければ None。"""
     return argv[argv.index(flag) + 1] if flag in argv[:-1] else None
 
 
-def _fixer_arg(argv):
+def _fixer_arg(argv: list[str]) -> Fixer | None:
     """--fixer が在れば、そのファイルの語の置き換え(_load_fixer)。無ければ None。"""
     if "--fixer" not in argv:
         return None
@@ -119,28 +124,15 @@ def _fixer_arg(argv):
         raise _Unusable("--fixer の %s から fix_text を読めない(%s)" % (path or "(パスが無い)", str(exc)[:150]))
 
 
-class _BranchDoc(typing.NamedTuple):
-    """ブランチの文書のうち、読むと決めた 1 本。"""
-    rel: str       # ルートからのパス
-    text: str      # 今の版の字
-    body: object   # 読み手に読ませる本文(前の回から字が変わらなければ None)
-    focus: bool    # body が、書き換えた所の抜き出しか
-    key: object    # 判定を覚える鍵(body が None なら None)
-    old: object    # 分かれ目の版の字(ブランチが足した文書は None)
-    premise: str   # スキルのフォルダの補足(skill_premise)
-    last: object   # 前の回の控え(_load_last。無ければ None)
-    lpath: object  # 前の回の控えの場所(覚えないブランチは None)
-
-
-def _branch_picked(root, mb, docs, where, tip, fixer):
-    """ブランチの文書 docs のうち読む物(_BranchDoc)の並びと、開けなかった文書の訳の並び。生成物の印・短い・読まない印・分かれ目から
+def _branch_picked(root: str, mb: str, docs: Sequence[tuple[str, str]], where: Where, fixer: Fixer | None) -> tuple[list[BranchDoc], list[str]]:
+    """ブランチの文書 docs のうち読む物の並びと、開けなかった文書の訳の並び。生成物の印・短い・読まない印・分かれ目から
     書き換えの無い物と、前の回から変わらない物は外す。"""
     generated = _generated([full for _, full in docs]) if docs else set()
     moved = _moved_lines(root, mb) if docs else set()
     picked, unread = [], []
     for rel, full in docs:
         try:
-            text = _branch_text(root, tip, rel, full)
+            text = _branch_text(root, where.tip, rel, full)
         except FileNotFoundError:  # noqa: S112
             continue   # ブランチが書いた後に作業ツリーで消した文書(main へは入らない)
         except (OSError, UnicodeDecodeError) as exc:
@@ -151,81 +143,82 @@ def _branch_picked(root, mb, docs, where, tip, fixer):
         old = git_text(["show", "%s:%s" % (mb, rel)], root)
         part = doc_excerpt(full, text, old if old is not None else _moved_base(text, moved), fixer)
         if part != "":
-            picked.append(_branch_doc(rel, full, text, old, part, _last_path(where, rel), fixer))
+            picked.append(_branch_doc(rel, full, text, old, part, _last_path(where.key, rel), fixer))
     return picked, unread
 
 
-def _branch_doc(rel, full, text, old, part, lpath, fixer):
-    """読むと決めた文書 1 本の _BranchDoc。part は分かれ目の版からの抜き出し(None なら全体)で、前の回の控え(lpath)が在れば、そこからの
+def _branch_doc(rel: str, full: str, text: str, old: str | None, part: str | None, lpath: str | None, fixer: Fixer | None) -> BranchDoc:
+    """読むと決めた文書 1 本の BranchDoc。part は分かれ目の版からの抜き出し(None なら全体)で、前の回の控え(lpath)が在れば、そこからの
     抜き出しに替える。"""
     last = _load_last(lpath) if lpath else None
     if last is not None:
-        part = "" if last["text"] == text else doc_excerpt(full, text, last["text"], fixer)
+        part = "" if last.text == text else doc_excerpt(full, text, last.text, fixer)
     body = None if part == "" else text if part is None else part
     premise = skill_premise(full)
-    key = _cache_key(doc_prompt(body, bool(part), premise)) if body is not None else None
-    return _BranchDoc(rel, text, body, bool(part), key, old, premise, last, lpath)
+    key = _cache_key(doc_prompt(body, bool(part), premise)) if body is not None else ""
+    return BranchDoc(rel, text, body, bool(part), key, old, premise, last, lpath)
 
 
 class _BranchResult:
     """ブランチの文書を読んだ結果のまとめ。"""
 
-    def __init__(self):
-        self.notes = []      # 指摘のセクション
-        self.stuck = []      # 止める詰まりの行
-        self.counts = {"stuck": 0, "guess": 0, "carried": 0}
-        self.down = []       # 読めなかった文書の訳
-        self.failed = set()  # 読めなかった文書の rel
-        self.fresh = 0       # 覚えた判定を使わずに読んだ数
+    def __init__(self) -> None:
+        self.notes: list[str] = []      # 指摘のセクション
+        self.stuck: list[str] = []      # 止める詰まりの行
+        self.guess = 0                  # 推測で埋めた箇所の数
+        self.carried = 0                # メインブランチの版にも在ったので止めない詰まりの数
+        self.down: list[str] = []       # 読めなかった文書の訳
+        self.failed: set[str] = set()   # 読めなかった文書の rel
+        self.fresh = 0                  # 覚えた判定を使わずに読んだ数
 
-    def add_down(self, rel, exc):
+    def add_down(self, rel: str, exc: Exception) -> None:
         """文書 rel を読めなかった。"""
         log_line(DOC_LOG, "reader-down\t%s\tbranch\t%s" % (str(exc)[:150].replace("\n", " "), rel))
         self.down.append("%s: %s" % (rel, _down_reason(exc)))
         self.failed.add(rel)
 
-    def add(self, doc, found, cached, old):
-        """文書 doc の判定 found。old は、分かれ目の版にも在った詰まり(止めない)の番号の集まり。"""
-        log_line(DOC_LOG, "%s\tbranch%s\t%s" % ("finding" if found["stuck"] or found["guess"] else "clean",
-                                                  "(覚えた判定)" if cached else "", doc.rel))
-        carried = [finding_line("stuck", item) for k, item in enumerate(found["stuck"]) if k in old]
-        found = dict(found, stuck=_kept(found, old))
+    def add(self, doc: BranchDoc, verdict: Verdict) -> None:
+        """文書 doc の判定。"""
+        found = verdict.found
+        log_line(DOC_LOG, "%s\tbranch%s\t%s" % ("finding" if found.stuck or found.guess else "clean",
+                                                  "(覚えた判定)" if verdict.cached else "", doc.rel))
+        carried = [finding_line("stuck", item) for k, item in enumerate(found.stuck) if k in verdict.old]
+        found = found.with_stuck(_kept(verdict))
         note = doc_feedback(doc.rel, found, doc.focus, carried)
         if note:
             self.notes.append(note)
         self.stuck += ["%s — %s" % (doc.rel, line) for line in finding_lines(found, "stuck")]
-        self.fresh += not cached
-        self.counts["stuck"] += len(found["stuck"])
-        self.counts["guess"] += len(found["guess"])
-        self.counts["carried"] += len(carried)
+        self.fresh += not verdict.cached
+        self.guess += len(found.guess)
+        self.carried += len(carried)
 
 
-def _kept(found, old):
-    """判定 found の詰まりのうち、止める物(番号が old に無い物)。"""
-    return [item for k, item in enumerate(found["stuck"]) if k not in old]
+def _kept(verdict: Verdict) -> list[Finding]:
+    """判定の詰まりのうち、止める物(メインブランチの版に無かった物)。"""
+    return [item for k, item in enumerate(verdict.found.stuck) if k not in verdict.old]
 
 
-def _branch_read(picked):
+def _branch_read(picked: Sequence[BranchDoc]) -> _BranchResult:
     """picked を DOC_WORKERS 本ずつ並べて判定させ、_BranchResult にまとめる。判定は _branch_verdict(覚えた判定が在れば読み直さない)。"""
     result = _BranchResult()
     with concurrent.futures.ThreadPoolExecutor(max_workers=DOC_WORKERS) as pool:
-        futures = [pool.submit(_branch_verdict, d.key, d.body, d.focus, d.old, d.premise, d.text, d.last) for d in picked]
+        futures = [pool.submit(_branch_verdict, doc) for doc in picked]
     for doc, fut in zip(picked, futures):
         try:
-            found, cached, old, asked, quoted = fut.result()
+            verdict = fut.result()
         except Exception as exc:
             result.add_down(doc.rel, exc)
             continue
-        if doc.lpath and asked:
-            kept = _kept(found, old)
-            _save_last(doc.lpath, doc.text, doc.premise, dict(found, stuck=kept), [item for item in quoted if item in kept])
-        result.add(doc, found, cached, old)
+        if doc.lpath and verdict.asked:
+            kept = _kept(verdict)
+            _save_last(doc.lpath, Last(doc.text, doc.premise, verdict.found.with_stuck(kept),
+                                       tuple(item for item in verdict.quoted if item in kept)))
+        result.add(doc, verdict)
     return result
 
 
-def _branch_report(total, result, unread, findings):
+def _branch_report(total: int, result: _BranchResult, unread: Sequence[str], findings: str | None) -> None:
     """--land が部署の窓に返す末尾の行を出す(止める詰まり・読めなかった文書・注記・まとめの 1 行)。findings は指摘の全文の場所か None。"""
-    counts = result.counts
     for line in result.stuck:
         print(line)
     if result.down:
@@ -236,7 +229,7 @@ def _branch_report(total, result, unread, findings):
     if unread:
         print("開けなかった文書(UTF-8 の文書として開けない。文書でなければ拡張子を変える): %s" % "・".join(unread))
     print("coldread branch-check: ブランチの文書 %d 本を読んだ(新しく読んだ %d 本)。詰まり %d 件%s・推測で埋めた箇所 %d 件%s。%s"
-          % (total, result.fresh, counts["stuck"],
-             "(ほかにメインブランチの版にも在った詰まり %d 件は止めない)" % counts["carried"] if counts["carried"] else "",
-             counts["guess"], "・読めなかった %d 本" % len(result.down + unread) if result.down or unread else "",
+          % (total, result.fresh, len(result.stuck),
+             "(ほかにメインブランチの版にも在った詰まり %d 件は止めない)" % result.carried if result.carried else "",
+             result.guess, "・読めなかった %d 本" % (len(result.down) + len(unread)) if result.down or unread else "",
              ("全文: " + findings) if findings else "指摘なし"))

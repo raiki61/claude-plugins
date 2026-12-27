@@ -1,8 +1,11 @@
 """coldread-gate.py の部品: 待ちの一覧の文書のうち、読む物の選び。短すぎる・読まない印・一時の置き場・
 キャッシュの置き場・.git の下・生成物の印(.gitattributes)の文書を外す。"""
+from __future__ import annotations
+
 import hashlib
 import os
 import tempfile
+from collections.abc import Collection, Iterable
 
 from coldread_lib import git_bytes
 from coldread_common import CONFIG_DIR
@@ -16,12 +19,12 @@ GENERATED_ATTR = "linguist-generated"
 SKIP_ATTR = "coldread"   # .gitattributes で -coldread(unset)にした文書は読まない
 
 
-def _spellings(dirs):
+def _spellings(dirs: Iterable[str | None]) -> set[str]:
     """dirs の綴りと実パスの両方(正規化した物)の集合。綴りと実体の違うルート(symlink)でも、どちらの書き方のパスも当てる。"""
     return {os.path.normcase(f(d)) for d in dirs if d for f in (os.path.abspath, os.path.realpath)}
 
 
-def _tmp_roots():
+def _tmp_roots() -> set[str]:
     """一時の置き場のルートの集合(正規化した綴りと実パスの両方)。
 
     既定は Python の tempfile が一時フォルダを選ぶ候補(環境変数 TMPDIR・TEMP・TMP と OS の決まった場所。最後の候補の
@@ -30,11 +33,12 @@ def _tmp_roots():
     (2026-10-16 に実測)。macOS の /tmp → /private/tmp・/var → /private/var のように綴りと実体が違うので、両方を持つ。
     COLDREAD_TMP_DIRS(os.pathsep 区切り)が在れば、既定の代わりにそれを使う(試験は一時フォルダの下で走るので)。
     """
+    dirs: list[str | None]
     raw = os.environ.get("COLDREAD_TMP_DIRS")
     if raw is not None:
-        dirs = raw.split(os.pathsep)
+        dirs = [*raw.split(os.pathsep)]
     else:
-        dirs = [tempfile.gettempdir()] + [os.environ.get(k) for k in ("TMPDIR", "TEMP", "TMP")]
+        dirs = [tempfile.gettempdir(), *map(os.environ.get, ("TMPDIR", "TEMP", "TMP"))]
         if os.name == "nt":
             dirs += [os.path.expanduser(r"~\AppData\Local\Temp"), os.path.expandvars(r"%SYSTEMROOT%\Temp")]
         else:
@@ -42,7 +46,7 @@ def _tmp_roots():
     return _spellings(dirs)
 
 
-def _cache_root():
+def _cache_root() -> str:
     """利用者のキャッシュの置き場。XDG_CACHE_HOME、無い・空・相対パスなら ~/.cache。
 
     XDG Base Directory の仕様(https://specifications.freedesktop.org/basedir/latest/)は、ここを利用者ごとの必須でないデータ
@@ -54,7 +58,7 @@ def _cache_root():
     return raw if os.path.isabs(raw) else os.path.join(os.path.expanduser("~"), ".cache")
 
 
-def _job_tmp(p, jobs_roots):
+def _job_tmp(p: str, jobs_roots: Iterable[str]) -> bool:
     """正規化したパス p が、Claude Code の会話ごとの一時の置き場 <jobs>/<会話の id>/tmp の下か。
 
     場所の決まりは公式の文書(agent-view「Where state is stored」の `~/.claude/jobs/<id>/tmp/`「Per-session scratch
@@ -73,7 +77,7 @@ def _job_tmp(p, jobs_roots):
     return False
 
 
-def _scratch(path):
+def _scratch(path: str) -> bool:
     """git の作業ツリーの外で、一時の置き場かキャッシュの置き場の下に在るファイルか(書いた役が自分のために置いた写し・タスクの文書。読まない)。"""
     roots = _tmp_roots() | _spellings([_cache_root()])
     job_dir = os.environ.get("CLAUDE_JOB_DIR")   # 会話が jobs の外に置かれても、その会話の分はルートとして見る
@@ -95,7 +99,7 @@ def _scratch(path):
     return not (os.path.isdir(d) and git_bytes(["rev-parse", "--show-toplevel"], d))
 
 
-def _in_git_dir(path):
+def _in_git_dir(path: str) -> bool:
     """.git の下のファイルか(リポジトリの管理の場所。worktree の git の場所 .git/worktrees/<名前>/ も含む)。
 
     git は .git の名前を持つパスを索引に入れない(https://github.com/git/git/blob/master/read-cache.c の verify_path。ローカルの git でも
@@ -111,7 +115,7 @@ def _in_git_dir(path):
     return False
 
 
-def doc_to_read(path, seen):
+def doc_to_read(path: str, seen: Collection[str]) -> tuple[str | None, str]:
     """読むなら (本文, 中身のハッシュ)、読まないなら (None, 理由)。"""
     if _scratch(path):
         return None, "一時の置き場かキャッシュの置き場(git の外)"
@@ -133,14 +137,15 @@ def doc_to_read(path, seen):
     return text, digest
 
 
-def _generated(paths):
+def _generated(paths: Iterable[str]) -> set[str]:
     """読まない印の付いた文書。git の属性 linguist-generated(GitHub Linguist の、人が書いていない生成物の印)か -coldread。
 
     linguist-generated の値の読み方は Linguist に合わせる(lib/linguist/lazy_blob.rb の boolean_attribute: 付いていて
     "false" でなければ生成物)。git check-attr は付いていない・-linguist-generated を unspecified・unset と返す。
     coldread は unset(-coldread)だけを外す印にする。git の外の文書は印が無い側。
     """
-    by_dir, out = {}, set()
+    by_dir: dict[str, list[str]] = {}
+    out: set[str] = set()
     for p in paths:
         by_dir.setdefault(os.path.dirname(p) or ".", []).append(p)
     for d, ps in by_dir.items():

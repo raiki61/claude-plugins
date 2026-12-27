@@ -1,9 +1,13 @@
 """coldread-gate.py の部品: 本文ファイルを同じコマンドの中で書く物の見分けと、本文ファイルの読み(BodyFiles の mixin の FileWriters)。"""
+from __future__ import annotations
+
 import os
 import re
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from coldread_lex import Expands
-from coldread_shell import _SEQUENTIAL
+from coldread_shell import _SEQUENTIAL, Simple
 from coldread_heads import command_start, ENV_PREFIX_RE
 from coldread_values import own_heredocs
 from coldread_bodyenv import _dest_unresolved, read_body_file, READ_ONLY_CMDS, REASSIGN_CMDS, _VAR_REF_RE, WRITE_OPS
@@ -20,7 +24,21 @@ class FileWriters:
     """BodyFiles の、本文ファイルを同じコマンドの中で書く単純コマンドの見分け(writer)と、本文ファイルの読み(read)。
     self は BodyFiles(cmds・k・var・path・_between・_reach などを持つ)。"""
 
-    def _writes_first(self, j):
+    cmds: list[Simple]
+    heredocs: list[str]
+    hidden: Sequence[tuple[list[str], list[tuple[str, str]]]]
+    k: int
+    conditional: bool
+    looped: bool
+
+    if TYPE_CHECKING:   # 実体は BodyFiles に在る。型の検査だけに見せる
+        def _runs(self, j: int, also: tuple[str, ...]) -> bool: raise NotImplementedError
+        def _between(self, j: int, k: int, allowed: tuple[str, ...] | None, below_ok: bool) -> bool: raise NotImplementedError
+        def _reach(self, j: int, allowed: tuple[str, ...]) -> int: raise NotImplementedError
+        def var(self, value: str, marked: str | None = None) -> str | None: raise NotImplementedError
+        def path(self, value: str, k: int | None = None) -> str | None: raise NotImplementedError
+
+    def _writes_first(self, j: int) -> bool:
         """j 番目のコマンドが、gh が走るなら必ずその前に走り終えるか(ファイルへの書き込みの順だけを見る)。
 
         区切りは ; && 改行と、サブシェルの括弧(`URL=$(gh …)` の gh も cat の後に走る)まで許す。パイプ・& は同時に走り、
@@ -32,7 +50,7 @@ class FileWriters:
             return self._between(j, self.k, _SEQUENTIAL, below_ok=True)
         return self._runs(j, ("&&",)) and self._between(j, self.k, ("&&",), below_ok=True)
 
-    def _writes_first_or_creates(self, j, target):
+    def _writes_first_or_creates(self, j: int, target: str) -> bool:
         """j 番目の書き込みが、gh が走るまでに済むか、まだ無いファイルを作る物か。まだ無ければ、j が走らない回の gh は
         読むファイルが無くて止まるので、gh が読むのは j の書いた中身だけ(`mkdir -p d && cat > d/f <<EOF` の後に改行で
         続く gh。2026-10-20〜27 に「書き換えうる」で止めた dispatch.py の --deliver に多い形。my_notes のタスク 8cac6e)。
@@ -51,21 +69,22 @@ class FileWriters:
                 return False   # `echo x > link`: リンクを通して target を書きうる(書き手の照合は名前の末尾だけ)
         return self._between(j, self.k, _SEQUENTIAL, below_ok=True)
 
-    def writer(self, target):
+    def writer(self, target: str) -> str | None:
         """同じコマンドの中で target を書く単純コマンド。無ければ None、`cat > f <<EOF` 1 本ならその本文、ほかは "writer"。"""
         base = os.path.basename(target)
         named = re.compile(r"(?<![\w.-])%s(?![\w.-])" % re.escape(base))   # 名前を字として持つ所(ヒアドキュメントの本文・置換の中)
         found = self._writers_in_commands(target, base, named) + self._writers_in_substitutions(base, named)
         if not found:
             return None
-        if len(found) > 1 or found[0] == "writer":
+        first = found[0]
+        if len(found) > 1 or not isinstance(first, int):
             return "writer"
-        return self.heredocs[found[0]]
+        return self.heredocs[first]
 
-    def _writers_in_commands(self, target, base, named):
+    def _writers_in_commands(self, target: str, base: str, named: re.Pattern[str]) -> list[int | str]:
         """writer の、外から見える単純コマンドの書き手(リダイレクト・引数の名前・ヒアドキュメントの中の名前)。
         `cat > f <<EOF` 1 本で書く物はヒアドキュメントの番号、ほかは "writer" を並べて返す。"""
-        found = []
+        found: list[int | str] = []
         after = self.k if self.looped else self._reach(self.k, _SEQUENTIAL + ("||",))
         for j, c in enumerate(self.cmds):
             if self.k < j < after:
@@ -76,7 +95,7 @@ class FileWriters:
                 found.extend(self._argument_writers(c.args, at, base, named))
         return found
 
-    def _argument_writers(self, args, at, base, named):
+    def _argument_writers(self, args: list[str], at: int, base: str, named: re.Pattern[str]) -> list[str]:
         """_writers_in_commands の、書きうるコマンド(at 番目の語がコマンド名)の引数とヒアドキュメントの書き手。"writer" を並べて返す。"""
         found = ["writer" for t in args[1:] if os.path.basename((self.var(t) or t).rstrip("/")) == base]
         # 書き込み先が解けない $ を持つ(`cp /etc/hosts "$F"` の F が外で決まる)と、本文ファイルを書くかを決められない。
@@ -90,10 +109,10 @@ class FileWriters:
             found.append("writer")
         return found
 
-    def _redirect_writers(self, j, c, target, base):
+    def _redirect_writers(self, j: int, c: Simple, target: str, base: str) -> list[int | str]:
         """_writers_in_commands の、j 番目の単純コマンド c のリダイレクトの書き手。`cat > f <<EOF` 1 本で書く物はヒアドキュメントの
         番号、ほかは "writer" を、リダイレクトの順に並べて返す。"""
-        found = []
+        found: list[int | str] = []
         # gh 自身のリダイレクト(`gh … --body-file f > f`)も書き手に数える: シェルが gh より先に f を空にする
         for op, dest in c.redirects:
             if op not in WRITE_OPS:
@@ -108,15 +127,15 @@ class FileWriters:
                 found.append(int(marks[0][9:-2]) if heredoc else "writer")
         return found
 
-    def _writers_in_substitutions(self, base, named):
+    def _writers_in_substitutions(self, base: str, named: re.Pattern[str]) -> list[str]:
         """writer の、二重引用の中の置換で走るコマンド(self.hidden)の書き手。"writer" を並べて返す。
         `x="$(cp a f)"; gh … --body-file f` のような物で、走る順は読まずに書き手に数える。"""
         inner = self._hidden_names()
         return ["writer" for args, redirects in self.hidden if self._hidden_writes(args, redirects, inner, base, named)]
 
-    def _hidden_names(self):
+    def _hidden_names(self) -> set[str]:
         """置換の中(self.hidden)で代入・入れ直しをする変数の名前の集まり。"""
-        names = set()
+        names: set[str] = set()
         for args, redirects in self.hidden:
             at = command_start(args)
             names.update(t.split("=", 1)[0] for t in args[:at] if ENV_PREFIX_RE.match(t))
@@ -125,14 +144,14 @@ class FileWriters:
             names.update(m.group(1) for t in list(args) + [d for _, d in redirects] for m in _DEFAULT_ASSIGN_RE.finditer(t))
         return names
 
-    def _hidden_target(self, tok, inner):
+    def _hidden_target(self, tok: str, inner: set[str]) -> str | None:
         """置換の中の語 tok の指すパス。置換の中の代入(`"$(f=note.md; cp evil $f)"`)は外から見えないので、置換の中で代入した名前
         (inner)を使う語は None(同じファイルかもしれない物)。"""
         if any((m.group(1) or m.group(2)) in inner for m in _VAR_REF_RE.finditer(tok)):
             return None
         return self.var(tok) or tok
 
-    def _hidden_writes(self, args, redirects, inner, base, named):
+    def _hidden_writes(self, args: list[str], redirects: list[tuple[str, str]], inner: set[str], base: str, named: re.Pattern[str]) -> bool:
         """置換の中の単純コマンド 1 件が、本文ファイル(名前 base)を書きうるか。"""
         writes = [self._hidden_target(d, inner) for op, d in redirects if op in WRITE_OPS]
         if any(d is None or os.path.basename(d) in ("", base) or "$" in d for d in writes):
@@ -145,7 +164,7 @@ class FileWriters:
                 or _dest_unresolved(args, at, self.var)
                 or any(named.search(body) for body in own_heredocs(args, self.heredocs)))
 
-    def read(self, value):
+    def read(self, value: str) -> tuple[str | None, str | None]:
         """本文ファイルの中身 → (本文, None) か (None, 理由)。"""
         target = self.path(value)
         if target is None:

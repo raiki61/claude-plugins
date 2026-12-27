@@ -1,11 +1,14 @@
 """coldread-gate.py の部品: $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け。"""
+from __future__ import annotations
+
 import re
+from collections.abc import Callable, Iterator
 
 from coldread_lex import _CASE_WORD_RE, push_open
 from gate_chars import past_plain, quoted_chars, unescaped
 
 
-def has_live_variable(text):
+def has_live_variable(text: str) -> bool:
     """引用の外(または二重引用の中)に $名前・${ があるか(変数の展開)。単一引用の中は展開されない。"""
     return live_anywhere(text, lambda i: text[i] == "$" and i + 1 < len(text) and (text[i + 1].isalpha() or text[i + 1] in "_{"))
 
@@ -14,17 +17,17 @@ def has_live_variable(text):
 _SUB_HEAD_RE = re.compile(r"""(?:\$\(|`)[^\\"'`()]*""")
 
 
-def live_substitutions(text):
+def live_substitutions(text: str) -> list[str]:
     """引用の外と二重引用の中の $( と ` の、頭の字の並び。単一引用の中は展開されないので拾わない。
     引用の種別は shlex が落としてしまうので、生の文字列の側で見る(見ないと、本文に ``` を含むだけの文章まで置換渡しと読む)。
 
     本文の値がこの頭を含めば、その所は展開される置換と見る(coldread_values の BodySink.add)。値の先頭だけを見ていた頃は、
     `--body "See: $(cat x)"` の $(…) を字のまま読ませ、ファイルの中身が出ていた。使うのは語の印(mark_words)が
     重ねられなかったときだけで、そのときは単一引用の中に同じ字が在る本文も止まる(止める側に倒す)。"""
-    return [_SUB_HEAD_RE.match(text, i).group(0) for i in live_places(text) if text[i] == "`" or text.startswith("$(", i)]
+    return [head.group(0) for i in live_places(text) if (text[i] == "`" or text.startswith("$(", i)) and (head := _SUB_HEAD_RE.match(text, i))]
 
 
-def substitution_spans(norm):
+def substitution_spans(norm: str) -> list[tuple[int, int, str, bool]] | None:
     """bash が 1 つの語の中で走らせる置換の、(頭, 閉じる字の位置, 種類, 二重引用の中か) の並び。閉じる所を言い切れなければ None。
 
     見るのは、二重引用の中の $( )・${ } と、`…` と、引用の外の ${ }・$( )・$(( ))・<( )・>( )。種類は ` か ( か { で、
@@ -35,7 +38,8 @@ def substitution_spans(norm):
     1 つでも言い切れなければ、後ろの引用の外の ( の物も並べない(閉じない $( が並ぶと、閉じを探す読みが長さの 2 乗になる)。
     bash は置換の中で引用符を数え直す。中に " を持つ置換は、shlex が置換の途中で二重引用を閉じて語の切れ目が bash と違う
     (`-t "$(printf %s "'")" -b "' -t '$(cat f)' --body 'hello" #'`)ので、analyze が中身を字のままの埋め草に替えてから語に割る。"""
-    spans, i, in_dq, bare = [], 0, False, True
+    spans: list[tuple[int, int, str, bool]] = []
+    i, in_dq, bare = 0, False, True
     while i < len(norm):
         kind = _substitution_kind(norm, i, in_dq)
         if kind is None or (kind == "(" and not in_dq and not bare):
@@ -53,7 +57,7 @@ def substitution_spans(norm):
     return spans
 
 
-def _substitution_kind(norm, i, in_dq):
+def _substitution_kind(norm: str, i: int, in_dq: bool) -> str | None:
     """i の字から始まる、substitution_spans が見る置換の種類(` か ( か {)。始まらなければ None。"""
     c = norm[i]
     if c == "`":
@@ -63,7 +67,7 @@ def _substitution_kind(norm, i, in_dq):
     return "(" if c in ("$" if in_dq else "$<>") and norm.startswith("(", i + 1) else None
 
 
-def _quoted_step(text, i, stack, opens):
+def _quoted_step(text: str, i: int, stack: list[str], opens: bool) -> int | None:
     """substitution_end の二重引用の段で i の字を読み、読んだ最後の字の位置を返す。中の ` は数え方が bash とずれうるので None。"""
     c = text[i]
     if c == "\\":
@@ -77,7 +81,7 @@ def _quoted_step(text, i, stack, opens):
     return i
 
 
-def substitution_end(text, start):
+def substitution_end(text: str, start: int) -> int | None:
     """start の $( ・ ${ ・ ` を bash が閉じる字の位置。言い切れなければ None。
 
     段(置換・二重引用)を積んで読む。単一引用は組を飛ばす(${ } の段では、組の中に } が在れば読み方が版で割れるので None)。
@@ -93,11 +97,12 @@ def substitution_end(text, start):
         c, top = text[i], stack[-1]
         opens = text.startswith("$(", i) or text.startswith("${", i)
         if top == '"':
-            i = _quoted_step(text, i, stack, opens)
+            read = _quoted_step(text, i, stack, opens)
         else:
-            i = _unquoted_step(text, i, c, top, stack, opens)
-        if i is None:
+            read = _unquoted_step(text, i, c, top, stack, opens)
+        if read is None:
             return None
+        i = read
         # 段を下ろして空になるのは、start の段を閉じた所だけ(二重引用の段の下には必ず start の段が在る)
         if not stack:
             return None if _CASE_WORD_RE.search(text, start, i) else i
@@ -105,7 +110,7 @@ def substitution_end(text, start):
     return None
 
 
-def _unquoted_step(text, i, c, top, stack, opens):
+def _unquoted_step(text: str, i: int, c: str, top: str, stack: list[str], opens: bool) -> int | None:
     """substitution_end の、二重引用の外の段(top は ) か })で i の字 c を読み、読んだ最後の字の位置を返す。数え方が bash と
     ずれうる形なら None。"""
     if _miscounted(text, i, c, top):
@@ -121,14 +126,14 @@ def _unquoted_step(text, i, c, top, stack, opens):
     return _nesting_step(text, i, c, top, stack, opens)
 
 
-def _miscounted(text, i, c, top):
+def _miscounted(text: str, i: int, c: str, top: str) -> bool:
     """_unquoted_step の、i の字 c から先の数え方が bash とずれうるか(`…`・$'…'・${ } の段の \\・語の頭の #・読めなかった <<)。"""
     return (c == "`" or text.startswith("$'", i) or (c == "\\" and top == "}")
             or (c == "#" and top == ")" and text[i - 1] in " \t\n;|&()<>")
             or (text.startswith("<<", i) and not text.startswith("<<<", i)))
 
 
-def _nesting_step(text, i, c, top, stack, opens):
+def _nesting_step(text: str, i: int, c: str, top: str, stack: list[str], opens: bool) -> int | None:
     """_unquoted_step の続きで、置換の段の開閉を読む。$( ・ ${ と ( で段を積み、組になる ) ・ } で下ろす。${ } の段の中の ( { と、
     対にならない ) は None。読んだ最後の字の位置を返す。"""
     if opens:
@@ -145,13 +150,13 @@ def _nesting_step(text, i, c, top, stack, opens):
     return i
 
 
-def live_places(text, where=(None, '"')):
+def live_places(text: str, where: tuple[str | None, ...] = (None, '"')) -> Iterator[int]:
     """シェルが展開しうる字(where に挙げた引用の中。None は引用の外)の位置の列。既定は単一引用の外の全部。引用符と、\\ とその次の
     字は入らない。"""
     return (i for i, quote in quoted_chars(text) if quote in where)
 
 
-def live_anywhere(text, hit):
+def live_anywhere(text: str, hit: Callable[[int], bool]) -> bool:
     """単一引用の外の、\\ で引用していない字のどれかの位置で hit(位置) が真になるか。"""
     return any(hit(i) for i in live_places(text))
 

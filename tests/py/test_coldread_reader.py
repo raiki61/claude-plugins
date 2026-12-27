@@ -107,7 +107,7 @@ def test_an_expiring_token_is_told_once_a_day(expiring, capsys):
 
 def test_the_end_of_a_turn_tells_the_expiry_too(expiring, capsys):
     expiring.read_doc("本文")
-    expiring.docs_check({"session_id": "s-exp", "hook_event_name": "Stop"})
+    expiring.docs_check(expiring.HookInput.of({"session_id": "s-exp", "hook_event_name": "Stop"}))
     shown = json.loads(capsys.readouterr().out)
     assert "item-a" in shown["hookSpecificOutput"]["additionalContext"] and "item-a" in shown["systemMessage"]
 
@@ -217,7 +217,7 @@ def test_a_redirected_talk_reads_with_other_accounts(redirected, asked, tmp_path
 
 def test_a_failed_account_hands_over_to_the_next(redirected, child):
     seen = child(EXPIRED, ran_on("claude-haiku-4-5-20251001"))
-    assert not any(redirected.read_doc("本文").values())
+    assert redirected.read_doc("本文") == redirected.Findings()
     assert seen == [".claude-low", ".claude-high"]
 
 

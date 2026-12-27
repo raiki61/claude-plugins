@@ -1,6 +1,9 @@
 """waitgate の字の読みの部品: 中身をシェルが走らせる形の見分け。引用符の中身を走らせる `bash -c '…'`・`eval "…"`(SHELL_ARGUMENT・
 shell_argument_before)と、ヒアドキュメントの中身を走らせる `bash <<EOF`(SHELL_STDIN)。"""
+from __future__ import annotations
+
 import re
+from collections.abc import Sequence
 
 
 # 後に続く引用符の中身をシェルとして走らせるもの(`bash -c '…'`、`eval "…"`)
@@ -21,7 +24,7 @@ SHELL_STDIN = re.compile(r"(?:^|[\s;&|(`])" + _SHELL + r"(?:\s+" + _SHELL_OPTS
                          + r"(?:-\w*s\w*(?:\s+--)?(?:\s+[^\s;&|()<>'\"`\\-][^\s;&|()<>'\"`\\]*)*|-)?)?\s*$")
 
 
-def shell_argument_before(out, solid):
+def shell_argument_before(out: Sequence[str], solid: int) -> bool:
     """out(executed_text が組んでいる途中の出力。solid は空白だけでない最後の片の次の位置)の末尾が、次の引用符をシェル
     として走らせる形(SHELL_ARGUMENT)か。
 

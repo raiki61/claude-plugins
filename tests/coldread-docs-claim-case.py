@@ -85,11 +85,11 @@ before = len(list(calls.iterdir()))
 assert run("docs-check", {"session_id": "s5", "hook_event_name": "Stop"}, CLEAN) == "" and len(list(calls.iterdir())) - before == len(many), "待って読む親の Stop に上限を掛けた"
 # 返す指摘の無かった中身は、読み終えたら読みかけに印(#done)を付ける(切られても読み直さない)
 kept = []
-g.read_doc = lambda *a, **k: {kind: [] for kind in g.KINDS}
+g.read_doc = lambda *a, **k: g.Findings()
 g._drop_claim = lambda claim: kept.append(pathlib.Path(claim).read_text(encoding="utf-8"))
 c = work / "c.md"
 c.write_text("# 3 つ目の手順\n\n" + "読みかけに印を付けて進める。" * 40, encoding="utf-8")
-g.docs_record({"session_id": "s4", "tool_input": {"file_path": str(c)}})
+g.docs_record(g.HookInput.of({"session_id": "s4", "tool_input": {"file_path": str(c)}}))
 g._read_pending("s4", "")
 assert len(kept) == 1 and any(x.startswith("#done ") for x in kept[0].splitlines()), f"読み終えた印を付けない: {kept}"
 

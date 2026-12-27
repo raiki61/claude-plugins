@@ -2,18 +2,20 @@
 
 入口は search-gate.py(このファイルはその部品。分けた形は search-gate.py の docstring の終わり)。
 """
+from __future__ import annotations
+
 import fnmatch
 import os
 import posixpath
 import re
 
 
-def home():
+def home() -> str:
     """ホーム。Bash のシェルが ~ と $HOME で開く値(HOME)を先に、無ければ Python が引く値。"""
     return os.environ.get("HOME") or os.path.expanduser("~")
 
 
-def norm(path):
+def norm(path: str) -> str:
     """起点を比べる形に直す: \\ を / に、.. を畳み、末尾の / を落とす(/ そのものは /)。"""
     p = path.replace("\\", "/")
     drive = re.match(r"([A-Za-z]:)(/.*)\Z", p)
@@ -39,7 +41,7 @@ ROOT_DIRS = ("/Users", "/System", "/System/Volumes/Data", "/Volumes", "/private"
 DRIVE_DIRS = ("/Users", "/Windows", "/Program Files", "/Program Files (x86)", "/ProgramData")
 
 
-def key(path):
+def key(path: str) -> str:
     """norm の後の形 → 比べる形: ドライブの書き方を /c/… に揃え、大文字と小文字を畳む。"""
     m = DRIVE_RE.match(path)
     if m:
@@ -47,7 +49,7 @@ def key(path):
     return path.casefold()
 
 
-def wide_set():
+def wide_set() -> set[str]:
     h = norm(home())
     drives = ["/" + chr(c) for c in range(ord("a"), ord("z") + 1)]
     base = {"/", h, *ROOT_DIRS, *drives, *(d + sub for d in drives for sub in DRIVE_DIRS)}
@@ -62,12 +64,12 @@ WIDE_TEXT = "・".join(("/",) + ROOT_DIRS) + "・ドライブのルート(C:/・
     d.lstrip("/") for d in DRIVE_DIRS) + "・ホームそのもの(%s)" % norm(home())
 
 
-def is_abs(path):
+def is_abs(path: str) -> bool:
     """/ で始まるか、ドライブで始まる(C:/…)。"""
     return path.startswith("/") or re.match(r"[A-Za-z]:(?:/|\Z)", path) is not None
 
 
-def user_home(name):
+def user_home(name: str) -> str | None:
     """~名前 のホーム(シェルと同じく利用者の台帳で引く)。引けなければ、名前がホームのフォルダの名前と同じときだけホーム。"""
     try:
         import pwd
@@ -77,27 +79,31 @@ def user_home(name):
         return h if posixpath.basename(h) == name else None
 
 
-def expand_home(value):
+def expand_home(value: str) -> str:
     """~・~/…・~名前・$HOME・${HOME} をホームに置き換える(Bash のシェルと同じ利用者・同じ HOME で起動されるので)。"""
     h = home().rstrip("/") or "/"
     if value == "~" or value.startswith("~/"):
         value = h + value[1:]
     else:
         m = re.match(r"~([A-Za-z0-9._][A-Za-z0-9._-]*)(?=/|\Z)", value)
-        d = m and user_home(m.group(1))
-        if d:
+        d = user_home(m.group(1)) if m else None
+        if m and d:
             value = (d.rstrip("/") or "/") + value[m.end():]
     return re.sub(r"\$(?:\{HOME\}|HOME(?![A-Za-z0-9_]))", lambda m: h, value)
 
 
 class Hit(Exception):
-    """止める起点が見つかった(args[0] はツールの名前、args[1] は起点の正規の形)。"""
+    """止める起点が見つかった(tool はツールの名前、start は起点の正規の形。args も同じ 2 つ)。"""
+
+    def __init__(self, tool: str, start: str) -> None:
+        super().__init__(tool, start)
+        self.tool, self.start = tool, start
 
 
 SHELL_GLOB = "*?["   # シェルが開く型の字
 
 
-def resolve(value, cwd):
+def resolve(value: str | None, cwd: str | None) -> str | None:
     """起点の語 → 比べる形の絶対パス。決まらなければ None(止めない)。"""
     if value is None:
         return None
@@ -113,7 +119,7 @@ def resolve(value, cwd):
     return norm(v)
 
 
-def check_path(tool, value, cwd):
+def check_path(tool: str, value: str | None, cwd: str | None) -> None:
     for word in braces(value or ""):
         p = resolve(word, cwd) if value is not None else None
         if p is not None and is_wide(p):
@@ -124,9 +130,10 @@ BRACES_MAX = 256   # 1 つの語の波括弧を開く数の上限。超えたら
 BRACE_RE = re.compile(r"(?<!\$)\{([^{}]*)\}")   # 一番内側の波括弧(${名前} は変数なので外す)
 
 
-def braces(word):
+def braces(word: str) -> list[str]:
     """シェルの波括弧(~/{*,.*}・~/{,.}*)を、開いた後の語の並び(入れ子でなければ書いた順)にする。{a..z} の並びは * と読む。"""
-    out, todo = [], [word]
+    out: list[str] = []
+    todo = [word]
     while todo:
         w = todo.pop()
         m = next((m for m in BRACE_RE.finditer(w) if "," in m.group(1) or ".." in m.group(1)), None)
@@ -141,12 +148,12 @@ def braces(word):
 BRACKET_RE = re.compile(r"\[[!^]?\]?(?:\[:\w+:\]|[^\]])*\]")   # 角括弧の型([a-z]・[!.]・[]x]・[[:alnum:]])
 
 
-def takes_all(part):
+def takes_all(part: str) -> bool:
     """区切り 1 つ分の型が、名前を 1 字も決めずにフォルダの中を全部取るか(*・?*・[a-z]*・.*)。空の区切り(末尾の /)と . も、場所を狭めない。"""
     return BRACKET_RE.sub("", part).replace("*", "").replace("?", "") in ("", ".")
 
 
-def shell_start(pattern):
+def shell_start(pattern: str) -> str:
     """シェルが開く型の起点。末尾の「中を全部取る区切り」を落とす: ~/* と /Users/*/* は ~ と /Users の中を全部探すのと同じ。
     名前を決める区切り(~/.claude*/settings.json・~/*/x)は、開いた先がその名前の物だけなので型のまま残す。** は、シェルの設定
     (globstar・zsh)によってその場所の下を全部たどるので、後ろに名前が在っても手前のフォルダを起点と見る。"""
@@ -159,7 +166,7 @@ def shell_start(pattern):
     return "/".join(parts) or ("/" if pattern.startswith("/") else ".")
 
 
-def is_wide(path):
+def is_wide(path: str) -> bool:
     """比べる形の絶対パスが WIDE のどれかか。シェルが開く型が残っていれば、開いた先に WIDE のどれかが入りうるか(/hom*・/*/<利用者>)。"""
     k = key(path)
     if not any(ch in k for ch in SHELL_GLOB):
@@ -168,7 +175,7 @@ def is_wide(path):
     return any(len(parts) == len(w) and all(map(fnmatch.fnmatchcase, w, parts)) for w in (p.split("/") for p in WIDE))
 
 
-def glob_root(pattern):
+def glob_root(pattern: str) -> str:
     """Glob のツールの型から、字のまま決まる頭の部分(最初の型の字を含む区切りの前まで)。このツールはそこから下を全部たどって型に当てるので、
     型の後ろに名前が在っても起点は狭まらない(シェルが開く型の shell_start と違う)。"""
     parts = pattern.replace("\\", "/").split("/")

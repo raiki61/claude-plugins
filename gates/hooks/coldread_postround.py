@@ -1,17 +1,23 @@
 """coldread-gate.py の部品: 投稿のゲートの書き直しの回の記録と、読み手に読ませる本文の選び。本文の指紋(fingerprint)・
 書き手と投稿先の組ごとの前の回の記録(load_round・save_round・drop_round)・読む本文の選び(_Picked)。"""
+from __future__ import annotations
+
 import hashlib
 import json
 import os
 import re
 import time
+from typing import NoReturn, Protocol
 
 from coldread_lib import read_dict, remove_file, write_private
 from coldread_common import _lost, DENY_STREAK_WINDOW, STATE_DIR
 from coldread_dispatch import owner_view, sent_digests
 from coldread_classify import DISPATCH_SUB
+from coldread_screen import Dest
+from coldread_body import Analysis
 from coldread_log import GATE_VERSION, same_post
-from coldread_verdict import allow
+from coldread_findings import Findings, ReaderShape
+from coldread_verdict import allow, Round
 from coldread_doc_state import _remember
 from coldread_postnotes import OWNER_NOTE
 
@@ -20,7 +26,7 @@ _FP_SALTS = [int(hashlib.sha256(b"coldread-fp-%d" % i).hexdigest()[:16], 16) for
 _MASK64 = (1 << 64) - 1
 
 
-def fingerprint(text):
+def fingerprint(text: str) -> str:
     """本文の指紋(5 字の断片の MinHash を 16 個、16 進 64 字)。本文を復元できない形で、書き直しの近さだけを比べる。"""
     t = re.sub(r"\s+", " ", text.strip())
     shingles = {t[i:i + 5] for i in range(max(1, len(t) - 4))}
@@ -38,27 +44,30 @@ ROUND_DIR = os.path.join(STATE_DIR, "rounds")
 ROUND_SAME = 8
 
 
-def _pair_key(session, target):
+def _pair_key(session: str, target: str) -> str:
     return hashlib.sha256(("%s\0%s" % (session, target)).encode("utf-8")).hexdigest()
 
 
-def _round_path(session, target):
+def _round_path(session: str, target: str) -> str:
     return os.path.join(ROUND_DIR, _pair_key(session, target)[:32] + ".json")
 
 
-def load_round(session, target, fp):
-    """同じ投稿の前の回の記録({round, body, found, fp, t, v})。無い・古い・別の版の・本文が似ていない(別の投稿)なら None。"""
-    prev = read_dict(_round_path(session, target))
-    if not (prev is not None and isinstance(prev.get("t"), (int, float)) and isinstance(prev.get("body"), str)
-            and isinstance(prev.get("found"), dict) and isinstance(prev.get("round"), int)):
+def load_round(session: str, target: str, fp: str) -> Round | None:
+    """同じ投稿の前の回の記録(save_round が書いた物)。無い・古い・別の版の・本文が似ていない(別の投稿)なら None。"""
+    prev = read_dict(_round_path(session, target)) or {}
+    at, body, number = map(prev.get, ("t", "body", "round"))
+    try:
+        found = Findings.of(prev.get("found"), ())
+    except ReaderShape:
+        return None
+    if not (isinstance(at, (int, float)) and isinstance(body, str) and isinstance(number, int)):
         return None   # 壊れた記録は無いものとして、1 回目の読み方に戻る
-    if (time.time() - prev["t"] > DENY_STREAK_WINDOW or prev.get("v") != GATE_VERSION
-            or not same_post(fp, prev.get("fp"), ROUND_SAME)):
+    if time.time() - at > DENY_STREAK_WINDOW or prev.get("v") != GATE_VERSION or not same_post(fp, prev.get("fp"), ROUND_SAME):
         return None   # 別の版の回は続けて止まった数にも足さない(deny_streak)ので、ここでも 1 回目から読み直す
-    return prev
+    return Round(number, body, found)
 
 
-def save_round(session, target, fp, body, found, round_no):
+def save_round(session: str, target: str, fp: str, this: Round) -> None:
     try:
         os.makedirs(ROUND_DIR, exist_ok=True)
         now = time.time()
@@ -70,13 +79,23 @@ def save_round(session, target, fp, body, found, round_no):
             except OSError:  # noqa: S110
                 pass   # 消せない古い記録が 1 つ在っても、この回の記録は書く
         write_private(_round_path(session, target), json.dumps(   # 本文を持つので本人だけが読める
-            {"round": round_no, "t": now, "v": GATE_VERSION, "fp": fp, "body": body, "found": found}, ensure_ascii=False))
+            {"round": this.number, "t": now, "v": GATE_VERSION, "fp": fp, "body": this.body, "found": this.found.raw()}, ensure_ascii=False))
     except OSError as exc:
         _lost("回の記録を書けない", exc)   # 記録できなくても検査は続く(次の回が 1 回目の読み方に戻るだけ)
 
 
-def drop_round(session, target):
+def drop_round(session: str, target: str) -> None:
     remove_file(_round_path(session, target), _lost, "回の記録を消せない")   # 1 回目で通った投稿は記録が無い
+
+
+class Stopper(Protocol):
+    """投稿を止める・記録する口(coldread_post の _Post)。"""
+
+    def record(self, text: str) -> None:
+        """判定の 1 行を記録に残す。"""
+
+    def stop(self, kind: str, message: str) -> NoReturn:
+        """訳 message を添えて止める。"""
 
 
 class _Picked:
@@ -84,20 +103,25 @@ class _Picked:
     文脈ゼロで読む(owner_view)。送った要約は、読み手を走らせたかにかかわらず通すときに覚える(sent。送った後に直せない指摘を
     出さない。タスク 5bb988)。"""
 
-    def __init__(self, analysis):
+    owner_only: bool   # 読むのが持ち主への問いだけか。ここから下の 4 つは stop_or_pass が決める
+    body: str          # 代表の本文
+    text: str          # 読み手に渡す字
+    fp: str            # text の指紋
+
+    def __init__(self, analysis: Analysis) -> None:
         self.analysis = analysis
         self.peers = [b for b in analysis.candidates if self._peer(b)]
         self.owner_text = "".join(owner_view(b) for b in self.peers)
         self.bodies = [b for b in analysis.candidates if not self._peer(b) and len(b.strip()) >= 200]
-        self.owner_only = self.body = self.text = self.fp = None
 
-    def _peer(self, b):
-        return all((sub or ())[:1] == (DISPATCH_SUB,) for sub, _, cands, _, _ in self.analysis.calls if b in cands)
+    def _peer(self, b: str) -> bool:
+        return all((call.sub or ())[:1] == (DISPATCH_SUB,) for call in self.analysis.calls if b in call.candidates)
 
-    def sent(self):
+    def sent(self) -> None:
+        """送った要約の中身を、読んだ物として覚える。"""
         _remember([d for b in self.peers for d in sent_digests(b)])
 
-    def stop_or_pass(self, post):
+    def stop_or_pass(self, post: Stopper) -> None:
         """読む本文が無ければ通し、外に出す本文と持ち主への問いが同居すれば止める。どちらでもなければ、読む本文を決める。"""
         bodies, owner_text, peers = self.bodies, self.owner_text, self.peers
         if bodies and owner_text:
@@ -114,14 +138,13 @@ class _Picked:
         # 待ち時間が本文の数だけ増える)。取りこぼしの受容は gates/README.md「Reach of the net (honest limits)」
         self.owner_only = not bodies
         self.body = max([b for b in peers if owner_view(b)] if self.owner_only else bodies, key=len)
-        self.text = owner_text if self.owner_only else self.body   # 読み手に渡す字
+        self.text = owner_text if self.owner_only else self.body
         self.fp = fingerprint(self.text)
 
-    def target_and_dest(self):
+    def target_and_dest(self) -> tuple[str, Dest | None]:
         """(投稿先の記録の名前, 画面を引く宛先)。投稿先の解釈で例外が出てもゲートを落とさない(落ちるとフックのクラッシュ=
         無検査で通る)。解釈できないときは文脈ゼロ側(厳しい側)へ倒れる。"""
         try:
-            target, dest = self.analysis.target_of(self.body)
+            return self.analysis.target_of(self.body)
         except Exception:
-            target, dest = "-", None
-        return target, dest
+            return "-", None

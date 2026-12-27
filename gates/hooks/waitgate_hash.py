@@ -1,5 +1,9 @@
 """waitgate の字の読みの部品: # をコメントの始まりと読むか(comment_at)と、文字列ごとの # の位置と読み方(hash_kinds の 1 回の読み _HashScan)。"""
+from __future__ import annotations
+
+import dataclasses
 import re
+from collections.abc import Callable
 
 import waitgate_flags as flags
 from gate_chars import find_or_end, past, unescaped
@@ -17,7 +21,7 @@ _ARRAY_OPEN = re.compile(r"(?:^|[\n;&|({]|\b(?:declare|local|typeset|readonly|ex
                          r"[A-Za-z_]\w*(?:\[[^\]\n]*\])?\+?=$")
 
 
-def comment_at(text, index):
+def comment_at(text: str, index: int) -> bool:
     """text[index] の # をコメントの始まり(語の頭)と読むか。迷う # は COMMENTS のとおりに読む(read_both_ways が両方で見る)。
     迷わない # まで読み替えると、本物のコメントの中の `'`・`<<WORD`・ループの語をコードと読み、後の行のループを見落としたり、
     走らないループの語で止めたりする。"""
@@ -28,7 +32,7 @@ def comment_at(text, index):
     return kind == COMMENT
 
 
-def hash_kinds(text, depth=0):
+def hash_kinds(text: str, depth: int = 0) -> dict[int, int]:
     r"""text の、引用符の外の # の位置ごとの読み方(CODE・COMMENT・UNSURE)。載っていない位置は UNSURE。
 
     - 語の頭(行の頭・空白・`;`・`&`・`|`・`<`・`>` の後)の # はコメント。ただし、閉じていない `${ }`・`[[ ]]`・`(( ))`・
@@ -52,67 +56,76 @@ def hash_kinds(text, depth=0):
     return kinds
 
 
+@dataclasses.dataclass
+class _Frame:
+    """_HashScan の段 1 つ。"""
+
+    kind: str   # code・sub=$( )・`=`…`・"=二重引用
+    opens: list[int] = dataclasses.field(default_factory=lambda: [0, 0, 0])   # この段で開いた {・[・( の数
+    close: int = -1   # `…` の段の、閉じる ` の位置
+
+
 class _HashScan:
     """hash_kinds の 1 回の読み。字を先頭から 1 度だけ読み、読みの状態(開いた段・行のつなぎ・引用した字・読み待ちの
     ヒアドキュメント・迷う # の続く所)を持つ。字の種類ごとの読みは _on_* のメソッド(字の位置と今の段を受け、次に読む位置を返す)で、
     どの字をどれで読むかは表(_QUOTED・_CODE)に在る。"""
 
-    def __init__(self, text, depth):
+    def __init__(self, text: str, depth: int) -> None:
         self.text, self.depth, self.size = text, depth, len(text)
-        self.kinds = {}
-        self.frames = [["code", 0, 0, 0, -1]]   # 段(code・sub=$( )・`=`…`・"=二重引用)と、{・[・( の開いた数と、閉じる ` の位置
-        self.joins = {}       # 行をつなぐ \ と改行の、改行の位置 → 迷う # の後のつなぎか
-        self.escaped = set()  # \ で引用した字の位置
-        self.pending = []     # この行で始まり、次の行から中身を読むヒアドキュメント(終わりの語, -, 引用したか)
+        self.kinds: dict[int, int] = {}
+        self.frames = [_Frame("code")]
+        self.joins: dict[int, bool] = {}       # 行をつなぐ \ と改行の、改行の位置 → 迷う # の後のつなぎか
+        self.escaped: set[int] = set()  # \ で引用した字の位置
+        self.pending: list[tuple[str, bool, bool]] = []     # この行で始まり、次の行から中身を読むヒアドキュメント(終わりの語, -, 引用したか)
         self.unsure_until = self.line_end = -1
 
-    def run(self):
+    def run(self) -> dict[int, int]:
         """段ごとに、次の止まる字を探し、その字の読みを段の表(_QUOTED・_CODE)で引く。止まる字が残っていなければ終わる。"""
         index = 0
         while index < self.size:
             frame = self.frames[-1]
-            event, reads = (_HASH_QUOTED_EVENT, self._QUOTED) if frame[0] == '"' else (_HASH_EVENT, self._CODE)
+            event, reads = (_HASH_QUOTED_EVENT, self._QUOTED) if frame.kind == '"' else (_HASH_EVENT, self._CODE)
             match = event.search(self.text, index)
             if match is None:
                 break
             index = reads[self.text[match.start()]](self, match.start(), frame)
         return self.kinds
 
-    def _on_quoted_backslash(self, index, frame):
+    def _on_quoted_backslash(self, index: int, frame: _Frame) -> int:
         """二重引用の中の \\。次の字ごと越える。"""
         return index + 2
 
-    def _on_double_quote(self, index, frame):
+    def _on_double_quote(self, index: int, frame: _Frame) -> int:
         """"。二重引用の段の中なら閉じ、外なら開く。"""
         return self._toggle('"', index, frame)
 
-    def _on_backtick(self, index, frame):
+    def _on_backtick(self, index: int, frame: _Frame) -> int:
         """`。`…` の段の中なら閉じ、ほかは開く。"""
         return self._toggle("`", index, frame)
 
-    def _toggle(self, char, index, frame):
-        if frame[0] == char:
+    def _toggle(self, char: str, index: int, frame: _Frame) -> int:
+        if frame.kind == char:
             self.frames.pop()
         else:
-            self.frames.append([char, 0, 0, 0, -1])
+            self.frames.append(_Frame(char))
         return index + 1
 
-    def _on_dollar(self, index, frame):
+    def _on_dollar(self, index: int, frame: _Frame) -> int:
         """$。$( は置換の段を開く。$(( )) は ( を 1 つ開いた置換と数える。ほかの $ は字。"""
         if not self.text.startswith("$(", index):
             return index + 1
         arithmetic = self.text.startswith("$((", index)
-        self.frames.append(["sub", 0, 0, int(arithmetic), -1])
+        self.frames.append(_Frame("sub", opens=[0, 0, int(arithmetic)]))
         return index + 2 + arithmetic
 
-    def _on_backslash(self, index, frame):
+    def _on_backslash(self, index: int, frame: _Frame) -> int:
         if self.text.startswith("\n", index + 1):
             self.joins[index + 1] = index < self.unsure_until
         else:
             self.escaped.add(index + 1)
         return index + 2
 
-    def _on_newline(self, index, frame):
+    def _on_newline(self, index: int, frame: _Frame) -> int:
         """改行。この行で始まったヒアドキュメントの中身を飛ばし、読める物は別のコマンドとして読む。"""
         text = self.text
         index += 1
@@ -125,38 +138,40 @@ class _HashScan:
         self.pending = []
         return index
 
-    def _on_single_quote(self, index, frame):
+    def _on_single_quote(self, index: int, frame: _Frame) -> int:
         """引用の外の '。閉じの次まで飛ばす($'…' は中の \\ が次の字を引用する)。"""
         text = self.text
         if index and text[index - 1] == "$" and index - 1 not in self.escaped:
-            return _ANSI_QUOTED.match(text, index + 1).end()
+            quoted = _ANSI_QUOTED.match(text, index + 1)
+            assert quoted is not None   # 0 字にも当たる
+            return quoted.end()
         return past(text, "'", index + 1)
 
-    def _on_open(self, index, frame):
+    def _on_open(self, index: int, frame: _Frame) -> int:
         """{・[・(。"""
         text, char = self.text, self.text[index]
-        slot = 1 + "{[(".index(char)
+        slot = "{[(".index(char)
         prev = text[index - 1] if index else "\n"
         # 数えるのは、中の # をシェルがコメントにしないことのある括弧だけ: ${ }・[[ ]]・(( ))・$(( ))・語の中の ( (@( ) など)
         # と、それらの中の括弧。ただの { } のまとまり・サブシェルの ( )・配列の a=( )・[ ] の試験の中の # はコメント
-        if frame[slot] or (char == "{" and prev == "$" and index - 1 not in self.escaped) \
+        if frame.opens[slot] or (char == "{" and prev == "$" and index - 1 not in self.escaped) \
                 or (char != "{" and text.startswith(char, index + 1)) \
                 or (char == "(" and (prev not in " \t\n;&|<>()" or index - 1 in self.escaped)
                     and not (prev == "=" and _ARRAY_OPEN.search(text, max(0, index - 200), index))):
-            frame[slot] += 1
+            frame.opens[slot] += 1
         return index + 1
 
-    def _on_close(self, index, frame):
+    def _on_close(self, index: int, frame: _Frame) -> int:
         """}・]・)。"""
         char = self.text[index]
-        slot = 1 + "}])".index(char)
-        if char == ")" and frame[0] == "sub" and not frame[3]:
+        slot = "}])".index(char)
+        if char == ")" and frame.kind == "sub" and not frame.opens[2]:
             self.frames.pop()
         else:
-            frame[slot] = max(frame[slot] - 1, 0)
+            frame.opens[slot] = max(frame.opens[slot] - 1, 0)
         return index + 1
 
-    def _on_hash(self, index, frame):
+    def _on_hash(self, index: int, frame: _Frame) -> int:
         """#。読み方(CODE・COMMENT・UNSURE)を決めて kinds に置き、コメントなら行の終わり(`…` の中は閉じる ` まで)へ飛ぶ。"""
         kind = self.kinds[index] = self._kind_at(index, frame)
         if self.line_end < index:   # 同じ行の # ごとに行の終わりを探し直さない(改行の無い長い行で掛け算にしない)
@@ -165,13 +180,13 @@ class _HashScan:
             self.unsure_until = self.line_end
         if kind != COMMENT:
             return index + 1
-        if frame[0] != "`":
+        if frame.kind != "`":
             return self.line_end
-        if frame[4] < index:   # 閉じる ` は段ごとに一度だけ探す(コメントごとに探すと長さの 2 乗)
-            frame[4] = unescaped(self.text, "`", index)
-        return min(self.line_end, frame[4])
+        if frame.close < index:   # 閉じる ` は段ごとに一度だけ探す(コメントごとに探すと長さの 2 乗)
+            frame.close = unescaped(self.text, "`", index)
+        return min(self.line_end, frame.close)
 
-    def _kind_at(self, index, frame):
+    def _kind_at(self, index: int, frame: _Frame) -> int:
         """index の # の読み方。前の字(\\ と改行の行継続は、つないだ先の前の字)と、開いた括弧と、迷う # の後かで決める。"""
         text = self.text
         at, sure = index - 1, True
@@ -181,22 +196,22 @@ class _HashScan:
         prev = text[at] if at >= 0 else "\n"
         if at in self.escaped or prev not in " \t\n;&|<>()":
             return CODE
-        if prev in "()" or frame[1] or frame[2] or frame[3] or not sure or index < self.unsure_until:
+        if prev in "()" or any(frame.opens) or not sure or index < self.unsure_until:
             return UNSURE
         return COMMENT
 
-    def _on_heredoc_head(self, index, frame):
+    def _on_heredoc_head(self, index: int, frame: _Frame) -> int:
         """< の字。`<<WORD` なら、次の行から読む中身として pending に積む。"""
         match = HEREDOC.match(self.text, index)
         if not match:
             return index + 1
         quoted = any(quote in match.group("raw") for quote in "'\"\\")
-        self.pending.append((heredoc_word(match), match.group("dash"), quoted))
+        self.pending.append((heredoc_word(match), bool(match.group("dash")), quoted))
         return match.end()
 
     # 止まる字 → 読み。二重引用の段の中と外
-    _QUOTED = {"\\": _on_quoted_backslash, '"': _on_double_quote, "`": _on_backtick, "$": _on_dollar}
-    _CODE = {
+    _QUOTED: dict[str, Callable[[_HashScan, int, _Frame], int]] = {"\\": _on_quoted_backslash, '"': _on_double_quote, "`": _on_backtick, "$": _on_dollar}
+    _CODE: dict[str, Callable[[_HashScan, int, _Frame], int]] = {
         "\\": _on_backslash, "\n": _on_newline, "'": _on_single_quote, '"': _on_double_quote, "`": _on_backtick, "$": _on_dollar,
         **dict.fromkeys("{[(", _on_open), **dict.fromkeys("}])", _on_close), "#": _on_hash, "<": _on_heredoc_head,
     }

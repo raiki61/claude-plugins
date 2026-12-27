@@ -1,12 +1,17 @@
 """searchgate の探すツールごとの引数の読み: find・bfs・fd・rg・grep -r の起点、前置(nice・sudo・xargs・parallel など)を
 越えた走るコマンド、殻(bash -c・標準入力)に渡す中身。前段の粗選別の has_search_word もここに在る。
 """
+from __future__ import annotations
+
 import itertools
 import math
 import os
 import posixpath
 import re
 import shlex
+import types
+from collections.abc import Sequence
+from typing import Protocol
 
 from searchgate_limits import PARALLEL_MAX
 
@@ -23,7 +28,7 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 
 # 後ろに走らせるコマンドを取る前置。coldread の command_start が飛ばす物(env・timeout など)のほかに、ここで越える
 # 前置の旗のうち値を取る物(値ごと飛ばす)。旗と数(chrt の優先度・nice -19)を飛ばした次の語を、走るコマンドと見る
-HOPS = {"nice": {"-n"}, "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}, "doas": {"-u", "-C"},
+HOPS: dict[str, set[str]] = {"nice": {"-n"}, "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}, "doas": {"-u", "-C"},
         # xargs は GNU と BSD の値を取る旗(GNU の長い形も)。-e・-i・-l と --eof・--replace・--max-lines の値は
         # = か語に付けてだけ渡る
         "xargs": {"-I", "-n", "-P", "-L", "-s", "-d", "-E", "-a", "-J", "-R", "-S", "--arg-file", "--delimiter",
@@ -59,6 +64,14 @@ HOPS = {"nice": {"-n"}, "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t",
         "arch": set(), "chrt": set(), "builtin": set()}
 
 
+class _Command(Protocol):
+    """coldread の単純コマンドのうち、stdin_scripts が読む所。"""
+
+    args: list[str]
+    redirects: list[tuple[str, str]]
+    ops: list[tuple[str, int]]
+
+
 # 前段の粗選別: 探すツールの語もシェルの入れ子も無いコマンドは、解析部を読み込まずに通す(Bash のたびに走るので)
 # grep は再帰の旗の在るときだけ読む(`| grep foo` のたびに解析部を読み込まない)。Claude Code の grep は ugrep で走り、
 # -NUM(-5・-5r)と --depth も下をたどるので、数の旗も読む。旗を引用符で囲んでも('-r')シェルは同じに渡す
@@ -67,15 +80,17 @@ WORD_RE = re.compile(r"(?<![\w.-])(?:find|bfs|gfind|fd|fdfind|rg|rgrep)(?![\w.-]
                      r"|--dereference-recursive|--directories|--depth)", re.S)
 
 
-def has_search_word(text):
+def has_search_word(text: str) -> bool:
     """text に探すツールの語が在るか。bash -c・eval・$( ) の中も、字としては同じ文字列に在る。`printf 'cd /\\nfind .' | sh` の \\n は
     改行と見る。"""
     return bool(WORD_RE.search(text.replace("\\n", "\n").replace("\\t", "\t")))
 
 
-def scan(args, short_val, long_val):
+def scan(args: list[str], short_val: set[str], long_val: set[str]) -> tuple[list[tuple[str, str]], list[str]]:
     """旗と位置引数を分ける → (旗の (名前, 値) の列, 位置引数の列)。-abc の束ね・--x=v・-- の後を読む。"""
-    opts, pos, i = [], [], 0
+    opts: list[tuple[str, str]] = []
+    pos: list[str] = []
+    i = 0
     while i < len(args):
         a = args[i]
         if a == "--":
@@ -94,12 +109,12 @@ def scan(args, short_val, long_val):
     return opts, pos
 
 
-def _next_word(args, i):
+def _next_word(args: list[str], i: int) -> tuple[int, str]:
     """旗が値に取る、args[i] の次の語 → (その位置, 語。無ければ空の字)。"""
     return i + 1, args[i + 1] if i + 1 < len(args) else ""
 
 
-def _scan_short(args, i, short_val, opts):
+def _scan_short(args: list[str], i: int, short_val: set[str], opts: list[tuple[str, str]]) -> int:
     """scan の、束ねた短い旗の語 args[i]。旗を opts に足し、読み終えた語の位置(次の語を値に取ったなら、その位置)を返す。"""
     a = args[i]
     for j in range(1, len(a)):
@@ -124,13 +139,13 @@ FIND_NEWER_RE = re.compile(r"-newer[aBcmt][aBcmt]")
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 
 
-def find_starts(args):
+def find_starts(args: list[str]) -> list[str]:
     """find・bfs・gfind の起点。前の旗(-H -L -P -E -X -d -s -x -O3 -j8・値を取る -D -S・BSD の -f <起点>)の後、
     式(- か ( か ! で始まる語)の前までの語。起点が無ければ . (GNU と bfs の既定)。
 
     式の後ろの語も起点と読む: Claude Code は find を bfs で走らせ、bfs はどこに書いた起点もたどる(`find . -name x /`)。
     式の中では、値を取る旗の値(FIND_VALUE。`-path "/Users/me/*"` の型は起点でない)と、-exec などの後ろの ; か + までを飛ばす。"""
-    starts = []
+    starts: list[str] = []
     i = _find_flags_end(args, starts)
     while i < len(args):
         a = args[i]
@@ -146,7 +161,7 @@ def find_starts(args):
     return starts or ["."]
 
 
-def _find_flags_end(args, starts):
+def _find_flags_end(args: list[str], starts: list[str]) -> int:
     """find_starts の、式の前の旗(値を取る旗は値ごと)を読み終えた位置。BSD の -f <起点> の起点は starts に足す。"""
     i = 0
     while i < len(args) and args[i].startswith("-") and args[i] != "-":
@@ -165,7 +180,7 @@ def _find_flags_end(args, starts):
     return i
 
 
-def exec_end(args, i):
+def exec_end(args: list[str], i: int) -> int:
     r"""args[i] の -exec などを閉じる語(; か、{} の直後の +)の位置。閉じが無ければ len(args)。+ は {} の直後でだけ閉じる
     (前は + の語で閉じたと見て、`find . -exec rg + -newer / \;` の / を見落とした)。"""
     j = i + 1
@@ -174,9 +189,10 @@ def exec_end(args, i):
     return j
 
 
-def find_execs(args):
+def find_execs(args: list[str]) -> list[tuple[list[str], bool]]:
     """find の -exec・-ok(cwd で走る)と -execdir・-okdir(見つけた物の所で走る)の後ろのコマンド → (語の列, 所で走るか) の列。"""
-    out, i = [], 0
+    out: list[tuple[list[str], bool]] = []
+    i = 0
     while i < len(args):
         if args[i] in FIND_EXEC:
             j = exec_end(args, i)
@@ -213,12 +229,15 @@ GREP_LONG = {"--regexp", "--file", "--max-count", "--after-context", "--before-c
 FD_PLACEHOLDER_RE = re.compile(r"\{(?:/|//|\.|/\.)?\}")
 
 
-def fd_split(args):
+def fd_split(args: list[str]) -> tuple[list[str], list[list[str]]]:
     """fd の引数 → (fd そのものの引数, -x・-X・--exec・--exec-batch の後ろの走らせるコマンドの語の列の列)。走らせるコマンドは、
     ; の語か fd の引数の終わりまで(fd は ; の後ろをまた fd の引数と読む)。"""
-    own, runs, i = [], [], 0
+    own: list[str] = []
+    runs: list[list[str]] = []
+    i = 0
     while i < len(args):
-        a, start = args[i], None
+        a = args[i]
+        start: list[str] | None = None
         if a == "--":
             own += args[i:]
             break
@@ -236,7 +255,7 @@ def fd_split(args):
     return own, runs
 
 
-def _fd_long(args, i, a, own):
+def _fd_long(args: list[str], i: int, a: str, own: list[str]) -> tuple[int, list[str] | None]:
     """fd_split の、-- で始まる長い旗の語 a(args[i])。答えは _fd_short と同じ。"""
     name, eq, val = a.partition("=")
     if name in ("--exec", "--exec-batch"):
@@ -248,7 +267,7 @@ def _fd_long(args, i, a, own):
     return i, None
 
 
-def _fd_short(args, i, a, own):
+def _fd_short(args: list[str], i: int, a: str, own: list[str]) -> tuple[int, list[str] | None]:
     """fd_split の、- で始まる短い旗の語 a(args[i])。fd そのものの引数を own に足す。→ (読み終えた語の位置,
     -x・-X の後ろの走らせるコマンドの頭の語の列か、-x・-X でなければ None)。"""
     start = None
@@ -269,7 +288,7 @@ def _fd_short(args, i, a, own):
     return i, start
 
 
-def starts_of(name, args, piped, xargs=False):
+def starts_of(name: str, args: list[str], piped: bool, xargs: bool | str = False) -> list[str]:
     """ツール name の引数 args から起点を返す。探さない形(grep の再帰でない・stdin を読む)なら []。
 
     piped は前がパイプのとき(rg は起点の無いとき stdin を読み、cwd を探さない。grep -r は前がパイプでも cwd を探す
@@ -305,13 +324,13 @@ def starts_of(name, args, piped, xargs=False):
     return []
 
 
-def command_words(cr, words):
+def command_words(cr: types.ModuleType, words: list[str]) -> tuple[list[str], bool | str]:
     """前置を越えた語の列と、xargs・parallel の後ろか(parallel の後ろなら "parallel")。前置(nice -n 19 find …・xargs -0 rg …)の
     後の env・timeout なども越える(nice -n 19 timeout 300 find …)。パスで書いた前置(/usr/bin/time・/usr/bin/env)も名前で越える。
     語の列は元の語の列の後ろの部分のまま返す(find の引数を元の語の列から取り直すので)。コマンド名の位置の展開だけの語
     (`$(true) find …`・`$SUDO rg …`・`` `true` rg …``)も越える: 展開は空にも前置にもなりうるので、後ろの語をコマンドと見て読む
     (前はその語をコマンド名と読み、後ろの find・rg を見ずに通していた)。"""
-    hops = False
+    hops: bool | str = False
     words = words[cr.command_start(words, skipped=[]):]
     while words:
         base = os.path.basename(words[0])
@@ -326,7 +345,7 @@ def command_words(cr, words):
     return words, hops
 
 
-def shell_stdin(args):
+def shell_stdin(args: list[str]) -> bool:
     """bash・sh などが標準入力のスクリプトを走らせるか(-c が無く、スクリプトのファイルを取らないか、-s が在る)。"""
     args = [a for a in args if not re.fullmatch(r"__HEREDOC\d+__", a)]
     i = 0
@@ -343,10 +362,10 @@ def shell_stdin(args):
     return True
 
 
-def stdin_scripts(cr, cmds, k, c, bodies):
+def stdin_scripts(cr: types.ModuleType, cmds: Sequence[_Command], k: int, c: _Command, bodies: list[str]) -> list[str]:
     """k 番目のコマンド(標準入力を読むシェル)が読むスクリプト: 自分のヒアドキュメント・<<< の文字列・前の echo・printf からの
     パイプの中身。"""
-    out = list(cr.own_heredocs(c.args, bodies)) + [t for op, t in c.redirects if op == "<<<"]
+    out: list[str] = list(cr.own_heredocs(c.args, bodies)) + [t for op, t in c.redirects if op == "<<<"]
     if k and any(op == "|" for op, _ in c.ops):
         words, _ = command_words(cr, cmds[k - 1].args[cr.command_start(cmds[k - 1].args):])
         if words[:1] in (["echo"], ["printf"]):
@@ -359,10 +378,11 @@ def stdin_scripts(cr, cmds, k, c, bodies):
 _PARALLEL_MARKS = (":::", ":::+", "::::", "::::+")
 
 
-def _parallel_inputs(words):
+def _parallel_inputs(words: list[str]) -> tuple[list[str], list[list[str]]]:
     """parallel の後ろの語を (コマンドの語の列, 印ごとの値の列) に分ける。値を読むファイルの印の値は、決まらない値の印 {} 1 つ。"""
     cut = next((i for i, w in enumerate(words) if w in _PARALLEL_MARKS), len(words))
-    groups, files = [], False
+    groups: list[list[str]] = []
+    files = False
     for w in words[cut:]:
         if w in _PARALLEL_MARKS:
             files = w.startswith("::::")
@@ -372,7 +392,7 @@ def _parallel_inputs(words):
     return words[:cut], groups
 
 
-def parallel_words(words):
+def parallel_words(words: list[str]) -> list[str]:
     """GNU parallel の後ろのコマンドの語。::: の後ろの値は、コマンドに {} が在ればそこに、無ければ後ろに足して走らせるので、
     ::: の印を除いて後ろに並べる(`parallel rg foo ::: / ~` は rg foo / と rg foo ~ を走らせる)。:::: の後ろは値を読むファイル
     なので、決まらない値の印 {} に替える。"""
@@ -384,7 +404,7 @@ def parallel_words(words):
 _SUBSTITUTION_RE = re.compile(r"\$\(|`[^`]*`")
 
 
-def parallel_lines(cr, words):
+def parallel_lines(cr: types.ModuleType, words: list[str]) -> list[str] | None:
     """GNU parallel が、後ろのコマンドを 1 語の文字列で渡されたとき(`parallel "rg foo {}" ::: /`)・シェルか eval に渡すとき
     (`parallel bash -c 'find {} -name x' ::: /`)・コマンドを持たないとき(`parallel ::: "find / -name x"`。値そのものを走らせる)・引用した区切りか
     置換を語に持つとき(`parallel cd {} '&&' rg foo ::: /`。parallel は引用を足さずに語をつなぐので、シェルには本物の区切り)に、
@@ -405,12 +425,12 @@ def parallel_lines(cr, words):
     return [_filled_template(template, " ".join(combo)) for combo in combos]
 
 
-def _filled_template(template, values):
+def _filled_template(template: str, values: str) -> str:
     """parallel が走らせる 1 行。値は {} の所に、{} が無ければ終わりに足す。"""
     return template.replace("{}", values) if "{}" in template else (template + " " + values).strip()
 
 
-def after_hop(words):
+def after_hop(words: list[str]) -> list[str]:
     """前置(words[0])の旗と、値を取る旗の値と、数を飛ばした残り。1 字の旗を束ねた語(`-0n 2`・`-kS host`)は、値を取る旗が
     語の終わりに在れば次の語を値に取る(語の途中に在れば残りの字が値)。"""
     values, i = HOPS[os.path.basename(words[0])], 1
@@ -428,7 +448,7 @@ def after_hop(words):
     return words[i:]
 
 
-def shell_script(args):
+def shell_script(args: list[str]) -> str | None:
     """bash・sh などの引数から -c の文字列を返す。-c が無ければ None(ファイルか stdin を走らせる)。"""
     i, has_c = 0, False
     while i < len(args):

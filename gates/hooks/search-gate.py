@@ -31,35 +31,46 @@ if・繰り返しの中の代入も、走ったときの値として解く。解
   searchgate_scope   cd と変数の追い(coldread の BodyFiles に足す ScopeFlow)
 このファイルに残すのは、入力の読み(main)・コマンドを単純コマンドに割って見る流れ(check_command・check_simple)・止め方(deny)。
 """
+from __future__ import annotations
+
 import copy
-import json
 import os
 import posixpath
 import re
 import shlex
 import sys
+import types
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 # `sys.path[0]` に頼らない(coldread-gate.py が claude_auth を読むのと同じ)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_shell  # noqa: E402
+from hook_input import HookInput, read_hook_input  # noqa: E402
 from searchgate_limits import READ_COST, READS_MAX, SPENT  # noqa: E402
 from searchgate_paths import WIDE_TEXT, Hit, check_path, glob_root, is_abs, resolve  # noqa: E402
 from searchgate_text import _filled_copy, substitutions, without_quoted_bodies, word_substitutions  # noqa: E402
 from searchgate_tools import (  # noqa: E402
     FD, FD_PLACEHOLDER_RE, FIND, GREP, RG, SHELLS, command_words, fd_split, find_execs, has_search_word, parallel_lines,
     parallel_words, shell_script, shell_stdin, starts_of, stdin_scripts)
-from searchgate_scope import scope_class  # noqa: E402
+from searchgate_scope import ScopeFlow, scope_class  # noqa: E402
+
+if TYPE_CHECKING:   # 型だけに使う(実行のときの依存は増やさない。向きは gates/tach.toml)
+    from searchgate_layout import Command
 
 # 入れ子は 8 段まで読む(`bash -c "bash -c '…'"` の深さ。それより深い中身は、探すツールの語が在れば読み切れないとして止める)
 MAX_DEPTH = 8
 
 
-def check_command(cr, command, cwd, depth=0, outer=None, held=None):
+def check_command(cr: types.ModuleType, command: str, cwd: str | None, depth: int = 0, outer: ScopeFlow | None = None,
+                  held: list[str] | None = None) -> None:
     """Bash のコマンド 1 本を見る。止める起点が在れば Hit を投げる。outer は、このコマンドが外のコマンドの $( … )・bash -c・eval・
     ヒアドキュメントの中身のとき、外の Scope(その単純コマンドの位置に合わせた物)。中で解けない変数を外の代入で解く。held は、
     command が外のコマンドの $( … )・<( … )・` … ` の中身のとき、外の prepare が抜いたヒアドキュメントの本文の並び。"""
     if not _worth_reading(command, depth):
         return
+    text: str | None
+    bodies: list[str]
     text, bodies = cr.prepare(command)
     if held and not bodies:
         # 外の prepare が本文を印(__HEREDOC0__)に替えた後の中身なので、中の印は外の本文を指す(前は本文を持たずに読み直し、
@@ -76,7 +87,7 @@ def check_command(cr, command, cwd, depth=0, outer=None, held=None):
         _check_text(cr, text, cwd, depth, outer, bodies)
 
 
-def _worth_reading(command, depth):
+def _worth_reading(command: str, depth: int) -> bool:
     """command を読みに進むか。入れ子が深すぎる中身に探すツールの語が在るときと、読む字が上限を超えたときは ValueError を投げる。
     depth が 0 なら、1 つのコマンドの検査で読んだ量(SPENT)を 0 に戻し、中身(depth が 1 以上)なら読む字を SPENT に足す。"""
     if depth > MAX_DEPTH:
@@ -88,15 +99,15 @@ def _worth_reading(command, depth):
     if not command.strip():
         return False
     if depth == 0:
-        SPENT.update(reads=0, walks=0, steps=0)
+        SPENT.reset()
     else:
-        SPENT["reads"] += len(command) + READ_COST   # 中身の読み直しは掛け算で増えうる(READS_MAX)
-        if SPENT["reads"] > READS_MAX:
+        SPENT.reads += len(command) + READ_COST   # 中身の読み直しは掛け算で増えうる(READS_MAX)
+        if SPENT.reads > READS_MAX:
             raise ValueError("入れ子の $( ) と cd が多く、探す場所を読み切れない")
     return True
 
 
-def _unparsed(cr, command):
+def _unparsed(cr: types.ModuleType, command: str) -> None:
     """prepare が読めなかったコマンド。探すツールの語が、区切りを引用したヒアドキュメントの本文の中にしか無ければ通し、ほかは
     ValueError を投げる。"""
     # 正規化で読めない形(`$[`・`$$(`・`<<\EOF` など。prepare が None を返す)は、どのコマンドがどこで走るかを決められない
@@ -109,7 +120,7 @@ def _unparsed(cr, command):
     raise ValueError("コマンドを読めない形(`$[ ]`・`<<\\EOF` など)なので、探す起点を決められない")
 
 
-def _check_text(cr, text, cwd, depth, outer, bodies):
+def _check_text(cr: types.ModuleType, text: str, cwd: str | None, depth: int, outer: ScopeFlow | None, bodies: list[str]) -> None:
     """check_command の、prepare した字(か、二重引用の中の置換を埋め草に替えた写し)1 つを、単純コマンドに割って見る。"""
     # 引用の外の $( … ) は 1 段ごとに中を読み直すので、読む段の終わり(MAX_DEPTH)では、前の割り方(中も単純コマンドに割る)で
     # 読む。語に留めたままだと、9 段より深い `$(echo $(…$(rg foo /)…))` の中を読まずに通す
@@ -117,10 +128,12 @@ def _check_text(cr, text, cwd, depth, outer, bodies):
     if tokens is None:
         _check_literal(text, cwd)
         return
-    cmds = cr.split_commands(tokens)
+    cmds: list[Command] = cr.split_commands(tokens)
     files = Scope(cmds, cwd, bodies, text, tokens)
     files.outer = outer
-    seen, places, ticks = set(), {cwd: None}, {}   # places と ticks は、書いた順に見るので dict(集合の代わり)
+    seen: set[str] = set()
+    places: dict[str | None, None] = {cwd: None}
+    ticks: dict[str | None, None] = {}   # places と ticks は、書いた順に見るので dict(集合の代わり)
     for k in range(len(cmds)):
         _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks)
     # 語に割れなかった中身(` … ` など)は、どのコマンドの中かを語の列から決められないので、` を語に持つコマンドの走りうる
@@ -135,18 +148,19 @@ def _check_text(cr, text, cwd, depth, outer, bodies):
                 check_command(cr, inner, place, depth + 1, files if cmds else outer, bodies)
 
 
-def _check_literal(text, cwd):
+def _check_literal(text: str, cwd: str | None) -> None:
     """引用が閉じないなどで語に割れない字: 素の find / だけは字面で拾う(シェルもたいてい走らせないが、落とすと黙って通る)。"""
     m = re.search(r"(?:^|[\s;&|(`])(?:find|bfs|gfind)\s+(?:-[HLP]\s+)*(\S+)", text)
     if m:
         check_path(m.group(0).split()[0].lstrip(";&|(`"), m.group(1).strip("'\""), cwd)
 
 
-def _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks):
+def _check_one(cr: types.ModuleType, cmds: list[Command], k: int, files: ScopeFlow, bodies: list[str], depth: int, seen: set[str],
+               places: dict[str | None, None], ticks: dict[str | None, None]) -> None:
     """k 番目の単純コマンドを、走りうる場所ごとに見る(語の中の置換・代入の語の置換・ヒアドキュメントの本文の置換は check_command で
     読み直す)。見た置換を seen に、走りうる場所を places に、` を語に持つコマンドの場所を ticks に足す。"""
     c = cmds[k]
-    at = cr.command_start(c.args)
+    at: int = cr.command_start(c.args)
     heres = files.at(k, c.args[:at]).cwds_here()
     places.update(dict.fromkeys(heres))
     if any("`" in cr.expanded_text(a)[1] for a in c.args):
@@ -165,7 +179,7 @@ def _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks):
         check_simple(cr, files.at(k, c.args[:at]), cmds, k, c.args[at:], bodies, here, depth)
 
 
-def _written_substitutions(cr, c, bodies):
+def _written_substitutions(cr: types.ModuleType, c: Command, bodies: list[str]) -> list[tuple[str, int | None]]:
     """単純コマンド c が走らせる置換の (中身, 代入の語の番号か None) の並び。引数の語・リダイレクトの行き先(引用の外の置換だけ。
     引用の中の物は _check_text が全部のコマンドの後に見る)・ヒアドキュメントの本文の順で、それぞれの中は書いた順。止める理由には最初に当たった 1 つを返すので、集合に入れて順を失わない(前は集合の順で見て、
     同じコマンドでも理由が起動ごとに替わった)。"""
@@ -174,7 +188,7 @@ def _written_substitutions(cr, c, bodies):
     # (前は同じコマンドの代入を見ず、起点の $D を解けずに通していた)。そこで、2 つ目からの代入の語には、語の番号を添える。
     # 頭に並んだ代入の語(`D=/ x=$(rg foo $D) true` の x=…)も同じ(前は代入だけのコマンドでしか前の語を見ず、通していた)
     lead = next((i for i, a in enumerate(c.args) if not cr.ENV_PREFIX_RE.match(a)), len(c.args))
-    out = [(x, i if 0 < i < lead else None) for i, a in enumerate(c.args) for x in word_substitutions(cr, a)]
+    out: list[tuple[str, int | None]] = [(x, i if 0 < i < lead else None) for i, a in enumerate(c.args) for x in word_substitutions(cr, a)]
     out += [(x, None) for _, d in c.redirects for x in getattr(d, "subs", ())]
     # 区切りを引用しないヒアドキュメントの本文の $( … ) と ` … ` は、どのコマンドの本文でも、そのコマンドの場所で走る
     # (前は本文をシェルに渡すときだけ読み、`cat <<EOF > out.txt` の次の行の `$(find / …)` を通していた)。
@@ -184,7 +198,8 @@ def _written_substitutions(cr, c, bodies):
     return list(dict.fromkeys(out))
 
 
-def check_simple(cr, files, cmds, k, words, bodies, here, depth):
+def check_simple(cr: types.ModuleType, files: ScopeFlow, cmds: list[Command], k: int, words: list[str], bodies: list[str], here: str | None,
+                 depth: int) -> None:
     """k 番目の単純コマンド(前置の環境変数と env などを除いた語 words)を、cwd が here のときとして見る。"""
     words, hops = command_words(cr, words)
     c = cmds[k]
@@ -211,7 +226,7 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
         check_path(name, files.var(start) if "$" in start else start, here)
 
 
-def _tool_args(cr, cmds, k, name, words, hops):
+def _tool_args(cr: types.ModuleType, cmds: Sequence[Command], k: int, name: str, words: list[str], hops: bool | str) -> list[str]:
     """k 番目のコマンドが走らせるツール name(words[0])の引数。parallel は ::: の後ろの値を足す。find の式の括弧か -exec が開いたまま
     区切りが来て、後ろに探すツールの語が在れば ValueError を投げる(投稿の前のゲートと同じく、後ろまで find の引数のつもりと見る)。"""
     if name in FIND and cr.find_left_open(cmds, k) and any(has_search_word(" ".join(c.args)) for c in cmds[k + 1:]):
@@ -219,7 +234,7 @@ def _tool_args(cr, cmds, k, name, words, hops):
     return parallel_words(words[1:]) if hops == "parallel" else words[1:]
 
 
-def _check_parallel_lines(cr, files, words, here, depth):
+def _check_parallel_lines(cr: types.ModuleType, files: ScopeFlow, words: list[str], here: str | None, depth: int) -> bool:
     """parallel の後ろのコマンド words を、::: の値を足した行ごとに見る。行に読めたら真(check_simple はそこで終わる)。"""
     lines = parallel_lines(cr, words)
     if lines is not None:
@@ -229,7 +244,7 @@ def _check_parallel_lines(cr, files, words, here, depth):
     return False
 
 
-def _scripts(cr, cmds, k, name, words, bodies):
+def _scripts(cr: types.ModuleType, cmds: Sequence[Command], k: int, name: str, words: list[str], bodies: list[str]) -> list[str]:
     """eval と殻(bash・sh など)の name が走らせる中身の字の並び: eval の引数か、殻の -c の字か、標準入力のスクリプト。"""
     if name == "eval":
         return [" ".join(words[1:])]
@@ -239,7 +254,7 @@ def _scripts(cr, cmds, k, name, words, bodies):
     return stdin_scripts(cr, cmds, k, cmds[k], bodies) if shell_stdin(words[1:]) else []
 
 
-def _check_runs(cr, files, name, args, here, depth):
+def _check_runs(cr: types.ModuleType, files: ScopeFlow, name: str, args: list[str], here: str | None, depth: int) -> None:
     """find の -exec・-ok などと、fd の -x・-X の後ろの、ツール name が走らせるコマンドを見る。"""
     if name in FIND:
         for run, in_place in find_execs(args):
@@ -255,12 +270,13 @@ def _check_runs(cr, files, name, args, here, depth):
                 check_command(cr, shlex.join(run), here, depth + 1, files)
 
 
-def _live_quoted(word):
+def _live_quoted(word: str) -> str:
     """語 word を、$ を展開される物に残したまま、二重引用で 1 語に包んだ字。"""
     return '"%s"' % re.sub(r'(["\\`])', r"\\\1", word)
 
 
-def before_scope(cr, cmds, k, files, bodies, inner, upto=None):
+def before_scope(cr: types.ModuleType, cmds: list[Command], k: int, files: ScopeFlow, bodies: list[str], inner: str,
+                 upto: int | None = None) -> ScopeFlow:
     """k 番目の eval・bash -c・殻の標準入力の中身 inner の変数を解く Scope。coldread の Scope は eval が在ると全部の変数を
     解かず、inner の中の引用(`bash -c 'find $D'`)や `\\$` の後の $ を字のままと見るが、eval と中の殻はそれも展開する。
     そこで k 番目をただの代入(前置の代入 `D=/ bash -c …` は中の殻の環境に入る)か : に替えた列で、inner の $ を生きた物として
@@ -268,7 +284,7 @@ def before_scope(cr, cmds, k, files, bodies, inner, upto=None):
     export しない代入も中の殻に渡ると見る(止める側に倒す)。upto が在れば、k 番目は代入だけのコマンドで、inner はその upto 番目の
     語の中の置換: 前の語(c.args[:upto])の代入だけを足す。"""
     c = cmds[k]
-    stubs = []
+    stubs: list[Command] = []
     # 前置の語のうち代入だけ(`D=/ timeout 60 bash -c …`・`env D=/ sh -c …` の timeout・env は除く)
     prefix = c.args[:cr.command_start(c.args)] if upto is None else c.args[:upto]
     for args in ([a for a in prefix if cr.ENV_PREFIX_RE.match(a)], [":"]):
@@ -284,11 +300,12 @@ def before_scope(cr, cmds, k, files, bodies, inner, upto=None):
     return before
 
 
-def check_tool(tool, args, cwd):
+def check_tool(hook: HookInput, cwd: str | None) -> None:
     """Glob・Grep のツールを見る。path が無ければ会話の cwd から探す。"""
-    path = args.get("path") or "."
+    tool = hook.tool_name
+    path = hook.text("path") or "."
     if tool == "Glob":
-        pattern = args.get("pattern") or ""
+        pattern = hook.text("pattern")
         if not any(ch in pattern for ch in "*?[{"):
             return   # 字だけの型は 1 つのパスを見るだけで、下をたどらない
         root = glob_root(pattern)
@@ -301,7 +318,7 @@ def check_tool(tool, args, cwd):
     check_path(tool, path, cwd)
 
 
-def deny(cr, tool, start):
+def deny(cr: types.ModuleType, tool: str, start: str) -> None:
     gate_shell.refuse(
         cr, "searchgate", "deny %s %s" % (tool, start),
         "searchgate: %s の起点 %s は / やホームの全体なので止めた。全体を探すとマシン全体が重くなり"
@@ -312,16 +329,11 @@ def deny(cr, tool, start):
     )
 
 
-def main():
-    raw = json.load(sys.stdin)
-    tool = raw.get("tool_name")
-    args = raw.get("tool_input") or {}
-    cwd = raw.get("cwd") or None
-    if not isinstance(args, dict):
-        raise ValueError("tool_input が object でない")
-    command = args.get("command", "")
-    if tool == "Bash" and not isinstance(command, str):
-        raise ValueError("tool_input.command が文字列でない")
+def main() -> None:
+    hook = read_hook_input()
+    tool = hook.tool_name
+    command = hook.command() if tool == "Bash" else ""
+    cwd = hook.cwd or None
     if tool not in ("Glob", "Grep") and not (tool == "Bash" and has_search_word(command)):
         return
     cr = load_coldread()
@@ -329,19 +341,19 @@ def main():
         if tool == "Bash":
             check_command(cr, command, cwd)
         else:
-            check_tool(tool, args, cwd)
+            check_tool(hook, cwd)
     except Hit as hit:
-        deny(cr, hit.args[0], hit.args[1])
+        deny(cr, hit.tool, hit.start)
 
 
-def load_coldread():
+def load_coldread() -> types.ModuleType:
     cr = gate_shell.load_coldread()
     global Scope
     Scope = scope_class(cr)
     return cr
 
 
-Scope = None
+Scope: type[ScopeFlow] = None  # type: ignore[assignment]  # 解析部を読む load_coldread が入れる(読むのはその後だけ)
 
 
 if __name__ == "__main__":

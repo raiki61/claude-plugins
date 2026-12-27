@@ -6,7 +6,10 @@
 下回りは隣の部品に在る: 閉じの位置 waitgate_ends・# の読み waitgate_hash・中身をシェルが走らせる形 waitgate_shells・
 ヒアドキュメントの中身を外す waitgate_heredoc。
 """
+from __future__ import annotations
+
 import re
+from collections.abc import Sequence
 
 from gate_chars import find_or_end, unescaped
 from waitgate_ends import backtick_end, backtick_inner, paren_end, quote_end
@@ -15,14 +18,14 @@ from waitgate_shells import shell_argument_before
 from waitgate_heredoc import drop_heredoc_bodies
 
 
-def executed_text(command):
+def executed_text(command: str) -> str:
     """シェルが走らせる所だけを残したコマンド。
 
     引用符の中の文字は空白に替え、走る中身(`bash -c` と `eval` の引数、ダブルクォートの中の `$(…)` と `` `…` ``、
     引用符の外の `` `…` ``)は括弧で囲んで残す。
     """
     command = drop_heredoc_bodies(command)
-    out = []
+    out: list[str] = []
     solid = 0   # out の、空白だけでない最後の片の次の位置(shell_argument_before が末尾の空白を読み直さないため)
     index = 0
     while index < len(command):
@@ -47,7 +50,7 @@ def executed_text(command):
     return "".join(out)
 
 
-def quoted_text(inner, quote, out, solid):
+def quoted_text(inner: str, quote: str, out: Sequence[str], solid: int) -> str:
     if shell_argument_before(out, solid):
         if quote == '"':
             inner = re.sub(r"\\([\"\\$`])", r"\1", inner)
@@ -57,9 +60,9 @@ def quoted_text(inner, quote, out, solid):
     return " "
 
 
-def substitutions(text):
+def substitutions(text: str) -> list[str]:
     """ダブルクォートの中の `$(…)` と `` `…` `` の中身を、走る形にして返す。"""
-    found = []
+    found: list[str] = []
     index = 0
     while index < len(text):
         if text[index] == "\\":

@@ -1,11 +1,16 @@
-"""coldread-gate.py の部品: 読み手への依頼文・答えの形(JSON Schema)・指摘の並べ方と束ね方・通す(allow)と止める(deny)の出し方。
-初見で読む観点の正本(COLD_PROMPT)はここに在る。"""
+"""coldread-gate.py の部品: 読み手への依頼文・前の回の指摘の引き継ぎ・指摘の束ね方・通す(allow)と止める(deny)の出し方。
+初見で読む観点の正本(COLD_PROMPT)はここに在る。指摘の形は coldread_findings。"""
+from __future__ import annotations
+
+import dataclasses
 import difflib
 import json
-import re
 import sys
+from collections.abc import Sequence
+from typing import Any, NoReturn, Tuple
 
 from coldread_common import READER_NOTICES
+from coldread_findings import demote, Finding, finding_lines, Findings, KINDS, STOP_KINDS
 from coldread_screen import clip
 from coldread_log import _expiry_lines, VERSION_NOTE
 
@@ -104,7 +109,7 @@ SCREEN_PROMPT = """あなたはこの返信を受け取る側の人(スレッド
 """ + _RULES
 
 
-def reader_prompt(screen, noun=None):
+def reader_prompt(screen: str | None, noun: str | None = None) -> str:
     """読み手に渡す依頼文(本文の手前まで)。noun(PR/issue)が有れば新しく作る物の画面、
     画面だけ有ればスレッドの画面、どちらも無ければ文脈ゼロ。"""
     if screen and noun:
@@ -148,7 +153,15 @@ FOLLOWUP_CARRY = """この回で詰まり(stuck)・なぞり(echo)として報�
 FOLLOWUP_DIFF_MAX = 8000   # 差分の上限(字)。超えた分は切る(本文の全体は下に在る)
 
 
-def carried_only(found, prev, changed):
+@dataclasses.dataclass(frozen=True)
+class Round:
+    """同じ投稿の、前の回の検査(読み手に渡した本文と、出た指摘)。"""
+    number: int   # 何回目か(1 から)
+    body: str
+    found: Findings
+
+
+def carried_only(found: Findings, prev: Round, changed: bool) -> Findings:
     """CARRY_ONLY_ROUND 回目からの仕分け。止める種類の指摘は、前の回から残った印(carried)が有る物だけにし、
     ほかは疑問に移す。止める指摘の数は、本文を直していれば前の回の止めた数より 1 つ少ない数までにし(多い分は疑問に移す)、
     直していなければ前の回の数までにする。
@@ -156,176 +169,32 @@ def carried_only(found, prev, changed):
     読み手が依頼文に従わず新しい物を印付きで書いても、止める数は直すたびに減り、0 になれば通る——ゲートが自分で収まる
     (持ち主 2026-10-17「ある程度出たと判断したら進む形にしよう」「人からパスを売ってもらう運用はやめて」)。
     直さずに打ち直した本文では減らさない(打ち直すだけで通る口にしない)。"""
-    prev_found = prev.get("found", {})
-    room = sum(len(prev_found.get(kind, [])) for kind in STOP_KINDS)
+    room = sum(len(prev.found.by_kind(kind)) for kind in STOP_KINDS)
     if changed:
         room -= 1
 
-    def keeps(item):
+    def keeps(item: Finding) -> bool:
         nonlocal room
-        kept = bool(item["carried"]) and room > 0
+        kept = item.carried and room > 0
         room -= kept
         return kept
     return demote(found, keeps, "止めない")
 
 
-def followup_prompt(prompt, prev, body):
+def followup_prompt(prompt: str, prev: Round, body: str) -> str:
     """読み手の依頼文に、前の回の指摘と書き手の直しを足す(本文の始まりの印の手前に差し込む)。"""
-    found = prev.get("found", {})
-    stopped = "\n".join(line for kind in STOP_KINDS for line in finding_lines(found, kind))
-    kept = "\n".join(line for kind in KINDS if kind not in STOP_KINDS for line in finding_lines(found, kind))
+    stopped = "\n".join(line for kind in STOP_KINDS for line in finding_lines(prev.found, kind))
+    kept = "\n".join(line for kind in KINDS if kind not in STOP_KINDS for line in finding_lines(prev.found, kind))
     findings = ("投稿を止めた指摘(詰まり・なぞり):\n%s\n止めなかった指摘(前の回の詰まり・なぞりではない):\n%s"
                 % (stopped or "(なし)", kept or "(なし)"))
     diff = "\n".join(line for line in difflib.unified_diff(
-        prev.get("body", "").splitlines(), body.splitlines(), lineterm="", n=1)
+        prev.body.splitlines(), body.splitlines(), lineterm="", n=1)
         if not line.startswith(("---", "+++")))
-    round_no = prev.get("round", 1) + 1
+    round_no = prev.number + 1
     note = FOLLOWUP_NOTE % (round_no, findings,
                             clip(diff, FOLLOWUP_DIFF_MAX) if diff else "(前の回と同じ本文。直していない)",
                             FOLLOWUP_CARRY if round_no >= CARRY_ONLY_ROUND else FOLLOWUP_OPEN)
     return prompt[:-len(BODY_MARK)] + note + BODY_MARK
-
-
-# 読み手の答えの種類。比べるのは ASCII のキーで、表示の語はこの表から引く(docs/standards/machine-readable-values.md の決まり 3)。
-# 依頼文が指示する種類と 1 対 1 なので隣に置く——種類を増やすときに、指示と仕分けと止める/止めないが同じ画面で目に入る形にしておく。
-# 「なぞり」(相手の言い回しを地の文に写した箇所)は画面モードにだけ在り、詰まりと同じく投稿を止める——
-# 画面が既知にするのは指す先であって語彙ではない。詰まりの条件文の中に「相手の語で書けば詰まり」と
-# 埋めた形は、実物の読み手(sonnet)に 1 件も拾われなかった(2026-09-07 に実測: 北極星・ニアバイ・
-# クロージングを地の文に写した返信が詰まり 0 件)。独立の種類として問う
-KINDS = {"stuck": "詰まり", "echo": "なぞり", "question": "疑問", "guess": "補完", "redundant": "冗長"}
-STOP_KINDS = ("stuck", "echo")
-COLD_KINDS = ("stuck", "question", "guess")   # 文脈ゼロ・新しい PR/issue の読み手(画面の語を知らないので冗長・なぞりを問わない)
-CAUSES = {"word": "語", "referent": "指す先", "flow": "筋", "ask": "求めること・急ぐか"}   # 詰まりの訳(依頼文の _FORMAT_COMMON)
-# 読み手が詰まり(stuck・なぞり)の text を、書き出してから終わりで取り消した物(「…説明されているので意味は取れる。詰まりなし。」
-# 「…推測可能。詰まりとしては扱わない。」)は、止める指摘ではない。依頼文で疑問か補完にせよと言っても書く
-# (2026-10-19 に実測: ブランチのゲートの読み手〔haiku〕が詰まり 4 件のうち 3 件をこの形で出し、--land が止まった)。
-# 中身は読み手の気づきなので落とさず、疑問に回す。見るのは text の最後の文だけで、その文の全体が取り消しの形のときに限る
-# (頭の数文字〔ここは・ただし〕と決まった語尾だけを許す)。「見出し「詰まりなし」の意味が不明」のように語を引いた本物の
-# 詰まりを回さないため。種類は schema のキーで受けるが、取り消しは読み手が text の地の文に書くので、ここだけは文で見る
-RETRACT_RE = re.compile(r"^[^「」『』\"]{0,6}?(?:詰まり|なぞり)(?:は|では|とは|として(?:は)?|に(?:は)?)?\s*"
-                        r"(?:なし|無し|ない|無い|ありません|扱わない|しない|当たらない|あたらない|ならない|入らない|"
-                        r"数えない|該当しない|言えない|ではなく(?:疑問|補完)|というより(?:疑問|補完))"
-                        r"(?:として扱う|と判断する|と判断|とする|と考える|です)?\s*[。．.]?$|^詰まらない[。．.]?$")
-
-
-def retracted(text):
-    """止める種類の指摘の text が、最後の文の全体で自分を取り消しているか(RETRACT_RE)。"""
-    last = [s for s in re.split(r"(?<=[。．])", text.strip()) if s.strip()]
-    return bool(last) and bool(RETRACT_RE.match(last[-1].strip()))
-
-
-class ReaderShape(RuntimeError):
-    """読み手の答えが決めた形をしていない(検査できていない)。起動の失敗(reader-down)と分けて記録する。"""
-
-
-class ReaderAuth(RuntimeError):
-    """読み手が認証の失敗か使用枠の上限の形で返した(claude_auth.auth_failed。検査できていない)。答えの形の違い
-    (reader-shape)と分けて、読み手が読めなかった物として扱い、採った認証の段を添えて人に返す。"""
-
-
-def reader_schema(kinds):
-    """読み手に返させる答えの JSON Schema(claude -p --json-schema)。種類はキーで選ばせる(決まり 3)。"""
-    return {
-        "type": "object",
-        "properties": {"findings": {"type": "array", "items": {
-            "type": "object",
-            "properties": {
-                "kind": {"type": "string", "enum": list(kinds)},
-                "cause": {"type": "string", "enum": list(CAUSES)},
-                "carried": {"type": "boolean"},
-                "sure": {"type": "boolean"},
-                "text": {"type": "string", "minLength": 1},
-                "quotes": {"type": "array", "items": {"type": "string", "minLength": 1}},
-            },
-            "required": ["kind", "text"],
-            "additionalProperties": False,
-        }}},
-        "required": ["findings"],
-        "additionalProperties": False,
-    }
-
-
-def reader_reply(raw):
-    """claude -p --output-format json の出力から structured_output を取り出す。形が違えば ReaderShape。
-
-    **形が違う答えを「指摘ゼロ」と読まない。** 認証落ちは終了コード 0 で返ることがある(2026-09-15 に実測: 素で起動した
-    claude が『Failed to authenticate: OAuth session expired …』の 1 行を標準出力に・終了コード 0 で返した)。
-    JSON の形では is_error と result に出るので、それを見て止める。"""
-    try:
-        reply = json.loads(raw)
-    except ValueError:
-        raise ReaderShape("JSON でない: %r" % raw[:150])
-    if not isinstance(reply, dict):
-        raise ReaderShape("JSON の object でない: %r" % raw[:150])
-    if reply.get("is_error") or reply.get("subtype", "success") != "success":
-        raise ReaderShape("読み手がエラーを返した(%s): %r" % (reply.get("subtype"), str(reply.get("result"))[:150]))
-    out = reply.get("structured_output")
-    if not isinstance(out, dict):
-        raise ReaderShape("structured_output が無い: %r" % raw[:150])
-    return out
-
-
-def sort_findings(reply, kinds=tuple(KINDS)):
-    """読み手の答え(structured_output)を種類ごとの指摘の列にする。各指摘は {text, cause, carried, sure, quotes}。
-
-    知らない種類・空の text・形の違う要素は読み飛ばさずに ReaderShape にする(決まり 4)。--json-schema が形を
-    守らせるが、差し替えの読み手(COLDREAD_READER_CMD)と schema の外の版の claude はここで止める。"""
-    items = reply.get("findings")
-    if not isinstance(items, list):
-        raise ReaderShape("findings が配列でない: %r" % str(reply)[:150])
-    found = {kind: [] for kind in KINDS}
-    for item in items:
-        if not (isinstance(item, dict) and item.get("kind") in kinds and isinstance(item.get("text"), str)
-                and item["text"].strip() and item.get("cause") in (None, *CAUSES)
-                and isinstance(item.get("carried", False), bool) and isinstance(item.get("sure", False), bool)
-                and isinstance(item.get("quotes", []), list) and all(isinstance(q, str) and q for q in item.get("quotes", []))):
-            raise ReaderShape("指摘の形が違う: %r" % str(item)[:150])
-        if item["kind"] in STOP_KINDS and retracted(item["text"]):
-            found["question"].append({"text": "(読み手が取り消した%s) %s" % (KINDS[item["kind"]], item["text"].strip()),
-                                      "cause": None, "carried": item.get("carried", False), "sure": False, "quotes": []})
-            continue
-        found[item["kind"]].append({"text": item["text"].strip(), "cause": item.get("cause"),
-                                    "carried": item.get("carried", False), "sure": item.get("sure", False),
-                                    "quotes": item.get("quotes", [])})
-    return found
-
-
-def demote(found, keeps, label):
-    """止める種類の指摘のうち keeps(指摘 → bool)が偽の物を、label を頭に付けて疑問に移す(止めずに書き手へ返す)。
-    keeps は指摘ごとに並びの順で 1 度だけ呼ぶ(carried_only は残りの数を数えながら決める)。"""
-    for kind in STOP_KINDS:
-        kept, moved = [], []
-        for item in found[kind]:
-            (kept if keeps(item) else moved).append(item)
-        found[kind] = kept
-        found["question"] += [dict(item, text="(%s) %s" % (label, finding_line(kind, item)), cause=None, carried=False)
-                              for item in moved]
-    return found
-
-
-# 投稿の前の検査で、読み手が詰まりの根拠に引いた字(quotes)が本文に無い指摘は止めない。同じ本文が次の回には通る、読み手の揺れだった
-# (gates/docs/coldread-stop-cost-2026-10-29.md の型 D。持ち主 2026-10-31 に採った)。引いた字の在る・無いは、空白を除いて比べ、
-# 頭と終わりの括弧と、途中を省いた「…」は外して比べる(読み手の写し方の癖で、正しい指摘を落とさない向きに倒す)。quotes の無い指摘は今までどおり止める。
-# 画面を添えて読んだ回は、画面(題・元の指摘など)の字を引いた詰まりも在る物として比べる。求めること・急ぐかの詰まり(cause の ask)は、
-# 本文に書かれていない事への詰まりで写す字が無いので、引いた字では移さない
-MISQUOTED_NOTE = "止めない。読み手が引いた字が本文に無い"
-_QUOTE_EDGE = "「」『』\"'“”‘’"
-
-
-def _squash(text):
-    return re.sub(r"\s+", "", text)
-
-
-def quote_parts(item):
-    """指摘(item)の quotes を、空白を除き、頭と終わりの括弧を外し、途中を省いた「…」で切った字の列(空の切れは除く)。"""
-    return [p for quote in item.get("quotes") or []
-            for p in (_squash(q).strip(_QUOTE_EDGE) for q in re.split(r"…+|\.{3,}", quote)) if p]
-
-
-def quoted_in(item, text):
-    """指摘(item)の quotes が全部 text に在るか(quotes が無ければ真)。"""
-    body = _squash(text)
-    return all(p in body for p in quote_parts(item))
 
 
 # 投稿の書き直しの 2 回目からは、読み手が sure(推測でも埋められず、解けないと言い切った印)を付けた指摘だけで止める。言い切っていない物は
@@ -341,17 +210,7 @@ UNSURE_NOTE = "止めない。読み手が解けないと言い切っていな�
 DOC_ASK_NOTE = "止めない。文書の検査は求めること・急ぐかで止めない"
 
 
-def finding_line(kind, item):
-    """指摘 1 件の表示の行(人が読む。機械はこの行を読み直さない)。"""
-    return "%s: %s%s%s" % (KINDS[kind], "(前の回) " if item.get("carried") else "",
-                           "(%s) " % CAUSES[item["cause"]] if item.get("cause") else "", item["text"])
-
-
-def finding_lines(found, kind):
-    return [finding_line(kind, item) for item in found.get(kind, [])]
-
-
-def section(head: str, items: list) -> str:
+def section(head: str, items: Sequence[str]) -> str:
     """見出し付きのセクション。中身が無ければ空文字("".join の側でセクションごと落ちる)。"""
     return head + "\n" + "\n".join(items) if items else ""
 
@@ -359,15 +218,17 @@ def section(head: str, items: list) -> str:
 # 会話に返す指摘の字数の目安。超える分は項目の切れ目で切り、件数と全文の在り処を添える(標準 docs/standards/agent-output.md の
 # 決まり 1・2)。前は止める訳を detail[:1500] で行の途中で切り、何件落としたかも言わなかった。1500 はその頃の切り所
 INLINE_MAX = 1500
+Section = Tuple[str, Sequence[str]]   # (見出し, 項目)
 
 
-def clip_sections(parts, limit=INLINE_MAX):
+def clip_sections(parts: Sequence[Section], limit: float = INLINE_MAX) -> tuple[str, int]:
     """(見出し, [項目]) の並びを、section を "\\n\\n" で繋いだ形で、limit 字までに収める。(文, 落とした件数)。
     項目は丸ごと入れるか落とすかで、途中で切らない。並びの先の物(止めている詰まり)を先に入れ、1 件が入らなくなったら
     残りは全部落とす(後ろの短い項目で先の項目を飛ばさない)。最初の 1 件は limit を超えても入れる(0 件では直せない)。"""
-    out, used, dropped = [], 0, 0
+    out: list[str] = []
+    used = dropped = 0
     for head, items in parts:
-        kept = []
+        kept: list[str] = []
         for item in items:
             cost = len(item) + 1 + (0 if kept else len(head) + 2)
             if dropped or (used and used + cost > limit):
@@ -380,25 +241,25 @@ def clip_sections(parts, limit=INLINE_MAX):
     return "\n\n".join(out), dropped
 
 
-def allow() -> None:
+def allow() -> NoReturn:
     sys.exit(0)
 
 
-def notices():
+def notices() -> str:
     """人に知らせる注記(版のずれ・認証のトークンの期限・使用量記録の失敗)。持ち主の画面(owner_note の systemMessage)に出す。
     無ければ空文字。読み手を起動した後で、その出力を出す所でだけ呼ぶ(期限の注記は、呼んだときに今日知らせた物として覚える。
     _expiry_lines)。"""
     return "\n".join(filter(None, (VERSION_NOTE, *_expiry_lines(), *sorted(READER_NOTICES))))
 
 
-def model_notices():
+def model_notices() -> str:
     """モデルへの理由・文脈に足す注記。notices から版のずれを除いた物。版のずれは持ち主が新しいセッションを開けば済む知らせで、
     モデルが何かをする物ではないので、持ち主の画面にだけ出す(前は止める訳・通した知らせ・ターンの終わりの知らせのたびに足していた。
     標準 docs/standards/agent-output.md の決まり 4。systemMessage を出せない裏の口は _version_once で会話に 1 回だけ足す)。"""
     return "\n".join(filter(None, (*_expiry_lines(), *sorted(READER_NOTICES))))
 
 
-def owner_note():
+def owner_note() -> dict[str, str]:
     """持ち主の画面に出す注記(フックの出力の systemMessage。モデルの文脈に入る理由・文脈とは別に、人に見える)。
     無ければ {}。版のずれはモデルに言うだけでは持ち主に届かず、古い版の会話が開いたまま検査し続けた
     (2026-10-18 の denies.log に v=0.25.0 と v=0.31.0。標準 docs/standards/breakage-detection.md の決まり 1・4)。"""
@@ -406,11 +267,11 @@ def owner_note():
     return {"systemMessage": shown} if shown else {}
 
 
-def deny(reason: str) -> None:
+def deny(reason: str) -> NoReturn:
     decide("deny", "\n".join(filter(None, (reason, model_notices()))))
 
 
-def passed(context):
+def passed(context: str) -> NoReturn:
     """検査に通った投稿の答え。許可(permissionDecision の allow)は返さず、モデルへの知らせ(additionalContext)だけを出して終える。
     allow は権限の確認の画面を飛ばすので、利用者の設定なら確認を求める投稿(許可の規則に無い gh の投稿)まで確認なしで通していた
     (ask・deny の規則は allow でも効く)。このフックの役目は悪い投稿を止めることで、許すことではない。決めを返さなければ、Claude Code は利用者の権限の設定のとおりに進める
@@ -422,7 +283,7 @@ def passed(context):
     sys.exit(0)
 
 
-def decide(decision, reason, **extra):
+def decide(decision: str, reason: str, **extra: Any) -> NoReturn:
     """PreToolUse の答え(decision・reason と extra の項目)を出して終える。"""
     print(json.dumps({
         "hookSpecificOutput": {

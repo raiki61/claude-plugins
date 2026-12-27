@@ -17,7 +17,7 @@
  "gates/hooks/coldread_doc_excerpt.py": {
   "rule3": 1
  },
- "gates/hooks/coldread_verdict.py": {
+ "gates/hooks/coldread_findings.py": {
   "rule3": 2
  },
  "libs/multi-account/tests/test_multi_account.py": {

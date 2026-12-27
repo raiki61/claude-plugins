@@ -1,8 +1,11 @@
 """coldread-gate.py の部品: 本文の取り出し。コマンド文字列を解析し(analyze)、gh と works-dispatch の呼び出しごとの本文候補・止めた理由・
 走る場所・取りこぼしの疑いを Analysis にまとめる。置換の中も読む(read_substitutions)。"""
+from __future__ import annotations
+
 import os
 import re
 import typing
+from collections.abc import Callable, Iterable
 
 from coldread_lex import BODY_FLAG_RE
 from coldread_normalize import normalize_shell, prepare
@@ -14,9 +17,18 @@ from coldread_heads import (
     _base, command_start, dispatch_args, DISPATCH_SCRIPT, ENV_PREFIX_RE, FIND_NAMES, find_left_open, FIND_OPEN_WHY, gh_calls,
     GH_WORD_RE, rejoined,
 )
-from coldread_screen import destination, target_label
+from coldread_screen import Dest, destination, target_label
 from coldread_bodyenv import changes_dir
 from coldread_bodyfiles import BodyFiles
+
+
+class Call(typing.NamedTuple):
+    """gh か dispatch.py の呼び出し 1 件。"""
+    sub: tuple[str, ...] | None
+    args: list[str]
+    candidates: list[str]
+    blocked: list[str]
+    cwd: str | None
 
 
 class Analysis:
@@ -25,16 +37,17 @@ class Analysis:
     cwd はその呼び出しが走る場所(前の cd を読んだもの。決まらなければ None)。why は解析できなかった訳(分かるときだけ。
     無ければ止める文は引用の閉じ忘れなどと書く)。"""
 
-    def __init__(self, parsed, candidates=(), blocked=(), calls=(), misses=(), why=None):
+    def __init__(self, parsed: bool, candidates: Iterable[str] = (), blocked: Iterable[str] = (), calls: Iterable[Call] = (),
+                 misses: Iterable[tuple[str, str]] = (), why: str | None = None) -> None:
         self.parsed, self.candidates, self.blocked, self.why = parsed, list(candidates), list(blocked), why
         self.calls, self.misses = list(calls), list(misses)
-        self.lost = []   # calls と同じ順。前の cd・-C で走る場所が読めなくなった呼び出しは True
-        self.runs = []   # 走る単純コマンド (引数列, リダイレクト) の全部(置換の中の物も)。外の BodyFiles が書き手を探す
+        self.lost: list[bool] = []   # calls と同じ順。前の cd・-C で走る場所が読めなくなった呼び出しは True
+        self.runs: list[tuple[list[str], list[tuple[str, str]]]] = []   # 走る単純コマンド (引数列, リダイレクト) の全部(置換の中の物も)。外の BodyFiles が書き手を探す
         # calls と同じ順。その呼び出しの語(Word)の $名前 を、同じコマンドの中の代入で解く関数(解けなければ None)。
         # destgate が投稿先を選ぶ語(`gh pr comment "$u"`)の URL を読むのに使う
-        self.resolvers = []
+        self.resolvers: list[Callable[[str], str | None]] = []
 
-    def run_place(self, body, cwd):
+    def run_place(self, body: str, cwd: str | None) -> str | None:
         """body を運んだ gh が走る場所。前の cd・-C で読めなくなったら None(フックの場所 cwd で代えない)。
         cd の無い呼び出しで cwd も無ければ "" (フックの場所)。"""
         for (_, _, cands, _, here), lost in zip(self.calls, self.lost):
@@ -42,14 +55,14 @@ class Analysis:
                 return None if lost else (here or cwd or "")
         return cwd or ""
 
-    def call_of(self, body=None):
+    def call_of(self, body: str | None = None) -> tuple[tuple[str, ...] | None, list[str], str | None]:
         """body を運んだ呼び出し(無ければ止めた呼び出し)の (サブコマンド, 引数列, cwd)。無ければ (None, [], None)。"""
         for sub, args, cands, blk, cwd in self.calls:
             if (body is not None and body in cands) or (body is None and (blk or cands)):
                 return sub, args, cwd
         return None, [], None
 
-    def target_of(self, body=None):
+    def target_of(self, body: str | None = None) -> tuple[str, Dest | None]:
         """log に残す投稿先と、画面を取る投稿先 (ラベル, dest)。"""
         sub, args, _ = self.call_of(body)
         if sub is None and not args:
@@ -58,7 +71,7 @@ class Analysis:
         return target_label(sub, dest), dest
 
 
-def _head_word(args):
+def _head_word(args: list[str]) -> str:
     """misses.log に添える、単純コマンドの先頭の語(環境変数の前置は値を残さないので飛ばす)。"""
     for t in args:
         if not ENV_PREFIX_RE.match(t):
@@ -68,22 +81,22 @@ def _head_word(args):
 
 class _Source(typing.NamedTuple):
     """1 つのコマンドの本文の読みが、どの単純コマンドでも同じに使う物。"""
-    files: object      # 本文ファイルと変数の解き(BodyFiles)
-    heredocs: list     # ヒアドキュメントの本文の並び
-    live: list         # 展開される $( か ` の頭の字(live_substitutions)
+    files: BodyFiles   # 本文ファイルと変数の解き(BodyFiles)
+    heredocs: list[str]   # ヒアドキュメントの本文の並び
+    live: list[str]    # 展開される $( か ` の頭の字(live_substitutions)
     live_var: bool     # 展開される変数が在るか
 
 
-def analyze(command, cwd=None, prepared=None, depth=0):
+def analyze(command: str, cwd: str | None = None, prepared: tuple[str | None, list[str]] | None = None, depth: int = 0) -> Analysis:
     """コマンド文字列を解析する(Analysis)。解析できなければ parsed=False。
 
     prepared は呼び元が先に通した prepare(command) の結果(渡せば prepare を 2 度回さない)。depth は置換の中を読む入れ子の段。"""
     norm, heredoc_bodies = prepared or prepare(command)
     spans = None if norm is None else substitution_spans(norm)
-    if spans is None:
+    if norm is None or spans is None:
         return Analysis(False)
     inner, rest = read_substitutions(norm, spans, heredoc_bodies, depth)
-    if inner is None:
+    if inner is None or rest is None:
         return Analysis(False, why=rest)
     norm = rest
     tokens = tokenize(norm)
@@ -110,7 +123,7 @@ def analyze(command, cwd=None, prepared=None, depth=0):
     return out
 
 
-def _read_command(out, source, cmds, k):
+def _read_command(out: Analysis, source: _Source, cmds: list[Simple], k: int) -> bool:
     """k 番目の単純コマンドの呼び出しを読み、out に積む。find の式が閉じずに後ろに gh が在れば偽。"""
     got = _calls_in(cmds, k)
     if got is None:
@@ -124,7 +137,7 @@ def _read_command(out, source, cmds, k):
     return True
 
 
-def _calls_in(cmds, k):
+def _calls_in(cmds: list[Simple], k: int) -> tuple[list[tuple[list[str], list[str]]], tuple[list[str], list[str]] | None] | None:
     """k 番目の単純コマンドの gh の呼び出し (前の語, 引数列) の並びと、works-dispatch の送るコマンドなら dispatch_args の値
     (でなければ None)。find の式が閉じずに後ろに gh が在れば None。"""
     c = cmds[k]
@@ -139,11 +152,14 @@ def _calls_in(cmds, k):
     return found, sent
 
 
-def _read_calls(out, source, k, found, sent):
+def _read_calls(out: Analysis, source: _Source, k: int, found: list[tuple[list[str], list[str]]],
+                sent: tuple[list[str], list[str]] | None) -> tuple[list[str], list[str], tuple[str, ...] | None]:
     """k 番目の単純コマンドの呼び出しごとに本文を読み(classify・classify_dispatch)、out に積む。
     → (この単純コマンドの本文候補, 止めた理由, 最後の呼び出しのサブコマンド。呼び出しが無ければ None)。"""
     files = source.files
-    cands, blk, sub = [], [], None
+    cands: list[str] = []
+    blk: list[str] = []
+    sub: tuple[str, ...] | None = None
     read, sub_of = (classify, subcommand) if sent is None else (classify_dispatch, dispatch_mode)
     for before, args in found:
         # 走る場所(files.at が覚える)は呼び出しごとに変わるので、本文の読みと cwd_here を続けて読む
@@ -151,19 +167,24 @@ def _read_calls(out, source, k, found, sent):
         got, stop = read(args, source.heredocs, source.live, here, source.live_var)
         sub = sub_of(args)
         run = here.cwd_here()
-        out.calls.append((sub, args, got, stop, run))
+        out.calls.append(Call(sub, args, got, stop, run))
         out.lost.append(run is None and files.place_lost())
         # 解くのは destgate が後で呼ぶときで、files.at は呼び出しごとに k を替えるので、この呼び出しの k と前の語を留めて
         # 呼ぶたびに置き直す(前は here を留めただけで、最後の gh の k で代入の届き方を見ていた。`u=…; gh pr comment "$u" …; gh pr
         # checks 1` の $u を後ろの gh には届かないと見て解かず、走る場所の repo を宛先にして通した)
-        out.resolvers.append(lambda word, k=k, before=before: files.at(k, before).var(word, getattr(word, "marked", None)))
+        out.resolvers.append(_resolver(files, k, before))
         out.candidates.extend(got)
         out.blocked.extend(stop)
         cands, blk = cands + got, blk + stop
     return cands, blk, sub
 
 
-def _note_miss(out, c, sent):
+def _resolver(files: BodyFiles, k: int, before: list[str]) -> Callable[[str], str | None]:
+    """k 番目の呼び出し(前の語 before)の位置で、語の $名前 を解く関数。"""
+    return lambda word: files.at(k, before).var(word, getattr(word, "marked", None))
+
+
+def _note_miss(out: Analysis, c: Simple, sent: tuple[list[str], list[str]] | None) -> None:
     """候補も止めた理由も出さなかった単純コマンド c に、本文旗の綴りが在れば out.misses に残す(解析の取りこぼしの疑い)。
     見るのはヒアドキュメントを印に置き換えた後の語(本文の中の綴りは数えない)。gh の語を含む単純コマンドに
     限り、当たった旗と先頭の語(sh・python3・echo …)を残す——誤検知(別のツールの旗・文書の中の綴り)を後から分ける"""
@@ -178,7 +199,7 @@ def _note_miss(out, c, sent):
             out.misses.append((flag, _head_word(c.args)))
 
 
-def _add_inner(out, cmds, inner):
+def _add_inner(out: Analysis, cmds: list[Simple], inner: list[Analysis]) -> None:
     """置換の中を読んだ物(inner の Analysis)を out に足す。"""
     # 置換の中の gh は、外の cd の後で走りうるが、中を読むときには cd が見えず、走る場所をフックの場所と取り違える
     # (`cd /other/repo && x="$(gh pr comment 5 --body hi)"` の画面を、フックの場所のリポジトリの同じ番号から引いていた)。
@@ -193,7 +214,7 @@ def _add_inner(out, cmds, inner):
         out.misses += sub.misses
 
 
-def with_substitutions(cmds, depth):
+def with_substitutions(cmds: list[Simple], depth: int) -> tuple[list[Simple], list[str]]:
     """単純コマンドの列に、語に留めた引用の外の $( )・<( ) など(Word.subs)の中のコマンドを差し込んだ列 → (列, 中の語の列)。
 
     中のコマンドは、置換を持つコマンドの直前に、サブシェル(深さを 1 つ下げ、( と ) の区切りで囲む)として置く。置換は
@@ -201,7 +222,8 @@ def with_substitutions(cmds, depth):
     本文ファイルと変数を、外のコマンドの列と同じ見方で読める(前は shlex が置換を語に割っていたので、中の gh は外の列に並んで
     いた)。外のコマンドの前の区切り(&& など)は、中の頭と外のコマンドの両方に残す。入れ子は SUB_DEPTH 段まで語に留め、
     その先は前の割り方(中の置換も単純コマンドに割る)で読む。"""
-    out, extra = [], []
+    out: list[Simple] = []
+    extra: list[str] = []
     for c in cmds:
         plain = [(op, dep) for op, dep in c.ops if op not in "()"]
         ops, down = c.ops, c.depth + 1
@@ -220,7 +242,7 @@ def with_substitutions(cmds, depth):
     return out, extra
 
 
-def _sub_tokens(code, depth):
+def _sub_tokens(code: str, depth: int) -> list[str] | None:
     """with_substitutions の、置換の中身 code の語の並び(展開される $・` の印を付けた物)。読めなければ None。"""
     toks = tokenize(code, words=depth + 1 < SUB_DEPTH)
     return mark_words(code, toks) if toks and (live_substitutions(code) or has_live_variable(code)) else toks
@@ -241,7 +263,8 @@ SUB_FILL = "."
 _PARAM_NAME_RE = re.compile(r"^[#!]?(?:\w+|[@*#?$!-])")
 
 
-def read_substitutions(norm, spans, heredoc_bodies, depth):
+def read_substitutions(norm: str, spans: list[tuple[int, int, str, bool]], heredoc_bodies: list[str],
+                       depth: int) -> tuple[list[Analysis] | None, str | None]:
     """substitution_spans の置換の中身を、別のコマンドとして読む → (中の Analysis の並び, 語に割る写し)。読めなければ
     (None, 読めなかった訳か None)。
 
@@ -251,7 +274,8 @@ def read_substitutions(norm, spans, heredoc_bodies, depth):
     走る物として読む。中に " を持つ置換と、引用符を持つ `…` は、語の切れ目を bash に合わせるため、写しの中身を埋め草に
     替える(頭の $( ・` と閉じる字は残すので、本文に在れば置換渡しとして止まる)。引用の外の $( )・<( ) などは替えない
     (tokenize が中身ごと 1 語にする)。"""
-    inner, chars = [], None
+    inner: list[Analysis] = []
+    chars: list[str] | None = None
     for start, end, kind, in_dq in spans:
         head = start + (1 if kind == "`" else 2)
         body = norm[head:end]
@@ -262,7 +286,7 @@ def read_substitutions(norm, spans, heredoc_bodies, depth):
             # 隠すので、読めない物とする
             if depth >= SUB_DEPTH or (kind == "{" and in_dq and "'" in body):
                 return None, None
-            sub = analyze(None, None, (_inner_code(body, kind, in_dq, heredoc_bodies), heredoc_bodies), depth + 1)
+            sub = analyze("", None, (_inner_code(body, kind, in_dq, heredoc_bodies), heredoc_bodies), depth + 1)
             if not sub.parsed:
                 return None, sub.why
             inner.append(sub)
@@ -272,21 +296,21 @@ def read_substitutions(norm, spans, heredoc_bodies, depth):
     return inner, norm if chars is None else "".join(chars)
 
 
-def _hides_words(body, kind, in_dq):
+def _hides_words(body: str, kind: str, in_dq: bool) -> bool:
     """中身 body の引用符が、外の語の切れ目を bash と違う所に見せうるか(read_substitutions が埋め草に替える物)。"""
     if kind == "{":
         return in_dq and '"' in body
     return '"' in body or (kind == "`" and "'" in body)
 
 
-def _inner_code(body, kind, in_dq, heredoc_bodies):
+def _inner_code(body: str, kind: str, in_dq: bool, heredoc_bodies: list[str]) -> str | None:
     """read_substitutions の、置換の中身 body を別のコマンドとして読む字。`…` は bash と同じく \\$ \\` \\\\(二重引用の中なら
     \\" も)の \\ を外し、注釈を落とす(読めなければ None)。${ } は、中の $( )・`…` が走るかは値しだいなので、走る物として、名前を
     外した残り(:-$(…) など)を : の引数の語にする(前は読めない物として止め、`B=${B:-$(git branch --show-current)}; gh pr list` の
     ような読むだけのコマンドまで止めていた)。"""
     if kind == "{":
         return ": " + _PARAM_NAME_RE.sub("", body, count=1)
-    code = body
+    code: str | None = body
     if kind == "`":
         code = normalize_shell(re.sub(r'\\([$`\\%s])' % ('"' if in_dq else ""), r"\1", body), len(heredoc_bodies))
     return code

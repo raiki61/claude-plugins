@@ -147,19 +147,19 @@ def branch_run(fail_rel):
         docs.append((rel, full))
     remembered, keys = [], []
 
-    def verdict(key, body, *rest, **kw):
-        keys.append(key)
-        if body.startswith("# " + fail_rel) or ("# %s\n" % fail_rel) in body:
+    def verdict(doc):
+        keys.append(doc.key)
+        if doc.rel == fail_rel:
             raise RuntimeError("読み手が落ちた")
-        return {k: [] for k in g.COLD_KINDS}, False, set(), True, []
+        return g.Verdict(g.Findings(), cached=False, old=set(), asked=True, quoted=())
 
     def git_stub(args, cwd=None, *rest, **kw):
         return WORK.encode() if args[:2] == ["rev-parse", "--show-toplevel"] else None
     with patched(git_bytes=git_stub, _branch_docs=lambda root, base: ("0" * 40, docs),
-                 _branch_where=lambda root, mb, *a, **k: (None, None, "b"), _generated=lambda paths: set(),
+                 _branch_where=lambda root, mb, *a, **k: g.Where(None, None, "b"), _generated=lambda paths: set(),
                  _moved_lines=lambda root, mb: set(), doc_excerpt=lambda *a, **k: None, _last_path=lambda *a, **k: None,
                  _branch_verdict=verdict, _remember=lambda d: remembered.extend(d),
-                 _write_findings=lambda *a, **k: None, reader_source=lambda *a, **k: {}):
+                 _write_findings=lambda *a, **k: None, reader_source=lambda *a, **k: g.ReaderSource()):
         with contextlib.redirect_stdout(io.StringIO()):
             g.branch_check(["--base", "main"])
     return remembered, keys

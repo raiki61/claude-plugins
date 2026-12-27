@@ -165,7 +165,7 @@ def unreadable_reflog_head_is_not_the_first_commit():
         git(root, "add", ".")
         git(root, "commit", "-q", "-m", "c%d" % k)
     head = git(root, "rev-parse", "HEAD")
-    steps, other = g._head_moves({"root": os.path.realpath(root), "reflog": None, "head": head})
+    steps, other = g._head_moves(g.Snap(root=os.path.realpath(root), head=head))
     check(steps == [] and not other, "古い commit を書いた物として拾った: %d 件 %r" % (len(steps), other))
     fresh = os.path.join(WORK, "fresh")
     os.makedirs(fresh, exist_ok=True)
@@ -174,7 +174,7 @@ def unreadable_reflog_head_is_not_the_first_commit():
         f.write("x")
     git(fresh, "add", ".")
     git(fresh, "commit", "-q", "-m", "first")
-    steps, _ = g._head_moves({"root": os.path.realpath(fresh), "reflog": None, "head": None})
+    steps, _ = g._head_moves(g.Snap(root=os.path.realpath(fresh)))
     check(len(steps) == 1, "最初の commit を拾わなくなった: %r" % steps)
 
 

@@ -1,16 +1,19 @@
 """coldread-gate.py の部品: 書いた文書の見分け。Bash のコマンドの字と、Write・Edit・MCP のツールの入力から、
 どの文書を書いたか(中身が字面に在る書き込み先か、ほかから来た写しか)を読む。ファイルも git も見ない。"""
+from __future__ import annotations
+
 import os
 import re
 
 from coldread_normalize import prepare
-from coldread_shell import split_commands, tokenize
+from coldread_shell import Simple, split_commands, tokenize
 from gate_chars import find_or_end
 from coldread_shield import shield_heredocs
 from coldread_heads import command_start
 from coldread_bodyenv import WRITE_OPS
 from coldread_bodyfiles import BodyFiles
 from coldread_doc_state import DOC_EXTS
+from hook_input import HookInput
 
 
 # 名前で推すのは、フックの入力に MCP のツールの注記(readOnlyHint など)が載らないから。外れた名前の書くツールは拾い漏れる
@@ -22,7 +25,7 @@ GIT_TREE_CMDS = ("checkout", "restore", "reset", "rebase", "merge", "pull", "che
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")   # 値を次の語に取る git の旗
 
 
-def _git_subcommand(args):
+def _git_subcommand(args: list[str]) -> str:
     """git の単純コマンドの引数(コマンド名の後)から、下位のコマンドの名前。無ければ ""。"""
     i = 0
     while i < len(args):
@@ -39,7 +42,7 @@ def _git_subcommand(args):
 DOC_NAME_RE = re.compile(r"[^\s'\"`<>|;&()=,]+")
 
 
-def _named(command):
+def _named(command: str) -> list[str]:
     """コマンドの字面に現れた文書の名前(小文字)。"""
     return sorted({os.path.basename(w).lower() for w in DOC_NAME_RE.findall(command) if w.lower().endswith(DOC_EXTS)})
 
@@ -55,10 +58,12 @@ PASS_CMDS = ("cat", "tee")         # 受けた中身をそのまま書く
 CLOSE_WORDS = ("}", "done", "fi", "esac")   # 複合コマンドを閉じる語(リダイレクトは中のコマンド全部の出力に掛かる)
 
 
-def _drop_comments(text):
+def _drop_comments(text: str) -> str:
     """語の頭(行の頭・空白・; & | ( ) の後)の # から行末までを落とす。引用の中と \\ の後の # は残す。改行は残す。
     注釈を落とす前処理(normalize_shell)が読めない形と見たコマンドの書き込み先を、記録を足す側に拾い直すためだけに使う。"""
-    out, i, quote, start = [], 0, None, 0
+    out: list[str] = []
+    quote: str | None = None
+    i = start = 0
     while i < len(text):
         c = text[i]
         if c == "\\" and quote != "'":
@@ -76,7 +81,7 @@ def _drop_comments(text):
     return "".join(out)
 
 
-def _parsed(command):
+def _parsed(command: str) -> tuple[str, list[str], list[str], bool] | None:
     """書き込み先を読むための (前処理した字, ヒアドキュメントの中身, トークン, 読めない形を寛く読んだか)。字句解析が止まれば None。"""
     norm, heredoc_bodies = prepare(command)
     # 注釈を落とす前処理が読めない形と見たコマンド(`case $x in a)# c` の後の `echo a > x.md`・`$[1+1]` を含む物)も、
@@ -84,7 +89,7 @@ def _parsed(command):
     # 読み違いで拾い損ねないよう、ヒアドキュメントを抜いただけの写しを注釈を落とさずに読む。外から来た中身の写しと
     # git の作業ツリーを書くコマンドは、読み違えると変更一覧の差から文書を外してしまうので、読めないときは返さない
     lenient = norm is None
-    if lenient:
+    if norm is None:
         norm = shield_heredocs(command)[0] or command
     # 置換(`$(…)`・`<(…)`)の中の書き込みも拾うよう、置換の中も単純コマンドに割る(前の割り方。tokenize の words)
     tokens = tokenize(norm, words=False)
@@ -97,10 +102,11 @@ def _parsed(command):
     return norm, heredoc_bodies, tokens, lenient
 
 
-def _split_dests(c, at, name, rest, authored):
+def _split_dests(c: Simple, at: int, name: str, rest: list[str], authored: bool) -> tuple[list[str], list[str]]:
     """単純コマンド c の書き込み先を (書いた物, 外から来た中身の写し) に分ける。at はコマンドの名前の位置、name はその名前、
     rest は名前の後ろの旗でない語、authored は c が中身を字面に持つ(書いた物を出す)か。"""
-    mine, theirs = [], []
+    mine: list[str] = []
+    theirs: list[str] = []
     dests = [d for op, d in c.redirects if op in WRITE_OPS]
     if name == "tee":
         dests += [a for a in rest if "__HEREDOC" not in a]
@@ -117,7 +123,7 @@ def _split_dests(c, at, name, rest, authored):
     return mine, theirs
 
 
-def _written_by_command(command, cwd):
+def _written_by_command(command: str, cwd: str | None) -> tuple[list[str], list[str], bool]:
     """コマンドの書き込み先の文書の実パスを、(書いた文書, 外から来た中身の写し, git が作業ツリーを書くコマンドが在るか) に分ける。
 
     書いた文書は在るものだけ。
@@ -128,7 +134,7 @@ def _written_by_command(command, cwd):
     norm, heredoc_bodies, tokens, lenient = parsed
     cmds = split_commands(tokens)
     files = BodyFiles(cmds, cwd, heredoc_bodies, norm, tokens)
-    wrote, copied, git_tree = [], [], False
+    wrote, copied, git_tree = list[str](), list[str](), False
     authored_prev = False   # パイプの前のコマンドが、中身を字面に持つコマンドだったか
     for k, c in enumerate(cmds):
         at = command_start(c.args)
@@ -154,12 +160,11 @@ def _written_by_command(command, cwd):
     return (wrote, [], False) if lenient else (wrote, copied, git_tree)
 
 
-def _tool_docs(payload):
+def _tool_docs(hook: HookInput) -> list[str]:
     """Write・Edit・NotebookEdit と MCP の書くツールの入力の path のフィールド。"""
-    tool = str(payload.get("tool_name") or "")
-    ti = payload.get("tool_input") or {}
+    tool = hook.tool_name
     if tool.startswith("mcp__") and not MCP_WRITE_RE.search(tool.rsplit("__", 1)[-1]):
         return []
     if tool.startswith("mcp__"):
-        return [os.path.realpath(v) for v in (ti.get(k) for k in PATH_KEYS) if isinstance(v, str) and v]
-    return [os.path.abspath(v) for v in (ti.get(k) for k in ("file_path", "notebook_path")) if isinstance(v, str) and v]
+        return [os.path.realpath(v) for v in hook.texts(*PATH_KEYS)]
+    return [os.path.abspath(v) for v in hook.texts("file_path", "notebook_path")]

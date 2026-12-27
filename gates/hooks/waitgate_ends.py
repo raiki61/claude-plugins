@@ -1,5 +1,8 @@
 """waitgate の字の読みの部品: 引用符・括弧・バッククォート・ヒアドキュメントの閉じの位置と、ヒアドキュメントの頭の形。"""
+from __future__ import annotations
+
 import re
+from typing import NamedTuple
 
 import waitgate_flags as flags
 from gate_chars import find_or_end, past, unescaped
@@ -13,30 +16,39 @@ HEREDOC = re.compile(r"(?<!<)<<(?!<)(?P<dash>-?)[ \t]*(?P<raw>(?:%s|[A-Za-z_])(?
 HEREDOC_PIECE = re.compile(r"'([^'\n]*)'|\"([^\"\n]*)\"|\\([^\n])|(.)")
 
 
-def heredoc_word(match):
+class HeredocFound(NamedTuple):
+    """見つけたヒアドキュメント 1 つ。"""
+
+    start: int        # 演算子の位置
+    body_start: int   # 中身の頭
+    keep: int         # 写し直す位置(_BodyScan.run)
+    word: str         # 終わりの語
+
+
+def heredoc_word(match: re.Match[str]) -> str:
     """ヒアドキュメントの頭(HEREDOC の当たり)の終わりの語。シェルと同じく引用を外した字。"""
     return "".join("".join(piece) for piece in HEREDOC_PIECE.findall(match.group("raw")))
 
 
-def _end_line(word, dash):
+def _end_line(word: str, dash: bool) -> re.Pattern[str]:
     """終わりの語の行(印の行も)に当たる正規表現。"""
     return re.compile(r"^%s%s$|^%s$" % ("\t*" if dash else "", re.escape(word), re.escape(end_mark(word))), re.M)
 
 
-def heredoc_body_end(text, index, word, dash):
+def heredoc_body_end(text: str, index: int, word: str, dash: bool) -> tuple[int, bool]:
     """index の行から始まるヒアドキュメントの中身の、終わりの語の行(印の行も)の後の位置と、その行が在ったか。無ければ(末尾, 偽)。
     行ごとに読まずに正規表現で探す(入れ子のヒアドキュメントごとに後ろの全部を読むので、行ごとだと深さ × 長さの手間になる)。"""
     hit = _end_line(word, dash).search(text, index) if index == 0 or text[index - 1] == "\n" else None
     return (len(text), False) if hit is None else (past(text, "\n", hit.start()), True)
 
 
-def backtick_inner(text, quoted=False):
+def backtick_inner(text: str, quoted: bool = False) -> str:
     r"""`` `…` `` の中身を、シェルが読む形にする。シェルは先に `\\`・`\$`・`` \` `` の `\` を外してから読む
     (`` `echo \${x%% #*}; …` `` の # は、外した後の `${ }` の中なのでコメントでない)。ダブルクォートの中では `\"` の `\` も外す。"""
     return re.sub(r"\\([\\$`\"])" if quoted else r"\\([\\$`])", r"\1", text)
 
 
-def quote_end(text, start):
+def quote_end(text: str, start: int) -> int:
     """start の引用符を閉じる位置。閉じていなければ末尾。"""
     if text[start] == "'":
         return find_or_end(text, "'", start + 1)
@@ -55,7 +67,7 @@ def quote_end(text, start):
     return len(text)
 
 
-def paren_end(text, start):
+def paren_end(text: str, start: int) -> int:
     """start の `(` を閉じる `)` の位置。引用符の中の括弧は数えない。"""
     depth = 0
     index = start
@@ -75,18 +87,18 @@ def paren_end(text, start):
     return len(text)
 
 
-def backtick_end(text, start):
+def backtick_end(text: str, start: int) -> int:
     return find_or_end(text, "`", start + 1)
 
 
-def end_mark(word):
+def end_mark(word: str) -> str:
     """ヒアドキュメントの中身を除いた後の、終わりの語の行に替える印の行。シェルに渡るコマンドは C の文字列なので NUL を
     持たず、本物の行と取り違えない。語を 16 進で添えるのは、置換の中のヒアドキュメントの印で、それを囲むヒアドキュメントを
     閉じないため(16 進の字は引用符もループの語も作らない)。"""
     return "\x00" + word.encode().hex()
 
 
-def shell_read_body(body, dash, closed, quoted):
+def shell_read_body(body: str, dash: bool, closed: bool, quoted: bool) -> str:
     r"""シェルが読むヒアドキュメントの中身を、外のシェルが中のシェルに渡す形にする。
 
     `<<-` は行の頭のタブを除く。終わりの語を引用しない中身は、`\\`・`\$`・`` \` `` の `\` と `\` + 改行を外す
@@ -106,11 +118,11 @@ def shell_read_body(body, dash, closed, quoted):
     return re.sub(pattern, lambda hit: hit.group(1) or hit.group(2) or "", body) + tail
 
 
-def logical_line_start(text, index, starts):
+def logical_line_start(text: str, index: int, starts: dict[int, int]) -> int:
     """index の在る行の頭。`\\` で前の行に続く行は、続けて 1 行と読む(`bash \\` の次の行の `<<EOF`)。
     starts に行の頭ごとの答えを控え、続く行が多くても前の行を何度もたどらない。"""
     line_start = text.rfind("\n", 0, index) + 1
-    chain = []
+    chain: list[int] = []
     while line_start >= 2 and text[line_start - 2] == "\\" and line_start not in starts:
         chain.append(line_start)
         line_start = text.rfind("\n", 0, line_start - 2) + 1
@@ -120,7 +132,7 @@ def logical_line_start(text, index, starts):
     return line_start
 
 
-def heredoc_end(text, index, match, found, stop=None):
+def heredoc_end(text: str, index: int, match: re.Match[str], found: list[HeredocFound], stop: str | None = None) -> tuple[int, bool]:
     """index の行から始まるヒアドキュメントの中身を found に積み、(読み終えた位置, 置き換えが閉じたか)を返す。
 
     ふつうは終わりの語の行の後の位置を返す。終わりが無ければ末尾。`$( )` と `` ` ` `` の中(stop)では、終わりの語の行より
@@ -134,7 +146,7 @@ def heredoc_end(text, index, match, found, stop=None):
     閉じたときは、閉じる記号の手前(`$( )` は終わりの語の後)の位置を返し、呼び元はその記号から読み続ける。"""
     word = heredoc_word(match)
     end, keep, closed = _BodyScan(text, word, bool(match.group("dash")), stop).run(index)
-    found.append((match.start(), index, keep, word))
+    found.append(HeredocFound(match.start(), index, keep, word))
     return end, closed
 
 
@@ -142,17 +154,17 @@ class _BodyScan:
     """heredoc_end の、中身 1 つの終わりの探し。終わりうる行まで飛びながら読む(行ごとに読むと、閉じない入れ子のヒアドキュメントで
     深さ × 長さの手間になる)。"""
 
-    def __init__(self, text, word, dash, stop):
+    def __init__(self, text: str, word: str, dash: bool, stop: str | None) -> None:
         self.text, self.word, self.dash, self.stop = text, word, dash, stop
         self.ends = _end_line(word, dash)
-        self.early = None   # `$( )` を早く閉じる行(`EOF)"`)
+        self.early: re.Pattern[str] | None = None   # `$( )` を早く閉じる行(`EOF)"`)
         if stop == ")" and flags.EARLY_CLOSE:
             self.early = re.compile(r"^%s%s[^\n]*\)" % ("\t*" if dash else "", re.escape(word)), re.M)
         # 終わりうる行の頭の、種類ごとの前の答え(無ければ末尾)。探すのは、読む位置が前の答えを越えたときだけ(当たらない行が
         # 続いても探し直しを掛け算にしない)
         self.jumps = {"ends": -1, "early": -1 if self.early else len(text), "tick": -1 if stop == "`" else len(text)}
 
-    def run(self, index):
+    def run(self, index: int) -> tuple[int, int, bool]:
         """→ (読み終えた位置, 呼び元が写し直す位置, 置き換えが閉じたか)。写し直す位置が負の数なら、「終わりの語の行を印の行に
         替えて、その後から写す」(drop_heredoc_bodies)。"""
         size = len(self.text)
@@ -164,11 +176,11 @@ class _BodyScan:
             index = min(line_end + 1, size)
         return size, size, False
 
-    def _jump(self, index):
+    def _jump(self, index: int) -> int:
         """index から読む行の頭: 終わりの語の行・早く閉じる行・`` ` `` を持つ行のどれかに当たりうる、いちばん前の行(無ければ末尾)。"""
         text, jumps = self.text, self.jumps
         for kind, line in (("ends", self.ends), ("early", self.early)):
-            if jumps[kind] < index:
+            if line is not None and jumps[kind] < index:   # line が None の early は末尾のまま
                 hit = line.search(text, index)
                 jumps[kind] = hit.start() if hit else len(text)
         if jumps["tick"] < index:
@@ -176,7 +188,7 @@ class _BodyScan:
             jumps["tick"] = len(text) if tick < 0 else text.rfind("\n", 0, tick) + 1
         return max(index, min(jumps.values()))
 
-    def _closed_by(self, index, line_end):
+    def _closed_by(self, index: int, line_end: int) -> tuple[int, int, bool] | None:
         """index から line_end までの行で中身が終わるなら run の答え、終わらなければ None。"""
         line = self.text[index:line_end]
         tick = unescaped(line, "`", 0) if self.stop == "`" else len(line)

@@ -1,13 +1,21 @@
 """coldread-gate.py の部品: 前の版と比べて、書き換えた所を含むセクションと冒頭を抜き出す。字の比べだけで、
 ファイルも git も見ない。抜き出しの印(【冒頭】など)と、その読み方を読み手に言う補足 DOC_FOCUS_NOTE もここに在る。"""
+from __future__ import annotations
+
 import bisect
 import difflib
 import os
 import re
+from collections.abc import Callable, Collection, Iterable, Sequence
+from typing import List, Tuple
 
 from coldread_log import log_line
 from coldread_doc_state import DOC_LOG
 
+
+Range = Tuple[int, int]   # 行(か字)の範囲 [始め, 終わり)
+Part = Tuple[int, int, int]   # 読ませる範囲(始め, 終わり, 種類)。種類は 0 が冒頭、1 がセクションの見出し、2 が書き換えた所
+Lines = List[str]
 
 DOC_CONTEXT = 5        # 見出しの無い文書で、変えた行の前後に添える行数(さらに段落の切れ目まで広げる)
 DOC_LEAD_MAX = 30      # 何の文書かを知るために添える冒頭(題と最初の段落)の行数の上限
@@ -43,7 +51,7 @@ _RST_RULE = re.compile(r"""([=\-~^"'`#*+:.])\1+[ \t]*$""")
 _ITEM = re.compile(r"(?:[-*+]|\d{1,9}[.)])[ \t]")   # 字下げの無い箇条の頭(字下げした箇条は、何の箇条かが分かるよう親の箇条に含める)
 
 
-def _front_end(lines):
+def _front_end(lines: Lines) -> int:
     """冒頭の frontmatter(--- で挟んだ行)の次の行。無ければ 0。"""
     if lines and lines[0].strip() == "---":
         for k in range(1, len(lines)):
@@ -52,7 +60,7 @@ def _front_end(lines):
     return 0
 
 
-def _md_heads(lines, starts, marks):
+def _md_heads(lines: Lines, starts: list[int], marks: set[int]) -> None:
     """Markdown の見出し(コードブロックの中を除く)を starts と marks に足す。"""
     fence = None
     for k in range(_front_end(lines), len(lines)):
@@ -65,7 +73,7 @@ def _md_heads(lines, starts, marks):
             marks.add(k)
 
 
-def _rst_heads(lines, starts, marks):
+def _rst_heads(lines: Lines, starts: list[int], marks: set[int]) -> None:
     """reStructuredText の見出し(題の行と下線、在れば上線)を starts と marks に足す。"""
     for k in range(len(lines) - 1):
         title, rule = lines[k], lines[k + 1]
@@ -78,9 +86,10 @@ def _rst_heads(lines, starts, marks):
                 marks.update((start, k, k + 1))
 
 
-def _sections(lines, ext):
+def _sections(lines: Lines, ext: str) -> tuple[list[int], set[int]]:
     """(セクションの始まりの行の並び, 見出しを成す行の集まり)。"""
-    starts, marks = [], set()
+    starts: list[int] = []
+    marks: set[int] = set()
     if ext in (".md", ".mdx"):
         _md_heads(lines, starts, marks)
     elif ext in (".adoc", ".asciidoc"):
@@ -98,12 +107,12 @@ WORD_SWAP_MAX = 12   # 語の置き換えだけの行と見る、手で選んだ
 WORD_SWAP_CHARS = re.compile(r"[\u30a1-\u30faー\uff66-\uff9fA-Za-z0-9\- ]+")
 
 
-def _script(ch):
+def _script(ch: str) -> int:
     """字の種類(漢字は 1、片仮名は 2、ほかは 0)。"""
     return 1 if "\u3400" <= ch <= "\u9fff" else 2 if "\u30a1" <= ch <= "\u30ff" else 0
 
 
-def _word_span(text, a, b):
+def _word_span(text: str, a: int, b: int) -> Range:
     """置き換えが変えた字の範囲 [a, b) を、両端と同じ種類(漢字・片仮名)の字の続く所まで広げた範囲。字の単位の比べは前後の版に
     共通の字を残す(「旧語」→「新語」は「旧」だけが変わる)ので、語の単位にそろえる。"""
     if a < b:
@@ -114,7 +123,7 @@ def _word_span(text, a, b):
     return a, b
 
 
-def _same_words(old, fixed, new):
+def _same_words(old: str, fixed: str, new: str) -> bool:
     """今の行 new が、前の行 old のうち置き換え(old を置き換えた fixed)が変えた語の所だけを、別の語にした行か。置き換えの結果と違う
     語を手で選んだ行(グラフの「節」を、置き換えの「セクション」でなく「ノード」にした)も、語の所の外を変えず、選んだ語が片仮名・英数字
     だけ(WORD_SWAP_CHARS)なら同じと見る。語を消しただけの所と、漢字・仮名を足した所は書き換えに数える。"""
@@ -132,7 +141,7 @@ def _same_words(old, fixed, new):
     return True
 
 
-def _changed(base_lines, lines, fixed=None):
+def _changed(base_lines: Lines, lines: Lines, fixed: Lines | None = None) -> list[Range]:
     """今の版で書き換えた行の範囲 [(始め, 終わり)]。消しただけの所は、その前後の行。fixed は base_lines を語の置き換え
     (branch-check の --fixer)に通した行の並び(base_lines と同じ数)で、語の置き換えだけの行(_same_words)は書き換えに数えない。"""
     found = []
@@ -147,7 +156,7 @@ def _changed(base_lines, lines, fixed=None):
     return [(a, b) for a, b in spans if b > a]
 
 
-def _reworded(old, fixed, new):
+def _reworded(old: Lines, fixed: Lines, new: Lines) -> list[Range]:
     """書き換えた所(前の行 old → 今の行 new)のうち、語の置き換えだけでない行の範囲 [(始め, 終わり)](new の中の番号)。
     置き換えた前の行 fixed ともう一度比べ、行の数がそろう所は 1 行ずつ、語の置き換えだけの行かを見る。"""
     found = []
@@ -159,7 +168,7 @@ def _reworded(old, fixed, new):
     return found
 
 
-def _paragraph(lines, a, b):
+def _paragraph(lines: Lines, a: int, b: int) -> Range:
     """[a, b) を前後 DOC_CONTEXT 行広げ、さらに段落の切れ目(空行)まで広げる(広げるのは片側 20 行まで)。"""
     n = len(lines)
     a, b = max(0, a - DOC_CONTEXT), min(n, b + DOC_CONTEXT)
@@ -172,10 +181,11 @@ def _paragraph(lines, a, b):
     return a, b
 
 
-def _block(lines, marks, a, b, sa, sb):
+def _block(lines: Lines, marks: Collection[int], a: int, b: int, sa: int, sb: int) -> Range:
     """セクション [sa, sb) の中で、書き換えた行 [a, b) を含む段落・箇条の範囲。見出し・字下げの無い箇条の頭と、空行の後の
     字下げの無い行で切る(空行の後でも字下げした行は、前の箇条の続き)。コードの囲みの中では切らない。"""
-    starts, fence, cut = [], None, True
+    starts: list[int] = []
+    fence, cut = None, True
     for k in range(sa, sb):
         line = lines[k]
         m = _MD_FENCE.match(line)
@@ -195,7 +205,7 @@ def _block(lines, marks, a, b, sa, sb):
     return starts[i] if i >= 0 else sa, starts[j] if j < len(starts) else sb
 
 
-def _lead(lines, marks):
+def _lead(lines: Lines, marks: Collection[int]) -> Range:
     """何の文書かを知るために添える冒頭(frontmatter の後の、題と最初の段落)。"""
     start = j = _front_end(lines)
     n = len(lines)
@@ -206,9 +216,9 @@ def _lead(lines, marks):
     return start, min(j, start + DOC_LEAD_MAX)
 
 
-def _touched_spans(lines, marks, starts, touched):
-    """書き換えた行の範囲(touched)ごとに、読ませる範囲 (始め, 終わり, 種類) の列。starts はセクションの始めの行、marks は見出しの行。"""
-    spans = []   # (始め, 終わり, 種類)。種類は 0 が冒頭、1 がセクションの見出し、2 が書き換えた所
+def _touched_spans(lines: Lines, marks: Collection[int], starts: Sequence[int], touched: Iterable[Range]) -> list[Part]:
+    """書き換えた行の範囲(touched)ごとに、読ませる範囲の列。starts はセクションの始めの行、marks は見出しの行。"""
+    spans: list[Part] = []
     for a, b in touched:
         if starts:   # 範囲の頭の行が入るセクションの始めから、尻の行が入るセクションの終わりまで
             i, j = bisect.bisect_right(starts, a) - 1, bisect.bisect_right(starts, b - 1) - 1
@@ -218,29 +228,29 @@ def _touched_spans(lines, marks, starts, touched):
                 spans.append((sa, sb, 2))
                 continue
             # 長いセクションは、書き換えた段落・箇条と、どのセクションかを知るための見出しだけ(上の DOC_SECTION_MAX)
-            spans.append(_block(lines, marks, a, b, sa, sb) + (2,))
+            spans.append((*_block(lines, marks, a, b, sa, sb), 2))
             hb = sa
             while hb < sb and hb in marks:
                 hb += 1
             if hb > sa:
                 spans.append((sa, hb, 1))
         else:
-            spans.append(_paragraph(lines, a, b) + (2,))
+            spans.append((*_paragraph(lines, a, b), 2))
     return spans
 
 
-def _merged(spans):
-    """重なるか接する範囲を合わせた [始め, 終わり, 種類] の列。合わせた範囲の種類は、書き換えた所・セクションの見出し・冒頭の順に強い物。"""
-    parts = []
+def _merged(spans: Iterable[Part]) -> list[Part]:
+    """重なるか接する範囲を合わせた列。合わせた範囲の種類は、書き換えた所・セクションの見出し・冒頭の順に強い物。"""
+    parts: list[Part] = []
     for a, b, kind in sorted(spans):
         if parts and a <= parts[-1][1]:
-            parts[-1] = [parts[-1][0], max(parts[-1][1], b), max(parts[-1][2], kind)]
+            parts[-1] = (parts[-1][0], max(parts[-1][1], b), max(parts[-1][2], kind))
         else:
-            parts.append([a, b, kind])
+            parts.append((a, b, kind))
     return parts
 
 
-def _render(lines, parts):
+def _render(lines: Lines, parts: Iterable[Part]) -> str:
     """合わせた範囲を、種類の見出しを付けて並べた本文。範囲の間の飛ばした行は (略: N 行) と書く。"""
     n = len(lines)
     out, pos = [], 0
@@ -254,7 +264,7 @@ def _render(lines, parts):
     return "\n\n".join(out) + "\n"
 
 
-def doc_excerpt(path, text, base, fixer=None):
+def doc_excerpt(path: str, text: str, base: str | None, fixer: Callable[[str], str] | None = None) -> str | None:
     """前の版 base から書き換えた所を含むセクション(長いセクションはセクションの見出しと書き換えた段落・箇条)と冒頭を抜き出した本文。全体を読ませるなら None、書き換えが無ければ ""。
     fixer は語の置き換え(本文を受けて置き換えた本文を返す。branch-check の --fixer)で、前の行を置き換えた結果と同じ行は書き換えに数えない。"""
     if not base:

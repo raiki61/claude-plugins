@@ -1,7 +1,10 @@
 """searchgate が 1 つのコマンドの検査で読む量の上限と、読んだ量(SPENT)。上限を超えたら読み切れないとして止める(時間切れは通すため)。
 
-SPENT は部品の間で同じ 1 つの dict を共有する。入れ替えずに中身だけを替える(入口の check_command の頭で 0 に戻す)。
+SPENT は部品の間で同じ 1 つの Spent を共有する。入れ替えずに中身だけを替える(入口の check_command の頭で 0 に戻す)。
 """
+from __future__ import annotations
+
+import dataclasses
 
 
 PLACES_MAX = 32   # 1 つのコマンドが走りうる cwd を覚える数の上限(cwds_here)
@@ -34,10 +37,24 @@ STEP_COST = 20
 # 読んだ数(reads・steps と、回の中身をたどった数 walks〔_heads で、上の WALKS_MAX まで〕)。中身を読み直すたびに Scope が新しく
 # 作られるので、1 つのコマンドの検査の全体で数える(前は walks を Scope ごとに数え、入れ子の $( ) ごとに上限が新しくなっていた)。
 # 外の検査(check_command の depth 0)の頭で 0 に戻す
-SPENT = {"reads": 0, "walks": 0, "steps": 0}
 
 
-def _shallow(places):
+@dataclasses.dataclass
+class Spent:
+    """1 つのコマンドの検査で読んだ量。"""
+
+    reads: int = 0
+    walks: int = 0
+    steps: int = 0
+
+    def reset(self) -> None:
+        self.reads = self.walks = self.steps = 0
+
+
+SPENT = Spent()
+
+
+def _shallow(places: list[str | None]) -> list[str | None]:
     """場所の列を PLACES_MAX 個までにする。走るとは限らない cd が続くと場所は倍々に増える(20 個で時間切れになり、時間切れは
     通す)。広い場所は浅いので、浅い物から残す。"""
     if len(places) <= PLACES_MAX:

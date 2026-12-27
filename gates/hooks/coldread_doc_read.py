@@ -1,16 +1,19 @@
 """coldread-gate.py の部品: 文書 1 本を読み手に読ませる。依頼文(スキルのフォルダの補足・抜き出しの補足)・読み手の起動・
 指摘の文の形・読めなかった訳と、人が手で 1 本を読ませるコマンド(read_cmd)を持つ。"""
+from __future__ import annotations
+
 import os
 import pathlib
 import re
 import shlex
 import subprocess
 import time
+import typing
+from collections.abc import Sequence
 
 from coldread_common import _lost
-from coldread_verdict import (
-    BODY_MARK, COLD_KINDS, COLD_PROMPT, demote, DOC_ASK_NOTE, finding_lines, reader_schema, ReaderAuth, section, sort_findings,
-)
+from coldread_findings import COLD_KINDS, demote, finding_lines, Findings, reader_schema, ReaderAuth, sort_findings
+from coldread_verdict import BODY_MARK, COLD_PROMPT, DOC_ASK_NOTE, section
 from coldread_reader import run_reader
 from coldread_doc_state import DOC_READ_TIMEOUT
 from coldread_doc_excerpt import DOC_FOCUS_NOTE
@@ -38,7 +41,7 @@ DOC_POINTED_NOTE = ("補足: 本文は、AI が使う手順書(スキル)の本�
                     "本文から分からない指し方と、本文の語・手順が本文の中だけで取れない所は、今までどおり報告する。\n\n")
 
 
-def _read_text(path):
+def _read_text(path: str) -> str | None:
     try:
         with open(path, encoding="utf-8") as f:
             return f.read()
@@ -46,7 +49,7 @@ def _read_text(path):
         return None
 
 
-def _skill_dir(full):
+def _skill_dir(full: str) -> str | None:
     """full を含むスキルのフォルダ(skills/<名前>/ で、名前が大文字小文字まで SKILL.md のファイルの在るフォルダ)。無ければ None。"""
     d = os.path.dirname(full)
     while True:
@@ -61,12 +64,12 @@ def _skill_dir(full):
         d = os.path.dirname(d)
 
 
-def skill_premise(path):
+def skill_premise(path: str) -> str:
     """path がスキルのフォルダの文書なら、依頼文の本文の印の手前に足す補足(上の DOC_PREMISE_NOTE か DOC_POINTED_NOTE)。ほかは空。"""
     full = os.path.abspath(path)
     d = _skill_dir(full)
     skill = _read_text(os.path.join(d, "SKILL.md")) if d else None
-    if skill is None:
+    if d is None or skill is None:
         return ""
     rel = os.path.relpath(full, d).replace(os.sep, "/")
     if rel != "SKILL.md":
@@ -82,39 +85,39 @@ def skill_premise(path):
     return DOC_POINTED_NOTE % "・".join(pointed) if pointed else ""
 
 
-def doc_prompt(body, focus=False, premise=""):
+def doc_prompt(body: str, focus: bool = False, premise: str = "") -> str:
     """読み手に渡す依頼文+本文。スキルのフォルダの補足(skill_premise)と、抜き出し(focus)なら読む範囲の補足を、本文の印の手前に足す。"""
     if not (focus or premise):
         return COLD_PROMPT + body
     return COLD_PROMPT[:-len(BODY_MARK)] + premise + (DOC_FOCUS_NOTE if focus else "") + BODY_MARK + body
 
 
-def read_doc(text, focus=False, premise="", timeout=DOC_READ_TIMEOUT):
+def read_doc(text: str, focus: bool = False, premise: str = "", timeout: float = DOC_READ_TIMEOUT) -> Findings:
     """文書を 1 本、投稿と同じ観点(COLD_PROMPT)で読ませて、種類ごとの指摘を返す。答えの形が違えば例外。premise はスキルのフォルダの補足(skill_premise)。
     求めること・急ぐかの詰まりは止めない側に移す(DOC_ASK_NOTE)。"""
     found = sort_findings(run_reader(doc_prompt(text, focus, premise), reader_schema(COLD_KINDS),
                                      model=DOC_MODEL, effort=DOC_EFFORT, timeout=timeout), COLD_KINDS)
-    return demote(found, lambda item: item["cause"] != "ask", DOC_ASK_NOTE)
+    return demote(found, lambda item: item.cause != "ask", DOC_ASK_NOTE)
 
 
 DOC_FOCUS_MARK = "(書き換えたセクションだけを読んだ)"   # doc_feedback の 1 行目のパスの後ろに付ける印
 
 
-def doc_feedback(path, found, focus=False, carried=()):
+def doc_feedback(path: str, found: Findings, focus: bool = False, carried: Sequence[str] = ()) -> str:
     """1 本の文書の指摘を、直してほしい順のセクションにする(詰まりも補完も前からの詰まりも無ければ空)。focus は書き換えた所だけを
     読ませたとき。carried はブランチのゲートで、メインブランチの版にも在ったので止めなかった詰まり。"""
-    if not (found["stuck"] or found["guess"] or carried):
+    if not (found.stuck or found.guess or carried):
         return ""
     return "\n".join(filter(None, (
         "■ %s%s" % (path, DOC_FOCUS_MARK if focus else ""),
         section("詰まり(直す):", finding_lines(found, "stuck")),
-        section("メインブランチの版にも在った詰まり(このブランチでは止めない。直すかは判断してよい):", list(carried)),
+        section("メインブランチの版にも在った詰まり(このブランチでは止めない。直すかは判断してよい):", carried),
         section("coldreader が推測で埋めた箇所(意図と違うなら直す):", finding_lines(found, "guess")),
         section("残った疑問(反映するかは判断してよい):", finding_lines(found, "question")),
     )))
 
 
-def _down_reason(exc):
+def _down_reason(exc: BaseException) -> str:
     """読めなかった訳を、書き手に返す短い言葉にする。"""
     if isinstance(exc, subprocess.TimeoutExpired):
         return "読み手が %d 秒で時間切れ" % exc.timeout
@@ -123,17 +126,24 @@ def _down_reason(exc):
     return "読み手を起動できなかった(%s)" % str(exc)[:80].replace("\n", " ")
 
 
-def _timed_read(text, focus, timeout, premise=""):
-    """read_doc に、かかった秒を添える。((結果, 例外), 秒)。秒は docs.log に残し、次に重さを測れるようにする。"""
+class Reading(typing.NamedTuple):
+    """文書 1 本の読みの結果。"""
+    got: Findings | Exception   # 指摘か、読めなかった訳
+    secs: float                 # かかった秒。docs.log に残し、次に重さを測れるようにする
+
+
+def _timed_read(text: str, focus: bool, timeout: float, premise: str = "") -> Reading:
+    """read_doc に、かかった秒を添える。例外も結果として返す。"""
     start = time.monotonic()
+    got: Findings | Exception
     try:
-        got = (read_doc(text, focus, premise, timeout), None)
+        got = read_doc(text, focus, premise, timeout)
     except Exception as exc:
-        got = (None, exc)
-    return got, time.monotonic() - start
+        got = exc
+    return Reading(got, time.monotonic() - start)
 
 
-def read_cmd():
+def read_cmd() -> str:
     """知らせの文が人に打たせる、手で 1 本を読ませるコマンド(後ろに <パス> を足して打つ)。SKILL.md と同じく run-python.sh を
     通す。素の python3 は、Windows で python.org から Python を入れた機械では Microsoft Store へ誘う代わりの物に当たって終わる
     (終了の値 49。docs/trials/2026-10-26-cross-os.md・docs/standards/cross-os.md の決まり 1)。パスは / で書き、Git Bash でも
