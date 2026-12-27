@@ -487,6 +487,17 @@ class WakeFlowQueue(FlowBase):
                 self.assertEqual((notice["to"], notice["kind"]), (to, wake.SAY))
                 self.assertIn(f"レビューの指摘を見てから push する（{target}）", notice["text"])
 
+    def test_say_to_a_department_without_a_name_refuses_and_leaves_no_notice(self):
+        # 役は有るが名前（company.name）の無い作業場は、待ち受けの宛先を作れない。届いたと残さずに止める（--dry-run でも同じ）
+        self.g.unset_worktree_attr(self.place, "name")
+        for more in (("--dry-run",), ()):
+            with self.subTest(more=more):
+                rc, out = self.main(self.src, "--say", self.g.branch(self.place), "--text", "x", *more)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("名前（company.name）が無く", out)
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "say"], [])
+        self.assertEqual(self.prompts(), [])
+
     def test_say_to_a_department_without_a_listener_restarts_an_idle_talk_but_not_a_busy_one(self):
         # 待ち受けの居ない部署: 窓には打たずログに置く。ターンの途中なら、ターンの終わりの待ち受けが渡す。手が空いていれば、
         # 裏の会話を止めて attach で起動し直し、戻った会話の始まりの待ち受けが渡す（タスク番号 9dccfe）

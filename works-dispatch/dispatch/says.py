@@ -340,7 +340,7 @@ def _find_dest(a: argparse.Namespace, ports: Ports, cwd: str) -> int | _Dest:
 
 
 def _dest_route(company: Company, dept: Department, where: str, notes: list[str], ports: Ports) -> int | posts.Route:
-    """宛先に知らせを置く先（posts.Route）。引けない・役の無い場所なら止めた行を出し、終了の値を返す。"""
+    """宛先に知らせを置く先（posts.Route）。引けない・役の無い・名前の無い場所なら止めた行を出し、終了の値を返す。"""
     dest_common = ports.git.common_dir(company["root"])
     spot = wakequeue.Spot.of(deliver.inbox_of(dest_common) if dest_common else None, ports.git.git_dir(dept["path"]))
     attrs = dept["attrs"]
@@ -352,7 +352,11 @@ def _dest_route(company: Company, dept: Department, where: str, notes: list[str]
                                   + ("（--desk で席に付いた窓口に宛てる）" if dept.get("head_office") else
                                      "（前の版の dispatch が開いた PR の会話なら、その会話を閉じると、次の一覧の回がその PR の部署を開く）")]))
         return 2
-    return posts.Route(company, dept, wakenames.address(company["name"], str(attrs.name)), spot)
+    if not attrs.name:
+        print("\n".join(notes + [f"止めた: {where} は部署の名前（company.name）が無く、待ち受けの宛先を作れない（置いても誰も読まない。--tree で"
+                                  "部署の場所を確かめる）"]))
+        return 1
+    return posts.Route(company, dept, wakenames.address(company["name"], attrs.name), spot)
 
 
 def _mark_listening(spot: wakequeue.Spot, notes: list[str]) -> None:
