@@ -1,5 +1,7 @@
 # コードの汚れの照合（scripts/code-dirt.sh。軽い検査と CI が回す）の ruff の線。1 件でも赤（基準と比べるラチェットは持たない）。
-# 版は scripts/lint-requirements.txt。台本を通さずに ruff check . と打っても同じ答えになるよう、線と見ない所はここにだけ書く。
+# 版は scripts/lint-requirements.txt。台本を通さずに ruff check . と打っても同じ答えになるよう、線はここにだけ書く。
+# 試験のコードも本体と同じ線で見る（2026-12-27、タスク f5c9da。それまでは per-file-ignores で外していた）。超えた試験は、確かめることごとに分けるか、
+# 準備を名前の付いた手伝いに出す
 target-version = "py312"  # ルートの README が書く、要る Python の下限（3.12）
 
 [lint]
@@ -19,10 +21,3 @@ max-statements = 25  # 既定は 50
 
 [lint.flake8-bandit]
 check-typed-exception = true  # 型を書いた except も見る
-
-[lint.per-file-ignores]
-# 試験のファイル（tests か test のフォルダの下・test_ で始まる・_test.py で終わる）は大きさと複雑さを見ない（scripts/code-dirt.sh と .jscpd.json も同じ形）
-"**/tests/**" = ["C901", "PLR0915"]
-"**/test/**" = ["C901", "PLR0915"]
-"**/test_*.py" = ["C901", "PLR0915"]
-"**/*_test.py" = ["C901", "PLR0915"]

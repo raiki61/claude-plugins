@@ -14,9 +14,6 @@ const line = (key) => {
 };
 
 export default [
-  // 試験のファイル（ruff.toml・.jscpd.json の同じ形の glob と揃える）
-  // 偽のブラウザー（board_page.js）だけは見る。試験の場面でなく、ページを動かす部品で、本体と同じに読まれ直される。行数と重なりは試験として扱う（タスク 0ee5f0）
-  { ignores: ["**/tests/**/*", "**/test/**/*", "**/test_*.{js,mjs,cjs}", "!works-dispatch/dispatch/tests/board_page.js"] },
   {
     rules: {
       complexity: ["error", line("max-complexity")],

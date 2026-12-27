@@ -3,9 +3,9 @@
 # 持ち主「今朝からリファクタリングをいっぱいしてもらってるが、何もしなければ、また汚れていくでしょ」（2026-12-08、タスク 75911e）。
 # 測りと線は既製品とその設定に任せる（持ち主「自作しなくてもあるってことかな」2026-12-08、タスク 358a2e）:
 # - ruff（ルートの ruff.toml）: 関数の複雑さ C901（McCabe の複雑さ）・関数の文の数 PLR0915・定義されていない名前と
-#   構文の誤り（F821・F822・F823）・訳を書かずに例外を握りつぶす except（S110・S112）。線と見ない所はその設定の頭
+#   構文の誤り（F821・F822・F823）・訳を書かずに例外を握りつぶす except（S110・S112）。同じ線を試験のファイルにもかける
 # - ESLint（ルートの eslint.config.mjs）: JavaScript の関数の複雑さ complexity と文の数 max-statements。線の数は ruff.toml から読み、
-#   Python と同じ数にする。渡すのは git が追跡する .js・.mjs・.cjs（.html の中の JS は見ない）
+#   Python と同じ数にする。渡すのは git が追跡する .js・.mjs・.cjs（試験も。.html の中の JS は見ない）
 # - jscpd（ルートの .jscpd.json）: 本体の重なったコード（既定の線の 50 トークン・5 行。1 組でも赤）。見ない所の訳は下の「jscpd の見ない所」
 # - vulture（ルートの vulture.toml）: 試験からしか使われていない・どこからも使われていない関数・クラス・定数・別名・属性。試験のファイル（下の形）を
 #   除いた本体だけを 1 回の起動で渡すので、試験だけが呼ぶ名前も当たる。渡すのは git が追跡する .py と、拡張子の無い sh と Python の両方が読む
@@ -16,8 +16,8 @@
 # 前の自前の scripts/code-dirt.py（基準 scripts/code-dirt-baseline.json と物ごとに比べるラチェット）を置き換えた。基準が 0 件になり、
 # 1 件でも止める線で足りる。落とした物: 関数の長さを行（50 行）で数えるのをやめ、文の数（PLR0915）にした。
 # 受け持ちごとの数（--table）と基準の下げ忘れの検査も、基準が無いので持たない。
-# 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json・eslint.config.mjs の同じ形の glob と揃える。
-# ESLint だけは、試験の形のうち偽のブラウザー works-dispatch/dispatch/tests/board_page.js も見る。訳は eslint.config.mjs。行数と重なりは試験として扱う）。
+# 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（.jscpd.json の同じ形の glob と揃える）。
+# 本体と違う扱いをするのは、ファイルの行数の線・重なり（jscpd は見ない）・vulture に渡さないことの 3 つだけで、関数の線は同じ。
 # jscpd の見ない所（.jscpd.json の ignore）: 試験、写し（vendor/ の下。写しは正本と同じ中身なので、正本で
 # 1 回だけ見る）。vendor/ の外に置いた写しは正本との重なりとして赤になり、
 # これが写しの置き場の決まり（docs/standards/shared-libraries.md の決まり 5）を守る唯一の検査（scripts/shared-copies.py は揃いだけを見る。
@@ -60,9 +60,9 @@ check_unused() {
     while IFS= read -r -d '' f; do body+=("$f"); done < <(python_bodies)
     "${vulture[@]}" --config vulture.toml "${body[@]}"
 }
-# 設定が見ない試験のファイルも渡るので、見ないという警告は出させない。設定を名指すのは、下のフォルダに置かれた別の設定に替わらないようにするため
+# 設定を名指すのは、下のフォルダに置かれた別の設定に替わらないようにするため
 check_js_functions() {
-    git ls-files -z -- '*.js' '*.mjs' '*.cjs' | xargs -0 npx -y "$ESLINT" --config eslint.config.mjs --no-warn-ignored
+    git ls-files -z -- '*.js' '*.mjs' '*.cjs' | xargs -0 npx -y "$ESLINT" --config eslint.config.mjs
 }
 # 当たりの無いときの集計の表は出さない（軽い検査の出力を短く保つ）
 check_copies() {
