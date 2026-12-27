@@ -34,7 +34,7 @@ def _look(run, base, only=None):
         if not head:
             continue
         place, attrs = hits[0]
-        step = (batch.adoptable(records, branch, base, head, True, run.source, g) or (None,))[0]
+        step = (batch.adoptable(records, batch.Tip(run.source, branch, head, True), base, g) or (None,))[0]
         rules = land.read_rules(run.info.get("path"), attrs.get("role"), run.info.get("text"))
         f.update(branch=branch, place=place, path=place["path"], attrs=attrs, head=head,
                  # 前の束で入り、まだ受け取っていない札も入っている（写しは元と別の commit なので、祖先の判定だけでは見えない）。
@@ -239,7 +239,7 @@ def adopt(run, head, base):
     """受け取り（束の設計 8.2）: 前の束でこの部署のブランチの写しがメインブランチに入っていれば、部署の場所で受け取る。(終わりの値か None, head)。
     None なら今の道を head で続ける（受け取る物が無い・束の後に足した commit を写しの上へ移した）。"""
     g, ports = run.ports.git, run.ports
-    got = batch.adoptable(landqueue.batches(run.hold.queue), run.branch, base, head, ports.is_clean(run.path), run.path, g)
+    got = batch.adoptable(landqueue.batches(run.hold.queue), batch.Tip(run.path, run.branch, head, ports.is_clean(run.path)), base, g)
     if got is None:
         return None, head
     step, record, row = got

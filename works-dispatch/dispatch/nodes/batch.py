@@ -8,6 +8,19 @@
 - upcoming（10）: --land-order と --dry-run が出す「次の束」の見積もり。
 """
 
+import dataclasses
+
+
+@dataclasses.dataclass(frozen=True)
+class Tip:
+    """受け取るかを見る部署のブランチの今。place は git を打つ場所、branch はブランチの名前、head はその先頭の commit、clean は部署の場所が汚れて
+    いないか。1 つの部署の 1 時点の読みなので揃えて渡す。"""
+
+    place: str
+    branch: str
+    head: str
+    clean: bool
+
 
 def select(facts, limit):
     """束に乗せる札を決める（束の設計 4.2）。facts は束ね役の後ろに待つ札の事実の並び（入れる順）で、1 件は
@@ -58,18 +71,18 @@ def adopt_step(clean, head, original, ahead):
     return "reset" if head == original else "onto"
 
 
-def adoptable(records, branch, base, head, clean, place, g):
-    """束の控えの並び（landqueue.batches）から、このブランチの写しがメインブランチ base に入っている行を探し、受け取りの手を決める。
+def adoptable(records, tip, base, g):
+    """束の控えの並び（landqueue.batches）から、ブランチ tip（Tip）の写しがメインブランチ base に入っている行を探し、受け取りの手を決める。
     (手, 控え, 行) か None。手は adopt_step の値（none の行と、写しが元と同じ束ね役の行は飛ばす）。入ったかの正は、控えでなく写しがメインブランチの祖先か（8.1）。"""
     for _, record in records:
         for row in record.get("members", []):
-            if not (isinstance(row, dict) and row.get("branch") == branch and row.get("stacked") and row.get("original")):
+            if not (isinstance(row, dict) and row.get("branch") == tip.branch and row.get("stacked") and row.get("original")):
                 continue
             if row["stacked"] == row["original"]:   # 束ね役の行（重ねずにそのまま入った）。受け取る物が無い
                 continue
-            if not g.is_ancestor(place, row["stacked"], base):
+            if not g.is_ancestor(tip.place, row["stacked"], base):
                 continue
-            step = adopt_step(clean, head, row["original"], g.is_ancestor(place, row["original"], head))
+            step = adopt_step(tip.clean, tip.head, row["original"], g.is_ancestor(tip.place, row["original"], tip.head))
             if step != "none":
                 return step, record, row
     return None

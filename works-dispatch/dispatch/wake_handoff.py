@@ -206,7 +206,7 @@ def adopt_batch(got, attrs, main):
         return None
     queue = os.path.join(gitx.common_dir(root), rules["queue"])
     base, head = gitx.rev(cwd, f"refs/remotes/origin/{main}"), gitx.rev(cwd, "HEAD")
-    hit = batch.adoptable(landqueue.batches(queue), branch, base, head, gitx.is_clean(cwd), cwd, gitx) if base and head else None
+    hit = batch.adoptable(landqueue.batches(queue), batch.Tip(cwd, branch, head, gitx.is_clean(cwd)), base, gitx) if base and head else None
     if not hit or hit[0] != "reset":
         return None
     _, record, row = hit
