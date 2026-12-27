@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import sys
+from typing import NamedTuple
 
 from kit import filex, procx
 import config
@@ -31,9 +32,20 @@ def load_accounts(config_path, notes):
     return cfg, cfg.accounts, path
 
 
+class Survey(NamedTuple):
+    """survey が 1 度に読んだ物: 設定（読めなければ None）・アカウントの並び・会話の一覧（アカウントの名前 → 並び）・ペイン・会社の並び・
+    設定の置き場・注記。同じ時に読んだ物どうしでないと名前と会話を引き合わせられないので、組のまま渡す。"""
+    cfg: config.Config | None
+    accounts: tuple
+    sessions: dict
+    panes: list
+    companies: list
+    settings: str
+    notes: list
+
+
 def survey(config_path, ports):
-    """herdr に開いている会社と部署を読む（shapes.survey_companies と同じ読み方）。(設定か None, アカウントの並び, 会話の一覧, ペイン,
-    会社の並び, 設定の置き場, 注記)。herdr を読めなければ term.Error。"""
+    """herdr に開いている会社と部署を読む（shapes.survey_companies と同じ読み方）。Survey。herdr を読めなければ term.Error。"""
     notes = []
     cfg, accounts_, path = load_accounts(config_path, notes)
     sessions_ = {}
@@ -52,7 +64,7 @@ def survey(config_path, ports):
                        list(dict.fromkeys(s["cwd"] for items in sessions_.values() for s in items if s.get("cwd"))))
     settings = os.path.dirname(path)
     companies = companies_of(roots, panes, sessions_, settings, ports, notes)
-    return cfg, accounts_, sessions_, panes, companies, settings, notes
+    return Survey(cfg, accounts_, sessions_, panes, companies, settings, notes)
 
 
 def companies_of(roots, panes, sessions_, settings, ports, notes):

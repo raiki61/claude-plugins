@@ -230,8 +230,8 @@ class _Asking(asknew.NewDept):
         """会社と部署を見渡して宛先（会社・部署・役）を決め、頼んだ会話の id と場所（here）を引く。"""
         a, ports = self.a, self.ports
         try:
-            (self.cfg, self.accounts_, self.sessions_, self.panes, self.companies, self.settings,
-             self.notes) = roster.survey(a.config, ports)
+            self.survey = roster.survey(a.config, ports)
+            self.cfg, self.accounts_, self.sessions_, self.panes, self.companies, self.settings, self.notes = self.survey
             self.target = deliver_target.find_target(self.companies, gitx.root_of(self.common), a.ask, a.task,
                                               current_role(self.settings, ports.git), ask=True)
         except term.Error as e:
@@ -340,7 +340,7 @@ class _Asking(asknew.NewDept):
         if not named and sid and not getattr(a, "from_boss", None) and not getattr(a, "tool_boss", None):
             # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（autodesk.auto_desk。タスク ee7368）
             import autodesk   # 窓口の名付けは --ask のときだけ要る。Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
-            named, more = autodesk.auto_desk(a, ports, self.here, sid, self.sessions_, self.cfg, self.companies)
+            named, more = autodesk.auto_desk(a, ports, self.here, sid, self.survey)
             self.notes += more
         self.account, self.name = a.from_account or found_account, named or found_name
         self.sender = self.name or "名の無い会話"

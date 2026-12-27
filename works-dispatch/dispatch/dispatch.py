@@ -14,7 +14,7 @@
 
 一覧で回すとき（--pr・--issue 無し）は、2 の fresh で、自分が作者でレビュアーの付いていない PR を外し、会話の開いている PR を送り直すか決める。
 会話の開いていない PR も、前に送った控えが有って、その後に自分以外の動きも head の変化も無ければ開かない（no_news）。
-送り直す PR は、provision の前に部署の古い会話を止めて（movelaunch.stop_talk）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
+送り直す PR は、provision の前に部署の古い会話を止めて（movestop.stop_talk）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
 前からある場所で 2 ターン目まで送る PR は、新しい会話を起動する前に、その場所で前に開いた会話の報告を残し（catchup_open.earlier_report）、
 2 ターン目の後ろの一言でその場所を渡す（turn.keep_report・with_carry）。
 最後に、自分の番でなくなった PR の部署の窓を閉じ（catchup_depts.step_back_departments。会話と worktree は残す。whose-turn の limited に
@@ -90,7 +90,7 @@ PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れ�
 --task（部署を立てる）は deptstart.py、--tree・--sync・--check は shapes.py、--init・--init-company は inits.py、--clean は cleans.py が持つ。
 --ask（依頼。会社の形の設計 4.5）の流れは orders.py、--take・--withdraw・--first の流れは queuecmds.py、--deliver（結果報告）は delivers.py が持つ。
 --say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done は endings.py、--compact は compacts.py が持つ。
---reorg と --desk（部署と窓口の属性の付け替え）の流れは reorg.py が持つ。
+--reorg（部署の属性の付け替え）の流れは reorg.py、--desk（本社の窓口の席）は desks.py が持つ。
 --handover（部署か窓口の受け持ちを同じ会社のほかの部署へ移す）の流れは handover.py が持つ。
 --retire（畳む部署の会話を止めて片付ける）の流れは retire.py が持つ。
 引数の表 `_parser` と main と --queue-run は、このファイルが持つ。どの引数の組み合わせを止め、どの入口へ回すかの段の並びは routing.py、値を返す入口（API・MCP）の部品と

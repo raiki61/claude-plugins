@@ -16,7 +16,6 @@ import contextlib
 import io
 import os
 
-import cleans
 import config
 import convos
 import deptstart
@@ -412,8 +411,7 @@ class _Fold:
             return f"{where}: 結果報告済みで {self.landed_at}が、前の回に畳もうとして残した（訳は --clean の一覧）。畳むなら --retire '{name}'"
         if a.dry_run:
             return f"{where}: 結果報告済みで {self.landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳む（--retire と同じ手）"
-        rc, said = _quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": name}), ports, repo.source,
-                          cleans._department_rows, cleans.DEPT_REASONS)
+        rc, said = _quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": name}), ports, repo.source)
         if rc == 0:
             return f"{where}: 結果報告済みで {self.landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳んだ"
         try:

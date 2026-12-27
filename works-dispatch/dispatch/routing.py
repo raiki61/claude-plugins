@@ -13,6 +13,7 @@ import compacts
 import convos
 import delivers
 import deptstart
+import desks
 import endings
 import goals
 import handover
@@ -374,13 +375,13 @@ def _text_or_desk_refused(a):
 def company_commands(a, ports):
     """部署と会社の形の口（--retire・--reorg・--desk・--tree・--sync・--init-company）と、その前に止める引数。"""
     if a.retire is not None:
-        return retire.retire(a, ports, os.getcwd(), cleans._department_rows, cleans.DEPT_REASONS, deptstart._task)
+        return retire.retire(a, ports, os.getcwd(), deptstart._task)
     why = _text_or_desk_refused(a)
     if why:
         print(f"止めた: {why}")
         return 2
     if a.reorg or a.desk is not None:
-        return reorg.reorg(a, ports, ports.cwd()) if a.reorg else reorg.desk(a, ports, ports.cwd())
+        return reorg.reorg(a, ports, ports.cwd()) if a.reorg else desks.desk(a, ports, ports.cwd())
     why = _stray_company_flags(a)
     if why:
         print(f"止めた: {why}")
