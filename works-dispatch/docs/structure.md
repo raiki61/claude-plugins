@@ -168,7 +168,9 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `wakemark.py` — 待ち受けの印（`claim`・`release`・`read_mark`）と、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。
 - `wakequeue.py` — 部署ごとの順番待ちを受信箱の `queue/` に積む・並べる・探す・取る・移す（`enqueue`・`queued`・`take`・`move`）。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
-- `mdview.py` — `--board` の本文のパネルに出す HTML を作る。
+- `mdview.py` — `--board` の本文のパネルに出す HTML を作る（頭書きを畳む・見出しでセクションに分ける・担当者つきの項目を札にする）。
+- `mdblocks.py` — Markdown の行の並びをブロック（見出し・箇条・表・囲みなど）に分けて HTML にする（`mdview.py` から分けた）。
+- `mdinline.py` — 行の中の Markdown（コード・リンク・太字など）を HTML にする。字のエスケープと、リンクにしてよい行き先の決まりもここ（`mdview.py` から分けた）。
 
 ### ノード（`nodes/`）
 

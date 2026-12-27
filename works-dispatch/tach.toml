@@ -81,8 +81,16 @@ path = "limits_entry"
 depends_on = []
 
 [[modules]]
-path = "mdview"
+path = "mdinline"
 depends_on = []
+
+[[modules]]
+path = "mdblocks"
+depends_on = ["mdinline"]
+
+[[modules]]
+path = "mdview"
+depends_on = ["mdblocks", "mdinline"]
 
 [[modules]]
 path = "nodes.batch"
