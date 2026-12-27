@@ -27,7 +27,7 @@ OWN_ID = "worktree-id"
 MAIN_ID = "."
 
 
-# --desk だけが本社に書く属性（窓口の会話の処理の番号）。--desk はブランチの worktree で止まる（reorg.desk）ので、本社でない worktree に
+# --desk だけが本社に書く属性（窓口の会話の処理の番号）。--desk はブランチの worktree で止まる（desks.desk）ので、本社でない worktree に
 # 在れば、本社から写ったか前の版が残した物
 DESK_ONLY = "pid"
 

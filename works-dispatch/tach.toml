@@ -492,8 +492,7 @@ depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo", "wakequeue
 
 [[modules]]
 path = "reorg"
-depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree", "ports",
-    "rolelaunch", "roleload", "roleseat", "roster", "wakenames"]
+depends_on = ["config", "gitx", "kit", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree", "ports", "roleload", "roleseat", "roster"]
 
 # 部署が PR を人に渡す gh のコマンドの前に、会社の形の pr_check を走らせ、通らなければ止める、ツールを使う前のフック（入口）
 [[modules]]
@@ -501,9 +500,11 @@ path = "prcheck_hook"
 depends_on = ["config", "ghx", "gitx", "landgate", "nodes.land", "nodes.tree", "ports", "prcheck", "shellread"]
 
 # 段 7
+# 本社の窓口の席（--desk）。属性を書いて報告する所は段 6 の reorg の物を使う
 [[modules]]
-path = "autodesk"
-depends_on = ["gitx", "nodes.provision", "ports", "reorg", "roster"]
+path = "desks"
+depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.launch", "nodes.role", "ports", "reorg", "rolelaunch", "roleseat", "roster",
+    "wakenames"]
 
 [[modules]]
 path = "areas"
@@ -543,6 +544,10 @@ depends_on = ["cleankeep", "config", "gitx", "health", "kit", "nodes.deliver", "
     "roleshape", "tmproom"]
 
 # 段 8
+[[modules]]
+path = "autodesk"
+depends_on = ["desks", "gitx", "nodes.provision", "ports", "reorg", "roster"]
+
 [[modules]]
 path = "wake_compact"
 depends_on = ["kit", "gitx", "nodes.deliver", "nodes.provision", "ports", "rentx", "rolelaunch", "roleshape", "tmproom", "wake_window",
@@ -745,8 +750,8 @@ depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "
 # 引き継ぎ（--handover）の、書く手順（段 15 の handover が読む）
 [[modules]]
 path = "handoversteps"
-depends_on = ["delivers", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.wake", "orders", "wakenames",
-    "wakequeue", "wakestate"]
+depends_on = ["delivers", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.wake", "orders", "wakequeue",
+    "wakestate"]
 
 [[modules]]
 path = "landing"
@@ -813,7 +818,7 @@ depends_on = ["api_core", "areas", "boardview", "goals", "kit", "nodes.deliver",
 [[modules]]
 path = "routing"
 depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "cleans", "compacts",
-    "convos", "delivers", "deptstart", "endings", "goals", "handover", "inboxio", "inits", "mcp_stdio", "move",
+    "convos", "delivers", "deptstart", "desks", "endings", "goals", "handover", "inboxio", "inits", "mcp_stdio", "move",
     "nudges", "orders", "ports", "queuecmds", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes",
     "starts", "todo"]
 

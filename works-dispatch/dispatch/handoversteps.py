@@ -11,7 +11,6 @@ from kit import filex
 import gitx
 import orders
 import delivers
-import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, handover as ho, provision, wake

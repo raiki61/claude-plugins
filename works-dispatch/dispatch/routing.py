@@ -13,6 +13,7 @@ import compacts
 import convos
 import delivers
 import deptstart
+import desks
 import endings
 import goals
 import handover
@@ -381,7 +382,7 @@ def company_commands(a, ports):
         print(f"止めた: {why}")
         return 2
     if a.reorg or a.desk is not None:
-        return reorg.reorg(a, ports, ports.cwd()) if a.reorg else reorg.desk(a, ports, ports.cwd())
+        return reorg.reorg(a, ports, ports.cwd()) if a.reorg else desks.desk(a, ports, ports.cwd())
     why = _stray_company_flags(a)
     if why:
         print(f"止めた: {why}")

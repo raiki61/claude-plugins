@@ -90,7 +90,7 @@ PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れ�
 --task（部署を立てる）は deptstart.py、--tree・--sync・--check は shapes.py、--init・--init-company は inits.py、--clean は cleans.py が持つ。
 --ask（依頼。会社の形の設計 4.5）の流れは orders.py、--take・--withdraw・--first の流れは queuecmds.py、--deliver（結果報告）は delivers.py が持つ。
 --say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done は endings.py、--compact は compacts.py が持つ。
---reorg と --desk（部署と窓口の属性の付け替え）の流れは reorg.py が持つ。
+--reorg（部署の属性の付け替え）の流れは reorg.py、--desk（本社の窓口の席）は desks.py が持つ。
 --handover（部署か窓口の受け持ちを同じ会社のほかの部署へ移す）の流れは handover.py が持つ。
 --retire（畳む部署の会話を止めて片付ける）の流れは retire.py が持つ。
 引数の表 `_parser` と main と --queue-run は、このファイルが持つ。どの引数の組み合わせを止め、どの入口へ回すかの段の並びは routing.py、値を返す入口（API・MCP）の部品と
