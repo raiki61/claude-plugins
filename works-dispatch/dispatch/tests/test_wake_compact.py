@@ -59,56 +59,61 @@ class HookCompact(HookBase):
         # 印が無ければ、compact の後の会話の始まりでも何も渡さない（持ち主が手で打った compact）
         self.assertIsNone(wake_compact.compact_turn(self.plan(), start, self.g.worktree_attrs(self.place), w, me=lambda: ME))
 
-    def test_a_compact_break_types_whatever_the_size_and_wakes_the_talk_when_it_cannot_type(self):
+    def break_marked(self, tokens=wakenames.COMPACT_FLOOR, **marks):
+        """部署「調べ」の会話 s1 が --compact で区切りと印した形。そのターンの終わり（Stop）のフックの入力。"""
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a0", wakenames.COMPACT: "s1", **marks},
+                       self.g)
+        return {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(tokens)}
+
+    def compact_turn(self, payload, window, pause=lambda: None, looks=1):
+        """印の在るターンの終わりに、待ち受けの check が返す物。"""
+        return wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place), window, me=lambda: ME, pause=pause,
+                                         looks=looks)
+
+    def test_a_compact_break_types_whatever_the_size_without_asking_the_part_again(self):
         # 費用の判断は印のコマンドが印を付ける前に済ませた（mark_judge）。ターンの終わりは部品に聞き直さず、小さくても打つ
-        with self.subTest('印が在れば部品に聞き直さず、小さくても打つ'):
-            provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a0", wakenames.COMPACT: "s1"}, self.g)
-            small = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(wakenames.COMPACT_FLOOR - 1)}
-            w = Window(self.place)
-            with mock.patch.object(wake_compact, "RENT", lambda *a, **k: self.fail("部品に聞き直した")):
-                wake_compact.compact_turn(self.plan(), small, self.g.worktree_attrs(self.place), w, me=lambda: ME, pause=lambda: None,
-                                       looks=1)
-            self.assertEqual(w.writes, ["/compact"])
-            self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
+        small, w = self.break_marked(wakenames.COMPACT_FLOOR - 1), Window(self.place)
+        with mock.patch.object(wake_compact, "RENT", lambda *a, **k: self.fail("部品に聞き直した")):
+            self.compact_turn(small, w)
+        self.assertEqual(w.writes, ["/compact"])
+        self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
+
+    def test_a_compact_break_over_a_persons_draft_types_nothing_and_wakes_the_talk(self):
         # 人の打ちかけの字は消さない。打てなければ訳を添えて、この会話のまま続けさせる
-        with self.subTest('人の打ちかけの字は消さない'):
-            provision.mark(self.place, self.src, {wakenames.COMPACT: "s1"}, self.g)
-            big = {**small, "transcript_path": self.transcript(wakenames.COMPACT_FLOOR)}
-            w = Window(self.place, box="打ちかけ")
-            kind, text = self.checker(big, w)()
-            self.assertEqual((kind, w.writes), ("wake", []))
-            self.assertIn("compact できなかった: 窓の入力フィールドに打ちかけの字が在る", text)
-            self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
+        w = Window(self.place, box="打ちかけ")
+        kind, text = self.checker(self.break_marked(), w)()
+        self.assertEqual((kind, w.writes), ("wake", []))
+        self.assertIn("compact できなかった: 窓の入力フィールドに打ちかけの字が在る", text)
+        self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
+
+    def test_a_typed_compact_whose_end_is_not_seen_lets_the_talk_go_on(self):
         # 打ったが完了したのを見られなければ、印を外して続けさせる（止まったままにしない）
-        with self.subTest('打ったが完了したのを見られなければ、印を外して続けさせる'):
-            provision.mark(self.place, self.src, {wakenames.COMPACT: "s1"}, self.g)
-            w = Window(self.place)
-            kind, text = wake_compact.compact_turn(self.plan(), big, self.g.worktree_attrs(self.place), w, me=lambda: ME,
-                                                pause=lambda: None, looks=2)
-            self.assertEqual((kind, w.writes), ("wake", ["/compact"]))
-            self.assertIn("完了したのを見られない", text)
-            # 打つ前に書いた控えは残す（送られずに残った /compact を、次の待ち受けと --move が機械の物と見分ける。wakenames.own_typed）
-            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.TYPED], wakenames.typed_mark("s1", "/compact"))
+        w = Window(self.place)
+        kind, text = self.compact_turn(self.break_marked(), w, looks=2)
+        self.assertEqual((kind, w.writes), ("wake", ["/compact"]))
+        self.assertIn("完了したのを見られない", text)
+        # 打つ前に書いた控えは残す（送られずに残った /compact を、次の待ち受けと --move が機械の物と見分ける。wakenames.own_typed）
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.TYPED], wakenames.typed_mark("s1", "/compact"))
+
+    def test_a_compact_left_in_the_input_field_gets_one_enter(self):
         # 打った /compact が入力フィールドに残れば Enter を 1 回だけ足す（残ったまま次の字に連なって届かない）
-        with self.subTest('打った /compact が入力フィールドに残れば Enter を 1 回だけ足'):
-            provision.mark(self.place, self.src, {wakenames.COMPACT: "s1"}, self.g)
-            w = Window(self.place)
-            w.prompt = lambda pane, text, wait: (w.writes.append(text), setattr(w, "box", text))
-            wake_compact.compact_turn(self.plan(), big, self.g.worktree_attrs(self.place), w, me=lambda: ME, pause=lambda: None, looks=3)
-            self.assertEqual(w.writes, ["/compact", ("enter",)])
+        w = Window(self.place)
+        w.prompt = lambda pane, text, wait: (w.writes.append(text), setattr(w, "box", text))
+        self.compact_turn(self.break_marked(), w, looks=3)
+        self.assertEqual(w.writes, ["/compact", ("enter",)])
+
+    def test_a_compact_break_looks_again_when_the_window_still_seems_to_work(self):
         # ターンの終わりの直後にまだ動いていると見えても、手が空くのを見直してから打つ
-        with self.subTest('ターンの終わりの直後にまだ動いていると見えても、手が空くのを見直してから打つ'):
-            provision.mark(self.place, self.src, {wakenames.COMPACT: "s1"}, self.g)
-            w = Window(self.place, status="working")
-            w.pause = lambda: setattr(w, "status", "done")
-            kind, _ = wake_compact.compact_turn(self.plan(), big, self.g.worktree_attrs(self.place), w, me=lambda: ME, pause=w.pause, looks=1)
-            self.assertEqual((kind, w.writes), ("wake", ["/compact"]))
-        # 区切り（--rest）や終わり（--done）の印が在る・ほかの会話の印のときは、compact しない
-        with self.subTest('区切り・終わりの印か、ほかの会話の印なら compact しない'):
-            for marks, payload in (({wakenames.REST: "s1"}, big), ({wakenames.COMPACT: "s0"}, big)):
-                provision.mark(self.place, self.src, {wakenames.COMPACT: "s1", wakenames.REST: None, **marks}, self.g)
-                self.assertIsNone(wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place), Window(self.place),
-                                                         me=lambda: ME))
+        w = Window(self.place, status="working")
+        kind, _ = self.compact_turn(self.break_marked(), w, pause=lambda: setattr(w, "status", "done"))
+        self.assertEqual((kind, w.writes), ("wake", ["/compact"]))
+
+    def test_no_compact_at_a_rest_or_on_the_mark_of_another_talk(self):
+        for why, marks in (("区切り（--rest）の印も在る", {wakenames.REST: "s1"}), ("ほかの会話の印", {wakenames.COMPACT: "s0"})):
+            with self.subTest(why=why):
+                payload, w = self.break_marked(**{wakenames.REST: None, **marks}), Window(self.place)
+                self.assertIsNone(self.compact_turn(payload, w))
+                self.assertEqual(w.writes, [])
 
     def test_a_compact_break_with_background_work_looks_at_the_transcript_instead_of_the_window(self):
         # 裏の処理が残る会話は、herdr がターンを終えていても working と出す。窓の状態の代わりに、会話の記録にターンの行が
@@ -220,116 +225,123 @@ class HookCompact(HookBase):
         self.assertEqual(self.asked_part, [])
         self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), {"asked": False, "deferred": 1, "ending": False, "judged": False, "forced": False})
 
-    def test_past_the_defer_limit_it_compacts_without_asking_and_sends_the_keepalive_if_it_cannot(self):
-        # 延ばした回数が上限に着くと部品は聞かずに buy を返す。焦点なしで打つ。打てなければ印を外し、keepalive の文を送る
-        with self.subTest('延ばした回数が上限に着くと部品は聞かずに buy を返す'):
-            log, clock = self.transcript(150000), [1240.0]
-            payload, warm = self.judged_warm(log, clock)
-            place = self.g.git_dir(self.place)
-            wakestate.compact_note(self.inbox, place, "s1", deferred=wake_compact.DEFER_LIMIT)
-            with self.rent_or_buy(({"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}, None)):
-                self.assertEqual(warm(), "（keepalive）")
-            self.assertEqual(self.asked_part[0][1]["deferred"], wake_compact.DEFER_LIMIT)
-            self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
-            self.assertFalse(wakestate.compact_state(self.inbox, place, "s1")["judged"])
-            row = inboxio.watch_records(self.inbox)[-1]
-            self.assertEqual((row["sent"], row["compact"]), (1, "compact を打てなかった（窓の入力フィールドに打ちかけの字が在る）"))
+    # 延ばした回数が上限に着くと部品は聞かずに buy を返す。焦点なしで打つ
+    PAST_LIMIT = ({"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}, None)
+
+    def compact_state(self):
+        """会話 s1 の compact の判断の控え。"""
+        return wakestate.compact_state(self.inbox, self.g.git_dir(self.place), "s1")
+
+    def test_past_the_defer_limit_it_sends_the_keepalive_when_it_cannot_type_compact(self):
+        # 打てなければ印を外し、keepalive の文を送る
+        _, warm = self.judged_warm(self.transcript(150000), [1240.0])
+        wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", deferred=wake_compact.DEFER_LIMIT)
+        with self.rent_or_buy(self.PAST_LIMIT):
+            self.assertEqual(warm(), "（keepalive）")
+        self.assertEqual(self.asked_part[0][1]["deferred"], wake_compact.DEFER_LIMIT)
+        self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
+        self.assertFalse(self.compact_state()["judged"])
+        row = inboxio.watch_records(self.inbox)[-1]
+        self.assertEqual((row["sent"], row["compact"]), (1, "compact を打てなかった（窓の入力フィールドに打ちかけの字が在る）"))
+
+    def test_past_the_defer_limit_a_typed_compact_replaces_the_keepalive(self):
         # 打てれば keepalive は送らない（compact の要求がキャッシュを読む。compact の後の会話の始まりの待ち受けが会話を起動する）
-        with self.subTest('打てれば keepalive は送らない'):
-            payload, warm = self.judged_warm(log, clock)
-            warm.compact_with = lambda got, payload, attrs, still: self.assertEqual(attrs[wakenames.COMPACT], "s1")
-            with self.rent_or_buy(({"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}, None)):
-                self.assertIsNone(warm())
-            self.assertTrue(wakestate.compact_state(self.inbox, place, "s1")["judged"])
-            self.assertEqual(deliver.records(self.inbox)[-1]["status"], "compacted")
+        _, warm = self.judged_warm(self.transcript(150000), [1240.0])
+        warm.compact_with = lambda got, payload, attrs, still: self.assertEqual(attrs[wakenames.COMPACT], "s1")
+        with self.rent_or_buy(self.PAST_LIMIT):
+            self.assertIsNone(warm())
+        self.assertTrue(self.compact_state()["judged"])
+        self.assertEqual(deliver.records(self.inbox)[-1]["status"], "compacted")
+
+    def test_a_talk_that_moves_while_compact_is_typed_gets_neither_compact_nor_keepalive(self):
         # 裏の処理が残る会話では、打つ口が窓の状態の代わりに still で会話が動いたかを見る。動いていたら keepalive も送らず、
         # ログにも書かずにこの待ちを終える（_tick で会話が動いたと見た時と同じ）
-        with self.subTest('裏の処理が残る会話では、打つ口が窓の状態の代わりに still で会話が動いたか'):
-            provision.mark(self.place, self.src, {wakenames.COMPACT: None}, self.g)   # 前の打てた回の印（compact の後の待ち受けが外す物）
-            wakestate.compact_forget(self.inbox, place)
-            payload, warm = self.judged_warm(log, clock)
-            seen = []
+        log = self.transcript(150000)
+        _, warm = self.judged_warm(log, [1240.0])
+        seen = []
 
-            def moved(got, payload, attrs, still):
-                seen.append(still())
-                with open(log, "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"type": "user", "message": {"content": "<task-notification>"}}) + "\n")
-                seen.append(still())
-                return wake_window.MOVED
-            warm.compact_with = moved
-            rows = len(inboxio.watch_records(self.inbox))
-            with self.rent_or_buy(({"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}, None)):
-                self.assertIsNone(warm())
-                self.assertIsNone(warm())
-            self.assertEqual((seen, len(inboxio.watch_records(self.inbox))), ([True, False], rows))
-            self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
-            self.assertFalse(wakestate.compact_state(self.inbox, place, "s1")["judged"])
+        def moved(got, payload, attrs, still):
+            seen.append(still())
+            write_line(log, {"type": "user", "message": {"content": "<task-notification>"}})
+            seen.append(still())
+            return wake_window.MOVED
+        warm.compact_with = moved
+        with self.rent_or_buy(self.PAST_LIMIT):
+            self.assertEqual((warm(), warm()), (None, None))
+        self.assertEqual((seen, inboxio.watch_records(self.inbox)), ([True, False], []))
+        self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
+        self.assertFalse(self.compact_state()["judged"])
+
+    # --compact の印は、打った時に部品の action で決める（計画の 4.2。問いの費用は入れない）。部品が答えなければ文脈の下限
+    # （COMPACT_FLOOR）か強制の線で決め、記録を読めなければ決めない（worth は None。呼ぶ側は印を書く）
+    NO_PART = (None, "部品が入っていない")
+
+    def mark_judged(self, transcript, line=(None, "線が分からない")):
+        """会話の記録が transcript のとき、印のコマンドの費用の判断が返す物。line は強制の線（か、分からない訳）。"""
+        return wake_compact.mark_judge(self.place, {"role": "作業", "name": "調べ", "session": "s1"}, transcript, lambda cwd, attrs: 300,
+                                       lambda got, attrs: line)
 
     def test_the_mark_command_asks_the_part_whether_compact_pays_when_it_is_typed(self):
-        # --compact の印は、打った時に部品の action で決める（計画の 4.2。問いの費用は入れない）。部品が答えなければ文脈の下限
-        # （COMPACT_FLOOR）か強制の線で決め、記録を読めなければ決めない（worth は None。呼ぶ側は印を書く）
-        with self.subTest('--compact の印は、打った時に部品の action で決める'):
-            attrs = {"role": "作業", "name": "調べ", "session": "s1"}
-            ttl, no_line = (lambda cwd, attrs: 300), (lambda got, attrs: (None, "線が分からない"))
-            big = self.transcript(wakenames.COMPACT_FLOOR * 2)
-            not_yet = {"action": "rent", "reason": "within_buy_cost", "why": "not yet", "spent": 0.1, "compact_cost": 0.5}
-            with self.rent_or_buy((not_yet, None)):
-                judged = wake_compact.mark_judge(self.place, attrs, big, ttl, no_line)
-            self.assertEqual((judged["worth"], judged["reason"], judged["spent"], judged["compact_cost"], judged["context"]),
-                             (False, "within_buy_cost", 0.1, 0.5, wakenames.COMPACT_FLOOR * 2))
-            self.assertIn("まだ compact の費用の元が取れないと答えた（not yet）", judged["why"])
-            self.assertEqual({k: v for k, v in self.asked_part[0][1].items() if k not in ("lifetime", "key")},
-                             {"ask": False, "deferred": 0, "defer_limit": 0, "forced": False})
-            small = self.transcript(1000)
-            with self.rent_or_buy(({"action": "buy", "reason": "reached_buy_cost", "why": "w"}, None)):
-                self.assertTrue(wake_compact.mark_judge(self.place, attrs, small, ttl, no_line)["worth"])   # 下限より小さくても部品の答えで決める
-            with self.rent_or_buy((None, "部品が入っていない"), (None, "部品が入っていない")):
-                self.assertEqual(wake_compact.mark_judge(self.place, attrs, big, ttl, no_line)["worth"], True)
-                judged = wake_compact.mark_judge(self.place, attrs, small, ttl, no_line)
-            self.assertEqual((judged["worth"], judged["reason"]), (False, "floor"))
-        # 部品が答えず下限より小さくても、強制の線に着いていれば元が取れると見る
-        with self.subTest('部品が答えず下限より小さくても、強制の線に着いていれば元が取れると見る'):
-            with self.rent_or_buy((None, "部品が入っていない")):
-                self.assertTrue(wake_compact.mark_judge(self.place, attrs, small, ttl, lambda got, attrs: (1000, None))["worth"])
-            with self.rent_or_buy():
-                judged = wake_compact.mark_judge(self.place, attrs, None, ttl, no_line)
-                self.assertEqual((judged["worth"], judged["context"]), (None, None))
-                self.assertIn("会話の記録が見つからない", judged["why"])
-                self.assertIsNone(wake_compact.mark_judge(self.place, attrs, "/none/t.jsonl", ttl, no_line)["worth"])
-            self.assertEqual(self.asked_part, [])
+        not_yet = {"action": "rent", "reason": "within_buy_cost", "why": "not yet", "spent": 0.1, "compact_cost": 0.5}
+        with self.rent_or_buy((not_yet, None)):
+            judged = self.mark_judged(self.transcript(wakenames.COMPACT_FLOOR * 2))
+        self.assertEqual((judged["worth"], judged["reason"], judged["spent"], judged["compact_cost"], judged["context"]),
+                         (False, "within_buy_cost", 0.1, 0.5, wakenames.COMPACT_FLOOR * 2))
+        self.assertIn("まだ compact の費用の元が取れないと答えた（not yet）", judged["why"])
+        self.assertEqual({k: v for k, v in self.asked_part[0][1].items() if k not in ("lifetime", "key")},
+                         {"ask": False, "deferred": 0, "defer_limit": 0, "forced": False})
+        with self.rent_or_buy(({"action": "buy", "reason": "reached_buy_cost", "why": "w"}, None)):
+            self.assertTrue(self.mark_judged(self.transcript(1000))["worth"])   # 下限より小さくても部品の答えで決める
 
-    def test_at_the_forced_line_it_compacts_without_asking_even_without_the_part(self):
-        # 文脈が強制の線（自動の compact の線の手前）に着いたら forced を真にして聞き、部品は聞かずに buy と答える（設計書の 2.3）。
-        # 部品が無い・答えないときも、着いていれば打つ（自動の compact の線を上げた後に会話が伸び続けない）
-        with self.subTest('文脈が強制の線に着けば、部品に聞かずに打つ'):
-            log, clock = self.transcript(150000), [1240.0]
-            payload, warm = self.judged_warm(log, clock)
-            warm.line = 150000
-            typed = []
-            warm.compact_with = lambda got, payload, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
-            with self.rent_or_buy(({"action": "buy", "consult": False, "reason": "forced", "why": "w"}, None)):
-                self.assertIsNone(warm())
-            self.assertTrue(self.asked_part[0][1]["forced"])
-            self.assertEqual(typed, [None])
-            provision.mark(self.place, self.src, {wakenames.COMPACT: None}, self.g)   # compact の後の会話の始まりの待ち受けが外す物
-            wakestate.compact_forget(self.inbox, self.g.git_dir(self.place))
-            payload, warm = self.judged_warm(log, clock)
-            warm.line, warm.plan = 150000, None
-            warm.compact_with = lambda got, payload, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
-            with self.rent_or_buy((None, "部品が入っていない")):
-                self.assertIsNone(warm())
-            self.assertEqual(typed, [None, None])
-            keep, row = inboxio.watch_records(self.inbox)[-1], deliver.records(self.inbox)[-1]   # keepalive の行と、打った口を書く compact の行
-            self.assertEqual((keep["status"], keep["compact"], row["kind"], row["mouth"]), ("compacted", "forced", "compact", "forced"))
+    def test_the_mark_command_goes_by_the_floor_or_the_forced_line_when_the_part_does_not_answer(self):
+        with self.rent_or_buy(self.NO_PART, self.NO_PART, self.NO_PART):
+            self.assertEqual(self.mark_judged(self.transcript(wakenames.COMPACT_FLOOR * 2))["worth"], True)
+            small = self.mark_judged(self.transcript(1000))
+            self.assertEqual((small["worth"], small["reason"]), (False, "floor"))
+            # 下限より小さくても、強制の線に着いていれば元が取れると見る
+            self.assertTrue(self.mark_judged(self.transcript(1000), line=(1000, None))["worth"])
+
+    def test_the_mark_command_leaves_it_undecided_without_a_readable_transcript(self):
+        with self.rent_or_buy():
+            judged = self.mark_judged(None)
+            self.assertEqual((judged["worth"], judged["context"]), (None, None))
+            self.assertIn("会話の記録が見つからない", judged["why"])
+            self.assertIsNone(self.mark_judged("/none/t.jsonl")["worth"])
+        self.assertEqual(self.asked_part, [])
+
+    # 文脈が強制の線（自動の compact の線の手前）に着いたら forced を真にして聞き、部品は聞かずに buy と答える（設計書の 2.3）。
+    # 部品が無い・答えないときも、着いていれば打つ（自動の compact の線を上げた後に会話が伸び続けない）
+    def warm_at_line(self, line):
+        """文脈が 150,000 トークンの会話の、強制の線が line の keepalive の時計。(時計, 打った compact の焦点が貯まる並び)。"""
+        _, warm = self.judged_warm(self.transcript(150000), [1240.0])
+        typed = []
+        warm.line, warm.compact_with = line, lambda got, payload, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
+        return warm, typed
+
+    def test_at_the_forced_line_the_part_is_told_and_compact_is_typed_without_a_question(self):
+        warm, typed = self.warm_at_line(150000)
+        with self.rent_or_buy(({"action": "buy", "consult": False, "reason": "forced", "why": "w"}, None)):
+            self.assertIsNone(warm())
+        self.assertTrue(self.asked_part[0][1]["forced"])
+        self.assertEqual(typed, [None])
+
+    def test_at_the_forced_line_compact_is_typed_even_without_the_part(self):
+        warm, typed = self.warm_at_line(150000)
+        warm.plan = None
+        with self.rent_or_buy(self.NO_PART):
+            self.assertIsNone(warm())
+        self.assertEqual(typed, [None])
+        keep, row = inboxio.watch_records(self.inbox)[-1], deliver.records(self.inbox)[-1]   # keepalive の行と、打った口を書く compact の行
+        self.assertEqual((keep["status"], keep["compact"], row["kind"], row["mouth"]), ("compacted", "forced", "compact", "forced"))
+
+    def test_short_of_the_forced_line_without_the_part_only_the_keepalive_is_sent(self):
         # 線の手前なら forced は偽で、部品が答えなければ打たずに keepalive を送る
-        with self.subTest('線の手前なら forced は偽で、部品が答えなければ打たずに keepaliv'):
-            provision.mark(self.place, self.src, {wakenames.COMPACT: None}, self.g)
-            wakestate.compact_forget(self.inbox, self.g.git_dir(self.place))
-            payload, warm = self.judged_warm(log, clock)
-            warm.line, warm.plan = 150001, None
-            with self.rent_or_buy((None, "部品が入っていない")):
-                self.assertEqual(warm(), "（keepalive）")
-            self.assertEqual(inboxio.watch_records(self.inbox)[-1]["compact"], "部品が入っていない")
+        warm, typed = self.warm_at_line(150001)
+        warm.plan = None
+        with self.rent_or_buy(self.NO_PART):
+            self.assertEqual(warm(), "（keepalive）")
+        self.assertEqual(typed, [])
+        self.assertEqual(inboxio.watch_records(self.inbox)[-1]["compact"], "部品が入っていない")
 
     def test_the_forced_line_overrides_a_part_that_does_not_answer_buy(self):
         # forced を知らない古い版の部品が rent と答えても、線に着いていれば buy にする（線は自動の compact を上げた後の歯止め）

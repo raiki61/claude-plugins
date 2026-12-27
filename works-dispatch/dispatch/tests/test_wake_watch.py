@@ -203,33 +203,39 @@ class Watch(unittest.TestCase):
         with wakemark.ask_lock(None, self.place):   # 受信箱の無い部署（前の版）では何もしない
             pass
 
-    def test_stalled_needs_a_queue_a_delivered_ask_and_no_running_watcher(self):
-        with posix_kill():
-            self.check_stalled()
+    def watched_by(self, pid):
+        """この会話の待ち受けの印。待ち受けの台本の処理の番号は pid。"""
+        os.makedirs(os.path.dirname(wakemark.mark_path(self.inbox, self.place)), exist_ok=True)
+        with open(wakemark.mark_path(self.inbox, self.place), "w", encoding="utf-8") as f:
+            json.dump({"names": self.names, "session": "s1", "owner": os.getpid(), "pid": pid, "token": "t", "since": 0}, f)
 
-    def check_stalled(self):
+    def stalled(self, attrs, *now, posix=True, **more):
+        with posix_kill():
+            return wake.stalled(self.inbox, self.place, attrs, *now, posix=posix, **more)
+
+    DONE = {"ask": "a0", "delivered": "a0"}   # 前のタスクを結果報告し終えた部署の属性
+
+    def test_stalled_needs_a_queue_a_delivered_ask_and_no_running_watcher(self):
         # 会話は生きているのに待ち受けの台本が居ない（2026-10-17 に my_notes のノートの手入れで約 70 分止まった形）
-        def mark(pid):
-            os.makedirs(os.path.dirname(wakemark.mark_path(self.inbox, self.place)), exist_ok=True)
-            with open(wakemark.mark_path(self.inbox, self.place), "w", encoding="utf-8") as f:
-                json.dump({"names": self.names, "session": "s1", "owner": os.getpid(), "pid": pid, "token": "t", "since": 0}, f)
-        done = {"ask": "a0", "delivered": "a0"}
-        mark(dead_pid())
-        self.assertFalse(wake.stalled(self.inbox, self.place, done, posix=True))   # 順番待ちが無い
+        self.watched_by(dead_pid())
+        self.assertFalse(self.stalled(self.DONE))   # 順番待ちが無い
         wakequeue.enqueue(self.inbox, self.place, {"id": "a1", "line": "a1"})
-        self.assertTrue(wake.stalled(self.inbox, self.place, done, posix=True))
-        self.assertTrue(wake.stalled(self.inbox, self.place, {}, posix=True))   # タスクを受けたことの無い部署
-        self.assertIsNotNone(wakemark.listening(self.inbox, "co/調べ", posix=True))   # 送る側は居ると見る
-        self.assertFalse(wake.stalled(self.inbox, self.place, {"ask": "a0"}, posix=True))   # ターンの終わりに張られる
+        self.assertTrue(self.stalled(self.DONE))
+        self.assertTrue(self.stalled({}))   # タスクを受けたことの無い部署
+        with posix_kill():
+            self.assertIsNotNone(wakemark.listening(self.inbox, "co/調べ", posix=True))   # 送る側は居ると見る
+        self.assertFalse(self.stalled({"ask": "a0"}))   # ターンの終わりに張られる
         # 受けたままのタスクを持つ会話がもう居なければ、張る者が居ない（2026-10-31 の example-app の本社）
-        self.assertTrue(wake.stalled(self.inbox, self.place, {"ask": "a0"}, posix=True, gone=True))
-        mark(os.getpid())
-        self.assertFalse(wake.stalled(self.inbox, self.place, done, posix=True))   # 待ち受けが動いている
+        self.assertTrue(self.stalled({"ask": "a0"}, gone=True))
+        self.watched_by(os.getpid())
+        self.assertFalse(self.stalled(self.DONE))   # 待ち受けが動いている
         now = time.time()   # Windows は印の更新で見る
-        self.assertFalse(wake.stalled(self.inbox, self.place, done, now, posix=False))
-        self.assertTrue(wake.stalled(self.inbox, self.place, done, now + wakemark.FRESH + 1, posix=False))
+        self.assertFalse(self.stalled(self.DONE, now, posix=False))
+        self.assertTrue(self.stalled(self.DONE, now + wakemark.FRESH + 1, posix=False))
         os.unlink(wakemark.mark_path(self.inbox, self.place))
-        self.assertTrue(wake.stalled(self.inbox, self.place, done, posix=True))
+        self.assertTrue(self.stalled(self.DONE))
+
+    def test_the_tree_warns_of_a_stalled_queue_and_says_how_to_move_it(self):
         line = dept_line(queue=1, queue_dir="/q", facts={"stalled": True})
         quiet = dept_line(queue=1, queue_dir="/q", facts={"stalled": False})
         self.assertIn("/q", quiet)
@@ -380,6 +386,8 @@ class Watch(unittest.TestCase):
         write_line(self.log, {"id": "a2", "kind": "held", "place": cwd, "session": "s1", "detail": "x"})
         os.unlink(wakemark.mark_path(self.inbox, self.place))
         self.assertIsNone(wake.held(self.inbox, cwd, self.place))   # 待ち受けが居ないのは stalled の方
+
+    def test_the_tree_shows_why_a_queue_is_held_and_which_attr_is_missing(self):
         line = dept_line(queue=1, queue_dir="/q", facts={"stalled": False, "held": "窓を確かめられない"})
         self.assertIn("窓を確かめられない", stuck_of(line))   # ログの held の訳を出す
         self.assertIn("--nudge 調べ", line)

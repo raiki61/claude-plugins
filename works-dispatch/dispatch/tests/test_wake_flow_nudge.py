@@ -61,43 +61,56 @@ class WakeFlowNudge(FlowBase):
         self.assertEqual([(r["why"], r["id"], r["status"]) for r in nudged],
                          [(unstick.STALLED, wakequeue.queued(self.inbox, self.dept_place())[0]["id"], "restarted")])
 
-    def test_nudge_moves_a_held_department_and_leaves_a_typing_window_alone(self):
-        with self.subTest('止まっていない部署と、すぐ替わる訳で待つ部署は動かさない'):
-            self.listen("調べ", self.dept_place())
-            provision.mark(self.place, self.src, {"ask": "a0", "delivered": "a0"}, self.g)
-            self.restartable()
-            rc, out = self.main(self.src, "--nudge", "調べ")
-            self.assertEqual((rc, self.prompts(), self.stopped), (0, [], []), out)
-            self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"], [], out)   # 止まっていないので動かした記録も無い
+    def nudge(self, code, *argv):
+        """--nudge 調べ を打ち、終わりの値が code で、窓に字を打っていないのを確かめる。出力。"""
+        out = self.expect(code, self.src, "--nudge", "調べ", *argv)
+        self.assertEqual(self.prompts(), [], out)
+        return out
+
+    def listening_department(self):
+        """前のタスク a0 を結果報告し終え、待ち受けが居て、止めて attach で戻せる部署。"""
+        self.listen("調べ", self.dept_place())
+        provision.mark(self.place, self.src, {"ask": "a0", "delivered": "a0"}, self.g)
+        self.restartable()
+
+    def held_for(self, detail):
+        """待ち受けが順番待ちのタスク a1 を、訳 detail で渡さずに待っている形。"""
+        if not self.queued():
             wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
-            deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s",
-                                     "detail": f"前の会話を空にできないので渡さずに待つ（{busy_reason(self.place)}）"})
-            rc, out = self.main(self.src, "--nudge", "調べ")
-            self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)   # すぐ替わる訳なら動かさない（待ち受けの /clear とぶつけない）
-            self.assertIn(busy_reason(self.place), out)   # ログの held の訳を出す
-            self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"], [], out)   # すぐ替わる訳では動かした記録も残さない
+        deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": detail})
+
+    def test_nudge_leaves_a_department_that_is_not_stuck_or_waits_for_a_passing_reason(self):
+        self.listening_department()
+        self.nudge(0)
+        self.assertEqual((self.stopped, self.logged("nudged")), ([], []))   # 止まっていないので動かした記録も無い
+        passing = busy_reason(self.place)   # すぐ替わる訳なら動かさない（待ち受けの /clear とぶつけない）
+        self.held_for(f"前の会話を空にできないので渡さずに待つ（{passing}）")
+        self.assertIn(passing, self.nudge(1))   # ログの held の訳を出す
+        self.assertEqual((self.stopped, self.logged("nudged")), ([], []))
+
+    def test_nudge_restarts_a_department_held_for_a_reason_that_does_not_pass(self):
         # 子の回答待ち・裏の処理で止めるのは古い版の待ち受けだけなので、起動し直して今の版で数え直させる（2026-10-18 の割り振り）
-        with self.subTest('子の回答待ち・裏の処理で止めるのは古い版の待ち受けだけなので、起動し直して今の版'):
-            self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
-            for detail in ("子のタスクの返事を待っている（タスク番号 c1）", wake_window.NOT_CLEARED_BACKGROUND):
-                deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": detail})
-                rc, out = self.main(self.src, "--nudge", "調べ")
-                self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["s-dept"]), out)
+        self.listening_department()
+        self.input_holds()
+        provision.mark(self.place, self.src, {"rest": "s"}, self.g)
+        for detail in ("子のタスクの返事を待っている（タスク番号 c1）", wake_window.NOT_CLEARED_BACKGROUND, "窓を確かめられない"):
+            with self.subTest(detail=detail):
+                self.held_for(detail)
+                self.assertIn(detail, self.nudge(0))   # ログの held の訳を出す
+                self.assertEqual(self.stopped, ["s-dept"])
+                self.assertEqual(self.g.worktree_attrs(self.place).get("rest"), "s")   # 字を打たないので区切りの印は外れない
                 self.stopped.clear()
-            deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": "窓を確かめられない"})
-            provision.mark(self.place, self.src, {"rest": "s"}, self.g)
-            self.ports.term.screen = f"{'─' * 20}\n❯ 打ちかけ\n{'─' * 20}\n"
-            rc, out = self.main(self.src, "--nudge", "調べ")
-            self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)   # 人の打ちかけの字を消さない（attach の画面を閉じると消える）
-            self.assertIn(self.window, out)
-            self.assertIn("--nudge 調べ", out)   # 字を送るか消してから打ち直すコマンド
-            self.assertEqual([r["status"] for r in deliver.records(self.inbox) if r.get("kind") == "nudged"][-1], "failed")
-            self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
-            rc, out = self.main(self.src, "--nudge", "調べ")
-            self.assertEqual(rc, 0, out)
-            self.assertIn("窓を確かめられない", out)   # ログの held の訳を出す
-            self.assertEqual((self.prompts(), self.stopped), ([], ["s-dept"]))
-            self.assertEqual(self.g.worktree_attrs(self.place).get("rest"), "s")   # 字を打たないので区切りの印は外れない
+
+    def test_nudge_does_not_restart_over_a_persons_draft(self):
+        # 人の打ちかけの字を消さない（attach の画面を閉じると消える）
+        self.listening_department()
+        self.held_for("窓を確かめられない")
+        self.input_holds("打ちかけ")
+        out = self.nudge(1)
+        self.assertEqual(self.stopped, [])
+        self.assertIn(self.window, out)
+        self.assertIn("--nudge 調べ", out)   # 字を送るか消してから打ち直すコマンド
+        self.assertEqual([r["status"] for r in self.logged("nudged")], ["failed"])
 
     @unittest.skipIf(os.name == "nt", "Windows は会話と待ち受けを同じ印の更新の新しさで見るので、会話だけ生きている形を作れない")
     def test_nudge_restarts_over_a_clear_the_gone_watcher_left_unsent_but_not_over_other_text(self):
@@ -119,51 +132,50 @@ class WakeFlowNudge(FlowBase):
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["s-dept"]), out)
 
-    def test_a_gone_talk_holding_an_ask_is_stalled_and_nudge_says_how_to_move_it(self):
-        # 受けたままのタスクを持つ会話（company.session）が会話の一覧から消え、窓には別の会話が居る: 待ち受けを張る者が居ないので
-        # 止まっていると見分ける。起動し直しても別の会話には待ち受けが張られないので動かさず、動かす手を出す（2026-10-31 の
-        # example-app の本社。タスク 8908ab）
-        with self.subTest('受けたままのタスクを持つ会話が消え、窓に別の会話が居れば動かさない'):
-            provision.mark(self.place, self.src, {"ask": "a0"}, self.g)   # 受けたまま、結果報告していない
-            wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
-            for p in self.ports.term._panes:
-                if p["pane_id"] == self.window:
-                    p["agent_session"] = "s-other"
+    # 受けたままのタスクを持つ会話（company.session）が会話の一覧から消えると、待ち受けを張る者が居ないので、止まっていると見分ける
+    # （2026-10-31 の example-app の本社。タスク 8908ab）
+    def holder_with_a_queue(self, gone, window_talk=None):
+        """部署がタスク a0 を受けたままで、順番待ちに a1 が在り、窓の入力フィールドが空の形。gone なら部署の会話が一覧に無い。
+        window_talk は窓の会話の印（None は herdr が落とした形）。"""
+        provision.mark(self.place, self.src, {"ask": "a0"}, self.g)   # 受けたまま、結果報告していない
+        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.window:
+                p["agent_session"] = window_talk
+        if gone:
             living = self.ports.list_sessions
             self.ports.list_sessions = lambda cdir, include_done=False: [s for s in living(cdir, include_done) if s["sessionId"] != "s-dept"]
-            self.restartable()
-            self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
-            rc, out = self.main(self.src, "--tree")
-            self.assertIn(unstick.STALLED, out)
-            self.assertIn("--nudge 調べ --dry-run", out)
-            rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
-            self.assertEqual((rc, self.prompts()), (0, []), out)
-            for given in (unstick.STALLED, "a0", "s-dept", self.window, "s-other"):   # 受けたままのタスク・居ない会話・窓とその会話
-                self.assertIn(given, out)
-            rc, out = self.main(self.src, "--nudge", "調べ")
-            self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)
-            self.assertIn("s-other", out)
-            nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
-            self.assertEqual([(r["id"], r["status"]) for r in nudged], [("a1", "failed")])
-        # 窓の会話の印が無い（herdr が落とした）形は、部署の会話を止めて attach で起動し直す
-        with self.subTest('窓の会話の印が無い'):
-            for p in self.ports.term._panes:
-                if p["pane_id"] == self.window:
-                    p["agent_session"] = None
-            rc, out = self.main(self.src, "--nudge", "調べ")   # 動き出したかは偽の一覧が s-dept でしか見せないので見ない
-            self.assertEqual((self.prompts(), self.stopped), ([], ["s-dept"]), out)
+        self.restartable()
+        self.input_holds()
+
+    def test_a_gone_talk_holding_an_ask_is_stalled_and_nudge_says_how_to_move_it(self):
+        # 窓には別の会話が居る: 起動し直しても別の会話には待ち受けが張られないので動かさず、動かす手を出す
+        self.holder_with_a_queue(gone=True, window_talk="s-other")
+        _, out = self.main(self.src, "--tree")
+        self.assertIn(unstick.STALLED, out)
+        self.assertIn("--nudge 調べ --dry-run", out)
+        out = self.nudge(0, "--dry-run")
+        for given in (unstick.STALLED, "a0", "s-dept", self.window, "s-other"):   # 受けたままのタスク・居ない会話・窓とその会話
+            self.assertIn(given, out)
+        self.assertIn("s-other", self.nudge(1))
+        self.assertEqual(self.stopped, [])
+        self.assertEqual([(r["id"], r["status"]) for r in self.logged("nudged")], [("a1", "failed")])
+
+    def test_a_gone_talk_whose_window_has_no_talk_mark_is_restarted(self):
+        self.holder_with_a_queue(gone=True)
+        _, out = self.main(self.src, "--nudge", "調べ")   # 動き出したかは偽の一覧が s-dept でしか見せないので見ない
+        self.assertEqual((self.prompts(), self.stopped), ([], ["s-dept"]), out)
+
+    def test_a_queue_behind_a_living_talk_holding_an_ask_is_not_stalled(self):
         # 会話が一覧に居れば、受けたままのタスクの間はターンの終わりに張られるので、順番待ちは止まっていない。手の空いた会話には、
         # 受けたままのタスクの結果報告を促す（部署の形 idle_holder。unstick.dept_state）
-        with self.subTest('会話が一覧に居れば、受けたままのタスクの間はターンの終わりに張られるので、順番待ち'):
-            self.ports.list_sessions = living
-            before = [r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")]
-            rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
-            self.assertEqual(rc, 0, out)
-            self.assertNotIn(unstick.STALLED, out)
-            # 部署を名指し、受けたままのタスクの結果報告を促す 1 行をログに置くと見せる（--dry-run なので置かない）
-            self.assertIn("src/調べ の会話は手が空いていて、タスク番号 a0 をまだ結果報告していない", out)
-            self.assertIn("結果報告を促す 1 行をログに置き", out)
-            self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], before)
+        self.holder_with_a_queue(gone=False)
+        out = self.nudge(0, "--dry-run")
+        self.assertNotIn(unstick.STALLED, out)
+        # 部署を名指し、受けたままのタスクの結果報告を促す 1 行をログに置くと見せる（--dry-run なので置かない）
+        self.assertIn("src/調べ の会話は手が空いていて、タスク番号 a0 をまだ結果報告していない", out)
+        self.assertIn("結果報告を促す 1 行をログに置き", out)
+        self.assertEqual(self.logged(wake.SAY, "nudged"), [])
 
     def idle_holder(self, state="blocked", status="idle", said="この 1 コマンドを打ってください: git checkout tools/hook.py"):
         """部署がタスク番号 a0 を結果報告しないまま手を空けた形（会話の一覧の state・status を替える）。会話の記録の終わりに said の答えを置く。"""

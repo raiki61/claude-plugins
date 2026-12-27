@@ -1,6 +1,7 @@
 """終えた部署の片付け（retire）・窓の見つけ方・待ち受けの版の引き継ぎ・フックの宣言（wake_hook.py）と、入口を別の処理として起動する試験。"""
 
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -281,39 +282,39 @@ class HookRetire(HookBase):
             rc = wake_hook.main([], io.StringIO(json.dumps(payload)), err, newer=newer, jump=jump, now=lambda: 5, env=env or {})
         return rc, payload, err.getvalue()
 
+    def after_the_first_look(self, act):
+        """待ち受けの check が空の順番待ちを 1 度見た後に act を呼ぶ形にする（with で使う）。時計で差し込むと、遅い Windows の runner では
+        読み始めの check より前に起きた（main の CI の run 40811028939。タスク 4af520）。"""
+        real = wake_check.checker
+
+        def checker(*a, **k):
+            inner, seen = real(*a, **k), []
+
+            def look():
+                verdict = inner()
+                if not seen:
+                    seen.append(1)
+                    act()
+                return verdict
+            return look
+        return mock.patch.object(wake_check, "checker", checker)
+
     def test_a_waiter_of_an_older_version_hands_over_to_the_installed_one_before_it_hands_an_ask(self):
         # 2026-10-21 に、版を上げる前に立った待ち受けが、/reload-plugins の後も前の版のままタスクを渡した（my_notes のタスク 35aa1b）
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
         place, there = self.g.git_dir(self.place), "/c/works-dispatch/9.9.9/dispatch/wake_hook.py"
-        looks, jumps = [], []
         self.assertIn("co/調べ", self.plan()["names"])   # 下の知らせの宛先（違うと待ち受けが渡さずに待ち続ける）
 
-        def later():
+        def queue_an_ask():   # ログの知らせで、次の check が版を見直す
             self.put("a1")
             deliver.log(self.inbox, wake.notice("co/調べ", "a1", wake.QUEUED, "/a1.md", "a1", 1))
-
-        def newer():
-            # 起動の直後の確かめではまだ今の版。その後に版が上がる
-            looks.append(1)
-            return None if len(looks) == 1 else there
-        real = wake_check.checker
-
-        def checker(*a, **k):
-            # タスクは、読み始めの check が空の順番待ちを見た後に積む（ログの知らせで、次の check が版を見直す）。時計で積むと、
-            # 遅い Windows の runner では読み始めの check より前に積まれ、替わらずに渡した（main の CI の run 40811028939。タスク 4af520）
-            inner, seen = real(*a, **k), []
-
-            def first_then_later():
-                verdict = inner()
-                if not seen:
-                    seen.append(1)
-                    later()
-                return verdict
-            return first_then_later
-        with mock.patch.object(wake_check, "checker", checker):
-            rc, payload, _ = self.hop_main(newer, lambda *a: jumps.append(a) or 2)
+        newer = mock.Mock(side_effect=itertools.chain([None], itertools.repeat(there)))   # 起動の直後の確かめではまだ今の版。その後に版が上がる
+        jump = mock.Mock(return_value=2)
+        with self.after_the_first_look(queue_an_ask):
+            rc, payload, _ = self.hop_main(newer, jump)
         self.assertEqual(rc, 2)
-        ((to, argv, got, token),) = jumps
+        jump.assert_called_once()
+        to, argv, got, token = jump.call_args.args
         self.assertEqual((to, argv, got), (there, [], payload))
         self.assertEqual(wakemark.read_mark(self.inbox, place)["token"], token)   # 替わった先は、印がまだこの token なら続ける
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, place)], ["a1"])   # 渡さずに替わった

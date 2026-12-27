@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from . import fakegit, test_deliver
+from .worlds import Steps
 import herdr as real_herdr
 import orders
 import asknew
@@ -121,7 +122,19 @@ class Window:
         self.writes.append(keys)
 
 
-class HookBase(unittest.TestCase):
+def accounts_config(used, named_only=()):
+    """dispatch の設定のファイルを、使用率の控えと一緒に一時の場所に書く。used は {アカウント: 使用率の控えの中身}、named_only は
+    名指しのときだけ使うアカウント。設定のファイルのパス。"""
+    d = scratch()
+    rows = ", ".join(f'{{ name = "{n}", command = "c-{n}"{", named_only = true" if n in named_only else ""} }}' for n in used)
+    for n, raw in used.items():
+        pathlib.Path(d, f"{n}.json").write_text(json.dumps(raw), encoding="utf-8")
+    path = os.path.join(d, "c.toml")
+    pathlib.Path(path).write_text(f"limits_dir = '{d}'\naccounts = [{rows}]\n", encoding="utf-8")
+    return path
+
+
+class HookBase(Steps, unittest.TestCase):
     """Hook の各試験の場の作り（部署の worktree・偽物の git・受信箱）と、場から引く部品。この中に試験は置かない（置くと、継いだ試験の組ごとに走る）。"""
 
     def setUp(self):
@@ -173,12 +186,12 @@ class HookBase(unittest.TestCase):
         return self.g.worktree_attrs(self.place)
 
 
-class FlowBase(unittest.TestCase):
+class FlowBase(Steps, unittest.TestCase):
     """--ask・--deliver の待ち受けへの道の試験の場。場の作りは Flow の物を借りる。窓を止めて attach で戻す形（restartable・attaches）は、知らせと順番待ちの両方の組が使う。この中に試験は置かない。"""
 
     Flow = test_deliver.Flow
     setUp, main, prompts, ask_then_summary, shape = Flow.setUp, Flow.main, Flow.prompts, Flow.ask_then_summary, Flow.shape
-    take_queued, ask_taken, fall, deliver_notices = Flow.take_queued, Flow.ask_taken, Flow.fall, Flow.deliver_notices
+    take_queued, ask_taken, fall, deliver_notices, typed = Flow.take_queued, Flow.ask_taken, Flow.fall, Flow.deliver_notices, Flow.typed
     del Flow
 
     def listen(self, name, place, owner=None):
@@ -191,6 +204,14 @@ class FlowBase(unittest.TestCase):
 
     def dept_place(self):
         return self.g.git_dir(self.place)
+
+    def queued(self):
+        """部署の順番待ちのタスクの並び。"""
+        return wakequeue.queued(self.inbox, self.dept_place())
+
+    def input_holds(self, text=""):
+        """部署の窓の入力フィールドに text が在る画面にする（空なら、手の空いた窓）。"""
+        self.ports.term.screen = f"{'─' * 20}\n❯ {text}\n{'─' * 20}\n"
 
     def restartable(self, stop_ok=True):
         """部署の裏の会話を止めて attach で戻せる形。窓は attach の画面で、Ctrl+Z の後の Esc でシェルに戻り、attach を打つと会話が戻る。

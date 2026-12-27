@@ -10,30 +10,24 @@ import config
 import wake_move
 import wakenames
 from . import scratch
+from .wake_cases import accounts_config
 
 
 class Movable(unittest.TestCase):
     """移せる先が設定に無ければ、控えも読まず、ログにも属性にも書かない（1 つのアカウントで使う人の画面とログに、この仕組みの行を出さない）。"""
 
-    def config(self, d, accounts):
-        path = os.path.join(d, "c.toml")
-        rows = ", ".join(f'{{ name = "{n}", command = "c-{n}"{", named_only = true" if only else ""} }}' for n, only in accounts)
-        pathlib.Path(path).write_text(f"limits_dir = '{d}'\naccounts = [{rows}]\n", encoding="utf-8")
-        hot = {"five_hour": {"used_percentage": 99, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 99, "resets_at": 10 ** 10}}
-        for n, _ in accounts:
-            pathlib.Path(d, f"{n}.json").write_text(json.dumps(hot), encoding="utf-8")
-        return path
+    HOT = {"five_hour": {"used_percentage": 99, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 99, "resets_at": 10 ** 10}}
 
     def test_nothing_is_read_or_written_without_another_account_to_move_to(self):
         d = scratch()
         got = {"inbox": os.path.join(d, "無い受信箱"), "cwd": os.path.join(d, "無い場所"), "root": d}   # 書けば落ちる
-        table = {  # 場合: (アカウントの並び〔名, 名指しのときだけか〕, 今のアカウント)
-            "アカウントが 1 つ": ([("a1", False)], "a1"),
-            "ほかは名指しのときだけ使うアカウント": ([("a1", False), ("nim", True)], "a1"),
+        table = {  # 場合: 設定（今のアカウントは a1）
+            "アカウントが 1 つ": accounts_config({"a1": self.HOT}),
+            "ほかは名指しのときだけ使うアカウント": accounts_config({"a1": self.HOT, "nim": self.HOT}, named_only=("nim",)),
         }
-        for case, (accts, mine) in table.items():
+        for case, path in table.items():
             with self.subTest(case):
-                attrs = {"config": self.config(scratch(), accts), "account": mine}
+                attrs = {"config": path, "account": "a1"}
                 self.assertIsNone(wake_move.judge(got, attrs, False, env={}))
                 self.assertFalse(wake_move.movable(config.load(attrs["config"], {}), attrs))
         # 設定のファイルが無い（既定のアカウント 1 つ）
@@ -41,7 +35,7 @@ class Movable(unittest.TestCase):
         self.assertFalse(os.path.exists(got["inbox"]))
         # ほかのアカウントへの予約が在れば、設定にほかのアカウントが無くても judge は読む（使えない予約を外すため）。今のアカウントのまま
         # 起動し直す印（follow_main が 1 つのアカウントでも書く）は数えない
-        cfg = config.load(self.config(scratch(), [("a1", False)]), {})
+        cfg = config.load(accounts_config({"a1": self.HOT}), {})
         self.assertTrue(wake_move.movable(cfg, {"account": "a1", wakenames.MOVE_TO: "a2"}))
         self.assertFalse(wake_move.movable(cfg, {"account": "a1", wakenames.MOVE_TO: "a1"}))
 

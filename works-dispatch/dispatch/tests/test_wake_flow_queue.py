@@ -23,6 +23,7 @@ import wakestate
 from nodes import deliver, provision, role, wake
 from taskcore import ledger
 from .wake_cases import dead_pid, FlowBase
+from .worlds import summary_file
 
 
 class WakeFlowQueue(FlowBase):
@@ -125,38 +126,33 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(rc, 2, out)
         self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 2)
 
-    def test_take_with_ask_hands_it_on_with_the_same_number_and_asker_and_puts_it_back_on_failure(self):
-        # 担当が手一杯のとき、受け持ちの名前の付いた作業へ回す。結果報告は元の依頼元に返るよう、タスク番号と依頼元を渡す
-        first, urgent = self.queue_two()
-        seen = []
+    def hand_on(self, code, item, task, branch, *more):
+        """順番待ちの item を --take … --ask 作業 で回す。頼む道（orders.ask）は code を返す偽物。頼まれた引数。"""
+        with mock.patch.object(orders, "ask", return_value=code) as ask:
+            out = self.expect(code, self.place, "--take", item["id"], "--ask", "作業", "--task", task, "--branch", branch, *more)
+        ask.assert_called_once()
+        return ask.call_args.args[0], out
 
-        def fake_ask(a, ports, cwd, task, sent):
-            seen.append(a)
-            return rc_of_ask
-        rc_of_ask = 1
-        with mock.patch.object(orders, "ask", fake_ask):
-            rc, out = self.main(self.place, "--take", urgent["id"], "--ask", "作業", "--task", "調べ：急ぎ", "--branch", "b/x")
-        self.assertEqual(rc, 1, out)
+    # 担当が手一杯のとき、受け持ちの名前の付いた作業へ回す。結果報告は元の依頼元に返るよう、タスク番号と依頼元を渡す
+    def test_take_with_ask_puts_it_back_where_it_was_when_the_hand_on_fails(self):
+        first, urgent = self.queue_two()
+        _, out = self.hand_on(1, urgent, "調べ：急ぎ", "b/x")
         self.assertIn(urgent["id"], out)
-        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [first["id"], urgent["id"]])
-        rc_of_ask = 0
-        with mock.patch.object(orders, "ask", fake_ask):
-            rc, out = self.main(self.place, "--take", urgent["id"], "--ask", "作業", "--task", "調べ：急ぎ", "--branch", "b/x")
-        self.assertEqual(rc, 0, out)
-        a = seen[-1]
+        self.assertEqual([q["id"] for q in self.queued()], [first["id"], urgent["id"]])
+        self.assertEqual(self.logged("taken"), [])
+
+    def test_take_with_ask_hands_it_on_with_the_same_number_and_asker(self):
+        first, urgent = self.queue_two()
+        a, _ = self.hand_on(0, urgent, "調べ：急ぎ", "b/x")
         self.assertEqual((a.ask_id, a.brief, a.text, a.task), (urgent["id"], urgent["file"], None, "調べ：急ぎ"))
         self.assertEqual(a.from_boss["boss"], "desk")
-        # 回す側の添え書きは、元の本文の前に置く
-        with mock.patch.object(orders, "ask", fake_ask):
-            rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
-                                "--text", "割り振りが回した")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(seen[-1].text, None)
-        self.assertRegex(pathlib.Path(seen[-1].brief).read_text(encoding="utf-8"), r"^割り振りが回した\n\n---\n\n.*先のタスク")
         self.assertNotIn("ask", a.from_boss)
-        self.assertEqual(wakequeue.queued(self.inbox, self.dept_place()), [])
-        taken = [r for r in deliver.records(self.inbox) if r.get("kind") == "taken"]
-        self.assertEqual([(r["id"], r["to"], r["name"]) for r in taken], [(urgent["id"], {"ask": "作業"}, "調べ：急ぎ"), (first["id"], {"ask": "作業"}, "調べ：先")])
+        a, _ = self.hand_on(0, first, "調べ：先", "b/y", "--text", "割り振りが回した")   # 回す側の添え書きは、元の本文の前に置く
+        self.assertEqual(a.text, None)
+        self.assertRegex(pathlib.Path(a.brief).read_text(encoding="utf-8"), r"^割り振りが回した\n\n---\n\n.*先のタスク")
+        self.assertEqual(self.queued(), [])
+        self.assertEqual([(r["id"], r["to"], r["name"]) for r in self.logged("taken")],
+                         [(urgent["id"], {"ask": "作業"}, "調べ：急ぎ"), (first["id"], {"ask": "作業"}, "調べ：先")])
 
     def test_take_with_ask_and_text_keeps_the_original_body_when_the_hand_on_fails(self):
         # 添え書きを足した本文は元のタスクと同じファイルに書く。頼み直しが断られて順番待ちに戻すときは、元の本文に戻す
@@ -458,50 +454,50 @@ class WakeFlowQueue(FlowBase):
             self.assertIn("--nudge 調べ", rec["detail"])   # 字を送るか消してから打ち直すコマンド
             self.assertEqual(self.ports.term.read(self.window, 40), f"{'─' * 20}\n❯ 打ちかけ\n{'─' * 20}\n")
 
+    # 窓口が受けたタスクを部署へ回しただけなら、依頼元（社長室）の会話を再開させない。回した先はログにだけ結ぶ
+    def desk_holding(self, **more):
+        """本社の窓口 desk が、社長室から受けたタスク a0 を持つ形。部署の待ち受けの宛先。"""
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室", "boss-inbox": self.inbox, **more},
+                       self.g)
+        return self.listen("調べ", self.dept_place())
+
+    def forward(self, code=0, *more):
+        """本社で --ask 調べ … --forward を打つ。出力。"""
+        return self.expect(code, self.src, "--ask", "調べ", "--text", "回すタスク", "--forward", *more)
+
+    def test_forward_needs_a_held_ask_and_the_dry_run_names_it_without_closing_it(self):
+        self.assertIn("--forward", self.forward(2))   # 回す元のタスクが無い
+        self.assertEqual(self.queued(), [])
+        self.desk_holding()
+        out = self.forward(0, "--dry-run")
+        self.assertIn("a0", out)
+        self.assertIn("社長室", out)   # 起動しない依頼元
+        self.assertEqual((deliver.records(self.inbox), self.g.worktree_attrs(self.src).get("delivered")), ([], None))
+
     def test_forward_closes_the_held_ask_without_waking_its_asker_and_links_it_in_the_ledger(self):
-        # 窓口が受けたタスクを部署へ回しただけなら、依頼元（社長室）の会話を再開させない。回した先はログにだけ結ぶ
-        with self.subTest('回すと元のタスクを閉じ、依頼元の会話を動かさずにログで結ぶ'):
-            rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
-            self.assertEqual(rc, 2, out)
-            self.assertIn("--forward", out)
-            self.assertEqual(wakequeue.queued(self.inbox, self.dept_place()), [])
-            provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室", "boss-inbox": self.inbox}, self.g)
-            to = self.listen("調べ", self.dept_place())
-            rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward", "--dry-run")
-            self.assertEqual(rc, 0, out)
-            self.assertIn("a0", out)
-            self.assertIn("社長室", out)   # 起動しない依頼元
-            self.assertEqual((deliver.records(self.inbox), self.g.worktree_attrs(self.src).get("delivered")), ([], None))
-            rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
-            self.assertEqual(rc, 0, out)
-            self.assertIn("a0", out)
-            (item,) = wakequeue.queued(self.inbox, self.dept_place())
-            self.assertEqual(item["marks"]["boss"], "desk")   # 回した先の結果報告は、回した側（窓口）に返る
-            (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
-            self.assertEqual((row["id"], row["cause"]), (item["id"], "a0"))   # タスクの行の親は、打った場所が受けていたタスク
-            (link,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"]   # 同じ受信箱には 1 行だけ
-            self.assertEqual((link["id"], link["child"], link["to"]["name"], link["boss"]["name"]), ("a0", item["id"], "調べ", "社長室"))
-            self.assertEqual([r["to"] for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)], [to])   # 社長室への知らせは無い
-            self.assertEqual(self.g.worktree_attrs(self.src)["delivered"], "a0")
-        # 閉じた後は、もう回す元のタスクが無い
-        with self.subTest('閉じた後は、もう回す元のタスクが無い'):
-            rc, out = self.main(self.src, "--ask", "調べ", "--text", "別のタスク", "--forward")
-            self.assertEqual(rc, 2, out)
-            self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
-        # 回して閉じたタスクへの足しは、回した先のタスクに届く（「もう結果報告した」で止めない）
-        with self.subTest('回して閉じたタスクへの足しは、回した先のタスクに届く'):
-            rc, out = self.main(self.src, "--note", "a0", "--text", "範囲に B も足す")
-            self.assertEqual(rc, 0, out)
-            self.assertIn(item["id"], out)
-            (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note"]
-            self.assertEqual(rec["ask"], item["id"])
-        # 回した先も閉じたら止める
-        with self.subTest('回した先も閉じたら止める'):
-            deliver.log(self.inbox, {"id": "f", "kind": "deliver", "ask": item["id"], "at": 9e9, "status": "sent"})
-            rc, out = self.main(self.src, "--note", "a0", "--text", "まだ足す")
-            self.assertEqual(rc, 2, out)
-            self.assertIn("a0", out)
-            self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == "note"]), 1)   # 止めた足しは置かない
+        to = self.desk_holding()
+        self.assertIn("a0", self.forward())
+        (item,) = self.queued()
+        self.assertEqual(item["marks"]["boss"], "desk")   # 回した先の結果報告は、回した側（窓口）に返る
+        (row,) = self.logged("ask")
+        self.assertEqual((row["id"], row["cause"]), (item["id"], "a0"))   # タスクの行の親は、打った場所が受けていたタスク
+        (link,) = self.logged("forwarded")   # 同じ受信箱には 1 行だけ
+        self.assertEqual((link["id"], link["child"], link["to"]["name"], link["boss"]["name"]), ("a0", item["id"], "調べ", "社長室"))
+        self.assertEqual([r["to"] for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)], [to])   # 社長室への知らせは無い
+        self.assertEqual(self.g.worktree_attrs(self.src)["delivered"], "a0")
+        self.expect(2, self.src, "--ask", "調べ", "--text", "別のタスク", "--forward")   # 閉じた後は、もう回す元のタスクが無い
+        self.assertEqual(len(self.queued()), 1)
+
+    def test_a_note_to_a_forwarded_ask_reaches_the_ask_it_became_until_that_closes(self):
+        # 回して閉じたタスクへの足しは、回した先のタスクに届く（「もう結果報告した」で止めない）。回した先も閉じたら止める
+        self.desk_holding()
+        self.forward()
+        (item,) = self.queued()
+        self.assertIn(item["id"], self.expect(0, self.src, "--note", "a0", "--text", "範囲に B も足す"))
+        self.assertEqual([r["ask"] for r in self.logged("note")], [item["id"]])
+        deliver.log(self.inbox, {"id": "f", "kind": "deliver", "ask": item["id"], "at": 9e9, "status": "sent"})
+        self.assertIn("a0", self.expect(2, self.src, "--note", "a0", "--text", "まだ足す"))
+        self.assertEqual(len(self.logged("note")), 1)   # 止めた足しは置かない
 
     def test_forward_from_another_place_closes_the_callers_own_ask(self):
         # 部署の会話が本社へ移って --forward を打っても、本社の部署（段取り）のタスクでなく、打った会話の部署のタスクを閉じ、回した先の
@@ -544,128 +540,112 @@ class WakeFlowQueue(FlowBase):
         for given in ("--forward", "--ask"):
             self.assertIn(given, out)
 
-    def test_deliver_for_returns_a_forwarded_ask_to_its_asker_without_closing_the_one_held_now(self):
-        # 窓口が回して閉じたタスク（a0）の結果を返すとき、その後に受けたタスク（a1）は閉じない
-        with self.subTest('回して閉じたタスクへ --for を付けずに返すと止める'):
-            provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室", "boss-session": "s-boss",
-                                                "boss-inbox": self.inbox}, self.g)
-            self.listen("調べ", self.dept_place())
-            self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")[0], 0)
-            (child,) = [r["child"] for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"]
-            summary = pathlib.Path(self.root).parent / "summary.md"
-            summary.write_text(test_deliver.GOOD, encoding="utf-8")
-            rc, out = self.main(self.src, "--deliver", str(summary))   # 回して閉じたタスクへ --for を付けずに返そうとした
-            self.assertEqual(rc, 2, out)
-            self.assertIn("--for a0", out)   # 打ち直すコマンド
-        # ほかの部署が回した行の番号は渡せない（その部署の依頼元へ届く。タスク番号 b54685）
-        with self.subTest('ほかの部署が回した行の番号は渡せず、回した元か先の番号で返す'):
-            deliver.log(self.inbox, {"id": "f0", "kind": "forwarded", "child": "f1", "from": {"name": "窓口2", "place": "/elsewhere"},
-                                     "boss": {"name": "社長室", "session": "s-boss", "inbox": self.inbox}})
-            rc, out = self.main(self.src, "--deliver", str(summary), "--for", "f1")
-            self.assertEqual(rc, 2, out)
-            for given in ("f1", "desk", "窓口2"):   # 渡したタスク番号・この部署・回した部署
-                self.assertIn(given, out)
-            provision.mark(self.src, self.src, {"ask": "a1", "boss": "持ち主", "boss-session": "s-owner"}, self.g)
-            boss = self.listen("社長室", "/elsewhere/.git")
-            rc, out = self.main(self.src, "--deliver", str(summary), "--for", "nope")
-            self.assertEqual(rc, 2, out)
-            self.assertIn("nope", out)
-            for key in ("a0", child):   # 回した元の番号でも、回した先の番号でも引ける
-                rc, out = self.main(self.src, "--deliver", str(summary), "--for", key)
-                self.assertEqual(rc, 0, out)
+    def forwarded_by_the_desk(self):
+        """窓口が社長室（会話 s-boss）のタスク a0 を部署へ回して閉じた形。(回した先のタスク番号, 要約のファイル)。"""
+        self.desk_holding(**{"session": "s-desk", "boss-session": "s-boss"})
+        self.assertIn("--for a0", self.forward())   # 回した時に返し方を出す
+        (link,) = self.logged("forwarded")
+        self.assertIs(link[relays.RELAY], True)
+        return link["child"], summary_file(self.root, test_deliver.GOOD)
+
+    def returned_to_the_boss(self, summary, *keys):
+        """窓口が今のタスク a1 を受けたまま --for <keys の各番号> で返すと、a0 の依頼元（社長室）へ届き、a1 はそのまま。"""
+        provision.mark(self.src, self.src, {"ask": "a1", "boss": "持ち主", "boss-session": "s-owner"}, self.g)
+        boss = self.listen("社長室", "/elsewhere/.git")
+        for key in keys:
+            with self.subTest(key=key):
+                self.expect(0, self.src, "--deliver", summary, "--for", key)
                 notice, rec = deliver.records(self.inbox)[-2:]
                 self.assertEqual((notice["to"], notice["id"]), (boss, "a0"))
                 self.assertEqual((rec["ask"], rec["for"], rec["to"]["name"], rec["to"]["session"]), ("a0", key, "社長室", "s-boss"))
-            attrs = self.g.worktree_attrs(self.src)
-            self.assertEqual((attrs["ask"], attrs["delivered"], attrs["boss"]), ("a1", "a0", "持ち主"))   # 今のタスクはそのまま
-            rc, out = self.main(self.src, "--for", "a0")
-            self.assertEqual(rc, 2, out)
-            for given in ("--for", "--deliver"):
-                self.assertIn(given, out)
+        attrs = self.g.worktree_attrs(self.src)
+        self.assertEqual((attrs["ask"], attrs["delivered"], attrs["boss"]), ("a1", "a0", "持ち主"))
+
+    def refused_for(self, summary, key, *given):
+        """--for key の結果報告が断られ、訳に given が出る。出力。"""
+        out = self.expect(2, self.src, "--deliver", summary, "--for", key)
+        for x in given:
+            self.assertIn(x, out)
+        return out
+
+    def test_deliver_for_returns_a_forwarded_ask_to_its_asker_without_closing_the_one_held_now(self):
+        # 窓口が回して閉じたタスク（a0）の結果を返すとき、その後に受けたタスク（a1）は閉じない。回した元の番号でも、回した先の番号でも引ける
+        child, summary = self.forwarded_by_the_desk()
+        self.assertIn("--for a0", self.expect(2, self.src, "--deliver", summary))   # --for を付けずに返そうとした。打ち直すコマンドを出す
+        self.returned_to_the_boss(summary, "a0", child)
+        out = self.expect(2, self.src, "--for", "a0")
+        for given in ("--for", "--deliver"):
+            self.assertIn(given, out)
+
+    def test_deliver_for_refuses_a_number_another_department_forwarded_and_an_unknown_one(self):
+        # ほかの部署が回した行の番号は渡せない（その部署の依頼元へ届く。タスク番号 b54685）
+        _, summary = self.forwarded_by_the_desk()
+        deliver.log(self.inbox, {"id": "f0", "kind": "forwarded", "child": "f1", "from": {"name": "窓口2", "place": "/elsewhere"},
+                                 "boss": {"name": "社長室", "session": "s-boss", "inbox": self.inbox}})
+        self.refused_for(summary, "f1", "f1", "desk", "窓口2")   # 渡したタスク番号・この部署・回した部署
+        self.refused_for(summary, "nope", "nope")
+
+    # 回した先の結果報告は回した側に届き、依頼元へは回した側が --for で返すまで何も届かない。返す務めは、回した先の結果報告が
+    # 届いてから --for で返すまで残り、その間は Stop フックが差し戻す（2026-12-12 のタスク 421719 と 2026-12-14 のタスク a840d0 は、
+    # 届いた結果報告が回した側で止まった。タスク 0e4a5d）
+    def owed(self):
+        """窓口が依頼元へ返す務めの残る、回して閉じたタスクの番号。"""
+        return [r["id"] for r in relays.relays_owed(self.inbox, self.g.worktree_attrs(self.src), self.src)]
+
+    def relay_reason(self, session="s-desk"):
+        """本社の会話 session のターンの終わりに、返す務めで差し戻す訳（差し戻さなければ None）。"""
+        return stops.relay_reason({"session_id": session}, self.src, self.g.worktree_attrs(self.src), os.path.join(self.root, "stop-tmp"))
+
+    def report_of(self, child):
+        deliver.log(self.inbox, {"id": "d1", "kind": "deliver", "ask": child, "at": 9e9, "status": "sent", "from": {"name": "調べ"}})
+
+    def test_a_forwarders_relay_is_not_owed_until_the_child_reports_and_the_report_says_how_to_return_it(self):
+        child, _ = self.forwarded_by_the_desk()
+        self.assertEqual((self.owed(), self.relay_reason()), ([], None))
+        hint = relays.relay_hint(self.inbox, child)   # 回した先の結果報告の 1 行に付く、回した元と依頼元と返し方
+        for given in ("a0", "社長室", "--for a0"):
+            self.assertIn(given, hint)
+        self.assertEqual(relays.relay_hint(self.inbox, "a0"), "")   # 回した先でないタスクには付けない
 
     def test_a_forwarders_relay_is_owed_from_the_childs_report_until_it_is_returned_with_for(self):
-        # 回した先の結果報告は回した側に届き、依頼元へは回した側が --for で返すまで何も届かない。返す務めは、回した先の結果報告が
-        # 届いてから --for で返すまで残り、その間は Stop フックが差し戻す（2026-12-12 のタスク 421719 と 2026-12-14 のタスク a840d0 は、
-        # 届いた結果報告が回した側で止まった。タスク 0e4a5d）
-        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "session": "s-desk", "ask": "a0", "boss": "社長室",
-                                            "boss-session": "s-boss", "boss-inbox": self.inbox}, self.g)
-        self.listen("調べ", self.dept_place())
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("--for a0", out)   # 回した時に返し方を出す
-        (link,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"]
-        child = link["child"]
-        self.assertIs(link[relays.RELAY], True)
-        attrs = self.g.worktree_attrs(self.src)
-        payload, tmp = {"session_id": "s-desk"}, os.path.join(self.root, "stop-tmp")
-        with self.subTest('回した先の結果報告が届くまでは、返す務めが無い'):
-            self.assertEqual(relays.relays_owed(self.inbox, attrs, self.src), [])
-            self.assertIsNone(stops.relay_reason(payload, self.src, attrs, tmp))
-        with self.subTest('回した先の結果報告の 1 行に、回した元と依頼元と返し方が付く'):
-            hint = relays.relay_hint(self.inbox, child)
-            for given in ("a0", "社長室", "--for a0"):
-                self.assertIn(given, hint)
-            self.assertEqual(relays.relay_hint(self.inbox, "a0"), "")   # 回した先でないタスクには付けない
-        with self.subTest('届いたら、返すまで上限の回数だけ差し戻す'):
-            deliver.log(self.inbox, {"id": "d1", "kind": "deliver", "ask": child, "at": 9e9, "status": "sent", "from": {"name": "調べ"}})
-            self.assertEqual([r["id"] for r in relays.relays_owed(self.inbox, attrs, self.src)], ["a0"])
-            self.assertIsNone(stops.relay_reason({"session_id": "s-other"}, self.src, attrs, tmp))   # 同じ作業場の別の会話
-            reasons = [stops.relay_reason(payload, self.src, attrs, tmp) for _ in range(deliver.STOP_LIMIT + 1)]
-            self.assertIn("--for a0", reasons[0])
-            self.assertEqual(reasons[-1], None)
-        with self.subTest('--for で返せば、返す務めは外れる'):
-            self.listen("社長室", "/elsewhere/.git")
-            summary = pathlib.Path(self.root).parent / "summary.md"
-            summary.write_text(test_deliver.GOOD, encoding="utf-8")
-            rc, out = self.main(self.src, "--deliver", str(summary), "--for", child)
-            self.assertEqual(rc, 0, out)
-            self.assertEqual(relays.relays_owed(self.inbox, attrs, self.src), [])
+        child, summary = self.forwarded_by_the_desk()
+        self.report_of(child)
+        self.assertEqual(self.owed(), ["a0"])
+        self.assertIsNone(self.relay_reason(session="s-other"))   # 同じ作業場の別の会話
+        reasons = [self.relay_reason() for _ in range(deliver.STOP_LIMIT + 1)]   # 返すまで上限の回数だけ差し戻す
+        self.assertIn("--for a0", reasons[0])
+        self.assertEqual(reasons[-1], None)
+        self.listen("社長室", "/elsewhere/.git")
+        self.expect(0, self.src, "--deliver", summary, "--for", child)
+        self.assertEqual(self.owed(), [])
 
     def test_deliver_for_returns_a_child_asks_answer_to_the_asker_of_the_ask_it_came_from(self):
         # 受けたタスク（a0）を閉じずに cause 付きの --ask で回した子のタスクの答えを、a0 の依頼元へ返す。a0 を結果報告し、次のタスク（a1）を
-        # 受けた後でも、子の行に残した依頼元（cause_boss）へ届く（my_notes のタスク 20261019-005554-1f3389）
-        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室", "boss-session": "s-boss",
-                                            "boss-inbox": self.inbox}, self.g)
+        # 受けた後でも、子の行に残した依頼元（cause_boss）へ届く（my_notes のタスク 20261019-005554-1f3389）。元の番号でも、子の番号でも引ける
+        self.desk_holding(**{"boss-session": "s-boss"})
         # a0 はこの部署が受けたタスク（ログのタスクの行の宛先がこの部署）。受けたタスクでも、子を回した元の番号は --for に渡せる
-        with self.subTest('a0 を結果報告した後に、子の答えを a0 の依頼元へ返す'):
-            deliver.log(self.inbox, {"id": "a0", "kind": "ask", "cause": None, "from": {"name": "社長室", "place": "/elsewhere"},
-                                     "to": {"name": "desk"}})
-            self.listen("調べ", self.dept_place())
-            self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "未解決の質問を調べて")[0], 0)
-            (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask" and r.get("cause") == "a0"]
-            self.assertEqual((row["cause_boss"]["name"], row["cause_boss"]["session"]), ("社長室", "s-boss"))
-            boss = self.listen("社長室", "/elsewhere/.git")
-            summary = pathlib.Path(self.root).parent / "summary.md"
-            summary.write_text(test_deliver.GOOD, encoding="utf-8")
-            rc, out = self.main(self.src, "--deliver", str(summary), "--for", row["id"])   # a0 をまだ結果報告していない
-            self.assertEqual(rc, 2, out)
-            for given in (row["id"], "a0"):   # 渡したタスク番号と、まだ結果報告していない元の番号
-                self.assertIn(given, out)
-            self.assertEqual(self.main(self.src, "--deliver", str(summary))[0], 0)   # a0 の結果報告
-            provision.mark(self.src, self.src, {"ask": "a1", "boss": "持ち主", "boss-session": "s-owner"}, self.g)
-            for key in ("a0", row["id"]):   # 元の番号でも、子の番号でも引ける
-                rc, out = self.main(self.src, "--deliver", str(summary), "--for", key)
-                self.assertEqual(rc, 0, out)
-                notice, rec = deliver.records(self.inbox)[-2:]
-                self.assertEqual((notice["to"], notice["id"]), (boss, "a0"))
-                self.assertEqual((rec["ask"], rec["for"], rec["to"]["name"], rec["to"]["session"]), ("a0", key, "社長室", "s-boss"))
-            attrs = self.g.worktree_attrs(self.src)
-            self.assertEqual((attrs["ask"], attrs["boss"]), ("a1", "持ち主"))   # 今のタスクはそのまま
+        deliver.log(self.inbox, {"id": "a0", "kind": "ask", "cause": None, "from": {"name": "社長室", "place": "/elsewhere"},
+                                 "to": {"name": "desk"}})
+        self.expect(0, self.src, "--ask", "調べ", "--text", "未解決の質問を調べて")
+        (row,) = [r for r in self.logged("ask") if r.get("cause") == "a0"]
+        self.assertEqual((row["cause_boss"]["name"], row["cause_boss"]["session"]), ("社長室", "s-boss"))
+        summary = summary_file(self.root, test_deliver.GOOD)
+        self.listen("社長室", "/elsewhere/.git")
+        self.refused_for(summary, row["id"], row["id"], "a0")   # a0 をまだ結果報告していない: 渡したタスク番号と、元の番号を出す
+        self.expect(0, self.src, "--deliver", summary)   # a0 の結果報告
+        self.returned_to_the_boss(summary, "a0", row["id"])
+
+    def test_deliver_for_refuses_a_child_ask_another_department_sent_to_this_one(self):
         # ほかの部署（点検）が回してこの部署が受けた子のタスク c9 は、子の番号でも元の番号でも渡せない（点検の依頼元へ届く。タスク番号 b54685
         # の 481db2 は、届け先が割り振り自身に決まった）。誰が閉じたかも出す
-        with self.subTest('ほかの部署が回してこの部署が受けた子のタスクは渡せない'):
-            deliver.log(self.inbox, {"id": "c9", "kind": "ask", "cause": "a9", "from": {"name": "点検", "place": "/elsewhere"},
-                                     "to": {"name": "desk"}, "cause_boss": {"name": "desk", "session": "s-desk", "inbox": self.inbox}})
-            deliver.log(self.inbox, {"id": "d9", "kind": "deliver", "ask": "c9", "status": "sent", "from": {"name": "desk：c9"}})
-            for key in ("c9", "a9"):
-                rc, out = self.main(self.src, "--deliver", str(summary), "--for", key)
-                self.assertEqual(rc, 2, out)
-                for given in (key, "desk", "点検"):   # 渡したタスク番号・この部署・回した部署
-                    self.assertIn(given, out)
-            self.assertNotIn("desk：c9", out)   # a9 には結果報告の行が無い（閉じた部署を出さない）
-            rc, out = self.main(self.src, "--deliver", str(summary), "--for", "c9")
-            for given in ("c9", "desk：c9", "d9"):   # 閉じたタスク番号・閉じた部署・その結果報告
-                self.assertIn(given, out)
+        self.desk_holding(**{"ask": "a1", "delivered": "a0", "boss": "持ち主", "boss-session": "s-owner"})
+        summary = summary_file(self.root, test_deliver.GOOD)
+        deliver.log(self.inbox, {"id": "c9", "kind": "ask", "cause": "a9", "from": {"name": "点検", "place": "/elsewhere"},
+                                 "to": {"name": "desk"}, "cause_boss": {"name": "desk", "session": "s-desk", "inbox": self.inbox}})
+        deliver.log(self.inbox, {"id": "d9", "kind": "deliver", "ask": "c9", "status": "sent", "from": {"name": "desk：c9"}})
+        self.refused_for(summary, "c9", "c9", "desk", "点検", "desk：c9", "d9")   # 渡した番号・この部署・回した部署・閉じた部署とその結果報告
+        out = self.refused_for(summary, "a9", "a9", "desk", "点検")
+        self.assertNotIn("desk：c9", out)   # a9 には結果報告の行が無い（閉じた部署を出さない）
 
     def test_a_child_ask_without_cause_boss_finds_the_asker_in_the_original_asks_row(self):
         # cause_boss を書く前の版の行: 元のタスクの行（依頼元の受信箱のログに在る）の from と本文の置き場から依頼元を組み立てる

@@ -25,7 +25,7 @@ import wakequeue
 import wakestate
 from nodes import deliver, keys, provision, role, wake
 from . import scratch
-from .wake_cases import ME, busy_reason, Window, HookBase
+from .wake_cases import ME, accounts_config, busy_reason, Window, HookBase
 
 
 class HookBreak(HookBase):
@@ -71,35 +71,42 @@ class HookBreak(HookBase):
         self.assertEqual((attrs.get("launched"), attrs.get(wakenames.RESTART_KEPT)), (None, None))
         self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
 
+    # /clear は起動したときの --model・--effort を残すので、会社の形の値が起動したときと違えば起動し直す（6bdc72）
     def test_fresh_department_restarts_before_the_next_ask_when_the_shape_changed_its_model(self):
-        # /clear は起動したときの --model・--effort を残すので、会社の形の値が起動したときと違えば起動し直す（6bdc72）
         opus = rolelaunch.launch_key({"model": "opus"})
-        attrs = self.fresh_dept(launched=rolelaunch.launch_key(None))
-        got = self.plan()
-        stop = {"hook_event_name": "Stop"}
-        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 渡すタスクが無い
+        attrs, got, stop = self.fresh_dept(launched=rolelaunch.launch_key(None)), self.plan(), {"hook_event_name": "Stop"}
+
+        def due(payload=stop, key=opus, **changed):
+            return wake_handoff.restart_due(got, payload, {**attrs, **changed}, key_of=lambda cwd, a: key)
+        self.assertIsNone(due())   # 渡すタスクが無い
         self.put("a1")
-        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
-        for payload, attrs_, key in ((stop, attrs, rolelaunch.launch_key(None)),   # 起動したときと同じ
-                                     (stop, {**attrs, wakenames.RESTART_KEPT: opus}, opus),   # 前に起動し直さなかった値
-                                     (stop, attrs, None),   # 会社の形を読めない
-                                     ({**stop, "background_tasks": [{"id": "b"}]}, attrs, opus),
-                                     (stop, {**attrs, "fresh": None}, opus),   # 会話を引き継ぐ部署
-                                     (stop, {**attrs, wakenames.RESTARTING: got["session"]}, opus)):   # この会話の起動し直しが走っている
-            self.assertIsNone(wake_handoff.restart_due(got, payload, attrs_, key_of=lambda cwd, a: key))
+        self.assertEqual(due(), opus)
         # 前の会話の id の印は残り物（/clear の後）。起動し直してよい
-        self.assertEqual(wake_handoff.restart_due(got, stop, {**attrs, wakenames.RESTARTING: "old"}, key_of=lambda cwd, a: opus), opus)
-        # 属性の無い部署（この版より前に起動した）は旗なしで起動したと見る
-        self.assertIsNone(wake_handoff.restart_due(got, stop, {**attrs, "launched": None}, key_of=lambda cwd, a: rolelaunch.launch_key(None)))
+        self.assertEqual(due(**{wakenames.RESTARTING: "old"}), opus)
+        for why, no in (("起動したときと同じ", {"key": rolelaunch.launch_key(None)}),
+                        ("前に起動し直さなかった値", {wakenames.RESTART_KEPT: opus}),
+                        ("会社の形を読めない", {"key": None}),
+                        ("裏の処理が残る", {"payload": {**stop, "background_tasks": [{"id": "b"}]}}),
+                        ("会話を引き継ぐ部署", {"fresh": None}),
+                        ("この会話の起動し直しが走っている", {wakenames.RESTARTING: got["session"]}),
+                        # 属性の無い部署（この版より前に起動した）は旗なしで起動したと見る
+                        ("旗なしのまま", {"launched": None, "key": rolelaunch.launch_key(None)})):
+            with self.subTest(why=why):
+                self.assertIsNone(due(**no))
+
+    def test_the_restarted_talk_hands_the_ask_and_the_former_talk_does_when_it_cannot_restart(self):
+        opus = rolelaunch.launch_key({"model": "opus"})
+        self.fresh_dept(launched=rolelaunch.launch_key(None))
+        self.put("a1")
         tried = []
-        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
-        self.assertEqual(check(), ("end", None))   # 起動し直した会話の待ち受けが渡す
+
+        def check(restarted):
+            return wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                      restart=lambda got_, key: tried.append(key) or restarted, key_of=lambda cwd, a: opus)()
+        self.assertEqual(check(True), ("end", None))   # 起動し直した会話の待ち受けが渡す
         self.assertEqual(tried, [opus])
         self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
-        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key: False, key_of=lambda cwd, a: opus)
-        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))   # 起動し直せなければ、前の会話に渡す
+        self.assertEqual(check(False), ("wake", "タスクです（タスク番号 a1）"))   # 起動し直せなければ、前の会話に渡す
 
     def test_fresh_department_restarts_before_the_next_ask_to_move_early_off_a_hot_account(self):
         # 起動の設定が同じでも、上限に当たる前の区切りで移すときは起動し直す（タスク番号 215886）
@@ -111,31 +118,33 @@ class HookBreak(HookBase):
         self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: False))
         self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True), same)
         # 作業場がブランチに居ない部署は起動し直せないので、--move を走らせない（provision.task_blockers）
-        branch = self.g.heads[os.path.realpath(self.place)]
         self.g.heads[os.path.realpath(self.place)] = None
         self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True))
-        self.g.heads[os.path.realpath(self.place)] = branch
-        # 早めに移す目安は、設定と使用率の控えから読む（控えは取り直さない）
-        d = scratch()
-        cfg = os.path.join(d, "c.toml")
-        pathlib.Path(cfg).write_text(f"limits_dir = '{d}'\naccounts = [{{ name = \"a1\", command = \"c1\" }}, "
-                                     f"{{ name = \"a2\", command = \"c2\" }}]\n", encoding="utf-8")
-        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 50}}
-        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
-        for name, raw in (("a1", hot), ("a2", cool)):
-            pathlib.Path(d, f"{name}.json").write_text(json.dumps(raw), encoding="utf-8")
-        here = {**attrs, "config": cfg}
-        self.assertTrue(wake_handoff.early_due(got, here, env={}))
-        self.assertFalse(wake_handoff.early_due(got, {**here, "account": "a2"}, env={}))   # 移る先の側は目安に届かない
-        self.assertTrue(wake_handoff.early_due(got, {**here, "account": "a2", wakenames.MOVE_TO: "a1"}, env={}))   # 名指し
-        self.assertTrue(wake_handoff.early_due(got, {**here, "account": "a2", wakenames.MOVE_TO: "a2"}, env={}))   # 今のアカウントの名指し（そのまま起動し直す）
-        self.assertFalse(wake_handoff.early_due(got, {**here, "config": os.path.join(d, "無い.toml")}, env={}))   # 設定が無ければ控えも無い
-        self.assertFalse(wake_handoff.early_due(got, {**here, wakenames.MOVE_KEPT: "a2"}, env={}))   # 前に起動できなかった先は選ばない
-        # 目安に達したのに移す先が無ければ、訳をログに 1 度だけ残す
-        provision.mark(self.place, self.src, {"config": cfg}, self.g)
+
+    def department_near_the_limit(self):
+        """使用率が目安を超えたアカウント a1 で動く部署。a2 には空きが在る。(属性, 待ち受けの計画)。"""
+        cfg = accounts_config({"a1": {"five_hour": {"used_percentage": 94, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 50}},
+                               "a2": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}})
+        return self.fresh_dept(launched=rolelaunch.launch_key(None), account="a1", config=cfg), self.plan()
+
+    def test_the_time_to_move_early_is_read_from_the_settings_and_the_usage_notes(self):
+        # 控えは取り直さない
+        attrs, got = self.department_near_the_limit()
+        for why, due, changed in (
+                ("目安に達した", True, {}),
+                ("移る先の側は目安に届かない", False, {"account": "a2"}),
+                ("名指し", True, {"account": "a2", wakenames.MOVE_TO: "a1"}),
+                ("今のアカウントの名指し（そのまま起動し直す）", True, {"account": "a2", wakenames.MOVE_TO: "a2"}),
+                ("設定が無ければ控えも無い", False, {"config": os.path.join(scratch(), "無い.toml")}),
+                ("前に起動できなかった先は選ばない", False, {wakenames.MOVE_KEPT: "a2"})):
+            with self.subTest(why=why):
+                self.assertEqual(bool(wake_handoff.early_due(got, {**attrs, **changed}, env={})), due)
+
+    def test_a_department_near_the_limit_with_nowhere_to_move_logs_why_once(self):
+        _, got = self.department_near_the_limit()
         for _ in range(2):
             self.assertFalse(wake_handoff.early_due(got, {**self.g.worktree_attrs(self.place), wakenames.MOVE_KEPT: "a2"}, env={}))
-        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        (row,) = self.logged("moved")
         self.assertEqual((row["status"], row["to"], row["why"]), ("skipped", None, wakenames.EARLY))
         self.assertIn("ほかのアカウントが無い", row["detail"])
 

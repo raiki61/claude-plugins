@@ -22,8 +22,7 @@ import wakemark
 import wakenames
 import wakequeue
 from nodes import deliver, keys, provision, role, wake
-from . import scratch
-from .wake_cases import ME, Window, HookBase
+from .wake_cases import ME, accounts_config, Window, HookBase
 
 
 class HookRing(HookBase):
@@ -454,11 +453,7 @@ class HookHand(HookBase):
         # 進めて役の定義が替わったら、待ち受けは渡す前に、同じアカウントのまま起動し直す（--move の名指しの道。タスク番号 c149fa と 72f7e4）
         land = self.with_origin()
         land(".claude/agents/調べ.md")
-        d = scratch()
-        cfg = os.path.join(d, "c.toml")
-        pathlib.Path(cfg).write_text(f"limits_dir = '{d}'\naccounts = [{{ name = \"a1\", command = \"c1\" }}]\n", encoding="utf-8")
-        pathlib.Path(d, "a1.json").write_text(json.dumps({"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 10}}),
-                                              encoding="utf-8")
+        cfg = accounts_config({"a1": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 10}}})
         same = rolelaunch.launch_key(None)
         self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same, config=cfg)
         self.put("a1")
@@ -472,13 +467,15 @@ class HookHand(HookBase):
         self.assertIn(".claude/agents/調べ.md", row["detail"])
         self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
 
-    def test_a_persistent_department_with_commits_not_on_the_main_branch_is_not_moved(self):
-        # 書きかけの作業（メインブランチに無い commit）は書き換えず、受けた会話に訳を渡す
-        land = self.with_origin()
-        land(".claude/agents/調べ.md")
+    def department_with_unlanded_work(self, **more):
+        """メインブランチが先へ進み、作業場に書きかけの作業（メインブランチに無い commit）が 1 個在る always の部署。(属性, 作業場の先頭)。"""
+        self.with_origin()(".claude/agents/調べ.md")
         self.g.commit(self.place, {}, "wip")
-        head = self.g.head_sha(self.place)
-        attrs = self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1")
+        return self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", **more), self.g.head_sha(self.place)
+
+    def test_a_persistent_department_with_commits_not_on_the_main_branch_is_not_moved(self):
+        # 書きかけの作業は書き換えず、受けた会話に訳を渡す
+        attrs, head = self.department_with_unlanded_work()
         got = wake_handoff.follow_main(self.plan(), attrs)
         self.assertIn("main に無い commit が 1 個在るので", got)
         self.assertEqual(self.g.head_sha(self.place), head)
@@ -487,7 +484,10 @@ class HookHand(HookBase):
         self.assertIn("進められなかった", wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: 1 / 0))
         # 畳む部署（タスクごとにメインブランチから切る）と窓口は進めない
         self.assertIsNone(wake_handoff.follow_main(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
+
+    def test_the_lag_note_tells_unlanded_work_from_a_place_that_can_fast_forward(self):
         # 裏の処理が動いていて進めないときの文（lag_note）も、作業場を動かさず、同じ場所では添えない
+        attrs, head = self.department_with_unlanded_work()
         got = wake_handoff.lag_note(self.plan(), attrs)
         self.assertIn("commit が 1 個）", got)
         self.assertIn("main に無い commit が 1 個在るので、fast-forward では進められない", got)   # 書きかけなら進めると書かない
@@ -496,8 +496,10 @@ class HookHand(HookBase):
         self.assertIn("確かめられなかった", wake_handoff.lag_note(self.plan(), attrs, count=lambda cwd: 1 / 0))
         self.assertIsNone(wake_handoff.lag_note(self.plan(), attrs, count=lambda cwd: {"main": "main", "ahead": 1, "behind": 0}))
         self.assertIsNone(wake_handoff.lag_note(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
+
+    def test_a_department_waiting_to_be_cleared_follows_the_main_branch_once_per_queued_ask(self):
         # 空にできずに待つ間（5 秒ごとに見直す）も、進めるのとログの行は順番待ちの先頭のタスクごとに 1 度
-        provision.mark(self.place, self.src, {"cleared": None}, self.g)   # 前のタスクの後をまだ空にしていない
+        self.department_with_unlanded_work(cleared=None)   # 前のタスクの後をまだ空にしていない
         self.put("a1")
         seen = []
         check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place, status="working"), now=lambda: 5,
@@ -505,7 +507,7 @@ class HookHand(HookBase):
                                   follow=lambda got_, a: seen.append(1) or "訳")
         self.assertEqual((check(), check()), (wake.HOLD, wake.HOLD))
         self.assertEqual(seen, [1])
-        self.assertEqual([r["next"] for r in deliver.records(self.inbox) if r.get("kind") == "followed"], ["a1"])
+        self.assertEqual([r["next"] for r in self.logged("followed")], ["a1"])
 
     def test_a_persistent_department_restarts_when_it_cannot_tell_what_following_changed(self):
         # 進めた後に替わったファイルを比べられなければ、起動し直す側に倒す（進めたのに進められなかったとは書かない）
