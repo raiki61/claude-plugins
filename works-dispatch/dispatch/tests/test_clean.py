@@ -30,8 +30,9 @@ class Candidates(unittest.TestCase):
             if got == "unknown":
                 raise clean.Unknown("x")
             return got
-        return clean.candidates(places, pr_for, set(open_cwds), lambda p: p not in dirty,
-                                lambda p, b: p in stashed, lambda p: (heads or {}).get(p, SHA), changed=lambda p: list(changed))
+        work = clean.PlaceWork(lambda p: p not in dirty, lambda p, b: p in stashed, lambda p: (heads or {}).get(p, SHA),
+                               changed=lambda p: list(changed))
+        return clean.candidates(places, pr_for, set(open_cwds), work)
 
     def merged(self, n=1, state="MERGED"):
         return {"number": n, "state": state, "head_sha": SHA}
@@ -268,7 +269,7 @@ class Copies(unittest.TestCase):
 
     def test_place_with_changed_copies_is_kept(self):
         rows = clean.candidates([place("/w/a", "a")], lambda b: {"number": 1, "state": "MERGED", "head_sha": SHA}, set(),
-                                lambda p: True, lambda p, b: False, lambda p: SHA, changed=lambda p: [".env.local"])
+                                clean.PlaceWork(lambda p: True, lambda p, b: False, lambda p: SHA, changed=lambda p: [".env.local"]))
         self.assertEqual((rows[0]["removable"], rows[0]["reason"], rows[0]["files"]), (False, "local_files", [".env.local"]))
 
     def test_place_behind_the_pr_head_is_removable_and_one_with_its_own_commit_is_kept(self):
@@ -277,18 +278,18 @@ class Copies(unittest.TestCase):
         for ancestor, removable, reason, head in ((True, True, None, old), (False, False, "unpushed", None)):
             with self.subTest(ancestor=ancestor):
                 rows = clean.candidates([place("/w/a", "a")], lambda b: {"number": 1, "state": "MERGED", "head_sha": SHA}, set(),
-                                        lambda p: True, lambda p, b: False, lambda p: old,
-                                        is_ancestor=lambda p, a, b: ancestor and (a, b) == (old, SHA))
+                                        clean.PlaceWork(lambda p: True, lambda p, b: False, lambda p: old,
+                                                        is_ancestor=lambda p, a, b: ancestor and (a, b) == (old, SHA)))
                 self.assertEqual((rows[0]["removable"], rows[0]["reason"], rows[0]["head"]), (removable, reason, head))
 
     def test_place_behind_the_pr_head_with_a_stash_is_kept(self):
         rows = clean.candidates([place("/w/a", "a")], lambda b: {"number": 1, "state": "MERGED", "head_sha": SHA}, set(),
-                                lambda p: True, lambda p, b: True, lambda p: "b" * 40, is_ancestor=lambda p, a, b: True)
+                                clean.PlaceWork(lambda p: True, lambda p, b: True, lambda p: "b" * 40, is_ancestor=lambda p, a, b: True))
         self.assertEqual((rows[0]["removable"], rows[0]["reason"]), (False, "unpushed"))
 
     def test_the_source_clone_is_never_a_candidate_even_if_listed_as_linked(self):
-        rows = clean.candidates([place("/s/repo", "a"), place("/w/a", "b")], lambda b: None, set(), lambda p: True,
-                                lambda p, b: False, lambda p: SHA, source="/s/repo")
+        rows = clean.candidates([place("/s/repo", "a"), place("/w/a", "b")], lambda b: None, set(),
+                                clean.PlaceWork(lambda p: True, lambda p, b: False, lambda p: SHA), source="/s/repo")
         self.assertEqual([r["path"] for r in rows], ["/w/a"])
 
 

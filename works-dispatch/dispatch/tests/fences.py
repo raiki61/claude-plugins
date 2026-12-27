@@ -56,7 +56,7 @@ WRITES = {
     # herdr: ブランチの場所（元の clone の git worktree）を作る・開く・消す、作業場を畳む
     "create_worktree": {"nodes/provision.py"},
     "open_worktree": {"nodes/provision.py"},
-    "remove_worktree": {"nodes/clean.py"},
+    "remove_worktree": {"nodes/clean.py", "nodes/agentplaces.py"},
     "close_workspace": {"nodes/clean.py"},
     # git: origin のブランチを取る・fast-forward する・作者の force-push に揃える・ローカルのブランチを消す
     "fetch": {"nodes/provision.py", "nodes/land.py"},
@@ -64,7 +64,7 @@ WRITES = {
     "fast_forward_to": {"nodes/provision.py"},   # always の部署の作業場を、次のタスクを受ける前にメインブランチの先頭へ進める
     "reset_keep": {"nodes/provision.py"},
     "drop_stray_upstreams": {"nodes/provision.py"},   # 部署の作業場のブランチの upstream が origin/main などを指していれば外す（タスク 83ef4d）
-    "delete_branch": {"nodes/clean.py"},
+    "delete_branch": {"nodes/clean.py", "nodes/agentplaces.py"},
     # git: 部署の成果をメインブランチに入れる（ゲートのブランチとメインブランチへ push・ゲートのブランチを消す・ローカルのメインブランチを fast-forward・束の一時の場所）
     # tools は機械窓口のツールを origin の既定のブランチの中身で走らせる一時の場所を作って消す
     "push": {"nodes/land.py"},

@@ -1,5 +1,5 @@
 """VM のディスク（/）を部署の作業場と一時の置き場で埋めないための部品（タスク 96620c）。部署の会話の Bash の TMPDIR（role_hook.put_tmpdir）・
-部署を立てる前の空きの確かめ（provision.room_need・room_short と --task）・サブエージェントの作業場の片付け（clean.agent_rows・remove_agent）・
+部署を立てる前の空きの確かめ（provision.room_need・room_short と --task）・サブエージェントの作業場の片付け（agentplaces.rows・remove）・
 一時の置き場の写しで写さない物（cleankeep.keep_tmp）・置き場が大きくなりすぎた会話への知らせ（tmproom・wake_room。タスク 917e0a）。"""
 
 import contextlib
@@ -25,7 +25,7 @@ import wake_hook
 import wake_room
 import wakenames
 import wiring
-from nodes import clean, provision, wake
+from nodes import agentplaces, provision, wake
 
 GIB = 1024 ** 3
 
@@ -247,9 +247,9 @@ class AgentPlaces(unittest.TestCase):
         return {"path": path, "branch": f"worktree-{name}", "head": "a" * 40, "locked": None, **kw}
 
     def rows(self, entries, open_cwds=(), clean_=True, stashed=False, in_main=True, touched=None):
-        last = self.now - 2 * clean.AGENT_IDLE_MIN * 60 if touched is None else touched
-        return clean.agent_rows(entries, self.source, open_cwds, lambda p: clean_, lambda p, b: stashed,
-                                lambda p, sha: in_main, lambda p: last, self.now)
+        last = self.now - 2 * agentplaces.IDLE_MIN * 60 if touched is None else touched
+        work = agentplaces.Work(lambda p: clean_, lambda p, b: stashed, lambda p, sha: in_main, lambda p: last)
+        return agentplaces.rows(entries, self.source, open_cwds, work, self.now)
 
     def reason(self, entries, **kw):
         [row] = self.rows(entries, **kw)
@@ -292,7 +292,7 @@ class AgentPlaces(unittest.TestCase):
                 calls.append(("branch", branch, sha))
                 return "deleted"
 
-        out = clean.remove_agent(row, self.source, G)
+        out = agentplaces.remove(row, self.source, G)
         self.assertEqual(out, {"path": row["path"], "removed": True, "branch_deleted": True, "detail": None})
         self.assertEqual(calls, [("remove", self.source, row["path"]), ("branch", "worktree-agent-a", "a" * 40)])
 
@@ -309,7 +309,7 @@ class AgentPlaces(unittest.TestCase):
             def delete_branch(source, branch, sha):
                 raise AssertionError("場所を消せなかったらブランチを消さない")
 
-        out = clean.remove_agent(row, self.source, G)
+        out = agentplaces.remove(row, self.source, G)
         self.assertFalse(out["removed"])
         self.assertIn("modified or untracked", out["detail"])
 

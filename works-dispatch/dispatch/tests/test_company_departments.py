@@ -133,7 +133,7 @@ class Departments(unittest.TestCase):
             def job_tmp(cdir, sid, env=None):
                 return "/nowhere"
         got = clean.retire({"path": self.place, "branch": "dept/a", "session": "a", "config_dir": "/c", "pr_head": None},
-                           self.src, "x", self.ports.term, self.g, C)
+                           self.src, "x", clean.Removers(self.ports.term, self.g, C))
         self.assertFalse(got["removed"])
         self.assertIn("claude rm が断った", got["detail"])
         self.assertTrue(os.path.exists(self.place))
@@ -248,19 +248,20 @@ class Departments(unittest.TestCase):
             def git_dir(cwd):
                 return None
         got = clean.retire({"path": self.place, "branch": "dept/a", "session": "a", "config_dir": "/c", "pr_head": None},
-                           self.src, "x", self.ports.term, G, C)
+                           self.src, "x", clean.Removers(self.ports.term, G, C))
         self.assertFalse(got["removed"])
         self.assertIn("会話の一時の置き場を写せないので消さない", got["detail"])
         self.assertEqual(asked, [])
         self.assertTrue(os.path.exists(self.place))
 
     def test_department_whose_session_is_gone_is_still_judged_by_git(self):
-        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, lambda attrs, path: None, self.g.is_clean,
-                                 self.g.unpushed, lambda p: True, self.g.head_sha, source=self.src)
+        work = clean.DeptWork(self.g.is_clean, self.g.unpushed, lambda p: True, self.g.head_sha)
+        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, work, clean.InFlight(lambda attrs, path: None),
+                                 source=self.src)
         self.assertEqual([(r["state"], r["removable"], r["session"]) for r in rows], [("gone", True, None)])
         # 順番待ちにタスクが残る部署は畳まない（畳むとタスクが誰にも渡らない。2026-10-18 のタスク b1109e・526db7）
-        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, lambda attrs, path: None, self.g.is_clean,
-                                 self.g.unpushed, lambda p: True, self.g.head_sha, source=self.src, queued=lambda p: True)
+        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, work,
+                                 clean.InFlight(lambda attrs, path: None, queued=lambda p: True), source=self.src)
         self.assertEqual([(r["removable"], r["reason"]) for r in rows], [(False, "queued")])
 
 

@@ -39,7 +39,7 @@ def tidy(cfg, repo, ports, found, path, rows, reasons, landed, dry_run=False):
 
 def _retire_place(repo, ports, r):
     """部署の場所 1 つを畳む（clean.retire）。"""
-    return clean.retire(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git, chat, ports.account_env)
+    return clean.retire(r, repo.source, provision.label(repo, r["branch"]), clean.Removers(ports.term, ports.git, chat, ports.account_env))
 
 
 def _planned(row, reasons):

@@ -196,7 +196,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/keys.py` — 窓の会話に `/clear`・`/compact`・`/exit` を打ち、効いたのを見届ける。残った字への Enter と Ctrl+U もここ（待ち受けの `wake_window.py` と `movelaunch.py` が呼ぶ）。部署と窓口の会話の窓にコマンドを打つ所は、どれも `type_command`（打った字を控えてから打つ）を通す。`/reload-plugins` も同じで、`refresh_hook.py` が `type_command` を包んだ関数を作り、引数でノード `nodes/refresh.py` に渡す（ノードはほかのノードの `nodes/keys.py` を import できないので、打つ関数を呼ぶ側から受け取る）。
 - `nodes/wake.py` — 知らせの待ち受けの本体（`watch`）と、知らせの 1 行（`notice`・`mine`）、順番待ちが止まったかの見立て（`stalled`・`wait_blocks`・`held`）。印・控え・順番待ちのファイルは `wakemark.py`・`wakestate.py`・`wakequeue.py`。
 - `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。
-- `nodes/clean.py` — 消してよい作業場を選び、消す（消す前に残す写しは `cleankeep.py` に分けた）。
+- `nodes/clean.py` — 消してよい PR の場所と部署を選び、消す（消す前に残す写しは `cleankeep.py`、サブエージェントの作業場は `nodes/agentplaces.py` に分けた）。
+- `nodes/agentplaces.py` — サブエージェントの作業場（Claude Code が isolation: worktree で切る worktree）のうち、消してよい物を選び、消す。
 - `nodes/land.py` — 部署の成果を main に入れる決まり（[land] の読み・ゲートのブランチ・CI の待ち・PR・fast-forward）。リベースは `nodes/landrebase.py`、点検の文は `nodes/landcheck.py`。
 - `nodes/landrebase.py` — 部署のブランチを main の上へリベースする git の手（ぶつかりの機械での解決と、束〔`--land` が後ろに待つ部署のブランチをまとめて 1 回のゲートで入れる組。`landbatch.py`〕のための 2 つの手: 部署の commit を一時の場所で前の部署の上へ写して重ねる段と、束で入った後に部署の場所を写しへそろえる受け取り）と、リベースを頼む文。
 - `nodes/landcheck.py` — `--land` が部署に返す点検の文（ゲートが赤のときの失敗の要点・ほかの部署が main に入れた行をこのブランチが消していないかの照合・受け持ちの外のファイルを変えていないかの照合・検査の基準を緩める書き換えの検出）。

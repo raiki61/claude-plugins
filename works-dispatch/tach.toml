@@ -233,6 +233,10 @@ path = "config"
 depends_on = ["kit", "known_keys", "ports", "vendor.claude_auth", "vendor.multi_account_lib"]
 
 [[modules]]
+path = "nodes.agentplaces"
+depends_on = ["kit", "gitx", "ports"]
+
+[[modules]]
 path = "nodes.clean"
 depends_on = ["cleankeep", "kit", "gitx", "ports"]
 
@@ -729,7 +733,7 @@ depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_targe
 
 [[modules]]
 path = "cleans"
-depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "kit", "landtidy", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
+depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "kit", "landtidy", "nodes.agentplaces", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
     "retire", "retirelost", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]

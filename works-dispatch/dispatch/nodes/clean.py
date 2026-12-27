@@ -39,10 +39,12 @@ worktree の口で場所と作業場（attach の窓）を消し、ローカル�
 使い方は入口から: python3 dispatch.py --clean [--apply]
 """
 
+import dataclasses
 import filecmp
 import os
 import pathlib
 import sys
+from collections.abc import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import cleankeep  # noqa: E402
@@ -81,31 +83,40 @@ def in_pr(path, pr_head, head_sha, is_ancestor):
     return None
 
 
-def _settle(row, pr, probes):
-    """PR を持つ行の消せるか（removable）と訳（reason）を決める。probes は candidates の open_cwds・is_clean・stashed・head_sha・changed・is_ancestor。"""
-    open_cwds, is_clean, stashed, head_sha, changed, is_ancestor = probes
+@dataclasses.dataclass(frozen=True)
+class PlaceWork:
+    """PR の場所に、消すと失うローカルの作業が残っているかを見る口。is_clean(場所)・stashed(場所, ブランチ)・head_sha(場所) と、
+    changed(場所)（写し元と中身の違う copy_files の並び。changed_copies）・is_ancestor(場所, a, b)（in_pr に渡す）。"""
+    is_clean: Callable
+    stashed: Callable
+    head_sha: Callable
+    changed: Callable = lambda path: []
+    is_ancestor: Callable = lambda path, a, b: False
+
+
+def _settle(row, pr, open_cwds, work):
+    """PR を持つ行の消せるか（removable）と訳（reason）を決める。"""
     path, branch = row["path"], row["branch"]
     if pr["state"] not in FINISHED:
         row["reason"] = "pr_open"
     elif any(filex.inside(c, path) for c in open_cwds if c):
         row["reason"] = "session"
-    elif not is_clean(path):
+    elif not work.is_clean(path):
         row["reason"] = "dirty"
-    elif stashed(path, branch) or not (head := in_pr(path, pr.get("head_sha"), head_sha, is_ancestor)):
+    elif work.stashed(path, branch) or not (head := in_pr(path, pr.get("head_sha"), work.head_sha, work.is_ancestor)):
         row["reason"] = "unpushed"
     else:
         row["head"] = head
-        row["files"] = changed(path)
+        row["files"] = work.changed(path)
         if row["files"]:
             row["reason"] = "local_files"
         else:
             row["removable"] = True
 
 
-def candidates(places, pr_for_branch, open_cwds, is_clean, stashed, head_sha, source=None, changed=lambda p: [],
-               is_ancestor=lambda path, a, b: False):
+def candidates(places, pr_for_branch, open_cwds, work, source=None):
     """places は herdr.worktrees の並び。pr_for_branch(ブランチ) は {number, state, head_sha}・None（PR が無い）・Unknown を投げる。
-    changed(場所) は、写し元と中身の違う copy_files の並び（changed_copies）。is_ancestor は in_pr に渡す。
+    open_cwds は開いている会話の作業フォルダ、work は PlaceWork。
     返す 1 行は {path, branch, number, state, pr_head, head, removable, reason, files}。head は、ローカルのブランチの先頭が PR の head と同じかその祖先と
     確かめた先頭（in_pr）で、消す時にローカルのブランチの先頭と比べる。確かめていなければ None。"""
     rows = []
@@ -128,7 +139,7 @@ def candidates(places, pr_for_branch, open_cwds, is_clean, stashed, head_sha, so
             row["reason"] = "no_pr"
             continue
         row.update(number=pr["number"], state=pr["state"], pr_head=pr.get("head_sha"))
-        _settle(row, pr, (open_cwds, is_clean, stashed, head_sha, changed, is_ancestor))
+        _settle(row, pr, open_cwds, work)
     return rows
 
 
@@ -157,96 +168,6 @@ def release(source, path, h=term):
     return out
 
 
-# サブエージェントの作業場: Claude Code が isolation: worktree のサブエージェントに切る worktree（<元の clone>/.claude/worktrees/agent-<字>）。
-# Claude Code はサブエージェントが変更か commit を残すと作業場を残し、cleanupPeriodDays（既定 30 日）たつまで消さない
-# （https://code.claude.com/docs/en/worktrees ）。2026-11-28 に my_notes に 12 個・example-app に 15 個、計 11.7 GB 溜まり、VM の / が
-# 満杯になった（タスク 96620c）。--clean は前の版では PR の無い場所（no_pr）として残し続けた
-AGENT_DIR = chat.AGENT_WORKTREES
-AGENT_PREFIX = "agent-"
-# 最後に触ってからこの分数たつまでは消さない。Claude Code はサブエージェントの最初の走りの間は作業場に鍵（git worktree lock）を掛けるが、
-# 続きから再開したサブエージェントには掛けない（同じ文書の "Worktree locks and manual removal"）。消すのは変更が無く、commit がメインブランチに入った物だけなので
-# 失う物は無いが、再開した直後のサブエージェントの作業場を消してコマンドを落とさない
-AGENT_IDLE_MIN = 60
-
-
-def is_agent_place(path, source):
-    """path が元の clone source の下の、Claude Code のサブエージェントの作業場（.claude/worktrees/agent-*）か。"""
-    return (os.path.basename(path or "").startswith(AGENT_PREFIX)
-            and _same(os.path.dirname(path or ""), os.path.join(source or "", *AGENT_DIR)))
-
-
-def _agent_kept(e, open_cwds, is_clean, stashed, in_main, last, now):
-    """サブエージェントの作業場 e（listed_worktrees の 1 件）を残す訳。消してよければ None。last は最後に触った時刻。"""
-    path, branch, head = e.get("path"), e.get("branch"), e.get("head")
-    if e.get("locked") is not None:
-        return "locked"
-    if any(filex.inside(c, path) for c in open_cwds if c):
-        return "session"
-    if not is_clean(path):
-        return "dirty"
-    if not head or not in_main(path, head) or (branch and stashed(path, branch)):
-        return "unpushed"
-    if last is None or now - last < AGENT_IDLE_MIN * 60:
-        return "recent"
-    return None
-
-
-def agent_rows(entries, source, open_cwds, is_clean, stashed, in_main, touched, now):
-    """サブエージェントの作業場ごとに、消してよいか。entries は gitx.listed_worktrees。in_main(場所, commit) はその commit がメインブランチ
-    （origin の既定のブランチのローカルの控え）に入っているか（祖先か、rebase・cherry-pick で同じ差分が全部入っている。gitx.applied_in）。touched(場所) は場所と git の置き場（HEAD・index・HEAD の reflog）の更新の時刻の
-    いちばん新しい物（読めなければ None）。
-    返す 1 行は {path, branch, head, removable, reason}。reason は locked（鍵が掛かっている。Claude Code が最初の走りの間に掛ける・人が
-    掛けた）・session（会話の作業フォルダがその中）・dirty（未コミットの変更か git に足していないファイル）・unpushed（メインブランチに
-    入っていない commit・merge の commit か、そのブランチの上の stash）・recent（AGENT_IDLE_MIN 分の内に触った）。消してよい物は、どれにも当たらない物だけ。
-    場所のフォルダがもう無い物は並べない（git worktree prune の受け持ち）。"""
-    rows = []
-    for e in sorted(entries, key=lambda e: e.get("path") or ""):
-        path, branch, head = e.get("path"), e.get("branch"), e.get("head")
-        if not is_agent_place(path, source) or not os.path.isdir(path):
-            continue
-        row = {"path": path, "branch": branch, "head": head, "removable": False, "reason": None}
-        rows.append(row)
-        last = touched(path)
-        row["reason"] = _agent_kept(e, open_cwds, is_clean, stashed, in_main, last, now)
-        row["removable"] = row["reason"] is None
-    return rows
-
-
-def touched_at(path, g=gitx):
-    """場所 path と、その git の置き場の HEAD・HEAD の reflog の更新の時刻のいちばん新しい物（unix 秒）。どれも読めなければ None。
-    index は見ない（--clean の下見の git status が index を書き直して時刻を今にし、続く --apply で「触って間もない」になるので）。"""
-    here = g.git_dir(path)
-    got = []
-    for p in [path] + ([os.path.join(here, n) for n in ("HEAD", os.path.join("logs", "HEAD"))] if here else []):
-        try:
-            got.append(os.stat(p).st_mtime)
-        except OSError:  # noqa: S112
-            continue   # 無い物（index の無い作業場など）は時刻に数えない。どれも読めなければ None を返し、呼ぶ側が消さない側に倒す
-    return max(got) if got else None
-
-
-def remove_agent(row, source, g=gitx):
-    """サブエージェントの作業場の 1 行を消す: git worktree remove（--force を付けない。消すまでの間に変更か鍵が付いたら git が断る）で
-    消し、ローカルのブランチも消す（先頭が行の head と同じときだけ）。{path, removed, branch_deleted, detail}。書く口。"""
-    out = {"path": row["path"], "removed": False, "branch_deleted": False, "detail": None}
-    try:
-        g.remove_worktree(source, row["path"])
-    except gitx.GitError as e:
-        out["detail"] = str(e)
-        return out
-    out["removed"] = not os.path.exists(row["path"])
-    if not out["removed"]:
-        out["detail"] = "消した後の読み戻しで、場所がまだ在る"
-        return out
-    try:
-        out["branch_deleted"] = not row["branch"] or g.delete_branch(source, row["branch"], row["head"]) in ("deleted", "absent")
-    except gitx.GitError as e:
-        out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} を消せなかった（{e}）"
-    if not out["branch_deleted"] and not out["detail"]:
-        out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} の先頭が片付けを決めた時と違うので残した"
-    return out
-
-
 DONE = ("done", "stopped", "failed")
 
 
@@ -267,18 +188,39 @@ def _department_row(place, attrs, s, talks, head):
             "former": former([x for x in talks if x.get("cwd") and filex.inside(x["cwd"], path)], s)}
 
 
-def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_sha, source=None, queued=lambda path: False,
-                waiting=lambda path, attrs: [], talks=()):
-    """部署ごとに、消してよいか。attrs_of(場所) は部署の git の属性。session_of(属性, 場所) は会話の 1 件（{id, sessionId, state, …,
-    config_dir}）か、一覧に無ければ None。会話は属性の長い id（company.session）で見分け、無ければ短い id（company.job）で見分ける
-    （部署を立てた直後に会話のフックと書き込みがぶつかり、company.session だけが書かれなかった部署が在った）。どちらも無い部署と、短い id の会話が一覧に無い部署は並べない。merged(場所) はブランチの先頭がメインブランチに入っているか。queued(場所) は部署の
-    順番待ちにタスクが在るか（在る部署を消すと、積まれたタスクを渡す者が居なくなり、依頼元が返事を待ち続ける。2026-10-18 に点検の
-    部署が順番待ちの 2 件を残して消え、見渡しが半日返事を待った）。waiting(場所, 属性) は、この部署が頼んで返事（頼んだ先の結果報告）の
-    まだ来ていないタスク番号の並び（endings.asked_open。結果報告の未解決の質問の担当者に書いたタスク番号は除く）。
-    会話は ended が真のときだけ終わったとみなす（手が空いただけの会話は running）。
-    talks は全アカウントの会話の一覧（終わった物も。各々 config_dir を足した物）。そのうち作業フォルダ（cwd）がその場所かその下で、
-    今の会話でなく終わった物を、部署の前の会話（former）として行に載せ、retire が今の会話と一緒に消す。--move は前のアカウントの会話を
-    止めるだけで残すので、今の会話だけを消すと、前の会話とその一時の置き場（<設定のフォルダ>/jobs/<短い id>/tmp）が畳んだ後も残り続けた
+@dataclasses.dataclass(frozen=True)
+class DeptWork:
+    """部署の成果に、消すと失う物が残っているかを見る口。is_clean(場所)・unpushed(場所)・merged(場所)（ブランチの先頭がメインブランチに
+    入っているか）・head_sha(場所)。"""
+    is_clean: Callable
+    unpushed: Callable
+    merged: Callable
+    head_sha: Callable
+
+
+@dataclasses.dataclass(frozen=True)
+class InFlight:
+    """部署にまだ動いている物（会話・渡していないタスク・待っている返事）を引く口。
+    - session_of(属性, 場所): 会話の 1 件（{id, sessionId, state, …, config_dir}）か、一覧に無ければ None。会話は属性の長い id
+      （company.session）で見分け、無ければ短い id（company.job）で見分ける（部署を立てた直後に会話のフックと書き込みがぶつかり、
+      company.session だけが書かれなかった部署が在った）。
+    - talks: 全アカウントの会話の一覧（終わった物も。各々 config_dir を足した物）。
+    - queued(場所): 部署の順番待ちにタスクが在るか（在る部署を消すと、積まれたタスクを渡す者が居なくなり、依頼元が返事を待ち続ける。
+      2026-10-18 に点検の部署が順番待ちの 2 件を残して消え、見渡しが半日返事を待った）。
+    - waiting(場所, 属性): この部署が頼んで返事（頼んだ先の結果報告）のまだ来ていないタスク番号の並び（endings.asked_open。結果報告の
+      未解決の質問の担当者に書いたタスク番号は除く）。"""
+    session_of: Callable
+    talks: tuple = ()
+    queued: Callable = lambda path: False
+    waiting: Callable = lambda path, attrs: []
+
+
+def departments(places, attrs_of, work, flight, source=None):
+    """部署ごとに、消してよいか。attrs_of(場所) は部署の git の属性、work は DeptWork、flight は InFlight。会話を見分ける id がどちらも
+    無い部署と、短い id の会話が一覧に無い部署は並べない。会話は ended が真のときだけ終わったとみなす（手が空いただけの会話は running）。
+    flight.talks のうち作業フォルダ（cwd）がその場所かその下で、今の会話でなく終わった物を、部署の前の会話（former）として行に載せ、
+    retire が今の会話と一緒に消す。--move は前のアカウントの会話を止めるだけで残すので、今の会話だけを消すと、前の会話とその一時の置き場
+    （<設定のフォルダ>/jobs/<短い id>/tmp）が畳んだ後も残り続けた
     （2026-12-12 に、作業場の消えた claude-plugins の部署の終わった会話が 30 件、一時の置き場が約 1.3 GB 残っていた。タスク番号 7acbb6）。
     返す 1 行は {path, branch, name, account, session, config_dir, state, pid, pr_head, removable, reason, waiting, former}。pid は会話の一覧の処理の番号で、
     動く処理の無い会話には無い。pr_head は消す時にローカルのブランチの先頭と比べる commit で、今の先頭。waiting は reason が waiting のときの
@@ -292,12 +234,12 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
         attrs = attrs_of(path)
         if not (attrs.get("session") or attrs.get("job")):
             continue   # 会話を見分ける id が無い。止まったかを読めないので並べない（消さない側に倒す）
-        s = session_of(attrs, path)
+        s = flight.session_of(attrs, path)
         if s is None and not attrs.get("session"):
             continue   # 短い id の会話が一覧に無い（id が古いか、一覧を読めない）。止まったと決められないので並べない
-        row = _department_row(place, attrs, s, talks, head_sha(path))
+        row = _department_row(place, attrs, s, flight.talks, work.head_sha(path))
         rows.append(row)
-        _decide_removable(row, attrs, s, is_clean, unpushed, merged, queued, waiting)
+        _decide_removable(row, attrs, s, work, flight)
     return rows
 
 
@@ -307,39 +249,50 @@ def former(here, s):
     return [x for x in here if ended(x) and not ({x.get("id"), x.get("sessionId")} & now)]
 
 
-def _decide_removable(row, attrs, s, is_clean, unpushed, merged, queued, waiting):
+def _decide_removable(row, attrs, s, work, flight):
     """部署 1 件の行 row に、消してよいか（removable）と、消せない訳（reason。waiting のときは waiting も）を書く。訳は上から順に当て、最初の物で止める。"""
     path, branch = row["path"], row["branch"]
     reasons = (
         ("persistent", lambda: attrs.get("lifecycle") == gitx.PERSISTENT),
         ("running", lambda: s is not None and not ended(s)),
-        ("queued", lambda: queued(path)),
+        ("queued", lambda: flight.queued(path)),
         ("open_ask", lambda: attrs.get("ask") and attrs.get("delivered") != attrs["ask"]),   # 受けたタスクを結果報告していない（--done と --retire も断る）
         # ブランチに乗っていなくても、先頭がメインブランチに入っていれば失う物は無い（読むために main の commit を開いた
         # 部署が、そのまま残った。2026-10-19 の claude-plugins の見渡し）
-        ("no_branch", lambda: not branch and not merged(path)),
-        ("dirty", lambda: not is_clean(path)),
-        ("unpushed", lambda: unpushed(path)),
-        ("not_merged", lambda: not merged(path)))
+        ("no_branch", lambda: not branch and not work.merged(path)),
+        ("dirty", lambda: not work.is_clean(path)),
+        ("unpushed", lambda: work.unpushed(path)),
+        ("not_merged", lambda: not work.merged(path)))
     row["reason"] = next((why for why, hit in reasons if hit()), None)
     if row["reason"] is None:
-        row["waiting"] = list(waiting(path, attrs))
+        row["waiting"] = list(flight.waiting(path, attrs))
         row["reason"] = "waiting" if row["waiting"] else None
     row["removable"] = row["reason"] is None
 
 
-def retire(row, source, label, h=term, g=gitx, c=None, env=None):
-    """部署の 1 行を消す: 部署の会話（行の former に載った前の会話と、今の会話）を drop_talks で消し、続けて remove で場所と窓と
-    ローカルのブランチを消す。env は claude を呼ぶ環境で、config_dir を書かないアカウントの置き場をこの環境の CLAUDE_CONFIG_DIR で決める。
+@dataclasses.dataclass(frozen=True)
+class Removers:
+    """部署を消す口: 端末（作業場を閉じる・worktree を消す）・git（ブランチを消す）・会話のツール（会話を消す）と、それを呼ぶ環境 env。
+    env は claude を呼ぶ環境で、config_dir を書かないアカウントの置き場をこの環境の CLAUDE_CONFIG_DIR で決める。
     打った会話の環境のままにせず、会話の一覧を読んだのと同じ環境を渡す（2026-10-17 に p2 の会話から打った --clean --apply が、main の
-    会話を p2 の置き場で探して「No job matching」で断られた）。会話の一時の置き場を写せない・rm が断る（未 push の commit など）なら、場所も消さない。
+    会話を p2 の置き場で探して「No job matching」で断られた）。"""
+    term: object
+    git: object
+    chat: object
+    env: object = None
+
+
+def retire(row, source, label, by):
+    """部署の 1 行を消す: 部署の会話（行の former に載った前の会話と、今の会話）を drop_talks で消し、続けて remove で場所と窓と
+    ローカルのブランチを消す。by は Removers。会話の一時の置き場を写せない・rm が断る（未 push の commit など）なら、場所も消さない。
     {path, branch, removed, branch_deleted, detail}。"""
     talks = list(row.get("former") or []) + ([{"id": row["session"], "config_dir": row["config_dir"]}] if row.get("session") else [])
-    ok, notes = drop_talks(talks, source, g, c, env)
+    g = by.git
+    ok, notes = drop_talks(talks, source, by)
     if not ok:
         return {"path": row["path"], "branch": row["branch"], "removed": False, "branch_deleted": False, "detail": notes}
     seen = set(g.visited_branches(row["path"])) - {row["branch"]}   # 作業場を消すと reflog も消えるので先に読む
-    out = remove(row, source, label, h, g)
+    out = remove(row, source, label, by.term, g)
     if out["removed"]:
         out["detail"] = "。".join(x for x in (out["detail"], tidy_branches(source, seen, g)) if x) or None
     if notes:
@@ -347,40 +300,40 @@ def retire(row, source, label, h=term, g=gitx, c=None, env=None):
     return out
 
 
-def drop_talks(talks, source, g=gitx, c=None, env=None):
-    """会話（会話の一覧の 1 件の形。id か sessionId と config_dir）を 1 つずつ消す: 一時の置き場（c.job_tmp）に物が在れば、先に
-    source の共通の .git に写し（cleankeep.keep_tmp）、c.remove_session（claude rm。rm は一時の置き場も消す）で消す。部署はそこに残すと
+def drop_talks(talks, source, by):
+    """会話（会話の一覧の 1 件の形。id か sessionId と config_dir）を 1 つずつ消す: 一時の置き場（by.chat.job_tmp）に物が在れば、先に
+    source の共通の .git に写し（cleankeep.keep_tmp）、by.chat.remove_session（claude rm。rm は一時の置き場も消す）で消す。部署はそこに残すと
     書いた物を置くことがある。写せない・rm が断る会話が在れば、そこで止める。(全部消せたか, 消した物と止めた訳の文。無ければ空)。書く口。"""
     done = []
     for s in talks:
         job = s.get("id") or s.get("sessionId")
         try:
-            n, dest = cleankeep.keep_tmp(c.job_tmp(s.get("config_dir"), job, env), source, job, g)
+            n, dest = cleankeep.keep_tmp(by.chat.job_tmp(s.get("config_dir"), job, by.env), source, job, by.git)
         except OSError as e:
             return False, "。".join(done + [f"会話の一時の置き場を写せないので消さない（会話 {job}: {e}）"])
-        ok, said = c.remove_session(s.get("config_dir"), job, base_env=env)
+        ok, said = by.chat.remove_session(s.get("config_dir"), job, base_env=by.env)
         if not ok:
             return False, "。".join(done + [f"{chat.REMOVE_COMMAND} が断った（会話 {job}: {said}）"])
         done.append(f"会話 {job} を消した" + (f"（会話の一時の置き場の {n} 件を {dest} に写した）" if n else ""))
     return True, "。".join(done)
 
 
-def retire_lost(lost, source, h=term, g=gitx, c=None, env=None):
+def retire_lost(lost, source, by):
     """作業場が先に消えた部署（retirelost.find の 1 件。会話は止めてある）の残りを消す: 会話を drop_talks で消し、端末の作業場が
     残っていれば閉じ、メインブランチに入ったローカルのブランチを消す（tidy_branches。作業場が消えると部署のブランチは、どの worktree も
     開いていないブランチになる）。作業場が無いので、retire の remove は呼ばない。写せない・消せない物が在ればそこで止める。
     (消せたか, 訳か消した中身)。書く口。"""
-    ok, notes = drop_talks(lost["sessions"], source, g, c, env)
+    ok, notes = drop_talks(lost["sessions"], source, by)
     done = [notes] if notes else []
     if not ok:
         return False, notes
     if lost["workspace"]:
         try:
-            h.close_workspace(lost["workspace"])
-        except (h.Error, OSError) as e:
+            by.term.close_workspace(lost["workspace"])
+        except (by.term.Error, OSError) as e:
             return False, "。".join(done + [f"{term.NAME} の作業場 {lost['workspace']} を閉じられない（{e}）"])
         done.append(f"{term.NAME} の作業場 {lost['workspace']} を閉じた")
-    swept = tidy_branches(source, (), g)
+    swept = tidy_branches(source, (), by.git)
     return True, "。".join(done + ([swept] if swept else []))
 
 
