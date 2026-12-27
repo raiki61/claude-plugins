@@ -89,6 +89,16 @@ def _apply_reply(r):
     return "rent", "consult_deferred", "deferred by the other side: %s" % reply["why"], None
 
 
+def _asked_reply(x, consult):
+    """買う前に相手に聞いた返事。x.answer（呼ぶ側が聞いて入れた物）が先、無ければ consult で聞く。"""
+    if x.answer is not None:
+        return x.answer
+    try:
+        return consult(x)
+    except Exception:  # 相手が落ちても判断は止めない。聞かなかったのと同じに扱い、_apply_reply で買いにする
+        return None
+
+
 def decide(raw: dict, consult: Optional[Callable[[Inputs], dict]] = None) -> dict:
     """借りるか買うかを決める。出力は {action, reason, why, consult, prep, policy}。
 
@@ -102,26 +112,18 @@ def decide(raw: dict, consult: Optional[Callable[[Inputs], dict]] = None) -> dic
     if policy_fn is None:
         policy_fn, policy, note = fixed, "fixed", "unknown policy %r, decided with fixed. " % x.policy
     action, reason, why = policy_fn(x)
-    if policy_fn is fixed and note:
+    if note:
         reason = "unknown_policy_fallback"
     why, prep, ask_now = note + why, None, False
     if x.forced:
         # 強制の上限は決め方の結果によらず買う
         action, reason, why = "buy", "forced", why + "; forced to buy at the caller's hard limit"
-    elif action == "buy":
-        if x.ask and x.deferred < x.defer_limit:
-            if x.answer is not None:
-                action, reason, add, prep = _apply_reply(x.answer)
-                why += "; " + add
-            elif consult is not None:
-                try:
-                    reply = consult(x)
-                except Exception:  # 相手が落ちても判断は止めない。聞かなかったのと同じに扱い、次の行で買いにする
-                    reply = None
-                action, reason, add, prep = _apply_reply(reply)
-                why += "; " + add
-            else:
-                ask_now = True
-        elif x.ask:
+    elif action == "buy" and x.ask:
+        if x.deferred >= x.defer_limit:
             reason, why = "defer_limit_reached", why + "; defer limit reached, so buy without asking"
+        elif x.answer is None and consult is None:
+            ask_now = True
+        else:
+            action, reason, add, prep = _apply_reply(_asked_reply(x, consult))
+            why += "; " + add
     return {"action": action, "reason": reason, "why": why, "consult": ask_now, "prep": prep, "policy": policy}
