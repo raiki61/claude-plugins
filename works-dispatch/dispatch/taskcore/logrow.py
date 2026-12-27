@@ -33,7 +33,7 @@ KINDS: dict[str, str | None] = {
     "told": None,         # 待ち受けが知らせ（結果報告・足し・--say など）を会話に渡した（ids に知らせの番号の並び、names に待ち受けの宛先。nodes/wake.told_line）
     "waiting": "id",      # 部署がタスクを人の回答待ちと印した（--wait。why に訳。parked は --park で保留にして次のタスクを受けた）
     "resumed": "id",      # 人の文で回答待ちの印が外れた
-    "nudged": "id",       # 止まった部署を動かした（--nudge）
+    "nudged": "id",       # 止まった部署を動かした・動かせなかった（--nudge・--ask など。status と detail に結果と訳）
     "knot": "id",         # 回答待ちの輪をほどくため、輪のタスクを --take で回した
     "start": "id",        # 起動方法の有る受け持ちを起動した（--start・--due）
     "moved": None,        # 部署の会話を別のアカウントで起動し直した（--move）

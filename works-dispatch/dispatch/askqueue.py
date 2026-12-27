@@ -89,17 +89,18 @@ def queue_ask(ask, dest, talks, notes, dry_run):
     if dry_run:
         return q.preview(waiting, file)
     path = deliver.put(ask.inbox, os.path.basename(file), ask.body)
-    stop = q.enqueue(path)
+    stop, queued = q.enqueue(path)
     if stop is not None:
         return stop
     convos.start_reading(dest.spot, q.notes)
     deliver.log(dest.spot.inbox, wake.notice(dest.to, wake.QUEUED, wake.Letter(ask.id, path, None), talks.ports.now()))
-    q.record(path, q.wake_dept())
+    failed = q.wake_dept()
+    q.say(f"タスク {ask.id} → {dest.where}  {queued}" + (f"。{failed}" if failed else ""), f"- 本文: {path}")
     return 0, ask.id
 
 
 class _QueueAsk:
-    """queue_ask の 1 回分（積むタスク・受ける部署・会話を戻す材料・注記）と段（同じ中身の確かめ・dry-run の表示・錠の中の積み・部署を動かす・ログ）。
+    """queue_ask の 1 回分（積むタスク・受ける部署・会話を戻す材料・注記）と段（同じ中身の確かめ・dry-run の表示・錠の中のログと積み・部署を動かす）。
     終わる段は queue_ask と同じ組（終了の値, 届いたタスクの id）を返す。"""
 
     def __init__(self, ask, dest, talks, notes):
@@ -135,7 +136,8 @@ class _QueueAsk:
         return 0, None
 
     def enqueue(self, path):
-        """錠の中で順番待ちに積む。積まずに終わるなら終わりの組（宛先が畳まれた 1・同じ中身が先に積まれた 0）、積んだら None。"""
+        """錠の中で、ログに積んだ行を足してから順番待ちに積む。(終わりの組, 積んだ行の detail)。積まずに終わるなら、終わりの組（宛先が
+        畳まれた 1・同じ中身が先に積まれた 0）だけ、積んだら detail だけが在り、もう片方は None。"""
         ask, dest = self.ask, self.dest
         line = deliver.ask_head(ask.id, ask.sender, ask.body, path)   # 返し方のコマンドの字は渡す側が組む（deliver.queued_text）
         marks = {**ask.boss, "fresh": role.FRESH if ask.fresh else None, "ask-digest": ask.digest}
@@ -143,19 +145,22 @@ class _QueueAsk:
             # 錠の中で宛先の属性を読み直す（読んでから今までの間に --handover が宛先を畳んでいれば、誰も渡さない順番待ちに積まない）
             if moved_away(dest.dept["attrs"], self.ports.attrs(dest.dept["path"])):
                 self.say(moved_text(dest.where))
-                return 1, None
+                return (1, None), None
             # 同じ中身の確かめを錠の中でし直す（錠の外で見てから今までの間に、同じタスクを打ったほかの --ask が積んでいれば 2 度渡る）
             same = self.same_in(dest.spot.queued())
             if same:
                 self.link_goal(same.get("id"))   # dry-run は錠の前で返っている
-                return self.report_same(same)
+                return self.report_same(same), None
+            # 件が見えた時から、待ち受け・--take・--withdraw・--handover が取ったか移した行を書けるので、頼んだ行はその前に書く（射影は行を時刻の
+            # 順に当てる）。書いた後に落ちて件が無ければ、--todo が注記に出し、--withdraw で閉じられる（逆の順だと、頼んだ行の無いタスクが渡る）
+            detail = self.record(path)
             wakequeue.enqueue(dest.spot.inbox, dest.spot.place,
                               {"id": ask.id, "to": dest.to, "file": path, "line": line, "required": list(ask.required), "digest": ask.digest,
                                "marks": marks, "at": self.ports.now(), "from": ask.sender, "title": ask.title})
-        return None
+        return None, detail
 
     def wake_dept(self):
-        """積んだ後に部署を動かす。戻せなかったときだけ、その訳（said）を返す。"""
+        """積んだ後に部署を動かす。戻せなかったときだけ、その訳をログの nudged の行に残し、出す文を返す。"""
         dest, dept = self.dest, self.dest.dept
         failed = None
         if dest.own:
@@ -166,22 +171,22 @@ class _QueueAsk:
             pane, said = convos.revive(dept, self.talks)
             self.notes.append(said)
             if pane is None:
-                # タスクは積んだので届いている（--forward は閉じてよい）。戻せなかったことはログのタスクの行の detail と出力に残す
-                failed = said
+                # タスクは積んだので届いている（--forward は閉じてよい）。戻せなかったことはログと出力に残す
+                failed = f"部署の会話を戻せなかった（{said}）。会話が戻れば、その始まりの待ち受けが渡す"
+                deliver.log(dest.spot.inbox, {"id": self.ask.id, "kind": "nudged", "at": self.ports.now(), "place": dept["path"], "pane": None,
+                                              "why": "順番待ちに積んだとき、部署の窓に会話が居なかった", "status": "failed", "detail": said})
         else:   # 待ち受けが居ても渡らずに止まっていれば動かす。居なければ、ターンの途中ならターンの終わりに張られ、手が空いていれば起動し直す
             self.notes += unstick.wake_stuck(dept, dest.where, dest.spot, self.talks)
         return failed
 
-    def record(self, path, failed):
-        """ログに積んだ行を足し、目標に結んで出力する。"""
+    def record(self, path):
+        """ログに積んだ行を足し、目標に結ぶ。行の detail を返す。"""
         ask, dest, dept = self.ask, self.dest, self.dest.dept
-        n = len(dest.spot.queued())
+        n = len(dest.spot.queued()) + 1
         detail = f"順番待ちに積んだ（{n} 件目。{'待ち受けが渡す' if dest.heard else '部署の待ち受けが張られたら渡す'}）"
-        if failed:
-            detail += f"。部署の会話を戻せなかった（{failed}）。会話が戻れば、その始まりの待ち受けが渡す"
         queues.log_ask(ask.inbox, ask.boss["boss-inbox"],
                        {"id": ask.id, "kind": "ask", "at": self.ports.now(), "status": "queued", "detail": detail, **ask.links, "from": ask.origin,
                         "to": {"company": dest.company, "name": dest.name, "role": dest.role, "branch": dept["branch"], "path": dept["path"],
                                "pane": None, "wake": dest.to}, "file": path, "title": ask.title})
         self.link_goal(ask.id)
-        self.say(f"タスク {ask.id} → {dest.where}  {detail}", f"- 本文: {path}")
+        return detail

@@ -6,6 +6,7 @@ import pathlib
 import re
 import sys
 import unittest
+from unittest import mock
 
 from deptattrs import Attrs
 from .worlds import FlowWorld
@@ -16,6 +17,7 @@ import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, provision, wake
+from taskcore import ledger
 import treelines
 from . import scratch
 
@@ -326,6 +328,36 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         self.assertIn("--deliver", said["text"])
         self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
 
+    def test_an_ask_taken_while_the_department_is_being_revived_stays_in_progress(self):
+        # --ask が会話を戻し終える前に、部署がタスクを受けた: 一覧の状態は、最後に起きた「受けた」のまま
+        self.fall()
+        revive, taken = self.ports.term.run, []
+
+        def run(pane, command):
+            revive(pane, command)
+            if " attach " in command:
+                taken.append(self.take_queued()["id"])
+        self.ports.term.run = run
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "次")
+        self.assertEqual(rc, 0, out)
+        [i] = taken
+        task = ledger.build(ledger.merge(deliver.records(self.inbox)))["tasks"][i]
+        self.assertEqual((task["state"], task["to"]["name"]), ("working", "調べ"))
+
+    def test_an_ask_can_be_taken_or_moved_only_after_its_row_is_in_the_log(self):
+        # 件が順番待ちに見えた時には、頼んだ行がもうログに在る（待ち受けも --handover も、件を見つけてから自分の行を書く）
+        seen, real = [], wakequeue.enqueue
+
+        def enqueue(inbox, place, item):
+            path = real(inbox, place, item)
+            seen.append((item["id"], [(r["id"], r["status"]) for r in self.logged("ask")]))
+            return path
+        with mock.patch.object(wakequeue, "enqueue", enqueue):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "次")
+        self.assertEqual(rc, 0, out)
+        [(i, rows)] = seen
+        self.assertEqual(rows, [(i, "queued")])
+
     def test_ask_to_a_fallen_department_that_cannot_be_revived_queues_and_records_why(self):
         # 戻せない（属性にも一覧にも会話の id が無い）部署へもタスクは積む（届いている）。戻せなかった訳はログのタスクの行と出力に残す
         self.fall()
@@ -336,7 +368,9 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
         [row] = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
         self.assertEqual(row["status"], "queued")
-        self.assertIn("部署の会話を戻せなかった", row["detail"])
+        [nudged] = self.logged("nudged")
+        self.assertEqual((nudged["id"], nudged["status"]), (row["id"], "failed"))
+        self.assertIn("company.session", nudged["detail"])
         self.assertIn("部署の会話を戻せなかった", out)
 
     def test_nudge_notice_without_a_department_name_is_not_logged(self):
