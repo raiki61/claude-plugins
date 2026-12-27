@@ -18,7 +18,9 @@ JSON で（出したタスクの結果報告の要約のファイルを reports 
 誰のターンかは出さない（部署の様子は --tree）。作った物は保存せず、開くたびにログから作り直す。
 """
 
+import dataclasses
 import os
+import typing
 
 import health
 import jsonio
@@ -29,9 +31,15 @@ from nodes import deliver
 from taskcore import ledger, questions as owner_questions, remind, todoview, views
 
 
+class Logs(typing.NamedTuple):
+    """会社をまたいでたどって読んだログ。inboxes はたどった受信箱の並び、rows はその全部のログの行（ledger.merge した物）。"""
+    inboxes: list
+    rows: list
+
+
 def inboxes_from(starts, common_dir, records=deliver.records):
     """starts（受信箱の並び）から、ログの行が指す受信箱（ledger.inboxes_in）と、行が指す作業場の会社の受信箱（ledger.places_in を
-    common_dir で引く。在る場所だけ）を順にたどった並びと、全部の行（ledger.merge した物）。--note が回した先を探すのにも使う。"""
+    common_dir で引く。在る場所だけ）を順にたどって読んだ Logs。--note が回した先を探すのにも使う。"""
     found, groups, seen, i = list(dict.fromkeys(starts)), [], set(), 0
     while i < len(found):
         rows = records(found[i]) if os.path.isdir(found[i]) else []
@@ -45,7 +53,7 @@ def inboxes_from(starts, common_dir, records=deliver.records):
                     more.append(deliver.inbox_of(got))
         found += [x for x in dict.fromkeys(more) if x not in found and os.path.isdir(x)]
         i += 1
-    return found, ledger.merge(*groups)
+    return Logs(found, ledger.merge(*groups))
 
 
 def questions(row):
@@ -113,33 +121,56 @@ def _states_of(a):
     return states, False
 
 
-def _write_html(a, view, forest, counted, filtering, top, inboxes, now):
+@dataclasses.dataclass(frozen=True)
+class _Seen:
+    """1 回の --todo が見る物。読んだログ logs（Logs）と、その射影 view（ledger.build）と、見た時刻 now。リマインダーの見る時も、動きの無い長さも、
+    この時刻で数える。"""
+    logs: Logs
+    view: dict
+    now: float
+
+
+@dataclasses.dataclass(frozen=True)
+class _Narrow:
+    """出すタスクの絞り方。top は木のルートにするタスク番号、states は出す状態の並び（None なら平らに並べず木で出す）、to は宛先。"""
+    top: str
+    states: list
+    to: str
+
+    @property
+    def flat(self):
+        """木にせず、当たったタスクを平らに並べるか（--state か --to）。"""
+        return self.states is not None
+
+
+def _write_html(a, seen, narrow, forest, counted):
     """--html のページを書く。終了の値を返す。"""
-    made = timex.local(now, "%Y-%m-%d %H:%M")
+    view, made = seen.view, timex.local(seen.now, "%Y-%m-%d %H:%M")
     try:
         with open(os.path.expanduser(a.html), "w", encoding="utf-8") as f:
-            f.write(todoview.page(forest, view, made, timex.when, everything=filtering or a.all or top is not None, counted=counted,
-                                flat=filtering))
+            f.write(todoview.page(forest, view, made, timex.when, everything=narrow.flat or a.all or narrow.top is not None, counted=counted,
+                                flat=narrow.flat))
     except OSError as e:
         print(f"止めた: ページを書けない（{e}）")
         return 1
-    print(f"タスクの木のページを書いた: {a.html}（ログ {len(inboxes)} つから {len(view['tasks'])} 件）")
+    print(f"タスクの木のページを書いた: {a.html}（ログ {len(seen.logs.inboxes)} つから {len(view['tasks'])} 件）")
     return 0
 
 
-def _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, now):
+def _show(a, seen, narrow, forest, counted):
     """木と注意書きを JSON か文で出す。終了の値を返す。"""
+    (inboxes, rows), view, now = seen.logs, seen.view, seen.now
     # 裏の処理の失敗・誰も受けないタスク・ログの大きさ。受信箱が 2 つ以上なら、どの受信箱の話かを頭に付ける
     notes = [(f"{x}: " if len(inboxes) > 1 else "") + n for x in inboxes for n in health.inbox_notes(x, now)] + strays(view, rows, inboxes)
     notes += forgotten(rows)
-    rems = [] if top else reminders(rows, view, now, everything=a.all)
+    rems = [] if narrow.top else reminders(rows, view, now, everything=a.all)
     if a.json:
         jsonio.dump({"schema": ledger.SCHEMA, "inboxes": inboxes, "notes": notes, "forest": forest, "reminders": rems,
                      "reports": reports(forest, rows), "owner_questions": open_questions(rows),
-                     "summary": {**counted, "filter": {"states": states, "to": to} if filtering else None}}, None)
+                     "summary": {**counted, "filter": {"states": narrow.states, "to": narrow.to} if narrow.flat else None}}, None)
         return 0
-    out = todoview.lines(forest, timex.when, now if filtering else None)
-    empty = "当たるタスクは無い" if filtering else "開いているタスクは無い（完了した物は --all で出す）"
+    out = todoview.lines(forest, timex.when, now if narrow.flat else None)
+    empty = "当たるタスクは無い" if narrow.flat else "開いているタスクは無い（完了した物は --all で出す）"
     print("\n".join([f"! {n}" for n in notes] + reminder_lines(rems) + [todoview.tally_line(counted), ""] + (out or [empty])))
     return 0
 
@@ -175,9 +206,9 @@ def todo(a, ports, cwd):
     if not common:
         print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
-    inboxes, rows = inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
-    view = ledger.build(rows, title_of=lambda f: deliver_legacy.task_title(f, 60), questions_of=questions, reminders=remind.project(rows))
-    top, rc = _target(a, view, inboxes, ports)
+    logs = inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
+    view = ledger.build(logs.rows, title_of=lambda f: deliver_legacy.task_title(f, 60), questions_of=questions, reminders=remind.project(logs.rows))
+    top, rc = _target(a, view, logs.inboxes, ports)
     if rc is not None:
         return rc
     now = ports.now()
@@ -187,14 +218,12 @@ def todo(a, ports, cwd):
     to = getattr(a, "to", None)
     ids = todoview.scope(view, top, to)
     counted = todoview.tally(view, ids, now)
-    filtering = states is not None or bool(to)
-    if filtering and states is None:
+    if to and states is None:
         states = list(ledger.STATES) if a.all else ["queued", "working", "waiting"]
-    if a.html:
-        forest = todoview.flat(view, ids, states) if filtering else todoview.select(view, top, everything=True)
-        return _write_html(a, view, forest, counted, filtering, top, inboxes, now)
-    forest = todoview.flat(view, ids, states) if filtering else todoview.select(view, top, everything=a.all or top is not None)
-    return _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, now)
+    seen, narrow = _Seen(logs, view, now), _Narrow(top, states, to)
+    everything = bool(a.html) or a.all or top is not None
+    forest = todoview.flat(view, ids, states) if narrow.flat else todoview.select(view, top, everything=everything)
+    return (_write_html if a.html else _show)(a, seen, narrow, forest, counted)
 
 
 def reminder(view, rem, now, as_json, inboxes):

@@ -31,7 +31,7 @@ def forwarded_to(ask_id, ports, cwd, companies):
 
 
 def read_ledger(ports, cwd, companies):
-    """打った場所の会社と herdr に開いている会社の受信箱から、--todo と同じく行が指すほかの会社の受信箱へたどった (受信箱の並び, 全部の行)。"""
+    """打った場所の会社と herdr に開いている会社の受信箱から、--todo と同じく行が指すほかの会社の受信箱へたどって読んだ todo.Logs。"""
     return todo.inboxes_from(inboxes_of(ports, cwd, companies), ports.git.common_dir)
 
 
