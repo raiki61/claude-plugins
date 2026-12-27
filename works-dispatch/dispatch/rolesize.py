@@ -42,7 +42,7 @@ def seats(info: Info, shape: Shape) -> Iterator[tuple[str, deptattrs.Attrs, bool
     役の無い受け持ちの役・書いていない窓口の役・寿命は、部署と窓口を立てる側（deptstart・desks）と同じ部品と既定で決める。"""
     default, _ = role.default(shape, role.DEFAULT)
     desk = role.current(shape, shape["desk_role"] or role.DESK)
-    used = {desk}
+    used = {desk} - {default}   # 窓口の役の部署は立てないが、既定の役を兼ねれば --role を省いた部署が立つ
     for duty in info["skills"]:
         name = role.current(shape, duty.get("role") or default)
         used.add(name)

@@ -103,6 +103,12 @@ class RoleSize(unittest.TestCase):
         code, said = measured(duty)
         self.assertEqual((code, flagged(said)), (1, ["受け持ち 調べ（役 作業）"]))
 
+    def test_a_role_that_is_both_the_desk_and_the_default_is_measured_as_a_department_too(self):
+        both = shape(shared=LONG).replace('default_role = "担当"', 'default_role = "窓口"')   # 共通の本文は部署だけに足される
+        code, said = measured(both)
+        self.assertEqual((code, flagged(said)),
+                         (1, ["受け持ち 調べ（役 担当）", "受け持ち 直し（役 担当）", "役 窓口", "役 書き手", "役 PR"]))
+
     def test_the_count_does_not_depend_on_the_folder_name(self):
         unnamed = shape().replace('name = "試しの会社"\n', "", 1)
         short, long = (rolesize.measure(placed(unnamed, folder)) for folder in ("r", "r" * 60))
