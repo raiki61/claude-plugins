@@ -22,8 +22,8 @@ import rolelaunch
 import tmproom
 import wakenames
 import wakestate
-from nodes import deliver, provision
-from ports import chat, chat_proc, chat_talk, term
+from nodes import deliver, keys, provision
+from ports import chat, chat_talk
 from wake_window import MOVED, compact_now, still_since
 
 
@@ -238,8 +238,7 @@ def _judged_failed(got, attrs, why):
     warm_log(got, attrs, [], status="compact-failed", detail=why)
 
 
-def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pause=None, looks=None, ttl_of=roleshape.cache_ttl_of,
-                 line_of=forced_line):
+def compact_turn(got, payload, attrs, hands=keys.Hands(), ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
     印を付けた時に完了している（--compact は compacts.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
@@ -262,7 +261,7 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
     if chat.event(payload) != "Stop" or attrs.get(wakenames.REST) or attrs.get(wakenames.FINISHED):
         return None
     still = still_since(chat_talk.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
-    why = compact_now(got, payload, attrs, h, me=me, looks=looks, still=still, **({"pause": pause} if pause else {}))
+    why = compact_now(got, payload, attrs, hands, still)
     if why is None:
         compact_log(got, attrs, status="compacted", mouth=mouth, focus=bool(focus))
         return "end", None   # compact の後の会話の始まりの待ち受けが、続きをさせる

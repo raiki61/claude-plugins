@@ -16,7 +16,7 @@ import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, tree, wake
+from nodes import deliver, keys, tree, wake
 from wake_spawn import RUN
 from wake_window import talk_window
 
@@ -68,11 +68,11 @@ VACANT_NOTE = ("(works-dispatch: this conversation runs in the head office of co
 # terms: english-end
 
 
-def _vacant_begin(got, h, me, now):
+def _vacant_begin(got, hands, now):
     """席の空いた待ち受けの始め。張らないとき（ペインの前の会話でない・控えを書けない）は None、張るなら (印, 控えの状態, ログの道)。"""
     inbox, place = got["inbox"], got["place"]
     try:
-        if talk_window(got["cwd"], h, [me()]) is None:
+        if talk_window(got["cwd"], hands.h, [hands.me()]) is None:
             return None
     except term.Error:
         return None
@@ -116,9 +116,9 @@ def _vacant_new(got, state, log):
     return [i for i in dict.fromkeys(ids) if i not in state["told"]], pos
 
 
-def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=placeattrs.read, now=time.time, pause=time.sleep, parent=os.getppid):
+def watch_vacant(got, err, hands=keys.Hands(), attrs_of=placeattrs.read, now=time.time, pause=time.sleep, parent=os.getppid):
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
-    この会話が herdr のペインの前に居る会話でなければ（talk_window。会話の中から起動した claude -p の試しなど）張らない。
+    この会話が herdr のペインの前に居る会話でなければ（talk_window。hands は窓を読む口の束 keys.Hands。会話の中から起動した claude -p の試しなど）張らない。
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
     VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wakestate.vacant_path に会話ごとに残す）。
     タスクも知らせも渡さず、席の待ち受けの読んだ所（wakestate.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
@@ -126,7 +126,7 @@ def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=plac
     席に付いたかを unstick.seat_state で見ないのは、張った時に覚えた席の会話（got の seat）から属性が替わったかだけを、会話の一覧を
     読まずに待ちの間ずっと見るため（seat_state は外から 1 回、会話の一覧と窓の会話で比べる）。"""
     inbox, place = got["inbox"], got["place"]
-    begun = _vacant_begin(got, h, me, now)
+    begun = _vacant_begin(got, hands, now)
     if begun is None:
         return 0
     token, state, log = begun

@@ -15,15 +15,17 @@
 裏で走るのでターンの終わりを待たせない。誤りは stderr に 1 行出し、会話は止めない。
 """
 
+import dataclasses
 import os
 import pathlib
 import sys
 import time
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     from kit import filex  # noqa: E402
-    from ports import chat, chat_proc, term  # noqa: E402
+    from ports import chat, chat_proc  # noqa: E402
     import windows  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
@@ -40,19 +42,27 @@ for _s in (sys.stdout, sys.stderr):
 PLUGIN_ROOT = str(pathlib.Path(__file__).resolve().parent.parent)
 
 
-def _typer(pane, h, cwd, common, sid, mark):
+@dataclasses.dataclass(frozen=True)
+class Running:
+    """動いている会話と、それが読み込んだプラグイン。host は会話の処理の (番号, 起きた時刻) を返す口、same は番号の処理がこの会話の物かを見る口、
+    plugin_root は読み込んだこの版の置き場。どれも、読み込んだ後に更新されたか（refresh.stale）を決める元。"""
+
+    host: typing.Callable = chat_proc.host
+    same: typing.Callable = chat_proc.in_process
+    plugin_root: str = PLUGIN_ROOT
+
+
+def _typer(pane, h, cwd, common, sid):
     """窓 pane に字を打つ口（refresh.reload_when_free の type_in）。keys.type_command で、打つ前に打った字と会話 sid の控えを
     属性 company.typed に書く（送られずに残った字を、wakenames.own_typed が人の打ちかけと見分ける）。"""
     def record(text):
-        mark(cwd, gitx.root_of(common), {wakenames.TYPED: wakenames.typed_mark(sid, text)}, gitx)
+        provision.mark(cwd, gitx.root_of(common), {wakenames.TYPED: wakenames.typed_mark(sid, text)}, gitx)
     return lambda text: keys.type_command(pane, h, text, record)
 
 
-def _talk_pane(payload, cwd, attrs, pid, env, h):
-    """打ち先の窓。/clear と同じく、窓の前のプロセスにこの会話が居ると確かめた窓だけ（会話の印と場所だけでは、前に居た会話や別の
-    部署の会話の窓に打ちうる。c52730 の 5）。会話の処理の番号か、この会話の裏の処理へ attach した claude で確かめる。"""
-    jobs = (attrs.get("job"), chat.job_of(env), chat.attach_id(None, payload.get("session_id")))
-    return windows.talk_window(cwd, h, [pid], jobs)
+def _jobs(payload, attrs, env):
+    """この会話の裏の処理の短い id になりうる物（窓の前で attach している claude を、この会話の物と見分ける）。"""
+    return attrs.get("job"), chat.job_of(env), chat.attach_id(None, payload.get("session_id"))
 
 
 def _common_if_reloadable(payload, cwd, attrs, same):
@@ -65,30 +75,33 @@ def _common_if_reloadable(payload, cwd, attrs, same):
     return common
 
 
-def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_process, attrs_of=placeattrs.read,
-        pause=lambda: time.sleep(1), now=time.time, mark=provision.mark, plugin_root=PLUGIN_ROOT, window=None):
-    """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。"""
+def run(payload, env=os.environ, running=Running(), hands=keys.Hands(), now=time.time):
+    """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。
+    打ち先の窓は、/clear と同じく、窓の前のプロセスにこの会話が居ると確かめた窓だけ（会話の印と場所だけでは、前に居た会話や別の
+    部署の会話の窓に打ちうる。c52730 の 5）。会話の処理の番号か、この会話の裏の処理へ attach した claude で確かめる。"""
     cwd = payload.get("cwd") or os.getcwd()
-    attrs = attrs_of(cwd)
-    common = _common_if_reloadable(payload, cwd, attrs, same)
+    attrs = placeattrs.read(cwd)
+    common = _common_if_reloadable(payload, cwd, attrs, running.same)
     if not common:
         return None
-    path = refresh.installed_file(plugin_root)   # 読み込んだこの版の置き場の、入れた物の控え
+    path = refresh.installed_file(running.plugin_root)   # 読み込んだこの版の置き場の、入れた物の控え
     if not path:
         return None
-    pid, started = host()
+    pid, started = running.host()
     if not refresh.stale(refresh.newest_update(path, cwd), started, refresh.reloaded_at(attrs.get(refresh.ATTR), pid)):
         return None
+    hands = hands.paced(1)
+    h = hands.h
     try:
-        pane = window(cwd, h, payload.get("session_id")) if window is not None else _talk_pane(payload, cwd, attrs, pid, env, h)
+        pane = windows.talk_window(cwd, h, [pid], _jobs(payload, attrs, env))
     except h.Error:
         return "unseen"
     if not pane:
         return None
-    type_in = _typer(pane, h, cwd, common, payload.get("session_id") or attrs.get("session"), mark)
-    status = refresh.reload_when_free(pane, h, pause, type_in, lambda: refresh.clearing(attrs_of(cwd)))
+    type_in = _typer(pane, h, cwd, common, payload.get("session_id") or attrs.get("session"))
+    status = refresh.reload_when_free(pane, h, hands.pause, type_in, lambda: refresh.clearing(placeattrs.read(cwd)))
     if status == "sent":
-        mark(cwd, gitx.root_of(common), {refresh.ATTR: refresh.mark_value(pid, now())}, gitx)
+        provision.mark(cwd, gitx.root_of(common), {refresh.ATTR: refresh.mark_value(pid, now())}, gitx)
     return status
 
 

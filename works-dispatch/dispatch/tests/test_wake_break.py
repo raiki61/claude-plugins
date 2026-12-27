@@ -101,7 +101,7 @@ class HookBreak(HookBase):
         tried = []
 
         def check(restarted):
-            return wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+            return wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
                                       restart=lambda got_, key: tried.append(key) or restarted, key_of=lambda cwd, a: opus)()
         self.assertEqual(check(True), ("end", None))   # 起動し直した会話の待ち受けが渡す
         self.assertEqual(tried, [opus])
@@ -275,8 +275,8 @@ class HookBreak(HookBase):
         opus = rolelaunch.launch_key({"model": "opus"})
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s0"}, self.g)
         tried, w = [], Window(self.place)
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}, h=w, now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}, keys.Hands(w, lambda: ME), now=lambda: 5,
+                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
         self.assertIsNone(check())
         self.assertEqual((tried, w.writes), ([], []))
 
@@ -313,9 +313,9 @@ class HookBreak(HookBase):
         self.assertEqual([any(p in r["detail"] for p in unstick.PASSING) for r in held], [True, True, False])
         # 裏の処理が残るだけなら止めない（知らせをこの会話で受ける）。前の会話のまま、訳を頭に付けて渡し、起動し直さない
         tried = []
-        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}, h=Window(self.place),
-                                       now=lambda: 5, me=lambda: ME, restart=lambda got_, key: tried.append(key) or True,
-                                       key_of=lambda cwd, a: "other")()
+        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]},
+                                        keys.Hands(Window(self.place), lambda: ME), now=lambda: 5,
+                                        restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: "other")()
         self.assertEqual(kind, "wake")
         self.assertIn(wake_window.NOT_CLEARED_BACKGROUND, text.splitlines()[0])
         self.assertEqual(tried, [])
@@ -324,8 +324,8 @@ class HookBreak(HookBase):
         # 会話が前の会話を持って始まった（resume・compact）ときも空にしてから。空で始まった時は渡す
         self.assertEqual(self.checker({"hook_event_name": "SessionStart", "source": "resume"}, Window(self.place, status="working"))(),
                          wake.HOLD)
-        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart", "source": "startup"}, h=Window(self.place),
-                                now=lambda: 5)
+        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart", "source": "startup"}, keys.Hands(Window(self.place)),
+                                 now=lambda: 5)
         self.assertEqual(got(), ("wake", "タスクです（タスク番号 a2）"))
 
     def test_a_held_watcher_tries_again_each_beat_until_it_can_clear(self):
@@ -344,8 +344,8 @@ class HookBreak(HookBase):
                 w.status = "idle"   # ターンが終わって手が空いた
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             rc = wake.watch(got["inbox"], got["place"], got["names"], "s1", 7, "t1", io.StringIO(), now=lambda: clock[0],
-                            pause=pause, parent=lambda: 7, check=wake_check.checker(got, {"hook_event_name": "Stop"}, h=w,
-                                                                                    now=lambda: 5, me=lambda: ME))
+                            pause=pause, parent=lambda: 7, check=wake_check.checker(got, {"hook_event_name": "Stop"},
+                                                                                    keys.Hands(w, lambda: ME), now=lambda: 5))
         self.assertEqual(rc, 0)
         self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
@@ -373,13 +373,13 @@ class HookBreak(HookBase):
         self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 区切りでなければ引き継ぐ
         self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: rolelaunch.launch_key(None), at_rest=True))
         tried, w = [], Window(self.place)
-        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(got, stop, keys.Hands(w, lambda: ME), now=lambda: 5,
+                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
         self.assertEqual(check(), ("end", None))
         self.assertEqual((tried, w.writes), ([opus], []))
         w = self.emptied()   # 起動し直せなければ、前と同じく /clear で空にする
-        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
-                                  key_of=lambda cwd, a: opus)
+        check = wake_check.checker(got, stop, keys.Hands(w, lambda: ME), now=lambda: 5, restart=lambda got_, key: False,
+                                   key_of=lambda cwd, a: opus)
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(check(), ("end", None))
         self.assertEqual(w.writes[0], keys.CLEAR)
@@ -436,13 +436,13 @@ class HookBreak(HookBase):
         def reserved(got_, attrs, light):
             return {"to": attrs[wakenames.MOVE_TO], "kind": "wish", "why": "予約"} if attrs.get(wakenames.MOVE_TO) else None
 
-        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key, light=True: tried.append((key, light)) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(got, stop, keys.Hands(w, lambda: ME), now=lambda: 5,
+                                   restart=lambda got_, key, light=True: tried.append((key, light)) or True, key_of=lambda cwd, a: opus)
         with mock.patch.object(wake_move, "judge", reserved):
             self.assertEqual(check(), ("end", None))
             self.assertEqual((tried, w.writes), ([(opus, False)], []))   # タスクの途中なので --mid-task を付ける
-            check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key, light=True: False,
-                                      key_of=lambda cwd, a: opus)
+            check = wake_check.checker(got, stop, keys.Hands(w, lambda: ME), now=lambda: 5, restart=lambda got_, key, light=True: False,
+                                       key_of=lambda cwd, a: opus)
             self.assertIsNone(check())   # 移せなければ、空にせず、この会話のまま続ける
             # 終わりの印（--done）の在る会話と、ターンの終わりでない始まり（SessionStart）では移さない
             provision.mark(self.place, self.src, {wakenames.FINISHED: "s1"}, self.g)
@@ -468,8 +468,8 @@ class HookBreak(HookBase):
         wakestate.waiting_note(got["inbox"], got["place"], "s1", "a0", ["b1"], 1000, log)
         clock, tried = [1000 + wakestate.STOP_GRACE - 1], []
         reserved = lambda got_, attrs, light: {"to": "a2", "kind": "wish", "why": "予約"}
-        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
-                                  restart=lambda got_, key, light=True: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(got, stop, keys.Hands(Window(self.place), lambda: ME), now=lambda: clock[0],
+                                   restart=lambda got_, key, light=True: tried.append(key) or True, key_of=lambda cwd, a: opus)
         with mock.patch.object(wake_move, "judge", reserved):
             self.assertEqual(check(), wake.HOLD)
             self.assertEqual(tried, [])
@@ -478,7 +478,7 @@ class HookBreak(HookBase):
             self.assertEqual(tried, [opus])
             with open(log, "a", encoding="utf-8") as f:   # 裏の処理の終わりの知らせで次のターンが動いた
                 f.write(json.dumps({"type": "user"}) + "\n")
-            moved = wake_check.checker(got, stop, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
+            moved = wake_check.checker(got, stop, keys.Hands(Window(self.place), lambda: ME), now=lambda: clock[0],
                                        restart=lambda *a, **k: self.fail("動いた会話を移した"), key_of=lambda cwd, a: opus)()
             self.assertIsNone(moved)   # 移さず、順番待ちも無いので待つ
         early = lambda got_, attrs, light: {"to": "a2", "kind": wake_handoff.EASY, "why": "目安"}

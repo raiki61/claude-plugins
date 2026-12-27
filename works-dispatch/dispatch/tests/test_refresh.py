@@ -149,8 +149,8 @@ class Hook(unittest.TestCase):
 
     def run_hook(self, cwd=None, window=None, pid=20, same=lambda pid: False, now=T0 + 100):
         w = window or Window(cwd or self.place, status="done", front=[{"pid": pid, "argv": ["claude"]}])   # 窓の前にこの会話の処理
-        got = refresh_hook.run({"cwd": cwd or self.place, "session_id": "s1"}, self.env, h=w, host=lambda: (pid, T0), same=same,
-                               pause=lambda: None, now=lambda: now, plugin_root=self.root)
+        got = refresh_hook.run({"cwd": cwd or self.place, "session_id": "s1"}, self.env,
+                               refresh_hook.Running(lambda: (pid, T0), same, self.root), keys.Hands(w, pause=lambda: None), now=lambda: now)
         return got, w.writes
 
     def test_reloads_a_department_running_plugins_older_than_the_installed_ones_once(self):
@@ -177,8 +177,9 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook(), (None, []))              # 部署でない（持ち主の作業の会話）
         provision.mark(self.place, self.src, {"role": "担当"}, self.g)
         self.assertEqual(self.run_hook(window=Elsewhere(self.place)), (None, []))   # herdr の外（窓が決まらない）
-        got = refresh_hook.run({"cwd": self.place}, self.env, h=Window(self.place), host=lambda: (20, T0),
-                               pause=lambda: None, plugin_root="/src/claude-plugins/works-dispatch")
+        got = refresh_hook.run({"cwd": self.place}, self.env,
+                               refresh_hook.Running(host=lambda: (20, T0), plugin_root="/src/claude-plugins/works-dispatch"),
+                               keys.Hands(Window(self.place), pause=lambda: None))
         self.assertIsNone(got)                                     # リポジトリの checkout から読んだ物
 
     def test_a_window_where_another_talk_is_in_front_is_not_reloaded(self):

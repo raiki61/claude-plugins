@@ -4,12 +4,35 @@ Ctrl+U もここ。
 機械が部署と窓口の会話の窓にコマンドを打つのは、どれも type_command を通す（打つ前に打った字を控え、送られずに入力フィールドに残った字を
 wakenames.own_typed が人の打ちかけと見分ける）。中身を決めるノード（nodes/deliver.py など）は窓に打たない。呼ぶのは待ち受けの
 wake_window.py（/clear・/compact）、--move の movelaunch.py（/exit と、残った字を消す Ctrl+U）、refresh_hook.py（/reload-plugins）。
-どれも herdr の口（h。ports.term）と、控えを書く口（record）を引数で受ける。
+どれも herdr の口（h。ports.term。/clear と /compact では打つ口の束 Hands にまとめる）と、控えを書く口（record）を引数で受ける。
 """
 
 import contextlib
+import dataclasses
+import time
+import typing
 
-from ports import chat
+from ports import chat, chat_proc, term
+
+
+def _own_pid():
+    """このフックを起動した Claude Code の処理の番号。"""
+    return chat_proc.host()[0]
+
+
+@dataclasses.dataclass(frozen=True)
+class Hands:
+    """会話の窓を読んで字を打つ口の束。h は herdr の口、me は自分の会話の処理の番号を返す口（その処理が前に居る窓だけに打つ）、pause は打った字が
+    効いたかを見直す前に間を置く口、looks は見直す回数（/compact の完了）。pause と looks は、None なら打つコマンドの既定（paced）。"""
+
+    h: typing.Any = term
+    me: typing.Callable = _own_pid
+    pause: typing.Any = None
+    looks: typing.Any = None
+
+    def paced(self, seconds, looks=None):
+        """pause と looks の None を、コマンドの既定（seconds 秒ごと・looks 回）で埋めた束。"""
+        return dataclasses.replace(self, pause=self.pause or (lambda: time.sleep(seconds)), looks=looks if self.looks is None else self.looks)
 
 
 # 窓に打った /clear の確かめで画面を見る回数（1 回ごとに pause）
@@ -26,12 +49,13 @@ def type_command(pane, h, text, record):
     h.prompt(pane, text, False)
 
 
-def clear_talk(pane, h, pause, cleared, record, left=False):
+def clear_talk(pane, hands, cleared, record, left=False):
     """窓の会話に /clear を打ち（type_command。record は控えを書く口）、会話が空になった（cleared() が真。会話の一覧の id が変わった）のを
     見てから返す。書く口。(cleared・unconfirmed・failed, 訳)。入力フィールドに /clear が残っていれば Enter を 1 回足す（残ったままタスクを
     打つと、タスクの頭に /clear が付いて届く）。見えなくても打ち直さない（2 度打っても害は無いが、空になったかは一覧でしか分からない）。
     left なら、前に打って入力フィールドに残った /clear（wakenames.own_typed）を Enter で送るだけで、打ち足さない（打ち足すと
-    /clear/clear になる）。"""
+    /clear/clear になる）。hands は打つ口の束（Hands。pause は埋めてある物）。"""
+    h = hands.h
     try:
         if left:
             h.send_keys(pane, "enter")
@@ -41,7 +65,7 @@ def clear_talk(pane, h, pause, cleared, record, left=False):
         return "failed", str(e)
     entered = left
     for _ in range(CONFIRM_LOOKS):
-        pause()
+        hands.pause()
         if cleared():
             return "cleared", None
         try:
@@ -54,17 +78,18 @@ def clear_talk(pane, h, pause, cleared, record, left=False):
     return "unconfirmed", f"{CLEAR} を打ったが、会話の id が変わったのを見られなかった（前の会話のままタスクが届いたかもしれない）"
 
 
-def compact_talk(pane, h, pause, compacted, text, looks, record):
+def compact_talk(pane, hands, compacted, text, record):
     """窓の会話に text（/compact <焦点>）を打ち（type_command。record は控えを書く口）、完了した（compacted() が真。compact の後の会話の始まりの待ち受けが印を外した）のを見たら
-    None。書く口。打てない・looks 回見ても完了したのを見られない訳を返す。入力フィールドに /compact が残っていれば Enter を 1 回足す
+    None。書く口。hands は打つ口の束（Hands。pause と looks は埋めてある物）。打てない・looks 回見ても完了したのを見られない訳を返す。入力フィールドに /compact が残っていれば Enter を 1 回足す
     （clear_talk の /clear と同じ。残ったまま次の字を打つと、/compact に連なって届く）。"""
+    h = hands.h
     try:
         type_command(pane, h, text, record)
     except h.Error as e:
         return f"打てない（{e}）"
     entered = False
-    for _ in range(looks):
-        pause()
+    for _ in range(hands.looks):
+        hands.pause()
         if compacted():
             return None
         if entered:

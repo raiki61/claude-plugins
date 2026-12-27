@@ -580,8 +580,8 @@ class HookPlan(HookBase):
         def watch(window=None, pause=lambda s: None, attrs_of=None, now=time.time):
             err = io.StringIO()
             kw = {"attrs_of": attrs_of} if attrs_of else {}
-            code = wake_vacant.watch_vacant(got, err, h=window or Window(self.src), me=lambda: ME, parent=lambda: 8, pause=pause,
-                                          now=now, **kw)
+            code = wake_vacant.watch_vacant(got, err, keys.Hands(window or Window(self.src), lambda: ME), parent=lambda: 8, pause=pause,
+                                            now=now, **kw)
             return code, err.getvalue()
         return watch
 
@@ -693,8 +693,8 @@ class HookPlan(HookBase):
         self.put("a1")
         w = self.emptied()
         tried = []
-        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=w, now=lambda: 5, me=lambda: ME,
-                                       restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: "other")()
+        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, keys.Hands(w, lambda: ME), now=lambda: 5,
+                                        restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: "other")()
         self.assertEqual(tried, [], "起動し直すと、子の返事を受ける会話が居なくなる")
         self.assertEqual(kind, "wake")
         self.assertTrue(text.endswith("タスクです（タスク番号 a1）"))

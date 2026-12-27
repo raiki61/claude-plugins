@@ -87,9 +87,7 @@ ME = 4242   # 試験の中の、この会話の処理（Claude Code）の番号
 def busy_reason(cwd):
     """会話がまだ動いている窓を空にしない訳（wake_window.clear_now が出し、待ち受けがログの held の detail に書く字）。試験に字を写さず、
     出す側から引く（--nudge は unstick.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
-    why = []
-    wake_window.clear_now({"cwd": cwd, "session": "s"}, {}, {}, Window(cwd, status="working"), me=lambda: ME, why=why)
-    return why[0]
+    return wake_window.clear_now({"cwd": cwd, "session": "s"}, {}, {}, keys.Hands(Window(cwd, status="working"), lambda: ME))
 
 
 class Window:
@@ -159,8 +157,8 @@ class HookBase(Steps, unittest.TestCase):
         return wake_hook.plan({"cwd": cwd or self.place, "session_id": sid}, env=self.env, parent=parent, same=same)
 
     def checker(self, payload=None, window=None):
-        return wake_check.checker(self.plan(), payload or {"hook_event_name": "Stop"}, h=window or Window(self.place),
-                                 now=lambda: 5, me=lambda: ME)
+        return wake_check.checker(self.plan(), payload or {"hook_event_name": "Stop"},
+                                  keys.Hands(window or Window(self.place), lambda: ME), now=lambda: 5)
 
     def emptied(self):
         """/clear を受けて空になる窓（空にした後の会話の始まりの待ち受けが、新しい会話の id で印を書く）。"""
