@@ -21,10 +21,13 @@
 `通った（N 行、最大 M 桁）` で 0、落ちたら 1 件 1 行で出して 1。
 """
 
+from __future__ import annotations
+
 import collections
 import itertools
 import os
 import sys
+from collections.abc import Sequence
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from kit import eawidth  # noqa: E402 — 東アジア幅の物差し。枠の 60 桁と絵の 60 桁を同じ関数で数える
@@ -41,9 +44,10 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
 width = eawidth.width
 
 
-def columns_of(line, chars):
+def columns_of(line: str, chars: str) -> list[tuple[int, str]]:
     """line の中で chars のどれかが立つ (桁, 文字) を左から。桁は表示幅で数える（0 始まり）。"""
-    found, col = [], 0
+    found: list[tuple[int, str]] = []
+    col = 0
     for c in line:
         if c in chars:
             found.append((col, c))
@@ -51,24 +55,24 @@ def columns_of(line, chars):
     return found
 
 
-def vertical_columns(lines):
+def vertical_columns(lines: Sequence[str]) -> list[int]:
     """2 行以上に `│` が立つ桁。図の縦線はここに揃っているはず。"""
     seen = collections.Counter(col for line in lines for col, _ in columns_of(line, BAR))
     return sorted(c for c, n in seen.items() if n >= 2)
 
 
-def check_width(lines):
+def check_width(lines: Sequence[str]) -> list[str]:
     return [f"行 {i}: 幅 {width(line)} 桁（{WIDTH_CAP} まで）"
             for i, line in enumerate(lines, 1) if width(line) > WIDTH_CAP]
 
 
-def check_lines(lines):
+def check_lines(lines: Sequence[str]) -> list[str]:
     if len(lines) > LINES_CAP:
         return [f"行数 {len(lines)} 行（{LINES_CAP} まで）"]
     return []
 
 
-def check_bars(lines):
+def check_bars(lines: Sequence[str]) -> list[str]:
     cols = vertical_columns(lines)
     where = ", ".join(str(c) for c in cols) if cols else "ない"
     return [f"行 {i} 桁 {col}: {BAR} がずれ（縦線の列は {where}）"
@@ -76,19 +80,19 @@ def check_bars(lines):
             for col, _ in columns_of(line, BAR) if col not in cols]
 
 
-def box_edges(lines, open_ch, close_ch):
+def box_edges(lines: Sequence[str], open_ch: str, close_ch: str) -> list[tuple[int, int, int | None]]:
     """各行の open_ch と close_ch を左から順に対にした (行, 桁, 幅)。対が揃わない分は幅 None。"""
-    edges = []
+    edges: list[tuple[int, int, int | None]] = []
     for i, line in enumerate(lines, 1):
         cols = columns_of(line, open_ch + close_ch)
         opens = [c for c, ch in cols if ch == open_ch]
         closes = [c for c, ch in cols if ch == close_ch]
-        for o, c in itertools.zip_longest(opens, closes):
-            edges.append((i, c if o is None else o, None if o is None or c is None else c - o))
+        for o, c in itertools.zip_longest(opens, closes, fillvalue=-1):  # -1 は対が無い側
+            edges.append((i, c if o < 0 else o, None if o < 0 or c < 0 else c - o))
     return edges
 
 
-def check_boxes(lines):
+def check_boxes(lines: Sequence[str]) -> list[str]:
     tops = box_edges(lines, "┌", "┐")
     bottoms = box_edges(lines, "└", "┘")
     out = [f"行 {i} 桁 {c}: 箱がずれ（同じ行に対の罫線がない）"
@@ -101,7 +105,7 @@ def check_boxes(lines):
     return out
 
 
-def report(text):
+def report(text: str) -> tuple[int, list[str]]:
     """戻り値は (終了コード, 出力の行)。gh にも git にも触らない純関数。"""
     lines = text.splitlines()
     if not lines:
@@ -112,7 +116,7 @@ def report(text):
     return 0, [f"通った（{len(lines)} 行、最大 {max(width(l) for l in lines)} 桁）"]
 
 
-def read_input(argv):
+def read_input(argv: Sequence[str]) -> str:
     if len(argv) > 1:
         sys.exit("使い方: figure-check.py [file]（なければ標準入力）")
     if argv:
@@ -121,7 +125,7 @@ def read_input(argv):
     return sys.stdin.read()
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     code, lines = report(read_input(argv))
     print("\n".join(lines))

@@ -11,19 +11,21 @@ import tempfile
 import unittest
 
 from unittest import mock
-from catchup_html_fixtures import ch, conn, cu, event, fields, ME, page_js, pr_node, SCRIPTS, user
+from catchup_html_fixtures import ch, conn, cu, event, fields, ME, page_js, pr_node, raw_pr, SCRIPTS, user
 
 
 class PageItemTest(unittest.TestCase):
-    def build(self, node, with_threads=True, ci=None):
+    def build(self, node, with_threads=True, failures=()):
+        text = cu.catchup_text
         ev, refs, unlinked = cu.catchup_events.collect_events(node, ME)
-        anchor, kind = cu.catchup_events.find_anchor(ev, node, ME)
-        return cu.catchup_page.page_item(node, "o", "r", ME, ev, refs, unlinked, anchor, kind, cu.collect_caps(node), full=False,
-                            stacked=(), since=None, with_map=False, with_threads=with_threads, ci=ci,
-                            read_lines=lambda p: [f"l{i}" for i in range(1, 30)], local_text="ブランチ: 切り替えた")
+        anchor, kind = cu.catchup_events.find_anchor(ev, ME)
+        report = text.Report(node, ME, ev, refs, unlinked, anchor, kind, caps=text.collect_caps(node),
+                             tails=text.Tails(threads=with_threads))
+        return cu.catchup_page.page_item(report, "o", "r", failures=failures, local_text="ブランチ: 切り替えた",
+                                         read_lines=lambda p: [f"l{i}" for i in range(1, 30)])
 
     def test_turn_status_threads_and_unseen(self):
-        page = self.build(pr_node(), ci=([{"name": "test", "url": "x", "log": ["##[error]boom"], "note": ""}], 0))
+        page = self.build(pr_node(), failures=[cu.catchup_threads.Failure("test", "x", ["##[error]boom"])])
         self.assertEqual(page["page"], "o-r/7")
         self.assertEqual(page["head"]["turn"]["kind"], "mine")
         self.assertEqual(page["head"]["role"], "レビュアー")
@@ -43,7 +45,7 @@ class PageItemTest(unittest.TestCase):
     def test_thread_on_a_deleted_line_is_marked_by_the_base_line_number(self):
         # 削除された行への指摘（diffSide が LEFT）は、line が base の版の番号。ページが head の番号（.line-num2）で
         # 指摘の行を探すと、別の（+ の）行に印が付くか、どこにも付かない。見出しも head の行のように見えた
-        th = pr_node()["reviewThreads"]["nodes"][0]
+        th = raw_pr()["reviewThreads"]["nodes"][0]
         page = self.build(pr_node(reviewThreads=conn([dict(th, diffSide="LEFT"), th])))
         self.assertEqual([t["left"] for t in page["threads"]], [True, False])
 
@@ -98,7 +100,7 @@ class OutWiringTest(unittest.TestCase):
     def run_main(self, page_commit):
         buf = io.StringIO()
         # 差し替える 3 つは、入口から分けた置き場のモジュール（lib/catchup_*.py）の物。入口はそこの名前で呼ぶ
-        with mock.patch.object(cu.catchup_fetch, "resolve_target", lambda token, repo: (None, None, "oid", "commit")), \
+        with mock.patch.object(cu.catchup_fetch, "resolve_target", lambda token, repo: cu.catchup_fetch.LocalRef("commit", "oid")), \
                 mock.patch.object(cu.catchup_local, "render_commit",
                                   lambda oid, cwd=None, frame=None, full=False: "COMMIT"), \
                 mock.patch.object(cu.catchup_page, "page_commit", page_commit), contextlib.redirect_stdout(buf):
@@ -186,18 +188,18 @@ class HandoverTest(unittest.TestCase):
 
     def test_review_request_to_a_longer_login_is_not_mine(self):
         ev = [event("alice", cu.catchup_events.EVENT, key="review_request", to="jimbob")]
-        self.assertEqual(cu.catchup_events.find_anchor(ev, {}, "bob"), (None, "created"))
-        self.assertIsNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
+        self.assertEqual(cu.catchup_events.find_anchor(ev, "bob"), (None, "created"))
+        self.assertIsNone(cu.catchup_judge.find_ask(ev, pr_node(), "bob", None, False))
 
     def test_review_request_to_me_is_a_handover(self):
         ev = [event("alice", cu.catchup_events.EVENT, key="review_request", to="bob")]
-        self.assertEqual(cu.catchup_events.find_anchor(ev, {}, "bob")[1], "handover")
-        self.assertIsNotNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
+        self.assertEqual(cu.catchup_events.find_anchor(ev, "bob")[1], "handover")
+        self.assertIsNotNone(cu.catchup_judge.find_ask(ev, pr_node(), "bob", None, False))
 
     def test_mention_of_a_hyphenated_login_is_not_mine(self):
         ev = [event("alice", cu.catchup_events.SPOKEN, text="@bob-smith 見てください")]
-        self.assertEqual(cu.catchup_events.find_anchor(ev, {}, "bob"), (None, "created"))
-        self.assertIsNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
+        self.assertEqual(cu.catchup_events.find_anchor(ev, "bob"), (None, "created"))
+        self.assertIsNone(cu.catchup_judge.find_ask(ev, pr_node(), "bob", None, False))
 
 
 class TreeBlockerTest(unittest.TestCase):

@@ -2,8 +2,8 @@
 import unittest
 
 from whose_turn_suite_fixtures import (
-    assigned, bot, checks, comment, conn, full_history, issue, pr, requested, requests, review, rollup, T0, T1, T2, T3, thread,
-    tiers, user, whose_turn_facts, whose_turn_posts, whose_turn_signals, whose_turn_tiers,
+    assigned, bot, checks, comment, conn, full_history, issue, pr, requested, requests, review, rollup, T0, T1, T2,
+    T3, thread, tiers, user, whose_turn_facts, whose_turn_open, whose_turn_posts, whose_turn_signals, whose_turn_tiers,
 )
 
 
@@ -362,13 +362,12 @@ class PrFacts(unittest.TestCase):
                 thread(comment(user("bob"), T2, "この 9 ジョブは #7 に委ねました"))
             )
         )
-        dest = pr(number=7, createdAt=T1)
-        dest["updatedAt"] = T1
+        dest = pr(number=7, createdAt=T1, updatedAt=T1)
         self.assertIn(
             "スレッドが切り出し先で、参照後に動いていないもの: PR #7",
             whose_turn_facts.pr_facts(p, "bob", {7: dest}),
         )
-        dest["updatedAt"] = T3  # 参照後に動いた行き先は言わない
+        dest = pr(number=7, createdAt=T1, updatedAt=T3)  # 参照後に動いた行き先は言わない
         self.assertEqual(
             [f for f in whose_turn_facts.pr_facts(p, "bob", {7: dest}) if "動いていない" in f], []
         )
@@ -378,19 +377,18 @@ class PrFacts(unittest.TestCase):
         p = pr(
             number=7,
             createdAt=T1,
+            updatedAt=T1,
             reviewThreads=conn(thread(comment(user("bob"), T2, "#7 の話"))),
         )
-        p["updatedAt"] = T1
         # 行き先は、番号が自分と同じでなければ「参照後に動いていない」に当たる形にする（参照より後に作られ、参照より前から動いていない）。
         # 自分を行き先に渡すと作られた時刻の条件で外れ、番号の除外を消しても緑のままになる
-        dest = pr(number=7, createdAt=T3)
-        dest["updatedAt"] = T1
+        dest = pr(number=7, createdAt=T3, updatedAt=T1)
         other = pr(
             number=8,
             createdAt=T1,
+            updatedAt=T1,
             reviewThreads=conn(thread(comment(user("bob"), T2, "#7 の話"))),
         )
-        other["updatedAt"] = T1
         self.assertNotEqual(whose_turn_facts.stale_reference_facts(other, {7: dest}, ""), [])  # 別の PR からなら数える
         self.assertEqual(whose_turn_facts.stale_reference_facts(p, {7: dest}, ""), [])
         # 自分の番号が行き先の一覧に在っても、事実の行は行き先を渡さないときと同じ
@@ -411,9 +409,10 @@ class PrFacts(unittest.TestCase):
 class Pending(unittest.TestCase):
     """未送信（PENDING）のレビューは書いた本人にしか見えない。判定に混ぜると相手の番に化ける"""
 
-    def draft(self):
-        return pr(
-            reviews=conn(review(user("bob"), "PENDING", T2, "まとめ")),
+    def draft(self, *reviews, **kw):
+        """下書きを混ぜて取った PR から、未送信の分を外した物"""
+        return whose_turn_signals.drop_pending(pr(
+            reviews=conn(review(user("bob"), "PENDING", T2, "まとめ"), *reviews),
             reviewThreads=conn(
                 thread(
                     comment(user("bob"), T2, "下書きの指摘", state="PENDING"),
@@ -425,40 +424,33 @@ class Pending(unittest.TestCase):
                     path="mixed.py",
                 ),
             ),
-        )
+            **kw,
+        ))
 
     def test_pending_review_and_comments_leave_the_judgement(self):
         p = self.draft()
-        self.assertEqual(
-            whose_turn_signals.drop_pending(p), {"by": "bob", "comments": 2, "since": T2}
-        )
-        self.assertEqual(p["reviews"]["nodes"], [])
+        self.assertEqual(p.pending, whose_turn_open.Pending(by="bob", comments=2, since=T2))
+        self.assertEqual(p.reviews.nodes, ())
         # 下書きだけのスレッドは相手に存在しないので消える。相乗りは元の指摘だけ残る
         self.assertEqual(
-            [
-                (t["path"], [c["body"] for c in t["comments"]["nodes"]])
-                for t in p["reviewThreads"]["nodes"]
-            ],
+            [(t.path, [c.body for c in t.comments.nodes]) for t in p.threads.nodes],
             [("mixed.py", ["送信済みの指摘"])],
         )
 
     def test_dropping_keeps_the_truncation_check_honest(self):
         p = self.draft()
-        whose_turn_signals.drop_pending(p)
-        self.assertEqual([w for w in whose_turn_posts.limits_of_pr(p) if w], [])
+        self.assertEqual(whose_turn_posts.limits_of_pr(p), [])
 
     def test_pending_does_not_hand_the_ball_to_the_other_side(self):
         p = self.draft()
-        whose_turn_signals.drop_pending(p)
         # 下書きは carol の指摘を隠さない。作者が答えるターンのままで、bob には移らない
         self.assertEqual(
-            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")], ["送信済みの指摘"]
+            [c.body for _, c in whose_turn_signals.turn_threads(p, "alice")], ["送信済みの指摘"]
         )
         self.assertEqual(whose_turn_signals.turn_threads(p, "bob"), [])
 
     def test_unsent_review_is_its_own_ball_and_is_not_waiting_on_anyone(self):
         p = self.draft()
-        whose_turn_signals.drop_pending(p)
         self.assertIn(("bob", "pending_review", T2), whose_turn_tiers.pr_balls(p))
         self.assertIn(
             "未送信のレビュー 2 件。書いただけで相手には届いていない",
@@ -474,27 +466,21 @@ class Pending(unittest.TestCase):
 
     def test_unsent_review_does_not_hide_the_authors_own_ball(self):
         """未送信は別人の行。作者の形式上の行（マージ・未依頼）を押しのけてはいけない"""
-        p = self.draft()
-        p["reviewDecision"] = "APPROVED"
-        p["reviews"]["nodes"].append(review(user("carol"), "APPROVED", T1))
-        whose_turn_signals.drop_pending(p)
+        p = self.draft(review(user("carol"), "APPROVED", T1), reviewDecision="APPROVED")
         rows = whose_turn_tiers.pr_balls(p)
         self.assertIn(("alice", "merge", T1), rows)
         self.assertIn(("bob", "pending_review", T2), rows)
 
     def test_unsent_review_survives_draft(self):
-        p = self.draft()
-        p["isDraft"] = True
-        whose_turn_signals.drop_pending(p)
+        p = self.draft(isDraft=True)
         self.assertIn(("bob", "pending_review", T2), whose_turn_tiers.pr_balls(p))
 
     def test_unsent_review_does_not_break_sorting_posts(self):
         """PENDING の submittedAt は null。落とさないと発言を時刻で並べる所で全体が落ちる"""
         p = self.draft()
-        whose_turn_signals.drop_pending(p)
         # 落とした後は並べられ、下書き（bob の T2）は最後の発言に出ない
         self.assertEqual(
-            whose_turn_posts.latest_human_post(whose_turn_posts.posts_of_pr(p))["body"], "送信済みの指摘"
+            whose_turn_posts.latest_human_post(whose_turn_posts.posts_of_pr(p)).body, "送信済みの指摘"
         )
 
 
@@ -550,7 +536,7 @@ class UnverifiedReplies(unittest.TestCase):
             )
         )
         self.assertEqual(
-            [x["body"] for x in whose_turn_posts.unverified_replies(p, "alice")],
+            [x.body for x in whose_turn_posts.unverified_replies(p, "alice")],
             ["@alice ここどうしますか"],
         )
 

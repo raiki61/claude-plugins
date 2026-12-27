@@ -1,14 +1,15 @@
 """catchup の試験の本体の部品: 前回から後の取得・飛び先・範囲・commit と、入口の配線。"""
+import dataclasses
 import sys
 
 from catchup_case_fixtures import (
-    anchored, case, catchup, comment, commit, conn, ME, pr, render, T1, T2, T3, T4, thread, user, verdict,
+    anchored, case, catchup, comment, commit, conn, ME, pr, raw_pr, render, T1, T2, T3, T4, thread, user, verdict,
 )
 
 
 _LEGACY_MISSING = {"errors": [{"message": "Field 'assignedActors' doesn't exist on type 'PullRequest'", "extensions": {
     "code": "undefinedField", "typeName": "PullRequest", "fieldName": "assignedActors"}}]}
-_LEGACY_NODE = {"__typename": "PullRequest", "number": 1}
+_LEGACY_NODE = raw_pr()
 _LEGACY_PAGE = {"data": {"repository": {"issueOrPullRequest": _LEGACY_NODE}}}
 
 
@@ -42,7 +43,7 @@ def _fetch_legacy():
     失敗では止まる。504 は本文に errors があってもやり直す。"""
     ghcli = sys.modules["ghcli"]  # catchup の gh は lib/ghcli.py の物
     calls = []
-    missing, node, page = _LEGACY_MISSING, _LEGACY_NODE, _LEGACY_PAGE
+    missing, node, page = _LEGACY_MISSING, pr(), _LEGACY_PAGE
 
     def go(*responses):
         return _gh_go(ghcli, calls, *responses)
@@ -62,7 +63,7 @@ def _fetch_legacy():
         ghcli.shutil.which, ghcli.subprocess.run = saved
     query, again = "query=" + catchup.catchup_fetch.QUERY, "query=" + catchup.catchup_fetch.LEGACY_QUERY
     want = {
-        "legacy": legacy == dict(node, assigneeKindsUnknown=True) and legacy_q == [query, again],
+        "legacy": legacy == pr(kinds_unknown=True) and legacy_q == [query, again],
         "plain": plain == node and plain_q == [query],
         "other_stops": str(other).startswith("EXIT GraphQL エラー"),
         "retry_504": retried == node and retried_q == [query, query],
@@ -125,27 +126,27 @@ def _since_review():
 
     since = anchored(node, get_gh=get_gh)
     out = render(node, since=since)
-    base, approx = catchup.catchup_since.since_base({"oid": "bbb2222", "t": catchup.catchup_events.ts(T2)}, node)
+    base, approx = catchup.catchup_since.since_base("bbb2222", catchup.catchup_events.ts(T2), node.commits.nodes)
     capped, asked_many, capped_out = _since_capped()
     threaded, pushed = _since_thread_and_push_nodes()
     want = {
         "base": (base, approx) == ("bbb2222", False),
-        "commits": catchup.catchup_since.since_commits(node, "bbb2222") == (["ccc3333", "eee5555"], 1, False),
+        "commits": catchup.catchup_since.since_commits(node.commits.nodes, "bbb2222") == (["ccc3333", "eee5555"], 1, False),
         "asked": asked == ["ccc3333", "eee5555"],
-        "cap_commits": capped["skipped"] == 1 and len(asked_many) == 20 and "c0000000" not in asked_many
+        "cap_commits": capped.skipped == 1 and len(asked_many) == 20 and "c0000000" not in asked_many
         and "  - 自分の痕跡以降の古い方の commit 1 本の file（上限 20 本）" in capped_out,
-        "cap300": capped["cap300"] and "  - 1 commit の file が 300 件で切れている" in capped_out,
+        "cap300": capped.cap300 and "  - 1 commit の file が 300 件で切れている" in capped_out,
         "cap_files": "  …ほか 280 file" in capped_out and "  M  f20.py" not in capped_out
         and "  M  f109.py" in capped_out,
-        "thread_reply_approx": anchored(threaded)["approx"] and anchored(threaded)["base"] == "eee5555",
-        "thread_first_exact": catchup.catchup_since.since_base({"oid": "bbb2222", "t": catchup.catchup_events.ts(T2)}, threaded) == ("bbb2222", False),
-        "push_exact": anchored(pushed)["base"] == "bbb2222" and not anchored(pushed)["approx"],
+        "thread_reply_approx": anchored(threaded).approx and anchored(threaded).base == "eee5555",
+        "thread_first_exact": catchup.catchup_since.since_base("bbb2222", catchup.catchup_events.ts(T2), threaded.commits.nodes) == ("bbb2222", False),
+        "push_exact": anchored(pushed).base == "bbb2222" and not anchored(pushed).approx,
         "heading": "## 自分の痕跡以降に変わった file — 3 件（作者側の commit 2 本。取り込み 1 本の分は含めない）" in out
         and "近似" not in out,
         "files": "  M  app/main.py" in out and "  D  app/new.py" in out and "  R  app/util2.py" in out,
         "position": out.index("## その後に起きたこと") < out.index("## 自分の痕跡以降") < out.index("## いまの状態"),
-        "git_path": anchored(node, get_git=lambda b, h: [("M", "x.py")])["files"] == [("M", "x.py")],
-        "none": "  なし（取り込み 1 本だけ）" in render(node, since=dict(since, files=[], commits=0)),
+        "git_path": anchored(node, get_git=lambda b, h: [("M", "x.py")]).files == [("M", "x.py")],
+        "none": "  なし（取り込み 1 本だけ）" in render(node, since=dataclasses.replace(since, files=[], authored=[])),
         "failed": "  （commit 1 本の file は取れなかった。gh api が失敗した）"
         in render(node, since=anchored(node, get_gh=lambda sha: _SINCE_FILES.get(sha) if sha != "eee5555" else None)),
     }
@@ -161,7 +162,7 @@ def _since_approx():
     out = render(node, since=since)
     early = pr(allCommits=_SINCE_COMMITS, comments=conn([comment("2026-09-01T00:30:00Z", ME, "先に一言")]))
     want = {
-        "base": since["base"] == "bbb2222" and since["approx"],
+        "base": since.base == "bbb2222" and since.approx,
         "heading": "取り込み 1 本の分は含めない）（基準は commit の日付で置いた近似）" in out,
         "unseen": "  - 変わった file の基準は commit の日付で置いた近似。rebase や merge で前後していれば数件ずれる" in out,
         "too_early": anchored(early) is None,
@@ -180,7 +181,7 @@ def _since_rewritten():
     out = render(node, since=since)
     sect = out.split("## 自分の痕跡以降に変わった file")[1].split("\n\n")[0]
     want = {
-        "rewritten": since["rewritten"] and not asked,
+        "rewritten": since.rewritten and not asked,
         "line": sect.strip() == "基準の commit 0ld0ld0 は今の head の履歴にない（履歴が書き換えられた）。git range-diff で見る",
         "no_count": "件（作者側" not in out,
     }
@@ -201,11 +202,11 @@ def _since_outside():
     early = anchored(pr(allCommits=window, comments=conn([comment(T2, ME, "先に一言")])))
     early_out = render(node, since=early)
     want = {
-        "outside": since["outside"] and not since["rewritten"] and not asked,
+        "outside": since.outside and not since.rewritten and not asked,
         "line": "  基準（0ld0ld0）は取った新しい 3 本より前（commit 150 本中）。履歴の書き換えかどうかは分からず、"
                 "古い方の commit は見ていない" in out,
         "no_rewrite_word": "書き換えられた" not in out,
-        "early": early["outside"] and "  基準（自分の痕跡の時点）は取った新しい 3 本より前（commit 150 本中）" in early_out,
+        "early": early.outside and "  基準（自分の痕跡の時点）は取った新しい 3 本より前（commit 150 本中）" in early_out,
         "unseen_silent": "近似" not in out,
     }
     return verdict("SINCE", want, out)
@@ -253,7 +254,7 @@ def _map_jumps():
         {"path": "src/n.py", "changeType": "ADDED", "additions": 2, "deletions": 0},
         {"path": "gone.py", "changeType": "DELETED", "additions": 0, "deletions": 2}]))
     saved = (catchup.catchup_map.pr_function_diff, catchup.catchup_map.sibling_dirs, catchup.catchup_map.merged_size_context)
-    catchup.catchup_map.pr_function_diff = lambda owner, name, node, get_text: (_MAP_DIFF, "")
+    catchup.catchup_map.pr_function_diff = lambda owner, name, ends, get_text: (_MAP_DIFF, "")
     catchup.catchup_map.sibling_dirs = lambda owner, name, paths: None
     catchup.catchup_map.merged_size_context = lambda owner, name: None
     try:
@@ -301,7 +302,7 @@ def _no_target():
         (catchup.catchup_fetch.current_pr_url, lg.current_branch, catchup.catchup_local.render_local, cm.working_tree,
          cm.frames_section, catchup.catchup_local.ahead_of_default) = saved
     want = {
-        "resolved": target == (None, None, None, "none"),
+        "resolved": target == ("none", ""),
         "head": out.startswith("# 今のブランチ main（PR も、名前の番号もない）"),
         "says_github_untouched": "GitHub 側は見ていない——この呼び方で出るのはローカルの git だけ" in out,
         "local": "## ローカルのブランチ main（this で呼んだので出す）" in out,
@@ -384,7 +385,7 @@ def _patch_range():
         seen.update(rev=rev, cmd=frame_cmd, new_from_file=new_from_file, jump=jump_note)
         or ["  変更の中身（…）:", "    === src/a.py （言語名 python）", "    ジャンプ先 src/a.py:1", "    | def f():"])
     cm.frame_diff = lambda cwd=None, rev="HEAD", paths=(): "diff"
-    cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]], "gaps": [], "starts": [1]}}
+    cf.framed_diff = lambda text: {"src/a.py": cf.Framed(new=False, blocks=[["def f():"]], gaps=[], starts=[1])}
     cf.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
     return saved, seen
 
@@ -410,9 +411,9 @@ def _range():
         (catchup.catchup_fetch.gh_try, lg.commit_oid, cm.commit_tree, cm.frames_section, lg.git, cm.frame_diff,
          cf.framed_diff, cf.frame_lines, lg.branch_exists) = saved
     want = {
-        "resolved": target == (None, None, "aaaaaaa1..bbbbbbb2", "range"),
-        "caret": caret == (None, None, "0000000a..bbbbbbb2", "range"),
-        "merge_base": three == (None, None, "mmmmmmm3..bbbbbbb2", "range"),
+        "resolved": target == ("range", "aaaaaaa1..bbbbbbb2"),
+        "caret": caret == ("range", "0000000a..bbbbbbb2"),
+        "merge_base": three == ("range", "mmmmmmm3..bbbbbbb2"),
         "refused": "両端がローカルの commit に解けない" in refused,
         "head": out.startswith("# aaaaaaa..bbbbbbb commit 2 件（aaaaaaa → bbbbbbb。aaaaaaa は範囲の外）\n  2 ファイル · 差は aaaaaaa の版と bbbbbbb の版の間"),
         "no_github": "GitHub 側は見ていない" in out,
@@ -445,8 +446,7 @@ def _patch_commit():
         or ["  変更の中身（…）:", "    === src/a.py", "    ジャンプ先 src/a.py:1", "    | def f():"])
     lg.git = lambda *a, cwd=None: "2971ea2\nraiki61\n2026-09-06\nタイトルです\n本文 1 行目\n"
     cm.frame_diff = lambda cwd=None, rev="HEAD", paths=(): "diff"
-    cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]],
-                                                "gaps": [], "starts": [1]}}
+    cf.framed_diff = lambda text: {"src/a.py": cf.Framed(new=False, blocks=[["def f():"]], gaps=[], starts=[1])}
     cf.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
     return saved, seen
 
@@ -467,9 +467,9 @@ def _commit():
         (catchup.catchup_fetch.gh_try, lg.commit_oid, lg.commit_range, cm.commit_tree, cm.frames_section,
          lg.git, cm.frame_diff, cf.framed_diff, cf.frame_lines, lg.branch_exists) = saved
     want = {
-        "resolved": target == (None, None, "2971ea2f", "commit"),
-        "digits_sha": digits == (None, None, "2971ea2f", "commit"),
-        "branch_name": branch == (None, None, "feat/x", "branchname"),
+        "resolved": target == ("commit", "2971ea2f"),
+        "digits_sha": digits == ("commit", "2971ea2f"),
+        "branch_name": branch == ("branchname", "feat/x"),
         "func_span": catchup.catchup_threads.func_span(["def f():"] + ["    x"] * 14 + ["def g():"], 5) == (1, 15, True)
         and catchup.catchup_threads.func_span(["    a", "    b", "    c"], 2) == (1, 3, False)     # 境目が無い
         and catchup.catchup_threads.func_span([f"k{i}: v" for i in range(30)], 15) == (10, 20, False)  # 平らな file は窓
@@ -508,7 +508,7 @@ def _main_wiring():
     import io
     saved = (catchup.catchup_fetch.resolve_target, catchup.catchup_local.render_commit, catchup.catchup_local.render_no_target)
     kind = {"local": "commit"}
-    catchup.catchup_fetch.resolve_target = lambda token, repo: (None, None, "oid", kind["local"])
+    catchup.catchup_fetch.resolve_target = lambda token, repo: catchup.catchup_fetch.LocalRef(kind["local"], "oid")
     catchup.catchup_local.render_commit = lambda oid, cwd=None, frame=None, full=False: f"COMMIT full={full} frame={frame}"
     catchup.catchup_local.render_no_target = lambda cwd=None: "NONE"
 
@@ -549,8 +549,8 @@ def _patch_branch_wiring(state):
              ("catchup_local", "render_local"), ("catchup_fetch", "plain_diff"), ("catchup_fetch", "local_slug"))
     saved = {(m, n): getattr(getattr(catchup, m), n) for m, n in names}
     saved_oid, saved_branch = catchup.localgit.commit_oid, catchup.localgit.current_branch
-    catchup.catchup_fetch.resolve_target = lambda token, repo: ((None, None, None, "none") if token == "this"
-                                                  else (None, None, "feat-x", "branchname"))
+    catchup.catchup_fetch.resolve_target = lambda token, repo: (
+        catchup.catchup_fetch.LocalRef("none") if token == "this" else catchup.catchup_fetch.LocalRef("branchname", "feat-x"))
     catchup.catchup_switch.switch_to_branch = lambda name, cwd=None: (
         (["ブランチ feat-x: main から切り替えた"], True) if state["moved"]
         else (["ブランチ feat-x: 未コミットの変更 1 件があるので切り替えない（ローカルは main のまま）"], False))
@@ -567,12 +567,12 @@ def _patch_branch_wiring(state):
 
 
 def _run_report():
-    """ブランチ名 feat-x を --switch 付きで report() に渡し、(終了コード, 出力, 受け渡しの辞書) を返す。"""
+    """ブランチ名 feat-x を --switch 付きで report() に渡し、(終了コード, 出力, 描く材料の受け皿) を返す。"""
     import argparse
     import contextlib
     import io
     a = argparse.Namespace(words=["feat-x"], repo=None, switch=True, frame=None, full=False)
-    sink, buf = {}, io.StringIO()
+    sink, buf = catchup.Sink(), io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
             rc = catchup.report(a, sink)
@@ -599,7 +599,7 @@ def _branch_wiring():
         for (m, n), f in saved.items():
             setattr(getattr(catchup, m), n, f)
         catchup.localgit.commit_oid, catchup.localgit.current_branch = saved_oid, saved_branch
-    local3 = (sink3.get("page") or {}).get("local", "")
+    local3 = (sink3.page or {}).get("local", "")
     want = {
         "origin_only_tip": rc1 == 0 and "COMMIT OID" in out1,
         "no_tip_stops": rc2 is None and "tip の commit が引けない" in out2,
@@ -607,4 +607,4 @@ def _branch_wiring():
                       and "NONE" in out3,
         "moved_in_page": local3.startswith("ブランチ feat-x: main から切り替えた") and "LOCAL" in local3,
     }
-    return verdict("BRANCH_WIRING", want, out1 + out2 + out3 + local3 + str(sink3.get("error")))
+    return verdict("BRANCH_WIRING", want, out1 + out2 + out3 + local3 + sink3.error)

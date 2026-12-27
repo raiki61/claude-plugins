@@ -1,8 +1,9 @@
 """catchup の試験の本体の部品: ブランチ・CI・積んだ PR・提案と、PR の形式の状態（_formal_state）。"""
+import dataclasses
 from types import SimpleNamespace
 
 from catchup_case_fixtures import (
-    assoc, base_pr, BOT_REVIEWER, case, catchup, check_run, checks, comment, conn, issue, ME, pr, render, review,
+    assoc, base_pr, BOT_REVIEWER, case, catchup, check_run, checks, comment, conn, issue, ME, pr, render, report_of, review,
     review_requested, T1, T2, thread, user, verdict,
 )
 
@@ -25,10 +26,7 @@ def _branch_line():
     無ければ何も足さない。"""
     def draw(**flags):
         node = pr()
-        ev, refs, unlinked = catchup.catchup_events.collect_events(node, ME, "")
-        anchor, kind = catchup.catchup_events.find_anchor(ev, node, ME)
-        return catchup.catchup_text.render(node, ME, ev, refs, unlinked, anchor, kind, False, 12,
-                              catchup.collect_caps(node), **flags).splitlines()
+        return catchup.catchup_text.render(report_of(node), **flags).splitlines()
     with_line = draw(branch_lines=["ブランチ feat/1: main から切り替えた", "    note"])
     without = draw()
     i = with_line.index("  https://example.invalid/pull/1")
@@ -71,7 +69,7 @@ def _ci_material():
         rows[40] = "lint\tstep\t2026-09-02T00:00:00.0Z ##[error]Process completed with exit code 1."
         return "\n".join(rows)
 
-    out = catchup.catchup_threads.render_ci(node, "o", "r", run_log=run_log)
+    out = catchup.catchup_threads.render_ci(node, *catchup.catchup_threads.ci_failures(node, "o", "r", run_log=run_log))
     want = {
         "called": seen == [("11", "22")],
         "ends_at_error": out.rstrip().splitlines()[-1] != "  | L49"
@@ -92,8 +90,8 @@ def _stacked():
     「他にもある」と言う（数は分からない）。"""
     node = pr(author=user(ME), baseRefName="feat/x",
               baseRef=assoc(base_pr(1590, cross=False), base_pr(1591, cross=True, author="forker")))
-    out = render(node, stacked=[{"number": 1601, "title": "上の PR"}])
-    four = render(node, stacked=[{"number": n, "title": f"PR {n}"} for n in (1601, 1602, 1603, 1604)])
+    out = render(node, stacked=[catchup.catchup_node.StackedPr(1601, "上の PR")])
+    four = render(node, stacked=[catchup.catchup_node.StackedPr(n, f"PR {n}") for n in (1601, 1602, 1603, 1604)])
     gone = render(pr(baseRefName="feat/x", baseRef=None))
     none = render(pr(baseRefName="feat/x", baseRef=assoc()))
     # 同じブランチの PR が 4 件（古い→新しい）。新しい順に 3 件で、私のものは「作者 私」。総数 9 なら残りを断る
@@ -182,7 +180,7 @@ def _received(**over):
 
 def _legacy(node):
     # assignedActors の無い GitHub で取り直した形。assignee は login しか持たない
-    return render(dict(node, assigneeKindsUnknown=True))
+    return render(dataclasses.replace(node, kinds_unknown=True))
 
 
 def _formal_requests_and_reviews(s):

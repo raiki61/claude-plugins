@@ -9,42 +9,50 @@ fetch_all() はカーソルで最後のページまで取り、GraphQL のエラ
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghpage.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/ghpage.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghpage.py。
 
+from __future__ import annotations
+
 import json
 import sys
+from collections.abc import Callable, Collection, Sequence
+from typing import Any, Optional, TypeVar
 
+import ghnode
 from ghcli import gh
-from turn import missing_only
+
+T = TypeVar("T")
 
 
 class MissingField(Exception):
     """問い合わせたフィールドをその GitHub が持たない（graphql-ruby の静的検証の undefinedField）"""
 
 
-def stop_on_errors(data):
-    """GraphQL の答えにエラーがあれば止める。なければそのまま返す"""
-    if data.get("errors"):
-        sys.exit("GraphQL エラー: " + json.dumps(data["errors"], ensure_ascii=False))
-    return data
+def stop_on_errors(errors: Sequence[ghnode.GraphError]) -> None:
+    """GraphQL の答えにエラーがあれば止める"""
+    if errors:
+        sys.exit("GraphQL エラー: " + json.dumps([e.raw for e in errors], ensure_ascii=False))
 
 
-def fetch_all(query, owner, name, field, optional=()):
-    """repository の一覧 field（"pullRequests" など）の全ページを、カーソル（$cursor）で最後のページまで取る。
+def fetch_all(query: str, owner: str, name: str, field: str, read: Callable[[ghnode.Raw], T],
+              optional: Collection[str] = ()) -> list[T]:
+    """repository の一覧 field（"pullRequests" など）の全ページを、カーソル（$cursor）で最後のページまで取り、1 件ずつ read で直す。
     optional に挙げたフィールドがないと返ったときだけ MissingField を投げ、ほかのエラーは止める"""
     args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name]
-    nodes, cursor = [], None
+    found: list[T] = []
+    cursor: Optional[str] = None
     while True:
-        data = json.loads(gh(*args, *(["-f", "cursor=" + cursor] if cursor else []), graphql_errors=bool(optional)))
-        if missing_only(data.get("errors"), optional):
+        answer = ghnode.answer(gh(*args, *(["-f", "cursor=" + cursor] if cursor else []), graphql_errors=bool(optional)))
+        if answer.missing_only(optional):
             raise MissingField()
-        conn = stop_on_errors(data)["data"]["repository"][field]
-        nodes += conn["nodes"]
-        if not conn["pageInfo"]["hasNextPage"]:
-            return nodes
-        cursor = conn["pageInfo"]["endCursor"]
+        stop_on_errors(answer.errors)
+        page = answer.data["repository"][field]
+        found += map(read, page["nodes"])
+        if not page["pageInfo"]["hasNextPage"]:
+            return found
+        cursor = page["pageInfo"]["endCursor"]
 
 
-def truncated(conn, what, where):
+def truncated(conn: ghnode.Conn[Any], what: str, where: str) -> Optional[str]:
     """取得上限に当たったら、その旨の 1 行。全件取れていれば None。"""
-    if conn["totalCount"] > len(conn["nodes"]):
-        return f"{where}: {what} {conn['totalCount']} 件のうち {len(conn['nodes'])} 件しか見ていない"
+    if conn.missing:
+        return f"{where}: {what} {conn.total} 件のうち {len(conn.nodes)} 件しか見ていない"
     return None

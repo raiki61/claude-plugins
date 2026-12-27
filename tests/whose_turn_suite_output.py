@@ -1,6 +1,6 @@
 """whose-turn の試験の部品: 出力の枠分け（Buckets）・リンク（Links）・bot だけの issue（BotOnlyIssue）・JSON の出力（Json）・catchup との一致（AgreesWithCatchup）・返事の形（ReplyForm）。"""
 import contextlib
-import importlib.util
+import dataclasses
 import io
 import json
 import os
@@ -8,10 +8,12 @@ import re
 import unittest
 
 from unittest import mock
+
+import catchup_case_fixtures
 from whose_turn_suite_fixtures import (
-    bot, checks, comment, conn, event, flow, full_history, issue, mannequin, pr, report, requested, requests, review, rollup,
-    ROOT, T0, T1, T2, T3, team, thread, tiers, user, whose_turn_facts, whose_turn_posts, whose_turn_report, whose_turn_signals,
-    whose_turn_tiers,
+    bot, checks, comment, conn, event, flow, full_history, ghnode, issue, mannequin, Pending, pr, raw_pr, report, requested,
+    requests, review, rollup, ROOT, T0, T1, T2, T3, team, thread, tiers, user, whose_turn_facts, whose_turn_open,
+    whose_turn_posts, whose_turn_report, whose_turn_scan, whose_turn_signals, whose_turn_tiers,
 )
 
 
@@ -75,30 +77,29 @@ class Buckets(unittest.TestCase):
         self.assertNotIn("  Copilot — ", self.render(mixed, args=("--all",)))
 
     def test_a_github_without_assigned_actors_keeps_the_pr_with_the_author(self):
-        def legacy(*assignees):
-            return pr(number=1, assignees=conn(*assignees), commits=rollup(checks("FAILURE")))
+        def legacy(*assignees, **kw):
+            return pr(number=1, assignees=conn(*assignees), commits=rollup(checks("FAILURE")), **kw)
 
         self.assertNotIn("assignedActors", self.render(legacy(user("bob"))))
         for assignees in (({"login": "bob"},), (user("bob"),), ({"login": "Copilot"},)):
             with self.subTest(assignees=assignees):
                 other = assignees[0]["login"]
                 out = report(legacy(*assignees), who="alice", legacy=True)
-                self.assertIn(flow.KINDS_NOT_SEEN, out)
+                self.assertIn(whose_turn_scan.KINDS_NOT_SEEN, out)
                 self.assertEqual(self.bucket(out), "自分の番")
                 self.assertNotIn("担当に渡した PR", out)
-                p = legacy(*assignees)
-                p["assigneeKindsUnknown"] = True
+                p = legacy(*assignees, kinds_unknown=True)
                 self.assertEqual(flow.turn.owners(p), ["alice"])
                 self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p)), {"alice": (["ci_red"], T2), other: (["assigned"], T0)})
                 self.assertIn("作者: alice", whose_turn_facts.pr_facts(p, other))
                 # 渡した未依頼は、誰も発言していなくても作者の相手の番（/catchup の「担当 X 待ち」と同じ読み）
-                unasked = pr(number=1, assignees=conn(*assignees), assigneeKindsUnknown=True)
+                unasked = pr(number=1, assignees=conn(*assignees), kinds_unknown=True)
                 self.assertEqual(tiers(unasked), {"alice": 3, other: 0})
 
     def test_a_handed_unrequested_pr_on_a_github_without_kinds_stays_mine_while_i_owe_a_thread(self):
         p = pr(
             assignees=conn({"login": "bob"}),
-            assigneeKindsUnknown=True,
+            kinds_unknown=True,
             reviewThreads=conn(thread(comment(user("carol"), T1, "これは？"))),
         )
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["alice"][0], ["unrequested", "thread_reply"])
@@ -149,8 +150,9 @@ class Buckets(unittest.TestCase):
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"][0], ["merge"])
         self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 0)
         # 問いの後に本人が最後に発言したなら、作者が持つ PR と同じく相手の番
-        p["comments"] = conn(comment(user("bob"), T3, "返事を待ってからマージします"))
-        self.assertEqual(self.bucket(self.render(p, who="bob")), "相手の番")
+        waited = dataclasses.replace(p, comments=ghnode.conn(
+            conn(comment(user("bob"), T3, "返事を待ってからマージします")), ghnode.comment))
+        self.assertEqual(self.bucket(self.render(waited, who="bob")), "相手の番")
 
     def test_the_holders_own_question_does_not_pull_the_days_back(self):
         p = pr(
@@ -162,8 +164,7 @@ class Buckets(unittest.TestCase):
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"], (["merge"], T3))
         self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"], (0, T3))
         # 持ち主でない人には返答待ちが立ち、段と日数を決める
-        asked = pr(reviewThreads=conn(thread(comment(user("carol"), T0, "これは？"))))
-        asked["pendingReview"] = {"by": "carol", "comments": 1, "since": T2}
+        asked = pr(reviewThreads=conn(thread(comment(user("carol"), T0, "これは？"))), pending=Pending("carol", 1, T2))
         self.assertEqual(whose_turn_tiers.pr_tiers(asked)["carol"], (3, T0))
 
     def test_a_reply_in_the_holders_question_thread_counts_like_one_in_the_body(self):
@@ -233,9 +234,8 @@ class Buckets(unittest.TestCase):
                         number=1,
                         assignees=conn(user("alice"), user("bob")),
                         comments=conn(comment(user(last), T3, "扱いはお任せします")) if last else conn(),
+                        kinds_unknown=legacy,
                     )
-                    if legacy:
-                        p["assigneeKindsUnknown"] = True
                     self.assertEqual(whose_turn_tiers.pr_tiers(p)["alice"][0], 2)
                     self.assertEqual(self.bucket(report(p, who="alice", legacy=legacy)), "自分の番")
 
@@ -429,9 +429,9 @@ class BotOnlyIssue(unittest.TestCase):
     できる人が居ないので「Bot だけが担当」に別に数える。どちらも誰の一覧にも出ない。"""
 
     def test_issue_query_reads_the_kind_of_assignee(self):
-        self.assertIn(flow.turn.ASSIGNEES, flow.ISSUE_QUERY)
-        self.assertIn(flow.turn.LEGACY_ASSIGNEES, flow.LEGACY_ISSUE_QUERY)
-        self.assertNotIn(flow.turn.KINDS_FIELD, flow.LEGACY_ISSUE_QUERY)
+        self.assertIn(flow.turn.ASSIGNEES, whose_turn_open.ISSUE_QUERY)
+        self.assertIn(flow.turn.LEGACY_ASSIGNEES, whose_turn_open.LEGACY_ISSUE_QUERY)
+        self.assertNotIn(flow.turn.KINDS_FIELD, whose_turn_open.LEGACY_ISSUE_QUERY)
 
     def test_bot_only_issue_is_counted_apart_from_unassigned(self):
         issues = [issue(number=1), issue(number=2, assignees=[bot("Copilot")]),
@@ -442,7 +442,7 @@ class BotOnlyIssue(unittest.TestCase):
         self.assertEqual([i["number"] for i in out["assigned_issues"]], [3])
         text = report(issues=issues, who="bob")
         self.assertIn("（issue の担当未設定 1 件と Bot だけが担当の 1 件は誰の一覧にも出ない）", text)
-        self.assertNotIn(flow.ISSUE_KINDS_NOT_SEEN, text)
+        self.assertNotIn(whose_turn_scan.ISSUE_KINDS_NOT_SEEN, text)
         # Bot だけの issue が無ければ、前と同じ言い方
         self.assertIn("（issue の担当未設定 1 件は誰の一覧にも出ない）", report(issues=issues[:1], who="bob"))
 
@@ -452,7 +452,7 @@ class BotOnlyIssue(unittest.TestCase):
         self.assertIsNone(out["scope"]["bot_only_issues"])
         self.assertEqual([i["number"] for i in out["assigned_issues"]], [3])
         text = report(issues=issues, who="bob", legacy=True)
-        self.assertIn(flow.ISSUE_KINDS_NOT_SEEN, text)
+        self.assertIn(whose_turn_scan.ISSUE_KINDS_NOT_SEEN, text)
         self.assertIn("（issue の担当未設定 0 件は誰の一覧にも出ない）", text)
 
 
@@ -534,7 +534,7 @@ class Json(unittest.TestCase):
         cut = {"data": {"nodes": [{"id": ask["id"], "reactions": {"totalCount": 60, "nodes": []}}]}}
         buf = io.StringIO()
         with (
-            mock.patch.object(flow, "fetch_all", lambda _q, _o, _n, field, optional=(): [p] if field == "pullRequests" else []),
+            mock.patch.object(flow, "fetch_all", lambda _q, _o, _n, field, _read, optional=(): [p] if field == "pullRequests" else []),
             mock.patch.object(flow, "gh", lambda *_a, **_kw: json.dumps(cut)),
             contextlib.redirect_stdout(buf),
         ):
@@ -628,7 +628,7 @@ class Json(unittest.TestCase):
         p = pr(number=5, isDraft=True, timelineItems=conn(back),
                comments=conn(comment(user("bob"), T0, "ここを直して"),
                              comment(user("alice"), T2, "@bob 直しました。もう一度見て")))
-        self.assertTrue(whose_turn_posts.pr_unanswered(p)["bob"]["reply_to_own"])
+        self.assertTrue(whose_turn_posts.pr_unanswered(p)["bob"].reply_to_own)
 
     def test_json_a_mention_of_the_silent_author_uses_the_authors_spelling(self):
         # 作者 carol は発言していない。@Carol は作者への呼びかけで、別の人（レビュアー）にしない
@@ -713,27 +713,25 @@ class AgreesWithCatchup(unittest.TestCase):
 
     KINDS = ("rerequest", "review_requested", "unrequested")
 
-    @classmethod
-    def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location("catchup", ROOT / "attention" / "scripts" / "catchup.py")
-        cls.catchup = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cls.catchup)
+    catchup = catchup_case_fixtures.catchup
 
-    def as_catchup(self, p):
+    def as_catchup(self, **kw):
+        p = raw_pr(**kw)
         latest = {}
         for r in sorted(p["reviews"]["nodes"], key=lambda r: r["submittedAt"] or ""):
-            latest[flow.login(r["author"])] = r
+            latest[(r["author"] or {}).get("login")] = r
         events = [e for e in p["timelineItems"]["nodes"] if e["__typename"] == "ReviewRequestedEvent"]
-        return dict(p, __typename="PullRequest", mergeable="MERGEABLE",
-                    latestReviews=conn(*latest.values()), requestEvents=conn(*events))
+        shared = ("author", "assignees", "reviewRequests", "reviews", "reviewDecision", "isDraft", "latestOpinionatedReviews")
+        return catchup_case_fixtures.pr(**{k: p[k] for k in shared}, latestReviews=conn(*latest.values()), requestEvents=conn(*events))
 
-    def both(self, p):
+    def both(self, kinds_unknown=False, **kw):
+        p = pr(kinds_unknown=kinds_unknown, **kw)
         whose = {who: kind for who, kind, _ in whose_turn_tiers.pr_balls(p) if kind in self.KINDS}
-        node = self.as_catchup(p)
+        node = dataclasses.replace(self.as_catchup(**kw), kinds_unknown=kinds_unknown)
         kinds, _ = self.catchup.catchup_judge.formal_state(node)
         held = {who: kind for who, kind in kinds.items() if kind in self.KINDS}
         # 理由の表で、担当の印でない理由（ターンの根拠）を持つ人も同じ
-        table = self.catchup.catchup_judge.reason_table(node, False)
+        table = self.catchup.catchup_judge.reason_table(node, ())
         owes = {who for who, rs in table.items() if any(r != self.catchup.catchup_judge.ASSIGNED for r in rs)}
         return whose, held, owes
 
@@ -757,11 +755,11 @@ class AgreesWithCatchup(unittest.TestCase):
             ("bot_assigned", dict(assignees=conn(bot("Copilot")), reviews=carol_review), {"alice": "rerequest"}),
             ("bot_review", dict(assignees=conn(user("bob")), reviews=conn(review(bot(), "COMMENTED", T2))),
              {"bob": "unrequested"}),
-            ("legacy", dict(assignees=conn({"login": "bob"}), reviews=carol_review, assigneeKindsUnknown=True),
+            ("legacy", dict(assignees=conn({"login": "bob"}), reviews=carol_review, kinds_unknown=True),
              {"alice": "rerequest"}),
         ):
             with self.subTest(name):
-                whose, held, owes = self.both(pr(**kw))
+                whose, held, owes = self.both(**kw)
                 self.assertEqual(whose, want)
                 self.assertEqual(held, want)
                 self.assertEqual(owes, set(want))

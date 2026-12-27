@@ -99,14 +99,14 @@ def _thread_turn_rules():
         thread("app/new.py", False, comment(T1, ME, "q2"), comment(T4, "other", "新しい返事"))]))
 
     def turns(node):
-        return [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(node, ME)]
+        return [th.my_turn for th in catchup.catchup_judge.unresolved_threads(node, ME)]
     ev, _, _ = catchup.catchup_events.collect_events(two, ME, "")
     ask = catchup.catchup_judge.find_ask(ev, two, ME, None, False)
     want = {
         "bot_last_not_mine": not catchup.catchup_judge.threads_awaiting(after_bot, ME) and turns(after_bot) == [False],
         "others_thread_not_mine": turns(others) == [False],
         "own_new_thread_mine": turns(own_new) == [True],
-        "newest_ask": bool(ask) and ask["text"] == "新しい返事",
+        "newest_ask": bool(ask) and ask.said.text == "新しい返事",
     }
     return verdict("THREAD_RULES", want, str(want) + str(ask))
 
@@ -127,8 +127,7 @@ def _cap():
 def _cap_checks():
     """CI のチェックが取得の上限（100 件）を超えていれば、緑の 100 件だけで「全 pass」と言い切らず、残りを見ていないと
     申告する。前は totalCount を取っていて比べず、101 件目以降の赤を黙って落とした。"""
-    head = checks(*[check_run(f"job{i}", "SUCCESS") for i in range(100)])
-    head["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 120
+    head = checks(*[check_run(f"job{i}", "SUCCESS") for i in range(100)], total=120)
     out = render(pr(head=head))
     node = pr(head=head)
     status = {s["key"]: s for s in catchup.catchup_page.page_status(node, ME, [], 0, 100)}

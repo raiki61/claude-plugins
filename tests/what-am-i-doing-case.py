@@ -23,6 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location(
     "what-am-i-doing", ROOT / "attention" / "scripts" / "what-am-i-doing.py")
 wai = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = wai  # dataclass は、定義するモジュールを sys.modules から引く
 spec.loader.exec_module(wai)
 
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -232,7 +233,7 @@ def _dirty(tmp):
     出力全体を strip すると 1 行目の先頭空白が消え、桁で切ると 1 文字欠ける。"""
     stripped = "M deploy/local/README.adoc\0 M hack/prune-disk.sh\0?? new.txt\0"
     ft = wai.changemap.filetree
-    got = [e["path"] for e in ft.entries_from_records(ft.porcelain_records(stripped))]
+    got = [e.path for e in ft.entries_from_records(ft.porcelain_records(stripped))]
     want = ["deploy/local/README.adoc", "hack/prune-disk.sh", "new.txt"]
     return ("DIRTY_OK" if got == want else f"DIRTY_NG {got}")
 

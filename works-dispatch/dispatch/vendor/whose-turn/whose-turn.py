@@ -98,176 +98,85 @@ Bash の出力に乗って、また退避される。
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/whose-turn.py、写しは works-dispatch/dispatch/vendor/whose-turn/whose-turn.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/whose-turn.py。
 
+from __future__ import annotations
+
 import argparse
 import concurrent.futures
+import dataclasses
 import datetime as dt
+import io
 import json
 import os
-import shutil
-import subprocess
 import sys
+from collections.abc import Callable, Sequence
+from typing import Optional, TypeVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import ghnode  # noqa: E402 — GitHub の答えを直す型。/catchup と共用
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/catchup と共用
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/catchup と共用
 from ghpage import MissingField, fetch_all, stop_on_errors, truncated  # noqa: E402 — 全ページの取得と上限の行
 import turn  # noqa: E402 — PR のターンの持ち主と指摘対応の判定。/catchup と共用
-from people import REVIEWER, assigned_people, assignee_nodes, login, team_slug  # noqa: E402 — 人の事実。/catchup と共用
-# ここから下の 4 本は /whose-turn だけの部品（置き場と依存の向きは docs/code-layout.md の「/whose-turn の判定と報告」）
+# ここから下は /whose-turn だけの部品（置き場と依存の向きは docs/code-layout.md の「/whose-turn の判定と報告」）
+import whose_turn_open as opened  # noqa: E402 — 問い（GraphQL）と、答えを直す型
 import whose_turn_posts  # noqa: E402 — 発言・メンション・時刻と幅の読み
-import whose_turn_signals  # noqa: E402 — PR 1 件から立つ信号（誰のターンか）
-import whose_turn_tiers  # noqa: E402 — 信号を人ごとにまとめて 4 段に分ける
 import whose_turn_report  # noqa: E402 — --json と文の報告の形（行に添える事実は whose_turn_facts）
+import whose_turn_scan  # noqa: E402 — 全件の判定（信号は whose_turn_signals・段は whose_turn_tiers）
+
+ItemT = TypeVar("ItemT", bound=ghnode.Item)
 
 for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
+    if isinstance(_stream, io.TextIOWrapper):
         _stream.reconfigure(encoding="utf-8", errors="replace")
-
-NOT_SEEN = """\
-見ていないもの:
-  - メンションの中身（質問か FYI か）と、返信が要るかの判断。抜粋と事実だけ出す
-  - GitHub の外（チャット・口頭）での返答
-  - Projects のフィールドと通知 API（トークンに read:project / notifications がない）
-  - Team 宛のレビュー依頼の所属展開{teams}
-  - どこにも記録されていない担当（assignee 未設定の件数は上に出す）
-  - 本文コメントで来た指摘と返信の噛み合い。スレッドと違い返信が紐づかないので、最後の
-    発言者しか見ていない（相手の指摘の後に別の話で発言すると、返したことになる）{unverified}
-  - スレッドの入力データは最後の発言だけ。そこまでの経緯が要るなら gh で読む
-  - 切り出し先は「この PR より後に立った open な issue / PR」に限る。close 済み・
-    別リポジトリの行き先は見ない{kinds}"""
-
-# assignedActors のない GitHub（GHES。cli/cli の featuredetection も actor の API を github.com に限る）
-KINDS_NOT_SEEN = """
-  - PR の assignee が人か Bot か（この GitHub は assignedActors を返さない。assignee の種別が
-    取れないので、作者のターンを assignee へ移さず起票者が持つ形で出した。Bot の assignee も人として
-    数えて担当の行を立て、起票者が入っていない assignee がいる未依頼の PR は、渡した扱いにして起票者の
-    「相手の番」に置いた）"""
-ISSUE_KINDS_NOT_SEEN = """
-  - issue の assignee が人か Bot か（この GitHub は assignedActors を返さない。Bot だけが担当の
-    issue も誰の一覧にも出ないが、見分けられないので数えていない）"""
-
-ACTOR = "{ login __typename }"
-
-def pr_query(assignees):
-    return f"""
-query($owner: String!, $name: String!, $cursor: String) {{
-  repository(owner: $owner, name: $name) {{
-    pullRequests(first: 10, states: OPEN, after: $cursor) {{
-      pageInfo {{ hasNextPage endCursor }}
-      nodes {{
-        number title url headRefName isDraft reviewDecision mergeStateStatus createdAt updatedAt
-        body additions deletions changedFiles
-        author {ACTOR}
-        {assignees}
-        reviewRequests(first: 20) {{ totalCount nodes {{ requestedReviewer {REVIEWER} }} }}
-        reviews(last: 100) {{ totalCount nodes {{ id state createdAt submittedAt body author {ACTOR} }} }}
-        {turn.OPINIONS}
-        comments(last: 100) {{ totalCount nodes {{ id createdAt body author {ACTOR} }} }}
-        reviewThreads(first: 50) {{ totalCount nodes {{ isResolved isOutdated path line
-          comments(first: 30) {{ totalCount nodes {{ id state createdAt body author {ACTOR} }} }} }} }}
-        timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT, READY_FOR_REVIEW_EVENT,
-                                             CONVERT_TO_DRAFT_EVENT, ASSIGNED_EVENT]) {{
-          nodes {{ __typename
-            ... on ReviewRequestedEvent {{ createdAt requestedReviewer {REVIEWER} }}
-            ... on ReadyForReviewEvent {{ createdAt }}
-            ... on ConvertToDraftEvent {{ createdAt }}
-            ... on AssignedEvent {{ createdAt assignee {{ ... on User {{ login }} }} }} }} }}
-        commits(last: 1) {{ nodes {{ commit {{ committedDate statusCheckRollup {{
-          contexts(first: 100) {{ totalCount nodes {{
-            ... on CheckRun {{ name conclusion completedAt }}
-            ... on StatusContext {{ context state createdAt }} }} }} }} }} }} }}
-      }} }} }} }}
-"""
-
-
-PR_QUERY = pr_query(turn.ASSIGNEES)
-LEGACY_PR_QUERY = pr_query(turn.LEGACY_ASSIGNEES)
-
-# メンション候補の投稿だけ、本人のリアクション（👍 で済ませた返答）を後から引く。
-# 本体クエリに入れると GraphQL の資源上限に当たる（実測: issue 40 件/ページで "Resource limits exceeded"）
-REACTIONS_QUERY = """
-query($ids: [ID!]!) {
-  nodes(ids: $ids) { id
-    ... on Issue { reactions(first: 50) { totalCount nodes { user { login } } } }
-    ... on IssueComment { reactions(first: 50) { totalCount nodes { user { login } } } }
-    ... on PullRequestReview { reactions(first: 50) { totalCount nodes { user { login } } } }
-    ... on PullRequestReviewComment { reactions(first: 50) { totalCount nodes { user { login } } } } } }
-"""
-
-def issue_query(assignees):
-    return f"""
-query($owner: String!, $name: String!, $cursor: String) {{
-  repository(owner: $owner, name: $name) {{
-    issues(first: 40, states: OPEN, after: $cursor) {{
-      pageInfo {{ hasNextPage endCursor }}
-      nodes {{
-        id number title url createdAt updatedAt body
-        author {ACTOR}
-        {assignees}
-        comments(last: 100) {{ totalCount nodes {{ id createdAt body author {ACTOR} }} }}
-        timelineItems(last: 100, itemTypes: [ASSIGNED_EVENT, CROSS_REFERENCED_EVENT]) {{
-          nodes {{ __typename
-            ... on AssignedEvent {{ createdAt assignee {{ ... on User {{ login }} }} }}
-            ... on CrossReferencedEvent {{ source {{ __typename
-              ... on PullRequest {{ number state }} }} }} }} }}
-      }} }} }} }}
-"""
-
-
-ISSUE_QUERY = issue_query(turn.ASSIGNEES)
-LEGACY_ISSUE_QUERY = issue_query(turn.LEGACY_ASSIGNEES)
-
 
 # ---- 取得 ------------------------------------------------------------------
 
 
-def fetch_kinds(query, legacy, owner, name, field):
+def fetch_kinds(query: str, legacy: str, owner: str, name: str, field: str, read: Callable[[ghnode.Raw], ItemT]) -> list[ItemT]:
     """open な PR か issue の全件。assignedActors のない GitHub では種別なしで取り直す——止めると、その GitHub では
-    /whose-turn が丸ごと走らない。取り直したものには assigneeKindsUnknown の印を付ける"""
+    /whose-turn が丸ごと走らない。取り直したものには kinds_unknown の印を付ける"""
     try:
-        return fetch_all(query, owner, name, field, optional={turn.KINDS_FIELD})
+        return fetch_all(query, owner, name, field, read, optional={turn.KINDS_FIELD})
     except MissingField:
-        nodes = fetch_all(legacy, owner, name, field)
-        for n in nodes:
-            n["assigneeKindsUnknown"] = True
-        return nodes
+        return [dataclasses.replace(item, kinds_unknown=True) for item in fetch_all(legacy, owner, name, field, read)]
 
 
-def fetch_prs(owner, name):
-    return fetch_kinds(PR_QUERY, LEGACY_PR_QUERY, owner, name, "pullRequests")
+def fetch_prs(owner: str, name: str) -> list[opened.OpenPr]:
+    return fetch_kinds(opened.PR_QUERY, opened.LEGACY_PR_QUERY, owner, name, "pullRequests", opened.read_pr)
 
 
-def fetch_issues(owner, name):
-    return fetch_kinds(ISSUE_QUERY, LEGACY_ISSUE_QUERY, owner, name, "issues")
+def fetch_issues(owner: str, name: str) -> list[opened.OpenIssue]:
+    return fetch_kinds(opened.ISSUE_QUERY, opened.LEGACY_ISSUE_QUERY, owner, name, "issues", opened.read_issue)
 
 
-def fill_reactions(waits):
-    """メンション候補の投稿に、呼ばれた本人がリアクションしているかを埋める。戻り値は上限到達の行。"""
-    ids = sorted({info["post_id"] for _, info, _ in waits})
-    reactors, limits = {}, []
+def fetch_reactions(ids: Sequence[str]) -> list[opened.Reactions]:
+    """投稿ごとのリアクション。50 件ずつ引く。"""
+    found: list[opened.Reactions] = []
     for start in range(0, len(ids), 50):
-        batch = ids[start : start + 50]
-        args = ["api", "graphql", "-f", "query=" + REACTIONS_QUERY] + [
-            a for i in batch for a in ("-f", f"ids[]={i}")
-        ]
-        data = json.loads(gh(*args, graphql_errors=True))
+        batch = [a for i in ids[start : start + 50] for a in ("-f", f"ids[]={i}")]
+        answer = ghnode.answer(gh("api", "graphql", "-f", "query=" + opened.REACTIONS_QUERY, *batch, graphql_errors=True))
         # 本体の取得から今までの間に発言が消えると、その id は NOT_FOUND で null になる。それだけは進め、ほかのエラーは止める
-        stop_on_errors({"errors": [e for e in data.get("errors") or [] if e.get("type") != "NOT_FOUND"]})
-        for node in data["data"]["nodes"]:
-            if not node:
-                continue
-            reactors[node["id"]] = {
-                login(r["user"]) for r in node["reactions"]["nodes"]
-            }
-            limits.append(truncated(node["reactions"], "リアクション", node["id"]))
-    for who, info, _ in waits:
-        info["reacted"] = any(whose_turn_posts.same_login(who, r) for r in reactors.get(info["post_id"], ()))
-    return [w for w in limits if w]
+        stop_on_errors([e for e in answer.errors if e.kind != "NOT_FOUND"])
+        found += opened.read_reactions(answer.data)
+    return found
 
 
-def parser():
+def fill_reactions(waits: Sequence[whose_turn_scan.Wait]) -> tuple[list[whose_turn_scan.Wait], list[str]]:
+    """メンション候補の投稿に、呼ばれた本人がリアクションしているかを埋めた並びと、上限到達の行。"""
+    found = fetch_reactions(sorted({w.info.post_id for w in waits}))
+    logins = {r.post_id: r.logins.nodes for r in found}
+    cuts = [truncated(r.logins, "リアクション", r.post_id) for r in found]
+    return [_with_reaction(w, logins.get(w.info.post_id, ())) for w in waits], [line for line in cuts if line]
+
+
+def _with_reaction(w: whose_turn_scan.Wait, logins: Sequence[Optional[str]]) -> whose_turn_scan.Wait:
+    reacted = any(whose_turn_posts.same_login(w.who, r) for r in logins)
+    return w._replace(info=dataclasses.replace(w.info, reacted=reacted))
+
+
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        description=__doc__ + "\n" + NOT_SEEN.format(teams="", unverified="", kinds=""),
+        description=__doc__ + "\n" + whose_turn_scan.NOT_SEEN.format(teams="", unverified="", kinds=""),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument(
@@ -292,7 +201,7 @@ def parser():
     return ap
 
 
-def main(argv=None):
+def main(argv: Optional[Sequence[str]] = None) -> None:
     ap = parser()
     a = ap.parse_args(argv)
     if not a.out:
@@ -302,147 +211,24 @@ def main(argv=None):
     )
 
 
-def report(a):
-    s = Scan.run(a)
+def report(a: argparse.Namespace) -> None:
+    s = scan(a)
     if a.json:
         print(json.dumps(whose_turn_report.json_report(s), ensure_ascii=False, indent=2))
         return
     whose_turn_report.text_report(s)
 
 
-class Scan:
-    """report が 1 回の走査で集めて判定した事実。--json（json_report）と文の報告（text_report）は同じ値から組む。
-    自分の番か・誰のスレッドかなどの見出しの外の値（日数・役割・URL・数）は、ここで構造に組んでから出す
-    （docs/standards/machine-readable-values.md の決まり 1）。"""
-
-    @classmethod
-    def run(cls, a):
-        repo = (
-            a.repo
-            or gh(
-                "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"
-            ).strip()
-        )
-        owner, name = repo.split("/", 1)
-        me = a.login or gh("api", "user", "--jq", ".login").strip()
-        now = dt.datetime.now(dt.timezone.utc)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            prs_f = pool.submit(fetch_prs, owner, name)
-            issues_f = pool.submit(fetch_issues, owner, name)
-            prs, issues = prs_f.result(), issues_f.result()
-        # 判定に入る前に一度だけ落とす。読む側が 1 箇所でも生データを見ると、そこだけ下書きが混ざる
-        for p in prs:
-            whose_turn_signals.drop_pending(p)
-        return cls(a, repo, me, now, prs, issues)
-
-    def __init__(self, a, repo, me, now, prs, issues):
-        self.a, self.repo, self.me, self.now, self.prs, self.issues = a, repo, me, now, prs, issues
-        self.limits = []
-        self.limited = set()  # 走査の上限に当たった PR の番号（--json の limited。判定が取りこぼしの上に立っている）
-        self.balls = {}  # (who, pr number) -> (段, いつから)
-        pr_waits = self._judge_prs()
-        issue_waits = self._judge_issues()
-        self.limits += fill_reactions(pr_waits + issue_waits)
-        self.limits = [w for w in self.limits if w]
-        self._count_scope()
-        self.by_number = {p["number"]: p for p in prs}
-        # 逃がした先は issue とは限らない。open な PR も行き先として引ける形にする
-        self.targets = {x["number"]: x for x in issues + prs}
-        self.people = sorted({w for w, _ in self.balls}, key=str) if a.all else [me]
-        # メンションは古い順。ここで一度並べ、絞った部分集合も同じ順のまま使う
-        self.waits_all = sorted(pr_waits + issue_waits, key=lambda w: w[1]["since"])
-        self.waits = self.waits_all if a.all else [w for w in self.waits_all if whose_turn_posts.same_login(w[0], me)]
-        self.asg = [i for i in issues if me in assigned_people(i)]
-        self._blind_spots()
-
-    def _judge_prs(self):
-        """PR ごとに、走査の上限・人ごとの段・返していないメンションを集める。戻り値は PR のメンション [(誰, 情報, PR)]。"""
-        pr_waits = []  # (who, info, pr)
-        for p in self.prs:
-            hit = [w for w in whose_turn_posts.limits_of_pr(p) if w]
-            # 履歴（timelineItems）は上限の行に出さない（totalCount が使えない）が、ターンの判定はレビュー依頼などの出来事で
-            # 決まるので、last: 100 で 100 件ちょうど取れたら古い方が切れている恐れがあるとして limited に入れる
-            if hit or whose_turn_posts.timeline_cut(p):
-                self.limited.add(p["number"])
-            self.limits += hit
-            # draft の PR は、最後に draft へ戻した時でレビュー依頼を数えるかが変わる（counted_requests）。履歴が切れていると
-            # 戻した時も依頼の時も取りこぼしうるので、limited だけでなく limits（走査の上限に当たったものの一覧）にも出す
-            if p["isDraft"] and whose_turn_posts.timeline_cut(p):
-                self.limits.append(f"#{p['number']}: 履歴が {whose_turn_posts.TIMELINE_LAST} 件で切れている。最後に draft へ戻した時を取りこぼし、"
-                                   "戻す前のレビュー依頼をレビュアーのターンに数えた恐れがある")
-            for who, ball in whose_turn_tiers.pr_tiers(p).items():
-                self.balls[(who, p["number"])] = ball
-            pr_waits += [(who, info, p) for who, info in whose_turn_posts.pr_unanswered(p, [self.me, *whose_turn_posts.participants(p)]).items()]
-        return pr_waits
-
-    def _judge_issues(self):
-        """issue ごとに、走査の上限と返していないメンションを集める。戻り値は issue のメンション [(誰, 情報, issue)]。"""
-        issue_waits = []
-        for i in self.issues:
-            self.limits += whose_turn_posts.limits_of_issue(i)
-            issue_waits += [
-                (who, info, i) for who, info in whose_turn_posts.unanswered(whose_turn_posts.posts_of_issue(i), [self.me, *whose_turn_posts.participants(i)]).items()
-            ]
-        return issue_waits
-
-    def _count_scope(self):
-        # 担当未設定は Bot も担当に数える（Copilot に振った issue は担当の居る issue）。Bot だけが担当の issue は返答できる人が居らず、それも誰の一覧にも出ないので、別に数える。種別の取れない
-        # GitHub では見分けられないので None
-        issues = self.issues
-        self.unassigned = sum(1 for i in issues if not assignee_nodes(i))
-        self.bot_only = None if any(i.get("assigneeKindsUnknown") for i in issues) else \
-            sum(1 for i in issues if assignee_nodes(i) and not assigned_people(i))
-
-    def _blind_spots(self):
-        """見ていないもの（not_seen）と、死角の確認（スキルの手順 5）が引く数（teams・unverified）。"""
-        prs = self.prs
-        # draft へ戻す前の Team 宛の依頼は数えない——死角の確認（スキルの手順 5）が Team の所属を引いて自分の番に足すため
-        self.teams = sum(
-            1
-            for p in prs
-            for r in p["reviewRequests"]["nodes"]
-            if team_slug(r["requestedReviewer"]) in whose_turn_signals.counted_requests(p)
-        )
-        unverified = {}
-        for who in self.people:
-            for p in prs:
-                n = len(whose_turn_posts.unverified_replies(p, who))
-                if n:
-                    unverified[p["number"]] = unverified.get(p["number"], 0) + n
-        self.unverified = unverified
-        self.not_seen = NOT_SEEN.format(
-            kinds=(KINDS_NOT_SEEN if any(p.get("assigneeKindsUnknown") for p in prs) else "")
-            + (ISSUE_KINDS_NOT_SEEN if self.bot_only is None else ""),
-            teams=f"（該当 {self.teams} 件）",
-            unverified=(
-                "\n    該当 {} 件（返したことにしている分のあり処）: {}".format(
-                    sum(unverified.values()),
-                    " ".join(f"#{n}" for n in sorted(unverified)),
-                )
-                if unverified
-                else "（該当 0 件）"
-            ),
-        )
-
-    def days(self, ts):
-        return (self.now - dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))).days
-
-    def pr_rows(self, who):
-        """(段, いつから, 番号) を段の順・古い順で。段は並びのキーで、印字はしない"""
-        return sorted((t, since, n) for (w, n), (t, since) in self.balls.items() if w == who)
-
-    def owed_threads(self):
-        """返すターンがあるスレッド。[(誰, 番号, スレッド, 読む発言)] を人の順・番号の順で"""
-        return [
-            (who, n, t, last)
-            for who in self.people
-            for n in sorted(n for w, n in self.balls if w == who)
-            for t, last in whose_turn_signals.turn_threads(self.by_number[n], who)
-        ]
-
-    def assigned_sorted(self):
-        """担当 issue（me の分）を、担当になった時（無ければ作成）の古い順で。"""
-        return sorted(self.asg, key=lambda i: whose_turn_posts.assigned_at(i, self.me) or i["createdAt"])
+def scan(a: argparse.Namespace) -> whose_turn_scan.Scan:
+    """引数の指すリポジトリの、open な PR と issue の全件を取って判定する。"""
+    repo = a.repo or gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").strip()
+    owner, name = repo.split("/", 1)
+    me = a.login or gh("api", "user", "--jq", ".login").strip()
+    view = whose_turn_scan.View(repo, me, dt.datetime.now(dt.timezone.utc), everyone=a.all, materials=a.materials)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        prs = pool.submit(fetch_prs, owner, name)
+        issues = pool.submit(fetch_issues, owner, name)
+        return whose_turn_scan.Scan(view, prs.result(), issues.result(), fill_reactions)
 
 
 if __name__ == "__main__":

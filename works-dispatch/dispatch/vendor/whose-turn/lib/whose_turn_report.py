@@ -1,17 +1,28 @@
 """/whose-turn の報告の形。--json の組み立て（json_report）と、文の報告（text_report。--all・自分だけ・--materials）。
 
-並べる中身は入口 whose-turn.py の Scan が決め、行に添える事実は whose_turn_facts が組む。ここは並べ方と字の形だけを持つ。
+並べる中身はwhose_turn_scan の Scan が決め、行に添える事実は whose_turn_facts が組む。ここは並べ方と字の形だけを持つ。
 """
 
 # shared-copy: attention/scripts/lib/whose_turn_report.py
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_report.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/whose_turn_report.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/whose_turn_report.py。
 
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any, Optional
+
 import ghtext
 import people
 import whose_turn_facts
 import whose_turn_posts
 import whose_turn_signals
+from whose_turn_open import OpenIssue, OpenPr
+from whose_turn_scan import Scan, Wait
+
+Json = dict[str, Any]          # 報告の JSON のオブジェクト 1 つ
+PrRow = tuple[int, str, int]  # (段, いつから, PR の番号)。Scan.pr_rows の 1 行
 
 
 MATERIALS_MARK = "==== ここから下は判定の入力データ。貼らない ===="
@@ -24,23 +35,23 @@ MINE = (0, 1, 2)
 
 
 # (キー, 見出し, 段の選び方)。比べるのはキーで、見出しは印字にだけ使う
-BUCKETS = (("mine", "自分の番", lambda t: t in MINE), ("theirs", "相手の番", lambda t: t not in MINE))
+BUCKETS: tuple[tuple[str, str, Callable[[int], bool]], ...] = (
+    ("mine", "自分の番", lambda t: t in MINE), ("theirs", "相手の番", lambda t: t not in MINE))
 
 
-def json_report(s):
+def json_report(s: Scan) -> Json:
     """--json の報告。キーの意味は各行の注記。読む側（works-dispatch の dispatch）はキーで読む。"""
-    a, me = s.a, s.me
-    data = {
+    data: Json = {
         "schema": 1,
-        "repo": s.repo,
-        "login": me,
-        "generated_at": s.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "repo": s.view.repo,
+        "login": s.view.me,
+        "generated_at": s.view.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         # 「自分の番」の PR（読む側: works-dispatch の dispatch）。集合と並びは sections の me の mine と同じ
         "prs": _mine_items(s),
         # 走査の上限に当たった open な PR の番号（prs にないものも含む）。自分の番かの判定が取りこぼしで外れうる。
         # 判定に効かないリアクションの上限は入れない
         "limited": sorted(s.limited),
-        "all": bool(a.all),
+        "all": s.view.everyone,
         "scope": {"open_prs": len(s.prs), "open_issues": len(s.issues), "unassigned_issues": s.unassigned,
                   # Bot だけが担当の open な issue の数。種別の取れない GitHub では null
                   "bot_only_issues": s.bot_only},
@@ -56,7 +67,7 @@ def json_report(s):
             for who in s.people
         ],
         # 返していないメンション（古い順）。--materials なら text に投稿の全文（1500 字まで）
-        "waits": [_wait_item(s, *w) for w in s.waits],
+        "waits": [_wait_item(s, w) for w in s.waits],
         # 担当 issue（me の分。文の報告は --all のときは出さない）
         "assigned_issues": _issue_items(s),
         "limits": s.limits,
@@ -67,123 +78,126 @@ def json_report(s):
         },
         "not_seen": s.not_seen,
     }
-    if a.materials:
+    if s.view.materials:
         # 返すターンがあるスレッドの、相手の最後の発言の全文（1500 字まで）
         data["threads"] = _thread_items(s)
     return data
 
 
-def _mine_items(s):
+def _mine_items(s: Scan) -> list[Json]:
     """--json の prs。「自分の番」の PR を、文の報告と同じ並びで。"""
-    me, by_number = s.me, s.by_number
+    me = s.view.me
+    mine = [(s.by_number[n], since) for t, since, n in s.pr_rows(me) if t in MINE]
     return [
         {
-            "number": n,
-            "url": by_number[n]["url"],
-            "title": by_number[n]["title"],
-            "head": by_number[n]["headRefName"],
-            "role": whose_turn_facts.role_key(by_number[n], me),
+            "number": p.number,
+            "url": p.url,
+            "title": p.title,
+            "head": p.head_ref,
+            "role": whose_turn_facts.role_key(p, me),
             "days": s.days(since),
             # 返すターンが自分にある、人の未解決スレッドの数（Bot だけのスレッドは数えない）。dispatch が、部署の PR を
             # 部署に回すかと、前に送った後に相手が動いていない PR を開き直すかを、この数で決める
-            "owed_threads": whose_turn_signals.owed_count(by_number[n], me),
+            "owed_threads": whose_turn_signals.owed_count(p, me),
         }
-        for t, since, n in s.pr_rows(me) if t in MINE
+        for p, since in mine
     ]
 
 
-def _issue_items(s):
+def _issue_items(s: Scan) -> list[Json]:
     """--json の assigned_issues。me が担当の issue。"""
-    me = s.me
-    return [
-        {
-            "number": i["number"],
-            "url": i["url"],
-            "title": i["title"],
-            "assigned_days": s.days(whose_turn_posts.assigned_at(i, me)) if whose_turn_posts.assigned_at(i, me) else None,
-            "updated_at": i["updatedAt"],
-            "referenced_by_open_prs": whose_turn_posts.open_prs_referencing(i, s.prs),
-        }
-        for i in s.assigned_sorted()
-    ]
+    return [_issue_item(s, i, whose_turn_posts.assigned_at(i, s.view.me)) for i in s.assigned_sorted()]
 
 
-def _thread_items(s):
+def _issue_item(s: Scan, i: OpenIssue, assigned: Optional[str]) -> Json:
+    return {
+        "number": i.number,
+        "url": i.url,
+        "title": i.title,
+        "assigned_days": s.days(assigned) if assigned else None,
+        "updated_at": i.updated_at,
+        "referenced_by_open_prs": whose_turn_posts.open_prs_referencing(i, s.prs),
+    }
+
+
+def _thread_items(s: Scan) -> list[Json]:
     """--json --materials の threads。返すターンがあるスレッドごとに、相手の最後の発言。"""
     return [
         {
             "who": who,
             "number": n,
-            "url": s.by_number[n]["url"],
-            "path": t["path"],
-            "line": t["line"],
-            "outdated": bool(t["isOutdated"]),
-            "author": people.login(last["author"]),
-            "at": last["createdAt"],
-            "text": whose_turn_posts.cut(ghtext.readable(last["body"]), 1500),
+            "url": s.by_number[n].url,
+            "path": t.path,
+            "line": t.line,
+            "outdated": t.outdated,
+            "author": people.login(last.author),
+            "at": last.at,
+            "text": whose_turn_posts.cut(ghtext.readable(last.body), 1500),
         }
         for who, n, t, last in s.owed_threads()
     ]
 
 
-def _pr_item(s, who, since, n, intro):
+def _pr_item(s: Scan, who: Optional[str], since: str, n: int, intro: bool) -> Json:
     p = s.by_number[n]
-    author = people.login(p["author"])
-    item = {
+    author = people.login(p.author)
+    item: Json = {
         "number": n,
-        "url": p["url"],
-        "title": p["title"],
-        "head": p["headRefName"],
+        "url": p.url,
+        "title": p.title,
+        "head": p.head_ref,
         "author": author,
         "role": whose_turn_facts.role_key(p, who),
         "days": s.days(since),
         # 文の報告の各行の下に並ぶ事実の行（人向けの文。読む側が写すもので、語で分岐しない）
-        "facts": whose_turn_facts.pr_facts(p, who, s.targets, s.repo, intro=intro),
+        "facts": whose_turn_facts.pr_facts(p, who, s.targets, s.view.repo, intro=intro),
     }
     if intro and author != who:
-        item["intro"] = whose_turn_facts.intro_line(p.get("body")) or None
-        item["size"] = (
-            {"files": p["changedFiles"], "additions": p.get("additions", 0), "deletions": p.get("deletions", 0)}
-            if p.get("changedFiles") is not None else None
-        )
+        item["intro"] = whose_turn_facts.intro_line(p.body) or None
+        item["size"] = dataclasses.asdict(p.size) if p.size else None
     return item
 
 
-def _wait_item(s, who, info, item):
-    kind = "pr" if "reviewThreads" in item else "issue"
-    refs = whose_turn_posts.open_prs_referencing(item, s.prs) if kind == "issue" else []
-    out = {
+def _wait_item(s: Scan, w: Wait) -> Json:
+    who, info, item = w
+    pr = item if isinstance(item, OpenPr) else None
+    out: Json = {
         "who": who,
-        "kind": kind,
-        "number": item["number"],
-        "url": item["url"],
-        "title": item["title"],
-        "since": info["since"],
-        "days": s.days(info["since"]),
-        "by": info["by"],
-        "excerpt": info["excerpt"],
-        "reply_to_own": bool(info["reply_to_own"]),
-        "reacted": bool(info["reacted"]),
-        "referenced_by_open_prs": refs,
+        "kind": "pr" if pr else "issue",
+        "number": item.number,
+        "url": item.url,
+        "title": item.title,
+        "since": info.since,
+        "days": s.days(info.since),
+        "by": info.by,
+        "excerpt": info.excerpt,
+        "reply_to_own": info.reply_to_own,
+        "reacted": info.reacted,
+        "referenced_by_open_prs": _referencing(s, item),
         # PR のメンションの役割（sections の role と同じ決め方）。issue には PR の役割がないので null
-        "role": whose_turn_facts.role_key(item, who) if kind == "pr" else None,
+        "role": whose_turn_facts.role_key(pr, who) if pr else None,
         # draft の PR で、最後に draft へ戻した時以前のメンションか。戻す前のレビューの頼みは、作者が直している間は
         # 返さなくてよい（中身がレビューの頼みかは読む側が決める）。issue は false
-        "before_draft": kind == "pr" and whose_turn_posts.before_draft(item, info["since"]),
+        "before_draft": pr is not None and whose_turn_posts.before_draft(pr, info.since),
     }
-    if s.a.materials:
-        out["text"] = whose_turn_posts.cut(info["text"], 1500)
+    if s.view.materials:
+        out["text"] = whose_turn_posts.cut(info.text, 1500)
     return out
+
+
+def _referencing(s: Scan, item: whose_turn_posts.Item) -> list[int]:
+    """メンションの在る issue を参照している open な PR。PR のメンションには出さない"""
+    return whose_turn_posts.open_prs_referencing(item, s.prs) if isinstance(item, OpenIssue) else []
 
 
 # 各行の 2 行目は URL。読む側が番号をリンクにする材料で、番号から組み立てさせない——
 # GHES では host が違い、issue と PR で path も違う（/issues と /pull）
 
 
-def text_report(s):
-    a = s.a
+def text_report(s: Scan) -> None:
+    view = s.view
     print(
-        f"# 残件 — {s.repo} — {'全員' if a.all else s.me} — {s.now.astimezone(whose_turn_posts.LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
+        f"# 残件 — {view.repo} — {'全員' if view.everyone else view.me} — {view.now.astimezone(whose_turn_posts.LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
     )
     print(
         f"  open PR {len(s.prs)} 件・open issue {len(s.issues)} 件を全件判定"
@@ -191,7 +205,7 @@ def text_report(s):
         + "は誰の一覧にも出ない）。"
         "N 日 = 今の状態になってからの日数"
     )
-    if a.all:
+    if view.everyone:
         _text_everyone(s)
     else:
         _text_me(s)
@@ -199,11 +213,11 @@ def text_report(s):
     for w in s.limits:
         print("  " + w)
     print("\n" + s.not_seen)
-    if a.materials:
+    if view.materials:
         _text_materials(s)
 
 
-def _text_everyone(s):
+def _text_everyone(s: Scan) -> None:
     """--all: セクションごとに、人ごとの PR。メンションも人ごと。担当 issue は出さない。"""
     for key, title, keep in BUCKETS:
         print(f"\n## {title} — PR")
@@ -214,18 +228,18 @@ def _text_everyone(s):
             print(f"  {who} — {len(rows)} 件")
             print("\n".join(_pr_lines(s, who, rows, "  ", intro=key == "mine")))
     print("\n## 返していないメンション")
-    for who in sorted({w for w, _, _ in s.waits_all}):
-        mine = [w for w in s.waits_all if w[0] == who]
+    for who in sorted({w.who for w in s.waits_all}):
+        mine = [w for w in s.waits_all if w.who == who]
         print(f"  {who} — {len(mine)} 件")
         print("\n".join(_wait_lines(s, mine, "  ")))
 
 
-def _text_me(s):
-    rows = s.pr_rows(s.me)
+def _text_me(s: Scan) -> None:
+    rows = s.pr_rows(s.view.me)
     for key, title, keep in BUCKETS:
         bucket = [r for r in rows if keep(r[0])]
         print(f"\n## {title} — PR {len(bucket)} 件")
-        print("\n".join(_pr_lines(s, s.me, bucket, intro=key == "mine")))
+        print("\n".join(_pr_lines(s, s.view.me, bucket, intro=key == "mine")))
     # PR と issue は番号が 1 本なので、メンションは種別で分けずに古い順に並べる
     print(f"\n## 返していないメンション — {len(s.waits)} 件")
     print("\n".join(_wait_lines(s, s.waits)))
@@ -233,73 +247,74 @@ def _text_me(s):
     print("\n".join(_issue_lines(s)))
 
 
-def _text_materials(s):
+def _text_materials(s: Scan) -> None:
     """--materials: メンションと、返すターンがあるスレッドの相手の発言の全文（1500 字まで）。"""
     print(f"\n{MATERIALS_MARK}")
     for who, info, item in s.waits:
-        kind = "PR" if "reviewThreads" in item else "issue"
+        kind = "PR" if isinstance(item, OpenPr) else "issue"
+        print(f"\n### {kind} #{item.number} → {who}  {info.by} {whose_turn_posts.local_time(info.since, '%Y-%m-%d')}")
+        print(whose_turn_posts.cut(info.text, 1500))
+    for reader, n, t, last in s.owed_threads():
+        where = t.path + (f":{t.line}" if t.line else "")
+        moved = "・差分が動いた" if t.outdated else ""
         print(
-            f"\n### {kind} #{item['number']} → {who}  {info['by']} {whose_turn_posts.local_time(info['since'], '%Y-%m-%d')}"
+            f"\n### PR #{n} スレッド → {reader}  {where}"
+            f"  {people.login(last.author)} {whose_turn_posts.local_time(last.at, '%Y-%m-%d')}{moved}"
         )
-        print(whose_turn_posts.cut(info["text"], 1500))
-    for who, n, t, last in s.owed_threads():
-        where = t["path"] + (f":{t['line']}" if t["line"] else "")
-        moved = "・差分が動いた" if t["isOutdated"] else ""
-        print(
-            f"\n### PR #{n} スレッド → {who}  {where}"
-            f"  {people.login(last['author'])} {whose_turn_posts.local_time(last['createdAt'], '%Y-%m-%d')}{moved}"
-        )
-        print(whose_turn_posts.cut(ghtext.readable(last["body"]), 1500))
+        print(whose_turn_posts.cut(ghtext.readable(last.body), 1500))
 
 
-def _pr_lines(s, who, rows, indent="", intro=False):
+def _pr_lines(s: Scan, who: Optional[str], rows: Iterable[PrRow], indent: str = "", intro: bool = False) -> list[str]:
     lines = []
     for _, since, n in rows:
         p = s.by_number[n]
         lines.append(
-            f"{indent}  #{n:<5} {s.days(since):>3} 日  {whose_turn_posts.cut(p['title'], 62)}"
+            f"{indent}  #{n:<5} {s.days(since):>3} 日  {whose_turn_posts.cut(p.title, 62)}"
         )
-        lines.append(f"{indent}    {p['url']}")
-        for f in whose_turn_facts.pr_facts(p, who, s.targets, s.repo, intro=intro):
+        lines.append(f"{indent}    {p.url}")
+        for f in whose_turn_facts.pr_facts(p, who, s.targets, s.view.repo, intro=intro):
             lines.append(f"{indent}    {f}")
     return lines
 
 
-def _wait_lines(s, waits, indent=""):
+def _wait_tags(s: Scan, w: Wait) -> list[str]:
+    """メンションの行の末尾に添える事実。"""
+    refs = _referencing(s, w.item)
+    facts = [
+        (w.info.reply_to_own, "直前はあなたの発言"),
+        (w.info.reacted, "あなたが 👍 済み"),
+        (refs, "open PR " + ", ".join(f"#{r}" for r in refs) + " が参照"),
+        (isinstance(w.item, OpenPr) and whose_turn_posts.before_draft(w.item, w.info.since), "draft へ戻す前"),
+    ]
+    return [text for holds, text in facts if holds]
+
+
+def _wait_lines(s: Scan, waits: Sequence[Wait], indent: str = "") -> list[str]:
     lines = []
-    for who, info, item in waits:
-        tags = []
-        if info["reply_to_own"]:
-            tags.append("直前はあなたの発言")
-        if info["reacted"]:
-            tags.append("あなたが 👍 済み")
-        is_pr = "reviewThreads" in item
-        refs = [] if is_pr else whose_turn_posts.open_prs_referencing(item, s.prs)
-        if refs:
-            tags.append("open PR " + ", ".join(f"#{r}" for r in refs) + " が参照")
-        if is_pr and whose_turn_posts.before_draft(item, info["since"]):
-            tags.append("draft へ戻す前")
+    for w in waits:
+        who, info, item = w
+        tags = _wait_tags(s, w)
         lines.append(
-            f"{indent}  #{item['number']:<5} {whose_turn_posts.local_time(info['since'], '%Y-%m-%d')} から {s.days(info['since']):>3} 日  {whose_turn_posts.cut(item['title'], 56)}"
+            f"{indent}  #{item.number:<5} {whose_turn_posts.local_time(info.since, '%Y-%m-%d')} から {s.days(info.since):>3} 日  {whose_turn_posts.cut(item.title, 56)}"
         )
-        lines.append(f"{indent}    {item['url']}")
+        lines.append(f"{indent}    {item.url}")
         # PR のメンションには役割の行を添える。読む側がその番号を自分の番へ移すとき、役割を引き直さずに済む
-        if is_pr:
+        if isinstance(item, OpenPr):
             lines += [f"{indent}    {f}" for f in whose_turn_facts.role_facts(item, who)]
         lines.append(
-            f"{indent}         {info['by']}: 「{info['excerpt']}」"
+            f"{indent}         {info.by}: 「{info.excerpt}」"
             + (f"  [{' / '.join(tags)}]" if tags else "")
         )
     return lines
 
 
-def _issue_lines(s, indent=""):
+def _issue_lines(s: Scan, indent: str = "") -> list[str]:
     lines = []
     for i in s.assigned_sorted():
-        at = whose_turn_posts.assigned_at(i, s.me)
-        stamp = f"{s.days(at):>3} 日" if at else f"最終更新 {whose_turn_posts.local_time(i['updatedAt'], '%Y-%m-%d')}"
+        at = whose_turn_posts.assigned_at(i, s.view.me)
+        stamp = f"{s.days(at):>3} 日" if at else f"最終更新 {whose_turn_posts.local_time(i.updated_at, '%Y-%m-%d')}"
         refs = whose_turn_posts.open_prs_referencing(i, s.prs)
         tag = f"  [open PR {', '.join('#' + str(r) for r in refs)} が参照]" if refs else ""
-        lines.append(f"{indent}  #{i['number']:<5} {stamp}  {whose_turn_posts.cut(i['title'], 62)}{tag}")
-        lines.append(f"{indent}    {i['url']}")
+        lines.append(f"{indent}  #{i.number:<5} {stamp}  {whose_turn_posts.cut(i.title, 62)}{tag}")
+        lines.append(f"{indent}    {i.url}")
     return lines

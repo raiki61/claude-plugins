@@ -4,23 +4,33 @@
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
 
+from __future__ import annotations
+
+import dataclasses
 import functools
-import json
 import os
 import re
 import shutil
 import sys
+from collections.abc import Iterable, Sequence
+from typing import NamedTuple, Optional, Union
 from urllib.parse import quote
 
 from kit import extcmd, gitremote, localgit
 from ghcli import GH_TIMEOUT_SEC, gh
+from ghpage import stop_on_errors
+import ghnode
 import turn
 import people
 import catchup_html
+import catchup_node
 import pagefile
+from catchup_code import ReadLines
+from catchup_node import Node, PullRequest
+from catchup_pagetypes import Head
 
 
-def _pr_fields(assignees):
+def _pr_fields(assignees: str) -> str:
     """query の PullRequest の側で取るフィールド。"""
     return """\
         number title url state isDraft createdAt body
@@ -66,7 +76,7 @@ def _pr_fields(assignees):
 """
 
 
-def _issue_fields(assignees):
+def _issue_fields(assignees: str) -> str:
     """query の Issue の側で取るフィールド。"""
     return """\
         number title url state createdAt body
@@ -83,7 +93,7 @@ def _issue_fields(assignees):
 """
 
 
-def query(assignees):
+def query(assignees: str) -> str:
     return """
 query($owner:String!,$name:String!,$num:Int!){
   repository(owner:$owner,name:$name){
@@ -106,11 +116,13 @@ LEGACY_QUERY = query(turn.LEGACY_ASSIGNEES)
 # ---- 取得 ------------------------------------------------------------------
 
 
-def local_email():
+def local_email() -> str:
     """ローカルの git config の user.email（小文字）。GitHub の login に結び付いていない commit を
     自分のものと見分けるのに使う。git がない・未設定・応答がないなら空文字で、その場合は照合しない
     （本体の報告は成り立つ）。待つ秒は lib/kit/localgit.py の run の既定、gh の秒は lib/ghcli.py。"""
     return (localgit.git("config", "--get", "user.email") or "").strip().lower()
+
+
 URL_RE = re.compile(r"https?://[^/]+/([^/]+)/([^/]+)/(?:pull|issues)/(\d+)")
 
 
@@ -120,14 +132,14 @@ DATE_IN_BRANCH = re.compile(r"(?<!\d)(?:19|20)\d{2}(?:[-_.](?:0[1-9]|1[0-2])(?:[
                             r"|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?!\d)")
 
 
-def branch_number(branch):
+def branch_number(branch: str) -> Optional[int]:
     """ブランチ名の中の issue / PR 番号。区切り（/ _ -）に挟まれた数字だけを取る——`python3.12` の
     12 や `node-20.x` の 20 を番号にしない。1 桁も通す（issue-9）。日付（DATE_IN_BRANCH）は番号にしない。なければ None。"""
-    m = re.search(r"(?:^|[/_-])#?(\d+)(?=[/_-]|$)", DATE_IN_BRANCH.sub("/", branch or ""))
+    m = re.search(r"(?:^|[/_-])#?(\d+)(?=[/_-]|$)", DATE_IN_BRANCH.sub("/", branch))
     return int(m.group(1)) if m else None
 
 
-def current_pr_url():
+def current_pr_url() -> str:
     """今のブランチの PR の URL。なければ ""。gh がない・未認証・失敗は止まる——「PR がない」に潰すと、
     認証切れのときに「今のブランチに PR はない」と断定した報告が出る（突合で実測）。GitHub の remote が
     ないリポジトリだけは PR が有り得ないので「ない」と同じに扱う（ローカルだけの repo でも this が使える）。"""
@@ -151,7 +163,7 @@ def current_pr_url():
 RANGE_RE = re.compile(r"^(?P<a>\S+?)(?P<sep>\.\.\.?)(?P<b>\S+)$")
 
 
-def resolve_range(token, cwd=None):
+def resolve_range(token: str, cwd: Optional[str] = None) -> Optional[str]:
     """`A..B` / `A...B` の両端がローカルの commit に解ければ "oidA..oidB"（`...` は merge-base から）。違えば None。
     会話の話題がこのセッションの commit 数件に結び付いているとき（「今の修正」）、AI が
     `<一番古い sha>^..<一番新しい sha>` で呼ぶ口。"""
@@ -168,25 +180,44 @@ def resolve_range(token, cwd=None):
     return f"{a}..{b}"
 
 
-def resolve_target(token, repo_opt):
-    """番号・URL・this から (owner, name, number, 今のブランチとの関係) を決める。関係は None
-    （番号や URL で呼んだ）／"pr"（今のブランチの PR）／"branch"（PR がなく、ブランチ名の番号を
-    issue と見た。chore/1513-fold-remainders → #1513）／"none"（PR も番号もない。GitHub 側の入力データは
-    なく、ローカルのブランチだけを出す——止めると、main で書きかけの人に何も返らない）。URL なら -R は要らない。"""
-    m = URL_RE.match(token)
-    if m:
-        return m.group(1), m.group(2), int(m.group(3)), None
-    local = None
+class Item(NamedTuple):
+    """GitHub の PR か issue 1 件。via は今のブランチとの関係: None（番号や URL で呼んだ）／"pr"（今のブランチの PR）／
+    "branch"（PR がなく、ブランチ名の番号を issue と見た。chore/1513-fold-remainders → #1513）。"""
+
+    owner: str
+    name: str
+    number: int
+    via: Optional[str] = None
+
+
+class LocalRef(NamedTuple):
+    """ローカルの git の対象。kind は "range"（commit の範囲）・"commit"・"branchname"（ブランチ名）と、"none"（PR も番号もない今の
+    ブランチ。GitHub 側の入力データはなく、ローカルのブランチだけを出す——止めると、main で書きかけの人に何も返らない）。"""
+
+    kind: str
+    ref: str = ""
+
+
+Target = Union[Item, LocalRef]
+
+
+def item_of(url: str, via: Optional[str] = None) -> Optional[Item]:
+    """PR / issue の URL が指す件。違えば None。"""
+    m = URL_RE.match(url)
+    return Item(m.group(1), m.group(2), int(m.group(3)), via) if m else None
+
+
+def resolve_target(token: str, repo_opt: Optional[str]) -> Target:
+    """番号・URL・this・ローカルの commit から対象を決める。URL なら -R は要らない。"""
     if token == "this":
-        done, token = _resolve_this()
-        if done:
-            return done
-        local = "branch"
-    digits = token.lstrip("#").isdigit()
-    found = _resolve_local(token, digits)
-    if found:
-        return found
-    if not digits:
+        return _resolve_this(repo_opt)
+    return item_of(token) or _resolve_local(token) or _resolve_number(token, repo_opt)
+
+
+def _resolve_number(token: str, repo_opt: Optional[str], via: Optional[str] = None) -> Item:
+    """番号の指す件。"""
+    digits = token.lstrip("#")
+    if not digits.isdigit():
         sys.exit(f"番号か PR / issue の URL、ローカルの commit を渡す（受け取った値: {token}。"
                  "引数なしか this なら今のブランチ、番号でない語は会話の話題として"
                  " what-am-i-doing.py --topic で追う）")
@@ -195,76 +226,72 @@ def resolve_target(token, repo_opt):
     if "/" not in slug:
         sys.exit("リポジトリを特定できない（-R owner/repo を渡すか、リポジトリ内で実行する）")
     owner, name = slug.split("/", 1)
-    return owner, name, int(token.lstrip("#")), local
+    return Item(owner, name, int(digits), via)
 
 
-def _resolve_this():
-    """token が this のとき、(確定した 4 つ組か None, 番号として続ける token) を返す。今のブランチの PR があれば
-    確定、なければブランチ名の番号を token にして続け、番号もなければ関係 none で確定する。"""
-    m = URL_RE.match(current_pr_url())
-    if m:
-        return (m.group(1), m.group(2), int(m.group(3)), "pr"), None
+def _resolve_this(repo_opt: Optional[str]) -> Target:
+    """今のブランチの PR。なければブランチ名の番号の件、番号もなければ none。"""
+    found = item_of(current_pr_url(), "pr")
+    if found:
+        return found
     num = branch_number(localgit.current_branch() or "")
     if num is None:
-        return (None, None, None, "none"), None
-    return None, str(num)
+        return LocalRef("none")
+    return _resolve_local(str(num)) or _resolve_number(str(num), repo_opt, "branch")
 
 
-def _resolve_local(token, digits):
-    """token がローカルの範囲・ブランチ名・commit に当たれば (None, None, 値, 種類)、当たらなければ None。"""
+def _resolve_local(token: str) -> Optional[LocalRef]:
+    """token がローカルの範囲・ブランチ名・commit に当たれば、その対象。当たらなければ None。"""
     if ".." in token:
         # ブランチの名前に .. は使えない（git の禁則）ので、範囲としてだけ読む
         rng = resolve_range(token)
         if rng:
-            return None, None, rng, "range"
+            return LocalRef("range", rng)
         sys.exit(f"範囲 {token} の両端がローカルの commit に解けない（A..B の A と B は sha・HEAD~n・タグ・ブランチ名）")
+    digits = token.lstrip("#").isdigit()
     if not digits and localgit.branch_exists(token):
-        return None, None, token, "branchname"
+        return LocalRef("branchname", token)
     # 数字だけの語は番号が先。ただし 7 桁以上（PR / issue の番号はそこまで行かない）でローカルの commit に
     # 解けるなら短縮 sha（git log --oneline の 7 桁は 3 本に 1 本ほどが全数字。実測 113 本中 6 本）
     if not digits or (len(token) >= 7 and not token.startswith("#")):
         oid = localgit.commit_oid(token)
         if oid:
-            return None, None, oid, "commit"
+            return LocalRef("commit", oid)
     return None
 
 
-def fetch(owner, name, num):
-    """assignedActors のない GitHub では種別なしで取り直し、assigneeKindsUnknown の印を付ける——止めると、
+def fetch(owner: str, name: str, num: int) -> Node:
+    """assignedActors のない GitHub では種別なしで取り直し、kinds_unknown の印を付ける——止めると、
     その GitHub では /catchup が丸ごと走らない"""
-    def ask(q):
-        return json.loads(gh("api", "graphql", "-f", "query=" + q, "-f", "owner=" + owner,
-                             "-f", "name=" + name, "-F", "num=%d" % num, graphql_errors=True))
-    data = ask(QUERY)
-    legacy = turn.missing_only(data.get("errors"), {turn.KINDS_FIELD})
+    def ask(q: str) -> ghnode.Answer:
+        return ghnode.answer(gh("api", "graphql", "-f", "query=" + q, "-f", "owner=" + owner,
+                                "-f", "name=" + name, "-F", "num=%d" % num, graphql_errors=True))
+    answer = ask(QUERY)
+    legacy = answer.missing_only({turn.KINDS_FIELD})
     if legacy:
-        data = ask(LEGACY_QUERY)
-    if data.get("errors"):
-        sys.exit("GraphQL エラー: " + json.dumps(data["errors"], ensure_ascii=False))
-    node = data["data"]["repository"]["issueOrPullRequest"]
-    if not node:
+        answer = ask(LEGACY_QUERY)
+    stop_on_errors(answer.errors)
+    raw = answer.data["repository"]["issueOrPullRequest"]
+    if not raw:
         sys.exit(f"{owner}/{name} に #{num} がない")
-    if legacy:
-        node["assigneeKindsUnknown"] = True
-    return node
+    return dataclasses.replace(catchup_node.read_item(raw), kinds_unknown=legacy)
 
 
-def local_range(owner, name, *oids):
+def local_range(owner: str, name: str, *oids: str) -> Optional[str]:
     """ローカルがこのリポジトリの checkout で、oids の commit を全部持っていればそのルート。なければ None。
     関数まるごとの diff（pr_function_diff）と痕跡以降の file（since_files_git）が同じ門を通る。"""
     top = local_checkout(owner, name)
     return top if top and all(localgit.has_commit(o, top) for o in oids) else None
-                         # 抽出をやめる。-W は文脈が関数まるごとに広がるので、同じ PR でも gh より早く当たる
 
 
-def gh_try(*args):
+def gh_try(*args: str) -> Optional[str]:
     """gh を呼ぶが、失敗しても止めない。地図の入力データはなくても本体の報告は成り立つ。"""
     exe = shutil.which("gh")
     return extcmd.output([exe, *args], timeout=GH_TIMEOUT_SEC) if exe else None
 
 
 @functools.lru_cache(maxsize=None)
-def local_checkout(owner, name):
+def local_checkout(owner: str, name: str) -> Optional[str]:
     """ローカル（cwd）がこのリポジトリの checkout ならそのルート、違えば None。地図・指摘・ローカルのセクションがそれぞれ聞くので
     覚えておく（同じ rev-parse と remote get-url を 1 回の実行で 4〜5 回 spawn していた）。ルートと origin は
     git switch でブランチを切り替えても変わらない。"""
@@ -273,26 +300,21 @@ def local_checkout(owner, name):
 
 
 @functools.lru_cache(maxsize=None)
-def gh_pr_diff(owner, name, num):
+def gh_pr_diff(owner: str, name: str, num: int) -> Optional[str]:
     """gh pr diff（文脈 3 行）。地図（ローカルに commit がないとき）と HTML の差分が同じ 1 回を使う。"""
     return gh_try("pr", "diff", str(num), "-R", f"{owner}/{name}")
 
 
-def head_oid(node):
-    heads = node.get("head", {}).get("nodes") or []
-    return (heads[0].get("commit") or {}).get("oid") if heads else None
-
-
-def head_reader(owner, name, oid):
+def head_reader(owner: str, name: str, oid: Optional[str]) -> ReadLines:
     """PR の head にあるファイルの行を返す関数を作る。ローカルの checkout が同じリポジトリで、その
     commit を持っていれば `git show <oid>:<path>` で（working tree は読まない——未コミットの編集が
     「head の行」に混ざる。実測: ローカルで短くした file の窓が空で出た）、なければ GitHub から取る
     （取れなければ None）。同じ path は 1 回だけ読む。"""
     top = local_checkout(owner, name)
     local = bool(top and oid)
-    cache = {}
+    cache: dict[str, Optional[list[str]]] = {}
 
-    def read(path):
+    def read(path: str) -> Optional[list[str]]:
         if path in cache:
             return cache[path]
         text = localgit.git("show", f"{oid}:{path}", cwd=top) if local else None
@@ -302,24 +324,20 @@ def head_reader(owner, name, oid):
         cache[path] = catchup_html.file_lines(text) if text is not None else None
         return cache[path]
     return read
-GONE = "消えた fork"  # headRepository が null（fork が消えている）のときの呼び名。出所が分からないので fork として扱う
 
 
-def fork_of(node, owner, name):
+GONE = "消えた fork"  # head_repo が None（fork が消えている）のときの呼び名。出所が分からないので fork として扱う
+
+
+def fork_of(node: PullRequest, owner: str, name: str) -> Optional[str]:
     """PR の head が別のリポジトリ（fork）なら、その owner/name。同じなら None。fork が消えていると
-    headRepository は null——出所が分からないので GONE を返し、fork として扱う（名前だけでは切り替えない）。"""
-    if "headRepository" in node and node["headRepository"] is None:
+    出所が分からないので GONE を返し、fork として扱う（名前だけでは切り替えない）。"""
+    if node.head_repo is None:
         return GONE
-    repo = (node.get("headRepository") or {}).get("nameWithOwner") or ""
-    return repo if repo and repo.lower() != f"{owner}/{name}".lower() else None
+    return node.head_repo if node.head_repo.lower() != f"{owner}/{name}".lower() else None
 
 
-def default_branch(node):
-    """base リポジトリの既定ブランチ名。node になければ ""。"""
-    return ((node.get("baseRepository") or {}).get("defaultBranchRef") or {}).get("name") or ""
-
-
-def local_slug(cwd=None):
+def local_slug(cwd: Optional[str] = None) -> tuple[str, str]:
     """ローカルの git の対象（commit・範囲・ローカルのブランチ）の置き場の名前と owner/repo。origin がなければルートの名前。"""
     top = localgit.repo_top(cwd)
     repo = gitremote.repo_of(gitremote.origin_url(top)) if top else None
@@ -328,14 +346,14 @@ def local_slug(cwd=None):
     return "local-" + pagefile.safe_name(os.path.basename(top) if top else "unknown"), ""
 
 
-def plain_diff(rev, cwd=None, paths=(), opts=()):
+def plain_diff(rev: str, cwd: Optional[str] = None, paths: Sequence[str] = (), opts: Iterable[str] = ()) -> Optional[str]:
     """git diff の本文。失敗なら None。改名の探し方は、端末に出すコードブロックと同じく localgit.run が既定に固定する
     （diff.renames=copies のままだと、そのままの複写は元との差になって中身がない）。"""
     return localgit.git("-c", "core.quotePath=false", "diff", *localgit.DIFF_SANE, *opts, rev, "--",
                          *localgit.pathspecs(paths), cwd=cwd)
 
 
-def local_head(kind, ref, title, author="", notes=()):
+def local_head(kind: str, ref: str, title: str, author: str = "", notes: Iterable[str] = ()) -> Head:
     """ローカルの git の対象（commit・範囲・ローカルのブランチ）の見出し。GitHub の札（状態・ターン・規模）は空。"""
     return {"kind": kind, "ref": ref, "title": title, "url": "", "state": "", "draft": False,
             "author": author, "role": "", "turn": {"kind": "none", "label": "", "reasons": [], "detail": ""},

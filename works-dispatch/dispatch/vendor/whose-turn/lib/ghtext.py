@@ -8,7 +8,12 @@
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghtext.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/ghtext.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghtext.py。
 
+from __future__ import annotations
+
 import re
+from typing import Optional
+
+from ghnode import Actor
 
 # CheckRun.conclusion のうち、終わっていて赤ではないもの。CANCELLED / STALE は新しい push に打ち切られた
 # 実行で、作者が直すものではない。未知の値は赤に倒す（CI の結論は増える。知らない値を緑に倒すと、増えた
@@ -16,9 +21,9 @@ import re
 DONE_NOT_RED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED", "EXPECTED", "CANCELLED", "STALE"})
 
 
-def is_bot(actor):
+def is_bot(actor: Optional[Actor]) -> bool:
     """GraphQL の actor が Bot か。login の形（`[bot]` の末尾など）では見分けない。"""
-    return (actor or {}).get("__typename") == "Bot"
+    return actor is not None and actor.kind == "Bot"
 
 
 # GFM のコードブロックの囲みは ``` と ~~~ の両方。行の頭（リストの中なら 4 つ以上の字下げもある）で開き、開いた囲みと
@@ -43,13 +48,13 @@ _REF = r"(?:(?<=PR)|(?<=pr)|(?<=issue)|(?<=Issue)|(?<![A-Za-z0-9_/&.-]))#(\d{1,7
 _REF_RE = re.compile(_REF)
 
 
-def clean(text):
+def clean(text: Optional[str]) -> str:
     """メンションと参照を数える用。コードブロック・インラインコード・引用を落とし、リンクは表示の文字だけ残す。
     コードの中の @name や #12 をメンション・参照に数えない。"""
     return _LINK.sub(r"\1", _QUOTE.sub("", _INLINE.sub("", _FENCE.sub("", text or ""))))
 
 
-def readable(text):
+def readable(text: Optional[str]) -> str:
     """材料として読む用。引用（>）とコードブロックだけ落とし、インラインコードは残す。
 
     clean() はインラインコードまで落とす——材料で同じことをすると、指摘の主語（ファイル名・
@@ -59,22 +64,22 @@ def readable(text):
     )
 
 
-def mentions(text):
+def mentions(text: Optional[str]) -> set[str]:
     """本文がメンションしている login の集合（コード・引用の中は数えない）。"""
     return set(_MENTION.findall(clean(text)))
 
 
-def mentioned(text, who):
+def mentioned(text: Optional[str], who: Optional[str]) -> bool:
     """本文が who をメンションしているか。GitHub の login は大文字小文字を区別しない（@Bob は bob を呼んでいる）"""
-    return bool(who) and who.casefold() in {m.casefold() for m in mentions(text)}
+    return who is not None and who != "" and who.casefold() in {m.casefold() for m in mentions(text)}
 
 
-def refs(text):
+def refs(text: Optional[str]) -> list[int]:
     """本文が # で指す番号を、出た順・重複なしで返す（コード・引用の中は数えない）。"""
     return list(dict.fromkeys(int(n) for n in _REF_RE.findall(clean(text))))
 
 
-def repo_refs(text, repo):
+def repo_refs(text: Optional[str], repo: str) -> set[int]:
     """本文が指す自リポジトリの issue / PR の番号。`#12` と、自リポジトリの完全 URL の両方を数える。
 
     URL は自リポジトリのものだけ——他所の URL を拾うと番号空間が重なって別物を指す

@@ -241,7 +241,7 @@ class FieldsTest(unittest.TestCase):
     def test_page_carries_the_code_of_points_and_boxes_and_the_layout_library(self):
         data = dict(ch.SAMPLE_DATA)
         f = dict(ch.SAMPLE_FIELDS)
-        page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, f, "x.html", ch.dt.datetime(2026, 1, 1)))
+        page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, ch.parse_fields(f), "x.html", ch.dt.datetime(2026, 1, 1)))
         self.assertIn('"code": {"points": [[{"path": "app/retry.py"', page)
         self.assertIn('"nodes": {"0.walk": [{"path": "app/retry.py"', page)
         self.assertIn("埋め込み: @dagrejs/dagre 3.1.5", page)
@@ -416,7 +416,7 @@ class FieldsTest(unittest.TestCase):
 class DiffTest(unittest.TestCase):
     def test_parse_and_summary(self):
         files = ch.parse_diff(DIFF)
-        self.assertEqual([(f["path"], f["add"], f["del"]) for f in files], [("app/retry.py", 2, 1), ("docs/x.md", 1, 1)])
+        self.assertEqual([(f.path, f.add, f.dels) for f in files], [("app/retry.py", 2, 1), ("docs/x.md", 1, 1)])
         s = ch.summary(files, {"docs/x.md"})
         self.assertEqual([x["since"] for x in s], [False, True])
         self.assertTrue(s[0]["anchor"].startswith("diff-") and len(s[0]["anchor"]) == 5 + 64)
@@ -424,13 +424,13 @@ class DiffTest(unittest.TestCase):
     def test_quoted_path(self):
         d = ('diff --git "a/docs/\\346\\227\\245.md" "b/docs/\\346\\227\\245.md"\n'
              '--- "a/docs/\\346\\227\\245.md"\n+++ "b/docs/\\346\\227\\245.md"\n@@ -1 +1 @@\n-a\n+b\n')
-        self.assertEqual(ch.parse_diff(d)[0]["path"], "docs/日.md")
+        self.assertEqual(ch.parse_diff(d)[0].path, "docs/日.md")
 
     def test_paths_read_the_same_as_gitdiff(self):
         """path の読み方は gitdiff.split_diff と同じ。見出しの ' b/' を含む path や引用の中の \" で食い違わない。"""
         d = ('diff --git a/x b/y.md b/x b/y.md\n--- a/x b/y.md\n+++ b/x b/y.md\n@@ -1 +1 @@\n-a\n+b\n'
              'diff --git "a/q\\"t.md" "b/q\\"t.md"\n--- "a/q\\"t.md"\n+++ "b/q\\"t.md"\n@@ -1 +1 @@\n-a\n+b\n')
-        got = [f["path"] for f in ch.parse_diff(d)]
+        got = [f.path for f in ch.parse_diff(d)]
         self.assertEqual(got, ["x b/y.md", 'q"t.md'])
         self.assertEqual(got, list(gitdiff.split_diff(d)[0]))
 
@@ -460,7 +460,7 @@ class DiffTest(unittest.TestCase):
 
     def test_filter_diff_keeps_only_named_files(self):
         out = ch.filter_diff(DIFF, ["docs/x.md"])
-        self.assertEqual([f["path"] for f in ch.parse_diff(out)], ["docs/x.md"])
+        self.assertEqual([f.path for f in ch.parse_diff(out)], ["docs/x.md"])
 
 
 class PageTest(unittest.TestCase):
@@ -474,7 +474,7 @@ class PageTest(unittest.TestCase):
     def test_script_close_in_data_does_not_end_the_slot(self):
         d = self.data(title="</script><script>alert(1)</script>")
         html = ch.build_html(ch.page_template(), d, fields(),
-                             ch.index_entry(d, fields(), "o-r/1.html", ch.dt.datetime(2026, 10, 15)))
+                             ch.index_entry(d, ch.parse_fields(fields()), "o-r/1.html", ch.dt.datetime(2026, 10, 15)))
         self.assertNotIn("</script><script>alert", html)
         self.assertIn("\\u003c/script>", html)
         self.assertIn("<title>#1 &lt;/script&gt;", html)
@@ -483,7 +483,7 @@ class PageTest(unittest.TestCase):
     def test_slot_strings_in_untrusted_text_do_not_steal_the_slots(self):
         title = f"x {ch.DATA_SLOT} {ch.INDEX_SLOT} y"
         d = self.data(title=title)
-        entry = ch.index_entry(d, fields(), "o-r/1.html", ch.dt.datetime(2026, 10, 15))
+        entry = ch.index_entry(d, ch.parse_fields(fields()), "o-r/1.html", ch.dt.datetime(2026, 10, 15))
         page = ch.build_html(ch.page_template(), d, fields(), entry)
         self.assertNotIn(f'id="data">{ch.DATA_SLOT}', page)
         self.assertIn('"title": "x /*__DATA__*/null', page.replace("\\u003c", "<"))
@@ -512,6 +512,6 @@ class PageTest(unittest.TestCase):
             self.assertNotIn("o-r/2.html", (root / "index.html").read_text(encoding="utf-8"))
 
     def test_topic_page_without_material(self):
-        self.assertEqual(ch.page_rel(None, {"title": "今の修正"}), ch.page_rel(None, {"title": "今の修正"}))
-        self.assertTrue(ch.page_rel(None, {"title": "今の修正"}).startswith("topics/"))
-        self.assertEqual(ch.page_rel({"page": "o-r/commit-abc1234"}, {}), "o-r/commit-abc1234.html")
+        self.assertEqual(ch.page_rel(None, ch.parse_fields({"title": "今の修正"})), ch.page_rel(None, ch.parse_fields({"title": "今の修正"})))
+        self.assertTrue(ch.page_rel(None, ch.parse_fields({"title": "今の修正"})).startswith("topics/"))
+        self.assertEqual(ch.page_rel({"page": "o-r/commit-abc1234"}, ch.parse_fields({})), "o-r/commit-abc1234.html")

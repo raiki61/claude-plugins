@@ -7,7 +7,12 @@ git は呼ばない（呼ぶのは changemap）。
 「全体のどこか」が読めない（実測）。新規は行頭 `+`（diff の枠に入れると緑になる）、既存への
 変更は `~`、削除は `-`。"""
 
+from __future__ import annotations
+
+import dataclasses
 import re
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from typing import Dict, NamedTuple, Optional, Tuple
 
 import filelang  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
 from kit import eawidth
@@ -16,22 +21,41 @@ from kit import eawidth
 SIBLINGS_SHOWN = 4   # 木で 1 階層に薄く並べる周辺の名前の数
 TREE_NOTE_COL = 42   # 木の ±行数を置く桁
 
+Numstat = Dict[str, Tuple[Optional[int], Optional[int]]]  # path → (追加, 削除)。バイナリは (None, None)
 
-def _tokens(name):
+
+@dataclasses.dataclass(frozen=True)
+class Entry:
+    """木に出す変更ファイル 1 つ。"""
+
+    path: str
+    mark: str       # "+" 新規 / "~" 変更 / "-" 削除
+    note: str = ""  # "+526" や "+5/-1"
+
+
+class Record(NamedTuple):
+    """git status --porcelain の 1 件。"""
+
+    xy: str
+    path: str
+    old: str | None  # 改名・複写の元の path
+
+
+def _tokens(name: str) -> set[str]:
     name = name.rstrip("/")
     stem = name.rsplit(".", 1)[0] if "." in name else name
     # check / checks を同じ語に
     return {t[:-1] if len(t) > 3 and t.endswith("s") else t for t in re.split(r"[-_.]+", stem.lower()) if len(t) >= 3}
 
 
-def rank_siblings(names, changed, shown=SIBLINGS_SHOWN):
+def rank_siblings(names: Sequence[str] | None, changed: Collection[str], shown: int = SIBLINGS_SHOWN) -> list[str]:
     """周辺から薄く見せる名前を選ぶ。変更ファイルと語（-_. 区切り）と拡張子を共有するものを
     先に。判断ではなく近さの目安で、読む人が「同じ階層の何の隣か」を掴むためのもの。"""
     if not names:
         return []
-    ctoks = set().union(*map(_tokens, changed))
+    ctoks: set[str] = set().union(*map(_tokens, changed))
     cexts = {e for e in map(filelang.ext_of, changed) if e}
-    def score(n):
+    def score(n: str) -> tuple[int, int, bool, str]:
         ext = filelang.ext_of(n)
         # 語の共有 → 拡張子の一致 → dotfile でない → 名前順。dotfile は設定で、隣として掴む相手ではない
         return (-len(_tokens(n) & ctoks), -(ext in cexts and ext != ""), n.startswith("."), n)
@@ -39,17 +63,17 @@ def rank_siblings(names, changed, shown=SIBLINGS_SHOWN):
     return sorted(pool, key=score)[:shown]
 
 
-def parent_dir(path):
+def parent_dir(path: str) -> str:
     return path.rsplit("/", 1)[0] if "/" in path else "."
 
 
-def render_tree(entries, siblings=None, root_label="."):
-    """変更ファイルの木。entries は {path, mark, note} の列（mark は "+" 新規 / "~" 変更 / "-" 削除、
-    note は "+526" や "+5/-1"）。siblings は 階層 → 追跡ファイル名（None なら周辺は出さない）。
+def render_tree(entries: Sequence[Entry], siblings: Mapping[str, list[str] | None] | None = None,
+                root_label: str = ".") -> list[str]:
+    """変更ファイルの木。entries は Entry の列。siblings は 階層 → 追跡ファイル名（None なら周辺は出さない）。
     行頭 1 桁が mark。diff の枠に入れると + が緑、- が赤になる。"""
-    by_dir = {}
+    by_dir: dict[str, list[tuple[str, Entry]]] = {}
     for e in entries:
-        d, base = (e["path"].rsplit("/", 1) if "/" in e["path"] else (".", e["path"]))
+        d, base = (e.path.rsplit("/", 1) if "/" in e.path else (".", e.path))
         by_dir.setdefault(d, []).append((base, e))
     tree = _Tree(by_dir, siblings or {}, root_label)
     tree.walk(".", 0)
@@ -59,7 +83,8 @@ def render_tree(entries, siblings=None, root_label="."):
 class _Tree:
     """render_tree の 1 回分。階層ごとの変更ファイル（by_dir）と、木に出る階層（dirs）から行を積む。"""
 
-    def __init__(self, by_dir, siblings, root_label):
+    def __init__(self, by_dir: dict[str, list[tuple[str, Entry]]], siblings: Mapping[str, list[str] | None],
+                 root_label: str) -> None:
         self.by_dir, self.siblings, self.root_label = by_dir, siblings, root_label
         # 木に出る階層: 変更のある階層と、その親
         self.dirs = set()
@@ -67,9 +92,9 @@ class _Tree:
             parts = [] if d == "." else d.split("/")
             for i in range(len(parts) + 1):
                 self.dirs.add("/".join(parts[:i]) or ".")
-        self.out = []
+        self.out: list[str] = []
 
-    def label(self, d, depth, marker=" "):
+    def label(self, d: str, depth: int, marker: str = " ") -> list[str]:
         names = self.siblings.get(d)
         shown_children = {b for b, _ in self.by_dir.get(d, [])}
         shown_children |= {c.split("/")[-1] for c in self.dirs if c != "." and parent_dir(c) == d}
@@ -83,7 +108,7 @@ class _Tree:
         self.out.append(line)
         return picked
 
-    def walk(self, d, depth):
+    def walk(self, d: str, depth: int) -> None:
         picked = self.label(d, depth)
         if picked:
             row = " " + "  " * (depth + 1)
@@ -99,9 +124,9 @@ class _Tree:
         for c in children:
             self.walk(c, depth + 1)
 
-    def file_line(self, base, e, depth):
-        line = e.get("mark", "~") + "  " * (depth + 1) + base
-        note = e.get("note") or ""
+    def file_line(self, base: str, e: Entry, depth: int) -> None:
+        line = e.mark + "  " * (depth + 1) + base
+        note = e.note
         if note:
             pad = max(2, TREE_NOTE_COL - eawidth.width(line))
             if eawidth.width(line) + pad + eawidth.width(note) <= 60:
@@ -113,10 +138,10 @@ class _Tree:
         self.out.append(line)
 
 
-def porcelain_records(porcelain):
-    """git status --porcelain -z の出力を (XY, path, 改名・複写の元の path か None) の列にする。
+def porcelain_records(porcelain: str | None) -> list[Record]:
+    """git status --porcelain -z の出力を Record（XY, path, 改名・複写の元の path か None）の列にする。
     -z では 1 件が "XY path" の NUL 区切りで、改名・複写（X か Y が R / C）だけ次のフィールドが元の path。"""
-    out = []
+    out: list[Record] = []
     fields = (porcelain or "").split("\0")
     i = 0
     while i < len(fields):
@@ -132,11 +157,11 @@ def porcelain_records(porcelain):
         if "R" in xy or "C" in xy:
             old = fields[i] if i < len(fields) else None
             i += 1
-        out.append((xy, path, old))
+        out.append(Record(xy, path, old))
     return out
 
 
-def status_mark(codes):
+def status_mark(codes: str) -> str:
     """状態の文字（git status --porcelain の XY か、--name-status の 1 字目）を木の印に。
     ローカルの木（entries_from_records）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ変更が
     ローカルと commit で別の印に読める。複写（C）は来ない（localgit.run が改名だけを探す既定に固定する）。"""
@@ -147,8 +172,8 @@ def status_mark(codes):
     return "~"
 
 
-def entries_from_records(records, numstat=None):
-    """porcelain_records の列を木の entries にする。numstat は path → (追加, 削除)。"""
+def entries_from_records(records: Iterable[Record], numstat: Numstat | None = None) -> list[Entry]:
+    """porcelain_records の列を木の Entry にする。numstat は path → (追加, 削除)。"""
     numstat = numstat or {}
     entries = []
     for xy, path, old in records:
@@ -158,11 +183,11 @@ def entries_from_records(records, numstat=None):
             continue
         mark = status_mark(xy)
         note = change_note(mark, *numstat.get(path, (None, None)), whole_dir=whole_dir, old=old)
-        entries.append({"path": path, "mark": mark, "note": note})
+        entries.append(Entry(path, mark, note))
     return entries
 
 
-def change_note(mark, a, d, whole_dir=False, old=None):
+def change_note(mark: str, a: int | None, d: int | None, whole_dir: bool = False, old: str | None = None) -> str:
     """木の行の右に出す ±行数（と改名の旧名）。ローカルの未コミットと commit の両方が使う。"""
     if mark == "+" and a is None:
         note = "新規（階層ごと。中は git status -uall で）" if whole_dir else "新規"
@@ -175,11 +200,11 @@ def change_note(mark, a, d, whole_dir=False, old=None):
     return (note + "  " if note else "") + "旧: " + old if old else note
 
 
-def parse_numstat(text):
+def parse_numstat(text: str | None) -> Numstat:
     """git diff --numstat -z の出力を path → (追加, 削除) にする。バイナリは (None, None)。
     -z では 1 件が "追加 TAB 削除 TAB path" の NUL 区切りで、改名・複写だけ path が空になり、
     続く 2 つのフィールドが元の path と新しい path。"""
-    out = {}
+    out: Numstat = {}
     fields = (text or "").split("\0")
     i = 0
     while i < len(fields):

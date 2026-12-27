@@ -5,11 +5,17 @@ steps・html）ごとの検査と、フィールドの検査（catchup_fields）
 検査（label・keys・tone・phase・code_errors）を持つ。上限の数の正本は仕様書のセクション 7。
 """
 
+from __future__ import annotations
+
 import html
 import html.parser
 import re
+from collections.abc import Callable, Iterable, Sequence, Set
+from typing import TypeVar
 
-from catchup_code import pick_hunks  # 同じ lib/ にある
+from catchup_code import CodeRef, DiffFiles, Json, code_ref, pick_hunks  # 同じ lib/ にある
+
+T = TypeVar("T")
 
 TONES = ("good", "bad")
 FIGURE_KINDS = ("graph", "sequence", "compare", "screen", "table", "steps", "html")
@@ -29,7 +35,7 @@ PHASES = ("before", "after")  # in: その箱・線が変更前だけ・変更�
 CODE_REF_CAP = 4    # 1 つの変更点・箱に結ぶコードの数の上限
 
 
-def label(v, at, cap=LABEL_CAP, required=True):
+def label(v: object, at: str, cap: int = LABEL_CAP, required: bool = True) -> list[str]:
     if v is None and not required:
         return []
     if not isinstance(v, str) or not v.strip():
@@ -39,35 +45,36 @@ def label(v, at, cap=LABEL_CAP, required=True):
     return []
 
 
-def keys(obj, at, allowed):
+def keys(obj: Json, at: str, allowed: Sequence[str]) -> list[str]:
     return [f"{at} に知らないフィールド {k}（使えるフィールドは {'・'.join(allowed)}）" for k in obj if k not in allowed]
 
 
-def tone(obj, at):
+def tone(obj: Json, at: str) -> list[str]:
     if "tone" in obj and obj["tone"] not in TONES:
         return [f"{at}.tone は good か bad（色を付けないなら書かない）"]
     return []
 
 
-def phase(obj, at):
+def phase(obj: Json, at: str) -> list[str]:
     if "in" in obj and obj["in"] not in PHASES:
         return [f"{at}.in は before（変更前だけにある）か after（変更後だけにある）。両方にあるなら書かない"]
     return []
 
 
-def _each(items, at, check):
+def _each(items: Iterable[T] | None, at: str, check: Callable[[T, str], list[str]]) -> list[str]:
     """並びの 1 つずつを check(要素, 場所) で見た誤り。items が None（形が違って _list が落とした）なら空。"""
     return [e for i, x in enumerate(items or []) for e in check(x, f"{at}[{i}]")]
 
 
-def _flags(obj, at, names):
+def _flags(obj: Json, at: str, names: Sequence[str]) -> list[str]:
     return [f"{at}.{k} は true か false" for k in names if k in obj and not isinstance(obj[k], bool)]
 
 
-def _ids(items, at, what):
-    errs, seen = [], set()
+def _ids(items: Sequence[Json], at: str, what: str) -> tuple[list[str], set[str]]:
+    errs: list[str] = []
+    seen: set[str] = set()
     for i, x in enumerate(items):
-        v = x.get("id") if isinstance(x, dict) else None
+        v = x.get("id")
         if not isinstance(v, str) or not v.strip():
             errs.append(f"{at}[{i}].id は空でない文字列にする（{what}を指す名前）")
         elif v in seen:
@@ -77,29 +84,29 @@ def _ids(items, at, what):
     return errs, seen
 
 
-def _has(ids, v):
+def _has(ids: Set[str], v: object) -> bool:
     """id の集合に入っているか。文字列でない値（並び・辞書）は set に入れられず TypeError になるので、入っていない扱いにする。"""
     return isinstance(v, str) and v in ids
 
 
-def _named(items, k, what):
+def _named(items: Sequence[Json] | None, k: str, what: str) -> tuple[list[str], set[str]]:
     """id と text だけを持つもの（囲み・役者・担い手）の並びの誤りと、id の集合。items が None（_list が落とした）なら空。"""
     errs, ids = _ids(items or [], f"figure.{k}", what)
     return errs + _each(items, f"figure.{k}", lambda x, at: keys(x, at, ("id", "text")) + label(x.get("text"), f"{at}.text")), ids
 
 
-def _list(fig, k, at, lo, hi, what):
+def _list(fig: Json, k: str, at: str, lo: int, hi: int, what: str) -> tuple[list[Json] | None, list[str]]:
     v = fig.get(k, [] if lo == 0 else None)
     if not isinstance(v, list) or not lo <= len(v) <= hi or not all(isinstance(x, dict) for x in v):
         return None, [f"{at}.{k} は {lo}〜{hi} 個の{what}（{{…}}）の並びにする"]
     return v, []
 
 
-def figure_errors(fig, files=None, n_points=0):
+def figure_errors(fig: object, files: DiffFiles | None = None, n_points: int = 0) -> list[str]:
     if not isinstance(fig, dict):
         return ["figure は {\"kind\": …, …}（オブジェクト）か null にする"]
     kind = fig.get("kind")
-    if kind not in FIGURE_KINDS:
+    if not isinstance(kind, str) or kind not in FIGURE_KINDS:
         return [f"figure.kind は {'・'.join(FIGURE_KINDS)} のどれかにする（形は中身で選ぶ。決まりは skills/catchup/references/explain.md）"]
     errs = label(fig.get("caption"), "figure.caption", cap=200, required=False)
     if kind == "graph":
@@ -107,7 +114,7 @@ def figure_errors(fig, files=None, n_points=0):
     return errs + _KIND_CHECKS[kind](fig)
 
 
-def _graph_errors(fig, files, n_points):
+def _graph_errors(fig: Json, files: DiffFiles | None, n_points: int) -> list[str]:
     errs = keys(fig, "figure", ("kind", "caption", "dir", "groups", "nodes", "edges", "play"))
     if fig.get("dir", "LR") not in ("LR", "TB"):
         errs.append("figure.dir は LR（左から右）か TB（上から下）")
@@ -125,7 +132,7 @@ def _graph_errors(fig, files, n_points):
     ]
 
 
-def _graph_node_errors(n, at, gids, files, n_points):
+def _graph_node_errors(n: Json, at: str, gids: Set[str], files: DiffFiles | None, n_points: int) -> list[str]:
     errs = keys(n, at, ("id", "text", "was", "sub", "group", "tone", "in", "points", "code", "fields"))
     errs += _node_columns_errors(n.get("fields", []), f"{at}.fields")
     errs += label(n.get("text"), f"{at}.text") + label(n.get("was"), f"{at}.was", required=False)
@@ -142,7 +149,7 @@ def _graph_node_errors(n, at, gids, files, n_points):
     return errs + code_errors(n.get("code", []), at, files)
 
 
-def _node_columns_errors(columns, at):
+def _node_columns_errors(columns: object, at: str) -> list[str]:
     """箱の中に並べる列（表の項目など）。"""
     if not isinstance(columns, list) or len(columns) > 12 or not all(isinstance(x, dict) for x in columns):
         return [f"{at} は 0〜12 個の列（{{\"name\", \"type\"}}）の並びにする"]
@@ -152,12 +159,12 @@ def _node_columns_errors(columns, at):
         *label(x.get("was"), f"{col}.was", required=False)])
 
 
-def _ends(line, at, ids, what):
+def _ends(line: Json, at: str, ids: Set[str], what: str) -> list[str]:
     """線・やり取りの両端（from・to）が、what の id のどれかを指すか。"""
     return [f"{at}.{k} は {what} の id のどれかにする（今 {line.get(k)!r}）" for k in ("from", "to") if not _has(ids, line.get(k))]
 
 
-def _graph_edge_errors(ed, at, nids, files, n_points):
+def _graph_edge_errors(ed: Json, at: str, nids: Set[str], files: DiffFiles | None, n_points: int) -> list[str]:
     errs = keys(ed, at, ("from", "to", "text", "tone", "in", "dashed", "points", "code")) + _ends(ed, at, nids, "figure.nodes")
     errs += label(ed.get("text"), f"{at}.text", cap=EDGE_TEXT_CAP, required=False) + tone(ed, at) + phase(ed, at)
     errs += _flags(ed, at, ("dashed",))
@@ -169,14 +176,14 @@ def _graph_edge_errors(ed, at, nids, files, n_points):
     return errs + code_errors(ed.get("code", []), at, files)
 
 
-def _point_refs(pts, at, n_points):
+def _point_refs(pts: object, at: str, n_points: int) -> list[str]:
     if not isinstance(pts, list) or not all(isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= n_points for p in pts):
         return [f"{at}.points は変更点の番号（1〜{n_points}）の並びにする" if n_points
                 else f"{at}.points は points.items を書いたときだけ使う"]
     return []
 
 
-def _graph_play_errors(play, nids, eids):
+def _graph_play_errors(play: object, nids: Set[str], eids: Set[str]) -> list[str]:
     """コマ送り: コマごとに光らせる箱（id）と線（"from>to"）と一言。動きは機械が付ける（線の上を点が流れる）。"""
     if play is None:
         return []
@@ -185,7 +192,7 @@ def _graph_play_errors(play, nids, eids):
     return _each(play, "figure.play", lambda f, at: _frame_errors(f, at, nids, eids))
 
 
-def _frame_errors(f, at, nids, eids):
+def _frame_errors(f: Json, at: str, nids: Set[str], eids: Set[str]) -> list[str]:
     """コマ 1 つ。"""
     errs = keys(f, at, ("text", "nodes", "edges")) + label(f.get("text"), f"{at}.text", cap=60)
     ns, es = f.get("nodes", []), f.get("edges", [])
@@ -198,13 +205,13 @@ def _frame_errors(f, at, nids, eids):
     return errs
 
 
-def _play_flag(fig):
+def _play_flag(fig: Json) -> list[str]:
     if "play" in fig and not isinstance(fig["play"], bool):
         return ["figure.play は true か false（true なら、段を 1 つずつ順に光らせる）"]
     return []
 
 
-def _sequence_errors(fig):
+def _sequence_errors(fig: Json) -> list[str]:
     errs = keys(fig, "figure", ("kind", "caption", "actors", "steps", "play")) + _play_flag(fig)
     actors, actors_errs = _list(fig, "actors", "figure", 2, SEQ_CAPS["actors"], "役者")
     steps, steps_errs = _list(fig, "steps", "figure", 1, SEQ_CAPS["steps"], "やり取り")
@@ -214,13 +221,13 @@ def _sequence_errors(fig):
         *label(s.get("text"), f"{at}.text"), *tone(s, at), *phase(s, at)])]
 
 
-def _screen_errors(fig):
+def _screen_errors(fig: Json) -> list[str]:
     items, items_errs = _list(fig, "items", "figure", 1, SCREEN_CAP, "画面の部品")
     return [*keys(fig, "figure", ("kind", "caption", "title", "items")), *label(fig.get("title"), "figure.title", required=False),
             *items_errs, *_each(items, "figure.items", _screen_item_errors)]
 
 
-def _screen_item_errors(it, at):
+def _screen_item_errors(it: Json, at: str) -> list[str]:
     """画面の部品 1 つ。"""
     errs = keys(it, at, ("type", "label", "value", "hint", "options", "was", "in", "tone", "disabled", "primary", "inline"))
     kind = it.get("type")
@@ -237,13 +244,13 @@ def _screen_item_errors(it, at):
     return errs + tone(it, at) + phase(it, at)
 
 
-def _options_errors(opts, at):
+def _options_errors(opts: object, at: str) -> list[str]:
     if isinstance(opts, list) and len(opts) <= 8 and all(isinstance(o, str) and o.strip() and len(o) <= 30 for o in opts):
         return []
     return [f"{at}.options は 0〜8 個の 30 文字までの文字列にする（選択肢・タブ・一覧の行）"]
 
 
-def _table_errors(fig):
+def _table_errors(fig: Json) -> list[str]:
     errs = keys(fig, "figure", ("kind", "caption", "columns", "rows"))
     cols = fig.get("columns")
     if not isinstance(cols, list) or not 1 <= len(cols) <= TABLE_CAPS["columns"] or not all(isinstance(c, str) and c.strip() and len(c) <= LABEL_CAP for c in cols):
@@ -252,7 +259,7 @@ def _table_errors(fig):
     return errs + rows_errs + _each(rows, "figure.rows", lambda r, at: _table_row_errors(r, at, len(cols)))
 
 
-def _table_row_errors(r, at, n_cols):
+def _table_row_errors(r: Json, at: str, n_cols: int) -> list[str]:
     errs = keys(r, at, ("label", "cells", "in", "tone")) + label(r.get("label"), f"{at}.label") + phase(r, at) + tone(r, at)
     cells = r.get("cells")
     if not isinstance(cells, list) or len(cells) != n_cols:
@@ -260,7 +267,7 @@ def _table_row_errors(r, at, n_cols):
     return errs + _each(cells, f"{at}.cells", _table_cell_errors)
 
 
-def _table_cell_errors(c, at):
+def _table_cell_errors(c: object, at: str) -> list[str]:
     if isinstance(c, str):
         return label(c, at, required=False) if c else []  # 空の字は、何も書かないセル
     if not isinstance(c, dict):
@@ -269,7 +276,7 @@ def _table_cell_errors(c, at):
             *label(c.get("was"), f"{at}.was", required=False), *tone(c, at)]
 
 
-def _steps_errors(fig):
+def _steps_errors(fig: Json) -> list[str]:
     errs = keys(fig, "figure", ("kind", "caption", "lanes", "steps", "play")) + _play_flag(fig)
     lanes, lanes_errs = _list(fig, "lanes", "figure", 0, STEPS_CAPS["lanes"], "担い手の列")
     id_errs, lane_ids = _named(lanes, "lanes", "担い手")
@@ -277,7 +284,7 @@ def _steps_errors(fig):
     return [*errs, *lanes_errs, *id_errs, *steps_errs, *_each(steps, "figure.steps", lambda st, at: _step_errors(st, at, lane_ids))]
 
 
-def _step_errors(st, at, lane_ids):
+def _step_errors(st: Json, at: str, lane_ids: Set[str]) -> list[str]:
     """段 1 つ。"""
     errs = [*keys(st, at, ("text", "lane", "when", "tag", "note", "tone", "in")), *label(st.get("text"), f"{at}.text", cap=60)]
     for k, cap in (("when", 24), ("tag", 12), ("note", 120)):
@@ -312,11 +319,12 @@ _URL_IN_CSS = re.compile(r"url\s*\(\s*(?!['\"]?\s*#)|@import|expression\s*\(|jav
 
 
 class _HtmlCheck(html.parser.HTMLParser):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.errs, self.in_style = [], False
+        self.errs: list[str] = []
+        self.in_style = False
 
-    def _attr(self, tag, k, v):
+    def _attr(self, tag: str, k: str, v: str | None) -> str | None:
         if k.startswith("on"):
             return f"<{tag}> の {k}（イベント）は使えない。動きは CSS か SVG の animate で書く"
         if k.startswith("aria-") or k.startswith("data-"):
@@ -329,7 +337,7 @@ class _HtmlCheck(html.parser.HTMLParser):
             return f"<{tag}> の {k} に url( / @import / javascript: は書けない（外を読まない）"
         return None
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag not in HTML_TAGS:
             self.errs.append(f"<{tag}> は使えない（スクリプト・外の読み込み・フォームの送信を止めるため）")
         for k, v in attrs:
@@ -340,15 +348,15 @@ class _HtmlCheck(html.parser.HTMLParser):
 
     handle_startendtag = handle_starttag
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         self.in_style = False
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.in_style and _URL_IN_CSS.search(data):
             self.errs.append("<style> に url( / @import / expression( / javascript: は書けない（外を読まない）")
 
 
-def html_errors(text):
+def html_errors(text: object) -> list[str]:
     """自由に書く図の HTML を確かめる。直す所を返す（空なら通った）。直さずに消すことはしない——黙って削ると
     描いた本人が気づかず、図が欠ける。"""
     if not isinstance(text, str) or not text.strip():
@@ -364,11 +372,11 @@ def html_errors(text):
     return ["figure.html: " + e for e in dict.fromkeys(chk.errs)][:12]
 
 
-def _html_figure_errors(fig):
+def _html_figure_errors(fig: Json) -> list[str]:
     return keys(fig, "figure", ("kind", "caption", "html")) + html_errors(fig.get("html"))
 
 
-def _compare_errors(fig):
+def _compare_errors(fig: Json) -> list[str]:
     errs = keys(fig, "figure", ("kind", "caption", "rows"))
     rows = fig.get("rows")
     if not isinstance(rows, list) or not rows:
@@ -376,11 +384,12 @@ def _compare_errors(fig):
     return errs + _each(rows, "figure.rows", _compare_row_errors)
 
 
-def _compare_row_errors(r, at):
+def _compare_row_errors(r: object, at: str) -> list[str]:
     if not isinstance(r, dict):
         return [f"{at} は {{\"name\", \"before\", \"after\"}}（オブジェクト）にする"]
     errs = keys(r, at, ("name", "before", "after", "tone")) + tone(r, at)
-    if not isinstance(r.get("name"), str) or not r["name"].strip():
+    name = r.get("name")
+    if not isinstance(name, str) or not name.strip():
         errs.append(f"{at}.name は空でない文字列にする（比べるものの名前）")
     sides = [r[k] for k in ("before", "after") if k in r]
     errs += [f"{at}.{k} は文字列にする（なかった・なくなったなら書かない）" for k in ("before", "after")
@@ -391,49 +400,51 @@ def _compare_row_errors(r, at):
 
 
 # 図の形ごとの検査。graph だけは、差分のファイルと変更点の数も見るので figure_errors が直に呼ぶ
-_KIND_CHECKS = {"sequence": _sequence_errors, "compare": _compare_errors, "screen": _screen_errors, "table": _table_errors,
+_KIND_CHECKS: dict[str, Callable[[Json], list[str]]] = {"sequence": _sequence_errors, "compare": _compare_errors, "screen": _screen_errors, "table": _table_errors,
                 "steps": _steps_errors, "html": _html_figure_errors}
 
 
-def code_errors(code, at, files):
+def code_errors(code: object, at: str, files: DiffFiles | None) -> list[str]:
     if not isinstance(code, list) or len(code) > CODE_REF_CAP:
         return [f"{at}.code は 0〜{CODE_REF_CAP} 個の {{\"path\", \"find\"}} の並びにする"]
     return _each(code, f"{at}.code", lambda ref, where: _ref_errors(ref, where, files))
 
 
-def _ref_errors(ref, at, files):
+def _ref_errors(raw: object, at: str, files: DiffFiles | None) -> list[str]:
     """コードの指し先 1 つ。files がなければ（描く入力データなしの検査）形だけを見る。"""
-    errs = _ref_shape_errors(ref, at)
+    ref = code_ref(raw)
+    if not isinstance(raw, dict) or ref is None:
+        return [f"{at} は {{\"path\": \"…\"}} の形にする（path は差分の file の path）"]
+    errs = _ref_shape_errors(raw, at)
     if errs or files is None:
         return errs
-    f = files.get(ref["path"])
+    f = files.by_path.get(ref.path)
     if f is None:
         return _outside_ref_errors(ref, at, files)
-    if not pick_hunks(f, ref.get("find")):
-        return [f"{at} に当たる変更の塊がない（find の {ref.get('find')!r} が {ref['path']} の差分にない）"]
+    if not pick_hunks(f, ref.find):
+        return [f"{at} に当たる変更の塊がない（find の {ref.find!r} が {ref.path} の差分にない）"]
     return []
 
 
-def _ref_shape_errors(ref, at):
-    if not isinstance(ref, dict) or not isinstance(ref.get("path"), str) or not ref["path"].strip():
-        return [f"{at} は {{\"path\": \"…\"}} の形にする（path は差分の file の path）"]
+def _ref_shape_errors(raw: Json, at: str) -> list[str]:
     # 行番号では指さない。行を知るには差分のコードブロックまで読むことになり、読む量が 1 件 4 万〜6 万文字増える（2026-10-16 実測）。
     # 関数・テスト・設定の名前は、もともと読む骨組みに出ているので、それで指す
-    errs = keys(ref, at, ("path", "find"))
-    if "find" in ref and (not isinstance(ref["find"], str) or not ref["find"].strip()):
+    errs = keys(raw, at, ("path", "find"))
+    find = raw.get("find")
+    if "find" in raw and (not isinstance(find, str) or not find.strip()):
         errs.append(f"{at}.find は差分の中にある空でない文字列にする")
     return errs
 
 
-def _outside_ref_errors(ref, at, files):
+def _outside_ref_errors(ref: CodeRef, at: str, files: DiffFiles) -> list[str]:
     """差分の外のファイル（この PR で変えていない受け先の API の形など）は、PR の先頭の版で find を探す。"""
-    path = ref["path"]
-    if not files.read or "find" not in ref:
-        return [f"{at}.path {path} は差分にない（差分の file: {'・'.join(sorted(files)) or 'なし'}。"
+    path, find = ref.path, ref.find
+    if not files.read or find is None:
+        return [f"{at}.path {path} は差分にない（差分の file: {'・'.join(sorted(files.by_path)) or 'なし'}。"
                 "変えていない file を指すなら find も書く。PR の先頭の版から読む）"]
     got = files.read(path)
     if got is None:
         return [f"{at}.path {path} は差分になく、PR の先頭の版でも読めない"]
-    if not any(ref["find"] in x for x in got):
-        return [f"{at}.find {ref['find']!r} は {path}（差分の外。PR の先頭の版）にない"]
+    if not any(find in x for x in got):
+        return [f"{at}.find {find!r} は {path}（差分の外。PR の先頭の版）にない"]
     return []

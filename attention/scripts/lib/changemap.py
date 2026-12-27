@@ -9,17 +9,20 @@ diff の本文の読みは gitdiff、枠の描画は changeframe、木の描画�
 先が実物と違う。出すのは置き場所（木）・骨組み（step 名・def・上位 key）・配線の当たり（名前の
 言及）で、行の要約はしない（思い出す助けにならず、要約は実物と違う言葉になる）。"""
 
+from __future__ import annotations
+
 import os
 import pathlib
+from collections.abc import Iterable, Sequence
 
 import changeframe  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
 import filelang
 import fileoutline
 import filetree
-from kit import gitdiff, localgit
+from kit import extcmd, gitdiff, localgit
 
 
-def frame_diff(cwd=None, rev="HEAD", paths=()):
+def frame_diff(cwd: extcmd.Where = None, rev: str = "HEAD", paths: Sequence[str] = ()) -> str | None:
     """枠のための diff。コードは関数まるごと（git diff -W）、散文・設定は文脈 PROSE_CONTEXT 行（-W は関数の境目を
     探すので、境目のない file では文脈が file 全体に広がる）。rev は比べる元（ローカルなら HEAD、PR なら
     base...head。HEAD がまだなければ空の木と比べる）。paths を省くと rev の変更 file を git に聞いて振り分ける
@@ -48,13 +51,13 @@ def frame_diff(cwd=None, rev="HEAD", paths=()):
     return "".join(parts)
 
 
-def siblings_for(top, paths):
+def siblings_for(top: str, paths: Iterable[str]) -> dict[str, list[str] | None]:
     """変更ファイルの各階層について、同じ階層の追跡ファイル名を引く。"""
     dirs = sorted({filetree.parent_dir(p) for p in paths})
     return {d: localgit.tracked_names(top, d) for d in dirs}
 
 
-def working_tree(cwd=None):
+def working_tree(cwd: extcmd.Where = None) -> tuple[list[str], list[str]] | tuple[None, None]:
     """ローカルの未コミットの変更を (パスの一覧, 木の行) で返す。変更がなければ ([], [])。git が失敗したら
     (None, None)——[] で返すと、呼び手が読めなかったのを「未コミットの変更なし」と断定する（15 秒の timeout など）。
     /catchup（今のブランチで呼んだとき）と /what-am-i-doing が共用。"""
@@ -67,7 +70,7 @@ def working_tree(cwd=None):
     return _tree(entries, cwd)
 
 
-def commit_tree(rev, cwd=None):
+def commit_tree(rev: str, cwd: extcmd.Where = None) -> tuple[list[str], list[str]] | tuple[None, None]:
     """commit（範囲）の変更を (パスの一覧, 木の行) で。working_tree の commit 版で、
     出す形は同じ——読む人が「ローカルの木」と「commit の木」で読み方を変えなくていい。git が失敗したら
     (None, None)（working_tree と同じ。[] だと「変更なし」と読まれる）。"""
@@ -78,31 +81,30 @@ def commit_tree(rev, cwd=None):
     entries = []
     for status, old, path in recs:
         mark = filetree.status_mark(status[:1])
-        entries.append({"path": path, "mark": mark,
-                        "note": filetree.change_note(mark, *nums.get(path, (None, None)), old=old)})
+        entries.append(filetree.Entry(path, mark, filetree.change_note(mark, *nums.get(path, (None, None)), old=old)))
     return _tree(entries, cwd)
 
 
-def _numstat(rev, cwd):
+def _numstat(rev: str, cwd: extcmd.Where) -> filetree.Numstat:
     """rev と比べた file ごとの (追加, 削除)。ローカルの木（working_tree）と commit の木（commit_tree）が共用する——改名の
     探し方は localgit.run が既定に固定するので、組（name_status・status）と行数が同じ対で数えられ、木の印と行数が食い違わない。"""
     return filetree.parse_numstat(localgit.git("diff", *localgit.DIFF_SANE, "--numstat", "-z", rev, "--", cwd=cwd))
 
 
-def _tree(entries, cwd):
+def _tree(entries: list[filetree.Entry], cwd: extcmd.Where) -> tuple[list[str], list[str]]:
     """entries を (パスの一覧, 木の行) に。周辺はリポジトリのルートから引く。entries が空なら ([], [])。"""
     if not entries:
         return [], []
     top = localgit.repo_top(cwd)
-    sib = siblings_for(top, [e["path"] for e in entries]) if top else None
-    return ([e["path"] for e in entries],
+    sib = siblings_for(top, [e.path for e in entries]) if top else None
+    return ([e.path for e in entries],
             filetree.render_tree(entries, sib, root_label=os.path.basename(top) if top else "."))
 
 
-def new_file_rows(cwd, path, kind, frame_cmd="--frame"):
+def new_file_rows(cwd: extcmd.Where, path: str, kind: str, frame_cmd: str = "--frame") -> list[str]:
     """新規 file（未追跡・add 済み）の見出しと、先頭コメント・骨組み。file が読めなければ []。path は
     ルートからの相対なので、cwd が下の階層でもルートに繋いで読む。"""
-    full = pathlib.Path(localgit.repo_top(cwd) or cwd) / path
+    full = pathlib.Path(localgit.repo_top(cwd) or cwd or ".") / path
     if not full.is_file():
         return []
     try:
@@ -115,7 +117,8 @@ def new_file_rows(cwd, path, kind, frame_cmd="--frame"):
         + ["    " + prefix + ln for prefix, ln in rows]
 
 
-def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=True, jump_note=changeframe.JUMP_NOTE):
+def frames_section(cwd: extcmd.Where, paths: Sequence[str], rev: str = "HEAD", frame_cmd: str = "--frame",
+                   new_from_file: bool = True, jump_note: str = changeframe.JUMP_NOTE) -> list[str]:
     """変更の中身を枠で（コードは関数まるごと、散文・設定は前後 PROSE_CONTEXT 行）。/what-am-i-doing の
     「変更の中身」、/catchup のローカルだけの報告、/catchup の commit が共用する。rev は比べる元
     （ローカルなら HEAD、commit なら 親..その commit）、frame_cmd は続きを出す呼び手のコマンド。
@@ -136,9 +139,9 @@ def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=Tr
         info = frames.get(path)
         if info is None and path in tracked:
             out.append(f"    === {path} （中身が diff にない。バイナリ・mode・改名だけ）")
-        elif info is None or (info["new"] and new_from_file):
+        elif info is None or (info.new and new_from_file):
             out += new_file_rows(cwd, path, "add 済みの新規" if info else "未追跡の新規", frame_cmd)
-        elif info["new"] and sum(map(len, info["blocks"])) > changeframe.FRAME_FILE_CAP:
+        elif info.new and sum(map(len, info.blocks)) > changeframe.FRAME_FILE_CAP:
             out += _outline_rows(path, gitdiff.added_lines(hunks.get(path, [])), frame_cmd)
         else:
             rows = changeframe.frame_lines(path, info, frame_cmd=frame_cmd)
@@ -152,7 +155,7 @@ def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=Tr
     return out
 
 
-def _outline_rows(path, added, frame_cmd):
+def _outline_rows(path: str, added: list[str], frame_cmd: str) -> list[str]:
     """commit・範囲の、1 file の上限を超える新規 file。枠は「残り 1 枠 N 行」の案内だけになって何も伝えない
     （実測: 346 行の仕様書）ので、PR の地図と同じく先頭と骨組みを出し、全文は frame_cmd で。"""
     return [f"    === {path} （新規。{len(added)} 行。先頭と骨組みだけ——全文は {frame_cmd} {path}）" + filelang.lang_tag(path),

@@ -157,10 +157,10 @@ class Refs(unittest.TestCase):
 class Tree(unittest.TestCase):
     def test_tree_marks_notes_siblings_and_rest_counts(self):
         entries = [
-            {"path": ".github/workflows/kind-deploy-check.yml", "mark": "+", "note": "+526"},
-            {"path": ".github/workflows/helm-chart-check.yml", "mark": "~", "note": "+5/-1"},
-            {"path": "docker-bake.hcl", "mark": "+", "note": "+81"},
-            {"path": "gone.txt", "mark": "-", "note": "-3"},
+            filetree.Entry(".github/workflows/kind-deploy-check.yml", "+", "+526"),
+            filetree.Entry(".github/workflows/helm-chart-check.yml", "~", "+5/-1"),
+            filetree.Entry("docker-bake.hcl", "+", "+81"),
+            filetree.Entry("gone.txt", "-", "-3"),
         ]
         siblings = {
             ".": ["README.md", ".github", "docker-bake.hcl", "skaffold.yaml", "backend", "gone.txt"],
@@ -185,13 +185,13 @@ class Tree(unittest.TestCase):
 
     def test_tree_long_name_moves_note_to_next_line(self):
         long = "deploy/scripts/tests/release_verify_notify_with_long_suffix_name.bats"
-        lines = filetree.render_tree([{"path": long, "mark": "+", "note": "+327"}], None)
+        lines = filetree.render_tree([filetree.Entry(long, "+", "+327")], None)
         self.assertTrue(all(eawidth.width(l) <= 60 for l in lines), lines)
         self.assertEqual(lines[-1].strip(), "+327")
         self.assertTrue(lines[-2].startswith("+") and lines[-2].endswith(".bats"))
 
     def test_tree_sibling_dirs_keep_slash_and_are_not_double_counted(self):
-        entries = [{"path": "a/x.py", "mark": "~", "note": "+1"}]
+        entries = [filetree.Entry("a/x.py", "~", "+1")]
         lines = filetree.render_tree(entries, {".": ["a/", "b/", "c.txt"], "a": ["x.py", "y.py", "sub/"]})
         text = "\n".join(lines)
         self.assertIn("b/", text)
@@ -199,7 +199,7 @@ class Tree(unittest.TestCase):
         self.assertNotRegex(text, r"\./  … ほか")   # a/ は木に出ているので残りに数えない
 
     def test_tree_without_siblings(self):
-        lines = filetree.render_tree([{"path": "a/b.py", "mark": "~", "note": "+1"}], None)
+        lines = filetree.render_tree([filetree.Entry("a/b.py", "~", "+1")], None)
         self.assertEqual(lines, [" ./", "   a/", "~    b.py" + " " * (filetree.TREE_NOTE_COL - len("~    b.py")) + "+1"])
 
     def test_rank_siblings_prefers_shared_tokens_then_extension(self):
@@ -219,7 +219,7 @@ class Porcelain(unittest.TestCase):
             "1\t0\t\0docs/o.md\0docs/r.md\0" "5\t0\t\0old.md\0new.md\0" "1\t0\t\0src/a/x.py\0src/b/x.py\0"
             "7\t0\todd -> name.txt\0")
         ent = filetree.entries_from_records(filetree.porcelain_records(por), num)
-        got = {e["path"]: (e["mark"], e["note"]) for e in ent}
+        got = {e.path: (e.mark, e.note) for e in ent}
         self.assertEqual(got["a/b.py"], ("~", "+3/-1"))
         self.assertEqual(got["new.txt"], ("+", "新規"))
         self.assertEqual(got["gone.txt"], ("-", "-4"))
@@ -288,7 +288,7 @@ class Frame(unittest.TestCase):
         self.fr = changeframe.framed_diff(FRAME_DIFF)
 
     def test_bands_wrap_changes_and_old_lines_become_aligned_comments(self):
-        block = self.fr["src/a.py"]["blocks"][0]
+        block = self.fr["src/a.py"].blocks[0]
         self.assertEqual(block[0], "def f():")                       # 今の行はそのまま
         self.assertTrue(block[2].startswith("    # ┏━━ 追加 ━━"))     # y = 2 の前に帯（字下げは区間の最浅）
         self.assertEqual(block[3], "    y = 2")
@@ -310,18 +310,18 @@ class Frame(unittest.TestCase):
         self.assertEqual(shallow, "#│ foo")
 
     def test_delete_only_and_other_languages(self):
-        h = self.fr["src/a.py"]["blocks"][1]
+        h = self.fr["src/a.py"].blocks[1]
         self.assertTrue(h[1].startswith("    # ┏━━ 変更 ━━"))
         self.assertEqual(h[2], "#│  old = 1")
         self.assertEqual(h[3], "    new = 1")
-        ts = self.fr["web/app.ts"]["blocks"][0]
+        ts = self.fr["web/app.ts"].blocks[0]
         self.assertTrue(ts[1].startswith("// ┏━━ 変更 ━━"))
         self.assertEqual(ts[2], "//│ const b = 2;")
         self.assertEqual(ts[3], "const b = 3;")
         deleted = changeframe.frame_hunk("x.py", [" a", "-b", " c"])
         self.assertTrue(deleted[1].startswith("# ┏━━ 削除 ━━"))
         self.assertEqual(deleted[2], "#│ b")
-        md = self.fr["docs/d.md"]["blocks"][0]                       # markup は <!-- --> で前後を挟む
+        md = self.fr["docs/d.md"].blocks[0]                       # markup は <!-- --> で前後を挟む
         self.assertTrue(md[1].startswith("<!-- ┏━━ 変更 ━━") and md[1].endswith(" -->"))
         self.assertEqual(eawidth.width(md[1]), 78)
         self.assertEqual(md[2], "<!--│ old text -->")
@@ -335,9 +335,9 @@ class Frame(unittest.TestCase):
 
     def test_new_file_has_no_bands_and_gaps_between_hunks(self):
         new = self.fr["docs/new.md"]
-        self.assertTrue(new["new"])
-        self.assertEqual(new["blocks"], [["# t", "body"]])
-        self.assertEqual(self.fr["src/a.py"]["gaps"], [42 - 12])    # 2 つ目の hunk までの行数
+        self.assertTrue(new.new)
+        self.assertEqual(new.blocks, [["# t", "body"]])
+        self.assertEqual(self.fr["src/a.py"].gaps, [42 - 12])    # 2 つ目の hunk までの行数
 
     def test_join_caps_at_function_boundary_and_separates_hunks(self):
         rows = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=None)
@@ -381,13 +381,13 @@ class Jumps(unittest.TestCase):
         self.fr = changeframe.framed_diff(FRAME_DIFF)
 
     def test_starts_match_new_side_of_hunk_headers(self):
-        self.assertEqual(self.fr["src/a.py"]["starts"], [1, 42])          # @@ -1,9 +1,11 @@ と @@ -40,3 +42,3 @@
-        self.assertEqual(self.fr["web/app.ts"]["starts"], [1])
-        self.assertEqual(len(self.fr["src/a.py"]["starts"]), len(self.fr["src/a.py"]["blocks"]))
+        self.assertEqual(self.fr["src/a.py"].starts, [1, 42])          # @@ -1,9 +1,11 @@ と @@ -40,3 +42,3 @@
+        self.assertEqual(self.fr["web/app.ts"].starts, [1])
+        self.assertEqual(len(self.fr["src/a.py"].starts), len(self.fr["src/a.py"].blocks))
 
     def test_jump_line_precedes_each_block_and_frame_rows_are_untouched(self):
         rows = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=None)
-        blocks = self.fr["src/a.py"]["blocks"]
+        blocks = self.fr["src/a.py"].blocks
         framed = [t for p, t in rows if p == "| " and "┅" not in t]
         self.assertEqual(framed, blocks[0] + blocks[1])                  # 枠の行は block そのまま
         self.assertEqual([t for p, t in rows if p == ""], ["ジャンプ先 src/a.py:1", "ジャンプ先 src/a.py:42"])
@@ -414,7 +414,7 @@ class Jumps(unittest.TestCase):
     def test_new_file_jumps_to_its_first_line(self):
         """新規は全行が追加で帯が何も伝えないが、開く場所は要る——飛び先は 1 行目。"""
         new = self.fr["docs/new.md"]
-        self.assertEqual(new["starts"], [1])
+        self.assertEqual(new.starts, [1])
         rows = changeframe.join_frames("docs/new.md", new, cap=None)
         self.assertEqual(rows, [("", "ジャンプ先 docs/new.md:1"), ("| ", "# t"), ("| ", "body")])
 
@@ -429,7 +429,7 @@ class Jumps(unittest.TestCase):
         `gone.py:0` が見出しに写る）。削除の帯は今までどおり出る。"""
         gone = changeframe.framed_diff("diff --git a/gone.py b/gone.py\ndeleted file mode 100644\n"
                               "--- a/gone.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x = 1\n-y = 2\n")["gone.py"]
-        self.assertEqual(gone["starts"], [None])
+        self.assertEqual(gone.starts, [None])
         rows = changeframe.join_frames("gone.py", gone, cap=None)
         self.assertFalse(any(p == "" for p, _ in rows))
         self.assertTrue(rows[0][1].startswith("# ┏━━ 削除 ━━"))
@@ -585,8 +585,8 @@ class RealGitConfig(unittest.TestCase):
         self.write("b.py", b"def f():\n    return 1\n\n\ndef g():\n    return 3\n")
         info = changeframe.framed_diff(changemap.frame_diff(cwd=self.sub, paths=("b.py",))).get("b.py")
         self.assertIsNotNone(info)
-        self.assertFalse(info["new"])
-        self.assertIn("    return 3", "\n".join(info["blocks"][0]))
+        self.assertFalse(info.new)
+        self.assertIn("    return 3", "\n".join(info.blocks[0]))
 
     def test_reader_git_config_cannot_change_the_diff(self):
         """color.ui=always は ANSI を、diff.external は unified でない何かを、textconv は書き換えた行を、
@@ -606,7 +606,7 @@ class RealGitConfig(unittest.TestCase):
         # textconv が効くと e が E に替わり、下の行が見つからない
         for path, line in (("a.py", "    return 2"), ("b.md", "changed line")):
             self.assertIn(path, info)
-            text = "\n".join("\n".join(block) for block in info[path]["blocks"])
+            text = "\n".join("\n".join(block) for block in info[path].blocks)
             self.assertIn(line, text)
             self.assertNotIn("\x1b[", text)
             self.assertNotIn("EXTERNAL", text)
@@ -626,7 +626,7 @@ class RealGitConfig(unittest.TestCase):
         self.assertIn("=== sub/x.md （add 済みの新規", text)
         self.assertIn("=== new.py （未追跡の新規", text)
         info = changeframe.framed_diff(changemap.frame_diff(cwd=self.top, paths=("sub/x.md",)) or "").get("sub/x.md")
-        self.assertTrue(info and info["new"])
+        self.assertTrue(info and info.new)
 
     def _renamed_and_copied(self, value):
         """1 つの元を複写と改名に割った file（a.py → b.py と c.py）と、元も変わった複写（sub/big.txt → sub/big2.txt）を持つ

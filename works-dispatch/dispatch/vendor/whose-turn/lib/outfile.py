@@ -15,9 +15,16 @@ Claude Code の Bash は 1 回あたりの出力に上限（約 30,000 バイト
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/outfile.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/outfile.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/outfile.py。
 
+from __future__ import annotations
+
+import argparse
 import contextlib
 import datetime as dt
 import tempfile
+from collections.abc import Callable
+from typing import TypeVar
+
+_Code = TypeVar("_Code")
 
 HELP = (
     "報告を標準出力ではなく一時ファイルへ書き、パスと大きさだけ返す。"
@@ -26,18 +33,18 @@ HELP = (
 )
 
 
-def add_flag(ap):
+def add_flag(ap: argparse.ArgumentParser) -> None:
     """--out を足す。値は取らせない——取らせると `<位置引数> --out` の並びで位置引数を吸う。"""
     ap.add_argument("--out", action="store_true", help=HELP)
 
 
-def label(line, width=20):
+def label(line: str, width: int = 20) -> str:
     """見出しから飛び先の目印になる分だけ。（ の前・ — の前で切り、長ければ畳む。"""
     s = line[3:].split("（")[0].split(" — ")[0].strip()
     return s if len(s) <= width else s[:width] + "…"
 
 
-def index(text, stop=None):
+def index(text: str, stop: tuple[str, str] | None = None) -> list[str]:
     """セクション（行頭の `## `）と、その行番号。Read の offset に直接使える形で返す。
 
     材料の本文は人が書いたもので、行頭に `## ` を持つことがある（実測 2026-09-16: /whose-turn の
@@ -45,7 +52,7 @@ def index(text, stop=None):
     stop=(印, 呼び名) を渡す——印から下は見ない。印を持たない script は、材料を自分の記号
     （catchup は `  | `、what-am-i-doing は字下げ）で囲っているので行頭では当たらない。
     """
-    out = []
+    out: list[str] = []
     for n, line in enumerate(text.split("\n"), 1):
         if stop and line.startswith(stop[0]):
             out.append(f"{n} {stop[1]}")
@@ -55,7 +62,7 @@ def index(text, stop=None):
     return out
 
 
-def run_to_file(run, stem, stop=None):
+def run_to_file(run: Callable[[], _Code], stem: str, stop: tuple[str, str] | None = None) -> _Code:
     """run() の標準出力を一時ファイルへ落とし、パスと大きさとセクションの行番号だけを返す。
 
     戻り値は run の戻り値。セクションの行番号を添えるのは、取得と読み込みを切り離すため——全部

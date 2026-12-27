@@ -22,6 +22,8 @@ catchup_code、AI のフィールドの検査は catchup_fields（図の形の�
 出し直す。ページの置き場・埋める JSON・file 名の字は pagefile に在る。
 """
 
+from __future__ import annotations
+
 import datetime as dt
 import hashlib
 import html
@@ -32,18 +34,25 @@ import re
 import shutil
 import tempfile
 import time
+from collections.abc import Callable, Mapping, Sequence
 
 from kit import atomic  # 書きかけを残さない書き方
 import pagefile  # ページの置き場・埋める JSON・file 名の字
 import vscode_view
 # 呼び手と試験が catchup_html の名前で読む部品の名前（下の各ファイルが正本）
-from catchup_code import point_code  # noqa: F401
-from catchup_diff import anchor, context_excerpt, excerpt, file_lines, filter_diff, parse_diff, summary, view  # noqa: F401
-from catchup_fields import validate_fields  # noqa: F401
-from catchup_figure import EDGE_TEXT_CAP  # noqa: F401
-from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, VIEW_TYPE,  # noqa: F401
+from catchup_code import Json, ReadLines, point_code
+from catchup_diff import anchor, context_excerpt, excerpt, file_lines, filter_diff, parse_diff, summary, view
+from catchup_fields import Fields, parse_fields, validate_fields
+from catchup_figure import EDGE_TEXT_CAP
+from catchup_pagetypes import IndexEntry, Page
+from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, VIEW_TYPE,
                          code_cli, ipc_sockets, merge_settings, open_in_vscode, read_settings, run_code, settings_gaps,
                          settings_path)
+
+# ほかのファイルが読む、部品の名前の出し直し（このファイルが自分で決める名前は書かない）
+__all__ = ["ASSOC_GLOB", "ASSOC_KEY", "AUTO_REFRESH", "EDGE_TEXT_CAP", "VIEW_TYPE", "anchor", "code_cli", "context_excerpt",
+           "excerpt", "file_lines", "filter_diff", "ipc_sockets", "merge_settings", "open_in_vscode", "parse_diff", "parse_fields",
+           "point_code", "read_settings", "run_code", "settings_gaps", "settings_path", "summary", "validate_fields", "view"]
 
 SCHEMA = 1
 HERE = pathlib.Path(__file__).resolve().parent
@@ -56,40 +65,41 @@ TITLE_SLOT = "<title>catchup</title>"
 INDEX_HEAD_BYTES = 16384  # ページの頭のこの量だけを読んで index の行を拾う（ページ全体は数百 KB ある）
 
 
-def cache_root(home=None):
+def cache_root(home: str | os.PathLike[str] | None = None) -> pathlib.Path:
     return pagefile.cache_dir("catchup", home)
 
 
 # ---- ページを書く ----------------------------------------------------------------
 
 
-def page_rel(data, fields):
+def page_rel(data: Page | None, fields: Fields) -> str:
     """置き場からの相対 path（index のリンクにそのまま使う）。入力データがない（会話の話題）なら件名から。"""
     if data and data.get("page"):
         return data["page"] + ".html"
-    title = (fields or {}).get("title") or ""
-    return "topics/" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:10] + ".html"
+    return "topics/" + hashlib.sha1(fields.title.encode("utf-8")).hexdigest()[:10] + ".html"
 
 
-def index_entry(data, fields, rel, now):
-    head = (data or {}).get("head") or {}
-    repo = (data or {}).get("repo") or ""
-    ref = head.get("ref") or ""
-    turn = head.get("turn") or {}
-    # 待ちは誰を待っているかまで（「待ち」だけでは一覧で次の手が決まらない）
-    label = turn.get("detail") if turn.get("kind") == "wait" and turn.get("detail") else turn.get("label")
-    return {"page": rel, "repo": repo, "ref": ref,
-            "title": head.get("title") or (fields or {}).get("title") or "",
-            "turn": label or "", "turn_kind": turn.get("kind") or "",
-            "next": ((fields or {}).get("next") or [""])[0], "updated": now.isoformat(timespec="seconds")}
+def index_entry(data: Page | None, fields: Fields, rel: str, now: dt.datetime) -> IndexEntry:
+    entry: IndexEntry = {"page": rel, "repo": (data.get("repo") if data else None) or "", "ref": "", "title": fields.title,
+                         "turn": "", "turn_kind": "", "next": fields.next_step, "updated": now.isoformat(timespec="seconds")}
+    head = data.get("head") if data else None
+    if not head:
+        return entry
+    entry["ref"], entry["title"] = head.get("ref") or "", head.get("title") or fields.title
+    turn = head.get("turn")
+    if turn:
+        # 待ちは誰を待っているかまで（「待ち」だけでは一覧で次の手が決まらない）
+        waiting = turn.get("kind") == "wait" and turn.get("detail")
+        entry["turn"], entry["turn_kind"] = waiting or turn.get("label") or "", turn.get("kind") or ""
+    return entry
 
 
-def page_template():
+def page_template() -> str:
     """雛形の字。JS の部品の差し込み口（PART_SLOT の行）を、部品のファイルの中身に替えて 1 枚にする。"""
     return PART_SLOT.sub(lambda m: (PARTS / m.group(1)).read_text(encoding="utf-8"), TEMPLATE.read_text(encoding="utf-8"))
 
 
-def build_html(template, data, fields, entry, read=None):
+def build_html(template: str, data: Page | None, fields: Json, entry: IndexEntry, read: ReadLines | None = None) -> str:
     title = " ".join(x for x in (entry["ref"], entry["title"]) if x) or "catchup"
     for slot in (DATA_SLOT, INDEX_SLOT, TITLE_SLOT):
         if slot not in template:
@@ -102,26 +112,27 @@ def build_html(template, data, fields, entry, read=None):
     return pattern.sub(lambda m: filled.pop(m.group(0), m.group(0)), template)
 
 
-def summary_line(entry, fields):
+def summary_line(entry: IndexEntry) -> str:
     head = " ".join(x for x in (entry["ref"], entry["title"]) if x)
     if len(head) > 48:
         head = head[:47] + "…"
     turn = f" — {entry['turn']}" if entry["turn"] else ""
-    nxt = (fields.get("next") or [""])[0]
-    return f"{head}{turn}。次: {nxt}"
+    return f"{head}{turn}。次: {entry['next']}"
 
 
-def write_page(data, fields, root=None, template=None, now=None, read=None):
+def write_page(data: Page | None, fields: Json, root: str | os.PathLike[str] | None = None, template: str | None = None,
+               now: dt.datetime | None = None, read: ReadLines | None = None) -> tuple[pathlib.Path, str]:
     """ページを書き、index を組み直す。戻り値は (ページの path, 1 行の要約)。"""
     root = pathlib.Path(root) if root else cache_root()
     now = now or dt.datetime.now().astimezone()
     template = template if template is not None else page_template()
-    rel = page_rel(data, fields)
-    entry = index_entry(data, fields, rel, now)
+    parsed = parse_fields(fields)
+    rel = page_rel(data, parsed)
+    entry = index_entry(data, parsed, rel, now)
     path = root / rel
     atomic.write_text(path, build_html(template, data, fields, entry, read))
     rebuild_index(root)
-    return path, summary_line(entry, fields)
+    return path, summary_line(entry)
 
 
 # ---- index ---------------------------------------------------------------------
@@ -129,7 +140,20 @@ def write_page(data, fields, root=None, template=None, now=None, read=None):
 ENTRY_RE = re.compile(r'<script type="application/json" id="catchup-index">(.*?)</script>', re.S)
 
 
-def read_entry(path):
+def _entry(raw: object) -> IndexEntry | None:
+    """ページの頭から読んだ JSON を index の行にする。文字列でない項は空、ページの path が無ければ None。"""
+    if not isinstance(raw, dict):
+        return None
+
+    def text(k: str) -> str:
+        v = raw.get(k)
+        return v if isinstance(v, str) else ""
+    entry: IndexEntry = {"page": text("page"), "repo": text("repo"), "ref": text("ref"), "title": text("title"),
+                         "turn": text("turn"), "turn_kind": text("turn_kind"), "next": text("next"), "updated": text("updated")}
+    return entry if entry["page"] else None
+
+
+def read_entry(path: str | os.PathLike[str]) -> IndexEntry | None:
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             head = f.read(INDEX_HEAD_BYTES)
@@ -139,13 +163,12 @@ def read_entry(path):
     if not m:
         return None
     try:
-        e = json.loads(m.group(1))
+        return _entry(json.loads(m.group(1)))
     except ValueError:
         return None
-    return e if isinstance(e, dict) and e.get("page") else None
 
 
-def collect_entries(root):
+def collect_entries(root: str | os.PathLike[str]) -> list[IndexEntry]:
     """置き場の下のページ（1 階層下の *.html）から index の行を拾う。頭に行のないページ（試しの見本など）は並べない。"""
     root = pathlib.Path(root)
     out = []
@@ -154,11 +177,11 @@ def collect_entries(root):
         if e:
             e["page"] = p.relative_to(root).as_posix()  # 動かされたページでも今の置き場を指す
             out.append(e)
-    out.sort(key=lambda e: e.get("updated") or "", reverse=True)
+    out.sort(key=lambda e: e["updated"], reverse=True)
     return out
 
 
-def rebuild_index(root):
+def rebuild_index(root: str | os.PathLike[str]) -> pathlib.Path:
     root = pathlib.Path(root)
     path = root / "index.html"
     atomic.write_text(path, index_html(collect_entries(root)))
@@ -197,16 +220,16 @@ li + li { border-top: 1px solid var(--border); }
 """
 
 
-def index_html(entries):
-    def row(e):
-        cls = {"mine": " mine", "done": " done"}.get(e.get("turn_kind"), "")
-        ref = " ".join(x for x in (e.get("repo"), e.get("ref")) if x)
-        turn = f'<span class="turn{cls}">{html.escape(e["turn"])}</span>' if e.get("turn") else ""
-        when = (e.get("updated") or "")[:16].replace("T", " ")
+def index_html(entries: Sequence[IndexEntry]) -> str:
+    def row(e: IndexEntry) -> str:
+        cls = {"mine": " mine", "done": " done"}.get(e["turn_kind"], "")
+        ref = " ".join(x for x in (e["repo"], e["ref"]) if x)
+        turn = f'<span class="turn{cls}">{html.escape(e["turn"])}</span>' if e["turn"] else ""
+        when = e["updated"][:16].replace("T", " ")
         return (f'<li><div><div class="ref">{html.escape(ref)}</div>'
-                f'<a class="title" href="{html.escape(e["page"], quote=True)}">{html.escape(e.get("title") or e["page"])}</a></div>'
+                f'<a class="title" href="{html.escape(e["page"], quote=True)}">{html.escape(e["title"] or e["page"])}</a></div>'
                 f'<div class="when">{turn}{html.escape(when)}</div>'
-                f'<div class="next">次: {html.escape(e.get("next") or "")}</div></li>')
+                f'<div class="next">次: {html.escape(e["next"])}</div></li>')
     body = ("<ul>" + "".join(row(e) for e in entries) + "</ul>") if entries else \
         '<p class="empty">まだページがない。/catchup を打つと、ここに 1 件ずつ並ぶ。</p>'
     # 雛形と同じく外から何も読まない。一覧はスクリプトを持たないが、HTML ビューアの拡張が body の末尾に足す zoom の
@@ -222,11 +245,15 @@ def index_html(entries):
             f"{body}\n</main>\n</body>\n</html>\n")
 
 
-def setup(check=False, home=None, env=None, root=None, run=run_code, which=shutil.which, now=None, sleep=None):
+def setup(check: bool = False, home: str | os.PathLike[str] | None = None, env: Mapping[str, str] | None = None,
+          root: str | os.PathLike[str] | None = None, run: Callable[[Sequence[str], Mapping[str, str]], int | None] = run_code,
+          which: Callable[[str], str | None] = shutil.which, now: dt.datetime | None = None,
+          sleep: Callable[[float], object] | None = None) -> tuple[int, list[str]]:
     """準備を確かめ、check でなければ足りないものを入れる。戻り値は (終了コード, 人に見せる行)。
     終了コードは、全部揃えば 0、足りないものが残れば 1。sleep は入れたばかりの拡張が動き出すのを待つ間（試験が差し替える）。"""
     env = dict(os.environ if env is None else env)
-    did, missing = [], []
+    did: list[str] = []
+    missing: list[str] = []
     cli, live = vscode_view.check_windows(home, env, run, which, did, missing)
     if vscode_view.no_server(home, cli, missing):
         return _setup_report(did, missing)
@@ -238,12 +265,13 @@ def setup(check=False, home=None, env=None, root=None, run=run_code, which=shuti
     return _setup_report(did, missing)
 
 
-def _draw_sample(root, home, now, env, fresh, sleep, did, missing):
+def _draw_sample(root: str | os.PathLike[str] | None, home: str | os.PathLike[str] | None, now: dt.datetime | None, env: Mapping[str, str],
+                 fresh: bool, sleep: Callable[[float], object] | None, did: list[str], missing: list[str]) -> None:
     """見本のページを描き、フォーカスを取らずに開く拡張が動いていれば開かせる。入れたばかりなら動き出すのを少し待つ。"""
     root = pathlib.Path(root) if root else cache_root(home)
     sample = root / "setup-sample.html"
-    entry = index_entry(SAMPLE_DATA, SAMPLE_FIELDS, sample.name, now or dt.datetime.now().astimezone())
-    atomic.write_text(sample, build_html(page_template(), SAMPLE_DATA, SAMPLE_FIELDS, dict(entry, page="")))
+    entry = index_entry(SAMPLE_DATA, parse_fields(SAMPLE_FIELDS), sample.name, now or dt.datetime.now().astimezone())
+    atomic.write_text(sample, build_html(page_template(), SAMPLE_DATA, SAMPLE_FIELDS, {**entry, "page": ""}))
     rebuild_index(root)
     did.append(f"見本のページを {sample} に描いた")
     if fresh and not vscode_view.wait_for_opener(home, sleep=sleep or time.sleep):
@@ -256,7 +284,7 @@ def _draw_sample(root, home, now, env, fresh, sleep, did, missing):
     did.append(f"見本: {line}")
 
 
-def _setup_report(did, missing):
+def _setup_report(did: Sequence[str], missing: Sequence[str]) -> tuple[int, list[str]]:
     lines = ["した・確かめたこと:"] + [f"  - {x}" for x in did]
     lines += (["まだ足りないもの:"] + [f"  - {x}" for x in missing]) if missing else ["まだ足りないもの: なし"]
     return (1 if missing else 0), lines
@@ -276,7 +304,7 @@ SAMPLE_DIFF = """diff --git a/app/retry.py b/app/retry.py
 -        return 4
      return 1
 """
-SAMPLE_DATA = {
+SAMPLE_DATA: Page = {
     "schema": SCHEMA, "kind": "pr", "page": "", "repo": "example/app", "generated": "",
     "head": {"kind": "pr", "ref": "#1", "title": "見本: 包まれた切断も終了コード 4 にする", "url": "",
              "state": "open", "draft": False, "author": "hanako", "role": "レビュアー",
@@ -294,14 +322,14 @@ SAMPLE_DATA = {
                {"key": "approval", "label": "承認", "value": "まだ承認されていない（REVIEW_REQUIRED）", "tone": "warn"}],
     "links": {"closes": [], "stacked": [], "refs": []},
     "unseen": ["GitHub の外（チャット・口頭・メール）でのやり取り"],
-    "threads": [{"path": "app/retry.py", "line": 12, "my_turn": True, "who": "hanako", "when": "10-15 15:44",
+    "threads": [{"path": "app/retry.py", "line": 12, "left": False, "my_turn": True, "side_last": None, "owes": [], "who": "hanako", "when": "10-15 15:44",
                  "quote": "直しました。原因の連鎖をたどります。", "mine": {"when": "10-15 09:41", "quote": "包まれた例外も見てほしい"},
                  "href": "", "outdated": False, "excerpt": SAMPLE_DIFF, "changed": True}],
     "ci": [], "local": "", "scale": "1 ファイル +3/-1",
     "views": [{"id": "all", "name": "PR 全体（1 files）", "text": SAMPLE_DIFF, "url": "", "note": "",
                "files": summary(parse_diff(SAMPLE_DIFF))}],
 }
-SAMPLE_FIELDS = {
+SAMPLE_FIELDS: Json = {
     "headline": "自分の指摘に作者が直して返してきた。自分が確かめて返すターン。",
     "where": ["09:41 に、包まれた例外も見てほしいと指摘した", "作者が 15:32 に push し、15:44 に返信した"],
     "turn": ["止めているのは自分の返事だけ"],
@@ -324,7 +352,7 @@ SAMPLE_FIELDS = {
 }
 
 
-def save_data(data, stem="catchup-data"):
+def save_data(data: Page, stem: str = "catchup-data") -> str:
     """catchup.py が組んだ入力データを一時ファイル（0600）に書き、path を返す。--out の報告と同じ置き場。"""
     fd, path = tempfile.mkstemp(prefix=f"{stem}-{dt.datetime.now():%Y%m%d-%H%M%S}-", suffix=".json")
     with open(fd, "w", encoding="utf-8") as f:

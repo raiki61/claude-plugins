@@ -7,13 +7,17 @@
 改名の矢印（" -> "・"{old => new}"）を文字列から割らずに済む（矢印を割る読み方は、path に " -> " や改行が入ると
 別の path に化ける）。"""
 
+from __future__ import annotations
+
 import os
 import shutil
+from collections.abc import Collection, Iterable, Mapping
+from typing import NamedTuple
 
 from . import extcmd  # 外のコマンドを上限の秒つきで走らせる
 
 __all__ = [
-    "CONFIG_SANE", "DIFF_SANE",
+    "CONFIG_SANE", "DIFF_SANE", "Change",
     "run", "git", "repo_top", "has_commit", "current_branch", "branch_exists", "default_branch_ref", "commit_oid",
     "commit_range", "pathspecs", "diff_base", "name_status", "changed_pairs", "tracked_set", "tracked_names",
 ]
@@ -26,8 +30,9 @@ __all__ = [
 CONFIG_SANE = ("-c", "diff.relative=false", "-c", "diff.renames=true", "-c", "status.renames=true")
 
 
-def run(*args, cwd=None, timeout=15, env=None):
-    """git を呼んで (終了コード, stdout, stderr) を返す。失敗の言い分（stderr）が要るとき用（/catchup の
+def run(*args: str, cwd: extcmd.Where = None, timeout: float | None = 15,
+        env: Mapping[str, str] | None = None) -> extcmd.Done:
+    """git を呼んで Done（終了コード, stdout, stderr）を返す。失敗の言い分（stderr）が要るとき用（/catchup の
     git switch）。git がない・timeout・起動できないなら (None, "", 理由)。timeout は読むだけの呼び出し用
     ——書く操作（switch）は timeout=None で呼ぶ。途中で殺すと書きかけの木と index.lock が残る（実測）。
     stdin は閉じる（hook や filter が入力待ちで固まらない）。env は環境に足す変数（/catchup の fetch が
@@ -36,28 +41,27 @@ def run(*args, cwd=None, timeout=15, env=None):
     比べるので、git が利用者の言語で答えると一致せず、別の分岐へ黙って落ちる。"""
     exe = shutil.which("git")
     if not exe:
-        return None, "", "git が見つからない"
-    return tuple(extcmd.run([exe, *CONFIG_SANE, *args], cwd=cwd, timeout=timeout,
-                            env={"LC_ALL": "C", **(env or {})}))
+        return extcmd.Done(None, "", "git が見つからない")
+    return extcmd.run([exe, *CONFIG_SANE, *args], cwd=cwd, timeout=timeout, env={"LC_ALL": "C", **(env or {})})
 
 
-def git(*args, cwd=None):
+def git(*args: str, cwd: extcmd.Where = None) -> str | None:
     """git を呼ぶ。ない・失敗なら None（地図の材料はなくても本体の報告は成り立つ）。"""
     rc, out, _ = run(*args, cwd=cwd)
     return out if rc == 0 else None
 
 
-def repo_top(cwd=None):
+def repo_top(cwd: extcmd.Where = None) -> str | None:
     out = git("rev-parse", "--show-toplevel", cwd=cwd)
     return out.strip() if out else None
 
 
-def has_commit(oid, cwd=None):
+def has_commit(oid: str | None, cwd: extcmd.Where = None) -> bool:
     """commit oid をローカルに持っているか（^{commit} で tag / blob を除く）。oid がなければ False。"""
     return bool(oid) and git("cat-file", "-e", f"{oid}^{{commit}}", cwd=cwd) is not None
 
 
-def current_branch(cwd=None):
+def current_branch(cwd: extcmd.Where = None) -> str | None:
     """今のブランチ名。detached なら ""、読めなければ None（区別が要らない呼び手は or "" で受ける）。"""
     out = git("branch", "--show-current", cwd=cwd)
     return out.strip() if out is not None else None
@@ -66,7 +70,7 @@ def current_branch(cwd=None):
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git の空の木。最初の commit には親がない
 
 
-def branch_exists(token, cwd=None):
+def branch_exists(token: str, cwd: extcmd.Where = None) -> bool:
     """token がローカルのブランチか、origin にだけ有るブランチか。ブランチなら「移る」対象（仕様の原則 1）で、commit より先に見る。
     照合は show-ref の完全一致——rev-parse だと HEAD~1 が refs/remotes/origin/HEAD の親に解けてブランチ扱いになる（実走で実測。
     仕様のセクション 3: HEAD~n は commit で、ブランチが勝つのは同じ語がブランチの名前のときだけ）。HEAD はブランチではない（origin/HEAD は
@@ -77,7 +81,7 @@ def branch_exists(token, cwd=None):
                for ref in (f"refs/heads/{token}", f"refs/remotes/origin/{token}"))
 
 
-def default_branch_ref(cwd=None):
+def default_branch_ref(cwd: extcmd.Where = None) -> str | None:
     """既定ブランチの追跡 ref（origin/main など）。origin/HEAD がなければ origin/main・origin/master を試す。"""
     out = git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", cwd=cwd)
     if out and out.strip().startswith("refs/remotes/"):
@@ -88,13 +92,13 @@ def default_branch_ref(cwd=None):
     return None
 
 
-def commit_oid(token, cwd=None):
+def commit_oid(token: str, cwd: extcmd.Where = None) -> str | None:
     """token が指す commit の oid（sha・HEAD~2・タグ・ブランチ名も通る）。commit でなければ None。"""
     out = git("rev-parse", "--verify", "--quiet", f"{token}^{{commit}}", cwd=cwd)
     return (out or "").strip() or None
 
 
-def commit_range(oid, cwd=None):
+def commit_range(oid: str, cwd: extcmd.Where = None) -> str:
     """その commit 1 つ分の diff の範囲。親がない（最初の commit）なら空の木と比べる。
     merge commit は第 1 親との差（git show の既定と同じ）。"""
     parent = git("rev-parse", "--verify", "--quiet", f"{oid}^", cwd=cwd)
@@ -113,11 +117,11 @@ DIFF_SANE = ("--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", 
 # pathspec は既定で glob と magic を解釈する。`*` や `[` を含む file 名が別の file に当たり、先頭が `:` の
 # path は magic として読まれる。:(top,literal) で literal 固定・リポジトリのルートからの相対にする
 # （cwd が下の階層でも、git が返す path はいつもルートからなので）
-def pathspecs(names):
+def pathspecs(names: Iterable[str]) -> list[str]:
     return [f":(top,literal){n}" for n in names]
 
 
-def diff_base(rev="HEAD", cwd=None):
+def diff_base(rev: str = "HEAD", cwd: extcmd.Where = None) -> str:
     """diff の比べる元。HEAD がまだない（git init の直後で commit が 1 つもない）なら空の木——HEAD のまま
     渡すと git diff が失敗し、木は出るのに中身が「出せない」になる（実測）。HEAD 以外はそのまま。"""
     if rev == "HEAD" and git("rev-parse", "--verify", "-q", "HEAD", cwd=cwd) is None:
@@ -125,25 +129,34 @@ def diff_base(rev="HEAD", cwd=None):
     return rev
 
 
-def name_status(cwd=None, rev="HEAD"):
-    """rev と比べて変わった file を [(状態, 改名の元の path か None, path)]。-z なので path は引用形に
+class Change(NamedTuple):
+    """変わった file 1 つ。"""
+
+    status: str      # --name-status の状態（M・A・D・R100 など）
+    old: str | None  # 改名・複写の元の path
+    path: str
+
+
+def name_status(cwd: extcmd.Where = None, rev: str = "HEAD") -> list[Change] | None:
+    """rev と比べて変わった file を Change（状態, 改名の元の path か None, path）の並びで。-z なので path は引用形に
     ならない。失敗なら None。"""
     text = git("-c", "core.quotePath=false", "diff", *DIFF_SANE, "--name-status", "-z", rev, "--", cwd=cwd)
     if text is None:
         return None
     parts = [p for p in text.split("\0") if p]
-    out, i = [], 0
+    out: list[Change] = []
+    i = 0
     while i + 1 < len(parts):
         if parts[i][:1] in ("R", "C"):     # R100\0旧\0新
-            out.append((parts[i], parts[i + 1], parts[i + 2]))
+            out.append(Change(parts[i], parts[i + 1], parts[i + 2]))
             i += 3
         else:
-            out.append((parts[i], None, parts[i + 1]))
+            out.append(Change(parts[i], None, parts[i + 1]))
             i += 2
     return out
 
 
-def changed_pairs(cwd=None, rev="HEAD"):
+def changed_pairs(cwd: extcmd.Where = None, rev: str = "HEAD") -> list[tuple[str, tuple[str, ...]]] | None:
     """rev と比べて変わった file を [(振り分けに使う path, git に渡す path の組)]。改名は新旧を 1 組で
     返す——新側だけを pathspec に渡すと git が対を作れず、中身の変更が消えて全行 + の「新規」diff に
     なる（実測）。改名の探し方は run() が既定に固定するので、ここで組んだ対と中身の diff の対は一致する。
@@ -154,7 +167,7 @@ def changed_pairs(cwd=None, rev="HEAD"):
     return [(path, (old, path) if old and status[:1] == "R" else (path,)) for status, old, path in recs]
 
 
-def tracked_set(cwd, paths):
+def tracked_set(cwd: extcmd.Where, paths: Collection[str]) -> set[str]:
     """paths のうち index が追跡しているもの。1 回の ls-files で（file ごとに聞くと N 回 spawn する）。
     -z は path を引用形にしないため（日本語名が集合と一致する）。paths が空だと ls-files は全 file を
     列挙するので、空集合を返す。paths はルートからの相対——cwd が下の階層でも当たるよう :(top,literal) で
@@ -165,7 +178,7 @@ def tracked_set(cwd, paths):
     return set(filter(None, out.split("\0")))
 
 
-def tracked_names(top, d):
+def tracked_names(top: extcmd.Where, d: str) -> list[str] | None:
     """階層 d（"." はルート）の、HEAD が追跡している名前。なければ None。
     os.listdir だと .venv や __pycache__ が「既存」に混ざるので ls-tree で数える。"""
     args = ["ls-tree", "-z", "HEAD"]

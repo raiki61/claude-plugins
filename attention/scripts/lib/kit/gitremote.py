@@ -2,14 +2,16 @@
 
 /catchup（ローカルの checkout が PR のリポジトリか・--switch の fork の取り込み先）が使う。"""
 
+from __future__ import annotations
+
 import re
 
-from . import localgit
+from . import extcmd, localgit
 
 __all__ = ["REPO_TAIL", "origin_url", "repo_of", "origin_is", "swap_repo", "origin_matches"]
 
 
-def origin_url(top):
+def origin_url(top: extcmd.Where) -> str:
     """origin の URL。なければ ""。"""
     return (localgit.git("remote", "get-url", "origin", cwd=top) or "").strip()
 
@@ -23,19 +25,19 @@ def origin_url(top):
 REPO_TAIL = re.compile(r"([:/\\])([^/\\:]+)([/\\])([^/\\]+?)(\.git)?[/\\]?$")
 
 
-def repo_of(url):
+def repo_of(url: str | None) -> str | None:
     """remote URL の "owner/name"。形が読めなければ None。"""
     m = REPO_TAIL.search((url or "").strip())
     return f"{m.group(2)}/{m.group(4)}" if m else None
 
 
-def origin_is(url, owner, name):
+def origin_is(url: str | None, owner: str, name: str) -> bool:
     """url が owner/name か。末尾 2 セグメントの等値で見る——部分一致だと org/platform-docs の
     checkout を org/platform と誤認し、別リポジトリの名前が「同じ階層の既存」に混ざる（実測）。"""
     return (repo_of(url) or "").lower() == f"{owner}/{name}".lower()
 
 
-def swap_repo(url, repo):
+def swap_repo(url: str, repo: str) -> str:
     """remote URL の owner/name を repo（"owner/name"）に差し替える。scheme・host・.git はそのまま
     （/catchup が origin の URL から fork の URL を作る。API の url を使わないのは、origin と同じ
     scheme・認証を引き継ぐため）。"""
@@ -43,6 +45,6 @@ def swap_repo(url, repo):
         lambda m: m.group(1) + repo.replace("/", m.group(3)) + (m.group(5) or ""), url.strip())
 
 
-def origin_matches(top, owner, name):
+def origin_matches(top: extcmd.Where, owner: str, name: str) -> bool:
     """ローカルの checkout の origin が owner/name か。"""
     return origin_is(origin_url(top), owner, name)

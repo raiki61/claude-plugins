@@ -92,7 +92,7 @@ def full_fields(**over):
 
 def draw(data, f, probe, width=1400):
     """材料 data とフィールド f のページを描き、probe（JS。$・$$・text・press・key が使える）の値を返す。"""
-    page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, f, "o-r/7.html", dt.datetime(2026, 10, 15)))
+    page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, ch.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
     return page_js.render(page, HELPERS + probe, width)
 
 
@@ -199,7 +199,7 @@ class FiguresTest(unittest.TestCase):
         # 例外を投げた図は、その枠に描けなかったことを書く。ほかの図と下のセクションは全部出る。例外は隠さず外へ知らせる
         page = ch.page_template().replace("function compareFigure(F) {", 'function compareFigure(F) { throw new Error("描けない図");', 1)
         data, f = full_data(), full_fields(figure=[GRAPH, COMPARE, SEQUENCE])
-        page = ch.build_html(page, data, f, ch.index_entry(data, f, "o-r/7.html", dt.datetime(2026, 10, 15)))
+        page = ch.build_html(page, data, f, ch.index_entry(data, ch.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
         with self.assertRaisesRegex(AssertionError, "描けない図"):
             page_js.render(page, "return 1;")
         got = page_js.render(page, HELPERS + """
@@ -383,7 +383,7 @@ class PressTest(unittest.TestCase):
         # 差分を描く部品が読めないと指摘のセクションで止まる。その上の「いまのターン」までは読める
         page = ch.page_template().replace("const D2H = ", "window.Diff2HtmlUI = null; const D2H = ", 1)
         data, f = full_data(), full_fields(points=None, figure=None)
-        page = ch.build_html(page, data, f, ch.index_entry(data, f, "o-r/7.html", dt.datetime(2026, 10, 15)))
+        page = ch.build_html(page, data, f, ch.index_entry(data, ch.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
         with self.assertRaisesRegex(AssertionError, "Diff2HtmlUI"):
             page_js.render(page, "return 1;")
         ids = page_js.render(page, HELPERS + 'return $$("#app > section.sec").map(x => x.id);', broken=True)

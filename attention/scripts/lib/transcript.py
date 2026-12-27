@@ -5,8 +5,13 @@
 読み方はここに 1 つだけ置く（docs/standards/machine-readable-values.md の「直さないと決めたもの」）。
 """
 
+from __future__ import annotations
+
+import dataclasses
 import datetime as dt
+import pathlib
 import re
+from collections.abc import Mapping
 
 # Bash の中身から「区切りになる操作」を拾う。全部のコマンドを並べても追いつく助けにならないので、
 # 後から見て節目と分かるものだけキーを付ける。キーは言語に依らない値で、表示の語は LANDMARK_LABELS から引く
@@ -32,9 +37,29 @@ HUMAN_SOURCES = frozenset({"typed", "queued", "suggestion_accepted"})
 OTHER_SOURCES = frozenset({"sdk", "system"})
 
 
-def prompt_source(entry):
+@dataclasses.dataclass(frozen=True)
+class Record:
+    """会話の記録の 1 行。"""
+
+    kind: object           # type（user・assistant・ai-title など）
+    timestamp: object
+    title: str | None      # aiTitle
+    prompt_source: object  # promptSource の生の値。ない行は None
+    content: object        # message.content
+
+
+def record(raw: object) -> Record | None:
+    """json.loads した 1 行を Record に。object でない行は None。"""
+    if not isinstance(raw, dict):
+        return None
+    message, title = raw.get("message"), raw.get("aiTitle")
+    return Record(kind=raw.get("type"), timestamp=raw.get("timestamp"), title=str(title) if title else None,
+                  prompt_source=raw.get("promptSource"),
+                  content=message.get("content") if isinstance(message, dict) else None)
+
+
+def prompt_source(src: object) -> str | None:
     """user の行の出どころのキー: "human"・"other"・"unknown"（知らない値）・None（promptSource がない）。"""
-    src = entry.get("promptSource")
     if src is None:
         return None
     if src in HUMAN_SOURCES:
@@ -42,7 +67,7 @@ def prompt_source(entry):
     return "other" if src in OTHER_SOURCES else "unknown"
 
 
-def unknown_sources_note(counts):
+def unknown_sources_note(counts: Mapping[str, int]) -> str | None:
     """知らない promptSource の値の注記の文。counts は値ごとの件数で、空なら None。"""
     if not counts:
         return None
@@ -51,7 +76,7 @@ def unknown_sources_note(counts):
             + "。人の発言かどうか決められないので、人の発言に数えていない")
 
 
-def content_text(content):
+def content_text(content: object) -> str | None:
     """行の message.content から人に見える文字。文字列はそのまま、塊の並びは text の塊を改行でつなぐ（空の塊は飛ばす）。
     ツールの結果（tool_result の塊を持つ user の行）と、文字列でも並びでもない物は None。"""
     if isinstance(content, str):
@@ -61,7 +86,7 @@ def content_text(content):
     return "\n".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and b.get("text"))
 
 
-def timestamp(raw):
+def timestamp(raw: object) -> dt.datetime | None:
     """記録の timestamp（ISO 8601。末尾は Z）を時刻帯付きの datetime に。文字列でない・読めないなら None。"""
     if not isinstance(raw, str):
         return None
@@ -71,14 +96,14 @@ def timestamp(raw):
         return None
 
 
-def landmarks(command):
+def landmarks(command: object) -> list[str]:
     """コマンドの文字列に当たる区切りのキー（LANDMARKS の順）。文字列でなければ空。"""
     if not isinstance(command, str):
         return []
     return [key for rx, key in LANDMARKS if rx.search(command)]
 
 
-def project_folder(config, cwd):
+def project_folder(config: pathlib.Path, cwd: object) -> pathlib.Path:
     """cwd の記録の置き場。session id がないときと、同じ id の記録が複数あるときの絞り込みに使う。
 
     実物は英数字以外を全部 `-` に替えた名前（例: `/Users/me/.herdr/wt` → `-Users-me--herdr-wt`）。
@@ -87,7 +112,8 @@ def project_folder(config, cwd):
     return config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
-def transcript_path(config, session_id, cwd):
+def transcript_path(config: pathlib.Path, session_id: str | None,
+                    cwd: object) -> tuple[pathlib.Path | None, str | None]:
     """記録の実体と、読む人に添える注記（なければ None）。見つからなければ (None, 理由)。
 
     session id が取れれば、置き場の名前を自分で作らずに `projects/*/<id>.jsonl` を探す

@@ -15,9 +15,8 @@ Windows では作業場を消せないことがあるので、片づけは `Temp
 任せる（手で持っていたのはこの引数が 3.10 からで配布の下限が 3.9 だった頃の名残）。cwd は変えず、path を渡す
 （chdir を忘れた検査が 試験からこのリポジトリ本体に git switch を打つのを防ぐ）。"""
 
-import importlib.util
+import dataclasses
 import os
-import pathlib
 import shlex
 import shutil
 import subprocess
@@ -28,11 +27,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location(
-    "catchup", ROOT / "attention" / "scripts" / "catchup.py")
-catchup = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(catchup)
+from catchup_case_fixtures import catchup, pr  # noqa: E402
 
 GIT = ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t",
        "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"]
@@ -99,13 +94,9 @@ def new_commit(repo, parent, msg):
 
 
 def node(repo, **over):
-    """PR の node。実物の GraphQL と同じ形で、state・既定ブランチ・maintainerCanModify も持つ。"""
-    n = {"__typename": "PullRequest", "headRefName": HEAD_REF, "state": "OPEN",
-         "headRepository": {"nameWithOwner": "o/r"}, "maintainerCanModify": False,
-         "baseRepository": {"defaultBranchRef": {"name": "main"}},
-         "head": {"nodes": [{"commit": {"oid": git(repo, "rev-parse", "HEAD")}}]}}
-    n.update(over)
-    return n
+    """読み終えた PR。over は GitHub の答えの形で渡す（state・既定ブランチ・maintainerCanModify などの既定は pr が持つ）。"""
+    head = {"nodes": [{"commit": {"oid": git(repo, "rev-parse", "HEAD")}}]}
+    return pr(**{"headRefName": HEAD_REF, "head": head, **over})
 
 
 def call(repo, n=None, num=NUM):
@@ -400,11 +391,11 @@ def _fork_remote(tmp):
     git(repo, "push", "-q", "origin", f"{head}:refs/pull/{NUM}/head")
     n = node(repo, headRefName="fork-feat", headRepository={"nameWithOwner": "other/r"},
              head={"nodes": [{"commit": {"oid": head}}]})
-    def again(over=None):
+    def again(**over):
         """main に戻してブランチを消してから、もう一度呼ぶ（毎回「ローカルに無い」状態から始める）。"""
         git(repo, "switch", "-q", "main")
         git(repo, "branch", "-q", "-D", "fork-feat")
-        return call(repo, dict(n, **over) if over else n)
+        return call(repo, dataclasses.replace(n, **over))
 
     def cfg():
         return tuple(git(repo, "config", "--get", f"branch.fork-feat.{k}")
@@ -413,12 +404,12 @@ def _fork_remote(tmp):
     out1, on1 = call(repo, n)
     moved1 = current(repo) == "fork-feat" and git(repo, "rev-parse", "HEAD") == head
     cfg1 = cfg()
-    out2, on2 = again({"maintainerCanModify": True})
+    out2, on2 = again(maintainer_can_modify=True)
     moved2 = current(repo) == "fork-feat" and git(repo, "rev-parse", "HEAD") == head
     cfg2 = cfg()
     fork_bare = bare.replace(os.path.join(tmp, "o", "r.git"), os.path.join(tmp, "other", "r.git"))
     # 消えた fork（headRepository null）は maintainerCanModify でも fork の URL が無いので origin の refs/pull へ
-    out3, on3 = again({"headRepository": None, "maintainerCanModify": True})
+    out3, on3 = again(head_repo=None, maintainer_can_modify=True)
     cfg3 = cfg()
     # 追跡先が書けなければ（他のセッションが .git/config を書いている最中 = config.lock）移った上で注釈
     git(repo, "switch", "-q", "main")
@@ -460,8 +451,7 @@ def _no_git(tmp):
     """git の checkout でない場所なら移らない（落ちない）。"""
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
-    lines, on = catchup.catchup_switch.switch_branch("o", "r", NUM, {"__typename": "PullRequest",
-                                                     "headRefName": HEAD_REF}, cwd=plain)
+    lines, on = catchup.catchup_switch.switch_branch("o", "r", NUM, pr(headRefName=HEAD_REF), cwd=plain)
     out = "\n".join(lines)
     return verdict({"line": "git の checkout がない" in out, "not_on": not on}, out)
 
@@ -521,8 +511,9 @@ def _fork_main(tmp):
     base = git(repo, "rev-parse", "main")
     head = new_commit(repo, "main", "on-fork-main")
     git(repo, "push", "-q", "origin", f"{head}:refs/pull/{NUM}/head")
-    n = node(repo, headRefName="main", headRepository=fork, head={"nodes": [{"commit": {"oid": head}}]})
-    out_nodef, on_nodef = call(repo, dict(n, baseRepository=None))
+    from_main = {"headRefName": "main", "headRepository": fork, "head": {"nodes": [{"commit": {"oid": head}}]}}
+    n = node(repo, **from_main)
+    out_nodef, on_nodef = call(repo, node(repo, baseRepository=None, **from_main))
     stayed = current(repo) == "main"
     out_made, on_made = call(repo, n)
     made = current(repo) == "other/main" and git(repo, "rev-parse", "HEAD") == head

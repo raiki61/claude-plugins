@@ -10,16 +10,20 @@ processResponse）を止めずに本文で返す——呼ぶ側が errors を読
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghcli.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/ghcli.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghcli.py。
 
+from __future__ import annotations
+
 import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
+from typing import Optional
 
 # 外部コマンドを無制限に待たない（決着済みの規約 issue #5。隣の what-am-i-doing.py と同じ形）
 GH_TIMEOUT_SEC = 60
 
 
-def _has_errors(out):
+def _has_errors(out: str) -> bool:
     try:
         data = json.loads(out)
     except ValueError:
@@ -27,7 +31,7 @@ def _has_errors(out):
     return isinstance(data, dict) and bool(data.get("errors"))
 
 
-def _run(exe, args):
+def _run(exe: str, args: Sequence[str]) -> Optional[subprocess.CompletedProcess[str]]:
     """gh を 1 回走らせる。上限の秒で返らなければ None。"""
     try:
         return subprocess.run(  # noqa: S603 — gh は which で解決。引数は呼ぶ側のリテラルと番号・GraphQL のカーソルだけ
@@ -40,12 +44,12 @@ def _run(exe, args):
         return None
 
 
-def _overloaded(r):
+def _overloaded(r: Optional[subprocess.CompletedProcess[str]]) -> bool:
     """単発の過負荷とみて、やり直してよい失敗か。返らないのも 504 と同じに扱う"""
     return r is None or (r.returncode != 0 and "504" in r.stderr)
 
 
-def gh(*args, graphql_errors=False):
+def gh(*args: str, graphql_errors: bool = False) -> str:
     exe = shutil.which("gh")
     if not exe:
         sys.exit("gh が見つからない（PATH に通す）")

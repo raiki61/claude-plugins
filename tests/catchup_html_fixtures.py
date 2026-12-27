@@ -8,9 +8,6 @@ SCRIPTS = ROOT / "attention" / "scripts"
 sys.path.insert(0, str(SCRIPTS / "lib"))
 sys.path.append(str(ROOT / "tests"))
 # 下の 3 つは、部品が from catchup_html_fixtures import で引く
-import page_js  # noqa: E402  雛形の DOM に触らない計算（<script id="calc">）を node で呼ぶ
-from kit import gitdiff  # noqa: E402  diff の本文の読み（ページの差分の解析と path の読み方が同じかを比べる）
-import vscode_opener  # noqa: E402  フォーカスを取らずに開く拡張との受け渡し（偽の返事を置く）
 
 
 def load(name, path):
@@ -62,13 +59,21 @@ def conn(nodes):
 
 
 def pr_node(**over):
+    """読み終えた PR"""
+    return cu.catchup_node.read_item(raw_pr(**over))
+
+
+def raw_pr(**over):
+    """PR 1 件の GitHub の答え"""
     node = {
         "__typename": "PullRequest", "number": 7, "title": "直し", "url": "https://github.com/o/r/pull/7",
         "state": "OPEN", "isDraft": False, "createdAt": "2026-09-01T00:00:00Z", "body": "",
         "additions": 3, "deletions": 1, "changedFiles": 1, "mergeable": "CONFLICTING",
         "reviewDecision": "REVIEW_REQUIRED", "author": user("hanako"),
         "baseRepository": {"defaultBranchRef": {"name": "main"}}, "baseRefName": "main", "baseRef": None,
-        "isCrossRepository": False, "suggestedReviewers": [], "assignees": conn([]),
+        "headRefName": "topic", "headRepository": {"nameWithOwner": "o/r"}, "maintainerCanModify": False,
+        "baseRefOid": "0" * 40, "headRefOid": "b" * 40, "files": conn([]),
+        "suggestedReviewers": [], "assignees": conn([]),
         "reviewRequests": conn([{"requestedReviewer": user(ME)}]), "closingIssuesReferences": conn([]),
         "comments": conn([]), "reviews": conn([]), "latestReviews": conn([]), "latestOpinionatedReviews": conn([]), "requestEvents": conn([]),
         "reviewThreads": conn([{"isResolved": False, "isOutdated": False, "path": "app/retry.py", "line": 12,
@@ -87,6 +92,5 @@ def pr_node(**over):
     return node
 
 
-def event(who, cat, key=None, to=None, text="", t="2026-08-01T00:00:00Z"):
-    return {"who": who, "cat": cat, "key": key, "to": to, "text": text, "t": t,
-            "resolved": False}
+def event(who, cat, key="comment", to=None, text="", t="2026-08-01T00:00:00Z"):
+    return cu.catchup_events.Moment(cu.catchup_events.ts(t), who, "", text, cat, key, to=to)

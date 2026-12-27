@@ -4,6 +4,10 @@ from catchup_case_fixtures import (
 )
 
 
+def unresolved(node):
+    return catchup.catchup_judge.unresolved_threads(node, ME)
+
+
 @case("body-material")
 def _body_material():
     """本文の材料: 作者の本文を 60 行まで（--full で全部）、閉じる issue は冒頭 12 行。空ならそう言う。
@@ -57,9 +61,9 @@ def _body_refs():
 
     def get_ref(n):
         asked.append(n)
-        return {1078: {"number": 1078, "title": "困りごと", "body": "\n".join(f"行 {i}" for i in range(1, 21)),
-                       "kind": "issue", "state": "open"},
-                1105: {"number": 1105, "title": "権限", "body": "a\nb", "kind": "PR", "state": "closed"},
+        referred = catchup.catchup_body.Referred
+        return {1078: referred(1078, "困りごと", "\n".join(f"行 {i}" for i in range(1, 21)), is_pr=False, state="open"),
+                1105: referred(1105, "権限", "a\nb", is_pr=True, state="closed"),
                 2000: None}.get(n)
 
     out = catchup.catchup_body.render_body(node, full=False, get_ref=get_ref)
@@ -93,7 +97,7 @@ def _split_words():
 def _tails_by_existence():
     """末尾の材料は有れば出す——地図は PR なら常に（自分の PR でも）、指摘は人が入っている未解決
     スレッドが有れば、CI は赤が有れば。焦点はその 1 つに絞り、無くても出す。issue には無い。"""
-    got = [catchup.pick_tails(*a) for a in (
+    tails = [catchup.pick_tails(*a) for a in (
         (True, set(), False, False),        # 自分の PR に材料が無くても地図は出る
         (True, set(), True, True),          # 指摘と赤が有れば全部
         (True, set(), True, False),         # 指摘だけ有る（CI と取り違えない）
@@ -107,6 +111,7 @@ def _tails_by_existence():
     want = [(True, False, False), (True, True, True), (True, True, False), (True, False, True),
             (False, True, False), (True, False, True), (True, False, False),
             (False, False, False), (False, False, False)]
+    got = [(t.map, t.threads, t.ci) for t in tails]
     return "TAILS_OK" if got == want else f"TAILS_NG {got}"
 
 
@@ -153,7 +158,7 @@ def _threads_material():
         "gone": "=== 2/4 app/gone.py  ←" in out and "今の head にない" in out,
         "outside": "行 10 は head のファイル（3 行）の外" in out and "|    1 a" not in out,
         "skip": "util.py" not in out and "only-me" not in out,
-        "human_count": len(catchup.catchup_judge.unresolved_threads(node, ME)) == 4,
+        "human_count": len(unresolved(node)) == 4,
     }
     return verdict("THREADS", want, out)
 
@@ -166,7 +171,7 @@ def _threads_quote_only():
         thread("app/main.py", False, comment(T1, "other", "> [!NOTE]\n> ここは別の関数に分けたい")),
         thread("app/main.py", False, comment(T1, "other", "> 前の発言\n本文"))]))
     out = catchup.catchup_threads.render_threads(node, ME, lambda p: None)
-    page = catchup.catchup_page.page_threads(node, ME, "https://example.invalid/pull/1", {}, lambda p: None, None, False)[0]
+    page = catchup.catchup_page.page_threads(unresolved(node), "https://example.invalid/pull/1", {}, lambda p: None, None)
     want = {
         "alert_kept": "    > ここは別の関数に分けたい" in out and page[0]["quote"].endswith("ここは別の関数に分けたい"),
         "mixed_drops_quote": "前の発言" not in out and page[1]["quote"] == "本文",
@@ -197,14 +202,14 @@ def _thread_speaker_and_mentions():
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"), comment(T2, "bob", "直した"))]))
     want = {
-        "teammate_reply_not_mine": [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(handed, ME)] == [False]
+        "teammate_reply_not_mine": [th.my_turn for th in catchup.catchup_judge.unresolved_threads(handed, ME)] == [False]
         and "持ち主の側の bob が最後に返している" in catchup.catchup_threads.render_threads(handed, ME, lambda p: None),
-        "mention_any_case": bool(ask) and ask["text"] == "@Me ここを見てください",
+        "mention_any_case": bool(ask) and ask.said.text == "@Me ここを見てください",
         "others_not_mine_last": "自分は入っていない" in catchup.catchup_threads.render_threads(others, ME, lambda p: None),
         "alert_body_kept": catchup.catchup_events.their_lines(alert) == ["> [!NOTE]", "> fix this", ""],
-        "ask_text_kept": bool(ask2) and ask2["text"] == alert,
-        "own_new_thread_counted": "未解決スレッド 1 件" in " ".join(catchup.catchup_judge.my_turn(own, ME, False)),
-        "left_where": catchup.catchup_events.thread_where(left) == "app/m.py:10（削除された側。base の版の行）",
+        "ask_text_kept": bool(ask2) and ask2.said.text == alert,
+        "own_new_thread_counted": "未解決スレッド 1 件" in " ".join(catchup.catchup_judge.my_turn(own, ME, ())),
+        "left_where": catchup.catchup_events.thread_where(catchup.ghnode.thread(left)) == "app/m.py:10（削除された側。base の版の行）",
     }
     return verdict("THREAD_SPEAKER_AND_MENTIONS", want, str(want))
 
@@ -222,17 +227,16 @@ def _asks_picked():
     ev_done, _, _ = events.collect_events(done, ME, "")
     return {
         "ask_not_before_my_word": judge.find_ask(ev, rev_then_me, ME, events.ts(T2), True) is None,
-        "ask_unaddressed": bool(fresh) and fresh.get("unaddressed") is True,
-        "handed_not_my_turn": judge.my_turn(handed, ME, False) == [],
+        "ask_unaddressed": bool(fresh) and fresh.unaddressed,
+        "handed_not_my_turn": judge.my_turn(handed, ME, ()) == [],
         "resolved_mention_not_ask": judge.find_ask(ev_done, done, ME, None, False) is None,
     }
 
 
 def _ci_material_unseen():
     """チェックが 100 件より多い PR の、CI の材料のセクション。"""
-    head = checks(*[check_run(f"job{i}", "SUCCESS") for i in range(100)])
-    head["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 120
-    return catchup.catchup_threads.render_ci(pr(head=head), "o", "r", failures=([], 0))
+    head = checks(*[check_run(f"job{i}", "SUCCESS") for i in range(100)], total=120)
+    return catchup.catchup_threads.render_ci(pr(head=head), [], 0)
 
 
 def _left_side_thread():
@@ -252,7 +256,7 @@ def _side_thread_on_page():
     node = pr(author=user(ME), assignees=conn([user("bob")]),
               reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "見ます"),
                                          comment(T3, "bob", "直した"))]))
-    return catchup.catchup_page.page_threads(node, ME, "", {}, None, None, False)[0][0]
+    return catchup.catchup_page.page_threads(unresolved(node), "", {}, None, None)[0]
 
 
 def _empty_repo_views():
@@ -288,7 +292,7 @@ def _ask_conditions_and_side_threads():
 
 def _reasons(node):
     ev, _, _ = catchup.catchup_events.collect_events(node, ME, "")
-    return catchup.catchup_judge.turn_reasons(node, ME, ev, False)
+    return catchup.catchup_judge.turn_reasons(node, ME, ev, ())
 
 
 def _copy_diff():
@@ -356,11 +360,11 @@ def _handed_pr_reasons_and_thread_order():
         "handed_thread_no_reason": _reasons(handed)[:2] == ([], None),
         "side_reply_no_reason": _reasons(side)[:2] == ([], None),
         "handed_comment_no_reason": _reasons(handed_comment)[:2] == ([], None),
-        "own_comment_kept": bool(kept_ask) and kept_ask["text"] == "rebase して"
+        "own_comment_kept": bool(kept_ask) and kept_ask.said.text == "rebase して"
         and any(r.startswith("自分の件に相手の発言があり") for r in kept_reasons),
         "left_since_status": "以降、この file は 1 か所変わっている" in left_out and "ジャンプ先" not in left_out,
         "my_turn_thread_listed": "app/z.py" in busy_out and "=== 1/12 app/z.py" in busy_out,
-        "ask_prefers_my_thread": bool(ask2) and ask2["text"] == "直しました" and not ask2.get("unaddressed"),
+        "ask_prefers_my_thread": bool(ask2) and ask2.said.text == "直しました" and not ask2.unaddressed,
         "html_copy_is_new": "copy to b.py" not in copy_diff and "+x29" in copy_diff.split("b/b.py", 1)[-1],
     }
     return verdict("HANDED_PR_REASONS_AND_THREAD_ORDER", want, str(want))
@@ -377,24 +381,22 @@ def _assignee_thread_and_push_attribution():
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 comments=conn([comment(T1, ME, "bob に渡します"), comment(T2, "rev", "rebase して")]))
     ev, _, _ = catchup.catchup_events.collect_events(handed, ME, "")
-    _, ask, spoke, own = catchup.catchup_judge.turn_reasons(handed, ME, ev, False)
-    rebased = commit(T3, "ccc", "自分の直し", login=ME)
-    rebased["commit"]["committer"] = {"user": {"login": "bob"}}
-    ui = commit(T3, "ddd", "提案を取り込む", login=ME)
-    ui["commit"]["committer"] = {"user": {"login": "web-flow"}}
+    _, ask, spoke, own = catchup.catchup_judge.turn_reasons(handed, ME, ev, ())
+    rebased = commit(T3, "ccc", "自分の直し", login=ME, committer="bob")
+    ui = commit(T3, "ddd", "提案を取り込む", login=ME, committer="web-flow")
     ev2, _, _ = catchup.catchup_events.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "直しました"),
                                                                           comment(T2, "rev", "まだ赤い")]),
                                           allCommits=conn([rebased])), ME, "")
     ev3, _, _ = catchup.catchup_events.collect_events(pr(author=user(ME), allCommits=conn([ui])), ME, "")
     want = {
-        "assignee_thread_mine": [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(asked, ME)] == [True]
+        "assignee_thread_mine": [th.my_turn for th in catchup.catchup_judge.unresolved_threads(asked, ME)] == [True]
         and "自分は入っていない" not in catchup.catchup_threads.render_threads(asked, ME, lambda p: None),
         "no_blanket_claim": ask is None and not any("自分の件への発言も" in ln
                                                     for ln in catchup.catchup_text.asked_lines(ME, ask, spoke, own, False)),
         "date_branch": [catchup.catchup_fetch.branch_number(b) for b in ("release/2026-10-30", "hotfix/2026-10", "chore/1513-fold")]
         == [None, None, 1513],
-        "rebase_not_my_push": catchup.catchup_events.find_anchor(ev2, None, ME)[0]["kind"] != "push",
-        "ui_commit_mine": catchup.catchup_events.find_anchor(ev3, None, ME)[0]["kind"] == "push",
+        "rebase_not_my_push": catchup.catchup_events.find_anchor(ev2, ME)[0].kind != "push",
+        "ui_commit_mine": catchup.catchup_events.find_anchor(ev3, ME)[0].kind == "push",
     }
     return verdict("ASSIGNEE_THREAD_AND_PUSH_ATTRIBUTION", want, str(want))
 
@@ -406,20 +408,19 @@ def _issue_asks_and_assignee_thread_turns():
     （assignee の無い自分の issue は読む）。他の人の commit を私が rebase して push したら私の push。スレッドの
     ターンを /whose-turn の thread_turns に合わせる（持ち主でない共同の担当・側の人が立てて重ねて聞いたスレッド）。"""
     def turns(node):
-        return [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(node, ME)]
+        return [th.my_turn for th in unresolved(node)]
 
     def ask_of(node):
         ev, _, _ = catchup.catchup_events.collect_events(node, ME, "")
-        return catchup.catchup_judge.turn_reasons(node, ME, ev, False)[1]
+        return catchup.catchup_judge.turn_reasons(node, ME, ev, ())[1]
     said = conn([comment(T1, "bob", "着手します。#12 で直す")])
-    rebased = commit(T3, "eee", "typo fix", login="bob")
-    rebased["commit"]["committer"] = {"user": {"login": ME}}
+    rebased = commit(T3, "eee", "typo fix", login="bob", committer=ME)
     ev, _, _ = catchup.catchup_events.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "見ます")]),
                                          allCommits=conn([rebased])), ME, "")
     want = {
         "handed_issue_no_ask": ask_of(issue(author=user(ME), assignees=conn([user("bob")]), comments=said)) is None,
         "own_issue_ask": ask_of(issue(author=user(ME), comments=said)) is not None,
-        "my_rebase_push": catchup.catchup_events.find_anchor(ev, None, ME)[0]["kind"] == "push",
+        "my_rebase_push": catchup.catchup_events.find_anchor(ev, ME)[0].kind == "push",
         # 持ち主でない共同の担当の私は、作者の自注にも、作者へのレビュアーの返事にも返すターンでない
         "co_assignee_not_asked": turns(pr(author=user("ann"), assignees=conn([user("ann"), user(ME)]),
                                           reviewThreads=conn([thread("a.py", False, comment(T1, "ann", "後で直す")),
@@ -439,7 +440,7 @@ def _thread_turns_match_whose_turn():
     レビュアーが返したら担当のターン（受けた担当の私から見れば私のターン）。担当に渡した自分の PR で、私も書いたスレッドに
     レビュアーが返したら担当のターン。ほかの人の PR で、私の返事の後に作者でないレビュアーが返したら作者のターン。"""
     def turns(node):
-        return [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(node, ME)]
+        return [th.my_turn for th in unresolved(node)]
     memo = [comment(T1, "bob", "後で直すメモ"), comment(T2, "rev", "今直してほしい")]
     handed_memo = pr(author=user(ME), assignees=conn([user("bob")]), reviewThreads=conn([thread("a.py", False, *memo)]))
     received_memo = pr(author=user("alice"), assignees=conn([user(ME)]),
@@ -448,22 +449,22 @@ def _thread_turns_match_whose_turn():
     handed_joined = pr(author=user(ME), assignees=conn([user("bob")]),
                        reviewThreads=conn([thread("b.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "意図です"),
                                                   comment(T3, "rev", "でも遅い"))]))
-    others = pr(author=user("other"),
-                reviewThreads=conn([thread("c.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "同感です"),
-                                           comment(T3, "dave", "自分もそう思う"))]))
-    page = catchup.catchup_page.page_threads(others, ME, "https://example.invalid/pull/1", {}, lambda p: None, None, False)[0]
+    agreed = conn([thread("c.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "同感です"),
+                          comment(T3, "dave", "自分もそう思う"))])
+    others = pr(author=user("other"), reviewThreads=agreed)
+    page = catchup.catchup_page.page_threads(unresolved(others), "https://example.invalid/pull/1", {}, lambda p: None, None)
     # 退会済みの作者（author が null）の PR は返す人がいない。名義の無い人を「返すターン」に挙げない
-    ghost = pr(author=None, reviewThreads=others["reviewThreads"])
+    ghost = pr(author=None, reviewThreads=agreed)
     want = {
-        "handed_memo_not_mine": turns(handed_memo) == [False] and catchup.catchup_judge.my_turn(handed_memo, ME, False) == [],
+        "handed_memo_not_mine": turns(handed_memo) == [False] and catchup.catchup_judge.my_turn(handed_memo, ME, ()) == [],
         "handed_memo_label": "← bob が返すターン（相手のターン）" in catchup.catchup_threads.render_threads(handed_memo, ME, lambda p: None),
         "received_memo_mine": turns(received_memo) == [True],
         "handed_joined_not_mine": turns(handed_joined) == [False]
         and "← bob が返すターン（相手のターン）" in catchup.catchup_threads.render_threads(handed_joined, ME, lambda p: None),
-        "others_author_turn": turns(others) == [False] and catchup.catchup_judge.my_turn(others, ME, False) == []
+        "others_author_turn": turns(others) == [False] and catchup.catchup_judge.my_turn(others, ME, ()) == []
         and "← other が返すターン（相手のターン）" in catchup.catchup_threads.render_threads(others, ME, lambda p: None),
         "page_owes": page[0]["owes"] == ["other"] and page[0]["my_turn"] is False,
-        "ghost_author_no_owes": [th["owes"] for th in catchup.catchup_judge.unresolved_threads(ghost, ME)] == [[]]
+        "ghost_author_no_owes": [th.owes for th in catchup.catchup_judge.unresolved_threads(ghost, ME)] == [[]]
         and isinstance(catchup.catchup_threads.render_threads(ghost, ME, lambda p: None), str),
     }
     return verdict("THREAD_TURNS_MATCH_WHOSE_TURN", want, str(want))
@@ -477,10 +478,9 @@ def _bot_assignee_issue_and_head_lines():
     PR の head の file の行は改行でだけ分ける。"""
     def ask_of(node):
         ev, _, _ = catchup.catchup_events.collect_events(node, ME, "")
-        return catchup.catchup_judge.turn_reasons(node, ME, ev, False)[1]
+        return catchup.catchup_judge.turn_reasons(node, ME, ev, ())[1]
     said = conn([comment(T1, "bob", "これも要る。見てもらえる？")])
-    rebased = commit(T3, "eee", "typo fix", name="Bob Corp", email="bob@corp.invalid")
-    rebased["commit"]["committer"] = {"user": {"login": ME}}
+    rebased = commit(T3, "eee", "typo fix", name="Bob Corp", email="bob@corp.invalid", committer=ME)
     _, _, unlinked = catchup.catchup_events.collect_events(pr(author=user(ME), allCommits=conn([rebased])), ME, "")
     saved = (catchup.catchup_fetch.local_checkout, catchup.catchup_fetch.gh_try)
     catchup.catchup_fetch.local_checkout = lambda owner, name: None
@@ -512,7 +512,7 @@ def _owed_thread_stays_in_ask():
     ev, _, _ = catchup.catchup_events.collect_events(node, ME, "")
     ask = catchup.catchup_judge.find_ask(ev, node, ME, catchup.catchup_events.ts(T3), True)
     want = {
-        "owed_thread_kept": bool(ask) and ask["t"] == catchup.catchup_events.ts(T2) and ask["who"] == "rev" and not ask.get("unaddressed"),
+        "owed_thread_kept": bool(ask) and ask.said.t == catchup.catchup_events.ts(T2) and ask.said.who == "rev" and not ask.unaddressed,
     }
     return verdict("OWED_THREAD_STAYS_IN_ASK", want, str(want))
 
@@ -530,8 +530,8 @@ def _threads_left():
     th["line"], th["diffSide"] = 20, "LEFT"
     node = pr(author=user(ME), reviewThreads=conn([th]))
     out = catchup.catchup_threads.render_threads(node, ME, lambda p: new)
-    by_path = {f["path"]: f for f in catchup.catchup_html.parse_diff(diff)}
-    page = catchup.catchup_page.page_threads(node, ME, "", by_path, lambda p: new, None, False)[0]
+    by_path = {f.path: f for f in catchup.catchup_html.parse_diff(diff)}
+    page = catchup.catchup_page.page_threads(unresolved(node), "", by_path, lambda p: new, None)
     ex = page[0]["excerpt"] or ""
     want = {
         "text_says_left": "削除された側の行 20（base の版）への指摘" in out and "\n  | " not in out,

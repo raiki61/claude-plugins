@@ -11,8 +11,13 @@
 PR を「どちらでもない」と出した。/catchup は同じ PR を「レビュアー」と出していた）。送ったレビューも数える。
 """
 
+from __future__ import annotations
 
-def stance(me, author, is_pr=True, requested=(), reviewed=False, assignees=(), spoke=False):
+from collections.abc import Collection
+
+
+def stance(me: str, author: str | None, is_pr: bool = True, requested: Collection[str | None] = (), reviewed: bool = False,
+           assignees: Collection[str | None] = (), spoke: bool = False) -> str:
     """me: 私の login。author: 作者の login。requested: レビュー依頼先の login。reviewed: 私が
     レビューかレビュースレッドで発言したか。assignees: 担当の login。spoke: 私がこの件で発言したか。"""
     if author == me:

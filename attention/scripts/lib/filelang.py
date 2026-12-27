@@ -3,8 +3,10 @@
 変更の枠（changeframe）・新しいファイルの骨組み（fileoutline）・木の周辺の選び（filetree）・枠のための diff の取り方
 （changemap.frame_diff）が同じ表を読む。種類を足すときはここだけを直す。"""
 
+from __future__ import annotations
 
-def ext_of(path):
+
+def ext_of(path: str) -> str:
     """拡張子（小文字）。なければ ""。"""
     base = path.rsplit("/", 1)[-1]
     return base.rsplit(".", 1)[-1].lower() if "." in base else ""
@@ -43,7 +45,7 @@ FENCE_BY_EXT = {
 }
 
 
-def fence_lang(path):
+def fence_lang(path: str) -> str:
     """その file の枠に付ける言語名（highlight.js の名前）。表にない種類は拡張子そのまま、拡張子のない file は plaintext。"""
     base = path.rsplit("/", 1)[-1].lower()
     if base.startswith("dockerfile") or base.endswith(".dockerfile"):
@@ -57,12 +59,12 @@ def fence_lang(path):
     return ext if ext and ext not in ("txt", "text") else "plaintext"
 
 
-def lang_tag(path):
+def lang_tag(path: str) -> str:
     """枠の見出しの末尾に置く（言語名 X）。AI はこれを ```X に写す。"""
     return f"（言語名 {fence_lang(path)}）"
 
 
-def comment_marks(path):
+def comment_marks(path: str) -> tuple[str, str]:
     """その file のコメントの (前, 後)。知らない種類は #。"""
     ext = ext_of(path)
     for marks, exts in COMMENT_BY_EXT.items():
@@ -71,7 +73,7 @@ def comment_marks(path):
     return "#", ""
 
 
-def is_prose(path):
+def is_prose(path: str) -> bool:
     """散文・設定（md・txt・json など）。関数がなく git diff -W の文脈が file 全体に広がるので、diff は
     文脈 PROSE_CONTEXT 行で取る（frame_diff）。枠と飛び先はコードと同じに出す。"""
     return ext_of(path) in PROSE_EXT

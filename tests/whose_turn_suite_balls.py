@@ -2,8 +2,8 @@
 import unittest
 
 from whose_turn_suite_fixtures import (
-    assigned, bot, checks, comment, conn, event, flow, mannequin, pr, requested, requests, review, rollup, runs, T0, T1, T2, T3,
-    team, thread, tiers, user, whose_turn_facts, whose_turn_signals, whose_turn_tiers,
+    assigned, bot, checks, comment, conn, event, flow, mannequin, Pending, pr, requested, requests, review, rollup, runs,
+    T0, T1, T2, T3, team, thread, tiers, user, whose_turn_facts, whose_turn_open, whose_turn_signals, whose_turn_tiers,
 )
 
 
@@ -125,14 +125,15 @@ class PrBalls(unittest.TestCase):
             reviewRequests=requests(user("bob")),
             timelineItems=conn(requested(user("bob"), T2)),
         )
-        self.assertEqual(p["latestOpinionatedReviews"]["nodes"][0]["state"], "CHANGES_REQUESTED")
+        self.assertEqual(p.opinions.nodes[0].state, "CHANGES_REQUESTED")
         self.assertEqual(tiers(p), {"alice": 3, "bob": 0})
 
     def test_a_request_resets_the_reviewers_last_word(self):
         """変更要求に限らない: 依頼より前の本人の発言は数えず、依頼より後に本人が問うたなら相手待ち。
         依頼の日時が履歴に無ければ、全部の発言で見る"""
+        asked_before = conn(review(user("bob"), "COMMENTED", T1, "質問です"))
         before = pr(
-            reviews=conn(review(user("bob"), "COMMENTED", T1, "質問です")),
+            reviews=asked_before,
             reviewRequests=requests(user("bob")),
             timelineItems=conn(requested(user("bob"), T2)),
         )
@@ -143,7 +144,7 @@ class PrBalls(unittest.TestCase):
             timelineItems=conn(requested(user("bob"), T2)),
         )
         self.assertEqual(tiers(after)["bob"], 3)
-        unseen = pr(reviews=before["reviews"], reviewRequests=requests(user("bob")))
+        unseen = pr(reviews=asked_before, reviewRequests=requests(user("bob")))
         self.assertEqual(tiers(unseen)["bob"], 3)
 
     def test_a_reviewers_ack_in_a_resolved_thread_after_the_rerequest_keeps_their_turn(self):
@@ -160,7 +161,7 @@ class PrBalls(unittest.TestCase):
             reviewRequests=requests(user("bob")),
             timelineItems=conn(requested(user("bob"), T1)),
         )
-        self.assertEqual(p["latestOpinionatedReviews"]["nodes"][0]["state"], "CHANGES_REQUESTED")
+        self.assertEqual(p.opinions.nodes[0].state, "CHANGES_REQUESTED")
         self.assertEqual(tiers(p), {"alice": 3, "bob": 0})
         self.assertEqual([f for f in whose_turn_facts.pr_facts(p, "bob") if "発言なし" in f], [])
 
@@ -232,7 +233,7 @@ class PrBalls(unittest.TestCase):
                 self.assertEqual("changes_requested" in [k for _, k, _ in whose_turn_tiers.pr_balls(p)], owes)
 
     def test_the_queries_read_each_reviewers_latest_opinion(self):
-        for q in (flow.PR_QUERY, flow.LEGACY_PR_QUERY):
+        for q in (whose_turn_open.PR_QUERY, whose_turn_open.LEGACY_PR_QUERY):
             self.assertIn(flow.turn.OPINIONS, q)
 
     def test_review_since_is_that_reviewers_latest_request(self):
@@ -337,8 +338,7 @@ class PrBalls(unittest.TestCase):
 
     def test_never_asked_counts_from_the_last_commit(self):
         # 作成から寝かせた期間は「待ち」ではない。最後に push した日から数える
-        p = pr(commits=rollup(None))
-        p["commits"]["nodes"][0]["commit"]["committedDate"] = T3
+        p = pr(commits=rollup(None, at=T3))
         self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T3)])
 
     def test_asking_a_human_once_is_not_never_asked(self):
@@ -467,8 +467,7 @@ class PrBalls(unittest.TestCase):
         self.assertEqual(rows["carol"][0], ["awaiting_review"])
 
     def test_authors_other_roles_stay_with_the_author(self):
-        p = pr(assignees=conn(user("bob")))
-        p["pendingReview"] = {"by": "alice", "comments": 1, "since": T2}
+        p = pr(assignees=conn(user("bob")), pending=Pending("alice", 1, T2))
         self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "unrequested", T1), ("alice", "pending_review", T2)])
 
     def test_the_owner_sides_own_reply_is_not_a_human_review(self):
@@ -487,14 +486,13 @@ class PrBalls(unittest.TestCase):
         self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 3)
 
     def test_a_reviewers_own_question_still_decides_their_tier(self):
-        p = pr(reviewThreads=conn(thread(comment(user("carol"), T1, "これは？"))))
-        p["pendingReview"] = {"by": "carol", "comments": 1, "since": T2}
+        p = pr(reviewThreads=conn(thread(comment(user("carol"), T1, "これは？"))), pending=Pending("carol", 1, T2))
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["carol"][0], ["pending_review", "awaiting_reply"])
         self.assertEqual(whose_turn_tiers.pr_tiers(p)["carol"][0], 3)
 
     def test_the_owners_unsent_draft_is_their_row_while_a_review_is_requested(self):
-        p = pr(reviewRequests=requests(user("carol")), timelineItems=conn(requested(user("carol"), T0)))
-        p["pendingReview"] = {"by": "alice", "comments": 1, "since": T2}
+        p = pr(reviewRequests=requests(user("carol")), timelineItems=conn(requested(user("carol"), T0)),
+               pending=Pending("alice", 1, T2))
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["alice"], (["pending_review"], T2))
         self.assertEqual(whose_turn_tiers.pr_tiers(p)["alice"][0], 2)
 
@@ -506,8 +504,8 @@ class PrBalls(unittest.TestCase):
                 thread(comment(user("carol"), T0, "これは？")),
                 thread(comment(user("bob"), T0, "この仕様で合っていますか")),
             ),
+            pending=Pending("bob", 1, T0),
         )
-        p["pendingReview"] = {"by": "bob", "comments": 1, "since": T0}
         rows = whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))
         self.assertEqual(rows["bob"][1], T3)
         self.assertEqual(rows["carol"], (["awaiting_reply"], T0))
@@ -585,9 +583,7 @@ class PrBalls(unittest.TestCase):
             ((), False, False),
         ):
             with self.subTest(assignees=assignees, legacy=legacy):
-                p = pr(assignees=conn(*assignees))
-                if legacy:
-                    p["assigneeKindsUnknown"] = True
+                p = pr(assignees=conn(*assignees), kinds_unknown=legacy)
                 self.assertEqual(flow.turn.handed_to_others(p), want)
                 self.assertEqual(flow.turn.author_holds_handed(p), want and legacy)
                 self.assertEqual(flow.turn.owners(p) != ["alice"], want and not legacy)

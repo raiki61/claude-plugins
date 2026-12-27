@@ -7,10 +7,17 @@
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_tiers.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/whose_turn_tiers.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/whose_turn_tiers.py。
 
+from __future__ import annotations
+
+from collections.abc import Collection
+from typing import Optional
+
 import people
 import turn
 import whose_turn_posts
 import whose_turn_signals
+from whose_turn_open import OpenPr
+from whose_turn_signals import Merged, Row
 
 
 # 持ち主しか外せないマージの障害。BEHIND は取り込み、DIRTY は衝突解消で、どちらもブランチを持つ側の仕事
@@ -24,7 +31,7 @@ OWNER_ONLY_MERGE = {"BEHIND", "DIRTY"}
 HANDOFF = {"draft", "unrequested", "pending_review"}
 
 
-def pr_balls(pr):
+def pr_balls(pr: OpenPr) -> list[Row]:
     """[(誰のターンか, 種別, いつから)]。形式上の状態と会話の状態を別々に出し、同じ人は呼び出し側でまとめる。"""
     rows = whose_turn_signals.to_owners(pr, whose_turn_signals.formal_rows(pr))
     conv = whose_turn_signals.conversation_balls(pr)
@@ -37,7 +44,7 @@ def pr_balls(pr):
     return whose_turn_signals.not_before_received(pr, rows + conv)
 
 
-def shared_balls(rows):
+def shared_balls(rows: Merged) -> set[Optional[str]]:
     """merge_rows の結果から、相手にも返すターンが残っている人を返す。
 
     会話のボールが 2 人以上に立っている PR は、その 1 人が全部片づけても終わらない。答える側は
@@ -46,7 +53,7 @@ def shared_balls(rows):
     return owing if len(owing) > 1 else set()
 
 
-def waiting_on_others(pr, who, kinds):
+def waiting_on_others(pr: OpenPr, who: Optional[str], kinds: Collection[str]) -> bool:
     """その人が最後に発言していて、未解決スレッドに返すターンも残っていない＝相手の返事待ち。
 
     rerequest・reviewは形式上の状態（依頼が残っているか）だけで立つので、指摘に全部返した後も、
@@ -57,17 +64,17 @@ def waiting_on_others(pr, who, kinds):
     # 未解決スレッドで自分が答える側の返事を待っているなら、最後に喋ったのが誰でも答える側のターン。
     # 最後の発言者だけで見ると、答える側が別件のコメントを 1 つ挟むだけでボールが自分に戻る。
     # 待っている人からはそのスレッドで答える側が除かれているので、返すターンの人の行では立たない
-    asked = [t for t, _, _, waiting in turn.thread_turns(pr) if who in waiting and not whose_turn_signals.before_turn(pr, who, t)]
+    asked = [b.thread for b in turn.thread_turns(pr) if who in b.waiting and not whose_turn_signals.before_turn(pr, who, b.thread)]
     if asked and who not in turn.owners(pr):
         return True
     # 持ち主の問いは、awaiting_reply を立てない（conversation_balls）のと同じ理由で段を決めない。本人の発言だけを
     # 最後の発言者に数えない——スレッドごと外すと、相手がそこに書いた答えまで消える
-    skip = {c["id"] for t in asked for c in t["comments"]["nodes"] if people.login(c["author"]) == who}
-    last = whose_turn_posts.latest_human_post([p for p in whose_turn_signals.turn_posts(pr, who) if p["id"] not in skip])
-    return bool(last) and people.login(last["author"]) == who
+    skip = {c.id for t in asked for c in t.comments.nodes if people.login(c.author) == who}
+    last = whose_turn_posts.latest_human_post([p for p in whose_turn_signals.turn_posts(pr, who) if p.id not in skip])
+    return last is not None and people.login(last.author) == who
 
 
-def blocked_by_others(pr, who, kinds):
+def blocked_by_others(pr: OpenPr, who: Optional[str], kinds: Collection[str]) -> bool:
     """持ち主しか外せない障害が残っていて、その人の残りが再確認だけか。
 
     持ち主でない人（渡し終えた作者も含む）にとって main 未追従・衝突・CI 赤はどれも手が出せない。
@@ -81,10 +88,10 @@ def blocked_by_others(pr, who, kinds):
         return False
     if not all(k in ("recheck", "awaiting_reply") for k in kinds):
         return False
-    return bool(pr["mergeStateStatus"] in OWNER_ONLY_MERGE or whose_turn_signals.red_checks(pr))
+    return bool(pr.merge_state in OWNER_ONLY_MERGE or whose_turn_signals.red_checks(pr))
 
 
-def tier(pr, who, kinds, reviewers, waiting, shared=False):
+def tier(pr: OpenPr, who: Optional[str], kinds: list[str], reviewers: int, waiting: bool, shared: bool = False) -> int:
     """0 = あなたを待っている人がいて、動かせるのはその人だけ / 1 = 同じだが動ける人がほかにもいる /
     2 = まだ誰にも渡していない（draft・未依頼・未送信） / 3 = 相手が動くまで進まない。
 
@@ -118,17 +125,17 @@ def tier(pr, who, kinds, reviewers, waiting, shared=False):
     return 0
 
 
-def shared_by_owners(pr, kinds):
+def shared_by_owners(pr: OpenPr, kinds: Collection[str]) -> bool:
     """持ち主が 2 人以上いる PR で、持ち主の全員へ写した形式上の行（draft・未依頼・awaiting_review を除く）を持つか。
     共有する行は持ち主にしか立たないので、持ち主かは見なくてよい。本人だけの行（自分の問いの再確認など）は数えない"""
     if len(turn.owners(pr)) < 2:
         return False
-    author = people.login(pr["author"])
+    author = people.login(pr.author)
     rows = {k for w, k, _ in whose_turn_signals.formal_rows(pr) if w == author} - HANDOFF - {"awaiting_review"}
     return bool(rows & set(kinds))
 
 
-def pr_tiers(pr):
+def pr_tiers(pr: OpenPr) -> dict[Optional[str], tuple[int, str]]:
     """{誰: (段, いつから)}。PR 1 件の行を人ごとにまとめて段を決める"""
     rows = whose_turn_signals.merge_rows(pr_balls(pr))
     owing = shared_balls(rows)

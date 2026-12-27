@@ -49,12 +49,17 @@ gh pr checkout と同じ）。ローカルを変える操作はこの git switch
 その実測は「該当ブランチへ切り替える」のセクションに。
 """
 
+from __future__ import annotations
+
 import argparse
 import concurrent.futures
 import functools
+import io
 import json
 import os
 import sys
+from collections.abc import Callable, Collection, Sequence
+from typing import Any, Optional, cast
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import changeframe  # noqa: E402 — 変更の枠（--frame の 1 file）。/what-am-i-doing と共用
@@ -65,6 +70,7 @@ from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn と�
 import catchup_html  # noqa: E402 — 報告を 1 枚の HTML に描く部品（--render と --setup）
 # 下の catchup_*.py は、この入口が読む /catchup だけの部品（lib/ にある。役目ごとに分けた。向きは attention/tach.toml）
 import catchup_fetch  # noqa: E402 — GitHub と git から読む口（GraphQL の取得・対象の決め方・gh と git の小さな呼び出し）
+import catchup_node  # noqa: E402 — 取った PR・issue の型
 import catchup_events  # noqa: E402 — 出来事の並び・私の最後の発言と、整形の補助
 import catchup_judge  # noqa: E402 — 状態・誰のターンか・私への依頼の判定
 import catchup_since  # noqa: E402 — 積まれている先・依頼先の候補・私の痕跡以降に変わった file
@@ -75,12 +81,16 @@ import catchup_switch  # noqa: E402 — 該当ブランチへ切り替える（-
 import catchup_local  # noqa: E402 — commit・範囲・PR のないブランチのローカルの報告
 import catchup_text  # noqa: E402 — 端末の報告の文字
 import catchup_page  # noqa: E402 — HTML の入力データ（--out のときに書き、--render が描く）
+from catchup_code import Json, ReadLines  # noqa: E402
+from catchup_fetch import Item, LocalRef  # noqa: E402
+from catchup_node import Node, PullRequest  # noqa: E402
+from catchup_pagetypes import Page  # noqa: E402
 
 # Windows では stdio が locale 既定の code page になり(GitHub Actions windows-latest で
 # cp1252 を実測。日本語 Windows なら cp932)、日本語の出力が UnicodeEncodeError で落ちる。
 # 報告そのものが日本語なので、落ちるとツールが丸ごと使えない。UTF-8 に固定する
 for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
+    if isinstance(_stream, io.TextIOWrapper):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 
@@ -91,10 +101,11 @@ FOCUS_LABELS = {"threads": "指摘", "map": "地図", "ci": "CI"}
 FOCUS = {**{k: k for k in FOCUS_LABELS}, **{v.lower(): k for k, v in FOCUS_LABELS.items()}}
 
 
-def split_words(words):
+def split_words(words: Sequence[str]) -> tuple[str, set[str]]:
     """引数の語を (対象, 焦点の集合) に分ける。対象がなければ今のブランチ（this）。
     焦点だけを渡した `catchup 指摘` も、今のブランチの指摘として通る。"""
-    focus, rest = set(), []
+    focus: set[str] = set()
+    rest: list[str] = []
     for w in words:
         key = FOCUS.get(w.lower())
         if key:
@@ -106,25 +117,25 @@ def split_words(words):
     return (rest[0] if rest else "this"), focus
 
 
-def focus_words(focus):
+def focus_words(focus: Collection[str]) -> str:
     """焦点の内部 key（threads / map / ci）を人の語（指摘・地図・CI）に戻して「・」で繋ぐ。"""
     return "・".join(FOCUS_LABELS[k] for k in FOCUS_LABELS if k in focus)
 
 
-def pick_tails(is_pr, focus, has_threads, has_red):
-    """末尾に付ける入力データ (地図, 指摘, CI) を決める。有れば出す——地図は PR なら常に、指摘は人が
+def pick_tails(is_pr: bool, focus: Collection[str], has_threads: bool, has_red: bool) -> catchup_text.Tails:
+    """末尾に付ける入力データを決める。有れば出す——地図は PR なら常に、指摘は人が
     入っている未解決スレッドが有れば、CI は赤が有れば。作者が私かどうかは見ない（このツールを呼ぶこと
     自体が、自分の PR でも中身を忘れている印）。焦点を付けたときはその入力データだけで、なくても出して
     「ない」と言わせる——黙って落とすと、絞った側が「出なかった」のか「なかった」のか分からない。
     issue には何もない。"""
     if not is_pr:
-        return False, False, False
+        return catchup_text.Tails()
     if focus:
-        return "map" in focus, "threads" in focus, "ci" in focus
-    return True, has_threads, has_red
+        return catchup_text.Tails(map="map" in focus, threads="threads" in focus, ci="ci" in focus)
+    return catchup_text.Tails(map=True, threads=has_threads, ci=has_red)
 
 
-def _load_json(path, what):
+def _load_json(path: str, what: str) -> Any:
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -134,29 +145,33 @@ def _load_json(path, what):
         sys.exit(f"{what} {path} が JSON として読めない（{e}）")
 
 
-def _load_data(path):
+def _load_data(path: str) -> Optional[Page]:
     """--render の入力データ。会話の話題（-）なら None。"""
     if path == "-":
         return None
     data = _load_json(path, "入力データ")
-    if data is not None and (not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA):
+    if data is None:
+        return None
+    if (not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA):
         sys.exit(f"入力データ {path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
                  "走らせ直せば新しく書く）")
-    return data
+    return cast(Page, data)
 
 
-def _data_head_reader(data):
+def _data_head_reader(data: Optional[Page]) -> Optional[ReadLines]:
     """図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む関数（ローカルに同じ commit が有れば git show、なければ
     GitHub）。PR でなければ None。"""
-    owner, _, name = ((data or {}).get("repo") or "").partition("/")
-    oid = ((data or {}).get("head") or {}).get("oid")
+    if not data:
+        return None
+    owner, _, name = data["repo"].partition("/")
+    oid = data["head"].get("oid")
     return catchup_fetch.head_reader(owner, name, oid) if owner and name and oid else None
 
 
-def render_command(data_path, fields_path):
+def render_command(data_path: str, fields_path: str) -> int:
     """--render: 入力データ（--out が書いた JSON。会話の話題なら -）と AI のフィールドを雛形に流し込み、path と 1 行を出す。"""
     data = _load_data(data_path)
-    fields = _load_json(fields_path, "フィールドの JSON")
+    fields: Json = _load_json(fields_path, "フィールドの JSON")
     read = _data_head_reader(data)
     errs = catchup_html.validate_fields(fields, need_title=data is None, data=data, read=read)
     if errs:
@@ -171,27 +186,13 @@ def render_command(data_path, fields_path):
     return 0
 
 
-def setup_command(check):
+def setup_command(check: bool) -> int:
     code, lines = catchup_html.setup(check=check)
     print("\n".join(lines))
     return code
 
 
-def collect_caps(node):
-    caps = []
-    for field, label in (("comments", "コメント"), ("reviews", "レビュー"),
-                         ("reviewThreads", "スレッド"), ("allCommits", "コミット")):
-        conn = node.get(field)
-        if conn and conn.get("totalCount", 0) > len(conn["nodes"]):
-            caps.append((label, conn["totalCount"], len(conn["nodes"])))
-    # CI のチェックは先頭の 100 件だけ取る。切れていれば「全 pass」は取った分だけの話（/whose-turn の limits_of_pr と同じ）
-    conn = (catchup_judge.head_rollup(node) or {}).get("contexts")
-    if conn and conn.get("totalCount", 0) > len(conn["nodes"]):
-        caps.append((catchup_text.CHECKS, conn["totalCount"], len(conn["nodes"])))
-    return caps
-
-
-def parser():
+def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="1 件の PR / issue について、前回自分が触ってから何が起きたかを出す")
     p.add_argument("words", nargs="*", metavar="対象 [焦点]",
@@ -230,7 +231,7 @@ def parser():
     return p
 
 
-def _check_modes(a):
+def _check_modes(a: argparse.Namespace) -> None:
     """一緒に使えない引数の組なら止める。"""
     if a.render and (a.words or a.setup or a.check):
         sys.exit("--render は入力データとフィールドの JSON の 2 つだけを取る（対象・--setup と一緒に使えない）")
@@ -240,7 +241,7 @@ def _check_modes(a):
         sys.exit("--check は --setup と一緒に使う（何も変えずに準備を確かめる）")
 
 
-def main(argv=None):
+def main(argv: Optional[Sequence[str]] = None) -> int:
     a = parser().parse_args(argv)
     _check_modes(a)
     if a.render:
@@ -250,26 +251,44 @@ def main(argv=None):
     return report_to_file(a) if a.out else report(a)
 
 
-def report_to_file(a):
+class Sink:
+    """描く入力データの受け皿。組めれば page、組めなければ error に訳が入る。"""
+
+    def __init__(self) -> None:
+        self.page: Optional[Page] = None
+        self.error = ""
+
+    def keep(self, build: Callable[[], Page]) -> None:
+        """文字の入力データの後で呼ぶ。組めなくても文字の入力データ（AI が読む本体）は落とさない。"""
+        try:
+            self.page = build()
+        except Exception as e:  # noqa: BLE001 — 落とすと、取り終えた文字の入力データまで失われる
+            self.error = f"{type(e).__name__}: {e}"
+
+
+Keep = Callable[[Callable[[], Page]], None]  # 描く入力データを組む関数を受け取る（Sink.keep か、組まずに捨てる物）
+
+
+def report_to_file(a: argparse.Namespace) -> int:
     """--out: 報告をファイルに書き、HTML の入力データも JSON に書く（--out のときだけ組む。組むのに gh と git を余分に呼ぶ）。"""
-    sink = {}
+    sink = Sink()
     code = outfile.run_to_file(lambda: report(a, sink), "catchup")
-    if sink.get("page"):
-        path = catchup_html.save_data(sink["page"])
+    if sink.page:
+        path = catchup_html.save_data(sink.page)
         print(f"描く入力データは {path} に書いた。フィールドの JSON を書いて catchup.py --render {path} <フィールドの JSON> で描く")
-    elif sink.get("error"):
-        print(f"描く入力データを組めなかった（{sink['error']}）。ページは描けない——報告のファイルを読んで端末で返す")
+    elif sink.error:
+        print(f"描く入力データを組めなかった（{sink.error}）。ページは描けない——報告のファイルを読んで端末で返す")
     return code
 
 
-def report_rev(a, local, num, focus, keep):
+def report_rev(a: argparse.Namespace, rev: LocalRef, focus: set[str], keep: Keep) -> int:
     """commit か commit の範囲の報告。"""
-    is_range = local == "range"
+    is_range = rev.kind == "range"
     if a.switch:
         print(f"ブランチ: {'commit の範囲' if is_range else 'commit '}には切り替える先がない（--switch は何もしない）")
         print()
-    print((catchup_local.render_range if is_range else catchup_local.render_commit)(num, frame=a.frame, full=a.full))
-    keep(lambda: (catchup_page.page_range if is_range else catchup_page.page_commit)(num))
+    print((catchup_local.render_range if is_range else catchup_local.render_commit)(rev.ref, frame=a.frame, full=a.full))
+    keep(lambda: (catchup_page.page_range if is_range else catchup_page.page_commit)(rev.ref))
     # 地図は commit にも出る（上で出した）。指摘・CI だけが PR / issue の入力データ。語は人の語で
     # （内部 key の threads / ci を出すと、スキルの文書のどの語にも結び付かない。実測）
     rest = focus_words(focus - {"map"})
@@ -279,7 +298,7 @@ def report_rev(a, local, num, focus, keep):
     return 0
 
 
-def report_no_target(a, focus, pre_lines, keep):
+def report_no_target(a: argparse.Namespace, focus: set[str], pre_lines: Sequence[str], keep: Keep) -> int:
     """PR も番号もない今のブランチの報告。GitHub には聞かず、ローカルのブランチだけ出す（gh も走らせない）。"""
     if a.frame:
         sys.exit("--frame は PR か commit でだけ使える（今のブランチに PR がない。ローカルの未コミットの 1 file は"
@@ -299,71 +318,57 @@ def report_no_target(a, focus, pre_lines, keep):
     return 0
 
 
-def report_frame(a, owner, name, num):
+def report_frame(frame: str, item: Item) -> int:
     """PR の 1 file の変更だけを、関数まるごとのコードブロックで出す（--frame）。地図の 1 file の上限で切れた続きを見るための口。"""
     # 本体の報告は組まないので、gh は base と head の 2 値を取る 1 回（とローカルに commit がないときの
     # pr diff）だけ——本体の GraphQL（発言・レビュー・スレッド・commit・timeline）は要らない
+    owner, name, num, _ = item
     got = catchup_fetch.gh_try("pr", "view", str(num), "-R", f"{owner}/{name}", "--json", "baseRefOid,headRefOid")
     if got is None:
         sys.exit("--frame は PR でだけ使える（issue には diff がない）。PR なら gh pr view が失敗した")
-    node = json.loads(got)
-    wide, note = catchup_map.pr_function_diff(owner, name, node, lambda: catchup_fetch.gh_pr_diff(owner, name, num))
+    wide, note = catchup_map.pr_function_diff(owner, name, catchup_node.read_ends(got),
+                                              lambda: catchup_fetch.gh_pr_diff(owner, name, num))
     if wide is None:
         sys.exit("diff が取れない（gh pr diff が失敗した）")
-    info = changeframe.framed_diff(wide).get(a.frame)
+    info = changeframe.framed_diff(wide).get(frame)
     if not info:
-        sys.exit(f"{a.frame} はこの PR の変更にない（改名だけの file も含む。path はリポジトリのルートからの相対）")
-    print(f"    === {a.frame} " + ("（新規）" if info["new"] else f"（{changeframe.JUMP_NOTE}）")
-          + (f"（{note}）" if note else "") + filelang.lang_tag(a.frame))
-    print("\n".join(changeframe.frame_lines(a.frame, info, cap=None)))
+        sys.exit(f"{frame} はこの PR の変更にない（改名だけの file も含む。path はリポジトリのルートからの相対）")
+    print(f"    === {frame} " + ("（新規）" if info.new else f"（{changeframe.JUMP_NOTE}）")
+          + (f"（{note}）" if note else "") + filelang.lang_tag(frame))
+    print("\n".join(changeframe.frame_lines(frame, info, cap=None)))
     return 0
 
 
-def _keeper(sink):
-    """描く入力データを組む関数を受け取り、組んだ物を sink["page"] に入れる関数を返す（sink が None なら組まない）。文字の
-    入力データの後で呼ぶ。組めなくても文字の入力データ（AI が読む本体）は落とさない。"""
-    def keep(build):
-        if sink is None:
-            return
-        try:
-            sink["page"] = build()
-        except Exception as e:  # noqa: BLE001 — 落とすと、取り終えた文字の入力データまで失われる
-            sink["error"] = f"{type(e).__name__}: {e}"
-    return keep
-
-
-def report(a, sink=None):
-    """端末の報告を出す。sink（dict）を渡すと、HTML の入力データを sink["page"] に入れる（--frame では入れない）。"""
-    keep = _keeper(None if a.frame else sink)
-    target, focus = split_words(a.words)
-    owner, name, num, local = catchup_fetch.resolve_target(target, a.repo)
-    pre_lines = []  # ブランチ名で切り替えた・切り替えなかったの行（見出しに足す）
-    if local == "branchname":
-        pre_lines, resolved = report_branch_name(a, num, keep)
+def report(a: argparse.Namespace, sink: Optional[Sink] = None) -> int:
+    """端末の報告を出す。sink を渡すと、HTML の入力データを組んで入れる（--frame では組まない）。"""
+    keep: Keep = sink.keep if sink and not a.frame else lambda _build: None
+    word, focus = split_words(a.words)
+    target = catchup_fetch.resolve_target(word, a.repo)
+    pre_lines: list[str] = []  # ブランチ名で切り替えた・切り替えなかったの行（見出しに足す）
+    if isinstance(target, LocalRef) and target.kind == "branchname":
+        pre_lines, resolved = report_branch_name(a, target.ref, keep)
         if resolved is None:
             return 0
-        owner, name, num, local = resolved
-    if local in ("range", "commit"):
-        return report_rev(a, local, num, focus, keep)
-    if local == "none":
+        target = resolved
+    if isinstance(target, Item):
+        return report_frame(a.frame, target) if a.frame else report_item(a, target, focus, pre_lines, keep)
+    if target.kind == "none":
         return report_no_target(a, focus, pre_lines, keep)
-    if a.frame:
-        return report_frame(a, owner, name, num)
-    return report_item(a, owner, name, num, local, focus, pre_lines, keep)
+    return report_rev(a, target, focus, keep)
 
 
-def report_branch_name(a, branch, keep):
+def report_branch_name(a: argparse.Namespace, branch: str, keep: Keep) -> tuple[list[str], Optional[catchup_fetch.Target]]:
     """ブランチ名で呼ばれたとき。原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。
     切り替えられなければ、そのブランチの PR が有れば PR として（ローカルのセクションはなし）、なければブランチの tip の commit として
-    出す。戻り値は (見出しに足す行, 解いた (owner, name, 番号, local))。tip の commit として出し終えたら、解いた物は None。"""
+    出す。戻り値は (見出しに足す行, 解いた対象)。tip の commit として出し終えたら、解いた物は None。"""
     pre_lines, on = catchup_switch.switch_to_branch(branch) if a.switch else (
         ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False)
     if on:
         return pre_lines, catchup_fetch.resolve_target("this", a.repo)
     url = catchup_fetch.gh_try("pr", "view", branch, "--json", "url", "-q", ".url") or ""
-    m = catchup_fetch.URL_RE.match(url.strip())
-    if m:
-        return pre_lines, (m.group(1), m.group(2), int(m.group(3)), None)
+    item = catchup_fetch.item_of(url.strip())
+    if item:
+        return pre_lines, item
     print("\n".join("  " + ln for ln in pre_lines))
     print()
     # origin にだけあるブランチは、短い名前では rev-parse が解けない（refs/remotes/origin/ を付けて引く）
@@ -371,40 +376,39 @@ def report_branch_name(a, branch, keep):
     if not oid:
         sys.exit(f"ブランチ {branch} の tip の commit が引けない（ローカルにも origin/{branch} にもない）")
     print(catchup_local.render_commit(oid, frame=a.frame, full=a.full))
-    keep(lambda: dict(catchup_page.page_commit(oid), local="\n".join(ln.strip() for ln in pre_lines)))
+    keep(lambda: _tip_page(oid, pre_lines))
     print()
     print(f"（切り替えていないので、ブランチ {branch} の tip の commit として出した。ブランチ全体の差は切り替えてから this で）")
     return pre_lines, None
 
 
-def report_item(a, owner, name, num, local, focus, pre_lines, keep):
+def _tip_page(oid: str, pre_lines: Sequence[str]) -> Page:
+    """ブランチの tip の commit のページ。切り替えなかった訳の行をローカルのセクションに残す。"""
+    page = catchup_page.page_commit(oid)
+    page["local"] = "\n".join(ln.strip() for ln in pre_lines)
+    return page
+
+
+def report_item(a: argparse.Namespace, item: Item, focus: set[str], pre_lines: Sequence[str], keep: Keep) -> int:
     """PR か issue 1 件の報告。"""
     me = a.me or gh("api", "user", "--jq", ".login").strip()
-    # 他人を基準にするときは、ローカルの git config はその人のものではないので照合しない
-    my_email = "" if a.me else catchup_fetch.local_email()
-    node = catchup_fetch.fetch(owner, name, num)
-    is_pr = node["__typename"] == "PullRequest"
-    branch_lines, on_branch = _switch_first(a, local, pre_lines, owner, name, num, node)
-    ev, refs, unlinked = catchup_events.collect_events(node, me, my_email)
-    anchor, anchor_kind = catchup_events.find_anchor(ev, node, me)
-    with_map, with_threads, with_ci = pick_tails(
-        is_pr, focus, bool(catchup_judge.unresolved_threads(node, me)),
-        bool(catchup_judge.check_state(node)[0]) if is_pr else False)
-    stacked, since = stacked_and_since(owner, name, node, is_pr, anchor, anchor_kind)
-    print(catchup_text.render(node, me, ev, refs, unlinked, anchor, anchor_kind, a.full, a.limit,
-                 collect_caps(node), with_map=with_map, with_threads=with_threads,
-                 with_ci=with_ci, branch_lines=branch_lines, stacked=stacked, since=since))
-    pr_head = catchup_fetch.head_oid(node)  # issue なら None
-    read_lines = catchup_fetch.head_reader(owner, name, pr_head) if with_threads else None
-    tails, ci = _item_tails(node, owner, name, me, a.full, with_map=with_map, with_ci=with_ci, read_lines=read_lines)
-    local_text = _local_text(local, on_branch, num, pr_head, is_pr)
+    node = catchup_fetch.fetch(item.owner, item.name, item.number)
+    branch_lines, on_branch = _switch_first(a, item, pre_lines, node)
+    r = build_report(a, me, item, node, focus)
+    print(catchup_text.render(r, branch_lines))
+    pr = node if isinstance(node, PullRequest) else None
+    read_lines = catchup_fetch.head_reader(item.owner, item.name, pr.head_oid) if pr and r.tails.threads else None
+    failures, ci_more = catchup_threads.ci_failures(pr, item.owner, item.name, full=a.full) if pr and r.tails.ci else ([], 0)
+    tails = [catchup_body.render_body(node, a.full, functools.partial(catchup_body.fetch_ref, item.owner, item.name))]
+    if pr:
+        tails += _pr_tails(r, pr, item, read_lines, (failures, ci_more))
+    local_text = _local_text(item, on_branch, pr)
     if local_text:
         tails.append(local_text)  # GitHub にないローカルの状態は最後
     keep(lambda: catchup_page.page_item(
-        node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, collect_caps(node), full=a.full,
-        stacked=stacked, since=since, with_map=with_map, with_threads=with_threads, ci=ci, read_lines=read_lines,
+        r, item.owner, item.name, failures=failures, ci_more=ci_more, read_lines=read_lines,
         local_text="\n".join([ln.strip() for ln in branch_lines] + ([local_text] if local_text else []))))
-    if not is_pr and focus:
+    if not pr and focus:
         tails.append("（issue には地図・指摘・CI の入力データはない）")
     for t in tails:
         print()
@@ -412,57 +416,73 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
     return 0
 
 
-def _item_tails(node, owner, name, me, full, *, with_map, with_ci, read_lines):
-    """末尾の入力データ。並びは、作者の言葉（本文。どの呼び方でも出る）→ 私が動く入力データ（指摘・CI）→ 読み直す入力データ
-    （地図）。read_lines は指摘を出すときだけ渡す（ほかは None）。戻り値は (末尾の入力データ, ci_failures の戻り値〔CI を出さない
-    なら None〕)。"""
-    tails = [catchup_body.render_body(node, full, lambda n: catchup_body.fetch_ref(owner, name, n))]
+def build_report(a: argparse.Namespace, me: str, item: Item, node: Node, focus: Collection[str]) -> catchup_text.Report:
+    """報告の材料を、残りの取得まで済ませて揃える。"""
+    # 他人を基準にするときは、ローカルの git config はその人のものではないので照合しない
+    my_email = "" if a.me else catchup_fetch.local_email()
+    ev, refs, unlinked = catchup_events.collect_events(node, me, my_email)
+    anchor, anchor_kind = catchup_events.find_anchor(ev, me)
+    stacked, since = stacked_and_since(item, node, anchor if anchor_kind == "mine" else None) \
+        if isinstance(node, PullRequest) else ((), None)
+    return catchup_text.Report(
+        node, me, ev, refs, unlinked, anchor, anchor_kind, full=a.full, limit=a.limit, caps=catchup_text.collect_caps(node),
+        tails=pick_tails(isinstance(node, PullRequest), focus, bool(catchup_judge.unresolved_threads(node, me)),
+                         bool(catchup_judge.check_state(node)[0])),
+        stacked=stacked, since=since)
+
+
+def _pr_tails(r: catchup_text.Report, pr: PullRequest, item: Item, read_lines: Optional[ReadLines],
+              ci: tuple[Sequence[catchup_threads.Failure], int]) -> list[str]:
+    """PR の末尾の入力データ。並びは、私が動く入力データ（指摘・CI）→ 読み直す入力データ（地図）。read_lines は指摘を出す
+    ときだけ渡す（ほかは None）。ci は ci_failures の戻り値。"""
+    tails = []
     if read_lines:
-        differ = catchup_threads.since_differ(owner, name, catchup_fetch.head_oid(node))
-        tails.append(catchup_threads.render_threads(node, me, read_lines, full=full, diff_since=differ))
-    ci = catchup_threads.ci_failures(node, owner, name, full=full) if with_ci else None
-    if with_ci:
-        tails.append(catchup_threads.render_ci(node, owner, name, full=full, failures=ci))
-    if with_map:
-        tails.append(catchup_map.render_map(node, owner, name))
-    return tails, ci
+        differ = catchup_threads.since_differ(item.owner, item.name, pr.head_oid)
+        tails.append(catchup_threads.render_threads(pr, r.me, read_lines, full=r.full, diff_since=differ))
+    if r.tails.ci:
+        tails.append(catchup_threads.render_ci(pr, *ci))
+    if r.tails.map:
+        tails.append(catchup_map.render_map(pr, item.owner, item.name))
+    return tails
 
 
-def _switch_first(a, local, pre_lines, owner, name, num, node):
-    """--switch のとき、PR のブランチへ切り替える。戻り値は (見出しに足す行, 切り替えた先に居るか)。"""
+def _switch_first(a: argparse.Namespace, item: Item, pre_lines: Sequence[str], node: Node) -> tuple[list[str], Optional[str]]:
+    """--switch のとき、PR のブランチへ切り替える。戻り値は (見出しに足す行, 切り替えた先のブランチ名か None)。"""
     # 切り替えるのは render より前——地図の「同じ階層の既存」はローカルの HEAD から数えるので、切り替えた後のブランチで描く。
     # this で呼んだときは今のブランチが対象なので何もしない
     # ブランチ名で切り替えた（または切り替えられなかった）行は見出しに足す。PR のブランチへの switch は重ねない
     if a.switch and not pre_lines:
-        return (["ブランチ: this では切り替えない（今のブランチのまま）"], None) if local \
-            else catchup_switch.switch_branch(owner, name, num, node)
+        return (["ブランチ: this では切り替えない（今のブランチのまま）"], None) if item.via \
+            else catchup_switch.switch_branch(item.owner, item.name, item.number, node)
     return list(pre_lines), None
 
 
-def _local_text(local, on_branch, num, pr_head, is_pr):
+def _local_text(item: Item, on_branch: Optional[str], pr: Optional[PullRequest]) -> str:
     """ローカルの状態のセクション。this で呼んだか、--switch でこの件のブランチに居るときだけ（ほかは空の字）。"""
-    if not (local or on_branch):
+    if not (item.via or on_branch):
         return ""
     return catchup_local.render_local(
-        num if local == "branch" else None,
-        "this で呼んだので出す" if local else "--switch でこの件のブランチをチェックアウトしているので出す",
-        pr_head=pr_head, derived_kind="PR" if is_pr else "issue")
+        item.number if item.via == "branch" else None,
+        "this で呼んだので出す" if item.via else "--switch でこの件のブランチをチェックアウトしているので出す",
+        pr_head=pr.head_oid if pr else None, derived_kind="PR" if pr else "issue")
 
 
-def stacked_and_since(owner, name, node, is_pr, anchor, anchor_kind):
-    """積まれている先と、私の痕跡以降に変わった file。戻り値は (stacked, since)。
+def stacked_and_since(item: Item, node: PullRequest, mine: Optional[catchup_events.Moment],
+                      ) -> tuple[Optional[Sequence[catchup_node.StackedPr]], Optional[catchup_since.Since]]:
+    """積まれている先と、私の痕跡（mine）以降に変わった file。戻り値は (stacked, since)。
     積まれている先（gh 1 回）と私の痕跡以降に変わった file（git 1 回か gh 数回）は独立で、どちらも
     本体の前に要る。直列だと足し算の待ちになるので、片方を裏で走らせる。私の痕跡がない（渡された
     だけ・作成時）なら基準がないので後者はない"""
-    stacked, since = (), None
+    owner, name, _, _ = item
+
+    def commit_files(sha: str) -> Optional[str]:
+        return catchup_fetch.gh_try("api", f"repos/{owner}/{name}/commits/{sha}", "--jq", catchup_since.COMMIT_FILES_JQ)
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-        job = ex.submit(catchup_since.fetch_stacked, owner, name, node) if is_pr else None
-        if is_pr and anchor_kind == "mine":
-            since = catchup_since.collect_since(
-                node, anchor, functools.partial(catchup_since.since_files_git, owner, name),
-                lambda sha: catchup_fetch.gh_try("api", f"repos/{owner}/{name}/commits/{sha}", "--jq", catchup_since.COMMIT_FILES_JQ))
-        stacked = job.result() if job else ()
-    return stacked, since
+        job = ex.submit(catchup_since.fetch_stacked, owner, name, node)
+        since = catchup_since.collect_since(
+            node, mine, functools.partial(catchup_since.since_files_git, owner, name), commit_files) if mine else None
+        return job.result(), since
 
 
 if __name__ == "__main__":

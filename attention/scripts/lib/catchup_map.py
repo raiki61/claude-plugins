@@ -3,8 +3,11 @@
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
 
+from __future__ import annotations
+
 import functools
-import json
+from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import Optional
 
 import changeframe
 import changemap
@@ -13,6 +16,10 @@ import fileoutline
 import filetree
 from kit import gitdiff
 import catchup_fetch
+import catchup_node
+from catchup_node import ChangedFile, PullRequest
+
+Siblings = Sequence[tuple[str, Optional[list[str]]]]  # (フォルダ, 追跡しているファイル名)。ローカルにないフォルダは None
 
 
 # PR なら作者を問わず出す。戻るとき「何の PR か」も失われている——自分の PR でも（理由は冒頭の
@@ -33,9 +40,10 @@ import catchup_fetch
 TREE_NOTE = "  変更ファイルのツリー（行頭 + が新規・~ が変更・- が削除。そのまま diff のコードブロックに貼る）:"
 MAP_SIBLINGS_CAP = 40    # 同じ階層の名前の上限（入力データの一覧。ツリーは lib が数件に絞る）
 MAP_DIFF_CAP = 400_000   # 取った diff（ローカルなら git diff -W、なければ gh pr diff）がこの文字数を超えたら中身の
+                         # 抽出をやめる。-W は文脈が関数まるごとに広がるので、同じ PR でも gh より早く当たる
 
 
-def sibling_dirs(owner, name, paths):
+def sibling_dirs(owner: str, name: str, paths: Collection[str]) -> Optional[Siblings]:
     """ローカルの checkout が同じリポジトリなら、変更ファイルと同じ階層の追跡ファイル名を返す。
     違えば None。中身はローカルの HEAD のもので、PR の head ではない。"""
     top = catchup_fetch.local_checkout(owner, name)
@@ -46,49 +54,46 @@ def sibling_dirs(owner, name, paths):
 
 
 @functools.lru_cache(maxsize=None)
-def merged_size_context(owner, name):
+def merged_size_context(owner: str, name: str) -> Optional[tuple[int, int, int]]:
     """直近マージ 60 本の行数（追加＋削除）の中央値と上位 25%。「大きい PR か」の目安。"""
     out = catchup_fetch.gh_try("pr", "list", "-R", f"{owner}/{name}", "--state", "merged",
                  "--limit", "60", "--json", "additions,deletions")
     if not out:
         return None
-    sizes = sorted(p["additions"] + p["deletions"] for p in json.loads(out))
+    sizes = sorted(catchup_node.read_line_counts(out))
     if not sizes:
         return None
     n = len(sizes)
     return n, sizes[n // 2], sizes[min(n - 1, (3 * n) // 4)]
 
 
-def scale_text(node, owner, name):
+def scale_text(node: PullRequest, owner: str, name: str) -> str:
     """PR の規模と、直近マージの規模の目安。地図と HTML の札が同じ文を使う。"""
-    size = f"{node['changedFiles']} ファイル +{node['additions']}/-{node['deletions']}"
+    size = f"{node.size.files} ファイル +{node.size.additions}/-{node.size.deletions}"
     ctx = merged_size_context(owner, name)
     return size + (f" ／ 直近マージ {ctx[0]} 本の中央値 {ctx[1]} 行、上位 25% {ctx[2]} 行" if ctx else "")
 
 
-def render_map(node, owner, name):
-    out = []
+def render_map(node: PullRequest, owner: str, name: str) -> str:
+    out: list[str] = []
     w = out.append
-    files = node.get("files") or {}
-    nodes = sorted(files.get("nodes") or [], key=lambda f: f["path"])
-    paths = [f["path"] for f in nodes]
-    kinds = {f["path"]: f["changeType"] for f in nodes}
+    files = sorted(node.files.nodes, key=lambda f: f.path)
+    paths = [f.path for f in files]
 
     w("## 変更の地図（入力データ。PR なら作者を問わず出る。焦点で他の入力データに絞ったときだけ出ない）")
     w("  `| ` の後ろは 1 文字も変えていない。写すときはそのまま使う")
     w("  規模: " + scale_text(node, owner, name))
-    if files.get("totalCount", 0) > len(nodes):
-        w(f"  変更ファイルは {files['totalCount']} 件中、先頭の {len(nodes)} 件だけ取った")
+    if node.files.missing:
+        w(f"  変更ファイルは {node.files.total} 件中、先頭の {len(files)} 件だけ取った")
     w("  変更ファイル（ADDED = 新規）:")
-    out.extend(f"    {f['changeType']:9} {'+%d/-%d' % (f['additions'], f['deletions']):<12} {f['path']}"
-               for f in nodes)
+    out.extend(f"    {f.change:9} {'+%d/-%d' % (f.additions, f.deletions):<12} {f.path}" for f in files)
     sib = sibling_dirs(owner, name, paths)
     _sibling_lines(out, sib)
-    _tree_lines(out, nodes, sib, name)
+    _tree_lines(out, files, sib, name)
 
     # diff はローカルに base と head があれば git（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）、なければ gh pr diff（文脈 3 行）。
     # 先頭・骨組み・名前の言及は + の行しか見ないので、文脈の広さで変わらない
-    text, note = pr_function_diff(owner, name, node, lambda: catchup_fetch.gh_pr_diff(owner, name, node["number"]))
+    text, note = pr_function_diff(owner, name, node.ends, lambda: catchup_fetch.gh_pr_diff(owner, name, node.number))
     if text is None:
         w("  中身: 出せない（diff が取れない。gh pr diff が失敗した）")
         return "\n".join(out)
@@ -97,12 +102,12 @@ def render_map(node, owner, name):
         return "\n".join(out)
     hunks, renames = gitdiff.split_diff(text)
     _mention_lines(out, paths, hunks)
-    _new_file_lines(out, [p for p in paths if kinds[p] == "ADDED"], hunks)
-    _changed_file_lines(out, [f for f in nodes if f["changeType"] != "ADDED"], text, renames, note)
+    _new_file_lines(out, [f.path for f in files if f.change == "ADDED"], hunks)
+    _changed_file_lines(out, [f for f in files if f.change != "ADDED"], text, renames, note)
     return "\n".join(out)
 
 
-def _sibling_lines(out, sib):
+def _sibling_lines(out: list[str], sib: Optional[Siblings]) -> None:
     """同じ階層の既存のファイル（sibling_dirs の答え。None はローカルがこのリポジトリでない）。"""
     w = out.append
     if sib is None:
@@ -118,18 +123,17 @@ def _sibling_lines(out, sib):
         w(f"    {d}/ ({len(names)}): " + " ".join(shown) + more)
 
 
-def _tree_lines(out, nodes, sib, name):
+def _tree_lines(out: list[str], files: Sequence[ChangedFile], sib: Optional[Siblings], name: str) -> None:
     """変更ファイルを同じ階層の既存の中に置いた木。"""
     entries = []
-    for f in nodes:
-        mark = {"ADDED": "+", "DELETED": "-"}.get(f["changeType"], "~")
-        entries.append({"path": f["path"], "mark": mark,
-                        "note": filetree.change_note(mark, f["additions"], f["deletions"])})
+    for f in files:
+        mark = {"ADDED": "+", "DELETED": "-"}.get(f.change, "~")
+        entries.append(filetree.Entry(f.path, mark, filetree.change_note(mark, f.additions, f.deletions)))
     out.append(TREE_NOTE)
     out.extend(filetree.render_tree(entries, dict(sib) if sib else None, root_label=name))
 
 
-def _mention_lines(out, paths, hunks):
+def _mention_lines(out: list[str], paths: Sequence[str], hunks: Mapping[str, list[str]]) -> None:
     """追加行がほかの変更ファイルの名前を含む所（呼び出しか言及）。"""
     rel = gitdiff.call_refs([p for p in paths if not p.endswith((".adoc", ".md", ".txt"))], hunks)
     if rel:
@@ -141,7 +145,7 @@ def _mention_lines(out, paths, hunks):
                 out.extend("    | " + ln for ln in hits)
 
 
-def _new_file_lines(out, new, hunks):
+def _new_file_lines(out: list[str], new: Sequence[str], hunks: Mapping[str, list[str]]) -> None:
     """新規ファイルの先頭と骨組み。"""
     w = out.append
     if new:
@@ -156,7 +160,7 @@ def _new_file_lines(out, new, hunks):
                 p, lines, more="。続きは gh pr diff で見る。切れた文を作者の言葉として写さない"))
 
 
-def _changed_file_lines(out, mod, text, renames, note):
+def _changed_file_lines(out: list[str], mod: Sequence[ChangedFile], text: str, renames: Mapping[str, str], note: str) -> None:
     """既存ファイルの変更の枠。合計の上限を超えた file は --frame で出す案内だけにする。"""
     w = out.append
     if mod:
@@ -165,26 +169,27 @@ def _changed_file_lines(out, mod, text, renames, note):
         w("  既存ファイルの変更（" + changeframe.FRAME_NOTE + changeframe.FRAME_CAP_NOTE + "。" + changeframe.JUMP_NOTE
           + (f"。{note}" if note else "") + "）:")
         for f in mod:
-            old = renames.get(f["path"])
+            old = renames.get(f.path)
             frm = f"  旧: {old}" if old else ""
-            w(f"    === {f['path']}  ({f['changeType']} +{f['additions']}/-{f['deletions']}){frm} "
-              + filelang.lang_tag(f['path']))
-            info = frames.get(f["path"])
+            w(f"    === {f.path}  ({f.change} +{f.additions}/-{f.deletions}){frm} "
+              + filelang.lang_tag(f.path))
+            info = frames.get(f.path)
             if not info:
-                w("    （改名のみ。中身の変更なし）" if old and not (f["additions"] or f["deletions"])
+                w("    （改名のみ。中身の変更なし）" if old and not (f.additions or f.deletions)
                   else "    （中身が diff にない。バイナリか空）")
                 continue
-            rows = changeframe.frame_lines(f["path"], info)
+            rows = changeframe.frame_lines(f.path, info)
             # 合計の上限（/what-am-i-doing と同じ）。地図だけ青天井だと、散文の多い PR で報告が
             # 入力データに埋もれる。先頭の file はそれ 1 本で超えても出す
             if total and total + len(rows) > changeframe.FRAME_TOTAL_CAP:
-                w(f"    （合計の上限 {changeframe.FRAME_TOTAL_CAP} 行。--frame {f['path']} で出る）")
+                w(f"    （合計の上限 {changeframe.FRAME_TOTAL_CAP} 行。--frame {f.path} で出る）")
                 continue
             out.extend(rows)
             total += len(rows)
 
 
-def pr_function_diff(owner, name, node, get_text):
+def pr_function_diff(owner: str, name: str, ends: catchup_node.Ends,
+                     get_text: Callable[[], Optional[str]]) -> tuple[Optional[str], str]:
     """PR の diff をコードブロックの文脈で（コードは関数まるごと、散文は 3 行）。ローカルがこのリポジトリの checkout で
     base と head の commit を持っていれば changemap.frame_diff(base...head)。なければ get_text()
     （gh pr diff。文脈 3 行）をそのまま使い、理由を返す。戻り値は (diff の本文 or None, 見出しに添える
@@ -192,7 +197,7 @@ def pr_function_diff(owner, name, node, get_text):
     top = catchup_fetch.local_checkout(owner, name)
     if not top:
         return get_text(), "文脈は 3 行——ローカルがこのリポジトリの checkout ではない"
-    base, head = node.get("baseRefOid"), node.get("headRefOid")
+    base, head = ends
     if not catchup_fetch.local_range(owner, name, base, head):
         return get_text(), "文脈は 3 行——ローカルに base と head の commit がない。fetch すれば関数まるごとになる"
     wide = changemap.frame_diff(cwd=top, rev=f"{base}...{head}")

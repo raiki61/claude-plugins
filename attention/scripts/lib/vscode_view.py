@@ -7,6 +7,8 @@ catchup_html.py から分けた（分け方は attention/docs/code-layout.md）�
 catchup_html の setup に残した（ページの書き方に頼るため）。/catchup の呼び手と試験は catchup_html の同じ名前で読む。
 """
 
+from __future__ import annotations
+
 import datetime as dt
 import glob
 import json
@@ -14,6 +16,8 @@ import os
 import pathlib
 import shutil
 import time
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Dict, List, Optional
 
 from kit import atomic, extcmd, jsonc  # 書きかけを残さない書き方・外のコマンドを上限の秒つきで走らせる下回り・注記の有る JSON
 import vscode_opener  # 同じ lib/ にある。フォーカスを取らずに開く拡張との受け渡し
@@ -28,16 +32,21 @@ ASSOC_GLOB = "**/.cache/attention/**/*.html"  # /catchup のページ
 AUTO_REFRESH = ("simpleHtmlViewer.autoRefresh", "onFileChange")
 ASSOC_KEY = "workbench.editorAssociations"
 
+Settings = Dict[str, object]  # VS Code の設定（持ち主が書く任意の JSON の object）
+Run = Callable[[List[str], Dict[str, str]], Optional[int]]  # (コマンド, 環境に足す変数) → 終了コード
+Which = Callable[[str], Optional[str]]  # コマンドの名前 → パス
+Sleep = Callable[[float], object]
+
 
 # ---- VS Code で開く -------------------------------------------------------------
 
 
-def run_code(args, env):
+def run_code(args: Sequence[str], env: Mapping[str, str]) -> int | None:
     """code を呼んで終了コードを返す。起動できない・時間内に返らないなら None。env は環境に足す変数（extcmd.run と同じ）。"""
     return extcmd.run(args, env=env, timeout=CODE_TIMEOUT_SEC).code
 
 
-def code_cli(home=None, which=shutil.which):
+def code_cli(home: str | os.PathLike[str] | None = None, which: Which = shutil.which) -> str | None:
     """VS Code の CLI。PATH の code、なければ Remote の server が置いた remote-cli の code のうち新しいもの。"""
     exe = which("code")
     if exe:
@@ -48,18 +57,18 @@ def code_cli(home=None, which=shutil.which):
     return max(found, key=_mtime) if found else None
 
 
-def _mtime(p):
+def _mtime(p: str) -> float:
     try:
         return os.path.getmtime(p)
     except OSError:
         return 0.0
 
 
-def ipc_sockets(env):
+def ipc_sockets(env: Mapping[str, str]) -> list[str]:
     """VS Code のウィンドウが CLI に開く socket（vscode-ipc-*.sock）を新しい順に。TMPDIR（なければ /tmp）と
     XDG_RUNTIME_DIR を探し、環境の VSCODE_IPC_HOOK_CLI も候補に入れる（古いことがあるので生死は別に見る）。"""
     dirs = [env.get("TMPDIR") or "/tmp", env.get("XDG_RUNTIME_DIR") or ""]
-    found = set()
+    found: set[str] = set()
     for d in dirs:
         if d:
             found.update(glob.glob(os.path.join(d, "vscode-ipc-*.sock")))
@@ -69,19 +78,21 @@ def ipc_sockets(env):
     return sorted(found, key=_mtime, reverse=True)
 
 
-def live_sockets(cli, socks, env, run=run_code):
+def live_sockets(cli: str, socks: Sequence[str], env: Mapping[str, str], run: Run = run_code) -> list[str]:
     """`code --status` が 0 で返る socket だけ。herdr などの中の会話は、起動した時の古い VSCODE_IPC_HOOK_CLI を
     継いでいる。持ち主が見ていた窓は 2 つの生きた socket の古い方で答えた（2026-10-15 実測）ので、全部を試す。"""
     return [s for s in socks if run([cli, "--status"], {**env, "VSCODE_IPC_HOOK_CLI": s}) == 0]
 
 
-def open_in_vscode(path, env=None, home=None):
+def open_in_vscode(path: str | os.PathLike[str], env: Mapping[str, str] | None = None,
+                   home: str | os.PathLike[str] | None = None) -> str:
     """フォーカスを取らずに開く拡張（vscode_opener）に、動いている窓のすべてで path を開かせる。OPEN_ENV=0 なら開かない。
     戻り値は人に見せる 1 行（開けなくても例外にしない。開けなければ、path をクリックして開くよう添える）。"""
     return open_page(path, env, home)[1]
 
 
-def open_page(path, env=None, home=None):
+def open_page(path: str | os.PathLike[str], env: Mapping[str, str] | None = None,
+              home: str | os.PathLike[str] | None = None) -> tuple[int, str]:
     """open_in_vscode の中身。戻り値は (開けた窓の数, 人に見せる 1 行)。"""
     env = dict(os.environ if env is None else env)
     if env.get(OPEN_ENV) == "0":
@@ -96,16 +107,16 @@ def open_page(path, env=None, home=None):
                else "フォーカスを取らずに開く拡張が入っていない。/catchup setup で入れる")
         return 0, f"開いていない（{why}。上の path をクリックして開く）{_assoc_note(home)}"
     waited, acks = got
-    opened = sum(1 for a in acks if a.get("ok"))
+    opened = sum(1 for a in acks if a.ok)
     if opened:
         return opened, f"VS Code のウィンドウ {opened} 個で、フォーカスを取らずに開いた{_assoc_note(home)}"
     if acks:
-        return 0, f"開けなかった（拡張の答え: {acks[0].get('error') or '訳なし'}。上の path をクリックして開く）"
+        return 0, f"開けなかった（拡張の答え: {acks[0].error or '訳なし'}。上の path をクリックして開く）"
     return 0, (f"開いていない（拡張が {waited} 個の窓で動いているはずが、{vscode_opener.ACK_WAIT_SEC} 秒のうちに応えなかった。"
                "上の path をクリックして開く）")
 
 
-def _assoc_note(home=None):
+def _assoc_note(home: str | os.PathLike[str] | None = None) -> str:
     """Remote の Machine の設定にページの紐付けがなければ、そう添える 1 句。code は紐付けがないと HTML をソースのまま開き、
     開いたことは成功に見える（2026-11-30 に持ち主の窓で起きた。Machine の設定は注記付きで setup が書かずにいた）。
     ローカルの User の設定に紐付けが有れば効くので、断定せずに添える。Remote でないマシン・読めない設定には何も添えない。"""
@@ -120,13 +131,13 @@ def _assoc_note(home=None):
 # ---- 準備（/catchup setup） ------------------------------------------------------
 
 
-def settings_path(home=None):
+def settings_path(home: str | os.PathLike[str] | None = None) -> pathlib.Path:
     return vscode_opener.vscode_server(home) / "data" / "Machine" / "settings.json"
 
 
-def settings_gaps(obj):
+def settings_gaps(obj: Mapping[str, object]) -> list[str]:
     """足りない設定を人の言葉で並べる（空なら揃っている）。"""
-    gaps = []
+    gaps: list[str] = []
     assoc = obj.get(ASSOC_KEY)
     if not isinstance(assoc, dict) or assoc.get(ASSOC_GLOB) != VIEW_TYPE:
         gaps.append(f'{ASSOC_KEY} の "{ASSOC_GLOB}": "{VIEW_TYPE}"')
@@ -135,8 +146,8 @@ def settings_gaps(obj):
     return gaps
 
 
-def read_settings(path):
-    """(設定の dict か None, 注記が有ったか, 読めない理由)。file がなければ空の dict。"""
+def read_settings(path: str | os.PathLike[str]) -> tuple[Settings | None, bool, str]:
+    """(設定の Settings か None, 注記が有ったか, 読めない理由)。file がなければ空の dict。"""
     path = pathlib.Path(path)
     if not path.exists():
         return {}, False, ""
@@ -146,7 +157,7 @@ def read_settings(path):
         return None, False, f"読めない（{e}）"
     text, comments = jsonc.strip_comments(raw)
     try:
-        obj = json.loads(text) if text.strip() else {}
+        obj: Any = json.loads(text) if text.strip() else {}
     except ValueError as e:
         return None, comments, f"JSON として読めない（{e}）"
     if not isinstance(obj, dict):
@@ -154,41 +165,43 @@ def read_settings(path):
     return obj, comments, ""
 
 
-def _conflicting_value(obj):
+def _conflicting_value(obj: Settings) -> str:
     """足す 2 つの key に、別の値や形が既に有る訳（なければ ""）。値の違う key は書き換えない。"""
     assoc = obj.get(ASSOC_KEY)
     if ASSOC_KEY in obj and not isinstance(assoc, dict):  # null も入る（足すと key が 2 つになる）
         return f"{ASSOC_KEY} が {{…}} の形でない"
-    if assoc is not None and assoc.get(ASSOC_GLOB, VIEW_TYPE) != VIEW_TYPE:
+    if isinstance(assoc, dict) and assoc.get(ASSOC_GLOB, VIEW_TYPE) != VIEW_TYPE:
         return f'{ASSOC_KEY} の "{ASSOC_GLOB}" に別の値が有る'
     if obj.get(AUTO_REFRESH[0], AUTO_REFRESH[1]) != AUTO_REFRESH[1]:
         return f'"{AUTO_REFRESH[0]}" に別の値が有る'
     return ""
 
 
-def _insert_missing(text, obj):
+def _insert_missing(raw: str, obj: Settings) -> str | None:
     """設定の文字に、足りない key だけを差し込む。差し込む位置が読めなければ None。"""
+    text: str | None = raw
+    assoc = obj.get(ASSOC_KEY)
     if ASSOC_KEY not in obj:
-        text = jsonc.add_member(text, ASSOC_KEY, {ASSOC_GLOB: VIEW_TYPE})
-    elif ASSOC_GLOB not in obj[ASSOC_KEY]:
-        text = jsonc.add_member(text, ASSOC_GLOB, VIEW_TYPE, inside=ASSOC_KEY)
+        text = jsonc.add_member(raw, ASSOC_KEY, {ASSOC_GLOB: VIEW_TYPE})
+    elif isinstance(assoc, dict) and ASSOC_GLOB not in assoc:
+        text = jsonc.add_member(raw, ASSOC_GLOB, VIEW_TYPE, inside=ASSOC_KEY)
     if text is not None and AUTO_REFRESH[0] not in obj:
         text = jsonc.add_member(text, *AUTO_REFRESH)
     return text
 
 
-def _only_added(new, old):
+def _only_added(new: object, old: Settings) -> bool:
     """new が、old に 2 つの設定を足しただけの中身か。"""
     if not isinstance(new, dict) or settings_gaps(new):
         return False
 
-    def others(assoc):
-        return {k: v for k, v in (assoc or {}).items() if k != ASSOC_GLOB}
+    def others(assoc: object) -> dict[object, object]:
+        return {k: v for k, v in assoc.items() if k != ASSOC_GLOB} if isinstance(assoc, dict) else {}
     return others(new[ASSOC_KEY]) == others(old.get(ASSOC_KEY)) \
         and all(new.get(k) == v for k, v in old.items() if k != ASSOC_KEY)
 
 
-def _add_keeping_comments(raw, obj):
+def _add_keeping_comments(raw: str, obj: Settings) -> tuple[str | None, str]:
     """注記の有る設定の文字に、足りない 2 つを文字で差し込む。戻り値は (新しい文字, 手で直す訳)。"""
     conflict = _conflicting_value(obj)
     if conflict:
@@ -198,7 +211,7 @@ def _add_keeping_comments(raw, obj):
         return None, "差し込む位置が読めない"
     # 差し込んだ後を読み直して確かめる（読めないか揃わなければ書かない）
     try:
-        new = json.loads(jsonc.strip_comments(text)[0])
+        new: Any = json.loads(jsonc.strip_comments(text)[0])
     except ValueError:
         return None, "差し込んだ後が JSON として読めない"
     if not _only_added(new, obj):
@@ -206,14 +219,15 @@ def _add_keeping_comments(raw, obj):
     return text, ""
 
 
-def _filled(obj):
+def _filled(obj: Settings) -> str:
     """注記の無い設定に 2 つを足して、書き直す文字。"""
-    assoc = obj.get(ASSOC_KEY) if isinstance(obj.get(ASSOC_KEY), dict) else {}
+    old = obj.get(ASSOC_KEY)
+    assoc = old if isinstance(old, dict) else {}
     filled = {**obj, ASSOC_KEY: {**assoc, ASSOC_GLOB: VIEW_TYPE}, AUTO_REFRESH[0]: AUTO_REFRESH[1]}
     return json.dumps(filled, ensure_ascii=False, indent=4) + "\n"
 
 
-def _back_up(path, now):
+def _back_up(path: pathlib.Path, now: dt.datetime | None) -> list[str]:
     """同じ階層に、時刻を付けた控えを置く。戻り値は人に見せる行の並び（file がなければ空）。"""
     if not path.exists():
         return []
@@ -223,7 +237,7 @@ def _back_up(path, now):
     return [f"設定の控えを {backup} に置いた"]
 
 
-def merge_settings(path, now=None):
+def merge_settings(path: str | os.PathLike[str], now: dt.datetime | None = None) -> tuple[list[str], bool]:
     """2 つの設定を足す。他の key は消さない。書く前に同じ階層へ控えを置く。戻り値は (人に見せる行の並び, 揃ったか)。
     注記（// や /* */）の有る file は、書き直すと注記が消えるので、注記を残したまま文字で差し込む（dotfiles の chezmoi が
     頭に注記の 1 行を付けて作る。2026-11-30 に、ここで止まって紐付けが入らず、ページがソースのまま開いていた）。"""
@@ -247,7 +261,7 @@ def merge_settings(path, now=None):
     return [*lines, f"設定 {path} に足した: " + "、".join(gaps) + ("（注記は残した）" if comments else "")], True
 
 
-def extension_dirs(home=None):
+def extension_dirs(home: str | os.PathLike[str] | None = None) -> list[str]:
     return sorted(glob.glob(str(vscode_opener.vscode_server(home) / "extensions" / f"{EXTENSION_ID}-*")))
 
 
@@ -255,7 +269,8 @@ def extension_dirs(home=None):
 # 段は did（した・確かめたこと）と missing（まだ足りないもの）に人に見せる行を足す。並びは setup の報告の並び。
 
 
-def check_windows(home, env, run, which, did, missing):
+def check_windows(home: str | os.PathLike[str] | None, env: Mapping[str, str], run: Run, which: Which, did: list[str],
+                  missing: list[str]) -> tuple[str | None, list[str]]:
     """code の CLI と生きている窓を探す。戻り値は (CLI, 生きている窓の socket)。"""
     cli = code_cli(home, which)
     live = live_sockets(cli, ipc_sockets(env), env, run) if cli else []
@@ -268,7 +283,7 @@ def check_windows(home, env, run, which, did, missing):
     return cli, live
 
 
-def no_server(home, cli, missing):
+def no_server(home: str | os.PathLike[str] | None, cli: str | None, missing: list[str]) -> bool:
     """Remote-SSH で繋いだことのないマシンなら真。ローカルの VS Code は拡張と設定を別の置き場から読むので、ここに書いても効かない。
     置き場を作らずに訳を足す（code がないときの訳は check_windows が足している）。"""
     server = vscode_opener.vscode_server(home)
@@ -281,12 +296,13 @@ def no_server(home, cli, missing):
     return True
 
 
-def ensure_extension(check, home, env, run, cli, live, did, missing):
+def ensure_extension(check: bool, home: str | os.PathLike[str] | None, env: Mapping[str, str], run: Run, cli: str | None,
+                     live: list[str], did: list[str], missing: list[str]) -> None:
     """拡張 Simple HTML Viewer が入っているかを見て、check でなく窓が生きていれば入れる。"""
     ext = extension_dirs(home)
     if ext:
         did.append(f"拡張 Simple HTML Viewer は入っている（{os.path.basename(ext[-1])}）")
-    elif check or not live:
+    elif check or not live or not cli:
         missing.append(f"拡張 Simple HTML Viewer が入っていない（code --install-extension {EXTENSION_ID}）")
     else:
         rc = run([cli, "--install-extension", EXTENSION_ID], {**env, "VSCODE_IPC_HOOK_CLI": live[0]})
@@ -300,7 +316,8 @@ OPENER = "フォーカスを取らずに開く拡張"
 RELOAD = "VS Code の窓でコマンドパレットの Developer: Reload Window を打ち、/catchup setup をもう一度"
 
 
-def ensure_opener(check, home, env, run, cli, live, did, missing):
+def ensure_opener(check: bool, home: str | os.PathLike[str] | None, env: Mapping[str, str], run: Run, cli: str | None,
+                  live: list[str], did: list[str], missing: list[str]) -> bool:
     """フォーカスを取らずに開く拡張（attention/vscode-opener/）が元と同じ中身で入っているかを見て、check でなく窓が生きていれば
     vsix を作って入れる（元が変わっていれば入れ直す）。戻り値は、この回に入れたか。"""
     ext_id = vscode_opener.extension_id()
@@ -311,10 +328,10 @@ def ensure_opener(check, home, env, run, cli, live, did, missing):
             did.append(f"{OPENER}は入っている（{ext_id}）")
         return False
     state = "古い中身のまま" if vscode_opener.installed_dirs(home) else "入っていない"
-    if check or not live:
+    if check or not live or not cli:
         missing.append(f"{OPENER}（{ext_id}）が{state}（/catchup setup で入れる）")
         return False
-    vsix = vscode_opener.build_vsix(vscode_opener.root(home) / f"{vscode_opener.manifest()['name']}.vsix")
+    vsix = vscode_opener.build_vsix(vscode_opener.root(home) / f"{vscode_opener.manifest().name}.vsix")
     rc = run([cli, "--install-extension", str(vsix), "--force"], {**env, "VSCODE_IPC_HOOK_CLI": live[0]})
     if rc != 0:
         missing.append(f"{OPENER}を入れられなかった（code --install-extension {vsix} --force が失敗）")
@@ -323,7 +340,7 @@ def ensure_opener(check, home, env, run, cli, live, did, missing):
     return True
 
 
-def wait_for_opener(home, tries=20, sleep=time.sleep):
+def wait_for_opener(home: str | os.PathLike[str] | None, tries: int = 20, sleep: Sleep = time.sleep) -> bool:
     """入れたばかりの拡張が動き出すのを、0.5 秒ごとに tries 回まで待つ。動いている窓が在れば真。"""
     for _ in range(tries):
         if vscode_opener.receivers(home):
@@ -332,7 +349,8 @@ def wait_for_opener(home, tries=20, sleep=time.sleep):
     return bool(vscode_opener.receivers(home))
 
 
-def ensure_settings(check, home, now, did, missing):
+def ensure_settings(check: bool, home: str | os.PathLike[str] | None, now: dt.datetime | None, did: list[str],
+                    missing: list[str]) -> None:
     """Machine の設定にページの紐付けと自動の描き直しが在るかを見て、check でなければ足す。"""
     spath = settings_path(home)
     if check:

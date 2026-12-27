@@ -3,13 +3,13 @@
 置くのは GitHub の材料から読み取る事実だけ（担当者とその種別・レビューの依頼先・login の取り方・返答できる人か）。
 その事実から「誰のターンか」を決める規則は turn.py と各コマンドの側に置く。同じ事実を各スクリプトが別々に読むと、片方だけ直って食い違う（持ち主 2026-11-04
 「それぞれ担保してるロジックはmyturnと共有してるだろうが、それを綺麗に担保していかないと修正で崩れるのは怖いね」）。
-素の dict だけで決める純関数にしてあるので、gh に触らず全分岐を試験できる（tests/people-suite.py。同じ試験が、ほかの
+ghnode の型の値だけで決める純関数にしてあるので、gh に触らず全分岐を試験できる（tests/people-suite.py。同じ試験が、ほかの
 スクリプトがここの事実を読み直していないことも見る）。
 
 人の種別（User・Bot・Mannequin・Organization・退会済み〔null〕）の扱いは、問いごとに違ってよく、名前を分けてここに置く:
 - answerable: 返答できる人か（User だけ）。ターンを渡せる相手か、に使う（turn.py）。Bot は一覧を読まないので渡せない。
 - ghtext.is_bot: Bot か。人の発言か、に使う（Mannequin と退会済みは人の側）。
-- assigned_people: 担当者のうち返答できる人。種別の取れない GitHub（assigneeKindsUnknown）では login の取れた全員。
+- assigned_people: 担当者のうち返答できる人。種別の取れない GitHub（kinds_unknown）では login の取れた全員。
 - logins: 担当者の login を種別を見ずに全部。/catchup の担当者の表示に使う。Copilot の coding agent など Bot に振った
   issue は、その Bot が担当の issue で、/whose-turn の「担当未設定」にも入らない（GitHub では Copilot を Assignees に入れると、Copilot が
   進めて PR を出す。https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-github
@@ -26,6 +26,12 @@ GraphQL で取る断片（担当者の ASSIGNEES・LEGACY_ASSIGNEES と、レビ
 # shared-copy: attention/scripts/lib/people.py
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/people.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/people.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/people.py。
+
+from __future__ import annotations
+
+from typing import Optional
+
+from ghnode import Actor, Item
 
 # assignees は UserConnection で種別を持たず、Copilot 等の Bot を人と見分けられない。assignedActors は
 # Assignee union（Bot・Mannequin・Organization・User）なので種別が取れる。別名で受けて下流の形を変えない
@@ -44,45 +50,45 @@ LEGACY_ASSIGNEES = f"assignees(first: {ASSIGNEES_FIRST}) {{ totalCount nodes {{ 
 REVIEWER = "{ __typename ... on User { login } ... on Team { combinedSlug } }"
 
 
-def login(actor):
+def login(actor: Optional[Actor]) -> Optional[str]:
     # 退会済みユーザーの author は null で返る
-    return (actor or {}).get("login")
+    return actor.login if actor else None
 
 
-def answerable(actor):
+def answerable(actor: Optional[Actor]) -> Optional[str]:
     """返答できる人の login。User だけで、Bot・Mannequin・Organization・退会済み（null）は None。
     login の有無で見分けると、クエリのフラグメントに Bot { login } を足した途端 Bot が人になる"""
-    return actor["login"] if (actor or {}).get("__typename") == "User" else None
+    return actor.login if actor and actor.kind == "User" else None
 
 
-def assignee_nodes(node):
-    """担当者の生の並び（種別と login）。材料に担当者がなければ空"""
-    return (node.get("assignees") or {}).get("nodes") or []
+def has_assignee(item: Item) -> bool:
+    """担当者が居るか。Bot と退会済みの担当者も数える（「担当未設定」の数）"""
+    return bool(item.assignees.nodes)
 
 
-def assigned_people(node):
+def assigned_people(item: Item) -> list[str]:
     """担当者のうち返答できる人の login。種別が取れない GitHub では人か Bot か分からないので、login の取れた全員"""
-    read = login if node.get("assigneeKindsUnknown") else answerable
-    return [p for p in map(read, assignee_nodes(node)) if p]
+    read = login if item.kinds_unknown else answerable
+    return [p for p in map(read, item.assignees.nodes) if p]
 
 
-def logins(node):
+def logins(item: Item) -> list[str]:
     """担当者の login を、GitHub の並びのまま種別を見ずに全部（Bot も入る）。表示と、Bot も数える問いに使う"""
-    return [a["login"] for a in assignee_nodes(node)]
+    return [p for p in map(login, item.assignees.nodes) if p]
 
 
-def requested_person(reviewer):
+def requested_person(reviewer: Optional[Actor]) -> bool:
     """レビューの依頼先が人（User か Team）か。Copilot などの Bot 宛の依頼は依頼に数えない（/whose-turn・/catchup）。
     クエリは Bot に login を取らない（GHES の古い版の RequestedReviewer には Bot がなく、fragment を書くとクエリごと
     落ちる）ので、login の有無で見分けると Bot 宛が名前のない依頼先として残る"""
-    return (reviewer or {}).get("__typename") in ("User", "Team")
+    return reviewer is not None and reviewer.kind in ("User", "Team")
 
 
-def team_slug(reviewer):
+def team_slug(reviewer: Optional[Actor]) -> Optional[str]:
     """レビューの依頼先が Team ならその org/slug（combinedSlug）。Team でなければ None"""
-    return reviewer["combinedSlug"] if (reviewer or {}).get("__typename") == "Team" else None
+    return reviewer.slug if reviewer and reviewer.kind == "Team" else None
 
 
-def reviewer(requested):
+def reviewer(requested: Optional[Actor]) -> Optional[str]:
     """レビューの依頼先の名前。User なら login、Team なら org/slug、それ以外（Bot・退会済み）は None"""
     return team_slug(requested) or answerable(requested)

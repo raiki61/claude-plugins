@@ -1,6 +1,8 @@
 """whose-turn の試験（tests/whose-turn-suite.py）の部品: 試す whose-turn.py の読み込みと、GitHub の答えの形の材料を作る関数。
+材料（comment・thread・checks など）は GitHub の答えの JSON の形で書き、pr・issue が本物の読み（whose_turn_open）を通して型にする。
 期待値は UTC の文字列で書いてあるので、読み込むときに whose-turn の時刻の表示を UTC に固定する。"""
 import contextlib
+import dataclasses
 import datetime as dt
 import importlib.util
 import io
@@ -15,16 +17,21 @@ _spec = importlib.util.spec_from_file_location(
 flow = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(flow)
 # 判定と報告の部品は、flow が sys.path に足した scripts/lib/ から読む（入口が読み込んだ物と同じモジュール）。試験の部品はここから引く
+import ghcli  # noqa: E402, F401
+import ghnode  # noqa: E402, F401
 import ghtext  # noqa: E402, F401
+import whose_turn_open  # noqa: E402
 import whose_turn_facts  # noqa: E402, F401
 import whose_turn_posts  # noqa: E402
 import whose_turn_report  # noqa: E402, F401
+import whose_turn_scan  # noqa: E402, F401
 import whose_turn_signals  # noqa: E402, F401
 import whose_turn_tiers  # noqa: E402
 
 # 期待値は UTC の文字列で書いてある。走らせる機械のタイムゾーンに依らないよう固定する
 whose_turn_posts.LOCAL_TZ = dt.timezone.utc
 
+Pending = whose_turn_open.Pending
 T0, T1, T2, T3 = (f"2026-08-0{n}T00:00:00Z" for n in (1, 2, 3, 4))
 
 
@@ -114,11 +121,17 @@ def runs(*specs):
     return {"contexts": conn(*nodes)}
 
 
-def rollup(r):
-    return {"nodes": [{"commit": {"committedDate": T1, "statusCheckRollup": r}}]}
+def rollup(r, at=T1):
+    return {"nodes": [{"commit": {"committedDate": at, "statusCheckRollup": r}}]}
 
 
-def pr(**kw):
+def pr(pending=None, kinds_unknown=False, **kw):
+    """読み終えた PR。pending は drop_pending が畳んだ未送信のレビュー、kinds_unknown は assignee の種別が取れない GitHub の印"""
+    return dataclasses.replace(whose_turn_open.read_pr(raw_pr(**kw)), pending=pending, kinds_unknown=kinds_unknown)
+
+
+def raw_pr(**kw):
+    """PR 1 件の GitHub の答え"""
     p = {
         "number": 1,
         "title": "t",
@@ -127,6 +140,7 @@ def pr(**kw):
         "reviewDecision": "REVIEW_REQUIRED",
         "mergeStateStatus": "CLEAN",
         "createdAt": T0,
+        "updatedAt": T0,
         "author": user("alice"),
         "assignees": conn(),
         "reviewRequests": conn(),
@@ -179,7 +193,7 @@ def issue(
     created=T0,
     updated=T0,
 ):
-    return {
+    return whose_turn_open.read_issue({
         "id": "I1",
         "number": number,
         "title": "t",
@@ -192,14 +206,14 @@ def issue(
         "assignees": conn(*(user(a) if isinstance(a, str) else a for a in assignees)),
         "comments": conn(*(comment(a, at, b) for a, at, b in comments)),
         "timelineItems": conn(*timeline),
-    }
+    })
 
 
 def report(*prs, issues=(), who="bob", args=(), legacy=False):
     """固定の材料で main を回し、報告の全文を返す。GitHub には触らない。
     legacy は assignedActors の無い GitHub（フィールドが無いと返す）"""
 
-    def fetch_all(query, _owner, _name, field, optional=()):
+    def fetch_all(query, _owner, _name, field, _read, optional=()):
         if legacy and "assignedActors" in query:
             assert "assignedActors" in optional
             raise flow.MissingField()

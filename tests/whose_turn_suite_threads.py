@@ -6,8 +6,8 @@ import unittest
 
 from unittest import mock
 from whose_turn_suite_fixtures import (
-    assigned, bot, comment, conn, flow, ghtext, issue, mannequin, pr, review, T0, T1, T2, T3, thread, user, whose_turn_facts,
-    whose_turn_posts, whose_turn_signals, whose_turn_tiers,
+    assigned, bot, comment, conn, flow, ghcli, ghnode, ghtext, issue, mannequin, pr, raw_pr, review, T0, T1, T2, T3, thread, user,
+    whose_turn_facts, whose_turn_open, whose_turn_posts, whose_turn_scan, whose_turn_signals, whose_turn_tiers,
 )
 
 
@@ -27,18 +27,18 @@ class TurnThreads(unittest.TestCase):
         p = pr(reviewThreads=conn(answered, unanswered_t, own, done))
         # 相手が答えたスレッドは立てた人が再確認するターン、答えていないスレッドは作者のターン
         self.assertEqual(
-            [(t["path"], c["body"]) for t, c in whose_turn_signals.turn_threads(p, "bob")],
+            [(t.path, c.body) for t, c in whose_turn_signals.turn_threads(p, "bob")],
             [("a.py", "d151bbee で直しました")],
         )
         self.assertEqual(
-            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")],
+            [c.body for _, c in whose_turn_signals.turn_threads(p, "alice")],
             ["これはどうなりますか"],
         )
 
     def test_a_reviewer_reply_in_the_authors_own_note_is_the_authors_turn(self):
         # 作者の自注に bob が問いを返した: 作者が答えるターンで、bob は返事待ち（/catchup と同じ判定）
         p = pr(reviewThreads=conn(thread(comment(user("alice"), T1, "メモ"), comment(user("bob"), T2, "Y ではだめ？"))))
-        self.assertEqual([c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")], ["Y ではだめ？"])
+        self.assertEqual([c.body for _, c in whose_turn_signals.turn_threads(p, "alice")], ["Y ではだめ？"])
         self.assertEqual(whose_turn_signals.turn_threads(p, "bob"), [])
         # 側の外の人が返していない自注は、これまでどおり誰のターンにもしない
         quiet = pr(reviewThreads=conn(thread(comment(user("alice"), T1, "メモ"), comment(user("alice"), T2, "追記"))))
@@ -66,12 +66,12 @@ class TurnThreads(unittest.TestCase):
         )
         # bob は作者の修正を再確認するターン。carol の発言では消えない
         self.assertEqual(
-            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "bob")],
+            [c.body for _, c in whose_turn_signals.turn_threads(p, "bob")],
             ["d151bbee で直しました"],
         )
         # 作者は carol に答えるターン。渡る材料は bob の指摘ではなく carol の発言
         self.assertEqual(
-            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")],
+            [c.body for _, c in whose_turn_signals.turn_threads(p, "alice")],
             ["別ケースだと戻りませんか"],
         )
         self.assertEqual(whose_turn_signals.turn_threads(p, "carol"), [])
@@ -100,7 +100,7 @@ class TurnThreads(unittest.TestCase):
             )
         )
         self.assertEqual(
-            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "bob")],
+            [c.body for _, c in whose_turn_signals.turn_threads(p, "bob")],
             ["d151bbee で直しました"],
         )
         self.assertIn(
@@ -120,7 +120,7 @@ class TurnThreads(unittest.TestCase):
             )
         )
         self.assertEqual(
-            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")],
+            [c.body for _, c in whose_turn_signals.turn_threads(p, "alice")],
             ["同じ型が別の行にもあります"],
         )
         self.assertEqual(
@@ -300,7 +300,7 @@ class Mentions(unittest.TestCase):
 
     def test_unanswered_until_mentioned_person_comments(self):
         posts = whose_turn_posts.posts_of_issue(issue(comments=[(user("alice"), T1, "@bob 見て")]))
-        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"]["since"], T1)
+        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"].since, T1)
         posts = whose_turn_posts.posts_of_issue(
             issue(
                 comments=[(user("alice"), T1, "@bob 見て"), (user("bob"), T2, "見た")]
@@ -322,9 +322,9 @@ class Mentions(unittest.TestCase):
         out = whose_turn_posts.unanswered(posts)
         # キーは発言者の綴り（bob）。打たれたまま（Bob）では出ない
         self.assertEqual(sorted(out), ["alice", "bob"])
-        self.assertEqual(out["bob"]["since"], T2)
-        self.assertTrue(out["bob"]["reply_to_own"])
-        self.assertEqual(out["bob"]["excerpt"], "@Bob 見て")
+        self.assertEqual(out["bob"].since, T2)
+        self.assertTrue(out["bob"].reply_to_own)
+        self.assertEqual(out["bob"].excerpt, "@Bob 見て")
         # 本人のコメントが後にあれば、打たれた綴りが違っても返したことになる
         replied = whose_turn_posts.posts_of_issue(
             issue(comments=[(user("alice"), T1, "@BOB 見て"), (user("bob"), T2, "見た")])
@@ -345,7 +345,7 @@ class Mentions(unittest.TestCase):
         )
         out = whose_turn_posts.unanswered(posts)
         self.assertEqual(list(out), ["Dave"])
-        self.assertEqual(out["Dave"]["since"], T1)
+        self.assertEqual(out["Dave"].since, T1)
 
     def test_fences_open_only_at_line_start(self):
         """文の中の ~~~（ありがとう~~~）はコードブロックの囲みではない。間の @name を消さない"""
@@ -363,7 +363,7 @@ class Mentions(unittest.TestCase):
                 ]
             )
         )
-        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"]["since"], T3)
+        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"].since, T3)
 
     def test_body_mention_counts_and_self_mention_does_not(self):
         posts = whose_turn_posts.posts_of_issue(issue(body="@bob @alice", author=user("alice")))
@@ -377,7 +377,7 @@ class Mentions(unittest.TestCase):
 
     def test_deleted_commenter_does_not_crash(self):
         posts = whose_turn_posts.posts_of_issue(issue(comments=[(None, T1, "@bob")]))
-        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"]["by"], None)
+        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"].by, None)
 
     def test_materials_excerpt_and_reply_to_own(self):
         posts = whose_turn_posts.posts_of_issue(
@@ -389,11 +389,11 @@ class Mentions(unittest.TestCase):
             )
         )
         info = whose_turn_posts.unanswered(posts)["bob"]
-        self.assertEqual(info["excerpt"], "@bob 回答です。ありがとう")
-        self.assertEqual(info["text"], "@bob 回答です。ありがとう")
-        self.assertTrue(info["reply_to_own"])
-        self.assertFalse(info["reacted"])
-        self.assertEqual(info["post_id"], f"C{T2}alice")
+        self.assertEqual(info.excerpt, "@bob 回答です。ありがとう")
+        self.assertEqual(info.text, "@bob 回答です。ありがとう")
+        self.assertTrue(info.reply_to_own)
+        self.assertFalse(info.reacted)
+        self.assertEqual(info.post_id, f"C{T2}alice")
 
     def test_pr_posts_include_reviews_and_threads_in_time_order(self):
         p = pr(
@@ -402,8 +402,8 @@ class Mentions(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("dave"), T2, "@alice t"))),
         )
         posts = whose_turn_posts.posts_of_pr(p)
-        self.assertEqual([x["at"] for x in posts], [T1, T2, T3])
-        self.assertEqual(whose_turn_posts.unanswered(posts)["alice"]["since"], T1)
+        self.assertEqual([x.at for x in posts], [T1, T2, T3])
+        self.assertEqual(whose_turn_posts.unanswered(posts)["alice"].since, T1)
 
     def test_open_prs_referencing_dedups_and_skips_closed(self):
         tl = [
@@ -442,10 +442,7 @@ class Mentions(unittest.TestCase):
         self.assertIsNone(whose_turn_posts.assigned_at(i, "carol"))
 
     def test_fill_reactions_marks_reacted_and_limits(self):
-        waits = [
-            ("bob", {"post_id": "C1", "reacted": False}, None),
-            ("carol", {"post_id": "C2", "reacted": False}, None),
-        ]
+        waits = [wait("bob", "C1"), wait("carol", "C2")]
         payload = {
             "data": {
                 "nodes": [
@@ -467,21 +464,20 @@ class Mentions(unittest.TestCase):
             }
         }
         with mock.patch.object(flow, "gh", lambda *_args, **_kw: json.dumps(payload)):
-            limits = flow.fill_reactions(waits)
-        self.assertTrue(waits[0][1]["reacted"])
-        self.assertFalse(waits[1][1]["reacted"])
+            filled, limits = flow.fill_reactions(waits)
+        self.assertEqual([(w.who, w.info.reacted) for w in filled], [("bob", True), ("carol", False)])
         self.assertEqual(limits, ["C2: リアクション 60 件のうち 50 件しか見ていない"])
 
     def test_fill_reactions_matches_login_case_insensitively(self):
-        waits = [("Bob", {"post_id": "C1", "reacted": False}, None)]
+        waits = [wait("Bob", "C1")]
         payload = {"data": {"nodes": [{"id": "C1", "reactions": {"totalCount": 1, "nodes": [{"user": {"login": "bob"}}]}}]}}
         with mock.patch.object(flow, "gh", lambda *_args, **_kw: json.dumps(payload)):
-            flow.fill_reactions(waits)
-        self.assertTrue(waits[0][1]["reacted"])
+            ((_, info, _),), _limits = flow.fill_reactions(waits)
+        self.assertTrue(info.reacted)
 
     def test_fill_reactions_skips_not_found_but_stops_on_other_errors(self):
         """取得の間に発言が消えると nodes の該当が null で NOT_FOUND が付く。それで report 全体を落とさない"""
-        waits = [("bob", {"post_id": "C1", "reacted": False}, None)]
+        waits = [wait("bob", "C1")]
         gone = {"data": {"nodes": [None]}, "errors": [{"type": "NOT_FOUND", "path": ["nodes", 0]}]}
         seen = []
 
@@ -490,12 +486,17 @@ class Mentions(unittest.TestCase):
             return json.dumps(gone)
 
         with mock.patch.object(flow, "gh", fake):
-            self.assertEqual(flow.fill_reactions(waits), [])
-            self.assertFalse(waits[0][1]["reacted"])
+            self.assertEqual(flow.fill_reactions(waits), (waits, []))  # 誰もリアクションしていないまま、上限の行も無し
             self.assertEqual(seen, [{"graphql_errors": True}])
             gone["errors"].append({"type": "FORBIDDEN"})
             with self.assertRaises(SystemExit):
                 flow.fill_reactions(waits)
+
+
+def wait(who, post_id):
+    """who がまだ返していない呼びかけ 1 件（投稿の id だけを見る試験の材料）"""
+    info = whose_turn_posts.Mention(post_id=post_id, since=T1, by="alice", excerpt="", text="", reply_to_own=False)
+    return whose_turn_scan.Wait(who, info, issue())
 
 
 def gh_runs(calls, *responses):
@@ -528,26 +529,26 @@ class Fetch(unittest.TestCase):
     def fetch(self, *responses):
         calls = []
         with (
-            mock.patch.object(flow.shutil, "which", return_value="gh"),
-            mock.patch.object(flow.subprocess, "run", gh_runs(calls, *responses)),
+            mock.patch.object(ghcli.shutil, "which", return_value="gh"),
+            mock.patch.object(ghcli.subprocess, "run", gh_runs(calls, *responses)),
         ):
             got = flow.fetch_prs("o", "n")
         return got, [next(a for a in argv if a.startswith("query=")) for argv in calls]
 
     def test_the_query_reads_the_kind_of_assignee_and_author(self):
-        q = " ".join(flow.PR_QUERY.split())
+        q = " ".join(whose_turn_open.PR_QUERY.split())
         self.assertIn(
             "assignees: assignedActors(first: 10) { totalCount nodes { __typename ... on Actor { login } } }", q
         )
         self.assertIn("author { login __typename }", q)
 
     def test_a_github_without_assigned_actors_is_read_again_without_kinds(self):
-        got, queries = self.fetch((1, missing("assignedActors")), (0, page({"number": 1})))
-        self.assertEqual(got, [{"number": 1, "assigneeKindsUnknown": True}])
-        self.assertEqual(queries, ["query=" + flow.PR_QUERY, "query=" + flow.LEGACY_PR_QUERY])
-        self.assertEqual(self.fetch((0, page({"number": 1})))[0], [{"number": 1}])
+        got, queries = self.fetch((1, missing("assignedActors")), (0, page(raw_pr())))
+        self.assertEqual(got, [pr(kinds_unknown=True)])
+        self.assertEqual(queries, ["query=" + whose_turn_open.PR_QUERY, "query=" + whose_turn_open.LEGACY_PR_QUERY])
+        self.assertEqual(self.fetch((0, page(raw_pr())))[0], [pr()])
         # UserConnection の __typename はいつも User で、取ると Bot も人に数える
-        self.assertIn("assignees(first: 10) { totalCount nodes { login } }", " ".join(flow.LEGACY_PR_QUERY.split()))
+        self.assertIn("assignees(first: 10) { totalCount nodes { login } }", " ".join(whose_turn_open.LEGACY_PR_QUERY.split()))
 
     def test_a_504_is_retried_with_or_without_an_errors_body(self):
         for body in ("", {"errors": [{"message": "Something went wrong"}]}):
@@ -555,8 +556,8 @@ class Fetch(unittest.TestCase):
                 calls = []
                 timeout = (1, body, "gh: HTTP 504: Gateway Timeout")
                 with (
-                    mock.patch.object(flow.shutil, "which", return_value="gh"),
-                    mock.patch.object(flow.subprocess, "run", gh_runs(calls, timeout, (0, {}))),
+                    mock.patch.object(ghcli.shutil, "which", return_value="gh"),
+                    mock.patch.object(ghcli.subprocess, "run", gh_runs(calls, timeout, (0, {}))),
                 ):
                     self.assertEqual(flow.gh("api", "graphql", graphql_errors=True), "{}")
                 self.assertEqual(len(calls), 2)
@@ -569,8 +570,8 @@ class Fetch(unittest.TestCase):
     def test_errors_stop_in_gh_unless_the_caller_reads_them(self):
         """ほかの呼び手（/catchup など）は今までどおり gh の失敗で止まる"""
         with (
-            mock.patch.object(flow.shutil, "which", return_value="gh"),
-            mock.patch.object(flow.subprocess, "run", gh_runs([], (1, missing("assignedActors")))),
+            mock.patch.object(ghcli.shutil, "which", return_value="gh"),
+            mock.patch.object(ghcli.subprocess, "run", gh_runs([], (1, missing("assignedActors")))),
             self.assertRaises(SystemExit),
         ):
             flow.gh("api", "graphql")
@@ -583,12 +584,12 @@ class Truncation(unittest.TestCase):
         self.assertIn("#1: 人ごとの意見 31 件のうち 1 件しか見ていない", whose_turn_posts.limits_of_pr(p))
 
     def test_reports_when_total_exceeds_fetched(self):
-        c = conn(*([None] * 100), total=130)
+        c = ghnode.Conn((None,) * 100, 130)
         self.assertEqual(
             flow.truncated(c, "コメント", "#9"),
             "#9: コメント 130 件のうち 100 件しか見ていない",
         )
-        self.assertIsNone(flow.truncated(conn(*([None] * 100)), "コメント", "#9"))
+        self.assertIsNone(flow.truncated(ghnode.Conn((None,) * 100, 100), "コメント", "#9"))
 
     def test_pr_limits_cover_reviews_and_thread_comments(self):
         p = pr(
@@ -597,14 +598,11 @@ class Truncation(unittest.TestCase):
                 total=51
             ),  # 履歴は検査しない（totalCount が itemTypes で絞る前の総数のため）
             reviewThreads=conn(
-                {
-                    "isResolved": False,
-                    "comments": conn(comment(user("bob"), T1), total=40),
-                }
+                {**thread(), "comments": conn(comment(user("bob"), T1), total=40)}
             ),
         )
         self.assertEqual(
-            [w for w in whose_turn_posts.limits_of_pr(p) if w],
+            whose_turn_posts.limits_of_pr(p),
             [
                 "#1: レビュー 70 件のうち 0 件しか見ていない",
                 "#1: スレッド内コメント 40 件のうち 1 件しか見ていない",
