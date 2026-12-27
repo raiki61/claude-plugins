@@ -12,7 +12,7 @@ import typing
 from kit import filex
 import deptattrs
 import gitx
-import orders
+import askflow
 import delivers
 import queues
 import wakequeue
@@ -190,7 +190,7 @@ class Steps:
         # 5. 順番待ちを移す。1 件ずつ、宛先を書き直してから rename で後継の順番待ちへ移す（件はいつもどちらか 1 か所にだけ在るので、
         #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの行は、順番待ちの錠の中で件がまだ在ると分かってから、
         #    移す前に書く（ほかが取った件を後継の物と書かず、書いた後に落ちても打ち直しが移す）。引き継ぎの id で 2 度書かない
-        fresh = orders.FRESH if heir.role and heir.role.get("context") == orders.NEW else None
+        fresh = askflow.FRESH if heir.role and heir.role.get("context") == askflow.NEW else None
         logged = ho.logged(records, wake.QUEUED, hid)
 
         def to_heir(now: wakequeue.Item) -> wakequeue.Item:

@@ -39,10 +39,9 @@ import wakestate  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role, wake  # noqa: E402
 
 if typing.TYPE_CHECKING:
-    from accounttypes import NamedPlace
     from asktypes import StartDept
-    from collections.abc import Callable, Sequence
-    from companytypes import Department, Role
+    from collections.abc import Sequence
+    from companytypes import Department
     from depttypes import PaneResult
     from movetypes import CompanyRoot
     from roster import Survey
@@ -187,7 +186,10 @@ def _move_dept(command: Command, survey: Survey, target: movestop.Target, order:
     dropped = movetext.dropped_line(idle, ended.shells)
     pathlib.Path(brief).write_text(movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + dropped + handoff + "\n",
                                    encoding="utf-8")
-    tail = _pending_tail(target, attrs, survey.settings, ports)
+    # 受けていてまだ結果報告していないタスクが在れば、最初の文を返し方（deliver.tail）で結ぶ。返し方の文は、--task の道が起動するアカウントの
+    # 置き場で組む（deptbrief.Brief.text）
+    the_role, _ = shaperole.shape_role(target.root, survey.settings, attrs.role or "", ports.git)
+    tail = functools.partial(deliver.tail, deliver.required_items(the_role)) if attrs.ask and attrs.delivered != attrs.ask else None
     # replaces は止めた前の会話の id（長い id と短い id）で、--task の道の同じ名前の会話の確かめ（deptstart.check_names）が、一覧に残る前の
     # 会話を別の会話と数えないよう渡す。id が分からなくても空の並びで渡し、起動し直しだと伝える（deptstart.plan_row が、同じ作業場のほかの
     # 会話で止めない）。止める前の属性から取る（止めた後に属性を読み直しても、止めた会話を指す）
@@ -213,14 +215,6 @@ def _stopped_marks(attrs: deptattrs.Attrs, hold: str | None) -> dict[str, str | 
     return {"session": None, "job": None, wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None,
             wakenames.MOVE_TO: None, wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold,
             **({"cleared": ask} if done else {})}
-
-
-def _pending_tail(target: movestop.Target, attrs: deptattrs.Attrs, settings: str, ports: Ports) -> Callable[[str], str] | None:
-    """受けていてまだ結果報告していないタスクがあるときの、最初の文の結び（返し方。deliver.tail）を組む関数。無ければ None。"""
-    ask = attrs.ask
-    the_role, _ = shaperole.shape_role(target.root, settings, attrs.role or "", ports.git)
-    # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptbrief.Brief.text）
-    return functools.partial(deliver.tail, deliver.required_items(the_role)) if ask and attrs.delivered != ask else None
 
 
 def _task_values(attrs: deptattrs.Attrs, names: Sequence[str]) -> dict[str, object]:
@@ -271,48 +265,51 @@ def _move_desk(command: Command, survey: Survey, target: movestop.Target, order:
     held = talk.exit_held()
     if held:
         return held
-    the_role, _ = shaperole.shape_role(root, survey.settings, attrs.role or "", ports.git)
-    conf, warn = _desk_conf(root, the_role, attrs, ports)
-    key = None if warn else rolelaunch.launch_key(the_role)   # 設定を書けなければ、起動した値を知らないと見る
-    model, effort = rolelaunch.desk_flags(the_role)
-    distrust = _desk_distrust(cfg, acc, root, ports)
+    ready = _desk_ready(command, survey, target, acc, folder)
     ended = talk.end()
     if ended.refused:
         return ended.refused
     # 前の会話は終わった。起動する値を書き、待ち受けと区切りの印を外す
-    target.mark({wakenames.LAUNCHED: key, wakenames.LAUNCHING: "1",
+    target.mark({wakenames.LAUNCHED: ready.key, wakenames.LAUNCHING: "1",
                  wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
                  wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: order.hold}, ports)
     handoff, settle_handoff = movetext.handoff(folder)
     text = movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + movetext.shells_said(ended.shells) + handoff
-    told = launch.Talk(attrs.name or "窓口", conf, text, model=model, effort=effort)
+    told = launch.Talk(attrs.name or "窓口", ready.conf, text, model=ready.model, effort=ready.effort)
     got = launch.start_named(acc.command, talk.pane, told, ports.term)
     if got["status"] == "ready":
         settle_handoff()
-        return 0, "。".join(x for x in (warn, distrust, movetext.shells_said(ended.shells).strip()) if x) or None
-    back = _desk_back(talk, talk.way_back(ended.exited, talk.target.attrs.session, acc.command), got, key)
-    return 1, "。".join(x for x in (got["detail"] or got["status"], distrust, back) if x)
+        return 0, "。".join(x for x in (ready.warn, ready.distrust, movetext.shells_said(ended.shells).strip()) if x) or None
+    back = _desk_back(talk, talk.way_back(ended.exited, talk.target.attrs.session, acc.command), got, ready.key)
+    return 1, "。".join(x for x in (got["detail"] or got["status"], ready.distrust, back) if x)
 
 
-def _desk_conf(root: str, the_role: Role | None, attrs: deptattrs.Attrs, ports: Ports) -> tuple[str | None, str | None]:
-    """窓口の役の起動の設定を書く。(設定のファイル。役に設定が無いか書けなければ None, 書けなかった訳か None)。"""
-    folder = ports.git.git_dir(root)
-    assert folder is not None   # 呼ぶ側（_move_desk）が、git の場所を読めない clone を先に断る
+@dataclasses.dataclass(frozen=True)
+class _DeskReady:
+    """窓口の新しい会話を起動する値。conf は役の設定のファイル、key は起動する設定の字（書けなければ、起動した値を知らないと見て None）、
+    warn と distrust は、設定と信頼の印を書けなかった訳。"""
+    conf: str | None
+    key: str | None
+    model: str | None
+    effort: str | None
+    warn: str | None
+    distrust: str | None
+
+
+def _desk_ready(command: Command, survey: Survey, target: movestop.Target, acc: config.Account, folder: str) -> _DeskReady:
+    """前の会話を終える前にする用意。窓口の役の設定を代表の clone の git ディレクトリ folder に書き、移る先のアカウント acc に信頼の印を写す。"""
+    ports, root, role_name = command.ports, target.root, target.attrs.role
+    the_role, _ = shaperole.shape_role(root, survey.settings, role_name or "", ports.git)
+    conf = warn = None
     try:
-        return rolelaunch.write_desk_settings(folder, the_role), None
+        conf = rolelaunch.write_desk_settings(folder, the_role)
     except (gitx.GitError, OSError, TypeError) as e:
-        return None, f"役 {attrs.role} の設定を書けなかったので、役の設定なしで起動した（{e}）"
-
-
-def _desk_distrust(cfg: config.Config, acc: config.Account, root: str, ports: Ports) -> str | None:
-    """移る先のアカウントが代表の clone をまだ信頼していなければ、部署を立てるときと同じ決まりで印を写す（確認の画面で止まらない）。
-    写せない訳か None。"""
-    place: NamedPlace = {"name": acc.name, "config_dir": acc.config_dir}
-    try:
-        trusted = ports.trust(place, root, root, cfg.accounts)
-    except OSError as e:
-        trusted = f"書けない（{e}）"
-    return None if trusted in ("inherited", "already") else f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{trusted}）"
+        warn = f"役 {role_name} の設定を書けなかったので、役の設定なしで起動した（{e}）"
+    key = None if warn else rolelaunch.launch_key(the_role)
+    model, effort = rolelaunch.desk_flags(the_role)
+    untrusted = rolelaunch.distrust(ports, {"name": acc.name, "config_dir": acc.config_dir}, root, root, _config(survey).accounts)
+    distrust = untrusted and f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{untrusted}）"
+    return _DeskReady(conf, key, model, effort, warn, distrust)
 
 
 def _desk_back(talk: movestop.DeskTalk, back_command: str, got: PaneResult, key: str | None) -> str:

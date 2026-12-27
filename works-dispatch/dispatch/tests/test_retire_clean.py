@@ -89,7 +89,7 @@ class RetireClean(RetireWorld):
 
     def after(self, count: int = 0) -> str | None:
         return stops.stop_after({"session_id": "s-dept"},
-                                stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, gh=self.ports.gh),
+                                stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.ports.gh, self.g),
                                 stops.SentBack(count), os.path.dirname(self.cfg))
 
     def test_a_delivered_but_unlanded_department_is_sent_back_and_clean_tells_it_from_waiting(self) -> None:
@@ -228,7 +228,7 @@ class RetireClean(RetireWorld):
         self.assertIn("q1", given(got))
         self.assertNotIn("--land", given(got))
         self.assertIsNone(self.after(count=deliver.STOP_LIMIT))
-        self.assertIsNone(stops.stop_after({"session_id": "other"}, stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g),
+        self.assertIsNone(stops.stop_after({"session_id": "other"}, stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.ports.gh, self.g),
                                            stops.SentBack(0), os.path.dirname(self.cfg)))   # 同じ作業場の別の会話
         wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
@@ -238,7 +238,7 @@ class RetireClean(RetireWorld):
         provision.mark(self.place, self.src, {wakenames.FINISHED: None, "lifecycle": "persistent"}, self.g)
         self.assertIsNone(self.after())   # always の部署は畳まない
         self.assertIsNone(stops.stop_after({"session_id": "s-desk"}, stops.Site(self.src, Attrs.of({"role": "窓口", "name": "desk", "ask": "q1",
-                                                                                "delivered": "q1"}), self.g), stops.SentBack(0),
+                                                                                "delivered": "q1"}), self.ports.gh, self.g), stops.SentBack(0),
                                            os.path.dirname(self.cfg)))
 
     def test_the_stop_hook_sends_back_after_delivery_up_to_the_limit(self) -> None:

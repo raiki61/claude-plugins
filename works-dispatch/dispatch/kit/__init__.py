@@ -7,10 +7,11 @@ macOS 付属の Python 3.9 でも読める文法で書く（herdr のタブバ�
 
 - filex: ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・パスの比べ
 - cmdrun: 外のコマンドを起動して待ち、出力を字で受ける
+- py311: 読むだけで、Python が 3.11 より古ければ ImportError（フックの入口が頭で読む）
 - procx: ほかの処理が居るかと、コマンドの並びの字
 - timex: UNIX 時刻と字の間の書き換え
 """
 
 from __future__ import annotations
 
-__all__ = ["cmdrun", "filex", "procx", "timex"]
+__all__ = ["cmdrun", "filex", "procx", "py311", "timex"]

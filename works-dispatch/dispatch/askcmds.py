@@ -1,5 +1,5 @@
 """タスクのやりとりの口の引数と段: 頼む --ask・順番待ちを動かす --take・--withdraw・--first・--nudge・足しと知らせの --note・--say。外の依頼元
-（--via）の確かめもここ。流れは orders.py・queuecmds.py・nudges.py・says.py が持つ。"""
+（--via）の確かめもここ。流れは askflow.py・queuecmds.py・nudges.py・says.py が持つ。"""
 
 from __future__ import annotations
 
@@ -7,18 +7,7 @@ import argparse
 import os
 import typing
 
-import api_core
-import apicmds
-import deptstart
-import goals
-import inboxio
-import nudges
-import orders
-import queuecmds
 import routing
-import says
-import starts
-from ports import chat
 
 if typing.TYPE_CHECKING:
     from wiring import Ports
@@ -63,7 +52,9 @@ def options_outside(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 外の口（API・MCP・会話の外のエージェント）から来たタスクの印。"""
     # API の値を返す入口（apicmds.api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
     ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
-    ap.add_argument("--via", choices=api_core.VIA, help=f"--ask・--note・--settle と一緒に: 外の口から来た印。{chat.NAME} の会話の外から打つ"
+    import inboxio
+    from ports import chat
+    ap.add_argument("--via", choices=inboxio.VIA, help=f"--ask・--note・--settle と一緒に: 外の口から来た印。{chat.NAME} の会話の外から打つ"
                     "エージェントは cli と --from-name <名前> を付け、依頼元を外の依頼元「cli:<名前>」にする（結果報告は会話を再開させず台帳の行で返る。"
                     "--todo <タスク番号> --json で読む。docs/api.md）")
     ap.add_argument("--result", help=argparse.SUPPRESS)
@@ -84,6 +75,9 @@ def marks(a: argparse.Namespace, ports: Ports) -> object:
 
 def _marks_refused(a: argparse.Namespace) -> str | None:
     """--assignee・--id の値と組み合わせを断る訳。断らなければ None。"""
+    if a.assignee is None and a.given_id is None:
+        return None
+    import api_core
     if a.assignee is not None and (a.ask is None or not api_core.FULL_NAME_RE.match(a.assignee)):
         return "--assignee は --ask と一緒に、<トークンの名前か local>/<名前>（[a-z0-9._-] の 1〜64 字）の形で渡す"
     if a.given_id is not None and (a.ask is None and a.note is None or not api_core.ID_RE.match(a.given_id)):
@@ -97,8 +91,11 @@ def _outside_names(a: argparse.Namespace, ports: Ports) -> object:
     if a.via is not None:
         if a.ask is None and a.note is None and a.settle is None:
             return routing.refused("--via は --ask・--note・--settle と一緒にだけ使う")
+        import inboxio
+        from ports import chat
         if not chat.session_of(ports.env) and not inboxio.valid_name(a.from_name):
             return routing.refused("--via で会話の外から打つときは、--from-name <名前>（[a-z0-9._-] の 1〜64 字。依頼元の名前は「<口>:<名前>」になる）が要る")
+    import inboxio
     for flag, name in (("--task", a.task), ("--name", a.name), ("--desk", a.desk)):
         if name and inboxio.is_outside(name):
             return routing.refused(f"{flag} {name} は外の依頼元の名前の形（<{'・'.join(inboxio.VIA)}>:<名前>）なので、部署と窓口の名前に使えない")
@@ -113,10 +110,13 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
         return rc
     if a.note is not None:
         out: dict[str, str] = {}
+        import says
         rc = says.note(a, ports, cwd, out)
+        import apicmds
         apicmds.result(a, **out)
         return rc
     if a.say is not None:
+        import says
         return says.say(a, ports, cwd)
     if a.ask is not None:
         return _ask(a, ports)
@@ -126,28 +126,38 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
 def _queue_orders(a: argparse.Namespace, ports: Ports, cwd: str) -> object:
     """順番待ちを動かす口（--take・--withdraw・--first・--nudge）。"""
     if a.take is not None:
+        import deptstart
+        import queuecmds
         return queuecmds.take(a, ports, cwd, deptstart._task)
     if a.withdraw is not None:
+        import queuecmds
         return queuecmds.withdraw(a, ports, cwd)
     if a.first is not None:
+        import queuecmds
         return queuecmds.first(a, ports, cwd)
     if a.nudge is not None:
+        import nudges
         return nudges.nudge(a, ports, cwd)
     return routing.NEXT
 
 
 def _ask(a: argparse.Namespace, ports: Ports) -> int:
-    """--ask（orders.send）。目標の結び忘れを先に止め、送れたら --due を裏で打つ（starts.due_later）。"""
+    """--ask（askflow.send）。目標の結び忘れを先に止め、送れたら --due を裏で打つ（starts.due_later）。"""
     cwd = os.getcwd()
     if a.under is not None and a.single:
         return routing.refused("--under（目標に結ぶ）と --single（どの目標にも結ばない）は一緒に使わない")
-    rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは orders._Asking。cause を決めた後）
+    import goals
+    rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは askflow._Asking。cause を決めた後）
     if why:
         print(why)
         return 2
-    asked = orders.send(a, ports, cwd, deptstart._task, goal=rule)
+    import deptstart
+    import askflow
+    asked = askflow.send(a, ports, cwd, deptstart._task, goal=rule)
+    import apicmds
     apicmds.result(a, id=asked.id, to=asked.to)
     if asked.code == 0 and not a.dry_run:
+        import starts
         starts.due_later(a, ports, cwd, "タスク")
     return asked.code
 

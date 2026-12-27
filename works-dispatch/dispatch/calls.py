@@ -3,12 +3,12 @@
 出来事の後の合図（aftercalls.py）から呼ぶ。ツールの中身（入力の確かめ・回すタスクの字）は nodes/tools.py、ツールの定義を読むのは role ノード。
 
 --call <会社/役> <ツール>（call）: ツールを origin の既定のブランチの中身（一時の worktree。toolplace.place。ツールの paths が在ればそのフォルダだけ。無いツールは同時に走る本数に上限が在り、余りは順番を待つ）のルートで走らせ、入力の JSON を標準入力に渡す。終了の値 0 なら片づいた（答えを出して
-0 で終わる）。0 以外なら外れを受信箱のログに残し、その入力を AI へのタスクに変えて回す（orders.ask と同じ宛て方。回す役の always の部署が
+0 で終わる）。0 以外なら外れを受信箱のログに残し、その入力を AI へのタスクに変えて回す（askflow.ask と同じ宛て方。回す役の always の部署が
 在ればその順番待ちに積み、無ければ一度きりの部署を自動で立てる）。回したらタスク番号を出して 3 で終わる。ただし、打った部署が受けている
 タスクが、同じツールの同じ入力が片づかずに回ったタスクなら（そのタスクの中での打ち直し）、回さずに失敗を出して 1 で終わる（rerun_of）。
 入力の dry_run が true の呼び（空打ち）も、片づかなければ回さずに 1 で終わる（DRY_RUN）。
 出来事の後の合図（[[land.after]]・[[task.after]]）は aftercalls.py が、同じ走らせ方（invoke）で呼ぶ。
-どの道でも依頼元が決まらない（窓口の会話が開いていない・会話の外から --call した）ときは、ツールの役の名前を依頼元にする（orders.ask の tool_boss）。
+どの道でも依頼元が決まらない（窓口の会話が開いていない・会話の外から --call した）ときは、ツールの役の名前を依頼元にする（askflow.ask の tool_boss）。
 """
 
 from __future__ import annotations
@@ -222,7 +222,7 @@ def rerun_of(inbox: str, cwd: str, req: Request, asks: autoask.AutoAsk) -> str |
 
 
 def _hand_to(company: Company, req: Request, tool: Tool, asks: autoask.AutoAsk) -> tuple[str, str | None]:
-    """片づかなかったツールの仕事の宛て方。(--ask の宛先, 立てる部署の名前。立っている部署に積むか、名前を orders.ask が決めるなら None)。
+    """片づかなかったツールの仕事の宛て方。(--ask の宛先, 立てる部署の名前。立っている部署に積むか、名前を askflow.ask が決めるなら None)。
     herdr を読めない・宛先が決まらなければ term.Error か DeliverError。"""
     to, ports = tool["fallback_role"], asks.ports
     found = roster.survey(asks.args.config, ports)
@@ -230,7 +230,7 @@ def _hand_to(company: Company, req: Request, tool: Tool, asks: autoask.AutoAsk) 
     book = deliver_target.Book(found.companies, company.root, shaperole.current_role(found.settings, ports.git))
     target = deliver_target.find_target(book, f"{company.name}/{to}")
     if target["department"] is not None or target.get("asked"):
-        return f"{company.name}/{to}", None   # until-idle の受け持ちは orders.ask が部署の名前とブランチを決める
+        return f"{company.name}/{to}", None   # until-idle の受け持ちは askflow.ask が部署の名前とブランチを決める
     duty = next((s for s in target["company"].get("skills", []) if s.get("name") == to), None)
     if duty and duty.get("role"):
         # 立っていない受け持ちの部署には、--tree の宛て方（--ask 会社/<役> --task <受け持ち>）と同じく、受け持ちの役でその名前の部署を立てる

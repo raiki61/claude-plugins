@@ -14,7 +14,6 @@ from .worlds import FlowWorld, summary_file
 import deliver_close
 import inboxio
 import installed
-import roster
 import deliver_front
 import wakenames
 from nodes import deliver, provision
@@ -30,7 +29,7 @@ class FlowCheck(FlowWorld):
         self.shape(SHAPE)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 0, out)
-        self.assertIn("結論・差分・試験 の項目で", deliver.queued_text(self.take_queued(), roster.RUN, lambda items: ""))
+        self.assertIn("結論・差分・試験 の項目で", deliver.queued_text(self.take_queued(), installed.RUN, lambda items: ""))
         self.ports.term.writes.clear()
         summary = pathlib.Path(self.root).parent / "summary.md"
         summary.write_text("結論: 直した\n差分: 1 行\n", encoding="utf-8")

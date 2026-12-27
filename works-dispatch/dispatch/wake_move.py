@@ -24,10 +24,10 @@ import typing
 import config
 import deptattrs
 import gitx
-import limits
 import wakenames
 from nodes import accounts, deliver, provision
 from ports import chat_talk
+from vendor.multi_account_lib import usage
 from wake_compact import context_of
 
 if typing.TYPE_CHECKING:
@@ -67,7 +67,7 @@ def judge(got: WakePlan, attrs: deptattrs.Attrs, light_now: bool, env: Mapping[s
         return None
     metered = [x.name for x in cfg.accounts if x.limits]
     at = now()
-    rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg, at)
+    rows = accounts.rank(cfg.accounts, usage.read_usage(cfg.limits_dir, metered), cfg, at)
     got_ = accounts.early(rows, attrs.account, accounts.Line(cfg.early_percent, cfg.early_reset_hours, at, cfg.limit_percent, light_now),
                           attrs.move_to, attrs.move_kept)
     _note(got, attrs, got_, at)

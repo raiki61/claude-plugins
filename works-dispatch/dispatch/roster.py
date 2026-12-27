@@ -1,4 +1,4 @@
-"""herdr に開いている会社と部署を読み、頼んだ場所の名前を引く部品。--ask・--deliver の流れ（orders.py）と、組み直し（reorg.py）・
+"""herdr に開いている会社と部署を読み、頼んだ場所の名前を引く部品。--ask・--deliver の流れ（askflow.py）と、組み直し（reorg.py）・
 引き継ぎ（handover.py）など入口の層のほかの流れが共に読む。
 
 orders.py から下ろした（orders.py と reorg.py が互いを import する循環を解くため。タスク 431aaa）。
@@ -261,27 +261,19 @@ def place_talk(dept: Department, sessions_: Sessions | None) -> tuple[str, Sessi
     return max(named or live or hits, key=lambda h: h[1].get("startedAt") or 0, default=None)
 
 
-DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-
-
-# 部署に「この字で返せ」と渡す dispatch.py の起動コマンド。今動いている Python で、パスは / 区切りで引用符を付ける
-# （Windows の Claude Code の Bash のツールは Git Bash で、\ と空白のパスがそのままでは崩れ、python3 が無いこともある）
-RUN = procx.command_text((sys.executable, DISPATCH_PY))
-
-
 def run_for(config_dir: str | None, env: Mapping[str, str] = os.environ) -> str:
     """アカウント（Claude Code の設定のフォルダ config_dir。None は設定に書いていないアカウントで、env の CLAUDE_CONFIG_DIR か ~/.claude。
     config.config_dir_of）の会話に「この字で打て」と渡す、dispatch.py を起動する字。
     そのアカウントの入れた物の控えが指す、このプラグインの置き場の dispatch.py（installed.entries_of）。この処理がプラグインの置き場の外
-    （リポジトリの checkout）で動いている・控えが読めない・このプラグインが入っていないときは RUN。部署を立てる会話と、立てた部署の
-    会話のアカウントが違うと、RUN は立てる側のアカウントの置き場を指す（2026-12-17 の 1 週間に、結果報告まで届いたタスクの半分ほどで
+    （リポジトリの checkout）で動いている・控えが読めない・このプラグインが入っていないときは installed.RUN。部署を立てる会話と、立てた部署の
+    会話のアカウントが違うと、installed.RUN は立てる側のアカウントの置き場を指す（2026-12-17 の 1 週間に、結果報告まで届いたタスクの半分ほどで
     依頼元と受け手のアカウントが違った。タスク 0e4a5d）。"""
-    here = pathlib.Path(DISPATCH_PY)
+    here = pathlib.Path(installed.DISPATCH_PY)
     if len(here.parents) < 6 or here.parents[4].name != "cache":
-        return RUN
+        return installed.RUN
     try:
         entries = installed.entries_of(pathlib.Path(config.config_dir_of(config_dir, env)) / "plugins" / installed.RECORD, f"{here.parents[2].name}@{here.parents[3].name}")
     except (OSError, ValueError, AttributeError):
-        return RUN
+        return installed.RUN
     there = next((p for p in (pathlib.Path(e["installPath"]) / here.parent.name / here.name for e in entries) if p.is_file()), None)
-    return procx.command_text((sys.executable, there)) if there else RUN
+    return procx.command_text((sys.executable, there)) if there else installed.RUN

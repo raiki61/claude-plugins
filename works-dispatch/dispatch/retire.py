@@ -59,7 +59,7 @@ import wakequeue  # noqa: E402
 from nodes import clean, deliver, launch, provision  # noqa: E402
 
 if typing.TYPE_CHECKING:
-    from asktypes import StartDept, Target
+    from asktypes import StartDept
     from cleantypes import DeptRow, Lost
     from collections.abc import Collection, Sequence
     from companytypes import Company, Department
@@ -91,22 +91,22 @@ class _Retire:
         self.merged: list[tuple[int, str]] = []   # 先頭を含むマージ済みの PR（leftovers.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
         self.held: list[str] | None = None   # 部署の先頭を持つローカルのほかのブランチ（控え）
 
-    def _target(self, companies: Sequence[Company], here: str | None) -> tuple[Target | None, str]:
-        """(--retire の名前の指し先か None, 部署を引けなかったときに出す断りの文)。"""
+    def _aimed(self, survey: roster.Survey, here: str | None) -> tuple[Company, Department] | int:
+        """--retire の名前が指す (会社, 部署)。指す部署が無ければ、作業場が先に消えた部署（retirelost）の残りを探して畳み、それも無ければ断る。
+        そのときは終了の値を返す。"""
+        dept, refused = None, f"止めた: 「{self.a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"
         try:
-            target = deliver_target.find_target(deliver_target.Book(companies, here), self.a.retire)
+            target = deliver_target.find_target(deliver_target.Book(survey.companies, here), self.a.retire)
+            dept = target["department"]
+            if dept and not dept.get("head_office"):
+                return target["company"], dept
         except deliver_target.DeliverError as e:
-            return None, f"止めた: {e}"
-        return target, f"止めた: 「{self.a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"
-
-    def _leftover(self, dept: Department | None, refused: str, here: str | None, survey: roster.Survey) -> int:
-        """名前で部署を引けないときの終了の値（refused は断りの文）。作業場が先に消えた部署（retirelost）の残りを探す。"""
-        # 本社の名前は探さない（窓口は畳まない）
-        got = None if dept else self.lost(here, survey)
-        if got is None:
+            refused = f"止めた: {e}"
+        left = None if dept else self.lost(here, survey)   # 本社の名前は探さない（窓口は畳まない）
+        if left is None:
             print("\n".join(survey.notes + [refused]))
             return 2
-        return got
+        return left
 
     def find(self) -> int | None:
         """畳む部署を名前で探す（窓口と、設定の読めないときは断る）。"""
@@ -119,11 +119,10 @@ class _Retire:
             print(f"止めた: {term.NAME} を読めない（{e}）")
             return 1
         cfg, notes = survey.cfg, survey.notes
-        target, refused = self._target(survey.companies, here)
-        dept = target["department"] if target else None
-        if not target or not dept or dept.get("head_office"):
-            return self._leftover(dept, refused, here, survey)
-        company = target["company"]
+        aimed = self._aimed(survey, here)
+        if isinstance(aimed, int):
+            return aimed
+        company, dept = aimed
         if cfg is None:
             print("\n".join(notes + ["止めた: 畳むには、読める dispatch の設定が要る（会話を止めるアカウントを読む）"]))
             return 2

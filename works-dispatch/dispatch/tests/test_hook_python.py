@@ -91,5 +91,24 @@ class HookPython(unittest.TestCase):
             self.assertIn("アプリ実行エイリアス", p.stderr)
 
 
+class OldPython(unittest.TestCase):
+    """run-python.sh を通さずに 3.10 以前で打たれたときも、フックは会話を止めない（止めるのは終了の値 2）。traceback も出さない。"""
+
+    def test_the_hooks_step_aside_without_a_traceback(self) -> None:
+        for hook in ("orders.py stop", "role_hook.py", "role_hook.py --prompt", "refresh_hook.py", "wake_hook.py", "shape_hook.py", "limit_hook.py"):
+            with self.subTest(hook), tempfile.TemporaryDirectory() as d:
+                name, *args = hook.split()
+                script = str(DISPATCH / name)
+                code = f"import runpy, sys; sys.version_info = (3, 10, 0); sys.argv = {[script, *args]!r}; runpy.run_path({script!r}, run_name='__main__')"
+                p = subprocess.run([sys.executable, "-c", code], input='{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}',
+                                   capture_output=True, text=True, encoding="utf-8", cwd=DISPATCH,   # 台本の置き場を sys.path の頭に置く
+                                   env={**os.environ, "TMPDIR": d, "TEMP": d, "TMP": d, "PYTHONIOENCODING": "utf-8"})
+                self.assertIn(p.returncode, (0, 1), p.stderr)
+                self.assertEqual(p.stdout, "")
+                self.assertNotIn("Traceback", p.stderr)
+                if p.returncode:
+                    self.assertIn("Python 3.11 以上が要る", p.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

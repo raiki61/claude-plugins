@@ -20,17 +20,13 @@ import sys
 import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import config  # noqa: E402
 import deptattrs  # noqa: E402
-import ghx  # noqa: E402
 import gitx  # noqa: E402
-import landgate  # noqa: E402
-import prcheck  # noqa: E402
 import shellread  # noqa: E402
-from nodes import land, tree  # noqa: E402
 from ports import chat  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    import prcheck
     from collections.abc import Sequence
     from companytypes import LandRules
     from delivertypes import HandedCall
@@ -89,7 +85,7 @@ def handed(command: str) -> list[HandedCall]:
     return [c for words in shellread.commands(command) for c in _calls_of_gh(words)]
 
 
-def _tip(place: str, call: HandedCall, g: Git = gitx, gh: Gh = ghx) -> tuple[str, str]:
+def _tip(place: str, call: HandedCall, g: Git, gh: Gh) -> tuple[str, str]:
     """渡す PR の (先頭の commit, メインブランチの ref)。gh pr create は作業場の先頭と --base（無ければ origin の既定のブランチ）、
     ほかは PR を gh で読む。読めなければ ValueError（訳）。"""
     if call["kind"] == "create":
@@ -116,13 +112,15 @@ def _tip(place: str, call: HandedCall, g: Git = gitx, gh: Gh = ghx) -> tuple[str
 
 def _rules(place: str, attrs: deptattrs.Attrs, g: Git) -> LandRules:
     """place の会社の形の [land] の決まりを、部署の役で読む（land.read_rules の形。--land が読むのと同じ会社の形と役）。"""
+    import config
+    from nodes import land, tree
     common = g.common_dir(place)
     assert common is not None   # 役の属性が在る場所は git の作業場
     info = tree.read_info(gitx.root_of(common), config.folder_of(attrs.config, os.environ), g)
     return land.read_rules(info.get("path"), attrs.role, info.get("text"))
 
 
-def verdict(payload: Payload, g: Git = gitx, gh: Gh = ghx, checker: prcheck.Checker = landgate.run_check) -> str | None:
+def verdict(payload: Payload, g: Git = gitx, gh: Gh | None = None, checker: prcheck.Checker | None = None) -> str | None:
     """止める訳（会話に見せる文）。止めなければ None。"""
     calls = handed(chat.tool_command(payload))
     place = payload.get("cwd") or os.getcwd()
@@ -137,12 +135,15 @@ def verdict(payload: Payload, g: Git = gitx, gh: Gh = ghx, checker: prcheck.Chec
     check = rules["pr_check"]
     if not check:
         return None
+    import ghx   # pr_check の在る会社だけが使う
+    import landgate
+    import prcheck
     for call in calls:
         try:
-            head, base = _tip(place, call, g, gh)
+            head, base = _tip(place, call, g, gh or ghx)
         except ValueError as e:
             return f"works-dispatch: PR を人に渡す前の確かめ（会社の形の [land] の pr_check）にかける commit が分からないので止めた: {e}"
-        ok, said = prcheck.result(check, place, base, head, checker)
+        ok, said = prcheck.result(check, place, base, head, checker or landgate.run_check)
         if not ok:
             return f"works-dispatch: 部署が PR を人に渡す前の確かめが通らないので止めた（--land の取り込み方 pr と同じ決まり）\n{said}"
     return None

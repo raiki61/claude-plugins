@@ -20,7 +20,7 @@ import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, keys, tree, wake
-from wake_spawn import RUN
+import installed
 from wake_window import talk_window
 
 if typing.TYPE_CHECKING:
@@ -168,6 +168,6 @@ def _vacant_tell(got: WakePlan, state: VacantState, log: str, err: WakeOut, attr
     if not new:
         return None
     err.write(VACANT_NOTE.format(company=got["company"], desk=got["desk"], seat=got["seat"], ids=", ".join(new),
-                                 queued=len(wakequeue.queued(inbox, place)), run=RUN) + "\n")
+                                 queued=len(wakequeue.queued(inbox, place)), run=installed.RUN) + "\n")
     err.flush()
     return 2

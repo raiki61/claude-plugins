@@ -81,18 +81,15 @@ import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
-    from kit import filex, procx  # noqa: E402
-    from ports import chat, term  # noqa: E402
-    import cleankeep  # noqa: E402
-    import config  # noqa: E402
+    from kit import py311  # noqa: E402,F401 読むだけで版を確かめる
+    # 持ち主の発言のたびに待たせて走るので、頭で読むのは部署か会社の場所かを見分ける部品だけ。ほかは、要ると分かった後に使う関数の中で読む
+    # （docs/internals.md の「起動で読む物」）
+    from kit import filex  # noqa: E402
+    from ports import chat  # noqa: E402
     import gitx  # noqa: E402
-    import health  # noqa: E402
+    import installed  # noqa: E402
     import placeattrs  # noqa: E402
-    import roleopen  # noqa: E402
     import roleseat  # noqa: E402
-    import roleshape  # noqa: E402
-    import tmproom  # noqa: E402
-    from nodes import deliver, role, tree  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     if __name__ != "__main__":
         raise   # フックとして走っていない（待ち受けと、字数の検査 rolesize.py が読む）。黙って終わらず、読んだ側に決めさせる
@@ -103,7 +100,7 @@ except (ImportError, SyntaxError) as _e:
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from companytypes import Info, Shape
-    from porttypes import Payload, Session
+    from porttypes import Payload
 
     _Flags = tuple[bool, str | None, str | None, list[str]]   # _append_notes の flags
 
@@ -111,15 +108,11 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
-DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-# 会話に「この字で頼め」と渡す dispatch.py の起動コマンド（roster.RUN と同じ作り。この会話のフックは orders を読み込まずに済ませる）
-RUN = procx.command_text((sys.executable, DISPATCH_PY))
-
 # 部署でない会話に足す、ほかの会社への頼み方（毎回の起動の量に入るので 1 行に保つ）
 HINT = ("works-dispatch: ここは会社「{company}」のリポジトリだが、この会話は部署ではない。ほかの会社に頼むときは SendMessage でなく "
         "`{run} --ask <会社の名前> --text <タスク>` を打つ（その会社の窓口に届き、タスク番号のログに依頼元が残って、結果報告はこの会話の "
-        f"{term.NAME} の窓に返る。会社と仕事ごとの宛て方は同じコマンドの `--tree`）。部署や PR の会話への返事の要らない一言も、"
-        f"{term.NAME} のペインに直に打たず `{{run}} --say <宛先> --text <知らせ>` で送る。{{other}}")
+        "{term} の窓に返る。会社と仕事ごとの宛て方は同じコマンドの `--tree`）。部署や PR の会話への返事の要らない一言も、"
+        "{term} のペインに直に打たず `{run} --say <宛先> --text <知らせ>` で送る。{other}")
 # ほかの会社のリポジトリに直に書かせない 1 文（窓口・部署・部署でない会話のどれにも足す）。2026-11-16 に works-factory の窓口が、持ち主に
 # 「日記か my_notes に書いておいて」と頼まれ、my_notes の本社の作業場の日記に直に書いて commit せずに残し、my_notes の司令塔の結果報告の
 # 検査（本社の作業場に commit していない変更が有ると止める）が約 2 時間止まった（タスク 9ba857）。同じ日の朝の日記は --ask で my_notes に
@@ -133,13 +126,19 @@ OTHER_REPO = ("ほかの会社のリポジトリ（会社の形を持つ別の�
 # terms: english-begin
 TMPDIR_NOTE = ("This conversation's Bash has TMPDIR set to {where}. It is removed with the conversation, and folding the department "
                "does not copy it. Put scratch files, virtualenvs and build output under `$TMPDIR`. Do not write literal /tmp paths: "
-               "they outlive the conversation, and on 2026-11-28 they filled the disk. " + tmproom.READ_OLD)
+               "they outlive the conversation, and on 2026-11-28 they filled the disk. {read_old}")
 # terms: english-end
 # 本社（代表の clone）の、窓口の席を持たない会話に HINT の後ろに足す 1 行。窓口の会話を開き直した会話が席を取り直さないと、待ち受けが
 # 張られず、結果報告が渡らない（前の版では予備の道の打ち込みで人の入力フィールドに入った。2026-10-30 の my_notes の司令塔。タスク番号 d46e09、タスク 2827a8）
 DESK_HINT = ("works-dispatch: この本社の窓口の席は窓口「{name}」の会話（会話 {session}）が持つ。前の窓口の会話を継ぐなら "
              "`{run} --desk` で席を取り直す（席の無い会話には待ち受けが張られず、結果報告はログに置かれるだけでこの会話には渡らない。"
              "前の会話がまだ動いていると断られたら、出力のとおりにその会話を終えてから打ち直す）。")
+
+
+def tmpdir_note(where: str) -> str:
+    """部署の会話に、Bash の TMPDIR を where に向けたと知らせる 1 文（TMPDIR_NOTE）。"""
+    import tmproom
+    return TMPDIR_NOTE.format(where=where, read_old=tmproom.READ_OLD)
 
 
 def _append_line(path: str, line: str) -> None:
@@ -159,6 +158,7 @@ def put_env(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> None:
     path = env.get(chat.ENV_FILE)
     if not attrs.gh_user or not path:
         return
+    from nodes import role
     _append_line(path, role.env_line(attrs.gh_user))
 
 
@@ -170,6 +170,7 @@ def put_tmpdir(attrs: deptattrs.Attrs, env: Mapping[str, str], posix: bool = os.
     path, job = env.get(chat.ENV_FILE), env.get(chat.JOB_ENV)
     if not attrs.role or not path or not job or not posix:
         return None
+    import cleankeep
     where = os.path.join(job, "tmp", cleankeep.TMPDIR_NAME)
     os.makedirs(where, exist_ok=True)
     _append_line(path, f"export TMPDIR={shlex.quote(where)}")
@@ -181,6 +182,7 @@ def text_for(cwd: str, env: Mapping[str, str] = os.environ, attrs: deptattrs.Att
     attrs = placeattrs.read(cwd) if attrs is None else attrs
     if not attrs.role:
         return None
+    import roleshape
     got = roleshape.shape_at(cwd, attrs, env)
     return compose(*got, attrs, head_office=gitx.is_main_worktree(cwd) is True) if got else None
 
@@ -188,6 +190,7 @@ def text_for(cwd: str, env: Mapping[str, str] = os.environ, attrs: deptattrs.Att
 def compose(root: str, info: Info, shape: Shape, attrs: deptattrs.Attrs, head_office: bool) -> str:
     """会社の形（root・info・shape。roleshape.shape_at の答え）から組む、属性 attrs の部署か窓口（head_office）に足す文。場所は読まない
     （main へ入れる前に字数を測る rolesize.py が、まだ立てていない部署の文を同じ道で組む）。"""
+    from nodes import role
     assert attrs.role is not None   # 役の無い場所では呼ばない（text_for・rolesize）
     name = role.current(shape, attrs.role)
     company = info.get("name") or os.path.basename(os.path.normpath(root))
@@ -196,7 +199,7 @@ def compose(root: str, info: Info, shape: Shape, attrs: deptattrs.Attrs, head_of
     text = role.context(name, role.entry(shape, name), role.Membership(company, duty, head_office, attrs.lifecycle), shape["shared"])
     if attrs.name:
         text += commands_text(attrs.name, attrs.lifecycle != gitx.PERSISTENT, desk=head_office)
-    text += "\n\n" + OTHER_REPO.format(run=RUN)   # 名前の無い部署・窓口にも足す
+    text += "\n\n" + OTHER_REPO.format(run=installed.RUN)   # 名前の無い部署・窓口にも足す
     problems = info.get("problems", []) + shape["problems"]
     if problems:
         text += f"\n（会社の形を読めない所がある: {problems[0]}）"
@@ -209,19 +212,20 @@ def commands_text(dept: str, ephemeral: bool, desk: bool = False) -> str:
     本社の窓口（desk）には、結果報告・main に入れる・終わりの印を足さず、頼む・足す・知らせるだけを足す。足す・知らせるは、ほかの会話の
     herdr のペインに直に打つ（pane send-text・pane run）代わりの口（2026-10-23〜29 に example-app の窓口が、PR の会話へのタスク・
     再開の合図・返しを 52 回直に打っていた。タスク番号 23101c）。"""
-    talk = [f"- 頼む: {RUN} --ask <宛先> --text <タスク>（長いタスクは --text の代わりに --brief <ファイル>）",
-            f"- 頼んだ後の変更・足し・中止: {RUN} --note <タスク番号> --text <足し>",
-            f"- 返事の要らない知らせ（一言・再開の合図・PR の会話への連絡）: {RUN} --say <部署の名前かブランチか #PR の番号> --text <知らせ>"
+    from ports import term
+    talk = [f"- 頼む: {installed.RUN} --ask <宛先> --text <タスク>（長いタスクは --text の代わりに --brief <ファイル>）",
+            f"- 頼んだ後の変更・足し・中止: {installed.RUN} --note <タスク番号> --text <足し>",
+            f"- 返事の要らない知らせ（一言・再開の合図・PR の会話への連絡）: {installed.RUN} --say <部署の名前かブランチか #PR の番号> --text <知らせ>"
             f"（ほかの会話の {term.NAME} のペインに直に打たない。--say も窓には打たず、ログから待ち受けが裏で渡す。/model・/exit など / で始まる字は送らず、"
             "会社の形と --move・--retire で替える）"]
     if desk:
         lines = talk
     else:
-        lines = [f"- 結果報告: {RUN} --deliver <要約のファイル>（結果報告したタスクの続きを返し直すときは --again を足す）",
-                 f"- main に入れる: {RUN} --land {shlex.quote(dept)}（Bash の run_in_background で打ち、終わりの知らせで結果を見る。自動の権限の判定〔auto mode〕に止められたら打ち直さず、結果報告で窓口に知らせる）",
+        lines = [f"- 結果報告: {installed.RUN} --deliver <要約のファイル>（結果報告したタスクの続きを返し直すときは --again を足す）",
+                 f"- main に入れる: {installed.RUN} --land {shlex.quote(dept)}（Bash の run_in_background で打ち、終わりの知らせで結果を見る。自動の権限の判定〔auto mode〕に止められたら打ち直さず、結果報告で窓口に知らせる）",
                  *talk]
         if ephemeral:
-            lines.append(f"- 終わりの印（結果報告して main に入れ終えたら）: {RUN} --done")
+            lines.append(f"- 終わりの印（結果報告して main に入れ終えたら）: {installed.RUN} --done")
     return ("\n\nworks-dispatch のコマンド（この字のまま打つ。打つ前にスキル /works-dispatch:dispatch や別ファイルを読まない。"
             "断られたら出力の訳どおりに直して打ち直し、それで直せないときと、ほかのコマンドを打つときだけスキルを読む）:\n" + "\n".join(lines))
 
@@ -232,12 +236,15 @@ PARKED_HEAD = "\n\nこの部署が回答待ちのまま保留にしたタスク�
 
 def parked_text(attrs: deptattrs.Attrs) -> str:
     """保留にしたタスク（--wait --park）が在れば、会話の始まりに足す行。/clear の後の会話も、回答待ちのタスクと返し方を知る。"""
+    if not attrs.parked:
+        return ""
+    from nodes import deliver
     parked = deliver.parked_of(attrs)
     if not parked:
         return ""
     lines = [f"- タスク番号 {p['id']}（依頼元 {p.get('boss') or '-'}。{p.get('why') or '-'}）" for p in parked]
     return (PARKED_HEAD + "\n".join(lines)
-            + f"\n答えが出たら、要約を書いて {RUN} --deliver <要約のファイル> --for <タスク番号> でその依頼元へ返す"
+            + f"\n答えが出たら、要約を書いて {installed.RUN} --deliver <要約のファイル> --for <タスク番号> でその依頼元へ返す"
             + "（本文は依頼元の受信箱の <タスク番号>-ask.md）")
 
 
@@ -249,10 +256,12 @@ OVER_HEAD = ("（works-dispatch: この文は {chars:,} 字で、フックの上
 def note_size(text: str, cwd: str, attrs: deptattrs.Attrs) -> None:
     """部署か窓口に足す役の文 text の字数を受信箱に控える（health.note_size。上限を超えていれば書き、収まれば消す）。書けなくても止めない。
     役の文を作り直したとき（SessionStart と、changed が今の文を足すとき）に呼ぶ。"""
+    import health
+    from taskcore import logs
     try:
         here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
         if here and common:
-            health.note_size(deliver.inbox_of(common), here, attrs.name or attrs.role, len(text))
+            health.note_size(logs.inbox_of(common), here, attrs.name or attrs.role, len(text))
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 役の本文の字数を控えられなかった（{e}）", file=sys.stderr)
 
@@ -271,16 +280,19 @@ def hint_for(cwd: str, env: Mapping[str, str] = os.environ, attrs: deptattrs.Att
     common = gitx.common_dir(cwd)
     if not common:
         return None
+    import config
+    from nodes import tree
+    from ports import term
     attrs = placeattrs.read(cwd) if attrs is None else attrs
     root = gitx.root_of(common)
     info = tree.read_info(root, config.folder_of(attrs.config, env), gitx)
     if not info.get("source"):
         return None
-    text = HINT.format(company=tree.company_name(root, info), run=RUN, other=OTHER_REPO.format(run=RUN))
+    text = HINT.format(company=tree.company_name(root, info), run=installed.RUN, term=term.NAME, other=OTHER_REPO.format(run=installed.RUN))
     here = gitx.git_dir(cwd)
     named = bool(title) and title in [attrs.name, *gitx.former_names(attrs)]
     if attrs.role and named and here and filex.same(here, common):   # 本社で、席は別の会話が持つ
-        text += "\n" + DESK_HINT.format(name=attrs.name or attrs.role, session=attrs.session or "-", run=RUN)
+        text += "\n" + DESK_HINT.format(name=attrs.name or attrs.role, session=attrs.session or "-", run=installed.RUN)
     return text
 
 
@@ -294,7 +306,7 @@ def _digest(text: str) -> str:
     # 保留のタスクの行（parked_text）は除く。保留はこの会話が --wait --park と --deliver --for で増やし減らすので、変わっても役の本文を
     # 足し直さない（足し直すと、替わっていない役の本文が CHANGED_HEAD の下にもう一度全部入る）。コマンドの頭（RUN）も、版とアカウントの
     # 置き場が入るだけで中身は同じなので除く
-    return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].replace(RUN, "<RUN>").encode("utf-8")).hexdigest()
+    return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].replace(installed.RUN, "<RUN>").encode("utf-8")).hexdigest()
 
 
 def _given(sid: str, text: str, env: Mapping[str, str]) -> bool:
@@ -313,7 +325,7 @@ def remember(sid: str | None, text: str, env: Mapping[str, str] = os.environ) ->
         return
     try:
         with open(seen_path(sid, env), "w", encoding="utf-8") as f:
-            f.write(f"{_digest(text)}\n{DISPATCH_PY}")
+            f.write(f"{_digest(text)}\n{installed.DISPATCH_PY}")
     except OSError:  # noqa: S110 控えを書けなくても続ける（次の回にもう一度足すだけ）
         pass
 
@@ -355,6 +367,22 @@ def late_hint(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[s
     return text
 
 
+def _renamed(cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> str | None:
+    """属性の役の名前が前の名前なら書き直し、書いた今の名前を返す（roleshape.rename_role）。役の無い場所か、書かなければ None。"""
+    if not attrs.role:
+        return None
+    import roleshape
+    return roleshape.rename_role(cwd, attrs, env)
+
+
+def _owner_open(payload: Payload, cwd: str, attrs: deptattrs.Attrs) -> str | None:
+    """この部署の結果報告の、開いた持ち主の問いを並べる文（roleopen.owner_open）。結果報告したことの無い場所では部品も読まない。"""
+    if not (attrs.delivered_to or attrs.delivered):
+        return None
+    import roleopen
+    return roleopen.owner_open(payload, cwd, attrs, installed.RUN)
+
+
 def prompt(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ) -> int:
     """UserPromptSubmit（--prompt）。2 本目の会話（stood_down）なら発言を止める。ほかは、役の文が替わっていれば、今の文を足す。"""
     payload = typing.cast("Payload", filex.stream_dict(stdin) or {})   # フックの入力の表
@@ -366,13 +394,13 @@ def prompt(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.enviro
     cwd = payload.get("cwd") or os.getcwd()
     attrs = placeattrs.read(cwd)
     try:
-        if roleshape.rename_role(cwd, attrs, env):
+        if _renamed(cwd, attrs, env):
             attrs = placeattrs.read(cwd)
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 役の名前を書き直せなかった（{e}）", file=sys.stderr)
     text = changed(payload, env, attrs) or late_hint(payload, cwd, attrs, env)
     try:
-        asked = roleopen.owner_open(payload, cwd, attrs, RUN)
+        asked = _owner_open(payload, cwd, attrs)
     except Exception as e:   # noqa: BLE001（ログが読めない・形が違っても、持ち主の発言を止めない）
         print(f"works-dispatch: 開いた持ち主の問いを読めなかった（{type(e).__name__}: {e}）", file=sys.stderr)
         asked = None
@@ -382,22 +410,11 @@ def prompt(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.enviro
     return 0
 
 
-def _take_seat_safely(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[deptattrs.Attrs, Session | None, list[str]]:
-    """席の取り合い（take_seat）を、書けなくても会話を止めずに回す。返しは (属性, 先に居る会話, 足す訳の行)。"""
-    held: Session | None = None
-    seat_notes: list[str] = []
-    try:
-        attrs, held, seat_notes = roleseat.take_seat(payload, cwd, attrs, env)
-    except (gitx.GitError, OSError) as e:
-        print(f"works-dispatch: 確認で止まった起動の後に始まった会話を、部署の会話として書けなかった（{e}）", file=sys.stderr)
-    return attrs, held, seat_notes
-
-
 def _rewrite_attrs(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[deptattrs.Attrs, list[str | None]]:
     """会話の id と役の名前を書き直す。返しは (属性, 書いた物の 2 項 [会話の id, 役の名前])。"""
     wrote: list[str | None] = [None, None]
     try:
-        wrote = [roleseat.refresh_session(payload, cwd, attrs, env=env), roleshape.rename_role(cwd, attrs, env)]
+        wrote = [roleseat.refresh_session(payload, cwd, attrs, env=env), _renamed(cwd, attrs, env)]
         if any(wrote):
             attrs = placeattrs.read(cwd)
     except (gitx.GitError, OSError) as e:
@@ -439,7 +456,7 @@ def _append_notes(text: str | None, cwd: str, attrs: deptattrs.Attrs, flags: _Fl
         text += (f"\n（窓口 {attrs.name or '-'} の席はこの会話に引き継いだ: 属性の会話の id（company.session）をこの会話の id に"
                  "書き直した。--desk を打ち直さなくてよい）")
     if text and dept and tmp:
-        text += "\n\n" + TMPDIR_NOTE.format(where=tmp)
+        text += "\n\n" + tmpdir_note(tmp)
     if text and seat_notes:
         text += "\n\n" + "\n".join(seat_notes)
     return text
@@ -454,7 +471,12 @@ def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ)
         print(chat.added_context(chat.START, roleseat.STANDDOWN_AGAIN))
         return 0
     cwd = payload.get("cwd") or os.getcwd()
-    attrs, held, seat_notes = _take_seat_safely(payload, cwd, placeattrs.read(cwd), env)
+    attrs, held = placeattrs.read(cwd), None
+    seat_notes: list[str] = []
+    try:
+        attrs, held, seat_notes = roleseat.take_seat(payload, cwd, attrs, env)
+    except (gitx.GitError, OSError) as e:   # 席を書けなくても、会話は止めない
+        print(f"works-dispatch: 確認で止まった起動の後に始まった会話を、部署の会話として書けなかった（{e}）", file=sys.stderr)
     if held:
         return roleseat.stand_down(held, attrs, env)
     attrs, wrote = _rewrite_attrs(payload, cwd, attrs, env)

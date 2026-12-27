@@ -88,7 +88,7 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
 
 PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れは catchups.py が持つ。
 --task（部署を立てる）は deptstart.py、--tree・--sync・--check は shapes.py、--init・--init-company は inits.py、--clean は cleans.py が持つ。
---ask（依頼。会社の形の設計 4.5）の流れは orders.py、--take・--withdraw・--first の流れは queuecmds.py、--deliver（結果報告）は delivers.py が持つ。
+--ask（依頼。会社の形の設計 4.5）の流れは askflow.py、--take・--withdraw・--first の流れは queuecmds.py、--deliver（結果報告）は delivers.py が持つ。
 --say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done は endings.py、--compact は compacts.py が持つ。
 --reorg（部署の属性の付け替え）の流れは reorg.py、--desk（本社の窓口の席）は desks.py が持つ。
 --handover（部署か窓口の受け持ちを同じ会社のほかの部署へ移す）の流れは handover.py が持つ。
@@ -110,15 +110,12 @@ from wiring import Ports  # noqa: E402,F401  口の束は wiring が組み立て
 import apicmds  # noqa: E402
 import askcmds  # noqa: E402
 import companycmds  # noqa: E402
-import config  # noqa: E402
 import goalcmds  # noqa: E402
 import installed  # noqa: E402
 import movecmds  # noqa: E402
 import placecmds  # noqa: E402
-import queuerun  # noqa: E402
 import repocmds  # noqa: E402
 import routing  # noqa: E402
-import shapes  # noqa: E402
 import startcmds  # noqa: E402
 import viewcmds  # noqa: E402
 
@@ -212,11 +209,15 @@ def _queue_run(a: argparse.Namespace, argv: Sequence[str], command: list[str] | 
     if others:
         print(f"止めた: --queue-run と一緒に使えるのは --repo と --config だけ（{' '.join(others)} は外す）", file=sys.stderr)
         return 2
+    import config
     try:
+        import shapes
         repo = shapes._department_repo(config.load(a.config, os.environ, missing_ok=True), a.repo, ports, ports.cwd())
     except config.ConfigError as e:
         print(f"止めた: メインブランチへ入れる列に入れない: {e}。コマンドは走らせていない", file=sys.stderr)
+        import queuerun
         return queuerun.QUEUE_FAILED
+    import queuerun
     return queuerun.main(repo, command or [], ports, a.config)
 
 

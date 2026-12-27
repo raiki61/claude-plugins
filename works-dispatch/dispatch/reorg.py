@@ -2,7 +2,7 @@
 """組み直しの流れ（入口の dispatch.py --reorg）。部署の属性（正本）を付け替え、herdr の表示をその部署の分だけ付け直す。
 
 dispatch.py の流れの続きで、ノード（nodes/provision.py の mark・nodes/sync.py）を呼ぶ順をここが持つ。ほかの部署と dispatch.py を
-同時に直すので、ぶつかりを減らすために別のファイルにした（orders.py・landing.py と同じ）。
+同時に直すので、ぶつかりを減らすために別のファイルにした（askflow.py・landing.py と同じ）。
 
 --reorg（reorg）: 今いる部署（属性 company.role の在る worktree）の名前・役・always か tmp か・依頼元を付け替える。
 本社の窓口の名付け（--desk）は desks が持ち、属性を書いて表示を付け直し、報告する所（write）を共に使う。

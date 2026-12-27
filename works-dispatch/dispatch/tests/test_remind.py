@@ -16,7 +16,7 @@ from deptattrs import Attrs
 from . import schemacheck
 import autoask
 import gitx
-import orders
+import askflow
 import shaperole
 import convos
 import deliver_target
@@ -255,9 +255,9 @@ class Flow(unittest.TestCase):
 
     @contextlib.contextmanager
     def asker(self, company: Company, ask: Callable[[argparse.Namespace, Ports, str, StartDept], int]) -> Iterator[reminds.Reach]:
-        """立っていない担当者へ頼む口（reminds.asker）。頼む道（orders.ask）は ask に替える。"""
+        """立っていない担当者へ頼む口（reminds.asker）。頼む道（askflow.ask）は ask に替える。"""
         with swap(shaperole, "current_role", shaperole.current_role)(lambda settings, g=gitx: same_role), \
-                swap(orders, "ask", orders.ask)(lambda a, ports, cwd, task: ask(a, ports, cwd, task)):
+                swap(askflow, "ask", askflow.ask)(lambda a, ports, cwd, task: ask(a, ports, cwd, task)):
             yield reminds.asker(company, roster.Survey(None, (), {}, [], [company], "", []),
                                 autoask.AutoAsk(argparse.Namespace(dry_run=False, config=None), self.ports, no_task))
 

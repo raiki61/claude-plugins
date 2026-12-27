@@ -15,7 +15,7 @@ from taskcore import ledger, logrow, logs, questions
 
 if typing.TYPE_CHECKING:
     from taskcore.pagetypes import AreaEntry, AskEntry, DoneAsk, DoneGoal, GoalEntry, InboxItem, OpenQuestion, Page, PromoteEntry, Turn
-    from taskcore.viewtypes import Area, FileRef, Goal, LedgerView, LogRow, Question, TaskView
+    from taskcore.viewtypes import FileRef, Goal, LedgerView, LogRow, Question, TaskView
 
 
 SCHEMA = 6   # ページに渡す JSON の形の版（6: お知らせの受信箱の inbox。5: areas に動いているタスクの無い active の領域も出し、各々に last_done。4 は入力待ちのタスクの
@@ -296,16 +296,15 @@ def model(rows: Sequence[LogRow], view: LedgerView, now: float, reader: Reader, 
     タスクの項目の state は木の状態で、自分の状態は own（入力待ちのタスクの turn の集めと、問いを付けるのは own で見る）。key（タスク番号と木の
     状態）は、ページが入力待ちと完了を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     d = _Derived(rows, view, reader.owner_qs)
-    tasks, goals, asks = d.tasks, d.goals, d.asks
+    goals, asks = d.goals, d.asks
     grouped = d.grouped()
-    by_area = _by_area(d.areas, grouped, _last_done(tasks, d.tree, d.area_of), asks, d.tree)
     tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
     tracking = [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.AI]
-    done = _done(tasks, d.tree, goals, asks)
+    done = d.done()
     return {"schema": SCHEMA, "made": now, "turn": _turn(d, now),
             "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
             "tracking": {"count": len(tracking), "goals": tracking},
-            "areas": by_area, "unsorted": grouped.get(None, []),
+            "areas": d.area_entries(grouped), "unsorted": grouped.get(None, []),
             "done": {"items": done[:DONE_LIMIT], "total": len(done)}, "inbox": d.inbox(now, reader.gist),
             "inboxes": [{"path": x, "company": logs.company_of_inbox(x)} for x in origin.inboxes], "notes": list(origin.notes)}
 
@@ -344,6 +343,15 @@ class _Derived:
             return _Event(self.tree[i][2], COMPLETED, f"{i}:{COMPLETED}")
         return None
 
+    def _group_titles(self) -> dict[str, str | None]:
+        """タスク番号 → お知らせの束ねの題。目標に結んだタスクはその目標の一番上の題（閉じた目標でも使う）、無ければ領域の題。"""
+        titles = {i: self.areas[a]["title"] for i, a in self.area_of.items() if a in self.areas}
+        for i, g in self.owner.items():
+            top = self.goals.get(G.top_of(self.goals, g))
+            if top and top["title"]:
+                titles[i] = top["title"]
+        return titles
+
     def inbox(self, now: float, gist: Callable[[str], str | None]) -> list[InboxItem]:
         """お知らせ（設計 docs/specs/2026-12-06-board-look-design.md の 10）: ページが 1 度だけ知らせる物と同じ、回答待ち（自分の状態）と完了（木の
         全部が終わった物）の出来事のうち、INBOX_DAYS 日より新しい物を新しい順に INBOX_LIMIT 件。各々 {"key", "kind"（input_required か completed）, "id",
@@ -351,7 +359,7 @@ class _Derived:
         理由、完了は結果報告の結論の 1 行。どちらも空白を詰めて GIST_MAX 字まで。無ければ None）}。key は、同じ出来事なら作り直しても変わらない
         字で、ページが既読と済みを覚える鍵（回答待ちは一番新しい開いた問いの id を足すので、答えた後に届いた新しい問いは別のお知らせになる）。
         gist は結果報告のファイルのパス → 結論の 1 行（I/O は呼ぶ側）。"""
-        group = _groups(self.tasks, self.goals, self.owner, self.areas, self.area_of)
+        group = self._group_titles()
         out: list[InboxItem] = []
         for i, t in self.tasks.items():
             e = self._event(i)
@@ -378,6 +386,25 @@ class _Derived:
             if i not in seen:
                 grouped.setdefault(self.area_of.get(i), []).append(self.asks.tree(i, None, seen))
         return grouped
+
+    def area_entries(self, grouped: Mapping[str | None, list[AskEntry]]) -> list[AreaEntry]:
+        """領域のセクションの並び（使っている領域は全部、もう使わない領域は頭を持つ物だけ。領域の並びの順）。grouped は grouped() の返り。"""
+        last: dict[str, str] = {}   # 領域の id → その領域で一番遅く閉じたタスク（木の状態が完了・取り消しの物）
+        for i in self.tasks:
+            aid = self.area_of.get(i)
+            if aid and self.tree[i][0] in CLOSED and (aid not in last or G.stamp(self.tree[i][2]) > G.stamp(self.tree[last[aid]][2])):
+                last[aid] = i
+        return [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped.get(x["id"], []),
+                 "last_done": {**self.asks.entry(last[x["id"]]), "at": self.tree[last[x["id"]]][2]} if x["id"] in last else None}
+                for x in sorted(self.areas.values(), key=A.sort_key) if x["id"] in grouped or x["status"] == A.ACTIVE]
+
+    def done(self) -> list[DoneAsk | DoneGoal]:
+        """「完了」の並び: 木の状態が完了・取り消しのタスクと、閉じた目標。新しい順（切る前の全件）。"""
+        done: list[DoneAsk | DoneGoal] = [{"type": "ask", **self.asks.entry(i), "at": self.tree[i][2]} for i in self.tasks if self.tree[i][0] in CLOSED]
+        done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
+                  "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in self.goals.values() if g["status"] in G.CLOSED]
+        done.sort(key=lambda x: -G.stamp(x["at"]))
+        return done
 
 
 def _unplaced_below(tasks: Mapping[str, TaskView], placed: Container[str], live: Iterable[str]) -> set[str]:
@@ -414,24 +441,6 @@ def _open_questions(rows: Sequence[LogRow], qs: Sequence[Question]) -> dict[str,
     return open_q
 
 
-def _last_done(tasks: Iterable[str], tree: Mapping[str, Rolled], area_of: Mapping[str, str]) -> dict[str, str]:
-    """領域の id → その領域で一番遅く閉じたタスク（木の状態が完了・取り消しの物）。"""
-    last: dict[str, str] = {}
-    for i in tasks:
-        aid = area_of.get(i)
-        if aid and tree[i][0] in CLOSED and (aid not in last or G.stamp(tree[i][2]) > G.stamp(tree[last[aid]][2])):
-            last[aid] = i
-    return last
-
-
-def _by_area(areas: Mapping[str, Area], grouped: Mapping[str | None, list[AskEntry]], last: Mapping[str, str], asks: _Asks,
-             tree: Mapping[str, Rolled]) -> list[AreaEntry]:
-    """領域のセクションの並び（使っている領域は全部、もう使わない領域は頭を持つ物だけ。領域の並びの順）。"""
-    return [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped.get(x["id"], []),
-             "last_done": {**asks.entry(last[x["id"]]), "at": tree[last[x["id"]]][2]} if x["id"] in last else None}
-            for x in sorted(areas.values(), key=A.sort_key) if x["id"] in grouped or x["status"] == A.ACTIVE]
-
-
 def _due(goals: Mapping[str, Goal], now: float) -> list[Goal]:
     """期限が今日から DUE_DAYS 日以内か過ぎた、開いている持ち主の目標（子の目標も）。"""
     today = datetime.date.fromtimestamp(now)
@@ -447,20 +456,3 @@ def _promote(goals: Mapping[str, Goal], owner: Mapping[str, str], asks: _Asks) -
     return [{**_goal_entry(goals, g["id"], asks), "count": count.get(g["id"], 0)}
             for g in sorted(goals.values(), key=G.sort_key)
             if g["source"] == G.AI and g["status"] in G.OPEN and count.get(g["id"], 0) >= PROMOTE_MIN]
-
-
-def _done(tasks: Iterable[str], tree: Mapping[str, Rolled], goals: Mapping[str, Goal], asks: _Asks) -> list[DoneAsk | DoneGoal]:
-    """「完了」の並び: 木の状態が完了・取り消しのタスクと、閉じた目標。新しい順（切る前の全件）。"""
-    done: list[DoneAsk | DoneGoal] = [{"type": "ask", **asks.entry(i), "at": tree[i][2]} for i in tasks if tree[i][0] in CLOSED]
-    done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
-              "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in goals.values() if g["status"] in G.CLOSED]
-    done.sort(key=lambda x: -G.stamp(x["at"]))
-    return done
-
-
-def _groups(tasks: Iterable[str], goals: Mapping[str, Goal], owner: Mapping[str, str], areas: Mapping[str, Area],
-            area_of: Mapping[str, str]) -> dict[str, str | None]:
-    """タスク番号 → お知らせの束ねの題（無ければ None）。"""
-    # お知らせの束ね: 目標に結んだタスクはその目標の一番上の題、ほかは領域の題（閉じた目標でも、終わった仕事の束ねには目標の題を使う）
-    group = {i: goals[G.top_of(goals, g)]["title"] for i, g in owner.items() if G.top_of(goals, g) in goals}
-    return {i: group.get(i) or (areas[a]["title"] if (a := area_of.get(i, "")) in areas else None) for i in tasks}

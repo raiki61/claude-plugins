@@ -46,7 +46,7 @@ def compact_here(a: argparse.Namespace, ports: Ports, cwd: str, judge: Judge | N
     assert common is not None   # 部署の属性が在る場所は git の作業場
     inbox = deliver.inbox_of(common)
     import wake_compact   # 判断の口は待ち受けと同じ物を使う。読むのは --compact のときだけ（ほかのコマンドの起動を重くしない）
-    judged = _judged(cwd, attrs, ports, judge or wake_compact.mark_judge, find or chat_talk.talk_of)
+    judged = _judge_or_unknown(cwd, attrs, ports, judge or wake_compact.mark_judge, find or chat_talk.talk_of)
     got: WakeTalk = {"cwd": cwd, "session": attrs.session, "inbox": inbox}
     if judged["worth"] is False:   # 待ち受けが keepalive の時刻の判断で付けた印と控えは残す（それはそれで次のターンの終わりに打つ）
         wake_compact.compact_log(got, attrs, **_row(judged, "declined"))
@@ -82,11 +82,10 @@ def _mark_refused(attrs: deptattrs.Attrs, cwd: str) -> str | None:
     return None
 
 
-def _judged(cwd: str, attrs: deptattrs.Attrs, ports: Ports, judge: Judge, find: FindTalk) -> CompactJudged:
+def _judge_or_unknown(cwd: str, attrs: deptattrs.Attrs, ports: Ports, judge: Judge, find: FindTalk) -> CompactJudged:
     """compact の費用の元が取れるかの判断（wake_compact.mark_judge の返す表）。判断できなければ worth が None の表。"""
     try:
-        talk = find(attrs.session, ports.env.get("HOME"))
-        return judge(cwd, attrs, talk)
+        return judge(cwd, attrs, find(attrs.session, ports.env.get("HOME")))
     except Exception as e:   # 会社の形や記録が読めないなどで判断が落ちても、決められないときと同じく印を書く（計画の 4.2）
         return {"worth": None, "context": None, "spent": None, "compact_cost": None, "reason": None, "why": f"判断できない（{e}）"}
 

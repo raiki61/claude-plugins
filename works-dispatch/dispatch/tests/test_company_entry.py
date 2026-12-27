@@ -12,7 +12,7 @@ from . import fakegit, schemacheck
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 import shapes
 import herdr as real_herdr
-import orders
+import askflow
 import shape_hook
 from nodes import provision
 from . import scratch
@@ -28,7 +28,7 @@ class Entry(unittest.TestCase):
 
     def setUp(self) -> None:
         self.cfg, self.root, self.g = fake_cfg()
-        fakegit.wire(self, self.g, shape_hook, orders)
+        fakegit.wire(self, self.g, shape_hook, askflow)
         self.src = gitx_source(self.cfg)
         self.place = self.g.add_worktree(str(pathlib.Path(self.root) / "dept"), "dept/a", "origin/main")
         provision.mark(self.place, self.src, {"role": "調べ役", "account": "a1", "name": "調べ", "session": "s-a"}, self.g)

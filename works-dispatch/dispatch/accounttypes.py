@@ -56,7 +56,7 @@ class AccountPlace(typing.TypedDict):
 
 
 class NamedPlace(AccountPlace):
-    """設定のフォルダに名前を添えた形（--move が窓口の移る先を渡す。movelaunch._desk_distrust）。"""
+    """設定のフォルダに名前を添えた形（--move が窓口の移る先を渡す。movelaunch._desk_ready）。"""
 
     name: str
 

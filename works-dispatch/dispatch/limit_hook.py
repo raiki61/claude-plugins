@@ -29,11 +29,10 @@ import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
+    from kit import py311  # noqa: E402,F401 読むだけで版を確かめる
     from kit import filex  # noqa: E402
-    import config  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
-    from nodes import accounts, deliver, provision, role, tree, wake  # noqa: E402
 except (ImportError, SyntaxError):
     sys.exit(0)
 
@@ -41,7 +40,6 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from porttypes import Payload
 
-DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 AGAIN = 600   # 同じ場所で続けて走らせない秒数
 MOVES = "moves"   # 受信箱の下の、走らせた出力の置き場
 LABEL = "limit-"   # このフックの出力の名前の頭（wake_hook.py の起動し直しの出力と分ける）
@@ -49,6 +47,8 @@ LABEL = "limit-"   # このフックの出力の名前の頭（wake_hook.py の�
 
 def closed(attrs: deptattrs.Attrs, now: Callable[[], float] = time.time, env: Mapping[str, str] = os.environ) -> bool:
     """会話のアカウント（属性 company.account）が、使える時間帯の外か終わる手前か。設定を読めなければ偽（使用上限の外の誤りでは移さない）。"""
+    import config
+    from nodes import accounts
     try:
         cfg = config.load(attrs.config, env, missing_ok=True)
     except (config.ConfigError, OSError, ValueError):
@@ -59,6 +59,7 @@ def closed(attrs: deptattrs.Attrs, now: Callable[[], float] = time.time, env: Ma
 
 def _moves_for(payload: Payload, attrs: deptattrs.Attrs, here: str, common: str) -> bool:
     """この会話の誤りで部署を移すなら True。"""
+    from nodes import provision, role
     head = provision.desk_seat(here, common, attrs)
     if head and attrs.session != payload.get("session_id"):
         return False   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
@@ -87,11 +88,15 @@ def plan(payload: Payload, attrs_of: deptattrs.Reader = placeattrs.read, closed_
     if not _moves_for(payload, attrs, here, common):
         return None
     # 会社を添えて宛てる（ほかの会社に同じ名前の部署が在ると、名前だけの --move は止まる。wake_hook.py の起動し直しと同じ宛て方）
+    import config
+    import installed
+    from nodes import tree
+    from taskcore import logs
     root = gitx.root_of(common)
     info = tree.read_info(root, config.folder_of(attrs.config, os.environ), gitx)
     target = f"{tree.company_name(root, info)}/{name}"
-    argv = [sys.executable, DISPATCH_PY, "--move", target, "--if-limited"] + (["--config", attrs.config] if attrs.config else [])
-    out = os.path.join(deliver.inbox_of(common), MOVES, f"{_label(target)}-{int(time.time())}.log")
+    argv = [sys.executable, installed.DISPATCH_PY, "--move", target, "--if-limited"] + (["--config", attrs.config] if attrs.config else [])
+    out = os.path.join(logs.inbox_of(common), MOVES, f"{_label(target)}-{int(time.time())}.log")
     return argv, cwd, out
 
 
@@ -120,6 +125,7 @@ def main(stdin: typing.IO[str] = sys.stdin, spawn: Callable[..., subprocess.Pope
         return 0
     os.makedirs(out_dir, exist_ok=True)
     if os.name != "nt" and spawn is subprocess.Popen:
+        from nodes import wake
         # 会話から切り離す（--move はこの会話を止める。会話を止めると Claude Code はフックの子孫も止め、--move が何も書かずに消えた。
         # 2026-10-17 の点検・説明書の moves/ の出力が 0 バイト。nodes/wake.py の detached）
         open(out, "w", encoding="utf-8").close()

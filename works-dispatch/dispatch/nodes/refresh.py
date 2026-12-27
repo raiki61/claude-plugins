@@ -16,7 +16,7 @@ Claude Code 2.1.302 の実物で、プラグインを更新した後の /clear �
 （結果報告し終えた fresh の部署・区切りの印 company.rest の在る会話）では、/clear が完了して属性に印が付くのを待ってから打つ（2 つの
 打ち込みを重ねない）。/reload-plugins は裏で待っているフック（asyncRewake の待ち受け）を止めない
 （2026-10-17 に 2.1.302 で、待ち受けの最中に打っても、待ち受けが終わって会話を再開させるのを見た）。前の版で立った待ち受けは、
-タスクを渡す前に自分で今入っている版に替わる（wake_hook.newer_self）。
+タスクを渡す前に自分で今入っている版に替わる（wake_wait.newer_self）。
 """
 
 from __future__ import annotations

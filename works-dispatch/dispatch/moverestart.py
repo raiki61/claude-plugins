@@ -68,8 +68,9 @@ def restart(command: movelaunch.Command, survey: Survey, target: movestop.Target
     rc = _restart_refused(a, ports, survey, target)
     if rc is not None:
         return rc
-    survey = _fresh_shape(a, ports, survey, target)
-    notes = survey.notes
+    unread = None if a.dry_run else provision.refresh_shape(target.root, ports.git)   # 会社の形を origin から取り直せなかった訳
+    notes = survey.notes + ([unread] if unread else [])
+    survey = survey._replace(notes=notes)
     now_key = roleshape.launch_key(target.dept["path"], attrs, ports.env)
     if now_key is None:
         print("\n".join(notes + [f"起動し直さない: {where} の会社の形を読めない（役が無いか、読めない所がある）"]))
@@ -92,12 +93,6 @@ def restart(command: movelaunch.Command, survey: Survey, target: movestop.Target
         print("\n".join(notes + [f"{target.kind} {where} をアカウント {chosen} で起動し直す（{look.dry_why(why)}）"]))
         return 0
     return movelaunch.relaunch(command, survey, target, movelaunch.Order(chosen, why, early_why=early["why"] if early else None))
-
-
-def _fresh_shape(a: argparse.Namespace, ports: Ports, survey: Survey, target: movestop.Target) -> Survey:
-    """会社の形を origin の既定のブランチから取り直し、取り直せなかった訳を注記に足した survey。--dry-run では取り直さない。"""
-    note = None if a.dry_run else provision.refresh_shape(target.root, ports.git)
-    return survey._replace(notes=survey.notes + [note]) if note else survey
 
 
 def _mid_talk(target: movestop.Target) -> bool:

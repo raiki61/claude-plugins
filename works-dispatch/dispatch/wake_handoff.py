@@ -150,14 +150,6 @@ def early_due(got: WakePlan, attrs: deptattrs.Attrs, env: Mapping[str, str] = os
     return bool(got_ and got_["to"] or attrs.move_to and attrs.move_to == attrs.account)
 
 
-def _after_adopt(got: WakePlan, attrs: deptattrs.Attrs, r: MainFollowed, catch_up: CatchUp, adopt: Adopt) -> tuple[MainFollowed, str]:
-    """束で入った中身を受け取れたら進め直す。(進めた結果, 渡す字の頭に添える文)。受け取る物が無ければ (r, "")。"""
-    took = adopt(got, attrs, r["main"])
-    if took:
-        return catch_up(got["cwd"]), took + "。"
-    return r, ""
-
-
 def follow_main(got: WakePlan, attrs: deptattrs.Attrs, catch_up: CatchUp | None = None, adopt: Adopt | None = None) -> str | None:
     """always の部署（属性 company.lifecycle が persistent）が順番待ちの次のタスクを受ける前に、作業場のブランチを origin のメインブランチの
     先頭まで fast-forward する（provision.follow_main）。always の部署の作業場はタスクのたびに作り直さないので、進めないとメインブランチに
@@ -179,7 +171,8 @@ def follow_main(got: WakePlan, attrs: deptattrs.Attrs, catch_up: CatchUp | None 
     main, lead = r["main"], ""
     if r["status"] == "local_only":
         try:
-            r, lead = _after_adopt(got, attrs, r, catch_up, adopt or adopt_batch)
+            took = (adopt or adopt_batch)(got, attrs, main)
+            r, lead = (catch_up(got["cwd"]), took + "。") if took else (r, "")
         except Exception as e:  # 受け取れなくても、タスクは渡す
             return f"束で入った中身を受け取れなかったので、この作業場のまま渡す（{type(e).__name__}: {e}）"
     if r["status"] == "local_only":
