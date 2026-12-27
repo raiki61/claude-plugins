@@ -99,7 +99,7 @@ except (ImportError, SyntaxError) as _e:
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from companytypes import Info, Shape
-    from porttypes import Payload, Session
+    from porttypes import Payload
 
     _Flags = tuple[bool, str | None, str | None, list[str]]   # _append_notes の flags
 
@@ -409,17 +409,6 @@ def prompt(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.enviro
     return 0
 
 
-def _take_seat_safely(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[deptattrs.Attrs, Session | None, list[str]]:
-    """席の取り合い（take_seat）を、書けなくても会話を止めずに回す。返しは (属性, 先に居る会話, 足す訳の行)。"""
-    held: Session | None = None
-    seat_notes: list[str] = []
-    try:
-        attrs, held, seat_notes = roleseat.take_seat(payload, cwd, attrs, env)
-    except (gitx.GitError, OSError) as e:
-        print(f"works-dispatch: 確認で止まった起動の後に始まった会話を、部署の会話として書けなかった（{e}）", file=sys.stderr)
-    return attrs, held, seat_notes
-
-
 def _rewrite_attrs(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[deptattrs.Attrs, list[str | None]]:
     """会話の id と役の名前を書き直す。返しは (属性, 書いた物の 2 項 [会話の id, 役の名前])。"""
     wrote: list[str | None] = [None, None]
@@ -481,7 +470,12 @@ def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ)
         print(chat.added_context(chat.START, roleseat.STANDDOWN_AGAIN))
         return 0
     cwd = payload.get("cwd") or os.getcwd()
-    attrs, held, seat_notes = _take_seat_safely(payload, cwd, placeattrs.read(cwd), env)
+    attrs, held = placeattrs.read(cwd), None
+    seat_notes: list[str] = []
+    try:
+        attrs, held, seat_notes = roleseat.take_seat(payload, cwd, attrs, env)
+    except (gitx.GitError, OSError) as e:   # 席を書けなくても、会話は止めない
+        print(f"works-dispatch: 確認で止まった起動の後に始まった会話を、部署の会話として書けなかった（{e}）", file=sys.stderr)
     if held:
         return roleseat.stand_down(held, attrs, env)
     attrs, wrote = _rewrite_attrs(payload, cwd, attrs, env)

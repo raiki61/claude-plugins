@@ -62,7 +62,7 @@ if typing.TYPE_CHECKING:
     from asktypes import StartDept, Target
     from cleantypes import DeptRow, Lost
     from collections.abc import Collection, Sequence
-    from companytypes import Company, Department
+    from companytypes import Company
     from movetypes import MovedCompany
     from wiring import Ports
 
@@ -99,15 +99,6 @@ class _Retire:
             return None, f"止めた: {e}"
         return target, f"止めた: 「{self.a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"
 
-    def _leftover(self, dept: Department | None, refused: str, here: str | None, survey: roster.Survey) -> int:
-        """名前で部署を引けないときの終了の値（refused は断りの文）。作業場が先に消えた部署（retirelost）の残りを探す。"""
-        # 本社の名前は探さない（窓口は畳まない）
-        got = None if dept else self.lost(here, survey)
-        if got is None:
-            print("\n".join(survey.notes + [refused]))
-            return 2
-        return got
-
     def find(self) -> int | None:
         """畳む部署を名前で探す（窓口と、設定の読めないときは断る）。"""
         a, ports = self.a, self.ports
@@ -122,15 +113,19 @@ class _Retire:
         target, refused = self._target(survey.companies, here)
         dept = target["department"] if target else None
         if not target or not dept or dept.get("head_office"):
-            return self._leftover(dept, refused, here, survey)
+            # 作業場が先に消えた部署（retirelost）の残りを探す。本社の名前は探さない（窓口は畳まない）
+            left = None if dept else self.lost(here, survey)
+            if left is None:
+                print("\n".join(notes + [refused]))
+                return 2
+            return left
         company = target["company"]
         if cfg is None:
             print("\n".join(notes + ["止めた: 畳むには、読める dispatch の設定が要る（会話を止めるアカウントを読む）"]))
             return 2
         self.cfg, self.notes, self.company, self.dept = cfg, notes, company, dept
         attrs = self.attrs = dept["attrs"]
-        self.path = dept["path"]
-        self.where = f"{company['name']}/{attrs.name or dept['branch']}"
+        self.path, self.where = dept["path"], f"{company['name']}/{attrs.name or dept['branch']}"
         self.repo = config.repo_at(cfg, company["root"], ports.origin)
         root_git = ports.git.common_dir(company["root"])
         assert root_git is not None   # 部署の一覧（git の worktree）を読めた会社の代表の clone

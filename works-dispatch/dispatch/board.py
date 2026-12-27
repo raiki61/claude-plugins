@@ -37,7 +37,7 @@ from nodes import deliver
 if typing.TYPE_CHECKING:
     import argparse
     from boardtypes import BoardApi, BoardHealth
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
     import api_core
     from wiring import Ports
     ApiFactory = Callable[[Callable[[str], tuple[str, str] | None]], api_core.Core]

@@ -131,7 +131,7 @@ def survey_companies(config_path: str | None, ports: Ports, only: str | None = N
 
 
 def sync_companies(config_path: str | None, ports: Ports, dry_run: bool = False, only: str | None = None) -> tuple[list[str], int]:
-    """--sync の中身。会社の形の役を部署と本社の属性に写し直し（_sync_roles）、付ける物を決めて（sync.plan）herdr に書く（sync.apply）。
+    """--sync の中身。会社の形の役を部署と本社の属性に写し直し（_sync_company_roles）、付ける物を決めて（sync.plan）herdr に書く（sync.apply）。
     only を渡せば、その代表の clone の会社だけ（会社の形が替わったときのターンの終わりのフック。shape_hook.py）。(出す行の並び, 終了の値)。"""
     try:
         accounts_, workspaces_, _, companies, settings, notes = survey_companies(config_path, ports, only)
@@ -141,7 +141,8 @@ def sync_companies(config_path: str | None, ports: Ports, dry_run: bool = False,
         repos = config.load(config_path, os.environ, missing_ok=True).repos
     except config.ConfigError:
         repos = ()   # 読めない訳は survey_companies が注記に出した。gh のアカウントは会社の形の gh_user だけで決める
-    notes += _sync_roles(companies, settings, ports, dry_run, repos)
+    for c in companies:
+        notes += _sync_company_roles(c, settings, ports, dry_run, repos)
     ops, why = sync.plan(companies, len(accounts_) > 1)
     ws_ops = sync.workspace_ops(companies, workspaces_)
     moves = sync.flow_order(*_flow_inputs(companies, workspaces_))
@@ -165,21 +166,6 @@ def _flow_inputs(companies: Sequence[Company], workspaces_: Iterable[Workspace])
             lambda root: roots[os.path.realpath(root)].get("skills") or [])
 
 
-def _sync_roles(companies: Iterable[Company], settings: str, ports: Ports, dry_run: bool, repos: Sequence[config.Repo] = ()) -> list[str]:
-    """会社の形の役を、今いる部署と本社の属性に写し直す（会社の形を変えたら、--sync 1 回で全部の場所に行き渡らせる。--ask・
-    --reorg --role を待たない）。属性 company.role が役の前の名前（former_names）なら今の名前に、company.fresh は役の context に（new なら付け、carry なら消す）。
-    gh のアカウント（company.gh-user）は、--task と同じ決め方（place_gh_user。repos は dispatch の設定の [[repos]]）の値が在れば、
-    役の無い PR の作業場と本社にも書く（PR を開く回と --desk が書く前の版で開いた場所に、抜けたまま残る。タスク 4a8deb）。値が無ければ
-    今の値のまま（手で書いた物を消さない）。ツールの一時の場所には書かない。本社の属性が写って残った作業場（tree.copied_from）は、
-    PR を開く回が作った作業場にするのと同じく、写しを消してから書く。
-    companies の中の属性も書き換え、続く表示がそれを使う。出す行の並び。会社の形に無い役の場所は触らない。--dry-run なら書かずに、
-    書く物だけを出す。"""
-    out = []
-    for c in companies:
-        out += _sync_company_roles(c, settings, ports, dry_run, repos)
-    return out
-
-
 class _Office(typing.NamedTuple):
     """--sync が書き換える前の本社の属性。本社も同じ回で書き換わるので、写しかどうかは控えたこの値と比べる。"""
     attrs: deptattrs.Attrs
@@ -187,7 +173,14 @@ class _Office(typing.NamedTuple):
 
 
 def _sync_company_roles(c: Company, settings: str, ports: Ports, dry_run: bool, repos: Sequence[config.Repo]) -> list[str]:
-    """_sync_roles の 1 社分。出す行の並び。"""
+    """会社 c の形の役を、今いる部署と本社の属性に写し直す（会社の形を変えたら、--sync 1 回で全部の場所に行き渡らせる。--ask・
+    --reorg --role を待たない）。属性 company.role が役の前の名前（former_names）なら今の名前に、company.fresh は役の context に（new なら付け、carry なら消す）。
+    gh のアカウント（company.gh-user）は、--task と同じ決め方（place_gh_user。repos は dispatch の設定の [[repos]]）の値が在れば、
+    役の無い PR の作業場と本社にも書く（PR を開く回と --desk が書く前の版で開いた場所に、抜けたまま残る。タスク 4a8deb）。値が無ければ
+    今の値のまま（手で書いた物を消さない）。ツールの一時の場所には書かない。本社の属性が写って残った作業場（tree.copied_from）は、
+    PR を開く回が作った作業場にするのと同じく、写しを消してから書く。
+    c の中の属性も書き換え、続く表示がそれを使う。出す行の並び。会社の形に無い役の場所は触らない。--dry-run なら書かずに、
+    書く物だけを出す。"""
     out = []
     info = tree.read_info(c["root"], settings, ports.git)
     shape = roleload.load(info["path"], info["text"])

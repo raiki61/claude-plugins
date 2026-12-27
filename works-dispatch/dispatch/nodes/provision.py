@@ -151,24 +151,21 @@ class _Attempt:
             seen = find(h.worktrees(repo.source), self.branch)
         except (gitx.GitError, h.Error, OSError) as e:
             return self.failed(e)
-        misses = _misses(made, seen, self.branch, g) or ([] if made.get("pane_id") else ["作業場のペインが返らなかった"])
-        if misses or seen is None:   # 場所が見えなければ _misses が訳を返している
-            return self.refused("／".join(self.notes + misses))
+        if seen is None or not seen.get("workspace"):
+            from ports import term
+            return self.refused("／".join([*self.notes, f"作った後の読み戻しで、ブランチ {self.branch} の場所の作業場が {term.NAME} に見えない"]))
+        why = None
+        if not filex.same(seen["path"], made["path"]):
+            why = f"作った後の読み戻しで、ブランチ {self.branch} の場所が {seen['path']}（{made['path']} のはず）"
+        elif (branch := g.branch(made["path"])) != self.branch:
+            why = f"作った後の読み戻しで、{made['path']} のブランチが {branch}（{self.branch} のはず）"
+        elif not made.get("pane_id"):
+            why = "作業場のペインが返らなかった"
+        if why:
+            return self.refused("／".join([*self.notes, why]))
         self.out.update({"path": made["path"], "pane": made["pane_id"], "workspace": seen["workspace"], "status": "ready",
                          "detail": "／".join(self.notes) or None})
         return self.out
-
-
-def _misses(made: Opened, seen: Place | None, branch: str | None, g: Git) -> list[str]:
-    """読み戻した場所（seen。herdr の worktree の並びの 1 件か None）と git が、作った・開いた場所 made と合わない所の並び。"""
-    if seen is None or not seen.get("workspace"):
-        from ports import term
-        return [f"作った後の読み戻しで、ブランチ {branch} の場所の作業場が {term.NAME} に見えない"]
-    if not filex.same(seen["path"], made["path"]):
-        return [f"作った後の読み戻しで、ブランチ {branch} の場所が {seen['path']}（{made['path']} のはず）"]
-    if g.branch(made["path"]) != branch:
-        return [f"作った後の読み戻しで、{made['path']} のブランチが {g.branch(made['path'])}（{branch} のはず）"]
-    return []
 
 
 def _open_place(repo: config.Repo, attempt: _Attempt, branch: str, places: Iterable[Place], h: Term) -> Opened:

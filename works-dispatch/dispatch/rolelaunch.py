@@ -17,8 +17,11 @@ from nodes.role import EFFORTS, INHERIT as INHERIT, rent_or_buy_of
 from ports import chat, chat_price
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Mapping
+    from accounttypes import AccountPlace, NamedPlace
+    from collections.abc import Iterable, Mapping
+    import config
     from companytypes import Keepalive, Own, Role, Settings, Skill
+    from wiring import Ports
 
 # 部署を起動するときに必ず効かせる設定の鍵。役の設定より強い（裏の会話が自分で worktree を作らず、先に作った作業場で働くため）
 FIXED = chat.FIXED_SETTINGS
@@ -310,6 +313,16 @@ def forced_line(window: int) -> int:
 
 
 SETTINGS_FILE = "company-settings.json"
+
+
+def distrust(ports: Ports, account: AccountPlace | NamedPlace, source: str, path: str, others: Iterable[config.Account]) -> str | None:
+    """アカウント account に、場所 path の信頼の印を元の clone source の印から写す（会話がフォルダの信頼の確認の画面で止まらない）。
+    信頼できていれば None、できなければ訳の語（"source_untrusted" は、どのアカウントも元の clone を信頼していない）。"""
+    try:
+        got = ports.trust(account, source, path, others)
+    except OSError as e:
+        return f"書けない（{e}）"
+    return None if got in ("inherited", "already") else got
 
 
 def write_settings(folder: str, data: Settings) -> str:
