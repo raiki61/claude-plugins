@@ -36,6 +36,27 @@ def _run(argv):
     return code, out + err
 
 
+def _run_to_file(argv_to):
+    """argv_to(一時のファイル) のコマンドを打ち、(終了コード, そのファイルに書かれた字) を返す。シェルの設定ファイルが標準出力に出す字を、
+    読みたい出力に混ぜないための形。何も書かれなければ、シェルの出した訳（コマンドが無いなど）を返す。起動できなければ (None, 訳)。"""
+    fd, out = tempfile.mkstemp(prefix="tiers-auth-", suffix=".json")
+    os.close(fd)
+    try:
+        code, text = _run(argv_to(out))
+        if code is None:
+            return code, text
+        with open(out, encoding="utf-8-sig") as f:   # Windows PowerShell 5 の utf8 は BOM を付ける
+            got = f.read()
+        return code, got if got.strip() else text
+    except OSError as e:
+        return None, str(e)
+    finally:
+        try:
+            os.unlink(out)
+        except OSError:  # noqa: S110 一時ファイルを消せなくても結果に関わらない
+            pass
+
+
 class Probe:
     """外への口。試験は同じ名前の口を持つ偽物を渡す。"""
 
@@ -66,41 +87,28 @@ class Probe:
 
     def auth_status(self, cmd):
         """cmd auth status --json の (終了コード, 出力の JSON の字)。起動コマンドはシェルの関数のことが多く、ログインの鍵もシェルの
-        設定が渡すことがある（CLAUDE_CODE_OAUTH_TOKEN）ので、shell_has と同じシェルで打つ。出力は一時のファイルに書かせて読む
-        （シェルの設定ファイルが標準出力に出す字を JSON に混ぜない）。起動できなければ (None, 訳)。"""
-        fd, out = tempfile.mkstemp(prefix="tiers-auth-", suffix=".json")
-        os.close(fd)
-        try:
-            shell = login_shell.posix_shell(self.env, self.platform)
-            if shell is not None:
-                code, text = _run([shell, "-lic", f"{shlex.quote(cmd)} auth status --json > {shlex.quote(out)}"])
-            else:
-                code, text = None, f"{cmd} を起動できる PowerShell が無い"
-                quoted, target = login_shell.ps_quote(cmd), login_shell.ps_quote(out)
-                for ps in login_shell.POWERSHELLS:
-                    exe = self.which(ps)
-                    if exe:
-                        code, text = _run([exe, "-NoLogo", "-NonInteractive", "-Command",
-                                           f"& {quoted} auth status --json | Out-File -FilePath {target} -Encoding utf8; "
-                                           "exit $LASTEXITCODE"])
-                        break
-                else:
-                    path = self.which(cmd)
-                    if path:
-                        code, out_text, err_text = _run_apart([path, "auth", "status", "--json"])
-                        return code, out_text if out_text.strip() else err_text
-            if code is None:
-                return code, text
-            with open(out, encoding="utf-8-sig") as f:   # Windows PowerShell 5 の utf8 は BOM を付ける
-                got = f.read()
-            return code, got if got.strip() else text   # 何も書かなければ、シェルの出した訳（コマンドが無いなど）を返す
-        except OSError as e:
-            return None, str(e)
-        finally:
-            try:
-                os.unlink(out)
-            except OSError:  # noqa: S110 一時ファイルを消せなくても結果に関わらない
-                pass
+        設定が渡すことがある（CLAUDE_CODE_OAUTH_TOKEN）ので、shell_has と同じシェルで打つ（_auth_argv）。シェルが無い機械では、PATH の
+        コマンドを直に打つ。起動できなければ (None, 訳)。"""
+        argv_to = self._auth_argv(cmd)
+        if argv_to is not None:
+            return _run_to_file(argv_to)
+        path = self.which(cmd)
+        if not path:
+            return None, f"{cmd} を起動できる PowerShell が無い"
+        code, out, err = _run_apart([path, "auth", "status", "--json"])
+        return code, out if out.strip() else err
+
+    def _auth_argv(self, cmd):
+        """cmd auth status --json を利用者のシェルで打つコマンドを作る関数（出力を書くファイル → コマンドの並び）。打てるシェルが無ければ None。"""
+        shell = login_shell.posix_shell(self.env, self.platform)
+        if shell is not None:
+            return lambda out: [shell, "-lic", f"{shlex.quote(cmd)} auth status --json > {shlex.quote(out)}"]
+        exe = next(filter(None, map(self.which, login_shell.POWERSHELLS)), None)
+        if exe is None:
+            return None
+        return lambda out: [exe, "-NoLogo", "-NonInteractive", "-Command",
+                            f"& {login_shell.ps_quote(cmd)} auth status --json | Out-File -FilePath {login_shell.ps_quote(out)} -Encoding utf8; "
+                            "exit $LASTEXITCODE"]
 
     def shell_has(self, cmd):
         """利用者のシェルでそのコマンドが見つかるか（シェルの関数と別名も数える）。アカウントの起動コマンドは、シェルの設定に書いた

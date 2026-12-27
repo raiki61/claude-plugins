@@ -233,26 +233,35 @@ def check_settings(probe, launchers, dirs, config_dirs):
     フォルダは、起動コマンドごとの auth status --json の configDirectory（_login が dirs に控える）と --config-dir で、同じフォルダは
     1 つにまとめる。項目はフォルダごと・設定ごとに 1 つ。読むだけで書かない。管理者の managed settings（アカウントの値より先に効き、
     permissions の並びは合わさる）は読まない。"""
-    folders, out = {}, []   # folders: 比べる形のパス → (見せるパス, そのフォルダで起動するコマンドの並び)
-    for cmd in launchers:
-        if cmd not in dirs:
-            continue   # ログインしていない起動コマンドは、その項目が先に足りない物として出ている（見つからない物は呼び手が渡さない）
-        if dirs[cmd] is None:
-            label = f"アカウントの設定（{cmd}）"
-            if config_dirs:   # どのフォルダの物かは引けないので、渡されたフォルダを見たことで通す
-                out.append(_item(2, label, found=f"{cmd} の設定のフォルダは auth status --json から分からない。--config-dir で渡したフォルダを見た"))
-            else:
-                out.append(_item(2, label, problem=f"{cmd} auth status --json に configDirectory が無く、{cmd} の設定のフォルダが分からない",
-                                 fix=["Claude Code を新しくする（claude update）",
-                                      f"新しくしても無ければ、tiers に --config-dir で {cmd} の設定のフォルダを渡す"]))
-            continue
-        folders.setdefault(_same_path(dirs[cmd]), (dirs[cmd], []))[1].append(cmd)
+    # ログインしていない起動コマンド（dirs に無い）は、その項目が先に足りない物として出ている（見つからない物は呼び手が渡さない）
+    logged_in = [cmd for cmd in launchers if cmd in dirs]
+    out = [_unknown_folder(cmd, config_dirs) for cmd in logged_in if dirs[cmd] is None]
+    for d, cmds in _settings_folders(probe, logged_in, dirs, config_dirs):
+        out += _folder_items(probe, d, cmds)
+    return out
+
+
+def _unknown_folder(cmd, config_dirs):
+    """auth status --json が設定のフォルダを答えない起動コマンド cmd の項目。どのフォルダの物かは引けないので、--config-dir で渡された
+    フォルダ（config_dirs）が在れば、そちらを見たことで通す。"""
+    label = f"アカウントの設定（{cmd}）"
+    if config_dirs:
+        return _item(2, label, found=f"{cmd} の設定のフォルダは auth status --json から分からない。--config-dir で渡したフォルダを見た")
+    return _item(2, label, problem=f"{cmd} auth status --json に configDirectory が無く、{cmd} の設定のフォルダが分からない",
+                 fix=["Claude Code を新しくする（claude update）",
+                      f"新しくしても無ければ、tiers に --config-dir で {cmd} の設定のフォルダを渡す"])
+
+
+def _settings_folders(probe, logged_in, dirs, config_dirs):
+    """点検する設定のフォルダの並び [(見せるパス, そのフォルダで起動するコマンドの並び)]。同じフォルダは 1 つにまとめる。"""
+    folders = {}   # 比べる形のパス → 上の組
+    for cmd in logged_in:
+        if dirs[cmd] is not None:
+            folders.setdefault(_same_path(dirs[cmd]), (dirs[cmd], []))[1].append(cmd)
     for d in config_dirs:
         if probe.isdir(os.path.expanduser(d)):   # 無いフォルダは段 0 のプラグインの控えの点検が足りない物として出す
             folders.setdefault(_same_path(d), (d, []))
-    for d, cmds in folders.values():
-        out += _folder_items(probe, d, cmds)
-    return out
+    return list(folders.values())
 
 
 def _folder_items(probe, d, cmds):

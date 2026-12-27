@@ -119,6 +119,41 @@ def _gh_exec(a, env):
     return _child(a.rest, child)
 
 
+def _none_eligible(rows):
+    """選べるアカウントが無いときの訳を出し、終わりの値を返す。"""
+    return _say("選べるアカウントが無い: " + "／".join(f"{x['name']}（{x['reason']}）" for x in rows), 1)
+
+
+def _rank(a, rows, now, env):
+    """rank。全部のアカウントの順（rows）を JSON で出す。"""
+    print(json.dumps({"accounts": rows}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _pick(a, rows, now, env):
+    """pick。順の頭のアカウントを、選んだ訳と一緒に出す。"""
+    if not rows or not rows[0]["eligible"]:
+        return _none_eligible(rows)
+    head = rows[0]
+    pick = {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"], "why": ranking.why(head, now)}
+    print(json.dumps({"pick": pick, "accounts": rows}, ensure_ascii=False, indent=2) if a.json
+          else f"{pick['name']}: {pick['command']} — {pick['why']}")
+    return 0
+
+
+def _exec(a, rows, now, env):
+    """exec。名指したアカウント（省けば順の頭）の CLAUDE_CONFIG_DIR を子の環境に入れて起動し、終わりの値を返す。"""
+    if a.account:
+        rows = ranking.named(rows, a.account)
+        if not rows or rows[0]["name"] != a.account:
+            return _say(f"アカウント {a.account} は設定に無い", 2)
+        if not rows[0]["eligible"]:
+            return _say(f"アカウント {a.account} は選べない（{rows[0]['reason']}）", 1)
+    if not rows or not rows[0]["eligible"]:
+        return _none_eligible(rows)
+    return _child(a.rest, config_env(env, rows[0]["config_dir"]))
+
+
 def main(argv=None, env=os.environ):
     a = _parser().parse_args(argv)
     if a.cmd == "gh-exec":
@@ -129,24 +164,7 @@ def main(argv=None, env=os.environ):
     now = a.now or time.time()
     rows = ranking.rank(s.accounts, usage.read_usage(s.limits_dir, [x.name for x in s.accounts if x.limits]), s.limit_percent, now,
                 margin_minutes=s.hours_margin_minutes, early_percent=s.early_percent, early_reset_hours=s.early_reset_hours)
-    if a.cmd == "rank":
-        print(json.dumps({"accounts": rows}, ensure_ascii=False, indent=2))
-        return 0
-    if a.cmd == "exec" and a.account:
-        rows = ranking.named(rows, a.account)
-        if not rows or rows[0]["name"] != a.account:
-            return _say(f"アカウント {a.account} は設定に無い", 2)
-        if not rows[0]["eligible"]:
-            return _say(f"アカウント {a.account} は選べない（{rows[0]['reason']}）", 1)
-    if not rows or not rows[0]["eligible"]:
-        return _say("選べるアカウントが無い: " + "／".join(f"{x['name']}（{x['reason']}）" for x in rows), 1)
-    head = rows[0]
-    if a.cmd == "pick":
-        pick = {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"], "why": ranking.why(head, now)}
-        print(json.dumps({"pick": pick, "accounts": rows}, ensure_ascii=False, indent=2) if a.json
-              else f"{pick['name']}: {pick['command']} — {pick['why']}")
-        return 0
-    return _child(a.rest, config_env(env, head["config_dir"]))
+    return {"rank": _rank, "pick": _pick, "exec": _exec}[a.cmd](a, rows, now, env)
 
 
 if __name__ == "__main__":
