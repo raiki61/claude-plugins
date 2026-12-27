@@ -146,49 +146,54 @@ class _Post:
 
     def _analyze(self):
         """長さの上限・逃げ道の印を見てから、コマンドを解析する(Analysis)。解析できなければ止める。"""
-        command = self.command
-        # 長さの上限は prepare(盾置換の正規表現は長さの 2 乗まで掛かりうる)より前に見る。後に見ると、長いコマンドの
-        # 前処理だけでフックが時間切れになり、時間切れの PreToolUse は止めずに通る。上限の内側では 1 回だけ prepare を回し、
-        # 逃げ道の読みと解析で同じ結果を使う
-        if SKIP_PREFIX_RE.match(command) and len(command) > MAX_LEN:
+        self._check_length()
+        # 前処理(prepare)は 1 回だけ回し、逃げ道の読みと解析で同じ結果を使う
+        try:
+            prepared = prepare(self.command)
+        except Exception:
+            prepared = None   # 解析(analyze)が同じ例外で落ち、下で解析できないとして止める
+        if self._asks_skip(prepared):
             self._refuse_skip()
 
         # 解析の失敗は例外の形でも起こりうる(壊れた JSON の再帰・想定外の入力)。
         # 「引用が閉じない」を deny にしているのに例外だけ素通りでは、検査を避ける口になる。
         # 捕まえるのは Exception 全体で、ValueError に狭めるな——狭めた瞬間に、それ以外の例外は
         # フックのクラッシュ(=PreToolUse は続行)になって無検査で通る。
-        if len(command) > MAX_LEN:
-            self.stop("maxlen",
-                      "外部投稿ゲート: このコマンドは長すぎて解析しない(%d 文字 > 上限 %d)。\n" % (len(command), MAX_LEN)
-                      + "本文を短くして再実行すること"
-                      "(上限を変えるにはフックを起動する側の環境変数 COLDREAD_MAX_LEN を設定する——"
-                      "コマンド先頭に書いてもフック自身には届かない)。\n" + OWNER_NOTE)
-
         try:
-            prepared = prepare(command)
-        except Exception:
-            prepared = None   # 解析(analyze)が同じ例外で落ち、下で解析できないとして止める
-        try:
-            skip = wants_skip(command, prepared) if prepared else SKIP_PREFIX_RE.match(command)
-        except Exception:
-            skip = None   # 飛ばしの印は断るだけなので、読めなくても下の検査へ進む(ここで落ちるとフックが倒れ、無検査で通る)
-        if skip:
-            self._refuse_skip()
-
-        try:
-            analysis = analyze(command, self.cwd, prepared)
+            analysis = analyze(self.command, self.cwd, prepared)
         except Exception as exc:
-            analysis = Analysis(False)
-            parse_error = str(exc)[:150]
+            analysis, why = Analysis(False), str(exc)[:150]
         else:
-            parse_error = analysis.why or "引用が閉じていない等"
+            why = analysis.why or "引用が閉じていない等"
         if not analysis.parsed:
             self.stop("parse-fail",
-                      "外部投稿ゲート: このコマンドは解析できない(%s)。" % parse_error
+                      "外部投稿ゲート: このコマンドは解析できない(%s)。" % why
                       + "gh か works-dispatch の dispatch.py を含むため、送るかどうか確かめられないものは通せない。\n"
                       + ("find の -exec を \\; か {} + で、式の括弧を \\) で閉じて再実行すること。\n" if analysis.why == FIND_OPEN_WHY
                          else "引用を直して再実行すること。\n") + OWNER_NOTE)
         return analysis
+
+    def _check_length(self):
+        """長さの上限を超えたコマンドを止める。前処理(盾置換の正規表現は長さの 2 乗まで掛かりうる)より前に見る。後に見ると、長い
+        コマンドの前処理だけでフックが時間切れになり、時間切れの PreToolUse は止めずに通る。"""
+        size = len(self.command)
+        if size <= MAX_LEN:
+            return
+        if SKIP_PREFIX_RE.match(self.command):
+            self._refuse_skip()
+        self.stop("maxlen",
+                  "外部投稿ゲート: このコマンドは長すぎて解析しない(%d 文字 > 上限 %d)。\n" % (size, MAX_LEN)
+                  + "本文を短くして再実行すること"
+                  "(上限を変えるにはフックを起動する側の環境変数 COLDREAD_MAX_LEN を設定する——"
+                  "コマンド先頭に書いてもフック自身には届かない)。\n" + OWNER_NOTE)
+
+    def _asks_skip(self, prepared):
+        """もう効かない逃げ道の印がコマンドに在るか。印は断るだけなので、読めなくても検査へ進む(ここで落ちるとフックが倒れ、
+        無検査で通る)。"""
+        try:
+            return wants_skip(self.command, prepared) if prepared else SKIP_PREFIX_RE.match(self.command)
+        except Exception:
+            return None
 
     def _stop_unreadable_body(self, analysis):
         # 素通しの疑いは判定より前に残す(止める分岐・通す分岐のどちらに進んでも数える)。残すのは当たった旗の綴りと

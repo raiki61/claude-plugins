@@ -188,15 +188,8 @@ def direct_accounts(env):
     部署を立てるときと同じ部品 multi_account_lib の ranking.rank に任せる。ここで絞るのは gates の固有の条件だけで、会話のアカウントと、
     settings.json がモデルを読み替えているか読めないアカウントを入れない。設定が無い・読めなければ空。"""
     path = os.path.expanduser(env.get("WORKS_DISPATCH_CONFIG") or DISPATCH_CONFIG)
-    if tomllib is None:
-        return []
-    try:
-        with open(path, "rb") as f:
-            raw = tomllib.load(f)
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as exc:
-        _lost("works-dispatch の設定を読めない(%s)" % path, exc)
+    raw = _dispatch_config(path)
+    if raw is None:
         return []
     picked, problems = ma_settings.parse_settings(raw)
     if problems:   # works-dispatch は同じ設定で止まる。読み手は読めた分のアカウントで走らせる
@@ -220,6 +213,20 @@ def direct_accounts(env):
     return [(row["name"],) + keys[row["name"]] for row in rows if row["eligible"]]
 
 
+def _dispatch_config(path):
+    """works-dispatch の設定(TOML)の中身。無い・読めない・TOML を読めない Python なら None。"""
+    if tomllib is None:
+        return None
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        _lost("works-dispatch の設定を読めない(%s)" % path, exc)
+        return None
+
+
 def reader_envs(env):
     """読み手の子の環境の候補 [(環境, 認証の注記)] と、読み替えを外したか。読み替えが無ければ、今までどおり
     claude_auth.auth_env の 1 つ。在れば(環境か、会話のアカウントの settings.json に)、読み替えと鍵を外した環境を
@@ -239,13 +246,13 @@ def reader_envs(env):
     return found, True
 
 
-def check_model(raw, model):
-    """読み替えを外した回の答えが、頼んだモデル(Claude)で走った印か。違えば ReaderShape。外し損ねて読み替えの先で
-    読んだ回を通さない。読み替えていない回には当てない(Bedrock の ID は claude- で始まらない)。"""
+def check_model(raw, model, note):
+    """読み替えを外した回の答えが、頼んだモデル(Claude)で走った印か。違えば ReaderShape(note は採った認証の段)。外し損ねて読み替えの
+    先で読んだ回を通さない。読み替えていない回には当てない(Bedrock の ID は claude- で始まらない)。"""
     used = json.loads(raw).get("modelUsage")
     if not (isinstance(used, dict) and used and any(model in name for name in used)
             and all(name.startswith("claude-") for name in used)):
-        raise ReaderShape("%s で走った印が無い(modelUsage: %r)" % (model, used))
+        raise ReaderShape("%s で走った印が無い(modelUsage: %r)(認証: %s)" % (model, used, note))
 
 
 def _meter_number(value):
@@ -304,7 +311,12 @@ def _reader_measure(proc, call, started, status):
         _usage_lost("読み手の使用量を記録できない(%s)" % READER_LOG, exc)
 
 
+# 読み手を読めなかった例外の種類 → 使用量の記録に残す終わり方。前から順に見る。載せていない例外は down(起動の失敗)
+_ATTEMPT_STATUS = ((subprocess.TimeoutExpired, "timeout"), (ReaderAuth, "auth"), (ReaderShape, "shape"))
+
+
 def _reader_attempt(argv, prompt, timeout, call, env=None, note=None, redirected=False):
+    """読み手を 1 度起動して答えを返す。読めても読めなくても、使用量を記録する(_reader_measure)。"""
     started = time.monotonic()
     proc = subprocess.CompletedProcess(argv, None, b"", b"")
     status = "down"
@@ -313,21 +325,13 @@ def _reader_attempt(argv, prompt, timeout, call, env=None, note=None, redirected
                               cwd=STATE_DIR if env is not None else None, env=env)
         got = _reader_out(proc, note)
         if redirected:
-            try:
-                check_model(_child_text(proc.stdout), call["requested_model"])
-            except ReaderShape as exc:
-                raise ReaderShape("%s(認証: %s)" % (exc, note))
+            check_model(_child_text(proc.stdout), call["requested_model"], note)
         status = "ok"
         return got
-    except subprocess.TimeoutExpired as exc:
-        proc = subprocess.CompletedProcess(argv, None, exc.stdout or b"", exc.stderr or b"")
-        status = "timeout"
-        raise
-    except ReaderAuth:
-        status = "auth"
-        raise
-    except ReaderShape:
-        status = "shape"
+    except Exception as exc:
+        status = next((name for kind, name in _ATTEMPT_STATUS if isinstance(exc, kind)), "down")
+        if status == "timeout":
+            proc = subprocess.CompletedProcess(argv, None, exc.stdout or b"", exc.stderr or b"")
         raise
     finally:
         _reader_measure(proc, call, started, status)

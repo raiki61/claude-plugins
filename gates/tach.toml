@@ -217,6 +217,7 @@ depends_on = ["coldread_lib", "coldread_common"]
 [[modules]]
 path = "coldread_doc_writes"
 depends_on = [
+    "gate_chars",
     "coldread_shield",
     "coldread_normalize",
     "coldread_shell",

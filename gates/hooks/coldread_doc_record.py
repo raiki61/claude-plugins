@@ -257,12 +257,9 @@ def _bash_docs(payload):
     """
     found, commits, bases, moved, items = [], [], {}, False, []
     snap = _load_snap(payload)
-    if snap and snap.get("root"):
-        now = _git_docs(snap["root"])
-        if now is not None:
-            before = snap.get("docs") or {}
-            found += [p for p, st in now.items() if before.get(p) != st]
-            items += [(p, now[p][0] / 1e9, snap.get("t0") or 0, False) for p in found]
+    tracked = bool(snap and snap.get("root"))
+    if tracked:
+        found = _changed_docs(snap, items)
         # 同じコマンドの中で書いて commit した文書は、変更一覧から消えている。HEAD が動いたなら、動いた間の書いた役の
         # commit ごとの差の文書も拾う(リベース・merge・checkout などで動いた分は拾わない)
         moved = _commit_docs(snap, commits, bases, items)
@@ -274,17 +271,32 @@ def _bash_docs(payload):
     if moved or git_tree:
         found = []   # 変更一覧の差は git の持ち込みと見る
     skip = set(copied) - {os.path.realpath(p) for p in wrote}
-    if snap and snap.get("root"):
-        now_t = time.time()
+    if tracked:
         live = set(found + commits)
-        try:
-            skip |= _theirs(snap, snap.get("r") or _role(*_who(payload)), [i for i in items if i[0] in live], now_t)
-        except Exception:  # noqa: S110
-            pass   # 見分けの失敗で記録の口を落とさない(見分けずに拾う)
-        _note(DOC_WINDOWS, [{"root": snap["root"], "r": snap.get("r") or _role(*_who(payload)), "t0": snap.get("t0") or 0,
-                             "t1": now_t, "w": snap.get("w") or [], "c": bool(snap.get("c"))}])
+        skip |= _others_docs(payload, snap, [i for i in items if i[0] in live])
     found = [p for p in found + commits if os.path.realpath(p) not in skip] + wrote
     return found, snap, bases
+
+
+def _changed_docs(snap, items):
+    """走る前の控え snap と取り直しの差で、増えた・変わった文書。(文書, 時刻, 窓の始め, commit で拾ったか) を items に足す。"""
+    now = _git_docs(snap["root"])
+    before = snap.get("docs") or {}
+    found = [p for p, st in (now or {}).items() if before.get(p) != st]
+    items += [(p, now[p][0] / 1e9, snap.get("t0") or 0, False) for p in found]
+    return found
+
+
+def _others_docs(payload, snap, items):
+    """items のうち、同じ時に走ったほかの役が書いた文書(_theirs)。この Bash の走った窓を DOC_WINDOWS に残す。"""
+    role, now = snap.get("r") or _role(*_who(payload)), time.time()
+    try:
+        theirs = _theirs(snap, role, items, now)
+    except Exception:
+        theirs = set()   # 見分けの失敗で記録の口を落とさない(見分けずに拾う)
+    _note(DOC_WINDOWS, [{"root": snap["root"], "r": role, "t0": snap.get("t0") or 0, "t1": now,
+                         "w": snap.get("w") or [], "c": bool(snap.get("c"))}])
+    return set(theirs)
 
 
 def _queue(pending, paths):

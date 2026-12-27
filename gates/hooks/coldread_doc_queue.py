@@ -78,25 +78,10 @@ def _swap_in(pending, claim):
 
 def _stale_claims(pending, claim):
     """同じ役の前の口が切られて残した読みかけを、この口の名前に替えて取る。[(取った名前, 元の名前, 行)]。"""
-    head, tail = os.path.split(pending)
     left = []
-    try:
-        names = os.listdir(head)
-    except OSError:
-        names = []
-    for name in names:
-        old = os.path.join(head, name)
-        if not (name.startswith(tail + ".") and name.endswith(DOC_READING)) or old == claim:
-            continue
-        try:
-            if time.time() - os.path.getmtime(old) < DOC_READING_STALE:
-                continue   # 取った口がまだ読んでいる
-            took = _claim_name(pending)   # 先に名前を替えた口だけが取る(並ぶ口が同じ読みかけを 2 度取り戻さない)
-            os.replace(old, took)
-        except FileNotFoundError:  # noqa: S112
-            continue   # ほかの口が先に取った
-        except OSError as exc:
-            _lost("残った読みかけを取れない(%s)" % old, exc)
+    for old in _left_claims(pending, claim):
+        took = _retake(pending, old)
+        if took is None:
             continue
         try:
             with open(took, encoding="utf-8") as f:
@@ -104,6 +89,33 @@ def _stale_claims(pending, claim):
         except OSError as exc:
             _lost("残った読みかけを読めない(%s)" % took, exc)
     return left
+
+
+def _left_claims(pending, claim):
+    """待ちの一覧 pending の読みかけのパスのうち、この口の物(claim)でない物。取った口がまだ読んでいる物も入る。"""
+    head, tail = os.path.split(pending)
+    try:
+        names = os.listdir(head)
+    except OSError:
+        names = []
+    paths = [os.path.join(head, n) for n in names if n.startswith(tail + ".") and n.endswith(DOC_READING)]
+    return [p for p in paths if p != claim]
+
+
+def _retake(pending, old):
+    """切られた口の読みかけ old をこの口の名前に替え、替えた名前を返す。まだ読んでいる口の物・ほかの口が先に取った物・替えられない物は
+    None。"""
+    try:
+        if time.time() - os.path.getmtime(old) < DOC_READING_STALE:
+            return None   # 取った口がまだ読んでいる
+        took = _claim_name(pending)   # 先に名前を替えた口だけが取る(並ぶ口が同じ読みかけを 2 度取り戻さない)
+        os.replace(old, took)
+    except FileNotFoundError:
+        return None   # ほかの口が先に取った
+    except OSError as exc:
+        _lost("残った読みかけを取れない(%s)" % old, exc)
+        return None
+    return took
 
 
 def _absorb(claim, lines, left):

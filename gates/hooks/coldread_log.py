@@ -46,21 +46,17 @@ def _streak_step(verdict, kind, cols, session, target, fp, inspected):
     ("count")のどれにするか。見る順は deny_streak の注の決まりの順。"""
     if cols.get("sid", "") != session:
         return "skip"
-    if verdict != "deny":
+    if verdict != "deny" or cols.get("v") != GATE_VERSION:
         return "stop"
-    if cols.get("v") != GATE_VERSION:
-        return "stop"
-    if cols.get("to", "-") != target:
-        return "skip"
-    if (kind == "finding") != inspected:
+    if cols.get("to", "-") != target or (kind == "finding") != inspected:
         return "skip"
     # 本文の近さは、読んで止めた回どうしでだけ比べる。読めなかった回は指紋の有る物(読み手が動かない)と無い物
     # (本文を取り出せない)が混ざるので、投稿先だけで数える(比べると並び方しだいで数が変わる)
-    if inspected and not cols.get("fp"):
+    if not inspected:
+        return "count"
+    if not cols.get("fp"):
         return "skip"
-    if inspected and not same_post(fp, cols.get("fp")):
-        return "stop"
-    return "count"
+    return "count" if same_post(fp, cols.get("fp")) else "stop"
 
 
 def deny_streak(session, target, fp=None, inspected=True):
@@ -164,27 +160,9 @@ def installed_elsewhere():
     半端に入った版を拾わないよう、フック本体が在る場所だけを見る。
     """
     here = os.path.realpath(PLUGIN_DIR)
-    cache = os.path.dirname(os.path.dirname(os.path.dirname(here)))
-    if os.path.basename(cache) != "cache":
-        return None
-    installed = read_dict(os.path.join(os.path.dirname(cache), "installed_plugins.json"))
-    if installed is None:
-        return None
-    entries = installed.get("plugins") or {}
-    places = _here()
-    plugin_dir = os.path.dirname(here)
-    rows = entries.get("%s@%s" % (os.path.basename(plugin_dir), os.path.basename(os.path.dirname(plugin_dir))))
-    live = []
-    for row in rows if isinstance(rows, list) else []:
-        scope = row.get("scope") if isinstance(row, dict) else None
-        if scope == "user" or (scope in SCOPES and row.get("projectPath")
-                               and os.path.normcase(os.path.realpath(str(row["projectPath"]))) in places):
-            live.append((SCOPES.index(scope), row))
-    if not live:
-        return None
     # 狭い行の場所が無い・消す印が付いていても、広い行の版には倒さない(その場所は今の場で効いていない)
-    _, row = min(live, key=lambda t: t[0])
-    if not row.get("installPath"):
+    row = min(_live_rows(_installed_rows(here)), key=lambda r: SCOPES.index(r["scope"]), default=None)
+    if row is None or not row.get("installPath"):
         return None
     path = os.path.realpath(str(row["installPath"]))
     if os.path.normcase(path) == os.path.normcase(here) or os.path.exists(os.path.join(path, ".orphaned_at")):
@@ -192,6 +170,26 @@ def installed_elsewhere():
     if not os.path.isfile(os.path.join(path, "hooks", "coldread-gate.py")):
         return None   # 入りかけ
     return str(row.get("version") or os.path.basename(path))
+
+
+def _installed_rows(here):
+    """入っているプラグインの控えの、フックの場所 here のプラグインの行。here が cache の下でないか、控えを読めなければ空。"""
+    plugin_dir = os.path.dirname(here)
+    market_dir = os.path.dirname(plugin_dir)
+    cache = os.path.dirname(market_dir)
+    if os.path.basename(cache) != "cache":
+        return []
+    installed = read_dict(os.path.join(os.path.dirname(cache), "installed_plugins.json")) or {}
+    rows = (installed.get("plugins") or {}).get("%s@%s" % (os.path.basename(plugin_dir), os.path.basename(market_dir)))
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def _live_rows(rows):
+    """控えの行のうち、今の場(_here)で効く物。scope は SCOPES のどれか。"""
+    places = _here() if rows else set()
+    return [row for row in rows if row.get("scope") == "user" or (
+        row.get("scope") in SCOPES and row.get("projectPath")
+        and os.path.normcase(os.path.realpath(str(row["projectPath"]))) in places)]
 
 
 _INSTALLED = installed_elsewhere()

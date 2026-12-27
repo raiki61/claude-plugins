@@ -5,6 +5,7 @@ import re
 
 from coldread_normalize import prepare
 from coldread_shell import split_commands, tokenize
+from gate_chars import find_or_end
 from coldread_shield import shield_heredocs
 from coldread_heads import command_start
 from coldread_bodyenv import WRITE_OPS
@@ -57,24 +58,18 @@ CLOSE_WORDS = ("}", "done", "fi", "esac")   # 複合コマンドを閉じる語(
 def _drop_comments(text):
     """語の頭(行の頭・空白・; & | ( ) の後)の # から行末までを落とす。引用の中と \\ の後の # は残す。改行は残す。
     注釈を落とす前処理(normalize_shell)が読めない形と見たコマンドの書き込み先を、記録を足す側に拾い直すためだけに使う。"""
-    out, i, n, quote, start = [], 0, len(text), None, 0
-    while i < n:
+    out, i, quote, start = [], 0, None, 0
+    while i < len(text):
         c = text[i]
-        if quote == "'":
-            if c == "'":
-                quote = None
-        elif c == "\\":
+        if c == "\\" and quote != "'":
             i += 1
-        elif quote == '"':
-            if c == '"':
-                quote = None
-        elif c in "'\"":
+        elif c == quote:
+            quote = None
+        elif quote is None and c in "'\"":
             quote = c
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
-            nl = text.find("\n", i)
-            nl = n if nl < 0 else nl
+        elif quote is None and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
             out.append(text[start:i])
-            start = i = nl
+            start = i = find_or_end(text, "\n", i)
             continue
         i += 1
     out.append(text[start:])
