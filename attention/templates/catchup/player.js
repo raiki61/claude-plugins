@@ -1,8 +1,6 @@
 // ── この PR がすること ──
 // 図の形は AI が中身から選ぶ（graph・sequence・compare）。AI は箱と関係だけを宣言し、座標は書かない。
 // 置き場所は機械が決める（graph は dagre。sequence と compare は等分の格子）。
-const CODE = D.code || {};
-const POINTS = (A.points && A.points.items) || [];
 const inPanel = (x, ph) => !ph || !x.in || x.in === ph;
 
 // 変更点の 1 行（変更点の並びと、図の箱を押したときに出るパネルで同じ形）

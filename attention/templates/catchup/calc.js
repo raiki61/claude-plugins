@@ -66,21 +66,23 @@ const CALC = {
       if (g && g.who === e.who && e.min - g.lastMin <= 20) { g.items.push(e); g.last = e.when; g.lastMin = e.min; }
       else groups.push({ who: e.who, first: e.when, last: e.when, lastMin: e.min, items: [e] });
     }
-    for (const g of groups) {
-      const push = g.items.filter(e => e.cat === "push");
-      const th = g.items.filter(e => /^スレッド/.test(e.kind)).length;
-      const com = g.items.filter(e => e.kind === "コメント").length;
-      const rest = [...new Set(g.items.filter(e => e.cat !== "push" && !/^スレッド/.test(e.kind) && e.kind !== "コメント").map(e => e.kind))];
-      const parts = [push.length ? `push ${push[push.length - 1].sha}${push.length > 1 ? ` ほか ${push.length - 1}` : ""}` : null,
-        th ? (g.who === author ? `${th} 件に返信` : `${th} 件に指摘`) : null, com ? (com > 1 ? `コメント ${com}` : "コメント") : null, ...rest];
-      g.label = parts.filter(Boolean).join(" · ");
-    }
+    for (const g of groups) g.label = CALC.eventLabel(g.items, g.who === author);
     return groups;
   },
+  // 塊 1 つでしたこと（push・スレッド・コメントは数でまとめ、ほかは種類を 1 回ずつ）
+  eventLabel(items, byAuthor) {
+    const kindOf = e => e.cat === "push" ? "push" : /^スレッド/.test(e.kind) ? "thread" : e.kind === "コメント" ? "comment" : "other";
+    const of = kind => items.filter(e => kindOf(e) === kind);
+    const push = of("push"), threads = of("thread").length, comments = of("comment").length;
+    return [push.length && `push ${push[push.length - 1].sha}${push.length > 1 ? ` ほか ${push.length - 1}` : ""}`,
+      threads && `${threads} 件に${byAuthor ? "返信" : "指摘"}`, comments && (comments > 1 ? `コメント ${comments}` : "コメント"),
+      ...new Set(of("other").map(e => e.kind))].filter(Boolean).join(" · ");
+  },
+  // 「10-15 09:41」を「10/15 09:41」にした字
+  shortDay(when) { return String(when || "").replace(/^(\d{2})-(\d{2}) /, "$1/$2 "); },
   // 出来事の記録の行（時刻・誰・何）。新しい方の cap 個だけを並べ、省いた数を cut に返す。me は私の行（色を変える）
   eventRows(groups, cap) {
-    const day = s => String(s || "").replace(/^(\d{2})-(\d{2}) /, "$1/$2 ");
-    const rows = groups.slice(-cap).map(g => ({ when: g.first === g.last ? day(g.first) : `${day(g.first)}–${day(g.last).slice(-5)}`,
+    const rows = groups.slice(-cap).map(g => ({ when: CALC.shortDay(g.first) + (g.first === g.last ? "" : `–${CALC.shortDay(g.last).slice(-5)}`),
       who: g.who, label: g.label, me: g.who === "自分" }));
     return { rows, cut: groups.length - rows.length };
   },
@@ -89,10 +91,11 @@ const CALC = {
   threadOrder(th) { return th.my_turn || th.side_last || (th.owes && th.owes.length) ? "mine-first" : "theirs-first"; },
   // スレッドの見出しのターンの印。端末の thread_where と同じ言葉。severe は私が返すターン（赤の印）
   threadTurnLabel(th) {
+    const theirs = text => ({ text, severe: false });
     if (th.my_turn) return { text: "自分が返すターン", severe: true };
-    return { text: th.side_last ? `持ち主の側の ${th.side_last} が最後に返している（相手のターン）`
-      : th.owes && th.owes.length ? `${th.owes.join(", ")} が返すターン（相手のターン）`
-      : th.mine ? "自分が最後に発言している（相手のターン）" : "自分は入っていない（他の人同士の会話）", severe: false };
+    if (th.side_last) return theirs(`持ち主の側の ${th.side_last} が最後に返している（相手のターン）`);
+    if (th.owes && th.owes.length) return theirs(`${th.owes.join(", ")} が返すターン（相手のターン）`);
+    return theirs(th.mine ? "自分が最後に発言している（相手のターン）" : "自分は入っていない（他の人同士の会話）");
   },
   // 目次の形（body の class）。wide は窓が広いか、saved は残した開閉（"shut"・"open"・残せなかった時は null）。
   // 広ければ本文の左に並べ（toc-on）、残した開閉で始める。狭ければ閉じた形で始め、開くと本文に重ねる（toc-narrow）。

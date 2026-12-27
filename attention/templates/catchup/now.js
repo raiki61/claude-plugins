@@ -1,7 +1,6 @@
+const app = document.getElementById("app");
+
 // ── 見出し（GitHub の PR の頭と同じ並び） ──
-const views = M.views || [];
-const allView = views.find(v => v.id === "all") || views[views.length - 1];
-const sinceView = views.find(v => v.id === "since");
 const sum = (fs, k) => fs.reduce((a, f) => a + f[k], 0);
 const nFiles = H.files != null ? H.files : allView ? allView.files.length : 0;
 const nAdd = H.additions != null ? H.additions : allView ? sum(allView.files, "add") : 0;
@@ -23,9 +22,7 @@ app.append(el("header", { class: "pr-head" },
     (H.notes || []).map(n => el("span", {}, "· " + n)))));
 
 // ── 5 秒: いまのターン ──
-const T = H.turn || {};
 const mineTurn = T.kind === "mine";
-const next = A.next || [];
 // 変更のセクションの file へ飛ぶ。「前回から」を選び、畳んでいれば開く
 function jump(f, text, cls, viewId) {
   return el("a", { class: cls || "go", href: "#file-" + f.anchor, onclick: e => {

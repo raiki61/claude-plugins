@@ -1,5 +1,4 @@
 const ABOUT = { pr: "この PR がすること", issue: "この issue の中身", commit: "この commit がすること", range: "この範囲がすること", local: "このブランチでしていること" };
-const FIGS = (Array.isArray(A.figure) ? A.figure : A.figure ? [A.figure] : []).filter(f => f && typeof f === "object");
 // 窓が広ければ、左に目次を置き、説明の右に「このセクションの語」を並べる。語の置き方は描いた時の幅で決め、窓の幅を変えても
 // 組み直さない（目次は fitToc が、凡例と図は CSS と mountFigures が窓の幅に追従する）
 const WIDE_AT = 1200;

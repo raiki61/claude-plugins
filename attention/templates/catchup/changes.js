@@ -18,7 +18,6 @@ function drawDiff(target, text) {
   return target;
 }
 const fileName = w => (w.querySelector(".d2h-file-name") || {}).textContent || "";
-const byPath = new Map(views.flatMap(v => v.files).map(f => [f.path, f]));
 
 // ── 5 分: 指摘（GitHub のレビューのスレッドの形） ──
 function thread(th, i) {
