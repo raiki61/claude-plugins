@@ -315,7 +315,7 @@ impl_reasons = {
     and node.func.attr == "append" and isinstance(node.func.value, ast.Name)
     and node.func.value.id == "blocked" and node.args
     and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
-}
+} | set(gate.FILE_FAILED.values())   # 本文ファイルを読まなかった理由は、字でなく表から積む
 compare_keys("止めた理由", {reason for reason, _ in BLOCKED_CASES}, impl_reasons)
 
 # 本文を拾えるべき形

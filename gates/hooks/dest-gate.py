@@ -188,13 +188,21 @@ def retargets(args):
     name = os.path.basename(args[i]) if i < len(args) else ""
     rest = args[i + 1:]
     if name == "gh":
-        sub = cr.subcommand(rest)
-        if sub is None:
-            return False   # サブコマンドを読めない gh は、投稿なら dest_of が宛先不明にする
-        # `gh repo set-default --view`(-v)は今の設定を出すだけ
-        return tuple(sub) in GH_RETARGET_SUBS and not (sub == ("repo", "set-default") and {"-v", "--view"} & set(rest))
-    if name != "git":
-        return False
+        return _gh_retargets(rest)
+    return name == "git" and _git_retargets(rest)
+
+
+def _gh_retargets(rest):
+    """gh の後ろの語の列 rest が、宛先に選ぶ repo を替えうるか(retargets の段)。"""
+    sub = cr.subcommand(rest)
+    if sub is None:
+        return False   # サブコマンドを読めない gh は、投稿なら dest_of が宛先不明にする
+    # `gh repo set-default --view`(-v)は今の設定を出すだけ
+    return tuple(sub) in GH_RETARGET_SUBS and not (sub == ("repo", "set-default") and {"-v", "--view"} & set(rest))
+
+
+def _git_retargets(rest):
+    """git の後ろの語の列 rest が、宛先に選ぶ repo を替えうるか(retargets の段)。"""
     j = 0
     while j < len(rest) and rest[j].startswith("-"):
         j += 2 if rest[j] in GIT_VALUE_OPTS else 1

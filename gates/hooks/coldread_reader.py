@@ -252,6 +252,30 @@ def _meter_number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 and (not isinstance(value, float) or math.isfinite(value)) else None
 
 
+def _dict_or_empty(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _token_meters(usage):
+    """答えの usage のトークンの数(欠測は None)。"""
+    counts = {k: _meter_number(usage.get(k)) for k in
+              ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
+    # API の推論量は output_tokens に含まれる。CLI の result の内訳を使い、無ければ欠測。
+    output, thinking = counts["output_tokens"], _meter_number(_dict_or_empty(usage.get("output_tokens_details")).get("thinking_tokens"))
+    split = output is not None and thinking is not None and output >= thinking
+    cache = _dict_or_empty(usage.get("cache_creation"))
+    return dict(counts, thinking_tokens=thinking, nonthinking_output_tokens=output - thinking if split else None,
+                **{k: _meter_number(cache.get(k)) for k in ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")})
+
+
+def _model_meters(models):
+    """答えの modelUsage の、モデルごとのトークンの数と費用(欠測は None)。"""
+    return {name: dict({k: _meter_number(v.get(k)) for k in
+                        ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "costUSD")},
+                       costBasis="list" if v.get("costBasis") == "list" else None)
+            for name, v in models.items() if isinstance(v, dict)}
+
+
 def _usage_lost(what, exc):
     """使用量の記録の読み書きが崩れたことを、標準エラー(_lost)に加えて、検査の結果の知らせ(READER_NOTICES)にも載せる。"""
     READER_NOTICES.add("読み手の使用量記録の保存・ロック・ローテーションに失敗した。検査結果は返すが、使用量に欠測・重複・記録の消失がありうる。持ち主にこの失敗を1行で伝えること。")
@@ -259,38 +283,18 @@ def _usage_lost(what, exc):
 
 
 def _reader_measure(proc, call, started, status):
-    """公開するのは識別子と使用量の許可リストだけ。欠測は null、例外や結果の本文は保存しない。"""
+    """読み手の 1 回の起動の記録を READER_LOG に 1 行足す。公開するのは識別子と使用量の許可リストだけ。欠測は null、例外や結果の
+    本文は保存しない。"""
     try:
-        result = json.loads(_child_text(proc.stdout))
+        result = _dict_or_empty(json.loads(_child_text(proc.stdout)))
     except (ValueError, UnicodeError):
-        result = None   # 答えの検査は別で止める。ここは欠測として記録する
-    result = result if isinstance(result, dict) else {}
-    usage = result.get("usage") or {}
-    usage = usage if isinstance(usage, dict) else {}
-    counts = {k: _meter_number(usage.get(k)) for k in
-              ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
-    # API の推論量は output_tokens に含まれる。CLI の result の内訳を使い、無ければ欠測。
-    details = usage.get("output_tokens_details")
-    thinking_total = _meter_number(details.get("thinking_tokens")) if isinstance(details, dict) else None
-    counts.update(thinking_tokens=thinking_total,
-                  nonthinking_output_tokens=counts["output_tokens"] - thinking_total
-                  if counts["output_tokens"] is not None and thinking_total is not None
-                  and counts["output_tokens"] >= thinking_total else None)
-    cache = usage.get("cache_creation")
-    counts.update({k: _meter_number(cache.get(k)) if isinstance(cache, dict) else None
-                   for k in ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")})
-    models = result.get("modelUsage")
-    models = models if isinstance(models, dict) else {}
+        result = {}   # 答えの検査は別で止める。ここは欠測として記録する
+    session = result.get("session_id")
     row = dict(call, timestamp=time.time(), duration_seconds=round(time.monotonic() - started, 3),
                status=status, returncode=proc.returncode,
-               reader_session_id=result.get("session_id") if isinstance(result.get("session_id"), str) and result["session_id"]
-               else call.get("reader_session_id"),
-               models={name: dict({k: _meter_number(v.get(k)) for k in
-                                  ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "costUSD")},
-                                  costBasis="list" if v.get("costBasis") == "list" else None)
-                       for name, v in models.items() if isinstance(v, dict)},
-               usage=counts, num_turns=_meter_number(result.get("num_turns")),
-               total_cost_usd=_meter_number(result.get("total_cost_usd")))
+               reader_session_id=session if isinstance(session, str) and session else call.get("reader_session_id"),
+               models=_model_meters(_dict_or_empty(result.get("modelUsage"))), usage=_token_meters(_dict_or_empty(result.get("usage"))),
+               num_turns=_meter_number(result.get("num_turns")), total_cost_usd=_meter_number(result.get("total_cost_usd")))
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
         rotate(READER_LOG, LOG_MAX, _usage_lost)

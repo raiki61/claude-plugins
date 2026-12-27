@@ -82,7 +82,8 @@ def classify(args, heredoc_bodies, live_substitution=False, ctx=None, live_varia
     # 一つずつ実際に発火させて突合するため、ここだけは別経路(return の直書き)を作らない。
     # 縛れるのは倒れ先だけで、候補(candidates)側の網羅は機械では言えない——抽出した文字列が
     # 本文かどうかは判定できないので、候補を足す経路は人が読んで守る。
-    # 試験は `blocked.append("…")` の形の字だけを集めるので、メソッドの中でも blocked の名前で積む(self.… で積まない)。
+    # 試験は `blocked.append("…")` の形の字と、本文ファイルを読まなかった理由の表(coldread_values の FILE_FAILED)の値を集めるので、
+    # メソッドの中でも blocked の名前で積む(self.… で積まない)。
     sink = BodySink(heredoc_bodies, live_substitution, ctx, live_variable)
     _GhArgs(args, sink).read()
     return sink.candidates, sink.blocked
@@ -172,37 +173,39 @@ class _GhArgs:
     def _api_flag(self, i, name, val):
         """gh api の旗 1 つ。-f・-F のフィールドのうち本文の物と、--input の中身を積む。graphql のフィールドは積まずに gql_fields に
         溜める(_graphql が後でまとめて読む)。値に次の語を取ったら、その位置を返す。"""
-        args, n, add = self.args, self.n, self.sink.add
-        blocked, fed_path, is_graphql, is_gist = self.sink.blocked, self.fed_path, self.is_graphql, self.is_gist
         if name in ("-f", "-F", "--field", "--raw-field"):
-            if val is None and i + 1 < n:
-                i += 1
-                val = args[i]
+            i, val = self._value(i, val)
             if val and "=" in val:
-                key = val.split("=", 1)[0]
-                fval = word_tail(val, len(key) + 1)
-                typed = name in ("-F", "--field")
-                if fed_path and (key == "query" or GIST_CONTENT_RE.fullmatch(key)):
-                    blocked.append("xargs・find -exec などが足す引数")
-                elif is_graphql:
-                    self.gql_fields[key] = (typed, fval)
-                elif key == "body" or key.endswith("[body]") or (is_gist and GIST_CONTENT_RE.fullmatch(key)):
-                    # comments[][body] は review の行コメント(gh api の配列のフィールドの書き方)
-                    if typed and fval.startswith("@"):
-                        add("file", "@-" if fval == "@-" else fval[1:])
-                    else:
-                        add("text", fval)
+                self._api_field(val, typed=name in ("-F", "--field"))
         elif name == "--input":
-            if val is None and i + 1 < n:
-                i += 1
-                val = args[i]
-            add("json", val or "")
+            i, val = self._value(i, val)
+            self.sink.add("json", val or "")
         return i
+
+    def _value(self, i, val):
+        """旗の値。融合形の値 val が在ればそれ、無ければ次の語。(読み終えた語の位置, 値か None)。"""
+        return (i + 1, self.args[i + 1]) if val is None and i + 1 < self.n else (i, val)
+
+    def _api_field(self, field, typed):
+        """gh api のフィールド 1 つ(key=値)。typed は、値の @ をファイルと読む旗(-F・--field)か。"""
+        blocked = self.sink.blocked
+        key = field.split("=", 1)[0]
+        fval = word_tail(field, len(key) + 1)
+        if self.fed_path and (key == "query" or GIST_CONTENT_RE.fullmatch(key)):
+            blocked.append("xargs・find -exec などが足す引数")
+        elif self.is_graphql:
+            self.gql_fields[key] = (typed, fval)
+        elif key == "body" or key.endswith("[body]") or (self.is_gist and GIST_CONTENT_RE.fullmatch(key)):
+            # comments[][body] は review の行コメント(gh api の配列のフィールドの書き方)
+            if typed and fval.startswith("@"):
+                self.sink.add("file", "@-" if fval == "@-" else fval[1:])
+            else:
+                self.sink.add("text", fval)
 
     def _gh_flag(self, i, name, val):
         """gh api でないサブコマンドの旗 1 つ。本文の旗(LONG_TEXT_FLAGS・SHORT_TEXT_FLAGS)なら値を積む。値に次の語を取ったら、
         その位置を返す。"""
-        args, n, sub, add = self.args, self.n, self.sub, self.sink.add
+        sub = self.sub
         kind = LONG_TEXT_FLAGS.get(name)
         if (name, sub) in LONG_FLAG_NOT_BODY:
             kind = None
@@ -210,10 +213,8 @@ class _GhArgs:
             short_kind, posting = SHORT_TEXT_FLAGS[name]
             kind = short_kind if sub in posting else None
         if kind:
-            if val is None and i + 1 < n:
-                i += 1
-                val = args[i]
-            add(kind, val or "")
+            i, val = self._value(i, val)
+            self.sink.add(kind, val or "")
         return i
 
     def _positionals(self):

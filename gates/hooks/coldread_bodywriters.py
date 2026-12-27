@@ -66,19 +66,21 @@ class FileWriters:
             found.extend(self._redirect_writers(j, c, target, base))
             at = command_start(c.args)
             if j != self.k and at < len(c.args) and os.path.basename(c.args[at]) not in READ_ONLY_CMDS:
-                for t in c.args[1:]:
-                    tv = self.var(t) or t
-                    if os.path.basename(tv.rstrip("/")) == base:
-                        found.append("writer")
-                # 書き込み先が解けない $ を持つ(`cp /etc/hosts "$F"` の F が外で決まる)と、本文ファイルを書くかを決められない。
-                # 前は字のままの "$F" の名前を照合して書き手に数えず、gh の前に書き換わる古いファイルを読んでいた
-                if _dest_unresolved(c.args, at, self.var):
-                    found.append("writer")
-                # 名前をヒアドキュメントの中に持つ書き手(`python3 - <<'EOF'` の中で open(p, 'w'))も数える。数えないと、フックは
-                # 書き換える前のファイルを読み、直した後の本文に消した文の指摘を出し続けた(2026-10-29 の PR の本文の更新で 4 回。タスク 6d61ca)。
-                # 名前を字として持つだけで数える(読むだけの台本も止める)のは承知の上で、止めても書き換えと投稿を分ければ通る
-                if any(named.search(body) for body in own_heredocs(c.args, self.heredocs)):
-                    found.append("writer")
+                found.extend(self._argument_writers(c.args, at, base, named))
+        return found
+
+    def _argument_writers(self, args, at, base, named):
+        """_writers_in_commands の、書きうるコマンド(at 番目の語がコマンド名)の引数とヒアドキュメントの書き手。"writer" を並べて返す。"""
+        found = ["writer" for t in args[1:] if os.path.basename((self.var(t) or t).rstrip("/")) == base]
+        # 書き込み先が解けない $ を持つ(`cp /etc/hosts "$F"` の F が外で決まる)と、本文ファイルを書くかを決められない。
+        # 前は字のままの "$F" の名前を照合して書き手に数えず、gh の前に書き換わる古いファイルを読んでいた
+        if _dest_unresolved(args, at, self.var):
+            found.append("writer")
+        # 名前をヒアドキュメントの中に持つ書き手(`python3 - <<'EOF'` の中で open(p, 'w'))も数える。数えないと、フックは
+        # 書き換える前のファイルを読み、直した後の本文に消した文の指摘を出し続けた(2026-10-29 の PR の本文の更新で 4 回。タスク 6d61ca)。
+        # 名前を字として持つだけで数える(読むだけの台本も止める)のは承知の上で、止めても書き換えと投稿を分ければ通る
+        if any(named.search(body) for body in own_heredocs(args, self.heredocs)):
+            found.append("writer")
         return found
 
     def _redirect_writers(self, j, c, target, base):

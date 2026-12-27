@@ -135,27 +135,28 @@ def _same_words(old, fixed, new):
 def _changed(base_lines, lines, fixed=None):
     """今の版で書き換えた行の範囲 [(始め, 終わり)]。消しただけの所は、その前後の行。fixed は base_lines を語の置き換え
     (branch-check の --fixer)に通した行の並び(base_lines と同じ数)で、語の置き換えだけの行(_same_words)は書き換えに数えない。"""
-    n, out = len(lines), []
-
-    def mark(j1, j2):
-        out.append((j1, j2) if j2 > j1 else (max(0, j1 - 1), min(n, j1 + 1)))
-
+    found = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, base_lines, lines, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
         if fixed is None or tag != "replace":
-            mark(j1, j2)
-            continue
-        # 書き換えた所の中を、置き換えた前の行ともう一度比べ、行の数がそろう所は 1 行ずつ語の置き換えだけの行かを見る
-        sub = difflib.SequenceMatcher(None, fixed[i1:i2], lines[j1:j2], autojunk=False)
-        for t, a1, a2, b1, b2 in sub.get_opcodes():
-            if t == "replace" and a2 - a1 == b2 - b1:
-                for k in range(a2 - a1):
-                    if not _same_words(base_lines[i1 + a1 + k], fixed[i1 + a1 + k], lines[j1 + b1 + k]):
-                        mark(j1 + b1 + k, j1 + b1 + k + 1)
-            elif t != "equal":
-                mark(j1 + b1, j1 + b2)
-    return [(a, b) for a, b in out if b > a]
+            found.append((j1, j2))
+        else:
+            found += [(j1 + a, j1 + b) for a, b in _reworded(base_lines[i1:i2], fixed[i1:i2], lines[j1:j2])]
+    spans = [(a, b) if b > a else (max(0, a - 1), min(len(lines), a + 1)) for a, b in found]   # 幅の無い所は、消しただけの所
+    return [(a, b) for a, b in spans if b > a]
+
+
+def _reworded(old, fixed, new):
+    """書き換えた所(前の行 old → 今の行 new)のうち、語の置き換えだけでない行の範囲 [(始め, 終わり)](new の中の番号)。
+    置き換えた前の行 fixed ともう一度比べ、行の数がそろう所は 1 行ずつ、語の置き換えだけの行かを見る。"""
+    found = []
+    for tag, a1, a2, b1, b2 in difflib.SequenceMatcher(None, fixed, new, autojunk=False).get_opcodes():
+        if tag == "replace" and a2 - a1 == b2 - b1:
+            found += [(b, b + 1) for a, b in zip(range(a1, a2), range(b1, b2)) if not _same_words(old[a], fixed[a], new[b])]
+        elif tag != "equal":
+            found.append((b1, b2))
+    return found
 
 
 def _paragraph(lines, a, b):

@@ -161,6 +161,18 @@ def defines_function(cmds):
     return False
 
 
+def _read_up_to(fd, size):
+    """fd から、終わりまでか size バイトまでを読む(os.read は 1 回で全部を返すとは限らない)。"""
+    chunks, left = [], size
+    while left > 0:
+        chunk = os.read(fd, left)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        left -= len(chunk)
+    return b"".join(chunks)
+
+
 def read_body_file(path):
     """通常のファイルを UTF-8 で読む → (本文, None) か (None, 理由)。理由は unreadable・notreg・large・utf8。
 
@@ -181,18 +193,11 @@ def read_body_file(path):
             return None, "notreg"
         if st.st_size > limit:
             return None, "large"
-        chunks, got = [], 0
-        while got <= limit:
-            chunk = os.read(fd, limit + 1 - got)
-            if not chunk:
-                break
-            chunks.append(chunk)
-            got += len(chunk)
+        data = _read_up_to(fd, limit + 1)
     except OSError:
         return None, "unreadable"
     finally:
         os.close(fd)
-    data = b"".join(chunks)
     if len(data) != st.st_size:
         return None, "unreadable"
     try:

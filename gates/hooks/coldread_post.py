@@ -139,6 +139,11 @@ class _Post:
         if not SEND_WORD_RE.search(command):
             allow()
 
+    def _refuse_skip(self):
+        """もう効かない逃げ道の印が在ったことを記録し、書き手に伝える(検査は続ける)。"""
+        log_line(SKIP_LOG, "refused\t" + self.command[:200].replace("\n", " "))
+        self.skip_note = SKIP_REFUSED_NOTE
+
     def _analyze(self):
         """長さの上限・逃げ道の印を見てから、コマンドを解析する(Analysis)。解析できなければ止める。"""
         command = self.command
@@ -146,8 +151,7 @@ class _Post:
         # 前処理だけでフックが時間切れになり、時間切れの PreToolUse は止めずに通る。上限の内側では 1 回だけ prepare を回し、
         # 逃げ道の読みと解析で同じ結果を使う
         if SKIP_PREFIX_RE.match(command) and len(command) > MAX_LEN:
-            log_line(SKIP_LOG, "refused\t" + command[:200].replace("\n", " "))
-            self.skip_note = SKIP_REFUSED_NOTE
+            self._refuse_skip()
 
         # 解析の失敗は例外の形でも起こりうる(壊れた JSON の再帰・想定外の入力)。
         # 「引用が閉じない」を deny にしているのに例外だけ素通りでは、検査を避ける口になる。
@@ -169,8 +173,7 @@ class _Post:
         except Exception:
             skip = None   # 飛ばしの印は断るだけなので、読めなくても下の検査へ進む(ここで落ちるとフックが倒れ、無検査で通る)
         if skip:
-            log_line(SKIP_LOG, "refused\t" + command[:200].replace("\n", " "))
-            self.skip_note = SKIP_REFUSED_NOTE
+            self._refuse_skip()
 
         try:
             analysis = analyze(command, self.cwd, prepared)
@@ -214,40 +217,49 @@ class _Post:
         """読み手に渡す画面(_View)。投稿先がスレッドなら、読み手が画面で既に見ているものを取って渡す。取れなければ
         文脈ゼロに倒す——検査は走らせ、画面に有るものへの詰まりは無視してよいと書き手に伝える。"""
         body = picked.body
-        screen, screen_error, screen_note = None, None, ""
+        screen, screen_note = None, ""
         if picked.owner_only:
             screen_note = ("読んだのは結果報告のうち、担当者が持ち主(owner:choose・owner:confirm)の未解決の質問だけ。持ち主は会話の文脈を"
                            "持たずに読むので、直すのはその疑問の文(要約のほかの所は AI の会話が読むので見ていない)。")
         sub, sub_args, sub_cwd = analysis.call_of(body)
         noun = NEW_ITEM_SUBS.get(sub) if dest is None else None
         if dest is not None:
-            # 画面は gh が走る場所で引く(前の `cd 別のリポジトリ &&` を読んだ所)。その場所が前の cd・-C で読めず、
-            # 宛先の repo も書いていなければ、どのリポジトリのスレッドか分からないので引かない(フックの場所で引くと、
-            # 別のリポジトリの同じ番号のスレッドを画面として渡してしまう)
-            place = analysis.run_place(body, self.cwd)
-            try:
-                if place is None and dest[1] is None:
-                    raise RuntimeError("gh が走る場所が前の cd で決まらず、どのリポジトリのスレッドか分からない")
-                screen = screen_for(dest, place or "", body, replaces_body(sub))
-            except Exception as exc:
-                screen_error = str(exc)[:120]
-            if screen is None:
-                screen_note = (
-                    "投稿先はスレッドだが、画面の中身(題・元の指摘・これまでの返信)を gh で取れなかった(%s)ので"
-                    "文脈ゼロで読んだ。画面に有るもの(PR/issue 番号・相手の名前・元の指摘)への詰まりは無視してよい。"
-                    % screen_error)
+            screen, missed = self._thread_screen(dest, analysis.run_place(body, self.cwd), body, sub)
         elif noun:
-            # 新しい PR/issue。画面を組む途中の失敗でゲートを落とさない(落ちると無検査で通る)
-            try:
-                screen, missed = new_item_screen(sub, sub_args, sub_cwd, body)
-            except Exception as exc:
-                missed = ["画面の全部(%s)" % str(exc)[:80]]
-            if missed:
-                screen_note = (
-                    "新しい %s の画面に出るもののうち、%s を gh で取れなかったので読み手に渡していない。"
-                    "それへの詰まりは無視してよい。" % (noun, "・".join(missed)))
+            screen, missed = self._new_screen(noun, sub, sub_args, sub_cwd, body)
+        else:
+            missed = ""
         mode = ("new" if noun else "screen") if screen else "cold"
-        return _View(screen, screen_note, noun, mode)
+        return _View(screen, missed or screen_note, noun, mode)
+
+    @staticmethod
+    def _thread_screen(dest, place, body, sub):
+        """投稿先のスレッドの (画面か None, 取れなかったときに書き手へ伝える文)。"""
+        # 画面は gh が走る場所 place で引く(前の `cd 別のリポジトリ &&` を読んだ所)。その場所が前の cd・-C で読めず、
+        # 宛先の repo も書いていなければ、どのリポジトリのスレッドか分からないので引かない(フックの場所で引くと、
+        # 別のリポジトリの同じ番号のスレッドを画面として渡してしまう)
+        screen = error = None
+        try:
+            if place is None and dest[1] is None:
+                raise RuntimeError("gh が走る場所が前の cd で決まらず、どのリポジトリのスレッドか分からない")
+            screen = screen_for(dest, place or "", body, replaces_body(sub))
+        except Exception as exc:
+            error = str(exc)[:120]
+        if screen is not None:
+            return screen, ""
+        return None, ("投稿先はスレッドだが、画面の中身(題・元の指摘・これまでの返信)を gh で取れなかった(%s)ので"
+                      "文脈ゼロで読んだ。画面に有るもの(PR/issue 番号・相手の名前・元の指摘)への詰まりは無視してよい。" % error)
+
+    @staticmethod
+    def _new_screen(noun, sub, sub_args, sub_cwd, body):
+        """新しい PR・issue(noun)の (画面か None, 取れなかった物が在るときに書き手へ伝える文)。"""
+        screen = None
+        try:   # 画面を組む途中の失敗でゲートを落とさない(落ちると無検査で通る)
+            screen, missed = new_item_screen(sub, sub_args, sub_cwd, body)
+        except Exception as exc:
+            missed = ["画面の全部(%s)" % str(exc)[:80]]
+        return screen, ("新しい %s の画面に出るもののうち、%s を gh で取れなかったので読み手に渡していない。"
+                        "それへの詰まりは無視してよい。" % (noun, "・".join(missed)) if missed else "")
 
     def _prompt(self, view, picked):
         """読み手への依頼文と、前の回の記録・この回の番号。同じ投稿の書き直しなら、前の回の指摘と直しを読み手に渡す(FOLLOWUP_NOTE)。

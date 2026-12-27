@@ -287,6 +287,32 @@ def _bash_docs(payload):
     return found, snap, bases
 
 
+def _queue(pending, paths):
+    """paths を待ちの一覧 pending に書き足す。書けなければ知らせて False。"""
+    try:
+        os.makedirs(DOC_DIR, exist_ok=True)
+        with locked(DOC_PENDING_LOCK, _lost), open(pending, "a", encoding="utf-8") as f:   # 読む口が一覧を取るのと同じロック(_take_pending)
+            f.write("".join(p + "\n" for p in paths))
+    except OSError as exc:
+        _lost("待ちの一覧に書けない(この文書はターンの終わりに読まれない)", exc)
+        return False
+    return True
+
+
+def _base_entry(path, resp, snap, bases):
+    """文書 path の書く前の版の控え(_keep_base に渡す形)。前の版が無ければ {}(全体を読む)。resp は書くツールの答え、snap は
+    Bash が走る前の控え、bases は書いた役の commit ごとの前の版(_bash_docs)。"""
+    if isinstance(resp.get("originalFile"), str):
+        return {"text": resp["originalFile"]}
+    if resp.get("type") == "create":
+        return {}   # Write で新しく作った文書
+    if path in bases:
+        return _rev_entry(path, snap["root"], bases[path]) if bases[path] else {}   # 書いた役の commit の前の版(最初の commit なら全体)
+    if snap and snap.get("root") and snap.get("head"):
+        return _rev_entry(path, snap["root"], snap["head"])
+    return _rev_entry(path)
+
+
 def docs_record(payload):
     """PostToolUse: 書いた文書のパスを書いた役の待ちの一覧に足し、書く前の版(の在り処)を控える。読まない・止めない。"""
     tool = payload.get("tool_name")
@@ -297,15 +323,7 @@ def docs_record(payload):
     else:
         paths = _tool_docs(payload)
     paths = [p for p in dict.fromkeys(paths) if p.lower().endswith(DOC_EXTS)]
-    if not paths:
-        return
-    try:
-        os.makedirs(DOC_DIR, exist_ok=True)
-        pending = _pending(*_who(payload))
-        with locked(DOC_PENDING_LOCK, _lost), open(pending, "a", encoding="utf-8") as f:   # 読む口が一覧を取るのと同じロック(_take_pending)
-            f.write("".join(p + "\n" for p in paths))
-    except OSError as exc:
-        _lost("待ちの一覧に書けない(この文書はターンの終わりに読まれない)", exc)
+    if not paths or not _queue(_pending(*_who(payload)), paths):
         return
     now = time.time()
     _note(DOC_CLAIMS, [{"p": os.path.realpath(p), "r": _role(*_who(payload)), "t": now} for p in paths])
@@ -315,14 +333,4 @@ def docs_record(payload):
     for p in paths:
         if os.path.exists(_base_file(where, p)):
             continue   # この回の前の版はもう控えてある(git を呼ばずに済ませる)
-        if isinstance(resp.get("originalFile"), str):
-            entry = {"text": resp["originalFile"]}
-        elif resp.get("type") == "create":
-            entry = {}   # Write で新しく作った文書
-        elif p in bases:
-            entry = _rev_entry(p, snap["root"], bases[p]) if bases[p] else {}   # 書いた役の commit の前の版(最初の commit なら全体)
-        elif snap and snap.get("root") and snap.get("head"):
-            entry = _rev_entry(p, snap["root"], snap["head"])
-        else:
-            entry = _rev_entry(p)
-        _keep_base(where, p, entry)
+        _keep_base(where, p, _base_entry(p, resp, snap, bases))

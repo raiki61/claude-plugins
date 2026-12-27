@@ -23,6 +23,20 @@ def word_tail(tok, start):
     return w
 
 
+# 本文ファイルを読まなかった理由(ctx.read が返すキー)ごとの説明。直し方が違うので語を分ける。理由を足したら、実際に止まる例を
+# tests/coldread-table-case.py の BLOCKED_CASES に足すまで赤い
+FILE_FAILED = {
+    "path": "本文ファイルのパスが決まらない",
+    "writer": "本文ファイルを同じコマンドの中で書き換えうる",
+    "notreg": "本文ファイルが通常のファイルでない",
+    "large": "本文ファイルが上限より大きい",
+    "utf8": "本文ファイルが UTF-8 でない",
+    "unreadable": "本文ファイルを読めない",
+    "expand": "区切りを引用しないヒアドキュメントの展開",
+    "noctx": "実ファイル指定",   # ctx の無い呼び手(destgate)
+}
+
+
 class BodySink:
     """本文旗の値を判定して積む口。積んだ物は candidates(読ませる本文候補)と blocked(検査できない本文の説明)。
 
@@ -38,24 +52,8 @@ class BodySink:
         self.heads = live_substitution if isinstance(live_substitution, list) else []
 
     def _file_failed(self, why):
-        """本文ファイルを読まなかった理由を blocked へ積む(理由ごとに直し方が違うので語を分ける)。"""
-        blocked = self.blocked
-        if why == "path":
-            blocked.append("本文ファイルのパスが決まらない")
-        elif why == "writer":
-            blocked.append("本文ファイルを同じコマンドの中で書き換えうる")
-        elif why == "notreg":
-            blocked.append("本文ファイルが通常のファイルでない")
-        elif why == "large":
-            blocked.append("本文ファイルが上限より大きい")
-        elif why == "utf8":
-            blocked.append("本文ファイルが UTF-8 でない")
-        elif why == "unreadable":
-            blocked.append("本文ファイルを読めない")
-        elif why == "expand":
-            blocked.append("区切りを引用しないヒアドキュメントの展開")
-        else:   # ctx の無い呼び手(destgate)
-            blocked.append("実ファイル指定")
+        """本文ファイルを読まなかった理由を blocked へ積む。"""
+        self.blocked.append(FILE_FAILED.get(why, FILE_FAILED["noctx"]))
 
     def _read_file(self, value):
         """本文ファイルの中身。読めなければ理由を blocked へ積んで None。"""
@@ -94,18 +92,7 @@ class BodySink:
         not_body = False
         # gh api --input の中身は本文とは限らない(secrets の暗号値・設定の JSON 等)。
         # 本文の位置(.body と review の comments[].body)の中身だけを読ませる。
-        if value in ("-", ""):
-            raws = self.heredoc_bodies
-            if any(isinstance(b, Expands) for b in raws):
-                self._file_failed("expand")
-                raws = []
-            elif not raws:
-                # パイプ・別プロセスからの stdin と、ヒアドキュメントを取り損ねた形は
-                # ここでは区別できない。兄弟の file 分岐と同じ向きに倒す。
-                blocked.append("別プロセスからの stdin 渡し")
-        else:
-            raws = [t for t in (self._read_file(value),) if t is not None]
-        for raw in raws:
+        for raw in self._json_inputs(value):
             body, why = json_bodies(raw)
             if why == "json":
                 blocked.append("JSON として読めない --input")
@@ -118,6 +105,21 @@ class BodySink:
             else:
                 not_body = True  # 本文らしい長さの文字列を持たない JSON
         return not_body
+
+    def _json_inputs(self, value):
+        """--input の値 value が指す JSON の字の並び。読めなければ理由を blocked へ積んで []。"""
+        blocked = self.blocked
+        if value not in ("-", ""):
+            text = self._read_file(value)
+            return [] if text is None else [text]
+        if any(isinstance(b, Expands) for b in self.heredoc_bodies):
+            self._file_failed("expand")
+            return []
+        if not self.heredoc_bodies:
+            # パイプ・別プロセスからの stdin と、ヒアドキュメントを取り損ねた形は
+            # ここでは区別できない。兄弟の file 分岐と同じ向きに倒す。
+            blocked.append("別プロセスからの stdin 渡し")
+        return self.heredoc_bodies
 
     def _add_text(self, value):
         """本文の字を直に渡す旗(--body など)の値。"""
@@ -188,6 +190,16 @@ GQL_BODY_FIELD_RE = re.compile(r"""(?<![\w$])(?:body|readme)\s*:\s*""")
 GQL_STRING_RE = re.compile(r'"""(.*?)"""|"((?:[^"\\]|\\.)*)"|\$([A-Za-z_]\w*)', re.S)
 
 
+def _gql_literal(v):
+    """GQL_STRING_RE が当たった字の列(ブロック文字列か文字列)の中身。"""
+    if v.group(1) is not None:
+        return v.group(1)
+    try:
+        return json.loads('"%s"' % v.group(2))
+    except ValueError:
+        return v.group(2)
+
+
 def graphql_bodies(query, fields, field):
     """mutation の本文のフィールドの値の列。値が決まらないフィールドが 1 つでも在れば None(止める)。
 
@@ -200,19 +212,14 @@ def graphql_bodies(query, fields, field):
         v = GQL_STRING_RE.match(query, m.end())
         if v is None:
             return None   # 入れ物の変数・列挙など、文字列でない値
-        if v.group(1) is not None:
-            texts.append(v.group(1))
-        elif v.group(2) is not None:
-            try:
-                texts.append(json.loads('"%s"' % v.group(2)))
-            except ValueError:
-                texts.append(v.group(2))
-        else:
-            name = v.group(3)
-            if name not in fields:
-                return None
+        name = v.group(3)
+        if name is None:
+            texts.append(_gql_literal(v))
+        elif name in fields:
             used.add(name)
             texts.append(field(*fields[name]))
+        else:
+            return None
     for key, value in fields.items():
         if key not in used and (key == "body" or key.endswith("[body]")):
             texts.append(field(*value))

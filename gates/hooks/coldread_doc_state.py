@@ -76,28 +76,37 @@ def _ledger(path):
         except (OSError, UnicodeDecodeError) as exc:
             _lost("帳面を読めない(%s)" % path, exc)
             return []
-        rows, bad = [], 0
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except ValueError as exc:
-                _lost("帳面の行を読めない(%s)" % path, exc)
-                bad += 1
-                continue
-            if isinstance(row, dict):
-                rows.append(row)
-            else:
-                _lost("帳面の行が object でない(%s)" % path, line[:80])
-                bad += 1
+        rows = _ledger_rows(path, lines)
+        return _drop_old_rows(path, rows, len(lines) - len(rows))
+
+
+def _ledger_rows(path, lines):
+    """帳面の行 lines のうち、JSON の物(dict)として読めた物。読めない行は _lost で知らせて飛ばす。"""
+    rows = []
+    for line in lines:
         try:
-            if os.path.getsize(path) > LEDGER_MAX:
-                cut = time.time() - DOC_SNAP_KEEP
-                rows = [r for r in rows if (r.get("t1") or r.get("t") or 0) >= cut]
-                replace_text(path, json_lines(rows))
-                if bad:   # 書き直しは読めた行だけを残す。読めなかった行も消えたことを、消えた後に分かるように残す
-                    _lost("帳面の古い行を捨てるときに、読めない行も捨てた(%s)" % path, "%d 行" % bad)
-        except OSError as exc:
-            _lost("帳面の古い行を捨てられない(%s)" % path, exc)
+            row = json.loads(line)
+        except ValueError as exc:
+            _lost("帳面の行を読めない(%s)" % path, exc)
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+        else:
+            _lost("帳面の行が object でない(%s)" % path, line[:80])
+    return rows
+
+
+def _drop_old_rows(path, rows, bad):
+    """帳面が LEDGER_MAX を超えていたら、DOC_SNAP_KEEP より古い行を捨てて書き直す。残した行を返す。bad は読めなかった行の数。"""
+    try:
+        if os.path.getsize(path) > LEDGER_MAX:
+            cut = time.time() - DOC_SNAP_KEEP
+            rows = [r for r in rows if (r.get("t1") or r.get("t") or 0) >= cut]
+            replace_text(path, json_lines(rows))
+            if bad:   # 書き直しは読めた行だけを残す。読めなかった行も消えたことを、消えた後に分かるように残す
+                _lost("帳面の古い行を捨てるときに、読めない行も捨てた(%s)" % path, "%d 行" % bad)
+    except OSError as exc:
+        _lost("帳面の古い行を捨てられない(%s)" % path, exc)
     return rows
 
 

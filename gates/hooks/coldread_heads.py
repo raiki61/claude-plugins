@@ -344,8 +344,11 @@ def gh_calls(tokens):
         return []
     if _is_gh(tokens[i]):
         return [_gh_call(tokens, i)]
-    if _base(tokens[i]) not in FIND_NAMES:
-        return []
+    return _find_exec_calls(tokens, i) if _base(tokens[i]) in FIND_NAMES else []
+
+
+def _find_exec_calls(tokens, i):
+    """gh_calls の、i 番目の語が find のコマンドの、-exec などの後ろの gh の呼び出しの列。"""
     fed = any(_base(t) in FEEDERS for t in tokens[:i])   # xargs が find に足す語は、別の -exec にもなりうる
     marks = [t for t in tokens if HEREDOC_MARK_RE.fullmatch(t)]
     calls, k, n = [], i + 1, len(tokens)

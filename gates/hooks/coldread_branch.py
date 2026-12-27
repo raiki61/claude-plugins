@@ -3,6 +3,7 @@ import concurrent.futures
 import hashlib
 import importlib.util
 import os
+import typing
 
 from coldread_lib import git_bytes, git_text
 from coldread_common import READER_NOTICES
@@ -199,26 +200,44 @@ def branch_check(argv):
     notes, stuck, counts, down, fresh, failed = _branch_read(picked)
     # ターンの終わりの読みと重ねない。覚えるのは読み終えた文書だけ(読み手が落ちた文書を覚えると、ターンの終わりの読みも
     # 読んだ物として飛ばし、どこでも読まれない。_read_claimed が読めなかった物を _forget するのと同じ)
-    _remember([hashlib.sha256(text.encode("utf-8")).hexdigest() for rel, text, *_ in picked if rel not in failed])
+    _remember([hashlib.sha256(doc.text.encode("utf-8")).hexdigest() for doc in picked if doc.rel not in failed])
     where = _write_findings("branch", "\n\n".join(("coldread が、メインブランチに入れる前にブランチの文書を読んだ指摘(分かれ目 %s)。" % mb[:8], *notes))) \
         if notes else None
     _branch_report(picked, stuck, counts, down, fresh, unread, where)
     return 1 if stuck or down or unread else 0
 
 
+class _BranchDoc(typing.NamedTuple):
+    """ブランチの文書のうち、読むと決めた 1 本。"""
+    rel: str       # ルートからのパス
+    text: str      # 今の版の字
+    body: object   # 読み手に読ませる本文(前の回から字が変わらなければ None)
+    focus: bool    # body が、書き換えた所の抜き出しか
+    key: object    # 判定を覚える鍵(body が None なら None)
+    old: object    # 分かれ目の版の字(ブランチが足した文書は None)
+    premise: str   # スキルのフォルダの補足(skill_premise)
+    last: object   # 前の回の控え(_load_last。無ければ None)
+    lpath: object  # 前の回の控えの場所(覚えないブランチは None)
+
+
+def _branch_text(root, tip, rel, full):
+    """文書の今の版の字。--land が文書を読む commit(WORKS_LAND_TIP)を HEAD と別に渡したとき(tip)は、その commit の字を読んで控える。"""
+    text = _tip_text(root, tip, rel) if tip else None
+    if text is None:
+        with open(full, encoding="utf-8") as f:
+            text = f.read()
+    return text
+
+
 def _branch_picked(root, mb, docs, where, tip, fixer):
-    """ブランチの文書 docs のうち読む物 [(rel, 字, 読ませる本文, 抜き出しか, 判定の鍵, 前の版, 前提, 前の回, 前の回の控え)] と、
-    開けなかった文書の訳の並び。生成物の印・短い・読まない印・分かれ目から書き換えの無い物と、前の回から変わらない物は外す。"""
+    """ブランチの文書 docs のうち読む物(_BranchDoc)の並びと、開けなかった文書の訳の並び。生成物の印・短い・読まない印・分かれ目から
+    書き換えの無い物と、前の回から変わらない物は外す。"""
     generated = _generated([full for _, full in docs]) if docs else set()
     moved = _moved_lines(root, mb) if docs else set()
     picked, unread = [], []
     for rel, full in docs:
-        # --land が文書を読む commit(WORKS_LAND_TIP)を HEAD と別に渡したときは、その commit の字を読んで控える
-        text = _tip_text(root, tip, rel) if tip else None
         try:
-            if text is None:
-                with open(full, encoding="utf-8") as f:
-                    text = f.read()
+            text = _branch_text(root, tip, rel, full)
         except FileNotFoundError:  # noqa: S112
             continue   # ブランチが書いた後に作業ツリーで消した文書(main へは入らない)
         except (OSError, UnicodeDecodeError) as exc:
@@ -237,7 +256,7 @@ def _branch_picked(root, mb, docs, where, tip, fixer):
         body = None if part == "" else text if part is None else part
         premise = skill_premise(full)
         key = _cache_key(doc_prompt(body, bool(part), premise)) if body is not None else None
-        picked.append((rel, text, body, bool(part), key, old, premise, last, lpath))
+        picked.append(_BranchDoc(rel, text, body, bool(part), key, old, premise, last, lpath))
     return picked, unread
 
 
@@ -246,9 +265,9 @@ def _branch_read(picked):
     読めなかった rel の集合) にまとめる。判定は _branch_verdict(覚えた判定が在れば読み直さない)。"""
     notes, stuck, counts, down, fresh, failed = [], [], {"stuck": 0, "guess": 0, "carried": 0}, [], 0, set()
     with concurrent.futures.ThreadPoolExecutor(max_workers=DOC_WORKERS) as pool:
-        futures = [(pool.submit(_branch_verdict, key, body, focus, old, premise, text, last), rel, text, focus, lpath, premise)
-                   for rel, text, body, focus, key, old, premise, last, lpath in picked]
-    for fut, rel, text, focus, lpath, premise in futures:
+        futures = [pool.submit(_branch_verdict, d.key, d.body, d.focus, d.old, d.premise, d.text, d.last) for d in picked]
+    for doc, fut in zip(picked, futures):
+        rel = doc.rel
         try:
             found, cached, old, asked, quoted = fut.result()
         except Exception as exc:
@@ -257,14 +276,14 @@ def _branch_read(picked):
             failed.add(rel)
             continue
         kept = [item for k, item in enumerate(found["stuck"]) if k not in old]
-        if lpath and asked:
-            _save_last(lpath, text, premise, dict(found, stuck=kept), [item for item in quoted if item in kept])
+        if doc.lpath and asked:
+            _save_last(doc.lpath, doc.text, doc.premise, dict(found, stuck=kept), [item for item in quoted if item in kept])
         fresh += not cached
         log_line(DOC_LOG, "%s\tbranch%s\t%s" % ("finding" if found["stuck"] or found["guess"] else "clean",
                                                   "(覚えた判定)" if cached else "", rel))
         carried = [finding_line("stuck", item) for k, item in enumerate(found["stuck"]) if k in old]
         found = dict(found, stuck=kept)
-        note = doc_feedback(rel, found, focus, carried)
+        note = doc_feedback(rel, found, doc.focus, carried)
         if note:
             notes.append(note)
         stuck += ["%s — %s" % (rel, line) for line in finding_lines(found, "stuck")]

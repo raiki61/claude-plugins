@@ -247,40 +247,37 @@ def read_substitutions(norm, spans, heredoc_bodies, depth):
     for start, end, kind, in_dq in spans:
         head = start + (1 if kind == "`" else 2)
         body = norm[head:end]
-        if kind == "{":
-            if "$(" in body or "`" in body:
-                # 中の $( )・`…` は走るかが値しだいなので、走る物として読む(前は読めない物として止め、`B=${B:-$(git branch
-                # --show-current)}; gh pr list` のような読むだけのコマンドまで止めていた)。名前を外した残り(:-$(…) など)を
-                # : の引数の語にして読む
-                # 二重引用の中の ${ } の ' は引用でなく字で、`"${X:-'$(gh …)'}"` の gh も走る。: の語にすると ' が中身を隠すので、
-                # 前と同じく読めない物とする
-                if depth >= SUB_DEPTH or (in_dq and "'" in body):
-                    return None, None
-                sub = analyze(None, None, (": " + _PARAM_NAME_RE.sub("", body, count=1), heredoc_bodies), depth + 1)
-                if not sub.parsed:
-                    return None, sub.why
-                inner.append(sub)
-            blank = in_dq and '"' in body
-        elif kind == "(" and not in_dq:
+        if kind == "(" and not in_dq:
             continue   # 引用の外の ( の物は、tokenize が中身ごと 1 語に留め、中のコマンドは with_substitutions が外の列に差し込む
-        else:
-            if depth >= SUB_DEPTH:
+        if kind != "{" or "$(" in body or "`" in body:
+            # 二重引用の中の ${ } の ' は引用でなく字で、`"${X:-'$(gh …)'}"` の gh も走る。: の語にすると(_inner_code)' が中身を
+            # 隠すので、読めない物とする
+            if depth >= SUB_DEPTH or (kind == "{" and in_dq and "'" in body):
                 return None, None
-            code = _inner_code(body, kind, in_dq, heredoc_bodies)
-            sub = analyze(None, None, (code, heredoc_bodies), depth + 1)
+            sub = analyze(None, None, (_inner_code(body, kind, in_dq, heredoc_bodies), heredoc_bodies), depth + 1)
             if not sub.parsed:
                 return None, sub.why
             inner.append(sub)
-            blank = '"' in body or (kind == "`" and "'" in body)
-        if blank:
+        if _hides_words(body, kind, in_dq):
             chars = chars or list(norm)
             chars[head:end] = SUB_FILL * (end - head)
     return inner, norm if chars is None else "".join(chars)
 
 
+def _hides_words(body, kind, in_dq):
+    """中身 body の引用符が、外の語の切れ目を bash と違う所に見せうるか(read_substitutions が埋め草に替える物)。"""
+    if kind == "{":
+        return in_dq and '"' in body
+    return '"' in body or (kind == "`" and "'" in body)
+
+
 def _inner_code(body, kind, in_dq, heredoc_bodies):
-    """read_substitutions の、$( )・`…` の中身 body を別のコマンドとして読む字。`…` は bash と同じく \\$ \\` \\\\(二重引用の中なら
-    \\" も)の \\ を外し、注釈を落とす(読めなければ None)。"""
+    """read_substitutions の、置換の中身 body を別のコマンドとして読む字。`…` は bash と同じく \\$ \\` \\\\(二重引用の中なら
+    \\" も)の \\ を外し、注釈を落とす(読めなければ None)。${ } は、中の $( )・`…` が走るかは値しだいなので、走る物として、名前を
+    外した残り(:-$(…) など)を : の引数の語にする(前は読めない物として止め、`B=${B:-$(git branch --show-current)}; gh pr list` の
+    ような読むだけのコマンドまで止めていた)。"""
+    if kind == "{":
+        return ": " + _PARAM_NAME_RE.sub("", body, count=1)
     code = body
     if kind == "`":
         code = normalize_shell(re.sub(r'\\([$`\\%s])' % ('"' if in_dq else ""), r"\1", body), len(heredoc_bodies))
