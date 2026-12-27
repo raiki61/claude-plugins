@@ -119,6 +119,7 @@ import repocmds  # noqa: E402
 import routing  # noqa: E402
 import startcmds  # noqa: E402
 import viewcmds  # noqa: E402
+from kit.outcome import CommandMissing  # noqa: E402
 
 if typing.TYPE_CHECKING:
     from collections.abc import Sequence
@@ -190,7 +191,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None, ports: Ports | None = None) -> int | None:
     """引数を読み、入口を 1 つ選んで回す。段は上から順に、一緒に使えない引数を止める（終了の値 2）か、受け持つ入口を回して
-    その終了の値を返す（STAGES）。最後の段（repocmds.commands）は必ず受け持つ。"""
+    その終了の値を返す（STAGES）。最後の段（repocmds.commands）は必ず受け持つ。外のコマンド（claude・git など）が無くて段が進めなければ、
+    どれが無いかと直し方を 1 行で出して 1 を返す。"""
     argv, command = _split_queue_run(sys.argv[1:] if argv is None else list(argv))
     ap = _parser()
     a = ap.parse_args(argv)
@@ -199,7 +201,11 @@ def main(argv: Sequence[str] | None = None, ports: Ports | None = None) -> int |
         return 2
     if a.queue_run:
         return _queue_run(a, argv, command, ports)
-    rc = routing.first_taken(STAGES, a, ports)
+    try:
+        rc = routing.first_taken(STAGES, a, ports)
+    except CommandMissing as e:
+        print(f"止めた: {e}", file=sys.stderr)
+        return 1
     assert rc is None or isinstance(rc, int)   # 最後の段が必ず受け持つので、routing.NEXT は残らない
     return rc
 
@@ -214,7 +220,7 @@ def _queue_run(a: argparse.Namespace, argv: Sequence[str], command: list[str] | 
     try:
         import shapes
         repo = shapes._department_repo(config.load(a.config, os.environ, missing_ok=True), a.repo, ports, ports.cwd())
-    except config.ConfigError as e:
+    except (config.ConfigError, CommandMissing) as e:
         print(f"止めた: メインブランチへ入れる列に入れない: {e}。コマンドは走らせていない", file=sys.stderr)
         import queuerun
         return queuerun.QUEUE_FAILED

@@ -265,9 +265,9 @@ import の向きは上から下だけで、import の向きを検査するツー
 ### 下回り
 
 - `kit/` — 使い回せる部品の置き場（ライブラリの元。tach では 1 つのモジュール）。標準ライブラリだけを読み、works-dispatch の言葉（部署・会社の形・タスク）を知らない物だけを置く。使う側は `from kit import filex` の形で読み、各モジュールの `__all__` に在る名前だけを使う。2 つ目のプラグインが同じ関数を要るときに、リポジトリの `libs/` へ切り出す（docs/standards/shared-libraries.md の決まり 1）。
-  - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
+  - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。コマンドが PATH に無ければ、名前と直し方を 1 行で持つ `outcome.CommandMissing` を上げる。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
   - `kit/filex.py` — ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・終わりだけの読み（`tail`）・パスの比べ（`same`・`inside`・`folded`）。
-  - `kit/outcome.py` — 値を返せないときに、値の代わりに返す訳の型 `Refused`。値か訳のどちらか 1 つだけを返す関数の返り値の型は、組でなく `値の型 | Refused` にする。
+  - `kit/outcome.py` — 値を返せないときに、値の代わりに返す訳の型 `Refused`。値か訳のどちらか 1 つだけを返す関数の返り値の型は、組でなく `値の型 | Refused` にする。外のコマンドが無い誤り `CommandMissing` もここに在り、入口 `dispatch.py` の `main` が受けて 1 行で止める。口の誤り（`term.Error`・`chat.Error`）の一種にはしない（読めないときに注記を出して続ける所が受けると、コマンドが無いのに、一覧を確かめないまま属性を書いて成功で終わるため）。
   - `kit/procx.py` — ほかの処理が居るか（`alive`）と、コマンドの並びをシェルに打てる字にする `command_text`。外のコマンドは起動しない（起動は `cmdrun`）。
   - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。フックの入口（`prcheck_hook.py` を除く）が一番先に読み、ImportError を受けたら、会話を止めない終了の値で終わる。`tomllib`（3.11 から）を使う部品は後で読むので、ここで確かめないと途中で落ちる。
   - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。

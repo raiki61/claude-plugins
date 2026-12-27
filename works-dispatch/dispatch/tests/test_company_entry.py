@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
 import typing
 import unittest
+from unittest import mock
 from taskcore.ids import JobId, SessionId
 from . import DISPATCH  # noqa: F401
 from . import fakegit, schemacheck
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 import shapes
+import claudex
 import herdr as real_herdr
 import askflow
 import shape_hook
@@ -21,7 +25,7 @@ from .company_cases import CompanyHerdr
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
-    from porttypes import Pane
+    from porttypes import Pane, Session
 
 
 class Entry(unittest.TestCase):
@@ -42,6 +46,25 @@ class Entry(unittest.TestCase):
 
     def main(self, *argv: str) -> tuple[int | None, str]:
         return run_main(["--config", self.cfg, *argv], self.ports)
+
+    def test_a_missing_outside_command_stops_the_run_with_one_line(self) -> None:
+        # 会話の一覧（claude）か端末の一覧（herdr）を読むコマンドは、そのコマンドが PATH に無ければ、名前を 1 行で言って失敗で終わり、何も書かない
+        def sessions(config_dir: str | None, include_done: bool = False) -> list[Session]:
+            return claudex.sessions(config_dir, include_done=include_done)
+        gone: tuple[tuple[str, object, str, object], ...] = (("herdr", self.ports.term, "panes", real_herdr.panes),
+                                                             ("claude", self.ports, "list_sessions", sessions))
+        self.ports._cwd = self.src   # --desk は打った場所をここから、--ask は os.getcwd() から読む
+        before = self.g.worktree_attrs(self.src)
+        for command, port, name, real in gone:
+            for argv in (["--tree"], ["--sync"], ["--ask", "調べ", "--text", "x", "--dry-run"], ["--desk", "窓口"]):
+                err = io.StringIO()
+                with self.subTest(command=command, argv=argv), mock.patch.object(port, name, real), contextlib.chdir(self.src), \
+                        mock.patch.dict(os.environ, {"PATH": scratch()}), contextlib.redirect_stderr(err):
+                    rc, out = self.main(*argv)
+                    said = (out + err.getvalue()).strip().splitlines()
+                    self.assertEqual((rc, len(said)), (1, 1), said)
+                    self.assertIn(f"コマンド {command} が PATH に見つからない", said[0])
+                    self.assertEqual(self.g.worktree_attrs(self.src), before)
 
     def test_sync_copies_the_roles_fresh_to_every_department(self) -> None:
         # 会社の形の役の fresh を変えたら、--sync 1 回で今いる部署の属性 company.fresh と herdr の表示に行き渡る（--ask・

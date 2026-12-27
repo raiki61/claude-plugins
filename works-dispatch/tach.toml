@@ -975,7 +975,7 @@ depends_on = ["api_core", "apicmds", "board", "boardsettle", "rentfx", "routing"
 # 段 21
 [[modules]]
 path = "dispatch"
-depends_on = ["apicmds", "askcmds", "companycmds", "config", "goalcmds", "installed", "movecmds", "placecmds", "queuerun", "repocmds", "routing",
+depends_on = ["apicmds", "askcmds", "companycmds", "config", "goalcmds", "installed", "kit", "movecmds", "placecmds", "queuerun", "repocmds", "routing",
     "shapes", "startcmds", "viewcmds", "wiring"]
 
 # Stop フックの入口（python3 orders.py stop）。依頼の流れは askflow に在る

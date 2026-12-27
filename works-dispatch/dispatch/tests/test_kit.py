@@ -9,7 +9,7 @@ import typing
 import unittest
 from unittest import mock
 
-from kit import filex, procx, timex
+from kit import cmdrun, filex, outcome, procx, timex
 from . import scratch
 
 
@@ -88,6 +88,17 @@ class Processes(unittest.TestCase):
 
     def test_command_text_quotes_each_word_for_a_shell(self) -> None:
         self.assertEqual(procx.command_text(("/usr/bin/python3", "/a b/x.py")), "/usr/bin/python3 '/a b/x.py'")
+
+
+class Commands(unittest.TestCase):
+    def test_a_missing_command_is_named(self) -> None:
+        with self.assertRaises(outcome.CommandMissing) as got:
+            cmdrun.run(["no-such-command-here", "x"])
+        self.assertIn("no-such-command-here", str(got.exception))
+        self.assertNotIn("\n", str(got.exception))
+
+    def test_a_failing_command_is_not_a_missing_one(self) -> None:
+        self.assertEqual(cmdrun.run([sys.executable, "-c", "raise SystemExit(3)"]).returncode, 3)
 
 
 class Times(unittest.TestCase):

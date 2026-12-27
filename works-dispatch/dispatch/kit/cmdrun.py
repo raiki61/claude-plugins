@@ -22,5 +22,10 @@ class Runner(typing.Protocol):
 
 
 def run(argv: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    """argv を起動して待ち、subprocess.CompletedProcess（stdout・stderr は字）を返す。env が None ならこのプロセスの環境のまま。"""
-    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    """argv を起動して待ち、subprocess.CompletedProcess（stdout・stderr は字）を返す。env が None ならこのプロセスの環境のまま。
+    コマンドが無ければ outcome.CommandMissing。"""
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    except FileNotFoundError as e:
+        from kit.outcome import CommandMissing   # 毎回走るフックが読むモジュールを増やさないよう、要るときだけ読む
+        raise CommandMissing(f"コマンド {argv[0]} が PATH に見つからない。入れていなければ入れ、入れてあれば在るフォルダを PATH に足して打ち直す") from e
