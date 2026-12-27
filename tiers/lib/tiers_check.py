@@ -109,45 +109,49 @@ def check_claude(probe, dirs=None):
     return [item] + ([_login(probe, 0, "claude", "Claude Code のログイン", dirs)] if path else [])
 
 
+def _gone_places(probe, plugins):
+    """入れたプラグインの控えの表 plugins のうち、消えた（か消える）置き場を指す項目の (名前, 範囲, 書き添える projectPath, 置き場) の並び。"""
+    gone = []
+    for name, entries in plugins.items():
+        for e in entries if isinstance(entries, list) else [entries]:
+            e = e if isinstance(e, dict) else {}
+            path = e.get("installPath")
+            # 前の版の印（.orphaned_at）の付いた置き場は、Claude Code が 14 日で消すので、消えた物と同じに扱う
+            if not isinstance(path, str) or not probe.isdir(path) or probe.read(os.path.join(path, ".orphaned_at")) is not None:
+                where = f"、{e['projectPath']}" if e.get("projectPath") else ""
+                gone.append((name, e.get("scope") or "?", where, path))
+    return gone
+
+
+def _plugins_item(probe, d):
+    """アカウントの設定のフォルダ d の、プラグインの控えの点検の項目。"""
+    record = os.path.join(os.path.expanduser(d), "plugins", "installed_plugins.json")
+    label = f"プラグインの控え（{d}）"
+    if not probe.isdir(os.path.expanduser(d)):   # 打ち間違いを「控えが無い」として通さない
+        return _item(0, label, problem=f"{d} が無い", fix=["--config-dir にアカウントの設定のフォルダ（CLAUDE_CONFIG_DIR）を渡す"])
+    try:
+        text = probe.read(record)
+        plugins = json.loads(text).get("plugins") if text is not None else {}
+    except (OSError, ValueError, AttributeError) as e:
+        return _item(0, label, problem=f"{record} が読めない（{e}）", fix=["Claude Code を起動して /plugin で入れた物を見る"])
+    if not isinstance(plugins, dict):
+        return _item(0, label, problem=f"{record} の plugins が表でない（控えの形が変わった）",
+                     fix=["tiers の check_plugins を、今の控えの形に合わせて直す"])
+    gone = _gone_places(probe, plugins)
+    if not gone:
+        return _item(0, label, found=f"{sum(len(v) if isinstance(v, list) else 1 for v in plugins.values())} 項目の置き場が在る")
+    return _item(0, label, problem="消えた（か、前の版として消える）置き場を指す項目がある: "
+                 + "、".join(f"{n}（{s}{w}）{p}" for n, s, w, p in gone),
+                 fix=[f"CLAUDE_CONFIG_DIR={shlex.quote(d)} claude plugin uninstall {n} --scope {s}"
+                      + ("（project・local の範囲は、その projectPath のフォルダで打つ。要るなら入れ直す）" if s != "user" else "（要るなら入れ直す）")
+                      for n, s, _, _ in gone])
+
+
 def check_plugins(probe, config_dirs):
     """フォルダごとの、入れたプラグインの控えが消えた置き場（と、前の版の印 .orphaned_at の付いた消える置き場）を指していないかの点検の項目（段 0）。Claude Code は前の版の置き場を
     14 日で消すが、project の範囲の項目はそのプロジェクトで開き直すまで控えに残る（2026-10-18、~/.claude-p2 に消えた gates 0.7.0・
     attention 0.10.1 を指す項目が残っていた）。"""
-    out = []
-    for d in config_dirs:
-        record = os.path.join(os.path.expanduser(d), "plugins", "installed_plugins.json")
-        label = f"プラグインの控え（{d}）"
-        if not probe.isdir(os.path.expanduser(d)):   # 打ち間違いを「控えが無い」として通さない
-            out.append(_item(0, label, problem=f"{d} が無い", fix=["--config-dir にアカウントの設定のフォルダ（CLAUDE_CONFIG_DIR）を渡す"]))
-            continue
-        try:
-            text = probe.read(record)
-            plugins = json.loads(text).get("plugins") if text is not None else {}
-        except (OSError, ValueError, AttributeError) as e:
-            out.append(_item(0, label, problem=f"{record} が読めない（{e}）", fix=["Claude Code を起動して /plugin で入れた物を見る"]))
-            continue
-        if not isinstance(plugins, dict):
-            out.append(_item(0, label, problem=f"{record} の plugins が表でない（控えの形が変わった）",
-                             fix=["tiers の check_plugins を、今の控えの形に合わせて直す"]))
-            continue
-        gone = []
-        for name, entries in plugins.items():
-            for e in entries if isinstance(entries, list) else [entries]:
-                e = e if isinstance(e, dict) else {}
-                path = e.get("installPath")
-                # 前の版の印（.orphaned_at）の付いた置き場は、Claude Code が 14 日で消すので、消えた物と同じに扱う
-                if not isinstance(path, str) or not probe.isdir(path) or probe.read(os.path.join(path, ".orphaned_at")) is not None:
-                    where = f"、{e['projectPath']}" if e.get("projectPath") else ""
-                    gone.append((name, e.get("scope") or "?", where, path))
-        if not gone:
-            out.append(_item(0, label, found=f"{sum(len(v) if isinstance(v, list) else 1 for v in plugins.values())} 項目の置き場が在る"))
-            continue
-        out.append(_item(0, label, problem="消えた（か、前の版として消える）置き場を指す項目がある: "
-                         + "、".join(f"{n}（{s}{w}）{p}" for n, s, w, p in gone),
-                         fix=[f"CLAUDE_CONFIG_DIR={shlex.quote(d)} claude plugin uninstall {n} --scope {s}"
-                              + ("（project・local の範囲は、その projectPath のフォルダで打つ。要るなら入れ直す）" if s != "user" else "（要るなら入れ直す）")
-                              for n, s, _, _ in gone]))
-    return out
+    return [_plugins_item(probe, d) for d in config_dirs]
 
 
 # herdr integration status の claude の行（0.9.3 の形: "claude: current (v10) (<フックのパス>)"）。この版の herdr には JSON の出力が

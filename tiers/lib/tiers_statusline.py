@@ -138,6 +138,18 @@ def compose(base, rule):
     return text
 
 
+def _hold_off(over, cur, why):
+    """上書き over を作れなかった訳 why が次に herdr が配り直すまで変わらないので、statusline.sh が 30 秒ごとに起動して同じ失敗を
+    繰り返さないよう待たせる。cur は今の上書きの字（無ければ None）。"""
+    if cur is not None and cur.startswith(MARK):
+        os.utime(over)
+    elif cur is None:   # 上書きが無いときは、時刻を進める物が無いので失敗の印を残す（statusline.sh は印より新しいルールを待つ）
+        try:
+            write_file(over.with_name(over.name + FAILED), why + "\n")
+        except OSError:   # noqa: S110 印が書けないだけなら、作れない訳は呼び元に返す（前と同じく 30 秒ごとに起動し直すだけ）
+            pass
+
+
 def refresh(env=None, force=False, run=None):
     """herdr の上書きを作り直す。(済んだか, 言うこと)。force なら tiers の物でない上書きも .bak で残して置き換える（setup から）。"""
     env = os.environ if env is None else env
@@ -150,21 +162,15 @@ def refresh(env=None, force=False, run=None):
     cur = read_file(over)
     if cur is not None and not cur.startswith(MARK) and not force:
         return True, f"{over} は tiers が作った物でないので触らない（置き換えるなら tiers-statusline setup）"
-    failed = over.with_name(over.name + FAILED)
     try:
         want = compose(base, RULE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        if stat_key(remote) != seen:   # herdr が書いている途中を読んだかもしれない。今の時刻で印を付けると書き終わった物より新しくなり、次に配り直すまで取り直さないので、付けずに次の描画で取り直す
-            return False, str(e)
-        if cur is not None and cur.startswith(MARK):
-            os.utime(over)   # statusline.sh が 30 秒ごとに起動して同じ失敗を繰り返さないよう、次に herdr が配り直すまで待たせる
-        elif cur is None:   # 上書きが無いときは、時刻を進める物が無いので失敗の印を残す（statusline.sh は印より新しいルールを待つ）
-            try:
-                write_file(failed, str(e) + "\n")
-            except OSError:   # noqa: S110 印が書けないだけなら、作れない訳は呼び元に返す（前と同じく 30 秒ごとに起動し直すだけ）
-                pass
+        # 途中で替わったなら、herdr が書いている途中を読んだかもしれない。今の時刻で印を付けると書き終わった物より新しくなり、
+        # 次に配り直すまで取り直さないので、付けずに次の描画で取り直す
+        if stat_key(remote) == seen:
+            _hold_off(over, cur, str(e))
         return False, str(e)
-    failed.unlink(missing_ok=True)   # 残すと、後で上書きを消したときに statusline.sh が作り直さない
+    over.with_name(over.name + FAILED).unlink(missing_ok=True)   # 残すと、後で上書きを消したときに statusline.sh が作り直さない
     if cur == want:
         os.utime(over)   # 配られたルールの方が新しいままだと、statusline.sh が 30 秒ごとに起動し続ける
         return True, f"{over} は今の配られたルールから作った物のまま"
