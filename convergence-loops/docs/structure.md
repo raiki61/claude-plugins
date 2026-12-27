@@ -6,7 +6,7 @@
 
 - 手順書: 各スキルの `SKILL.md` と、その下の `references/*.md`。AI が読んでループを回す
 - 検証器: ループの周ごとの記録（JSON）を検べるスクリプト（`scripts/<ループ>-record.py`）。手順書がコマンドの行で打つ。終了の値は 0（収束）・1（阻害要因あり。収束を妨げる物が残っている）・2（記録の不正。記録の形や型が壊れている）
-- 部品: 検証器の入口が import するモジュール（`scripts/cli_base.py`・`scripts/record_common.py`・`scripts/review_*.py`）。手順書からは打たない。下回りは、ほかのファイルから import されるだけで、自分は上を import しない側のこと
+- 部品: 検証器の入口が import するモジュール（`scripts/cli_base.py`・`scripts/record_common.py`・`scripts/record_publish.py`・`scripts/review_*.py`）。手順書からは打たない。下回りは、ほかのファイルから import されるだけで、自分は上を import しない側のこと
 
 ## 置き場ごとの受け持ち
 
@@ -35,7 +35,8 @@ review_checks.py                 → review_rules.py・record_common.py
 review_across.py                 → review_rules.py・record_common.py
 review_report.py                 → review_rules.py・record_common.py・cli_base.py
 review_rules.py                  → record_common.py
-research-record.py・doctor-record.py → record_common.py・cli_base.py
+research-record.py・doctor-record.py → record_publish.py・record_common.py・cli_base.py
+record_publish.py                → record_common.py・cli_base.py
 record_common.py                 → cli_base.py
 dep-names.py・comment_ratio.py   → cli_base.py
 cli_base.py                      → （なし）
@@ -44,7 +45,8 @@ cli_base.py                      → （なし）
 矢印は「呼ぶ・import する」の向き。向きは一方向（入口 → 処理 → 下回り）で、逆向きと循環は無い。`tach.toml` に同じ向きを書いてあり、Tach（import の向きを検査し、`depends_on` に無い向きと循環を赤にするツール）が CI と軽い検査で見る。
 
 - `cli_base.py`（下回り。ライブラリの元）: 手順書が起動する Python の台本が共有する、記録もレビューも知らない部品。公開の名前は `__all__` に在る——出力を UTF-8 にする `utf8_output`・git の標準出力を読む `git_text`・JSON を読む `read_json`・一覧を上限つきで出す `print_list`・処理中の例外の traceback を一時ファイルに残す `save_traceback`・使えない入力を表す例外 `InputError`。終了の値は決めない（台本ごとに違うので、起動の口が `InputError` を受けて決める）。ほかを import しない
-- `record_common.py`（下回り）: 検証器（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る関数（`run`・`fail`）・記録を読む関数・型を確かめる部品（フィールドが無いときと空のときを別の診断にする `require_key`・`require_str`・`require_int`・`require_bool`・`require_fields`）・review の素材ごとの返答（素材が在る・状態の値が表に在る・その状態で要るフィールドが在る）の検査（`check_material`）・阻害要因を、決めた件数までだけ表示して 1 で終わる関数（`exit_on_blockers`）と、`doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）が調べる記録が同じ形で持つ項目の検査（`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末）。import するのは `cli_base.py` だけ
+- `record_common.py`（下回り。ライブラリの元）: 3 本の検証器（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。公開の名前は `__all__` に在る——終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る `run` と `fail`・記録を読む `load`・属性の書き忘れを import の時に落とす表の組み立て `table_rows`・フィールドが無いときと中身が誤りのときを別の診断にする `require_*`。import するのは `cli_base.py` だけ
+- `record_publish.py`（下回り）: `doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）の記録が同じ形で持つ項目の検査と、入口の本体 `publish_main`。`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末
 - `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`main` は呼ぶ順だけ）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
   - `review_checks.py`: 記録の不正（2）に倒す検査のうち、1 周の記録だけで決まる物。ディレクトリの読み込み・1 周の形（素材・R1〜R4・units・問いの台帳）
@@ -62,10 +64,10 @@ cli_base.py                      → （なし）
 1. 手順書が打つ新しいスクリプトは `scripts/` の直下に置く。名前はハイフンでつなぐ（`<ループ>-record.py`・`dep-names.py` の形）。Python は `run-python.sh` を通して打たせる
 2. 検証器の部品（入口が import するモジュール）と、シェルの入口が `run-python.sh` で起動する Python の本体（`comment_ratio.py`）も `scripts/` の直下に置き、名前はアンダースコアでつなぐ（部品は import できるように。`comment_ratio.py` は import されないが、手順書が直に打たない物だと名前で分かるように部品の形にそろえる）。review の部品は `review_*.py` にする
 3. 部品は、受け持ちを 1 つに決めて名前で分かるようにする（検証器の終了の値のどれを決めるかで分ける。例: 終了の値を決めない表と述語〔`review_rules.py`〕・記録の不正として 2 で止める検査〔`review_checks.py`〕・阻害要因を数えて 1 か 0 を返す出力〔`review_report.py`〕）。入口に判定の中身を書かない
-4. 足した・分けたファイルは、同じ commit で `tach.toml` に置き場と `depends_on` を書く（書き方はそのファイルの頭）。向きは 入口 → 処理 → 下回り の一方向にし、下回り（`cli_base.py`・`record_common.py`・`review_rules.py`）から上を import しない
+4. 足した・分けたファイルは、同じ commit で `tach.toml` に置き場と `depends_on` を書く（書き方はそのファイルの頭）。向きは 入口 → 処理 → 下回り の一方向にし、下回り（`cli_base.py`・`record_common.py`・`record_publish.py`・`review_rules.py`）から上を import しない
 5. 部品は検証器から import して使う。ルートの検査（名前表の写しの検査 `TABLE_COPIES_OK` と、被覆の包含の測り `tests/py/coverage_proof.py`）は、検証器が直にか間接に import する部品を自分でたどって数えるので、検査の側に部品の名前を並べた一覧は無く、部品を足しても検査を書き直す手は要らない（import せずにパスから読む部品は数えられない）
 6. 部品は `scripts/` を `sys.path` に足さない。入口が自分の在り処を足してから import する。出力を UTF-8 にする関数（`utf8_output`）は、入口が部品より先に呼ぶ（部品の import の時に出る診断を、cp932 などのコンソールでも書けるように）
-7. 2 本以上の検証器が同じ処理を持つようになったら、`record_common.py` に 1 本にして寄せる。記録の言葉も終了の値も持たない処理（git・ファイル・出力）は `cli_base.py` に置き、名前を `__all__` に足す。写しは黙って割れる（`record_common.py` の頭の実測）
+7. 2 本以上の検証器が同じ処理を持つようになったら、`record_common.py` に 1 本にして寄せる（doctor と research の記録だけが持つ形は `record_publish.py`）。記録の言葉も終了の値も持たない処理（git・ファイル・出力）は `cli_base.py` に置き、名前を `__all__` に足す。写しは黙って割れる（`record_common.py` の頭の実測）
 8. 関数は 1 画面（45 行ほど）で追える大きさにする。超えたら、記録のフィールドか出力の 1 まとまりごとに、名前の付いた関数に分ける
 9. 手順書を足すときは `skills/<ループ>/references/` に置き、`SKILL.md` から指す（決まりはリポジトリの docs/standards/skill-authoring.md）。役は `agents/` に置く。記録の見本は `templates/` に置く
 

@@ -245,7 +245,7 @@ MUT = {
     "dr-escalation-stale": lambda r: r["nodes"][0].update(weight="library"),
     "dr-modcheck-restored-without-note": lambda r: r.update(mod_check={"status": "restored"}),
     "dr-rescan-empty": lambda r: r["rescan"].update(coverage=" "),
-    # ゲートの省略・飛ばしは research と同じ表の決まり（record_common.check_gates）: 省略は必須でない段だけ、飛ばしは止まった記録の必須のゲートだけ
+    # ゲートの省略・飛ばしは research と同じ表の決まり（record_publish.check_gates）: 省略は必須でない段だけ、飛ばしは止まった記録の必須のゲートだけ
     "dr-standard-without-coldreader": lambda r: r["gates"].update(
         cold_reader={"status": "not_applicable", "reason": "省いた"}),
     "dr-heavy-without-rederiver": lambda r: r.update(thickness="heavy"),

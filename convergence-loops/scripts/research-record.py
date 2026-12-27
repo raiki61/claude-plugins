@@ -40,20 +40,15 @@ reason で書く。not_applicable は「この段では走らせない」に取�
 """
 
 import collections
+import pathlib
 import sys
 
-# 検証器が共有する土台（隣の record_common）。**`sys.path[0]` に頼らない**——
-# importlib でパスから読み込まれる場でも効くように、自分の在り処から明示で足す。
-import pathlib  # noqa: E402
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
-from cli_base import utf8_output  # noqa: E402
-from record_common import (  # noqa: E402
-    check_convergence, check_gates, check_lists, check_sampling, check_thickness, DECIDERS, fail, Gate, gate_blockers,
-    is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list,
-    require_record, require_str, require_str_list, run, table_rows, THICKNESS,
-)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 理由は record_common の冒頭の「入口の頭」
+from cli_base import utf8_output
+import record_common as common
+import record_publish as publish
 
-utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は cli_base.utf8_output
+utf8_output()
 
 # ここが正本で、手順書は列挙を持たない（二重管理を避ける）。
 VERDICTS = ("confirmed", "contradicted", "qualified", "unverifiable")
@@ -66,7 +61,7 @@ CHECKED_VERDICTS = tuple(v for v in VERDICTS if v != "unverifiable")
 
 
 Verdict = collections.namedtuple("Verdict", "fields note")
-VERDICT_FIELDS = table_rows("判定語", Verdict, {
+VERDICT_FIELDS = common.table_rows("判定語", Verdict, {
     "confirmed": (("conditions",), "一次情報が主張どおり。conditions に適用条件・限界を必ず書く"
                           "（適用条件のない確証は不完全で、後段の適応で使えない）"),
     "contradicted": (("correction",), "一次情報と食い違う。correction に文書へ書くべき正しい記述"),
@@ -74,8 +69,8 @@ VERDICT_FIELDS = table_rows("判定語", Verdict, {
     "unverifiable": (("needs",), "一次情報に到達できない。needs に「何が確認できれば判定できるか」"),
 })
 # ゲートと、必須になる段（厚みの三段の表が正本: rederiver / cold-reader は標準以上、cartographer は重厚だけ）。
-# 検査は record_common.check_gates が行の属性で分ける（名前で分岐しない）
-GATES = table_rows("ゲート", Gate, {
+# 検査は record_publish.check_gates が行の属性で分ける（名前で分岐しない）
+GATES = common.table_rows("ゲート", publish.Gate, {
     "rederiver": ("standard", False, (), "独立導出なしで収束を名乗るな"),
     "cold_reader": ("standard", True, (), "初見の読み手なしで報告を出すな"),
     "cartographer": ("heavy", False, ("new_blind_spots",), "これ無しで盲点ゼロを名乗るな"),
@@ -95,7 +90,7 @@ LABELS = {
 
 OUTCOMES = ("converged", "stopped")
 
-require_labels("LABELS", LABELS, (*VERDICTS, *THICKNESS, *DECIDERS, *ORIGINS))
+common.require_labels("LABELS", LABELS, (*VERDICTS, *publish.THICKNESS, *publish.DECIDERS, *ORIGINS))
 # 記録の必須フィールド。terms（語彙定義）・numbers（数値と出所の組）が空配列でもフィールド自体は要る——
 # 「定義すべき語・出所を書くべき数値は無かった」の明示と、フィールドごと忘れた欠落を区別するため。
 REQUIRED = (
@@ -127,41 +122,41 @@ def stopped_gaps(rec, path):
     if gaps is None:
         return set()
     if not isinstance(gaps, dict) or not all(k in GAP_FIELDS and isinstance(v, str) and v.strip() for k, v in gaps.items()):
-        fail(f"{path}: process.stopped_gaps は {{{'/'.join(GAP_FIELDS)}: 理由}} の形")
+        common.fail(f"{path}: process.stopped_gaps は {{{'/'.join(GAP_FIELDS)}: 理由}} の形")
     if not isinstance(rec.get("convergence"), dict) or rec["convergence"].get("outcome") != "stopped":
-        fail(f"{path}: 収束を名乗りながら空のフィールドを申告している（stopped_gaps は outcome=stopped の記録でだけ受ける）")
+        common.fail(f"{path}: 収束を名乗りながら空のフィールドを申告している（stopped_gaps は outcome=stopped の記録でだけ受ける）")
     dec = rec.get("decisions")
     filled = {"question": bool(rec.get("question")), "decisions": isinstance(dec, dict) and any(dec.get(k) for k in ("decide_now", "poc", "human_only")),
               **{k: bool(rec.get(k)) for k in ("constraints", "clusters", "claims")}}
     rotten = [k for k in gaps if filled[k]]
     if rotten:
-        fail(f"{path}: 空でないフィールドを空と申告している（申告の腐り）: {rotten}")
+        common.fail(f"{path}: 空でないフィールドを空と申告している（申告の腐り）: {rotten}")
     return set(gaps)
 
 
 def _check_constraints(rec, path, gaps):
     """制約（P0-1）: 空でなく（止まった記録の申告は除く）、各項が文・出典・崩れる条件と、出典の独立性を持つ（validate の一部）"""
-    if not (require_list(rec["constraints"], f"{path}: 'constraints'") or "constraints" in gaps):
-        fail(f"{path}: 'constraints' が空——制約なしの調査は P0-1 に反する")
+    if not (common.require_list(rec["constraints"], f"{path}: 'constraints'") or "constraints" in gaps):
+        common.fail(f"{path}: 'constraints' が空——制約なしの調査は P0-1 に反する")
     for i, c in enumerate(rec["constraints"]):
-        require_dict(c, f"{path}: constraints[{i}]")
+        common.require_dict(c, f"{path}: constraints[{i}]")
         for k in ("text", "source", "breaks_if_false"):
-            require_str(c, k, f"{path}: constraints[{i}]")
-        if require_key(c, "origin", f"{path}: constraints[{i}]") not in ORIGINS:
-            fail(f"{path}: constraints[{i}] の origin が不正: {c['origin']!r}（{'/'.join(ORIGINS)}）")
+            common.require_str(c, k, f"{path}: constraints[{i}]")
+        if common.require_key(c, "origin", f"{path}: constraints[{i}]") not in ORIGINS:
+            common.fail(f"{path}: constraints[{i}] の origin が不正: {c['origin']!r}（{'/'.join(ORIGINS)}）")
 
 
 def _check_clusters(rec, path, gaps):
     """クラスタ: 空でなく（止まった記録の申告は除く）、キーが重複せず、出した主張の数を持つ。キー → 出した主張の数を返す（_check_claims の一部）"""
-    if not (require_list(rec["clusters"], f"{path}: 'clusters'") or "clusters" in gaps):
-        fail(f"{path}: 'clusters' が空")
+    if not (common.require_list(rec["clusters"], f"{path}: 'clusters'") or "clusters" in gaps):
+        common.fail(f"{path}: 'clusters' が空")
     cluster_expect = {}
     for i, c in enumerate(rec["clusters"]):
-        require_dict(c, f"{path}: clusters[{i}]")
-        key = require_str(c, "key", f"{path}: clusters[{i}]")
+        common.require_dict(c, f"{path}: clusters[{i}]")
+        key = common.require_str(c, "key", f"{path}: clusters[{i}]")
         if key in cluster_expect:
-            fail(f"{path}: クラスタ '{key}' が重複")
-        cluster_expect[key] = require_int(c, "claims_submitted", f"{path}: クラスタ '{key}'", 1)
+            common.fail(f"{path}: クラスタ '{key}' が重複")
+        cluster_expect[key] = common.require_int(c, "claims_submitted", f"{path}: クラスタ '{key}'", 1)
     return cluster_expect
 
 
@@ -170,8 +165,8 @@ def _check_claims(rec, path, gaps):
     主張 id の集合と荷重の主張の数を返す（抜き取りと process の検査が読む）"""
     cluster_expect = _check_clusters(rec, path, gaps)
 
-    if not (require_list(rec["claims"], f"{path}: 'claims'") or "claims" in gaps):
-        fail(f"{path}: 'claims' が空")
+    if not (common.require_list(rec["claims"], f"{path}: 'claims'") or "claims" in gaps):
+        common.fail(f"{path}: 'claims' が空")
     ids = set()
     cluster_seen = {k: 0 for k in cluster_expect}
     for i, cl in enumerate(rec["claims"]):
@@ -181,7 +176,7 @@ def _check_claims(rec, path, gaps):
     # 判定の欠落（無言の省略）が起きている。
     for key, expect in cluster_expect.items():
         if cluster_seen[key] != expect:
-            fail(
+            common.fail(
                 f"{path}: クラスタ '{key}' は claims_submitted={expect} だが"
                 f"判定は {cluster_seen[key]} 件——判定の欠落を「なし」と読むな"
             )
@@ -191,28 +186,28 @@ def _check_claims(rec, path, gaps):
 def _check_claim(cl, path, i, ids, cluster_expect):
     """主張 1 件: id が前の主張と重ならない・クラスタの実在・判定ごとに要るフィールド・印の bool・判定の出典。
     id を `ids` に足し、主張のクラスタのキーを返す（_check_claims の一部）"""
-    require_dict(cl, f"{path}: claims[{i}]")
-    cid = require_str(cl, "id", f"{path}: claims[{i}]")
+    common.require_dict(cl, f"{path}: claims[{i}]")
+    cid = common.require_str(cl, "id", f"{path}: claims[{i}]")
     if cid in ids:
-        fail(f"{path}: 主張 id '{cid}' が重複（ラウンド間の突合に使うため一意）")
+        common.fail(f"{path}: 主張 id '{cid}' が重複（ラウンド間の突合に使うため一意）")
     ids.add(cid)
     where = f"{path}: 主張 '{cid}'"
-    require_str(cl, "claim", where)
-    ckey = require_str(cl, "cluster", where)
+    common.require_str(cl, "claim", where)
+    ckey = common.require_str(cl, "cluster", where)
     if ckey not in cluster_expect:
-        fail(f"{where} のクラスタ '{ckey}' が clusters に無い")
-    verdict = require_key(cl, "verdict", where)
+        common.fail(f"{where} のクラスタ '{ckey}' が clusters に無い")
+    verdict = common.require_key(cl, "verdict", where)
     if verdict not in VERDICTS:
-        fail(f"{where} の verdict が不正: {verdict!r}（{'/'.join(VERDICTS)}）")
+        common.fail(f"{where} の verdict が不正: {verdict!r}（{'/'.join(VERDICTS)}）")
     for field in VERDICT_FIELDS[verdict].fields:
-        require_str(cl, field, f"{where}（verdict={verdict}）")
+        common.require_str(cl, field, f"{where}（verdict={verdict}）")
     for flag in ("load_bearing", "refuted"):
-        require_bool(cl, flag, where)
+        common.require_bool(cl, flag, where)
     if verdict in CHECKED_VERDICTS:
         if "sources" not in cl:
-            fail(f"{where} に 'sources' が無い——出典なしの判定は認めない")
-        if not is_str_list(cl["sources"]) or not cl["sources"]:
-            fail(f"{where} の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
+            common.fail(f"{where} に 'sources' が無い——出典なしの判定は認めない")
+        if not common.is_str_list(cl["sources"]) or not cl["sources"]:
+            common.fail(f"{where} の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
     return ckey
 
 
@@ -220,77 +215,77 @@ def _check_corrections(rec, path):
     """訂正の台帳: 番号が 1 以上から連番で、各項に文がある（validate の一部）"""
     # 訂正の記録は append-only の台帳（P2-3）で、2 ループ目以降は 1 から始まらない。
     # 先頭の番号は任意（1 以上）、以降は連番——増分は先頭と末尾の no で表現できる。
-    require_list(rec["corrections"], f"{path}: 'corrections'")
+    common.require_list(rec["corrections"], f"{path}: 'corrections'")
     start = None
     for i, c in enumerate(rec["corrections"]):
-        require_dict(c, f"{path}: corrections[{i}]")
-        no = require_int(c, "no", f"{path}: corrections[{i}]", 1)
+        common.require_dict(c, f"{path}: corrections[{i}]")
+        no = common.require_int(c, "no", f"{path}: corrections[{i}]", 1)
         if start is None:
             start = no
         elif no != start + i:
-            fail(f"{path}: 訂正の番号が連番でない（{i}番目が no={no}、先頭は no={start}）")
-        require_str(c, "text", f"{path}: corrections[{i}]")
+            common.fail(f"{path}: 訂正の番号が連番でない（{i}番目が no={no}、先頭は no={start}）")
+        common.require_str(c, "text", f"{path}: corrections[{i}]")
 
 
 def _check_process(rec, path, gaps, ids, load_bearing_count):
     """process: 引き直しの数・未反証の荷重の申告と主張の整合・荷重の選定ゼロの理由（validate の一部）"""
-    proc = require_dict(rec["process"], f"{path}: 'process'")
-    require_int(proc, "rerolls", f"{path}: process")
-    declared = require_list(require_key(proc, "unrefuted_load_bearing", f"{path}: process"), f"{path}: process.unrefuted_load_bearing")
+    proc = common.require_dict(rec["process"], f"{path}: 'process'")
+    common.require_int(proc, "rerolls", f"{path}: process")
+    declared = common.require_list(common.require_key(proc, "unrefuted_load_bearing", f"{path}: process"), f"{path}: process.unrefuted_load_bearing")
     unknown = [s for s in declared if s not in ids]
     if unknown:
-        fail(f"{path}: process.unrefuted_load_bearing に無い主張 id: {unknown}")
+        common.fail(f"{path}: process.unrefuted_load_bearing に無い主張 id: {unknown}")
     if declared:
-        require_str(proc, "reason", f"{path}: process（反証を経ていない荷重がある）")
+        common.require_str(proc, "reason", f"{path}: process（反証を経ていない荷重がある）")
     # 荷重と反証の整合。「荷重なのに反証していない」は起こりうる——起きたこと自体は
     # 正さず、無申告だけを塞ぐ（存在の可視化がこのツールの役割）。
     for cl in rec["claims"]:
         if cl["load_bearing"] and not cl["refuted"] and cl["id"] not in declared:
-            fail(
+            common.fail(
                 f"{path}: 荷重の主張 '{cl['id']}' が反証を経ておらず、"
                 "process.unrefuted_load_bearing に申告も無い"
             )
     for cid in declared:
         cl = next(c for c in rec["claims"] if c["id"] == cid)
         if not cl["load_bearing"] or cl["refuted"]:
-            fail(f"{path}: '{cid}' は未反証の荷重でないのに申告されている（申告の腐り）")
+            common.fail(f"{path}: '{cid}' は未反証の荷重でないのに申告されている（申告の腐り）")
     # 荷重の選定ゼロは「その旨と理由」の明示が要る（P1——選定ゼロで素通りする降格の禁止）。
     if load_bearing_count == 0:
         if rec["claims"] or "claims" not in gaps:   # 主張ごと無い止まった記録は選定もしていない
-            require_str(proc, "load_zero_reason", f"{path}: process（荷重の選定がゼロ）")
+            common.require_str(proc, "load_zero_reason", f"{path}: process（荷重の選定がゼロ）")
     elif proc.get("load_zero_reason"):
-        fail(f"{path}: 荷重があるのに load_zero_reason がある（申告の腐り）")
+        common.fail(f"{path}: 荷重があるのに load_zero_reason がある（申告の腐り）")
 
 
 def _check_decisions(rec, path, gaps):
     """決定の 3 分類（P5）: 各分類が文字列の配列で、全部は空でない（止まった記録の申告は除く）（validate の一部）"""
-    dec = require_dict(rec["decisions"], f"{path}: 'decisions'")
+    dec = common.require_dict(rec["decisions"], f"{path}: 'decisions'")
     for k in ("decide_now", "poc", "human_only"):
-        require_str_list(require_key(dec, k, f"{path}: decisions"), f"{path}: decisions.{k}")
+        common.require_str_list(common.require_key(dec, k, f"{path}: decisions"), f"{path}: decisions.{k}")
     if not any(dec[k] for k in ("decide_now", "poc", "human_only")) and "decisions" not in gaps:
-        fail(f"{path}: decisions が全部空——3 分類に仕分けろ（P5）")
+        common.fail(f"{path}: decisions が全部空——3 分類に仕分けろ（P5）")
 
 
 def validate(rec, path):
     # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
-    require_record(rec, path, REQUIRED)
+    publish.require_record(rec, path, REQUIRED)
     # 結末を先に見る——結末の決まっていない記録は他のフィールドも作りかけのことが多く、後ろの検査で落ちると
     # 作りかけの所を直しに行ってしまう。止まった記録でだけ受ける規則（stopped_gaps・not_run）もこの値を読む
-    conv = require_dict(rec["convergence"], f"{path}: 'convergence'")
-    if require_key(conv, "outcome", f"{path}: convergence") not in OUTCOMES:
-        fail(f"{path}: convergence.outcome が不正: {conv['outcome']!r}（{'/'.join(OUTCOMES)}）")
+    conv = common.require_dict(rec["convergence"], f"{path}: 'convergence'")
+    if common.require_key(conv, "outcome", f"{path}: convergence") not in OUTCOMES:
+        common.fail(f"{path}: convergence.outcome が不正: {conv['outcome']!r}（{'/'.join(OUTCOMES)}）")
     gaps = stopped_gaps(rec, path)
 
     if not ("question" in gaps and rec["question"] == ""):
-        require_str(rec, "question", path)
-    check_thickness(rec, path, LABELS)
+        common.require_str(rec, "question", path)
+    publish.check_thickness(rec, path, LABELS)
     _check_constraints(rec, path, gaps)
     ids, load_bearing_count = _check_claims(rec, path, gaps)
     _check_corrections(rec, path)
-    check_lists(rec, path, (("terms", ("term", "definition")), ("numbers", ("value", "source"))))
-    check_convergence(conv, path, OUTCOMES)   # 結末は上で先に見てある（ここでの結末の検査は必ず通る）
-    check_gates(rec, path, GATES, conv["outcome"])
-    check_sampling(rec["sampling"], path, "sampled_ids", ids, "主張 id")
+    publish.check_lists(rec, path, (("terms", ("term", "definition")), ("numbers", ("value", "source"))))
+    publish.check_convergence(conv, path, OUTCOMES)   # 結末は上で先に見てある（ここでの結末の検査は必ず通る）
+    publish.check_gates(rec, path, GATES, conv["outcome"])
+    publish.check_sampling(rec["sampling"], path, "sampled_ids", ids, "主張 id")
     _check_process(rec, path, gaps, ids, load_bearing_count)
     _check_decisions(rec, path, gaps)
 
@@ -313,10 +308,10 @@ def blockers(rec):
             f"抜き取りで判定が {smp['overturned']} 件覆っている——飽和ではない。通常ラウンドへ戻れ"
         )
 
-    out += gate_blockers(rec, GATES, "収束")
+    out += publish.gate_blockers(rec, GATES, "収束")
 
     cart = rec["gates"]["cartographer"]
-    if not not_applicable(cart) and cart["new_blind_spots"] > 0:
+    if not publish.not_applicable(cart) and cart["new_blind_spots"] > 0:
         out.append(
             f"cartographer の新規盲点が {cart['new_blind_spots']} 件残っている——盲点ゼロが収束条件"
         )
@@ -324,9 +319,9 @@ def blockers(rec):
 
 
 def main():
-    publish_main(__doc__, validate, blockers, "未収束",
+    publish.publish_main(__doc__, validate, blockers, "未収束",
                  "統合の妥当性・散文の質・記録に載らない懸念は人と cold-reader が見ろ。")
 
 
 if __name__ == "__main__":
-    run(main)   # 終了コードの契約を担保する例外境界（理由は冒頭 docstring）
+    common.run(main)   # 終了コードの契約を担保する例外境界（理由は冒頭 docstring）

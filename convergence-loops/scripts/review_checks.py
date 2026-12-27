@@ -8,8 +8,7 @@ review_report.py。値の表と述語は review_rules.py が正本で、ここ�
 import os
 import re
 
-from record_common import check_material, fail, load, require_dict, require_key, require_list, require_round
-from record_common import require_fields as common_require_fields
+from record_common import fail, is_int, load, require_dict, require_key, require_list
 from review_rules import (
     ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, ORIGIN_NOTE, QUESTION_FIELDS,
     QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, UNIT_FIELDS,
@@ -18,10 +17,23 @@ from review_rules import (
 
 
 def require_fields(obj, fields, what, why, cond):
-    """record_common.require_fields に、review の数のフィールド（review_rules.NUMERIC_FIELDS）を渡す。
-    俯瞰・問いの台帳がこれを呼ぶ——数のフィールドを渡し忘れる呼び手を作らないために 1 本に包む（素材は
-    record_common.check_material に同じ NUMERIC_FIELDS を渡す）。"""
-    common_require_fields(obj, fields, what, why, cond, NUMERIC_FIELDS)
+    """`what` が `cond` なので `fields` が要る、を検査する。**欠落と空を別の診断に分ける**（record_common の require_key の上の注記）。
+    状態ごとに要るフィールドを表に持つ検査（作業ツリーの突合・素材・俯瞰・問いの台帳）が使う。
+    以前は本ごとに写していて、2026-12-16 に外した firstread-loop の検証器だけが `not m.get(...)` のまま「要る」の誤りを残していた。
+
+    **縮退値を「埋まっている」と扱わない**ために、空の判定は型でなくフィールドの名前で免除する
+    （0 が正しい値になるのは、数で書くフィールド review_rules.NUMERIC_FIELDS だけ）。"""
+    for field in fields:
+        if field not in obj:
+            fail(f"{what} は {cond} なので '{field}' が要る")
+        v = obj[field]
+        if field in NUMERIC_FIELDS:
+            if not is_int(v):
+                fail(f"{what} の '{field}' は数で書け: {v!r}")
+        elif not v:   # 縮退値（""・[]・false・0・{}・null）は中身が無いので「空」と言う
+            fail(f"{what} の '{field}' が空（{why}）")
+        elif not isinstance(v, (str, list)):
+            fail(f"{what} の '{field}' は文か配列で書け: {v!r}（{why}）")
 
 
 def validate_carry(entry, rec, path, what):
@@ -33,6 +45,15 @@ def validate_carry(entry, rec, path, what):
         fail(f"{path}: {what} の from_round が 1 以上でない: {fr!r}")
     if fr >= rec["round"]:
         fail(f"{path}: {what} の from_round（{fr}）が今ラウンド（{rec['round']}）より前でない")
+
+
+def _check_round(rec, path):
+    """周の番号。連番検査（`rec["round"] != prev["round"] + 1`）は間隔しか見ないので、基点を
+    押さえないと負値から始めて連番のまま永久に素通りできる。手順書は「1 から 1 ずつ」。"""
+    if not is_int(rec["round"]):
+        fail(f"{path}: 'round' が整数でない: {rec['round']!r}")
+    if rec["round"] < 1:
+        fail(f"{path}: 'round' が 1 以上でない: {rec['round']!r}")
 
 
 def _check_scalars(rec, path):
@@ -71,7 +92,14 @@ def _check_worktree(rec, path):
 def _check_materials(rec, path):
     """素材: 全素材に明示返答があり、状態ごとに要るフィールドと持ち越しの周（validate の一部）"""
     for name in MATERIALS:
-        m, status = check_material(rec["materials"], name, path, STATUS, "何を見たかを書け", NUMERIC_FIELDS)
+        if name not in rec["materials"]:
+            fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
+        where = f"{path}: 素材 '{name}'"
+        m = require_dict(rec["materials"][name], f"{where} の返答")
+        status = require_key(m, "status", where)
+        if status not in STATUS:
+            fail(f"{where} の status が不正: {status!r}（{'/'.join(STATUS)}）")
+        require_fields(m, STATUS[status].fields, where, "何を見たかを書け", f"status={status}")
         if status == "carried_over":
             validate_carry(m, rec, path, f"素材 '{name}'")
 
@@ -155,7 +183,7 @@ def validate(rec, path, hint=None):
             extra = _MISSING_NOTE.get(key, "")
             fail(f"{path}: 必須のフィールド '{key}' が無い{extra}"
                  + (f"。{hint}" if hint else ""))
-    require_round(rec, path)
+    _check_round(rec, path)
     require_dict(rec["materials"], f"{path}: 'materials'")
     require_list(rec["units"], f"{path}: 'units'")
     require_dict(rec["reviews"], f"{path}: 'reviews'")

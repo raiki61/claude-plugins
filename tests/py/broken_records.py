@@ -42,7 +42,7 @@ VALUE = {
     "bad-round": lambda r: r.update(round=9),
     "bad-status": lambda r: r["materials"]["hygiene"].update(status="probably-fine"),
     "clean-without-checked": lambda r: r["materials"]["hygiene"].pop("checked"),
-    # 中身の在る値でも、文か配列でなければ「空」と言わずに型を言う（record_common.require_fields）
+    # 中身の在る値でも、文か配列でなければ「空」と言わずに型を言う（review_checks.require_fields）
     "checked-object": lambda r: r["materials"]["hygiene"].update(checked={"何を": "見た"}),
     # ラベルと key の検査は、消えても記録が「阻害要因なし（exit 0）」で通ってしまう
     # ——[block] が黙って数えられなくなる、このツールの存在理由そのものの穴。

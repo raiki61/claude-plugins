@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""検証器（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、記録を読む口と、型を確かめる部品。記録を知らない下回りは cli_base。
+"""検証器（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、記録を読む口と、型を確かめる部品（ライブラリの元）。
+記録を知らない下回りは cli_base、doctor と research の記録だけが持つ形（厚み・ゲート・抜き取り・収束）は record_publish。
 
 **なぜ共有できるか。** 検証器は手順書が `scripts/<loop>-record.py` としてプラグインの中のパスで呼ぶ
 （2026-12-06 に消した graphloops の find_validator も、同じ置き場から解決していた）。どの入れ方でも `scripts/` ごと在るので、
@@ -11,14 +12,21 @@
 **代償**（承知の上で受ける）: `--validator /どこか/自作.py` で外のファイルを指すときは、このファイルと
 cli_base.py も隣に置くことになる。単体で持ち出せる性質が 1 つ減る（隣に無いと import の時に exit 1 で落ちる）。
 
+**入口の頭**: 検証器の入口は、自分の在り処を `sys.path` に足してからこのモジュールを import し、その直後（表を組む前）に
+cli_base.utf8_output を呼ぶ。`sys.path[0]` に頼らないのは、importlib でパスから読み込まれる場でも効くように。
+
 契約の 3 値: 0 = 収束 / 1 = 阻害要因あり / 2 = 記録が不正。**`fail` はこのファイルの先頭に置く**
 ——`table_rows` はインポート時に呼ばれるので、`fail` が後ろに在ると属性の書き忘れが
 NameError（未処理例外の exit 1）になり、「記録が不正」と「阻害要因あり」の区別が付かなくなる。
 """
-import collections
 import sys
 
-from cli_base import InputError, print_list, read_json, save_traceback
+from cli_base import InputError, read_json, save_traceback
+
+__all__ = [
+    "BLOCKERS_SHOWN", "fail", "is_int", "is_str_list", "load", "require_bool", "require_dict", "require_int", "require_key", "require_labels",
+    "require_list", "require_str", "require_str_list", "run", "table_rows",
+]
 
 def fail(msg):
     print(f"記録が不正: {msg}", file=sys.stderr)
@@ -71,43 +79,11 @@ def is_str_list(v):
     """空でない文字列だけの配列（配列そのものは空でよい）"""
     return isinstance(v, list) and all(isinstance(s, str) and s.strip() for s in v)
 
-def require_record(rec, path, keys):
-    """記録の最上位が object で、必須のフィールド `keys` が全部在ること"""
-    if not isinstance(rec, dict):
-        fail(f"{path}: 記録の最上位が object でない")
-    for key in keys:
-        if key not in rec:
-            fail(f"{path}: 必須のフィールド '{key}' が無い")
-
-def require_round(rec, path):
-    """周の番号。連番検査（`rec["round"] != prev["round"] + 1`）は間隔しか見ないので、基点を
-    押さえないと負値から始めて連番のまま永久に素通りできる。手順書は「1 から 1 ずつ」。"""
-    if not is_int(rec["round"]):
-        fail(f"{path}: 'round' が整数でない: {rec['round']!r}")
-    if rec["round"] < 1:
-        fail(f"{path}: 'round' が 1 以上でない: {rec['round']!r}")
-
 def require_labels(name, labels, keys):
     """表示の語の表 `labels` が、キー `keys` を全部持つこと（インポート時に呼ぶ）"""
     missing = [k for k in keys if k not in labels]
     if missing:
         fail(f"表示の語の表 {name} にキーが無い: {missing}")
-
-def choices(keys, labels=None):
-    """診断の文に出す、許す値の一覧。表示の語の表 `labels` に在るキーは「キー（語）」の組で、無いキーはキーのまま書く。
-    以前は doctor の関数と、2026-12-16 に外した firstread-loop の検証器のその場の式が別々に書き、厚みの一覧は check_thickness の呼ぶ側が組んで渡していた
-    （research は語を添えずにキーだけを渡していた）。2026-12-08 にここへ寄せた"""
-    labels = labels or {}
-    return "/".join(f"{k}（{labels[k]}）" if k in labels else k for k in keys)
-
-def exit_on_blockers(found, heading, path):
-    """阻害要因 `found` が在れば、見出し（`heading` に件数を付ける）と BLOCKERS_SHOWN 件までの項目を出して 1 で終わる。
-    無ければ何もしない。`path` は全部が在る記録の在り処（切った項目の行に書く）。review-record.py は帰属と「聞く時」を
-    添えるので、これを使わず review_report.print_blockers が同じ上限で出す"""
-    if found:
-        print_list(f"{heading} {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
-                   rest=f"全部は記録 {path} に在る。出した分を直して打ち直すと次が出る")
-        sys.exit(1)
 
 def require_dict(v, what, note=""):
     if not isinstance(v, dict):
@@ -152,173 +128,3 @@ def require_bool(rec, key, where, why=""):
     if not isinstance(v, bool):
         fail(f"{where}: '{key}' が bool でない: {v!r}{why}")
     return v
-
-def require_fields(obj, fields, what, why, cond, numeric=()):
-    """`what` が `cond` なので `fields` が要る、を検査する。**欠落と空を別の診断に分ける**（上の注記）。
-    状態ごとに要るフィールドを表に持つ検査が使う。
-    以前は本ごとに写していて、2026-12-16 に外した firstread-loop の検証器だけが `not m.get(...)` のまま「要る」の誤りを残していた。
-
-    `numeric` は数で書くフィールドの名前。**縮退値を「埋まっている」と扱わない**ために、空の判定は
-    型でなくフィールドの名前で免除する（0 が正しい値になるのは数のフィールドだけ。review の表は
-    review_rules.NUMERIC_FIELDS）。"""
-    for field in fields:
-        if field not in obj:
-            fail(f"{what} は {cond} なので '{field}' が要る")
-        v = obj[field]
-        if field in numeric:
-            if not is_int(v):
-                fail(f"{what} の '{field}' は数で書け: {v!r}")
-        elif not v:   # 縮退値（""・[]・false・0・{}・null）は中身が無いので「空」と言う
-            fail(f"{what} の '{field}' が空（{why}）")
-        elif not isinstance(v, (str, list)):
-            fail(f"{what} の '{field}' は文か配列で書け: {v!r}（{why}）")
-
-def check_material(materials, name, path, statuses, why, numeric=()):
-    """素材 1 つの明示返答: 在ること・object であること・`status` が表 `statuses` に在ること・その状態で要るフィールド。
-    返答と状態を返す。review の素材の検査が使う。
-    `statuses` は状態の名前 → 要るフィールドを `fields` に持つ行の表、`why` は空のフィールドへの訳。"""
-    if name not in materials:
-        fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
-    m = require_dict(materials[name], f"{path}: 素材 '{name}' の返答")
-    status = require_key(m, "status", f"{path}: 素材 '{name}'")
-    if status not in statuses:
-        fail(f"{path}: 素材 '{name}' の status が不正: {status!r}（{'/'.join(statuses)}）")
-    require_fields(m, statuses[status].fields, f"{path}: 素材 '{name}'", why, f"status={status}", numeric)
-    return m, status
-
-def not_applicable(v):
-    """「該当なし」の共通形。理由なしの該当なしは認めない。"""
-    return (
-        isinstance(v, dict)
-        and v.get("status") == "not_applicable"
-        and isinstance(v.get("reason"), str)
-        and v["reason"].strip()
-    )
-
-# ---- doctor と research の記録が同じ形で持つ物（厚みの三段・ゲート・抜き取り・収束）。値はキー、表示の語は各本の LABELS ----
-THICKNESS = ("light", "standard", "heavy")
-DECIDERS = ("requester", "default")
-GATE_VERDICTS = ("pass", "redesign-needed", "unverifiable")
-
-def check_thickness(rec, path, labels):
-    """厚みとその決め手。`labels` はその本の表示の語の表（診断の文の許す値に添える）"""
-    if rec["thickness"] not in THICKNESS:
-        fail(f"{path}: 'thickness' が不正: {rec['thickness']!r}（{choices(THICKNESS, labels)}）")
-    if rec["thickness_decider"] not in DECIDERS:
-        fail(f"{path}: 'thickness_decider' が不正: {rec['thickness_decider']!r}")
-
-# ゲートの表の行。**名前で分岐せず、行の属性で分ける**——以前は「cartographer なら重厚だけ必須」「cold_reader なら周の並び」を
-# 本ごとに名前の if で持ち、止まった run の飛ばし（not_run）は research にだけ足されて doctor には無かった（片側にだけ当てた直し）。
-# from_: 必須になる最も薄い段（THICKNESS のキー。None は必須にしない）／rounds: 判定を周ごとの並びで持つか（cold-reader）／
-# ints: 走ったときに要る 0 以上の整数のフィールド／why: 必須なのに省略したときの訳
-Gate = collections.namedtuple("Gate", "from_ rounds ints why")
-
-def gate_required(row, thickness):
-    """その厚みの段で、ゲートが必須か（厚みの三段の表が正本で、段は薄い順に並ぶ）"""
-    return row.from_ is not None and THICKNESS.index(thickness) >= THICKNESS.index(row.from_)
-
-def gate_verdict(row, v):
-    """走ったゲートの判定（周の並びなら最後の周）"""
-    return v["rounds"][-1]["verdict"] if row.rounds else v["verdict"]
-
-def check_gates(rec, path, table, outcome):
-    """ゲートの表 `table`（名前 → Gate）の全部: 省略（not_applicable）は必須でない段だけ、飛ばし（not_run と理由）は止まった記録の必須のゲートだけ、
-    走ったゲートは形を見る。**not_run は not_applicable と別の値**——収束を名乗る記録で受けると、走らなかったゲートが緑と区別できなくなる"""
-    gates = require_dict(rec["gates"], f"{path}: 'gates'")
-    for g, row in table.items():
-        if g not in gates:
-            fail(f"{path}: gates に '{g}' が無い")
-        v = gates[g]
-        required = gate_required(row, rec["thickness"])
-        if not_applicable(v):
-            if required:
-                fail(f"{path}: {rec['thickness']} 段でゲート '{g}' を省略している——{row.why}"
-                     "（止まった run で走らなかったなら status=not_run と reason）")
-            continue
-        if isinstance(v, dict) and v.get("status") == "not_run":
-            require_str(v, "reason", f"{path}: gates.{g}（not_run）")
-            if outcome != "stopped":
-                fail(f"{path}: outcome={outcome} の記録でゲート '{g}' を飛ばしている（not_run は outcome=stopped の記録でだけ受ける）")
-            if not required:
-                fail(f"{path}: {rec['thickness']} 段で走らせないゲート '{g}' を飛ばしたと名乗っている（not_applicable と reason で書け）")
-            continue
-        check_gate(g, v, path, row)
-
-def gates_ran(rec, table):
-    """走ったゲートの (名前, 行, 返答) の並び（省略と飛ばしを除く。blockers が読む）"""
-    return [(g, row, rec["gates"][g]) for g, row in table.items()
-            if not not_applicable(rec["gates"][g]) and rec["gates"][g].get("status") != "not_run"]
-
-def gate_blockers(rec, table, claim):
-    """走ったのに pass していないゲートの阻害要因。`claim` は名乗っているもの（収束・飽和）"""
-    return [f"{g} が pass していないのに{claim}を名乗っている（{gate_verdict(row, v)}）"
-            for g, row, v in gates_ran(rec, table) if gate_verdict(row, v) != "pass"]
-
-def check_gate(g, v, path, row):
-    """走ったゲート 1 つの形。周の並び（row.rounds）なら周ごとの判定と指摘の数、他は判定と理由。row.ints の整数も要る"""
-    require_dict(v, f"{path}: gates.{g}")
-    if row.rounds:
-        rounds = require_key(v, "rounds", f"{path}: gates.{g}")
-        if not isinstance(rounds, list) or not rounds:
-            fail(f"{path}: {g} の rounds が空か配列でない: {rounds!r}")
-        for i, r in enumerate(rounds):
-            require_dict(r, f"{path}: {g} rounds[{i}]")
-            if require_key(r, "verdict", f"{path}: {g} rounds[{i}]") not in GATE_VERDICTS:
-                fail(f"{path}: {g} rounds[{i}] の verdict が不正: {r['verdict']!r}")
-            require_int(r, "findings", f"{path}: {g} rounds[{i}]")
-    else:
-        if require_key(v, "verdict", f"{path}: gates.{g}") not in GATE_VERDICTS:
-            fail(f"{path}: {g} の verdict が不正: {v['verdict']!r}")
-        require_str(v, "reason", f"{path}: gates.{g}")
-    for k in row.ints:
-        require_int(v, k, f"{path}: gates.{g}")
-
-def check_sampling(smp, path, field, known, noun):
-    """抜き取りは status=done か「該当なし+理由」。`field` は抜いた物の一覧の鍵、`known` はその母集団、`noun` は診断の呼び名"""
-    if not_applicable(smp):
-        return
-    if isinstance(smp, dict) and smp.get("status") == "done":
-        sampled = require_key(smp, field, f"{path}: sampling")
-        if not isinstance(sampled, list) or not sampled:
-            fail(f"{path}: sampling.{field} が空か配列でない: {sampled!r}")
-        unknown = [s for s in sampled if s not in known]
-        if unknown:
-            fail(f"{path}: sampling.{field} に無い{noun}: {unknown}")
-        require_int(smp, "overturned", f"{path}: sampling")
-    else:
-        fail(f"{path}: 'sampling' は status=done か「該当なし+理由」のどちらかの形")
-
-def check_lists(rec, path, specs):
-    """`(フィールド名, 各項に要る文字列のフィールド)` の組ごとに、配列で、各項が object で文字列が埋まっていること"""
-    for name, fields in specs:
-        for i, item in enumerate(require_list(rec[name], f"{path}: '{name}'")):
-            require_dict(item, f"{path}: {name}[{i}]")
-            for k in fields:
-                require_str(item, k, f"{path}: {name}[{i}]")
-
-def check_convergence(conv, path, outcomes):
-    """周の数・連続ゼロの数・結末と、止まったときの理由"""
-    require_int(conv, "rounds_total", f"{path}: convergence", 1)
-    require_int(conv, "consecutive_zero", f"{path}: convergence")
-    if require_key(conv, "outcome", f"{path}: convergence") not in outcomes:
-        fail(f"{path}: convergence.outcome が不正: {conv['outcome']!r}（{'/'.join(outcomes)}）")
-    if conv["outcome"] == "stopped":
-        require_str(conv, "stopped_reason", f"{path}: convergence（outcome=stopped）")
-
-def publish_main(doc, validate, blockers, unsettled, closing):
-    """doctor と research の main。`unsettled` は停止の申告の括弧の中の語、`closing` は阻害が無いときの結びの文"""
-    if len(sys.argv) != 2:
-        print(doc, file=sys.stderr)
-        fail(f"引数は 1 個（受け取った数: {len(sys.argv) - 1}）")
-
-    rec = load(sys.argv[1])
-    validate(rec, sys.argv[1])
-
-    exit_on_blockers(blockers(rec), "発行を妨げるもの", sys.argv[1])
-    if rec["convergence"]["outcome"] == "stopped":
-        print(
-            f"停止（{unsettled}）の申告つきで発行できる: {rec['convergence']['stopped_reason']}——"
-            "諮りたかった内容は散文の冒頭に「要人間判断」として列挙しろ。"
-        )
-        return
-    print("機械で見つけられる発行の阻害は無い。**これは品質・飽和の宣言ではない**——" + closing)
