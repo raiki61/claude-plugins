@@ -206,8 +206,9 @@ class FakePorts(Ports):
         return self.git.is_clean(path)
 
 
-def no_rows(cfg, repo, ports, found, notes):
-    return []
+def no_rows(cfg, repo, ports, found):
+    """部署の行を読む関数（cleans._department_rows）の代わり。(部署の行の並び, 注記の並び)。"""
+    return [], []
 
 
 class StuckLocalMain:
@@ -239,11 +240,13 @@ class LandCase(unittest.TestCase):
         self.told.append((name, text))
         return 0, ""
 
-    def land(self, world, ports, rows=no_rows, checker=None, today="2026-10-16", name="a", dry_run=False, keep_removal=False):
+    def land(self, world, ports, rows=None, checker=None, today="2026-10-16", name="a", dry_run=False, keep_removal=False):
+        """rows は部署の行の並びを返す関数（省けば行は無い）。"""
         repo = Repo("o/r", "", world.source, (), None, None)
+        read = (lambda *a: (rows(*a), [])) if rows else no_rows
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = landing.main(None, repo, name, ports, rows, {"running": "会話がまだ動いている", "persistent": "always の部署は畳まない"},
+            code = landing.main(None, repo, name, ports, read, {"running": "会話がまだ動いている", "persistent": "always の部署は畳まない"},
                                 self.config, pause=lambda: None, today=today, dry_run=dry_run, keep_removal=keep_removal,
                                 **({"checker": checker} if checker else {}))
         return code, out.getvalue()

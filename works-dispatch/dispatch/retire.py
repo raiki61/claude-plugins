@@ -174,7 +174,8 @@ class _Retire:
 
     def row(self, assume_stopped=()):
         """部署の行（rows の並びのうち、この部署の作業場の物）。無ければ None。"""
-        got = self.rows(self.cfg, self.repo, self.ports, self.ports.places(self.repo), self.notes, assume_stopped)
+        got, notes = self.rows(self.cfg, self.repo, self.ports, self.ports.places(self.repo), assume_stopped)
+        self.notes += notes
         return next((r for r in got if filex.same(r["path"], self.path)), None)
 
     def kept(self, why, code=1):

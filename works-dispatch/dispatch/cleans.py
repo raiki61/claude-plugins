@@ -36,8 +36,8 @@ def _changed(repo):
     return lambda path: clean.changed_copies(path, config.copy_root(repo), repo.copy_files)
 
 
-def _department_rows(cfg, repo, ports, found, notes, assume_stopped=()):
-    """部署（--task が立てた worktree）の片付けの候補（clean.departments）。会話は全アカウントの一覧（終わった物も）で引く。
+def _department_rows(cfg, repo, ports, found, assume_stopped=()):
+    """部署（--task が立てた worktree）の片付けの候補（clean.departments）と、注記の並び。会話は全アカウントの一覧（終わった物も）で引く。
     メインブランチは origin の既定のブランチのローカルの控え。ブランチが入ったかは endings.landed で見る（マージ済みの PR も入ったとみなす）。
     読めなければ、部署は並べない（消さない側に倒す）。assume_stopped の会話の id
     （sessionId か短い id）は、止まった物とみなす（--retire が、止める前に会話のほかに残す訳が無いかを見る）。"""
@@ -45,12 +45,11 @@ def _department_rows(cfg, repo, ports, found, notes, assume_stopped=()):
         listed = {acc.name: (acc, ports.list_sessions(acc.config_dir, include_done=True)) for acc in cfg.accounts}
         main = ports.default_branch(repo)
     except (chat.Error, ghx.GhError, gitx.GitError) as e:
-        notes.append(f"部署の片付けを飛ばした（会話の一覧か既定のブランチを読めない: {e}）")
-        return []
+        return [], [f"部署の片付けを飛ばした（会話の一覧か既定のブランチを読めない: {e}）"]
     look = _DeptLookup(ports, listed, main, assume_stopped)
     return clean.departments(found, ports.attrs, look.session_of, ports.is_clean,
                              lambda path: ports.unpushed(path, landed=lambda: look.kept_on_github(path)), look.landed, ports.head_sha,
-                             source=repo.source, queued=look.queued, waiting=look.waiting, talks=look.talks())
+                             source=repo.source, queued=look.queued, waiting=look.waiting, talks=look.talks()), []
 
 
 class _DeptLookup:
@@ -203,17 +202,17 @@ AGENT_REASONS = {"locked": "鍵が掛かっている（サブエージェント�
                  "recent": f"{clean.AGENT_IDLE_MIN} 分の内に触った（再開したサブエージェントが使っているかもしれない）"}
 
 
-def _agent_places(repo, ports, apply, cwds, notes):
+def _agent_places(repo, ports, apply, cwds):
     """Claude Code のサブエージェントの作業場（<元の clone>/.claude/worktrees/agent-*）を並べ、apply なら変更もメインブランチに入っていない
     commit も無い物を消す（clean.agent_rows・clean.remove_agent。rebase・cherry-pick で同じ差分が入った commit は入ったとみなす。gitx.applied_in）。(消せなかった数, 消せる物が在ったか, 並べた数)。メインブランチを読めなければ、
-    並べずに注記を足す。"""
+    並べずに注記を出す。"""
     listed = [e for e in ports.git.listed_worktrees(repo.source) if clean.is_agent_place(e["path"], repo.source)]
     if not listed:
         return 0, False, 0
     try:
         main = f"origin/{ports.default_branch(repo)}"
     except (ghx.GhError, gitx.GitError) as e:
-        notes.append(f"サブエージェントの作業場の片付けを飛ばした（既定のブランチを読めない: {e}）")
+        print(f"サブエージェントの作業場の片付けを飛ばした（既定のブランチを読めない: {e}）")
         return 0, False, 0
     rows = clean.agent_rows(listed, repo.source, cwds, ports.is_clean, ports.stashed,
                             lambda path, sha: ports.applied_in(path, sha, main), lambda path: clean.touched_at(path, ports.git),
@@ -252,18 +251,16 @@ def _clean(cfg, repo, apply, ports):
     except (chat.Error, term.Error) as e:
         print(f"止めた: {e}（開いている会話か元の clone の worktree を読めないので、何も消さない）")
         return 1
-    notes = []
-    depts = _department_rows(cfg, repo, ports, found, notes)
+    depts, notes = _department_rows(cfg, repo, ports, found)
     dept_paths = {os.path.realpath(d["path"]) for d in depts}
     branches = clean.stale_branches(repo.source, apply, ports.git)
-    swept = [landtidy.branch_line(r) for r in branches]
-    _print_survey(cfg, repo, ports, depts, listed, notes, swept)
+    _print_departments(depts, ports)
+    notes = [*notes, *_print_lost(cfg, repo, ports, listed), *(landtidy.branch_line(r) for r in branches)]
+    if notes:
+        print("\n".join(notes))
     failed, stale = _tool_places(repo, ports, apply)
     cwds = {s.get("cwd") for items in listed.values() for s in items if s.get("cwd")}
-    agent_notes = []
-    agent_failed, agents, agent_count = _agent_places(repo, ports, apply, cwds, agent_notes)
-    if agent_notes:
-        print("\n".join(agent_notes))
+    agent_failed, agents, agent_count = _agent_places(repo, ports, apply, cwds)
     failed += agent_failed
     if apply:
         failed += _retire_departments(depts, repo, ports)
@@ -271,15 +268,11 @@ def _clean(cfg, repo, apply, ports):
     found = [p for p in found if os.path.realpath(p.get("path") or "") not in dept_paths and not tools.is_place(p.get("path"))
              and not clean.is_agent_place(p.get("path"), repo.source)]
     removable = stale or agents or any(d["removable"] for d in depts) or any(r["status"] == "would" for r in branches)
-    return _clean_places(cfg, repo, apply, ports, found, cwds, (depts, agent_count, removable), failed)
-
-
-def _print_survey(cfg, repo, ports, depts, listed, notes, swept):
-    """部署の行、作業場が先に消えた部署の行、注記（notes）と消えたブランチの行（swept）を順に出す。"""
-    _print_departments(depts, ports)
-    _print_lost(cfg, repo, ports, listed, notes)
-    if notes or swept:
-        print("\n".join(notes + swept))
+    rows = _pr_rows(cfg, repo, ports, found, cwds)
+    if not rows and not depts and not agent_count:
+        print(f"元の clone {repo.source} に部署は無い（設定の [[repos]] に無いので、PR の作業場は見ない）" if rows is None else
+              f"元の clone {repo.source} の worktree は無い")
+    return _clean_places(rows or [], repo, ports, failed) if apply else _show_places(rows or [], removable)
 
 
 def _print_departments(depts, ports):
@@ -292,20 +285,20 @@ def _print_departments(depts, ports):
                  if d["removable"] else f"残す（{DEPT_REASONS[d['reason']]}{_running_note(d, ports.attrs(d['path']), ports)}）"))
 
 
-def _print_lost(cfg, repo, ports, listed, notes):
+def _print_lost(cfg, repo, ports, listed):
     """作業場が先に消えた部署（retirelost）のうち、この元の clone の物を出す。片付けは --apply でもせず、--retire に任せる（会話を止めるのは
-    --retire だけがする）。読めなければ訳を notes に足す。元の clone は端末の作業場が覚えている物で決めるので、端末の作業場も閉じて会話だけが
+    --retire だけがする）。読めなければ、訳の注記の並びを返す（読めれば空）。元の clone は端末の作業場が覚えている物で決めるので、端末の作業場も閉じて会話だけが
     残った物と、終わった会話（listed は動く会話だけ）は出さない。それらは --retire <会話の id> で畳む。"""
     try:
         lost = retirelost.of_root(retirelost.find(ports.term.workspaces(), ports.term.panes(), listed,
                                                   {acc.name: acc.config_dir for acc in cfg.accounts}), repo.source)
     except term.Error as e:
-        notes.append(f"作業場が先に消えた部署を探せなかった（{e}）")
-        return
+        return [f"作業場が先に消えた部署を探せなかった（{e}）"]
     for e in lost:
         talks = "・".join(retirelost.jobs(e)) or "無し"
         aim = e["label"] or next(iter(retirelost.jobs(e)), e["path"])
         print(f"部署 {retirelost.title(e)}  作業場 {e['path']} が先に消えた（会話 {talks}）  残す（畳むなら --retire {aim}）")
+    return []
 
 
 def _retire_departments(depts, repo, ports):
@@ -328,22 +321,29 @@ def _remove_places(rows, repo, ports):
     return failed
 
 
-def _clean_places(cfg, repo, apply, ports, found, cwds, seen, failed):
-    """_clean の PR の作業場の段。seen は (部署の行, 会話の置き場の数, 消せる物が有るか)。終わりの値を返す。"""
-    depts, agent_count, removable = seen
-    # 設定の [[repos]] に無い会社: PR の作業場は見ない（PR の状態を GitHub に問うのは、PR を開く回に使うリポジトリだけ）
+def _pr_rows(cfg, repo, ports, found, cwds):
+    """PR の作業場の片付けの候補。設定の [[repos]] に無い会社なら None で、見ない（PR の状態を GitHub に問うのは、PR を開く回に使う
+    リポジトリだけ）。"""
     known = any(filex.same(r.source, repo.source) for r in cfg.repos)
-    rows = _candidates(repo, ports, found, cwds, _changed(repo)) if known else []
-    if not rows and not depts and not agent_count:
-        print(f"元の clone {repo.source} の worktree は無い" if known else
-              f"元の clone {repo.source} に部署は無い（設定の [[repos]] に無いので、PR の作業場は見ない）")
+    return _candidates(repo, ports, found, cwds, _changed(repo)) if known else None
+
+
+def _print_places(rows):
+    """PR の作業場の行（消せる・残す）を出す。"""
     for r in rows:
         mark = "消せる" if r["removable"] else f"残す（{r['reason']}{': ' + ', '.join(r['files']) if r['files'] else ''}）"
         print(f"{_where(r)}  {r['state'] or '-'}  {mark}")
-    if not apply and (removable or any(r["removable"] for r in rows)):
+
+
+def _show_places(rows, removable):
+    """_clean の PR の作業場の段（一覧だけの回）。removable は、PR の作業場のほかに消せる物が在るか。何も消さないので、終わりの値はいつも 0。"""
+    _print_places(rows)
+    if removable or any(r["removable"] for r in rows):
         print("消すには --clean --apply を付けて打ち直す")
-    if apply:
-        failed += _remove_places(rows, repo, ports)
-    elif rows:
-        return 0
-    return 1 if failed else 0
+    return 0
+
+
+def _clean_places(rows, repo, ports, failed):
+    """_clean の PR の作業場の段（--apply の回）。failed はここまでに消せなかった数。終わりの値を返す。"""
+    _print_places(rows)
+    return 1 if failed + _remove_places(rows, repo, ports) else 0

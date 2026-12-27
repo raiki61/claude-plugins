@@ -13,8 +13,7 @@ def tidy(cfg, repo, ports, found, path, rows, reasons, landed, dry_run=False):
     """入れた部署を片付ける（--clean の部署の決まりと部品）。片付けられない畳む部署には、入れた印 company.landed（入れた commit）を
     書いて残す。前の --land が残した部署（印の有る部署）も、片付けられる形になっていれば片付ける。終わりの値は入れた部署の分だけ。
     dry_run なら、片付けるか残すかの見立てを出すだけ（印を書かず、片付けない）。"""
-    notes = []
-    all_rows = rows(cfg, repo, ports, found, notes)
+    all_rows, notes = rows(cfg, repo, ports, found)
     for n in notes:
         print(n)
     me = os.path.realpath(path)

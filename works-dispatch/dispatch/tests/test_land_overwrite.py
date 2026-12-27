@@ -500,7 +500,7 @@ class DryRun(LandCase):
         head = w.work()
         w.g.push(w.dept, head, "main")
         retired = []
-        rows = lambda cfg, repo, ports, found, notes: [{"path": w.dept, "removable": True, "branch": "feat/a"}]  # noqa: E731
+        rows = lambda cfg, repo, ports, found: [{"path": w.dept, "removable": True, "branch": "feat/a"}]  # noqa: E731
         with mock.patch.object(landtidy.clean, "retire", lambda *a, **k: retired.append(a)):
             code, out = self.land(w, FakePorts(w), rows=rows, dry_run=True)
         self.assertEqual(code, 0, out)
