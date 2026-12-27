@@ -26,7 +26,7 @@ main に入れるたびに全部のプラグインの新しい版の置き場（
 消すときは、先に同じフォルダの中で名前を `.pruning-<版>-<pid>` に替えてから中身を消す（途中で落ちても、半分消えた版が版の名前で残らない）。
 前の回の残りの `.pruning-*` は、名前の pid が生きていなければ消す。
 
-返す行は {"kind": "prune", "account": アカウントの名前, "text": 人に見せる文, "failed": 失敗か}（spread-plugins.py の step と同じ形）。
+返す行は {"kind": "prune", "account": アカウントの名前, "text": 人に見せる文, "failed": 失敗か}（spread_steps.py の step と同じ形）。
 アカウントごとのまとめの行は、消した数 removed・消した大きさ freed（バイト）・残した古い版の訳ごとの数 kept（KEEP_REASONS の鍵）も持ち、
 /proc の無い OS で飛ばした行は skipped = True を持つ（試験と後の処理は text を読まずにこれらを見る）。
 """
