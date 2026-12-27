@@ -329,15 +329,15 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 - 移していない物: `ghcli`・`ghpage`・`ghtext`・`outfile`（works-dispatch に写しが在り、置き場を替えると写しの側の並びも替わる）と、`pagefile`（`~/.cache/attention/` の置き場の決まりを持つ）・`filelang`（変更の枠と木の見せ方の決まりを持つ）。
 - 寄せていない物: 時刻の読みと JSON のファイルの読みは、上の「同じ役目の小さな関数」の訳のとおり、1 行の上に呼び手ごとの違う扱いが載るので、薄い包みになる。ファイルのロックは attention に無い。
 
-### 分岐の多い関数（30 本。2026-12-27、タスク bf30b1）
+### 分岐の多い関数（C901 で 30 本・PLR0915 で 11 本。2026-12-27、タスク bf30b1）
 
-ruff の C901（McCabe の複雑さ）の線を既定の 10 から 7 に、PLR0915（文の数）の線を 50 から 25 に一時的に下げて測り、当たった 30 本と 11 本（重なりを含む）を、同じファイルの中で分けた。分けた後はどちらも 0 本。線そのもの（ルートの `ruff.toml`）は変えていない。行の並びと字も、次の 1 つのほかは変えていない: `switch_to_branch` が origin のブランチから作る途中で git 自体を起動できなかったときの文が、「切り替えられなかった」から「作れなかった」になった。
+ruff の C901（McCabe の複雑さ）の線を既定の 10 から 7 に、PLR0915（文の数）の線を 50 から 25 に一時的に下げて測り、C901 に当たった 30 本と PLR0915 に当たった 11 本の関数（両方に当たる関数もある）を、同じファイルの中で分けた。分けた後はどちらも 0 本。線そのもの（ルートの `ruff.toml`）は変えていない。行の並びと字も、次の 1 つのほかは変えていない: `switch_to_branch` が origin のブランチから作る途中で git 自体を起動できなかったときの文が、「切り替えられなかった」から「作れなかった」になった。切り替えなかったときの文は `_refusal` が組み、ブランチを作る途中なら「作れなかった」、ほかは「切り替えられなかった」にする。`switch_to_branch` もこの関数を使うようにしたので字が変わった。切り替わるかどうかは変わらない。変更前後のコードは見直し役（inspector）が読んで比べ、試験は main の CI で回る。
 
 - 検査は、どれも誤りの並びを返す形にそろえた（`catchup_fields`・`catchup_figure`）。図の並び（nodes・rows・steps など）の要素を 1 つずつ見る所は `catchup_figure._each`、図の形ごとの分岐は表 `_KIND_CHECKS` が持つ。図の形を足すときは、検査の関数を 1 本書いて表と `FIGURE_KINDS` に足す。
 - 報告とページの材料は、1 つのセクションか 1 つの見え方を 1 つの関数にした（`catchup_local`・`catchup_body`・`catchup_text`・`catchup_page`・`changemap.frames_section`・`what-am-i-doing.py` の `turn_lines`）。
 - `--switch` の判定（`catchup_switch`）は、切り替えない訳を例外 `_Stay` で投げ、入口の 2 つ（`switch_branch`・`switch_to_branch`）が今の位置を添える。切り替える先は `_Goal` の 1 つの値で渡す。止める条件を足すときは、訳を投げる関数を足して入口の並びに置く。
 - 差分を hunk ごとに分ける所は、`catchup_threads` と `changeframe` が別々に持っていたので `kit.gitdiff.split_hunks` に寄せた。
-- /whose-turn の部品と `ghcli` は、works-dispatch の写しも同じ commit で揃えた。
+- attention の /whose-turn（自分を待っている PR や issue を一覧するコマンド）の部品 `scripts/lib/whose_turn_*.py` と、gh の CLI を呼ぶ共通の部品 `scripts/lib/ghcli.py` は、works-dispatch プラグインが `works-dispatch/dispatch/vendor/whose-turn/lib/` にそのままの写しを持つ。直すのは attention の側で、リポジトリのルートで `python3 scripts/shared-copies.py --sync <直したファイルのパス>` を打つと、その内容が写しに配られる。この分け方では、`ghcli.py`・`whose_turn_facts.py`・`whose_turn_signals.py`・`whose_turn_tiers.py` の写しを同じ commit でそろえた。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
