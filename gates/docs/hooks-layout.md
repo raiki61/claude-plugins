@@ -26,11 +26,11 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
   - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）。ほかの部品を import しない
   - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
-  - `coldread_screen`: 投稿先の画面 → common・heads・ghargs
+  - `coldread_screen`: 投稿先の画面 → lib・common・heads・ghargs
   - 本文の取り出し: `coldread_bodyenv` → common・shell・heads・`coldread_bodywriters` → bodyenv ほか・`coldread_bodyfiles` → bodywriters ほか・`coldread_body` → 上の部品
-  - `coldread_log`: 記録の書き方・期限の知らせ → vendor.claude_auth・common
+  - `coldread_log`: 記録の書き方・期限の知らせ → vendor.claude_auth・lib・common
   - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・答えの形・指摘・allow と deny → common・screen・log
-  - `coldread_reader`: 読み手（`claude -p`）の起動 → vendor.claude_auth・common・log・verdict
+  - `coldread_reader`: 読み手（`claude -p`）の起動 → vendor.claude_auth・lib・common・log・verdict
   - ローカルの文書の部品 `coldread_doc_*`（下の「ローカルの文書の初見読み」）→ 上の部品
   - `coldread_docs`: 書いた役の終わりの読み（docs-check）→ 文書の部品
   - 投稿のゲート: `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（本体の `main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
