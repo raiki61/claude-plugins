@@ -272,7 +272,8 @@ def _resume_background(back: _Return, pane: PaneId) -> tuple[PaneId | None, str]
     got = launch.start_background({"account": {"command": command}}, pane, talk, ports.term, launch.Shell(pause=ports.pause))
     resumed = f"{command} --bg --resume {full}"
     if got["status"] != "sent" or got["detail"]:   # sent でも、打ち込んだ後のペインを読めなければ、前に何が居るか分からないので attach を打たない
-        return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが起動できなかった（{got['detail'] or got['status']}）"
+        end = "起動したかを確かめられなかった" if got["status"] == "sent" else "起動できなかった"
+        return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが{end}（{got['detail'] or got['status']}）"
     sid = chat.attach_id(None, full)
     assert sid is not None   # full が在れば、その頭から作る
     shown = launch.attach({"account": {"command": command}}, pane, sid, ports.term)
