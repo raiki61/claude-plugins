@@ -32,8 +32,9 @@
 #   まま。タスク 4f1797）。順番待ちが止まった部署を動かす部品は unstick へ分けた（タスク 4f1797）。長さの目安で、依頼元と親のタスクを決める
 #   askboss・新しい部署を立てる段の asknew・順番待ちに積む段の askqueue・順番待ちのコマンド（--take・--withdraw・--first）の queuecmds へも分けた（タスク a1e13d）。
 # - dispatch.py から: catchups（PR と issue を開く回）・deptstart（--task）・shapes（--tree・--sync・--check）・inits（--init・
-#   --init-company）・cleans（--clean）。さらに長さの目安で、routing（引数の組み合わせを止め、入口へ回す段の並び）・repocmds（設定と会社を読んでから回す入口）・apicmds（値を返す入口の部品と
-#   --claim・--token・目標と領域の口）へも分けた（タスク a1e13d）。
+#   --init-company）・cleans（--clean）。さらに長さの目安で、routing・repocmds・apicmds へも分け
+#   （タスク a1e13d）、引数の定義と、組み合わせの確かめと、入口へ回す段を、コマンドの口ごとの *cmds に一緒に持たせた（タスク 2a3479。
+#   約束は routing、並べる順は dispatch）。
 # 待ち受けのフック wake_hook.py も役目で分けた（タスク 4f1797。入口のパスは替えない。形は docs/internals.md の「待ち受けのモジュール」）:
 # - wake_window（止まった会話の窓に /clear と /compact を打つ）・wake_compact（compact と keepalive の判断と、compact の区切りの回）・
 #   wake_knot（子のタスクの返事待ちと回答待ちの輪を読む）・wake_spawn（dispatch.py の --retire・--take・--move を切り離して走らせる）・
@@ -81,8 +82,16 @@ path = "limits_entry"
 depends_on = []
 
 [[modules]]
-path = "mdview"
+path = "mdinline"
 depends_on = []
+
+[[modules]]
+path = "mdblocks"
+depends_on = ["mdinline"]
+
+[[modules]]
+path = "mdview"
+depends_on = ["mdblocks", "mdinline"]
 
 [[modules]]
 path = "nodes.batch"
@@ -228,6 +237,10 @@ depends_on = ["gitx"]
 [[modules]]
 path = "config"
 depends_on = ["kit", "known_keys", "ports", "vendor.claude_auth", "vendor.multi_account_lib"]
+
+[[modules]]
+path = "nodes.agentplaces"
+depends_on = ["kit", "gitx", "ports"]
 
 [[modules]]
 path = "nodes.clean"
@@ -388,6 +401,11 @@ path = "rentfx"
 depends_on = ["kit", "ports", "renttalk", "rentx"]
 
 # 段 5
+# 入口の 1 回の値（打った引数・設定・会社・外への口）
+[[modules]]
+path = "rounds"
+depends_on = ["config", "nodes.provision"]
+
 [[modules]]
 path = "wake_spawn"
 depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "roleload", "wakemark", "wakenames"]
@@ -597,7 +615,7 @@ depends_on = ["deliver_target", "gitx", "nodes.deliver"]
 
 [[modules]]
 path = "asknew"
-depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "ports", "queues", "taskclaim"]
+depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "ports", "queues", "rounds", "taskclaim"]
 
 [[modules]]
 path = "askqueue"
@@ -653,7 +671,7 @@ depends_on = ["deliver_front", "gitx", "nodes.deliver", "nodes.provision", "node
 [[modules]]
 path = "movelaunch"
 depends_on = ["config", "convos", "kit", "gitx", "movestop", "movetext", "nodes.accounts", "nodes.deliver", "nodes.launch",
-    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "wakenames", "wakestate"]
+    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "rounds", "wakenames", "wakestate"]
 
 [[modules]]
 path = "nudges"
@@ -737,7 +755,7 @@ depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_targe
 
 [[modules]]
 path = "cleans"
-depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "kit", "landtidy", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
+depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "kit", "landtidy", "nodes.agentplaces", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
     "retirelost", "retiresafe", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
@@ -775,8 +793,12 @@ path = "deptfind"
 depends_on = ["kit", "ports"]
 
 [[modules]]
+path = "deptbrief"
+depends_on = ["roster"]
+
+[[modules]]
 path = "deptstart"
-depends_on = ["calls", "config", "deptfind", "kit", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.launch",
+depends_on = ["calls", "config", "deptbrief", "deptfind", "kit", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.launch",
     "nodes.provision", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tree", "ports", "rolelaunch", "roleload", "roster", "wakenames"]
 
 [[modules]]
@@ -784,7 +806,11 @@ path = "shapes"
 depends_on = ["calls", "config", "convos", "gitx", "kit", "termsettings", "jsonio", "limits", "nodes.accounts", "nodes.provision", "nodes.role",
     "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roleload", "roster", "tierx", "treelines"]
 
-# 段 15
+# 段 15（一覧の回の決まりの部品。下から catchup_sent → catchup_depts・catchup_busy → catchup_judge・catchup_stepback・catchup_ask・catchup_fold）
+[[modules]]
+path = "catchup_sent"
+depends_on = []
+
 [[modules]]
 path = "handover"
 depends_on = ["config", "delivers", "handoversteps", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.tree", "nodes.wake",
@@ -792,53 +818,98 @@ depends_on = ["config", "delivers", "handoversteps", "kit", "gitx", "nodes.deliv
 
 [[modules]]
 path = "catchup_depts"
-depends_on = ["config", "convos", "deliver_target", "deptstart", "endings", "kit", "ghx", "gitx", "nodes.clean",
-    "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "retire", "says",
-    "shapes", "unstick", "wakequeue"]
+depends_on = ["convos", "kit", "nodes.role", "nodes.tree", "ports", "unstick"]
+
+[[modules]]
+path = "catchup_busy"
+depends_on = ["catchup_sent", "nodes.clean", "nodes.deliver", "ports", "wakequeue"]
+
+[[modules]]
+path = "catchup_judge"
+depends_on = ["catchup_depts", "catchup_sent", "ghx", "gitx", "kit", "nodes.fresh", "nodes.role", "nodes.sessions", "ports"]
+
+[[modules]]
+path = "catchup_stepback"
+depends_on = ["catchup_busy", "catchup_depts", "nodes.clean", "nodes.launch", "nodes.role", "ports"]
+
+[[modules]]
+path = "catchup_ask"
+depends_on = ["deptstart", "ghx", "gitx", "nodes.deliver", "nodes.wake", "orders"]
+
+[[modules]]
+path = "catchup_fold"
+depends_on = ["catchup_busy", "catchup_depts", "config", "deliver_target", "endings", "ghx", "gitx", "nodes.clean", "nodes.deliver",
+    "nodes.tree", "ports", "retire", "rounds", "says", "shapes"]
 
 [[modules]]
 path = "prdept"
-depends_on = ["deptstart", "nodes.role"]
+depends_on = ["deptbrief", "deptstart", "nodes.role"]
 
 [[modules]]
 path = "shape_hook"
 depends_on = ["config", "gitx", "kit", "nodes.tree", "ports", "shapes", "wiring"]
 
-# 段 16（catchups は段 15 の catchup_depts を読むので 1 段上げた。タスク 4f1797）
+# 段 16（catchup_tidy は段 15 の catchup_stepback・catchup_fold を読むので 1 段上げた。タスク 4f1797）
 [[modules]]
 path = "catchup_open"
 depends_on = ["config", "gitx", "nodes.role", "nodes.tree", "nodes.turn", "ports", "roleload", "wiring"]
 
 [[modules]]
 path = "catchup_tidy"
-depends_on = ["catchup_depts", "cleans", "config", "kit", "nodes.clean", "nodes.provision", "nodes.sessions", "nodes.tree", "ports", "retire"]
+depends_on = ["catchup_depts", "catchup_fold", "catchup_stepback", "cleans", "nodes.clean", "nodes.provision", "nodes.sessions", "ports"]
 
 # 段 17（catchups は段 16 の catchup_open・catchup_tidy を読む）
 [[modules]]
 path = "catchups"
-depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx", "gitx", "movestop", "nodes.accounts", "nodes.assign",
-    "nodes.clean", "nodes.cost", "nodes.fresh", "nodes.provision", "nodes.prs", "nodes.report", "nodes.role", "nodes.sessions", "nodes.turn",
-    "ports", "prdept"]
+depends_on = ["catchup_ask", "catchup_depts", "catchup_fold", "catchup_judge", "catchup_open", "catchup_sent", "catchup_stepback", "catchup_tidy",
+    "deptstart", "ghx", "gitx", "movestop", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.cost", "nodes.provision", "nodes.prs",
+    "nodes.report", "nodes.sessions", "nodes.turn", "ports", "prdept"]
 
-# 段 18（dispatch から分けた apicmds と routing。タスク a1e13d）
-[[modules]]
-path = "apicmds"
-depends_on = ["api_core", "areas", "boardview", "goals", "kit", "nodes.deliver", "ports"]
-
-# 段 19（routing は段 18 の apicmds を読む）
+# 段 18（コマンドの口の約束。dispatch から分けた。タスク a1e13d・2a3479）
 [[modules]]
 path = "routing"
-depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "cleans", "compacts",
-    "convos", "delivers", "deptstart", "desks", "endings", "goals", "handover", "inboxio", "inits", "mcp_stdio", "move",
-    "nudges", "orders", "ports", "queuecmds", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes",
-    "starts", "todo"]
+depends_on = []
 
-# 段 20（repocmds は段 19 の routing の NEXT を読む）
+# 段 19（コマンドの口。引数の定義と段を口ごとに持つ）
+[[modules]]
+path = "apicmds"
+depends_on = ["api_core", "boardview", "kit", "mcp_stdio", "nodes.deliver", "ports", "routing"]
+
+[[modules]]
+path = "goalcmds"
+depends_on = ["areas", "goals", "routing"]
+
+[[modules]]
+path = "movecmds"
+depends_on = ["deptstart", "move", "nodes.role", "rolelaunch", "routing"]
+
+[[modules]]
+path = "placecmds"
+depends_on = ["compacts", "convos", "delivers", "endings", "handover", "routing", "starts"]
+
+[[modules]]
+path = "startcmds"
+depends_on = ["calls", "catchup_fold", "deptstart", "ports", "reminds", "routing", "starts"]
+
+[[modules]]
+path = "companycmds"
+depends_on = ["deptstart", "desks", "inits", "ports", "reorg", "retire", "routing", "shapes"]
+
 [[modules]]
 path = "repocmds"
-depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landgate", "landing", "landorder", "landtidy", "routing", "shapes"]
+depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landgate", "landing", "landorder", "landtidy", "ports", "rounds", "routing", "shapes"]
+
+# 段 20（段 19 の apicmds の result を読む口）
+[[modules]]
+path = "askcmds"
+depends_on = ["api_core", "apicmds", "deptstart", "goals", "inboxio", "nudges", "orders", "ports", "queuecmds", "routing", "says", "starts"]
+
+[[modules]]
+path = "viewcmds"
+depends_on = ["api_core", "apicmds", "board", "boardsettle", "rentfx", "routing", "todo"]
 
 # 段 21
 [[modules]]
 path = "dispatch"
-depends_on = ["api_core", "board", "config", "deptstart", "installed", "nodes.role", "ports", "queuerun", "repocmds", "rolelaunch", "routing", "shapes", "wiring"]
+depends_on = ["apicmds", "askcmds", "companycmds", "config", "goalcmds", "installed", "movecmds", "placecmds", "queuerun", "repocmds", "routing",
+    "shapes", "startcmds", "viewcmds", "wiring"]

@@ -343,7 +343,8 @@ class _Retire:
         """--clean と同じ部品で片付け（retire の 4）、畳んでよいとした訳を添えてログに残す。終了の値。"""
         r, parked, held, ports = self.r, self.parked, self.held, self.ports
         main = retiresafe.main_of(self.path, ports.git) if parked else None   # 片付けで作業場が消えると、そこでは問えない
-        got = clean.retire(r, self.repo.source, provision.label(self.repo, r["branch"]), ports.term, ports.git, chat, ports.account_env)
+        got = clean.retire(r, self.repo.source, provision.label(self.repo, r["branch"]),
+                           clean.Removers(ports.term, ports.git, chat, ports.account_env))
         if not got["removed"]:
             return self.kept(f"片付けられなかった: {got['detail']}")
         if r["reason"] == "waiting":

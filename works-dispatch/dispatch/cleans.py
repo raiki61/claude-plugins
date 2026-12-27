@@ -18,14 +18,14 @@ import retiresafe
 import wakenames
 import wakequeue
 import wakestate
-from nodes import clean, deliver, provision, tools
+from nodes import agentplaces, clean, deliver, provision, tools
 from ports import chat, term
 
 
 def _candidates(repo, ports, found, cwds, changed):
     """閉じた PR の場所の片付けの候補（clean.candidates）。"""
-    return clean.candidates(found, lambda b: ports.pr_for_branch(repo, b), cwds, ports.is_clean, ports.stashed, ports.head_sha,
-                            source=repo.source, changed=changed, is_ancestor=ports.is_ancestor)
+    return clean.candidates(found, lambda b: ports.pr_for_branch(repo, b), cwds,
+                            clean.PlaceWork(ports.is_clean, ports.stashed, ports.head_sha, changed, ports.is_ancestor), source=repo.source)
 
 
 def _where(r):
@@ -47,9 +47,10 @@ def _department_rows(cfg, repo, ports, found, assume_stopped=()):
     except (chat.Error, ghx.GhError, gitx.GitError) as e:
         return [], [f"部署の片付けを飛ばした（会話の一覧か既定のブランチを読めない: {e}）"]
     look = _DeptLookup(ports, listed, main, assume_stopped)
-    return clean.departments(found, ports.attrs, look.session_of, ports.is_clean,
-                             lambda path: ports.unpushed(path, landed=lambda: look.kept_on_github(path)), look.landed, ports.head_sha,
-                             source=repo.source, queued=look.queued, waiting=look.waiting, talks=look.talks()), []
+    work = clean.DeptWork(ports.is_clean, lambda path: ports.unpushed(path, landed=lambda: look.kept_on_github(path)), look.landed,
+                          ports.head_sha)
+    return clean.departments(found, ports.attrs, work, clean.InFlight(look.session_of, look.talks(), look.queued, look.waiting),
+                             source=repo.source), []
 
 
 class _DeptLookup:
@@ -199,14 +200,14 @@ AGENT_REASONS = {"locked": "鍵が掛かっている（サブエージェント�
                  "dirty": "未コミットの変更か git に足していないファイルが有る",
                  "unpushed": "メインブランチに入っていない commit（rebase・cherry-pick で同じ差分が入った commit は入ったとみなす）か、merge の commit か、"
                              "そのブランチの上の stash が有る",
-                 "recent": f"{clean.AGENT_IDLE_MIN} 分の内に触った（再開したサブエージェントが使っているかもしれない）"}
+                 "recent": f"{agentplaces.IDLE_MIN} 分の内に触った（再開したサブエージェントが使っているかもしれない）"}
 
 
 def _agent_places(repo, ports, apply, cwds):
     """Claude Code のサブエージェントの作業場（<元の clone>/.claude/worktrees/agent-*）を並べ、apply なら変更もメインブランチに入っていない
-    commit も無い物を消す（clean.agent_rows・clean.remove_agent。rebase・cherry-pick で同じ差分が入った commit は入ったとみなす。gitx.applied_in）。(消せなかった数, 消せる物が在ったか, 並べた数)。メインブランチを読めなければ、
+    commit も無い物を消す（agentplaces.rows・agentplaces.remove。rebase・cherry-pick で同じ差分が入った commit は入ったとみなす。gitx.applied_in）。(消せなかった数, 消せる物が在ったか, 並べた数)。メインブランチを読めなければ、
     並べずに注記を出す。"""
-    listed = [e for e in ports.git.listed_worktrees(repo.source) if clean.is_agent_place(e["path"], repo.source)]
+    listed = [e for e in ports.git.listed_worktrees(repo.source) if agentplaces.is_place(e["path"], repo.source)]
     if not listed:
         return 0, False, 0
     try:
@@ -214,9 +215,9 @@ def _agent_places(repo, ports, apply, cwds):
     except (ghx.GhError, gitx.GitError) as e:
         print(f"サブエージェントの作業場の片付けを飛ばした（既定のブランチを読めない: {e}）")
         return 0, False, 0
-    rows = clean.agent_rows(listed, repo.source, cwds, ports.is_clean, ports.stashed,
-                            lambda path, sha: ports.applied_in(path, sha, main), lambda path: clean.touched_at(path, ports.git),
-                            ports.now())
+    work = agentplaces.Work(ports.is_clean, ports.stashed, lambda path, sha: ports.applied_in(path, sha, main),
+                           lambda path: agentplaces.touched_at(path, ports.git))
+    rows = agentplaces.rows(listed, repo.source, cwds, work, ports.now())
     for r in rows:
         print(f"サブエージェントの作業場 {r['path']}  " + ("消せる" if r["removable"] else f"残す（{AGENT_REASONS[r['reason']]}）"))
     removable = any(r["removable"] for r in rows)
@@ -224,7 +225,7 @@ def _agent_places(repo, ports, apply, cwds):
         return 0, removable, len(rows)
     failed = 0
     for r in (r for r in rows if r["removable"]):
-        got = clean.remove_agent(r, repo.source, ports.git)
+        got = agentplaces.remove(r, repo.source, ports.git)
         print(f"サブエージェントの作業場 {r['path']} {'消した' if got['removed'] else '消せなかった'}"
               + (f": {got['detail']}" if got["detail"] else ""))
         failed += not got["removed"]
@@ -266,7 +267,7 @@ def _clean(cfg, repo, apply, ports):
         failed += _retire_departments(depts, repo, ports)
         _prune_kept(repo, ports)
     found = [p for p in found if os.path.realpath(p.get("path") or "") not in dept_paths and not tools.is_place(p.get("path"))
-             and not clean.is_agent_place(p.get("path"), repo.source)]
+             and not agentplaces.is_place(p.get("path"), repo.source)]
     removable = stale or agents or any(d["removable"] for d in depts) or any(r["status"] == "would" for r in branches)
     rows = _pr_rows(cfg, repo, ports, found, cwds)
     if not rows and not depts and not agent_count:
@@ -305,7 +306,7 @@ def _retire_departments(depts, repo, ports):
     """消せる部署を消す（--apply）。消せなかった件数。"""
     failed = 0
     for d in (d for d in depts if d["removable"]):
-        got = clean.retire(d, repo.source, provision.label(repo, d["branch"]), ports.term, ports.git, chat, ports.account_env)
+        got = clean.retire(d, repo.source, provision.label(repo, d["branch"]), clean.Removers(ports.term, ports.git, chat, ports.account_env))
         print(f"部署 {d['name'] or '-'} {'消した' if got['removed'] else '消せなかった'}" + (f": {got['detail']}" if got["detail"] else ""))
         failed += not got["removed"]
     return failed

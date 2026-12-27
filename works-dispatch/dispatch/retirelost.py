@@ -86,7 +86,7 @@ def retire(e, source, ports):
                 return False, f"会話 {job} を止められない（{said}）"
             if not _stopped(s, ports):
                 return False, f"会話 {job} を止めたが、{STOP_LOOKS} 回読み戻しても止まらない"
-    return clean.retire_lost(e, source, ports.term, ports.git, chat, ports.account_env)
+    return clean.retire_lost(e, source, clean.Removers(ports.term, ports.git, chat, ports.account_env))
 
 
 def _stopped(s, ports):

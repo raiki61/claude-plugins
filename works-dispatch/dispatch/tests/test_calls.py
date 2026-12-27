@@ -337,8 +337,8 @@ class Call(unittest.TestCase):
             f.write('\n[[skills]]\nname = "見渡し"\nrole = "調べ役"\nlifetime = "until-idle"\n')
         seen = {}
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.update(name=ns.task, role=ns.role)
+        def task(rnd, extra_attrs=None, tail=None, refreshed=False):
+            seen.update(name=rnd.a.task, role=rnd.a.role)
             return 1
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
@@ -354,8 +354,8 @@ class Call(unittest.TestCase):
             f.write('\n[[skills]]\nname = "調べ物"\nrole = "調べ役"\n')
         seen = {}
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.update(name=ns.task, role=ns.role)
+        def task(rnd, extra_attrs=None, tail=None, refreshed=False):
+            seen.update(name=rnd.a.task, role=rnd.a.role)
             return 1
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
@@ -371,8 +371,8 @@ class Call(unittest.TestCase):
         self.shape(shape_text("true").replace('name = "調べ役"\n', 'name = "調べ役"\nformer_names = ["旧調べ役"]\n', 1))
         seen = {}
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.update(name=ns.task)
+        def task(rnd, extra_attrs=None, tail=None, refreshed=False):
+            seen.update(name=rnd.a.task)
             return 1
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)

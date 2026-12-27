@@ -7,7 +7,7 @@ import pathlib
 
 from . import fakegit
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, pr
-import catchup_depts
+import catchup_sent
 import dispatch
 import wiring
 from nodes import provision, role
@@ -68,13 +68,13 @@ class LifecycleWorld:
     def then_record(self):
         return json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.THEN_FILE).read_text())
 
-    def sent(self, path, at=200.0, head=None, via=catchup_depts.LISTING):
-        """PR の部署の属性に、前に /catchup を送った控えを書く（catchup_depts.sent_marks。head を省けば今の場所の head）。"""
-        provision.mark(path, self.src, catchup_depts.sent_marks(at, head or self.g.head_sha(path), via), self.g)
+    def sent(self, path, at=200.0, head=None, via=catchup_sent.LISTING):
+        """PR の部署の属性に、前に /catchup を送った控えを書く（catchup_sent.sent_marks。head を省けば今の場所の head）。"""
+        provision.mark(path, self.src, catchup_sent.sent_marks(at, head or self.g.head_sha(path), via), self.g)
 
     def sent_record(self, path):
-        """PR の部署の属性から読んだ、送った控え（catchup_depts.sent_of の形）。"""
-        return catchup_depts.sent_of(self.g.worktree_attrs(path))
+        """PR の部署の属性から読んだ、送った控え（catchup_sent.sent_of の形）。"""
+        return catchup_sent.sent_of(self.g.worktree_attrs(path))
 
     def mark_pr(self, path, n, session=None):
         """その場所に PR の部署の属性を書く（会話の居ない形。session を渡せば、その会話の id も）。"""
@@ -98,7 +98,7 @@ class LifecycleWorld:
         ports.branch_prs = {f"feat/{n}": {"number": n, "state": state, "head_sha": self.g.head_sha(path)}}
 
 
-    def off_turn(self, n=3, started=100.0, via=catchup_depts.LISTING):
+    def off_turn(self, n=3, started=100.0, via=catchup_sent.LISTING):
         """自分の番でない開いている PR（一覧に無い）の場所に、dispatch が前に立てた PR の部署が居る形。(場所, ports, 窓のペイン)。"""
         path = self.place(n)
         ports = FakePorts([], git=self.g)

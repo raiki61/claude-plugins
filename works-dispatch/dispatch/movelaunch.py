@@ -30,6 +30,7 @@ import convos  # noqa: E402
 import rolelaunch  # noqa: E402
 import movestop  # noqa: E402
 import movetext  # noqa: E402
+import rounds  # noqa: E402
 import wakenames  # noqa: E402
 import wakestate  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role, wake  # noqa: E402
@@ -165,7 +166,7 @@ def _move_dept(command, survey, target, order):
                                "branch": target.dept["branch"], "brief": brief, "only_account": order.chosen,
                                "replaces": tuple(x for x in (target.attrs.get("session"), talk.job) if x)})
     repo = config.repo_at(cfg, target.root, ports.origin)
-    rc = command.task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
+    rc = command.task(rounds.Round(ns, cfg, repo, ports), extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
         settle_handoff()
         return 0, dropped.strip() or None   # ログの moved の行に、止めた裏の処理を残す
@@ -189,7 +190,7 @@ def _pending_tail(target, attrs, settings, ports):
     """受けていてまだ結果報告していないタスクがあるときの、最初の文の結び（返し方。deliver.tail）を組む関数。無ければ None。"""
     ask = attrs.get("ask")
     the_role, _ = orders.shape_role(target.root, settings, attrs.get("role"), ports.git)
-    # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptstart._brief_text）
+    # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptbrief.Brief.text）
     return functools.partial(deliver.tail, deliver.required_items(the_role)) if ask and attrs.get("delivered") != ask else None
 
 

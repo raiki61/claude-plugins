@@ -43,7 +43,7 @@ class Blocks(unittest.TestCase):
         self.assertIn("<p>後</p>", h)
 
     def test_a_table_with_too_many_cells_is_shown_as_text(self):
-        doc = "|" + "a|" * 300 + "\n|" + "-|" * 300 + "\n" + "|\n" * 100   # 300 列 × 101 行 = 30300 枡（上限 mdview.CELLS は 20000）
+        doc = "|" + "a|" * 300 + "\n|" + "-|" * 300 + "\n" + "|\n" * 100   # 300 列 × 101 行 = 30300 枡（上限 mdblocks.CELLS は 20000）
         h = mdview.render(doc)
         self.assertNotIn("<table", h)
         self.assertTrue(h.startswith('<div class="md"><pre><code>|a|a|'), h[:60])

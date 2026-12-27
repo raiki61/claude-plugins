@@ -66,7 +66,7 @@ def foresee(fold, ports, dept):
 
 def _retire_place(repo, ports, r):
     """部署の場所 1 つを畳む（clean.retire）。"""
-    return clean.retire(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git, chat, ports.account_env)
+    return clean.retire(r, repo.source, provision.label(repo, r["branch"]), clean.Removers(ports.term, ports.git, chat, ports.account_env))
 
 
 NOT_LISTED = ("片付けの候補にならない。会話の属性 company.session も company.job も無い部署は、部署の会話の中から --done を打つと id が"

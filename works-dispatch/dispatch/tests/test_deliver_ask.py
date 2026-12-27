@@ -284,9 +284,10 @@ class FlowAsk(AskWorld, unittest.TestCase):
     def test_ask_to_a_role_without_a_resident_department_starts_one_through_the_task_path(self):
         seen = {}
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
+        def task(rnd, extra_attrs=None, tail=None, refreshed=False):
+            ns = rnd.a
             seen.update(name=ns.task, branch=ns.branch, role=ns.role, brief=ns.brief, attrs=extra_attrs, tail=tail,
-                        source=repo.source, refreshed=refreshed)
+                        source=rnd.repo.source, refreshed=refreshed)
             path = str(pathlib.Path(self.root) / "new")
             self.g.add_worktree(path, ns.branch, "origin/main")
             provision.mark(path, self.src, {**extra_attrs, "role": ns.role, "session": "s-new"}, self.g)
@@ -323,12 +324,12 @@ class FlowAsk(AskWorld, unittest.TestCase):
             with self.subTest(ask=has_ask, session=has_talk, rc=start_rc):
                 self.setUp()   # 表の行ごとに場を作り直す（前の行の部署とログを持ち越さない）
 
-                def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False, has_ask=has_ask, has_talk=has_talk,
+                def task(rnd, extra_attrs=None, tail=None, refreshed=False, has_ask=has_ask, has_talk=has_talk,
                          start_rc=start_rc):
                     path = str(pathlib.Path(self.root) / "new")
-                    self.g.add_worktree(path, ns.branch, "origin/main")
+                    self.g.add_worktree(path, rnd.a.branch, "origin/main")
                     attrs = {k: v for k, v in extra_attrs.items() if has_ask or k != "ask"}
-                    provision.mark(path, self.src, {**attrs, "role": ns.role, **({"session": "s-new"} if has_talk else {})}, self.g)
+                    provision.mark(path, self.src, {**attrs, "role": rnd.a.role, **({"session": "s-new"} if has_talk else {})}, self.g)
                     print(said)
                     return start_rc
 
@@ -351,7 +352,7 @@ class FlowAsk(AskWorld, unittest.TestCase):
     def test_ask_that_starts_a_department_reads_the_items_from_the_fetched_shape(self):
         seen = {}
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
+        def task(rnd, extra_attrs=None, tail=None, refreshed=False):
             seen.update(tail=tail)
             return 1
 

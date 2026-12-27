@@ -7,10 +7,10 @@ import stat
 import unittest
 from . import fakegit
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
-import dispatch
 import cleankeep
 import cleans
 from nodes import clean, provision
+from ports import chat
 from . import scratch
 
 
@@ -36,16 +36,15 @@ class Departments(unittest.TestCase):
         return path
 
     def clean(self, *extra):
-        import dispatch
         import shapes
         import cleans
-        real = dispatch.chat.remove_session
-        dispatch.chat.remove_session = lambda cdir, sid, **kw: (self.removed.append((cdir, sid)) or self.rm_env.append(kw.get("base_env"))
+        real = chat.remove_session
+        chat.remove_session = lambda cdir, sid, **kw: (self.removed.append((cdir, sid)) or self.rm_env.append(kw.get("base_env"))
                                                                    or (True, "removed"))
         try:
             return run_main(["--config", self.cfg, "--clean", *extra], self.ports)
         finally:
-            dispatch.chat.remove_session = real
+            chat.remove_session = real
 
     def test_finished_merged_department_is_listed_then_removed_with_its_session(self):
         rc, out = self.clean()
@@ -133,7 +132,7 @@ class Departments(unittest.TestCase):
             def job_tmp(cdir, sid, env=None):
                 return "/nowhere"
         got = clean.retire({"path": self.place, "branch": "dept/a", "session": "a", "config_dir": "/c", "pr_head": None},
-                           self.src, "x", self.ports.term, self.g, C)
+                           self.src, "x", clean.Removers(self.ports.term, self.g, C))
         self.assertFalse(got["removed"])
         self.assertIn("claude rm が断った", got["detail"])
         self.assertTrue(os.path.exists(self.place))
@@ -143,9 +142,9 @@ class Departments(unittest.TestCase):
         tmp = pathlib.Path(scratch()) / "jobs" / "a" / "tmp"
         (tmp / "tools").mkdir(parents=True)
         (tmp / "tools" / "measure.py").write_text("x\n", encoding="utf-8")
-        real = dispatch.chat.job_tmp
-        dispatch.chat.job_tmp = lambda cdir, sid, env=None: str(tmp)
-        self.addCleanup(setattr, dispatch.chat, "job_tmp", real)
+        real = chat.job_tmp
+        chat.job_tmp = lambda cdir, sid, env=None: str(tmp)
+        self.addCleanup(setattr, chat, "job_tmp", real)
         rc, out = self.clean()
         self.assertIn("消せる（会話の一時の置き場の 1 件は、共通の .git の company/kept-tmp/ に写してから消す）", out)
         rc, out = self.clean("--apply")
@@ -248,19 +247,20 @@ class Departments(unittest.TestCase):
             def git_dir(cwd):
                 return None
         got = clean.retire({"path": self.place, "branch": "dept/a", "session": "a", "config_dir": "/c", "pr_head": None},
-                           self.src, "x", self.ports.term, G, C)
+                           self.src, "x", clean.Removers(self.ports.term, G, C))
         self.assertFalse(got["removed"])
         self.assertIn("会話の一時の置き場を写せないので消さない", got["detail"])
         self.assertEqual(asked, [])
         self.assertTrue(os.path.exists(self.place))
 
     def test_department_whose_session_is_gone_is_still_judged_by_git(self):
-        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, lambda attrs, path: None, self.g.is_clean,
-                                 self.g.unpushed, lambda p: True, self.g.head_sha, source=self.src)
+        work = clean.DeptWork(self.g.is_clean, self.g.unpushed, lambda p: True, self.g.head_sha)
+        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, work, clean.InFlight(lambda attrs, path: None),
+                                 source=self.src)
         self.assertEqual([(r["state"], r["removable"], r["session"]) for r in rows], [("gone", True, None)])
         # 順番待ちにタスクが残る部署は畳まない（畳むとタスクが誰にも渡らない。2026-10-18 のタスク b1109e・526db7）
-        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, lambda attrs, path: None, self.g.is_clean,
-                                 self.g.unpushed, lambda p: True, self.g.head_sha, source=self.src, queued=lambda p: True)
+        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, work,
+                                 clean.InFlight(lambda attrs, path: None, queued=lambda p: True), source=self.src)
         self.assertEqual([(r["removable"], r["reason"]) for r in rows], [(False, "queued")])
 
 

@@ -45,7 +45,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 `hooks/hooks.json` が起動するファイルと、使う側が直に打つファイル。パスは替えず、中身は分けて持たせる（internals.md の「モジュールの分け方」）。
 
-- `dispatch.py` — コマンドの入口。引数の表（`_parser`）と `main`、`--queue-run` の入口を持つ。自分の番の PR ごとに作業場を用意する流れは `catchups.py`、引数の確かめと入口への振り分けは `routing.py`、設定と会社を読んでから回す入口は `repocmds.py` が持つ。
+- `dispatch.py` — コマンドの入口。`main` と `--queue-run` の入口と、口ごとのモジュール（`*cmds.py`）を `--help` に並べる順（`OPTIONS`）と、段を回す順（`STAGES`）を持つ。引数の定義と、一緒に使えない引数を止める確かめと、入口への振り分けは、口ごとのモジュールが一緒に持つ（約束は `routing.py`）。
 - `orders.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
 - `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文でターンが始まったときに、印（回答待ち・区切り・終わりの `--wait`・`--rest`・`--compact`・`--done`）を外すこと・今の版への替わりを持つ。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
@@ -61,15 +61,30 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 `dispatch.py` や `orders.py` の流れを、変わる理由ごとに分けたファイル。どのノードをどの順に呼ぶかを持つ。ノードはこれらを import しない（チェック D3 の `UPWARD`）。
 
-- `routing.py` — コマンドの振り分け。`dispatch.py` の `main` が呼ぶ段の並び（引数の組み合わせを確かめて止め、受け持つ入口を回して終了の値を返す）。引数の表は持たない。`dispatch.py` から分けた。
-- `repocmds.py` — 設定と会社を読んでから回す入口（`--land-order`・`--land`・`--task`・`--clean`・`--check` と、PR と issue を開く回）と、その引数の組み合わせの確かめ。
-- `apicmds.py` — 値を返す入口（API・MCP）の部品（`dispatch.py` を別の処理として打つ入口 3 つ）と、タスクの取り手の口（`--claim`・`--heartbeat`・`--release`）・トークン（`--token`）・目標と領域の口（`--goal` など）。`dispatch.py` から分けた。
-- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ。PR・issue ごとに PR の部署（組み込みの役「PR」の部署）を立てる。部品は `catchup_depts.py`・`catchup_open.py`・`catchup_tidy.py`・`prdept.py`。
-- `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む・窓に会話が居ない場所を調べる）と、PR の部署に /catchup を送った控え（部署の属性の送った時刻・head・送った回）の読み書き。
+- `routing.py` — コマンドの口の約束（段が受け持たないときに返す `NEXT`・止める `refused`・段を順に回す `first_taken`）。引数を足すときは、下の `*cmds.py` のうちその口の 1 本だけを直す（引数の定義・組み合わせの確かめ・回す入口がそこに揃う）。新しい口を足すときは、`dispatch.py` の `OPTIONS` と `STAGES` にも並べる。
+- `askcmds.py` — タスクのやりとりの口（`--ask`・`--take`・`--withdraw`・`--first`・`--nudge`・`--note`・`--say`）と、外の依頼元の印（`--via` など）の引数と段。
+- `movecmds.py` — `--move` の口と、部署だけのモデルと effort（`--model`・`--effort`）の引数と段。
+- `startcmds.py` — 時や合図で部署を動かす口（`--call`・`--after-task`・`--start`・`--due`・`--remind`・`--remind-done`）の引数と段。
+- `viewcmds.py` — 記録を見る口（`--todo`・`--board`・`--rent-effect`）と、問いを閉じる `--settle` の引数と段。
+- `goalcmds.py` — 目標と領域の口（`--goal`・`--area-add` など）の引数と段。
+- `placecmds.py` — 打った会話の部署の場所に結び付く口（`--deliver`・`--wait`・`--rest`・`--compact`・`--done`・`--handover`）の引数と段。
+- `companycmds.py` — 会社の形と部署の属性の口（`--tree`・`--sync`・`--init`・`--init-company`・`--reorg`・`--desk`・`--retire`）の引数と段。
+- `apicmds.py` — タスクを外から操作する口（`--claim`・`--heartbeat`・`--release`・`--token`・`--mcp`）の引数と段と、値を返す入口（API・MCP）の部品（`dispatch.py` を別の処理として打つ入口 3 つ）。
+- `repocmds.py` — 設定と会社を読んでから回す口（`--land-order`・`--land`・`--task`・`--clean`・`--check` と、PR と issue を開く回）の引数と段。
+- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ（集める → 部署の物を外す → 開いている会話を見る → 割り振る → 開いて送る → 片付ける）。PR・issue ごとに PR の部署（組み込みの役「PR」の部署）を立てる（`prdept.py`）。決まりは持たず、下の `catchup_*.py` に 1 つずつ持たせる。
+- `catchup_depts.py` — どの作業場と PR が部署の物かの見分け（部署の作業場を並べる・前に開いていたブランチを引く・自分の番の PR から作業の部署の物を外す）。
+- `catchup_judge.py` — 開いている会話を見て、その PR を送り直す・そのまま残す・開き直さない・触らない、のどれにするかの決まり。
+- `catchup_sent.py` — PR の部署に /catchup を送った控え（部署の属性の送った時刻・head・送った回）の形。
+- `catchup_busy.py` — 部署の会話と窓に手を出さない訳（作業中・結果報告していないタスク・順番待ち・ローカルの作業・窓の打ちかけの字）。
+- `catchup_stepback.py` — 自分の番でなくなった PR の部署の窓を閉じる時の決まりと、その手。
+- `catchup_ask.py` — 返していない人のスレッドが残る PR を、いつ部署に頼み、いつ頼み直さないかの決まりと、頼んだ控え。
+- `catchup_fold.py` — 終わった部署（main に入ったのに終わりの印の無い作業の部署・PR の閉じた PR の部署）を、人に聞かずに畳んでよい時の決まりと、その手。`--due` の回も使う。
+- `catchup_tidy.py` — 一覧の回の片付けの振り分け（PR の部署は `catchup_stepback.py` と `catchup_fold.py` へ）と、部署でない閉じた PR の場所の片付け。
 - `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
-- `catchup_tidy.py` — 一覧の回で、閉じた PR と自分の番でない PR の場所を片付ける部品（PR の部署は窓を閉じるか、--retire と同じ手で畳む）。
 - `prdept.py` — dispatch が開く PR・issue の部署を立てる口（`deptstart.py` の段を使う。`deptstart.py` から分けた）。
-- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`。
+- `rounds.py` — 入口の 1 回の値 `Round`（打った引数・設定・会社・外への口の 4 つ）。会社を 1 つ決めてから回す入口（`--task` と、PR と issue を開く回）の段が、4 つを別々の引数で引き回さずにこれを受ける。
+- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`・`deptbrief.py`。
+- `deptbrief.py` — 立てた部署に最初に送る文と、連絡の道の決め方（`deptstart.py` から分けた）。
 - `deptfind.py` — 起動した裏の会話が会話の一覧に出るのを見て探す段（`deptstart.py` から分けた）。
 - `shapes.py` — 会社を決めて読み、herdr の表示をそろえる回（`--tree`・`--sync`・`--check`）。
 - `inits.py` — 初めの設定（`--init`・`--init-company`）。
@@ -173,7 +188,9 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `wakemark.py` — 待ち受けの印（`claim`・`release`・`read_mark`）と、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。
 - `wakequeue.py` — 部署ごとの順番待ちを受信箱の `queue/` に積む・並べる・探す・取る・移す（`enqueue`・`queued`・`take`・`move`）。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
-- `mdview.py` — `--board` の本文のパネルに出す HTML を作る。
+- `mdview.py` — `--board` の本文のパネルに出す HTML を作る（頭書きを畳む・見出しでセクションに分ける・担当者つきの項目を札にする）。
+- `mdblocks.py` — Markdown の行の並びをブロック（見出し・箇条・表・囲みなど）に分けて HTML にする（`mdview.py` から分けた）。
+- `mdinline.py` — 行の中の Markdown（コード・リンク・太字など）を HTML にする。字のエスケープと、リンクにしてよい行き先の決まりもここ（`mdview.py` から分けた）。
 
 ### ノード（`nodes/`）
 
@@ -199,7 +216,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/keys.py` — 窓の会話に `/clear`・`/compact`・`/exit` を打ち、効いたのを見届ける。残った字への Enter と Ctrl+U もここ（待ち受けの `wake_window.py` と `movestop.py` が呼ぶ）。部署と窓口の会話の窓にコマンドを打つ所は、どれも `type_command`（打った字を控えてから打つ）を通す。`/reload-plugins` も同じで、`refresh_hook.py` が `type_command` を包んだ関数を作り、引数でノード `nodes/refresh.py` に渡す（ノードはほかのノードの `nodes/keys.py` を import できないので、打つ関数を呼ぶ側から受け取る）。
 - `nodes/wake.py` — 知らせの待ち受けの本体（`watch`）と、知らせの 1 行（`notice`・`mine`）、順番待ちが止まったかの見立て（`stalled`・`wait_blocks`・`held`）。印・控え・順番待ちのファイルは `wakemark.py`・`wakestate.py`・`wakequeue.py`。
 - `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。
-- `nodes/clean.py` — 消してよい作業場を選び、消す（消す前に残す写しは `cleankeep.py` に分けた）。
+- `nodes/clean.py` — 消してよい PR の場所と部署を選び、消す（消す前に残す写しは `cleankeep.py`、サブエージェントの作業場は `nodes/agentplaces.py` に分けた）。
+- `nodes/agentplaces.py` — サブエージェントの作業場（Claude Code が isolation: worktree で切る worktree）のうち、消してよい物を選び、消す。
 - `nodes/land.py` — 部署の成果を main に入れる決まり（[land] の読み・ゲートのブランチ・CI の待ち・PR・fast-forward）。リベースは `nodes/landrebase.py`、点検の文は `nodes/landcheck.py`。
 - `nodes/landrebase.py` — 部署のブランチを main の上へリベースする git の手（ぶつかりの機械での解決と、束〔`--land` が後ろに待つ部署のブランチをまとめて 1 回のゲートで入れる組。`landbatch.py`〕のための 2 つの手: 部署の commit を一時の場所で前の部署の上へ写して重ねる段と、束で入った後に部署の場所を写しへそろえる受け取り）と、リベースを頼む文。
 - `nodes/landcheck.py` — `--land` が部署に返す点検の文（ゲートが赤のときの失敗の要点・ほかの部署が main に入れた行をこのブランチが消していないかの照合・受け持ちの外のファイルを変えていないかの照合・検査の基準を緩める書き換えの検出）。
@@ -303,7 +321,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 分けると読みにくくなる物だけを例外にし、ここに訳を書く。2026-12-08 に、works-dispatch の中の例外を 0 件にした（タスク bf4423）。
 
-- 引数の表 `_parser`（`dispatch.py`）: 前は「分けるとどのコマンドがどの引数を持つかを 1 か所で見渡せない」として 206 行の例外にしていた。`--help` に並ぶ順のまま、隣り合う引数をまとめた部品（`_parser_open`・`_parser_task`・`_parser_land` など。何の引数を持つかは各々の docstring の 1 行目）に分け、`_parser` が順に呼ぶ形にした。引数の定義と順と `--help` の出力は変えていない。
+- 引数の表 `_parser`（`dispatch.py`）: 前は「分けるとどのコマンドがどの引数を持つかを 1 か所で見渡せない」として 206 行の例外にしていた。コマンドの口ごとの `*cmds.py` に、引数の定義（`options*`。何の引数を持つかは各々の docstring の 1 行目）を、その引数の組み合わせの確かめと一緒に分け、`_parser` が `OPTIONS` の順に呼ぶ形にした。引数の定義と、`--help` に並ぶ順は変えていない。
 - 複数アカウントの部品の写し `vendor/multi_account_lib/`: 前は正本 `multi-account/multi_account.py`（552 行。今は `libs/multi-account/`）を、ほかのリポジトリが 1 ファイルで写せるように例外にしていた。写して使うほかのリポジトリが無いと確かめ、2026-12-08（タスク 0b51a2）に責務ごとのモジュールに分けて、どのファイルも 500 行以下にした（`libs/multi-account/docs/design.md` の 3 の 1）。写し（印 `shared-copy:` が自分でない正本を名指すファイル）は、汚れの照合が正本で 1 回だけ数える（写しは `scripts/shared-copies.py` が正本と同じかを確かめ、直すのも正本だけ）。
 - Python を選ぶ入口 `hooks/run-python.sh`: 選び方の本体を `hooks/vendor/pick-python.sh` に出し、gates プラグインの `hooks/vendor/pick-python.sh` と同じ本文の写し（正本はリポジトリの `libs/pick-python/pick-python.sh`。印 `shared-copy: libs/pick-python/pick-python.sh`）にした。プラグインごとに違う物（名前・`--min` を省いたときの版・知らせに足す一言・選べないときの終了の値 `missing_status`）は、各プラグインの `run-python.sh` が決めてから本体を読む。`missing_status` は省けば 1 で、works-dispatch は決めない（convergence-loops は 127 にする。`libs/pick-python/README.md`）。herdr のタブバーのために `limits_dir` へ写すときも、2 本を組で写す（`limits_tabbar.ENTRY_PARTS`）。
 

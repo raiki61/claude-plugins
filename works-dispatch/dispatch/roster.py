@@ -77,7 +77,7 @@ def companies_of(roots, panes, sessions_, settings, ports, notes):
         except term.Error as e:
             places_of[root] = []
             notes.append(f"{root}: worktree を並べられない（{e}）")
-    return tree.build(roots, places_of, panes, ports.attrs, lambda root: tree.read_info(root, settings, ports.git), sessions_)
+    return tree.build(roots, places_of, tree.Seen(panes, sessions_), ports.attrs, lambda root: tree.read_info(root, settings, ports.git))
 
 
 # --say・--nudge の宛先の「#番号」か「会社/#番号」（PR の番号）
