@@ -1,4 +1,4 @@
-"""持ち主の TODO のダッシュボードのページ（templates/board.html。docs/specs/2026-12-06-board-look-design.md）を偽のブラウザー（tests/board_page.js。node）で動かす試験のうち、ページの形と画面の描き方（PageFile・Page）。"""
+"""持ち主の TODO のダッシュボードのページ（templates/board.html に templates/board/*.js を差し込んだ物。docs/specs/2026-12-06-board-look-design.md）を偽のブラウザー（tests/board_page.js。node）で動かす試験のうち、ページの形と画面の描き方（PageFile・Page）。"""
 
 import datetime
 import html
@@ -38,7 +38,7 @@ class PageFile(unittest.TestCase):
         self.assertEqual(re.findall(r"<form\b|\bsendBeacon\s*\(|\bXMLHttpRequest\b|\bWebSocket\b", self.text, re.I), [])
 
     def test_the_key_slot_is_empty_in_the_file_and_written_once(self):
-        # 鍵は --board が起動ごとに埋める（board.page_with_key）。ファイルのページは空の鍵で、答える口を出さない
+        # 鍵は --board が起動ごとに埋める（board.page_with_key）。埋める前のページは空の鍵で、答える口を出さない
         self.assertEqual(self.text.count(board.KEY_SLOT.decode("ascii")), 1)
 
     def test_the_chip_base_rule_is_written_once(self):

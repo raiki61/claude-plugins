@@ -1,4 +1,4 @@
-// ---- 操作（ここから下は画面の中だけで、ログには書かない） ----
+// ---- 操作（クリック・キー・開け閉じの受け口）。画面の中だけを変える。ログに書くのは、答えの小窓から呼ぶ sendAnswer（answer）だけ ----
 document.addEventListener("toggle", e => {
   const k = e.target && e.target.dataset && e.target.dataset.key;
   if (k) ui.open.set(k, e.target.open);

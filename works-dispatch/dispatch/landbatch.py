@@ -145,7 +145,7 @@ def _staged_once(run, head, base, riders):
         landgate.unstage(run, stage)
 
 
-def _load_batches(run, head, base, riders, marked):
+def _run_batches_until_pushed(run, head, base, riders, marked):
     """束を押し込めるまで組み直して回し、乗せた札を marked に足していく。押し込めたら (None, ((候補, ゲートのブランチ, 乗った部署), 部署の先頭))、
     そうでなければ (bundle が返す組, None)。"""
     while True:
@@ -174,7 +174,7 @@ def bundle(run, head, base):
         return None, head
     marked = set()
     try:
-        done, pushed = _load_batches(run, head, base, riders, marked)
+        done, pushed = _run_batches_until_pushed(run, head, base, riders, marked)
     finally:
         landqueue.unmark_riders(queue, sorted(marked))
     if done is not None:
@@ -247,7 +247,7 @@ def adopt(run, head, base):
     new = _move_onto(run, step, row, leader)
     if new is None:
         return 1, head
-    if landafter.know_base(run, record["candidate"]):
+    if landafter.record_base(run, record["candidate"]):
         run.attrs["base"] = record["candidate"]
     landafter.suspects_without(run, {run.branch})
     if step == "onto":

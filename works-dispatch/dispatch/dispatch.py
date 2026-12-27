@@ -199,7 +199,7 @@ def _parser_tasks(ap):
                     "会話は裏で起動し直す〕。端末のペインに直に打つ代わり）")
 
 
-def _parser_remind_goals(ap):
+def _parser_remind(ap):
     """引数の定義: 機械窓口・リマインダー・board。"""
     ap.add_argument("--call", nargs=2, metavar=("会社/役", "ツール"),
                     help="役の機械窓口のツールを呼ぶ（会社の形の [[roles.tools]]。片づかなければ同じ役か回す役の AI の部署に回す）")
@@ -409,7 +409,7 @@ def _parser():
     _parser_task(ap)
     _parser_listing(ap)
     _parser_tasks(ap)
-    _parser_remind_goals(ap)
+    _parser_remind(ap)
     _parser_goals(ap)
     _parser_areas(ap)
     _parser_land(ap)

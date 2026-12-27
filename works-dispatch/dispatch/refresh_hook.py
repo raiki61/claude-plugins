@@ -55,7 +55,7 @@ def _talk_pane(payload, cwd, attrs, pid, env, h):
     return windows.talk_window(cwd, h, [pid], jobs)
 
 
-def _reload_common(payload, cwd, attrs, same):
+def _common_if_reloadable(payload, cwd, attrs, same):
     """読み直しを打ちうる会話の場所なら、git の共通の置き場。打たない場所か会話なら None。"""
     if not attrs.get("role") or not placeattrs.own_talk(attrs, payload):
         return None   # 部署でない場所か、場所の属性の会話でない会話（入れ子の claude -p が部署の窓に読み直しを打たない）
@@ -70,7 +70,7 @@ def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_
     """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。"""
     cwd = payload.get("cwd") or os.getcwd()
     attrs = attrs_of(cwd)
-    common = _reload_common(payload, cwd, attrs, same)
+    common = _common_if_reloadable(payload, cwd, attrs, same)
     if not common:
         return None
     path = refresh.installed_file(plugin_root)   # 読み込んだこの版の置き場の、入れた物の控え

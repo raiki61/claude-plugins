@@ -113,7 +113,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `areas.py` — 領域（`--area-add` など）の流れ。
 - `taskclaim.py` — 部署がタスクを取る（claim）所。
 - `todo.py` — `--todo` の流れ。
-- `board.py` — 持ち主の TODO のダッシュボード（`--board`）の起動と止める手順（もう動いているかの確かめ・`--detach`・`--restart`・前景の HTTP の組み立て）。ページは雛形 `templates/board.html` に JavaScript の部品 `templates/board/*.js` を差し込んで 1 枚にする（`page_template`）。部品は `boardview.py`・`boardsnap.py`・`boardhttp.py`。問いを閉じる印（`--settle`）は `boardsettle.py`。
+- `board.py` — 持ち主の TODO のダッシュボード（`--board`）の起動と止める手順（もう動いているかの確かめ・`--detach`・`--restart`・前景の HTTP の組み立て）。ページは雛形 `templates/board.html` に JavaScript の部品 `templates/board/*.js` を差し込んで 1 枚にする（`page_template`）。Python の側で分けたモジュールは `boardview.py`・`boardsnap.py`・`boardhttp.py`。問いを閉じる印（`--settle`）は `boardsettle.py`。
 - `boardview.py` — `--board`・`--settle`・MCP の stdio が共に使う、ログと結果報告のファイルを読む手と射影（`model`・`questions`・`read_view`・担当者の札の `holder_at`・タスク番号から受信箱を引く `inbox_for`）。`board.py` から分けた。
 - `boardsnap.py` — `--board` の見張りが持つ、作った中身と版の数（`Snapshot`）。ログの更新を見て射影を作り直し、通知へ出来事を渡す。`board.py` から分けた。
 - `boardhttp.py` — `--board` の HTTP の受け手（ページ・`/data`・`/text`・`/events`・`/health`）と `/api/v1/` の道、認証の外れを遅らせる `Fails`。`board.py` から分けた。
@@ -295,7 +295,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 分けると読みにくくなる物だけを例外にし、ここに訳を書く。2026-12-08 に、works-dispatch の中の例外を 0 件にした（タスク bf4423）。
 
-- 引数の表 `_parser`（`dispatch.py`）: 前は「分けるとどのコマンドがどの引数を持つかを 1 か所で見渡せない」として 206 行の例外にしていた。引数の並びごとの部品（`_parser_open`・`_parser_task`・`_parser_land` など、一緒に使う引数の組ごとに 1 つ）に分け、`_parser` が順に呼ぶ形にした。引数の定義と順と `--help` の出力は変えていない。
+- 引数の表 `_parser`（`dispatch.py`）: 前は「分けるとどのコマンドがどの引数を持つかを 1 か所で見渡せない」として 206 行の例外にしていた。`--help` に並ぶ順のまま、隣り合う引数をまとめた部品（`_parser_open`・`_parser_task`・`_parser_land` など。何の引数を持つかは各々の docstring の 1 行目）に分け、`_parser` が順に呼ぶ形にした。引数の定義と順と `--help` の出力は変えていない。
 - 複数アカウントの部品の写し `vendor/multi_account_lib/`: 前は正本 `multi-account/multi_account.py`（552 行。今は `libs/multi-account/`）を、ほかのリポジトリが 1 ファイルで写せるように例外にしていた。写して使うほかのリポジトリが無いと確かめ、2026-12-08（タスク 0b51a2）に責務ごとのモジュールに分けて、どのファイルも 500 行以下にした（`libs/multi-account/docs/design.md` の 3 の 1）。写し（印 `shared-copy:` が自分でない正本を名指すファイル）は、汚れの照合が正本で 1 回だけ数える（写しは `scripts/shared-copies.py` が正本と同じかを確かめ、直すのも正本だけ）。
 - Python を選ぶ入口 `hooks/run-python.sh`: 選び方の本体を `hooks/vendor/pick-python.sh` に出し、gates プラグインの `hooks/vendor/pick-python.sh` と同じ本文の写し（正本はリポジトリの `libs/pick-python/pick-python.sh`。印 `shared-copy: libs/pick-python/pick-python.sh`）にした。プラグインごとに違う物（名前・`--min` を省いたときの版・知らせに足す一言・選べないときの終了の値 `missing_status`）は、各プラグインの `run-python.sh` が決めてから本体を読む。`missing_status` は省けば 1 で、works-dispatch は決めない（convergence-loops は 127 にする。`libs/pick-python/README.md`）。herdr のタブバーのために `limits_dir` へ写すときも、2 本を組で写す（`limits_tabbar.ENTRY_PARTS`）。
 

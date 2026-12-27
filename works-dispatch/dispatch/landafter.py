@@ -28,7 +28,7 @@ def _sweep_held(run, candidate, riders):
         print(f"注記: 疑いの印を書き直せなかった（{e}）。印はブランチの先頭が動けば当たらなくなる")
 
 
-def know_base(run, commit):
+def record_base(run, commit):
     """部署がメインブランチを知った位置（company.base）を commit にできたか。書けなければ注記を出す。"""
     try:
         provision.mark(run.path, run.source, {"base": commit}, run.ports.git)
@@ -55,7 +55,7 @@ def finish(run, candidate, ref, riders=()):
         for line in run.after(run.rules["after"], source, run.attrs, **({"members": [f["attrs"] for f in riders]} if riders else {})):
             print(line)
     # この部署がメインブランチを知った位置を、入れた後のメインブランチに進める（次の --land のゲートは、ここより後にほかの部署が入れた行を見る）
-    know_base(run, candidate)
+    record_base(run, candidate)
     _drop_branches(run, ref, [run.branch, *(f["branch"] for f in riders)], candidate)
     return landtidy.tidy(run.cfg, run.repo, run.ports, run.found, run.path, run.rows, run.reasons, candidate)
 

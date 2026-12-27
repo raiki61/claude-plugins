@@ -1,4 +1,4 @@
-"""持ち主の TODO のダッシュボードのページ（templates/board.html）を偽のブラウザー（tests/board_page.js。node）で動かす試験のうち、知らせ（通知・覚えた値。PageNotices）とお知らせ（受信箱。PageInbox）。"""
+"""持ち主の TODO のダッシュボードのページ（templates/board.html に templates/board/*.js を差し込んだ物）を偽のブラウザー（tests/board_page.js。node）で動かす試験のうち、知らせ（通知・覚えた値。PageNotices）とお知らせ（受信箱。PageInbox）。"""
 
 import json
 import re

@@ -16,7 +16,8 @@
 # 前の自前の scripts/code-dirt.py（基準 scripts/code-dirt-baseline.json と物ごとに比べるラチェット）を置き換えた。基準が 0 件になり、
 # 1 件でも止める線で足りる。落とした物: 関数の長さを行（50 行）で数えるのをやめ、文の数（PLR0915）にした。
 # 受け持ちごとの数（--table）と基準の下げ忘れの検査も、基準が無いので持たない。
-# 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json・eslint.config.mjs の同じ形の glob と揃える）。
+# 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json・eslint.config.mjs の同じ形の glob と揃える。
+# ESLint だけは、試験の形のうち偽のブラウザー works-dispatch/dispatch/tests/board_page.js も見る。訳は eslint.config.mjs。行数と重なりは試験として扱う）。
 # jscpd の見ない所（.jscpd.json の ignore）: 試験、写し（vendor/ の下。写しは正本と同じ中身なので、正本で
 # 1 回だけ見る）。vendor/ の外に置いた写しは正本との重なりとして赤になり、
 # これが写しの置き場の決まり（docs/standards/shared-libraries.md の決まり 5）を守る唯一の検査（scripts/shared-copies.py は揃いだけを見る。

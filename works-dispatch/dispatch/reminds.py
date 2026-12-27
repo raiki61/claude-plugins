@@ -211,7 +211,7 @@ def asker(company, companies, settings, ports, a, task):
 
 
 def _notify_one(inbox, r, why, now, dry_run, reach):
-    """見る時の来たリマインダー r を担当者に渡して reminded の行を残し（dry_run なら書かない）、出す 1 行を返す。"""
+    """見る時の来たリマインダー r を担当者に渡し、出す 1 行を返す。reminded の行は渡せたときだけ残す（頼めなかった・dry_run なら書かない）。"""
     line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {roster.RUN} --remind-done {r['id']} で閉じる"
             "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
     asked = reach(r, line, dry_run) if reach else None

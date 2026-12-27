@@ -55,7 +55,7 @@ def _wait_refused(attrs, why, cwd):
 def _wait(attrs, why, ports, cwd):
     """今のタスクに回答待ちの印を付け、ログにも残す。終了の値を返す。"""
     ask = attrs["ask"]
-    if not _marked(cwd, {WAITING: ask, WAITING_WHY: why}, ports, "回答待ちの印"):
+    if not _write_marks(cwd, {WAITING: ask, WAITING_WHY: why}, ports, "回答待ちの印"):
         return 1
     _log_waiting(attrs, {"id": ask, "kind": "waiting", "at": ports.now(), "why": why,
                          "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}}, ports, cwd)
@@ -74,7 +74,7 @@ def _park(attrs, why, ports, cwd):
     except gitx.AttrError as e:
         print(f"止めた: {e}")
         return 2
-    if not _marked(cwd, marks, ports, "回答待ちの印"):
+    if not _write_marks(cwd, marks, ports, "回答待ちの印"):
         return 1
     _log_waiting(attrs, deliver.park_record(attrs, cwd, why, ports.now()), ports, cwd)
     print(f"タスク番号 {ask} を回答待ちのまま保留にした（{why}）。今のタスクは空いたので、順番待ちの次のタスクをターンの終わりに待ち受けが渡す。"
@@ -82,8 +82,8 @@ def _park(attrs, why, ports, cwd):
     return 0
 
 
-def _marked(cwd, marks, ports, what):
-    """部署の場所 cwd の属性に印 marks を書けたか。書けなければ、印の呼び名 what で止めた行を出す。"""
+def _write_marks(cwd, marks, ports, what):
+    """部署の場所 cwd の属性に印 marks を書き、書けたかを返す。書けなければ、印の呼び名 what で止めた行を出す。"""
     try:
         provision.mark(cwd, gitx.root_of(ports.git.common_dir(cwd)), marks, ports.git)
     except (gitx.GitError, OSError) as e:
@@ -114,7 +114,7 @@ def rest_here(a, ports, cwd):
         print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。区切りは、受けたタスクを結果報告で閉じてから印す（--move がほかのアカウントへ"
               f"移す印 company.{wakenames.MOVE_TO} を付けた会話だけは、結果報告の前でも印せる）")
         return 2
-    if not _marked(cwd, {wakenames.REST: attrs.get("session") or "1"}, ports, "区切りの印"):
+    if not _write_marks(cwd, {wakenames.REST: attrs.get("session") or "1"}, ports, "区切りの印"):
         return 1
     if pending:
         # --move が移す印を付けたが、会話がターンの途中で移せなかった。区切りの印が結果報告の後にしか打てないと、タスクが長いと移す時が
@@ -234,7 +234,7 @@ def finish_here(a, ports, cwd):
     rc = _done_refuse_unlanded(cwd, main, attrs, ports)
     if rc:
         return rc
-    if not _marked(cwd, {"session": talk, wakenames.FINISHED: talk, wakenames.RETIRE_KEPT: None}, ports, "終わりの印"):
+    if not _write_marks(cwd, {"session": talk, wakenames.FINISHED: talk, wakenames.RETIRE_KEPT: None}, ports, "終わりの印"):
         return 1
     print("終わりと印した。このターンの終わりに、機械がこの会話を止め、部屋（作業場・worktree・会話・ローカルのブランチ）を --clean と同じ決まりで"
           "片付ける。片付けられなければ部屋を残し、訳は --clean の一覧に出る。人がこの会話に打つと印が外れる。"

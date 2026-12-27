@@ -1,4 +1,5 @@
-// 画面の言葉と、件数・期限などの決まった値と、描き直しをまたいで保つ状態（ui・last）
+// 画面の言葉と、その言葉を引く小さな関数（重大度の札・質問の文・題・タスクの 1 行）、件数・期限などの決まった値、
+// 描き直しをまたいで保つ状態（ui・last）と、今の状態で描き直す redraw
 const STATE = {working: "進行中", input_required: "回答待ち", completed: "完了", canceled: "中止", failed: "失敗"};
 const GOAL_STATUS = {active: "進行中", paused: "一時停止", completed: "達成", retired: "中止"};
 const MOMENTUM = {on_track: "順調", at_risk: "要注意", behind: "遅延"};
