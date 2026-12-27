@@ -58,6 +58,18 @@
   - gates の中で同じ役目の物も、同じ目で gates の中の 1 つずつに寄せた（タスク 19c87d）。JSON の控えの読みは `coldread_common._read_dict`、git の起動は `coldread_common._git`、一時のファイルを経た書き出しは `coldread_common._replace_text`。寄せた所と寄せなかった訳は gates の `docs/hooks-layout.md` の「重なりを寄せた所と、寄せなかった所」。
   - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口〔/check-world の側は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb）〕・会話の記録の行の字の読み・GitHub の検索のページ送り〔2026-12-22 に /reflect・/milestone-map と一緒に消した（タスク 8fecf7。消す前の形は commit c2eafca8）〕など）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
 
+### 3 回目の棚卸し（2026-12-27、main d6fceed5、タスク 24c666）
+
+works-dispatch の `dispatch/kit/`（タスク 24c666）・attention の `scripts/lib/kit/`（タスク bf30b1）・gates の `hooks/coldread_lib.py`（タスク 0c02ba）に、各々の使い回せる部品を集めた後に、役目の重なる物を読み比べた。`libs/` へ切り出した物は無い。どれも、ほかのプラグインの関数を写そうとした物でも、重なりの照合（`scripts/code-dirt.sh`）が重なりを出した物でもない（標準の決まり 1 の、切り出す時に当たらない）。物ごとの違いは次のとおり。
+
+- 原子的な書き込み（works-dispatch の `filex.replace`・attention の `atomic.write_text`・gates の `coldread_lib.replace_text`）: 1 回目と 2 回目のとおり留める。リンクのファイルに書くと、`write_text` だけがリンクの指す先に書き、ほかの 2 つはリンクを普通のファイルに替える。書き替えた後の権限は、`filex.replace` と `write_text` が前のファイルの物を引き継ぎ、`replace_text` は umask に従う。新しく作るときは `write_text` だけが 0600。1 つに寄せると、どれかの振る舞いが変わる。
+- ファイルのロック（`filex.lock` と `coldread_lib.locked`）: 同じく留める。前者は待つか待たないかを呼ぶ側が選び、ロックの誤りは投げて止める。後者は必ず待ち、ロックを取れなければ知らせてロック無しで続ける（フックなので会話を止めない）。ロックのファイルの名前を付ける側も違う。attention はロックを使わない。
+- 外のコマンドの起動（`cmdrun.run` と `extcmd.run`）: 前者は `subprocess.CompletedProcess` を返し、起動できなければ例外で、時間の上限が無い。後者は起動できない・時間切れを値で返し、標準入力を閉じる。どちらも `subprocess.run` に渡す値を決めるだけの薄い口で、違うのはその約束。
+- git の呼び出し（`gitcore`・`localgit`・`coldread_lib.git_text` と `git_bytes`）: `gitcore` は起動の口を引数で受け、書く操作の失敗を `GitError` で投げる。`localgit` は失敗を None で返し、diff の形を変える利用者の設定と言語を固定する。gates の 2 つも None で返すが、フックの上限に収まる 5 秒で切り、index のロックを取らない。
+- origin の URL から owner/name を読む所（`gitx.origin_repo` と `gitremote.repo_of`）: 正規表現は同じ物を受け、Windows の `\` の区切りも両方が読む。正規表現 1 本とそれを引く 2 行で、どちらかが写そうとした物でもないので、各自で持つ。
+- `gitdiff`・`jsonc`・`eawidth`（attention）と、処理の生死・時刻の字（works-dispatch の `procx`・`timex`）: ほかのプラグインに、この関数を要る所が無い。時刻の読みは 2 回目のとおり。
+- 行の読みと控えの読み（`filex.read_jsonl`・`read_dict`・`rotate`・`tail` と、gates の `read_dict`・`rotate`・`tail_lines`）: 数行か、読めないときの知らせ方が違う（`read_jsonl` は読めない行の場所を返し、works-dispatch の `read_dict` は知らせずに None を返し、gates は渡された `warn` で知らせる）。
+
 ## 比べた既製品
 
 ルートの CLAUDE.md「既製品を先に探す」に従い、作る前に探した（2026-12-08、web の一次の文書）。
