@@ -231,6 +231,19 @@ def login_json_runner(runner):
     return run
 
 
+def _file_token(path):
+    """Claude Code が Keychain の無い環境で置く .credentials.json（path）の (トークン, 読めない訳)。どちらかが None。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            tok = _login_token(f.read())
+    except FileNotFoundError:
+        return None, "file-miss"
+    except (OSError, UnicodeDecodeError) as e:
+        return None, "file-error(%s)" % type(e).__name__
+    # 形の違う値は渡さない（read_keychain の keychain-malformed と同じ訳）。捨てたことは探した所の並びに出す
+    return (tok, None) if tok.startswith(TOKEN_PREFIX) else (None, "file-malformed")
+
+
 def account_token(user_config, env, explicit=None, platform=sys.platform, runner=subprocess.run):
     """1 つのアカウントの OAuth トークンを探し、`(トークン, 出どころ)` を返す。無ければ `(None, 探した所)`——例外は投げない。
 
@@ -255,18 +268,10 @@ def account_token(user_config, env, explicit=None, platform=sys.platform, runner
                 return tok, "keychain(%s)" % service
             tried.append("%s:%s" % (service, note))
     path = os.path.join(cfg, ".credentials.json")
-    try:
-        with open(path, encoding="utf-8") as f:
-            tok = _login_token(f.read())
-    except FileNotFoundError:
-        tried.append("%s:file-miss" % path)
-    except (OSError, UnicodeDecodeError) as e:
-        tried.append("%s:file-error(%s)" % (path, type(e).__name__))
-    else:
-        if tok.startswith(TOKEN_PREFIX):
-            return tok, "file(.credentials.json)"
-        # 形の違う値は渡さない（read_keychain の keychain-malformed と同じ訳）。捨てたことは探した所の並びに出す
-        tried.append("%s:file-malformed" % path)
+    tok, note = _file_token(path)
+    if tok:
+        return tok, "file(.credentials.json)"
+    tried.append("%s:%s" % (path, note))
     return None, "見つからない: " + "、".join(tried)
 
 
