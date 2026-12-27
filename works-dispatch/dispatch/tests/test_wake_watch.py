@@ -673,7 +673,7 @@ class HookPlan(HookBase):
         wakequeue.enqueue(self.inbox, place, {"id": "a1"})
         self.assertEqual(watch(Window(self.src))[0], 2)   # a1 を知らせ済みにする（前の試験の続きの状態）
         # 人の文でターンが始まったら止まる（--pause）。席に会話が付いたら抜ける
-        with swap(wake_vacant, "vacant_plan", wake_vacant.vacant_plan)(lambda payload, *rest: got):
+        with swap(wake_vacant, "vacant_plan", wake_vacant.vacant_plan)(lambda payload, *rest, **named: got):
             self.assertEqual(watch(pause=lambda s: wake_hook.pause_here({"cwd": self.src, "session_id": "s9"}))[0], 0)
         self.assertEqual(wakestate.read_vacant(self.inbox, place)["token"], "paused")
         clock = [1000.0]

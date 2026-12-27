@@ -35,7 +35,7 @@ import wakenames
 import wakestate
 import wiring
 from nodes import agentplaces, provision, wake
-from .typed import given, noted, wake_plan
+from .typed import given, wake_plan
 
 if typing.TYPE_CHECKING:
     from typing import Unpack
@@ -155,13 +155,14 @@ class Swollen(unittest.TestCase):
                 self.assertEqual((got, err.getvalue().startswith(tmproom.HEAD)), (code, code == 2))
 
     def test_a_turn_started_by_the_notice_keeps_the_waiting_mark(self) -> None:
-        # 人の文で始まったターンだけが回答待ちの印を外す。印を外す道に入れば attrs_of が呼ばれる
-        read: list[str] = []
-        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "Stop hook blocking error from command: " + given(self.look(2))},
-                                   attrs_of=lambda cwd: Attrs.of(noted(read, cwd, {})))
-        self.assertEqual(read, [])
-        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "どう？"}, attrs_of=lambda cwd: Attrs.of(noted(read, cwd, {})))
-        self.assertEqual(read, [self.got["cwd"]])
+        # 人の文で始まったターンだけが回答待ちの印を外す
+        cwd = self.got["cwd"]
+        notice = "Stop hook blocking error from command: " + given(self.look(2))
+        for prompt, wiped in ((notice, 0), ("どう？", 1)):
+            with self.subTest(prompt), mock.patch.object(gitx, "common_dir", lambda cwd: os.path.join(cwd, ".git")), \
+                    mock.patch.object(provision, "mark") as mark:
+                wake_hook.resume_from_wait({"cwd": cwd, "prompt": prompt}, attrs_of=lambda cwd: Attrs.of({"role": "担当", "waiting": "q1"}))
+                self.assertEqual(mark.call_count, wiped)
 
     def test_the_hook_watches_the_area_of_a_background_conversation(self) -> None:
         # 待ち受けの入口が、keepalive も遅れた差し戻しも無い会話（SessionStart）でも、置き場を見る口を渡す

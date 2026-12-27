@@ -74,7 +74,7 @@ class Site:
     cwd: str
     attrs: deptattrs.Attrs
     gh: Gh
-    g: Git = gitx
+    g: Git
 
 
 @dataclasses.dataclass(frozen=True)
@@ -155,7 +155,7 @@ def stop_reason(payload: Payload, cwd: str, attrs: deptattrs.Attrs, tmp_dir: str
     if reason is None and attrs.delivered == attrs.ask:
         # 結果報告の後: ブランチをメインブランチに入れずに、か畳む部署が終わりの印を打たずに、ターンを終えて残らない（leftover）。数えるのは別の控え
         path, count = read_sent_back(payload, f"{attrs.ask}-after", tmp_dir)
-        reason = stop_after(payload, Site(cwd, attrs, _gh()),
+        reason = stop_after(payload, Site(cwd, attrs, _gh(), gitx),
                             SentBack(count, rearm=lambda: pathlib.Path(path).unlink(missing_ok=True)),
                             config.folder_of(attrs.config, os.environ))
     if reason is None:
