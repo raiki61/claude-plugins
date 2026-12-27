@@ -272,11 +272,12 @@ class BashReading(unittest.TestCase):
         # 引用した区切りは、受け取ったコマンドの名前に依らず、シェルに渡されうると見る
         for command in posix_cd(("bash -c 'x=$(rg foo /)'", "eval 'echo $(rg foo /)'", "echo '$(rg foo /)' | sh", "eval cd / '&&' rg foo .",
                                  "parallel cd {} '&&' rg foo . ::: /", "parallel echo '$(rg foo /)' ::: 1",
-                                 "watch true ';' find / -name x", "timeout 9 watch true \\; rg foo /")):
+                                 "watch true ';' find / -name x", "timeout 9 watch true \\; rg foo /",
+                                 "D=/; watch true ';' find \"$D\" -name x", "watch '(' rg foo / ')'")):
             with self.subTest(command=command):
                 self.assertIsNotNone(run("Bash", {"command": command})[0])
         for command in ("eval cd src '&&' rg foo .", "parallel cd {} '&&' rg foo . ::: src", "parallel rg '(a|b)' {} ::: src",
-                        "watch true ';' rg foo src", "cut -d '|' -f1 x", "rg ';' src"):
+                        "watch true ';' rg foo src", "cut -d '|' -f1 x; rg foo src", "D=src; watch true ';' rg foo \"$D\"", "rg ';' src"):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
 

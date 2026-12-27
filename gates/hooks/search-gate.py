@@ -201,7 +201,7 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
     if name not in FIND | FD | RG | GREP and any(map(cr.shell_separator, words)):
         # 引用した区切りは字のままの引数だが、受け取ったコマンドが引数をつないでシェルに渡せば(`watch true ';' find /`)区切りになる。
         # 渡すコマンドは数え切れないので、つないだ字も読む(投稿の前のゲートの rejoined と同じ考え方)。探すツールは引数を渡さない
-        line = " ".join(w if cr.shell_separator(w) else shlex.quote(w) for w in words)
+        line = " ".join(w if cr.shell_separator(w) else _live_quoted(w) for w in words)
         check_command(cr, line, here, depth + 1, files)
         return
     args = _tool_args(cr, cmds, k, name, words, hops)
@@ -255,6 +255,11 @@ def _check_runs(cr, files, name, args, here, depth):
                 check_command(cr, shlex.join(run), here, depth + 1, files)
 
 
+def _live_quoted(word):
+    """語 word を、$ を展開される物に残したまま、二重引用で 1 語に包んだ字。"""
+    return '"%s"' % re.sub(r'(["\\`])', r"\\\1", word)
+
+
 def before_scope(cr, cmds, k, files, bodies, inner, upto=None):
     """k 番目の eval・bash -c・殻の標準入力の中身 inner の変数を解く Scope。coldread の Scope は eval が在ると全部の変数を
     解かず、inner の中の引用(`bash -c 'find $D'`)や `\\$` の後の $ を字のままと見るが、eval と中の殻はそれも展開する。
@@ -273,7 +278,7 @@ def before_scope(cr, cmds, k, files, bodies, inner, upto=None):
             stubs[-1].redirects = []   # リダイレクト(`D=/ bash -c 'find $D' > log`)は代入の届き方を変えない
     line = cmds[:k] + stubs
     # 語は二重引用で包んで並べる(`echo "it's"` の ' で引用が割れ、どの変数も解けなくなるのを防ぐ。$ は生きたまま)
-    live = "; ".join(" ".join('"%s"' % re.sub(r'(["\\`])', r"\\\1", a) for a in cc.args) for cc in line) + "; " + inner
+    live = "; ".join(" ".join(map(_live_quoted, cc.args)) for cc in line) + "; " + inner
     before = Scope(line, files.cwd, bodies, live).at(len(line) - 1, [])
     before.outer = files.outer
     return before

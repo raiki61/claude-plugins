@@ -392,8 +392,9 @@ def find_left_open(cmds, k):
 
 
 def shell_separator(word):
-    """引数の語 word が、コマンドを区切る字(;・&&・||・|・&・改行)だけでできているか。区切りは引数に残らないので、引用した語と分かる。"""
-    return ops_only(word) and not set(word) & set("()<>")
+    """引数の語 word が、コマンドを区切る字(;・&&・||・|・&・改行・括弧)だけでできているか。区切りは引数に残らないので、引用した語と
+    分かる。"""
+    return ops_only(word) and not set(word) & set("<>")
 
 
 def _sends(args):
@@ -405,22 +406,18 @@ def rejoined(cmds, watched=_sends):
     """単純コマンドの列に、引数の中の引用した区切りの後ろのコマンドを足した列。
 
     引用した区切りは字のままの引数だが、受け取ったコマンドが引数をつないでシェルに渡せば(`parallel cd {} '&&' gh …`・`ssh host cd /x '&&'
-    gh …`・`eval`・`watch`)、そのシェルでは区切りになる。渡すコマンドは数え切れない(`sshpass … ssh`・`xargs ssh`・`find -exec ssh`)ので、
-    名前では見分けず、後ろに見張るコマンド(watched が真)が始まるなら走りうると見て、割った列を足す。無ければ字のままの引数とする。
-    gh の引数は、gh がシェルに渡さないので割らない。"""
+    gh …`・`eval`・`watch`)、そのシェルでは区切りになる。渡すコマンドは数え切れない(`sshpass … ssh`・`xargs ssh`・`find -exec ssh`・
+    `gh codespace ssh`)ので、名前では見分けず、後ろに見張るコマンド(watched が真)が始まるなら走りうると見て、割った列を足す。無ければ
+    字のままの引数とする。"""
     out = []
     for c in cmds:
         cuts = [i for i, a in enumerate(c.args) if shell_separator(a)]
-        at = command_start(c.args, skipped=[]) if cuts else 0
-        if not cuts or at == len(c.args) or _is_gh(c.args[at]):
-            out.append(c)
-            continue
-        parts = split_commands([Operator(a) if shell_separator(a) else a for a in c.args])[1:]
+        parts = split_commands([Operator(a) if shell_separator(a) else a for a in c.args])[1:] if cuts else []
         if not any(watched(part.args) for part in parts):
             out.append(c)
             continue
-        # 自分でも gh を走らせうるコマンド(find の -exec・xargs)は引数を残し、ほかは初めの区切りの前までにする
-        keeps = _base(c.args[at]) in FIND_NAMES or bool(gh_calls(c.args))
+        # 自分でも gh を走らせうるコマンド(gh・find の -exec・xargs)は引数を残し、ほかは初めの区切りの前までにする
+        keeps = any(_base(w) in FIND_NAMES for w in c.args[command_start(c.args, skipped=[]):][:1]) or bool(gh_calls(c.args))
         out.append(c if keeps else Simple(c.args[:cuts[0]], c.redirects, c.ops, c.depth))
         out += [Simple(part.args, [], [(op, c.depth) for op, _ in part.ops], c.depth) for part in parts]
     return out
