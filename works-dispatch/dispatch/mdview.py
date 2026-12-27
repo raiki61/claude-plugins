@@ -173,34 +173,30 @@ def _blocks(lines, depth=0):
     if depth >= DEPTH:
         return f"<pre><code>{_esc(chr(10).join(lines))}</code></pre>"
     out = []
-    i, n = 0, len(lines)
-    while i < n:
-        line = lines[i]
-        if not line.strip():
-            i += 1
-            continue
-        if m := FENCE.match(line):
-            i = _fence(lines, i, m, out)
-            continue
-        if m := HEADING.match(line):
-            out.append(_heading_block(m))
-            i += 1
-            continue
-        if RULE.match(line):
-            out.append("<hr>")
-            i += 1
-            continue
-        if QUOTE.match(line):
-            i = _quote(lines, i, out, depth)
-            continue
-        if ITEM.match(line):
-            i = _list(lines, i, out, depth)
-            continue
-        if _starts_table(lines, i):
-            i = _table(lines, i, out)
-            continue
-        i = _paragraph(lines, i, out)
+    i = 0
+    while i < len(lines):
+        i = _block(lines, i, out, depth) if lines[i].strip() else i + 1
     return "".join(out)
+
+
+def _block(lines, i, out, depth):
+    """i 行目（空でない行）から始まるブロックを 1 つ out に足し、次の行の番号を返す。"""
+    line = lines[i]
+    if m := FENCE.match(line):
+        return _fence(lines, i, m, out)
+    if m := HEADING.match(line):
+        out.append(_heading_block(m))
+        return i + 1
+    if RULE.match(line):
+        out.append("<hr>")
+        return i + 1
+    if QUOTE.match(line):
+        return _quote(lines, i, out, depth)
+    if ITEM.match(line):
+        return _list(lines, i, out, depth)
+    if _starts_table(lines, i):
+        return _table(lines, i, out)
+    return _paragraph(lines, i, out)
 
 
 def _heading_block(m):
@@ -279,55 +275,57 @@ def _list(lines, i, out, depth):
     return i
 
 
+def _list_kind(m):
+    """箇条の頭の行の match から、同じ箇条に続く物かを比べる値（字下げ・記号か番号の後の字・番号の箇条か）。記号（- * +）や、番号の後の
+    . と ) が替わると別の箇条（CommonMark と同じ）。"""
+    return len(m.group(1)), m.group(2)[-1], m.group(2)[0].isdigit()
+
+
 def _scan(lines, i):
     """i 行目から始まる箇条を項目に分ける（_list の読み方）。返す物: 番号の箇条か・[(番号, 中身の行)]・項目の間を空けた箇条か・次の行の番号。"""
-    first = ITEM.match(lines[i])
-    base = len(first.group(1))
-    ordered = first.group(2)[0].isdigit()
-    kind = first.group(2)[-1]   # 記号（- * +）か、番号の後の . か )。替わると別の箇条（CommonMark と同じ）
+    kind = _list_kind(ITEM.match(lines[i]))
+    base, _, ordered = kind
     items, loose = [], False
-    n = len(lines)
 
-    def same(k):   # k 行目が、この箇条の次の項目の頭か
-        m = k < n and ITEM.match(lines[k])
-        return bool(m) and len(m.group(1)) == base and m.group(2)[-1] == kind and m.group(2)[0].isdigit() == ordered
+    def head(k):   # k 行目が、この箇条の次の項目の頭なら、その match
+        m = ITEM.match(lines[k]) if k < len(lines) else None
+        return m if m and _list_kind(m) == kind else None
 
-    while same(i):
-        m = ITEM.match(lines[i])
+    while m := head(i):
         width = base + len(m.group(2)) + (len(m.group(3)) if m.group(3) and m.group(3) != "\t" else 1)
-        deep = min(width, base + 2)
-        body = [m.group(4)]
-        filled = bool(m.group(4).strip())   # 項目に字の在る行がもう在るか（空の行の後の行で、箇条を空けた形と見るため）
-        i += 1
-        blank = False
-        while i < n:
-            line = lines[i]
-            if not line.strip():
-                blank = True
-                body.append("")
-                i += 1
-                continue
-            indent = len(line) - len(line.lstrip(" "))
-            if indent >= deep:
-                if blank and body[-1] == "" and filled:
-                    loose = loose or not ITEM.match(line[deep:])
-                body.append(line[min(indent, width):] if indent >= width else line[deep:])
-                filled = True
-                blank = False
-                i += 1
-                continue
-            if not blank and not _starts_block(line):   # 字下げしない続きの行（段落の続き）
-                body.append(line.strip())
-                filled = True
-                i += 1
-                continue
-            break
-        while body and not body[-1].strip():
-            body.pop()
-        if blank and same(i):
-            loose = True   # 項目の間に空の行を置いた箇条
+        body, spaced, blank, i = _item_lines(lines, i + 1, m.group(4), width, min(width, base + 2))
+        loose = loose or spaced or bool(blank and head(i))   # 項目の間に空の行を置いた箇条も、空けた形
         items.append((int(m.group(2)[:-1]) if ordered else None, body))
     return ordered, items, loose, i
+
+
+def _item_lines(lines, i, first, width, deep):
+    """箇条の 1 項目の中身の行を集める。first は頭の行の字、i はその次の行、width は中身の字下げ、deep は中身と見る一番浅い字下げ。
+    返す物: 中身の行・中身の間を空けた項目か・空の行で終わったか・次の行の番号。"""
+    body = [first]
+    filled = bool(first.strip())   # 項目に字の在る行がもう在るか（空の行の後の行で、箇条を空けた形と見るため）
+    spaced = blank = False
+    while i < len(lines):
+        line = lines[i]
+        indent = len(line) - len(line.lstrip(" "))
+        if not line.strip():
+            blank = True
+            body.append("")
+            i += 1
+            continue
+        if indent >= deep:
+            spaced = spaced or (blank and filled and not ITEM.match(line[deep:]))
+            body.append(line[min(indent, width):] if indent >= width else line[deep:])
+            blank = False
+        elif not blank and not _starts_block(line):   # 字下げしない続きの行（段落の続き）
+            body.append(line.strip())
+        else:
+            break
+        filled = True
+        i += 1
+    while body and not body[-1].strip():
+        body.pop()
+    return body, spaced, blank, i
 
 
 def _item(body, loose, depth):

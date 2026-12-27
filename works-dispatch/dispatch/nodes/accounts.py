@@ -196,6 +196,33 @@ def _wished(rows, old, wish, avoid, mine):
     return {"to": None, "why": f"--move の{what}{bad}ので移さない", "kind": "bad"}
 
 
+def _leave_shut(rows, old, avoid, mine):
+    """early の hours: 使える時間帯の外になる前に移す。移る先は rank の順の頭（使用率の分からないアカウントも、目安を見ずに選べる）。"""
+    to = spare(rows, old, avoid)
+    if to is None:
+        return {"to": None, "why": f"アカウント {old} は{mine['reason']}が、選べるほかのアカウントが無いので移さない", "kind": "hours_none"}
+    return {"to": to, "why": f"アカウント {old} は{mine['reason']}（時間帯の外になる前に、ターンの終わりで移す）", "kind": "hours"}
+
+
+def _leave_hot(rows, old, avoid, mine, hot, early_percent, reset_hours, now, limit_percent, light):
+    """early の limit と move: 使用率が目安に達した枠 hot の在るアカウントから移すか。"""
+    use = f"アカウント {old} の" + "・".join(f"{'週' if k == 'seven_day' else '5 時間'}の枠 {mine[k]['used']:g}%" for k in hot)
+    full = limit_percent is not None and any(mine[k]["used"] >= limit_percent for k in hot)
+    if not full and not lasting_hot(mine, early_percent, reset_hours, now):
+        return {"to": None, "why": f"{use}は目安 {early_percent}% に達したが、{reset_hours:g} 時間以内に戻るので移さない", "kind": "soon"}
+    if not full and not light:
+        return {"to": None, "why": f"{use}が目安 {early_percent}% に達したが、タスクの途中で文脈が長いので、"
+                                   "タスクの区切りか文脈が短くなった（compact の後など）ターンの終わりまで待つ", "kind": "heavy"}
+    line = f"選ばない線 {limit_percent}%" if full else f"目安 {early_percent}%"
+    to = spare(rows, old, avoid, (early_percent, reset_hours, now))
+    if to is None:
+        return {"to": None, "why": f"{use}が{line}に達したが、使用率が目安 {early_percent}% に届かないほかのアカウントが"
+                                   "無いので移さない", "kind": "none"}
+    if full:
+        return {"to": to, "why": f"{use}が{line}に達した（上限に当たる前に、このターンの終わりで移す）", "kind": "limit"}
+    return {"to": to, "why": f"{use}が{line}に達した（上限に当たる前に、移す費用の安いターンの終わりで移す）", "kind": "move"}
+
+
 def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None, limit_percent=None, light=True):
     """ほかのアカウントへ移すか（待ち受けのターンの終わりと、--move --if-changed）。rows は rank の並び、old は今のアカウント、wish は持ち主か
     窓口が --move で予約したアカウント（属性 company.move-to。ANY は名指さない予約）。avoid は前に移そうとして移せなかった先のアカウントの
@@ -215,32 +242,11 @@ def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None, lim
     if got:
         return got
     if mine and mine.get("shut"):
-        # 使える時間帯の外になる前に移す。移る先は rank の順の頭（使用率の分からないアカウントも、目安を見ずに選べる）
-        to = spare(rows, old, avoid)
-        if to is None:
-            return {"to": None, "why": f"アカウント {old} は{mine['reason']}が、選べるほかのアカウントが無いので移さない", "kind": "hours_none"}
-        return {"to": to, "why": f"アカウント {old} は{mine['reason']}（時間帯の外になる前に、ターンの終わりで移す）", "kind": "hours"}
+        return _leave_shut(rows, old, avoid, mine)
     if not mine or not mine["known"]:
         return None
     hot = [k for k in WINDOWS if mine[k]["used"] is not None and mine[k]["used"] >= early_percent]
-    if not hot:
-        return None
-    use = "・".join(f"{'週' if k == 'seven_day' else '5 時間'}の枠 {mine[k]['used']:g}%" for k in hot)
-    full = limit_percent is not None and any(mine[k]["used"] >= limit_percent for k in hot)
-    if not full and not lasting_hot(mine, early_percent, reset_hours, now):
-        return {"to": None, "why": f"アカウント {old} の{use}は目安 {early_percent}% に達したが、{reset_hours:g} 時間以内に戻るので移さない",
-                "kind": "soon"}
-    if not full and not light:
-        return {"to": None, "why": f"アカウント {old} の{use}が目安 {early_percent}% に達したが、タスクの途中で文脈が長いので、"
-                                   "タスクの区切りか文脈が短くなった（compact の後など）ターンの終わりまで待つ", "kind": "heavy"}
-    line = f"選ばない線 {limit_percent}%" if full else f"目安 {early_percent}%"
-    to = spare(rows, old, avoid, (early_percent, reset_hours, now))
-    if to is None:
-        return {"to": None, "why": f"アカウント {old} の{use}が{line}に達したが、使用率が目安 {early_percent}% に届かないほかのアカウントが"
-                                   "無いので移さない", "kind": "none"}
-    if full:
-        return {"to": to, "why": f"アカウント {old} の{use}が{line}に達した（上限に当たる前に、このターンの終わりで移す）", "kind": "limit"}
-    return {"to": to, "why": f"アカウント {old} の{use}が{line}に達した（上限に当たる前に、移す費用の安いターンの終わりで移す）", "kind": "move"}
+    return _leave_hot(rows, old, avoid, mine, hot, early_percent, reset_hours, now, limit_percent, light) if hot else None
 
 
 def unchecked(probed, limits):
@@ -305,7 +311,7 @@ def _default_ports(env):
     return wiring.Ports(env=env)
 
 
-def main(argv=None, env=os.environ, ports=None):
+def _parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
     ap.add_argument("--out")
@@ -313,7 +319,21 @@ def main(argv=None, env=os.environ, ports=None):
     ap.add_argument("--pick", action="store_true", help="1 つ選び、名前と起動コマンドを出す")
     ap.add_argument("--json", action="store_true", help="--pick の結果を JSON で出す")
     ap.add_argument("--no-probe", action="store_true", help="--pick で、古い控えを取り直さない")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def _say_pick(pick, rows, notes):
+    """--pick の結果を人の読む形で出す。注記と、選べない訳は標準エラーに出す。"""
+    if pick:
+        print(f"{pick['name']}: {pick['command']} — {pick['why']}")
+    else:
+        print("選べるアカウントが無い: " + "／".join(f"{r['name']}（{r['reason']}）" for r in rows), file=sys.stderr)
+    for n in notes:
+        print(f"注記: {n}", file=sys.stderr)
+
+
+def main(argv=None, env=os.environ, ports=None):
+    a = _parser().parse_args(argv)
     try:
         cfg = config.load(a.config, env)
     except config.ConfigError as e:
@@ -339,13 +359,8 @@ def main(argv=None, env=os.environ, ports=None):
                                       "why": why(head, now)}
     if a.json:
         jsonio.dump({"pick": pick, "accounts": rows, "notes": notes, "probe": probed, "unchecked": missed}, a.out)
-    elif pick:
-        print(f"{pick['name']}: {pick['command']} — {pick['why']}")
     else:
-        print("選べるアカウントが無い: " + "／".join(f"{r['name']}（{r['reason']}）" for r in rows), file=sys.stderr)
-    if not a.json:
-        for n in notes:
-            print(f"注記: {n}", file=sys.stderr)
+        _say_pick(pick, rows, notes)
     return 0 if pick else 1
 
 

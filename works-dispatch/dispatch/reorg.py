@@ -175,13 +175,20 @@ def _shape(source, a, g):
     return roleload.load(info["path"], info["text"]), info["notes"]
 
 
+def _reorg_misused(a):
+    """--reorg の引数の組み合わせの誤り。無ければ None。"""
+    if a.persistent and a.ephemeral:
+        return "--persistent と --ephemeral は一緒に使えない"
+    if not any([a.name, a.role, a.persistent, a.ephemeral, a.boss, a.seat]):
+        return "--reorg には、替える物（--name・--role・--persistent か --ephemeral・--boss・--seat）を 1 つ以上渡す"
+    return None
+
+
 def reorg(a, ports, cwd):
     """--reorg。今いる部署の属性を付け替える。終了の値（2 は使い方の誤りか部署でない）。"""
-    if a.persistent and a.ephemeral:
-        print("止めた: --persistent と --ephemeral は一緒に使えない")
-        return 2
-    if not any([a.name, a.role, a.persistent, a.ephemeral, a.boss, a.seat]):
-        print("止めた: --reorg には、替える物（--name・--role・--persistent か --ephemeral・--boss・--seat）を 1 つ以上渡す")
+    why = _reorg_misused(a)
+    if why:
+        print(f"止めた: {why}")
         return 2
     cwd = ports.git.toplevel(cwd) or cwd   # 作業場の下のフォルダから打っても、部署の行（作業場のルート）と比べる
     attrs = ports.attrs(cwd)
@@ -193,28 +200,30 @@ def reorg(a, ports, cwd):
     source = gitx.root_of(common)
     shape, notes = _shape(source, a, ports.git)
     notes += shape["problems"]
-    the_role = role.current(shape, attrs["role"])
-    if a.role:
-        got, why = role.pick(shape, a.role, True)
-        if why:
-            print(f"止めた: {why}")
-            return 2
-        the_role = role.current(shape, a.role)
-    else:
-        got = shape["roles"].get(the_role)
-    changes = _role_changes(a, the_role, got)
-    talk_name = None
+    the_role, got, why = _picked_role(a, shape, attrs)
+    if why:
+        print(f"止めた: {why}")
+        return 2
+    changes, talk_name, after = _role_changes(a, the_role, got), None, []
     if a.name:
         ok, talk_name = _name_change(a, ports, attrs, cwd, changes)
         if not ok:
             return 2
-    after = []
     why = _boss_and_seat(a, ports, attrs, changes, notes, after)
     if why:
         print("\n".join(notes + [f"止めた: {why}"]))
         return 2
     head = f"部署 {attrs.get('name') or cwd}（役 {the_role}）を組み直す"
-    return _write(a, ports, cwd, source, attrs, changes, notes, head, talk_name if a.name else None, after)
+    return _write(a, ports, cwd, source, attrs, changes, notes, head, talk_name, after)
+
+
+def _picked_role(a, shape, attrs):
+    """組み直した後の役。--role が無ければ今の役。(役の名前, 会社の形の役の項目, 止める訳か None)。"""
+    if a.role:
+        got, why = role.pick(shape, a.role, True)
+        return role.current(shape, a.role), got, why
+    the_role = role.current(shape, attrs["role"])
+    return the_role, shape["roles"].get(the_role), None
 
 
 def _boss_and_seat(a, ports, attrs, changes, notes, after):
@@ -311,11 +320,7 @@ def desk(a, ports, cwd):
     name = (a.desk or "").strip() or attrs.get("name") or the_role
     if not _desk_check_role(a, shape, the_role, notes):
         return 2
-    try:
-        cfg, _, sessions_, _, companies, _, more = roster.survey(a.config, ports)
-    except term.Error as e:
-        cfg, sessions_, companies, more = None, {}, [], [f"{term.NAME} を読めないので、名前のぶつかりと会話のアカウントを確かめられない（{e}）"]
-    notes += more
+    cfg, sessions_, companies = _desk_survey(a, ports, notes)
     clash = _clash(companies, cwd, name, ports.git)
     if clash:
         print("\n".join(notes + [f"止めた: 「{name}」という名前の部署がもう在る（{clash}）。別の名前にする"]))
@@ -333,13 +338,27 @@ def desk(a, ports, cwd):
     except gitx.AttrError as e:
         print(f"止めた: {e}")
         return 2
-    held_by = account or attrs.get("account")
-    command = next((x.command for x in (cfg.accounts if cfg else []) if x.name == held_by), chat.COMMAND)
+    command = _account_command(cfg, account or attrs.get("account"))
     after = _launch_line(a, ports, source, shape, the_role, name, command)
     if gh_user and attrs.get("gh-user") != gh_user:
         # フックが GH_TOKEN を入れるのは会話の始まり（SessionStart）だけなので、打った会話には次の始まりから効く
         after.append(f"gh のアカウント {gh_user} は、この本社で次に始めた会話から効く（今の会話に効かせるなら /clear か、開き直す）")
     return _write(a, ports, cwd, source, attrs, changes, notes, f"窓口 {name}（{source}）を名付ける", talk_name, after)
+
+
+def _desk_survey(a, ports, notes):
+    """窓口の名付けに要る (dispatch の設定, 会話の一覧, 会社の並び)。端末を読めなければ空で、訳を notes に足す（属性は書ける）。"""
+    try:
+        cfg, _, sessions_, _, companies, _, more = roster.survey(a.config, ports)
+    except term.Error as e:
+        cfg, sessions_, companies, more = None, {}, [], [f"{term.NAME} を読めないので、名前のぶつかりと会話のアカウントを確かめられない（{e}）"]
+    notes += more
+    return cfg, sessions_, companies
+
+
+def _account_command(cfg, account):
+    """アカウントの名前 account の起動のコマンド。設定に無ければ既定のコマンド。"""
+    return next((x.command for x in (cfg.accounts if cfg else []) if x.name == account), chat.COMMAND)
 
 
 def _desk_misplaced(a, cwd, source, attrs, shape, linked):

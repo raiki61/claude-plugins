@@ -59,42 +59,52 @@ def write_json(path, value, **form):
     replace(path, json.dumps(value, ensure_ascii=False, **form))
 
 
+def _grab(f, wait, pause):
+    """開いたファイル f のロックを取る。取れたか（wait が真なら、ほかが持っている間は待つ）。"""
+    if os.name != "nt":
+        import fcntl
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            return False
+        return True
+    import msvcrt
+    f.seek(0)
+    while True:
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError as e:
+            if e.errno not in (13, 36):   # EACCES・EDEADLOCK はほかが持っている。ほかの誤りは待たずに投げる
+                raise
+        if not wait:
+            return False
+        pause(0.2)
+
+
+def _release(f):
+    """_grab で取ったロックを外す。"""
+    if os.name != "nt":
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        return
+    import msvcrt
+    f.seek(0)
+    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 @contextlib.contextmanager
 def lock(path, wait=True, pause=time.sleep):
     """path のファイルにロックを掛けて持つ。wait が真なら、ほかが持っている間は待つ（True を渡す）。偽なら待たず、取れなければ
     False を渡す。ロックのファイルは消さない（消すと、開いている物と新しく作った物で別のロックになる）。"""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "a+b") as f:
-        if os.name == "nt":
-            import msvcrt
-            f.seek(0)
-            while True:
-                try:
-                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError as e:
-                    if e.errno not in (13, 36):   # EACCES・EDEADLOCK はほかが持っている。ほかの誤りは待たずに投げる
-                        raise
-                    if not wait:
-                        yield False
-                        return
-                    pause(0.2)
-            try:
-                yield True
-            finally:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            try:
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
-            except BlockingIOError:
-                yield False
-                return
-            try:
-                yield True
-            finally:
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        got = _grab(f, wait, pause)
+        try:
+            yield got
+        finally:
+            if got:
+                _release(f)
 
 
 def append_line(path, line):

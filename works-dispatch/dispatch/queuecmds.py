@@ -39,37 +39,48 @@ def take(a, ports, cwd, task):
     if not wakequeue.pull(item):
         print("\n".join(notes + [f"止めた: タスク番号 {a.take} はほかが先に取った"]))
         return 2
-    marks = item.get("marks") or {}
-    brief = item.get("file")
+    return _ask_again(a, ports, cwd, task, item)
+
+
+def _ask_again(a, ports, cwd, task, item):
+    """順番待ちから取った item を、ほかの部署に頼み直す（--take --ask）。頼めなければ元の順番待ちに戻す。終了の値を返す。"""
+    brief, body = item.get("file"), None
     if a.text:
-        # 回す側の添え書き（担当が回したこと・避けるファイルなど）を、元のタスクの本文の前に置く
         try:
             body = pathlib.Path(brief).read_text(encoding="utf-8")
         except (OSError, TypeError) as e:
             wakequeue.put_back(item)
             print(f"止めた: タスク番号 {a.take} のタスクのファイルを読めないので、元の順番待ちに戻した（{e}）")
             return 2
+        # 回す側の添え書き（担当が回したこと・避けるファイルなど）を、元のタスクの本文の前に置く
         common = ports.git.common_dir(cwd)
         brief = deliver.put(deliver.inbox_of(common) if common else queues.queue_inbox(item), f"{item.get('id')}-ask.md",
                             deliver_front.wrap(a.text, body))
+    marks = item.get("marks") or {}
     ns = argparse.Namespace(**{**vars(a), "brief": brief, "text": None, "ask_id": item.get("id"), "title": item.get("title"),
                                "from_boss": {k: v for k, v in marks.items() if k == "boss" or k.startswith("boss-")}})
     sent = {}
     rc = orders.ask(ns, ports, cwd, task, sent)
     if rc != 0 and not sent:
-        wakequeue.put_back(item)
-        if a.text:
-            # 添え書きを足した本文は元のタスクのファイルと同じ名前に書くので、戻すタスクは元の本文に戻す（重ねて包まないように）
-            try:
-                pathlib.Path(item["file"]).write_text(body, encoding="utf-8")
-            except OSError as e:
-                print(f"注記: タスクのファイルを元の本文に戻せなかった（{e}）。添え書きの付いたまま順番待ちに在る")
+        _put_back(item, body)
         print(f"タスク番号 {a.take} を {a.ask} に頼み直せなかったので、元の順番待ちの同じ場所に戻した")
         return rc
     # 0 以外でも、タスクが宛先に届いていれば（部署の会話は起動したが窓につなげなかったなど）戻さない。戻すと同じタスクが 2 度渡る
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"ask": a.ask}, "name": a.task, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     return rc
+
+
+def _put_back(item, body):
+    """順番待ちに戻す。添え書きを足した本文は元のタスクのファイルと同じ名前に書くので、body（元の本文。添え書きを足していなければ None）
+    に戻す（重ねて包まないように）。"""
+    wakequeue.put_back(item)
+    if body is None:
+        return
+    try:
+        pathlib.Path(item["file"]).write_text(body, encoding="utf-8")
+    except OSError as e:
+        print(f"注記: タスクのファイルを元の本文に戻せなかった（{e}）。添え書きの付いたまま順番待ちに在る")
 
 
 def _take_here(a, ports, cwd):

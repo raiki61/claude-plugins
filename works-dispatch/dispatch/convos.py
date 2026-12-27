@@ -168,34 +168,44 @@ def _job_unknown(pane, ports):
         return False
 
 
-def _resume_background(dept, acc, full, pane, ports, found, source):
-    """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
-    （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
-    場所に書いた役の設定、無ければ部署の既定）・model・effort は、部署を立てたときと同じ（属性 company.launched。effort の inherit は
-    立てたときと同じ解き方で、打った会話の effort〔chat.effort_of〕に解く。値は戻すコマンドを打った会話の物で、立てたときの依頼元の値とは
-    違いうる。分からなければ旗を付けない）。(戻ったペインか None, 言葉)。
-    同じ id の会話がほかで動いていれば（会話の一覧に、終わっていない同じ id の会話が在る。手で別の窓に `claude --resume` で開いた形）、
-    --bg --resume は 2 つ目の写しを起動する（`claude --help` の --bg）ので打たない。一覧に出ない会話は見分けられない。
-    裏の会話の一覧から消えても、会話の記録が残っていれば同じ短い id で戻る（2026-12-09 に 2.1.340 で、claude rm で一覧から外した
-    会話で確かめた。attach は「No session matching」と断り、--bg --resume の後の attach で戻った）。"""
-    a = dept["attrs"]
-    command = acc.command if acc else chat.COMMAND
+def _running_elsewhere(acc, full, ports):
+    """部署の会話 full（長い id）が、裏の会話の一覧に無いのにほかで動いているなら（手で別の窓に `claude --resume` で開いた形）、
+    裏で続けさせない訳。会話の一覧に出ない会話は見分けられない。"""
     try:
-        running = [x for x in ports.list_sessions(acc.config_dir if acc else None)
-                   if x.get("sessionId") == full and x.get("state") not in ("done", "failed", "stopped")]
+        running = next((x for x in ports.list_sessions(acc.config_dir if acc else None)
+                        if x.get("sessionId") == full and x.get("state") not in ("done", "failed", "stopped")), None)
     except chat.Error:
-        running = []
-    if running:
-        where = running[0].get("pid") or running[0].get("id") or "-"
-        return None, (f"部署の会話 {full} は裏の会話の一覧に無いが、ほかで動いている（処理 {where}）ので、裏で続けさせない（2 つ目の写しを立てない）。"
-                      f"その会話を {chat.EXIT} で閉じてから打ち直す")
+        return None
+    return running and (f"部署の会話 {full} は裏の会話の一覧に無いが、ほかで動いている（処理 {running.get('pid') or running.get('id') or '-'}）ので、"
+                        f"裏で続けさせない（2 つ目の写しを立てない）。その会話を {chat.EXIT} で閉じてから打ち直す")
+
+
+def _launched_flags(attrs, env):
+    """部署を立てたときの (model, effort)（属性 company.launched）。effort の inherit は、立てたときと同じ解き方で、打った会話の effort
+    〔chat.effort_of〕に解く。値は戻すコマンドを打った会話の物で、立てたときの依頼元の値とは違いうる。分からなければ None（旗を付けない）。"""
     try:
-        launched = json.loads(a.get(wakenames.LAUNCHED) or "{}")
+        launched = json.loads(attrs.get(wakenames.LAUNCHED) or "{}")
     except ValueError:
         launched = {}
     if not isinstance(launched, dict):
         launched = {}
-    effort = chat.effort_of(ports.env) if launched.get("effort") == rolelaunch.INHERIT else launched.get("effort")
+    effort = launched.get("effort")
+    return launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort
+
+
+def _resume_background(dept, acc, full, pane, ports, found, source):
+    """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
+    （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
+    場所に書いた役の設定、無ければ部署の既定）・model・effort（_launched_flags）は、部署を立てたときと同じ。(戻ったペインか None, 言葉)。
+    同じ id の会話がほかで動いていれば（_running_elsewhere）、--bg --resume は 2 つ目の写しを起動する（`claude --help` の --bg）ので打たない。
+    裏の会話の一覧から消えても、会話の記録が残っていれば同じ短い id で戻る（2026-12-09 に 2.1.340 で、claude rm で一覧から外した
+    会話で確かめた。attach は「No session matching」と断り、--bg --resume の後の attach で戻った）。"""
+    a = dept["attrs"]
+    command = acc.command if acc else chat.COMMAND
+    busy = _running_elsewhere(acc, full, ports)
+    if busy:
+        return None, busy
+    model, effort = _launched_flags(a, ports.env)
     try:
         own = os.path.join(ports.git.git_dir(dept["path"]), rolelaunch.SETTINGS_FILE)
     except (gitx.GitError, OSError):
@@ -203,18 +213,16 @@ def _resume_background(dept, acc, full, pane, ports, found, source):
     settings = own if own and os.path.isfile(own) else ports.department_settings()
     name = a.get("name") or os.path.basename(dept["path"])
     got = launch.start_background({"account": {"command": command}}, pane, name, settings, None, ports.term, pause=ports.pause,
-                                  model=launched.get("model"), effort=effort, resume=full)
+                                  model=model, effort=effort, resume=full)
     resumed = f"{command} --bg --resume {full}"
     if got["status"] != "sent":
         return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが起動できなかった（{got['detail'] or got['status']}）"
     sid = chat.attach_id(None, full)
     back = launch.attach({"account": {"command": command}}, pane, sid, ports.term)
-    if back["status"] == "attached" and _came_back(pane, ports):
-        said = f"部署の裏の会話が一覧に無かったので、ペイン {pane} で {resumed} を打って裏で続けさせ、attach で戻した"
-        if found:
-            said += _mark_back(dept, ports, source)
-        return pane, said
-    return None, _not_back(pane, chat.attach_command(command, sid), ports)
+    if back["status"] != "attached" or not _came_back(pane, ports):
+        return None, _not_back(pane, chat.attach_command(command, sid), ports)
+    said = f"部署の裏の会話が一覧に無かったので、ペイン {pane} で {resumed} を打って裏で続けさせ、attach で戻した"
+    return pane, said + (_mark_back(dept, ports, source) if found else "")
 
 
 def _attach_id(dept, full, sessions_):

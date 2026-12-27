@@ -75,16 +75,15 @@ def _batch_once(run, head, base, riders, stage):
     """束を 1 回作って回す（重ねる → ゲート → 出す）。(結末, 値)。結末は single（束にしない）・red（赤。束をほどいた）・
     gone（乗る札が抜けた。値は残す札の並び）・moved（メインブランチが進んだ。値は新しい先頭）・stop（値は終わりの値）・
     pushed（値は (候補, ゲートのブランチ, 乗せた札の並び)）。"""
-    g, queue = run.ports.git, run.hold.queue
+    queue = run.hold.queue
     try:
-        top, kept = _stack(run, head, base, riders, stage)
+        candidate, kept = _stack(run, head, base, riders, stage)
         if not kept:
             print("束: 乗せられる札が無いので、1 本で通す")
             return "single", None
         landqueue.mark_riders(queue, [f["ticket"] for f in kept], run.name)
         print(f"束: {run.name} と {'・'.join(f['name'] for f in kept)} の {1 + len(kept)} 本を、1 回のゲートで入れる")
-        candidate = top
-        verdict, label, points, ref = landgate.gate(run, top, candidate, stage, [f["branch"] for f in kept])
+        verdict, label, points, ref = landgate.gate(run, candidate, candidate, stage, [f["branch"] for f in kept])
     except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
         print(f"止めた: {e}")
         return "stop", 1
@@ -98,29 +97,43 @@ def _batch_once(run, head, base, riders, stage):
     if gone is not None:
         print(f"束: 札 {kept[gone]['name']} がゲートの間に列を抜けたので、その札から後ろを外して束を作り直す")
         return "gone", kept[:gone]
+    return _note_batch(run, head, base, candidate, kept) or _push_batch(run, stage, candidate) or ("pushed", (candidate, ref, kept))
+
+
+def _note_batch(run, head, base, candidate, kept):
+    """束の控えを書く。push の前に書く（push の後に落ちても、乗った部署が写しを引ける。束の設計 8.1）。push されなければ次の掃除が消す。
+    出せないなら _batch_once の (結末, 値)、書けたら None。"""
     members = [{"ticket": run.hold.ticket, "name": run.name, "branch": run.branch, "original": head, "stacked": head}]
     members += [{k: f[k] for k in ("ticket", "name", "branch", "original", "stacked")} for f in kept]
+    g = run.ports.git
     try:
         now = land.refresh(run.source, run.main, g)
         if not g.is_ancestor(run.source, now, candidate):
             return "moved", now
-        # 控えは push の前に書く（push の後に落ちても、乗った部署が写しを引ける。束の設計 8.1）。push されなければ次の掃除が消す
-        landqueue.write_batch(queue, run.hold.ticket, {"leader": run.name, "main_before": base, "candidate": candidate, "members": members})
+        landqueue.write_batch(run.hold.queue, run.hold.ticket,
+                              {"leader": run.name, "main_before": base, "candidate": candidate, "members": members})
     except (gitx.GitError, OSError) as e:
         print(f"止めた: {e}")
         return "stop", 1
+    return None
+
+
+def _push_batch(run, stage, candidate):
+    """候補をメインブランチへ push する。候補の木から出す（push の前のフックを候補の木から走らせる。束の設計 5.2）。出せなければ
+    _batch_once の (結末, 値)、出せたら None。"""
+    g = run.ports.git
     try:
-        land.advance(stage, run.main, candidate, g)   # push は候補の木から（push の前のフックを候補の木から走らせる。束の設計 5.2）
+        land.advance(stage, run.main, candidate, g)
+        return None
     except gitx.GitError as e:
         try:
             now = land.refresh(run.source, run.main, g)
         except gitx.GitError:
             now = None
-        if now is None or g.is_ancestor(run.source, now, candidate):
-            print(f"止めた: メインブランチ {run.main} への push が断られた（{e}）")
-            return "stop", 1
-        return "moved", now
-    return "pushed", (candidate, ref, kept)
+        if now is not None and not g.is_ancestor(run.source, now, candidate):
+            return "moved", now
+        print(f"止めた: メインブランチ {run.main} への push が断られた（{e}）")
+        return "stop", 1
 
 
 def bundle(run, head, base):

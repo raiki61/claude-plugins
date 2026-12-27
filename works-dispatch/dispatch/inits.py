@@ -18,6 +18,38 @@ from ports import chat, chat_talk, term
 LOCAL_FILE = re.compile(r"(^|/)\.env[^/]*$|\.local(\.[^/]+)?$")
 
 
+def _write_new(path, text):
+    """まだ無いファイル path に text を書く（置き場も作る）。"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _config_draft(repo, source, second, local, seen):
+    """dispatch の設定の下書きの字。second は 2 ターン目の文のファイル、local は代表の clone で見つかった写す候補、seen は在るアカウント。"""
+    q = json.dumps
+    return "\n".join([
+        "# works-dispatch の設定（--init が書いた下書き）。直したら --check で確かめる。",
+        "# フィールドの書き方: works-dispatch の skills/dispatch/references/setup.md の「初めて」と「アカウントの書き方」（前提の訳は docs/prerequisites.md）",
+        "",
+        "limit_percent = 95                      # 週か 5 時間の使用率がこれに達したアカウントは使わない",
+        '# limits_dir = "~/.cache/claude-limits"   # アカウントごとの使用率の控え（<name>.json）。無ければ使用率は見ない',
+        "",
+        *chat.accounts_draft(seen),
+        "",
+        "[[repos]]",
+        f"repo = {q(repo)}",
+        f"second_prompt_file = {q(second)}   # 2 ターン目に送る文。空のままだと --check が止める。後ろに /catchup の調べを引き継ぐ一言を足して送る",
+        f"source = {q(source)}   # 代表の clone。ブランチごとの worktree はここから作る（置き場は {term.NAME} の worktrees.directory）",
+        "copy_files = [   # git が追わないローカルだけのファイル。代表の clone で見つかった候補",
+        *[f"  {q(f)}," for f in local],
+        "]",
+        '# copy_from = "<フォルダ>"   # copy_files を写す元。省けば代表の clone から',
+        '# gh_user = "<ログイン名>"   # gh の有効なアカウントでこのリポジトリを読めないときだけ',
+        "",
+    ])
+
+
 def _init(a, ports):
     if not (a.repo and a.source):
         print("止めた: --init には --repo OWNER/NAME と --source <代表の clone> が要る")
@@ -35,34 +67,10 @@ def _init(a, ports):
         return 2
     local = [f for f in ports.git.ignored_files(source) if LOCAL_FILE.search(f)]
     second = os.path.join(os.path.dirname(path), "dispatch-second-prompt.md")
-    home = ports.env.get("HOME") or os.path.expanduser("~")
-    seen = chat_talk.config_dirs(home)
-    q = json.dumps
-    lines = [
-        "# works-dispatch の設定（--init が書いた下書き）。直したら --check で確かめる。",
-        "# フィールドの書き方: works-dispatch の skills/dispatch/references/setup.md の「初めて」と「アカウントの書き方」（前提の訳は docs/prerequisites.md）",
-        "",
-        "limit_percent = 95                      # 週か 5 時間の使用率がこれに達したアカウントは使わない",
-        '# limits_dir = "~/.cache/claude-limits"   # アカウントごとの使用率の控え（<name>.json）。無ければ使用率は見ない',
-        "",
-        *chat.accounts_draft(seen),
-        "",
-        "[[repos]]",
-        f"repo = {q(a.repo)}",
-        f"second_prompt_file = {q(second)}   # 2 ターン目に送る文。空のままだと --check が止める。後ろに /catchup の調べを引き継ぐ一言を足して送る",
-        f"source = {q(source)}   # 代表の clone。ブランチごとの worktree はここから作る（置き場は {term.NAME} の worktrees.directory）",
-        "copy_files = [   # git が追わないローカルだけのファイル。代表の clone で見つかった候補",
-        *[f"  {q(f)}," for f in local],
-        "]",
-        '# copy_from = "<フォルダ>"   # copy_files を写す元。省けば代表の clone から',
-        '# gh_user = "<ログイン名>"   # gh の有効なアカウントでこのリポジトリを読めないときだけ',
-        "",
-    ]
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
+    seen = chat_talk.config_dirs(ports.env.get("HOME") or os.path.expanduser("~"))
+    _write_new(path, _config_draft(a.repo, source, second, local, seen))
     if not os.path.exists(second):
-        open(second, "w", encoding="utf-8").close()
+        _write_new(second, "")
     print(f"書いた: {path}")
     print(f"2 ターン目の文: {second}（空。送りたい文を書く）")
     print("次: python3 dispatch.py --check")
@@ -290,32 +298,22 @@ def _draft_gh_user(ports, candidates):
                   if any(u for u, _ in candidates) else "（--init-company を打った時の gh の今のアカウント）")
 
 
-def _init_company(a, ports, cwd):
-    """--init-company。会社の形の下書きを、リポジトリの中の .claude/company.toml（--local なら設定の置き場の companies/）に書く。
-    在れば上書きしない。commit はしない（するかは利用者が決める）。"""
-    place = os.path.expanduser(a.repo) if a.repo else cwd
-    root = ports.common_of(place) if os.path.isdir(place) else None
-    if not root:
-        print(f"止めた: {place} が git のリポジトリでない（--repo に代表の clone のパスを渡すか、その clone の中から打つ）")
-        return 2
-    settings = config.folder_of(a.config, os.environ)
-    path = tree.settings_info_path(settings, root) if a.local else os.path.join(root, *tree.INFO_FILE)
-    if os.path.exists(path):
-        print(f"会社の形はもうある: {path}（上書きしない）")
-        return 1
-    other = os.path.join(root, *tree.INFO_FILE) if a.local else tree.settings_info_path(settings, root)
+def _toml_text(v):
+    return json.dumps(v, ensure_ascii=False)   # TOML の基本の文字列と同じ書き方
+
+
+def _company_draft(a, ports, root):
+    """会社の形の下書きの字。必ず TOML として読める形にする（読めなければ tomllib の例外で止める。作り手の誤り）。"""
     # 会社の名前は origin の OWNER/NAME の NAME（clone のフォルダの名前は、同じリポジトリの 2 つ目の clone で works-factory-co のように
     # 違う）。gh_user は設定の [[repos]] の gh_user、次に origin の持ち主を先に試す（2026-10-19 の works-factory の会社で両方を手で直した）
-    origin = ports.origin(root) or ""
-    owner, _, repo_name = origin.partition("/")
+    owner, _, repo_name = (ports.origin(root) or "").partition("/")
     try:
         configured = config.repo_at(config.load(a.config, os.environ, missing_ok=True), root, ports.origin).gh_user
     except config.ConfigError:
         configured = None   # 設定が読めなくても下書きは書ける（--check が設定の誤りを出す）。gh_user は origin の持ち主から先を試す
     gh_user, gh_note = _draft_gh_user(ports, [(configured, "（dispatch の設定の [[repos]] の gh_user）"),
                                               (owner if repo_name else None, "（origin のリポジトリの持ち主のアカウント）")])
-    def q(v):
-        return json.dumps(v, ensure_ascii=False)   # TOML の基本の文字列と同じ書き方
+    q = _toml_text
     company = repo_name or os.path.basename(os.path.normpath(root))
     text = COMPANY_DRAFT.format(term=term.NAME, chat=chat.NAME, name=q(company), description=q("<この会社が受ける仕事を 1 行で>"), gh_user=q(gh_user or ""),
                                 gh_note=gh_note, plain=" ".join(company.split()), duty=q(DRAFT_DUTY.format(company=company)),
@@ -324,10 +322,25 @@ def _init_company(a, ports, cwd):
                                 pct_tokens=chat.MODEL_WINDOW * chat.AUTO_COMPACT_PCT_DEFAULT // 100 // 10000)
     if not gh_user:
         text = text.replace('gh_user = ""', '# gh_user = "<ログイン名>"')
-    tomllib.loads(text)   # 下書きは必ず TOML として読める形にする（読めなければ書かずに例外で止める。作り手の誤り）
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+    tomllib.loads(text)
+    return text
+
+
+def _init_company(a, ports, cwd):
+    """--init-company。会社の形の下書きを、リポジトリの中の .claude/company.toml（--local なら設定の置き場の companies/）に書く。
+    在れば上書きしない。commit はしない（するかは利用者が決める）。"""
+    place = os.path.expanduser(a.repo) if a.repo else cwd
+    root = ports.common_of(place) if os.path.isdir(place) else None
+    if not root:
+        print(f"止めた: {place} が git のリポジトリでない（--repo に代表の clone のパスを渡すか、その clone の中から打つ）")
+        return 2
+    shared = os.path.join(root, *tree.INFO_FILE)
+    own = tree.settings_info_path(config.folder_of(a.config, os.environ), root)
+    path, other = (own, shared) if a.local else (shared, own)
+    if os.path.exists(path):
+        print(f"会社の形はもうある: {path}（上書きしない）")
+        return 1
+    _write_new(path, _company_draft(a, ports, root))
     print(f"書いた: {path}")
     if os.path.exists(other):
         print(f"注意: {other} にも会社の形が在る。読むのはリポジトリの中の物（origin の既定のブランチに commit された物が先）")

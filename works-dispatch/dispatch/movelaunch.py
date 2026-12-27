@@ -339,52 +339,74 @@ def _move_desk(cfg, company, dept, acc, text, ports, settings, old_acc=None, hol
     attrs, root = dept["attrs"], company["root"]
     job = _desk_job(attrs, old_acc, ports)
     pane = _desk_pane(dept, attrs, ports, job)
-    if pane is None and job:
-        return 1, (f"窓口の会話の居るペインが分からない（窓口は裏の会話 {job} で、それを開いた attach の画面がどのペインにも無い。"
-                   f"本社の窓で `{chat.attach_command(old_acc.command if old_acc else None, job)}` を打って開いてから打ち直す）")
     if pane is None:
-        return 1, ("窓口の会話の居るペインが分からない（--desk が書いた会話の処理 company.pid が前に居るペインも、会話の印が属性の会話 "
-                   "company.session のペインも無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
+        return 1, _no_desk_pane(job, old_acc)
     held = _exit_held(pane, ports, "窓口", attrs)
     if held:
         return held
-    the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
-    warn = None
-    try:
-        conf = rolelaunch.write_desk_settings(ports.git.git_dir(company["root"]), the_role)
-    except (gitx.GitError, OSError, TypeError) as e:
-        conf, warn = None, f"役 {attrs.get('role')} の設定を書けなかったので、役の設定なしで起動した（{e}）"
+    the_role, _ = orders.shape_role(root, settings, attrs.get("role"), ports.git)
+    conf, warn = _desk_conf(root, the_role, attrs, ports)
+    key = None if warn else rolelaunch.launch_key(the_role)   # 設定を書けなければ、起動した値を知らないと見る
     model, effort = rolelaunch.desk_flags(the_role)
-    try:   # 移る先のアカウントが代表の clone をまだ信頼していなければ、部署を立てるときと同じ決まりで印を写す（確認の画面で止まらない）
-        trusted = ports.trust({"name": acc.name, "config_dir": acc.config_dir}, root, root, cfg.accounts)
-    except OSError as e:
-        trusted = f"書けない（{e}）"
-    distrust = None if trusted in ("inherited", "already") else f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{trusted}）"
+    distrust = _desk_distrust(cfg, acc, root, ports)
     stuck, back_command, shells = _end_desk(pane, job, attrs, old_acc, (old_acc or acc).command, root, ports)
     if stuck:
         return 1, f"窓口の会話を終えられない（{stuck}）"
-    # 前の会話は終わった。起動する値を書き（設定を書けなければ、起動した値を知らないと見る）、待ち受けと区切りの印を外す
-    provision.mark(company["root"], company["root"], {wakenames.LAUNCHED: None if warn else rolelaunch.launch_key(the_role), wakenames.LAUNCHING: "1",
-                                                      wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
-                                                      wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold},
+    # 前の会話は終わった。起動する値を書き、待ち受けと区切りの印を外す
+    provision.mark(root, root, {wakenames.LAUNCHED: key, wakenames.LAUNCHING: "1",
+                                wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
+                                wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold},
                    ports.git)
-    handoff, settle_handoff = movetext.handoff(ports.git.git_dir(company["root"]))
+    handoff, settle_handoff = movetext.handoff(ports.git.git_dir(root))
     got = launch.start_named(acc.command, pane, attrs.get("name") or "窓口", text + movetext.shells_said(shells) + handoff, ports.term,
                              settings=conf, model=model, effort=effort)
     if got["status"] == "ready":
         settle_handoff()
         return 0, "。".join(x for x in (warn, distrust, movetext.shells_said(shells).strip()) if x) or None
-    # 新しい会話が立たなかった: 前の会話を同じペインに戻す（窓口を消したままにしない。2026-10-17 に段取りが 22 分消えた）
-    provision.mark(company["root"], company["root"], {wakenames.LAUNCHED: attrs.get(wakenames.LAUNCHED), wakenames.LAUNCHING: None}, ports.git)
+    back = _desk_back(pane, back_command, got, root, attrs, key, ports)
+    return 1, "。".join(x for x in (got["detail"] or got["status"], distrust, back) if x)
+
+
+def _no_desk_pane(job, old_acc):
+    """窓口の会話の居るペインが分からないときの言葉。job は窓口が裏の会話のときの短い id。"""
+    if job:
+        return (f"窓口の会話の居るペインが分からない（窓口は裏の会話 {job} で、それを開いた attach の画面がどのペインにも無い。"
+                f"本社の窓で `{chat.attach_command(old_acc.command if old_acc else None, job)}` を打って開いてから打ち直す）")
+    return ("窓口の会話の居るペインが分からない（--desk が書いた会話の処理 company.pid が前に居るペインも、会話の印が属性の会話 "
+            "company.session のペインも無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
+
+
+def _desk_conf(root, the_role, attrs, ports):
+    """窓口の役の起動の設定を書く。(設定のファイル。役に設定が無いか書けなければ None, 書けなかった訳か None)。"""
+    try:
+        return rolelaunch.write_desk_settings(ports.git.git_dir(root), the_role), None
+    except (gitx.GitError, OSError, TypeError) as e:
+        return None, f"役 {attrs.get('role')} の設定を書けなかったので、役の設定なしで起動した（{e}）"
+
+
+def _desk_distrust(cfg, acc, root, ports):
+    """移る先のアカウントが代表の clone をまだ信頼していなければ、部署を立てるときと同じ決まりで印を写す（確認の画面で止まらない）。
+    写せない訳か None。"""
+    try:
+        trusted = ports.trust({"name": acc.name, "config_dir": acc.config_dir}, root, root, cfg.accounts)
+    except OSError as e:
+        trusted = f"書けない（{e}）"
+    return None if trusted in ("inherited", "already") else f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{trusted}）"
+
+
+def _desk_back(pane, back_command, got, root, attrs, key, ports):
+    """新しい会話が立たなかったとき、前の会話を同じペインに戻す（窓口を消したままにしない。2026-10-17 に段取りが 22 分消えた）。戻した
+    結果の言葉。got は起動の結果、key は起動を試した値（知らなければ None）。"""
+    provision.mark(root, root, {wakenames.LAUNCHED: attrs.get(wakenames.LAUNCHED), wakenames.LAUNCHING: None}, ports.git)
     if got["status"] == "blocked":
         launch.close_confirm(pane, ports.term, ports.pause)
     back = launch.bring_back(pane, back_command, ports.term)
-    if back is None and not warn:
+    if back is not None:
+        return f"前の会話も戻せなかった（{back}）"
+    if key is not None:
         # 戻した会話は前の設定のまま。同じ値で区切りのたびに起動し直しと戻しを繰り返さない（会社の形が替われば試し直す）
-        provision.mark(company["root"], company["root"], {wakenames.RESTART_KEPT: rolelaunch.launch_key(the_role)}, ports.git)
-    how = "attach" if chat.attach_view([back_command]) else "--resume"
-    return 1, "。".join(x for x in (got["detail"] or got["status"], distrust,
-                                    f"前の会話を {how} で戻した" if back is None else f"前の会話も戻せなかった（{back}）") if x)
+        provision.mark(root, root, {wakenames.RESTART_KEPT: key}, ports.git)
+    return f"前の会話を {'attach' if chat.attach_view([back_command]) else '--resume'} で戻した"
 
 
 def _desk_job(attrs, old_acc, ports):

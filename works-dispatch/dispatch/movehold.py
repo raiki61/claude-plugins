@@ -137,39 +137,26 @@ def hold(ports, company, dept, ranked, mine, notes, why, token):
 
 def go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
     """待った後に、止まった会話（部署か窓口）へ続きの知らせ（GO_ON）を渡す。窓には打たず（持ち主 2026-11-01「herdrが逆に直でうたれると
-    まずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）、宛先「会社/名前」へのログの知らせ（kind say）で置き、待ち受けに渡させる。
-    誤りで終わったターンでは Stop のフックが走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し
-    （convos.revive）、居れば裏の会話を止めて attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。
-    窓口は手前の会話で裏で起動し直せないので、置くだけにする（窓口の会話の次のターンの終わりに張られる待ち受けが渡す）。
-    知らせは待ちの印の字（token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに kind nudged で残す。
-    会話が動いていれば置かずにやめ、入力フィールドに人の打ちかけの字が在れば待ち直す（起動し直すと消える）。終了の値か待ち。"""
+    まずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）、宛先「会社/名前」へのログの知らせ（kind say）で置き、待ち受けに渡させる
+    （_hand_go_on）。知らせは待ちの印の字（token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに
+    kind nudged で残す。会話が動いていれば置かずにやめ、入力フィールドに人の打ちかけの字が在れば待ち直す（起動し直すと消える）。
+    終了の値か待ち。"""
     attrs = dept["attrs"]
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
-    head = bool(dept.get("head_office"))
     pane = pane_of(dept, ports)
     waiting = stay(dept, pane, ports, company, token, notes, where)
     if waiting is not None:
         return waiting
     inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
-    place = ports.git.git_dir(dept["path"])
     ask = attrs.get("ask") if attrs.get("ask") and attrs.get("delivered") != attrs.get("ask") else None
     row = {"id": ask, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane, "why": GONE_ON}
-    to = wakenames.address(company["name"], attrs["name"]) if attrs.get("name") else None
-    said = None
-    if to and place:
+    place = ports.git.git_dir(dept["path"])
+    if attrs.get("name") and place:
+        to = wakenames.address(company["name"], attrs["name"])
         if not any(r.get("kind") == wake.SAY and r.get("id") == token and r.get("to") == to for r in deliver.records(inbox)):
             convos.start_reading(inbox, place, notes)
             deliver.log(inbox, wake.notice(to, token, wake.SAY, None, GO_ON.format(account=mine["name"]), ports.now()))
-        if wakemark.listening(inbox, to):
-            status, said = "noticed", "待ち受けが渡す"
-        elif head:
-            status, said = "noticed", "窓口は手前の会話で裏で起動し直せないので、窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
-        elif pane is None:
-            back, said = convos.revive(dept, accounts_, ports, sessions_, company["root"])
-            status = "revived" if back else "failed"
-        else:
-            said, back = unstick.restart_quiet(dept, inbox, place, accounts_, ports, sessions_, company["root"])
-            status = "restarted" if back else "failed"
+        status, said = _hand_go_on(ports, accounts_, sessions_, company, dept, pane, inbox, place, to)
     else:
         status, said = "failed", "部署の名前（company.name）か作業場の git の場所が無いので、続きの知らせの宛先を作れない"
     deliver.log(inbox, {**row, "status": status, "detail": said})
@@ -183,3 +170,19 @@ def go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
     print("\n".join(notes + [f"{where}: 止まった会話への、アカウント {mine['name']} のまま続ける知らせをログに置いた（窓には打たない。{said}）"]))
     _unhold(dept, company, token, ports)
     return 0
+
+
+def _hand_go_on(ports, accounts_, sessions_, company, dept, pane, inbox, place, to):
+    """ログに置いた続きの知らせを渡す待ち受けが、宛先 to に居る形にする。(ログの status, 言葉)。誤りで終わったターンでは Stop のフックが
+    走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し（convos.revive）、居れば裏の会話を止めて
+    attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。窓口は手前の会話で裏で起動し直せないので、
+    置くだけにする（窓口の会話の次のターンの終わりに張られる待ち受けが渡す）。"""
+    if wakemark.listening(inbox, to):
+        return "noticed", "待ち受けが渡す"
+    if dept.get("head_office"):
+        return "noticed", "窓口は手前の会話で裏で起動し直せないので、窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
+    if pane is None:
+        back, said = convos.revive(dept, accounts_, ports, sessions_, company["root"])
+        return "revived" if back else "failed", said
+    said, back = unstick.restart_quiet(dept, inbox, place, accounts_, ports, sessions_, company["root"])
+    return "restarted" if back else "failed", said
