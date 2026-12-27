@@ -55,9 +55,16 @@ def test_the_reader_is_cut_off_and_the_body_is_not_in_the_arguments(gate, monkey
 
 # ---- 認証のトークンの期限 ----
 @pytest.fixture
-def expiring(gate, monkeypatch, child):
+def asked():
+    """期限を引いた Keychain の項目の名前（引いた順）"""
+    return []
+
+
+@pytest.fixture
+def expiring(gate, monkeypatch, child, asked):
     """トークンの期限が近い会話のゲート"""
-    monkeypatch.setattr(gate.claude_auth, "expiry_note", lambda service: "Keychain の項目 %s のトークンは 340 日前に書いた物" % service)
+    monkeypatch.setattr(gate.claude_auth, "expiry_note",
+                        lambda service: asked.append(service) or "Keychain の項目 %s のトークンは 340 日前に書いた物" % service)
     monkeypatch.setattr(gate.claude_auth, "auth_env", lambda env, **more: (dict(env), "keychain(item-a)"))
     monkeypatch.setattr(gate, "VERSION_NOTE", "")
     child(json.dumps(EMPTY))
@@ -75,6 +82,13 @@ def test_reading_alone_does_not_count_as_told(expiring):
     """読み手を起動しただけで今日知らせた事にすると、出力の捨てられる口で注記が消える"""
     expiring.read_doc("本文")
     assert not pathlib.Path(expiring.EXPIRY_TOLD).exists()
+
+
+def test_the_expiry_is_looked_up_once(expiring, asked):
+    """読み手を何回起動しても、その項目の期限は 1 度だけ引く"""
+    expiring.read_doc("本文")
+    expiring.read_doc("本文")
+    assert asked == ["item-a"]
 
 
 def test_an_expiring_token_is_told_once_a_day(expiring, capsys):

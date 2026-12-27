@@ -365,7 +365,8 @@ def desk_allowing(places, allows):
     return desk
 
 
-@pytest.mark.parametrize("post", POSTS, ids=lambda post: post.was)
+# 説明が同じで答えの違う行が在るので、試験の名前に求める答えも出す
+@pytest.mark.parametrize("post", POSTS, ids=lambda post: "%s → %s" % (post.was, post.want))
 def test_destination(post, places):
     desk, names = desk_allowing(places, post.allows), words(places)
     env = [(name, fill(value, names)) for name, value in post.env]

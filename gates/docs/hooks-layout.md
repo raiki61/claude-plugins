@@ -35,7 +35,10 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - ローカルの文書の部品 `coldread_doc_*`（下の「ローカルの文書の初見読み」）→ 上の部品
   - `coldread_docs`: 文書を書いた会話（「役」。サブエージェントのこともある）がターンを終えるときに、その役が書いた文書のうちまだ読ませていない物を読み手に読ませ、指摘をその役に返す。入口のサブコマンド `docs-check` の中身 → 文書の部品
   - 投稿のゲート: `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（本体の `main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
-  - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branchdocs`（ブランチが書いた文書とその版の決め方。分かれ目・移しただけの行・`--land` との環境変数の約束）→ lib・`coldread_doc_state`・`coldread_doc_base`・`coldread_branch`（入口のサブコマンド `branch-check` の中身。ブランチが足したか書き換えた文書を読み手に読ませ、詰まりが在れば main に入れるのを止める）→ branchmarks・branchdocs と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
+  - main に入れる前のゲート（次の 3 本）
+    - `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`
+    - `coldread_branchdocs`（ブランチが書いた文書とその版の決め方。分かれ目・移しただけの行・`--land` との環境変数の約束）→ lib・`coldread_doc_state`・`coldread_doc_base`
+    - `coldread_branch`（入口のサブコマンド `branch-check` の中身。ブランチが足したか書き換えた文書を読み手に読ませ、詰まりが在れば main に入れるのを止める）→ branchmarks・branchdocs と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
 - searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → gate_chars・limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
 - waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → gate_chars・flags・`waitgate_hash` → gate_chars・flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → gate_chars・ends・hash・shells・`waitgate_text` → gate_chars・ends・hash・shells・heredoc
 - `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。gates の名前と、`--min` を省いたときの版（3.9）を決めて、選び方の本体 `vendor/pick-python.sh` を読む。`vendor/pick-python.sh` はリポジトリの `libs/pick-python/pick-python.sh` を正本とする写しで、`scripts/shared-copies.py` が同じ中身かを確かめる（直すのは正本）。

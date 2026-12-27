@@ -20,7 +20,7 @@
 git clone https://github.com/raiki61/claude-plugins
 cd claude-plugins
 bash tests/run.sh
-uv run --no-project --with pytest python -m pytest tests/py   # ルートの pytest の置き場（convergence-loops/scripts/review-record.py の表の検査）。CI は別の起動で回す
+uv run --no-project --with-requirements tests/py/requirements.txt python -m pytest tests/py   # ルートの pytest の置き場（何を見るかは tests/layout.md）。CI は別の起動で回す
 ```
 
 検査するもの:

@@ -1,5 +1,5 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
-(見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
+(見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
 import os, sys, time
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):

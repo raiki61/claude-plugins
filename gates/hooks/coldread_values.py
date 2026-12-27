@@ -68,7 +68,7 @@ class BodySink:
         積まないのは「本文でないと確かめた」ときだけで、それは not_body で明示する。
         main() は候補も blocked も無い状態を「投稿でない」と読んで allow するので、
         積み忘れは取り損ねを黙って素通しにする——`--input -` でヒアドキュメントを
-        取り損ねた投稿が実際にこの形で allow に落ちていた(回帰テストは tests/run.sh)。
+        取り損ねた投稿が実際にこの形で allow に落ちていた(回帰テストは tests/py/test_coldread_commands.py)。
         """
         candidates, blocked = self.candidates, self.blocked
         mark = len(candidates) + len(blocked)

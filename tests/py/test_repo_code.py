@@ -74,7 +74,9 @@ def name_tables(root):
         for node in ast.parse(path.read_text(encoding="utf-8")).body:
             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id.isupper():
                 if len(words := members(node.value)) >= MIN:
-                    found[path, node.targets[0].id] = words
+                    key = path, node.targets[0].id
+                    assert key not in found, "同じ名前の表が 1 つのファイルに 2 つ在り、先の表が照合から落ちる: %s" % (key,)
+                    found[key] = words
     return found
 
 
@@ -133,7 +135,7 @@ def test_a_copied_table_is_found(tmp_path, test, change, copied):
 
 def test_a_tree_without_validators_is_not_green(tmp_path):
     written(tmp_path, {name: text for name, text in TREE.items() if name not in (FIRST, SECOND)})
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="検証器を 1 本も拾えない"):
         table_copies(tmp_path)
 
 

@@ -97,8 +97,7 @@ gh issue comment 1 --body '«LONG»'"""),
     # 知らない種類の指摘を読み飛ばさない(読み飛ばすと、形の崩れた答えが指摘ゼロに見える)
     stops("知らない種類の指摘が在る答えは止める(読み飛ばして通さない)", POST, "決めた形", reader=says("blocker=F3 が何か本文で解決できない")),
     # misses.log は当たった旗の綴りだけを残す。コマンドの抜粋を残すと、gh secret set --body の値のような秘密そのものが平文で溜まる。
-    # 値を見るのは、miss の分岐に実際に落ちる形（sh -c の中の gh secret set。直に打つ gh secret set は今は記録を書かない
-    # ので、そちらで数えると記録が無いまま緑になる。2026-11-28 に手で確かめた）。記録が無ければ cr_log が 3 で赤にする
+    # 記録に残る字を見る試験は、記録を書く形（sh -c の中の gh secret set）で見る。直に打つ gh secret set は記録を書かない
     silent("gh secret set は投稿でないので素通し", "gh secret set MY_TOKEN --body 'sk-secret-value-«PAD»'"),
     # ゲートの掛け方: 「本文を運ぶ旗」を、ヒアドキュメント盾置換+shlex トークン化+単純コマンド単位の帰属で見る
     stops("release create --notes-file もゲートに掛かる",

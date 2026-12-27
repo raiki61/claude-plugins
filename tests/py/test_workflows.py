@@ -36,11 +36,12 @@ class Flow:
     def matrix(self, job):
         return self.jobs[job]["strategy"]["matrix"]
 
-    def uses(self, action):
-        return [step.get("with") or {} for step in self.steps if step.get("uses") == action]
+    def uses(self, action, job):
+        """job の段のうち、action を使う物の入力（版の @ から後ろは見ない）"""
+        return [step.get("with") or {} for step in self.jobs[job]["steps"] if str(step.get("uses", "")).split("@")[0] == action]
 
-    def checkouts(self, repository):
-        return [step["with"] for step in self.steps if (step.get("with") or {}).get("repository") == repository]
+    def checkouts(self, repository, job):
+        return [given for given in self.uses("actions/checkout", job) if given.get("repository") == repository]
 
 
 @pytest.fixture(scope="module")
@@ -101,7 +102,7 @@ def test_ci_counts_skips_as_failures(ci):
 def test_every_os_names_what_it_may_skip(ci):
     """許しの一覧は OS ごとに 1 件ずつ在り、pytest の job は錨（*os・*skip_allow）で同じ物を引く（写しは片方だけ直る）"""
     here, there = ci.matrix("test"), ci.matrix("pytest")
-    assert sorted(row["os"] for row in here["include"]) == sorted(here["os"])
+    assert here["os"] and sorted(row["os"] for row in here["include"]) == sorted(here["os"])
     assert all(isinstance(row["skip_allow"], str) for row in here["include"])
     # 錨を引いた値は、PyYAML では錨の物と同じオブジェクトになる
     assert there["os"] is here["os"] and there["include"] is here["include"]
@@ -117,7 +118,7 @@ def test_ci_runs_every_declared_suite(ci):
 def test_ci_validates_with_a_pinned_claude(ci):
     """版を固定せずに入れると、Anthropic が警告を足した日に、commit と関わりなく main が赤になる"""
     assert ci.step("claude plugin validate", "validate")["run"] == "python tests/plugin-validate.py"
-    [pinned] = ci.uses(INSTALL_CLAUDE)
+    [pinned] = ci.uses(INSTALL_CLAUDE, "validate")
     assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pinned["version"])
 
 
@@ -131,17 +132,17 @@ def test_the_install_action_uses_the_given_version():
 def test_ci_checks_names_against_a_pinned_dependency(ci):
     """依存先を commit の SHA で固定して取る（固定しないと、相手が改名した日に main が赤になる）"""
     assert re.fullmatch(r"python convergence-loops/scripts/dep-names\.py --toolkit \S+/plugins/pr-review-toolkit", ci.step("dep-names", "dep-names")["run"])
-    [pinned] = ci.checkouts(DEPENDENCY)
+    [pinned] = ci.checkouts(DEPENDENCY, "dep-names")
     assert re.fullmatch(r"[0-9a-f]{40}", pinned["ref"])
 
 
 def test_the_weekly_check_uses_the_latest(latest):
     """最新の claude で配る形の検査を回す workflow が、定期と手での起動だけで起き、読むだけの権限で、@latest の claude を入れて tests/plugin-validate.py を回し、依存先の今の main と呼んでいる名前を照合する"""
     assert set(latest.on) == {"schedule", "workflow_dispatch"} and latest.doc["permissions"] == {"contents": "read"}
-    assert latest.uses(INSTALL_CLAUDE) == [{"version": "latest"}]
+    assert latest.uses(INSTALL_CLAUDE, "validate-latest") == [{"version": "latest"}]
     for script in (r"tests/plugin-validate\.py(\s|$)", r"convergence-loops/scripts/dep-names\.py --toolkit "):
         assert any(re.search(r"(^|\s)python " + script, run) for run in latest.runs), script
-    dependency = latest.checkouts(DEPENDENCY)
+    dependency = latest.checkouts(DEPENDENCY, "dep-names-latest")
     assert dependency and not any("ref" in checkout for checkout in dependency)
     assert "secrets." not in latest.text
 
@@ -160,9 +161,11 @@ def floor_problems(root):
     return found
 
 
-def test_ci_measures_the_declared_floor():
+def test_ci_measures_the_declared_floor(ci):
     """README が宣言した Python の下限と、CI が測る python-version が一致する（片方だけ動かすと赤）"""
-    assert "python-version" in (FLOWS / "test.yml").read_text(encoding="utf-8")
+    # 引用符の無い 3.10 は、YAML では小数の 3.1 になる
+    versions = [given.get("python-version") for job in ("test", "pytest") for given in ci.uses("actions/setup-python", job)]
+    assert versions and all(isinstance(version, str) for version in versions), versions
     assert floor_problems(REPO) == []
 
 

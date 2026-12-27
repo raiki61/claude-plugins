@@ -21,7 +21,7 @@
   - 今の `--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`）は `tests/land-check.py` を回さない（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。試験は main に入った後の CI が全部回す。`scope` と `land-check.py` は、ローカルで試験を回す形へ戻すときのために残してある。
 - `tests/<名前>-case.py`・`<名前>-case.sh`: ケースの台本。引数のケースを 1 つ回し、最後に期待の字（検査が通ったときの合図で、`DOCS_GATE_OK` など）か、確かめる出力を出す。起動するのは `tests/py/test_*_cases.py` の表（説明・引数・出力に要る字の行）か、`tests/run/` の部品の `expect_output`。
 - `tests/<名前>-suite.py`: 1 つの部品を細かく見る unittest の一式。`run.sh` が起動する。
-- `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_suite_*`・`catchup_html_*`・`catchup_case_*`・`my_turn_prep_*`・`searchgate_*`（頭の `whose_turn_suite`・`catchup`・`searchgate` は、試す本体のファイルや部品の名前で、プラグイン名とは限らない）。
+- `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_suite_*`・`catchup_html_*`・`catchup_case_*`・`my_turn_prep_*`・`searchgate_*`（頭の `whose_turn_suite`・`catchup`・`searchgate` は、試す本体のファイルや部品の名前で、プラグイン名とは限らない）。
 - `tests/<頭>_<役目>.mjs`: 1000 行を超えた `-dry.mjs` を分けた部品。入口の `-dry.mjs`（`run.sh` が node で起動する）はケースの名前の表と起動だけを持ち、部品が export するケースの関数を import する。偽物の agent と共有の部品は `<頭>_fixtures.mjs` に在る。
 - `tests/py/`: pytest の試験（`test.yml` の `pytest` の job。依存と版は `requirements.txt`）。`MIGRATION.md` は `run.sh` から移して消した台本のセクションの記録。
   - gates のフックに投稿のコマンドを渡し、出た JSON と読み手に届いた字を見る表: `test_coldread_commands.py`（投稿の書き方）・`test_coldread_screens.py`（投稿先の画面）・`test_coldread_bodies.py`（本文の取り出し）・`test_destgate.py`（宛先）。同じ会話の書き直しを重ねる `test_coldread_rounds.py`。モジュールとして読んで見る `test_coldread_reader.py`・`test_coldread_parts.py` と、入っている版のずれの `test_coldread_versions.py`。
@@ -42,7 +42,7 @@
 
 ## 新しいファイルの置き場の決まり
 
-1. 入力と期待の表で書ける検査と、フック 1 回の答えを見る検査は、`tests/py/` の表に行を足す（新しい表は `tests/py/test_<何を見るか>.py`）。手順の長い検査の本体は、`tests/run.sh` とその部品（`tests/run/`）に heredoc で埋めず `tests/<プラグインか部品>-<何を見るか>-case.py` に置き、`tests/py/test_*_cases.py` の表から起動する。`run.sh` の `expect_output` から起動するのは、unittest の一式（見送りの本数を数える）と、`run.sh` 自身・ゲートの台本を見る検査だけ。名前の頭は、`run.sh` のその検査の `scope` のパスの頭に合わせる（例: `scope gates tests/coldread` の検査は `tests/coldread-…`。合わないと、本体だけを直したときに `tests/land-check.py` がその検査を見送る）。
+1. 入力と期待の表で書ける検査と、フック 1 回の答えを見る検査は、`tests/py/` の表に行を足す（新しい表は `tests/py/test_<何を見るか>.py`）。手順の長い検査の本体は、`tests/run.sh` とその部品（`tests/run/`）に heredoc で埋めず `tests/<プラグインか部品>-<何を見るか>-case.py` に置き、`tests/py/test_*_cases.py` の表から起動する。`run.sh` の `expect_output` に新しく足すのは、unittest の一式（見送りの本数を数える）と、`run.sh` 自身・ゲートの台本を見る検査だけ。その本体の名前の頭は、検査の `scope` のパスの頭に合わせる（例: `scope gates tests/searchgate tests/waitgate` の検査は `tests/searchgate-…` か `tests/waitgate-…`。合わないと、本体だけを直したときに `tests/land-check.py` がその検査を見送る）。
 2. `expect_output` の説明と期待の字は、検査を移すときも変えない。`tests/py/` へ移すときは、説明の字をそのまま表の行か docstring の 1 行に写す（`removed-tests.py` が、説明の字で、消えた試験と移しただけの試験を見分ける）。
 3. 2 つ以上の検査が使う部品は、`tests/<役目>.py`（`_` 区切りの import できる名前）に置く。
 4. 試験ファイルの頭の、部品をパスから読む 3 行（`importlib.util.spec_from_file_location` → `module_from_spec` → `exec_module`）は、各ファイルに書いたままにする（1 本の試験を部品に分けたときは、決まり 6 のとおり `<頭>_fixtures.py` に 1 回だけ書く）。Python の文書の書き方（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）そのままで、共有の関数に寄せると、試験を 1 本だけ起動するときにも試験の部品への依存が増える。

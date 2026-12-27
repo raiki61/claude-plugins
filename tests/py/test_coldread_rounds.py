@@ -7,9 +7,10 @@
 """
 import json
 import re
+import subprocess
 
 import pytest
-from gate_hook import CANNOT_START, CLEAN, DENIED, DOWN, PASS, PASSED, POST, STUCK, fill, says
+from gate_hook import CANNOT_START, CLEAN, DENIED, DENY, DOWN, PASS, PASSED, POST, STUCK, fill, says
 
 FIXED = POST.replace("«PAD»", "ZZFIXED\n«PAD»")        # POST の本文に 1 行足した書き直し
 OTHER = "gh issue comment 1 --body '%s «PAD»'" % ("まったく別の話題の文章です。" * 30)   # 宛先が同じで、本文の似ていない別の投稿
@@ -44,10 +45,15 @@ def talk(desk):
     return Talk(desk)
 
 
+def stopped_without_streak(shown):
+    """止めていて、続けて止まった知らせは無い（知らせが無い事だけを見ると、何も出さずに通したときも緑になる）"""
+    return shown.want == DENY and STREAK not in shown.text
+
+
 # ---- 続けて止まった知らせ ----
 def test_the_third_stop_tells_the_streak(talk):
     """同じ投稿が 3 回止まると、続けて止まったことと、この先の止まり方を知らせる(ちょうど 3 で発火)"""
-    assert STREAK not in talk.post(CARRY, times=2).text
+    assert stopped_without_streak(talk.post(CARRY, times=2))
     assert "3 回続けて止まった" in talk.post(CARRY).text
 
 
@@ -76,7 +82,7 @@ def test_stops_of_another_talk_are_not_counted(desk):
 
     記録は設定の置き場ごとに 1 つなので、並行の会話の止まりを数えると、1 回目の書き手に「3 回連続」と出た（2026-09-07 に PR 1429 で実測）"""
     Talk(desk, "aaaa1111").post(CARRY, times=2)
-    assert STREAK not in Talk(desk, "bbbb2222").post(STUCK).text
+    assert stopped_without_streak(Talk(desk, "bbbb2222").post(STUCK))
 
 
 def test_a_pass_of_another_talk_does_not_cut_the_streak(desk):
@@ -98,7 +104,7 @@ def test_an_unread_body_is_not_a_rewrite(talk):
 
     前は本文ファイルを同じコマンドの中で書き換えて止まった回が「4 回続けて止まった」に数えられた（2026-10-17 の works-factory）"""
     talk.post(CARRY, times=2)
-    assert STREAK not in talk.post(None, UNREADABLE_POST).text
+    assert stopped_without_streak(talk.post(None, UNREADABLE_POST))
 
 
 def test_unread_stops_neither_cut_nor_add_to_the_streak(talk):
@@ -217,7 +223,7 @@ def test_stops_of_an_older_version_are_not_counted(talk):
     前は 0.22.3 で止まった回が 0.23.0 の回に足され、新しい版の 2 回目で「3 回続けて」と出た（2026-10-17 の works-factory）"""
     talk.post(STUCK, times=2)
     age(talk.desk)
-    assert STREAK not in talk.post(STUCK).text
+    assert stopped_without_streak(talk.post(STUCK))
 
 
 def test_a_round_of_an_older_version_is_not_carried(talk):
@@ -296,8 +302,9 @@ def test_a_fix_lowers_the_number_that_stops(talk):
 # ---- 文書の検査との違い ----
 def test_a_document_does_not_stop_on_what_is_asked(gate, monkeypatch):
     """文書の検査は、求めること・急ぐかの詰まりを止めない側(疑問)に移し、ほかの詰まりは止める"""
-    found = json.loads(says("stuck/ask=ZZASK 何を求めているか言えない", "stuck/word=ZZWORD が分からない").out)["structured_output"]
-    monkeypatch.setattr(gate, "run_reader", lambda *args, **more: found)
+    answer = says("stuck/ask=ZZASK 何を求めているか言えない", "stuck/word=ZZWORD が分からない").out
+    monkeypatch.setattr(gate, "reader_envs", lambda env: ([({}, "none")], False))
+    monkeypatch.setattr(gate.subprocess, "run", lambda argv, **more: subprocess.CompletedProcess(argv, 0, answer, b""))
     read = gate.read_doc("本文")
     assert [item["text"] for item in read["stuck"]] == ["ZZWORD が分からない"]
     assert [item["text"] for item in read["question"]] == [
