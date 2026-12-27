@@ -89,7 +89,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
 - `toolplace.py` — 機械窓口のツールを走らせる一時の worktree を、呼び出しのたびに作る。作る前に、同時に走る本数の上限とディスクの空きを確かめ、足りなければ申し出た順に待たせる。会社の形（`.claude/company.toml`）のツールの項目に `paths`（要るフォルダの並び）が在れば、worktree にはそのフォルダだけを出し、本数の上限は掛けない。worktree の作り方と消し方は `nodes/tools.py`、順番待ちの列の実装は `nodes/landqueue.py` が持つ。`calls.py` が使う。
-- `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、依頼元への届け方・置いて知らせる段を持つ。返すタスクの引き当ては `deliver_find.py`、送った後の閉じ方は `deliver_close.py` に分けた。
+- `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、要約を確かめて受信箱に置く段を持つ。返すタスクの引き当ては `deliver_find.py`、依頼元への届け方は `deliver_reach.py`、送った後の閉じ方は `deliver_close.py` に分けた。
+- `deliver_reach.py` — 結果報告が依頼元にどう届くか（待ち受け・会話の終わった依頼元・外の依頼元などの届け方の種類と選ぶ順）と、その届け方での知らせ方。`delivers.py` は届け方を選り分けずに使う。
 - `deliver_find.py` — `--deliver` が返すタスクを引き当てる部品（`--for` の引き当て・結果報告済みの止め・担当者に書けるタスク番号・持ち主の問いの写しの検査）。`delivers.py` から分けた。
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。

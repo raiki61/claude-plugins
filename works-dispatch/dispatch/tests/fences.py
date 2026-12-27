@@ -138,7 +138,7 @@ def d2_no_sh(root):
 UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "move", "movelaunch", "movehold", "moverestart", "reorg", "autodesk", "retire", "starts", "installed",
           "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "deptfind", "shapes", "inits",
-          "cleans", "deliver_find", "deliver_close", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "apicmds",
+          "cleans", "deliver_find", "deliver_close", "deliver_reach", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "apicmds",
           "roleshape", "roleseat", "roleopen", "treelines"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
 # - refresh・tree・sync が読むのは、役の名前と並べ方（role）・起動方法のフィールド（start.parse）で、どれも流れではなく

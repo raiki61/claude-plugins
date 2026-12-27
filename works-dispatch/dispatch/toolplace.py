@@ -51,7 +51,8 @@ class Wait:
 @contextlib.contextmanager
 def place(root, inbox, tool, ports, wait=Wait()):
     """tools.place と同じ (場所, 注記) を、枠とディスクの空きが取れてから渡す。inbox は会社の受信箱（置き場をその隣に置く）。
-    tool はツールの定義（会社の形の [[roles.tools]]）で、名前 name と paths を見る。paths（ツールが要ると書いたフォルダ）が在れば、場所にはそれだけを出し、本数の枠は取らない。
+    tool はツールの定義（会社の形の [[roles.tools]]）で、名前 name と paths を見る。
+    paths（ツールが要ると書いたフォルダ）が在れば、場所にはそれだけを出し、本数の枠は取らない。
     抜けると、場所を消してから枠を空ける。書く口（枠と列のファイル・一時の worktree）。"""
     folder = os.path.join(os.path.dirname(inbox), FOLDER, f"tool-{tool['name']}")
     with contextlib.ExitStack() as held:

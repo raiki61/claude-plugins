@@ -748,10 +748,15 @@ depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "kit", "landtidy"
     "retire", "retirelost", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
+path = "deliver_reach"
+depends_on = ["config", "convos", "deliver_close", "deliver_target", "inboxio", "nodes.deliver", "nodes.wake", "ports", "roster", "says", "wakemark",
+    "wakenames"]
+
+# 同じ段の deliver_reach（依頼元への届け方。delivers から分けた）を読む
+[[modules]]
 path = "delivers"
-depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx", "inboxio",
-    "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "prcheck", "relays", "roster",
-    "says", "todo", "wakemark", "wakenames"]
+depends_on = ["askboss", "config", "deliver_close", "deliver_find", "deliver_front", "deliver_reach", "endings", "gitx", "installed", "nodes.deliver",
+    "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "orders", "prcheck", "relays", "says", "todo"]
 
 [[modules]]
 path = "landbatch"

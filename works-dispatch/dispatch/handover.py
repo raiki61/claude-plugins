@@ -211,7 +211,7 @@ class _Handover:
         a, ports, old, prev, attrs, inbox = self.a, self.ports, self.old, self.prev, self.attrs, self.inbox
         self.the_role, self.notes = the_role, notes = orders.shape_role(self.source, self.settings, attrs["role"], ports.git)
         self.queue = queue = wakequeue.queued(inbox, prev["place"]) if prev.get("place") else []
-        bad = delivers.gate_queued(queue, the_role, self.company, self.source, attrs["name"], ports)
+        bad = delivers.gate_queued(queue, the_role, f"{self.company}/{attrs['name']}", self.source, ports)
         if bad:
             print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
                             + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))
@@ -349,8 +349,8 @@ def _gate_left_queue(ports, source, inbox, hid, row, prev, attrs, company, the_r
     """手順 0。後継の役が受けない順番待ちが積まれていれば、止める行の並び。無ければ None。"""
     # 0. 引き継ぎを始めた後に前の部署の順番待ちに積まれた件は、ここで後継の役の ask_check を通す（通らなければ何も替えずに止める）
     left_queue = wakequeue.queued(inbox, prev["place"]) if prev.get("place") else []
-    bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(row.get("queue") or [])], the_role, company, source,
-                             attrs["name"], ports)
+    bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(row.get("queue") or [])], the_role,
+                             f"{company}/{attrs['name']}", source, ports)
     if bad:
         return [f"止めた: 引き継ぎ {hid} を始めた後に前の部署の順番待ちに積まれたタスクを、後継の役が受けない（移さない）"] \
             + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"]

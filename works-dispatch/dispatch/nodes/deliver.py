@@ -27,6 +27,7 @@
   endings.stop_after が持つ。
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -214,11 +215,27 @@ def queued_text(item, run, plain):
     return "\n".join([base] + [x for x in item.get("added") or [] if isinstance(x, str)])
 
 
-def deliver_line(ask_id, sender, branch, items, required, path):
+@dataclasses.dataclass(frozen=True)
+class Report:
+    """1 通の結果報告の中身: 部署のブランチ branch・項目の名前ごとの文 items・役が求める項目の並び required と、要約の頭書きから読んだ
+    未解決の質問 questions（open の並び）・見直しの結果 review。受信箱のファイル・ログの行・会話に渡す 1 行は、どれもここから作る。"""
+    branch: str
+    items: dict
+    required: list
+    questions: list
+    review: dict
+
+    def text(self):
+        """受信箱に置く要約の全文。"""
+        return summary_text(self.items, self.required)
+
+
+def deliver_line(ask_id, sender, report, path):
     """依頼元の会話に渡す 1 行（要約を本文ごと。全文は受信箱）。"""
+    items, required = report.items, report.required
     order = list(required) + [k for k in items if k not in required]
     body = " ".join(f"【{k}】{flat(items[k])}" for k in order if items.get(k))
-    return f"結果報告です（タスク番号 {ask_id or '-'}、{sender}・ブランチ {branch or '-'} から）: {body} （全文: {path}）"
+    return f"結果報告です（タスク番号 {ask_id or '-'}、{sender}・ブランチ {report.branch or '-'} から）: {body} （全文: {path}）"
 
 
 # ---- Stop フック ----
