@@ -190,28 +190,50 @@ def _takes_cmdrun(node):
         node.module == "kit.cmdrun" or node.module == "kit" and any(a.name == "cmdrun" for a in node.names))
 
 
+def _may_write(name, rel):
+    """rel のファイルが name を使ってよいか（書く関数でないか、書いてよい所に在る）。"""
+    return name not in WRITES or rel in WRITES[name]
+
+
+def _takes_launchers(node, rel):
+    """D4: import の 1 文が、外のコマンドを起動する物（cmdrun・subprocess）を、外への口の外で取り込むか。"""
+    out = []
+    if _takes_cmdrun(node) and rel not in CMDRUN_OK:
+        out.append(f"D4 {rel}: cmdrun を import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
+    if rel in SUBPROCESS_OK:
+        return out
+    if isinstance(node, ast.Import) and any(a.name == "subprocess" for a in node.names):
+        out.append(f"D4 {rel}: subprocess を import している（外への口の外）")
+    if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+        out.append(f"D4 {rel}: subprocess から import している（外への口の外）")
+    return out
+
+
+def _takes_writes(node, rel):
+    """D4: import の 1 文が、口の書く関数を、書いてよい所の外で取り込むか。"""
+    if not (isinstance(node, ast.ImportFrom) and f"{node.module}.py" in PORTS):
+        return []
+    return [f"D4 {rel}: 書く関数 {a.name} を取り込んでいる（{sorted(WRITES[a.name])} の外）"
+            for a in node.names if not _may_write(a.name, rel)]
+
+
+def _calls_writes(node, rel):
+    """D4: 1 つの呼びが、口の書く関数を、書いてよい所の外で呼ぶか。"""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+        return []
+    f = node.func
+    if _may_write(f.attr, rel) or isinstance(f.value, ast.Name) and f.value.id == "subprocess":
+        return []
+    return [f"D4 {rel}: 書く関数 {f.attr} を呼んでいる（{sorted(WRITES[f.attr])} の外）"]
+
+
 def d4_outward(root):
     out = []
     for rel, p in _files(root, "*.py"):
-        tree = ast.parse(p.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if _takes_cmdrun(node) and rel not in CMDRUN_OK:
-                out.append(f"D4 {rel}: cmdrun を import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
-            if isinstance(node, ast.Import):
-                if any(a.name == "subprocess" for a in node.names) and rel not in SUBPROCESS_OK:
-                    out.append(f"D4 {rel}: subprocess を import している（外への口の外）")
-            elif isinstance(node, ast.ImportFrom):
-                if node.module == "subprocess" and rel not in SUBPROCESS_OK:
-                    out.append(f"D4 {rel}: subprocess から import している（外への口の外）")
-                if node.module in ("herdr", "gitx", "gitcore", "gitattrs", "gitland", "ghx", "claudex") and rel not in PORTS:   # 口の中（gitx が分けた先から出し直す）は数えない
-                    for a in node.names:
-                        if a.name in WRITES and rel not in WRITES[a.name]:
-                            out.append(f"D4 {rel}: 書く関数 {a.name} を取り込んでいる（{sorted(WRITES[a.name])} の外）")
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and rel not in PORTS:
-                f = node.func
-                if f.attr in WRITES and not (isinstance(f.value, ast.Name) and f.value.id == "subprocess"):
-                    if rel not in WRITES[f.attr]:
-                        out.append(f"D4 {rel}: 書く関数 {f.attr} を呼んでいる（{sorted(WRITES[f.attr])} の外）")
+        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+            out += _takes_launchers(node, rel)
+            if rel not in PORTS:   # 口の中（gitx が分けた先から出し直す）は数えない
+                out += _takes_writes(node, rel) + _calls_writes(node, rel)
     return out
 
 
@@ -278,32 +300,33 @@ def _docstrings(tree):
             and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
 
 
+# 名前を持つ構文木のノードと、その名前の引き方
+NAMED = (
+    (ast.Name, lambda n: [n.id]),
+    (ast.Attribute, lambda n: [n.attr]),
+    ((ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), lambda n: [n.name]),
+    ((ast.arg, ast.keyword), lambda n: [n.arg or ""]),
+    (ast.alias, lambda n: [n.name, n.asname or ""]),
+    (ast.ImportFrom, lambda n: [n.module or ""]),
+)
+
+
+def _names_of(node):
+    """構文木のノード 1 つが書く名前（変数・関数・属性・引数・import）の並び。"""
+    return next((names(node) for kind, names in NAMED if isinstance(node, kind)), [])
+
+
+def _names_a_tool(node, docs):
+    """構文木のノード 1 つが書く、外のツールの名前を含む字の並び（docs は、数えない docstring のノードの id の集合）。"""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+        return [node.value[:60]] if LOCKIN_TEXT.search(node.value) else []
+    return [x for x in _names_of(node) if LOCKIN_NAME.search(x)]
+
+
 def lockin_sites(tree):
     """構文木の中の、外のツールの名前を書いた所の (行, 字) の並び。"""
     docs = _docstrings(tree)
-    out = []
-    for n in ast.walk(tree):
-        names = []
-        if isinstance(n, ast.Name):
-            names = [n.id]
-        elif isinstance(n, ast.Attribute):
-            names = [n.attr]
-        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names = [n.name]
-        elif isinstance(n, ast.arg):
-            names = [n.arg]
-        elif isinstance(n, ast.keyword) and n.arg:
-            names = [n.arg]
-        elif isinstance(n, ast.alias):
-            names = [n.name, n.asname or ""]
-        elif isinstance(n, ast.ImportFrom):
-            names = [n.module or ""]
-        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
-            if LOCKIN_TEXT.search(n.value):
-                out.append((getattr(n, "lineno", 0), n.value[:60]))
-            continue
-        out += [(getattr(n, "lineno", 0), x) for x in names if x and LOCKIN_NAME.search(x)]
-    return out
+    return [(getattr(n, "lineno", 0), x) for n in ast.walk(tree) for x in _names_a_tool(n, docs)]
 
 
 def lockin_counts(root):

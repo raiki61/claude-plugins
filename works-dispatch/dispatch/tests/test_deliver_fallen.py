@@ -250,50 +250,52 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], [])   # 促す 1 行も置かない
 
-    def test_tree_and_nudge_agree_on_a_fallen_department_whose_ask_waits_for_an_answer(self):
-        # 回答待ち（--wait）のタスクを持つ部署の窓に会話が居ない。--tree は「--nudge で戻して結果報告を促す」と出し、--nudge は順番待ちが
-        # 在ると「止まっていない」で何もしなかった（2026-11-03、my_notes の業務改革。タスク番号 481ed4）。どちらも同じ見分けで言い、する
-        held = "20261016-000000-aaaaaa"
-        provision.mark(self.place, self.src, {"ask": held, "boss": "desk", "waiting": held, "waiting-why": "11-07 まで測らない"}, self.g)
+    HELD = "20261016-000000-aaaaaa"   # 部署が受けたままのタスク
+
+    def fallen_while_waiting(self):
+        """回答待ち（--wait）のタスク HELD を持つ部署の窓から、会話が落ちた形。"""
+        provision.mark(self.place, self.src, {"ask": self.HELD, "boss": "desk", "waiting": self.HELD, "waiting-why": "11-07 まで測らない"}, self.g)
         self.fall()
-        def tree():
-            rc, out = self.main(self.src, "--tree", "--json")
-            self.assertEqual(rc, 0, out)
-            dept = next(d for d in json.loads(out)["companies"][0]["departments"] if not d["head_office"])
-            rc, out = self.main(self.src, "--tree")
-            self.assertEqual(rc, 0, out)
-            self.assertTrue(dept["talk_away"])
-            self.assertIn(treelines.away_note(dept), out)   # 「窓 あり」に添える字は --nudge と同じ見分け（treelines.away_note）
-            return dept, out
+
+    def tree_of_the_fallen(self):
+        """落ちた部署を --tree で見た、(--json の部署の行, 人が読む出力)。"""
+        found = json.loads(self.expect(0, self.src, "--tree", "--json"))["companies"][0]["departments"]
+        dept = next(d for d in found if not d["head_office"])
+        out = self.expect(0, self.src, "--tree")
+        self.assertTrue(dept["talk_away"])
+        self.assertIn(treelines.away_note(dept), out)   # 「窓 あり」に添える字は --nudge と同じ見分け（treelines.away_note）
+        return dept, out
+
+    # 回答待ちのタスクを持つ部署の窓に会話が居ないとき、--tree は「--nudge で戻して結果報告を促す」と出し、--nudge は順番待ちが在ると
+    # 「止まっていない」で何もしなかった（2026-11-03、my_notes の業務改革。タスク番号 481ed4）。どちらも同じ見分けで言い、する
+    def test_tree_and_nudge_leave_a_fallen_department_alone_while_its_ask_waits_for_an_answer(self):
         # 順番待ちが空: 回答待ちのタスクは急かさない。--tree は --nudge を勧めず、--nudge は戻さずログに何も置かない
-        dept, out = tree()
+        self.fallen_while_waiting()
+        dept, _ = self.tree_of_the_fallen()
         self.assertEqual(dept["dept_state"][0], "away_waiting")   # 止まっていない（wait_blocks でない）
-        self.assertIn(f"タスク番号 {held}", treelines.away_note(dept))
+        self.assertIn(f"タスク番号 {self.HELD}", treelines.away_note(dept))
         self.assertNotIn("--nudge", treelines.away_note(dept))
-        rc, out = self.main(self.src, "--nudge", "調べ")
-        self.assertEqual(rc, 0, out)
+        out = self.expect(0, self.src, "--nudge", "調べ")
         self.assertIn("11-07 まで測らない", out)   # 回答待ちの訳（--wait に渡した文）が届く
-        self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [])
-        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], [])
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.logged(wake.SAY, "nudged"), [])
+
+    def test_tree_and_nudge_revive_a_fallen_department_whose_waiting_ask_blocks_the_queue(self):
         # 順番待ちが在る: --tree は止まっていると出して --nudge を勧め、--nudge は戻す（戻った会話の待ち受けが保留にして渡す）。結果報告は促さない
-        place_dir = self.g.git_dir(self.place)
-        wakequeue.enqueue(self.inbox, place_dir, {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
-        dept, out = tree()
+        self.fallen_while_waiting()
+        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place),
+                          {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
+        dept, out = self.tree_of_the_fallen()
         kind, x = dept["dept_state"]
         self.assertEqual(kind, "wait_blocks")
         self.assertIn(treelines.WAIT_BLOCKS.format(*x["blocks"]), out)
-        self.assertIn(held, treelines.WAIT_BLOCKS.format(*x["blocks"]))
+        self.assertIn(self.HELD, treelines.WAIT_BLOCKS.format(*x["blocks"]))
         self.assertIn("--nudge 調べ", treelines.away_note(dept))
-        rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
-        self.assertEqual(rc, 0, out)
-        self.assertIn(held, out)
-        self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [])
-        rc, out = self.main(self.src, "--nudge", "調べ")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual([w for w in self.ports.term.writes if w[0] == "run"], [("run", self.window, "claude-a1 attach d")])
-        self.assertEqual(self.prompts(), [])   # 結果報告を促す 1 行は打たない
-        nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
-        self.assertEqual([(r["id"], r["status"]) for r in nudged], [("q1", "revived")])
+        self.assertIn(self.HELD, self.expect(0, self.src, "--nudge", "調べ", "--dry-run"))
+        self.assertEqual(self.typed(), [])
+        self.expect(0, self.src, "--nudge", "調べ")
+        self.assertEqual(self.typed(), [("run", self.window, "claude-a1 attach d")])   # 戻すだけで、結果報告を促す 1 行は打たない
+        self.assertEqual([(r["id"], r["status"]) for r in self.logged("nudged")], [("q1", "revived")])
 
     def test_a_fallen_department_with_a_queue_and_an_ask_not_waiting_is_nudged_to_deliver(self):
         # 回答待ちでないタスクを持つ部署は、順番待ちが在っても、--tree の言うとおり戻して結果報告を促す

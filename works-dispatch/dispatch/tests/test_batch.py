@@ -166,22 +166,29 @@ class Bundle(LandCase):
     def on_main(self, rel):
         return subprocess_ok(["git", "--git-dir", self.w.remote, "cat-file", "-e", f"refs/heads/main:{rel}"])
 
+    def the_batch(self):
+        """控えに残った 1 つの束の、(部署の名前の並び, 名前 → 重ねた commit)。"""
+        ((_, record),) = landqueue.batches(self.queue)
+        return [m["name"] for m in record["members"]], {m["name"]: m["stacked"] for m in record["members"]}
+
+    def adopt(self, name):
+        """部署の待ち受けの追いつき（follow_main）が、束で入った写しを受け取る。会話へ言う文（受け取る物が無ければ None）。"""
+        return wake_handoff.adopt_batch({"root": self.w.source, "cwd": self.places[name]}, {"role": "worker"}, "main")
+
     def test_three_branches_go_in_with_one_gate_and_riders_adopt_on_their_own_land(self):
         heads = {n: self.work(n) for n in ("a", "b", "c")}
         tickets = self.wait("b", "c")
         code, out = self.land(self.w, self.ports, checker=self.checker(), name="a")
         self.assertEqual(code, 0, out)
-        self.assertEqual(len(self.gates), 1)   # 3 本を 1 回のゲートで入れる（束の並びは下の record の members で見る）
-        cwd, env = self.gates[0]
+        ((cwd, env),) = self.gates   # 3 本を 1 回のゲートで入れる
         self.assertNotEqual(os.path.realpath(cwd), os.path.realpath(self.w.dept))   # 一時の場所で回す
-        ((_, record),) = landqueue.batches(self.queue)
-        stacked = {m["name"]: m["stacked"] for m in record["members"]}
+        names, stacked = self.the_batch()
+        self.assertEqual(names, ["a", "b", "c"])
         # 初見の読み手のゲートは、重ねた先頭（束の全員の変更）を読み、控えの鍵に束の印を付け、帰属は束ね役のブランチに寄せる
         self.assertEqual((env[landgate.WORKS_LAND_KEY], env[landgate.WORKS_LAND_BRANCH], env[landgate.WORKS_LAND_TIP]),
                          ("feat/a batch", "feat/a", stacked["c"]))
         self.assertTrue(all(self.on_main(f"{n}.txt") for n in "abc"))
         self.assertEqual(gitx.rev(self.w.source, "refs/heads/feat/b"), heads["b"])   # 束ね役は乗った部署の場所を書かない
-        self.assertEqual([m["name"] for m in record["members"]], ["a", "b", "c"])
         self.assertEqual(stacked["a"], heads["a"])
         self.assertFalse([n for n in os.listdir(self.queue) if n.endswith(landqueue.RIDER)])
         # 乗った部署 b が自分の順番で --land を打つ: 写しへ替えて終わる（ゲートも合図も回さない）
@@ -193,9 +200,7 @@ class Bundle(LandCase):
         self.assertEqual(len(landqueue.batches(self.queue)), 1)   # c がまだ受け取っていない
         # c は待ち受けの追いつき（follow_main）で受け取る
         self.leave(tickets["c"])
-        said = wake_handoff.adopt_batch({"root": self.w.source, "cwd": self.places["c"]}, {"role": "worker"}, "main")
-        self.assertIsNotNone(said)   # 受け取る物が無ければ None
-        self.assertIn(stacked["c"][:7], said)   # 替えた写しの先頭
+        self.assertIn(stacked["c"][:7], self.adopt("c") or "")   # 替えた写しの先頭を会話へ言う
         self.assertEqual(gitx.rev(self.places["c"], "HEAD"), stacked["c"])
 
     def test_a_conflicting_rider_closes_the_batch_and_later_tickets_do_not_overtake(self):

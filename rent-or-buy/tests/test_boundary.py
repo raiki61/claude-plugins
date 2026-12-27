@@ -43,34 +43,51 @@ def check_algorithm_imports(tree):
     return bad
 
 
+def import_breaks(tree, public):
+    """import の文の違反: 中のモジュールを直に読む・表の口に無い名前を from で取る。"""
+    for mod, names, _ in imports(tree):
+        if mod.split(".")[0] != "rent_or_buy":
+            continue
+        if mod != "rent_or_buy":
+            yield "inner module %s" % mod
+        yield from (n for n in names if n not in public)
+
+
+def relative_breaks(tree):
+    """prompt_cache の中の `from .. import rent_or_buy`（相対で外の口を取る形）。"""
+    for mod, names, level in imports(tree):
+        if level >= 2 and "rent_or_buy" in names:
+            yield "relative import of rent_or_buy"
+
+
+def called_with(tree, function, position):
+    """`function(…)` の形の呼びのうち、position 番目の引数が定数の物の (呼び, その定数) を並べる。"""
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == function
+                and len(node.args) > position and isinstance(node.args[position], ast.Constant)):
+            yield node, node.args[position].value
+
+
+def dunder_import_breaks(tree):
+    """`__import__("rent_or_buy.中のモジュール")` の形。"""
+    for _, arg in called_with(tree, "__import__", 0):
+        if isinstance(arg, str) and arg.startswith("rent_or_buy."):
+            yield "inner module %s" % arg
+
+
+def attributes_used(tree):
+    """import した rent_or_buy（別名も）から、属性か getattr で取る名前を並べる。"""
+    aliases = {a.asname or a.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+               for a in node.names if a.name == "rent_or_buy"}
+    taken = [(node.value, node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)]
+    taken += [(node.args[0], name) for node, name in called_with(tree, "getattr", 1)]
+    return [name for owner, name in taken if isinstance(owner, ast.Name) and owner.id in aliases]
+
+
 def check_public_names_only(tree, public):
     """決まり 2: rent_or_buy は表の口の名前だけ。from の形と、import した名前の属性アクセスの両方を見る。"""
-    bad, aliases = [], set()
-    for mod, names, _ in imports(tree):
-        if mod.split(".")[0] == "rent_or_buy":
-            if mod != "rent_or_buy":
-                bad.append("inner module %s" % mod)
-            bad += [n for n in names if n not in public]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            aliases |= {a.asname or a.name for a in node.names if a.name == "rent_or_buy"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
-            if node.attr not in public:
-                bad.append("rent_or_buy.%s" % node.attr)
-        elif isinstance(node, ast.ImportFrom) and node.level > 0:
-            # prompt_cache の中の `from .. import rent_or_buy`（相対で外の口を取る形）
-            if node.level >= 2 and any(a.name == "rent_or_buy" for a in node.names):
-                bad.append("relative import of rent_or_buy")
-        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
-            fn, arg = node.func, node.args[0].value
-            if isinstance(fn, ast.Name) and fn.id == "__import__" and isinstance(arg, str) and arg.split(".")[0] == "rent_or_buy" and arg != "rent_or_buy":
-                bad.append("inner module %s" % arg)
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
-                and len(node.args) >= 2 and isinstance(node.args[0], ast.Name) and node.args[0].id in aliases
-                and isinstance(node.args[1], ast.Constant) and node.args[1].value not in public):
-            bad.append("rent_or_buy.%s" % node.args[1].value)
-    return bad
+    return [*import_breaks(tree, public), *relative_breaks(tree), *dunder_import_breaks(tree),
+            *("rent_or_buy.%s" % name for name in attributes_used(tree) if name not in public)]
 
 
 def check_no_outside_import(text):

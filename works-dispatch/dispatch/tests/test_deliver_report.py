@@ -122,59 +122,56 @@ class FlowReport(FlowWorld, unittest.TestCase):
         second = self.g.worktree_attrs(self.place)["ask"]
         self.assertNotEqual(first, second)
 
-        def reports():
-            return [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
-
         rc, out = self.main(self.place, "--deliver", summary, "--again")
         self.assertEqual(rc, 2, out)
         self.assertIn(f"今受けているタスク（タスク番号 {second}）はまだ結果報告していない", out)
         self.assertIn(f"--for {first}", out)
-        self.assertEqual(len(reports()), 1)
+        self.assertEqual(len(self.reports()), 1)
 
         rc, out = self.main(self.place, "--deliver", summary, "--for", first)
         self.assertEqual(rc, 0, out)
-        row = reports()[-1]
+        row = self.reports()[-1]
         self.assertEqual((row["ask"], row["to"]["name"], row.get("for")), (first, "desk", None))
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["ask"], attrs["delivered"]), (second, first))   # 今のタスクは閉じない
 
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(reports()[-1]["ask"], second)
+        self.assertEqual(self.reports()[-1]["ask"], second)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], second)
+
+    def head_office_that_delivered(self):
+        """本社に、タスク x-1 を結果報告し終えた部署「段取り」が居る形（ここの --wait は、待つタスクが無いので断られる）。"""
+        provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "session": "s-desk", "ask": "x-1", "delivered": "x-1"},
+                       self.g)
 
     def test_place_bound_commands_read_the_callers_own_department_from_another_place(self):
         # 部署の会話がシェルで本社へ移って打っても、本社の部署（段取り）の属性でなく、打った会話の部署のタスクを読む。前は本社の
         # 段取りが回して閉じたタスクを読んで止まり、渡された問いを返せなかった（2026-10-20、my_notes の社長室。タスク番号 7d7f41）
         summary = self.ask_then_summary(GOOD)
         ask = self.g.worktree_attrs(self.place)["ask"]
-        provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "session": "s-desk", "ask": "x-1", "delivered": "x-1"},
-                       self.g)
+        self.head_office_that_delivered()
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}
-        rc, out = self.main(self.src, "--wait", "持ち主の答え")
-        self.assertEqual(rc, 0, out)
+        out = self.expect(0, self.src, "--wait", "持ち主の答え")
         self.assertIn(f"この会話の部署（調べ）の場所 {self.place} で読む", out)
         self.assertEqual(self.g.worktree_attrs(self.place)["waiting"], ask)
         self.assertNotIn("waiting", self.g.worktree_attrs(self.src))
-        rc, out = self.main(self.src, "--deliver", summary)
-        self.assertEqual(rc, 0, out)
+        self.expect(0, self.src, "--deliver", summary)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], ask)
         self.assertEqual(self.g.worktree_attrs(self.src)["delivered"], "x-1")
-        self.assertEqual([r["ask"] for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r], [ask])
-        self.assertEqual(self.main(self.src, "--rest")[0], 0)
+        self.assertEqual([r["ask"] for r in self.reports()], [ask])
+        self.expect(0, self.src, "--rest")
         self.assertEqual((self.g.worktree_attrs(self.place)[wakenames.REST], self.g.worktree_attrs(self.src).get(wakenames.REST)), ("s-dept", None))
-        # 打った会話の部署の候補が 2 つ在れば決めず、打った場所のまま読む
+
+    def test_place_bound_commands_stay_at_the_typed_place_unless_the_caller_has_exactly_one_department(self):
+        self.head_office_that_delivered()
         twin = str(pathlib.Path(self.root) / "twin")
         self.g.add_worktree(twin, "dept/b", "origin/main")
         provision.mark(twin, self.src, {"role": "調べ役", "name": "調べ2", "session": "s-dept"}, self.g)
-        rc, out = self.main(self.src, "--wait", "持ち主の答え")
-        self.assertEqual(rc, 2, out)
-        self.assertNotIn("注記: 打った場所", out)
-        # どの部署の会話でもない会話は、打った場所のまま読む
-        self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-none"}
-        rc, out = self.main(self.src, "--wait", "持ち主の答え")
-        self.assertEqual(rc, 2, out)
-        self.assertNotIn("注記: 打った場所", out)
+        for session, why in (("s-dept", "候補の部署が 2 つ在る"), ("s-none", "どの部署の会話でもない")):
+            with self.subTest(why=why):
+                self.ports.env = {"CLAUDE_CODE_SESSION_ID": session}
+                self.assertNotIn("注記: 打った場所", self.expect(2, self.src, "--wait", "持ち主の答え"))
 
     def test_deliver_brings_the_main_clone_up_to_a_push_that_skipped_land(self):
         # 部署が --land を通さずに手で push した成果も、結果報告の後に代表の clone のメインブランチへ届く（2026-10-17 の my_notes。部署が
@@ -327,42 +324,40 @@ class FlowReport(FlowWorld, unittest.TestCase):
             stops.stop_hook(io.StringIO(payload), out, lambda cwd: {**attrs, wakenames.COMPACT: other}, scratch(), lambda: None)
             self.assertEqual(json.loads(out.getvalue())["decision"], "block")
 
+    def compact_judged_by(self, judge, *focus):
+        """費用の判断（mark_judge）を judge に替えて、部署で --compact を打つ。出力。"""
+        self.ports.env = {**self.ports.env, "HOME": "/h"}
+        with mock.patch.object(wake_compact, "mark_judge", judge):
+            return self.expect(0, self.place, "--compact", *focus)
+
     def test_compact_does_not_mark_when_it_does_not_pay_yet(self):
         # 印のコマンドが打った時に費用を判断し、元が取れないなら印を書かずに続けさせる（計画の 4.2。ターンを 1 本足さない）
         self.ask_then_summary(GOOD)
-        inbox = deliver.inbox_of(self.g.common_dir(self.src))
         seen = []
 
         def judge(cwd, attrs, transcript):
             seen.append(transcript)
             return {"worth": False, "why": "まだ安い", "context": 5000, "reason": "within_buy_cost", "spent": 0.01, "compact_cost": 0.4}
-        with mock.patch.object(wake_compact, "mark_judge", judge), \
-                mock.patch.object(claudex_talk, "talk_of", lambda session, home=None: f"{home}/{session}.jsonl"):
-            self.ports.env = {**self.ports.env, "HOME": "/h"}
-            rc, out = self.main(self.place, "--compact", "次")
-        self.assertEqual((rc, seen), (0, ["/h/s-dept.jsonl"]))
+        with mock.patch.object(claudex_talk, "talk_of", lambda session, home=None: f"{home}/{session}.jsonl"):
+            out = self.compact_judged_by(judge, "次")
+        self.assertEqual(seen, ["/h/s-dept.jsonl"])
         self.assertIn("まだ安い", out)   # 判断の訳が届く
         self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
-        row = deliver.records(inbox)[-1]
+        row = deliver.records(self.inbox)[-1]
         self.assertEqual({k: row.get(k) for k in ("kind", "status", "worth", "context", "spent", "compact_cost", "reason")},
                          {"kind": "compact", "status": "declined", "worth": False, "context": 5000, "spent": 0.01,
                           "compact_cost": 0.4, "reason": "within_buy_cost"})
-        with mock.patch.object(wake_compact, "mark_judge", lambda *a: {"worth": True, "why": "w"}):
-            rc, out = self.main(self.place, "--compact", "次")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.COMPACT], "s-dept")
-        self.assertEqual(deliver.records(inbox)[-1]["status"], "marked")
-        # 判断が落ちても（会社の形が壊れているなど）、決められないときと同じく印を書く
-        provision.mark(self.place, self.src, {wakenames.COMPACT: None}, self.g)
 
-        def broken(*a):
-            raise ValueError("company.toml が壊れている")
-        with mock.patch.object(wake_compact, "mark_judge", broken):
-            rc, out = self.main(self.place, "--compact")
-        self.assertEqual(rc, 0)
-        self.assertIn("company.toml が壊れている", out)   # 落ちた訳が届く
-        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.COMPACT], "s-dept")
-        self.assertEqual(deliver.records(inbox)[-1]["status"], "marked")
+    def test_compact_marks_when_it_pays_and_when_the_judgment_breaks(self):
+        # 判断が落ちても（会社の形が壊れているなど）、決められないときと同じく印を書き、落ちた訳を出す
+        self.ask_then_summary(GOOD)
+        for judge, said in ((mock.Mock(return_value={"worth": True, "why": "w"}), ""),
+                            (mock.Mock(side_effect=ValueError("company.toml が壊れている")), "company.toml が壊れている")):
+            with self.subTest(said=said):
+                provision.mark(self.place, self.src, {wakenames.COMPACT: None}, self.g)
+                self.assertIn(said, self.compact_judged_by(judge))
+                self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.COMPACT], "s-dept")
+                self.assertEqual(deliver.records(self.inbox)[-1]["status"], "marked")
 
     def test_deliver_with_a_wrong_front_matter_sends_nothing_and_ends_with_the_redo_line(self):
         summary = self.ask_then_summary("+++\nopen = []\nnope = 1\n+++\n## 結論\n直した\n## 決め手\nhttps://example.com\n")

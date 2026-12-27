@@ -12,6 +12,7 @@ import unittest
 
 from . import test_deliver
 from .test_provision import git
+from .worlds import Steps
 import calls
 from kit import filex, procx
 import askboss
@@ -493,7 +494,12 @@ class Call(unittest.TestCase):
 
 
 
-class ToolPlace(unittest.TestCase):
+# Windows では作った処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）
+SEES_GONE_OWNERS = unittest.skipIf(os.name == "nt", "Windows の --clean・--call は、鍵の pid の処理が居ない場所を消さない"
+                                                    "（消し方は test_sweep_with_a_gone_owner で見る）")
+
+
+class ToolPlace(Steps, unittest.TestCase):
     """--call がツールを走らせる一時の場所（メインブランチの先頭に切る detached の worktree。鍵・残った場所の片付け・どのブランチにも無い
     commit を残す ref）。git の worktree と ref の振る舞いそのものを見るので、git は一時のフォルダの本物（git との境目の組）。"""
 
@@ -542,8 +548,12 @@ class ToolPlace(unittest.TestCase):
         gitx.add_detached(self.src, path, gitx.rev(self.src, "HEAD"), lock=owner)
         return path
 
-    @unittest.skipIf(os.name == "nt", "Windows では作った処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）ので、--clean・--call は鍵の pid の処理が居ない場所を消さない（消し方は test_sweep_with_a_gone_owner で見る）")
-    def test_places_left_by_killed_runs_are_swept_by_the_next_call_and_by_clean(self):
+    def left(self):
+        """今、代表の clone に在るツールの一時の場所。"""
+        return {os.path.realpath(e["path"]) for e in gitx.listed_worktrees(self.src) if tools.is_place(e["path"])}
+
+    @SEES_GONE_OWNERS
+    def test_places_left_by_killed_runs_are_swept_by_the_next_call(self):
         # 2026-10-17 に my_notes で、消えずに残ったツールの場所と、場所が無いのに鍵だけ残った行が --tree に「（ブランチ無し）」で並んだ
         self.use("true")
         dead = self.leave()
@@ -551,27 +561,25 @@ class ToolPlace(unittest.TestCase):
         moved = self.leave("initializing")
         shutil.rmtree(os.path.dirname(moved))
         live = self.leave(f"{tools.OWNER}{os.getpid()}")
-        listed = lambda: {os.path.realpath(e["path"]) for e in gitx.listed_worktrees(self.src) if tools.is_place(e["path"])}   # noqa: E731
-        rc, out = self.main(self.src, "--clean")
+        _, out = self.main(self.src, "--clean")
         self.assertIn(f"ツールの一時の場所 {os.path.realpath(live)}  残す（ツールが走っている）", out)
         self.assertIn(f"ツールの一時の場所 {os.path.realpath(old)}  残す（鍵が無い。ツールが走っているかもしれないので消さない。走っていなければ "
                       f"git -C {self.src} worktree remove -f -f {os.path.realpath(old)} で消す）", out)
         self.assertEqual(out.count("消せる（作った処理がもう居ない）"), 2, out)
         self.assertNotIn("（ブランチ無し）", out)
-        self.assertEqual(len(listed()), 4)   # 並べるだけでは消さない
-        rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(listed(), {os.path.realpath(live), os.path.realpath(old)})
+        self.assertEqual(len(self.left()), 4)   # 並べるだけでは消さない
+        self.expect(0, self.src, "--call", "配布", "spread-plugins")
+        self.assertEqual(self.left(), {os.path.realpath(live), os.path.realpath(old)})
         self.assertFalse(os.path.exists(os.path.dirname(dead)))
         self.assertEqual(git("-C", self.src, "for-each-ref", tools.KEPT_REF), "")   # 先頭がブランチに在れば ref を足さない
-        gitx.remove_detached(self.src, live)
-        gitx.remove_detached(self.src, old)
+
+    @SEES_GONE_OWNERS
+    def test_a_place_left_by_a_killed_run_is_named_by_tree_and_removed_by_clean(self):
+        self.use("true")
         self.leave()
-        rc, out = self.main(self.src, "--tree")
-        self.assertIn("（ツールの一時の場所）", out)
-        rc, out = self.main(self.src, "--clean", "--apply")
-        self.assertIn("消した", out)
-        self.assertEqual(listed(), set())
+        self.assertIn("（ツールの一時の場所）", self.main(self.src, "--tree")[1])
+        self.assertIn("消した", self.main(self.src, "--clean", "--apply")[1])
+        self.assertEqual(self.left(), set())
 
     def saved(self, sha, parent):
         """KEPT_REF の下に残った、書きかけの場所の中身の commit（親が parent で、half.txt に「書きかけ」）か。"""
@@ -579,7 +587,7 @@ class ToolPlace(unittest.TestCase):
         self.assertEqual(git("-C", self.src, "rev-parse", f"{sha}^"), parent)
         self.assertEqual(git("-C", self.src, "show", f"{sha}:half.txt"), "書きかけ")
 
-    @unittest.skipIf(os.name == "nt", "Windows では作った処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）ので、--clean・--call は鍵の pid の処理が居ない場所を消さない（消し方は test_sweep_with_a_gone_owner で見る）")
+    @SEES_GONE_OWNERS
     def test_a_commit_only_in_a_left_place_is_kept_and_a_dirty_place_is_saved_then_removed(self):
         # 2026-10-17 に my_notes に残ったツールの場所には、push できないまま殺された写しのツールの commit が載っていた。2026-11-11 には、
         # 書きかけの写しを残した場所が消されずにたまり、/tmp を埋めた（タスク e90405）

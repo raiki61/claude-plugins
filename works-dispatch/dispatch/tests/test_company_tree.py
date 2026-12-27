@@ -111,6 +111,14 @@ class Build(unittest.TestCase):
         out = {"schema": 1, "companies": [c], "notes": []}
         self.assertEqual(schemacheck.check(out, schemacheck.schema("tree")), [])
 
+    def company_at(self, src):
+        """本物の git の clone src を会社として読んだ、(会社の行, その場所の並び)。"""
+        places = [{"path": os.path.realpath(e["path"]), "branch": e["branch"], "linked": os.path.realpath(e["path"]) != src}
+                  for e in gitx.listed_worktrees(src)]
+        [c] = tree.build([src], {src: places}, [], gitx.worktree_attrs,
+                         lambda root: {"source": None, "name": None, "skills": [], "problems": []})
+        return c, places
+
     def test_a_worktree_carrying_a_copy_of_the_head_office_attrs_is_not_a_department(self):
         # git の worktree add は本社の config.worktree を写す。ツールの一時の場所は、中身を出し終えて属性を消すまで本社と同じ名前の部署に
         # 見え、--ask 段取り が「2 つ以上ある」で止まった（2026-10-18。タスク番号 596ed5）。属性を消す前の、写したままの形で確かめる
@@ -126,53 +134,68 @@ class Build(unittest.TestCase):
         gitx.set_worktree_attr(str(src), "reloaded", "2 2")
         gitx.set_worktree_attr(str(src), "session", "s-h2")
         self.assertEqual(gitx.worktree_attrs(place)["name"], "段取り")   # git が写した
-        places = [{"path": os.path.realpath(e["path"]), "branch": e["branch"], "linked": os.path.realpath(e["path"]) != str(src)}
-                  for e in gitx.listed_worktrees(str(src))]
-        [c] = tree.build([str(src)], {str(src): places}, [], gitx.worktree_attrs,
-                         lambda root: {"source": None, "name": None, "skills": [], "problems": []})
+        c, _ = self.company_at(src)
         dept = deliver_target.find_target([c], str(src), "段取り")["department"]
         self.assertTrue(dept["head_office"])
         self.assertEqual(next(d for d in c["departments"] if d["path"] == place)["attrs"], {})
+
+    def dept_with_a_copy(self):
+        """部署「説明書」と、その作業場から git worktree add で切った一時の場所（部署の属性が写る）。(元の clone, 部署の場所, 写しの場所)。"""
+        src, root = make_world()
+        place = str(pathlib.Path(root) / "dept")
+        git("-C", src, "worktree", "add", "-q", "-b", "dept/a", place, "origin/main")
+        provision.mark(place, src, {"name": "説明書", "role": "担当", "base": "abc", "session": "s-a"}, gitx)
+        provision.mark(src, src, {"name": "段取り", "role": "段取り"}, gitx)
+        copy = os.path.join(os.path.realpath(scratch(prefix="vrwt-")), "vrwt")
+        self.addCleanup(rmtree, os.path.dirname(copy))
+        return src, place, self.cut_from(place, copy)
+
+    def cut_from(self, place, path):
+        """場所 place から path に一時の worktree を切る。path。"""
+        self.addCleanup(rmtree, path)
+        git("-C", place, "worktree", "add", "-q", "--detach", path, "HEAD")
+        return path
+
+    def own_id(self, place):
+        """場所の属性に書いてある、属性を書いた worktree の id。"""
+        return git("-C", place, "config", "--worktree", "company." + gitx.OWN_ID).strip()
 
     def test_a_worktree_a_department_cut_from_its_own_place_is_not_a_department(self):
         # 部署が自分の作業場から git worktree add で試しの一時の worktree を切ると、部署の属性（base も）が全部写り、--move・--ask・--land が
         # 「2 つ以上ある」で止まった（2026-10-19、説明書の value-rules を回す一時の worktree。タスク番号 7d0ac0）。属性を書いた worktree の id で見分ける
         import deliver_target
-        src, root = make_world()
-        place = str(pathlib.Path(root) / "dept")
-        git("-C", str(src), "worktree", "add", "-q", "-b", "dept/a", place, "origin/main")
-        provision.mark(place, str(src), {"name": "説明書", "role": "担当", "base": "abc", "session": "s-a"}, gitx)
-        provision.mark(str(src), str(src), {"name": "段取り", "role": "段取り"}, gitx)
-        own = lambda there: git("-C", there, "config", "--worktree", "company." + gitx.OWN_ID).strip()
-        self.assertEqual((own(str(src)), own(place)), (gitx.MAIN_ID, "dept"))
-        os.makedirs(os.path.join(src, "sub"), exist_ok=True)   # 本社の中のフォルダから読んでも、本社の属性（写しと見ない）
-        self.assertEqual(gitx.worktree_attrs(os.path.join(src, "sub")), {"name": "段取り", "role": "段取り"})
-        copy = os.path.join(os.path.realpath(scratch(prefix="vrwt-")), "vrwt")
-        self.addCleanup(rmtree, os.path.dirname(copy))
-        git("-C", place, "worktree", "add", "-q", "--detach", copy, "HEAD")
-        nested = copy + "-2"   # 写しからもう一度切っても
-        self.addCleanup(rmtree, nested)
-        git("-C", copy, "worktree", "add", "-q", "--detach", nested, "HEAD")
+        from landplace import find
+        src, place, copy = self.dept_with_a_copy()
+        self.assertEqual((self.own_id(src), self.own_id(place)), (gitx.MAIN_ID, "dept"))
+        nested = self.cut_from(copy, copy + "-2")   # 写しからもう一度切っても
         for there in (copy, nested):
             self.assertEqual(gitx.worktree_attrs(there, copies=True)["name"], "説明書")   # git が写した
             self.assertEqual(gitx.worktree_attrs(there), {})
         self.assertEqual(gitx.worktree_attrs(place)["name"], "説明書")
-        places = [{"path": os.path.realpath(e["path"]), "branch": e["branch"], "linked": os.path.realpath(e["path"]) != str(src)}
-                  for e in gitx.listed_worktrees(str(src))]
-        [c] = tree.build([str(src)], {str(src): places}, [], gitx.worktree_attrs,
-                         lambda root: {"source": None, "name": None, "skills": [], "problems": []})
-        self.assertEqual(deliver_target.find_target([c], str(src), "説明書")["department"]["path"], os.path.realpath(place))
-        from landplace import find
+        c, places = self.company_at(src)
+        self.assertEqual(deliver_target.find_target([c], src, "説明書")["department"]["path"], os.path.realpath(place))
         self.assertEqual([p["path"] for p, _ in find(places, "説明書", gitx.worktree_attrs)], [os.path.realpath(place)])
+
+    def test_a_folder_inside_the_head_office_reads_the_head_office_attrs(self):
+        # 本社の中のフォルダから読んでも、本社の属性（写しと見ない）
+        src, _ = make_world()
+        provision.mark(src, src, {"name": "段取り", "role": "段取り"}, gitx)
+        inner = os.path.join(src, "sub")
+        os.makedirs(inner, exist_ok=True)
+        self.assertEqual(gitx.worktree_attrs(inner), {"name": "段取り", "role": "段取り"})
+
+    def test_a_department_set_up_on_a_copy_keeps_only_what_was_written_for_it(self):
         # 写しの場所に部署を立てる（属性を書く）と、写しの残りを先に消し、書いた物だけが残る
-        provision.mark(copy, str(src), {"name": "試し", "role": "作業"}, gitx)
+        src, _, copy = self.dept_with_a_copy()
+        provision.mark(copy, src, {"name": "試し", "role": "作業"}, gitx)
         self.assertEqual(gitx.worktree_attrs(copy), {"name": "試し", "role": "作業"})
-        self.assertEqual(own(copy), "vrwt")
-        # id を書く前の版の属性（id が無い）は、今までどおりそのまま読む
+        self.assertEqual(self.own_id(copy), "vrwt")
+
+    def test_attrs_written_before_the_id_existed_are_read_as_they_are(self):
+        # id を書く前の版の属性（id が無い）は、写った物でもそのまま読む
+        _, place, copy = self.dept_with_a_copy()
         git("-C", place, "config", "--worktree", "--unset", "company." + gitx.OWN_ID)
-        former = copy + "-3"
-        self.addCleanup(rmtree, former)
-        git("-C", place, "worktree", "add", "-q", "--detach", former, "HEAD")
+        former = self.cut_from(place, copy + "-3")
         self.assertEqual(gitx.worktree_attrs(former)["name"], "説明書")
 
     def test_a_department_set_up_by_provision_is_not_a_copy(self):

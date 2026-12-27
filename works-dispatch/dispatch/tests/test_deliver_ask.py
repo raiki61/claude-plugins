@@ -17,7 +17,7 @@ import retire
 import deliver_target
 import wakequeue
 from nodes import deliver, provision
-from .deliver_cases import company, dept_row
+from .deliver_cases import dept_row, duty_shape, recording_task
 
 
 class FlowAsk(FlowWorld, unittest.TestCase):
@@ -171,22 +171,21 @@ class FlowAsk(FlowWorld, unittest.TestCase):
         self.assertNotIn("ask", self.g.worktree_attrs(self.place))
         self.assertFalse(os.path.exists(self.inbox))
 
+    def ask_directly(self, task, **given):
+        """本社から orders.ask を、部署の立て方を task に替えて直に呼ぶ。出力。"""
+        with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
+            orders.ask(self.ask_args(**given), self.ports, self.src, task)
+        return buf.getvalue()
+
     def test_ask_to_a_duty_raised_only_when_asked_starts_its_department_with_a_branch_of_its_own(self):
         # until-idle の受け持ち（lifetime = "until-idle"）: --task・--branch を渡さなくても、受け持ちの名前の部署を立てる（813bb8）
-        self.shape('[[roles]]\nname = "担当"\nlifetime = "always"\n[[skills]]\nname = "見渡し"\nrole = "担当"\nlifetime = "until-idle"\n')
-        seen = {}
-
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.update(name=ns.task, branch=ns.branch, role=ns.role)
-            return 1
-        with contextlib.chdir(self.src):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                a = self.ask_args(ask="見渡し", text="見て")
-                orders.ask(a, self.ports, self.src, task)
-        self.assertEqual((seen["name"], seen["role"]), ("見渡し", "担当"), buf.getvalue())
-        self.assertRegex(seen["branch"], r"^work/ask-[0-9a-f]{6}$")
-        self.assertIn("until-idle の受け持ち", buf.getvalue())
+        self.shape(duty_shape("見渡し", "担当", "until-idle"))
+        seen = []
+        out = self.ask_directly(recording_task(seen), ask="見渡し", text="見て")
+        [(name, branch, role_name)] = seen
+        self.assertEqual((name, role_name), ("見渡し", "担当"), out)
+        self.assertRegex(branch, r"^work/ask-[0-9a-f]{6}$")
+        self.assertIn("until-idle の受け持ち", out)
         companies = [{"name": "co", "root": self.src, "departments": [],
                       "skills": [{"name": "見渡し", "role": "担当", "lifetime": "until-idle"}]}]
         self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["asked"], "見渡し")
@@ -195,119 +194,114 @@ class FlowAsk(FlowWorld, unittest.TestCase):
 
     def test_ask_to_a_duty_raised_only_when_asked_moves_off_a_branch_name_that_clashes_with_one_in_the_repo(self):
         # ブランチ work が在ると work/ask-… を作れない（git が ref の名前のぶつかりで断る）ので、既定の名前を次の候補にする（my_notes のタスク e77306）
-        self.shape('[[roles]]\nname = "担当"\nlifetime = "always"\n[[skills]]\nname = "見渡し"\nrole = "担当"\nlifetime = "until-idle"\n')
+        self.shape(duty_shape("見渡し", "担当", "until-idle"))
         self.g.local["work"] = self.g.local["main"]
-        seen = {}
-
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.update(branch=ns.branch)
-            return 1
-        with contextlib.chdir(self.src):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                a = self.ask_args(ask="見渡し", text="見て")
-                orders.ask(a, self.ports, self.src, task)
-        self.assertRegex(seen["branch"], r"^work-ask-[0-9a-f]{6}$", buf.getvalue())
-        self.assertIn("在るブランチ work とぶつかる", buf.getvalue())
+        seen = []
+        out = self.ask_directly(recording_task(seen), ask="見渡し", text="見て")
+        self.assertRegex(seen[0][1], r"^work-ask-[0-9a-f]{6}$", out)
+        self.assertIn("在るブランチ work とぶつかる", out)
 
     def test_ask_to_a_duty_taken_per_ask_starts_a_department_of_its_own_for_each_ask(self):
         # lifetime = "per-ask"（タスクごとの部署）: 受け持ちの名前の部署が立っていても積まず、タスクごとに「<受け持ち>：<タスク番号の終わり 6 字>」を立てる
-        self.shape('[[roles]]\nname = "担当"\nlifetime = "always"\n'
-                   '[[skills]]\nname = "見渡し"\nrole = "担当"\nlifetime = "per-ask"\n')
+        self.shape(duty_shape("見渡し", "担当", "per-ask"))
         seen = []
-
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.append((ns.task, ns.branch, ns.role))
-            return 1
-        with contextlib.chdir(self.src):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                for _ in range(2):
-                    a = self.ask_args(ask="見渡し", text="見て")
-                    orders.ask(a, self.ports, self.src, task)
-        self.assertEqual(len(seen), 2, buf.getvalue())
+        out = "".join(self.ask_directly(recording_task(seen), ask="見渡し", text="見て") for _ in range(2))
+        self.assertEqual(len(seen), 2, out)
         for name, branch, role_name in seen:
             self.assertRegex(name, r"^見渡し：[0-9a-f]{6}$")
             self.assertEqual((branch, role_name), (f"work/ask-{name[-6:]}", "担当"))
         self.assertNotEqual(seen[0][0], seen[1][0])
-        self.assertIn("タスクごとに別の部署で受ける", buf.getvalue())
-        duty = {"name": "見渡し", "role": "担当", "lifetime": "per-ask"}
-        companies = [{"name": "co", "root": self.src, "skills": [duty],
-                      "departments": [dept_row(name="見渡し：abc123", role="担当", path="/r/a")]}]
-        got = deliver_target.find_target(companies, self.src, "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
+        self.assertIn("タスクごとに別の部署で受ける", out)
+
+    def per_ask_company(self, *departments):
+        """per-ask の受け持ち「見渡し」を持ち、departments が立っている会社 co の並び。"""
+        return [{"name": "co", "root": self.src, "skills": [{"name": "見渡し", "role": "担当", "lifetime": "per-ask"}],
+                 "departments": list(departments)}]
+
+    def test_the_departments_of_a_per_ask_duty_do_not_take_the_next_ask(self):
+        own = dept_row(name="見渡し：abc123", role="担当", path="/r/a")
+        got = deliver_target.find_target(self.per_ask_company(own), self.src, "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
         self.assertEqual((got["department"], got["asked"], got["per_ask"]), (None, "見渡し", True))
         self.assertEqual(asknew.asked_name(got, "20261026-092520-d14822"), "見渡し：d14822")
-        companies[0]["departments"].append(dept_row(name="見渡し", role="担当", path="/r/w"))   # 受け持ちの名前の部署（移す前の always）へは届く
-        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
+        bare = dept_row(name="見渡し", role="担当", path="/r/w")   # 受け持ちの名前の部署（移す前の always）へは届く
+        got = deliver_target.find_target(self.per_ask_company(own, bare), self.src, "co/見渡し")
+        self.assertEqual(got["department"]["path"], "/r/w")
+
+    def test_an_ask_to_a_per_ask_duty_reaches_a_department_of_the_bare_name_only_when_it_is_always(self):
         # タスク（ask）は、受け持ちと同じ素の名前で立った always でない部署（前の周期の起動の誤り。タスク番号 36ea2a）に積まず、タスクごとの部署を立てる。
         # always の部署へは今までどおり届き、名前で畳む（ask でない）ときはその部署に当たる
+        bare = dept_row(name="見渡し", role="担当", path="/r/w")
+        companies = self.per_ask_company(dept_row(name="見渡し：abc123", role="担当", path="/r/a"), bare)
         got = deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)
         self.assertEqual((got["department"], got["asked"], got["per_ask"], got["role"]), (None, "見渡し", True, "担当"))
         got = deliver_target.find_target(companies, self.src, "見渡し", "見渡し：24ace8", ask=True)   # --take … --task 見渡し：24ace8 の形
         self.assertEqual((got["department"], got["role"]), (None, "担当"))
-        companies[0]["departments"][-1]["attrs"].update(name="見渡しの残り", **{"former-names": '["見渡し"]'})   # --reorg で替えても前の名前で当たらない
+        bare["attrs"].update(name="見渡しの残り", **{"former-names": '["見渡し"]'})   # --reorg で替えても前の名前で当たらない
         self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
         self.assertIsNone(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"])
-        companies[0]["departments"][-1]["attrs"].update(name="見渡し", lifecycle=gitx.PERSISTENT)
+        bare["attrs"].update(name="見渡し", lifecycle=gitx.PERSISTENT)
         self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"]["path"], "/r/w")
+
+    def held_by_the_bare_department(self, *texts):
+        """受け持ち「調べ」が until-idle の間に素の名前の部署「調べ」に積まれたタスク（texts）を残して、受け持ちを per-ask に替えた形。
+        積まれたタスクの並び。"""
+        self.shape(duty_shape("調べ", "調べ役", "until-idle"))
+        for text in texts:
+            self.expect(0, self.src, "--ask", "調べ", "--text", text)
+        held = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
+        self.assertEqual(len(held), len(texts))
+        self.shape(duty_shape("調べ", "調べ役", "per-ask"))
+        return held
+
+    def bare_department(self):
+        """--tree と同じ読みで引いた、(会社 src の行, 素の名前の部署「調べ」の行)。"""
+        companies = roster.survey(self.cfg, self.ports)[4]
+        company = next(c for c in companies if c["name"] == "src")
+        return company, next(d for d in company["departments"] if os.path.realpath(d["path"]) == os.path.realpath(self.place))
 
     def test_an_ask_to_a_per_ask_duty_skips_a_stray_department_of_the_bare_name(self):
         # 前の版の周期の起動は、per-ask の受け持ち「調べ」の部署を素の名前「調べ」（always でない）で立て、後のタスクがみなその順番待ちに
         # 積まれた（タスク番号 36ea2a）。今はタスクごとの部署を立て、積まれていたタスクも --take … --ask でタスクごとの部署へ回せる
-        self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "until-idle"\n')
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", "前に積まれたタスク")   # until-idle の間は、立っている部署に積む
-        self.assertEqual(rc, 0, out)
-        [held] = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
-        self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "per-ask"\n')
+        [held] = self.held_by_the_bare_department("前に積まれたタスク")
+        name, branch = f"調べ：{held['id'][-6:]}", f"work/ask-{held['id'][-6:]}"
         seen = []
-
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.append((ns.task, ns.branch, ns.role))
-            return 1
+        task = recording_task(seen)
+        out = self.ask_directly(task, ask="調べ", text="新しいタスク")
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
-            orders.ask(self.ask_args(ask="調べ", text="新しいタスク"), self.ports, self.src, task)
-            queuecmds.take(self.ask_args(task=f"調べ：{held['id'][-6:]}", branch=f"work/ask-{held['id'][-6:]}", ask="src/調べ",
-                                      take=held["id"]),
-                        self.ports, self.src, task)
-        self.assertEqual(len(seen), 2, buf.getvalue())
+            queuecmds.take(self.ask_args(task=name, branch=branch, ask="src/調べ", take=held["id"]), self.ports, self.src, task)
+        self.assertEqual(len(seen), 2, out + buf.getvalue())
         self.assertRegex(seen[0][0], r"^調べ：[0-9a-f]{6}$")
-        self.assertEqual(seen[1], (f"調べ：{held['id'][-6:]}", f"work/ask-{held['id'][-6:]}", "調べ役"))
+        self.assertEqual(seen[1], (name, branch, "調べ役"))
         # 素の名前の部署には積まず、どちらも新しく立てる部署へ頼む（偽の立て方が 1 を返すので、回し直したタスクは元の順番待ちに戻る）
-        self.assertIn(f"タスク {held['id']} → src/調べ：{held['id'][-6:]}（新しく立てた部署）", buf.getvalue())
-        self.assertNotIn("順番待ちに積", buf.getvalue())
+        self.assertIn(f"タスク {held['id']} → src/{name}（新しく立てた部署）", buf.getvalue())
+        self.assertNotIn("順番待ちに積", out + buf.getvalue())
 
     def test_retire_spreads_the_queue_of_a_stray_department_into_departments_of_their_own(self):
         # 素の名前の部署「調べ」に積まれたタスクは、--retire が 1 件ずつ受け持ちへ頼み直し、タスクごとの部署に分かれる（タスク番号 36ea2a の
         # 足し。my_notes の『調べもの』に 7 件が積まれ、1 本ずつしか流れず、--retire も順番待ちを理由に断った）
-        self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "until-idle"\n')
-        for text in ("一つ目", "二つ目"):
-            rc, out = self.main(self.src, "--ask", "調べ", "--text", text)
-            self.assertEqual(rc, 0, out)
-        held = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
-        self.assertEqual(len(held), 2)
-        self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "per-ask"\n')
+        held = self.held_by_the_bare_department("一つ目", "二つ目")
         seen = []
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            seen.append((ns.task, ns.branch, ns.role))
+        def start(ns, extra_attrs):
             path = str(pathlib.Path(self.root) / ns.branch.replace("/", "-"))
             self.g.add_worktree(path, ns.branch, "origin/main")
             provision.mark(path, self.src, {**extra_attrs, "role": ns.role, "session": f"s-{len(seen)}"}, self.g)
             return 0
-        companies = roster.survey(self.cfg, self.ports)[4]
-        company = next(c for c in companies if c["name"] == "src")
-        dept = next(d for d in company["departments"] if os.path.realpath(d["path"]) == os.path.realpath(self.place))
+        company, dept = self.bare_department()
         self.assertEqual(deliver_target.stray_duty(company, dept), "調べ")
-        a = self.ask_args(retire="調べ")
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
-            moved = retire.spread(a, self.ports, company, "調べ", held, task)
+            moved = retire.spread(self.ask_args(retire="調べ"), self.ports, company, "調べ", held, recording_task(seen, start))
         self.assertEqual(moved, 2, buf.getvalue())
         self.assertEqual(seen, [(f"調べ：{h['id'][-6:]}", f"work/ask-{h['id'][-6:]}", "調べ役") for h in held])
         self.assertEqual(wakequeue.queued(self.inbox, self.g.git_dir(self.place)), [])   # 順番待ちは空になり、--retire が畳める
         self.assertIn("順番待ちの 2 件をタスクごとの部署へ回す", buf.getvalue())
+
+    def test_only_a_department_that_has_or_had_the_bare_name_and_is_not_always_is_stray(self):
         # always の部署・タスクごとの名前の部署は、素の名前の部署と見ない
+        self.shape(duty_shape("調べ", "調べ役", "per-ask"))
+        company, _ = self.bare_department()
         self.assertIsNone(deliver_target.stray_duty(company, {"attrs": {"name": "調べ", "lifecycle": gitx.PERSISTENT}}))
-        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": {"name": f"調べ：{held[0]['id'][-6:]}"}}))
+        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": {"name": "調べ：24ace8"}}))
         self.assertEqual(deliver_target.stray_duty(company, {"attrs": {"name": "改名", "former-names": '["調べ"]'}}), "調べ")
 
     def test_ask_to_a_role_without_a_resident_department_starts_one_through_the_task_path(self):

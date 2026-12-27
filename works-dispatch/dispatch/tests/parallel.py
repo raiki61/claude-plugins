@@ -80,6 +80,61 @@ def run_group(ids):
     return result.testsRun, bad, len(result.skipped), time.monotonic() - start
 
 
+class Tally:
+    """回した結果の足し合わせ: 走った数・赤の文の並び・見送りの数・組ごとの秒。"""
+
+    def __init__(self):
+        self.ran, self.bad, self.skipped, self.slow = 0, [], 0, []
+
+    def add(self, name, ran, bad, skipped, secs):
+        self.ran += ran
+        self.bad += bad
+        self.skipped += skipped
+        self.slow.append((secs, name))
+
+
+def run_broken(broken):
+    """読めなかったモジュールの試験を親で回し、元の ImportError の文を返す。"""
+    if not broken:
+        return []
+    result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(unittest.TestSuite(broken))
+    return [f"ERROR: {test.id()}\n{text}" for test, text in result.errors + result.failures]
+
+
+def run_groups(groups, workers, tally):
+    """組ごとに新しいプロセスで並べて回し、結果を tally に足す。"""
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, workers), max_tasks_per_child=1) as pool:
+        futures = {pool.submit(run_group, ids): name for name, ids in groups}
+        for f in concurrent.futures.as_completed(futures):
+            try:
+                tally.add(futures[f], *f.result())
+            except Exception as e:   # 子のプロセスが落ちた（BrokenProcessPool など）。その組の試験は走っていない
+                tally.bad.append(f"ERROR: {futures[f]}\n子のプロセスが落ちた: {e!r}")
+
+
+def print_runs(tally, took, groups, workers):
+    """赤の文と、遅い組と、走った数を出す。"""
+    for text in tally.bad:
+        print("=" * 70)
+        print(text)
+    print("-" * 70)
+    print("遅い組: " + ", ".join(f"{name.rsplit('.', 2)[-2]}.{name.rsplit('.', 1)[-1]} {secs:.0f}s"
+                                  for secs, name in sorted(tally.slow, reverse=True)[:5]))
+    print(f"Ran {tally.ran} tests in {took:.3f}s（{groups} 組・{workers} プロセス）")
+
+
+def broken_promises(pkg, ran, want):
+    """試験の中身の外で赤にする訳の文: 黙って抜けた試験・一時の置き場の消し忘れ。"""
+    out = []
+    if ran != want:
+        out.append(f"集めた試験は {want} 件なのに、走ったのは {ran} 件")
+    left = pkg.leftovers(pkg.ROOT) if pkg.OWNED else []
+    if left:   # 試験か製品のコード（--land の一時の場所など）が一時の物を消し忘れた。親はプロセスの終わりに消える
+        out.append(f"試験の後に一時の置き場に残った物が {len(left)} 件ある（作った所で消す。試験なら scratch か with を使う）: "
+                   + "・".join(left[:10]) + (" ほか" if len(left) > 10 else ""))
+    return out
+
+
 def main(argv):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("-j", type=int, default=int(os.environ.get("DISPATCH_TEST_WORKERS") or 4))
@@ -89,44 +144,16 @@ def main(argv):
         sys.path.insert(0, str(ROOT))
     pkg = importlib.import_module(PACKAGE)   # 回の一時の親を作り、子のプロセスへ TMPDIR で渡す（tests/__init__.py）
     groups, want, broken = collect(args.names)
-    start = time.monotonic()
-    ran, bad, skipped, slow = 0, [], 0, []
-    if broken:
-        result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(unittest.TestSuite(broken))
-        bad += [f"ERROR: {test.id()}\n{text}" for test, text in result.errors + result.failures]
-    with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, args.j), max_tasks_per_child=1) as pool:
-        futures = {pool.submit(run_group, ids): name for name, ids in groups}
-        for f in concurrent.futures.as_completed(futures):
-            name = futures[f]
-            try:
-                n, b, s, secs = f.result()
-            except Exception as e:   # 子のプロセスが落ちた（BrokenProcessPool など）。その組の試験は走っていない
-                bad.append(f"ERROR: {name}\n子のプロセスが落ちた: {e!r}")
-                continue
-            ran, skipped = ran + n, skipped + s
-            bad += b
-            slow.append((secs, name))
-    took = time.monotonic() - start
-    for text in bad:
-        print("=" * 70)
-        print(text)
-    print("-" * 70)
-    print("遅い組: " + ", ".join(f"{name.rsplit('.', 2)[-2]}.{name.rsplit('.', 1)[-1]} {secs:.0f}s"
-                                  for secs, name in sorted(slow, reverse=True)[:5]))
-    print(f"Ran {ran} tests in {took:.3f}s（{len(groups)} 組・{args.j} プロセス）")
-    if ran != want:
-        bad.append("count")
-        print(f"集めた試験は {want} 件なのに、走ったのは {ran} 件")
-    left = pkg.leftovers(pkg.ROOT) if pkg.OWNED else []
-    if left:   # 試験か製品のコード（--land の一時の場所など）が一時の物を消し忘れた。親はプロセスの終わりに消える
-        bad.append("tmp")
-        print(f"試験の後に一時の置き場に残った物が {len(left)} 件ある（作った所で消す。試験なら scratch か with を使う）: "
-              + "・".join(left[:10]) + (" ほか" if len(left) > 10 else ""))
-    print()
-    if bad:
-        print(f"FAILED (failures={len(bad)})")
+    start, tally = time.monotonic(), Tally()
+    tally.bad += run_broken(broken)
+    run_groups(groups, args.j, tally)
+    print_runs(tally, time.monotonic() - start, len(groups), args.j)
+    outside = broken_promises(pkg, tally.ran, want)
+    print("\n".join([*outside, ""]))
+    if tally.bad or outside:
+        print(f"FAILED (failures={len(tally.bad) + len(outside)})")
         return 1
-    print("OK" + (f" (skipped={skipped})" if skipped else ""))
+    print("OK" + (f" (skipped={tally.skipped})" if tally.skipped else ""))
     return 0
 
 

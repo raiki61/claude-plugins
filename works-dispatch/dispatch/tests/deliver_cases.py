@@ -10,6 +10,20 @@ def company(name, root, *depts):
     return {"name": name, "root": root, "departments": list(depts)}
 
 
+def duty_shape(duty, role, lifetime):
+    """受け持ち 1 つと、それを受ける always の役 1 つを書いた会社の形。"""
+    return (f'[[roles]]\nname = "{role}"\nlifetime = "always"\n'
+            f'[[skills]]\nname = "{duty}"\nrole = "{role}"\nlifetime = "{lifetime}"\n')
+
+
+def recording_task(seen, start=lambda ns, extra_attrs: 1):
+    """orders.ask などに渡す、部署の立て方の偽物。頼まれた (部署の名前, ブランチ, 役) を seen に足し、start が返す値（1 は立たなかった）で終わる。"""
+    def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
+        seen.append((ns.task, ns.branch, ns.role))
+        return start(ns, extra_attrs)
+    return task
+
+
 GOOD = """+++
 open = []
 +++

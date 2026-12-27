@@ -5,9 +5,10 @@ import os
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 from .role_cases import SHAPE
-from .worlds import FlowWorld
+from .worlds import FlowWorld, summary_file
 import deliver_close
 import inboxio
 import installed
@@ -39,10 +40,10 @@ class FlowCheck(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("【試験】緑", self.deliver_notices()[0]["text"])
 
-    def test_deliver_check_of_the_role_stops_the_delivery_until_it_passes(self):
-        # 何を確かめるかは会社の側のスクリプト（ここでは「要約が reference/ を挙げていなければ 1」）。dispatch は走らせて終わりの値を見るだけ
-        script = pathlib.Path(self.root).parent / "gate.py"
-        got = pathlib.Path(self.root).parent / "gate.json"
+    def gate(self):
+        """要約が reference/ を挙げていなければ 1 で終わる検査の台本を、役の結果報告の検査（deliver_check）に置く。台本が受け取った入力と
+        走った場所（cwd）を書き残すファイル。何を確かめるかは会社の側の台本の仕事で、dispatch は走らせて終わりの値を見るだけ。"""
+        script, got = (pathlib.Path(self.root).parent / name for name in ("gate.py", "gate.json"))
         script.write_text("import json, os, sys\n"
                           "p = json.load(sys.stdin)\n"
                           f"open({str(got)!r}, 'w', encoding='utf-8').write(json.dumps({{**p, 'cwd': os.getcwd()}}))\n"
@@ -51,56 +52,53 @@ class FlowCheck(FlowWorld, unittest.TestCase):
                           "    sys.exit(1)\n", encoding="utf-8")
         command = " ".join(f'"{pathlib.Path(x).as_posix()}"' for x in (sys.executable, script))
         self.shape(f'[[roles]]\nname = "調べ役"\ndeliver_check = {json.dumps(command)}\n')
+        return got
+
+    def test_deliver_check_of_the_role_stops_the_delivery_until_it_passes(self):
+        self.gate()
         summary = self.ask_then_summary(GOOD)
-        rc, out = self.main(self.place, "--deliver", summary, "--dry-run")
-        self.assertEqual(rc, 2, out)   # --dry-run でも検査する（送る前に通るかを見られる）
-        rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 2, out)
+        self.expect(2, self.place, "--deliver", summary, "--dry-run")   # --dry-run でも検査する（送る前に通るかを見られる）
+        out = self.expect(2, self.place, "--deliver", summary)
         self.assertIn("送らなかった: 結果報告の検査が通らなかった（終了の値 1）", out)
         self.assertIn("  reference/ に無い URL: https://example.com/spec", out)
         self.assertEqual(out.rstrip().splitlines()[-1], deliver_front.REDO)
         self.assertEqual(self.prompts(), [])
         self.assertNotIn("delivered", self.g.worktree_attrs(self.place))
+        summary_file(self.root, GOOD.replace("open = []", '[[open]]\nquestion = "写しは reference/spec.md"'))
+        out = self.expect(0, self.place, "--deliver", summary)
+        self.assertIn("結果報告の検査が通った", out)
+        self.assertEqual(len(self.deliver_notices()), 1)
+
+    def test_deliver_check_of_the_role_reads_the_summary_and_its_facts_at_the_department_place(self):
+        got = self.gate()
+        self.main(self.place, "--deliver", self.ask_then_summary(GOOD))
         payload = json.loads(got.read_text(encoding="utf-8"))
-        attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual((payload["role"], payload["ask"], payload["branch"]), ("調べ役", attrs["ask"], "dept/a"))
+        self.assertEqual((payload["role"], payload["ask"], payload["branch"]),
+                         ("調べ役", self.g.worktree_attrs(self.place)["ask"], "dept/a"))
         self.assertEqual(os.path.realpath(payload["cwd"]), os.path.realpath(self.place))   # 部署の作業場のルートで走る
         self.assertEqual(payload["place"], payload["cwd"])
         self.assertIn("決め手", payload["items"])
         self.assertTrue(payload["summary"].startswith("## 結論\n直した。"))
         # 会社の側の台本は版を表示に使う（3c9a61）。版の番号は無く、置き場の外（この試験）では None（docs/adr/0078）
         self.assertEqual(payload["version"], installed.plugin_version())
-        pathlib.Path(summary).write_text(GOOD.replace("open = []", '[[open]]\nquestion = "写しは reference/spec.md"'), encoding="utf-8")
-        rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 0, out)
-        self.assertIn("結果報告の検査が通った", out)
-        self.assertEqual(len(self.deliver_notices()), 1)
 
     def test_a_role_that_lists_the_review_item_needs_the_review_in_the_front_matter(self):
         # 役の deliver に「見直し」を書いた会社だけ、main に入れる前の見直しを結果報告で確かめる（タスク 5c841f）
         self.shape('[[roles]]\nname = "調べ役"\ndeliver = ["結論", "決め手", "見直し", "未解決の質問", "ブランチ"]\n')
         summary = self.ask_then_summary(GOOD)
-        rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 2, out)
+        out = self.expect(2, self.place, "--deliver", summary)
         self.assertIn("見直し（頭書きの [review] が無い", out)
         self.assertIn("[review]", out)   # 書き方の例
         self.assertEqual(out.rstrip().splitlines()[-1], deliver_front.REDO)
-        self.assertEqual(self.deliver_notices(), [])
         # 本文の見出しで書いた物は送らない（頭書きに移させる）
-        pathlib.Path(summary).write_text(GOOD + "\n## 見直し\ninspector が見た\n", encoding="utf-8")
-        rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 2, out)
-        self.assertIn(deliver_front.REVIEW_IN_BODY, out)
+        summary_file(self.root, GOOD + "\n## 見直し\ninspector が見た\n")
+        self.assertIn(deliver_front.REVIEW_IN_BODY, self.expect(2, self.place, "--deliver", summary))
+        summary_file(self.root, GOOD.replace("open = []", 'open = []\n[review]\nby = "none"'))
+        self.assertIn("why が無いか空", self.expect(2, self.place, "--deliver", summary))
         self.assertEqual(self.deliver_notices(), [])
-        pathlib.Path(summary).write_text(GOOD.replace("open = []", 'open = []\n[review]\nby = "none"'), encoding="utf-8")
-        rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 2, out)
-        self.assertIn("why が無いか空", out)
-        pathlib.Path(summary).write_text(GOOD.replace("open = []", 'open = []\n[review]\nby = "inspector"\nverdict = "pass"'),
-                                         encoding="utf-8")
-        rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 0, out)
-        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
+        summary_file(self.root, GOOD.replace("open = []", 'open = []\n[review]\nby = "inspector"\nverdict = "pass"'))
+        self.expect(0, self.place, "--deliver", summary)
+        (row,) = self.reports()
         self.assertEqual(row["review"], {"by": "inspector", "verdict": "pass"})   # ログの行にも構造で残す（後で数えられる）
         text = pathlib.Path(row["file"]).read_text(encoding="utf-8")
         self.assertIn("## 見直し\nconvergence-loops の inspector: 通った（pass）", text)
@@ -369,44 +367,47 @@ class FlowCheck(FlowWorld, unittest.TestCase):
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], deliver_close.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 
-    def test_a_task_from_an_outside_requester_comes_back_by_the_ledger_without_a_notice(self):
-        # Claude Code の会話を持たない依頼元（Muse など）が、会話の外から CLI で頼んだタスク（--via cli --from-name）: 依頼元は外の依頼元
-        # 「cli:<名前>」になり、結果報告は待ち受けも会話も探さず、知らせを置かず、台帳の結果報告の行だけで返して結果報告済みにする。依頼元は
-        # --todo <タスク番号> --json の reports で要約のファイルを引く（設計 docs/specs/2026-12-16-outside-requester-design.md の 3・4）
-        inside = self.ports.env
-        self.addCleanup(setattr, self.ports, "env", inside)
-        self.ports.env = {k: v for k, v in inside.items() if k != "CLAUDE_CODE_SESSION_ID"}
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--via", "cli", "--from-name", "muse")
-        self.ports.env = inside
-        self.assertEqual(rc, 0, out)
+    def type_outside(self, *argv):
+        """Claude Code の会話の外の CLI から、外の依頼元 muse として本社で打つ。出力。"""
+        outside = {k: v for k, v in self.ports.env.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        with mock.patch.object(self.ports, "env", outside):
+            return self.expect(0, self.src, *argv, "--via", "cli", "--from-name", "muse")
+
+    def asked_by_an_outsider(self):
+        """外の依頼元 muse が頼み、部署が受けたところ。部署の属性。"""
+        self.type_outside("--ask", "調べ", "--text", "調べて")
         self.take_queued()
-        attrs = self.g.worktree_attrs(self.place)
+        self.ports.term.writes.clear()
+        return self.g.worktree_attrs(self.place)
+
+    # Claude Code の会話を持たない依頼元（Muse など）が、会話の外から CLI で頼んだタスク（--via cli --from-name）。設計は
+    # docs/specs/2026-12-16-outside-requester-design.md の 3・4
+    def test_a_task_and_its_notes_from_an_outside_requester_carry_the_outside_name(self):
+        attrs = self.asked_by_an_outsider()
         self.assertEqual((attrs["boss"], attrs.get("boss-session")), ("cli:muse", None))
-        asked = next(r for r in deliver.records(self.inbox) if r.get("kind") == "ask" and r.get("id") == attrs["ask"])
+        asked = next(r for r in self.logged("ask") if r.get("id") == attrs["ask"])
         self.assertEqual((asked["from"]["name"], asked["via"], asked.get("cause")), ("cli:muse", "cli", None))
         # 同じ依頼元の足しの行も、同じ外の依頼元の名前で書く（inboxio.requester_name）
-        self.ports.env = {k: v for k, v in inside.items() if k != "CLAUDE_CODE_SESSION_ID"}
-        rc, out = self.main(self.src, "--note", attrs["ask"], "--text", "足し", "--via", "cli", "--from-name", "muse")
-        self.ports.env = inside
-        self.assertEqual(rc, 0, out)
-        noted = [r for r in deliver.records(self.inbox) if r.get("kind") == "note" and r.get("ask") == attrs["ask"] and r.get("via")]
+        self.type_outside("--note", attrs["ask"], "--text", "足し")
+        noted = [r for r in self.logged("note") if r.get("ask") == attrs["ask"] and r.get("via")]
         self.assertEqual({r["from"]["name"] for r in noted}, {"cli:muse"})
-        self.ports.term.writes.clear()
-        summary = pathlib.Path(self.root).parent / "summary.md"
-        summary.write_text(GOOD, encoding="utf-8")
-        rc, out = self.main(self.place, "--deliver", str(summary))   # まだ渡っていない足しは、外の依頼元の物でも先に会話へ渡して止まる
-        self.assertEqual(rc, 2, out)
-        self.assertIn("足し", out)
+        # まだ渡っていない足しは、外の依頼元の物でも、結果報告より先に会話へ渡して止まる
+        summary = summary_file(self.root, GOOD)
+        self.assertIn("足し", self.expect(2, self.place, "--deliver", summary))
+        self.expect(0, self.place, "--deliver", summary)
+
+    def test_a_task_from_an_outside_requester_comes_back_by_the_ledger_without_a_notice(self):
+        # 結果報告は待ち受けも会話も探さず、知らせを置かず、台帳の結果報告の行だけで返して結果報告済みにする。依頼元は
+        # --todo <タスク番号> --json の reports で要約のファイルを引く
+        attrs = self.asked_by_an_outsider()
         before = len(deliver.records(self.inbox))
-        rc, out = self.main(self.place, "--deliver", str(summary))
-        self.assertEqual(rc, 0, out)
+        self.expect(0, self.place, "--deliver", summary_file(self.root, GOOD))
         self.assertEqual(self.prompts(), [])
         self.assertEqual(self.deliver_notices(), [])
         (record,) = [r for r in deliver.records(self.inbox)[before:] if r.get("kind") == "deliver"]
         self.assertEqual((record["status"], record["to"]["name"], record["to"]["wake"]), (deliver_close.OUTSIDE, "cli:muse", None))
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], attrs["ask"])
-        rc, out = self.main(self.src, "--todo", attrs["ask"], "--json", "--all")
-        self.assertEqual(rc, 0, out)
+        out = self.expect(0, self.src, "--todo", attrs["ask"], "--json", "--all")
         self.assertEqual([x["path"] for x in json.loads(out)["reports"][attrs["ask"]]], [record["file"]])
 
     def test_outside_requester_names_never_take_the_name_of_a_department(self):

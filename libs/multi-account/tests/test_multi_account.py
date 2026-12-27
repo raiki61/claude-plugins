@@ -203,6 +203,18 @@ class Cli(unittest.TestCase):
         self.assertIn("nope", err)
 
 
+def absolute_imports(tree):
+    """絶対の import が読むモジュールの、先頭の名前の集合。"""
+    names = [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+    names += [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level == 0]
+    return {name.split(".")[0] for name in names}
+
+
+def relative_imports(tree):
+    """相対の import の文（from . import x など）。"""
+    return [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level > 0]
+
+
 class Boundary(unittest.TestCase):
     """境目（docs/design.md の 3）: 標準ライブラリだけ・3.9 で読める・使う側の言葉と手元の値を持たない。コマンドとライブラリの全部の .py を見る。
     ライブラリの中は相対の import だけで読み合う（写した先の置き場の名前に縛られない）。"""
@@ -217,20 +229,9 @@ class Boundary(unittest.TestCase):
                 ast.parse(text, feature_version=(3, 9))
 
     def test_stdlib_only(self):
-        lib = {p.stem for p in self.files if p.parent.name == "multi_account_lib"}
         seen = set()
         for p, text in self.files.items():
-            mods = set()
-            for n in ast.walk(ast.parse(text)):
-                if isinstance(n, ast.Import):
-                    mods |= {a.name.split(".")[0] for a in n.names}
-                elif isinstance(n, ast.ImportFrom) and n.level == 0:
-                    mods.add((n.module or "").split(".")[0])
-                elif isinstance(n, ast.ImportFrom):
-                    # 相対の import は、同じライブラリの兄弟のモジュールだけを指す
-                    with self.subTest(file=p.name, relative=n.module):
-                        self.assertEqual(n.level, 1)
-                        self.assertIn(n.module, lib)
+            mods = absolute_imports(ast.parse(text))
             if p.name == "multi_account.py":
                 mods.discard("multi_account_lib")   # コマンドだけが隣のライブラリを名前で読む
             seen |= mods
@@ -238,6 +239,14 @@ class Boundary(unittest.TestCase):
                 with self.subTest(file=p.name):
                     self.assertEqual(mods - set(sys.stdlib_module_names), set())
         self.assertTrue(seen, "import が 1 つも拾えない（検査が空振りしている）")
+
+    def test_relative_imports_name_only_the_sibling_modules(self):
+        lib = {p.stem for p in self.files if p.parent.name == "multi_account_lib"}
+        for p, text in self.files.items():
+            for n in relative_imports(ast.parse(text)):
+                with self.subTest(file=p.name, relative=n.module):
+                    self.assertEqual(n.level, 1)
+                    self.assertIn(n.module, lib)
 
     def test_no_user_side_words(self):
         for p, text in self.files.items():

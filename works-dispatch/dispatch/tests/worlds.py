@@ -45,7 +45,39 @@ from nodes import deliver, provision, wake
 BG = re.compile(r"^(claude-a\d) --bg --name ")
 
 
-class FlowWorld:
+def summary_file(root, text):
+    """部署が書いた要約のファイル（一時の場所の summary.md）。そのパス。"""
+    path = pathlib.Path(root).parent / "summary.md"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+class Steps:
+    """入口から打って確かめる試験の短い手。継ぐ側が main（打つ。(終わりの値, 出力) を返す）と inbox（受信箱の置き場）を持つ。"""
+
+    def expect(self, code, cwd, *argv):
+        """cwd で argv を打ち、終わりの値が code なのを確かめる。出力。"""
+        rc, out = self.main(cwd, *argv)
+        self.assertEqual(rc, code, out)
+        return out
+
+    def logged(self, *kinds):
+        """受信箱のログの行のうち、種類（kind）が kinds のどれかの物。"""
+        return [r for r in deliver.records(self.inbox) if r.get("kind") in kinds]
+
+    def reports(self):
+        """受信箱のログの、結果報告の行（知らせの行は status を持たない）。"""
+        return [r for r in self.logged("deliver") if "status" in r]
+
+
+def show_agent(term, pane, agent):
+    """偽物の herdr がペインに付ける会話の印（agent）を替える。None はシェルだけのペイン。"""
+    for p in term._panes:
+        if p["pane_id"] == pane:
+            p["agent"] = agent
+
+
+class FlowWorld(Steps):
     """--ask と --deliver を入口から。依頼元（窓口）は元の clone のペイン P0、部署は worktree の窓 P1。"""
 
     def setUp(self, real=False):
@@ -92,6 +124,10 @@ class FlowWorld:
         self.ports.git = fakegit.Repos(self.g, other)
         return other
 
+    def typed(self):
+        """部署や窓口のペインに打ったコマンドと文（run と prompt）。"""
+        return [w for w in self.ports.term.writes if w[0] in ("run", "prompt")]
+
     def prompts(self):
         return [w for w in self.ports.term.writes if w[0] == "prompt"]
 
@@ -120,18 +156,14 @@ class FlowWorld:
         herdr がペインの会話の印を残したままの形（まっさらな環境での 6 回目の試しの 1）。"""
         self.ports.term.talking.discard(self.window)
         if not keep_mark:
-            for p in self.ports.term._panes:
-                if p["pane_id"] == self.window:
-                    p["agent"] = None
+            show_agent(self.ports.term, self.window, None)
         real_run = self.ports.term.run
 
         def run(pane, command):   # attach を打つと、窓に会話が戻る
             real_run(pane, command)
             if " attach " in command:
                 self.ports.term.talking.add(pane)
-                for p in self.ports.term._panes:
-                    if p["pane_id"] == pane:
-                        p["agent"] = "claude"
+                show_agent(self.ports.term, pane, "claude")
         self.ports.term.run = run
 
     def ask_args(self, **given):
@@ -147,9 +179,7 @@ class FlowWorld:
         if not wake.pending(self.g.worktree_attrs(self.place)):
             self.take_queued()
         self.ports.term.writes.clear()
-        summary = pathlib.Path(self.root).parent / "summary.md"
-        summary.write_text(text, encoding="utf-8")
-        return str(summary)
+        return summary_file(self.root, text)
 
     def push_from_the_department(self, files):
         """部署が --land を通さずに、部署の作業場から手でメインブランチへ push した形（git push origin HEAD:main）。入れた commit を返す。"""
