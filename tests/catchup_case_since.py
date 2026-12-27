@@ -574,14 +574,12 @@ def _branch_fakes(moved: bool, oids: Mapping[str, Oid]) -> Iterator[None]:
     switched = (["ブランチ feat-x: main から切り替えた"], True) if moved \
         else (["ブランチ feat-x: 未コミットの変更 1 件があるので切り替えない（ローカルは main のまま）"], False)
 
-    def resolve(token: str, repo_opt: Optional[str]) -> catchup_fetch.Target:
-        return catchup_fetch.NoTarget() if token == "this" else catchup_fetch.BranchRef(Branch("feat-x"))
-
     def local(tree: Optional[changemap.ChangeTree], why: str, derived: Optional[int] = None, pr_head: Optional[Oid] = None,
               cwd: extcmd.Where = None, derived_kind: str = "issue") -> str:
         return "LOCAL"
 
-    with (swap(catchup_fetch, catchup_fetch.resolve_target)(resolve),
+    with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token, repo_opt: catchup_fetch.BranchRef(Branch("feat-x"))),
+          swap(catchup_fetch, catchup_fetch.resolve_this)(lambda repo_opt: catchup_fetch.NoTarget()),
           swap(catchup_switch, catchup_switch.switch_to_branch)(lambda name, cwd=None: switched),
           swap(catchup_fetch, catchup_fetch.gh_try)(lambda *args: ""),
           swap(localgit, localgit.commit_oid)(lambda token, cwd=None: oids.get(token)),

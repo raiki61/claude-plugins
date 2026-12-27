@@ -520,15 +520,15 @@ class GitFailure(unittest.TestCase):
         keep(self, swap(localgit, localgit.repo_top)(lambda cwd=None: None))
 
     def test_git_failure_is_none_not_empty(self) -> None:
-        """timeout などで落ちたのを ([], []) で返すと、呼び手が「変更なし」「未コミットの変更なし」と断定する。"""
+        """timeout などで落ちたのを空の木で返すと、呼び手が「変更なし」「未コミットの変更なし」と断定する。"""
         with git_answers(lambda a: None):
-            self.assertEqual(changemap.commit_tree("a..b"), (None, None))
-            self.assertEqual(changemap.working_tree(), (None, None))
+            self.assertIsNone(changemap.commit_tree("a..b"))
+            self.assertIsNone(changemap.working_tree())
 
     def test_clean_tree_is_still_empty(self) -> None:
         with git_answers(lambda a: ""):
-            self.assertEqual(changemap.working_tree(), ([], []))
-            self.assertEqual(changemap.commit_tree("a..b"), ([], []))
+            self.assertEqual(changemap.working_tree(), changemap.ChangeTree([], []))
+            self.assertEqual(changemap.commit_tree("a..b"), changemap.ChangeTree([], []))
 
 
 @unittest.skipUnless(shutil.which("git"), "git が無い")

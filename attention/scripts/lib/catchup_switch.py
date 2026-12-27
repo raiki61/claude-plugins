@@ -216,17 +216,19 @@ def _fetch_failure(done: extcmd.Done, num: int, node: PullRequest, fork: Optiona
 def track_fork(top: Top, branch: Branch, num: int, node: PullRequest, fork: Fork, origin: str) -> list[str]:
     """fork の PR のブランチに追跡先がなければ、gh pr checkout と同じ物を書く——PR が maintainer の push を許していれば
     fork の URL の refs/heads/<head>（pull も push もそこへ）、そうでなければ origin の refs/pull/N/head（pull は
-    効き、push は上流名が違うので git が拒む）。書けなかった key を返す。
+    効き、push は上流名が違うので git が拒む）。書けなかった所で止め、書いていない key を返す。
     作った回かどうかでなく merge の有無で決める（gh の missingMergeConfigForBranch と同じ）。作った直後に落ちたか書けなかった
-    ブランチも、次の回に揃う。merge は最後に書くので、在れば 3 つとも書けている。人が付けた追跡先は替えない。"""
+    ブランチも、次の回に揃う。merge は前の 2 つが書けた後にだけ書くので、在れば 3 つとも書けている。人が付けた物も、merge が在れば替えない。"""
     # 終了の値 1 が「その key はない」。読めなかった回（ほかの値・時間切れ）は、在るかもしれないので書かない
     if localgit.run("config", "--get", f"branch.{branch}.merge", cwd=top).code != 1:
         return []
     remote, merge = "origin", pull_ref(num)
     if node.maintainer_can_modify and fork.repo:
         remote, merge = gitremote.swap_repo(origin, fork.repo.slug), f"refs/heads/{node.head_ref}"
-    return [k for k, v in (("remote", remote), ("pushRemote", remote), ("merge", merge))
-            if localgit.git("config", f"branch.{branch}.{k}", v, cwd=top) is None]
+    left = [("remote", remote), ("pushRemote", remote), ("merge", merge)]
+    while left and localgit.git("config", f"branch.{branch}.{left[0][0]}", left[0][1], cwd=top) is not None:
+        left.pop(0)
+    return [key for key, _ in left]
 
 
 class Here(NamedTuple):

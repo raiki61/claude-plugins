@@ -2,8 +2,11 @@
 ケースの台本 catchup-switch-case.py と、でたらめな順の操作で回す catchup_switch_machine.py が使う。"""
 from __future__ import annotations
 
+import contextlib
+import itertools
 import os
 import subprocess
+from collections.abc import Callable
 from typing import Optional, TYPE_CHECKING
 
 from catchup_case_fixtures import Head, pr, PrAnswer  # attention/scripts/ を sys.path に足す
@@ -100,17 +103,23 @@ class Died(BaseException):
     """処理が途中で落ちたことの代わり。後始末の except に受けられないよう、Exception にしない"""
 
 
+def instead_of_write(nth: int, act: Callable[[], None]) -> contextlib.AbstractContextManager[None]:
+    """追跡先の設定の nth 番目（0 から）の書き込みを、書かずに act に替える。act が落ちなければ、その 1 個だけ書けなかった事になる。"""
+    count, real = itertools.count(), localgit.git
+
+    def git_but_one(*args: str, cwd: extcmd.Where = None) -> Optional[str]:
+        if args[0] == "config" and args[1].startswith("branch.") and next(count) == nth:
+            act()
+            return None
+        return real(*args, cwd=cwd)
+    return swap(localgit, localgit.git)(git_but_one)
+
+
 def call_dying(repo: str, n: catchup_node.PullRequest, writes: int) -> bool:
     """追跡先の設定を writes 個書いた後、次の 1 個の手前で落ちる切り替え。書く物が残らず最後まで動いたら False。"""
-    left, real = [writes], localgit.git
-
-    def dying(*args: str, cwd: extcmd.Where = None) -> Optional[str]:
-        if args[0] == "config" and args[1].startswith("branch."):
-            if not left[0]:
-                raise Died
-            left[0] -= 1
-        return real(*args, cwd=cwd)
-    with swap(localgit, localgit.git)(dying):
+    def die() -> None:
+        raise Died
+    with instead_of_write(writes, die):
         try:
             call(repo, n)
         except Died:

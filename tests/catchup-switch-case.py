@@ -35,7 +35,8 @@ for _stream in (sys.stdout, sys.stderr):
 
 from catchup_case_fixtures import HeadRepository, issue, pr, PrAnswer  # noqa: E402
 from catchup_switch_fixtures import (  # noqa: E402
-    call, call_dying, current, git, GIT, head_at, HEAD_REF, heads, make_origin, make_repo, new_commit, node, NUM, read, REPO, tracking, write,
+    call, call_dying, current, git, GIT, head_at, HEAD_REF, heads, instead_of_write, make_origin, make_repo, new_commit, node, NUM, read, REPO, tracking,
+    write,
 )
 import catchup_local  # noqa: E402
 import catchup_node  # noqa: E402
@@ -379,7 +380,7 @@ def _fork_remote(tmp: str) -> str:
 def _fork_tracking(tmp: str) -> str:
     """fork の PR のブランチの追跡先は、作った回が途中で落ちても（書いた数が 0〜2 個のどこでも）、次の回に揃う——既に居る回も、main から
     移る回も同じ。/my-turn の --sync は追跡先で PR のブランチと見分けるので、欠けたままだと「/catchup で切り替えて」と返り続ける。
-    人が付けた追跡先は替えない。"""
+    1 個だけ書けなかった回も、次の回に揃う。在る追跡先（merge）は替えない。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
     head = new_commit(repo, "main", "on-fork")
@@ -395,7 +396,11 @@ def _fork_tracking(tmp: str) -> str:
         want[f"died_after_{writes}"] = died and on == "fork-feat" and tracking(repo, "fork-feat") == whole
         git(repo, "switch", "-q", "main")
         git(repo, "branch", "-q", "-D", "fork-feat")
+    with instead_of_write(0, lambda: None):   # 1 個目だけ書けない（錠を持たれていたのがその間だけ）。後の 2 個を書くと、揃ったように見える
+        out, _ = call(repo, n)
+    want["one_failed_write"] = "branch.fork-feat.remote / pushRemote / merge" in out and not any(tracking(repo, "fork-feat"))
     call(repo, n)
+    want["whole_after_failed_write"] = tracking(repo, "fork-feat") == whole
     git(repo, "config", "branch.fork-feat.merge", "refs/heads/mine")
     call(repo, n)
     want["own_tracking_kept"] = tracking(repo, "fork-feat")[2] == "refs/heads/mine"

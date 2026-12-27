@@ -3,8 +3,8 @@
 fork の PR 1 件のブランチへの切り替えに、途中で落ちる切り替え・設定を書けない切り替え・人の編集と commit・main に戻る・手で付けた追跡先・
 ブランチの削除を混ぜる。比べる相手（模型）は、今のブランチ・ブランチごとの先端・未コミットの編集・追跡先の決まりだけを持つ。
 
-守る事: 切り替えは、人の commit と未コミットの編集を失わず、編集が在れば移らない。切り替えに成功したブランチは追跡先が揃い、人が付けた
-追跡先は替わらない。操作の列は Hypothesis（https://hypothesis.readthedocs.io/en/latest/stateful.html ）が作り、崩れたら短く縮めた列を出す。"""
+守る事: 切り替えは、人の commit と未コミットの編集を失わず、編集が在れば移らない。切り替えに成功したブランチは追跡先が揃い、在る
+追跡先（merge）は替わらない。操作の列は Hypothesis（https://hypothesis.readthedocs.io/en/latest/stateful.html ）が作り、崩れたら短く縮めた列を出す。"""
 from __future__ import annotations
 
 import os
@@ -14,7 +14,7 @@ import hypothesis
 from hypothesis import strategies as st
 from hypothesis.stateful import invariant, precondition, rule, RuleBasedStateMachine, run_state_machine_as_test
 
-from catchup_switch_fixtures import call, call_dying, current, git, head_at, make_origin, make_repo, new_commit, node, NUM, read, tracking, write
+from catchup_switch_fixtures import call, call_dying, current, git, head_at, instead_of_write, make_origin, make_repo, new_commit, node, NUM, read, tracking, write
 
 BRANCH = "fork-feat"
 PULL = f"refs/pull/{NUM}/head"
@@ -77,6 +77,13 @@ class SwitchMachine(RuleBasedStateMachine):
         finally:
             os.remove(lock)
         assert (f"branch.{BRANCH}.remote" in out) == (self.move() and not self.merge), out
+
+    @rule(nth=st.integers(0, 2))
+    def switch_with_one_failed_write(self, nth: int) -> None:
+        """追跡先の書き込みの 1 個だけが失敗する（ほかの処理が設定の錠を持っていたのが、その間だけだった）。"""
+        with instead_of_write(nth, lambda: None):
+            out, _ = call(self.repo, self.pr)
+        assert (f"branch.{BRANCH}." in out) == (self.move() and not self.merge), out
 
     @rule()
     def edit(self) -> None:
