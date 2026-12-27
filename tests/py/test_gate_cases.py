@@ -52,4 +52,6 @@ CASES = [
 
 @pytest.mark.parametrize("row", CASES)
 def test_gate(row, tmp_path):
-    check(row._replace(args=tuple(arg.replace("«WORK»", str(tmp_path / "work")) for arg in row.args)))
+    # 台本の中の読み手の代役は、起動する Python と、答えを組む coldread-reply.py を環境から取る
+    reader = {"CR_PY": PYTHON, "CR_REPLY_PY": (REPO / "tests" / "coldread-reply.py").as_posix()}
+    check(row._replace(args=tuple(arg.replace("«WORK»", str(tmp_path / "work")) for arg in row.args)), **reader)

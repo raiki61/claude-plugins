@@ -35,8 +35,17 @@ POST = """gh issue comment 1 --body-file - <<'EOF'
 EOF"""   # どの試験でもよいときの投稿
 
 
+def _of_a_plugin(module):
+    """このリポジトリの、試験でない所から読んだモジュールか"""
+    places = [pathlib.Path(place) for place in (getattr(module, "__file__", None), *getattr(module, "__path__", ())) if place]
+    return any(place.is_relative_to(REPO) and "tests" not in place.relative_to(REPO).parts for place in places)
+
+
 def load(path, name=None):
-    """path の Python のファイルを、新しいモジュールとして読む"""
+    """path の Python のファイルを、新しいモジュールとして読む。前に読んだプラグインの部品は忘れさせる——プラグインは 1 つずつ配られ、
+    別のプラグインが同じ名前の部品（vendor など）を持つので、1 つのプロセスで続けて読むと、前の物を使い回して取り違える"""
+    for loaded in [loaded for loaded, module in list(sys.modules.items()) if _of_a_plugin(module)]:
+        del sys.modules[loaded]
     spec = importlib.util.spec_from_file_location(name or path.stem.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
