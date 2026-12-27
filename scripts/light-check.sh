@@ -46,6 +46,17 @@ elif [ "$hooks" != .githooks ]; then
     echo "light-check: core.hooksPath が $hooks で、.githooks でない（main への push の前の軽い検査が回らない）。git config core.hooksPath .githooks で直す"
     exit 1
 fi
+# optional <名前> <赤のときの文>: 同じ版のツールを用意できない機械では終わりの値 3 を返す台本 scripts/<名前>.sh を回す。3 なら見送りの行を出して
+# 続け（main に入った後の CI が回す）、ほかの 0 でない値なら赤で止める
+optional() {
+    local rc=0
+    bash "scripts/$1.sh" || rc=$?
+    case $rc in
+        0) ;;
+        3) echo "light-check: $1 を見送った（上の訳${3-。main に入った後の CI が回す}）" ;;
+        *) echo "light-check: $1 が$2（上の行を直す）"; exit 1 ;;
+    esac
+}
 PY_BIN=$(command -v python3 || command -v python || true)
 [ -n "$PY_BIN" ] || { echo "light-check: python3 / python が PATH に無い"; exit 2; }
 "$PY_BIN" scripts/shared-copies.py
@@ -70,53 +81,18 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # 線と訳は scripts/code-dirt.sh の頭）。約 7 秒（vulture は約 1 秒）。持ち主「今朝から
 # リファクタリングをいっぱいしてもらってるが、何もしなければ、また汚れていくでしょ」（2026-12-08、タスク 75911e）。同じ版の ruff・vulture・jscpd を
 # 用意できない機械（uvx・npx が無い・取りに行けない）では見送りの行を出して止めない（main に入った後の CI が回す）
-cd_rc=0
-bash scripts/code-dirt.sh || cd_rc=$?
-if [ "$cd_rc" = 3 ]; then
-    echo "light-check: code-dirt を見送った（上の訳。main に入った後の CI が回す）"
-elif [ "$cd_rc" != 0 ]; then
-    echo "light-check: code-dirt が汚れか定義されていない名前か使われていないコードを出した（上の行を直す）"
-    exit 1
-fi
+optional code-dirt 汚れか定義されていない名前か使われていないコードを出した
 # 静的検査の shellcheck（CI と同じ版。足した訳と版の選び方は scripts/shellcheck.sh の頭）。同じ版を用意できない機械（uv が無い・PyPI に届かない）では
 # 見送りの行を出して止めない。tests/run.sh もローカルに shellcheck が無ければ見送り、入った後の CI がどの OS でも回す（docs/reform/ledger.md のタスク c2aa8f）
-sc_rc=0
-bash scripts/shellcheck.sh || sc_rc=$?
-if [ "$sc_rc" = 3 ]; then
-    echo "light-check: shellcheck を見送った（上の訳。main に入った後の CI が回す）"
-elif [ "$sc_rc" != 0 ]; then
-    echo "light-check: shellcheck が指摘を出した（上の行を直す）"
-    exit 1
-fi
+optional shellcheck 指摘を出した
 # workflow の書き方の検査 actionlint（CI と同じ版。足した訳と版の選び方は scripts/actionlint.sh の頭）。shellcheck と同じく、用意できない機械では見送る
-al_rc=0
-bash scripts/actionlint.sh || al_rc=$?
-if [ "$al_rc" = 3 ]; then
-    echo "light-check: actionlint を見送った（上の訳。main に入った後の CI が回す）"
-elif [ "$al_rc" != 0 ]; then
-    echo "light-check: actionlint が指摘を出した（上の行を直す）"
-    exit 1
-fi
+optional actionlint 指摘を出した
 # GitHub Actions の設定の検査 zizmor（外の action の SHA 固定・checkout の資格情報の残りなど。CI と同じ版。訳と版の選び方は scripts/zizmor.sh の頭）。
 # 用意できない機械では見送る
-zz_rc=0
-bash scripts/zizmor.sh || zz_rc=$?
-if [ "$zz_rc" = 3 ]; then
-    echo "light-check: zizmor を見送った（上の訳。main に入った後の CI が回す）"
-elif [ "$zz_rc" != 0 ]; then
-    echo "light-check: zizmor が指摘を出した（上の行を直す）"
-    exit 1
-fi
+optional zizmor 指摘を出した
 # 1 行目が feat か fix の commit に本文が在るか（gitlint の B6。設定と訳はルートの .gitlint と scripts/commit-body.sh の頭）。決まりを文で頼むだけでは
 # 3 割の commit にしか届かなかった（2026-12-20 の測り。docs/reform/ledger.md のタスク 8d1492）。用意できない機械では見送る（CI では回さない）
-cb_rc=0
-bash scripts/commit-body.sh || cb_rc=$?
-if [ "$cb_rc" = 3 ]; then
-    echo "light-check: commit-body を見送った（上の訳）"
-elif [ "$cb_rc" != 0 ]; then
-    echo "light-check: commit-body が本文の無い feat・fix の commit を出した（上の行を直す）"
-    exit 1
-fi
+optional commit-body "本文の無い feat・fix の commit を出した" ""
 # モジュールの依存の向きの検査 Tach（CI と同じ版。足した訳と版の選び方は scripts/tach.sh の頭。docs/standards/module-boundaries.md の決まり 2〜4）。
 # 同じ版の tach が PATH に無い機械では見送りの行を出して止めない（ローカルのマシンに入れるかは持ち主の決め待ち。main に入った後の CI が回す）
 # 見送りは 1 行にまとめる（台本の訳の行を、見送りの行の中に入れて出す）

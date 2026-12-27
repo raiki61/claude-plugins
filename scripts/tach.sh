@@ -12,9 +12,8 @@
 # 終わりの値: 0 は指摘なし（tach.toml が 1 つも無いときも）、1 は指摘あり、3 は同じ版の tach が無い。3 を赤にするか見送りにするかは呼ぶ側が決める。
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-pin() { tr -d '\r' < "$ROOT/scripts/lint-requirements.txt" | sed -n "s/^$1==\([0-9.]*\)\$/\1/p"; }  # 版の正本 scripts/lint-requirements.txt から読む
-TACH_VERSION=$(pin tach)
-[ -n "$TACH_VERSION" ] || { echo "tach.sh: scripts/lint-requirements.txt に tach==<版> の行が無い"; exit 1; }
+. "$ROOT/scripts/pinned.sh"
+TACH_VERSION=$(pin tach) || exit 1
 cd "$ROOT" || exit 1
 shopt -s nullglob
 tomls=(*/tach.toml)
