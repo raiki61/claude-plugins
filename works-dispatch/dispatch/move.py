@@ -295,7 +295,7 @@ class _Once:
 
     def _waiting(self, token):
         """使用上限で待つ 1 件（movehold.Waiting）。token は待ちの印に書いた字（まだなら None）。"""
-        return movehold.Waiting(self.company, self.dept, token, self.notes)
+        return movehold.Waiting(self.target(), token, self.notes)
 
     def limited_now(self):
         """--if-limited で、今のアカウントがまだ使える（一時の混み合い・待った後に戻った）なら、移さずに待つか続きの知らせを渡す。"""

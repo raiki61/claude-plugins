@@ -37,16 +37,11 @@ GO_ON = ("続きの知らせです: 前のターンは、提供元が要求を�
 
 @dataclasses.dataclass(frozen=True)
 class Waiting:
-    """使用上限で待つ部署か窓口（会社 company の dept）の 1 回の --move。token は待ちの印（company.limit-hold）にこの処理が書いた字
-    （まだ書いていなければ None）、notes は先に出す注記の並び。"""
-    company: dict
-    dept: dict
+    """使用上限で待つ 1 回の --move。target は待つ部署か窓口、token は待ちの印（company.limit-hold）にこの処理が書いた字（まだ書いていなければ
+    None）、notes は先に出す注記の並び。"""
+    target: movestop.Target
     token: str | None
     notes: list
-
-    @property
-    def where(self):
-        return f"{self.company['name']}/{self.dept['attrs'].get('name') or self.dept['branch']}"
 
     def say(self, line):
         """注記と 1 行を出す。"""
@@ -107,14 +102,14 @@ def stay(w, pane, ports):
     status = (ports.term.agent(pane) or {}).get("agent_status")
     if status in movestop.BUSY:
         _unhold(w, ports)
-        w.say(f"待つのをやめた: {w.where} の会話はもう動いている（{status}）")
+        w.say(f"待つのをやめた: {w.target.where} の会話はもう動いている（{status}）")
         return 0
     box = chat.typed(ports.term.read(pane, 40, ansi=True))
-    if wakenames.own_typed(box, w.dept["attrs"]):
+    if wakenames.own_typed(box, w.target.attrs):
         box = ""   # 機械が打って残ったコマンド（wakenames.own_typed）は、会話を止めれば一緒に消える
     if box:
         now = ports.now()
-        w.say(f"待つ: {w.where} の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在る（持ち主が打ちかけの字を消さない）"
+        w.say(f"待つ: {w.target.where} の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在る（持ち主が打ちかけの字を消さない）"
               f"。{timex.local(now + WAIT, '%H:%M')} に見直す")
         return {"until": now + WAIT, "token": w.token}
     return None
@@ -123,11 +118,11 @@ def stay(w, pane, ports):
 def _unhold(w, ports):
     """待ちの印がまだこの処理の字なら外す（後から待ち始めた --move の字は消さない）。"""
     try:
-        now_mark = (ports.attrs(w.dept["path"]) or {}).get(wakenames.LIMIT_HOLD)
+        now_mark = (ports.attrs(w.target.dept["path"]) or {}).get(wakenames.LIMIT_HOLD)
     except (gitx.GitError, OSError):
         return
     if now_mark == w.token:
-        provision.mark(w.dept["path"], w.company["root"], {wakenames.LIMIT_HOLD: None}, ports.git)
+        w.target.mark({wakenames.LIMIT_HOLD: None}, ports)
 
 
 def _tries(inbox, place, now):
@@ -139,7 +134,7 @@ def _tries(inbox, place, now):
 def hold(w, ports, ranked, mine, why):
     """--if-limited で移さずに待つ（w は Waiting、mine は今のアカウントの見立て）。初めて待つ（w.token が None）ときは、待ちの印（company.limit-hold）をこの処理の字で書き（前に待って
     いた処理は、印が替わったのを見てやめる）、ログに kind moved・status waiting で残す。{"until", "token"}。"""
-    company, dept, token = w.company, w.dept, w.token
+    company, dept, token = w.target.company, w.target.dept, w.token
     attrs = dept["attrs"]
     now = ports.now()
     inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
@@ -162,7 +157,7 @@ def go_on(w, talks, mine):
     （_hand_go_on）。知らせは待ちの印の字（w.token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに
     kind nudged で残す。会話が動いていれば置かずにやめ、入力フィールドに人の打ちかけの字が在れば待ち直す（起動し直すと消える）。
     終了の値か待ち。"""
-    company, dept, ports = w.company, w.dept, talks.ports
+    company, dept, ports = w.target.company, w.target.dept, talks.ports
     attrs = dept["attrs"]
     pane = pane_of(dept, ports)
     waiting = stay(w, pane, ports)
@@ -185,9 +180,9 @@ def go_on(w, talks, mine):
         # 渡せなかった（戻せない・起動し直せない）: 印を残して待ち直す（試した回に数えるので、待つ間は延びていく）。知らせはログに残る
         now = ports.now()
         until = now + min(WAIT * 2 ** _tries(inbox, dept["path"], now), LONGEST)
-        w.say(f"待つ: {w.where} の止まった会話に続きの知らせを渡せなかった（{said}）。{timex.local(until, '%H:%M')} に見直す")
+        w.say(f"待つ: {w.target.where} の止まった会話に続きの知らせを渡せなかった（{said}）。{timex.local(until, '%H:%M')} に見直す")
         return {"until": until, "token": w.token}
-    w.say(f"{w.where}: 止まった会話への、アカウント {mine['name']} のまま続ける知らせをログに置いた（窓には打たない。{said}）")
+    w.say(f"{w.target.where}: 止まった会話への、アカウント {mine['name']} のまま続ける知らせをログに置いた（窓には打たない。{said}）")
     _unhold(w, ports)
     return 0
 
