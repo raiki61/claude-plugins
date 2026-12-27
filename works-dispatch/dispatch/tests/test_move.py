@@ -14,6 +14,7 @@ import deptstart
 import limit_hook
 import move
 import movelaunch
+import movestop
 import movetext
 import rolelaunch
 import deliver_target
@@ -343,7 +344,7 @@ class Move(MoveWorld, unittest.TestCase):
                 provision.mark(self.place, self.src, {"job": "d", "session": "s-dept", "account": "a1"}, self.g)
                 self.ports.stop_shells = lambda job, got=shells: got
                 with contextlib.redirect_stdout(io.StringIO()):
-                    why = movelaunch.stop_talk(argparse.Namespace(accounts=()), {"root": self.src}, {"path": self.place}, self.ports)
+                    why = movestop.stop_talk(argparse.Namespace(accounts=()), {"root": self.src}, {"path": self.place}, self.ports)
                 self.assertEqual("4321" in (why or ""), stays)
                 self.assertEqual("session" in self.g.worktree_attrs(self.place), stays)
 
@@ -382,7 +383,7 @@ class FirstText(unittest.TestCase):
 
     def text(self, why, pending, head, inbox=""):
         attrs = {"name": "窓口" if head else "調べ", "ask": "q7", "delivered": None if pending else "q7", "boss-inbox": inbox}
-        return movetext.first_text(attrs, {"branch": "work/q7"}, "a1", "a2", why, head)
+        return movetext.first_text(attrs, {"branch": "work/q7", "head_office": head}, "a1", "a2", why)
 
     def test_each_reason_and_the_ask_state_shape_the_first_text(self):
         inbox = scratch()

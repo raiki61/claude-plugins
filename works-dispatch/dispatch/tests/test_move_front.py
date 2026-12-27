@@ -1,5 +1,5 @@
-"""--move が部署の窓の前に居る物ごとに窓をシェルに戻す形（movelaunch._clear_window）と、戻せないときの訳（launch.front_note）と、
-裏の会話が無いときの claude stop（claudex.stop_session）と、窓口の窓の探し方（movelaunch._desk_pane）と、起動し直した部署の連絡の道。
+"""--move が部署の窓の前に居る物ごとに窓をシェルに戻す形（movestop.DeptTalk._clear_window）と、戻せないときの訳（launch.front_note）と、
+裏の会話が無いときの claude stop（claudex.stop_session）と、窓口の窓の探し方（movestop._desk_pane）と、起動し直した部署の連絡の道。
 git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
 
 import json
@@ -12,6 +12,7 @@ from unittest import mock
 import claudex
 import deptstart
 import movelaunch
+import movestop
 import wakestate
 from nodes import deliver, launch, provision
 from . import scratch
@@ -60,12 +61,12 @@ class MoveFront(MoveWorld, unittest.TestCase):
 
     def test_the_own_talk_is_found_by_whole_words_of_the_command_line(self):
         # herdr は前のコマンドを 1 本の字（cmdline）で返すことがある。--resume=<id> の形も同じ会話
-        dept = {"panes": [{"pane_id": "P", "agent_session": None}]}
         attrs = {"session": "s-dept", "job": "d"}
-        self.assertTrue(movelaunch._own_talk(dept, attrs, "P", ["claude --resume s-dept"]))
-        self.assertTrue(movelaunch._own_talk(dept, attrs, "P", ["claude", "--resume=s-dept"]))
-        self.assertFalse(movelaunch._own_talk(dept, attrs, "P", ["claude --resume s-dept-2"]))
-        self.assertTrue(movelaunch._own_talk({"panes": [{"pane_id": "P", "agent_session": "s-dept"}]}, attrs, "P", ["claude"]))
+        dept = {"attrs": attrs, "panes": [{"pane_id": "P", "agent_session": None}]}
+        self.assertTrue(movestop._own_talk(dept, "P", ["claude --resume s-dept"]))
+        self.assertTrue(movestop._own_talk(dept, "P", ["claude", "--resume=s-dept"]))
+        self.assertFalse(movestop._own_talk(dept, "P", ["claude --resume s-dept-2"]))
+        self.assertTrue(movestop._own_talk({"attrs": attrs, "panes": [{"pane_id": "P", "agent_session": "s-dept"}]}, "P", ["claude"]))
 
     def test_the_departments_own_talk_is_not_ended_in_the_middle_of_a_turn(self):
         self.ports.term.front[self.window] = ["claude-a1", "--resume", "s-dept"]

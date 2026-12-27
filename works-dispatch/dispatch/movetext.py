@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """--move が起動し直した会話へ渡す最初の文（続きへ戻る手がかり・前の会話の引継ぎ・止めた裏の処理）と、ログの why の字。
-会話を止める・起動する所は movelaunch が持つ。movelaunch から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク a25238）。
+会話を止める所は movestop、起動する所は movelaunch が持つ。movelaunch から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク a25238）。
 """
 
 import contextlib
@@ -44,8 +44,10 @@ def _pending_file(attrs):
     return ask, file if os.path.isfile(file) else "受信箱の " + ask + "-ask.md"
 
 
-def first_text(attrs, dept, old, chosen, why, head):
-    """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（タスクとブランチ）を渡す。"""
+def first_text(attrs, dept, old, chosen, why):
+    """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（タスクとブランチ）を渡す。attrs は前の会話を止めた後の
+    属性、dept は部署か窓口の 1 行（tree.build の形）、old と chosen は前と今のアカウント。"""
+    head = bool(dept.get("head_office"))
     text = _OPENINGS.get(why, _MOVED).format(old=old or "-", chosen=chosen) + "前の会話の記憶は引き継いでいない。"
     if head:
         text += (f" まず、この会話の中から works-dispatch の --desk {attrs.get('name') or ''} を打って、窓口の席をこの会話に移す。"
@@ -86,7 +88,7 @@ def handoff(folder):
 
 def dropped_line(idle, shells):
     """前の会話の裏の処理をどうしたかを、新しい会話への最初の文とログに足す文。無ければ空。idle は裏の処理を残してターンを終えた控え
-    （idle_of）、shells は残った裏の Bash を止めた結果（shells_said）。"""
+    （movestop.DeptTalk.idle）、shells は残った裏の Bash を止めた結果（shells_said）。"""
     if not idle:
         return shells_said(shells)
     count = f" {idle['tasks']} 本" if idle.get("tasks") else ""

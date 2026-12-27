@@ -99,7 +99,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。
 - `starts.py` — 受け持ちを起動する流れ。
 - `move.py` — `--move` と `--move --from <アカウント>`。立っている部署か窓口の会話を、ほかのアカウントで起動し直す入口と、1 回分の流れ（設定を読み、移る先を選び、起動し直すか待つかを決める）。
-- `movelaunch.py` — `--move` の起動し直す所（前の会話を止めて移る先で起動し直す）。
+- `movestop.py` — 立っている部署か窓口の会話を、入れ替えるために終える所と、終えた会話へ戻る手（窓の前に居る物の見分け・`/exit` か `claude stop` か・ターンの途中なら止めない守り・残った裏の Bash）。`--move` と、PR の部署の送り直し（`catchups.py`）が使う。会話の終え方を替えるときに直すのはここ。
+- `movelaunch.py` — `--move` の、移る先で新しい会話を起動する所（部署は `--task` と同じ道、窓口は同じペイン）と、結果の残し方（ログ・予約・知らせ）。打たれた `--move` 1 回の値（`Command`）と、決めた移しの値（`Order`）を持つ。
 - `movetext.py` — `--move` が起動し直した会話へ渡す最初の文（続きへ戻る手がかり・前の会話の引継ぎ・止めた裏の処理）と、受信箱のログの `moved` の行の `why`（起動し直した訳）に書く文。
 - `movehold.py` — `--move --if-limited` が使用上限で移さずに待つ所（待ちの印・見直す時刻・続きの知らせ）。
 - `moverestart.py` — `--move --if-changed` の判断（会社の形の起動の設定が替わったか、ほかのアカウントへ移す訳が在るか）。
@@ -191,7 +192,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/sync.py` — 部署の git の属性から、herdr の表示を組み立て直す。
 - `nodes/refresh.py` — 古い版のプラグインで動く会話を、手が空いた時に新しい版へ替える。
 - `nodes/deliver.py` — 依頼と結果報告の中身のうち部署に結んだ物（部署の属性の保留・結果報告の控え・結果報告の検査・会話に渡す 1 行・Stop フックの判定）。宛先と依頼元の窓の決め方は `deliver_target.py`、書式（頭書き・書き方の文・要約の項目）は `deliver_front.py`、受信箱と台帳の読み書きは `inboxio.py`、頭書きの無い古い物の読みは `deliver_legacy.py`（分けた名前は呼ぶ側のため読み直して出す）。
-- `nodes/keys.py` — 窓の会話に `/clear`・`/compact`・`/exit` を打ち、効いたのを見届ける。残った字への Enter と Ctrl+U もここ（待ち受けの `wake_window.py` と `movelaunch.py` が呼ぶ）。部署と窓口の会話の窓にコマンドを打つ所は、どれも `type_command`（打った字を控えてから打つ）を通す。`/reload-plugins` も同じで、`refresh_hook.py` が `type_command` を包んだ関数を作り、引数でノード `nodes/refresh.py` に渡す（ノードはほかのノードの `nodes/keys.py` を import できないので、打つ関数を呼ぶ側から受け取る）。
+- `nodes/keys.py` — 窓の会話に `/clear`・`/compact`・`/exit` を打ち、効いたのを見届ける。残った字への Enter と Ctrl+U もここ（待ち受けの `wake_window.py` と `movestop.py` が呼ぶ）。部署と窓口の会話の窓にコマンドを打つ所は、どれも `type_command`（打った字を控えてから打つ）を通す。`/reload-plugins` も同じで、`refresh_hook.py` が `type_command` を包んだ関数を作り、引数でノード `nodes/refresh.py` に渡す（ノードはほかのノードの `nodes/keys.py` を import できないので、打つ関数を呼ぶ側から受け取る）。
 - `nodes/wake.py` — 知らせの待ち受けの本体（`watch`）と、知らせの 1 行（`notice`・`mine`）、順番待ちが止まったかの見立て（`stalled`・`wait_blocks`・`held`）。印・控え・順番待ちのファイルは `wakemark.py`・`wakestate.py`・`wakequeue.py`。
 - `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。
 - `nodes/clean.py` — 消してよい作業場を選び、消す（消す前に残す写しは `cleankeep.py` に分けた）。

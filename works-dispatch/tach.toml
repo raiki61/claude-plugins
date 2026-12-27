@@ -431,6 +431,11 @@ path = "wiring"
 depends_on = ["cleankeep", "config", "kit", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
     "nodes.prs", "ports", "tierx", "tmproom", "vendor.login_shell", "vscode"]
 
+[[modules]]
+path = "movestop"
+depends_on = ["deliver_target", "gitx", "movetext", "nodes.deliver", "nodes.keys", "nodes.launch", "nodes.provision", "ports", "wakenames",
+    "wakestate", "windows"]
+
 # 段 6
 # board.py を役目で分けた（タスク a1e13d）: 射影と読み手 boardview・ログの写し boardsnap・HTTP の受け手 boardhttp・--settle boardsettle・起動と止める手順 board
 [[modules]]
@@ -637,8 +642,8 @@ depends_on = ["deliver_front", "gitx", "nodes.deliver", "nodes.provision", "node
 
 [[modules]]
 path = "movelaunch"
-depends_on = ["config", "convos", "deliver_target", "kit", "gitx", "movetext", "nodes.accounts", "nodes.deliver", "nodes.keys", "nodes.launch",
-    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "wakenames", "wakestate", "windows"]
+depends_on = ["config", "convos", "kit", "gitx", "movestop", "movetext", "nodes.accounts", "nodes.deliver", "nodes.launch",
+    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "wakenames", "wakestate"]
 
 [[modules]]
 path = "nudges"
@@ -672,11 +677,12 @@ depends_on = ["config", "kit", "gitx", "installed", "nodes.deliver", "nodes.prov
     "wakenames", "wakestate"]
 
 # 段 12
-# move（--move）は役目で分けた（タスク a1e13d）。部品は下から movelaunch（段 11。起動し直す所）→ movehold・moverestart（段 12。待って見直す所・
+# move（--move）は役目で分けた（タスク a1e13d）。部品は下から movestop（段 5。前の会話を終える所。PR の部署の送り直し
+# 〔catchups〕も使う）→ movelaunch（段 11。新しい会話を起動する所）→ movehold・moverestart（段 12。待って見直す所・
 # --if-changed の判断）→ move（段 13。入口と 1 回分の流れ）。
 [[modules]]
 path = "movehold"
-depends_on = ["convos", "gitx", "kit", "movelaunch", "movetext", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "unstick",
+depends_on = ["convos", "gitx", "kit", "movestop", "movetext", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "unstick",
     "wakemark", "wakenames"]
 
 [[modules]]
@@ -710,8 +716,8 @@ depends_on = ["config", "deliver_front", "endings", "gitx", "kit", "landafter", 
 # 段 13
 [[modules]]
 path = "move"
-depends_on = ["deliver_target", "gitx", "movehold", "movelaunch", "moverestart", "movetext", "nodes.accounts", "nodes.provision", "ports",
-    "rolelaunch", "roster", "wakenames"]
+depends_on = ["deliver_target", "gitx", "movehold", "movelaunch", "moverestart", "movestop", "movetext", "nodes.accounts", "ports", "rolelaunch", "roster",
+    "wakenames"]
 
 [[modules]]
 path = "calls"
@@ -788,7 +794,7 @@ depends_on = ["catchup_depts", "cleans", "config", "kit", "nodes.clean", "nodes.
 # 段 17（catchups は段 16 の catchup_open・catchup_tidy を読む）
 [[modules]]
 path = "catchups"
-depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx", "gitx", "movelaunch", "nodes.accounts", "nodes.assign",
+depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx", "gitx", "movestop", "nodes.accounts", "nodes.assign",
     "nodes.clean", "nodes.cost", "nodes.fresh", "nodes.provision", "nodes.prs", "nodes.report", "nodes.role", "nodes.sessions", "nodes.turn",
     "ports", "prdept"]
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """--move --if-limited が使用上限で移さずに待つ所。待ちの印を書いて見直す時刻を決め（hold）、待った後に止まった会話へ続きの知らせを渡し（go_on）、
-待っている間に部署か窓口が消えたか・会話が動き出したかを見る。起動し直す所は movelaunch が持つ。
+待っている間に部署か窓口が消えたか・会話が動き出したかを見る。起動し直す所は movelaunch、会話の終え方は movestop が持つ。
 """
 
 import os
@@ -13,7 +13,7 @@ from kit import timex  # noqa: E402
 import gitx  # noqa: E402
 import convos  # noqa: E402
 import unstick  # noqa: E402
-import movelaunch  # noqa: E402
+import movestop  # noqa: E402
 import movetext  # noqa: E402
 import wakemark  # noqa: E402
 import wakenames  # noqa: E402
@@ -85,7 +85,7 @@ def stay(dept, pane, ports, company, token, notes, where):
     if pane is None:
         return None
     status = (ports.term.agent(pane) or {}).get("agent_status")
-    if status in movelaunch.BUSY:
+    if status in movestop.BUSY:
         _unhold(dept, company, token, ports)
         print("\n".join(notes + [f"待つのをやめた: {where} の会話はもう動いている（{status}）"]))
         return 0

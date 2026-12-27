@@ -14,7 +14,7 @@
 
 一覧で回すとき（--pr・--issue 無し）は、2 の fresh で、自分が作者でレビュアーの付いていない PR を外し、会話の開いている PR を送り直すか決める。
 会話の開いていない PR も、前に送った控えが有って、その後に自分以外の動きも head の変化も無ければ開かない（no_news）。
-送り直す PR は、provision の前に部署の古い会話を止めて（movelaunch.stop_talk）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
+送り直す PR は、provision の前に部署の古い会話を止めて（movestop.stop_talk）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
 前からある場所で 2 ターン目まで送る PR は、新しい会話を起動する前に、その場所で前に開いた会話の報告を残し（catchup_open.earlier_report）、
 2 ターン目の後ろの一言でその場所を渡す（turn.keep_report・with_carry）。
 最後に、自分の番でなくなった PR の部署の窓を閉じ（catchup_depts.step_back_departments。会話と worktree は残す。whose-turn の limited に

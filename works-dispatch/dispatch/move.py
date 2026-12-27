@@ -7,20 +7,8 @@ always の部署の会話は、起動したアカウントが 5 時間か 1 週�
 同時に 2 つ動かないよう、前の会話を止めてから起動する。会話の記憶は引き継がない（自動の覚え書きにも頼らない）ので、起動した会話への
 最初の文で、受けているタスク（属性 company.ask とタスクのファイル）と作業場のブランチから続きへ戻らせる。
 
-- 部署（裏の会話。claude --bg）: 窓の attach の画面をシェルに戻し（launch.to_shell）、前の会話を claude stop で止め、--task と同じ道
-  （deptstart._task）で同じ名前・ブランチ・役の会話を、移る先のアカウントで起動する。依頼元の属性（company.boss など）はそのまま残す。
-  窓の前で部署自身の会話が裏でなく動いていれば（`claude --resume <id>` で開き直した形）、窓口と同じく /exit で終えてから止める
-  （movelaunch._clear_window）。ほかの物が前に居て戻せなければ、前に居る物と窓で閉じる手を訳に出す（launch.front_note）。前で動く会話が
-  部署の会話（属性 company.session）でなければ、ターンの途中かを見る前に断り、予約しない（機械は閉じず、待ち受けも拾わない。movelaunch._foreign_front）。
-- 本社の窓口（持ち主の前で動く会話。--desk で名付けた物）: 前の会話を終え（窓の前の会話なら /exit、裏の会話を映す attach の画面なら
-  部署と同じく画面を閉じて claude stop。movelaunch._end_desk）、同じペインで
-  `<移る先のコマンド> --name <窓口の名前> [--model …] [--effort …] [--settings <役の設定のファイル>] <最初の文>` を打つ。窓口の役に
-  起動の設定（会社の形の [roles.settings]）が有れば、代表の clone の .git の場所に書いて --settings で渡す（--task が部署に渡すのと
-  同じ設定。部署だけの鍵は重ねない）。model・effort は役の値（effort の inherit は旗を付けない）。起動した値は属性 company.launched に
-  書き、company.launching を付ける（起きた会話の --desk が launching を外し、launched を残す）。起きた会話は窓口の席に座り（前の会話が
-  終わっていて、名前が窓口の名前なので、会話の始まりのフックが役の本文を足す）、最初の文のとおり --desk を打って属性を自分に付け替える。
-  窓口の会話がターンの途中（herdr の状態が working か blocked）か、窓の入力フィールドに字が在るときは /exit を打たない（ターンの途中に打った /exit は
-  ターンの終わりまで待ちの列に回り、起動し直さずに止まった後で効いて、窓口が消えたままになりうる。窓口が自分の番の中で打った --move）。
+前の会話の終え方（窓の前に居る物・ターンの途中なら止めない守り・裏の処理の猶予）は movestop、新しい会話の起動の仕方（部署は --task と同じ道、
+窓口は同じペイン）は movelaunch の頭に書いた。
 
 --account に今のアカウントを名指すと、同じアカウントのまま、会社の形の今の起動の設定で起動し直す（持ち主が起動し直してよいと
 答えた、区切りを印さない会話を引き継ぐ部署。タスク番号 93d98b）。部署の窓に会話が見えていれば（窓口と同じく）、ターンの途中か入力フィールドに字が
@@ -72,11 +60,7 @@ NOT_NOW（75）で終わり、待ち受けは今の値を残さずに次の区�
 足していき（1 つだけ覚えると、2 つの先を交互に選び直す）、起動し直すまで早めに移す先に選ばない。移せなかった訳はアカウントに在るとは限らない
 （覚えるのは、機械が区切りのたびに同じ先へ移し直さないため）ので、持ち主か窓口が --account でそのアカウントを名指して打った --move は、
 覚えた中からそのアカウントを外してから移す（ターンの途中で予約になっても、予約が覚えた物に止められない）。
-裏の処理（run_in_background の Bash・裏のサブエージェントなど）を残してターンを終えた部署の会話は、herdr が working と出してもターンの途中と
-見ない（受信箱の控え wakestate.idle_wait）。裏の処理は新しい会話へ引き継げず、会話と一緒に止める（movelaunch._stop_dept_chat）ので、ターンの終わりから猶予
-（wakestate.STOP_GRACE）の間は止めずに予約し、待ち受け（wake_check の _move）が猶予まで待ってから移す。猶予を過ぎれば裏の処理ごと止め、
-止めた数を最初の文とログに書く（2026-12-11、my_notes の部署 ABC が2026-12-09 から動く裏のサブエージェント 5 本を残し、予約のまま移らなかった）。
-部品は 3 つに分けた。待って見直す所（movehold）・起動し直す所（movelaunch）・--if-changed の判断（moverestart）。ここには --move の入口と、
+部品は 4 つに分けた。待って見直す所（movehold）・前の会話を終える所（movestop）・新しい会話を起動する所（movelaunch）・--if-changed の判断（moverestart）。ここには --move の入口と、
 1 回分の流れ（設定を読み、アカウントを選び、起動し直すか待つかを決める _Once）と、部署だけの値（--model・--effort）を書く所を置く。
 """
 
@@ -92,11 +76,12 @@ import rolelaunch  # noqa: E402
 import roster  # noqa: E402
 import movehold  # noqa: E402
 import movelaunch  # noqa: E402
+import movestop  # noqa: E402
 import movetext  # noqa: E402
 import moverestart  # noqa: E402
 import deliver_target  # noqa: E402
 import wakenames  # noqa: E402
-from nodes import accounts, provision  # noqa: E402
+from nodes import accounts  # noqa: E402
 
 
 def move(a, ports, cwd, task):
@@ -195,7 +180,7 @@ def _once(a, ports, cwd, task, token):
     if done is not None:
         return done
     if a.if_changed:
-        return moverestart.restart(a, ports, task, run.cfg, run.sessions_, run.company, run.dept, run.settings, run.notes)
+        return moverestart.restart(run.command(), run.survey, run.target())
     for stage in (run.check_values, run.rank, run.limited_now, run.choose, run.prepare):
         done = stage()
         if done is not None:
@@ -211,13 +196,21 @@ class _Once:
     def __init__(self, a, ports, cwd, task, token):
         self.a, self.ports, self.cwd, self.task, self.token = a, ports, cwd, task, token
 
+    def command(self):
+        """打たれた --move（movelaunch.Command）。a は check_values が替えることがあるので、渡す時に組む。"""
+        return movelaunch.Command(self.a, self.ports, self.cwd, self.task)
+
+    def target(self):
+        """起動し直す部署か窓口（movestop.Target）。dept は prepare が替えることがあるので、渡す時に組む。"""
+        return movestop.Target(self.company, self.dept)
+
     def _read_target(self):
         """(roster.survey の答え, --move の名前の指し先)。読めなければ止めた行を出して終了の値。待っている間は例外をそのまま上げる。"""
         a, ports, token = self.a, self.ports, self.token
         common = ports.git.common_dir(self.cwd)
         try:
             found = roster.survey(a.config, ports)
-            return found, deliver_target.find_target(found[4], gitx.root_of(common) if common else None, a.move)
+            return found, deliver_target.find_target(found.companies, gitx.root_of(common) if common else None, a.move)
         except term.Error as e:
             if token:
                 raise   # 待っている間は、move が見直しを先へ延ばす
@@ -255,11 +248,12 @@ class _Once:
         got = self._read_target()
         if isinstance(got, int):
             return got
-        (cfg, accounts_, sessions_, _, _, settings, notes), target = got
-        self.cfg, self.accounts_, self.sessions_, self.settings, self.notes = cfg, accounts_, sessions_, settings, notes
-        self.company, self.dept = target["company"], target["department"]
+        survey, found = got
+        self.survey = survey
+        self.cfg, self.accounts_, self.sessions_, self.notes = survey.cfg, survey.accounts, survey.sessions, survey.notes
+        self.company, self.dept = found["company"], found["department"]
         if self.dept is None:
-            return self._nobody(notes)
+            return self._nobody(self.notes)
         return self._moved_away(self.dept)
 
     def check_values(self):
@@ -368,22 +362,21 @@ class _Once:
         if own and not self.token:
             # 部署だけの値は、止める訳（ブランチの無い部署・名指したアカウントが無いか使えない）を全部見た後に書く。止めたのに値だけが
             # 残ると、後で待ち受けが頼まれていない起動し直しをする
-            self.dept = _set_own(a, self.ports, self.company, self.dept, own, self.notes)
-        self.head = head = bool(self.dept.get("head_office"))
-        self.where = where = f"{self.company['name']}/{self.attrs.get('name') or self.dept['branch']}"
+            self.dept = _set_own(a, self.ports, self.target(), own, self.notes)
+        target = self.target()
+        self.where = where = target.where
         self.why = why = ((movetext.CLOSED if mine and mine["shut"] else movetext.LIMITED) if a.if_limited else (movetext.OWN if own else movetext.SAME) if chosen == old
                           else "持ち主か窓口が移した")
         if a.dry_run:
             to = f"{chosen} のまま" if chosen == old else f"{old or '-'} から {chosen} へ"
-            print("\n".join(self.notes + [f"{'窓口' if head else '部署'} {where} をアカウント {to}起動し直す（{why}）"]))
+            print("\n".join(self.notes + [f"{target.kind} {where} をアカウント {to}起動し直す（{why}）"]))
             return 0
         if a.account and not a.if_limited and a.account in accounts.kept(self.attrs.get(wakenames.MOVE_KEPT)):
             # 名指しは持ち主か窓口の新しい判断。前に区切りで移せなかった覚え（accounts.kept）から外し、ターンの途中で予約になっても、
             # 予約がその覚えに止められないようにする（2026-12-11、java-port の部署「移植」で、名指しの予約が「前に起動できなかった」で
             # 捨てられた。移せなかった訳は dispatch の側に在った）
-            provision.mark(self.dept["path"], self.company["root"],
-                           {wakenames.MOVE_KEPT: accounts.kept_without(self.attrs.get(wakenames.MOVE_KEPT), a.account), wakenames.MOVE_SKIPPED: None},
-                           self.ports.git)
+            target.mark({wakenames.MOVE_KEPT: accounts.kept_without(self.attrs.get(wakenames.MOVE_KEPT), a.account), wakenames.MOVE_SKIPPED: None},
+                        self.ports)
         return None
 
     def relaunch(self):
@@ -399,10 +392,9 @@ class _Once:
         # 超過を返すなど）が、フックは同じ場所で limit_hook.AGAIN 秒の間は走らないので、この処理が 1 度見直す（ターンが誤りなく終われば印が
         # 外れる）。窓口は見直さない: 新しい窓口の会話は --desk を打つまで属性の会話（company.session）が前の会話のままで、見直しても窓を
         # 見つけられず、印も外れない（窓口は持ち主の前で動く）
-        watch = f"{os.getpid()}-{int(ports.now())}" if a.if_limited and not self.head else None
+        watch = f"{os.getpid()}-{int(ports.now())}" if a.if_limited and not self.target().head else None
         try:
-            rc = movelaunch.relaunch(a, ports, self.task, self.cfg, company, dept, chosen, self.why, self.head, self.settings, self.notes, self.cwd,
-                                     hold=watch)
+            rc = movelaunch.relaunch(self.command(), self.survey, self.target(), movelaunch.Order(chosen, self.why, hold=watch))
         except Exception as e:   # noqa: BLE001
             if not a.if_limited:
                 raise
@@ -424,16 +416,14 @@ def _own_changes(a):
     return {k: None if v == rolelaunch.OWN_CLEAR else v for k, v in given.items() if v is not None}
 
 
-def _set_own(a, ports, company, dept, own, notes):
+def _set_own(a, ports, target, own, notes):
     """部署だけのモデルと effort（own。_own_changes）を部署の属性に書き、書いた後の dept を返す。起動し直す前に書くので、今は起動し直せ
     なくても（ターンの途中・アカウントが使えない）、待ち受けが次の区切りで、会社の形の今の値と比べて（roleshape.launch_key が属性の値を
     入れる）起動し直す。--dry-run では書かない。"""
-    attrs = dept["attrs"]
-    where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
     said = "、".join(f"{k} {v or '（外して会社の形の値）'}" for k, v in own.items())
     if not a.dry_run:
-        provision.mark(dept["path"], company["root"], own, ports.git)
-    notes.append(f"{where} の部署だけの値を {said} に{'する（--dry-run なので書かない）' if a.dry_run else 'した'}（属性 "
+        target.mark(own, ports)
+    notes.append(f"{target.where} の部署だけの値を {said} に{'する（--dry-run なので書かない）' if a.dry_run else 'した'}（属性 "
                  + "・".join(f"company.{k}" for k in own) + "）。今起動し直せなければ、次の区切り（new の部署は次のタスクを渡す前、"
                  "ほかはその会話で --rest を打ったターンの終わり）で待ち受けが起動し直す")
-    return {**dept, "attrs": {**attrs, **own}}
+    return {**target.dept, "attrs": {**target.attrs, **own}}

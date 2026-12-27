@@ -3,7 +3,7 @@ Ctrl+U もここ。
 
 機械が部署と窓口の会話の窓にコマンドを打つのは、どれも type_command を通す（打つ前に打った字を控え、送られずに入力フィールドに残った字を
 wakenames.own_typed が人の打ちかけと見分ける）。中身を決めるノード（nodes/deliver.py など）は窓に打たない。呼ぶのは待ち受けの
-wake_window.py（/clear・/compact）、--move の movelaunch.py（/exit と、残った字を消す Ctrl+U）、refresh_hook.py（/reload-plugins）。
+wake_window.py（/clear・/compact）、--move の movestop.py（/exit と、残った字を消す Ctrl+U）、refresh_hook.py（/reload-plugins）。
 どれも herdr の口（h。ports.term）と、控えを書く口（record）を引数で受ける。
 """
 

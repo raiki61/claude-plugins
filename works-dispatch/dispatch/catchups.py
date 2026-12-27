@@ -17,7 +17,7 @@ import catchup_tidy
 import deptstart
 import ghx
 import gitx
-import movelaunch
+import movestop
 import prdept
 from nodes import accounts, assign, clean, cost, fresh, provision, prs, report, role, sessions, turn
 from ports import chat, term
@@ -363,7 +363,7 @@ class _Listing:
         return None
 
     def _end_old(self, r):
-        """送り直す PR の部署の会話を止め（--move と同じ手。movelaunch.stop_talk）、その場所の作業場を畳む。続けてよければ真
+        """送り直す PR の部署の会話を止め（--move と同じ手。movestop.stop_talk）、その場所の作業場を畳む。続けてよければ真
         （できなければ結末を close_failed にして偽）。"""
         # 部署の会話を止め、その場所の作業場を畳む（checkout と部署の属性は残し、下の provision と部署の起動が同じ場所を開き直す）
         place = provision.find(self.found, r["head"]) or {"path": r["path"]}
@@ -378,7 +378,7 @@ class _Listing:
             self.results[r["number"]] = "close_failed"
             self.notes.append(f"#{r['number']}: 部署の作業場のペイン {', '.join(busy)} の前でシェルでない物が動いているので、会話を止めずに残した")
             return False
-        why = movelaunch.stop_talk(self.cfg, {"root": self.repo.source}, place, self.ports)
+        why = movestop.stop_talk(self.cfg, {"root": self.repo.source}, place, self.ports)
         if why:
             self.results[r["number"]] = "close_failed"
             self.notes.append(f"#{r['number']}: 送り直す前に部署の会話を止められなかった（{why}）")

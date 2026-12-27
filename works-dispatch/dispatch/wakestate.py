@@ -74,7 +74,7 @@ def compact_forget(inbox, place):
 LONG_WAIT = 3600   # --tree が「裏の処理を待ったまま動きが無い」と出す、裏の処理を残したターンの終わりからの秒
 STOP_GRACE = 600   # 会話が裏の処理を残してターンを終えたとき、その会話を止める（畳む・ほかのアカウントへ移す）のを待つ秒。過ぎたら裏の処理ごと
                    # 止める。畳むのは wake_check の _retire（--tree は、その倍を過ぎても終わりの印が残る部署を出す。finish_stuck）、移すのは
-                   # wake_check の _move と movelaunch._held（idle_wait）。裏の処理は会話の処理の子で、新しい会話へ引き継げない
+                   # wake_check の _move と movestop の _held（idle_wait）。裏の処理は会話の処理の子で、新しい会話へ引き継げない
 TURN_ROWS = ("user", "assistant")   # 会話の記録の行のうち、ターンが動いた印の type（人の文・知らせ・ツールの結果と、答え）
 
 
@@ -145,7 +145,7 @@ def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
 def idle_wait(inbox, place, session):
     """会話 session が裏の処理を残してターンを終え、その後にターンが動いていなければ {at: 裏の処理を残して待ち始めた時刻, tasks: 裏の処理の数}。
     ほかは None（控えが無い・別の会話の控え・その後に会話の記録にターンの行が足された・記録の場所が控えに無い）。herdr は裏の処理が
-    動く間、ターンを終えた会話も working と出すので、ターンの途中かをこれで見分ける（movelaunch._held）。at は keepalive のターンでは
+    動く間、ターンを終えた会話も working と出すので、ターンの途中かをこれで見分ける（movestop の _held）。at は keepalive のターンでは
     進まない（waiting_note）ので、猶予（STOP_GRACE）は keepalive を挟んでも裏の処理を残した最初のターンの終わりから測る。"""
     got = waiting_of(inbox, place)
     if (not session or got.get("session") != session or not isinstance(got.get("at"), (int, float))
