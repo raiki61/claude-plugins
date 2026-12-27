@@ -212,6 +212,15 @@ def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=N
 STOP_LOOKS = 20
 
 
+def _not_to_shell(pane, ports):
+    """部署の窓の attach の画面をシェルに戻す。戻せなければ、起動し直さない訳。"""
+    said = f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった"
+    try:
+        return None if launch.to_shell(pane, ports.term, ports.pause) else said
+    except term.Error as e:
+        return f"{said}（{e}）"
+
+
 def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None, source=None):
     """窓に会話が居るのに待ち受けが居ない（か前の版の待ち受けが渡さずに待つ）部署の裏の会話（claude --bg）を、窓に字を打たずに
     起動し直す: 窓の attach の画面をシェルに戻し（launch.to_shell）、claude stop で止め、attach で戻す（revive）。戻った会話の始まり
@@ -235,16 +244,12 @@ def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None,
     if kept_as:
         return kept_as, None
     acc = convos.account_of(dept, accounts_)
-    try:
-        shell = launch.to_shell(pane, ports.term, ports.pause)
-    except term.Error as e:
-        return _put_back(dept, accounts_, ports, sessions_, source, f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった（{e}）")
-    if not shell:
-        return _put_back(dept, accounts_, ports, sessions_, source, f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった")
+    why = _not_to_shell(pane, ports)
     # 窓の状態を見てから attach の画面を外すまでの間にターンが始まっていないかを、会話の一覧（busy・waiting）で見直す
-    busy = convos.busy_check(dept, accounts_, ports)
-    if busy():
-        return _put_back(dept, accounts_, ports, sessions_, source, "窓を外す間に部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）")
+    if not why and convos.busy_check(dept, accounts_, ports)():
+        why = "窓を外す間に部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
+    if why:
+        return _put_back(dept, accounts_, ports, sessions_, source, why)
     ok, said = ports.stop_session(acc.config_dir if acc else None, job)
     if not ok:
         return _put_back(dept, accounts_, ports, sessions_, source, f"部署の会話 {job} を止められなかった（{said}）")

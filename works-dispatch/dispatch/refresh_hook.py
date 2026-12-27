@@ -48,6 +48,13 @@ def _typer(pane, h, cwd, common, sid, mark):
     return lambda text: keys.type_command(pane, h, text, record)
 
 
+def _talk_pane(payload, cwd, attrs, pid, env, h):
+    """打ち先の窓。/clear と同じく、窓の前のプロセスにこの会話が居ると確かめた窓だけ（会話の印と場所だけでは、前に居た会話や別の
+    部署の会話の窓に打ちうる。c52730 の 5）。会話の処理の番号か、この会話の裏の処理へ attach した claude で確かめる。"""
+    jobs = (attrs.get("job"), chat.job_of(env), chat.attach_id(None, payload.get("session_id")))
+    return windows.talk_window(cwd, h, [pid], jobs)
+
+
 def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_process, attrs_of=placeattrs.read,
         pause=lambda: time.sleep(1), now=time.time, mark=provision.mark, plugin_root=PLUGIN_ROOT, window=None):
     """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。"""
@@ -56,10 +63,8 @@ def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_
     if not attrs.get("role") or not placeattrs.own_talk(attrs, payload):
         return None   # 部署でない場所か、場所の属性の会話でない会話（入れ子の claude -p が部署の窓に読み直しを打たない）
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
-    if not common or not place:
-        return None
-    if provision.desk_seat(place, common, attrs) and not same(attrs.get("pid")):
-        return None   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
+    if not common or not place or provision.desk_seat(place, common, attrs) and not same(attrs.get("pid")):
+        return None   # git の外か、窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
     path = refresh.installed_file(plugin_root)   # 読み込んだこの版の置き場の、入れた物の控え
     if not path:
         return None
@@ -67,13 +72,7 @@ def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_
     if not refresh.stale(refresh.newest_update(path, cwd), started, refresh.reloaded_at(attrs.get(refresh.ATTR), pid)):
         return None
     try:
-        if window is not None:
-            pane = window(cwd, h, payload.get("session_id"))
-        else:
-            # 打ち先は、/clear と同じく、窓の前のプロセスにこの会話が居ると確かめた窓だけ（会話の印と場所だけでは、前に居た会話や別の
-            # 部署の会話の窓に打ちうる。c52730 の 5）。会話の処理の番号か、この会話の裏の処理へ attach した claude で確かめる
-            jobs = (attrs.get("job"), chat.job_of(env), chat.attach_id(None, payload.get("session_id")))
-            pane = windows.talk_window(cwd, h, [pid], jobs)
+        pane = window(cwd, h, payload.get("session_id")) if window is not None else _talk_pane(payload, cwd, attrs, pid, env, h)
     except h.Error:
         return "unseen"
     if not pane:

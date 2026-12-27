@@ -151,36 +151,43 @@ def free(pane, h=term, busy=True):
     return TYPING if box is None or box else None
 
 
+def _type_one(pane, text, last, ended, h, state, pause):
+    """in_order の 1 本を打つ。last は最後の 1 本か、ended は前の 1 本の終わりを Claude Code 自身の idle で見たか。
+    (止まる結末の語。続けてよければ None, この 1 本を打ったか, この 1 本の終わりを idle で見たか)。"""
+    try:
+        if ended:
+            pause()
+        held = free(pane, h, busy=not ended)
+    except h.Error:
+        return "send_failed", False, False
+    if held:
+        return held, False, False
+    got = send(pane, text, False, h) if last else send(pane, text, True, h, until=("working", "blocked") if state else ())
+    if last or got["status"] == "failed":
+        sent = got["status"] == "sent"
+        return "sent" if sent else "send_failed", sent, False
+    idle = ended
+    if state is not None and got["status"] == "working":
+        try:
+            got["status"] = _turn_end(pane, h, state, pause)
+        except h.Error:
+            return "send_failed", True, False
+        idle = got["status"] == "idle"
+    # 続けないのは blocked か stalled。打った 1 本は数える
+    return None if got["status"] in FINISHED else got["status"], True, idle
+
+
 def in_order(pane, commands, h=term, *, state=None, pause=lambda: time.sleep(POLL_S)):
     """commands（1 行ずつのコマンド）を、前のターンが終わってから 1 本ずつ順に打つ。(結末の語, 打った本数) を返す。
     結末の語は sent（全部打った）・busy・typing（打つ前に会話が手すきでない・入力フィールドに字が在る）・blocked・stalled・send_failed。
     どの 1 本も、打つ直前に free で確かめる。最後の 1 本は終わりを待たずに打つ（catchup_then_second の 2 ターン目と同じ）。
     途中の 1 本の終わりは catchup_then_second の 1 ターン目と同じに見る（state が有れば Claude Code 自身の状態で）。Claude Code が
     idle を返して終えた後は、画面が描き直されるまで 1 回 pause してから、入力フィールドだけを見る（free の busy を偽に）。"""
-    ended = False   # 前の 1 本の終わりを Claude Code 自身の idle で見た
+    ended = False
     for i, text in enumerate(commands):
-        try:
-            if ended:
-                pause()
-            held = free(pane, h, busy=not ended)
-        except h.Error:
-            return "send_failed", i
-        if held:
-            return held, i
-        if i + 1 == len(commands):
-            got = send(pane, text, False, h)
-            return ("sent", i + 1) if got["status"] == "sent" else ("send_failed", i)
-        got = send(pane, text, True, h, until=("working", "blocked") if state else ())
-        if got["status"] == "failed":
-            return "send_failed", i
-        if state is not None and got["status"] == "working":
-            try:
-                got["status"] = _turn_end(pane, h, state, pause)
-            except h.Error:
-                return "send_failed", i + 1
-            ended = got["status"] == "idle"
-        if got["status"] not in FINISHED:
-            return got["status"], i + 1   # blocked か stalled。打った 1 本は数える
+        word, typed, ended = _type_one(pane, text, i + 1 == len(commands), ended, h, state, pause)
+        if word is not None:
+            return word, i + typed
     return "sent", len(commands)
 
 

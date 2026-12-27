@@ -86,6 +86,20 @@ def _caller_entries(env, root, key):
     return (record, entries) if entries else None
 
 
+def _entries_for(env, root, key):
+    """key のプラグインの入れた物の (控え, 並び, 読めない訳か None)。打った会話のアカウントの控えを先に、無ければ root（script の置き場の
+    アカウント）の控えを読む。"""
+    mine = _caller_entries(env, root, key)
+    if mine:
+        return *mine, None
+    record = root / RECORD
+    try:
+        entries = entries_of(record, key)
+    except (OSError, ValueError, AttributeError) as e:
+        return record, [], f"入れた物の控え {record} が読めない（{e}）"
+    return record, entries, None if entries else f"入れた物の控え {record} に {key} の installPath が無い"
+
+
 def look(script, env=os.environ):
     """(script の代わりに起動する dispatch.py のパス, 乗り換えられない訳)。乗り換えるなら訳は None。乗り換えないのが正しい
     （今の版・置き場の外・乗り換えた先）なら両方 None。版の置き場の中なのに控えの形が思っていたのと違って乗り換えられなければ、
@@ -101,17 +115,9 @@ def look(script, env=os.environ):
             return None, f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない"
         return None, None
     version_dir, plugin, market, root = here.parents[1], here.parents[2].name, here.parents[3].name, here.parents[5]
-    mine = _caller_entries(env, root, f"{plugin}@{market}")
-    if mine:
-        record, entries = mine
-    else:
-        record = root / RECORD
-        try:
-            entries = entries_of(record, f"{plugin}@{market}")
-        except (OSError, ValueError, AttributeError) as e:
-            return None, f"入れた物の控え {record} が読めない（{e}）"
-    if not entries:
-        return None, f"入れた物の控え {record} に {plugin}@{market} の installPath が無い"
+    record, entries, why = _entries_for(env, root, f"{plugin}@{market}")
+    if why:
+        return None, why
     if any(_same(e["installPath"], version_dir) for e in entries):
         return None, None
     for e in entries:

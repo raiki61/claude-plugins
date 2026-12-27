@@ -339,11 +339,16 @@ def desk(a, ports, cwd):
         print(f"止めた: {e}")
         return 2
     command = _account_command(cfg, account or attrs.get("account"))
-    after = _launch_line(a, ports, source, shape, the_role, name, command)
-    if gh_user and attrs.get("gh-user") != gh_user:
-        # フックが GH_TOKEN を入れるのは会話の始まり（SessionStart）だけなので、打った会話には次の始まりから効く
-        after.append(f"gh のアカウント {gh_user} は、この本社で次に始めた会話から効く（今の会話に効かせるなら /clear か、開き直す）")
+    after = _launch_line(a, ports, source, shape, the_role, name, command) + _gh_user_line(gh_user, attrs)
     return _write(a, ports, cwd, source, attrs, changes, notes, f"窓口 {name}（{source}）を名付ける", talk_name, after)
+
+
+def _gh_user_line(gh_user, attrs):
+    """窓口に付ける gh のアカウントが今と違えば、いつから効くかの行。フックが GH_TOKEN を入れるのは会話の始まり（SessionStart）だけなので、
+    打った会話には次の始まりから効く。"""
+    if not gh_user or attrs.get("gh-user") == gh_user:
+        return []
+    return [f"gh のアカウント {gh_user} は、この本社で次に始めた会話から効く（今の会話に効かせるなら /clear か、開き直す）"]
 
 
 def _desk_survey(a, ports, notes):

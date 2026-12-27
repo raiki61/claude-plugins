@@ -107,8 +107,10 @@ class _Checker:
         if ask and attrs.get("delivered") != ask:
             return self._unfinished(attrs, ask)   # 未結果報告のタスクを持っている
         verdict = self._retire(attrs)
-        if verdict is not _GO:
-            return verdict
+        return self._next(attrs, parked) if verdict is _GO else verdict
+
+    def _next(self, attrs, parked):
+        """次のタスクを渡す前の段（作業場を進める・空にする・区切り・起動し直す）と、取って渡す段。check の答えを返す。"""
         verdict, attrs, followed = self._follow(attrs)
         if verdict is not _GO:
             return verdict
@@ -120,8 +122,8 @@ class _Checker:
         verdict = self._rest(attrs, kept, unrested)
         if verdict is not _GO:
             return verdict
-        key = None if kept else wake_handoff.restart_due(got, payload, attrs, self.key_of)   # 起動し直すと、子の返事を受ける会話が居なくなる
-        if key and self.restart(got, key):
+        key = None if kept else wake_handoff.restart_due(self.got, self.payload, attrs, self.key_of)   # 起動し直すと、子の返事を受ける会話が居なくなる
+        if key and self.restart(self.got, key):
             return "end", None   # 会社の形の起動の設定が替わったので起動し直した。起動し直した会話の待ち受けが、次を渡す
         verdict, item = self._take()
         if verdict is not _GO:
@@ -186,38 +188,44 @@ class _Checker:
             return None   # 畳むのを待つ間に印が外れた（人の文が始めたターンなど）。畳まず、空にもせず、次のターンの終わりに任せる
         if not (chat.event(payload) == "Stop" and attrs.get(wakenames.FINISHED) and not wakequeue.queued(got["inbox"], got["place"])):
             return _GO
-        # 畳む部署が終わりと印した（--done）。fresh の /clear より先に見る（空にすると印の会話が居なくなる）。
-        # 裏の処理が残っていれば、終わりの知らせで始まる次のターンの終わりに畳む。ただし終わらない裏の処理（入力を待ったまま
-        # 止まったコマンドなど）では次のターンが来ないので、wakestate.STOP_GRACE 秒を過ぎたら会話ごと止めて畳む（--done が結果報告・
-        # メインブランチへ入ったこと・回答待ちの無いことを確かめた後の処理で、タスクに要らない。2026-11-11 に my_notes の調べものが、
-        # 読む物の無い cat が入力を待つ裏の処理を残し、約 1 日畳まれなかった。タスク番号 471732）
-        # 待つ間に会話が動いた（裏の処理の終わりの知らせで次のターンが始まった）なら、そのターンの終わりの待ち受けに任せる
-        # （このターンの終わりの裏の処理の一覧は古く、動いている会話を止めない）。会話の記録の場所が分からなければ待てないので、
-        # 前と同じく次のターンの終わりに任せる
-        left = payload.get("background_tasks")
-        path = chat_talk.transcript(payload)
-        if left and not path:
-            return None
-        if left and finishing and wakestate.turned(path, finishing[1])[0]:
-            finishing[:] = [None]
-            return None
-        if not finishing:
-            finishing.extend([now(), os.path.getsize(path) if left and os.path.exists(path) else 0])
-            if left:
-                deliver.log(got["inbox"], {"kind": "retiring", "status": "waiting", "at": finishing[0], "place": got["cwd"],
-                                           "session": got["session"], "tasks": chat_talk.running_ids(payload) or len(left),
-                                           "detail": f"裏の処理が残るので、終わるか {wakestate.STOP_GRACE // 60} 分たつまで畳むのを待つ"})
-        late = bool(left) and now() - finishing[0] >= wakestate.STOP_GRACE
-        if left and not late:
-            return wake.HOLD   # 間を置いて見直す（裏の処理が終われば、知らせで始まるターンの終わりの待ち受けに替わる）
-        if late:
-            deliver.log(got["inbox"], {"kind": "retiring", "status": "late", "at": now(), "place": got["cwd"],
-                                       "session": got["session"], "tasks": chat_talk.running_ids(payload) or len(left),
-                                       "detail": f"裏の処理が {wakestate.STOP_GRACE // 60} 分たっても終わらないので、会話ごと止めて畳む"})
+        # 畳む部署が終わりと印した（--done）。fresh の /clear より先に見る（空にすると印の会話が居なくなる）
+        if payload.get("background_tasks"):
+            verdict = self._wait_background()
+            if verdict is not _GO:
+                return verdict
         finishing[:] = [None]   # 走らせるのは 1 度（走らせられなければ印を外して訳を残す。retire_later）
         if retire_later(got, attrs, self.spawn, now):
             return "end", None
         return _GO
+
+    def _wait_background(self):
+        """畳む前に、残った裏の処理を待つ段。もう畳んでよければ _GO、ほかは check の答え。
+        裏の処理が残っていれば、終わりの知らせで始まる次のターンの終わりに畳む。ただし終わらない裏の処理（入力を待ったまま
+        止まったコマンドなど）では次のターンが来ないので、wakestate.STOP_GRACE 秒を過ぎたら会話ごと止めて畳む（--done が結果報告・
+        メインブランチへ入ったこと・回答待ちの無いことを確かめた後の処理で、タスクに要らない。2026-11-11 に my_notes の調べものが、
+        読む物の無い cat が入力を待つ裏の処理を残し、約 1 日畳まれなかった。タスク番号 471732）。
+        待つ間に会話が動いた（裏の処理の終わりの知らせで次のターンが始まった）なら、そのターンの終わりの待ち受けに任せる
+        （このターンの終わりの裏の処理の一覧は古く、動いている会話を止めない）。会話の記録の場所が分からなければ待てないので、
+        前と同じく次のターンの終わりに任せる。"""
+        finishing, path = self.finishing, chat_talk.transcript(self.payload)
+        if not path:
+            return None
+        if finishing and wakestate.turned(path, finishing[1])[0]:
+            finishing[:] = [None]
+            return None
+        if not finishing:
+            finishing.extend([self.now(), os.path.getsize(path) if os.path.exists(path) else 0])
+            self._log_retiring("waiting", finishing[0], f"裏の処理が残るので、終わるか {wakestate.STOP_GRACE // 60} 分たつまで畳むのを待つ")
+        if self.now() - finishing[0] < wakestate.STOP_GRACE:
+            return wake.HOLD   # 間を置いて見直す（裏の処理が終われば、知らせで始まるターンの終わりの待ち受けに替わる）
+        self._log_retiring("late", self.now(), f"裏の処理が {wakestate.STOP_GRACE // 60} 分たっても終わらないので、会話ごと止めて畳む")
+        return _GO
+
+    def _log_retiring(self, status, at, detail):
+        """裏の処理が残る部署を畳むのを待つ・待ち終えたことを、ログに kind retiring で残す。"""
+        got, payload = self.got, self.payload
+        deliver.log(got["inbox"], {"kind": "retiring", "status": status, "at": at, "place": got["cwd"], "session": got["session"],
+                                   "tasks": chat_talk.running_ids(payload) or len(payload["background_tasks"]), "detail": detail})
 
     def _follow(self, attrs):
         """順番待ちの先頭のタスクごとに 1 度、作業場をメインブランチの先頭へ進める段（follow・lag）。

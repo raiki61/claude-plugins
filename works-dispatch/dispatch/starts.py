@@ -159,14 +159,9 @@ def _caller(a, ports, cwd, sessions_):
     return a.from_name or roster.place_name(cwd, sid, ports) or ports.caller(sessions_)[1] or "名の無い会話"
 
 
-def start_now(a, ports, cwd, task):
-    """--start。終了の値（0 起動した・1 起動できなかった・2 使い方の誤りか起動しなかった）。"""
-    try:
-        _, _, sessions_, _, companies, settings, notes = roster.survey(a.config, ports)
-    except term.Error as e:
-        print(f"止めた: {term.NAME} を読めない（{e}）")
-        return 1
-    where, sep, name = a.start.strip().rpartition("/")
+def _company_to_start(target, companies, ports, cwd):
+    """--start の宛先（「会社/受け持ち」か、打った場所の会社の受け持ちの名前）の (会社, 受け持ちの名前, 止める訳か None)。"""
+    where, sep, name = target.strip().rpartition("/")
     if sep and where:
         pool = deliver_target.company_pool(companies, where)
     else:
@@ -174,12 +169,23 @@ def start_now(a, ports, cwd, task):
         here = gitx.root_of(common) if common else None
         pool = [c for c in companies if here and filex.same(c["root"], here)]
     if not pool:
-        print("\n".join(notes + [f"止めた: 受け持ち「{a.start}」の会社が {term.NAME} に開いていない（「会社/受け持ち」で渡すか、会社の場所から打つ）"]))
-        return 2
+        return None, name, f"受け持ち「{target}」の会社が {term.NAME} に開いていない（「会社/受け持ち」で渡すか、会社の場所から打つ）"
     try:
-        company = deliver_target.one_company(pool, where or pool[0]["name"])
+        return deliver_target.one_company(pool, where or pool[0]["name"]), name, None
     except deliver_target.DeliverError as e:
-        print("\n".join(notes + [f"止めた: {e}"]))
+        return None, name, str(e)
+
+
+def start_now(a, ports, cwd, task):
+    """--start。終了の値（0 起動した・1 起動できなかった・2 使い方の誤りか起動しなかった）。"""
+    try:
+        _, _, sessions_, _, companies, settings, notes = roster.survey(a.config, ports)
+    except term.Error as e:
+        print(f"止めた: {term.NAME} を読めない（{e}）")
+        return 1
+    company, name, why = _company_to_start(a.start, companies, ports, cwd)
+    if why:
+        print("\n".join(notes + [f"止めた: {why}"]))
         return 2
     info = tree.read_info(company["root"], settings, ports.git)
     skill = _skill(info, name)

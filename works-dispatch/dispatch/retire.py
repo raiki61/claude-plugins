@@ -260,8 +260,10 @@ class _Retire:
         if not ok:
             return self.kept(f"会話 {self.r['session']} を止められない（{said}）")
         done = self._wait_stopped()
-        if done is not None:
-            return done
+        return self._still_foldable() if done is None else done
+
+    def _still_foldable(self):
+        """会話を止めた後の行を見直し、止める間に畳めなくなっていれば残して終了の値、ほかは None。"""
         r, before = self.r, self.before
         if r is None:
             return self.kept("会話を止めた後、片付けの候補に見えない")

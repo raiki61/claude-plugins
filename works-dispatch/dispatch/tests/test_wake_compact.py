@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import inboxio
-import rentfx
+import renttalk
 import wake_check
 import wake_hook
 import wake_warm
@@ -47,9 +47,9 @@ class HookCompact(HookBase):
             self.assertEqual(w.writes, ["/compact 次は直しを書く"])
             kind, text = wake_check.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
             self.assertEqual(kind, "wake")
-            # 区切りで打った compact と、費用の読み（rentfx）が記録から見分ける印（rentfx.CUT_MARK）と、焦点を添える
-            self.assertIn(rentfx.CUT_MARK, text)
-            self.assertNotIn(rentfx.JUDGED_MARK, text)
+            # 区切りで打った compact と、費用の読み（rentfx）が記録から見分ける印（renttalk.CUT_MARK）と、焦点を添える
+            self.assertIn(renttalk.CUT_MARK, text)
+            self.assertNotIn(renttalk.JUDGED_MARK, text)
             self.assertIn("次は直しを書く", text)
         self.assertEqual(wake_compact.compact_turn(self.plan(), stop, self.g.worktree_attrs(self.place), w, me=lambda: ME,
                                                 pause=compacted, looks=1), ("end", None))
@@ -186,8 +186,8 @@ class HookCompact(HookBase):
         def compacted():
             self.assertEqual(w.writes, ["/compact 直しの残りと試験の結果"])
             kind, text = wake_check.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
-            # 費用の判断で打った compact の印（rentfx.JUDGED_MARK。費用の読みが記録から見分ける）と、会話が答えた焦点を添える
-            self.assertIn(rentfx.JUDGED_MARK, text)
+            # 費用の判断で打った compact の印（renttalk.JUDGED_MARK。費用の読みが記録から見分ける）と、会話が答えた焦点を添える
+            self.assertIn(renttalk.JUDGED_MARK, text)
             self.assertIn("直しの残りと試験の結果", text)
         with self.rent_or_buy((go, None)):
             self.assertEqual(wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place), w, me=lambda: ME,

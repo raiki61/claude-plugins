@@ -428,19 +428,26 @@ def _mark_listening(dest_inbox, place_dir, notes):
         notes.append(f"待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、待ち受けが渡さないことがある")
 
 
+def _say_body(a):
+    """--say の知らせの本文。無いか、コマンドの形の字（/model・/exit など。知らせの文の中に入るだけで効かず、効いたと取り違える）なら、
+    訳を出して None。"""
+    body = orders.text_of(a, "--say", "知らせ")
+    if body is not None and SAY_COMMAND.match(body.lstrip()):
+        print("止めた: --say はコマンド（/model・/exit など）を送らない（知らせの文の中に入るだけで効かない）。モデル・effort を替えるなら会社の形を直して --move、"
+              "部署を畳むなら --retire、PR の会話を閉じるなら dispatch を引数なしで打つ。確かめの画面（許可など）は持ち主が答える")
+        return None
+    return body
+
+
 def say(a, ports, cwd):
     """--say <宛先>（--text か --brief）。タスクに結び付かない、返事の要らない知らせを、部署（--pr・--issue・一覧の回が開いた PR の部署も）・窓口に届ける。
     herdr のペインに直に打つ（pane send-text・pane run）代わりの口（タスク番号 23101c。窓口が PR の会話へのタスク・再開の合図・返しを直に打って
     いた）。窓には打たず、いつも宛先の会社のログに知らせ（kind say）を足し、待ち受けが裏で渡す（_say_handoff。持ち主 2026-11-01
     「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe）。宛先は「会社/名前」。役の無い場所には送らない
     （待ち受けが張られない。2026-12-10 に役の無い PR の会話の道を消した。タスク 957fdb）。
-    コマンドの形の字（/model・/exit など）は断る（知らせの文の中に入るだけで効かず、効いたと取り違える）。打った場所と宛先の受信箱のログに kind say で残す。終了の値を返す。"""
-    body = orders.text_of(a, "--say", "知らせ")
+    コマンドの形の字は断る（_say_body）。打った場所と宛先の受信箱のログに kind say で残す。終了の値を返す。"""
+    body = _say_body(a)
     if body is None:
-        return 2
-    if SAY_COMMAND.match(body.lstrip()):
-        print("止めた: --say はコマンド（/model・/exit など）を送らない（知らせの文の中に入るだけで効かない）。モデル・effort を替えるなら会社の形を直して --move、"
-              "部署を畳むなら --retire、PR の会話を閉じるなら dispatch を引数なしで打つ。確かめの画面（許可など）は持ち主が答える")
         return 2
     common = ports.git.common_dir(cwd)
     if not common:

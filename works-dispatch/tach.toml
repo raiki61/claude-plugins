@@ -373,9 +373,14 @@ depends_on = ["nodes.role"]
 path = "nodes.tree"
 depends_on = ["kit", "gitx", "known_keys", "nodes.role", "nodes.start", "rolelaunch", "roleload"]
 
+# 会話 1 つの測り。期間の全部の会話をまとめて出す rentfx から分けた（タスク 24c666）
+[[modules]]
+path = "renttalk"
+depends_on = ["ports", "rentx", "wakenames"]
+
 [[modules]]
 path = "rentfx"
-depends_on = ["kit", "ports", "rentx", "wakenames"]
+depends_on = ["kit", "ports", "renttalk", "rentx"]
 
 # 段 5
 [[modules]]

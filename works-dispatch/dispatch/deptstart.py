@@ -373,7 +373,7 @@ class _TaskStart:
 
     def mark_place(self):
         """信頼の印を付け、作業場の git の設定に部署の属性を書く。"""
-        a, ports, repo, prov, attrs = self.a, self.ports, self.repo, self.prov, self.attrs
+        ports, repo, prov, attrs = self.ports, self.repo, self.prov, self.attrs
         untrusted = _trust_note(ports, self.row["account"], repo.source, prov["path"], self.cfg.accounts)
         if untrusted:
             self.notes.append(untrusted)

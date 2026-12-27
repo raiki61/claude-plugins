@@ -297,28 +297,22 @@ def former(here, s):
 def _decide_removable(row, attrs, s, is_clean, unpushed, merged, queued, waiting):
     """部署 1 件の行 row に、消してよいか（removable）と、消せない訳（reason。waiting のときは waiting も）を書く。訳は上から順に当て、最初の物で止める。"""
     path, branch = row["path"], row["branch"]
-    if attrs.get("lifecycle") == gitx.PERSISTENT:
-        row["reason"] = "persistent"
-    elif s is not None and not ended(s):
-        row["reason"] = "running"
-    elif queued(path):
-        row["reason"] = "queued"
-    elif attrs.get("ask") and attrs.get("delivered") != attrs["ask"]:
-        row["reason"] = "open_ask"   # 受けたタスクを結果報告していない（--done と --retire も断る）
-    elif not branch and not merged(path):
+    reasons = (
+        ("persistent", lambda: attrs.get("lifecycle") == gitx.PERSISTENT),
+        ("running", lambda: s is not None and not ended(s)),
+        ("queued", lambda: queued(path)),
+        ("open_ask", lambda: attrs.get("ask") and attrs.get("delivered") != attrs["ask"]),   # 受けたタスクを結果報告していない（--done と --retire も断る）
         # ブランチに乗っていなくても、先頭がメインブランチに入っていれば失う物は無い（読むために main の commit を開いた
         # 部署が、そのまま残った。2026-10-19 の claude-plugins の見渡し）
-        row["reason"] = "no_branch"
-    elif not is_clean(path):
-        row["reason"] = "dirty"
-    elif unpushed(path):
-        row["reason"] = "unpushed"
-    elif not merged(path):
-        row["reason"] = "not_merged"
-    elif asked := list(waiting(path, attrs)):
-        row["reason"], row["waiting"] = "waiting", asked
-    else:
-        row["removable"] = True
+        ("no_branch", lambda: not branch and not merged(path)),
+        ("dirty", lambda: not is_clean(path)),
+        ("unpushed", lambda: unpushed(path)),
+        ("not_merged", lambda: not merged(path)))
+    row["reason"] = next((why for why, hit in reasons if hit()), None)
+    if row["reason"] is None:
+        row["waiting"] = list(waiting(path, attrs))
+        row["reason"] = "waiting" if row["waiting"] else None
+    row["removable"] = row["reason"] is None
 
 
 def retire(row, source, label, h=term, g=gitx, c=None, env=None):

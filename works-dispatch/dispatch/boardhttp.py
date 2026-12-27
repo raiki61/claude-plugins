@@ -203,13 +203,14 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         return self._api("POST")
 
     def do_GET(self):
-        if not self._local() and self.path.startswith(API):
-            return self._json(403, {"reason": "host"})
+        api = self.path.startswith(API)
         if not self._local():
+            if api:
+                return self._json(403, {"reason": "host"})
             return self._send(403, "text/plain; charset=utf-8", "ローカルの名前（localhost）で開く\n".encode("utf-8"))
-        if self.path.startswith(API):
+        if api:
             return self._api("GET")
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
         if path == "/":
             return self._send(200, "text/html; charset=utf-8", self.page, PAGE_HEADERS)
         if path == "/data":
@@ -218,13 +219,10 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
             return self._send(200, "application/json; charset=utf-8", self._health())
         if path == "/events":
             return self._events()
-        if path == "/text":
-            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
-            body = self.snap.text((query.get("id") or [""])[0])
-            if body is None:
-                return self._send(404, "text/plain; charset=utf-8", b"not found\n")
-            return self._send(200, "application/json; charset=utf-8", body)
-        return self._send(404, "text/plain; charset=utf-8", b"not found\n")
+        body = self.snap.text((urllib.parse.parse_qs(query).get("id") or [""])[0]) if path == "/text" else None
+        if body is None:
+            return self._send(404, "text/plain; charset=utf-8", b"not found\n")
+        return self._send(200, "application/json; charset=utf-8", body)
 
     def _health(self):
         """/health の中身（APP の名前・版・pid・cwd・通知の状態）の JSON の字。running がこれを読んで、動いている --board を見分ける。"""

@@ -9,305 +9,18 @@
 
 import calendar
 import json
-import math
 import time
 
+import renttalk
 import rentx
 from kit import timex
 from ports import chat, chat_talk
-import wakenames
 
-# 会話の記録の中で、待ち受けが渡した文を見分ける印（試験 test_rentfx が、今の文に含まれることを確かめる）
-ASK_MARK = "good time to compact"                      # compact の焦点の問い（wake_compact.CONSULT_TEXT。前の版のターンの終わりの問いも同じ字を持つ）
-PING_HEAD = "keepalive"                                # keepalive の文の頭（rolelaunch.KEEPALIVE_TEXT。10-23 の版は「（keepalive: …」）
-JUDGED_MARK = "費用の判断で会話を compact した"         # 部品の判断で打った compact の後の続き（wake_compact.compact_turn）
-CUT_MARK = "区切り〔--compact〕で会話を compact した"   # 区切りで打った compact の後の続き（同じ）
-MARKS = (ASK_MARK, PING_HEAD, JUDGED_MARK, CUT_MARK)
-
-FIVE_MIN, HOUR = 300, 3600
-WARM_SHARE = 0.5      # 要求の文脈のうち読みがこの割合以上なら、キャッシュが生きていたと見る
-BUCKETS = (("≤5分", FIVE_MIN), ("5分〜1時間", HOUR), ("1〜12時間", 12 * HOUR), ("12時間超", math.inf))
-OPEN = "終わらなかった"   # 次の本当の要求が記録に無い待ち
 # 期間に自動の compact が 1 回も無いときの、基準の世界の自動の compact の線の下の端。会社の形の既定の割合（autoCompactPercent）×
 # モデルの窓（chat.AUTO_COMPACT_PCT_DEFAULT・chat.MODEL_WINDOW。今は 50% × 1M = 50 万）。モデルの窓が広がれば一緒に上がる
 BASE_AUTO_LINE = chat.MODEL_WINDOW * chat.AUTO_COMPACT_PCT_DEFAULT // 100
 # 線の上の端: 窓をモデルの上限まで使ったときに Claude Code が打つ所（今は 1M − 約 3.3 万 = 約 967K。chat.AUTO_COMPACT_BUFFER の注の文書）
 DEFAULT_LINE = chat.MODEL_WINDOW - chat.AUTO_COMPACT_BUFFER
-
-
-def _ctx(r):
-    return r["input"] + r["write_5m"] + r["write_1h"] + r["read"]
-
-
-def _new(r):
-    return r["input"] + r["write_5m"] + r["write_1h"]
-
-
-def _warm(r):
-    return r["read"] >= WARM_SHARE * max(1, _ctx(r))
-
-
-class Prices:
-    """モデルごとの 1 トークンの額（部品の prices）。引けないモデルの要求は数えず、その数を unknown に残す。"""
-
-    def __init__(self, ask=rentx.prices):
-        self.ask, self.rates, self.unknown = ask, {}, {}
-
-    def of(self, model):
-        if model not in self.rates:
-            got, why = self.ask(model)
-            self.rates[model] = got.get("rates") if got else None
-            if why:
-                self.unknown[model] = why
-        return self.rates[model]
-
-    def cost(self, r):
-        p = self.of(r["model"])
-        return 0.0 if p is None else sum(r[k] * p[k] for k in ("input", "write_5m", "write_1h", "read", "output"))
-
-    def rate(self, r, name):
-        p = self.of(r["model"])
-        return 0.0 if p is None else p[name]
-
-
-def _turn_kind(e):
-    """said の出来事が始めるターンの種類（ask・ping・real）。hook の文だけが ask か ping になる。"""
-    if e["by"] == "hook" and ASK_MARK in e["text"]:
-        return "ask"
-    if e["by"] == "hook" and e["text"].lstrip("（(").startswith(PING_HEAD):
-        return "ping"
-    return "real"
-
-
-def turns(events):
-    """出来事を要求ごとに (要求, そのターンの種類) にする。種類は ping（keepalive の文で始まったターン）・ask（焦点の問いで始まった
-    ターン）・real（ほか）。compact は ("compact", 出来事) で並べ、その種類（judged・cut・auto・person）は後に続く文の印で決める。
-    /clear は ("clear", 出来事)。要求には life（キャッシュの寿命の秒。その要求か前の要求のうち、最後に書いた物の書き込みの寿命）と、
-    opens（ターンを始めた文の直後の要求か）を足す。"""
-    out, kind, pending, life, opens = [], "real", None, HOUR, False
-    for e in events:
-        if e["at"] is None:   # 時刻の無い行は待ちの長さを測れない
-            continue
-        if e["type"] == "said":
-            text, opens = e["text"], True
-            kind = _turn_kind(e)
-            if pending is not None and e["by"] == "hook":
-                pending["how"] = "judged" if JUDGED_MARK in text else "cut" if CUT_MARK in text else pending["how"]
-            if e["by"] == "command" and e["text"] == chat.CLEAR:
-                out.append(("clear", e))
-        elif e["type"] == "compact":
-            pending = dict(e, how="auto" if e["trigger"] == "auto" else "person")
-            out.append(("compact", pending))
-        elif e["type"] == "request":
-            pending = None if kind == "real" else pending
-            if e["write_1h"] or e["write_5m"]:
-                life = HOUR if e["write_1h"] else FIVE_MIN
-            out.append((kind, dict(e, life=life, opens=opens)))
-            opens = False
-    return out
-
-
-def _bucket(gap):
-    return OPEN if gap is None else next(name for name, top in BUCKETS if gap <= top)
-
-
-def _blank():
-    return {"waits": 0, "sent": 0, "sent_cost": 0.0, "avoided": 0.0, "avoided_low": 0.0, "failed": 0, "failed_sent_cost": 0.0}
-
-
-class Session:
-    """1 つの会話の記録の上の比べ。"""
-
-    def __init__(self, sid, rows, prices, since, until):
-        self.sid, self.rows, self.p, self.since, self.until = sid, rows, prices, since, until
-
-    def _in(self, t):
-        return t is not None and self.since <= t < self.until
-
-    def _write(self, r):
-        return self.p.rate(r, "write_1h" if r["life"] == HOUR else "write_5m")
-
-    def waits(self):
-        """本当の要求の間の待ちごとに {before, after（次の本当の要求。無ければ None）, gap, warmers（その間の ping・ask の要求）,
-        cut（間に compact か /clear が在ったか。在れば after は作り直した文脈を読むので、寿命の比べに使わない）}。"""
-        out, last, between, cut = [], None, [], False
-        for kind, r in self.rows:
-            if kind in ("ping", "ask"):
-                between.append((kind, r))
-            elif kind in ("compact", "clear"):
-                cut = True
-            elif kind == "real":
-                if last is not None:
-                    out.append({"before": last, "after": r, "gap": r["at"] - last["at"], "warmers": between, "cut": cut})
-                last, between, cut = r, [], False
-        if last is not None:
-            out.append({"before": last, "after": None, "gap": None, "warmers": between, "cut": cut})
-        return out
-
-    def linger(self):
-        """送った keepalive と問いのターンが文脈に足したトークンを、後の本当の要求が読み続けた額（compact・/clear まで）。"""
-        total, carried, prev = 0.0, 0, None
-        for kind, r in self.rows:
-            if kind in ("compact", "clear"):
-                carried = 0
-            elif kind in ("ping", "ask") and prev is not None:
-                carried += max(0, _ctx(r) + r["output"] - _ctx(prev) - prev["output"])
-            elif kind == "real" and self._in(r["at"]) and carried:
-                total += carried * (self.p.rate(r, "read") if _warm(r) else self._write(r))
-            if kind not in ("compact", "clear"):
-                prev = r
-        return total
-
-    def keepalive(self, table, rewrote):
-        """待ちの長さと温めた物ごとの表に足す。rewrote は温めなかった待ちで寿命を超えた物の [書き直した数, 数]。
-        - avoided: 寿命を超えた待ちの後の要求が実際は読めた（WARM_SHARE）とき、読んだトークンを書き直さずに完了した額
-        - failed・failed_sent_cost: 寿命を超えた待ちで、送ったのに後の要求が書き直した数と、その待ちで送った額（両方払った分）"""
-        for w in self.waits():
-            if not self._in(w["before"]["at"]):
-                continue
-            pings = [r for k, r in w["warmers"] if k == "ping"]
-            warmer = "keepalive" if pings else "問いだけ" if w["warmers"] else None
-            life, after = w["before"]["life"], w["after"]
-            if warmer is None:
-                if after is not None and not w["cut"] and w["gap"] > life:
-                    rewrote[0] += not _warm(after)
-                    rewrote[1] += 1
-                continue
-            row = table.setdefault(f"{_bucket(w['gap'])}・{warmer}", _blank())
-            sent = sum(self.p.cost(r) for r in pings)
-            row["waits"] += 1
-            row["sent"] += len(pings)
-            row["sent_cost"] += sent
-            if after is None or w["cut"] or w["gap"] <= life:
-                continue
-            if _warm(after):
-                row["avoided"] += after["read"] * (self._write(w["before"]) - self.p.rate(after, "read"))
-            else:
-                row["failed"] += 1
-                row["failed_sent_cost"] += sent
-
-    def asks(self):
-        """問いのターンの数と額（問いの答えで compact したか延ばしたかは数えない。compact は compacts が数える）。"""
-        reqs = [r for k, r in self.rows if k == "ask" and self._in(r["at"])]
-        return len(reqs), sum(self.p.cost(r) for r in reqs)
-
-    def turn_news(self):
-        """ターンの最初の本当の要求のうち、読めて、compact か /clear の直後でない物の新しい部分（ターンを始めた文と前の答えなど、
-        どちらの世界でも書く分）。"""
-        out, after_cut = [], False
-        for kind, r in self.rows:
-            if kind in ("compact", "clear"):
-                after_cut = True
-                continue
-            if kind == "real" and r["opens"] and not after_cut and self._in(r["at"]) and _warm(r):
-                out.append(_new(r))
-            after_cut = False
-        return out
-
-    def rebuilds(self, g):
-        """compact ごとに (種類, 縮めた後の最初の本当の要求の文脈 − ターンの分 g, 要約 post)。要約のほかに、Claude Code が compact の後に足し直す物
-        （指示ファイル・読んでいたファイル・スキルの一覧など）も入る、compact の後に書き直す大きさ。"""
-        out, c = [], None
-        for kind, r in self.rows:
-            if kind == "compact":
-                c = r
-            elif kind == "clear":
-                c = None
-            elif c is not None and kind == "real":
-                out.append((c["how"], _ctx(r) - min(_new(r), g), c["post"]))
-                c = None
-        return out
-
-    def compacts(self, out, auto_line, auto_post, g, rebuild):
-        """部品の無かった世界（基準）の文脈を、実際の文脈との差 delta で追い、compact の得失を out に足す（docs/rent-effect.md の「compact」）。
-        実際の compact のうち、基準でも同じ所で打つ物（人の compact・基準の文脈が COMPACT_FLOOR 以上の区切り・delta が 0 以上のときの自動）は
-        delta を 0 に戻して差に数えない。ほか（部品の判断・基準の文脈が COMPACT_FLOOR 未満の区切り・基準ではまだ線に着かない自動）は、実際
-        だけが打つ compact で、その後の最初の本当の要求で、基準の文脈を「前の文脈 pre + ターンの分」にする（ターンの分は、その要求の新しい
-        部分と g の小さい方。g はターンの最初の要求の新しい部分の中央値）。基準の文脈（実際の文脈 + delta）が auto_line に着いた本当の要求の
-        前で、基準だけが自動の compact を打ち、基準の文脈を rebuild（実際の自動の compact の後に書き直した大きさの中央値）とその要求の新しい
-        部分にする（delta は負になりうる。早く縮めた世界は次も早く縮める）。
-        - summary・base_summary: 実際だけ・基準だけが打った compact の要約の見積もり（前の文脈を読み、要約 post か auto_post を書き出す額）
-        - first: 実際だけが compact した後の最初の要求の、基準の額（前の文脈を読み〔寿命の内なら〕、ターンの分を書く）− 実際の額
-        - base_first: 基準だけが compact した後の最初の要求の、基準の額（全部を書く）− 実際の額
-        - kept: ほかの本当の要求の delta × 単価（読めた要求は読み、書き直した要求は書き込みの単価）
-        差はどれも「基準の額 − 実際の額」で、正なら部品が安くした。"""
-        walk = _CompactWalk(self, out, auto_line, auto_post, g, rebuild)
-        for kind, r in self.rows:
-            if kind == "clear":
-                walk.reset()
-            elif kind == "compact":
-                walk.on_compact(r)
-            elif kind == "real":
-                walk.on_real(r)
-            else:
-                walk.prev = r
-
-
-class _CompactWalk:
-    """Session.compacts の 1 回分の歩き。基準の文脈との差 delta と、実際だけが打った compact の後の状態（fresh_a・fresh_b）、
-    直前の要求 prev を持ち、行ごとの段（clear・compact・本当の要求）で更新して out に足す。"""
-
-    def __init__(self, sess, out, auto_line, auto_post, g, rebuild):
-        self.s, self.out, self.auto_line, self.auto_post, self.g, self.rebuild = sess, out, auto_line, auto_post, g, rebuild
-        self.delta, self.fresh_a, self.fresh_b, self.prev = 0, None, False, None
-
-    def reset(self):
-        """基準と実際がそろった（clear か、基準でも同じ所で打つ compact の後）。delta と実際だけの compact の印を戻す。"""
-        self.delta, self.fresh_a, self.fresh_b = 0, None, False
-
-    def on_compact(self, r):
-        """compact の行。基準でも打つ物は差に数えず戻し、ほか（実際だけが打つ物）は要約の額を足して fresh_a に覚える。"""
-        out, prev, fresh_a = self.out, self.prev, self.fresh_a
-        inside = self.s._in(r["at"])
-        # 間に本当の要求の無い 2 回目の compact は、基準の前の文脈（pre + delta）と最後に触れた要求を 1 回目の物のまま持つ
-        d = self.delta if fresh_a is None else fresh_a[0]["pre"] + fresh_a[2] - r["pre"]
-        if r["how"] == "person" or r["how"] == "cut" and r["pre"] + d >= wakenames.COMPACT_FLOOR or r["how"] == "auto" and d >= 0:
-            out["shared"] += inside
-            self.reset()
-            return
-        if inside and prev is not None:
-            # 要約の要求は、キャッシュが生きていれば前の文脈を読み、切れていれば書き直す（Claude Code の prompt caching の文書）
-            cold = r["at"] - prev["at"] > prev["life"]
-            out["count"][r["how"]] += 1
-            out["cold"] += cold
-            out["summary"] += r["pre"] * self.s.p.rate(prev, "write_5m" if cold else "read") + r["post"] * self.s.p.rate(prev, "output")
-        self.fresh_a = (r, prev if fresh_a is None else fresh_a[1], d)
-
-    def on_real(self, r):
-        """本当の要求の行。delta を更新し（基準だけの自動 compact を含む）、差を first・base_first・kept のどれかのキーに足して状態を戻す。"""
-        s = self.s
-        inside, ctx, warm = s._in(r["at"]), _ctx(r), _warm(r)
-        p_r, p_w = s.p.rate(r, "read"), s._write(r)
-        turn = min(_new(r), self.g)
-        actual = r["input"] * s.p.rate(r, "input") + r["write_5m"] * s.p.rate(r, "write_5m") \
-            + r["write_1h"] * s.p.rate(r, "write_1h") + r["read"] * p_r
-        self._advance(r, inside, ctx, p_r, turn)
-        diff, slot = self._diff(r, ctx, warm, p_r, p_w, turn, actual)
-        if inside:
-            self.out[slot] += diff
-        self.fresh_a, self.fresh_b, self.prev = None, False, r
-
-    def _advance(self, r, inside, ctx, p_r, turn):
-        """この要求の前までの delta を決める。実際だけが compact した後なら基準の文脈を組み直し、基準が自動の線に着けば基準だけが自動 compact を打つ。"""
-        out, fresh_a = self.out, self.fresh_a
-        if fresh_a is not None:
-            self.delta = fresh_a[2] + fresh_a[0]["pre"] + turn - ctx
-        if not self.fresh_b and ctx + self.delta >= self.auto_line:
-            if inside:
-                out["base_auto"] += 1
-                out["base_summary"] += (ctx + self.delta) * p_r + self.auto_post * self.s.p.rate(r, "output")
-            base_ctx = self.rebuild + (turn if fresh_a else _new(r))
-            self.delta, self.fresh_b = base_ctx - ctx, True
-
-    def _diff(self, r, ctx, warm, p_r, p_w, turn, actual):
-        """(基準の額 − 実際の額, 足す先のキー)。実際だけが compact した後は first、基準だけは base_first、ほかは kept。"""
-        if self.fresh_a is not None and not self.fresh_b:
-            c, before, was = self.fresh_a
-            alive = before is not None and r["at"] - before["at"] <= before["life"]
-            return (c["pre"] + was) * (p_r if alive else p_w) + turn * p_w - actual, "first"
-        if self.fresh_b:
-            return (ctx + self.delta) * p_w - actual, "base_first"
-        return self.delta * (p_r if warm else p_w), "kept"
 
 
 def _median(xs):
@@ -327,56 +40,77 @@ def lines_of(s, seen_line):
     own = _median([r["pre"] for k, r in s.rows if k == "compact" and r["how"] == "auto"])
     if own:
         return own, own
-    top = max([_ctx(r) for k, r in s.rows if k == "real"] or [0])
+    top = max([renttalk.context(r) for k, r in s.rows if k == "real"] or [0])
     return max(seen_line, top), max(DEFAULT_LINE, top)
+
+
+def _read_sessions(files, prices, since, until):
+    """部品の文の印の在る会話の記録を読む。{会話の id: Session}（id の順）。"""
+    out = {}
+    for sid, path in sorted(files.items()):
+        events = chat_talk.talk_events(path, renttalk.MARKS)
+        if events is not None:
+            out[sid] = renttalk.Session(sid, renttalk.turns(events), prices, since, until)
+    return out
+
+
+def _base_world(sessions):
+    """部品の無かった世界の compact の見積もりに使う、期間の全部の会話から取る値。返す表の鍵は measure の compact と同じ名前。"""
+    compacts = [r for s in sessions for k, r in s.rows if k == "compact"]
+    autos = [r for r in compacts if r["how"] == "auto"]
+    # 基準の世界の自動の compact の後の文脈は、実際の自動の compact の post の中央値（無ければ compact 全部の post の中央値）
+    auto_post = _median([c["post"] for c in autos]) or _median([r["post"] for r in compacts]) or 0
+    # ターンの分 g と、compact の後に書き直す大きさ（実際の自動の compact の物の中央値。無ければ compact の全部、それも無ければ要約）
+    g = _median([n for s in sessions for n in s.turn_news()]) or 0
+    built = [b for s in sessions for b in s.rebuilds(g)]
+    return {"seen_line": _median([c["pre"] for c in autos]) or BASE_AUTO_LINE, "auto_post": auto_post, "auto_seen": len(autos), "turn_new": g,
+            "rebuild": _median([n for how, n, _ in built if how == "auto"]) or _median([n for _, n, _ in built]) or auto_post,
+            "rebuild_over_summary": _median([n - post for _, n, post in built])}
+
+
+def _compact_effect(sessions, base, asked_cost):
+    """compact の線の下と上それぞれの集計 {"low", "high"}。asked_cost は焦点を問うたターンの費用。"""
+    comp = {"low": _comp_blank(), "high": _comp_blank()}
+    for s in sessions:
+        for side, line in zip(comp, lines_of(s, base["seen_line"])):
+            s.compacts(comp[side], line, base["auto_post"], base["turn_new"], base["rebuild"])
+    for c in comp.values():
+        c["net"] = c["kept"] + c["first"] + c["base_first"] + c["base_summary"] - c["summary"] - asked_cost
+        n_comp = c["count"]["judged"] + c["count"]["cut"]
+        c["break_even_redo"] = c["net"] / n_comp if n_comp else None
+    return comp
+
+
+def _keepalive_effect(sessions):
+    """keepalive の集計（measure の keepalive）。"""
+    table, rewrote = {}, [0, 0]
+    for s in sessions:
+        s.keepalive(table, rewrote)
+    share = rewrote[0] / rewrote[1] if rewrote[1] else None
+    for row in table.values():
+        row["avoided_low"] = row["avoided"] * (share if share is not None else 0)
+    total = {k: sum(r[k] for r in table.values()) for k in renttalk.blank_waits()}
+    return {"rows": dict(sorted(table.items())), "total": total,
+            "net": {"low": total["avoided_low"] - total["sent_cost"], "high": total["avoided"] - total["sent_cost"]},
+            "expired_without_warming": {"rewrote": rewrote[0], "waits": rewrote[1], "share": share}}
 
 
 def measure(since, until, home=None, prices=None, files=None):
     """期間 [since, until)（秒）の集計の点。返す表の形は docs/rent-effect.md の「出力」。"""
-    p = prices or Prices()
-    table, rewrote, asked = {}, [0, 0], [0, 0.0]
-    comp = {"low": _comp_blank(), "high": _comp_blank()}
-    linger, sessions = 0.0, {}
-    for sid, path in sorted((files if files is not None else chat_talk.talk_files(home, since)).items()):
-        events = chat_talk.talk_events(path, MARKS)
-        if events is not None:
-            sessions[sid] = Session(sid, turns(events), p, since, until)
-    autos = [r for s in sessions.values() for k, r in s.rows if k == "compact" and r["how"] == "auto"]
-    # 基準の世界の自動の compact の後の文脈は、実際の自動の compact の post の中央値（無ければ compact 全部の post の中央値）
-    seen_line = _median([c["pre"] for c in autos]) or BASE_AUTO_LINE
-    auto_post = _median([c["post"] for c in autos]) or _median(
-        [r["post"] for s in sessions.values() for k, r in s.rows if k == "compact"]) or 0
-    # ターンの分 g と、compact の後に書き直す大きさ（実際の自動の compact の物の中央値。無ければ compact の全部、それも無ければ要約）
-    g = _median([n for s in sessions.values() for n in s.turn_news()]) or 0
-    built = [b for s in sessions.values() for b in s.rebuilds(g)]
-    rebuild = _median([n for how, n, _ in built if how == "auto"]) or _median([n for _, n, _ in built]) or auto_post
-    for s in sessions.values():
-        s.keepalive(table, rewrote)
-        n, cost = s.asks()
-        asked[0] += n
-        asked[1] += cost
-        low, high = lines_of(s, seen_line)
-        s.compacts(comp["low"], low, auto_post, g, rebuild)
-        s.compacts(comp["high"], high, auto_post, g, rebuild)
-        linger += s.linger()
-    q = rewrote[0] / rewrote[1] if rewrote[1] else None
-    for row in table.values():
-        row["avoided_low"] = row["avoided"] * (q if q is not None else 0)
-    ka = {k: sum(r[k] for r in table.values()) for k in _blank()}
-    for c in comp.values():
-        c["net"] = c["kept"] + c["first"] + c["base_first"] + c["base_summary"] - c["summary"] - asked[1]
-        n_comp = c["count"]["judged"] + c["count"]["cut"]
-        c["break_even_redo"] = c["net"] / n_comp if n_comp else None
-    comp.update(seen_line=seen_line, auto_post=auto_post, auto_seen=len(autos), turn_new=g, rebuild=rebuild,
-                rebuild_over_summary=_median([n - post for _, n, post in built]))
-    ka_low, ka_high = ka["avoided_low"] - ka["sent_cost"], ka["avoided"] - ka["sent_cost"]
+    p = prices or renttalk.Prices()
+    by_id = _read_sessions(files if files is not None else chat_talk.talk_files(home, since), p, since, until)
+    sessions = list(by_id.values())
+    keep = _keepalive_effect(sessions)
+    asked = [s.asks() for s in sessions]
+    asks = {"turns": sum(n for n, _ in asked), "cost": sum((cost for _, cost in asked), 0.0)}
+    base = _base_world(sessions)
+    comp = _compact_effect(sessions, base, asks["cost"])
+    linger = sum((s.linger() for s in sessions), 0.0)
     nets = sorted((comp["low"]["net"], comp["high"]["net"]))
-    return {"since": timex.utc(since), "until": timex.utc(until), "sessions": len(sessions),
-            "keepalive": {"rows": dict(sorted(table.items())), "total": ka, "net": {"low": ka_low, "high": ka_high},
-                          "expired_without_warming": {"rewrote": rewrote[0], "waits": rewrote[1], "share": q}},
-            "asks": {"turns": asked[0], "cost": asked[1]}, "linger": linger, "compact": comp,
-            "net": {"low": ka_low - linger + nets[0], "high": ka_high - linger + nets[1]},
-            "unknown_models": p.unknown}, sessions
+    return {"since": timex.utc(since), "until": timex.utc(until), "sessions": len(sessions), "keepalive": keep, "asks": asks, "linger": linger,
+            "compact": {**comp, **base},
+            "net": {"low": keep["net"]["low"] - linger + nets[0], "high": keep["net"]["high"] - linger + nets[1]},
+            "unknown_models": p.unknown}, by_id
 
 
 def outcomes(sessions, records, prices):
@@ -416,13 +150,13 @@ def _outcome(s, scene, said, at, p):
         return {"paid": 0.0, "alternative": None, "detail": {"action": said.get("action"), "gap": w["gap"]}}
     prev = max([w["before"]] + [r for _, r in w["warmers"] if r["at"] <= at], key=lambda r: r["at"])
     life = prev["life"]
-    w_rate = s._write(prev)
+    w_rate = s.write_rate(prev)
     lapse = after["read"] * (w_rate - p.rate(after, "read")) if after["at"] > prev["at"] + life else 0.0
     if said.get("action") == "rent":
         sent = next((r for k, r in w["warmers"] if k == "ping" and r["at"] > at), None)
         return {"paid": p.cost(sent) if sent else 0.0, "alternative": lapse, "detail": {"action": "rent", "gap": w["gap"]}}
     need = int((after["at"] - prev["at"]) // life)
-    rewrite = 0.0 if _warm(after) else p.cost(after)
+    rewrite = 0.0 if renttalk.was_warm(after) else p.cost(after)
     rent = said.get("rent") if isinstance(said.get("rent"), (int, float)) else None
     return {"paid": rewrite, "alternative": None if rent is None else need * rent, "detail": {"action": "buy", "gap": w["gap"]}}
 
@@ -477,7 +211,7 @@ def main(since, until, as_json=False, home=None):
     if t0 is None or t1 is None or t0 >= t1:
         print("止めた: --since・--until は YYYY-MM-DDTHH:MM:SSZ の字で、--since が前")
         return 2
-    p = Prices()
+    p = renttalk.Prices()
     got, sessions = measure(t0, t1, home, p)
     records, why = rentx.records(timex.utc(t0), timex.utc(t1))
     rows, keyless = outcomes(sessions, records or [], p)

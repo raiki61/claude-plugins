@@ -318,6 +318,19 @@ def own_place_commands(a, ports):
     return endings.finish_here(a, ports, cwd)   # 残るのは --done
 
 
+def _stray_company_flags(a):
+    """部署と会社の形の口の、相手のコマンドの無い引数。止める訳か None。"""
+    if a.keep_removal and a.land is None:
+        return "--keep-removal は --land と一緒にだけ使う"
+    reorg_args = [n for n, v in (("--name", a.name), ("--ephemeral", a.ephemeral), ("--boss", a.boss),
+                                 ("--boss-account", a.boss_account), ("--seat", a.seat)) if v]
+    if reorg_args:
+        return f"{', '.join(reorg_args)} は --reorg と一緒にだけ使う"
+    if a.local and not (a.init_company or a.tree or a.sync or a.json):
+        return "--local は --init-company と一緒にだけ使う"
+    return None
+
+
 def company_commands(a, ports):
     """部署と会社の形の口（--retire・--reorg・--desk・--tree・--sync・--init-company）と、その前に止める引数。"""
     if a.retire is not None:
@@ -325,25 +338,17 @@ def company_commands(a, ports):
     if a.text is not None:
         print("止めた: --text は --ask と一緒にだけ使う")
         return 2
-    if a.reorg or a.desk is not None:
-        if a.reorg and a.desk is not None:
-            print("止めた: --reorg と --desk は一緒に使えない（部署は --reorg、本社の窓口は --desk）")
-            return 2
-        return reorg.reorg(a, ports, ports.cwd()) if a.reorg else reorg.desk(a, ports, ports.cwd())
-    if a.keep_removal and a.land is None:
-        print("止めた: --keep-removal は --land と一緒にだけ使う")
+    if a.reorg and a.desk is not None:
+        print("止めた: --reorg と --desk は一緒に使えない（部署は --reorg、本社の窓口は --desk）")
         return 2
-    reorg_args = [n for n, v in (("--name", a.name), ("--ephemeral", a.ephemeral), ("--boss", a.boss),
-                                 ("--boss-account", a.boss_account), ("--seat", a.seat)) if v]
-    if reorg_args:
-        print(f"止めた: {', '.join(reorg_args)} は --reorg と一緒にだけ使う")
+    if a.reorg or a.desk is not None:
+        return reorg.reorg(a, ports, ports.cwd()) if a.reorg else reorg.desk(a, ports, ports.cwd())
+    why = _stray_company_flags(a)
+    if why:
+        print(f"止めた: {why}")
         return 2
     if a.tree or a.sync or a.json:
         return shapes._company(a, ports)
-
-    if a.local and not a.init_company:
-        print("止めた: --local は --init-company と一緒にだけ使う")
-        return 2
     if a.init_company:
         return inits._init_company(a, ports, ports.cwd())
     return NEXT
@@ -369,35 +374,41 @@ def repo_commands(a, ports):
     return _repo_entry(a, ports, cfg, repo, clone)
 
 
-def _open_flag_checks(a):
-    """PR と issue を開く回・--task の引数の組み合わせを確かめる（--then は前後の空白を落として a に書き戻す）。"""
+def _then_problem(a):
+    """--then の使い方の誤り。無ければ None。"""
+    if not a.pr or a.open_only or a.no_second:
+        return ("--then は --pr と一緒にだけ使い、--open-only・--no-second とは一緒に使えない"
+                "（--then は 2 ターン目の文の代わりにコマンドを打つ）")
+    bad = [c for c in a.then if not c.strip().startswith("/") or "\n" in c or "\r" in c]
+    return f"--then に渡せるのは 1 行のスラッシュコマンドだけ（/ で始まり、改行を含まない）: {bad[0]!r}" if bad else None
+
+
+def _open_problem(a):
+    """PR と issue を開く回・--task の引数の組み合わせの誤り。無ければ None。"""
     if a.apply and not a.clean:
-        print("止めた: --apply は --clean と一緒にだけ使う")
-        return 2
+        return "--apply は --clean と一緒にだけ使う"
     if a.issue is not None and a.pr:
-        print("止めた: --issue と --pr は一緒に使えない（1 回に 1 つの入口）")
-        return 2
+        return "--issue と --pr は一緒に使えない（1 回に 1 つの入口）"
     if a.open_only and not (a.pr or a.issue is not None):
-        print("止めた: --open-only は --pr か --issue と一緒にだけ使う（一覧の回は、開いてと名指していない PR に /catchup を打たずに開かない）")
-        return 2
+        return "--open-only は --pr か --issue と一緒にだけ使う（一覧の回は、開いてと名指していない PR に /catchup を打たずに開かない）"
     if a.open_only and a.no_second:
-        print("止めた: --open-only と --no-second は一緒に使えない（--open-only は /catchup も送らない。/catchup だけ送るなら --no-second だけ）")
-        return 2
-    if a.then:
-        if not a.pr or a.open_only or a.no_second:
-            print("止めた: --then は --pr と一緒にだけ使い、--open-only・--no-second とは一緒に使えない"
-                  "（--then は 2 ターン目の文の代わりにコマンドを打つ）")
-            return 2
-        bad = [c for c in a.then if not c.strip().startswith("/") or "\n" in c or "\r" in c]
-        if bad:
-            print(f"止めた: --then に渡せるのは 1 行のスラッシュコマンドだけ（/ で始まり、改行を含まない）: {bad[0]!r}")
-            return 2
-        a.then = [c.strip() for c in a.then]
+        return "--open-only と --no-second は一緒に使えない（--open-only は /catchup も送らない。/catchup だけ送るなら --no-second だけ）"
+    why = _then_problem(a) if a.then else None
+    if why:
+        return why
     task_args = [n for n, v in (("--branch", a.branch), ("--brief", a.brief), ("--base", a.base), ("--from-name", a.from_name),
                                 ("--from-account", a.from_account), ("--role", a.role), ("--persistent", a.persistent)) if v]
-    if a.task is None and task_args:
-        print(f"止めた: {', '.join(task_args)} は --task と一緒にだけ使う")
+    return f"{', '.join(task_args)} は --task と一緒にだけ使う" if a.task is None and task_args else None
+
+
+def _open_flag_checks(a):
+    """PR と issue を開く回・--task の引数の組み合わせを確かめる（--then は前後の空白を落として a に書き戻す）。"""
+    why = _open_problem(a)
+    if why:
+        print(f"止めた: {why}")
         return 2
+    if a.then:
+        a.then = [c.strip() for c in a.then]
     return NEXT
 
 

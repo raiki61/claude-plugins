@@ -147,14 +147,13 @@ def turn(queue, say=print, sleep=time.sleep, name=None, what="メインブラン
     queue = Path(queue)
     queue.mkdir(parents=True, exist_ok=True)
     mine, ticket = _new_ticket(queue)
-    label = ticket.with_name(ticket.name + WHO)
     rider = ticket.with_name(ticket.name + RIDER)
     with mine:
         while not _try_lock(mine):  # ほかの処理の alive() が一瞬ロックを取っている間は掛からない。掛けずに進むと札を消されて割り込む
             sleep(0.01)
         try:
             if name:
-                label.write_text("\n".join(x or "" for x in name) + "\n", encoding="utf-8")
+                ticket.with_name(ticket.name + WHO).write_text("\n".join(x or "" for x in name) + "\n", encoding="utf-8")
             with open(queue / "lock", "a+b") as gate:
                 _wait(queue, ticket.name, gate, say, sleep, what)
                 with contextlib.suppress(OSError):
@@ -166,19 +165,25 @@ def turn(queue, say=print, sleep=time.sleep, name=None, what="メインブラン
         finally:
             _unlock(mine)
             mine.close()
-            try:
-                leader = rider.read_text(encoding="utf-8").strip()
-            except OSError:
-                leader = None
-            if leader is not None:   # 束に乗ったまま、先頭を取らずに抜けた（ゲートの間の Ctrl-C）
-                say(f"束に乗っていたので、束ね役 {leader or '-'} が入れたかもしれない（入っていれば、次の --land か作業場の追いつきが受け取る。"
-                    "入れたくなければ、入った commit を git revert で戻す）")
-            for gone in (ticket, label, rider):
-                with contextlib.suppress(OSError):
-                    gone.unlink()
-            if name:
-                with contextlib.suppress(OSError):
-                    _forget(queue, name)
+            _drop_ticket(queue, ticket, name, say)
+
+
+def _drop_ticket(queue, ticket, name, say):
+    """列を抜けた処理の札と、その名乗り・束の印を消す。束に乗ったまま抜けたなら知らせる。"""
+    rider = ticket.with_name(ticket.name + RIDER)
+    try:
+        leader = rider.read_text(encoding="utf-8").strip()
+    except OSError:
+        leader = None
+    if leader is not None:   # 束に乗ったまま、先頭を取らずに抜けた（ゲートの間の Ctrl-C）
+        say(f"束に乗っていたので、束ね役 {leader or '-'} が入れたかもしれない（入っていれば、次の --land か作業場の追いつきが受け取る。"
+            "入れたくなければ、入った commit を git revert で戻す）")
+    for gone in (ticket, ticket.with_name(ticket.name + WHO), rider):
+        with contextlib.suppress(OSError):
+            gone.unlink()
+    if name:
+        with contextlib.suppress(OSError):
+            _forget(queue, name)
 
 
 def _forget(queue, name):

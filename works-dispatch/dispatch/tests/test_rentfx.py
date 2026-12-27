@@ -10,6 +10,7 @@ from unittest import mock
 
 from kit import timex
 import rentfx
+import renttalk
 import rentx
 import rolelaunch
 import wake_hook
@@ -56,15 +57,15 @@ def write(rows, path=None):
 
 
 def prices():
-    return rentfx.Prices(ask=lambda model: ({"rates": RATES}, None))
+    return renttalk.Prices(ask=lambda model: ({"rates": RATES}, None))
 
 
 class Marks(unittest.TestCase):
     def test_the_marks_are_in_the_texts_the_wake_hook_sends(self):
         # 印は、待ち受けが今送る文に含まれる（文を替えたら印も替える。昔の記録も読めるよう、印は文の一部だけにする）
-        self.assertIn(rentfx.ASK_MARK, wake_compact.CONSULT_TEXT)
-        self.assertTrue(rolelaunch.KEEPALIVE_TEXT.lstrip("（(").startswith(rentfx.PING_HEAD))
-        self.assertNotIn(rentfx.ASK_MARK, rolelaunch.KEEPALIVE_TEXT)
+        self.assertIn(renttalk.ASK_MARK, wake_compact.CONSULT_TEXT)
+        self.assertTrue(rolelaunch.KEEPALIVE_TEXT.lstrip("（(").startswith(renttalk.PING_HEAD))
+        self.assertNotIn(renttalk.ASK_MARK, rolelaunch.KEEPALIVE_TEXT)
 
     def test_the_text_after_a_compact_tells_the_reader_who_compacted(self):
         # compact の後の会話の始まりに待ち受けが送る続きの文（wake_compact.compact_turn）を、rentfx が記録から読んで、費用の判断で打った
@@ -75,7 +76,7 @@ class Marks(unittest.TestCase):
                     text = self.after_compact(judged, focus)
                     events = [{"type": "compact", "at": T0, "trigger": "manual"},
                               {"type": "said", "by": "hook", "text": text, "at": T0 + 1}]
-                    [(kind, row)] = rentfx.turns(events)
+                    [(kind, row)] = renttalk.turns(events)
                     self.assertEqual((kind, row["how"]), ("compact", how))
                     if focus:
                         self.assertIn(focus, text)   # 焦点も続きの文に届く
@@ -174,7 +175,7 @@ class Compact(unittest.TestCase):
         rows = [said(T0, "直して"), req(T0, "a", read=150000, w1=1000),
                 hook(T0 + 600, wake_compact.CONSULT_TEXT), req(T0 + 600, "q", read=151000, w1=20),
                 said(T0 + 610, "<command-name>/compact</command-name>"), compact(T0 + 611, 151000, 10000),
-                hook(T0 + 612, "（待ちの間に、" + rentfx.JUDGED_MARK + "。焦点: x）", "SessionStart:compact"),
+                hook(T0 + 612, "（待ちの間に、" + renttalk.JUDGED_MARK + "。焦点: x）", "SessionStart:compact"),
                 req(T0 + 613, "f", w1=12000),
                 said(T0 + 700, "続き"), req(T0 + 700, "b", read=12000, w1=100)]
         got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
@@ -197,7 +198,7 @@ class Compact(unittest.TestCase):
         # 基準との差は前の文脈とターンの分から、その 40001 を引いた物で、要約の大きさからは出さない
         rows = [said(T0, "直して"), req(T0, "a", read=150000, w1=1000),
                 said(T0 + 610, "<command-name>/compact</command-name>"), compact(T0 + 611, 151000, 10000),
-                hook(T0 + 612, "（待ちの間に、" + rentfx.JUDGED_MARK + "。焦点: x）", "SessionStart:compact"),
+                hook(T0 + 612, "（待ちの間に、" + renttalk.JUDGED_MARK + "。焦点: x）", "SessionStart:compact"),
                 req(T0 + 613, "f", w1=40000),
                 said(T0 + 700, "続き"), req(T0 + 700, "b", read=40000, w1=100)]
         got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
@@ -209,10 +210,10 @@ class Compact(unittest.TestCase):
     def test_a_second_compact_before_any_real_request_keeps_the_base_world_of_the_first(self):
         # 1 回目は寿命 1 時間を過ぎた後なので、要約の要求は前の文脈を書き直す（cold）。間の keepalive は基準の世界に無いので、
         # 2 回目の後の基準の寿命は、1 回目の前の要求 a から測る
-        judged = hook(T0 + 4201, "（待ちの間に、" + rentfx.JUDGED_MARK + "。）", "SessionStart:compact")
+        judged = hook(T0 + 4201, "（待ちの間に、" + renttalk.JUDGED_MARK + "。）", "SessionStart:compact")
         rows = [said(T0, "直して"), req(T0, "a", read=150000, w1=1000),
                 compact(T0 + 4000, 151000, 10000),
-                hook(T0 + 4001, "（待ちの間に、" + rentfx.JUDGED_MARK + "。）", "SessionStart:compact"),
+                hook(T0 + 4001, "（待ちの間に、" + renttalk.JUDGED_MARK + "。）", "SessionStart:compact"),
                 hook(T0 + 4100, rolelaunch.KEEPALIVE_TEXT), req(T0 + 4100, "p", read=30000, w1=10),
                 compact(T0 + 4200, 30000, 8000), judged,
                 req(T0 + 4300, "f", w1=20000),
@@ -236,13 +237,13 @@ class Compact(unittest.TestCase):
                 req(T0 + 12, "f", w1=12000),
                 said(T0 + 20, "続き"), req(T0 + 20, "b", read=12000, w1=8000),   # 部品の判断の compact なら、基準は 20001 + 150000 で線 168000 に着く
                 said(T0 + 30, "続き"), req(T0 + 30, "c", read=20000, w1=100)]
-        sess = rentfx.Session("s1", rentfx.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
+        sess = renttalk.Session("s1", renttalk.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
         sess.compacts(out, 168000, 5000, 1001, 5000)
         # 区切りの compact は、基準の文脈 161000 が COMPACT_FLOOR 以上なので基準でも打つ（差に数えない）
         self.assertEqual((out["shared"], out["count"]["cut"], out["base_auto"]), (1, 0, 0))
-        rows[3] = hook(T0 + 11, "（待ちの間に、" + rentfx.JUDGED_MARK + "。）", "SessionStart:compact")
-        sess = rentfx.Session("s1", rentfx.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
+        rows[3] = hook(T0 + 11, "（待ちの間に、" + renttalk.JUDGED_MARK + "。）", "SessionStart:compact")
+        sess = renttalk.Session("s1", renttalk.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
         sess.compacts(out, 168000, 5000, 1001, 5000)
         self.assertEqual((out["count"]["judged"], out["base_auto"]), (1, 1))

@@ -125,6 +125,20 @@ def release(inbox, place, token):
                 pass   # 残った印は、会話が終われば送る側が待ち受けを探すとき（listening）の _drop_dead が消し、会話が生きていれば次の待ち受けが書き直す（claim）
 
 
+def _mark_at(path):
+    """待ち受けの印のファイル path の (中身, 更新の時刻)。消えた・読めない・印の形でなければ (None, None)。"""
+    try:
+        mtime = os.stat(path).st_mtime
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+    except FileNotFoundError:
+        return None, None   # 並べた後に消えた（印は差し替えで書く filex.write_json なので、書きかけは無い）
+    except (OSError, ValueError) as e:
+        filex.warn(f"注記: 待ち受けの印 {path} が読めない（{e}）。居ない待ち受けとした。直すか、要らなければ消す")
+        return None, None
+    return (got, mtime) if isinstance(got, dict) else (None, None)
+
+
 def _living(inbox, now, posix, starts=None):
     """受信箱の、生きた会話の印の並び（ファイルの名前の順）。POSIX では、会話の死んだ印を見つけたら消す（読んだ所の .pos は残す。
     待ち受けが居た跡として順番待ちが使う）。消す直前に読み直し、token が替わっていれば（新しい待ち受けが書いた）消さない。
@@ -140,16 +154,8 @@ def _living(inbox, now, posix, starts=None):
         if not MARK_NAME.fullmatch(n):
             continue   # 同じ置き場の控え（<鍵>.warm.json など）は印でない。印と読むと持ち主の無い印として消していた
         path = os.path.join(wakenames.wake_dir(inbox), n)
-        try:
-            mtime = os.stat(path).st_mtime
-            with open(path, encoding="utf-8") as f:
-                got = json.load(f)
-        except FileNotFoundError:  # noqa: S112
-            continue   # 並べた後に消えた（印は差し替えで書く _replace なので、書きかけは無い）
-        except (OSError, ValueError) as e:
-            filex.warn(f"注記: 待ち受けの印 {path} が読めない（{e}）。居ない待ち受けとした。直すか、要らなければ消す")
-            continue
-        if not isinstance(got, dict):
+        got, mtime = _mark_at(path)
+        if got is None:
             continue
         if alive({**got, "_mtime": mtime}, now, posix, starts):
             yield got

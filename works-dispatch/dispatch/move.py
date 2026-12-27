@@ -218,7 +218,8 @@ class _Once:
             print(f"止めた: {e}")
             return 2
         self.cfg, self.accounts_, self.sessions_, self.settings, self.notes = cfg, accounts_, sessions_, settings, notes
-        self.company, self.dept = company, dept = target["company"], target["department"]
+        self.company, self.dept = target["company"], target["department"]
+        dept = self.dept
         if dept is None and token:
             print(f"待つのをやめた: 「{a.move}」という部署も窓口も無くなった")
             return 0

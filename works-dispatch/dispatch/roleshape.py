@@ -11,7 +11,7 @@ import gitx
 import rolelaunch
 import roleload
 from nodes import provision, role, tree
-from ports import chat, chat_price
+from ports import chat_price
 
 
 def shape_at(cwd, attrs, env):

@@ -268,42 +268,41 @@ def note_size(inbox, place, name, chars):
     filex.write_json(path, {"place": place, "name": name, "chars": chars, "at": time.time()})
 
 
+def _oversize_note(path):
+    """役の本文の字数の控え 1 つの注記。場所の無くなった控えは消す。注記が無ければ None。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+    except FileNotFoundError:
+        return None   # 読む間にフックが消した（収まった）
+    except (OSError, ValueError) as e:
+        return f"役の本文の字数の控え {path} を読めない（{e}）。中を見て要らなければ消す"
+    if not isinstance(got, dict) or not isinstance(got.get("chars"), int):
+        return f"役の本文の字数の控え {path} の形が違う（place・name・chars の JSON でない）。中を見て要らなければ消す"
+    if not os.path.isdir(got.get("place") or ""):   # 部署が畳まれた
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            return None   # ほかの --tree か --todo が先に消した
+        except OSError as e:
+            return f"畳まれた部署の役の本文の字数の控え {path} を消せない（{e.strerror or e}）。中を見て要らなければ消す"
+        return None
+    return (f"部署 {got.get('name') or got.get('place')} の会話に足す役の文が {got['chars']:,} 字で、フックの上限"
+            f" {chat.CONTEXT_LIMIT:,} 字を超えた（会話には頭の {chat.CONTEXT_PREVIEW:,} 字しか入らず、後ろの手順が落ちる）。"
+            "会社の形の役の本文（instructions）・共通の本文（shared_instructions）・その部署の受け持ちの説明（[[skills]] の description）"
+            "のどれかを縮めるか、保留にしたタスク（--wait --park）を返して減らす")
+
+
 def oversize(inbox):
     """足した文が上限を超えた場所の注記の並び。場所の無くなった控えは消す。"""
-    out = []
     d = os.path.join(inbox, SIZES_DIR)
     try:
         names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
     except FileNotFoundError:
-        return out   # まだ超えた場所が無い（置き場は超えたときに作る）
+        return []   # まだ超えた場所が無い（置き場は超えたときに作る）
     except OSError as e:
         return [f"役の本文の字数の控えの置き場 {d} を読めない（{e.strerror or e}）。上限を超えた部署が出ない"]
-    for n in names:
-        path = os.path.join(d, n)
-        try:
-            with open(path, encoding="utf-8") as f:
-                got = json.load(f)
-        except FileNotFoundError:  # noqa: S112
-            continue   # 読む間にフックが消した（収まった）
-        except (OSError, ValueError) as e:
-            out.append(f"役の本文の字数の控え {path} を読めない（{e}）。中を見て要らなければ消す")
-            continue
-        if not isinstance(got, dict) or not isinstance(got.get("chars"), int):
-            out.append(f"役の本文の字数の控え {path} の形が違う（place・name・chars の JSON でない）。中を見て要らなければ消す")
-            continue
-        if not os.path.isdir(got.get("place") or ""):
-            try:
-                os.unlink(path)   # 部署が畳まれた
-            except FileNotFoundError:  # noqa: S110
-                pass   # ほかの --tree か --todo が先に消した
-            except OSError as e:
-                out.append(f"畳まれた部署の役の本文の字数の控え {path} を消せない（{e.strerror or e}）。中を見て要らなければ消す")
-            continue
-        out.append(f"部署 {got.get('name') or got.get('place')} の会話に足す役の文が {got['chars']:,} 字で、フックの上限"
-                   f" {chat.CONTEXT_LIMIT:,} 字を超えた（会話には頭の {chat.CONTEXT_PREVIEW:,} 字しか入らず、後ろの手順が落ちる）。"
-                   "会社の形の役の本文（instructions）・共通の本文（shared_instructions）・その部署の受け持ちの説明（[[skills]] の description）"
-                   "のどれかを縮めるか、保留にしたタスク（--wait --park）を返して減らす")
-    return out
+    return [note for note in (_oversize_note(os.path.join(d, n)) for n in names) if note]
 
 
 def unpriced(inbox, now):

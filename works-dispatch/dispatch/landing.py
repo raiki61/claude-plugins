@@ -308,12 +308,17 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     landplace.notices(g, source, info, attrs or {}, rules, base, head)
     if _preview_commits_and_gate(g, source, rules, name, branch, path, main, base, head) != 0:
         return 1
+    _preview_green(g, source, rules, branch, main, head)
+    return landtidy.tidy(cfg, repo, ports, found, path, rows, reasons, head, dry_run=True)
+
+
+def _preview_green(g, source, rules, branch, main, head):
+    """ゲートが緑だったときにする事の見立て（push・束・入れた後の合図）。"""
     print(f"緑なら: メインブランチをもう一度取り直し、まだ祖先ならメインブランチ {main} を候補へ fast-forward して push する。赤なら失敗の要点を部署に頼む")
     if rules["batch"] > 1 and rules["queue"]:
         _preview_batch(g, source, os.path.join(g.common_dir(source), rules["queue"]), rules["batch"], branch, head)
     if rules["after"]:
         print("入れた後の合図: " + "、".join(f"{x['role']}/{x['tool']}" for x in rules["after"]) + " を呼ぶ（片づかなければ AI に回す）")
-    return landtidy.tidy(cfg, repo, ports, found, path, rows, reasons, head, dry_run=True)
 
 
 def _preview_pr(rules, path, branch, main, head, checker):

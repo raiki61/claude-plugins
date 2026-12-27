@@ -45,6 +45,34 @@ def tail_lines(payload):
         return None
 
 
+def _texts(content):
+    """行の message.content の text の塊の字の並び（字のままの content は 1 つの塊）。"""
+    if isinstance(content, str):
+        return [content]
+    return [c["text"] for c in content or [] if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
+
+
+def _rows(lines):
+    """会話の記録の行の字の並びのうち、読めた行（dict）。書きかけの最後の行と、終わりから読んだときの切れた頭の行は飛ばす。"""
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:  # noqa: S112 上の 2 つの行
+            continue
+        if isinstance(row, dict):
+            yield row
+
+
+def _own_rows(lines):
+    """_rows のうち、本体の会話の行（サブエージェントの行を除く）。"""
+    return (row for row in _rows(lines) if not row.get("isSidechain"))
+
+
+def _is_tool_result(content):
+    """行の message.content がツールの結果か。"""
+    return isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content)
+
+
 def running_tasks(payload, shells):
     """ターンの終わりに裏で動いている処理の数。分からなければ None。Stop フックの入力に裏の処理の一覧（background_tasks。
     run_in_background の Bash・裏で立てたサブエージェント〔Agent〕・Monitor など。https://code.claude.com/docs/en/hooks#stop-input）
@@ -80,14 +108,8 @@ def queued_inputs(payload):
     書きかけている間に積まれた物も渡らないことがある）、取り出しの行を書かずに消えると、数は多いまま残る。
     なので、この数で会話が再開すると決めてかからない（Stop フックは差し戻さないが、待ち受けが確かめる。wake_warm.Late）。"""
     depth = 0
-    for line in tail_lines(payload) or []:
-        if QUEUE_ROW not in line:
-            continue   # 速さのための絞り込み。読むのは type が待ち行列の行の物だけ
-        try:
-            row = json.loads(line)
-        except ValueError:  # noqa: S112
-            continue   # 読み始めの切れた行や書きかけの行は飛ばす
-        if not isinstance(row, dict) or row.get("type") != QUEUE_ROW:
+    for row in _rows(line for line in tail_lines(payload) or [] if QUEUE_ROW in line):   # 字で絞るのは速さのため
+        if row.get("type") != QUEUE_ROW:
             continue
         if row.get("operation") == "enqueue":
             depth += 1
@@ -124,15 +146,9 @@ def talks(config_dir, cwd, env=None):
 def last_text(payload, limit=400):
     """会話の記録（transcript_path）の終わりの方で、最後の答え（assistant の行）の字の部分の頭 limit 字。字の無い答え（ツールを呼ぶだけの
     行）は飛ばす。記録が無い・読めない・字の答えが無ければ None。--nudge が、問いを出して止まった部署の会話の問いを出すのに使う。"""
-    for line in reversed(tail_lines(payload) or []):
-        try:
-            row = json.loads(line)
-        except ValueError:  # noqa: S112
-            continue   # 読み始めの切れた行や書きかけの行は飛ばす
-        content = (row.get("message") or {}).get("content") if isinstance(row, dict) and row.get("type") == "assistant" else None
-        texts = [x.get("text") for x in content if isinstance(x, dict) and x.get("type") == "text" and x.get("text")] \
-            if isinstance(content, list) else []
-        text = " ".join(" ".join(texts).split())
+    for row in _rows(reversed(tail_lines(payload) or [])):
+        content = (row.get("message") or {}).get("content") if row.get("type") == "assistant" else None
+        text = " ".join(" ".join(_texts(content if isinstance(content, list) else None)).split())
         if text:
             return text if len(text) <= limit else text[:limit] + "…"
     return None
@@ -140,12 +156,8 @@ def last_text(payload, limit=400):
 
 def last_model(payload):
     """会話の記録（transcript_path）の終わりの方で、最後に答えたモデルの名前。記録が無い・読めない・答えの行が無ければ None。"""
-    for line in reversed(tail_lines(payload) or []):   # 記録を読めなければモデルは分からない（呼んだ側は表に無いモデルの倍率で見る）
-        try:
-            row = json.loads(line)
-        except ValueError:  # noqa: S112
-            continue   # 読み始めの切れた行や書きかけの行は飛ばす
-        model = (row.get("message") or {}).get("model") if isinstance(row, dict) and row.get("type") == "assistant" else None
+    for row in _rows(reversed(tail_lines(payload) or [])):   # 記録を読めなければモデルは分からない（呼んだ側は表に無いモデルの倍率で見る）
+        model = (row.get("message") or {}).get("model") if row.get("type") == "assistant" else None
         if isinstance(model, str) and model.startswith("claude-"):
             return model
     return None
@@ -156,14 +168,22 @@ def last_model(payload):
 COMPACT_SUMMARY = "isCompactSummary"
 
 
-def _texts(content):
-    """行の message.content の text の塊の字の並び（字のままの content は 1 つの塊）。"""
-    if isinstance(content, str):
-        return [content]
-    return [c["text"] for c in content or [] if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
-
-
 RESUMED_BY = ("<task-notification>", "<local-command-")
+
+
+def _add_turn(turns, row):
+    """会話の記録の 1 行を、ターンの並び [[始めた文, 最後の答え]] に足す（turn_replies の読み方）。"""
+    content = row["message"].get("content")
+    if row.get("type") == "user":
+        starts = not row.get("isMeta") and not row.get(COMPACT_SUMMARY) and not _is_tool_result(content)
+        texts = _texts(content) if starts else []
+        # RESUMED_BY の行は前のターンの続き。答えは前のターンの答えとして拾う（前のターンが無ければ捨てる）
+        if texts and not texts[0].lstrip().startswith(RESUMED_BY):
+            turns.append(["\n".join(texts), ""])
+    elif row.get("type") == "assistant" and turns:
+        reply = "\n".join(_texts(content)).strip()
+        if reply:
+            turns[-1][1] = reply
 
 
 def turn_replies(path):
@@ -174,26 +194,9 @@ def turn_replies(path):
     turns = []
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    row = json.loads(line)
-                except ValueError:  # noqa: S112
-                    continue   # 書きかけの行は飛ばす
-                if not isinstance(row, dict) or row.get("isSidechain") or not isinstance(row.get("message"), dict):
-                    continue
-                content = row["message"].get("content")
-                if row.get("type") == "user":
-                    starts = not row.get("isMeta") and not row.get(COMPACT_SUMMARY) and not (
-                        isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content))
-                    texts = _texts(content) if starts else []
-                    if texts and texts[0].lstrip().startswith(RESUMED_BY):
-                        continue   # 前のターンの続き。答えは前のターンの答えとして拾う（前のターンが無ければ捨てる）
-                    if texts:
-                        turns.append(["\n".join(texts), ""])
-                elif row.get("type") == "assistant" and turns:
-                    reply = "\n".join(_texts(content)).strip()
-                    if reply:
-                        turns[-1][1] = reply
+            for row in _own_rows(f):
+                if isinstance(row.get("message"), dict):
+                    _add_turn(turns, row)
     except OSError:
         return []
     return [(said, reply) for said, reply in turns if reply]
@@ -207,27 +210,18 @@ def last_reply(payload):
     lines = tail_lines(payload)
     if lines is None:
         return None
-    reply = None
-    for line in reversed(lines):
-        try:
-            row = json.loads(line)
-        except ValueError:  # noqa: S112
-            continue   # 記録の終わりから読むので、頭の切れた行と書きかけの行は読み飛ばす（答えが読めなければ空を返す）
-        if not isinstance(row, dict) or row.get("isSidechain"):
-            continue
-        content = (row.get("message") or {}).get("content") if isinstance(row.get("message"), dict) else None
-        if row.get("type") == "assistant" and reply is None:
-            texts = [c["text"] for c in content or [] if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
-            reply = "\n".join(texts).strip() or None
+    reply = ""
+    for row in _own_rows(reversed(lines)):
+        content = row["message"].get("content") if isinstance(row.get("message"), dict) else None
+        if row.get("type") == "assistant" and not reply:
+            reply = "\n".join(_texts(content if isinstance(content, list) else None)).strip()
         elif row.get("type") == "user":
+            texts = _texts(content)
             if row.get(COMPACT_SUMMARY):
-                return reply or "", ""
-            if isinstance(content, str):
-                return reply or "", content
-            texts = [c["text"] for c in content or [] if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
+                return reply, ""
             if texts:
-                return reply or "", "\n".join(texts)
-    return reply or "", ""
+                return reply, "\n".join(texts)
+    return reply, ""
 
 
 # 会話の記録の、フックが会話に渡した文（止まる前のフックの差し戻しと、待ち受けが会話に送った文）の印。字は
@@ -353,12 +347,21 @@ def _add_request(events, by_id, row, at):
 def _said_event(row, at):
     """user の行を、ターンを始めた文の出来事（said）にする。ツールの結果の行・コマンドの出力の行は None。"""
     content = row["message"].get("content")
-    if isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
-        return None
-    said = _said(content)
-    if not said:
-        return None
-    return {"type": "said", "at": at, "by": said[0], "event": said[1], "text": said[2]}
+    said = None if _is_tool_result(content) else _said(content)
+    return said and {"type": "said", "at": at, "by": said[0], "event": said[1], "text": said[2]}
+
+
+def _event(row, events, by_id):
+    """会話の記録の 1 行を、出来事の並び events に足す（talk_events の表）。"""
+    kind, at, told = row.get("type"), _epoch_of(row.get("timestamp")), isinstance(row.get("message"), dict)
+    if kind == "system" and row.get("subtype") == "compact_boundary":
+        events.append(_compact_event(row, at))
+    elif kind == "assistant" and told:
+        _add_request(events, by_id, row, at)
+    elif kind == "user" and told and not row.get("isMeta") and not row.get(COMPACT_SUMMARY):
+        said = _said_event(row, at)
+        if said:
+            events.append(said)
 
 
 def talk_events(path, marks=()):
@@ -377,20 +380,6 @@ def talk_events(path, marks=()):
     if marks and not any(m in raw for m in marks):
         return None
     events, by_id = [], {}
-    for line in raw.splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:   # noqa: S112 書きかけの最後の行など、読めない行は飛ばす
-            continue
-        if not isinstance(row, dict) or row.get("isSidechain"):
-            continue
-        kind, at = row.get("type"), _epoch_of(row.get("timestamp"))
-        if kind == "system" and row.get("subtype") == "compact_boundary":
-            events.append(_compact_event(row, at))
-        elif kind == "assistant" and isinstance(row.get("message"), dict):
-            _add_request(events, by_id, row, at)
-        elif kind == "user" and isinstance(row.get("message"), dict) and not row.get("isMeta") and not row.get(COMPACT_SUMMARY):
-            said = _said_event(row, at)
-            if said:
-                events.append(said)
+    for row in _own_rows(raw.splitlines()):
+        _event(row, events, by_id)
     return events

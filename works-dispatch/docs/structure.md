@@ -116,7 +116,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `boardsnap.py` — `--board` の見張りが持つ、作った中身と版の数（`Snapshot`）。ログの更新を見て射影を作り直し、通知へ出来事を渡す。`board.py` から分けた。
 - `boardhttp.py` — `--board` の HTTP の受け手（ページ・`/data`・`/text`・`/events`・`/health`）と `/api/v1/` の道、認証の外れを遅らせる `Fails`。`board.py` から分けた。
 - `boardsettle.py` — `--settle`（持ち主が担当者の未解決の質問を閉じる印を書く）と、`--settle --copies` の写しの拾い方。`board.py` から分けた。
-- `rentfx.py` — `--rent-effect`（借りるか買うかの部品が効いたかの集計）。
+- `rentfx.py` — `--rent-effect`（借りるか買うかの部品が効いたかの集計）。期間の会話をまとめ、部品の判断の記録に結果を足し、画面に出す。
+- `renttalk.py` — 会話 1 つの記録の上で、部品が足した・変えた物と、部品の無かった世界の差を測る部品（ターンの種類の見分け `turns`・待ちと compact の得失 `Session`・モデルの単価 `Prices`）。`rentfx.py` から分けた。
 - `api_core.py` — 受け口の層。`--board` の API と MCP の stdio が共に使う。読むのは書式・受信箱と台帳の読み書き・芯だけで、部署の属性のモジュール（`nodes/deliver.py`）を読まない。
 - `notify.py` — 電話への通知（ntfy）。`--board` の見張りが出来事を渡す。
 
