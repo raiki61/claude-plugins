@@ -328,24 +328,43 @@ class _Checker:
         got = self.got
         with wakemark.ask_lock(got["inbox"], got["place"]):
             # 錠の中で読み直す（上で読んだ後に、--ask が窓にタスクを打っているかもしれない）
-            if wake.pending(self.sight.attrs_of(got["cwd"])):
+            attrs = self.sight.attrs_of(got["cwd"])
+            if wake.pending(attrs):
                 return None, None
-            waiting = wakequeue.queued(got["inbox"], got["place"])
+            waiting = self._not_yet_handed(attrs)
             if not waiting:
                 return None, None
             stamp = self._claim(waiting[0])
             if isinstance(stamp, Refused):
                 return wake.HOLD, None
-            item = wakequeue.pull(waiting[0])
-            if item is None:   # 見てから取るまでの間に、ほかが取ったか中止した。間を置いて次の先頭を見る
-                left = stamp and self.handoff.release(got, waiting[0], stamp)
+            item = self._receive(waiting[0], stamp)
+        return (None, item) if item else (wake.HOLD, None)
+
+    def _not_yet_handed(self, attrs: deptattrs.Attrs) -> list[Found]:
+        """この部署の順番待ちの並び。この部署が受けたタスク（attrs の ask か、保留の物）の件は、属性を書いた直後に前の待ち受けが落ちて
+        順番待ちに戻った物（wakequeue.hold）なので、渡さずに消す。"""
+        mine = {attrs.ask, *(p["id"] for p in deliver.parked_of(attrs))}
+        waiting = wakequeue.queued(self.got["inbox"], self.got["place"])
+        for q in waiting:
+            if q["id"] in mine:
+                wakequeue.pull(q)
+        return [q for q in waiting if q["id"] not in mine]
+
+    def _receive(self, head: Found, stamp: str | None) -> Found | None:
+        """順番待ちの先頭の件 head を取り、この部署の属性に受けた印（取りの印 stamp も）を書く。見てから取るまでの間に、ほかが取ったか
+        中止していれば、取り（claim）を外して None（間を置いて次の先頭を見る）。"""
+        got = self.got
+        with wakequeue.hold(head) as held:
+            if held is None:
+                left = stamp and self.handoff.release(got, head, stamp)
                 if left:
                     filex.warn(f"注記: {left}")
-                return wake.HOLD, None
+                return None
             # 次のタスクを受けたら、前の終わりの印は外す（終わりは、受けたタスクを済ませてから --done で印し直す）。取りの印は取れたときだけ
             # 書き、取らなかったときは前のタスクの物を消す
-            provision.mark(got["cwd"], got["root"], {**(item.get("marks") or {}), wakenames.FINISHED: None, "claim": stamp}, gitx)
-        return None, item
+            provision.mark(got["cwd"], got["root"], {**(held.item.get("marks") or {}), wakenames.FINISHED: None, "claim": stamp}, gitx)
+            held.handed()
+        return held.item
 
     def _claim(self, head: Found) -> str | Refused | None:
         """順番待ちの先頭の件 head のタスクを取る。取れれば属性 company.claim に書く値、取らずに渡すなら None。同じタスクをほかの部署が

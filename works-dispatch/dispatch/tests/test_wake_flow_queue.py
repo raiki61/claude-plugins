@@ -309,7 +309,7 @@ class WakeFlowQueue(FlowBase):
 
         @contextlib.contextmanager
         def ask_lock(inbox: InboxDir | None, place: GitDir | None, pause: Callable[[float], object] = time.sleep) -> Iterator[None]:
-            wakequeue.put_back(first)
+            wakequeue.enqueue(self.inbox, self.dept_place(), first)
             with real(inbox, place, pause):
                 yield
         with swap(wakemark, "ask_lock", real)(ask_lock):

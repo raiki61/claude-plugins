@@ -54,23 +54,23 @@ def take(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
         print("\n".join(notes + [f"タスク番号 {a.take} を順番待ち（{os.path.dirname(item['path'])}）から取り、{a.ask} に頼み直す"
                                  f"（依頼元 {deptattrs.Attrs.of(item.get('marks') or {}).boss or '-'} はそのまま）"]))
         return 0
-    with wakequeue.in_hand(wakequeue.inbox_of(item), item["id"]) as mine:   # 頼み直す間に、--withdraw が「どこにも無い」と見て閉じないように
-        taken = wakequeue.pull(item) if mine else None
-        if taken is None:
+    with wakequeue.hold(item) as held:   # 頼めなければ、抜けるときに元の順番待ちの同じ場所へ戻る
+        if held is None:
             print("\n".join(notes + [f"止めた: タスク番号 {a.take} は{GONE}"]))
             return 2
-        return _ask_again(a, ports, cwd, task, taken)
+        return _ask_again(a, ports, cwd, task, held)
 
 
-def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, item: wakequeue.Found) -> int:
-    """順番待ちから取った item を、ほかの部署に頼み直す（--take --ask）。頼めなければ元の順番待ちに戻す。終了の値を返す。"""
+def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, held: wakequeue.Held) -> int:
+    """順番待ちから手元に取った件 held を、ほかの部署に頼み直す（--take --ask）。頼めたら handed を呼び、頼めなければ呼ばずに返す
+    （元の順番待ちに戻る）。終了の値を返す。"""
+    item = held.item
     brief, body = item.get("file"), None
     added = [x for x in item.get("added") or [] if isinstance(x, str)]
     if a.text or added:
         try:
             body = pathlib.Path(brief or "").read_text(encoding="utf-8")   # 本文のファイルの無い件は、読めないのと同じに戻す
         except (OSError, TypeError) as e:
-            wakequeue.put_back(item)
             print(f"止めた: タスク番号 {a.take} のタスクのファイルを読めないので、元の順番待ちに戻した（{e}）")
             return 2
         # 回す側の添え書き（担当が回したこと・避けるファイルなど）を元のタスクの本文の前に、積んだ後の足し（--note）を後ろに置く。
@@ -85,19 +85,19 @@ def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, i
     asked = askflow.send(ns, ports, cwd, task)
     rc = asked.code
     if rc != 0 and not asked.id:
-        _put_back(item, body)
+        _restore_body(item, body)
         print(f"タスク番号 {a.take} を {a.ask} に頼み直せなかったので、元の順番待ちの同じ場所に戻した")
         return rc
     # 0 以外でも、タスクが宛先に届いていれば（部署の会話は起動したが窓につなげなかったなど）戻さない。戻すと同じタスクが 2 度渡る
+    held.handed()
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"ask": a.ask}, "name": a.task, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     return rc
 
 
-def _put_back(item: wakequeue.Found, body: str | None) -> None:
-    """順番待ちに戻す。添え書きか足しを入れた本文は元のタスクのファイルと同じ名前に書くので、body（元の本文。何も入れていなければ None）
-    に戻す（重ねて包まないように）。"""
-    wakequeue.put_back(item)
+def _restore_body(item: wakequeue.Found, body: str | None) -> None:
+    """順番待ちに戻る件の、タスクのファイルを戻す。添え書きか足しを入れた本文は元のタスクのファイルと同じ名前に書くので、body（元の本文。
+    何も入れていなければ None）に戻す（重ねて包まないように）。"""
     if body is None:
         return
     file = item["file"]
@@ -137,26 +137,34 @@ def _take_locked(a: argparse.Namespace, ports: Ports, cwd: str, common: str, pla
     if a.dry_run:
         print(f"タスク番号 {a.take} を順番待ちから取り、この部署で今受ける（先に積まれた {len(skipped)} 件を飛ばす）")
         return 0
-    # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは取らない
-    import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
-    root = gitx.root_of(common)
-    book = taskclaim.Book([inbox, deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox], ports.git, ports.env)
-    claimed = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), book)
-    if isinstance(claimed, taskclaim.Held):
-        print(f"止めた: {claimed.why}")
-        return 1
-    stamp = claimed.stamp if isinstance(claimed, taskclaim.Taken) else None
-    taken = wakequeue.pull(item)
-    if taken is None:
-        print("\n".join([f"止めた: タスク番号 {a.take} はほかが先に取った"]
-                        + [f"注記: {x}" for x in [taskclaim.release(stamp, book) if stamp else None] if x]))
-        return 2
-    provision.mark(cwd, root, {**(taken.get("marks") or {}), taskclaim.ATTR: stamp}, ports.git)
+    taken = _receive(ports, cwd, gitx.root_of(common), item)
+    if isinstance(taken, int):
+        return taken
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"name": attrs.name, "role": attrs.role}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
                       + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(taken, installed.RUN, wake.wake_text)]))
     return 0
+
+
+def _receive(ports: Ports, cwd: str, root: str, item: wakequeue.Found) -> wakequeue.Found | int:
+    """順番待ちの件 item を取り、部署の場所 cwd の属性に受けた印を書く。取った時の件を返す。取れなければ訳を出して終了の値。"""
+    # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは取らない
+    import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
+    book = taskclaim.Book([wakequeue.inbox_of(item), deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox], ports.git, ports.env)
+    claimed = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), book)
+    if isinstance(claimed, taskclaim.Held):
+        print(f"止めた: {claimed.why}")
+        return 1
+    stamp = claimed.stamp if isinstance(claimed, taskclaim.Taken) else None
+    with wakequeue.hold(item) as held:
+        if held is None:
+            print("\n".join([f"止めた: タスク番号 {item['id']} はほかが先に取った"]
+                            + [f"注記: {x}" for x in [taskclaim.release(stamp, book) if stamp else None] if x]))
+            return 2
+        provision.mark(cwd, root, {**(held.item.get("marks") or {}), taskclaim.ATTR: stamp}, ports.git)
+        held.handed()
+    return held.item
 
 
 def withdraw(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
@@ -199,7 +207,7 @@ def _withdraw_stray(a: argparse.Namespace, ports: Ports, cwd: str, companies: Se
     inboxes = {filex.folded(x): x for x in logs.inboxes if os.path.isdir(x)}   # 同じ受信箱の錠を、別の書き方のパスで 2 度取らない
     with contextlib.ExitStack() as locks:
         if not all([locks.enter_context(wakequeue.in_hand(x, i)) for x in inboxes.values()]):
-            print("\n".join(notes + [f"止めた: タスク番号 {i} は、今ほかの会話がほかの部署へ頼み直している（--take --ask）。終わってからもう一度打つ"]))
+            print("\n".join(notes + [f"止めた: タスク番号 {i} は、今ほかの処理が部署に渡しているか、ほかの部署へ頼み直している（--take --ask）。終わってからもう一度打つ"]))
             return 2
         logs = queues.read_ledger(ports, cwd, companies)
         why = _not_open(logs, i)

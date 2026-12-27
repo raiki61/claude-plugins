@@ -1,8 +1,9 @@
 """ログの行を 1 行ずつ足しながら、タスクの射影（ledger.build）を確かめる LedgerMachine と、1 つのタスクを 2 人の取り手が取り合う ClaimMachine
 （test_stateful.py が回す）。
 
-LedgerMachine の行は、コマンドと待ち受けが書く順と形で足し、頼んだ会社と受けた会社の 2 つのログのどちらか、または両方に書く。模型は、タスクごとの
-状態・今受けている部署・親と続きだけを持つ。ClaimMachine の模型は、生きている lease の持ち主だけを持つ。"""
+LedgerMachine の行は、コマンドと待ち受けが書く順と形で足し、頼んだ会社と受けた会社の 2 つのログのどちらか、または両方に書く（片方だけは、2 つの
+ログに書く間に処理が落ちたときの形でもある）。2 行を続けて書くコマンドは、1 行目で落ちた形（cut）も作る。模型は、タスクごとの状態・今受けている
+部署・親と続きだけを持つ。ClaimMachine の模型は、生きている lease の持ち主だけを持つ。"""
 
 from __future__ import annotations
 
@@ -107,14 +108,16 @@ class LedgerMachine(RuleBasedStateMachine):
         self.state[i] = "working"
 
     @precondition(lambda self: self.among("queued"))
-    @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued", "failed"]))
-    def ask_again(self, logs: Logs, pick: int, dept: str, status: AskStatus) -> None:
-        """--take --ask: 順番待ちのタスクを、同じ番号のままほかの部署に頼み直す。断られたら元の順番待ちに戻る。"""
+    @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued", "failed"]), cut=st.booleans())
+    def ask_again(self, logs: Logs, pick: int, dept: str, status: AskStatus, cut: bool) -> None:
+        """--take --ask: 順番待ちのタスクを、同じ番号のままほかの部署に頼み直す。断られたら元の順番待ちに戻る。頼み直しの行だけを書いて
+        落ちても、受ける部署は頼み直した先の 1 つ。"""
         i = self.pick(pick, "queued")
         self.add(logs, self.ask_row(i, dept, status))
         if status == "failed":
             return
-        self.add(logs, {"id": i, "kind": "taken", "to": {"ask": dept}, "by": {"session": SessionId("s"), "place": "/会社"}})
+        if not cut:
+            self.add(logs, {"id": i, "kind": "taken", "to": {"ask": dept}, "by": {"session": SessionId("s"), "place": "/会社"}})
         self.state[i], self.holder[i] = "working" if status == "sent" else "queued", dept
 
     @precondition(lambda self: self.among("queued", "waiting"))
@@ -153,11 +156,13 @@ class LedgerMachine(RuleBasedStateMachine):
             self.add(logs, {"id": i, "kind": "deliver", "to": "会社/窓口", "file": None})
 
     @precondition(lambda self: self.among("working"))
-    @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued"]))
-    def forward(self, logs: Logs, pick: int, dept: str, status: AskStatus) -> None:
-        """受けたタスクをほかの部署へ回して閉じる。"""
+    @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued"]), cut=st.booleans())
+    def forward(self, logs: Logs, pick: int, dept: str, status: AskStatus, cut: bool) -> None:
+        """受けたタスクをほかの部署へ回して閉じる。回した先に頼んだ所で落ちれば、受けたタスクは開いたまま。"""
         i = self.pick(pick, "working")
         child = self.new_task(logs, dept, status, self.holder[i], i)
+        if cut:
+            return
         self.add(logs, {"id": i, "kind": "forwarded", "child": child, "from": party(self.holder[i]), "boss": party("窓口")})
         self.state[i], self.parent[child] = "done", (i, "forwarded")
 

@@ -1,5 +1,9 @@
-"""部署ごとの順番待ち（受信箱の queue/<場所の鍵>/<タスク番号>.json）: 積む・並べる・探す・書き換える・取る・戻す・移す。
-積まれた件を変える入口は edit・pull・put_back・move だけで、どれも 1 つの錠（changing）の中で今の件を読み直してから変える。
+"""部署ごとの順番待ち（受信箱の queue/<場所の鍵>/<タスク番号>.json）: 積む・並べる・探す・書き換える・渡す間だけ手元に取る・消す・移す。
+積まれた件を変える入口は edit・hold・pull・move だけで、どれも 1 つの錠（changing）の中で今の件を読み直してから変える。
+
+どの段で処理が落ちても、件は消えない: 渡す間の件は消さずに手元の置き場（held/）へ rename し、渡し終えてから消す（hold）。渡す前に処理が
+落ちれば、次に順番待ちを読む処理が元の場所へ戻す（_reclaim）。形は Redis の reliable queue（取った物を処理中の並びへ移し、済んだら消す。
+https://redis.io/docs/latest/commands/lmove/ ）と同じで、戻す時を時間切れでなく錠で決める（持つ処理が落ちれば OS が錠を外す）。
 渡すかどうかの決めは持たない（nodes/wake.py の watch と wake_check.py）。
 """
 
@@ -44,7 +48,7 @@ _More = typing.TypedDict("_More", {
 class Item(_Ident, _More):
     """順番待ちの 1 件（ファイルの JSON の物）。id のほか（_More）は、積んだ版と後から足した物によって無いことがある。
 
-    積む側も渡す側も辞書のまま読み書きし、知らないフィールドも落とさずに書き戻す（edit・put_back・move）ので、値を包み直さない TypedDict にする
+    積む側も渡す側も辞書のまま読み書きし、知らないフィールドも落とさずに書き戻す（edit・hold・move）ので、値を包み直さない TypedDict にする
     （実行時は普通の dict と同じで、フィールドの名前は型の検査 scripts/typecheck.sh が見る）。"""
 
 
@@ -72,6 +76,9 @@ class Spot:
     def queued(self) -> list[Found]:
         """この部署の順番待ちの並び（queued）。"""
         return queued(self.inbox, self.place)
+
+
+HELD_DIR = "held"   # 受信箱の下の、渡す間だけ手元に取った件の置き場。名前は <場所の鍵>-<タスク番号>.json
 
 
 def queue_dir(inbox: InboxDir, place: GitDir) -> str:
@@ -103,6 +110,7 @@ def _item(path: str) -> Found | None:
 
 def listed(d: str) -> list[Found]:
     """順番待ちの置き場 d（queue/<場所の鍵>）の並び（queued と同じ順）。"""
+    _reclaim(typing.cast("InboxDir", os.path.dirname(os.path.dirname(d))))
     try:
         names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
     except FileNotFoundError:
@@ -125,6 +133,12 @@ def _bare(item: Item) -> Item:
 
 def find(inbox: InboxDir, ask_id: AskId) -> Found | None:
     """受信箱のどれかの順番待ちに積まれたタスク番号 ask_id の件（path を添える）。無ければ None。"""
+    _reclaim(inbox)
+    return _look(inbox, ask_id)
+
+
+def _look(inbox: InboxDir, ask_id: AskId) -> Found | None:
+    """find の、今の順番待ちを探すだけの段。"""
     root = os.path.join(inbox, wakenames.QUEUE_DIR)
     try:
         keys = sorted(os.listdir(root))
@@ -144,7 +158,7 @@ def inbox_of(item: Found) -> InboxDir:
 
 @contextlib.contextmanager
 def changing(inbox: InboxDir) -> typing.Iterator[None]:
-    """受信箱 inbox の順番待ちの錠を持つ。積まれた件を書き換える・取る・移す・戻すのは、どれもこの錠の中でする（edit・pull・move・put_back）。
+    """受信箱 inbox の順番待ちの錠を持つ。積まれた件を書き換える・取る・移す・戻すのは、どれもこの錠の中でする（edit・hold・pull・move）。
     持つ間に、ほかの道が同じ件を書き換えることは無い。件を読むだけの道（queued・find）は取らない（書き込みは差し替えなので、書きかけは見えない）。
 
     部署の錠（wakemark.ask_lock）とは別の物: 部署の錠は 1 つの部署の属性と受けているタスクを守り、件を書き換える道の一部（--withdraw・--first・
@@ -175,8 +189,8 @@ def _rewrite(path: str, change: Change) -> Found | None:
 
 
 def pull(item: Found) -> Found | None:
-    """find か queued で見つけた件を、順番待ちから取る（ファイルを消す）。取った時の中身を返す（見つけた後にほかが足した物も入る）。
-    ほかが先に取っていれば None。"""
+    """find か queued で見つけた件を、順番待ちから消す（中止）。消した時の中身を返す（見つけた後にほかが足した物も入る）。ほかが先に
+    取っていれば None。部署に渡す件は、これでなく hold で取る（消してから渡し終えるまでに落ちると、件が無くなる）。"""
     with changing(inbox_of(item)):
         now = _item(item["path"])
         if now is None:
@@ -188,17 +202,82 @@ def pull(item: Found) -> Found | None:
         return now
 
 
-def put_back(item: Found) -> None:
-    """pull で取った件を、同じ順番待ちの同じ場所（同じファイルの名前なので、積んだ順も同じ）に戻す。取ってから戻すまで in_hand を持つ。"""
-    with changing(inbox_of(item)):
-        filex.write_json(item["path"], _bare(item))
+@dataclasses.dataclass
+class Held:
+    """渡す間だけ手元に取った件（hold）。item は取った時の中身（path は元の順番待ちの場所）、file は手元の置き場のファイル。"""
+    item: Found
+    file: str
+
+    def handed(self) -> None:
+        """件を渡し終えた（受ける部署の属性を書いた・頼み直した先に届いた）ので、手元から消す。"""
+        os.unlink(self.file)
+
+
+@contextlib.contextmanager
+def hold(item: Found) -> typing.Iterator[Held | None]:
+    """find か queued で見つけた件を、部署に渡す間だけ手元に取る。ほかが先に取っていれば None を渡す。渡し終えたら Held.handed を呼ぶ。
+    呼ばずに抜ければ（渡せなかった・途中で例外が出た）元の順番待ちの同じ場所に戻すので、積んだ順は変わらない。持つ間は in_hand の錠を
+    持ち、件はどの順番待ちにも見えない。
+
+    渡してから handed を呼ぶまでに処理が落ちた件は、渡し済みでも順番待ちに戻る（少なくとも 1 度は渡す at-least-once。消えるよりよい）。
+    2 度渡さないのは受ける側の務めで、待ち受けは自分が受けたタスクの件を捨て（wake_check の _take）、ほかの部署の件は taskclaim の lease が止める。"""
+    inbox = inbox_of(item)
+    with in_hand(inbox, item["id"]) as mine:
+        got = _pick_up(inbox, item) if mine else None
+        try:
+            yield got
+        finally:
+            if got:
+                _lay_back(inbox, got.file)
+
+
+def _pick_up(inbox: InboxDir, item: Found) -> Held | None:
+    """hold の、順番待ちから手元へ移す段。"""
+    folder = os.path.join(inbox, HELD_DIR)
+    os.makedirs(folder, exist_ok=True)
+    file = os.path.join(folder, f"{os.path.basename(os.path.dirname(item['path']))}-{os.path.basename(item['path'])}")
+    with changing(inbox):
+        now = _item(item["path"])
+        if now is None:
+            return None
+        os.replace(item["path"], file)
+    return Held(now, file)
+
+
+def _lay_back(inbox: InboxDir, file: str) -> None:
+    """手元の件 file を、元の順番待ちの同じ場所に戻す。渡し終えて消えていれば何もしない。in_hand の錠を持って呼ぶ。"""
+    key, _, name = os.path.basename(file).partition("-")
+    home = os.path.join(inbox, wakenames.QUEUE_DIR, key, name)
+    with changing(inbox):
+        if not os.path.exists(file):
+            return
+        os.makedirs(os.path.dirname(home), exist_ok=True)   # 空の置き場は片付け（health.stale_queue）が消す
+        os.replace(file, home)
+
+
+def _reclaim(inbox: InboxDir) -> None:
+    """渡す途中で処理が落ちて手元に残った件を、元の順番待ちに戻す（順番待ちを読む前に呼ぶ）。持ち主の生きている件は錠を取れないので触らない。
+    同じタスクがもう順番待ちに在れば（ほかの部署の順番待ちに積んだ直後に落ちた）、戻さずに消す。"""
+    try:
+        names = os.listdir(os.path.join(inbox, HELD_DIR))
+    except OSError:
+        return
+    for name in (n for n in names if n.endswith(".json")):
+        ask_id = typing.cast("AskId", name.partition("-")[2].removesuffix(".json"))
+        file = os.path.join(inbox, HELD_DIR, name)
+        with in_hand(inbox, ask_id) as mine:
+            if mine and _look(inbox, ask_id):
+                with contextlib.suppress(FileNotFoundError):   # 錠を取るまでの間に、渡し終えて消えた
+                    os.unlink(file)
+            elif mine:
+                _lay_back(inbox, file)
 
 
 @contextlib.contextmanager
 def in_hand(inbox: InboxDir, ask_id: AskId) -> typing.Iterator[bool]:
-    """タスク ask_id の件を手元に持つ錠を、待たずに取る。取れたかを渡す。順番待ちから取った件を、ほかへ積むか戻すまで時間のかかる道
-    （--take --ask。部署を立てる数十秒）が、取る前から終わりまで持つ。その間、件はどの順番待ちにも無いが、無くなったのではない。
-    順番待ちに無いタスクを閉じる道（--withdraw）は、この錠を取れたときだけ「無い」と決める。持つ処理が落ちれば OS が外す。"""
+    """タスク ask_id の件を手元に持つ錠を、待たずに取る。取れたかを渡す。件を部署に渡す道（hold。--take --ask なら部署を立てる数十秒）が、
+    取る前から渡し終えるまで持つ。その間、件はどの順番待ちにも無いが、無くなったのではない。順番待ちに無いタスクを閉じる道（--withdraw）は、
+    この錠を取れたときだけ「無い」と決める。持つ処理が落ちれば OS が外す。"""
     with filex.lock(os.path.join(inbox, "hands", ask_id + filex.LOCK_SUFFIX), wait=False) as got:
         yield bool(got)
 

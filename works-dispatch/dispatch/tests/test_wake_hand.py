@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -385,6 +386,27 @@ class HookHand(HookBase):
         self.assertEqual(released, [("a1", "a1 の取り")])
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a2）"))
         self.assertEqual(len(released), 1)
+
+    def test_an_ask_that_came_back_after_it_was_handed_is_dropped_and_not_handed_again(self) -> None:
+        # 前の待ち受けが、受けた印（属性）を書いてから件を手元から消すまでの間に落ちると、受けたタスクの件が順番待ちに戻る。保留にした
+        # タスクの件も同じ。--first で先に回った件が在っても、結果報告したタスクを 2 度は渡さない
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "parked": json.dumps([{"id": "p0", "why": "答え", "at": 1}])}, self.g)
+        for ask_id in ("a0", "a1", "p0"):
+            self.put(ask_id)
+        self.assertEqual(self.checker()(), ("wake", "タスクです（タスク番号 a1）"))
+        self.assertEqual(wakequeue.queued(self.inbox, self.g.admin_dir(self.place)), [])
+
+    def test_an_ask_is_back_in_the_queue_when_the_attributes_cannot_be_written(self) -> None:
+        # 前は、順番待ちから消してから属性を書いていたので、書けないと件が無くなった
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0"}, self.g)
+        self.put("a1")
+        check = self.checker()
+        with mock.patch.object(provision, "mark", side_effect=gitx.GitError("設定のファイルに錠が掛かっている")):
+            with contextlib.suppress(gitx.GitError):
+                check()
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.g.admin_dir(self.place))], ["a1"])
+        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
 
     def test_a_handed_ask_without_a_claim_clears_the_last_claim_mark(self) -> None:
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
