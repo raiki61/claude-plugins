@@ -1,0 +1,64 @@
+# スキルが打つ入口が起動で読む、自前のモジュールの数。違えば、減っていても赤。見るのは scripts/import-lines.py（書き方と訳はその頭）。
+# attention にフックは無い。毎回走るのは、/catchup などのスキルが会話ごとに打つ台本で、そのうち起動の口で要る部品が違う catchup.py を、口ごとに見る。
+# 数は 2026-12-28 に、口ごとに要る部品だけを読む形にしたときの実物の数。それまでの catchup.py は、どの口でも 42 本を読んでいた。
+#
+# GitHub に聞く口と、~/.cache や一時ファイルに書く口は、検査のたびに起動できない。その口の本体を -c で import して数える
+# （catchup.py の側で読む物が増えれば、「引数の読みだけ」の線が赤になる）。
+
+[[entry]]
+name = "/catchup の引数の読みだけ"
+run = ["scripts/catchup.py", "--help"]
+modules = 1
+
+[[entry]]
+name = "/catchup の commit の報告（本物の HEAD を読む）"
+run = ["scripts/catchup.py", "HEAD"]
+modules = 26
+
+[[entry]]
+name = "/catchup の PR と issue の報告"
+run = ["-c", "import sys; sys.path.insert(0, 'scripts/lib'); import outfile, catchup_report, catchup_item"]
+modules = 33
+
+# 描く入力データを組む回だけ、ページを組む部品が要る
+[[entry]]
+name = "/catchup の PR と issue の報告（--out）"
+run = ["-c", "import sys; sys.path.insert(0, 'scripts/lib'); import outfile, catchup_report, catchup_item, catchup_page"]
+modules = 42
+
+[[entry]]
+name = "/catchup の --render"
+run = ["-c", "import sys; sys.path.insert(0, 'scripts/lib'); import outfile, catchup_render"]
+modules = 15
+
+[[entry]]
+name = "/catchup の --setup"
+run = ["-c", "import sys; sys.path.insert(0, 'scripts/lib'); import outfile, catchup_html"]
+modules = 14
+
+# どの回も、判定と報告の全部を使う。works-dispatch も、写し（works-dispatch/dispatch/vendor/whose-turn/）をこの形で起動する
+[[entry]]
+name = "/whose-turn"
+run = ["scripts/whose-turn.py", "--help"]
+modules = 15
+
+[[entry]]
+name = "/what-am-i-doing"
+run = ["scripts/what-am-i-doing.py", "--help"]
+modules = 17
+
+[[entry]]
+name = "/my-turn の先頭への追いつき"
+run = ["scripts/my-turn-prep.py", "--help"]
+modules = 5
+
+[[entry]]
+name = "attention-open"
+run = ["scripts/open-file.py", "--help"]
+modules = 5
+
+[[entry]]
+name = "端末の絵の検査"
+run = ["scripts/figure-check.py"]
+stdin = "a │ b\nc │ d\n"
+modules = 3

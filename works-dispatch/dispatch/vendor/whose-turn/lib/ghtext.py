@@ -11,9 +11,10 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from ghnode import Actor
+if TYPE_CHECKING:
+    from ghnode import Actor
 
 # CheckRun.conclusion のうち、終わっていて赤ではないもの。CANCELLED / STALE は新しい push に打ち切られた
 # 実行で、作者が直すものではない。未知の値は赤に倒す（CI の結論は増える。知らない値を緑に倒すと、増えた

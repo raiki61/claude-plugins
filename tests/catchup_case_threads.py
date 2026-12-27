@@ -13,14 +13,15 @@ from catchup_case_fixtures import (
     case, check_run, checks, ClosingIssue, comment, commit, issue, ME, pr, render, T1, T2, T3, thread, verdict,
 )
 from gh_answers import bot, Conn, conn, Thread, user
-import catchup
 import catchup_body
 import catchup_diff
 import catchup_events
 import catchup_fetch
+import catchup_item
 import catchup_judge
 import catchup_node
 import catchup_page
+import catchup_report
 import catchup_pagetypes
 import catchup_since
 import catchup_text
@@ -108,7 +109,7 @@ def _body_refs() -> str:
 def _split_words() -> str:
     """引数の語を対象と焦点に分ける。焦点だけなら今のブランチ、無ければ今のブランチ。
     焦点は英語の鍵（threads・map・ci）でも、大文字小文字を問わず受ける。"""
-    got = [catchup.split_words(w) for w in (["1569", "指摘"], ["指摘"], [],
+    got = [catchup_report.split_words(w) for w in (["1569", "指摘"], ["指摘"], [],
                                             ["this", "ci", "地図"], ["https://x/o/r/pull/3"],
                                             ["1569", "threads", "Map"], ["CI"])]
     want = [("1569", {"threads"}), ("this", {"threads"}), ("this", set()),
@@ -121,7 +122,7 @@ def _split_words() -> str:
 def _tails_by_existence() -> str:
     """末尾の材料は有れば出す——地図は PR なら常に（自分の PR でも）、指摘は人が入っている未解決
     スレッドが有れば、CI は赤が有れば。焦点はその 1 つに絞り、無くても出す。issue には無い。"""
-    tails = [catchup.pick_tails(*a) for a in (
+    tails = [catchup_item.pick_tails(*a) for a in (
         (True, set(), False, False),        # 自分の PR に材料が無くても地図は出る
         (True, set(), True, True),          # 指摘と赤が有れば全部
         (True, set(), True, False),         # 指摘だけ有る（CI と取り違えない）

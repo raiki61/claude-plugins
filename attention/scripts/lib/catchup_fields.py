@@ -8,10 +8,13 @@ validate_fields の名前で読む。図（figure）の形の検査と、文字�
 from __future__ import annotations
 
 import dataclasses
+from typing import TYPE_CHECKING
 
 from catchup_code import DiffFiles, Json, ReadLines, diff_files  # 同じ lib/ にある
 import catchup_figure
-from catchup_pagetypes import Page
+
+if TYPE_CHECKING:
+    from catchup_pagetypes import Page
 
 NEXT_CAP = 6        # 次の一手の数の上限
 FACT_CAP = 4        # 前回から（where）・止めているもの（turn）の項の数の上限

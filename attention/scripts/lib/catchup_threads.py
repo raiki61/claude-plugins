@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable, Iterable, Sequence
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import changeframe
 import filelang
@@ -19,9 +19,11 @@ import catchup_fetch
 import catchup_events
 import catchup_judge
 import catchup_since
-from catchup_code import ReadLines
 from catchup_judge import OpenThread
 from catchup_node import Node, PullRequest
+
+if TYPE_CHECKING:
+    from catchup_code import ReadLines
 
 
 def ci_unseen(node: Node) -> int:

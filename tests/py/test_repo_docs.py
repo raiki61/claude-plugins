@@ -79,12 +79,11 @@ def test_the_limits_of_the_spec_are_the_limits_of_the_machine(monkeypatch: pytes
     """仕様書のセクション 7 の上限の表が、機械の定数と同じ数値を持つ（数値の正本は仕様書。ずれたら片方が古い）"""
     monkeypatch.syspath_prepend(str(ATTENTION / "scripts"))
     monkeypatch.syspath_prepend(str(LIB))
-    frame, catchup = load(LIB / "changeframe.py"), load(ATTENTION / "scripts" / "catchup.py")
-    body, threads = catchup.catchup_body, catchup.catchup_threads
+    frame, body, judge, threads = (load(LIB / name) for name in ("changeframe.py", "catchup_body.py", "catchup_judge.py", "catchup_threads.py"))
     limits = {
         "本文": f"{body.BODY_CAP} 行", "冒頭": f"{body.ISSUE_HEAD_LINES} 行", "件数": f"{body.ISSUE_CAP} 件",
         "スレッド": f"{threads.THREAD_BODY_CAP} 行", "指摘の件数": f"{threads.THREAD_CAP} 件", "指摘の前後": f"前後 {threads.THREAD_CONTEXT} 行",
-        "依頼の出来事": f"{catchup.catchup_judge.REQUEST_WINDOW} 件", "1 file": f"{frame.FRAME_FILE_CAP} 行", "合計": f"{frame.FRAME_TOTAL_CAP} 行",
+        "依頼の出来事": f"{judge.REQUEST_WINDOW} 件", "1 file": f"{frame.FRAME_FILE_CAP} 行", "合計": f"{frame.FRAME_TOTAL_CAP} 行",
         "帯": f"{frame.FRAME_WIDTH} 桁", "畳む": f"{frame.FRAME_WHOLE} 行", "残す": f"{frame.FOLD_KEEP} 行",
         "散文": f"前後 {frame.PROSE_CONTEXT} 行", "まとめる間": f"{frame.FRAME_GAP} 行",
     }

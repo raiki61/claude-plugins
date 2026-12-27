@@ -23,6 +23,7 @@ import catchup_local
 import catchup_map
 import catchup_node
 import catchup_page
+import catchup_report
 import catchup_since
 import catchup_switch
 import catchup_threads
@@ -588,13 +589,13 @@ def _branch_fakes(moved: bool, oids: Mapping[str, str]) -> Iterator[None]:
         yield
 
 
-def _run_report(moved: bool, oids: Mapping[str, str]) -> tuple[Optional[int], str, catchup.Sink]:
+def _run_report(moved: bool, oids: Mapping[str, str]) -> tuple[Optional[int], str, catchup_report.Sink]:
     """ブランチ名 feat-x を --switch 付きで report() に渡し、(終了コード, 出力, 描く材料の受け皿) を返す。"""
     a = argparse.Namespace(words=["feat-x"], repo=None, switch=True, frame=None, full=False)
-    sink, buf = catchup.Sink(), io.StringIO()
+    sink, buf = catchup_report.Sink(), io.StringIO()
     with _branch_fakes(moved, oids), contextlib.redirect_stdout(buf):
         try:
-            return catchup.report(a, sink), buf.getvalue(), sink
+            return catchup_report.report(a, sink), buf.getvalue(), sink
         except SystemExit as e:
             return None, str(e), sink
 

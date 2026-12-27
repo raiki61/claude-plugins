@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 from collections.abc import Iterable, Sequence
-from typing import NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, NamedTuple, Optional, Union
 from urllib.parse import quote
 
 from kit import extcmd, gitremote, localgit
@@ -22,12 +22,14 @@ from ghpage import stop_on_errors
 import ghnode
 import turn
 import people
-import catchup_html
+import catchup_diff
 import catchup_node
 import pagefile
-from catchup_code import ReadLines
 from catchup_node import Node, PullRequest
-from catchup_pagetypes import Head
+
+if TYPE_CHECKING:
+    from catchup_code import ReadLines
+    from catchup_pagetypes import Head
 
 
 def _pr_fields(assignees: str) -> str:
@@ -321,7 +323,7 @@ def head_reader(owner: str, name: str, oid: Optional[str]) -> ReadLines:
         if text is None and oid:
             text = gh_try("api", "-H", "Accept: application/vnd.github.raw",
                           f"repos/{owner}/{name}/contents/{quote(path)}?ref={oid}")
-        cache[path] = catchup_html.file_lines(text) if text is not None else None
+        cache[path] = catchup_diff.file_lines(text) if text is not None else None
         return cache[path]
     return read
 

@@ -170,7 +170,7 @@ depends_on = ["ghnode"]
 
 [[modules]]
 path = "catchup_fetch"
-depends_on = ["catchup_code", "catchup_html", "catchup_node", "catchup_pagetypes", "ghcli", "ghnode", "ghpage", "kit.extcmd",
+depends_on = ["catchup_code", "catchup_diff", "catchup_node", "catchup_pagetypes", "ghcli", "ghnode", "ghpage", "kit.extcmd",
               "kit.gitremote", "kit.localgit", "pagefile", "people", "turn"]
 
 [[modules]]
@@ -217,6 +217,24 @@ path = "catchup_page"
 depends_on = ["catchup_body", "catchup_code", "catchup_diff", "catchup_events", "catchup_fetch", "catchup_html",
               "catchup_judge", "catchup_local", "catchup_map", "catchup_node", "catchup_pagetypes", "catchup_since",
               "catchup_text", "catchup_threads", "ghnode", "kit.localgit", "pagefile", "people"]
+
+# 入口の scripts/catchup.py が、起動した口に応じて 1 つだけ読む本体（2026-12-28、タスク 072f46）。要否が引数で決まる部品は関数の中で読むが、
+# 向きはここに全部書く（Tach は関数の中の import も見る）。
+# PR か issue 1 件の報告（item）→ 報告の口（report）と、--render の口（render）。--setup の口は catchup_html。
+[[modules]]
+path = "catchup_item"
+depends_on = ["catchup_body", "catchup_code", "catchup_events", "catchup_fetch", "catchup_judge", "catchup_local", "catchup_map",
+              "catchup_node", "catchup_page", "catchup_pagetypes", "catchup_since", "catchup_switch", "catchup_text",
+              "catchup_threads", "changeframe", "filelang", "ghcli"]
+
+[[modules]]
+path = "catchup_report"
+depends_on = ["catchup_fetch", "catchup_html", "catchup_item", "catchup_local", "catchup_page", "catchup_pagetypes", "catchup_switch",
+              "kit.localgit", "outfile"]
+
+[[modules]]
+path = "catchup_render"
+depends_on = ["catchup_code", "catchup_fetch", "catchup_html", "catchup_pagetypes"]
 
 # /my-turn の --sync の git の呼び口（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
 [[modules]]

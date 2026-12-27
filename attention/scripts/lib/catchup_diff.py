@@ -11,10 +11,12 @@ import dataclasses
 import hashlib
 import re
 from collections.abc import Collection, Iterable, Sequence
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
-from catchup_pagetypes import FileRow, View  # 同じ lib/ にある
 from kit import gitdiff
+
+if TYPE_CHECKING:
+    from catchup_pagetypes import FileRow, View  # 同じ lib/ にある
 
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")

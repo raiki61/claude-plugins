@@ -35,23 +35,26 @@ import shutil
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING
 
 from kit import atomic  # 書きかけを残さない書き方
 import pagefile  # ページの置き場・埋める JSON・file 名の字
 import vscode_view
 # 呼び手と試験が catchup_html の名前で読む部品の名前（下の各ファイルが正本）
 from catchup_code import Json, ReadLines, point_code
-from catchup_diff import anchor, context_excerpt, excerpt, file_lines, filter_diff, parse_diff, summary, view
+from catchup_diff import anchor, context_excerpt, excerpt, filter_diff, parse_diff, summary, view
 from catchup_fields import Fields, parse_fields, validate_fields
 from catchup_figure import EDGE_TEXT_CAP
-from catchup_pagetypes import IndexEntry, Page
 from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, VIEW_TYPE,
                          code_cli, ipc_sockets, merge_settings, open_in_vscode, read_settings, run_code, settings_gaps,
                          settings_path)
 
+if TYPE_CHECKING:
+    from catchup_pagetypes import IndexEntry, Page
+
 # ほかのファイルが読む、部品の名前の出し直し（このファイルが自分で決める名前は書かない）
 __all__ = ["ASSOC_GLOB", "ASSOC_KEY", "AUTO_REFRESH", "EDGE_TEXT_CAP", "VIEW_TYPE", "anchor", "code_cli", "context_excerpt",
-           "excerpt", "file_lines", "filter_diff", "ipc_sockets", "merge_settings", "open_in_vscode", "parse_diff", "parse_fields",
+           "excerpt", "filter_diff", "ipc_sockets", "merge_settings", "open_in_vscode", "parse_diff", "parse_fields",
            "point_code", "read_settings", "run_code", "settings_gaps", "settings_path", "summary", "validate_fields", "view"]
 
 SCHEMA = 1

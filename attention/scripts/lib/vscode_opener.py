@@ -25,9 +25,7 @@ import glob
 import json
 import os
 import pathlib
-import secrets
 import time
-import zipfile
 from collections.abc import Callable
 from typing import Any
 
@@ -159,6 +157,7 @@ def request_open(path: str | os.PathLike[str], view_type: str | None, home: str 
         return None
     base = root(home)
     _sweep(base, now())
+    import secrets  # 乱数の部品は読むのが重く、頼みを書く回だけ要る
     rid = f"{int(now() * 1000)}-{os.getpid()}-{secrets.token_hex(3)}"
     req: dict[str, object] = {"id": rid, "path": str(path), "view_type": view_type, "at": now()}
     req.update({k: v for k, v in (("line", line), ("preview", preview)) if v is not None})
@@ -231,6 +230,7 @@ def _vsixmanifest(m: Manifest) -> str:
 def build_vsix(out: str | os.PathLike[str]) -> pathlib.Path:
     """元のファイルを vsix（zip）に詰めて out に書き、out を返す。中の形は vsce が作る物と同じ
     （[Content_Types].xml・extension.vsixmanifest・extension/ の下に元のファイル）。"""
+    import zipfile  # vsix を作る回（/catchup setup）だけ要る
     out = pathlib.Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")

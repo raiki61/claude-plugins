@@ -15,9 +15,9 @@ from gh_answers import Actor, Check, Comment, Conn, conn, Event, Name, Oid, Opin
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "attention" / "scripts"
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / "lib")]
-import catchup  # noqa: E402
 import catchup_events  # noqa: E402
 import catchup_html  # noqa: E402
+import catchup_item  # noqa: E402
 import catchup_judge  # noqa: E402
 import catchup_node  # noqa: E402
 import catchup_pagetypes  # noqa: E402
@@ -308,7 +308,7 @@ def render(node: catchup_node.Node, full: bool = False, my_email: str = "", tail
     """tails=True なら main() と同じ経路（焦点なし）で末尾の材料の有無を決めて渡す。既定の False は
     材料を 1 つも付けない呼び方で、焦点で外したときの文言を見る。stacked / since は main() が取る材料を
     そのまま渡す口。"""
-    picked = catchup.pick_tails(isinstance(node, catchup_node.PullRequest), set(), bool(catchup_judge.unresolved_threads(node, ME)),
+    picked = catchup_item.pick_tails(isinstance(node, catchup_node.PullRequest), set(), bool(catchup_judge.unresolved_threads(node, ME)),
                                 bool(catchup_judge.check_state(node)[0])) if tails else catchup_text.Tails()
     return catchup_text.render(dataclasses.replace(report_of(node, my_email), full=full, stacked=stacked, since=since, tails=picked))
 

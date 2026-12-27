@@ -13,13 +13,16 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 有効なプラグインの bin/ を Bash のツールの PATH に入れる）
   ▼
 入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す。誰からも import されない）
-  catchup.py → catchup_ を略した node・fetch・events・judge・since・body・map・threads・switch・local・text・page・html・code・pagetypes と、changeframe・filelang・localgit・outfile・ghcli
+  catchup.py → outfile と、起動した口の本体を 1 つだけ（報告は catchup_report、--render は catchup_render、--setup は catchup_html）
   whose-turn.py → whose_turn_cli
   what-am-i-doing.py → what_am_i_doing
   my-turn-prep.py → my_turn_git・localgit・gitremote
   figure-check.py → figure_check     open-file.py（bin/attention-open の中身）→ open_file
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
+  catchup_report（報告の口。引数の語から対象を決めて振り分ける）→ catchup_item・catchup_local・catchup_switch・catchup_fetch・localgit、--out のときだけ catchup_page・catchup_html・outfile
+  catchup_item（PR か issue 1 件の報告）→ catchup_text・catchup_threads・catchup_since・catchup_map・catchup_local・catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_switch・changeframe・filelang・ghcli、--out のときだけ catchup_page
+  catchup_render（--render の口。フィールドを確かめて描く）→ catchup_html、PR のページのときだけ catchup_fetch
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
                                 catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_html・catchup_code・catchup_diff・localgit・pagefile・people
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events・people
@@ -28,9 +31,9 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_since（取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR・上に積む PR〔この PR の head ブランチがマージ先の PR〕・依頼先の候補〔GitHub が提案するレビュアー〕・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
   catchup_switch（--switch。ローカルのブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・extcmd・filetree     catchup_body（本文）→ catchup_fetch・ghtext
-  catchup_fetch（取得）→ catchup_html・catchup_code・localgit・gitremote・turn・people・ghpage・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
+  catchup_fetch（取得）→ catchup_diff・localgit・gitremote・turn・people・ghpage・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
   catchup_events（出来事の並び・私の最後の発言・行の整形の補助）→ people・ghtext
-  catchup_node（取った PR・issue の型と、答えを直す読み）→ ghnode。上の 11 本のうち catchup_local のほかの 10 本が読む（行には略した）
+  catchup_node（取った PR・issue の型と、答えを直す読み）→ ghnode。上の行の部品の多くが読む（行には略した。どれが読むかは tach.toml）
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
                 catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_fetch・catchup_page が読む
@@ -85,6 +88,14 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ほかの場所の正本の写しは、Python の部品を `scripts/lib/vendor/` に、`scripts/run-python.sh` が読む Python の選び方の本体（正本 `libs/pick-python/pick-python.sh`）を `scripts/vendor/pick-python.sh` に置き、手で直さない（リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 5・6）。
 `attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
+
+## 起動で読む部品の数
+
+入口が起動で読む自前の部品の数を、口ごとに `attention/import-lines.toml` に書く。書いた数と違えば、減っていても、軽い検査と CI が赤にする（数え方はリポジトリの `scripts/import-lines.py`）。
+
+- 口や引数で要否の決まる部品は、ファイルの頭でなく、使う関数の中で import する（`catchup_report` が `--out` のときだけ `catchup_page` を読む、など）。どの回も使う部品は頭に書く。関数の中の import も `attention/tach.toml` に書く。
+- 型の注釈にだけ使う名前は `if TYPE_CHECKING:` の下で import する（`catchup_pagetypes` は、どの口も実行時には読まない）。
+- `Sink.keep` のように例外を受ける所の中で初めて読む部品は、その前に 1 度読んでおく（部品が壊れていることが、組めなかった訳に紛れないように）。
 
 ## 新しいファイルを置く場所
 
@@ -155,7 +166,7 @@ GitHub に取るフィールドを足すときは、問い（GraphQL）・型の
 ### 入口と部品の長い関数（6 本。ファイルの中で段ごとに分けた）
 
 - `my-turn-prep.py` の `prep`（151 行）: PR を引く `_pr_view`・見る範囲を決める `_pr_range`・指紋の `_fingerprints`・前の回との比べ `_compare_prior`・段 0 の足し `_stage0`。
-- `catchup.py` の `report`（103 行）: ブランチ名で呼ばれたときの `report_branch_name`・PR か issue 1 件の `report_item`・裏で並べて取る `stacked_and_since`。
+- `catchup.py` の `report`（103 行）: ブランチ名で呼ばれたときの `report_branch_name`・PR か issue 1 件の `report_item`・裏で並べて取る `stacked_and_since`。2026-12-28 に、口ごとに `catchup_report`・`catchup_item`・`catchup_render` へ移した（タスク 072f46）。
 - `what-am-i-doing.py` の `render`（112 行）: セクションごとの `turn_lines`・`item_lines`・`commit_lines`・`local_lines`・`unseen_lines`。
 - `my-turn-headless.py` の `main`（94 行）: 入力を書く `write_args`・`claude -p` の引数の `claude_argv`・返りを読む `summarize`。
 - `catchup_map.render_map`（95 行）: 地図のセクションごとの `_sibling_lines`・`_tree_lines`・`_mention_lines`・`_new_file_lines`・`_changed_file_lines`。

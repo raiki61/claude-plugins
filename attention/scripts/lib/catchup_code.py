@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from catchup_diff import DiffFile, DiffHunk, anchor, context_diff, parse_diff  # 同じ lib/ にある
-from catchup_pagetypes import CodeBlock, Page, PageCode
+
+if TYPE_CHECKING:
+    from catchup_pagetypes import CodeBlock, Page, PageCode
 
 Json = Mapping[str, object]  # AI が書いた JSON のオブジェクト。値の形は、読む所で確かめる
 ReadLines = Callable[[str], Optional[List[str]]]  # 差分の外の file の行を PR の先頭の版から返す（読めなければ None）

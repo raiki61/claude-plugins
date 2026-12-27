@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from kit import localgit
 import ghnode
@@ -29,9 +29,11 @@ from catchup_diff import DiffFile
 from catchup_events import Moment
 from catchup_judge import Ask, OpenThread
 from catchup_node import Node, PullRequest
-from catchup_pagetypes import CiFailure, Head, Links, Page, PageEvent, PageThread, Status, Turn, View
 from catchup_since import Since
 from catchup_text import Report
+
+if TYPE_CHECKING:
+    from catchup_pagetypes import CiFailure, Head, Links, Page, PageEvent, PageThread, Status, Turn, View
 
 
 # 端末の報告（AI が読む文字の入力データ）と同じ取得から、雛形（attention/templates/catchup.html）が描く構造を組む。
