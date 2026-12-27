@@ -14,6 +14,7 @@ import threading
 import typing
 import unittest
 from unittest import mock
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import schemacheck
 import boardhttp
@@ -52,6 +53,7 @@ class Settle(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name, "co")
         self.inbox = self.root / ".git" / "company" / "inbox"
+        self.box = InboxDir(str(self.inbox))
         self.inbox.mkdir(parents=True)
         self.now = 1000.0
         common = str(self.root / ".git")
@@ -63,7 +65,7 @@ class Settle(unittest.TestCase):
         self.addCleanup(patch.stop)
         f = str(self.inbox / "d1.md")
         for r in (ask(A, 1), delivered(D1, A, 100, [CHOOSE, CONFIRM], f), ask(B, 3), delivered(D2, B, 900, [CHOOSE], f)):
-            deliver.log(str(self.inbox), r)
+            deliver.log(self.box, r)
 
     def call(self, **kw: object) -> tuple[int, str]:
         a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "copies": False, "answer": False, "config": None,
@@ -74,14 +76,14 @@ class Settle(unittest.TestCase):
         return rc, buf.getvalue()
 
     def settled(self) -> list[LogRow]:
-        return [r for r in deliver.records(str(self.inbox)) if r.get("kind") == SETTLED]
+        return [r for r in deliver.records(self.box) if r.get("kind") == SETTLED]
 
     def test_one_question_then_the_rest(self) -> None:
         rc, out = self.call(settle=["111111#2"], text="決めた")
         self.assertEqual(rc, 0, out)
         got = self.settled()
         self.assertEqual([(r["deliver"], r["ask"], r["n"], r["why"]) for r in got], [(D1, A, [2], "決めた")])
-        rows = deliver.records(str(self.inbox))
+        rows = deliver.records(self.box)
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
         self.assertIn("もう閉じている", self.call(settle=["111111#2"])[1])
         self.call(settle=[A])
@@ -102,13 +104,14 @@ class Settle(unittest.TestCase):
     def copies(self) -> tuple[pathlib.Path, tuple[str, str, str], tuple[str, str, str]]:
         """子 C1 の結果報告 E1 の問いを、窓口 C2（E2）と相談 C3（E3）が of で写して上へ返した 3 段。E1 は別の会社の受信箱に在る。"""
         other = pathlib.Path(self.tmp.name, "other", ".git", "company", "inbox")
+        box = InboxDir(str(other))
         other.mkdir(parents=True)
         C1, C2, C3, E1, E2, E3 = rid(201), rid(202), rid(203), rid(301), rid(302), rid(303)
-        deliver.log(str(other), ask(C1, 10, company="other"))   # 向こうのログ（--settle は元の結果報告の在る受信箱に書く）
+        deliver.log(box, ask(C1, 10, company="other"))   # 向こうのログ（--settle は元の結果報告の在る受信箱に書く）
         for r in (ask(C3, 10), ask(C2, 11, cause=C3), ask(C1, 12, cause=C2, company="other"),
                   delivered(E1, C1, 200, [CHOOSE], str(other / "e1.md")),
                   copied(E2, C2, 300, f"{E1}#1", str(self.inbox / "e2.md")), copied(E3, C3, 400, f"{E1}#1", str(self.inbox / "e3.md"))):
-            deliver.log(str(self.inbox), r)
+            deliver.log(self.box, r)
         return other, (E1, E2, E3), (C1, C2, C3)
 
     def test_settling_any_copy_closes_the_original_and_every_copy(self) -> None:
@@ -117,7 +120,7 @@ class Settle(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("写しと元を一緒に閉じた", out)
         self.assertEqual(sorted((r["deliver"], r["n"], r["why"]) for r in self.settled()), [(E2, None, "写しで答えた"), (E3, None, "写しで答えた")])
-        there = [r for r in deliver.records(str(other)) if r.get("kind") == SETTLED]
+        there = [r for r in deliver.records(InboxDir(str(other))) if r.get("kind") == SETTLED]
         self.assertEqual([(r["deliver"], r["n"]) for r in there], [(E1, None)])
         self.assertIn("もう閉じている", self.call(settle=[E1])[1])
         self.assertIn("もう閉じている", self.call(settle=[E3])[1])
@@ -127,7 +130,7 @@ class Settle(unittest.TestCase):
         rc, out = self.call(settle=[C1])
         self.assertEqual(rc, 0, out)
         self.assertEqual(sorted(r["deliver"] for r in self.settled()), [E2, E3])
-        self.assertEqual([r["deliver"] for r in deliver.records(str(other)) if r.get("kind") == SETTLED], [E1])
+        self.assertEqual([r["deliver"] for r in deliver.records(InboxDir(str(other))) if r.get("kind") == SETTLED], [E1])
 
     def test_copies_closes_the_open_original_of_an_answered_copy(self) -> None:
         """of の無かった頃の写し: 窓口 C2 が子 C1 の問いを指さずに写して返し（E2）、持ち主が E2 を閉じた。元の E1 が開いたまま残る。"""
@@ -136,7 +139,7 @@ class Settle(unittest.TestCase):
                                     {"id": rid(401), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
                                     delivered(E4, C1, 500, [CHOOSE]))   # 写しの後に届いた子の問いは写しでない（拾わない）
         for r in seed:
-            deliver.log(str(self.inbox), r)
+            deliver.log(self.box, r)
         rc, out = self.call(settle=[], copies=True, dry_run=True)
         self.assertEqual(rc, 0, out)
         self.assertIn(E1, out)
@@ -155,7 +158,7 @@ class Settle(unittest.TestCase):
                                     {"id": rid(402), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
                                     copied(E5, C2, 500, f"{E1}#1"))
         for r in seed:
-            deliver.log(str(self.inbox), r)
+            deliver.log(self.box, r)
         self.assertIn("閉じる問いは無い", self.call(settle=[], copies=True)[1])
 
     def test_it_refuses_unknown_targets_and_missing_arguments(self) -> None:
@@ -173,7 +176,7 @@ class Answer(Settle):
         super().setUp()
         self.told: list[tuple[str, str, wake.Letter, posts.Caller, list[str]] | str] = []
 
-        def told(to: str, inbox: str, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[str, str]:
+        def told(to: str, inbox: InboxDir, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[str, str]:
             return noted(self.told, (to, inbox, letter, caller, notes), ("noticed", "待ち受けが渡す"))
         tell = swap(posts, "tell", posts.tell)(told)
         tell.start()
@@ -183,7 +186,7 @@ class Answer(Settle):
         seed: tuple[LogRow, ...] = (ask(self.C, 5), {**delivered(self.D3, self.C, 600, [CHOOSE], str(self.inbox / "d3.md")),
                                                     "to": {"name": "窓口", "wake": "co/窓口"}})
         for r in seed:
-            deliver.log(str(self.inbox), r)
+            deliver.log(self.box, r)
 
     def test_the_answer_reaches_who_received_the_delivery_and_closes_the_question(self) -> None:
         rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする", from_name="board")
@@ -192,14 +195,14 @@ class Answer(Settle):
         assert not isinstance(got, str)
         to, inbox, letter, *_ = got
         path, line = letter.path, letter.line
-        self.assertEqual((to, inbox), ("co/窓口", str(self.inbox)))   # 結果報告の行の to.wake と、その結果報告の置き場の受信箱
+        self.assertEqual((to, inbox), ("co/窓口", self.box))   # 結果報告の行の to.wake と、その結果報告の置き場の受信箱
         self.assertIn("A にする", given(line))
         self.assertIn("board から", given(line))
         self.assertEqual((pathlib.Path(given(path)).parent, pathlib.Path(given(path)).read_text(encoding="utf-8")), (self.inbox, "A にする\n"))
         (row,) = [r for r in self.settled() if r["deliver"] == self.D3]
         answer = dict(row["answer"])
         self.assertEqual((row["why"], answer["to"], answer["status"]), ("A にする", "co/窓口", "noticed"))
-        rows = deliver.records(str(self.inbox))
+        rows = deliver.records(self.box)
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
 
     def test_an_answer_to_an_outside_requester_is_refused_and_leaves_no_notice(self) -> None:
@@ -207,7 +210,7 @@ class Answer(Settle):
         # 答えずに閉じる --settle はできる（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
         d4 = rid(503)
         (self.inbox / "d4.md").write_text("+++\nopen = [{question = \"C か D か\", holder = \"owner:choose\"}]\n+++\n", encoding="utf-8")
-        deliver.log(str(self.inbox), {**delivered(d4, self.C, 700, [CHOOSE], str(self.inbox / "d4.md")), "status": "outside",
+        deliver.log(self.box, {**delivered(d4, self.C, 700, [CHOOSE], str(self.inbox / "d4.md")), "status": "outside",
                                       "to": {"name": "cli:muse", "wake": None}})
         rc, out = self.call(settle=[f"{d4}#1"], answer=True, text="C にする")
         self.assertNotEqual(rc, 0, out)
@@ -220,7 +223,7 @@ class Answer(Settle):
     def test_an_answer_to_a_delivery_without_a_file_is_refused_and_can_be_closed_without_it(self) -> None:
         # 要約のファイルの無い結果報告（file が null）は、宛先が在っても、答えを置く受信箱が決まらない
         d4 = rid(504)
-        deliver.log(str(self.inbox), {**delivered(d4, self.C, 700, [CHOOSE], None), "to": {"name": "窓口", "wake": "co/窓口"}})
+        deliver.log(self.box, {**delivered(d4, self.C, 700, [CHOOSE], None), "to": {"name": "窓口", "wake": "co/窓口"}})
         for dry_run in (True, False):
             rc, out = self.call(settle=[f"{d4}#1"], answer=True, text="C にする", dry_run=dry_run)
             self.assertEqual(rc, 2, out)
@@ -241,7 +244,7 @@ class Answer(Settle):
         # 届けた後に閉じ損ねた（閉じた印を書く前に落ちた）: 打ち直すと、同じ答えの番号の知らせがログに在るので届け直さず閉じる
         real = boardsettle._write_marks
 
-        def tell(to: str, inbox: str, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[str, str]:
+        def tell(to: str, inbox: InboxDir, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[str, str]:
             self.told.append(to)
             deliver.log(inbox, {"to": to, "id": letter.id, "kind": "note", "text": letter.line, "at": 1})
             return "noticed", ""
@@ -272,9 +275,9 @@ class Answer(Settle):
 
     def test_an_answer_to_a_copied_question_goes_to_who_received_the_top_copy(self) -> None:
         other, (E1, E2, E3), _ = self.copies()
-        rows = [r for r in deliver.records(str(self.inbox)) if r.get("id") == E3]
+        rows = [r for r in deliver.records(self.box) if r.get("id") == E3]
         self.assertEqual(len(rows), 1)
-        deliver.log(str(self.inbox), {**rows[0], "id": rid(304), "at": 450, "holders": rows[0]["holders"], "to": {"name": "司令塔", "wake": "co/司令塔"}})
+        deliver.log(self.box, {**rows[0], "id": rid(304), "at": 450, "holders": rows[0]["holders"], "to": {"name": "司令塔", "wake": "co/司令塔"}})
         rc, out = self.call(settle=[E1], answer=True, text="B にする")
         self.assertEqual(rc, 0, out)
         self.assertEqual([x[0] for x in self.told], ["co/司令塔"])   # 束の代表（一番上へ返した写し）を受けた会話
@@ -286,7 +289,7 @@ class Tell(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.inbox = str(pathlib.Path(self.tmp.name, "inbox"))
+        self.inbox = InboxDir(str(pathlib.Path(self.tmp.name, "inbox")))
         pathlib.Path(self.inbox).mkdir()
         self.ports = BarePorts(git=_Git(), now=1000.0)
 

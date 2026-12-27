@@ -41,6 +41,7 @@ import deliver_reach
 from nodes import deliver, handover, land, tools, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Sequence
     from companytypes import Role
@@ -84,7 +85,7 @@ class _Delivery:
         self.the_role: Role | None = None   # 会社の形の役（_check_form が読む）
         self.report: deliver.Report   # 送る結果報告（_check_form が読む）
         self.notes: list[str] = []   # 最後に出す行の並び
-        self.inbox: str | None = None   # 依頼元の受信箱（_follow_heir が引く）
+        self.inbox: InboxDir | None = None   # 依頼元の受信箱（_follow_heir が引く）
         self.heir: Heir | None = None   # 引き継ぎの後継（_follow_heir が引く）
         self.reach: deliver_reach.Reach   # 依頼元への届け方（_find_reach が決める）
 

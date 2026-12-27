@@ -28,9 +28,11 @@ from ports import chat
 from taskcore import ledger, remind
 from taskcore import goal as G
 from taskcore import questions as Q
+from taskcore.logs import inbox_of_file
 from taskcore.questions import SETTLED, pick
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from boardtypes import Mark, SettleOut
     from collections.abc import Callable, Mapping, Sequence
@@ -76,7 +78,7 @@ class _Picked:
 class _AnswerTo:
     """持ち主の答えの届け先。to は受けた会話の宛先（「会社/名前」）、inbox は答えの本文と知らせを置く受信箱（問いを載せた結果報告の置き場）。"""
     to: str
-    inbox: str
+    inbox: InboxDir
 
 
 COPIES_WHY = "写しの結果報告 {} の問いを閉じた後に、元の側が開いたまま残っていた（--settle --copies）"
@@ -145,7 +147,7 @@ def _answer_to(a: argparse.Namespace, ports: Ports, chosen: Mapping[str, Questio
         print(f"止めた: 問いを載せた結果報告 {q['deliver']} の行に要約のファイル（file）が無く、答えを置く受信箱が決まらない。"
               "答えを依頼元に伝えてから、--answer なしで閉じる")
         return None
-    inbox = os.path.dirname(q["file"])
+    inbox = inbox_of_file(q["file"])
     to = _reply_to(q, inbox, a, ports)
     if not to:
         print("止めた: 問いを載せた結果報告の行に、受けた会話の宛先（to.wake か to.name）が無いか、受けたのが会話を持たない外の依頼元なので、"
@@ -251,7 +253,7 @@ ANSWER_LINE = ("持ち主の答えです（{sender} から。タスク番号 {as
                "{body} 結果報告を受けた側として、この答えで次を決める（続きの仕事が要れば --ask で頼む。問いはこの答えで閉じた）。")
 
 
-def _reply_to(q: Question, inbox: str, a: argparse.Namespace, ports: Ports) -> str | None:
+def _reply_to(q: Question, inbox: InboxDir, a: argparse.Namespace, ports: Ports) -> str | None:
     """持ち主の答えを届ける先（「会社/名前」）か None。問いを載せた結果報告を受けた会話（questions の reply。結果報告の行の to.wake）。
     to.wake の無い行（依頼元がこの部署自身で知らせずに閉じた結果報告など）は、結果報告の置き場 inbox の会社と to.name から組む。"""
     reply = q["reply"]
@@ -274,7 +276,7 @@ def _answer_id(q: Question) -> str:
     return f"{q['deliver']}-q{q['n']}-answer"
 
 
-def _closed_now(q: Question, inbox: str) -> bool:
+def _closed_now(q: Question, inbox: InboxDir) -> bool:
     """問いが今閉じているか（ロックの中で、代表の結果報告の置き場 inbox のログを読み直す。--settle は束の全部の結果報告に閉じた印を書くので、
     代表の物を見れば足りる）。"""
     mark = Q.settled_of(deliver.records(inbox)).get(q["deliver"])
@@ -313,7 +315,7 @@ def _write_marks(desk: _Desk, marks: Mapping[str, Mark], whole: Mapping[str, boo
     sid = chat.session_of(ports.env)
     why = " ".join((a.text or "").split())
     for d, v in marks.items():
-        place = os.path.dirname(v["file"] or "")
+        place = inbox_of_file(v["file"])
         inbox = place if place and os.path.isfile(os.path.join(place, deliver.LOG)) else here
         sender: RowParty = {"session": sid, "place": desk.cwd}
         row: LogRow = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v["ask"],

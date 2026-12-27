@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import subprocess
     from collections.abc import Callable
     from taskcore.viewtypes import Review
@@ -34,7 +35,7 @@ class FrontData(typing.TypedDict, total=False):
 
 # `-` の入る名前は、クラスの形では書けない
 _ParkedBoss = typing.TypedDict("_ParkedBoss", {
-    "boss": "str | None", "boss-session": "str | None", "boss-account": "str | None", "boss-pane": "str | None", "boss-inbox": "str | None",
+    "boss": "str | None", "boss-session": "str | None", "boss-account": "str | None", "boss-pane": "str | None", "boss-inbox": "InboxDir | None",
 }, total=False)
 
 
@@ -87,4 +88,4 @@ class BlockedStart(typing.TypedDict):
 
 if typing.TYPE_CHECKING:
     ShellRun = Callable[..., subprocess.CompletedProcess[str]]   # subprocess.run と同じ引数で呼ぶ起動の口
-    CompanyOf = Callable[[str], str | None]                       # 受信箱 → その会社の名前
+    CompanyOf = Callable[[InboxDir], str | None]                       # 受信箱 → その会社の名前

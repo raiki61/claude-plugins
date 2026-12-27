@@ -12,6 +12,7 @@ import time
 import typing
 import unittest
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from .portstubs import swap
 from . import DISPATCH, fakegit  # noqa: F401
@@ -32,6 +33,7 @@ from taskcore import ledger
 from .typed import company as company_of, given, party
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
     from collections.abc import Callable, Iterator, Mapping
     from gittypes import Git
     from taskcore.viewtypes import LogRow, RowParty
@@ -74,7 +76,7 @@ class Handover(unittest.TestCase):
             {"id": "a", "sessionId": "s-a", "name": "社長室", "cwd": self.place, "kind": "background", "state": "working"},
             {"id": "d", "sessionId": "s-desk", "name": "段取り", "cwd": self.src, "kind": "interactive", "status": "idle"}]
         self.ports._cwd = self.place
-        self.inbox = os.path.join(self.src, ".git", "company", "inbox")
+        self.inbox = InboxDir(os.path.join(self.src, ".git", "company", "inbox"))
         os.makedirs(os.path.join(self.inbox, wakenames.WAKE_DIR), exist_ok=True)
         self.log = os.path.join(self.inbox, deliver.LOG)
         self.desk_place = self.g.admin_dir(self.src)
@@ -101,7 +103,7 @@ class Handover(unittest.TestCase):
     def say(self, to: str, ask_id: str, kind: RowKind = "ask") -> None:
         deliver.log(self.inbox, wake.notice(f"{self.company}/{to}", kind, wake.Letter(ask_id, f"/f/{ask_id}", None), 1.0))
 
-    def read_to_end(self, place: str) -> None:
+    def read_to_end(self, place: GitDir) -> None:
         """その場所の待ち受けがログを終わりまで読んだ形。"""
         size = os.path.getsize(self.log) if os.path.isfile(self.log) else 0
         with open(wakestate.pos_path(self.inbox, place), "w", encoding="utf-8") as f:
@@ -164,10 +166,10 @@ class Handover(unittest.TestCase):
 
     def test_the_asks_that_moved_belong_to_the_successor_in_every_ledger_that_lists_them(self) -> None:
         # 順番待ちの q1 はほかの会社から、保留の p1 は同じ会社から頼まれた。どちらも状態は替えずに、宛先と場所だけが後継になる
-        theirs = os.path.join(self.root, "ほかの会社", ".git", "company", "inbox")
+        theirs = InboxDir(os.path.join(self.root, "ほかの会社", ".git", "company", "inbox"))
         os.makedirs(theirs)
         at_desk: RowParty = {"company": self.company, "name": "段取り", "path": self.src}
-        asks: tuple[tuple[str, AskStatus, tuple[str, ...]], ...] = (("q1", "queued", (self.inbox, theirs)), ("p1", "sent", (self.inbox,)))
+        asks: tuple[tuple[str, AskStatus, tuple[InboxDir, ...]], ...] = (("q1", "queued", (self.inbox, theirs)), ("p1", "sent", (self.inbox,)))
         for ask_id, status, inboxes in asks:
             for inbox in inboxes:
                 deliver.log(inbox, {"id": ask_id, "kind": "ask", "at": 1.0, "status": status, "from": {"name": "窓口をたたむ"}, "to": at_desk})
@@ -247,7 +249,7 @@ class Handover(unittest.TestCase):
         real = deliver.log
         calls: list[LogRow] = []
 
-        def crash(inbox: str, record: LogRow) -> None:   # 最初の写しの行を書く手前で落ちる
+        def crash(inbox: InboxDir, record: LogRow) -> None:   # 最初の写しの行を書く手前で落ちる
             if record.get("copied") and not calls:
                 calls.append(record)
                 raise OSError("落ちた")
@@ -272,7 +274,7 @@ class Handover(unittest.TestCase):
         real = wakequeue.move
         calls: list[wakequeue.Found] = []
 
-        def crash(item: wakequeue.Found, inbox: str, place: str, change: wakequeue.Change) -> str | None:   # q1 を移した後、q2 を移す手前で落ちる
+        def crash(item: wakequeue.Found, inbox: InboxDir, place: GitDir, change: wakequeue.Change) -> str | None:   # q1 を移した後、q2 を移す手前で落ちる
             if item["id"] == "q2" and not calls:
                 calls.append(item)
                 raise OSError("落ちた")
@@ -298,7 +300,7 @@ class Handover(unittest.TestCase):
         real = wakequeue.move
         seen: list[str] = []
 
-        def meanwhile(item: wakequeue.Found, inbox: str, place: str, change: wakequeue.Change) -> str | None:
+        def meanwhile(item: wakequeue.Found, inbox: InboxDir, place: GitDir, change: wakequeue.Change) -> str | None:
             if not seen:
                 wakequeue.pull(given(wakequeue.find(self.inbox, "q1")))
                 wakequeue.edit(given(wakequeue.find(self.inbox, "q2")), lambda now: {**now, "added": ["足し"]})
@@ -333,7 +335,7 @@ class Handover(unittest.TestCase):
         real = wakemark.ask_lock
 
         @contextlib.contextmanager
-        def late(inbox: str | None, place: str | None, pause: Callable[[float], object] = time.sleep) -> Iterator[None]:
+        def late(inbox: InboxDir | None, place: GitDir | None, pause: Callable[[float], object] = time.sleep) -> Iterator[None]:
             if not wakequeue.queued(self.inbox, self.desk_place):
                 self.queue(ask_id, kind=kind)
             with real(inbox, place, pause):
@@ -381,7 +383,7 @@ class Handover(unittest.TestCase):
             with self.subTest(what):
                 before = (self.g.worktree_attrs(self.src), self.g.worktree_attrs(self.place))
 
-                def unreadable(cwd: str, broken: str = broken) -> str | None:
+                def unreadable(cwd: str, broken: str = broken) -> GitDir | None:
                     return None if filex.same(cwd, broken) else real(cwd)
                 with swap(self.g, "git_dir", self.g.git_dir)(unreadable):
                     out = self.run_handover(2)
@@ -471,7 +473,7 @@ class Handover(unittest.TestCase):
         real = wakemark.ask_lock
 
         @contextlib.contextmanager
-        def folded(inbox: str | None, place: str | None, pause: Callable[[float], object] = time.sleep) -> Iterator[None]:
+        def folded(inbox: InboxDir | None, place: GitDir | None, pause: Callable[[float], object] = time.sleep) -> Iterator[None]:
             if os.path.realpath(given(place)) == os.path.realpath(self.desk_place) and self.g.worktree_attrs(self.src):
                 provision.mark(self.src, self.src, {k: None for k in self.g.worktree_attrs(self.src)}, self.g)
             with real(inbox, place, pause):
@@ -557,7 +559,7 @@ class Handover(unittest.TestCase):
         # 前の会話が引き継ぎの後に --desk でほかの名前を名乗って頼んだ物は、会話の id が同じでも横取りしない
         self.assertIsNone(handover.successor(rows, {"name": "タスク番号", "session": "s-desk"}, before))
         # 依頼元が自分（今の名前か継いだ名前）なら送らずに閉じる。--reorg --name で替える前の名前は自分と見ない
-        own = os.path.join(self.src, ".git", "company", "inbox")
+        own = InboxDir(os.path.join(self.src, ".git", "company", "inbox"))
         mine = Attrs.of({"name": "社長室", "former-names": '["段取り", "調べもの"]', "session": "s-a",
                 gitx.INHERITED: json.dumps([{"id": h, "from": "段取り", "names": ["段取り"], "since": 0}])})
         self.assertTrue(deliver_close.to_self(mine, Attrs.of({"boss": "段取り", "boss-inbox": own}), own))
@@ -589,7 +591,7 @@ class Handover(unittest.TestCase):
     # 持つので、ふつうは社長室を担当者に書けない。移すより前に段取りが頼んだ物だけ、依頼元の後継として書ける
     PRE, POST = "20261021-110000-aaaaaa", "20261021-130000-bbbbbb"   # 引き継ぎ（12:00）の前と後の番号
 
-    def handed_over_with(self, ask: str, boss: str = "段取り", inbox: str | None = None, **more: str) -> str:
+    def handed_over_with(self, ask: str, boss: str = "段取り", inbox: InboxDir | None = None, **more: str) -> str:
         """担当の部署 窓口をたたむ（依頼元 boss からタスク番号 ask を受けている）を残して、段取りを社長室へ 12:00 に移す。その部署の場所。"""
         self.ports.now = lambda: 1792584000   # 2026-10-21 12:00 UTC
         fold = self.fold()
@@ -660,7 +662,7 @@ class Handover(unittest.TestCase):
                 other = pathlib.Path(self.root) / "other-co" / ".git" / "company" / "inbox"
                 other.mkdir(parents=True)
                 ask, boss, inbox = {"無関係な依頼元": (self.PRE, "窓口をひらく", None),
-                                    "移した後に前の名前で頼んだ物": (self.POST, "段取り", None)}.get(case, (self.PRE, "段取り", str(other)))
+                                    "移した後に前の名前で頼んだ物": (self.POST, "段取り", None)}.get(case, (self.PRE, "段取り", InboxDir(str(other))))
                 fold = self.handed_over_with(ask, boss, inbox)
                 rc, out = self.deliver_with(fold, "社長室")
                 self.assertEqual(rc, 2, out)
@@ -721,7 +723,7 @@ class Park(unittest.TestCase):
         fakegit.forbid_real_git(self)
         self.src = gitx_source(self.cfg)
         self.place = self.g.add_worktree(str(pathlib.Path(self.root) / "office"), "work/office", "origin/main")
-        self.inbox = os.path.join(self.src, ".git", "company", "inbox")
+        self.inbox = InboxDir(os.path.join(self.src, ".git", "company", "inbox"))
         provision.mark(self.place, self.src, {"role": "相談", "account": "a1", "name": "社長室", "session": "s-a", "ask": "c1",
                                               "boss": "段取り", "boss-session": "s-desk", "boss-account": "a1",
                                               "boss-pane": "P0", "boss-inbox": self.inbox}, self.g)

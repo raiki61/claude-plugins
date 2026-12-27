@@ -15,6 +15,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.logs import InboxDir
 from . import DISPATCH, scratch
 from .gitworld import git
 from .portstubs import BarePorts
@@ -47,7 +48,7 @@ class Place(unittest.TestCase):
         git("-C", self.src, "switch", "-q", "-C", "main")
         self.commit("初め")
         git("-C", self.src, "remote", "set-head", "origin", "main")
-        self.inbox = os.path.join(self.src, ".git", "company", "inbox")
+        self.inbox = InboxDir(os.path.join(self.src, ".git", "company", "inbox"))
         self.free: int | None = 1 << 50
         self.ports = BarePorts(git=gitx)
         self.ports.free_bytes = lambda paths: self.free

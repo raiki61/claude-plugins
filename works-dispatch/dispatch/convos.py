@@ -26,6 +26,7 @@ from nodes import deliver, launch, provision, sync, tree, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Iterable, Mapping, Sequence
     from companytypes import Department
     from gittypes import Git
@@ -78,13 +79,13 @@ REVIVE_LOOKS = 20
 EXITED = re.compile(r"Session \S+ has exited\.")
 
 
-def inbox_company(inbox: str, settings: str | None, g: Git = gitx) -> str:
+def inbox_company(inbox: InboxDir, settings: str | None, g: Git = gitx) -> str:
     """受信箱の在る会社の名前（宛先の「会社/名前」の会社。待ち受けと同じ読み方）。"""
     root = gitx.root_of(deliver.common_of_inbox(inbox))
     return tree.company_name(root, tree.read_info(root, settings, g))
 
 
-def listener(inbox: str | None, company_name: str | None, name: str | None) -> tuple[str | None, WakeMark | None]:
+def listener(inbox: InboxDir | None, company_name: str | None, name: str | None) -> tuple[str | None, WakeMark | None]:
     """宛先「会社/名前」の待ち受けの (宛先, 印)。名前が無いか、待ち受けが居なければ (宛先か None, None)。"""
     if not (inbox and company_name and name):
         return None, None
@@ -92,7 +93,7 @@ def listener(inbox: str | None, company_name: str | None, name: str | None) -> t
     return to, wakemark.listening(inbox, to)
 
 
-def resting_listener(inbox: str | None, company_name: str | None, entry: Session | None, ports: Ports) -> list[str]:
+def resting_listener(inbox: InboxDir | None, company_name: str | None, entry: Session | None, ports: Ports) -> list[str]:
     """会話の一覧の 1 件 entry の依頼元の会話が、ターンの途中（status が busy か waiting。chat.MID_TURN）で待ち受けが止まっているだけなら、ターンの終わりに
     張り直す待ち受けが受ける宛先の並び（wake_hook.plan と同じ作り方）。ほかは []。見るのは、会話の作業フォルダに待ち受けの居た跡
     （wakestate.has_history）が在り、その場所の属性の会話がこの会話であること（plan は属性の会話でない会話には待ち受けを張らない。本社の
@@ -439,7 +440,7 @@ def start_reading(spot: wakequeue.Spot, notes: list[str]) -> None:
         notes.append(f"作業場に待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、初めての待ち受けは渡さないことがある")
 
 
-def nudge_notice(dept: Department, to: str | None, dest_inbox: str, ports: Ports, fell: bool = True) -> list[str]:
+def nudge_notice(dept: Department, to: str | None, dest_inbox: InboxDir, ports: Ports, fell: bool = True) -> list[str]:
     """窓に会話が居ない部署を attach で戻す前に、結果報告していないタスクが在れば、結果報告を促す 1 行（nudge_line）をログの知らせ（kind say）で
     置く。戻った会話の始まりの待ち受けが渡し、会話を再開させる（前は戻した窓に直に打っていた。タスク番号 9dccfe・d70b23）。回答待ち（--wait）の
     タスクは促さない（待つと決めたタスクを急かす）。fell は nudge_line へ渡す（落ちていない会話への促しなら偽）。出す注記の並び。"""

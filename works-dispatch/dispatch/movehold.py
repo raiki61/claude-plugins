@@ -25,6 +25,7 @@ import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, wake  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from companytypes import Department
     from movetypes import CompanyRoot, WaitAgain, Watched
@@ -139,10 +140,10 @@ def _unhold(w: Waiting, ports: Ports) -> None:
         w.target.mark({wakenames.LIMIT_HOLD: None}, ports)
 
 
-def _tries(inbox: str, place: str, now: float) -> int:
-    """この場所で、続きの知らせを渡そうとした最近（LONGEST の 3 倍の間）の回数。続きの知らせの後もまた断られ続けるときに、待つ間を延ばす。"""
+def _tries(inbox: InboxDir, path: str, now: float) -> int:
+    """作業場 path で、続きの知らせを渡そうとした最近（LONGEST の 3 倍の間）の回数。続きの知らせの後もまた断られ続けるときに、待つ間を延ばす。"""
     return sum(1 for r in deliver.records(inbox) if r.get("kind") == "nudged" and r.get("why") == GONE_ON
-               and r.get("place") == place and isinstance(r.get("at"), (int, float)) and now - r["at"] < 3 * LONGEST)
+               and r.get("place") == path and isinstance(r.get("at"), (int, float)) and now - r["at"] < 3 * LONGEST)
 
 
 def hold(w: Waiting, ports: Ports, ranked: Sequence[Row], mine: Row | None, why: str) -> WaitAgain:

@@ -45,6 +45,8 @@ from taskcore import logrow
 from nodes import deliver, handover as ho, tree, wake
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Iterable, Sequence
     from taskcore.viewtypes import LogRow
@@ -65,7 +67,7 @@ def _owed(records: Sequence[LogRow], old: str, prev_path: str | None) -> list[st
     return list(dict.fromkeys(out))
 
 
-def _children(companies: Iterable[companytypes.Company], old: str, inbox: str) -> list[str]:
+def _children(companies: Iterable[companytypes.Company], old: str, inbox: InboxDir) -> list[str]:
     """依頼元が前の部署で、まだ結果報告していない部署（どの会社でも）の「会社/名前（タスク番号）」の並び。"""
     return [f"{c['name']}/{d['attrs'].name or d['branch']}（{d['attrs'].ask}）" for c in companies for d in c["departments"]
             if wake.pending(d["attrs"]) and d["attrs"].boss == old
@@ -157,7 +159,7 @@ class _Handover:
         row = ho.unfinished(self.records, old, place)
         if row:
             src = logrow.party_of(row.get("from"))
-            self.prev = Prev(old, src.get("path"), src.get("place"), deptattrs.Attrs.of(src.get("attrs") or {}), src.get("head"))
+            self.prev = Prev(old, src.get("path"), gitx.GitDir(src["place"]) if src.get("place") else None, deptattrs.Attrs.of(src.get("attrs") or {}), src.get("head"))
             self.begun: Begun | None = Begun.of(row)
             return None
         hits, former = _find_prev(self.ports, self.company.root, old, self.here)
@@ -322,7 +324,7 @@ def _no_git_dir(path: str | None) -> str:
             "git rev-parse --git-dir が通るようにしてから打ち直す")
 
 
-def _blockers(inbox: str, prev: Prev, place: str | None, prev_attrs: deptattrs.Attrs) -> list[str]:
+def _blockers(inbox: InboxDir, prev: Prev, place: GitDir | None, prev_attrs: deptattrs.Attrs) -> list[str]:
     """移せない訳の並び（空なら移せる）。prev_attrs は前の場所の今の属性（続きで、もう消してあれば空）。"""
     out = []
     if prev.place and wakemark.watching(inbox, prev.place):

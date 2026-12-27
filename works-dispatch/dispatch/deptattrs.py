@@ -9,7 +9,10 @@ Attrs に直し、中のコードはフィールドで読む。名前を打ち�
 """
 
 import dataclasses
-from typing import Any, Callable, Dict, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Mapping, Optional
+
+if TYPE_CHECKING:
+    from taskcore.logs import InboxDir
 
 
 def _field(name: str) -> str:
@@ -53,7 +56,7 @@ class Attrs:
     boss_session: Optional[str] = None
     boss_account: Optional[str] = None
     boss_pane: Optional[str] = None
-    boss_inbox: Optional[str] = None
+    boss_inbox: "Optional[InboxDir]" = None
 
     # 会話の区切りと起動し直し（wakenames.py が名前と意味を持つ）
     rest: Optional[str] = None

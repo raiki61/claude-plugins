@@ -32,7 +32,7 @@ from nodes import deliver, wake
 from .portstubs import swap
 from . import scratch
 from .wake_cases import dept_line
-from .typed import answered, given, noted, refusal, taken, wake_plan, without
+from .typed import answered, given, noted, refusal, scratch_inbox, scratch_place, taken, wake_plan, without
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -47,7 +47,7 @@ class Keepalive(unittest.TestCase):
     """keepalive: 仕事が終わらないままターンを終えた会話に、キャッシュの寿命が切れる前に文を渡す（wake_warm.Warm・warm_for）。"""
 
     def setUp(self) -> None:
-        self.inbox, self.place, self.cwd = scratch(), scratch(), scratch()
+        self.inbox, self.place, self.cwd = scratch_inbox(), scratch_place(), scratch()
         self.log = os.path.join(self.cwd, "talk.jsonl")
         pathlib.Path(self.log).write_text("{}\n", encoding="utf-8")
         self.got = wake_plan(self.cwd, self.inbox, self.place)
@@ -460,7 +460,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of({"ask": "a1", "session": "s1"}), now=wakestate.LONG_WAIT + 1))
 
     def test_the_watch_hands_a_notice_before_it_asks_the_clock(self) -> None:
-        inbox, place, clock = scratch(), scratch(), [0.0]
+        inbox, place, clock = scratch_inbox(), scratch_place(), [0.0]
 
         def pause(sec: float) -> None:
             clock[0] += sec
@@ -477,7 +477,7 @@ class Keepalive(unittest.TestCase):
         self.assertNotIn("（keepalive）", err.getvalue())
 
     def test_the_watch_wakes_with_what_idle_says_when_no_notice_came(self) -> None:
-        inbox, place, clock, said = scratch(), scratch(), [0.0], []
+        inbox, place, clock, said = scratch_inbox(), scratch_place(), [0.0], []
 
         def pause(sec: float) -> None:
             clock[0] += sec
@@ -583,7 +583,7 @@ class Late(unittest.TestCase):
         self.cwd = scratch()
         self.log = os.path.join(self.cwd, "talk.jsonl")
         self.add({"type": "assistant"}, {"type": "queue-operation", "operation": "enqueue", "content": "<task-notification>"})
-        self.got = wake_plan(self.cwd, scratch(), scratch())
+        self.got = wake_plan(self.cwd, scratch_inbox(), scratch_place())
         self.payload: Payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": self.cwd, "transcript_path": self.log, "background_tasks": []}
         self.attrs = {"role": "担当", "ask": "a1"}
         self.clock = [1000.0]

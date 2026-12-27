@@ -14,6 +14,10 @@ from collections.abc import Iterable
 import deptattrs
 from kit import filex
 
+if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
+
 WAKE_DIR = "wake"   # 受信箱の下の、待ち受けの印と読んだ所の置き場
 QUEUE_DIR = "queue"  # 受信箱の下の、部署ごとの順番待ちの置き場
 LOG = "log.jsonl"   # 受信箱のログ（deliver ノードと同じ名前）
@@ -98,10 +102,10 @@ def addresses(company: str, attrs: deptattrs.Attrs, former: Iterable[str] = ()) 
     return list(dict.fromkeys(address(company, n) for n in names if n))
 
 
-def key(place: str) -> str:
+def key(place: GitDir) -> str:
     """場所（worktree の .git の場所）の鍵。印と読んだ所のファイル名。"""
     return hashlib.sha1(filex.folded(place).encode("utf-8")).hexdigest()[:16]
 
 
-def wake_dir(inbox: str) -> str:
+def wake_dir(inbox: InboxDir) -> str:
     return os.path.join(inbox, WAKE_DIR)

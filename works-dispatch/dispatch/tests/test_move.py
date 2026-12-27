@@ -29,7 +29,7 @@ from . import scratch
 from .deliver_cases import dept_row
 from .move_cases import MoveWorld
 from .worlds import FlowWorld
-from .typed import company, department, given, noted
+from .typed import company, department, given, noted, scratch_inbox
 
 if typing.TYPE_CHECKING:
     from .move_cases import Started
@@ -412,7 +412,7 @@ class FirstText(unittest.TestCase):
         return movetext.first_text(Attrs.of(attrs), department(branch="work/q7", head_office=head), "a1", "a2", typing.cast("str", why))
 
     def test_each_reason_and_the_ask_state_shape_the_first_text(self) -> None:
-        inbox = scratch()
+        inbox = scratch_inbox()
         pathlib.Path(inbox, "q7-ask.md").write_text("本文\n", encoding="utf-8")
         for why in self.WHYS:
             for pending in (True, False):

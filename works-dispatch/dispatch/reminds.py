@@ -28,6 +28,7 @@ from nodes import deliver, wake
 from taskcore import ledger, remind
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     import autoask
     from collections.abc import Callable, Iterable, Mapping
@@ -78,7 +79,7 @@ def _my_place(ports: Ports, cwd: str) -> tuple[str, str | None, str] | None:
     return common, sid, name
 
 
-def _after_ids(a: argparse.Namespace, inbox: str, ports: Ports) -> list[str] | None:
+def _after_ids(a: argparse.Namespace, inbox: InboxDir, ports: Ports) -> list[str] | None:
     """--after で待つタスク番号を、ログの長い番号に解く。解けない・もう閉じているときは止めた行を出して None。"""
     after: list[str] = []
     if a.after:
@@ -225,7 +226,7 @@ def asker(company: Company, found: roster.Survey, asks: autoask.AutoAsk) -> Reac
     return reach
 
 
-def _notify_one(inbox: str, came: tuple[Reminder, str], holder: str, now: float, dry_run: bool, reach: Reach | None) -> str:
+def _notify_one(inbox: InboxDir, came: tuple[Reminder, str], holder: str, now: float, dry_run: bool, reach: Reach | None) -> str:
     """見る時の来た came（due の (リマインダー, 訳)）を担当者 holder に渡し、出す 1 行を返す。reminded の行は渡せたときだけ残す（頼めなかった・dry_run なら書かない）。"""
     r, why = came
     line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {installed.RUN} --remind-done {r['id']} で閉じる"
@@ -243,7 +244,7 @@ def _notify_one(inbox: str, came: tuple[Reminder, str], holder: str, now: float,
     return f"知らせた: リマインダー タスク番号 {r['id']}（{why}）を {holder} に"
 
 
-def notify(inbox: str, common_dir: Callable[[str], str | None], now: float, dry_run: bool = False, reach: Reach | None = None) -> list[str]:
+def notify(inbox: InboxDir, common_dir: Callable[[str], str | None], now: float, dry_run: bool = False, reach: Reach | None = None) -> list[str]:
     """--due の中で、その会社の受信箱のリマインダーのうち、見る時が来てまだ知らせていない物を、担当者の待ち受けへログの知らせで渡す。
     知らせの行そのものが知らせた印で（remind.project）、2 度は知らせない（RFC 9074 の VALARM の ACKNOWLEDGED と同じく、受けたかを
     返さない知らせは送った時に印す）。続けて kind reminded の行に来た訳を残す。reach（asker の返す関数）がタスクにした物は、知らせの

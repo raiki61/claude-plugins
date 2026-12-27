@@ -19,7 +19,7 @@ import wakenames
 import wakequeue
 from nodes import tools, wake
 from . import scratch
-from .typed import refusal, role, tool as tool_of
+from .typed import refusal, role, scratch_inbox, scratch_place, tool as tool_of
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -73,9 +73,9 @@ class FileX(unittest.TestCase):
 
 class WakeReads(unittest.TestCase):
     def setUp(self) -> None:
-        self.inbox = scratch()
+        self.inbox = scratch_inbox()
         self.log = os.path.join(self.inbox, wakenames.LOG)
-        self.place = scratch()
+        self.place = scratch_place()
 
     def test_read_new_does_not_move_past_a_bad_line_and_tells_once(self) -> None:
         with open(self.log, "w", encoding="utf-8", newline="\n") as f:   # 書く側（filex）と同じ \n の行末で書く（Windows の文字の書きの既定は \r\n に替える）

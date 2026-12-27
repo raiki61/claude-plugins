@@ -221,7 +221,9 @@ class _Retire:
         """順番待ちにタスクが在るか。作業場がもう無ければ None（同じ部署を畳む回が 2 つ重なり、先の回が消した。2026-10-30 に
         example-app で、--done の後の裏の --retire が git_dir の None で落ちた。タスク番号 bc8c0b）。"""
         place = self.ports.git.git_dir(self.path)
-        return None if place is None and not os.path.isdir(self.path) else bool(wakequeue.queued(self.inbox, place or self.path))
+        if place is None:   # git の置き場が無ければ順番待ちも無い
+            return False if os.path.isdir(self.path) else None
+        return bool(wakequeue.queued(self.inbox, place))
 
     def spread_queue(self) -> None:
         """per-ask の受け持ちの素の名前で立った部署なら、順番待ちをタスクごとの部署へ回す（retire の 1a）。"""

@@ -47,6 +47,7 @@ from .role_cases import SHAPE, OTHER
 from .typed import given
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Callable, Mapping, Sequence
     from typing import Any
     import subprocess
@@ -172,7 +173,7 @@ class Hook(unittest.TestCase):
         said: str = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"]
         return said
 
-    def department_over_the_limit(self) -> tuple[str, str]:
+    def department_over_the_limit(self) -> tuple[InboxDir, str]:
         """役の本文がフックの上限を超えたまま会話が始まった部署。(受信箱, 会話に足した文)。"""
         inbox = deliver.inbox_of(given(self.g.common_dir(self.place)))
         os.makedirs(inbox, exist_ok=True)
@@ -180,7 +181,7 @@ class Hook(unittest.TestCase):
         self.role_text_length(over=True)
         return inbox, self.hooked(role_hook.main, source="startup")
 
-    def sizes(self, inbox: str) -> list[dict[str, Any]]:
+    def sizes(self, inbox: InboxDir) -> list[dict[str, Any]]:
         """上限を超えた文の控え。"""
         folder = os.path.join(inbox, health.SIZES_DIR)
         return [json.loads(pathlib.Path(folder, n).read_text(encoding="utf-8")) for n in sorted(os.listdir(folder))]

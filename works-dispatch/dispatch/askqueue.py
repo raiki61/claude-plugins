@@ -19,6 +19,7 @@ import wakequeue
 from nodes import deliver, role, wake
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from asktypes import GoalRule, Marks
     from companytypes import Department
@@ -47,7 +48,7 @@ class Ask:
     sender: str
     body: str
     title: str | None
-    inbox: str
+    inbox: InboxDir
     required: list[str]
     boss: Marks
     origin: RowParty

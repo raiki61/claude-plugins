@@ -37,6 +37,7 @@ import windows  # noqa: E402
 from nodes import deliver, keys, launch, provision  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Iterable, Mapping
 
     import config
@@ -92,7 +93,7 @@ class Target:
         """今の会話のアカウントの名前（分からなければ None）。"""
         return self.attrs.account
 
-    def inbox(self, ports: Ports) -> str:
+    def inbox(self, ports: Ports) -> InboxDir:
         """会社の受信箱。"""
         common = ports.git.common_dir(self.root)
         assert common is not None   # root は会社の代表の clone なので、git の場所が在る

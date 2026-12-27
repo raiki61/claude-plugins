@@ -98,6 +98,7 @@ from taskcore import ledger  # noqa: E402
 
 if typing.TYPE_CHECKING:
     from kit import cmdrun
+    from taskcore.logs import InboxDir
     from taskcore.viewtypes import LogRow
 
 TOOL = "ci-watch"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールのタスクを見分ける（handed_asks）
@@ -415,7 +416,7 @@ def keys_of(tail: str) -> set[str]:
     return set()
 
 
-def mine(inbox: str, place_common: Callable[[str], str | None]) -> Log:
+def mine(inbox: InboxDir, place_common: Callable[[str], str | None]) -> Log:
     """ログの、covering が件ごとに読む形。このツールから回したタスクは、works-dispatch が回す前に書く外れの行で見分ける（nodes/tools.py の
     handed_asks。題は人が読む字なので読まない）。
     閉じたかは --todo と同じく、ログの行が指すほかの会社の受信箱まで足し合わせた行で見る（todo.inboxes_from。依頼元がほかの会社の会話なら、

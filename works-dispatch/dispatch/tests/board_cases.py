@@ -21,6 +21,7 @@ from taskcore import goal as G
 from taskcore import area as AR
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Iterable, Sequence
     from typing import Any, Unpack
     from boardview import TextReader
@@ -129,7 +130,7 @@ def retired(at: float, path: str = "/co/dept", status: RetireStatus = "done") ->
 CHOOSE, CONFIRM = deliver.OWNER_KEYS["owner:choose"], deliver.OWNER_KEYS["owner:confirm"]
 
 
-def run(rows: Iterable[LogRow], now: float = NOW, read: TextReader | None = None, inboxes: Sequence[str] = (), notes: Sequence[str] = ()) -> Page:
+def run(rows: Iterable[LogRow], now: float = NOW, read: TextReader | None = None, inboxes: Sequence[InboxDir] = (), notes: Sequence[str] = ()) -> Page:
     """ログの行から --board の射影（boardview.model）。行は ledger.merge で時刻の順にする。"""
     rows = ledger.merge(list(rows))
     return boardview.model(boardview.Reading(list(inboxes), rows, ledger.build(rows)), now, notes, read or (lambda _: None))

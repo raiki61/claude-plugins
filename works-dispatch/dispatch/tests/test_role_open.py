@@ -9,6 +9,7 @@ import os
 import tempfile
 import unittest
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 import boardsettle
 from ports import chat
@@ -41,12 +42,12 @@ class OwnerOpen(unittest.TestCase):
         self.common = self.g.common_dir(self.dept)
         provision.mark(self.dept, self.g.source, {"role": "作業", "name": "設計", "session": SID}, self.g)
         # 依頼元はほかの会社。その受信箱は作業場の会社のログのどの行からも指されない
-        self.other = os.path.join(self.tmp, "other", ".git", "company", "inbox")
+        self.other = InboxDir(os.path.join(self.tmp, "other", ".git", "company", "inbox"))
         os.makedirs(self.other)
         self.now = 1000.0
         self.ports = BarePorts(git=self.g, now=self.now)
 
-    def deliver_to(self, inbox: str, did: str, place: str, ask_id: str | None = None) -> list[str]:
+    def deliver_to(self, inbox: InboxDir, did: str, place: str, ask_id: str | None = None) -> list[str]:
         """--deliver が書くのと同じ形の結果報告の行を inbox に書き、作業場が部署なら書いた先を控える（deliver_close.sent_to）。"""
         path = deliver.put(inbox, f"{did}-deliver.md", summary(QUESTION))
         deliver.log(inbox, {"id": did, "kind": "deliver", "ask": ask_id, "at": self.now, "status": "sent", "from": {"name": "設計", "place": place},

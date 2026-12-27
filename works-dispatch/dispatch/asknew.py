@@ -25,6 +25,7 @@ from nodes import deliver, provision, role
 from ports import term
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import taskclaim
     from asktypes import GoalRule, Marks, StartDept, Target
     from gittypes import Git
@@ -84,7 +85,7 @@ class NewDept:
     own: list[str]
     required: list[str]
     ask_id: str
-    inbox: str
+    inbox: InboxDir
     name: str | None
     boss: Marks
     links: LogRow

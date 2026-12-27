@@ -17,6 +17,7 @@ from nodes import deliver
 from taskcore.views import files_of
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from taskcore.viewtypes import FileRef
     from collections.abc import Callable, Sequence
     from notifytypes import NoticeEvent
@@ -31,7 +32,7 @@ class Snapshot:
     """作った中身と版の数。作り直すのは見張りの糸だけで、ページの要求は出来た物を読むだけ（見る人の居ない間は作り直さず、印だけ付ける。
     通知〔notifier〕が有効なら、見る人が居なくても作り直し、作り直すたびに知らせる出来事を渡す。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4）。"""
 
-    def __init__(self, starts: Sequence[str], common_dir: CommonDir, now: Callable[[], float] = time.time) -> None:
+    def __init__(self, starts: Sequence[InboxDir], common_dir: CommonDir, now: Callable[[], float] = time.time) -> None:
         self.starts, self.common_dir, self.now = starts, common_dir, now
         self.cond = threading.Condition()
         self.build_lock = threading.Lock()

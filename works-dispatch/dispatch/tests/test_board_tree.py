@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import typing
 import unittest
+from taskcore.logs import InboxDir
 from . import schemacheck
 import boardview
 from taskcore import ledger
@@ -324,7 +325,7 @@ class Done(unittest.TestCase):
 class Model(unittest.TestCase):
     def test_the_sections_are_json_and_todo_md_is_not_read(self) -> None:
         rows = GOALS + [ask(A, 1), delivered(D1, A, 2, [CHOOSE])]
-        got = run(rows, inboxes=["/x/co/.git/company/inbox"], notes=["注記"])
+        got = run(rows, inboxes=[InboxDir("/x/co/.git/company/inbox")], notes=["注記"])
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
         self.assertTrue({"schema", "made", "turn", "goals", "tracking", "areas", "unsorted", "done", "inbox", "inboxes", "notes"} <= set(got), set(got))
         self.assertNotIn("single", got)   # 「目標なし」の箱はやめた（設計 10）

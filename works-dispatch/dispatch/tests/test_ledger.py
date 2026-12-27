@@ -15,6 +15,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import DISPATCH, schemacheck
 from kit import filex, timex
@@ -228,7 +229,7 @@ class Log(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.inbox = tmp.name
+        self.inbox = InboxDir(tmp.name)
 
     def test_watcher_rows_go_to_their_own_file_and_the_others_to_the_log(self) -> None:
         for kind in ledger.KINDS:
@@ -412,25 +413,26 @@ class Todo(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         root = pathlib.Path(self.tmp.name)
-        self.mine, self.theirs = (root / name / ".git" / "company" / "inbox" for name in ("mine", "theirs"))
-        for inbox in (self.mine, self.theirs):
+        mine, theirs = (root / name / ".git" / "company" / "inbox" for name in ("mine", "theirs"))
+        self.mine, self.theirs = InboxDir(str(mine)), InboxDir(str(theirs))
+        for inbox in (mine, theirs):
             inbox.mkdir(parents=True)
         (root / "theirs" / "dept").mkdir()
-        (self.mine / f"{A}-ask.md").write_text("## 持ち主の言葉\n- 「木を作る」\n", encoding="utf-8")
-        (self.theirs / f"{B}-ask.md").write_text("タスク: ブランチを直す\n", encoding="utf-8")
-        summary = self.mine / "f-summary.md"
+        (mine / f"{A}-ask.md").write_text("## 持ち主の言葉\n- 「木を作る」\n", encoding="utf-8")
+        (theirs / f"{B}-ask.md").write_text("タスク: ブランチを直す\n", encoding="utf-8")
+        summary = mine / "f-summary.md"
         summary.write_text(f"## 結論\n完了した\n\n## 未解決の質問\n- C を決める。担当者: 段取り（タスク番号 {C}）\n", encoding="utf-8")
         # 古い形の行（cause と holders のフィールドが無い）。mine の窓口が theirs の調べに A を依頼し、調べが A を受けたまま B を出し、B の結果報告の
         # 未解決の質問が C を指す。mine のログの行は theirs の受信箱のファイルを指さないので、theirs は A の宛先の場所から引く
         self.write(self.mine, [ask(A, 1, frm={"name": "desk", "place": str(root / "mine")},
                                    to={"company": "theirs", "name": "調べ", "path": str(root / "theirs" / "dept")})
-                               | {"file": str(self.mine / f"{A}-ask.md")},
-                               {"id": "g", "kind": "deliver", "ask": A, "at": 5, "status": "sent", "file": str(self.mine / "g.md")}])
+                               | {"file": str(mine / f"{A}-ask.md")},
+                               {"id": "g", "kind": "deliver", "ask": A, "at": 5, "status": "sent", "file": str(mine / "g.md")}])
         self.write(self.theirs, [ask(B, 2, frm={"name": "調べ", "place": str(root / "theirs" / "dept")},
-                                     to={"company": "theirs", "name": "作業", "path": "/w"}) | {"file": str(self.theirs / f"{B}-ask.md")},
+                                     to={"company": "theirs", "name": "作業", "path": "/w"}) | {"file": str(theirs / f"{B}-ask.md")},
                                  {"id": "f", "kind": "deliver", "ask": B, "at": 3, "status": "sent", "file": str(summary)},
                                  ask(C, 4, "queued", frm={"name": "x", "place": "/x"})])
-        self.queued_c = self.theirs / "queue" / "k" / f"{C}.json"   # C は本当に順番待ちに在る
+        self.queued_c = theirs / "queue" / "k" / f"{C}.json"   # C は本当に順番待ちに在る
         self.queued_c.parent.mkdir(parents=True)
         self.queued_c.write_text(json.dumps({"id": C}), encoding="utf-8")
         self.root = root
@@ -444,9 +446,9 @@ class Todo(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def write(self, inbox: str | pathlib.Path, rows: list[LogRow]) -> None:
+    def write(self, inbox: InboxDir, rows: list[LogRow]) -> None:
         for r in rows:
-            deliver.log(str(inbox), r)
+            deliver.log(inbox, r)
 
     def run_todo(self, **kw: str | bool | None) -> tuple[int, str]:
         a = argparse.Namespace(**{"todo": "", "all": False, "json": False, "html": None, "state": None, "to": None, **kw})
@@ -456,8 +458,8 @@ class Todo(unittest.TestCase):
         return rc, buf.getvalue()
 
     def test_reads_the_other_company_ledger_through_the_rows(self) -> None:
-        found, rows = todo.inboxes_from([str(self.mine)], self.ports.git.common_dir)
-        self.assertEqual(found, [str(self.mine), str(self.theirs)])
+        found, rows = todo.inboxes_from([self.mine], self.ports.git.common_dir)
+        self.assertEqual(found, [self.mine, self.theirs])
         self.assertEqual(len([r for r in rows if r.get("kind") == "ask"]), 3)
 
     def test_prints_the_open_tree_and_json(self) -> None:
@@ -508,7 +510,7 @@ class Todo(unittest.TestCase):
         # 結果報告の行は依頼元の受信箱にだけ在り、作業場の会社のログにはそこを指す行が無いことがある（属性 company.delivered-to が控える）
         far = self.root / "far" / ".git" / "company" / "inbox"
         far.mkdir(parents=True)
-        self.write(far, [{"id": "z", "kind": "deliver", "ask": None, "at": 9, "status": "sent", "file": "/z.md",
+        self.write(InboxDir(str(far)), [{"id": "z", "kind": "deliver", "ask": None, "at": 9, "status": "sent", "file": "/z.md",
                           "from": {"name": "調べ", "place": "/v"}, "holders": [{"holder": "持ち主（価値で選ぶ）", "ask": None}]}])
         self.assertEqual(json.loads(self.run_todo(json=True)[1])["owner_questions"], [])
         self.ports.own = Attrs.of({deliver.DELIVERED_TO: json.dumps([str(far)])})
@@ -575,11 +577,11 @@ class Todo(unittest.TestCase):
         # コードの wake.notice が組み、deliver.log が書いた物を読み戻して照合する（--ask・--deliver が書く行は test_deliver の流れが見る）
         notices: tuple[tuple[RowKind, str | None], ...] = ((wake.QUEUED, None), (wake.NOTE, "足し"), (wake.SAY, "知らせ"))
         for kind, text in notices:
-            deliver.log(str(self.theirs), wake.notice("theirs/調べ", kind, wake.Letter(C, str(self.queued_c), text), 7))
+            deliver.log(self.theirs, wake.notice("theirs/調べ", kind, wake.Letter(C, str(self.queued_c), text), 7))
         for inbox in (self.mine, self.theirs):
-            rows = deliver.records(str(inbox))
+            rows = deliver.records(inbox)
             self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
-        self.assertEqual([r["kind"] for r in deliver.records(str(self.theirs))][-3:], [wake.QUEUED, wake.NOTE, wake.SAY])
+        self.assertEqual([r["kind"] for r in deliver.records(self.theirs)][-3:], [wake.QUEUED, wake.NOTE, wake.SAY])
 
 
 if __name__ == "__main__":

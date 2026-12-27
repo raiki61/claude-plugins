@@ -10,6 +10,8 @@ import typing
 import unittest
 from unittest import mock
 
+from gitcore import GitDir
+from taskcore.logs import InboxDir
 import nudges
 import posts
 import convos
@@ -346,7 +348,7 @@ class WakeFlowNudge(FlowBase):
         # 窓口は手前の会話なので、窓に会話が居なくても attach を打たず、裏で起動し直しもしない
         ports = BarePorts()   # 窓にも一覧にも触れば落ちる
         said = posts.handoff(department("/x", attrs=Attrs.of({"role": "窓口"}), head_office=True), None, None,
-                             wakequeue.Spot("/i", "/g"), convos.Talks([], ports, {}))
+                             wakequeue.Spot(InboxDir("/i"), GitDir("/g")), convos.Talks([], ports, {}))
         self.assertTrue(said)
 
     def test_nudge_does_not_restart_a_talk_that_left_background_tasks(self) -> None:

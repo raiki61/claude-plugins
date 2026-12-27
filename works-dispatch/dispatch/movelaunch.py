@@ -39,6 +39,7 @@ import wakestate  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role, wake  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from asktypes import StartDept
     from collections.abc import Sequence
     from companytypes import Department
@@ -123,7 +124,7 @@ def relaunch(command: Command, survey: Survey, target: movestop.Target, order: O
     return rc
 
 
-def _tell(inbox: str, target: movestop.Target, chosen: str, said: str, ports: Ports) -> str:
+def _tell(inbox: InboxDir, target: movestop.Target, chosen: str, said: str, ports: Ports) -> str:
     """今は起動し直さないで止めた訳を、起動し直そうとした会話にログの知らせで渡す（待ち受けが入力フィールドに打たずに会話へ渡すので、
     持ち主はその会話の窓で訳を見る）。待ち受けが居ないか張った跡も無ければ渡さない（--note と同じ見方）。出す行。"""
     to, heard = convos.listener(inbox, target.company["name"], target.attrs.name)

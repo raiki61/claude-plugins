@@ -35,7 +35,7 @@ import wakenames
 import wakestate
 import wiring
 from nodes import agentplaces, provision, wake
-from .typed import given, wake_plan
+from .typed import given, scratch_inbox, scratch_place, wake_plan
 
 if typing.TYPE_CHECKING:
     from gittypes import DeleteEnd
@@ -82,7 +82,7 @@ class Swollen(unittest.TestCase):
     def setUp(self) -> None:
         self.job, self.clock, self.attrs, self.size = scratch(), [1000.0], {"role": "担当"}, 0
         self.tmp = os.path.join(self.job, "tmp")
-        self.got = wake_plan(scratch(), scratch(), scratch(), session=None)
+        self.got = wake_plan(scratch(), scratch_inbox(), scratch_place(), session=None)
 
     def room(self) -> wake_room.Room:
         return wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]),

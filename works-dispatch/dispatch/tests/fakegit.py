@@ -27,6 +27,7 @@ from unittest import mock
 from kit import cmdrun
 import gitattrs
 import gitx
+from gitcore import GitDir
 import placeattrs
 import roleopen
 import roleseat
@@ -322,17 +323,17 @@ class FakeGit(GitStub):
         os.makedirs(d, exist_ok=True)
         return d
 
-    def git_dir(self, cwd: str) -> str | None:
+    def git_dir(self, cwd: str) -> GitDir | None:
         place = self._place(cwd)
         if place is None:
             return None
         if place == self.source:
-            return self.common_dir(cwd)
+            return GitDir(given(self.common_dir(cwd)))
         d = os.path.join(self.source, ".git", "worktrees", self.ids[place])
         os.makedirs(d, exist_ok=True)
-        return d
+        return GitDir(d)
 
-    def admin_dir(self, cwd: str) -> str:
+    def admin_dir(self, cwd: str) -> GitDir:
         """在るはずの worktree の管理の場所（git_dir。無ければ試験を赤にする）。"""
         return given(self.git_dir(cwd))
 

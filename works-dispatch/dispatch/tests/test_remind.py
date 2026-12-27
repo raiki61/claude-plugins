@@ -12,6 +12,8 @@ import time
 import typing
 import unittest
 
+from gitcore import GitDir
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import schemacheck
 import autoask
@@ -117,13 +119,14 @@ class Flow(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.tmp.name, "co")
         self.inbox = self.root / ".git" / "company" / "inbox"
+        self.box = InboxDir(str(self.inbox))
         self.inbox.mkdir(parents=True)
         self.now = 1000.0
         self.attrs = {"role": "段取り", "name": "段取り", "session": "s1"}
         common = str(self.root / ".git")
         git = GitStub()
         git.common_dir = lambda cwd: common if str(cwd).startswith(str(self.root)) else None
-        git.git_dir = lambda cwd: common
+        git.git_dir = lambda cwd: GitDir(common)
         self.ports = BarePorts(git=git)
         self.ports.now = lambda: self.now
         self.ports.attrs = lambda path: Attrs.of(self.attrs)
@@ -142,7 +145,7 @@ class Flow(unittest.TestCase):
         return rc, buf.getvalue()
 
     def rows(self) -> list[LogRow]:
-        return deliver.records(str(self.inbox))
+        return deliver.records(self.box)
 
     def test_it_needs_a_day_or_an_ask_to_wait_for(self) -> None:
         rc, out = self.call(reminds.put, remind="次に X が起きたら Y を見る")
@@ -157,30 +160,30 @@ class Flow(unittest.TestCase):
         self.assertEqual(rc, 2, out)
 
     def test_after_takes_a_short_id_and_refuses_a_closed_ask(self) -> None:
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         rc, out = self.call(reminds.put, remind="結果報告が来たら社長室へ返す", after=["aaaaaa"])
         self.assertEqual(rc, 0, out)
         row = [r for r in self.rows() if r["kind"] == "remind"][0]
         self.assertEqual((row["holder"], row["after"], row["on"]), ("co/段取り", [A], None))
-        deliver.log(str(self.inbox), {"id": A, "kind": "withdrawn", "at": 2})
+        deliver.log(self.box, {"id": A, "kind": "withdrawn", "at": 2})
         rc, out = self.call(reminds.put, remind="もう一度", after=[A])
         self.assertEqual(rc, 2)
         self.assertIn("もう閉じている", out)
 
     def test_due_tells_the_holder_once_when_the_ask_closes(self) -> None:
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         self.call(reminds.put, remind="結果報告が来たら社長室へ返す", after=[A], on="2099-01-01")
-        self.assertEqual(reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now), [])   # まだ開いている
-        deliver.log(str(self.inbox), {"id": "f1", "kind": "deliver", "ask": A, "at": 5, "status": "sent"})
-        self.assertEqual(len(reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, dry_run=True)), 1)
+        self.assertEqual(reminds.notify(self.box, self.ports.git.common_dir, self.now), [])   # まだ開いている
+        deliver.log(self.box, {"id": "f1", "kind": "deliver", "ask": A, "at": 5, "status": "sent"})
+        self.assertEqual(len(reminds.notify(self.box, self.ports.git.common_dir, self.now, dry_run=True)), 1)
         self.assertFalse([r for r in self.rows() if isinstance(r.get("to"), str)])   # 試し打ちは書かない
-        got = reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now)
+        got = reminds.notify(self.box, self.ports.git.common_dir, self.now)
         self.assertEqual(len(got), 1, got)
         notices = [r for r in self.rows() if isinstance(r.get("to"), str)]
         self.assertEqual(len(notices), 1)
         self.assertTrue(wake.mine(notices[0], ["co/段取り"]))   # 担当者の待ち受けが拾う知らせ
         self.assertIn("--remind-done", given(notices[0]["text"]))
-        self.assertEqual(reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now), [])   # 2 度は知らせない
+        self.assertEqual(reminds.notify(self.box, self.ports.git.common_dir, self.now), [])   # 2 度は知らせない
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": self.rows()}, schemacheck.schema("ledger")), [])
 
     def test_todo_shows_the_due_ones_and_done_closes_them(self) -> None:
@@ -205,14 +208,14 @@ class Flow(unittest.TestCase):
         self.assertEqual([r["id"] for r in json.loads(listed(False, True))["reminders"]], [early])
         rc, out = self.call(reminds.close, remind_done=early[-6:])
         self.assertEqual(rc, 0, out)
-        self.assertEqual(reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now), [])   # 閉じた物は知らせない
+        self.assertEqual(reminds.notify(self.box, self.ports.git.common_dir, self.now), [])   # 閉じた物は知らせない
         self.assertNotIn(early, listed(False, False))
 
     def test_todo_finds_a_reminder_by_its_id_and_a_delivery_may_hold_it_until_it_closes(self) -> None:
         self.call(reminds.put, remind="測りを頼み直す", on="2099-01-01")
         (r,) = [given(x["id"]) for x in self.rows()]
-        deliver.log(str(self.inbox), ask(A, 1))
-        deliver.log(str(self.inbox), {"id": "f1", "kind": "deliver", "ask": A, "at": 5, "status": "sent",
+        deliver.log(self.box, ask(A, 1))
+        deliver.log(self.box, {"id": "f1", "kind": "deliver", "ask": A, "at": 5, "status": "sent",
                                       "holders": [{"holder": r, "ask": r}]})
 
         def shown(i: str, as_json: bool = False, page: str | None = None) -> tuple[int, str]:
@@ -263,7 +266,7 @@ class Flow(unittest.TestCase):
                                 autoask.AutoAsk(argparse.Namespace(dry_run=False, config=None), self.ports, no_task))
 
     def notified(self, dry_run: bool = False, reach: reminds.Reach | None = None) -> list[str]:
-        return reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, dry_run=dry_run, reach=reach)
+        return reminds.notify(self.box, self.ports.git.common_dir, self.now, dry_run=dry_run, reach=reach)
 
     # 担当者の部署が畳まれた（until-idle の受け持ちの畳む部署）後は、知らせを拾う待ち受けが無い（タスク d3a7a1）
     def test_a_reminder_is_routed_to_an_ask_only_when_its_holder_is_folded(self) -> None:
@@ -295,7 +298,7 @@ class Flow(unittest.TestCase):
             self.assertIn("頼んだ", self.notified(reach=reach)[0])
             self.assertEqual(self.notified(reach=reach), [])   # 2 度は頼まない
         (ns,) = sent
-        self.assertEqual((ns.ask, ns.task, ns.from_boss["boss"], ns.from_boss["boss-inbox"]), ("co/仕組み", None, "窓口", str(self.inbox)))
+        self.assertEqual((ns.ask, ns.task, ns.from_boss["boss"], ns.from_boss["boss-inbox"]), ("co/仕組み", None, "窓口", self.box))
         self.assertIn("--remind-done", ns.text)
         self.assertFalse([r for r in self.rows() if isinstance(r.get("to"), str)])   # 知らせの行は書かない
         (row,) = [r for r in self.rows() if r["kind"] == remind.REMINDED]
@@ -310,7 +313,7 @@ class Flow(unittest.TestCase):
         def ask(ns: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
             calls.append(ns)
             if len(calls) == 2:   # 2 度目: 部署に届いた後に立てる道が 0 以外を返した（ログは sent）
-                deliver.log(str(self.inbox), {"id": ns.ask_id, "kind": "ask", "at": self.now, "status": "sent"})
+                deliver.log(self.box, {"id": ns.ask_id, "kind": "ask", "at": self.now, "status": "sent"})
             return 1
         with self.asker(self.folded_company(), ask) as reach:
             self.assertIn("頼めなかった", self.notified(reach=reach)[0])
@@ -321,7 +324,7 @@ class Flow(unittest.TestCase):
     def test_a_reminder_whose_holder_stands_goes_by_the_note(self) -> None:
         self.call(reminds.put, remind="見る", on="2026-01-01")
         self.now = time.time()
-        got = reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, reach=lambda r, line, dry_run: None)
+        got = reminds.notify(self.box, self.ports.git.common_dir, self.now, reach=lambda r, line, dry_run: None)
         self.assertIn("知らせた", got[0])
         self.assertEqual(len([r for r in self.rows() if isinstance(r.get("to"), str)]), 1)
 

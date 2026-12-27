@@ -10,6 +10,8 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     import subprocess
     from collections.abc import Callable
     from taskcore.viewtypes import ConsultReply
@@ -25,7 +27,7 @@ class WakeHere(typing.TypedDict):
 class WakeTalk(WakeHere):
     """会話の居る場所: 作業場・会社の受信箱・会話の id。"""
 
-    inbox: str
+    inbox: InboxDir
     session: str | None
 
 
@@ -33,7 +35,7 @@ class WakePlan(WakeTalk):
     """待ち受けの席（wake_hook.plan の返し。席の空いた本社の待ち受けは wake_vacant.vacant_plan）。owner は待ち受けを起動した会話の処理の番号。"""
 
     root: str
-    place: str                                             # 部署の worktree の git の置き場
+    place: GitDir                                             # 部署の worktree の git の置き場
     names: list[str]                                       # 待つ宛先
     owner: int
     company: str
@@ -54,7 +56,7 @@ class WakeMark(typing.TypedDict, total=False):
     owner: int | None      # 印を書いた待ち受けの親（会話の処理）の番号
     pid: int
     token: str
-    place: str
+    place: GitDir
     since: float | None
     parks: bool
     _mtime: float | None

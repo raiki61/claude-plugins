@@ -13,6 +13,7 @@ import typing
 import unittest
 from unittest import mock
 
+from gitcore import GitDir
 from deptattrs import Attrs
 from . import DISPATCH
 import claudex
@@ -32,7 +33,7 @@ from nodes import deliver, wake
 from . import rmtree, scratch
 from .deliver_cases import GOOD, dept_row
 from .portstubs import BarePorts, GitStub
-from .typed import company, department, dept_pane, given, pane as pane_of, role
+from .typed import company, department, dept_pane, given, pane as pane_of, role, scratch_inbox
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Container, Mapping, Sequence
@@ -448,7 +449,7 @@ class StopVerdict(unittest.TestCase):
 
     def test_names_the_ask_file_so_a_talk_that_missed_the_ask_can_read_it(self) -> None:
         # 渡した字が会話に届かなくても、差し戻しから本文へたどれる（my_notes のタスク 4bae53）
-        inbox = scratch()
+        inbox = scratch_inbox()
         attrs = {**self.ATTRS, "boss-inbox": inbox}
         self.assertNotIn("The ask's text is at", given(deliver.stop_verdict({"session_id": "s1"}, Attrs.of(attrs), 0, "/d.py")))   # 本文の無い場所は書かない
         file = os.path.join(inbox, "id1-ask.md")
@@ -469,7 +470,7 @@ class StopVerdict(unittest.TestCase):
     def test_hook_tells_the_boss_once_when_the_limit_is_used_up(self) -> None:
         # 差し戻しを使い切った部署は、会話を再開させる物が無く知られずに止まった（2026-10-26 の見渡し。タスク番号 3ddd8e）。止まるのは通し、
         # 依頼元の待ち受けへログの知らせを 1 度だけ置く
-        tmp, inbox = scratch(), scratch()
+        tmp, inbox = scratch(), scratch_inbox()
         attrs = {**self.ATTRS, "name": "見渡し", "boss-inbox": inbox}
         payload = json.dumps({"session_id": "s1", "cwd": "/w"})
         outs = []
@@ -652,7 +653,7 @@ class AskerRoute(unittest.TestCase):
     def setUp(self) -> None:
         git = GitStub()
         git.common_dir = lambda cwd: "/r/.git"
-        git.git_dir = lambda cwd: f"/r/.git/worktrees/{os.path.basename(cwd)}"
+        git.git_dir = lambda cwd: GitDir(f"/r/.git/worktrees/{os.path.basename(cwd)}")
         self.ports = BarePorts(git=git)
 
     def company(self, *depts: Department) -> list[Company]:
@@ -681,10 +682,10 @@ class AskerRoute(unittest.TestCase):
 
     def test_post_with_a_listener_on_the_route_does_not_restart(self) -> None:
         # 依頼元の名前（company.boss）と違う宛先に待ち受けが居れば、その待ち受けが渡し、会話を起動し直さない
-        inbox = scratch()
+        inbox = scratch_inbox()
         self.addCleanup(rmtree, inbox)
         dept = department("/w/dept", attrs={"role": "調べ役", "name": "調べ", "session": "s1"})
-        route = posts.Route(company("co", "/r"), dept, "co/調べ", wakequeue.Spot(inbox, "/r/.git/worktrees/dept"))
+        route = posts.Route(company("co", "/r"), dept, "co/調べ", wakequeue.Spot(inbox, GitDir("/r/.git/worktrees/dept")))
         with mock.patch.object(wakemark, "listening", return_value={"names": ["co/調べ"]}), \
                 mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
                 mock.patch.object(convos, "start_reading"):

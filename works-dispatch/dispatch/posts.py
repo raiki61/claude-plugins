@@ -24,6 +24,7 @@ from nodes import deliver, wake
 from ports import term
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from companytypes import Company, Department
     from porttypes import Session
@@ -128,7 +129,7 @@ def post_to_asker(route: Route, letter: wake.Letter, pane: str | None, talks: co
     return handoff(dept, heard, pane, spot, dataclasses.replace(talks, source=route.company["root"]))
 
 
-def tell(to: str, inbox: str, letter: wake.Letter, caller: Caller, notes: list[str]) -> tuple[str, str]:
+def tell(to: str, inbox: InboxDir, letter: wake.Letter, caller: Caller, notes: list[str]) -> tuple[str, str]:
     """宛先 to（「会社/名前」）の受信箱 inbox のログに知らせ letter（kind note）を置き、--say と同じに待ち受けに渡させる（handoff。窓には
     打たない）。宛先の会話を引けなければ、知らせをログに置くだけにする（その宛先の待ち受けが張られたら届く。--deliver の依頼元の会話が
     終わったときと同じ）。(ログの status〔noticed か posted〕, detail)。--settle --answer が、持ち主の答えを結果報告の受け手へ届けるのに使う。"""

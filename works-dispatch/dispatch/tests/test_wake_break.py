@@ -34,7 +34,7 @@ from nodes import deliver, keys, provision, role, wake
 from .portstubs import swap
 from . import scratch
 from .wake_cases import ME, accounts_config, busy_reason, Window, HookBase
-from .typed import given, noted, role as role_of
+from .typed import given, noted, role as role_of, scratch_inbox
 
 if typing.TYPE_CHECKING:
     from typing import Any
@@ -197,7 +197,7 @@ class HookBreak(HookBase):
 
     def test_an_ask_whose_text_never_reached_the_talk_is_handed_once_again(self) -> None:
         # my_notes のタスク 4bae53: 渡した字は殺された会話の処理と消え、起動し直した会話は move-brief.md の「タスクは無い」だけを読んだ
-        boss_inbox = scratch()
+        boss_inbox = scratch_inbox()
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "q1", "delivered": "q0", "session": "s1",
                                               "boss": "段取り", "boss-inbox": boss_inbox}, self.g)
         brief = os.path.join(self.g.admin_dir(self.place), "move-brief.md")

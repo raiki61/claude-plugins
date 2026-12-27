@@ -32,6 +32,7 @@ from nodes import deliver, tools, tree, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Iterable, Mapping
     from companytypes import Company, Department
     from porttypes import Sessions
@@ -60,7 +61,7 @@ def _sender(a: argparse.Namespace, ports: Ports, cwd: str, sessions_: Sessions) 
     return sid, name, {"name": name, "account": a.from_account or found_account, "session": sid, "place": cwd}
 
 
-def _inbox_company(inbox: str, companies: Iterable[Company], ports: Ports) -> Company | None:
+def _inbox_company(inbox: InboxDir, companies: Iterable[Company], ports: Ports) -> Company | None:
     """受信箱 inbox を持つ会社（companies の 1 つ）。無ければ None。"""
     for c in companies:
         common = ports.git.common_dir(c["root"])
@@ -168,7 +169,7 @@ class _Note:
     by: _By
 
     @property
-    def inbox(self) -> str:
+    def inbox(self) -> InboxDir:
         """打った場所の会社の受信箱。"""
         return deliver.inbox_of(self.common)
 
@@ -401,7 +402,7 @@ def say(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     return _say_to(a, cwd, body, deliver.inbox_of(common), found)
 
 
-def _say_to(a: argparse.Namespace, cwd: str, body: str, inbox: str, found: _Dest) -> int:
+def _say_to(a: argparse.Namespace, cwd: str, body: str, inbox: InboxDir, found: _Dest) -> int:
     """say の、引けた宛先（found は _find_dest の答え）に知らせを置いて渡させる段。inbox は打った場所の受信箱。終了の値。"""
     talks, notes, company, dept = found
     ports = talks.ports

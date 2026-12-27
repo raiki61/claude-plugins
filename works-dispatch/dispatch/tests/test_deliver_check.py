@@ -9,6 +9,7 @@ import sys
 import unittest
 from unittest import mock
 
+from taskcore.logs import InboxDir
 from .role_cases import SHAPE
 from .worlds import FlowWorld, summary_file
 import deliver_close
@@ -190,7 +191,7 @@ class FlowCheck(FlowWorld):
         self.shape('[[roles]]\nname = "調べ役"\nholders = true\n')
         other = pathlib.Path(self.root) / "other"
         self.other_clone(str(other))
-        theirs = os.path.join(str(other), ".git", "company", "inbox")
+        theirs = InboxDir(os.path.join(str(other), ".git", "company", "inbox"))
         os.makedirs(theirs)
         deliver.log(theirs, {"id": "20261018-224301-4e6a26", "kind": "ask", "at": 2, "status": "sent", "to": {"name": "x"}})
         deliver.log(self.inbox, {"id": "20261018-224300-aaaaaa", "kind": "ask", "at": 1, "status": "sent",
@@ -204,7 +205,7 @@ class FlowCheck(FlowWorld):
         self.shape('[[roles]]\nname = "調べ役"\nholders = true\n')
         other = pathlib.Path(self.root) / "other"
         self.other_clone(str(other))
-        theirs = os.path.join(str(other), ".git", "company", "inbox")
+        theirs = InboxDir(os.path.join(str(other), ".git", "company", "inbox"))
         os.makedirs(theirs)
         deliver.log(theirs, {"id": "20261018-224301-4e6a26", "kind": "ask", "at": 2, "status": "sent", "to": {"name": "x"}})
         deliver.log(self.inbox, {"id": "20261018-224300-bbbbbb", "kind": "ask", "at": 1, "status": "failed", "to": {"name": "x"}})

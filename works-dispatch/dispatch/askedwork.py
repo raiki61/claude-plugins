@@ -17,12 +17,13 @@ from nodes import deliver
 from taskcore import ledger, logrow, logs, remind, states, todoview
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Iterable
     from gittypes import Git
     from taskcore.viewtypes import LogRow
 
 
-def asked_open(inbox: str, attrs: deptattrs.Attrs, cwd: str) -> list[str]:
+def asked_open(inbox: InboxDir, attrs: deptattrs.Attrs, cwd: str) -> list[str]:
     """この部署（名前と場所）が頼んで、まだ返事（結果報告）の来ていないタスク番号の並び。タスクの行は頼んだ側の会社の受信箱に残る。
     この部署の結果報告で、未解決の質問の担当者に書いたタスク番号（handed_over）は除く。"""
     handed = handed_over(inbox, attrs, cwd)
@@ -37,7 +38,7 @@ def asked_here(row: LogRow, attrs: deptattrs.Attrs, top: str) -> bool:
     return filex.inside(sender["place"], top)
 
 
-def received_inboxes(rows: Iterable[LogRow], top: str) -> list[str]:
+def received_inboxes(rows: Iterable[LogRow], top: str) -> list[InboxDir]:
     """この部署（作業場 top）が受けたタスクの依頼元の受信箱の並び。rows はローカルの会社の受信箱のログの行。受けたタスクは、待ち受けが渡した行
     （kind が handed。場所は渡した部署の作業場）と、部署を立てたタスクの行と後継へ移った行（宛先の場所 to.path）で当て、
     そのタスク番号の行が指す受信箱（本文のファイルの置き場と依頼元の受信箱。ledger.inboxes_in）を返す。ほかの会社から受けたタスクの結果報告の行は、その会社の受信箱に在る。"""
@@ -48,7 +49,7 @@ def received_inboxes(rows: Iterable[LogRow], top: str) -> list[str]:
     return logs.inboxes_in([r for r in rows if r.get("id") in got])
 
 
-def handed_over(inbox: str | None, attrs: deptattrs.Attrs, top: str | None = None) -> set[str]:
+def handed_over(inbox: InboxDir | None, attrs: deptattrs.Attrs, top: str | None = None) -> set[str]:
     """この部署（名前）が結果報告の未解決の質問の担当者（結果報告の行の holders の ask）に書いたタスク番号の集まり。今のタスクの結果報告に限らず、順番待ちから
     受けた前のタスクの結果報告・--again で返し直した結果報告・--for で返した結果報告の分も足す（--todo のログ〔ledger.build〕も --for の行の担当者を追う）。
     届かなかった結果報告（status が failed）は数えない。結果報告の行は依頼元の受信箱（attrs の boss-inbox）に在るので、inbox と両方を見る。

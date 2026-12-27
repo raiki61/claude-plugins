@@ -20,6 +20,7 @@ import landafter
 from nodes import deliver, land, provision, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Mapping
     from delivertypes import Parked
@@ -68,7 +69,7 @@ class Returned:
         return {"for": self.for_ask} if self.for_ask else {}
 
 
-def to_self(mine: deptattrs.Attrs, attrs: deptattrs.Attrs, own_inbox: str) -> bool:
+def to_self(mine: deptattrs.Attrs, attrs: deptattrs.Attrs, own_inbox: InboxDir) -> bool:
     """依頼元（attrs の boss 一式。引き継ぎで読み替えた後の物）がこの部署自身か: 依頼元の受信箱がこの部署の会社の物で、依頼元の名前が
     この部署の今の名前か --handover で継いだ名前か、依頼元の会話の id がこの部署の会話の id。--reorg --name で替える前の名前は見ない
     （替えた後にその名前を名乗ったほかの部署への結果報告を、自分宛てと見て閉じない）。"""
@@ -80,7 +81,7 @@ def to_self(mine: deptattrs.Attrs, attrs: deptattrs.Attrs, own_inbox: str) -> bo
                 or attrs.boss_session and attrs.boss_session == mine.session)
 
 
-def sent_to(dept: Dept, inbox: str) -> list[str]:
+def sent_to(dept: Dept, inbox: InboxDir) -> list[str]:
     """結果報告の行を書いた受信箱 inbox を、作業場の属性 company.delivered-to（deliver.DELIVERED_TO）に足す。タスクの有無・届き方に
     よらず、行を書いたら控える（その作業場の結果報告を、どの会社の受信箱からも引けるように。deliver.place_inboxes が読む）。
     部署でない場所（common が無い・役が無い）には書かない。出す行の並び。"""

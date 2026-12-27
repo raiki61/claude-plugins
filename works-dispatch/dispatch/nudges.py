@@ -85,7 +85,7 @@ def nudge(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     where = f"{company['name']}/{dept['attrs'].name or a.nudge}"
     dest_common = ports.git.common_dir(company["root"])
     place_dir = ports.git.git_dir(dept["path"])
-    spot = wakequeue.Spot.of(dest_common and deliver.inbox_of(dest_common), place_dir)
+    spot = wakequeue.Spot.of(deliver.inbox_of(dest_common) if dest_common else None, place_dir)
     if spot is None:
         print("\n".join(notes + [f"止めた: 「{a.nudge}」という立っている部署が無い"]))
         return 2

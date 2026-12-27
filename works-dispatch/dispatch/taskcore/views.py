@@ -14,6 +14,7 @@ from taskcore import area as A
 from taskcore import ledger, logrow, logs, questions
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from taskcore.pagetypes import AreaEntry, AskEntry, DoneAsk, DoneGoal, GoalEntry, InboxItem, OpenQuestion, Page, PromoteEntry, Turn
     from taskcore.viewtypes import FileRef, Goal, LedgerView, LogRow, Question, TaskView
 
@@ -266,7 +267,7 @@ class _Event:
 class Origin:
     """射影の出どころとしてページにそのまま出す物: 読んだ受信箱のパスと、読んだときの注記。"""
 
-    inboxes: Iterable[str] = ()
+    inboxes: Iterable[InboxDir] = ()
     notes: Iterable[str] = ()
 
 

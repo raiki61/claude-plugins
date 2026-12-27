@@ -20,6 +20,7 @@ from . import scratch
 from .typed import given, noted
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
     from collections.abc import Mapping
     from cleantypes import DeptRow
     from porttypes import TalkState
@@ -258,7 +259,7 @@ class Departments(unittest.TestCase):
             def common_dir(self, cwd: str) -> str | None:
                 return None
 
-            def git_dir(self, cwd: str) -> str | None:
+            def git_dir(self, cwd: str) -> GitDir | None:
                 return None
         got = clean.retire(finished_row(self.place), self.src, "x", clean.Removers(self.ports.term, G(), C))
         self.assertFalse(got["removed"])

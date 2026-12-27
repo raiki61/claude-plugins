@@ -39,6 +39,8 @@ import wakenames
 import wakestate
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     import wakequeue
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from taskcore.viewtypes import LogRow
@@ -189,7 +191,7 @@ def wake_text(records: Iterable[LogRow | wakequeue.Item]) -> str:
     return "\n".join(lines)
 
 
-def _bad_news(inbox: str, place: str, log: str, bad: Sequence[filex.BadLine]) -> str:
+def _bad_news(inbox: InboxDir, place: GitDir, log: str, bad: Sequence[filex.BadLine]) -> str:
     """ログの読めない行（read_new の bad）を会話に渡す字。読んだ所はその行の頭で止まり、直すか消すまで先の知らせも渡らないので、
     黙らずに会話へ 1 度だけ知らせる（知らせた行の頭を bad_path に覚え、同じ行では空を返す）。"""
     if not bad:

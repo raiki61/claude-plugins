@@ -13,6 +13,7 @@ import tempfile
 import typing
 import unittest
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from .gitworld import git
 from .worlds import FlowStage, FlowWorld, RealFlowWorld
@@ -500,7 +501,7 @@ class Call(CallStage, FlowWorld):
         self.assertEqual((party(row["from"])["name"], row["cause"]), ("窓口", "20261029-005748-29e7fd"))
 
     def test_a_handed_boss_falls_back_to_the_parent_asks_boss_then_the_desk(self) -> None:
-        parent: RowParty = {"name": "窓口", "session": "s0", "account": "a0", "pane": "w1:p1", "inbox": "/in"}
+        parent: RowParty = {"name": "窓口", "session": "s0", "account": "a0", "pane": "w1:p1", "inbox": InboxDir("/in")}
         desk: dict[str, str | None] = {"boss": "タスク番号", "boss-inbox": "/desk"}
         self.assertEqual(askboss.lent_boss({"ask": "x", "boss": "依頼元", "boss-inbox": "/b"}, parent, lambda: desk),
                          {"boss": "依頼元", "boss-inbox": "/b"})

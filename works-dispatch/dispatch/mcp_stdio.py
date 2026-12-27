@@ -33,13 +33,14 @@ from taskcore import claim as C
 from taskcore import ledger
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from mcptypes import RpcParams, ToolArgs, ToolSpec
     from taskcore.viewtypes import LedgerView, Question
     from wiring import Ports
     from taskcore.wordtypes import ClaimOp
     RpcReply = dict[str, object]
-    CoreFactory = Callable[[Callable[[str], tuple[str, str] | None]], api_core.Core]
+    CoreFactory = Callable[[Callable[[str], tuple[InboxDir, InboxDir] | None]], api_core.Core]
 
 PROTOCOL = "2025-11-25"   # 答える版の既定（クライアントの版を知らなければこれを返す）
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")   # 受ける版（クライアントが言った版がここに在れば、その版で答える）

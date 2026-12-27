@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Callable, Mapping
 
     from companytypes import Company, Department
@@ -34,12 +35,12 @@ class GoalRule(typing.TypedDict):
     required: bool
     goal: str | None
     title: str | None
-    inbox: str | None
+    inbox: InboxDir | None
     single: bool
     area_required: bool
     area: str | None
     area_title: str | None
-    area_inbox: str | None
+    area_inbox: InboxDir | None
 
 
 class StartDept(typing.Protocol):

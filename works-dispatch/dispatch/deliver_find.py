@@ -12,17 +12,18 @@ import deptattrs
 import gitx
 import todo
 from nodes import deliver
-from taskcore import ledger, logrow, remind, states
+from taskcore import ledger, logrow, logs, remind, states
 from taskcore import questions as Q
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from delivertypes import OpenQuestion
     from taskcore.viewtypes import LogRow, RowParty
     from wiring import Ports
 
 
-def forwarded_ask(inbox: str, ask_id: str) -> LogRow | None:
+def forwarded_ask(inbox: InboxDir, ask_id: str) -> LogRow | None:
     """--deliver --for の引き当て: 受信箱のログから、回した元のタスク（id）か回した先のタスク（child）が ask_id の forwarded の行の
     最後の 1 件。無ければ None。"""
     rows = [r for r in deliver.records(inbox) if r.get("kind") == "forwarded" and ask_id in (r.get("id"), r.get("child"))]
@@ -51,7 +52,7 @@ def caused_ask(rows: Sequence[LogRow], ask_id: str) -> LogRow | None:
     sender = logrow.party_of(asks[-1]["from"])
     return {"id": origin, "from": children[0].get("from"),
             "boss": {"name": sender.get("name"), "session": sender.get("session"), "account": sender.get("account"),
-                                   "pane": None, "inbox": os.path.dirname(asks[-1]["file"] or "")}}
+                                   "pane": None, "inbox": logs.inbox_of_file(asks[-1]["file"])}}
 
 
 def sent_elsewhere(record: LogRow, rows: Sequence[LogRow], ask_id: str, attrs: deptattrs.Attrs, top: str) -> str | None:
@@ -93,7 +94,7 @@ def told_ask(rows: Sequence[LogRow], ask_id: str, attrs: deptattrs.Attrs, top: s
         return None
     to = logrow.party_of(sent[-1]["to"])
     return {"id": ask_id, "boss": {"name": to.get("name"), "session": to.get("session"), "account": to.get("account"),
-                                   "pane": to.get("pane"), "inbox": os.path.dirname(sent[-1]["file"] or "")}}
+                                   "pane": to.get("pane"), "inbox": logs.inbox_of_file(sent[-1]["file"])}}
 
 
 def again_unsure(attrs: deptattrs.Attrs) -> str:

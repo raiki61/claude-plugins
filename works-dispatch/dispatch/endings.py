@@ -24,6 +24,7 @@ import wakestate
 from nodes import deliver, provision
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
     import argparse
     from collections.abc import Mapping
     from taskcore.viewtypes import LogRow
@@ -142,7 +143,7 @@ def rest_here(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     return 0
 
 
-def _never_folds(attrs: deptattrs.Attrs, common: str | None, place: str | None, cwd: str) -> str | None:
+def _never_folds(attrs: deptattrs.Attrs, common: str | None, place: GitDir | None, cwd: str) -> str | None:
     """--done で畳む部署でない場所（部署でない・窓口・always）なら断る文。畳む部署なら None。"""
     if not attrs.role or not attrs.name:
         return f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す"
@@ -164,7 +165,7 @@ def _done_talk_id(attrs: deptattrs.Attrs, ports: Ports) -> str | None:
     return talk
 
 
-def _done_refuse_open_work(attrs: deptattrs.Attrs, common: str, place: str, cwd: str, ports: Ports) -> int | None:
+def _done_refuse_open_work(attrs: deptattrs.Attrs, common: str, place: GitDir, cwd: str, ports: Ports) -> int | None:
     """結果報告していないタスク・順番待ち・頼んで返事の来ていないタスク・未コミットの変更が在れば、止めた行を出して 2。無ければ None。"""
     ask = attrs.ask
     if ask and attrs.delivered != ask:

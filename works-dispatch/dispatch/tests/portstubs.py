@@ -20,6 +20,7 @@ import porttypes
 import wiring
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
     from gittypes import DeleteEnd
     from depttypes import FollowStatus
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
@@ -252,7 +253,7 @@ class GitStub(gittypes.Git):
     def forked_paths(self, cwd: str, base: str, branch: str) -> list[str]:
         unanswered("git.forked_paths")
 
-    def git_dir(self, cwd: str) -> str | None:
+    def git_dir(self, cwd: str) -> GitDir | None:
         unanswered("git.git_dir")
 
     def head_sha(self, cwd: str) -> str | None:

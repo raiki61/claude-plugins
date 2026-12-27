@@ -15,6 +15,8 @@ from kit import filex
 import wakenames
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     from waketypes import ItemNote
 
 
@@ -58,11 +60,11 @@ Change = typing.Callable[[Item], Item]   # 今の件の中身（path は無い�
 class Spot:
     """1 つの部署の順番待ちと待ち受けの控えの置き場。会社の受信箱 inbox と、部署の作業場の git の場所 place で決まり、片方だけでは
     どこも指さない。"""
-    inbox: str
-    place: str
+    inbox: InboxDir
+    place: GitDir
 
     @classmethod
-    def of(cls, inbox: str | None, place: str | None) -> Spot | None:
+    def of(cls, inbox: InboxDir | None, place: GitDir | None) -> Spot | None:
         """両方そろえば置き場、片方でも引けていなければ None。"""
         return cls(inbox, place) if inbox and place else None
 
@@ -71,11 +73,11 @@ class Spot:
         return queued(self.inbox, self.place)
 
 
-def queue_dir(inbox: str, place: str) -> str:
+def queue_dir(inbox: InboxDir, place: GitDir) -> str:
     return os.path.join(inbox, wakenames.QUEUE_DIR, wakenames.key(place))
 
 
-def queued(inbox: str, place: str) -> list[Found]:
+def queued(inbox: InboxDir, place: GitDir) -> list[Found]:
     """その場所の順番待ちの並び（渡す順。各件に path を添える）。先頭に回した件（front に回した時刻）が、新しく回した物から先に
     並び、ほかは積んだ順。"""
     return listed(queue_dir(inbox, place))
@@ -120,7 +122,7 @@ def _bare(item: Item) -> Item:
     return typing.cast(Item, {k: v for k, v in item.items() if k != "path"})
 
 
-def find(inbox: str, ask_id: str) -> Found | None:
+def find(inbox: InboxDir, ask_id: str) -> Found | None:
     """受信箱のどれかの順番待ちに積まれたタスク番号 ask_id の件（path を添える）。無ければ None。"""
     root = os.path.join(inbox, wakenames.QUEUE_DIR)
     try:
@@ -134,13 +136,13 @@ def find(inbox: str, ask_id: str) -> Found | None:
     return None
 
 
-def inbox_of(item: Found) -> str:
+def inbox_of(item: Found) -> InboxDir:
     """件のファイル（<受信箱>/queue/<場所の鍵>/<タスク番号>.json）から、その受信箱。"""
-    return os.path.dirname(os.path.dirname(os.path.dirname(item["path"])))
+    return typing.cast("InboxDir", os.path.dirname(os.path.dirname(os.path.dirname(item["path"]))))   # 芯を起動で読まない
 
 
 @contextlib.contextmanager
-def changing(inbox: str) -> typing.Iterator[None]:
+def changing(inbox: InboxDir) -> typing.Iterator[None]:
     """受信箱 inbox の順番待ちの錠を持つ。積まれた件を書き換える・取る・移す・戻すのは、どれもこの錠の中でする（edit・pull・move・put_back）。
     持つ間に、ほかの道が同じ件を書き換えることは無い。件を読むだけの道（queued・find）は取らない（書き込みは差し替えなので、書きかけは見えない）。
 
@@ -192,7 +194,7 @@ def put_back(item: Found) -> None:
 
 
 @contextlib.contextmanager
-def in_hand(inbox: str, ask_id: str) -> typing.Iterator[bool]:
+def in_hand(inbox: InboxDir, ask_id: str) -> typing.Iterator[bool]:
     """タスク ask_id の件を手元に持つ錠を、待たずに取る。取れたかを渡す。順番待ちから取った件を、ほかへ積むか戻すまで時間のかかる道
     （--take --ask。部署を立てる数十秒）が、取る前から終わりまで持つ。その間、件はどの順番待ちにも無いが、無くなったのではない。
     順番待ちに無いタスクを閉じる道（--withdraw）は、この錠を取れたときだけ「無い」と決める。持つ処理が落ちれば OS が外す。"""
@@ -200,7 +202,7 @@ def in_hand(inbox: str, ask_id: str) -> typing.Iterator[bool]:
         yield bool(got)
 
 
-def enqueue(inbox: str, place: str, item: Item) -> str:
+def enqueue(inbox: InboxDir, place: GitDir, item: Item) -> str:
     """順番待ちに 1 件積み、そのファイルのパスを返す。item には id が要る。"""
     path = os.path.join(queue_dir(inbox, place), f"{item['id']}.json")
     try:
@@ -210,7 +212,7 @@ def enqueue(inbox: str, place: str, item: Item) -> str:
     return path
 
 
-def move(item: Found, inbox: str, place: str, change: Change) -> str | None:
+def move(item: Found, inbox: InboxDir, place: GitDir, change: Change) -> str | None:
     """find か queued で見つけた件を、change（edit と同じ）で書き換えてから、ほかの場所の順番待ちへ rename で移す（同じ受信箱の中なので、
     件はどの時点でもどちらか 1 か所にだけ在る。途中で落ちても、2 か所に残らず、消えもしない）。移した先のパスを返す。見つけた後に
     ほかが取ったか中止していれば、移さずに None。"""

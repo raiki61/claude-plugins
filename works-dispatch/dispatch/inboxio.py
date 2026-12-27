@@ -22,6 +22,7 @@ from taskcore.claim import NAME
 from taskcore.logs import LOG, WATCH_KINDS, WATCH_LOG
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Collection
     from taskcore.viewtypes import LogRow, WatchRow
 
@@ -43,7 +44,7 @@ def new_id(now: float, rand: str | None = None) -> str:
     return f"{stamp}-{rand or uuid.uuid4().hex[:6]}"
 
 
-def put(inbox: str, name: str, text: str) -> str:
+def put(inbox: InboxDir, name: str, text: str) -> str:
     """受信箱に本文を 1 件置き、そのパスを返す。"""
     os.makedirs(inbox, exist_ok=True)
     path = os.path.join(inbox, name)
@@ -52,7 +53,7 @@ def put(inbox: str, name: str, text: str) -> str:
     return path
 
 
-def log(inbox: str, record: LogRow) -> None:
+def log(inbox: InboxDir, record: LogRow) -> None:
     """受信箱のログ（log.jsonl）に 1 行足す（ロックを持って足す。filex.append_line）。待ち受けの動きを残すだけの種類（ledger.WATCH_KINDS）は、
     ログでなく WATCH_LOG に足す（ログを読む側が、使わない行を毎回読まずに済む）。"""
     watch = record.get("kind") in WATCH_KINDS
@@ -65,7 +66,7 @@ def log(inbox: str, record: LogRow) -> None:
 _WATCH_MARKS = tuple(f'"kind": "{k}"'.encode() for k in sorted(WATCH_KINDS))   # log が書く字の形（中の文に在る引用符は \\" になるので当たらない）
 
 
-def records(inbox: str, kinds: Collection[str] | None = None) -> list[LogRow]:
+def records(inbox: InboxDir, kinds: Collection[str] | None = None) -> list[LogRow]:
     """受信箱のログの行の並び。書きかけの最後の行（改行の前）は読まない（待ち受けが読む間に書かれることがある）。読めない行は飛ばし、
     標準エラーに知らせる（filex.read_jsonl。黙って飛ばすと、その行のタスクや結果報告が無かったのと同じに見える）。
     待ち受けの動きの行（ledger.WATCH_KINDS）は入れない（読むのは watch_records。別のファイルに分ける前の版が書いた行がログに残るので、
@@ -83,7 +84,7 @@ def records(inbox: str, kinds: Collection[str] | None = None) -> list[LogRow]:
     return [r for r in rows if (r.get("kind") in kinds if kinds is not None else r.get("kind") not in WATCH_KINDS)]
 
 
-def watch_records(inbox: str) -> list[WatchRow]:
+def watch_records(inbox: InboxDir) -> list[WatchRow]:
     """待ち受けの動きの行（ledger.WATCH_KINDS）の並び。退けた前の世代（filex.rotate）は読まない。"""
     return typing.cast("list[WatchRow]", filex.read_rows(os.path.join(inbox, WATCH_LOG)))
 

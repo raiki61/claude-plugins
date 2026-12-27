@@ -10,6 +10,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from taskcore.wordtypes import ActedHow, AreaStatus, ClaimOp, ClaimRefusal, GoalSource, GoalStatus, Momentum, OwnerAct, ParentBy, RowKind, RowStatus, Severity, TaskState
 
 
@@ -26,7 +27,7 @@ class RowParty(typing.TypedDict, total=False):
     place: str          # 打った場所（作業場のパス。handover の行では worktree の git の置き場）
     path: str | None    # 作業場のパス（to の行。立てられなかった部署は None）
     wake: str | None    # 待ち受けの宛先「会社/名前」
-    inbox: str | None   # 依頼元の受信箱（boss・cause_boss）
+    inbox: InboxDir | None   # 依頼元の受信箱（boss・cause_boss）
     ask: str            # 回した先のタスク（前の版の taken の行の to）
     former: list[str]   # ここから下は handover の started の行の from
     names: list[str]

@@ -15,6 +15,8 @@ import typing
 import unittest
 from unittest import mock
 
+from gitcore import GitDir
+from taskcore.logs import InboxDir
 import wakequeue
 from . import scratch
 from .typed import given
@@ -29,10 +31,10 @@ HAS_HYPOTHESIS = importlib.util.find_spec("hypothesis") is not None
 class Overlap(unittest.TestCase):
     """状態の機械は操作を 1 つずつ動かすので、1 つの操作の中の、読んでから書くまでの間には何も挟めない。そこはスレッドで重ねて確かめる。"""
 
-    def overlap(self, change: Callable[[wakequeue.Found, str, str, wakequeue.Change], object]) -> tuple[wakequeue.Found | None, wakequeue.Found | None]:
+    def overlap(self, change: Callable[[wakequeue.Found, InboxDir, GitDir, wakequeue.Change], object]) -> tuple[wakequeue.Found | None, wakequeue.Found | None]:
         """件 a1 を change（wakequeue の書き換えの入口）で書き換えている途中に、ほかが同じ件を取る。(ほかが取れた件, 終わった後に順番待ちに在る件)。"""
         root = scratch(prefix="dispatch-overlap-")
-        inbox, place = os.path.join(root, "inbox"), os.path.join(root, "甲", ".git")
+        inbox, place = InboxDir(os.path.join(root, "inbox")), GitDir(os.path.join(root, "甲", ".git"))
         wakequeue.enqueue(inbox, place, {"id": "a1"})
         item, got = wakequeue.find(inbox, "a1"), []
         other = threading.Thread(target=lambda: got.append(wakequeue.pull(given(item))))
@@ -51,7 +53,7 @@ class Overlap(unittest.TestCase):
         self.assertEqual((given(pulled)["front"], left), (1.0, None))
 
     def test_a_task_pulled_while_it_is_being_moved_stays_only_in_the_new_queue(self) -> None:
-        pulled, left = self.overlap(lambda item, inbox, place, during: wakequeue.move(item, inbox, place + "-乙", during))
+        pulled, left = self.overlap(lambda item, inbox, place, during: wakequeue.move(item, inbox, GitDir(place + "-乙"), during))
         self.assertEqual((pulled, given(left)["front"]), (None, 1.0))
 
 

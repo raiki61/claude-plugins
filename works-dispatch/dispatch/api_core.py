@@ -28,6 +28,7 @@ from taskcore import claim as C
 from taskcore import ledger, states
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from taskcore.wordtypes import ClaimOp
     from apitypes import (
         ApiAnswer, AskFields, AskRequest, EntryOut, NoteBody, NoteRequest, Reserved, SettleBody, SettleRequest, TaskAnswer, TaskBody,
@@ -137,7 +138,7 @@ class Core:
     """受け口の層の本体。entries（Entries）は値を返す入口（取り手の口だけを使うなら None）。inbox_for(タスク番号) は
     (受けた会社の受信箱, 頼んだ会社の受信箱) か None（ログに無い）。"""
 
-    def __init__(self, entries: Entries | None, inbox_for: Callable[[str], tuple[str | None, str | None] | None], now: Callable[[], float] = time.time, env: Mapping[str, str] = os.environ, spawn: Callable[[Callable[[], None]], object] | None = None) -> None:
+    def __init__(self, entries: Entries | None, inbox_for: Callable[[str], tuple[InboxDir | None, InboxDir | None] | None], now: Callable[[], float] = time.time, env: Mapping[str, str] = os.environ, spawn: Callable[[Callable[[], None]], object] | None = None) -> None:
         self.entries, self.inbox_for = entries, inbox_for
         self.now, self.env = now, env
         self.res = api_reserve.Reservations(os.path.join(state_dir(env), "api-requests"))

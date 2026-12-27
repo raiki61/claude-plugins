@@ -19,6 +19,7 @@ from nodes import batch, deliver, land, landqueue, provision, tree, wake
 import landtidy
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Collection, Iterable, Mapping, Sequence
     import landing
     import landplace
@@ -217,7 +218,7 @@ def _standing_desk(source: str, desk: str, g: Git) -> tuple[str, str]:
     return company["root"], wakenames.address(company["name"], name)
 
 
-def _inbox_at(root: str, g: Git) -> str:
+def _inbox_at(root: str, g: Git) -> InboxDir:
     """代表の clone root の会社の受信箱。"""
     common = g.common_dir(root)
     assert common is not None   # 代表の clone なので git の場所

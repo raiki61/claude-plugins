@@ -19,6 +19,7 @@ from ports import term
 from taskcore import ledger, todoview
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from asktypes import GoalRule
     from collections.abc import Iterable
     from companytypes import Company
@@ -41,7 +42,7 @@ def read_ledger(ports: Ports, cwd: str, companies: Iterable[Company]) -> todo.Lo
     return todo.inboxes_from(inboxes_of(ports, cwd, companies), ports.git.common_dir)
 
 
-def inboxes_of(ports: Ports, cwd: str, companies: Iterable[Company]) -> list[str]:
+def inboxes_of(ports: Ports, cwd: str, companies: Iterable[Company]) -> list[InboxDir]:
     """打った場所の会社と、companies（会社の並び）の受信箱の並び。"""
     return [deliver.inbox_of(got) for got in [ports.git.common_dir(cwd)] + [ports.git.common_dir(c["root"]) for c in companies] if got]
 
@@ -63,7 +64,7 @@ def find_queued(ask_id: str, config_path: str | None, ports: Ports, cwd: str, co
     return None, notes
 
 
-def log_taken(item: wakequeue.Found, record: LogRow, also: Iterable[str | None] = ()) -> None:
+def log_taken(item: wakequeue.Found, record: LogRow, also: Iterable[InboxDir | None] = ()) -> None:
     """順番待ちから取った知らせを、順番待ちの在る受信箱と依頼元の受信箱（と also の受信箱）のログに足す（中止と回した先を
     両方に残す）。記録の行なので、to は辞書にする（to が字の行は待ち受けが知らせと読み、宛先の会話を再開させる。設計の 3.1）。"""
     marks = deptattrs.Attrs.of(item.get("marks") or {})
@@ -80,7 +81,7 @@ def log_goal_link(goal: GoalRule | None, ask_id: str, by: str | None, ports: Por
         deliver.log(goal["area_inbox"], A.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, goal["area"], by))
 
 
-def log_ask(inbox: str, boss_inbox: str | None, record: LogRow) -> None:
+def log_ask(inbox: InboxDir, boss_inbox: InboxDir | None, record: LogRow) -> None:
     """タスクの行を、打った場所の受信箱と、依頼元の受信箱（boss-inbox）の両方に書く。ほかの会社の clone で打ったタスクを、打った場所の
     受信箱にだけ書くと、依頼元の部署の --done・Stop フック・待ち受け（asked_open・open_children）が自分の受信箱だけを読むので、
     回答待ちのタスクを見落とし、部署を畳めた。"""
@@ -89,7 +90,7 @@ def log_ask(inbox: str, boss_inbox: str | None, record: LogRow) -> None:
         log_each([boss_inbox], record)
 
 
-def log_each(inboxes: Iterable[str | None], record: LogRow) -> None:
+def log_each(inboxes: Iterable[InboxDir | None], record: LogRow) -> None:
     """在る受信箱のそれぞれのログに 1 行ずつ足す（同じ受信箱には 1 行だけ）。"""
     for inbox in dict.fromkeys(x for x in inboxes if x and os.path.isdir(x)):
         deliver.log(inbox, record)

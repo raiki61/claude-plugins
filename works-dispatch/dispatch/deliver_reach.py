@@ -21,6 +21,7 @@ from nodes import deliver, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from porttypes import Sessions
     from wiring import Ports
     from taskcore.wordtypes import DeliverStatus
@@ -38,7 +39,7 @@ _LOST = "lost"       # 依頼元の名前が無く、知らせの宛先を作れ
 class Reach:
     """依頼元への届け方: 要約を置く受信箱 inbox、届け方の種類 way、知らせの宛先 to、依頼元の会話の id sid と窓 pane、届け方の説明 how。
     route・accounts・sessions は way が _ROUTED のときに会話を再開させるのに使う（asker_route の答えと、読んだアカウントと会話の一覧）。"""
-    inbox: str
+    inbox: InboxDir
     way: str = _LOST
     to: str | None = None
     sid: str | None = None
@@ -79,7 +80,7 @@ class Reach:
         return deliver_close.POSTED, f"{self.how}。{self.to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"
 
 
-def find(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, inbox: str | None, notes: list[str]) -> Reach | None:
+def find(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, inbox: InboxDir | None, notes: list[str]) -> Reach | None:
     """依頼元（attrs の boss 一式。受信箱は inbox）への届け方 Reach を決める: 依頼元の待ち受けが居れば待ち受けに、居なければ会話の一覧と
     窓から決める（_survey）。決められなければ訳を出して None。一覧を読んで分かった注記は notes に足す。"""
     boss = attrs.boss
@@ -100,7 +101,7 @@ def find(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, inbox: s
     return _survey(config_path, ports, attrs, (inbox, to), notes)
 
 
-def _survey(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, known: tuple[str | None, str | None], notes: list[str]) -> Reach | None:
+def _survey(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, known: tuple[InboxDir | None, str | None], notes: list[str]) -> Reach | None:
     """依頼元の待ち受けが居ないとき（known は、分かっている依頼元の受信箱と宛先）: 会話の一覧と窓を読み、依頼元の会話・受信箱・窓を引いて、届け方を決める。決められなければ None。"""
     try:
         seen = roster.survey(config_path, ports)

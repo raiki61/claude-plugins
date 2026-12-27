@@ -11,6 +11,8 @@ import sys
 import time
 import typing
 
+from gitcore import GitDir
+from taskcore.logs import InboxDir
 from kit.outcome import Refused
 from deptattrs import Attrs
 from . import fakegit
@@ -113,7 +115,7 @@ ME = 4242   # 試験の中の、この会話の処理（Claude Code）の番号
 def busy_reason(cwd: str) -> str | None:
     """会話がまだ動いている窓を空にしない訳（wake_window.clear_now が出し、待ち受けがログの held の detail に書く字）。試験に字を写さず、
     出す側から引く（--nudge は unstick.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
-    here: WakePlan = {"cwd": cwd, "root": cwd, "inbox": "", "place": cwd, "names": [], "session": "s", "owner": ME, "company": "co"}
+    here: WakePlan = {"cwd": cwd, "root": cwd, "inbox": InboxDir(""), "place": GitDir(cwd), "names": [], "session": "s", "owner": ME, "company": "co"}
     return wake_window.clear_now(wakestate.Turn(here, {}), Attrs.of({}),
                                  keys.Hands(Window(cwd, status="working"), lambda: ME))
 
@@ -224,7 +226,7 @@ class HookBase(Steps):
 class FlowBase(FlowWorld):
     """--ask・--deliver の待ち受けへの道の試験の場。窓を止めて attach で戻す形（restartable・attaches）は、知らせと順番待ちの両方の組が使う。この中に試験は置かない。"""
 
-    def listen(self, name: str, place: str, owner: int | None = None) -> str:
+    def listen(self, name: str, place: GitDir, owner: int | None = None) -> str:
         to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), name)
         wakemark.claim(wakemark.Seat(self.inbox, place, [to], "s", owner or os.getpid()), "t", time.time())
         if owner:   # 居ない会話の印は古くもする（Windows は処理の番号でなく印の更新の新しさで居るかを見る）
@@ -232,7 +234,7 @@ class FlowBase(FlowWorld):
             os.utime(wakemark.mark_path(self.inbox, place), (old, old))
         return to
 
-    def dept_place(self) -> str:
+    def dept_place(self) -> GitDir:
         return self.g.admin_dir(self.place)
 
     def queued(self) -> list[wakequeue.Found]:

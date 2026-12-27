@@ -34,6 +34,7 @@ from nodes import deliver
 from taskcore import ledger, logrow, logs, questions as owner_questions, remind, todoview, views
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Callable, Iterable, Sequence
     from taskcore.viewtypes import DueReminder, HolderRow, LedgerView, LogRow, Node, Reminder, Tally
@@ -44,11 +45,11 @@ if typing.TYPE_CHECKING:
 
 class Logs(typing.NamedTuple):
     """会社をまたいでたどって読んだログ。inboxes はたどった受信箱の並び、rows はその全部のログの行（ledger.merge した物）。"""
-    inboxes: list[str]
+    inboxes: list[InboxDir]
     rows: list[LogRow]
 
 
-def inboxes_from(starts: Iterable[str], common_dir: Callable[[str], str | None], records: Callable[[str], list[LogRow]] = deliver.records) -> Logs:
+def inboxes_from(starts: Iterable[InboxDir], common_dir: Callable[[str], str | None], records: Callable[[InboxDir], list[LogRow]] = deliver.records) -> Logs:
     """starts（受信箱の並び）から、ログの行が指す受信箱（ledger.inboxes_in）と、行が指す作業場の会社の受信箱（ledger.places_in を
     common_dir で引く。在る場所だけ）を順にたどって読んだ Logs。--note が回した先を探すのにも使う。"""
     found, i = list(dict.fromkeys(starts)), 0
@@ -79,7 +80,7 @@ def questions(row: LogRow) -> list[HolderRow]:
     return deliver_legacy.open_holders(deliver_front.parse(text, {deliver_front.OPEN}).get(deliver_front.OPEN))
 
 
-def strays(view: LedgerView, rows: Sequence[LogRow], inboxes: Iterable[str], isdir: Callable[[str], bool] = os.path.isdir) -> list[str]:
+def strays(view: LedgerView, rows: Sequence[LogRow], inboxes: Iterable[InboxDir], isdir: Callable[[str], bool] = os.path.isdir) -> list[str]:
     """ログの射影が開いていると出すのに、順番待ちの件も受けた作業場も無いタスクの注記の並び。順番待ちと出るのに、どの受信箱の順番待ちの置き場にも無い物と、
     動いている・回答待ちと出るのに、受けた作業場がもう無い物。どちらもログに閉じる行が無いまま残った物で、--withdraw で閉じる
     （渡す物も結果報告する部署も無いので、ほかの行では閉じない。docs/ledger.md の「ログと、順番待ち・作業場が食い違うとき」）。"""
@@ -104,7 +105,7 @@ def forgotten(rows: Sequence[LogRow]) -> list[str]:
             for q, f in sorted(owner_questions.forgotten(rows).items())]
 
 
-def _target(a: argparse.Namespace, view: LedgerView, inboxes: list[str], ports: Ports) -> tuple[str | None, int | None]:
+def _target(a: argparse.Namespace, view: LedgerView, inboxes: list[InboxDir], ports: Ports) -> tuple[str | None, int | None]:
     """--todo <タスク番号> の絞り先。(絞り先のタスク番号か None, 終わりの値か None)。終わりの値が None でなければそこで終える。"""
     if not a.todo:
         return None, None
@@ -241,7 +242,7 @@ def todo(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     return (_write_html if a.html else _show)(a, seen, narrow, forest, counted)
 
 
-def reminder(view: LedgerView, rem: Reminder, now: float, as_json: bool, inboxes: list[str]) -> int:
+def reminder(view: LedgerView, rem: Reminder, now: float, as_json: bool, inboxes: list[InboxDir]) -> int:
     """--todo <リマインダーの番号>。リマインダーの 1 行と、それを未解決の質問の担当者に書いた結果報告のタスク（続きとして追う元）を出す。"""
     rems: list[DueReminder] = [{**rem, "due": remind.came(rem, view["tasks"], now)}]
     by = [t for t in view["tasks"].values() if rem["id"] in t["reminders"]]

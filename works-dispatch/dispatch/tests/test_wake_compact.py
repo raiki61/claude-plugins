@@ -31,6 +31,7 @@ from .portstubs import swap
 from .typed import answered, given, noted, taken
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
     from taskcore.viewtypes import ConsultReply
     from renttypes import KeepPlan
     from companytypes import Keepalive
@@ -504,7 +505,7 @@ class HookCompact(HookBase):
         self.assertFalse(wake_warm.ours(payload, conf))
         self.assertTrue(wake_warm.ours(typing.cast("Payload", {"transcript_path": None}), conf))
 
-    def skip_end_scene(self) -> tuple[str, list[float], str, Payload]:
+    def skip_end_scene(self) -> tuple[str, list[float], GitDir, Payload]:
         """終わり際の会話の skip: end を、延ばした回数に数えず、その待ちでは問い直さない所まで進める。ログ・時計・場所・文の組を返す。"""
         self.assertIn("skip: end", wake_compact.CONSULT_TEXT)
         log, clock = self.transcript(150000), [1240.0]

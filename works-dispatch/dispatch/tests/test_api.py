@@ -13,6 +13,7 @@ import threading
 import typing
 import unittest
 
+from taskcore.logs import InboxDir
 from kit import procx
 import api_core
 import api_reserve
@@ -101,8 +102,8 @@ class Env(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.env = {"XDG_STATE_HOME": os.path.join(self.tmp.name, "state"), "XDG_CONFIG_HOME": os.path.join(self.tmp.name, "config")}
 
-    def inbox(self, name: str = "co") -> str:
-        path = os.path.join(self.tmp.name, name, ".git", "company", "inbox")
+    def inbox(self, name: str = "co") -> InboxDir:
+        path = InboxDir(os.path.join(self.tmp.name, name, ".git", "company", "inbox"))
         os.makedirs(path, exist_ok=True)
         return path
 
@@ -203,7 +204,7 @@ class Fake:
         return self.settle_answer
 
 
-def core(env: Mapping[str, str], fake: Fake, inbox_for: Callable[[str], tuple[str | None, str | None] | None] = lambda i: None, spawn: Callable[[Callable[[], None]], object] | None = None) -> api_core.Core:
+def core(env: Mapping[str, str], fake: Fake, inbox_for: Callable[[str], tuple[InboxDir | None, InboxDir | None] | None] = lambda i: None, spawn: Callable[[Callable[[], None]], object] | None = None) -> api_core.Core:
     return api_core.Core(api_core.Entries(fake.ask, fake.note, fake.settle), inbox_for, now=lambda: 1800000000.0, env=env,
                          spawn=spawn or (lambda f: f()))
 

@@ -14,6 +14,7 @@ import time
 import typing
 import unittest
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import gitx
@@ -186,7 +187,7 @@ class Bundle(LandCase):
 
     def adopt(self, name: str) -> str | None:
         """部署の待ち受けの追いつき（follow_main）が、束で入った写しを受け取る。会話へ言う文（受け取る物が無ければ None）。"""
-        return wake_handoff.adopt_batch(wake_plan(self.places[name], "", session=None, root=self.w.source, company=""), Attrs.of({"role": "worker"}), "main")
+        return wake_handoff.adopt_batch(wake_plan(self.places[name], InboxDir(""), session=None, root=self.w.source, company=""), Attrs.of({"role": "worker"}), "main")
 
     def test_three_branches_go_in_with_one_gate_and_riders_adopt_on_their_own_land(self) -> None:
         heads = {n: self.work(n) for n in ("a", "b", "c")}

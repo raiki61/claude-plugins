@@ -23,7 +23,7 @@ import wakenames
 import wakestate
 from ports import chat, chat_talk
 from . import scratch
-from .typed import given, refusal, taken, wake_plan
+from .typed import given, refusal, scratch_inbox, scratch_place, taken, wake_plan
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -94,7 +94,7 @@ class Marks(unittest.TestCase):
 
     def after_compact(self, judged: bool, focus: str | None) -> str:
         attrs = {wakenames.COMPACT: "s1", **({wakenames.COMPACT_FOCUS: focus} if focus else {})}
-        inbox, place, cwd, root = scratch(), scratch(), scratch(), scratch()
+        inbox, place, cwd, root = scratch_inbox(), scratch_place(), scratch(), scratch()
         got = wake_plan(cwd, inbox, place, root=root)
         with mock.patch.object(wakestate, "compact_state", return_value=wakestate.CompactNote(judged=judged)), \
                 mock.patch.object(wakestate, "compact_forget"), mock.patch.object(provision, "mark"):

@@ -9,6 +9,7 @@ import types
 import typing
 import unittest
 
+from taskcore.logs import InboxDir
 import taskclaim
 from deptattrs import Attrs
 from nodes import deliver
@@ -27,7 +28,7 @@ class TaskClaim(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = {"XDG_STATE_HOME": os.path.join(self.tmp.name, "state")}
-        self.box = os.path.join(self.tmp.name, "co", ".git", "company", "inbox")
+        self.box = InboxDir(os.path.join(self.tmp.name, "co", ".git", "company", "inbox"))
         os.makedirs(self.box)
         deliver.log(self.box, {"id": TID, "kind": "ask", "at": 1.0, "status": "queued", "title": "t",
                                "to": {"company": "co", "name": "dept"}, "from": {"name": "相談"}})
@@ -72,7 +73,7 @@ class TaskClaim(unittest.TestCase):
 
     def test_a_claim_is_kept_with_the_task_after_another_company_refused_it(self) -> None:
         # ほかの会社 co2 への頼み直しが断られ、その行だけが co2 のログに在る。co2 から見て取っても、取りは co に残り、co から見える
-        refused = os.path.join(self.tmp.name, "co2", ".git", "company", "inbox")
+        refused = InboxDir(os.path.join(self.tmp.name, "co2", ".git", "company", "inbox"))
         os.makedirs(refused)
         deliver.log(refused, {"id": TID, "kind": "ask", "at": 2.0, "status": "failed", "to": {"company": "co2", "name": "作業"}, "from": {"name": "相談"}})
         both = taskclaim.Book([refused, self.box], GIT, self.env, clock=lambda: self.now[0])

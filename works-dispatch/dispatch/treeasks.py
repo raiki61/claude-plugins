@@ -26,6 +26,8 @@ from ports import chat
 from taskcore import logrow
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     from collections.abc import Container, Iterable, Sequence
     from companytypes import Company, Department, Shape, Skill, ToolRow
     from gittypes import Git
@@ -42,7 +44,7 @@ def _tool_rows(shape: Shape, skills: Iterable[Skill], records: Iterable[LogRow])
             for r in shape["roles"].values() for t in r["tools"]]
 
 
-def _annotate_dept(d: Department, inbox: str | None, here: str | None, now: float) -> None:
+def _annotate_dept(d: Department, inbox: InboxDir | None, here: GitDir | None, now: float) -> None:
     """部署の行 d に、順番待ちと今の形を足す（annotate）。here は部署の git ディレクトリ（受信箱が無ければ None）。"""
     attrs = d.get("attrs") or deptattrs.NONE
     spot = wakequeue.Spot.of(inbox, here)

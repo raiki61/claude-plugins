@@ -34,6 +34,7 @@ from taskcore import goal as G
 from taskcore import area as A
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from asktypes import GoalRule
     from collections.abc import Iterable, Mapping, Sequence
@@ -58,7 +59,7 @@ def date_of(text: str | None) -> str | typing.Literal[False]:
     return text
 
 
-def inbox_rows(ports: Ports, cwd: str) -> tuple[str, list[str], list[LogRow]] | None:
+def inbox_rows(ports: Ports, cwd: str) -> tuple[InboxDir, list[InboxDir], list[LogRow]] | None:
     """(打った場所の受信箱, たどった受信箱の並び, 全部の行) か、git でなければ None。"""
     common = ports.git.common_dir(cwd)
     if not common:
@@ -103,7 +104,7 @@ def _by(a: argparse.Namespace, origin: RowParty) -> str | None:
     return G.OWNER if a.by_owner else origin["name"]
 
 
-def _home(inboxes: Iterable[str], gid: str | None, kind: str = G.GOAL) -> str | None:
+def _home(inboxes: Iterable[InboxDir], gid: str | None, kind: str = G.GOAL) -> InboxDir | None:
     """目標 gid（kind が area なら領域）の最初の行が在る受信箱（無ければ None）。"""
     for inbox in inboxes:
         if any(r.get("kind") == kind and r.get("id") == gid for r in deliver.records(inbox)):
@@ -458,7 +459,7 @@ def for_ask(a: argparse.Namespace, ports: Ports, cwd: str) -> GoalRule | Refused
     return rule
 
 
-def _goal_rule(rule: GoalRule, under: str, rows: Sequence[LogRow], inboxes: Iterable[str], here: str) -> str | None:
+def _goal_rule(rule: GoalRule, under: str, rows: Sequence[LogRow], inboxes: Iterable[InboxDir], here: InboxDir) -> str | None:
     """for_ask の規則 rule に --under の目標の分を書く。断るなら、その文。"""
     goals = G.project(rows)
     gid, _ = G.resolve(goals, under)
@@ -468,7 +469,7 @@ def _goal_rule(rule: GoalRule, under: str, rows: Sequence[LogRow], inboxes: Iter
     return None
 
 
-def _area_rule(rule: GoalRule, area: str, rows: Sequence[LogRow], inboxes: Iterable[str], here: str) -> str | None:
+def _area_rule(rule: GoalRule, area: str, rows: Sequence[LogRow], inboxes: Iterable[InboxDir], here: InboxDir) -> str | None:
     """for_ask の規則 rule に --area の領域の分を書く。断るなら、その文。"""
     areas = A.project(rows)
     aid, hits = A.resolve(areas, area)

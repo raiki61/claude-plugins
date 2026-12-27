@@ -35,9 +35,10 @@ from ports import chat
 from .portstubs import swap
 from . import scratch
 from .wake_cases import write_line, dept_line, stuck_of, dead_pid, posix_kill, ME, Window, HookBase
-from .typed import given, noted, dept_pane, department
+from .typed import department, dept_pane, given, noted, scratch_inbox, scratch_place
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
     from claudex_hook import StartSource
     from taskcore.viewtypes import LogRow
     from stucktypes import DeptLook, DeptSeen
@@ -53,9 +54,9 @@ class Watch(unittest.TestCase):
     """待ち受けの本体を、時計と待ちを偽物にして回す。ログへの書き込みは待ちのターンごとに差し込む。"""
 
     def setUp(self) -> None:
-        self.inbox = scratch()
+        self.inbox = scratch_inbox()
         self.log = os.path.join(self.inbox, wakenames.LOG)
-        self.place = scratch()
+        self.place = scratch_place()
         self.names = ["co/調べ", "co/前の名前"]
         self.clock = [1000.0]
 
@@ -587,7 +588,7 @@ class HookPlan(HookBase):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
         self.assertIsNone(self.seat(sid="s9", same=lambda pid: True))
 
-    def vacant_seat(self) -> tuple[str, Callable[..., WakePlan | None]]:
+    def vacant_seat(self) -> tuple[GitDir, Callable[..., WakePlan | None]]:
         """窓口の会話が終わった本社（席の会話の処理は死んでいる）。場所と、席の無い会話の待ち受けの計画 vacant(...) を返す。"""
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": str(dead_pid())}, self.g)
         place = self.g.admin_dir(self.src)
@@ -610,7 +611,7 @@ class HookPlan(HookBase):
             return code, err.getvalue()
         return watch
 
-    def vacant_ready(self) -> tuple[str, WakePlan, Callable[..., tuple[int, str]]]:
+    def vacant_ready(self) -> tuple[GitDir, WakePlan, Callable[..., tuple[int, str]]]:
         """席が空いて受信箱が在り、待ち受けの計画が出る所まで進める。場所・計画 got・watch を返す。"""
         place, vacant = self.vacant_seat()
         os.makedirs(self.inbox, exist_ok=True)

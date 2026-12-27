@@ -9,6 +9,8 @@ import os
 import tempfile
 import typing
 
+from gitcore import GitDir
+from taskcore.logs import InboxDir
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
@@ -25,7 +27,7 @@ class QueueMachine(RuleBasedStateMachine):
     def __init__(self) -> None:
         super().__init__()
         self.root = tempfile.mkdtemp(prefix="dispatch-queue-")
-        self.inbox = os.path.join(self.root, "inbox")
+        self.inbox = InboxDir(os.path.join(self.root, "inbox"))
         self.clock = 0
         self.asked: list[str] = []    # 積んだ順のタスク番号
         self.lines: dict[str, set[str]] = {"甲": set(), "乙": set()}   # 部署の順番待ちに在るはずのタスク
@@ -40,8 +42,8 @@ class QueueMachine(RuleBasedStateMachine):
 
     # ---- 模型 ----
 
-    def place(self, name: str) -> str:
-        return os.path.join(self.root, name, ".git")
+    def place(self, name: str) -> GitDir:
+        return GitDir(os.path.join(self.root, name, ".git"))
 
     def expected(self, name: str) -> list[str]:
         """渡す順: 先頭に回した物が新しい順に先、ほかは積んだ順。"""

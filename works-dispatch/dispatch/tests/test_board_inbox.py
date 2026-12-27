@@ -7,6 +7,7 @@ import pathlib
 import tempfile
 import typing
 import unittest
+from taskcore.logs import InboxDir
 import boardsnap
 import boardview
 import installed
@@ -145,6 +146,7 @@ class SnapshotText(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.inbox = pathlib.Path(self.tmp.name, "co", ".git", "company", "inbox")
+        self.box = InboxDir(str(self.inbox))
         self.inbox.mkdir(parents=True)
         self.secret = pathlib.Path(self.tmp.name, "secret.md")
         self.secret.write_text("ログに無いファイル", encoding="utf-8")
@@ -152,8 +154,8 @@ class SnapshotText(unittest.TestCase):
         a.write_text("タスクの本文", encoding="utf-8")
         d1.write_text("結果報告", encoding="utf-8")
         for r in (ask(A, 1, file=str(a)), delivered(D1, A, 2, [], file=str(d1)), ask(B, 3, file=str(self.inbox / "missing.md"))):
-            deliver.log(str(self.inbox), r)
-        self.snap = boardsnap.Snapshot([str(self.inbox)], lambda cwd: None, now=lambda: NOW)
+            deliver.log(self.box, r)
+        self.snap = boardsnap.Snapshot([self.box], lambda cwd: None, now=lambda: NOW)
         self.snap.build()
 
     def test_text_returns_the_ledger_files_of_the_receipt(self) -> None:
@@ -172,7 +174,7 @@ class SnapshotText(unittest.TestCase):
     def test_a_new_delivery_is_served_by_the_same_snapshot(self) -> None:
         d2 = self.inbox / "d2.md"
         d2.write_text("二つ目の要約", encoding="utf-8")
-        deliver.log(str(self.inbox), delivered(D2, A, 4, [], file=str(d2)))
+        deliver.log(self.box, delivered(D2, A, 4, [], file=str(d2)))
         got = json.loads(given(self.snap.text(A)))
         self.assertEqual([t["id"] for t in got["texts"]], [A, D1, D2])
 

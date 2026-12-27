@@ -25,6 +25,8 @@ from . import scratch
 from .typed import department, dept_pane, given
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     from collections.abc import Mapping
     from companytypes import Department
     from movetypes import SeenDept
@@ -367,7 +369,7 @@ class FlowFallen(FlowWorld):
         seen: list[tuple[str, list[tuple[str | None, str | None]]]] = []
         real = wakequeue.enqueue
 
-        def enqueue(inbox: str, place: str, item: wakequeue.Item) -> str:
+        def enqueue(inbox: InboxDir, place: GitDir, item: wakequeue.Item) -> str:
             path = real(inbox, place, item)
             seen.append((item["id"], [(r["id"], r["status"]) for r in self.logged("ask")]))
             return path

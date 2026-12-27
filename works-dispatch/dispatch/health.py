@@ -42,6 +42,8 @@ from nodes import start
 from ports import chat, chat_price
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     from collections.abc import Iterable, Sequence
     from companytypes import Skill
     from smalltypes import SizeNote
@@ -155,7 +157,7 @@ def _log_note(kind: str, n: str, log: str, age: float, settled: bool) -> str | N
     return None
 
 
-def background(inbox: str, now: float) -> list[str]:
+def background(inbox: InboxDir, now: float) -> list[str]:
     """裏の処理の失敗（同じ部署の後の成功で片づいた物は除く）と、終わりの値の無い物の注記の並び。KEEP_DAYS 日より古い出力は消す。"""
     out = []
     for kind in BACKGROUND:
@@ -178,7 +180,7 @@ def background(inbox: str, now: float) -> list[str]:
     return out
 
 
-def stale_queue(inbox: str, now: float) -> list[str]:
+def stale_queue(inbox: InboxDir, now: float) -> list[str]:
     """QUEUE_STALE_MIN 分より前に積まれたまま誰も受けていないタスクの在る順番待ちの注記の並び（宛先ごとに 1 行）。EMPTY_DAYS 日より古い空の置き場は消す。"""
     out: list[str] = []
     root = os.path.join(inbox, wakenames.QUEUE_DIR)
@@ -225,7 +227,7 @@ def _mtime(path: str) -> float:
         return float("inf")   # 読む間にほかが取った
 
 
-def growth(inbox: str) -> list[str]:
+def growth(inbox: InboxDir) -> list[str]:
     """足し続けるログの大きさが上限を超えていれば、その注記の並び。"""
     out = []
     for name in LEDGERS:
@@ -278,7 +280,7 @@ def due(skills: Iterable[Skill], records: Sequence[LogRow], now: float) -> list[
     return out
 
 
-def note_size(inbox: str, place: str, name: str | None, chars: int) -> None:
+def note_size(inbox: InboxDir, place: GitDir, name: str | None, chars: int) -> None:
     """場所 place（worktree の .git の場所。部署の名前 name）に足した文の字数 chars を控える。上限を超えていれば控えを書き、収まっていれば消す。"""
     path = os.path.join(inbox, SIZES_DIR, f"{wakenames.key(place)}.json")
     if chars <= chat.CONTEXT_LIMIT:
@@ -318,7 +320,7 @@ def _oversize_note(path: str) -> str | None:
             "のどれかを縮めるか、保留にしたタスク（--wait --park）を返して減らす")
 
 
-def oversize(inbox: str) -> list[str]:
+def oversize(inbox: InboxDir) -> list[str]:
     """足した文が上限を超えた場所の注記の並び。場所の無くなった控えは消す。"""
     d = os.path.join(inbox, SIZES_DIR)
     try:
@@ -330,7 +332,7 @@ def oversize(inbox: str) -> list[str]:
     return [note for note in (_oversize_note(os.path.join(d, n)) for n in names) if note]
 
 
-def unpriced(inbox: str, now: float) -> list[str]:
+def unpriced(inbox: InboxDir, now: float) -> list[str]:
     """読みの倍率の分からないまま keepalive の上限を決めたモデルの注記の並び（モデルごとに 1 行）。"""
     models = {r["unpriced"] for r in inboxio.watch_records(inbox) if r.get("kind") == "keepalive" and isinstance(r.get("unpriced"), str)
               and now - (r.get("at") or 0) <= RECENT_HOURS * 3600}
@@ -340,7 +342,7 @@ def unpriced(inbox: str, now: float) -> list[str]:
             for m in sorted(models) if chat_price.read_rate(m) is None]
 
 
-def inbox_notes(inbox: str | None, now: float) -> list[str]:
+def inbox_notes(inbox: InboxDir | None, now: float) -> list[str]:
     """受信箱 1 つの注記（裏の処理・順番待ち・ログの大きさ・役の本文の字数・値段の分からないモデル）。"""
     if not inbox or not os.path.isdir(inbox):
         return []

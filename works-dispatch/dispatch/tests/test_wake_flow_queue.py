@@ -12,6 +12,7 @@ import typing
 import unittest
 from unittest import mock
 
+from gitcore import GitDir
 from deptattrs import Attrs
 import askflow
 import asknew
@@ -35,6 +36,7 @@ from .worlds import summary_file
 from .typed import given, party
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from asktypes import GoalRule, StartDept
     from collections.abc import Callable, Iterator
@@ -305,7 +307,7 @@ class WakeFlowQueue(FlowBase):
         real = wakemark.ask_lock
 
         @contextlib.contextmanager
-        def ask_lock(inbox: str | None, place: str | None, pause: Callable[[float], object] = time.sleep) -> Iterator[None]:
+        def ask_lock(inbox: InboxDir | None, place: GitDir | None, pause: Callable[[float], object] = time.sleep) -> Iterator[None]:
             wakequeue.put_back(first)
             with real(inbox, place, pause):
                 yield
@@ -668,7 +670,7 @@ class WakeFlowQueue(FlowBase):
     def returned_to_the_boss(self, summary: str, *keys: str) -> None:
         """窓口が今のタスク a1 を受けたまま --for <keys の各番号> で返すと、a0 の依頼元（社長室）へ届き、a1 はそのまま。"""
         provision.mark(self.src, self.src, {"ask": "a1", "boss": "持ち主", "boss-session": "s-owner"}, self.g)
-        boss = self.listen("社長室", "/elsewhere/.git")
+        boss = self.listen("社長室", GitDir("/elsewhere/.git"))
         for key in keys:
             with self.subTest(key=key):
                 self.expect(0, self.src, "--deliver", summary, "--for", key)
@@ -732,7 +734,7 @@ class WakeFlowQueue(FlowBase):
         reasons = [self.relay_reason() for _ in range(deliver.STOP_LIMIT + 1)]   # 返すまで上限の回数だけ差し戻す
         self.assertIn("--for a0", given(reasons[0]))
         self.assertEqual(reasons[-1], None)
-        self.listen("社長室", "/elsewhere/.git")
+        self.listen("社長室", GitDir("/elsewhere/.git"))
         self.expect(0, self.src, "--deliver", summary, "--for", child)
         self.assertEqual(self.owed(), [])
 
@@ -747,7 +749,7 @@ class WakeFlowQueue(FlowBase):
         (row,) = [r for r in self.logged("ask") if r.get("cause") == "a0"]
         self.assertEqual((row["cause_boss"]["name"], row["cause_boss"]["session"]), ("社長室", "s-boss"))
         summary = summary_file(self.root, GOOD)
-        self.listen("社長室", "/elsewhere/.git")
+        self.listen("社長室", GitDir("/elsewhere/.git"))
         self.refused_for(summary, given(row["id"]), given(row["id"]), "a0")   # a0 をまだ結果報告していない: 渡したタスク番号と、元の番号を出す
         self.expect(0, self.src, "--deliver", summary)   # a0 の結果報告
         self.returned_to_the_boss(summary, "a0", given(row["id"]))

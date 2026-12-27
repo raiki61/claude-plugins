@@ -42,6 +42,7 @@ import shaperole
 from nodes import deliver, role, start, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Callable, Iterable, Iterator, Sequence
     from companytypes import Company, Department, Info, Role, Skill, Start
@@ -121,7 +122,7 @@ def _the_role(name: str, info: Info) -> Role | None:
     return the_role
 
 
-def _earlier_departments(company: Company, name: str, inbox: str | None, ports: Ports) -> list[Department]:
+def _earlier_departments(company: Company, name: str, inbox: InboxDir | None, ports: Ports) -> list[Department]:
     """前の回の部署: 受け持ちの名前の部署と、per-ask の受け持ちの前の起動が立てた「<受け持ち>：<タスク番号の終わり 6 字>」の部署
     （同じ受け持ちへのふつうのタスクが立てた部署は数えない）。"""
     earlier = {role.per_ask_name(name, i) for r in (deliver.records(inbox) if inbox else ())
@@ -269,7 +270,7 @@ def start_now(a: argparse.Namespace, ports: Ports, cwd: str, task: TaskWay) -> i
 
 
 @contextlib.contextmanager
-def _due_lock(inbox: str | None) -> Iterator[bool]:
+def _due_lock(inbox: InboxDir | None) -> Iterator[bool]:
     """その会社の --due の錠を、待たずに取る。取れたら True、ほかが持っていれば False を渡す。受信箱が無ければ True（数えるログも
     無い）。錠は受信箱の下の due.lock に掛け、持つ処理が落ちれば OS が外す。"""
     if not inbox:
@@ -288,7 +289,7 @@ def _fold_company(fold: Fold, company: Company) -> list[str]:
         return [f"注記: {company['name']} の、終わりの印の無い部署を片付けるかを読めなかった（{e}）"]
 
 
-def _due_company(inbox: str | None, company: Company, now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
+def _due_company(inbox: InboxDir | None, company: Company, now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
     """会社 1 つの、周期の来た受け持ちを起動し、見る時の来たリマインダーを担当者に知らせる（docs/ledger.md の「リマインダー」。呼ぶ側の
     錠の中なので 2 度は知らせない）。(報告の行, 起動できないか知らせられない物が在れば 1・無ければ 0)。"""
     records = deliver.records(inbox) if inbox else []

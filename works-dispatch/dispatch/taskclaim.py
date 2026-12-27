@@ -33,6 +33,7 @@ from nodes import deliver
 from taskcore import claim as claim_rules
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import types
     from apitypes import ApiAnswer, ClaimStamp
     from collections.abc import Callable, Mapping, Sequence
@@ -83,7 +84,7 @@ class Book:
     """タスクの取りを読み書きする台帳: 読む受信箱 inboxes（受けた会社と頼んだ会社）・受信箱を引く git の口・環境 env・期限を測る時計 clock。
     取る（take）・外す（release）・延ばす（keep）が、同じ台帳に対して回る。"""
 
-    inboxes: Sequence[str | None]
+    inboxes: Sequence[InboxDir | None]
     git: Git
     env: Mapping[str, str] = dataclasses.field(default_factory=lambda: os.environ)
     clock: Callable[[], float] = time.time

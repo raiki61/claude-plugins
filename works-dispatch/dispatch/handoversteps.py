@@ -21,6 +21,8 @@ from taskcore import logrow
 from nodes import deliver, handover as ho, provision, wake
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from companytypes import Role
     from delivertypes import Parked
@@ -33,7 +35,7 @@ class Company:
     """前の部署と後継が共に居る会社: 会社の名前・代表の clone（root）・受信箱（inbox）。引き継ぎは同じ会社の中だけなので 1 つで足りる。"""
     name: str
     root: str
-    inbox: str
+    inbox: InboxDir
 
     @property
     def log(self) -> str:
@@ -47,16 +49,16 @@ class Prev:
     続きでは、始めた時にログの行に書いた値。"""
     name: str
     path: str | None
-    place: str | None
+    place: GitDir | None
     attrs: deptattrs.Attrs
     head: bool | None
 
-    def queued(self, inbox: str) -> list[wakequeue.Found]:
+    def queued(self, inbox: InboxDir) -> list[wakequeue.Found]:
         """受信箱 inbox の、前の部署の順番待ちの並び。場所が無ければ空（順番待ちの置き場は場所で決まる）。"""
         spot = wakequeue.Spot.of(inbox, self.place)
         return spot.queued() if spot else []
 
-    def read_pos(self, inbox: str) -> int | None:
+    def read_pos(self, inbox: InboxDir) -> int | None:
         """前の部署の待ち受けが、受信箱 inbox のログを読んだ所。場所が無いか、読んだ所が無ければ None。"""
         return wakestate.read_pos(inbox, self.place) if self.place else None
 
@@ -66,7 +68,7 @@ class Heir:
     """後継の部署: 名前・場所（path は worktree、place はその git ディレクトリ）・宛先（address。「会社/名前」）・会社の形の役の項目（role）。"""
     name: str
     path: str
-    place: str
+    place: GitDir
     address: str
     role: Role | None
 
@@ -135,7 +137,7 @@ class Steps:
                 + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"]
         return None
 
-    def _log_inherited(self, task: str, boss_inbox: str | None, records: Sequence[LogRow]) -> None:
+    def _log_inherited(self, task: str, boss_inbox: InboxDir | None, records: Sequence[LogRow]) -> None:
         """タスク task の宛先が後継に替わった行を、依頼元の会社（boss_inbox）と後継の会社の受信箱のログに足す（--take と同じ 2 か所。依頼元の
         会社の待ち受けは自分の受信箱だけで回答待ちの輪を見る）。もう書いたかは後継の会社のログ records で見るので、そちらを後に書く。"""
         hid, heir = self.begun.id, self.heir

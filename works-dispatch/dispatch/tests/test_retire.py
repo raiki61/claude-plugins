@@ -3,6 +3,7 @@ git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from __future__ import annotations
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from .retire_cases import RetireWorld
 from .deliver_cases import duty_shape, recording_task
@@ -102,7 +103,7 @@ class Retire(RetireWorld):
         # ほかの会社から受けた前のタスクの結果報告の行は、その会社の受信箱にだけ在る。待ち受けが渡した行（handed）からその受信箱をたどり、
         # 担当者に書いたタスクを返事待ちに数えない（2026-12-06、部署「仕組み」が my_notes へ返した 3d08a5 の担当者 5e268b で断られた。タスク番号 10c396）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
-        other = os.path.join(self.root, "other", ".git", "company", "inbox")
+        other = InboxDir(os.path.join(self.root, "other", ".git", "company", "inbox"))
         os.makedirs(other)
         deliver.log(self.inbox, {"kind": "ask", "id": "q0", "status": "queued", "at": 1, "file": os.path.join(other, "q0-ask.md"),
                                  "to": {"name": "調べ"}})
@@ -477,7 +478,7 @@ class DeliveredAndTalked(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = scratch()
         self.addCleanup(rmtree, self.dir)
-        self.inbox = os.path.join(self.dir, "inbox")
+        self.inbox = InboxDir(os.path.join(self.dir, "inbox"))
         os.makedirs(self.inbox)
 
     def test_delivered_at_takes_the_first_delivery_of_the_ask_from_the_place(self) -> None:
@@ -489,7 +490,7 @@ class DeliveredAndTalked(unittest.TestCase):
                   {"kind": "ask", "id": "q1", "at": 2, "from": {"place": place}})
         for r in rows:
             deliver.log(self.inbox, r)
-        self.assertEqual(leftovers.delivered_at([None, self.inbox, os.path.join(self.dir, "none")], "q1", place), 20)
+        self.assertEqual(leftovers.delivered_at([None, self.inbox, InboxDir(os.path.join(self.dir, "none"))], "q1", place), 20)
         self.assertIsNone(leftovers.delivered_at([self.inbox], "q9", place))
 
     def test_talked_since_reads_only_human_rows_after_the_time(self) -> None:

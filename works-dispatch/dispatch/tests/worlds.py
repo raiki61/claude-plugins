@@ -20,6 +20,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import fakegit
 from .company_cases import CompanyHerdr
@@ -77,7 +78,7 @@ def summary_file(root: str, text: str) -> str:
 class Steps(unittest.TestCase):
     """入口から打って確かめる試験の短い手。継ぐ側が main（打つ。(終わりの値, 出力) を返す）と inbox（受信箱の置き場）を持つ。"""
 
-    inbox: str
+    inbox: InboxDir
 
     def main(self, cwd: str, *argv: str) -> tuple[int | None, str]:
         raise NotImplementedError
@@ -130,7 +131,7 @@ class FlowStage(Steps):
         # タスクを取る錠（taskclaim。XDG_STATE_HOME の下の works-dispatch/claims/）を一時の場所に置く（本物の HOME に書かない）
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-desk", "HERDR_PANE_ID": self.desk, "XDG_STATE_HOME": os.path.join(self.root, "state")}
         self.ports.list_sessions = self.listed_talks
-        self.inbox = os.path.join(self.src, ".git", "company", "inbox")
+        self.inbox = InboxDir(os.path.join(self.src, ".git", "company", "inbox"))
 
     def listed_talks(self, config_dir: str | None, include_done: bool = False) -> list[Session]:
         """会話の一覧。部署の会話は、窓に 1 行が送られると動き出す（status が busy になる）。--ask は送った後にそれを見て、届いたと確かめる。"""

@@ -19,6 +19,8 @@ from nodes import deliver, wake
 from taskcore import ledger, logrow
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     from collections.abc import Iterable, Sequence
     from taskcore.viewtypes import LogRow
     from waketypes import WakeTalk
@@ -62,7 +64,7 @@ def _root_of(path: str) -> str:
     return os.path.realpath(gitx.toplevel(path) or path)
 
 
-def blocked(attrs: deptattrs.Attrs, inbox: str, place: str) -> bool:
+def blocked(attrs: deptattrs.Attrs, inbox: InboxDir, place: GitDir) -> bool:
     """部署がターンを終えて（待ち受けが動いている）、順番待ちを渡さずに止まっているか: 受けたタスクを結果報告していない。結果報告し終えた
     fresh の部署は、子のタスクの返事を待って空にしない間も、順番待ちを前の会話のまま渡すので、止まっていると見ない。"""
     return bool(wake.pending(attrs)) and wakemark.watching(inbox, place)

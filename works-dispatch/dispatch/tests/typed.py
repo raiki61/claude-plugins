@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import typing
 
+from . import scratch
 from deptattrs import Attrs
+from gitcore import GitDir
 from kit.outcome import Refused
+from taskcore.logs import InboxDir
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -22,6 +25,16 @@ if typing.TYPE_CHECKING:
 
 T = typing.TypeVar("T")
 R = typing.TypeVar("R")
+
+
+def scratch_inbox() -> InboxDir:
+    """一時の受信箱のフォルダ。"""
+    return InboxDir(scratch())
+
+
+def scratch_place() -> GitDir:
+    """一時の、作業場の git の置き場のフォルダ（中身は見ない。鍵としてだけ使う試験のため）。"""
+    return GitDir(scratch())
 
 
 def given(value: T | None) -> T:
@@ -143,7 +156,7 @@ def info(name: str | None = None, *, source: str | None = None, path: str | None
             "problems": list(problems), "notes": list(notes), "keys": list(keys)}
 
 
-def wake_plan(cwd: str, inbox: str, place: str = "", *, session: str | None = "s1", root: str = "", names: Iterable[str] = (), owner: int = 0,
+def wake_plan(cwd: str, inbox: InboxDir, place: GitDir = GitDir(""), *, session: str | None = "s1", root: str = "", names: Iterable[str] = (), owner: int = 0,
               company: str = "co", job: str | None = None) -> WakePlan:
     """待ち受けの席（wake_hook.plan の答え）。"""
     return {"cwd": cwd, "inbox": inbox, "session": session, "root": root, "place": place, "names": list(names), "owner": owner,

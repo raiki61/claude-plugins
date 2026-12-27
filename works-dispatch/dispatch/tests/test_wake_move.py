@@ -8,6 +8,7 @@ import pathlib
 import typing
 import unittest
 
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import config
@@ -28,7 +29,7 @@ class Movable(unittest.TestCase):
 
     def test_nothing_is_read_or_written_without_another_account_to_move_to(self) -> None:
         d = scratch()
-        got = wake_plan(os.path.join(d, "無い場所"), os.path.join(d, "無い受信箱"), root=d)   # 書けば落ちる
+        got = wake_plan(os.path.join(d, "無い場所"), InboxDir(os.path.join(d, "無い受信箱")), root=d)   # 書けば落ちる
         table = {  # 場合: 設定（今のアカウントは a1）
             "アカウントが 1 つ": accounts_config({"a1": self.HOT}),
             "ほかは名指しのときだけ使うアカウント": accounts_config({"a1": self.HOT, "nim": self.HOT}, named_only=("nim",)),

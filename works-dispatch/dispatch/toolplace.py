@@ -30,6 +30,7 @@ from kit import filex
 from nodes import landqueue, provision, tools
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Callable, Iterator
     from companytypes import Tool
     from wiring import Ports
@@ -57,7 +58,7 @@ class Wait:
 
 
 @contextlib.contextmanager
-def place(root: str, inbox: str, tool: Tool, ports: Ports, wait: Wait = Wait()) -> Iterator[tuple[str, str | None]]:
+def place(root: str, inbox: InboxDir, tool: Tool, ports: Ports, wait: Wait = Wait()) -> Iterator[tuple[str, str | None]]:
     """tools.place と同じ (場所, 注記) を、枠とディスクの空きが取れてから渡す。inbox は会社の受信箱（置き場をその隣に置く）。
     tool はツールの定義（会社の形の [[roles.tools]]）で、名前 name と paths を見る。
     paths（ツールが要ると書いたフォルダ）が在れば、場所にはそれだけを出し、本数の枠は取らない。

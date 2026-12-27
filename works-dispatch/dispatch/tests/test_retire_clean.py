@@ -19,7 +19,7 @@ import wakenames
 import wakequeue
 from nodes import deliver, provision
 from . import scratch
-from .typed import given
+from .typed import given, scratch_inbox
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import RowParty
@@ -171,7 +171,7 @@ class RetireClean(RetireWorld):
         """結果報告し終えたが main に入れていない部署を、差し戻しの回数の上限まで差し戻した形。"""
         self.shape(self.LAND)
         # 今のタスクの結果報告の行は依頼元の受信箱（ここでは別の会社の物）に在る
-        boss, self.stop_counts = scratch(), scratch()
+        boss, self.stop_counts = scratch_inbox(), scratch()
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1", "config": self.cfg, "boss-inbox": boss}, self.g)
         self.g.commit(self.place, {}, "x")
         self.asked("c0", 1)   # 結果報告の前に出したタスクは、入れるのを頼んだ物と数えない

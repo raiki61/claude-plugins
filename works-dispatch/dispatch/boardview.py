@@ -26,6 +26,7 @@ from taskcore import views as V
 from taskcore.questions import OWNER
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Callable, Sequence
     from taskcore.viewtypes import LedgerView, LogRow, Question
     from taskcore.pagetypes import Page
@@ -133,7 +134,7 @@ def questions(rows: Sequence[LogRow], view: LedgerView, read: TextReader = read_
 
 class Reading(typing.NamedTuple):
     """たどって読んだログとその射影（read_view の答え）。inboxes は受信箱の並び、rows はログの行、view は rows を木にした射影（ledger.build）。"""
-    inboxes: list[str]
+    inboxes: list[InboxDir]
     rows: list[LogRow]
     view: LedgerView
 
@@ -143,7 +144,7 @@ def model(got: Reading, now: float, notes: Sequence[str] = (), read: TextReader 
     return V.model(got.rows, got.view, now, V.Reader(_owner_qs(read), _gist(read)), V.Origin(got.inboxes, notes))
 
 
-def read_view(starts: Sequence[str], common_dir: CommonDir) -> Reading:
+def read_view(starts: Sequence[InboxDir], common_dir: CommonDir) -> Reading:
     """打った場所の会社の受信箱から --todo と同じくログをたどって読んだ Reading を返す。--board の Snapshot（boardsnap）と、
     MCP の stdio（mcp_stdio。毎回読み直す）が使う。"""
     inboxes, rows = todo.inboxes_from(starts, common_dir)
@@ -151,11 +152,11 @@ def read_view(starts: Sequence[str], common_dir: CommonDir) -> Reading:
     return Reading(inboxes, rows, view)
 
 
-def inbox_for(starts: Sequence[str], common_dir: CommonDir) -> Callable[[str], tuple[str, str] | None]:
+def inbox_for(starts: Sequence[InboxDir], common_dir: CommonDir) -> Callable[[str], tuple[InboxDir, InboxDir] | None]:
     """タスク番号 → (受けた会社の受信箱, 頼んだ会社の受信箱) か None を返す関数（受け口の層の inbox_for。設計の 3 の「書く先と読む先」）。
     受けた会社は、そのタスクの ask の行の宛先（to.company。断られた行〔status が failed〕の宛先は、ほかに行が無いときだけ。幾つも在れば最初の頼み）の名前の受信箱。読んだ受信箱に無ければ、ask の行の在る受信箱。頼んだ会社は、
     ask の行の在る受信箱のうち受けた会社でない物（無ければ受けた会社と同じ）。"""
-    def find(tid: str) -> tuple[str, str] | None:
+    def find(tid: str) -> tuple[InboxDir, InboxDir] | None:
         inboxes, _ = todo.inboxes_from(starts, common_dir)
         holding, asks = [], []
         for inbox in inboxes:

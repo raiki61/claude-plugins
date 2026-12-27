@@ -27,6 +27,7 @@ from ports import chat, term
 from taskcore import ledger, logrow
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
     import todo
     from asktypes import StartDept
     from collections.abc import Sequence
@@ -119,7 +120,7 @@ def _take_here(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         return _take_locked(a, ports, cwd, common, place_dir)
 
 
-def _take_locked(a: argparse.Namespace, ports: Ports, cwd: str, common: str, place_dir: str) -> int:
+def _take_locked(a: argparse.Namespace, ports: Ports, cwd: str, common: str, place_dir: GitDir) -> int:
     inbox, attrs = deliver.inbox_of(common), ports.attrs(cwd)
     held = wake.pending(attrs)
     if held:

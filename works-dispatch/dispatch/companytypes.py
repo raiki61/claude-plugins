@@ -11,6 +11,7 @@ import typing
 if typing.TYPE_CHECKING:
     from porttypes import AgentStatus
     from deptattrs import Attrs
+    from taskcore.logs import InboxDir
     from stucktypes import DeptForm, DeptState
     from waketypes import LongWait
 
@@ -235,7 +236,7 @@ class Company(typing.TypedDict):
     departments: list[Department]
     desk: typing.NotRequired[Desk | None]
     tools: typing.NotRequired[list[ToolRow]]        # ここから下は --tree だけ（treeasks.annotate が足す）
-    inbox: typing.NotRequired[str | None]
+    inbox: typing.NotRequired[InboxDir | None]
     health: typing.NotRequired[list[str]]
     asks: typing.NotRequired[list[AskRow]]
 

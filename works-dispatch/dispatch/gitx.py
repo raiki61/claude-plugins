@@ -34,7 +34,7 @@ from gitattrs import (
     set_worktree_attr, shape_attrs, unset_worktree_attr, worktree_attrs, worktree_id
 )
 from gitcore import (
-    AttrError, GitError, is_ancestor, rev
+    AttrError, GitDir, GitError, is_ancestor, rev
 )
 from gitland import (
     REBASE_OPTS, add_detached, add_path, advance_branch, conflicted, detach, drop_remote, keep_commit, push, push_rebased,
@@ -224,11 +224,11 @@ def common_dir(cwd: str, runner: Runner = gitcore.default_runner) -> str | None:
     return os.path.normpath(out) if out else None
 
 
-def git_dir(cwd: str, runner: Runner = gitcore.default_runner) -> str | None:
+def git_dir(cwd: str, runner: Runner = gitcore.default_runner) -> GitDir | None:
     """cwd の worktree の .git の場所（linked worktree なら元の clone の .git/worktrees/<名前>）。commit されず、git worktree remove で
     消える。git でなければ None。"""
     out = gitcore.run_git(cwd, ["rev-parse", "--path-format=absolute", "--git-dir"], runner)
-    return os.path.normpath(out) if out else None
+    return GitDir(os.path.normpath(out)) if out else None
 
 
 def toplevel(cwd: str, runner: Runner = gitcore.default_runner) -> str | None:

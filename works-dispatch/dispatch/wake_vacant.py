@@ -24,6 +24,8 @@ import installed
 from wake_window import talk_window
 
 if typing.TYPE_CHECKING:
+    from gitcore import GitDir
+    from taskcore.logs import InboxDir
     from collections.abc import Callable, Mapping
     from porttypes import Payload
     from waketypes import VacantState, WakeOut, WakePlan
@@ -101,7 +103,7 @@ def _vacant_begin(got: WakePlan, hands: keys.Hands, now: Callable[[], float]) ->
     return token, state, log
 
 
-def _vacant_save(inbox: str, place: str, state: VacantState) -> bool:
+def _vacant_save(inbox: InboxDir, place: GitDir, state: VacantState) -> bool:
     """席の空いた待ち受けの控えを書く。書けなければ False。"""
     try:
         wakestate.write_vacant(inbox, place, state)

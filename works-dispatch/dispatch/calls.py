@@ -37,6 +37,7 @@ import deliver_target
 from nodes import deliver, role, tools, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from asktypes import StartDept
     from collections.abc import Mapping
@@ -155,7 +156,7 @@ def _input(text: str | None) -> object | Refused:
         return Refused(f"入力を JSON として読めない（{e}）")
 
 
-def _place_failed(inbox: str, req: Request, ports: Ports, error: Exception) -> tuple[int, list[str]]:
+def _place_failed(inbox: InboxDir, req: Request, ports: Ports, error: Exception) -> tuple[int, list[str]]:
     """ツールを走らせる場所を作れなかった (終了の値 1, 出す行の並び)。失敗の行をログに残す。"""
     lines = [f"止めた: ツールを走らせる場所を作れない（{error}）"]
     try:   # ログにも書けないときは行で知らせ、合図の残りのツールを止めない
@@ -211,7 +212,7 @@ def invoke(company: Company, req: Request, asks: autoask.AutoAsk, origin: Origin
     return hand_over(company, req, Miss(tool, code, out_tail, ask_id), asks, dataclasses.replace(origin, cwd=cwd))
 
 
-def rerun_of(inbox: str, cwd: str, req: Request, asks: autoask.AutoAsk) -> str | None:
+def rerun_of(inbox: InboxDir, cwd: str, req: Request, asks: autoask.AutoAsk) -> str | None:
     """打った場所 cwd が受けている、まだ結果報告していないタスク（ログの cause と同じ物）が、呼び req が片づかずに回ったタスク
     （外れの行の ask がその番号で、role・tool・input が同じ）なら、その番号。でなければ None。入力は JSON の値で比べる（鍵の順は見ない）。"""
     held = askboss.cause_of(asks.args, cwd, asks.ports)

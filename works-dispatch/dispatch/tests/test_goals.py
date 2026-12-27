@@ -15,6 +15,8 @@ import tempfile
 import typing
 import unittest
 
+from gitcore import GitDir
+from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import schemacheck
 from .portstubs import BarePorts, GitStub
@@ -262,7 +264,9 @@ class PlacesGit(GitStub):
     def common_dir(self, cwd: str) -> str | None:
         return next((git for root, git in self.places.items() if str(cwd).startswith(root)), None)
 
-    git_dir = common_dir
+    def git_dir(self, cwd: str) -> GitDir | None:
+        common = self.common_dir(cwd)
+        return GitDir(common) if common else None
 
 
 class OnePlace(BarePorts):
@@ -294,6 +298,7 @@ class Commands(unittest.TestCase):
         base = pathlib.Path(self.tmp.name).resolve()
         self.root, self.other = base / "co", base / "other"
         self.inbox = self.root / ".git" / "company" / "inbox"
+        self.box = InboxDir(str(self.inbox))
         self.other_inbox = self.other / ".git" / "company" / "inbox"
         for d in (self.inbox, self.other_inbox):
             d.mkdir(parents=True)
@@ -318,7 +323,7 @@ class Commands(unittest.TestCase):
         return self.run_at(self.root, *argv)
 
     def rows(self, kind: str | None = None, inbox: pathlib.Path | None = None) -> list[LogRow]:
-        got = deliver.records(str(inbox or self.inbox))
+        got = deliver.records(InboxDir(str(inbox or self.inbox)))
         return [r for r in got if kind is None or r.get("kind") == kind]
 
     def goals(self) -> dict[str, Goal]:
@@ -493,7 +498,7 @@ class Commands(unittest.TestCase):
 
     def test_goal_update_writes_a_note_on_the_goal(self) -> None:
         gid = self.made("一")
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         rc, out = self.cmd("--goal-update", gid, "--text", "調べ直しの結果報告が来た", "--about", A[-6:])
         self.assertEqual(rc, 0, out)
         (row,) = self.rows(G.UPDATE)
@@ -515,7 +520,7 @@ class Commands(unittest.TestCase):
 
     def test_goal_link_links_relinks_and_unlinks(self) -> None:
         one, two = self.made("一"), self.made("二")
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         self.assertEqual(self.cmd("--goal-link", A[-6:], "--under", one)[0], 0)
         self.assertEqual(G.links(self.rows(), self.goals()), {A: one})
         self.assertEqual(self.cmd("--goal-link", A, "--under", two[2:])[0], 0)
@@ -527,7 +532,7 @@ class Commands(unittest.TestCase):
 
     def test_goal_link_refuses_bad_combinations_and_unknowns(self) -> None:
         gid = self.made("一")
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         for argv in (("--goal-link", A), ("--goal-link", A, "--under", gid, "--single"), ("--goal-link", "ffffff", "--under", gid),
                      ("--goal-link", A, "--under", "ffffff")):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
@@ -536,7 +541,7 @@ class Commands(unittest.TestCase):
 
     def test_single_on_an_unlinked_ask_writes_nothing(self) -> None:
         self.made("一")
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         self.assertEqual(self.cmd("--goal-link", A, "--single")[0], 0)
         self.assertEqual(self.rows(G.LINK), [])
 
@@ -575,7 +580,7 @@ class Commands(unittest.TestCase):
 
     def test_area_link_links_relinks_unlinks_and_refuses_archived(self) -> None:
         one, two = self.made_area("一"), self.made_area("二")
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         self.assertEqual(self.cmd("--area-link", A[-6:], "--area", "一")[0], 0)
         self.assertEqual(AR.links(self.rows(), self.areas()), {A: one})
         self.assertEqual(self.cmd("--area-link", A, "--area", two)[0], 0)
@@ -600,8 +605,8 @@ class Commands(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("--area-add", out)
         one, two = self.made_area("一"), self.made_area("二")
-        deliver.log(str(self.inbox), ask(A, 1))
-        deliver.log(str(self.inbox), ask(B, 2, cause=A))   # 子は木で親の領域に入る
+        deliver.log(self.box, ask(A, 1))
+        deliver.log(self.box, ask(B, 2, cause=A))   # 子は木で親の領域に入る
         self.assertEqual(self.cmd("--area-link", A, "--area", one)[0], 0)
         self.assertEqual(self.cmd("--area-set", two, "--area-status", "archived")[0], 0)
         rc, out = self.cmd("--areas")
@@ -615,7 +620,7 @@ class Commands(unittest.TestCase):
     def test_goal_move_turns_a_goal_into_an_area_and_keeps_owner_goals_and_parents(self) -> None:
         aid = self.made_area("仕組み")
         gid = self.made("仕組みの直し")
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         self.assertEqual(self.cmd("--goal-link", A, "--under", gid)[0], 0)
         self.assertEqual(self.cmd("--goal-move", gid, "--area", aid, "--dry-run")[0], 0)
         self.assertIn(gid, self.goals())
@@ -641,9 +646,9 @@ class Commands(unittest.TestCase):
 
     def test_rows_for_an_existing_goal_go_to_the_inbox_of_its_first_row(self) -> None:
         gid = self.made("co の目標")
-        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(self.box, ask(A, 1))
         # 会社 other のログから co の受信箱をたどれる（行の file が co の受信箱を指す）
-        deliver.log(str(self.other_inbox), ask(B, 2) | {"file": str(self.inbox / "b.md")})
+        deliver.log(InboxDir(str(self.other_inbox)), ask(B, 2) | {"file": str(self.inbox / "b.md")})
         mine = self.made_at_other("other の目標")
         for argv in (("--goal-set", gid, "--title", "直した"), ("--goal-update", gid, "--text", "進んだ"),
                      ("--goal-link", A, "--under", gid)):
@@ -666,7 +671,7 @@ class Commands(unittest.TestCase):
         self.made("下の目標", "--under", top)
         done = self.made("完了した目標")
         self.cmd("--goal-set", done, "--goal-status", "completed")
-        deliver.log(str(self.inbox), ask(A, 1, title="結んだタスク"))
+        deliver.log(self.box, ask(A, 1, title="結んだタスク"))
         self.cmd("--goal-link", A, "--under", top)
         rc, out = self.cmd("--goals")
         self.assertEqual(rc, 0, out)

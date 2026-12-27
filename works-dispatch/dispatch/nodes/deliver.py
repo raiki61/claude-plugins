@@ -48,6 +48,7 @@ from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, o
 from taskcore.questions import OWNER_KEYS  # noqa: F401
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     from collections.abc import Callable, Mapping, Sequence
     from delivertypes import OpenQuestion, Parked, ShellRun
     from gittypes import Git
@@ -93,12 +94,12 @@ BOSS_KEYS = ("boss", "boss-session", "boss-account", "boss-pane", "boss-inbox")
 DELIVERED_TO = "delivered-to"
 
 
-def delivered_to(attrs: deptattrs.Attrs, strict: bool = False) -> list[str]:
+def delivered_to(attrs: deptattrs.Attrs, strict: bool = False) -> list[InboxDir]:
     """部署の属性 company.delivered-to の受信箱の並び。読めない（JSON の字の並びでない）とき、strict なら gitx.AttrError（書き足す道が、
     空として上書きして前の控えを消さない）、ほかは標準エラーに知らせて空。"""
     raw = attrs.delivered_to or "[]"
     try:
-        got: list[str] | None = json.loads(raw)
+        got: list[InboxDir] | None = json.loads(raw)
     except ValueError:
         got = None
     if isinstance(got, list) and all(isinstance(x, str) and x for x in got):
@@ -110,13 +111,13 @@ def delivered_to(attrs: deptattrs.Attrs, strict: bool = False) -> list[str]:
     return []
 
 
-def inbox_at(place: str, g: Git) -> str | None:
+def inbox_at(place: str, g: Git) -> InboxDir | None:
     """場所 place の会社の受信箱のパス（g は git の口）。git の場所でなければ None。"""
     common = g.common_dir(place)
     return inbox_of(common) if common else None
 
 
-def place_inboxes(common: str | None, attrs: deptattrs.Attrs) -> list[str]:
+def place_inboxes(common: str | None, attrs: deptattrs.Attrs) -> list[InboxDir]:
     """その作業場の行（出した結果報告・頼んだタスク）を引く起点の受信箱の並び: 作業場の会社の受信箱、依頼元の受信箱（company.boss-inbox）、
     結果報告を書いた受信箱（company.delivered-to）。ここから todo.inboxes_from で行が指すほかの受信箱へたどる。common が無ければ作業場の会社の物は除く。"""
     got = ([inbox_of(common)] if common else []) + ([attrs.boss_inbox] if attrs.boss_inbox else []) + delivered_to(attrs)

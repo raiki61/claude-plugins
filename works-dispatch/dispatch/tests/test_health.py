@@ -14,6 +14,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.logs import InboxDir
 from . import DISPATCH
 import claudex
 import claudex_proc
@@ -51,6 +52,7 @@ def touch(path: str | pathlib.Path, text: str = "", at: float | None = None) -> 
 class Background(unittest.TestCase):
     def setUp(self) -> None:
         self.inbox = pathlib.Path(scratch())
+        self.box = InboxDir(str(self.inbox))
 
     def job(self, kind: str, at: float, done: str | None, out: str = "出力") -> pathlib.Path:
         log = touch(self.inbox / kind / f"co-{int(at)}.log", out, at)
@@ -65,7 +67,7 @@ class Background(unittest.TestCase):
         self.job("moves", NOW - (health.UNFINISHED_MIN * 60 + 1), "")   # 途中で止められた
         self.job("moves", NOW - 60, "")   # 走っている
         self.job("moves", NOW - 60, None)   # 終わりが分からない
-        notes = health.background(str(self.inbox), NOW)
+        notes = health.background(self.box, NOW)
         self.assertEqual(len(notes), 2, notes)
         self.assertIn("終わりの値 2", notes[0] + notes[1])
         self.assertIn("Traceback 壊れた", notes[0] + notes[1])
@@ -83,14 +85,14 @@ class Background(unittest.TestCase):
         run("retires", "まだ", 300, "2\n")
         run("retires", "まだ", 200, f"{wakenames.NOT_NOW}\n")   # 今はしない、は成功でない
         run("moves", "まだ", 100, "0\n")   # 別の種類の成功では片づかない
-        notes = health.background(str(self.inbox), NOW)
+        notes = health.background(self.box, NOW)
         self.assertEqual(len(notes), 2, notes)
         for name, ago in (("後で失敗", 200), ("まだ", 300)):
             self.assertTrue(any(f"retires/{name}-{NOW - ago}.log" in n for n in notes), notes)
 
     def test_old_output_is_removed(self) -> None:
         old = self.job("takes", NOW - (health.KEEP_DAYS * 86400 + 1), "2\n")
-        self.assertEqual(health.background(str(self.inbox), NOW), [])
+        self.assertEqual(health.background(self.box, NOW), [])
         self.assertFalse(old.exists())
         self.assertFalse(old.with_suffix(".done").exists())
 
@@ -99,17 +101,18 @@ class Background(unittest.TestCase):
         touch(self.inbox / "takes", "置き場でなくファイル")
         old = touch(self.inbox / "moves" / f"co-{NOW - (health.KEEP_DAYS * 86400 + 1)}.log", "出力")
         old.with_suffix(".done").mkdir()   # ファイルとして消せない
-        notes = health.background(str(self.inbox), NOW)
+        notes = health.background(self.box, NOW)
         self.assertEqual(len(notes), 2, notes)
         self.assertTrue(any("takes" in n and "読めない" in n for n in notes), notes)
         self.assertTrue(any(".done" in n and "消せない" in n for n in notes), notes)
         self.assertTrue(old.exists())   # .done を消せなければ .log も残し、次に読むときもまた出す
-        self.assertEqual(len(health.background(str(self.inbox), NOW)), 2)
+        self.assertEqual(len(health.background(self.box, NOW)), 2)
 
 
 class Queue(unittest.TestCase):
     def setUp(self) -> None:
         self.inbox = pathlib.Path(scratch())
+        self.box = InboxDir(str(self.inbox))
 
     def test_old_waiting_asks_are_one_line_per_place_and_empty_folders_go(self) -> None:
         d = self.inbox / wakenames.QUEUE_DIR / "k1"
@@ -119,7 +122,7 @@ class Queue(unittest.TestCase):
         empty = self.inbox / wakenames.QUEUE_DIR / "k2"
         empty.mkdir()
         os.utime(empty, (NOW - health.EMPTY_DAYS * 86400 - 1,) * 2)
-        notes = health.stale_queue(str(self.inbox), NOW)
+        notes = health.stale_queue(self.box, NOW)
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("co/調べ の順番待ちに 2 件", notes[0])
         self.assertIn("aaaaa0", notes[0])
@@ -127,19 +130,19 @@ class Queue(unittest.TestCase):
 
     def test_fresh_queue_is_quiet(self) -> None:
         touch(self.inbox / wakenames.QUEUE_DIR / "k1" / "0.json", json.dumps({"to": "co/調べ", "id": "x"}), NOW - 60)
-        self.assertEqual(health.stale_queue(str(self.inbox), NOW), [])
+        self.assertEqual(health.stale_queue(self.box, NOW), [])
 
 
 class Growth(unittest.TestCase):
     def test_large_ledgers_and_unreadable_lines_are_shown(self) -> None:
         inbox = pathlib.Path(scratch())
         touch(inbox / wakenames.LOG, '{"kind": "ask"}\n' + "切れた行\n")
-        notes = health.growth(str(inbox))
+        notes = health.growth(InboxDir(str(inbox)))
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("読めない行が 1 行", notes[0])
         with open(inbox / "due.log", "wb") as f:
             f.truncate(health.LEDGER_LIMIT + 1)
-        self.assertTrue(any("due.log" in n for n in health.growth(str(inbox))))
+        self.assertTrue(any("due.log" in n for n in health.growth(InboxDir(str(inbox)))))
 
 
 class KeptTmp(unittest.TestCase):

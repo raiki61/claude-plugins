@@ -35,12 +35,13 @@ import routing
 from nodes import deliver
 
 if typing.TYPE_CHECKING:
+    from taskcore.logs import InboxDir
     import argparse
     from boardtypes import BoardApi, BoardHealth
     from collections.abc import Callable
     import api_core
     from wiring import Ports
-    ApiFactory = Callable[[Callable[[str], tuple[str, str] | None]], api_core.Core]
+    ApiFactory = Callable[[Callable[[str], tuple[InboxDir, InboxDir] | None]], api_core.Core]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = pathlib.Path(HERE, "templates", "board.html")
