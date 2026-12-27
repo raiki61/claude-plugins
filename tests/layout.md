@@ -30,6 +30,7 @@
   - `test_attention_cases.py`・`test_gate_cases.py`・`test_tool_cases.py`: ケースの台本を起動する表。
   - `test_workflows.py`（CI の設定）・`test_repo_docs.py`（文書とスキルの本文）・`test_repo_code.py`（コードの全体の走査）: リポジトリの全体の照合。
   - 部品: `gate_hook.py`（フックを起動する机と表の行の作り）・`hook_tools.py`（読み手と gh の代役）・`case_scripts.py`（ケースの台本の表の行と起動）・`fence.py`（飛ばしと空のファイルを失敗にするチェック）・`coverage_proof.py`（移した検査の被覆の照合）。
+  - 記録の検証器（convergence-loops/scripts/ の `*-record.py`）に渡す壊した記録: `broken_records.py`（review-loop の 1 周）・`broken_histories.py`（review-loop の周の並び）・`broken_publish_records.py`（research-loop と doctor-loop。`tests/run/20-loop-records.sh` が起動する）。部品は `review_rounds.py`（形の正しい周を本体の型で組む）と `record_edits.py`（型に書けない壊し方と、書き出し）。検査の表は `review_record_cases.py` で、`test_review_record.py` が読む。
 - `tests/fixtures/`: 試験が読む固定の入力。
 - 試験の部品: `coldread_docs_bench.py`（coldread のローカルの文書の試験 `coldread-docs-*-case.py` などが使う作業の置き場。会話の環境を継がせずにゲートを子として起動する・git を打つ・待ちの一覧を読む・読み手の代役）・`run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`module_file.py`（名前にハイフンの在る台本を、パスからモジュールとして読む。決まり 4）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`marketplace_plugins.py`（marketplace.json を読み、載っている、このリポジトリの中のプラグインをたどる。`plugin-validate.py` も使う）・`page_js.py`（ページの JS を node で呼び、ページを jsdom で描く）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
 - `tests/mypy.ini`: 型の検査の設定（`scripts/typecheck.sh` が回す）。`tests/` の下の Python を、ツールも試験も全部 strict で見る。型を書き終えていない試験だけを、名指しで外す。偽物は本体の口（Protocol かクラス）の型で受け渡し、口が変わったら古い偽物がここで止まる形にする。
