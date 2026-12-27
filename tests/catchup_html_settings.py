@@ -535,14 +535,28 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(list((home / ".vscode-server").iterdir()), [])
         self.assertFalse((home / ".cache").exists())
 
+    def _setup_home(self, home):
+        """VS Code のウィンドウが 1 つ生きている home で ch.setup を回した (終わりの値, 出力, 打ったコマンドの並び)。"""
+        calls = []
+        code, lines = ch.setup(home=home, env={"TMPDIR": str(home)}, run=lambda a, e: calls.append(a) or 0,
+                               which=lambda n: "/bin/code", sleep=lambda _s: None)
+        return code, "\n".join(lines), calls
+
+    def _place_running_opener(self, home):
+        """home に、フォーカスを取らずに開く拡張を、入っていて動いている形で置く。"""
+        ext = home / ".vscode-server" / "extensions" / f"{vscode_opener.extension_id()}-0.1.0"
+        ext.mkdir(parents=True)
+        for n in vscode_opener.SOURCE_FILES:
+            shutil.copy(vscode_opener.SOURCE / n, ext / n)
+        alive = vscode_opener.root(home) / "alive" / "111.json"
+        alive.parent.mkdir(parents=True)
+        alive.write_text("{}", encoding="utf-8")
+
     def test_setup_installs_the_opener_from_a_vsix_and_opens_the_sample_without_focus(self):
         home = pathlib.Path(self.tmp.name)
         (home / ".vscode-server").mkdir()
         (home / "vscode-ipc-1.sock").write_text("")
-        calls = []
-        code, lines = ch.setup(home=home, env={"TMPDIR": str(home)}, run=lambda a, e: calls.append(a) or 0,
-                               which=lambda n: "/bin/code", sleep=lambda _s: None)
-        text = "\n".join(lines)
+        code, text, calls = self._setup_home(home)
         vsix = vscode_opener.root(home) / "attention-page-opener.vsix"
         self.assertIn(["/bin/code", "--install-extension", str(vsix), "--force"], calls)
         self.assertTrue(zipfile.is_zipfile(vsix))
@@ -552,24 +566,15 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("Developer: Reload Window", text)
         self.assertEqual([a for a in calls if "--reuse-window" in a], [])
         # 入っていて動いていれば、入れ直さず、見本をフォーカスを取らずに開く
-        ext = home / ".vscode-server" / "extensions" / f"{vscode_opener.extension_id()}-0.1.0"
-        ext.mkdir(parents=True)
-        for n in vscode_opener.SOURCE_FILES:
-            shutil.copy(vscode_opener.SOURCE / n, ext / n)
-        alive = vscode_opener.root(home) / "alive" / "111.json"
-        alive.parent.mkdir(parents=True)
-        alive.write_text("{}", encoding="utf-8")
-        calls.clear()
+        self._place_running_opener(home)
 
-        def answer(_sec):
+        def answer(_sec):   # 動いている拡張のまねで、開く頼みに開いたと返す
             for req in (vscode_opener.root(home) / "requests").glob("*.json"):
                 rid = json.loads(req.read_text(encoding="utf-8"))["id"]
                 (vscode_opener.root(home) / "acks").mkdir(exist_ok=True)
                 (vscode_opener.root(home) / "acks" / f"{rid}.111.json").write_text('{"ok": true}', encoding="utf-8")
         with mock.patch("time.sleep", answer):
-            code, lines = ch.setup(home=home, env={"TMPDIR": str(home)}, run=lambda a, e: calls.append(a) or 0,
-                                   which=lambda n: "/bin/code", sleep=lambda _s: None)
-        text = "\n".join(lines)
+            code, text, calls = self._setup_home(home)
         self.assertEqual([a for a in calls if a[1:2] == ["--install-extension"] and str(vsix) in a], [])
         self.assertIn("フォーカスを取らずに開く拡張は入っている", text)
         self.assertIn("見本: VS Code のウィンドウ 1 個で、フォーカスを取らずに開いた", text)

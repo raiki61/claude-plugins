@@ -101,28 +101,38 @@ class Fake:
         self.places = {}   # git -C <場所> の共通のディレクトリの答えを場所ごとに替える物（無い場所は gitdir）
 
     def __call__(self, argv):
-        if argv[0] == "git" and "log" in argv:
-            self.logs.append(argv)
-            code, out = self.log.get(argv[-1], (0, "")) if isinstance(self.log, dict) else self.log
-            return code, out, "" if code == 0 else "fatal: bad revision"
         if argv[0] == "git":
-            return 0, self.places.get(argv[2], self.gitdir) + "\n", ""
+            return self._git(argv)
         if self.broken:
             return 1, "", self.err
-        if argv[1:3] == ["workflow", "list"]:
-            return 0, json.dumps(self.workflows), ""
-        if argv[1:3] == ["run", "view"]:
-            if self.view_err:
-                return 1, "", self.view_err
-            if argv[3] == "--job":
-                return 0, self.logs_of.get(int(argv[4]), ""), ""
-            return 0, json.dumps({"jobs": self.jobs.get(int(argv[3]), [])}), ""
-        got = self.runs.get(int(argv[argv.index("--workflow") + 1]), [])
-        if "--status" in argv:
-            got = [x for x in got if x["conclusion"] == argv[argv.index("--status") + 1]]
-        if "--event" in argv:
-            got = [x for x in got if x["event"] == argv[argv.index("--event") + 1]]
-        return 0, json.dumps(got[:int(argv[argv.index("--limit") + 1])]), ""
+        answer = {"workflow list": self._workflow_list, "run view": self._run_view}.get(" ".join(argv[1:3]), self._run_list)
+        return answer(argv)
+
+    def _git(self, argv):
+        if "log" not in argv:
+            return 0, self.places.get(argv[2], self.gitdir) + "\n", ""
+        self.logs.append(argv)
+        code, out = self.log.get(argv[-1], (0, "")) if isinstance(self.log, dict) else self.log
+        return code, out, "" if code == 0 else "fatal: bad revision"
+
+    def _workflow_list(self, argv):
+        return 0, json.dumps(self.workflows), ""
+
+    def _run_view(self, argv):
+        if self.view_err:
+            return 1, "", self.view_err
+        if argv[3] == "--job":
+            return 0, self.logs_of.get(int(argv[4]), ""), ""
+        return 0, json.dumps({"jobs": self.jobs.get(int(argv[3]), [])}), ""
+
+    def _run_list(self, argv):
+        """gh run list。--status と --event で絞り、--limit 件まで返す。"""
+        def given(flag):
+            return argv[argv.index(flag) + 1] if flag in argv else None
+        status, event = given("--status"), given("--event")
+        got = [x for x in self.runs.get(int(given("--workflow")), [])
+               if status in (None, x["conclusion"]) and event in (None, x["event"])]
+        return 0, json.dumps(got[:int(given("--limit"))]), ""
 
 
 def setup(asks=()):
@@ -225,56 +235,70 @@ def red_range_later():
     check(code == 0 and "API rate limit" in out, f"job を読む所の利用制限を赤の知らせにした: {code} {out}")
 
 
-def told_while_open():
+def _second_look(rows):
+    """受信箱のログが rows の置き場で、同じ赤（KEY）を 2 度見たときの、2 度目の (終わりの値, 出力)。"""
+    fake = Fake(setup(rows), [TEST], RED_ONLY)
+    go(fake)
+    return go(fake)
+
+
+# 回したまま開いているタスク。OLD は回してから REPEAT を過ぎ、NEW は REPEAT の内。STALE は、後から来たのに REPEAT を過ぎた物
+OLD = {"kind": "ask", "status": "queued", "id": "20261017-000000-bbbbbb", "title": TITLE,
+       "at": (NOW - cw.REPEAT - datetime.timedelta(hours=2)).timestamp()}
+NEW = dict(OLD, id="20261019-000000-cccccc", at=(NOW - cw.REPEAT + datetime.timedelta(hours=2)).timestamp())
+STALE = NEW | {"at": OLD["at"]}
+
+
+def _told_only_new_item():
+    """タスクが開いている間は黙り、新しい件が出れば、その件だけを知らせる。"""
     ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE}
-    d = setup(handed(ask))
-    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
+    fake = Fake(setup(handed(ask)), [TEST], dict(RED_ONLY))
     check(go(fake)[0] == 1, "最初の赤を知らせない")
     code, out = go(fake)
     check(code == 0 and "知らせ済み" in out, f"タスクが開いているのに知らせ直した: {code} {out}")
-    moved = {"id": 2, "name": "cover-moved", "path": ".github/workflows/cover-moved.yml", "state": "active"}
-    fake.workflows.append(moved)
+    fake.workflows.append({"id": 2, "name": "cover-moved", "path": ".github/workflows/cover-moved.yml", "state": "active"})
     fake.runs[2] = [r(20, "failure", "d", event="schedule")]
     code, out = go(fake)
     check(code == 1 and "cover-moved" in out and "test.yml" not in out, f"新しい件だけを知らせない: {out}")
-    # 回した時刻が在り、REPEAT の内なら黙り、過ぎたら同じ件を、開いたタスクのタスク番号を添えて知らせ直す
-    old = {"kind": "ask", "status": "queued", "id": "20261017-000000-bbbbbb", "title": TITLE,
-           "at": (NOW - cw.REPEAT - datetime.timedelta(hours=2)).timestamp()}
-    new = dict(old, id="20261019-000000-cccccc", at=(NOW - cw.REPEAT + datetime.timedelta(hours=2)).timestamp())
-    d = setup(handed(old, new))
-    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
-    go(fake)
-    code, out = go(fake)
-    check(code == 0 and f"{datetime.datetime.fromtimestamp(new['at'], datetime.timezone.utc) + cw.REPEAT:%Y-%m-%d %H:%M} UTC" in out,
+
+
+def _told_again_after_repeat():
+    """回した時刻が在り、REPEAT の内なら黙り、過ぎたら同じ件を、開いたタスクのタスク番号を添えて知らせ直す。"""
+    code, out = _second_look(handed(OLD, NEW))
+    check(code == 0 and f"{datetime.datetime.fromtimestamp(NEW['at'], datetime.timezone.utc) + cw.REPEAT:%Y-%m-%d %H:%M} UTC" in out,
           f"回してから REPEAT の内のタスクが開いているのに知らせ直した: {code} {out}")
-    d = setup(handed(new | {"at": old["at"]}, old))
-    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
-    go(fake)
-    code, out = go(fake)
-    check(code == 1 and "run 7" in out and old["id"] in out and new["id"] in out and "--withdraw" in out,
+    code, out = _second_look(handed(STALE, OLD))
+    check(code == 1 and "run 7" in out and OLD["id"] in out and NEW["id"] in out and "--withdraw" in out,
           f"開いたまま REPEAT を過ぎたタスクの件を知らせ直さない: {code} {out}")
     check("--withdraw" not in out.strip().splitlines()[-1], f"数の行が最後に無い: {out}")
-    # 人の回答待ち（--wait）のタスクは、REPEAT を過ぎても閉じよと言わず、回答待ちと訳を添える（タスク a58669）
-    wait = {"kind": "waiting", "id": old["id"], "why": "持ち主の答え", "parked": True, "at": old["at"] + 60}
-    d = setup(handed(new | {"at": old["at"]}, old) + [wait])
-    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
-    go(fake)
-    code, out = go(fake)
-    check(code == 1 and "run 7" in out and f"回答待ち（{wait['why']}）" in out and old["id"] in out and new["id"] in out,
+
+
+def _told_while_waiting():
+    """人の回答待ち（--wait）のタスクは、REPEAT を過ぎても閉じよと言わず、回答待ちと訳を添える（タスク a58669）。"""
+    wait = {"kind": "waiting", "id": OLD["id"], "why": "持ち主の答え", "parked": True, "at": OLD["at"] + 60}
+    code, out = _second_look(handed(STALE, OLD) + [wait])
+    check(code == 1 and "run 7" in out and f"回答待ち（{wait['why']}）" in out and OLD["id"] in out and NEW["id"] in out,
           f"回答待ちのタスクを、開いたまま REPEAT を過ぎた件として知らせない: {code} {out}")
-    check(old["id"] not in "".join(x for x in out.splitlines() if "--withdraw" in x),
+    check(OLD["id"] not in "".join(x for x in out.splitlines() if "--withdraw" in x),
           f"回答待ちのタスクを --withdraw で閉じよと言った: {out}")
     # 開いているのが人の回答待ちのタスクだけなら、REPEAT を過ぎても同じ件を知らせ直さず、待つ訳を添えて黙る（部署は止まっていない）
-    d = setup(handed(old) + [wait])
-    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
-    go(fake)
-    code, out = go(fake)
-    check(code == 0 and f"回答待ちのタスク {old['id']}" in out,
+    code, out = _second_look(handed(OLD) + [wait])
+    check(code == 0 and f"回答待ちのタスク {OLD['id']}" in out,
           f"開いているのが回答待ちのタスクだけなのに、REPEAT を過ぎた件として知らせ直した: {code} {out}")
+
+
+def told_while_open():
+    _told_only_new_item()
+    _told_again_after_repeat()
+    _told_while_waiting()
     print("TOLD_WHILE_OPEN_OK")
 
 
 OFTEN = f"{TEST['path']}{cw.OFTEN_KEY}"
+
+
+def _at(hm):
+    return datetime.datetime(2026, 10, 19, *hm, tzinfo=datetime.timezone.utc).timestamp()
 
 
 def waiting(ask_id):
@@ -282,37 +306,50 @@ def waiting(ask_id):
     return {"kind": "waiting", "id": ask_id, "why": "持ち主の答え", "parked": True, "at": _at((9, 6))}
 
 
-def by_cause():
-    """黙らせるのは同じ件のタスクだけ。"""
-    red = {1: [r(7, "failure", "a", "2026-10-18T10:00:00Z"), r(6, "success", "0")]}
-    ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE, "at": _at((9, 0))}
-    # ほかの件（前の緑からの赤・赤が多い）だけを載せたタスクと、鍵の行の無い前の版のタスクは、開いていても黙らせない
+def _told_dir(rows, *keys):
+    """受信箱のログが rows で、件 keys を前に知らせた（落ちた試験の名前は読めなかった）置き場。"""
+    d = setup(rows)
+    cw.save_state(os.path.join(d, cw.STATE), dict.fromkeys(keys))
+    return d
+
+
+BOTH_ASK = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE, "at": _at((9, 0))}
+
+
+def _other_cause_is_not_quiet():
+    """ほかの件（前の緑からの赤・赤が多い）だけを載せたタスクと、鍵の行の無い前の版のタスクは、開いていても黙らせない。"""
     for keys in ((f"{TEST['path']}:red:1", OFTEN), (OFTEN,), ()):
-        d = setup(handed(ask, keys=keys) + [waiting(ask["id"])])
-        fake = Fake(d, [TEST], red)
-        go(fake)
-        check(go(fake)[0] == 1, f"ほかの件のタスク {keys} が開いているだけで、赤を黙った")
-    # 赤と「赤が多い」を一緒に載せたタスクが、持ち主への問いを生んで閉じた: 問いが答え待ちでも、閉じた後に決着した赤は知らせる
-    child = {"kind": "ask", "status": "queued", "id": "20261019-000000-bbbbbb", "title": "問い", "cause": ask["id"], "at": _at((9, 5))}
-    d = setup(handed(ask, keys=(KEY, OFTEN)) + [child, waiting(child["id"]), {"kind": "deliver", "ask": ask["id"], "at": _at((9, 10))}])
-    cw.save_state(os.path.join(d, cw.STATE), {KEY: None, OFTEN: None})
-    fake = Fake(d, [TEST], {1: list(red[1])})
+        check(_second_look(handed(BOTH_ASK, keys=keys) + [waiting(BOTH_ASK["id"])])[0] == 1,
+              f"ほかの件のタスク {keys} が開いているだけで、赤を黙った")
+
+
+def _question_of_closed_ask():
+    """赤と「赤が多い」を一緒に載せたタスクが、持ち主への問いを生んで閉じた: 問いが答え待ちでも、閉じた後に決着した赤は知らせる。"""
+    child = {"kind": "ask", "status": "queued", "id": "20261019-000000-bbbbbb", "title": "問い", "cause": BOTH_ASK["id"], "at": _at((9, 5))}
+    closed = {"kind": "deliver", "ask": BOTH_ASK["id"], "at": _at((9, 10))}
+    d = _told_dir(handed(BOTH_ASK, keys=(KEY, OFTEN)) + [child, waiting(child["id"]), closed], KEY, OFTEN)
+    fake = Fake(d, [TEST], {1: list(RED_ONLY[1])})
     code, out = go(fake)
     check(code == 0, f"閉じる前に決着した赤を知らせ直した: {code} {out}")
     fake.runs[1].insert(0, r(8, "failure", "b", "2026-10-19T11:00:00Z"))
     code, out = go(fake)
     check(code == 1 and "run 8" in out, f"「赤が多い」の回答待ちが、閉じた後に決着した赤を黙らせた: {code} {out}")
-    # 赤を直すタスクそのもの（回したタスク）が答え待ちなら、同じ赤は黙る
-    d2 = setup(handed(ask, keys=(KEY, OFTEN)) + [waiting(ask["id"])])
-    cw.save_state(os.path.join(d2, cw.STATE), {KEY: None, OFTEN: None})
-    code, out = go(Fake(d2, [TEST], red))
-    check(code == 0, f"回したタスクそのものが答え待ちなのに、同じ赤を知らせ直した: {code} {out}")
     # 「赤が多い」の件そのものは、その問いの答えを待つ間は黙る
     log = cw.mine(os.path.join(d, *cw.deliver.INBOX), lambda place: None)
     got = {key: [x["id"] for x in cw.covering(log, key)[0]] for key in (KEY, OFTEN)}
     check(got == {KEY: [], OFTEN: [child["id"]]}, f"回答待ちの問いを、「赤が多い」の件のタスクとして数えない: {got}")
+
+
+def by_cause():
+    """黙らせるのは同じ件のタスクだけ。"""
+    _other_cause_is_not_quiet()
+    _question_of_closed_ask()
+    # 赤を直すタスクそのもの（回したタスク）が答え待ちなら、同じ赤は黙る
+    d = _told_dir(handed(BOTH_ASK, keys=(KEY, OFTEN)) + [waiting(BOTH_ASK["id"])], KEY, OFTEN)
+    code, out = go(Fake(d, [TEST], RED_ONLY))
+    check(code == 0, f"回したタスクそのものが答え待ちなのに、同じ赤を知らせ直した: {code} {out}")
     # 出力の鍵の行が、次の回の見分けに通る
-    out = go(Fake(setup(), [TEST], red))[1]
+    out = go(Fake(setup(), [TEST], RED_ONLY))[1]
     check(cw.keys_of(out) == {KEY}, f"知らせた件の鍵を出力から読めない: {out}")
     print("BY_CAUSE_OK")
 
@@ -322,42 +359,63 @@ def _log_of(name, *lines):
     return "".join(f"{name}\ttests/run.sh\t2026-10-18T10:00:00.1234567Z {x}\n" for x in lines)
 
 
-def grown():
-    """赤が続く間の、落ちた試験の顔ぶれ。タスクは開いたまま。"""
-    ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE}
-    a, b, c = "ERROR: test_a (m.A.test_a)", "FAIL: m.B.test_b", "FAIL: test_c (m.C.test_c) (spelled='/tmp/x')"
-    d = setup(handed(ask))
-    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]}, jobs={7: [job("ubuntu", "failure", 1, 70)]})
-    fake.logs_of[70] = _log_of("ubuntu", a)
-    code, out = go(fake)
-    check(code == 1 and "m.A.test_a" in out and told(d) == {KEY: ["m.A.test_a"]}, f"落ちた試験の名前を出して覚えない: {code} {out} {told(d)}")
+class _GrowingRed:
+    """最後の緑（run 6）の後に赤が続く workflow の見張り。タスクは開いたまま。"""
 
-    def later(i, *jobs):
-        fake.runs[1].insert(0, r(i, "failure", "b"))
-        fake.jobs[i] = [job(name, how, 0 if lines is None else 1, i * 10 + n) for n, (name, how, lines) in enumerate(jobs)]
-        fake.logs_of.update({i * 10 + n: _log_of(name, *(lines or [])) for n, (name, _, lines) in enumerate(jobs)})
-        return go(fake)
-    code, out = later(8, ("ubuntu", "failure", [a]), ("windows", "failure", [a]))
+    def __init__(self):
+        self.d = setup(handed({"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE}))
+        self.fake = Fake(self.d, [TEST], {1: [r(6, "success", "0")]})
+
+    def look(self):
+        """見張りを 1 回回した (終わりの値, 出力, 知らせた件の鍵 → 覚えた名前)。"""
+        code, out = go(self.fake)
+        return code, out, told(self.d)
+
+    def later(self, i, *jobs):
+        """赤の run i が足された後の look。jobs は (job の名前, 結論, 落ちた step のログの行。step が無ければ None) の並び。"""
+        self.fake.runs[1].insert(0, r(i, "failure", "b"))
+        self.fake.jobs[i] = [job(name, how, 0 if lines is None else 1, i * 10 + n) for n, (name, how, lines) in enumerate(jobs)]
+        self.fake.logs_of.update({i * 10 + n: _log_of(name, *(lines or [])) for n, (name, _, lines) in enumerate(jobs)})
+        return self.look()
+
+
+def _grown_names(red):
+    """試験の名前の読める赤。増えた名前だけを知らせ、直った名前は忘れる。"""
+    a, b, c = "ERROR: test_a (m.A.test_a)", "FAIL: m.B.test_b", "FAIL: test_c (m.C.test_c) (spelled='/tmp/x')"
+    code, out, names = red.later(7, ("ubuntu", "failure", [a]))
+    check(code == 1 and "m.A.test_a" in out and names == {KEY: ["m.A.test_a"]}, f"落ちた試験の名前を出して覚えない: {code} {out} {names}")
+    code, out, _ = red.later(8, ("ubuntu", "failure", [a]), ("windows", "failure", [a]))
     check(code == 0, f"顔ぶれの同じ赤（ほかの OS の同じ試験）を知らせ直した: {code} {out}")
     # 増えた名前は、落ちた試験の一覧と、増えた物の一覧に 2 度出る
-    code, out = later(9, ("ubuntu", "failure", [a, b]))
+    code, out, _ = red.later(9, ("ubuntu", "failure", [a, b]))
     check(code == 1 and (out.count("m.A.test_a"), out.count("m.B.test_b")) == (1, 2), f"落ちた試験が増えたのに、増えた名前を添えて知らせない: {code} {out}")
-    code, out = later(10, ("ubuntu", "failure", [b]), ("windows", "cancelled", None))
-    check(code == 0 and told(d) == {KEY: ["m.A.test_a", "m.B.test_b"]}, f"取り消された job の在る回に、見えない試験を直ったと見た: {code} {out} {told(d)}")
-    code, out = later(11, ("ubuntu", "failure", [b]))
-    check(code == 0 and told(d) == {KEY: ["m.B.test_b"]}, f"直った試験を忘れない: {code} {out} {told(d)}")
-    code, out = later(12, ("ubuntu", "failure", [a, b, c]))
+    code, out, names = red.later(10, ("ubuntu", "failure", [b]), ("windows", "cancelled", None))
+    check(code == 0 and names == {KEY: ["m.A.test_a", "m.B.test_b"]}, f"取り消された job の在る回に、見えない試験を直ったと見た: {code} {out} {names}")
+    code, out, names = red.later(11, ("ubuntu", "failure", [b]))
+    check(code == 0 and names == {KEY: ["m.B.test_b"]}, f"直った試験を忘れない: {code} {out} {names}")
+    code, out, _ = red.later(12, ("ubuntu", "failure", [a, b, c]))
     check(code == 1 and out.count("m.B.test_b") == 1 and out.count("m.A.test_a, m.C.test_c") == 1, f"直った後にまた落ちた試験を、増えたと数えない: {code} {out}")
-    code, out = later(13, ("lint", "failure", ["名前の無い失敗"]))
+
+
+def _grown_without_names(red):
+    """試験の名前を読めない赤。job と step・行の字を名前の代わりにする。"""
+    code, out, _ = red.later(13, ("lint", "failure", ["名前の無い失敗"]))
     check(code == 1 and ": lint " in out, f"試験の名前の無い job は、job と落ちた step を名前にする: {code} {out}")
-    code, out = later(14, ("lint", "failure", ["名前の無い失敗"]), ("windows", "cancelled", []))
+    code, out, _ = red.later(14, ("lint", "failure", ["名前の無い失敗"]), ("windows", "cancelled", []))
     check(code == 1 and ": windows " in out, f"step の途中で打ち切られた job を、増えたと数えない: {code} {out}")
-    code, out = later(15, ("ubuntu", "failure", [a, "  FAIL shellcheck x"]))
+    code, out, _ = red.later(15, ("ubuntu", "failure", ["ERROR: test_a (m.A.test_a)", "  FAIL shellcheck x"]))
     check(code == 1 and "shellcheck x" in out, f"名前の区切りの無い赤の行を、落ちた物に数えない: {code} {out}")
+
+
+def grown():
+    """赤が続く間の、落ちた試験の顔ぶれ。タスクは開いたまま。"""
+    red = _GrowingRed()
+    _grown_names(red)
+    _grown_without_names(red)
     # ログを読めない回は、覚えた名前を消さず、増えたとも見ない
-    before, fake.view_err = told(d), "HTTP 502"
-    code, out = go(fake)
-    check(code == 0 and told(d) == before, f"ログを読めない回に、覚えた名前を替えたか知らせ直した: {code} {out} {told(d)}")
+    before, red.fake.view_err = told(red.d), "HTTP 502"
+    code, out, names = red.look()
+    check(code == 0 and names == before, f"ログを読めない回に、覚えた名前を替えたか知らせ直した: {code} {out} {names}")
     print("GROWN_OK")
 
 
@@ -390,10 +448,6 @@ REOPEN_ASK = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa",
 def _log(d, *rows):
     with open(os.path.join(d, *cw.deliver.INBOX, cw.deliver.LOG), "a", encoding="utf-8") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in rows)
-
-
-def _at(hm):
-    return datetime.datetime(2026, 10, 19, *hm, tzinfo=datetime.timezone.utc).timestamp()
 
 
 HELD = {"kind": "ask", "status": "sent", "id": "20261019-000000-cccccc", "title": TITLE, "at": _at((8, 0))}
@@ -634,47 +688,67 @@ def commits(*pairs):
     return "".join(f"{h}\x00{body}\n\x1e\n" for h, body in pairs)
 
 
-def fixed_by_commit():
-    runs = {1: [r(42609686710, "failure", "a"), r(6, "success", "0")]}
-    fix = commits(("e8721ecb", "fix(tests): 腕に os を足す\n\n週 1 回の mutation の CI（run 42609686710）で赤だった"), ("97192de6", "chore: 版を上げる"))
+FIX = commits(("e8721ecb", "fix(tests): 腕に os を足す\n\n週 1 回の mutation の CI（run 42609686710）で赤だった"), ("97192de6", "chore: 版を上げる"))
+FIXED_RED = {1: [r(42609686710, "failure", "a"), r(6, "success", "0")]}   # FIX が番号を書いた赤
+
+
+def _fixed_is_quiet():
+    """赤の run の番号を書いた commit が後に在れば、直し済みとみて黙る。"""
     d = setup()
-    fake = Fake(d, [TEST], runs, log=(0, fix))
+    fake = Fake(d, [TEST], FIXED_RED, log=(0, FIX))
     code, out = go(fake)
     check(code == 0 and "e8721ecb" in out and "/runs/42609686710" not in out, f"run の番号を書いた commit が在るのに知らせた: {code} {out}")
     check(fake.logs and fake.logs[0][-1] == "aaaaaaaa..origin/main", f"赤の run の commit から origin/main までを読んでいない: {fake.logs}")
     check(not told(d), f"直し済みとみた赤を知らせ済みに覚えた: {told(d)}")
     # この clone で前に知らせた赤が直し済みになっても、知らせた記録は消さない（直った件を忘れるのは、赤が見えなくなったときだけ）
-    key = f"{TEST['path']}:red:6"
-    cw.save_state(os.path.join(d, cw.STATE), {key: None})
-    code, out = go(Fake(d, [TEST], runs, log=(0, fix)))
-    check(code == 0 and list(told(d)) == [key], f"知らせた赤が直し済みになったら、知らせた記録を消した: {code} {out} {told(d)}")
-    # 直し済みの赤と、ほかの workflow の直していない赤が並べば、直していない方だけを知らせて覚える
+    d = _told_dir((), KEY)
+    code, out = go(Fake(d, [TEST], FIXED_RED, log=(0, FIX)))
+    check(code == 0 and list(told(d)) == [KEY], f"知らせた赤が直し済みになったら、知らせた記録を消した: {code} {out} {told(d)}")
+
+
+def _fixed_beside_other_red():
+    """直し済みの赤と、ほかの workflow の直していない赤が並べば、直していない方だけを知らせて覚える。"""
     moved = {"id": 2, "name": "cover-moved", "path": ".github/workflows/cover-moved.yml", "state": "active"}
-    both = {**runs, 2: [r(42609686720, "failure", "c"), r(5, "success", "0")]}
-    d2 = setup()
-    code, out = go(Fake(d2, [TEST, moved], both, log={"aaaaaaaa..origin/main": (0, fix)}))
-    check(code == 1 and "/runs/42609686720" in out and "/runs/42609686710" not in out and list(told(d2)) == [f"{moved['path']}:red:5"],
-          f"直し済みの赤とほかの赤が並ぶ回に、直していない赤だけを知らせて覚えない: {code} {out} {told(d2)}")
+    both = {**FIXED_RED, 2: [r(42609686720, "failure", "c"), r(5, "success", "0")]}
+    d = setup()
+    code, out = go(Fake(d, [TEST, moved], both, log={"aaaaaaaa..origin/main": (0, FIX)}))
+    check(code == 1 and "/runs/42609686720" in out and "/runs/42609686710" not in out and list(told(d)) == [f"{moved['path']}:red:5"],
+          f"直し済みの赤とほかの赤が並ぶ回に、直していない赤だけを知らせて覚えない: {code} {out} {told(d)}")
+
+
+def _not_fixed():
+    """番号の桁が違うか、git log を読めなければ、直し済みとみない。"""
     near = commits(("1111111a", "run 426096867101 と 142609686710 の話"))
-    code, out = go(Fake(setup(), [TEST], runs, log=(0, near)))
+    code, out = go(Fake(setup(), [TEST], FIXED_RED, log=(0, near)))
     check(code == 1 and "/runs/42609686710" in out, f"桁の違う番号を直し済みと読んだ: {code} {out}")
-    code, out = go(Fake(setup(), [TEST], runs, log=(128, "")))
+    code, out = go(Fake(setup(), [TEST], FIXED_RED, log=(128, "")))
     check(code == 1 and "/runs/42609686710" in out, f"git log が読めない回に直し済みとみて黙った: {code} {out}")
+
+
+def _fixed_then_red_again():
+    """直しの commit が在る後に、別の run が赤で決着した。直しがその run の commit より後かどうかで見分ける。"""
+    last = r(42609686799, "failure", "b", "2026-10-19T03:00:00Z")
+    newer = {1: [last, *FIXED_RED[1]]}
     # 直しより後の commit b の run が赤で決着した: b より後に番号を書いた commit は無い
-    newer = {1: [r(42609686799, "failure", "b", "2026-10-19T03:00:00Z"), *runs[1]]}
-    fake = Fake(d, [TEST], newer, log={"aaaaaaaa..origin/main": (0, fix)})
+    fake = Fake(_told_dir((), KEY), [TEST], newer, log={"aaaaaaaa..origin/main": (0, FIX)})
     code, out = go(fake)
     check(code == 1 and "/runs/42609686799" in out and fake.logs[0][-1] == "bbbbbbbb..origin/main",
           f"直しを含む commit の赤の run を、その run の commit から読み直して知らせない: {code} {out} {fake.logs}")
     # 直しより前の commit b の run が、直しの後に赤で決着した: b より後の直しの commit が、続いた赤の前の run の番号を書いている
-    fake = Fake(setup(), [TEST], newer, log={"bbbbbbbb..origin/main": (0, fix)})
-    code, out = go(fake)
+    code, out = go(Fake(setup(), [TEST], newer, log={"bbbbbbbb..origin/main": (0, FIX)}))
     check(code == 0 and "e8721ecb" in out and "/runs/42609686799" not in out,
           f"直しより前の commit の赤の run を、続いた赤の番号を書いた直しが後に在るのに知らせた: {code} {out}")
     # 最後の緑より前の赤（終わった赤の続き）の番号は、今の赤の直しと読まない
-    old = {1: [r(42609686799, "failure", "b", "2026-10-19T03:00:00Z"), r(6, "success", "0"), r(42609686710, "failure", "a")]}
-    code, out = go(Fake(setup(), [TEST], old, log={"bbbbbbbb..origin/main": (0, fix)}))
+    old = {1: [last, r(6, "success", "0"), r(42609686710, "failure", "a")]}
+    code, out = go(Fake(setup(), [TEST], old, log={"bbbbbbbb..origin/main": (0, FIX)}))
     check(code == 1 and "/runs/42609686799" in out, f"最後の緑より前の赤の番号を、今の赤の直しと読んだ: {code} {out}")
+
+
+def fixed_by_commit():
+    _fixed_is_quiet()
+    _fixed_beside_other_red()
+    _not_fixed()
+    _fixed_then_red_again()
     print("FIXED_BY_COMMIT_OK")
 
 

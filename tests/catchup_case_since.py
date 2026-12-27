@@ -490,6 +490,15 @@ def _commit():
     return verdict("COMMIT", want, out)
 
 
+def _wired_outputs(run, kind):
+    """差し替えた main() を場面ごとに回した (終わりの値, 出力)。kind["local"] は番号の無いときの行き先（commit か none）。"""
+    got = {"commit_focus": run(["HEAD", "指摘", "CI"]), "commit_map": run(["HEAD", "地図"]),
+           "commit_switch": run(["HEAD", "--switch", "--full"])}
+    kind["local"] = "none"
+    return got | {"none_map": run(["this", "地図"]), "none_frame": run(["this", "--frame", "x.py"]),
+                  "none_switch": run(["this", "--switch"])}
+
+
 @case("main-wiring")
 def _main_wiring():
     """main() の受け口の配線。commit・PR も番号も無いブランチ（none）で、焦点の断りは人の語（指摘・地図・CI）で
@@ -512,26 +521,25 @@ def _main_wiring():
             return None, str(e)
         return rc, buf.getvalue()
     try:
-        rc1, out1 = run(["HEAD", "指摘", "CI"])
-        rc2, out2 = run(["HEAD", "地図"])
-        rc3, out3 = run(["HEAD", "--switch", "--full"])
-        kind["local"] = "none"
-        rc4, out4 = run(["this", "地図"])
-        rc5, out5 = run(["this", "--frame", "x.py"])
-        rc6, out6 = run(["this", "--switch"])
+        got = _wired_outputs(run, kind)
     finally:
         catchup.catchup_fetch.resolve_target, catchup.catchup_local.render_commit, catchup.catchup_local.render_no_target = saved
+    rc = {name: code for name, (code, _) in got.items()}
+    out = {name: text for name, (_, text) in got.items()}
     want = {
-        "commit_note_in_ja": rc1 == 0 and "（指摘・CI の入力データは PR / issue のもの。commit にはない）" in out1
-                             and "threads" not in out1 and "COMMIT" in out1,
-        "commit_map_no_note": rc2 == 0 and "入力データは PR / issue のもの" not in out2,
-        "commit_switch_full": rc3 == 0 and "切り替える先がない" in out3 and "full=True" in out3,
-        "none_note_in_ja": rc4 == 0 and "（地図 の入力データは PR / issue のもの。今のブランチには PR がない）" in out4
-                           and "map" not in out4 and "NONE" in out4,
-        "none_frame_stops": rc5 is None and "PR か commit" in out5 and "what-am-i-doing.py --frame" in out5,
-        "none_switch_note": rc6 == 0 and "ブランチ: this では切り替えない（今のブランチのまま）" in out6,
+        "commit_note_in_ja": rc["commit_focus"] == 0 and "threads" not in out["commit_focus"] and "COMMIT" in out["commit_focus"]
+                             and "（指摘・CI の入力データは PR / issue のもの。commit にはない）" in out["commit_focus"],
+        "commit_map_no_note": rc["commit_map"] == 0 and "入力データは PR / issue のもの" not in out["commit_map"],
+        "commit_switch_full": rc["commit_switch"] == 0 and "切り替える先がない" in out["commit_switch"]
+                              and "full=True" in out["commit_switch"],
+        "none_note_in_ja": rc["none_map"] == 0 and "map" not in out["none_map"] and "NONE" in out["none_map"]
+                           and "（地図 の入力データは PR / issue のもの。今のブランチには PR がない）" in out["none_map"],
+        "none_frame_stops": rc["none_frame"] is None and "PR か commit" in out["none_frame"]
+                            and "what-am-i-doing.py --frame" in out["none_frame"],
+        "none_switch_note": rc["none_switch"] == 0
+                            and "ブランチ: this では切り替えない（今のブランチのまま）" in out["none_switch"],
     }
-    return verdict("WIRING", want, out1 + out4 + (out5 or ""))
+    return verdict("WIRING", want, out["commit_focus"] + out["none_map"] + (out["none_frame"] or ""))
 
 
 def _patch_branch_wiring(state):

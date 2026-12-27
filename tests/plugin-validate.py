@@ -158,12 +158,12 @@ def self_check():
 
 
 def official_report(claude):
-    """公式の検査 claude plugin validate の結果の JSON。JSON でなければ ValueError(出力を添える)。"""
+    """公式の検査 claude plugin validate の結果の JSON。JSON でなければ、出力を添えて 1 で終わる。"""
     run = subprocess.run([claude, "plugin", "validate", str(ROOT), "--json"], capture_output=True, text=True, encoding="utf-8")
     try:
         return json.loads(run.stdout)
     except json.JSONDecodeError:
-        raise ValueError(f"公式の検査の出力が JSON でない（終了の値 {run.returncode}）:\n{run.stdout}{run.stderr}")
+        sys.exit(f"公式の検査の出力が JSON でない（終了の値 {run.returncode}）:\n{run.stdout}{run.stderr}")
 
 
 def repo_gaps(entry, mk):
@@ -184,11 +184,7 @@ def main():
     if not claude:
         print("PATH に claude（Claude Code）が無い。CI は test.yml の validate の job が入れる", file=sys.stderr)
         return 2
-    try:
-        report = official_report(claude)
-    except ValueError as exc:
-        print(exc, file=sys.stderr)
-        return 1
+    report = official_report(claude)
     mk = json.loads((ROOT/".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
     listed = {p["name"]: p for p in mk["plugins"]}
     assert EXEMPT <= set(listed), f"外す物 {sorted(EXEMPT - set(listed))} が marketplace.json に無い（外す一覧から消す）"

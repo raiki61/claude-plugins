@@ -543,8 +543,8 @@ class RealGitConfig(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self.saved_env)))
 
-    def git(self, *args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.top, check=True,
+    def git(self, *args, cwd=None):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd or self.top, check=True,
                        capture_output=True, stdin=subprocess.DEVNULL)
 
     def write(self, rel, data):
@@ -628,53 +628,54 @@ class RealGitConfig(unittest.TestCase):
         info = changeframe.framed_diff(changemap.frame_diff(cwd=self.top, paths=("sub/x.md",)) or "").get("sub/x.md")
         self.assertTrue(info and info["new"])
 
-    def test_reader_rename_setting_cannot_change_the_tree_or_the_frames(self):
-        """改名の探し方（diff.renames・status.renames）を読み手がどう設定しても、木・行数・コードブロックは設定の無いときと同じ。
-        材料は、1 つの元を複写と改名に割った file（a.py → b.py と c.py）と、元も変わった複写（sub/big.txt → sub/big2.txt）。
-        ローカルの add 済み（working_tree）と commit（commit_tree）の両方で見る。木の印と行数は、コードブロックの対と同じ組で数える。"""
+    def _renamed_and_copied(self, value):
+        """1 つの元を複写と改名に割った file（a.py → b.py と c.py）と、元も変わった複写（sub/big.txt → sub/big2.txt）を持つ
+        リポジトリの (add しただけのときの木, commit した後の木, コードブロック)。value は改名の探し方の設定（None なら設定しない）。"""
         body = "".join(f"v{i}=1\n" for i in range(1, 61)).encode()
         big = "".join(f"{i}\n" for i in range(1, 51)).encode()
+        top = os.path.join(self.top, f"r-{value}", "repo")    # 木の頭はディレクトリ名なので揃える
+        os.makedirs(os.path.join(top, "sub"))
+
+        def add(files):
+            for rel, data in files.items():
+                pathlib.Path(top, rel).write_bytes(data)
+            self.git("add", "-A", cwd=top)
+        self.git("init", "-q", cwd=top)
+        for key in ("diff.renames", "status.renames") if value else ():
+            self.git("config", key, value, cwd=top)
+        add({"a.py": body, "sub/big.txt": big})
+        self.git("commit", "-qm", "1", cwd=top)
+        self.git("mv", "a.py", "c.py", cwd=top)
+        add({"b.py": body + b"x=1\n", "c.py": body + b"y=2\nz=3\n", "sub/big2.txt": big, "sub/big.txt": big + b"51\n"})
+        staged = "\n".join(changemap.working_tree(top)[1])
+        self.git("commit", "-qm", "2", cwd=top)
+        rev = localgit.commit_range(localgit.commit_oid("HEAD", top), top)
+        frames = changemap.frames_section(top, ["b.py", "c.py", "sub/big2.txt"], rev=rev, new_from_file=False)
+        return staged, "\n".join(changemap.commit_tree(rev, top)[1]), "\n".join(frames)
+
+    def _assert_renamed_and_copied(self, staged, committed, frames):
+        """_renamed_and_copied の木の印と行数・コードブロックの中身が、改名 1 つ・複写 2 つの読みになっている。"""
+        for tree in (staged, committed):
+            self.assertRegex(tree, r"(?m)^~\s+b\.py\s+\+1  旧: a\.py$")
+            self.assertRegex(tree, r"(?m)^\+\s+c\.py\s+\+62$")
+            self.assertRegex(tree, r"(?m)^\s*\+\s+big2\.txt\s+\+50$")
+            self.assertRegex(tree, r"(?m)^\s*~\s+big\.txt\s+\+1$")
+        b_frame, rest = frames.split("=== c.py")
+        c_frame, big2_frame = rest.split("=== sub/big2.txt")
+        self.assertIn("x=1", b_frame)                           # b は a との差（x=1 の所だけ）
+        self.assertNotIn("| v1=1", b_frame)
+        self.assertIn("| v1=1", c_frame)                        # c と big2 は新規の中身
+        self.assertIn("50", big2_frame)
+        self.assertNotIn("中身が diff にない", frames)
+
+    def test_reader_rename_setting_cannot_change_the_tree_or_the_frames(self):
+        """改名の探し方（diff.renames・status.renames）を読み手がどう設定しても、木・行数・コードブロックは設定の無いときと同じ。
+        ローカルの add 済み（working_tree）と commit（commit_tree）の両方で見る。木の印と行数は、コードブロックの対と同じ組で数える。"""
         seen = {}
         for value in (None, "false", "true", "copies"):
             with self.subTest(renames=value):
-                top = os.path.join(self.top, f"r-{value}", "repo")    # 木の頭はディレクトリ名なので揃える
-                os.makedirs(os.path.join(top, "sub"))
-                git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=top,  # noqa: E731
-                                                check=True, capture_output=True, stdin=subprocess.DEVNULL)
-                put = lambda rel, data: pathlib.Path(top, rel).write_bytes(data)  # noqa: E731
-                git("init", "-q")
-                if value:
-                    git("config", "diff.renames", value)
-                    git("config", "status.renames", value)
-                put("a.py", body)
-                put("sub/big.txt", big)
-                git("add", "-A")
-                git("commit", "-qm", "1")
-                put("b.py", body + b"x=1\n")
-                git("mv", "a.py", "c.py")
-                put("c.py", body + b"y=2\nz=3\n")
-                put("sub/big2.txt", big)
-                put("sub/big.txt", big + b"51\n")
-                git("add", "-A")
-                staged = "\n".join(changemap.working_tree(top)[1])
-                git("commit", "-qm", "2")
-                rev = localgit.commit_range(localgit.commit_oid("HEAD", top), top)
-                committed = "\n".join(changemap.commit_tree(rev, top)[1])
-                frames = "\n".join(changemap.frames_section(top, ["b.py", "c.py", "sub/big2.txt"], rev=rev,
-                                                            new_from_file=False))
-                for tree in (staged, committed):
-                    self.assertRegex(tree, r"(?m)^~\s+b\.py\s+\+1  旧: a\.py$")
-                    self.assertRegex(tree, r"(?m)^\+\s+c\.py\s+\+62$")
-                    self.assertRegex(tree, r"(?m)^\s*\+\s+big2\.txt\s+\+50$")
-                    self.assertRegex(tree, r"(?m)^\s*~\s+big\.txt\s+\+1$")
-                b_frame, rest = frames.split("=== c.py")
-                c_frame, big2_frame = rest.split("=== sub/big2.txt")
-                self.assertIn("x=1", b_frame)                           # b は a との差（x=1 の所だけ）
-                self.assertNotIn("| v1=1", b_frame)
-                self.assertIn("| v1=1", c_frame)                        # c と big2 は新規の中身
-                self.assertIn("50", big2_frame)
-                self.assertNotIn("中身が diff にない", frames)
-                seen[value] = (staged, committed, frames)
+                seen[value] = self._renamed_and_copied(value)
+                self._assert_renamed_and_copied(*seen[value])
         self.assertEqual({v: s for v, s in seen.items()}, {v: seen[None] for v in seen})
 
 

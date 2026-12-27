@@ -209,6 +209,65 @@ def _thread_speaker_and_mentions():
     return verdict("THREAD_SPEAKER_AND_MENTIONS", want, str(want))
 
 
+def _asks_picked():
+    """依頼に拾う発言。私の後の発言より前の新しい指摘・解決済みのスレッドの @me は拾わず、担当に渡した PR の指摘は担当のターン。"""
+    judge, events = catchup.catchup_judge, catchup.catchup_events
+    rev_then_me = pr(author=user(ME), comments=conn([comment(T2, ME, "明日見ます")]),
+                     reviewThreads=conn([thread("app/a.py", False, comment(T1, "rev", "ここは？"))]))
+    ev, _, _ = events.collect_events(rev_then_me, ME, "")
+    fresh = judge.find_ask(ev, rev_then_me, ME, None, True)
+    handed = pr(author=user(ME), assignees=conn([user("bob")]),
+                reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"))]))
+    done = pr(reviewThreads=conn([thread("app/c.py", True, comment(T1, "rev", "@me 名前を変えて"))]))
+    ev_done, _, _ = events.collect_events(done, ME, "")
+    return {
+        "ask_not_before_my_word": judge.find_ask(ev, rev_then_me, ME, events.ts(T2), True) is None,
+        "ask_unaddressed": bool(fresh) and fresh.get("unaddressed") is True,
+        "handed_not_my_turn": judge.my_turn(handed, ME, False) == [],
+        "resolved_mention_not_ask": judge.find_ask(ev_done, done, ME, None, False) is None,
+    }
+
+
+def _ci_material_unseen():
+    """チェックが 100 件より多い PR の、CI の材料のセクション。"""
+    head = checks(*[check_run(f"job{i}", "SUCCESS") for i in range(100)])
+    head["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 120
+    return catchup.catchup_threads.render_ci(pr(head=head), "o", "r", failures=([], 0))
+
+
+def _left_side_thread():
+    """削除された側の行へのスレッドの描いた字。"""
+    left = thread("app/m.py", False, comment(T1, "rev", "なぜ消した？"), comment(T2, ME, "不要なので"),
+                  comment(T3, "rev", "でも使っている"))
+    left["diffSide"] = "LEFT"
+    node = pr(author=user("rev"), headRefOid="bbb", allCommits=conn([commit(T1, "aaa", "最初"), commit(T3, "bbb", "次")]),
+              reviewThreads=conn([left]))
+    lines = [f"line {i}" for i in range(1, 30)]
+    since = ("diff --git a/app/m.py b/app/m.py\n--- a/app/m.py\n+++ b/app/m.py\n@@ -3 +3 @@\n-old 3\n+line 3\n")
+    return catchup.catchup_threads.render_threads(node, ME, lambda p: list(lines), diff_since=lambda p, b, h: since)
+
+
+def _side_thread_on_page():
+    """渡した PR で、担当の人が最後に返したスレッドの、HTML のページの 1 件目。"""
+    node = pr(author=user(ME), assignees=conn([user("bob")]),
+              reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "見ます"),
+                                         comment(T3, "bob", "直した"))]))
+    return catchup.catchup_page.page_threads(node, ME, "", {}, None, None, False)[0][0]
+
+
+def _empty_repo_views():
+    """commit の無いリポジトリに add だけした file が在るときの、HTML のページの差分の並び。"""
+    import os
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as top:
+        subprocess.run(["git", "init", "-q", top], check=True)
+        with open(os.path.join(top, "a.py"), "w") as f:
+            f.write("print(1)\n")
+        subprocess.run(["git", "-C", top, "add", "a.py"], check=True)
+        return catchup.catchup_page.page_local(cwd=top)["views"]
+
+
 @case("ask-conditions-and-side-threads")
 def _ask_conditions_and_side_threads():
     """依頼に拾う発言の条件と、渡した PR・削除された側のスレッドの扱い。
@@ -216,48 +275,13 @@ def _ask_conditions_and_side_threads():
     スレッドは名指しが無いと断る）。担当に渡した自分の PR の新しい指摘は担当のターン。解決済みのスレッドの @me は依頼に
     しない。CI の材料のセクションも見ていない残りを断る。削除された側の行への指摘で file まるごとを枠にしない。HTML の
     スレッドも持ち主の側の人が最後に返したと言う。commit の無いリポジトリでも HTML に未コミットの差分を出す。"""
-    import os
-    import subprocess
-    import tempfile
-    rev_then_me = pr(author=user(ME), comments=conn([comment(T2, ME, "明日見ます")]),
-                     reviewThreads=conn([thread("app/a.py", False, comment(T1, "rev", "ここは？"))]))
-    ev, _, _ = catchup.catchup_events.collect_events(rev_then_me, ME, "")
-    stale = catchup.catchup_judge.find_ask(ev, rev_then_me, ME, catchup.catchup_events.ts(T2), True)
-    fresh = catchup.catchup_judge.find_ask(ev, rev_then_me, ME, None, True)
-    handed = pr(author=user(ME), assignees=conn([user("bob")]),
-                reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"))]))
-    done = pr(reviewThreads=conn([thread("app/c.py", True, comment(T1, "rev", "@me 名前を変えて"))]))
-    ev3, _, _ = catchup.catchup_events.collect_events(done, ME, "")
-    head = checks(*[check_run(f"job{i}", "SUCCESS") for i in range(100)])
-    head["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 120
-    ci = catchup.catchup_threads.render_ci(pr(head=head), "o", "r", failures=([], 0))
-    left = thread("app/m.py", False, comment(T1, "rev", "なぜ消した？"), comment(T2, ME, "不要なので"),
-                  comment(T3, "rev", "でも使っている"))
-    left["diffSide"] = "LEFT"
-    lefty = pr(author=user("rev"), headRefOid="bbb", allCommits=conn([commit(T1, "aaa", "最初"), commit(T3, "bbb", "次")]),
-               reviewThreads=conn([left]))
-    body = "\n".join(f"line {i}" for i in range(1, 30))
-    since = ("diff --git a/app/m.py b/app/m.py\n--- a/app/m.py\n+++ b/app/m.py\n@@ -3 +3 @@\n-old 3\n+line 3\n")
-    left_out = catchup.catchup_threads.render_threads(lefty, ME, lambda p: body.split("\n"), diff_since=lambda p, b, h: since)
-    side = pr(author=user(ME), assignees=conn([user("bob")]),
-              reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "見ます"),
-                                         comment(T3, "bob", "直した"))]))
-    page = catchup.catchup_page.page_threads(side, ME, "", {}, None, None, False)[0]
-    with tempfile.TemporaryDirectory() as top:
-        subprocess.run(["git", "init", "-q", top], check=True)
-        with open(os.path.join(top, "a.py"), "w") as f:
-            f.write("print(1)\n")
-        subprocess.run(["git", "-C", top, "add", "a.py"], check=True)
-        views = [v["key"] if "key" in v else v.get("id") for v in catchup.catchup_page.page_local(cwd=top)["views"]]
-    want = {
-        "ask_not_before_my_word": stale is None,
-        "ask_unaddressed": bool(fresh) and fresh.get("unaddressed") is True,
-        "handed_not_my_turn": catchup.catchup_judge.my_turn(handed, ME, False) == [],
-        "resolved_mention_not_ask": catchup.catchup_judge.find_ask(ev3, done, ME, None, False) is None,
-        "ci_section_unseen": "取った分に赤いチェックはない（残り 20 件は見ていない）" in ci,
+    left_out = _left_side_thread()
+    side = _side_thread_on_page()
+    want = _asks_picked() | {
+        "ci_section_unseen": "取った分に赤いチェックはない（残り 20 件は見ていない）" in _ci_material_unseen(),
         "left_no_whole_file": "削除された側の行 10（base の版）への指摘" in left_out and "以降のこの file の変更" not in left_out,
-        "page_side_last": page[0].get("side_last") == "bob" and page[0]["my_turn"] is False,
-        "empty_repo_page_diff": len(views) == 1,
+        "page_side_last": side.get("side_last") == "bob" and side["my_turn"] is False,
+        "empty_repo_page_diff": len(_empty_repo_views()) == 1,
     }
     return verdict("ASK_CONDITIONS_AND_SIDE_THREADS", want, str(want) + "\n" + left_out)
 

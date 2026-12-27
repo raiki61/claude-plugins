@@ -335,54 +335,94 @@ def local_accounts():
     print("LOCAL_ACCOUNTS_OK")
 
 
-def broken_copy():
+def _failed_lines(out):
+    """出力の終わりに並べ直した「失敗 2 件」の、2 つの行。"""
+    tail = out.strip().splitlines()
+    assert tail[-3] == "失敗 2 件:", out
+    return tail[-2:]
+
+
+def _updates(calls):
+    """claude plugin update を打ったアカウントの設定のフォルダの並び。"""
+    return [env for a, env in calls if a[:3] == ["claude", "plugin", "update"]]
+
+
+def _reads_root(call):
+    """メインブランチの版の読み（リポジトリのルートへの git）か。"""
+    return call[0][:1] == ["git"] and call[0][2] == str(sp.ROOT)
+
+
+def _copy_without_manifest():
     runner, _ = world(installed=plugin_dir(whole=False))
     rc, out = run(runner, {})
     assert rc == 1, (rc, out)
-    tail = out.strip().splitlines()
-    assert tail[-3] == "失敗 2 件:" and all(x.startswith("- ") and "plugin.json が無い" in x for x in tail[-2:]), out
+    assert all(x.startswith("- ") and "plugin.json が無い" in x for x in _failed_lines(out)), out
     assert f"claude plugin update a@{MARKET} 済" not in out, out
+
+
+def _copy_of_old_version():
     runner, _ = world(version="1.0.0", main="1.1.0")   # 古い版が入った（marketplace の clone が古いままなど）
     rc, out = run(runner, {})
-    tail = out.strip().splitlines()
-    assert rc == 1 and tail[-3] == "失敗 2 件:", (rc, out)
-    assert all("版が main とそろわない: 入った版 1.0.0・main 1.1.0" in x for x in tail[-2:]), out
+    assert rc == 1, (rc, out)
+    assert all("版が main とそろわない: 入った版 1.0.0・main 1.1.0" in x for x in _failed_lines(out)), out
+    runner, _ = world()   # 版がそろえば済
+    rc, out = run(runner, {})
+    assert rc == 0 and out.count(f"claude plugin update a@{MARKET} 済（1.0.0）") == 2, out
+
+
+def _main_moves_while_spreading():
     runner, calls = world(version=lambda n: "1.1.0" if n >= 2 else "1.0.0", main="1.1.0")   # 配る間にメインブランチが進んだ
     rc, out = run(runner, {})
-    updates = [env for a, env in calls if a[:3] == ["claude", "plugin", "update"]]
-    assert rc == 0 and updates == [None, "/c/p1", None, "/c/p1"], (rc, out, updates)   # ずれたアカウントだけ 1 回配り直す
+    assert rc == 0 and _updates(calls) == [None, "/c/p1", None, "/c/p1"], (rc, out, calls)   # ずれたアカウントだけ 1 回配り直す
     assert out.count(f"claude plugin update a@{MARKET} 済（1.1.0）") == 2, out
     runner, calls = world(version=lambda n: "1.1.0" if n >= 1 else "1.0.0", main="1.1.0")
     rc, out = run(runner, {})
-    assert rc == 0 and len([a for a, _ in calls if a[:3] == ["claude", "plugin", "update"]]) == 2, out   # そろえば配り直さない
-    runner, _ = world()
-    rc, out = run(runner, {})
-    assert rc == 0 and out.count(f"claude plugin update a@{MARKET} 済（1.0.0）") == 2, out
-    runner, calls = world()   # メインブランチは全アカウントに配った後に読む（配る間にメインブランチへ入った版を、入った版が新しいのにそろわないと数えない）
+    assert rc == 0 and len(_updates(calls)) == 2, out   # そろえば配り直さない
+
+
+def _main_read_after_all_accounts():
+    """メインブランチは全アカウントに配った後に読む（配る間にメインブランチへ入った版を、入った版が新しいのにそろわないと数えない）。"""
+    runner, calls = world()
     run(runner, {})
     seq = [i for i, (a, _) in enumerate(calls) if a[:2] == ["claude", "plugin"] and a[2] in ("update", "marketplace")
            and "list" not in a]
-    reads = [i for i, (a, _) in enumerate(calls) if a[:1] == ["git"] and a[2] == str(sp.ROOT)]
+    reads = [i for i, call in enumerate(calls) if _reads_root(call)]
     assert reads and min(reads) > max(seq), calls
-    for got in (HEAD[:12], FOLDER[:12]):   # version の無いプラグインは、main の commit とフォルダを最後に触った commit のどちらに合っても済
+
+
+def _copy_without_version():
+    """version の無いプラグインは、main の commit とフォルダを最後に触った commit のどちらに合っても済。"""
+    for got in (HEAD[:12], FOLDER[:12]):
         runner, _ = world(version=got, main=SHA)
         rc, out = run(runner, {})
         assert rc == 0 and out.count(f"claude plugin update a@{MARKET} 済（{got}）") == 2, out
     runner, _ = world(version="0123456789ab", main=SHA)   # どちらとも違えば（古い SHA が入った）失敗
     rc, out = run(runner, {})
-    tail = out.strip().splitlines()
-    assert rc == 1 and tail[-3] == "失敗 2 件:", (rc, out)
-    assert all(f"版が main とそろわない: 入った版 0123456789ab・main {min(HEAD[:12], FOLDER[:12])} か " in x for x in tail[-2:]), out
-    runner, calls = world(main=None)   # メインブランチの版を読めなければ、照合できないので失敗に数える
+    assert rc == 1, (rc, out)
+    want = f"版が main とそろわない: 入った版 0123456789ab・main {min(HEAD[:12], FOLDER[:12])} か "
+    assert all(want in x for x in _failed_lines(out)), out
+
+
+def _main_unreadable():
+    runner, _ = world(main=None)   # メインブランチの版を読めなければ、照合できないので失敗に数える
     rc, out = run(runner, {})
     assert rc == 1 and "main の版を読めない" in out.strip().splitlines()[-1], out
     runner, calls = world(main=None)
     rc, out = run(runner, {"dry_run": True})   # 空打ちではメインブランチを読みに行かない
-    assert rc == 0 and not [a for a, _ in calls if a[:1] == ["git"] and a[2] == str(sp.ROOT)], out
+    assert rc == 0 and not [call for call in calls if _reads_root(call)], out
+
+
+def broken_copy():
+    _copy_without_manifest()
+    _copy_of_old_version()
+    _main_moves_while_spreading()
+    _main_read_after_all_accounts()
+    _copy_without_version()
+    _main_unreadable()
     print("BROKEN_COPY_OK")
 
 
-def mend_clone():
+def _mends_before_update():
     runner, calls = world(gone="attention/README.md\ntiers/README.md\n")
     rc, out = run(runner, {})
     assert rc == 0, out
@@ -390,38 +430,56 @@ def mend_clone():
     assert seq[:3] == [["git", "-C", "/m/mine", "ls-files", "--deleted"], ["git", "-C", "/m/mine", "checkout", "--", "."],
                        ["claude", "plugin", "update", f"a@{MARKET}"]], seq   # 戻してから更新する
     assert "main: marketplace の clone の作業ツリーに 2 個のファイルが無いので戻す 済" in out, out
+
+
+def _mends_only_when_needed():
     runner, calls = world()
     run(runner, {})
     assert not [a for a, _ in calls if a[:4] == ["git", "-C", "/m/mine", "checkout"]], calls   # 欠けが無ければ触らない
     runner, calls = world(gone="a\n")
     rc, out = run(runner, {"dry_run": True})
     assert rc == 0 and "無いので戻す（空打ち）" in out and not [a for a, _ in calls if "checkout" in a], out
-    # 別の会話が取り直している間で clone の置き場が無いときは、失敗に数えずに進む。置き場が在って git が落ちたときは失敗に数える
-    missing = tempfile.mkdtemp()
-    os.rmdir(missing)   # どの機械でも無い置き場
-    for where, code, installed in ((missing, 0, None), (plugin_dir(), 1, None), (missing, 1, plugin_dir(whole=False))):
-        runner, calls = world(installed=installed)
-        def lost(argv, env=None):
-            if argv[:4] == ["claude", "plugin", "marketplace", "list"]:
-                return 0, json.dumps([{"name": MARKET, "installLocation": where}])
-            if argv[:4] == ["git", "-C", where, "ls-files"]:
-                return 128, f"fatal: cannot change to '{where}': No such file or directory"
-            return runner(argv, env)
-        rc, out = run(lost, {}, local='skip = ["plugins1"]\nno_install = ["gone", "attention"]\n')
-        assert rc == code and ("clone が無いので欠けを確かめずに進む" in out) == (where == missing), (where, out)
-        assert ("clone の欠けを確かめられない 失敗" in out) == (where != missing), (where, out)
-        assert ("plugin.json が無い" in out) == bool(installed), (where, out)   # 置き場が無くても欠けた写しは失敗に数える
-        assert [a for a, _ in calls if a[:3] == ["claude", "plugin", "update"]], calls   # どちらでもプラグインの更新は打つ
-    # clone が無い間は main で足したプラグインを入れられないので、main に在って入っていない物は失敗に数える
-    runner, calls = world()
-    def blind(argv, env=None):
+
+
+def _clone_at(runner, where):
+    """marketplace の clone の置き場が where で、そこで git が落ちる runner。ほかは runner に回す。"""
+    def call(argv, env=None):
         if argv[:4] == ["claude", "plugin", "marketplace", "list"]:
-            return 0, json.dumps([{"name": MARKET, "installLocation": missing}])
-        if argv[:4] == ["git", "-C", missing, "ls-files"]:
-            return 128, f"fatal: cannot change to '{missing}': No such file or directory"
+            return 0, json.dumps([{"name": MARKET, "installLocation": where}])
+        if argv[:4] == ["git", "-C", where, "ls-files"]:
+            return 128, f"fatal: cannot change to '{where}': No such file or directory"
         return runner(argv, env)
-    rc, out = run(blind, {})
+    return call
+
+
+def _clone_unreadable(where, missing, whole):
+    """置き場 where の clone の欠けを確かめられない回。missing は置き場が無いか、whole は入った写しが欠けていないか。"""
+    runner, calls = world(installed=plugin_dir(whole=whole))
+    rc, out = run(_clone_at(runner, where), {}, local='skip = ["plugins1"]\nno_install = ["gone", "attention"]\n')
+    assert rc == (0 if missing and whole else 1), (where, out)
+    assert ("clone が無いので欠けを確かめずに進む" in out) == missing, (where, out)
+    assert ("clone の欠けを確かめられない 失敗" in out) != missing, (where, out)
+    assert ("plugin.json が無い" in out) != whole, (where, out)   # 置き場が無くても欠けた写しは失敗に数える
+    assert _updates(calls), calls   # どちらでもプラグインの更新は打つ
+
+
+def _clone_missing():
+    """別の会話が取り直している間で clone の置き場が無いときは、失敗に数えずに進む。置き場が在って git が落ちたときは失敗に数える。"""
+    gone = tempfile.mkdtemp()
+    os.rmdir(gone)   # どの機械でも無い置き場
+    _clone_unreadable(gone, missing=True, whole=True)
+    _clone_unreadable(plugin_dir(), missing=False, whole=True)
+    _clone_unreadable(gone, missing=True, whole=False)
+    # clone が無い間は main で足したプラグインを入れられないので、main に在って入っていない物は失敗に数える
+    runner, _ = world()
+    rc, out = run(_clone_at(runner, gone), {})
     assert rc == 1 and "marketplace の clone が無く、main に在る" in out and "gone@" in out, out
+
+
+def mend_clone():
+    _mends_before_update()
+    _mends_only_when_needed()
+    _clone_missing()
     print("MEND_CLONE_OK")
 
 
@@ -439,15 +497,19 @@ def real_panes():
     return json.loads((FIXTURES / "herdr-pane-list.json").read_text(encoding="utf-8"))["result"]["panes"]
 
 
-def real_shapes():
-    panes = real_panes()
-    dept = panes[0]["cwd"]
-    runner, calls = world(listed=real_list, panes=panes)
-    def company(argv, env=None):   # 見本の会話の場所を部署と見る
-        if argv[:2] == ["git", "-C"] and argv[2] == dept and "company.role" in argv:
+def _company_at(runner, dept=None):
+    """場所 dept の会話を部署と見る runner（省けば、どの場所も部署）。ほかは runner に回す。"""
+    def call(argv, env=None):
+        if argv[:2] == ["git", "-C"] and dept in (None, argv[2]) and "company.role" in argv:
             return 0, "作業\n"
         return runner(argv, env)
-    rc, out = run(company, {})
+    return call
+
+
+def real_shapes():
+    panes = real_panes()
+    runner, calls = world(listed=real_list, panes=panes)
+    rc, out = run(_company_at(runner, panes[0]["cwd"]), {})   # 見本の会話の場所を部署と見る
     assert rc == 0 and out.strip().endswith("配った"), out
     updates = [(a[3], env) for a, env in calls if a[:3] == ["claude", "plugin", "update"]]
     assert updates == [(f"attention@{MARKET}", None), (f"attention@{MARKET}", "/c/p1")], updates   # 別の marketplace・project の scope は触らない
@@ -455,90 +517,127 @@ def real_shapes():
     print("REAL_SHAPES_OK")
 
 
-def install_missing():
+def _installs(calls):
+    """claude plugin install を打った (プラグイン, アカウントの設定のフォルダ) の並び。"""
+    return [(a[3], env) for a, env in calls if a[:3] == ["claude", "plugin", "install"]]
+
+
+def _installs_new_plugin():
     new = plugin_dir()
     runner, calls = world(offered=["a", "new", "skipme"])
     def installing(argv, env=None):   # 入れた後の一覧に、そのアカウントで入れた物が載る
         code, out = runner(argv, env)
         here = (env or {}).get("CLAUDE_CONFIG_DIR")
-        if argv[:3] == ["claude", "plugin", "list"] and [a for a, e in calls if a[:3] == ["claude", "plugin", "install"] and e == here]:
+        if argv[:3] == ["claude", "plugin", "list"] and [e for _, e in _installs(calls) if e == here]:
             out = json.dumps(json.loads(out) + [{"id": f"new@{MARKET}", "scope": "user", "installPath": new, "version": "1.0.0"}])
         return code, out
     rc, out = run(installing, {}, 'skip = ["plugins1"]\nno_install = ["skipme"]\n')
     assert rc == 0, out
-    installs = [(a[3], env) for a, env in calls if a[:3] == ["claude", "plugin", "install"]]
-    assert installs == [(f"new@{MARKET}", None), (f"new@{MARKET}", "/c/p1")], installs   # 入っている a と、除いた skipme は入れない
+    assert _installs(calls) == [(f"new@{MARKET}", None), (f"new@{MARKET}", "/c/p1")], calls   # 入っている a と、除いた skipme は入れない
     assert out.count(f"claude plugin install new@{MARKET} 済（1.0.0）") == 2, out
+
+
+def _withdrawn_not_updated():
     runner, calls = world(offered=["skipme"])   # marketplace から外した a は update しない（打つと「Plugin not found」で落ちる）
     rc, out = run(runner, {}, 'skip = ["plugins1"]\nno_install = ["skipme"]\n')
     assert rc == 0 and f"main: a@{MARKET} は marketplace の一覧から外れたので update しない" in out, out
-    assert not [a for a, _ in calls if a[:3] == ["claude", "plugin", "update"]], calls
+    assert not _updates(calls), calls
+
+
+def _dry_run_installs_nothing():
     runner, calls = world(offered=["a", "new"])
     rc, out = run(runner, {"dry_run": True})
     assert rc == 0 and f"main: claude plugin install new@{MARKET}（空打ち）" in out, out
-    assert not [a for a, _ in calls if a[:3] == ["claude", "plugin", "install"]], calls
-    runner, calls = world(offered=["a", "new"], installed=plugin_dir(whole=False))   # 入れても写しが欠けていれば済と数えない
+    assert not _installs(calls), calls
+
+
+def _install_fails():
+    runner, _ = world(offered=["a", "new"], installed=plugin_dir(whole=False))   # 入れても写しが欠けていれば済と数えない
     rc, out = run(runner, {})
     assert rc == 1 and f"claude plugin install new@{MARKET} 失敗（入った写しに .claude-plugin/plugin.json が無い" in out, out
     runner, calls = world(offered=["a", "new"], fail={f"claude plugin install new@{MARKET}"})
     rc, out = run(runner, {})
-    installs = [env for a, env in calls if a[:3] == ["claude", "plugin", "install"]]
-    assert rc == 1 and installs == [None, "/c/p1", None, "/c/p1"], (out, installs)   # 落ちたら 1 回だけ配り直す
-    def renamed(installed, version):
-        return [{"plugin_id": f"a@{MARKET}", "scope": "user"}]
-    runner, calls = world(listed=renamed, offered=["a", "new"])   # 入っている物を読めなければ、全部を入れ直さない
-    rc, out = run(runner, {})
-    assert rc == 1 and not [a for a, _ in calls if a[:3] == ["claude", "plugin", "install"]], calls
-    runner, calls = world()
+    assert rc == 1 and [env for _, env in _installs(calls)] == [None, "/c/p1", None, "/c/p1"], (out, calls)   # 落ちたら 1 回だけ配り直す
+
+
+def _installed_list_unreadable():
+    runner, calls = world(listed=lambda installed, version: [{"plugin_id": f"a@{MARKET}", "scope": "user"}],
+                          offered=["a", "new"])   # 入っている物を読めなければ、全部を入れ直さない
+    rc, _ = run(runner, {})
+    assert rc == 1 and not _installs(calls), calls
+
+
+def _offered_by(runner):
+    """アカウント main の、marketplace の一覧に載っているプラグインの名前と、読めなかったときの行。"""
+    return sp.spread_account.Account("main", MARKET, {}, runner).offered()
+
+
+def _offered_list_unreadable():
+    runner, _ = world()
     def shapeless(argv, env=None):
-        if argv[:4] == ["git", "-C", "/m/mine", "show"]:
-            calls.append((argv, None))
-            return 0, json.dumps({"entries": []})
-        return runner(argv, env)
+        return (0, json.dumps({"entries": []})) if argv[:4] == ["git", "-C", "/m/mine", "show"] else runner(argv, env)
     rc, out = run(shapeless, {})
-    offered = lambda broken: sp.spread_account.Account("main", MARKET, {}, broken).offered()
-    names, line = offered(shapeless)
+    names, line = _offered_by(shapeless)
     assert rc == 1 and names == [] and line["failed"], out   # 一覧の形が違えば、入れずに失敗に数える
-    names, line = offered(world(offered=[])[0])
+    names, line = _offered_by(world(offered=[])[0])
     assert names == [] and line["failed"], line   # 空の一覧で全部を外れたと見ない
     def no_location(argv, env=None):   # marketplace list が落ちて clone の置き場を読めない（取り直しの間と別に、失敗に数える）
         return (1, "boom") if argv[:4] == ["claude", "plugin", "marketplace", "list"] else runner(argv, env)
-    names, line = offered(no_location)
+    names, line = _offered_by(no_location)
     assert names == [] and line["failed"] and "置き場を読めない" in line["text"], line
+
+
+def install_missing():
+    _installs_new_plugin()
+    _withdrawn_not_updated()
+    _dry_run_installs_nothing()
+    _install_fails()
+    _installed_list_unreadable()
+    _offered_list_unreadable()
     print("INSTALL_MISSING_OK")
 
 
-def shape_changed():
-    def renamed(installed, version):   # id の名前が変わった
-        return [{("plugin_id" if k == "id" else k): v for k, v in p.items()} for p in real_list(installed, version)]
-    def others(installed, version):    # この marketplace の物が 1 つも見えない（scope の値が変わったなど）
-        return [dict(p, scope="global") for p in real_list(installed, version)]
-    def scopeless(installed, version):   # scope が消えた（全部を user と見て project の物まで更新しない）
-        return [{k: v for k, v in p.items() if k != "scope"} for p in real_list(installed, version)]
-    for listed, want in ((renamed, "id か scope が無い"), (others, "1 つも無い"), (scopeless, "id か scope が無い")):
+def _renamed_id(installed, version):   # id の名前が変わった
+    return [{("plugin_id" if k == "id" else k): v for k, v in p.items()} for p in real_list(installed, version)]
+
+
+def _other_scope(installed, version):    # この marketplace の物が 1 つも見えない（scope の値が変わったなど）
+    return [dict(p, scope="global") for p in real_list(installed, version)]
+
+
+def _no_scope(installed, version):   # scope が消えた（全部を user と見て project の物まで更新しない）
+    return [{k: v for k, v in p.items() if k != "scope"} for p in real_list(installed, version)]
+
+
+def _plugin_list_changed():
+    for listed, want in ((_renamed_id, "id か scope が無い"), (_other_scope, "1 つも無い"), (_no_scope, "id か scope が無い")):
         runner, calls = world(listed=listed, panes=real_panes())
         rc, out = run(runner, {})
         assert rc == 1 and want in out.strip().splitlines()[-1], (want, out)
-        assert not [a for a, _ in calls if a[:3] == ["claude", "plugin", "update"]], calls
-    panes = [{("kind" if k == "agent" else k): v for k, v in p.items()} for p in real_panes()]   # agent の名前が変わった
-    runner, calls = world(listed=real_list, panes=panes)
-    rc, out = run(runner, {})
-    assert rc == 1 and "claude の会話が 1 つも無い" in out.strip().splitlines()[-1], out
+        assert not _updates(calls), calls
     lists = []
     def vanished(installed, version):   # 最初の一覧には在り、更新の後の取り直しで消えた
         lists.append(1)
         return real_list(installed, version) if len(lists) == 1 else []
-    runner, calls = world(listed=vanished, panes=real_panes())
+    runner, _ = world(listed=vanished, panes=real_panes())
     rc, out = run(runner, {})
     assert rc == 1 and "失敗（入った写しを確かめられない: main: この marketplace" in out, out
+
+
+def _pane_list_changed():
+    panes = [{("kind" if k == "agent" else k): v for k, v in p.items()} for p in real_panes()]   # agent の名前が変わった
+    runner, _ = world(listed=real_list, panes=panes)
+    rc, out = run(runner, {})
+    assert rc == 1 and "claude の会話が 1 つも無い" in out.strip().splitlines()[-1], out
     runner, calls = world(listed=real_list, panes=[dict(real_panes()[0], agent_status="thinking")])   # 知らない状態
-    def company(argv, env=None):
-        if argv[:2] == ["git", "-C"] and "company.role" in argv:
-            return 0, "作業\n"
-        return runner(argv, env)
-    rc, out = run(company, {})
+    rc, out = run(_company_at(runner), {})
     assert rc == 1 and "知らない状態 'thinking'" in out.strip().splitlines()[-1], out
     assert not [a for a, _ in calls if a[:3] == ["herdr", "agent", "prompt"]], calls
+
+
+def shape_changed():
+    _plugin_list_changed()
+    _pane_list_changed()
     print("SHAPE_CHANGED_OK")
 
 
@@ -574,15 +673,9 @@ def _prune_procs(pr, sprocs, plug, now, home):
         assert len(lines) == 1 and lines[0]["skipped"] and not lines[0]["failed"], lines
 
 
-def prune_unused():
-    """古い版の片付け（scripts/spread_prune.py）の決まりを、一時の置き場と偽物のプロセスの一覧で確かめる。"""
-    import spread_procs as sprocs   # spread-plugins.py を読んだ時に scripts/ が探す先に入っている
-    import spread_prune as pr
-    now = 10 ** 13
+def _version_places(pr, plug, now):
+    """片付けの決まりの 1 つずつに当たる版を、プラグインの置き場 plug と隣のプラグイン other に作り、other を返す。"""
     older, old, young = str(now - 3 * pr.GRACE_MS), str(now - 2 * pr.GRACE_MS), str(now - pr.GRACE_MS // 6)
-    home = pathlib.Path(tempfile.mkdtemp())
-    plug = pr.cache_root(None, home) / "m" / "plug"
-
     version = lambda name, mark=None, users=(), root=plug: _put_version(pr, root / name, mark, users)
     lease = lambda pid, start: (str(pid), json.dumps({"pid": pid, "procStart": start}))
     version("inst", users=[lease(10, "100")])                          # 入っている版（会話 10 がいま読む）
@@ -598,20 +691,34 @@ def prune_unused():
     other = plug.parent / "other"
     version("bad", "abc", root=other)                                   # 印を読めない版が在るプラグインは 1 つも消さない
     version("stale", old, root=other)
-    procs = sprocs.Procs({10: "100", 20: "200", 40: "123", 50: "500"}, ["bash", "-c", f'"{plug / "held"}"/hooks/wait.sh'])
-    names = lambda root: sorted(d.name for d in root.iterdir())
+    return other
 
+
+def _prune_marked(pr, plug, other, prune):
+    """空打ちは消さず、本番は使われていない古い版だけを消す。prune(空打ちか) は片付けを 1 回回す。"""
+    names = lambda root: sorted(d.name for d in root.iterdir())
     before = names(plug)
-    lines = pr.prune([("main", None)], True, procs, now, home)
+    lines = prune(True)
     assert names(plug) == before and len(lines) == 1 and not lines[0]["failed"] and lines[0]["removed"] == 4, lines   # 空打ちは消さない
-    lines = pr.prune([("main", None)], False, procs, now, home)
+    lines = prune(False)
     assert names(plug) == sorted(["inst", "cur", "young", "held", "half", f"{pr.PRUNING}busy-10"]), names(plug)
     assert names(other) == ["bad", "stale"], names(other)
     assert len(lines) == 1 and not lines[0]["failed"] and lines[0]["removed"] == 4 and lines[0]["freed"] > 0, lines
     assert lines[0]["kept"] == {"session": 2, "young": 1, "process": 1, "unreadable": 2}, lines
 
-    again = version("again", old)
-    (again / pr.ORPHANED).unlink()   # 片付けが決めた後に Claude Code が同じ版を入れ直した
+
+def prune_unused():
+    """古い版の片付け（scripts/spread_prune.py）の決まりを、一時の置き場と偽物のプロセスの一覧で確かめる。"""
+    import spread_procs as sprocs   # spread-plugins.py を読んだ時に scripts/ が探す先に入っている
+    import spread_prune as pr
+    now = 10 ** 13
+    home = pathlib.Path(tempfile.mkdtemp())
+    plug = pr.cache_root(None, home) / "m" / "plug"
+    other = _version_places(pr, plug, now)
+    procs = sprocs.Procs({10: "100", 20: "200", 40: "123", 50: "500"}, ["bash", "-c", f'"{plug / "held"}"/hooks/wait.sh'])
+    _prune_marked(pr, plug, other, lambda dry: pr.prune([("main", None)], dry, procs, now, home))
+
+    again = _put_version(pr, plug / "again", None, ())   # 片付けが決めた後に Claude Code が同じ版を入れ直した（印が無い）
     assert pr.remove(again) is None and again.is_dir()
     assert pr.prune([("none", str(home / "nothing"))], False, procs, now) == []   # 置き場の無いアカウントは何も出さない
     _prune_procs(pr, sprocs, plug, now, home)

@@ -111,14 +111,13 @@ def toc_gap(text):
     return None
 
 
-def check_file(path, plugin_root, kind):
-    """1 つのファイルの食い違いを (決まりの名前, 文) の list で返す。kind は skill・command。"""
-    text = path.read_text(encoding="utf-8").removeprefix("﻿")
-    body = body_of(text)
+def read_md(path):
+    return path.read_text(encoding="utf-8").removeprefix("\ufeff")
+
+
+def link_gaps(path, plugin_root, body):
+    """本文 body のリンクの先の食い違い（プラグインのルートの外・無い先。決まり 4）。"""
     bad = []
-    lines = len(body.splitlines())
-    if lines >= BODY_LINES_LIMIT:
-        bad.append(("長さ", f"本文が {lines} 行（{BODY_LINES_LIMIT} 行未満。決まり 1）"))
     # ルートの中かは、書いたパスの .. を畳んで見る（シンボリックリンクは辿らない。marketplace の中の繋ぎは写すときに扱われる）
     root = os.path.normpath(os.path.abspath(plugin_root))
     for t in link_targets(body):
@@ -128,15 +127,26 @@ def check_file(path, plugin_root, kind):
                                   "ルートの中に写すか、GitHub の URL で指す（決まり 4）"))
         elif not dest.exists():
             bad.append(("無い先", f"リンク {t} の先が無い（決まり 4）"))
-    if kind == "skill":
-        for side in sorted(path.parent.rglob("*.md")):
-            if side == path:
-                continue
-            st = side.read_text(encoding="utf-8").removeprefix("﻿")
-            n = len(st.splitlines())
-            if n > TOC_OVER and (gap := toc_gap(st)):
-                bad.append(("目次", f"{side.relative_to(path.parent).as_posix()} は {n} 行で、{gap}（決まり 5）"))
     return bad
+
+
+def side_gaps(path):
+    """スキルの本文 path の隣の別ファイルの、目次の食い違い（決まり 5）。"""
+    bad = []
+    for side in sorted(p for p in path.parent.rglob("*.md") if p != path):
+        text = read_md(side)
+        n = len(text.splitlines())
+        if n > TOC_OVER and (gap := toc_gap(text)):
+            bad.append(("目次", f"{side.relative_to(path.parent).as_posix()} は {n} 行で、{gap}（決まり 5）"))
+    return bad
+
+
+def check_file(path, plugin_root, kind):
+    """1 つのファイルの食い違いを (決まりの名前, 文) の list で返す。kind は skill・command。"""
+    body = body_of(read_md(path))
+    lines = len(body.splitlines())
+    long = [("長さ", f"本文が {lines} 行（{BODY_LINES_LIMIT} 行未満。決まり 1）")] if lines >= BODY_LINES_LIMIT else []
+    return long + link_gaps(path, plugin_root, body) + (side_gaps(path) if kind == "skill" else [])
 
 
 def targets(root):

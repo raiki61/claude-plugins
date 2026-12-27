@@ -7,6 +7,34 @@ import unittest
 from searchgate_hook import HOME, WORK, cpu_used, posix_cd, run
 
 
+# 手書きの台本に在る形。(乱数がこれより小さければ選ぶ, 行の並び)。{s} はディレクトリ、{n} はそれまでの行の数に替わる
+_SCRIPT_PARTS = (
+    (0.15, ('cd "$ROOT/{s}"', 'rg -n "TODO" . | head -5 || true', 'cd "$ROOT"')),
+    (0.25, ('if [ -d {s} ]; then', '  cd {s}', '  find . -name "*.py" -newer Makefile | wc -l', '  cd - >/dev/null', 'fi')),
+    (0.35, ('for f in $(find {s} -name "*.sh"); do', '  echo "checking $f"', '  shellcheck "$f" || echo "fail $f"', 'done')),
+    (0.45, ('count=$(grep -rc "import" {s} | wc -l)', 'echo "count=$count"')),
+    (0.55, ('pushd {s} >/dev/null', 'fd -e md . | xargs wc -l', 'popd >/dev/null')),
+    (0.65, ('while read -r line; do', '  echo "$line" | cut -d: -f1', 'done < <(rg -l "fixme" {s})')),
+    (0.72, ('(cd {s} && make -s test) || echo "make failed"',)),
+    (0.8, ('ver=$(python3 -c "import sys; print(sys.version)")', 'echo "$ver $(date +%s) $(basename "$PWD")"')),
+    (0.88, ('case "$1" in', '  build) make;;', '  test) "$ROOT/scripts/test.sh" {s};;', '  *) echo usage;;', 'esac')),
+    (1.0, ('f{n}() {', '  local d="$1"', '  grep -rn "def " "$d" | head', '}', 'f{n} {s}')),
+)
+
+
+def _long_script():
+    """cd と置換の多い 600 行ほどの手書きの台本。末尾で src を探す。"""
+    rand = random.Random(1)
+    subs = ["src", "tests", "docs", "pkg/a", "pkg/b", "tools", "web/app"]
+    lines = ['#!/bin/bash', 'set -euo pipefail', 'ROOT="$(git rev-parse --show-toplevel)"', 'cd "$ROOT"']
+    while len(lines) < 600:
+        r, s = rand.random(), rand.choice(subs)
+        part = next(part for limit, part in _SCRIPT_PARTS if r < limit)
+        n = str(len(lines))
+        lines += [x.replace("{s}", s).replace("{n}", n) for x in part]
+    return "\n".join(lines + ['rg -n "main" src'])
+
+
 class BashReading(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
     def test_substitution_runs_in_the_cwd_of_its_command(self):
@@ -300,35 +328,7 @@ class BashReading(unittest.TestCase):
         # cd と置換の多い数百行の手書きの台本は読み切って通す。前は、代入だけのコマンドの語の置換を 2 度読み直し、cd ごとの
         # 場所の動きも cd の後ろのコマンドごとに引き直していたので、600 行の台本と、`a=$(pwd) b=$(rg -c x .)` の並ぶ 100 行を
         # 読み切れないとして止めていた
-        rand = random.Random(1)
-        subs = ["src", "tests", "docs", "pkg/a", "pkg/b", "tools", "web/app"]
-        lines = ['#!/bin/bash', 'set -euo pipefail', 'ROOT="$(git rev-parse --show-toplevel)"', 'cd "$ROOT"']
-        while len(lines) < 600:
-            r, s = rand.random(), rand.choice(subs)
-            if r < 0.15:
-                lines += ['cd "$ROOT/%s"' % s, 'rg -n "TODO" . | head -5 || true', 'cd "$ROOT"']
-            elif r < 0.25:
-                lines += ['if [ -d %s ]; then' % s, '  cd %s' % s, '  find . -name "*.py" -newer Makefile | wc -l',
-                          '  cd - >/dev/null', 'fi']
-            elif r < 0.35:
-                lines += ['for f in $(find %s -name "*.sh"); do' % s, '  echo "checking $f"',
-                          '  shellcheck "$f" || echo "fail $f"', 'done']
-            elif r < 0.45:
-                lines += ['count=$(grep -rc "import" %s | wc -l)' % s, 'echo "count=$count"']
-            elif r < 0.55:
-                lines += ['pushd %s >/dev/null' % s, 'fd -e md . | xargs wc -l', 'popd >/dev/null']
-            elif r < 0.65:
-                lines += ['while read -r line; do', '  echo "$line" | cut -d: -f1', 'done < <(rg -l "fixme" %s)' % s]
-            elif r < 0.72:
-                lines += ['(cd %s && make -s test) || echo "make failed"' % s]
-            elif r < 0.8:
-                lines += ['ver=$(python3 -c "import sys; print(sys.version)")', 'echo "$ver $(date +%s) $(basename "$PWD")"']
-            elif r < 0.88:
-                lines += ['case "$1" in', '  build) make;;', '  test) "$ROOT/scripts/test.sh" %s;;' % s, '  *) echo usage;;',
-                          'esac']
-            else:
-                lines += ['f%d() {' % len(lines), '  local d="$1"', '  grep -rn "def " "$d" | head', '}', 'f%d %s' % (len(lines), s)]
-        script = "\n".join(lines + ['rg -n "main" src'])
+        script = _long_script()
         multi = "\n".join(["cd ~/src/repo"] + ["cd pkg/a%d && a=$(pwd) b=$(rg -c x .) c=$(git log -1) && cd ../.." % i
                                                for i in range(100)])
         for command in (script, multi):

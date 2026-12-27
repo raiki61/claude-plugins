@@ -48,9 +48,9 @@ def _sync_moves(e, st):
     st.at, st.base, st.c2, st.c3, st.gh, st.sync = at, base, c2, c3, gh, sync
 
 
-def _sync_stays(e, st):
-    """動かさない形（未コミットの変更・別のブランチ・detached・先に進んだ・fork）と、PR の番号との排他。"""
-    c2, sync, at, base, c3, gh = st.c2, st.sync, st.at, st.base, st.c3, st.gh
+def _sync_stays_dirty_or_off_branch(e, st):
+    """動かさない形（未コミットの変更・別のブランチ・detached）。"""
+    c2, sync, at = st.c2, st.sync, st.at
     # 追跡ファイルに未コミットの変更: 動かさない
     git(e.repo, "reset", "-q", "--hard", c2)
     write(e.repo, "a.txt", "changed\n")
@@ -60,36 +60,48 @@ def _sync_stays(e, st):
     # 別のブランチ（main は PR の先頭の祖先だが、PR のブランチではない）: 動かさず /catchup を案内する
     git(e.repo, "switch", "-q", "main")
     rc, o = sync()
-    check(rc == 1 and o["stop"] == "not-pr-branch" and "/catchup 7" in o["message"] and at() == base, "別のブランチ %r" % o)
+    check(rc == 1 and o["stop"] == "not-pr-branch" and "/catchup 7" in o["message"] and at() == st.base, "別のブランチ %r" % o)
     # detached: 動かさない
     git(e.repo, "switch", "-q", "--detach", c2)
     rc, o = sync()
     check(rc == 1 and o["stop"] == "not-pr-branch" and at() == c2, "detached %r" % o)
-    # ローカルのブランチが先に進んでいる・分かれている: 動かさない
+
+
+def _sync_stays_moved(e, st):
+    """動かさない形（ローカルのブランチが先に進んでいる・分かれている）。"""
+    sync, at = st.sync, st.at
     git(e.repo, "switch", "-q", "feat")
-    git(e.repo, "reset", "-q", "--hard", c3)
+    git(e.repo, "reset", "-q", "--hard", st.c3)
     c4 = commit(e.repo, "c4", d_DOT_txt="4\n")
     rc, o = sync()
     check(rc == 1 and o["stop"] == "ahead" and at() == c4, "先に進んでいる %r" % o)
-    git(e.repo, "reset", "-q", "--hard", c2)
+    git(e.repo, "reset", "-q", "--hard", st.c2)
     c5 = commit(e.repo, "c5", d_DOT_txt="5\n")
     rc, o = sync()
     check(rc == 1 and o["stop"] == "diverged" and at() == c5, "分かれている %r" % o)
+
+
+def _sync_fork(e, st):
+    """fork の PR。名前が同じだけのブランチは動かさず、PR を追跡するブランチは進める。"""
+    c3, sync, at = st.c3, st.sync, st.at
     # fork の PR で head の名前が main: ローカルの main は名前が同じでも PR のブランチと見ない
     git(e.repo, "switch", "-q", "main")
-    gh(c3, ref="main", cross=True, owner="f")
+    st.gh(c3, ref="main", cross=True, owner="f")
     rc, o = sync()
-    check(rc == 1 and o["stop"] == "not-pr-branch" and at() == base, "fork の main %r" % o)
+    check(rc == 1 and o["stop"] == "not-pr-branch" and at() == st.base, "fork の main %r" % o)
     # fork の PR を base の refs/pull/7/head で追跡するブランチ（gh pr checkout の形）: 進める
     up = os.path.join(e.tmp, "o", "r.git")
     subprocess.run([*GIT, "clone", "-q", "--bare", e.origin, up], check=True, capture_output=True)
     git(e.repo, "remote", "add", "up", up)
-    git(e.repo, "switch", "-q", "-c", "pr7", c2)
+    git(e.repo, "switch", "-q", "-c", "pr7", st.c2)
     git(e.repo, "config", "branch.pr7.remote", "up")
     git(e.repo, "config", "branch.pr7.merge", "refs/pull/7/head")
     rc, o = sync()
     check(rc == 0 and o["synced"] is True and o["branch"] == "pr7" and at() == c3, "fork の追跡 %r" % o)
-    # 使い方: --sync の無い形は使い方の誤り
+
+
+def _sync_usage(e, st):
+    """使い方: --sync の無い形は使い方の誤り。"""
     r = subprocess.run([sys.executable, PREP, "7"], cwd=e.repo, env=e.env(), capture_output=True)
     check(r.returncode == 2, "--sync の無い形が 2 でない")
 
@@ -98,7 +110,7 @@ def case_sync():
     """--sync: PR のブランチに居て遅れているだけなら PR の先頭まで fast-forward し、それ以外はローカルのブランチを動かさずに止まる。"""
     def body(e):
         st = types.SimpleNamespace()   # 段から後ろの段へ渡す値
-        for step in (_sync_moves, _sync_stays):
+        for step in (_sync_moves, _sync_stays_dirty_or_off_branch, _sync_stays_moved, _sync_fork, _sync_usage):
             step(e, st)
     if not POSIX:
         return skip("sync")

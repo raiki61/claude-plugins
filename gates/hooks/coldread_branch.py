@@ -337,8 +337,8 @@ def _branch_read(picked):
     return result
 
 
-def _branch_report(total, result, unread, full):
-    """--land が部署の窓に返す末尾の行を出す(止める詰まり・読めなかった文書・注記・まとめの 1 行)。full は指摘の全文の場所か None。"""
+def _branch_report(total, result, unread, findings):
+    """--land が部署の窓に返す末尾の行を出す(止める詰まり・読めなかった文書・注記・まとめの 1 行)。findings は指摘の全文の場所か None。"""
     counts = result.counts
     for line in result.stuck:
         print(line)
@@ -353,4 +353,4 @@ def _branch_report(total, result, unread, full):
           % (total, result.fresh, counts["stuck"],
              "(ほかにメインブランチの版にも在った詰まり %d 件は止めない)" % counts["carried"] if counts["carried"] else "",
              counts["guess"], "・読めなかった %d 本" % len(result.down + unread) if result.down or unread else "",
-             ("全文: " + full) if full else "指摘なし"))
+             ("全文: " + findings) if findings else "指摘なし"))

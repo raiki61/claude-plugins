@@ -228,7 +228,7 @@ def _formal_requests_and_reviews(s):
                 _mine(assignees=conn([user("rev")]), requestEvents=s.bot_event)]
 
 
-def _formal_team_window_and_changes(s):
+def _formal_team_and_window(s):
     s.team_req = _mine(reviewRequests=conn([{"requestedReviewer": s.team}]))
     # 担当に渡しても、私が入ったスレッドで相手が返していれば、返すターンは私に残る
     s.thread_turn = _mine(assignees=conn([user("rev")]), reviewThreads=conn([thread(
@@ -253,6 +253,9 @@ def _formal_team_window_and_changes(s):
     s.cap_line = f"  - レビュー依頼の出来事の古い方（新しい {s.window} 件で窓が埋まり、それより前が有りうる。"
     s.note = "前に人へ依頼していれば"
     s.cand = "  依頼先の候補（GitHub の提案"
+
+
+def _formal_changes_and_owners(s):
     s.fix = "要修正が付いている（指摘対応は自分）"
     s.rerequested = _changes(["rev"], "rev")
     s.partly = [_changes(["rev"], "rev", "rev2"), _changes([], "rev"),
@@ -431,7 +434,8 @@ def _formal_detail(s):
         + [s.legacy_handed, s.legacy_red, s.legacy_issue, s.legacy_third, s.legacy_third_red] + s.legacy_unassigned)
 
 
-_FORMAL_STEPS = (_formal_requests_and_reviews, _formal_team_window_and_changes, _formal_third_party_and_received, _formal_legacy_and_query)
+_FORMAL_STEPS = (_formal_requests_and_reviews, _formal_team_and_window, _formal_changes_and_owners,
+                 _formal_third_party_and_received, _formal_legacy_and_query)
 _FORMAL_WANT_PARTS = (_formal_want_requests, _formal_want_received_and_legacy, _formal_want_window_cut)
 
 
