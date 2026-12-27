@@ -9,8 +9,10 @@
 （理由は record_common.py の冒頭）。
 """
 import typing
+from collections.abc import Iterable, Mapping, Sequence
 
 from record_common import require_labels, table_rows
+from record_types import Question, Reply, Round, Unit
 
 
 # 明示返答を要求する素材。ここが正本で、手順書は列挙を持たない。
@@ -196,14 +198,9 @@ QUESTION_FIELDS = ("key", "kind", "status", "reason", "resolution", "options", "
 UNIT_FIELDS = ("key", "label", "disposition", "reason", "reopen_evidence")
 
 
-def origin_not_awaiting(q, materials):
-    """未決の問いの出どころが素材なのに、その素材が今 awaiting_human でないか（**規則の正本**。2026-12-06 に消した graphloops の rules も
-    フィールドを書いた時点でこの 1 本を呼んでいた——写しを持つと片方だけ変わる）"""
-    k = QUESTION_KINDS.get(q.get("kind"))
-    if not k or k.domain != "material" or q.get("status") not in ASKING:
-        return False
-    m = materials.get(q.get("origin"))
-    return bool(m) and m.get("status") != "awaiting_human"
+def origin_not_awaiting(q: Question, materials: Mapping[str, Reply]) -> bool:
+    """素材を出どころにする問い（origin が素材名と確かめた後の物）が未決なのに、その素材が今 awaiting_human でないか"""
+    return q["status"] in ASKING and materials[q["origin"]]["status"] != "awaiting_human"
 
 
 # **状態は 2 軸である**——「決着したか」と「出どころの欠陥がまだ記録に開いて残っているか」。
@@ -254,7 +251,7 @@ TRACKED = ("held", "escalate", "decided")
 NUMERIC_FIELDS = ("count", "from_round")
 
 
-def targets(q):
+def targets(q: Question) -> list[tuple[str, str, str]]:
     """この問いが指す出どころ全部を **(フィールド名, 域, 値)** で返す。**帰属・実在検査・開き禁止・
     stuck の振り分けの 4 箇所が必ず同じ集合を見る**ための 1 本。以前は 3 箇所が別々に走査していて、`depends` を足した
     修正が 2 箇所にしか当たらず、残った 1 箇所（帰属）から同じ逃げ道がそのまま通った——
@@ -278,7 +275,7 @@ def targets(q):
     return out
 
 
-def is_open(u):
+def is_open(u: Unit) -> bool:
     return u["label"] == "block" or (
         u["label"] == "suggest" and u.get("disposition") == "do-now"
     )
@@ -289,16 +286,14 @@ def is_open(u):
 # 同じ規則を当てられず、判定のノードを済ませた後の記録の段で初めて止まった（実測 2026-09-24 の stuck_unlisted）。
 # 判定の時点で当てる述語の一覧（JUDGE_TIME_RULES）と当てない規則の理由の表（FAIL_LAYERS）は、読む側の graphloops の rules と
 # pytest を 2026-12-06 に消したので外した（読む者の無い表は 2 つ目の正本として腐る）。述語の形は残す。
-def settled_state_errors(q, units):
+def settled_state_errors(q: Question, units: Mapping[str, Unit]) -> list[str]:
     """決着した問い（decided / resolved）の状態が、出どころのユニットがまだ開いているかと食い違っていないか。
     2 軸目（出どころの欠陥が開いて残っているか）はフィールドにせず記録から判定する（QUESTION_STATUS の注記）——書き手の申告に
     任せると、resolved を 1 件置いて stuck の振り分け要求を黙らせる形（実測で再現した穴）がそのまま戻る"""
-    k = QUESTION_KINDS.get(q.get("kind"))
-    status = q.get("status")
-    by_key = {u.get("key"): u for u in units}
-    if not k or k.domain != "unit" or status not in DECIDED_STATUS or q.get("origin") not in by_key:
+    status = q["status"]
+    if QUESTION_KINDS[q["kind"]].domain != "unit" or status not in DECIDED_STATUS or q.get("origin") not in units:
         return []
-    still_open = is_open(by_key[q["origin"]])
+    still_open = is_open(units[q["origin"]])
     if status == "resolved" and still_open:
         return ["出どころが [block] / do-now のまま resolved（決着したが欠陥が"
                 "残っているなら decided。resolved は出どころも閉じた問いだけ）"]
@@ -308,27 +303,33 @@ def settled_state_errors(q, units):
     return []
 
 
-def reopened_without_evidence(units, ledger):
-    """前の周までに defer と確定したキー（ledger: key → (理由, 周)）が、新しい根拠（reopen_evidence）なしに
+class Deferred(typing.NamedTuple):
+    """defer 台帳の 1 件（台帳は key → この値）"""
+    reason: object
+    at: int  # defer と確定した周
+
+
+def reopened_without_evidence(units: Iterable[Unit], ledger: Mapping[str, Deferred]) -> list[str]:
+    """前の周までに defer と確定したキー（`ledger`）が、新しい根拠（reopen_evidence）なしに
     [block] / do-now へ戻っていないか"""
     out = []
     for u in units:
         if u["key"] in ledger and is_open(u) and not u.get("reopen_evidence"):
-            why, at = ledger[u["key"]]
+            deferred = ledger[u["key"]]
             out.append(f"既受容（defer）のキーが再び {u['label']} になったが "
-                       f"reopen_evidence が無い: {u['key']}（round {at} の defer 理由: {why}）")
+                       f"reopen_evidence が無い: {u['key']}（round {deferred.at} の defer 理由: {deferred.reason}）")
     return out
 
 
-def dropped_questions(prev_questions, questions):
+def dropped_questions(prev_questions: Iterable[Question], questions: Sequence[Question]) -> list[str]:
     """前の周に台帳から降りていなかった問い（TRACKED）が、今の周の台帳から黙って消えていないか"""
-    now_q = {q.get("key") for q in questions}
+    now_q = {q["key"] for q in questions}
     return [f"前ラウンドの問い（{q['status']}）が今ラウンドの台帳に"
             f"無い: {q['key']}（再審して held / resolved / escalate のどれかで書け）"
-            for q in prev_questions if q.get("status") in TRACKED and q.get("key") not in now_q]
+            for q in prev_questions if q["status"] in TRACKED and q["key"] not in now_q]
 
 
-def ledger_shape(rec):
+def ledger_shape(rec: Round) -> set[tuple[object, ...]]:
     """未決の問いの中身（`reason` を除く）。R1 の再発火条件に使う——**中身が同じ周だけが
     監査を持ち越せる**。`reason` を外すのは、書き足しただけの周で毎回再発火させないため。"""
     return {

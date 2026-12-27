@@ -4,8 +4,12 @@
 review の部品のうち、印字するのはこのモジュールだけ（入口は結びの文・使い方・--json の JSON を出す）。阻害要因の数え方は review_blockers.py、周をまたぐ推移の行は review_history.py が持つ。
 記録の不正（2）に倒すのは review_checks.py（1 周の形）と review_across.py（周をまたぐ突合）。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
+from collections.abc import Collection, Sequence
+
 from cli_base import print_list
 from record_common import BLOCKERS_SHOWN
+from record_types import Round, StopKey
+from review_blockers import Blocker
 from review_history import carry_summary, history, scalar_changes
 from review_rules import ASKING, QUESTION_STATUS_LABEL, RUNAWAY_ROUNDS
 
@@ -18,7 +22,7 @@ STOP_WORK_EXHAUSTED = "答え無しに進める仕事は無い"
 STOP_ROUND_LIMIT = "暴走ガード（総ラウンドの上限）に達した"
 
 
-def bullet(s):
+def bullet(s: str) -> str:
     """1 項目を `  - ` の行として組む。**役の自由文が何行でも、2 行目以降は字下げして続ける。**
 
     以前は読む側（2026-12-06 に消した graphloops の rules の stop_branch）が「行頭が空白でない行」だけを判定行として読んでいた。
@@ -33,10 +37,10 @@ def bullet(s):
     \\r・\\x0b・\\x1c・\\u2028 等が素通りして、同じ穴が別の文字で開く（母数は「改行文字」でなく
     「splitlines が行と見なす文字」）。
     """
-    return "  - " + "\n    ".join(str(s).splitlines() or [""])
+    return "  - " + "\n    ".join(s.splitlines() or [""])
 
 
-def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
+def print_blockers(found: Sequence[Blocker], accounting: Sequence[str], rec: Round, where: str) -> StopKey | None:
     """収束を妨げるものを並べ、人に聞く時かを言う。止める訳のキー（"premise_escalate"・"round_limit"・"work_exhausted"。止めないなら None）を返す——入口が --json の stop に出す。
 
     止める訳が重なったら、前提不成立の確定・暴走ガード・答え無しに進める仕事が尽きた、の順に 1 つを選ぶ（前提不成立は残る仕事が
@@ -58,7 +62,7 @@ def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
     return stop
 
 
-def _print_found(found, where):
+def _print_found(found: Sequence[Blocker], where: str) -> None:
     """今の周の阻害要因を BLOCKERS_SHOWN 件まで並べ、切った件数を言う（print_blockers の一部）"""
     # 切るときは帰属しない物（今直せる仕事）から選ぶ——「帰属しない N 件を先に直せ」と言う件が、帰属する物に
     # 押し出されて見えなくならないように。並びは元のまま（切らない量なら出力は前と同じ）
@@ -72,7 +76,7 @@ def _print_found(found, where):
                      "出した分を直して打ち直すと次が出る）"))
 
 
-def _stop_reason(found, rec):
+def _stop_reason(found: Sequence[Blocker], rec: Round) -> tuple[StopKey | None, str | None]:
     """止める訳のキー（止めないなら None）と、「聞く時」の 1 行（言うことが無ければ None）を選ぶ（print_blockers の一部）"""
     # 人に聞く時。**writer が数えるな**——聞くのが早すぎると、次の周の目が解けた問いで
     # 人を止める。遅すぎることは無い（帰属しない阻害が 0 になった瞬間に出る）。
@@ -94,7 +98,7 @@ def _stop_reason(found, rec):
     return None, None
 
 
-def over_limit(rec):
+def over_limit(rec: Round) -> str:
     """上限を越えた周（round が RUNAWAY_ROUNDS より大きい）なら、その知らせの文。越えていなければ空"""
     over = rec["round"] - RUNAWAY_ROUNDS
     if over <= 0:
@@ -103,7 +107,7 @@ def over_limit(rec):
             "手順の逸脱（最終報告に書け）。")
 
 
-def print_context(rounds, where):
+def print_context(rounds: Sequence[Round], where: str) -> None:
     """判定の前に出す、判断の材料の一覧: 増えた scalar・持ち越し・今の周の問いの台帳・全周の履歴"""
     rec = rounds[-1]
     prev = rounds[-2] if len(rounds) > 1 else None
@@ -122,7 +126,7 @@ def print_context(rounds, where):
     print_list(f"履歴（round 1〜{rec['round']}。P2 の judge に渡せ。機械は解釈しない）:", history(rounds, where), bullet)
 
 
-def print_gone_keys(rec, prev, ledger, prev_blocks):
+def print_gone_keys(rec: Round, prev: Round | None, ledger: Collection[str], prev_blocks: Collection[str]) -> None:
     """前の周まで在って、今の周の記録に無いキー（defer と、過去の [block]）。機械は数えない"""
     if prev is None:
         return
@@ -136,7 +140,7 @@ def print_gone_keys(rec, prev, ledger, prev_blocks):
                [k for k in sorted(prev_blocks) if k not in here], bullet)
 
 
-def print_open_questions(rec):
+def print_open_questions(rec: Round) -> None:
     """台帳に未決の問いが残っていれば、その件数を言う（阻害要因の有無に依らない）"""
     # 台帳に未決が残っていれば、人が決めることは残っている。**exit 0 と exit 1 の両方で言う**
     # ——「聞く時」の 3 分岐は帰属する阻害が在るときにしか通らないので、`thrash` / `split` /

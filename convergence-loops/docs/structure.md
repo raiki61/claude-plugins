@@ -6,7 +6,7 @@
 
 - 手順書: 各スキルの `SKILL.md` と、その下の `references/*.md`。AI が読んでループを回す
 - 検証器: ループの周ごとの記録（JSON）を検べるスクリプト（`scripts/<ループ>-record.py`）。手順書がコマンドの行で打つ。終了の値は 0（収束）・1（阻害要因あり。収束を妨げる物が残っている）・2（記録の不正。記録の形や型が壊れている）
-- 部品: 検証器の入口が import するモジュール（`scripts/cli_base.py`・`scripts/record_common.py`・`scripts/record_publish.py`・`scripts/review_*.py`）。手順書からは打たない。下回りは、ほかのファイルから import されるだけで、自分は上を import しない側のこと
+- 部品: 検証器の入口が import するモジュール（`scripts/cli_base.py`・`scripts/record_types.py`・`scripts/record_common.py`・`scripts/record_publish.py`・`scripts/review_*.py`）。手順書からは打たない。下回りは、ほかのファイルから import されるだけで、自分は上を import しない側のこと
 
 ## 置き場ごとの受け持ち
 
@@ -33,12 +33,13 @@ run-python.sh ─source→ vendor/pick-python.sh
 review-record.py                 → review_checks.py・review_across.py・review_blockers.py・review_report.py・record_common.py・cli_base.py
 review_checks.py                 → review_rules.py・record_common.py
 review_across.py                 → review_rules.py・record_common.py
-review_report.py                 → review_history.py・review_rules.py・record_common.py・cli_base.py
+review_report.py                 → review_blockers.py・review_history.py・review_rules.py・record_common.py・cli_base.py
 review_blockers.py・review_history.py → review_rules.py
 review_rules.py                  → record_common.py
 research-record.py・doctor-record.py → record_publish.py・record_common.py・cli_base.py
 record_publish.py                → record_common.py・cli_base.py
 record_common.py                 → cli_base.py
+検証器の入口と部品の全部         → record_types.py（→ なし）
 dep-names.py・comment_ratio.py   → cli_base.py
 cli_base.py                      → （なし）
 ```
@@ -46,7 +47,8 @@ cli_base.py                      → （なし）
 矢印は「呼ぶ・import する」の向き。向きは一方向（入口 → 処理 → 下回り）で、逆向きと循環は無い。`tach.toml` に同じ向きを書いてあり、Tach（import の向きを検査し、`depends_on` に無い向きと循環を赤にするツール）が CI と軽い検査で見る。
 
 - `cli_base.py`（下回り。ライブラリの元）: 手順書が起動する Python の台本が共有する、記録もレビューも知らない部品。公開の名前は `__all__` に在る——出力を UTF-8 にする `utf8_output`・git の標準出力を読む `git_text`・JSON を読む `read_json`・一覧を上限つきで出す `print_list`・処理中の例外の traceback を一時ファイルに残す `save_traceback`・使えない入力を表す例外 `InputError`。終了の値は決めない（台本ごとに違うので、起動の口が `InputError` を受けて決める）。ほかを import しない
-- `record_common.py`（下回り。ライブラリの元）: 3 本の検証器（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。公開の名前は `__all__` に在る——終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る `run` と `fail`・記録を読む `load`・属性の書き忘れを import の時に落とす表の組み立て `table_rows`・値の形を確かめる `require_*`（フィールドの名前を受け取る物は、無いときと中身が誤りのときを別の診断にする）。import するのは `cli_base.py` だけ
+- `record_types.py`（下回り）: 検証器が読む記録の形。型（TypedDict）だけを持ち、値を作る所も確かめる所も持たない。使い方は下の「記録の読み方と型」
+- `record_common.py`（下回り。ライブラリの元）: 3 本の検証器（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。公開の名前は `__all__` に在る——終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る `run` と `fail`・記録を読む `load`・属性の書き忘れを import の時に落とす表の組み立て `table_rows`・値の形を確かめる `require_*`（フィールドの名前を受け取る物は、無いときと中身が誤りのときを別の診断にする）。import するのは `cli_base.py` と `record_types.py` だけ
 - `record_publish.py`（下回り）: `doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）の記録が同じ形で持つ項目の検査と、入口の本体 `publish_main`。`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末
 - `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`review` は呼ぶ順だけで、終了コードと止める訳のキーを返す）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
@@ -54,7 +56,7 @@ cli_base.py                      → （なし）
   - `review_across.py`: 記録の不正（2）に倒す検査のうち、前の周の記録が要る物。周をまたぐ突合（持ち越しの連鎖・defer 台帳・問いの台帳の連続性・出どころの実在）・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ
   - `review_blockers.py`: 検査を通った記録から、阻害要因（1）と、その帰属（その阻害要因が、前の周から持ち越した未決の問いの答え待ちか）・連続 2 ラウンドの会計を数えて返す。印字しない
   - `review_history.py`: 全周の記録から、キー・問い・件数・scalar（周ごとの規模の数値。追加行の数など）の推移と、持ち越しの一覧の行を組んで返す。印字しない
-  - `review_report.py`: 上の 2 つが返した物を並べて出し、人に聞く時かを言う。止める訳のキーは戻り値で入口に返す
+  - `review_report.py`: 上の 2 つ（`review_blockers.py`・`review_history.py`）が返した物を並べて出し、人に聞く時かを言う。止める訳のキーは戻り値で入口に返す
 - `research-record.py`・`doctor-record.py`（入口）: review 以外のループ（research・doctor）の検証器。1 本の中に、表・`validate`（記録の形）・`blockers`（阻害要因）・`main` を、この順に持つ。`validate` はフィールドごとの検査（`_check_<フィールド>`）を呼ぶ順だけを持つ
 - `dep-names.py`（入口）: 手順書が名前で呼ぶ、別プラグイン pr-review-toolkit のエージェントとコマンドが、そのプラグインに今も在るかの照合
 - `comment-ratio.sh`（入口）: 差分の追加行に占める注釈の行数と比率（review-loop の手順書の P4 段が使う scalar。周ごとの規模の数値）を測る。引数を見て Python を選び、`comment_ratio.py` を起動するだけ。引数・出力・終了の値の契約はこのファイルの頭が正本
@@ -62,12 +64,24 @@ cli_base.py                      → （なし）
 - `run-python.sh`: 使える Python を選んで起動するシェルの共通の入口（手順書のコマンドの行と comment-ratio.sh が通す）
   - `vendor/pick-python.sh`: Python の選び方の本体。プラグインをまたぐライブラリ pick-python の写しで、直さない（正本はリポジトリの `libs/pick-python/pick-python.sh`。直すのは正本で、`python3 scripts/shared-copies.py --sync libs/pick-python/pick-python.sh` で配る。決まりはリポジトリの `docs/standards/shared-libraries.md`）。`run-python.sh` は、知らせに出すプラグインの名前（convergence-loops）・`--min` を省いたときの Python の版の下限（3.12）・選べないときの終了の値（127）を決めてこれを読むだけ
 
+## 記録の読み方と型
+
+`scripts/` の Python は全部、型の検査 mypy の strict で見る（設定は `mypy.ini`。回すのはリポジトリの `scripts/typecheck.sh`）。
+
+1. 記録（JSON）は、読んだ時は形の分からない値（`object`）で受ける。フィールドの値を使う前に、`record_common.py` の `require_*` で確かめる。`require_*` は、確かめた値をその型で返す
+2. 各検証器の `validate` は、全部を確かめてから、記録を `record_types.py` の型（`Round`・`ResearchRecord`・`DoctorRecord`）で返す。確かめた 1 件ごと（ユニット・問い・ノード・主張など）も、その検査がその型で返す。型への読み替え（`typing.cast`）は、確かめた関数の終わりにだけ書く
+3. `validate` より後ろ（周をまたぐ突合・阻害要因・推移・印字）は、`record_types.py` の型だけを読む。フィールドの名前の打ち間違いは mypy が止める。`.get` の外れた名前は止まらないことが在るので、必ず在るフィールドは `[]` で読む
+4. 型は TypedDict で書く。実行時は読んだ dict そのものなので、診断は記録のフィールドの名前と値をそのまま言える（dataclass に写すと、名前の対応が 1 段増える）
+5. 状態・判定・種類の値は、型では `str` と書く。取れる値の正本は各検証器の表で、表に無い値は `validate` が落とす。値の並びを型にも書くと、正本が 2 つになる
+6. フィールドを足すときは、`record_types.py` の型と、それを確かめる検査を同じ commit で足す
+7. 表（`STATUS` など）の代入には型の注記を書かない。ルートの検査 `tests/py/test_repo_code.py`（名前表の写しの検査）が、注記の無い代入だけを表として数えるため。型は `table_rows` の戻り値と辞書の中身から決まる
+
 ## 新しいファイルを置く場所の決まり
 
 1. 手順書が打つ新しいスクリプトは `scripts/` の直下に置く。名前はハイフンでつなぐ（`<ループ>-record.py`・`dep-names.py` の形）。Python は `run-python.sh` を通して打たせる
 2. 検証器の部品（入口が import するモジュール）と、シェルの入口が `run-python.sh` で起動する Python の本体（`comment_ratio.py`）も `scripts/` の直下に置き、名前はアンダースコアでつなぐ（部品は import できるように。`comment_ratio.py` は import されないが、手順書が直に打たない物だと名前で分かるように部品の形にそろえる）。review の部品は `review_*.py` にする
 3. 部品は、受け持ちを 1 つに決めて名前で分かるようにする（使う検証器で分け、1 本の検証器の中では、終了の値のどれを決めるかと、印字するかで分ける。例: 終了の値を決めない表と述語〔`review_rules.py`〕・記録の不正として 2 で止める検査〔`review_checks.py`〕・阻害要因を数えて返すだけの関数〔`review_blockers.py`〕・印字〔`review_report.py`〕）。入口に判定の中身を書かない
-4. 足した・分けたファイルは、同じ commit で `tach.toml` に置き場と `depends_on` を書く（書き方はそのファイルの頭）。向きは 入口 → 処理 → 下回り の一方向にし、下回り（`cli_base.py`・`record_common.py`・`record_publish.py`・`review_rules.py`）から上を import しない
+4. 足した・分けたファイルは、同じ commit で `tach.toml` に置き場と `depends_on` を書く（書き方はそのファイルの頭）。向きは 入口 → 処理 → 下回り の一方向にし、下回り（`cli_base.py`・`record_types.py`・`record_common.py`・`record_publish.py`・`review_rules.py`）から上を import しない
 5. 部品は検証器から import して使う。ルートの検査（名前表の写しの検査 `tests/py/test_repo_code.py` と、被覆の包含の測り `tests/py/coverage_proof.py`）は、検証器が直にか間接に import する部品を自分でたどって数えるので、検査の側に部品の名前を並べた一覧は無く、部品を足しても検査を書き直す手は要らない（import せずにパスから読む部品は数えられない）
 6. 部品は `scripts/` を `sys.path` に足さない。入口が自分の在り処を足してから import する。出力を UTF-8 にする関数（`utf8_output`）は、入口が、表を組む部品（`review_rules.py` とそれを読む物）より先に、自分の表を組むより前に呼ぶ（部品の import の時に出る診断を、cp932 などのコンソールでも書けるように）
 7. 2 本以上の検証器が同じ処理を持つようになったら、`record_common.py` に 1 本にして寄せる（doctor と research の記録だけが持つ形は `record_publish.py`）。記録の言葉も終了の値も持たない処理（git・ファイル・出力）は `cli_base.py` に置き、名前を `__all__` に足す。写しは黙って割れる（`record_common.py` の頭の実測）
@@ -102,3 +116,9 @@ cli_base.py                      → （なし）
 - 値が表に在るかの検査と、配列の各項が object かの検査は、同じ形を検査ごとに書いていたので、`require_choice` と `require_objects` に寄せた
 - 検査の結果を型（dataclass など）に変えて渡す形にはしていない。記録は検証器が読むだけで書き換えず、診断は記録のフィールドの名前と値をそのまま言うので、型に写すと名前の対応が 1 段増える
 - 振る舞いは変えていない。どの検査が先に落ちるかの順・診断の文・終了の値は前のまま
+
+## 型を付けた経緯（2026-12-27、works-dispatch のタスク 0f13e9）
+
+- 上の経緯の「検査の結果を型に変えて渡す形にはしていない」を、診断がフィールドの名前をそのまま言う形は保って改めた。写し先を dataclass でなく TypedDict にすれば、名前の対応は増えずに、名前の打ち間違いを mypy が止める
+- 表の列のうち、どこも読まない物（素材の状態の observed・R の判定の machine_written・問いの種類と判定語の note）を消した。読んでいたのは 2026-12-06 に消した graphloops だけで、note の中身は表の行のコメントに移した
+- 前の周の記録が要らない検査は、1 周の記録の全部でなく、要る部分だけを受け取る形にした（`review_checks._Origins` など）。確かめ終えていないフィールドを、型の付いた値として読まないため

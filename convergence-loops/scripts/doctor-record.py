@@ -28,11 +28,14 @@
 
 import pathlib
 import sys
+import typing
+from collections.abc import Collection, Mapping
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 理由は record_common の冒頭の「入口の頭」
 from cli_base import utf8_output
 import record_common as common
 import record_publish as publish
+from record_types import DoctorRecord, JsonObject, Node
 
 utf8_output()
 
@@ -101,44 +104,44 @@ REQUIRED = (
 )
 
 
-def _check_scouts(rec, path):
+def _check_scouts(rec: JsonObject, path: str) -> None:
     """scout の返答と「見ていない範囲」の突合（validate の一部）"""
     # 返答の突合。返答を欠いた scout の面積は「見ていない範囲」に載っていなければ
     # ならない——欠落を「見つからなかった」と読む誤りを等式で塞ぐ。
-    if not common.require_list(rec["scouts"], f"{path}: 'scouts'"):
+    scouts = common.require_list(rec["scouts"], f"{path}: 'scouts'")
+    if not scouts:
         common.fail(f"{path}: 'scouts' が空——走査なしの報告は診断ではない")
-    common.require_str_list(rec["unseen"], f"{path}: 'unseen'")
-    for at, s in common.require_objects(rec["scouts"], f"{path}: scouts"):
-        common.require_str(s, "area", at)
-        common.require_str(s, "lens", at)
+    unseen = common.require_str_list(rec["unseen"], f"{path}: 'unseen'")
+    for at, s in common.require_objects(scouts, f"{path}: scouts"):
+        area = common.require_str(s, "area", at)
+        lens = common.require_str(s, "lens", at)
         returned = common.require_bool(s, "candidates_returned", at)
         diag = common.require_bool(s, "diagnosis_returned", at)
-        if not (returned and diag) and s["area"] not in rec["unseen"]:
+        if not (returned and diag) and area not in unseen:
             common.fail(
-                f"{path}: scout（{s['area']}×{s['lens']}）の返答が欠けているのに"
+                f"{path}: scout（{area}×{lens}）の返答が欠けているのに"
                 "「見ていない範囲」に載っていない——欠落を「見つからなかった」と読むな"
             )
 
 
-def _check_nodes(rec, path):
+def _check_nodes(rec: JsonObject, path: str) -> dict[str, Node]:
     """ノード: キーの重複・高さ・判定ごとに要るフィールド・確度・重さ・採用候補の検証計画と固定化案・親の実在（validate の一部）。
     キー → ノードを返す（一撃と抜き取りの検査が読む）"""
-    nodes = {}
+    nodes: dict[str, Node] = {}
     for at, n in common.require_objects(common.require_list(rec["nodes"], f"{path}: 'nodes'"), f"{path}: nodes"):
         key = common.require_str(n, "key", at)
         if key in nodes:
             common.fail(f"{path}: ノードのキー '{key}' が重複（安定キーは突合に使うため一意）")
-        nodes[key] = n
-        _check_node(n, f"{path}: ノード '{key}'")
-    for key, n in nodes.items():
-        parent = n.get("parent")
+        nodes[key] = _check_node(n, f"{path}: ノード '{key}'")
+    for key, node in nodes.items():
+        parent = node.get("parent")
         if parent is not None and parent not in nodes:
             common.fail(f"{path}: ノード '{key}' の parent '{parent}' が nodes に無い")
     return nodes
 
 
-def _check_node(n, where):
-    """ノード 1 件: 高さ・判定ごとに要るフィールド・確度・根拠・重さ・採用候補の検証計画と固定化案（_check_nodes の一部）"""
+def _check_node(n: JsonObject, where: str) -> Node:
+    """ノード 1 件: 高さ・判定ごとに要るフィールド・確度・根拠・重さ・採用候補の検証計画と固定化案を確かめて、ノードの型で返す（_check_nodes の一部）"""
     if common.require_int(n, "height", where, 1) > 4:
         common.fail(f"{where} の height が 4 を超えている（高さは固定 4 段）")
     verdict = common.require_choice(n, "verdict", NODE_VERDICTS, where)
@@ -153,9 +156,10 @@ def _check_node(n, where):
         # 採用一覧に載るノードは検証計画と固定化案を欠かせない（「検証済み」は名乗れない）。
         common.require_str(n, "verification_plan", where)
         common.require_str(n, "fixation", where)
+    return typing.cast(Node, n)
 
 
-def _check_oneshot(one, path, nodes):
+def _check_oneshot(one: object, path: str, nodes: Mapping[str, Node]) -> None:
     """一撃: 選定の記録か「該当なし+理由」で、選んだノードが推奨・条件付きで、票が 3 つ（validate の一部）"""
     if publish.not_applicable(one):
         return
@@ -175,39 +179,39 @@ def _check_oneshot(one, path, nodes):
         common.fail(f"{where} の votes は 3 票の文字列——prospector が自分の統合を自分で確定するな")
 
 
-def _check_triage(rec, path):
+def _check_triage(rec: JsonObject, path: str, nodes: Collection[Node]) -> None:
     """消化の三分類: 各分類が文字列の配列で、採用候補があるなら全部は空でない（validate の一部）"""
     tri = common.require_dict(rec["triage"], f"{path}: 'triage'")
-    for k in TRIAGE_CLASSES:
-        common.require_str_list(common.require_key(tri, k, f"{path}: triage"), f"{path}: triage.{k}")
-    adoptable = sum(n["verdict"] in ADOPTABLE for n in rec["nodes"])
-    if adoptable and not any(tri[k] for k in TRIAGE_CLASSES):
+    sorted_out = [common.require_str_list(common.require_key(tri, k, f"{path}: triage"), f"{path}: triage.{k}") for k in TRIAGE_CLASSES]
+    adoptable = sum(n["verdict"] in ADOPTABLE for n in nodes)
+    if adoptable and not any(sorted_out):
         common.fail(f"{path}: 採用候補が {adoptable} 件あるのに消化の三分類が全部空")
 
 
-def _check_mod_check(rec, path):
+def _check_mod_check(rec: JsonObject, path: str) -> None:
     """変更禁止の機械確認の状態と、clean でないときの注記（validate の一部）"""
     # 変更禁止の機械確認は必須フィールド——確認せずに「変更していない」と書かせない。
     mc = common.require_dict(rec["mod_check"], f"{path}: 'mod_check'")
-    if common.require_key(mc, "status", f"{path}: mod_check") not in ("clean", "restored", "unavailable"):
-        common.fail(f"{path}: 'mod_check' の status は clean / restored / unavailable のいずれか: {mc['status']!r}")
-    if mc["status"] != "clean":
-        common.require_str(mc, "note", f"{path}: mod_check（status={mc['status']}）")
+    status = common.require_key(mc, "status", f"{path}: mod_check")
+    if status not in ("clean", "restored", "unavailable"):
+        common.fail(f"{path}: 'mod_check' の status は clean / restored / unavailable のいずれか: {status!r}")
+    if status != "clean":
+        common.require_str(mc, "note", f"{path}: mod_check（status={status}）")
 
 
-def _check_process(rec, path):
+def _check_process(rec: JsonObject, path: str, nodes: Collection[Node]) -> None:
     """process: 引き直しの数と、増し掛けの対象ゼロの理由（validate の一部）"""
     proc = common.require_dict(rec["process"], f"{path}: 'process'")
     common.require_int(proc, "rerolls", f"{path}: process")
     # 増し掛け（独立 3 票）の対象ゼロは「その旨と重さの根拠」の明示が要る——
     # 選定ゼロで素通りする降格の禁止（P2b）。
-    if not any(n.get("weight") in ESCALATION_WEIGHTS for n in rec["nodes"]):
+    if not any(n.get("weight") in ESCALATION_WEIGHTS for n in nodes):
         common.require_str(proc, "escalation_zero_reason", f"{path}: process（増し掛けの対象がゼロ）")
     elif proc.get("escalation_zero_reason"):
         common.fail(f"{path}: 増し掛けの対象があるのに escalation_zero_reason がある（申告の腐り）")
 
 
-def _check_rescan(rec, path):
+def _check_rescan(rec: JsonObject, path: str) -> None:
     """再走査の手引き: 被覆の指定とツールの一覧（validate の一部）"""
     # 再走査の手引き——候補は腐るが被覆の指定は腐らない。報告を捨てても掘り直せる形。
     rs = common.require_dict(rec["rescan"], f"{path}: 'rescan'")
@@ -215,30 +219,32 @@ def _check_rescan(rec, path):
     common.require_str_list(common.require_key(rs, "instruments", f"{path}: rescan"), f"{path}: rescan.instruments")
 
 
-def validate(rec, path):
+def validate(given: object, path: str) -> DoctorRecord:
+    """読んだ値を確かめて、記録の型で返す。どの検査が先に落ちるかで出る診断が決まるので、順を変えない"""
     # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
-    publish.require_record(rec, path, REQUIRED)
+    rec = publish.require_record(given, path, REQUIRED)
 
     common.require_str(rec, "area", path)
-    publish.check_thickness(rec, path, LABELS)
+    thickness = publish.check_thickness(rec, path, LABELS)
     _check_scouts(rec, path)
     nodes = _check_nodes(rec, path)
     _check_oneshot(rec["oneshot"], path, nodes)
-    _check_triage(rec, path)
+    _check_triage(rec, path, nodes.values())
     publish.check_lists(rec, path, (
         ("ledger_candidates", ("claim", "reason", "revisit", "evidence")),
         ("out_of_scope", ("finding",)),
     ))
     publish.check_sampling(rec["sampling"], path, "sampled_keys", nodes, "ノード")
     conv = common.require_dict(rec["convergence"], f"{path}: 'convergence'")
-    publish.check_convergence(conv, path, OUTCOMES)
-    publish.check_gates(rec, path, GATES, conv["outcome"])   # 止まった記録でだけ飛ばし（not_run）を受けるので、結末を先に見る
+    outcome = publish.check_convergence(conv, path, OUTCOMES)
+    publish.check_gates(rec["gates"], path, GATES, thickness, outcome)   # 止まった記録でだけ飛ばし（not_run）を受けるので、結末を先に見る
     _check_mod_check(rec, path)
-    _check_process(rec, path)
+    _check_process(rec, path, nodes.values())
     _check_rescan(rec, path)
+    return typing.cast(DoctorRecord, rec)
 
 
-def blockers(rec):
+def blockers(rec: DoctorRecord) -> list[str]:
     """**飽和を名乗る記録だけを疑う。** outcome=stopped は未飽和の正直な申告
     （軽量の打ち切り・上限・stuck・thrash）であり、阻害でない。"""
     if rec["convergence"]["outcome"] == "stopped":
@@ -259,7 +265,7 @@ def blockers(rec):
     return out + publish.gate_blockers(rec, GATES, "飽和")
 
 
-def main():
+def main() -> None:
     publish.publish_main(__doc__, validate, blockers, "未飽和",
                  "木の妥当性・一撃の筋・記録に載らない懸念は人と cold-reader が見ろ。")
 

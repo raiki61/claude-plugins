@@ -42,11 +42,14 @@ reason で書く。not_applicable は「この段では走らせない」に取�
 import collections
 import pathlib
 import sys
+import typing
+from collections.abc import Container, Mapping
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 理由は record_common の冒頭の「入口の頭」
 from cli_base import utf8_output
 import record_common as common
 import record_publish as publish
+from record_types import Claim, JsonObject, ResearchRecord
 
 utf8_output()
 
@@ -113,14 +116,15 @@ GAP_FIELDS = ("question", "constraints", "clusters", "claims", "decisions")
 DECISION_CLASSES = ("decide_now", "poc", "human_only")
 
 
-def stopped_gaps(rec, path):
+def stopped_gaps(rec: JsonObject, path: str, outcome: str) -> set[str]:
     """止まった記録が理由つきで空と申告したフィールドの集合。申告の形が崩れている・止まっていない記録の申告・空でないフィールドの申告は落とす"""
-    gaps = rec["process"].get("stopped_gaps") if isinstance(rec.get("process"), dict) else None
+    process = rec["process"]
+    gaps = process.get("stopped_gaps") if isinstance(process, dict) else None
     if gaps is None:
         return set()
     if not isinstance(gaps, dict) or not all(k in GAP_FIELDS and isinstance(v, str) and v.strip() for k, v in gaps.items()):
         common.fail(f"{path}: process.stopped_gaps は {{{'/'.join(GAP_FIELDS)}: 理由}} の形")
-    if rec["convergence"]["outcome"] != "stopped":
+    if outcome != "stopped":
         common.fail(f"{path}: 収束を名乗りながら空のフィールドを申告している（stopped_gaps は outcome=stopped の記録でだけ受ける）")
     rotten = [k for k in gaps if _is_filled(rec, k)]
     if rotten:
@@ -128,7 +132,7 @@ def stopped_gaps(rec, path):
     return set(gaps)
 
 
-def _is_filled(rec, field):
+def _is_filled(rec: JsonObject, field: str) -> bool:
     """空を申告できるフィールドに中身が在るか。decisions は、分類の入れ物が在っても、どの分類も空なら空と見る"""
     v = rec[field]
     if field == "decisions":
@@ -136,7 +140,7 @@ def _is_filled(rec, field):
     return bool(v)
 
 
-def _filled_list(rec, field, path, gaps, why=""):
+def _filled_list(rec: JsonObject, field: str, path: str, gaps: Container[str], why: str = "") -> list[object]:
     """空でない配列のフィールド（止まった記録が空と申告したなら空でよい）。`why` は空のときの診断に足す訳"""
     v = common.require_list(rec[field], f"{path}: '{field}'")
     if not v and field not in gaps:
@@ -144,7 +148,7 @@ def _filled_list(rec, field, path, gaps, why=""):
     return v
 
 
-def _check_constraints(rec, path, gaps):
+def _check_constraints(rec: JsonObject, path: str, gaps: Container[str]) -> None:
     """制約（P0-1）: 空でなく（止まった記録の申告は除く）、各項が文・出典・崩れる条件と、出典の独立性を持つ（validate の一部）"""
     constraints = _filled_list(rec, "constraints", path, gaps, "——制約なしの調査は P0-1 に反する")
     for at, c in common.require_objects(constraints, f"{path}: constraints"):
@@ -153,9 +157,9 @@ def _check_constraints(rec, path, gaps):
         common.require_choice(c, "origin", ORIGINS, at, publish.choices(ORIGINS))
 
 
-def _check_clusters(rec, path, gaps):
+def _check_clusters(rec: JsonObject, path: str, gaps: Container[str]) -> dict[str, int]:
     """クラスタ: 空でなく（止まった記録の申告は除く）、キーが重複せず、出した主張の数を持つ。キー → 出した主張の数を返す（_check_claims の一部）"""
-    submitted = {}
+    submitted: dict[str, int] = {}
     for at, c in common.require_objects(_filled_list(rec, "clusters", path, gaps), f"{path}: clusters"):
         key = common.require_str(c, "key", at)
         if key in submitted:
@@ -164,13 +168,17 @@ def _check_clusters(rec, path, gaps):
     return submitted
 
 
-def _check_claims(rec, path, gaps):
+def _check_claims(rec: JsonObject, path: str, gaps: Container[str]) -> dict[str, Claim]:
     """クラスタと主張: キーと id の重複・判定ごとに要るフィールド・出典と、クラスタごとの件数の照合（validate の一部）。
-    主張 id の集合を返す（抜き取りと process の検査が読む）"""
+    主張 id → 主張を返す（抜き取りと process の検査が読む）"""
     submitted = _check_clusters(rec, path, gaps)
-    ids = set()
-    judged = collections.Counter(
-        _check_claim(cl, at, path, ids, submitted) for at, cl in common.require_objects(_filled_list(rec, "claims", path, gaps), f"{path}: claims"))
+    claims: dict[str, Claim] = {}
+    for at, cl in common.require_objects(_filled_list(rec, "claims", path, gaps), f"{path}: claims"):
+        cid = common.require_str(cl, "id", at)
+        if cid in claims:
+            common.fail(f"{path}: 主張 id '{cid}' が重複（ラウンド間の突合に使うため一意）")
+        claims[cid] = _check_claim(cl, f"{path}: 主張 '{cid}'", submitted)
+    judged = collections.Counter(claim["cluster"] for claim in claims.values())
 
     # 件数の照合。散文の「突合しろ」を機械の等式に置き換えたフィールド——ここが赤なら
     # 判定の欠落（無言の省略）が起きている。
@@ -180,17 +188,11 @@ def _check_claims(rec, path, gaps):
                 f"{path}: クラスタ '{key}' は claims_submitted={expect} だが"
                 f"判定は {judged[key]} 件——判定の欠落を「なし」と読むな"
             )
-    return ids
+    return claims
 
 
-def _check_claim(cl, at, path, ids, clusters):
-    """主張 1 件: id が前の主張と重ならない・クラスタの実在・判定ごとに要るフィールド・印の bool・判定の出典。
-    id を `ids` に足し、主張のクラスタのキーを返す（_check_claims の一部）"""
-    cid = common.require_str(cl, "id", at)
-    if cid in ids:
-        common.fail(f"{path}: 主張 id '{cid}' が重複（ラウンド間の突合に使うため一意）")
-    ids.add(cid)
-    where = f"{path}: 主張 '{cid}'"
+def _check_claim(cl: JsonObject, where: str, clusters: Container[str]) -> Claim:
+    """主張 1 件: クラスタの実在・判定ごとに要るフィールド・印の bool・判定の出典を確かめて、主張の型で返す（_check_claims の一部）"""
     common.require_str(cl, "claim", where)
     cluster = common.require_str(cl, "cluster", where)
     if cluster not in clusters:
@@ -202,10 +204,10 @@ def _check_claim(cl, at, path, ids, clusters):
         common.require_bool(cl, flag, where)
     if verdict in CHECKED_VERDICTS:
         _check_sources(cl, where)
-    return cluster
+    return typing.cast(Claim, cl)
 
 
-def _check_sources(cl, where):
+def _check_sources(cl: JsonObject, where: str) -> None:
     """一次情報に到達できた判定の出典: 空でない文字列の配列（_check_claim の一部）"""
     if "sources" not in cl:
         common.fail(f"{where} に 'sources' が無い——出典なしの判定は認めない")
@@ -213,87 +215,90 @@ def _check_sources(cl, where):
         common.fail(f"{where} の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
 
 
-def _check_corrections(rec, path):
+def _check_corrections(rec: JsonObject, path: str) -> None:
     """訂正の台帳: 番号が 1 以上から連番で、各項に文がある（validate の一部）"""
     # 訂正の記録は append-only の台帳（P2-3）で、2 ループ目以降は 1 から始まらない。
     # 先頭の番号は任意（1 以上）、以降は連番——増分は先頭と末尾の no で表現できる。
     corrections = common.require_list(rec["corrections"], f"{path}: 'corrections'")
+    start = 0
     for i, (at, c) in enumerate(common.require_objects(corrections, f"{path}: corrections")):
         no = common.require_int(c, "no", at, 1)
-        start = corrections[0]["no"]
+        if i == 0:
+            start = no
         if no != start + i:
             common.fail(f"{path}: 訂正の番号が連番でない（{i}番目が no={no}、先頭は no={start}）")
         common.require_str(c, "text", at)
 
 
-def _check_process(rec, path, gaps, ids):
+def _check_process(rec: JsonObject, path: str, gaps: Container[str], claims: Mapping[str, Claim]) -> None:
     """process: 引き直しの数・未反証の荷重の申告と主張の整合・荷重の選定ゼロの理由（validate の一部）"""
     proc = common.require_dict(rec["process"], f"{path}: 'process'")
     common.require_int(proc, "rerolls", f"{path}: process")
-    _check_unrefuted_declared(rec, path, proc, ids)
+    _check_unrefuted_declared(proc, path, claims)
     # 荷重の選定ゼロは「その旨と理由」の明示が要る（P1——選定ゼロで素通りする降格の禁止）。
-    if any(cl["load_bearing"] for cl in rec["claims"]):
+    if any(cl["load_bearing"] for cl in claims.values()):
         if proc.get("load_zero_reason"):
             common.fail(f"{path}: 荷重があるのに load_zero_reason がある（申告の腐り）")
-    elif rec["claims"] or "claims" not in gaps:   # 主張ごと無い止まった記録は選定もしていない
+    elif claims or "claims" not in gaps:   # 主張ごと無い止まった記録は選定もしていない
         common.require_str(proc, "load_zero_reason", f"{path}: process（荷重の選定がゼロ）")
 
 
-def _check_unrefuted_declared(rec, path, proc, ids):
+def _check_unrefuted_declared(proc: JsonObject, path: str, claims: Mapping[str, Claim]) -> None:
     """反証を経ていない荷重の主張の申告: 主張に実在し、理由が在り、実際の未反証の荷重と過不足なく合う（_check_process の一部）"""
     declared = common.require_list(common.require_key(proc, "unrefuted_load_bearing", f"{path}: process"), f"{path}: process.unrefuted_load_bearing")
-    unknown = [s for s in declared if s not in ids]
+    unknown = [s for s in declared if s not in claims]
     if unknown:
         common.fail(f"{path}: process.unrefuted_load_bearing に無い主張 id: {unknown}")
     if declared:
         common.require_str(proc, "reason", f"{path}: process（反証を経ていない荷重がある）")
     # 荷重と反証の整合。「荷重なのに反証していない」は起こりうる——起きたこと自体は
     # 正さず、無申告だけを塞ぐ（存在の可視化がこのツールの役割）。
-    unrefuted = [cl["id"] for cl in rec["claims"] if cl["load_bearing"] and not cl["refuted"]]
+    unrefuted = [cid for cid, cl in claims.items() if cl["load_bearing"] and not cl["refuted"]]
     for cid in unrefuted:
         if cid not in declared:
             common.fail(
                 f"{path}: 荷重の主張 '{cid}' が反証を経ておらず、"
                 "process.unrefuted_load_bearing に申告も無い"
             )
-    for cid in declared:
-        if cid not in unrefuted:
-            common.fail(f"{path}: '{cid}' は未反証の荷重でないのに申告されている（申告の腐り）")
+    for told in declared:
+        if told not in unrefuted:
+            common.fail(f"{path}: '{told}' は未反証の荷重でないのに申告されている（申告の腐り）")
 
 
-def _check_decisions(rec, path, gaps):
+def _check_decisions(rec: JsonObject, path: str, gaps: Container[str]) -> None:
     """決定の 3 分類（P5）: 各分類が文字列の配列で、全部は空でない（止まった記録の申告は除く）（validate の一部）"""
     dec = common.require_dict(rec["decisions"], f"{path}: 'decisions'")
-    for k in DECISION_CLASSES:
-        common.require_str_list(common.require_key(dec, k, f"{path}: decisions"), f"{path}: decisions.{k}")
-    if not any(dec[k] for k in DECISION_CLASSES) and "decisions" not in gaps:
+    sorted_out = [common.require_str_list(common.require_key(dec, k, f"{path}: decisions"), f"{path}: decisions.{k}") for k in DECISION_CLASSES]
+    if not any(sorted_out) and "decisions" not in gaps:
         common.fail(f"{path}: decisions が全部空——3 分類に仕分けろ（P5）")
 
 
-def validate(rec, path):
+def validate(given: object, path: str) -> ResearchRecord:
+    """読んだ値を確かめて、記録の型で返す。どの検査が先に落ちるかで出る診断が決まるので、順を変えない"""
     # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
-    publish.require_record(rec, path, REQUIRED)
+    rec = publish.require_record(given, path, REQUIRED)
     # 結末を先に見る——結末の決まっていない記録は他のフィールドも作りかけのことが多く、後ろの検査で落ちると
     # 作りかけの所を直しに行ってしまう。止まった記録でだけ受ける規則（stopped_gaps・not_run）もこの値を読む
     conv = common.require_dict(rec["convergence"], f"{path}: 'convergence'")
-    publish.check_outcome(conv, path, OUTCOMES)
-    gaps = stopped_gaps(rec, path)
+    outcome = publish.check_outcome(conv, path, OUTCOMES)
+    gaps = stopped_gaps(rec, path, outcome)
 
     if not ("question" in gaps and rec["question"] == ""):
         common.require_str(rec, "question", path)
-    publish.check_thickness(rec, path, LABELS)
+    thickness = publish.check_thickness(rec, path, LABELS)
     _check_constraints(rec, path, gaps)
-    ids = _check_claims(rec, path, gaps)
+    claims = _check_claims(rec, path, gaps)
     _check_corrections(rec, path)
     publish.check_lists(rec, path, (("terms", ("term", "definition")), ("numbers", ("value", "source"))))
     publish.check_convergence(conv, path, OUTCOMES)   # 結末は上で先に見てある（ここでの結末の検査は必ず通る）
-    publish.check_gates(rec, path, GATES, conv["outcome"])
-    publish.check_sampling(rec["sampling"], path, "sampled_ids", ids, "主張 id")
-    _check_process(rec, path, gaps, ids)
+    publish.check_gates(rec["gates"], path, GATES, thickness, outcome)
+    publish.check_sampling(rec["sampling"], path, "sampled_ids", claims, "主張 id")
+    _check_process(rec, path, gaps, claims)
     _check_decisions(rec, path, gaps)
+    return typing.cast(ResearchRecord, rec)
 
 
-def blockers(rec):
+def blockers(rec: ResearchRecord) -> list[str]:
     """**収束を名乗る記録だけを疑う。** outcome=stopped は未収束の正直な申告であり、
     ゲートの未 pass・覆りは阻害でない（停止の理由が記録にある）。"""
     if rec["convergence"]["outcome"] == "stopped":
@@ -321,7 +326,7 @@ def blockers(rec):
     return out
 
 
-def main():
+def main() -> None:
     publish.publish_main(__doc__, validate, blockers, "未収束",
                  "統合の妥当性・散文の質・記録に載らない懸念は人と cold-reader が見ろ。")
 

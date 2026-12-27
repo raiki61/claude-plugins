@@ -12,6 +12,7 @@ import pathlib
 import re
 import sys
 import tokenize
+import typing
 
 # 検証器と同じく、自分の在り処から明示でパスに足して、隣の下回りを読む。出力を UTF-8 に固定するのは、Windows の既定コンソール
 # 〔cp932 など〕で本文の記号を書いて落ち、その終了の値が、測れなかったことを示す 2 と混ざらないようにするため。
@@ -33,11 +34,11 @@ class Comparison:
     base: str
     ref: str
 
-    def changed_files(self):
+    def changed_files(self) -> list[str]:
         """差分に載っている対象言語のファイル"""
         return _target_paths(git_text("diff", "--name-only", "-z", *self._points()))
 
-    def untracked_files(self):
+    def untracked_files(self) -> list[str]:
         """差分に載っていない未追跡の対象言語ファイル。**列挙するだけで、止める判断は
         呼び出し側**（comment-ratio.sh の頭の「両者が原理的に区別できなくなる場合だけ止まる」を参照）。
 
@@ -47,9 +48,9 @@ class Comparison:
             return []
         return _target_paths(git_text("ls-files", "--others", "--exclude-standard", "-z"))
 
-    def added_lines(self, path):
+    def added_lines(self, path: str) -> set[int]:
         """差分で追加された行の、変更後ファイルにおける行番号。"""
-        nums = set()
+        nums: set[int] = set()
         for line in git_text("diff", "-U0", *self._points(), "--", path).splitlines():
             m = HUNK.match(line)
             if m:
@@ -57,7 +58,7 @@ class Comparison:
                 nums.update(range(start, start + count))
         return nums
 
-    def post_image(self, path):
+    def post_image(self, path: str) -> str:
         """変更後のファイル全文。tokenize は構文的に完全なソースを要求するので、差分の
         断片でなくこちらを読む（断片を読ませると、多行文字列の閉じ引用符を docstring の
         開始と取り違えて以降を数え続ける）。"""
@@ -69,12 +70,12 @@ class Comparison:
         with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
 
-    def _points(self):
+    def _points(self) -> list[str]:
         """git diff に渡す比べる点（作業ツリーと比べるときは BASE だけ）"""
         return [self.base, self.ref] if self.ref else [self.base]
 
 
-def _target_paths(out):
+def _target_paths(out: str) -> list[str]:
     """`-z` 区切りの git 出力から対象言語のパスだけを取る。
 
     `-z` を使うのは、空白や非 ASCII を含むパスが git の既定の引用で壊れるため。
@@ -82,12 +83,12 @@ def _target_paths(out):
     return [p for p in out.split("\0") if p.endswith(EXTS)]
 
 
-def annotation_lines(src, path):
+def annotation_lines(src: str, path: str) -> set[int]:
     """注釈（コメント・docstring）の行の行番号。数え方は拡張子で選ぶ"""
     return _python_annotation_lines(src, path) if path.endswith(".py") else _c_style_annotation_lines(src)
 
 
-def _python_annotation_lines(src, path):
+def _python_annotation_lines(src: str, path: str) -> set[int]:
     """コメント行と docstring 行の行番号。
 
     docstring の判定は「文の位置に単独で置かれた文字列」——直前の意味のあるトークンが
@@ -95,7 +96,7 @@ def _python_annotation_lines(src, path):
     NL（空行・コメント行の改行）で prev を上書きしないのは、それらが文の切れ目では
     ないため。
     """
-    lines = set()
+    lines: set[int] = set()
     prev = tokenize.NEWLINE
     try:
         for tok in tokenize.generate_tokens(io.StringIO(src).readline):
@@ -116,14 +117,15 @@ def _python_annotation_lines(src, path):
     return lines
 
 
-def _c_style_annotation_lines(src):
+def _c_style_annotation_lines(src: str) -> set[int]:
     """行全体がコメントである行だけを数える。
 
     完全な字句解析はしない。**文字列やテンプレートリテラルの中に `/*` が
     あると、そこから `*/` までの全行をコメントとして数える**（1 個で末尾まで汚染
     されうる）。行末コメントは数えない（過小側）。
     """
-    lines, block = set(), False
+    lines: set[int] = set()
+    block = False
     for i, line in enumerate(src.splitlines(), 1):
         s = line.strip()
         if block:
@@ -143,18 +145,23 @@ class Measurement:
     """測った行数と、数えられていない（未追跡の）対象言語ファイル"""
     added: int
     annotated: int
-    unmeasured: list
+    unmeasured: list[str]
 
-    def scalars(self):
+    def ratio_pct(self) -> int | None:
+        """追加行に占める注釈の比率（%）。追加行が無ければ無い"""
+        return self.annotated * 100 // self.added if self.added else None
+
+    def scalars(self) -> dict[str, int]:
         """規模の数値の名前と値。**名前もここが決める。** 名前を出さなかった頃は、写す側が周ごとにその場で名付け、同じ量が
         3 回改名されて周の間の推移が作れなかった（実走の申し送り）。写す側はこの名前と値をそのまま使う"""
         out = {"added_lines": self.added, "comment_lines": self.annotated}
-        if self.added:
-            out["comment_ratio_pct"] = self.annotated * 100 // self.added
+        ratio = self.ratio_pct()
+        if ratio is not None:
+            out["comment_ratio_pct"] = ratio
         return out
 
 
-def measure(comparison):
+def measure(comparison: Comparison) -> Measurement:
     """差分の追加行と、そのうちの注釈の行を数える。計測漏れと区別できない 0 は InputError"""
     unmeasured = comparison.untracked_files()
     total = annotated = 0
@@ -173,21 +180,20 @@ def measure(comparison):
     return Measurement(total, annotated, unmeasured)
 
 
-def print_text(m):
+def print_text(m: Measurement) -> None:
     """人と手順書の writer が読む形"""
-    scalars = m.scalars()
     if m.added == 0:
         print(f"対象言語（{' '.join(EXTS)}）のファイルに追加行なし")
     else:
-        print(f"追加行 {m.added} / 注釈 {m.annotated} ({scalars['comment_ratio_pct']}%)")
-    print("scalars: " + " ".join(f"{k}={v}" for k, v in scalars.items()))
+        print(f"追加行 {m.added} / 注釈 {m.annotated} ({m.ratio_pct()}%)")
+    print("scalars: " + " ".join(f"{k}={v}" for k, v in m.scalars().items()))
     if m.unmeasured:
         # 数えられているので止めない。ただし黙るな——この列挙が無いと、漏れのある数字と
         # 完全な数字が同じ出力になる（ラウンド間で比べる値なので差が意味を持つ）。
         print("未計測（未追跡・差分に載っていない）: " + " ".join(m.unmeasured))
 
 
-def main(base, ref, as_json):
+def main(base: str, ref: str, as_json: bool) -> None:
     try:
         m = measure(Comparison(base, ref))
     except InputError as e:
@@ -198,7 +204,7 @@ def main(base, ref, as_json):
         print_text(m)
 
 
-def fail(msg):
+def fail(msg: object) -> typing.NoReturn:
     """計測不成立で止まる。名前を `record_common.py` の `fail()`（review-record.py も使う）と揃えてあるのは、同じ契約の
     実装名が 2 つあると片方を読んだ者がもう片方を grep で見つけられないため。
     **`raise SystemExit("...")` は exit 1 になるので使うな**（終了の値の契約は comment-ratio.sh の頭が正本）。"""

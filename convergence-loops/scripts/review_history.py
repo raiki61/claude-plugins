@@ -4,10 +4,13 @@
 **機械は解釈しない**——組んだ行は、P2 の judge と人が、再燃や膨張を判断する材料になる。置くのは行の並びを返すだけの関数で、印字は
 review_report.py が、阻害要因を数えるのは review_blockers.py がする。
 """
+from collections.abc import Mapping, Sequence
+
+from record_types import Round
 from review_rules import ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, REVIEWS, is_open
 
 
-def carry_summary(rec):
+def carry_summary(rec: Round) -> list[str]:
     """持ち越しの一覧。機械は中身を見ないので、何ラウンド前の判定かを見せるだけ。"""
     out = []
     # 表示名から域を復元しない（review_across.validate_against と同じ理由）。名前の並びを域と一緒に持つ。
@@ -23,7 +26,7 @@ def carry_summary(rec):
     return out
 
 
-def scalar_changes(rec, prev):
+def scalar_changes(rec: Round, prev: Round | None) -> list[str]:
     """前ラウンド比で増えた scalar。**相殺の有無は判定せず、R1 へ渡すだけ。**
 
     これを阻害要因に混ぜないこと——測れるものをゲートにすると、規則が測れるものへ
@@ -32,17 +35,14 @@ def scalar_changes(rec, prev):
     if prev is None:
         return []
     out = []
-    # `or {}` で正規化しない。**非 dict は末尾の例外境界で exit 2 に倒すのが正しい**——
-    # falsy を黙って空 dict に読み替えると、`"scalars": 0` のような壊れた記録が「scalar なし」
-    # として通る（review-record.py の冒頭 docstring の「検査を足すときは境界に頼れ」と同じ理由）。
     for name, now in rec.get("scalars", {}).items():
         before = prev.get("scalars", {}).get(name)
-        if isinstance(before, (int, float)) and now > before:
+        if before is not None and now > before:
             out.append(f"scalar '{name}': {before} → {now}")
     return out
 
 
-def _reappeared_after_gap(seen):
+def _reappeared_after_gap(seen: Sequence[bool]) -> int:
     """直したはずのキーが再出現した回数。judge に理由（コード／レビュアー／規約）を問わせる材料。
 
     seen[i] は round i+1 の記録にそのキーが在ったか。初出は「戻った」ではないので、
@@ -53,7 +53,7 @@ def _reappeared_after_gap(seen):
     )
 
 
-def _timeline(by_round, n):
+def _timeline(by_round: Mapping[int, str], n: int) -> str:
     """キーごとの「r1:… → r2:…」の系列。ユニットと問いで同じ形を 2 度書かない。"""
     return " → ".join(
         f"r{r}:{by_round[r]}" if r in by_round else f"r{r}:—" for r in range(1, n + 1)
@@ -66,14 +66,15 @@ def _timeline(by_round, n):
 HISTORY_SOLVED_SHOWN = 10
 
 
-def _trim_solved(keys, n):
+def _trim_solved(keys: Mapping[str, Mapping[int, str]], n: int) -> tuple[list[str], int]:
     """履歴に出すキー（元の並び）と、省いた件数。
 
     **judge の判断に要る物は全部残す**: 今ラウンドに在るキー（開いている）と、消えて戻ったキー（再燃。
     `_reappeared_after_gap`）。省くのは解けて戻っていないキーのうち、消えたのが古い物だけで、最後に在った周が新しい順に
     HISTORY_SOLVED_SHOWN 件までは出す（前の周に消えた物は「過去のラウンドの [block] で今ラウンドの記録に無いキー」の
     振り分けで推移を見る）。膨張は件数と scalar の推移の行で見るので、ここでは省かない"""
-    keep, solved = [], []
+    keep: list[str] = []
+    solved: list[str] = []
     for key, by_round in keys.items():
         seen = [r in by_round for r in range(1, n + 1)]
         (keep if seen[-1] or _reappeared_after_gap(seen) else solved).append(key)
@@ -82,7 +83,7 @@ def _trim_solved(keys, n):
     return [k for k in keys if k in shown], max(0, len(solved) - HISTORY_SOLVED_SHOWN)
 
 
-def history(rounds, where="記録のディレクトリ"):
+def history(rounds: Sequence[Round], where: str) -> list[str]:
     """全ラウンドの傾向。**機械は解釈しない**——judge が読んで、再燃の原因（コード／
     レビュアー／規約）や目的の外への膨張を判断する材料にする。人には最終報告の冒頭。
 
@@ -96,9 +97,9 @@ def history(rounds, where="記録のディレクトリ"):
     return _unit_history(keys, n, rest) + _question_history(qkeys, n, rest) + _count_rows(rounds, qkeys) + _scalar_rows(rounds)
 
 
-def _unit_states(rounds):
+def _unit_states(rounds: Sequence[Round]) -> dict[str, dict[int, str]]:
     """ユニットの key → {周: 状態（label。suggest は処置を添える）}"""
-    keys = {}
+    keys: dict[str, dict[int, str]] = {}
     for rec in rounds:
         for u in rec["units"]:
             state = u["label"]
@@ -108,16 +109,16 @@ def _unit_states(rounds):
     return keys
 
 
-def _question_states(rounds):
+def _question_states(rounds: Sequence[Round]) -> dict[str, dict[int, str]]:
     """問いの key → {周: 状態(種類)}"""
-    qkeys = {}
+    qkeys: dict[str, dict[int, str]] = {}
     for rec in rounds:
         for q in rec["questions"]:
             qkeys.setdefault(q["key"], {})[rec["round"]] = f"{q['status']}({q['kind']})"
     return qkeys
 
 
-def _unit_history(keys, n, rest):
+def _unit_history(keys: Mapping[str, Mapping[int, str]], n: int, rest: str) -> list[str]:
     """ユニットの key ごとの推移の行（消えて戻った回数を添える）と、省いた件数の行"""
     out = []
     shown, cut = _trim_solved(keys, n)
@@ -132,7 +133,7 @@ def _unit_history(keys, n, rest):
     return out
 
 
-def _question_history(qkeys, n, rest):
+def _question_history(qkeys: Mapping[str, Mapping[int, str]], n: int, rest: str) -> list[str]:
     """問いの key ごとの推移の行と、省いた件数の行"""
     out = []
     shown, cut = _trim_solved(qkeys, n)
@@ -143,7 +144,7 @@ def _question_history(qkeys, n, rest):
     return out
 
 
-def _count_rows(rounds, qkeys):
+def _count_rows(rounds: Sequence[Round], qkeys: Mapping[str, Mapping[int, str]]) -> list[str]:
     """周ごとの要対応の件数と、問いの台帳の件数（保留・人へ・ループが決めた）の行"""
     out = []
     open_counts = [sum(1 for u in r["units"] if is_open(u)) for r in rounds]
@@ -164,7 +165,7 @@ def _count_rows(rounds, qkeys):
     return out
 
 
-def _scalar_rows(rounds):
+def _scalar_rows(rounds: Sequence[Round]) -> list[str]:
     """scalar ごとの周の推移の行"""
     out = []
     for name in sorted({k for r in rounds for k in r.get("scalars", {})}):

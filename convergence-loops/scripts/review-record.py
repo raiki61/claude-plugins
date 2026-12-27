@@ -93,6 +93,7 @@ import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from cli_base import utf8_output  # noqa: E402
 from record_common import fail, run  # noqa: E402
+from record_types import StopKey  # noqa: E402
 
 # 出力を UTF-8 にするのは部品の import より前——部品は import の時に表を組み、壊れていれば日本語の診断を出して 2 で落ちる。
 # 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は cli_base.utf8_output）
@@ -107,7 +108,7 @@ from review_checks import load_dir  # noqa: E402
 from review_report import over_limit, print_blockers, print_context, print_gone_keys, print_open_questions  # noqa: E402
 
 
-def review(args):
+def review(args: list[str]) -> tuple[int, StopKey | None]:
     """記録のディレクトリを検べて人向けの文を出し、(終了コード, 止める訳のキー) を返す。記録の不正（2）は fail がその場で終わらせる"""
     where = _record_dir(args)
     rounds = load_dir(where)
@@ -132,7 +133,7 @@ def review(args):
     return 0, None
 
 
-def _record_dir(args):
+def _record_dir(args: list[str]) -> str:
     """引数から記録のディレクトリを取る"""
     if len(args) != 1:
         print(__doc__, file=sys.stderr)
@@ -145,10 +146,12 @@ def _record_dir(args):
     return args[0]
 
 
-def review_as_json(args):
+def review_as_json(args: list[str]) -> int | str | None:
     """--json の口。人向けの文は捕まえて text に入れ、止める訳はキーで stop に入れて、終了コードを返す。exit 2（記録が不正）でも、
     それまでに出した文を落とさない（落とす前に診断を出し切る review の約束を、JSON の口でも保つ）"""
     buf = io.StringIO()
+    code: int | str | None
+    stop: StopKey | None
     try:
         with contextlib.redirect_stdout(buf):
             code, stop = run(review, args)
@@ -158,7 +161,7 @@ def review_as_json(args):
     return code
 
 
-def main(argv):
+def main(argv: list[str]) -> int | str | None:
     if argv[:1] == ["--json"]:
         return review_as_json(argv[1:])
     code, _ = run(review, argv)   # **終了コードの契約を担保する例外境界**は record_common.run

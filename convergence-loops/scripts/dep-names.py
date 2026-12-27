@@ -27,6 +27,7 @@ import argparse
 import pathlib
 import re
 import sys
+from collections.abc import Iterable, Sequence
 
 # 検証器と同じく、自分の在り処から明示でパスに足して、隣の下回りを読む。
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -39,7 +40,7 @@ SKIP_NAMES = {"CHANGELOG.md"}   # 過去の版の記録。消えた名前が残�
 TEXT_SUFFIXES = {".md", ".json", ".py", ".js", ".sh", ".toml", ".yaml", ".yml"}
 
 
-def read_lines(path):
+def read_lines(path: pathlib.Path) -> list[str]:
     """ファイルの行。UTF-8 で読み、読めないバイトは置き換える（照合するのは ASCII の名前だけ）。開けなければ InputError"""
     try:
         return path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -47,7 +48,7 @@ def read_lines(path):
         raise InputError(f"{path}: 読めない（{e}）") from e
 
 
-def frontmatter_name(path):
+def frontmatter_name(path: pathlib.Path) -> str | None:
     """md の頭の frontmatter の name。frontmatter が無い・閉じの --- が無い・name が無いなら None"""
     lines = read_lines(path)
     if not lines or lines[0].strip() != "---":
@@ -62,7 +63,7 @@ def frontmatter_name(path):
     return None
 
 
-def provided(toolkit):
+def provided(toolkit: pathlib.Path) -> set[str]:
     """相手のプラグインが出す呼び名。エージェントとスキルは frontmatter の name（無ければファイル名・フォルダ名）、
     コマンドはファイル名。name だけを変えてファイル名を残す改名を見逃さないよう、両方は足さない"""
     names = {p.stem for p in (toolkit / "commands").glob("*.md")}
@@ -71,11 +72,11 @@ def provided(toolkit):
     return names
 
 
-def skipped(f):
+def skipped(f: pathlib.Path) -> bool:
     return f.name in SKIP_NAMES or f.suffix not in TEXT_SUFFIXES or ".git" in f.parts
 
 
-def files_to_read(base):
+def files_to_read(base: pathlib.Path) -> list[pathlib.Path]:
     """調べる置き場 1 つの中の、読む対象のファイル。ファイルを名指したのに対象の外なら InputError"""
     if not base.is_file():
         return sorted(p for p in base.rglob("*") if p.is_file() and not skipped(p))
@@ -84,9 +85,9 @@ def files_to_read(base):
     return [base]
 
 
-def referenced(paths):
+def referenced(paths: Iterable[pathlib.Path]) -> dict[str, list[str]]:
     """調べる置き場の中の `pr-review-toolkit:<名前>` を {名前: [ファイル:行]} で集める"""
-    refs = {}
+    refs: dict[str, list[str]] = {}
     for base in paths:
         for f in files_to_read(base):
             for n, line in enumerate(read_lines(f), 1):
@@ -95,7 +96,7 @@ def referenced(paths):
     return refs
 
 
-def main():
+def main() -> int:
     # 照合できない入力（終わりの値 2）は、InputError をここ 1 か所で受けて、訳を標準エラーに出して終わる
     utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -109,7 +110,7 @@ def main():
         return 2
 
 
-def compare(toolkit, paths):
+def compare(toolkit: pathlib.Path, paths: Sequence[pathlib.Path]) -> int:
     """相手が出す名前と、調べる置き場で呼んでいる名前を照合して、終わりの値（0 か 1）を返す。照合できなければ InputError"""
     have = provided(toolkit)
     if not have:
