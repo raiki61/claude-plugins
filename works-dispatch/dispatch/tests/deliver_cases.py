@@ -1,9 +1,11 @@
 """test_deliver*.py が分けて使う、結果報告の試験の部品（部署の行・会社の行・良い要約の例）。試験は持たない。"""
 
+from deptattrs import Attrs
+
 
 def dept_row(name=None, role=None, lifecycle=None, session=None, panes=(), branch="b", path="/x"):
     attrs = {k: v for k, v in (("name", name), ("role", role), ("lifecycle", lifecycle), ("session", session)) if v}
-    return {"path": path, "branch": branch, "attrs": attrs, "panes": list(panes)}
+    return {"path": path, "branch": branch, "attrs": Attrs.of(attrs), "panes": list(panes)}
 
 
 def company(name, root, *depts):

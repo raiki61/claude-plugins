@@ -67,12 +67,12 @@ def nudge(a, ports, cwd):
     except deliver_target.DeliverError as e:
         print(f"止めた: {e}")
         return 2
-    if not dept["attrs"].get("role") and not dept.get("head_office"):
+    if not dept["attrs"].role and not dept.get("head_office"):
         # 役の無い場所（前の版の dispatch が開いた PR の会話の作業場など。ブランチか PR の番号で当たる）。受けたタスクも順番待ちも無いので、促す物が無い
         print("\n".join(notes + [f"止めた: 「{a.nudge}」は役の無い場所（{dept.get('branch') or dept['path']}）で、受けたタスクが無いので"
                                  "促す物が無い"]))
         return 2
-    where = f"{company['name']}/{dept['attrs'].get('name') or a.nudge}"
+    where = f"{company['name']}/{dept['attrs'].name or a.nudge}"
     dest_common = ports.git.common_dir(company["root"])
     place_dir = ports.git.git_dir(dept["path"])
     spot = wakequeue.Spot.of(dest_common and deliver.inbox_of(dest_common), place_dir)
@@ -82,7 +82,7 @@ def nudge(a, ports, cwd):
     seen = {**unstick.stuck_facts(spot, dept), "talk_away": convos.talk_away(dept, ports), "queue": len(spot.queued())}
     kind, x = unstick.dept_state(dept, seen)
     talks = convos.Talks(accounts_, ports, sessions_, company["root"])
-    to = convos.listener(spot.inbox, company["name"], dept["attrs"].get("name"))[0]
+    to = convos.listener(spot.inbox, company["name"], dept["attrs"].name)[0]
     return NUDGE[kind](_Nudge(dept, where, to, spot, talks, kind, x, notes, a.dry_run))
 
 

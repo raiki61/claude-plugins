@@ -198,11 +198,11 @@ def place_name(here, sid, ports):
     替わり、待ち受けが company.session を書き直すまでの間は id が合わない（その間のタスクが会話の一覧の名前 my-notes-d7 で依頼元を
     書き、結果報告が窓に直に打ち込まれ続けた。my_notes のタスク 20261017-054115-5bc0b0）ので、処理でも見る（wake_hook.plan と同じ見分け方）。"""
     attrs = ports.attrs(here)
-    if not attrs.get("role") or not attrs.get("name"):
+    if not attrs.role or not attrs.name:
         return None
     place, common = ports.git.git_dir(here), ports.git.common_dir(here)
     desk = provision.desk_seat(place, common, attrs)
-    return attrs["name"] if not desk or (sid and attrs.get("session") == sid) or ports.same_process(attrs.get("pid")) else None
+    return attrs.name if not desk or (sid and attrs.session == sid) or ports.same_process(attrs.pid) else None
 
 
 def talk_id(dept, env=None, sessions=None, short=False):
@@ -215,14 +215,14 @@ def talk_id(dept, env=None, sessions=None, short=False):
        アカウント。
     どれでも決まらなければ (None, {})。書き戻すかは呼ぶ側が決める。ファイルも外のコマンドも読まない。"""
     attrs = dept["attrs"]
-    if attrs.get("session"):
-        return attrs["session"], {}
-    if env is not None and attrs.get("job") and chat.job_of(env) == attrs["job"]:
+    if attrs.session:
+        return attrs.session, {}
+    if env is not None and attrs.job and chat.job_of(env) == attrs.job:
         own = chat.session_of(env)
         if own:
             return own, {"session": own}
-    if short and attrs.get("job"):
-        return attrs["job"], {}
+    if short and attrs.job:
+        return attrs.job, {}
     found = place_talk(dept, sessions) if sessions is not None else None
     if found:
         account, entry = found
@@ -237,11 +237,11 @@ def place_talk(dept, sessions_):
     if dept.get("head_office"):
         return None
     here = os.path.realpath(dept["path"])
-    mine = dept["attrs"].get("account")
+    mine = dept["attrs"].account
     hits = [(name, x) for name, items in (sessions_ or {}).items() if not mine or name == mine for x in items
             if x.get("kind") == "background" and x.get("sessionId") and x.get("cwd") and os.path.realpath(x["cwd"]) == here]
     live = [h for h in hits if h[1].get("state") in ("working", "blocked")]
-    named = [h for h in (live or hits) if h[1].get("name") == dept["attrs"].get("name")]
+    named = [h for h in (live or hits) if h[1].get("name") == dept["attrs"].name]
     return max(named or live or hits, key=lambda h: h[1].get("startedAt") or 0, default=None)
 
 

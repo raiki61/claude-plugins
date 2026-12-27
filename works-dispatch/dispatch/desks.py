@@ -21,6 +21,7 @@ import typing
 
 from kit import filex
 import config
+import deptattrs
 import gitx
 from ports import chat, term
 import reorg
@@ -33,9 +34,9 @@ from nodes import deliver, launch, role
 DESK_ROLE = "窓口"   # 会社の形に desk_role も本社の役も無いときの、本社の会話の役（持ち主 2026-10-16）
 
 
-def desk_role(shape, attrs, given):
+def desk_role(shape, attrs: deptattrs.Attrs, given):
     """--desk で書く役の名前。--role、会社の形の desk_role、本社が今持つ役（前の名前 former_names なら今の名前）、DESK_ROLE の順。"""
-    return role.current(shape, given or shape.get("desk_role") or attrs.get("role") or DESK_ROLE)
+    return role.current(shape, given or shape.get("desk_role") or attrs.role or DESK_ROLE)
 
 
 def at_office(ports, cwd, common):
@@ -67,7 +68,7 @@ class Office:
     """名付ける本社: 会話の居る場所（place）・代表の clone（root）・その場所の今の属性（attrs）・会社の形（shape。roleload.load の返り）。"""
     place: str
     root: str
-    attrs: dict
+    attrs: deptattrs.Attrs
     shape: dict
 
 
@@ -100,8 +101,8 @@ def seat_changes(office, post, caller, cfg, ports):
         changes["gh-user"] = gh_user
     if caller.account:
         changes.update({"account": caller.account, "session": caller.session, "pid": str(caller.pid) if caller.pid else None})
-        if caller.session != attrs.get("session"):
-            changes.update({wakenames.LAUNCHING: None, **({} if attrs.get(wakenames.LAUNCHING) else roleseat.unknown_launch())})
+        if caller.session != attrs.session:
+            changes.update({wakenames.LAUNCHING: None, **({} if attrs.launching else roleseat.unknown_launch())})
     common = ports.git.common_dir(office.root)
     former = reorg.renamed(attrs, post.name, _asked_as(ports, common, caller.talk_name) if common and caller.talk_name != post.name else ())
     if former:
@@ -147,7 +148,7 @@ def desk(a, ports, cwd):
     if _desk_misplaced(a, ports, office):
         return 2
     the_role = desk_role(shape, attrs, a.role)
-    post = Post(the_role, (a.desk or "").strip() or attrs.get("name") or the_role)
+    post = Post(the_role, (a.desk or "").strip() or attrs.name or the_role)
     if not _desk_check_role(a, shape, the_role, notes):
         return 2
     return _take_seat(a, ports, office, post, notes)
@@ -169,7 +170,7 @@ def _take_seat(a, ports, office, post, notes):
     except gitx.AttrError as e:
         print(f"止めた: {e}")
         return 2
-    command = _account_command(cfg, caller.account or office.attrs.get("account"))
+    command = _account_command(cfg, caller.account or office.attrs.account)
     after = _launch_line(a, ports, office, post, command) + _gh_user_line(gh_user, office.attrs)
     return reorg.write(a, ports, reorg.Rewrite(office.place, office.root, office.attrs, changes),
                        reorg.Report(f"窓口 {post.name}（{office.root}）を名付ける", notes, after, caller.talk_name))
@@ -184,10 +185,10 @@ def _desk_caller(ports, sessions_, notes):
     return Caller(account, talk_name, chat.session_of(ports.env), ports.caller_pid(sessions_) if account else None)
 
 
-def _gh_user_line(gh_user, attrs):
+def _gh_user_line(gh_user, attrs: deptattrs.Attrs):
     """窓口に付ける gh のアカウントが今と違えば、いつから効くかの行。フックが GH_TOKEN を入れるのは会話の始まり（SessionStart）だけなので、
     打った会話には次の始まりから効く。"""
-    if not gh_user or attrs.get("gh-user") == gh_user:
+    if not gh_user or attrs.gh_user == gh_user:
         return []
     return [f"gh のアカウント {gh_user} は、この本社で次に始めた会話から効く（今の会話に効かせるなら /clear か、開き直す）"]
 
@@ -211,8 +212,8 @@ def _desk_misplaced(a, ports, office):
     """--desk を打った場所が窓口の席でないとき、止める訳を出して True。"""
     attrs, shape = office.attrs, office.shape
     linked = ports.git.is_main_worktree(office.place) is False   # 部署か PR の作業場（ブランチの worktree）
-    if linked and attrs.get("role") and role.current(shape, attrs["role"]) != desk_role(shape, {}, a.role):
-        print(f"止めた: {office.place} は部署（役 {attrs['role']}）。部署の名前と役は --reorg で付け替える")
+    if linked and attrs.role and role.current(shape, attrs.role) != desk_role(shape, deptattrs.NONE, a.role):
+        print(f"止めた: {office.place} は部署（役 {attrs.role}）。部署の名前と役は --reorg で付け替える")
         return True
     if linked:
         # 窓口がブランチの作業場に座ると、そのブランチへ部署を立てられず（部署はブランチの作業場で起動する）、タスクが届かずに終わる（3d3ccc）
@@ -235,13 +236,13 @@ def _desk_check_role(a, shape, the_role, notes):
     return True
 
 
-def _desk_seat_taken(ports, attrs, notes, caller):
+def _desk_seat_taken(ports, attrs: deptattrs.Attrs, notes, caller):
     """窓口の席にほかの動いている会話が居れば、止める訳を出して True。"""
-    held = attrs.get("pid")
-    if held and held != str(caller.pid) and caller.session != attrs.get("session") and ports.running_chat(held):
+    held = attrs.pid
+    if held and held != str(caller.pid) and caller.session != attrs.session and ports.running_chat(held):
         # 窓口の席は 1 つ。窓口の会話が動いている間に、ほかの会話（試しの claude -p など）が席を取ると、結果報告がそちらに届き、
         # 同じ役の会話が 2 つ動く（53d5d1・6be241）。一時停止の会話は /exit を受けないので、戻し方を添える（タスク番号 d46e09）
-        who = f"窓口 {attrs.get('name') or '-'} の会話（処理 {held}、会話 {attrs.get('session') or '-'}）"
+        who = f"窓口 {attrs.name or '-'} の会話（処理 {held}、会話 {attrs.session or '-'}）"
         tty = ports.paused_chat(held)
         print("\n".join(notes + ([f"止めた: {who}が一時停止のまま残っている（ps の状態 T。端末の Ctrl+Z などで止まった物）。"
                                   f"止まった会話は /exit を受けないので、端末 {tty} で fg を打って会話を戻し、/exit で終えてから --desk を打ち直す"

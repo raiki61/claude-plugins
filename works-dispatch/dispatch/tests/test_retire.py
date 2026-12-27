@@ -1,6 +1,7 @@
 """終わりの印（--done。endings.finish_here）と、畳む部署を止めて畳む --retire（retire.py）の止め方と、endings.landed・endings.delivered_at・endings.talked_since。
 git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
+from deptattrs import Attrs
 from .retire_cases import RetireWorld
 from .deliver_cases import duty_shape, recording_task
 import json
@@ -83,10 +84,10 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c2）", out)
-        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c2"]))
+        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c2"]))
         deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "q1", "status": "sent", "at": 5,   # --again で c2 も担当者にした
                                  "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
-        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)[0], "finish")
+        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)[0], "finish")
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
     def test_done_counts_holders_of_a_delivery_returned_to_another_company(self):
@@ -408,16 +409,16 @@ class Landed(unittest.TestCase):
 
     def test_an_ancestor_is_landed_without_asking_github(self):
         gh = self.Gh(None)
-        self.assertTrue(endings.landed("/w", "main", {}, self.G(True), gh))
+        self.assertTrue(endings.landed("/w", "main", Attrs.of({}), self.G(True), gh))
         self.assertEqual(gh.asked, [])
 
     def test_a_merged_pr_counts_and_anything_unreadable_does_not(self):
         gh = self.Gh(7)
-        self.assertTrue(endings.landed("/w", "main", {"gh-user": "u"}, self.G(False), gh))
+        self.assertTrue(endings.landed("/w", "main", Attrs.of({"gh-user": "u"}), self.G(False), gh))
         self.assertEqual(gh.asked, [("o/r", "h" * 40, "main", {"GH_TOKEN": "u"})])
-        self.assertFalse(endings.landed("/w", "main", {}, self.G(False), self.Gh(None)))
-        self.assertFalse(endings.landed("/w", "main", {}, self.G(False), self.Gh(ghx.GhError("no"))))
-        self.assertFalse(endings.landed("/w", "main", {}, self.G(False, repo=None), self.Gh(7)))   # origin が GitHub でない
+        self.assertFalse(endings.landed("/w", "main", Attrs.of({}), self.G(False), self.Gh(None)))
+        self.assertFalse(endings.landed("/w", "main", Attrs.of({}), self.G(False), self.Gh(ghx.GhError("no"))))
+        self.assertFalse(endings.landed("/w", "main", Attrs.of({}), self.G(False, repo=None), self.Gh(7)))   # origin が GitHub でない
 
     def test_merged_pr_of_reads_only_prs_merged_into_the_base(self):
         class P:

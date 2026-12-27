@@ -12,6 +12,7 @@ import io
 import os
 import pathlib
 import re
+from deptattrs import Attrs
 import shlex
 from unittest import mock
 
@@ -180,7 +181,7 @@ class FlowWorld(Steps):
     def ask_then_summary(self, text):
         # 同じタスクを打ち直すと、部署が受けたままのタスク（同じ中身）のタスク番号が返り、順番待ちには積まない。受けていなければ受けさせる
         self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "調べて")[0], 0)
-        if not wake.pending(self.g.worktree_attrs(self.place)):
+        if not wake.pending(Attrs.of(self.g.worktree_attrs(self.place))):
             self.take_queued()
         self.ports.term.writes.clear()
         return summary_file(self.root, text)

@@ -24,6 +24,7 @@ import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ports import chat, term  # noqa: E402
+import deptattrs  # noqa: E402
 import gitx  # noqa: E402
 import deliver_target  # noqa: E402
 import movetext  # noqa: E402
@@ -67,12 +68,12 @@ class Target:
     @property
     def where(self):
         """宛先の形の名前「会社/名前」（名前が無ければブランチ）。"""
-        return f"{self.company['name']}/{self.attrs.get('name') or self.dept['branch']}"
+        return f"{self.company['name']}/{self.attrs.name or self.dept['branch']}"
 
     @property
     def old(self):
         """今の会話のアカウントの名前（分からなければ None）。"""
-        return self.attrs.get("account")
+        return self.attrs.account
 
     def inbox(self, ports):
         """会社の受信箱。"""
@@ -113,7 +114,7 @@ class _Talk:
 
     def _type_exit(self):
         """窓の前の会話に /exit を打つ（打つ字の控えを属性に残してから）。終えたら None、ほかは訳。"""
-        sid = self.target.attrs.get("session")
+        sid = self.target.attrs.session
         return keys.exit_talk(self.pane, self.ports.term, self.ports.pause,
                               lambda text: self.target.mark({wakenames.TYPED: wakenames.typed_mark(sid, text)}, self.ports))
 
@@ -130,7 +131,7 @@ class _Talk:
                 items = ports.list_sessions(folder)
             except chat.Error:
                 break
-            if not any(chat.same_talk(s, (self.target.attrs.get("session"), job)) and s.get("state") not in ("done", "failed", "stopped")
+            if not any(chat.same_talk(s, (self.target.attrs.session, job)) and s.get("state") not in ("done", "failed", "stopped")
                        for s in items):
                 break
             ports.pause()
@@ -179,13 +180,13 @@ class DeptTalk(_Talk):
 
     @property
     def job(self):
-        return self.target.attrs.get("job") or self.target.attrs.get("session")
+        return self.target.attrs.job or self.target.attrs.session
 
     def idle(self):
         """部署の会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）か None。読めなければ None（herdr の状態だけで見る）。"""
         target, ports = self.target, self.ports
         try:
-            return wakestate.idle_wait(target.inbox(ports), ports.git.git_dir(target.dept["path"]), target.attrs.get("session"))
+            return wakestate.idle_wait(target.inbox(ports), ports.git.git_dir(target.dept["path"]), target.attrs.session)
         except (gitx.GitError, OSError, TypeError):
             return None
 
@@ -257,13 +258,13 @@ class DeptTalk(_Talk):
             return f"部署の窓 {pane} を読めない（{e}）"
         if kind != launch.TALK or _own_talk(self.target.dept, pane, commands):
             return None
-        return (f"部署の窓 {pane} の前で動く会話は、部署の会話（属性 company.session の {self.target.attrs.get('session') or '-'}）でないので、"
+        return (f"部署の窓 {pane} の前で動く会話は、部署の会話（属性 company.session の {self.target.attrs.session or '-'}）でないので、"
                 f"機械は閉じない（{launch.front_note(pane, h)}）")
 
-    def bring_back(self, exited, attrs):
+    def bring_back(self, exited, attrs: deptattrs.Attrs):
         """止めた会話を、部署の窓に戻す（/exit で終えた裏でない会話は、裏の会話が無いので attach では戻らず、窓口と同じく --resume で戻す）。
         attrs は止めた後に読み直した属性。戻れば None、ほかは訳。"""
-        sid = attrs.get("session")
+        sid = attrs.session
         if self.pane and exited and sid:
             return launch.bring_back(self.pane, self.way_back(True, sid), self.ports.term)
         if self.pane and self.job:
@@ -274,7 +275,7 @@ class DeptTalk(_Talk):
 def _own_talk(dept, pane, commands):
     """窓の前で動く会話が、部署自身の会話か（herdr がそのペインに見る会話の id か、前で動くコマンドの語〔`--resume=<id>` の形は = の後〕が、
     属性の会話の id か短い id と同じ）。字の一部が重なるだけでは見なさない。ほかの会話（持ち主が窓で開いた別の会話など）は終えない。"""
-    ids = {x for x in (dept["attrs"].get("session"), dept["attrs"].get("job")) if x}
+    ids = {x for x in (dept["attrs"].session, dept["attrs"].job) if x}
     seen = next((p.get("agent_session") for p in dept["panes"] if p.get("pane_id") == pane), None)
     words = {w.split("=")[-1] for c in commands for w in c.split()}
     return bool(ids) and (seen in ids or bool(words & ids))
@@ -323,13 +324,13 @@ def find_desk(target, account, ports):
     return DeskTalk(target, account, ports, job, _desk_pane(target.dept, ports, job))
 
 
-def _desk_job(attrs, account, ports):
+def _desk_job(attrs: deptattrs.Attrs, account, ports):
     """窓口の会話が裏の会話なら、その短い id。属性 company.job は、手前で開き直した後も前の値のまま残りうるので見ない。"""
     try:
         items = ports.list_sessions(account.config_dir if account else None)
     except chat.Error:
         return None
-    return next((chat.attach_id(s) for s in items if s.get("kind") == "background" and attrs.get("session") == s.get("sessionId")), None)
+    return next((chat.attach_id(s) for s in items if s.get("kind") == "background" and attrs.session == s.get("sessionId")), None)
 
 
 def _desk_pane(dept, ports, job):
@@ -339,7 +340,7 @@ def _desk_pane(dept, ports, job):
     （2026-12-09 に my_notes の窓口で、VM が落ちた後に素の claude で起動して中で前の会話を戻した窓の印が、落ちる前の会話の id のまま
     残り、--move が窓を見つけられなかった）ので、窓口が裏の会話なら印では探さない（印の残る窓で動くほかの会話に /exit を打たない）。
     前のプロセスを読めないペインは飛ばす。"""
-    pid = str(dept["attrs"].get("pid") or "")
+    pid = str(dept["attrs"].pid or "")
     if pid.isdigit() or job:
         for p in dept["panes"]:
             try:
@@ -347,7 +348,7 @@ def _desk_pane(dept, ports, job):
                     return p["pane_id"]
             except term.Error:  # noqa: S112 前のプロセスを読めないペインは飛ばし、ほかのペインと会話の印で探す
                 continue
-    sid = None if job else dept["attrs"].get("session")
+    sid = None if job else dept["attrs"].session
     return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
 
 
@@ -356,7 +357,7 @@ def stop_talk(cfg, company, place, ports):
     送り直し（catchups._end_old）が、新しい会話を立てる前に呼ぶ。止めたら None、止められなければ訳。前は窓に /exit を打って終えて
     いたが、attach の窓では打てず（/exit は attach だけを閉じる）、送り直しが止まった（タスク 957fdb）。"""
     attrs = ports.attrs(place["path"])
-    account = next((x for x in cfg.accounts if x.name == attrs.get("account")), None)
+    account = next((x for x in cfg.accounts if x.name == attrs.account), None)
     try:
         panes = [x for x in ports.term.panes() if place.get("workspace") and x.get("workspace_id") == place["workspace"]]
     except term.Error as e:

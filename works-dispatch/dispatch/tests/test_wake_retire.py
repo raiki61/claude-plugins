@@ -12,6 +12,7 @@ import time
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH
 from .test_provision import git
 import gitx
@@ -71,7 +72,7 @@ class HookRetire(HookBase):
 
         def spawn(argv, **kw):   # --retire の代わりに、終わりの値 3 で終わる物を殻で走らせる
             return subprocess.Popen(argv[:argv.index(sys.executable)] + ["/bin/sh", "-c", "echo gone; exit 3"], **kw)
-        self.assertTrue(wake_spawn.retire_later(got, {"name": "調べ"}, wake_spawn.Spawner(spawn, now=lambda: 7, detach=True)))
+        self.assertTrue(wake_spawn.retire_later(got, Attrs.of({"name": "調べ"}), wake_spawn.Spawner(spawn, now=lambda: 7, detach=True)))
         done = os.path.join(self.inbox, wake_spawn.RETIRES, "調べ-7.done")
         for _ in range(100):
             if os.path.isfile(done) and open(done).read().strip():

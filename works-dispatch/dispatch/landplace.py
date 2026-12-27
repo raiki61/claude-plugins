@@ -8,6 +8,7 @@ import types
 import typing
 
 from ports import chat, term
+import deptattrs
 import gitx
 import deliver_target
 from nodes import landcheck, landrebase, role, tree
@@ -21,12 +22,12 @@ class Dept:
     repo: typing.Any
     found: list
     place: dict
-    attrs: dict
+    attrs: deptattrs.Attrs
     asked: str
 
     @property
     def name(self):
-        return self.attrs.get("name") or self.asked
+        return self.attrs.name or self.asked
 
     @property
     def branch(self):
@@ -69,9 +70,9 @@ def ask(ports, place, text, config_path=None):
     """部署に直しを頼む。部署の窓（herdr のペイン）には打たず、--say と同じにログへ知らせを置き、待ち受けが裏で渡す（持ち主 2026-11-01
     「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）。--land を打ったのが部署の会話そのものなら、知らせは
     置かず、文を出すだけにする（出力をその会話が読む）。置けなければ、文を出して呼んだ側に渡させる。"""
-    attrs = ports.attrs(place["path"]) or {}
-    name = attrs.get("name") or place.get("branch")
-    if attrs.get("session") and attrs["session"] == chat.session_of(getattr(ports, "env", os.environ)):
+    attrs = ports.attrs(place["path"])
+    name = attrs.name or place.get("branch")
+    if attrs.session and attrs.session == chat.session_of(getattr(ports, "env", os.environ)):
         return f"この部署の会話が直す: {text}"
     if not name:
         return f"部署の名前もブランチも無いので知らせを置けなかった。次の文を部署に渡す: {text}"
@@ -84,12 +85,12 @@ def ask(ports, place, text, config_path=None):
     return f"部署 {name} に知らせを置いた（窓には打たない）: {text}" + (f"\n{said}" if said else "")
 
 
-def find(found, name, attrs_of):
+def find(found, name, attrs_of: deptattrs.Reader):
     """部署を名前かブランチの名前で探す。当たらなければ前の名前（--reorg が書く company.former-names）で探す。"""
-    office = next((attrs_of(p["path"]) for p in found if not p.get("linked")), {})
+    office = next((attrs_of(p["path"]) for p in found if not p.get("linked")), deptattrs.NONE)
     rows = [(p, a) for p in found if p.get("linked") and not p.get("prunable")
             for a in [attrs_of(p["path"])] if not tree.copied_from(office, a)]   # 本社の属性の写しは部署でない
-    hits = [(p, a) for p, a in rows if a.get("name") == name or p.get("branch") == name]
+    hits = [(p, a) for p, a in rows if a.name == name or p.get("branch") == name]
     return hits or [(p, a) for p, a in rows if name in gitx.former_names(a)]
 
 
@@ -121,7 +122,7 @@ def overwrite_gate(ports, dept, main_sha, head, keep_removal):
     後に書く）より後に、ほかの部署がメインブランチへ入れた行を、部署のブランチが消していれば、部署に頼む文を返す（渡すのは呼ぶ側）。
     通すなら None。位置の記録が無い部署（前の版で立てた部署）は見ずに注記だけを出す（今のメインブランチとの merge-base は、
     リベースした後のブランチではメインブランチの先頭になり、何も見つけないため）。"""
-    since = dept.attrs.get("base")
+    since = dept.attrs.base
     if not since:
         print("注記: この部署にはメインブランチを知った位置（company.base）の記録が無いので、書き換えの取り合いのゲートは見ない"
               "（前の版で立てた部署。この --land の後から記録する）")
@@ -163,7 +164,7 @@ def notices(g, dept, shape, base, head):
     if hits:
         print(landcheck.loosened_text(hits))
     skills = shape.info.get("skills") or []
-    duty = role.duty_of(skills, dept.attrs.get("name"))
+    duty = role.duty_of(skills, dept.attrs.name)
     groups = landcheck.outside(skills, duty, [p for p in changed if p not in rules["baselines"]])
     if groups:
         print(landcheck.outside_text(duty["name"], groups))

@@ -12,6 +12,7 @@ import threading
 import types
 import unittest
 from unittest import mock
+from deptattrs import Attrs
 from . import schemacheck
 import boardhttp
 import boardsettle
@@ -31,7 +32,7 @@ class Settle(unittest.TestCase):
         self.now = 1000.0
         common = str(self.root / ".git")
         self.ports = types.SimpleNamespace(git=types.SimpleNamespace(common_dir=lambda cwd: common if str(cwd).startswith(str(self.root)) else None),
-                                           attrs=lambda cwd: {}, env={}, now=lambda: self.now)
+                                           attrs=lambda cwd: Attrs.of({}), env={}, now=lambda: self.now)
         patch = mock.patch.object(boardsettle.chat, "session_of", lambda env: "s1")
         patch.start()
         self.addCleanup(patch.stop)

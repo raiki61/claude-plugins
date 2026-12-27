@@ -7,13 +7,15 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 import os
 
 from kit import filex
+import deptattrs
 import gitx
+import placeattrs
 import wakemark
 import wakequeue
 from nodes import deliver, wake
 
 
-def open_children(got, attrs, records=None, read=None):
+def open_children(got, attrs: deptattrs.Attrs, records=None, read=None):
     """この部署が出して、まだ閉じていないタスク番号の並び。数えるのは、タスクの行の from が部署（今の名前か前の名前で、場所が部署の
     作業場の中）で、今の会話が出した物（前の会話が残した古い行で順番待ちを止めない）。今の会話が出した物とは、会話の id（got の
     session か、属性 company.session）が同じ物と、今の会話が始まった後に出した物。始まりは、今のタスク（company.ask）を渡した時から、
@@ -22,14 +24,14 @@ def open_children(got, attrs, records=None, read=None):
     会話の id の無い古い版の行も時刻で数える）。閉じたとみるのは、待ち受けが読み終えた所（read。省けばログの全部）までに、
     その番号への結果報告・中止・回して閉じる、の行が在る物（返事の知らせを会話が受ける前に空にしない）。"""
     root = _root_of(got["cwd"])
-    names = {attrs.get("name"), *gitx.former_names(attrs)} - {None}
-    talk = got.get("session") or attrs.get("session")
+    names = {attrs.name, *gitx.former_names(attrs)} - {None}
+    talk = got.get("session") or attrs.session
     rows = deliver.records(got["inbox"]) if records is None else records
     seen = rows if read is None else read
     # 渡し直し（again）は受けた時を動かさない（unseen）
     handed = [r for r in rows if r.get("kind") == "handed" and not r.get("again")
               and filex.inside(r.get("place") or "", root)]
-    first = max((i for i, r in enumerate(handed) if r.get("id") == attrs.get("ask")), default=None)
+    first = max((i for i, r in enumerate(handed) if r.get("id") == attrs.ask), default=None)
     while first and handed[first].get("kept"):
         first -= 1
     since = 0 if first is None else handed[first].get("at") or 0
@@ -47,7 +49,7 @@ def _root_of(path):
     return os.path.realpath(gitx.toplevel(path) or path)
 
 
-def blocked(attrs, inbox, place):
+def blocked(attrs: deptattrs.Attrs, inbox, place):
     """部署がターンを終えて（待ち受けが動いている）、順番待ちを渡さずに止まっているか: 受けたタスクを結果報告していない。結果報告し終えた
     fresh の部署は、子のタスクの返事を待って空にしない間も、順番待ちを前の会話のまま渡すので、止まっていると見ない。"""
     return bool(wake.pending(attrs)) and wakemark.watching(inbox, place)
@@ -72,19 +74,19 @@ def queued_children(children, records):
 
 def _blocked_next(dest):
     """積まれた先 dest が、止まっている部署ならその (名前, 子の線)。止まっていなければ None。"""
-    a = gitx.worktree_attrs(dest)
+    a = placeattrs.read(dest)
     common, place = gitx.common_dir(dest), gitx.git_dir(dest)
-    if not common or not place or not a.get("role"):
+    if not common or not place or not a.role:
         return None
     inbox = deliver.inbox_of(common)
     if not blocked(a, inbox, place):
         return None
-    return a.get("name") or dest, queued_children(open_children({"cwd": dest, "inbox": inbox}, a), deliver.records(inbox))
+    return a.name or dest, queued_children(open_children({"cwd": dest, "inbox": inbox}, a), deliver.records(inbox))
 
 
-def _blocked_graph(here, attrs, first_outs):
+def _blocked_graph(here, attrs: deptattrs.Attrs, first_outs):
     """この部署からたどれる、止まっている部署の (名前の表, 部署ごとの出ている線の表)。"""
-    names, todo = {here: attrs.get("name") or here}, [here]
+    names, todo = {here: attrs.name or here}, [here]
     out_of = {here: first_outs}
     while todo:
         node = todo.pop(0)
@@ -127,7 +129,7 @@ def _way_back(first, ring):
     return path
 
 
-def knot(got, attrs, children, records=None):
+def knot(got, attrs: deptattrs.Attrs, children, records=None):
     """この部署が渡さずに止まっている間に、回答待ちが輪になっているか。輪なら、ほどく 1 つの輪のタスクの並び [(タスク番号, 頼んだ部署の名前,
     積まれた部署の名前, 積まれた部署の場所)]（先頭がほどくタスク）、輪でなければ None。
     たどるのは「止まっている部署（blocked）が出して返事の来ていないタスクが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を

@@ -8,6 +8,7 @@
 
 import os
 
+import deptattrs
 from kit import filex
 from nodes import deliver
 from taskcore import states
@@ -15,7 +16,7 @@ from taskcore import states
 RELAY = "relay"   # forwarded の行の印: 回した側が、回した先の結果を --deliver --for で依頼元へ返す務めを負う（印の無い前の版の行は数えない）
 
 
-def relays_owed(inbox, attrs, top):
+def relays_owed(inbox, attrs: deptattrs.Attrs, top):
     """この部署（名前と作業場 top）が --forward で回し、回した先の結果報告が届いたのに、まだ依頼元へ返していない forwarded の行の並び。
     回した先の結果報告は回した側のローカルの受信箱 inbox に届く。返したかは、for が回した元（id）か回した先（child）の結果報告の行が、
     ローカルの受信箱か依頼元の受信箱（行の boss.inbox）に在るかで見る。"""
@@ -33,10 +34,10 @@ def relays_owed(inbox, attrs, top):
     return [r for r in mine if r["id"] not in back and r["child"] not in back]
 
 
-def _sent_by(row, attrs, top):
+def _sent_by(row, attrs: deptattrs.Attrs, top):
     """行 row を、この部署（名前と作業場 top。行の場所は作業場の下のフォルダのことも在る）が書いたか（endings.asked_here と同じ見分け）。"""
     sender = row.get("from") or {}
-    return sender.get("name") == attrs.get("name") and bool(sender.get("place")) and filex.inside(sender["place"], top)
+    return sender.get("name") == attrs.name and bool(sender.get("place")) and filex.inside(sender["place"], top)
 
 
 def relay_lines(owed, run):

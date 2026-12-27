@@ -13,6 +13,7 @@ handover.py が持つ。
 """
 
 from kit import filex
+import deptattrs
 import gitx
 
 KIND = "handover"
@@ -68,11 +69,11 @@ def successor(records, boss, ask):
         out = {**current, "via": hit["id"], "path": to.get("path")}
 
 
-def renamed(heir, attrs):
+def renamed(heir, attrs: deptattrs.Attrs):
     """後継（successor の返り値）が引き継ぎの後に --desk か --reorg で名前を替えていれば、今の名前に読み替えた後継。替えていなければ
     heir のまま。attrs は後継の場所（handover の行の to.path）の今の属性で、その前の名前（company.former-names）に引き継ぎの行の名前が
     在るときだけ読み替える（handover の行は移した時の名前のままで、後で名乗り替えた名前を結果報告の担当者に書くと止まった。タスク番号 6d331c）。"""
-    name = (attrs or {}).get("name")
+    name = attrs.name
     if not heir or not name or name == heir.get("name") or heir.get("name") not in gitx.former_names(attrs):
         return heir
     return {**heir, "name": name}

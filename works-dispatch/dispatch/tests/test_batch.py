@@ -11,6 +11,7 @@ import os
 import time
 import unittest
 
+from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import gitx
 import landgate
@@ -117,7 +118,7 @@ class Depts(Ports):
         self.by_path = {os.path.realpath(p): {"name": n, "session": f"s-{n}", "role": "worker"} for n, p in places.items()}
 
     def attrs(self, path):
-        return dict(self.by_path.get(os.path.realpath(path), {}))
+        return Attrs.of(self.by_path.get(os.path.realpath(path), {}))
 
 
 class Bundle(LandCase):
@@ -173,7 +174,7 @@ class Bundle(LandCase):
 
     def adopt(self, name):
         """部署の待ち受けの追いつき（follow_main）が、束で入った写しを受け取る。会話へ言う文（受け取る物が無ければ None）。"""
-        return wake_handoff.adopt_batch({"root": self.w.source, "cwd": self.places[name]}, {"role": "worker"}, "main")
+        return wake_handoff.adopt_batch({"root": self.w.source, "cwd": self.places[name]}, Attrs.of({"role": "worker"}), "main")
 
     def test_three_branches_go_in_with_one_gate_and_riders_adopt_on_their_own_land(self):
         heads = {n: self.work(n) for n in ("a", "b", "c")}

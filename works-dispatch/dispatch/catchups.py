@@ -275,7 +275,7 @@ class _Listing:
             # 作ったばかりの PR の作業場に本社から写った属性を消す（残ると、そこで起動した PR の会話が窓口の役の本文を受ける）。本社が
             # worktree の id を書いた属性なら、読む側は写しを空と読むので、写しを丸ごと消す（drop_copies）。id の無い前の版の属性は、本社と同じ値の物を消す
             try:
-                gone = provision.copied(ports.attrs(repo.source), ports.attrs(prov["path"]))
+                gone = provision.copied(ports.git.worktree_attrs(repo.source), ports.git.worktree_attrs(prov["path"]))
                 if gone:
                     self.rnd.mark(prov["path"], gone)
                 else:

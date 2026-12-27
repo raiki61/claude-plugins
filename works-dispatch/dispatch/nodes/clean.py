@@ -50,6 +50,7 @@ from collections.abc import Callable
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import cleankeep  # noqa: E402
 from kit import filex  # noqa: E402
+import deptattrs  # noqa: E402
 import gitx  # noqa: E402
 from ports import chat, term  # noqa: E402
 
@@ -179,10 +180,10 @@ def ended(s):
     return state in DONE and not (state == "done" and s.get("pid"))
 
 
-def _department_row(place, attrs, s, talks, head):
+def _department_row(place, attrs: deptattrs.Attrs, s, talks, head):
     """departments の返す 1 行の、消してよいかを決める前の形。s は部署の会話の 1 件（一覧に無ければ None）、head はブランチの今の先頭。"""
     path, talk = place["path"], s or {}
-    return {"path": path, "branch": place.get("branch"), "name": attrs.get("name"), "account": attrs.get("account"),
+    return {"path": path, "branch": place.get("branch"), "name": attrs.name, "account": attrs.account,
             "session": talk.get("id") or talk.get("sessionId"), "config_dir": talk.get("config_dir"),
             "state": talk.get("state") or talk.get("status") or "gone", "pid": talk.get("pid"), "pr_head": head,
             "removable": False, "reason": None, "waiting": [],
@@ -216,7 +217,7 @@ class InFlight:
     waiting: Callable = lambda path, attrs: []
 
 
-def departments(places, attrs_of, work, flight, source=None):
+def departments(places, attrs_of: deptattrs.Reader, work, flight, source=None):
     """部署ごとに、消してよいか。attrs_of(場所) は部署の git の属性、work は DeptWork、flight は InFlight。会話を見分ける id がどちらも
     無い部署と、短い id の会話が一覧に無い部署は並べない。会話は ended が真のときだけ終わったとみなす（手が空いただけの会話は running）。
     flight.talks のうち作業フォルダ（cwd）がその場所かその下で、今の会話でなく終わった物を、部署の前の会話（former）として行に載せ、
@@ -233,10 +234,10 @@ def departments(places, attrs_of, work, flight, source=None):
         if source and _same(path, source):
             continue
         attrs = attrs_of(path)
-        if not (attrs.get("session") or attrs.get("job")):
+        if not (attrs.session or attrs.job):
             continue   # 会話を見分ける id が無い。止まったかを読めないので並べない（消さない側に倒す）
         s = flight.session_of(attrs, path)
-        if s is None and not attrs.get("session"):
+        if s is None and not attrs.session:
             continue   # 短い id の会話が一覧に無い（id が古いか、一覧を読めない）。止まったと決められないので並べない
         row = _department_row(place, attrs, s, flight.talks, work.head_sha(path))
         rows.append(row)
@@ -250,14 +251,14 @@ def former(here, s):
     return [x for x in here if ended(x) and not ({x.get("id"), x.get("sessionId")} & now)]
 
 
-def _decide_removable(row, attrs, s, work, flight):
+def _decide_removable(row, attrs: deptattrs.Attrs, s, work, flight):
     """部署 1 件の行 row に、消してよいか（removable）と、消せない訳（reason。waiting のときは waiting も）を書く。訳は上から順に当て、最初の物で止める。"""
     path, branch = row["path"], row["branch"]
     reasons = (
-        ("persistent", lambda: attrs.get("lifecycle") == gitx.PERSISTENT),
+        ("persistent", lambda: attrs.lifecycle == gitx.PERSISTENT),
         ("running", lambda: s is not None and not ended(s)),
         ("queued", lambda: flight.queued(path)),
-        ("open_ask", lambda: attrs.get("ask") and attrs.get("delivered") != attrs["ask"]),   # 受けたタスクを結果報告していない（--done と --retire も断る）
+        ("open_ask", lambda: attrs.ask and attrs.delivered != attrs.ask),   # 受けたタスクを結果報告していない（--done と --retire も断る）
         # ブランチに乗っていなくても、先頭がメインブランチに入っていれば失う物は無い（読むために main の commit を開いた
         # 部署が、そのまま残った。2026-10-19 の claude-plugins の見渡し）
         ("no_branch", lambda: not branch and not work.merged(path)),

@@ -15,6 +15,7 @@ import typing
 
 import config
 from kit import filex
+import deptattrs
 import gitx
 import roleshape
 from ports import chat, chat_talk
@@ -56,13 +57,13 @@ def unready(payload, job, read=None, bare=False):
     return b'"type":"user"' not in seen
 
 
-def unseen(turn, attrs, git_dir=None):
+def unseen(turn, attrs: deptattrs.Attrs, git_dir=None):
     """この会話が持つ結果報告していないタスク（company.ask）の字が、会話に届いていないか: 会話の記録（transcript_path）にタスク番号が無く、
     --move の最初の文（move-brief.md を読ませる）で渡した物でもない。渡した字は会話の処理が殺されると消え（unready の 4bae53）、
     ログの handed の行だけが残る。最初の文の後に処理が殺されたときも、起動し直した会話の待ち受けがここで見つける。
     確かめられないとき（記録の場所が無い・読めない・タスクの会話がこの会話でない）は届いたと見る（同じタスクを重ねて渡さない）。"""
-    ask, path = attrs.get("ask"), chat_talk.transcript(turn.payload)
-    if not ask or not path or attrs.get("session") != turn.got["session"]:
+    ask, path = attrs.ask, chat_talk.transcript(turn.payload)
+    if not ask or not path or attrs.session != turn.got["session"]:
         return False
     try:
         with open(path, "rb") as f:
@@ -80,11 +81,11 @@ def unseen(turn, attrs, git_dir=None):
     return True
 
 
-def again_text(attrs, run):
+def again_text(attrs: deptattrs.Attrs, run):
     """届かなかったタスクを渡し直す字。タスクの本文は依頼元の受信箱の <タスク番号>-ask.md に在る。"""
-    ask, boss = attrs["ask"], attrs.get("boss") or "依頼元"
-    file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md")
-    where = f"{file} を読んで進めてください" if attrs.get("boss-inbox") and os.path.isfile(file) else f"本文は {boss} に問い合わせる"
+    ask, boss = attrs.ask, attrs.boss or "依頼元"
+    file = os.path.join(attrs.boss_inbox or "", f"{ask}-ask.md")
+    where = f"{file} を読んで進めてください" if attrs.boss_inbox and os.path.isfile(file) else f"本文は {boss} に問い合わせる"
     return (f"（前に渡したタスクの字がこの会話に届いていなかった〔会話の記録にタスク番号が無い〕ので、渡し直す）タスクです（タスク番号 {ask}、"
             f"{boss} から）: {where}。終わったら、要約をファイルに書いて {deliver.deliver_command(run)} で"
             f"{boss} へ返す（足りない項目はコマンドが教える）。")
@@ -102,19 +103,19 @@ def read_part(got):
         return None
 
 
-def must_clear(payload, attrs):
+def must_clear(payload, attrs: deptattrs.Attrs):
     """タスクごとに空の会話で受ける部署（fresh）が、次のタスクを受ける前に会話を空にしなければならないか。結果報告し終えていて
     （company.delivered が company.ask）、まだ空にしていない（company.cleared が違う）とき。ただし会話が空で始まった時と、保留のタスク
     （company.parked。--wait --park）が在る間を除く（空にすると、保留の答えを返す会話の中身が消える）。"""
-    ask = attrs.get("ask")
-    if attrs.get(deliver.PARKED):
+    ask = attrs.ask
+    if attrs.parked:
         return False
-    if not (ask and attrs.get("fresh") == role.FRESH and attrs.get("delivered") == ask and attrs.get("cleared") != ask):
+    if not (ask and attrs.fresh == role.FRESH and attrs.delivered == ask and attrs.cleared != ask):
         return False
     return not (chat.event(payload) == chat.START and payload.get("source") in EMPTY_STARTS)
 
 
-def early_due(got, attrs, env=os.environ, now=time.time):
+def early_due(got, attrs: deptattrs.Attrs, env=os.environ, now=time.time):
     """区切りで（new の部署が次のタスクを受ける前と、--rest のターンの終わりに）ほかのアカウントへ移すか（wake_move.judge。区切りは移す
     費用の安い時なので、使用率の目安の腕も効く）。移る先が在るか、--move が今のアカウントを名指した（company.move-to が今のアカウント。
     --if-changed が同じアカウントのまま起動し直す）とき真。移さないときの訳と、使えない予約を外すのは judge。設定や控えを読めなければ偽
@@ -123,10 +124,10 @@ def early_due(got, attrs, env=os.environ, now=time.time):
         got_ = wake_move.judge(got, attrs, True, env, now)
     except Exception:  # 設定を読めなくても、タスクは渡す
         return False
-    return bool(got_ and got_["to"] or attrs.get(wakenames.MOVE_TO) and attrs.get(wakenames.MOVE_TO) == attrs.get("account"))
+    return bool(got_ and got_["to"] or attrs.move_to and attrs.move_to == attrs.account)
 
 
-def _after_adopt(got, attrs, r, catch_up, adopt):
+def _after_adopt(got, attrs: deptattrs.Attrs, r, catch_up, adopt):
     """束で入った中身を受け取れたら進め直す。(進めた結果, 渡す字の頭に添える文)。受け取る物が無ければ (r, "")。"""
     took = adopt(got, attrs, r["main"])
     if took:
@@ -134,7 +135,7 @@ def _after_adopt(got, attrs, r, catch_up, adopt):
     return r, ""
 
 
-def follow_main(got, attrs, catch_up=None, adopt=None):
+def follow_main(got, attrs: deptattrs.Attrs, catch_up=None, adopt=None):
     """always の部署（属性 company.lifecycle が persistent）が順番待ちの次のタスクを受ける前に、作業場のブランチを origin のメインブランチの
     先頭まで fast-forward する（provision.follow_main）。always の部署の作業場はタスクのたびに作り直さないので、進めないとメインブランチに
     入れた組織の直しが効かない（2026-10-20 に my_notes の調べものが 20 commit 遅れ、費用を下げる役の定義の直しが効かなかった。タスク番号 72f7e4）。
@@ -145,7 +146,7 @@ def follow_main(got, attrs, catch_up=None, adopt=None):
     同じアカウントのまま起動し直すのは --move の名指し（タスク番号 c149fa）と同じ道で、子のタスクの返事を待って会話を空にしない間は起動し直さない。
     メインブランチに無い commit が、束（[land] batch が 2 以上の会社で 1 回のゲートでまとめて入れた組）で写しがメインブランチに入った物なら、
     先に受け取って（adopt_batch）から進める（束の設計 8.2 の 5）。"""
-    if attrs.get("lifecycle") != gitx.PERSISTENT or provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs):
+    if attrs.lifecycle != gitx.PERSISTENT or provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs):
         return None
     catch_up = catch_up or (lambda cwd: provision.follow_main(cwd, gitx))
     try:
@@ -172,7 +173,7 @@ def _local_only_note(r, main, lead):
                    "違うなら扱いを依頼元に問う")
 
 
-def _restart_note(got, attrs, r, said):
+def _restart_note(got, attrs: deptattrs.Attrs, r, said):
     """進めた後、起動するときにしか読まないファイルが替わっていれば、起動し直す印を書いて添える文を返す。said は進めたと言う頭の文。"""
     # 会社の形（tree.INFO_FILE）は起動の設定（rolelaunch.launch_key）と役の文（role_hook.changed）が別に見るので、起動し直す訳にしない
     if r["startup"] is None:   # 替わったかが分からなければ、起動し直す側に倒す（起動し直しても失う物は空にするのと同じ）
@@ -183,26 +184,26 @@ def _restart_note(got, attrs, r, said):
             return said
         files = "・".join(startup[:3]) + (f" ほか {len(startup) - 3} 件" if len(startup) > 3 else "")
         said += f"。会話が起動するときにしか読まないファイル（{files}）が替わった"
-    account = attrs.get("account")
+    account = attrs.account
     if not account:
         return said + "が、部署のアカウントが分からないので起動し直さない"
-    if not attrs.get(wakenames.MOVE_TO):
+    if not attrs.move_to:
         try:
             provision.mark(got["cwd"], got["root"], {wakenames.MOVE_TO: account}, gitx)
         except Exception as e:  # 印を書けなくても、タスクは渡す
             return said + f"が、起動し直す印を書けないので前の起動のまま受ける（{type(e).__name__}: {e}）"
-    if attrs.get("fresh") == role.FRESH:
+    if attrs.fresh == role.FRESH:
         return said + "ので、同じアカウントのまま起動し直してから渡す（この文が見えていれば起動し直せなかったので、前の起動のまま受ける）"
     return said + "ので、次の区切り（タスクを結果報告した後に --rest を打ったターンの終わり）で、同じアカウントのまま起動し直す"
 
 
-def adopt_batch(got, attrs, main):
+def adopt_batch(got, attrs: deptattrs.Attrs, main):
     """always の部署の作業場のブランチが、前の束でメインブランチ main に写しが入った物のままなら（HEAD が束に重ねる前の先頭と同じ）、写しに
     替える（--land の受け取りと同じ手。batch.adoptable と landrebase.adopt）。受け取ったら添える文、受け取る物が無ければ None。
     束の後に commit を足した作業場（受け取りの手が onto）は替えない（足した commit は書きかけで、部署の次の --land が受け取って入れる）。"""
     root, cwd = got["root"], got["cwd"]
-    info = tree.read_info(root, config.folder_of(attrs.get("config"), os.environ), gitx)
-    rules = land.read_rules(info.get("path"), attrs.get("role"), info.get("text"))
+    info = tree.read_info(root, config.folder_of(attrs.config, os.environ), gitx)
+    rules = land.read_rules(info.get("path"), attrs.role, info.get("text"))
     branch = gitx.branch(cwd)
     if rules["problems"] or rules["batch"] < 2 or not rules["queue"] or not branch:
         return None
@@ -218,13 +219,13 @@ def adopt_batch(got, attrs, main):
                      f"{new[:7]} に替えた）", *notes])
 
 
-def lag_note(got, attrs, count=None):
+def lag_note(got, attrs: deptattrs.Attrs, count=None):
     """会話の裏の処理が動いていて follow_main で作業場を進めないとき、渡す字の頭とログ（kind followed の行と、handed の行の
     followed）に添える文。always の部署の作業場がメインブランチより遅れていれば、進めていないことと足りない commit の数を書く（遅れて
     いない・always の部署でなければ None）。黙って進めずに渡すと、会話はメインブランチに入った直しの無い作業場でタスクを受け、それを
     知らない（2026-10-21 に my_notes の調べものが、裏の処理が残ったまま次のタスクを受け、followed の行も無かった。my_notes のタスク 35aa1b）。
     count は遅れを数える口（provision.lag。取り直すのは参照だけで、作業場のファイルは替えない）。何が起きてもタスクは渡す。"""
-    if attrs.get("lifecycle") != gitx.PERSISTENT or provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs):
+    if attrs.lifecycle != gitx.PERSISTENT or provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs):
         return None
     held = "会話の裏の処理が動いているので、その足元のファイルを替えないよう、作業場のブランチをメインブランチの先頭へ進めていない"
     try:
@@ -242,15 +243,15 @@ def lag_note(got, attrs, count=None):
     return said + f"{main} に入った直しが要るなら、裏の処理が終わってから、この会話で git merge --ff-only origin/{main} を打って進める"
 
 
-def restartable(turn, attrs, background_ok=False):
+def restartable(turn, attrs: deptattrs.Attrs, background_ok=False):
     """起動し直せる形か（restart_due と move_due の共通の確かめ）。裏の処理が残る（background_ok なら数えない。急ぐ移しは、裏の処理の
     猶予を wake_check の _move が測る）・会話の id も裏の会話の id も無い・この会話の起動し直しが
     もう走っている（company.restarting がこの会話の id。人が打って待ち受けが替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・
     保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）・部署の作業場がブランチに居ないか、元の clone が
     そのブランチを開いている（provision.task_blockers。--move が移さない）ときは偽。"""
     got = turn.got
-    if (attrs.get(deliver.PARKED) or (turn.payload.get("background_tasks") and not background_ok) or not (attrs.get("job") or attrs.get("session"))
-            or attrs.get(wakenames.RESTARTING) == got["session"]):
+    if (attrs.parked or (turn.payload.get("background_tasks") and not background_ok) or not (attrs.job or attrs.session)
+            or attrs.restarting == got["session"]):
         return False
     # --task と同じ道で起動し直せない部署（ブランチの決まらない部署・元の clone がそのブランチを開いている）は、--move を走らせて断られる
     # のをターンの終わりのたびに繰り返さない。窓口は起動し直せない訳を持たないので git を読まない。元の clone のブランチは herdr を
@@ -266,7 +267,7 @@ def restartable(turn, attrs, background_ok=False):
 EASY = "move"   # accounts.early の腕のうち、移す費用の安い時だけ移す急がない物（使用率の目安）。ほかの移す腕（wish・hours・limit）は急ぐ
 
 
-def move_due(turn, attrs, key_of=roleshape.launch_key, judge_of=None, light_of=None):
+def move_due(turn, attrs: deptattrs.Attrs, key_of=roleshape.launch_key, judge_of=None, light_of=None):
     """ターンの終わり（Stop）に、区切りを待たずにほかのアカウントへ移すか（wake_check の移す段）。移すなら (会社の形の今の値
     〔rolelaunch.launch_key の字〕, 移す費用の安い時か, accounts.early の腕の種類)、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
     予約（company.move-to が今と違うアカウント）・使える時間帯の終わる手前・選ばない線（limit_percent）はいつでも、使用率の目安
@@ -279,7 +280,7 @@ def move_due(turn, attrs, key_of=roleshape.launch_key, judge_of=None, light_of=N
     got, payload = turn.got, turn.payload
     judge_of = judge_of or wake_move.judge
     light_of = light_of or wake_move.light
-    if chat.event(payload) != "Stop" or attrs.get(wakenames.FINISHED):
+    if chat.event(payload) != "Stop" or attrs.finished:
         return None
     try:
         got_, cheap = judge_of(got, attrs, True), wake_move.boundary(attrs)
@@ -288,7 +289,7 @@ def move_due(turn, attrs, key_of=roleshape.launch_key, judge_of=None, light_of=N
             if not cheap:
                 got_ = judge_of(got, attrs, False)
         # 起動し直せる形か（git を読む）は、移す先が決まってから見る（1 つのアカウントで使う人には、ターンの終わりごとに git も読まない）
-        if not (got_ and got_["to"] and got_["to"] != attrs.get("account")) or not restartable(turn, attrs, got_["kind"] != EASY):
+        if not (got_ and got_["to"] and got_["to"] != attrs.account) or not restartable(turn, attrs, got_["kind"] != EASY):
             return None
         key = key_of(got["cwd"], attrs)
     except Exception:  # 設定・控え・会社の形を読めなければ移さない（タスクと知らせは今の会話で受ける）
@@ -296,7 +297,7 @@ def move_due(turn, attrs, key_of=roleshape.launch_key, judge_of=None, light_of=N
     return (key, cheap, got_["kind"]) if key else None
 
 
-def restart_due(turn, attrs, key_of=roleshape.launch_key, at_rest=False, early_of=early_due):
+def restart_due(turn, attrs: deptattrs.Attrs, key_of=roleshape.launch_key, at_rest=False, early_of=early_due):
     """new の部署が次のタスクを受ける前に（at_rest なら、会話を引き継ぐ部署か窓口が区切り〔--rest〕のターンの終わりに）、起動し直すか。
     起動し直すなら会社の形の今の値（rolelaunch.launch_key の字）、ほかは None。/clear は起動したときの --model・--effort・--settings を
     残すので、会社の形の起動の設定を替えたら、空にするのでなく起動し直す（6bdc72）。値が同じでも、使用上限に当たる前の区切りで
@@ -305,7 +306,7 @@ def restart_due(turn, attrs, key_of=roleshape.launch_key, at_rest=False, early_o
     同じ・会社の形を読めない・裏の処理が残る・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
     替わった後など）・会話の id が無い・保留のタスクが在る・部署の作業場から --task の道で起動し直せない（この 5 つは restartable）ときは起動し直さない。"""
     got = turn.got
-    if not at_rest and (attrs.get("fresh") != role.FRESH or not wakequeue.queued(got["inbox"], got["place"])):
+    if not at_rest and (attrs.fresh != role.FRESH or not wakequeue.queued(got["inbox"], got["place"])):
         return None
     if not restartable(turn, attrs):
         return None
@@ -315,7 +316,7 @@ def restart_due(turn, attrs, key_of=roleshape.launch_key, at_rest=False, early_o
         return None
     if key is None:
         return None
-    if key not in (attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS, attrs.get(wakenames.RESTART_KEPT)):
+    if key not in (attrs.launched or rolelaunch.NO_FLAGS, attrs.restart_kept):
         return key
     return key if early_of(got, attrs) else None
 
@@ -324,22 +325,22 @@ def restart_due(turn, attrs, key_of=roleshape.launch_key, at_rest=False, early_o
 AUTO_PARK = "回答待ちの間に順番待ちに次のタスクが来た"
 
 
-def park_waiting(got, attrs, now, trouble):
+def park_waiting(got, attrs: deptattrs.Attrs, now, trouble):
     """回答待ち（--wait）のタスクを持つ部署の順番待ちに次のタスクが在るとき、そのタスクを --park と同じに保留にして今のタスクを空ける
     （deliver.park_marks）。保留の件を返す。保留にできなければ、訳を順番待ちの先頭のタスクの held の行でログに残し（trouble）、None
     （check は HOLD を返し、待ち受けが間を置いて試し直す。一度しくじったまま渡さずに黙って待ち続けない）。
     回答待ちのまま次を渡さないと、タスクの本文で日付まで待つと決めたタスクの後ろに、ほかのタスクが何日も積まれた（2026-10-31 から 4 日、
     my_notes の業務改革。タスク番号 481ed4）。保留のタスクが在る間、待ち受けは会話を空にも起動し直しもしないので（must_clear・restart_due）、
     答えを返す会話の中身は残る。回答待ちのタスクは A2A の input-required に当たり、ほかのタスクを止めない。"""
-    why = attrs.get(deliver.WAITING_WHY) or "回答待ち"
+    why = attrs.waiting_why or "回答待ち"
     try:
         marks, entry = deliver.park_marks(attrs, why, now())
         provision.mark(got["cwd"], got["root"], marks, gitx)
     except (gitx.AttrError, gitx.GitError, OSError) as e:
-        trouble(f"回答待ちのタスク {attrs.get('ask')} を保留にできないので渡さずに待つ", e)
+        trouble(f"回答待ちのタスク {attrs.ask} を保留にできないので渡さずに待つ", e)
         return None
     record = deliver.park_record(attrs, got["cwd"], why, now(), auto=AUTO_PARK)
-    for inbox in dict.fromkeys(x for x in (got["inbox"], attrs.get("boss-inbox")) if x):
+    for inbox in dict.fromkeys(x for x in (got["inbox"], attrs.boss_inbox) if x):
         try:
             deliver.log(inbox, record)
         except OSError as e:

@@ -7,6 +7,7 @@ import re
 import sys
 import unittest
 
+from deptattrs import Attrs
 from .worlds import FlowWorld
 import claudex_talk
 import convos
@@ -52,7 +53,7 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs["job"]), ("s-dept", "d"))
         self.ports.list_sessions = lambda cdir, include_done=False: []   # 一覧にも無ければ、今までどおり立て直しを頼む
-        pane, said = convos.revive({"attrs": {}, "path": self.place, "panes": []}, convos.Talks([], self.ports, {}))
+        pane, said = convos.revive({"attrs": Attrs.of({}), "path": self.place, "panes": []}, convos.Talks([], self.ports, {}))
         self.assertIsNone(pane)
         self.assertIn("company.session", said)   # 戻せない訳は、無い属性の名前で言う
 
@@ -76,8 +77,8 @@ class FlowFallen(FlowWorld, unittest.TestCase):
                  ({}, {}, (None, {})))
         for attrs, given, want in table:
             with self.subTest(attrs=attrs, given=sorted(given)):
-                self.assertEqual(roster.talk_id({**here, "attrs": attrs}, **given), want)
-        self.assertEqual(roster.talk_id({**here, "attrs": {}, "head_office": True}, sessions=listed), (None, {}))   # 本社は場所で選ばない
+                self.assertEqual(roster.talk_id({**here, "attrs": Attrs.of(attrs)}, **given), want)
+        self.assertEqual(roster.talk_id({**here, "attrs": Attrs.of({}), "head_office": True}, sessions=listed), (None, {}))   # 本社は場所で選ばない
 
     @unittest.skipIf(os.name == "nt", "Windows では前に居るプロセスを見る口が当てにならないので見ず、画面の exited の行で見分ける"
                                       "（test_exited_line_on_the_screen_counts_as_fallen）")
@@ -341,7 +342,7 @@ class FlowFallen(FlowWorld, unittest.TestCase):
     def test_nudge_notice_without_a_department_name_is_not_logged(self):
         # 部署の名前（company.name）が無ければ待ち受けの宛先が作れないので、促しの 1 行を「会社/None」宛てに置かない
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "boss": "desk"}, self.g)
-        dept = {"path": self.place, "attrs": self.g.worktree_attrs(self.place)}
+        dept = {"path": self.place, "attrs": Attrs.of(self.g.worktree_attrs(self.place))}
         said = convos.nudge_notice(dept, None, self.inbox, self.ports)
         self.assertIn("部署の名前（company.name）が無い", said[0])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY], [])

@@ -31,7 +31,7 @@ def _survey(fold, ports, dept):
         print(n)
     me = os.path.realpath(dept.path)
     row = next((r for r in all_rows if os.path.realpath(r["path"]) == me), None)
-    left = (r for r in all_rows if os.path.realpath(r["path"]) != me and r["removable"] and ports.attrs(r["path"]).get("landed"))
+    left = (r for r in all_rows if os.path.realpath(r["path"]) != me and r["removable"] and ports.attrs(r["path"]).landed)
     return row, left
 
 

@@ -23,6 +23,7 @@ import json
 import os
 
 from kit import timex
+import deptattrs
 import wakenames
 from nodes import role
 from ports import chat, chat_talk
@@ -85,11 +86,11 @@ def stale(newest, started, reloaded=None):
     return newest > max(started, reloaded or 0)
 
 
-def clearing(attrs):
+def clearing(attrs: deptattrs.Attrs):
     """このターンの終わりに、待ち受けのフックが窓に /clear を打つ会話か（打ち終えると属性の印が替わり、偽になる）。"""
-    ask = attrs.get("ask")
-    return bool(attrs.get(wakenames.REST) or ask and attrs.get("fresh") == role.FRESH and attrs.get("delivered") == ask
-                and attrs.get("cleared") != ask)
+    ask = attrs.ask
+    return bool(attrs.rest or ask and attrs.fresh == role.FRESH and attrs.delivered == ask
+                and attrs.cleared != ask)
 
 
 def _window_state(pane, h):

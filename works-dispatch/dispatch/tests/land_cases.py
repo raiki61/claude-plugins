@@ -8,6 +8,7 @@ import subprocess
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import gitx
 import herdr as real_herdr
@@ -152,7 +153,7 @@ class Ports:
         return self.term.worktrees(repo.source)
 
     def attrs(self, path):
-        return dict(self._attrs) if os.path.realpath(path) == os.path.realpath(self.world.dept) else {}
+        return Attrs.of(self._attrs if os.path.realpath(path) == os.path.realpath(self.world.dept) else {})
 
     def is_clean(self, path):
         return gitx.is_clean(path)

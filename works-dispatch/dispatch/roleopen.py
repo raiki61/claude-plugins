@@ -5,6 +5,7 @@ role_hook.py から分けた。
 
 import os
 
+import deptattrs
 import gitx
 import inboxio
 from nodes import deliver
@@ -32,13 +33,13 @@ def _under(place, top):
     return place == top or place.startswith(top.rstrip(os.sep) + os.sep)
 
 
-def owner_open(payload, cwd, attrs, run, git=None):
+def owner_open(payload, cwd, attrs: deptattrs.Attrs, run, git=None):
     """部署の会話で、この作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物があれば、それを並べて、
     持ち主の発言が答えていたら --settle で閉じよと書く字（OPEN_NOTE）。無い・部署の会話でない・まだ結果報告していないなら None。
     持ち主が部署の会話で直に答えても、閉じる印（settled の行）を誰も書かず、ダッシュボードで回答待ちのまま残った（タスク ff033d）。"""
     sid = payload.get("session_id")
-    if (not sid or not attrs.get("role") or not (attrs.get(deliver.DELIVERED_TO) or attrs.get("delivered"))
-            or attrs.get("session") and attrs["session"] != sid):
+    if (not sid or not attrs.role or not (attrs.delivered_to or attrs.delivered)
+            or attrs.session and attrs.session != sid):
         # 部署でない場所・場所の属性の会話でない会話・まだ結果報告していない部署（ログを読まずに抜ける）。結果報告したかは、書いた受信箱の
         # 控え（company.delivered-to）で見る。company.delivered は受けたタスクへの結果報告でだけ立つので、依頼の無い結果報告を拾えない。
         # 控えを書く前の版で結果報告した部署のために company.delivered も見る
@@ -49,7 +50,7 @@ def owner_open(payload, cwd, attrs, run, git=None):
     return OPEN_NOTE.format(run=run, items="\n".join(lines)) if lines else None
 
 
-def _open_questions(cwd, attrs, git):
+def _open_questions(cwd, attrs: deptattrs.Attrs, git):
     """cwd の作業場から出した結果報告の、まだ閉じていない未解決の質問の (日時の字, 番号, 結果報告のファイル, 何件目か) の並び。新しい順。"""
     common, top = git.common_dir(cwd), git.toplevel(cwd)
     if not common or not top:
@@ -69,10 +70,10 @@ def _open_questions(cwd, attrs, git):
     return sorted(items, key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
 
 
-def open_lines(cwd, attrs, git=None):
+def open_lines(cwd, attrs: deptattrs.Attrs, git=None):
     """cwd の作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物を、新しい順に 1 行ずつ
     （「- `<結果報告の番号>#<n>`: 問いの頭」。OPEN_MAX 件まで）と、並べなかった古い物の数の組。無い・まだ結果報告していないなら ([], 0)。"""
-    if not (attrs.get(deliver.DELIVERED_TO) or attrs.get("delivered")):
+    if not (attrs.delivered_to or attrs.delivered):
         return [], 0
     items = _open_questions(cwd, attrs, git or gitx)
     if not items:

@@ -30,6 +30,7 @@ import tomllib
 import cleankeep
 import config
 from kit import filex
+import deptattrs
 import gitx
 from ports import term
 import askboss
@@ -318,11 +319,11 @@ def _tool_rows(shape, skills, records):
 
 def _annotate_dept(d, inbox, here, now):
     """部署の行 d に、順番待ちと今の形を足す（annotate）。here は部署の git ディレクトリ（受信箱が無ければ None）。"""
-    attrs = d.get("attrs") or {}
+    attrs = d.get("attrs") or deptattrs.NONE
     d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
     d["queue_dir"] = wakequeue.queue_dir(inbox, here) if here else None
     d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(wakequeue.Spot.of(inbox, here), d), "talk_away": d.get("talk_away"), "queue": d["queue"]})
-    d["no_talk_id"] = bool(attrs.get("role")) and not d.get("head_office") and not attrs.get("session")
+    d["no_talk_id"] = bool(attrs.role) and not d.get("head_office") and not attrs.session
     d["long_wait"] = wakestate.long_wait(inbox, here, attrs, now) if here else None
     d["finish_stuck"] = wakestate.finish_stuck(inbox, here, attrs, now) if here else None
 
@@ -367,8 +368,8 @@ def _fallback_account(shape, skills, to):
 
 def _held_asks(companies):
     """部署が受けていて、まだ結果報告していないタスク番号の集まり。"""
-    attrs = [d.get("attrs") or {} for c in companies for d in c["departments"]]
-    return {x["ask"] for x in attrs if x.get("ask") and x.get("delivered") != x["ask"]}
+    attrs = [d.get("attrs") or deptattrs.NONE for c in companies for d in c["departments"]]
+    return {x.ask for x in attrs if x.ask and x.delivered != x.ask}
 
 
 def _receiver(companies, to):
@@ -405,7 +406,7 @@ def asks_of(companies):
                               "state": _ask_state(c, r["id"], gone), "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})
 
 
-def fire(after, root, asks, attrs, members=()):
+def fire(after, root, asks, attrs: deptattrs.Attrs, members=()):
     """--land の合図: メインブランチに入れた後に [[land.after]] のツールを順に呼ぶ。出す行の並び（終了の値は --land に響かせない）。
     root は代表の clone のルート、asks（autoask.AutoAsk）は片づかない仕事を回す口。attrs はメインブランチに入れた部署の属性で、その依頼元を
     回すタスクの依頼元に、そのタスク（ask）を回すタスクの親（ログの cause）にする。
@@ -414,9 +415,9 @@ def fire(after, root, asks, attrs, members=()):
     if not after:
         return []
     company = Company.read(root, tree.read_info(root, config.folder_of(asks.args.config, os.environ), asks.ports.git))
-    boss = {k: attrs.get(k) for k in ("ask", "boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")}
-    env = {WORKS_LAND_MEMBERS: "\n".join(m.get("name") or "" for m in [attrs, *members])} if members else None
-    causes = tuple(m["ask"] for m in members if m.get("ask") and m.get("delivered") != m["ask"] and m["ask"] != attrs.get("ask"))
+    boss = {k: attrs.value(k) for k in ("ask", "boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")}
+    env = {WORKS_LAND_MEMBERS: "\n".join(m.name or "" for m in [attrs, *members])} if members else None
+    causes = tuple(m.ask for m in members if m.ask and m.delivered != m.ask and m.ask != attrs.ask)
     return _signal(after, "メインブランチに入れた後", company, asks, Origin(boss=boss, env=env, causes=causes))
 
 
@@ -484,7 +485,7 @@ def after_task(a, ports, task):
             print("\n".join(lines + ["飛ばした: 同じ会社の、部署を立てた後のほかの合図が呼んでいる"]))
             return 0
         company = Company.read(root, info)
-        name = (ports.attrs(place) or {}).get("name") or os.path.basename(place)
+        name = ports.attrs(place).name or os.path.basename(place)
         lines += _signal(after, f"部署 {name} を立てた後", company, autoask.AutoAsk(a, ports, task), Origin(boss={"boss": None}))
     print("\n".join(lines))
     return 0

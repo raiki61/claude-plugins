@@ -5,6 +5,7 @@
 import catchup_depts
 import catchup_sent
 from kit import filex
+import deptattrs
 import ghx
 import gitx
 from nodes import fresh, role, sessions
@@ -57,19 +58,19 @@ class Judge:
     def attrs(self, path):
         """場所の属性（場所が無ければ空。読めなければ空として読み、訳を notes に足す）。"""
         if not path:
-            return {}
+            return deptattrs.NONE
         try:
             return self.rnd.ports.attrs(path)
         except (gitx.GitError, OSError) as e:
             self.notes.append(f"{path}: 属性を読めない（{e}）。前に送った控えが無いものとして読む")
-            return {}
+            return deptattrs.NONE
 
     def _judge(self, p):
         """PR 1 件の場所の会話を見て、判定を quiet・in_dept・verdicts・direct・refresh のどれかに書く（どれにも書かなければ開く）。"""
         path = self.places.get(p["head"])
         attrs = self.attrs(path)
         inside = catchup_depts.sessions_at(self.sess, path) if path else []
-        if attrs.get("role") and not role.is_pr(attrs):
+        if attrs.role and not role.is_pr(attrs):
             # 作業の部署の作業場（一覧の回は前で外す）。会話が居ても居なくても、部署の場所で PR の部署を立てず、部署の会話も止めない
             # （部署は --clean・--retire が畳む）
             self.in_dept.add(p["number"])
@@ -77,7 +78,7 @@ class Judge:
         if not inside:
             self._judge_unopened(p, attrs)
             return
-        if not attrs.get("role") or any(s["session_id"] != attrs.get("session") for s in inside):
+        if not attrs.role or any(s["session_id"] != attrs.session for s in inside):
             # PR の部署の会話でない会話（前の版が開いた役の無い会話・持ち主が自分で開いた会話）。止めてよいかを決められないので、
             # 触らずに名指す（閉じれば、次の回に部署で開く）
             self.verdicts[p["number"]] = "not_department"
@@ -91,7 +92,7 @@ class Judge:
             return
         self._judge_refresh(p, path, attrs, inside)
 
-    def _judge_unopened(self, p, attrs):
+    def _judge_unopened(self, p, attrs: deptattrs.Attrs):
         # 会話が開いていない PR: 前に送った後に動きが無ければ、開き直さない（回答待ちの PR を、持ち主が会話を閉じただけで
         # もう一度レビューしない。持ち主 2026-10-15）。--pr で名指したときは開く
         if self.named:
@@ -128,7 +129,7 @@ class Judge:
             return
         self.direct[p["number"]] = (pane, inside[0])
 
-    def _judge_refresh(self, p, path, attrs, inside):
+    def _judge_refresh(self, p, path, attrs: deptattrs.Attrs, inside):
         """部署の会話が 1 つ開いている PR を、送り直す（refresh）か、そのままにする訳（verdicts）に決める（fresh.decide）。"""
         rec = catchup_sent.sent_of(attrs)
         if rec["open_only"] and not self.named:

@@ -1,5 +1,6 @@
 """--tree の人の読む形（会社・受ける仕事・窓口・部署の行）と、窓に会話が居ない部署の添え字（away_note）。会社と部署を組み立てるのは nodes/tree.py で、ここは組み立てた物を字にするだけ。"""
 
+import deptattrs
 import rolelaunch
 from kit import timex
 from nodes import role, tree
@@ -126,7 +127,7 @@ def _department_line(d, i, depts):
         fields.append(f"会話 {d['name']}")
     fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"依頼元 {d['boss'] or '-'}",
                f"窓 {'あり' if d['panes'] else 'なし'}" + away_note(d)]
-    own = rolelaunch.own_of(d.get("attrs"))
+    own = rolelaunch.own_of(d.get("attrs") or deptattrs.NONE)
     if any(own.values()):
         # 立てるときに渡した部署だけのモデルと effort（会社の形の受け持ち・役の値より先に効く。rolelaunch.launch_spec）
         fields.append("部署だけの起動の設定 " + "・".join(f"{k} {v}" for k, v in own.items() if v))

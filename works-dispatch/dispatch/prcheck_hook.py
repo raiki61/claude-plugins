@@ -18,6 +18,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import config  # noqa: E402
+import deptattrs  # noqa: E402
 import ghx  # noqa: E402
 import gitx  # noqa: E402
 import landgate  # noqa: E402
@@ -103,18 +104,18 @@ def _tip(place, call, g=gitx, gh=ghx):
     return head, f"origin/{base}"
 
 
-def _rules(place, attrs, g):
+def _rules(place, attrs: deptattrs.Attrs, g):
     """place の会社の形の [land] の決まりを、部署の役で読む（land.read_rules の形。--land が読むのと同じ会社の形と役）。"""
-    info = tree.read_info(gitx.root_of(g.common_dir(place)), config.folder_of(attrs.get("config"), os.environ), g)
-    return land.read_rules(info.get("path"), attrs["role"], info.get("text"))
+    info = tree.read_info(gitx.root_of(g.common_dir(place)), config.folder_of(attrs.config, os.environ), g)
+    return land.read_rules(info.get("path"), attrs.role, info.get("text"))
 
 
 def verdict(payload, g=gitx, gh=ghx, checker=landgate.run_check):
     """止める訳（会話に見せる文）。止めなければ None。"""
     calls = handed(chat.tool_command(payload))
     place = payload.get("cwd") or os.getcwd()
-    attrs = g.worktree_attrs(place) if calls else {}
-    if not attrs.get("role"):
+    attrs = deptattrs.Attrs.of(g.worktree_attrs(place) if calls else {})
+    if not attrs.role:
         return None
     place = g.toplevel(place) or place
     rules = _rules(place, attrs, g)

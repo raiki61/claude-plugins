@@ -4,6 +4,7 @@
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。
 """
 
+import deptattrs
 import gitx
 import deliver_target
 from nodes import deliver
@@ -39,7 +40,7 @@ def desk_boss(company, companies, here_root, current, git):
         got = deliver_target.find_target(deliver_target.Book(companies, here_root, current), company)
     except deliver_target.DeliverError:
         return None
-    common, desk = git.common_dir(got["company"]["root"]), ((got.get("department") or {}).get("attrs") or {}).get("name")
+    common, desk = git.common_dir(got["company"]["root"]), ((got.get("department") or {}).get("attrs") or deptattrs.NONE).name
     if not common or not desk:
         return None
     return {"boss": desk, "boss-account": None, "boss-session": None, "boss-pane": None, "boss-inbox": deliver.inbox_of(common)}
@@ -48,15 +49,15 @@ def desk_boss(company, companies, here_root, current, git):
 def cause_of(a, here, ports):
     """タスクの行の cause（このタスクを打った場所が、そのとき受けていて、まだ結果報告していないタスク番号。ログのタスクの木の親。
     docs/ledger.md）。合図で回したタスクは、メインブランチに入れた部署のタスク。受けているタスクが無い場所（窓口・持ち主の会話）は None。"""
-    boss = getattr(a, "from_boss", None) or {}
-    if boss.get("ask"):
-        return boss["ask"]
+    given = (getattr(a, "from_boss", None) or {}).get("ask")
+    if given:
+        return given
     try:
-        attrs = ports.attrs(here) or {}
+        attrs = ports.attrs(here)
     except (gitx.GitError, OSError):
         return None
-    held = attrs.get("ask")
-    return held if held and attrs.get("delivered") != held else None
+    held = attrs.ask
+    return held if held and attrs.delivered != held else None
 
 
 def cause_boss_of(a, here, ports, cause):
@@ -64,14 +65,14 @@ def cause_boss_of(a, here, ports, cause):
     元の依頼元へ返すときに引く（元のタスクの依頼元は、部署の属性が次のタスクで書き替わると、ほかに残らない）。"""
     if not cause:
         return None
-    boss = getattr(a, "from_boss", None) or {}
-    if boss.get("ask") != cause:
+    boss = deptattrs.Attrs.of(getattr(a, "from_boss", None) or {})
+    if boss.ask != cause:
         try:
-            boss = ports.attrs(here) or {}
+            boss = ports.attrs(here)
         except (gitx.GitError, OSError):
             return None
-        if boss.get("ask") != cause:
+        if boss.ask != cause:
             return None
-    if not (boss.get("boss") or boss.get("boss-session")):
+    if not (boss.boss or boss.boss_session):
         return None   # 依頼元の分からないタスク: 中身の無い写しを書かない（--for は元のタスクの行から引き直す）
-    return {f: boss.get(k) for k, f in BOSS_FIELDS.items()}
+    return {f: boss.value(k) for k, f in BOSS_FIELDS.items()}

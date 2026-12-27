@@ -5,6 +5,7 @@ import os
 import pathlib
 import unittest
 
+from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import config
 import wake_move
@@ -28,16 +29,16 @@ class Movable(unittest.TestCase):
         for case, path in table.items():
             with self.subTest(case):
                 attrs = {"config": path, "account": "a1"}
-                self.assertIsNone(wake_move.judge(got, attrs, False, env={}))
-                self.assertFalse(wake_move.movable(config.load(attrs["config"], {}), attrs))
+                self.assertIsNone(wake_move.judge(got, Attrs.of(attrs), False, env={}))
+                self.assertFalse(wake_move.movable(config.load(attrs["config"], {}), Attrs.of(attrs)))
         # 設定のファイルが無い（既定のアカウント 1 つ）
-        self.assertIsNone(wake_move.judge(got, {"config": os.path.join(d, "無い.toml"), "account": "default"}, False, env={}))
+        self.assertIsNone(wake_move.judge(got, Attrs.of({"config": os.path.join(d, "無い.toml"), "account": "default"}), False, env={}))
         self.assertFalse(os.path.exists(got["inbox"]))
         # ほかのアカウントへの予約が在れば、設定にほかのアカウントが無くても judge は読む（使えない予約を外すため）。今のアカウントのまま
         # 起動し直す印（follow_main が 1 つのアカウントでも書く）は数えない
         cfg = config.load(accounts_config({"a1": self.HOT}), {})
-        self.assertTrue(wake_move.movable(cfg, {"account": "a1", wakenames.MOVE_TO: "a2"}))
-        self.assertFalse(wake_move.movable(cfg, {"account": "a1", wakenames.MOVE_TO: "a1"}))
+        self.assertTrue(wake_move.movable(cfg, Attrs.of({"account": "a1", wakenames.MOVE_TO: "a2"})))
+        self.assertFalse(wake_move.movable(cfg, Attrs.of({"account": "a1", wakenames.MOVE_TO: "a1"})))
 
 
 class Light(unittest.TestCase):

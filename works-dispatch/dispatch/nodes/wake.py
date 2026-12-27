@@ -31,6 +31,7 @@ import time
 import typing
 
 from kit import filex
+import deptattrs
 import wakemark
 import wakenames
 import wakequeue
@@ -47,44 +48,43 @@ SAY = "say"         # タスクに結び付かない、返事の要らない知�
 TOLD = "told"       # ログの種類: 待ち受けが知らせ（結果報告・足し・--say など。順番待ちのタスクは handed）を会話に渡した（told_line）
 
 
-def pending(attrs):
+def pending(attrs: deptattrs.Attrs):
     """部署が受けたタスクをまだ結果報告していなければ、そのタスク番号。ほかは None。"""
-    held = attrs.get("ask")
-    return held if held and attrs.get("delivered") != held else None
+    held = attrs.ask
+    return held if held and attrs.delivered != held else None
 
 
-def stalled(inbox, place, attrs, now=None, posix=os.name != "nt", gone=False):
+def stalled(inbox, place, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt", gone=False):
     """順番待ちが渡されずに止まっているか: 順番待ちが在り、部署は今のタスクを結果報告済み（かタスクが無い）なのに、渡す待ち受けが動いて
     いない。待ち受けはターンの終わりに張られるので、会話がターンを終えて止まったまま待ち受けが居なければ、次のターンが来るまで誰も渡さない
     （2026-10-17 に my_notes のノートの手入れで約 70 分止まった）。gone（属性の会話がもう居ない。tree.talk_gone）なら、今のタスクを
     結果報告していなくても止まっているとみる（ターンの終わりに待ち受けを張る会話が居ない）。"""
-    held = attrs.get("ask")
-    if held and attrs.get("delivered") != held and not gone:
+    held = attrs.ask
+    if held and attrs.delivered != held and not gone:
         return False   # 今のタスクのターンの終わりに待ち受けが張られる
     return bool(wakequeue.queued(inbox, place)) and not wakemark.watching(inbox, place, now, posix)
 
 
-def wait_blocks(inbox, place, attrs, now=None, posix=os.name != "nt"):
+def wait_blocks(inbox, place, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt"):
     """部署が回答待ち（--wait。属性 company.waiting が今のタスク）のタスクを結果報告せずに持ち、順番待ちが在り、それを保留にして渡す待ち受け
     （印に PARKS の在る今の版の待ち受け。wake_handoff.park_waiting）が動いていなければ、その (タスク番号, 訳)。ほかは None。
     今の版の待ち受けが動いていれば、順番待ちの知らせを見て保留にして渡すので、止まっていない（--ask が積んだ直後に --nudge と同じ
     手で会話を起動し直さない）。待ち受けが居ないか、前の版の待ち受けなら、回答待ちの間は誰も渡さない。"""
     ask = pending(attrs)
-    if not ask or attrs.get("waiting") != ask or not wakequeue.queued(inbox, place):
+    if not ask or attrs.waiting != ask or not wakequeue.queued(inbox, place):
         return None
     if wakemark.watching(inbox, place, now, posix) and (wakemark.read_mark(inbox, place) or {}).get(wakemark.PARKS):
         return None
-    return ask, attrs.get("waiting-why") or "回答待ち"
+    return ask, attrs.waiting_why or "回答待ち"
 
 
-def held(inbox, cwd, place, attrs=None, gone=False):
+def held(inbox, cwd, place, attrs: deptattrs.Attrs = deptattrs.NONE, gone=False):
     """順番待ちが在り、部署は今のタスクを結果報告済み（かタスクが無い）で、その場所の待ち受けが動いているのに渡さずに待っている（ログの
     その場所の、今の待ち受けの会話の行のうち最後の渡した handed か渡さずに待つ held の行が held）なら、その訳。ほかは None。
     待ち受けは渡せない訳が替わるまでログに書き直さないので、行が古くても待ち続けている。--take で取ったタスクは handed を残さないので、
     結果報告済みかと今の待ち受けの会話の行かで、古い held を数えない。cwd は部署の場所（ログの行の place は待ち受けの会話の場所で、
     部署の場所の下のフォルダでもよい）。gone は stalled と同じ（属性の会話がもう居なければ、結果報告していないタスクが在っても見る）。"""
-    attrs = attrs or {}
-    if attrs.get("ask") and attrs.get("delivered") != attrs["ask"] and not gone:
+    if attrs.ask and attrs.delivered != attrs.ask and not gone:
         return None
     mark = wakemark.read_mark(inbox, place)
     if not wakequeue.queued(inbox, place) or not mark or not wakemark.watching(inbox, place):

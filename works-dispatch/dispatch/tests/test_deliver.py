@@ -10,6 +10,7 @@ import sys
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH
 import claudex
 import claudex_proc
@@ -373,55 +374,55 @@ class TypedBox(unittest.TestCase):
 class BossWindow(unittest.TestCase):
     def test_department_window_then_matching_mark_then_the_pane_at_ask_time(self):
         boss_dept = dept_row(session="s-boss", panes=[{"pane_id": "P9", "agent": "claude"}])
-        self.assertEqual(deliver_target.boss_window({}, "s-boss", None, [], [company("a", "/r", boss_dept)]), ("P9", "部署の窓"))
+        self.assertEqual(deliver_target.boss_window(Attrs.of({}), "s-boss", None, [], [company("a", "/r", boss_dept)]), ("P9", "部署の窓"))
         panes = [{"pane_id": "P1", "agent": "claude", "cwd": "/r/w", "agent_session": "s-boss"},
                  {"pane_id": "P2", "agent": "claude", "cwd": "/r/home", "agent_session": "s-boss"}]
         # herdr は attach の窓に別の会話の印を付けることがある。場所が会話と合うペインだけを使う
-        self.assertEqual(deliver_target.boss_window({}, "s-boss", {"cwd": "/r/home"}, panes, []), ("P2", "会話の印"))
-        self.assertEqual(deliver_target.boss_window({"boss-pane": "P1"}, "s-x", None, panes, [])[0], "P1")
-        pane, why = deliver_target.boss_window({}, None, None, panes, [])
+        self.assertEqual(deliver_target.boss_window(Attrs.of({}), "s-boss", {"cwd": "/r/home"}, panes, []), ("P2", "会話の印"))
+        self.assertEqual(deliver_target.boss_window(Attrs.of({"boss-pane": "P1"}), "s-x", None, panes, [])[0], "P1")
+        pane, why = deliver_target.boss_window(Attrs.of({}), None, None, panes, [])
         self.assertIsNone(pane)
         self.assertIn("分からない", why)
 
     def test_boss_session_by_name_only_when_it_is_one(self):
         sessions = {"m": [{"sessionId": "s1", "name": "desk", "state": "working"},
                           {"sessionId": "s0", "name": "desk", "state": "done"}]}
-        self.assertEqual(deliver_target.boss_session({"boss": "desk", "boss-account": "m"}, sessions)[0], "s1")
+        self.assertEqual(deliver_target.boss_session(Attrs.of({"boss": "desk", "boss-account": "m"}), sessions)[0], "s1")
         sessions["m"].append({"sessionId": "s2", "name": "desk"})
-        self.assertEqual(deliver_target.boss_session({"boss": "desk", "boss-account": "m"}, sessions), (None, None))
-        self.assertEqual(deliver_target.boss_session({"boss-session": "s2", "boss-account": "m"}, sessions)[0], "s2")
+        self.assertEqual(deliver_target.boss_session(Attrs.of({"boss": "desk", "boss-account": "m"}), sessions), (None, None))
+        self.assertEqual(deliver_target.boss_session(Attrs.of({"boss-session": "s2", "boss-account": "m"}), sessions)[0], "s2")
 
     def test_boss_session_takes_the_current_process_of_a_resumed_session(self):
         old = {"pid": 1, "startedAt": 100, "sessionId": "s1", "name": "desk", "cwd": "/old"}
         new = {"pid": 2, "startedAt": 200, "sessionId": "s1", "name": "desk", "cwd": "/new"}
         sessions = {"m": [old, new]}
-        self.assertEqual(deliver_target.boss_session({"boss-session": "s1", "boss-account": "m"}, sessions), ("s1", new))
+        self.assertEqual(deliver_target.boss_session(Attrs.of({"boss-session": "s1", "boss-account": "m"}), sessions), ("s1", new))
         # 名前で引くときも、同じ id の 2 件は 1 つの会話に数える
-        self.assertEqual(deliver_target.boss_session({"boss": "desk", "boss-account": "m"}, sessions), ("s1", new))
+        self.assertEqual(deliver_target.boss_session(Attrs.of({"boss": "desk", "boss-account": "m"}), sessions), ("s1", new))
 
 
 class StopVerdict(unittest.TestCase):
     ATTRS = {"role": "サブエージェント", "ask": "id1", "session": "s1", "boss": "desk"}
 
     def test_blocks_only_an_undelivered_ask_in_its_own_conversation_up_to_the_limit(self):
-        self.assertIn("ask id1", deliver.stop_verdict({"session_id": "s1"}, self.ATTRS, 0, "/d.py"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, {}, 0, "/d.py"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, {"ask": "id1"}, 0, "/d.py"))   # 部署でない
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, {**self.ATTRS, "delivered": "id1"}, 0, "/d.py"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "other"}, self.ATTRS, 0, "/d.py"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, self.ATTRS, deliver.STOP_LIMIT, "/d.py"))
+        self.assertIn("ask id1", deliver.stop_verdict({"session_id": "s1"}, Attrs.of(self.ATTRS), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({}), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({"ask": "id1"}), 0, "/d.py"))   # 部署でない
+        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({**self.ATTRS, "delivered": "id1"}), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": "other"}, Attrs.of(self.ATTRS), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of(self.ATTRS), deliver.STOP_LIMIT, "/d.py"))
         # --wait で人の回答待ちにしたタスクは促さない。前のタスクの印が残っていても、今のタスクは促す
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, {**self.ATTRS, "waiting": "id1"}, 0, "/d.py"))
-        self.assertIn("ask id1", deliver.stop_verdict({"session_id": "s1"}, {**self.ATTRS, "waiting": "id0"}, 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({**self.ATTRS, "waiting": "id1"}), 0, "/d.py"))
+        self.assertIn("ask id1", deliver.stop_verdict({"session_id": "s1"}, Attrs.of({**self.ATTRS, "waiting": "id0"}), 0, "/d.py"))
 
     def test_names_the_ask_file_so_a_talk_that_missed_the_ask_can_read_it(self):
         # 渡した字が会話に届かなくても、差し戻しから本文へたどれる（my_notes のタスク 4bae53）
         inbox = scratch()
         attrs = {**self.ATTRS, "boss-inbox": inbox}
-        self.assertNotIn("The ask's text is at", deliver.stop_verdict({"session_id": "s1"}, attrs, 0, "/d.py"))   # 本文の無い場所は書かない
+        self.assertNotIn("The ask's text is at", deliver.stop_verdict({"session_id": "s1"}, Attrs.of(attrs), 0, "/d.py"))   # 本文の無い場所は書かない
         file = os.path.join(inbox, "id1-ask.md")
         pathlib.Path(file).write_text("タスク", encoding="utf-8")
-        self.assertIn(f"The ask's text is at {file}", deliver.stop_verdict({"session_id": "s1"}, attrs, 0, "/d.py"))
+        self.assertIn(f"The ask's text is at {file}", deliver.stop_verdict({"session_id": "s1"}, Attrs.of(attrs), 0, "/d.py"))
 
     def test_hook_blocks_with_json_then_gives_up_after_the_limit(self):
         tmp = scratch()
@@ -429,7 +430,7 @@ class StopVerdict(unittest.TestCase):
         outs = []
         for _ in range(deliver.STOP_LIMIT + 1):
             out = io.StringIO()
-            self.assertEqual(stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: dict(self.ATTRS), lambda: None), tmp), 0)
+            self.assertEqual(stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: Attrs.of(dict(self.ATTRS)), lambda: None), tmp), 0)
             outs.append(out.getvalue())
         self.assertEqual([json.loads(o)["decision"] for o in outs[:-1]], ["block"] * deliver.STOP_LIMIT)
         self.assertEqual(outs[-1], "")
@@ -443,7 +444,7 @@ class StopVerdict(unittest.TestCase):
         outs = []
         for _ in range(deliver.STOP_LIMIT + 2):
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: dict(attrs), lambda: 0, company_of=lambda x: "co"), tmp)
+            stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: Attrs.of(dict(attrs)), lambda: 0, company_of=lambda x: "co"), tmp)
             outs.append(out.getvalue())
         self.assertEqual(outs[deliver.STOP_LIMIT:], ["", ""])
         (row,) = deliver.records(inbox)
@@ -456,7 +457,7 @@ class StopVerdict(unittest.TestCase):
             tmp = scratch()
             for _ in range(deliver.STOP_LIMIT + 1):
                 stops.stop_hook(io.StringIO(payload), io.StringIO(),
-                                stops.Reads(lambda cwd: dict(bad), lambda: 0, company_of=lambda x: company), tmp)
+                                stops.Reads(lambda cwd: Attrs.of(dict(bad)), lambda: 0, company_of=lambda x: company), tmp)
         self.assertEqual(len(deliver.records(inbox)), 1)
 
     def test_plugin_hook_runs_orders_stop_and_is_quiet_outside_a_department(self):
@@ -474,7 +475,7 @@ class StopVerdict(unittest.TestCase):
         def stop(sid, attrs):
             out = io.StringIO()
             stops.stop_hook(io.StringIO(json.dumps({"session_id": sid, "cwd": "/w"})), out,
-                            stops.Reads(lambda cwd: dict(attrs), lambda: 0), scratch())
+                            stops.Reads(lambda cwd: Attrs.of(dict(attrs)), lambda: 0), scratch())
             return out.getvalue()
         self.assertEqual(stop("s-child", self.ATTRS), "")
         self.assertEqual(json.loads(stop("s1", self.ATTRS))["decision"], "block")
@@ -484,7 +485,7 @@ class StopVerdict(unittest.TestCase):
     def test_hook_does_nothing_outside_a_department(self):
         out = io.StringIO()
         self.assertEqual(stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w"})), out,
-                                         stops.Reads(lambda cwd: {}, lambda: None), scratch()), 0)
+                                         stops.Reads(lambda cwd: Attrs.of({}), lambda: None), scratch()), 0)
         self.assertEqual(out.getvalue(), "")
 
     def test_waiting_for_background_work_is_not_sent_back(self):
@@ -495,7 +496,7 @@ class StopVerdict(unittest.TestCase):
         def stop(n):
             out = io.StringIO()
             stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w"})), out,
-                            stops.Reads(lambda cwd: dict(attrs), lambda: n), scratch())
+                            stops.Reads(lambda cwd: Attrs.of(dict(attrs)), lambda: n), scratch())
             return out.getvalue()
         self.assertEqual(stop(1), "")
         self.assertEqual(json.loads(stop(0))["decision"], "block")   # 待ち終えた: 結果報告していなければ差し戻す
@@ -506,7 +507,7 @@ class StopVerdict(unittest.TestCase):
         def stop(payload, shells=lambda: 0):
             out = io.StringIO()
             stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w", **payload})), out,
-                            stops.Reads(lambda cwd: dict(self.ATTRS), shells), scratch())
+                            stops.Reads(lambda cwd: Attrs.of(dict(self.ATTRS)), shells), scratch())
             return out.getvalue()
         agent = {"id": "a1", "type": "subagent", "status": "running", "agent_type": "convergence-loops:inspector"}
         self.assertEqual(stop({"background_tasks": [agent]}), "")
@@ -529,7 +530,7 @@ class StopVerdict(unittest.TestCase):
             if running is not None:
                 payload["background_tasks"] = list(running)
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(json.dumps(payload)), out, stops.Reads(lambda cwd: dict(attrs or self.ATTRS), shells), scratch())
+            stops.stop_hook(io.StringIO(json.dumps(payload)), out, stops.Reads(lambda cwd: Attrs.of(dict(attrs or self.ATTRS)), shells), scratch())
             return out.getvalue()
         self.assertEqual(stop("enqueue"), "")
         self.assertEqual(stop("enqueue", "dequeue", "enqueue"), "")
@@ -621,11 +622,11 @@ class AskerRoute(unittest.TestCase):
         return [{"name": "co", "root": "/r", "departments": list(depts)}]
 
     def test_routes(self):
-        dept = {"path": "/w/dept", "attrs": {"role": "調べ役", "name": "調べ", "session": "s1"}}
-        pr_dept = {"path": "/w/pr", "attrs": {"role": "PR", "name": "#7", "opened": "pr", "session": "s7"}}
-        plain = {"path": "/w/old", "attrs": {"opened": "pr"}}
-        head = {"path": "/r", "attrs": {"session": "s0"}, "head_office": True}
-        nameless = {"path": "/w/x", "attrs": {"role": "調べ役", "session": "s2"}}
+        dept = {"path": "/w/dept", "attrs": Attrs.of({"role": "調べ役", "name": "調べ", "session": "s1"})}
+        pr_dept = {"path": "/w/pr", "attrs": Attrs.of({"role": "PR", "name": "#7", "opened": "pr", "session": "s7"})}
+        plain = {"path": "/w/old", "attrs": Attrs.of({"opened": "pr"})}
+        head = {"path": "/r", "attrs": Attrs.of({"session": "s0"}), "head_office": True}
+        nameless = {"path": "/w/x", "attrs": Attrs.of({"role": "調べ役", "session": "s2"})}
         companies = self.company(dept, pr_dept, plain, head, nameless)
         got = posts.asker_route("s1", None, companies, self.ports)
         self.assertEqual((got.to, got.spot.inbox), ("co/調べ", deliver.inbox_of("/r/.git")))
@@ -645,7 +646,7 @@ class AskerRoute(unittest.TestCase):
         # 依頼元の名前（company.boss）と違う宛先に待ち受けが居れば、その待ち受けが渡し、会話を起動し直さない
         inbox = scratch()
         self.addCleanup(rmtree, inbox)
-        dept = {"path": "/w/dept", "attrs": {"role": "調べ役", "name": "調べ", "session": "s1"}}
+        dept = {"path": "/w/dept", "attrs": Attrs.of({"role": "調べ役", "name": "調べ", "session": "s1"})}
         route = posts.Route({"name": "co", "root": "/r"}, dept, "co/調べ", wakequeue.Spot(inbox, "/r/.git/worktrees/dept"))
         with mock.patch.object(wakemark, "listening", return_value={"names": ["co/調べ"]}), \
                 mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \

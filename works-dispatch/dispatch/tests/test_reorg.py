@@ -8,6 +8,7 @@ import pathlib
 import re
 import unittest
 
+from deptattrs import Attrs
 from . import DISPATCH, fakegit  # noqa: F401
 from .company_cases import CompanyHerdr
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
@@ -53,7 +54,7 @@ class Reorg(unittest.TestCase):
         rc, out = self.main("--reorg", "--name", "割り振り")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual((attrs["name"], gitx.former_names(attrs)), ("割り振り", ["振り分け"]))
+        self.assertEqual((attrs["name"], gitx.former_names(Attrs.of(attrs))), ("割り振り", ["振り分け"]))
         self.assertEqual(self.ports.term.writes, [
             ("rename_workspace", self.ws(self.pane), "割り振り"),
             ("report_workspace_metadata", self.ws(self.pane), {"kind": "always · carry", "seat": "always.carry"}, []),
@@ -65,7 +66,7 @@ class Reorg(unittest.TestCase):
         rc, out = self.main("--reorg", "--name", "振り分け")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual((attrs["name"], gitx.former_names(attrs)), ("振り分け", ["割り振り"]))
+        self.assertEqual((attrs["name"], gitx.former_names(Attrs.of(attrs))), ("振り分け", ["割り振り"]))
 
     def test_role_lifecycle_and_boss_are_replaced(self):
         push = pathlib.Path(self.src, ".claude")
@@ -348,7 +349,7 @@ class Reorg(unittest.TestCase):
         rc, out = self.main("--desk", "窓口")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.src)
-        self.assertEqual((attrs["name"], gitx.former_names(attrs)), ("窓口", ["my_notesの窓口"]))
+        self.assertEqual((attrs["name"], gitx.former_names(Attrs.of(attrs))), ("窓口", ["my_notesの窓口"]))
 
 
 class AutoDesk(unittest.TestCase):
@@ -449,7 +450,7 @@ class FormerNames(unittest.TestCase):
             attrs = {"name": name, "role": "担当", "lifecycle": "persistent"}
             if former:
                 attrs["former-names"] = json.dumps(list(former), ensure_ascii=False)
-            return {"branch": "b", "path": path, "attrs": attrs, "panes": []}
+            return {"branch": "b", "path": path, "attrs": Attrs.of(attrs), "panes": []}
         companies = [{"name": "c", "root": "/r", "departments": [row("割り振り", ["振り分け"]), row("振り分け", path="/r/x")]}]
         self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, "/r"), "振り分け")["department"]["path"], "/r/x")   # 今の名前が先
         companies[0]["departments"].pop()
@@ -458,7 +459,7 @@ class FormerNames(unittest.TestCase):
     def test_role_with_a_task_name_goes_to_that_department_not_to_another_resident(self):
         # --ask 会社/担当 --task 点検: 名前違いの always の担当（割り振り）が 1 つだけ居ても、そこへは届けず、点検を新しく立てる
         def row(name, path):
-            return {"branch": "b", "path": path, "attrs": {"name": name, "role": "担当", "lifecycle": "persistent"}, "panes": []}
+            return {"branch": "b", "path": path, "attrs": Attrs.of({"name": name, "role": "担当", "lifecycle": "persistent"}), "panes": []}
         companies = [{"name": "c", "root": "/r", "departments": [row("割り振り", "/r/w")]}]
         got = deliver_target.find_target(deliver_target.Book(companies, "/r"), "c/担当", "点検")
         self.assertEqual((got["department"], got["role"]), (None, "担当"))
@@ -469,13 +470,13 @@ class FormerNames(unittest.TestCase):
     def test_land_finds_a_department_by_its_former_name(self):
         found = [{"path": "/w", "linked": True, "branch": "work/a"}, {"path": "/s", "linked": False, "branch": "main"}]
         attrs = {"/w": {"name": "割り振り", "former-names": '["総務部の管理者"]'}}
-        hits = landplace.find(found, "総務部の管理者", lambda p: attrs.get(p, {}))
+        hits = landplace.find(found, "総務部の管理者", lambda p: Attrs.of(attrs.get(p, {})))
         self.assertEqual([h[0]["path"] for h in hits], ["/w"])
-        self.assertEqual(landplace.find(found, "無い", lambda p: attrs.get(p, {})), [])
+        self.assertEqual(landplace.find(found, "無い", lambda p: Attrs.of(attrs.get(p, {}))), [])
 
     def test_broken_former_names_read_as_none(self):
         for raw in ("{", '"x"', "[1, null]"):
-            self.assertEqual(gitx.former_names({"former-names": raw}), [])
+            self.assertEqual(gitx.former_names(Attrs.of({"former-names": raw})), [])
 
 
 class Duty(unittest.TestCase):

@@ -119,7 +119,7 @@ class _Retire:
         self.cfg, self.notes, self.company, self.dept = cfg, notes, company, dept
         attrs = self.attrs = dept["attrs"]
         self.path = dept["path"]
-        self.where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
+        self.where = f"{company['name']}/{attrs.name or dept['branch']}"
         self.repo = config.repo_at(cfg, company["root"], ports.origin)
         self.inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
         return None
@@ -191,7 +191,7 @@ class _Retire:
             provision.mark(self.path, self.company["root"], {wakenames.RETIRE_KEPT: why}, self.ports.git)
         except (gitx.GitError, OSError):  # noqa: S110
             pass   # 属性に書けなくても、ログと出力には残す
-        deliver.log(self.inbox, {"kind": "retired", "at": self.ports.now(), "name": self.attrs.get("name"), "path": self.path,
+        deliver.log(self.inbox, {"kind": "retired", "at": self.ports.now(), "name": self.attrs.name, "path": self.path,
                                  "status": "kept", "detail": why})
         print("\n".join(self.notes + [f"部署 {self.where} は残した（{why}）"]))
         return code
@@ -233,10 +233,10 @@ class _Retire:
             self.r, self.before = r, before = self.row(), self.row(self.talk)   # before は、会話を止めた後の見立て
         except term.Error as e:
             return self.kept(f"worktree を読めない: {e}")
-        ask = attrs.get("ask")
+        ask = attrs.ask
         if r is None or before is None:
             return self._rowless()
-        if ask and attrs.get("delivered") != ask:
+        if ask and attrs.delivered != ask:
             return self.kept(f"結果報告していないタスク（タスク番号 {ask}）が在る", 2)
         done = self._reason_ok(before)
         if done is not None:
@@ -359,7 +359,7 @@ class _Retire:
                     else f"部署の先頭は origin の {parked} に入っている（"
                     + ("ローカルの控えが古かった）" if parked == main else "メインブランチへはまだ）"))
             got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
-        deliver.log(self.inbox, {"kind": "retired", "at": ports.now(), "name": self.attrs.get("name"), "path": self.path,
+        deliver.log(self.inbox, {"kind": "retired", "at": ports.now(), "name": self.attrs.name, "path": self.path,
                                  "status": "done", "detail": got["detail"]})
         print("\n".join(self.notes + [f"部署 {self.where} を畳んだ" + (f"（{got['detail']}）" if got["detail"] else "")]))
         return 0

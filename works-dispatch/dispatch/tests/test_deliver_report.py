@@ -8,6 +8,7 @@ import sys
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from .worlds import FlowWorld
 import claudex_talk
 import prcheck
@@ -51,7 +52,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.assertIn("次のターンの終わり", recs[1]["detail"])
         self.assertIn("## 結論\n直した。", pathlib.Path(recs[1]["file"]).read_text(encoding="utf-8"))
         # 結果報告の後は Stop フックが差し戻さない
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s-dept"}, attrs, 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py"))
 
     def test_a_brief_or_summary_not_in_utf8_stops_with_a_reason(self):
         # Shift_JIS などで書いたファイルは、traceback でなく訳を出して止める
@@ -237,7 +238,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["waiting"], attrs["waiting-why"]), (attrs["ask"], "持ち主の答え（どちらの案にするか）"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s-dept"}, attrs, 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py"))
         # 人が打つと外れ、また促す（ほかの会話の文では外さない）
         wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-other"})
         self.assertIn("waiting", self.g.worktree_attrs(self.place))
@@ -249,7 +250,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.assertEqual([(r["kind"], r["id"]) for r in rows], [("waiting", attrs["ask"]), ("resumed", attrs["ask"])])
         self.assertEqual(rows[0]["why"], "持ち主の答え（どちらの案にするか）")
         self.assertEqual(ledger.build(ledger.merge(deliver.records(self.inbox)))["tasks"][attrs["ask"]]["state"], "working")
-        self.assertIn("ask ", deliver.stop_verdict({"session_id": "s-dept"}, attrs, 0, "/d.py"))
+        self.assertIn("ask ", deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py"))
         # 結果報告でも外れる
         self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 0)
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
@@ -317,11 +318,11 @@ class FlowReport(FlowWorld, unittest.TestCase):
         # 印したターンの終わりは、結果報告していなくても差し戻さない
         out = io.StringIO()
         payload = json.dumps({"session_id": "s-dept", "cwd": self.place})
-        self.assertEqual(stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: dict(attrs), lambda: None), scratch()), 0)
+        self.assertEqual(stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: Attrs.of(dict(attrs)), lambda: None), scratch()), 0)
         self.assertEqual(out.getvalue(), "")
         for other in (None, "s-other", "1"):   # 印が無いか、ほかの会話の物なら差し戻す
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: {**attrs, wakenames.COMPACT: other}, lambda: None),
+            stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: Attrs.of({**attrs, wakenames.COMPACT: other}), lambda: None),
                             scratch())
             self.assertEqual(json.loads(out.getvalue())["decision"], "block")
 
@@ -379,7 +380,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.assertEqual(self.deliver_notices(), [])
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn("delivered", attrs)
-        self.assertIn("ask ", deliver.stop_verdict({"session_id": "s-dept"}, attrs, 0, "/d.py"))
+        self.assertIn("ask ", deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py"))
 
     def test_a_new_department_on_the_askers_own_branch_stops_and_says_to_go_on_here(self):
         # 部署はブランチの作業場で起動するので、頼んだ会話の居るブランチには立たない。前はログに訳の無い failed を残した（3d3ccc）
@@ -410,7 +411,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
             self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
         (rec,) = deliver.records(self.inbox)
         self.assertEqual(rec["from"]["place"], self.place)
-        self.assertTrue(endings.asked_here(rec, self.g.worktree_attrs(self.place), self.place))
+        self.assertTrue(endings.asked_here(rec, Attrs.of(self.g.worktree_attrs(self.place)), self.place))
 
     def test_model_and_effort_go_to_a_new_department_and_stop_an_ask_to_a_standing_one(self):
         # 部署だけのモデルと effort（my_notes のタスク bd043e）。新しく立てる部署へは --task の道に渡す。立っている部署へのタスクに付けても

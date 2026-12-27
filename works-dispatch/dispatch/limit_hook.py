@@ -22,6 +22,7 @@ import pathlib
 import subprocess
 import sys
 import time
+import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -39,37 +40,37 @@ MOVES = "moves"   # 受信箱の下の、走らせた出力の置き場
 LABEL = "limit-"   # このフックの出力の名前の頭（wake_hook.py の起動し直しの出力と分ける）
 
 
-def closed(attrs, now=time.time, env=os.environ):
+def closed(attrs: deptattrs.Attrs, now=time.time, env=os.environ):
     """会話のアカウント（属性 company.account）が、使える時間帯の外か終わる手前か。設定を読めなければ偽（使用上限の外の誤りでは移さない）。"""
     try:
-        cfg = config.load(attrs.get("config"), env, missing_ok=True)
+        cfg = config.load(attrs.config, env, missing_ok=True)
     except (config.ConfigError, OSError, ValueError):
         return False   # 設定を読めなければ、時間帯で止まったとは言えない。移さない（使用上限の誤りは設定に依らず移す）
-    acc = next((x for x in cfg.accounts if x.name == attrs.get("account")), None)
+    acc = next((x for x in cfg.accounts if x.name == attrs.account), None)
     return bool(acc and acc.hours and accounts.shut(acc.hours, now(), cfg.hours_margin_minutes))
 
 
-def _moves_for(payload, attrs, here, common):
+def _moves_for(payload, attrs: deptattrs.Attrs, here, common):
     """この会話の誤りで部署を移すなら True。"""
     head = provision.desk_seat(here, common, attrs)
-    if head and attrs.get("session") != payload.get("session_id"):
+    if head and attrs.session != payload.get("session_id"):
         return False   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
     if not placeattrs.own_talk(attrs, payload):
         return False   # 部署の作業場のほかの会話（部署の会話が起動した入れ子の claude -p など）の誤りで、部署を移さない
-    if (not head and attrs.get("lifecycle") != gitx.PERSISTENT and not role.is_pr(attrs)
-            and not (attrs.get("ask") and attrs.get("delivered") != attrs["ask"])):
+    if (not head and attrs.lifecycle != gitx.PERSISTENT and not role.is_pr(attrs)
+            and not (attrs.ask and attrs.delivered != attrs.ask)):
         return False   # 畳む部署は、タスクを受けている間だけ移す（until-idle の受け持ちの部署は、タスクの途中で枠が尽きうる）
     return True
 
 
-def plan(payload, attrs_of=placeattrs.read, closed_of=closed):
+def plan(payload, attrs_of: deptattrs.Reader = placeattrs.read, closed_of=closed):
     """走らせるコマンドの並びと、走らせる場所と出力の置き場の (argv, cwd, 出力のファイル)。移さないなら None。"""
     if not payload.get("error"):
         return None
     cwd = payload.get("cwd") or os.getcwd()
     attrs = attrs_of(cwd)
-    name = attrs.get("name")
-    if not (attrs.get("role") and name):
+    name = attrs.name
+    if not (attrs.role and name):
         return None
     if payload["error"] != "rate_limit" and not closed_of(attrs):
         return None   # 使用上限でも時間帯でもない誤り（混み合い・要求の誤りなど）は、アカウントを替えても直らない
@@ -80,9 +81,9 @@ def plan(payload, attrs_of=placeattrs.read, closed_of=closed):
         return None
     # 会社を添えて宛てる（ほかの会社に同じ名前の部署が在ると、名前だけの --move は止まる。wake_hook.py の起動し直しと同じ宛て方）
     root = gitx.root_of(common)
-    info = tree.read_info(root, config.folder_of(attrs.get("config"), os.environ), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.config, os.environ), gitx)
     target = f"{tree.company_name(root, info)}/{name}"
-    argv = [sys.executable, DISPATCH_PY, "--move", target, "--if-limited"] + (["--config", attrs["config"]] if attrs.get("config") else [])
+    argv = [sys.executable, DISPATCH_PY, "--move", target, "--if-limited"] + (["--config", attrs.config] if attrs.config else [])
     out = os.path.join(deliver.inbox_of(common), MOVES, f"{_label(target)}-{int(time.time())}.log")
     return argv, cwd, out
 

@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 
+from deptattrs import Attrs
 from . import fakegit
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, pr
 import catchup_sent
@@ -74,7 +75,7 @@ class LifecycleWorld:
 
     def sent_record(self, path):
         """PR の部署の属性から読んだ、送った控え（catchup_sent.sent_of の形）。"""
-        return catchup_sent.sent_of(self.g.worktree_attrs(path))
+        return catchup_sent.sent_of(Attrs.of(self.g.worktree_attrs(path)))
 
     def mark_pr(self, path, n, session=None):
         """その場所に PR の部署の属性を書く（会話の居ない形。session を渡せば、その会話の id も）。"""

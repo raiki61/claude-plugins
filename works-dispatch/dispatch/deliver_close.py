@@ -11,6 +11,7 @@ import typing
 from kit import filex
 import config
 import deliver_front
+import deptattrs
 import endings
 import gitx
 import landafter
@@ -30,7 +31,7 @@ class Dept:
     ports: typing.Any
     cwd: str
     common: str
-    mine: dict
+    mine: deptattrs.Attrs
 
     def mark(self, marks):
         """作業場の属性を書き換える（値が None の鍵は消す）。書けなければ gitx.GitError か OSError。"""
@@ -41,13 +42,13 @@ class Dept:
 class Returned:
     """返すタスク: attrs は、ask と依頼元（boss 一式）を返すタスクの物に読み替えた部署の属性。for_ask は --for で回したタスクへ返すときの
     番号、shelved は保留のタスクへ返すときの保留の件（どちらも無ければ、今受けているタスクか、前に結果報告したタスクの続き）。"""
-    attrs: dict
+    attrs: deptattrs.Attrs
     for_ask: str = None
     shelved: dict = None
 
     @property
     def ask_id(self):
-        return self.attrs.get("ask")
+        return self.attrs.ask
 
     def row_fields(self):
         """結果報告の行に足す鍵。保留のタスクへの返しは、そのタスクを閉じる結果報告なので for を書かない（parked を書く）。"""
@@ -56,23 +57,23 @@ class Returned:
         return {"for": self.for_ask} if self.for_ask else {}
 
 
-def to_self(mine, attrs, own_inbox):
+def to_self(mine, attrs: deptattrs.Attrs, own_inbox):
     """依頼元（attrs の boss 一式。引き継ぎで読み替えた後の物）がこの部署自身か: 依頼元の受信箱がこの部署の会社の物で、依頼元の名前が
     この部署の今の名前か --handover で継いだ名前か、依頼元の会話の id がこの部署の会話の id。--reorg --name で替える前の名前は見ない
     （替えた後にその名前を名乗ったほかの部署への結果報告を、自分宛てと見て閉じない）。"""
-    inbox = attrs.get("boss-inbox")
+    inbox = attrs.boss_inbox
     if not inbox or not filex.same(inbox, own_inbox):
         return False
-    names = [mine.get("name")] + gitx.inherited_names(mine)
-    return bool(attrs.get("boss") and attrs["boss"] in names
-                or attrs.get("boss-session") and attrs["boss-session"] == mine.get("session"))
+    names = [mine.name] + gitx.inherited_names(mine)
+    return bool(attrs.boss and attrs.boss in names
+                or attrs.boss_session and attrs.boss_session == mine.session)
 
 
 def sent_to(dept, inbox):
     """結果報告の行を書いた受信箱 inbox を、作業場の属性 company.delivered-to（deliver.DELIVERED_TO）に足す。タスクの有無・届き方に
     よらず、行を書いたら控える（その作業場の結果報告を、どの会社の受信箱からも引けるように。deliver.place_inboxes が読む）。
     部署でない場所（common が無い・役が無い）には書かない。出す行の並び。"""
-    if not dept.common or not dept.mine.get("role"):
+    if not dept.common or not dept.mine.role:
         return []
     try:
         had = deliver.delivered_to(dept.mine, strict=True)
@@ -91,7 +92,7 @@ def closed_marks(dept, returned):
     if shelved:
         rest = [p for p in endings.parked_of(dept.mine) if p["id"] != shelved["id"]]
         marks = {endings.PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
-    elif ask_id and not returned.for_ask and ask_id == dept.mine.get("ask"):
+    elif ask_id and not returned.for_ask and ask_id == dept.mine.ask:
         marks = {"delivered": ask_id, endings.WAITING: None, endings.WAITING_WHY: None}
     else:
         return []
@@ -108,26 +109,26 @@ def deliver_self(a, dept, returned, report, notes):
     依頼元の受け持ちを継いだとき、継ぐ前に依頼元の部署から受けたタスク（と、その部署が回したタスクの --for の返し）がこれになる。
     自分の窓に打ち込むと、自分の入力に割り込む。"""
     ports, mine, attrs = dept.ports, dept.mine, returned.attrs
-    inbox = attrs["boss-inbox"]
+    inbox = attrs.boss_inbox
     file_id = deliver.new_id(ports.now())
     target = os.path.join(inbox, f"{file_id}-deliver.md")
-    how = f"依頼元 {attrs.get('boss') or '-'} はこの部署自身（引き継ぎで継いだ受け持ち）。知らせずに閉じる"
+    how = f"依頼元 {attrs.boss or '-'} はこの部署自身（引き継ぎで継いだ受け持ち）。知らせずに閉じる"
     if a.dry_run:
-        print("\n".join(notes + [f"送り先: {attrs.get('boss') or '-'}  {how}", f"受信箱: {target}"]))
+        print("\n".join(notes + [f"送り先: {attrs.boss or '-'}  {how}", f"受信箱: {target}"]))
         return 0
     path = deliver.put(inbox, os.path.basename(target), report.text())
     deliver.log(inbox, {"id": file_id, "kind": "deliver", "ask": returned.ask_id, "at": ports.now(), "status": SELF, "detail": how,
-                        "from": {"name": mine.get("name"), "account": mine.get("account"), "session": mine.get("session"),
+                        "from": {"name": mine.name, "account": mine.account, "session": mine.session,
                                  "branch": report.branch, "place": dept.cwd},
-                        "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": attrs.get("boss-session"),
+                        "to": {"name": attrs.boss, "account": attrs.boss_account, "session": attrs.boss_session,
                                "pane": None, "wake": None},
                         "file": path, "holders": deliver_front.holders_of(report.questions), "review": report.review,
                         **returned.row_fields()})
     notes += sent_to(dept, inbox)
     notes += closed_marks(dept, returned)
     if dept.common:
-        notes += follow_main(gitx.root_of(dept.common), config.folder_of(a.config, os.environ), attrs.get("role"), ports.git)
-    print("\n".join(notes + [f"結果報告 {file_id} → {attrs.get('boss') or '依頼元'}  {SELF}（{how}）", f"- 要約: {path}"]))
+        notes += follow_main(gitx.root_of(dept.common), config.folder_of(a.config, os.environ), attrs.role, ports.git)
+    print("\n".join(notes + [f"結果報告 {file_id} → {attrs.boss or '依頼元'}  {SELF}（{how}）", f"- 要約: {path}"]))
     return 0
 
 

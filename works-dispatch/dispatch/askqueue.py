@@ -17,7 +17,7 @@ from nodes import deliver, role, wake
 
 def moved_away(seen, now):
     """宛先の部署の属性を読んだ後に、その場所が部署でなくなったか、名前が替わったか（--handover で畳んだ・--reorg --name で替えた）。"""
-    return not now.get("role") or now.get("name") != seen.get("name")
+    return not now.role or now.name != seen.name
 
 
 def moved_text(where):
@@ -61,7 +61,7 @@ class Dest:
 
     @property
     def name(self):
-        return self.dept["attrs"].get("name")
+        return self.dept["attrs"].name
 
     @property
     def where(self):

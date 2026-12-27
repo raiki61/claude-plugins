@@ -14,6 +14,7 @@ import deptstart
 import movelaunch
 import movestop
 import wakestate
+from deptattrs import Attrs
 from nodes import deliver, launch, provision
 from . import scratch
 from .move_cases import MoveWorld
@@ -64,11 +65,11 @@ class MoveFront(MoveWorld, unittest.TestCase):
     def test_the_own_talk_is_found_by_whole_words_of_the_command_line(self):
         # herdr は前のコマンドを 1 本の字（cmdline）で返すことがある。--resume=<id> の形も同じ会話
         attrs = {"session": "s-dept", "job": "d"}
-        dept = {"attrs": attrs, "panes": [{"pane_id": "P", "agent_session": None}]}
+        dept = {"attrs": Attrs.of(attrs), "panes": [{"pane_id": "P", "agent_session": None}]}
         self.assertTrue(movestop._own_talk(dept, "P", ["claude --resume s-dept"]))
         self.assertTrue(movestop._own_talk(dept, "P", ["claude", "--resume=s-dept"]))
         self.assertFalse(movestop._own_talk(dept, "P", ["claude --resume s-dept-2"]))
-        self.assertTrue(movestop._own_talk({"attrs": attrs, "panes": [{"pane_id": "P", "agent_session": "s-dept"}]}, "P", ["claude"]))
+        self.assertTrue(movestop._own_talk({"attrs": Attrs.of(attrs), "panes": [{"pane_id": "P", "agent_session": "s-dept"}]}, "P", ["claude"]))
 
     def test_the_departments_own_talk_is_not_ended_in_the_middle_of_a_turn(self):
         self.ports.term.front[self.window] = ["claude-a1", "--resume", "s-dept"]

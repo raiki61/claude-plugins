@@ -19,6 +19,7 @@ import os
 import time
 
 import config
+import deptattrs
 import gitx
 import limits
 import wakenames
@@ -27,19 +28,19 @@ from ports import chat_talk
 from wake_compact import context_of
 
 
-def movable(cfg, attrs):
+def movable(cfg, attrs: deptattrs.Attrs):
     """設定の一覧に、今のアカウントのほかに移せる先（名指しのときだけ使うアカウントでない物）が在るか、ほかのアカウントへの予約
     （company.move-to が今のアカウントと違う）が在るか。今のアカウントのまま起動し直す印（follow_main が書く）は数えない（1 つのアカウントでも付く）。"""
-    return attrs.get(wakenames.MOVE_TO) not in (None, "", attrs.get("account")) or any(a.name != attrs.get("account") and not a.named_only for a in cfg.accounts)
+    return attrs.move_to not in (None, "", attrs.account) or any(a.name != attrs.account and not a.named_only for a in cfg.accounts)
 
 
-def boundary(attrs):
+def boundary(attrs: deptattrs.Attrs):
     """タスクの区切りか（受けたタスクを結果報告し終えたか、タスクが無い）。"""
-    ask = attrs.get("ask")
-    return not ask or attrs.get("delivered") == ask
+    ask = attrs.ask
+    return not ask or attrs.delivered == ask
 
 
-def light(payload, attrs, size_of=context_of):
+def light(payload, attrs: deptattrs.Attrs, size_of=context_of):
     """今が移す費用の安い時か（タスクの区切りか、文脈が compact の床より短い）。文脈の長さを読めなければ安くないと見る。"""
     if boundary(attrs):
         return True
@@ -47,12 +48,12 @@ def light(payload, attrs, size_of=context_of):
     return size is not None and size < wakenames.COMPACT_FLOOR
 
 
-def judge(got, attrs, light_now, env=os.environ, now=time.time):
+def judge(got, attrs: deptattrs.Attrs, light_now, env=os.environ, now=time.time):
     """accounts.early の答え（light_now は light の答え）。移せる先が設定に無ければ None。設定を読めなければ例外のまま（呼び手が扱う）。
     移す先の無い・すぐ戻るなどで移さない訳は、ログに kind moved・status skipped で残す（同じアカウントの同じ種類の訳は、属性
     company.move-skipped で 1 度だけ。目安を下回れば外す）。予約が使えない（kind bad）ときは、訳を残して予約を外す（ターンの終わりのたびに
     同じ予約を試し直さない）。"""
-    cfg = config.load(attrs.get("config"), env, missing_ok=True)
+    cfg = config.load(attrs.config, env, missing_ok=True)
     if not movable(cfg, attrs):
         return None
     metered = [x.name for x in cfg.accounts if x.limits]
@@ -60,23 +61,23 @@ def judge(got, attrs, light_now, env=os.environ, now=time.time):
     rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
                          margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
                          early_reset_hours=cfg.early_reset_hours)
-    got_ = accounts.early(rows, attrs.get("account"), cfg.early_percent, cfg.early_reset_hours, at, attrs.get(wakenames.MOVE_TO),
-                          attrs.get(wakenames.MOVE_KEPT), cfg.limit_percent, light_now)
+    got_ = accounts.early(rows, attrs.account, cfg.early_percent, cfg.early_reset_hours, at, attrs.move_to,
+                          attrs.move_kept, cfg.limit_percent, light_now)
     _note(got, attrs, got_, at)
     return got_
 
 
-def _note(got, attrs, got_, at):
+def _note(got, attrs: deptattrs.Attrs, got_, at):
     """移さない訳をログに 1 度だけ残し、使えない予約を外す。"""
     if got_ and not got_["to"]:
-        seen = f"{attrs.get('account')}/{got_['kind']}"
+        seen = f"{attrs.account}/{got_['kind']}"
         marks = {wakenames.MOVE_TO: None} if got_["kind"] == "bad" else {}
-        if attrs.get(wakenames.MOVE_SKIPPED) != seen:
-            deliver.log(got["inbox"], {"kind": "moved", "at": at, "name": attrs.get("name"), "path": got["cwd"],
-                                       "from": attrs.get("account"), "to": None, "why": wakenames.EARLY, "status": "skipped",
+        if attrs.move_skipped != seen:
+            deliver.log(got["inbox"], {"kind": "moved", "at": at, "name": attrs.name, "path": got["cwd"],
+                                       "from": attrs.account, "to": None, "why": wakenames.EARLY, "status": "skipped",
                                        "detail": got_["why"]})
             marks[wakenames.MOVE_SKIPPED] = seen
         if marks:
             provision.mark(got["cwd"], got["root"], marks, gitx)
-    elif got_ is None and attrs.get(wakenames.MOVE_SKIPPED):
+    elif got_ is None and attrs.move_skipped:
         provision.mark(got["cwd"], got["root"], {wakenames.MOVE_SKIPPED: None}, gitx)   # 目安を下回った。次に達したらまた残す

@@ -7,6 +7,7 @@ import os
 import typing
 
 from kit import filex
+import deptattrs
 import gitx
 from ports import term
 
@@ -61,7 +62,7 @@ def slashed(companies, target, skip=lambda company, dept, name: False):
     tries = [(None, text)] + [(text[:i], text[i + 1:]) for i, ch in enumerate(text) if ch == "/"]
     for company_name, name in tries if "/" in text else ():
         pool = companies if company_name is None else company_pool(companies, company_name)
-        if name and any((d["attrs"].get("name") == name or name in gitx.former_names(d["attrs"])) and not skip(c, d, name)
+        if name and any((d["attrs"].name == name or name in gitx.former_names(d["attrs"])) and not skip(c, d, name)
                         for c in pool for d in c["departments"]):
             return company_name, name
     return None
@@ -73,7 +74,7 @@ def one_company(pool, name):
     （先頭に頼むと、herdr の開いた順で宛先が替わる）。pool は空でない。"""
     if len(pool) > 1:
         # 2026-10-17、claude-plugins-work1 が数えられて --ask claude-plugins が止まった
-        pool = [c for c in pool if any(d["attrs"].get("role") for d in c["departments"])] or pool
+        pool = [c for c in pool if any(d["attrs"].role for d in c["departments"])] or pool
     if len(pool) > 1:
         raise DeliverError(f"会社の名前「{name}」が 2 つ以上ある（{'、'.join(c['root'] for c in pool)}）。"
                            f"部署の名前で宛てるか、要らない方の clone を {term.NAME} から閉じる")
@@ -93,14 +94,14 @@ def _stray(company, dept, name):
     """name（今の名前か前の名前で当たった名前）が per-ask の受け持ちの素の名前で、dept が always でない部署か（per-ask の部署は
     「<受け持ち>：<タスク番号の終わり 6 字>」で立つので、素の名前で当たる物は前の版の周期の起動の誤り〔タスク番号 36ea2a〕か手で立てた物。
     --reorg で名前を替えても前の名前に残る）。タスク（find_target の ask）はそこへ積まず、タスクごとの部署を立てる。"""
-    return dept["attrs"].get("lifecycle") != gitx.PERSISTENT and any(
+    return dept["attrs"].lifecycle != gitx.PERSISTENT and any(
         s.get("name") == name and s.get("lifetime") == "per-ask" for s in company.get("skills", []))
 
 
 def stray_duty(company, dept):
     """dept が per-ask の受け持ちの素の名前（今の名前か前の名前）で立った always でない部署（_stray）なら、その受け持ちの名前。
     ほかは None。--retire は、この部署の順番待ちのタスクを、受け持ちへ頼み直してタスクごとの部署に分ける（タスク番号 36ea2a）。"""
-    names = [dept["attrs"].get("name"), *gitx.former_names(dept["attrs"])]
+    names = [dept["attrs"].name, *gitx.former_names(dept["attrs"])]
     return next((n for n in names if n and _stray(company, dept, n)), None)
 
 
@@ -154,7 +155,7 @@ def _named_pool(companies, company_name):
 
 def _by_name(pool, name, ask):
     """部署の名前（今の名前、無ければ前の名前）で当たった宛先。当たらなければ None、2 つ以上なら止める。"""
-    named = [(c, d) for c in pool for d in c["departments"] if d["attrs"].get("name") == name and not (ask and _stray(c, d, name))]
+    named = [(c, d) for c in pool for d in c["departments"] if d["attrs"].name == name and not (ask and _stray(c, d, name))]
     if not named:
         # 名前を替えた部署（--reorg・--desk）は、前の名前でも引く（今の名前が先）
         named = [(c, d) for c in pool for d in c["departments"] if name in gitx.former_names(d["attrs"]) and not (ask and _stray(c, d, name))]
@@ -167,7 +168,7 @@ def _by_name(pool, name, ask):
                     "名前を替える（--reorg）")
         raise DeliverError(f"部署の名前「{name}」が 2 つ以上ある（{where}）。{hint}")
     if named:
-        return {"company": named[0][0], "department": named[0][1], "role": named[0][1]["attrs"].get("role")}
+        return {"company": named[0][0], "department": named[0][1], "role": named[0][1]["attrs"].role}
     return None
 
 
@@ -179,7 +180,7 @@ def _company_desk(companies, name):
     whole = [one_company(whole, name)]
     # 会社の名前だけで宛てたら、その会社の窓口（本社の、--desk で名付けた会話）に届ける（tree.contacts の窓口と同じ物）。部署で
     # ない会話がほかの会社に頼むとき、宛先の役の名前を会社ごとに知らなくてよいように
-    head = next((d for d in whole[0]["departments"] if d.get("head_office") and d["attrs"].get("name")), None) \
+    head = next((d for d in whole[0]["departments"] if d.get("head_office") and d["attrs"].name), None) \
         or desk_heir(whole[0])
     if head is None and whole[0].get("desk_of"):
         return _far_desk(companies, whole[0], name)
@@ -187,7 +188,7 @@ def _company_desk(companies, name):
         raise DeliverError(f"会社「{name}」の窓口が名付けられていない（その会社の本社で持ち主と話す会話が --desk を打つと名付く。"
                            "ほかの会社の窓口が兼ねるなら、会社の形の頭に desk = \"<会社>/<名前>\" と書く）。"
                            "--tree の「受ける仕事」の宛て方で、仕事ごとの部署に宛てる")
-    return {"company": whole[0], "department": head, "role": head["attrs"].get("role")}
+    return {"company": whole[0], "department": head, "role": head["attrs"].role}
 
 
 def _far_desk(companies, company, name):
@@ -196,12 +197,12 @@ def _far_desk(companies, company, name):
     # 窓口は my_notes の段取り）。書いた先は部署の名前で当たったときだけ使う（役の道に落として、ほかの会社に部署を立てない）
     far, far_name = parse_target(company["desk_of"])
     hits = [(c, d) for c in companies if c["name"] == far for d in c["departments"]
-            if d["attrs"].get("name") == far_name or far_name in gitx.former_names(d["attrs"])]
+            if d["attrs"].name == far_name or far_name in gitx.former_names(d["attrs"])]
     if len({d["path"] for _, d in hits}) != 1:
         raise DeliverError(f"会社「{name}」の窓口は会社の形の desk で {company['desk_of']} と書いてあるが、その窓口が"
                            + (f"見つからない（その会社が {term.NAME} に開いていないか、その名前の窓口が無い）" if not hits else "2 つ以上ある"))
     c, d = hits[0]
-    return {"company": c, "department": d, "role": d["attrs"].get("role"), "via": f"{name} の窓口（会社の形の desk）"}
+    return {"company": c, "department": d, "role": d["attrs"].role, "via": f"{name} の窓口（会社の形の desk）"}
 
 
 def _home(book, name):
@@ -218,25 +219,25 @@ def _by_task(company, task, duty, name, current):
     # 役で宛てて部署の名前（--task）も渡したときは、その名前の部署に届け、無ければ新しく立てる。同じ役の always の部署が名前違いで
     # 1 つ居ても、そこへは届けない（受け持ちごとに担当が居る形で、ほかの受け持ちの担当に届いてしまうため）。受け持ちで宛てた
     # （「会社/受け持ち」と --task「<受け持ち>：…」）なら、立てる部署の役は受け持ちの役
-    mine = [d for d in company["departments"] if d["attrs"].get("name") == task] or \
+    mine = [d for d in company["departments"] if d["attrs"].name == task] or \
         [d for d in company["departments"] if task in gitx.former_names(d["attrs"])]
     if len(mine) > 1:
         raise DeliverError(f"{company['name']} に部署の名前「{task}」が 2 つ以上ある"
                            f"（{'、'.join(d['branch'] or d['path'] for d in mine)}）")
     fresh = (duty or {}).get("role") or name
     return {"company": company, "department": mine[0] if mine else None,
-            "role": current(company, (mine[0]["attrs"].get("role") or name) if mine else fresh)}
+            "role": current(company, (mine[0]["attrs"].role or name) if mine else fresh)}
 
 
 def _by_role(company, name, current):
     """役で宛てたときの宛先（その役の always の部署。無ければ department は None で新しく立てる。2 つ以上なら止める）。"""
     name = current(company, name)
     persistent = [d for d in company["departments"]
-                  if d["attrs"].get("role") and current(company, d["attrs"]["role"]) == name
-                  and d["attrs"].get("lifecycle") == gitx.PERSISTENT]
+                  if d["attrs"].role and current(company, d["attrs"].role) == name
+                  and d["attrs"].lifecycle == gitx.PERSISTENT]
     if len(persistent) > 1:
         raise DeliverError(f"{company['name']} に役「{name}」の always の部署が 2 つ以上ある"
-                           f"（{'、'.join(d['attrs'].get('name') or d['branch'] for d in persistent)}）。部署の名前で宛てる")
+                           f"（{'、'.join(d['attrs'].name or d['branch'] for d in persistent)}）。部署の名前で宛てる")
     return {"company": company, "department": persistent[0] if persistent else None, "role": name}
 
 
@@ -254,20 +255,20 @@ def window(dept):
 
 # ---- 依頼元 ----
 
-def boss_session(attrs, sessions):
+def boss_session(attrs: deptattrs.Attrs, sessions):
     """依頼元の会話の (id, 一覧の 1 件か None)。sessions は アカウントの名 → 会話の並び。名前で引くのは、その名前の終わっていない
     会話が 1 つに決まるときだけ。一時停止したまま --resume で開き直した会話は、同じ id で古い処理と今の処理が並ぶので、今の処理
     （startedAt の新しい方）を 1 件とする。"""
-    sid = attrs.get("boss-session")
-    pool = sessions.get(attrs.get("boss-account"), []) if attrs.get("boss-account") else \
+    sid = attrs.boss_session
+    pool = sessions.get(attrs.boss_account, []) if attrs.boss_account else \
         [s for items in sessions.values() for s in items]
     if sid:
         return sid, _latest(s for s in pool if s.get("sessionId") == sid)
-    if not attrs.get("boss"):
+    if not attrs.boss:
         return None, None
     alive = {}
     for s in pool:
-        if s.get("name") == attrs["boss"] and s.get("state") not in ("done", "failed", "stopped"):
+        if s.get("name") == attrs.boss and s.get("state") not in ("done", "failed", "stopped"):
             alive.setdefault(s.get("sessionId"), []).append(s)
     return (next(iter(alive)), _latest(next(iter(alive.values())))) if len(alive) == 1 else (None, None)
 
@@ -284,19 +285,19 @@ def _pane_of(sid, cwd, panes, companies):
     """会話 sid の居るペインと結び方の組。部署の窓が先、無ければ会話の印の付いたペインが 1 つに決まるとき。どちらも無ければ None。"""
     for c in companies:
         for d in c["departments"]:
-            if d["attrs"].get("session") == sid and window(d):
+            if d["attrs"].session == sid and window(d):
                 return window(d), "部署の窓"
     hits = [p for p in panes if p.get("agent_session") == sid and p.get("agent") and (not cwd or _same_place(p, cwd))]
     return (hits[0]["pane_id"], "会話の印") if len(hits) == 1 else None
 
 
-def boss_window(attrs, sid, entry, panes, companies):
+def boss_window(attrs: deptattrs.Attrs, sid, entry, panes, companies):
     """依頼元の窓のペイン。(ペイン, 結び方) か (None, 訳)。"""
     cwd = entry.get("cwd") if entry else None
     got = _pane_of(sid, cwd, panes, companies) if sid else None
     if got:
         return got
-    hint = attrs.get("boss-pane")
+    hint = attrs.boss_pane
     p = next((p for p in panes if p["pane_id"] == hint), None) if hint else None
     if p and p.get("agent") and (not cwd or _same_place(p, cwd)):
         return hint, "頼んだときのペイン"

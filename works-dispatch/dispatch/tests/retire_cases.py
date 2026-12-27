@@ -2,6 +2,7 @@
 
 from unittest import mock
 
+from deptattrs import Attrs
 from .worlds import FlowWorld
 import endings
 import retire
@@ -55,7 +56,7 @@ class RetireWorld(FlowWorld):
 
     def kind(self):
         """endings.leftover の種類（結果報告し終えた部署が残る訳。None なら残る訳が無い）。"""
-        got = endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)
+        got = endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)
         return got and got[0]
 
     def squash_into_another_branch(self):

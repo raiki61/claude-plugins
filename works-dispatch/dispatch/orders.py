@@ -30,6 +30,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -127,39 +128,39 @@ def send(a, ports, cwd, task, goal=None):
         if moved:
             print(moved)
         mine = ports.attrs(at)
-        held = mine.get("ask")
-        if not mine.get("role") or not held or mine.get("delivered") == held:
+        held = mine.ask
+        if not mine.role or not held or mine.delivered == held:
             print("止めた: --forward は、受けたタスクをまだ結果報告していない部署か窓口の場所から打つ（回す元のタスクが無い）")
             return asknew.Asked(2)
     asked = _Asking(a, ports, cwd, task, goal).answer()
     if held and asked.code == 0:
         if a.dry_run:
-            print(f"- 回した元: タスク番号 {held} を閉じ、回した先をログに書く（依頼元 {mine.get('boss') or '-'} には知らせない。"
+            print(f"- 回した元: タスク番号 {held} を閉じ、回した先をログに書く（依頼元 {mine.boss or '-'} には知らせない。"
                   f"回した先の結果報告はこの会話に届くので、--deliver <要約> --for {held} で依頼元へ返す）")
         elif asked.id:
             print("\n".join(forwarded(mine, asked, ports, at)))
     return asked
 
 
-def forwarded(attrs, asked, ports, cwd):
+def forwarded(attrs: deptattrs.Attrs, asked, ports, cwd):
     """--forward で回した後: 受けたタスク（attrs の company.ask）から回した先のタスク（asked の id と to）への結び付きを、自分と依頼元の
     受信箱のログに kind forwarded で残し、受けたタスクを結果報告済みにする。依頼元には知らせない（回しただけの知らせで依頼元の会話を
     起動しない。依頼元は、結果か問いの結果報告で起きたときにログで追う）。回した先の結果報告は回した側に届き（回した側が見直してから
     返せるように、宛先は回した側）、結果と問いは回した側が --deliver --for <受けたタスク> で返す（依頼元はこの行から引く）。返す務めは行の
     印 relay（relays.RELAY）に書き、返すまで Stop フックが差し戻し、--done が断る（relays.relays_owed）。出す行を返す。"""
-    held = attrs["ask"]
+    held = attrs.ask
     common = ports.git.common_dir(cwd)
     record = {"id": held, "kind": "forwarded", "at": ports.now(), "child": asked.id, "to": asked.to, relays.RELAY: True,
-              "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd},
-              "boss": {f: attrs.get(k) for k, f in askboss.BOSS_FIELDS.items()}}
-    boss_inbox = attrs.get("boss-inbox")
+              "from": {"name": attrs.name, "session": attrs.session, "place": cwd},
+              "boss": {f: attrs.value(k) for k, f in askboss.BOSS_FIELDS.items()}}
+    boss_inbox = attrs.boss_inbox
     for inbox in dict.fromkeys([deliver.inbox_of(common)] + ([boss_inbox] if boss_inbox and os.path.isdir(boss_inbox) else [])):
         deliver.log(inbox, record)
     try:
         provision.mark(cwd, gitx.root_of(common), {"delivered": held, endings.WAITING: None, endings.WAITING_WHY: None}, ports.git)
     except (gitx.GitError, OSError) as e:
         return [f"回した元の番号 {held} を結果報告済みにできなかった（{e}）。ログには回した先を書いた。--deliver で閉じる"]
-    return [f"回した元の番号 {held} を閉じ、回した先 {asked.id} をログに書いた。依頼元 {attrs.get('boss') or '-'} には知らせていない。"
+    return [f"回した元の番号 {held} を閉じ、回した先 {asked.id} をログに書いた。依頼元 {attrs.boss or '-'} には知らせていない。"
             f"回した先の結果報告はこの会話に届くので、見直してから --deliver <要約> --for {held} で依頼元へ返す"
             "（返すまで、ターンの終わりに Stop フックが差し戻し、--done は断る）"]
 
@@ -279,9 +280,9 @@ class _Asking(asknew.NewDept):
         own = self.own = [f"--{k} {v}" for k, v in (("model", getattr(a, "model", None)), ("effort", getattr(a, "effort", None))) if v]
         if dept is not None and own:
             # 部署だけのモデルと effort は立てるときに渡す物。立っている部署のタスクに付けても効かないので、黙って捨てずに止める
-            print("\n".join(self.notes + [f"止めた: 宛先の部署 {self.company['name']}/{dept['attrs'].get('name') or self.role} は立っているので、"
+            print("\n".join(self.notes + [f"止めた: 宛先の部署 {self.company['name']}/{dept['attrs'].name or self.role} は立っているので、"
                                           f"{'・'.join(own)} は効かない（部署だけの値は部署を新しく立てるときに渡す）。立っている部署の値を替えるなら "
-                                          f"--move {dept['attrs'].get('name') or '<部署>'} {' '.join(own)} を打ってから、それを付けずに頼む"]))
+                                          f"--move {dept['attrs'].name or '<部署>'} {' '.join(own)} を打ってから、それを付けずに頼む"]))
             return 2
         return None
 
@@ -366,17 +367,17 @@ class _Asking(asknew.NewDept):
     def check_self(self):
         """宛先がこの会話自身なら断る（ツールが回したタスクは順番待ちに積む: to_self_queue）。"""
         a, dept, target = self.a, self.dept, self.target
-        self.self_ask = dept is not None and bool(self.sid) and dept["attrs"].get("session") == self.sid   # 宛先の会話が、頼むこの会話
+        self.self_ask = dept is not None and bool(self.sid) and dept["attrs"].session == self.sid   # 宛先の会話が、頼むこの会話
         # 機械のツールが片づかずに回したタスク（calls.hand_over。依頼元は合図の物を借りる）は、頼んだのがこの会話でなくツールなので、
         # 宛先がこの会話でも止めず、下で順番待ちに積む（--land を打った点検の部署へ、合図の CI の見張りが赤を回すと、ここで止まって
         # 赤がどこにも届かなかった。タスク番号 20261031-122658-baff87。タスク c02eef）
         self.to_self_queue = self.self_ask and getattr(a, "self_queue", False) and getattr(a, "from_boss", None)
         if self.self_ask and not self.to_self_queue:
-            print("\n".join(self.notes + [f"止めた: 宛先「{a.ask}」はこの会話自身（{dept['attrs'].get('name') or dept['path']}）"
+            print("\n".join(self.notes + [f"止めた: 宛先「{a.ask}」はこの会話自身（{dept['attrs'].name or dept['path']}）"
                                           + (f"。{target['via']}が、この会話だった" if target.get("via") else "")]))
             return 2
         if target.get("via"):
-            self.notes.append(f"宛先「{a.ask}」は{target['via']}の {self.company['name']}/{dept['attrs'].get('name')} に届ける")
+            self.notes.append(f"宛先「{a.ask}」は{target['via']}の {self.company['name']}/{dept['attrs'].name} に届ける")
         return None
 
     def fill_boss(self):
@@ -426,7 +427,7 @@ class _Asking(asknew.NewDept):
         # 依頼元の場所は、頼んだ会話の部署の場所（here）。打った場所（cwd）を書くと、部署の会話がシェルで本社へ移って打ったタスクを、
         # --done と Stop フックが部署の出したタスクと見ず（asked_here・wake_knot.open_children）、返事を待たずに畳めた
         self.origin = {"name": self.name, "account": self.account, "session": self.boss["boss-session"], "place": self.here}
-        self.where = f"{self.company['name']}/{(self.dept or {}).get('attrs', {}).get('name') or self.role}"
+        self.where = f"{self.company['name']}/{(self.dept['attrs'].name if self.dept else None) or self.role}"
         if (self.the_role or {}).get("machine"):
             print("\n".join(self.notes + [f"止めた: 役「{self.role}」は機械だけの役（AI の部署を持たない）なので頼めない。ツールを --call で呼ぶ"
                                           f"（--tree がツールを出す）"]))
@@ -436,21 +437,21 @@ class _Asking(asknew.NewDept):
     def to_standing(self):
         """宛先の部署が立っている: 同じ中身のタスクが動いていれば使い回し、でなければ順番待ちに積む（_queue）。答えは asknew.Asked。"""
         a, ports, dept, company, notes = self.a, self.ports, self.dept, self.company, self.notes
-        held = dept["attrs"].get("ask")
-        pending = held and dept["attrs"].get("delivered") != held
-        if pending and dept["attrs"].get("ask-digest") == deliver.digest(self.body):
+        held = dept["attrs"].ask
+        pending = held and dept["attrs"].delivered != held
+        if pending and dept["attrs"].ask_digest == deliver.digest(self.body):
             if not a.dry_run:   # 使い回すタスクも目標に結ぶ（結ぶと出したのに行が無い、を作らない）
                 queues.log_goal_link(self.goal, held, self.name, ports)
             print("\n".join(notes + [f"タスク {held} → {self.where}  同じ中身のタスクが動いている（新しく積まない）"]))
-            return self.reached(0, held, dept["attrs"].get("name"))
+            return self.reached(0, held, dept["attrs"].name)
         spot = wakequeue.Spot.of(deliver.inbox_at(company["root"], ports.git), ports.git.git_dir(dept["path"]))
-        to, heard = convos.listener(spot and spot.inbox, company["name"], dept["attrs"].get("name"))
+        to, heard = convos.listener(spot and spot.inbox, company["name"], dept["attrs"].name)
         dest = askqueue.Dest(company["name"], self.role, dept, spot, to, heard, self.self_ask) if to and spot else None
         if self.to_self_queue:
             # この会話のターンの終わりの待ち受け（wake_hook）が、今のタスクの後に渡す。窓には打たない（打つと、動いているこの会話の入力に混ざる）
             if dest and wakestate.has_history(spot.inbox, spot.place):
                 return self._queue(dest)
-            print("\n".join(notes + [f"止めた: 宛先「{a.ask}」はこの会話自身（{dept['attrs'].get('name') or dept['path']}）で、"
+            print("\n".join(notes + [f"止めた: 宛先「{a.ask}」はこの会話自身（{dept['attrs'].name or dept['path']}）で、"
                                      "この作業場に待ち受けの居た跡が無いので、順番待ちに積んでも渡す者が居ない。"
                                      "この会話で上のツールの出力を読んで進めるか、ほかの部署に頼む"]))
             return asknew.Asked(2)

@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import re
+from deptattrs import Attrs
 import shlex
 import unittest
 import urllib.parse
@@ -61,7 +62,7 @@ class Hook(unittest.TestCase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs["job"]), ("a5b0bc07-bbbb", "8c4a1102"))
         # 書き直した後は、Stop フックがこの会話を部署の会話と見て、結果報告していないタスクを差し戻す
-        self.assertIsNotNone(deliver.stop_verdict({"session_id": "a5b0bc07-bbbb"}, attrs, 0, "run"))
+        self.assertIsNotNone(deliver.stop_verdict({"session_id": "a5b0bc07-bbbb"}, Attrs.of(attrs), 0, "run"))
         for source in ("compact", "resume"):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.place, "session_id": f"s-{source}", "source": source})), self.env)
             attrs = self.g.worktree_attrs(self.place)
@@ -257,8 +258,8 @@ class Hook(unittest.TestCase):
                 role_hook.main(io.StringIO(json.dumps({"cwd": self.place})), env)
         self.assertEqual(envfile.read_bytes().decode("utf-8"), "export A=1\n" + role.env_line("gh-co") + "\n")   # Windows でも \r 無し
         # 属性が無い・ファイルの場所が無いなら書かない
-        role_hook.put_env({"role": "x"}, env)
-        role_hook.put_env({"gh-user": "gh-co"}, self.env)
+        role_hook.put_env(Attrs.of({"role": "x"}), env)
+        role_hook.put_env(Attrs.of({"gh-user": "gh-co"}), self.env)
         self.assertEqual(len(envfile.read_text(encoding="utf-8").splitlines()), 2)
 
     def test_broken_shape_does_not_stop_the_conversation(self):

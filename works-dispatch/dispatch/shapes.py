@@ -11,6 +11,7 @@ from kit import filex
 import calls
 import config
 import convos
+import deptattrs
 import gitx
 import termsettings
 import jsonio
@@ -78,7 +79,7 @@ def _company(a, ports):
     calls.annotate(companies, settings, ports.git)
     shown = _overview(accounts_, ports)
     if a.json:
-        jsonio.dump({"companies": companies, "accounts": shown, "notes": notes}, None)
+        jsonio.dump({"companies": tree.as_json(companies), "accounts": shown, "notes": notes}, None)
         return 0
     print("\n".join(notes + treelines.lines(companies) + (accounts.overview_lines(shown) if shown else [])))
     return 0
@@ -146,7 +147,7 @@ def _flow_inputs(companies, workspaces_):
     """sync.flow_order に渡す (作業場の並び, 場所 → (席のキー, 部署の名前), ルート → 受け持ちの並び)。会社の並び（tree.build）の部署を使い、並べるのは
     その会社の作業場だけ（ほかの作業場は会社の印を外して渡す。--sync の only で絞った会社のほかは動かさない）。"""
     roots = {os.path.realpath(c["root"]): c for c in companies}
-    seats = {os.path.realpath(d["path"]): (d.get("seat"), d["attrs"].get("name")) for c in companies for d in c["departments"] if d.get("path")}
+    seats = {os.path.realpath(d["path"]): (d.get("seat"), d["attrs"].name) for c in companies for d in c["departments"] if d.get("path")}
     listed = [w if w.get("repo_root") and os.path.realpath(w["repo_root"]) in roots else {**w, "repo_root": None} for w in workspaces_]
     return (listed, lambda path: seats.get(os.path.realpath(path), (None, None)),
             lambda root: roots[os.path.realpath(root)].get("skills") or [])
@@ -174,19 +175,19 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
     shape = roleload.load(info["path"], info["text"])
     listed = next((r.gh_user for r in repos if r.source and filex.same(r.source, c["root"])), None)
     gh_user = role.gh_user(listed, shape)[0]   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
-    office = next((d["attrs"] for d in c["departments"] if d["head_office"]), {})
+    office = next((d["attrs"] for d in c["departments"] if d["head_office"]), deptattrs.NONE)
     for d in c["departments"]:
         changes, why = _dept_role_changes(d, shape, gh_user, office, ports)
         if not changes:
             continue
-        line = f"{c['name']} {d['attrs'].get('name') or d['branch'] or d['path']}: " + "、".join(why)
+        line = f"{c['name']} {d['attrs'].name or d['branch'] or d['path']}: " + "、".join(why)
         if not dry_run:
             try:
                 provision.mark(d["path"], c["root"], changes, ports.git)
             except (gitx.GitError, OSError) as e:
                 out.append(f"{line}  書けなかった（{e}）")
                 continue
-        d["attrs"] = {k: v for k, v in {**d["attrs"], **changes}.items() if v}
+        d["attrs"] = d["attrs"].over(changes)
         if "role" in changes:
             d["role"] = changes["role"]   # 写しを消した場所は None
         d["seat"] = role.seat(d["attrs"], info["skills"], shape)
@@ -196,25 +197,25 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
 
 def _dept_role_changes(d, shape, gh_user, office, ports):
     """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。"""
-    got = role.entry(shape, d["attrs"].get("role"))
+    got = role.entry(shape, d["attrs"].role)
     changes, why = {}, []
-    if got and d["attrs"].get("role") != got["name"]:
+    if got and d["attrs"].role != got["name"]:
         changes["role"] = got["name"]
-        why.append(f"company.role {d['attrs'].get('role')} → {got['name']}（役の前の名前を今の名前に）")
+        why.append(f"company.role {d['attrs'].role} → {got['name']}（役の前の名前を今の名前に）")
     want = role.FRESH if got and got["context"] == role.NEW else None
-    if got and (d["attrs"].get("fresh") or None) != want:
+    if got and (d["attrs"].fresh or None) != want:
         changes["fresh"] = want
-        why.append(f"company.fresh {d['attrs'].get('fresh') or '-'} → {want or '（消す）'}（役 {got['name']} の context を写す）")
-    if gh_user and d["attrs"].get("gh-user") != gh_user and not d.get("tool_place"):
-        here = {} if d["head_office"] else ports.attrs(d["path"])
+        why.append(f"company.fresh {d['attrs'].fresh or '-'} → {want or '（消す）'}（役 {got['name']} の context を写す）")
+    if gh_user and d["attrs"].gh_user != gh_user and not d.get("tool_place"):
+        here = deptattrs.NONE if d["head_office"] else ports.attrs(d["path"])
         if tree.copied_from(office, here):
             # 本社の属性の写し（id を書く前の版の本社から写った物）の上に gh-user だけを書くと、書いた worktree の id が写しの名前と
             # 役までこの場所の物に見せ、本社と同じ名前の場所が 2 つになる。PR を開く回が作った作業場にするのと同じく、写しを消して書く
-            gone = provision.copied(office, here, keep=("gh-user",))
+            gone = provision.copied(office.raw(), here.raw(), keep=("gh-user",))
             changes.update(gone)
             why.append(f"本社から写った属性 {', '.join('company.' + k for k in gone)} を消す")
         changes["gh-user"] = gh_user
-        why.append(f"company.gh-user {d['attrs'].get('gh-user') or '-'} → {gh_user}（会話の gh のアカウント）")
+        why.append(f"company.gh-user {d['attrs'].gh_user or '-'} → {gh_user}（会話の gh のアカウント）")
     return changes, why
 
 

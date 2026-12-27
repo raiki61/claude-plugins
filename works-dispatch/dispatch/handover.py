@@ -27,6 +27,7 @@ import os
 
 import config
 from kit import filex
+import deptattrs
 import gitx
 from ports import term
 import orders
@@ -82,9 +83,9 @@ def _owed(records, old, prev_path):
 
 def _children(companies, old, inbox):
     """依頼元が前の部署で、まだ結果報告していない部署（どの会社でも）の「会社/名前（タスク番号）」の並び。"""
-    return [f"{c['name']}/{d['attrs'].get('name') or d['branch']}（{d['attrs'].get('ask')}）" for c in companies for d in c["departments"]
-            if wake.pending(d["attrs"]) and d["attrs"].get("boss") == old
-            and filex.same(d["attrs"].get("boss-inbox") or "-", inbox)]
+    return [f"{c['name']}/{d['attrs'].name or d['branch']}（{d['attrs'].ask}）" for c in companies for d in c["departments"]
+            if wake.pending(d["attrs"]) and d["attrs"].boss == old
+            and filex.same(d["attrs"].boss_inbox or "-", inbox)]
 
 
 def _find_prev(ports, source, old, here):
@@ -94,10 +95,10 @@ def _find_prev(ports, source, old, here):
         if filex.same(w["path"], here):
             continue
         got = ports.attrs(w["path"])
-        if not got.get("role"):
+        if not got.role:
             continue
         one = Prev(old, w["path"], ports.git.git_dir(w["path"]), got, ports.git.is_main_worktree(w["path"]) is True)
-        if got.get("name") == old:
+        if got.name == old:
             hits.append(one)
         elif old in gitx.former_names(got) or old in gitx.inherited_names(got):
             former.append(one)
@@ -146,10 +147,10 @@ class _Handover:
         if not old:
             print("止めた: --handover に前の部署か窓口の名前を渡す")
             return 2
-        if not attrs.get("role") or not attrs.get("name") or not common:
+        if not attrs.role or not attrs.name or not common:
             print(f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。引き継ぎは後継の部署の場所から打つ")
             return 2
-        if old == attrs["name"]:
+        if old == attrs.name:
             print(f"止めた: {old} はこの部署の今の名前。--handover には移す元（前の部署か窓口）の名前を渡す")
             return 2
         source = gitx.root_of(common)
@@ -167,7 +168,7 @@ class _Handover:
         row = ho.unfinished(self.records, old, place)
         if row:
             src = row["from"]
-            self.prev = Prev(old, src.get("path"), src.get("place"), src.get("attrs") or {}, src.get("head"))
+            self.prev = Prev(old, src.get("path"), src.get("place"), deptattrs.Attrs.of(src.get("attrs") or {}), src.get("head"))
             self.begun = Begun.of(row)
             return None
         hits, former = _find_prev(self.ports, self.company.root, old, self.here)
@@ -210,15 +211,15 @@ class _Handover:
     def read_plan(self):
         """後継の役で順番待ちを通し、読んだ所と写す未読の知らせを読み、移す物の行（plan）を作る。"""
         ports, old, prev, attrs, company, inbox = self.ports, self.old, self.prev, self.attrs, self.company, self.company.inbox
-        the_role, notes = orders.shape_role(company.root, self.settings, attrs["role"], ports.git)
+        the_role, notes = orders.shape_role(company.root, self.settings, attrs.role, ports.git)
         self.notes = notes
         self.queue = queue = wakequeue.queued(inbox, prev.place) if prev.place else []
-        bad = delivers.gate_queued(queue, the_role, f"{company.name}/{attrs['name']}", company.root, ports)
+        bad = delivers.gate_queued(queue, the_role, f"{company.name}/{attrs.name}", company.root, ports)
         if bad:
             print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
                             + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))
             return 2
-        self.heir = Heir(attrs["name"], self.here, self.place, wakenames.address(company.name, attrs["name"]), the_role)
+        self.heir = Heir(attrs.name, self.here, self.place, wakenames.address(company.name, attrs.name), the_role)
         self.pos = pos = wakestate.read_pos(inbox, prev.place) if prev.place else None
         self.end = end = _line_end(company.log, pos)
         copies = unread(company.log, end if pos is None else pos, end, self.names)
@@ -229,15 +230,15 @@ class _Handover:
         except term.Error as e:
             companies = []
             self.notes.append(f"{term.NAME} を読めないので、依頼元が {old} の部署の一覧は出さない（{e}）")
-        self.plan = (_plan_names(prev, attrs["name"], self.names) + _plan_items(copies, end, queue, self.parked_prev)
+        self.plan = (_plan_names(prev, attrs.name, self.names) + _plan_items(copies, end, queue, self.parked_prev)
                      + _plan_returns(old, _children(companies, old, inbox), _owed(self.records, old, prev.path),
-                                     [attrs["ask"]] if wake.pending(attrs) and attrs.get("boss") == old else []))
+                                     [attrs.ask] if wake.pending(attrs) and attrs.boss == old else []))
         return None
 
     def show_plan(self):
         """--dry-run なら移す物を出して 0。"""
         if self.a.dry_run:
-            print("\n".join(self.notes + [f"{self.old} を {self.attrs['name']} へ移す（空打ち。何も書かない）:"] + self.plan
+            print("\n".join(self.notes + [f"{self.old} を {self.attrs.name} へ移す（空打ち。何も書かない）:"] + self.plan
                             + ([f"- 続き: 引き継ぎ {self.begun.id} の残りの手順を続ける"] if self.begun else [])))
             return 0
         return None
@@ -263,16 +264,16 @@ class _Handover:
                 print("\n".join(self.notes + self.out))
                 return 2
             deliver.log(inbox, {"id": begun.id, "kind": ho.KIND, "at": self.ports.now(), "status": ho.DONE, "from": {"name": self.old},
-                                "to": {"name": self.attrs["name"], "place": place}})
+                                "to": {"name": self.attrs.name, "place": place}})
         return None
 
     def _recheck(self):
         """錠の中で、移せない訳を読み直す（前の場所の今の属性・今の保留・錠の前に読んだ所と順番待ち）。止める訳の並び（空なら移せる）。"""
         inbox, prev, old = self.company.inbox, self.prev, self.old
-        live = self.ports.attrs(prev.path) if prev.path else {}
+        live = self.ports.attrs(prev.path) if prev.path else deptattrs.NONE
         why = _blockers(inbox, prev, self.place, live)
-        if live and live.get("name") != old:
-            why.append(f"止めた: 前の場所 {prev.path} に、今は別の名前 {live.get('name') or '-'} が付いている（引き継ぎを始めた後に --desk か"
+        if live and live.name != old:
+            why.append(f"止めた: 前の場所 {prev.path} に、今は別の名前 {live.name or '-'} が付いている（引き継ぎを始めた後に --desk か"
                        " --reorg で名付けた）。その名前の部署か窓口を畳まずに残すなら、その場所の属性を --reorg で戻してから打ち直す")
         if live:
             try:
@@ -292,13 +293,13 @@ class _Handover:
         """初めての引き継ぎ: 引き継ぎの番号を決め、ログに started の行を書く。始めた引き継ぎ（Begun）。"""
         ports, prev, attrs = self.ports, self.prev, self.attrs
         begun = Begun(deliver.new_id(ports.now()), self.names, self.pos, self.end, [q["id"] for q in self.queue])
-        sid = attrs.get("session")
+        sid = attrs.session
         deliver.log(self.company.inbox, {
             "id": begun.id, "kind": ho.KIND, "at": ports.now(), "status": ho.STARTED,
-            "from": {"name": self.old, "former": gitx.former_names(prev.attrs), "names": begun.names, "role": prev.attrs.get("role"),
-                     "session": prev.attrs.get("session"), "account": prev.attrs.get("account"), "path": prev.path, "place": prev.place,
-                     "head": prev.head, "attrs": prev.attrs, "pos": begun.pos, "end": begun.end},
-            "to": {"name": attrs["name"], "role": attrs.get("role"), "session": sid, "account": attrs.get("account"),
+            "from": {"name": self.old, "former": gitx.former_names(prev.attrs), "names": begun.names, "role": prev.attrs.role,
+                     "session": prev.attrs.session, "account": prev.attrs.account, "path": prev.path, "place": prev.place,
+                     "head": prev.head, "attrs": prev.attrs.raw(), "pos": begun.pos, "end": begun.end},
+            "to": {"name": attrs.name, "role": attrs.role, "session": sid, "account": attrs.account,
                    "pane": _own_pane(ports, self.here, sid), "path": self.here, "place": self.place},
             "queue": begun.queue, "parked": [p["id"] for p in self.parked_prev]})
         return begun
@@ -308,11 +309,11 @@ class _Handover:
         a, ports, prev, notes = self.a, self.ports, self.prev, self.notes
         out = self.out
         out += reorg._resync(a, ports, self.here, notes) + (reorg._resync(a, ports, prev.path, notes) if prev.path else [])
-        print("\n".join(notes + [f"{self.old} を {self.attrs['name']} へ移した（引き継ぎ {self.begun.id}）:"] + self.plan + out))
+        print("\n".join(notes + [f"{self.old} を {self.attrs.name} へ移した（引き継ぎ {self.begun.id}）:"] + self.plan + out))
         return 0
 
 
-def _blockers(inbox, prev, place, prev_attrs):
+def _blockers(inbox, prev, place, prev_attrs: deptattrs.Attrs):
     """移せない訳の並び（空なら移せる）。prev_attrs は前の場所の今の属性（続きで、もう消してあれば空）。"""
     out = []
     if prev.place and wakemark.watching(inbox, prev.place):

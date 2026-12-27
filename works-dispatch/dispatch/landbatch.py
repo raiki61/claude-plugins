@@ -36,7 +36,7 @@ def _look(run, base, only=None):
             continue
         place, attrs = hits[0]
         step = (batch.adoptable(records, batch.Tip(run.dept.source, branch, head, True), base, g) or (None,))[0]
-        rules = land.read_rules(run.shape.info.get("path"), attrs.get("role"), run.shape.info.get("text"))
+        rules = land.read_rules(run.shape.info.get("path"), attrs.role, run.shape.info.get("text"))
         f.update(branch=branch, place=place, path=place["path"], attrs=attrs, head=head,
                  # 前の束で入り、まだ受け取っていない札も入っている（写しは元と別の commit なので、祖先の判定だけでは見えない）。
                  # 束の後に commit を足した札は、自分の場所で受け取ってから入れる（束の設計 8.2）
@@ -56,9 +56,9 @@ def _stack(run, head, base, riders, stage):
         fork = g.merge_base(stage, f["head"], base) or base
         new, left = landrebase.stack_one(stage, top, fork, f["head"], g)
         why = None if new else f"ぶつかる（{'・'.join(left)}）"
-        if why is None and f["attrs"].get("base"):
+        if why is None and f["attrs"].base:
             try:
-                hits = landcheck.taken(stage, f["attrs"]["base"], top, new, g)
+                hits = landcheck.taken(stage, f["attrs"].base, top, new, g)
                 why = f"ほかの部署が入れた行を {len(hits)} 行消す" if hits else None
             except gitx.GitError as e:
                 why = f"書き換えの取り合いを見られない（{e}）"
@@ -248,7 +248,7 @@ def adopt(run, head, base):
     if new is None:
         return 1, run, head
     if landafter.record_base(run.dept, record["candidate"], g):
-        run = dataclasses.replace(run, dept=dataclasses.replace(run.dept, attrs={**run.dept.attrs, "base": record["candidate"]}))
+        run = dataclasses.replace(run, dept=dataclasses.replace(run.dept, attrs=run.dept.attrs.over({"base": record["candidate"]})))
     landafter.suspects_without(run, {run.dept.branch})
     if step == "onto":
         print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移した（{new[:7]}）。残りを入れる")

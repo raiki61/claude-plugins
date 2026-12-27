@@ -8,6 +8,7 @@ import os
 
 from kit import filex
 import config
+import deptattrs
 import gitx
 import placeattrs
 from ports import chat_proc, term
@@ -24,7 +25,7 @@ from wake_window import talk_window
 RUNNING = chat_proc.running if os.name != "nt" else None
 
 
-def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, running=RUNNING):
+def vacant_plan(payload, env=os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent=os.getppid, running=RUNNING):
     """席の空いた本社（代表の clone の窓口の席）で、席に付いていない会話の待ち受けの plan か None。plan が None を返した会話にだけ聞く。
     席が空いたと見るのは、--desk が書いた会話の処理（company.pid）がもう Claude Code として動いておらず、席の待ち受けの印の会話も
     生きていないとき。--nudge・--ask が外から見る unstick.seat_state（会話の一覧の talk_gone と窓の会話の id で比べる）と分けているのは、
@@ -41,22 +42,22 @@ def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.get
     cwd = payload.get("cwd") or os.getcwd()
     sid = payload.get("session_id")
     attrs = attrs_of(cwd)
-    if not (sid and attrs.get("role") and attrs.get("name") and attrs.get("session") and attrs.get("pid")) or attrs["session"] == sid:
+    if not (sid and attrs.role and attrs.name and attrs.session and attrs.pid) or attrs.session == sid:
         return None
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place or not filex.same(common, place):
         return None   # 本社（代表の clone）だけ。部署の場所のほかの会話は、部署の会話を戻せば済む（unstick.seat_lost）
     inbox = deliver.inbox_of(common)
-    if not os.path.isdir(inbox) or running(attrs["pid"]):
+    if not os.path.isdir(inbox) or running(attrs.pid):
         return None
     held = wakemark.read_mark(inbox, place)
     if held and wakemark.alive(held):
         return None
     root = gitx.root_of(common)
-    info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.config, env), gitx)
     company = tree.company_name(root, info)
     return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": wakenames.addresses(company, attrs, gitx.former_names(attrs)),
-            "session": sid, "owner": parent(), "company": company, "desk": attrs["name"], "seat": attrs["session"], "vacant": True}
+            "session": sid, "owner": parent(), "company": company, "desk": attrs.name, "seat": attrs.session, "vacant": True}
 
 
 # 部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
@@ -101,10 +102,10 @@ def _vacant_save(inbox, place, state):
     return True
 
 
-def _seat_taken(got, attrs_of):
+def _seat_taken(got, attrs_of: deptattrs.Reader):
     """席に会話が付いたか（属性の会話が替わったか）。属性を読めない回は席が替わったか分からないので False（待ち受けを続ける・知らせる側に倒す）。"""
     try:
-        return attrs_of(got["cwd"]).get("session") != got["seat"]
+        return attrs_of(got["cwd"]).session != got["seat"]
     except (gitx.GitError, OSError):
         return False
 
@@ -119,7 +120,7 @@ def _vacant_new(got, state, log):
     return [i for i in dict.fromkeys(ids) if i not in state["told"]], pos
 
 
-def watch_vacant(got, err, hands=keys.Hands(), clock=wake.Clock(), attrs_of=placeattrs.read):
+def watch_vacant(got, err, hands=keys.Hands(), clock=wake.Clock(), attrs_of: deptattrs.Reader = placeattrs.read):
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
     この会話が herdr のペインの前に居る会話でなければ（talk_window。hands は窓を読む口の束 keys.Hands。clock は待つ間の時計と間と親の処理 wake.Clock。会話の中から起動した claude -p の試しなど）張らない。
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
@@ -147,7 +148,7 @@ def watch_vacant(got, err, hands=keys.Hands(), clock=wake.Clock(), attrs_of=plac
         clock.pause(wake.POLL)
 
 
-def _vacant_tell(got, state, log, err, attrs_of):
+def _vacant_tell(got, state, log, err, attrs_of: deptattrs.Reader):
     """窓口宛てにまだ知らせていないタスク番号が在れば、控えに残してから err に知らせを出して 2。待ち受けを抜けるなら 0、待ち続けるなら None。"""
     inbox, place = got["inbox"], got["place"]
     new, pos = _vacant_new(got, state, log)

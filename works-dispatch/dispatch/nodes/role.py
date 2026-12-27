@@ -76,6 +76,7 @@ import dataclasses
 import shlex
 import typing
 
+import deptattrs
 import gitx
 
 # 役の effort に書ける値（CLI の文書の --effort の Options）と、依頼元と同じ値で起動する印
@@ -98,11 +99,11 @@ DEFAULT = "作業"
 PR = "PR"
 
 
-def is_pr(attrs):
+def is_pr(attrs: deptattrs.Attrs):
     """その場所の部署が PR・issue の部署（prdept.open_pr が立てた、役 PR の部署）か。部署の属性 company.role だけで決める。
     前の版が PR の場所に書いた開いた印（company.opened）は、後でその場所を使い直した作業の部署にも残るので見ない（2026-12-11 に
     example-app で、印の残る作業の部署を一覧の回が PR の部署として開き直した。タスク 18d4d2）。"""
-    return attrs.get("role") == PR
+    return attrs.role == PR
 
 # 部署の席の見え方（herdr の作業場の印 kind と、--tree に役の後ろへ添える字）は「<lifetime> · <context>」の 2 語（per-ask は会話を
 # 引き継ぐ次のタスクが無いので 1 語）で、rent-or-buy を切った部署だけ「rent-or-buy off」を足す。機械が比べ・並べるのは席のキー（seat。
@@ -111,19 +112,18 @@ ROB_OFF = "rent-or-buy-off"
 SEAT_WORDS = {ROB_OFF: "rent-or-buy off"}
 
 
-def seat(attrs, skills=(), shape=None):
+def seat(attrs: deptattrs.Attrs, skills=(), shape=None):
     """部署の席のキー（例 always.carry・until-idle.new・per-ask・per-ask.rent-or-buy-off）。役が無ければ None。寿命は属性
     company.lifecycle（部署を立てたときの寿命の印）が persistent なら always、ほかは部署の名前で引いた受け持ち（asked_of。
     skills は tree.read_info の受け持ちの並び）の until-idle か per-ask、無ければ per-ask。会話は属性 company.fresh（役の context を
     写した物）。rent-or-buy は会社の形（shape。roleload.load の結果）の役と受け持ちの rent_or_buy（rent_or_buy_of）。"""
-    attrs = attrs or {}
-    if not attrs.get("role"):
+    if not attrs.role:
         return None
-    name = attrs.get("name")
+    name = attrs.name
     duty = asked_of(skills, name)
-    life = ALWAYS if attrs.get("lifecycle") == gitx.PERSISTENT else duty["lifetime"] if duty else PER_ASK
-    parts = [life] + ([] if life == PER_ASK else [NEW if attrs.get("fresh") else CARRY])
-    the_role = entry(shape, attrs["role"]) if shape else None
+    life = ALWAYS if attrs.lifecycle == gitx.PERSISTENT else duty["lifetime"] if duty else PER_ASK
+    parts = [life] + ([] if life == PER_ASK else [NEW if attrs.fresh else CARRY])
+    the_role = entry(shape, attrs.role) if shape else None
     if not rent_or_buy_of(the_role, duty_of(skills, name)):
         parts.append(ROB_OFF)
     return ".".join(parts)

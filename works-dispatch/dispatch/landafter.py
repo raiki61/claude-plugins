@@ -6,6 +6,7 @@ import dataclasses
 import time
 
 from ports import term
+import deptattrs
 import ghx
 import gitx
 import deliver_target
@@ -164,13 +165,13 @@ def tell_desk(source, info, main, followed, g):
                                f"その commit をメインブランチに入れるか別のブランチに移してから、代表の clone で git merge --ff-only origin/{main} を打つ"),
                 FAILED: (f"git が誤りを返した（{followed.err}）",
                          f"代表の clone で git fetch origin {main} と git merge --ff-only origin/{main} を打つ")}[local]
-    attrs = g.worktree_attrs(source)
+    attrs = deptattrs.Attrs.of(g.worktree_attrs(source))
     company = tree.company_name(source, info)
-    to = wakenames.address(company, attrs["name"]) if attrs.get("name") else info.get("desk")   # 会社の形の desk: ほかの会社の窓口が兼ねる
+    to = wakenames.address(company, attrs.name) if attrs.name else info.get("desk")   # 会社の形の desk: ほかの会社の窓口が兼ねる
     if not to:
         return f"注記: 代表の clone の {main} をメインブランチ {candidate[:7]} に進められなかった（{why}）。窓口が名付けられていないので知らせていない"
     seen = f"{local} {g.rev(source, f'refs/heads/{main}')}"
-    if attrs.get("behind") == seen:
+    if attrs.behind == seen:
         return f"注記: 代表の clone の {main} を進められなかった（{why}）。同じ形は前に窓口へ知らせたので、知らせ直さない"
     text = (f"知らせ（返事は要らない）: {company} の代表の clone（{source}）の {main} をメインブランチ {candidate[:7]} に進められなかった（{why}）。"
             f"代表の clone の作業ツリーから読むフックと会社の形は前の版のまま。{fix}")

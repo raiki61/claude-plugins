@@ -13,6 +13,7 @@ import time
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import dispatch
 import shapes
@@ -80,7 +81,7 @@ class TwoPorts(FakePorts):
 
     def attrs(self, path):
         if os.path.realpath(path) == os.path.realpath(self.second):
-            return {"name": "b", "session": "s2", "role": "worker"}
+            return Attrs.of({"name": "b", "session": "s2", "role": "worker"})
         return super().attrs(path)
 
 

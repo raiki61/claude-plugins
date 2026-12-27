@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 import config
+import deptattrs
 import endings
 import gitx
 import installed
@@ -46,7 +47,7 @@ def deliver_summary(a, ports, cwd):
     担当者（_check_holders）→ 結果報告の検査（_run_deliver_check）→ 依頼元が自分なら閉じる（_deliver_to_self）→ 依頼元への届け方
     （_find_reach）→ 置いて知らせる（_send_summary）。"""
     attrs = ports.attrs(cwd)
-    if not attrs.get("role"):
+    if not attrs.role:
         print(f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。結果報告は頼まれた部署の場所から返す")
         return 2
     d = _Delivery(a, ports, cwd, attrs)
@@ -61,7 +62,7 @@ def deliver_summary(a, ports, cwd):
 class _Delivery:
     """--deliver の 1 回で段をまたいで持つ値。段が、決めた値をここに書いて次の段へ渡す。"""
 
-    def __init__(self, a, ports, cwd, attrs):
+    def __init__(self, a, ports, cwd, attrs: deptattrs.Attrs):
         self.a = a
         self.dept = deliver_close.Dept(ports, cwd, ports.git.common_dir(cwd), attrs)
         self.returned = deliver_close.Returned(attrs)   # 返すタスク（_pick_task と _follow_heir が替える）
@@ -92,17 +93,17 @@ def _pick_task(d):
     shelved = next((p for p in endings.parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
     if shelved:
         # 保留にしたタスク（--wait --park）へ返す: タスクと依頼元を保留の件の物に替える（今受けているタスクは閉じない）
-        d.returned = deliver_close.Returned({**attrs, "ask": shelved["id"], **{k: shelved.get(k) for k in askboss.BOSS_KEYS}}, for_ask, shelved)
+        d.returned = deliver_close.Returned(attrs.over({"ask": shelved["id"], **{k: shelved.get(k) for k in askboss.BOSS_KEYS}}), for_ask, shelved)
     elif for_ask:
         return _pick_for(d, for_ask)
-    elif not attrs.get("ask") and endings.parked_of(attrs):
+    elif not attrs.ask and endings.parked_of(attrs):
         print("止めた: 今受けているタスクが無い。保留にしたタスク（" + "、".join(p["id"] for p in endings.parked_of(attrs))
               + "）へ返すなら、その番号を --for に渡す")
         return 2
-    elif getattr(d.a, "again", False) and attrs.get("delivered") != attrs.get("ask"):
+    elif getattr(d.a, "again", False) and attrs.delivered != attrs.ask:
         print(deliver_find.again_unsure(attrs))
         return 2
-    elif attrs.get("ask") and attrs.get("delivered") == attrs["ask"] and not getattr(d.a, "again", False):
+    elif attrs.ask and attrs.delivered == attrs.ask and not getattr(d.a, "again", False):
         print(deliver_find.delivered_already(attrs))
         return 2
     return says.hand_untold(d.dept.ports, d.dept.cwd, d.returned.ask_id, d.a.dry_run)   # --for の回した先へ返す回は上で抜ける（その足しは --note が回した先へ回す）
@@ -120,7 +121,7 @@ def _pick_for(d, for_ask):
     caused = not record and common and deliver_find.caused_ask(rows, for_ask)
     record = record or caused or None
     why = record and deliver_find.sent_elsewhere(record, rows, for_ask, attrs, d.place)
-    if (not record or why) and for_ask == attrs.get("delivered") and for_ask != attrs.get("ask"):
+    if (not record or why) and for_ask == attrs.delivered and for_ask != attrs.ask:
         return _pick_told(d, for_ask)   # ほかの部署が回した行は、この部署の返し先でない
     if why:
         print(why)
@@ -154,7 +155,7 @@ def _pick_told(d, for_ask):
         return 2
     # for_ask は渡さず、2 通目の結果報告として書く（--for の返しの行にしない）。今のタスクを閉じないのは closed_marks が見る
     d.returned = deliver_close.Returned(deliver_find.for_attrs(attrs, record))
-    d.told = f"タスク番号 {for_ask}（前に結果報告したタスク）の続きとして返す" + (f"。今受けているタスク {attrs['ask']} は閉じない" if attrs.get("ask") else "")
+    d.told = f"タスク番号 {for_ask}（前に結果報告したタスク）の続きとして返す" + (f"。今受けているタスク {attrs.ask} は閉じない" if attrs.ask else "")
     return None
 
 
@@ -179,7 +180,7 @@ def _refuse(lines):
 def _check_form(d):
     """会社の形から役を読み、要約の頭書き（機械が読むフィールド）と見出しの形を確かめる。違えば送らずに 2。"""
     ports, common = d.dept.ports, d.dept.common
-    d.the_role, problems = orders.shape_role(gitx.root_of(common) if common else None, d.settings, d.attrs["role"], ports.git)
+    d.the_role, problems = orders.shape_role(gitx.root_of(common) if common else None, d.settings, d.attrs.role, ports.git)
     required = deliver.required_items(d.the_role)
     data, body, bad = deliver_front.front(d.text)
     bad += deliver_front.front_problems(data, deliver_front.DELIVER_FIELDS)
@@ -214,7 +215,7 @@ def _check_items(d):
         return _refuse(d.notes + [f"送らなかった: {why}"])
     if missing:
         return _refuse(d.notes + ["送らなかった: 要約に足りない項目がある: " + "、".join(missing),
-                                f"- 必須の項目（{d.attrs['role']}）: " + "・".join(required)
+                                f"- 必須の項目（{d.attrs.role}）: " + "・".join(required)
                                 + f"。{deliver.OPEN}の外は見出し（## 結論）で書く。結論は 3 行以内、決め手には原典の URL",
                                 deliver_front.DELIVER_FORMAT])
     if seen := _pr_check_line(d):
@@ -238,7 +239,7 @@ def _pr_check_line(d):
     if not d.dept.common or not d.report.branch:
         return None
     info = tree.read_info(gitx.root_of(d.dept.common), d.settings, g)
-    rules = land.read_rules(info.get("path"), d.attrs.get("role"), info.get("text"))
+    rules = land.read_rules(info.get("path"), d.attrs.role, info.get("text"))
     if rules["problems"]:
         return "確かめていない: 会社の形の [land] を読めない（" + " / ".join(rules["problems"]) + "）"
     if rules["mode"] != "pr" or not rules["pr_check"]:
@@ -257,19 +258,19 @@ def _pr_check_line(d):
 def _follow_heir(d):
     """依頼元の部署が --handover で受け持ちを移していれば、依頼元を後継に読み替える。止めない。"""
     attrs = d.attrs
-    inbox = d.inbox = attrs.get("boss-inbox")
-    heir = handover.successor(deliver.records(inbox), {"name": attrs.get("boss"), "session": attrs.get("boss-session"),
-                                                       "account": attrs.get("boss-account"), "pane": attrs.get("boss-pane")},
-                              attrs.get("ask")) if inbox and os.path.isdir(inbox) else None
+    inbox = d.inbox = attrs.boss_inbox
+    heir = handover.successor(deliver.records(inbox), {"name": attrs.boss, "session": attrs.boss_session,
+                                                       "account": attrs.boss_account, "pane": attrs.boss_pane},
+                              attrs.ask) if inbox and os.path.isdir(inbox) else None
     if heir and heir.get("path") and os.path.isdir(heir["path"]):
         heir = handover.renamed(heir, d.dept.ports.attrs(heir["path"]))   # 後継が後で名前を替えていれば、今の名前で返して検査する
     d.heir = heir
     if heir:
         # 依頼元の部署が --handover で受け持ちを移した: 後継へ返す（前の会話の窓に打ち込まない。nodes/handover.py）。担当者の検査と
         # 結果報告の検査より前に読み替える（依頼元が持つ疑問は後継が持つ。--for・保留のタスクへの返しも、タスクと依頼元を替えた後に読み替える）
-        d.notes.append(f"依頼元 {attrs.get('boss') or '-'} は引き継ぎ {heir['via']} で {heir['name']} へ移ったので、{heir['name']} へ返す")
-        d.returned = dataclasses.replace(d.returned, attrs={**attrs, "boss": heir["name"], "boss-session": heir["session"],
-                                                            "boss-account": heir["account"], "boss-pane": heir["pane"]})
+        d.notes.append(f"依頼元 {attrs.boss or '-'} は引き継ぎ {heir['via']} で {heir['name']} へ移ったので、{heir['name']} へ返す")
+        d.returned = dataclasses.replace(d.returned, attrs=attrs.over({"boss": heir["name"], "boss-session": heir["session"],
+                                                                        "boss-account": heir["account"], "boss-pane": heir["pane"]}))
     return None
 
 
@@ -281,7 +282,7 @@ def _check_holders(d):
     heir, questions = d.heir, d.report.questions
     # 後継が中継の会話（holders）でも、移すより前に前の部署が頼んだこのタスクでは依頼元として担当者に書ける（ほかのタスクでは書けない）
     own = [r for r in relays if not heir or r != heir["name"]]
-    bad = deliver_front.holder_problems(questions, own, d.attrs.get("boss")) + deliver.unsure_problems(d.report.items)
+    bad = deliver_front.holder_problems(questions, own, d.attrs.boss) + deliver.unsure_problems(d.report.items)
     if not bad and any(deliver_front.ASK_ID.fullmatch((q.get("holder") or "").strip()) for q in questions or []):
         bad = deliver_front.unknown_asks(questions, deliver_find.ledger_asks(d.attrs, d.dept.ports, d.dept.cwd))
     if bad:
@@ -296,7 +297,7 @@ def _run_deliver_check(d):
     if not check:
         return None
     attrs, report, place = d.attrs, d.report, d.place
-    code, out = deliver.gate(check, place, {"role": attrs["role"], "ask": attrs.get("ask"), "boss": attrs.get("boss"), "branch": report.branch, "place": place,
+    code, out = deliver.gate(check, place, {"role": attrs.role, "ask": attrs.ask, "boss": attrs.boss, "branch": report.branch, "place": place,
                                             "items": report.items, "open": report.questions or [], "summary": report.text(),
                                             "version": installed.plugin_version()},
                              subprocess.run)
@@ -306,7 +307,7 @@ def _run_deliver_check(d):
                        + [f"- 検査の台本 {x} がこの作業場に無い（会社の形は origin のメインブランチから読むが、検査は作業場で走る）。"
                           "ブランチをメインブランチの上にリベースしてから（git fetch origin && git rebase origin/main）打ち直す"
                           for x in deliver.absent_files(check, place)]
-                       + [f"- 検査は会社の形の役 {attrs['role']} の deliver_check。上の訳を直す"])
+                       + [f"- 検査は会社の形の役 {attrs.role} の deliver_check。上の訳を直す"])
     d.notes.append(f"結果報告の検査が通った: {check}")
     return None
 
@@ -328,23 +329,23 @@ def _find_reach(d):
 def _send_summary(d):
     """要約を依頼元の受信箱に置き、決めた届け方で知らせて、ログに結果報告の行を書く。--dry-run なら見立てを出すだけ。終了の値。"""
     ports, cwd, attrs, ask_id, report, reach = d.dept.ports, d.dept.cwd, d.attrs, d.returned.ask_id, d.report, d.reach
-    sender = attrs.get("name") or os.path.basename(os.path.normpath(cwd))
+    sender = attrs.name or os.path.basename(os.path.normpath(cwd))
     file_id = deliver.new_id(ports.now())   # 結果報告ごとに別のファイル（打ち直しで前の要約を消さない）
     target = os.path.join(reach.inbox, f"{file_id}-deliver.md")
     line = deliver.deliver_line(ask_id, sender, report, target) + relays.relay_hint(reach.inbox, ask_id)
     if d.a.dry_run:
-        print("\n".join(d.notes + [f"送り先: {attrs.get('boss') or '-'}  {reach.plan()}", f"受信箱: {target}", f"会話に渡す 1 行: {line}"]))
+        print("\n".join(d.notes + [f"送り先: {attrs.boss or '-'}  {reach.plan()}", f"受信箱: {target}", f"会話に渡す 1 行: {line}"]))
         return 0
     path = deliver.put(reach.inbox, os.path.basename(target), report.text())
     status, detail = reach.tell(ask_id, path, line, ports, d.notes)
     deliver.log(reach.inbox, {"id": file_id, "kind": "deliver", "ask": ask_id, "at": ports.now(), "status": status, "detail": detail,
-                              "from": {"name": attrs.get("name"), "account": attrs.get("account"), "session": attrs.get("session"),
+                              "from": {"name": attrs.name, "account": attrs.account, "session": attrs.session,
                                        "branch": report.branch, "place": cwd},
-                              "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": reach.sid, "pane": reach.pane,
+                              "to": {"name": attrs.boss, "account": attrs.boss_account, "session": reach.sid, "pane": reach.pane,
                                      "wake": reach.wake},
                               "file": path, "holders": deliver_front.holders_of(report.questions), "review": report.review,
                               **d.returned.row_fields()})
-    return _close_out(d, status, [f"結果報告 {file_id} → {attrs.get('boss') or '依頼元'}  {status}" + (f"（{detail}）" if detail else ""),
+    return _close_out(d, status, [f"結果報告 {file_id} → {attrs.boss or '依頼元'}  {status}" + (f"（{detail}）" if detail else ""),
                                   f"- 要約: {path}"])
 
 
@@ -356,7 +357,7 @@ def _close_out(d, status, said):
     if delivered:
         notes += deliver_close.closed_marks(dept, d.returned)
     if dept.common:
-        notes += deliver_close.follow_main(gitx.root_of(dept.common), d.settings, d.attrs.get("role"), dept.ports.git)
+        notes += deliver_close.follow_main(gitx.root_of(dept.common), d.settings, d.attrs.role, dept.ports.git)
     if status == deliver_close.POSTED:
         notes.append("依頼元の会話が見つからないか、待ち受けが張られない会話なので、要約と知らせを依頼元の受信箱に置いて結果報告済みにした（次のタスクを受けられる）。"
                      "依頼元の代わりに読む人（窓口など）が要れば、受信箱のログのこの行から要約を渡す")

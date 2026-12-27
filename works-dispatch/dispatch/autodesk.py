@@ -2,6 +2,7 @@
 窓口に名付ける。名付けてよいかの見分けはここが持ち、本社に書く属性の組み立ては desks.py、名前のぶつかりの確かめは reorg.py の物を使う。
 """
 
+import deptattrs
 import gitx
 from ports import term
 import desks
@@ -38,7 +39,7 @@ def _unnamed(why, more=""):
 def _desk_refusal(ports, office, name, caller, survey):
     """この会話 caller を窓口 name に名付けない訳と、持ち主の会話が 2 つ以上居て機械が窓口を選べないか（pick）。名付けてよければ (空, False)。"""
     entry = next((s for items in survey.sessions.values() for s in items if s.get("sessionId") == caller.session), None)
-    held = office.attrs.get("pid")
+    held = office.attrs.pid
     if not caller.account or not entry:
         return "この会話が会話の一覧に見えない", False
     if entry.get("kind") != "interactive":
@@ -72,7 +73,7 @@ def _auto_desk(a, ports, here, sid, survey):
     account, talk_name = ports.caller(survey.sessions)
     caller = desks.Caller(account, talk_name, sid, ports.caller_pid(survey.sessions))
     the_role = desks.desk_role(shape, attrs, None)
-    name = attrs.get("name") or the_role
+    name = attrs.name or the_role
     office = desks.Office(source, source, attrs, shape)
     why, pick = _desk_refusal(ports, office, name, caller, survey)
     if why:
@@ -82,7 +83,7 @@ def _auto_desk(a, ports, here, sid, survey):
         changes, _ = desks.seat_changes(office, desks.Post(the_role, name), caller, survey.cfg, ports)
     except gitx.AttrError as e:
         return _unnamed(e)
-    added = talk_name in gitx.former_names({"former-names": changes.get("former-names")})
+    added = talk_name in gitx.former_names(deptattrs.Attrs.of(changes))
     said = (f"本社のこの会話を窓口 {name}（役 {the_role}。会社の形の desk_role）に名付け" + ("る（空打ちなので書かない）" if a.dry_run else "た")
             + "。--desk を手で打たなくてよい" + (f"。前に会話の一覧の名前 {talk_name} で頼んだ物の結果報告もこの窓口に届く" if added else ""))
     if a.dry_run:

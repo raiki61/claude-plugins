@@ -12,6 +12,7 @@ import catchup_busy
 import catchup_depts
 import config
 import deliver_target
+import deptattrs
 import endings
 import ghx
 import gitx
@@ -111,7 +112,7 @@ def _fold_one(rnd, p, name, listed):
     return fold.retire() if talked is False else fold.signal(talked)
 
 
-def _merged_into(path, attrs, ports):
+def _merged_into(path, attrs: deptattrs.Attrs, ports):
     """メインブランチに入っていない部署の成果が、マージ済みの PR のマージ先に残っているか。((PR の番号, マージ先), None)、残っていなければ
     (None, 触らない訳か None)。
     ほかの部署のブランチへ積み重ねた PR が squash で入った部署は、先頭がどのブランチの祖先にもならず、メインブランチにも入らない
@@ -131,19 +132,19 @@ class _Fold:
     """畳む部署 1 つ分の値（作業場・属性・main に入った訳）と、畳む手の段。into は、main でなくほかのブランチに入った PR の (番号, マージ先)。
     main に入った部署は None。"""
 
-    def __init__(self, rnd, p, attrs, into):
+    def __init__(self, rnd, p, attrs: deptattrs.Attrs, into):
         self.rnd, self.p, self.attrs, self.into = rnd, p, attrs, into
         self.landed_at = f"PR #{into[0]} が {into[1]} にマージされた" if into else "main に入った"
         self.landed_and = f"PR #{into[0]} が {into[1]} にマージされ" if into else "main に入り"
         self.path = p["path"]
-        self.name, self.ask = attrs.get("name") or p["branch"], attrs["ask"]
+        self.name, self.ask = attrs.name or p["branch"], attrs.ask
         self.where = f"部署「{self.name}」（タスク番号 {self.ask}）"
 
     def blocker(self, listed):
         """畳まない訳（ローカルの作業・入力中・ほかの会話）。無ければ空。"""
         attrs = self.attrs
         mine = catchup_depts.sessions_at(listed, self.path)
-        other = [s.get("sessionId") or "?" for s in mine if not attrs.get("session") or s.get("sessionId") != attrs["session"]]
+        other = [s.get("sessionId") or "?" for s in mine if not attrs.session or s.get("sessionId") != attrs.session]
         return _held(self.rnd.ports, self.p, mine, other)
 
     def talked(self):
@@ -151,17 +152,17 @@ class _Fold:
         attrs, ports, path = self.attrs, self.rnd.ports, self.path
         dirs = {acc.name: acc.config_dir for acc in self.rnd.cfg.accounts}
         talked = None
-        if attrs.get("session") and dirs.get(attrs.get("account")):
+        if attrs.session and dirs.get(attrs.account):
             since = endings.delivered_at(deliver.place_inboxes(ports.git.common_dir(path), attrs), self.ask, path)
             if since is not None:
-                talked = endings.talked_since(os.path.join(chat_talk.talk_dir(dirs[attrs["account"]], path, ports.account_env),
-                                                          f"{attrs['session']}.jsonl"), since)
+                talked = endings.talked_since(os.path.join(chat_talk.talk_dir(dirs[attrs.account], path, ports.account_env),
+                                                          f"{attrs.session}.jsonl"), since)
         return talked
 
     def retire(self):
         """人が打っていない部署を、会話を再開させずに畳む（--retire と同じ手）。報告の 1 行。"""
         rnd, path, where, name, ask = self.rnd, self.path, self.where, self.name, self.ask
-        if self.attrs.get(endings.FOLD_TRIED) == ask:
+        if self.attrs.fold_tried == ask:
             # 前の回に --retire の手が断った（訳は --clean の一覧とログの retired の行）。回ごとにログへ同じ行を足さない
             return f"{where}: 結果報告済みで {self.landed_at}が、前の回に畳もうとして残した（訳は --clean の一覧）。畳むなら --retire '{name}'"
         if rnd.a.dry_run:
@@ -184,7 +185,7 @@ class _Fold:
         if self.into:
             # 部署の --done はメインブランチに入っていないブランチを断るので、合図を送っても部署は印を打てない
             return f"{where}: 結果報告済みで {landed_at}が、{reason}ので畳まない（畳むなら --retire '{name}'）"
-        if self.attrs.get(endings.FOLD_TOLD) == ask:
+        if self.attrs.fold_told == ask:
             return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図は送り済みで、部署の --done を待つ（畳むなら --retire '{name}'）"
         if rnd.a.dry_run:
             return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を 1 行送る（印を打つかは部署が決める）"
@@ -227,7 +228,7 @@ def _fold_pr_one(rnd, p, name, company, listed):
     try:
         attrs = ports.attrs(p["path"])
         mine = catchup_depts.sessions_at(listed, p["path"])
-        other = [s.get("sessionId") or "?" for s in mine if s.get("sessionId") != attrs.get("session")]
+        other = [s.get("sessionId") or "?" for s in mine if s.get("sessionId") != attrs.session]
         why = _held(ports, p, mine, other)
     except (OSError, term.Error) as e:
         why = f"畳んでよいかを読めない（{e}）"

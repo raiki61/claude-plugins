@@ -50,7 +50,7 @@ class Waiting:
 
 def watched(dept, company):
     """待つ部署か窓口の、待った後に消えたかを見る値（gone に渡す）。"""
-    return {"place": dept["path"], "root": company["root"], "name": dept["attrs"].get("name") or dept.get("branch")}
+    return {"place": dept["path"], "root": company["root"], "name": dept["attrs"].name or dept.get("branch")}
 
 
 def gone(held, token, ports):
@@ -61,13 +61,13 @@ def gone(held, token, ports):
     place = held["place"]
     if os.path.isdir(place):
         try:
-            attrs = ports.attrs(place) or {}
+            attrs = ports.attrs(place)
         except (gitx.GitError, OSError):
             return None
         if not attrs and os.path.exists(os.path.join(place, ".git")):
             return None   # git の読み取りが落ちると属性は空で返る。作業場の git が在る間は、読めなかったと見る
-        if attrs.get("role"):
-            if attrs.get(wakenames.LIMIT_HOLD) == token:
+        if attrs.role:
+            if attrs.limit_hold == token:
                 return None
             print(f"待つのをやめた: {held['name']} の待ちの印（company.{wakenames.LIMIT_HOLD}）が替わった（会話のターンが誤りなく終わったか、"
                   "起動し直したか、後から止まった回の --move が待ちを引き継いだ）")
@@ -89,7 +89,7 @@ def gone(held, token, ports):
 def pane_of(dept, ports):
     """止まった会話の居るペイン。窓口は属性の会話の居るペイン、部署は会話の居る窓（convos.live_window）。無ければ None。"""
     if dept.get("head_office"):
-        sid = dept["attrs"].get("session")
+        sid = dept["attrs"].session
         return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
     return convos.live_window(dept, ports)
 
@@ -118,7 +118,7 @@ def stay(w, pane, ports):
 def _unhold(w, ports):
     """待ちの印がまだこの処理の字なら外す（後から待ち始めた --move の字は消さない）。"""
     try:
-        now_mark = (ports.attrs(w.target.dept["path"]) or {}).get(wakenames.LIMIT_HOLD)
+        now_mark = ports.attrs(w.target.dept["path"]).limit_hold
     except (gitx.GitError, OSError):
         return
     if now_mark == w.token:
@@ -144,7 +144,7 @@ def hold(w, ports, ranked, mine, why):
         token = f"{os.getpid()}-{int(now)}"
         provision.mark(dept["path"], company["root"], {wakenames.LIMIT_HOLD: token}, ports.git)
         deliver.log(inbox,
-                    {"kind": "moved", "at": now, "name": attrs.get("name"), "path": dept["path"], "from": attrs.get("account"),
+                    {"kind": "moved", "at": now, "name": attrs.name, "path": dept["path"], "from": attrs.account,
                      "to": None, "why": movetext.CLOSED if mine and mine["shut"] else movetext.LIMITED, "status": WAITING, "detail": why})
     at = timex.local(until, "%H:%M")
     w.say(f"待つ: {why}。{at} に見直す（ほかのアカウントが空けば移し、今のアカウントが使えれば同じ会話に続きの知らせを渡す）")
@@ -164,11 +164,11 @@ def go_on(w, talks, mine):
     if waiting is not None:
         return waiting
     inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
-    ask = attrs.get("ask") if attrs.get("ask") and attrs.get("delivered") != attrs.get("ask") else None
+    ask = attrs.ask if attrs.ask and attrs.delivered != attrs.ask else None
     row = {"id": ask, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane, "why": GONE_ON}
     place = ports.git.git_dir(dept["path"])
-    if attrs.get("name") and place:
-        to = wakenames.address(company["name"], attrs["name"])
+    if attrs.name and place:
+        to = wakenames.address(company["name"], attrs.name)
         if not any(r.get("kind") == wake.SAY and r.get("id") == w.token and r.get("to") == to for r in deliver.records(inbox)):
             convos.start_reading(wakequeue.Spot(inbox, place), w.notes)
             deliver.log(inbox, wake.notice(to, w.token, wake.SAY, None, GO_ON.format(account=mine["name"]), ports.now()))

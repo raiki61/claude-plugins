@@ -5,6 +5,7 @@ orders.py から分けた（orders.py と wake_hook.py が互いを import す�
 
 import contextlib
 
+import deptattrs
 import gitx
 import wakenames
 import wakestate
@@ -33,13 +34,13 @@ def compact_here(a, ports, cwd, judge=None, find=None):
     import wake_compact   # 判断の口は待ち受けと同じ物を使う。読むのは --compact のときだけ（ほかのコマンドの起動を重くしない）
     judged = _judged(cwd, attrs, ports, judge or wake_compact.mark_judge, find or chat_talk.talk_of)
     row = {k: judged.get(k) for k in ("worth", "context", "spent", "compact_cost", "reason", "why")}
-    got = {"cwd": cwd, "session": attrs["session"], "inbox": inbox}
+    got = {"cwd": cwd, "session": attrs.session, "inbox": inbox}
     if judged["worth"] is False:   # 待ち受けが keepalive の時刻の判断で付けた印と控えは残す（それはそれで次のターンの終わりに打つ）
         wake_compact.compact_log(got, attrs, status="declined", **row)
         print(f"まだ compact の費用の元が取れない（{judged['why']}）。印を付けなかったので、このまま続けて、次の区切りで改めて打ってよい")
         return 0
     try:
-        provision.mark(cwd, gitx.root_of(common), {wakenames.COMPACT: attrs["session"], wakenames.COMPACT_FOCUS: focus or None},
+        provision.mark(cwd, gitx.root_of(common), {wakenames.COMPACT: attrs.session, wakenames.COMPACT_FOCUS: focus or None},
                        ports.git)
     except (gitx.GitError, OSError) as e:
         print(f"止めた: compact の区切りの印を書けなかった（{e}）")
@@ -51,19 +52,19 @@ def compact_here(a, ports, cwd, judge=None, find=None):
     return 0
 
 
-def _mark_refused(attrs, cwd):
+def _mark_refused(attrs: deptattrs.Attrs, cwd):
     """--compact を断る文。断らなければ None。"""
-    if not attrs.get("role") or not attrs.get("name"):
+    if not attrs.role or not attrs.name:
         return f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。compact の区切りは部署か窓口の場所で印す"
-    if not attrs.get("session"):
+    if not attrs.session:
         return f"止めた: {cwd} の属性に会話の id（company.session）が無く、印がこの会話の物かを待ち受けが見分けられない"
     return None
 
 
-def _judged(cwd, attrs, ports, judge, find):
+def _judged(cwd, attrs: deptattrs.Attrs, ports, judge, find):
     """compact の費用の元が取れるかの判断（wake_compact.mark_judge の返す表）。判断できなければ worth が None の表。"""
     try:
-        talk = find(attrs["session"], ports.env.get("HOME"))
+        talk = find(attrs.session, ports.env.get("HOME"))
         return judge(cwd, attrs, talk)
     except Exception as e:   # 会社の形や記録が読めないなどで判断が落ちても、決められないときと同じく印を書く（計画の 4.2）
         return {"worth": None, "context": None, "spent": None, "compact_cost": None, "reason": None, "why": f"判断できない（{e}）"}

@@ -26,6 +26,7 @@ import typing
 
 import api_core
 import boardview
+import deptattrs
 from nodes import deliver
 
 ATTR = "claim"            # 部署の属性 company.claim（JSON {"ask", "claimant", "fence", "until"}）
@@ -133,21 +134,21 @@ def _renew(core, ask_id, name, fence):
     return code, got
 
 
-def keep(attrs, cwd, git, env=os.environ, clock=time.time):
+def keep(attrs: deptattrs.Attrs, cwd, git, env=os.environ, clock=time.time):
     """部署の会話のターンの終わりに、属性 company.claim の lease を延ばす。返すのは (属性 company.claim に書く値〔替えないなら ...、
     消すなら None〕, 持ち主に見せる訳か None)。期限まで TTL の半分より長く残っていれば何もしない。延ばせない（期限が切れた・取り直した）
     なら取り直す。ほかの取り手が持てば属性を消して訳を返す。タスクが閉じた・属性のタスクが今のタスクでないなら属性を消す。"""
-    raw = attrs.get(ATTR)
+    raw = attrs.value(ATTR)
     if not raw:
         return ..., None
-    stamp = _read_stamp(raw, attrs.get("ask"))
+    stamp = _read_stamp(raw, attrs.ask)
     if stamp is None:
         return None, None
     ask_id, full, fence, until = stamp
     if until - clock() > TTL / 2:
         return ..., None
     name = full.split("/", 1)[-1]
-    inboxes = [deliver.inbox_at(cwd, git), attrs.get("boss-inbox")]
+    inboxes = [deliver.inbox_at(cwd, git), attrs.boss_inbox]
     try:
         code, got = _renew(Book(inboxes, git, env, clock).core(), ask_id, name, fence)
     except OSError as e:

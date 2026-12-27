@@ -14,7 +14,9 @@ import typing
 
 from kit import procx
 import config
+import deptattrs
 import gitx
+import placeattrs
 import roleload
 import wakemark
 import wakenames
@@ -51,13 +53,13 @@ class Spawner:
             return out, self.spawn(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
 
 
-def retire_later(got, attrs, spawner=Spawner()):
+def retire_later(got, attrs: deptattrs.Attrs, spawner=Spawner()):
     """終わりと印した畳む部署（--done）の印を外し、dispatch.py --retire <会社/部署> を会話から切り離して裏で走らせる（spawner）。走らせたら True。
     走らせられなければ、残った訳を属性に書いて False（印は外したまま。打ち直しはしない）。detached の殻で走らせたときは、
     終わりの値を .done に書く（0 でなければ --tree と --todo が出す。health.py）。"""
-    name = attrs["name"]
+    name = attrs.name
     argv = ([sys.executable, "-u", DISPATCH_PY, "--retire", f"{got['company']}/{name}"]
-            + (["--config", attrs["config"]] if attrs.get("config") else []))
+            + (["--config", attrs.config] if attrs.config else []))
     provision.mark(got["cwd"], got["root"], {wakenames.FINISHED: None}, gitx)
     try:
         spawner.run_logged(argv, os.path.join(got["inbox"], RETIRES), name, got["root"])
@@ -86,11 +88,11 @@ def untie(got, edges, spawner=Spawner(), env=os.environ):
     走らせられなければ None。
     会社の形を読めない・既定の役が会社の形に無いときは、回さずに UntieError を投げる。"""
     ask_id, _, owner, where = edges[0]
-    attrs = gitx.worktree_attrs(got["cwd"])
+    attrs = placeattrs.read(got["cwd"])
     common = gitx.common_dir(where)
     root = gitx.root_of(common) if common else got["root"]
     try:
-        info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
+        info = tree.read_info(root, config.folder_of(attrs.config, env), gitx)
         if info.get("problems"):
             raise ValueError("; ".join(info["problems"]))
         company = tree.company_name(root, info)
@@ -107,7 +109,7 @@ def untie(got, edges, spawner=Spawner(), env=os.environ):
     tail = ask_id[-6:]
     # ブランチ名はタスクの部署の既定と同じ選び方（在るブランチとぶつかれば次の候補。my_notes のタスク e77306）
     argv = ([sys.executable, "-u", DISPATCH_PY, "--take", ask_id, "--ask", f"{company}/{crew}", "--task", f"{owner}：{tail}",
-             "--branch", gitx.ask_branch(tail, gitx.branch_names(root)), "--text", note] + (["--config", attrs["config"]] if attrs.get("config") else []))
+             "--branch", gitx.ask_branch(tail, gitx.branch_names(root)), "--text", note] + (["--config", attrs.config] if attrs.config else []))
     try:   # 会話の処理が止まっても --take を止めない（restart_first と同じ殻）
         out, waiter = spawner.run_logged(argv, os.path.join(got["inbox"], TAKES), ask_id, root)
     except OSError:
@@ -127,11 +129,11 @@ def restart_first(got, key, light=True, spawner=Spawner(), clock=wake.Clock()):
     会話の処理が替わる（止められた）か待ち受けが替わったら True（clock の親の処理で見る）。detached の殻で走らせた（spawner）ときは、
     殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。
     light が偽（区切りでなく文脈も長い、ターンの終わりの移す段）なら --mid-task を付ける。"""
-    attrs = gitx.worktree_attrs(got["cwd"])
-    name = attrs["name"]
+    attrs = placeattrs.read(got["cwd"])
+    name = attrs.name
     argv = ([sys.executable, "-u", DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
             + ([] if light else ["--mid-task"])   # 移す費用の安い時でなければ、--if-changed は使用率の目安の腕で移さない（wake_move.light）
-            + (["--config", attrs["config"]] if attrs.get("config") else []))   # -u: 途中で止まっても、そこまでの出力を残す
+            + (["--config", attrs.config] if attrs.config else []))   # -u: 途中で止まっても、そこまでの出力を残す
     provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: got["session"]}, gitx)
     token = (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token")
     try:
@@ -143,7 +145,7 @@ def restart_first(got, key, light=True, spawner=Spawner(), clock=wake.Clock()):
             return True
         wakemark.touch_mark(got["inbox"], got["place"])
         clock.pause(wake.POLL)
-    if not gitx.worktree_attrs(got["cwd"]).get(wakenames.RESTARTING):
+    if not placeattrs.read(got["cwd"]).restarting:
         return True   # --move が前の会話を止めた
     # 今は起動し直さない（ターンの途中・打ちかけの字）で終わったなら、今の値を残さない（次の区切りで試し直す）
     later = proc is not None and proc.poll() == wakenames.NOT_NOW

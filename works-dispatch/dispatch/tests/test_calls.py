@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+from deptattrs import Attrs
 from . import test_deliver
 from .test_provision import git
 from .worlds import Steps
@@ -167,7 +168,7 @@ class CompanyRoot(unittest.TestCase):
     def test_two_clones_with_the_same_company_name_stop_unless_one_has_departments(self):
         from unittest import mock
         clone = {"name": "co", "root": "/x/co-work", "departments": []}
-        real = {"name": "co", "root": "/x/co", "departments": [{"attrs": {"role": "作業"}}]}
+        real = {"name": "co", "root": "/x/co", "departments": [{"attrs": Attrs.of({"role": "作業"})}]}
         for found, want in (([clone, real], "/x/co"), ([clone, dict(clone, root="/x/co2")], None)):
             with self.subTest(want=want), mock.patch.object(roster, "survey", return_value=roster.Survey(None, (), {}, [], found, None, [])), \
                     mock.patch.object(calls.tree, "read_info", return_value={}):
@@ -250,7 +251,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {"dry": True}}], self.src, autoask.AutoAsk(a, self.ports, None),
-                   {"ask": first, "boss": "窓口", "boss-inbox": self.inbox})
+                   Attrs.of({"ask": first, "boss": "窓口", "boss-inbox": self.inbox}))
         last = [r for r in deliver.records(self.inbox) if r["kind"] == "miss"][-1]
         self.assertEqual((last.get("rerun_of"), bool(last.get("ask"))), (None, True))
 
@@ -389,7 +390,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
-                           {"boss": "窓口", "boss-account": "a1", "boss-inbox": self.inbox})
+                           Attrs.of({"boss": "窓口", "boss-account": "a1", "boss-inbox": self.inbox}))
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         # 回したタスクの依頼元は、メインブランチに入れた部署の依頼元（順番待ちの件の印。渡すときに部署の属性へ書く）
         (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
@@ -436,7 +437,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
-        lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), {"name": None})
+        lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))   # 回したタスクの依頼元は会社の窓口
         self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-inbox")), ("タスク番号", self.inbox))
@@ -449,7 +450,7 @@ class Call(unittest.TestCase):
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
-        lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), {"name": None})
+        lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         self.assertNotIn("依頼元が分からない", "\n".join(lines))
         (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
@@ -464,7 +465,7 @@ class Call(unittest.TestCase):
                                brief=None, task=None, branch=None, role=None, persistent=False)
         provision.mark(self.src, self.src, {"ask": "20261029-005748-29e7fd", "boss": "窓口", "boss-session": "s0",
                                             "boss-inbox": self.inbox}, self.g)
-        calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), {"name": None})
+        calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None), Attrs.of({"name": None}))
         (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         marks = item["marks"]
         self.assertEqual((marks.get("boss"), marks.get("boss-session"), marks.get("boss-inbox")), ("窓口", "s0", self.inbox))
@@ -488,7 +489,7 @@ class Call(unittest.TestCase):
                                brief=None, task=None, branch=None, role=None, persistent=False)
         members = [{"name": "b", "ask": "r-b"}, {"name": "c", "ask": "r-c", "delivered": "r-c"}, {"name": "d", "ask": "l"}, {"name": "e"}]
         calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
-                   {"name": "a", "ask": "l", "boss": "窓口", "boss-inbox": self.inbox}, members=members)
+                   Attrs.of({"name": "a", "ask": "l", "boss": "窓口", "boss-inbox": self.inbox}), members=members)
         rows = deliver.records(self.inbox)
         self.assertEqual([r["tail"] for r in rows if r["kind"] == "miss"], ["a,b,c,d,e"])
         self.assertEqual([(r.get("cause"), r.get("causes")) for r in rows if r["kind"] == "ask"], [("l", ["r-b"])])

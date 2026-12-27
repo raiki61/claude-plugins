@@ -10,6 +10,7 @@ import sys
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH
 import claudex
 import claudex_proc
@@ -273,7 +274,7 @@ class Agents(unittest.TestCase):
         # waiting（確かめの画面で人の答えを待つ）はターンの途中。部署の busy は真で、窓に打たない印 waiting が立つ
         import types
         import convos
-        dept = {"attrs": {"session": "s1"}, "path": "/r/co-w"}
+        dept = {"attrs": Attrs.of({"session": "s1"}), "path": "/r/co-w"}
         for status, mid, waiting in (("busy", True, False), ("waiting", True, True), ("idle", False, False)):
             ports = types.SimpleNamespace(list_sessions=lambda cdir, s=status: [{"sessionId": "s1", "status": s}])
             busy = convos.busy_check(dept, (), ports)

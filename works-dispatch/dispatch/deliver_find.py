@@ -5,6 +5,7 @@
 import os
 
 import askboss
+import deptattrs
 import gitx
 import todo
 from nodes import deliver
@@ -43,7 +44,7 @@ def caused_ask(rows, ask_id):
                                    "pane": None, "inbox": os.path.dirname(asks[-1]["file"])}}
 
 
-def sent_elsewhere(record, rows, ask_id, attrs, top):
+def sent_elsewhere(record, rows, ask_id, attrs: deptattrs.Attrs, top):
     """--deliver --for で引き当てた行（forwarded の行か、cause 付きの子のタスクの行）を書いたのがこの部署でなければ、止める訳を返す。
     この部署なら None。この部署かは、行の from の名前が属性 company.name か前の名前（company.former-names。--handover で継いだ名前も
     入る）と同じか、from の場所がこの作業場（top）の中かで見る（from の無い前の版の行は通す）。ほかの部署が回したタスク番号を --for に渡すと、その部署の依頼元へ届く（2026-10-18 の割り振り。点検から
@@ -52,7 +53,7 @@ def sent_elsewhere(record, rows, ask_id, attrs, top):
     if not isinstance(sender, dict) or _sent_here(sender, attrs, top):
         return None
     place = sender.get("place")
-    lines = [f"止めた: タスク番号 {ask_id} を回したのはこの部署（{attrs.get('name') or top}）でなく {sender.get('name') or place or '-'}。--for は、"
+    lines = [f"止めた: タスク番号 {ask_id} を回したのはこの部署（{attrs.name or top}）でなく {sender.get('name') or place or '-'}。--for は、"
              "この部署が回したタスクの答えを、この部署の依頼元へ返す口。この部署が受けたタスクの答えは、そのタスクを受けている間に --for を"
              "付けずに --deliver で返す"]
     done = [r for r in rows if states.is_report(r) and r["ask"] == ask_id]
@@ -62,17 +63,17 @@ def sent_elsewhere(record, rows, ask_id, attrs, top):
     return "\n".join(lines)
 
 
-def _sent_here(sender, attrs, top):
+def _sent_here(sender, attrs: deptattrs.Attrs, top):
     """ログの行の from（辞書）がこの部署か: from の名前が属性 company.name か前の名前（company.former-names）と同じか、from の場所が
     この作業場（top）の中か。"""
-    if attrs.get("name") and sender.get("name") in [attrs["name"]] + gitx.former_names(attrs):
+    if attrs.name and sender.get("name") in [attrs.name] + gitx.former_names(attrs):
         return True
     place = sender.get("place")
     return bool(place and top and (os.path.normpath(place) == os.path.normpath(top)
                                    or os.path.normpath(place).startswith(os.path.normpath(top) + os.sep)))
 
 
-def told_ask(rows, ask_id, attrs, top):
+def told_ask(rows, ask_id, attrs: deptattrs.Attrs, top):
     """--deliver --for に、この部署が前に結果報告したタスクを渡したときの引き当て: rows（会社をまたいでたどったログの行）のうち、この部署が
     出した、タスク ask_id の本物の結果報告の行（states.is_report）の最後の 1 件から、その宛先を依頼元にした forwarded の行と同じ形
     （id と boss）を返す。依頼元の受信箱は、要約を置いたファイルの置き場。無ければ None。"""
@@ -85,12 +86,12 @@ def told_ask(rows, ask_id, attrs, top):
                                    "pane": to.get("pane"), "inbox": os.path.dirname(sent[-1]["file"])}}
 
 
-def again_unsure(attrs):
+def again_unsure(attrs: deptattrs.Attrs):
     """--deliver --again を、今受けているタスク（company.ask）をまだ結果報告していないときに打ったときの、止める訳。--again は結果報告した
     タスクの続きを返す口なので、今のタスクの答えか、前に結果報告したタスク（company.delivered）の続きかを、打つ側に決めさせる。前は
     今のタスクへ黙って送り、前のタスクの続きの要約が、後から渡されたタスクの結果報告としてそのタスクを閉じた（2026-12-10。タスク 957fdb の続きが
     タスク d245a9 を閉じた。タスク 8d766c）。"""
-    ask, done = attrs.get("ask"), attrs.get("delivered")
+    ask, done = attrs.ask, attrs.delivered
     now = f"今受けているタスク（タスク番号 {ask}）はまだ結果報告していない" if ask else "今受けているタスクが無い"
     lines = [f"止めた: --again は今のタスクを結果報告した後の続きを返す口だが、{now}。どのタスクへの要約かを決めて打ち直す"]
     if ask:
@@ -100,12 +101,12 @@ def again_unsure(attrs):
     return "\n".join(lines)
 
 
-def delivered_already(attrs):
+def delivered_already(attrs: deptattrs.Attrs):
     """今受けているタスク（company.ask）を結果報告した後に、--again も --for も無く --deliver を打ったときの、止める訳。前は黙って同じタスク番号へ
     2 通目を送り、ほかのタスクの要約が完了したタスクの結果報告として依頼元に届いた（2026-10-18 の割り振り。タスク番号 311e99 の結果報告の 26 秒後に、
     別のタスク 481db2 の要約を --for を付けずに送った。my_notes の段取りのタスク b54685）。"""
-    ask = attrs["ask"]
-    inbox = attrs.get("boss-inbox")
+    ask = attrs.ask
+    inbox = attrs.boss_inbox
     if inbox and os.path.isdir(inbox) and any(r.get("kind") == "forwarded" and r.get("id") == ask for r in deliver.records(inbox)):
         return (f"止めた: 今のタスク（タスク番号 {ask}）は --forward で回して閉じた。回した先の結果か問いを返すなら --for {ask} を付けて打ち直す"
                 "（--again は要らない）")
@@ -123,12 +124,12 @@ def delivered_already(attrs):
     return "\n".join(lines)
 
 
-def for_attrs(attrs, record):
+def for_attrs(attrs: deptattrs.Attrs, record):
     """回して閉じたタスクへ結果報告するときの属性: 受けたタスクと依頼元を forwarded の行の物に替える（ほかの属性は今の場所の物）。"""
-    return {**attrs, "ask": record["id"], **{k: (record.get("boss") or {}).get(f) for k, f in askboss.BOSS_FIELDS.items()}}
+    return attrs.over({"ask": record["id"], **{k: (record.get("boss") or {}).get(f) for k, f in askboss.BOSS_FIELDS.items()}})
 
 
-def ledger_asks(attrs, ports, cwd):
+def ledger_asks(attrs: deptattrs.Attrs, ports, cwd):
     """ログの、届いたタスクと閉じていないリマインダーの番号の集まり（結果報告の未解決の質問の担当者を確かめる）。打った場所の会社と依頼元の
     受信箱から、--todo と同じく行が指すほかの会社の受信箱へたどる（ほかの会社に回したタスクも担当者に書ける）。届かなかったタスク（failed）は
     --todo が閉じた物と見て追わないので入れない。リマインダーは、後でしか起きない事を追う疑問の担当者に書け、閉じるまで --todo が
@@ -141,7 +142,7 @@ def ledger_asks(attrs, ports, cwd):
             | {i for i, r in view["reminders"].items() if not r["closed"]})
 
 
-def copy_problems(questions, attrs, ports, cwd):
+def copy_problems(questions, attrs: deptattrs.Attrs, ports, cwd):
     """持ち主の問いの写しの検査（タスク 327e3d）。頭書きの [[open]] の of（上へ返す問いの元）を、たどったログで束の id（元の問いの「結果報告の
     番号#番号」。taskcore/questions.resolve）に引いて questions の中に書き戻し、引けない物と、今のタスク（attrs の ask）の下のタスクの結果報告の
     閉じていない持ち主の問いのうち、of でも前の結果報告でも指していない物（questions.unlinked）を、止める訳の並びで返す。写して返した問いと元を
@@ -160,7 +161,7 @@ def copy_problems(questions, attrs, ports, cwd):
                 out.append(f"頭書きの open の {n} 件目の of {q['of'].strip()}: {why}")
             else:
                 q["of"] = root
-    ask_id = attrs.get("ask")
+    ask_id = attrs.ask
     if out or not ask_id:
         return out
     view = ledger.build(rows)

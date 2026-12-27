@@ -87,13 +87,13 @@ def _earlier_departments(company, name, inbox, ports):
     （同じ受け持ちへのふつうのタスクが立てた部署は数えない）。"""
     earlier = {role.per_ask_name(name, r["id"]) for r in (deliver.records(inbox) if inbox else ())
                if r.get("kind") == "start" and r.get("skill") == name and r.get("id")}
-    return [d for d in company["departments"] if d["attrs"].get("name") == name] + \
-        [d for d in company["departments"] if d["attrs"].get("name") in earlier]
+    return [d for d in company["departments"] if d["attrs"].name == name] + \
+        [d for d in company["departments"] if d["attrs"].name in earlier]
 
 
 def _still_running_line(skill, name, running):
     """前の回の部署がまだ立っているときの、起動しなかった行。"""
-    stray = skill.get("lifetime") == role.PER_ASK and running[0]["attrs"].get("name") == name
+    stray = skill.get("lifetime") == role.PER_ASK and running[0]["attrs"].name == name
     return (f"起動しなかった: 受け持ち「{name}」の前の回の部署がまだ立っている（{running[0]['path']}）。"
             + (f"per-ask の受け持ちの素の名前で立った部署（前の版の起動が立てた物）なので、--retire {name} で畳む（順番待ちのタスクは"
                "畳む前にタスクごとの部署へ回る）" if stray else
@@ -140,7 +140,7 @@ def fire(company, skill, by, found, asks):
     common = ports.git.common_dir(company["root"])
     inbox = deliver.inbox_of(common)
     running = _earlier_departments(company, name, inbox, ports)
-    resident = bool(running) and running[0]["attrs"].get("name") == name and running[0]["attrs"].get("lifecycle") == gitx.PERSISTENT
+    resident = bool(running) and running[0]["attrs"].name == name and running[0]["attrs"].lifecycle == gitx.PERSISTENT
     if running and life != role.ALWAYS and not resident:
         return 2, [_still_running_line(skill, name, running)]
     # per-ask の受け持ちは、タスクと同じく起動ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署を立てる。前は素の受け持ちの名前で

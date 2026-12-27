@@ -18,6 +18,7 @@ import os
 
 from kit import filex
 import config
+import deptattrs
 import gitx
 from ports import chat, term
 import roleload
@@ -26,10 +27,10 @@ import roster
 from nodes import provision, role, sync, tree
 
 
-def renamed(attrs, new_name, also=()):
+def renamed(attrs: deptattrs.Attrs, new_name, also=()):
     """名前を替えるときに書く former-names の値（JSON の並び。前の名前と also の名前を足し、新しい名前は外す）。足す物が無ければ None。
     今の値が読めなければ gitx.AttrError（読めないまま空として上書きすると、前の名前で宛てたタスクが届かなくなる）。"""
-    old = attrs.get("name")
+    old = attrs.name
     if (not new_name or new_name == old) and not any(also):
         return None   # 足す物が無いときは前の名前を読まない（読めない値でも、名前を替えない --desk・--reorg を止めない）
     held = gitx.former_names(attrs, strict=True)
@@ -49,7 +50,7 @@ def name_clash(companies, place, name, g):
         if os.path.realpath(g.common_dir(c["root"]) or c["root"]) != here:
             continue
         for d in c["departments"]:
-            if not filex.same(d["path"], place) and (d["attrs"].get("name") == name or name in gitx.inherited_names(d["attrs"])):
+            if not filex.same(d["path"], place) and (d["attrs"].name == name or name in gitx.inherited_names(d["attrs"])):
                 return f"{c['name']}/{d['branch'] or d['path']}"
     return None
 
@@ -76,12 +77,12 @@ class Rewrite:
     """付け替え 1 件: どの場所（place。元の clone は root）の属性を、今の値（before）から何に書き替えるか（changes。None は消す）。"""
     place: str
     root: str
-    before: dict
+    before: deptattrs.Attrs
     changes: dict
 
     def lines(self):
         """今の値と違う属性の行の並び。"""
-        return [f"- company.{k}: {self.before.get(k) or '-'} → {v or '（消す）'}" for k, v in self.changes.items() if (self.before.get(k) or None) != v]
+        return [f"- company.{k}: {self.before.value(k) or '-'} → {v or '（消す）'}" for k, v in self.changes.items() if self.before.value(k) != v]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -112,7 +113,7 @@ def write(a, ports, rewrite, report):
         print("\n".join(report.notes + [f"止めた: 属性を書けなかった（{e}）"]))
         return 1
     out = [f"{head}:"] + shown + _resync(a, ports, rewrite.place, report.notes)
-    name, old = rewrite.changes.get("name"), rewrite.before.get("name")
+    name, old = rewrite.changes.get("name"), rewrite.before.name
     if name and name != old and old:
         out.append(f"前の名前 {old} でも --land・--ask で引ける（ブランチの名前でも引ける）")
     if name and name != report.talk_name:   # 会話の名前がもうその名前なら勧めない（claude --name 窓口 で起動した窓口など）
@@ -145,7 +146,7 @@ def reorg(a, ports, cwd):
     cwd = ports.git.toplevel(cwd) or cwd   # 作業場の下のフォルダから打っても、部署の行（作業場のルート）と比べる
     attrs = ports.attrs(cwd)
     common = ports.git.common_dir(cwd)
-    if not attrs.get("role") or not common:
+    if not attrs.role or not common:
         print(f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。部署の場所から打つ"
               f"（本社の会話を窓口として名付けるなら --desk）")
         return 2
@@ -166,15 +167,15 @@ def reorg(a, ports, cwd):
         print("\n".join(notes + [f"止めた: {why}"]))
         return 2
     return write(a, ports, Rewrite(cwd, source, attrs, {**changes, **_boss_change(a), **seat}),
-                  Report(f"部署 {attrs.get('name') or cwd}（役 {the_role}）を組み直す", notes, [SEATED] if seat else [], talk_name))
+                  Report(f"部署 {attrs.name or cwd}（役 {the_role}）を組み直す", notes, [SEATED] if seat else [], talk_name))
 
 
-def _picked_role(a, shape, attrs):
+def _picked_role(a, shape, attrs: deptattrs.Attrs):
     """組み直した後の役。--role が無ければ今の役。(役の名前, 会社の形の役の項目, 止める訳か None)。"""
     if a.role:
         got, why = role.pick(shape, a.role, True)
         return role.current(shape, a.role), got, why
-    the_role = role.current(shape, attrs["role"])
+    the_role = role.current(shape, attrs.role)
     return the_role, shape["roles"].get(the_role), None
 
 
@@ -189,7 +190,7 @@ def _boss_change(a):
     return {"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None} if a.boss else {}
 
 
-def _seat_change(a, ports, attrs, notes):
+def _seat_change(a, ports, attrs: deptattrs.Attrs, notes):
     """--seat で替える属性。打った会話を部署の会話の席に付ける（手で起動した会話が席を取る決まり roleseat.hand_seat。
     会話の始まりのフックが前の会話の止まったのを見て取る物と同じ値）。席は 1 つなので、属性の会話がほかの処理で動いているか、それを
     確かめられなければ止める（--desk の席の決まりと同じ）。(止める訳か None, 替える属性。--seat が無いか、もう席に居れば空)。"""
@@ -204,17 +205,17 @@ def _seat_change(a, ports, attrs, notes):
     account = ports.caller(survey.sessions)[0] if session else None
     if not account:
         return "このコマンドを打った会話が会話の一覧に見えないので、席に付けられない（部署の作業場で動く会話の中から打つ）", {}
-    if attrs.get("session") == session:
+    if attrs.session == session:
         return None, {}   # もう席に居る（付け替える物は無い）
     why = _seat_held(attrs, survey, ports)
     return (why, {}) if why else (None, roleseat.hand_seat(session, chat.job_of(ports.env), account))
 
 
-def _seat_held(attrs, survey, ports):
+def _seat_held(attrs: deptattrs.Attrs, survey, ports):
     """部署の会話の席に、ほかの動いている会話が居るか、居ないと確かめられなければ、席に付けない訳。空いていれば None。"""
-    held, sessions_ = attrs.get("session"), survey.sessions
-    if held and attrs.get("account") and attrs["account"] not in sessions_:
-        return f"部署の会話のアカウント {attrs['account']} の会話の一覧を読めないので、前の会話（{held}）が動いているかを確かめられない"
+    held, sessions_ = attrs.session, survey.sessions
+    if held and attrs.account and attrs.account not in sessions_:
+        return f"部署の会話のアカウント {attrs.account} の会話の一覧を読めないので、前の会話（{held}）が動いているかを確かめられない"
     pid = ports.caller_pid(sessions_)
     alive = next(((acc, x) for acc, items in sessions_.items() for x in items if held and x.get("sessionId") == held
                   and x.get("state") not in roleseat.ENDED and x.get("pid") != pid), None)
@@ -240,7 +241,7 @@ def _role_changes(a, the_role, got):
     return changes
 
 
-def _name_change(a, ports, attrs, cwd, changes):
+def _name_change(a, ports, attrs: deptattrs.Attrs, cwd, changes):
     """--name で替える属性（名前と前の名前）を changes に足す。(足せたか, 会話の名前)。"""
     try:
         _, _, sessions_, _, companies, _, _ = roster.survey(a.config, ports)

@@ -353,16 +353,16 @@ class _TaskStart:
             # 本社と同じ値のまま残っている属性のうち、今回書かない物は消す（provision.copied）
             # 立っている部署の場所を開き直したとき（--task の打ち直し・--move）は、属性は部署の物なので消さない（依頼元の受信箱
             # company.boss-inbox は、ふつう本社の物と同じ値なので、消されていた。d7d50c）
-            office = {} if self.existed else ports.attrs(repo.source)
+            office = {} if self.existed else ports.git.worktree_attrs(repo.source)
             # company.pid は --desk だけが本社に書く（--desk は部署の worktree で止まる）ので、部署の場所に在れば写った物。使い直した
             # 場所（前の版で作った PR の作業場など）でも消す（残ると部署が窓口の席と見られ、役の本文を受けない）
-            copied = {**provision.copied(office, ports.attrs(prov["path"]), attrs), "pid": None}
+            copied = {**provision.copied(office, ports.git.worktree_attrs(prov["path"]), attrs), "pid": None}
             # 前の回の確認で止まった起動の印は消す（残ると、今から起動する会話もフックが印を見て attach を打ち、この後の attach と重なる）
             # 前の会話の id も消す（起動した会話の id は attach が書く）。前の id が残ったまま始まった会話を、会話の始まりのフックは手で
             # 起動した会話と見て、起動した値（company.launched）を消す（roleseat.hand_seat）
             provision.mark(prov["path"], repo.source, {**copied, **attrs, "session": None, "job": None, provision.BLOCKED_START: None}, ports.git)
             placed = ports.attrs(prov["path"])   # 書いた後の場所の属性
-            if not role.is_pr(placed) and not placed.get("base"):   # PR の部署は main に入れない
+            if not role.is_pr(placed) and not placed.base:   # PR の部署は main に入れない
                 # この部署がメインブランチを知った位置（ブランチを作ったときの origin のメインブランチ）。--land の書き換えの取り合いのゲートが、ここより後に
                 # ほかの部署が入れた行を、この部署のブランチが消していないかを見る。--land の後は入れた後のメインブランチに進む
                 known = ports.git.rev(repo.source, f"refs/remotes/origin/{ports.default_branch(repo)}")
@@ -451,6 +451,6 @@ def _order_company(source, skills, shape, ports):
         return [f"作業場を流れの順に並べられなかった（{term.NAME} を読めない: {e}）"]
     def seat_of(path):
         attrs = ports.attrs(path)
-        return role.seat(attrs, skills, shape), attrs.get("name")
+        return role.seat(attrs, skills, shape), attrs.name
     done = sync.apply_order(sync.flow_order(listed, seat_of, lambda r: skills), ports.term)
     return [f"作業場を流れの順に並べられなかった（{x['detail']}）" for x in done if x["status"] == "failed"]

@@ -18,6 +18,7 @@ import typing
 import cleankeep
 import config
 from kit import filex
+import deptattrs
 import ghx
 import gitx
 import limits
@@ -438,7 +439,7 @@ class Ports:
 
     def attrs(self, path):
         """部署（worktree）の git の属性 company.<名前>。"""
-        return self.git.worktree_attrs(path)
+        return deptattrs.Attrs.of(self.git.worktree_attrs(path))
 
     def visited(self, path):
         """その worktree の HEAD が居たことのあるブランチ → 最後に居た時刻（git の HEAD の reflog から。gitx.visited_branches）。"""

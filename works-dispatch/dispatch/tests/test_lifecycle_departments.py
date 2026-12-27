@@ -6,6 +6,7 @@ import pathlib
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from .dispatch_cases import FakePorts, pr
 import catchup_ask
 import orders
@@ -84,13 +85,13 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         self.assertIn("PR #3（u3）に、返事を待たれている人のレビューのスレッドが 2 本ある", asked[0].text)
         self.assertIn(f"→ 部署に頼んだ（タスク番号 {asked[0].ask_id}）", out)
         # 頼んだ控えは部署の属性に書く（dispatch-sent.json は 2026-12-10 に消した）
-        self.assertEqual(catchup_ask.review_of(self.g.worktree_attrs(path))["ask"], asked[0].ask_id)
+        self.assertEqual(catchup_ask.review_of(Attrs.of(self.g.worktree_attrs(path)))["ask"], asked[0].ask_id)
 
     def test_a_department_that_answered_is_asked_again_only_after_new_words(self):
         path, ports = self.owed_department()
         with self.asks_taken() as asked:
             run_main(self.cfg, ports)
-            rec = catchup_ask.review_of(self.g.worktree_attrs(path))
+            rec = catchup_ask.review_of(Attrs.of(self.g.worktree_attrs(path)))
             # 部署が結果報告した後も、頼んだ後に自分のほかの人の動きが無ければ頼み直さない。head が替わっても（部署の push）数えない
             self.g.set_worktree_attr(path, "ask", rec["ask"])
             self.g.set_worktree_attr(path, "delivered", rec["ask"])
@@ -108,7 +109,7 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         with mock.patch.object(orders, "ask", side_effect=lambda *a: (print("止めた: 名前が無い"), 1)[1]):
             rc, out = run_main(self.cfg, ports)
         self.assertIn("部署に頼めなかった（終了の値 1。次の回で頼み直す）。--ask の出力:\n  止めた: 名前が無い", out)
-        self.assertIsNone(catchup_ask.review_of(self.g.worktree_attrs(path)))
+        self.assertIsNone(catchup_ask.review_of(Attrs.of(self.g.worktree_attrs(path))))
 
     # PC の再起動で部署の窓がシェルだけになった（2026-11-01、example-app の部署「1911の詳しさの列」。タスク番号 29b389）。
     # 開かない訳の行に、窓に会話が居ないことを添える。窓には何も打たない

@@ -36,6 +36,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import deptattrs
 from nodes import role  # noqa: E402
 from ports import term  # noqa: E402
 
@@ -48,14 +49,14 @@ def label(name, account, many_accounts):
     return f"{name} {account}" if many_accounts and account else name
 
 
-def op(pane, attrs, many_accounts, current_label=None):
+def op(pane, attrs: deptattrs.Attrs, many_accounts, current_label=None):
     """1 つのペインに付ける物。{pane, label（付け直さないなら None）, display_agent, title, tokens, clear_tokens}。
     属性に無い表示名・題名・札は消す側に回す（正本から消えた物を表示に残さない）。"""
-    name = attrs.get("name")
-    want = label(name, attrs.get("account"), many_accounts) if name else None
+    name = attrs.name
+    want = label(name, attrs.account, many_accounts) if name else None
     return {"pane": pane, "label": want if want and want != current_label else None,
-            "display_agent": attrs.get("role"), "title": name,
-            "tokens": {k: attrs[k] for k in TOKENS if attrs.get(k)}, "clear_tokens": [k for k in TOKENS if not attrs.get(k)]}
+            "display_agent": attrs.role, "title": name,
+            "tokens": {k: attrs.value(k) for k in TOKENS if attrs.value(k)}, "clear_tokens": [k for k in TOKENS if not attrs.value(k)]}
 
 
 def seat_tokens(seat):
@@ -71,7 +72,7 @@ def kind_op(workspace, seat):
 
 def _target(dept):
     talking = [p for p in dept["panes"] if p.get("agent")]
-    sid = dept["attrs"].get("session")
+    sid = dept["attrs"].session
     mine = [p for p in talking if sid and p.get("agent_session") == sid]
     if mine:
         return mine
@@ -110,7 +111,7 @@ def workspace_ops(companies, workspaces):
         for d in c["departments"]:
             if d["attrs"] and d.get("workspace"):
                 # 本社（元の clone）の作業場は herdr の木の親なので、会社の名前にする（会社の名前は親の作業場にだけ出す）
-                name = c["name"] if d.get("head_office") else d["attrs"].get("name")
+                name = c["name"] if d.get("head_office") else d["attrs"].name
                 claims.setdefault(d["workspace"], []).append((name, d.get("seat")))
     out = []
     for ws, got in claims.items():

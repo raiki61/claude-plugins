@@ -9,6 +9,7 @@ import os
 from kit import filex
 import cleankeep
 import config
+import deptattrs
 import endings
 import ghx
 import gitx
@@ -64,15 +65,15 @@ class _DeptLookup:
         return {**s, "config_dir": acc.config_dir,
                 **({"state": "stopped"} if {s.get("sessionId"), s.get("id")} & set(self.assume_stopped) else {})}
 
-    def session_of(self, attrs, path):
-        if attrs.get("session"):
-            return next((self.entry(acc, s) for acc, items in self.listed.values() for s in items if s.get("sessionId") == attrs["session"]), None)
+    def session_of(self, attrs: deptattrs.Attrs, path):
+        if attrs.session:
+            return next((self.entry(acc, s) for acc, items in self.listed.values() for s in items if s.get("sessionId") == attrs.session), None)
         # 長い id（company.session）が無い部署は、短い id（company.job。会話の一覧の id）で引く。job は前の裏の会話のまま残りうるので、
         # 部署の場所でほかの会話が動いていればそちらを返す（動いているとみなして畳まない）
         here = [self.entry(acc, s) for acc, items in self.listed.values() for s in items
                 if s.get("cwd") and filex.same(s["cwd"], path)]
         live = [s for s in here if not clean.ended(s)]
-        return next(iter(live), None) or next((s for s in here if s.get("id") == attrs.get("job")), None)
+        return next(iter(live), None) or next((s for s in here if s.get("id") == attrs.job), None)
 
     def talks(self):
         # 全アカウントの会話（終わった物も）。clean.departments が部署の前の会話（--move で前のアカウントに止めて残した物）を引く
@@ -99,7 +100,7 @@ class _DeptLookup:
             self.into[path] = bool(endings.merged_into(path, ports.attrs(path), ports.git, ports.gh))
         return self.into[path]
 
-    def waiting(self, path, attrs):   # この部署が頼んで返事の来ていないタスク（--done が断るのと同じ見方。タスク番号 e7bbd1・d70b23）
+    def waiting(self, path, attrs: deptattrs.Attrs):   # この部署が頼んで返事の来ていないタスク（--done が断るのと同じ見方。タスク番号 e7bbd1・d70b23）
         ports = self.ports
         common = ports.git.common_dir(path)
         return endings.asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(path) or path) if common else []
@@ -112,21 +113,21 @@ DEPT_REASONS = {"persistent": "always の部署は畳まない", "running": "会
                 "waiting": "この部署が頼んだ返事がまだ来ていない（返事を待たずに畳むなら --retire <部署>。返事は受信箱に届き、--todo で追える）"}
 
 
-def _running_note(d, attrs, ports):
+def _running_note(d, attrs: deptattrs.Attrs, ports):
     """会話がまだ動いているので残す部署の訳に足す、段取りが止めるかを決める手がかり。返事を待つ部署（waiting）には待つタスク番号を足す
     （ほかの訳の部署には足さない）。"""
     if d["reason"] == "waiting":
         return f"。タスク番号 {'・'.join(d['waiting'])}"
     if d["reason"] != "running":
         return ""
-    if attrs.get(wakenames.RETIRE_KEPT):
-        return f"。終わりの印で畳もうとして残った: {attrs[wakenames.RETIRE_KEPT]}"
-    if attrs.get(wakenames.FINISHED):
+    if attrs.retire_kept:
+        return f"。終わりの印で畳もうとして残った: {attrs.retire_kept}"
+    if attrs.finished:
         return f"。終わりの印が有る（ターンの終わりに畳む。裏の処理が残れば、終わるか {wakestate.STOP_GRACE // 60} 分たってから畳む）"
     return _leftover_note(d, attrs, ports)
 
 
-def _leftover_note(d, attrs, ports):
+def _leftover_note(d, attrs: deptattrs.Attrs, ports):
     """終わりの印の無い、会話がまだ動いている部署の手がかり。結果報告し終えた後に何が残っているか（endings.leftover）で決める。"""
     name = d["name"] or d["branch"]
     got = endings.leftover(d["path"], attrs, ports.git, ports.gh)
@@ -142,7 +143,7 @@ def _leftover_note(d, attrs, ports):
     return f"。タスクは結果報告済みで、終わりの印（--done）が無い。止めて畳むなら --retire {name}"
 
 
-def _unlanded_note(d, attrs, ports, name, base):
+def _unlanded_note(d, attrs: deptattrs.Attrs, ports, name, base):
     """結果報告済みでブランチが入れ先（base）に入っていない部署の訳。入れ先の先頭が別のブランチに入っていればそれを添える。"""
     try:
         # 入れ先のブランチの先頭は GitHub が作った commit（マージの commit など）でローカルに無いことがあるので、取ってから比べる

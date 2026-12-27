@@ -165,8 +165,8 @@ def _find_dept(request, ports):
                                          if not hits else f" {len(hits)} つ在る（ブランチの名前で指す）"))
         return 1, None
     place, attrs = hits[0]
-    if attrs.get("name") != name and place.get("branch") != name:
-        print(f"注記: {name} は前の名前。部署の今の名前は {attrs.get('name') or '-'}")
+    if attrs.name != name and place.get("branch") != name:
+        print(f"注記: {name} は前の名前。部署の今の名前は {attrs.name or '-'}")
     return None, landplace.Dept(request.repo, found, place, attrs, name)
 
 
@@ -174,7 +174,7 @@ def _land_rules(request, ports, dept):
     """会社の形を読み、部署の役で [land] の決まりを読む。gh のアカウントも決める。取り込み方が none なら 0 で終える。
     (止めるときの終了の値, (gh のアカウントを決めた部署, 会社の形の読み, 決まり))。"""
     info = tree.read_info(dept.source, config.folder_of(request.config_path, os.environ), ports.git)
-    rules = land.read_rules(info.get("path"), dept.attrs.get("role"), info.get("text"))
+    rules = land.read_rules(info.get("path"), dept.attrs.role, info.get("text"))
     for n in info["notes"]:
         if n not in rules["problems"]:   # [land] の知らない鍵は、下の止めた訳に出す
             print(f"注記: {n}")

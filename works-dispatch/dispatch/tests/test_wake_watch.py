@@ -11,6 +11,7 @@ import types
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 import placeattrs
 import wake_check
 import wake_handoff
@@ -249,28 +250,28 @@ class Watch(unittest.TestCase):
 
     def test_talk_gone_needs_the_accounts_list_and_no_living_entry(self):
         a = {"session": "s1", "account": "p1"}
-        self.assertTrue(tree.talk_gone(a, {"p1": [{"sessionId": "s2"}]}))   # 一覧から消えた手前の会話
-        self.assertTrue(tree.talk_gone(a, {"p1": [{"sessionId": "s1", "state": "stopped"}]}))
-        self.assertFalse(tree.talk_gone(a, {"p1": [{"sessionId": "s1", "status": "idle"}]}))
-        self.assertFalse(tree.talk_gone(a, {"p1": [], "p2": [{"sessionId": "s1", "state": "done"}]}))   # --move の後のアカウント
-        self.assertFalse(tree.talk_gone(a, {"p2": []}))   # 属性のアカウントの一覧を読めていない
-        self.assertFalse(tree.talk_gone({"account": "p1"}, {"p1": []}))   # 会話の id が無い
-        self.assertFalse(tree.talk_gone(a, None))
-        self.assertFalse(tree.talk_gone({**a, wakenames.RESTARTING: "s1"}, {"p1": []}))   # 待ち受けが起動し直している途中
+        self.assertTrue(tree.talk_gone(Attrs.of(a), {"p1": [{"sessionId": "s2"}]}))   # 一覧から消えた手前の会話
+        self.assertTrue(tree.talk_gone(Attrs.of(a), {"p1": [{"sessionId": "s1", "state": "stopped"}]}))
+        self.assertFalse(tree.talk_gone(Attrs.of(a), {"p1": [{"sessionId": "s1", "status": "idle"}]}))
+        self.assertFalse(tree.talk_gone(Attrs.of(a), {"p1": [], "p2": [{"sessionId": "s1", "state": "done"}]}))   # --move の後のアカウント
+        self.assertFalse(tree.talk_gone(Attrs.of(a), {"p2": []}))   # 属性のアカウントの一覧を読めていない
+        self.assertFalse(tree.talk_gone(Attrs.of({"account": "p1"}), {"p1": []}))   # 会話の id が無い
+        self.assertFalse(tree.talk_gone(Attrs.of(a), None))
+        self.assertFalse(tree.talk_gone(Attrs.of({**a, wakenames.RESTARTING: "s1"}), {"p1": []}))   # 待ち受けが起動し直している途中
         desk = {"head_office": True, "name": "窓口", "branch": "main", "state": "idle", "queue": 1, "queue_dir": "/q", "facts": {"stalled": True}}
-        line = dept_line(**desk, talk_gone=True, attrs={"ask": "a1"})
+        line = dept_line(**desk, talk_gone=True, attrs=Attrs.of({"ask": "a1"}))
         # 受けたままのタスクを持つ会話が居ない形は --nudge で動かせないことがあるので、先に --dry-run で動かし方を見せる（unstick.seat_lost）
         self.assertIn("--nudge 窓口 --dry-run", line)
         self.assertNotIn("--dry-run", dept_line(**desk))
         self.assertNotEqual(stuck_of(line), stuck_of(dept_line(**desk)))   # 訳も、ただの待ち受けの不在と分けて出す
-        held = dept_line(queue=1, queue_dir="/q", talk_gone=True, attrs={"ask": "a1"}, facts={"stalled": True})   # 本社でない部署
+        held = dept_line(queue=1, queue_dir="/q", talk_gone=True, attrs=Attrs.of({"ask": "a1"}), facts={"stalled": True})   # 本社でない部署
         self.assertIn("--nudge 調べ --dry-run", held)
         self.assertIn("受けたままのタスクを持つ会話がもう居ない", stuck_of(held))
-        self.assertNotIn("--dry-run", dept_line(queue=1, queue_dir="/q", attrs={"ask": "a1"}, facts={"stalled": True}))   # 会話は居る
+        self.assertNotIn("--dry-run", dept_line(queue=1, queue_dir="/q", attrs=Attrs.of({"ask": "a1"}), facts={"stalled": True}))   # 会話は居る
 
     def test_seat_lost_is_only_where_a_line_or_attach_cannot_raise_a_waiter(self):
         attrs = {"session": "s1", "ask": "a1", "boss-inbox": scratch()}
-        office = {"head_office": True, "talk_gone": True, "attrs": attrs, "panes": [{"pane_id": "w1:p1", "agent_session": "s2"}]}
+        office = {"head_office": True, "talk_gone": True, "attrs": Attrs.of(attrs), "panes": [{"pane_id": "w1:p1", "agent_session": "s2"}]}
         said = unstick.seat_lost(office, "w1:p1")
         for part in ("w1:p1", "s2", "a1", "--desk", "--deliver"):   # 窓と会話を名指し、席に付いて受けたタスクを結果報告する手を言う
             self.assertIn(part, said)
@@ -290,12 +291,12 @@ class Watch(unittest.TestCase):
         self.assertIsNone(unstick.seat_lost(dept, None))   # 部署は attach で戻す（revive）
         self.assertIsNone(unstick.seat_lost({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
         self.assertIsNone(unstick.seat_lost({**office, "talk_gone": False}, "w1:p1"))
-        self.assertIsNone(unstick.seat_lost({**office, "attrs": {**attrs, "delivered": "a1"}}, "w1:p1"))   # 結果報告済みはいつもの道
+        self.assertIsNone(unstick.seat_lost({**office, "attrs": Attrs.of({**attrs, "delivered": "a1"})}, "w1:p1"))   # 結果報告済みはいつもの道
 
     def test_vacant_desk_says_how_asks_reach_a_desk_whose_seated_talk_is_gone(self):
         # 本社の窓口の席の会話がもう居ないときは「窓口の会話の次のターンの終わりに張られる」と言わない（タスク番号 cbc737）
         attrs = {"session": "s1", "pid": "7"}
-        office = {"head_office": True, "talk_gone": True, "attrs": attrs, "panes": [{"pane_id": "w1:p1", "agent_session": "s2"}]}
+        office = {"head_office": True, "talk_gone": True, "attrs": Attrs.of(attrs), "panes": [{"pane_id": "w1:p1", "agent_session": "s2"}]}
         said = unstick.vacant_desk(office, "w1:p1", wakequeue.Spot(self.inbox, self.place))
         self.assertIn("窓口の席の会話 s1 はもう終わっている", said)
         self.assertIn("窓 w1:p1 の会話 s2 は席に付いていないので、その会話のターンの終わりにも窓口の待ち受けは張られない", said)
@@ -313,14 +314,14 @@ class Watch(unittest.TestCase):
         self.assertIsNone(unstick.vacant_desk({**office, "head_office": False}, "w1:p1"))
         self.assertIsNone(unstick.vacant_desk({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
         line = dept_line(head_office=True, name="窓口", branch="main", state="idle", queue=1, queue_dir="/q", talk_gone=True,
-                         attrs=attrs, facts={"stalled": True})
+                         attrs=Attrs.of(attrs), facts={"stalled": True})
         self.assertIn("! 渡す待ち受けが居ない（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない）"
                       "（--nudge 窓口 --dry-run で動かし方を見る）", line)
 
     def test_seat_state_compares_the_window_talk_with_the_seated_talk(self):
         # 席の会話（company.session）がもう居ないときだけ、窓の会話を席の会話と比べて形を決める。seat_lost と vacant_desk はこの形から言葉を組む
         def seat(head, gone=True, panes=(("w1:p1", "s2"),)):
-            return {"head_office": head, "talk_gone": gone, "attrs": {"session": "s1"},
+            return {"head_office": head, "talk_gone": gone, "attrs": Attrs.of({"session": "s1"}),
                     "panes": [{"pane_id": p, "agent_session": s} for p, s in panes]}
         table = ((seat(True), "w1:p1", ("desk_other", "s2")),
                  (seat(False), "w1:p1", ("dept_other", "s2")),
@@ -351,16 +352,16 @@ class Watch(unittest.TestCase):
                  ({}, done, {}, "fine"))
         for extra, attrs, seen, want in table:
             with self.subTest(dept=extra, attrs=attrs, seen=seen):
-                kind, x = unstick.dept_state({**extra, "attrs": attrs}, {**seen, "queue": 1})
+                kind, x = unstick.dept_state({**extra, "attrs": Attrs.of(attrs)}, {**seen, "queue": 1})
                 self.assertEqual(kind, want)
                 self.assertIn(kind, nudges.NUDGE)
-                self.assertEqual((x["task"], x["away"], x["queue"]), (wake.pending(attrs), bool(seen.get("talk_away")), 1))
-                line = dept_line(queue=1, queue_dir="/q", attrs=attrs, facts=seen, **extra)
+                self.assertEqual((x["task"], x["away"], x["queue"]), (wake.pending(Attrs.of(attrs)), bool(seen.get("talk_away")), 1))
+                line = dept_line(queue=1, queue_dir="/q", attrs=Attrs.of(attrs), facts=seen, **extra)
                 self.assertEqual("! " in line, kind in unstick.STUCK)   # 止まっている形だけが警告と動かす手を出す
                 (self.assertIn if x["away"] else self.assertNotIn)("・会話が居ない", line)
                 # 窓に会話が居ない部署に「--nudge で戻す」と出すのは、--nudge が戻す形（止まっている・away）だけ
                 (self.assertIn if kind in unstick.STUCK + ("away",) else self.assertNotIn)("--nudge 調べ で戻", line)
-        gone = {"talk_gone": True, "head_office": True, "attrs": {**task, "session": "s1"}}
+        gone = {"talk_gone": True, "head_office": True, "attrs": Attrs.of({**task, "session": "s1"})}
         kind, x = unstick.dept_state(gone, {"stalled": True})
         self.assertEqual((kind, x["holder_gone"], x["seat_vacant"], x["session"]), ("stalled", True, True, "s1"))
         self.assertIn("a0", unstick.stuck_text(kind, x))   # 受けたままのタスクと居ない会話を名指す
@@ -378,8 +379,8 @@ class Watch(unittest.TestCase):
         self.assertEqual(wake.held(self.inbox, os.path.dirname(cwd) + os.sep + os.path.basename(cwd), self.place),
                          "窓を確かめられない")
         self.assertIsNone(wake.held(self.inbox, scratch(), self.place))   # ほかの場所の行
-        self.assertIsNone(wake.held(self.inbox, cwd, self.place, {"ask": "a9"}))   # 取ったタスクをまだ結果報告していない（--take）
-        self.assertEqual(wake.held(self.inbox, cwd, self.place, {"ask": "a9"}, gone=True), "窓を確かめられない")   # 受けた会話がもう居ない
+        self.assertIsNone(wake.held(self.inbox, cwd, self.place, Attrs.of({"ask": "a9"})))   # 取ったタスクをまだ結果報告していない（--take）
+        self.assertEqual(wake.held(self.inbox, cwd, self.place, Attrs.of({"ask": "a9"}), gone=True), "窓を確かめられない")   # 受けた会話がもう居ない
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, "s2", os.getpid()), "t", 0)
         self.assertIsNone(wake.held(self.inbox, cwd, self.place))   # 前の会話の行（/clear で会話が替わった）
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, "s1", os.getpid()), "t", 0)
@@ -420,8 +421,8 @@ class Watch(unittest.TestCase):
         self.assertEqual(wake.read_new(self.log, 0), ([], 0, []))
 
     def test_addresses_take_the_name_then_former_names(self):
-        self.assertEqual(wakenames.addresses("co", {"name": "調べ"}, ["前", "調べ"]), ["co/調べ", "co/前"])
-        self.assertEqual(wakenames.addresses("co", {}, ["前"]), [])
+        self.assertEqual(wakenames.addresses("co", Attrs.of({"name": "調べ"}), ["前", "調べ"]), ["co/調べ", "co/前"])
+        self.assertEqual(wakenames.addresses("co", Attrs.of({}), ["前"]), [])
 
 
 class HookPlan(HookBase):
@@ -462,7 +463,7 @@ class HookPlan(HookBase):
         cwd, env = cwd or self.place, env or self.env
         payload = {"cwd": cwd, "session_id": "s9", "hook_event_name": "SessionStart", "source": source}
         return (wake_hook.plan(payload, env=env, parent=lambda: 8, same=same),
-                roleseat.renews(payload, cwd, self.g.worktree_attrs(cwd), env, lambda a: same(a.get("pid"))))
+                roleseat.renews(payload, cwd, Attrs.of(self.g.worktree_attrs(cwd)), env, lambda a: same(a.get("pid"))))
 
     def test_a_restarted_department_talk_is_followed_whichever_hook_reads_first(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
@@ -494,7 +495,7 @@ class HookPlan(HookBase):
                 return listed
             with mock.patch.object(chat, "sessions", sessions):
                 got, renews = self.start("startup")
-                return got, renews, roleseat.seated(payload, self.place, attrs, env=self.env)
+                return got, renews, roleseat.seated(payload, self.place, Attrs.of(attrs), env=self.env)
         alive = [{"sessionId": "s1", "pid": 10, "state": "working"}]
         for gone in ([], [{**alive[0], "state": "stopped"}], [{"sessionId": "s7", "pid": 11, "status": "idle"}]):
             got, renews, seated = start(gone)
@@ -509,10 +510,10 @@ class HookPlan(HookBase):
         p3 = types.SimpleNamespace(name="p3", config_dir="/x/p3", command="claude-p3")
         hand = {"session": "s9", wakenames.LAUNCHED: None, wakenames.RESTART_KEPT: None}
         with mock.patch.object(roleseat, "_accounts", lambda *a: [p3]):
-            self.assertEqual(roleseat.seat_marks(payload, attrs, {}), {**hand, "job": None})   # 設定に無いアカウントなら替えない
-            self.assertEqual(roleseat.seat_marks(payload, attrs, {chat.JOB_ENV: "/x/jobs/k2", chat.CONFIG_ENV: "/x/p3"}),
+            self.assertEqual(roleseat.seat_marks(payload, Attrs.of(attrs), {}), {**hand, "job": None})   # 設定に無いアカウントなら替えない
+            self.assertEqual(roleseat.seat_marks(payload, Attrs.of(attrs), {chat.JOB_ENV: "/x/jobs/k2", chat.CONFIG_ENV: "/x/p3"}),
                              {**hand, "job": "k2", "account": "p3"})
-        self.assertEqual(roleseat.seat_marks({**payload, "source": "clear"}, attrs, {}), {"session": "s9", "job": "j1"})
+        self.assertEqual(roleseat.seat_marks({**payload, "source": "clear"}, Attrs.of(attrs), {}), {"session": "s9", "job": "j1"})
 
     def test_a_new_talk_does_not_take_the_desk_seat(self):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": "7"}, self.g)
@@ -539,7 +540,7 @@ class HookPlan(HookBase):
             payload = {"cwd": self.place, "session_id": "s9", "hook_event_name": "SessionStart", "source": source}
             with mock.patch.object(chat, "sessions", lambda *a, **k: listed):
                 got, renews = self.start(source, env=env)
-                return got, renews, roleseat.seated(payload, self.place, attrs, env=env)
+                return got, renews, roleseat.seated(payload, self.place, Attrs.of(attrs), env=env)
         running = [{"sessionId": "s1", "pid": 10, "state": "working"}]
         for source in roleseat.RENEWED + ("startup",):
             self.assertEqual(start(source, "20", running), (None, False, False), source)   # 部署の会話は処理 10 で動いている
@@ -604,9 +605,9 @@ class HookPlan(HookBase):
         os.makedirs(self.inbox, exist_ok=True)
         self.assertIsNone(vacant(running=lambda pid: True))   # 席の会話の処理がまだ動いている
         self.assertIsNone(vacant(sid="s1"))   # 席の会話そのもの
-        self.assertIsNone(vacant(attrs_of=lambda cwd: {"role": "窓口", "name": "窓口", "session": "s1"}))   # 処理の番号の無い席
+        self.assertIsNone(vacant(attrs_of=lambda cwd: Attrs.of({"role": "窓口", "name": "窓口", "session": "s1"})))   # 処理の番号の無い席
         # 部署の場所（本社の clone でない worktree）の会話には張らない
-        self.assertIsNone(vacant(cwd=self.place, attrs_of=lambda cwd: {"role": "作業", "name": "調べ", "session": "s1", "pid": "7"}))
+        self.assertIsNone(vacant(cwd=self.place, attrs_of=lambda cwd: Attrs.of({"role": "作業", "name": "調べ", "session": "s1", "pid": "7"})))
         wakemark.claim(wakemark.Seat(self.inbox, place, ["co/窓口"], "s1", os.getpid()), "t", time.time())
         self.assertIsNone(vacant())   # 席の待ち受けの印の会話が生きている
         os.remove(wakemark.mark_path(self.inbox, place))
@@ -658,7 +659,7 @@ class HookPlan(HookBase):
 
         def tick(seconds):
             clock[0] += wake.BEAT
-        self.assertEqual(watch(pause=tick, now=lambda: clock[0], attrs_of=lambda cwd: {"session": "s9"})[0], 0)
+        self.assertEqual(watch(pause=tick, now=lambda: clock[0], attrs_of=lambda cwd: Attrs.of({"session": "s9"}))[0], 0)
 
     def test_a_vacant_desk_seat_is_not_watched_on_windows(self):
         # Windows では席の会話の処理が動いているかを見られない（chat_proc.running がいつも偽）ので、席が空いたと見ずに張らない
@@ -709,13 +710,13 @@ class HookPlan(HookBase):
         self.assertNotIn("a1", text.splitlines()[0])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "held"], [])
         # 次のタスクを受けた後も、同じ会話が前のタスクで出した子は数える
-        self.assertEqual(wake_knot.open_children(self.plan(), self.g.worktree_attrs(self.place)), ["c1"])
+        self.assertEqual(wake_knot.open_children(self.plan(), Attrs.of(self.g.worktree_attrs(self.place))), ["c1"])
         provision.mark(self.place, self.src, {"session": "s2"}, self.g)   # compact・resume で会話の id が替わっても数える
-        self.assertEqual(wake_knot.open_children(self.plan(sid="s2"), self.g.worktree_attrs(self.place)), ["c1"])
+        self.assertEqual(wake_knot.open_children(self.plan(sid="s2"), Attrs.of(self.g.worktree_attrs(self.place))), ["c1"])
         # 空にしてから渡したタスク（kept の無い handed）より前の物は、前の会話の子なので数えない
         deliver.log(self.inbox, {"kind": "handed", "id": "a2", "at": 9, "place": self.place, "session": "s3"})
         provision.mark(self.place, self.src, {"session": "s3", "ask": "a2"}, self.g)
-        self.assertEqual(wake_knot.open_children(self.plan(sid="s3"), self.g.worktree_attrs(self.place)), [])
+        self.assertEqual(wake_knot.open_children(self.plan(sid="s3"), Attrs.of(self.g.worktree_attrs(self.place))), [])
 
     def test_children_count_only_since_the_ask_and_close_only_in_what_the_waiter_has_read(self):
         attrs = {"name": "調べ", "ask": "a0"}
@@ -725,15 +726,15 @@ class HookPlan(HookBase):
         log({"kind": "ask", "id": "old", "status": "queued", "at": 1, "from": {"name": "調べ", "place": self.place}})   # 前の会話の古いタスク
         log({"kind": "handed", "id": "a0", "at": 5, "place": self.place})
         log({"kind": "ask", "id": "c1", "status": "queued", "at": 6, "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}})
-        self.assertEqual(wake_knot.open_children(got, attrs), ["c1"])   # 今のタスクを受けた後の物だけ（作業場の下のフォルダも）
+        self.assertEqual(wake_knot.open_children(got, Attrs.of(attrs)), ["c1"])   # 今のタスクを受けた後の物だけ（作業場の下のフォルダも）
         place = self.g.git_dir(self.place)
         size = os.path.getsize(os.path.join(self.inbox, wakenames.LOG))
         os.makedirs(os.path.dirname(wakestate.pos_path(self.inbox, place)), exist_ok=True)
         pathlib.Path(wakestate.pos_path(self.inbox, place)).write_text(str(size))   # 待ち受けはここまで読んだ
         log({"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 7})
-        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_handoff.read_part(got)), ["c1"])   # 返事をまだ会話が受けていない
+        self.assertEqual(wake_knot.open_children(got, Attrs.of(attrs), read=wake_handoff.read_part(got)), ["c1"])   # 返事をまだ会話が受けていない
         pathlib.Path(wakestate.pos_path(self.inbox, place)).write_text(str(os.path.getsize(os.path.join(self.inbox, wakenames.LOG))))
-        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_handoff.read_part(got)), [])
+        self.assertEqual(wake_knot.open_children(got, Attrs.of(attrs), read=wake_handoff.read_part(got)), [])
 
 
 if __name__ == "__main__":

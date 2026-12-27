@@ -11,6 +11,7 @@ import types
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 import boardsettle
 import deliver_close
 import roleopen
@@ -42,17 +43,17 @@ class OwnerOpen(unittest.TestCase):
         self.other = os.path.join(self.tmp, "other", ".git", "company", "inbox")
         os.makedirs(self.other)
         self.now = 1000.0
-        self.ports = types.SimpleNamespace(git=self.g, attrs=self.g.worktree_attrs, env={}, now=lambda: self.now)
+        self.ports = types.SimpleNamespace(git=self.g, attrs=lambda cwd: Attrs.of(self.g.worktree_attrs(cwd)), env={}, now=lambda: self.now)
 
     def deliver_to(self, inbox, did, place, ask_id=None):
         """--deliver が書くのと同じ形の結果報告の行を inbox に書き、作業場が部署なら書いた先を控える（deliver_close.sent_to）。"""
         path = deliver.put(inbox, f"{did}-deliver.md", summary(QUESTION))
         deliver.log(inbox, {"id": did, "kind": "deliver", "ask": ask_id, "at": self.now, "status": "sent", "from": {"name": "設計", "place": place},
                             "to": {"name": "相談"}, "file": path, "holders": [{"holder": OWNER_KEYS["owner:choose"], "ask": None}]})
-        return deliver_close.sent_to(deliver_close.Dept(self.ports, place, self.g.common_dir(place), self.g.worktree_attrs(place)), inbox)
+        return deliver_close.sent_to(deliver_close.Dept(self.ports, place, self.g.common_dir(place), Attrs.of(self.g.worktree_attrs(place))), inbox)
 
     def note(self, sid=SID):
-        return roleopen.owner_open({"session_id": sid}, self.dept, self.g.worktree_attrs(self.dept), "RUN", git=self.g)
+        return roleopen.owner_open({"session_id": sid}, self.dept, Attrs.of(self.g.worktree_attrs(self.dept)), "RUN", git=self.g)
 
     def settle(self, target):
         a = argparse.Namespace(settle=[target], before=None, text="持ち主が A と答えた", dry_run=False, copies=False, answer=False, config=None)
@@ -93,7 +94,7 @@ class OwnerOpen(unittest.TestCase):
         self.deliver_to(self.other, "20261206-075041-111111", self.dept)
         self.deliver_to(self.other, "20261206-083435-222222", self.dept)
         self.deliver_to(own, "20261206-084714-333333", self.dept)
-        self.assertEqual(deliver.delivered_to(self.g.worktree_attrs(self.dept)), [self.other, own])
+        self.assertEqual(deliver.delivered_to(Attrs.of(self.g.worktree_attrs(self.dept))), [self.other, own])
         got = self.note()
         for did in ("20261206-075041-111111", "20261206-083435-222222", "20261206-084714-333333"):
             self.assertIn(f"`{did}#1`", got)

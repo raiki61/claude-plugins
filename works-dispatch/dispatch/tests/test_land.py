@@ -15,6 +15,7 @@ import subprocess
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import gitx
 import landafter
@@ -549,7 +550,7 @@ class Leftover(LandCase):
             git("-C", source, "worktree", "remove", path)
         self.ports.term.remove_worktree = remove_worktree
         # 部署 a の属性は試験の表に、入れた印だけ本物の git から足す。部署 b は名前と会話だけ
-        self.ports.attrs = lambda path: (
+        self.ports.attrs = lambda path: Attrs.of(
             {**self.ports._attrs, **{k: v for k, v in gitx.worktree_attrs(path).items() if k == "landed"}}
             if os.path.realpath(path) == os.path.realpath(self.w.dept) else
             {"name": "b", "session": "s2", "role": "worker"} if os.path.realpath(path) == os.path.realpath(self.b) else {})

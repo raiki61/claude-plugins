@@ -74,6 +74,7 @@ import pathlib
 import shlex
 import sys
 import tempfile
+import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -141,21 +142,21 @@ def _append_line(path, line):
         f.write(line + "\n")
 
 
-def put_env(attrs, env):
+def put_env(attrs: deptattrs.Attrs, env):
     """部署の gh のアカウントの鍵を、会話の Bash の GH_TOKEN に入れる 1 行を CLAUDE_ENV_FILE に足す（もう在れば足さない）。"""
     path = env.get(chat.ENV_FILE)
-    if not attrs.get("gh-user") or not path:
+    if not attrs.gh_user or not path:
         return
-    _append_line(path, role.env_line(attrs["gh-user"]))
+    _append_line(path, role.env_line(attrs.gh_user))
 
 
-def put_tmpdir(attrs, env, posix=os.name != "nt"):
+def put_tmpdir(attrs: deptattrs.Attrs, env, posix=os.name != "nt"):
     """部署の会話の Bash の一時の置き場（TMPDIR）を、その会話の裏の処理の置き場の中（$CLAUDE_JOB_DIR/tmp/tmpdir）に向ける 1 行を
     CLAUDE_ENV_FILE に足す（タスク 96620c。部署が /tmp に置いた venv や build の物が会話の後も残り、/ を埋めた）。その場所は会話を消すと
     一緒に消え、部署を畳むときの一時の置き場の写し（cleankeep.keep_tmp）も写さない。足した場所を返す。部署でない・裏の会話でない
     （CLAUDE_JOB_DIR が無い）・Windows（Git Bash に Windows の形のパスを渡さない）ときは足さずに None。"""
     path, job = env.get(chat.ENV_FILE), env.get(chat.JOB_ENV)
-    if not attrs.get("role") or not path or not job or not posix:
+    if not attrs.role or not path or not job or not posix:
         return None
     where = os.path.join(job, "tmp", cleankeep.TMPDIR_NAME)
     os.makedirs(where, exist_ok=True)
@@ -163,23 +164,23 @@ def put_tmpdir(attrs, env, posix=os.name != "nt"):
     return where
 
 
-def text_for(cwd, env=os.environ, attrs=None):
+def text_for(cwd, env=os.environ, attrs: deptattrs.Attrs | None = None):
     """その場所で足す文。部署でなければ None。"""
-    attrs = gitx.worktree_attrs(cwd) if attrs is None else attrs
-    if not attrs.get("role"):
+    attrs = placeattrs.read(cwd) if attrs is None else attrs
+    if not attrs.role:
         return None
     got = roleshape.shape_at(cwd, attrs, env)
     if not got:
         return None
     root, info, shape = got
-    name = role.current(shape, attrs["role"])
+    name = role.current(shape, attrs.role)
     company = info.get("name") or os.path.basename(os.path.normpath(root))
-    duty = next((x for x in info.get("skills", []) if attrs.get("name") and x.get("name") == attrs["name"]), None) \
-        or role.asked_of(info.get("skills", []), attrs.get("name"))   # タスクごとの部署（per-ask）は受け持ちの名前で始まる
+    duty = next((x for x in info.get("skills", []) if attrs.name and x.get("name") == attrs.name), None) \
+        or role.asked_of(info.get("skills", []), attrs.name)   # タスクごとの部署（per-ask）は受け持ちの名前で始まる
     head_office = gitx.is_main_worktree(cwd) is True
-    text = role.context(name, role.entry(shape, name), role.Membership(company, duty, head_office, attrs.get("lifecycle")), shape["shared"])
-    if attrs.get("name"):
-        text += commands_text(attrs["name"], attrs.get("lifecycle") != gitx.PERSISTENT, desk=head_office)
+    text = role.context(name, role.entry(shape, name), role.Membership(company, duty, head_office, attrs.lifecycle), shape["shared"])
+    if attrs.name:
+        text += commands_text(attrs.name, attrs.lifecycle != gitx.PERSISTENT, desk=head_office)
     text += "\n\n" + OTHER_REPO.format(run=RUN)   # 名前の無い部署・窓口にも足す
     problems = info.get("problems", []) + shape["problems"]
     if problems:
@@ -214,7 +215,7 @@ def commands_text(dept, ephemeral, desk=False):
 PARKED_HEAD = "\n\nこの部署が回答待ちのまま保留にしたタスク（今のタスクとは別。ログでは回答待ちのまま閉じていない）:\n"
 
 
-def parked_text(attrs):
+def parked_text(attrs: deptattrs.Attrs):
     """保留にしたタスク（--wait --park）が在れば、会話の始まりに足す行。/clear の後の会話も、回答待ちのタスクと返し方を知る。"""
     parked = deliver.parked_of(attrs)
     if not parked:
@@ -230,13 +231,13 @@ OVER_HEAD = ("（works-dispatch: この文は {chars:,} 字で、フックの上
              "続きの手順が落ちているので、下に示された置き場のファイルを Read で全部読んでから進める）")
 
 
-def note_size(text, cwd, attrs):
+def note_size(text, cwd, attrs: deptattrs.Attrs):
     """部署か窓口に足す役の文 text の字数を受信箱に控える（health.note_size。上限を超えていれば書き、収まれば消す）。書けなくても止めない。
     役の文を作り直したとき（SessionStart と、changed が今の文を足すとき）に呼ぶ。"""
     try:
         here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
         if here and common:
-            health.note_size(deliver.inbox_of(common), here, attrs.get("name") or attrs.get("role"), len(text))
+            health.note_size(deliver.inbox_of(common), here, attrs.name or attrs.role, len(text))
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 役の本文の字数を控えられなかった（{e}）", file=sys.stderr)
 
@@ -248,23 +249,23 @@ def fit(text):
     return OVER_HEAD.format(chars=len(text), limit=chat.CONTEXT_LIMIT, preview=chat.CONTEXT_PREVIEW) + "\n" + text
 
 
-def hint_for(cwd, env=os.environ, attrs=None, title=None):
+def hint_for(cwd, env=os.environ, attrs: deptattrs.Attrs | None = None, title=None):
     """部署でない会話に足す頼み方の 1 行（HINT）。本社の、窓口の名前（company.name か前の名前）を付けて起動した窓口でない会話
     （title は claude --name の名前）には、窓口の席を取り直す 1 行（DESK_HINT）を足す。名前の無い試し（claude -p）やほかの会話には
     足さない（読んだ試しが --desk で席を取りうる。53d5d1・6be241）。会社の場所でなければ None。"""
     common = gitx.common_dir(cwd)
     if not common:
         return None
-    attrs = gitx.worktree_attrs(cwd) if attrs is None else attrs
+    attrs = placeattrs.read(cwd) if attrs is None else attrs
     root = gitx.root_of(common)
-    info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.config, env), gitx)
     if not info.get("source"):
         return None
     text = HINT.format(company=tree.company_name(root, info), run=RUN, other=OTHER_REPO.format(run=RUN))
     here = gitx.git_dir(cwd)
-    named = bool(title) and title in [attrs.get("name"), *gitx.former_names(attrs)]
-    if attrs.get("role") and named and here and filex.same(here, common):   # 本社で、席は別の会話が持つ
-        text += "\n" + DESK_HINT.format(name=attrs.get("name") or attrs["role"], session=attrs.get("session") or "-", run=RUN)
+    named = bool(title) and title in [attrs.name, *gitx.former_names(attrs)]
+    if attrs.role and named and here and filex.same(here, common):   # 本社で、席は別の会話が持つ
+        text += "\n" + DESK_HINT.format(name=attrs.name or attrs.role, session=attrs.session or "-", run=RUN)
     return text
 
 
@@ -307,13 +308,13 @@ CHANGED_MARK = "works-dispatch:role-changed"   # 会話の記録から足し直�
 CHANGED_HEAD = f"（{CHANGED_MARK}）この会話の役の本文が替わったので、今の物に読み替える（前に足された役の本文より、こちらが先）:"
 
 
-def changed(payload, env=os.environ, attrs=None):
+def changed(payload, env=os.environ, attrs: deptattrs.Attrs | None = None):
     """この会話に前に足した文と、その場所の役に今足す文が違えば、足す字（CHANGED_HEAD と今の文）。同じか役の無い場所なら None。"""
     sid, cwd = payload.get("session_id"), payload.get("cwd") or os.getcwd()
     if not sid:
         return None
-    attrs = gitx.worktree_attrs(cwd) if attrs is None else attrs
-    if not attrs.get("role") or not placeattrs.own_talk(attrs, payload):
+    attrs = placeattrs.read(cwd) if attrs is None else attrs
+    if not attrs.role or not placeattrs.own_talk(attrs, payload):
         return None   # 部署でない場所か、場所の属性の会話でない会話（本社の持ち主のほかの会話など）
     text = text_for(cwd, env, attrs)
     if not text:
@@ -325,13 +326,13 @@ def changed(payload, env=os.environ, attrs=None):
     return f"{CHANGED_HEAD}\n{text}"
 
 
-def late_hint(payload, cwd, attrs, env=os.environ, seated_=None):
+def late_hint(payload, cwd, attrs: deptattrs.Attrs, env=os.environ, seated_=None):
     """この会話にまだ何も足していない（控えが無い）、役の本文を受けない会話で、場所が会社なら HINT。足したら控えを書く。
     会社になる前から動いている会話に、会社になった後のターンで届ける。"""
     sid = payload.get("session_id")
     if not sid or os.path.exists(seen_path(sid, env)):
         return None
-    if attrs.get("role") and (seated_ or (lambda *a: roleseat.seated(*a, env=env)))(payload, cwd, attrs):
+    if attrs.role and (seated_ or (lambda *a: roleseat.seated(*a, env=env)))(payload, cwd, attrs):
         return None   # 部署か窓口の会話（役の本文は changed が足す）
     text = hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
@@ -348,10 +349,10 @@ def prompt(stdin=sys.stdin, env=os.environ):
         print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return 0
     cwd = payload.get("cwd") or os.getcwd()
-    attrs = gitx.worktree_attrs(cwd)
+    attrs = placeattrs.read(cwd)
     try:
         if roleshape.rename_role(cwd, attrs, env):
-            attrs = gitx.worktree_attrs(cwd)
+            attrs = placeattrs.read(cwd)
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 役の名前を書き直せなかった（{e}）", file=sys.stderr)
     text = changed(payload, env, attrs) or late_hint(payload, cwd, attrs, env)
@@ -366,7 +367,7 @@ def prompt(stdin=sys.stdin, env=os.environ):
     return 0
 
 
-def _take_seat_safely(payload, cwd, attrs, env):
+def _take_seat_safely(payload, cwd, attrs: deptattrs.Attrs, env):
     """席の取り合い（take_seat）を、書けなくても会話を止めずに回す。返しは (属性, 先に居る会話, 足す訳の行)。"""
     held, seat_notes = None, []
     try:
@@ -376,19 +377,19 @@ def _take_seat_safely(payload, cwd, attrs, env):
     return attrs, held, seat_notes
 
 
-def _rewrite_attrs(payload, cwd, attrs, env):
+def _rewrite_attrs(payload, cwd, attrs: deptattrs.Attrs, env):
     """会話の id と役の名前を書き直す。返しは (属性, 書いた物の 2 項 [会話の id, 役の名前])。"""
     wrote = [None, None]
     try:
         wrote = [roleseat.refresh_session(payload, cwd, attrs, env=env), roleshape.rename_role(cwd, attrs, env)]
         if any(wrote):
-            attrs = gitx.worktree_attrs(cwd)
+            attrs = placeattrs.read(cwd)
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 部署の会話の id か役の名前を書き直せなかった（{e}）", file=sys.stderr)
     return attrs, wrote
 
 
-def _put_env_files(attrs, env):
+def _put_env_files(attrs: deptattrs.Attrs, env):
     """会話の Bash の環境（GH_TOKEN と TMPDIR）を整える。返しは TMPDIR を向けた置き場（向けなければ None）。"""
     try:
         put_env(attrs, env)
@@ -402,9 +403,9 @@ def _put_env_files(attrs, env):
     return tmp
 
 
-def _base_text(payload, cwd, env, attrs):
+def _base_text(payload, cwd, env, attrs: deptattrs.Attrs):
     """足す本文を作り、控える。返しは (本文, 部署の会話か)。"""
-    dept = bool(attrs.get("role")) and roleseat.seated(payload, cwd, attrs, env=env)
+    dept = bool(attrs.role) and roleseat.seated(payload, cwd, attrs, env=env)
     text = text_for(cwd, env, attrs) if dept else hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
         # 控えるのは引き継ぎの一行を付ける前の本文（次の発言の changed は text_for と比べるので、一行込みで控えると
@@ -413,13 +414,13 @@ def _base_text(payload, cwd, env, attrs):
     return text, dept
 
 
-def _append_notes(text, cwd, attrs, flags):
+def _append_notes(text, cwd, attrs: deptattrs.Attrs, flags):
     """本文の後ろに、席の引き継ぎ・TMPDIR・席の訳の行を足す。flags は (部署の会話か, 会話の id を書いたか, TMPDIR の置き場, 席の訳の行)。"""
     dept, wrote_session, tmp, seat_notes = flags
     if text and wrote_session and gitx.is_main_worktree(cwd) is True:
         # 本社の窓口の会話が /clear などで会話の id を替えた: 席はこのフックが引き継いだと会話に知らせる（窓口が空にした後に毎回
         # --desk --dry-run を打って確かめなくてよい。c52730 の 6）
-        text += (f"\n（窓口 {attrs.get('name') or '-'} の席はこの会話に引き継いだ: 属性の会話の id（company.session）をこの会話の id に"
+        text += (f"\n（窓口 {attrs.name or '-'} の席はこの会話に引き継いだ: 属性の会話の id（company.session）をこの会話の id に"
                  "書き直した。--desk を打ち直さなくてよい）")
     if text and dept and tmp:
         text += "\n\n" + TMPDIR_NOTE.format(where=tmp)
@@ -437,7 +438,7 @@ def main(stdin=sys.stdin, env=os.environ):
         print(chat.added_context(chat.START, roleseat.STANDDOWN_AGAIN))
         return 0
     cwd = payload.get("cwd") or os.getcwd()
-    attrs, held, seat_notes = _take_seat_safely(payload, cwd, gitx.worktree_attrs(cwd), env)
+    attrs, held, seat_notes = _take_seat_safely(payload, cwd, placeattrs.read(cwd), env)
     if held:
         return roleseat.stand_down(held, attrs, env)
     attrs, wrote = _rewrite_attrs(payload, cwd, attrs, env)

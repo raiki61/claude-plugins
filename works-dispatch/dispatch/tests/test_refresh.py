@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import unittest
 
+from deptattrs import Attrs
 from . import DISPATCH
 from . import fakegit
 from .wake_cases import Window
@@ -84,10 +85,10 @@ class Node(unittest.TestCase):
     def test_waits_for_the_clear_typed_by_the_other_hook(self):
         # 待ち受けのフックが同じターンの終わりに /clear を打つ会話では、その後に打つ（2 つの打ち込みを重ねない）
         attrs = {"role": "担当", "ask": "a1", "delivered": "a1", "fresh": role.FRESH}
-        self.assertTrue(refresh.clearing(attrs))
-        self.assertTrue(refresh.clearing({"rest": "s1"}))
-        self.assertFalse(refresh.clearing({**attrs, "cleared": "a1"}))
-        self.assertFalse(refresh.clearing({**attrs, "delivered": "a0"}))   # 結果報告前は空にしない
+        self.assertTrue(refresh.clearing(Attrs.of(attrs)))
+        self.assertTrue(refresh.clearing(Attrs.of({"rest": "s1"})))
+        self.assertFalse(refresh.clearing(Attrs.of({**attrs, "cleared": "a1"})))
+        self.assertFalse(refresh.clearing(Attrs.of({**attrs, "delivered": "a0"})))   # 結果報告前は空にしない
         w = Window("/x", status="idle")
         looks = []
 
@@ -95,7 +96,7 @@ class Node(unittest.TestCase):
             looks.append(1)
             if len(looks) == 4:
                 attrs["cleared"] = "a1"
-        self.assertEqual(refresh.reload_when_free("p1", w, pause, typer(w, []), lambda: refresh.clearing(attrs)), "sent")
+        self.assertEqual(refresh.reload_when_free("p1", w, pause, typer(w, []), lambda: refresh.clearing(Attrs.of(attrs))), "sent")
         self.assertEqual(len(looks), 4)
         never = Window("/x", status="idle")
         self.assertEqual(refresh.reload_when_free("p1", never, lambda: None, typer(never, []), lambda: True), "clearing")

@@ -1,6 +1,7 @@
 """止められない会話と --clean の一覧の行と、結果報告し終えた部署がターンを終えて残る訳（endings.leftover・stops.stop_after・Stop のフック）。
 git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
+from deptattrs import Attrs
 from .retire_cases import RetireWorld
 import io
 import json
@@ -83,7 +84,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
 
     def after(self, count=0):
         return stops.stop_after({"session_id": "s-dept"},
-                                stops.Site(self.place, self.g.worktree_attrs(self.place), self.g, gh=self.ports.gh),
+                                stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, gh=self.ports.gh),
                                 stops.SentBack(count), os.path.dirname(self.cfg))
 
     def test_a_delivered_but_unlanded_department_is_sent_back_and_clean_tells_it_from_waiting(self):
@@ -107,7 +108,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "src", "name": "desk"}})
         self.assertIsNone(self.after())
-        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c1"]))
+        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c1"]))
         row = self.clean_row()
         self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("タスク番号 c1", row)
@@ -124,7 +125,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "sent", "at": 2, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
         deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 3, "holders": [{"holder": "c2", "ask": "c2"}]})
         self.assertIsNone(self.after())
-        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("handed", ["c1"]))
+        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("handed", ["c1"]))
         row = self.clean_row()   # 預けたタスク番号と、追う手（--todo）と、入れる手を出す
         self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("タスク番号 c1", row)
@@ -203,7 +204,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")
         self.assertIsNone(self.after())
-        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)[0], "unlanded")
+        self.assertEqual(endings.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh)[0], "unlanded")
 
     def test_a_landed_one_time_department_is_sent_back_to_mark_done(self):
         self.shape(self.LAND)
@@ -216,7 +217,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
         self.assertIn("q1", got)
         self.assertNotIn("--land", got)
         self.assertIsNone(self.after(count=deliver.STOP_LIMIT))
-        self.assertIsNone(stops.stop_after({"session_id": "other"}, stops.Site(self.place, self.g.worktree_attrs(self.place), self.g),
+        self.assertIsNone(stops.stop_after({"session_id": "other"}, stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g),
                                            stops.SentBack(0), os.path.dirname(self.cfg)))   # 同じ作業場の別の会話
         wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
@@ -225,8 +226,8 @@ class RetireClean(RetireWorld, unittest.TestCase):
         self.assertIsNone(self.after())
         provision.mark(self.place, self.src, {wakenames.FINISHED: None, "lifecycle": "persistent"}, self.g)
         self.assertIsNone(self.after())   # always の部署は畳まない
-        self.assertIsNone(stops.stop_after({"session_id": "s-desk"}, stops.Site(self.src, {"role": "窓口", "name": "desk", "ask": "q1",
-                                                                                "delivered": "q1"}, self.g), stops.SentBack(0),
+        self.assertIsNone(stops.stop_after({"session_id": "s-desk"}, stops.Site(self.src, Attrs.of({"role": "窓口", "name": "desk", "ask": "q1",
+                                                                                "delivered": "q1"}), self.g), stops.SentBack(0),
                                            os.path.dirname(self.cfg)))
 
     def test_the_stop_hook_sends_back_after_delivery_up_to_the_limit(self):

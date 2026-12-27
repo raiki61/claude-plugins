@@ -8,6 +8,7 @@ import math
 import os
 import re
 
+import deptattrs
 import known_keys
 from nodes.role import EFFORTS, INHERIT, rent_or_buy_of
 from ports import chat, chat_price
@@ -25,10 +26,9 @@ OWN_MODEL, OWN_EFFORT = "model", "effort"
 OWN_CLEAR = "-"
 
 
-def own_of(attrs):
+def own_of(attrs: deptattrs.Attrs):
     """部署の属性（attrs）から、部署だけの {model, effort}（無い物は None）。"""
-    attrs = attrs or {}
-    return {"model": attrs.get(OWN_MODEL) or None, "effort": attrs.get(OWN_EFFORT) or None}
+    return {"model": attrs.model, "effort": attrs.effort}
 
 
 def own_problem(model, effort, clear=False):

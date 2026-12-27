@@ -13,6 +13,7 @@ import types
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH, schemacheck
 from kit import filex, timex
 import inboxio
@@ -389,7 +390,7 @@ class Todo(unittest.TestCase):
                 if cwd == str(root / name) or cwd.startswith(str(root / name) + os.sep):
                     return str(root / name / ".git")
             return None
-        self.ports = types.SimpleNamespace(git=types.SimpleNamespace(common_dir=common_dir), now=lambda: 0, attrs=lambda cwd: {})
+        self.ports = types.SimpleNamespace(git=types.SimpleNamespace(common_dir=common_dir), now=lambda: 0, attrs=lambda cwd: Attrs.of({}))
 
     def tearDown(self):
         self.tmp.cleanup()

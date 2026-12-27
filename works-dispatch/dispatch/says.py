@@ -122,8 +122,8 @@ def note(a, ports, cwd, out=None):
     n.notes += more
     if item is not None:
         return _note_queued(n, item)
-    held = [(c, d) for c in n.companies for d in c["departments"] if d["attrs"].get("ask") == a.note]
-    if not held or held[0][1]["attrs"].get("delivered") == a.note:
+    held = [(c, d) for c in n.companies for d in c["departments"] if d["attrs"].ask == a.note]
+    if not held or held[0][1]["attrs"].delivered == a.note:
         code = _note_forwarded(n, out)
         if code is not None:
             return code
@@ -211,18 +211,18 @@ def _note_held(n, company, dept):
     """部署 dept（会社 company）が受けているタスクへの足し: 足しのゲートを通し、宛先の会社のログに足しの知らせを置いて、部署の
     待ち受けに渡させる（posts.handoff）。打った場所・依頼元・宛先の受信箱のログに残す。終了の値。"""
     a, ports, notes = n.a, n.ports, n.notes
-    where = f"{company['name']}/{dept['attrs'].get('name') or dept['branch']}"
-    if dept["attrs"].get("delivered") == a.note:
+    where = f"{company['name']}/{dept['attrs'].name or dept['branch']}"
+    if dept["attrs"].delivered == a.note:
         print("\n".join(notes + [f"止めた: {where} はタスク番号 {a.note} をもう結果報告した（足すなら新しいタスクとして --ask で頼む）"]))
         return 2
     bad, said = note_gates(ports, n.settings, _company_at(gitx.root_of(n.common), n.companies), company,
-                           {**n.gate, "to": dept["attrs"].get("name"), "role": dept["attrs"].get("role")})
+                           {**n.gate, "to": dept["attrs"].name, "role": dept["attrs"].role})
     notes += said
     if bad:
         print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
         return 2
     spot = wakequeue.Spot.of(deliver.inbox_at(company["root"], ports.git), ports.git.git_dir(dept["path"]))
-    to, heard = convos.listener(spot and spot.inbox, company["name"], dept["attrs"].get("name"))
+    to, heard = convos.listener(spot and spot.inbox, company["name"], dept["attrs"].name)
     path = os.path.join(n.inbox, f"{n.note_id}-note.md")
     line = note_line(a.note, n.note_id, n.sender, n.body, path)
     if not (to and spot):
@@ -240,9 +240,9 @@ def _note_held(n, company, dept):
     convos.start_reading(spot, notes)
     deliver.log(spot.inbox, wake.notice(to, n.note_id, wake.NOTE, path, line, ports.now()))
     status, detail = "noticed", posts.handoff(dept, heard, pane, spot, convos.Talks(n.accounts, ports, n.sessions, company["root"]))
-    queues.log_each([n.inbox, spot.inbox, dept["attrs"].get("boss-inbox")],
+    queues.log_each([n.inbox, spot.inbox, dept["attrs"].boss_inbox],
                     {"id": n.note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": status, "detail": detail, "from": n.by,
-                     "to": {"company": company["name"], "name": dept["attrs"].get("name"), "path": dept["path"], "pane": pane,
+                     "to": {"company": company["name"], "name": dept["attrs"].name, "path": dept["path"], "pane": pane,
                             "wake": to}, "file": path, **n.via})
     print("\n".join(notes + [f"足し {n.note_id} → {where}（タスク番号 {a.note}）  {status}" + (f"（{detail}）" if detail else ""),
                              f"- 本文: {path}"]))
@@ -309,12 +309,12 @@ def _dest_route(company, dept, where, notes, ports):
     if spot is None:
         print("\n".join(notes + [f"止めた: {where} の受信箱か作業場の git の場所を引けない（知らせを置けない）"]))
         return 1, None
-    if not attrs.get("role"):
+    if not attrs.role:
         print("\n".join(notes + [f"止めた: {where} は役の無い場所で、知らせを受ける待ち受けが張られない"
                                   + ("（--desk で席に付いた窓口に宛てる）" if dept.get("head_office") else
                                      "（前の版の dispatch が開いた PR の会話なら、その会話を閉じると、次の一覧の回がその PR の部署を開く）")]))
         return 2, None
-    return None, posts.Route(company, dept, wakenames.address(company["name"], attrs.get("name")), spot)
+    return None, posts.Route(company, dept, wakenames.address(company["name"], attrs.name), spot)
 
 
 def _mark_listening(spot, notes):
@@ -363,7 +363,7 @@ def _say_to(a, cwd, body, inbox, found):
     ports = talks.ports
     sid, name, by = _sender(a, ports, cwd, talks.sessions)
     say_id = deliver.new_id(ports.now())
-    where = f"{company['name']}/{dept['attrs'].get('name') or dept.get('branch') or dept['path']}"
+    where = f"{company['name']}/{dept['attrs'].name or dept.get('branch') or dept['path']}"
     rc, route = _dest_route(company, dept, where, notes, ports)
     if rc is not None:
         return rc
@@ -382,7 +382,7 @@ def _say_to(a, cwd, body, inbox, found):
     status, detail = "noticed", posts.handoff(dept, heard, pane, spot, talks)
     queues.log_each([inbox, spot.inbox],
               {"id": say_id, "kind": "say", "at": ports.now(), "status": status, "detail": detail, "from": by,
-               "to": {"company": company["name"], "name": dept["attrs"].get("name"), "branch": dept.get("branch"),
+               "to": {"company": company["name"], "name": dept["attrs"].name, "branch": dept.get("branch"),
                       "path": dept["path"], "pane": pane, "wake": to}, "file": path})
     print("\n".join(notes + [f"知らせ {say_id} → {where}  {status}" + (f"（{detail}）" if detail else ""), f"- 本文: {path}"]))
     return 0

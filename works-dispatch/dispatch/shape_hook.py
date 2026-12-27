@@ -17,6 +17,7 @@ import hashlib
 import os
 import pathlib
 import sys
+import placeattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -52,7 +53,7 @@ def run(payload, env=os.environ, sync=_sync):
     if not common:
         return False, []
     root = gitx.root_of(common)
-    config_path = gitx.worktree_attrs(cwd).get("config")
+    config_path = placeattrs.read(cwd).config
     info = tree.read_info(root, config.folder_of(config_path, env), gitx)
     if not info.get("text"):
         return False, []

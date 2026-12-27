@@ -3,6 +3,9 @@
 catchup_depts.py と catchup_tidy.py から分けた（タスク 2a3479）。
 """
 
+import deptattrs
+
+
 # PR の部署に /catchup を送った控え（部署の属性 company.<名前>。部署と一緒に消える）。送った時刻（エポック秒）・その時の作業場の head・
 # 送った回（LISTING か OPEN_ONLY。--pr・--issue で送った物は書かない）。2026-12-10 に dispatch-sent.json から移した（控えを部署の属性
 # 1 つに寄せる。タスク 1ff462 の足し 2b4d94）
@@ -11,16 +14,15 @@ LISTING = "listing"   # 一覧の回で送った
 OPEN_ONLY = "open_only"   # --open-only で開いただけで、/catchup を送っていない（持ち主が手で打つ）
 
 
-def sent_of(attrs):
+def sent_of(attrs: deptattrs.Attrs):
     """PR の部署の属性から、送った控え {at, head, listed, open_only}。送っていなければ at が None。listed は一覧の回で送った印、
     open_only は --open-only で開いた印（at と head は開いた時の物）。"""
-    attrs = attrs or {}
     try:
-        at = float(attrs[SENT_AT]) if attrs.get(SENT_AT) else None
+        at = float(attrs.sent_at) if attrs.sent_at else None
     except ValueError:
         at = None
-    via = attrs.get(SENT_VIA)
-    return {"at": at, "head": attrs.get(SENT_HEAD) or None, "listed": via == LISTING, "open_only": via == OPEN_ONLY}
+    via = attrs.sent_via
+    return {"at": at, "head": attrs.sent_head or None, "listed": via == LISTING, "open_only": via == OPEN_ONLY}
 
 
 def sent_marks(at, head, via=None):

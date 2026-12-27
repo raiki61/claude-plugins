@@ -35,6 +35,7 @@ import shlex
 
 import deliver_front
 from kit import filex
+import deptattrs
 import gitx
 from deliver_front import (  # noqa: F401  要約の項目の書式は deliver_front.py へ分けた。呼ぶ側のため名前を読み直して出す
     BRANCH_ITEM, CONCLUSION_ITEM, CONCLUSION_LINES, DEFAULT_ITEMS, ENGLISH, FENCE, ITEM_ALIASES, OPEN, PREAMBLE, REVIEW, TIGHT, URL,
@@ -53,10 +54,10 @@ STOP_LIMIT = 3                    # 同じ会話・同じタスクで Stop フ�
 PARKED = "parked"
 
 
-def parked_of(attrs, strict=False):
+def parked_of(attrs: deptattrs.Attrs, strict=False):
     """部署の属性 company.parked の並び（保留にしたタスク）。読めない（JSON でない・id の在る物の並びでない）とき、strict なら
     gitx.AttrError（書き足す道が、空として上書きして保留のタスクを消さない）、ほかは標準エラーに知らせて空。"""
-    raw = attrs.get(PARKED) or "[]"
+    raw = attrs.parked or "[]"
     try:
         got = json.loads(raw)
         ok = isinstance(got, list) and all(isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"] for x in got)
@@ -64,7 +65,7 @@ def parked_of(attrs, strict=False):
         ok = False
     if ok:
         return got
-    why = f"部署 {attrs.get('name') or '?'} の属性 company.{PARKED} が保留のタスクの JSON の並びでない（{raw[:120]}）"
+    why = f"部署 {attrs.name or '?'} の属性 company.{PARKED} が保留のタスクの JSON の並びでない（{raw[:120]}）"
     if strict:
         raise gitx.AttrError(why + f"。git config --worktree company.{PARKED} で直してから打ち直す")
     filex.warn(f"注記: {why}。保留のタスクは無いものとして読んだ")
@@ -81,17 +82,17 @@ BOSS_KEYS = ("boss", "boss-session", "boss-account", "boss-pane", "boss-inbox")
 DELIVERED_TO = "delivered-to"
 
 
-def delivered_to(attrs, strict=False):
+def delivered_to(attrs: deptattrs.Attrs, strict=False):
     """部署の属性 company.delivered-to の受信箱の並び。読めない（JSON の字の並びでない）とき、strict なら gitx.AttrError（書き足す道が、
     空として上書きして前の控えを消さない）、ほかは標準エラーに知らせて空。"""
-    raw = attrs.get(DELIVERED_TO) or "[]"
+    raw = attrs.delivered_to or "[]"
     try:
         got = json.loads(raw)
     except ValueError:
         got = None
     if isinstance(got, list) and all(isinstance(x, str) and x for x in got):
         return got
-    why = f"部署 {attrs.get('name') or '?'} の属性 company.{DELIVERED_TO} が受信箱の JSON の並びでない（{raw[:120]}）"
+    why = f"部署 {attrs.name or '?'} の属性 company.{DELIVERED_TO} が受信箱の JSON の並びでない（{raw[:120]}）"
     if strict:
         raise gitx.AttrError(why + f"。git config --worktree company.{DELIVERED_TO} で直してから打ち直す")
     filex.warn(f"注記: {why}。結果報告を書いた受信箱は無いものとして読んだ")
@@ -104,30 +105,30 @@ def inbox_at(place, g):
     return inbox_of(common) if common else None
 
 
-def place_inboxes(common, attrs):
+def place_inboxes(common, attrs: deptattrs.Attrs):
     """その作業場の行（出した結果報告・頼んだタスク）を引く起点の受信箱の並び: 作業場の会社の受信箱、依頼元の受信箱（company.boss-inbox）、
     結果報告を書いた受信箱（company.delivered-to）。ここから todo.inboxes_from で行が指すほかの受信箱へたどる。common が無ければ作業場の会社の物は除く。"""
-    got = ([inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else []) + delivered_to(attrs)
+    got = ([inbox_of(common)] if common else []) + ([attrs.boss_inbox] if attrs.boss_inbox else []) + delivered_to(attrs)
     return list(dict.fromkeys(got))
 
 
 WAITING, WAITING_WHY = "waiting", "waiting-why"   # 人の回答待ちの印（--wait）。値はタスク番号と訳
 
 
-def park_marks(attrs, why, at):
+def park_marks(attrs: deptattrs.Attrs, why, at):
     """部署の今のタスク（属性 company.ask）を回答待ちのまま保留にする属性の書き換え（--wait <訳> --park と、回答待ちのタスクを持つ部署に
     順番待ちが来たときの待ち受け〔wake_hook〕が使う）。(書く属性, 保留の件)。受けたタスクと依頼元を company.parked に移し、今のタスクを空ける
     （次のタスクを受けられる）。結果報告済みの印は書かない（タスクはログで回答待ちのまま閉じない）。保留の並びを読めなければ gitx.AttrError。"""
-    entry = {"id": attrs["ask"], "why": why, "at": at, **{k: attrs.get(k) for k in BOSS_KEYS}}
+    entry = {"id": attrs.ask, "why": why, "at": at, **{k: attrs.value(k) for k in BOSS_KEYS}}
     kept = [p for p in parked_of(attrs, strict=True) if p["id"] != entry["id"]]
     return ({PARKED: json.dumps(kept + [entry], ensure_ascii=False), "ask": None, "ask-digest": None, WAITING: None,
              WAITING_WHY: None, **{k: None for k in BOSS_KEYS}}, entry)
 
 
-def park_record(attrs, cwd, why, at, auto=None):
+def park_record(attrs: deptattrs.Attrs, cwd, why, at, auto=None):
     """保留にしたことをログに残す kind waiting の行（parked が true）。auto は、待ち受けが自分で保留にしたときの訳。"""
-    return {"id": attrs["ask"], "kind": "waiting", "at": at, "why": why, "parked": True,
-            "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}, **({"auto": auto} if auto else {})}
+    return {"id": attrs.ask, "kind": "waiting", "at": at, "why": why, "parked": True,
+            "from": {"name": attrs.name, "session": attrs.session, "place": cwd}, **({"auto": auto} if auto else {})}
 
 
 GATE_TAIL = 20   # 結果報告の検査が通らなかったとき、部署に返す検査の出力の終わりの行数
@@ -255,25 +256,25 @@ OUTSIDE_WAIT = (
 # terms: english-end
 
 
-def stop_verdict(payload, attrs, count, run):
+def stop_verdict(payload, attrs: deptattrs.Attrs, count, run):
     """差し戻すなら、その訳の文。差し戻さないなら None。count はこの会話・このタスクで差し戻した回数。
     部署が --wait で人の回答待ちにしたタスク（company.waiting が今のタスク）は促さない（人がその会話に打つと印が外れ、また促す）。"""
-    if not attrs.get("role"):
+    if not attrs.role:
         return None
-    ask = attrs.get("ask")
-    if not ask or attrs.get("delivered") == ask or attrs.get("waiting") == ask:
+    ask = attrs.ask
+    if not ask or attrs.delivered == ask or attrs.waiting == ask:
         return None
     sid = payload.get("session_id")
-    if attrs.get("session") and sid and attrs["session"] != sid:
+    if attrs.session and sid and attrs.session != sid:
         return None   # 同じ作業場の別の会話（部署の会話ではない）
     if count >= STOP_LIMIT:
         return None
-    boss = attrs.get("boss") or "the asker"
+    boss = attrs.boss or "the asker"
     # 本文の場所も添える。タスクを渡した字が会話に届かなくても、この差し戻しで本文へたどれる（my_notes のタスク 4bae53 は、起動し直した
     # 会話がタスク番号だけを見て、本文を読まずに「受けているタスクは無い」と結果報告した）。部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
-    file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md")
+    file = os.path.join(attrs.boss_inbox or "", f"{ask}-ask.md")
     # terms: english-begin
-    body = f"The ask's text is at {file} (read it first if you have not). " if attrs.get("boss-inbox") and os.path.isfile(file) else ""
+    body = f"The ask's text is at {file} (read it first if you have not). " if attrs.boss_inbox and os.path.isfile(file) else ""
     return (f"You have not delivered ask {ask} yet. {body}Before you stop, write a summary to a file and send it to {boss} with "
             f"{run} --deliver <summary-file> (the command names any missing sections). If something keeps you from finishing, "
             "write it as an open question in the summary and deliver anyway "
@@ -283,10 +284,10 @@ def stop_verdict(payload, attrs, count, run):
     # terms: english-end
 
 
-def stall_line(attrs, run):
+def stall_line(attrs: deptattrs.Attrs, run):
     """部署がタスクを結果報告しないまま Stop フックの差し戻しを使い切ってターンを終えたとき、依頼元へ渡す知らせの 1 行。差し戻しの後は
     会話を再開させる物が無く、部署は知られずに止まる（2026-10-26 の見渡し。順番待ちのタスクが 45 分渡らなかった。タスク番号 3ddd8e）。"""
-    ask, name = attrs.get("ask"), attrs.get("name") or "部署"
+    ask, name = attrs.ask, attrs.name or "部署"
     return (f"止まった知らせです: {name} はタスク番号 {ask} のタスクを結果報告しないまま、止まる前の差し戻し（{STOP_LIMIT} 回）を使い切って"
             f"ターンを終えた。部署の会話を再開させる物はもう無い。続けさせるなら {run} --note {ask} --text '<続けてほしいこと>' で足しを"
             "送ると、部署の会話が再開する。")

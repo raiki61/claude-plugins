@@ -80,7 +80,7 @@ def asker_route(sid, entry, companies, ports):
     依頼元の会話は、部署の属性の会話（company.session）が sid の部署（本社の窓口を含む）か、会話の一覧の作業フォルダ（entry の cwd）の
     部署（本社は除く。本社には窓口のほかの会話も居る）で引く。宛先は「会社/名前」。役の無い場所・名前の無い部署・1 つに決まらないときは
     None（待ち受けが張られない）。"""
-    hits = [(c, d) for c in companies or () for d in c["departments"] if sid and d["attrs"].get("session") == sid]
+    hits = [(c, d) for c in companies or () for d in c["departments"] if sid and d["attrs"].session == sid]
     cwd = (entry or {}).get("cwd")
     if not hits and cwd:
         here = os.path.realpath(cwd)
@@ -91,9 +91,9 @@ def asker_route(sid, entry, companies, ports):
     company, dept = hits[0]
     common, place = ports.git.common_dir(company["root"]), ports.git.git_dir(dept["path"])
     attrs = dept["attrs"]
-    if not (common and place and attrs.get("role") and attrs.get("name")):
+    if not (common and place and attrs.role and attrs.name):
         return None
-    return Route(company, dept, wakenames.address(company["name"], attrs["name"]), wakequeue.Spot(deliver.inbox_of(common), place))
+    return Route(company, dept, wakenames.address(company["name"], attrs.name), wakequeue.Spot(deliver.inbox_of(common), place))
 
 
 def route_plan(route, pane):

@@ -8,6 +8,7 @@ import os
 import typing
 
 from kit import filex
+import deptattrs
 import gitx
 import orders
 import delivers
@@ -36,7 +37,7 @@ class Prev:
     name: str
     path: str | None
     place: str | None
-    attrs: dict
+    attrs: deptattrs.Attrs
     head: typing.Any
 
 
@@ -95,7 +96,7 @@ class Steps:
         records = deliver.records(self.company.inbox)
         out += self._copy_unread(records)
         # 4. 前の場所の属性を全部消す（本社なら窓口を解く）。この後は、前の場所を宛てた --ask が錠の中で読み直して止まる（askqueue.moved_away）
-        left = ports.attrs(prev.path) if prev.path else {}
+        left = ports.git.worktree_attrs(prev.path) if prev.path else {}   # 知らない名前の物も消すので、型に直す前の dict で読む
         if left:
             provision.mark(prev.path, self.company.root, {**{k: None for k in left}, gitx.OWN_ID: None}, ports.git)
             out.append(f"- {prev.path} の company.* を消した")
@@ -121,9 +122,9 @@ class Steps:
         entries = gitx.inherited(succ)
         first = not any(x.get("id") == begun.id for x in entries)
         if first:
-            entries.append({"id": begun.id, "from": prev.name, "names": begun.names, "place": prev.path, "session": prev.attrs.get("session"),
+            entries.append({"id": begun.id, "from": prev.name, "names": begun.names, "place": prev.path, "session": prev.attrs.session,
                             "since": begun.end, "desk": bool(prev.head)})
-        former = [n for n in gitx.former_names(succ) + [prev.name] + list(gitx.former_names(prev.attrs)) if n != succ.get("name")]
+        former = [n for n in gitx.former_names(succ) + [prev.name] + list(gitx.former_names(prev.attrs)) if n != succ.name]
         held = deliver.parked_of(succ)
         moved = [p for p in parked if p["id"] not in {x["id"] for x in held}] if first else []
         # 引き継ぎの印は最後に書く（mark は 1 つずつ書くので、印を先に書いて保留を書けずに落ちると、打ち直しが first=False で保留を移さない）

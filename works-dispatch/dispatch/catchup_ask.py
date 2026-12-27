@@ -5,6 +5,7 @@
 import contextlib
 import io
 
+import deptattrs
 import deptstart
 import ghx
 import gitx
@@ -16,15 +17,15 @@ from nodes import deliver, wake
 REVIEW_AT, REVIEW_ASK = "review-asked-at", "review-ask"
 
 
-def review_of(attrs):
+def review_of(attrs: deptattrs.Attrs):
     """作業の部署に返していないスレッドを頼んだ控え {at, ask}。頼んでいなければ None。"""
     try:
-        return {"at": float(attrs[REVIEW_AT]), "ask": attrs.get(REVIEW_ASK)} if (attrs or {}).get(REVIEW_AT) else None
+        return {"at": float(attrs.review_asked_at), "ask": attrs.review_ask} if attrs.review_asked_at else None
     except ValueError:
         return None
 
 
-def _dept_review(p, name, attrs, rec, act):
+def _dept_review(p, name, attrs: deptattrs.Attrs, rec, act):
     """返していない人のスレッドが残る部署の PR を、部署に頼むか。(頼むか, 出す行)。持ち主 2026-11-02 の決め: 部署が前のタスクを
     まだ結果報告していなければ重ねて頼まない（wake.pending）。前に頼んだ控え rec が有れば、頼んだ後に自分のほかの人の動き（ghx.activity の
     last_other。発言と、自分が著者に入っていない commit）が有ったときだけ頼み直す。head が替わったかは見ない——部署の PR の push の
@@ -87,7 +88,7 @@ def _ask_one(rnd, paths, owed):
     """ask_departments の部署 1 つ分の報告の行。paths は {ブランチ: 作業場}。"""
     p, name, gone, ports = owed.pr, owed.name, owed.gone, rnd.ports
     try:
-        attrs = ports.attrs(paths[p["head"]]) if p["head"] in paths else {}
+        attrs = ports.attrs(paths[p["head"]]) if p["head"] in paths else deptattrs.NONE
     except (gitx.GitError, OSError) as e:
         return [f"#{p['number']}: 部署「{name}」の属性を読めないので頼まない（{e}）"]
     rec = review_of(attrs)

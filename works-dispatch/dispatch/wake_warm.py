@@ -11,6 +11,7 @@ import os
 import typing
 
 from kit import filex
+import deptattrs
 import gitx
 import placeattrs
 import roleshape
@@ -26,19 +27,19 @@ from wake_spawn import RUN
 from wake_window import MOVED, compact_now, still_since
 
 
-def asking(attrs):
+def asking(attrs: deptattrs.Attrs):
     """受けたタスクがまだ閉じていない（company.ask が在り、company.delivered でない）か。--done・--rest の印は warm_marked が見る。"""
-    return bool(attrs.get("ask")) and attrs.get("delivered") != attrs.get("ask")
+    return bool(attrs.ask) and attrs.delivered != attrs.ask
 
 
-def warm_marked(attrs):
+def warm_marked(attrs: deptattrs.Attrs):
     """区切り・終わり・起動し直しの印が在れば、その訳。無ければ None。"""
     marks = {wakenames.REST: "区切りの印（--rest）", wakenames.COMPACT: "区切りの印（--compact）", wakenames.FINISHED: "終わりの印（--done）",
              wakenames.RESTARTING: "起動し直しの印（--move --if-changed）"}
-    return next((f"{v}が在る" for k, v in marks.items() if attrs.get(k)), None)
+    return next((f"{v}が在る" for k, v in marks.items() if attrs.value(k)), None)
 
 
-def awaited(got, attrs, records=None):
+def awaited(got, attrs: deptattrs.Attrs, records=None):
     """この会話が返事か答えを待つタスクの並び（keepalive の控えの鍵の一部）。出したタスクのうち閉じていない物（open_children）を
     "child:<タスク番号>" で、回答待ちのまま保留にしたタスク（--wait --park）を "parked:<タスク番号>" で並べる。どちらも、返事の結果報告の知らせか
     答えでこの会話のターンが始まる（保留の間は、会話が --rest を打たない限り空にしない。references/rest.md）。"""
@@ -46,20 +47,20 @@ def awaited(got, attrs, records=None):
             + sorted(f"parked:{p['id']}" for p in deliver.parked_of(attrs)))
 
 
-def work_of(got, attrs):
+def work_of(got, attrs: deptattrs.Attrs):
     """keepalive の控えの鍵にする、この会話の終わっていない仕事のうちタスクの分の並び（受けたタスクが閉じていなければ "ask:<タスク番号>" と、
     awaited）。空なら、仕事は終わっている。"""
-    return ([f"ask:{attrs['ask']}"] if asking(attrs) else []) + awaited(got, attrs)
+    return ([f"ask:{attrs.ask}"] if asking(attrs) else []) + awaited(got, attrs)
 
 
-def work_unwanted(got, attrs):
+def work_unwanted(got, attrs: deptattrs.Attrs):
     """keepalive を送らない場所の属性なら、その訳（keepalive の skipped の行〔watch.jsonl〕の detail）。送ってよければ None。送るのは、
     区切り（--rest・--compact）・終わり（--done）・起動し直し（--move --if-changed）の印が無く、仕事が終わっていない（work_of が
     空でない）ときだけ（タスク番号の設計の 3.4）。"""
     why = warm_marked(attrs)
     if why or work_of(got, attrs):
         return why
-    head = "今のタスクを結果報告し" if attrs.get("ask") else "タスクを受けておらず"
+    head = "今のタスクを結果報告し" if attrs.ask else "タスクを受けておらず"
     return f"{head}、閉じていない出したタスクも保留のタスクも無い"
 
 
@@ -129,10 +130,10 @@ class Warm:
         moved, self.pos = wakestate.turned(self.path, self.pos)
         return moved
 
-    def _log(self, attrs, **extra):
+    def _log(self, attrs: deptattrs.Attrs, **extra):
         warm_log(self.got, attrs, self.tasks, self.sight.now, **extra)
 
-    def _skip(self, attrs, detail):
+    def _skip(self, attrs: deptattrs.Attrs, detail):
         self.off = True   # この待ちでは、もう控えも記録も見ない
         self._log(attrs, status="skipped", detail=detail)
 
@@ -145,7 +146,7 @@ class Warm:
             self.off = True
             filex.warn(f"注記: keepalive の時計が誤りで止まった。この待ちでは送らない（{type(e).__name__}: {e}）")
             with contextlib.suppress(Exception):
-                self._log({}, status="skipped", detail=f"時計が誤りで止まった（{type(e).__name__}）")
+                self._log(deptattrs.NONE, status="skipped", detail=f"時計が誤りで止まった（{type(e).__name__}）")
             return None
 
     def _tick(self):
@@ -182,7 +183,7 @@ class Warm:
         """この仕事の間は keepalive をもう送らなくてよいか。部品の答え（plan）が在ればその答え、無ければ送った本数の上限で決める。"""
         return self.plan["action"] == "buy" if self.plan else state.sent >= self.conf["limit"]
 
-    def _stop(self, attrs, state):
+    def _stop(self, attrs: deptattrs.Attrs, state):
         """この仕事の間は keepalive をもう送らないと控えに書き、訳をログに残す。"""
         self.off = True
         wakestate.warm_note(self.got["inbox"], self.got["place"], self.got["session"], self.tasks, dataclasses.replace(state, stopped=True))
@@ -193,7 +194,7 @@ class Warm:
             self._log(attrs, sent=state.sent, limit=self.conf["limit"], status="stopped", detail="送る本数の上限に着いた",
                       **self.unpriced)
 
-    def _send(self, attrs, state, text, **extra):
+    def _send(self, attrs: deptattrs.Attrs, state, text, **extra):
         """text を送る（keepalive の文か compact の焦点の問い）。送った本数と費用の累計を控えに足し、ログに行を残す。"""
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
         spent = state.spent + (self.plan["rent"] if self.plan else 0)
@@ -226,7 +227,7 @@ class Warm:
             return None
         return self._compact(attrs, state, forced_only=True)
 
-    def _compact(self, attrs, state, forced_only=False):
+    def _compact(self, attrs: deptattrs.Attrs, state, forced_only=False):
         """送る時刻か、ターンの終わり（forced_only）の compact の判断（設計書 6 の compact の指針 1〜3）。打つか問うなら、Warm が返す物を
         1 つだけ入れた組（問いの文か、打ったなら None）。打たないなら None（keepalive の判断に進む。部品の訳は self.compact_note に置き、
         keepalive の行に添える）。ターンの終わりと、会話が終わり際と答えた（控えの ending。consult_answer）待ちでは、部品に聞かずに
@@ -248,7 +249,7 @@ class Warm:
             return (self._send(attrs, state, CONSULT_TEXT, status="asked", compact=found.get("reason")),)
         return self._compact_now(attrs, kept, found.get("reason"), {"when": "turn-end"} if forced_only else {})
 
-    def _compact_now(self, attrs, kept, reason, turn):
+    def _compact_now(self, attrs: deptattrs.Attrs, kept, reason, turn):
         """判断で compact を打つ。印と控えを書いてから打ち、打てなければ外す。返す物は _compact と同じ。kept は延ばした回数と終わり際の控え、
         reason は部品か強制の線の訳、turn はログの行でターンの終わりの判断を送る時刻の判断と分ける印。"""
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
@@ -256,7 +257,7 @@ class Warm:
         provision.mark(self.got["cwd"], self.got["root"], marks, gitx)
         wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, judged=True, forced=reason == "forced"))
         try:   # 裏の処理が残る会話は、窓の会話の状態の代わりに、この待ちで会話が動いていないかを見る（compact_now の still）
-            failed = self.compact_with(self.turn, {**attrs, **marks}, still=lambda: not self._moved())
+            failed = self.compact_with(self.turn, attrs.over(marks), still=lambda: not self._moved())
         except Exception as e:  # 印を残すと keepalive が止まるので、打てなかったのと同じに扱って印を外す
             failed = f"{type(e).__name__}: {e}"
         if failed is None:
@@ -300,7 +301,7 @@ class Late:
         self.done = True
         try:
             attrs = self.sight.attrs_of(self.got["cwd"])
-            if not self.still() or not attrs.get("ask"):
+            if not self.still() or not attrs.ask:
                 return None
             if self.nudge is None:
                 import stops   # 差し戻しの文と数え方は Stop フックと同じ物を使う。読むのはここに来たときだけ（待ち受けの起動を重くしない）
@@ -322,7 +323,7 @@ def late_for(turn, sight=placeattrs.Sight(), shells=chat_proc.background_shells,
     if again or chat.event(payload) != "Stop" or not chat_talk.transcript(payload):
         return None
     attrs = sight.attrs_of(turn.got["cwd"])
-    if not attrs.get("role") or not attrs.get("ask") or chat_talk.running_tasks(payload, shells) or not chat_talk.queued_inputs(payload):
+    if not attrs.role or not attrs.ask or chat_talk.running_tasks(payload, shells) or not chat_talk.queued_inputs(payload):
         return None
     return Late(turn, sight)
 
@@ -344,17 +345,17 @@ def _background(payload, shells):
     return count, ids if ids is not None else [f"count:{count}"]
 
 
-def _note_waiting(turn, attrs, tasks, now):
+def _note_waiting(turn, attrs: deptattrs.Attrs, tasks, now):
     """ターンの終わりに裏の処理 tasks を残したことを控えに書く。書けなくても待ち受けは続ける（--tree に長い待ちが出ないだけ）。"""
     got = turn.got
     try:
         wakestate.waiting_note(got["inbox"], got["place"],
-                               wakestate.EndedTurn(got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(turn.payload)))
+                               wakestate.EndedTurn(got["session"], attrs.ask, tasks, now(), chat_talk.transcript(turn.payload)))
     except OSError as e:
         filex.warn(f"注記: 裏の処理を残したターンの控えを書けない（{e}）")
 
 
-def _unwarmed(turn, attrs, conf):
+def _unwarmed(turn, attrs: deptattrs.Attrs, conf):
     """このターンの終わりから keepalive を送らない訳。送るなら空。conf は keepalive の設定（rent-or-buy の効かない場所では None）。"""
     if not conf:
         return "rent-or-buy を切っている（役か受け持ちの rent_or_buy = false）か、会社の形か寿命の値が読めない"

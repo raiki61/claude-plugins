@@ -62,7 +62,7 @@ class Room:
         tell, keep = tmproom.judge(sizes.get(self.tmp, 0), kept, self.sight.now())
         if tell:
             attrs = self.sight.attrs_of(self.got["cwd"])
-            if any(attrs.get(k) for k in (wakenames.FINISHED, wakenames.RESTARTING, wakenames.COMPACT)):
+            if any(attrs.value(k) for k in (wakenames.FINISHED, wakenames.RESTARTING, wakenames.COMPACT)):
                 return None
             wakestate.waiting_kept(self.got["inbox"], self.got["place"])   # このターンで --tree の長い待ちの時計を戻さない（keepalive と同じ）
         if keep != kept:

@@ -11,6 +11,7 @@ import types
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import schemacheck
 import autoask
 import gitx
@@ -94,7 +95,7 @@ class Flow(unittest.TestCase):
         self.ports = types.SimpleNamespace(
             git=types.SimpleNamespace(common_dir=lambda cwd: common if str(cwd).startswith(str(self.root)) else None,
                                       git_dir=lambda cwd: common),
-            env={}, now=lambda: self.now, attrs=lambda here: self.attrs,
+            env={}, now=lambda: self.now, attrs=lambda here: Attrs.of(self.attrs),
             same_process=lambda pid: False)
         for patch in (mock.patch.object(convos, "inbox_company", lambda inbox, settings, g: "co"),
                       mock.patch.object(reminds.chat, "session_of", lambda env: "s1")):
@@ -196,9 +197,9 @@ class Flow(unittest.TestCase):
         got = json.loads(shown(r, True)[1])
         self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
         self.assertEqual(([x["id"] for x in got["reminders"]], got["held_by"]), ([r], [A]))
-        self.assertIn(r, deliver_find.ledger_asks(self.attrs, self.ports, str(self.root)))   # 結果報告の担当者に書ける
+        self.assertIn(r, deliver_find.ledger_asks(Attrs.of(self.attrs), self.ports, str(self.root)))   # 結果報告の担当者に書ける
         self.assertEqual(self.call(reminds.close, remind_done=r)[0], 0)
-        self.assertNotIn(r, deliver_find.ledger_asks(self.attrs, self.ports, str(self.root)))   # 閉じた物は今までどおり止める
+        self.assertNotIn(r, deliver_find.ledger_asks(Attrs.of(self.attrs), self.ports, str(self.root)))   # 閉じた物は今までどおり止める
         self.assertEqual(shown("ffffff")[0], 2)
         rc, out = shown(r, page=str(self.root / "p.html"))
         self.assertEqual(rc, 2, out)   # ページはタスクの木だけ。黙って標準出力に出さない
@@ -211,7 +212,7 @@ class Flow(unittest.TestCase):
     DUTY = {"name": "仕組み", "role": "担当", "lifetime": "until-idle"}   # 頼まれたときに立つ受け持ち
 
     def desk(self):
-        return {"attrs": {"name": "窓口", "role": "窓口"}, "path": str(self.root), "branch": "main", "head_office": True}
+        return {"attrs": Attrs.of({"name": "窓口", "role": "窓口"}), "path": str(self.root), "branch": "main", "head_office": True}
 
     def folded_company(self):
         """窓口だけが居て、受け持ち DUTY の部署は畳まれている会社。"""
@@ -235,8 +236,8 @@ class Flow(unittest.TestCase):
 
     # 担当者の部署が畳まれた（until-idle の受け持ちの畳む部署）後は、知らせを拾う待ち受けが無い（タスク d3a7a1）
     def test_a_reminder_is_routed_to_an_ask_only_when_its_holder_is_folded(self):
-        standing = {"attrs": {"name": "仕組み", "role": "担当"}, "path": "/co/w", "branch": "work/ask-1"}
-        kept = {"attrs": {"name": "点検", "role": "担当", "lifecycle": gitx.PERSISTENT}, "path": "/co/k", "branch": "work/k"}
+        standing = {"attrs": Attrs.of({"name": "仕組み", "role": "担当"}), "path": "/co/w", "branch": "work/ask-1"}
+        kept = {"attrs": Attrs.of({"name": "点検", "role": "担当", "lifecycle": gitx.PERSISTENT}), "path": "/co/k", "branch": "work/k"}
 
         def route(holder, company):
             return reminds.route(holder, deliver_target.Book([company], str(self.root), same_role))

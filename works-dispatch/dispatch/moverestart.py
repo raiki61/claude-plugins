@@ -68,7 +68,7 @@ def restart(command, survey, target):
                                  "話の流れを切らないよう、区切りのターンの終わりにだけ起動し直す）。ほかのアカウントへ移す訳も無い"
                                  + (f"（{early['why']}）" if early else "")]))
         return 2
-    look = _Look(now_key, attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS, early, roomy)
+    look = _Look(now_key, attrs.launched or rolelaunch.NO_FLAGS, early, roomy)
     stays, unmark = _stays(look, target)
     if unmark and not a.dry_run:
         target.mark({wakenames.MOVE_TO: None}, ports)
@@ -90,7 +90,7 @@ def _fresh_shape(a, ports, survey, target):
 
 def _mid_talk(target):
     """会話の流れの途中かもしれないか（会話を引き継ぐ部署か窓口で、区切りの印〔--rest〕が無い）。"""
-    return not target.attrs.get(wakenames.REST) and (target.head or target.attrs.get("fresh") != role.FRESH)
+    return not target.attrs.rest and (target.head or target.attrs.fresh != role.FRESH)
 
 
 def _restart_refused(a, ports, survey, target):
@@ -121,14 +121,14 @@ def _restart_ranked(a, ports, survey, target):
                            accounts.count_running(survey.sessions), margin_minutes=cfg.hours_margin_minutes,
                            early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
     # 使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（上限で移す --if-limited はターンの途中で切られ、そのターンの作業が消える）
-    early = accounts.early(ranked, old, cfg.early_percent, cfg.early_reset_hours, now, attrs.get(wakenames.MOVE_TO), attrs.get(wakenames.MOVE_KEPT),
+    early = accounts.early(ranked, old, cfg.early_percent, cfg.early_reset_hours, now, attrs.move_to, attrs.move_kept,
                            cfg.limit_percent, light=not getattr(a, "mid_task", False))
     if early and early["to"] is None and not a.dry_run:
         # 移さなかった訳をログに残す（同じ訳は 1 度だけ）。待ち受けが同じ訳で何度も打たないよう、名指しの印は外す
         seen = f"{old}/{early['kind']}"
-        if attrs.get(wakenames.MOVE_SKIPPED) != seen:
+        if attrs.move_skipped != seen:
             deliver.log(target.inbox(ports),
-                        {"kind": "moved", "at": now, "name": attrs.get("name"), "path": target.dept["path"], "from": old, "to": None,
+                        {"kind": "moved", "at": now, "name": attrs.name, "path": target.dept["path"], "from": old, "to": None,
                          "why": movetext.EARLY, "status": "skipped", "detail": early["why"]})
         # 文脈が長いので待つ（heavy）は待つだけの答えなので、今のアカウントのまま起動し直す印も残す
         target.mark({**({} if early["kind"] == "heavy" else {wakenames.MOVE_TO: None}), wakenames.MOVE_SKIPPED: seen}, ports)
@@ -138,7 +138,7 @@ def _restart_ranked(a, ports, survey, target):
 def _stays(look, target):
     """起動し直さない形の見分け。(起動し直さない訳か None, 名指しの印 company.move-to を外すか)。"""
     old, early = target.old, look.early
-    again = target.attrs.get(wakenames.MOVE_TO) == old and old is not None   # --move が今のアカウントを名指したが、ターンの途中で起動し直せなかった
+    again = target.attrs.move_to == old and old is not None   # --move が今のアカウントを名指したが、ターンの途中で起動し直せなかった
     if not look.changed and not again and not look.leaving:
         return (f"起動し直さない: {target.where} の起動の設定は起動したときと同じ（{look.now_key}）" + (f"。{early['why']}" if early else "")), False
     # 今のアカウントは、名指しのときだけ使うアカウント（named_only）でも、上限と時間帯で外れていなければ使える（名指しで立った）

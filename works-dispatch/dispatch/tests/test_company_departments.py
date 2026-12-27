@@ -5,6 +5,7 @@ import pathlib
 import shutil
 import stat
 import unittest
+from deptattrs import Attrs
 from . import fakegit
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 import cleankeep
@@ -255,11 +256,11 @@ class Departments(unittest.TestCase):
 
     def test_department_whose_session_is_gone_is_still_judged_by_git(self):
         work = clean.DeptWork(self.g.is_clean, self.g.unpushed, lambda p: True, self.g.head_sha)
-        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, work, clean.InFlight(lambda attrs, path: None),
+        rows = clean.departments(self.ports.term.worktrees(self.src), lambda cwd: Attrs.of(self.g.worktree_attrs(cwd)), work, clean.InFlight(lambda attrs, path: None),
                                  source=self.src)
         self.assertEqual([(r["state"], r["removable"], r["session"]) for r in rows], [("gone", True, None)])
         # 順番待ちにタスクが残る部署は畳まない（畳むとタスクが誰にも渡らない。2026-10-18 のタスク b1109e・526db7）
-        rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, work,
+        rows = clean.departments(self.ports.term.worktrees(self.src), lambda cwd: Attrs.of(self.g.worktree_attrs(cwd)), work,
                                  clean.InFlight(lambda attrs, path: None, queued=lambda p: True), source=self.src)
         self.assertEqual([(r["removable"], r["reason"]) for r in rows], [(False, "queued")])
 

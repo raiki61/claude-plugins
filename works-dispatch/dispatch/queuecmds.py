@@ -9,6 +9,7 @@ import contextlib
 import os
 import pathlib
 
+import deptattrs
 import gitx
 import orders
 import queues
@@ -85,8 +86,8 @@ def _put_back(item, body):
 
 def _take_here(a, ports, cwd):
     common = ports.git.common_dir(cwd)
-    attrs = ports.attrs(cwd) if common else {}
-    if not attrs.get("role"):
+    attrs = ports.attrs(cwd) if common else deptattrs.NONE
+    if not attrs.role:
         print(f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role が無い）。ほかの部署の順番待ちから回すなら --ask <宛先> を添える")
         return 2
     inbox, place_dir = deliver.inbox_of(common), ports.git.git_dir(cwd)
@@ -124,7 +125,7 @@ def _take_locked(a, ports, cwd, common, place_dir):
         return 2
     provision.mark(cwd, root, {**(item.get("marks") or {}), taskclaim.ATTR: stamp if answer == taskclaim.TAKEN else None}, ports.git)
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
-                      "to": {"name": attrs.get("name"), "role": attrs.get("role")}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
+                      "to": {"name": attrs.name, "role": attrs.role}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
                       + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(item, roster.RUN, wake.wake_text)]))
     return 0

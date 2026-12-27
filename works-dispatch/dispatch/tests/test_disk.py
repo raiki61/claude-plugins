@@ -6,6 +6,7 @@ import contextlib
 import io
 import os
 import pathlib
+from deptattrs import Attrs
 import shlex
 import subprocess
 import time
@@ -43,22 +44,22 @@ class TmpDir(unittest.TestCase):
         return pathlib.Path(self.env_file).read_text(encoding="utf-8").splitlines()
 
     def test_department_bash_gets_tmpdir_under_the_job_folder_once(self):
-        where = role_hook.put_tmpdir({"role": "担当"}, self.env, posix=True)
+        where = role_hook.put_tmpdir(Attrs.of({"role": "担当"}), self.env, posix=True)
         self.assertEqual(where, os.path.join(self.job, "tmp", cleankeep.TMPDIR_NAME))
         self.assertTrue(os.path.isdir(where))
-        role_hook.put_tmpdir({"role": "担当"}, self.env, posix=True)   # やり直しの SessionStart でも 1 行のまま
+        role_hook.put_tmpdir(Attrs.of({"role": "担当"}), self.env, posix=True)   # やり直しの SessionStart でも 1 行のまま
         # 1 行のまま、シェルが読み戻すと置き場のパスになる（Windows の runner のパスは \ と : を含むので引用で包まれる）
         self.assertEqual([shlex.split(line) for line in self.lines()], [["export", f"TMPDIR={where}"]])
 
     def test_nothing_is_added_outside_a_background_department(self):
-        self.assertIsNone(role_hook.put_tmpdir({}, self.env, posix=True))   # 部署でない
-        self.assertIsNone(role_hook.put_tmpdir({"role": "担当"}, {"CLAUDE_ENV_FILE": self.env_file}, posix=True))   # 裏の会話でない
-        self.assertIsNone(role_hook.put_tmpdir({"role": "担当"}, self.env, posix=False))   # Windows
+        self.assertIsNone(role_hook.put_tmpdir(Attrs.of({}), self.env, posix=True))   # 部署でない
+        self.assertIsNone(role_hook.put_tmpdir(Attrs.of({"role": "担当"}), {"CLAUDE_ENV_FILE": self.env_file}, posix=True))   # 裏の会話でない
+        self.assertIsNone(role_hook.put_tmpdir(Attrs.of({"role": "担当"}), self.env, posix=False))   # Windows
         self.assertFalse(os.path.exists(self.env_file))
 
     def test_a_path_with_a_space_is_quoted_for_the_shell(self):
         job = os.path.join(scratch(), "a b")
-        where = role_hook.put_tmpdir({"role": "担当"}, {**self.env, "CLAUDE_JOB_DIR": job}, posix=True)
+        where = role_hook.put_tmpdir(Attrs.of({"role": "担当"}), {**self.env, "CLAUDE_JOB_DIR": job}, posix=True)
         self.assertEqual(self.lines(), [f"export TMPDIR='{where}'"])
 
 
@@ -71,7 +72,7 @@ class Swollen(unittest.TestCase):
         self.got = {"cwd": scratch(), "inbox": scratch(), "place": scratch()}
 
     def room(self):
-        return wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]),
+        return wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]),
                               measure=lambda root: {root: self.size, os.path.join(root, "old"): self.size}, free=lambda path: 5 * GIB)
 
     def look(self, gib):
@@ -112,7 +113,7 @@ class Swollen(unittest.TestCase):
         def slow(root):
             self.clock[0] += 30
             return {root: self.size}
-        room = wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]),
+        room = wake_room.Room(self.got, self.job, placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]),
                               measure=slow)
         self.assertIsNone(room())
         self.assertEqual(room.due, self.clock[0] + 30 * wake_room.SHARE)
@@ -144,9 +145,9 @@ class Swollen(unittest.TestCase):
         # 人の文で始まったターンだけが回答待ちの印を外す。印を外す道に入れば attrs_of が呼ばれる
         read = []
         wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "Stop hook blocking error from command: " + self.look(2)},
-                                   attrs_of=lambda cwd: read.append(cwd) or {})
+                                   attrs_of=lambda cwd: Attrs.of(read.append(cwd) or {}))
         self.assertEqual(read, [])
-        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "どう？"}, attrs_of=lambda cwd: read.append(cwd) or {})
+        wake_hook.resume_from_wait({"cwd": self.got["cwd"], "prompt": "どう？"}, attrs_of=lambda cwd: Attrs.of(read.append(cwd) or {}))
         self.assertEqual(read, [self.got["cwd"]])
 
     def test_the_hook_watches_the_area_of_a_background_conversation(self):

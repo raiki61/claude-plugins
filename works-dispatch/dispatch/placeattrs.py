@@ -17,12 +17,13 @@ import dataclasses
 import time
 import typing
 
+import deptattrs
 import gitx
 
 
 def read(cwd):
-    """場所 cwd の部署の属性（gitx.worktree_attrs の返し）。部署でない場所なら空の dict。"""
-    return gitx.worktree_attrs(cwd)
+    """場所 cwd の部署の属性（deptattrs.Attrs）。部署でない場所なら何も無い（偽の）物。"""
+    return deptattrs.Attrs.of(gitx.worktree_attrs(cwd))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -30,12 +31,12 @@ class Sight:
     """待つ間に見直す、場所の今: 場所の部署の属性を読む口 attrs_of（read）と、今の時刻 now。待ち受けの部品は、どちらも決める直前に読む
     （待つ間に会話かほかのコマンドが属性を書き直す）。"""
 
-    attrs_of: typing.Callable = read
+    attrs_of: deptattrs.Reader = read
     now: typing.Callable = time.time
 
 
-def own_talk(attrs, payload):
+def own_talk(attrs: deptattrs.Attrs, payload):
     """フックの会話（payload の session_id）が、場所の属性の会話（company.session）か。属性に id が無ければ、どの会話も真
     （id を書く前の部署の会話を外さない）。id が有るなら同じ id の会話だけ。id の書き直し（/clear・compact・resume）は会話の始まりの
     フックが先に済ませるので（roleseat.renews）、ターンの途中と終わりのフックはこの決まりだけで足りる。"""
-    return not attrs.get("session") or attrs["session"] == payload.get("session_id")
+    return not attrs.session or attrs.session == payload.get("session_id")

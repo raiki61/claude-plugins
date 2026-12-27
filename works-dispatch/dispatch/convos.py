@@ -10,6 +10,7 @@ import os
 import re
 from typing import Any
 
+import deptattrs
 import endings
 import gitx
 from kit import filex, timex
@@ -26,7 +27,7 @@ from ports import chat, term
 
 def account_of(dept, accounts_):
     """部署の属性のアカウント（company.account）の設定。無ければ、アカウントが 1 つだけならそれ、ほかは None。"""
-    return next((x for x in accounts_ if x.name == dept["attrs"].get("account")), accounts_[0] if len(accounts_) == 1 else None)
+    return next((x for x in accounts_ if x.name == dept["attrs"].account), accounts_[0] if len(accounts_) == 1 else None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -91,8 +92,8 @@ def resting_listener(inbox, company_name, entry, ports):
     place = ports.git.git_dir(cwd)
     if not (place and wakestate.has_history(inbox, place)):
         return []
-    attrs = ports.attrs(cwd) or {}
-    if not attrs.get("role") or attrs.get("session") != entry.get("sessionId"):
+    attrs = ports.attrs(cwd)
+    if not attrs.role or attrs.session != entry.get("sessionId"):
         return []
     return wakenames.addresses(company_name, attrs, gitx.former_names(attrs))
 
@@ -108,18 +109,18 @@ def own_place(ports, cwd):
     try:
         attrs = ports.attrs(cwd)
         common = ports.git.common_dir(cwd)
-        if not sid or attrs.get("session") == sid or not common:
+        if not sid or attrs.session == sid or not common:
             return cwd, None
         here = ports.git.toplevel(cwd) or cwd
-        others = [(e["path"], ports.attrs(e["path"]) or {}) for e in ports.git.listed_worktrees(gitx.root_of(common))
+        others = [(e["path"], ports.attrs(e["path"])) for e in ports.git.listed_worktrees(gitx.root_of(common))
                   if os.path.normpath(e["path"]) != os.path.normpath(here)]
     except (gitx.GitError, OSError):
         return cwd, None
-    found = [(path, x) for path, x in others if x.get("role") and x.get("session") == sid]
+    found = [(path, x) for path, x in others if x.role and x.session == sid]
     if len(found) != 1:
         return cwd, None
     (path, mine), = found
-    return path, (f"注記: 打った場所 {here} の部署（{attrs.get('name') or '-'}）の会話はこの会話でないので、この会話の部署"
+    return path, (f"注記: 打った場所 {here} の部署（{attrs.name or '-'}）の会話はこの会話でないので、この会話の部署"
                   f"（{mine.get('name') or '-'}）の場所 {path} で読む")
 
 
@@ -172,7 +173,7 @@ def revive(dept, talks):
         return None, "部署の属性に会話の id（company.session）が無く、会話の一覧にも部署の場所の裏の会話が無いので戻せない（部署を立て直す）"
     if found:
         # 属性に会話の id が無く、会話の一覧の部署の場所の裏の会話で決めた（roster.talk_id）: その会話で戻し、戻ったら属性に書き戻す
-        dept = {**dept, "attrs": {**dept["attrs"], **found}}
+        dept = {**dept, "attrs": dept["attrs"].over(found)}
     acc = account_of(dept, talks.accounts)
     sid = _attach_id(dept, full, talks.sessions)
     command = chat.attach_command(acc.command if acc else None, sid)
@@ -219,11 +220,11 @@ def _running_elsewhere(acc, full, ports):
                         f"裏で続けさせない（2 つ目の写しを立てない）。その会話を {chat.EXIT} で閉じてから打ち直す")
 
 
-def _launched_flags(attrs, env):
+def _launched_flags(attrs: deptattrs.Attrs, env):
     """部署を立てたときの (model, effort)（属性 company.launched）。effort の inherit は、立てたときと同じ解き方で、打った会話の effort
     〔chat.effort_of〕に解く。値は戻すコマンドを打った会話の物で、立てたときの依頼元の値とは違いうる。分からなければ None（旗を付けない）。"""
     try:
-        launched = json.loads(attrs.get(wakenames.LAUNCHED) or "{}")
+        launched = json.loads(attrs.launched or "{}")
     except ValueError:
         launched = {}
     if not isinstance(launched, dict):
@@ -250,7 +251,7 @@ def _resume_background(back, pane):
     except (gitx.GitError, OSError):
         own = ""
     settings = own if own and os.path.isfile(own) else ports.department_settings()
-    name = a.get("name") or os.path.basename(dept["path"])
+    name = a.name or os.path.basename(dept["path"])
     talk = launch.Talk(name, settings, model=model, effort=effort, resume=full)
     got = launch.start_background({"account": {"command": command}}, pane, talk, ports.term, launch.Shell(pause=ports.pause))
     resumed = f"{command} --bg --resume {full}"
@@ -269,7 +270,7 @@ def _attach_id(dept, full, sessions_):
     entry = next((x for items in (sessions_ or {}).values() for x in items if x.get("sessionId") == full), None)
     # attach は短い id で打つ（部署を立てるときと同じ）。一覧に無ければ属性の短い id（company.job。/clear で会話の id が変わっても
     # 変わらない）
-    return chat.attach_id(entry, full) if entry or not dept["attrs"].get("job") else dept["attrs"]["job"]
+    return chat.attach_id(entry, full) if entry or not dept["attrs"].job else dept["attrs"].job
 
 
 def _shell_pane(dept, talks):
@@ -295,7 +296,7 @@ def _shell_pane(dept, talks):
 def _reopen(dept, talks):
     """閉じた部署の作業場を開き直し、新しいペインに名前と札を付けて、シェルが前に出るのを待つ。開けば、ペインを差し替えた部署を返す。"""
     ports = talks.ports
-    fresh, ws = provision.reopen(talks.source, dept["path"], dept["attrs"].get("name") or os.path.basename(dept["path"]), ports.term)
+    fresh, ws = provision.reopen(talks.source, dept["path"], dept["attrs"].name or os.path.basename(dept["path"]), ports.term)
     if fresh:
         dept = {**dept, "panes": [{"pane_id": fresh, "agent": None}]}
         # 開き直したペインにも、部署の名前・表示名・札を --sync と同じに付ける。開き直した作業場は新しいので、印も付け直す
@@ -330,7 +331,7 @@ def _mark_back(back):
     dept, ports = back.dept, back.talks.ports
     try:
         provision.mark(dept["path"], back.talks.source or gitx.root_of(ports.git.common_dir(dept["path"])),
-                       {k: dept["attrs"][k] for k in ("session", "job", "account")}, ports.git)
+                       {k: dept["attrs"].value(k) for k in ("session", "job", "account")}, ports.git)
         return "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
     except (gitx.GitError, OSError) as e:
         return f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
@@ -353,7 +354,7 @@ def _not_back(pane, command, ports):
 def dept_talk(dept, items):
     """会話の一覧から部署の会話の 1 件。属性の会話の id（company.session）の物、無ければ部署の場所に居る裏の会話が 1 つだけならそれ。
     部署の会話で /clear を打つと会話の id が変わり、属性の id は古いまま残る（2026-10-16 の試しの部署で、属性と一覧の id が違った）。"""
-    full = dept["attrs"].get("session")
+    full = dept["attrs"].session
     mine = next((x for x in items if full and x.get("sessionId") == full), None)
     if mine:
         return mine
@@ -407,11 +408,11 @@ def nudge_notice(dept, to, dest_inbox, ports, fell=True):
     置く。戻った会話の始まりの待ち受けが渡し、会話を再開させる（前は戻した窓に直に打っていた。タスク番号 9dccfe・d70b23）。回答待ち（--wait）の
     タスクは促さない（待つと決めたタスクを急かす）。fell は nudge_line へ渡す（落ちていない会話への促しなら偽）。出す注記の並び。"""
     held = wake.pending(dept["attrs"])
-    if not held or dept["attrs"].get(endings.WAITING) == held:
+    if not held or dept["attrs"].waiting == held:
         return []
     if not to:   # 部署の名前（company.name）が無い: 待ち受けの宛先が作れず、置いても誰も読まない
         return [f"部署の名前（company.name）が無いので、タスク番号 {held} の結果報告を促す 1 行をログに置けない（戻った会話で続きを頼む）"]
     notes = []
     start_reading(wakequeue.Spot(dest_inbox, ports.git.git_dir(dept["path"])), notes)
-    deliver.log(dest_inbox, wake.notice(to, held, wake.SAY, None, nudge_line(held, dept["attrs"].get("boss"), ports.now(), fell), ports.now()))
+    deliver.log(dest_inbox, wake.notice(to, held, wake.SAY, None, nudge_line(held, dept["attrs"].boss, ports.now(), fell), ports.now()))
     return notes + [f"タスク番号 {held} の結果報告を促す 1 行をログに置いた（戻った会話の始まりの待ち受けが渡す）"]

@@ -6,6 +6,7 @@ import pathlib
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 import inboxio
 import renttalk
 import placeattrs
@@ -53,13 +54,13 @@ class HookCompact(HookBase):
             self.assertIn(renttalk.CUT_MARK, text)
             self.assertNotIn(renttalk.JUDGED_MARK, text)
             self.assertIn("次は直しを書く", text)
-        self.assertEqual(wake_compact.compact_turn(wakestate.Turn(self.plan(), stop), self.g.worktree_attrs(self.place),
+        self.assertEqual(wake_compact.compact_turn(wakestate.Turn(self.plan(), stop), Attrs.of(self.g.worktree_attrs(self.place)),
                                                    keys.Hands(w, lambda: ME, pause=compacted, looks=1)), ("end", None))
         self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
         self.assertNotIn(wakenames.COMPACT_FOCUS, self.g.worktree_attrs(self.place))
         self.assertNotIn(wakenames.TYPED, self.g.worktree_attrs(self.place))   # 効いたのを見たら、打った字の控えを外す
         # 印が無ければ、compact の後の会話の始まりでも何も渡さない（持ち主が手で打った compact）
-        self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), start), self.g.worktree_attrs(self.place),
+        self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), start), Attrs.of(self.g.worktree_attrs(self.place)),
                                                     keys.Hands(w, lambda: ME)))
 
     def break_marked(self, tokens=wakenames.COMPACT_FLOOR, **marks):
@@ -70,7 +71,7 @@ class HookCompact(HookBase):
 
     def compact_turn(self, payload, window, pause=lambda: None, looks=1):
         """印の在るターンの終わりに、待ち受けの check が返す物。"""
-        return wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), self.g.worktree_attrs(self.place),
+        return wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                          keys.Hands(window, lambda: ME, pause=pause, looks=looks))
 
     def test_a_compact_break_types_whatever_the_size_without_asking_the_part_again(self):
@@ -126,7 +127,7 @@ class HookCompact(HookBase):
             busy = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(wakenames.COMPACT_FLOOR),
                     "background_tasks": [{"id": "b", "status": "running"}]}
             w = Window(self.place, status="working")
-            kind, text = wake_compact.compact_turn(wakestate.Turn(self.plan(), busy), self.g.worktree_attrs(self.place),
+            kind, text = wake_compact.compact_turn(wakestate.Turn(self.plan(), busy), Attrs.of(self.g.worktree_attrs(self.place)),
                                                    keys.Hands(w, lambda: ME, pause=lambda: None, looks=1))
             self.assertEqual((kind, w.writes), ("wake", ["/compact"]))
             self.assertIn("完了したのを見られない", text)   # 偽物の窓では compact の後の会話の始まりが来ない
@@ -139,13 +140,13 @@ class HookCompact(HookBase):
             def notified():
                 with open(busy["transcript_path"], "a", encoding="utf-8") as f:
                     f.write(json.dumps({"type": "user", "message": {"content": "<task-notification>"}}) + "\n")
-            self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), busy), self.g.worktree_attrs(self.place),
+            self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), busy), Attrs.of(self.g.worktree_attrs(self.place)),
                                                         keys.Hands(w, lambda: ME, pause=notified, looks=1)))
             self.assertEqual(w.writes, [])
             self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.COMPACT], "s1")
         # 会話が動いたかを見られない（会話の記録の場所が無い）なら、今までどおり打たない
         with self.subTest('会話が動いたかを見られない'):
-            self.assertEqual(wake_window.compact_now(wakestate.Turn(self.plan(), {**busy, "transcript_path": None}), {},
+            self.assertEqual(wake_window.compact_now(wakestate.Turn(self.plan(), {**busy, "transcript_path": None}), Attrs.of({}),
                                                      keys.Hands(Window(self.place))),
                              wake_window.NOT_CLEARED_BACKGROUND)
 
@@ -168,7 +169,7 @@ class HookCompact(HookBase):
         plan = {"action": "rent", "due": 1240.0, "rent": 0.01, "reason": "within_buy_cost", "why": "w"}
         return payload, wake_warm.Warm(wakestate.Turn(self.plan(), payload), wake_warm.Wait(["ask:a0"], running=running),
                                        wake_warm.Terms(conf, plan=plan),
-                                       placeattrs.Sight(attrs_of=lambda cwd: self.g.worktree_attrs(self.place), now=lambda: clock[0]),
+                                       placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.g.worktree_attrs(self.place)), now=lambda: clock[0]),
                                        compact_with=lambda *a, **k: "窓の入力フィールドに打ちかけの字が在る")
 
     def test_at_keepalive_time_the_part_asks_the_talk_for_a_focus_and_its_answer_compacts(self):
@@ -201,7 +202,7 @@ class HookCompact(HookBase):
             self.assertIn(renttalk.JUDGED_MARK, text)
             self.assertIn("直しの残りと試験の結果", text)
         with self.rent_or_buy((go, None)):
-            self.assertEqual(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), self.g.worktree_attrs(self.place),
+            self.assertEqual(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                                        keys.Hands(w, lambda: ME, pause=compacted, looks=1)), ("end", None))
         self.assertEqual(self.asked_part[0][1]["answer"], {"go": True, "prep": {"focus": "直しの残りと試験の結果"}})
         self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
@@ -217,7 +218,7 @@ class HookCompact(HookBase):
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "skip: 試験の途中"}]}})
         deferred = {"action": "rent", "consult": False, "reason": "consult_deferred", "why": "w"}
         with self.rent_or_buy((deferred, None)):
-            self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), self.g.worktree_attrs(self.place),
+            self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                                         keys.Hands(Window(self.place), lambda: ME)))
         self.assertEqual(self.asked_part[0][1]["answer"], {"go": False, "why": "試験の途中"})
         self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=1, ending=False, judged=False, forced=False))
@@ -226,7 +227,7 @@ class HookCompact(HookBase):
         write_line(log, {"type": "user", "message": {"content": "どう？"}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "進んでいる"}]}})
         with self.rent_or_buy():
-            self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), self.g.worktree_attrs(self.place),
+            self.assertIsNone(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                                         keys.Hands(Window(self.place), lambda: ME)))
         self.assertEqual(self.asked_part, [])
         self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=1, ending=False, judged=False, forced=False))
@@ -286,7 +287,7 @@ class HookCompact(HookBase):
 
     def mark_judged(self, transcript, line=(None, "線が分からない")):
         """会話の記録が transcript のとき、印のコマンドの費用の判断が返す物。line は強制の線（か、分からない訳）。"""
-        return wake_compact.mark_judge(self.place, {"role": "作業", "name": "調べ", "session": "s1"}, transcript, lambda cwd, attrs: 300,
+        return wake_compact.mark_judge(self.place, Attrs.of({"role": "作業", "name": "調べ", "session": "s1"}), transcript, lambda cwd, attrs: 300,
                                        lambda got, attrs: line)
 
     def test_the_mark_command_asks_the_part_whether_compact_pays_when_it_is_typed(self):
@@ -378,7 +379,7 @@ class HookCompact(HookBase):
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "直しの残り"}]}})
         w = Window(self.place)
         with self.rent_or_buy(({"action": "buy", "consult": False, "reason": "forced", "prep": None, "why": "w"}, None)):
-            wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), self.g.worktree_attrs(self.place),
+            wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                       keys.Hands(w, lambda: ME, pause=lambda: None, looks=1), line_of=lambda got, attrs: (150000, None))
         self.assertTrue(self.asked_part[0][1]["forced"])
         self.assertEqual(w.writes[0], "/compact 直しの残り")
@@ -488,7 +489,7 @@ class HookCompact(HookBase):
         write_line(log, {"type": "user", "message": {"content": wake_compact.CONSULT_TEXT}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "skip: end, delivering next"}]}})
         with self.rent_or_buy(({"action": "rent", "consult": False, "reason": "consult_deferred", "why": "w"}, None)):
-            wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), self.g.worktree_attrs(self.place),
+            wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                       keys.Hands(Window(self.place), lambda: ME))
         self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), wakestate.CompactNote(asked=False, deferred=0, ending=True, judged=False, forced=False))
         self.assertEqual(inboxio.watch_records(self.inbox)[-1]["reply"], "end")
@@ -527,7 +528,7 @@ class HookCompact(HookBase):
             with mock.patch.object(wake_compact, "RENT", lambda *a, **k: (None, "部品が入っていない")):
                 self.assertIsNotNone(wake_warm.warm_for(wakestate.Turn(self.plan(), stop),
                                                         wake_warm.Shape(conf_of=lambda cwd, attrs, read: conf, line_of=lambda got, attrs: (None, "線が分からない")),
-                                                        placeattrs.Sight(attrs_of=attrs_of)))
+                                                        placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs_of(cwd)))))
         write_line(log, {"type": "user", "message": {"content": "Stop hook blocking error: （keepalive）"}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "waiting"}]}})
         turn_end()
@@ -552,7 +553,7 @@ class HookCompact(HookBase):
             warm()
         write_line(log, {"type": "user", "message": {"content": "どう？"}})
         with self.rent_or_buy():
-            wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), self.g.worktree_attrs(self.place),
+            wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
                                       keys.Hands(Window(self.place), lambda: ME))
         self.assertEqual((inboxio.watch_records(self.inbox)[-1]["status"], inboxio.watch_records(self.inbox)[-1]["reply"]),
                          ("skipped", "interrupted"))
@@ -577,7 +578,7 @@ class HookCompact(HookBase):
         start = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "s1"}
         pause = lambda: wake_check.checker(wakestate.Turn(self.plan(), start), keys.Hands(w, lambda: ME),
                                            sight=placeattrs.Sight(now=lambda: 5))()
-        wake_compact.compact_turn(wakestate.Turn(self.plan(), stop), self.g.worktree_attrs(self.place),
+        wake_compact.compact_turn(wakestate.Turn(self.plan(), stop), Attrs.of(self.g.worktree_attrs(self.place)),
                                   keys.Hands(w, lambda: ME, pause=pause, looks=1))
         row = deliver.records(self.inbox)[-1]
         self.assertEqual({k: row.get(k) for k in ("kind", "status", "mouth", "focus", "session", "ask")},
@@ -586,7 +587,7 @@ class HookCompact(HookBase):
         for forced, mouth in ((True, "forced"), (False, "keepalive")):
             provision.mark(self.place, self.src, {wakenames.COMPACT: "s1", wakenames.COMPACT_FOCUS: None}, self.g)
             wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", wakestate.CompactNote(judged=True, forced=forced))
-            wake_compact.compact_turn(wakestate.Turn(self.plan(), stop), self.g.worktree_attrs(self.place),
+            wake_compact.compact_turn(wakestate.Turn(self.plan(), stop), Attrs.of(self.g.worktree_attrs(self.place)),
                                       keys.Hands(w, lambda: ME, pause=pause, looks=1))
             self.assertEqual({k: deliver.records(self.inbox)[-1].get(k) for k in ("mouth", "focus")}, {"mouth": mouth, "focus": False})
 

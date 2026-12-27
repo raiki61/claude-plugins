@@ -3,6 +3,7 @@
 import os
 import pathlib
 import unittest
+from deptattrs import Attrs
 from . import schemacheck
 from .test_provision import git, make_world
 import roleload
@@ -87,7 +88,7 @@ class Build(unittest.TestCase):
                          "boss": "窓口"}}
 
     def build(self, panes=(), sessions=None):
-        return tree.build(["/s/r"], self.PLACES, tree.Seen(list(panes), sessions), lambda p: self.ATTRS.get(p, {}),
+        return tree.build(["/s/r"], self.PLACES, tree.Seen(list(panes), sessions), lambda p: Attrs.of(self.ATTRS.get(p, {})),
                           lambda root: {"source": None, "name": None, "skills": [], "problems": []})
 
     def test_departments_carry_attrs_session_state_and_window(self):
@@ -108,14 +109,14 @@ class Build(unittest.TestCase):
         # 属性の無い部署は、会話の作業フォルダの場所で結び、アカウントと名前は会話から
         self.assertEqual((b["state"], b["account"], b["name"], b["role"]), ("done", "p1", "古い", None))
         self.assertEqual(len(c["departments"]), 3)   # prunable は並べない
-        out = {"schema": 1, "companies": [c], "notes": []}
+        out = {"schema": 1, "companies": tree.as_json([c]), "notes": []}
         self.assertEqual(schemacheck.check(out, schemacheck.schema("tree")), [])
 
     def company_at(self, src):
         """本物の git の clone src を会社として読んだ、(会社の行, その場所の並び)。"""
         places = [{"path": os.path.realpath(e["path"]), "branch": e["branch"], "linked": os.path.realpath(e["path"]) != src}
                   for e in gitx.listed_worktrees(src)]
-        [c] = tree.build([src], {src: places}, tree.Seen([]), gitx.worktree_attrs,
+        [c] = tree.build([src], {src: places}, tree.Seen([]), lambda cwd: Attrs.of(gitx.worktree_attrs(cwd)),
                          lambda root: {"source": None, "name": None, "skills": [], "problems": []})
         return c, places
 
@@ -137,7 +138,7 @@ class Build(unittest.TestCase):
         c, _ = self.company_at(src)
         dept = deliver_target.find_target(deliver_target.Book([c], str(src)), "段取り")["department"]
         self.assertTrue(dept["head_office"])
-        self.assertEqual(next(d for d in c["departments"] if d["path"] == place)["attrs"], {})
+        self.assertFalse(next(d for d in c["departments"] if d["path"] == place)["attrs"])
 
     def dept_with_a_copy(self):
         """部署「説明書」と、その作業場から git worktree add で切った一時の場所（部署の属性が写る）。(元の clone, 部署の場所, 写しの場所)。"""
@@ -174,7 +175,7 @@ class Build(unittest.TestCase):
         self.assertEqual(gitx.worktree_attrs(place)["name"], "説明書")
         c, places = self.company_at(src)
         self.assertEqual(deliver_target.find_target(deliver_target.Book([c], src), "説明書")["department"]["path"], os.path.realpath(place))
-        self.assertEqual([p["path"] for p, _ in find(places, "説明書", gitx.worktree_attrs)], [os.path.realpath(place)])
+        self.assertEqual([p["path"] for p, _ in find(places, "説明書", lambda cwd: Attrs.of(gitx.worktree_attrs(cwd)))], [os.path.realpath(place)])
 
     def test_a_folder_inside_the_head_office_reads_the_head_office_attrs(self):
         # 本社の中のフォルダから読んでも、本社の属性（写しと見ない）
@@ -200,11 +201,11 @@ class Build(unittest.TestCase):
 
     def test_a_department_set_up_by_provision_is_not_a_copy(self):
         office = {"name": "段取り", "role": "段取り", "session": "s-h"}
-        self.assertTrue(tree.copied_from(office, {"name": "段取り", "role": "段取り", "session": "s-old"}))
+        self.assertTrue(tree.copied_from(office, Attrs.of({"name": "段取り", "role": "段取り", "session": "s-old"})))
         # 部署の立て方がメインブランチを知った位置（base）を書いた部署は、本社と同じ名前でも隠さない（「2 つ以上ある」で止まる）
-        self.assertFalse(tree.copied_from(office, {"name": "段取り", "role": "段取り", "base": "abc"}))
-        self.assertFalse(tree.copied_from(office, {"name": "段取り", "role": "調べ役"}))
-        self.assertFalse(tree.copied_from({}, {"name": "調べ"}))
+        self.assertFalse(tree.copied_from(office, Attrs.of({"name": "段取り", "role": "段取り", "base": "abc"})))
+        self.assertFalse(tree.copied_from(office, Attrs.of({"name": "段取り", "role": "調べ役"})))
+        self.assertFalse(tree.copied_from({}, Attrs.of({"name": "調べ"})))
 
     def test_lines_show_the_tree(self):
         sessions = {"p2": [{"id": "a1", "sessionId": "s-a", "cwd": "/wt/r/a", "kind": "background", "state": "working"}]}
@@ -224,8 +225,8 @@ class Build(unittest.TestCase):
                                            {"name": "直し", "description": None, "role": "作業", "lifetime": "per-ask"},
                                            {"name": "配る", "description": None, "role": "配布"},
                                            {"name": "無役", "description": None, "role": None}],
-                   "departments": [{"head_office": True, "attrs": {"name": "段取り", "role": "段取り", "boss": "社長室"}},
-                                   {"head_office": False, "attrs": {"name": "調べ", "role": "担当", "boss": "段取り"}}]}
+                   "departments": [{"head_office": True, "attrs": Attrs.of({"name": "段取り", "role": "段取り", "boss": "社長室"})},
+                                   {"head_office": False, "attrs": Attrs.of({"name": "調べ", "role": "担当", "boss": "段取り"})}]}
         tree.contacts(company, shape)
         self.assertEqual([s["ask"] for s in company["skills"]],
                          ["--ask c/調べ", "--ask c/担当 --task 点検 --branch <ブランチ>", "--ask c/直し",
@@ -264,7 +265,7 @@ class Build(unittest.TestCase):
         # 窓口の会話が起きるときに効く値: 役のフィールド（--move が旗で渡す）が [roles.settings] の model・effortLevel より先。
         # effort の inherit は窓口に引き継ぐ会話が無いので旗を付けず、設定の値が効く。役の前の名前（former_names）でも引く
         def desk(text):
-            company = {"name": "c", "skills": [], "departments": [{"head_office": True, "attrs": {"name": "段取り", "role": "窓口"}}]}
+            company = {"name": "c", "skills": [], "departments": [{"head_office": True, "attrs": Attrs.of({"name": "段取り", "role": "窓口"})}]}
             return tree.contacts(company, roleload.load("t", text))["desk"]
         head = '[[roles]]\nname = "段取り"\nformer_names = ["窓口"]\n'
         got = desk(head + '[roles.settings]\nmodel = "opus"\neffortLevel = "low"\n')
@@ -291,7 +292,8 @@ class Sync(unittest.TestCase):
         return [{"name": "r", "departments": list(depts)}]
 
     def dept(self, attrs, panes, branch="dept/a"):
-        return {"branch": branch, "path": "/wt", "attrs": attrs, "panes": panes, "seat": role.seat(attrs)}
+        attrs = Attrs.of(attrs)
+        return {"branch": branch, "path": "/wt", "attrs": Attrs.of(attrs), "panes": panes, "seat": role.seat(attrs)}
 
     def test_plan_names_and_tags_the_conversation_pane_only_where_attrs_exist(self):
         attrs = {"role": "調べ役", "account": "p2", "name": "調べ", "boss": "窓口"}
@@ -303,7 +305,7 @@ class Sync(unittest.TestCase):
         self.assertEqual(notes, [])
 
     def test_same_label_is_not_renamed_and_missing_values_are_cleared(self):
-        op = sync.op("p", {"name": "調べ", "account": "p2"}, many_accounts=False, current_label="調べ")
+        op = sync.op("p", Attrs.of({"name": "調べ", "account": "p2"}), many_accounts=False, current_label="調べ")
         self.assertEqual((op["label"], op["display_agent"], op["clear_tokens"]), (None, None, ["role", "boss"]))
 
     def test_single_quiet_pane_is_used_and_none_is_noted(self):
@@ -344,7 +346,7 @@ class Sync(unittest.TestCase):
             def report_pane_metadata(self, pane, source, face):
                 self.calls.append(("meta", pane, source))
 
-        ops = [sync.op("bad", {"name": "x"}, False), sync.op("ok", {"name": "y"}, False)]
+        ops = [sync.op("bad", Attrs.of({"name": "x"}), False), sync.op("ok", Attrs.of({"name": "y"}), False)]
         got = sync.apply(ops, H())
         self.assertEqual([g["status"] for g in got], ["failed", "done"])
         self.assertEqual(H.calls, [("rename", "ok", "y"), ("meta", "ok", "company")])
@@ -375,7 +377,7 @@ class FlowOrder(unittest.TestCase):
     def order(self, ws):
         listed = [{"workspace_id": w, "label": w, "repo_root": root, "path": path, "linked": linked} for w, root, path, linked in ws]
         skills = {"/r/notes": [{"name": "ノートの手入れ"}, {"name": "調べもの"}], "/r/plugins": []}
-        seat_of = lambda path: (role.seat(self.ATTRS.get(path)), self.ATTRS.get(path, {}).get("name"))
+        seat_of = lambda path: (role.seat(Attrs.of(self.ATTRS.get(path, {}))), self.ATTRS.get(path, {}).get("name"))
         return sync.flow_order(listed, seat_of, lambda root: skills[root])
 
     def test_departments_line_up_carry_over_then_standing_in_the_shape_order_then_per_task_then_the_rest(self):
@@ -388,7 +390,7 @@ class FlowOrder(unittest.TestCase):
     def test_sync_orders_only_the_companies_it_read(self):
         # --sync の会社の並び（tree.build）の部署の属性で並べ、読んでいない会社の作業場は動かさない
         companies = [{"root": "/r/notes", "skills": [{"name": "ノートの手入れ"}, {"name": "調べもの"}],
-                      "departments": [{"path": path, "attrs": attrs, "seat": role.seat(attrs)}
+                      "departments": [{"path": path, "attrs": Attrs.of(attrs), "seat": role.seat(Attrs.of(attrs))}
                                       for path, attrs in self.ATTRS.items() if path != "/w/c"]}]
         listed = [{"workspace_id": w, "label": w, "repo_root": root, "path": path, "linked": linked} for w, root, path, linked in self.WS]
         listed.insert(6, {"workspace_id": "c2", "label": "c2", "repo_root": "/r/plugins", "path": "/w/c2", "linked": True})

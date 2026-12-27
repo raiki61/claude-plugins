@@ -10,6 +10,7 @@ import time
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 import deptstart
 import limit_hook
 import move
@@ -384,7 +385,7 @@ class FirstText(unittest.TestCase):
 
     def text(self, why, pending, head, inbox=""):
         attrs = {"name": "窓口" if head else "調べ", "ask": "q7", "delivered": None if pending else "q7", "boss-inbox": inbox}
-        return movetext.first_text(attrs, {"branch": "work/q7", "head_office": head}, "a1", "a2", why)
+        return movetext.first_text(Attrs.of(attrs), {"branch": "work/q7", "head_office": head}, "a1", "a2", why)
 
     def test_each_reason_and_the_ask_state_shape_the_first_text(self):
         inbox = scratch()
@@ -454,9 +455,9 @@ class LimitHook(unittest.TestCase):
         cfg = pathlib.Path(self.src) / "hours.toml"
         cfg.write_text('accounts = [{ name = "cheap", command = "c", limits = false, hours = "08:00-16:00 UTC" }]\n', encoding="utf-8")
         attrs = {"account": "cheap", "config": str(cfg)}
-        self.assertTrue(limit_hook.closed(attrs, now=lambda: 1792454400))    # UTC 00:00（枠の外）
-        self.assertFalse(limit_hook.closed(attrs, now=lambda: 1792497600))   # UTC 12:00（枠の中）
-        self.assertFalse(limit_hook.closed({**attrs, "account": "p1"}, now=lambda: 1792454400))
+        self.assertTrue(limit_hook.closed(Attrs.of(attrs), now=lambda: 1792454400))    # UTC 00:00（枠の外）
+        self.assertFalse(limit_hook.closed(Attrs.of(attrs), now=lambda: 1792497600))   # UTC 12:00（枠の中）
+        self.assertFalse(limit_hook.closed(Attrs.of({**attrs, "account": "p1"}), now=lambda: 1792454400))
 
     def test_main_spawns_once_within_the_quiet_time(self):
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)

@@ -38,6 +38,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit import filex  # noqa: E402
 import config  # noqa: E402
+import deptattrs  # noqa: E402
 import ghx  # noqa: E402
 import gitx  # noqa: E402
 from ports import chat, term  # noqa: E402
@@ -368,12 +369,12 @@ BLOCKED_START = "blocked-start"
 START_LOCK = "works-dispatch-start.lock"
 
 
-def renew_session(attrs, sid):
+def renew_session(attrs: deptattrs.Attrs, sid):
     """部署の会話の id が変わった（/clear・compact・resume）ときに書く属性。会話の id（company.session）と、裏の会話の短い id
     （company.job。attach に渡す。/clear の後も変わらない）。job の無い前の版の部署は、古い会話の id の頭の 8 字を job にする
     （短い id は最初の会話の id の頭と同じ字だった。2026-10-17 に 2.1.301 で、/clear の後の割り振りの部署で見た）。"""
-    old = attrs.get("session")
-    job = attrs.get("job") or (old.split("-")[0][:8] if old else None)
+    old = attrs.session
+    job = attrs.job or (old.split("-")[0][:8] if old else None)
     return {"session": sid, **({"job": job} if job else {})}
 
 
@@ -388,14 +389,14 @@ def copied(office, here, keep=()):
     return {k: None for k, v in here.items() if k not in keep and office.get(k) == v}
 
 
-def desk_seat(place, common, attrs):
+def desk_seat(place, common, attrs: deptattrs.Attrs):
     """その場所が窓口の席か: 本社（代表の clone。git の場所と共通の場所が同じ）か、--desk だけが書く属性 company.pid（窓口の会話の
     処理の番号）を持つ場所。席の場所では、--desk が書いた会話（company.session）か、その会話の処理の中の会話だけを窓口と見る。
     worktree に本社の属性が写って残っていても（copied の前の版で作った作業場）、その場所の会話を窓口と取り違えない。
     本社でない worktree の窓口の属性は、gitx.worktree_attrs が写しと見て空と読むので、それで読んだ属性ならここには来ない。"""
     if not place or not common:
         return False
-    return filex.same(place, common) or bool(attrs.get("pid"))
+    return filex.same(place, common) or bool(attrs.pid)
 
 
 def mark(path, source, attrs, g=gitx):

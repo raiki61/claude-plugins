@@ -9,6 +9,7 @@ import json
 import os
 
 from kit import filex, timex
+import deptattrs
 import ghx
 import gitx
 import queues
@@ -42,32 +43,32 @@ def wait_for_input(a, ports, cwd):
     return (_park if getattr(a, "park", False) else _wait)(attrs, why, ports, cwd)
 
 
-def _wait_refused(attrs, why, cwd):
+def _wait_refused(attrs: deptattrs.Attrs, why, cwd):
     """--wait を断る文。断らなければ None。"""
-    if not attrs.get("role"):
+    if not attrs.role:
         return f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。回答待ちは頼まれた部署の場所で印す"
-    if not attrs.get("ask") or attrs.get("delivered") == attrs["ask"]:
+    if not attrs.ask or attrs.delivered == attrs.ask:
         return "止めた: 結果報告していないタスクが無い（回答待ちにするタスクが無い）"
     return None if why else "止めた: 何の答えを誰から待つのかを --wait に書く"
 
 
-def _wait(attrs, why, ports, cwd):
+def _wait(attrs: deptattrs.Attrs, why, ports, cwd):
     """今のタスクに回答待ちの印を付け、ログにも残す。終了の値を返す。"""
-    ask = attrs["ask"]
+    ask = attrs.ask
     if not _write_marks(cwd, {WAITING: ask, WAITING_WHY: why}, ports, "回答待ちの印"):
         return 1
     _log_waiting(attrs, {"id": ask, "kind": "waiting", "at": ports.now(), "why": why,
-                         "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}}, ports, cwd)
+                         "from": {"name": attrs.name, "session": attrs.session, "place": cwd}}, ports, cwd)
     print(f"タスク番号 {ask} を回答待ちにした（{why}）。止まる前のフックは結果報告を促さない。人がこの会話に打つと印が外れる。"
           "答えが出たら --deliver で返す（答えを待つ間にこの部署の順番待ちにタスクが来たら、待ち受けがこのタスクを --park と同じに保留にして"
           f"次を渡す。保留の答えは --deliver <要約> --for {ask} で返す）")
     return 0
 
 
-def _park(attrs, why, ports, cwd):
+def _park(attrs: deptattrs.Attrs, why, ports, cwd):
     """--wait --park（保留）。受けたタスクと依頼元を company.parked に移し、今のタスクを空ける（次のタスクを受けられる）。結果報告済みの印は
     書かない（タスクはログで回答待ちのまま閉じず、--todo にも残る）。答えは --deliver --for <タスク番号> で返す。終了の値を返す。"""
-    ask = attrs["ask"]
+    ask = attrs.ask
     try:
         marks, entry = deliver.park_marks(attrs, why, ports.now())
     except gitx.AttrError as e:
@@ -91,10 +92,10 @@ def _write_marks(cwd, marks, ports, what):
     return True
 
 
-def _log_waiting(attrs, row, ports, cwd):
+def _log_waiting(attrs: deptattrs.Attrs, row, ports, cwd):
     """回答待ちの行 row を、打った場所の会社と依頼元のログに残す（タスクの状態をログから読めるように。印は git の属性で、ログの射影からは
     見えない。docs/ledger.md）。"""
-    queues.log_each([deliver.inbox_of(ports.git.common_dir(cwd)), attrs.get("boss-inbox")], row)
+    queues.log_each([deliver.inbox_of(ports.git.common_dir(cwd)), attrs.boss_inbox], row)
 
 
 def rest_here(a, ports, cwd):
@@ -103,22 +104,22 @@ def rest_here(a, ports, cwd):
     待ち受け（wake_hook.py）が、窓の入力フィールドが空なら窓に /clear を打って空にし、印を外す。区切りかどうかは会話が役の本文の決まりで
     判断する（ここでは決めない）。人がその会話に打つと印が外れる（人と話している途中の会話を空にしない）。終了の値を返す。"""
     attrs = ports.attrs(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
+    if not attrs.role or not attrs.name:
         print(f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。区切りは部署か窓口の場所で印す")
         return 2
-    ask = attrs.get("ask")
-    pending = ask and attrs.get("delivered") != ask
-    moving = attrs.get(wakenames.MOVE_TO) and attrs[wakenames.MOVE_TO] != attrs.get("account")
+    ask = attrs.ask
+    pending = ask and attrs.delivered != ask
+    moving = attrs.move_to and attrs.move_to != attrs.account
     if pending and not moving:
         print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。区切りは、受けたタスクを結果報告で閉じてから印す（--move がほかのアカウントへ"
               f"移す印 company.{wakenames.MOVE_TO} を付けた会話だけは、結果報告の前でも印せる）")
         return 2
-    if not _write_marks(cwd, {wakenames.REST: attrs.get("session") or "1"}, ports, "区切りの印"):
+    if not _write_marks(cwd, {wakenames.REST: attrs.session or "1"}, ports, "区切りの印"):
         return 1
     if pending:
         # --move が移す印を付けたが、会話がターンの途中で移せなかった。区切りの印が結果報告の後にしか打てないと、タスクが長いと移す時が
         # 来ない（2026-10-19、p3 の週の枠が尽きる前に移そうとした部署。タスク番号 20261019-004101-f39d00 の困りごと）
-        print(f"区切りと印した。このターンの終わりに、待ち受けがこの会話をアカウント {attrs[wakenames.MOVE_TO]} へ移して起動し直し、"
+        print(f"区切りと印した。このターンの終わりに、待ち受けがこの会話をアカウント {attrs.move_to} へ移して起動し直し、"
               f"新しい会話にタスク番号 {ask} を渡す（会話は空にしない。移せなければ区切りの印 company.{wakenames.REST} を外し、この会話のまま続ける。"
               f"移す先の印 company.{wakenames.MOVE_TO} は残るので、次の --rest でまた試す）。新しい会話は前の会話の記憶を持たないので、"
               f"このターンを終える前に、作業場の git ディレクトリの {wakenames.HANDOFF}（{os.path.join(ports.git.git_dir(cwd), wakenames.HANDOFF)}）に"
@@ -130,18 +131,18 @@ def rest_here(a, ports, cwd):
     return 0
 
 
-def _never_folds(attrs, common, place, cwd):
+def _never_folds(attrs: deptattrs.Attrs, common, place, cwd):
     """--done で畳む部署でない場所（部署でない・窓口・always）なら断る文。畳む部署なら None。"""
-    if not attrs.get("role") or not attrs.get("name"):
+    if not attrs.role or not attrs.name:
         return f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す"
     if not common or not place or filex.same(place, common):
         return "止めた: 窓口は畳まない。会話を空にしてよい区切りなら --rest で印す"
-    if attrs.get("lifecycle") == gitx.PERSISTENT:
+    if attrs.lifecycle == gitx.PERSISTENT:
         return "止めた: always の部署は畳まない。会話を空にしてよい区切りなら --rest で印す"
     return None
 
 
-def _done_talk_id(attrs, ports):
+def _done_talk_id(attrs: deptattrs.Attrs, ports):
     """部署の会話の id。属性に無く、打った会話が部署の裏の会話とも確かめられなければ、止めた行を出して None。決め方は roster.talk_id に
     打った会話の環境変数だけを渡す（属性の id、無ければ打った会話の短い id が属性の company.job と同じときのその会話の id）。属性は
     --done の印と一緒に書く（finish_here）。"""
@@ -152,10 +153,10 @@ def _done_talk_id(attrs, ports):
     return talk
 
 
-def _done_refuse_open_work(attrs, common, place, cwd, ports):
+def _done_refuse_open_work(attrs: deptattrs.Attrs, common, place, cwd, ports):
     """結果報告していないタスク・順番待ち・頼んで返事の来ていないタスク・未コミットの変更が在れば、止めた行を出して 2。無ければ None。"""
-    ask = attrs.get("ask")
-    if ask and attrs.get("delivered") != ask:
+    ask = attrs.ask
+    if ask and attrs.delivered != ask:
         print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。終わりは、受けたタスクを結果報告で閉じてから印す")
         return 2
     if wakequeue.queued(deliver.inbox_of(common), place):
@@ -182,7 +183,7 @@ def _done_refuse_open_work(attrs, common, place, cwd, ports):
     return None
 
 
-def _done_refuse_unlanded(cwd, main, attrs, ports):
+def _done_refuse_unlanded(cwd, main, attrs: deptattrs.Attrs, ports):
     """ローカルにしか無い commit か、メインブランチに入っていないブランチが在れば、止めた行を出して 2。無ければ None。"""
     merged = landed(cwd, main, attrs, ports.git, ports.gh)
     if ports.unpushed(cwd, landed=lambda: merged):
@@ -242,17 +243,17 @@ def finish_here(a, ports, cwd):
     return 0
 
 
-def asked_open(inbox, attrs, cwd):
+def asked_open(inbox, attrs: deptattrs.Attrs, cwd):
     """この部署（名前と場所）が頼んで、まだ返事（結果報告）の来ていないタスク番号の並び。タスクの行は頼んだ側の会社の受信箱に残る。
     この部署の結果報告で、未解決の質問の担当者に書いたタスク番号（handed_over）は除く。"""
     handed = handed_over(inbox, attrs, cwd)
     return [r["id"] for r in deliver.open_asks(deliver.records(inbox)) if asked_here(r, attrs, cwd) and r["id"] not in handed]
 
 
-def asked_here(row, attrs, top):
+def asked_here(row, attrs: deptattrs.Attrs, top):
     """ログのタスクの行 row を、この部署（名前と作業場 top）が出したか。行の場所は頼んだ会話の部署の場所で、作業場の下のフォルダのことも在る（前の版の行は --ask を打った所）ので、下のフォルダも当てる。"""
     sender = row.get("from") or {}
-    if sender.get("name") != attrs.get("name") or not sender.get("place"):
+    if sender.get("name") != attrs.name or not sender.get("place"):
         return False
     return filex.inside(sender["place"], top)
 
@@ -267,7 +268,7 @@ def received_inboxes(rows, top):
     return ledger.inboxes_in([r for r in rows if r.get("id") in got])
 
 
-def handed_over(inbox, attrs, top=None):
+def handed_over(inbox, attrs: deptattrs.Attrs, top=None):
     """この部署（名前）が結果報告の未解決の質問の担当者（結果報告の行の holders の ask）に書いたタスク番号の集まり。今のタスクの結果報告に限らず、順番待ちから
     受けた前のタスクの結果報告・--again で返し直した結果報告・--for で返した結果報告の分も足す（--todo のログ〔ledger.build〕も --for の行の担当者を追う）。
     届かなかった結果報告（status が failed）は数えない。結果報告の行は依頼元の受信箱（attrs の boss-inbox）に在るので、inbox と両方を見る。
@@ -283,14 +284,14 @@ def handed_over(inbox, attrs, top=None):
     more = received_inboxes(local, top) if top else []
     rows = ledger.merge(*[deliver.records(x) for x in dict.fromkeys([inbox, *deliver.place_inboxes(None, attrs), *more]) if x and os.path.isdir(x)])
     return {q["ask"] for r in rows
-            if r.get("kind") == "deliver" and r.get("status") != "failed" and (r.get("from") or {}).get("name") == attrs.get("name")
+            if r.get("kind") == "deliver" and r.get("status") != "failed" and (r.get("from") or {}).get("name") == attrs.name
             for q in r.get("holders") or [] if isinstance(q, dict) and q.get("ask")}
 
 
-def _asked_since(rows, attrs, cwd):
+def _asked_since(rows, attrs: deptattrs.Attrs, cwd):
     """行の並び rows のうち、この部署が今のタスク（attrs の ask）を受けてから出したタスクの番号の並び。cause が今のタスクの物（結果報告の前に
     出した物）と、cause が無く、今のタスクを結果報告した後に出した物（--ask は結果報告の後には cause を書かない。cause_of）。"""
-    ask = attrs.get("ask")
+    ask = attrs.ask
     # 今のタスクを結果報告した時（結果報告の行は依頼元の受信箱に在る）。cause の無いタスクは、この時より後に出した物だけ数える
     after = min((r.get("at") or 0 for r in rows if states.is_report(r) and r["ask"] == ask), default=None)
 
@@ -300,7 +301,7 @@ def _asked_since(rows, attrs, cwd):
             and of_this(r) and asked_here(r, attrs, cwd)]
 
 
-def handed_open(common, attrs, cwd, g=gitx):
+def handed_open(common, attrs: deptattrs.Attrs, cwd, g=gitx):
     """この部署が今のタスク（attrs の ask）を受けてから出したタスク（_asked_since）のうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（todoview.awaited）の
     タスク番号の並び。返事（結果報告）が来ても、返事の未解決の質問の担当者のタスクが終わっていなければ答えは出ていない（--todo にも開いているタスクとして出る）。
     入れられない訳を別のタスクに預けた部署（--land を窓口や段取りに依頼し、その返事が「持ち主の回答待ち」の番号を担当者に書いて返った形）を、
@@ -316,7 +317,7 @@ def handed_open(common, attrs, cwd, g=gitx):
     return [i for i in dict.fromkeys(_asked_since(rows, attrs, cwd)) if todoview.awaited(view, i)]
 
 
-def landed(cwd, main, attrs, g=gitx, gh=ghx):
+def landed(cwd, main, attrs: deptattrs.Attrs, g=gitx, gh=ghx):
     """部署のブランチの先頭がメインブランチ main に入ったか。origin/<main> のローカルの控えの祖先なら入った。祖先でなくても、先頭の commit を
     含む PR が GitHub で main にマージ済みなら入ったとみなす（squash でのマージと、束ねた別の PR で入れた形。どちらも先頭は祖先にならない。
     2026-10-19 に works-factory の #776・#789・#790 で、マージ済みの部署が --done・--retire・--clean で止まった）。gh に問う鍵は部署の
@@ -327,13 +328,13 @@ def landed(cwd, main, attrs, g=gitx, gh=ghx):
     if not repo or not sha:
         return False
     try:
-        env = gh.env_for(attrs["gh-user"], dict(os.environ)) if attrs.get("gh-user") else None
+        env = gh.env_for(attrs.gh_user, dict(os.environ)) if attrs.gh_user else None
         return gh.merged_pr_of(repo, sha, main, env=env) is not None
     except (gh.GhError, OSError):
         return False
 
 
-def merged_into(cwd, attrs, g=gitx, gh=ghx):
+def merged_into(cwd, attrs: deptattrs.Attrs, g=gitx, gh=ghx):
     """部署のブランチの先頭の commit を含み、GitHub でマージ済みの PR の (番号, マージ先のブランチ) の並び。メインブランチ以外へのマージ
     （ほかの部署のブランチへ積み重ねた PR）も含む。squash で入ると先頭はどのブランチの祖先にもならず、マージの後に head のブランチも
     消えるので、成果の在りかはここでしか分からない（2026-11-01、example-app の #2280。タスク番号 bc8c0b）。gh に問う鍵は landed と同じ。
@@ -342,13 +343,13 @@ def merged_into(cwd, attrs, g=gitx, gh=ghx):
     if not repo or not sha or gh is None:
         return []
     try:
-        env = gh.env_for(attrs["gh-user"], dict(os.environ)) if attrs.get("gh-user") else None
+        env = gh.env_for(attrs.gh_user, dict(os.environ)) if attrs.gh_user else None
         return gh.merged_prs_of(repo, sha, env=env)
     except (gh.GhError, OSError):
         return []
 
 
-def leftover(cwd, attrs, g=gitx, gh=ghx):
+def leftover(cwd, attrs: deptattrs.Attrs, g=gitx, gh=ghx):
     """受けたタスクを結果報告し終えた部署が、ターンを終えて残る訳。(種類, 中身) か None。種類は waiting（この部署が頼んだ返事を待つ。中身は
     タスク番号の並び）・handed（ブランチがメインブランチに入っていないが、この部署が今のタスクを受けてから出したタスクの答えがまだ出ていない
     〔handed_open〕。中身はタスク番号の並び）・unlanded（ブランチの先頭がメインブランチに入っていない〔landed〕。中身はメインブランチの名前）・
@@ -358,8 +359,8 @@ def leftover(cwd, attrs, g=gitx, gh=ghx):
     --clean の一覧（入れ損ねた部署と、返事を待つだけの部署を分けて出す）と Stop フック（stops.stop_after）が使う。2026-10-17 に my_notes で、
     --land が止まって入れ損ねた部署が、未解決の質問に「担当者: 段取り」と書いただけで段取りに頼まず、1 日残った。--clean はこれを、
     返事を待つだけの部署と同じ一行で出していた。"""
-    ask = attrs.get("ask")
-    if not attrs.get("role") or not ask or attrs.get("delivered") != ask or attrs.get(wakenames.FINISHED):
+    ask = attrs.ask
+    if not attrs.role or not ask or attrs.delivered != ask or attrs.finished:
         return None
     common, place = g.common_dir(cwd), g.git_dir(cwd)
     if not common or not place or filex.same(place, common):
@@ -378,7 +379,7 @@ def leftover(cwd, attrs, g=gitx, gh=ghx):
     if not landed(root, main, attrs, g, gh):
         handed = handed_open(common, attrs, root, g)
         return ("handed", handed) if handed else ("unlanded", main)
-    return None if attrs.get("lifecycle") == gitx.PERSISTENT else ("finish", main)
+    return None if attrs.lifecycle == gitx.PERSISTENT else ("finish", main)
 
 
 def delivered_at(inboxes, ask, place):

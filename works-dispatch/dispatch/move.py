@@ -114,8 +114,8 @@ GONE = "gone"   # --move --from の 1 件の結末: 順番が来た時に、も�
 def _living_at(account, sessions_, companies):
     """アカウント account で動いている会話を持つ部署と窓口の宛先（会社/名前）の並び。"""
     alive = {s.get("name") for s in sessions_.get(account, []) if s.get("state") not in ("done", "failed", "stopped")}
-    return [f"{c['name']}/{d['attrs']['name']}" for c in companies for d in c["departments"]
-            if d["attrs"].get("account") == account and d["attrs"].get("role") and d["attrs"].get("name") in alive]
+    return [f"{c['name']}/{d['attrs'].name}" for c in companies for d in c["departments"]
+            if d["attrs"].account == account and d["attrs"].role and d["attrs"].name in alive]
 
 
 def _moved_lines(account, count, done):
@@ -234,11 +234,11 @@ class _Once:
     def _moved_away(self, dept):
         """移さなくてよくなっていれば（もう移った先に居る・待ちの印が替わった）終了の値、まだ移すなら None。"""
         a, token = self.a, self.token
-        leaving, now_on = getattr(a, "leaving", None), dept["attrs"].get("account")
+        leaving, now_on = getattr(a, "leaving", None), dept["attrs"].account
         if leaving and now_on != leaving:
             print(f"{a.move}: もうアカウント {now_on or '-'} に居るので、{leaving} からは移さない")
             return GONE
-        if token and dept["attrs"].get(wakenames.LIMIT_HOLD) != token:
+        if token and dept["attrs"].limit_hold != token:
             print(f"待つのをやめた: {a.move} の待ちの印（company.{wakenames.LIMIT_HOLD}）が替わった（会話のターンが誤りなく終わったか、起動し直したか、"
                   "後から止まった回の --move が待ちを引き継いだ）")
             return 0
@@ -270,16 +270,16 @@ class _Once:
             print("\n".join(notes + [f"止めた: {a.move} は本社の窓口。窓口は会社の形の役の model・effort で起動する"
                                      "（--model・--effort は部署だけの値で、部署にだけ渡す）"]))
             return 2
-        if own and not a.account and dept["attrs"].get("account"):
+        if own and not a.account and dept["attrs"].account:
             # 名指さなければ、ほかのアカウントへ移さず、同じアカウントのまま起動し直す（--account に今のアカウントを名指したのと同じ）
-            self.a = argparse.Namespace(**{**vars(a), "account": dept["attrs"]["account"]})
+            self.a = argparse.Namespace(**{**vars(a), "account": dept["attrs"].account})
         return None
 
     def rank(self):
         """使用率の控えを取り直し、アカウントを順に並べ、今のアカウントが使えるか（usable）・一時の混み合いか（passing）を見る。"""
         a, ports, cfg = self.a, self.ports, self.cfg
         self.attrs = self.dept["attrs"]
-        self.old = old = self.attrs.get("account")
+        self.old = old = self.attrs.account
         self.names = [x.name for x in cfg.accounts]
         metered = [x.name for x in cfg.accounts if x.limits]
         if not a.dry_run:
@@ -376,11 +376,11 @@ class _Once:
             to = f"{chosen} のまま" if chosen == old else f"{old or '-'} から {chosen} へ"
             print("\n".join(self.notes + [f"{target.kind} {where} をアカウント {to}起動し直す（{why}）"]))
             return 0
-        if a.account and not a.if_limited and a.account in accounts.kept(self.attrs.get(wakenames.MOVE_KEPT)):
+        if a.account and not a.if_limited and a.account in accounts.kept(self.attrs.move_kept):
             # 名指しは持ち主か窓口の新しい判断。前に区切りで移せなかった覚え（accounts.kept）から外し、ターンの途中で予約になっても、
             # 予約がその覚えに止められないようにする（2026-12-11、java-port の部署「移植」で、名指しの予約が「前に起動できなかった」で
             # 捨てられた。移せなかった訳は dispatch の側に在った）
-            target.mark({wakenames.MOVE_KEPT: accounts.kept_without(self.attrs.get(wakenames.MOVE_KEPT), a.account), wakenames.MOVE_SKIPPED: None},
+            target.mark({wakenames.MOVE_KEPT: accounts.kept_without(self.attrs.move_kept, a.account), wakenames.MOVE_SKIPPED: None},
                         self.ports)
         return None
 
@@ -431,4 +431,4 @@ def _set_own(a, ports, target, own, notes):
     notes.append(f"{target.where} の部署だけの値を {said} に{'する（--dry-run なので書かない）' if a.dry_run else 'した'}（属性 "
                  + "・".join(f"company.{k}" for k in own) + "）。今起動し直せなければ、次の区切り（new の部署は次のタスクを渡す前、"
                  "ほかはその会話で --rest を打ったターンの終わり）で待ち受けが起動し直す")
-    return {**target.dept, "attrs": {**target.attrs, **own}}
+    return {**target.dept, "attrs": target.attrs.over(own)}

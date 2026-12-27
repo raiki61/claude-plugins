@@ -13,6 +13,7 @@ import tempfile
 import types
 import unittest
 
+from deptattrs import Attrs
 from . import schemacheck
 from .worlds import FlowWorld
 import dispatch
@@ -263,7 +264,7 @@ class Commands(unittest.TestCase):
             return None
         self.ports = types.SimpleNamespace(
             git=types.SimpleNamespace(common_dir=common, git_dir=common),
-            env={"CLAUDE_CODE_SESSION_ID": "s1"}, now=self.tick, attrs=lambda here: {}, same_process=lambda pid: False,
+            env={"CLAUDE_CODE_SESSION_ID": "s1"}, now=self.tick, attrs=lambda here: Attrs.of({}), same_process=lambda pid: False,
             cwd=os.getcwd)
 
     def tick(self):

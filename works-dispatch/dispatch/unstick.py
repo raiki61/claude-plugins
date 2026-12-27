@@ -9,6 +9,7 @@ orders.py から分けた（1 モジュール 1 役目。docs/standards/module-b
 import os
 
 import convos
+import deptattrs
 import treelines
 import wakemark
 import wakenames
@@ -30,7 +31,7 @@ def stuck_facts(spot, dept):
     （wake.held。ログの最後の行が held）で、前の物が当たれば後ろは見ない。置き場 spot が引けなければ（None）、どれも当たらない。"""
     if not spot:
         return {"stalled": False, "wait_blocks": None, "held": None}
-    a, gone = dept.get("attrs") or {}, dept.get("talk_gone")
+    a, gone = dept.get("attrs") or deptattrs.NONE, dept.get("talk_gone")
     stalled = wake.stalled(spot.inbox, spot.place, a, gone=gone)
     blocks = None if stalled else wake.wait_blocks(spot.inbox, spot.place, a)
     held = None if stalled or blocks else wake.held(spot.inbox, dept["path"], spot.place, a, gone)
@@ -52,15 +53,15 @@ def dept_state(dept, seen):
     値はどの種類も task（結果報告していないタスク番号か None）・waiting（task が回答待ちか）・waiting_why（--wait の訳）・away・queue を持ち、
     stalled は holder_gone（受けたままのタスクを持つ会話がもう居ない）・seat_vacant（本社の窓口の席の会話がもう居ない）・session を、
     wait_blocks は blocks（[タスク番号, 訳]）を、held は why（ログの held の訳）を足して持つ。"""
-    a = dept.get("attrs") or {}
+    a = dept.get("attrs") or deptattrs.NONE
     task = wake.pending(a)
-    waiting = bool(task) and a.get(deliver.WAITING) == task
-    x = {"task": task, "waiting": waiting, "waiting_why": a.get(deliver.WAITING_WHY), "away": bool(seen.get("talk_away")),
+    waiting = bool(task) and a.waiting == task
+    x = {"task": task, "waiting": waiting, "waiting_why": a.waiting_why, "away": bool(seen.get("talk_away")),
          "queue": seen.get("queue") or 0}
     if seen.get("stalled"):
         gone = bool(dept.get("talk_gone"))
         return "stalled", {**x, "holder_gone": gone and bool(task), "seat_vacant": gone and bool(dept.get("head_office")),
-                           "session": a.get("session")}
+                           "session": a.session}
     if seen.get("wait_blocks"):
         return "wait_blocks", {**x, "blocks": list(seen["wait_blocks"])}
     if seen.get("held"):
@@ -94,9 +95,9 @@ def seat_state(dept, pane):
     - desk_unknown: 本社の窓口で、窓は在るが会話の id が分からない（herdr が出していない）。
     ほか（席の会話が居る・窓の会話が属性の会話・部署で窓に会話が居ないか id が分からない）は None。部署なら attach で戻すか起動し直せば
     属性の会話に待ち受けが張られる。seat_lost と vacant_desk は、この形から言葉を組む。"""
-    a = dept.get("attrs") or {}
+    a = dept.get("attrs") or deptattrs.NONE
     other = next((p.get("agent_session") for p in dept.get("panes") or [] if pane and p.get("pane_id") == pane), None)
-    if not dept.get("talk_gone") or (other and other == a.get("session")):
+    if not dept.get("talk_gone") or (other and other == a.session):
         return None, other
     if other:
         return ("desk_other" if dept.get("head_office") else "dept_other"), other
@@ -109,19 +110,19 @@ def seat_lost(dept, pane):
     """受けたままのタスクを持つ会話がもう居ない部署で、1 行を打っても attach で戻しても待ち受けが張られない形（seat_state の
     desk_other・dept_other・desk_no_window）なら、その訳と動かす手。ほかは None。受けたままのタスクが結果報告されるまで待ち受けは
     次を渡さない（wake_hook の check）ので、席に付いた会話がそのタスクを済ませる。"""
-    a = dept.get("attrs") or {}
+    a = dept.get("attrs") or deptattrs.NONE
     held = wake.pending(a)
     seat, other = seat_state(dept, pane)
     if not held or seat not in ("desk_other", "dept_other", "desk_no_window"):
         return None
-    brief = os.path.join(a["boss-inbox"], f"{held}-ask.md") if a.get("boss-inbox") else None
+    brief = os.path.join(a.boss_inbox, f"{held}-ask.md") if a.boss_inbox else None
     task = f"受けたままのタスク {held}" + (f"（本文は {brief}）" if brief and os.path.isfile(brief) else "")
     if dept.get("head_office"):
         who = (f"窓 {pane} の会話 {other} は窓口の席に付いていないので、1 行を打っても待ち受けは張られない。その会話で"
                if seat == "desk_other" else "窓口の会話は手前の会話で attach では戻らない。本社で会話を開き、その会話で")
         return (f"{who} --desk を打って席に付き、{task}を済ませて --deliver で結果報告する（済ませる物が無ければ、その旨を結果報告する）。"
                 "結果報告したターンの終わりに待ち受けが張られ、順番待ちを渡す")
-    return (f"窓 {pane} の会話 {other} は部署の会話（{a.get('session')}）でないので、1 行を打っても待ち受けは張られない。"
+    return (f"窓 {pane} の会話 {other} は部署の会話（{a.session}）でないので、1 行を打っても待ち受けは張られない。"
             f"窓の会話を確かめ、要らなければ終えてから --nudge で部署の会話を attach で戻す（戻った会話が{task}を続ける）")
 
 
@@ -131,11 +132,11 @@ def vacant_desk(dept, pane, spot=None):
     終わりにも窓口の待ち受けは張られない（wake_hook.plan）ので、「窓口の会話の次のターンの終わりに張られる」と言わない。その会話に、
     席が空いたときの待ち受け（wake_vacant.watch_vacant。wakemark.vacant_watcher）が居れば、届いた物とその会話が --desk で席に付く手を
     知らせる（spot は窓口の順番待ちの置き場。無ければその待ち受けは見ない）。"""
-    a = dept.get("attrs") or {}
+    a = dept.get("attrs") or deptattrs.NONE
     kind, other = seat_state(dept, pane)
     if kind not in ("desk_other", "desk_no_window", "desk_unknown"):
         return None
-    seat = f"窓口の席の会話 {a.get('session') or '-'} はもう終わっている"
+    seat = f"窓口の席の会話 {a.session or '-'} はもう終わっている"
     take = ("窓に打たずに済ませるなら、依頼元が --take <タスク番号> --ask <会社>/<受ける仕事> で順番待ちのタスクをほかの部署へ回す"
             "（受ける仕事と順番待ちは --tree に出る）")
     if kind == "desk_no_window":
@@ -240,7 +241,7 @@ def restart_quiet(dept, spot, talks):
     pane = convos.live_window(dept, ports)
     if pane is None:
         return convos.revive(dept, talks)[::-1]
-    job = a.get("job") or a.get("session")
+    job = a.job or a.session
     if not job:
         return "部署の属性に会話の id（company.job・company.session）が無いので、裏で起動し直せない", None
     kept_as = _quiet_refusal(dept, spot, ports, pane)
@@ -271,7 +272,7 @@ def _stop_and_revive(dept, job, talks):
 def _quiet_refusal(dept, spot, ports, pane):
     """窓の今の状態から、裏で起動し直さない訳（言葉）。起動し直してよければ None。"""
     a = dept["attrs"]
-    name = a.get("name") or os.path.basename(dept["path"])
+    name = a.name or os.path.basename(dept["path"])
     try:
         status = (ports.term.agent(pane) or {}).get("agent_status")
         typed = chat.typed(ports.term.read(pane, 40, ansi=True))

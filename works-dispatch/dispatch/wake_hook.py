@@ -82,6 +82,7 @@ import sys
 import tempfile
 import time
 import typing
+import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -113,7 +114,7 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 
-def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, same=chat_proc.in_process):
+def plan(payload, env=os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent=os.getppid, same=chat_proc.in_process):
     """待つなら {cwd, root, inbox, place, names, session, owner, adopt, company, job, bare, since}、待たないなら None。adopt は属性の会話の id を書き直すか。
     since は --handover で継いだ宛先の {宛先: ログの位置}（その位置より後の行だけを自分宛てと見る。wake.watch）。
     company は会社の名前（--retire に宛てる）。job は会話の裏の処理の短い id（環境変数 CLAUDE_JOB_DIR の名前。裏の会話でなければ None）。
@@ -121,27 +122,27 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
     cwd = payload.get("cwd") or os.getcwd()
     sid = payload.get("session_id")
     attrs = attrs_of(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
+    if not attrs.role or not attrs.name:
         return None
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place:
         return None
     desk = provision.desk_seat(place, common, attrs)
-    if desk and not attrs.get("session"):
+    if desk and not attrs.session:
         return None   # 窓口は --desk が書いた会話の id が要る（代表の clone のほかの会話に知らせを横取りさせない）
     inbox = deliver.inbox_of(common)
     root = gitx.root_of(common)
     adopt = False
-    if attrs.get("session") and sid and attrs["session"] != sid:
+    if attrs.session and sid and attrs.session != sid:
         # 前の待ち受けの印の親では見分けない（フックは /bin/sh -c の子で走り、親はフックごとに違うシェル。タスク 267afc）
-        if not (roleseat.renews(payload, cwd, attrs, env, lambda a: same(a.get("pid"))) or (desk and same(attrs.get("pid")))):
+        if not (roleseat.renews(payload, cwd, attrs, env, lambda a: same(a.pid)) or (desk and same(attrs.pid))):
             return None   # 窓口は、--desk が書いた会話の処理（company.pid）の会話なら、ターンの終わりでも続きと見る
         adopt = True
-    info = tree.read_info(root, config.folder_of(attrs.get("config"), env), gitx)
+    info = tree.read_info(root, config.folder_of(attrs.config, env), gitx)
     company = tree.company_name(root, info)
     names = wakenames.addresses(company, attrs, gitx.former_names(attrs))
     return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": names, "session": sid, "owner": parent(),
-            "adopt": adopt, "company": company, "job": job_of(env), "bare": bool(attrs.get(wakenames.BARE_START)),
+            "adopt": adopt, "company": company, "job": job_of(env), "bare": bool(attrs.bare_start),
             "since": gitx.inherited_since(attrs)}
 
 
@@ -151,7 +152,7 @@ job_of = chat.job_of
 RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
 
 
-def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
+def resume_from_wait(payload, attrs_of: deptattrs.Reader = placeattrs.read, now=time.time):
     """人の文でターンが始まった: 部署の会話が --wait で印した回答待ちを外す（答えを受けたので、止まる前のフックがまた結果報告を促す）。
     --rest の区切りの印と --done の終わりの印と --compact の区切りの印も外す（人と話している途中の会話を空にも畳みも compact もしない）。印を外すのは、場所の属性の会話（company.session）が文を
     受けたときだけ（同じ場所のほかの会話の文では外さない）。回答待ちを外したら、場所の会社と依頼元の受信箱のログに kind resumed を
@@ -164,21 +165,21 @@ def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
         return
     attrs = attrs_of(cwd)
     # 待ち受けが打った /compact で始まるターンでは、compact の区切りの印を外さない（外すと compact の後に続きをさせる者が居ない）
-    compact = not (payload.get("prompt") or "").startswith(chat.COMPACT) and attrs.get(wakenames.COMPACT)
-    if not (attrs.get("waiting") or attrs.get(wakenames.REST) or attrs.get(wakenames.FINISHED) or compact) \
+    compact = not (payload.get("prompt") or "").startswith(chat.COMPACT) and attrs.value(wakenames.COMPACT)
+    if not (attrs.waiting or attrs.rest or attrs.finished or compact) \
             or not placeattrs.own_talk(attrs, payload):
         return
     common = gitx.common_dir(cwd)
     if common:
         provision.mark(cwd, gitx.root_of(common), {"waiting": None, "waiting-why": None, wakenames.REST: None, wakenames.FINISHED: None,
                                                    **({wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None} if compact else {})}, gitx)
-        if attrs.get("waiting"):
-            record = {"id": attrs["waiting"], "kind": RESUMED, "at": now(), "place": cwd, "session": payload.get("session_id")}
-            for inbox in dict.fromkeys(x for x in (deliver.inbox_of(common), attrs.get("boss-inbox")) if x and os.path.isdir(x)):
+        if attrs.waiting:
+            record = {"id": attrs.waiting, "kind": RESUMED, "at": now(), "place": cwd, "session": payload.get("session_id")}
+            for inbox in dict.fromkeys(x for x in (deliver.inbox_of(common), attrs.boss_inbox) if x and os.path.isdir(x)):
                 deliver.log(inbox, record)
 
 
-def ended_well(payload, attrs_of=placeattrs.read):
+def ended_well(payload, attrs_of: deptattrs.Reader = placeattrs.read):
     """ターンが誤りなく終わった（Stop。誤りで終わったターンでは Stop の代わりに StopFailure が走る）: 使用上限か時間帯で止まった会話を
     --move --if-limited が待っている印（company.limit-hold）を外す。会話はもう続いて区切れたので、待っている処理は続きの知らせを置かずに
     やめる。人の文で外さないのは、その文のターンがまた断られることがあるため（断られたら印を残し、待っている処理が続けさせる。
@@ -187,7 +188,7 @@ def ended_well(payload, attrs_of=placeattrs.read):
         return
     cwd = payload.get("cwd") or os.getcwd()
     attrs = attrs_of(cwd)
-    if not attrs.get(wakenames.LIMIT_HOLD) or not placeattrs.own_talk(attrs, payload):
+    if not attrs.limit_hold or not placeattrs.own_talk(attrs, payload):
         return
     common = gitx.common_dir(cwd)
     if common:
@@ -222,24 +223,24 @@ def pause_here(payload):
     return 0
 
 
-def keep_job(got, attrs_of=placeattrs.read):
+def keep_job(got, attrs_of: deptattrs.Reader = placeattrs.read):
     """部署の属性 company.job（落ちた部署を attach で戻すときと、/clear を打つ窓を確かめるときの短い id）を、この会話の裏の処理の
     短い id に合わせる。裏の会話を起動し直すと短い id が替わり、古い id のままだと窓を自分の物と確かめられずに順番待ちを渡さなかった
     （2026-10-17 の割り振り。属性は a5b0bc07、窓は 8c4a1102 に attach していた）。書けなくても待ち受けは続ける。"""
     try:
-        if got.get("job") and attrs_of(got["cwd"]).get("job") != got["job"]:
+        if got.get("job") and attrs_of(got["cwd"]).job != got["job"]:
             provision.mark(got["cwd"], got["root"], {"job": got["job"]}, gitx)
     except (gitx.GitError, OSError):  # noqa: S110 印を書けなくても続ける（次の回に書き直す）
         pass
 
 
-def woken(got, attrs_of=placeattrs.read):
+def woken(got, attrs_of: deptattrs.Reader = placeattrs.read):
     """待ち受けが会話を再開させる（結果報告・足しの知らせか、順番待ちのタスクを渡す）ときに、new の部署（役が fresh）なら、空にした印
     （company.cleared）を外す。起動されたターンの文脈が会話に残るので、そのターンの終わりに待ち受けがまた空にする（must_clear）。今までは、
     タスクを受けていないターン（社長室の結果報告で起動された業務改革など）の後も印が残り、次のタスクが前のターンの文脈のまま渡った
     （my_notes のタスク f4ca34 で見つかった。6a9337）。人が窓に打ったターンでは外さない（持ち主と話している途中の会話を空にしない）。"""
     attrs = attrs_of(got["cwd"])
-    if attrs.get("fresh") == role.FRESH and attrs.get("cleared"):
+    if attrs.fresh == role.FRESH and attrs.cleared:
         provision.mark(got["cwd"], got["root"], {"cleared": None}, gitx)
 
 
@@ -430,7 +431,7 @@ def _settle_ended(payload, handed, err):
 def _adopt_here(got, payload, env):
     """席を取った会話（roleseat.renews）の印を、今の会話に付け替える（roleseat.seat_marks）。付け替えられなければ False。"""
     try:
-        attrs = gitx.worktree_attrs(got["cwd"])
+        attrs = placeattrs.read(got["cwd"])
         provision.mark(got["cwd"], got["root"], roleseat.seat_marks(payload, attrs, env), gitx)
     except (gitx.GitError, OSError):
         return False

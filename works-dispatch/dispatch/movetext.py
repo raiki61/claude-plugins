@@ -11,6 +11,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import deptattrs  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import role  # noqa: E402
 
@@ -35,22 +36,22 @@ _OPENINGS = {
 _MOVED = "前の会話（アカウント {old}）を、アカウント {chosen} へ移して起動し直した（--move）。"
 
 
-def _pending_file(attrs):
+def _pending_file(attrs: deptattrs.Attrs):
     """受けていて、まだ結果報告していないタスクの (番号, 本文の場所の字)。無ければ None。"""
-    ask = attrs.get("ask")
-    if not ask or attrs.get("delivered") == ask:
+    ask = attrs.ask
+    if not ask or attrs.delivered == ask:
         return None
-    file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md")
+    file = os.path.join(attrs.boss_inbox or "", f"{ask}-ask.md")
     return ask, file if os.path.isfile(file) else "受信箱の " + ask + "-ask.md"
 
 
-def first_text(attrs, dept, old, chosen, why):
+def first_text(attrs: deptattrs.Attrs, dept, old, chosen, why):
     """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（タスクとブランチ）を渡す。attrs は前の会話を止めた後の
     属性、dept は部署か窓口の 1 行（tree.build の形）、old と chosen は前と今のアカウント。"""
     head = bool(dept.get("head_office"))
     text = _OPENINGS.get(why, _MOVED).format(old=old or "-", chosen=chosen) + "前の会話の記憶は引き継いでいない。"
     if head:
-        text += (f" まず、この会話の中から works-dispatch の --desk {attrs.get('name') or ''} を打って、窓口の席をこの会話に移す。"
+        text += (f" まず、この会話の中から works-dispatch の --desk {attrs.name or ''} を打って、窓口の席をこの会話に移す。"
                  "次に、受信箱のログ（log.jsonl）と、本社の属性のタスク（company.ask）から、受けていた仕事の続きへ戻る。")
     pending = _pending_file(attrs)
     if pending:
@@ -58,7 +59,7 @@ def first_text(attrs, dept, old, chosen, why):
                        f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
     if role.is_pr(attrs):
         # PR の部署（prdept.open_pr）はタスクを受けない。続きの手がかりは PR そのもの
-        return text + (f" この部署は {attrs.get('name') or '-'}（ブランチ {dept['branch'] or '-'}）の PR・issue の部署。"
+        return text + (f" この部署は {attrs.name or '-'}（ブランチ {dept['branch'] or '-'}）の PR・issue の部署。"
                        f"gh pr view（issue なら gh issue view）と作業場の commit と差分（git status・git log）から今の状態を読み直し、続きを再開する。")
     return text if head else text + " 受けているタスクは無い。次のタスクを待つ。"
 

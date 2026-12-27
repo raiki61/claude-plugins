@@ -9,6 +9,7 @@ import sys
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import DISPATCH, fakegit  # noqa: F401
 from .company_cases import CompanyHerdr
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
@@ -128,8 +129,8 @@ class Handover(unittest.TestCase):
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual(gitx.former_names(attrs), ["段取り"])
-        got = gitx.inherited(attrs)
+        self.assertEqual(gitx.former_names(Attrs.of(attrs)), ["段取り"])
+        got = gitx.inherited(Attrs.of(attrs))
         self.assertEqual(len(got), 1)
         self.assertEqual((got[0]["names"], got[0]["desk"], got[0]["since"]),
                          ([f"{self.company}/段取り"], True, os.path.getsize(self.log) - self._tail_bytes()))
@@ -164,8 +165,8 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.say("段取り", "a3")   # 引き継いだ後に互換の宛先へ届いた知らせ
         attrs = self.g.worktree_attrs(self.place)
-        names = wakenames.addresses(self.company, attrs, gitx.former_names(attrs))
-        since = gitx.inherited_since(attrs)
+        names = wakenames.addresses(self.company, Attrs.of(attrs), gitx.former_names(Attrs.of(attrs)))
+        since = gitx.inherited_since(Attrs.of(attrs))
         seen = []
         pos = wakestate.read_pos(self.inbox, self.office_place)
         while True:   # 待ち受けと同じ区切りで読む（_names_at の切れ目ごと）
@@ -230,7 +231,7 @@ class Handover(unittest.TestCase):
         self.assertEqual(len({r["id"] for r in self.rows(handover.KIND)}), 1)   # 同じ引き継ぎを続けた
         self.assertEqual([r["id"] for r in self.rows() if r.get("copied")], ["a2"])
         self.assertEqual([r["id"] for r in self.rows(wake.QUEUED)], ["q1"])
-        self.assertEqual(len(gitx.inherited(self.g.worktree_attrs(self.place))), 1)
+        self.assertEqual(len(gitx.inherited(Attrs.of(self.g.worktree_attrs(self.place)))), 1)
 
     def test_a_crash_while_moving_the_queue_neither_hands_an_ask_twice_nor_leaves_it_in_two_queues(self):
         self.queue("q1")
@@ -324,7 +325,7 @@ class Handover(unittest.TestCase):
         self.assertIsNone(wakestate.read_pos(self.inbox, self.office_place))
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
-        since = gitx.inherited(self.g.worktree_attrs(self.place))[0]["since"]
+        since = gitx.inherited(Attrs.of(self.g.worktree_attrs(self.place)))[0]["since"]
         self.assertEqual(wakestate.read_pos(self.inbox, self.office_place), since)
         rows = filex.read_jsonl(self.log, since).rows
         self.assertEqual([r["id"] for r in rows if r.get("copied")], ["a2"])   # 写した行は読んだ所より後に在る
@@ -421,7 +422,7 @@ class Handover(unittest.TestCase):
         with mock.patch.object(provision, "mark", crash):
             rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 1, out)
-        self.assertEqual([p["id"] for p in deliver.parked_of(self.g.worktree_attrs(self.place))], ["p1"])
+        self.assertEqual([p["id"] for p in deliver.parked_of(Attrs.of(self.g.worktree_attrs(self.place)))], ["p1"])
         # 後継が保留の p1 を返して外した後に打ち直しても、p1 を保留に戻さない
         real(self.place, self.src, {deliver.PARKED: None}, self.g)
         # 打ち直す前に、前の場所が別の名前を名乗った: 消さずに止める
@@ -433,7 +434,7 @@ class Handover(unittest.TestCase):
         real(self.src, self.src, {"name": "段取り"}, self.g)
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(deliver.parked_of(self.g.worktree_attrs(self.place)), [])
+        self.assertEqual(deliver.parked_of(Attrs.of(self.g.worktree_attrs(self.place))), [])
 
     def test_a_failed_parked_write_is_finished_by_running_it_again(self):
         # 後継の属性のうち保留のタスクを書けずに落ちても、打ち直しで保留のタスクを後継へ移す（引き継ぎの印を先に書いて落とさない）
@@ -451,8 +452,8 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
-        self.assertEqual([p["id"] for p in deliver.parked_of(self.g.worktree_attrs(self.place))], ["p1"])
-        self.assertEqual(len(gitx.inherited(self.g.worktree_attrs(self.place))), 1)
+        self.assertEqual([p["id"] for p in deliver.parked_of(Attrs.of(self.g.worktree_attrs(self.place)))], ["p1"])
+        self.assertEqual(len(gitx.inherited(Attrs.of(self.g.worktree_attrs(self.place)))), 1)
 
     def test_the_head_office_cannot_take_the_inherited_name_with_desk(self):
         rc, out = self.main("--handover", "段取り")
@@ -487,11 +488,11 @@ class Handover(unittest.TestCase):
         own = os.path.join(self.src, ".git", "company", "inbox")
         mine = {"name": "社長室", "former-names": '["段取り", "調べもの"]', "session": "s-a",
                 gitx.INHERITED: json.dumps([{"id": h, "from": "段取り", "names": ["段取り"], "since": 0}])}
-        self.assertTrue(deliver_close.to_self(mine, {"boss": "段取り", "boss-inbox": own}, own))
-        self.assertTrue(deliver_close.to_self(mine, {"boss": "社長室", "boss-inbox": own}, own))
-        self.assertFalse(deliver_close.to_self(mine, {"boss": "調べもの", "boss-inbox": own}, own))
-        self.assertFalse(deliver_close.to_self(mine, {"boss": "段取り", "boss-inbox": "/elsewhere"}, own))
-        self.assertFalse(deliver_close.to_self(mine, {"boss": "窓口をたたむ", "boss-inbox": own}, own))
+        self.assertTrue(deliver_close.to_self(mine, Attrs.of({"boss": "段取り", "boss-inbox": own}), own))
+        self.assertTrue(deliver_close.to_self(mine, Attrs.of({"boss": "社長室", "boss-inbox": own}), own))
+        self.assertFalse(deliver_close.to_self(mine, Attrs.of({"boss": "調べもの", "boss-inbox": own}), own))
+        self.assertFalse(deliver_close.to_self(mine, Attrs.of({"boss": "段取り", "boss-inbox": "/elsewhere"}), own))
+        self.assertFalse(deliver_close.to_self(mine, Attrs.of({"boss": "窓口をたたむ", "boss-inbox": own}), own))
 
     def test_the_held_ask_of_the_successor_closes_as_self_after_the_handover(self):
         # 社長室は段取りから受けたタスク c1 を持ったまま、段取りを継ぐ。結果報告すると依頼元が自分なので、知らせずに閉じる
@@ -574,11 +575,11 @@ class Handover(unittest.TestCase):
 
     def test_renamed_reads_the_current_name_only_from_the_successors_former_names(self):
         heir = {"name": "本社の司令塔", "session": "s", "via": "h1", "path": "/p"}
-        self.assertEqual(handover.renamed(heir, {"name": "司令塔", "former-names": '["社長室", "本社の司令塔"]'})["name"], "司令塔")
-        self.assertIs(handover.renamed(heir, {"name": "司令塔", "former-names": '["社長室"]'}), heir)   # 別の会話が名乗った場所
-        self.assertIs(handover.renamed(heir, {"name": "本社の司令塔"}), heir)
-        self.assertIs(handover.renamed(heir, {}), heir)
-        self.assertIsNone(handover.renamed(None, {"name": "司令塔"}))
+        self.assertEqual(handover.renamed(heir, Attrs.of({"name": "司令塔", "former-names": '["社長室", "本社の司令塔"]'}))["name"], "司令塔")
+        self.assertIs(handover.renamed(heir, Attrs.of({"name": "司令塔", "former-names": '["社長室"]'})), heir)   # 別の会話が名乗った場所
+        self.assertIs(handover.renamed(heir, Attrs.of({"name": "本社の司令塔"})), heir)
+        self.assertIs(handover.renamed(heir, Attrs.of({})), heir)
+        self.assertIsNone(handover.renamed(None, Attrs.of({"name": "司令塔"})))
 
     def test_the_successor_is_not_a_holder_for_other_asks(self):
         for case in ("無関係な依頼元", "移した後に前の名前で頼んだ物", "別の会社の段取り（引き継ぎの行が無い）"):
@@ -602,7 +603,7 @@ class Handover(unittest.TestCase):
         rc, out = self.deliver_with(fold, "社長室", "--for", self.PRE)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.delivered(self.PRE), [("sent", "社長室")], out)
-        self.assertEqual(deliver.parked_of(self.g.worktree_attrs(fold)), [])
+        self.assertEqual(deliver.parked_of(Attrs.of(self.g.worktree_attrs(fold))), [])
         self.assertEqual(json.loads(self.gate.with_suffix(".json").read_text(encoding="utf-8"))["boss"], "社長室")
 
     def test_a_forwarded_ask_of_the_old_desk_names_the_successor_as_holder(self):
@@ -669,14 +670,14 @@ class Park(unittest.TestCase):
         rc, out = self.main("--wait", "持ち主の答え", "--park")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertIsNone(wake.pending(attrs))   # 次のタスクを受けられる
+        self.assertIsNone(wake.pending(Attrs.of(attrs)))   # 次のタスクを受けられる
         self.assertNotIn("delivered", attrs)     # 結果報告済みにはしない
-        parked = deliver.parked_of(attrs)
+        parked = deliver.parked_of(Attrs.of(attrs))
         self.assertEqual([(p["id"], p["boss"], p["boss-inbox"]) for p in parked], [("c1", "段取り", self.inbox)])
         state = {k: t["state"] for k, t in ledger.build(deliver.records(self.inbox))["tasks"].items()}
         self.assertEqual(state.get("c1"), "waiting")
-        self.assertIn("c1", role_hook.parked_text(attrs))
-        self.assertIn("--for <タスク番号>", role_hook.parked_text(attrs))
+        self.assertIn("c1", role_hook.parked_text(Attrs.of(attrs)))
+        self.assertIn("--for <タスク番号>", role_hook.parked_text(Attrs.of(attrs)))
         # 今のタスクが無いので、--for 無しの結果報告は止まる
         summary = pathlib.Path(self.root).parent / "sum.md"
         summary.write_text('+++\nopen = []\n+++\n## 結論\n答えた\n## 決め手\nhttps://example.com/a\n', encoding="utf-8")
@@ -694,7 +695,7 @@ class Park(unittest.TestCase):
         got = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and isinstance(r.get("to"), dict)]
         self.assertEqual([(r["ask"], r.get("parked"), r.get("for"), r["to"]["name"]) for r in got], [("c1", True, None, "段取り")], out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual(deliver.parked_of(attrs), [])
+        self.assertEqual(deliver.parked_of(Attrs.of(attrs)), [])
         self.assertEqual((attrs["ask"], attrs.get("delivered")), ("t2", None))   # 今のタスクはそのまま
         state = {k: t["state"] for k, t in ledger.build(deliver.records(self.inbox))["tasks"].items()}
         self.assertEqual(state.get("c1"), "done")
@@ -705,7 +706,7 @@ class Park(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("--wait", out)   # 足りない旗を名指す
         self.assertEqual(self.g.worktree_attrs(self.place), before)   # タスクを保留にしない
-        self.assertEqual(deliver.parked_of(before), [])
+        self.assertEqual(deliver.parked_of(Attrs.of(before)), [])
 
 
 if __name__ == "__main__":

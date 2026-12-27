@@ -29,6 +29,7 @@ import tomllib
 import urllib.parse
 
 from kit import filex
+import deptattrs
 import gitx
 import known_keys
 import rolelaunch
@@ -274,19 +275,19 @@ def session_state(s):
 FALLEN = ("stopped", "failed")
 
 
-def talk_gone(attrs, sessions):
+def talk_gone(attrs: deptattrs.Attrs, sessions):
     """部署の属性の会話（company.session）がもう居ないと分かるか: 属性のアカウント（company.account）の会話の一覧を読めていて、どの
     アカウントの一覧にも、その会話が落ちていない形（FALLEN でない状態）で無い。窓口の会話は手前の会話なので、終われば一覧から消える
     （2026-10-31 に example-app の本社で、10-19 の席の会話 a0bb7898 が一覧に無く、受けたままのタスクを持ったまま順番待ちを 4 日止めた）。
     会話の id かアカウントが属性に無いか、そのアカウントの一覧を読めていなければ、分からないので False。待ち受けが起動し直している間
     （属性 restarting。wakenames.py の RESTARTING）は、前の会話を止めて次を起動する途中なので False。"""
-    sid = attrs.get("session")
-    if not (sid and sessions and attrs.get("account") in sessions) or attrs.get("restarting"):
+    sid = attrs.session
+    if not (sid and sessions and attrs.account in sessions) or attrs.restarting:
         return False
     return not any(s.get("sessionId") == sid and s.get("state") not in FALLEN for items in sessions.values() for s in items)
 
 
-def copied_from(office, attrs):
+def copied_from(office, attrs: deptattrs.Attrs):
     """部署の場所の属性 attrs が、本社の属性 office を git の worktree add が写した物か。git は extensions.worktreeConfig が入って
     いると、作った worktree に元の worktree の config.worktree を写すので、代表の clone から作った worktree（ツールの一時の場所・
     --land の束の一時の場所・herdr が作る部署の場所）は、作ってから属性を消すか書き直すまで、本社と同じ名前の部署に見える。
@@ -294,9 +295,9 @@ def copied_from(office, attrs):
     --ask 段取り がツールの一時の場所と本社の「2 つ以上ある」で止まった。タスク番号 596ed5）。名前と役が本社と同じで、部署の立て方が書く
     メインブランチを知った位置（company.base）が無い物を写しとみる。会話の id（company.session）では見ない。本社の窓口が会話を替えると本社の
     id だけが書き換わり、写しの方は古い id のまま残るため。base を持つ部署は、本社と同じ名前でも隠さない（前と同じく「2 つ以上ある」で止まる）。"""
-    if not attrs.get("name") or attrs.get("base"):
+    if not attrs.name or attrs.base:
         return False
-    return (attrs["name"], attrs.get("role")) == (office.get("name"), office.get("role"))
+    return (attrs.name, attrs.role) == (office.name, office.role)
 
 
 def _owned_panes(flat, panes):
@@ -309,20 +310,20 @@ def _owned_panes(flat, panes):
     return owned
 
 
-def _place_attrs(company_roots, every, attrs_of):
+def _place_attrs(company_roots, every, attrs_of: deptattrs.Reader):
     """部署（id）→ その部署の git の属性。本社の属性の写しを載せた worktree は部署に数えず、属性を空にする（copied_from）。"""
     attrs = {id(p): attrs_of(p["path"]) for _, p in every}
     for root in company_roots:
         # 本社の属性の写しを載せた worktree は部署に数えない（copied_from）
-        office = next((attrs[id(p)] for r, p in every if r == root and not p.get("linked")), {})
+        office = next((attrs[id(p)] for r, p in every if r == root and not p.get("linked")), deptattrs.NONE)
         for p in (p for r, p in every if r == root and p.get("linked") and copied_from(office, attrs[id(p)])):
-            attrs[id(p)] = {}
+            attrs[id(p)] = deptattrs.NONE
     return attrs
 
 
-def _found_sessions(flat, attrs, sessions):
+def _found_sessions(flat, attrs: dict[int, deptattrs.Attrs], sessions):
     """部署（id）→ その部署の会話の並び。会話は属性の会話の id で結び、無ければ会話の作業フォルダの場所で結ぶ。"""
-    by_id = {a.get("session"): p for p in flat for a in [attrs[id(p)]] if a.get("session")}
+    by_id = {a.session: p for p in flat for a in [attrs[id(p)]] if a.session}
     found = {}
     for account, items in (sessions or {}).items():
         for s in items:
@@ -343,7 +344,7 @@ class Seen:
 class _Found:
     """並べた部署（worktree）ごとの、git の属性・その部署のペイン・その部署の会話。部署は worktree の 1 件（場所）で引く。"""
 
-    def __init__(self, company_roots, every, attrs_of, seen):
+    def __init__(self, company_roots, every, attrs_of: deptattrs.Reader, seen):
         flat = [p for _, p in every]
         self.sessions = seen.sessions
         self._panes = _owned_panes(flat, seen.panes)
@@ -364,7 +365,7 @@ class _Found:
 def _department_row(p, seat, found):
     """部署 1 件の行。p は herdr.worktrees の 1 件、seat は役の席、found は _Found。"""
     a, mine, talks = found.attrs(p), found.panes(p), found.talks(p)
-    main = next((s for s in talks if a.get("session") and s.get("sessionId") == a["session"]), None) or \
+    main = next((s for s in talks if a.session and s.get("sessionId") == a.session), None) or \
         next(iter(talks), None)
     return {
         "path": p["path"], "branch": p.get("branch"), "head_office": not p.get("linked"),
@@ -378,9 +379,9 @@ def _department_row(p, seat, found):
                    "agent_status": x.get("agent_status"),
                    "agent_session": x.get("agent_session")} for x in mine],
         "attrs": a,
-        "role": a.get("role"), "seat": seat,
-        "account": a.get("account") or (main or {}).get("account"),
-        "name": a.get("name") or (main or {}).get("name"), "boss": a.get("boss"),
+        "role": a.role, "seat": seat,
+        "account": a.account or (main or {}).get("account"),
+        "name": a.name or (main or {}).get("name"), "boss": a.boss,
     }
 
 
@@ -390,12 +391,12 @@ def _company_rows(info, places, found):
     duties = [x.get("name") for x in info.get("skills", [])]
     shape = roleload.load(info.get("path"), info.get("text"))
     seats = {id(p): role.seat(found.attrs(p), info.get("skills", []), shape) for p in places}
-    order = sorted(places, key=lambda p: (p.get("linked", False), *role.flow_rank(seats[id(p)], found.attrs(p).get("name"), duties),
+    order = sorted(places, key=lambda p: (p.get("linked", False), *role.flow_rank(seats[id(p)], found.attrs(p).name, duties),
                                           p.get("branch") or ""))
     return [_department_row(p, seats[id(p)], found) for p in order]
 
 
-def build(company_roots, places_of, seen, attrs_of, info_of):
+def build(company_roots, places_of, seen, attrs_of: deptattrs.Reader, info_of):
     """会社の並び。places_of は 元の clone のルート → herdr.worktrees の並び（元の clone 自身は linked=False）。seen は Seen。
     attrs_of は 部署の場所 → その部署の git の属性。info_of は ルート → read_info の結果。"""
     every = [(root, p) for root in company_roots for p in places_of.get(root, []) if not p.get("prunable")]
@@ -420,7 +421,7 @@ def contacts(company, shape):
     フックが同じ名前で結ぶ）で宛て、always の受け持ちの部署がまだ立っていなければ役で宛てて --task に受け持ちの名前を添える（その名前で立つ）。役の無い受け持ちは役で宛てて --task に
     部署の名前を添える。立てるときはブランチ（--branch）も要る（orders.ask）。依頼元（属性 company.boss）は結果報告の返し先で、ここでは使わない。"""
     plain = company["name"]
-    named = {d["attrs"].get("name") for d in company["departments"]}
+    named = {d["attrs"].name for d in company["departments"]}
     for s in company["skills"]:
         r = shape["roles"].get(role.current(shape, s["role"])) if s.get("role") else None
         # 先に使うアカウント（受け持ちの値、無ければ役の値。rolelaunch.launch_account）。--tree の受ける仕事の行に出す
@@ -428,19 +429,24 @@ def contacts(company, shape):
         s["ask"] = (None if r is None or r["machine"] else
                     f"--ask {plain}/{s['name']}" if role.asked(s) or s["name"] in named else
                     f"--ask {plain}/{r['name']} --task {s['name']} --branch <ブランチ>")
-    head = next((d for d in company["departments"] if d["head_office"] and d["attrs"].get("name")), None)
+    head = next((d for d in company["departments"] if d["head_office"] and d["attrs"].name), None)
     if head is None:
         # 本社の窓口を --handover で継いだ部署が窓口（deliver_target.find_target の会社の名前だけの宛先と同じ物）
         heirs = [d for d in company["departments"] if not d["head_office"] and gitx.inherited_desk(d["attrs"])]
-        head = heirs[0] if len(heirs) == 1 and heirs[0]["attrs"].get("name") else None
+        head = heirs[0] if len(heirs) == 1 and heirs[0]["attrs"].name else None
     if head is not None:
         # 窓口の会話が起きるときに効く model と effort（役のフィールドの旗が [roles.settings] より先。rolelaunch.desk_spec）
-        model, effort = rolelaunch.desk_spec(shape["roles"].get(role.current(shape, head["attrs"].get("role"))))
-        company["desk"] = {"name": head["attrs"]["name"], "role": head["attrs"].get("role"),
-                           "ask": f"--ask {plain}/{head['attrs']['name']}", "model": model, "effort": effort}
+        model, effort = rolelaunch.desk_spec(shape["roles"].get(role.current(shape, head["attrs"].role)))
+        company["desk"] = {"name": head["attrs"].name, "role": head["attrs"].role,
+                           "ask": f"--ask {plain}/{head['attrs'].name}", "model": model, "effort": effort}
     else:
         company["desk"] = None
     if company["desk"] is None and company.get("desk_of"):
         # 会社の形の頭の desk（「会社/名前」）: ほかの会社の窓口がこの会社の窓口を兼ねる（claude-plugins の窓口は my_notes の段取り）
         company["desk"] = {"name": company["desk_of"], "role": None, "ask": f"--ask {company['desk_of']}"}
     return company
+
+
+def as_json(companies):
+    """会社の並びを、JSON に出す形（schemas/tree.schema.json の companies）に直した写し。部署の属性は {名前: 値} の物に戻す。"""
+    return [{**c, "departments": [{**d, "attrs": d["attrs"].raw()} for d in c["departments"]]} for c in companies]

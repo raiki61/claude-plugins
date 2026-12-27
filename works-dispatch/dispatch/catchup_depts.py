@@ -30,8 +30,8 @@ def department_worktrees(places, ports, source, pr=False):
                 or not p.get("branch") and p.get("prunable")):
             continue
         attrs = ports.attrs(p["path"])
-        if attrs.get("role") and role.is_pr(attrs) == pr:
-            out.append((p, attrs.get("name") or p.get("branch") or p["path"]))
+        if attrs.role and role.is_pr(attrs) == pr:
+            out.append((p, attrs.name or p.get("branch") or p["path"]))
     return out
 
 
@@ -71,7 +71,7 @@ def _talk_away_places(ports, places, listed):
         here = sorted((s for items in listed.values() for s in items
                        if s.get("cwd") and filex.same(s["cwd"], p["path"])),
                       key=lambda s: -(s.get("startedAt") or 0))
-        talk = next((s for s in here if attrs.get("session") and s.get("sessionId") == attrs["session"]), None) or next(iter(here), None)
+        talk = next((s for s in here if attrs.session and s.get("sessionId") == attrs.session), None) or next(iter(here), None)
         if convos.talk_away({"panes": mine, "state": tree.session_state(talk)}, ports):
             # 結果報告していないタスクと回答待ち（--wait）かは、--tree・--nudge と同じ分類（unstick.dept_state）の答えを読む
             # （回答待ちのタスクは結果報告を促さない）。順番待ちの止まりは見ない（窓に会話が居ない部署の言葉だけ）ので、seen は talk_away だけ

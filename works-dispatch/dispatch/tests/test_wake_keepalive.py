@@ -11,6 +11,7 @@ import time
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 import health
 import inboxio
 import stops
@@ -48,7 +49,7 @@ class Keepalive(unittest.TestCase):
 
     def warm(self, tasks=("b1",)):
         return wake_warm.Warm(wakestate.Turn(self.got, self.payload), wake_warm.Wait(list(tasks)), wake_warm.Terms(self.conf),
-                              placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                              placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
 
     def skipped(self):
         return [r["detail"] for r in inboxio.watch_records(self.inbox) if r.get("status") == "skipped"]
@@ -125,44 +126,44 @@ class Keepalive(unittest.TestCase):
     def test_it_is_set_at_the_end_of_a_turn_with_the_work_unfinished_and_a_keepalive_written(self):
         conf = lambda cwd, attrs, read: self.conf
         warm = wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                                  placeattrs.Sight(attrs_of=lambda cwd: self.attrs))
+                                  placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))
         self.assertEqual((type(warm), warm.tasks), (wake_warm.Warm, ["b1", "ask:a1"]))
         self.assertEqual(self.skipped(), [])
         # compact を聞ける（部品が答えるか強制の線が分かる）なら、ターンの終わりの判断も聞く。前の版の待ち受けから替わった時は聞かない
         line = lambda got, attrs: (150000, None)
         self.assertTrue(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf, line_of=line),
-                                           placeattrs.Sight(attrs_of=lambda cwd: self.attrs)).ended)
+                                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))).ended)
         self.assertFalse(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf, line_of=line),
-                                            placeattrs.Sight(attrs_of=lambda cwd: self.attrs), again=True).ended)
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)), again=True).ended)
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, self.payload),
                                              wake_warm.Shape(conf_of=lambda cwd, attrs, read: None),
-                                             placeattrs.Sight(attrs_of=lambda cwd: self.attrs)))
+                                             placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))))
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, {**self.payload, "hook_event_name": "SessionStart"}),
-                                             wake_warm.Shape(conf_of=conf), placeattrs.Sight(attrs_of=lambda cwd: self.attrs)))
+                                             wake_warm.Shape(conf_of=conf), placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))))
         # 裏の処理が無くても、受けたタスクが閉じていなければ送る（持ち主 2026-10-24。my_notes のタスク 144229 の足し af82b2）
         idle = {**self.payload, "background_tasks": [{"id": "b0", "status": "completed"}]}
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: self.attrs)).tasks, ["ask:a1"])
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))).tasks, ["ask:a1"])
         # 一覧の無い版では裏の Bash の数を待つ物に入れる（数えられなくても送る）
         bare = {k: v for k, v in self.payload.items() if k != "background_tasks"}
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, bare), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: self.attrs), shells=lambda: 2).tasks,
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)), shells=lambda: 2).tasks,
                          ["count:2", "ask:a1"])
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, bare), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: self.attrs), shells=lambda: None).tasks,
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)), shells=lambda: None).tasks,
                          ["ask:a1"])
         no_log = {k: v for k, v in self.payload.items() if k != "transcript_path"}
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, no_log), wake_warm.Shape(conf_of=conf),
-                                             placeattrs.Sight(attrs_of=lambda cwd: self.attrs)))
+                                             placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))))
         # 送らなかった訳をログに残す（ターンの終わりでない SessionStart は残さない）
         off, no_log_why = self.skipped()
         self.assertIn("rent_or_buy", off)   # 切る設定の鍵を名指す
         self.assertNotEqual(off, no_log_why)
         # rent-or-buy を切った部署の、裏の処理の無いターンの終わりと、タスクの無い部署の裏の処理はログに書かない
         wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=lambda cwd, attrs, read: None),
-                           placeattrs.Sight(attrs_of=lambda cwd: self.attrs))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))
         wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=lambda cwd, attrs, read: None),
-                           placeattrs.Sight(attrs_of=lambda cwd: {}))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({})))
         self.assertEqual(len(self.skipped()), 2)
 
     def test_a_department_done_with_its_ask_or_marked_to_rest_says_nothing(self):
@@ -171,7 +172,7 @@ class Keepalive(unittest.TestCase):
                  {"ask": "a1", "finished": "s1"}, {"ask": "a1", "restarting": "s1"})
         for attrs in every:
             self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                                                 placeattrs.Sight(attrs_of=lambda cwd: attrs)), attrs)
+                                                 placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs))), attrs)
         expected = [self.why(a) for a in every]
         self.assertEqual(self.skipped(), expected)
         self.assertEqual(len(set(expected)), len(every))   # 訳は属性ごとに分かれる
@@ -200,24 +201,24 @@ class Keepalive(unittest.TestCase):
         for attrs, tasks in (({"name": "調べ", "ask": "a1"}, ["ask:a1", "child:c1"]),
                              ({"name": "調べ", "ask": "a1", "delivered": "a1"}, ["child:c1"]), ({"name": "調べ"}, ["child:c1"])):
             warm = wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                      placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: self.clock[0]))
+                                      placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: self.clock[0]))
             self.assertEqual((type(warm), warm.tasks), (wake_warm.Warm, tasks), attrs)   # 窓口と、結果報告した部署も
         self.assertEqual(self.skipped(), [])
         self.attrs = {"name": "調べ"}
         warm = wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                  placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                                  placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
         self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["child:c1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0))
         # 保留のタスク（--wait --park）の答えも待つ物に入る。並びが替われば数え直す
         self.attrs = {"name": "調べ", "parked": json.dumps([{"id": "p1"}])}
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: self.attrs)).tasks,
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))).tasks,
                          ["child:c1", "parked:p1"])
         # 鳴るまでにタスクが閉じたら送らず、訳を残す
         self.attrs = {"name": "調べ"}
         warm = wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                  placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                                  placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         deliver.log(self.inbox, {"kind": "deliver", "ask": "c1", "at": 1100.0})
         self.clock[0] += 210
         self.assertIsNone(warm())
@@ -231,32 +232,32 @@ class Keepalive(unittest.TestCase):
         # 区切り・終わりの印が在れば送らず、訳を残す
         attrs = {"name": "調べ", "ask": "a1", "delivered": "a1", "rest": "s1"}
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                             placeattrs.Sight(attrs_of=lambda cwd: attrs)))
-        self.assertEqual(self.skipped(), [wake_warm.warm_marked(attrs)])
+                                             placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs))))
+        self.assertEqual(self.skipped(), [wake_warm.warm_marked(Attrs.of(attrs))])
         self.assertIn("--rest", self.skipped()[0])
         # 待つ物は、裏の処理・受けたタスク・出したタスクを並べる（どれかが替われば数え直す）
         attrs = {"name": "調べ", "ask": "a1"}
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: attrs)).tasks,
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs))).tasks,
                          ["b1", "ask:a1", "child:c1"])
         # keepalive を書いていなければ送らず、ログにも書かない。前の会話が出した古いタスクは待たない
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=lambda cwd, a, read: None),
-                                             placeattrs.Sight(attrs_of=lambda cwd: {"name": "調べ"})))
+                                             placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({"name": "調べ"}))))
         self.assertEqual(len(self.skipped()), 1)
         deliver.log(self.inbox, {"kind": "deliver", "ask": "c1", "at": 1100.0})
         self.asked("c0", at=10.0, session="s0")
         handed = {"kind": "handed", "id": "a1", "at": 500.0, "place": self.cwd}
         deliver.log(self.inbox, handed)
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: {"name": "調べ", "ask": "a1"})).tasks,
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({"name": "調べ", "ask": "a1"}))).tasks,
                          ["ask:a1"])
         # タスクを受けない窓口は、前の会話が出して閉じていないタスクも待つ
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: {"name": "調べ"})).tasks, ["child:c0"])
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({"name": "調べ"}))).tasks, ["child:c0"])
         # 数しか分からない裏の処理も、タスクと並べる
         bare = {k: v for k, v in self.payload.items() if k != "background_tasks"}
         self.assertEqual(wake_warm.warm_for(wakestate.Turn(self.got, bare), wake_warm.Shape(conf_of=conf),
-                                            placeattrs.Sight(attrs_of=lambda cwd: {"name": "調べ", "ask": "a2"}), shells=lambda: 2).tasks, ["count:2", "ask:a2", "child:c0"])
+                                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({"name": "調べ", "ask": "a2"})), shells=lambda: 2).tasks, ["count:2", "ask:a2", "child:c0"])
 
     def test_a_department_done_with_its_work_writes_no_skipped_row_at_each_turn_end(self):
         # 結果報告した後に人と話すだけのターンの終わりは keepalive に関わらないので、ログを埋めない
@@ -264,11 +265,11 @@ class Keepalive(unittest.TestCase):
         idle = {**self.payload, "background_tasks": []}
         for attrs in ({"name": "調べ", "ask": "a1", "delivered": "a1"}, {"name": "調べ"}):
             self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                                 placeattrs.Sight(attrs_of=lambda cwd: attrs)))
+                                                 placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs))))
         self.assertEqual(self.skipped(), [])
         # 裏の処理を残したなら、送らなかった訳を残す
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                                             placeattrs.Sight(attrs_of=lambda cwd: {"ask": "a1", "delivered": "a1"})))
+                                             placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({"ask": "a1", "delivered": "a1"}))))
         self.assertEqual(self.skipped(), [self.why({"ask": "a1", "delivered": "a1"})])
         self.assertIsNotNone(self.skipped()[0])
 
@@ -289,7 +290,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(chat_talk.last_model({"transcript_path": os.path.join(self.cwd, "none.jsonl")}))
         seen = []
         wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=lambda cwd, attrs, read: seen.append(read)),
-                           placeattrs.Sight(attrs_of=lambda cwd: self.attrs))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))
         self.assertEqual(seen, [opus])
 
     def test_a_model_without_a_known_price_is_named_in_the_log_and_in_the_notes(self):
@@ -298,7 +299,7 @@ class Keepalive(unittest.TestCase):
             seen = []
             warm = wake_warm.warm_for(wakestate.Turn(self.got, self.payload),
                                       wake_warm.Shape(conf_of=lambda cwd, attrs, read: seen.append(read) or self.conf, line_of=lambda got, attrs: (None, None)),
-                                      placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                                      placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
             self.clock[0] += 210
             self.assertEqual(warm(), "（keepalive）")
             return seen[0], inboxio.watch_records(self.inbox)[-1].get("unpriced")
@@ -328,30 +329,30 @@ class Keepalive(unittest.TestCase):
         attrs = {"ask": "a1", "session": "s1"}
         conf = lambda cwd, a, read: None   # keepalive を送らない部署（rent-or-buy を切った）でも控えは書く
         wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                           placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: 1000.0))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: 1000.0))
         long = wakestate.LONG_WAIT + 1000.0
-        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, attrs, now=long - 1))
-        self.assertEqual(wakestate.long_wait(self.inbox, self.place, attrs, now=long), {"since": 1000.0, "tasks": 1})
+        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=long - 1))
+        self.assertEqual(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=long), {"since": 1000.0, "tasks": 1})
         # 止まった会話にも足される行では、動いたと見ない
         self.add({"type": "system", "subtype": "away_summary"})
-        self.assertIsNotNone(wakestate.long_wait(self.inbox, self.place, attrs, now=long))
+        self.assertIsNotNone(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=long))
         # 結果報告した・タスクか会話が替わったなら出さない
         for other in ({"ask": "a1", "session": "s1", "delivered": "a1"}, {"ask": "a2", "session": "s1"}, {"ask": "a1", "session": "s2"}):
-            self.assertIsNone(wakestate.long_wait(self.inbox, self.place, other, now=long), other)
+            self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of(other), now=long), other)
         # 会話が動いた（ターンの行が足された）なら出さない（長いターンの途中を待ちと見ない）
         self.add({"type": "user", "message": {"content": "x"}})
-        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, attrs, now=long))
+        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=long))
         # 裏の処理を残さずに終えたターンは控えを消す
         wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                           placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: 2000.0))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: 2000.0))
         self.assertTrue(os.path.exists(wakestate.waiting_path(self.inbox, self.place)))
         idle = {**self.payload, "background_tasks": []}
         wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                           placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: 2000.0))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: 2000.0))
         self.assertFalse(os.path.exists(wakestate.waiting_path(self.inbox, self.place)))
         # 数だけ分かる裏の処理（count:N）は数を出す
         wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn("s1", "a1", ["count:2"], 0.0, self.log))
-        self.assertEqual(wakestate.long_wait(self.inbox, self.place, attrs, now=long)["tasks"], 2)
+        self.assertEqual(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=long)["tasks"], 2)
         # 時刻はローカルの時刻で 11-03 09:05 になる時点を置き、書式は試験の側の字で見る（対象と同じ strftime で期待値を作らない）
         since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))
         line = dept_line(long_wait={"since": since, "tasks": 2})
@@ -366,21 +367,21 @@ class Keepalive(unittest.TestCase):
         attrs = {"ask": "a1", "delivered": "a1", "session": "s1", wakenames.FINISHED: "s1"}
         conf = lambda cwd, a, read: None
         wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                           placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: 1000.0))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: 1000.0))
         late = 1000.0 + 2 * wakestate.STOP_GRACE
-        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, attrs, now=late + wakestate.LONG_WAIT))   # 結果報告した部署は見ない
-        self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, attrs, now=late - 1))
-        self.assertEqual(wakestate.finish_stuck(self.inbox, self.place, attrs, now=late), {"since": 1000.0, "tasks": 1})
+        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=late + wakestate.LONG_WAIT))   # 結果報告した部署は見ない
+        self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, Attrs.of(attrs), now=late - 1))
+        self.assertEqual(wakestate.finish_stuck(self.inbox, self.place, Attrs.of(attrs), now=late), {"since": 1000.0, "tasks": 1})
         # 印が無い・印がほかの会話の物なら出さない
         for other in ({**attrs, wakenames.FINISHED: None}, {**attrs, wakenames.FINISHED: "s2"}):
-            self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, other, now=late), other)
+            self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, Attrs.of(other), now=late), other)
         # その後に会話が動いた（知らせのターンが続いている）なら出さない
         self.add({"type": "user", "message": {"content": "<task-notification>"}})
-        self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, attrs, now=late))
+        self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, Attrs.of(attrs), now=late))
         # 裏の処理を残さずに終えたターン（その場で畳む）は控えが消えて出さない
         wake_warm.warm_for(wakestate.Turn(self.got, {**self.payload, "background_tasks": []}), wake_warm.Shape(conf_of=conf),
-                           placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: 2000.0))
-        self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, attrs, now=late + 2000))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: 2000.0))
+        self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, Attrs.of(attrs), now=late + 2000))
         since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))   # ローカルの時刻で 11-03 09:05
         line = dept_line(state="working", finish_stuck={"since": since, "tasks": 1})
         self.assertNotIn("!", dept_line(state="working"))
@@ -393,7 +394,7 @@ class Keepalive(unittest.TestCase):
         self.attrs = attrs
         conf = lambda cwd, a, read: self.conf
         warm = wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                                  placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: self.clock[0]))
+                                  placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: self.clock[0]))
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
         # keepalive のターンが記録に行を足して終わり、同じ裏の処理を待つ
@@ -401,26 +402,26 @@ class Keepalive(unittest.TestCase):
         self.add({"type": "assistant", "message": {"content": "waiting"}})
         self.clock[0] += 5
         wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                           placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: self.clock[0]))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: self.clock[0]))
         later = 1000.0 + wakestate.LONG_WAIT
-        self.assertEqual(wakestate.long_wait(self.inbox, self.place, attrs, now=later), {"since": 1000.0, "tasks": 1})
+        self.assertEqual(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=later), {"since": 1000.0, "tasks": 1})
         # keepalive でないターン（印の無い控えの後）は時計を進める
         self.add({"type": "user", "message": {"content": "知らせ"}})
         self.clock[0] += 5
         wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                           placeattrs.Sight(attrs_of=lambda cwd: attrs, now=lambda: self.clock[0]))
-        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, attrs, now=later))
+                           placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: self.clock[0]))
+        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=later))
         # keepalive でないターンの後は、そのターンの終わりから測り直す
-        self.assertEqual(wakestate.long_wait(self.inbox, self.place, attrs, now=self.clock[0] + wakestate.LONG_WAIT)["since"], self.clock[0])
+        self.assertEqual(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=self.clock[0] + wakestate.LONG_WAIT)["since"], self.clock[0])
 
     def test_a_watcher_taking_over_from_an_older_version_writes_nothing_again(self):
         conf = lambda cwd, a, read: self.conf
         idle = {**self.payload, "background_tasks": []}
         done = {"ask": "a1", "delivered": "a1"}
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                             placeattrs.Sight(attrs_of=lambda cwd: done), again=True))
+                                             placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(done)), again=True))
         self.assertIsInstance(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                                                 placeattrs.Sight(attrs_of=lambda cwd: self.attrs), again=True),
+                                                 placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)), again=True),
                               wake_warm.Warm)
         self.assertEqual(inboxio.watch_records(self.inbox), [])
         self.assertFalse(os.path.exists(wakestate.waiting_path(self.inbox, self.place)))
@@ -434,7 +435,7 @@ class Keepalive(unittest.TestCase):
         wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn("s1", "a1", ["b1"], 0.0, self.log))
         with open(wakestate.waiting_path(self.inbox, self.place), "w", encoding="utf-8") as f:
             json.dump({"session": "s1", "ask": "a1", "tasks": ["b1"], "at": 0.0, "transcript": self.log, "pos": -5}, f)
-        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, {"ask": "a1", "session": "s1"}, now=wakestate.LONG_WAIT + 1))
+        self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of({"ask": "a1", "session": "s1"}), now=wakestate.LONG_WAIT + 1))
 
     def test_the_watch_hands_a_notice_before_it_asks_the_clock(self):
         inbox, place, clock = scratch(), scratch(), [0.0]
@@ -478,7 +479,7 @@ class Keepalive(unittest.TestCase):
         # 送った分の費用は控えに足し、次の待ちの判断に spent で渡す
         warm = wake_warm.Warm(wakestate.Turn(self.got, self.payload), wake_warm.Wait(["b1"]),
                               wake_warm.Terms(self.conf, plan=self.planned(due=1100.0)),
-                              placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                              placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         self.clock[0] = 1099.0
         self.assertIsNone(warm())
         self.clock[0] = 1100.0
@@ -488,7 +489,7 @@ class Keepalive(unittest.TestCase):
         self.assertEqual((row["sent"], row["spent"], row["reason"]), (1, 0.01, "within_buy_cost"))
         warm = wake_warm.Warm(wakestate.Turn(self.got, self.payload), wake_warm.Wait(["b1"]),
                               wake_warm.Terms(self.conf, plan=self.planned("buy", due=1000.0)),
-                              placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                              placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         self.assertIsNone(warm())
         row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["status"], row["reason"], row["spent"]), ("stopped", "reached_buy_cost", 0.01))
@@ -496,7 +497,7 @@ class Keepalive(unittest.TestCase):
         # 止めた後の待ちは、同じ物を待つ間は送らず、ログにも書き足さない
         warm = wake_warm.Warm(wakestate.Turn(self.got, self.payload), wake_warm.Wait(["b1"]),
                               wake_warm.Terms(self.conf, plan=self.planned(due=1000.0)),
-                              placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                              placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         self.assertIsNone(warm())
         self.assertEqual(len(inboxio.watch_records(self.inbox)), 2)
 
@@ -525,7 +526,7 @@ class Keepalive(unittest.TestCase):
         plan, why = wake_compact.keepalive_plan(self.payload, self.conf, 0)
         self.assertEqual((plan, why), (None, "試験では部品に聞かない"))
         warm = wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=lambda cwd, attrs, read: self.conf),
-                                  placeattrs.Sight(attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0]))
+                                  placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
         self.assertEqual(inboxio.watch_records(self.inbox)[-1]["fixed"], "試験では部品に聞かない")
@@ -536,23 +537,23 @@ class Keepalive(unittest.TestCase):
         conf = lambda cwd, attrs, read: self.conf
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: answer):
             self.assertTrue(wake_warm.warm_for(wakestate.Turn(self.got, self.payload), wake_warm.Shape(conf_of=conf),
-                                               placeattrs.Sight(attrs_of=lambda cwd: self.attrs)).compact)
+                                               placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))).compact)
             idle = {**self.payload, "background_tasks": []}
             self.assertTrue(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
-                                               placeattrs.Sight(attrs_of=lambda cwd: self.attrs)).compact)
+                                               placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))).compact)
         # 部品が答えなくても、強制の線が分かれば送る時刻に compact を聞く（線に着いていれば打つ。compact_judge）
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: (None, "部品が入っていない")):
             warm = wake_warm.warm_for(wakestate.Turn(self.got, idle),
                                       wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: (800000, None)),
-                                      placeattrs.Sight(attrs_of=lambda cwd: self.attrs))
+                                      placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs)))
             self.assertEqual((warm.compact, warm.line), (True, 800000))
             self.assertFalse(wake_warm.warm_for(wakestate.Turn(self.got, idle),
                                                 wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: (None, "書いていない")),
-                                                placeattrs.Sight(attrs_of=lambda cwd: self.attrs)).compact)
+                                                placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))).compact)
             # 裏の処理が残る間も、線が分かれば聞く
             self.assertTrue(wake_warm.warm_for(wakestate.Turn(self.got, self.payload),
                                                wake_warm.Shape(conf_of=conf, line_of=lambda got, attrs: (800000, None)),
-                                               placeattrs.Sight(attrs_of=lambda cwd: self.attrs)).compact)
+                                               placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs))).compact)
 
 
 class Late(unittest.TestCase):
@@ -572,7 +573,7 @@ class Late(unittest.TestCase):
             f.write("".join(json.dumps(r) + "\n" for r in rows))
 
     def late(self, nudge="差し戻し"):
-        return wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: self.attrs, lambda: self.clock[0]),
+        return wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]),
                               nudge=lambda payload, cwd, attrs: self.asked.append(attrs["ask"]) or nudge)
 
     def test_it_sends_the_hooks_nudge_once_when_the_turn_does_not_resume(self):
@@ -586,7 +587,7 @@ class Late(unittest.TestCase):
         self.assertIsNone(late(), "1 度だけ（次はそのターンの終わりの Stop フックが決める）")
         def broken(payload, cwd, attrs):
             raise OSError("git が読めない")
-        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: self.attrs, lambda: self.clock[0]),
+        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]),
                               nudge=broken)
         self.clock[0] += wake_warm.LATE_WAIT
         with contextlib.redirect_stderr(io.StringIO()) as err:
@@ -615,7 +616,7 @@ class Late(unittest.TestCase):
 
     def test_it_uses_the_stop_hooks_nudge_and_count(self):
         tmp = scratch()
-        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: self.attrs, lambda: self.clock[0]))
+        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]))
         self.clock[0] += wake_warm.LATE_WAIT
         with mock.patch.object(tempfile, "gettempdir", lambda: tmp):
             text = late()
@@ -628,7 +629,7 @@ class Late(unittest.TestCase):
         count = pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1"))
         count.parent.mkdir(parents=True, exist_ok=True)
         count.write_text(str(deliver.STOP_LIMIT), encoding="utf-8")
-        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: self.attrs, lambda: self.clock[0]))
+        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]))
         self.clock[0] += wake_warm.LATE_WAIT
         with mock.patch.object(tempfile, "gettempdir", lambda: tmp), \
                 mock.patch.object(stops, "stalled", lambda attrs, settings, company_of=None: sent.append(attrs["ask"])):
@@ -639,7 +640,7 @@ class Late(unittest.TestCase):
     def test_after_delivery_it_uses_the_leftover_nudge_and_its_own_count(self):
         tmp, seen = scratch(), []
         self.attrs = {**self.attrs, "delivered": "a1"}
-        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: self.attrs, lambda: self.clock[0]))
+        late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]))
         self.clock[0] += wake_warm.LATE_WAIT
         def after(payload, site, sent, settings):
             seen.append(sent.count)
@@ -652,7 +653,7 @@ class Late(unittest.TestCase):
 
     def test_it_is_set_only_when_the_hook_let_the_turn_end_for_a_queued_notice(self):
         late_for = lambda payload=None, attrs=None, shells=lambda: 0, again=False: wake_warm.late_for(wakestate.Turn(self.got, payload or self.payload),
-                                                                                                      placeattrs.Sight(lambda cwd: attrs or self.attrs),
+                                                                                                      placeattrs.Sight(lambda cwd: Attrs.of(attrs or self.attrs)),
                                                                                                       shells, again)
         self.assertIsInstance(late_for(), wake_warm.Late)
         self.assertIsNone(late_for(again=True), "今の版に替わった待ち受けは、ターンの終わりの時刻を知らないので送らない")

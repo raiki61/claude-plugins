@@ -8,6 +8,7 @@ import pathlib
 import subprocess
 import unittest
 
+from deptattrs import Attrs
 from kit import filex
 import gitx
 import terms
@@ -89,7 +90,7 @@ class WakeReads(unittest.TestCase):
         self.assertIn("2.json が読めない", err.getvalue())
 
 
-class Attrs(unittest.TestCase):
+class FormerNames(unittest.TestCase):
     def test_worktree_attrs_reads_values_with_newlines(self):
         where = "file:/r/.git/worktrees/x/config.worktree\0"   # --show-origin の置き場
         out = f"{where}company.name\n調べ\0{where}company.wait\n一行目\n二行目\0"
@@ -101,10 +102,10 @@ class Attrs(unittest.TestCase):
     def test_broken_json_attrs_stop_the_writers(self):
         bad = {"name": "調べ", "former-names": "[1"}
         with self.assertRaises(gitx.AttrError):
-            gitx.former_names(bad, strict=True)
+            gitx.former_names(Attrs.of(bad), strict=True)
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(gitx.former_names(bad), [])   # 読むだけの道は知らせて空
-        self.assertEqual(gitx.former_names({"former-names": '["前"]'}, strict=True), ["前"])
+            self.assertEqual(gitx.former_names(Attrs.of(bad)), [])   # 読むだけの道は知らせて空
+        self.assertEqual(gitx.former_names(Attrs.of({"former-names": '["前"]'}), strict=True), ["前"])
 
 
 class Schema(unittest.TestCase):

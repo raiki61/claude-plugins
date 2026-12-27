@@ -10,6 +10,7 @@ import time
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from . import fakegit, test_deliver
 from .worlds import Steps
 import herdr as real_herdr
@@ -89,7 +90,7 @@ ME = 4242   # 試験の中の、この会話の処理（Claude Code）の番号
 def busy_reason(cwd):
     """会話がまだ動いている窓を空にしない訳（wake_window.clear_now が出し、待ち受けがログの held の detail に書く字）。試験に字を写さず、
     出す側から引く（--nudge は unstick.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
-    return wake_window.clear_now(wakestate.Turn({"cwd": cwd, "session": "s"}, {}), {},
+    return wake_window.clear_now(wakestate.Turn({"cwd": cwd, "session": "s"}, {}), Attrs.of({}),
                                  keys.Hands(Window(cwd, status="working"), lambda: ME))
 
 

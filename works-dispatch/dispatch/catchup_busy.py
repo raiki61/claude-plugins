@@ -15,8 +15,8 @@ def busy(ports, path, mine, landed=None):
     if any(s.get("state") == "blocked" or (s.get("status") or s.get("state")) not in ("idle",) + clean.DONE for s in mine):
         return "会話が作業中か回答待ち"
     attrs = ports.attrs(path)
-    if attrs.get("ask") and attrs.get("delivered") != attrs["ask"]:
-        return f"結果報告していないタスク（タスク番号 {attrs['ask']}）が在る"
+    if attrs.ask and attrs.delivered != attrs.ask:
+        return f"結果報告していないタスク（タスク番号 {attrs.ask}）が在る"
     common, place = ports.git.common_dir(path), ports.git.git_dir(path)
     if not (common and place) or wakequeue.queued(deliver.inbox_of(common), place):
         return "順番待ちにタスクが在るか、順番待ちを読めない"

@@ -13,6 +13,7 @@ import posts
 import convos
 import wake_window
 import unstick
+from deptattrs import Attrs
 from ports import chat_talk
 import wakemark
 import wakenames
@@ -268,7 +269,7 @@ class WakeFlowNudge(FlowBase):
 
     def test_nudge_idle_stops_for_a_department_without_a_name_even_in_a_dry_run(self):
         # 部署の名前（company.name）が無いと待ち受けの宛先が作れない: --dry-run でも「ログに置く」と言わずに 1 で止める
-        dept = {"path": self.dept_place(), "attrs": {"ask": "a0"}}
+        dept = {"path": self.dept_place(), "attrs": Attrs.of({"ask": "a0"})}
         n = nudges._Nudge(dept, "調べ", None, wakequeue.Spot(self.inbox, self.dept_place()), convos.Talks([], self.ports, {}, self.src),
                           "idle_holder", {}, [], dry_run=True)
         with mock.patch.object(convos, "busy_check", lambda *x: (lambda: False)):
@@ -332,7 +333,7 @@ class WakeFlowNudge(FlowBase):
     def test_say_to_the_front_desk_without_a_listener_never_revives_or_restarts_it(self):
         # 窓口は手前の会話なので、窓に会話が居なくても attach を打たず、裏で起動し直しもしない
         ports = types.SimpleNamespace(term=None)   # 窓にも一覧にも触れば落ちる
-        said = posts.handoff({"head_office": True, "attrs": {"role": "窓口"}, "path": "/x"}, False, None,
+        said = posts.handoff({"head_office": True, "attrs": Attrs.of({"role": "窓口"}), "path": "/x"}, False, None,
                              wakequeue.Spot("/i", "/g"), convos.Talks([], ports, {}))
         self.assertTrue(said)
 

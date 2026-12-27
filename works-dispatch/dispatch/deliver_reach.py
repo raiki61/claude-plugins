@@ -8,6 +8,7 @@ import config
 import convos
 import deliver_close
 import deliver_target
+import deptattrs
 import inboxio
 import posts
 import roster
@@ -67,28 +68,28 @@ class Reach:
         return deliver_close.POSTED, f"{self.how}。{self.to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"
 
 
-def find(config_path, ports, attrs, inbox, notes):
+def find(config_path, ports, attrs: deptattrs.Attrs, inbox, notes):
     """依頼元（attrs の boss 一式。受信箱は inbox）への届け方 Reach を決める: 依頼元の待ち受けが居れば待ち受けに、居なければ会話の一覧と
     窓から決める（_survey）。決められなければ訳を出して None。一覧を読んで分かった注記は notes に足す。"""
-    boss = attrs.get("boss")
+    boss = attrs.boss
     if inboxio.is_outside(boss):   # 会話も待ち受けも探さず、知らせも置かない。依頼元が台帳を読みに来る（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
         if not inbox:
             print("\n".join(notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無い）"]))
             return None
         return Reach(inbox, _OUTSIDE, how=f"依頼元 {boss} は {chat.NAME} の会話を持たない外の依頼元なので、知らせを置かず、台帳の結果報告の行で返す"
-                                          f"（依頼元は --todo {attrs.get('ask') or '<タスク番号>'} --json か API で読む）")
+                                          f"（依頼元は --todo {attrs.ask or '<タスク番号>'} --json か API で読む）")
     to, heard = convos.listener(inbox, inbox and convos.inbox_company(inbox, config.folder_of(config_path), ports.git), boss)
-    if not heard and inbox and attrs.get("boss-session"):
+    if not heard and inbox and attrs.boss_session:
         # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く
-        heard = wakemark.listening_session(inbox, attrs["boss-session"])
+        heard = wakemark.listening_session(inbox, attrs.boss_session)
         to = heard["names"][0] if heard else to
     if heard:
         # 依頼元の待ち受けが居る: herdr の窓を探さない（知らせはログの 1 行で届く）
-        return Reach(inbox, _HEARD, to, attrs.get("boss-session"), how=f"{to} の待ち受けが会話を再開させる")
+        return Reach(inbox, _HEARD, to, attrs.boss_session, how=f"{to} の待ち受けが会話を再開させる")
     return _survey(config_path, ports, attrs, Reach(inbox, to=to), notes)
 
 
-def _survey(config_path, ports, attrs, reach, notes):
+def _survey(config_path, ports, attrs: deptattrs.Attrs, reach, notes):
     """依頼元の待ち受けが居ないとき: 会話の一覧と窓を読み、依頼元の会話・受信箱・窓を引いて、届け方を決める。決められなければ None。"""
     try:
         seen = roster.survey(config_path, ports)
@@ -114,11 +115,11 @@ def _survey(config_path, ports, attrs, reach, notes):
         # 同じ見分け。2026-10-20 に works-factory-co の工場窓口で、結果報告が持ち主の入力として窓に打ち込まれた）
         to = reach.to if reach.to in names else names[0]
         return dataclasses.replace(reach, way=_HEARD, to=to, pane=None, how=f"{to} の待ち受けがターンの終わりに渡す")
-    if pane is None and attrs.get("boss") and sid and not living:
+    if pane is None and attrs.boss and sid and not living:
         # 依頼元の会話が終わった（窓が無く、会話の一覧にも居ないか止まっている）: 依頼元の名前に宛てた知らせをログに置き、結果報告済みにする。
         # 会話が生きているときは _live（窓に打たず、依頼元の宛先へ知らせを置く）。待ち続けても終わった会話の窓は開かず、部署は次のタスクを受けられないまま止まる（2026-10-17 の点検。依頼元 my-notes-ad が終わり、
         # 順番待ちが 5 時間渡らなかった）。依頼元の名前の待ち受けが後で張られれば、ログの知らせで起きる
-        return dataclasses.replace(reach, way=_LEFT, to=wakenames.address(company, attrs["boss"]))
+        return dataclasses.replace(reach, way=_LEFT, to=wakenames.address(company, attrs.boss))
     return _live(reach, posts.asker_route(sid, entry, seen.companies, ports))
 
 

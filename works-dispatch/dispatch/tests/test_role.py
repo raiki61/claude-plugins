@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+from deptattrs import Attrs
 import shlex
 import unittest
 
@@ -201,15 +202,15 @@ class Seat(unittest.TestCase):
         # herdr の作業場の印に、寿命と会話の扱いを出す。比べるのはキーの seat、見せるのは語の kind。ペインの表示名は役だけ
         from nodes import sync
         skills = [{"name": "見渡し", "lifetime": "until-idle"}, {"name": "直し", "lifetime": "per-ask"}]
-        self.assertEqual(role.seat({"role": "担当", "lifecycle": "persistent", "fresh": "true"}, skills, got), "always.new")
-        self.assertEqual(role.seat({"role": "相談", "lifecycle": "persistent"}, skills, got), "always.carry")
-        self.assertEqual(role.seat({"role": "担当", "lifecycle": "ephemeral", "fresh": "true", "name": "見渡し"}, skills, got), "until-idle.new")
-        self.assertEqual(role.seat({"role": "担当", "lifecycle": "ephemeral", "name": "直し：abcdef"}, skills, got), "per-ask")
-        self.assertEqual(role.seat({"role": "作業", "lifecycle": "ephemeral"}, skills, got), "per-ask.rent-or-buy-off")
-        self.assertIsNone(role.seat({}))
+        self.assertEqual(role.seat(Attrs.of({"role": "担当", "lifecycle": "persistent", "fresh": "true"}), skills, got), "always.new")
+        self.assertEqual(role.seat(Attrs.of({"role": "相談", "lifecycle": "persistent"}), skills, got), "always.carry")
+        self.assertEqual(role.seat(Attrs.of({"role": "担当", "lifecycle": "ephemeral", "fresh": "true", "name": "見渡し"}), skills, got), "until-idle.new")
+        self.assertEqual(role.seat(Attrs.of({"role": "担当", "lifecycle": "ephemeral", "name": "直し：abcdef"}), skills, got), "per-ask")
+        self.assertEqual(role.seat(Attrs.of({"role": "作業", "lifecycle": "ephemeral"}), skills, got), "per-ask.rent-or-buy-off")
+        self.assertIsNone(role.seat(Attrs.of({})))
         self.assertEqual(role.seat_label("per-ask.rent-or-buy-off"), "per-ask · rent-or-buy off")
         self.assertEqual(sync.seat_tokens("always.new"), {"kind": "always · new", "seat": "always.new"})
-        self.assertEqual(sync.op("p", {"role": "担当", "lifecycle": "persistent", "name": "割り振り"}, False)["display_agent"], "担当")
+        self.assertEqual(sync.op("p", Attrs.of({"role": "担当", "lifecycle": "persistent", "name": "割り振り"}), False)["display_agent"], "担当")
 
 
 class ModelAndEffort(unittest.TestCase):
@@ -424,14 +425,14 @@ class ModelAndEffort(unittest.TestCase):
         # 受け持ち・役の値より先に効き、起動したときの値（launch_key）にも入る。無ければ前と同じ字（立っている部署を起動し直さない）
         r = {"name": "作業", "model": "sonnet", "effort": "inherit"}
         duty = {"name": "割り振り", "model": "haiku", "effort": None}
-        own = rolelaunch.own_of({rolelaunch.OWN_MODEL: "opus", rolelaunch.OWN_EFFORT: "medium", "name": "ABC"})
+        own = rolelaunch.own_of(Attrs.of({rolelaunch.OWN_MODEL: "opus", rolelaunch.OWN_EFFORT: "medium", "name": "ABC"}))
         self.assertEqual(own, {"model": "opus", "effort": "medium"})
         self.assertEqual(rolelaunch.launch_flags(r, {}, duty, own), ("opus", "medium", None))
         self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}, duty, {"model": None, "effort": None}), ("haiku", "low", None))
-        self.assertEqual(rolelaunch.launch_flags(r, {}, None, rolelaunch.own_of({rolelaunch.OWN_EFFORT: "high"})), ("sonnet", "high", None))
+        self.assertEqual(rolelaunch.launch_flags(r, {}, None, rolelaunch.own_of(Attrs.of({rolelaunch.OWN_EFFORT: "high"}))), ("sonnet", "high", None))
         self.assertEqual(json.loads(rolelaunch.launch_key(r, duty, own)), {"model": "opus", "effort": "medium"})
-        self.assertEqual(rolelaunch.launch_key(r, duty, rolelaunch.own_of({})), rolelaunch.launch_key(r, duty))
-        self.assertEqual(rolelaunch.own_of(None), {"model": None, "effort": None})
+        self.assertEqual(rolelaunch.launch_key(r, duty, rolelaunch.own_of(Attrs.of({}))), rolelaunch.launch_key(r, duty))
+        self.assertEqual(rolelaunch.own_of(Attrs.of({})), {"model": None, "effort": None})
 
     def test_own_values_of_the_wrong_shape_are_refused(self):
         self.assertIsNone(rolelaunch.own_problem("opus", "medium"))

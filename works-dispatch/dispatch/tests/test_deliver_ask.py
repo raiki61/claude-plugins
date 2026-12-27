@@ -7,6 +7,7 @@ import pathlib
 import sys
 import unittest
 
+from deptattrs import Attrs
 from .worlds import AskWorld
 import gitx
 import orders
@@ -230,10 +231,10 @@ class FlowAsk(AskWorld, unittest.TestCase):
         self.assertEqual((got["department"], got["asked"], got["per_ask"], got["role"]), (None, "見渡し", True, "担当"))
         got = deliver_target.find_target(deliver_target.Book(companies, self.src), "見渡し", "見渡し：24ace8", ask=True)   # --take … --task 見渡し：24ace8 の形
         self.assertEqual((got["department"], got["role"]), (None, "担当"))
-        bare["attrs"].update(name="見渡しの残り", **{"former-names": '["見渡し"]'})   # --reorg で替えても前の名前で当たらない
+        bare["attrs"] = bare["attrs"].over({"name": "見渡しの残り", "former-names": '["見渡し"]'})   # --reorg で替えても前の名前で当たらない
         self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し")["department"]["path"], "/r/w")
         self.assertIsNone(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し", ask=True)["department"])
-        bare["attrs"].update(name="見渡し", lifecycle=gitx.PERSISTENT)
+        bare["attrs"] = bare["attrs"].over({"name": "見渡し", "lifecycle": gitx.PERSISTENT})
         self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し", ask=True)["department"]["path"], "/r/w")
 
     def test_an_ask_to_a_per_ask_duty_skips_a_stray_department_of_the_bare_name(self):
@@ -277,9 +278,9 @@ class FlowAsk(AskWorld, unittest.TestCase):
         # always の部署・タスクごとの名前の部署は、素の名前の部署と見ない
         self.shape(duty_shape("調べ", "調べ役", "per-ask"))
         company, _ = self.bare_department()
-        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": {"name": "調べ", "lifecycle": gitx.PERSISTENT}}))
-        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": {"name": "調べ：24ace8"}}))
-        self.assertEqual(deliver_target.stray_duty(company, {"attrs": {"name": "改名", "former-names": '["調べ"]'}}), "調べ")
+        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": Attrs.of({"name": "調べ", "lifecycle": gitx.PERSISTENT})}))
+        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": Attrs.of({"name": "調べ：24ace8"})}))
+        self.assertEqual(deliver_target.stray_duty(company, {"attrs": Attrs.of({"name": "改名", "former-names": '["調べ"]'})}), "調べ")
 
     def test_ask_to_a_role_without_a_resident_department_starts_one_through_the_task_path(self):
         seen = {}

@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest import mock
 
+from deptattrs import Attrs
 from kit import timex
 import rentfx
 import renttalk
@@ -86,7 +87,7 @@ class Marks(unittest.TestCase):
         got = {"session": "s1", "inbox": scratch(), "place": scratch(), "cwd": scratch(), "root": scratch()}
         with mock.patch.object(wakestate, "compact_state", return_value=wakestate.CompactNote(judged=judged)), \
                 mock.patch.object(wakestate, "compact_forget"), mock.patch.object(wake_hook.provision, "mark"):
-            kind, text = wake_compact.compact_turn(wakestate.Turn(got, {"hook_event_name": chat.START, "source": "compact"}), attrs)
+            kind, text = wake_compact.compact_turn(wakestate.Turn(got, {"hook_event_name": chat.START, "source": "compact"}), Attrs.of(attrs))
         self.assertEqual(kind, "wake")
         return text
 

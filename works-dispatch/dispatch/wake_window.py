@@ -6,7 +6,9 @@
 
 import os
 
+import deptattrs
 import gitx
+import placeattrs
 import windows
 import wakemark
 import wakenames
@@ -39,13 +41,13 @@ def _recorder(got):
     return lambda text: provision.mark(got["cwd"], got["root"], {wakenames.TYPED: wakenames.typed_mark(got["session"], text)}, gitx)
 
 
-def _own_window(turn, attrs, hands):
+def _own_window(turn, attrs: deptattrs.Attrs, hands):
     """この会話の居る窓（talk_window）。1 つに確かめられなければ None。"""
-    jobs = (attrs.get("job"), turn.got.get("job"), chat.attach_id(None, turn.payload.get("session_id")))
+    jobs = (attrs.job, turn.got.get("job"), chat.attach_id(None, turn.payload.get("session_id")))
     return talk_window(turn.got["cwd"], hands.h, [hands.me()], jobs)
 
 
-def _clear_pane(turn, attrs, hands):
+def _clear_pane(turn, attrs: deptattrs.Attrs, hands):
     """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか, None)、打てないなら (None, False, 訳)。
     入力フィールドに機械が打って残った字（wakenames.own_typed）は人の打ちかけと見ない。/clear なら Enter で送り直し（left）、
     ほかのコマンドは送り直さずに Ctrl+U で消して（keys.wipe_box）、空になったのを読み直してから /clear を打つ。"""
@@ -69,7 +71,7 @@ def _clear_pane(turn, attrs, hands):
     return pane, bool(own), None
 
 
-def clear_now(turn, attrs, hands=keys.Hands(), marks=None):
+def clear_now(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), marks=None):
     """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
     None（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。空にしなかった訳を返すのは、裏の処理が残る・会話が
     まだ動いている・窓の入力フィールドに字が在る・自分の会話の居る窓だと確かめられない（talk_window）・herdr が受け付けない・打ったが空に
@@ -88,7 +90,7 @@ def clear_now(turn, attrs, hands=keys.Hands(), marks=None):
         return f"{chat.CLEAR} を打てない（{detail}）"
     if status != "cleared":
         return f"{chat.CLEAR} を打ったが、会話が空になったのを見られない"   # この待ち受けが続く（次の待ち受けが張られたかが分からない）
-    provision.mark(got["cwd"], got["root"], {**(marks or {"cleared": attrs["ask"]}), wakenames.TYPED: None}, gitx)
+    provision.mark(got["cwd"], got["root"], {**(marks or {"cleared": attrs.ask}), wakenames.TYPED: None}, gitx)
     return None
 
 
@@ -128,7 +130,7 @@ def _box_or_why(pane, h):
     return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）" if box else None
 
 
-def _compact_pane(turn, attrs, hands, still):
+def _compact_pane(turn, attrs: deptattrs.Attrs, hands, still):
     """/compact を打つ窓の確かめ。打てるなら (窓, None)、打てないなら (None, 訳)。"""
     busy, h = turn.payload.get("background_tasks"), hands.h
     try:
@@ -150,7 +152,7 @@ def _compact_pane(turn, attrs, hands, still):
     return pane, None
 
 
-def compact_now(turn, attrs, hands=keys.Hands(), still=None):
+def compact_now(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), still=None):
     """止まった会話の窓に /compact <焦点> を打ち、完了した（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
     None。打たなかった・完了したのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
     いる・入力フィールドが空）。裏の処理（background_tasks）が残る会話は、herdr がターンを終えていても working と出すので、窓の会話の
@@ -166,8 +168,8 @@ def compact_now(turn, attrs, hands=keys.Hands(), still=None):
     pane, reason = _compact_pane(turn, attrs, hands, still)
     if reason:
         return reason
-    focus = attrs.get(wakenames.COMPACT_FOCUS)
-    why = keys.compact_talk(pane, hands, lambda: not gitx.worktree_attrs(got["cwd"]).get(wakenames.COMPACT),
+    focus = attrs.compact_focus
+    why = keys.compact_talk(pane, hands, lambda: not placeattrs.read(got["cwd"]).value(wakenames.COMPACT),
                             f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, _recorder(got))
     if why is None:   # 送られて効いた。compact では会話の id が替わらないので、控えを外す（残すと、後に人が同じ字を打てば機械の物と見る）
         provision.mark(got["cwd"], got["root"], {wakenames.TYPED: None}, gitx)

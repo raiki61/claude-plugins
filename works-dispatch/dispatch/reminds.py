@@ -94,7 +94,7 @@ def put(a, ports, cwd):
     if after is None:
         return 2
     # 会社の名前は待ち受けと同じ読み方で決める（wake_hook.plan。設定の置き場の会社の形も読む。違えば知らせが届かない）
-    settings = config.folder_of(ports.attrs(cwd).get("config"), ports.env)
+    settings = config.folder_of(ports.attrs(cwd).config, ports.env)
     holder = wakenames.address(convos.inbox_company(inbox, settings, ports.git), name)
     rid = deliver.new_id(ports.now())
     waits = remind.waits_for({"on": on, "after": after})
@@ -157,7 +157,7 @@ def route(holder, book):
         return None
     d = got.get("department")
     if d is not None:
-        now = d["attrs"].get("name")
+        now = d["attrs"].name
         if now == name or name in gitx.former_names(d["attrs"]):
             return None
         return f"{company}/{now}", f"担当者 {holder} の名前の部署が無く、同じ役の部署 {now} が立っているので、そこに頼む", got["company"]

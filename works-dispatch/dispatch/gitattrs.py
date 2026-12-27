@@ -9,6 +9,7 @@ import os
 import time
 
 from kit import filex
+import deptattrs
 import gitcore
 
 
@@ -99,11 +100,11 @@ def shape_attrs(attrs, here, copies=False):
     return attrs
 
 
-def former_names(attrs, strict=False):
+def former_names(attrs: deptattrs.Attrs, strict=False):
     """部署の前の名前の並び（属性 company.former-names。--reorg と --desk が名前を替えたときに JSON の並びで書く）。
     読めない（JSON でない・空でない文字列の並びでない）とき、strict なら AttrError（書き足す道が、空として上書きして前の名前を
     消さない）、ほかは標準エラーに知らせて空。"""
-    raw = attrs.get("former-names") or "[]"
+    raw = attrs.former_names or "[]"
     try:
         got = json.loads(raw)
         ok = isinstance(got, list) and all(isinstance(n, str) and n for n in got)
@@ -111,7 +112,7 @@ def former_names(attrs, strict=False):
         ok = False
     if ok:
         return got
-    why = f"部署 {attrs.get('name') or '?'} の属性 company.former-names が空でない文字列の JSON の並びでない（{raw[:120]}）"
+    why = f"部署 {attrs.name or '?'} の属性 company.former-names が空でない文字列の JSON の並びでない（{raw[:120]}）"
     if strict:
         raise gitcore.AttrError(why + "。git config --worktree company.former-names で直してから打ち直す")
     filex.warn(f"注記: {why}。前の名前は無いものとして読んだ")
@@ -121,20 +122,20 @@ def former_names(attrs, strict=False):
 INHERITED = "inherited"   # 部署の属性: --handover で継いだ物の JSON の並び。1 件は {id, from, names〔宛先の並び〕, place, session, since, desk}
 
 
-def inherited(attrs):
+def inherited(attrs: deptattrs.Attrs):
     """部署の属性 company.inherited の並び（継いだ物）。読めない物は標準エラーに知らせて外す。"""
-    raw = attrs.get(INHERITED) or "[]"
+    raw = attrs.inherited or "[]"
     try:
         got = json.loads(raw)
     except ValueError:
         got = None
     if not isinstance(got, list):
-        filex.warn(f"注記: 部署 {attrs.get('name') or '?'} の属性 company.{INHERITED} が JSON の並びでない（{raw[:120]}）。継いだ物は無いものとして読んだ")
+        filex.warn(f"注記: 部署 {attrs.name or '?'} の属性 company.{INHERITED} が JSON の並びでない（{raw[:120]}）。継いだ物は無いものとして読んだ")
         return []
     return [x for x in got if isinstance(x, dict) and isinstance(x.get("names"), list) and isinstance(x.get("since"), int)]
 
 
-def inherited_since(attrs):
+def inherited_since(attrs: deptattrs.Attrs):
     """待ち受けに渡す {宛先: 位置}: 継いだ宛先は、ログのその位置より後の行だけを自分宛てと見る。同じ宛先を 2 度継いだら後の位置。"""
     out = {}
     for x in inherited(attrs):
@@ -144,12 +145,12 @@ def inherited_since(attrs):
     return out
 
 
-def inherited_names(attrs):
+def inherited_names(attrs: deptattrs.Attrs):
     """継いだ名前（会社を外した物）の並び。"""
     return list(dict.fromkeys(to.partition("/")[2] or to for x in inherited(attrs) for to in x["names"] if isinstance(to, str)))
 
 
-def inherited_desk(attrs):
+def inherited_desk(attrs: deptattrs.Attrs):
     """本社の窓口を継いだ部署か（継いだ物のどれかが desk）。"""
     return any(x.get("desk") for x in inherited(attrs))
 

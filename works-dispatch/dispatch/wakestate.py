@@ -10,6 +10,7 @@ import time
 import typing
 
 from kit import filex
+import deptattrs
 import wakenames
 
 
@@ -210,16 +211,16 @@ def waiting_kept(inbox, place):
         filex.write_json(path, {**got, "kept": True})
 
 
-def long_wait(inbox, place, attrs, now=None):
+def long_wait(inbox, place, attrs: deptattrs.Attrs, now=None):
     """部署が、結果報告していない同じタスクを受けたまま、裏の処理を残したターンの終わりから LONG_WAIT 秒を超えて会話が動いていなければ
     {since: そのターンの終わりの時刻, tasks: 待つ裏の処理の数}。ほかは None（控えが無い・会話かタスクが替わった・結果報告した・その後に
     会話の記録にターンの行が足された・記録の場所が控えに無い）。裏の処理の終わりを待つ形の誤り（待ちのループが互いに当たって
     終わらないなど）で、人が気づくまで止まった部署を --tree に出す（2026-10-23 に my_notes の調べものが約 11 時間止まった。
     my_notes のタスク f55a1b）。"""
     got = filex.read_dict(waiting_path(inbox, place))
-    ask = attrs.get("ask")
-    if (got is None or not isinstance(got.get("at"), (int, float)) or not ask or attrs.get("delivered") == ask
-            or got.get("ask") != ask or got.get("session") != attrs.get("session")
+    ask = attrs.ask
+    if (got is None or not isinstance(got.get("at"), (int, float)) or not ask or attrs.delivered == ask
+            or got.get("ask") != ask or got.get("session") != attrs.session
             or not isinstance(got.get("transcript"), str) or not isinstance(got.get("pos"), int) or got["pos"] < 0):
         return None
     if (time.time() if now is None else now) - got["at"] < LONG_WAIT or turned(got["transcript"], got["pos"])[0]:   # 読むのは控えの後だけ
@@ -235,16 +236,16 @@ def _task_count(got):
     return len(tasks) or None
 
 
-def finish_stuck(inbox, place, attrs, now=None):
+def finish_stuck(inbox, place, attrs: deptattrs.Attrs, now=None):
     """部署が終わりの印（--done。属性 company.finished）を持ったまま、その会話が裏の処理を残して終えたターンの終わりから
     STOP_GRACE の倍の秒を超えても畳まれていなければ {since: そのターンの終わりの時刻, tasks: 待つ裏の処理の数}。ほかは None。
     待ち受けは STOP_GRACE 秒で畳むので、ここに当たるのは、待ち受けが居なくなったなどで畳む者が居ない部署（2026-11-11 に my_notes の
     調べものが、終わらない裏の処理を残して約 1 日畳まれず、持ち主が --tree で見つけた。タスク番号 471732）。裏の処理を残さなかった
     ターンの終わりは、待ち受けがその場で --retire を走らせ、走らせた後の失敗は retires/ の終わりの値で出る（health.py）。"""
-    if not attrs.get(wakenames.FINISHED):
+    if not attrs.finished:
         return None
     got = waiting_of(inbox, place)
-    if not isinstance(got.get("at"), (int, float)) or got.get("session") != attrs.get(wakenames.FINISHED):
+    if not isinstance(got.get("at"), (int, float)) or got.get("session") != attrs.finished:
         return None
     if (time.time() if now is None else now) - got["at"] < 2 * STOP_GRACE:
         return None

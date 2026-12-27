@@ -7,6 +7,7 @@ import json
 import os
 import re
 
+import deptattrs
 from kit import filex
 
 WAKE_DIR = "wake"   # 受信箱の下の、待ち受けの印と読んだ所の置き場
@@ -57,10 +58,10 @@ def typed_mark(session, text):
     return json.dumps({"session": session, "text": text}, ensure_ascii=False)
 
 
-def _typed_of(attrs):
+def _typed_of(attrs: deptattrs.Attrs):
     """属性 TYPED の控えの (会話の id, 打った字)。字は入力フィールドの読み（chat.typed）と同じく空白を 1 つに詰める。無い・読めなければ (None, "")。"""
     try:
-        mark = json.loads(attrs.get(TYPED) or "{}")
+        mark = json.loads(attrs.typed or "{}")
     except ValueError:
         return None, ""
     if not isinstance(mark, dict):
@@ -68,13 +69,13 @@ def _typed_of(attrs):
     return mark.get("session"), " ".join(str(mark.get("text") or "").split())
 
 
-def own_typed(box, attrs, session=None):
+def own_typed(box, attrs: deptattrs.Attrs, session=None):
     """窓の入力フィールドの字 box（chat.typed）が、機械が打って送られずに残ったコマンドなら、その打った字。ほかは None。
     機械の物と見るのは、字が属性 TYPED の控えの字だけ（後ろに Claude Code の引数の候補の [..] が付いてもよい。候補は薄字〔SGR 2〕で
     描かれず、typed が除けない）で、控えの会話の id がその会話（session。省けば属性の会話 company.session）のときだけ。ほかの字
     （控えが無い・前の会話の控え・控えと違う字・後ろに打ち足した字）は人の打ちかけと見る（消さない・送らない）。残った字の扱いは呼ぶ側が
     決める（docs/internals.md の「機械が打った字が残ったとき」）。"""
-    sid = session or attrs.get("session")
+    sid = session or attrs.session
     mark_sid, text = _typed_of(attrs)
     if not (box and text and sid and mark_sid == sid and box.startswith(text)):
         return None
@@ -86,9 +87,9 @@ def address(company, name):
     return f"{company}/{name}"
 
 
-def addresses(company, attrs, former=()):
+def addresses(company, attrs: deptattrs.Attrs, former=()):
     """その場所が受ける宛先の並び（今の名前が先、前の名前が後）。名前が無ければ空（待ち受けを張らない）。"""
-    names = [attrs.get("name")] + list(former) if attrs.get("name") else []
+    names = [attrs.name] + list(former) if attrs.name else []
     return list(dict.fromkeys(address(company, n) for n in names if n))
 
 
