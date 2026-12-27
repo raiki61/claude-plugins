@@ -55,6 +55,15 @@ def phase(obj, at):
     return []
 
 
+def _each(items, at, check):
+    """並びの 1 つずつを check(要素, 場所) で見た誤り。items が None（形が違って _list が落とした）なら空。"""
+    return [e for i, x in enumerate(items or []) for e in check(x, f"{at}[{i}]")]
+
+
+def _flags(obj, at, names):
+    return [f"{at}.{k} は true か false" for k in names if k in obj and not isinstance(obj[k], bool)]
+
+
 def _ids(items, at, what):
     errs, seen = [], set()
     for i, x in enumerate(items):
@@ -74,11 +83,9 @@ def _has(ids, v):
 
 
 def _named(items, k, what):
-    """id と text だけを持つもの（囲み・役者・担い手）の並びの誤りと、id の集合。items は _list が通した並び"""
-    errs, ids = _ids(items, f"figure.{k}", what)
-    for i, x in enumerate(items):
-        errs += keys(x, f"figure.{k}[{i}]", ("id", "text")) + label(x.get("text"), f"figure.{k}[{i}].text")
-    return errs, ids
+    """id と text だけを持つもの（囲み・役者・担い手）の並びの誤りと、id の集合。items が None（_list が落とした）なら空。"""
+    errs, ids = _ids(items or [], f"figure.{k}", what)
+    return errs + _each(items, f"figure.{k}", lambda x, at: keys(x, at, ("id", "text")) + label(x.get("text"), f"{at}.text")), ids
 
 
 def _list(fig, k, at, lo, hi, what):
@@ -97,57 +104,30 @@ def figure_errors(fig, files=None, n_points=0):
     errs = label(fig.get("caption"), "figure.caption", cap=200, required=False)
     if kind == "graph":
         return errs + _graph_errors(fig, files, n_points)
-    if kind == "sequence":
-        return errs + _sequence_errors(fig)
-    if kind == "screen":
-        return errs + _screen_errors(fig)
-    if kind == "table":
-        return errs + _table_errors(fig)
-    if kind == "steps":
-        return errs + _steps_errors(fig)
-    if kind == "html":
-        return errs + keys(fig, "figure", ("kind", "caption", "html")) + html_errors(fig.get("html"))
-    return errs + keys(fig, "figure", ("kind", "caption", "rows")) + _compare_errors(fig.get("rows"))
+    return errs + _KIND_CHECKS[kind](fig)
 
 
 def _graph_errors(fig, files, n_points):
     errs = keys(fig, "figure", ("kind", "caption", "dir", "groups", "nodes", "edges", "play"))
     if fig.get("dir", "LR") not in ("LR", "TB"):
         errs.append("figure.dir は LR（左から右）か TB（上から下）")
-    groups, e = _list(fig, "groups", "figure", 0, GRAPH_CAPS["groups"], "囲み")
-    errs += e
-    nodes, e = _list(fig, "nodes", "figure", 1, GRAPH_CAPS["nodes"], "箱")
-    errs += e
-    edges, e = _list(fig, "edges", "figure", 0, GRAPH_CAPS["edges"], "線")
-    errs += e
-    gids = set()
-    if groups is not None:
-        e, gids = _named(groups, "groups", "囲み")
-        errs += e
-    nids = set()
-    if nodes is not None:
-        e, nids = _ids(nodes, "figure.nodes", "箱")
-        errs += e
-        for i, n in enumerate(nodes):
-            errs += _graph_node_errors(n, f"figure.nodes[{i}]", gids, files, n_points)
-    if edges is not None:
-        for i, ed in enumerate(edges):
-            errs += _graph_edge_errors(ed, f"figure.edges[{i}]", nids, files, n_points)
-    errs += _graph_play_errors(fig.get("play"), nids, {f"{e.get('from')}>{e.get('to')}" for e in edges or [] if isinstance(e, dict)})
-    return errs
+    groups, groups_errs = _list(fig, "groups", "figure", 0, GRAPH_CAPS["groups"], "囲み")
+    nodes, nodes_errs = _list(fig, "nodes", "figure", 1, GRAPH_CAPS["nodes"], "箱")
+    edges, edges_errs = _list(fig, "edges", "figure", 0, GRAPH_CAPS["edges"], "線")
+    group_id_errs, group_ids = _named(groups, "groups", "囲み")
+    node_id_errs, node_ids = _ids(nodes or [], "figure.nodes", "箱")
+    edge_ids = {f"{e.get('from')}>{e.get('to')}" for e in edges or []}
+    return [
+        *errs, *groups_errs, *nodes_errs, *edges_errs, *group_id_errs, *node_id_errs,
+        *_each(nodes, "figure.nodes", lambda n, at: _graph_node_errors(n, at, group_ids, files, n_points)),
+        *_each(edges, "figure.edges", lambda e, at: _graph_edge_errors(e, at, node_ids, files, n_points)),
+        *_graph_play_errors(fig.get("play"), node_ids, edge_ids),
+    ]
 
 
 def _graph_node_errors(n, at, gids, files, n_points):
     errs = keys(n, at, ("id", "text", "was", "sub", "group", "tone", "in", "points", "code", "fields"))
-    fl = n.get("fields", [])
-    if not isinstance(fl, list) or len(fl) > 12 or not all(isinstance(x, dict) for x in fl):
-        errs.append(f"{at}.fields は 0〜12 個の列（{{\"name\", \"type\"}}）の並びにする")
-    else:
-        for j, x in enumerate(fl):
-            fat = f"{at}.fields[{j}]"
-            errs += keys(x, fat, ("name", "type", "tone", "in", "was")) + label(x.get("name"), f"{fat}.name")
-            errs += label(x.get("type"), f"{fat}.type", required=False) + tone(x, fat) + phase(x, fat)
-            errs += label(x.get("was"), f"{fat}.was", required=False)
+    errs += _node_columns_errors(n.get("fields", []), f"{at}.fields")
     errs += label(n.get("text"), f"{at}.text") + label(n.get("was"), f"{at}.was", required=False)
     errs += label(n.get("sub"), f"{at}.sub", cap=SUB_CAP, required=False) + tone(n, at) + phase(n, at)
     if "was" in n and "in" in n:
@@ -162,14 +142,25 @@ def _graph_node_errors(n, at, gids, files, n_points):
     return errs + code_errors(n.get("code", []), at, files)
 
 
+def _node_columns_errors(columns, at):
+    """箱の中に並べる列（表の項目など）。"""
+    if not isinstance(columns, list) or len(columns) > 12 or not all(isinstance(x, dict) for x in columns):
+        return [f"{at} は 0〜12 個の列（{{\"name\", \"type\"}}）の並びにする"]
+    return _each(columns, at, lambda x, col: [
+        *keys(x, col, ("name", "type", "tone", "in", "was")), *label(x.get("name"), f"{col}.name"),
+        *label(x.get("type"), f"{col}.type", required=False), *tone(x, col), *phase(x, col),
+        *label(x.get("was"), f"{col}.was", required=False)])
+
+
+def _ends(line, at, ids, what):
+    """線・やり取りの両端（from・to）が、what の id のどれかを指すか。"""
+    return [f"{at}.{k} は {what} の id のどれかにする（今 {line.get(k)!r}）" for k in ("from", "to") if not _has(ids, line.get(k))]
+
+
 def _graph_edge_errors(ed, at, nids, files, n_points):
-    errs = keys(ed, at, ("from", "to", "text", "tone", "in", "dashed", "points", "code"))
-    for k in ("from", "to"):
-        if not _has(nids, ed.get(k)):
-            errs.append(f"{at}.{k} は figure.nodes の id のどれかにする（今 {ed.get(k)!r}）")
+    errs = keys(ed, at, ("from", "to", "text", "tone", "in", "dashed", "points", "code")) + _ends(ed, at, nids, "figure.nodes")
     errs += label(ed.get("text"), f"{at}.text", cap=EDGE_TEXT_CAP, required=False) + tone(ed, at) + phase(ed, at)
-    if "dashed" in ed and not isinstance(ed["dashed"], bool):
-        errs.append(f"{at}.dashed は true か false")
+    errs += _flags(ed, at, ("dashed",))
     # 線も箱と同じく番号とコードを持てる（何を渡すのか・どう通すのかを押して読めるように。2026-10-16）
     errs += _point_refs(ed.get("points", []), at, n_points)
     if n_points and "in" in ed and "points" not in ed and "code" not in ed:
@@ -191,17 +182,19 @@ def _graph_play_errors(play, nids, eids):
         return []
     if not isinstance(play, list) or not 2 <= len(play) <= PLAY_CAP or not all(isinstance(f, dict) for f in play):
         return [f"figure.play は 2〜{PLAY_CAP} 個のコマ（{{\"text\", \"nodes\", \"edges\"}}）の並びにする"]
-    errs = []
-    for i, f in enumerate(play):
-        at = f"figure.play[{i}]"
-        errs += keys(f, at, ("text", "nodes", "edges")) + label(f.get("text"), f"{at}.text", cap=60)
-        ns, es = f.get("nodes", []), f.get("edges", [])
-        if not isinstance(ns, list) or not all(_has(nids, n) for n in ns):
-            errs.append(f"{at}.nodes は figure.nodes の id の並びにする")
-        if not isinstance(es, list) or not all(_has(eids, e) for e in es):
-            errs.append(f"{at}.edges は figure.edges の線を \"from>to\" で書いた並びにする（ある線: {'・'.join(sorted(eids)) or 'なし'}）")
-        if not ns and not es:
-            errs.append(f"{at} は光らせる箱か線を 1 つ以上書く")
+    return _each(play, "figure.play", lambda f, at: _frame_errors(f, at, nids, eids))
+
+
+def _frame_errors(f, at, nids, eids):
+    """コマ 1 つ。"""
+    errs = keys(f, at, ("text", "nodes", "edges")) + label(f.get("text"), f"{at}.text", cap=60)
+    ns, es = f.get("nodes", []), f.get("edges", [])
+    if not isinstance(ns, list) or not all(_has(nids, n) for n in ns):
+        errs.append(f"{at}.nodes は figure.nodes の id の並びにする")
+    if not isinstance(es, list) or not all(_has(eids, e) for e in es):
+        errs.append(f"{at}.edges は figure.edges の線を \"from>to\" で書いた並びにする（ある線: {'・'.join(sorted(eids)) or 'なし'}）")
+    if not ns and not es:
+        errs.append(f"{at} は光らせる箱か線を 1 つ以上書く")
     return errs
 
 
@@ -213,50 +206,41 @@ def _play_flag(fig):
 
 def _sequence_errors(fig):
     errs = keys(fig, "figure", ("kind", "caption", "actors", "steps", "play")) + _play_flag(fig)
-    actors, e = _list(fig, "actors", "figure", 2, SEQ_CAPS["actors"], "役者")
-    errs += e
-    steps, e = _list(fig, "steps", "figure", 1, SEQ_CAPS["steps"], "やり取り")
-    errs += e
-    ids = set()
-    if actors is not None:
-        e, ids = _named(actors, "actors", "役者")
-        errs += e
-    if steps is not None:
-        for i, s in enumerate(steps):
-            at = f"figure.steps[{i}]"
-            errs += keys(s, at, ("from", "to", "text", "tone", "in"))
-            for k in ("from", "to"):
-                if not _has(ids, s.get(k)):
-                    errs.append(f"{at}.{k} は figure.actors の id のどれかにする（今 {s.get(k)!r}）")
-            errs += label(s.get("text"), f"{at}.text") + tone(s, at) + phase(s, at)
-    return errs
+    actors, actors_errs = _list(fig, "actors", "figure", 2, SEQ_CAPS["actors"], "役者")
+    steps, steps_errs = _list(fig, "steps", "figure", 1, SEQ_CAPS["steps"], "やり取り")
+    id_errs, ids = _named(actors, "actors", "役者")
+    return [*errs, *actors_errs, *steps_errs, *id_errs, *_each(steps, "figure.steps", lambda s, at: [
+        *keys(s, at, ("from", "to", "text", "tone", "in")), *_ends(s, at, ids, "figure.actors"),
+        *label(s.get("text"), f"{at}.text"), *tone(s, at), *phase(s, at)])]
 
 
 def _screen_errors(fig):
-    errs = keys(fig, "figure", ("kind", "caption", "title", "items"))
-    errs += label(fig.get("title"), "figure.title", required=False)
-    items, e = _list(fig, "items", "figure", 1, SCREEN_CAP, "画面の部品")
-    errs += e
-    for i, it in enumerate(items or []):
-        at = f"figure.items[{i}]"
-        errs += keys(it, at, ("type", "label", "value", "hint", "options", "was", "in", "tone", "disabled", "primary", "inline"))
-        if it.get("type") not in SCREEN_TYPES:
-            errs.append(f"{at}.type は {'・'.join(SCREEN_TYPES)} のどれか")
-        errs += label(it.get("label"), f"{at}.label", cap=60, required=it.get("type") in ("heading", "field", "textarea", "select", "toggle", "button"))
-        for k, cap in (("value", 80), ("hint", 160), ("was", 80)):
-            errs += label(it.get(k), f"{at}.{k}", cap=cap, required=False)
-        if it.get("type") in ("text", "alert") and not (it.get("label") or it.get("value")):
-            errs.append(f"{at} は label か value に文を書く")
-        opts = it.get("options", [])
-        if not isinstance(opts, list) or len(opts) > 8 or not all(isinstance(o, str) and o.strip() and len(o) <= 30 for o in opts):
-            errs.append(f"{at}.options は 0〜8 個の 30 文字までの文字列にする（選択肢・タブ・一覧の行）")
-        for k in ("disabled", "primary", "inline"):
-            if k in it and not isinstance(it[k], bool):
-                errs.append(f"{at}.{k} は true か false")
-        if "was" in it and "in" in it:
-            errs.append(f"{at}.was（変更前の文字）は前後の両方にある部品にだけ書く")
-        errs += tone(it, at) + phase(it, at)
-    return errs
+    items, items_errs = _list(fig, "items", "figure", 1, SCREEN_CAP, "画面の部品")
+    return [*keys(fig, "figure", ("kind", "caption", "title", "items")), *label(fig.get("title"), "figure.title", required=False),
+            *items_errs, *_each(items, "figure.items", _screen_item_errors)]
+
+
+def _screen_item_errors(it, at):
+    """画面の部品 1 つ。"""
+    errs = keys(it, at, ("type", "label", "value", "hint", "options", "was", "in", "tone", "disabled", "primary", "inline"))
+    kind = it.get("type")
+    if kind not in SCREEN_TYPES:
+        errs.append(f"{at}.type は {'・'.join(SCREEN_TYPES)} のどれか")
+    errs += label(it.get("label"), f"{at}.label", cap=60, required=kind in ("heading", "field", "textarea", "select", "toggle", "button"))
+    for k, cap in (("value", 80), ("hint", 160), ("was", 80)):
+        errs += label(it.get(k), f"{at}.{k}", cap=cap, required=False)
+    if kind in ("text", "alert") and not (it.get("label") or it.get("value")):
+        errs.append(f"{at} は label か value に文を書く")
+    errs += _options_errors(it.get("options", []), at) + _flags(it, at, ("disabled", "primary", "inline"))
+    if "was" in it and "in" in it:
+        errs.append(f"{at}.was（変更前の文字）は前後の両方にある部品にだけ書く")
+    return errs + tone(it, at) + phase(it, at)
+
+
+def _options_errors(opts, at):
+    if isinstance(opts, list) and len(opts) <= 8 and all(isinstance(o, str) and o.strip() and len(o) <= 30 for o in opts):
+        return []
+    return [f"{at}.options は 0〜8 個の 30 文字までの文字列にする（選択肢・タブ・一覧の行）"]
 
 
 def _table_errors(fig):
@@ -264,47 +248,45 @@ def _table_errors(fig):
     cols = fig.get("columns")
     if not isinstance(cols, list) or not 1 <= len(cols) <= TABLE_CAPS["columns"] or not all(isinstance(c, str) and c.strip() and len(c) <= LABEL_CAP for c in cols):
         return errs + [f"figure.columns は 1〜{TABLE_CAPS['columns']} 個の列の名前（{LABEL_CAP} 文字まで）にする"]
-    rows, e = _list(fig, "rows", "figure", 1, TABLE_CAPS["rows"], "行")
-    errs += e
-    for i, r in enumerate(rows or []):
-        at = f"figure.rows[{i}]"
-        errs += keys(r, at, ("label", "cells", "in", "tone")) + label(r.get("label"), f"{at}.label") + phase(r, at) + tone(r, at)
-        cells = r.get("cells")
-        if not isinstance(cells, list) or len(cells) != len(cols):
-            errs.append(f"{at}.cells は列と同じ {len(cols)} 個にする（今 {len(cells) if isinstance(cells, list) else '並びでない'}）")
-            continue
-        for j, c in enumerate(cells):
-            cat = f"{at}.cells[{j}]"
-            if isinstance(c, str):
-                errs += label(c, cat, required=False) if c else []
-            elif isinstance(c, dict):
-                errs += keys(c, cat, ("text", "was", "tone")) + label(c.get("text"), f"{cat}.text", required=False)
-                errs += label(c.get("was"), f"{cat}.was", required=False) + tone(c, cat)
-            else:
-                errs.append(f"{cat} は文字列か {{\"text\", \"was\", \"tone\"}} にする")
-    return errs
+    rows, rows_errs = _list(fig, "rows", "figure", 1, TABLE_CAPS["rows"], "行")
+    return errs + rows_errs + _each(rows, "figure.rows", lambda r, at: _table_row_errors(r, at, len(cols)))
+
+
+def _table_row_errors(r, at, n_cols):
+    errs = keys(r, at, ("label", "cells", "in", "tone")) + label(r.get("label"), f"{at}.label") + phase(r, at) + tone(r, at)
+    cells = r.get("cells")
+    if not isinstance(cells, list) or len(cells) != n_cols:
+        return errs + [f"{at}.cells は列と同じ {n_cols} 個にする（今 {len(cells) if isinstance(cells, list) else '並びでない'}）"]
+    return errs + _each(cells, f"{at}.cells", _table_cell_errors)
+
+
+def _table_cell_errors(c, at):
+    if isinstance(c, str):
+        return label(c, at, required=False) if c else []  # 空の字は、何も書かないセル
+    if not isinstance(c, dict):
+        return [f"{at} は文字列か {{\"text\", \"was\", \"tone\"}} にする"]
+    return [*keys(c, at, ("text", "was", "tone")), *label(c.get("text"), f"{at}.text", required=False),
+            *label(c.get("was"), f"{at}.was", required=False), *tone(c, at)]
 
 
 def _steps_errors(fig):
     errs = keys(fig, "figure", ("kind", "caption", "lanes", "steps", "play")) + _play_flag(fig)
-    lanes, e = _list(fig, "lanes", "figure", 0, STEPS_CAPS["lanes"], "担い手の列")
-    errs += e
-    lids = set()
-    if lanes:
-        e, lids = _named(lanes, "lanes", "担い手")
-        errs += e
-    steps, e = _list(fig, "steps", "figure", 1, STEPS_CAPS["steps"], "段")
-    errs += e
-    for i, st in enumerate(steps or []):
-        at = f"figure.steps[{i}]"
-        errs += keys(st, at, ("text", "lane", "when", "tag", "note", "tone", "in"))
-        errs += label(st.get("text"), f"{at}.text", cap=60) + label(st.get("when"), f"{at}.when", cap=24, required=False)
-        errs += label(st.get("tag"), f"{at}.tag", cap=12, required=False) + label(st.get("note"), f"{at}.note", cap=120, required=False)
-        errs += tone(st, at) + phase(st, at)
-        if lids and not _has(lids, st.get("lane")):
-            errs.append(f"{at}.lane は figure.lanes の id のどれか（{'・'.join(sorted(lids))}）にする")
-        elif not lids and "lane" in st:
-            errs.append(f"{at}.lane は figure.lanes を書いたときだけ使う")
+    lanes, lanes_errs = _list(fig, "lanes", "figure", 0, STEPS_CAPS["lanes"], "担い手の列")
+    id_errs, lane_ids = _named(lanes, "lanes", "担い手")
+    steps, steps_errs = _list(fig, "steps", "figure", 1, STEPS_CAPS["steps"], "段")
+    return [*errs, *lanes_errs, *id_errs, *steps_errs, *_each(steps, "figure.steps", lambda st, at: _step_errors(st, at, lane_ids))]
+
+
+def _step_errors(st, at, lane_ids):
+    """段 1 つ。"""
+    errs = [*keys(st, at, ("text", "lane", "when", "tag", "note", "tone", "in")), *label(st.get("text"), f"{at}.text", cap=60)]
+    for k, cap in (("when", 24), ("tag", 12), ("note", 120)):
+        errs += label(st.get(k), f"{at}.{k}", cap=cap, required=False)
+    errs += tone(st, at) + phase(st, at)
+    if lane_ids and not _has(lane_ids, st.get("lane")):
+        errs.append(f"{at}.lane は figure.lanes の id のどれか（{'・'.join(sorted(lane_ids))}）にする")
+    elif not lane_ids and "lane" in st:
+        errs.append(f"{at}.lane は figure.lanes を書いたときだけ使う")
     return errs
 
 
@@ -382,33 +364,57 @@ def html_errors(text):
     return ["figure.html: " + e for e in dict.fromkeys(chk.errs)][:12]
 
 
-def _compare_errors(rows):
+def _html_errors(fig):
+    return keys(fig, "figure", ("kind", "caption", "html")) + html_errors(fig.get("html"))
+
+
+def _compare_errors(fig):
+    errs = keys(fig, "figure", ("kind", "caption", "rows"))
+    rows = fig.get("rows")
     if not isinstance(rows, list) or not rows:
-        return ["figure.rows（kind が compare）は 1 つ以上の行（{\"name\", \"before\", \"after\"}）の並びにする"]
-    errs = []
-    for i, r in enumerate(rows):
-        at = f"figure.rows[{i}]"
-        if not isinstance(r, dict):
-            errs.append(f"{at} は {{\"name\", \"before\", \"after\"}}（オブジェクト）にする")
-            continue
-        errs += keys(r, at, ("name", "before", "after", "tone")) + tone(r, at)
-        if not isinstance(r.get("name"), str) or not r["name"].strip():
-            errs.append(f"{at}.name は空でない文字列にする（比べるものの名前）")
-        for k in ("before", "after"):
-            if k in r and not isinstance(r[k], str):
-                errs.append(f"{at}.{k} は文字列にする（なかった・なくなったなら書かない）")
-        if not any(isinstance(r.get(k), str) and r[k].strip() for k in ("before", "after")):
-            errs.append(f"{at} は before か after の少なくとも一方を書く")
+        return errs + ["figure.rows（kind が compare）は 1 つ以上の行（{\"name\", \"before\", \"after\"}）の並びにする"]
+    return errs + _each(rows, "figure.rows", _compare_row_errors)
+
+
+def _compare_row_errors(r, at):
+    if not isinstance(r, dict):
+        return [f"{at} は {{\"name\", \"before\", \"after\"}}（オブジェクト）にする"]
+    errs = keys(r, at, ("name", "before", "after", "tone")) + tone(r, at)
+    if not isinstance(r.get("name"), str) or not r["name"].strip():
+        errs.append(f"{at}.name は空でない文字列にする（比べるものの名前）")
+    sides = [r[k] for k in ("before", "after") if k in r]
+    errs += [f"{at}.{k} は文字列にする（なかった・なくなったなら書かない）" for k in ("before", "after")
+             if k in r and not isinstance(r[k], str)]
+    if not any(isinstance(v, str) and v.strip() for v in sides):
+        errs.append(f"{at} は before か after の少なくとも一方を書く")
     return errs
+
+
+# 図の形ごとの検査。graph だけは、差分のファイルと変更点の数も見るので figure_errors が直に呼ぶ
+_KIND_CHECKS = {"sequence": _sequence_errors, "compare": _compare_errors, "screen": _screen_errors, "table": _table_errors,
+                "steps": _steps_errors, "html": _html_errors}
 
 
 def code_errors(code, at, files):
     if not isinstance(code, list) or len(code) > CODE_REF_CAP:
         return [f"{at}.code は 0〜{CODE_REF_CAP} 個の {{\"path\", \"find\"}} の並びにする"]
-    return [e for j, ref in enumerate(code) for e in _ref_errors(ref, f"{at}.code[{j}]", files)]
+    return _each(code, f"{at}.code", lambda ref, where: _ref_errors(ref, where, files))
 
 
 def _ref_errors(ref, at, files):
+    """コードの指し先 1 つ。files がなければ（描く入力データなしの検査）形だけを見る。"""
+    errs = _ref_shape_errors(ref, at)
+    if errs or files is None:
+        return errs
+    f = files.get(ref["path"])
+    if f is None:
+        return _outside_ref_errors(ref, at, files)
+    if not pick_hunks(f, ref.get("find")):
+        return [f"{at} に当たる変更の塊がない（find の {ref.get('find')!r} が {ref['path']} の差分にない）"]
+    return []
+
+
+def _ref_shape_errors(ref, at):
     if not isinstance(ref, dict) or not isinstance(ref.get("path"), str) or not ref["path"].strip():
         return [f"{at} は {{\"path\": \"…\"}} の形にする（path は差分の file の path）"]
     # 行番号では指さない。行を知るには差分のコードブロックまで読むことになり、読む量が 1 件 4 万〜6 万文字増える（2026-10-16 実測）。
@@ -416,20 +422,18 @@ def _ref_errors(ref, at, files):
     errs = keys(ref, at, ("path", "find"))
     if "find" in ref and (not isinstance(ref["find"], str) or not ref["find"].strip()):
         errs.append(f"{at}.find は差分の中にある空でない文字列にする")
-    if errs or files is None:
-        return errs
-    f = files.get(ref["path"])
-    if f is None and files.read and "find" in ref:
-        # 差分の外のファイル（この PR で変えていない受け先の API の形など）は、PR の先頭の版で find を探す
-        got = files.read(ref["path"])
-        if got is None:
-            return [f"{at}.path {ref['path']} は差分になく、PR の先頭の版でも読めない"]
-        if not any(ref["find"] in x for x in got):
-            return [f"{at}.find {ref['find']!r} は {ref['path']}（差分の外。PR の先頭の版）にない"]
-        return errs
-    if f is None:
-        return [f"{at}.path {ref['path']} は差分にない（差分の file: {'・'.join(sorted(files)) or 'なし'}。"
+    return errs
+
+
+def _outside_ref_errors(ref, at, files):
+    """差分の外のファイル（この PR で変えていない受け先の API の形など）は、PR の先頭の版で find を探す。"""
+    path = ref["path"]
+    if not files.read or "find" not in ref:
+        return [f"{at}.path {path} は差分にない（差分の file: {'・'.join(sorted(files)) or 'なし'}。"
                 "変えていない file を指すなら find も書く。PR の先頭の版から読む）"]
-    if not pick_hunks(f, ref.get("find")):
-        return [f"{at} に当たる変更の塊がない（find の {ref.get('find')!r} が {ref['path']} の差分にない）"]
+    got = files.read(path)
+    if got is None:
+        return [f"{at}.path {path} は差分になく、PR の先頭の版でも読めない"]
+    if not any(ref["find"] in x for x in got):
+        return [f"{at}.find {ref['find']!r} は {path}（差分の外。PR の先頭の版）にない"]
     return []
