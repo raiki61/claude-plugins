@@ -238,15 +238,18 @@ class Walk:
         elif t == "attachment":
             self.attachment(d.get("attachment") or {})
         elif t == "user":
-            m = (d.get("message") or {}).get("content")
-            if isinstance(m, str):
-                self.user_text(m)
-            elif isinstance(m, list):
-                for b in m:
-                    if isinstance(b, dict):
-                        self.user_block(b)
+            self.user((d.get("message") or {}).get("content"))
         elif t == "assistant":
             self.request(d)
+
+    def user(self, content):
+        """利用者の行の中身を読む。中身は文 1 つか、ブロック（文・ツールの結果など）の並び。"""
+        if isinstance(content, str):
+            self.user_text(content)
+        elif isinstance(content, list):
+            for b in content:
+                if isinstance(b, dict):
+                    self.user_block(b)
 
     def remember_undelivered(self, text):
         """結果報告していないことの差し戻しの文を足す。同じ文が attachment と利用者の文の両方に残るので、直近に見た文は足さない。足したら True。"""
