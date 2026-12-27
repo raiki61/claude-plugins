@@ -183,46 +183,56 @@ def render_local(derived=None, why="", pr_head=None, cwd=None, wt=None, derived_
     ときのその番号（申告用）。pr_head は PR の head の commit——ローカルがそれより後ろなら数えて出す（push して
     いない commit だけ数えると、別の機械から push した後の古いローカルのブランチが「同期済み」に読める）。wt は
     working_tree の戻り値——呼び手が既に取っていれば渡す（同じ git を 2 回叩かない）。"""
-    out = []
-    w = out.append
     branch = localgit.current_branch(cwd) or ""
-    w(f"## ローカルのブランチ {branch or '（detached）'}（{why}）")
+    out = [f"## ローカルのブランチ {branch or '（detached）'}（{why}）"]
     if derived:
-        w(f"  今のブランチに PR がないので、ブランチ名の番号から #{derived} を引いた（{derived_kind} だった。"
-          "違えば番号を渡す）")
+        out.append(f"  今のブランチに PR がないので、ブランチ名の番号から #{derived} を引いた（{derived_kind} だった。"
+                   "違えば番号を渡す）")
+    out += _unpushed_lines(branch, cwd)
+    if pr_head:
+        out += _behind_lines(pr_head, cwd)
+    return "\n".join(out + _dirty_lines(*(wt if wt is not None else changemap.working_tree(cwd))))
+
+
+def _unpushed(branch, cwd):
+    """push していない commit の (git log の字〔比べる先がなければ None〕, その呼び名)。"""
     # 「push していない」は origin の同名ブランチとの差で数える。@{upstream} だと、origin/main から
     # 切って -u なしで push したブランチは追跡先が origin/main のままで、push 済みの commit まで
     # 「push していない」に数える（実測）
     remote = f"origin/{branch}" if branch else ""
     if remote and localgit.git("rev-parse", "--verify", "--quiet", remote, cwd=cwd) is not None:
-        ahead = localgit.git("log", "--oneline", f"{remote}..HEAD", cwd=cwd)
-        label = "push していない commit"
-    else:
-        upstream = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
-        ahead = localgit.git("log", "--oneline", "@{upstream}..HEAD", cwd=cwd) if upstream else None
-        label = f"origin に {branch or 'このブランチ'} がない（未 push）。{upstream} より先の commit"
+        return localgit.git("log", "--oneline", f"{remote}..HEAD", cwd=cwd), "push していない commit"
+    upstream = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
+    ahead = localgit.git("log", "--oneline", "@{upstream}..HEAD", cwd=cwd) if upstream else None
+    return ahead, f"origin に {branch or 'このブランチ'} がない（未 push）。{upstream} より先の commit"
+
+
+def _unpushed_lines(branch, cwd):
+    ahead, label = _unpushed(branch, cwd)
     if ahead is None:
-        w("  push していない commit: 分からない（origin に同名のブランチも、追跡先もない）")
-    elif ahead.strip():
-        lines = ahead.strip().splitlines()
-        w(f"  {label} {len(lines)} 件:")
-        out.extend("    " + ln for ln in lines[:10])
-    else:
-        w(f"  {label}: なし")
-    if pr_head:
-        # 持っていない commit を範囲に書くと rev-list が落ちる（None）。それで「持っていない」が分かる
-        behind = localgit.git("rev-list", "--count", f"HEAD..{pr_head}", cwd=cwd)
-        if behind is None:
-            w(f"  PR の head {pr_head[:7]} をローカルに持っていない（fetch していない）")
-        elif behind.strip() != "0":
-            w(f"  PR の head {pr_head[:7]} より {behind.strip()} commit 後ろ（fetch / pull していない）")
-    dirty, tree = wt if wt is not None else changemap.working_tree(cwd)
+        return ["  push していない commit: 分からない（origin に同名のブランチも、追跡先もない）"]
+    commits = ahead.strip().splitlines()
+    if not commits:
+        return [f"  {label}: なし"]
+    return [f"  {label} {len(commits)} 件:", *("    " + ln for ln in commits[:10])]
+
+
+def _behind_lines(pr_head, cwd):
+    """ローカルが PR の head より後ろなら、その数の行。"""
+    # 持っていない commit を範囲に書くと rev-list が落ちる（None）。それで「持っていない」が分かる
+    behind = localgit.git("rev-list", "--count", f"HEAD..{pr_head}", cwd=cwd)
+    if behind is None:
+        return [f"  PR の head {pr_head[:7]} をローカルに持っていない（fetch していない）"]
+    if behind.strip() == "0":
+        return []
+    return [f"  PR の head {pr_head[:7]} より {behind.strip()} commit 後ろ（fetch / pull していない）"]
+
+
+def _dirty_lines(dirty, tree):
+    """未コミットの変更のツリー。引数は working_tree の戻り値。"""
     if dirty is None:
-        w("  未コミットの変更: 読めなかった（git status が失敗した）")
-    elif dirty:
-        w(f"  未コミット {len(dirty)} 件。ツリー（行頭 + が新規・~ が変更・- が削除。"
-          "そのまま diff のコードブロックに貼る）:")
-        out.extend(tree)
-    else:
-        w("  未コミットの変更なし")
-    return "\n".join(out)
+        return ["  未コミットの変更: 読めなかった（git status が失敗した）"]
+    if not dirty:
+        return ["  未コミットの変更なし"]
+    return [f"  未コミット {len(dirty)} 件。ツリー（行頭 + が新規・~ が変更・- が削除。"
+            "そのまま diff のコードブロックに貼る）:", *tree]

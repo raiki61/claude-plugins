@@ -59,39 +59,42 @@ def cap_text(label, total, got):
 
 def head_lines(node, me, ev, reasons, branch_lines):
     """見出し: 件名・立場と自分の番か・件の種別と大きさ・URL・ブランチの行。"""
-    is_pr = node["__typename"] == "PullRequest"
-    author = catchup_events.name_of(node["author"])
-    kind = "PR" if is_pr else "issue"
-    out = []
-    w = out.append
-    w(f"# #{node['number']} {node['title']}")
-    role = catchup_judge.role_of(node, me, ev)
+    return [
+        f"# #{node['number']} {node['title']}",
+        *_turn_lines(node, me, catchup_judge.role_of(node, me, ev), reasons),
+        "  " + " · ".join(_size_parts(node, me)),
+        "  " + node["url"],
+        # ブランチの行は URL の後ろ——スキルの文書は「URL は見出しの下の行から写す」で、行が下がるとずれる
+        *("  " + ln for ln in branch_lines),
+    ]
+
+
+def _turn_lines(node, me, role, reasons):
+    """立場と、いま誰のターンか。"""
     # 理由が 1 つなら 1 行、複数なら箇条書き。／で繋ぐと 3 つで 100 文字を超え、端末で折り返して
     # 1 行目の役目（一目でターンと理由）を失う。閉じた件は誰のターンでもない——merged の PR で「作者 待ち」と
     # 出すと読む人が迷う（実走で実測）
     if node["state"] != "OPEN":
-        w(f"  {role} · 済み — " + ("merge 済み。動くものはない" if node["state"] == "MERGED"
-                                   else "close 済み。動くものはない"))
-    elif not reasons:
-        w(f"  {role} · ○ 待ち — " + catchup_judge.waiting_on(node, me))
-    elif len(reasons) == 1:
-        w(f"  {role} · ● 自分の番 — " + reasons[0])
-    else:
-        w(f"  {role} · ● 自分の番")
-        out.extend(f"    - {r}" for r in reasons)
-    head = [f"{kind} {node['state'].lower()}"]
+        return [f"  {role} · 済み — " + ("merge 済み。動くものはない" if node["state"] == "MERGED" else "close 済み。動くものはない")]
+    if not reasons:
+        return [f"  {role} · ○ 待ち — " + catchup_judge.waiting_on(node, me)]
+    if len(reasons) == 1:
+        return [f"  {role} · ● 自分の番 — " + reasons[0]]
+    return [f"  {role} · ● 自分の番", *(f"    - {r}" for r in reasons)]
+
+
+def _size_parts(node, me):
+    """件の種別・状態・作者・大きさ。"""
+    is_pr = node["__typename"] == "PullRequest"
+    author = catchup_events.name_of(node["author"])
+    parts = [f"{'PR' if is_pr else 'issue'} {node['state'].lower()}"]
     if author != me:
-        head.append(f"作者 {author}")
+        parts.append(f"作者 {author}")
     if is_pr:
         if node["isDraft"]:
-            head.append("下書き")
-        head.append(f"{node['changedFiles']} ファイル "
-                    f"+{node['additions']}/-{node['deletions']}")
-    w("  " + " · ".join(head))
-    w("  " + node["url"])
-    # ブランチの行は URL の後ろ——スキルの文書は「URL は見出しの下の行から写す」で、行が下がるとずれる
-    out.extend("  " + ln for ln in branch_lines)
-    return out
+            parts.append("下書き")
+        parts.append(f"{node['changedFiles']} ファイル +{node['additions']}/-{node['deletions']}")
+    return parts
 
 
 def last_done_lines(me, anchor, anchor_kind, anchor_t, full):
@@ -155,37 +158,34 @@ def after_lines(me, ev, anchor_t, full, limit):
 
 def state_lines(node, me, red, running, green, human):
     """「いまの状態」のセクション。書く行がなければ None。human は unresolved_threads の戻り値。"""
-    is_pr = node["__typename"] == "PullRequest"
-    state = []
-    st = state.append
-    if is_pr:
-        st("  承認: " + catchup_judge.approval(node["reviewDecision"])
-           + " ／ 取り込み: " + catchup_judge.MERGEABLE.get(node["mergeable"], str(node["mergeable"])))
-        state.extend(catchup_since.base_lines(node, me))
-        if catchup_judge.shows_candidates(node, me):
-            st(catchup_since.suggested_line(node))
-        st("  CI: " + catchup_threads.ci_summary(red, running, green, catchup_threads.ci_unseen(node)))
-        # 赤の行き先を出す。「CI 赤は作者しか外せない」と告げておいて理由への道がないと、
-        # 読む人は自分で探しに行くことになる
-        for n, url in red[:3]:
-            if url:
-                st(f"      {n}  {url}")
-        unresolved = [t for t in node["reviewThreads"]["nodes"] if not t["isResolved"]]
-        # 「人が入っている」は指摘の入力データと同じ数え方（私以外の人の発言があるもの）。私だけの
-        # スレッドや bot だけのスレッドを数えると、本体の数字と末尾の入力データが食い違う（実測）
-        st(f"  未解決スレッド: {len(unresolved)} 件"
-           f"（うち人が入っているもの {len(human)} 件）")
+    if node["__typename"] == "PullRequest":
+        state = _pr_state_lines(node, me, red, running, green, human)
     else:
         labels = [lb["name"] for lb in node.get("labels", {}).get("nodes", [])]
-        if labels:
-            st("  ラベル: " + ", ".join(labels))
+        state = ["  ラベル: " + ", ".join(labels)] if labels else []
     assignees = people.logins(node)
     # 自分だけが担当の行は、1 行目の立場と重なるので出さない
     if any(a != me for a in assignees):
-        st("  担当: " + ", ".join(catchup_judge.me_or(a, me) for a in assignees))
-    if not state:
-        return None
-    return ["## いまの状態"] + state
+        state.append("  担当: " + ", ".join(catchup_judge.me_or(a, me) for a in assignees))
+    return ["## いまの状態", *state] if state else None
+
+
+def _pr_state_lines(node, me, red, running, green, human):
+    """PR の、承認・取り込み・取り込み先・依頼先の候補・CI・未解決スレッド。"""
+    unresolved = [t for t in node["reviewThreads"]["nodes"] if not t["isResolved"]]
+    return [
+        "  承認: " + catchup_judge.approval(node["reviewDecision"])
+        + " ／ 取り込み: " + catchup_judge.MERGEABLE.get(node["mergeable"], str(node["mergeable"])),
+        *catchup_since.base_lines(node, me),
+        *([catchup_since.suggested_line(node)] if catchup_judge.shows_candidates(node, me) else []),
+        "  CI: " + catchup_threads.ci_summary(red, running, green, catchup_threads.ci_unseen(node)),
+        # 赤の行き先を出す。「CI 赤は作者しか外せない」と告げておいて理由への道がないと、
+        # 読む人は自分で探しに行くことになる
+        *(f"      {n}  {url}" for n, url in red[:3] if url),
+        # 「人が入っている」は指摘の入力データと同じ数え方（私以外の人の発言があるもの）。私だけの
+        # スレッドや bot だけのスレッドを数えると、本体の数字と末尾の入力データが食い違う（実測）
+        f"  未解決スレッド: {len(unresolved)} 件（うち人が入っているもの {len(human)} 件）",
+    ]
 
 
 def linked_lines(node, refs, stacked):
@@ -223,15 +223,10 @@ def unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
     out.extend("  - " + line for line in catchup_judge.judge_cap_lines(node, me))
     w("  - GitHub の外（チャット・口頭・メール）でのやり取り")
     if is_pr:
-        # 有るのに末尾にない入力データ（焦点で他に絞ったとき）は、出す口を添える
-        w(("  - diff の全文（下の地図は置き場所と骨組みと抜粋。gh pr diff で見る）" if with_map
-           else "  - diff の中身（gh pr diff で見る。地図 を付けて呼ぶと末尾に出る）")
-          + ("、CI が落ちた理由（上の URL か gh pr checks で見る）。CI を付けて呼ぶと末尾に出る"
-             if red and not with_ci else ""))
-        if with_threads and human:
-            w("  - スレッドの経緯（下の指摘は相手の最後の発言と、その行の前後だけ）")
-        elif human:
-            w("  - 未解決スレッドの中身（指摘 を付けて呼ぶと末尾に出る）")
+        w(_unseen_diff_line(with_map, bool(red) and not with_ci))
+        if human:
+            w("  - スレッドの経緯（下の指摘は相手の最後の発言と、その行の前後だけ）" if with_threads
+              else "  - 未解決スレッドの中身（指摘 を付けて呼ぶと末尾に出る）")
     if since is not None:
         out.extend("  - " + ln for ln in catchup_since.since_unseen(since))
     # 本文は末尾の入力データに出る。上限で切れた分だけ申告する
@@ -247,3 +242,10 @@ def unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
     if not full:
         w("  - 発言の全文。--full で出る")
     return out
+
+
+def _unseen_diff_line(with_map, hidden_red):
+    """diff と、出していない CI の赤（hidden_red）の 1 行。有るのに末尾にない入力データ（焦点で他に絞ったとき）は、出す口を添える。"""
+    diff = ("  - diff の全文（下の地図は置き場所と骨組みと抜粋。gh pr diff で見る）" if with_map
+            else "  - diff の中身（gh pr diff で見る。地図 を付けて呼ぶと末尾に出る）")
+    return diff + ("、CI が落ちた理由（上の URL か gh pr checks で見る）。CI を付けて呼ぶと末尾に出る" if hidden_red else "")

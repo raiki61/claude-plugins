@@ -51,39 +51,52 @@ def page_turn(node, me, reasons):
     return {"kind": "mine", "label": "自分の番", "reasons": reasons, "detail": ""}
 
 
+APPROVAL_TONE = {"APPROVED": "ok", "REVIEW_REQUIRED": "warn", "CHANGES_REQUESTED": "warn"}
+MERGE_TONE = {"MERGEABLE": "ok", "CONFLICTING": "bad"}
+
+
+def _status_row(key, label, value, tone):
+    return {"key": key, "label": label, "value": value, "tone": tone}
+
+
 def page_status(node, me, red, running, green):
     """止めているものの行（GitHub のマージボックスと同じ並び）。tone は札の色: ok・warn・bad・mine・neutral。"""
-    out = []
-    add = lambda key, label, value, tone: out.append({"key": key, "label": label, "value": value, "tone": tone})  # noqa: E731
-    if node["__typename"] != "PullRequest":
-        labels = [lb["name"] for lb in node.get("labels", {}).get("nodes", [])]
-        if labels:
-            add("labels", "ラベル", ", ".join(labels), "neutral")
+    if node["__typename"] == "PullRequest":
+        rows = _pr_status_rows(node, me, red, running, green)
     else:
-        unresolved = [t for t in node["reviewThreads"]["nodes"] if not t["isResolved"]]
-        human = catchup_judge.unresolved_threads(node, me)
-        mine_n = sum(1 for t in human if t["my_turn"])
-        add("threads", "未解決の会話", f"{len(unresolved)} 件（うち人が入っているもの {len(human)} 件）"
-            + (f" · 自分が返すターン {mine_n} 件" if mine_n else ""),
-            "mine" if mine_n else "warn" if human else "ok")
-        unseen = catchup_threads.ci_unseen(node)
-        add("ci", "CI", catchup_threads.ci_summary(red, running, green, unseen),
-            "bad" if red else "warn" if running or unseen else "ok" if green else "neutral")
-        decision = node["reviewDecision"]
-        add("approval", "承認", catchup_judge.approval(decision),
-            "ok" if decision == "APPROVED" else "warn" if decision in ("REVIEW_REQUIRED", "CHANGES_REQUESTED") else "neutral")
-        merge = node["mergeable"]
-        add("merge", "取り込み", catchup_judge.MERGEABLE.get(merge, str(merge)),
-            "ok" if merge == "MERGEABLE" else "bad" if merge == "CONFLICTING" else "neutral")
-        base = [ln.strip() for ln in catchup_since.base_lines(node, me)]
-        if base:
-            add("base", "取り込み先", " ／ ".join(re.sub(r"^取り込み先: ", "", ln) for ln in base), "warn")
-        if catchup_judge.shows_candidates(node, me):
-            add("suggested", "依頼先の候補", catchup_since.suggested_line(node).split(": ", 1)[-1], "neutral")
-    others = [a for a in people.logins(node) if a != me]
-    if others:
-        add("assignees", "担当", ", ".join(catchup_judge.me_or(a, me) for a in people.logins(node)), "neutral")
-    return out
+        labels = [lb["name"] for lb in node.get("labels", {}).get("nodes", [])]
+        rows = [_status_row("labels", "ラベル", ", ".join(labels), "neutral")] if labels else []
+    assigned = people.logins(node)
+    if any(a != me for a in assigned):
+        rows.append(_status_row("assignees", "担当", ", ".join(catchup_judge.me_or(a, me) for a in assigned), "neutral"))
+    return rows
+
+
+def _pr_status_rows(node, me, red, running, green):
+    unseen = catchup_threads.ci_unseen(node)
+    decision, merge = node["reviewDecision"], node["mergeable"]
+    rows = [
+        _threads_row(node, me),
+        _status_row("ci", "CI", catchup_threads.ci_summary(red, running, green, unseen),
+                    "bad" if red else "warn" if running or unseen else "ok" if green else "neutral"),
+        _status_row("approval", "承認", catchup_judge.approval(decision), APPROVAL_TONE.get(decision, "neutral")),
+        _status_row("merge", "取り込み", catchup_judge.MERGEABLE.get(merge, str(merge)), MERGE_TONE.get(merge, "neutral")),
+    ]
+    base = [re.sub(r"^取り込み先: ", "", ln.strip()) for ln in catchup_since.base_lines(node, me)]
+    if base:
+        rows.append(_status_row("base", "取り込み先", " ／ ".join(base), "warn"))
+    if catchup_judge.shows_candidates(node, me):
+        rows.append(_status_row("suggested", "依頼先の候補", catchup_since.suggested_line(node).split(": ", 1)[-1], "neutral"))
+    return rows
+
+
+def _threads_row(node, me):
+    unresolved = [t for t in node["reviewThreads"]["nodes"] if not t["isResolved"]]
+    human = catchup_judge.unresolved_threads(node, me)
+    mine = sum(1 for t in human if t["my_turn"])
+    return _status_row("threads", "未解決の会話",
+                       f"{len(unresolved)} 件（うち人が入っているもの {len(human)} 件）" + (f" · 自分が返すターン {mine} 件" if mine else ""),
+                       "mine" if mine else "warn" if human else "ok")
 
 
 def page_threads(node, me, url, by_path, read_lines, since_paths, full):
@@ -123,40 +136,53 @@ def since_diff_text(owner, name, node, since):
 
 
 def pr_views(owner, name, node, since):
-    """変更のセクションの見え方: 前回から（私の痕跡以降）と PR 全体。PR 全体は GitHub の Files changed と同じ
-    base...head の文脈 3 行（ローカルに commit が有れば git、なければ gh pr diff）。"""
-    url = node["url"]
-    base, head = node.get("baseRefOid"), node.get("headRefOid")
-    top = catchup_fetch.local_range(owner, name, base, head) if base and head else None
-    text = catchup_fetch.plain_diff(f"{base}...{head}", top) if top else None
-    if text is None:
-        text = catchup_fetch.gh_pr_diff(owner, name, node["number"])
+    """変更のセクションの見え方: 前回から（私の痕跡以降）と PR 全体。戻り値は (見え方の並び, 前回から変わった file の集合)。"""
+    text = _whole_diff_text(owner, name, node)
     since_text = since_diff_text(owner, name, node, since)
     since_paths = [p for _, p in since["files"]] if since_text else []
     views = []
     if since_text and len(since_text) <= catchup_map.MAP_DIFF_CAP:
-        authored = since.get("authored") or []
-        one = authored[-1][:9] if len(authored) == 1 else ""
-        label = one or f"{since['commits']} 本の commit"
-        note = f"取り込み {since['merges']} 本の分が混ざりうる" if since["merges"] else ""
-        if since["approx"]:
-            note = "基準は commit の日付で置いた近似。" + note
-        v = catchup_html.view("since", f"前回から（{label} · {len(since_paths)} files）", since_text,
-                              url=f"{url}/commits/{authored[-1]}" if one else f"{url}/files/{since['base_oid']}..{head}",
-                              note=note)
-        v.update(sha=one, label=label)
-        views.append(v)
-    label = f"PR 全体（{node['changedFiles']} files）"
-    if text is None or len(text) > catchup_map.MAP_DIFF_CAP:
-        views.append(catchup_html.view("all", label, "", url=f"{url}/files",
-                                       note="差分を取れなかった（gh pr diff が失敗した）。" if text is None
-                                       else f"差分が {len(text)} 文字で大きいので載せない（上限 {catchup_map.MAP_DIFF_CAP}）。"))
-    else:
-        views.append(catchup_html.view("all", label, text, since_paths=since_paths))
+        views.append(_since_view(node, since, since_text, len(since_paths)))
+    views.append(_whole_view(node, text, since_paths))
     # 指摘の「前回から変わったか」は差分の文字でなく file の一覧で決める（差分を取れなくても一覧はある）。
     # 基準を置けない（私の痕跡がない・窓の外・書き換え）なら分からないので None
     valid = since is not None and not since.get("outside") and not since.get("rewritten")
     return views, ({p for _, p in since["files"]} if valid else None)
+
+
+def _whole_diff_text(owner, name, node):
+    """PR 全体の差分。GitHub の Files changed と同じ base...head の文脈 3 行（ローカルに commit が有れば git、なければ
+    gh pr diff）。取れなければ None。"""
+    base, head = node.get("baseRefOid"), node.get("headRefOid")
+    top = catchup_fetch.local_range(owner, name, base, head) if base and head else None
+    text = catchup_fetch.plain_diff(f"{base}...{head}", top) if top else None
+    return text if text is not None else catchup_fetch.gh_pr_diff(owner, name, node["number"])
+
+
+def _since_view(node, since, text, n_files):
+    """前回から（私の痕跡以降）の見え方。commit が 1 本なら、その commit を名指す。"""
+    url = node["url"]
+    authored = since.get("authored") or []
+    one = authored[-1][:9] if len(authored) == 1 else ""
+    label = one or f"{since['commits']} 本の commit"
+    note = "基準は commit の日付で置いた近似。" if since["approx"] else ""
+    if since["merges"]:
+        note += f"取り込み {since['merges']} 本の分が混ざりうる"
+    found = catchup_html.view("since", f"前回から（{label} · {n_files} files）", text, note=note,
+                              url=f"{url}/commits/{authored[-1]}" if one
+                              else f"{url}/files/{since['base_oid']}..{node.get('headRefOid')}")
+    return {**found, "sha": one, "label": label}
+
+
+def _whole_view(node, text, since_paths):
+    """PR 全体の見え方。取れなかった・大きすぎる差分は、載せない訳だけを書く。"""
+    label, url = f"PR 全体（{node['changedFiles']} files）", f"{node['url']}/files"
+    if text is None:
+        return catchup_html.view("all", label, "", url=url, note="差分を取れなかった（gh pr diff が失敗した）。")
+    if len(text) > catchup_map.MAP_DIFF_CAP:
+        return catchup_html.view("all", label, "", url=url,
+                                 note=f"差分が {len(text)} 文字で大きいので載せない（上限 {catchup_map.MAP_DIFF_CAP}）。")
+    return catchup_html.view("all", label, text, since_paths=since_paths)
 
 
 def page_unseen(caps, unlinked, since, more_threads, ci_more, threads, ask):
@@ -185,46 +211,59 @@ def page_item(node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, ca
     is_pr = node["__typename"] == "PullRequest"
     red, running, green = catchup_judge.check_state(node) if is_pr else ([], 0, 0)
     reasons, ask, _, _ = catchup_judge.turn_reasons(node, me, ev, red)
-    head = {"kind": "pr" if is_pr else "issue", "ref": f"#{node['number']}", "title": node["title"], "url": node["url"],
-            "state": node["state"].lower(), "draft": bool(node.get("isDraft")),
+    head = _item_head(node, me, ev, reasons)
+    anchor_t = anchor["t"] if anchor else catchup_events.ts(node["createdAt"])
+    views, since_paths = pr_views(owner, name, node, since) if is_pr and with_map else ([], None)
+    threads, more_threads = page_threads(node, me, node["url"], _whole_files(views), read_lines, since_paths, full) \
+        if is_pr and with_threads else ([], 0)
+    failures, ci_more = ci if ci is not None else ([], 0)
+    # 端末の報告と同じく、判定の上限の行は、取得の上限で切れた分の後ろに
+    unseen = page_unseen(caps, unlinked, since, more_threads, ci_more, threads, ask)
+    unseen[len(caps):len(caps)] = catchup_judge.judge_cap_lines(node, me)
+    if stacked is None:
+        unseen.append(f"このブランチを base にする PR（gh pr list --base {node.get('headRefName')} が失敗して読めなかった）")
+    return {
+        **page_base(head["kind"], f"{owner}-{name}/{node['number']}", f"{owner}/{name}", head),
+        "anchor": anchor_kind,
+        "anchor_label": {"mine": "前回から", "handover": "渡されてから"}.get(anchor_kind, "作られてから"),
+        "mine": page_event(anchor, me) if anchor else None,
+        "events": [page_event(e, me) for e in ev if e["t"] > anchor_t],
+        "status": page_status(node, me, red, running, green),
+        "links": _item_links(node, stacked, refs),
+        "views": views,
+        "scale": catchup_map.scale_text(node, owner, name) if is_pr and with_map else "",
+        "threads": threads,
+        "ci": failures,
+        "local": local_text or "",
+        "unseen": unseen,
+    }
+
+
+def _item_head(node, me, ev, reasons):
+    """PR / issue の見出し。"""
+    head = {"kind": "pr" if node["__typename"] == "PullRequest" else "issue", "ref": f"#{node['number']}",
+            "title": node["title"], "url": node["url"], "state": node["state"].lower(), "draft": bool(node.get("isDraft")),
             "author": catchup_judge.me_or(catchup_events.name_of(node["author"]), me), "role": catchup_judge.role_of(node, me, ev),
             "turn": page_turn(node, me, reasons),
             "files": node.get("changedFiles"), "additions": node.get("additions"), "deletions": node.get("deletions"),
             "notes": []}
-    if is_pr and catchup_fetch.head_oid(node):
-        head["oid"] = catchup_fetch.head_oid(node)  # 差分の外のファイル（受け先の API の形など）を、描くときにこの版から読む
-    page = page_base(head["kind"], f"{owner}-{name}/{node['number']}", f"{owner}/{name}", head)
-    anchor_t = anchor["t"] if anchor else catchup_events.ts(node["createdAt"])
-    page["anchor"] = anchor_kind
-    page["anchor_label"] = {"mine": "前回から", "handover": "渡されてから"}.get(anchor_kind, "作られてから")
-    if anchor:
-        page["mine"] = page_event(anchor, me)
-    page["events"] = [page_event(e, me) for e in ev if e["t"] > anchor_t]
-    page["status"] = page_status(node, me, red, running, green)
-    linked = catchup_body.closing_issues(node)
-    page["links"] = {"closes": [{"number": i["number"], "state": i["state"].lower(), "title": i["title"]} for i in linked],
-                     "stacked": [{"number": s["number"], "title": s["title"]} for s in (stacked or ())[:catchup_since.STACKED_SHOWN]],
-                     "refs": [{"when": catchup_events.hhmm(r["t"]), "text": r["text"]} for r in refs[-3:]]}
-    more_threads = 0
-    if is_pr and with_map:
-        page["views"], since_paths = pr_views(owner, name, node, since)
-        page["scale"] = catchup_map.scale_text(node, owner, name)
-    else:
-        since_paths = None
-    if is_pr and with_threads:
-        all_view = next((v for v in page["views"] if v["id"] == "all"), None)
-        by_path = {f["path"]: f for f in catchup_html.parse_diff(all_view["text"])} if all_view else {}
-        page["threads"], more_threads = page_threads(node, me, node["url"], by_path, read_lines, since_paths, full)
-    ci_more = 0
-    if ci is not None:
-        page["ci"], ci_more = ci
-    page["local"] = local_text or ""
-    page["unseen"] = page_unseen(caps, unlinked, since, more_threads, ci_more, page["threads"], ask)
-    # 端末の報告と同じく、上限で切れた分の後ろに
-    page["unseen"][len(caps):len(caps)] = catchup_judge.judge_cap_lines(node, me)
-    if stacked is None:
-        page["unseen"].append(f"このブランチを base にする PR（gh pr list --base {node.get('headRefName')} が失敗して読めなかった）")
-    return page
+    oid = catchup_fetch.head_oid(node)  # issue なら None
+    # 差分の外のファイル（受け先の API の形など）を、描くときにこの版から読む
+    return {**head, "oid": oid} if oid else head
+
+
+def _item_links(node, stacked, refs):
+    """閉じる issue・上に積む PR・参照。"""
+    return {"closes": [{"number": i["number"], "state": i["state"].lower(), "title": i["title"]}
+                       for i in catchup_body.closing_issues(node)],
+            "stacked": [{"number": s["number"], "title": s["title"]} for s in (stacked or ())[:catchup_since.STACKED_SHOWN]],
+            "refs": [{"when": catchup_events.hhmm(r["t"]), "text": r["text"]} for r in refs[-3:]]}
+
+
+def _whole_files(views):
+    """PR 全体の差分の file を path ごとに（見え方がなければ空）。"""
+    whole = next((v for v in views if v["id"] == "all"), None)
+    return {f["path"]: f for f in catchup_html.parse_diff(whole["text"])} if whole else {}
 
 
 def files_view(vid, label, text, **kw):

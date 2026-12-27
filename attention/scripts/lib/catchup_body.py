@@ -69,35 +69,52 @@ def body_head(title, note, body, full, more):
 def render_body(node, full, get_ref=None):
     """get_ref は番号 → fetch_ref の戻り値（検査用の差し替え口。None なら本文が指す番号は引かない）。"""
     is_pr = node["__typename"] == "PullRequest"
-    kind = "PR" if is_pr else "issue"
-    out = []
-    w = out.append
-    w("## 本文（入力データ。作者の言葉。件名と「説明」はここと地図の先頭コメントから書く）" if is_pr
-      else "## 本文（入力データ。作者の言葉。件名はここから書く）")
-    w("  `| ` の後ろは 1 文字も変えていない。写すときはそのまま使う")
-    rows = body_rows(node.get("body"))
-    if not rows:
-        w(f"  === {kind} の本文: （本文なし）")
-    else:
-        shown = rows if full else rows[:BODY_CAP]
-        w(f"  === {kind} の本文（{len(rows)} 行）")
-        out.extend("  | " + ln for ln in shown)
-        if len(shown) < len(rows):
-            w(f"  （本文はあと {len(rows) - len(shown)} 行。--full か gh {kind.lower()} view で見る）")
     linked = closing_issues(node)
+    numbers = body_refs(node.get("body"), node["number"], {i["number"] for i in linked}) if get_ref else []
+    return "\n".join([
+        "## 本文（入力データ。作者の言葉。件名と「説明」はここと地図の先頭コメントから書く）" if is_pr
+        else "## 本文（入力データ。作者の言葉。件名はここから書く）",
+        "  `| ` の後ろは 1 文字も変えていない。写すときはそのまま使う",
+        *_own_body_lines(node.get("body"), "PR" if is_pr else "issue", full),
+        *_closing_lines(linked, full),
+        *_referred_lines(numbers, full, get_ref),
+    ])
+
+
+def _own_body_lines(body, kind, full):
+    """作者の本文。"""
+    rows = body_rows(body)
+    if not rows:
+        return [f"  === {kind} の本文: （本文なし）"]
+    shown = rows if full else rows[:BODY_CAP]
+    out = [f"  === {kind} の本文（{len(rows)} 行）", *("  | " + ln for ln in shown)]
+    if len(shown) < len(rows):
+        out.append(f"  （本文はあと {len(rows) - len(shown)} 行。--full か gh {kind.lower()} view で見る）")
+    return out
+
+
+def _closing_lines(linked, full):
+    """閉じる issue の本文の冒頭。"""
+    out = []
     for i in (linked if full else linked[:ISSUE_CAP]):
-        out.extend(body_head(f"閉じる issue #{i['number']} {i['title']}", "", i.get("body"), full,
-                             f"gh issue view {i['number']}"))
+        out += body_head(f"閉じる issue #{i['number']} {i['title']}", "", i.get("body"), full, f"gh issue view {i['number']}")
     if not full and len(linked) > ISSUE_CAP:
-        w(f"  （閉じる issue は他に {len(linked) - ISSUE_CAP} 件。--full で全部）")
-    refs = body_refs(node.get("body"), node["number"], {i["number"] for i in linked}) if get_ref else []
-    for n in (refs if full else refs[:BODY_REF_CAP]):
-        r = get_ref(n)
-        if not r:
-            w(f"  === 本文が指す #{n}: 取れなかった（gh issue view {n} で見る）")
-            continue
-        out.extend(body_head(f"本文が指す {r['kind']} #{n} {r['title']}", f"{r['state']}。", r["body"], full,
-                             f"gh {'pr' if r['kind'] == 'PR' else 'issue'} view {n}"))
-    if not full and len(refs) > BODY_REF_CAP:
-        w(f"  （本文が指す番号は他に {len(refs) - BODY_REF_CAP} 件。--full で全部）")
-    return "\n".join(out)
+        out.append(f"  （閉じる issue は他に {len(linked) - ISSUE_CAP} 件。--full で全部）")
+    return out
+
+
+def _referred_lines(numbers, full, get_ref):
+    """本文が指す番号の本文の冒頭。"""
+    out = []
+    for n in (numbers if full else numbers[:BODY_REF_CAP]):
+        out += _referred_head(n, get_ref(n), full)
+    if not full and len(numbers) > BODY_REF_CAP:
+        out.append(f"  （本文が指す番号は他に {len(numbers) - BODY_REF_CAP} 件。--full で全部）")
+    return out
+
+
+def _referred_head(n, ref, full):
+    if not ref:
+        return [f"  === 本文が指す #{n}: 取れなかった（gh issue view {n} で見る）"]
+    return body_head(f"本文が指す {ref['kind']} #{n} {ref['title']}", f"{ref['state']}。", ref["body"], full,
+                     f"gh {'pr' if ref['kind'] == 'PR' else 'issue'} view {n}")

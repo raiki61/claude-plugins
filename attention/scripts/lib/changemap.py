@@ -122,8 +122,6 @@ def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=Tr
     new_from_file が真なら新規 file はローカルの file から先頭と骨組みだけ（未コミットの新規は diff に
     ないか全行 + で、枠が何も伝えない）。偽なら diff の中身をそのまま枠にする（commit の新規）。
     追跡 file で diff に hunk がなければ（バイナリ・mode・改名だけ）その旨。"""
-    out = []
-    w = out.append
     text = frame_diff(cwd=cwd, rev=rev)
     if text is None:
         # 失敗を "" で飲むと、全 file を「中身が diff にない」と嘘の断りで断定する（実測）
@@ -131,32 +129,32 @@ def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=Tr
     frames = changeframe.framed_diff(text)
     hunks, _ = gitdiff.split_diff(text)
     tracked = localgit.tracked_set(cwd, paths) if new_from_file else set(paths)
-    w("  変更の中身（" + changeframe.FRAME_NOTE + changeframe.cap_note(frame_cmd)
-      + f"。合計は {changeframe.FRAME_TOTAL_CAP} 行まで。" + jump_note + "）:")
+    out = ["  変更の中身（" + changeframe.FRAME_NOTE + changeframe.cap_note(frame_cmd)
+           + f"。合計は {changeframe.FRAME_TOTAL_CAP} 行まで。" + jump_note + "）:"]
     total = 0
     for path in sorted(paths):
         info = frames.get(path)
         if info is None and path in tracked:
-            w(f"    === {path} （中身が diff にない。バイナリ・mode・改名だけ）")
-            continue
-        if info is None or (info["new"] and new_from_file):
-            out.extend(new_file_rows(cwd, path, "add 済みの新規" if info else "未追跡の新規", frame_cmd))
-            continue
-        if info["new"] and not new_from_file and sum(map(len, info["blocks"])) > changeframe.FRAME_FILE_CAP:
-            # commit・範囲の新規 file が 1 file の上限を超えると、枠は「残り 1 枠 N 行」の案内だけになって何も
-            # 伝えない（実測: 346 行の仕様書）。PR の地図と同じく先頭と骨組みを出し、全文は frame_cmd で
-            added = gitdiff.added_lines(hunks.get(path, []))
-            w(f"    === {path} （新規。{len(added)} 行。先頭と骨組みだけ——全文は {frame_cmd} {path}）" + filelang.lang_tag(path))
-            out.extend("    " + prefix + ln for prefix, ln in
-                       fileoutline.head_and_outline(path, added, more=f"。続きは {frame_cmd} {path}"))
-            continue
-        rows = changeframe.frame_lines(path, info, frame_cmd=frame_cmd)
-        # 足してから判定する（足す前に見ると、最後の 1 file の分だけ上限を必ず超える）。先頭の file は
-        # それ 1 本で超えても出す——1 file も出さずに「上限」とだけ言う出力は材料にならない
-        if total and total + len(rows) > changeframe.FRAME_TOTAL_CAP:
-            w(f"    === {path} （合計の上限。{frame_cmd} {path} で出る）")
-            continue
-        w(f"    === {path} {filelang.lang_tag(path)}")
-        out.extend(rows)
-        total += len(rows)
+            out.append(f"    === {path} （中身が diff にない。バイナリ・mode・改名だけ）")
+        elif info is None or (info["new"] and new_from_file):
+            out += new_file_rows(cwd, path, "add 済みの新規" if info else "未追跡の新規", frame_cmd)
+        elif info["new"] and sum(map(len, info["blocks"])) > changeframe.FRAME_FILE_CAP:
+            out += _outline_rows(path, gitdiff.added_lines(hunks.get(path, [])), frame_cmd)
+        else:
+            rows = changeframe.frame_lines(path, info, frame_cmd=frame_cmd)
+            # 足してから判定する（足す前に見ると、最後の 1 file の分だけ上限を必ず超える）。先頭の file は
+            # それ 1 本で超えても出す——1 file も出さずに「上限」とだけ言う出力は材料にならない
+            if total and total + len(rows) > changeframe.FRAME_TOTAL_CAP:
+                out.append(f"    === {path} （合計の上限。{frame_cmd} {path} で出る）")
+                continue
+            out += [f"    === {path} {filelang.lang_tag(path)}", *rows]
+            total += len(rows)
     return out
+
+
+def _outline_rows(path, added, frame_cmd):
+    """commit・範囲の、1 file の上限を超える新規 file。枠は「残り 1 枠 N 行」の案内だけになって何も伝えない
+    （実測: 346 行の仕様書）ので、PR の地図と同じく先頭と骨組みを出し、全文は frame_cmd で。"""
+    return [f"    === {path} （新規。{len(added)} 行。先頭と骨組みだけ——全文は {frame_cmd} {path}）" + filelang.lang_tag(path),
+            *("    " + prefix + ln for prefix, ln in
+              fileoutline.head_and_outline(path, added, more=f"。続きは {frame_cmd} {path}"))]
