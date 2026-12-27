@@ -12,7 +12,7 @@ import dataclasses
 from typing import Any, Callable, Dict, Mapping, Optional
 
 
-def _field(name):
+def _field(name: str) -> str:
     return name.replace("-", "_")
 
 
@@ -100,7 +100,8 @@ class Attrs:
 
     def value(self, name: str) -> Optional[str]:
         """`-` の名前で 1 つ読む（名前が定数や並びで来る所のため）。知らない名前は AttributeError。"""
-        return getattr(self, _field(name))
+        got: Optional[str] = getattr(self, _field(name))
+        return got
 
     def over(self, changes: Mapping[str, Any]) -> "Attrs":
         """changes（`-` の名前 → 値。None は消す）を重ねた物。provision.mark で書いた後に、読み直さずに今の値を持つ。"""

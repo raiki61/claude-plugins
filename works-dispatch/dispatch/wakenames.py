@@ -2,10 +2,14 @@
 名前だけを持ち、ファイルは読み書きしない（読み書きは wakestate・wakemark・wakequeue、渡す流れは nodes/wake.py）。
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
 import re
+import typing
+from collections.abc import Iterable, Mapping
 
 import deptattrs
 from kit import filex
@@ -53,12 +57,12 @@ NOT_NOW = 75
 TYPED = "typed"
 
 
-def typed_mark(session, text):
+def typed_mark(session: str | None, text: str) -> str:
     """属性 TYPED に書く値: 会話 session の窓に、機械が text を打った控え（JSON の {"session", "text"}）。"""
     return json.dumps({"session": session, "text": text}, ensure_ascii=False)
 
 
-def _typed_of(attrs: deptattrs.Attrs):
+def _typed_of(attrs: deptattrs.Attrs) -> tuple[typing.Any, str]:
     """属性 TYPED の控えの (会話の id, 打った字)。字は入力フィールドの読み（chat.typed）と同じく空白を 1 つに詰める。無い・読めなければ (None, "")。"""
     try:
         mark = json.loads(attrs.typed or "{}")
@@ -69,7 +73,7 @@ def _typed_of(attrs: deptattrs.Attrs):
     return mark.get("session"), " ".join(str(mark.get("text") or "").split())
 
 
-def own_typed(box, attrs: deptattrs.Attrs, session=None):
+def own_typed(box: str | None, attrs: deptattrs.Attrs, session: str | None = None) -> str | None:
     """窓の入力フィールドの字 box（chat.typed）が、機械が打って送られずに残ったコマンドなら、その打った字。ほかは None。
     機械の物と見るのは、字が属性 TYPED の控えの字だけ（後ろに Claude Code の引数の候補の [..] が付いてもよい。候補は薄字〔SGR 2〕で
     描かれず、typed が除けない）で、控えの会話の id がその会話（session。省けば属性の会話 company.session）のときだけ。ほかの字
@@ -83,20 +87,20 @@ def own_typed(box, attrs: deptattrs.Attrs, session=None):
     return text if not rest or re.fullmatch(r" \[[^\[\]]*\]", rest) else None
 
 
-def address(company, name):
+def address(company: str, name: str) -> str:
     return f"{company}/{name}"
 
 
-def addresses(company, attrs: deptattrs.Attrs, former=()):
+def addresses(company: str, attrs: deptattrs.Attrs, former: Iterable[str] = ()) -> list[str]:
     """その場所が受ける宛先の並び（今の名前が先、前の名前が後）。名前が無ければ空（待ち受けを張らない）。"""
     names = [attrs.name] + list(former) if attrs.name else []
     return list(dict.fromkeys(address(company, n) for n in names if n))
 
 
-def key(place):
+def key(place: str) -> str:
     """場所（worktree の .git の場所）の鍵。印と読んだ所のファイル名。"""
     return hashlib.sha1(filex.folded(place).encode("utf-8")).hexdigest()[:16]
 
 
-def wake_dir(inbox):
+def wake_dir(inbox: str) -> str:
     return os.path.join(inbox, WAKE_DIR)

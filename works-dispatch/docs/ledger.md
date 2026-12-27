@@ -15,7 +15,7 @@
 - 射影: 正本の出来事の列から、読むための形（ここではタスクの状態と木）を組み立てた物。イベントソーシングの語（projection）。
 - 機械窓口: AI の会話を起動せずに、決まった台本（`--call` で呼ぶツール。`calls.py`）を動かしてタスクを片づける役。片づいたら `call` の行、片づかなければ `miss` の行をログに書く。
 
-作り直す所は `dispatch/taskcore/ledger.py`、出すコマンドは `dispatch/todo.py`、行の形は `dispatch/schemas/ledger.schema.json`、`--todo --json` の形は `dispatch/schemas/todo.schema.json`。決めたのは 2026-10-18、タスク番号 20261018-014838-3cd0d2（持ち主のタスクを、my_notes の社長室〔持ち主への中継の部署〕と段取り〔部署へのタスクを配る部署〕が中継した物）。
+作り直す所は `dispatch/taskcore/ledger.py`（行を読む入口は `dispatch/taskcore/logrow.py`）、出すコマンドは `dispatch/todo.py`、行の形は `dispatch/schemas/ledger.schema.json`、`--todo --json` の形は `dispatch/schemas/todo.schema.json`。決めたのは 2026-10-18、タスク番号 20261018-014838-3cd0d2（持ち主のタスクを、my_notes の社長室〔持ち主への中継の部署〕と段取り〔部署へのタスクを配る部署〕が中継した物）。
 
 ## 困っていたこと
 
@@ -434,10 +434,10 @@ Stop フック（`orders.py stop`）は、タスク（`--ask` で部署に出す
 
 ログに新しい種類（`kind`）の行を書くときは、次の 2 か所に足す（待ち受けの動きを残すだけの種類なら、`ledger.WATCH_KINDS` にも足す）。
 
-1. `dispatch/taskcore/ledger.py` の `KINDS` に、種類の名前と、タスク番号の入るフィールドの名前（タスクを指さなければ `None`）を足す。例: `"paused": "id",`。状態を変える種類なら、`build` の中の、行を時刻の順に当てる `for` の `elif kind == …` の並びにも足す（状態は `STATES` に在る物から選ぶ。新しい状態を足すなら、`STATES` と `todo.schema.json` の `state` と `progress` の `enum` にも足す）。
+1. `dispatch/taskcore/logrow.py` の `KINDS` に、種類の名前と、タスク番号の入るフィールドの名前（タスクを指さなければ `None`）を足す。例: `"paused": "id",`。状態を変える種類なら、同じファイルの `parse` が行をどう読むか（種類ごとの値のクラスと `_BODIES`）と、`dispatch/taskcore/ledger.py` の、行を 1 つずつ当てる `_step` にも足す（状態は `STATES` に在る物から選ぶ。新しい状態を足すなら、`STATES` と `todo.schema.json` の `state` と `progress` の `enum` にも足す）。
 2. `dispatch/schemas/ledger.schema.json` の `rows` の行の `kind` の `enum`。
 
-行のフィールドの意味を変える（今のフィールドを別の意味で使う・フィールドを消す）ときは、行に版のフィールドを足して `ledger.schema.json` の `schema` の版を上げ、`build` が版の無い古い行も読めるようにする。フィールドを足すだけなら版は上げない。
+行のフィールドの意味を変える（今のフィールドを別の意味で使う・フィールドを消す）ときは、行に版のフィールドを足して `ledger.schema.json` の `schema` の版を上げ、`logrow.parse` が版の無い古い行も読めるようにする。フィールドを足すだけなら版は上げない。
 
 `dispatch/tests/test_ledger.py` の Catalog の試験が、次を照合する。
 

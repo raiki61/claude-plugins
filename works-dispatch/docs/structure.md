@@ -265,7 +265,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 芯（`taskcore/`）
 
-- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `ledger.py`・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
+- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`viewtypes.py`（射影が出す辞書の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
 
 ### 写し（`vendor/`）
 
@@ -320,6 +320,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - 本体のコード: 1 ファイル 500 行以下、1 関数 50 行以下（`def` の行から最後の行まで。docstring も数える）。
 - 試験のコード: 1 ファイル 1000 行以下。長い試験の関数は、場合ごとの関数か、入力と期待の表に分ける。
 - 複雑さと文の数（本体と試験のコード）: 1 関数の複雑さ（ruff の C901。McCabe の複雑さ）と文の数（ruff の PLR0915）は、ルートの `ruff.toml` の線以下。
+- 型: ルートの `mypy.ini` の `files` に並べたファイルは、全部の関数に型を書き、`scripts/typecheck.sh`（mypy）が 1 件でも止める。辞書のまま受け渡す値は、フィールドを TypedDict に書き、読むときは打ち間違いを拾える `[]` を使う（`.get` の外れた鍵は拾わない）。
 - 重なり（本体のコード）: 重なったコード無し（jscpd。見ない所などの設定はルートの `.jscpd.json`、重なりと見なす長さは jscpd の既定値）。
 
 線の数はここに写さない。`scripts/code-dirt.sh` は、ファイルの行数も含めて、main へ入れるゲートの軽い検査（`scripts/light-check.sh`）と CI で、線を超えた物を 1 件でも止める。

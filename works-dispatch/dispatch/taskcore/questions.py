@@ -1,7 +1,16 @@
 """持ち主への質問（結果報告の未解決の質問のうち、担当者が持ち主の物）と、それを閉じた印（種類 settled の行。--settle）の射影。I/O を持たず、
 要約のファイルを読む関数は呼ぶ側（boardview.py）から受ける。設計は docs/specs/2026-12-06-task-core-design.md。"""
 
+from __future__ import annotations
+
 import os
+import typing
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+
+if typing.TYPE_CHECKING:
+    from taskcore.viewtypes import Acted, Answered, Group, LedgerView, LogRow, Member, Question, Reply, Settled
+
+OwnerQuestions = typing.Callable[[typing.Optional[str]], typing.Optional[Sequence[tuple[str, str, str]]]]   # 要約のファイルのパス → 持ち主の問い（questions の owner_qs）
 
 OWNER_KEYS = {"owner:choose": "持ち主（価値で選ぶ）", "owner:confirm": "持ち主（確認してからやる）"}   # 担当者の持ち主の値 → 見せる字
 SEVERITIES = ("P0", "P1", "P2")   # 重大度（Gas Town の gt escalate の 3 段）。重い順。P0 は部署が止まっていて答えまで進めない物、P1 は今日中に答えが要る物、P2 はそれ以外
@@ -11,17 +20,17 @@ OWNER = {v: k.split(":", 1)[1] for k, v in OWNER_KEYS.items()}   # 見せる字�
 OWNER.update({k: k.split(":", 1)[1] for k in OWNER_KEYS})       # 頭書きの値（owner:choose）もそのまま引く
 
 
-def severity_value(value):
+def severity_value(value: object) -> str:
     """重大度の値 → P0〜P2。書かないか、P0〜P2 でない値なら P2。"""
     return value if isinstance(value, str) and value in SEVERITIES else SEVERITY_DEFAULT
 
 
-def heaviest(levels):
+def heaviest(levels: Iterable[object]) -> str:
     """重大度の並びの一番重い段（P0 が一番重い）。空なら P2。"""
     return min((severity_value(x) for x in levels), key=SEVERITIES.index, default=SEVERITY_DEFAULT)
 
 
-def company_of_file(path):
+def company_of_file(path: str | None) -> str | None:
     """本文・要約のファイルのパスから会社の名前（受信箱のフォルダの上の clone の名前）。受信箱の中でなければ None。"""
     if not path:
         return None
@@ -32,9 +41,9 @@ def company_of_file(path):
     return None
 
 
-def settled_of(rows):
+def settled_of(rows: Iterable[LogRow]) -> dict[str, Settled]:
     """種類 settled の行から {結果報告の番号: {"all": 時刻か None, "n": {番号: 時刻}}}。n の無い行は、その結果報告の持ち主の問いを全部閉じる。"""
-    out = {}
+    out: dict[str, Settled] = {}
     for r in rows:
         if r.get("kind") != SETTLED or not r.get("deliver"):
             continue
@@ -47,29 +56,32 @@ def settled_of(rows):
     return out
 
 
-def _owner_rows(rows):
+def _owner_rows(rows: Iterable[LogRow]) -> list[tuple[LogRow, list[tuple[str, str | None, str]]]]:
     """持ち主の問いを持つ結果報告の行と、その問いの並び [(行, [(choose か confirm, 元の問い〔holders の of〕か None, 重大度〔holders の severity。無ければ P2〕)])]。本物の結果報告（失敗の行と、
     待ち受けへの知らせを除く）で、同じ番号の行は最初の 1 つだけ（2 つのログに在っても 1 度だけ数える）。"""
-    seen, out = set(), []
+    seen: set[str] = set()
+    out: list[tuple[LogRow, list[tuple[str, str | None, str]]]] = []
     for r in rows:
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
                 or not isinstance(r.get("holders"), list) or not r.get("id") or r["id"] in seen:
             continue
-        owned = [(OWNER[h.get("holder")], h.get("of") if isinstance(h.get("of"), str) and h.get("of") else None, severity_value(h.get("severity")))
-                 for h in r["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder"))]
+        owned = [(OWNER[h["holder"]], h.get("of") if isinstance(h.get("of"), str) and h.get("of") else None, severity_value(h.get("severity")))
+                 for h in _owned(r)]
         if owned:
             seen.add(r["id"])
             out.append((r, owned))
     return out
 
 
-def _settled(mark, n):
+def _settled(mark: Settled, n: int) -> float | None:
     return min((t for t in (mark["all"], mark["n"].get(n)) if t is not None), default=None)
 
 
-def _members(rows):
+def _members(rows: Sequence[LogRow]) -> tuple[list[Member], dict[str, str]]:
     """(持ち主の問いの並び, 写しから元の問いを引く表)。"""
-    settled, members, link = settled_of(rows), [], {}
+    settled = settled_of(rows)
+    members: list[Member] = []
+    link: dict[str, str] = {}
     for r, owned in _owner_rows(rows):
         mark = settled.get(r["id"], {"all": None, "n": {}})
         for n, (kind, of, severity) in enumerate(owned, 1):
@@ -81,16 +93,16 @@ def _members(rows):
     return members, link
 
 
-def _root(link, key):
+def _root(link: Mapping[str, str], key: str) -> str:
     """問い key の写しの元をたどった、束の id。"""
-    seen = set()
+    seen: set[str] = set()
     while key in link and key not in seen:   # 輪（壊れたログ）は 1 度たどった所で止める
         seen.add(key)
         key = link[key]
     return key
 
 
-def _group(gid, ms):
+def _group(gid: str, ms: list[Member]) -> Group:
     """id が gid の 1 つの束。ms の並びと各問いの severity はここでそろえる。"""
     ms.sort(key=lambda m: (_stamp(m["at"]), m["key"]))
     closed = min((m["closed"] for m in ms if m["closed"] is not None), default=None)
@@ -100,7 +112,7 @@ def _group(gid, ms):
     return {"id": gid, "members": ms, "rep": ms[-1], "settled": closed, "severity": level}
 
 
-def groups(rows):
+def groups(rows: Sequence[LogRow]) -> list[Group]:
     """持ち主の問いを、同じ問いの写し（結果報告の [[open]] の of で元の問いを指した物）ごとに束ねた並び。1 つの束が 1 つの問いで、
     id は元の問い（一番下の結果報告の「結果報告の番号#番号」。番号は、その結果報告の持ち主の問いを書かれた順に 1 から数えた物で、
     --settle の #番号と同じ）。members は束に入る問いの並び（元と写し。時刻の順）で、各々 {"key", "deliver", "ask", "n", "kind", "severity", "at",
@@ -108,33 +120,34 @@ def groups(rows):
     出す代表（一番遅く届いた問い。上へ返した一番上の写しで、持ち主はそのタスクの問いとして見る）。of の指す先がたどったログに無ければ、
     of の字をそのまま束の id にする（元が別の会社のログに在って読めなくても、写しどうしは同じ束に入る）。"""
     members, link = _members(rows)
-    out = {}
+    out: dict[str, list[Member]] = {}
     for m in members:
         out.setdefault(_root(link, m["key"]), []).append(m)
     return [_group(gid, ms) for gid, ms in out.items()]
 
 
-def _stamp(at):
+def _stamp(at: object) -> float:
     return at if isinstance(at, (int, float)) else 0
 
 
-def asking(rows):
+def asking(rows: Sequence[LogRow]) -> set[str | None]:
     """閉じていない持ち主の問いが在るタスクの番号の集まり。行だけで決まる（問いの数はログの holders の数）ので、要約のファイルを読まない。
     --todo の開いているか（ledger.build）と --board の入力待ち（views.states）が同じ答えを出すのに使う（設計 6 の 5）。写しで束ねた問いは、
     束の代表（groups の rep。上へ返した一番上の写し）のタスクだけが持つ（同じ問いを 2 つのタスクの回答待ちに出さない）。"""
     return {g["rep"]["ask"] for g in groups(rows) if g["settled"] is None}
 
 
-def questions(rows, view, owner_qs):
+def questions(rows: Sequence[LogRow], view: LedgerView, owner_qs: OwnerQuestions) -> list[Question]:
     """持ち主の問いの並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの束（groups。元と、of で指した写し）を 1 件にし、
     ask・deliver・n・text・at（届いた時刻）・reply（答えを届ける先。_reply）は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
     （{"deliver", "ask", "n", "file", "severity"}。--settle が全部に閉じた印を書く。severity は束の一番重い段）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
     owner_qs（要約のファイルのパス → [(choose か confirm, 問い, 重大度)] か、読めなければ None。boardview.py が渡す）で引き、読めないか数が
     ログの holders と合わなければ None。severity は束の一番重い段（P0〜P2。古い行は P2）。owner_qs の各件は (choose か confirm, 問い, 重大度) で、
     問いの字だけを使う（重大度はログの行から引く）。"""
-    out, texts = [], {}
+    out: list[Question] = []
+    texts: dict[str | None, Sequence[tuple[str, str, str]] | None] = {}
 
-    def text_of(m):
+    def text_of(m: Member) -> str | None:
         path = m["file"]
         if path not in texts:
             texts[path] = owner_qs(path)
@@ -142,12 +155,12 @@ def questions(rows, view, owner_qs):
         return qs[m["n"] - 1][1] if qs is not None and len(qs) == len(_owned(m["row"])) else None
     for g in groups(rows):
         rep = g["rep"]
-        task = view["tasks"].get(rep["ask"]) or {}
-        company = (task.get("to") or {}).get("company") or company_of_file(rep["file"])
+        task = view["tasks"].get(rep["ask"] or "")
+        company = (task["to"]["company"] if task else None) or company_of_file(rep["file"])
         row = rep["row"]
         out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "severity": g["severity"], "ask": rep["ask"],
                     "company": company, "who": (row.get("from") or {}).get("name") if isinstance(row.get("from"), dict) else None,
-                    "title": task.get("title"), "text": text_of(rep), "since": g["members"][0]["at"], "at": rep["at"],
+                    "title": task["title"] if task else None, "text": text_of(rep), "since": g["members"][0]["at"], "at": rep["at"],
                     "file": rep["file"], "reply": _reply(row),
                     "settled": g["settled"],
                     "members": [{"deliver": m["deliver"], "ask": m["ask"], "n": m["n"], "file": m["file"], "severity": m["severity"]}
@@ -155,39 +168,41 @@ def questions(rows, view, owner_qs):
     return out
 
 
-def _reply(row):
+def _reply(row: LogRow) -> Reply:
     """持ち主の答えを届ける先: 問いを載せた結果報告を受けた会話（結果報告の行の to）。{"wake": 宛先の「会社/名前」か None, "name": 依頼元の
     名前か None}。問いの答えで次を決めるのは、結果報告を受けて問いを持ち主へ渡した依頼元なので、タスクの状態（部署が次の仕事に移った・
     畳まれた）によらず、ここへ届ける（タスク c76400）。"""
-    to = row.get("to") if isinstance(row.get("to"), dict) else {}
+    to = row.get("to")
+    if not isinstance(to, dict):
+        return {"wake": None, "name": None}
     return {"wake": to.get("wake") or None, "name": to.get("name") or None}
 
 
 ACTED = {"ask": "続きのタスクを出した", "for": "--deliver --for で自分の依頼元へ結果報告を回した", "note": "足し（--note）を送った"}   # 閉じ忘れの疑いの訳
 
 
-def _same_party(a, b):
+def _same_party(a: object, b: object) -> bool:
     """2 つの行の from・to（辞書）が同じ会話か。会社が両方に在って違えば別。名前が両方に在れば名前で（アカウントを替えると会話の id が替わる）、無ければ会話の id で見る。"""
     if not isinstance(a, dict) or not isinstance(b, dict):
         return False
     if a.get("company") and b.get("company") and a["company"] != b["company"]:
         return False   # 別の会社に同じ名前の部署が在っても、同じ会話とは見ない
     if a.get("name") and b.get("name"):
-        return a["name"] == b["name"]
+        return bool(a["name"] == b["name"])
     return bool(a.get("session")) and a.get("session") == b.get("session")
 
 
-def _acting_keys(r):
+def _acting_keys(r: LogRow) -> list[str]:
     """行 r がタスクを動かしうるなら、そのタスクの番号（そのままか末尾の 6 文字）の並び。_acted_on の索引に使う。"""
     kind = r.get("kind")
     if kind == "ask":
-        causes = r.get("causes") if isinstance(r.get("causes"), list) else []
-        return [k for k in [r.get("cause"), *causes] if isinstance(k, str) and k]
+        causes = r.get("causes")
+        return [k for k in [r.get("cause"), *(causes if isinstance(causes, list) else [])] if isinstance(k, str) and k]
     key = r.get("for") if kind == "deliver" else r.get("ask") if kind == "note" else None
     return [key] if isinstance(key, str) and key else []
 
 
-def _acted_on(r, task):
+def _acted_on(r: LogRow, task: str) -> str | None:
     """行 r が、タスク task を動かした行なら ACTED の鍵（ask・for・note）、でなければ None。失敗の行と知らせの行は数えない。"""
     if r.get("status") == "failed" or isinstance(r.get("to"), str):
         return None
@@ -201,55 +216,58 @@ def _acted_on(r, task):
     return None
 
 
-def _acted_after(candidates, task, since, deliver_id, to):
-    """candidates（動かしうる行）のうち、since より後に、結果報告の行 deliver_id でなく、to と同じ側の物が task を動かした行と動かし方の組の並び。"""
-    seen, acted = set(), []
+def _acted_after(candidates: Iterable[LogRow], rep: Member, task: str) -> list[tuple[LogRow, str]]:
+    """candidates（動かしうる行）のうち、問い rep の届いた後に、その結果報告の行でなく、結果報告を受けた側（行の to）がタスク task を動かした
+    行と動かし方の組の並び。"""
+    since, to = _stamp(rep["at"]), rep["row"].get("to")
+    seen: set[int] = set()
+    acted: list[tuple[LogRow, str]] = []
     for r in candidates:
         if id(r) in seen:
             continue
         seen.add(id(r))
-        if _stamp(r.get("at")) > since and r.get("id") != deliver_id and _same_party(r.get("from"), to):
+        if _stamp(r.get("at")) > since and r.get("id") != rep["deliver"] and _same_party(r.get("from"), to):
             how = _acted_on(r, task)
             if how:
                 acted.append((r, how))
     return acted
 
 
-def forgotten(rows):
+def forgotten(rows: Sequence[LogRow]) -> dict[str, Acted]:
     """閉じ忘れの疑い: 閉じていない持ち主の問いの束のうち、代表（rep。持ち主に出す問い）の結果報告を受けた依頼元が、その結果報告より後に
     同じタスクを動かした物。{束の id: {"how"（ACTED の鍵）, "what"（ACTED の訳）, "id"（動かした行の番号）, "at"}}（動かした行の一番早い物）。動かしたと見るのは、
     そのタスクを cause か causes に書いた --ask（続きのタスク）・--deliver --for（依頼元が、さらに自分の依頼元へ結果報告を回した）・--note（足し）で、失敗の行と知らせの行は
     数えない。依頼元が答えを決めて先へ進めたのに --settle を忘れた問いを、持ち主の画面で疑いとして知らせるだけで、閉じはしない
     （動かした訳が問いと別のこともある。閉じるのは --settle）。"""
-    acting = {}   # タスク番号の末尾の区切り（「-」の後）→ 動かしうる行。問いの束ごとに全部の行を見直さないための索引
+    acting: dict[str, list[LogRow]] = {}   # タスク番号の末尾の区切り（「-」の後）→ 動かしうる行。問いの束ごとに全部の行を見直さないための索引
     for r in rows:
         for key in _acting_keys(r):
             acting.setdefault(key.rsplit("-", 1)[-1], []).append(r)
-    out = {}
+    out: dict[str, Acted] = {}
     for g in groups(rows):
         if g["settled"] is not None:
             continue
         rep = g["rep"]
-        task, since, to = rep["ask"], _stamp(rep["at"]), rep["row"].get("to")
+        task = rep["ask"]
         if not task:
             continue
-        acted = _acted_after(acting.get(task.rsplit("-", 1)[-1], []), task, since, rep["deliver"], to)
+        acted = _acted_after(acting.get(task.rsplit("-", 1)[-1], []), rep, task)
         if acted:
             r, how = min(acted, key=lambda a: (_stamp(a[0].get("at")), a[0].get("id") or ""))
             out[g["id"]] = {"how": how, "what": ACTED[how], "id": r.get("id"), "at": r.get("at")}
     return out
 
 
-def answered_before(qs):
+def answered_before(qs: Sequence[Question]) -> dict[str, Answered]:
     """{束の id: 前に答えた問い}。qs は questions の出力。閉じていない問いのうち、同じタスク（代表の ask）に、その問いが届く（at）より前に
     閉じた（--settle）問いが在る物を、答えた後に同じタスクへ届いた新しい問いとして、前に答えた問い（一番遅く閉じた物）の
     {"id", "text", "settled"} を返す。持ち主の画面で、新しい問いを答えた問いと見分けて出すのに使う（タスクの題は同じなので、題では見分けられない）。"""
-    closed = {}   # タスク番号 → そのタスクの閉じた問い。問いごとに全部の問いを見直さないための索引
+    closed: dict[str | None, list[Question]] = {}   # タスク番号 → そのタスクの閉じた問い。問いごとに全部の問いを見直さないための索引
     for p in qs:
         if p["settled"] is not None:
             for task in {m["ask"] for m in p["members"]}:
                 closed.setdefault(task, []).append(p)
-    out = {}
+    out: dict[str, Answered] = {}
     for q in qs:
         if q["settled"] is not None:
             continue
@@ -260,35 +278,36 @@ def answered_before(qs):
     return out
 
 
-def _owned(row):
-    return [h for h in row["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder"))]
+def _owned(row: LogRow) -> list[dict[str, typing.Any]]:
+    return [h for h in row["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder") or "")]
 
 
-def hit(key):
+def hit(key: str | None) -> Callable[[str | None], bool]:
     """番号の当たり（そのままか、末尾の 6 文字）。"""
-    return lambda i: bool(key) and bool(i) and (i == key or i.endswith("-" + key))
+    return lambda i: bool(key and i and (i == key or i.endswith(f"-{key}")))
 
 
-def pick(qs, target):
+def pick(qs: Sequence[Question], target: str) -> list[Question]:
     """--settle <タスク番号>[#番号] の番号に当たる持ち主の問いの並び。タスク番号は結果報告の番号かタスク番号（どちらも末尾の 6 文字でもよい）。タスク番号
     なら、そのタスクの結果報告の全部の持ち主の問い。#番号は、その結果報告の持ち主の問いの何番目か（1 から）。写しで束ねた問い（questions の
     members）は、束の元と写しのどれの番号でも当たる。"""
     key, _, n = target.partition("#")
     match, n = hit(key.strip()), n.strip()
 
-    def where(field):
+    def where(field: typing.Literal["deliver", "ask"]) -> list[Question]:
         return [q for q in qs if any(match(m[field]) and (not n or str(m["n"]) == n) for m in q["members"])]
     return where("deliver") or where("ask")
 
 
-def resolve(rows, target):
+def resolve(rows: Sequence[LogRow], target: object) -> tuple[str | None, str | None]:
     """結果報告の [[open]] の of（元の問いの「結果報告かタスクの番号[#番号]」）を、束の id（元の問いの「結果報告の番号#番号」）に引く。
     (束の id, None) か、引けなければ (None, 訳)。番号は末尾の 6 文字でもよく、#番号を省けるのは当たる持ち主の問いが 1 つだけのとき。
     写しを指しても、その写しの元（束の id）に引く（3 段の写しも一番下の元を指す）。"""
     key, _, n = str(target).partition("#")
     match, n = hit(key.strip()), n.strip()
     gs = groups(rows)
-    for field in ("deliver", "ask"):
+    fields: tuple[typing.Literal["deliver", "ask"], ...] = ("deliver", "ask")
+    for field in fields:
         got = [(g["id"], m) for g in gs for m in g["members"] if match(m[field])]
         if got:
             break
@@ -305,7 +324,7 @@ def resolve(rows, target):
     return got[0][0], None
 
 
-def unlinked(rows, below, ask_id, linked):
+def unlinked(rows: Sequence[LogRow], below: Iterable[str], ask_id: str, linked: Collection[str]) -> list[Group]:
     """--deliver の写しの検査: タスク ask_id の下のタスク（below。ledger の子と続き）の結果報告の、閉じていない持ち主の問いのうち、
     この結果報告の of（linked。束の id の集まり）でも、同じタスクの前の結果報告でも指していない物の並び（各々は groups の束）。
     上へ返すなら of で指し、自分で答えたか要らなくなったなら --settle で閉じる（同じ問いを指さずに写すと、写しを閉じても元が開いたまま残る）。"""
@@ -314,17 +333,17 @@ def unlinked(rows, below, ask_id, linked):
             and any(m["ask"] in below for m in g["members"]) and not any(m["ask"] == ask_id for m in g["members"])]
 
 
-def stale_copies(rows, below_of):
+def stale_copies(rows: Sequence[LogRow], below_of: Callable[[str | None], Iterable[str]]) -> dict[str, str]:
     """--settle --copies: of で指さずに写した問いの、元の側の残り。持ち主の問いを全部閉じた結果報告 P（タスク T）より前に、T の下のタスク
     （below_of(T)。ledger の子と続き）が結果報告した、閉じていない持ち主の問いの束を、{束の id: P の結果報告の番号} で返す（P は写しの側で、
     写しを閉じても元が開いたまま残った物。持ち主が答えたのは写しの側なので、元も閉じてよい）。束のどれかが P より後に届いたか、T 自身の
     結果報告に在る（of で写して、まだ開いている）束は拾わない（持ち主がまだ答えていない問い）。"""
     gs = groups(rows)
-    by_deliver = {}
+    by_deliver: dict[str, list[tuple[Group, Member]]] = {}
     for g in gs:
         for m in g["members"]:
             by_deliver.setdefault(m["deliver"], []).append((g, m))
-    out = {}
+    out: dict[str, str] = {}
     for d, pairs in by_deliver.items():
         if not all(g["settled"] is not None for g, _ in pairs):
             continue

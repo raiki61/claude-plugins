@@ -1,7 +1,7 @@
 """受信箱と台帳の読み書きの部品: タスク番号の作り方（new_id）・本文の指紋（digest）・受信箱に本文を置く（put）・台帳（log.jsonl）に
 1 行足す（log）・台帳の行を読む（records）・待ち受けの動きの行を読む（watch_records）と、外の依頼元（Claude Code の会話を持たない依頼元）の名前の決まり（outside_name・is_outside）。
 
-受信箱の場所（inbox_of）と台帳の行から射影を作る決まりは芯（taskcore/ledger.py）が持ち、ここは読み書きだけを持つ。部署の属性・
+受信箱の場所（inbox_of。taskcore/logs.py）と台帳の行から射影を作る決まり（taskcore/ledger.py）は芯が持ち、ここは読み書きだけを持つ。部署の属性・
 herdr・Claude Code の会話を知らない。打つ側（部署の会話・API・MCP・Claude Code の外のエージェントが打つ CLI）と、受けて動かす側
 （部署の会話と待ち受け）のどちらからも、この部品だけで台帳を読み書きできる（設計 docs/specs/2026-12-16-outside-requester-design.md の 2）。
 nodes/deliver.py から分けた。nodes/deliver.py は、呼ぶ側のため同じ名前を読み直して出す。

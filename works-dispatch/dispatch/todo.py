@@ -148,8 +148,8 @@ def _write_html(a, seen, narrow, forest, counted):
     view, made = seen.view, timex.local(seen.now, "%Y-%m-%d %H:%M")
     try:
         with open(os.path.expanduser(a.html), "w", encoding="utf-8") as f:
-            f.write(todoview.page(forest, view, made, timex.when, everything=narrow.flat or a.all or narrow.top is not None, counted=counted,
-                                flat=narrow.flat))
+            look = todoview.PageLook(made, timex.when, everything=narrow.flat or a.all or narrow.top is not None, flat=narrow.flat)
+            f.write(todoview.page(forest, view, look, counted))
     except OSError as e:
         print(f"止めた: ページを書けない（{e}）")
         return 1

@@ -1,0 +1,268 @@
+"""ログの行を 1 行ずつ足しながら、タスクの射影（ledger.build）を確かめる LedgerMachine と、1 つのタスクを 2 人の取り手が取り合う ClaimMachine
+（test_stateful.py が回す）。
+
+LedgerMachine の行は、コマンドと待ち受けが書く順と形で足し、頼んだ会社と受けた会社の 2 つのログのどちらか、または両方に書く。模型は、タスクごとの
+状態・今受けている部署・親と続きだけを持つ。ClaimMachine の模型は、生きている lease の持ち主だけを持つ。"""
+
+from hypothesis import strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
+
+from taskcore import claim, ledger, states
+
+DEPTS = st.sampled_from(["調べ", "作業", "点検"])
+LOGS = st.sampled_from([(0,), (1,), (0, 1)])   # 行を書くログ
+PICK = st.integers(0, 999)   # 当たるタスクのうち何番目か（余りで選ぶ）
+WHO, TTL = st.sampled_from(["local/甲", "local/乙"]), st.sampled_from([60, 300])
+OPEN = ("queued", "working", "waiting")
+CLOSED = ("done", "dropped", "failed")
+
+
+def party(name, key="place"):
+    return {"company": "会社", "name": name, key: f"/会社/{name}"}
+
+
+class LedgerMachine(RuleBasedStateMachine):
+    def __init__(self):
+        super().__init__()
+        self.logs, self.written, self.clock, self.n = ([], []), 0, 0, 0
+        self.state = {}    # タスク → 状態
+        self.holder = {}   # タスク → 受けている（順番待ちなら、受ける）部署
+        self.parent = {}   # タスク → (親, 結びの元)。親が無ければ (None, None)
+        self.follows = {}  # タスク → 結果報告の未解決の質問の担当者にしたタスク
+        self.refused = set()   # 頼み直しを断られたタスク
+        self.closed = {}   # 射影が閉じたと出したタスク → そのときの状態
+
+    # ---- 行と模型 ----
+
+    def add(self, logs, row):
+        self.clock += 1
+        self.written += 1
+        for k in logs:
+            self.logs[k].append({"at": self.clock, **row})
+
+    def number(self):
+        self.n += 1
+        return f"20261201-{self.n:06d}-{self.n:06x}"
+
+    def rows(self):
+        return ledger.merge(*self.logs)
+
+    def among(self, *wanted):
+        return [i for i, s in self.state.items() if s in wanted]
+
+    def pick(self, pick, *wanted):
+        got = self.among(*wanted)
+        return got[pick % len(got)]
+
+    def ask_row(self, i, dept, status, sender="窓口", **more):
+        return {"id": i, "kind": "ask", "status": status, "from": party(sender), "to": party(dept, "path"), "title": f"題 {i}", "file": None, **more}
+
+    def new_task(self, logs, dept, status, sender="窓口", cause=None):
+        i = self.number()
+        self.add(logs, self.ask_row(i, dept, status, sender, cause=cause))
+        self.state[i] = {"sent": "working", "queued": "queued", "failed": "failed"}[status]
+        self.holder[i], self.parent[i], self.follows[i] = dept, (cause, cause and "cause"), []
+        return i
+
+    # ---- 操作 ----
+
+    @rule(logs=LOGS, dept=DEPTS, status=st.sampled_from(["sent", "queued", "queued", "failed"]))
+    def ask(self, logs, dept, status):
+        self.new_task(logs, dept, status)
+
+    @precondition(lambda self: self.among("working"))
+    @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued"]))
+    def ask_from_a_task(self, logs, pick, dept, status):
+        """部署が、受けているタスクの途中で別のタスクを出した。"""
+        parent = self.pick(pick, "working")
+        self.new_task(logs, dept, status, self.holder[parent], parent)
+
+    @precondition(lambda self: self.among("queued"))
+    @rule(logs=LOGS, pick=PICK, how=st.sampled_from(["handed", "taken"]))
+    def receive(self, logs, pick, how):
+        """順番待ちのタスクを、待ち受けが渡した（handed）か、部署がその場で受けた（taken）。"""
+        i = self.pick(pick, "queued")
+        here = party(self.holder[i])
+        self.add(logs, {"id": i, "kind": "handed", "place": here["place"]} if how == "handed"
+                 else {"id": i, "kind": "taken", "to": {"name": here["name"], "role": "担当"}, "by": {"session": "s", "place": here["place"]}})
+        self.state[i] = "working"
+
+    @precondition(lambda self: self.among("queued"))
+    @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued", "failed"]))
+    def ask_again(self, logs, pick, dept, status):
+        """--take --ask: 順番待ちのタスクを、同じ番号のままほかの部署に頼み直す。断られたら元の順番待ちに戻る。"""
+        i = self.pick(pick, "queued")
+        self.add(logs, self.ask_row(i, dept, status))
+        if status == "failed":
+            self.refused.add(i)
+            return
+        self.add(logs, {"id": i, "kind": "taken", "to": {"ask": dept}, "by": {"session": "s", "place": "/会社"}})
+        self.state[i], self.holder[i] = "working" if status == "sent" else "queued", dept
+
+    @precondition(lambda self: self.among("working"))
+    @rule(logs=LOGS, pick=PICK)
+    def wait(self, logs, pick):
+        i = self.pick(pick, "working")
+        self.add(logs, {"id": i, "kind": "waiting", "why": "持ち主の答え"})
+        self.state[i] = "waiting"
+
+    @precondition(lambda self: self.among("waiting"))
+    @rule(logs=LOGS, pick=PICK)
+    def resume(self, logs, pick):
+        i = self.pick(pick, "waiting")
+        self.add(logs, {"id": i, "kind": "resumed"})
+        self.state[i] = "working"
+
+    @precondition(lambda self: self.among("working", "waiting"))
+    @rule(logs=LOGS, pick=PICK, status=st.sampled_from(["sent", "posted", "failed"]), notice=st.booleans(), next_one=PICK)
+    def deliver(self, logs, pick, status, notice, next_one):
+        """結果報告。未解決の質問の担当者に、どれかのタスクを書く。届かなかった物（failed）は閉じず、続きにも結ばない。依頼元の待ち受けへの知らせの行（to が字）が続くことがある。"""
+        i, follow = self.pick(pick, "working", "waiting"), self.pick(next_one, *OPEN, *CLOSED)
+        self.add(logs, {"id": self.number(), "kind": "deliver", "ask": i, "status": status, "from": party(self.holder[i]), "to": party("窓口"),
+                        "holders": [{"holder": "作業", "ask": follow}]})
+        if status == "failed":
+            return
+        self.state[i], self.follows[i] = "done", [follow] if follow != i else []
+        if notice:
+            self.add(logs, {"id": i, "kind": "deliver", "to": "会社/窓口", "file": None})
+
+    @precondition(lambda self: self.among("working"))
+    @rule(logs=LOGS, pick=PICK, dept=DEPTS, status=st.sampled_from(["sent", "queued"]))
+    def forward(self, logs, pick, dept, status):
+        """受けたタスクをほかの部署へ回して閉じる。"""
+        i = self.pick(pick, "working")
+        child = self.new_task(logs, dept, status, self.holder[i], i)
+        self.add(logs, {"id": i, "kind": "forwarded", "child": child, "from": party(self.holder[i]), "boss": party("窓口")})
+        self.state[i], self.parent[child] = "done", (i, "forwarded")
+
+    @precondition(lambda self: self.among(*OPEN))
+    @rule(logs=LOGS, pick=PICK)
+    def withdraw(self, logs, pick):
+        i = self.pick(pick, *OPEN)
+        self.add(logs, {"id": i, "kind": "withdrawn"})
+        self.state[i] = "dropped"
+
+    @precondition(lambda self: self.among("done", "dropped"))
+    @rule(logs=LOGS, pick=PICK, kind=st.sampled_from(["waiting", "resumed", "handed", "note", "ask", "withdrawn", "deliver"]))
+    def late_row(self, logs, pick, kind):
+        """閉じたタスクに遅れて届いた行。状態は戻らない。"""
+        i = self.pick(pick, "done", "dropped")
+        self.add(logs, {"note": {"id": self.number(), "kind": "note", "ask": i}, "ask": self.ask_row(i, "調べ", "sent"),
+                        "deliver": {"id": self.number(), "kind": "deliver", "ask": i, "status": "sent"}}.get(
+                            kind, {"id": i, "kind": kind, "place": "/会社/調べ"}))
+
+    # ---- いつも成り立つ条件 ----
+
+    @invariant()
+    def the_projection_says_what_happened(self):
+        """どのタスクも消えず、状態は最後に起きた事と同じで、受けている部署は 1 つ。"""
+        rows = self.rows()
+        assert len(rows) == self.written, "2 つのログに書いた同じ行を 2 度数えたか、行が消えた"
+        tasks = ledger.build(rows)["tasks"]
+        assert {i: t["state"] for i, t in tasks.items()} == self.state
+        assert {r["id"] for r in ledger.open_asks(rows)} == set(self.among(*OPEN))
+        for i in self.among(*OPEN):
+            assert ledger.received_at(rows, i) == f"/会社/{self.holder[i]}"
+            if i not in self.refused:   # 射影の宛先の名前は、断った部署の名前になる（受けている場所は received_at が正しく出す）
+                assert tasks[i]["to"]["name"] == self.holder[i]
+
+    @invariant()
+    def a_closed_task_stays_closed(self):
+        for i, t in ledger.build(self.rows())["tasks"].items():
+            assert self.closed.get(i, t["state"]) == t["state"], f"閉じたタスク {i} が {t['state']} に戻った"
+            if not states.is_open(t["state"]):
+                self.closed[i] = t["state"]
+
+    @invariant()
+    def the_tree_holds_every_task_once(self):
+        view = ledger.build(self.rows())
+        tasks = view["tasks"]
+        assert {i: (t["parent"], t["parent_by"]) for i, t in tasks.items()} == self.parent
+        assert {i: t["follows"] for i, t in tasks.items()} == self.follows
+        assert sorted(view["roots"] + [c for t in tasks.values() for c in t["children"]]) == sorted(self.state)
+        for i, t in tasks.items():
+            assert t["open"] == any(self.state[j] in OPEN for j in self.below(tasks, i)), f"{i} の木の下に開いている物が在るかが違う"
+
+    def below(self, tasks, top):
+        """top と、子と続きをたどって届く全部のタスク。"""
+        seen, stack = set(), [top]
+        while stack:
+            j = stack.pop()
+            if j not in seen:
+                seen.add(j)
+                stack += tasks[j]["children"] + tasks[j]["follows"]
+        return seen
+
+
+class ClaimMachine(RuleBasedStateMachine):
+    """1 つのタスクを取る・延ばす・外す・期限が過ぎる・閉じるを、でたらめな順に行う。"""
+
+    TASK = "20261201-000001-000001"
+
+    def __init__(self):
+        super().__init__()
+        self.clock, self.open, self.lease, self.top = 1000, True, None, 0   # lease は (取り手, fence, 期限)。top は今までの一番大きい fence
+        self.rows = [{"id": self.TASK, "kind": "ask", "at": self.clock, "status": "sent", "from": party("窓口"),
+                      "to": party("調べ", "path")}]
+
+    def ask(self, op, who, ttl=None, fence=None):
+        """入口（api_core）と同じに答えを聞き、行が在れば足す。答えの番号と lease と、足した行を返す。時計は呼ぶ側が先に進めておく（同じ時刻の行の
+        順は claim.sort_key が期限の早い順に決めるので、打った順と違うことがある）。"""
+        mine = [r for r in self.rows if r["kind"] == claim.KIND]
+        got = claim.decide(claim.Request(op, who, ttl, fence), claim.Target(self.open, None, mine), self.clock)
+        if got["row"]:
+            self.rows.append({**got["row"], "id": self.TASK})
+        return got["code"], got["lease"], got["row"]
+
+    def live(self):
+        """今の時刻に生きている lease。"""
+        return self.lease if self.open and self.lease and self.clock < self.lease[2] else None
+
+    @rule(who=WHO, ttl=TTL)
+    def acquire(self, who, ttl):
+        self.clock += 1
+        held = self.live()
+        code, lease, row = self.ask("acquire", who, ttl)
+        assert (code == 200) == (self.open and (held is None or held[0] == who)), "取れるのは、開いていて、ほかの人が持っていないときだけ"
+        if row:
+            assert lease["fence"] > self.top, "前の取り手と同じ番号を渡した"
+            self.lease, self.top = (who, lease["fence"], self.clock + ttl), lease["fence"]
+
+    @precondition(lambda self: self.top)
+    @rule(who=WHO, ttl=TTL, stale=st.booleans())
+    def renew(self, who, ttl, stale):
+        self.clock += 1
+        fence, held = max(1, self.top - stale), self.live()
+        code, _, _ = self.ask("renew", who, ttl, fence)
+        assert (code == 200) == (held is not None and held[:2] == (who, fence)), "延ばせるのは、生きている lease の持ち主が今の番号で頼んだときだけ"
+        if code == 200:
+            self.lease = who, fence, self.clock + ttl
+
+    @precondition(lambda self: self.top)
+    @rule(who=WHO, stale=st.booleans())
+    def release(self, who, stale):
+        self.clock += 1
+        fence, held = max(1, self.top - stale), self.live()
+        _, _, row = self.ask("release", who, fence=fence)
+        assert bool(row) == (held is not None and held[:2] == (who, fence)), "外せるのは、生きている lease の持ち主が今の番号で頼んだときだけ"
+        if row:
+            self.lease = None
+
+    @rule(seconds=st.sampled_from([59, 60, 299, 300]))
+    def pass_time(self, seconds):
+        self.clock += seconds
+
+    @precondition(lambda self: self.open and self.top > 1)
+    @rule()
+    def close(self):
+        self.rows.append({"id": self.TASK, "kind": "withdrawn", "at": self.clock})
+        self.open = False
+
+    @invariant()
+    def the_projection_shows_the_one_owner(self):
+        lease, held = ledger.build(self.rows)["tasks"][self.TASK]["lease"], self.live()
+        if held:
+            assert (lease["claimant"], lease["fence"], lease["lease_expires_at"]) == held
+        else:
+            assert not claim.alive(lease, self.clock)
+        assert self.open or lease is None

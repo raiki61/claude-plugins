@@ -128,7 +128,7 @@ class Reading(typing.NamedTuple):
 
 def model(got, now, notes=(), read=read_text):
     """読んだログ got（Reading）から taskcore.views.model を、要約のファイルを read で読む読み手を付けて呼ぶ。"""
-    return V.model(got.rows, got.view, now, _owner_qs(read), got.inboxes, notes, gist=_gist(read))
+    return V.model(got.rows, got.view, now, V.Reader(_owner_qs(read), _gist(read)), V.Origin(got.inboxes, notes))
 
 
 def read_view(starts, common_dir):
