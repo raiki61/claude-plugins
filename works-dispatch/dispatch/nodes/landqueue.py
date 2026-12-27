@@ -28,9 +28,11 @@ works-dispatch の外のツール（my_notes の collect など）は、--queue-
 """
 
 import contextlib
+import dataclasses
 import json
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from kit import filex
@@ -126,6 +128,15 @@ def _new_ticket(queue):
             stamp += 1
 
 
+@dataclasses.dataclass(frozen=True)
+class Waiting:
+    """順番を待つ間のふるまい。say は待つ行を出す口、sleep は見直すまで眠る口、what は待つ行に出す列の呼び名。待つ段だけが 3 つ揃えて使う。"""
+
+    say: Callable
+    sleep: Callable
+    what: str
+
+
 @contextlib.contextmanager
 def turn(queue, say=print, sleep=time.sleep, name=None, what="メインブランチへ入れる列"):
     """列 queue（フォルダ）に入り、自分の番が来たら札の名を渡して戻る。抜けると次の処理に順番を渡す。
@@ -141,7 +152,7 @@ def turn(queue, say=print, sleep=time.sleep, name=None, what="メインブラン
             if name:
                 ticket.with_name(ticket.name + WHO).write_text("\n".join(x or "" for x in name) + "\n", encoding="utf-8")
             with open(queue / "lock", "a+b") as gate:
-                _wait(queue, ticket.name, gate, say, sleep, what)
+                _wait(queue, ticket.name, gate, Waiting(say, sleep, what))
                 with contextlib.suppress(OSError):
                     rider.unlink()   # 先頭を取れたので、乗せた束ね役はもう居ない（落ちた束ね役の残した印）
                 try:
@@ -182,7 +193,7 @@ def _forget(queue, name):
     filex.replace(str(path), "".join(line + "\n" for line in kept))
 
 
-def _wait(queue, name, gate, say, sleep, what):
+def _wait(queue, name, gate, waiting):
     told = None
     while True:
         names = alive(queue)
@@ -190,9 +201,9 @@ def _wait(queue, name, gate, say, sleep, what):
         if not ahead and _try_lock(gate):
             return
         if ahead != told:
-            say(f"{what}（{queue}）で待つ: 前に {ahead} 本" + (f"（先頭の札 {names[0]}）" if ahead else "（先頭。前の処理が lock を外すのを待つ）"))
+            waiting.say(f"{waiting.what}（{queue}）で待つ: 前に {ahead} 本" + (f"（先頭の札 {names[0]}）" if ahead else "（先頭。前の処理が lock を外すのを待つ）"))
             told = ahead
-        sleep(POLL)
+        waiting.sleep(POLL)
 
 
 def mark_riders(queue, tickets, leader):

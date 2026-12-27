@@ -1,6 +1,7 @@
 """--land の列（会社の形の [land] の queue）と --queue-run（test_land.py の続き。共通の物は land_cases.py）。"""
 
 import contextlib
+import dataclasses
 import io
 import os
 import pathlib
@@ -44,11 +45,11 @@ def noting_wait(note):
     """landqueue._wait の代わり: 待つ行を出した後に眠るとき、"wait" を note に記録する。"""
     real_wait = landqueue._wait
 
-    def wait(queue, name, gate, say, sleep, *rest):
+    def wait(queue, name, gate, waiting):
         def nap(seconds):
             note("wait")   # 待つ行を出した後に眠る
-            sleep(seconds)
-        return real_wait(queue, name, gate, say, nap, *rest)
+            waiting.sleep(seconds)
+        return real_wait(queue, name, gate, dataclasses.replace(waiting, sleep=nap))
     return wait
 
 
