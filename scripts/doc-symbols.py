@@ -109,8 +109,9 @@ def marked(text):
 def defined(text):
     """行頭の代入が定める大文字の名。**組の代入（`A, B = 1, 2`）も定義に数える**——1 つずつの代入だけを見ていたとき、
     chain.py の `KIND_CLOSED, KIND_HALTED, … = …` を名指した concepts.md が「在るべき場所に無い」と出た（定義は在った）。
-    JavaScript の `const X =`・`let X =`・`var X =` も数える（attention の workflows/ の台本の定数を文書が名指す）"""
-    return {n.strip() for m in re.findall(r"^(?:(?:const|let|var)\s+)?([A-Z][A-Z0-9_]*(?:\s*,\s*[A-Z][A-Z0-9_]*)*)\s*=(?!=)", text, re.M)
+    JavaScript の `const X =`・`let X =`・`var X =` も数える（attention の workflows/ の台本の定数を文書が名指す）。
+    型の注記の付いた代入（`X: 型 = …`）も数える（型の検査 mypy の strict に入れたファイルは、値から型の決まらない定数に注記を書く）"""
+    return {n.strip() for m in re.findall(r"^(?:(?:const|let|var)\s+)?([A-Z][A-Z0-9_]*(?:\s*,\s*[A-Z][A-Z0-9_]*)*)\s*(?::[^=\n]+)?=(?!=)", text, re.M)
             for n in m.split(",")}
 
 
@@ -233,7 +234,8 @@ def check_patterns():
     assert marked(EXAMPLE) == {"GET"}, "自己検査: 赤の出力の例が印の形になっていない"
     assert not marked(f"{_q}AB_CD{_q}（説明）の後の https://example.com"), "自己検査: 括弧の外の URL を印に数えている"
     assert marked(f"{_q}AB_CD{_q} と {_q}EF_GH{_q}（https://example.com）") == {"EF_GH"}, "自己検査: 別の名の後ろの URL を印に数えている"
-    assert defined("A_B, C_D = 1, 2\nE_F = 3\nG_H == 4\nconst I_J = 5\n") == {"A_B", "C_D", "E_F", "I_J"}, "自己検査: 定義の拾い方が組の代入か JS の定数を外す"
+    assert defined("A_B, C_D = 1, 2\nE_F = 3\nG_H == 4\nconst I_J = 5\nK_L: Optional[int] = None\nM_N: int\n") == {"A_B", "C_D", "E_F", "I_J", "K_L"}, \
+        "自己検査: 定義の拾い方が、組の代入か JS の定数か型の注記の付いた代入を外す"
 
 
 # 自己検査: 実在する「他所にだけ在る」組（`REQUIRED` は doctor / research にだけ在る）を
