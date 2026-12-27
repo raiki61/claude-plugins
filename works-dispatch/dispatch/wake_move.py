@@ -15,8 +15,11 @@ statusline が毎ターン書き（limits.py の record）、ほかのアカウ�
 使わない。移す処理（--move --if-changed）は、全部のアカウントの控えを取り直してから、同じ accounts.early で決め直す。
 """
 
+from __future__ import annotations
+
 import os
 import time
+import typing
 
 import config
 import deptattrs
@@ -27,20 +30,26 @@ from nodes import accounts, deliver, provision
 from ports import chat_talk
 from wake_compact import context_of
 
+if typing.TYPE_CHECKING:
+    from accounttypes import MoveChoice
+    from collections.abc import Callable, Mapping
+    from porttypes import Payload
+    from waketypes import WakePlan
 
-def movable(cfg, attrs: deptattrs.Attrs):
+
+def movable(cfg: config.Config, attrs: deptattrs.Attrs) -> bool:
     """設定の一覧に、今のアカウントのほかに移せる先（名指しのときだけ使うアカウントでない物）が在るか、ほかのアカウントへの予約
     （company.move-to が今のアカウントと違う）が在るか。今のアカウントのまま起動し直す印（follow_main が書く）は数えない（1 つのアカウントでも付く）。"""
     return attrs.move_to not in (None, "", attrs.account) or any(a.name != attrs.account and not a.named_only for a in cfg.accounts)
 
 
-def boundary(attrs: deptattrs.Attrs):
+def boundary(attrs: deptattrs.Attrs) -> bool:
     """タスクの区切りか（受けたタスクを結果報告し終えたか、タスクが無い）。"""
     ask = attrs.ask
     return not ask or attrs.delivered == ask
 
 
-def light(payload, attrs: deptattrs.Attrs, size_of=context_of):
+def light(payload: Payload, attrs: deptattrs.Attrs, size_of: Callable[[str | None], int | None] = context_of) -> bool:
     """今が移す費用の安い時か（タスクの区切りか、文脈が compact の床より短い）。文脈の長さを読めなければ安くないと見る。"""
     if boundary(attrs):
         return True
@@ -48,7 +57,7 @@ def light(payload, attrs: deptattrs.Attrs, size_of=context_of):
     return size is not None and size < wakenames.COMPACT_FLOOR
 
 
-def judge(got, attrs: deptattrs.Attrs, light_now, env=os.environ, now=time.time):
+def judge(got: WakePlan, attrs: deptattrs.Attrs, light_now: bool, env: Mapping[str, str] = os.environ, now: Callable[[], float] = time.time) -> MoveChoice | None:
     """accounts.early の答え（light_now は light の答え）。移せる先が設定に無ければ None。設定を読めなければ例外のまま（呼び手が扱う）。
     移す先の無い・すぐ戻るなどで移さない訳は、ログに kind moved・status skipped で残す（同じアカウントの同じ種類の訳は、属性
     company.move-skipped で 1 度だけ。目安を下回れば外す）。予約が使えない（kind bad）ときは、訳を残して予約を外す（ターンの終わりのたびに
@@ -65,11 +74,11 @@ def judge(got, attrs: deptattrs.Attrs, light_now, env=os.environ, now=time.time)
     return got_
 
 
-def _note(got, attrs: deptattrs.Attrs, got_, at):
+def _note(got: WakePlan, attrs: deptattrs.Attrs, got_: MoveChoice | None, at: float) -> None:
     """移さない訳をログに 1 度だけ残し、使えない予約を外す。"""
     if got_ and not got_["to"]:
         seen = f"{attrs.account}/{got_['kind']}"
-        marks = {wakenames.MOVE_TO: None} if got_["kind"] == "bad" else {}
+        marks: dict[str, str | None] = {wakenames.MOVE_TO: None} if got_["kind"] == "bad" else {}
         if attrs.move_skipped != seen:
             deliver.log(got["inbox"], {"kind": "moved", "at": at, "name": attrs.name, "path": got["cwd"],
                                        "from": attrs.account, "to": None, "why": wakenames.EARLY, "status": "skipped",

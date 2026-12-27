@@ -64,10 +64,13 @@ NOT_NOW（75）で終わり、待ち受けは今の値を残さずに次の区�
 1 回分の流れ（設定を読み、アカウントを選び、起動し直すか待つかを決める _Once）と、部署だけの値（--model・--effort）を書く所を置く。
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ports import term  # noqa: E402
@@ -84,11 +87,31 @@ import deliver_target  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import accounts  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from accounttypes import Probed
+    from asktypes import StartDept, Target
+    from collections.abc import Iterable, Mapping
+    from companytypes import Company, Department
+    from movetypes import WaitAgain, Watched
+    from porttypes import Sessions
+    from wiring import Ports
 
-def move(a, ports, cwd, task):
-    """--move。終了の値。--if-limited で移さずに待つと決めたら、決めた時刻まで待って見直す（_once が待ちを返す間、繰り返す）。
+    Done = int | str | WaitAgain   # 終了の値・GONE・待って見直す
+
+
+def move(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
+    """--move。終了の値。"""
+    got = _until_done(a, ports, cwd, task)
+    assert isinstance(got, int)   # GONE で終わるのは、move_from が打つ --move（a.leaving の在る回）だけ
+    return got
+
+
+def _until_done(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int | str:
+    """--move の 1 件を終わりまで回す。終了の値か GONE。--if-limited で移さずに待つと決めたら、決めた時刻まで待って見直す（_once が待ちを返す間、繰り返す）。
     見直す前に、待っている部署か窓口が消えていれば（movehold.gone）、ログに訳を残して 0 で終える。"""
-    token = held = None
+    token: str | None = None
+    held: Watched | None = None
+    got: Done
     while True:
         if token and held:
             gone = movehold.gone(held, token, ports)
@@ -111,14 +134,14 @@ def move(a, ports, cwd, task):
 GONE = "gone"   # --move --from の 1 件の結末: 順番が来た時に、もうそのアカウントに居ない
 
 
-def _living_at(account, sessions_, companies):
+def _living_at(account: str, sessions_: Sessions, companies: Iterable[Company]) -> list[str]:
     """アカウント account で動いている会話を持つ部署と窓口の宛先（会社/名前）の並び。"""
     alive = {s.get("name") for s in sessions_.get(account, []) if s.get("state") not in ("done", "failed", "stopped")}
     return [f"{c['name']}/{d['attrs'].name}" for c in companies for d in c["departments"]
             if d["attrs"].account == account and d["attrs"].role and d["attrs"].name in alive]
 
 
-def _moved_lines(account, count, done):
+def _moved_lines(account: str, count: int, done: Mapping[str, int | str]) -> tuple[list[str], list[str]]:
     """--move --from で当たった count 件の会話の結末 done（宛先 → 終了の値）を報告する行と、移せなかった宛先の並び。"""
     kinds = (("今移した", (0,)), ("ターンの終わりに移すよう予約した", (movelaunch.NOT_NOW,)),
              ("もうほかのアカウントに居るので触らなかった", (GONE,)))
@@ -128,7 +151,7 @@ def _moved_lines(account, count, done):
     return [f"アカウント {account} の {count} 件の会話:"] + lines + ([f"移せなかった: {'、'.join(bad)}"] if bad else []), bad
 
 
-def move_from(a, ports, cwd, task):
+def move_from(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
     """--move --from <アカウント>。そのアカウントで動いている全部の会社の部署と窓口に、1 つずつ --move を打つ（移す先は会話ごとに使用率の
     順で選ぶ）。手の空いた会話は今移り、ターンの途中の会話はそのターンの終わりに移す予約になる（movelaunch.relaunch）。1 つずつ移す間に、
     待ち受けの自動の移しなどでもうほかのアカウントへ移った会話は、順番が来た時に読み直して残す（_Once.find。GONE）。終了の値は、全部が
@@ -148,10 +171,11 @@ def move_from(a, ports, cwd, task):
         return 0
     if not a.dry_run:
         ports.refresh_limits(cfg, [x.name for x in cfg.accounts if x.limits])
-    done = {}
+    probed = typing.cast("Ports", _Probed(ports))   # 書いていない名前は __getattr__ が元の口から引くので、口の束の名前が全部そろう
+    done: dict[str, int | str] = {}
     for target in targets:
         try:
-            done[target] = move(argparse.Namespace(**{**vars(a), "move": target, "move_from": None, "leaving": a.move_from}), _Probed(ports), cwd, task)
+            done[target] = _until_done(argparse.Namespace(**{**vars(a), "move": target, "move_from": None, "leaving": a.move_from}), probed, cwd, task)
         except Exception as e:   # noqa: BLE001  1 つの会話で落ちても、ほかの会話は移す
             print(f"{target}: 移せなかった（{type(e).__name__}: {e}）")
             done[target] = 1
@@ -163,21 +187,21 @@ def move_from(a, ports, cwd, task):
 class _Probed:
     """--move --from の 2 件目からの口。使用率の控えを取り直さない（初めに 1 度だけ取り直した）。ほかは元の口のまま。"""
 
-    def __init__(self, ports):
+    def __init__(self, ports: Ports) -> None:
         self._ports = ports
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> object:
         return getattr(self._ports, name)
 
-    def refresh_limits(self, *_, **__):
+    def refresh_limits(self, *_: object, **__: object) -> dict[str, Probed]:
         return {}
 
 
-def _once(a, ports, cwd, task, token):
+def _once(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, token: str | None) -> Done:
     """--move を 1 度見る。終了の値か、待つなら {"until": 次に見直す Unix 時刻, "token": 待ちの印の字}。token は待った後の見直しなら
     前に書いた待ちの印の字（初めは None）。"""
     run = _Once(a, ports, cwd, task, token)
-    done = run.find()
+    done: Done | None = run.find()
     if done is not None:
         return done
     if a.if_changed:
@@ -194,18 +218,18 @@ class _Once:
     待ちを返す。a は --model・--effort だけでアカウントを名指さないとき、check_values が今のアカウントを名指した物に替える。
     dept は prepare が部署だけの値を書いた後の物に替えるが、attrs は替える前の属性のまま持つ。"""
 
-    def __init__(self, a, ports, cwd, task, token):
+    def __init__(self, a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, token: str | None) -> None:
         self.a, self.ports, self.cwd, self.task, self.token = a, ports, cwd, task, token
 
-    def command(self):
+    def command(self) -> movelaunch.Command:
         """打たれた --move（movelaunch.Command）。a は check_values が替えることがあるので、渡す時に組む。"""
         return movelaunch.Command(self.a, self.ports, self.cwd, self.task)
 
-    def target(self):
+    def target(self) -> movestop.Target:
         """起動し直す部署か窓口（movestop.Target）。dept は prepare が替えることがあるので、渡す時に組む。"""
         return movestop.Target(self.company, self.dept)
 
-    def _read_target(self):
+    def _read_target(self) -> tuple[roster.Survey, Target] | int:
         """(roster.survey の答え, --move の名前の指し先)。読めなければ止めた行を出して終了の値。待っている間は例外をそのまま上げる。"""
         a, ports, token = self.a, self.ports, self.token
         common = ports.git.common_dir(self.cwd)
@@ -223,7 +247,7 @@ class _Once:
             print(f"止めた: {e}")
             return 2
 
-    def _nobody(self, notes):
+    def _nobody(self, notes: list[str]) -> int:
         """名前の部署も窓口も無いときの終了の値。"""
         if self.token:
             print(f"待つのをやめた: 「{self.a.move}」という部署も窓口も無くなった")
@@ -231,7 +255,7 @@ class _Once:
         print("\n".join(notes + [f"止めた: 「{self.a.move}」という部署も窓口も無い（起動し直すのは立っている部署か、--desk で名付けた窓口）"]))
         return 2
 
-    def _moved_away(self, dept):
+    def _moved_away(self, dept: Department) -> int | str | None:
         """移さなくてよくなっていれば（もう移った先に居る・待ちの印が替わった）終了の値、まだ移すなら None。"""
         a, token = self.a, self.token
         leaving, now_on = getattr(a, "leaving", None), dept["attrs"].account
@@ -244,27 +268,29 @@ class _Once:
             return 0
         return None
 
-    def find(self):
+    def find(self) -> int | str | None:
         """設定と部署の一覧を読み、--move の名前の部署か窓口を探す。待った後の見直しで待ちの印が替わっていれば 0 で終える。"""
         got = self._read_target()
         if isinstance(got, int):
             return got
         survey, found = got
         self.survey = survey
-        self.cfg, self.accounts_, self.sessions_, self.notes = survey.cfg, survey.accounts, survey.sessions, survey.notes
-        self.company, self.dept = found["company"], found["department"]
-        if self.dept is None:
+        self.accounts_, self.sessions_, self.notes = survey.accounts, survey.sessions, survey.notes
+        self.company, dept = found["company"], found["department"]
+        if dept is None:
             return self._nobody(self.notes)
-        return self._moved_away(self.dept)
+        self.dept = dept
+        return self._moved_away(dept)
 
-    def check_values(self):
+    def check_values(self) -> int | None:
         """設定が読めるかと、--model・--effort（部署だけの値）を渡せるかを見る。"""
-        a, dept, notes = self.a, self.dept, self.notes
-        if self.cfg is None:
+        a, dept, notes, cfg = self.a, self.dept, self.notes, self.survey.cfg
+        if cfg is None:
             if self.token:
                 raise RuntimeError("dispatch の設定を読めない")   # 待っている間は、move が見直しを先へ延ばす
             print("\n".join(notes + ["止めた: 起動し直すには、読める dispatch の設定が要る（アカウントと使用率の上限を読む）"]))
             return 2
+        self.cfg = cfg
         self.own = own = _own_changes(a)
         if own and dept.get("head_office"):
             print("\n".join(notes + [f"止めた: {a.move} は本社の窓口。窓口は会社の形の役の model・effort で起動する"
@@ -275,7 +301,7 @@ class _Once:
             self.a = argparse.Namespace(**{**vars(a), "account": dept["attrs"].account})
         return None
 
-    def rank(self):
+    def rank(self) -> None:
         """使用率の控えを取り直し、アカウントを順に並べ、今のアカウントが使えるか（usable）・一時の混み合いか（passing）を見る。"""
         a, ports, cfg = self.a, self.ports, self.cfg
         self.attrs = self.dept["attrs"]
@@ -288,19 +314,20 @@ class _Once:
         self.mine = mine = next((r for r in ranked if r["name"] == old), None)
         # 名指しのときだけ使うアカウント（named_only）で動いている会話は、名指しで立ったので、上限と時間帯で外れていなければ使える
         self.usable = bool(mine and (mine["eligible"] or mine.get("named_ok")) and not mine.get("stale_over"))
-        self.passing = self.usable and (mine["known"] or mine.get("stale"))   # 使用率の分かる今のアカウントが上限に届かない: 一時の混み合い
+        self.passing = bool(self.usable and mine and (mine["known"] or mine.get("stale")))   # 使用率の分かる今のアカウントが上限に届かない: 一時の混み合い
         return None
 
-    def _waiting(self, token):
+    def _waiting(self, token: str | None) -> movehold.Waiting:
         """使用上限で待つ 1 件（movehold.Waiting）。token は待ちの印に書いた字（まだなら None）。"""
         return movehold.Waiting(self.target(), token, self.notes)
 
-    def limited_now(self):
+    def limited_now(self) -> int | WaitAgain | None:
         """--if-limited で、今のアカウントがまだ使える（一時の混み合い・待った後に戻った）なら、移さずに待つか続きの知らせを渡す。"""
         a, token, passing, old = self.a, self.token, self.passing, self.old
         if a.if_limited and not a.dry_run and (passing or token and self.usable):
             if token:
                 # 待った後も今のアカウントが使える: 同じ会話に続きの知らせを渡す（会話の記憶を残す）
+                assert self.mine is not None   # passing も usable も、今のアカウントの行が在るときだけ真
                 return movehold.go_on(self._waiting(token), convos.Talks(self.accounts_, self.ports, self.sessions_, self.company["root"]), self.mine)
             return movehold.hold(self._waiting(token), self.ports, self.ranked, self.mine,
                                  f"アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）ので移さない")
@@ -310,7 +337,7 @@ class _Once:
             return 0
         return None
 
-    def choose(self):
+    def choose(self) -> int | WaitAgain | None:
         """移る先のアカウント（chosen）を選ぶ。名指しならそのアカウント、ほかは今のアカウントの次に空いている物。"""
         a = self.a
         self.stuck = stuck = movelaunch.blocker(self.ports, self.company, self.dept)
@@ -325,7 +352,7 @@ class _Once:
             return 2
         return None
 
-    def _named(self):
+    def _named(self) -> int | None:
         """--account で名指したアカウントを、設定に在り、上限か時間帯の外でなければ選ぶ。"""
         a, notes = self.a, self.notes
         if a.account not in self.names:
@@ -340,12 +367,12 @@ class _Once:
             return 2
         return None
 
-    def _spare(self):
+    def _spare(self) -> int | WaitAgain | None:
         """今のアカウントのほかで、使える物を順位の順に選ぶ。無ければ、--if-limited は待ち、ほかは止める。"""
         a, old, stuck, notes = self.a, self.old, self.stuck, self.notes
         # ブランチの決まらない部署は移さずに待つ（今のアカウントが使えるようになれば、同じ会話に続きの知らせを渡す）
         # 移す先は待ち受けの移し（accounts.early）と同じ spare の順の頭（目安を越えていない物が先。ほかが無ければ目安を越えた物も選ぶ）
-        self.chosen = chosen = None if stuck else accounts.spare(self.ranked, old)
+        chosen = None if stuck else accounts.spare(self.ranked, old)
         none = stuck or (f"移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、"
                                          "使える時間帯の中のアカウントが無い）")
         if chosen is None and a.if_limited and not a.dry_run:
@@ -357,9 +384,10 @@ class _Once:
         if chosen is None:
             print("\n".join(notes + [f"止めた: 移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、使える時間帯の中のアカウントが無い）"]))
             return 2
+        self.chosen = chosen
         return None
 
-    def prepare(self):
+    def prepare(self) -> int | None:
         """部署だけの値を書き、ログの why を決める。--dry-run なら起動し直す先を出して 0。"""
         a, chosen, old, mine, own = self.a, self.chosen, self.old, self.mine, self.own
         if own and not self.token:
@@ -382,7 +410,7 @@ class _Once:
                         self.ports)
         return None
 
-    def relaunch(self):
+    def relaunch(self) -> int | WaitAgain:
         """前の会話を止めて起動し直す。--if-limited で起動できなければ待ち、起動し直した部署は誤りで止まっていないかを後で見る。"""
         a, ports, token, company, dept, chosen = self.a, self.ports, self.token, self.company, self.dept, self.chosen
         if token:
@@ -413,13 +441,13 @@ class _Once:
         return rc
 
 
-def _own_changes(a):
+def _own_changes(a: argparse.Namespace) -> dict[str, str | None]:
     """--model・--effort で替える部署の属性（rolelaunch.OWN_MODEL・rolelaunch.OWN_EFFORT → 値。rolelaunch.OWN_CLEAR は None にして外す）。渡さなければ {}。"""
     given = {rolelaunch.OWN_MODEL: getattr(a, "model", None), rolelaunch.OWN_EFFORT: getattr(a, "effort", None)}
     return {k: None if v == rolelaunch.OWN_CLEAR else v for k, v in given.items() if v is not None}
 
 
-def _set_own(a, ports, target, own, notes):
+def _set_own(a: argparse.Namespace, ports: Ports, target: movestop.Target, own: Mapping[str, str | None], notes: list[str]) -> Department:
     """部署だけのモデルと effort（own。_own_changes）を部署の属性に書き、書いた後の dept を返す。起動し直す前に書くので、今は起動し直せ
     なくても（ターンの途中・アカウントが使えない）、待ち受けが次の区切りで、会社の形の今の値と比べて（roleshape.launch_key が属性の値を
     入れる）起動し直す。--dry-run では書かない。"""

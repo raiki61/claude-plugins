@@ -6,8 +6,14 @@ PR を人に渡す gh のコマンドの前に確かめるフック（prcheck_ho
 値を取る前置きのオプション（env -u X・sudo -u root）の後ろ・{ } や if … then の中。
 """
 
+from __future__ import annotations
+
 import re
 import shlex
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
 
 SEPARATORS = {";", "&&", "||", "|", "&", "(", ")"}
 # コマンドの前に置ける語: 環境変数の代入（X=v）と、次の語をコマンドとして起動する前置き（と、その前置きのオプション）
@@ -15,11 +21,11 @@ WRAPPERS = {"env", "command", "exec", "time", "nohup", "sudo"}
 SHELLS = {"sh", "bash", "zsh"}   # `<シェル> -c '<字>'` は、字の中を 1 段だけ同じに読む
 
 
-def segments(text):
+def segments(text: str) -> list[list[str]]:
     """コマンドの字を、シェルの区切り（行・; && || | & と括弧）で分けた語の並びの並び。読めない行（閉じない引用符など）は見ない。"""
     out = []
     for line in text.splitlines():
-        cur = []
+        cur: list[str] = []
         for w in _words(line):
             if w in SEPARATORS:
                 out.append(cur)
@@ -30,7 +36,7 @@ def segments(text):
     return [s for s in out if s]
 
 
-def _words(line):
+def _words(line: str) -> list[str]:
     """1 行をシェルの語と区切りの記号に分けた並び。読めない行（閉じない引用符など）は空（その行は見ない）。"""
     lex = shlex.shlex(line, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
@@ -40,7 +46,7 @@ def _words(line):
         return []
 
 
-def value(words, *names):
+def value(words: Sequence[str], *names: str) -> str | None:
     """words のうち、names のオプションの値（`--x v` と `--x=v`）。無ければ None。"""
     for i, w in enumerate(words):
         for n in names:
@@ -51,7 +57,7 @@ def value(words, *names):
     return None
 
 
-def command_at(words):
+def command_at(words: Sequence[str]) -> int | None:
     """words の中で起動されるコマンドの頭の位置（環境変数の代入と WRAPPERS の前置き・そのオプションを読み飛ばす）。無ければ None。"""
     i, wrapped = 0, False
     while i < len(words):
@@ -65,12 +71,12 @@ def command_at(words):
     return None
 
 
-def name_of(word):
+def name_of(word: str) -> str:
     """コマンドの語のプログラムの名前（/usr/bin/gh なら gh）。"""
     return word.rsplit("/", 1)[-1]
 
 
-def commands(text):
+def commands(text: str) -> list[list[str]]:
     """コマンドの字のうち、起動される 1 つずつのコマンドの語の並び（頭の代入と前置きも含めたまま）。sh -c '…' はその中の
     コマンドに替える（中の sh -c はもう開かない）。-c の無いシェルの起動（台本を打つ形）は、そのまま 1 つのコマンドにする。"""
     out = []

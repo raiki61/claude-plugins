@@ -25,19 +25,19 @@ def is_report(row: LogRow) -> bool:
             and row.get("status") != "failed" and not row.get("for"))
 
 
+_ENDS = {"forwarded": "forwarded", "withdrawn": "dropped"}   # 行の id のタスクを閉じる種類 → 閉じた後の状態
+
+
 def closing(row: LogRow) -> tuple[str, str] | None:
     """行がタスクを閉じるなら (タスク番号, 閉じた後の状態)、閉じないなら None。閉じるのは、本物の結果報告（done）・依頼元の待ち受けへの
     結果報告の知らせ（to が字の deliver。id がタスク番号。done）・回した（forwarded。回した印。射影の最後に done へ直す）・中止した（withdrawn。dropped）。
     引き継ぎで写し直した行（copied）は、元の行で数えるので閉じない。"""
     if row.get("copied"):
         return None
-    kind = row.get("kind")
+    kind, i, ask = row.get("kind"), row.get("id"), row.get("ask")
     if kind == "deliver" and isinstance(row.get("to"), str):
-        return (row["id"], "done") if row.get("id") else None
-    if is_report(row):
-        return (row["ask"], "done")
-    if kind == "forwarded" and row.get("id"):
-        return (row["id"], "forwarded")
-    if kind == "withdrawn" and row.get("id"):
-        return (row["id"], "dropped")
-    return None
+        return (i, "done") if i else None
+    if ask and is_report(row):
+        return (ask, "done")
+    end = _ENDS.get(kind or "")
+    return (i, end) if i and end else None

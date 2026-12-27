@@ -3,9 +3,12 @@
 calls.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク 2a3479）。
 """
 
+from __future__ import annotations
+
 import collections
 import os
 import time
+import typing
 
 import cleankeep
 import deptattrs
@@ -17,9 +20,16 @@ import deliver_legacy
 import wakequeue
 import wakestate
 from nodes import deliver, role, tree
+from taskcore import logrow
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from companytypes import Company, Department, Shape, Skill, ToolRow
+    from gittypes import Git
+    from taskcore.viewtypes import LogRow, RowParty
 
 
-def _tool_rows(shape, skills, records):
+def _tool_rows(shape: Shape, skills: Iterable[Skill], records: Iterable[LogRow]) -> list[ToolRow]:
     """会社の形 shape の役のツールの行（--tree に出す）。外れの回数は受信箱のログ records の kind miss の行で数える。"""
     misses = collections.Counter((r.get("role"), r.get("tool")) for r in records if r.get("kind") == "miss")
     return [{"role": r["name"], "name": t["name"], "title": t["title"], "fallback_role": t["fallback_role"],
@@ -28,18 +38,19 @@ def _tool_rows(shape, skills, records):
             for r in shape["roles"].values() for t in r["tools"]]
 
 
-def _annotate_dept(d, inbox, here, now):
+def _annotate_dept(d: Department, inbox: str | None, here: str | None, now: float) -> None:
     """部署の行 d に、順番待ちと今の形を足す（annotate）。here は部署の git ディレクトリ（受信箱が無ければ None）。"""
     attrs = d.get("attrs") or deptattrs.NONE
-    d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
-    d["queue_dir"] = wakequeue.queue_dir(inbox, here) if here else None
-    d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(wakequeue.Spot.of(inbox, here), d), "talk_away": d.get("talk_away"), "queue": d["queue"]})
+    spot = wakequeue.Spot.of(inbox, here)
+    d["queue"] = len(spot.queued()) if spot else 0
+    d["queue_dir"] = wakequeue.queue_dir(spot.inbox, spot.place) if spot else None
+    d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(spot, d), "talk_away": d.get("talk_away"), "queue": d["queue"]})
     d["no_talk_id"] = bool(attrs.role) and not d.get("head_office") and not attrs.session
-    d["long_wait"] = wakestate.long_wait(inbox, here, attrs, now) if here else None
-    d["finish_stuck"] = wakestate.finish_stuck(inbox, here, attrs, now) if here else None
+    d["long_wait"] = wakestate.long_wait(spot.inbox, spot.place, attrs, now) if spot else None
+    d["finish_stuck"] = wakestate.finish_stuck(spot.inbox, spot.place, attrs, now) if spot else None
 
 
-def annotate(companies, settings, g):
+def annotate(companies: list[Company], settings: str, g: Git) -> list[Company]:
     """--tree にタスク番号を足す: 会社ごとにツール（役・名前・title・外れの回数）を tools に、部署ごとに順番待ちの件数と置き場を queue・
     queue_dir に、部署の今の形（順番待ちが止まっているか・窓に会話が居ないか・受けたタスクを結果報告していないか。unstick.dept_state の
     (種類, 値)。窓に会話が居ないかは、先に置いた talk_away を見る）を dept_state に、部署の属性に会話の id（company.session）が無いかを
@@ -68,50 +79,52 @@ def annotate(companies, settings, g):
     return companies
 
 
-def _fallback_account(shape, skills, to):
+def _fallback_account(shape: Shape, skills: Iterable[Skill], to: str) -> str | None:
     """片づかなかった仕事を回す先 to（役か受け持ちの名前）の部署を立てるときに、先に使うアカウント（rolelaunch.launch_account）。hand_over と
     同じく、to が役を持つ受け持ちの名前ならその受け持ちとその役、ほかは役で引く（役の無い受け持ちへは hand_over が役 to で
     ツールの名前の部署を立てるので、受け持ちの値は効かない）。--tree のツールの行に出す。"""
     duty = next((s for s in skills if s.get("name") == to and s.get("role")), None)
-    the_role = shape["roles"].get(role.current(shape, duty["role"] if duty and duty.get("role") else to))
+    the_role = shape["roles"].get(role.current(shape, (duty["role"] if duty else None) or to))
     return rolelaunch.launch_account(the_role, duty)[0]
 
 
-def _held_asks(companies):
+def _held_asks(companies: Iterable[Company]) -> set[str]:
     """部署が受けていて、まだ結果報告していないタスク番号の集まり。"""
     attrs = [d.get("attrs") or deptattrs.NONE for c in companies for d in c["departments"]]
     return {x.ask for x in attrs if x.ask and x.delivered != x.ask}
 
 
-def _receiver(companies, to):
+def _receiver(companies: Iterable[Company], to: RowParty) -> tuple[Company | None, bool]:
     """タスクの宛先 to の (会社。無ければ None, 宛先の部署がもう無い〔畳まれた・消えた〕か)。同じ名前の会社（同じリポジトリの別の clone）が
     並ぶので、宛先の部署の場所を持つ会社を先に、無ければ名前の合う最初の会社。"""
     named = [c for c in companies if c["name"] == to.get("company")]
-    here = os.path.realpath(to["path"]) if to.get("path") else None
+    path = to.get("path")
+    here = os.path.realpath(path) if path else None
     c = next((c for c in named if here and any(os.path.realpath(d["path"]) == here for d in c["departments"])), None)
     return c or (named[0] if named else None), c is None and bool(here)
 
 
-def _ask_state(company, ask_id, gone):
+def _ask_state(company: Company, ask_id: str, gone: bool) -> str:
     """まだ閉じていないタスク 1 件の、宛先の会社での状態の字。"""
-    item = wakequeue.find(company["inbox"], ask_id) if company.get("inbox") else None
+    inbox = company.get("inbox")
+    item = wakequeue.find(inbox, ask_id) if inbox else None
     if not item:
         return "宛先の部署が無い（畳まれたか消えた。閉じる記録が無い）" if gone else "渡った"
     line = [q.get("id") for q in wakequeue.listed(os.path.dirname(item["path"]))]
     return f"順番待ち {line.index(ask_id) + 1} 件目" if ask_id in line else "順番待ち"
 
 
-def asks_of(companies):
+def asks_of(companies: Sequence[Company]) -> None:
     """会社ごとに、まだ閉じていないタスク（deliver.open_asks。依頼元と宛先の会社のログを足し合わせて見るので、会社をまたぐタスクも
     出る）を、宛先の会社の asks に足す。1 件は {id, at, from, to, state, title}。state は「順番待ち n 件目」か「渡った」か、宛先の
     部署がもう無いときはそう書く（結果報告も中止も無いまま部署が畳まれたタスク。窓口が見て、要れば頼み直す）。"""
-    inboxes = list(dict.fromkeys(c["inbox"] for c in companies if c.get("inbox")))
+    inboxes = list(dict.fromkeys(x for c in companies if (x := c.get("inbox"))))
     records = sorted((r for x in inboxes for r in deliver.records(x)), key=lambda r: r.get("at") or 0)
     for c in companies:
         c["asks"] = []
     for r in deliver.open_asks(records, _held_asks(companies)):
-        to = r.get("to") or {}
-        c, gone = _receiver(companies, to)
-        if c is not None:
-            c["asks"].append({"id": r["id"], "at": r.get("at"), "from": (r.get("from") or {}).get("name"), "to": to.get("name"),
-                              "state": _ask_state(c, r["id"], gone), "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})
+        i, to = r.get("id"), logrow.party_of(r.get("to"))
+        there, gone = _receiver(companies, to)
+        if there is not None and i:
+            there["asks"].append({"id": i, "at": r.get("at"), "from": logrow.party_of(r.get("from")).get("name"), "to": to.get("name"),
+                              "state": _ask_state(there, i, gone), "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})

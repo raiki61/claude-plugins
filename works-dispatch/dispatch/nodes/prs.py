@@ -8,14 +8,22 @@ attention の whose-turn を works-dispatch へ写した `vendor/whose-turn/whos
 使い方: python3 nodes/prs.py --repo OWNER/NAME [--out <パス>]
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit import cmdrun  # noqa: E402
 import jsonio  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
+    from kit.cmdrun import Runner
+    from porttypes import MinePr
 
 WHOSE_TURN = pathlib.Path(__file__).resolve().parent.parent / "vendor" / "whose-turn" / "whose-turn.py"
 
@@ -27,7 +35,7 @@ class PrsError(Exception):
 _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
-def read(repo, runner=_default_runner, env=None):
+def read(repo: str, runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> tuple[list[MinePr], set[int]]:
     """(自分の番の PR の並び, limited の番号の集合) を返す。env は gh のアカウントを替えるときだけ渡す（GH_TOKEN 入り）。None はこの
     プロセスの環境のまま。limited が番号の並びでなければ読めないとして止める（無いのを空と読むと、取りこぼしの上の判定で会話を閉じる）。"""
     argv = [sys.executable, str(WHOSE_TURN), "--repo", repo, "--json"]
@@ -41,10 +49,17 @@ def read(repo, runner=_default_runner, env=None):
     limited = out.get("limited")
     if not isinstance(limited, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in limited):
         raise PrsError(f"whose-turn --json（{repo}）の limited が番号の並びでない: {limited!r}"[:300])
-    return out["prs"], set(limited)
+    return _mine_prs(repo, out.get("prs")), set(limited)
 
 
-def main(argv=None):
+def _mine_prs(repo: str, prs: object) -> list[MinePr]:
+    """whose-turn の prs を、番号を持つ物の並びと確かめて返す。違えば、並びを空と読ませないために読めないとして止める。"""
+    if not isinstance(prs, list) or not all(isinstance(p, dict) and isinstance(p.get("number"), int) for p in prs):
+        raise PrsError(f"whose-turn --json（{repo}）の prs が PR の並びでない: {prs!r}"[:300])
+    return typing.cast("list[MinePr]", prs)   # ほかのフィールドは、写しの正本の whose-turn が決める形
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--out")

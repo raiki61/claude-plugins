@@ -19,13 +19,21 @@ Claude Code 2.1.302 の実物で、プラグインを更新した後の /clear �
 タスクを渡す前に自分で今入っている版に替わる（wake_hook.newer_self）。
 """
 
+from __future__ import annotations
+
 import json
 import os
+import typing
 
 from kit import timex
 import deptattrs
 from nodes import role
 from ports import chat, chat_talk
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable
+    from talktypes import PluginEntry, PluginRecord
+    from porttypes import Term
 
 RELOAD = chat.RELOAD   # 起きている会話にプラグインを読み直させる打ち込み（会話の口の物）
 ATTR = "reloaded"           # 属性 company.reloaded = "<会話の処理の番号> <打った時刻（秒）>"
@@ -34,7 +42,7 @@ BUSY = ("working", "blocked")
 LOOKS = 15                  # ターンの終わりのすぐ後は、まだ動いていると出ることがある。/clear が済むのも待つ。この回数だけ見直す
 
 
-def installed_file(plugin_root):
+def installed_file(plugin_root: str | None) -> str | None:
     """このプラグインの置き場（<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>）から、入れた物の控えのパス。
     置き場の外（リポジトリの checkout から読んだ物など）なら None。"""
     parts = os.path.normpath(plugin_root or "").split(os.sep)
@@ -43,7 +51,7 @@ def installed_file(plugin_root):
     return os.sep.join(parts[:-4] + [chat_talk.PLUGINS_FILE])
 
 
-def _applies(entry, cwd):
+def _applies(entry: PluginEntry, cwd: str) -> bool:
     """その控えの 1 件が、この場所の会話に読み込まれる物か（user の物か、この場所を含むプロジェクトの物）。"""
     if entry.get("scope", "user") == "user":
         return True
@@ -54,11 +62,12 @@ def _applies(entry, cwd):
     return here == there or here.startswith(there.rstrip(os.sep) + os.sep)
 
 
-def newest_update(path, cwd):
+def newest_update(path: str, cwd: str) -> float | None:
     """控えのうち、この場所の会話に効くプラグインの、いちばん新しい更新の時刻（秒）。読めなければ None。"""
     try:
         with open(path, encoding="utf-8") as f:
-            plugins = json.load(f).get("plugins") or {}
+            record: PluginRecord = json.load(f)
+        plugins = record.get("plugins") or {}
     except (OSError, ValueError, AttributeError):
         return None
     times = [timex.epoch(e.get("lastUpdated") or e.get("installedAt"))
@@ -67,7 +76,7 @@ def newest_update(path, cwd):
     return max((t for t in times if t is not None), default=None)
 
 
-def reloaded_at(mark, pid):
+def reloaded_at(mark: str | None, pid: int | None) -> float | None:
     """属性の控えのうち、この処理に打った時刻。別の処理（起動し直す前の会話）の控えなら None。"""
     parts = (mark or "").split()
     if len(parts) == 2 and parts[0] == str(pid):
@@ -78,24 +87,24 @@ def reloaded_at(mark, pid):
     return None
 
 
-def stale(newest, started, reloaded=None):
+def stale(newest: float | None, started: float | None, reloaded: float | None = None) -> bool:
     """読み込んだ後に更新されたプラグインが在るか。"""
     if newest is None or started is None:
         return False
     return newest > max(started, reloaded or 0)
 
 
-def clearing(attrs: deptattrs.Attrs):
+def clearing(attrs: deptattrs.Attrs) -> bool:
     """このターンの終わりに、待ち受けのフックが窓に /clear を打つ会話か（打ち終えると属性の印が替わり、偽になる）。"""
     ask = attrs.ask
     return bool(attrs.rest or ask and attrs.fresh == role.FRESH and attrs.delivered == ask
                 and attrs.cleared != ask)
 
 
-def _window_state(pane, h):
+def _window_state(pane: str, h: Term) -> str | None:
     """今の窓の見立ての語（busy・unseen・typing）。手が空いていて入力フィールドが空なら None。"""
     try:
-        state = (h.agent(pane) or {}).get("agent_status")
+        state = h.agent(pane).get("agent_status")
         if state not in IDLE:
             return "busy" if state in BUSY else "unseen"
         box = chat.typed(h.read(pane, 40, ansi=True))
@@ -106,7 +115,7 @@ def _window_state(pane, h):
     return "typing" if box else None
 
 
-def reload_when_free(pane, h, pause, type_in, hold=lambda: False):
+def reload_when_free(pane: str, h: Term, pause: Callable[[], object], type_in: Callable[[str], object], hold: Callable[[], object] = lambda: False) -> str:
     """手が空いていて入力フィールドが空なら、窓に /reload-plugins を type_in(RELOAD) で打つ（呼ぶ側が、打った字を控えてから打つ
     keys.type_command を渡す。ノードはほかのノードを読まない）。hold() が真の間（ほかのフックが窓に打つ途中）は待つ。書く口。
     結末の語を返す: sent（打った）・busy（ターンが続いている）・typing（入力フィールドに字が在る）・clearing（/clear が済まない）・
@@ -117,18 +126,19 @@ def reload_when_free(pane, h, pause, type_in, hold=lambda: False):
         if hold():
             status = "clearing"
             continue
-        status = _window_state(pane, h)
-        if status == "typing":
-            return status   # 人が書いている文を壊さない（薄字の候補は数えない）
-        if status is None:
+        seen = _window_state(pane, h)
+        if seen == "typing":
+            return seen   # 人が書いている文を壊さない（薄字の候補は数えない）
+        if seen is None:
             try:
                 type_in(RELOAD)
             except h.Error:
                 return "failed"
             return "sent"
+        status = seen
     return status
 
 
-def mark_value(pid, now):
+def mark_value(pid: int | None, now: float) -> str:
     return f"{pid} {int(now)}"
 

@@ -19,7 +19,7 @@ import math
 import re
 import typing
 import uuid
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Goal, LogRow
@@ -62,19 +62,24 @@ def mine(row: LogRow, kind: str) -> bool:
     return row.get("kind") == kind and not isinstance(row.get("to"), str)
 
 
+def fields_of(row: Mapping[str, object], names: Sequence[str], fits: Callable[[str, object], bool]) -> dict[str, object]:
+    """行に在るフィールドのうち、names に在って、値が決まり（fits）に合う物。"""
+    return {k: row[k] for k in names if k in row and fits(k, row[k])}
+
+
 def overlay(rows: Iterable[LogRow]) -> dict[str, Goal]:
     """同じ id の goal の行を時刻の順に当てた {目標の id: 目標}（領域へ移した目標も含み、親の置き直しと updates は無い）。"""
     out: dict[str, Goal] = {}
     for r in rows:
-        if not mine(r, GOAL) or not ID.match(str(r.get("id") or "")):
+        i, at = str(r.get("id") or ""), stamp(r.get("at"))
+        if not mine(r, GOAL) or not ID.match(i):
             continue
-        i, at = r["id"], stamp(r.get("at"))
         g = out.get(i)
         if g is None:
             g = out[i] = {"id": i, "title": None, "summary": None, "parent": None, "source": AI, "status": ACTIVE, "due": None,
                           "order": None, "momentum": None, "momentum_note": None, "by": None, "done_when": None, "moved_to": None,
                           "children": [], "updates": [], "created": at, "updated": at, "closed": None}
-        g.update(typing.cast("Goal", {k: r[k] for k in FIELDS if k in r and _fits(k, r[k])}))
+        g.update(typing.cast("Goal", fields_of(r, FIELDS, _fits)))   # 値の形は _fits が確かめた
         g["updated"] = max(g["updated"], at)
         g["closed"] = (g["closed"] or at) if g["status"] in CLOSED else None
     return out
@@ -98,10 +103,10 @@ def project(rows: Sequence[LogRow]) -> dict[str, Goal]:
         parent = g["parent"] = placed[g["id"]]
         if parent:
             out[parent]["children"].append(g["id"])
-    updates = (r for r in rows if mine(r, UPDATE) and isinstance(r.get("goal"), str) and r["goal"] in out)
-    for r in sorted(updates, key=lambda r: stamp(r.get("at"))):
-        out[r["goal"]]["updates"].append({"id": r.get("id"), "at": stamp(r.get("at")), "summary": r.get("summary"), "ask": r.get("ask"),
-                                          "by": r.get("by")})
+    updates = ((gid, r) for r in rows if mine(r, UPDATE) and isinstance(gid := r.get("goal"), str) and gid in out)
+    for gid, r in sorted(updates, key=lambda x: stamp(x[1].get("at"))):
+        out[gid]["updates"].append({"id": r.get("id"), "at": stamp(r.get("at")), "summary": r.get("summary"), "ask": r.get("ask"),
+                                    "by": r.get("by")})
     return out
 
 
@@ -137,12 +142,20 @@ def _in_loops(written: Mapping[str, str | None]) -> set[str]:
 def links(rows: Iterable[LogRow], goals: Container[str]) -> dict[str, str]:
     """タスク番号 → 結んだ目標の id（goal_link の行から）。1 つのタスクについては一番新しい行が効き、goal が null の行は外す。ログに無い
     目標を指す行は捨てる（前の結びを残す）。"""
+    return latest_ties(((r, r.get("goal")) for r in rows if mine(r, LINK) and "goal" in r), goals)
+
+
+def latest_ties(tied: Iterable[tuple[LogRow, str | None]], known: Container[str]) -> dict[str, str]:
+    """結びの行と結んだ先の組から {タスク番号: 結んだ先}。時刻の順に当て、先が None の行は外し、known に無い先の行は捨てる。"""
     out: dict[str, str] = {}
-    for r in sorted((r for r in rows if mine(r, LINK) and isinstance(r.get("ask"), str) and "goal" in r), key=lambda r: stamp(r.get("at"))):
-        if r["goal"] is None:
-            out.pop(r["ask"], None)
-        elif isinstance(r["goal"], str) and r["goal"] in goals:
-            out[r["ask"]] = r["goal"]
+    for r, to in sorted(tied, key=lambda x: stamp(x[0].get("at"))):
+        ask = r.get("ask")
+        if not isinstance(ask, str):
+            continue
+        if to is None:
+            out.pop(ask, None)
+        elif isinstance(to, str) and to in known:
+            out[ask] = to
     return out
 
 
@@ -181,6 +194,6 @@ def new_id(goals: Container[str]) -> str:
             return gid
 
 
-def link_row(row_id: str, at: float, ask_id: str, gid: str | None, by: str | None) -> dict[str, typing.Any]:
+def link_row(row_id: str, at: float, ask_id: str, gid: str | None, by: str | None) -> LogRow:
     """タスク ask_id を目標 gid に結ぶ（gid が None なら外す）goal_link の行。"""
     return {"id": row_id, "kind": LINK, "at": at, "ask": ask_id, "goal": gid, "by": by}

@@ -72,12 +72,18 @@ from_session・from_company・to_company・to・role・side〔from か to。ど�
 プラグインのフック role_hook.py が context と env_line を呼ぶ。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import shlex
 import typing
 
 import deptattrs
 import gitx
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from companytypes import Role, Shape, Skill
 
 # 役の effort に書ける値（CLI の文書の --effort の Options）と、依頼元と同じ値で起動する印
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultracode")
@@ -99,7 +105,7 @@ DEFAULT = "作業"
 PR = "PR"
 
 
-def is_pr(attrs: deptattrs.Attrs):
+def is_pr(attrs: deptattrs.Attrs) -> bool:
     """その場所の部署が PR・issue の部署（prdept.open_pr が立てた、役 PR の部署）か。部署の属性 company.role だけで決める。
     前の版が PR の場所に書いた開いた印（company.opened）は、後でその場所を使い直した作業の部署にも残るので見ない（2026-12-11 に
     example-app で、印の残る作業の部署を一覧の回が PR の部署として開き直した。タスク 18d4d2）。"""
@@ -112,7 +118,7 @@ ROB_OFF = "rent-or-buy-off"
 SEAT_WORDS = {ROB_OFF: "rent-or-buy off"}
 
 
-def seat(attrs: deptattrs.Attrs, skills=(), shape=None):
+def seat(attrs: deptattrs.Attrs, skills: Iterable[Skill] = (), shape: Shape | None = None) -> str | None:
     """部署の席のキー（例 always.carry・until-idle.new・per-ask・per-ask.rent-or-buy-off）。役が無ければ None。寿命は属性
     company.lifecycle（部署を立てたときの寿命の印）が persistent なら always、ほかは部署の名前で引いた受け持ち（asked_of。
     skills は tree.read_info の受け持ちの並び）の until-idle か per-ask、無ければ per-ask。会話は属性 company.fresh（役の context を
@@ -129,7 +135,7 @@ def seat(attrs: deptattrs.Attrs, skills=(), shape=None):
     return ".".join(parts)
 
 
-def seat_label(key):
+def seat_label(key: str | None) -> str | None:
     """席のキー（seat）の見せる語（「always · carry」など）。"""
     return " · ".join(SEAT_WORDS.get(w, w) for w in key.split(".")) if key else None
 
@@ -138,7 +144,7 @@ def seat_label(key):
 FLOW = ("always.carry", "always.new", "until-idle.carry", "until-idle.new", "per-ask")
 
 
-def flow_rank(key, name, duties):
+def flow_rank(key: str | None, name: str | None, duties: Iterable[str]) -> tuple[int, int]:
     """部署の、仕事の流れの順の鍵（小さい方が先）。key は席のキー（seat）、name は部署の名前。always · carry（相談の社長室など）、
     always · new（担当）、until-idle（この中と always · new の中は duties の並び〔会社の形の [[skills]] の名前の書き順〕）、per-ask（作業）、
     役の無い場所。同じ鍵の物の順は呼ぶ側が決める（herdr の並びは今の順、--tree はブランチの名前）。herdr の作業場の並び
@@ -146,14 +152,15 @@ def flow_rank(key, name, duties):
     head = ".".join(w for w in (key or "").split(".") if w != ROB_OFF)
     rank = FLOW.index(head) if head in FLOW else len(FLOW)
     names = list(duties)
-    by_duty = head != PER_ASK and rank < len(FLOW) and name in names
-    return rank, names.index(name) if by_duty else len(names)
+    if name is None or name not in names or head == PER_ASK or rank == len(FLOW):
+        return rank, len(names)
+    return rank, names.index(name)
 
 
-def lifetime_of(value, where, problems, allowed=LIFETIMES):
+def lifetime_of(value: object, where: str, problems: list[str], allowed: Sequence[str] = LIFETIMES) -> str | None:
     """会社の形の lifetime の値を読む。書いていなければ None。形が違えば problems に書いて None（書いていないのと同じ）。外した値
     （LIFETIMES_RETIRED）は、今の値を添えて problems に書き、同じく None。"""
-    if value is None or value in allowed:
+    if value is None or isinstance(value, str) and value in allowed:
         return value
     now = LIFETIMES_RETIRED.get(value) if isinstance(value, str) else None
     if now in allowed:
@@ -163,30 +170,30 @@ def lifetime_of(value, where, problems, allowed=LIFETIMES):
     return None
 
 
-def lifetime_at(role, skills, name):
+def lifetime_at(role: Role | None, skills: Iterable[Skill], name: str | None) -> str:
     """役 role で名前 name の部署を立てるときの寿命。部署の名前で引いた受け持ち（duty_of）の寿命（受け持ちの lifetime、無ければ
     受け持ちの役の lifetime。tree.read_info が解いた物）が、名前が受け持ちと同じ部署か per-ask の受け持ちのタスクごとの部署なら先に効き、
     ほかは役の lifetime（書かなければ per-ask）。"""
     duty = duty_of(skills, name)
     if duty and duty.get("lifetime") and (duty["name"] == name or duty["lifetime"] == PER_ASK):
         return duty["lifetime"]
-    return (role or {}).get("lifetime") or PER_ASK
+    return (role.get("lifetime") if role else None) or PER_ASK
 
 
-def rent_or_buy_of(role, duty=None):
+def rent_or_buy_of(role: Role | None, duty: Skill | None = None) -> bool:
     """借りるか買うかの判断を効かせるか。受け持ちの rent_or_buy、役の rent_or_buy の順に書いた物、どちらも無ければ効かせる（True）。"""
-    for x in (duty, role):
-        if x and x.get("rent_or_buy") is not None:
-            return x["rent_or_buy"]
+    for told in (duty.get("rent_or_buy") if duty else None, role.get("rent_or_buy") if role else None):
+        if told is not None:
+            return told
     return True
 
 
-def current(shape, name):
+def current(shape: Shape, name: str) -> str:
     """役の名前を今の名前に引き直す（前の名前 former_names なら今の役の名前。ほかはそのまま）。"""
     return name if not name or name in shape["roles"] else shape.get("former", {}).get(name, name)
 
 
-def entry(shape, name):
+def entry(shape: Shape, name: str | None) -> Role | None:
     """役の名前で引く役の項目か None。会社の形の [[roles]]（前の名前は今の役に引く）を先に、無ければ組み込みの役（shape の builtin。
     roleload.load が足す）。役の項目を名前で引く所は、ここを通す（組み込みの役の部署にも、起動の設定と役の本文が同じ道で効くように）。"""
     if not name:
@@ -194,7 +201,7 @@ def entry(shape, name):
     return shape["roles"].get(current(shape, name)) or shape.get("builtin", {}).get(name)
 
 
-def default(shape, builtin):
+def default(shape: Shape, builtin: str) -> tuple[str, str | None]:
     """--role を省いたときの役の名前と、止める訳。会社の形の default_role を先に、無ければ builtin。会社の形に役が書かれていて、
     その役が無ければ止める訳を返す（前は注記だけで、役の名前を英語で書いた会社では、どの役でもない「作業」の部署が役の本文も
     起動の設定も無いまま立った）。役を書いていない会社は builtin のまま止めない。ただし役が 1 つも読めず problems が有る（TOML が
@@ -208,7 +215,7 @@ def default(shape, builtin):
     return name, None
 
 
-def pick(shape, name, explicit):
+def pick(shape: Shape, name: str, explicit: bool) -> tuple[Role | None, str | None]:
     """役の名前から役の項目。(項目か None, 止める訳か None)。会社の形に役が書かれていて、名前を明示したのに無ければ止める
     （書き損じで設定が黙って効かないのを防ぐ）。明示していない既定の役が無いのはここでは止めない（--role を省いた道は、先に default が止める）。"""
     got = entry(shape, name)
@@ -217,7 +224,7 @@ def pick(shape, name, explicit):
     return got, None
 
 
-def seat_problem(shape, role_name, role, duties, name):
+def seat_problem(shape: Shape, role_name: str, role: Role | None, duties: Iterable[Skill], name: str) -> str | None:
     """受け持ちの席の役（lifetime = "always" で、会社の形の受け持ち [[skills]] の role に名指される役。担当）の部署を、その役の
     受け持ちの名前でない名前で立てようとしたら、止める訳。ほかは None。席の役は、部署の名前が受け持ちの名前のときだけ席なので、
     「<受け持ち>：<主題>」のような一度きりの仕事の名前で立てると、always の部署が誰の席でもないまま残る（my_notes のタスク 90b7d8。
@@ -225,7 +232,7 @@ def seat_problem(shape, role_name, role, duties, name):
     受け持ちに名指されない always の役（相談の社長室など）は、名前を問わない。"""
     if lifetime_at(role, duties, name) != ALWAYS:
         return None   # until-idle と per-ask の部署は、受け持ちの名前でなくても畳まれるので席を残さない
-    held = [s["name"] for s in duties if s.get("role") and current(shape, s["role"]) == current(shape, role_name)]
+    held = [s["name"] for s in duties if (owner := s.get("role")) and current(shape, owner) == current(shape, role_name)]
     if not held or name in held:
         return None
     other = shape.get("default_role")
@@ -239,7 +246,7 @@ def seat_problem(shape, role_name, role, duties, name):
 DUTY_SEP = "："
 
 
-def duty_of(skills, name):
+def duty_of(skills: Iterable[Skill], name: str | None) -> Skill | None:
     """部署の名前（name）で引く受け持ち（[[skills]] の項目）。名前が受け持ちの name と同じ物（always・until-idle の部署）を先に、無ければ名前の
     DUTY_SEP より前（長い方から）が受け持ちの name と同じ物（「<受け持ち>：<何をするか>」の一度きりの部署）。どちらも無ければ None。
     起動の設定（model・effort・settings）を引くときに使う（launch_flags・launch_key・settings_for）。"""
@@ -250,27 +257,29 @@ def duty_of(skills, name):
     return next((x for h in heads for x in skills if x.get("name") == h), None)
 
 
-def asked_of(skills, name):
+def asked_of(skills: Iterable[Skill], name: str | None) -> Skill | None:
     """部署の名前（name）で引く、頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask。tree.read_info が受け持ちの役の
     lifetime まで解いた物）。名前が until-idle の受け持ちの name と同じ物か、タスクごとの部署（per-ask の受け持ちの
     「<受け持ち>：<何をするか>」の部署。per_ask_name が名付ける）。どちらでもなければ None。"""
     duty = duty_of(skills, name)
-    life = duty.get("lifetime") if duty else None
+    if duty is None:
+        return None
+    life = duty.get("lifetime")
     return duty if life == PER_ASK or life == UNTIL_IDLE and duty["name"] == name else None
 
 
-def asked(duty):
+def asked(duty: Skill | None) -> typing.TypeGuard[Skill]:
     """受け持ち（tree.read_info の 1 件）が、頼まれたときだけ立てる物（lifetime が until-idle か per-ask）か。宛て方 --ask <会社>/<受け持ち> で
     その受け持ちの部署を立てる（deliver_target.find_target）。"""
-    return bool(duty) and duty.get("lifetime") in (UNTIL_IDLE, PER_ASK)
+    return duty is not None and duty.get("lifetime") in (UNTIL_IDLE, PER_ASK)
 
 
-def per_ask_name(duty_name, ask_id):
+def per_ask_name(duty_name: str, ask_id: str) -> str:
     """タスクごとの部署（lifetime = "per-ask" の受け持ち）の名前。「<受け持ち>：<タスク番号の終わり 6 字>」（ブランチ work/ask-<同じ 6 字> と揃える）。"""
     return f"{duty_name}{DUTY_SEP}{ask_id[-6:]}"
 
 
-def gh_user(repo_user, shape):
+def gh_user(repo_user: str | None, shape: Shape) -> tuple[str | None, str | None]:
     """部署の会話に渡す gh のアカウントと、注記。dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user。
     利用者のローカルの設定を先にするのは、commit された会社の形に書かれたアカウントは、ほかの人のものでありうるため。"""
     company = shape.get("gh_user")
@@ -284,12 +293,12 @@ class Membership:
     """会話の所属: 会社の名前（company）・受け持ち（duty。部署の名前と同じ name の [[skills]] の項目。無ければ None）・本社の窓口か
     （head_office）・寿命（lifecycle。属性 company.lifecycle）。"""
     company: str
-    duty: typing.Optional[dict] = None
+    duty: Skill | None = None
     head_office: bool = False
-    lifecycle: typing.Optional[str] = None
+    lifecycle: str | None = None
 
 
-def context(role_name, role, member, shared=None):
+def context(role_name: str, role: Role | None, member: Membership, shared: str | None = None) -> str:
     """フックが部署の会話の指示に足す文。member は会話の所属（Membership）。会社と役の 1 行に、受け持ち（duty。部署の名前と同じ name の受ける仕事 [[skills]] の項目が
     有れば）と、会社の共通の本文（shared。会社の形の shared_instructions。部署の会話だけ）と、役の本文（会社の形に役の項目と本文が
     有れば）を続ける。受け持ちを足すのは、役を 1 つ（担当）にして、受け持ちごとの
@@ -309,10 +318,13 @@ LIFETIME_LINES = {UNTIL_IDLE: "この受け持ちの寿命は until-idle（頼�
                   PER_ASK: "この受け持ちの寿命は per-ask（タスクごとに部署を立て、完了したら畳む）。"}
 
 
-def warnings(role, plugin="works-dispatch"):
+def warnings(role: Role | None, plugin: str = "works-dispatch") -> list[str]:
     """役の設定が、役を足すフックを持つこのプラグインを切っていれば、その注記。"""
-    plugins = ((role or {}).get("settings") or {}).get("enabledPlugins")
-    off = [k for k, v in (plugins.items() if isinstance(plugins, dict) else ()) if k.split("@")[0] == plugin and v is False]
+    settings = role.get("settings") if role else None
+    plugins = settings.get("enabledPlugins") if settings else None
+    if role is None or not isinstance(plugins, dict):
+        return []
+    off = [k for k, v in plugins.items() if k.split("@")[0] == plugin and v is False]
     return [f"役 {role['name']} の設定が {', '.join(off)} を切っているので、部署の会話に役の本文が足されない"] if off else []
 
 
@@ -320,7 +332,7 @@ def warnings(role, plugin="works-dispatch"):
 NO_TOKEN = "gh-user-not-logged-in"
 
 
-def env_line(user):
+def env_line(user: str) -> str:
     """SessionStart のフックが CLAUDE_ENV_FILE に足す 1 行。Claude Code は Bash のツールのコマンドごとに、このファイルをシェルのコードとして
     先に走らせる（hooks の文書 "Each Bash command runs the file's contents as shell code before the command itself"）ので、鍵の値は
     書かず、取り出すコマンドを書く。鍵はそのつど gh から取り出され、ファイルにも画面にも残らない。

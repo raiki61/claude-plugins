@@ -2,6 +2,10 @@
 窓口に名付ける。名付けてよいかの見分けはここが持ち、本社に書く属性の組み立ては desks.py、名前のぶつかりの確かめは reorg.py の物を使う。
 """
 
+from __future__ import annotations
+
+import typing
+
 import deptattrs
 import gitx
 from ports import term
@@ -10,8 +14,13 @@ import reorg
 import roster
 from nodes import provision
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from porttypes import Sessions
+    from wiring import Ports
 
-def auto_desk(a, ports, here, sid, survey):
+
+def auto_desk(a: argparse.Namespace, ports: Ports, here: str | None, sid: str | None, survey: roster.Survey) -> tuple[str | None, list[str]]:
     """--ask の依頼元の名付け。会社の形に desk_role が在る会社の本社で、まだ窓口でない会話（roster.place_name が None）が頼んだとき、
     --desk と同じ属性を本社に書いて窓口に名付ける（持ち主が新しい PC の本社で --desk を打ち忘れ、依頼元が会話の一覧の名前 my-notes-7b で
     書かれ、PC ごとに窓口の名前がずれた。タスク ee7368）。(名付けた窓口の名前か None, 注記の並び)。
@@ -31,12 +40,12 @@ def auto_desk(a, ports, here, sid, survey):
         return None, [f"注記: 本社のこの会話を窓口に名付けなかった（読めなかった: {e}）"]
 
 
-def _unnamed(why, more=""):
+def _unnamed(why: object, more: str = "") -> tuple[None, list[str]]:
     """窓口に名付けなかったときの (名前, 注記の並び)。"""
     return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{why}）{more}"]
 
 
-def _desk_refusal(ports, office, name, caller, survey):
+def _desk_refusal(ports: Ports, office: desks.Office, name: str, caller: desks.Caller, survey: roster.Survey) -> tuple[str | None, bool]:
     """この会話 caller を窓口 name に名付けない訳と、持ち主の会話が 2 つ以上居て機械が窓口を選べないか（pick）。名付けてよければ (空, False)。"""
     entry = next((s for items in survey.sessions.values() for s in items if s.get("sessionId") == caller.session), None)
     held = office.attrs.pid
@@ -46,21 +55,23 @@ def _desk_refusal(ports, office, name, caller, survey):
         return f"この会話は持ち主と話す会話でない（会話の一覧の kind が {entry.get('kind') or '-'}）", False
     if held and held != str(caller.pid) and ports.running_chat(held):
         return f"窓口 {name} の会話（処理 {held}）が動いている", False
-    others = _other_owner_talks(ports, survey.sessions, caller.session, ports.git.common_dir(office.root))
+    common = ports.git.common_dir(office.root)
+    assert common is not None   # 本社の場所は、_auto_desk が git の共通の場所から引いた物
+    others = _other_owner_talks(ports, survey.sessions, caller.session, common)
     if others:
         return f"本社にほかの会話（{', '.join(others)}）も居て、どれが窓口か見分けられない", True
     clash = reorg.name_clash(survey.companies, office.root, name, ports.git)
     return clash and f"「{name}」という名前の部署がもう在る（{clash}）", False
 
 
-def _other_owner_talks(ports, sessions_, sid, common):
+def _other_owner_talks(ports: Ports, sessions_: Sessions, sid: str | None, common: str) -> list[str]:
     """本社で動いている、持ち主と話す会話（会話 sid のほか）の名前の並び。"""
     return sorted({s.get("name") or s.get("sessionId") or "-" for items in sessions_.values() for s in items
                    if s.get("sessionId") != sid and s.get("kind") == "interactive" and s.get("state") not in roster.FALLEN
                    and desks.at_office(ports, s.get("cwd"), common)})
 
 
-def _auto_desk(a, ports, here, sid, survey):
+def _auto_desk(a: argparse.Namespace, ports: Ports, here: str, sid: str, survey: roster.Survey) -> tuple[str | None, list[str]]:
     """auto_desk の本体。git か会社の形を読めなければ gitx.GitError か OSError。"""
     common = ports.git.common_dir(here)
     if not common or not desks.at_office(ports, here, common):

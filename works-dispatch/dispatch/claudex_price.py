@@ -5,6 +5,8 @@
 （2026-12-22 に読んだ）。部品の値段表の写し（rent-or-buy/prompt_cache/snapshot.json）と食い違えば試験（tests/test_rentx.py）が落ちる。
 """
 
+from __future__ import annotations
+
 import re
 
 CACHE_WRITE_RATE = {300: 1.25, 3600: 2.0}   # 寿命の秒 → 倍率
@@ -19,7 +21,7 @@ CACHE_READ_RATE = max(CACHE_READ_RATES.values())
 _TAIL = re.compile(r"(-\d{8})?(-v\d+(:\d+)?)?(\[[^\]]*\])?$")   # モデルの名前の後ろに付く日付・版（-v1:0）・文脈の長さの印（[1m]）
 
 
-def read_rate(model):
+def read_rate(model: str | None) -> float | None:
     """そのモデルのキャッシュの読みの値段の、入力の値段への倍率。後ろの日付・版・[1m] を除いた名前が表に無ければ None（名前の頭が同じだけの別の
     モデルの値段を当てない。呼ぶ側は CACHE_READ_RATE で計算し、知らないモデルだったことを残す）。"""
     return CACHE_READ_RATES.get(_TAIL.sub("", model or "", count=1))

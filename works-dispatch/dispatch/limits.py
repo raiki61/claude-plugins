@@ -33,6 +33,8 @@ TOML を読む tomllib（3.11 から）が無いため。タブバーから呼�
 コマンド全体は、herdr のタブバーから呼ぶときは、herdr の設定の秒（雛形 templates/herdr-tab-bar.toml）が打ち切る。
 """
 
+from __future__ import annotations
+
 import argparse
 import datetime
 import json
@@ -41,6 +43,7 @@ import os
 import pathlib
 import sys
 import time
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from kit import filex, timex  # noqa: E402
@@ -50,6 +53,12 @@ import limits_store  # noqa: E402
 import limits_tabbar  # noqa: E402
 from vendor import claude_auth  # noqa: E402
 from vendor.multi_account_lib import settings as ma_settings, usage as ma_usage  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from accounttypes import AccountLike, FailNote, LoginRecord, PlanInfo
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from vendor.multi_account_lib.usage import Snapshot, SnapshotWindow, WindowName
+    from _typeshed import StrPath
 
 # 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account_lib/usage.py。正本はリポジトリの libs/multi-account/）に在る。
 # ここからも同じ名前で読めるようにする
@@ -66,22 +75,22 @@ for _s in (sys.stdout, sys.stderr):
 HERE = pathlib.Path(__file__).resolve().parent
 
 
-def _when(fail):
+def _when(fail: FailNote) -> str:
     at = fail.get("at")
     return timex.local(at) if _num(at) else "?"
 
 
-def problems(accounts, limits_dir, now):
+def problems(accounts: Iterable[AccountLike], limits_dir: StrPath, now: float) -> list[str]:
     """使用率の控えの、当てにならない所の注記の並び（取り直しの失敗・タブバーに出せない訳・古い控え・知らない状態の値）。--tree と --check が出す。"""
-    out = []
+    out: list[str] = []
     for a in accounts:
         if not a.limits:
             continue
-        snap = filex.read_dict(pathlib.Path(limits_dir) / f"{a.name}.json")
+        snap = limits_probe.read_kept(pathlib.Path(limits_dir) / f"{a.name}.json")
         fail = limits_store.failure(limits_dir, a.name)
         if fail:
             out.append(f"アカウント {a.name} の使用率の取り直しが失敗している（{_when(fail)}: {fail.get('reason')}。probe.log に続きがある）")
-        unseen = filex.read_dict(pathlib.Path(limits_dir) / limits_entry.SHOW_FAILED.format(a.name))
+        unseen = typing.cast("FailNote | None", filex.read_dict(pathlib.Path(limits_dir) / limits_entry.SHOW_FAILED.format(a.name)))
         if unseen:
             out.append(f"アカウント {a.name} の使用率を herdr のタブバーに出せていない（最後の失敗は {_when(unseen)}: {unseen.get('reason')}）")
         if stale(snap, now):
@@ -92,7 +101,7 @@ def problems(accounts, limits_dir, now):
     return out
 
 
-def expiry_notes(accounts, env, platform=sys.platform, note=claude_auth.expiry_note):
+def expiry_notes(accounts: Iterable[AccountLike], env: Mapping[str, str], platform: str = sys.platform, note: Callable[[str], str | None] = claude_auth.expiry_note) -> list[str]:
     """利用者が Keychain に書いたトークンの、切れる日が近い・過ぎた見込みの注記の並び。--tree が出す。
 
     見る項目は、取り直し（probe_all）が最初に探す項目（keychain_service の名か、設定のフォルダから導いた名）。
@@ -110,7 +119,7 @@ def expiry_notes(accounts, env, platform=sys.platform, note=claude_auth.expiry_n
     return out
 
 
-def _left(sec):
+def _left(sec: float) -> str:
     sec = math.floor(sec)
     if sec <= 0:
         return "0m"
@@ -118,7 +127,7 @@ def _left(sec):
     return f"{d}d{h}h" if d else f"{h}h{m}m" if h else f"{m}m"
 
 
-def render(name, snap, now, fail=None):
+def render(name: str, snap: Snapshot | None, now: float, fail: FailNote | None = None) -> str:
     """1 アカウントぶんの 1 行。例: "p1 5h 38% 1h4m  7d 32% 2d4h"。どの控えでも空にしない。
 
     80% 以上の枠は "%!"。切り替わりの過ぎた枠は 0% と読み、取り直すまで残り時間を付けない。
@@ -127,77 +136,80 @@ def render(name, snap, now, fail=None):
     控えが古い（stale）と後ろに「古い」、取り直しの失敗（fail）が控えより新しいと「取り直し失敗」を足す（訳は --tree が出す）。
     """
     tags = (["古い"] if stale(snap, now) else []) + (
-        ["取り直し失敗"] if fail and _num(fail.get("at"))
-        and fail["at"] >= ((snap.get("updated_at") or 0) if isinstance(snap, dict) else 0) else [])
+        ["取り直し失敗"] if fail and _num(failed := fail.get("at"))
+        and failed >= ((snap.get("updated_at") or 0) if isinstance(snap, dict) else 0) else [])
     parts = []
-    for label, key in (("5h", "five_hour"), ("7d", "seven_day")):
+    windows: tuple[tuple[str, WindowName], ...] = (("5h", "five_hour"), ("7d", "seven_day"))
+    for label, key in windows:
         w = snap.get(key) if isinstance(snap, dict) else None
-        if not isinstance(w, dict) or not _num(w.get("used_percentage")):
+        if not isinstance(w, dict) or not _num(used := w.get("used_percentage")):
             continue
         at = w.get("resets_at")
         live = _num(at) and at > now
-        p = 0 if _num(at) and not live else math.floor(w["used_percentage"] + 0.5)
+        p = 0 if _num(at) and not live else math.floor(used + 0.5)
         text = f"{label} {p}{'%!' if p >= 80 else '%'}"
-        parts.append(text + (f" {_left(at - now)}" if live else ""))
+        parts.append(text + (f" {_left(at - now)}" if _num(at) and live else ""))
     return f"{name} " + "  ".join((parts or ["値なし"]) + tags)
 
 
-def _newer(o, n):
+def _newer(o: SnapshotWindow | None, n: SnapshotWindow | None) -> SnapshotWindow | None:
     """5 時間の枠の新しい方。切り替わりの後の枠が新しい。同じ枠なら高い方（枠の中で使用率は下がらない）。"""
     if n is None:
         return o
-    if o is None or not _num(o.get("resets_at")):
+    if o is None or not _num(old_at := o.get("resets_at")):
         return n
-    if not _num(n.get("resets_at")):
+    if not _num(new_at := n.get("resets_at")):
         return o
-    if n["resets_at"] > o["resets_at"]:
+    if new_at > old_at:
         return n
-    if n["resets_at"] == o["resets_at"] and n.get("used_percentage", 0) > o.get("used_percentage", 0):
-        return n
+    if new_at == old_at:
+        used, was = n.get("used_percentage", 0), o.get("used_percentage", 0)
+        assert used is not None and was is not None   # 切り替わりの時刻の在る枠は、使用率も持つ（Claude Code の statusline と probe）
+        return n if used > was else o
     return o
 
 
-def _bare(w):
+def _bare(w: SnapshotWindow | None) -> SnapshotWindow | None:
     """statusline の枠 w の、控えに書く 2 つのフィールドだけの写し。枠の形でなければ None。"""
     return {"used_percentage": w.get("used_percentage"), "resets_at": w.get("resets_at")} if isinstance(w, dict) else None
 
 
-def _five_hour(old, new, now):
+def _five_hour(old: SnapshotWindow | None, new: SnapshotWindow | None, now: float) -> SnapshotWindow | None:
     """5 時間の枠: 新しい方（_newer）を採り、採った値が変わったときだけ updated_at を今にする。"""
     w = _newer(old, new)
-    if w is None or old is not None and all(w.get(k) == old.get(k) for k in ("resets_at", "used_percentage")):
+    if w is None or old is not None and _bare(w) == _bare(old):
         return w
     return {**w, "updated_at": now}
 
 
-def _seven_day(old, new, now):
+def _seven_day(old: SnapshotWindow | None, new: SnapshotWindow | None, now: float) -> SnapshotWindow | None:
     """7 日の枠: 大きさで採らない。移動する窓なので古い使用が抜けると下がり、放置した会話の古い高い値が probe の測った今の値を潰すため。
     枠が進んだときと、控えに無いときだけ書く。"""
-    ahead = old is None or new and _num(new.get("resets_at")) and _num(old.get("resets_at")) and new["resets_at"] > old["resets_at"]
+    ahead = old is None or new and _num(new_at := new.get("resets_at")) and _num(old_at := old.get("resets_at")) and new_at > old_at
     return {**new, "updated_at": now} if new and ahead else old
 
 
-def merge_statusline(old, rate_limits, now):
+def merge_statusline(old: Snapshot | None, rate_limits: Snapshot | None, now: float) -> Snapshot | None:
     """statusline の rate_limits を控えに取り込んだ形を返す。何も変わらなければ None（書かない）。
 
     statusline の値は、その会話が最後に受けた応答の値で、放置した会話は古い値を渡し続ける。そこで上書きせず枠ごとに見る
     （_five_hour・_seven_day）。updated_at は「値が最後に動いた時刻」で、probe はこれで古さを測る。
     """
-    rl = rate_limits if isinstance(rate_limits, dict) else {}
+    rl: Snapshot = rate_limits if isinstance(rate_limits, dict) else {}
     if not rl.get("five_hour") and not rl.get("seven_day"):
         return None
-    o = old if isinstance(old, dict) else {}
+    o: Snapshot = old if isinstance(old, dict) else {}
     w5 = _five_hour(o.get("five_hour"), _bare(rl.get("five_hour")), now)
     w7 = _seven_day(o.get("seven_day"), _bare(rl.get("seven_day")), now)
     if w5 == o.get("five_hour") and w7 == o.get("seven_day"):
         return None
-    got = {"five_hour": w5, "seven_day": w7, "updated_at": now}
+    got: Snapshot = {"five_hour": w5, "seven_day": w7, "updated_at": now}
     if o.get("unknown"):
         got["unknown"] = o["unknown"]   # probe の見た知らない状態の値。statusline は状態を渡さないので、次の probe まで残す
     return got
 
 
-def account_for(accounts, env):
+def account_for(accounts: Iterable[AccountLike], env: Mapping[str, str]) -> str | None:
     """statusline を動かしている Claude Code の設定のフォルダ（CLAUDE_CONFIG_DIR、無ければ ~/.claude）から、アカウントの名前を返す。
 
     設定に config_dir を書かないアカウントは、既定のフォルダ（~/.claude）のアカウントとして数える。どれにも当たらなければ None。
@@ -223,7 +235,7 @@ NO_PLAN = ("{record} からプラン（Claude Code のログインの記録 oaut
            "（例 plan = \"default_claude_max_20x\"。教わった値として出す）")
 
 
-def plan_record(account, env):
+def plan_record(account: AccountLike, env: Mapping[str, str]) -> str:
     """Claude Code がログインの記録（oauthAccount）を書くファイル。設定のフォルダの .claude.json、フォルダを書かないアカウントは
     ~/.claude.json（account_for と同じく、既定のフォルダのアカウントとして数える）。"""
     if account.config_dir:
@@ -231,7 +243,7 @@ def plan_record(account, env):
     return os.path.join(env.get("HOME") or str(pathlib.Path.home()), ".claude.json")
 
 
-def plan_of(account, env):
+def plan_of(account: AccountLike, env: Mapping[str, str]) -> PlanInfo:
     """1 アカウントのプラン。{"name", "tier", "type", "fetched_at", "source", "told", "record", "reason"}。tier が None なら reason に訳を書く。
 
     tier は Claude Code が記録する organizationRateLimitTier（例 default_claude_max_20x）、type は organizationType（例 claude_max）。
@@ -242,16 +254,17 @@ def plan_of(account, env):
     """
     record = plan_record(account, env)
     told = account.plan
-    out = {"name": account.name, "tier": None, "type": None, "fetched_at": None, "source": None, "told": told,
+    out: PlanInfo = {"name": account.name, "tier": None, "type": None, "fetched_at": None, "source": None, "told": told,
            "record": record, "reason": None}
     if not account.limits:
         out["reason"] = "使用率の枠の無いアカウント（設定の limits = false）で、プランは無い"
         return out
-    o = (filex.read_dict(record) or {}).get("oauthAccount")
-    tier = o.get("organizationRateLimitTier") if isinstance(o, dict) else None
+    kept = (filex.read_dict(record) or {}).get("oauthAccount")
+    o: LoginRecord = typing.cast("LoginRecord", kept if isinstance(kept, dict) else {})
+    tier = o.get("organizationRateLimitTier")
     if not tier or not isinstance(tier, str):
         if told:
-            out.update(tier=told, source="told")
+            out.update({"tier": told, "source": "told"})
             return out
         login = (f"CLAUDE_CONFIG_DIR={account.config_dir} " if account.config_dir else "") + "claude auth login"
         out["reason"] = NO_PLAN.format(record=record, login=login)
@@ -261,11 +274,11 @@ def plan_of(account, env):
         fetched = datetime.datetime.fromtimestamp(at / 1000).astimezone().isoformat(timespec="seconds") if _num(at) else None
     except (OverflowError, OSError, ValueError):
         fetched = None   # 壊れた時刻で、ほかのアカウントの行まで落とさない
-    out.update(tier=tier, type=o.get("organizationType"), fetched_at=fetched, source="record")
+    out.update({"tier": tier, "type": o.get("organizationType"), "fetched_at": fetched, "source": "record"})
     return out
 
 
-def render_plan(p):
+def render_plan(p: PlanInfo) -> str:
     """plan_of の 1 件を 1 行にする。例: "p1 default_claude_max_20x（claude_max） 2026-10-15T09:00:00+09:00 時点"。"""
     if not p["tier"]:
         return f"{p['name']} 分からない: {p['reason']}"
@@ -277,7 +290,7 @@ def render_plan(p):
     return f"{p['name']} {p['tier']}{kind}{when}{differs}"
 
 
-def main(argv=None, env=os.environ, stdin=sys.stdin):
+def main(argv: Sequence[str] | None = None, env: Mapping[str, str] = os.environ, stdin: typing.IO[str] = sys.stdin) -> int:
     a = _parse_args(argv)
     got = _load_accounts(a, env)
     if got is None:
@@ -285,7 +298,7 @@ def main(argv=None, env=os.environ, stdin=sys.stdin):
     accts, limits_dir = got
     now = time.time()
     if a.cmd == "show":
-        snap = filex.read_dict(pathlib.Path(limits_dir) / f"{a.name}.json")
+        snap = limits_probe.read_kept(pathlib.Path(limits_dir) / f"{a.name}.json")
         print(render(a.name, snap, now, limits_store.failure(limits_dir, a.name)))
     elif a.cmd == "probe":
         limits_probe.probe_all(accts, limits_dir, now, limits_probe.Asker(env))
@@ -299,7 +312,7 @@ def main(argv=None, env=os.environ, stdin=sys.stdin):
     return 0
 
 
-def _parse_args(argv):
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     """コマンドの引数の表を組んで読む。"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
@@ -313,7 +326,7 @@ def _parse_args(argv):
     return ap.parse_args(argv)
 
 
-def _load_accounts(a, env):
+def _load_accounts(a: argparse.Namespace, env: Mapping[str, str]) -> tuple[Sequence[AccountLike], str] | None:
     """(アカウントの並び, 使用率の控えの置き場)。読めなければ理由を出して None。"""
     if a.accounts and a.cmd != "herdr-config":
         try:
@@ -330,10 +343,10 @@ def _load_accounts(a, env):
     return cfg.accounts, cfg.limits_dir
 
 
-def _record(accts, limits_dir, env, stdin, now):
+def _record(accts: Iterable[AccountLike], limits_dir: str, env: Mapping[str, str], stdin: typing.IO[str], now: float) -> None:
     """statusline の入力から使用率の控えを書く（読めない回・控えを取らないアカウントは書かない）。"""
     try:
-        rate_limits = json.load(stdin).get("rate_limits")
+        rate_limits: Snapshot | None = json.load(stdin).get("rate_limits")   # 枠の形は控えと同じ
     except (ValueError, AttributeError):
         return  # statusline の入力が読めない回は書かない。statusline の表示を止めない
     name = account_for(accts, env)
@@ -341,13 +354,13 @@ def _record(accts, limits_dir, env, stdin, now):
     if acct is None or not acct.limits:
         return
     path = pathlib.Path(limits_dir) / f"{name}.json"
-    snap = merge_statusline(filex.read_dict(path), rate_limits, now)
+    snap = merge_statusline(limits_probe.read_kept(path), rate_limits, now)
     if snap is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         limits_store.write_json(path, snap)
 
 
-def _herdr_config(accts, limits_dir):
+def _herdr_config(accts: Sequence[AccountLike], limits_dir: str) -> int:
     """herdr の tab_bar_right の設定を出し、アカウントの写しを書く。終わりの値。"""
     try:
         snapshot = pathlib.Path(limits_dir) / limits_store.SNAPSHOT_NAME

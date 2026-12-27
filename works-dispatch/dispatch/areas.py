@@ -16,7 +16,10 @@
 --goal-move はその目標の最初の行が在る受信箱。
 """
 
+from __future__ import annotations
+
 import re
+import typing
 
 import goals as GS
 from nodes import deliver
@@ -25,8 +28,14 @@ from taskcore import area as A
 from taskcore import goal as G
 from taskcore import views as V
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Mapping
+    from taskcore.viewtypes import Area, Goal, LogRow
+    from wiring import Ports
 
-def _area(areas, key, what="領域"):
+
+def _area(areas: Mapping[str, Area], key: str | None, what: str = "領域") -> str | None:
     """領域の id か、引けなければ誤りを出して None。"""
     aid, hits = A.resolve(areas, key)
     if aid is None:
@@ -35,7 +44,7 @@ def _area(areas, key, what="領域"):
     return aid
 
 
-def _active_area(areas, key, hint=""):
+def _active_area(areas: Mapping[str, Area], key: str | None, hint: str = "") -> str | None:
     """使っている領域の id。引けないか archived なら、訳（archived の訳の後ろに hint）を出して None。"""
     aid = _area(areas, key)
     if aid is not None and areas[aid]["status"] != A.ACTIVE:
@@ -44,9 +53,9 @@ def _active_area(areas, key, hint=""):
     return aid
 
 
-def _fields(a):
+def _fields(a: argparse.Namespace) -> tuple[LogRow | None, str | None]:
     """--title・--text・--order・--area-status から、行に書くフィールド。誤りなら (None, 文)。"""
-    row = {}
+    row: LogRow = {}
     stop = GS.title_and_text(a, row)
     if stop:
         return stop
@@ -62,7 +71,7 @@ def _fields(a):
     return row, None
 
 
-def add(a, ports, cwd):
+def add(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--area-add <題>。終了の値を返す。"""
     title = " ".join((a.area_add or "").split())
     if not title:
@@ -83,7 +92,7 @@ def add(a, ports, cwd):
         return 2
     origin = GS.origin_of(ports, cwd)
     aid = A.new_id(areas)
-    row = {"id": aid, "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), "title": title, "status": A.ACTIVE, **fields, "from": origin}
+    row: LogRow = {"id": aid, "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), "title": title, "status": A.ACTIVE, **fields, "from": origin}
     if a.dry_run:
         print(f"領域を立てる: {title}（--dry-run なので書いていない）")
         return 0
@@ -92,7 +101,7 @@ def add(a, ports, cwd):
     return 0
 
 
-def change(a, ports, cwd):
+def change(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--area-set <領域>。終了の値を返す。"""
     got = GS.inbox_rows(ports, cwd)
     if got is None:
@@ -123,7 +132,7 @@ def change(a, ports, cwd):
     return 0
 
 
-def link(a, ports, cwd):
+def link(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--area-link <タスク番号> --area <領域>|-。終了の値を返す。"""
     if a.area is None:
         print("止めた: --area-link は --area <領域>（結ぶ・結び直す）か --area -（外す）と一緒に打つ")
@@ -134,7 +143,7 @@ def link(a, ports, cwd):
     here, inboxes, rows = got
     areas = A.project(rows)
     ask_id, err = GS._ask_id(ledger.build(rows)["tasks"], a.area_link)
-    if err:
+    if ask_id is None:
         print(err)
         return 2
     now = A.links(rows, areas).get(ask_id)
@@ -145,7 +154,9 @@ def link(a, ports, cwd):
     if gone and now is None:
         print(f"タスク {ask_id} はどの領域にも直に結ばれていない（書いていない）")
         return 0
-    what = f"領域 {aid}（{areas[aid]['title']}）に結ぶ" if aid else f"領域 {now}（{areas[now]['title']}）から外す"
+    tie = aid or now
+    assert tie is not None   # 結ぶ先も今の結びも無い形は、上で返した
+    what = f"領域 {tie}（{areas[tie]['title']}）" + ("に結ぶ" if aid else "から外す")
     if a.dry_run:
         print(f"タスク {ask_id} を{what}（--dry-run なので書いていない）")
         return 0
@@ -156,7 +167,7 @@ def link(a, ports, cwd):
     return 0
 
 
-def _move_refused(g, gid, by_owner):
+def _move_refused(g: Goal, gid: str, by_owner: bool) -> int | None:
     """目標 g（id は gid）を領域へ移せなければ、訳を出して終了の値。移せれば None。"""
     if g["source"] == G.OWNER and not by_owner:
         return GS._refuse_owner("持ち主の目標を領域へ移す")
@@ -166,7 +177,7 @@ def _move_refused(g, gid, by_owner):
     return None
 
 
-def move(a, ports, cwd):
+def move(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--goal-move <目標> --area <領域> [--by-owner]。終了の値を返す。"""
     if a.area is None:
         print("止めた: --goal-move は --area <移す先の領域> と一緒に打つ")
@@ -198,7 +209,7 @@ def move(a, ports, cwd):
     return 0
 
 
-def show(a, ports, cwd):
+def show(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--areas [--all]。終了の値を返す。"""
     got = GS.inbox_rows(ports, cwd)
     if got is None:
@@ -207,13 +218,12 @@ def show(a, ports, cwd):
     areas = A.project(rows)
     view = ledger.build(rows)
     tasks = view["tasks"]
-    keep = (lambda x: True) if a.all else (lambda x: x["status"] == A.ACTIVE)
-    shown = sorted((x for x in areas.values() if keep(x)), key=A.sort_key)
+    shown = sorted((x for x in areas.values() if a.all or x["status"] == A.ACTIVE), key=A.sort_key)
     if not shown:
         print("領域は無い（--area-add <題> で立てる）" if not areas else "使っている領域は無い（--all で archived も出す）")
         return 0
     owner, state = V.assign(tasks, A.ties(rows, areas)), V.states(rows, view)
-    count = {}
+    count: dict[str, int] = {}
     for i, aid in owner.items():
         if state[i] not in V.CLOSED:
             count[aid] = count.get(aid, 0) + 1

@@ -10,6 +10,8 @@
 読む手: read_view（ログをたどる）・questions・model・holder_at・gist_of・inbox_for（タスク番号から受信箱を引く）。
 """
 
+from __future__ import annotations
+
 import os
 import re
 import typing
@@ -23,8 +25,16 @@ from taskcore import questions as Q
 from taskcore import views as V
 from taskcore.questions import OWNER
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from taskcore.viewtypes import LedgerView, LogRow, Question
+    from taskcore.pagetypes import Page
+    from taskcore.questions import OwnerQuestions
+    CommonDir = Callable[[str], str | None]
+    TextReader = Callable[[str | None], str | None]
 
-def _last_holder(item):
+
+def _last_holder(item: str) -> re.Match[str] | None:
     """箇条の 1 件の、最後に始まる「担当者:」の当たり。finditer は重ならない当たりしか返さず、問いが「担当者:」の字を含むと最初の当たりが
     行末まで食って持ち主の字を取り違えるので、始まりを 1 字ずつ送って探し直す。"""
     last, pos = None, 0
@@ -33,7 +43,7 @@ def _last_holder(item):
     return last
 
 
-def holder_at(line):
+def holder_at(line: str) -> tuple[int, str] | None:
     """箇条の 1 行の末尾の「担当者: <名前>」→ (「担当者」の字の始まりの位置, 名前)。末尾に無ければ None。本文のパネルの未解決の質問の札
     （mdview.outline の holder）に渡す。読み方は結果報告の書き方（deliver_front.render_open）を知る deliver_legacy.HOLDER_RE の 1 か所に寄せる。"""
     last = _last_holder(line)
@@ -42,7 +52,7 @@ def holder_at(line):
     return None
 
 
-def owner_questions_of(text):
+def owner_questions_of(text: str) -> list[tuple[str, str | None, str]] | None:
     """結果報告のファイルから、担当者が持ち主の未解決の質問の並び [(choose か confirm, 問い, 重大度〔P0〜P2。書かなければ P2〕)]。受信箱に置いた要約は、頭書きの [[open]] を
     本文の「## 未解決の質問」の箇条（`- 問い 担当者: 持ち主（価値で選ぶ）`）に直してあるので、そこをログの holders と同じ割り方
     （deliver_legacy.open_items）で読む。頭書きの [[open]] が残っている物はそちらを読む。読めなければ None。"""
@@ -52,11 +62,11 @@ def owner_questions_of(text):
     if isinstance(data.get("open"), list):
         return [(OWNER[q["holder"].strip()], " ".join(str(q.get("question") or "").split()), Q.severity_value(q.get("severity"))) for q in data["open"]
                 if isinstance(q, dict) and OWNER.get(str(q.get("holder") or "").strip())]
-    out = []
+    out: list[tuple[str, str | None, str]] = []
     for item in deliver_legacy.open_items(deliver.parse(body, {deliver.OPEN}).get(deliver.OPEN) or ""):
         last = _last_holder(item)   # 担当者は行の末尾に付く（deliver_front.render_open）ので、最後の「担当者:」から読む
         kind = OWNER.get(last.group(1).strip()) if last else None
-        if kind:
+        if last and kind:
             head = item[:last.start()]
             level = deliver_front.SEVERITY_TAIL_RE.search(head)   # 担当者の前の重大度の札（deliver_front.render_open）。問いの字には入れない
             if level:
@@ -65,10 +75,12 @@ def owner_questions_of(text):
     return out
 
 
-_READ = {}   # 要約のファイルの字を、パスと更新時刻と大きさで覚える（見ている人が居る間、作り直しのたびに千件余りを読み直さない）
+_READ: dict[str, tuple[tuple[int, int], str]] = {}   # 要約のファイルの字を、パスと更新時刻と大きさで覚える（見ている人が居る間、作り直しのたびに千件余りを読み直さない）
 
 
-def read_text(path):
+def read_text(path: str | None) -> str | None:
+    if path is None:
+        return None
     try:
         st = os.stat(path)
         key = (st.st_mtime_ns, st.st_size)
@@ -85,15 +97,15 @@ def read_text(path):
 
 # ---- --board の射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5） ----
 
-def _owner_qs(read):
+def _owner_qs(read: TextReader) -> OwnerQuestions:
     """要約のファイルのパス → 持ち主の未解決の質問の並び（owner_questions_of）か、読めなければ None。芯（taskcore）に渡す読み手。"""
-    def get(path):
+    def get(path: str | None) -> list[tuple[str, str | None, str]] | None:
         text = read(path)
         return owner_questions_of(text) if text is not None else None
     return get
 
 
-def gist_of(text):
+def gist_of(text: str) -> str | None:
     """結果報告の要約の字から、結論の頭の 1 行（お知らせの完了の行に添える。箇条の印と引用の印は外す）。結論が無いか空なら None。読み方は
     --deliver が要約を読む deliver_front.front・deliver.parse と同じ（頭書きを外し、「## 結論」か行の頭の「結論:」で始まる項目）。"""
     _, body, problems = deliver_front.front(text)
@@ -106,32 +118,32 @@ def gist_of(text):
     return None
 
 
-def _gist(read):
+def _gist(read: TextReader) -> Callable[[str], str | None]:
     """要約のファイルのパス → 結論の 1 行（gist_of）か None。芯（taskcore.views.model）に渡す読み手。"""
-    def get(path):
+    def get(path: str) -> str | None:
         text = read(path)
         return gist_of(text) if text is not None else None
     return get
 
 
-def questions(rows, view, read=read_text):
+def questions(rows: Sequence[LogRow], view: LedgerView, read: TextReader = read_text) -> list[Question]:
     """taskcore.questions.questions に、要約のファイルを read で読む読み手を付けて呼ぶ。"""
     return Q.questions(rows, view, _owner_qs(read))
 
 
 class Reading(typing.NamedTuple):
     """たどって読んだログとその射影（read_view の答え）。inboxes は受信箱の並び、rows はログの行、view は rows を木にした射影（ledger.build）。"""
-    inboxes: list
-    rows: list
-    view: dict
+    inboxes: list[str]
+    rows: list[LogRow]
+    view: LedgerView
 
 
-def model(got, now, notes=(), read=read_text):
+def model(got: Reading, now: float, notes: Sequence[str] = (), read: TextReader = read_text) -> Page:
     """読んだログ got（Reading）から taskcore.views.model を、要約のファイルを read で読む読み手を付けて呼ぶ。"""
     return V.model(got.rows, got.view, now, V.Reader(_owner_qs(read), _gist(read)), V.Origin(got.inboxes, notes))
 
 
-def read_view(starts, common_dir):
+def read_view(starts: Sequence[str], common_dir: CommonDir) -> Reading:
     """打った場所の会社の受信箱から --todo と同じくログをたどって読んだ Reading を返す。--board の Snapshot（boardsnap）と、
     MCP の stdio（mcp_stdio。毎回読み直す）が使う。"""
     inboxes, rows = todo.inboxes_from(starts, common_dir)
@@ -139,11 +151,11 @@ def read_view(starts, common_dir):
     return Reading(inboxes, rows, view)
 
 
-def inbox_for(starts, common_dir):
+def inbox_for(starts: Sequence[str], common_dir: CommonDir) -> Callable[[str], tuple[str, str] | None]:
     """タスク番号 → (受けた会社の受信箱, 頼んだ会社の受信箱) か None を返す関数（受け口の層の inbox_for。設計の 3 の「書く先と読む先」）。
     受けた会社は、そのタスクの ask の行の宛先（to.company。断られた行〔status が failed〕の宛先は、ほかに行が無いときだけ。幾つも在れば最初の頼み）の名前の受信箱。読んだ受信箱に無ければ、ask の行の在る受信箱。頼んだ会社は、
     ask の行の在る受信箱のうち受けた会社でない物（無ければ受けた会社と同じ）。"""
-    def find(tid):
+    def find(tid: str) -> tuple[str, str] | None:
         inboxes, _ = todo.inboxes_from(starts, common_dir)
         holding, asks = [], []
         for inbox in inboxes:
@@ -154,7 +166,7 @@ def inbox_for(starts, common_dir):
         if not holding:
             return None
         asks.sort(key=lambda r: (r.get("status") == "failed", r.get("at") or 0))   # どの会社から読み始めても同じ答えにする
-        named = [r["to"]["company"] for r in asks if r["to"].get("company")]
+        named = [to["company"] for r in asks if isinstance(to := r.get("to"), dict) and to.get("company")]
         company = named[0] if named else None
         dest = next((x for x in inboxes if company and ledger.company_of_inbox(x) == company), holding[0])
         return dest, next((x for x in holding if x != dest), dest)

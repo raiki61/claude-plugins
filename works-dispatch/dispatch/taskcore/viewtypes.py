@@ -8,9 +8,183 @@
 from __future__ import annotations
 
 import typing
-from collections.abc import Mapping
 
-LogRow = Mapping[str, typing.Any]   # ログの 1 行（JSON の物のまま）。どのフィールドも、無い・形の違うことがある
+
+class RowParty(typing.TypedDict, total=False):
+    """行の from・to・by・boss・cause_boss（だれが・どこで）。行の種類で在るフィールドが違う。"""
+
+    company: str
+    name: str | None
+    role: str | None
+    branch: str | None
+    session: str | None
+    account: str | None
+    pane: str | None
+    place: str          # 打った場所（作業場のパス。handover の行では worktree の git の置き場）
+    path: str | None    # 作業場のパス（to の行。立てられなかった部署は None）
+    wake: str | None    # 待ち受けの宛先「会社/名前」
+    inbox: str | None   # 依頼元の受信箱（boss・cause_boss）
+    ask: str            # 回した先のタスク（前の版の taken の行の to）
+    former: list[str]   # ここから下は handover の started の行の from
+    names: list[str]
+    head: bool | None   # 前の場所が本社の窓口か
+    attrs: dict[str, str]
+    pos: int | None
+    end: int
+
+
+class HolderRow(typing.TypedDict):
+    """結果報告の行の holders の 1 件（未解決の質問の担当者。作るのは deliver_front.holders_of）。"""
+
+    holder: str
+    ask: str | None
+    of: typing.NotRequired[str]
+    severity: typing.NotRequired[str]
+
+
+class Review(typing.TypedDict, total=False):
+    """main に入れる前の見直し（要約の頭書きの [review] を写した物）。"""
+
+    by: str
+    verdict: str
+    why: str
+
+
+class SettledAnswer(typing.TypedDict, total=False):
+    """--settle --answer で持ち主の答えを届けた先と届け方（settled の行の answer）。"""
+
+    to: str
+    id: str
+    file: str
+    status: str
+    detail: str | None
+
+
+class ConsultReply(typing.TypedDict, total=False):
+    """compact の焦点の問いへの会話の答え（keepalive の行の answer。wake_compact.reply_answer）。"""
+
+    go: bool
+    why: str
+    prep: dict[str, str]
+
+
+# from と for は Python の予約語で、クラスの形では書けない
+_RowWords = typing.TypedDict("_RowWords", {"from": "RowParty | str | None", "for": "str"}, total=False)
+
+
+class LogRow(_RowWords, total=False):
+    """受信箱のログ（log.jsonl）の 1 行。書く側（inboxio.log に渡す行）と読む側（inboxio.records の返す行）が同じ形を見る。種類（kind）ごとに
+    在るフィールドは docs/ledger.md と logrow.KINDS。
+
+    値の型は書く側が書く形で、行は外から来る JSON なので、前の版の行や手で直した行ではフィールドが無い・形の違うことがある。読む側は .get で読み、
+    形に頼る所は isinstance で確かめる（to は知らせの行では字、ほかの行では辞書か null）。"""
+
+    kind: str
+    id: str | None
+    at: float
+    status: str | None
+    detail: str | None
+    to: RowParty | str | None
+    by: RowParty | str | None
+    via: str
+    ask: str | None
+    file: str | None
+    title: str | None
+    text: str | None
+    why: str | None
+    place: str              # 行を書いた待ち受けか部署の作業場
+    session: str | None
+    pane: str | None
+    name: str | None
+    path: str | None
+    # 頼む・渡す・取り出す・閉じる
+    cause: str | None
+    causes: list[str]
+    cause_boss: RowParty
+    assignee: str
+    boss: RowParty
+    child: str
+    relay: bool
+    was: str
+    skipped: list[str]
+    passed: list[str]
+    unrested: str
+    kept: str
+    followed: str
+    again: str
+    auto: str
+    next: str | None
+    parked: bool | list[str]   # handover の行では保留のタスク番号の並び
+    # 結果報告と、持ち主の問いを閉じる
+    holders: list[HolderRow]
+    review: Review | None
+    deliver: str
+    n: list[int] | None
+    answer: SettledAnswer | ConsultReply
+    # 待ち受けが渡した印・回答待ちの輪・畳むのを待った裏の処理
+    ids: list[str | None]
+    names: list[str]
+    chain: list[str]
+    edges: list[str]
+    out: str
+    lost: bool
+    tasks: list[str] | int     # id を読めなければ数
+    # 引き継ぎ
+    handover: str
+    copied: list[object]       # 元の行の鍵（nodes/handover.copy_key）
+    queue: list[str]
+    # 機械窓口のツールと、受け持ちの起動
+    role: str | None
+    tool: str
+    input: typing.Any          # ツールに渡した JSON のまま
+    code: int
+    tail: str
+    rerun_of: str
+    skill: str
+    report_to: str
+    # compact の判断
+    worth: bool | None
+    context: int | None
+    spent: float | None
+    compact_cost: float | None
+    reason: str | None
+    mouth: str
+    focus: bool
+    when: str
+    # タスクを期限つきで取る
+    op: str
+    claimant: str
+    lease_expires_at: float
+    ttl_seconds: int
+    fence: int
+    # リマインダー
+    holder: str | None
+    on: float | None
+    after: list[str]
+    # 目標と領域
+    goal: str | None
+    area: str | None
+    parent: str | None
+    summary: str | None
+    source: str
+    due: str | None
+    order: int | None
+    momentum: str | None
+    momentum_note: str | None
+    done_when: str | None
+    moved_to: str | None
+
+
+class WatchRow(LogRow, total=False):
+    """待ち受けの動きの記録（watch.jsonl）の 1 行。種類は keepalive と hopped（logs.WATCH_KINDS）。inboxio.log が種類で書き先を分けるので、
+    ログの行の形に足して持つ。"""
+
+    sent: int
+    limit: int
+    fixed: str | None
+    unpriced: str
+    compact: str | None
+    reply: str
 
 
 class Lease(typing.TypedDict):
@@ -22,17 +196,28 @@ class Lease(typing.TypedDict):
     fence: int
 
 
-class Reminder(typing.TypedDict):
+class Awaited(typing.TypedDict):
+    """リマインダーの待つ物: 見る日と、閉じるのを待つタスク。"""
+
+    on: float | None
+    after: list[str]
+
+
+class Reminder(Awaited):
     """リマインダー（taskcore/remind）。"""
 
     id: str
     text: str
     holder: str | None
-    on: float | None
-    after: list[str]
     created: float | None
     reminded: float | None
     closed: float | None
+
+
+class DueReminder(Reminder):
+    """リマインダーに、見る時が来た訳（来ていなければ None）を添えた物（todo.reminders）。"""
+
+    due: str | None
 
 
 class HolderView(typing.TypedDict):
@@ -59,8 +244,8 @@ class ForwardedMark(typing.TypedDict, total=False):
     forwarded: bool
 
 
-class TaskView(_Sender, ForwardedMark):
-    """射影のタスク 1 件。"""
+class PublicTask(_Sender, ForwardedMark):
+    """射影のタスク 1 件のうち、会社の外（API）にも出す物。"""
 
     id: str
     title: str | None
@@ -75,7 +260,6 @@ class TaskView(_Sender, ForwardedMark):
     questions: list[HolderView]
     notes: int
     to: PartyView
-    file: str | None
     why: str | None
     closed: float | None
     assignee: str | None
@@ -83,6 +267,12 @@ class TaskView(_Sender, ForwardedMark):
     open: bool
     label: str
     progress: str
+
+
+class TaskView(PublicTask):
+    """射影のタスク 1 件。file は受信箱の本文のファイル。"""
+
+    file: str | None
 
 
 class LedgerView(typing.TypedDict):
@@ -100,7 +290,7 @@ class Answer(typing.TypedDict):
     code: int
     reason: str | None
     lease: Lease | None
-    row: dict[str, typing.Any] | None
+    row: LogRow | None
     ttl_seconds: int | None
 
 
@@ -111,7 +301,7 @@ class Update(typing.TypedDict):
     at: float
     summary: str | None
     ask: str | None
-    by: str | None
+    by: RowParty | str | None   # 行に書かれたまま
 
 
 class Goal(typing.TypedDict):

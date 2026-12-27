@@ -4,23 +4,36 @@
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
+import typing
 
 import convos
+import deptattrs
 import queues
 import unstick
 import wakemark
 import wakequeue
 from nodes import deliver, role, wake
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+    from asktypes import GoalRule, Marks
+    from companytypes import Department
+    from taskcore.viewtypes import LogRow, RowParty
+    from waketypes import WakeMark
 
-def moved_away(seen, now):
+    _Done = tuple[int, str | None]   # 終わった段の答え: 終了の値と、宛先に届いたタスクの id（届いていなければ None）
+
+
+def moved_away(seen: deptattrs.Attrs, now: deptattrs.Attrs) -> bool:
     """宛先の部署の属性を読んだ後に、その場所が部署でなくなったか、名前が替わったか（--handover で畳んだ・--reorg --name で替えた）。"""
     return not now.role or now.name != seen.name
 
 
-def moved_text(where):
+def moved_text(where: str) -> str:
     return (f"止めた: 宛先 {where} は、読んでから頼むまでの間に畳まれたか名前が替わった（--handover か --reorg）。同じ --ask を打ち直すと、"
             "今の宛先を引き直す（前の名前は、継いだ部署に当たる）")
 
@@ -35,15 +48,15 @@ class Ask:
     body: str
     title: str | None
     inbox: str
-    required: list
-    boss: dict
-    origin: dict
-    links: dict
-    goal: dict
+    required: list[str]
+    boss: Marks
+    origin: RowParty
+    links: LogRow
+    goal: GoalRule | None
     fresh: bool
 
     @property
-    def digest(self):
+    def digest(self) -> str:
         return deliver.digest(self.body)
 
 
@@ -52,24 +65,24 @@ class Dest:
     """タスクを受ける、立っている部署。company は会社の名前、role は役の名前、dept は部署の 1 行（tree.build の物）、spot は順番待ちの置き場、
     to と heard は待ち受けの宛先とその印（convos.listener）、own は頼んだこの会話自身か。"""
     company: str
-    role: str
-    dept: dict
+    role: str | None
+    dept: Department
     spot: wakequeue.Spot
     to: str
-    heard: dict | None
+    heard: WakeMark | None
     own: bool
 
     @property
-    def name(self):
+    def name(self) -> str | None:
         return self.dept["attrs"].name
 
     @property
-    def where(self):
+    def where(self) -> str:
         """見せる名前（会社/部署）。"""
         return f"{self.company}/{self.name or self.role}"
 
 
-def queue_ask(ask, dest, talks, notes, dry_run):
+def queue_ask(ask: Ask, dest: Dest, talks: convos.Talks, notes: list[str], dry_run: bool) -> _Done:
     """立っている部署への --ask: 順番待ちに積み（同じ中身が積まれていればそのタスク番号を返す）、宛先の会社のログに知らせを
     足す。渡すのは部署の待ち受け（wake_hook.py）で、部署の窓には打たない（タスク番号 9dccfe・d70b23）。待ち受けが居なければ:
     - 窓に会話が居なければ attach で戻す（revive。戻った会話の始まりの待ち受けが渡す）。結果報告していないタスクを持つ部署（回答待ちを除く）には、
@@ -103,28 +116,28 @@ class _QueueAsk:
     """queue_ask の 1 回分（積むタスク・受ける部署・会話を戻す材料・注記）と段（同じ中身の確かめ・dry-run の表示・錠の中のログと積み・部署を動かす）。
     終わる段は queue_ask と同じ組（終了の値, 届いたタスクの id）を返す。"""
 
-    def __init__(self, ask, dest, talks, notes):
+    def __init__(self, ask: Ask, dest: Dest, talks: convos.Talks, notes: list[str]) -> None:
         self.ask, self.dest, self.talks, self.notes = ask, dest, talks, notes
         self.ports = talks.ports
 
-    def say(self, *lines):
+    def say(self, *lines: str) -> None:
         """注記と行を出す。"""
         print("\n".join([*self.notes, *lines]))
 
-    def same_in(self, waiting):
+    def same_in(self, waiting: Sequence[wakequeue.Found]) -> wakequeue.Found | None:
         """順番待ちの中の、同じ中身（digest）の 1 件か None。"""
         return next((q for q in waiting if q.get("digest") == self.ask.digest), None)
 
-    def link_goal(self, task_id):
+    def link_goal(self, task_id: str) -> None:
         """目標のログに、このタスクを結ぶ。"""
         queues.log_goal_link(self.ask.goal, task_id, self.ask.origin.get("name"), self.ports)
 
-    def report_same(self, same):
+    def report_same(self, same: wakequeue.Found) -> _Done:
         """同じ中身が積まれていたので出力する（新しくは積まない）。"""
         self.say(f"タスク {same.get('id')} → {self.dest.where}  同じ中身のタスクが順番待ちに積まれている（新しく積まない）")
         return 0, same.get("id")
 
-    def preview(self, waiting, file):
+    def preview(self, waiting: Sequence[wakequeue.Found], file: str) -> _Done:
         """--dry-run: 積む先と、会話に渡す 1 行を出す。"""
         ask, dest = self.ask, self.dest
         line = deliver.ask_head(ask.id, ask.sender, ask.body, file) + deliver.tail(ask.required, "<dispatch.py>")   # 渡す側が自分の置き場で組む
@@ -135,7 +148,7 @@ class _QueueAsk:
                  "渡すときに書く属性: " + "、".join(f"company.{k}={v}" for k, v in ask.boss.items() if v))
         return 0, None
 
-    def enqueue(self, path):
+    def enqueue(self, path: str) -> tuple[_Done, None] | tuple[None, str]:
         """錠の中で、ログに積んだ行を足してから順番待ちに積む。(終わりの組, 積んだ行の detail)。積まずに終わるなら、終わりの組（宛先が
         畳まれた 1・同じ中身が先に積まれた 0）だけ、積んだら detail だけが在り、もう片方は None。"""
         ask, dest = self.ask, self.dest
@@ -159,7 +172,7 @@ class _QueueAsk:
                                "marks": marks, "at": self.ports.now(), "from": ask.sender, "title": ask.title})
         return None, detail
 
-    def wake_dept(self):
+    def wake_dept(self) -> str | None:
         """積んだ後に部署を動かす。戻せなかったときだけ、その訳をログの nudged の行に残し、出す文を返す。"""
         dest, dept = self.dest, self.dest.dept
         failed = None
@@ -179,12 +192,12 @@ class _QueueAsk:
             self.notes += unstick.wake_stuck(dept, dest.where, dest.spot, self.talks)
         return failed
 
-    def record(self, path):
+    def record(self, path: str) -> str:
         """ログに積んだ行を足し、目標に結ぶ。行の detail を返す。"""
         ask, dest, dept = self.ask, self.dest, self.dest.dept
         n = len(dest.spot.queued()) + 1
         detail = f"順番待ちに積んだ（{n} 件目。{'待ち受けが渡す' if dest.heard else '部署の待ち受けが張られたら渡す'}）"
-        queues.log_ask(ask.inbox, ask.boss["boss-inbox"],
+        queues.log_ask(ask.inbox, deptattrs.Attrs.of(ask.boss).boss_inbox,
                        {"id": ask.id, "kind": "ask", "at": self.ports.now(), "status": "queued", "detail": detail, **ask.links, "from": ask.origin,
                         "to": {"company": dest.company, "name": dest.name, "role": dest.role, "branch": dept["branch"], "path": dept["path"],
                                "pane": None, "wake": dest.to}, "file": path, "title": ask.title})

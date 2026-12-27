@@ -24,10 +24,13 @@ docs/standards/breakage-detection.md）。
   表に足した版では出さない。
 """
 
+from __future__ import annotations
+
 import errno
 import json
 import os
 import time
+import typing
 
 import cleankeep
 from kit import filex
@@ -36,6 +39,12 @@ import wakenames
 import wakequeue
 from nodes import start
 from ports import chat, chat_price
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from companytypes import Skill
+    from smalltypes import SizeNote
+    from taskcore.viewtypes import LogRow
 
 BACKGROUND = ("moves", "retires", "takes")   # 受信箱の下の、裏の処理の出力の置き場（limit_hook.py・wake_hook.py と同じ名前）
 FINE = (0, wakenames.NOT_NOW)
@@ -50,13 +59,13 @@ DUE_LATE_MIN = 60
 SIZES_DIR = "role-sizes"   # 受信箱の下の、足した文が上限を超えた場所の控えの置き場（note_size）
 
 
-def _stamp(name):
+def _stamp(name: str) -> int | None:
     """<名前>-<秒>.log の秒。読めなければ None。"""
     tail = name[:-len(".log")].rsplit("-", 1)[-1]
     return int(tail) if tail.isdigit() else None
 
 
-def _exit(done):
+def _exit(done: str) -> int | str | None:
     """.done の終わりの値。無ければ None（殻の外で走らせた物か、殻が空の .done を作るより前の版の跡）、空なら ""（走っている途中）。"""
     try:
         with open(done, encoding="utf-8") as f:
@@ -66,14 +75,14 @@ def _exit(done):
     return int(text) if text.lstrip("-").isdigit() else text
 
 
-def _tail(path, n=160):
+def _tail(path: str, n: int = 160) -> str:
     try:
         return " ".join(filex.tail(path, n).decode("utf-8", "ignore").split())   # 切った所で割れた字は捨てる（「�」を出さない）
     except OSError:
         return ""
 
 
-def _remove(path):
+def _remove(path: str) -> str | None:
     """消せなければその注記の文（消せたか、もう無ければ None）。"""
     try:
         os.unlink(path)
@@ -84,7 +93,7 @@ def _remove(path):
     return None
 
 
-def _listed_logs(d):
+def _listed_logs(d: str) -> tuple[list[str], str | None]:
     """置き場 d の .log の名前の並びと、読めない注記の文（名前は読めなければ空）。置き場がまだ無いのは注記なし。"""
     try:
         return sorted(n for n in os.listdir(d) if n.endswith(".log")), None
@@ -94,7 +103,7 @@ def _listed_logs(d):
         return [], f"裏の処理の置き場 {d} を読めない（{e.strerror or e}）。この置き場の失敗と止まった物は出ない"
 
 
-def _log_time(kind, n, log):
+def _log_time(kind: str, n: str, log: str) -> tuple[float | None, str | None]:
     """出力の時刻と、読めない注記の文。名前に時刻が無ければ mtime を見る。並べた後に消えた物は (None, None)。"""
     at = _stamp(n)
     if at is not None:
@@ -107,15 +116,15 @@ def _log_time(kind, n, log):
         return None, f"裏の処理の出力 {kind}/{n} を読めない（{e.strerror or e}）。終わり方が分からない"
 
 
-def _run_name(n):
+def _run_name(n: str) -> str:
     """<名前>-<秒>.log の名前（部署）。"""
     return n[:-len(".log")].rsplit("-", 1)[0]
 
 
-def _last_fine(d, names, now):
+def _last_fine(d: str, names: Iterable[str], now: float) -> dict[str, int]:
     """置き場 d の出力の名前（部署）ごとの、0 で終わった一番新しい裏の処理を始めた秒。見るのは RECENT_HOURS 時間以内の物だけ
     （それより古い失敗は出さないので、消す相手が無い）。"""
-    fine = {}
+    fine: dict[str, int] = {}
     for n in names:
         at = _stamp(n)
         if at is not None and now - at <= RECENT_HOURS * 3600 and _exit(os.path.join(d, n[:-len(".log")] + ".done")) == 0:
@@ -123,7 +132,7 @@ def _last_fine(d, names, now):
     return fine
 
 
-def _log_note(kind, n, log, age, settled):
+def _log_note(kind: str, n: str, log: str, age: float, settled: bool) -> str | None:
     """出力 1 つの年齢 age から、出す注記の文（無ければ None）。KEEP_DAYS 日より古ければ消す。settled が真なら、同じ部署の後の裏の処理が
     0 で終わって片づいているので、失敗も途中で止まったことも出さない。"""
     done = log[:-len(".log")] + ".done"
@@ -145,7 +154,7 @@ def _log_note(kind, n, log, age, settled):
     return None
 
 
-def background(inbox, now):
+def background(inbox: str, now: float) -> list[str]:
     """裏の処理の失敗（同じ部署の後の成功で片づいた物は除く）と、終わりの値の無い物の注記の並び。KEEP_DAYS 日より古い出力は消す。"""
     out = []
     for kind in BACKGROUND:
@@ -167,9 +176,9 @@ def background(inbox, now):
     return out
 
 
-def stale_queue(inbox, now):
+def stale_queue(inbox: str, now: float) -> list[str]:
     """QUEUE_STALE_MIN 分より前に積まれたまま誰も受けていないタスクの在る順番待ちの注記の並び（宛先ごとに 1 行）。EMPTY_DAYS 日より古い空の置き場は消す。"""
-    out = []
+    out: list[str] = []
     root = os.path.join(inbox, wakenames.QUEUE_DIR)
     try:
         keys = sorted(os.listdir(root))
@@ -186,7 +195,7 @@ def stale_queue(inbox, now):
     return out
 
 
-def _old_queue_note(items, now):
+def _old_queue_note(items: list[wakequeue.Found], now: float) -> str | None:
     """1 つの宛先の順番待ち items の、一番古い物が QUEUE_STALE_MIN 分より前に積まれていれば、その注記。でなければ None。"""
     oldest = min(items, key=lambda q: _mtime(q["path"]))
     age = now - _mtime(oldest["path"])
@@ -196,7 +205,7 @@ def _old_queue_note(items, now):
             "まだ誰も受けていない（--tree でその部署の様子を見る。止まっていれば --nudge）")
 
 
-def _drop_old_empty(d, now):
+def _drop_old_empty(d: str, now: float) -> str | None:
     """EMPTY_DAYS 日より古い空の置き場 d を消す。消せなければその注記、ほかは None。"""
     try:
         if now - os.stat(d).st_mtime > EMPTY_DAYS * 86400:
@@ -207,14 +216,14 @@ def _drop_old_empty(d, now):
     return None
 
 
-def _mtime(path):
+def _mtime(path: str) -> float:
     try:
         return os.stat(path).st_mtime
     except OSError:
         return float("inf")   # 読む間にほかが取った
 
 
-def growth(inbox):
+def growth(inbox: str) -> list[str]:
     """足し続けるログの大きさが上限を超えていれば、その注記の並び。"""
     out = []
     for name in LEDGERS:
@@ -235,7 +244,7 @@ def growth(inbox):
     return out
 
 
-def kept_tmp(kept, now):
+def kept_tmp(kept: str, now: float) -> list[str]:
     """cleankeep.KEPT_DAYS 日より古い控えを片付け、それでも残った物が在れば、その注記の並び。片付けは部署を畳むときにしか走らず、期限を
     過ぎただけの控えが「消せていない」と並び続けて、本物の警告が埋もれていた（2026-12-22 に 7 件のうち 6 件。タスク 031a42）。"""
     if cleankeep.old_entries(kept, now):
@@ -247,7 +256,7 @@ def kept_tmp(kept, now):
             f"権限などを見て、要らなければ手で消す。例: {old[0]}）"]
 
 
-def due(skills, records, now):
+def due(skills: Iterable[Skill], records: Sequence[LogRow], now: float) -> list[str]:
     """周期の有る受け持ちの、(前に起動した時, 次の時) を skill に書き足し、次の時を DUE_LATE_MIN 分過ぎた物と、一度も起動していない物の注記の並び。"""
     out = []
     for s in skills:
@@ -267,7 +276,7 @@ def due(skills, records, now):
     return out
 
 
-def note_size(inbox, place, name, chars):
+def note_size(inbox: str, place: str, name: str | None, chars: int) -> None:
     """場所 place（worktree の .git の場所。部署の名前 name）に足した文の字数 chars を控える。上限を超えていれば控えを書き、収まっていれば消す。"""
     path = os.path.join(inbox, SIZES_DIR, f"{wakenames.key(place)}.json")
     if chars <= chat.CONTEXT_LIMIT:
@@ -276,19 +285,22 @@ def note_size(inbox, place, name, chars):
         except FileNotFoundError:  # noqa: S110
             pass   # 前から収まっている（控えは超えたときだけ書く）
         return
-    filex.write_json(path, {"place": place, "name": name, "chars": chars, "at": time.time()})
+    kept: SizeNote = {"place": place, "name": name, "chars": chars, "at": time.time()}
+    filex.write_json(path, kept)
 
 
-def _oversize_note(path):
+def _oversize_note(path: str) -> str | None:
     """役の本文の字数の控え 1 つの注記。場所の無くなった控えは消す。注記が無ければ None。"""
     try:
         with open(path, encoding="utf-8") as f:
-            got = json.load(f)
+            raw = json.load(f)
     except FileNotFoundError:
         return None   # 読む間にフックが消した（収まった）
     except (OSError, ValueError) as e:
         return f"役の本文の字数の控え {path} を読めない（{e}）。中を見て要らなければ消す"
-    if not isinstance(got, dict) or not isinstance(got.get("chars"), int):
+    got = typing.cast("SizeNote", raw) if isinstance(raw, dict) else None
+    chars = got.get("chars") if got else None
+    if got is None or not isinstance(chars, int):
         return f"役の本文の字数の控え {path} の形が違う（place・name・chars の JSON でない）。中を見て要らなければ消す"
     if not os.path.isdir(got.get("place") or ""):   # 部署が畳まれた
         try:
@@ -298,13 +310,13 @@ def _oversize_note(path):
         except OSError as e:
             return f"畳まれた部署の役の本文の字数の控え {path} を消せない（{e.strerror or e}）。中を見て要らなければ消す"
         return None
-    return (f"部署 {got.get('name') or got.get('place')} の会話に足す役の文が {got['chars']:,} 字で、フックの上限"
+    return (f"部署 {got.get('name') or got.get('place')} の会話に足す役の文が {chars:,} 字で、フックの上限"
             f" {chat.CONTEXT_LIMIT:,} 字を超えた（会話には頭の {chat.CONTEXT_PREVIEW:,} 字しか入らず、後ろの手順が落ちる）。"
             "会社の形の役の本文（instructions）・共通の本文（shared_instructions）・その部署の受け持ちの説明（[[skills]] の description）"
             "のどれかを縮めるか、保留にしたタスク（--wait --park）を返して減らす")
 
 
-def oversize(inbox):
+def oversize(inbox: str) -> list[str]:
     """足した文が上限を超えた場所の注記の並び。場所の無くなった控えは消す。"""
     d = os.path.join(inbox, SIZES_DIR)
     try:
@@ -316,7 +328,7 @@ def oversize(inbox):
     return [note for note in (_oversize_note(os.path.join(d, n)) for n in names) if note]
 
 
-def unpriced(inbox, now):
+def unpriced(inbox: str, now: float) -> list[str]:
     """読みの倍率の分からないまま keepalive の上限を決めたモデルの注記の並び（モデルごとに 1 行）。"""
     models = {r["unpriced"] for r in inboxio.watch_records(inbox) if r.get("kind") == "keepalive" and isinstance(r.get("unpriced"), str)
               and now - (r.get("at") or 0) <= RECENT_HOURS * 3600}
@@ -326,7 +338,7 @@ def unpriced(inbox, now):
             for m in sorted(models) if chat_price.read_rate(m) is None]
 
 
-def inbox_notes(inbox, now):
+def inbox_notes(inbox: str | None, now: float) -> list[str]:
     """受信箱 1 つの注記（裏の処理・順番待ち・ログの大きさ・役の本文の字数・値段の分からないモデル）。"""
     if not inbox or not os.path.isdir(inbox):
         return []

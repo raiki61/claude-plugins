@@ -29,11 +29,14 @@ issue から始めるとき（入口の --issue）に、issue に結んだブラ
 使い方: python3 nodes/provision.py --plan <plan の JSON> --number <番号> [--config <パス>] [--repo OWNER/NAME] [--out <パス>]
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import pathlib
 import shutil
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit import filex  # noqa: E402
@@ -44,25 +47,31 @@ import gitx  # noqa: E402
 from ports import chat, term  # noqa: E402
 import jsonio  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Container, Iterable, Mapping, Sequence
+    from depttypes import AssignedRow, BranchRow, MainFollowed, MainLag, MovedSpot, PlaceRow, Prepared, TaskPlaceRow
+    from gittypes import Git
+    from porttypes import Gh, Opened, Place, Term
 
-def label(repo, branch):
+
+def label(repo: config.Repo, branch: str | None) -> str:
     """herdr の作業場の名前: <リポジトリの名前>/<ブランチ>。人が見るためだけで、探すのには使わない。
     リポジトリの名前で始めるのは、issue の番号で始まるブランチでも、数字で始まらないようにするため（設計書のセクション 3）。
     ブランチに乗っていない場所（branch が None。先頭がメインブランチに入った部署を片付けるとき）は detached と書く。"""
     return f"{repo.repo.split('/')[-1]}/{branch or 'detached'}"
 
 
-def find(places, branch):
+def find(places: Iterable[Place], branch: str | None) -> Place | None:
     """worktree の並び（herdr.worktrees）から、そのブランチの場所（linked worktree）を 1 つ。無ければ None。"""
     return next((p for p in places if p.get("linked") and p.get("branch") == branch and not p.get("prunable")), None)
 
 
-def source_holds(places, branch):
+def source_holds(places: Iterable[Place], branch: str | None) -> bool:
     """元の clone 自身がそのブランチを開いているか。"""
     return any(not p.get("linked") and p.get("branch") == branch for p in places)
 
 
-def would(row, places):
+def would(row: BranchRow, places: Sequence[Place]) -> str:
     """--dry-run の報告用: create（作る）・reuse（使い直す）・branch_busy・provision_failed（fork の PR）のどれか。
     issue でまだブランチが無い行（head が None）は create。"""
     if row.get("fork"):
@@ -75,13 +84,13 @@ def would(row, places):
     return "reuse" if find(places, branch) else "create"
 
 
-def link_branch(repo, number, base, gh=ghx, env=None):
+def link_branch(repo: config.Repo, number: int, base: str, gh: Gh = ghx, env: Mapping[str, str] | None = None) -> list[str]:
     """issue にブランチを結ぶ（GitHub に base からブランチを作る）。作った後に読み戻した、issue に結んだブランチの並びを返す。"""
     gh.issue_develop(repo.repo, number, base, env=env)
     return gh.issue_branches(repo.repo, number, env=env)
 
 
-def _copy(repo, path):
+def _copy(repo: config.Repo, path: str) -> list[str]:
     notes = []
     for rel in repo.copy_files:
         src = os.path.join(config.copy_root(repo), rel)
@@ -96,7 +105,7 @@ def _copy(repo, path):
     return notes
 
 
-def _drop_upstreams(repo, places, branch, g):
+def _drop_upstreams(repo: config.Repo, places: Iterable[Place], branch: str, g: Git) -> list[tuple[str, str]]:
     """作った・開いたブランチと、元の clone のほかの作業場（linked worktree）のブランチのうち、upstream が別の名前のブランチ（origin/main など）を
     指す物の upstream を外す（タスク 83ef4d）。herdr が origin の既定のブランチを元に worktree を作ると、git の branch.autoSetupMerge の
     既定（true）で upstream が origin/main になり、引数なしの git push がメインブランチに入りうる。前から在る作業場も、次にその
@@ -106,7 +115,7 @@ def _drop_upstreams(repo, places, branch, g):
     return g.drop_stray_upstreams(repo.source, [branch] + mine)
 
 
-def _no_place(row, branch):
+def _no_place(row: BranchRow, branch: str | None) -> str | None:
     """作業場を作らない訳の文。作るなら None。"""
     if row.get("fork"):
         return "fork の PR（head が別のリポジトリ）なので、origin にブランチが無く、作業場を作らない"
@@ -117,41 +126,42 @@ class _Attempt:
     """場所を用意する 1 回の途中: 返す値（out。ブランチ・場所・結末）と、そこまでの注記（notes）。失敗も出来上がりも、注記を detail に並べて返すので
     1 つに持つ。"""
 
-    def __init__(self, number, branch):
-        self.branch, self.notes = branch, []
-        self.out = {"number": number, "branch": branch, "path": None, "pane": None, "workspace": None,
+    def __init__(self, number: int | None, branch: str | None) -> None:
+        self.branch = branch
+        self.notes: list[str] = []
+        self.out: Prepared = {"number": number, "branch": branch, "path": None, "pane": None, "workspace": None,
                     "created": False, "status": "provision_failed", "detail": None}
 
-    def refused(self, detail, status="provision_failed"):
+    def refused(self, detail: str, status: str = "provision_failed") -> Prepared:
         """場所を用意しない訳を detail に書いて返す。"""
-        self.out.update(status=status, detail=detail)
+        self.out.update({"status": status, "detail": detail})
         return self.out
 
-    def failed(self, error):
+    def failed(self, error: Exception) -> Prepared:
         """場所を用意する途中の失敗（error）を、それまでの注記と並べて返す。"""
         return self.refused("／".join(self.notes + [str(error)]))
 
-    def created(self, repo, made):
+    def created(self, repo: config.Repo, made: Opened) -> Opened:
         """新しく作った作業場 made に、作った印を立てて copy_files を写す。"""
         self.out["created"] = True
         self.notes += _copy(repo, made["path"])
         return made
 
-    def confirm(self, repo, made, h, g):
+    def confirm(self, repo: config.Repo, made: Opened, h: Term, g: Git) -> Prepared:
         """作った・開いた場所 made を、herdr の worktree の並びと git から読み戻して、ready にするか、外れを detail に書いて返す。"""
         try:
             seen = find(h.worktrees(repo.source), self.branch)
         except (gitx.GitError, h.Error, OSError) as e:
             return self.failed(e)
         misses = _misses(made, seen, self.branch, g) or ([] if made.get("pane_id") else ["作業場のペインが返らなかった"])
-        if misses:
+        if misses or seen is None:   # 場所が見えなければ _misses が訳を返している
             return self.refused("／".join(self.notes + misses))
-        self.out.update(path=made["path"], pane=made["pane_id"], workspace=seen["workspace"], status="ready",
-                        detail="／".join(self.notes) or None)
+        self.out.update({"path": made["path"], "pane": made["pane_id"], "workspace": seen["workspace"], "status": "ready",
+                         "detail": "／".join(self.notes) or None})
         return self.out
 
 
-def _misses(made, seen, branch, g):
+def _misses(made: Opened, seen: Place | None, branch: str | None, g: Git) -> list[str]:
     """読み戻した場所（seen。herdr の worktree の並びの 1 件か None）と git が、作った・開いた場所 made と合わない所の並び。"""
     if seen is None or not seen.get("workspace"):
         return [f"作った後の読み戻しで、ブランチ {branch} の場所の作業場が {term.NAME} に見えない"]
@@ -162,16 +172,15 @@ def _misses(made, seen, branch, g):
     return []
 
 
-def _open_place(repo, attempt, places, h):
+def _open_place(repo: config.Repo, attempt: _Attempt, branch: str, places: Iterable[Place], h: Term) -> Opened:
     """ブランチの作業場を開く（無ければ作る）。herdr の返す作業場。"""
-    branch = attempt.branch
     place = find(places, branch)
     if place is not None:
         return h.open_worktree(repo.source, place["path"], label(repo, branch))
     return attempt.created(repo, h.create_worktree(repo.source, branch, f"origin/{branch}", label(repo, branch)))
 
 
-def _catch_up(path, row, branch, g, notes):
+def _catch_up(path: str, row: PlaceRow, branch: str, g: Git, notes: list[str]) -> None:
     """作業場 path を origin の head へ fast-forward する。ローカルにしか無い commit が有れば、前に送った head のままのときだけ origin に揃える。"""
     if g.fast_forward(path, branch) != "local_only":
         return
@@ -185,19 +194,20 @@ def _catch_up(path, row, branch, g, notes):
         notes.append(f"ブランチ {branch} にローカルにしか無い commit が有るので、origin の head へ fast-forward しなかった")
 
 
-def prepare(row, repo, h=term, g=gitx):
+def prepare(row: PlaceRow, repo: config.Repo, h: Term = term, g: Git = gitx) -> Prepared:
     branch = row.get("head")
     attempt = _Attempt(row["number"], branch)
     refused = _no_place(row, branch)
     if refused:
         return attempt.refused(refused)
+    assert branch is not None   # ブランチの無い行は _no_place が断る
     try:
         g.fetch(repo.source, branch)
         places = h.worktrees(repo.source)
         if source_holds(places, branch):
             return attempt.refused(f"元の clone {repo.source} がブランチ {branch} を開いている（ブランチを替えない。"
                                 "元の clone を別のブランチへ移すか、そこで作業する）", status="branch_busy")
-        made = _open_place(repo, attempt, places, h)
+        made = _open_place(repo, attempt, branch, places, h)
         _drop_upstreams(repo, places, branch, g)
         _catch_up(made["path"], row, branch, g, attempt.notes)
     except (gitx.GitError, h.Error, OSError) as e:
@@ -205,7 +215,7 @@ def prepare(row, repo, h=term, g=gitx):
     return attempt.confirm(repo, made, h, g)
 
 
-def prepare_task(row, repo, default_branch, h=term, g=gitx):
+def prepare_task(row: TaskPlaceRow, repo: config.Repo, default_branch: str | None, h: Term = term, g: Git = gitx) -> Prepared:
     """サブエージェント（入口の --task）の場所を用意する。row は {head: ブランチ, label: 作業の名前}。PR の場所と同じく、ブランチの場所が在れば開き直し、
     無ければ herdr に作らせる（置き場は herdr の worktrees.directory）。元の clone 自身がそのブランチを開いていれば branch_busy。
 
@@ -227,6 +237,7 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
                 g.fetch(repo.source, branch)
                 base = f"origin/{branch}"
             except gitx.GitError:
+                assert default_branch is not None   # 在る場所を開き直す回だけが None を渡し、ここには来ない（deptstart.prepare）
                 g.fetch(repo.source, default_branch)
                 base = f"origin/{default_branch}"
             made = attempt.created(repo, h.create_worktree(repo.source, branch, base, name))
@@ -242,7 +253,7 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
 NO_BRANCH = "作業場のブランチが決まっていない（detached HEAD）ので移さない（--task と同じ道で起動し直せない）"
 
 
-def task_blockers(dept, places):
+def task_blockers(dept: MovedSpot, places: Sequence[Place]) -> str | None:
     """部署を --task と同じ道（prepare_task）で起動し直せない訳の最初の 1 つ（人に見せる字）。起動し直せるなら None。前の会話を止める前に
     呼ぶ（止めてから断られると、戻した会話の始まりの待ち受けがまた起動し直そうとし、止めて戻すのを繰り返す）。窓口（head_office）は
     同じペインで起動し直すので、ブランチに依らず None。places は herdr の worktree の並び（元の clone 自身も入る）。読めないときは空で渡す
@@ -269,17 +280,17 @@ ROOM_RESERVE = 5 * GIB
 ROOM_FALLBACK = int(2.5 * GIB)
 
 
-def room_need(checkout):
+def room_need(checkout: int | None) -> int:
     """作業場を新しく作って部署を 1 つ立てるのに要る空き（バイト）。checkout は新しく作る worktree の見積もり（読めなければ None）。"""
     return ROOM_RESERVE + (ROOM_FALLBACK if checkout is None else checkout)
 
 
-def room_text(free, need):
+def room_text(free: int, need: int) -> str:
     """空きと要る空きを人に見せる 1 行の中身（GB は 10 億でなく 2 の 30 乗のバイト）。"""
     return f"空き {free / GIB:.1f} GB・要る空き {need / GIB:.1f} GB"
 
 
-def room_short(free, need):
+def room_short(free: int | None, need: int) -> str | None:
     """空きが足りなければ止める訳の 1 文。足りる・空きを読めない（free が None）なら None（読めないことでは止めない）。"""
     if free is None or free >= need:
         return None
@@ -287,20 +298,20 @@ def room_short(free, need):
             "要らない一時の置き場を消してから頼み直す")
 
 
-def big_text(rows):
+def big_text(rows: Sequence[tuple[str, int]]) -> str:
     """空きが足りずに止めるときに添える、大きい一時の置き場の 1 文。rows は [(会話の名前, バイト)] の大きい順。0.1 GB に届く物が無ければ空。"""
     shown = [f"「{name}」{size / GIB:.1f} GB" for name, size in rows[:3] if size >= GIB / 10]
     return f"。会話の一時の置き場の大きい順: {'・'.join(shown)}（動いている会話の物は、その会話に消すよう頼む）" if shown else ""
 
 
-def reopen(source, path, name, h=term):
+def reopen(source: str, path: str, name: str, h: Term = term) -> tuple[str | None, str | None]:
     """閉じた部署の作業場（ペインを閉じると作業場も閉じる）を herdr に開き直し、(新しいペイン, 作業場) を返す。書く口（herdr の
     作業場）。開けなければ HerdrError。"""
     got = h.open_worktree(source, path, name)
     return got.get("pane_id"), got.get("workspace_id")
 
 
-def refresh_shape(source, g=gitx):
+def refresh_shape(source: str, g: Git = gitx) -> str | None:
     """部署を立てる前に、会社の形を読む ref（origin の既定のブランチ。origin/HEAD が指す先）だけを origin から取り直す。書く口（ローカルの
     origin/<ブランチ> を動かす）。取り直せなければ注記を返し、ローカルの控えのまま読ませる。origin/HEAD が無ければ何もしない（読む側の
     注記が直し方を出す）。
@@ -318,13 +329,13 @@ def refresh_shape(source, g=gitx):
     return None
 
 
-def read_at_start(rel):
+def read_at_start(rel: str) -> bool:
     """リポジトリのルートからの相対のパス rel が、会話が起動するときにしか読まないファイル（chat.STARTUP_DIR の下と、ルートの
     chat.STARTUP_FILES。下のフォルダの CLAUDE.md は、そこを読むときに読まれる）か。"""
     return rel.startswith(chat.STARTUP_DIR) or rel in chat.STARTUP_FILES
 
 
-def follow_main(path, g=gitx):
+def follow_main(path: str, g: Git = gitx) -> MainFollowed:
     """always の部署の作業場（path）のブランチを、origin のメインブランチを取り直してから、その先頭を含むところまで fast-forward する。書く口。
     {"status": current|updated|local_only, "main": メインブランチ, "ahead": メインブランチに無い commit の数,
     "behind": 足りない commit の数, "startup": 進めて替わった、会話が起動するときにしか読まないファイル〔比べられなければ None〕} を返す。
@@ -335,7 +346,7 @@ def follow_main(path, g=gitx):
     status = g.fast_forward_to(top, ref)
     # 進める前の HEAD を読めなければ（生まれたばかりのブランチなど）、替わったファイルを比べない。進めた後に比べられなければ None
     # （もう進めたので GitError にしない。替わったかが分からない）
-    startup = []
+    startup: list[str] | None = []
     if status == "updated" and head:
         try:
             startup = [x for x in g.changed_paths(top, head, ".") if read_at_start(x)]
@@ -344,7 +355,7 @@ def follow_main(path, g=gitx):
     return {"status": status, "main": main, "ahead": ahead, "behind": behind, "startup": startup}
 
 
-def lag(path, g=gitx):
+def lag(path: str, g: Git = gitx) -> MainLag:
     """always の部署の作業場（path）のブランチが、origin のメインブランチからどれだけ遅れているか。origin のメインブランチを取り直す
     （参照だけで、作業場のファイルとブランチは動かさない）。{"main": メインブランチ, "ahead": メインブランチに無い commit の数,
     "behind": 足りない commit の数} を返す。取れなければ GitError。"""
@@ -352,7 +363,7 @@ def lag(path, g=gitx):
     return {"main": main, "ahead": ahead, "behind": behind}
 
 
-def _lag(path, g):
+def _lag(path: str, g: Git) -> tuple[str, str, str, int, int]:
     top = g.toplevel(path) or path
     main = g.default_branch(top)
     g.fetch(top, main)
@@ -369,7 +380,7 @@ BLOCKED_START = "blocked-start"
 START_LOCK = "works-dispatch-start.lock"
 
 
-def renew_session(attrs: deptattrs.Attrs, sid):
+def renew_session(attrs: deptattrs.Attrs, sid: str | None) -> dict[str, str | None]:
     """部署の会話の id が変わった（/clear・compact・resume）ときに書く属性。会話の id（company.session）と、裏の会話の短い id
     （company.job。attach に渡す。/clear の後も変わらない）。job の無い前の版の部署は、古い会話の id の頭の 8 字を job にする
     （短い id は最初の会話の id の頭と同じ字だった。2026-10-17 に 2.1.301 で、/clear の後の割り振りの部署で見た）。"""
@@ -378,7 +389,7 @@ def renew_session(attrs: deptattrs.Attrs, sid):
     return {"session": sid, **({"job": job} if job else {})}
 
 
-def copied(office, here, keep=()):
+def copied(office: Mapping[str, str], here: Mapping[str, str], keep: Container[str] = ()) -> dict[str, str | None]:
     """新しく作った worktree の属性（here）のうち、git worktree add が本社から写した物（本社の属性 office と同じ値）を消す、mark に渡す
     値（名前 → None）。keep の名前（これから書く属性）は消さない。git worktree add は、extensions.worktreeConfig のとき、作った元の
     worktree（本社）の config.worktree を新しい worktree に写す（2026-10-16 に git 2.50 と 2.56.0.windows.2 で見た）。本社に --desk が
@@ -389,7 +400,7 @@ def copied(office, here, keep=()):
     return {k: None for k, v in here.items() if k not in keep and office.get(k) == v}
 
 
-def desk_seat(place, common, attrs: deptattrs.Attrs):
+def desk_seat(place: str | None, common: str | None, attrs: deptattrs.Attrs) -> bool:
     """その場所が窓口の席か: 本社（代表の clone。git の場所と共通の場所が同じ）か、--desk だけが書く属性 company.pid（窓口の会話の
     処理の番号）を持つ場所。席の場所では、--desk が書いた会話（company.session）か、その会話の処理の中の会話だけを窓口と見る。
     worktree に本社の属性が写って残っていても（copied の前の版で作った作業場）、その場所の会話を窓口と取り違えない。
@@ -399,7 +410,7 @@ def desk_seat(place, common, attrs: deptattrs.Attrs):
     return filex.same(place, common) or bool(attrs.pid)
 
 
-def mark(path, source, attrs, g=gitx):
+def mark(path: str, source: str, attrs: Mapping[str, str | None], g: Git = gitx) -> None:
     """部署の属性を、その場所（worktree）の git の設定 company.<名前> に書く。値が None（か空）の属性は、前の回の値が残っていれば消す
     （使い直した場所に、前の回の gh のアカウントや設定の場所が残って効き続けないように）。書けなければ GitError。
     元の clone に extensions.worktreeConfig が無ければ先に入れる（部署ごとの設定は、これが無いと書けない）。
@@ -418,7 +429,7 @@ def mark(path, source, attrs, g=gitx):
             g.unset_worktree_attr(path, name)
 
 
-def drop_copies(path, g=gitx):
+def drop_copies(path: str, g: Git = gitx) -> bool:
     """新しく作った worktree の属性が、ほかの worktree から写った物（書いた worktree の id が違う）なら丸ごと消す（gitx.drop_copied_attrs）。
     mark と違い、元の clone の設定（extensions.worktreeConfig）には触らない。消したら真。書けなければ GitError。"""
     return g.drop_copied_attrs(path)
@@ -435,13 +446,13 @@ LOCAL_EXCLUDES = (
 )
 
 
-def hide_claude_dir(source, g=gitx):
+def hide_claude_dir(source: str, g: Git = gitx) -> list[str]:
     """元の clone の .git/info/exclude に LOCAL_EXCLUDES を足す（無い物だけ）。部署の会話と、部署が走らせたツールが作るローカルだけの
     ファイルを、勤め先のリポジトリの .gitignore を触らずに git status から隠す。結末の語の並び（gitx.exclude の added・already）。"""
     return [g.exclude(source, pattern) for pattern in LOCAL_EXCLUDES]
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan", required=True)
     ap.add_argument("--number", type=int, required=True)
@@ -450,7 +461,8 @@ def main(argv=None):
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     repo = config.pick_repo(config.load(a.config, os.environ), a.repo)
-    row = next(r for r in jsonio.load(a.plan)["plan"] if r["number"] == a.number and r["outcome"] == "assigned")
+    rows: list[AssignedRow] = jsonio.load(a.plan)["plan"]
+    row = next(r for r in rows if r["number"] == a.number and r["outcome"] == "assigned")
     jsonio.dump({"provision": prepare(row, repo)}, a.out)
     return 0
 

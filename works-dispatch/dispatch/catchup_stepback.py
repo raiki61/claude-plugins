@@ -2,23 +2,31 @@
 閉じてよいペインの見分け）。会話・worktree・ブランチは残す（畳むのは catchup_fold.py）。catchup_depts.py から分けた（タスク 2a3479）。
 """
 
+from __future__ import annotations
+
 import dataclasses
+import typing
 
 import catchup_busy
 import catchup_depts
 from nodes import clean, launch, role
 from ports import chat, term
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Set
+    from porttypes import Place, Session
+    from rounds import Round
+
 
 @dataclasses.dataclass(frozen=True)
 class Turn:
     """whose-turn の答え: 自分の番の PR の番号（numbers）と、走査の上限に当たって材料を取り切れなかった PR の番号（limited）。limited の PR は、
     自分の番でないという答えを信じない。"""
-    numbers: set
-    limited: set
+    numbers: Set[int]
+    limited: Set[int]
 
 
-def step_back(rnd, places, names, turn):
+def step_back(rnd: Round, places: Iterable[Place], names: Mapping[str, str], turn: Turn) -> list[str]:
     """自分の番でなくなった開いている PR の部署の作業場（herdr の窓）を閉じる（一覧の回だけ）。rnd は入口の 1 回（rounds.Round）、
     places は部署の場所（catchup_depts.department_worktrees のうちブランチを開いている物）、names は {ブランチ: 部署の名前}、turn は Turn。
     部署の裏の会話・worktree・ブランチは残す（--retire しない。レビューの指摘を、事情を知った同じ会話へ --ask で回すため。次の --ask が作業場を開き直す: convos.revive）。
@@ -35,17 +43,19 @@ def step_back(rnd, places, names, turn):
         return [f"部署の窓を閉じるのを飛ばした（開いている会話を読めない: {e}）"]
     out = []
     for p in sorted(places, key=lambda p: p["path"]):
-        line = _step_back_one(rnd, p, names[p["branch"]], turn, listed)
+        branch = p["branch"]
+        assert branch is not None   # ブランチを開いている場所だけを渡す
+        line = _step_back_one(rnd, p, branch, names[branch], turn, listed)
         if line:
             out.append(line)
     return out
 
 
-def _step_back_one(rnd, p, name, turn, listed):
-    """step_back の部署 1 つ分。報告の 1 行（触らない部署は None）。"""
+def _step_back_one(rnd: Round, p: Place, branch: str, name: str, turn: Turn, listed: Iterable[Session]) -> str | None:
+    """step_back の部署 1 つ分（branch は場所のブランチ）。報告の 1 行（触らない部署は None）。"""
     path, where = p["path"], f"部署「{name}」"
     try:
-        got = rnd.ports.pr_for_branch(rnd.repo, p["branch"])
+        got = rnd.ports.pr_for_branch(rnd.repo, branch)
     except clean.Unknown as e:
         return f"{where}: ブランチの PR を読めないので窓を残した（{e}）"
     if not got or got.get("state") != "OPEN" or got["number"] in turn.numbers:
@@ -59,7 +69,7 @@ def _step_back_one(rnd, p, name, turn, listed):
     return _close_window(rnd, p, name, where)
 
 
-def _close_window(rnd, p, name, where):
+def _close_window(rnd: Round, p: Place, name: str, where: str) -> str:
     """閉じてよい部署の窓を、ペインを確かめて閉じる。報告の 1 行。"""
     path, ports = p["path"], rnd.ports
     try:

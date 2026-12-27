@@ -37,12 +37,15 @@ Tailscale Serve の後ろに立てたときだけ書く（公開のサーバー�
 （設計の 4 の「サーバー」。既定は自前の ntfy を Tailscale Serve の後ろに立て、auth-default-access を deny-all にする形）。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
 import sys
 import time
 import tomllib
+import typing
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -53,6 +56,12 @@ from kit import filex
 from taskcore import goal as G
 from taskcore import questions as Q
 from taskcore import views as V
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from notifytypes import NoticeEvent, NotifyConfig, NtfyBody
+    from taskcore.viewtypes import Goal, LedgerView, LogRow, Question
+    Send = Callable[[str, bytes, dict[str, str]], object]
 
 PRIORITY = {"P0": 5, "P1": 4, "P2": 3}   # 持ち主の問いの重大度 → ntfy の優先度
 FAILED_PRIORITY = 4
@@ -71,19 +80,19 @@ TOPIC_RE = re.compile(r"[-_A-Za-z0-9]{1,64}\Z")   # ntfy のトピックの名�
 PUBLIC = ("ntfy.sh",)   # 誰でもトピックを読み書きできる公開のサーバー
 
 
-def config_path(env=os.environ):
+def config_path(env: Mapping[str, str] = os.environ) -> str:
     return os.path.join(api_tokens.config_dir(env), CONFIG)
 
 
-def record_path(env=os.environ):
+def record_path(env: Mapping[str, str] = os.environ) -> str:
     return os.path.join(api_core.state_dir(env), RECORD)
 
 
-def _url(value):
+def _url(value: object) -> typing.TypeGuard[str]:
     return isinstance(value, str) and urllib.parse.urlsplit(value).scheme in ("http", "https") and bool(urllib.parse.urlsplit(value).netloc)
 
 
-def load(env=os.environ, path=None):
+def load(env: Mapping[str, str] = os.environ, path: str | None = None) -> tuple[NotifyConfig | None, str | None]:
     """notify.toml と NTFY_BASE から (設定 {"base", "topic", "token", "click_base"} か None, 知らせの字か None)。ファイルが無ければ (None, None)
     （通知を使わない人に毎回知らせない）。形の外れた物は (None, 訳)。訳にトークンの値は入れない。"""
     path = path or config_path(env)
@@ -108,7 +117,7 @@ def load(env=os.environ, path=None):
             "click_base": click.rstrip("/") if click else None}, None
 
 
-def describe(conf):
+def describe(conf: NotifyConfig) -> str:
     """--board の起動の 1 行（トピックとトークンは出さない。公開のサーバーのトピックは読み書きの鍵になるので）。"""
     host = urllib.parse.urlsplit(conf["base"]).hostname or conf["base"]
     out = f"通知: ntfy（{host}）へ送る（送るのは出来事の種類とタスク番号の短い 6 字だけ。状態は /health の notify）"
@@ -119,22 +128,23 @@ def describe(conf):
 
 # ---- 知らせる出来事（射影から。I/O は無い） ----
 
-def _owner_goal(goals, gid):
+def _owner_goal(goals: Mapping[str, Goal], gid: str) -> bool:
     """目標 gid が持ち主の目標か（自分か親が source owner）。"""
     g = goals.get(gid)
     if g is None:
         return False
-    top = goals.get(g["parent"]) if g.get("parent") else None
+    parent = g.get("parent")
+    top = goals.get(parent) if parent else None
     return g.get("source") == G.OWNER or bool(top and top.get("source") == G.OWNER)
 
 
-def _event(key, priority, task, title, text):
+def _event(key: str, priority: int, task: str | None, title: str, text: str) -> NoticeEvent:
     """知らせる出来事 1 つ。種類は鍵 key の頭（「種類:番号」）。"""
     short = task[-6:] if isinstance(task, str) else "------"
     return {"key": key, "kind": key.partition(":")[0], "priority": priority, "task": task, "short": short, "title": title, "text": f"{text}: {short}"}
 
 
-def _question_events(out, qs):
+def _question_events(out: dict[str, NoticeEvent], qs: Sequence[Question]) -> None:
     """閉じていない持ち主の問いごとの知らせを out に足す。"""
     for q in qs:
         if q.get("settled") or not q.get("id"):
@@ -144,19 +154,19 @@ def _question_events(out, qs):
                                             f"問い 1 件（{sev}）")
 
 
-def _failed_events(out, view):
+def _failed_events(out: dict[str, NoticeEvent], view: LedgerView) -> None:
     """失敗したタスクごとの知らせを out に足す。"""
     for i, t in view["tasks"].items():
         if t.get("state") == "failed":
             out[f"failed:{i}"] = _event(f"failed:{i}", FAILED_PRIORITY, i, "失敗", "失敗")
 
 
-def _deliver_events(out, rows, view):
+def _deliver_events(out: dict[str, NoticeEvent], rows: Sequence[LogRow], view: LedgerView) -> None:
     """API 経由か持ち主の目標のタスクの結果報告ごとの知らせを out に足す。"""
-    via = {}
+    via: dict[str, str] = {}
     for r in rows:
-        if r.get("kind") == "ask" and isinstance(r.get("id"), str) and r.get("via") in api_core.VIA:
-            via.setdefault(r["id"], r["via"])
+        if r.get("kind") == "ask" and isinstance(rid := r.get("id"), str) and r.get("via") in api_core.VIA:
+            via.setdefault(rid, r["via"])
     goals = G.project(rows)
     owned = {i for i, gid in V.assign(view["tasks"], G.links(rows, goals)).items() if _owner_goal(goals, gid)}
     for r in rows:
@@ -169,20 +179,20 @@ def _deliver_events(out, rows, view):
             out[key] = _event(key, GOAL_PRIORITY, tid, "結果報告", "結果報告（持ち主の目標）")
 
 
-def events(rows, view, qs):
+def events(rows: Sequence[LogRow], view: LedgerView, qs: Sequence[Question]) -> list[NoticeEvent]:
     """今知らせる出来事の並び（優先度の高い順、同じなら鍵の順）。各々 {"key", "kind"（question・failed・deliver）, "priority", "task"（タスク番号）,
     "short"（その末尾の 6 字）, "title", "text"}。title と text は送る字で、種類・重大度・短い番号のほかを入れない。
     rows はログの行（ledger.merge した物）、view はその射影（ledger.build）、qs は持ち主の問い（taskcore.questions.questions）。"""
-    out = {}
+    out: dict[str, NoticeEvent] = {}
     _question_events(out, qs)
     _failed_events(out, view)
     _deliver_events(out, rows, view)
     return sorted(out.values(), key=lambda e: (-e["priority"], e["key"]))
 
 
-def summary(evs):
+def summary(evs: Sequence[NoticeEvent]) -> NoticeEvent:
     """まとめの 1 通（「問い 3 件・失敗 4 件」）。優先度は一番高い物。番号は入れない。"""
-    counts = {}
+    counts: dict[str, int] = {}
     for e in evs:
         counts[e["kind"]] = counts.get(e["kind"], 0) + 1
     text = "・".join(f"{WORDS[k]} {counts[k]} 件" for k in WORDS if k in counts)
@@ -190,10 +200,10 @@ def summary(evs):
             "text": text}
 
 
-def payload(conf, ev):
+def payload(conf: NotifyConfig, ev: NoticeEvent) -> tuple[str, bytes, dict[str, str]]:
     """1 通の (URL, 本文のバイト, ヘッダー)。JSON で送る（https://docs.ntfy.sh/publish/#publish-as-json ）。Click と view のボタンは click_base を
     書いたときだけで、まとめの 1 通にはページの頭を付ける。"""
-    body = {"topic": conf["topic"], "title": ev["title"], "message": ev["text"], "priority": ev["priority"]}
+    body: NtfyBody = {"topic": conf["topic"], "title": ev["title"], "message": ev["text"], "priority": ev["priority"]}
     if conf.get("click_base"):
         click = f"{conf['click_base']}/?id={ev['short']}" if ev.get("short") else f"{conf['click_base']}/"
         body["click"] = click
@@ -204,7 +214,7 @@ def payload(conf, ev):
     return conf["base"], json.dumps(body, ensure_ascii=False).encode("utf-8"), headers
 
 
-def post(url, body, headers):
+def post(url: str, body: bytes, headers: Mapping[str, str]) -> None:
     """1 通を POST する。2xx でなければ HTTPError、届かなければ URLError（OSError）で上がる。"""
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     with urllib.request.urlopen(req, None, SEND_WAIT) as r:
@@ -216,24 +226,24 @@ def post(url, body, headers):
 class Record:
     """送った物の控え（JSON Lines。各行 {"key", "at", "how"〔sent 送った・summary まとめて送った・seeded 初めに送らずに入れた〕}）。"""
 
-    def __init__(self, path):
+    def __init__(self, path: str) -> None:
         self.path = path
         self.lock = os.path.join(os.path.dirname(path), LOCK)
 
-    def exists(self):
+    def exists(self) -> bool:
         return os.path.exists(self.path)
 
-    def keys(self, err=None):
+    def keys(self, err: typing.TextIO | None = None) -> set[str]:
         got = filex.read_jsonl(self.path)
         if got.bad:
             filex.warn(filex.bad_text(self.path, got.bad, "通知の控え") + "（読めない行の出来事は、もう 1 度送りうる）", err)
         return {r["key"] for r in got.rows if isinstance(r.get("key"), str)}
 
-    def add(self, keys, how, at):
+    def add(self, keys: Iterable[str | None], how: str, at: float | None) -> None:
         for k in keys:
             filex.append_line(self.path, json.dumps({"key": k, "at": at, "how": how}, ensure_ascii=False))
 
-    def seed(self, keys, at):
+    def seed(self, keys: Iterable[str | None], at: float) -> None:
         filex.replace(self.path, "".join(json.dumps({"key": k, "at": at, "how": "seeded"}, ensure_ascii=False) + "\n" for k in keys))
 
 
@@ -243,38 +253,42 @@ class Notifier:
     """足した後の口に載せる通知。observe(events) を見張りの糸から呼ぶ（ページの要求を止めないよう、board の錠の外で）。
     conf が None なら何もしない（enabled が偽）。send・now・record_path は試験で差し替える。"""
 
-    def __init__(self, conf, record_path, send=post, now=time.time, err=None):
+    def __init__(self, conf: NotifyConfig | None, record_path: str, send: Send = post, now: Callable[[], float] = time.time, err: typing.TextIO | None = None) -> None:
         self.conf, self.send, self.now, self.err = conf, send, now, err
         self.record = Record(record_path)
-        self.failures, self.last_try, self.last_ok, self.last_error, self.pending = 0, None, None, None, 0
+        self.failures, self.pending = 0, 0
+        self.last_try: float | None = None
+        self.last_ok: float | None = None
+        self.last_error: str | None = None
 
     @property
-    def enabled(self):
+    def enabled(self) -> bool:
         return self.conf is not None
 
     @property
-    def stopped(self):
+    def stopped(self) -> bool:
         return self.failures >= MAX_FAILURES
 
-    def _say(self, text):
+    def _say(self, text: str) -> None:
         print(text, file=self.err or sys.stderr, flush=True)
 
-    def due(self):
+    def due(self) -> bool:
         """ログが変わらなくても送り直す時か（送れなかった物が残り、止める前なら RETRY_GAP 秒、止めた後なら PROBE_GAP 秒たった）。"""
         if not self.enabled or not self.pending or self.last_try is None:
             return False
         return self.now() - self.last_try >= (PROBE_GAP if self.stopped else RETRY_GAP)
 
-    def state(self):
+    def state(self) -> dict[str, object]:
         """/health に出す状態。止めていれば next_try に次に 1 通だけ試す時刻（UNIX 秒）。"""
         if not self.enabled:
             return {"enabled": False}
         return {"enabled": True, "stopped": self.stopped, "failures": self.failures, "pending": self.pending, "last_ok": self.last_ok,
                 "last_error": self.last_error, "next_try": self.last_try + PROBE_GAP if self.stopped and self.last_try is not None else None}
 
-    def _try(self, ev):
+    def _try(self, ev: NoticeEvent) -> bool:
         """1 通を送る。通れば True。送れなければ数えて False（例外は上げない。見張りの糸を落とさない）。"""
         self.last_try = self.now()
+        assert self.conf is not None   # 呼ぶ observe が enabled を見た後にだけ呼ぶ
         try:
             self.send(*payload(self.conf, ev))
         except Exception as e:   # どの失敗も同じに数える（ネットワーク・HTTP の答え・差し替えた送り手の誤り）
@@ -290,7 +304,7 @@ class Notifier:
         self.failures, self.last_ok, self.last_error = 0, self.last_try, None
         return True
 
-    def observe(self, evs):
+    def observe(self, evs: Sequence[NoticeEvent]) -> None:
         """今の出来事の並び（events。優先度の高い順）のうち、控えに無い物を送る。"""
         if not self.enabled:
             return
@@ -316,7 +330,7 @@ class Notifier:
             self.pending = len(left)
 
 
-def from_env(env=os.environ):
+def from_env(env: Mapping[str, str] = os.environ) -> tuple[Notifier, str | None]:
     """(Notifier, 起動の時に出す字か None)。設定が無い・外れていれば、enabled が偽の Notifier。"""
     conf, note = load(env)
     if conf is not None:

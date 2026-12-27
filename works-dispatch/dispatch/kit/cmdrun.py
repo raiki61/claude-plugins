@@ -6,11 +6,21 @@
 形は前のまま。試験は、本物の git の起動を止める偽物をここの subprocess に差す（tests/fakegit.forbid_real_git）。
 """
 
+from __future__ import annotations
+
 import subprocess
+import typing
+from collections.abc import Mapping, Sequence
 
-__all__ = ["run"]
+__all__ = ["Runner", "run"]
 
 
-def run(argv, env=None):
+class Runner(typing.Protocol):
+    """run と同じ形の起動の口（関数の引数 runner）。試験は偽物を渡す。"""
+
+    def __call__(self, argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]: ...
+
+
+def run(argv: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """argv を起動して待ち、subprocess.CompletedProcess（stdout・stderr は字）を返す。env が None ならこのプロセスの環境のまま。"""
     return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)

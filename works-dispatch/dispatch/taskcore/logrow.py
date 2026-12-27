@@ -12,12 +12,12 @@ import typing
 from taskcore import states
 
 if typing.TYPE_CHECKING:
-    from taskcore.viewtypes import LogRow
+    from taskcore.viewtypes import LogRow, RowParty
 
 # ログの行の種類（kind）と、行が指すタスク番号を持つフィールド。None はタスクを指さない行（部署やツールの出来事）。
 # 知らせ（to が字の行。宛先の待ち受けが拾う）の id は、どの種類でもタスクか足しの番号（リマインダーの知らせならリマインダーの番号。
 # タスクを指さない知らせは None）
-KINDS: dict[str, str | None] = {
+KINDS: dict[str, typing.Literal["id", "ask"] | None] = {
     "ask": "id",          # 頼んだ（status: sent 届いた・queued 順番待ちに積んだ・failed 届かなかった）。cause は親のタスク
     "queued": "id",       # 知らせ: 順番待ちに積んだ
     "handed": "id",       # 待ち受けが順番待ちのタスクを部署の会話に渡した
@@ -82,19 +82,23 @@ KINDS: dict[str, str | None] = {
 }
 
 
-def subject(row: LogRow) -> typing.Any:
+def subject(row: LogRow) -> str | None:
     """行が指すタスク番号（無ければ None）。"""
     field = KINDS.get(row.get("kind", ""))
-    if isinstance(row.get("to"), str):   # 知らせの行
+    if isinstance(row.get("to"), str) or field == "id":   # 知らせの行は、どの種類でも id
         return row.get("id")
-    return row.get(field) if field else None
+    return row.get("ask") if field else None
 
 
-def took_here(row: LogRow) -> bool:
-    """taken の行が、部署の場所から打った --take でその場で受けた物か（to が受けた部署の名前で、by に打った場所が在る）。"""
-    to, by = row.get("to"), row.get("by")
-    return (isinstance(to, dict) and "ask" not in to and isinstance(by, dict) and isinstance(by.get("place"), str)
-            and bool(by["place"]))
+def party_of(value: RowParty | str | None) -> RowParty:
+    """行の from・to・by・boss の値の、辞書の中身。字（知らせの宛先・受信箱のパスなど）と、無い物は空。"""
+    return value if isinstance(value, dict) else {}
+
+
+def took_here(row: LogRow) -> str | None:
+    """taken の行が、部署の場所から打った --take でその場で受けた物（to が受けた部署の名前で、by に打った場所が在る）なら、その場所。ほかは None。"""
+    to = row.get("to")
+    return _text(party_of(row.get("by")).get("place")) or None if isinstance(to, dict) and "ask" not in to else None
 
 
 class Party(typing.NamedTuple):
@@ -114,9 +118,7 @@ def placed(row: LogRow) -> str | None:
         return _text(to.get("path")) or None
     if kind == "handed":
         return _text(row.get("place")) or None
-    if kind == "taken" and took_here(row):
-        return _text(row["by"]["place"])
-    return None
+    return took_here(row) if kind == "taken" else None
 
 
 class Holder(typing.NamedTuple):
@@ -223,7 +225,8 @@ def _handed(row: LogRow) -> Received:
 
 
 def _taken(row: LogRow) -> Received | None:
-    return Received(_text(row["by"]["place"]), _text(row["to"].get("name")), taken=True) if took_here(row) else None
+    place = took_here(row)
+    return Received(place, _text(party_of(row.get("to")).get("name")), taken=True) if place else None
 
 
 def _inherited(row: LogRow) -> Inherited:
@@ -241,7 +244,8 @@ def _forwarded(row: LogRow) -> Forwarded:
 def _report(row: LogRow) -> Report | None:
     if isinstance(row.get("to"), str) or row.get("status") == "failed":
         return None
-    return Report(row, holders_of(row["holders"]) if isinstance(row.get("holders"), list) else None)
+    holders = row.get("holders")
+    return Report(row, holders_of(holders) if isinstance(holders, list) else None)
 
 
 _BODIES: dict[str, typing.Callable[[LogRow], Body | None]] = {

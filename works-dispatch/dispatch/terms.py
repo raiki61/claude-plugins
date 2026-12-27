@@ -28,10 +28,16 @@
 として打つ。リポジトリ全体の検査は claude-plugins の scripts/terms.py。
 """
 
+from __future__ import annotations
+
 import json
 import pathlib
 import re
 import sys
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
 
 MAIN = "メインブランチ"
 # 起こす のうち、引き起こす・掘り起こす・呼び起こす・思い起こすと、障害などを「起こす」（生じさせる）は直さない
@@ -211,14 +217,14 @@ FIXES = (
 FIX_PATTERNS = tuple((re.compile(p), r) for p, r in FIXES)
 
 
-def _fix(text, main):
+def _fix(text: str, main: str) -> str:
     for pattern, repl in FIX_PATTERNS:
         text = pattern.sub(repl, text)
     ascii_main = main.isascii()
     return text.replace("本流", f"\x01{main}\x02" if ascii_main else main)
 
 
-def _space(text):
+def _space(text: str) -> str:
     text = re.sub(rf"(?<=[{_CJK}」`])\x01", " ", text).replace("\x01", "")
     return re.sub(rf"\x02(?=[{_CJK}「`])", " ", text).replace("\x02", "")
 
@@ -232,7 +238,7 @@ ENGLISH = "英語（英語の区画の中の日本語の語は「」か `` ` `` 
 UNCLOSED = "閉じの行（terms: english-end）"
 
 
-def describe(found, expected):
+def describe(found: str, expected: str) -> str:
     """当たった 1 件を人に見せる文。"""
     if expected == ENGLISH:
         return f"英語の区画に日本語の「{found}」がある。英語で書くか、日本語の語は「」か `` ` `` で囲む"
@@ -241,7 +247,7 @@ def describe(found, expected):
     return f"「{found}」は IT の定着語でない。「{expected}」と書く"
 
 
-def line_problems(line):
+def line_problems(line: str) -> list[tuple[str, str]]:
     """1 行の中の言い方ごとに、(当たった語, 正しい表記) を返す。"""
     if SKIPPED_LINE.match(line):
         return []
@@ -249,10 +255,12 @@ def line_problems(line):
     return [(m.group(0), expected) for expected, pattern in PATTERNS for m in pattern.finditer(text)]
 
 
-def english_lines(lines):
+def english_lines(lines: Sequence[str]) -> tuple[set[int], list[int]]:
     """英語の区画の中の行の番号（0 から）の集まりと、閉じの無い始まりの行の番号の並び。印の行は区画に入れない。
     閉じの無い始まりの後ろの行は区画に入れない（語の一覧を当てる）。"""
-    inside, unclosed, start = set(), [], None
+    inside: set[int] = set()
+    unclosed: list[int] = []
+    start = None
     for i, line in enumerate(lines):
         if start is None and ENGLISH_BEGIN.search(line):
             start = i
@@ -267,7 +275,7 @@ def english_lines(lines):
     return inside, unclosed
 
 
-def text_problems(text, regions=True):
+def text_problems(text: str | None, regions: bool = True) -> list[tuple[int, str, str]]:
     """複数行の文の中の言い方ごとに、(行の番号, 当たった語, 正しい表記) を返す。regions が偽なら英語の区画を見ない（結果報告）。"""
     lines = (text or "").splitlines()
     inside, unclosed = english_lines(lines) if regions else (set(), [])
@@ -282,7 +290,7 @@ def text_problems(text, regions=True):
     return sorted(out, key=lambda x: x[0])
 
 
-def fix_line(line, main=MAIN, quoted=False):
+def fix_line(line: str, main: str = MAIN, quoted: bool = False) -> str:
     """1 行の言い方を直した行。守る部分（「」と ``）の中は quoted のときだけ直す。引用の行はそのまま返す。"""
     if SKIPPED_LINE.match(line):
         return line
@@ -296,7 +304,7 @@ def fix_line(line, main=MAIN, quoted=False):
     return _space(out)
 
 
-def fix_text(text, main=MAIN, quoted=False):
+def fix_text(text: str, main: str = MAIN, quoted: bool = False) -> str:
     lines = text.splitlines(keepends=True)
     inside = english_lines(lines)[0]
     out, fenced = [], False
@@ -311,14 +319,14 @@ def fix_text(text, main=MAIN, quoted=False):
     return "".join(out)
 
 
-def deliver_problems(payload):
+def deliver_problems(payload: object) -> list[str]:
     """結果報告の検査に渡る JSON（payload）の要約の、言い方ごとの違反の文の並び。"""
     summary = payload.get("summary") if isinstance(payload, dict) else None
     return [f"{n} 行目: {describe(found, expected)}"
             for n, found, expected in text_problems(summary if isinstance(summary, str) else "", regions=False)]
 
 
-def _deliver_main():
+def _deliver_main() -> int:
     """--deliver: 標準入力の JSON（結果報告の検査の入力）の要約を検査する。"""
     try:
         payload = json.load(sys.stdin)
@@ -331,9 +339,10 @@ def _deliver_main():
     return 1 if bad else 0
 
 
-def _parse_args(argv):
+def _parse_args(argv: Sequence[str]) -> tuple[bool, bool, str, list[str]] | None:
     """(fix, quoted, word, paths)。--main の後に語が無ければ None。"""
-    fix, quoted, word, paths = False, False, MAIN, []
+    fix, quoted, word = False, False, MAIN
+    paths: list[str] = []
     args = iter(argv)
     for x in args:
         if x == "--fix":
@@ -341,15 +350,16 @@ def _parse_args(argv):
         elif x == "--quoted":
             quoted = True
         elif x == "--main":
-            word = next(args, None)
-            if not word:
+            given = next(args, None)
+            if not given:
                 return None
+            word = given
         else:
             paths.append(x)
     return fix, quoted, word, paths
 
 
-def _check_file(p, fix, word, quoted):
+def _check_file(p: str, fix: bool, word: str, quoted: bool) -> tuple[bool, bool]:
     """ファイル 1 つを検査する（fix なら直してから）。(違反が有ったか, 読めたか)。"""
     path = pathlib.Path(p)
     try:
@@ -370,7 +380,7 @@ def _check_file(p, fix, word, quoted):
     return found_any, True
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if argv[:1] == ["--deliver"]:
         return _deliver_main()
     parsed = _parse_args(argv)

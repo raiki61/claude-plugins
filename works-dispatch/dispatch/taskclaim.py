@@ -16,6 +16,8 @@ api_core.Core.claim と芯の taskcore/claim.py で、ここは部署の側の 3
 落ちた部署の lease は 1 時間で切れ、次の取りが通る。結果報告でタスクが閉じると lease は無くなる
 （射影は閉じたタスクに lease を持たせない）ので、外す行は書かない。"""
 
+from __future__ import annotations
+
 import dataclasses
 import hashlib
 import json
@@ -28,14 +30,22 @@ import api_core
 import boardview
 import deptattrs
 from nodes import deliver
+from taskcore import claim as claim_rules
+
+if typing.TYPE_CHECKING:
+    import types
+    from apitypes import ApiAnswer, ClaimStamp
+    from collections.abc import Callable, Mapping, Sequence
+    from gittypes import Git
+    from taskcore.viewtypes import Lease
 
 ATTR = "claim"            # 部署の属性 company.claim（JSON {"ask", "claimant", "fence", "until"}）
-TTL = api_core.C.TTL_MAX  # 部署が取る期限の長さ（秒）
+TTL = claim_rules.TTL_MAX  # 部署が取る期限の長さ（秒）
 PREFIX = "dept-"          # 部署の取り手の名前の頭（取り手の名前の全体は local/dept-<ブランチ>-<8 字>）
 TAKEN, HELD, SKIP = "taken", "held", "skip"
 
 
-def claimant_of(source, branch):
+def claimant_of(source: str | None, branch: str | None) -> str | None:
     """部署の取り手の短い名前（[a-z0-9._-] の 1〜64 字）。読める形のブランチの名前と、clone の場所とブランチの SHA-256 の頭 8 字（会社を
     またいで同じブランチの名前の部署を分ける）。ブランチが無ければ None（取らない）。"""
     if not (source and branch):
@@ -50,39 +60,39 @@ class Book:
     """タスクの取りを読み書きする台帳: 読む受信箱 inboxes（受けた会社と頼んだ会社）・受信箱を引く git の口・環境 env・期限を測る時計 clock。
     取る（take）・外す（release）・延ばす（keep）が、同じ台帳に対して回る。"""
 
-    inboxes: list
-    git: typing.Any
-    env: typing.Any = dataclasses.field(default_factory=lambda: os.environ)
-    clock: typing.Callable = time.time
+    inboxes: Sequence[str | None]
+    git: Git
+    env: Mapping[str, str] = dataclasses.field(default_factory=lambda: os.environ)
+    clock: Callable[[], float] = time.time
 
-    def core(self):
+    def core(self) -> api_core.Core:
         """この台帳を見る受け口の層（api_core.Core）。"""
         starts = [x for x in dict.fromkeys(self.inboxes) if x]
         return api_core.Core(None, boardview.inbox_for(starts, self.git.common_dir), now=self.clock, env=self.env)
 
 
-def _stamp(ask_id, lease):
-    return json.dumps({"ask": ask_id, "claimant": lease["claimant"], "fence": lease["fence"], "until": lease["lease_expires_at"]},
-                      ensure_ascii=False)
+def _stamp(ask_id: str, lease: Lease) -> str:
+    stamp: ClaimStamp = {"ask": ask_id, "claimant": lease["claimant"], "fence": lease["fence"], "until": lease["lease_expires_at"]}
+    return json.dumps(stamp, ensure_ascii=False)
 
 
-def _me(name):
+def _me(name: str) -> api_core.Taker:
     """部署の取り手 name（ログの行に来た口は書かない）。"""
     return api_core.Taker(api_core.LOCAL, name, via=None)
 
 
-def held_text(ask_id, lease):
+def held_text(ask_id: str, lease: Lease | None) -> str:
     """ほかの取り手が持つときの訳の文。"""
-    who = (lease or {}).get("claimant") or "ほかの取り手"
+    who = (lease["claimant"] if lease else None) or "ほかの取り手"
     text = (f"タスク番号 {ask_id} はほかの取り手 {who} が取っている（同じタスクに会話を 2 本立てない。取り手が落ちていれば、"
             f"期限〔長くて {TTL // 60} 分〕が切れた後に渡す")
-    if isinstance(who, str) and who.startswith(api_core.LOCAL + "/") and (lease or {}).get("fence"):
+    if lease and who.startswith(api_core.LOCAL + "/") and lease["fence"]:
         # 取り手の部署が落ちたと分かっていて待たないときの外し方（--release は取り手の名前と fence が合えば外す）
         text += f"。待たずに外すなら --release {ask_id} --claimant {who.split('/', 1)[1]} --fence {lease['fence']}"
     return text + "）"
 
 
-def take(ask_id, source, branch, book):
+def take(ask_id: str | None, source: str | None, branch: str | None, book: Book) -> tuple[str, str | None, str | None]:
     """タスク ask_id を、clone source のブランチ branch の部署が、台帳 book（Book）で取る。
     返すのは (答え TAKEN・HELD・SKIP, 属性 company.claim に書く値〔TAKEN のときだけ〕, 訳の文〔HELD と SKIP のとき〕)。
     取り手が決まらない・タスクがログに無い（404）・閉じている・割り当てがほかの者（403）・錠やログを読めないときは SKIP（取らずに
@@ -94,30 +104,31 @@ def take(ask_id, source, branch, book):
         code, got = book.core().claim("acquire", ask_id, _me(name), TTL)
     except Exception as e:   # noqa: BLE001（取りの仕組みの外れ〔錠・ログの読み・形の外れた行〕で、タスクを渡すのを止めない）
         return SKIP, None, f"タスク番号 {ask_id} を取れなかった（{e}）。取らずに渡す"
-    if code == 200 and got.get("lease"):
-        return TAKEN, _stamp(ask_id, got["lease"]), None
+    lease = got.get("lease")
+    if code == 200 and lease:
+        return TAKEN, _stamp(ask_id, lease), None
     if code == 409 and got.get("reason") == "held":
-        return HELD, None, held_text(ask_id, got.get("lease"))
+        return HELD, None, held_text(ask_id, lease)
     why = {404: "ログにまだ無い", 403: "割り当て（assignee）がほかの取り手"}.get(code) or (
         f"閉じている（{got.get('state')}）" if got.get("reason") == "closed" else f"{code} {got.get('reason')}")
     return SKIP, None, f"タスク番号 {ask_id} は{why}ので、取らずに渡す"
 
 
-def release(stamp, book):
+def release(stamp: str, book: Book) -> str | None:
     """take が取った lease（属性 company.claim の値 stamp）を、台帳 book（Book）から外す。取った後に渡せなかった（部署が立たなかった・順番待ちから取れなかった）
     ときに呼び、ほかの部署が期限まで待たずに取れるようにする。外せなければ訳の文、外せたか外す物が無ければ None。"""
     try:
-        mine = json.loads(stamp)
+        mine: ClaimStamp = json.loads(stamp)
         code, got = book.core().claim("release", mine["ask"], _me(mine["claimant"].split("/", 1)[-1]), fence=mine["fence"])
     except Exception as e:   # noqa: BLE001（外せなくても呼んだ流れは止めない）
         return f"取ったタスクの取り（claim）を外せなかった（{e}）。期限が切れるまでほかの部署は取れない"
     return None if code == 200 else f"取ったタスクの取り（claim）を外せなかった（{code} {got.get('reason')}）"
 
 
-def _read_stamp(raw, ask):
+def _read_stamp(raw: str, ask: str | None) -> tuple[str, str, int, float] | None:
     """属性の値 raw の (タスク番号, 取り手, fence, 期限)。読めないか、今のタスク ask の物でなければ None。"""
     try:
-        mine = json.loads(raw)
+        mine: ClaimStamp = json.loads(raw)
         ask_id, full, fence, until = mine["ask"], mine["claimant"], mine["fence"], mine["until"]
     except (ValueError, TypeError, KeyError):
         return None
@@ -126,7 +137,7 @@ def _read_stamp(raw, ask):
     return ask_id, full, fence, until
 
 
-def _renew(core, ask_id, name, fence):
+def _renew(core: api_core.Core, ask_id: str, name: str, fence: int) -> tuple[int, ApiAnswer]:
     """lease を延ばし、期限が切れたか取り直されていれば取り直す。(終了の番号, 答え)。"""
     code, got = core.claim("renew", ask_id, _me(name), TTL, fence)
     if code != 200 and got.get("reason") in ("not_holder", "stale"):
@@ -134,7 +145,7 @@ def _renew(core, ask_id, name, fence):
     return code, got
 
 
-def keep(attrs: deptattrs.Attrs, cwd, git, env=os.environ, clock=time.time):
+def keep(attrs: deptattrs.Attrs, cwd: str, git: Git, env: Mapping[str, str] = os.environ, clock: Callable[[], float] = time.time) -> tuple[str | types.EllipsisType | None, str | None]:
     """部署の会話のターンの終わりに、属性 company.claim の lease を延ばす。返すのは (属性 company.claim に書く値〔替えないなら ...、
     消すなら None〕, 持ち主に見せる訳か None)。期限まで TTL の半分より長く残っていれば何もしない。延ばせない（期限が切れた・取り直した）
     なら取り直す。ほかの取り手が持てば属性を消して訳を返す。タスクが閉じた・属性のタスクが今のタスクでないなら属性を消す。"""
@@ -153,8 +164,9 @@ def keep(attrs: deptattrs.Attrs, cwd, git, env=os.environ, clock=time.time):
         code, got = _renew(Book(inboxes, git, env, clock).core(), ask_id, name, fence)
     except OSError as e:
         return ..., f"works-dispatch: タスク番号 {ask_id} の取り（claim）を延ばせなかった（{e}）"
-    if code == 200 and got.get("lease"):
-        return _stamp(ask_id, got["lease"]), None
+    lease = got.get("lease")
+    if code == 200 and lease:
+        return _stamp(ask_id, lease), None
     if code == 409 and got.get("reason") == "held":
-        return None, f"works-dispatch: {held_text(ask_id, got.get('lease'))}。この部署の取りは切れていた"
+        return None, f"works-dispatch: {held_text(ask_id, lease)}。この部署の取りは切れていた"
     return None, None   # 閉じた・ログに無い・割り当てがほかの者: 取りは要らない

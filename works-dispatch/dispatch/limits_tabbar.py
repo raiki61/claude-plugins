@@ -3,13 +3,21 @@ limits_dir に写し、写しが元の版とずれていれば直す。使用率
 タブバーから呼ぶ道が引くので、macOS 付属の Python 3.9 でも読める形で書く。
 """
 
+from __future__ import annotations
+
 import os
 import pathlib
 import shlex
+import typing
 
 from kit import filex
 import limits_entry
 import limits_store
+
+if typing.TYPE_CHECKING:
+    from accounttypes import AccountLike
+    from collections.abc import Iterable, Sequence
+    from _typeshed import StrPath
 
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE / "templates" / "herdr-tab-bar.toml"
@@ -26,18 +34,18 @@ ENTRY_COPIES = {name: HERE.parent / part for name, part in ENTRY_PARTS.items()}
 HERDR_MAX_ENTRIES = 16
 
 
-def herdr_entries(accounts, script, snapshot_path, picker=PICKER):
+def herdr_entries(accounts: Sequence[AccountLike], script: str, snapshot_path: StrPath, picker: StrPath = PICKER) -> list[str]:
     """herdr の tab_bar_right に並べる行。使用率の枠のあるアカウントごとに表示を 1 つ、最後に取り直しを 1 つ。"""
     shown = [a for a in accounts if a.limits]
     if len(shown) + 1 > HERDR_MAX_ENTRIES:
         raise ValueError(f"herdr のタブバーに並べられるのは {HERDR_MAX_ENTRIES - 1} アカウントまで（{len(shown)} ある）")
     show, probe = [line for line in TEMPLATE.read_text(encoding="utf-8").splitlines() if line.startswith("{{")]
 
-    def fill(s):
+    def fill(s: str) -> str:
         # 雛形の command は TOML の "…" の中なので、埋める値の \ と " をエスケープする（名前などに混じったとき）
         return shlex.quote(s).replace("\\", "\\\\").replace('"', '\\"')
 
-    def path(p):
+    def path(p: StrPath) -> str:
         # パスは / 区切りで書く（bash が読む。Windows の \ 区切りは引用符と \\ に化けた。activity.settings と同じ形）
         return fill(pathlib.PurePath(p).as_posix())
     q = {"script": path(script), "accounts": path(snapshot_path), "picker": path(picker)}
@@ -54,7 +62,7 @@ def herdr_entries(accounts, script, snapshot_path, picker=PICKER):
     return lines
 
 
-def shown_accounts(entries):
+def shown_accounts(entries: object) -> dict[str, dict[str, object]]:
     """herdr の設定の tab_bar_right の並びのうち、使用率の表示（show）の行の {アカウント: 打ち切りの秒の表}。
     打ち切りのフィールドは、雛形の行の、種類（type）・command・間隔（interval_seconds）のほかの物。"""
     out = {}
@@ -69,7 +77,7 @@ def shown_accounts(entries):
     return out
 
 
-def copy_entry(limits_dir):
+def copy_entry(limits_dir: StrPath) -> tuple[pathlib.Path, pathlib.Path]:
     """版に依らない入口（ENTRY_COPIES）を limits_dir に写し、(入口, Python を選ぶ入口) のパス。写せなければ OSError。"""
     d = pathlib.Path(limits_dir)
     d.mkdir(parents=True, exist_ok=True)
@@ -78,7 +86,7 @@ def copy_entry(limits_dir):
     return d / "limits-entry.py", d / "run-python.sh"
 
 
-def entry_sources(limits_dir):
+def entry_sources(limits_dir: StrPath) -> dict[str, pathlib.Path]:
     """limits_dir に写した入口の、比べる元: 写した入口が今起動する版（limits_entry.target）の中のファイル。その版が見つからなければ
     この版の中のファイル。版の違う dispatch を打っても同じ元に揃うので、版どうしで写し合わない。"""
     snapshot = pathlib.Path(limits_dir) / limits_store.SNAPSHOT_NAME
@@ -95,7 +103,7 @@ def entry_sources(limits_dir):
     return {name: root / part for name, part in ENTRY_PARTS.items()}
 
 
-def entry_drift(limits_dir):
+def entry_drift(limits_dir: StrPath) -> list[str]:
     """limits_dir に写した入口のうち、元（entry_sources）と中身の違うファイルの名前の並び（写していなければ空）。"""
     d = pathlib.Path(limits_dir)
     out, srcs = [], entry_sources(d)
@@ -113,12 +121,12 @@ def entry_drift(limits_dir):
     return out
 
 
-def _copied(d, srcs):
+def _copied(d: pathlib.Path, srcs: Iterable[str]) -> bool:
     """limits_dir に入口の組を写したことが在るか（どれか 1 つでも在る）。"""
     return any((d / name).exists() for name in srcs)
 
 
-def sync_entry(limits_dir):
+def sync_entry(limits_dir: StrPath) -> list[str]:
     """limits_dir に写した入口が元（entry_sources）と違えば写し直し、写し直した後も違う物を entry_drift の形で返す。
     入口は版に依らない物で、プラグインを上げるたびに中身だけ変わる。人が herdr-config を打ち直すのを待つと、打つまで注記が出続けた
     （2026-10-19、my_notes のタスク 50f263）。組を 1 つも写していなければ写さない（タブバーに入口を置くかは herdr-config で人が決める）。

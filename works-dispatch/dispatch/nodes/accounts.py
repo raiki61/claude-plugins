@@ -36,11 +36,14 @@
 名前と訳を載せ、注記にも出す（通信が返らない間も、呼び手の時間切れより先に答えを返すため。タスク 27f431）。
 """
 
+from __future__ import annotations
+
 import argparse
 import dataclasses
 import os
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit import timex  # noqa: E402
@@ -48,6 +51,14 @@ from ports import chat  # noqa: E402
 import config  # noqa: E402
 import jsonio  # noqa: E402
 from vendor.multi_account_lib import ranking as ma_ranking, usage as ma_usage  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from accounttypes import MoveChoice, Overview, Pick, Probed, Unchecked
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from porttypes import Session, Sessions
+    from wiring import Ports
+    from vendor.multi_account_lib.ranking import Row
+    from vendor.multi_account_lib.usage import Snapshot
 
 # Windows の既定の標準出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -79,16 +90,16 @@ PICK_PROBE_BUDGET = 30
 UNCHECKED = ("failed", "over_budget")   # 取り直しの結果（limits_probe.probe_all）のうち、使用率を確かめられなかった物
 
 
-def next_look(rows, now, wait):
+def next_look(rows: Iterable[Row], now: float, wait: float) -> float:
     """選べるアカウントを待つとき（--move の待ち。movehold）に、次に見直す Unix 時刻。選べるアカウントが在れば now + wait。無ければ、
     また選べるようになる時刻（rank の eligible_at）のうち最も早い物で、now + wait より早くしない（分からなければ now + wait）。"""
     if any(r["eligible"] for r in rows):
         return now + wait
-    soon = [r["eligible_at"] for r in rows if r.get("eligible_at") is not None]
+    soon = [at for r in rows if (at := r.get("eligible_at")) is not None]
     return max(min(soon, default=now + wait), now + wait)
 
 
-def is_running(item):
+def is_running(item: Session) -> bool:
     """`claude agents --json` の 1 件が動いている会話か。背景の会話は state、state の無い対話の会話は status で見る。
     確かめの画面で人の答えを待つ waiting もターンの途中なので数える（裏の会話の同じ待ちは state が blocked で数えている）。"""
     state = item.get("state")
@@ -97,14 +108,15 @@ def is_running(item):
     return item.get("status") in chat.MID_TURN
 
 
-def count_running(listed):
+def count_running(listed: Sessions) -> dict[str, int]:
     """listed: アカウントの名 → そのアカウントの `claude agents --json` の並び。返すのは名 → 動いている会話の数。"""
     return {name: sum(1 for s in items if isinstance(s, dict) and is_running(s)) for name, items in listed.items()}
 
 
-def gather_running(accounts, list_sessions):
+def gather_running(accounts: Iterable[config.Account], list_sessions: Callable[[str | None], Sequence[Session]]) -> tuple[dict[str, int], list[str]]:
     """アカウントごとに会話の一覧を読み、動いている会話を数える。読めないアカウントは 0 件とみなし、注記を返す。"""
-    listed, notes = {}, []
+    listed: dict[str, Sequence[Session]] = {}
+    notes: list[str] = []
     for a in accounts:
         try:
             listed[a.name] = list_sessions(a.config_dir)
@@ -114,7 +126,7 @@ def gather_running(accounts, list_sessions):
     return count_running(listed), notes
 
 
-def count_open(items):
+def count_open(items: Iterable[Session]) -> int:
     """1 つのアカウントの `claude agents --json` の並びのうち、終わっていない会話の数。背景の会話は state が done・failed・stopped の
     どれでもないもの（待機中も数える。次のタスクでいつ動き出すか分からない）、state の無い対話の会話は動いているもの（is_running）。"""
     return sum(1 for s in items if isinstance(s, dict) and (s.get("state") not in (None, "done", "failed", "stopped")
@@ -134,7 +146,7 @@ class Wish:
     strict: bool = False
 
 
-def prefer(rows, wish):
+def prefer(rows: list[Row], wish: Wish) -> tuple[list[Row], str | None]:
     """名指されたアカウント wish（Wish）を、使えるなら rows（rank の並び）の頭に出す。(並び, 注記)。
     使えないと見るのは、rows に無い（設定に無いか、同じ名前の会話が在って避けた）・選べない（使用率の上限か、使える時間帯の外か終わる
     手前。rank の eligible。名指しのときだけ使うアカウントは named_ok）・終わっていない会話が max_open 件以上在る、とき。そのときは rows のまま
@@ -154,7 +166,7 @@ def prefer(rows, wish):
     return named(rows, wish.name), None
 
 
-def kept(value):
+def kept(value: str | None) -> set[str]:
     """属性 company.move-kept の字（区切りで早めに移そうとして移せなかった先のアカウントの名前を , でつないだ物）を名前の集まりに。
     移せなかった訳はアカウントに在るとは限らない（前の会話を止められない・--task の道が止めた、なども入る）。覚えるのは、同じ先へ
     機械が区切りのたびに移し直して、止めて戻すのを繰り返さないためで、アカウントの良し悪しではない。持ち主か窓口が --move で名指し
@@ -162,13 +174,13 @@ def kept(value):
     return {x for x in (value or "").split(",") if x}
 
 
-def kept_with(value, name):
+def kept_with(value: str | None, name: str) -> str:
     """属性 company.move-kept の字に name を足した字。1 つだけ覚えると、移せない部署で 2 つの移る先を交互に選び直し続ける
     （2026-10-29、works-factory の変更のレビューが main → p1・main → p2 を約 25 秒おきに 30 回ほど繰り返した）。"""
     return ",".join(sorted(kept(value) | {name}))
 
 
-def kept_without(value, name):
+def kept_without(value: str | None, name: str) -> str | None:
     """属性 company.move-kept の字から name を外した字（残りが無ければ None。属性を消す）。"""
     return ",".join(sorted(kept(value) - {name})) or None
 
@@ -187,19 +199,19 @@ class Line:
     limit_percent: float | None = None
     light: bool = True
 
-    def lasting(self, row):
+    def lasting(self, row: Row) -> bool:
         """アカウント row（rank の 1 件）の、目安に達していて reset_hours より先まで戻らない枠が在るか。"""
-        return lasting_hot(row, self.percent, self.reset_hours, self.now)
+        return bool(lasting_hot(row, self.percent, self.reset_hours, self.now))
 
 
-def spare(rows, old, avoid=None, roomy=None):
+def spare(rows: Iterable[Row], old: str | None, avoid: str | None = None, roomy: Line | None = None) -> str | None:
     """今のアカウント old のほかに移る先の名前（無ければ None）。rows は rank の並び、avoid は属性 company.move-kept の字（kept で読む）。
     rank の順の頭から、選べる（eligible）物を採る。roomy（Line）を渡せば、使用率が分かり、早めに移す目安に
     達した枠が reset_hours より先まで戻らない物（rank の held と同じ線。lasting_hot）を除く。立てる時の選び（rank）・区切りで早めに移す先・
     上限の線で移す先・--move の先が、この 1 つの関数と同じ線で決まる（立てた直後に移す往復と、移した先が既に目安を越えている形を作らない）。"""
-    avoid = kept(avoid)
+    tried = kept(avoid)
     for r in rows:
-        if r["name"] == old or r["name"] in avoid or not r["eligible"]:
+        if r["name"] == old or r["name"] in tried or not r["eligible"]:
             continue
         if roomy and not (r["known"] and r["peak"] is not None and not roomy.lasting(r)):
             continue
@@ -207,7 +219,7 @@ def spare(rows, old, avoid=None, roomy=None):
     return None
 
 
-def _wished(rows, old, wish, avoid, mine):
+def _wished(rows: Sequence[Row], old: str | None, wish: str, avoid: str | None, mine: Row | None) -> MoveChoice | None:
     """early の予約の腕。移す答えか、使えない予約の答え（kind bad）。今のアカウントが時間帯で選べないときは、予約が使えなくても None
     （early が下の時間帯の腕でほかへ移す）。"""
     row = None if wish == ANY else next((r for r in rows if r["name"] == wish), None)
@@ -225,7 +237,7 @@ def _wished(rows, old, wish, avoid, mine):
     return {"to": None, "why": f"--move の{what}{bad}ので移さない", "kind": "bad"}
 
 
-def _leave_shut(rows, old, avoid, mine):
+def _leave_shut(rows: Sequence[Row], old: str | None, avoid: str | None, mine: Row) -> MoveChoice:
     """early の hours: 使える時間帯の外になる前に移す。移る先は rank の順の頭（使用率の分からないアカウントも、目安を見ずに選べる）。"""
     to = spare(rows, old, avoid)
     if to is None:
@@ -233,13 +245,13 @@ def _leave_shut(rows, old, avoid, mine):
     return {"to": to, "why": f"アカウント {old} は{mine['reason']}（時間帯の外になる前に、ターンの終わりで移す）", "kind": "hours"}
 
 
-def _leave_hot(rows, old, avoid, mine, line):
+def _leave_hot(rows: Sequence[Row], old: str | None, avoid: str | None, mine: Row, line: Line) -> MoveChoice | None:
     """early の limit と move: 使用率が目安に達した枠の在るアカウント mine から移すか。達した枠が無ければ None。"""
-    hot = [k for k in WINDOWS if mine[k]["used"] is not None and mine[k]["used"] >= line.percent]
+    hot = {k: used for k in WINDOWS if (used := mine[k]["used"]) is not None and used >= line.percent}
     if not hot:
         return None
-    use = f"アカウント {old} の" + "・".join(f"{'週' if k == 'seven_day' else '5 時間'}の枠 {mine[k]['used']:g}%" for k in hot)
-    full = line.limit_percent is not None and any(mine[k]["used"] >= line.limit_percent for k in hot)
+    use = f"アカウント {old} の" + "・".join(f"{'週' if k == 'seven_day' else '5 時間'}の枠 {used:g}%" for k, used in hot.items())
+    full = line.limit_percent is not None and any(used >= line.limit_percent for used in hot.values())
     if not full and not line.lasting(mine):
         return {"to": None, "why": f"{use}は目安 {line.percent}% に達したが、{line.reset_hours:g} 時間以内に戻るので移さない", "kind": "soon"}
     if not full and not line.light:
@@ -255,7 +267,7 @@ def _leave_hot(rows, old, avoid, mine, line):
     return {"to": to, "why": f"{use}が{reached}に達した（上限に当たる前に、移す費用の安いターンの終わりで移す）", "kind": "move"}
 
 
-def early(rows, old, line, wish=None, avoid=None):
+def early(rows: Sequence[Row], old: str | None, line: Line, wish: str | None = None, avoid: str | None = None) -> MoveChoice | None:
     """ほかのアカウントへ移すか（待ち受けのターンの終わりと、--move --if-changed）。rows は rank の並び、old は今のアカウント、line は
     早めに移す目安（Line）、wish は持ち主か窓口が --move で予約したアカウント（属性 company.move-to。ANY は名指さない予約）。avoid は前に移そうとして移せなかった先のアカウントの
     並び（属性 company.move-kept の字。kept。選び直すと区切りのたびに止めて戻すのを繰り返す）。
@@ -279,21 +291,21 @@ def early(rows, old, line, wish=None, avoid=None):
     return _leave_hot(rows, old, avoid, mine, line)
 
 
-def unchecked(probed, limits):
+def unchecked(probed: Mapping[str, Probed] | None, limits: Mapping[str, Snapshot | None]) -> list[Unchecked]:
     """取り直しの結果 probed（limits_probe.probe_all の返り。取り直していなければ None）のうち、確かめられなかったアカウントの
     [{"name", "reason", "since"}]。since は使った控え limits[名] の枠の updated_at の古い方（Unix 時刻。控えが無いか時刻が無ければ None）。"""
-    out = []
+    out: list[Unchecked] = []
     for name, got in (probed or {}).items():
         if got.get("result") not in UNCHECKED:
             continue
-        raw = limits.get(name) or {}
+        raw: Snapshot = limits.get(name) or {}
         times = [w["updated_at"] for w in (raw.get(k) for k in WINDOWS)
                  if isinstance(w, dict) and isinstance(w.get("updated_at"), (int, float))]
         out.append({"name": name, "reason": got.get("reason"), "since": int(min(times)) if times else None})
     return out
 
 
-def unchecked_note(item, now):
+def unchecked_note(item: Unchecked, now: float) -> str:
     """unchecked の 1 件の注記の文。"""
     since = item["since"]
     if since is None:
@@ -305,7 +317,7 @@ def unchecked_note(item, now):
     return f"アカウント {item['name']} の使用率を取り直せなかった（{item['reason']}）。{used}"
 
 
-def overview(accts, env):
+def overview(accts: Iterable[config.Account], env: Mapping[str, str]) -> list[Overview]:
     """アカウントの一覧の 1 件ずつの {name, named_only, max_open, limits, hours, models}。models はモデルの別名の読み替え先
     （chat.model_aliases。正本はそのアカウントの設定のフォルダの settings.json で、ここでは読むだけ）。--tree と --check が出す。"""
     return [{"name": a.name, "named_only": getattr(a, "named_only", False), "max_open": getattr(a, "max_open", 1), "limits": a.limits,
@@ -316,12 +328,12 @@ def overview(accts, env):
 ALIAS_LABEL = {"subagent": "サブエージェント", "default": "既定"}   # overview の models のキーで、別名（opus など）でない物の出し方
 
 
-def overview_lines(items):
+def overview_lines(items: Iterable[Overview]) -> list[str]:
     """overview の人が読む行。見出しと 1 アカウント 1 行。読み替え先は、同じモデルに読み替わる別名をまとめて出す。"""
     out = ["アカウント（選び方: 自動 は使用率の順で選ぶ、名指しだけ は会社の形の account か --move --account で名指したときだけ。"
            "モデルは別名の読み替え先と既定のモデルで、各アカウントの設定のフォルダの settings.json の env と model から読む。そこに書いていない物は出さない）:"]
     for x in items:
-        to = {}
+        to: dict[str, list[str]] = {}
         for alias, model in x["models"].items():
             to.setdefault(model, []).append(ALIAS_LABEL.get(alias, alias))
         out.append("  " + "  ".join([x["name"], "名指しだけ" if x["named_only"] else "自動"]
@@ -332,7 +344,7 @@ def overview_lines(items):
     return out
 
 
-def _default_ports(env):
+def _default_ports(env: Mapping[str, str]) -> Ports:
     """会話の一覧・控えの取り直しの口。入口（dispatch.py）と同じ口の束（wiring.Ports）を使う。config_dir の無いアカウントの会話は、
     このコマンドを打った会話のアカウントでなく、作業場のペインで新しく起きるログインのシェルのフォルダで読むため（wiring.Ports.account_env）。
     wiring は関数の中で読む。このモジュールを読む待ち受け（wake_hook.py）と入口は rank などだけを使うので、外への口の束を起動の時に
@@ -341,7 +353,7 @@ def _default_ports(env):
     return wiring.Ports(env=env)
 
 
-def _parser():
+def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
     ap.add_argument("--out")
@@ -352,7 +364,7 @@ def _parser():
     return ap
 
 
-def _say_pick(pick, rows, notes):
+def _say_pick(pick: Pick | None, rows: Iterable[Row], notes: list[str]) -> None:
     """--pick の結果を人の読む形で出す。注記と、選べない訳は標準エラーに出す。"""
     if pick:
         print(f"{pick['name']}: {pick['command']} — {pick['why']}")
@@ -362,7 +374,7 @@ def _say_pick(pick, rows, notes):
         print(f"注記: {n}", file=sys.stderr)
 
 
-def main(argv=None, env=os.environ, ports=None):
+def main(argv: Sequence[str] | None = None, env: Mapping[str, str] = os.environ, ports: Ports | None = None) -> int:
     a = _parser().parse_args(argv)
     try:
         cfg = config.load(a.config, env)
@@ -384,7 +396,7 @@ def main(argv=None, env=os.environ, ports=None):
         jsonio.dump({"accounts": rows, "notes": notes}, a.out)
         return 0
     head = rows[0] if rows and rows[0]["eligible"] else None
-    pick = None if head is None else {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"],
+    pick: Pick | None = None if head is None else {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"],
                                       "why": why(head, now)}
     if a.json:
         jsonio.dump({"pick": pick, "accounts": rows, "notes": notes, "probe": probed, "unchecked": missed}, a.out)

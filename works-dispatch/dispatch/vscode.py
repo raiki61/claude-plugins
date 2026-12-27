@@ -23,12 +23,21 @@ attention の描く側は 1 回に 1 件を頼むが、ここは全件の頼み�
 ページは開かない。開けなくても dispatch は失敗にしない（path を添えた、人に見せる 1 行を返すだけ）。
 """
 
+from __future__ import annotations
+
 import os
 import pathlib
 import secrets
 import time
+import typing
 
 from kit import filex
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from smalltypes import OpenerAck
+    from _typeshed import StrPath
+    Request = Callable[[list[str], StrPath | None], tuple[int, dict[str, list[OpenerAck]]] | None]
 
 OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら開かない。未設定とほかの値は開く（attention の /catchup と同じ旗・同じ意味）
 VIEW_TYPE = "simpleHtmlViewer.preview"  # 拡張 Simple HTML Viewer の view type（attention の /catchup setup が紐付ける）
@@ -38,18 +47,18 @@ POLL_SEC = 0.1
 PROTO = 2  # preview を読む拡張の頼みの版
 
 
-def page_path(repo, number, home=None):
+def page_path(repo: str, number: int, home: StrPath | None = None) -> pathlib.Path:
     """/catchup が PR #number について書くページ。repo は OWNER/NAME。"""
     owner, name = repo.split("/", 1)
     return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / "catchup" / f"{owner}-{name}" / f"{number}.html"
 
 
-def opener_dir(home=None):
+def opener_dir(home: StrPath | None = None) -> pathlib.Path:
     """attention の拡張と話す置き場。"""
     return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / "opener"
 
 
-def windows(base, now):
+def windows(base: pathlib.Path, now: float) -> list[str]:
     """動いている印の新しい窓（拡張のプロセス）のうち、版 PROTO の頼みを受けられる物の pid の並び。置き場が無ければ空。"""
     alive = []
     for beat in (base / "alive").glob("*.json"):
@@ -62,24 +71,25 @@ def windows(base, now):
     return sorted(alive)
 
 
-def _proto(beat):
+def _proto(beat: pathlib.Path) -> int:
     """印に書かれた頼みの版。版を書かない前の拡張と、書きかけ・消えかけで読めない印は 1。"""
     got = (filex.read_dict(beat) or {}).get("proto", 1)
     return got if isinstance(got, int) else 1
 
 
-def _acks(base, rid, alive):
+def _acks(base: pathlib.Path, rid: str, alive: Sequence[str]) -> list[pathlib.Path]:
     """頼み rid への、頼んだ窓（alive）の返事のファイルのうち在る物。"""
     return [a for a in (base / "acks" / f"{rid}.{pid}.json" for pid in alive) if a.exists()]
 
 
-def _answers(base, rid, alive):
+def _answers(base: pathlib.Path, rid: str, alive: Sequence[str]) -> list[OpenerAck]:
     """頼み rid への、頼んだ窓の返事の dict の並び。読めない返事は失敗の返事として数える。"""
     seen = (filex.read_dict(p) for p in _acks(base, rid, alive))
-    return [{"ok": False, "error": "返事を読めない"} if got is None else got for got in seen]
+    failed: OpenerAck = {"ok": False, "error": "返事を読めない"}
+    return [failed if got is None else typing.cast("OpenerAck", got) for got in seen]   # 拡張の返事。読む側は .get だけで読む
 
 
-def _send_requests(base, paths, clock):
+def _send_requests(base: pathlib.Path, paths: Sequence[str], clock: Callable[[], float]) -> dict[str, str]:
     """paths の 1 つずつに開く頼みを書き、{path: 頼みの id} を返す。"""
     rids = {}
     for i, p in enumerate(paths):
@@ -90,7 +100,7 @@ def _send_requests(base, paths, clock):
     return rids
 
 
-def _await_acks(base, rids, alive, clock, sleep):
+def _await_acks(base: pathlib.Path, rids: Mapping[str, str], alive: Sequence[str], clock: Callable[[], float], sleep: Callable[[float], object]) -> None:
     """全部の返事が揃うか、新しい返事が ACK_WAIT_SEC 来なくなるまで待つ。"""
     want, seen, last = len(alive) * len(rids), 0, clock()
     while True:
@@ -102,7 +112,7 @@ def _await_acks(base, rids, alive, clock, sleep):
         sleep(POLL_SEC)
 
 
-def _drop_requests(base, rids):
+def _drop_requests(base: pathlib.Path, rids: Mapping[str, str]) -> None:
     """書いた頼みと返事のファイルを消す。"""
     for rid in rids.values():
         for f in [base / "requests" / f"{rid}.json", *(base / "acks").glob(f"{rid}.*.json")]:
@@ -112,7 +122,7 @@ def _drop_requests(base, rids):
                 pass  # 消せなくても開いたことは変わらない（attention の描く側が 5 分より古い物を消す）
 
 
-def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
+def request_all(paths: Sequence[str], home: StrPath | None = None, clock: Callable[[], float] = time.time, sleep: Callable[[float], object] = time.sleep) -> tuple[int, dict[str, list[OpenerAck]]] | None:
     """版 PROTO の拡張が動いている窓のすべてに paths を開かせる。そういう窓が無ければ None（何も書かない）。
     戻り値は (窓の数, {path: 返事の dict の並び})。全部の返事が揃うか、新しい返事が ACK_WAIT_SEC 来なければ返す。
     書いた頼みと返事は返す前に消す（拡張はもう読んだか、もう開かない）。"""
@@ -127,7 +137,7 @@ def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
     return len(alive), answers
 
 
-def open_pages(paths, env=None, home=None, request=request_all):
+def open_pages(paths: Iterable[object], env: Mapping[str, str] | None = None, home: StrPath | None = None, request: Request = request_all) -> str | None:
     """paths（書かれているページ）を、OPEN_ENV=0 でなければ、フォーカスを取らずに VS Code の窓に開かせる。戻り値は人に見せる 1 行。"""
     env = dict(os.environ if env is None else env)
     paths = [str(p) for p in paths]

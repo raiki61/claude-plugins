@@ -1,7 +1,10 @@
 """打った会話の部署（か窓口）の場所に結び付く口の引数と段: 結果報告（--deliver）・回答待ち（--wait）・区切り（--rest・--compact）・終わりの印（--done）・
 引き継ぎ（--handover）。流れは delivers.py・endings.py・compacts.py・handover.py が持つ。"""
 
+from __future__ import annotations
+
 import os
+import typing
 
 import compacts
 import convos
@@ -11,8 +14,12 @@ import handover
 import routing
 import starts
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from wiring import Ports
 
-def options(ap):
+
+def options(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 結果報告・待ち・引き継ぎ・区切り・終わりの印。"""
     ap.add_argument("--deliver", metavar="要約のファイル", help="部署の場所から、要約を依頼元へ返す（項目が足りなければ送らない。- は標準入力）")
     ap.add_argument("--for", dest="for_ask", metavar="タスク番号", help="--deliver と一緒に: --ask … --forward で回して閉じたタスク（回した元か"
@@ -38,7 +45,7 @@ def options(ap):
                     "終わりに、機械が会話を止めて部屋を --clean と同じ決まりで片付ける。人がその会話に打つと外れる）")
 
 
-def handover_mixed(a, ap):
+def handover_mixed(a: argparse.Namespace, ap: argparse.ArgumentParser) -> bool:
     """--handover にほかの引数を足したか（足したなら、止めた訳を出して真）。"""
     flag = {x.dest: x.option_strings[0] for x in ap._actions if x.option_strings}
     with_ = [flag.get(k, k) for k, v in vars(a).items() if k not in ("handover", "dry_run", "config") and v != ap.get_default(k)]
@@ -48,7 +55,7 @@ def handover_mixed(a, ap):
     return False
 
 
-def handover_commands(a, ports):
+def handover_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--handover と、その前後に止める引数（--wait・--deliver とだけ一緒に使う物）。"""
     if a.park and a.wait is None:
         return routing.refused("--park は --wait と一緒にだけ使う")
@@ -57,7 +64,7 @@ def handover_commands(a, ports):
     return routing.checked(_deliver_flags_refused(a))
 
 
-def _deliver_flags_refused(a):
+def _deliver_flags_refused(a: argparse.Namespace) -> str | None:
     """--deliver と一緒に使う引数（--for・--again）の組み合わせを断る訳。断らなければ None。"""
     if a.for_ask is not None and a.deliver is None:
         return "--for は --deliver と一緒にだけ使う"
@@ -68,7 +75,7 @@ def _deliver_flags_refused(a):
     return None
 
 
-def commands(a, ports):
+def commands(a: argparse.Namespace, ports: Ports) -> object:
     """打った会話の部署の場所で読む口（--deliver・--wait・--rest・--compact・--done）。"""
     if not (a.deliver is not None or a.wait is not None or a.rest or a.compact is not None or a.done):
         return routing.NEXT
@@ -87,7 +94,7 @@ def commands(a, ports):
     return endings.finish_here(a, ports, cwd)   # 残るのは --done
 
 
-def _deliver_here(a, ports, cwd):
+def _deliver_here(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--deliver。通れば（--dry-run でなければ）--due を裏で打つ。終了の値を返す。"""
     rc = delivers.deliver_summary(a, ports, cwd)
     if rc == 0 and not a.dry_run:

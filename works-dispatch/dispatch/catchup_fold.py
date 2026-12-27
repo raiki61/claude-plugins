@@ -4,9 +4,12 @@
 どちらも、手を出さない訳（catchup_busy.py）が無いときだけ、--retire と同じ手で畳む。catchup_depts.py と catchup_tidy.py から分けた（タスク 2a3479）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import io
 import os
+import typing
 
 import catchup_busy
 import catchup_depts
@@ -23,8 +26,15 @@ import shapes
 from nodes import clean, deliver, tree
 from ports import chat, chat_talk, term
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from porttypes import Place, Session
+    from rounds import Round
+    from wiring import Ports
 
-def _quiet(run, *args):
+
+def _quiet(run: Callable[..., int], *args: object) -> tuple[int, str]:
     """出力を画面に出さずに run(*args) を呼ぶ。(終了の値, 出力の最後の行)。"""
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -33,21 +43,21 @@ def _quiet(run, *args):
     return rc, (lines[-1] if lines else "出力なし")
 
 
-def _retire(rnd, name):
+def _retire(rnd: Round, name: str) -> tuple[int, str]:
     """部署 name（「会社/名前」でもよい）を --retire と同じ手で、出力を画面に出さずに畳む。(終了の値, 出力の最後の行)。"""
     return _quiet(retire.retire, rnd.typed(retire=name).a, rnd.ports, rnd.repo.source)
 
 
-def _held(ports, p, attrs: deptattrs.Attrs, listed):
+def _held(ports: Ports, p: Place, attrs: deptattrs.Attrs, listed: Iterable[Session]) -> str | None:
     """部署の場所 p を畳まない訳（ローカルの作業・入力中・ほかの会話。無ければ偽）。attrs はその場所の属性、listed は開いている会話の並び。
     成果は main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit をローカルの作業と数えない（landed）。"""
     mine = catchup_depts.sessions_at(listed, p["path"])
     other = catchup_depts.not_own([s.get("sessionId") for s in mine], attrs)
     return (catchup_busy.busy(ports, p["path"], mine, landed=lambda: True) or catchup_busy.typing(ports, p.get("workspace"))
-            or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
+            or (f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている" if other else None))
 
 
-def fold_departments(rnd, places, names):
+def fold_departments(rnd: Round, places: Sequence[Place], names: Mapping[str, str]) -> list[str]:
     """結果報告し終えてブランチが main に入ったのに、終わりの印（--done）の無い畳む部署（leftovers.leftover が finish）を片付ける（一覧の回だけ）。
     PR で入れる会社では、部署は結果報告して PR のマージを待ちながらターンを終えるので、持ち主がマージしても部署にターンが来ず、--done を
     打つきっかけが無い（2026-11-01 に example-app で残った。持ち主の決め: タスク番号 0d6927）。会話を再開させると、手が空いて時間が経った会話は
@@ -69,7 +79,7 @@ def fold_departments(rnd, places, names):
         return [f"main に入った部署を畳むのを飛ばした（開いている会話を読めない: {e}）"]
     out = []
     for p in sorted(places, key=lambda p: p["path"]):
-        name = names.get(p.get("branch"), p["path"])
+        name = names.get(p.get("branch") or "", p["path"])
         try:
             line = _fold_one(rnd, p, name, listed)
         except (OSError, gitx.GitError, ghx.GhError, chat.Error, term.Error, deliver_target.DeliverError) as e:
@@ -80,18 +90,18 @@ def fold_departments(rnd, places, names):
     return out
 
 
-def fold_company(a, ports, root):
+def fold_company(a: argparse.Namespace, ports: Ports, root: str) -> list[str]:
     """--due の回の、会社（代表の clone root）の部署の片付け（fold_departments。一覧の回と同じ決まり）。報告の行。引数なしの dispatch は
     人が打つときにしか走らないので、終わりの印を打てずに止まった部署（2026-11-28 に my_notes の部署がディスクの満杯で --done に失敗した）を、
     タスクと結果報告のたびに裏で走る --due でも拾う。"""
     cfg = config.load(a.config, os.environ, missing_ok=True)
     repo = shapes._department_repo(cfg, root, ports, root)
     rnd, found = rounds.Round(a, cfg, repo, ports), ports.places(repo)
-    depts = {x["branch"]: name for x, name in catchup_depts.department_worktrees(found, ports, repo.source) if x.get("branch")}
+    depts = {branch: name for x, name in catchup_depts.department_worktrees(found, ports, repo.source) if (branch := x.get("branch"))}
     return fold_departments(rnd, [p for p in found if p.get("branch") in depts], depts)
 
 
-def _fold_one(rnd, p, name, listed):
+def _fold_one(rnd: Round, p: Place, name: str, listed: Iterable[Session]) -> str | None:
     """fold_departments の部署 1 つ分。報告の 1 行（触らない部署は None）。"""
     path, ports = p["path"], rnd.ports
     try:
@@ -105,7 +115,7 @@ def _fold_one(rnd, p, name, listed):
     if got[0] == "unlanded":
         into, why = _merged_into(path, attrs, ports)
         if into is None:
-            return why and f"部署「{name}」: {why}"
+            return f"部署「{name}」: {why}" if why else None
     fold = _Fold(rnd, p, attrs, into)
     why = _held(ports, p, attrs, listed)
     if why:
@@ -114,7 +124,7 @@ def _fold_one(rnd, p, name, listed):
     return fold.retire() if talked is False else fold.signal(talked)
 
 
-def _merged_into(path, attrs: deptattrs.Attrs, ports):
+def _merged_into(path: str, attrs: deptattrs.Attrs, ports: Ports) -> tuple[tuple[int, str] | None, str | None]:
     """メインブランチに入っていない部署の成果が、マージ済みの PR のマージ先に残っているか。((PR の番号, マージ先), None)、残っていなければ
     (None, 触らない訳か None)。
     ほかの部署のブランチへ積み重ねた PR が squash で入った部署は、先頭がどのブランチの祖先にもならず、メインブランチにも入らない
@@ -134,27 +144,30 @@ class _Fold:
     """畳む部署 1 つ分の値（作業場・属性・main に入った訳）と、畳む手の段。into は、main でなくほかのブランチに入った PR の (番号, マージ先)。
     main に入った部署は None。"""
 
-    def __init__(self, rnd, p, attrs: deptattrs.Attrs, into):
+    def __init__(self, rnd: Round, p: Place, attrs: deptattrs.Attrs, into: tuple[int, str] | None) -> None:
         self.rnd, self.attrs, self.into = rnd, attrs, into
         self.landed_at = f"PR #{into[0]} が {into[1]} にマージされた" if into else "main に入った"
         self.landed_and = f"PR #{into[0]} が {into[1]} にマージされ" if into else "main に入り"
         self.path = p["path"]
-        self.name, self.ask = attrs.name or p["branch"], attrs.ask
+        name, ask = attrs.name or p["branch"], attrs.ask
+        assert name is not None and ask is not None   # ブランチを開いていて、受けたタスクを結果報告し終えた部署だけを渡す（leftovers.leftover）
+        self.name, self.ask = name, ask
         self.where = f"部署「{self.name}」（タスク番号 {self.ask}）"
 
-    def talked(self):
+    def talked(self) -> bool | None:
         """結果報告の後に人が会話に打ったか（None は見分けられない）。"""
         attrs, ports, path = self.attrs, self.rnd.ports, self.path
         dirs = {acc.name: acc.config_dir for acc in self.rnd.cfg.accounts}
         talked = None
-        if attrs.session and dirs.get(attrs.account):
+        config_dir = dirs.get(attrs.account or "")
+        if attrs.session and config_dir:
             since = leftovers.delivered_at(deliver.place_inboxes(ports.git.common_dir(path), attrs), self.ask, path)
             if since is not None:
-                talked = leftovers.talked_since(os.path.join(chat_talk.talk_dir(dirs[attrs.account], path, ports.account_env),
+                talked = leftovers.talked_since(os.path.join(chat_talk.talk_dir(config_dir, path, ports.account_env),
                                                           f"{attrs.session}.jsonl"), since)
         return talked
 
-    def retire(self):
+    def retire(self) -> str:
         """人が打っていない部署を、会話を再開させずに畳む（--retire と同じ手）。報告の 1 行。"""
         rnd, path, where, name, ask = self.rnd, self.path, self.where, self.name, self.ask
         if self.attrs.fold_tried == ask:
@@ -172,7 +185,7 @@ class _Fold:
             said += f"。試した印を書けなかったので、次の回にまた試す（{e}）"
         return f"{where}: 会話を再開させずに畳もうとしたが残した（{said}）"
 
-    def signal(self, talked):
+    def signal(self, talked: bool | None) -> str:
         """人が打った・見分けられない部署へ、畳んでよいかの合図を送る。報告の 1 行。"""
         rnd, path, where, name, ask = self.rnd, self.path, self.where, self.name, self.ask
         landed_at = self.landed_at
@@ -195,7 +208,7 @@ class _Fold:
         return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を送った（{said}）"
 
 
-def fold_pr_departments(rnd, places, names, listed):
+def fold_pr_departments(rnd: Round, places: Iterable[Place], names: Mapping[str, str], listed: Iterable[Session]) -> list[str]:
     """PR が閉じた・マージされた PR の部署（places。PR の部署の場所のうちブランチを開いている物、names は {ブランチ: 部署の名前}）を、
     --retire と同じ手（retire.retire）で畳む。会話が作業中か回答待ち・順番待ち・未コミットの変更・ローカルにしか無い commit
     （catchup_busy.busy）・窓の入力フィールドの打ちかけの字・同じ場所の部署のほかの会話の在る部署は残して名指す。
@@ -204,17 +217,19 @@ def fold_pr_departments(rnd, places, names, listed):
     # 宛先の会社は --ask と待ち受けと同じ名前（会社の形の name、無ければフォルダの名前。tree.company_name）
     company = tree.company_name(repo.source, tree.read_info(repo.source, config.folder_of(rnd.a.config, os.environ), ports.git))
     for p in sorted(places, key=lambda p: p["path"]):
-        line = _fold_pr_one(rnd, p, names[p["branch"]], company, listed)
+        branch = p["branch"]
+        assert branch is not None   # ブランチを開いている場所だけを渡す
+        line = _fold_pr_one(rnd, p, branch, names[branch], company, listed)
         if line:
             out.append(line)
     return out
 
 
-def _fold_pr_one(rnd, p, name, company, listed):
-    """fold_pr_departments の部署 1 つ分。報告の 1 行（PR の無いブランチと開いている PR の部署は None）。"""
+def _fold_pr_one(rnd: Round, p: Place, branch: str, name: str, company: str, listed: Iterable[Session]) -> str | None:
+    """fold_pr_departments の部署 1 つ分（branch は場所のブランチ）。報告の 1 行（PR の無いブランチと開いている PR の部署は None）。"""
     ports = rnd.ports
     try:
-        got = ports.pr_for_branch(rnd.repo, p["branch"])
+        got = ports.pr_for_branch(rnd.repo, branch)
     except clean.Unknown as e:
         return f"部署「{name}」: ブランチの PR を読めないので畳まない（{e}）"
     if not got or got.get("state") not in clean.FINISHED:

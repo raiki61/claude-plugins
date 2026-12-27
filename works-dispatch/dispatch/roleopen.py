@@ -3,12 +3,19 @@ role_hook.py の prompt が呼ぶ。役の本文を組む処理と、dispatch.py
 role_hook.py から分けた。
 """
 
+from __future__ import annotations
+
 import os
+import typing
 
 import deptattrs
 import gitx
 import inboxio
 from nodes import deliver
+
+if typing.TYPE_CHECKING:
+    from gittypes import Git
+    from porttypes import Payload
 
 
 # 部署の会話に、その部署が出した結果報告の、持ち主が担当者の開いた問いを並べて足す文（owner_open）。持ち主が部署の会話で直に答えても
@@ -25,7 +32,7 @@ OPEN_MORE = "- and {n} older ones (listed on the board)"
 # terms: english-end
 
 
-def _under(place, top):
+def _under(place: str | None, top: str | None) -> bool:
     """結果報告の行の from.place（打った会話の cwd。worktree の下の場所のこともある）が、worktree のルート top の中か。"""
     if not place or not top:
         return False
@@ -33,7 +40,7 @@ def _under(place, top):
     return place == top or place.startswith(top.rstrip(os.sep) + os.sep)
 
 
-def owner_open(payload, cwd, attrs: deptattrs.Attrs, run, git=None):
+def owner_open(payload: Payload, cwd: str, attrs: deptattrs.Attrs, run: str, git: Git | None = None) -> str | None:
     """部署の会話で、この作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物があれば、それを並べて、
     持ち主の発言が答えていたら --settle で閉じよと書く字（OPEN_NOTE）。無い・部署の会話でない・まだ結果報告していないなら None。
     持ち主が部署の会話で直に答えても、閉じる印（settled の行）を誰も書かず、ダッシュボードで回答待ちのまま残った（タスク ff033d）。"""
@@ -50,8 +57,8 @@ def owner_open(payload, cwd, attrs: deptattrs.Attrs, run, git=None):
     return OPEN_NOTE.format(run=run, items="\n".join(lines)) if lines else None
 
 
-def _open_questions(cwd, attrs: deptattrs.Attrs, git):
-    """cwd の作業場から出した結果報告の、まだ閉じていない未解決の質問の (日時の字, 番号, 結果報告のファイル, 何件目か) の並び。新しい順。"""
+def _open_questions(cwd: str, attrs: deptattrs.Attrs, git: Git) -> list[tuple[float, str, str | None, int]]:
+    """cwd の作業場から出した結果報告の、まだ閉じていない未解決の質問の (時刻, 番号, 結果報告のファイル, 何件目か) の並び。新しい順。"""
     common, top = git.common_dir(cwd), git.toplevel(cwd)
     if not common or not top:
         return []
@@ -60,8 +67,8 @@ def _open_questions(cwd, attrs: deptattrs.Attrs, git):
     # 結果報告に、その結果報告の在る受信箱で閉じた印を書く（boardsettle._write_marks）ので、開いているかはこの受信箱だけで決まる。毎ターン走る
     # 所なので、全部の会社のログをたどって射影を作っていたのをやめた（2026-12-22、タスク 031a42）
     rows = ledger.merge(*[inboxio.records(x, kinds=("deliver", Q.SETTLED)) for x in deliver.place_inboxes(common, attrs)])
-    mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(r.get("from"), dict)
-            and _under(r["from"].get("place"), top)}
+    mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(frm := r.get("from"), dict)
+            and _under(frm.get("place"), top)}
     items = []
     for q in Q.groups(rows) if mine else []:
         m = next((m for m in q["members"] if m["deliver"] in mine), None) if q["settled"] is None else None
@@ -70,7 +77,7 @@ def _open_questions(cwd, attrs: deptattrs.Attrs, git):
     return sorted(items, key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
 
 
-def open_lines(cwd, attrs: deptattrs.Attrs, git=None):
+def open_lines(cwd: str, attrs: deptattrs.Attrs, git: Git | None = None) -> tuple[list[str], int]:
     """cwd の作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物を、新しい順に 1 行ずつ
     （「- `<結果報告の番号>#<n>`: 問いの頭」。OPEN_MAX 件まで）と、並べなかった古い物の数の組。無い・まだ結果報告していないなら ([], 0)。"""
     if not (attrs.delivered_to or attrs.delivered):
@@ -83,6 +90,6 @@ def open_lines(cwd, attrs: deptattrs.Attrs, git=None):
     for _, key, path, n in items[:OPEN_MAX]:
         text = boardview.read_text(path)
         got = boardview.owner_questions_of(text) if text is not None else None
-        said = got[n - 1][1] if got and 0 < n <= len(got) and got[n - 1][1] else "?"
+        said = (got[n - 1][1] if got and 0 < n <= len(got) else None) or "?"
         lines.append(f"- `{key}`: {said[:OPEN_CHARS]}" + ("…" if len(said) > OPEN_CHARS else ""))
     return lines, max(len(items) - OPEN_MAX, 0)

@@ -18,6 +18,8 @@ JSON で（出したタスクの結果報告の要約のファイルを reports 
 誰のターンかは出さない（部署の様子は --tree）。作った物は保存せず、開くたびにログから作り直す。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import typing
@@ -25,27 +27,37 @@ import typing
 import health
 import jsonio
 from kit import timex
+import deliver_front
 import deliver_legacy
 import wakequeue
 from nodes import deliver
-from taskcore import ledger, questions as owner_questions, remind, todoview, views
+from taskcore import ledger, logrow, logs, questions as owner_questions, remind, todoview, views
+
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterable, Sequence
+    from taskcore.viewtypes import DueReminder, HolderRow, LedgerView, LogRow, Node, Reminder, Tally
+    from todotypes import OpenLine, ReportRef
+    from wiring import Ports
 
 
 class Logs(typing.NamedTuple):
     """会社をまたいでたどって読んだログ。inboxes はたどった受信箱の並び、rows はその全部のログの行（ledger.merge した物）。"""
-    inboxes: list
-    rows: list
+    inboxes: list[str]
+    rows: list[LogRow]
 
 
-def inboxes_from(starts, common_dir, records=deliver.records):
+def inboxes_from(starts: Iterable[str], common_dir: Callable[[str], str | None], records: Callable[[str], list[LogRow]] = deliver.records) -> Logs:
     """starts（受信箱の並び）から、ログの行が指す受信箱（ledger.inboxes_in）と、行が指す作業場の会社の受信箱（ledger.places_in を
     common_dir で引く。在る場所だけ）を順にたどって読んだ Logs。--note が回した先を探すのにも使う。"""
-    found, groups, seen, i = list(dict.fromkeys(starts)), [], set(), 0
+    found, i = list(dict.fromkeys(starts)), 0
+    groups: list[list[LogRow]] = []
+    seen: set[str] = set()
     while i < len(found):
         rows = records(found[i]) if os.path.isdir(found[i]) else []
         groups.append(rows)
-        more = ledger.inboxes_in(rows)
-        for place in ledger.places_in(rows):
+        more = logs.inboxes_in(rows)
+        for place in logs.places_in(rows):
             if place not in seen and os.path.isdir(place):
                 seen.add(place)
                 got = common_dir(place)
@@ -53,20 +65,20 @@ def inboxes_from(starts, common_dir, records=deliver.records):
                     more.append(deliver.inbox_of(got))
         found += [x for x in dict.fromkeys(more) if x not in found and os.path.isdir(x)]
         i += 1
-    return Logs(found, ledger.merge(*groups))
+    return Logs(found, logs.merge(*groups))
 
 
-def questions(row):
+def questions(row: LogRow) -> list[HolderRow]:
     """holders のフィールドの無い古い結果報告の行の未解決の質問の担当者（要約のファイルから読む）。"""
     try:
         with open(row.get("file") or "", encoding="utf-8") as f:
             text = f.read()
     except (OSError, UnicodeDecodeError):
         return []
-    return deliver_legacy.open_holders(deliver.parse(text, {deliver.OPEN}).get(deliver.OPEN))
+    return deliver_legacy.open_holders(deliver_front.parse(text, {deliver_front.OPEN}).get(deliver_front.OPEN))
 
 
-def strays(view, rows, inboxes, isdir=os.path.isdir):
+def strays(view: LedgerView, rows: Sequence[LogRow], inboxes: Iterable[str], isdir: Callable[[str], bool] = os.path.isdir) -> list[str]:
     """ログの射影が開いていると出すのに、順番待ちの件も受けた作業場も無いタスクの注記の並び。順番待ちと出るのに、どの受信箱の順番待ちの置き場にも無い物と、
     動いている・回答待ちと出るのに、受けた作業場がもう無い物。どちらもログに閉じる行が無いまま残った物で、--withdraw で閉じる
     （渡す物も結果報告する部署も無いので、ほかの行では閉じない。docs/ledger.md の「ログと、順番待ち・作業場が食い違うとき」）。"""
@@ -81,7 +93,7 @@ def strays(view, rows, inboxes, isdir=os.path.isdir):
     return out
 
 
-def forgotten(rows):
+def forgotten(rows: Sequence[LogRow]) -> list[str]:
     """持ち主の問いの閉じ忘れの疑いの注記の並び（questions.forgotten。ボードの「閉じ忘れ?」の札と同じ物）。依頼元が問いの結果報告の後に
     同じタスクの続きを出した・--for で返した・足しを送ったのに、--settle で閉じていない問い。閉じるかは人が決めるので、知らせるだけにする
     （動かした訳が問いと別のこともある。タスク 1a8c89）。"""
@@ -91,7 +103,7 @@ def forgotten(rows):
             for q, f in sorted(owner_questions.forgotten(rows).items())]
 
 
-def _target(a, view, inboxes, ports):
+def _target(a: argparse.Namespace, view: LedgerView, inboxes: list[str], ports: Ports) -> tuple[str | None, int | None]:
     """--todo <タスク番号> の絞り先。(絞り先のタスク番号か None, 終わりの値か None)。終わりの値が None でなければそこで終える。"""
     if not a.todo:
         return None, None
@@ -109,12 +121,13 @@ def _target(a, view, inboxes, ports):
     return hits[0], None
 
 
-def _states_of(a):
+def _states_of(a: argparse.Namespace) -> tuple[list[str] | None, bool]:
     """--state の状態の並び。(並びか None, 知らない状態が在るか)。在れば止めた行を出す。"""
     if not getattr(a, "state", None):
         return None, False
-    states = [todoview.state_of(w.strip()) for w in a.state.split(",") if w.strip()]
-    if not states or None in states:
+    words = [w.strip() for w in a.state.split(",") if w.strip()]
+    states = [s for s in map(todoview.state_of, words) if s is not None]
+    if not states or len(states) != len(words):
         print(f"止めた: --state {a.state} に知らない状態が在る（使える物: "
               + "・".join(f"{k}（{v[0]}）" for k, v in ledger.STATES.items()) + "）")
         return None, True
@@ -126,24 +139,24 @@ class _Seen:
     """1 回の --todo が見る物。読んだログ logs（Logs）と、その射影 view（ledger.build）と、見た時刻 now。リマインダーの見る時も、動きの無い長さも、
     この時刻で数える。"""
     logs: Logs
-    view: dict
+    view: LedgerView
     now: float
 
 
 @dataclasses.dataclass(frozen=True)
 class _Narrow:
     """出すタスクの絞り方。top は木のルートにするタスク番号、states は出す状態の並び（None なら平らに並べず木で出す）、to は宛先。"""
-    top: str
-    states: list
-    to: str
+    top: str | None
+    states: list[str] | None
+    to: str | None
 
     @property
-    def flat(self):
+    def flat(self) -> bool:
         """木にせず、当たったタスクを平らに並べるか（--state か --to）。"""
         return self.states is not None
 
 
-def _write_html(a, seen, narrow, forest, counted):
+def _write_html(a: argparse.Namespace, seen: _Seen, narrow: _Narrow, forest: list[Node], counted: Tally) -> int:
     """--html のページを書く。終了の値を返す。"""
     view, made = seen.view, timex.local(seen.now, "%Y-%m-%d %H:%M")
     try:
@@ -157,7 +170,7 @@ def _write_html(a, seen, narrow, forest, counted):
     return 0
 
 
-def _show(a, seen, narrow, forest, counted):
+def _show(a: argparse.Namespace, seen: _Seen, narrow: _Narrow, forest: list[Node], counted: Tally) -> int:
     """木と注意書きを JSON か文で出す。終了の値を返す。"""
     (inboxes, rows), view, now = seen.logs, seen.view, seen.now
     # 裏の処理の失敗・誰も受けないタスク・ログの大きさ。受信箱が 2 つ以上なら、どの受信箱の話かを頭に付ける
@@ -175,40 +188,41 @@ def _show(a, seen, narrow, forest, counted):
     return 0
 
 
-def reports(forest, rows):
+def reports(forest: Iterable[Node], rows: Sequence[LogRow]) -> dict[str, list[ReportRef]]:
     """forest に出したタスク（木の子もたどる）の結果報告の要約のファイル {タスク番号: [{"id", "at", "path", "from"}]}（時刻の順。
     views.files_of の結果報告の物）。結果報告の無いタスクは入れない。Claude Code の会話を持たない外の依頼元は、--todo <タスク番号> --json の
     これで要約のファイルを引いて読む（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）。"""
-    shown, stack = set(), list(forest)
+    stack, shown = list(forest), set[str]()
     while stack:
         n = stack.pop()
         shown.add(n["task"]["id"])
         stack += n["kids"]
     files = views.files_of(rows)
-    got = {i: [{k: f[k] for k in ("id", "at", "path", "from")} for f in files.get(i, []) if f["kind"] == "deliver"] for i in shown}
+    got: dict[str, list[ReportRef]] = {
+        i: [{"id": f["id"], "at": f["at"], "path": f["path"], "from": f["from"]} for f in files.get(i, []) if f["kind"] == "deliver"] for i in shown}
     return {i: v for i, v in got.items() if v}
 
 
-def open_questions(rows):
+def open_questions(rows: Sequence[LogRow]) -> list[OpenLine]:
     """閉じていない持ち主の問いの並び（結果報告の届いた順）。各々 {"id": 「結果報告の番号#番号」（--settle の番号と同じ）, "group": 束の id, "ask", "at",
     "place": 結果報告を打った場所, "path": 要約のファイル}。同じ問いの写し（of）は、元も写しも 1 件ずつ出し、同じ group を持つ（questions.groups）。
     木の絞り込み・--all に依らず全部を出す。works-dispatch の外のツールが、打った作業場の問いが閉じているかを見るのに使う（タスク 64b620。
     roleopen.open_lines と同じ起点のログ・同じ束ね方で読む）。"""
     got = [(g["id"], m) for g in owner_questions.groups(rows) if g["settled"] is None for m in g["members"]]
     return [{"id": m["key"], "group": gid, "ask": m["ask"], "at": m["at"],
-             "place": m["row"]["from"].get("place") if isinstance(m["row"].get("from"), dict) else None, "path": m["file"]}
+             "place": logrow.party_of(m["row"].get("from")).get("place"), "path": m["file"]}
             for gid, m in sorted(got, key=lambda x: (x[1]["at"] or 0, x[1]["key"]))]
 
 
-def todo(a, ports, cwd):
+def todo(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--todo。終了の値を返す。"""
     common = ports.git.common_dir(cwd)
     if not common:
         print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
-    logs = inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
-    view = ledger.build(logs.rows, title_of=lambda f: deliver_legacy.task_title(f, 60), questions_of=questions, reminders=remind.project(logs.rows))
-    top, rc = _target(a, view, logs.inboxes, ports)
+    read = inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
+    view = ledger.build(read.rows, title_of=lambda f: deliver_legacy.task_title(f, 60), questions_of=questions, reminders=remind.project(read.rows))
+    top, rc = _target(a, view, read.inboxes, ports)
     if rc is not None:
         return rc
     now = ports.now()
@@ -220,15 +234,15 @@ def todo(a, ports, cwd):
     counted = todoview.tally(view, ids, now)
     if to and states is None:
         states = list(ledger.STATES) if a.all else ["queued", "working", "waiting"]
-    seen, narrow = _Seen(logs, view, now), _Narrow(top, states, to)
+    seen, narrow = _Seen(read, view, now), _Narrow(top, states, to)
     everything = bool(a.html) or a.all or top is not None
-    forest = todoview.flat(view, ids, states) if narrow.flat else todoview.select(view, top, everything=everything)
+    forest = todoview.flat(view, ids, states) if states is not None else todoview.select(view, top, everything=everything)
     return (_write_html if a.html else _show)(a, seen, narrow, forest, counted)
 
 
-def reminder(view, rem, now, as_json, inboxes):
+def reminder(view: LedgerView, rem: Reminder, now: float, as_json: bool, inboxes: list[str]) -> int:
     """--todo <リマインダーの番号>。リマインダーの 1 行と、それを未解決の質問の担当者に書いた結果報告のタスク（続きとして追う元）を出す。"""
-    rems = [{**rem, "due": remind.came(rem, view["tasks"], now)}]
+    rems: list[DueReminder] = [{**rem, "due": remind.came(rem, view["tasks"], now)}]
     by = [t for t in view["tasks"].values() if rem["id"] in t["reminders"]]
     if as_json:
         jsonio.dump({"schema": ledger.SCHEMA, "inboxes": inboxes, "notes": [], "forest": [], "reminders": rems,
@@ -239,10 +253,10 @@ def reminder(view, rem, now, as_json, inboxes):
     return 0
 
 
-def reminders(rows, view, now, everything=False):
+def reminders(rows: Sequence[LogRow], view: LedgerView, now: float, everything: bool = False) -> list[DueReminder]:
     """ログのリマインダーの並び（立てた順）。開いていて見る時の来た物だけ。everything なら、まだ来ていない物と閉じた物も。
     各々に、見る時が来た訳 due（来ていなければ None）を添える。"""
-    out = []
+    out: list[DueReminder] = []
     for r in remind.project(rows).values():
         why = remind.came(r, view["tasks"], now)
         if everything or why:
@@ -250,7 +264,7 @@ def reminders(rows, view, now, everything=False):
     return out
 
 
-def reminder_lines(rems):
+def reminder_lines(rems: Iterable[DueReminder]) -> list[str]:
     """--todo の頭に出すリマインダーの行。"""
     if not rems:
         return []

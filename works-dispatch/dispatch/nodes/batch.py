@@ -8,7 +8,15 @@
 - upcoming（10）: --land-order と --dry-run が出す「次の束」の見積もり。
 """
 
+from __future__ import annotations
+
 import dataclasses
+import typing
+
+if typing.TYPE_CHECKING:
+    from batchtypes import BatchRecord, BatchRow, TicketFacts
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from gittypes import Git
 
 
 @dataclasses.dataclass(frozen=True)
@@ -22,13 +30,13 @@ class Tip:
     clean: bool
 
 
-def select(facts, limit):
+def select(facts: Sequence[TicketFacts], limit: int) -> tuple[list[TicketFacts], TicketFacts | None, str | None]:
     """束に乗せる札を決める（束の設計 4.2）。facts は束ね役の後ろに待つ札の事実の並び（入れる順）で、1 件は
     {ticket, who（名乗り〔部署の名前, ブランチ〕か None）, alive（札がまだ列に居るか）, path（部署の場所か None）, landed（もう入っているか）,
     unadopted（前の束で入った写しの上に commit を足し、まだ受け取っていないか）, same（取り込みの決まりが束ね役と同じか）, clean（未コミットの変更が無いか）, suspect（疑いの印が当たるか）}。limit は上限（束ね役を 1 本に数える）。
     (乗せる札の並び, 閉じた札か None, 閉じた訳か None)。もう入っている札は乗せずに先へ見て、ほかの条件に当たった札でそこで閉じる
     （列の順を追い越さない）。"""
-    riders = []
+    riders: list[TicketFacts] = []
     for f in facts:
         if not f.get("who"):
             return riders, f, "名乗らない札（--queue-run など）"
@@ -46,7 +54,7 @@ def select(facts, limit):
     return riders, None, None
 
 
-def upcoming(waiting, limit, marks):
+def upcoming(waiting: Sequence[tuple[str, tuple[str, str] | None]], limit: int, marks: Mapping[str, str]) -> list[str]:
     """次の束の見積もり（束の設計 10）。waiting は今先頭で進む札の後ろに待つ札の (札, 名乗り〔部署の名前, ブランチ〕か None) の並び（入れる順）、
     marks は疑いの印（{ブランチ: commit}。見積もりでは commit を比べず、印の有るブランチで閉じる）。次の束に入る札の並び（先頭が束ね役）。
     名乗らない札が次の先頭なら、その札だけ（1 本で走る）。部署の場所・取り込みの決まり・未コミットの変更・ぶつかりは見ないので、外れうる。"""
@@ -55,12 +63,12 @@ def upcoming(waiting, limit, marks):
     lead, rest = waiting[0], waiting[1:]
     if not lead[1] or lead[1][1] in marks:
         return [lead[0]]
-    facts = [{"ticket": t, "who": w, "path": "-", "same": True, "clean": True, "suspect": bool(w) and w[1] in marks} for t, w in rest]
+    facts: list[TicketFacts] = [{"ticket": t, "who": w, "path": "-", "same": True, "clean": True, "suspect": w is not None and w[1] in marks} for t, w in rest]
     riders, _, _ = select(facts, limit)
     return [lead[0]] + [f["ticket"] for f in riders]
 
 
-def adopt_step(clean, head, original, ahead):
+def adopt_step(clean: bool, head: str, original: str, ahead: bool) -> str:
     """受け取りの手（束の設計 8.2・12.3）。clean は部署の場所が汚れていないか、head は部署の場所の HEAD、original は束に重ねる前の先頭（元）、
     ahead は元が HEAD の祖先か。reset（HEAD が元のまま。写しへ替える）・onto（束の後に commit を足した。足した物を写しの上へ移す）・
     dirty（受け取るはずだが、部署の場所が汚れている）・none（元を含まない。受け取らずに今の道を通る）のどれか。"""
@@ -71,7 +79,7 @@ def adopt_step(clean, head, original, ahead):
     return "reset" if head == original else "onto"
 
 
-def adoptable(records, tip, base, g):
+def adoptable(records: Iterable[tuple[str, BatchRecord]], tip: Tip, base: str, g: Git) -> tuple[str, BatchRecord, BatchRow] | None:
     """束の控えの並び（landqueue.batches）から、ブランチ tip（Tip）の写しがメインブランチ base に入っている行を探し、受け取りの手を決める。
     (手, 控え, 行) か None。手は adopt_step の値（none の行と、写しが元と同じ束ね役の行は飛ばす）。入ったかの正は、控えでなく写しがメインブランチの祖先か（8.1）。"""
     for _, record in records:
@@ -88,7 +96,7 @@ def adoptable(records, tip, base, g):
     return None
 
 
-def finished(record, base, tip_of, g, place):
+def finished(record: BatchRecord, base: str, tip_of: Callable[[str], str | None], g: Git, place: str) -> bool:
     """束の控えを消してよいか（束の設計 11）: 束の全員のブランチが写しを含む（受け取った・ブランチがもう無い）か、候補がメインブランチ base に
     入っていない（push されなかった）。写しを含まないブランチでも、先頭がメインブランチに入っていれば（部署が書き換えて今の道で入れた）
     受け取る物は無いので数えない。tip_of はブランチの名前からローカルのブランチの先頭（無ければ None）を引く関数。"""

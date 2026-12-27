@@ -73,6 +73,8 @@ company.session の会話だけ（部署で属性に id が無ければ誰でも
 宛先の会社の名前は、--ask と --tree と同じ読み方（tree.read_info と tree.company_name）で決める。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
@@ -109,12 +111,20 @@ except (ImportError, SyntaxError) as _e:
     # （orders.py stop）が会話ごとに 1 回出す
     sys.exit(0)
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, MutableMapping, Sequence
+    from porttypes import Payload
+    from taskcore.viewtypes import LogRow
+    from waketypes import Verdict, WakeOut, WakePlan
+
+    Jump = Callable[[str, Sequence[str], Payload, str | None], int | None]   # (替わる先, 引数, フックの入力, 印) → 終了の値（hop）
+
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
 
-def plan(payload, env=os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent=os.getppid, same=chat_proc.in_process):
+def plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent: Callable[[], int] = os.getppid, same: Callable[[str | None], bool] = chat_proc.in_process) -> WakePlan | None:
     """待つなら {cwd, root, inbox, place, names, session, owner, adopt, company, job, bare, since}、待たないなら None。adopt は属性の会話の id を書き直すか。
     since は --handover で継いだ宛先の {宛先: ログの位置}（その位置より後の行だけを自分宛てと見る。wake.watch）。
     company は会社の名前（--retire に宛てる）。job は会話の裏の処理の短い id（環境変数 CLAUDE_JOB_DIR の名前。裏の会話でなければ None）。
@@ -152,7 +162,7 @@ job_of = chat.job_of
 RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
 
 
-def resume_from_wait(payload, attrs_of: deptattrs.Reader = placeattrs.read, now=time.time):
+def resume_from_wait(payload: Payload, attrs_of: deptattrs.Reader = placeattrs.read, now: Callable[[], float] = time.time) -> None:
     """人の文でターンが始まった: 部署の会話が --wait で印した回答待ちを外す（答えを受けたので、止まる前のフックがまた結果報告を促す）。
     --rest の区切りの印と --done の終わりの印と --compact の区切りの印も外す（人と話している途中の会話を空にも畳みも compact もしない）。印を外すのは、場所の属性の会話（company.session）が文を
     受けたときだけ（同じ場所のほかの会話の文では外さない）。回答待ちを外したら、場所の会社と依頼元の受信箱のログに kind resumed を
@@ -174,12 +184,12 @@ def resume_from_wait(payload, attrs_of: deptattrs.Reader = placeattrs.read, now=
         provision.mark(cwd, gitx.root_of(common), {"waiting": None, "waiting-why": None, wakenames.REST: None, wakenames.FINISHED: None,
                                                    **({wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None} if compact else {})}, gitx)
         if attrs.waiting:
-            record = {"id": attrs.waiting, "kind": RESUMED, "at": now(), "place": cwd, "session": payload.get("session_id")}
+            record: LogRow = {"id": attrs.waiting, "kind": RESUMED, "at": now(), "place": cwd, "session": payload.get("session_id")}
             for inbox in dict.fromkeys(x for x in (deliver.inbox_of(common), attrs.boss_inbox) if x and os.path.isdir(x)):
                 deliver.log(inbox, record)
 
 
-def ended_well(payload, attrs_of: deptattrs.Reader = placeattrs.read):
+def ended_well(payload: Payload, attrs_of: deptattrs.Reader = placeattrs.read) -> None:
     """ターンが誤りなく終わった（Stop。誤りで終わったターンでは Stop の代わりに StopFailure が走る）: 使用上限か時間帯で止まった会話を
     --move --if-limited が待っている印（company.limit-hold）を外す。会話はもう続いて区切れたので、待っている処理は続きの知らせを置かずに
     やめる。人の文で外さないのは、その文のターンがまた断られることがあるため（断られたら印を残し、待っている処理が続けさせる。
@@ -195,7 +205,7 @@ def ended_well(payload, attrs_of: deptattrs.Reader = placeattrs.read):
         provision.mark(cwd, gitx.root_of(common), {wakenames.LIMIT_HOLD: None}, gitx)
 
 
-def resume_here(payload):
+def resume_here(payload: Payload) -> int:
     """人の文でターンが始まった（--resume。会話が文を読む前に走る）: 回答待ちと区切りの印を外す（resume_from_wait）。"""
     try:
         resume_from_wait(payload)
@@ -204,13 +214,14 @@ def resume_here(payload):
     return 0
 
 
-def pause_here(payload):
+def pause_here(payload: Payload) -> int:
     """人の文でターンが始まった（--pause。裏で走る）: その場所の待ち受けを止める（印の token を書き替える。印は消さない）。"""
     got = plan(payload)
     if not got:
         vacant = wake_vacant.vacant_plan(payload)
         kept = wakestate.read_vacant(vacant["inbox"], vacant["place"]) if vacant else {}
         if kept.get("session") == payload.get("session_id") and kept.get("token") != "paused":
+            assert vacant is not None   # フックの入力には会話の id が在るので、空の控えはここに来ない
             try:
                 wakestate.write_vacant(vacant["inbox"], vacant["place"], {**kept, "token": "paused"})
             except OSError as e:
@@ -223,7 +234,7 @@ def pause_here(payload):
     return 0
 
 
-def keep_job(got, attrs_of: deptattrs.Reader = placeattrs.read):
+def keep_job(got: WakePlan, attrs_of: deptattrs.Reader = placeattrs.read) -> None:
     """部署の属性 company.job（落ちた部署を attach で戻すときと、/clear を打つ窓を確かめるときの短い id）を、この会話の裏の処理の
     短い id に合わせる。裏の会話を起動し直すと短い id が替わり、古い id のままだと窓を自分の物と確かめられずに順番待ちを渡さなかった
     （2026-10-17 の割り振り。属性は a5b0bc07、窓は 8c4a1102 に attach していた）。書けなくても待ち受けは続ける。"""
@@ -234,7 +245,7 @@ def keep_job(got, attrs_of: deptattrs.Reader = placeattrs.read):
         pass
 
 
-def woken(got, attrs_of: deptattrs.Reader = placeattrs.read):
+def woken(got: WakePlan, attrs_of: deptattrs.Reader = placeattrs.read) -> None:
     """待ち受けが会話を再開させる（結果報告・足しの知らせか、順番待ちのタスクを渡す）ときに、new の部署（役が fresh）なら、空にした印
     （company.cleared）を外す。起動されたターンの文脈が会話に残るので、そのターンの終わりに待ち受けがまた空にする（must_clear）。今までは、
     タスクを受けていないターン（社長室の結果報告で起動された業務改革など）の後も印が残り、次のタスクが前のターンの文脈のまま渡った
@@ -247,7 +258,7 @@ def woken(got, attrs_of: deptattrs.Reader = placeattrs.read):
 HANDED_OVER = "WORKS_DISPATCH_WAKE_FROM"   # 前の版の待ち受けから替わった印（値は前の待ち受けの印の token）
 
 
-def newer_self(script=__file__, look=installed.look, posix=os.name != "nt"):
+def newer_self(script: str = __file__, look: Callable[[str, Mapping[str, str]], tuple[str | None, str | None]] = installed.look, posix: bool = os.name != "nt") -> str | None:
     """今入っている版の wake_hook.py が、この待ち受けの版と別の置き場に在れば、そのパス（無い・この版なら None）。
     /reload-plugins は裏で待っている待ち受けを止めないので（nodes/refresh.py）、プラグインを更新する前に立った待ち受けは、何時間も前の版のまま
     タスクを渡しうる（2026-10-21 に my_notes の調べものへ、0.103.1 で足した作業場を進める直しの無い前の版が、入ってから 9 時間半後に渡した。
@@ -262,7 +273,7 @@ def newer_self(script=__file__, look=installed.look, posix=os.name != "nt"):
     return there
 
 
-def hop(there, argv, payload, token, execv=os.execve):
+def hop(there: str, argv: Sequence[str], payload: Payload, token: str | None, execv: Callable[[str, list[str], dict[str, str]], int | None] = os.execve) -> int | None:
     """今入っている版の待ち受け there に、同じ引数とフックの入力で替わる（POSIX だけ。newer_self）。exec で同じ処理のまま替わるので、
     処理の番号・親の会話の処理・Claude Code が読む標準エラーと終了の値がそのまま続く。フックの入力は読み終えているので、書いた一時の
     ファイルを標準入力に付け直す。token（この待ち受けの印）を環境の HANDED_OVER で渡し、替わった先は印がまだそれなら続ける（替わる間に
@@ -283,10 +294,10 @@ def hop(there, argv, payload, token, execv=os.execve):
 class WithRole:
     """会話を再開させる字（err に書く物）の頭に、その会話の役の文が替わっていれば今の文を足す（role_hook.changed）。"""
 
-    def __init__(self, err, payload, changed=role_hook.changed, woke=lambda: None):
+    def __init__(self, err: WakeOut, payload: Payload, changed: Callable[[Payload], str | None] = role_hook.changed, woke: Callable[[], object] = lambda: None) -> None:
         self.err, self.payload, self.changed, self.done, self.woke = err, payload, changed, False, woke
 
-    def write(self, text):
+    def write(self, text: str) -> None:
         if not self.done:
             self.done = True
             try:
@@ -300,14 +311,14 @@ class WithRole:
             text = f"{note}\n\n{text}" if note else text
         self.err.write(text)
 
-    def flush(self):
+    def flush(self) -> None:
         self.err.flush()
 
 
-def _release_on_signal(got, token):
+def _release_on_signal(got: WakePlan, token: str) -> None:
     """TERM・HUP・INT を受けたら、待ち受けの印（token）を消して終わる。会話が終わる（claude stop）・フックの持ち時間が尽きると
     Claude Code が TERM を送る。印を消して、送る側をすぐ予備へ回す。"""
-    def stop(*_):
+    def stop(*_: object) -> None:
         wakemark.release(got["inbox"], got["place"], token)
         sys.exit(0)
     for name in ("SIGTERM", "SIGHUP", "SIGINT"):
@@ -315,7 +326,7 @@ def _release_on_signal(got, token):
             signal.signal(getattr(signal, name), stop)
 
 
-def _idle_for(turn, handed, err):
+def _idle_for(turn: wakestate.Turn, handed: str | None, err: WakeOut) -> Callable[[], str | None] | None:
     """知らせの無いまま待つ間に呼ぶ口（wake.watch の idle）。遅れた差し戻し（late_for）・一時の置き場の大きさの知らせ
     （wake_room.room_for）・keepalive（warm_for）の順に見て、初めに返った字を渡す。どれも決められなければ None にして、タスクと結果報告の知らせは待つ。"""
     try:
@@ -336,31 +347,32 @@ def _idle_for(turn, handed, err):
 class Hopper:
     """今入っている版の待ち受けへ替わる口: newer は替わる先を探す口（newer_self）、jump は替わる口（hop）、now は替わったことのログの行に書く時刻。"""
 
-    newer: typing.Callable = newer_self
-    jump: typing.Callable = hop
-    now: typing.Callable = time.time
+    newer: Callable[[], str | None] = newer_self
+    jump: Jump = hop
+    now: Callable[[], float] = time.time
 
 
 class _Waiter:
     """main の待つ段。checker の check の前に今入っている版を見て（look）、別の版が在ればそこへ替わる（jump_to）。
     there は替わる先（[] はまだ見つけていない。末が None なら替われなかった）。"""
 
-    def __init__(self, turn, argv, err, hopper, handed):
+    def __init__(self, turn: wakestate.Turn, argv: Sequence[str], err: WakeOut, hopper: Hopper, handed: str | None) -> None:
         self.turn, self.got, self.payload, self.argv, self.err, self.hopper = turn, turn.got, turn.payload, argv, err, hopper
-        self.inner, self.there = wake_check.checker(turn), []
+        self.inner = wake_check.checker(turn)
+        self.there: list[str | None] = []
         self.early = [] if handed else [True]   # 起動の直後に今の版を見た（読み始めの check では見直さない）
 
-    def look(self):
+    def look(self) -> str | None:
         try:
             return self.hopper.newer()
         except (OSError, ValueError, TypeError, AttributeError) as e:   # 控えの形が思っていたのと違う。この版のまま待つ
             filex.warn(f"注記: 今入っている版の待ち受けを探せないので、この版のまま待つ（{type(e).__name__}: {e}）", self.err)
             return None
 
-    def jump_to(self, to, token):
+    def jump_to(self, to: str, token: str | None) -> int | None:
         # 替わる。替われなければ、この版のまま待ち直す（待ち受けが居なくなると、次のターンの終わりまで順番待ちを渡す者が居ない）
         got, err, now = self.got, self.err, self.hopper.now
-        row = {"kind": "hopped", "at": now(), "place": got["cwd"], "session": got["session"],
+        row: LogRow = {"kind": "hopped", "at": now(), "place": got["cwd"], "session": got["session"],
                "from": str(pathlib.Path(__file__).resolve().parent.parent), "to": str(pathlib.Path(to).parent.parent)}
         try:
             deliver.log(got["inbox"], row)   # exec の後には書けないので先に書く
@@ -377,7 +389,7 @@ class _Waiter:
                 filex.warn(f"注記: 替われなかったことをログに書けない（{e2}）", err)
             return None
 
-    def check(self):
+    def check(self) -> Verdict | None:
         # タスクを渡すか空にする前に、今入っている版に替わる（替わった先の待ち受けが、同じ順番待ちとログの読んだ所から続ける）
         found = self.there == [] and not (self.early and self.early.pop()) and self.look()
         if found:
@@ -385,7 +397,7 @@ class _Waiter:
             return "end", None
         return self.inner()
 
-    def _jump_early(self):
+    def _jump_early(self) -> int | None:
         """起動の直後に今の版へ替わったなら、替わった先の終了の値。替わらなければ None。"""
         # 前の版で立った待ち受けは、keepalive と compact を聞く前に今の版へ替わる。替わった先はフックの入力を初めから扱う（印を渡さない）。
         # 聞いてから替わると、替わった先が keepalive を聞き直し（2026-10-24 の判断の記録で、10 秒以内の同じ聞き直し 98 組の全部が替わった
@@ -395,7 +407,7 @@ class _Waiter:
         to = self.look()
         return self.jump_to(to, None) if to else None
 
-    def wait(self, handed):
+    def wait(self, handed: str | None) -> int:
         """起動の直後に今の版を見て替わり、替わらなければ知らせを待つ（wake.watch）。check が替わる先を見つけたら、印がまだこの待ち受けの
         物なら替わる。終了の値を返す。"""
         got, payload, there = self.got, self.payload, self.there
@@ -403,22 +415,23 @@ class _Waiter:
         if code is not None:
             return code
         seat = wakemark.Seat(got["inbox"], got["place"], got["names"], got["session"], got["owner"], got.get("since"))
-        asks = wake.Asks(self.check, lambda: not wake_handoff.unready(payload, got["job"], bare=got.get("bare")),
+        asks = wake.Asks(self.check, lambda: not wake_handoff.unready(payload, got["job"], bare=bool(got.get("bare"))),
                          _idle_for(self.turn, handed, self.err))
         while True:
             token = wakemark.new_token()
             _release_on_signal(got, token)
             code = wake.watch(seat, token, WithRole(self.err, payload, woke=lambda: woken(got)), asks)
-            if code or not there or there[-1] is None:   # 替わる先が無いか、前に替われなかった
+            to = there[-1] if there else None
+            if code or to is None:   # 替わる先が無いか、前に替われなかった
                 return code
             if (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
                 return 0   # check の後に、人の文で止められた（--pause）か、新しい待ち受けに替わった
-            code = self.jump_to(there[0], token)
+            code = self.jump_to(to, token)
             if code is not None:
                 return code
 
 
-def _settle_ended(payload, handed, err):
+def _settle_ended(payload: Payload, handed: str | None, err: typing.TextIO) -> None:
     """前の版の待ち受けから替わった（hop）のでなければ、ターンの終わりの後始末（ended_well）を 1 回する。"""
     if handed:
         return
@@ -428,7 +441,7 @@ def _settle_ended(payload, handed, err):
         print(f"works-dispatch: 使用上限で止まった会話を待つ印を外せなかった（{e}）", file=err)
 
 
-def _adopt_here(got, payload, env):
+def _adopt_here(got: WakePlan, payload: Payload, env: Mapping[str, str]) -> bool:
     """席を取った会話（roleseat.renews）の印を、今の会話に付け替える（roleseat.seat_marks）。付け替えられなければ False。"""
     try:
         attrs = placeattrs.read(got["cwd"])
@@ -438,9 +451,9 @@ def _adopt_here(got, payload, env):
     return True
 
 
-def main(argv=None, stdin=sys.stdin, err=sys.stderr, hopper=Hopper(), env=os.environ):
+def main(argv: Sequence[str] | None = None, stdin: typing.TextIO = sys.stdin, err: typing.TextIO = sys.stderr, hopper: Hopper = Hopper(), env: MutableMapping[str, str] = os.environ) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    payload = filex.stream_dict(stdin)
+    payload = typing.cast("Payload | None", filex.stream_dict(stdin))   # JSON の物なのは filex が確かめた。フィールドは読む側が .get で読む
     if payload is None or chat.in_subagent(payload):
         # サブエージェントの compact の SessionStart。待ち受けは本体の会話に 1 本だけ。立てると本体の待ち受けを替え、keepalive の時計を
         # 落とし（Stop でないので持たない。タスク番号 5ccb69 の部署では 21 分間に 9 回替わり、1 本も送られなかった）、知らせをサブエージェントへ渡しうる

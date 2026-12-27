@@ -8,10 +8,13 @@
 使い方: python3 nodes/sessions.py [--config <パス>] [--out <パス>]
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat  # noqa: E402
@@ -19,10 +22,15 @@ import config  # noqa: E402
 import gitx  # noqa: E402
 import jsonio  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+    from plantypes import SessionRow
+    from porttypes import Session, Sessions
 
-def collect(listed, branch_of, origin_of):
+
+def collect(listed: Sessions, branch_of: Callable[[str], str | None], origin_of: Callable[[str], str | None]) -> list[SessionRow]:
     """listed: アカウントの名 → そのアカウントの `claude agents --json` の並び。"""
-    out = []
+    out: list[SessionRow] = []
     for account, items in listed.items():
         for s in items:
             cwd = s.get("cwd")
@@ -38,15 +46,15 @@ def collect(listed, branch_of, origin_of):
     return out
 
 
-def open_keys(rows):
+def open_keys(rows: Iterable[SessionRow]) -> set[tuple[str, str]]:
     return {(r["repo"], r["branch"]) for r in rows if r["repo"] and r["branch"]}
 
 
-def gather(cfg, list_sessions=chat.sessions):
+def gather(cfg: config.Config, list_sessions: Callable[[str | None], Sequence[Session]] = chat.sessions) -> dict[str, Sequence[Session]]:
     return {a.name: list_sessions(a.config_dir) for a in cfg.accounts}
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
     ap.add_argument("--out")

@@ -2,22 +2,31 @@
 足す）と、段（引数 a と口の束 ports を受け、一緒に使えない引数を止めるか、受け持つ入口を回して終了の値を返す。受け持たなければ NEXT を返す）。
 どの順に並べるかは dispatch.py の OPTIONS（--help に並ぶ順）と STAGES（止める順と回す順）だけが持つ。"""
 
+from __future__ import annotations
+
+import typing
+
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterable
+    from wiring import Ports
+
 # 段が返す「この段の入口ではないので、次の段へ」の印。入口の関数は None も返しうる（そのまま終了の値 0 になる）ので、None と分ける
 NEXT = object()
 
 
-def refused(why):
+def refused(why: object) -> int:
     """止めた訳を出し、終了の値 2 を返す。"""
     print(f"止めた: {why}")
     return 2
 
 
-def checked(why):
+def checked(why: str | None) -> object:
     """止める訳 why が在れば止め（refused）、無ければ次の段へ進む（NEXT）。"""
     return refused(why) if why else NEXT
 
 
-def first_taken(stages, a, ports):
+def first_taken(stages: Iterable[Callable[[argparse.Namespace, Ports], object]], a: argparse.Namespace, ports: Ports) -> object:
     """段を順に回し、初めに受け持った段の終了の値を返す。どの段も受け持たなければ NEXT。"""
     for stage in stages:
         rc = stage(a, ports)

@@ -24,6 +24,8 @@ docs/specs/2026-10-17-reception-design.md の 3・4 章）。人の打つ入力�
   受信箱の wake/<場所の鍵>.lock の錠（wakemark.ask_lock）を取ってから属性を読み直し、未結果報告のタスクが無いときだけ書く。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
@@ -36,24 +38,30 @@ import wakemark
 import wakenames
 import wakestate
 
+if typing.TYPE_CHECKING:
+    import wakequeue
+    from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+    from taskcore.viewtypes import LogRow
+    from waketypes import Verdict, WakeOut
+
 POLL = 1.0          # ログを見る間（秒）
 BEAT = 5.0          # 印の更新の時刻を進める間（秒）
 GRACE = 2.0         # 新しい待ち受けが、前の待ち受けが終わるのを待つ秒（前の物は POLL ごとに印を見る）
 KINDS = {"ask": "タスク", "deliver": "結果報告", "queued": "タスク", "note": "タスクの足し", "say": "知らせ"}
-HOLD = ("hold", None)  # check の返り: 今は渡さず、BEAT ごとに check を呼び直す（fresh の部署を空にできるまで待つ）
+HOLD: Verdict = ("hold", None)  # check の返り: 今は渡さず、BEAT ごとに check を呼び直す（fresh の部署を空にできるまで待つ）
 QUEUED = "queued"   # 順番待ちに積んだ知らせの種類（待ち受けは check で渡すタスクを決める）
 NOTE = "note"       # 今受けているタスクへの足し（--note）。結果報告と同じに text をそのまま渡す（ターンの途中なら、ターンの終わりの待ち受けが渡す）
 SAY = "say"         # タスクに結び付かない、返事の要らない知らせ（--say）。足しと同じに text をそのまま渡す
 TOLD = "told"       # ログの種類: 待ち受けが知らせ（結果報告・足し・--say など。順番待ちのタスクは handed）を会話に渡した（told_line）
 
 
-def pending(attrs: deptattrs.Attrs):
+def pending(attrs: deptattrs.Attrs) -> str | None:
     """部署が受けたタスクをまだ結果報告していなければ、そのタスク番号。ほかは None。"""
     held = attrs.ask
     return held if held and attrs.delivered != held else None
 
 
-def stalled(spot, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt", gone=False):
+def stalled(spot: wakequeue.Spot, attrs: deptattrs.Attrs, now: float | None = None, posix: bool = os.name != "nt", gone: bool = False) -> bool:
     """順番待ちが渡されずに止まっているか: 順番待ちが在り、部署は今のタスクを結果報告済み（かタスクが無い）なのに、渡す待ち受けが動いて
     いない。待ち受けはターンの終わりに張られるので、会話がターンを終えて止まったまま待ち受けが居なければ、次のターンが来るまで誰も渡さない
     （2026-10-17 に my_notes のノートの手入れで約 70 分止まった）。gone（属性の会話がもう居ない。tree.talk_gone）なら、今のタスクを
@@ -64,7 +72,7 @@ def stalled(spot, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt", gone=
     return bool(spot.queued()) and not wakemark.watching(spot.inbox, spot.place, now, posix)
 
 
-def wait_blocks(spot, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt"):
+def wait_blocks(spot: wakequeue.Spot, attrs: deptattrs.Attrs, now: float | None = None, posix: bool = os.name != "nt") -> tuple[str, str] | None:
     """部署が回答待ち（--wait。属性 company.waiting が今のタスク）のタスクを結果報告せずに持ち、順番待ちが在り、それを保留にして渡す待ち受け
     （印に PARKS の在る今の版の待ち受け。wake_handoff.park_waiting）が動いていなければ、その (タスク番号, 訳)。ほかは None。
     今の版の待ち受けが動いていれば、順番待ちの知らせを見て保留にして渡すので、止まっていない（--ask が積んだ直後に --nudge と同じ
@@ -77,7 +85,7 @@ def wait_blocks(spot, attrs: deptattrs.Attrs, now=None, posix=os.name != "nt"):
     return ask, attrs.waiting_why or "回答待ち"
 
 
-def held(spot, cwd, attrs: deptattrs.Attrs = deptattrs.NONE, gone=False):
+def held(spot: wakequeue.Spot, cwd: str, attrs: deptattrs.Attrs = deptattrs.NONE, gone: bool = False) -> str | None:
     """順番待ちが在り、部署は今のタスクを結果報告済み（かタスクが無い）で、その場所の待ち受けが動いているのに渡さずに待っている（ログの
     その場所の、今の待ち受けの会話の行のうち最後の渡した handed か渡さずに待つ held の行が held）なら、その訳。ほかは None。
     待ち受けは渡せない訳が替わるまでログに書き直さないので、行が古くても待ち続けている。--take で取ったタスクは handed を残さないので、
@@ -88,10 +96,11 @@ def held(spot, cwd, attrs: deptattrs.Attrs = deptattrs.NONE, gone=False):
     mark = wakemark.read_mark(spot.inbox, spot.place)
     if not spot.queued() or not mark or not wakemark.watching(spot.inbox, spot.place):
         return None
-    here, last = os.path.realpath(cwd), None
+    here = os.path.realpath(cwd)
+    last: LogRow | None = None
     path = os.path.join(spot.inbox, wakenames.LOG)
     try:
-        rows = filex.read_rows(path)
+        rows = typing.cast("list[LogRow]", filex.read_rows(path))
     except OSError:
         return None
     for got in rows:
@@ -111,18 +120,19 @@ class Letter:
     line: str | None
 
 
-def notice(to, kind, letter, now):
+def notice(to: str, kind: str, letter: Letter, now: float) -> LogRow:
     """宛先の会社のログに足す、知らせ letter（Letter）の 1 行。"""
     return {"to": to, "id": letter.id, "kind": kind, "file": letter.path, "text": letter.line, "at": now}
 
 
-def mine(record, names):
+def mine(record: LogRow, names: Container[str]) -> bool:
     """宛先が自分の知らせか。知らせは to が字で、種類が知らせの種類（KINDS。タスク・結果報告・順番待ち・足し・知らせ）の行だけ（記録の行に字の
     to を書いても、空の知らせで会話を再開させない）。"""
-    return isinstance(record.get("to"), str) and record["to"] in names and record.get("kind") in KINDS
+    to = record.get("to")
+    return isinstance(to, str) and to in names and record.get("kind") in KINDS
 
 
-def read_new(log, pos, end=None):
+def read_new(log: str, pos: int, end: int | None = None) -> tuple[list[LogRow], int, list[filex.BadLine]]:
     """ログの pos バイト目から先（end を渡せば end バイト目まで）の、書き終わった行（改行まで）の並びと、読み終えた所と、読めない行の
     並び（filex.read_jsonl の bad）。読めない行が在れば、その前の行までを返し、読み終えた所はその行の頭で止める（先へ進めると、その行の
     知らせが誰にも気づかれずに消える）。行を直すか消せば、次に読むときにその行から続く。"""
@@ -130,10 +140,10 @@ def read_new(log, pos, end=None):
         got = filex.read_jsonl(log, pos, end, stop=True)
     except OSError:
         return [], pos, []
-    return got.rows, got.pos, got.bad
+    return typing.cast("list[LogRow]", got.rows), got.pos, got.bad
 
 
-def told_line(records, names, now):
+def told_line(records: Iterable[LogRow], names: Iterable[str], now: float) -> LogRow:
     """待ち受けが知らせを会話に渡した印のログの 1 行（種類 TOLD。ids に渡した知らせの番号、names に待ち受けの宛先）。送る側の行の
     status（noticed）は「待ち受けが渡す」見込みで、渡った後も書き換わらないので、渡ったかはこの行で見分ける（2026-12-10、
     --say の知らせ 4 件が 1〜2 秒で渡っていたのに、ログが noticed だけなので渡っていないと読まれた。タスク 1ff462）。
@@ -141,22 +151,23 @@ def told_line(records, names, now):
     return {"kind": TOLD, "ids": [r.get("id") for r in records], "names": list(names), "at": now}
 
 
-def untold(records, notices):
+def untold(records: Sequence[LogRow], notices: Iterable[LogRow]) -> list[LogRow]:
     """notices（records の中の知らせの行）のうち、records でその行より後に、渡した印（TOLD）の行が（知らせの番号と宛先の組で）無い物。
     知らせを会話に渡したかは TOLD の行だけで決める（told_line）。待ち受けのほかに --deliver も、ターンの途中に届いた足しを出力で
     会話に渡して TOLD の行を書く（untold_notes）ので、待ち受けはその行が後に在る知らせを 2 度は渡さない。見るのは渡された records
     の中だけ（待ち受けなら、その回に読んだ範囲。TOLD の行がその範囲の外に在れば、知らせは 2 度渡るが、失われはしない）。"""
     ids = {id(r) for r in notices}
-    told, out = set(), []
-    for r in reversed(records):
+    told: set[tuple[str | None, object]] = set()
+    out: list[LogRow] = []
+    for r in records[::-1]:
         if r.get("kind") == TOLD:
             told.update((i, n) for i in r.get("ids") or [] for n in r.get("names") or [])
-        elif id(r) in ids and (r.get("id"), r.get("to")) not in told:
+        elif id(r) in ids and (r.get("id"), r.get("to")) not in told:   # 知らせの行の to は字
             out.append(r)
     return out[::-1]
 
 
-def untold_notes(records, ask_id):
+def untold_notes(records: Sequence[LogRow], ask_id: str) -> list[LogRow]:
     """タスク ask_id への足し（--note。部署が受けている間にログの知らせで置いた物）のうち、まだ会話に渡っていない知らせの行の並び。
     足しはターンの終わりの待ち受けが渡すので、同じターンのうちに結果報告して畳む部署には、届いていても一度も渡らない（2026-12-18、
     my_notes で 3 つのタスクへの足し 7 件が、結果報告の前に届いたまま読まれずに閉じた。タスク 229441）。--deliver はこれが在れば
@@ -165,17 +176,19 @@ def untold_notes(records, ask_id):
     return untold(records, [r for r in records if r.get("kind") == NOTE and isinstance(r.get("to"), str) and r.get("id") in sent])
 
 
-def wake_text(records):
+def wake_text(records: Iterable[LogRow | wakequeue.Item]) -> str:
     """会話に渡す字（知らせ 1 件に 1 行）。送る側の 1 行が無ければ、タスク番号・種類・本文のパスから作る。"""
     lines = []
-    for r in records:
+    for x in records:
+        r = typing.cast("LogRow", x)   # 順番待ちの件も、ここで読む id・file はログの行と同じ形
         text = " ".join(str(r.get("text") or "").split())
-        lines.append(text or f"{KINDS.get(r.get('kind'), r.get('kind') or '知らせ')}です（タスク番号 {r.get('id') or '-'}）: "
+        kind = r.get("kind") or ""
+        lines.append(text or f"{KINDS.get(kind, kind or '知らせ')}です（タスク番号 {r.get('id') or '-'}）: "
                              f"{r.get('file') or '-'} を読む")
     return "\n".join(lines)
 
 
-def _bad_news(inbox, place, log, bad):
+def _bad_news(inbox: str, place: str, log: str, bad: Sequence[filex.BadLine]) -> str:
     """ログの読めない行（read_new の bad）を会話に渡す字。読んだ所はその行の頭で止まり、直すか消すまで先の知らせも渡らないので、
     黙らずに会話へ 1 度だけ知らせる（知らせた行の頭を bad_path に覚え、同じ行では空を返す）。"""
     if not bad:
@@ -192,7 +205,7 @@ def _bad_news(inbox, place, log, bad):
             + "。直すまで、この行より後の知らせはこの会話に渡らない")
 
 
-def _finish(verdict, err):
+def _finish(verdict: Verdict, err: WakeOut) -> int:
     kind, text = verdict
     if kind == "wake" and text:
         err.write(text + "\n")
@@ -201,7 +214,7 @@ def _finish(verdict, err):
     return 0
 
 
-def _names_at(names, since, pos):
+def _names_at(names: Iterable[str], since: Mapping[str, int], pos: int) -> tuple[list[str], int | None]:
     """ログの pos バイト目で自分宛てと見る宛先と、その見方が替わる次の位置（無ければ None）。since（{宛先: 位置}）の宛先は、その位置
     より後の行だけを自分宛てと見る（--handover で継いだ宛先。その位置より前は、前の部署が読んだか、後継の宛先へ写し直した物）。"""
     later = [at for to, at in since.items() if to in names and at > pos]
@@ -212,9 +225,9 @@ def _names_at(names, since, pos):
 class Clock:
     """待ち続ける間に周ごとに見る外: 時刻 now・間を置く口 pause・待ち受けの親の処理の番号 parent（席の owner と違えば、会話の処理が落ちた）。"""
 
-    now: typing.Callable = time.time
-    pause: typing.Callable = time.sleep
-    parent: typing.Callable = os.getppid
+    now: Callable[[], float] = time.time
+    pause: Callable[[float], object] = time.sleep
+    parent: Callable[[], int] = os.getppid
 
 
 @dataclasses.dataclass(frozen=True)
@@ -227,12 +240,12 @@ class Asks:
     呼ばない（読んだ所を進めないので、受けられるようになってから同じ行で起動する）。idle は、渡す知らせが無い周ごとに呼ぶ関数で、
     字を返せばその字で会話を再開させる（keepalive。wake_warm.Warm）。None を返せば待ち続ける。"""
 
-    check: typing.Any = None
-    ready: typing.Any = None
-    idle: typing.Any = None
+    check: Callable[[], Verdict | None] | None = None
+    ready: Callable[[], object] | None = None
+    idle: Callable[[], str | None] | None = None
 
 
-def watch(seat, token, err, asks=Asks(), clock=Clock()):
+def watch(seat: wakemark.Seat, token: str, err: WakeOut, asks: Asks = Asks(), clock: Clock = Clock()) -> int:
     """待ち受けの本体。終了の値（2 は会話に渡す字を err に出した。0 は替わった・会話が居なくなった・場所が消えた・check が終わらせた）。
     seat は待つ席（wakemark.Seat）。その owner は待ち受けを起動した会話の処理（Claude Code）の番号で、clock の parent() がそれと違えば
     （会話の処理が落ちて親が替わった）終わる。since の宛先は、ログのその位置より後の行だけを自分宛てと見る（_names_at）。
@@ -252,18 +265,19 @@ class _Watch:
     """watch の 1 回分の状態（読んだ位置・渡せる時を待っているか・最後に印に触った時）と、周ごとの段。step が 1 周で、終わるなら終了の値を、
     続けるなら None を返す。clock は watch に渡された物で、段の中でもそのまま呼ぶ（呼ぶ順と回数を変えない）。"""
 
-    def __init__(self, seat, token, err, asks, clock):
+    def __init__(self, seat: wakemark.Seat, token: str, err: WakeOut, asks: Asks, clock: Clock) -> None:
         self.seat, self.token, self.err, self.asks, self.clock = seat, token, err, asks, clock
         self.inbox, self.place = seat.inbox, seat.place
         self.log = os.path.join(self.inbox, wakenames.LOG)
-        self.pos = wakestate.read_pos(self.inbox, self.place)
-        if self.pos is None:
-            self.pos = wakestate.size_of(self.log)
-            filex.replace(wakestate.pos_path(self.inbox, self.place), str(self.pos))
+        pos = wakestate.read_pos(self.inbox, self.place)
+        if pos is None:
+            pos = wakestate.size_of(self.log)
+            filex.replace(wakestate.pos_path(self.inbox, self.place), str(pos))
+        self.pos = pos
         self.holding, self.first = False, asks.check is not None   # first: 読み始めの check をまだ呼んでいない
         self.beat = clock.now()
 
-    def step(self):
+    def step(self) -> int | None:
         """1 周。終わる値か、続けるなら None。"""
         out = self._gone()
         if out is not None:
@@ -279,7 +293,7 @@ class _Watch:
             return out
         return self._beat_and_idle()
 
-    def _gone(self):
+    def _gone(self) -> int | None:
         """待ち受けが要らなくなったか（新しい待ち受けに替わった・部署の場所が消えた・会話の処理が落ちた）。要らなければ 0。"""
         got = wakemark.read_mark(self.inbox, self.place)
         if not got or got.get("token") != self.token:
@@ -292,16 +306,16 @@ class _Watch:
             return 0
         return None
 
-    def _idle_beat(self):
+    def _idle_beat(self) -> None:
         """会話が字を受けられない周: 印を張ったまま、BEAT ごとに印に触って待つ（ログは読まない）。"""
         if self.clock.now() - self.beat >= BEAT:
             wakemark.touch_mark(self.inbox, self.place)
             self.beat = self.clock.now()
         self.clock.pause(POLL)
 
-    def _first_check(self):
+    def _first_check(self) -> int | None:
         """読み始めの check（1 回だけ）。終わらせる答えなら終了の値、そうでなければ None。"""
-        if self.first:
+        if self.first and self.asks.check:
             self.first = False
             verdict = self.asks.check()
             self.holding = verdict == HOLD
@@ -309,7 +323,7 @@ class _Watch:
                 return _finish(verdict, self.err)
         return None
 
-    def _read_log(self):
+    def _read_log(self) -> int | None:
         """ログの新しい行を読み、自分宛ての知らせか check の答えが在れば会話へ渡す。渡して終わるなら終了の値、そうでなければ None。"""
         log = self.log
         size = wakestate.size_of(log)
@@ -335,17 +349,17 @@ class _Watch:
                 return _finish(("wake", text), self.err)
         return None
 
-    def _note_told(self, said, now_names):
+    def _note_told(self, said: Iterable[LogRow], now_names: Iterable[str]) -> None:
         """知らせ said を会話に渡した印の行をログに足す。書けなくても渡すことは止めない（印の行が無いだけで、知らせは会話に届く）。"""
         try:
             filex.append_line(self.log, json.dumps(told_line(said, now_names, time.time()), ensure_ascii=False, sort_keys=True))
         except OSError:  # noqa: S110
             pass
 
-    def _beat_and_idle(self):
+    def _beat_and_idle(self) -> int | None:
         """BEAT ごとの印の更新（渡せる時を待っていれば check も）と、渡す知らせが無い周の idle。字が返れば会話を再開させる終了の値、無ければ待って None。"""
         if self.clock.now() - self.beat >= BEAT:
-            if self.holding:
+            if self.holding and self.asks.check:
                 verdict = self.asks.check()
                 self.holding = verdict == HOLD
                 if verdict and not self.holding:
@@ -366,6 +380,6 @@ class _Watch:
 DETACH = 'log=$1; done=$2; shift 2; : >"$done"; ( "$@" >"$log" 2>&1 </dev/null; echo $? >"$done" ) &'
 
 
-def detached(argv, log, done):
+def detached(argv: Iterable[str], log: str, done: str) -> list[str]:
     """argv を会話から切り離して走らせる sh の並び。出力は log に、終わりの値は done に書く。"""
     return ["/bin/sh", "-c", DETACH, "sh", log, done, *argv]

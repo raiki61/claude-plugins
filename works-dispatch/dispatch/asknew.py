@@ -5,12 +5,15 @@ orders.py から分けた（1 モジュール 1 役目。docs/standards/module-b
 段の一部で、`_Asking` が継ぐ（`self` の値〔a・ports・cwd・company・role・boss・notes ほか〕は `_Asking` の段が決めた物を読む）。
 """
 
+from __future__ import annotations
+
 import argparse
 import contextlib
 import dataclasses
 import functools
 import io
 import sys
+import typing
 
 from kit import filex
 import config
@@ -21,6 +24,15 @@ import rounds
 from nodes import deliver, provision, role
 from ports import term
 
+if typing.TYPE_CHECKING:
+    import taskclaim
+    from asktypes import GoalRule, Marks, StartDept, Target
+    from gittypes import Git
+    from porttypes import Place
+    from companytypes import Company
+    from taskcore.viewtypes import LogRow, RowParty
+    from wiring import Ports
+
 
 @dataclasses.dataclass(frozen=True)
 class Asked:
@@ -28,16 +40,16 @@ class Asked:
     {"company", "name", "role"}。届かなければどちらも None。"""
     code: int
     id: str | None = None
-    to: dict | None = None
+    to: RowParty | None = None
 
 
-def asked_name(target, ask_id):
+def asked_name(target: Target, ask_id: str) -> str:
     """頼まれたときだけ立てる受け持ちへのタスク（deliver_target.find_target が asked を付けた宛先）で立てる部署の名前。受け持ちの名前か、
     lifetime = "per-ask" ならタスクごとの部署の名前（role.per_ask_name）。"""
     return role.per_ask_name(target["asked"], ask_id) if target.get("per_ask") else target["asked"]
 
 
-def own_branch(cwd, branch, source, g=gitx):
+def own_branch(cwd: str, branch: str, source: str, g: Git = gitx) -> bool:
     """頼んだ会話の居る場所（cwd）が、同じリポジトリのブランチの作業場（linked worktree）で、そのブランチ（branch）を開いているか。"""
     common, theirs = g.common_dir(cwd), g.common_dir(source)
     if not common or not theirs or not filex.same(common, theirs):
@@ -45,7 +57,7 @@ def own_branch(cwd, branch, source, g=gitx):
     return g.is_main_worktree(cwd) is False and g.branch(cwd) == branch
 
 
-def why_not(said):
+def why_not(said: str) -> str | None:
     """部署を立てる道（deptstart._task）が画面に書いた物から、立たなかった訳の 1 行（ログの detail）。止めた行が有ればその最後、
     無ければ箇条（「- 」で始まる行）でない行を「；」でつないだ物（起動に失敗した訳は要約の行より前の行に在る）。何も書いていなければ None。"""
     lines = [x.strip() for x in said.splitlines() if x.strip()]
@@ -56,11 +68,33 @@ def why_not(said):
 class NewDept:
     """`--ask` の宛先の役の部署が無いときの段（`to_new` から）。`orders._Asking` が継ぐ。"""
 
-    def reached(self, code, task_id, name):
+    # 継いだ `_Asking` の段が決めて、ここの段が読む値
+    a: argparse.Namespace
+    ports: Ports
+    cwd: str
+    task: StartDept
+    goal: GoalRule | None
+    body: str
+    title: str | None
+    cfg: config.Config | None
+    notes: list[str]
+    target: Target
+    company: Company
+    role: str | None
+    own: list[str]
+    required: list[str]
+    ask_id: str
+    inbox: str
+    name: str | None
+    boss: Marks
+    links: LogRow
+    origin: RowParty
+
+    def reached(self, code: int, task_id: str, name: str | None) -> Asked:
         """タスク task_id が、宛先の会社の部署 name に届いた答え。"""
         return Asked(code, task_id, {"company": self.company["name"], "name": name, "role": self.role})
 
-    def to_new(self):
+    def to_new(self) -> Asked:
         """宛先の役の部署が無い: タスクごとに新しい部署を立て、最初の文でタスクを渡す。答えは Asked。"""
         # 宛先の役の部署が無い: タスクごとに新しい部署を立てる（会社の形の設計 4.10 の 2。ブランチの名前は頼む側が渡す）
         if self.target.get("asked"):
@@ -76,7 +110,7 @@ class NewDept:
             return Asked(0)
         return self._start_new()
 
-    def _name_asked(self):
+    def _name_asked(self) -> None:
         """頼まれたときだけ立てる受け持ちへのタスク: 部署の名前とブランチを決めて a に入れる。"""
         # 頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask）: 部署の名前は受け持ちの名前、ブランチはタスク番号から作る
         # （--task・--branch を渡さなくてよい）。部署は畳む部署で立ち（deptstart._task が role.lifetime_at を見る）、結果報告してメインブランチに
@@ -95,7 +129,7 @@ class NewDept:
                                                           else "until-idle の受け持ち（頼まれたときに立て、手が空いたら畳む）")
                           + f"なので、部署 {a.task}（ブランチ {a.branch}）を立てる")
 
-    def _check_new(self):
+    def _check_new(self) -> int | None:
         """新しく立てる部署の名前・ブランチ・dispatch の設定を確かめ、repo を決める。頼んだ会話の居るブランチには立てない。"""
         a, notes, company = self.a, self.notes, self.company
         if not (a.task and a.task.strip() and a.branch):
@@ -116,14 +150,14 @@ class NewDept:
             return 2
         return None
 
-    def _start_new(self):
+    def _start_new(self) -> Asked:
         """タスクを取り（taskclaim）、本文を受信箱に置いて部署を立て（task）、届いたかをログに書く。答えは Asked。"""
         # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: 立てる前に、立てる部署（clone とブランチ）がタスクを取る。
         # 頼み直し（--take --ask）のタスクはログに在るので、ほかの部署が生きた lease を持てば止める。新しい番号はまだログに無いので、
         # 立てた後に取る
         import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         a, ports, ask_id, company = self.a, self.ports, self.ask_id, self.company
-        book = taskclaim.Book([deliver.inbox_at(company["root"], ports.git), self.inbox, self.boss["boss-inbox"]], ports.git, ports.env)
+        book = taskclaim.Book([deliver.inbox_at(company["root"], ports.git), self.inbox, deptattrs.Attrs.of(self.boss).boss_inbox], ports.git, ports.env)
         pre, stamp, claim_why = taskclaim.take(ask_id, self.repo.source, a.branch, book)
         if pre == taskclaim.HELD:
             print("\n".join(self.notes + [f"止めた: {claim_why}"]))
@@ -135,10 +169,11 @@ class NewDept:
         print("\n".join(self.notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
         return self.reached(rc, ask_id, a.task) if status == "sent" else Asked(rc or 1)
 
-    def _run_task(self, path):
+    def _run_task(self, path: str) -> tuple[int, io.StringIO]:
         """部署を立てる道（task）を、画面に書いた物を拾いながら走らせる。(終了の値, 拾った物の StringIO)。"""
         ns = argparse.Namespace(**{**vars(self.a), "brief": path, "role": self.role})
         said = io.StringIO()
+        assert self.cfg is not None   # _check_new が、設定を読めたときだけ通す
         try:
             with contextlib.redirect_stdout(said):
                 rc = self.task(rounds.Round(ns, self.cfg, self.repo, self.ports), extra_attrs=self.boss,
@@ -147,7 +182,7 @@ class NewDept:
             sys.stdout.write(said.getvalue())   # 立てる道が誤りで抜けても、そこまでに書いた物を捨てない
         return rc, said
 
-    def _log_new(self, path, rc, said):
+    def _log_new(self, path: str, rc: int, said: io.StringIO) -> tuple[Place | None, str]:
         """立てた部署の場所（got）を引き、届いたか（sent か failed）を決めてタスクの行と goal_link をログに書く。(got, 届いたかの語)。"""
         a, ports, ask_id = self.a, self.ports, self.ask_id
         try:
@@ -160,15 +195,15 @@ class NewDept:
         # つないだ（rc 0）かで決める。会話の id は届いたことの証の 1 つにすぎず、無くても rc 0 なら届いている（sent の番号は --forward と
         # 未解決の質問の担当者の検査が使う）。会話の id が無いまま届いたときと届かなかったときは、立てる道の訳を detail に残す
         status = "sent" if attrs.ask == ask_id and (attrs.session or rc == 0) else "failed"
-        queues.log_ask(self.inbox, self.boss["boss-inbox"], {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
+        queues.log_ask(self.inbox, deptattrs.Attrs.of(self.boss).boss_inbox, {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
                             "detail": None if status == "sent" and attrs.session else (why_not(said.getvalue()) or f"rc={rc}"),
                             **self.links, "from": self.origin,
                             "to": {"company": self.company["name"], "name": a.task, "role": self.role, "branch": a.branch,
-                                   "path": got and got["path"], "pane": None}, "file": path, "title": self.title})
+                                   "path": got["path"] if got else None, "pane": None}, "file": path, "title": self.title})
         queues.log_goal_link(self.goal, ask_id, self.name, ports)
         return got, status
 
-    def _settle_claim(self, status, got, claim, book):
+    def _settle_claim(self, status: str, got: Place | None, claim: tuple[str, str | None, str | None], book: taskclaim.Book) -> None:
         """タスクの取り（claim。台帳 book で taskclaim.take が返した (結末, 印, 訳)）の後始末: 届けば取り（まだなら今取る）を部署の属性に書き、届かなければ放す。"""
         import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         ports = self.ports
@@ -182,5 +217,5 @@ class NewDept:
                 provision.mark(got["path"], self.repo.source, {taskclaim.ATTR: stamp}, ports.git)
             except (gitx.GitError, OSError) as e:
                 self.notes.append(f"タスクの取り（claim）を部署の属性に書けなかった（{e}）。期限〔{taskclaim.TTL // 60} 分〕を延ばせない")
-        elif pre == taskclaim.TAKEN:
+        elif pre == taskclaim.TAKEN and stamp:   # 取った（TAKEN）なら、印はいつも在る
             self.notes += [f"注記: {x}" for x in [taskclaim.release(stamp, book)] if x]

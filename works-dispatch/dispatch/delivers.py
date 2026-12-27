@@ -14,11 +14,14 @@ landafter〔旧 landing〕を読む。タスク 431aaa）。Stop フック（ord
 返すタスクの引き当てと写しの検査は deliver_find.py、依頼元への届け方は deliver_reach.py、送った後の閉じ方は deliver_close.py が持つ。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import pathlib
 import subprocess
 import sys
+import typing
 
 import config
 import deptattrs
@@ -37,8 +40,16 @@ import deliver_front
 import deliver_reach
 from nodes import deliver, handover, land, tools, tree
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Sequence
+    from companytypes import Role
+    from delivertypes import Heir
+    from wakequeue import Item
+    from wiring import Ports
 
-def deliver_summary(a, ports, cwd):
+
+def deliver_summary(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--deliver。終了の値を返す（2 は要約の項目が足りず送らなかった）。--for <タスク番号> なら、--forward で回して閉じたタスクか、cause
     付きの --ask で回した子のタスクの元のタスクの依頼元へ、前に結果報告したタスクならその結果報告と同じ依頼元へ返し、今受けているタスク
     （company.ask）は閉じない。
@@ -62,30 +73,32 @@ def deliver_summary(a, ports, cwd):
 class _Delivery:
     """--deliver の 1 回で段をまたいで持つ値。段が、決めた値をここに書いて次の段へ渡す。"""
 
-    def __init__(self, a, ports, cwd, attrs: deptattrs.Attrs):
+    def __init__(self, a: argparse.Namespace, ports: Ports, cwd: str, attrs: deptattrs.Attrs) -> None:
         self.a = a
         self.dept = deliver_close.Dept(ports, cwd, ports.git.common_dir(cwd), attrs)
         self.returned = deliver_close.Returned(attrs)   # 返すタスク（_pick_task と _follow_heir が替える）
-        self.told = None   # --for で前に結果報告したタスクの続きを返すときの、出す 1 行（_pick_told）
-        self.text = None   # 要約のファイルの中身
+        self.told: str | None = None   # --for で前に結果報告したタスクの続きを返すときの、出す 1 行（_pick_told）
+        self.text: str   # 要約のファイルの中身（_read_summary が読む）
         self.settings = config.folder_of(a.config, os.environ)
-        self.the_role = self.report = None   # 会社の形の役と、送る結果報告（_check_form が読む）
-        self.notes = []   # 最後に出す行の並び
-        self.inbox = self.heir = None   # 依頼元の受信箱と、引き継ぎの後継（_follow_heir が引く）
-        self.reach = None   # 依頼元への届け方（_find_reach が決める）
+        self.the_role: Role | None = None   # 会社の形の役（_check_form が読む）
+        self.report: deliver.Report   # 送る結果報告（_check_form が読む）
+        self.notes: list[str] = []   # 最後に出す行の並び
+        self.inbox: str | None = None   # 依頼元の受信箱（_follow_heir が引く）
+        self.heir: Heir | None = None   # 引き継ぎの後継（_follow_heir が引く）
+        self.reach: deliver_reach.Reach   # 依頼元への届け方（_find_reach が決める）
 
     @property
-    def attrs(self):
+    def attrs(self) -> deptattrs.Attrs:
         """返すタスクと依頼元に読み替えた属性。"""
         return self.returned.attrs
 
     @property
-    def place(self):
+    def place(self) -> str:
         """部署の作業場のルート。"""
         return self.dept.ports.git.toplevel(self.dept.cwd) or self.dept.cwd
 
 
-def _pick_task(d):
+def _pick_task(d: _Delivery) -> int | None:
     """返すタスクを決める: --for が保留のタスクなら、タスクと依頼元を保留の件の物に、回したタスクなら回した行の物に替える。--for が無ければ、今受けている
     タスクが無いか、もう結果報告したタスクなら止め、返すタスクへのまだ渡っていない足しが在れば渡して止める（says.hand_untold）。止めるなら終了の値。"""
     attrs = d.attrs
@@ -109,7 +122,7 @@ def _pick_task(d):
     return says.hand_untold(d.dept.ports, d.dept.cwd, d.returned.ask_id, d.a.dry_run)   # --for の回した先へ返す回は上で抜ける（その足しは --note が回した先へ回す）
 
 
-def _pick_for(d, for_ask):
+def _pick_for(d: _Delivery, for_ask: str) -> int | None:
     """--for <タスク番号>（保留のタスクでない物）: --forward で回して閉じたタスクの forwarded の行か、cause 付きの --ask で回した子の
     タスクの行を引き、タスクと依頼元をその行の物に替える。この部署が回した行を引けず、番号がこの部署が最後に結果報告したタスク
     （company.delivered。今のタスクでない物）なら、その結果報告の続きとして返す（_pick_told）。どれでもなければ止めて 2。
@@ -118,9 +131,9 @@ def _pick_for(d, for_ask):
     record = deliver_find.forwarded_ask(deliver.inbox_of(common), for_ask) if common else None
     # 引くのはこの部署が出したタスクの行（forwarded・cause 付きの ask）で、この会社の受信箱に書くので、結果報告の行を引く起点（place_inboxes）は使わない
     rows = todo.inboxes_from([deliver.inbox_of(common)], git.common_dir)[1] if common else []
-    caused = not record and common and deliver_find.caused_ask(rows, for_ask)
-    record = record or caused or None
-    why = record and deliver_find.sent_elsewhere(record, rows, for_ask, attrs, d.place)
+    caused = None if record else deliver_find.caused_ask(rows, for_ask)
+    record = record or caused
+    why = deliver_find.sent_elsewhere(record, rows, for_ask, attrs, d.place) if record else None
     if (not record or why) and for_ask == attrs.delivered and for_ask != attrs.ask:
         return _pick_told(d, for_ask)   # ほかの部署が回した行は、この部署の返し先でない
     if why:
@@ -140,7 +153,7 @@ def _pick_for(d, for_ask):
     return None
 
 
-def _pick_told(d, for_ask):
+def _pick_told(d: _Delivery, for_ask: str) -> int | None:
     """--for に、この部署が最後に結果報告したタスク（company.delivered）を渡し、その後に別のタスクを受けているとき: 結果報告したタスクの続きを、
     その結果報告と同じ依頼元へ返す（--again と同じく、そのタスクへの 2 通目の結果報告としてログに書く）。依頼元は、属性が今のタスクの物に
     書き替わっているので、ログのそのタスクの結果報告の行（この作業場から出した最後の物）の宛先から引く。今受けているタスクは閉じない。
@@ -159,7 +172,7 @@ def _pick_told(d, for_ask):
     return None
 
 
-def _read_summary(d):
+def _read_summary(d: _Delivery) -> int | None:
     """要約のファイル（- なら標準入力）を読む。読めなければ止めて 2。"""
     a = d.a
     try:
@@ -171,16 +184,17 @@ def _read_summary(d):
     return None
 
 
-def _refuse(lines):
+def _refuse(lines: list[str]) -> int:
     """要約を送らずに止まる（直しと打ち直しを分けさせる REDO を最後の行に出す）。"""
     print("\n".join(lines + [deliver_front.REDO]))
     return 2
 
 
-def _check_form(d):
+def _check_form(d: _Delivery) -> int | None:
     """会社の形から役を読み、要約の頭書き（機械が読むフィールド）と見出しの形を確かめる。違えば送らずに 2。"""
-    ports, common = d.dept.ports, d.dept.common
-    d.the_role, problems = shaperole.shape_role(gitx.root_of(common) if common else None, d.settings, d.attrs.role, ports.git)
+    ports, common, role_name = d.dept.ports, d.dept.common, d.attrs.role
+    assert role_name is not None   # 役の無い場所は deliver_summary が止める
+    d.the_role, problems = shaperole.shape_role(gitx.root_of(common) if common else None, d.settings, role_name, ports.git)
     required = deliver.required_items(d.the_role)
     data, body, bad = deliver_front.front(d.text)
     bad += deliver_front.front_problems(data, deliver_front.DELIVER_FIELDS)
@@ -198,7 +212,7 @@ def _check_form(d):
     return None
 
 
-def _check_items(d):
+def _check_items(d: _Delivery) -> int | None:
     """持ち主の問いの写しを元の問いに結び、頭書きの open と review を項目に書き、ブランチの項目を埋めて、必須の項目と役の
     ゲートの鍵を確かめる。足りなければ送らずに 2。"""
     items, required, branch = d.report.items, d.report.required, d.report.branch
@@ -223,7 +237,7 @@ def _check_items(d):
     return None
 
 
-def _head_items(report):
+def _head_items(report: deliver.Report) -> None:
     """頭書きの open と review を、要約の項目に書く。"""
     if report.questions is not None:
         report.items[deliver.OPEN] = deliver_front.render_open(report.questions)
@@ -231,7 +245,7 @@ def _head_items(report):
         report.items[deliver.REVIEW] = deliver_front.render_review(report.review)
 
 
-def _pr_check_line(d):
+def _pr_check_line(d: _Delivery) -> str | None:
     """取り込み方 pr の会社（main へは人のレビューの後に入れる）で、会社の形に pr_check が在り、部署のブランチにメインブランチより先の commit が
     在れば、それを走らせた結果の文（prcheck.result）。部署が書いた字でなく機械が確かめるので、窓口は結果報告のこの項目で見る。
     [land] に誤りが在れば、確かめていないと書く。ほかの会社・先の commit の無いブランチは None。通らなくても結果報告は止めない。"""
@@ -255,15 +269,16 @@ def _pr_check_line(d):
     return prcheck.result(rules["pr_check"], place, base, head)[1]
 
 
-def _follow_heir(d):
+def _follow_heir(d: _Delivery) -> int | None:
     """依頼元の部署が --handover で受け持ちを移していれば、依頼元を後継に読み替える。止めない。"""
     attrs = d.attrs
     inbox = d.inbox = attrs.boss_inbox
     heir = handover.successor(deliver.records(inbox), {"name": attrs.boss, "session": attrs.boss_session,
                                                        "account": attrs.boss_account, "pane": attrs.boss_pane},
                               attrs.ask) if inbox and os.path.isdir(inbox) else None
-    if heir and heir.get("path") and os.path.isdir(heir["path"]):
-        heir = handover.renamed(heir, d.dept.ports.attrs(heir["path"]))   # 後継が後で名前を替えていれば、今の名前で返して検査する
+    path = heir.get("path") if heir else None
+    if path and os.path.isdir(path):
+        heir = handover.renamed(heir, d.dept.ports.attrs(path))   # 後継が後で名前を替えていれば、今の名前で返して検査する
     d.heir = heir
     if heir:
         # 依頼元の部署が --handover で受け持ちを移した: 後継へ返す（前の会話の窓に打ち込まない。nodes/handover.py）。担当者の検査と
@@ -274,9 +289,9 @@ def _follow_heir(d):
     return None
 
 
-def _check_holders(d):
+def _check_holders(d: _Delivery) -> int | None:
     """役に holders が有れば、未解決の質問の担当者（と、担当者に書いたタスク番号がログに在るか）を確かめる。足りなければ送らずに 2。"""
-    relays = (d.the_role or {}).get("holders")
+    relays = d.the_role.get("holders") if d.the_role else None
     if relays is None:
         return None
     heir, questions = d.heir, d.report.questions
@@ -291,9 +306,9 @@ def _check_holders(d):
     return None
 
 
-def _run_deliver_check(d):
+def _run_deliver_check(d: _Delivery) -> int | None:
     """役に結果報告の検査（deliver_check）が在れば作業場で走らせる。0 以外で終われば送らずに 2。"""
-    check = (d.the_role or {}).get("deliver_check")
+    check = d.the_role.get("deliver_check") if d.the_role else None
     if not check:
         return None
     attrs, report, place = d.attrs, d.report, d.place
@@ -312,7 +327,7 @@ def _run_deliver_check(d):
     return None
 
 
-def _deliver_to_self(d):
+def _deliver_to_self(d: _Delivery) -> int | None:
     """依頼元がこの部署自身なら、知らせずに閉じる（deliver_self）。そうでなければ None。"""
     dept = d.dept
     if dept.common and d.inbox and deliver_close.to_self(dept.mine, d.attrs, deliver.inbox_of(dept.common)):
@@ -320,13 +335,16 @@ def _deliver_to_self(d):
     return None
 
 
-def _find_reach(d):
+def _find_reach(d: _Delivery) -> int | None:
     """依頼元への届け方を決める（deliver_reach.find）。決められなければ、訳はもう出ているので 1。"""
-    d.reach = deliver_reach.find(d.a.config, d.dept.ports, d.attrs, d.inbox, d.notes)
-    return None if d.reach else 1
+    reach = deliver_reach.find(d.a.config, d.dept.ports, d.attrs, d.inbox, d.notes)
+    if not reach:
+        return 1
+    d.reach = reach
+    return None
 
 
-def _send_summary(d):
+def _send_summary(d: _Delivery) -> int:
     """要約を依頼元の受信箱に置き、決めた届け方で知らせて、ログに結果報告の行を書く。--dry-run なら見立てを出すだけ。終了の値。"""
     ports, cwd, attrs, ask_id, report, reach = d.dept.ports, d.dept.cwd, d.attrs, d.returned.ask_id, d.report, d.reach
     sender = attrs.name or os.path.basename(os.path.normpath(cwd))
@@ -349,7 +367,7 @@ def _send_summary(d):
                                   f"- 要約: {path}"])
 
 
-def _close_out(d, status, said):
+def _close_out(d: _Delivery, status: str, said: list[str]) -> int:
     """届いたら結果報告済みの印を書き、代表の clone のメインブランチをそろえ、結果 said を注記の後に出す。終了の値。"""
     notes, dept = d.notes, d.dept
     notes += deliver_close.sent_to(dept, d.reach.inbox)
@@ -367,17 +385,19 @@ def _close_out(d, status, said):
     return 0 if delivered else 1
 
 
-def gate_queued(queue, the_role, to, root, ports):
+def gate_queued(queue: Sequence[Item], the_role: Role | None, to: str, root: str, ports: Ports) -> list[str]:
     """順番待ちの件（wakequeue.queued の並び）を、受ける部署（宛先 to。「会社/名前」）の役の ask_check で確かめる（--ask と同じ検査を、
     --handover が後継の役で回す）。通らない件の訳の並び。"""
-    check = (the_role or {}).get("ask_check")
-    if not check or not queue:
+    check = the_role.get("ask_check") if the_role else None
+    if not the_role or not check or not queue:
         return []
-    bad = []
+    bad: list[str] = []
     try:
         with tools.place(root, ports.git) as (place, _):
             for q in queue:
                 try:
+                    if q["file"] is None:
+                        raise TypeError("本文のファイルの場所が無い")
                     with open(q["file"], encoding="utf-8") as f:
                         body = f.read()
                 except (OSError, KeyError, TypeError) as e:

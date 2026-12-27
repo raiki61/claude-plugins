@@ -12,6 +12,8 @@ moverestart）が決めて Order で渡す。
   終わっていて、名前が窓口の名前なので、会話の始まりのフックが役の本文を足す）、最初の文のとおり --desk を打って属性を自分に付け替える。
 """
 
+from __future__ import annotations
+
 import argparse
 import dataclasses
 import functools
@@ -36,6 +38,16 @@ import wakenames  # noqa: E402
 import wakestate  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role, wake  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from accounttypes import NamedPlace
+    from asktypes import StartDept
+    from collections.abc import Callable, Sequence
+    from companytypes import Department, Role
+    from depttypes import PaneResult
+    from movetypes import CompanyRoot
+    from roster import Survey
+    from wiring import Ports
+
 
 # 起動し直しても残す依頼元の属性（--task が呼んだ会話で書き直す物）
 KEEP = ("boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")
@@ -47,9 +59,9 @@ class Command:
     """打たれた --move 1 回: 引数（a）・外への口（ports）・打った場所（cwd。その会話の外から打って、今は起動し直さないで終わったら、訳を
     その会話に知らせる）・部署を立てる道（task。deptstart._task）。どれも打った時に決まり、見直しの間は替わらない。"""
     a: argparse.Namespace
-    ports: typing.Any
+    ports: Ports
     cwd: str
-    task: typing.Any
+    task: StartDept
 
 
 @dataclasses.dataclass(frozen=True)
@@ -62,7 +74,7 @@ class Order:
     hold: str | None = None
 
 
-def blocker(ports, company, dept):
+def blocker(ports: Ports, company: CompanyRoot, dept: Department) -> str | None:
     """部署を起動し直せない訳（provision.task_blockers）か None。元の clone の worktree は herdr から読み、読めなければ空で見る
     （読めないことでは止めない）。前の会話を止める前に呼ぶ。窓口は起動し直せない訳を持たないので、herdr を読まない。"""
     if dept.get("head_office"):
@@ -74,14 +86,14 @@ def blocker(ports, company, dept):
     return provision.task_blockers(dept, places)
 
 
-def _keep_failed(target, chosen, ports):
+def _keep_failed(target: movestop.Target, chosen: str, ports: Ports) -> None:
     """早めの移しで移せなかった先 chosen を覚え、同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。"""
     # 前に移せなかった先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、
     # 持ち主か窓口が名指し直せば外れる（move._Once.prepare）。窓の前に部署の会話でない会話が居て移せなかったとき（movestop）も覚える
     target.mark({wakenames.MOVE_KEPT: accounts.kept_with(target.attrs.move_kept, chosen)}, ports)
 
 
-def _book(command, target, chosen):
+def _book(command: Command, target: movestop.Target, chosen: str) -> str:
     """今は起動し直せないので、後で起動し直すよう予約する。予約したことの字（訳の後ろに足す）。"""
     # ほかのアカウントへは、そのターンの終わりに待ち受けが移す（wake_handoff.move_due。名指さなければ、移す時に空いている
     # 物を選ぶ〔accounts.ANY〕）。今のアカウントを名指したなら、区切り（new の部署は次のタスクを渡す前、ほかは --rest のターンの終わり）
@@ -91,7 +103,7 @@ def _book(command, target, chosen):
             "起動し直すよう印した" if chosen == target.old else "。そのターンの終わりに移すよう予約した") + f"（属性 company.{wakenames.MOVE_TO}）"
 
 
-def relaunch(command, survey, target, order):
+def relaunch(command: Command, survey: Survey, target: movestop.Target, order: Order) -> int:
     """前の会話を止めて、order のアカウントで起動し直し、ログに kind moved で残す。終了の値。"""
     a, ports, attrs, old, chosen = command.a, command.ports, target.attrs, target.old, order.chosen
     rc, said = (_move_desk if target.head else _move_dept)(command, survey, target, order)
@@ -103,7 +115,7 @@ def relaunch(command, survey, target, order):
         _keep_failed(target, chosen, ports)
     told = None
     if rc == NOT_NOW and not (a.if_changed or a.if_limited):
-        said += _book(command, target, chosen)
+        said = (said or "") + _book(command, target, chosen)
         if command.cwd and not filex.inside(command.cwd, target.dept["path"]):
             told = _tell(inbox, target, chosen, said, ports)
     print("\n".join(survey.notes + [f"{target.kind} {target.where}: アカウント {old or '-'} → {chosen}  "
@@ -112,11 +124,12 @@ def relaunch(command, survey, target, order):
     return rc
 
 
-def _tell(inbox, target, chosen, said, ports):
+def _tell(inbox: str, target: movestop.Target, chosen: str, said: str, ports: Ports) -> str:
     """今は起動し直さないで止めた訳を、起動し直そうとした会話にログの知らせで渡す（待ち受けが入力フィールドに打たずに会話へ渡すので、
     持ち主はその会話の窓で訳を見る）。待ち受けが居ないか張った跡も無ければ渡さない（--note と同じ見方）。出す行。"""
     to, heard = convos.listener(inbox, target.company["name"], target.attrs.name)
-    if not (to and (heard or wakestate.has_history(inbox, ports.git.git_dir(target.dept["path"])))):
+    place = ports.git.git_dir(target.dept["path"])
+    if not (to and (heard or place and wakestate.has_history(inbox, place))):
         return f"注記: {to or '名前の無い会話'} には待ち受けの跡が無いので、起動し直さなかった訳を知らせていない"
     if chosen == target.old:
         text = (f"知らせ（返事は要らない）: この会話を --move で同じアカウント {chosen} のまま起動し直そうとしたが、止めた（{said}）。"
@@ -134,14 +147,27 @@ def _tell(inbox, target, chosen, said, ports):
     return f"注記: 止めた訳を {to} の会話にログの知らせで渡した（持ち主はその会話の窓で見る）"
 
 
-def _account(cfg, name):
+def _account(cfg: config.Config, name: str | None) -> config.Account | None:
     """設定のアカウント（config.Account）。無ければ None。"""
     return next((x for x in cfg.accounts if x.name == name), None)
 
 
-def _move_dept(command, survey, target, order):
+def _config(survey: Survey) -> config.Config:
+    """読めた設定。設定を読めない回は、呼ぶ側（move._Once.check_values・moverestart._restart_refused）が先に止める。"""
+    assert survey.cfg is not None
+    return survey.cfg
+
+
+def _chosen(cfg: config.Config, order: Order) -> config.Account:
+    """移る先のアカウント。設定のアカウントから選んだ物なので、いつも在る。"""
+    acc = _account(cfg, order.chosen)
+    assert acc is not None
+    return acc
+
+
+def _move_dept(command: Command, survey: Survey, target: movestop.Target, order: Order) -> tuple[int, str | None]:
     """部署の裏の会話を止め、--task と同じ道で移る先のアカウントの会話を起動する。(終了の値, 言葉)。"""
-    ports, cfg, attrs = command.ports, survey.cfg, target.attrs
+    ports, cfg, attrs = command.ports, _config(survey), target.attrs
     talk = movestop.DeptTalk(target, _account(cfg, target.old), ports)
     idle = talk.idle()
     ended = talk.stop(command.a.if_limited, idle)
@@ -154,8 +180,10 @@ def _move_dept(command, survey, target, order):
     except (gitx.GitError, OSError):  # noqa: S110 属性が読めなければ前に読んだ値のまま進む
         pass
     target.mark(_stopped_marks(attrs, order.hold), ports)
-    brief = os.path.join(ports.git.git_dir(target.dept["path"]), "move-brief.md")
-    handoff, settle_handoff = movetext.handoff(os.path.dirname(brief))
+    folder = ports.git.git_dir(target.dept["path"])
+    assert folder is not None   # 上で属性（git の設定）を書けた作業場なので、git の場所が在る
+    brief = os.path.join(folder, "move-brief.md")
+    handoff, settle_handoff = movetext.handoff(folder)
     dropped = movetext.dropped_line(idle, ended.shells)
     pathlib.Path(brief).write_text(movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + dropped + handoff + "\n",
                                    encoding="utf-8")
@@ -175,7 +203,7 @@ def _move_dept(command, survey, target, order):
     return rc, "。".join(x for x in (back, movetext.shells_said(ended.shells).strip()) if x)
 
 
-def _stopped_marks(attrs: deptattrs.Attrs, hold):
+def _stopped_marks(attrs: deptattrs.Attrs, hold: str | None) -> dict[str, str | None]:
     """部署の会話を止めた後に、属性から外す印（None）と書く印。attrs は止めた後の属性、hold は待ちの印の字。"""
     # 新しい会話の待ち受けが、前の会話の id を見て待たないことの無いよう、会話の id を消してから起動する（--task が新しい id を書く）
     # 前の会話は止まったので、--if-changed の待ち受けの印も外す（新しい会話の待ち受けがすぐ渡す）。new の部署でタスクを結果報告し
@@ -187,15 +215,15 @@ def _stopped_marks(attrs: deptattrs.Attrs, hold):
             **({"cleared": ask} if done else {})}
 
 
-def _pending_tail(target, attrs: deptattrs.Attrs, settings, ports):
+def _pending_tail(target: movestop.Target, attrs: deptattrs.Attrs, settings: str, ports: Ports) -> Callable[[str], str] | None:
     """受けていてまだ結果報告していないタスクがあるときの、最初の文の結び（返し方。deliver.tail）を組む関数。無ければ None。"""
     ask = attrs.ask
-    the_role, _ = shaperole.shape_role(target.root, settings, attrs.role, ports.git)
+    the_role, _ = shaperole.shape_role(target.root, settings, attrs.role or "", ports.git)
     # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptbrief.Brief.text）
     return functools.partial(deliver.tail, deliver.required_items(the_role)) if ask and attrs.delivered != ask else None
 
 
-def _task_values(attrs: deptattrs.Attrs, names):
+def _task_values(attrs: deptattrs.Attrs, names: Sequence[str]) -> dict[str, object]:
     """--task の道へ渡す引数のうち、部署の属性から決まる物（と、起動し直しでは渡さない物）。names は設定のアカウントの名前（依頼元の
     アカウントがその中に在るときだけ渡す。無い名前を渡すと --task の道が止める）。"""
     # 起動し直した会話の連絡の道（最初の文の報告の宛先と、出力の「連絡の道」）は、--move を打った会話でなく部署の依頼元（company.boss）。
@@ -208,7 +236,7 @@ def _task_values(attrs: deptattrs.Attrs, names):
             "model": None, "effort": None}
 
 
-def _risen(name, account, ports):
+def _risen(name: str | None, account: config.Account | None, ports: Ports) -> bool:
     """移る先のアカウント account に、名前 name の新しい会話が立っているか。確かめられなければ真（前の会話を戻さない側に倒す）。"""
     try:
         return any(x.get("name") == name and x.get("state") not in ("done", "failed", "stopped")
@@ -217,11 +245,11 @@ def _risen(name, account, ports):
         return True
 
 
-def _dept_back(talk, exited, attrs: deptattrs.Attrs, account):
+def _dept_back(talk: movestop.DeptTalk, exited: bool, attrs: deptattrs.Attrs, account: config.Account | None) -> str:
     """部署の新しい会話が立たなかったときの戻し。止めた前の会話 talk を戻し（DeptTalk.bring_back）、結果を言葉にする。account は移る先。"""
     # 新しい会話が立っていて窓につなぐ所だけ落ちたなら戻さない（同じ部署の会話を 2 つ立てない）
     if _risen(attrs.name, account, talk.ports):
-        back = "移る先のアカウントに同じ名前の会話が立っているか、確かめられないので戻さない"
+        back: str | None = "移る先のアカウントに同じ名前の会話が立っているか、確かめられないので戻さない"
     else:
         back = talk.bring_back(exited, attrs)
     if back is None:
@@ -230,22 +258,24 @@ def _dept_back(talk, exited, attrs: deptattrs.Attrs, account):
     return "--task と同じ道で起動できなかった（上の出力を見る）。" + (f"前の会話を {how} で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
 
 
-def _move_desk(command, survey, target, order):
+def _move_desk(command: Command, survey: Survey, target: movestop.Target, order: Order) -> tuple[int, str | None]:
     """窓口の会話を終え（DeskTalk.end）、同じペインで移る先のアカウントの会話を窓口の名前（と役の起動の設定）で起動する。(終了の値, 言葉)。"""
-    attrs, root, ports, acc = target.attrs, target.root, command.ports, _account(survey.cfg, order.chosen)
-    talk = movestop.find_desk(target, _account(survey.cfg, target.old), ports)
+    attrs, root, ports, cfg = target.attrs, target.root, command.ports, _config(survey)
+    acc = _chosen(cfg, order)
+    talk = movestop.find_desk(target, _account(cfg, target.old), ports)
     folder = ports.git.git_dir(root)
     lost = talk.cannot_end() or (None if folder else f"代表の clone {root} の git ディレクトリを読めないので、窓口の会話を終えない（引継ぎを渡せない）")
     if lost:
         return 1, lost
+    assert folder is not None and talk.pane is not None   # どちらも無ければ、上の lost で止めた
     held = talk.exit_held()
     if held:
         return held
-    the_role, _ = shaperole.shape_role(root, survey.settings, attrs.role, ports.git)
+    the_role, _ = shaperole.shape_role(root, survey.settings, attrs.role or "", ports.git)
     conf, warn = _desk_conf(root, the_role, attrs, ports)
     key = None if warn else rolelaunch.launch_key(the_role)   # 設定を書けなければ、起動した値を知らないと見る
     model, effort = rolelaunch.desk_flags(the_role)
-    distrust = _desk_distrust(survey.cfg, acc, root, ports)
+    distrust = _desk_distrust(cfg, acc, root, ports)
     ended = talk.end()
     if ended.refused:
         return ended.refused
@@ -264,28 +294,32 @@ def _move_desk(command, survey, target, order):
     return 1, "。".join(x for x in (got["detail"] or got["status"], distrust, back) if x)
 
 
-def _desk_conf(root, the_role, attrs: deptattrs.Attrs, ports):
+def _desk_conf(root: str, the_role: Role | None, attrs: deptattrs.Attrs, ports: Ports) -> tuple[str | None, str | None]:
     """窓口の役の起動の設定を書く。(設定のファイル。役に設定が無いか書けなければ None, 書けなかった訳か None)。"""
+    folder = ports.git.git_dir(root)
+    assert folder is not None   # 呼ぶ側（_move_desk）が、git の場所を読めない clone を先に断る
     try:
-        return rolelaunch.write_desk_settings(ports.git.git_dir(root), the_role), None
+        return rolelaunch.write_desk_settings(folder, the_role), None
     except (gitx.GitError, OSError, TypeError) as e:
         return None, f"役 {attrs.role} の設定を書けなかったので、役の設定なしで起動した（{e}）"
 
 
-def _desk_distrust(cfg, acc, root, ports):
+def _desk_distrust(cfg: config.Config, acc: config.Account, root: str, ports: Ports) -> str | None:
     """移る先のアカウントが代表の clone をまだ信頼していなければ、部署を立てるときと同じ決まりで印を写す（確認の画面で止まらない）。
     写せない訳か None。"""
+    place: NamedPlace = {"name": acc.name, "config_dir": acc.config_dir}
     try:
-        trusted = ports.trust({"name": acc.name, "config_dir": acc.config_dir}, root, root, cfg.accounts)
+        trusted = ports.trust(place, root, root, cfg.accounts)
     except OSError as e:
         trusted = f"書けない（{e}）"
     return None if trusted in ("inherited", "already") else f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{trusted}）"
 
 
-def _desk_back(talk, back_command, got, key):
+def _desk_back(talk: movestop.DeskTalk, back_command: str, got: PaneResult, key: str | None) -> str:
     """新しい会話が立たなかったとき、前の会話 talk を同じペインに戻す（窓口を消したままにしない。2026-10-17 に段取りが 22 分消えた）。戻した
     結果の言葉。back_command は前の会話へ戻るコマンド（way_back）、got は起動の結果、key は起動を試した値（知らなければ None）。"""
     target, ports = talk.target, talk.ports
+    assert talk.pane is not None   # この会話を起動したペイン（_move_desk）
     target.mark({wakenames.LAUNCHED: target.attrs.launched, wakenames.LAUNCHING: None}, ports)
     if got["status"] == "blocked":
         launch.close_confirm(talk.pane, ports.term, ports.pause)

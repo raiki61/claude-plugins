@@ -8,13 +8,20 @@ works-dispatch の要る段は 2（gh で自分の番の PR を集め、herdr �
 なので、無いときは入れるコマンドをそのまま出す。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import typing
 
 import installed
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from smalltypes import TierResult
 
 NEEDED_TIER = 2
 NAME = "tiers"
@@ -24,7 +31,7 @@ class TierError(Exception):
     pass
 
 
-def install_command(here=None):
+def install_command(here: str | None = None) -> str:
     """tiers を入れるコマンド。マーケットプレイスの名はこのプラグインの plugin.json の dependencies から読む（決め打ちしない）。"""
     root = pathlib.Path(here or __file__).resolve().parent.parent
     market = "<works-dispatch を入れたマーケットプレイス>"
@@ -38,7 +45,7 @@ def install_command(here=None):
     return f"claude plugin install {NAME}@{market}"
 
 
-def locate(env, here=None):
+def locate(env: Mapping[str, str], here: str | None = None) -> str | None:
     """tiers の入口のパス（無ければ None）。探す順:
     1. PATH の上の、拡張子の無い台本（Claude Code の会話の中では、依存の tiers の bin/ が PATH に入る。Windows の which は拡張子で
        探すので使わない）
@@ -58,11 +65,11 @@ def locate(env, here=None):
     versions = root.parent.parent / NAME
     if not versions.is_dir():
         return None
-    found = sorted((d for d in versions.iterdir() if (d / "bin" / NAME).is_file()), key=lambda d: d.stat().st_mtime)
-    return str(found[-1] / "bin" / NAME) if found else None
+    held = sorted((d for d in versions.iterdir() if (d / "bin" / NAME).is_file()), key=lambda d: d.stat().st_mtime)
+    return str(held[-1] / "bin" / NAME) if held else None
 
 
-def check(launchers, env=None, runner=subprocess.run, here=None):
+def check(launchers: Iterable[str], env: Mapping[str, str] | None = None, runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run, here: str | None = None) -> TierResult:
     """段 NEEDED_TIER の点検の結果（tiers の --json の dict）。入口が無い・読めない出力は TierError。"""
     env = dict(os.environ if env is None else env)
     entry = locate(env, here)
@@ -80,10 +87,10 @@ def check(launchers, env=None, runner=subprocess.run, here=None):
         raise TierError(f"段の点検（{entry}）の出力が JSON でない（終了コード {p.returncode}）: {(p.stdout or p.stderr or '').strip()[:200]}")
     if not isinstance(got, dict) or got.get("schema") != 1 or not isinstance(got.get("checks"), list):
         raise TierError(f"段の点検（{entry}）の出力の形が違う（schema 1 を待つ）")
-    return got
+    return typing.cast("TierResult", got)   # 上で schema と checks を確かめた tiers の出力
 
 
-def problems(result):
+def problems(result: TierResult) -> list[str]:
     """足りない物ごとに 1 行（入れ方を添える）。"""
     out = []
     for x in result["checks"]:
@@ -93,7 +100,7 @@ def problems(result):
     return out
 
 
-def report(result):
+def report(result: TierResult) -> list[str]:
     """--check に出す行。足りない物ごとに 1 行（problems）と、その下に tiers の案内（guide。tiers 0.2.0 から。無ければ出さない）を
     字下げで並べ、終わりに、同じ案内を人の読む形で出す入口（人のコマンドと会話のコマンド）を 1 行足す。"""
     out = []
@@ -109,12 +116,12 @@ def report(result):
 GH_TIER = 1   # gh（GitHub の CLI）の段。部署の回（ローカルの git だけで動く）には要らない
 
 
-def without_gh(result):
+def without_gh(result: TierResult) -> tuple[TierResult, list[str]]:
     """部署の回だけを確かめるとき（設定に [[repos]] が無い --check）の点検の結果。gh の段（GH_TIER）の足りない物を外し、
     残りで ok を決め直した写しと、外した物の行（注記に出す）。段は小さい段を含むので、段 2 の点検は gh も見るが、部署の回は
     メインブランチの名前をローカルの origin/HEAD から取り、GitHub を読まない。"""
     gone = [x for x in result.get("checks", []) if not x.get("ok") and x.get("tier") == GH_TIER]
-    kept = {**result, "checks": [x for x in result.get("checks", []) if x not in gone]}
+    kept: TierResult = {**result, "checks": [x for x in result.get("checks", []) if x not in gone]}
     kept["ok"] = all(x.get("ok") for x in kept["checks"])
     return kept, problems({**result, "checks": gone})
 

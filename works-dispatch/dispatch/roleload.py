@@ -3,12 +3,22 @@
 role ノードから分けた（フィールドの一覧は nodes/role.py の説明）。
 """
 
+from __future__ import annotations
+
 import re
 import tomllib
+import typing
 
 import known_keys
 import rolelaunch
 from nodes import role
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable
+    from companytypes import Role, Shape, Tool
+
+    _Table = dict[str, typing.Any]       # 形を確かめる前の TOML の表。この部品の中だけで引く
+    _Former = dict[str, list[str]]       # 前の役の名前 → それを名のる今の役の名前の並び（1 つに決める前）
 
 # ツールの名前（MCP の Tool.name の決まり: 英数字・_・-・. の 1〜128 字）
 TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
@@ -16,7 +26,7 @@ TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 _FOLDER = re.compile(r"(?!-)(?!(?:.*/)?\.{1,2}(?:/|$))[^/*?\[\]!\\\n]+(?:/[^/*?\[\]!\\\n]+)*")
 
 
-def _bad_fields(t):
+def _bad_fields(t: _Table) -> list[str]:
     """[[roles.tools]] の 1 件の、形の違うフィールドの並び。"""
     bad = []
     if not (isinstance(t.get("name"), str) and TOOL_NAME.fullmatch(t["name"])):
@@ -33,13 +43,13 @@ def _bad_fields(t):
     return bad
 
 
-def _tools(r, where, problems):
+def _tools(r: _Table, where: str, problems: list[str]) -> list[Tool]:
     """役の [[roles.tools]] を読む。形の違うツールは problems に書いて外す。"""
     raw = r.get("tools", [])
     if not isinstance(raw, list):
         problems.append(f"{where}（{r['name']}）: tools が表の並び（[[roles.tools]]）で無い")
         return []
-    out = []
+    out: list[Tool] = []
     for j, t in enumerate(raw):
         at = f"{where}（{r['name']}）の tools[{j}]"
         if not isinstance(t, dict):
@@ -82,19 +92,19 @@ PR_INSTRUCTIONS = (
 PR_SETTINGS = {"permissions": {"deny": ["AskUserQuestion"]}, "env": {"ATTENTION_CATCHUP_OPEN": "0"}}
 
 
-def builtin_roles():
+def builtin_roles() -> dict[str, Role]:
     """組み込みの役（名前 → load の roles と同じ形の項目）。会社の形に同じ名前の役が書かれていれば、そちらが先に効く（role.entry）。
     [[roles]] には入れない（入れると、役を書いていない会社も「役を書いた会社」になり、role.default が既定の役を止める）。"""
     return {role.PR: _role_entry({"name": role.PR, "instructions": PR_INSTRUCTIONS, "lifetime": role.PER_ASK,
                                   "settings": PR_SETTINGS}, "builtin", [])}
 
 
-def _empty():
+def _empty() -> Shape:
     return {"roles": {}, "builtin": builtin_roles(), "gh_user": None, "shared": None, "default_role": None, "desk_role": None,
             "note_check": None, "note_check_bad": None, "former": {}, "problems": []}
 
 
-def load(path, text=None):
+def load(path: str | None, text: str | None = None) -> Shape:
     """会社の形のファイルから {roles: 名前 → {name, instructions, model, effort, account, settings, deliver, deliver_check, lifetime, context, rent_or_buy, odd}, builtin（組み込みの役。builtin_roles）, gh_user, shared, default_role, desk_role, note_check, note_check_bad, former, problems}。
     path が None なら空。
     text を渡せば、それを中身として読む（tree.read_info が読んだ物。path は注記に出す場所の札）。
@@ -109,16 +119,17 @@ def load(path, text=None):
     roles = _role_list(raw, path, out)
     if roles is None:
         return out
+    former: _Former = {}
     for i, r in enumerate(roles):
-        _read_role(r, f"{path}: roles[{i}]", out)
-    _settle_former(path, out)
+        _read_role(r, f"{path}: roles[{i}]", out, former)
+    _settle_former(path, former, out)
     _drop_bad_tool_targets(raw, path, out)
     _read_head_role(raw, "default_role", path, out)
     _read_head_role(raw, "desk_role", path, out)
     return out
 
 
-def _read_toml(path, text, out):
+def _read_toml(path: str, text: str | None, out: Shape) -> _Table | None:
     """会社の形の TOML を読んだ表。読めなければ problems に書いて None。"""
     try:
         if text is None:
@@ -130,7 +141,7 @@ def _read_toml(path, text, out):
         return None
 
 
-def _read_head(raw, path, out):
+def _read_head(raw: _Table, path: str, out: Shape) -> None:
     """会社の形の頭の gh_user・shared_instructions・note_check を読む。形が違えば problems に書く。"""
     gh_user = raw.get("gh_user")
     if gh_user is not None and not (isinstance(gh_user, str) and gh_user):
@@ -144,13 +155,13 @@ def _read_head(raw, path, out):
         out["shared"] = shared.strip()
     check = raw.get("note_check")
     if check is not None and not (isinstance(check, str) and check.strip()):
-        out["note_check_bad"] = f"{path}: note_check が空でない文字列で無い"
-        out["problems"].append(out["note_check_bad"])
+        out["note_check_bad"] = bad = f"{path}: note_check が空でない文字列で無い"
+        out["problems"].append(bad)
     elif check:
         out["note_check"] = check.strip()
 
 
-def _role_list(raw, path, out):
+def _role_list(raw: _Table, path: str, out: Shape) -> list[typing.Any] | None:
     """[[roles]] の並び。[roles."役"] の形か、並びでなければ problems に書いて None（役を 1 つも読まない）。"""
     roles = raw.get("roles", [])
     if isinstance(roles, dict):
@@ -163,7 +174,7 @@ def _role_list(raw, path, out):
     return roles
 
 
-def _settings_problems(r, where):
+def _settings_problems(r: _Table, where: str) -> list[str]:
     """[[roles]] の 1 件の [roles.settings] の中身の問題の行の並び（役は外さない）。"""
     found = [f"{where}（{r['name']}）: {k} が [roles.settings] の中に入っている（{k} は [roles.settings] より前に書く）"
              for k in ("deliver", "deliver_check") if isinstance(r.get("settings"), dict) and k in r["settings"]]
@@ -171,8 +182,8 @@ def _settings_problems(r, where):
     return found + [odd_pct] if odd_pct else found
 
 
-def _read_role(r, where, out):
-    """[[roles]] の 1 件を読み、out の roles と former に足す。形が違えば problems に書いて外す。"""
+def _read_role(r: object, where: str, out: Shape, former: _Former) -> None:
+    """[[roles]] の 1 件を読み、out の roles と、前の名前の表 former に足す。形が違えば problems に書いて外す。"""
     if not isinstance(r, dict) or not isinstance(r.get("name"), str) or not r["name"]:
         out["problems"].append(f"{where} に name が無い")
         return
@@ -193,21 +204,21 @@ def _read_role(r, where, out):
         out["problems"].append(f"{where}: 役 {r['name']} が 2 度書かれている（先の物を使う）")
         return
     out["roles"][r["name"]] = _role_entry(r, where, out["problems"])
-    _read_former_names(r, where, out)
+    _read_former_names(r, where, former, out["problems"])
 
 
-def _filled(v):
+def _filled(v: object) -> bool:
     """空白だけでない文字列か。"""
     return isinstance(v, str) and bool(v.strip())
 
 
-def _is_holders(v):
+def _is_holders(v: object) -> bool:
     """担当者の決まり（holders・ask_holders）の形か。真偽値か、空でない文字列の並び。"""
     return isinstance(v, bool) or isinstance(v, list) and all(isinstance(x, str) and x for x in v)
 
 
 # 役のフィールド → 書いてあるときに合っていなければならない形。並びは problems に出す順
-_ROLE_KEYS = {
+_ROLE_KEYS: dict[str, Callable[[typing.Any], bool]] = {
     "instructions": lambda v: isinstance(v, str), "model": lambda v: isinstance(v, str),
     "account": _filled, "deliver_check": _filled, "ask_check": _filled,
     "settings": lambda v: isinstance(v, dict),
@@ -219,12 +230,12 @@ _ROLE_KEYS = {
 }
 
 
-def _bad_role_keys(r):
+def _bad_role_keys(r: _Table) -> list[str]:
     """役の 1 件のうち、形の違うフィールドの名前の並び。"""
     return [k for k, fits in _ROLE_KEYS.items() if k in r and not fits(r[k])]
 
 
-def _role_entry(r, where, problems):
+def _role_entry(r: _Table, where: str, problems: list[str]) -> Role:
     """形を確かめた役の 1 件から、load の roles の項目を作る（ツールの形の違いは problems に書く）。"""
     return {"name": r["name"], "instructions": (r.get("instructions") or "").strip() or None,
             "model": r.get("model") or None, "effort": r.get("effort"),
@@ -239,49 +250,48 @@ def _role_entry(r, where, problems):
             "odd": [k for k, gone in known_keys.odd("roles", r) if not (gone and k in known_keys.RETIRED_UNGATED)]}
 
 
-def _read_former_names(r, where, out):
-    """役の former_names を、前の名前 → 今の役の名前の並びとして out の former に足す（重なりは _settle_former が見る）。"""
+def _read_former_names(r: _Table, where: str, former: _Former, problems: list[str]) -> None:
+    """役の former_names を、前の名前 → 今の役の名前の並びとして former に足す（重なりは _settle_former が見る）。"""
     olds = r.get("former_names", [])
     if not (isinstance(olds, list) and all(isinstance(x, str) and x.strip() for x in olds)):
-        out["problems"].append(f"{where}（{r['name']}）: former_names が空でない文字列の並びで無いので外す")
+        problems.append(f"{where}（{r['name']}）: former_names が空でない文字列の並びで無いので外す")
         olds = []
     for old in (x.strip() for x in olds):
         if old != r["name"]:
-            out["former"].setdefault(old, []).append(r["name"])
+            former.setdefault(old, []).append(r["name"])
 
 
-def _settle_former(path, out):
-    """前の名前を 1 つの今の役に決める。今の役の名前か、2 つ以上の役の前の名前なら problems に書いて外す。"""
-    for old, now in list(out["former"].items()):
+def _settle_former(path: str, former: _Former, out: Shape) -> None:
+    """前の名前を 1 つの今の役に決めて out の former に入れる。今の役の名前か、2 つ以上の役の前の名前なら problems に書いて入れない。"""
+    for old, now in former.items():
         if old in out["roles"] or len(now) > 1:
             why = "今の役の名前" if old in out["roles"] else f"2 つ以上の役（{', '.join(now)}）の前の名前"
             out["problems"].append(f"{path}: 前の名前 {old} が{why}なので、前の名前としては引かない")
-            del out["former"][old]
         else:
             out["former"][old] = now[0]
 
 
-def _duties_by_name(raw):
+def _duties_by_name(raw: _Table) -> dict[str, _Table]:
     """会社の形の受け持ち（[[skills]]）を名前で引く表。同じ名前なら先の物。"""
-    duties = {}
+    duties: dict[str, _Table] = {}
     for s in raw.get("skills", []) if isinstance(raw.get("skills", []), list) else []:
         if isinstance(s, dict) and isinstance(s.get("name"), str):
             duties.setdefault(s["name"], s)
     return duties
 
 
-def _tool_target(name, duty, out):
+def _tool_target(name: str, duty: _Table | None, out: Shape) -> tuple[Role | None, str]:
     """ツールの回す先の名前 name が当たる役と、その役で受けられないときの訳。duty は同じ名前の受け持ち（無ければ None）。"""
     # 引く順は deliver_target.find_target と同じ（until-idle の受け持ちが役より先）
     owner = out["roles"].get(role.current(out, duty["role"])) if duty is not None and isinstance(duty.get("role"), str) else None
-    life = (duty.get("lifetime") if duty is not None and duty.get("lifetime") in role.LIFETIMES else None) or (owner or {}).get("lifetime")
+    life = (duty.get("lifetime") if duty is not None and duty.get("lifetime") in role.LIFETIMES else None) or (owner["lifetime"] if owner else None)
     if duty is not None and (life in (role.UNTIL_IDLE, role.PER_ASK) or name not in out["roles"]):
         return owner, f"受け持ち {name} の役" + ("が無い" if owner is None else "が機械だけの役（AI の部署を持たない）")
     to = out["roles"].get(role.current(out, name))   # 前の名前でも、--ask 会社/<前の名前> と同じく今の役に引く
     return to, "会社の形の役にも受け持ちにも無い" if to is None else "機械だけの役（AI の部署を持たない）"
 
 
-def _drop_bad_tool_targets(raw, path, out):
+def _drop_bad_tool_targets(raw: _Table, path: str, out: Shape) -> None:
     """役のツールのうち、回す先（fallback_role）が AI の部署を持つ役に当たらない物を problems に書いて外す。"""
     # 回す先は --ask 会社/<名前> と同じ宛て方なので、受け持ちの名前（[[skills]] の name）でも書ける。その受け持ちの役で確かめる
     duties = _duties_by_name(raw)
@@ -296,7 +306,7 @@ def _drop_bad_tool_targets(raw, path, out):
         r["tools"] = keep
 
 
-def _read_head_role(raw, key, path, out):
+def _read_head_role(raw: _Table, key: typing.Literal['default_role', 'desk_role'], path: str, out: Shape) -> None:
     """会社の形の頭の default_role か desk_role（key）を読み、今の役の名前で out[key] に入れる。形が違うか役が無ければ problems に書く。"""
     name = raw.get(key)
     if name is not None and not (isinstance(name, str) and name):
@@ -307,7 +317,7 @@ def _read_head_role(raw, key, path, out):
         out[key] = role.current(out, name)
 
 
-def _holders(value):
+def _holders(value: object) -> list[str] | None:
     """役の holders・ask_holders の値を、検査しないなら None、するなら持ち主の側とみなす名前の並び（空でもよい）にする。"""
     if value is True:
         return []

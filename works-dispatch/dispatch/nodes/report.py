@@ -16,14 +16,22 @@ PR が 0 件なら「自分の番の PR は無い」の 1 行。
 使い方: python3 nodes/report.py --plan <plan の JSON> [--results <番号→結末の JSON>]
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import jsonio  # noqa: E402
 from ports import chat, term  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from plantypes import PlanRow
+    from smalltypes import PlanFile
 
 # Windows の既定の標準出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -59,18 +67,19 @@ WHY = {
 }
 
 
-def lines(plan, results, notes):
+def lines(plan: Sequence[PlanRow], results: Mapping[int, str], notes: list[str]) -> list[str]:
     out = list(notes)
     if not plan:
         return out + [NONE]
     for r in plan:
         head = "issue " if r.get("kind") == "issue" else ""
-        who = (r.get("account") or {}).get("name") or "-"
+        account = r.get("account")
+        who = (account.get("name") if account else None) or "-"
         out.append(f"{head}#{r['number']} {r['title']}  {r.get('head') or '-'}  {who}  {results.get(r['number'], r['outcome'])}")
     return out + skipped(plan, results)
 
 
-def skipped(plan, results):
+def skipped(plan: Sequence[PlanRow], results: Mapping[int, str]) -> list[str]:
     """/catchup が届かなかった PR の 1 本 1 行（見出しの後に `- #<番号>: <訳>（<結末>）`）。全部届いたなら空。"""
     rows = []
     for r in plan:
@@ -82,13 +91,14 @@ def skipped(plan, results):
     return [SKIPPED] + rows if rows else []
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan", required=True)
     ap.add_argument("--results")
     a = ap.parse_args(argv)
     results = {int(k): v for k, v in json.loads(pathlib.Path(a.results).read_text()).items()} if a.results else {}
-    print("\n".join(lines(jsonio.load(a.plan)["plan"], results, [])))
+    plan: PlanFile = typing.cast("PlanFile", jsonio.load(a.plan))   # jsonio.load が schema を確かめた、assign.py の書いた計画
+    print("\n".join(lines(plan["plan"], results, [])))
     return 0
 
 

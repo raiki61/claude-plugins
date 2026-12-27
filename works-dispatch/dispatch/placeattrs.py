@@ -13,6 +13,8 @@ Bash から起動した入れ子の `claude -p`（takt の子など）や人が�
 （2026-12-17、example-app の PR の部署で、takt の子が Stop フックに差し戻され続けた。タスク 94f04f）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import time
 import typing
@@ -20,8 +22,11 @@ import typing
 import deptattrs
 import gitx
 
+if typing.TYPE_CHECKING:
+    from porttypes import Payload
 
-def read(cwd):
+
+def read(cwd: str) -> deptattrs.Attrs:
     """場所 cwd の部署の属性（deptattrs.Attrs）。部署でない場所なら何も無い（偽の）物。"""
     return deptattrs.Attrs.of(gitx.worktree_attrs(cwd))
 
@@ -32,10 +37,10 @@ class Sight:
     （待つ間に会話かほかのコマンドが属性を書き直す）。"""
 
     attrs_of: deptattrs.Reader = read
-    now: typing.Callable = time.time
+    now: typing.Callable[[], float] = time.time
 
 
-def own_talk(attrs: deptattrs.Attrs, payload):
+def own_talk(attrs: deptattrs.Attrs, payload: Payload) -> bool:
     """フックの会話（payload の session_id）が、場所の属性の会話（company.session）か。属性に id が無ければ、どの会話も真
     （id を書く前の部署の会話を外さない）。id が有るなら同じ id の会話だけ。id の書き直し（/clear・compact・resume）は会話の始まりの
     フックが先に済ませるので（roleseat.renews）、ターンの途中と終わりのフックはこの決まりだけで足りる。"""

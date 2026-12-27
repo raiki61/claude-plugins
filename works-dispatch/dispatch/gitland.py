@@ -3,13 +3,20 @@
 push・リベース一式・ローカルのブランチを進める・一時の worktree を作る/消す・commit を残す。読むだけの git の口は gitx.py。
 """
 
+from __future__ import annotations
+
 import os
 
 import gitattrs
 import gitcore
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+    from kit.cmdrun import Runner
 
 
-def push(cwd, sha, ref, force=False, runner=gitcore.default_runner):
+def push(cwd: str, sha: str, ref: str, force: bool = False, runner: Runner = gitcore.default_runner) -> None:
     """origin のブランチ ref を sha にする（git push origin <sha>:refs/heads/<ref>）。書く口。force が偽なら fast-forward でしか進めず、
     origin が先に進んでいれば git が断る（GitError）。"""
     gitcore.must(["git", "-C", cwd, "push", "--quiet", "origin", f"{'+' if force else ''}{sha}:refs/heads/{ref}"], runner)
@@ -21,20 +28,20 @@ REBASE_OPTS = ["-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true", "-c"
                "-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false"]
 
 
-def conflicted(cwd, runner=gitcore.default_runner):
+def conflicted(cwd: str, runner: Runner = gitcore.default_runner) -> list[str]:
     """ぶつかって解けていないファイルの並び（作業場のルートからの道）。"""
     out = gitcore.run_git(cwd, ["diff", "--name-only", "--diff-filter=U"], runner)
     return [x for x in (out or "").splitlines() if x]
 
 
-def rebase(cwd, onto, runner=gitcore.default_runner):
+def rebase(cwd: str, onto: str, runner: Runner = gitcore.default_runner) -> tuple[bool, list[str]]:
     """今のブランチを onto の上にリベースする（git rebase）。書く口。(リベースできたか, 解けていないファイルの並び)。ぶつかったら途中のまま返す
     （rebase_continue か rebase_abort で終える）。"""
     p = runner(["git", "-C", cwd, *REBASE_OPTS, "rebase", "--quiet", onto])
     return (True, []) if p.returncode == 0 else (False, conflicted(cwd, runner))
 
 
-def rebase_onto(cwd, onto, upstream, tip=None, runner=gitcore.default_runner):
+def rebase_onto(cwd: str, onto: str, upstream: str, tip: str | None = None, runner: Runner = gitcore.default_runner) -> tuple[bool, list[str]]:
     """upstream から tip（省けば今のブランチ）までの commit を onto の上へ写す（git rebase --onto）。書く口。返しは rebase と同じ。
     tip は commit で渡す（ブランチの名前を渡すと、git はそのブランチを cwd で checkout しようとし、ほかの作業場が開いていれば断る）。
     tip を渡せば、cwd はブランチに乗らない HEAD のまま写した先頭に居る。やめれば（rebase_abort）始める前の HEAD に戻る。"""
@@ -42,29 +49,29 @@ def rebase_onto(cwd, onto, upstream, tip=None, runner=gitcore.default_runner):
     return (True, []) if p.returncode == 0 else (False, conflicted(cwd, runner))
 
 
-def detach(cwd, sha, runner=gitcore.default_runner):
+def detach(cwd: str, sha: str, runner: Runner = gitcore.default_runner) -> None:
     """cwd（ブランチに乗らない一時の場所）の HEAD を sha に移す（git checkout --detach）。書く口。"""
     gitcore.must(["git", "-C", cwd, "checkout", "--quiet", "--detach", sha], runner)
 
 
-def reset_to(cwd, sha, runner=gitcore.default_runner):
+def reset_to(cwd: str, sha: str, runner: Runner = gitcore.default_runner) -> None:
     """cwd の今のブランチを sha へ `git reset --keep` で替える。書く口。--keep は、未コミットの変更と替わるファイルが重なれば
     git が断る（GitError。変更は消さない）。"""
     gitcore.must(["git", "-C", cwd, "reset", "--quiet", "--keep", sha], runner)
 
 
-def rebase_continue(cwd, runner=gitcore.default_runner):
+def rebase_continue(cwd: str, runner: Runner = gitcore.default_runner) -> tuple[bool, list[str]]:
     """途中のリベースを続ける（ぶつかりを解いて index に足した後）。書く口。返しは rebase と同じ。"""
     p = runner(["git", "-C", cwd, *REBASE_OPTS, "rebase", "--continue"])
     return (True, []) if p.returncode == 0 else (False, conflicted(cwd, runner))
 
 
-def rebase_abort(cwd, runner=gitcore.default_runner):
+def rebase_abort(cwd: str, runner: Runner = gitcore.default_runner) -> None:
     """途中のリベースをやめて、リベースする前のブランチに戻す。書く口。"""
     gitcore.must(["git", "-C", cwd, *REBASE_OPTS, "rebase", "--abort"], runner)   # rerere を有効にして、途中のぶつかりの記録も消させる
 
 
-def rebasing(cwd, runner=gitcore.default_runner):
+def rebasing(cwd: str, runner: Runner = gitcore.default_runner) -> bool:
     """その作業場がリベースの途中か（.git の rebase-merge か rebase-apply が在る）。"""
     d = gitcore.run_git(cwd, ["rev-parse", "--git-dir"], runner)
     if not d:
@@ -73,19 +80,19 @@ def rebasing(cwd, runner=gitcore.default_runner):
     return any(os.path.isdir(os.path.join(d, n)) for n in ("rebase-merge", "rebase-apply"))
 
 
-def add_path(cwd, path, runner=gitcore.default_runner):
+def add_path(cwd: str, path: str, runner: Runner = gitcore.default_runner) -> None:
     """解いたファイルを index に足す。書く口。"""
     gitcore.must(["git", "-C", cwd, "add", "--", path], runner)
 
 
-def push_rebased(cwd, branch, old, new, runner=gitcore.default_runner):
+def push_rebased(cwd: str, branch: str, old: str, new: str, runner: Runner = gitcore.default_runner) -> None:
     """リベースしたブランチを origin に出す（origin のブランチが old のままのときだけ上書きする。old が空なら、origin にブランチが無いときだけ作る。
     --force-with-lease）。書く口。"""
     gitcore.must(["git", "-C", cwd, "push", "--quiet", f"--force-with-lease=refs/heads/{branch}:{old}", "origin",
            f"{new}:refs/heads/{branch}"], runner)
 
 
-def drop_remote(cwd, ref, expect=None, runner=gitcore.default_runner):
+def drop_remote(cwd: str, ref: str, expect: str | None = None, runner: Runner = gitcore.default_runner) -> str:
     """origin のブランチ ref を消す。書く口。もう無ければ何もしない。expect を渡せば、origin の先頭がまだ expect のときだけ消す
     （--force-with-lease。読んだ後に push された commit ごと消さない。https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-with-leaseltrefnamegtltexpectgt ）。"""
     if gitcore.run_git(cwd, ["ls-remote", "--exit-code", "--heads", "origin", ref], runner) is None:
@@ -95,7 +102,7 @@ def drop_remote(cwd, ref, expect=None, runner=gitcore.default_runner):
     return "deleted"
 
 
-def _holder(source, branch, runner):
+def _holder(source: str, branch: str, runner: Runner) -> str | None:
     """そのブランチを開いている worktree の場所（無ければ None）。"""
     path = None
     for line in (gitcore.run_git(source, ["worktree", "list", "--porcelain"], runner) or "").splitlines():
@@ -106,7 +113,7 @@ def _holder(source, branch, runner):
     return None
 
 
-def advance_branch(source, branch, sha, runner=gitcore.default_runner):
+def advance_branch(source: str, branch: str, sha: str, runner: Runner = gitcore.default_runner) -> str:
     """ローカルのブランチ branch を sha へ fast-forward だけする。書く口。current（もう同じ）・updated（進めた）・absent（ローカルにブランチが無い）・
     local_only（ローカルのブランチにしか無い commit が有るので動かさない）・dirty（ブランチを開いている worktree の書きかけがメインブランチの変更とぶつかるので
     動かさない）のどれか。ブランチを開いている worktree が有れば、そこで git merge --ff-only を打つ（中身もそろえる。書きかけがメインブランチの
@@ -129,7 +136,7 @@ def advance_branch(source, branch, sha, runner=gitcore.default_runner):
     return "updated" if p.returncode == 0 else "dirty"
 
 
-def add_detached(source, path, sha, lock=None, paths=()):
+def add_detached(source: str, path: str, sha: str, lock: str | None = None, paths: Sequence[str] = ()) -> None:
     """ブランチに乗らない一時の worktree を path に sha で作る（取り込みの束を重ねる場所・機械のツールを走らせる場所）。
     lock を渡せば、作ると同時にその訳で鍵を掛ける（git worktree add --lock --reason。後から lock を打つのと違い、鍵の無い間が無い。
     2026-10-18 に git 2.50 で、作っている途中〔post-checkout のフックの中〕から訳の鍵が在るのを見た）。
@@ -154,7 +161,7 @@ def add_detached(source, path, sha, lock=None, paths=()):
         raise
 
 
-def _drop_copied_company(source, path, runner):
+def _drop_copied_company(source: str, path: str, runner: Runner) -> None:
     """git が元の worktree から写した部署の属性を、作った worktree（path）から消す（add_detached の説明）。"""
     if (gitcore.run_git(path, ["config", "--local", "--type=bool", "--get", "extensions.worktreeConfig"], runner) or "") != "true":
         return
@@ -164,24 +171,24 @@ def _drop_copied_company(source, path, runner):
         raise gitcore.GitError(f"git -C {path} config --worktree --remove-section company: {(p.stderr or p.stdout).strip()[:300]}")
 
 
-def remove_detached(source, path, runner=gitcore.default_runner):
+def remove_detached(source: str, path: str, runner: Runner = gitcore.default_runner) -> None:
     """add_detached で作った一時の worktree を消す（中の変更ごと。鍵が掛かっていても。場所がもう無ければ git の記録だけを消す）。
     書く口。path は git worktree list の出す形（絶対のパス）で渡す。"""
     gitcore.must(["git", "-C", source, "worktree", "remove", "--force", "--force", path], runner)
 
 
-def remove_worktree(source, path, runner=gitcore.default_runner):
+def remove_worktree(source: str, path: str, runner: Runner = gitcore.default_runner) -> None:
     """worktree を消す（--force を付けない。未コミットの変更か git に足していないファイルが在る・鍵が掛かっている物は git が断る〔GitError〕。
     .gitignore に当たる物は場所ごと消える）。書く口。--clean がサブエージェントの作業場を消すのに使う。"""
     gitcore.must(["git", "-C", source, "worktree", "remove", path], runner)
 
 
-def keep_commit(source, ref, sha, runner=gitcore.default_runner):
+def keep_commit(source: str, ref: str, sha: str, runner: Runner = gitcore.default_runner) -> None:
     """ref を sha に向けて書く（どのブランチにも無い commit を、場所を消した後も辿れるように残す）。書く口。"""
     gitcore.must(["git", "-C", source, "update-ref", ref, sha], runner)
 
 
-def save_changes(cwd, message, runner=gitcore.default_runner):
+def save_changes(cwd: str, message: str, runner: Runner = gitcore.default_runner) -> str:
     """cwd の未コミットの変更と git に足していないファイル（.gitignore に当たる物は除く）を、HEAD を親にした commit にして、その id を返す。
     ブランチも HEAD も動かさない（git commit-tree。commit のフックも走らない）。cwd の index は書き換わるので、消す前の場所に使う。
     git stash push -u と違い、ほかの worktree と共有の stash の並びに積まない。書く口。"""

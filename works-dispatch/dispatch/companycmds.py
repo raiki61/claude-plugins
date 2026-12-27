@@ -1,7 +1,10 @@
 """会社の形と部署の属性の口の引数と段: 見る・そろえる（--tree・--sync）・初めの設定（--init・--init-company）・付け替え（--reorg・--desk）・畳む（--retire）。
 流れは shapes.py・inits.py・reorg.py・retire.py が持つ。"""
 
+from __future__ import annotations
+
 import os
+import typing
 
 import deptstart
 import desks
@@ -12,8 +15,12 @@ import routing
 import shapes
 from ports import term
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from wiring import Ports
 
-def options_init(ap):
+
+def options_init(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 設定と会社の形の下書き。"""
     ap.add_argument("--init", action="store_true", help="設定の下書きを書く（--repo と --source が要る。有れば上書きしない）")
     ap.add_argument("--source", help="--init と一緒に: そのリポジトリの代表の clone")
@@ -23,25 +30,25 @@ def options_init(ap):
                     help="--init-company と一緒に: リポジトリの中でなく、設定の置き場の companies/ に書く（commit しない側）")
 
 
-def options_tree(ap):
+def options_tree(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 会社の一覧。"""
     ap.add_argument("--tree", action="store_true", help=f"{term.NAME} に開いている会社ごとに、会社の情報と部署の様子を出す")
     ap.add_argument("--json", action="store_true", help="--tree か --todo か --rent-effect と一緒に: JSON で出す")
 
 
-def options_sync(ap):
+def options_sync(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 表示の付け直し。"""
     ap.add_argument("--sync", action="store_true", help=f"部署の属性から、{term.NAME} のペインの名前・表示名・札を付け直す")
 
 
-def options_retire(ap):
+def options_retire(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 部署を畳む。"""
     ap.add_argument("--retire", metavar="部署", help="畳む部署の会話を止めてから、部屋を --clean と同じ決まりで片付ける（--done の"
                     "ターンの終わりに機械が打つ。段取りが残った部屋を止めると決めたときも打つ。作業場が先に消えた部署は、"
                     "残った会話と作業場を名前か会話の id で引いて畳む）")
 
 
-def options_reorg(ap):
+def options_reorg(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 付け替え・窓口。"""
     ap.add_argument("--reorg", action="store_true",
                     help=f"今いる部署の名前・役・always かどうか・依頼元・席の会話を付け替え、{term.NAME} の表示を付け直す（--name・--role・--persistent か --ephemeral・--boss・--seat）")
@@ -57,19 +64,19 @@ def options_reorg(ap):
                          f"名前を省けば今の名前か役の名前）。{term.NAME} の表示も付け直す")
 
 
-def init(a, ports):
+def init(a: argparse.Namespace, ports: Ports) -> object:
     """--init。"""
     return inits._init(a, ports) if a.init else routing.NEXT
 
 
-def retire_commands(a, ports):
+def retire_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--retire。"""
     if a.retire is None:
         return routing.NEXT
     return retire.retire(a, ports, os.getcwd(), deptstart._task)
 
 
-def reorg_commands(a, ports):
+def reorg_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--reorg と --desk。"""
     if a.reorg and a.desk is not None:
         return routing.refused("--reorg と --desk は一緒に使えない（部署は --reorg、本社の窓口は --desk）")
@@ -78,7 +85,7 @@ def reorg_commands(a, ports):
     return routing.NEXT
 
 
-def shape_commands(a, ports):
+def shape_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--tree・--sync・--init-company と、--reorg・--init-company とだけ一緒に使う引数の確かめ。"""
     why = _stray_flags(a)
     if why:
@@ -90,7 +97,7 @@ def shape_commands(a, ports):
     return routing.NEXT
 
 
-def _stray_flags(a):
+def _stray_flags(a: argparse.Namespace) -> str | None:
     """相手のコマンドの無い引数。止める訳か None。"""
     reorg_args = [n for n, v in (("--name", a.name), ("--ephemeral", a.ephemeral), ("--boss", a.boss),
                                  ("--boss-account", a.boss_account), ("--seat", a.seat)) if v]

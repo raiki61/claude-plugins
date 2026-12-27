@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 from taskcore import states
 
 if typing.TYPE_CHECKING:
-    from taskcore.viewtypes import LogRow, Reminder, TaskView
+    from taskcore.viewtypes import Awaited, LogRow, Reminder, TaskView
 
 REMIND = "remind"             # 立てた（id はリマインダーの番号。text・holder・on・after）
 REMINDED = "reminded"         # 見る時が来て、担当者に知らせた（1 度だけ。why に来た訳）
@@ -73,7 +73,7 @@ def came(rem: Reminder, tasks: Mapping[str, TaskView], now: float) -> str | None
     return None
 
 
-def waits_for(rem: Reminder) -> str:
+def waits_for(rem: Awaited) -> str:
     """何を待つかの短い字（--todo と --remind の出力）。"""
     got = ([f"見る日 {stamp(rem['on'])}"] if rem["on"] is not None else []) + [f"タスク番号 {i} が閉じたら" for i in rem["after"]]
     return "・".join(got) + ("（先に来た方）" if len(got) > 1 else "")

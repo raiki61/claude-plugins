@@ -8,6 +8,8 @@
 （ボードの「送る」。タスクの状態によらず届く。タスク c76400）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import typing
@@ -28,19 +30,29 @@ from taskcore import goal as G
 from taskcore import questions as Q
 from taskcore.questions import SETTLED, pick
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from boardtypes import Mark, SettleOut
+    from collections.abc import Callable, Mapping, Sequence
+    from taskcore.viewtypes import LedgerView, Question
+    from wiring import Ports
+    from taskcore.viewtypes import LedgerView, LogRow, Question, RowParty, SettledAnswer
 
-def below_of(view):
+
+def below_of(view: LedgerView) -> Callable[[str | None], list[str]]:
     """タスク番号 → そのタスクの木の下（子と続き）の番号の並び。写しの検査（taskcore.questions.unlinked・stale_copies）に渡す。"""
-    return lambda i: list(dict.fromkeys(((view["tasks"].get(i) or {}).get("children") or [])
-                                        + ((view["tasks"].get(i) or {}).get("follows") or [])))
+    def below(i: str | None) -> list[str]:
+        t = view["tasks"].get(i or "")
+        return list(dict.fromkeys((t.get("children") or []) + (t.get("follows") or []))) if t else []
+    return below
 
 
 @dataclasses.dataclass(frozen=True)
 class _Desk:
     """--settle を打った所。引数 a・外への口 ports・打った場所 cwd・その会社の共通の .git common。閉じた印の行には、どの置き場に書いても、
     打った場所と会話を書く。"""
-    a: typing.Any
-    ports: typing.Any
+    a: argparse.Namespace
+    ports: Ports
     cwd: str
     common: str
 
@@ -48,22 +60,22 @@ class _Desk:
 @dataclasses.dataclass(frozen=True)
 class _Asked:
     """ログから読んだ持ち主の問い。rows はログの行、view はその射影（ledger.build）、qs は問いの並び（写しは束ねてある）。"""
-    rows: list
-    view: dict
-    qs: list
+    rows: list[LogRow]
+    view: LedgerView
+    qs: list[Question]
 
 
 @dataclasses.dataclass(frozen=True)
 class _Picked:
     """閉じる問い。chosen は 問いの id → 問い、whys は 問いの id → 閉じる訳（--copies で拾った物だけ）。"""
-    chosen: dict = dataclasses.field(default_factory=dict)
-    whys: dict = dataclasses.field(default_factory=dict)
+    chosen: dict[str, Question] = dataclasses.field(default_factory=dict)
+    whys: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
 COPIES_WHY = "写しの結果報告 {} の問いを閉じた後に、元の側が開いたまま残っていた（--settle --copies）"
 
 
-def settle(a, ports, cwd, out=None):
+def settle(a: argparse.Namespace, ports: Ports, cwd: str, out: SettleOut | None = None) -> int:
     """--settle。終了の値を返す。out を渡せば、閉じた数を closed、指した問いがみなもう閉じていたかを already に書く（API の値を返す入口が
     読む。閉じ直しは誤りに見せない。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）。写しで束ねた問い（taskcore.questions.groups。元と、of で元を指した写し）は、どれを指しても束の全部
     （元と写しの各々の結果報告）に閉じた印を書く。"""
@@ -87,7 +99,7 @@ def settle(a, ports, cwd, out=None):
     already = _pick_all(a, asked, picked)
     if already is None:
         return 2
-    out.update(closed=0, already=bool(already) and not chosen)
+    out["closed"], out["already"] = 0, bool(already) and not chosen
     if not chosen:
         print("閉じる問いは無い" + ("（もう閉じた問いには答えを届けない）" if answer else ""))
         return 0
@@ -97,7 +109,7 @@ def settle(a, ports, cwd, out=None):
     return _close(_Desk(a, ports, cwd, common), asked.qs, picked, to, out)
 
 
-def _arg_problem(a):
+def _arg_problem(a: argparse.Namespace) -> str | None:
     """--settle の引数の組み合わせの誤りの訳か None。"""
     if not a.settle and not a.before and not getattr(a, "copies", False):
         return "閉じる問いの番号（結果報告かタスク番号。何番目かは #番号）か、--before <日付> か、--copies を付ける"
@@ -106,7 +118,7 @@ def _arg_problem(a):
     return None
 
 
-def _pick_all(a, asked, picked):
+def _pick_all(a: argparse.Namespace, asked: _Asked, picked: _Picked) -> int | None:
     """番号・--before・--copies で閉じる問いを picked に集める。指した問いがみなもう閉じていた番号の数か、止めるなら None。"""
     already = _pick_targets(a.settle or [], asked.qs, picked.chosen)
     if already is None or a.before and not _pick_before(a.before, asked.qs, picked.chosen):
@@ -116,7 +128,7 @@ def _pick_all(a, asked, picked):
     return already
 
 
-def _answer_to(a, ports, chosen):
+def _answer_to(a: argparse.Namespace, ports: Ports, chosen: Mapping[str, Question]) -> str | None:
     """--answer の届け先（_reply_to）。問いが 1 つでないか、届け先が決まらなければ訳を出して None（止める）。"""
     if len(chosen) != 1:
         print(f"止めた: --answer は問い 1 つに答える。{a.settle[0]} に当たる閉じていない問いが {len(chosen)} 件ある（#番号で何番目かを指す）")
@@ -128,7 +140,7 @@ def _answer_to(a, ports, chosen):
     return to
 
 
-def _close(desk, qs, picked, to, out):
+def _close(desk: _Desk, qs: Sequence[Question], picked: _Picked, to: str | None, out: SettleOut) -> int:
     """集めた問い picked（_Picked）を閉じる。qs は読んだ全部の問い。to が在れば、閉じる前に答えをそこへ届ける。--dry-run なら見立てだけ。終了の値。"""
     a, chosen = desk.a, picked.chosen
     marks, whole = _marks(picked, qs)
@@ -141,13 +153,13 @@ def _close(desk, qs, picked, to, out):
     if to:
         q = next(iter(chosen.values()))
         # 届けると閉じるを、問いごとのロックの中で 1 組にする（2 つのタブから同時に送っても、届けるのは閉じていないと見た 1 本だけ）
-        with filex.lock(os.path.join(os.path.dirname(q["file"]), f"{_answer_id(q)}{filex.LOCK_SUFFIX}")):
+        with filex.lock(os.path.join(os.path.dirname(_home(q)), f"{_answer_id(q)}{filex.LOCK_SUFFIX}")):
             if _closed_now(q):
                 out["already"] = True
                 print(f"{a.settle[0]} の問いはもう閉じている（もう閉じた問いには答えを届けない）")
                 return 0
             sent = _send_answer(desk, q, to)
-            out.update(answer_to=to, answer_status=sent["status"])
+            out["answer_to"], out["answer_status"] = to, sent["status"]
             _write_marks(desk, marks, whole, sent)
     else:
         _write_marks(desk, marks, whole)
@@ -157,7 +169,7 @@ def _close(desk, qs, picked, to, out):
     return 0
 
 
-def _pick_targets(targets, qs, chosen):
+def _pick_targets(targets: Sequence[str], qs: Sequence[Question], chosen: dict[str, Question]) -> int | None:
     """--settle に渡した番号の問いのうち、閉じていない物を chosen（問いの id → 問い）に足す。返すのは、指した問いがみなもう閉じていた番号の数。
     番号が当たらないか、2 つ以上の結果報告に当たれば訳を出して None（止める）。"""
     already = 0
@@ -179,7 +191,7 @@ def _pick_targets(targets, qs, chosen):
     return already
 
 
-def _pick_before(before, qs, chosen):
+def _pick_before(before: str, qs: Sequence[Question], chosen: dict[str, Question]) -> bool:
     """--before の日時より前に届いた、閉じていない問いを chosen に足す。日時に読めなければ訳を出して偽（止める）。"""
     cut = remind.parse_on(before)
     if cut is None:
@@ -189,7 +201,7 @@ def _pick_before(before, qs, chosen):
     return True
 
 
-def _pick_copies(asked, picked):
+def _pick_copies(asked: _Asked, picked: _Picked) -> None:
     """--copies: 写しの側だけ閉じて元の側が開いたまま残った問いを、訳と一緒に picked に足す。"""
     found = Q.stale_copies(asked.rows, below_of(asked.view))
     for q in asked.qs:
@@ -198,14 +210,14 @@ def _pick_copies(asked, picked):
             picked.whys[q["id"]] = COPIES_WHY.format(found[q["id"]])
 
 
-def _marks(picked, qs):
+def _marks(picked: _Picked, qs: Sequence[Question]) -> tuple[dict[str, Mark], dict[str, bool]]:
     """(結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）, 結果報告の番号 → その持ち主の問いを全部閉じるか)。"""
-    marks = {}   # 結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）
+    marks: dict[str, Mark] = {}   # 結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）
     for q in picked.chosen.values():
         for m in q["members"]:
             got = marks.setdefault(m["deliver"], {"ask": m["ask"], "file": m["file"], "n": set(), "why": picked.whys.get(q["id"])})
             got["n"].add(m["n"])
-    count = {}
+    count: dict[str, int] = {}
     for q in qs:
         for m in q["members"]:
             count[m["deliver"]] = count.get(m["deliver"], 0) + 1
@@ -213,7 +225,7 @@ def _marks(picked, qs):
     return marks, whole
 
 
-def _show_marks(marks, whole, chosen, linked):
+def _show_marks(marks: Mapping[str, Mark], whole: Mapping[str, bool], chosen: Mapping[str, Question], linked: int) -> None:
     """--dry-run: 閉じる問いを結果報告ごとに出す（書かない）。"""
     for d, v in marks.items():
         print(f"閉じる: 結果報告 {d}（タスク {v['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{n}" for n in sorted(v["n"])))
@@ -225,41 +237,49 @@ ANSWER_LINE = ("持ち主の答えです（{sender} から。タスク番号 {as
                "{body} 結果報告を受けた側として、この答えで次を決める（続きの仕事が要れば --ask で頼む。問いはこの答えで閉じた）。")
 
 
-def _reply_to(q, a, ports):
+def _reply_to(q: Question, a: argparse.Namespace, ports: Ports) -> str | None:
     """持ち主の答えを届ける先（「会社/名前」）か None。問いを載せた結果報告を受けた会話（questions の reply。結果報告の行の to.wake）。
     to.wake の無い行（依頼元がこの部署自身で知らせずに閉じた結果報告など）は、結果報告の置き場の会社と to.name から組む。"""
-    reply = q.get("reply") or {}
-    if reply.get("wake"):
-        return reply["wake"]
+    reply = q["reply"]
+    if wake_to := reply.get("wake"):
+        return wake_to
     if inboxio.is_outside(reply.get("name")):
         return None   # 外の依頼元は会話の待ち受けを持たず、答えを渡す先が無い（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
     inbox = os.path.dirname(q.get("file") or "")
-    if not (reply.get("name") and inbox):
+    name = reply.get("name")
+    if not (name and inbox):
         return None
     try:
         company = convos.inbox_company(inbox, config.folder_of(a.config, ports.env), ports.git)
     except (OSError, gitx.GitError):
         return None
-    return wakenames.address(company, reply["name"]) if company else None
+    return wakenames.address(company, name) if company else None
 
 
-def _answer_id(q):
+def _home(q: Question) -> str:
+    """問いを載せた結果報告の要約のファイル。"""
+    path = q["file"]
+    assert path is not None   # 答えを届ける問いは、結果報告の行が file を持つ
+    return path
+
+
+def _answer_id(q: Question) -> str:
     """問いへの答えの番号。問い（束の代表の「結果報告の番号#番号」）から決まるので、1 つの問いに届ける答えは 1 本だけになる。"""
     return f"{q['deliver']}-q{q['n']}-answer"
 
 
-def _closed_now(q):
+def _closed_now(q: Question) -> bool:
     """問いが今閉じているか（ロックの中で、代表の結果報告の置き場のログを読み直す。--settle は束の全部の結果報告に閉じた印を書くので、
     代表の物を見れば足りる）。"""
-    mark = Q.settled_of(deliver.records(os.path.dirname(q["file"]))).get(q["deliver"])
+    mark = Q.settled_of(deliver.records(os.path.dirname(_home(q)))).get(q["deliver"])
     return bool(mark and (mark["all"] or q["n"] in mark["n"]))
 
 
-def _send_answer(desk, q, to):
+def _send_answer(desk: _Desk, q: Question, to: str) -> SettledAnswer:
     """持ち主の答えの本文と、宛先 to への知らせを、問いを載せた結果報告の置き場の受信箱に置く（posts.tell。待ち受けが渡す）。
     閉じる前に届けるので、閉じた印の後に届け損ねることは無い。届けた後に閉じ損ねて打ち直したときは、同じ答えの番号の知らせが
     もうログに在るので届け直さず、閉じるだけにする。閉じた印の行に足す {"to", "id", "file", "status", "detail"}。"""
-    a, inbox = desk.a, os.path.dirname(q["file"])
+    a, inbox = desk.a, os.path.dirname(_home(q))
     aid = _answer_id(q)
     path = os.path.join(inbox, f"{aid}-answer.md")
     sent = next((r for r in deliver.records(inbox) if r.get("id") == aid and r.get("to") == to and r.get("kind") == "note"), None)
@@ -271,7 +291,7 @@ def _send_answer(desk, q, to):
     shown = text if "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{path} を読む。"
     line = ANSWER_LINE.format(sender=getattr(a, "from_name", None) or "--settle を打った会話", ask=q["ask"], deliver=q["deliver"], n=q["n"],
                               question=" ".join((q.get("text") or "（問いの字を読めなかった）").split()), id=aid, body=shown)
-    notes = []
+    notes: list[str] = []
     status, detail = posts.tell(to, inbox, wake.Letter(aid, path, line), posts.Caller(desk.ports, desk.cwd, a.config), notes)
     for x in notes:
         print(x)
@@ -279,7 +299,7 @@ def _send_answer(desk, q, to):
     return {"to": to, "id": aid, "file": path, "status": status, "detail": detail}
 
 
-def _write_marks(desk, marks, whole, sent=None):
+def _write_marks(desk: _Desk, marks: Mapping[str, Mark], whole: Mapping[str, bool], sent: SettledAnswer | None = None) -> None:
     """結果報告ごとに、閉じた印（種類 settled の行）を、その結果報告の置き場の受信箱のログ（無ければ打った場所の受信箱）に書く。
     sent は --answer で届けた答え（_send_answer の値）で、行の answer に書く。"""
     a, ports = desk.a, desk.ports
@@ -289,10 +309,10 @@ def _write_marks(desk, marks, whole, sent=None):
     for d, v in marks.items():
         place = os.path.dirname(v["file"] or "")
         inbox = place if place and os.path.isfile(os.path.join(place, deliver.LOG)) else here
-        row = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v["ask"],
-               "n": None if whole[d] else sorted(v["n"]), "from": {"session": sid, "place": desk.cwd}}
+        row: LogRow = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v["ask"],
+               "n": None if whole[d] else sorted(v["n"]), "from": (sender := RowParty(session=sid, place=desk.cwd))}
         if getattr(a, "from_name", None):   # 会話の外から外の口で閉じた物は外の依頼元の名前（inboxio.requester_name）
-            row["from"]["name"] = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid)
+            sender["name"] = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid)
         if getattr(a, "via", None):
             row["via"] = a.via
         if why or v["why"]:

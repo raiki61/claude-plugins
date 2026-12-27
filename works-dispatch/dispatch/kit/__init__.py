@@ -11,4 +11,6 @@ macOS 付属の Python 3.9 でも読める文法で書く（herdr のタブバ�
 - timex: UNIX 時刻と字の間の書き換え
 """
 
+from __future__ import annotations
+
 __all__ = ["cmdrun", "filex", "procx", "timex"]

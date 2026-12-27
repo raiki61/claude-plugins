@@ -17,11 +17,14 @@ dispatch.py --move <会社>/<名前> --if-limited を、この会話から切り
 movehold.WAIT はこの AGAIN と同じにする: 続けたターンがまた断られたら、このフックがまた走る）。
 """
 
+from __future__ import annotations
+
 import os
 import pathlib
 import subprocess
 import sys
 import time
+import typing
 import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -34,13 +37,17 @@ try:
 except (ImportError, SyntaxError):
     sys.exit(0)
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from porttypes import Payload
+
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 AGAIN = 600   # 同じ場所で続けて走らせない秒数
 MOVES = "moves"   # 受信箱の下の、走らせた出力の置き場
 LABEL = "limit-"   # このフックの出力の名前の頭（wake_hook.py の起動し直しの出力と分ける）
 
 
-def closed(attrs: deptattrs.Attrs, now=time.time, env=os.environ):
+def closed(attrs: deptattrs.Attrs, now: Callable[[], float] = time.time, env: Mapping[str, str] = os.environ) -> bool:
     """会話のアカウント（属性 company.account）が、使える時間帯の外か終わる手前か。設定を読めなければ偽（使用上限の外の誤りでは移さない）。"""
     try:
         cfg = config.load(attrs.config, env, missing_ok=True)
@@ -50,7 +57,7 @@ def closed(attrs: deptattrs.Attrs, now=time.time, env=os.environ):
     return bool(acc and acc.hours and accounts.shut(acc.hours, now(), cfg.hours_margin_minutes))
 
 
-def _moves_for(payload, attrs: deptattrs.Attrs, here, common):
+def _moves_for(payload: Payload, attrs: deptattrs.Attrs, here: str, common: str) -> bool:
     """この会話の誤りで部署を移すなら True。"""
     head = provision.desk_seat(here, common, attrs)
     if head and attrs.session != payload.get("session_id"):
@@ -63,7 +70,7 @@ def _moves_for(payload, attrs: deptattrs.Attrs, here, common):
     return True
 
 
-def plan(payload, attrs_of: deptattrs.Reader = placeattrs.read, closed_of=closed):
+def plan(payload: Payload, attrs_of: deptattrs.Reader = placeattrs.read, closed_of: Callable[[deptattrs.Attrs], bool] = closed) -> tuple[list[str], str, str] | None:
     """走らせるコマンドの並びと、走らせる場所と出力の置き場の (argv, cwd, 出力のファイル)。移さないなら None。"""
     if not payload.get("error"):
         return None
@@ -88,11 +95,11 @@ def plan(payload, attrs_of: deptattrs.Reader = placeattrs.read, closed_of=closed
     return argv, cwd, out
 
 
-def _label(target):
+def _label(target: str) -> str:
     return LABEL + "".join(c for c in target if c.isalnum())
 
 
-def _recent(out_dir, target, now):
+def _recent(out_dir: str, target: str, now: float) -> bool:
     prefix = _label(target) + "-"
     try:
         stamps = [int(n[len(prefix):-4]) for n in os.listdir(out_dir) if n.startswith(prefix) and n.endswith(".log")
@@ -102,8 +109,8 @@ def _recent(out_dir, target, now):
     return any(now - t < AGAIN for t in stamps)
 
 
-def main(stdin=sys.stdin, spawn=subprocess.Popen, now=time.time):
-    payload = filex.stream_dict(stdin)
+def main(stdin: typing.IO[str] = sys.stdin, spawn: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen, now: Callable[[], float] = time.time) -> int:
+    payload = typing.cast("Payload | None", filex.stream_dict(stdin))   # フックの入力の表
     got = None if payload is None else plan(payload)
     if not got:
         return 0

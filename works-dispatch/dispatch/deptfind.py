@@ -3,10 +3,18 @@
 deptstart.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5）。
 """
 
+from __future__ import annotations
+
 import re
+import typing
 
 from kit import filex
 from ports import chat, term
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable
+    from porttypes import Session
+    from wiring import Ports
 
 
 # 起動した裏の会話が会話の一覧に出るのを見る回数（1 回ごとに ports.pause）。Windows の `claude --bg` は、裏の会話を受ける
@@ -20,7 +28,7 @@ STARTED_LOOKS = 20
 BACKGROUNDED = re.compile(r"backgrounded\s*·\s*([0-9a-f]{6,})\s*·")
 
 
-def _shown_on_screen(screen, items):
+def _shown_on_screen(screen: str, items: Iterable[Session]) -> Session | None:
     """画面に起きたと出た id の、一覧（items）の会話。画面に出ていないか、一覧に無ければ None。"""
     shown = BACKGROUNDED.search(screen)
     if not shown:
@@ -30,7 +38,7 @@ def _shown_on_screen(screen, items):
                  or (s.get("sessionId") or "").startswith(shown.group(1))), None)
 
 
-def started(ports, config_dir, name, path, pane):
+def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: str) -> tuple[Session, None] | tuple[None, str]:
     """起動した裏の会話を、そのアカウントの会話の一覧（終わった物も）から、名前と場所で探す。(会話の 1 件, None) か
     (None, 訳)。出るまで STARTED_LOOKS 回まで見直す。見つからなければ、ペインの画面の終わりを訳に添える。"""
     tail = ""

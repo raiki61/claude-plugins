@@ -9,7 +9,14 @@
 もう 1 つの形のファイルシステムの project quota は、root の権限と mount の設定が要るので使わない。
 """
 
+from __future__ import annotations
+
 import os
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
+    from smalltypes import RoomKept
 
 GIB = 1024 ** 3
 # 知らせる線。2026-12-23 に 84 個の置き場を測ると、大きい順に 1.2 GB・0.9 GB・0.5 GB・0.4 GB で、ほかは 0.3 GB に届かず、ふだんの仕事では
@@ -28,7 +35,7 @@ READ_OLD = ("To read an old version of a repository, do not extract the whole tr
 # terms: english-end
 
 
-def _bytes(path, seen):
+def _bytes(path: str, seen: set[tuple[int, int]]) -> int:
     """ファイルがディスクで使う量。同じ中身を指すハードリンクは 1 度だけ数える（seen）。測る間に消えたか読めなければ 0。"""
     try:
         st = os.lstat(path)
@@ -42,18 +49,19 @@ def _bytes(path, seen):
     return st.st_size if blocks is None else blocks * 512
 
 
-def measure(root):
+def measure(root: str) -> dict[str, int]:
     """root とその下のフォルダごとの、中の全部を足した量 {フォルダ: バイト}。symlink の先は数えない。root が無ければ空。"""
-    sizes, seen = {}, set()
+    sizes: dict[str, int] = {}
+    seen: set[tuple[int, int]] = set()
     for top, folders, files in os.walk(root, topdown=False):
         sizes[top] = sum(_bytes(os.path.join(top, f), seen) for f in files) + sum(sizes.get(os.path.join(top, d), 0) for d in folders)
     return sizes
 
 
-def biggest(root, sizes):
+def biggest(root: str, sizes: Mapping[str, int]) -> list[tuple[str, int]]:
     """消す物を選べるように並べる、大きいフォルダの [(フォルダ, バイト)]（大きい順に SHOWN 個まで）。1 つの子がほぼ全部を持つ間は
     その中へ降りる（tmp → tmpdir → … の入れ物の名前だけを並べない）。フォルダに入らないファイルが大半なら、その入れ物を 1 つ返す。"""
-    children = {}
+    children: dict[str, list[tuple[str, int]]] = {}
     for path, size in sizes.items():
         if path != root and size:
             children.setdefault(os.path.dirname(path), []).append((path, size))
@@ -66,7 +74,7 @@ def biggest(root, sizes):
         return rows[:SHOWN] if 2 * sum(s for _, s in rows) >= sizes[top] and rows else [(top, sizes.get(top, 0))]
 
 
-def judge(size, kept, now):
+def judge(size: int, kept: RoomKept, now: float) -> tuple[bool, RoomKept]:
     """今の大きさ size と控え kept（{base, told, at}。まだ知らせていなければ空）から (知らせるか, 残す控え)。told と at は前に知らせた大きさと
     時刻、base は次に比べる大きさ。線 LINE 以上で base の倍になったら知らせる。base の半分より小さく片づいたら base を下げ、次に膨らんだときに
     また知らせるが、前の知らせから QUIET 秒の間は told の倍になるまで待つ。"""
@@ -76,7 +84,7 @@ def judge(size, kept, now):
     return False, {**kept, "base": size} if 2 * size < base else kept
 
 
-def note(root, sizes, free):
+def note(root: str, sizes: Mapping[str, int], free: int | None) -> str:
     """会話に渡す文。free はそのディスクの空き（バイト。読めなければ None）。部署と窓口の会話だけが読むので英語で書く（ルートの CLAUDE.md の「会話」）。"""
     # terms: english-begin
     rows = "\n".join(f"- {size / GIB:.1f} GB  {path}" for path, size in biggest(root, sizes))

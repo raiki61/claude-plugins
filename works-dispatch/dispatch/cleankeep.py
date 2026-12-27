@@ -3,6 +3,8 @@
 どの場所を消してよいかの選び方と、場所を消す手は持たない（nodes/clean.py が持ち、ここを読む）。ノードも流れも import しない共有の部品。
 nodes/clean.py から分けた。"""
 
+from __future__ import annotations
+
 import contextlib
 import os
 import pathlib
@@ -10,9 +12,15 @@ import shutil
 import stat
 import sys
 import time
+import typing
 
 from kit import filex
 import gitx
+
+if typing.TYPE_CHECKING:
+    import types
+    from collections.abc import Callable, Sequence
+    from gittypes import Git
 
 KEPT_TMP = ("company", "kept-tmp")   # 共通の .git の下の、消した部署の会話の一時の置き場の写し
 # 写しの片付け: 写すたびと、--clean --apply のたびと、--tree が期限を過ぎた物を見つけたとき（どちらも sweep_kept）に、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（誰も消さず、
@@ -30,7 +38,7 @@ KEPT_FILE_LIMIT = 8 * 1024 * 1024
 SKIPPED = "SKIPPED.txt"
 
 
-def tmp_entries(path):
+def tmp_entries(path: str) -> list[str]:
     """会話の一時の置き場の中の名前の並び（無ければ空）。会話の Bash の TMPDIR（TMPDIR_NAME）は写さないので数えない。"""
     try:
         return [n for n in os.listdir(path) if n != TMPDIR_NAME]
@@ -38,11 +46,11 @@ def tmp_entries(path):
         return []
 
 
-def _skip_in_tmp(tmp):
+def _skip_in_tmp(tmp: str) -> tuple[Callable[[str, bool], bool], list[tuple[str, int | None]]]:
     """keep_tmp が写さない物を見分ける skip（copy_over に渡す）。写さなかった物は (置き場からのパス, 大きさか None) で並びに足す。"""
-    skipped = []
+    skipped: list[tuple[str, int | None]] = []
 
-    def skip(path, is_dir):
+    def skip(path: str, is_dir: bool) -> bool:
         rel = os.path.relpath(path, tmp)
         if is_dir:
             if rel == TMPDIR_NAME:
@@ -63,7 +71,7 @@ def _skip_in_tmp(tmp):
     return skip, skipped
 
 
-def keep_tmp(tmp, source, session, g=gitx):
+def keep_tmp(tmp: str, source: str, session: str, g: Git = gitx) -> tuple[int, str | None]:
     """会話の一時の置き場 tmp に物が在れば <共通の .git>/company/kept-tmp/<会話の id> に写し、(写した数, 写した先) を返す
     （空か無ければ (0, None)）。写せなければ OSError。会話の Bash の TMPDIR（TMPDIR_NAME）と、作り直せる依存のフォルダ（REBUILT_DIRS）と、
     KEPT_FILE_LIMIT より大きいファイルは写さず、写さなかった物を写しの SKIPPED に並べる（写すために満杯に近いディスクへ同じ量を書かない。
@@ -85,7 +93,7 @@ def keep_tmp(tmp, source, session, g=gitx):
     return n, dest
 
 
-def kept_entries(kept):
+def kept_entries(kept: str) -> list[tuple[float, str]]:
     """写しの置き場 kept の (更新の時刻, パス) の古い順。"""
     try:
         names = os.listdir(kept)
@@ -104,7 +112,7 @@ def kept_entries(kept):
     return sorted(got)
 
 
-def _tree_size(path):
+def _tree_size(path: str) -> int:
     if not os.path.isdir(path):
         try:
             return os.lstat(path).st_size
@@ -123,12 +131,12 @@ def _tree_size(path):
     return total
 
 
-def old_entries(kept, now):
+def old_entries(kept: str, now: float) -> list[str]:
     """写しの置き場 kept の、KEPT_DAYS 日より古い物のパスの並び。"""
     return [p for t, p in kept_entries(kept) if now - t > KEPT_DAYS * 86400]
 
 
-def prune_kept(kept, now, keep=()):
+def prune_kept(kept: str, now: float, keep: Sequence[str] = ()) -> int:
     """写しの置き場 kept から、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（keep に挙げた物は残す）。人が置いた
     ファイルも、写しのフォルダと同じ決まりで消す。消した数。消せなかった物は残し、--tree が古い物として出す。"""
     entries = [(t, p, _tree_size(p)) for t, p in kept_entries(kept) if p not in keep]
@@ -148,13 +156,13 @@ def prune_kept(kept, now, keep=()):
     return gone
 
 
-def sweep_kept(kept, now):
+def sweep_kept(kept: str, now: float) -> int:
     """写していないとき（--clean --apply・--tree）の片付け: prune_kept を、1 日より新しい写しは上限の超えでは消さずに回す（畳んだばかりの
     部署の写しは、claude rm の後に残るただ 1 つの写しなので）。消した数。"""
     return prune_kept(kept, now, keep=tuple(p for t, p in kept_entries(kept) if now - t < 86400))
 
 
-def _unlink(path):
+def _unlink(path: str) -> None:
     """ファイルを消す。Windows は読み取り専用のファイルを消せない（WinError 5。POSIX はフォルダの権限で決まる）ので、書ける印に
     してから消し直す。"""
     try:
@@ -166,7 +174,7 @@ def _unlink(path):
         os.unlink(path)
 
 
-def _again_writable(func, path, err):
+def _again_writable(func: Callable[[str], object], path: str, err: BaseException | tuple[type[BaseException], BaseException, types.TracebackType]) -> None:
     """shutil.rmtree の失敗の受け口（err は 3.12 からの onexc なら例外、前の onerror なら sys.exc_info の組）: 読み取り専用で
     消せなかった物を、書ける印にしてから消し直す（_unlink と同じ訳。使用中で消せない物は、消し直しでもう一度 PermissionError になって止まる）。"""
     err = err[1] if isinstance(err, tuple) else err
@@ -176,11 +184,12 @@ def _again_writable(func, path, err):
     func(path)
 
 
-def _copy_entry(s, d):
+def _copy_entry(s: str, d: str) -> None:
     """ファイル・リンク・パイプ 1 つを s から d へ写す。d に前の回の物が在れば先に消す（フォルダは読み取り専用でも消す）。"""
     mode = os.lstat(s).st_mode
     if os.path.isdir(d) and not os.path.islink(d):
-        shutil.rmtree(d, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _again_writable})
+        handler: dict[str, typing.Any] = {"onexc" if sys.version_info >= (3, 12) else "onerror": _again_writable}   # 引数の名前が版で違う
+        shutil.rmtree(d, **handler)
     elif os.path.lexists(d):
         _unlink(d)
     if stat.S_ISLNK(mode):
@@ -191,7 +200,7 @@ def _copy_entry(s, d):
         shutil.copy2(s, d)
 
 
-def copy_over(src, dest, skip=None):
+def copy_over(src: str, dest: str, skip: Callable[[str, bool], bool] | None = None) -> None:
     """src の木を dest に写す。前の回が途中で止まって dest に写しが残っていても、打ち直せば写し終える: 写し先に在る物は
     消してから写し直す（git の objects は読み取り専用で写るので、上に書けず Errno 13 になる。前の回が写したシンボリックリンクは、
     在ると作れず Errno 17 になる。2026-10-17 の --retire 点検で 701 件と 5 件）。写し先の同じ名前の物が、写し元と種類が違えば
@@ -199,7 +208,7 @@ def copy_over(src, dest, skip=None):
     フォルダに写すと、次の回が中に書けない）。名前付きパイプ（FIFO）は中身を持たないので、同じ名前のパイプを作り直す（同じ日の
     点検の置き場に 9 個在った）。読めないフォルダやソケットなど、写せない物が有れば OSError（読めないフォルダを飛ばさない）。
     skip(パス, フォルダか) が真の物は写さない（フォルダなら中も辿らない）。写し先に前の回の同じ物が在っても消さない。"""
-    def stop(e):
+    def stop(e: OSError) -> None:
         raise e
     for root, dirs, files in os.walk(src, onerror=stop):
         here = os.path.join(dest, os.path.relpath(root, src))

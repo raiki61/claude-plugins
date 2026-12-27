@@ -16,19 +16,26 @@ works-dispatch の入った場所（installPath）を読み、在って .orphane
 タブバーから呼ぶ道なので 3.9 の文法で書き、プラグインのほかのファイルを import しない（写した先で動く）。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import subprocess
 import sys
 import time
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
+    from accounttypes import InstallEntry
 
 PLUGIN = "works-dispatch@"
 ORPHANED = ".orphaned_at"
 SHOW_FAILED = "show-failed-{}.json"   # 表示できなかった {at, reason}（取り直しの失敗の控え probe-failed-* と同じ形）
 
 
-def config_dirs(snapshot, env=os.environ):
+def config_dirs(snapshot: str, env: Mapping[str, str] = os.environ) -> list[str]:
     """写しのアカウントの設定のフォルダの並び（書いていないアカウントは CLAUDE_CONFIG_DIR、無ければ ~/.claude）。"""
     with open(snapshot, encoding="utf-8") as f:
         accounts = json.load(f).get("accounts") or []
@@ -37,7 +44,7 @@ def config_dirs(snapshot, env=os.environ):
     return list(dict.fromkeys(os.path.expanduser(d) for d in dirs))
 
 
-def installed_plugins(config_dir):
+def installed_plugins(config_dir: str) -> typing.Any:
     """その設定のフォルダの入れた物の控え（installed_plugins.json）の plugins。読めなければ None。"""
     try:
         with open(os.path.join(config_dir, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
@@ -46,19 +53,20 @@ def installed_plugins(config_dir):
         return None
 
 
-def install_paths(config_dir):
+def install_paths(config_dir: str) -> list[str]:
     """その設定のフォルダに works-dispatch の入った場所の並び（user の scope が先）。読めなければ空。"""
     plugins = installed_plugins(config_dir)
     if plugins is None:
         return []
-    entries = []
+    entries: list[InstallEntry] = []
     for name, got in plugins.items():
         if name.startswith(PLUGIN):
-            entries += [e for e in (got if isinstance(got, list) else [got]) if isinstance(e, dict) and e.get("installPath")]
+            # isinstance と installPath の有無を確かめた項目を、読む形として扱う
+            entries += [typing.cast("InstallEntry", e) for e in (got if isinstance(got, list) else [got]) if isinstance(e, dict) and e.get("installPath")]
     return [e["installPath"] for e in sorted(entries, key=lambda e: e.get("scope") != "user")]
 
 
-def gone_installs(config_dir):
+def gone_installs(config_dir: str) -> list[tuple[str, str, str]]:
     """その設定のフォルダの入れた物の控えのうち、置き場（installPath）が無い項目の (プラグイン, 範囲, 置き場) の並び（どのプラグインも見る）。
     project の範囲の項目は、そのプロジェクトで開き直すまで控えに残り、どの項目が効くかが分からなくなる。"""
     plugins = installed_plugins(config_dir)
@@ -72,7 +80,7 @@ def gone_installs(config_dir):
     return out
 
 
-def target(snapshot, env=os.environ):
+def target(snapshot: str, env: Mapping[str, str] = os.environ) -> str | None:
     """起動する limits.py。見つからなければ None。"""
     for d in config_dirs(snapshot, env):
         for root in install_paths(d):
@@ -82,7 +90,7 @@ def target(snapshot, env=os.environ):
     return None
 
 
-def main(argv, env=os.environ):
+def main(argv: list[str], env: Mapping[str, str] = os.environ) -> int:
     snapshot = argv[argv.index("--accounts") + 1] if "--accounts" in argv[:-1] else None
     try:
         script = target(snapshot, env) if snapshot else None
@@ -99,7 +107,7 @@ def main(argv, env=os.environ):
     return 1
 
 
-def _show(script, argv, why, snapshot):
+def _show(script: str | None, argv: list[str], why: str, snapshot: str | None) -> int:
     """表示の 1 行を必ず出して 0 で終わる。script（無ければ None。訳は why）が落ちたか何も出さなければ、代わりの字を出して訳を控えに残す。"""
     name, out = argv[argv.index("show") + 1], ""
     if script:
@@ -116,7 +124,7 @@ def _show(script, argv, why, snapshot):
     return 0
 
 
-def _remember(snapshot, name, why):
+def _remember(snapshot: str | None, name: str, why: str | None) -> None:
     """表示できなかった訳 why を控え（SHOW_FAILED）に書く。None なら控えを消す。書けなくても、表示は止めない。"""
     if not snapshot:
         return

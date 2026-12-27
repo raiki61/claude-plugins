@@ -4,7 +4,10 @@
 同じ形で持つ。wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
 
+from __future__ import annotations
+
 import os
+import typing
 
 import deptattrs
 import gitx
@@ -16,12 +19,18 @@ import wakestate
 from nodes import keys, provision
 from ports import chat, term
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from porttypes import Term
+    from wakestate import Turn
+    from waketypes import WakePlan
+
 
 # herdr が会話の手が空いたと見る状態（done はターンを終えたまま見られていない物）
-IDLE = ("idle", "done")
+IDLE: tuple[str | None, ...] = ("idle", "done")
 
 
-def talk_window(cwd, h=term, pids=(), jobs=()):
+def talk_window(cwd: str, h: Term = term, pids: Iterable[int | None] = (), jobs: Iterable[str | None] = ()) -> str | None:
     """会話を消す打ち込み（/clear）の打ち先（windows.talk_window。tomllib の無い Python でも読めるよう windows に置く）。"""
     return windows.talk_window(cwd, h, pids, jobs)
 
@@ -30,38 +39,39 @@ NOT_CLEARED_BACKGROUND = "裏の処理が残っている"   # clear_now が空�
 
 
 
-def _session_changed(got):
+def _session_changed(got: WakePlan) -> bool:
     """/clear の後の会話の始まりで張った待ち受けが、新しい会話の id で印を書いたか。"""
     held = wakemark.read_mark(got["inbox"], got["place"]) or {}
     return bool(held.get("session")) and held.get("session") != got["session"]
 
 
-def _recorder(got):
+def _recorder(got: WakePlan) -> Callable[[str], None]:
     """打った字の控えを、この会話の属性 company.typed に書く口（keys.type_command の record）。"""
     return lambda text: provision.mark(got["cwd"], got["root"], {wakenames.TYPED: wakenames.typed_mark(got["session"], text)}, gitx)
 
 
-def _own_window(turn, attrs: deptattrs.Attrs, hands):
+def _own_window(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> str | None:
     """この会話の居る窓（talk_window）。1 つに確かめられなければ None。"""
     jobs = (attrs.job, turn.got.get("job"), chat.attach_id(None, turn.payload.get("session_id")))
     return talk_window(turn.got["cwd"], hands.h, [hands.me()], jobs)
 
 
-def _clear_pane(turn, attrs: deptattrs.Attrs, hands):
+def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[str, bool, None] | tuple[None, bool, str]:
     """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか, None)、打てないなら (None, False, 訳)。
     入力フィールドに機械が打って残った字（wakenames.own_typed）は人の打ちかけと見ない。/clear なら Enter で送り直し（left）、
     ほかのコマンドは送り直さずに Ctrl+U で消して（keys.wipe_box）、空になったのを読み直してから /clear を打つ。"""
-    h = hands.h
+    h, pause = hands.h, hands.pause
+    assert pause is not None   # clear_now が paced で埋めた束を渡す
     try:
         pane = _own_window(turn, attrs, hands)
         if pane is None:
             return None, False, "この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）"
-        if (h.agent(pane) or {}).get("agent_status") not in IDLE:
+        if h.agent(pane).get("agent_status") not in IDLE:
             return None, False, "会話がまだ動いている"   # ほかの止まる前のフックがターンを続けさせたなど
         box = chat.typed(h.read(pane, 40, ansi=True))
         own = wakenames.own_typed(box, attrs, turn.got["session"])
         if own and own != chat.CLEAR:
-            box, own = keys.wipe_box(pane, h, hands.pause), None
+            box, own = keys.wipe_box(pane, h, pause), None
         if box is None:
             return None, False, "窓の入力フィールドが見えない"
         if box and not own:
@@ -71,7 +81,7 @@ def _clear_pane(turn, attrs: deptattrs.Attrs, hands):
     return pane, bool(own), None
 
 
-def clear_now(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), marks=None):
+def clear_now(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Hands(), marks: Mapping[str, str | None] | None = None) -> str | None:
     """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
     None（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。空にしなかった訳を返すのは、裏の処理が残る・会話が
     まだ動いている・窓の入力フィールドに字が在る・自分の会話の居る窓だと確かめられない（talk_window）・herdr が受け付けない・打ったが空に
@@ -83,7 +93,7 @@ def clear_now(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), marks=None):
         return NOT_CLEARED_BACKGROUND
     hands = hands.paced(1)
     pane, left, reason = _clear_pane(turn, attrs, hands)
-    if reason:
+    if pane is None:
         return reason
     status, detail = keys.clear_talk(pane, hands, lambda: _session_changed(got), _recorder(got), left)
     if status == "failed":
@@ -99,7 +109,7 @@ IDLE_LOOKS = 6   # ターンの終わりの直後に会話がまだ動いてい�
 MOVED = "会話が動いた（会話の記録にターンの行が足された）"   # compact_now が still で打たなかった訳
 
 
-def still_since(path):
+def still_since(path: str | None) -> Callable[[], bool] | None:
     """今の会話の記録の終わりから、ターンの行が足されていなければ真を返す口（compact_now の still。wakestate.turned）。記録の場所が
     分からなければ None（会話が動いたかを見られない）。"""
     if not path:
@@ -111,10 +121,11 @@ def still_since(path):
     return lambda: not wakestate.turned(path, start)[0]
 
 
-def _idle_or_why(pane, hands):
+def _idle_or_why(pane: str, hands: keys.Hands) -> str | None:
     """Stop の直後は herdr の会話の状態がまだ動いているのままのことがあるので、手が空くのを IDLE_LOOKS 回まで見直す。空かなければ訳。"""
+    assert hands.pause is not None   # compact_now が paced で埋めた束を渡す
     for n in range(IDLE_LOOKS):
-        if (hands.h.agent(pane) or {}).get("agent_status") in IDLE:
+        if hands.h.agent(pane).get("agent_status") in IDLE:
             return None
         if n == IDLE_LOOKS - 1:
             return "会話がまだ動いている"
@@ -122,7 +133,7 @@ def _idle_or_why(pane, hands):
     return None
 
 
-def _box_or_why(pane, h):
+def _box_or_why(pane: str, h: Term) -> str | None:
     """窓の入力フィールドが見えて空なら None。そうでなければ、その訳。"""
     box = chat.typed(h.read(pane, 40, ansi=True))
     if box is None:
@@ -130,15 +141,17 @@ def _box_or_why(pane, h):
     return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）" if box else None
 
 
-def _compact_pane(turn, attrs: deptattrs.Attrs, hands, still):
+def _compact_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, still: Callable[[], bool] | None) -> tuple[str, None] | tuple[None, str]:
     """/compact を打つ窓の確かめ。打てるなら (窓, None)、打てないなら (None, 訳)。"""
-    busy, h = turn.payload.get("background_tasks"), hands.h
+    busy, h, pause = turn.payload.get("background_tasks"), hands.h, hands.pause
+    assert pause is not None   # compact_now が paced で埋めた束を渡す
     try:
         pane = _own_window(turn, attrs, hands)
         if pane is None:
             return None, "この会話の居る窓を 1 つに確かめられない"
         if busy:
-            hands.pause()   # Stop の直後は、窓に入力フィールドがまだ戻っていないことがある
+            pause()   # Stop の直後は、窓に入力フィールドがまだ戻っていないことがある
+            assert still is not None   # 裏の処理が残るのに still が無い回は、compact_now が先に返す
             if not still():
                 return None, MOVED
         reason = None if busy else _idle_or_why(pane, hands)
@@ -152,7 +165,7 @@ def _compact_pane(turn, attrs: deptattrs.Attrs, hands, still):
     return pane, None
 
 
-def compact_now(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), still=None):
+def compact_now(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Hands(), still: Callable[[], bool] | None = None) -> str | None:
     """止まった会話の窓に /compact <焦点> を打ち、完了した（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
     None。打たなかった・完了したのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
     いる・入力フィールドが空）。裏の処理（background_tasks）が残る会話は、herdr がターンを終えていても working と出すので、窓の会話の
@@ -166,7 +179,7 @@ def compact_now(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), still=None):
         return NOT_CLEARED_BACKGROUND
     hands = hands.paced(5, COMPACT_LOOKS)
     pane, reason = _compact_pane(turn, attrs, hands, still)
-    if reason:
+    if pane is None:
         return reason
     focus = attrs.compact_focus
     why = keys.compact_talk(pane, hands, lambda: not placeattrs.read(got["cwd"]).value(wakenames.COMPACT),

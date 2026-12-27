@@ -1,7 +1,10 @@
 """時や合図で部署を動かす口の引数と段: 機械窓口のツール（--call・--after-task）・起動方法（--start・--due）・リマインダー（--remind・--remind-done）。
 流れは calls.py・starts.py・reminds.py が持つ。"""
 
+from __future__ import annotations
+
 import os
+import typing
 
 import aftercalls
 import calls
@@ -12,8 +15,12 @@ import routing
 import starts
 from ports import term
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from wiring import Ports
 
-def options(ap):
+
+def options(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 機械窓口・起動方法・リマインダー。"""
     ap.add_argument("--call", nargs=2, metavar=("会社/役", "ツール"),
                     help="役の機械窓口のツールを呼ぶ（会社の形の [[roles.tools]]。片づかなければ同じ役か回す役の AI の部署に回す）")
@@ -33,12 +40,12 @@ def options(ap):
     ap.add_argument("--remind-done", metavar="タスク番号", help="見たリマインダーを閉じる")
 
 
-def stray_input(a, ports):
+def stray_input(a: argparse.Namespace, ports: Ports) -> object:
     """--call の無い --input を止める。"""
     return routing.checked("--input は --call と一緒にだけ使う" if a.input is not None and a.call is None else None)
 
 
-def commands(a, ports):
+def commands(a: argparse.Namespace, ports: Ports) -> object:
     """--remind・--remind-done・--call・--after-task・--start・--due。--on と --after は目標のコマンド（goalcmds.py）も受けるので、その段の後に見る。"""
     if (a.on is not None or a.after) and a.remind is None:
         return routing.refused("--on と --after は --remind・--goal・--goal-set と一緒にだけ使う")
@@ -55,7 +62,7 @@ def commands(a, ports):
     return routing.NEXT
 
 
-def _start_or_due(a, ports):
+def _start_or_due(a: argparse.Namespace, ports: Ports) -> int:
     """--start か --due。終了の値を返す。"""
     if a.start is not None and a.due:
         return routing.refused("--start と --due は一緒に使えない（--start は 1 つを今、--due は周期の来た物を全部）")

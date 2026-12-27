@@ -15,6 +15,8 @@ desk_role、本社が今持つ役、DESK_ROLE の順に決め、名前を省け�
 起動し直す）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import typing
@@ -31,24 +33,30 @@ import roster
 import wakenames
 from nodes import deliver, launch, role
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from companytypes import Company, Shape
+    from porttypes import Sessions
+    from wiring import Ports
+
 DESK_ROLE = "窓口"   # 会社の形に desk_role も本社の役も無いときの、本社の会話の役（持ち主 2026-10-16）
 
 
-def desk_role(shape, attrs: deptattrs.Attrs, given):
+def desk_role(shape: Shape, attrs: deptattrs.Attrs, given: str | None) -> str:
     """--desk で書く役の名前。--role、会社の形の desk_role、本社が今持つ役（前の名前 former_names なら今の名前）、DESK_ROLE の順。"""
     return role.current(shape, given or shape.get("desk_role") or attrs.role or DESK_ROLE)
 
 
-def at_office(ports, cwd, common):
+def at_office(ports: Ports, cwd: str | None, common: str) -> bool:
     """その会話の作業フォルダ cwd が本社（代表の clone。git の場所が共通の場所と同じ）か。読めなければ偽。"""
     try:
         place = cwd and ports.git.git_dir(cwd)
     except (gitx.GitError, OSError):
         return False
-    return bool(place) and filex.same(place, common)
+    return filex.same(place, common) if place else False
 
 
-def _asked_as(ports, common, talk_name):
+def _asked_as(ports: Ports, common: str, talk_name: str | None) -> list[str]:
     """本社の会話が名付く前に、会話の一覧の名前 talk_name で依頼元を書いたタスクが受信箱のログに在れば [talk_name]、無ければ []。
     名付けるときにその名前を前の名前（company.former-names）に足し、そのタスクの結果報告も窓口の待ち受けに届ける（my_notes の本社が
     名付かないまま my-notes-7b で 2 つタスク、司令塔が手で前の名前を足した。タスク番号 20261111-024844-09198b・20261111-024957-027a84）。
@@ -69,7 +77,7 @@ class Office:
     place: str
     root: str
     attrs: deptattrs.Attrs
-    shape: dict
+    shape: Shape
 
 
 @dataclasses.dataclass(frozen=True)
@@ -86,19 +94,19 @@ class Caller:
     account: str | None
     talk_name: str | None
     session: str | None
-    pid: typing.Any
+    pid: int | None
 
 
-def seat_changes(office, post, caller, cfg, ports):
+def seat_changes(office: Office, post: Post, caller: Caller, cfg: config.Config | None, ports: Ports) -> tuple[dict[str, str | None], str | None]:
     """本社の属性に窓口として書く物（--desk と、--ask の名付け auto_desk で同じ）と、書く gh のアカウントか None の対。打った会話が
     会話の一覧に見えなければ、アカウントと会話の id は今の値のまま。前の名前が読めなければ gitx.AttrError。"""
     attrs = office.attrs
-    changes = {"role": post.role, "lifecycle": gitx.PERSISTENT, "name": post.name}
+    changes: dict[str, str | None] = {"role": post.role, "lifecycle": gitx.PERSISTENT, "name": post.name}
     # 本社の会話の gh のアカウント（role_hook.put_env が GH_TOKEN に入れる）。--task と同じ決め方（設定の [[repos]] の gh_user を先に、
     # 無ければ会社の形の gh_user）。無ければ今の値のまま（手で書いた物を消さない）。タスク 4a8deb
     gh_user = role.gh_user(config.repo_at(cfg, office.root, ports.origin).gh_user if cfg else None, office.shape)[0]
     if gh_user:
-        changes["gh-user"] = gh_user
+        changes.update({"gh-user": gh_user})
     if caller.account:
         changes.update({"account": caller.account, "session": caller.session, "pid": str(caller.pid) if caller.pid else None})
         if caller.session != attrs.session:
@@ -106,11 +114,11 @@ def seat_changes(office, post, caller, cfg, ports):
     common = ports.git.common_dir(office.root)
     former = reorg.renamed(attrs, post.name, _asked_as(ports, common, caller.talk_name) if common and caller.talk_name != post.name else ())
     if former:
-        changes["former-names"] = former
+        changes.update({"former-names": former})
     return changes, gh_user
 
 
-def _launch_line(a, ports, office, post, command):
+def _launch_line(a: argparse.Namespace, ports: Ports, office: Office, post: Post, command: str) -> list[str]:
     """窓口の役に起動の設定が有れば、それを代表の clone の .git の場所に書き（空打ちでは書かない）、その設定で窓口を起動するコマンドの行。"""
     got = office.shape["roles"].get(post.role)
     if not (got and got.get("settings")):
@@ -118,6 +126,8 @@ def _launch_line(a, ports, office, post, command):
     posix = os.name != "nt"
     try:
         folder = ports.git.git_dir(office.root)
+        if folder is None:
+            raise OSError(f"{office.root} の git ディレクトリを読めない")
         path = os.path.join(folder, rolelaunch.SETTINGS_FILE)
         if not a.dry_run:
             rolelaunch.write_desk_settings(folder, got)
@@ -133,7 +143,7 @@ def _launch_line(a, ports, office, post, command):
             "終わりに、待ち受けがこの設定で起動し直す（持ち主の手は要らない。会社の形の設定を替えたときも同じ）"]
 
 
-def desk(a, ports, cwd):
+def desk(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--desk [名前]。本社で持ち主と話す会話を窓口として名付ける。終了の値。"""
     cwd = ports.git.toplevel(cwd) or cwd   # 本社の下のフォルダから打っても、本社の行（代表の clone のルート）と比べる
     common = ports.git.common_dir(cwd)
@@ -154,7 +164,7 @@ def desk(a, ports, cwd):
     return _take_seat(a, ports, office, post, notes)
 
 
-def _take_seat(a, ports, office, post, notes):
+def _take_seat(a: argparse.Namespace, ports: Ports, office: Office, post: Post, notes: list[str]) -> int:
     """打った会話を窓口の席に付ける。名前のぶつかりと、席にほかの会話が居ないかを確かめてから、本社の属性に窓口を書き、起動のコマンドと gh の
     行を添えて報告する。終了の値。"""
     cfg, sessions_, companies = _desk_survey(a, ports, notes)
@@ -176,7 +186,7 @@ def _take_seat(a, ports, office, post, notes):
                        reorg.Report(f"窓口 {post.name}（{office.root}）を名付ける", notes, after, caller.talk_name))
 
 
-def _desk_caller(ports, sessions_, notes):
+def _desk_caller(ports: Ports, sessions_: Sessions, notes: list[str]) -> Caller:
     """窓口の席に付ける、打った会話（Caller）。会話の一覧に見えなければ、アカウントの無い Caller で、注記を足す。"""
     account, talk_name = ports.caller(sessions_)
     if not account:
@@ -185,7 +195,7 @@ def _desk_caller(ports, sessions_, notes):
     return Caller(account, talk_name, chat.session_of(ports.env), ports.caller_pid(sessions_) if account else None)
 
 
-def _gh_user_line(gh_user, attrs: deptattrs.Attrs):
+def _gh_user_line(gh_user: str | None, attrs: deptattrs.Attrs) -> list[str]:
     """窓口に付ける gh のアカウントが今と違えば、いつから効くかの行。フックが GH_TOKEN を入れるのは会話の始まり（SessionStart）だけなので、
     打った会話には次の始まりから効く。"""
     if not gh_user or attrs.gh_user == gh_user:
@@ -193,7 +203,7 @@ def _gh_user_line(gh_user, attrs: deptattrs.Attrs):
     return [f"gh のアカウント {gh_user} は、この本社で次に始めた会話から効く（今の会話に効かせるなら /clear か、開き直す）"]
 
 
-def _desk_survey(a, ports, notes):
+def _desk_survey(a: argparse.Namespace, ports: Ports, notes: list[str]) -> tuple[config.Config | None, Sessions, list[Company]]:
     """窓口の名付けに要る (dispatch の設定, 会話の一覧, 会社の並び)。端末を読めなければ空で、訳を notes に足す（属性は書ける）。"""
     try:
         cfg, _, sessions_, _, companies, _, more = roster.survey(a.config, ports)
@@ -203,12 +213,12 @@ def _desk_survey(a, ports, notes):
     return cfg, sessions_, companies
 
 
-def _account_command(cfg, account):
+def _account_command(cfg: config.Config | None, account: str | None) -> str:
     """アカウントの名前 account の起動のコマンド。設定に無ければ既定のコマンド。"""
     return next((x.command for x in (cfg.accounts if cfg else []) if x.name == account), chat.COMMAND)
 
 
-def _desk_misplaced(a, ports, office):
+def _desk_misplaced(a: argparse.Namespace, ports: Ports, office: Office) -> bool:
     """--desk を打った場所が窓口の席でないとき、止める訳を出して True。"""
     attrs, shape = office.attrs, office.shape
     linked = ports.git.is_main_worktree(office.place) is False   # 部署か PR の作業場（ブランチの worktree）
@@ -223,7 +233,7 @@ def _desk_misplaced(a, ports, office):
     return False
 
 
-def _desk_check_role(a, shape, the_role, notes):
+def _desk_check_role(a: argparse.Namespace, shape: Shape, the_role: str, notes: list[str]) -> bool:
     """--role の確かめ。名指しの役が選べなければ訳を出して False。役が会社の形に無ければ notes に足す。"""
     if a.role:
         _, why = role.pick(shape, a.role, True)
@@ -236,7 +246,7 @@ def _desk_check_role(a, shape, the_role, notes):
     return True
 
 
-def _desk_seat_taken(ports, attrs: deptattrs.Attrs, notes, caller):
+def _desk_seat_taken(ports: Ports, attrs: deptattrs.Attrs, notes: list[str], caller: Caller) -> bool:
     """窓口の席にほかの動いている会話が居れば、止める訳を出して True。"""
     held = attrs.pid
     if held and held != str(caller.pid) and caller.session != attrs.session and ports.running_chat(held):

@@ -22,8 +22,11 @@
 書く手順は handoversteps.py が持つ）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import os
+import typing
 
 import config
 from kit import filex
@@ -38,16 +41,26 @@ import shaperole
 import windows
 import wakemark
 import wakenames
+from taskcore import logrow
 from nodes import deliver, handover as ho, tree, wake
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Iterable, Sequence
+    from delivertypes import Parked
+    from taskcore.viewtypes import LogRow
+    from wiring import Ports
+    import companytypes
+    from wakequeue import Found
 
-def _plan_names(prev, heir_name, names):
+
+def _plan_names(prev: Prev, heir_name: str, names: Iterable[str]) -> list[str]:
     """移す物の一覧のうち、宛先と前の場所の行。"""
     return [f"- 移す宛先: {'、'.join(names)} → {heir_name}（後継の company.former-names に足す）",
             f"- 前の場所 {prev.path} の company.* を全部消す" + ("（本社の窓口を解く）" if prev.head else "")]
 
 
-def _plan_items(copies, since, queue, parked):
+def _plan_items(copies: Sequence[LogRow], since: int, queue: Sequence[Found], parked: Sequence[Parked]) -> list[str]:
     """移す物の一覧のうち、1 件ずつ移す物の行（未読の知らせ copies・順番待ち queue・保留のタスク parked）。since は後継が前の宛先宛てを拾い
     始めるログの位置。"""
     return [f"- 写し直す未読の知らせ: {len(copies)} 件（後継はログの {since} バイトより後の、前の宛先宛ての知らせを拾う）",
@@ -55,7 +68,7 @@ def _plan_items(copies, since, queue, parked):
             f"- 移す保留のタスク: {'、'.join(p['id'] for p in parked) or 'なし'}"]
 
 
-def _plan_returns(old, children, owed, mine):
+def _plan_returns(old: str, children: Sequence[str], owed: Sequence[str], mine: Sequence[str]) -> list[str]:
     """移す物の一覧のうち、動かさずに返し先だけが後継へ替わるタスクの行。"""
     out = []
     if children:
@@ -67,28 +80,30 @@ def _plan_returns(old, children, owed, mine):
     return out
 
 
-def _owed(records, old, prev_path):
+def _owed(records: Sequence[LogRow], old: str, prev_path: str | None) -> list[str]:
     """前の部署が --forward で回し、まだ --for で返していないタスク（回した元の番号）の並び。"""
     back = {r.get("for") for r in records if r.get("kind") == "deliver" and r.get("for") and r.get("status") != "failed"}
-    out = []
+    out: list[str] = []
     for r in records:
-        sender = r.get("from") or {}
-        if r.get("kind") == "forwarded" and (sender.get("name") == old or filex.same(sender.get("place") or "-", prev_path)) \
-                and not {r.get("id"), r.get("child")} & back:
-            out.append(r["id"])
+        sender, task = logrow.party_of(r.get("from")), r.get("id")
+        if r.get("kind") == "forwarded" and task and (sender.get("name") == old
+                                                      or prev_path is not None and filex.same(sender.get("place") or "-", prev_path)) \
+                and not {task, r.get("child")} & back:
+            out.append(task)
     return list(dict.fromkeys(out))
 
 
-def _children(companies, old, inbox):
+def _children(companies: Iterable[companytypes.Company], old: str, inbox: str) -> list[str]:
     """依頼元が前の部署で、まだ結果報告していない部署（どの会社でも）の「会社/名前（タスク番号）」の並び。"""
     return [f"{c['name']}/{d['attrs'].name or d['branch']}（{d['attrs'].ask}）" for c in companies for d in c["departments"]
             if wake.pending(d["attrs"]) and d["attrs"].boss == old
             and filex.same(d["attrs"].boss_inbox or "-", inbox)]
 
 
-def _find_prev(ports, source, old, here):
+def _find_prev(ports: Ports, source: str, old: str, here: str) -> tuple[list[Prev], list[Prev]]:
     """同じ会社の場所のうち、今の名前が old の物（Prev）の並びと、old を前の名前に持つほかの場所の並び。"""
-    hits, former = [], []
+    hits: list[Prev] = []
+    former: list[Prev] = []
     for w in ports.git.listed_worktrees(source):
         if filex.same(w["path"], here):
             continue
@@ -103,7 +118,7 @@ def _find_prev(ports, source, old, here):
     return hits, former
 
 
-def _line_end(log, pos):
+def _line_end(log: str, pos: int | None) -> int:
     """ログの、書き終わった最後の行の終わり（バイト）。待ち受けが読む切れ目に使うので、書きかけの行の途中を指さない。"""
     if not os.path.isfile(log):
         return 0
@@ -111,7 +126,7 @@ def _line_end(log, pos):
     return filex.read_jsonl(log, start).pos
 
 
-def _own_pane(ports, here, sid):
+def _own_pane(ports: Ports, here: str, sid: str | None) -> str | None:
     try:
         listed = ports.term.panes()
     except term.Error:
@@ -119,7 +134,7 @@ def _own_pane(ports, here, sid):
     return windows.own_pane(here, sid, listed) if sid else None
 
 
-def handover(a, ports, cwd):
+def handover(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--handover <前の名前>。終了の値（2 は使い方の誤りか、移せない訳がある）。"""
     run = _Handover(a, ports, cwd)
     for stage in (run.check_here, run.find_prev, run.check_prev, run.read_plan, run.show_plan, run.move_locked):
@@ -133,10 +148,10 @@ class _Handover:
     """handover の 1 回の状態（後継の場所と属性・前の部署・移す物・出す行）と、その段。段は、続けるなら None、止めるなら終了の値を返す。
     notes は shaperole.shape_role が返した list で、段は同じ list に足す。"""
 
-    def __init__(self, a, ports, cwd):
+    def __init__(self, a: argparse.Namespace, ports: Ports, cwd: str) -> None:
         self.a, self.ports, self.cwd = a, ports, cwd
 
-    def check_here(self):
+    def check_here(self) -> int | None:
         """前の名前と、打った場所が後継の部署かを確かめ、後継の場所・受信箱・会社の名前・ログの行を読む。"""
         a, ports, cwd = self.a, self.ports, self.cwd
         self.old = old = (a.handover or "").strip()
@@ -153,46 +168,47 @@ class _Handover:
             return 2
         source = gitx.root_of(common)
         self.here = ports.git.toplevel(cwd) or cwd
-        self.place = ports.git.git_dir(self.here)
-        if not self.place:
+        place = ports.git.git_dir(self.here)
+        if not place:
             print(_no_git_dir(self.here))
             return 2
+        self.place, self.name, self.role = place, attrs.name, attrs.role
         inbox = deliver.inbox_of(common)
         self.settings = settings = config.folder_of(a.config, os.environ)
         self.company = Company(tree.company_name(source, tree.read_info(source, settings, ports.git)), source, inbox)
         self.records = deliver.records(inbox) if os.path.isdir(inbox) else []
         return None
 
-    def find_prev(self):
+    def find_prev(self) -> int | None:
         """前の部署を決める。続き（ログの started で done の無い handover の行）ならその行から、初めてなら同じ会社の場所から探す。"""
         old, place, company = self.old, self.place, self.company.name
         row = ho.unfinished(self.records, old, place)
         if row:
-            src = row["from"]
+            src = logrow.party_of(row.get("from"))
             self.prev = Prev(old, src.get("path"), src.get("place"), deptattrs.Attrs.of(src.get("attrs") or {}), src.get("head"))
-            self.begun = Begun.of(row)
+            self.begun: Begun | None = Begun.of(row)
             return None
         hits, former = _find_prev(self.ports, self.company.root, old, self.here)
         if not hits:
-            done = [r for r in ho.rows_of(self.records) if r.get("status") == ho.DONE and (r.get("from") or {}).get("name") == old
-                    and filex.same((r.get("to") or {}).get("place") or "-", place)]
+            done = [r for r in ho.rows_of(self.records) if r.get("status") == ho.DONE and logrow.party_of(r.get("from")).get("name") == old
+                    and filex.same(logrow.party_of(r.get("to")).get("place") or "-", place)]
             if done:
                 print(f"{old} はもうこの部署へ移してある（引き継ぎ {done[-1]['id']}）。移す物は無い")
                 return 0
             print(f"止めた: 会社 {company} に今の名前が {old} の部署も窓口も無い（--tree で名前を見る）")
             return 2
         if len(hits) > 1:
-            print(f"止めた: 会社 {company} に名前 {old} の場所が 2 つ以上ある（{'、'.join(h.path for h in hits)}）。"
+            print(f"止めた: 会社 {company} に名前 {old} の場所が 2 つ以上ある（{'、'.join(str(h.path) for h in hits)}）。"
                   "片方の名前を --reorg で替えてから打つ")
             return 2
         if former:
-            print(f"止めた: {old} を前の名前に持つほかの場所が在る（{'、'.join(f.path for f in former)}）。移すと、{old} 宛ての"
+            print(f"止めた: {old} を前の名前に持つほかの場所が在る（{'、'.join(str(f.path) for f in former)}）。移すと、{old} 宛ての"
                   "タスクが 1 つに決まらない")
             return 2
         self.prev, self.begun = hits[0], None
         return None
 
-    def check_prev(self):
+    def check_prev(self) -> int | None:
         """前の宛先と後継の宛先を決め、属性の読めない所と移せない訳（_blockers）が無いかを見る。"""
         begun, prev, attrs = self.begun, self.prev, self.attrs
         if not begun and not prev.place:
@@ -212,10 +228,10 @@ class _Handover:
             return 2
         return None
 
-    def read_plan(self):
+    def read_plan(self) -> int | None:
         """後継の役で順番待ちを通し、読んだ所と写す未読の知らせを読み、移す物の行（plan）を作る。"""
         ports, old, prev, attrs, company, inbox = self.ports, self.old, self.prev, self.attrs, self.company, self.company.inbox
-        the_role, notes = shaperole.shape_role(company.root, self.settings, attrs.role, ports.git)
+        the_role, notes = shaperole.shape_role(company.root, self.settings, self.role, ports.git)
         self.notes = notes
         self.queue = queue = prev.queued(inbox)
         bad = delivers.gate_queued(queue, the_role, f"{company.name}/{attrs.name}", company.root, ports)
@@ -223,7 +239,7 @@ class _Handover:
             print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
                             + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))
             return 2
-        self.heir = Heir(attrs.name, self.here, self.place, wakenames.address(company.name, attrs.name), the_role)
+        self.heir = Heir(self.name, self.here, self.place, wakenames.address(company.name, self.name), the_role)
         self.pos = pos = prev.read_pos(inbox)
         self.end = end = _line_end(company.log, pos)
         copies = unread(company.log, end if pos is None else pos, end, self.names)
@@ -234,12 +250,13 @@ class _Handover:
         except term.Error as e:
             companies = []
             self.notes.append(f"{term.NAME} を読めないので、依頼元が {old} の部署の一覧は出さない（{e}）")
-        self.plan = (_plan_names(prev, attrs.name, self.names) + _plan_items(copies, end, queue, self.parked_prev)
+        held = wake.pending(attrs)
+        self.plan = (_plan_names(prev, self.name, self.names) + _plan_items(copies, end, queue, self.parked_prev)
                      + _plan_returns(old, _children(companies, old, inbox), _owed(self.records, old, prev.path),
-                                     [attrs.ask] if wake.pending(attrs) and attrs.boss == old else []))
+                                     [held] if held and attrs.boss == old else []))
         return None
 
-    def show_plan(self):
+    def show_plan(self) -> int | None:
         """--dry-run なら移す物を出して 0。"""
         if self.a.dry_run:
             print("\n".join(self.notes + [f"{self.old} を {self.attrs.name} へ移す（空打ち。何も書かない）:"] + self.plan
@@ -247,11 +264,11 @@ class _Handover:
             return 0
         return None
 
-    def move_locked(self):
+    def move_locked(self) -> int | None:
         """後継と前の部署の錠を取り、錠の中で読み直してから、始めの行を書いて手順（handoversteps.Steps.carry_out）を回し、done の行を書く。"""
         inbox, place = self.company.inbox, self.place
         with contextlib.ExitStack() as stack:
-            for p in sorted({place, self.prev.place} - {None}, key=wakenames.key):
+            for p in sorted({p for p in (place, self.prev.place) if p is not None}, key=wakenames.key):
                 stack.enter_context(wakemark.ask_lock(inbox, p))
             why = self._recheck()
             if why:
@@ -271,7 +288,7 @@ class _Handover:
                                 "to": {"name": self.attrs.name, "place": place}})
         return None
 
-    def _recheck(self):
+    def _recheck(self) -> list[str]:
         """錠の中で、移せない訳を読み直す（前の場所の今の属性・今の保留・錠の前に読んだ所と順番待ち）。止める訳の並び（空なら移せる）。"""
         inbox, prev, old = self.company.inbox, self.prev, self.old
         live = self.ports.attrs(prev.path) if prev.path else deptattrs.NONE
@@ -292,11 +309,12 @@ class _Handover:
                        "から打ち直す（--dry-run で移す物を読み直す）"]
         return why
 
-    def _log_started(self):
+    def _log_started(self) -> Begun:
         """初めての引き継ぎ: 引き継ぎの番号を決め、ログに started の行を書く。始めた引き継ぎ（Begun）。"""
         ports, prev, attrs = self.ports, self.prev, self.attrs
         begun = Begun(deliver.new_id(ports.now()), self.names, self.pos, self.end, [q["id"] for q in self.queue])
         sid = attrs.session
+        assert prev.place is not None   # 初めての引き継ぎでは、check_prev が前の場所の git ディレクトリが読めることを確かめた
         deliver.log(self.company.inbox, {
             "id": begun.id, "kind": ho.KIND, "at": ports.now(), "status": ho.STARTED,
             "from": {"name": self.old, "former": gitx.former_names(prev.attrs), "names": begun.names, "role": prev.attrs.role,
@@ -307,23 +325,24 @@ class _Handover:
             "queue": begun.queue, "parked": [p["id"] for p in self.parked_prev]})
         return begun
 
-    def finish(self):
+    def finish(self) -> int:
         """錠を放した後に、後継と前の場所の属性をそろえ直し（reorg._resync）、移した物を出す。0。"""
         a, ports, prev, notes = self.a, self.ports, self.prev, self.notes
         out = self.out
+        assert self.begun is not None   # move_locked が始めたか、続きの行から読んだ
         out += reorg._resync(a, ports, self.here, notes) + (reorg._resync(a, ports, prev.path, notes) if prev.path else [])
         print("\n".join(notes + [f"{self.old} を {self.attrs.name} へ移した（引き継ぎ {self.begun.id}）:"] + self.plan + out))
         return 0
 
 
-def _no_git_dir(path):
+def _no_git_dir(path: str | None) -> str:
     """場所 path の git ディレクトリを読めないので止める言葉。順番待ちと読んだ所の置き場は git ディレクトリで決まるので、読めないまま移すと、前の
     部署の順番待ちと未読の知らせを残したまま、前の場所の属性を消してしまう。"""
     return (f"止めた: {path} の git ディレクトリを読めないので、順番待ちと未読の知らせの置き場が決まらない（この回は何も移していない）。そこで "
             "git rev-parse --git-dir が通るようにしてから打ち直す")
 
 
-def _blockers(inbox, prev, place, prev_attrs: deptattrs.Attrs):
+def _blockers(inbox: str, prev: Prev, place: str | None, prev_attrs: deptattrs.Attrs) -> list[str]:
     """移せない訳の並び（空なら移せる）。prev_attrs は前の場所の今の属性（続きで、もう消してあれば空）。"""
     out = []
     if prev.place and wakemark.watching(inbox, prev.place):

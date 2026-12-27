@@ -9,8 +9,11 @@ claudex_screen.py、フックの入出力の形は claudex_hook.py に分けて�
 起動するのはシェルの関数ではなく PATH の claude の実体（subprocess はシェルを通らない）。一覧を読むだけなので、認証のラッパは要らない。
 """
 
+from __future__ import annotations
+
 import json
 import os
+import typing
 
 import claudex_talk
 from kit import cmdrun, filex
@@ -18,6 +21,12 @@ from vendor import claude_auth
 # 会話の口の形（ports.chat の名前）に入る、画面の読み方とフックの入出力。中身は claudex_screen.py と claudex_hook.py が持つ
 from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PROMPT, START, added_context, event, in_subagent, pre_tool_hook, tool_command  # noqa: F401
 from claudex_screen import input_box, typed  # noqa: F401
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Container, Iterable, Mapping, Sequence
+    from kit.cmdrun import Runner
+    from porttypes import Session, Sessions
+    from talktypes import PluginEntry, PluginRecord
 
 
 NAME = "Claude Code"   # 使う人に見せる文で、この口の向こうのツールを呼ぶ名前（口の外の文はこれを差し込み、ツールの名前を書かない）
@@ -86,7 +95,7 @@ Error = ClaudeError   # 口の外が受ける名前（ports.chat.Error）
 _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
-def _env(config_dir, base_env):
+def _env(config_dir: str | None, base_env: Mapping[str, str] | None) -> dict[str, str]:
     env = dict(os.environ if base_env is None else base_env)
     # config_dir が無い（アカウントを切り替えない人）なら、その人の CLAUDE_CONFIG_DIR（有れば）をそのまま使う
     if config_dir:
@@ -94,7 +103,7 @@ def _env(config_dir, base_env):
     return env
 
 
-def sessions(config_dir, runner=_default_runner, base_env=None, include_done=False):
+def sessions(config_dir: str | None, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None, include_done: bool = False) -> list[Session]:
     """そのアカウントの会話の並び。include_done なら、終わった裏の会話（claude --bg）も入れる（--all）。
     裏の会話の 1 件は id（短い id）と state（working・blocked・done・failed・stopped）も持つ（2026-10-16 に 2.1.301 で見た）。"""
     env = _env(config_dir, base_env)
@@ -107,7 +116,7 @@ def sessions(config_dir, runner=_default_runner, base_env=None, include_done=Fal
     if p.returncode != 0 or not isinstance(listed, list):
         raise ClaudeError(f"claude agents --json（{config_dir or '既定のフォルダ'}）: "
                           f"{(p.stderr or p.stdout).strip()[:300]}")
-    return listed
+    return typing.cast("list[Session]", listed)
 
 
 # 会話の一覧の 1 件の status（対話の会話のターン）と state（裏の会話）の、読み方を知っている値。None はフィールドの無い物（対話の会話に
@@ -123,10 +132,10 @@ MID_TURN = ("busy", "waiting")
 WAITING = "waiting"
 
 
-def unknown_values(listed):
+def unknown_values(listed: Iterable[Session]) -> dict[str, int]:
     """会話の一覧（sessions の返り）の、読み方を知らない status と state の値の {"status=値": 件数}。コードは知っている値だけを
     名指しで比べるので、知らない値の会話は止まっても動いてもいないように見える（壊れの見つけ方の標準の決まり 3）。"""
-    out = {}
+    out: dict[str, int] = {}
     for item in listed:
         for key, known in (("status", KNOWN_STATUS), ("state", KNOWN_STATE)):
             v = item.get(key) if isinstance(item, dict) else None
@@ -142,13 +151,13 @@ MODEL_ENV = (("opus", "ANTHROPIC_DEFAULT_OPUS_MODEL"), ("sonnet", "ANTHROPIC_DEF
              ("subagent", "CLAUDE_CODE_SUBAGENT_MODEL"), ("default", "ANTHROPIC_MODEL"))
 
 
-def config_folder(config_dir, env):
+def config_folder(config_dir: str | None, env: Mapping[str, str]) -> str:
     """そのアカウントの設定のフォルダの実の路（claudex_talk.settings_folder の ~ を広げ、リンクを解いた物）。2 つのアカウントが同じフォルダかを
     比べるときに使う。env に {} を渡せば、config_dir が無いときは環境変数を見ずに ~/.claude になる。"""
     return os.path.realpath(os.path.expanduser(claudex_talk.settings_folder(config_dir, env)))
 
 
-def model_aliases(config_dir, env):
+def model_aliases(config_dir: str | None, env: Mapping[str, str]) -> dict[str, str]:
     """そのアカウントの設定のフォルダの settings.json に書いた、モデルの別名の読み替え先。{別名: モデルの名前}（MODEL_ENV の順）。
     書いていない別名は入れない（その別名は Anthropic のモデルのまま）。正本は settings.json で、dispatch の設定には写さない。
     中継（LiteLLM など）がその名前をさらに別のモデルへ送るか（付け替え）は、ここでは読まない。読めない・JSON でなければ {}。"""
@@ -156,7 +165,8 @@ def model_aliases(config_dir, env):
     raw = filex.read_dict(os.path.join(os.path.expanduser(folder), "settings.json"))
     if raw is None:
         return {}
-    got = raw.get("env") if isinstance(raw.get("env"), dict) else {}
+    env_table = raw.get("env")
+    got = env_table if isinstance(env_table, dict) else {}
     out = {alias: got[key] for alias, key in MODEL_ENV if isinstance(got.get(key), str) and got[key]}
     if "default" not in out and isinstance(raw.get("model"), str) and raw["model"]:
         out["default"] = raw["model"]
@@ -167,7 +177,7 @@ def model_aliases(config_dir, env):
 CATCHUP_FILES = (("skills", "catchup", "SKILL.md"), ("commands", "catchup.md"))
 
 
-def _catchup_plugin(e):
+def _catchup_plugin(e: PluginEntry) -> str | None:
     """控えの 1 件 e が、/catchup を持つアカウント全体に入れたプラグインなら、その plugin.json の名前。違えば None。"""
     if not isinstance(e, dict) or e.get("scope") != "user":
         return None
@@ -176,12 +186,13 @@ def _catchup_plugin(e):
         return None
     try:
         with open(os.path.join(path, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
-            return json.load(f).get("name")
+            name: str | None = json.load(f).get("name")
+            return name
     except (OSError, ValueError, AttributeError):  # plugin.json の読めない置き場は飛ばす
         return None
 
 
-def catchup_commands(config_dir):
+def catchup_commands(config_dir: str) -> list[str]:
     """そのアカウントで /catchup を受けるコマンドの名前（例 /attention:catchup）を、入っているプラグインから組み立てて返す。
 
     プラグインのコマンドは「/<plugin.json の名前>:<コマンドのファイル名>」で呼ぶ。人が画面で /catchup と打つと補完がプラグイン名を足すが、
@@ -191,7 +202,7 @@ def catchup_commands(config_dir):
     """
     try:
         with open(os.path.join(os.path.expanduser(config_dir), "plugins", "installed_plugins.json"), encoding="utf-8") as f:
-            record = json.load(f)
+            record: PluginRecord = json.load(f)
     except (OSError, ValueError, TypeError):
         return []
     every = (record.get("plugins") or {}).values() if isinstance(record, dict) else ()
@@ -199,7 +210,7 @@ def catchup_commands(config_dir):
     return sorted({f"/{name}:catchup" for name in names if name})
 
 
-def auth_env(env):
+def auth_env(env: Mapping[str, str]) -> tuple[dict[str, str], str, bool]:
     """子に渡す環境（認証だけを足した写し）・足した段の名前・足せたか。会話の Bash の子には認証が渡らないので、会話から別の処理に
     Claude Code を起動させるときに使う。正本はリポジトリの libs/claude-auth/claude_auth.py の auth_env（写しは vendor/claude_auth.py）。"""
     out, note = claude_auth.auth_env(env)
@@ -209,7 +220,7 @@ def auth_env(env):
 TASK_FLAGS = ("--name", "--bg", "--settings")
 
 
-def missing_flags(runner=_default_runner, flags=TASK_FLAGS):
+def missing_flags(runner: Runner = _default_runner, flags: Sequence[str] = TASK_FLAGS) -> list[str]:
     """PATH の claude の `claude --help` に無い旗の並び。部署（--task）は、会話に名前を付け（--name。SendMessage の宛先になる）、
     裏の会話として起動し（--bg）、その会話にだけ効く設定を渡す（--settings）。起動できなければ全部。"""
     try:
@@ -220,7 +231,7 @@ def missing_flags(runner=_default_runner, flags=TASK_FLAGS):
     return [f for f in flags if f not in text]
 
 
-def attach_id(entry, session_id=None):
+def attach_id(entry: Session | None, session_id: str | None = None) -> str | None:
     """`claude attach` に渡す会話の id。会話の一覧（claude agents --json）の短い `id`（8 字）を使う。Claude Code 2.1.301 の attach は
     長い id（sessionId。UUID）を「No job matching」と断る（まっさらな環境での 6 回目の試し）。一覧に無ければ、長い id の頭の 8 字
     （短い id は長い id の頭と同じ字だった）。"""
@@ -230,7 +241,7 @@ def attach_id(entry, session_id=None):
     return full.split("-")[0][:8] if full else None
 
 
-def remove_session(config_dir, session_id, runner=_default_runner, base_env=None):
+def remove_session(config_dir: str | None, session_id: str, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
     """そのアカウントの裏の会話を消す（`claude rm <id>`）。書く口。(消えたか, claude の言葉)。
     rm は、どのリモートにも無い commit や確かめられないファイルのある worktree なら、消さずに断る（2026-10-16 に 2.1.301 で見た。
     会話が作った worktree でなければ、worktree は残して会話だけを消した）。鍵は要らず、設定のフォルダだけで通った。
@@ -239,19 +250,19 @@ def remove_session(config_dir, session_id, runner=_default_runner, base_env=None
     return _end_job(["claude", "rm", session_id], config_dir, runner, base_env)
 
 
-def _end_job(argv, config_dir, runner, base_env):
+def _end_job(argv: Sequence[str], config_dir: str | None, runner: Runner, base_env: Mapping[str, str] | None) -> tuple[bool, str]:
     """裏の会話を終える claude のコマンド（rm・stop）を打つ。(通ったか、その id の会話がもう無いか, claude の言葉)。"""
     p = runner(argv, env=_env(config_dir, base_env))
     said = ((p.stdout or "") + (p.stderr or "")).strip()[:500]
     return p.returncode == 0 or no_session(said), said
 
 
-def no_session(said):
+def no_session(said: str | None) -> bool:
     """claude の言葉が、その id の裏の会話が無いという断り（NO_JOB）か。"""
     return any(x in (said or "") for x in NO_JOB)
 
 
-def stop_session(config_dir, job, runner=_default_runner, base_env=None):
+def stop_session(config_dir: str | None, job: str, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
     """そのアカウントの裏の会話を止める（`claude stop <id>`。会話の記録は残り、attach で戻せる）。書く口。(止まったか, claude の言葉)。
     窓に attach の画面が開いたままだと、attach が会話を再開させるので、先に窓をシェルに戻す（launch.to_shell）。
     stop がその id の裏の会話を見つけない（no_session）ときは、止める会話がもう無いので止まったとみなす（rm と同じ。2026-12-09 に、VM が
@@ -259,16 +270,16 @@ def stop_session(config_dir, job, runner=_default_runner, base_env=None):
     return _end_job(["claude", "stop", job], config_dir, runner, base_env)
 
 
-def job_tmp(config_dir, session_id, env=None):
+def job_tmp(config_dir: str | None, session_id: str, env: Mapping[str, str] | None = None) -> str:
     """裏の会話の一時の置き場（<設定のフォルダ>/jobs/<短い id>/tmp）。会話が残すと書いた物もここに在り、claude rm は会話と一緒に
     ここも消す（2026-10-17 に 2.1.301 で、--clean が消した部署の測りのツールがここと一緒に消えた）。設定のフォルダの決め方は
     claudex_talk.settings_folder と同じ（config_dir、無ければ env の CLAUDE_CONFIG_DIR、無ければ ~/.claude）。"""
     env = os.environ if env is None else env
     folder = claudex_talk.settings_folder(config_dir, env)
-    return os.path.join(os.path.expanduser(folder), "jobs", attach_id({"sessionId": session_id}), "tmp")
+    return os.path.join(os.path.expanduser(folder), "jobs", attach_id({"sessionId": session_id}) or "", "tmp")
 
 
-def job_tmps(config_dir, env=None):
+def job_tmps(config_dir: str | None, env: Mapping[str, str] | None = None) -> list[tuple[str, str]]:
     """そのアカウントの裏の会話の一時の置き場の [(短い id, パス)]（止まった会話の物も入る。job_tmp と同じ置き場）。無ければ空。"""
     env = os.environ if env is None else env
     jobs = os.path.join(os.path.expanduser(claudex_talk.settings_folder(config_dir, env)), "jobs")
@@ -278,14 +289,14 @@ def job_tmps(config_dir, env=None):
         return []
 
 
-def same_talk(entry, ids):
+def same_talk(entry: Session, ids: Iterable[str | None]) -> bool:
     """会話の一覧（sessions の返り）の 1 件が、ids（会話の長い id か、裏の会話の短い id の並び）のどれかの会話か。名前では見分けない
     （同じ名前の別の会話と、止めて終わりかけの同じ会話を取り違えない）。"""
     found = {x for x in ids if x}
     return bool(found) and (entry.get("sessionId") in found or entry.get("id") in found)
 
 
-def latest(items, session_id, ancestors=()):
+def latest(items: Iterable[Session], session_id: str | None, ancestors: Container[int | None] = ()) -> Session | None:
     """一覧のうち、その識別子の 1 件か None。同じ会話を一時停止したまま --resume で開き直すと、同じ sessionId の項目が古い処理と
     今の処理の 2 つ並ぶ（2026-10-16 に 2.1.301 で見た。古い方は状態 T のまま古い名前を持つ）。そのときは ancestors（呼んだ
     処理の親の pid）に当たる方、当たらなければ startedAt の新しい方を取る。"""
@@ -294,7 +305,7 @@ def latest(items, session_id, ancestors=()):
     return max(mine or hits, key=lambda s: s.get("startedAt") or 0, default=None)
 
 
-def caller_pid(listed, session_id, ancestors=()):
+def caller_pid(listed: Sessions, session_id: str | None, ancestors: Container[int | None] = ()) -> int | None:
     """呼んだ会話の処理（Claude Code）の番号（一覧の 1 件の pid）。見つからなければ None。選び方は caller と同じ。"""
     for items in listed.values() if session_id else ():
         s = latest(items, session_id, ancestors)
@@ -303,7 +314,7 @@ def caller_pid(listed, session_id, ancestors=()):
     return None
 
 
-def caller(listed, session_id, ancestors=()):
+def caller(listed: Sessions, session_id: str | None, ancestors: Container[int | None] = ()) -> tuple[str | None, str | None]:
     """呼んだ会話（このコマンドを走らせている Claude Code の会話）の (アカウントの名, 会話の名前)。見つからなければ (None, None)。
 
     listed は アカウントの名 → そのアカウントの `claude agents --json` の並び。session_id は Claude Code が Bash のツールの子に渡す
@@ -319,17 +330,17 @@ def caller(listed, session_id, ancestors=()):
     return None, None
 
 
-def session_of(env):
+def session_of(env: Mapping[str, str]) -> str | None:
     """打った会話の id（SESSION_ENV）。Claude Code の外から打てば None。"""
     return env.get(SESSION_ENV)
 
 
-def effort_of(env):
+def effort_of(env: Mapping[str, str]) -> str | None:
     """打った会話の今の effort（EFFORT_ENV）。分からなければ None。"""
     return env.get(EFFORT_ENV) or None
 
 
-def job_of(env=os.environ):
+def job_of(env: Mapping[str, str] = os.environ) -> str | None:
     """この会話の裏の処理の短い id（`claude attach` に渡す物）。Claude Code は裏の会話（claude --bg）の処理に、置き場
     <設定のフォルダ>/jobs/<短い id> を CLAUDE_JOB_DIR で渡し、フックはそれを継ぐ。短い id は会話の id の頭と同じとは限らない
     （2026-10-17 に割り振りで、会話 081f72dd を短い id 8c4a1102 の処理が続けていた）。裏の会話でなければ None。"""
@@ -337,23 +348,23 @@ def job_of(env=os.environ):
     return os.path.basename(d) or None
 
 
-def attached(argv, jobs):
+def attached(argv: Sequence[str], jobs: Container[str]) -> bool:
     """その処理（起動の argv）が、jobs のどれかの裏の会話を開いた `claude attach <短い id>` か。"""
     return any(a == "attach" and i + 1 < len(argv) and argv[i + 1] in jobs for i, a in enumerate(argv))
 
 
-def attach_view(commands):
+def attach_view(commands: Iterable[str] | None) -> bool:
     """窓の前で動くコマンドの並び（herdr の foreground）に、裏の会話（claude --bg）を開いた `claude attach` が居るか。その窓に打つ /exit は
     attach だけを閉じ、裏の会話は残って、窓には会話の一覧の画面（claude agents）が残る（タスク番号 6d442b・9dccfe）。"""
     return any(" attach " in f" {c} " for c in commands or ())
 
 
-def attach_command(command, job):
+def attach_command(command: str | None, job: str) -> str:
     """そのアカウントの起動のコマンド（アカウントが無く None なら COMMAND）で、裏の会話 job を窓に開く 1 行。"""
     return f"{COMMAND if command is None else command} attach {job}"
 
 
-def accounts_draft(found):
+def accounts_draft(found: Iterable[str]) -> list[str]:
     """dispatch の設定の下書き（--init）の、アカウントの書き方の行。found は config_dirs の並び。"""
     return [
         "# アカウントを切り替えないなら accounts は書かない（claude を 1 つだけ使う）。",
@@ -377,7 +388,7 @@ def accounts_draft(found):
     ]
 
 
-def account_env(env, found):
+def account_env(env: Mapping[str, str], found: str | None) -> dict[str, str]:
     """アカウントの設定のフォルダを決めるための環境。CONFIG_ENV だけを found（ペインの新しいログインのシェルの値。無ければ消す）に替える。"""
     out = {k: v for k, v in env.items() if k != CONFIG_ENV}
     if found:

@@ -3,10 +3,19 @@
 共有の部品で、部署の属性・herdr・Claude Code の会話を知らない（設計 docs/specs/2026-12-16-outside-requester-design.md の 2）。
 """
 
+from __future__ import annotations
+
 import re
 import tomllib
+import typing
 
 from taskcore.questions import OWNER_KEYS, SEVERITIES, SEVERITY_DEFAULT
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Container, Iterable, Mapping, Sequence
+    from companytypes import Role
+    from delivertypes import FrontData, OpenQuestion
+    from taskcore.viewtypes import HolderRow, Review
 
 # 見直し役（頭書きの review の by）と判定（verdict）のキー → 見せる字（docs/standards/machine-readable-values.md の決まり 3）
 REVIEWERS = {"inspector": "convergence-loops の inspector", "cold-reader": "初見の読み手（cold-reader）", "none": "見直し無し"}
@@ -17,7 +26,7 @@ REVIEW_FIELDS = ("by", "verdict", "why")
 HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")   # CommonMark の ATX の見出し
 
 
-def cut(text, width):
+def cut(text: str, width: int) -> str:
     return text if len(text) <= width else text[:width] + "…"
 
 
@@ -40,7 +49,7 @@ DELIVER_FIELDS = ("open", "review")   # 結果報告の頭書きのフィール�
 QUESTION_FIELDS = ("question", "holder", "of", "severity")   # of・severity は結果報告だけ（of は上へ写して返す問いの元の問いの番号、severity は持ち主の問いの重大度）
 
 
-def front(text):
+def front(text: str | None) -> tuple[FrontData, str, list[str]]:
     """本文から (頭書きの dict, 頭書きを除いた本文, 訳の並び)。1 行目が +++ でなければ頭書きは無い（{}）。閉じの +++ が無いか、TOML として
     読めなければ訳に書く。"""
     text = (text or "").lstrip("\ufeff")   # Windows のメモ帳などが頭に付ける BOM（str.strip は消さない）
@@ -54,14 +63,14 @@ def front(text):
         data = tomllib.loads("".join(lines[1:end]))
     except tomllib.TOMLDecodeError as e:
         return {}, text, [f"頭書きが TOML として読めない（{e}）"]
-    return data, "".join(lines[end + 1:]).lstrip("\n"), []
+    return typing.cast("FrontData", data), "".join(lines[end + 1:]).lstrip("\n"), []   # 値の形の違反は front_problems が止める
 
 
-def _open_problems(qs, fields):
+def _open_problems(qs: object, fields: Sequence[str]) -> list[str]:
     """頭書きの open（未解決の質問の表の並び）の形の違反の並び。"""
     if not isinstance(qs, list) or not all(isinstance(q, dict) for q in qs):
         return ["頭書きの open は表の並び（[[open]] を 1 件ずつ。疑問が無ければ open = []）にする"]
-    out = []
+    out: list[str] = []
     for n, q in enumerate(qs, 1):
         usable = QUESTION_FIELDS if "review" in fields else tuple(k for k in QUESTION_FIELDS if k not in ("of", "severity"))   # of・severity は結果報告だけ
         out += [f"頭書きの open の {n} 件目に知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(usable)}）" for k in q if k not in usable]
@@ -69,28 +78,30 @@ def _open_problems(qs, fields):
     return out
 
 
-def _question_problems(n, q, usable):
+def _question_problems(n: int, q: Mapping[str, object], usable: Sequence[str]) -> list[str]:
     """頭書きの open の n 件目 q の、question・holder・severity・of の形の違反の並び。usable は q に使えるフィールド。"""
-    out = []
-    if not (isinstance(q.get("question"), str) and q["question"].strip()):
+    out: list[str] = []
+    question, holder, of = q.get("question"), q.get("holder"), q.get("of")
+    if not (isinstance(question, str) and question.strip()):
         out.append(f"頭書きの open の {n} 件目の question が無いか空")
-    if "holder" in q and not isinstance(q["holder"], str):
+    if "holder" in q and not isinstance(holder, str):
         out.append(f"頭書きの open の {n} 件目の holder は文字列にする")
     if "severity" in q and "severity" in usable and not (isinstance(q["severity"], str) and q["severity"] in SEVERITIES):
         out.append(f"頭書きの open の {n} 件目の severity は {'・'.join(SEVERITIES)} のどれかにする（省けば {SEVERITY_DEFAULT}）")
-    if "of" in q and "of" in usable and not (isinstance(q["of"], str) and OF_RE.fullmatch(q["of"].strip())):
+    if "of" in q and "of" in usable and not (isinstance(of, str) and OF_RE.fullmatch(of.strip())):
         out.append(f"頭書きの open の {n} 件目の of は、元の問いの「結果報告かタスクの番号[#番号]」の文字列にする（例: "
                    f"\"20261205-221630-738b1a#1\"。番号は末尾の 6 文字でもよい）")
-    elif "of" in q and "of" in usable and isinstance(q.get("holder"), str) and q["holder"].strip() not in OWNER_KEYS:
+    elif "of" in q and "of" in usable and isinstance(holder, str) and holder.strip() not in OWNER_KEYS:
         out.append(f"頭書きの open の {n} 件目に of があるが、holder が {'・'.join(OWNER_KEYS)} でない（of は持ち主への問いを"
                    "上へ返すときの印。ほかの担当者へ回すなら of を消し、元の問いは --settle で閉じる）")
     return out
 
 
-def front_problems(data, fields):
+def front_problems(data: Mapping[str, object], fields: Sequence[str]) -> list[str]:
     """頭書き（front の dict）の形の違反の並び。fields はその文書で使えるフィールド（ASK_FIELDS か DELIVER_FIELDS）。"""
     out = [f"頭書きに知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(fields)}）" for k in data if k not in fields]
-    if "title" in data and not (isinstance(data["title"], str) and data["title"].strip() and "\n" not in data["title"].strip()):
+    title = data.get("title")
+    if "title" in data and not (isinstance(title, str) and title.strip() and "\n" not in title.strip()):
         out.append("頭書きの title は 1 行の空でない文字列にする")
     if "type" in data and "type" in fields and not (isinstance(data["type"], str) and data["type"] in ASK_TYPES):   # 並びや表は dict を引けない
         out.append(f"頭書きの type は {'・'.join(ASK_TYPES)} のどれかにする（省けば {ASK_TYPE}）")
@@ -101,7 +112,7 @@ def front_problems(data, fields):
     return out
 
 
-def review_problems(review):
+def review_problems(review: object) -> list[str]:
     """頭書きの review（main に入れる前の見直し。by・verdict・why）の形の違反の並び。by は REVIEWERS のキー、verdict は by が none でなければ
     VERDICTS のキー、why は by が none か verdict が pass でないときに要る（見直さなかった訳か、直す所ありと言われた所をどうしたか）。"""
     if not isinstance(review, dict):
@@ -123,19 +134,19 @@ def review_problems(review):
     return out
 
 
-def render_review(review):
+def render_review(review: Review) -> str:
     """頭書きの review（形は review_problems が先に確かめる）を、要約の本文の「見直し」の字にする。"""
     head = REVIEWERS[review["by"]] + (f": {VERDICTS[review['verdict']]}（{review['verdict']}）" if review["by"] != NO_REVIEW else "")
     why = " ".join(str(review.get("why") or "").split())
     return head + (f"。{why}" if why else "")
 
 
-def ask_type_of(data):
+def ask_type_of(data: FrontData) -> str:
     """タスクの頭書き（front の dict）の種類（ASK_TYPES のキー）。省いていれば ASK_TYPE。形は front_problems が先に確かめる。"""
     return data.get("type", ASK_TYPE)
 
 
-def holder_problems(questions, relays=(), requester=None):
+def holder_problems(questions: Iterable[OpenQuestion] | None, relays: Container[str] = (), requester: str | None = None) -> list[str]:
     """未解決の質問（頭書きの open の並び）の 1 件ごとの担当者の違反の並び（役の holders・ask_holders の検査。my_notes の
     tools/deliver_check.py から移した）。担当者に書けるのは、タスク番号（--ask で回したタスクか、--remind で立てたリマインダー。--todo が追う）・owner:choose・owner:confirm
     （持ち主に向ける物）・requester（依頼元が自分で持つ物）の 4 つで、relays（持ち主への中継の会話）は書けない。部署の名前は、閉じる
@@ -152,7 +163,7 @@ def holder_problems(questions, relays=(), requester=None):
     return out
 
 
-def unknown_asks(questions, known):
+def unknown_asks(questions: Iterable[OpenQuestion] | None, known: Container[str]) -> list[str]:
     """未解決の質問の担当者のうち、タスク番号の形なのに known（ログの、届いたタスクと閉じていないリマインダーの番号）に無い物の違反の並び
     （役の holders の検査で、holder_problems の後に見る）。ログに無いタスク・届かなかったタスク・閉じたリマインダーは --todo が追えない
     （--ask の出力を待たずに番号を書いた結果報告が送られた。my_notes のタスク 20261019-022419-b50f85）。"""
@@ -165,7 +176,7 @@ def unknown_asks(questions, known):
     return out
 
 
-def _head(q):
+def _head(q: OpenQuestion) -> str:
     """未解決の質問の 1 件の、違反の訳に添える頭の字。"""
     return " ".join(str(q.get("question") or "").split())[:40]
 
@@ -199,12 +210,12 @@ REDO = ("- 要約を直したら、直しと --deliver の打ち直しは別の 
         "初見の読み手のゲートが送る中身を確かめられずに止める）")
 
 
-def holder_text(holder):
+def holder_text(holder: str) -> str:
     """担当者の値の見せる字（持ち主の値は「持ち主（価値で選ぶ）」などに替える）。"""
     return OWNER_KEYS.get(holder, holder)
 
 
-def severity_of(q):
+def severity_of(q: OpenQuestion) -> str:
     """未解決の質問 1 件（頭書きの open の 1 件）の重大度。書かないか、P0〜P2 でない値なら P2。"""
     s = q.get("severity")
     return s if isinstance(s, str) and s in SEVERITIES else SEVERITY_DEFAULT
@@ -216,7 +227,7 @@ OF_NOTE = "（元の問い: {}）"   # 上へ写して返した問いの行の�
 OF_TAIL_RE = re.compile(rf"（元の問い: ({OF_RE.pattern})）(?=(?:\s*\[severity: P[0-2]\])?\s*$)")   # 担当者の前の部分の末尾の、元の問いの札
 
 
-def render_open(questions):
+def render_open(questions: Iterable[OpenQuestion] | None) -> str:
     """未解決の質問（頭書きの open）を、要約の本文の「未解決の質問」の字にする（受信箱の要約・依頼元の窓・結果報告の検査に渡す）。無ければ「なし」。
     持ち主の問い（担当者が owner:choose・owner:confirm）の行には、担当者の前に重大度の札（「[severity: P0]」）を書き添える。担当者は行の末尾のまま
     （boardview.holder_at・HOLDER_RE が末尾の担当者を読む）。"""
@@ -224,38 +235,45 @@ def render_open(questions):
     for q in questions or []:
         text = " ".join(str(q.get("question") or "").split())
         holder = (q.get("holder") or "").strip()
-        of = (q.get("of") or "").strip() if isinstance(q.get("of"), str) else ""
+        written = q.get("of")
+        of = written.strip() if isinstance(written, str) else ""
         level = SEVERITY_NOTE.format(severity_of(q)) if holder in OWNER_KEYS else ""
         lines.append(f"- {text}" + (OF_NOTE.format(of) if of else "") + level + (f" 担当者: {holder_text(holder)}" if holder else ""))
     return "\n".join(lines) or "なし"
 
 
-def holders_of(questions):
+def holders_of(questions: Iterable[OpenQuestion] | None) -> list[HolderRow]:
     """未解決の質問（頭書きの open）の担当者の並び [{"holder": 見せる字, "ask": タスク番号か None}]（結果報告のログの行の holders。担当者の
     タスク番号を、ログの射影がタスクの続きに結ぶ。docs/ledger.md）。担当者の無い件は数えない。of（上へ写して返した元の問い。--deliver が
     束の id に引いた物）が在れば "of" に入れる（taskcore/questions.groups が元と写しを 1 つの問いに束ねる）。持ち主の問い（担当者が owner:choose・
     owner:confirm）には "severity"（P0〜P2。書かなければ P2）を付ける。"""
-    out = []
+    out: list[HolderRow] = []
     for q in questions or []:
         h = (q.get("holder") or "").strip()
         if h:
-            of = q.get("of").strip() if isinstance(q.get("of"), str) and q.get("of").strip() else None
-            out.append({"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None, **({"of": of} if of else {}),
-                        **({"severity": severity_of(q)} if h in OWNER_KEYS else {})})   # severity は持ち主の問いにだけ付ける
+            written = q.get("of")
+            of = written.strip() if isinstance(written, str) else None
+            row: HolderRow = {"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None}
+            if of:
+                row["of"] = of
+            if h in OWNER_KEYS:   # severity は持ち主の問いにだけ付ける
+                row["severity"] = severity_of(q)
+            out.append(row)
     return out
 
 
-def ask_title_of(text, width=60):
+def ask_title_of(text: str, width: int = 60) -> str | None:
     """--ask の本文の題（width 文字を超えれば切る）。頭書きの title、無ければ 1 行だけの本文そのもの（見出しの行は題にしない）。どちらも
     無ければ None（タスクを止める）。"""
     data, body, _ = front(text)
-    if isinstance(data.get("title"), str) and data["title"].strip():
-        return cut(data["title"].strip(), width)
+    title = data.get("title")
+    if isinstance(title, str) and title.strip():
+        return cut(title.strip(), width)
     lines = [x.strip() for x in (body or "").strip().splitlines()]
     return cut(lines[0], width) if len(lines) == 1 and lines[0] and not HEADING.match(lines[0]) else None
 
 
-def wrap(note, text):
+def wrap(note: str, text: str | None) -> str:
     """回す側の添え書き（note）を、タスクの本文の前に置く。頭書きは本文の頭に残す（頭書きの後ろ、本文の前に置く）。"""
     lines = (text or "").lstrip("\ufeff").splitlines(keepends=True)
     end = next((i for i in range(1, len(lines)) if lines[i].strip() == FRONT), None) if lines and lines[0].strip() == FRONT else None
@@ -279,16 +297,16 @@ URL_ITEMS = ("決め手",)            # 原典の URL を含むこと
 URL = re.compile(r"https?://\S+")
 
 
-def unsure_problems(items):
+def unsure_problems(items: Mapping[str, str]) -> list[str]:
     """未解決の質問の外の項目に「要確認」が在れば、その違反の並び（頭書きの [[open]] に移して担当者を付ける。my_notes の決まりを移した）。"""
     return [f"「{name}」に「要確認」がある。頭書きの [[open]] に移して holder（担当者）を付ける" for name, body in items.items()
             if name != OPEN and "要確認" in (body or "")]
 
 
-def required_items(role):
+def required_items(role: Role | None) -> list[str]:
     """その役の必須の項目。role は会社の形の役の項目（role ノードが [[roles]] から読んだ物。無ければ None）で、deliver が有れば
     それを、無ければ既定の項目を使う。"""
-    return [ITEM_ALIASES.get(x, x) for x in (role or {}).get("deliver") or DEFAULT_ITEMS]
+    return [ITEM_ALIASES.get(x, x) for x in (role.get("deliver") if role else None) or DEFAULT_ITEMS]
 
 
 # 既定の項目の英語の名前（見出しを英語で書いても同じ項目に当たる。大文字と小文字は見ない）
@@ -298,13 +316,13 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 PREAMBLE = ""   # parse が返す、最初の見出しの前の字の鍵
 
 
-def canon(name):
+def canon(name: str) -> str:
     """見出しの名前 → 項目の名前（飾りの ** と終わりの「:」を外し、前の名前・英語の名前を今の名前に替える）。"""
     name = name.strip().strip("*").strip().rstrip(":：").strip().strip("*").strip()
     return ITEM_ALIASES.get(name) or ENGLISH.get(name.casefold()) or name
 
 
-def _fence_after(fence, line):
+def _fence_after(fence: str | None, line: str) -> str | None:
     """行 line を読んだ後の、開いているコードブロックの囲みの字（無ければ None）。fence は読む前の物。"""
     f = FENCE.match(line)
     if not fence:
@@ -312,7 +330,7 @@ def _fence_after(fence, line):
     return None if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) else fence
 
 
-def _heading_of(line, items):
+def _heading_of(line: str, items: Container[str]) -> tuple[int, str] | None:
     """見出しの行なら (深さ, 項目の名前)、そうでなければ None。# の後ろに空白の無い行は、決まった項目 items の名前のときだけ見出しに読む。"""
     h = HEADING.match(line)
     if h and h.group(2):
@@ -321,7 +339,7 @@ def _heading_of(line, items):
     return (len(t.group(1)), canon(t.group(2))) if t and canon(t.group(2)) in items else None
 
 
-def _label_of(names):
+def _label_of(names: Iterable[str]) -> re.Pattern[str] | None:
     """行の頭の札（`結論: …`）の正規表現。names（決まった項目）が無ければ None。"""
     known = set(names) | {old for old, new in ITEM_ALIASES.items() if new in names}
     if not known:
@@ -331,14 +349,16 @@ def _label_of(names):
     return re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?({alt})(?:\*\*)?\s*[:：]\s*(.*)$")
 
 
-def parse(text, names=()):
+def parse(text: str, names: Iterable[str] = ()) -> dict[str, str]:
     """要約の本文（頭書きを除いた物）から {項目: 本文}。項目は見出し（`## 結論`）で始まり、次の同じか浅い見出しまで続く（深い見出しと
     コードブロックの中は本文）。見出しの名前は決まった項目でなくても落とさない（決まった項目の外の見出しのセクションを、知らせずに落として
     送っていた。タスク番号 6a65a9）。names（決まった項目）だけは行の頭の札（`結論: …`）でも始められる。前の名前・英語の名前で書いた物は今の
     名前で返す。最初の項目の前に字が在れば、それを PREAMBLE の鍵で返す（送る側が止める）。"""
     label = _label_of(names)
     items = set(names) | {OPEN}   # 深さに依らず項目を始める見出し（「# 結果報告」の下の「## 結論」も、「### 未解決の質問」も項目にする）
-    out, cur, level, fence = {PREAMBLE: []}, PREAMBLE, 0, None
+    out: dict[str, list[str]] = {PREAMBLE: []}
+    fence: str | None = None
+    cur, level = PREAMBLE, 0
     for line in text.splitlines():
         before, fence = fence, _fence_after(fence, line)
         if not before and not fence:   # コードブロックの中と囲みの行は本文
@@ -359,7 +379,7 @@ def parse(text, names=()):
     return got
 
 
-def check(items, required):
+def check(items: Mapping[str, str], required: Iterable[str]) -> list[str]:
     """欠けている項目の訳の並び（空ならそろっている）。"""
     out = []
     for name in required:
@@ -375,7 +395,7 @@ def check(items, required):
     return out
 
 
-def summary_text(items, required):
+def summary_text(items: Mapping[str, str], required: Sequence[str]) -> str:
     """受信箱に置く要約の本文（項目の順は必須の並び、その後に書かれた順）。"""
     order = list(required) + [k for k in items if k not in required]
     return "\n\n".join(f"## {k}" + (f"\n{items[k]}" if items[k] else "") for k in order if k in items)

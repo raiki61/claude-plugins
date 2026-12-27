@@ -11,6 +11,8 @@
 どの道でも依頼元が決まらない（窓口の会話が開いていない・会話の外から --call した）ときは、ツールの役の名前を依頼元にする（orders.ask の tool_boss）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import dataclasses
 import io
@@ -33,6 +35,14 @@ import toolplace
 import deliver_target
 from nodes import deliver, role, tools, tree
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from asktypes import StartDept
+    from collections.abc import Mapping
+    from companytypes import Info, Shape, Tool
+    from taskcore.viewtypes import LogRow
+    from wiring import Ports
+
 CALLED = 3   # 片づかず AI に回した --call の終了の値
 # ツールの入力のうち、空打ち（知らせる物を出すだけで、覚えず何も打たない）を頼む鍵。この鍵が true の呼びは、片づかなくても AI に回さない
 # （ツールは知らせる物が在ると 1 で終わるので、回すと空打ちのたびに部署が立つ）
@@ -47,10 +57,10 @@ class Company:
     走らせる場所・役・回す先の宛先（会社/役）の 3 つを一度に決める。"""
     root: str
     name: str
-    shape: dict
+    shape: Shape
 
     @classmethod
-    def read(cls, root, info):
+    def read(cls, root: str, info: Info) -> Company:
         """代表の clone のルートと、会社の形を読んだ答え info（tree.read_info）から。"""
         return cls(root, tree.company_name(root, info), roleload.load(info["path"], info["text"]))
 
@@ -62,11 +72,11 @@ class Request:
     tool: str
     value: typing.Any
 
-    def fields(self):
+    def fields(self) -> LogRow:
         """ログの行に書く鍵。"""
         return {"role": self.role, "tool": self.tool, "input": self.value}
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.role}/{self.tool}"
 
 
@@ -74,30 +84,30 @@ class Request:
 class Origin:
     """呼びの出どころ。cwd は打った場所（--call だけ。合図は会社のルートから呼ぶので None）。残りは合図だけ: boss は回すタスクの依頼元の属性の
     上書き、env はツールの環境に足す変数、causes は回すタスクのログの親に足すタスク番号の並び（束の合図。fire）。"""
-    cwd: str = None
-    boss: dict = None
-    env: dict = None
-    causes: tuple = ()
+    cwd: str | None = None
+    boss: Mapping[str, str | None] | None = None
+    env: Mapping[str, str] | None = None
+    causes: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
 class Miss:
     """片づかなかった呼びの結果。tool はツールの定義（会社の形の [[roles.tools]]）、code は終了の値、tail は出力の終わり、ask_id は回すタスクの
     番号（外れの行の ask）。"""
-    tool: dict
+    tool: Tool
     code: int
     tail: str
     ask_id: str
 
 
-def tool_env():
+def tool_env() -> dict[str, str]:
     """ツールに渡す環境。ツールが works-dispatch を打ち返せるよう（--queue-run で --land と同じ列に並ぶなど）、今走っている dispatch.py の
     パスを WORKS_DISPATCH に、それを走らせている Python を WORKS_DISPATCH_PYTHON に入れる。"""
     return {**deliver.child_env(), WORKS_DISPATCH: str(pathlib.Path(__file__).resolve().with_name("dispatch.py")),
             WORKS_DISPATCH_PYTHON: sys.executable}
 
 
-def run_tool(command, cwd, value, env=None):
+def run_tool(command: str, cwd: str, value: object, env: Mapping[str, str] | None = None) -> tuple[int, str, str]:
     """ツールを cwd で走らせる（シェルの字）。入力の JSON を標準入力に渡す。env はツールの環境に足す変数。
     (終了の値, 標準出力, 標準出力と標準エラー)。"""
     p = subprocess.run(command, shell=True, cwd=cwd, input=json.dumps(value, ensure_ascii=False), capture_output=True,
@@ -105,7 +115,7 @@ def run_tool(command, cwd, value, env=None):
     return p.returncode, p.stdout or "", (p.stdout or "") + (p.stderr or "")
 
 
-def _company_root(target, ports, cwd, config_path):
+def _company_root(target: str, ports: Ports, cwd: str, config_path: str | None) -> tuple[tuple[str, str, str, Info], None] | tuple[None, str]:
     """「会社/役」の会社の (代表の clone のルート, 会社の名前, 役) か、止める訳。会社を省けば打った場所の会社。"""
     company, sep, name = target.strip().rpartition("/")
     if not name:
@@ -132,7 +142,7 @@ def _company_root(target, ports, cwd, config_path):
     return (root, tree.company_name(root, info), name, info), None
 
 
-def _input(text):
+def _input(text: str | None) -> tuple[object, str | None]:
     """--input の字（JSON の字か @ファイル。省けば {}）を読む。(値, 訳か None)。"""
     raw = text or "{}"
     try:
@@ -143,7 +153,7 @@ def _input(text):
         return None, f"入力を JSON として読めない（{e}）"
 
 
-def _place_failed(inbox, req, ports, error):
+def _place_failed(inbox: str, req: Request, ports: Ports, error: Exception) -> tuple[int, list[str]]:
     """ツールを走らせる場所を作れなかった (終了の値 1, 出す行の並び)。失敗の行をログに残す。"""
     lines = [f"止めた: ツールを走らせる場所を作れない（{error}）"]
     try:   # ログにも書けないときは行で知らせ、合図の残りのツールを止めない
@@ -154,24 +164,26 @@ def _place_failed(inbox, req, ports, error):
     return 1, lines
 
 
-def _find(company, req):
+def _find(company: Company, req: Request) -> tuple[Tool | None, str | None]:
     """呼び req のツールの定義。(定義か None, 止める訳か None)。役にそのツールが無い・入力が形に合わないなら止める。"""
     found, why = tools.find(company.shape["roles"], req.role, req.tool)
-    if why:
+    if found is None:
         return None, why
     _, tool = found
     bad = tools.check_input(tool["inputSchema"], req.value)
     return tool, f"ツール {req} の入力が形に合わない: " + "、".join(bad) if bad else None
 
 
-def invoke(company, req, asks, origin=Origin()):
+def invoke(company: Company, req: Request, asks: autoask.AutoAsk, origin: Origin = Origin()) -> tuple[int, list[str]]:
     """会社 company（Company）のツールを 1 つ、呼び req（Request）で走らせ、片づかなければ asks（autoask.AutoAsk）で回す。
     (終了の値 0・3・1・2, 出す行の並び)。origin（Origin）は呼びの出どころ。"""
     tool, why = _find(company, req)
-    if why:
+    if why or tool is None:
         return 2, [f"止めた: {why}"]
     ports, cwd = asks.ports, origin.cwd or company.root
-    inbox = deliver.inbox_of(ports.git.common_dir(company.root))
+    common = ports.git.common_dir(company.root)
+    assert common is not None   # 代表の clone なので git の場所
+    inbox = deliver.inbox_of(common)
     try:
         with toolplace.place(company.root, inbox, tool, ports) as (here, note):
             code, out, both = run_tool(tool["command"], here, req.value, origin.env)
@@ -188,9 +200,9 @@ def invoke(company, req, asks, origin=Origin()):
             f"ツール {req} は片づかなかった（終了の値 {code}）が、空打ち（入力の {DRY_RUN} が true）なので AI に回さない"]
     out_tail = tools.tail(both)
     again = rerun_of(inbox, cwd, req, asks) if origin.boss is None else None
-    ask_id = None if again else deliver.new_id(ports.now())
-    deliver.log(inbox, {"kind": "miss", **req.fields(), "code": code, "tail": out_tail,
-                        "at": ports.now(), **({"rerun_of": again} if again else {"ask": ask_id})})
+    ask_id = "" if again else deliver.new_id(ports.now())
+    tied: LogRow = {"rerun_of": again} if again else {"ask": ask_id}
+    deliver.log(inbox, {"kind": "miss", **req.fields(), "code": code, "tail": out_tail, "at": ports.now(), **tied})
     if again:
         # 片づかずに回ったタスクを受けた部署が、そのタスクの中で同じ入力を打ち直した: 回すと同じタスクがもう 1 つ積まれるので、失敗を打った会話に返す
         return 1, [f"ツール {req} は片づかなかった（終了の値 {code}）。この会話が受けているタスク（タスク番号 {again}）が、"
@@ -198,18 +210,18 @@ def invoke(company, req, asks, origin=Origin()):
     return hand_over(company, req, Miss(tool, code, out_tail, ask_id), asks, dataclasses.replace(origin, cwd=cwd))
 
 
-def rerun_of(inbox, cwd, req, asks):
+def rerun_of(inbox: str, cwd: str, req: Request, asks: autoask.AutoAsk) -> str | None:
     """打った場所 cwd が受けている、まだ結果報告していないタスク（ログの cause と同じ物）が、呼び req が片づかずに回ったタスク
     （外れの行の ask がその番号で、role・tool・input が同じ）なら、その番号。でなければ None。入力は JSON の値で比べる（鍵の順は見ない）。"""
     held = askboss.cause_of(asks.args, cwd, asks.ports)
     if not held:
         return None
-    hit = any(r.get("kind") == "miss" and r.get("ask") == held and Request(r.get("role"), r.get("tool"), r.get("input")) == req
+    hit = any(r.get("kind") == "miss" and r.get("ask") == held and (r.get("role"), r.get("tool"), r.get("input")) == (req.role, req.tool, req.value)
               for r in deliver.records(inbox))
     return held if hit else None
 
 
-def _hand_to(company, req, tool, asks):
+def _hand_to(company: Company, req: Request, tool: Tool, asks: autoask.AutoAsk) -> tuple[str, str | None]:
     """片づかなかったツールの仕事の宛て方。(--ask の宛先, 立てる部署の名前。立っている部署に積むか、名前を orders.ask が決めるなら None)。
     herdr を読めない・宛先が決まらなければ term.Error か DeliverError。"""
     to, ports = tool["fallback_role"], asks.ports
@@ -226,11 +238,14 @@ def _hand_to(company, req, tool, asks):
     return f"{company.name}/{to}", tools.auto_name(req.role, tool)
 
 
-def hand_over(company, req, miss, asks, origin):
+def hand_over(company: Company, req: Request, miss: Miss, asks: autoask.AutoAsk, origin: Origin) -> tuple[int, list[str]]:
     """片づかなかった呼び req の仕事を、回す役へのタスクに変えて --ask に渡す。(終了の値, 出す行)。miss（Miss）は片づかなかった結果。
     origin.causes はタスクの行の causes（ログの親のタスク〔cause〕に並べて結ぶタスク）。"""
     tool, git = miss.tool, asks.ports.git
-    caller_inbox = deliver.inbox_of(git.common_dir(origin.cwd) or git.common_dir(company.root))
+    assert origin.cwd is not None   # invoke が打った場所か会社のルートを入れて渡す
+    common = git.common_dir(origin.cwd) or git.common_dir(company.root)
+    assert common is not None   # 代表の clone なので git の場所
+    caller_inbox = deliver.inbox_of(common)
     brief = deliver.put(caller_inbox, f"{miss.ask_id}-call.md", tools.miss_text(req.role, tool, req.value, miss.code, miss.tail))
     said_miss = f"ツール {req} は片づかなかった（終了の値 {miss.code}）"
     try:
@@ -256,11 +271,11 @@ def hand_over(company, req, miss, asks, origin):
     return CALLED, [f"{head}: タスク番号 {miss.ask_id}" + (f"（部署 {ns.task} を立てた）" if dept else "")] + [f"  {x}" for x in told]
 
 
-def call(a, ports, cwd, task):
+def call(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
     """--call。終了の値（0 片づいた・3 AI に回した・1 回せなかったか、打ち直しか空打ちなので回さなかった・2 使い方の誤り）。"""
     target, tool_name = a.call
     got, why = _company_root(target, ports, cwd, a.config)
-    if why:
+    if got is None:
         print(f"止めた: {why}")
         return 2
     root, _, role_name, info = got
@@ -273,7 +288,7 @@ def call(a, ports, cwd, task):
     notes = [f"注記: {p}" for p in info.get("problems", []) + company.shape["problems"]]
     if a.dry_run:
         found, why = tools.find(company.shape["roles"], role_name, tool_name)
-        if why:
+        if found is None:
             print("\n".join(notes + [f"止めた: {why}"]))
             return 2
         _, tool = found

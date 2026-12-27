@@ -3,9 +3,12 @@
 起動し直す所は movelaunch、会話の終え方は movestop が持つ。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import rolelaunch  # noqa: E402
@@ -15,6 +18,14 @@ import movetext  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, role  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    import argparse
+
+    import movestop
+    from accounttypes import MoveChoice
+    from roster import Survey
+    from wiring import Ports
+
 
 @dataclasses.dataclass(frozen=True)
 class _Look:
@@ -22,33 +33,34 @@ class _Look:
     accounts.early の返り。無ければ None）・使えるアカウントの名前（roomy。順位の順）。"""
     now_key: str
     was: str
-    early: dict | None
-    roomy: list
+    early: MoveChoice | None
+    roomy: list[str]
 
     @property
-    def changed(self):
+    def changed(self) -> bool:
         """起動の設定が、起動したときから替わったか。"""
         return self.now_key != self.was
 
     @property
-    def leaving(self):
+    def leaving(self) -> bool:
         """ほかのアカウントへ移す先が在るか。"""
         return bool(self.early and self.early["to"])
 
-    def pick(self, old):
+    def pick(self, old: str | None) -> tuple[str, str]:
         """起動し直すアカウントと、その訳（ログの why）。早めに移す先が在ればそこ、無ければ今のアカウント old（空きが無ければ順の先頭）。"""
-        if self.leaving:
+        if self.early and self.early["to"]:
             return self.early["to"], movetext.EARLY
         return old if old in self.roomy else self.roomy[0], movetext.CHANGED if self.changed else movetext.SAME
 
-    def dry_why(self, why):
+    def dry_why(self, why: str) -> str:
         """--dry-run で言う、起動し直す訳。"""
         if why == movetext.EARLY:
+            assert self.early is not None   # この訳は、早めに移す先が在るときだけ pick が選ぶ
             return f"{movetext.EARLY}: {self.early['why']}"
         return movetext.SAME if why == movetext.SAME else f"{movetext.CHANGED}: {self.was} → {self.now_key}"
 
 
-def restart(command, survey, target):
+def restart(command: movelaunch.Command, survey: Survey, target: movestop.Target) -> int:
     """--if-changed。new の部署か、区切りと印した（--rest）部署・窓口を、会社の形の起動の設定が起動したときと違えば
     起動し直す。ほかのアカウントへ移す訳（accounts.early。使用率の控えは取り直してから読む）が在れば、区切りの印の無い部署と窓口も
     移す（待ち受けのターンの終わりの移す段。--mid-task なら、使用率の目安の腕では移さない）。終了の値。"""
@@ -82,18 +94,18 @@ def restart(command, survey, target):
     return movelaunch.relaunch(command, survey, target, movelaunch.Order(chosen, why, early_why=early["why"] if early else None))
 
 
-def _fresh_shape(a, ports, survey, target):
+def _fresh_shape(a: argparse.Namespace, ports: Ports, survey: Survey, target: movestop.Target) -> Survey:
     """会社の形を origin の既定のブランチから取り直し、取り直せなかった訳を注記に足した survey。--dry-run では取り直さない。"""
     note = None if a.dry_run else provision.refresh_shape(target.root, ports.git)
     return survey._replace(notes=survey.notes + [note]) if note else survey
 
 
-def _mid_talk(target):
+def _mid_talk(target: movestop.Target) -> bool:
     """会話の流れの途中かもしれないか（会話を引き継ぐ部署か窓口で、区切りの印〔--rest〕が無い）。"""
     return not target.attrs.rest and (target.head or target.attrs.fresh != role.FRESH)
 
 
-def _restart_refused(a, ports, survey, target):
+def _restart_refused(a: argparse.Namespace, ports: Ports, survey: Survey, target: movestop.Target) -> int | None:
     """--if-changed を始める前の確かめ。起動し直せない・起動し直さない形なら終了の値、続けてよければ None。"""
     if a.if_limited or a.account:
         print("止めた: --if-changed は --if-limited・--account と一緒に使わない（アカウントは今の物を先に選ぶ）")
@@ -109,10 +121,11 @@ def _restart_refused(a, ports, survey, target):
     return None
 
 
-def _restart_ranked(a, ports, survey, target):
+def _restart_ranked(a: argparse.Namespace, ports: Ports, survey: Survey, target: movestop.Target) -> tuple[list[str], MoveChoice | None]:
     """使用率を読み直してアカウントを並べ、ほかのアカウントへ移す先を決める（待ち受けの wake_move.judge と同じ accounts.early）。
     (使えるアカウントの名前〔順位の順〕, 移す見立て)。移さなかった訳はログに 1 度だけ残す。"""
     cfg, attrs, old = survey.cfg, target.attrs, target.old
+    assert cfg is not None   # 設定を読めない回は _restart_refused が先に止める
     metered = [x.name for x in cfg.accounts if x.limits]
     if not a.dry_run:
         ports.refresh_limits(cfg, metered)
@@ -133,7 +146,7 @@ def _restart_ranked(a, ports, survey, target):
     return [r["name"] for r in ranked if r["eligible"] or r["name"] == old and r.get("named_ok")], early
 
 
-def _stays(look, target):
+def _stays(look: _Look, target: movestop.Target) -> tuple[str | None, bool]:
     """起動し直さない形の見分け。(起動し直さない訳か None, 名指しの印 company.move-to を外すか)。"""
     old, early = target.old, look.early
     again = target.attrs.move_to == old and old is not None   # --move が今のアカウントを名指したが、ターンの途中で起動し直せなかった

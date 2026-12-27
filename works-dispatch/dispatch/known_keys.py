@@ -11,6 +11,13 @@ https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation �
 鍵を足す・外すときは、読む側と一緒にここを直す（試験 test_known_keys が今の会社の形の見本で、知らない鍵が 0 件かを確かめる）。
 """
 
+from __future__ import annotations
+
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
+
 # 役の [roles.settings] と受け持ちの settings の中で、Claude Code の設定でなく works-dispatch が読む鍵。起動するときは外し、
 # 中身に替えて渡す（autoCompactPercent は、その会話だけの環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE。rolelaunch.chat_settings。
 # 形は rolelaunch.compact_problem が見る）
@@ -67,7 +74,7 @@ CONFIG_RETIRED = {
 }
 
 
-def odd(table, d, known=COMPANY, retired=COMPANY_RETIRED):
+def odd(table: str, d: object, known: Mapping[str, tuple[str, ...]] = COMPANY, retired: Mapping[str, Mapping[str, str]] = COMPANY_RETIRED) -> list[tuple[str, str | None]]:
     """表 d（dict）の鍵のうち、知らない物と外した物。[(鍵, 外した鍵なら行き先・知らない鍵なら None)]。書いた順。d が表でなければ空。"""
     if not isinstance(d, dict):
         return []
@@ -75,30 +82,30 @@ def odd(table, d, known=COMPANY, retired=COMPANY_RETIRED):
     return [(k, gone.get(k)) for k in d if k not in known[table]]
 
 
-def say(where, key, gone):
+def say(where: str, key: str, gone: str | None) -> str:
     """知らない鍵か外した鍵の注記の 1 行。外した鍵は、知らない鍵と分けて行き先を添える。"""
     if gone:
         return f"{where}: 外した鍵 {key} は読まない（{gone}）"
     return f"{where}: 知らない鍵 {key}（読まない。書き間違いか、この版の知らない鍵）"
 
 
-def _rows(raw, key):
+def _rows(raw: Mapping[str, object], key: str) -> list[object]:
     got = raw.get(key, [])
     return got if isinstance(got, list) else []
 
 
-def _notes(where, table, row):
+def _notes(where: str, table: str, row: object) -> list[str]:
     """表 row（known_keys の表の名前 table）の、知らない鍵と外した鍵の注記の並び。"""
     return [say(where, k, g) for k, g in odd(table, row)]
 
 
-def _entry(path, table, i, row):
+def _entry(path: str, table: str, i: int, row: object) -> str:
     """並びの表の i 件目の、注記に書く場所（`<path>: roles[0]（調べ）`）。"""
-    named = isinstance(row, dict) and isinstance(row.get("name"), str)
-    return f"{path}: {table}[{i}]" + (f"（{row['name']}）" if named else "")
+    name = row.get("name") if isinstance(row, dict) else None
+    return f"{path}: {table}[{i}]" + (f"（{name}）" if isinstance(name, str) else "")
 
 
-def company(raw, path):
+def company(raw: Mapping[str, object], path: str) -> list[str]:
     """会社の形の全部の表の、知らない鍵と外した鍵の注記の並び。形の違う表（並びのはずが表など）は、読む側が problems に書くのでここでは見ない。"""
     out = _notes(path, "", raw)
     for i, r in enumerate(_rows(raw, "roles")):
@@ -121,7 +128,7 @@ def company(raw, path):
 ALL = object()   # land の role に渡す、[land.roles.<役>] を全部見る印（会社の形の全体を見るとき）
 
 
-def land(raw, path, role=ALL):
+def land(raw: object, path: str, role: object = ALL) -> list[str]:
     """[land] の表（raw）の、知らない鍵と外した鍵の注記の並び。role に役の名前を渡せば、[land.roles.<役>] はその役の物だけ見る（取り込みに
     効く物）。役の無い部署（None）は、どの役の物も見ない（land.read_rules がどの役の物も重ねないのと同じ）。"""
     if not isinstance(raw, dict):

@@ -17,6 +17,8 @@
 ここに在るのは、決まりを読む・ゲートに出す・PR を出す・メインブランチへ入れる手。リベースは landrebase.py、点検の文は landcheck.py。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import pathlib
@@ -26,9 +28,16 @@ import tomllib
 
 import known_keys
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from companytypes import AfterCall, LandField, LandRules
+    from gittypes import Git
+    from landtypes import GateVerdict
+    from porttypes import Gh, Run
+
 MODES = ("ff-after-ci", "pr", "none")
 GATE_CHECK = "check"   # ゲートを CI でなくローカルの検証にする印
-FIELDS = ("mode", "gate", "check", "main", "pr_check")
+FIELDS: tuple[LandField, ...] = ("mode", "gate", "check", "main", "pr_check")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -37,28 +46,28 @@ class Hub:
     None）。gh のどの操作にも 3 つ揃えて渡す。"""
 
     repo: str
-    gh: typing.Any
-    env: dict | None = None
+    gh: Gh
+    env: Mapping[str, str] | None = None
 
 
-def _queue(raw, path, problems):
+def _queue(raw: object, path: str, problems: list[str]) -> str | None:
     """[land] の queue を読む。共通の .git の下に収まる相対のフォルダ（例 land-queue）だけを通し、ほかは problems に書く。"""
     if raw is None:
         return None
     parts = pathlib.PurePosixPath(raw.strip()).parts if isinstance(raw, str) and "\\" not in raw else ()
-    if not parts or parts[0] == "/" or ".." in parts:
+    if not isinstance(raw, str) or not parts or parts[0] == "/" or ".." in parts:
         problems.append(f"{path}: land.queue は共通の .git の下のフォルダの相対の名前（例 land-queue）")
         return None
     return raw.strip()
 
 
-def _after(raw, path, problems, name="land.after"):
+def _after(raw: object, path: str | None, problems: list[str], name: str = "land.after") -> list[AfterCall]:
     """[[land.after]]（メインブランチに入れた後に呼ぶツールの並び。タスク番号の設計 5.5）を読む。形の違う項目は problems に書いて外す。
     name は注記に出す表の名前（[[task.after]] も同じ形で読む。aftercalls.task_rules）。"""
     if not isinstance(raw, list):
         problems.append(f"{path}: {name} が表の並び（[[{name}]]）で無い")
         return []
-    out = []
+    out: list[AfterCall] = []
     for i, x in enumerate(raw):
         if not (isinstance(x, dict) and all(isinstance(x.get(k), str) and x[k].strip() for k in ("role", "tool"))
                 and isinstance(x.get("input", {}), dict)):
@@ -68,7 +77,7 @@ def _after(raw, path, problems, name="land.after"):
     return out
 
 
-def _batch(raw, path, problems):
+def _batch(raw: object, path: str, problems: list[str]) -> int:
     """[land] の batch（1 回のゲートでまとめて入れるブランチの本数の上限。束の設計 4.4）を読む。省けば 1（束にしない）。
     1 以上の整数だけを通し、ほかは problems に書く。"""
     if raw is None:
@@ -79,7 +88,7 @@ def _batch(raw, path, problems):
     return raw
 
 
-def _baselines(raw, path, problems):
+def _baselines(raw: object, path: str, problems: list[str]) -> list[str]:
     """[land] の baselines（検査の基準のファイルの並び。リポジトリのルートからの相対）を読む。省けば空。空でない文字列の並びだけを通す。"""
     if raw is None:
         return []
@@ -89,17 +98,17 @@ def _baselines(raw, path, problems):
     return [x.strip() for x in raw]
 
 
-def read_rules(path, role=None, text=None):
+def read_rules(path: str | None, role: str | None = None, text: str | None = None) -> LandRules:
     """会社の形のファイルの [land] の表を読み、役 role の [land.roles.<役>] を上に重ねる。text を渡せば、それを中身として読む
     （tree.read_info が読んだ物。path は注記に出す場所の札）。{mode, gate, check, main, pr_check, problems}。ファイルが無い・表が
     無ければ mode は none。pr_check は PR を人に渡す前に走らせるコマンド（prcheck.py。書かなければ None で、何も求めない）。
     queue（メインブランチへ入れる列の置き場。共通の .git の下のフォルダの名前。nodes/landqueue.py）は頂きの [land] にだけ書ける
     （列は clone ごとに 1 つなので、役で替えない）。batch（束の上限。_batch）と baselines（検査の基準のファイル。loosened）も同じく頂きの
     [land] にだけ書ける。"""
-    out = {"mode": "none", "gate": None, "check": None, "main": None, "pr_check": None, "queue": None, "batch": 1, "after": [],
+    out: LandRules = {"mode": "none", "gate": None, "check": None, "main": None, "pr_check": None, "queue": None, "batch": 1, "after": [],
            "baselines": [], "problems": []}
     raw = _land_table(path, text, out)
-    if raw is None:
+    if raw is None or not path:
         return out
     out["problems"] += known_keys.land(raw, path, role)
     out["after"] = _after(raw.get("after", []), path, out["problems"])
@@ -110,14 +119,14 @@ def read_rules(path, role=None, text=None):
         out["problems"].append(f"{path}: land.batch を 2 以上にするなら land.queue（列の置き場）が要る（束は列で待つ札から作る）")
     layers = [raw]
     roles = raw.get("roles", {})
-    if role and isinstance(roles, dict) and isinstance(roles.get(role), dict):
-        layers.append(roles[role])
+    if role and isinstance(roles, dict) and isinstance(layer := roles.get(role), dict):
+        layers.append(layer)
     _layer_fields(layers, path, out)
     _check_mode(path, out)
     return out
 
 
-def _land_table(path, text, out):
+def _land_table(path: str | None, text: str | None, out: LandRules) -> dict[str, object] | None:
     """会社の形のファイルの [land] の表。読まずに止める（ファイルが無い・表が無い・読めない・表で無い）ときは None で、読めない・表で無いは
     out の problems に書く。"""
     if not path or text is None and not os.path.isfile(path):
@@ -139,18 +148,19 @@ def _land_table(path, text, out):
     return raw
 
 
-def _layer_fields(layers, path, out):
+def _layer_fields(layers: Iterable[Mapping[str, object]], path: str, out: LandRules) -> None:
     """頂きの [land]、続けて役の [land.roles.<役>] の順に、文字列の項目（FIELDS）を out に重ねる。空・文字列でなければ problems に書く。"""
     for layer in layers:
         for k in FIELDS:
             if k in layer:
-                if isinstance(layer[k], str) and layer[k].strip():
-                    out[k] = layer[k].strip()
+                value = layer[k]
+                if isinstance(value, str) and value.strip():
+                    out[k] = value.strip()
                 else:
                     out["problems"].append(f"{path}: land の {k} が空でない文字列で無い")
 
 
-def _check_mode(path, out):
+def _check_mode(path: str, out: LandRules) -> None:
     """land.mode と、ff-after-ci のときの land.gate・land.check の整合を確かめ、違えば out の problems に書く。"""
     if out["mode"] not in MODES:
         out["problems"].append(f"{path}: land.mode は {'・'.join(MODES)} のどれか（{out['mode']} は知らない）")
@@ -163,18 +173,18 @@ def _check_mode(path, out):
             out["problems"].append(f"{path}: land.gate は check か、固定の頭の後ろに /* を付けたブランチの形（例 release/*）")
 
 
-def gate_branch(gate, name, branch):
+def gate_branch(gate: str, name: str | None, branch: str) -> str:
     """ゲートのブランチの名前。* に部署の名前を入れる。名前がブランチの名前に使えない字を含めば、部署のブランチの / を - にした物を入れる。"""
     part = name if name and re.fullmatch(r"[A-Za-z0-9._-]+", name) else branch.replace("/", "-")
     return gate.replace("*", part)
 
 
-def publish(source, sha, ref, g):
+def publish(source: str, sha: str, ref: str, g: Git) -> None:
     """候補の commit を origin のゲートのブランチへ出す（前に出した物は上書きする。ゲートのブランチは取り込みのコマンドの持ち物）。"""
     g.push(source, sha, ref, force=True)
 
 
-def ci_on(root, gate):
+def ci_on(root: str, gate: str) -> bool:
     """ゲートのブランチの頭（release/* なら release/）を、root の GitHub Actions の設定（.github/workflows）のどれかが書いているか。
     書いていなければ、ゲートのブランチに push しても run が起きないので待たない（待つ回数に上限を置かないため、先に確かめる）。
     YAML を読まずに字の一致で見る。標準ライブラリに YAML を読む物が無く、どのワークフローが起きるかを答える GitHub の API も無い
@@ -186,13 +196,13 @@ def ci_on(root, gate):
     return any(head in f.read_text(encoding="utf-8", errors="replace") for f in files)
 
 
-def wait_gate(hub, ref, sha, pause=lambda: None):
+def wait_gate(hub: Hub, ref: str, sha: str, pause: Callable[[], object] = lambda: None) -> GateVerdict:
     """そのブランチのその commit の run が現れるまで見に行き（回数に上限を置かない。CI が起きる設定は ci_on で先に確かめる）、
     現れた run を全部（ゲートのブランチを書いたワークフローが複数在れば、1 つの push で run も複数起きる）終わりまで待つ。
     ワークフローごとの run は並びに載るのが数秒ずれることがあるので、待ち終えたら一息おいて並びを読み直し、新しい run が出ていればそれも待つ（その読み直しより遅れて出た run は見ない）。
     {result: green・red, run}。run は赤ければ最初の赤の run、緑なら一番新しい run。job が全部飛んだ run（skipped）と neutral は
     赤と数えない（GitHub は飛んだ job を成功と数える）が、success の run が 1 つも無ければ赤。"""
-    done = {}
+    done: dict[int, Run] = {}
     while True:
         got = hub.gh.runs_for(hub.repo, ref, sha, env=hub.env)
         new = [r for r in got if r.get("id") not in done]
@@ -210,22 +220,22 @@ def wait_gate(hub, ref, sha, pause=lambda: None):
     return {"result": "red" if red else "green", "run": (red or green)[0]}
 
 
-def advance(source, main, sha, g):
+def advance(source: str, main: str, sha: str, g: Git) -> None:
     """origin のメインブランチを sha へ fast-forward して push する（origin が先に進んでいれば git が断る。GitError）。"""
     g.push(source, sha, main)
 
 
-def advance_local(source, main, sha, g):
+def advance_local(source: str, main: str, sha: str, g: Git) -> str:
     """ローカルのメインブランチを sha へ fast-forward だけする（取り直さない）。gitx.advance_branch の値を返す。"""
     return g.advance_branch(source, main, sha)
 
 
-def drop_gate(source, ref, g):
+def drop_gate(source: str, ref: str, g: Git) -> str:
     """入れた後のゲートのブランチを origin から消す。"""
     return g.drop_remote(source, ref)
 
 
-def _drop_one(source, b, landed, g, open_pr):
+def _drop_one(source: str, b: str, landed: str, g: Git, open_pr: Callable[[str], str | None]) -> str | None:
     """入れたブランチ b を origin から消し、出す行を返す。origin に無ければ None。"""
     try:
         tip = g.remote_rev(source, b)
@@ -248,7 +258,7 @@ def _drop_one(source, b, landed, g, open_pr):
     return f"origin の {b} を消した（中身はメインブランチに入った）"
 
 
-def drop_landed(source, branches, landed, g, open_pr):
+def drop_landed(source: str, branches: Iterable[str | None], landed: str, g: Git, open_pr: Callable[[str], str | None]) -> list[str]:
     """入れたブランチ branches を origin から消す（GitHub がマージした PR の head のブランチを消すのと同じ片付け。--land は PR をマージせずに
     メインブランチを進めるので、GitHub は消さない。2026-12-12 に claude-plugins の origin に、メインブランチの祖先の work/* が 93 本残っていた。
     タスク番号 9536d9）。消すのは、origin の先頭が入れた commit landed の祖先で（origin のブランチの commit が全部メインブランチに在る）、
@@ -258,7 +268,7 @@ def drop_landed(source, branches, landed, g, open_pr):
     return [line for line in lines if line is not None]
 
 
-def offer_pr(source, branch, main, g, hub):
+def offer_pr(source: str, branch: str, main: str, g: Git, hub: Hub) -> tuple[str, str, str | None]:
     """部署のブランチを origin に出し、メインブランチへの PR を出す。(PR の URL, どうしたか, その PR のマージ先) を返す。
     どうしたかは made（新しく出した）・reused（そのブランチからメインブランチへの開いた PR が既に在り、push だけした。2 回目の --land。
     GitHub は同じ head と base の開いた PR を 2 つ作らせず、gh pr create が already exists で断るため）・stacked（メインブランチへの開いた PR は
@@ -266,17 +276,20 @@ def offer_pr(source, branch, main, g, hub):
     stacked で新しく出さないのは、gh pr create が同じ head でもマージ先が違えば 2 つ目の PR を作り、部署が積み重ねた PR とは別に、
     持ち主が見ていないメインブランチへの PR が立つため（2026-11-28、example-app の #3098〔マージ先は #3096 のブランチ〕と同じブランチから
     main への #3112 が立った。タスク a82db6）。push はする（その PR に今の commit が載る。2 回目の --land と同じ）。"""
-    g.push(source, g.rev(source, f"refs/heads/{branch}"), branch)
+    tip = g.rev(source, f"refs/heads/{branch}")
+    if tip is None:
+        raise g.GitError(f"{source} にブランチ {branch} が無いので push できない")
+    g.push(source, tip, branch)
     had = hub.gh.pr_for_branch(hub.repo, branch, env=hub.env, base=main)   # マージ先で絞る（ほかのマージ先の開いた PR が先に選ばれないように）
-    if had and had.get("state") == "OPEN" and had.get("base") == main and had.get("url"):
-        return had["url"], "reused", main
+    if had and had.get("state") == "OPEN" and had.get("base") == main and (url := had.get("url")):
+        return url, "reused", main
     other = hub.gh.pr_for_branch(hub.repo, branch, env=hub.env)   # マージ先で絞らない（開いた PR が有れば、それを先に返す）
-    if other and other.get("state") == "OPEN" and other.get("url"):
-        return other["url"], "stacked", other.get("base")
+    if other and other.get("state") == "OPEN" and (url := other.get("url")):
+        return url, "stacked", other.get("base")
     return hub.gh.create_pr(hub.repo, branch, main, env=hub.env), "made", main
 
 
-def stacked_text(branch, url, base, main):
+def stacked_text(branch: str, url: str, base: str | None, main: str) -> str:
     """offer_pr が stacked を返したときに --land が出す、止めた訳と次の手。"""
     return (f"止めた: ブランチ {branch} には、マージ先が {base or '-'}（メインブランチ {main} でない）の開いた PR {url} が既に在るので、"
             f"{main} への PR は出していない（ブランチの push だけした。その PR に今の commit が載る）。次のどちらかを選ぶ:\n"
@@ -286,16 +299,24 @@ def stacked_text(branch, url, base, main):
             f"レビューのコメントが古くなることがある）。替えた後に --land を打ち直す")
 
 
-def stage(source, path, sha, g):
+def stage(source: str, path: str, sha: str, g: Git) -> None:
     """束で部署のブランチを重ねる一時の場所を sha で作る。"""
     g.add_detached(source, path, sha)
 
 
-def unstage(source, path, g):
+def unstage(source: str, path: str, g: Git) -> None:
     g.remove_detached(source, path)
 
 
-def refresh(source, main, g):
+def refresh(source: str, main: str, g: Git) -> str | None:
     """origin のメインブランチを取り直し、その commit を返す。"""
     g.fetch(source, main)
     return g.rev(source, f"refs/remotes/origin/{main}")
+
+
+def main_tip(source: str, main: str, g: Git) -> str:
+    """refresh の、commit が要る段の口。取り直しが通っても origin/<メインブランチ> の控えが無い clone（控えを作らない fetch の設定）では、git の誤りで止める。"""
+    tip = refresh(source, main, g)
+    if tip is None:
+        raise g.GitError(f"{source} に origin/{main} の控えが無い（remote.origin.fetch の設定が {main} を取らない）")
+    return tip

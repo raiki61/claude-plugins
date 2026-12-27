@@ -2,6 +2,8 @@
 裏で走る Bash の数。会話の一覧や会話の記録は claudex.py と claudex_talk.py。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import re
@@ -11,6 +13,11 @@ import typing
 
 from kit import cmdrun
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from kit.cmdrun import Runner
+    from talktypes import StoppedShells
+
 
 _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
@@ -19,12 +26,12 @@ _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力�
 SNAPSHOT = "/shell-snapshots/snapshot-"
 
 
-def _is_claude(command):
+def _is_claude(command: str) -> bool:
     head = (command.split() or [""])[0]
     return os.path.basename(head) == "claude" or "/claude/versions/" in head
 
 
-def background_shells(me=None, runner=_default_runner):
+def background_shells(me: int | None = None, runner: Runner = _default_runner) -> int | None:
     """このフックを起動した Claude Code の会話が、裏で走らせている Bash（run_in_background）の数。分からなければ None。
     Stop フックの入力に裏の処理の一覧（background_tasks）の無い版のための代わり（一覧が在れば running_tasks がそちらを使う）。
     ターンが終わった時に会話のプロセスの子に残っている Bash のツールのシェル（コマンドに SNAPSHOT を含む）を数える。ターンの終わりには前で走らせた Bash は
@@ -55,7 +62,7 @@ STOP_SIGNALS = ((signal.SIGTERM, 12), (getattr(signal, "SIGKILL", signal.SIGTERM
 STOP_LOOK = 0.2   # 終わったかを見直す間の秒
 
 
-def _processes(runner):
+def _processes(runner: Runner) -> dict[int, tuple[int, int, str]] | None:
     """動いている処理の {番号: (親の番号, 処理の組の番号, コマンド)}。終わって親に拾われていない処理（状態 Z）は除く。ps を読めなければ None。"""
     try:
         p = runner(["ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,command="])
@@ -68,13 +75,13 @@ def _processes(runner):
             if len(r) == 5 and all(x.isdigit() for x in r[:3]) and not r[3].startswith("Z")}
 
 
-def _shell_of(command, mark):
+def _shell_of(command: str, mark: str) -> bool:
     """Bash のツールのシェルで、会話の TMPDIR が mark で終わるか。初めの export だけを見る（コマンドの字に、ほかの会話の置き場が出てもよい）。"""
     got = re.search(r"export TMPDIR=('[^']*'|[^\s;&]*)", command) if SNAPSHOT in command else None
-    return bool(got) and got.group(1).strip("'").endswith(mark)
+    return got is not None and got.group(1).strip("'").endswith(mark)
 
 
-def _shell_groups(procs, mark, mine):
+def _shell_groups(procs: Mapping[int, tuple[int, int, str]], mark: str, mine: set[int]) -> dict[int, set[int]]:
     """mark の会話のシェルごとの {シェルの番号: そのシェルと子孫の処理の組}。自分の組を作るコマンド（setsid など）が在るので、親子を
     たどれるうちに集める。mine（この処理とその親）の居る組は入れない。"""
     spared = {procs[pid][1] for pid in mine if pid in procs}
@@ -90,7 +97,7 @@ def _shell_groups(procs, mark, mine):
     return out
 
 
-def _send(group, sig):
+def _send(group: int, sig: int) -> None:
     os.killpg(group, sig)
 
 
@@ -98,12 +105,12 @@ def _send(group, sig):
 class Hands:
     """処理を止めるときに外へ伸ばす手。runner は ps を読む起動、kill(組の番号, 合図) は合図を送る、sleep(秒) は終わったかを見直すまで待つ。
     合図を送っては ps で読み戻すので、3 つは同じ処理の一覧を相手にする。"""
-    runner: typing.Callable = _default_runner
-    kill: typing.Callable = _send
-    sleep: typing.Callable = time.sleep
+    runner: Runner = _default_runner
+    kill: Callable[[int, int], object] = _send
+    sleep: Callable[[float], object] = time.sleep
 
 
-def _wait_groups(left, seconds, hands):
+def _wait_groups(left: set[int], seconds: float, hands: Hands) -> set[int]:
     """処理の組の番号の集合 left が消えるのを seconds 秒まで見て待ち、残った組を返す。ps を読めない回は前のままと見る。"""
     for _ in range(round(seconds / STOP_LOOK)):
         if not left:
@@ -115,7 +122,7 @@ def _wait_groups(left, seconds, hands):
     return left
 
 
-def stop_shells(mark, hands=Hands(), me=None, posix=os.name != "nt"):
+def stop_shells(mark: str, hands: Hands = Hands(), me: int | None = None, posix: bool = os.name != "nt") -> StoppedShells | None:
     """止めた会話が残した Bash のツールのシェルを、子孫の処理の組ごと止める。{"stopped": 子孫まで止まったシェルの数, "left": 止まらなかった組の番号の
     並び}。ps を読めない所（Windows など）では、残っているかも分からないので None。
 
@@ -139,7 +146,7 @@ def stop_shells(mark, hands=Hands(), me=None, posix=os.name != "nt"):
     return {"stopped": sum(not groups & left for groups in shells.values()), "left": sorted(left)}
 
 
-def ancestors(runner=_default_runner, pid=None):
+def ancestors(runner: Runner = _default_runner, pid: int | None = None) -> list[int]:
     """この処理（pid を渡せばその処理）から親をたどった pid の並び（自分を含む）。ps が通らなければ空。"""
     try:
         p = runner(["ps", "-A", "-o", "pid=,ppid="])
@@ -150,14 +157,15 @@ def ancestors(runner=_default_runner, pid=None):
         cols = line.split()
         if len(cols) == 2 and cols[0].isdigit() and cols[1].isdigit():
             parent[int(cols[0])] = int(cols[1])
-    chain, cur = [], os.getpid() if pid is None else pid
+    chain: list[int] = []
+    cur = os.getpid() if pid is None else pid
     while cur and cur not in chain:
         chain.append(cur)
-        cur = parent.get(cur)
+        cur = parent.get(cur, 0)
     return chain
 
 
-def running(pid, runner=_default_runner):
+def running(pid: int | str | None, runner: Runner = _default_runner) -> bool:
     """その番号の処理が今動いている Claude Code か（ps -p でコマンドを読む。番号が使い回されたほかの処理は数えない）。ps が通らない所
     （Windows）では分からないので False。"""
     if not str(pid or "").isdigit():
@@ -169,7 +177,7 @@ def running(pid, runner=_default_runner):
     return p.returncode == 0 and _is_claude((p.stdout or "").strip())
 
 
-def paused(pid, runner=_default_runner):
+def paused(pid: int | str | None, runner: Runner = _default_runner) -> str | None:
     """その番号の処理が一時停止（ps の状態 T。端末の Ctrl+Z などで止まった物）なら、その処理の端末の名前（ps の tty。macOS の s023 は
     ttys023 と書く。端末の無い処理は "-"）。動いているか、もう居ないか、分からなければ None。止まった Claude Code は /exit を受けない
     ので、--desk が終え方（fg で戻して /exit）を添えるのに使う（タスク番号 d46e09。ps の状態の字は https://man7.org/linux/man-pages/man1/ps.1.html の
@@ -187,7 +195,7 @@ def paused(pid, runner=_default_runner):
     return ("tty" + tty if re.fullmatch(r"s\d+", tty) else tty) if tty and tty not in ("?", "??") else "-"
 
 
-def elapsed(text):
+def elapsed(text: str) -> int | None:
     """ps の etime（[[日-]時:]分:秒）を秒に。読めなければ None。"""
     days, _, rest = text.strip().rpartition("-")
     try:
@@ -197,7 +205,7 @@ def elapsed(text):
         return None
 
 
-def start_times(runner=_default_runner, now=None):
+def start_times(runner: Runner = _default_runner, now: float | None = None) -> dict[int, float]:
     """動いている処理の {番号: 起きた時刻〔秒〕}（ps の etime から。host と同じ読み方）。ps の無い Windows や、ps が通らなければ空。"""
     if os.name == "nt":
         return {}
@@ -218,7 +226,7 @@ def start_times(runner=_default_runner, now=None):
     return out
 
 
-def _aged_processes(text):
+def _aged_processes(text: str) -> dict[int, tuple[int, str, str]]:
     """ps の出力（pid・ppid・etime・command）を {処理の番号: (親の番号, 起きてからの時間, コマンド)} にする。"""
     procs = {}
     for line in text.splitlines():
@@ -228,7 +236,7 @@ def _aged_processes(text):
     return procs
 
 
-def _claude_above(procs, pid):
+def _claude_above(procs: Mapping[int, tuple[int, str, str]], pid: int) -> int | None:
     """pid から親をたどって、最初の Claude Code の処理の番号。無ければ None。"""
     chain = []
     while pid in procs and pid not in chain and pid > 1:
@@ -237,7 +245,7 @@ def _claude_above(procs, pid):
     return next((x for x in chain if _is_claude(procs[x][2])), None)
 
 
-def host(runner=_default_runner, me=None, now=None):
+def host(runner: Runner = _default_runner, me: int | None = None, now: float | None = None) -> tuple[int | None, float | None]:
     """このフックを起動した Claude Code の会話の (処理の番号, 起きた時刻〔秒〕)。分からなければ (None, None)。
     起きた時刻は ps の etime（起きてからの時間）から出す（ps の lstart は言語の設定で字が替わるので読まない）。ps の無い Windows では
     (None, None)。"""
@@ -258,7 +266,7 @@ def host(runner=_default_runner, me=None, now=None):
     return found, (None if secs is None else now - secs)
 
 
-def in_process(pid, chain=ancestors, parent=os.getppid):
+def in_process(pid: int | str | None, chain: Callable[[], Iterable[int]] = ancestors, parent: Callable[[], int] = os.getppid) -> bool:
     """pid（字でもよい）が、この処理の親をたどった中に在るか。--desk が書いた会話の処理の番号を、フックが同じ会話の処理か見分けるのに
     使う（フックは会話の処理〔Claude Code〕の子で走る）。ps が通らない所（Windows）では親の 1 つだけを見る。"""
     return bool(pid) and str(pid) in {str(p) for p in [parent(), *chain()]}

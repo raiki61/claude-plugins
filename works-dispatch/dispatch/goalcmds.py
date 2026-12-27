@@ -1,13 +1,20 @@
 """目標（--goal など）と領域（--area-add など）の引数と段。--ask と共に使う --under・--single・--area の確かめもここ。流れは goals.py・areas.py が持つ。"""
 
+from __future__ import annotations
+
 import os
+import typing
 
 import areas
 import goals
 import routing
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from wiring import Ports
 
-def options_goals(ap):
+
+def options_goals(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 目標（--ask と一緒にも使う --under・--single を含む）。"""
     ap.add_argument("--goal", metavar="題", help="目標をログに立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
                     "docs/ledger.md の「目標」）")
@@ -32,7 +39,7 @@ def options_goals(ap):
                     "- で消す）")
 
 
-def options_areas(ap):
+def options_areas(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 領域（--ask・--goal-move と一緒にも使う --area を含む）。"""
     ap.add_argument("--area-add", metavar="題", help="領域（終わりの無い分類。docs/ledger.md の「領域」）をログに立てる（--text・--order を付けられる）")
     ap.add_argument("--area-set", metavar="領域", help="領域を直す（a- 付きの id か 6 文字か題。--title・--text・--order・--area-status。値を - にすると消す）")
@@ -45,7 +52,7 @@ def options_areas(ap):
     ap.add_argument("--area-status", metavar="状態", help="--area-set と一緒に: active・archived")
 
 
-def commands(a, ports):
+def commands(a: argparse.Namespace, ports: Ports) -> object:
     """目標・領域のコマンド（_goal）と、それらとだけ一緒に使う引数の確かめ。"""
     goal_cmds = [n for n, v in (("--goal", a.goal), ("--goal-set", a.goal_set), ("--goal-update", a.goal_update),
                                 ("--goal-link", a.goal_link), ("--goals", a.goals), ("--area-add", a.area_add),
@@ -69,7 +76,7 @@ def commands(a, ports):
     return routing.NEXT
 
 
-def _goal(a, ports, which):
+def _goal(a: argparse.Namespace, ports: Ports, which: str) -> object:
     """目標の口（goals.py）へ渡す。一緒に使えないオプションを先に止める。"""
     allowed = {"--goal": ("goal-source", "by-owner", "under", "text", "on", "order", "done-when"),
                "--goal-set": ("title", "text", "under", "on", "order", "goal-status", "goal-source", "momentum", "momentum-note", "by-owner",

@@ -3,7 +3,10 @@
 orders.py から分けた（orders.py と wake_hook.py が互いを import する循環を解くため。タスク 431aaa）。
 """
 
+from __future__ import annotations
+
 import contextlib
+import typing
 
 import deptattrs
 import gitx
@@ -12,8 +15,18 @@ import wakestate
 from nodes import deliver, provision
 from ports import chat, chat_talk
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable
+    from delivertypes import CompactJudged
+    from waketypes import CompactExtra, WakeTalk
+    from wiring import Ports
 
-def compact_here(a, ports, cwd, judge=None, find=None):
+    Judge = Callable[[str, deptattrs.Attrs, str | None], CompactJudged]   # wake_compact.mark_judge
+    FindTalk = Callable[[str | None, str | None], str | None]             # chat_talk.talk_of
+
+
+def compact_here(a: argparse.Namespace, ports: Ports, cwd: str, judge: Judge | None = None, find: FindTalk | None = None) -> int:
     """--compact [焦点]。部署か窓口の会話が、同じ仕事の前の部分が済み、続きは要約で足りるので、ここで compact してよい区切りだと印す（属性
     company.compact に場所の会話の id、company.compact-focus に焦点）。印す前に、compact の費用の元が取れるかをその場で判断する（計画
     docs/specs/2026-10-25-compact-restart-plan.md の 4.2。wake_compact.mark_judge。会話の記録は属性の会話の id から全アカウントの記録を引く
@@ -30,13 +43,13 @@ def compact_here(a, ports, cwd, judge=None, find=None):
         return 2
     focus = " ".join((a.compact or "").split())
     common = ports.git.common_dir(cwd)
+    assert common is not None   # 部署の属性が在る場所は git の作業場
     inbox = deliver.inbox_of(common)
     import wake_compact   # 判断の口は待ち受けと同じ物を使う。読むのは --compact のときだけ（ほかのコマンドの起動を重くしない）
     judged = _judged(cwd, attrs, ports, judge or wake_compact.mark_judge, find or chat_talk.talk_of)
-    row = {k: judged.get(k) for k in ("worth", "context", "spent", "compact_cost", "reason", "why")}
-    got = {"cwd": cwd, "session": attrs.session, "inbox": inbox}
+    got: WakeTalk = {"cwd": cwd, "session": attrs.session, "inbox": inbox}
     if judged["worth"] is False:   # 待ち受けが keepalive の時刻の判断で付けた印と控えは残す（それはそれで次のターンの終わりに打つ）
-        wake_compact.compact_log(got, attrs, status="declined", **row)
+        wake_compact.compact_log(got, attrs, **_row(judged, "declined"))
         print(f"まだ compact の費用の元が取れない（{judged['why']}）。印を付けなかったので、このまま続けて、次の区切りで改めて打ってよい")
         return 0
     try:
@@ -46,13 +59,21 @@ def compact_here(a, ports, cwd, judge=None, find=None):
         print(f"止めた: compact の区切りの印を書けなかった（{e}）")
         return 1
     with contextlib.suppress(OSError):   # 待ち受けが費用の判断で付けた印の控えを消す（この印は会話が付けた物として扱わせる）
-        wakestate.compact_forget(inbox, ports.git.git_dir(cwd))
-    wake_compact.compact_log(got, attrs, status="marked", **row)
+        place = ports.git.git_dir(cwd)
+        assert place is not None   # common が引けた場所なので、作業場の git の置き場も在る
+        wakestate.compact_forget(inbox, place)
+    wake_compact.compact_log(got, attrs, **_row(judged, "marked"))
     print(_marked_said(judged, focus))
     return 0
 
 
-def _mark_refused(attrs: deptattrs.Attrs, cwd):
+def _row(judged: CompactJudged, status: str) -> CompactExtra:
+    """判断と、印を付けたか（status）を、受信箱のログの compact の行に足すフィールドにした物。"""
+    return {"status": status, "worth": judged.get("worth"), "context": judged.get("context"), "spent": judged.get("spent"),
+            "compact_cost": judged.get("compact_cost"), "reason": judged.get("reason"), "why": judged.get("why")}
+
+
+def _mark_refused(attrs: deptattrs.Attrs, cwd: str) -> str | None:
     """--compact を断る文。断らなければ None。"""
     if not attrs.role or not attrs.name:
         return f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。compact の区切りは部署か窓口の場所で印す"
@@ -61,7 +82,7 @@ def _mark_refused(attrs: deptattrs.Attrs, cwd):
     return None
 
 
-def _judged(cwd, attrs: deptattrs.Attrs, ports, judge, find):
+def _judged(cwd: str, attrs: deptattrs.Attrs, ports: Ports, judge: Judge, find: FindTalk) -> CompactJudged:
     """compact の費用の元が取れるかの判断（wake_compact.mark_judge の返す表）。判断できなければ worth が None の表。"""
     try:
         talk = find(attrs.session, ports.env.get("HOME"))
@@ -70,7 +91,7 @@ def _judged(cwd, attrs: deptattrs.Attrs, ports, judge, find):
         return {"worth": None, "context": None, "spent": None, "compact_cost": None, "reason": None, "why": f"判断できない（{e}）"}
 
 
-def _marked_said(judged, focus):
+def _marked_said(judged: CompactJudged, focus: str) -> str:
     """区切りと印した後に、打った会話へ返す文。"""
     seen = ("compact の費用の元が取れると見たので" if judged["worth"]
             else f"compact の費用の元が取れるかを決められなかった（{judged['why']}）。決められないときは印を付けるので")

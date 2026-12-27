@@ -2,7 +2,10 @@
 （Reach.tell）。届け方の種類と選ぶ順はこのファイルだけが知り、段を並べる delivers.py は、届け方を選り分けずに Reach を使う。
 """
 
+from __future__ import annotations
+
 import dataclasses
+import typing
 
 import config
 import convos
@@ -16,6 +19,10 @@ import wakemark
 import wakenames
 from nodes import deliver, wake
 from ports import chat, term
+
+if typing.TYPE_CHECKING:
+    from porttypes import Sessions
+    from wiring import Ports
 
 
 # 届け方（Reach.way）
@@ -32,43 +39,46 @@ class Reach:
     route・accounts・sessions は way が _ROUTED のときに会話を再開させるのに使う（asker_route の答えと、読んだアカウントと会話の一覧）。"""
     inbox: str
     way: str = _LOST
-    to: str = None
-    sid: str = None
-    pane: str = None
-    how: str = None
+    to: str | None = None
+    sid: str | None = None
+    pane: str | None = None
+    how: str | None = None
     route: posts.Route | None = None
-    accounts: list = None
-    sessions: dict = None
+    accounts: tuple[config.Account, ...] = ()
+    sessions: Sessions | None = None
 
     @property
-    def wake(self):
+    def wake(self) -> str | None:
         """知らせを渡す待ち受けの宛先。知らせを置かない届け方なら None。"""
         return self.to if self.way in (_HEARD, _LEFT, _ROUTED) else None
 
-    def plan(self):
+    def plan(self) -> str | None:
         """--dry-run に出す、届け方の見立て。"""
         if self.way in (_HEARD, _OUTSIDE):
             return self.how
         if self.way == _ROUTED:
+            assert self.route is not None   # _live が、道の先と一緒に選ぶ
             return f"{self.to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{posts.route_plan(self.route, self.pane)}）"
         return f"窓なし（{self.how}）" + (f"。{self.to} への知らせをログに置く" if self.way == _LEFT else "")
 
-    def tell(self, ask_id, path, line, ports, notes):
+    def tell(self, ask_id: str | None, path: str, line: str, ports: Ports, notes: list[str]) -> tuple[str, str | None]:
         """受信箱に置いた要約 path を、会話に渡す 1 行 line で依頼元に知らせる。(ログの status, detail)。"""
         if self.way == _OUTSIDE:
             return deliver_close.OUTSIDE, self.how
         if self.way == _ROUTED:
+            assert self.route is not None   # _live が、道の先と一緒に選ぶ
             return "sent", posts.post_to_asker(self.route, wake.Letter(ask_id, path, line), self.pane,
                                                convos.Talks(self.accounts, ports, self.sessions), notes)
         if self.way == _LOST:
             return "failed", self.how
+        assert self.to is not None   # _HEARD と _LEFT は、宛先が決まったときだけ選ぶ
         deliver.log(self.inbox, wake.notice(self.to, "deliver", wake.Letter(ask_id, path, line), ports.now()))
         if self.way == _HEARD:
             return "sent", self.how
         return deliver_close.POSTED, f"{self.how}。{self.to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"
 
 
-def find(config_path, ports, attrs: deptattrs.Attrs, inbox, notes):
+def find(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, inbox: str | None, notes: list[str]) -> Reach | None:
     """依頼元（attrs の boss 一式。受信箱は inbox）への届け方 Reach を決める: 依頼元の待ち受けが居れば待ち受けに、居なければ会話の一覧と
     窓から決める（_survey）。決められなければ訳を出して None。一覧を読んで分かった注記は notes に足す。"""
     boss = attrs.boss
@@ -83,14 +93,14 @@ def find(config_path, ports, attrs: deptattrs.Attrs, inbox, notes):
         # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く
         heard = wakemark.listening_session(inbox, attrs.boss_session)
         to = heard["names"][0] if heard else to
-    if heard:
+    if heard and inbox:
         # 依頼元の待ち受けが居る: herdr の窓を探さない（知らせはログの 1 行で届く）
         return Reach(inbox, _HEARD, to, attrs.boss_session, how=f"{to} の待ち受けが会話を再開させる")
-    return _survey(config_path, ports, attrs, Reach(inbox, to=to), notes)
+    return _survey(config_path, ports, attrs, (inbox, to), notes)
 
 
-def _survey(config_path, ports, attrs: deptattrs.Attrs, reach, notes):
-    """依頼元の待ち受けが居ないとき: 会話の一覧と窓を読み、依頼元の会話・受信箱・窓を引いて、届け方を決める。決められなければ None。"""
+def _survey(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, known: tuple[str | None, str | None], notes: list[str]) -> Reach | None:
+    """依頼元の待ち受けが居ないとき（known は、分かっている依頼元の受信箱と宛先）: 会話の一覧と窓を読み、依頼元の会話・受信箱・窓を引いて、届け方を決める。決められなければ None。"""
     try:
         seen = roster.survey(config_path, ports)
     except term.Error as e:
@@ -98,14 +108,14 @@ def _survey(config_path, ports, attrs: deptattrs.Attrs, reach, notes):
         return None
     notes += seen.notes
     sid, entry = deliver_target.boss_session(attrs, seen.sessions)
-    inbox = reach.inbox
+    inbox, to = known
     if not inbox and entry and entry.get("cwd"):
         inbox = deliver.inbox_at(entry["cwd"], ports.git)
     if not inbox:
         print("\n".join(notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無く、依頼元の会話も一覧に見えない）"]))
         return None
     pane, how = deliver_target.boss_window(attrs, sid, entry, seen.panes, seen.companies)
-    reach = dataclasses.replace(reach, inbox=inbox, sid=sid, pane=pane, how=how, accounts=seen.accounts, sessions=seen.sessions)
+    reach = Reach(inbox, to=to, sid=sid, pane=pane, how=how, accounts=seen.accounts, sessions=seen.sessions)
     living = any(s.get("sessionId") == sid and s.get("state") not in roster.FALLEN for items in seen.sessions.values() for s in items)
     company = convos.inbox_company(inbox, seen.settings, ports.git)
     names = convos.resting_listener(inbox, company, entry if living else None, ports)
@@ -123,7 +133,7 @@ def _survey(config_path, ports, attrs: deptattrs.Attrs, reach, notes):
     return _live(reach, posts.asker_route(sid, entry, seen.companies, ports))
 
 
-def _live(reach, route):
+def _live(reach: Reach, route: posts.Route | None) -> Reach:
     """依頼元の会話は生きているが、待ち受けが居ないときの届け方。route は、--say と同じ道の先（posts.asker_route の答え。無ければ None）。"""
     # 窓に打たず（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送って
     # ほしい」。タスク番号 9dccfe・d70b23・7714db）、--say と同じに依頼元の宛先へログの知らせを置き、待ち受けに渡させる（posts.handoff）

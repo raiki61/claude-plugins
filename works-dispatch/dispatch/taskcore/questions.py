@@ -8,9 +8,9 @@ import typing
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 if typing.TYPE_CHECKING:
-    from taskcore.viewtypes import Acted, Answered, Group, LedgerView, LogRow, Member, Question, Reply, Settled
+    from taskcore.viewtypes import Acted, Answered, Group, HolderRow, LedgerView, LogRow, Member, Question, Reply, RowParty, Settled
 
-OwnerQuestions = typing.Callable[[typing.Optional[str]], typing.Optional[Sequence[tuple[str, str, str]]]]   # 要約のファイルのパス → 持ち主の問い（questions の owner_qs）
+OwnerQuestions = typing.Callable[[typing.Optional[str]], typing.Optional[Sequence[tuple[str, typing.Optional[str], str]]]]   # 要約のファイルのパス → 持ち主の問い（questions の owner_qs）
 
 OWNER_KEYS = {"owner:choose": "持ち主（価値で選ぶ）", "owner:confirm": "持ち主（確認してからやる）"}   # 担当者の持ち主の値 → 見せる字
 SEVERITIES = ("P0", "P1", "P2")   # 重大度（Gas Town の gt escalate の 3 段）。重い順。P0 は部署が止まっていて答えまで進めない物、P1 は今日中に答えが要る物、P2 はそれ以外
@@ -45,31 +45,34 @@ def settled_of(rows: Iterable[LogRow]) -> dict[str, Settled]:
     """種類 settled の行から {結果報告の番号: {"all": 時刻か None, "n": {番号: 時刻}}}。n の無い行は、その結果報告の持ち主の問いを全部閉じる。"""
     out: dict[str, Settled] = {}
     for r in rows:
-        if r.get("kind") != SETTLED or not r.get("deliver"):
+        deliver = r.get("deliver")
+        if r.get("kind") != SETTLED or not deliver:
             continue
-        got = out.setdefault(r["deliver"], {"all": None, "n": {}})
-        if r.get("n"):
-            for n in r["n"]:
+        got = out.setdefault(deliver, {"all": None, "n": {}})
+        ns = r.get("n")
+        if ns:
+            for n in ns:
                 got["n"].setdefault(n, r.get("at"))
         elif got["all"] is None:
             got["all"] = r.get("at")
     return out
 
 
-def _owner_rows(rows: Iterable[LogRow]) -> list[tuple[LogRow, list[tuple[str, str | None, str]]]]:
-    """持ち主の問いを持つ結果報告の行と、その問いの並び [(行, [(choose か confirm, 元の問い〔holders の of〕か None, 重大度〔holders の severity。無ければ P2〕)])]。本物の結果報告（失敗の行と、
+def _owner_rows(rows: Iterable[LogRow]) -> list[tuple[str, LogRow, list[tuple[str, str | None, str]]]]:
+    """持ち主の問いを持つ結果報告の番号と行と、その問いの並び [(番号, 行, [(choose か confirm, 元の問い〔holders の of〕か None, 重大度〔holders の severity。無ければ P2〕)])]。本物の結果報告（失敗の行と、
     待ち受けへの知らせを除く）で、同じ番号の行は最初の 1 つだけ（2 つのログに在っても 1 度だけ数える）。"""
     seen: set[str] = set()
-    out: list[tuple[LogRow, list[tuple[str, str | None, str]]]] = []
+    out: list[tuple[str, LogRow, list[tuple[str, str | None, str]]]] = []
     for r in rows:
+        i = r.get("id")
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
-                or not isinstance(r.get("holders"), list) or not r.get("id") or r["id"] in seen:
+                or not isinstance(r.get("holders"), list) or not i or i in seen:
             continue
-        owned = [(OWNER[h["holder"]], h.get("of") if isinstance(h.get("of"), str) and h.get("of") else None, severity_value(h.get("severity")))
+        owned = [(OWNER[h["holder"]], of if isinstance(of := h.get("of"), str) and of else None, severity_value(h.get("severity")))
                  for h in _owned(r)]
         if owned:
-            seen.add(r["id"])
-            out.append((r, owned))
+            seen.add(i)
+            out.append((i, r, owned))
     return out
 
 
@@ -82,11 +85,11 @@ def _members(rows: Sequence[LogRow]) -> tuple[list[Member], dict[str, str]]:
     settled = settled_of(rows)
     members: list[Member] = []
     link: dict[str, str] = {}
-    for r, owned in _owner_rows(rows):
-        mark = settled.get(r["id"], {"all": None, "n": {}})
+    for i, r, owned in _owner_rows(rows):
+        mark: Settled = settled.get(i, {"all": None, "n": {}})
         for n, (kind, of, severity) in enumerate(owned, 1):
-            key = f"{r['id']}#{n}"
-            members.append({"key": key, "deliver": r["id"], "ask": r.get("ask"), "n": n, "kind": kind, "severity": severity, "at": r.get("at"),
+            key = f"{i}#{n}"
+            members.append({"key": key, "deliver": i, "ask": r.get("ask"), "n": n, "kind": kind, "severity": severity, "at": r.get("at"),
                             "file": r.get("file"), "row": r, "closed": _settled(mark, n)})
             if of:
                 link[key] = of
@@ -145,7 +148,7 @@ def questions(rows: Sequence[LogRow], view: LedgerView, owner_qs: OwnerQuestions
     ログの holders と合わなければ None。severity は束の一番重い段（P0〜P2。古い行は P2）。owner_qs の各件は (choose か confirm, 問い, 重大度) で、
     問いの字だけを使う（重大度はログの行から引く）。"""
     out: list[Question] = []
-    texts: dict[str | None, Sequence[tuple[str, str, str]] | None] = {}
+    texts: dict[str | None, Sequence[tuple[str, str | None, str]] | None] = {}
 
     def text_of(m: Member) -> str | None:
         path = m["file"]
@@ -157,9 +160,9 @@ def questions(rows: Sequence[LogRow], view: LedgerView, owner_qs: OwnerQuestions
         rep = g["rep"]
         task = view["tasks"].get(rep["ask"] or "")
         company = (task["to"]["company"] if task else None) or company_of_file(rep["file"])
-        row = rep["row"]
+        row, sender = rep["row"], rep["row"].get("from")
         out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "severity": g["severity"], "ask": rep["ask"],
-                    "company": company, "who": (row.get("from") or {}).get("name") if isinstance(row.get("from"), dict) else None,
+                    "company": company, "who": sender.get("name") if isinstance(sender, dict) else None,
                     "title": task["title"] if task else None, "text": text_of(rep), "since": g["members"][0]["at"], "at": rep["at"],
                     "file": rep["file"], "reply": _reply(row),
                     "settled": g["settled"],
@@ -181,14 +184,14 @@ def _reply(row: LogRow) -> Reply:
 ACTED = {"ask": "続きのタスクを出した", "for": "--deliver --for で自分の依頼元へ結果報告を回した", "note": "足し（--note）を送った"}   # 閉じ忘れの疑いの訳
 
 
-def _same_party(a: object, b: object) -> bool:
+def _same_party(a: RowParty | str | None, b: RowParty | str | None) -> bool:
     """2 つの行の from・to（辞書）が同じ会話か。会社が両方に在って違えば別。名前が両方に在れば名前で（アカウントを替えると会話の id が替わる）、無ければ会話の id で見る。"""
     if not isinstance(a, dict) or not isinstance(b, dict):
         return False
     if a.get("company") and b.get("company") and a["company"] != b["company"]:
         return False   # 別の会社に同じ名前の部署が在っても、同じ会話とは見ない
     if a.get("name") and b.get("name"):
-        return bool(a["name"] == b["name"])
+        return a["name"] == b["name"]
     return bool(a.get("session")) and a.get("session") == b.get("session")
 
 
@@ -209,9 +212,9 @@ def _acted_on(r: LogRow, task: str) -> str | None:
     kind = r.get("kind")
     if kind == "ask" and (r.get("cause") == task or task in (r.get("causes") or [])):
         return "ask"
-    if kind == "deliver" and r.get("for") and hit(r["for"])(task):
+    if kind == "deliver" and hit(r.get("for"))(task):
         return "for"
-    if kind == "note" and r.get("ask") and hit(r["ask"])(task):
+    if kind == "note" and hit(r.get("ask"))(task):
         return "note"
     return None
 
@@ -278,7 +281,7 @@ def answered_before(qs: Sequence[Question]) -> dict[str, Answered]:
     return out
 
 
-def _owned(row: LogRow) -> list[dict[str, typing.Any]]:
+def _owned(row: LogRow) -> list[HolderRow]:
     return [h for h in row["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder") or "")]
 
 

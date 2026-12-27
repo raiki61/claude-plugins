@@ -7,8 +7,11 @@
 calls.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク 2a3479）。
 """
 
+from __future__ import annotations
+
 import os
 import tomllib
+import typing
 
 import calls
 import config
@@ -19,6 +22,13 @@ import autoask
 import starts
 from nodes import deliver, land, role, tree
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from asktypes import StartDept
+    from collections.abc import Iterable, Sequence
+    from companytypes import AfterCall, Info
+    from wiring import Ports
+
 
 TASK_AFTER_LOG = "task-after.log"     # 受信箱の下の、部署を立てた後の合図の出力の置き場（打つたびに書き足す。task_later）
 TASK_AFTER_LOCK = "task-after.lock"   # 受信箱の下の、部署を立てた後の合図が会社ごとに掛ける錠（after_task）
@@ -27,7 +37,7 @@ TASK_AFTER_LOCK = "task-after.lock"   # 受信箱の下の、部署を立てた�
 WORKS_LAND_MEMBERS = "WORKS_LAND_MEMBERS"   # 束の合図でツールに渡す、束の部署の名前の並び（改行で区切る。束の設計 9）
 
 
-def fire(after, root, asks, attrs: deptattrs.Attrs, members=()):
+def fire(after: Sequence[AfterCall], root: str, asks: autoask.AutoAsk, attrs: deptattrs.Attrs, members: Sequence[deptattrs.Attrs] = ()) -> list[str]:
     """--land の合図: メインブランチに入れた後に [[land.after]] のツールを順に呼ぶ。出す行の並び（終了の値は --land に響かせない）。
     root は代表の clone のルート、asks（autoask.AutoAsk）は片づかない仕事を回す口。attrs はメインブランチに入れた部署の属性で、その依頼元を
     回すタスクの依頼元に、そのタスク（ask）を回すタスクの親（ログの cause）にする。
@@ -42,7 +52,7 @@ def fire(after, root, asks, attrs: deptattrs.Attrs, members=()):
     return _signal(after, "メインブランチに入れた後", company, asks, calls.Origin(boss=boss, env=env, causes=causes))
 
 
-def _signal(after, when, company, asks, origin):
+def _signal(after: Iterable[AfterCall], when: str, company: calls.Company, asks: autoask.AutoAsk, origin: calls.Origin) -> list[str]:
     """合図の並び after のツールを順に呼んだ出す行の並び。when は行の頭に書く、いつの合図か。"""
     lines = []
     for x in after:
@@ -55,27 +65,28 @@ def _signal(after, when, company, asks, origin):
     return lines
 
 
-def task_rules(info):
+def task_rules(info: Info) -> tuple[list[AfterCall], list[str]]:
     """会社の形の [[task.after]]（部署を立てた後に呼ぶツールの並び。形は [[land.after]] と同じ）。(並び, 注記の並び)。
     info は tree.read_info の答え。形の違う項目は注記に書いて外す。"""
     try:
-        raw = tomllib.loads(info["text"]).get("task") if info.get("text") else None
+        raw = tomllib.loads(text).get("task") if (text := info.get("text")) else None
     except tomllib.TOMLDecodeError:
         return [], []   # 読めない会社の形は tree.read_info が problems に書いている
     if raw is None:
         return [], []
     if not isinstance(raw, dict):
         return [], [f"{info.get('path')}: task が表で無い"]
-    problems = []
+    problems: list[str] = []
     return land._after(raw.get("after", []), info.get("path"), problems, "task.after"), problems
 
 
-def task_later(a, ports, source, place):
+def task_later(a: argparse.Namespace, ports: Ports, source: str, place: str) -> str | None:
     """部署を新しく立てた後に、会社の形の [[task.after]] を、--after-task <部署の場所> で会話から切り離して裏で呼ぶ（終わりを待たない。
     ツールが --land まで打つと何分もかかるので、部署を立てる --task・--ask を待たせない。starts.due_later と同じ形）。出力は会社の受信箱の
     task-after.log に書き足す。打てなければ注記の 1 行、打てたら None を返す。"""
     try:
         common = ports.git.common_dir(source)
+        assert common is not None   # 部署を立てた元の clone なので git の場所
         starts.dispatch_later(ports, source, ["--after-task", place, *starts.config_args(a)], os.path.join(deliver.inbox_of(common), TASK_AFTER_LOG),
                               f"部署 {os.path.basename(place)} を立てた後")
     except Exception as e:  # 部署はもう立った。合図を打てなくても、--task の終了の値を変えない
@@ -83,7 +94,7 @@ def task_later(a, ports, source, place):
     return None
 
 
-def after_task(a, ports, task):
+def after_task(a: argparse.Namespace, ports: Ports, task: StartDept) -> int:
     """--after-task <部署の場所>: その部署の会社の [[task.after]] のツールを順に呼ぶ。終了の値（0 呼んだか呼ぶ物が無い・2 場所が違う）。
     回したタスクの依頼元はその会社の窓口（依頼元を空で渡し、askboss.lent_boss が窓口に決める。立った部署の依頼元は、この合図を頼んでいない）。
     同じ会社の合図が裏で並んだら、待たずに後の方を飛ばす（先の方が同じツールを呼んでいる）。"""

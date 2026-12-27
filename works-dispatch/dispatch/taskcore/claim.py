@@ -53,7 +53,7 @@ def check(op: str, claimant: object, ttl: object = None, fence: object = None) -
 def sort_key(row: LogRow) -> tuple[int, int, float, str, float]:
     """1 つのタスクの claim の行を読む順: (fence, op の順, at, claimant)。at の無い行は 0。形の外れた値は 0 や空の字として並べる。
     4 つが同じ行（同じ取り手が、時計が戻って同じ at にそろえた renew を 2 度書いた）は、期限の早い方を先に読み、行の集まりから 1 つに決める。"""
-    fence, op, at, who, end = (row.get(k) for k in ("fence", "op", "at", "claimant", "lease_expires_at"))
+    fence, op, at, who, end = row.get("fence"), row.get("op"), row.get("at"), row.get("claimant"), row.get("lease_expires_at")
     return (fence if _int(fence) else 0, OPS.index(op) if op in OPS else len(OPS), at if _num(at) else 0,
             who if isinstance(who, str) else "", end if _num(end) else 0)
 
@@ -101,8 +101,9 @@ def leases(rows: Iterable[LogRow], assignees: Mapping[str, str | None]) -> dict[
     """行の並びから {タスク番号: lease}（claim の行を持つタスクだけ）。assignees は {タスク番号: 取り手の名前の全体か None}。"""
     groups: dict[str, list[LogRow]] = {}
     for r in rows:
-        if r.get("kind") == KIND and isinstance(r.get("id"), str):
-            groups.setdefault(r["id"], []).append(r)
+        i = r.get("id")
+        if r.get("kind") == KIND and isinstance(i, str):
+            groups.setdefault(i, []).append(r)
     return {i: lease_of(group, assignees.get(i)) for i, group in groups.items()}
 
 
@@ -142,7 +143,7 @@ def decide(request: Request, target: Target, now: float) -> Answer:
     raise ValueError(f"操作 {request.op!r} は {'・'.join(OPS)} のどれでもない")
 
 
-def _answer(code: int, reason: str | None = None, lease: Lease | None = None, row: dict[str, typing.Any] | None = None) -> Answer:
+def _answer(code: int, reason: str | None = None, lease: Lease | None = None, row: LogRow | None = None) -> Answer:
     """入口の答えの 1 件（decide の返す形）。"""
     return {"code": code, "reason": reason, "lease": lease, "row": row, "ttl_seconds": lease["ttl_seconds"] if lease else None}
 
@@ -159,9 +160,9 @@ class _Standing:
         self.mine = self.held if self.held is not None and self.held["claimant"] == claimant else None
         self.other = self.held is not None and self.mine is None
 
-    def row_of(self, kind_op: str, lease_fence: int, length: int | None = None) -> dict[str, typing.Any]:
+    def row_of(self, kind_op: str, lease_fence: int, length: int | None = None) -> LogRow:
         """足す行。length があれば期限（lease_expires_at・ttl_seconds）も書く。"""
-        row: dict[str, typing.Any] = {"kind": KIND, "op": kind_op, "claimant": self.claimant, "at": self.at, "fence": lease_fence}
+        row: LogRow = {"kind": KIND, "op": kind_op, "claimant": self.claimant, "at": self.at, "fence": lease_fence}
         if length is not None:
             row["lease_expires_at"], row["ttl_seconds"] = self.at + length, length
         return row

@@ -4,11 +4,19 @@ CLI の答えは {"result": …}、誤りは {"error": {"code", "message"}} の 
 どちらの道で頼んだか・包みをどう開けるかは、このファイルの外に出さない（外に出るのは result の中身と HerdrError だけ）。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import socket
+import typing
 
 from kit import cmdrun
+
+if typing.TYPE_CHECKING:
+    import subprocess
+    from collections.abc import Callable, Mapping, Sequence
+    from kit.cmdrun import Runner
 
 
 class HerdrError(Exception):
@@ -16,7 +24,7 @@ class HerdrError(Exception):
     message は herdr が code に添えた文（git の断りの文など。無ければ None）で、画面とログの detail に出す字（str）にだけ入る。
     前は code だけを出し、作業場を作れなかった訳が「worktree_create_failed」だけで分からなかった（my_notes のタスク e77306）。"""
 
-    def __init__(self, argv, detail, message=None):
+    def __init__(self, argv: Sequence[str], detail: str, message: str | None = None) -> None:
         super().__init__(f"{' '.join(argv[:3])}: {detail}" + (f"（{message}）" if message else ""))
         self.argv = argv
         self.detail = detail
@@ -26,7 +34,7 @@ class HerdrError(Exception):
 default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
-def _error(text):
+def _error(text: str) -> tuple[str | None, str | None]:
     """herdr の誤りの答え（{"error": {"code": …, "message": …}}）から (code, message)。message は行を「 ／ 」でつないで 300 字まで
     （git の断りは「Preparing worktree …」の後の行に fatal: の訳が来るので、後ろを残す）。誤りの答えでなければ (None, None)。"""
     try:
@@ -41,7 +49,7 @@ def _error(text):
     return err.get("code"), (msg or None)
 
 
-def failed(argv, p):
+def failed(argv: Sequence[str], p: subprocess.CompletedProcess[str]) -> HerdrError:
     """0 以外で終わった herdr の呼び出し p の HerdrError。誤りの答えが無ければ、出力の字を detail にする。"""
     code, message = _error(p.stdout)
     if not code:
@@ -49,7 +57,7 @@ def failed(argv, p):
     return HerdrError(argv, code or (p.stderr or p.stdout).strip()[:300], message)
 
 
-def call(argv, runner, quiet_ok=False):
+def call(argv: Sequence[str], runner: Runner, quiet_ok: bool = False) -> typing.Any:
     """herdr を呼び、成功なら result を返す。失敗は (code, 文) を持つ HerdrError。
     quiet_ok は、成功しても何も出さない書く口（pane run・workspace close）のためのもの。"""
     p = runner(argv)
@@ -63,7 +71,7 @@ def call(argv, runner, quiet_ok=False):
         raise HerdrError(argv, f"JSON でない出力: {p.stdout[:200]!r}")
 
 
-def socket_path(env=os.environ, runner=default_runner):
+def socket_path(env: Mapping[str, str] = os.environ, runner: Runner = default_runner) -> str:
     """herdr のソケットの場所。herdr のペインの中なら環境変数 HERDR_SOCKET_PATH（herdr が渡す）、無ければ herdr status server --json の
     socket（0.9.3 で見た形: {"status": …, "running": …, "socket": "<パス>"}。人向けの「socket:」の行は読まない）。"""
     if env.get("HERDR_SOCKET_PATH"):
@@ -79,7 +87,7 @@ def socket_path(env=os.environ, runner=default_runner):
     return sock
 
 
-def request(method, params, env=os.environ, runner=default_runner, connect=None):
+def request(method: str, params: Mapping[str, typing.Any], env: Mapping[str, str] = os.environ, runner: Runner = default_runner, connect: Callable[[str], socket.socket] | None = None) -> typing.Any:
     """CLI に口の無いメソッドを、herdr のソケットの API に 1 行の JSON で頼む（herdr 0.9.3 の CLI に作業場を並べ替えるコマンドが無い）。
     答えの result を返す。失敗は HerdrError。形は 2026-10-17 に herdr 0.9.3（protocol 22）の実物で見た（タスク {id, method, params} の
     1 行に、答え {id, result} か {id, error: {code, message}} の 1 行が返る）。"""
@@ -93,19 +101,19 @@ def request(method, params, env=os.environ, runner=default_runner, connect=None)
     return _result(argv, buf)
 
 
-def _unix_connect(argv):
+def _unix_connect(argv: Sequence[str]) -> Callable[[str], socket.socket]:
     """ソケットのパスを受けてつなぐ関数。この Python でつなげなければ HerdrError。"""
     if not hasattr(socket, "AF_UNIX"):
         raise HerdrError(argv, "この Python では herdr のソケットにつなげない（AF_UNIX が無い）")
 
-    def connect(path):
+    def connect(path: str) -> socket.socket:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(path)
         return s
     return connect
 
 
-def _exchange(s, asked):
+def _exchange(s: socket.socket, asked: Mapping[str, typing.Any]) -> bytes:
     """つないだソケット s に asked を 1 行で送り、答えの 1 行が揃うまで読んだバイトを返す。s は閉じる。"""
     try:
         s.sendall((json.dumps(asked) + "\n").encode("utf-8"))
@@ -117,7 +125,7 @@ def _exchange(s, asked):
         s.close()
 
 
-def _result(argv, buf):
+def _result(argv: Sequence[str], buf: bytes) -> typing.Any:
     """答えのバイト buf の 1 行目の result。JSON でないか error の答えなら HerdrError。"""
     try:
         got = json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))

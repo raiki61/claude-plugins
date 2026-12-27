@@ -8,6 +8,8 @@
 wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
@@ -29,10 +31,28 @@ from nodes import deliver, keys, provision
 from ports import chat, chat_talk
 from wake_window import MOVED, compact_now, still_since
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from talktypes import TalkRow
+    from companytypes import Keepalive
+    from delivertypes import CompactJudged
+    from porttypes import Payload
+    from renttypes import KeepPlan, RentAnswer, RentAsk
+    from taskcore.viewtypes import ConsultReply, LogRow, WatchRow
+    from wakestate import Turn
+    from waketypes import Verdict, WakeHere, WakePlan, WakeTalk, WarmExtra
 
-def context_of(path, tail=2_000_000):
+    _Size = tuple[int | None, str | None]                                # トークンの数か、分からない訳
+    WindowOf = Callable[[str, deptattrs.Attrs], _Size]                   # 場所の会話の自動の compact の線（roleshape.auto_compact_of）
+    LineOf = Callable[[WakeHere, deptattrs.Attrs], _Size]                # 場所の会話の強制の線（forced_line）
+    TtlOf = Callable[[str, deptattrs.Attrs], int | None]                 # 場所の会話のキャッシュの寿命（roleshape.cache_ttl_of）
+
+
+def context_of(path: str | None, tail: int = 2_000_000) -> int | None:
     """会話の記録（transcript_path）の最後の応答が読んだ文脈のトークン（input + cache_read + cache_creation）。読めなければ None。
     数が全部 0 の行（Claude Code が書く <synthetic> の応答。エラーや割り込みの行）は飛ばす。"""
+    if path is None:
+        return None
     try:
         lines = filex.tail(path, tail).splitlines()
     except (OSError, TypeError):
@@ -41,16 +61,18 @@ def context_of(path, tail=2_000_000):
         if b'"usage"' not in line:
             continue
         try:
-            usage = (json.loads(line).get("message") or {}).get("usage") or {}
+            row: TalkRow = json.loads(line)
+            usage = (row.get("message") or {}).get("usage") or {}
         except ValueError:  # noqa: S112 書きかけの行は飛ばし、前の応答の数を使う
             continue
-        size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        size = ((usage.get("input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
+                + (usage.get("cache_creation_input_tokens") or 0))
         if size:
             return size
     return None
 
 
-RENT = rentx.ask   # 借りるか買うかの部品（rent-or-buy）に聞く口（rentx.ask。試験が差し替える）
+RENT: RentAsk = rentx.ask   # 借りるか買うかの部品（rent-or-buy）に聞く口（rentx.ask。試験が差し替える）
 # keepalive の時刻の compact で、会話の skip（今は困る）を受けて延ばす回数の上限。越えたら聞かずに焦点なしで打つ（設計書
 # docs/specs/2026-10-24-rent-or-buy-design.md の 6 の compact の指針 3）。延ばすたびに最悪の費用の倍率が悪くなる（同じ設計書の 2.3）ので、
 # 区切りの悪い時を 2 回まで避けるだけにする。記録（keepalive の行〔watch.jsonl〕の compact）で skip の数を見てから詰める
@@ -62,7 +84,7 @@ CONSULT_TEXT = ("keepalive ping, and a good time to compact. Use no tools. Reply
                 "or with skip: and the reason if compacting now would hurt. If your work is about to end, reply skip: end.")
 
 
-def sent(text):
+def sent(text: str | None) -> bool:
     """文が、待ち受けの送る文（keepalive・compact の焦点の問い・一時の置き場の大きさの知らせ）のどれかを含むか。人の文で始まったターンと
     分けるのに使う（asyncRewake の文は「Stop hook blocking error from command ...: 」などで包まれて届くので、含むかで見る）。"""
     return any(t in (text or "") for t in (rolelaunch.KEEPALIVE_TEXT, CONSULT_TEXT, tmproom.HEAD))
@@ -77,24 +99,24 @@ CONSULT_MISS = 0
 FOCUS_CHARS = 300   # 会話の答えから焦点に採る字の上限（窓に打つ 1 行）
 
 
-def decision_key(payload):
+def decision_key(payload: Payload) -> dict[str, str]:
     """部品の判断の記録に残す鍵（{"key": "<会話の id>/<8 桁の hex>"}。会話の id が無ければ空の表）。後で --rent-effect（rentfx）が、
     判断の時刻を含む待ちの実際の費用を、この鍵に結果の行として足す（docs/rent-effect.md）。"""
     sid = payload.get("session_id")
     return {"key": f"{sid}/{os.urandom(4).hex()}"} if isinstance(sid, str) and sid and len(sid) <= 180 else {}
 
 
-def forced_line(got, attrs: deptattrs.Attrs, window_of=roleshape.auto_compact_of):
+def forced_line(got: WakeHere, attrs: deptattrs.Attrs, window_of: WindowOf = roleshape.auto_compact_of) -> _Size:
     """その場所の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）。(トークン, None) か、無ければ (None, 訳)。"""
     window, why = window_of(got["cwd"], attrs)
     return (rolelaunch.forced_line(window), None) if window else (None, why)
 
 
-def forced_buy(payload, line):
+def forced_buy(payload: Payload, line: int | None) -> RentAnswer | None:
     """会話の文脈が強制の線 line（forced_line。無ければ None）に着いていれば、部品に聞かずに打つ答え（reason は forced）。着いていない・
     文脈を読めないなら None。"""
     size = context_of(chat_talk.transcript(payload)) if line else None
-    if size is None or size < line:
+    if line is None or size is None or size < line:
         return None
     return {"action": "buy", "reason": "forced", "consult": False, "prep": None,
             "why": f"文脈が {size} トークンで、強制の線 {line} トークンに着いた", "context": size}
@@ -107,10 +129,10 @@ class Consult:
 
     ask: bool
     deferred: int = 0
-    answer: typing.Any = None
+    answer: ConsultReply | None = None
 
 
-def compact_judge(payload, ttl, consult, line=None):
+def compact_judge(payload: Payload, ttl: int | None, consult: Consult, line: int | None = None) -> tuple[RentAnswer | None, str | None]:
     """compact を打つかを部品に聞く（rent-or-buy compact。文脈の大きさ・モデル・前の compact からの余分な読みの累計は部品が会話の記録から
     読む）。(部品の答え, None) か、聞けなければ (None, 訳)。consult は会話への焦点の問いの進み具合（Consult。answer が在れば 2 回目の判断）。
     line は強制の線（forced_line。無ければ None）で、会話の文脈がそこに着いていれば forced を真にして渡す（部品は聞かずに buy と答える。
@@ -120,10 +142,9 @@ def compact_judge(payload, ttl, consult, line=None):
     その入力を知らない古い部品が断ったら（訳にその鍵の名が出る）、足さずに聞き直す。"""
     forced = forced_buy(payload, line)
     if ttl:
-        facts = {"lifetime": ttl, "ask": consult.ask, "deferred": consult.deferred, "defer_limit": DEFER_LIMIT if consult.ask else 0,
-                 "forced": forced is not None, **decision_key(payload)}
-        if consult.answer is not None:
-            facts["answer"] = consult.answer
+        facts: dict[str, object] = {
+            "lifetime": ttl, "ask": consult.ask, "deferred": consult.deferred, "defer_limit": DEFER_LIMIT if consult.ask else 0,
+            "forced": forced is not None, **decision_key(payload), **({} if consult.answer is None else {"answer": consult.answer})}
         cost = ({"consult_output_tokens": CONSULT_OUTPUT_TOKENS, "consult_miss": CONSULT_MISS}
                 if consult.ask and consult.answer is None else {})
         found, why = RENT("compact", {**facts, **cost}, chat_talk.transcript(payload))
@@ -133,11 +154,12 @@ def compact_judge(payload, ttl, consult, line=None):
         found, why = None, "キャッシュの寿命が分からない"
     if forced and (found is None or found.get("action") != "buy"):
         heard = f"部品に聞けない: {why}" if found is None else f"部品の答えは {found.get('action')!r}"
-        return {**forced, "why": f"{forced['why']}（{heard}）"}, None
+        said: RentAnswer = {**forced, "why": f"{forced['why']}（{heard}）"}
+        return said, None
     return found, why
 
 
-def reply_answer(reply):
+def reply_answer(reply: str | None) -> ConsultReply:
     """焦点の問い（CONSULT_TEXT）への会話の答えを部品の answer の形にする。最初の空でない行が skip: で始まれば延ばす（訳はその後ろ。
     skip の後ろに : の無い字〔Skip list…〕は焦点と読む）、ほかの字なら進めて、その行を焦点にする。答えが無ければ延ばす。"""
     line = next((x.strip() for x in (reply or "").splitlines() if x.strip()), "")
@@ -149,30 +171,30 @@ def reply_answer(reply):
     return {"go": True, "prep": {"focus": line[:FOCUS_CHARS]}}
 
 
-def ending(answer):
+def ending(answer: ConsultReply) -> bool:
     """問いへの答え（reply_answer）が終わり際の skip（skip: end。訳の頭の語が end で、その後が行末か記号）か。"""
     why = "" if answer.get("go") else str(answer.get("why") or "")
     return re.match(rf"{END_SKIP}\s*(?:$|[^\w\s])", why.strip().lower()) is not None   # end の後が語なら（end user ...）当てない
 
 
-def reply_kind(answer):
+def reply_kind(answer: ConsultReply) -> str:
     """ログの consult の行に書く答えの種類（focus・end・skip・none。読めない答えは consult_answer が unreadable と書く）。"""
     if answer.get("go"):
         return "focus"
     return "end" if ending(answer) else "none" if answer.get("why") == "no reply" else "skip"
 
 
-def compact_log(got, attrs: deptattrs.Attrs, now=time.time, **extra):
+def compact_log(got: WakeTalk, attrs: deptattrs.Attrs, now: Callable[[], float] = time.time, **extra: typing.Unpack[LogRow]) -> None:
     """受信箱のログに compact の行を残す（印のコマンドの判断と、compact を打った口。計画の 6 の足す 7 と 8 の測り。to が無いので知らせ
     としては読まれない）。書けなくても止めない。"""
-    row = {"kind": "compact", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.ask, **extra}
+    row: LogRow = {"kind": "compact", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.ask, **extra}
     try:
         deliver.log(got["inbox"], row)
     except OSError as e:
         filex.warn(f"注記: compact の行をログに書けない（{e}）")
 
 
-def consult_answer(turn, attrs: deptattrs.Attrs, ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
+def consult_answer(turn: Turn, attrs: deptattrs.Attrs, ttl_of: TtlOf = roleshape.cache_ttl_of, line_of: LineOf = forced_line) -> deptattrs.Attrs:
     """keepalive の時刻に compact の焦点を問うた（Warm が CONSULT_TEXT を送った）ターンの終わり（Stop）に、
     会話の最後の答えを読んで部品に 2 回目の判断を聞く。打つなら compact の印（company.compact・company.compact-focus）を付けて、
     印を足した属性を返す。打たないなら延ばした回数を 1 足し、attrs をそのまま返す。問うていない・そのターンが問いで始まっていない（間に人の文などが入った）なら何もしない。
@@ -195,22 +217,24 @@ def consult_answer(turn, attrs: deptattrs.Attrs, ttl_of=roleshape.cache_ttl_of, 
     reply = got_reply[0]
     answer = reply_answer(reply)
     found, why = compact_judge(payload, ttl_of(got["cwd"], attrs), Consult(True, kept.deferred, answer), line_of(got, attrs)[0])
-    row = {"status": "answered", "answer": answer, "reply": reply_kind(answer)}
+    row: WarmExtra = {"status": "answered", "answer": answer, "reply": reply_kind(answer)}
     if found and found["action"] == "buy":
         prep = found.get("prep") if isinstance(found.get("prep"), dict) else answer.get("prep")   # 強制の buy は prep を返さない
         focus = (prep or {}).get("focus")
         marks = {wakenames.COMPACT: session, wakenames.COMPACT_FOCUS: " ".join(str(focus).split()) if focus else None}
         provision.mark(got["cwd"], got["root"], marks, gitx)
         wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, judged=True, forced=found.get("reason") == "forced"))
-        warm_log(got, attrs, [], **row, compact=found.get("reason"))
+        row["compact"] = found.get("reason")
+        warm_log(got, attrs, [], **row)
         return attrs.over(marks)
     wakestate.compact_note(inbox, place, session, dataclasses.replace(kept, ending=True) if ending(answer)
                            else dataclasses.replace(kept, deferred=kept.deferred + (1 if found else 0)))
-    warm_log(got, attrs, [], **row, compact=found.get("reason") if found else why)
+    row["compact"] = found.get("reason") if found else why
+    warm_log(got, attrs, [], **row)
     return attrs
 
 
-def mark_judge(cwd, attrs: deptattrs.Attrs, transcript, ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
+def mark_judge(cwd: str, attrs: deptattrs.Attrs, transcript: str | None, ttl_of: TtlOf = roleshape.cache_ttl_of, line_of: LineOf = forced_line) -> CompactJudged:
     """--compact の印を打った時に、compact の費用の元が取れるか（計画の 4.2。compacts.compact_here が呼ぶ）。transcript はその会話の
     記録（無ければ None）。{worth, why, context, reason, spent, compact_cost} を返す。worth は、取れるなら真、取れないなら偽、記録を
     読めず決められないなら None（呼ぶ側は印を書く）。部品が答えれば、その action で決める（問いの費用は入れない。印のコマンドの要求は
@@ -221,9 +245,9 @@ def mark_judge(cwd, attrs: deptattrs.Attrs, transcript, ttl_of=roleshape.cache_t
                 "why": "会話の記録が見つからない" if not transcript else "会話の記録から文脈の大きさを読めない"}
     payload = chat_talk.payload_of(attrs.session, transcript)
     found, heard = compact_judge(payload, ttl_of(cwd, attrs), Consult(False), line=line_of({"cwd": cwd}, attrs)[0])
-    row = {"context": size, "reason": None, "spent": None, "compact_cost": None}
+    row: CompactJudged = {"worth": None, "context": size, "reason": None, "spent": None, "compact_cost": None, "why": None}
     if found:
-        row.update(reason=found.get("reason"), spent=found.get("spent"), compact_cost=found.get("compact_cost"))
+        row["reason"], row["spent"], row["compact_cost"] = found.get("reason"), found.get("spent"), found.get("compact_cost")
         if found["action"] == "buy":
             return {**row, "worth": True, "why": found.get("why")}
         return {**row, "worth": False, "why": f"借りるか買うかの部品が、まだ compact の費用の元が取れないと答えた（{found.get('why')}）"}
@@ -233,7 +257,7 @@ def mark_judge(cwd, attrs: deptattrs.Attrs, transcript, ttl_of=roleshape.cache_t
     return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークン以上（{heard}）"}
 
 
-def _resumed(focus, judged):
+def _resumed(focus: str | None, judged: bool) -> str:
     """compact の後に始まった会話に渡す文。judged は、会話の頼みでなく費用の判断で打ったか。"""
     said = f"。焦点: {focus}" if focus else ""
     if judged:
@@ -244,14 +268,14 @@ def _resumed(focus, judged):
             " compact の後にも届く）")
 
 
-def _judged_failed(got, attrs: deptattrs.Attrs, why):
+def _judged_failed(got: WakePlan, attrs: deptattrs.Attrs, why: str) -> None:
     """費用の判断で付けた印の compact を打てなかった（訳 why）ことを、控えとログに残す。"""
     mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
     wakestate.compact_note(got["inbox"], got["place"], got["session"], mine.kept())
     warm_log(got, attrs, [], status="compact-failed", detail=why)
 
 
-def compact_turn(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
+def compact_turn(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Hands(), ttl_of: TtlOf = roleshape.cache_ttl_of, line_of: LineOf = forced_line) -> Verdict | None:
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
     印を付けた時に完了している（--compact は compacts.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
@@ -282,7 +306,7 @@ def compact_turn(turn, attrs: deptattrs.Attrs, hands=keys.Hands(), ttl_of=rolesh
     return _not_compacted(got, attrs, why, judged, clear)
 
 
-def _not_compacted(got, attrs: deptattrs.Attrs, why, judged, clear):
+def _not_compacted(got: WakePlan, attrs: deptattrs.Attrs, why: str, judged: bool, clear: Mapping[str, str | None]) -> Verdict | None:
     """/compact を打てなかった（訳 why）ときに compact_turn が返す物。"""
     if why == MOVED and not judged:
         return None   # 会話は裏の処理の知らせで動いている。起動せずに印を残し、そのターンの終わりにまた試す
@@ -294,9 +318,10 @@ def _not_compacted(got, attrs: deptattrs.Attrs, why, judged, clear):
                     "終える）")
 
 
-def warm_log(got, attrs: deptattrs.Attrs, tasks, now=time.time, **extra):
+def warm_log(got: WakeTalk, attrs: deptattrs.Attrs, tasks: list[str], now: Callable[[], float] = time.time, /,
+             **extra: typing.Unpack[WatchRow]) -> None:
     """受信箱の watch.jsonl（待ち受けの動きの記録。inboxio.log が種類で分ける）に keepalive の行を残す（送った・上限で止めた・送らなかった。to が無いので知らせとしては読まれない）。"""
-    row = {"kind": "keepalive", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.ask,
+    row: WatchRow = {"kind": "keepalive", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.ask,
            "tasks": tasks, **extra}
     try:
         deliver.log(got["inbox"], row)
@@ -304,14 +329,14 @@ def warm_log(got, attrs: deptattrs.Attrs, tasks, now=time.time, **extra):
         filex.warn(f"注記: keepalive の行を書けない（{e}）")   # 書けなくても送る・止める（控えの本数で上限は効く）
 
 
-def keepalive_plan(payload, conf, spent, now=time.time):
+def keepalive_plan(payload: Payload, conf: Keepalive, spent: float, now: Callable[[], float] = time.time) -> tuple[KeepPlan | None, str | None]:
     """この待ちで keepalive を送るか（action が rent なら送る、buy なら止める）と送る時刻（due。秒）を、借りるか買うかの部品に聞く
     （rent-or-buy keepalive。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。spent はこの待ちで送った分の費用の累計（ドル。
     wakestate.warm_state）。({action, due, rent, reason, why}, None) か、聞けなければ (None, 訳)（Warm は conf の every と limit で動く）。
     due は部品の next_at（会話の記録の最後の要求の始まり + 寿命 − 部品の余裕 margin_s）。rent か next_at が読めない答えは、聞けなかったのと同じに扱う。"""
     got, why = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": timex.utc(now()),
                                   **decision_key(payload)}, chat_talk.transcript(payload))
-    if why:
+    if got is None:
         return None, why
     rent = got.get("rent")
     if isinstance(rent, bool) or not isinstance(rent, (int, float)) or not rent >= 0:

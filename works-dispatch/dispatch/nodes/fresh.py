@@ -19,28 +19,36 @@ own_unreviewed は、自分が作者でレビュアーの付いていない PR�
 （2026-10-16「いつも開くようにして、my-turn はいらない」）で、開くが /catchup だけを送り、2 ターン目の文は送らない。
 """
 
+from __future__ import annotations
+
 import dataclasses
+import typing
+
+if typing.TYPE_CHECKING:
+    from porttypes import PrActivity
+    from smalltypes import SentRecord
+    from plantypes import OpenItem, SessionRow
 
 
-def own_unreviewed(pr, activity):
+def own_unreviewed(pr: OpenItem, activity: PrActivity) -> bool:
     return pr.get("role") == "implementer" and not activity.get("reviewers")
 
 
-def quiet_since_sent(sent, activity):
+def quiet_since_sent(sent: SentRecord | None, activity: PrActivity) -> bool:
     """会話が開いていない PR を、開き直さずに置くか（no_news）。前に送った控え（{at, head}）が有り、送った時刻より後に自分以外の
     動きが無く、PR の今の head も控えの head のままなら真。持ち主の決め（2026-10-15）: 回答待ちの PR は、持ち主が会話を閉じた
     だけでは開き直さない。head が違えば、commit の時刻に依らず動きとする（force-push で古い時刻の commit が来ることがあるため）。
     控えが無い・控えに時刻が無いなら偽（開く）。"""
-    at = (sent or {}).get("at")
+    at = sent.get("at") if sent else None
     if not isinstance(at, (int, float)):
         return False
-    if _head_moved((sent or {}).get("head"), activity):
+    if _head_moved(sent.get("head") if sent else None, activity):
         return False
     last = activity.get("last_other")
     return last is None or last <= at
 
 
-def _head_moved(sent_head, activity):
+def _head_moved(sent_head: str | None, activity: PrActivity) -> bool:
     """控えの head と PR の今の head が違うか（作者の push。どちらかが分からなければ偽）。"""
     now = activity.get("head_sha")
     return bool(sent_head and now and sent_head != now)
@@ -60,7 +68,7 @@ class Local:
     unpushed: bool
 
 
-def decide(session, activity, sent, local, named=False):
+def decide(session: SessionRow, activity: PrActivity | None, sent: Sent, local: Local, named: bool = False) -> str:
     """refresh・busy・dirty・unpushed・no_news のどれか。session は sessions ノードの 1 行、activity は {last_other, head_sha}。
     sent（Sent）の head が今の PR の head と違えば、時刻に依らず動きとする（quiet_since_sent と同じ見方）。
     named は --pr で名指した PR。手すきでローカルの作業も無ければ、動きを見ずに refresh（activity は読まない）。"""
@@ -72,6 +80,7 @@ def decide(session, activity, sent, local, named=False):
         return "unpushed"
     if named:
         return "refresh"
+    assert activity is not None   # 名指しでない PR は、呼ぶ側が動きを必ず読んで渡す
     if _head_moved(sent.head, activity):
         return "refresh"
     last = activity.get("last_other")

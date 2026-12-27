@@ -13,27 +13,37 @@ git worktree remove で消した。タスク番号 c8c864）。残る物を、�
 畳んだ後に、メインブランチに入ったローカルのブランチを消す（clean.tidy_branches。入っていないブランチは残す）。
 """
 
+from __future__ import annotations
+
 import os
+import typing
 
 from kit import filex
 from nodes import clean, launch
 from ports import chat
 
+if typing.TYPE_CHECKING:
+    from cleantypes import Lost, Talk
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from porttypes import Pane, Sessions, Workspace
+    from wiring import Ports
+
 # 止めた会話が止まったのを読み戻す回数（1 回ごとに ports.pause。retire.STOP_LOOKS と同じ）
 STOP_LOOKS = 20
 
 
-def find(workspaces, panes, sessions, config_dirs, exists=os.path.isdir):
+def find(workspaces: Iterable[Workspace], panes: Sequence[Pane], sessions: Sessions, config_dirs: Mapping[str, str | None], exists: Callable[[str], bool] = os.path.isdir) -> list[Lost]:
     """作業場が消えた部署の並び。workspaces は ports.term.workspaces、panes は ports.term.panes、sessions はアカウントの名前 →
     会話の一覧（ports.list_sessions。終わった物も）、config_dirs はアカウントの名前 → 設定のフォルダ。exists(場所) は場所が在るか。
     1 件は {path, root（元の clone。端末の作業場が無ければ None）, workspace（端末の作業場の id か None）, label, panes, sessions}。
     sessions の 1 件は会話の一覧の 1 件に account と config_dir を足した物。"""
-    lost = {}
+    lost: dict[str, Lost] = {}
     for w in workspaces:
-        if w.get("linked") and w.get("path") and not exists(w["path"]):
-            lost.setdefault(os.path.realpath(w["path"]), {"path": w["path"], "root": None, "workspace": None, "label": None,
-                                                         "panes": [], "sessions": []}).update(
-                root=w.get("repo_root"), workspace=w["workspace_id"], label=w.get("label"))
+        path = w.get("path")
+        if w.get("linked") and path and not exists(path):
+            lost.setdefault(os.path.realpath(path), {"path": path, "root": None, "workspace": None, "label": None,
+                                                     "panes": [], "sessions": []}).update(
+                {"root": w.get("repo_root"), "workspace": w["workspace_id"], "label": w.get("label")})
     for account, items in sessions.items():
         for s in items:
             if not s.get("cwd") or exists(s["cwd"]):
@@ -50,28 +60,28 @@ def find(workspaces, panes, sessions, config_dirs, exists=os.path.isdir):
     return list(lost.values())
 
 
-def jobs(e):
+def jobs(e: Lost) -> list[str]:
     """lost の 1 件の会話の id（短い id、無ければ長い id）の並び。"""
     return [j for j in (s.get("id") or s.get("sessionId") for s in e["sessions"]) if j]
 
 
-def names(e):
+def names(e: Lost) -> set[str]:
     """lost の 1 件を宛てる名前の集合（端末の作業場の名札・会話の名前・会話の短い id と長い id）。"""
-    got = {e["label"]} | {s.get(k) for s in e["sessions"] for k in ("name", "id", "sessionId")}
-    return got - {None, ""}
+    got = {e["label"]} | {x for s in e["sessions"] for x in (s.get("name"), s.get("id"), s.get("sessionId"))}
+    return {x for x in got if x}
 
 
-def title(e):
+def title(e: Lost) -> str:
     """lost の 1 件を人に見せる名前（名札か会話の名前、無ければ場所）。"""
     return e["label"] or next((s["name"] for s in e["sessions"] if s.get("name")), None) or e["path"]
 
 
-def of_root(lost, root):
+def of_root(lost: Iterable[Lost], root: str) -> list[Lost]:
     """元の clone root の lost の並び（端末の作業場で元の clone が分かる物だけ）。"""
     return [e for e in lost if e["root"] and filex.same(e["root"], root)]
 
 
-def retire(e, source, ports):
+def retire(e: Lost, source: str, ports: Ports) -> tuple[bool, str]:
     """lost の 1 件を畳む: ペインをシェルに戻し、動いている会話を止めてから、残りを clean.retire_lost で消す。source は会話の一時の置き場を
     写す先の元の clone（cleankeep.keep_tmp）。(畳めたか, 訳か畳んだ中身)。書く口。止められない・写せない・消せない物が在れば、そこで
     止めて残す（打ち直せば、残った物から続く）。"""
@@ -81,6 +91,7 @@ def retire(e, source, ports):
     for s in e["sessions"]:
         job = s.get("id") or s.get("sessionId")
         if not clean.ended(s):
+            assert job is not None   # 動いている会話は、会話の一覧に短い id か長い id が載る
             ok, said = ports.stop_session(s["config_dir"], job)
             if not ok:
                 return False, f"会話 {job} を止められない（{said}）"
@@ -89,7 +100,7 @@ def retire(e, source, ports):
     return clean.retire_lost(e, source, clean.Removers(ports.term, ports.git, chat, ports.account_env))
 
 
-def _stopped(s, ports):
+def _stopped(s: Talk, ports: Ports) -> bool:
     """止めた会話 s が、会話の一覧で止まった（一覧から消えた・終わった・処理の番号が無い）か。STOP_LOOKS 回まで読み戻す。"""
     for _ in range(STOP_LOOKS):
         try:

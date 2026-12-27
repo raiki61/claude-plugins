@@ -4,7 +4,10 @@
 wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
 
+from __future__ import annotations
+
 import os
+import typing
 
 from kit import filex
 import config
@@ -20,12 +23,17 @@ from nodes import deliver, keys, tree, wake
 from wake_spawn import RUN
 from wake_window import talk_window
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from porttypes import Payload
+    from waketypes import VacantState, WakeOut, WakePlan
+
 
 # 会話の処理が動いているかを見る口。Windows では無い（chat_proc.running がいつも偽を返す）
 RUNNING = chat_proc.running if os.name != "nt" else None
 
 
-def vacant_plan(payload, env=os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent=os.getppid, running=RUNNING):
+def vacant_plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent: Callable[[], int] = os.getppid, running: Callable[[str | None], bool] | None = RUNNING) -> WakePlan | None:
     """席の空いた本社（代表の clone の窓口の席）で、席に付いていない会話の待ち受けの plan か None。plan が None を返した会話にだけ聞く。
     席が空いたと見るのは、--desk が書いた会話の処理（company.pid）がもう Claude Code として動いておらず、席の待ち受けの印の会話も
     生きていないとき。--nudge・--ask が外から見る unstick.seat_state（会話の一覧の talk_gone と窓の会話の id で比べる）と分けているのは、
@@ -72,7 +80,7 @@ VACANT_NOTE = ("(works-dispatch: this conversation runs in the head office of co
 # terms: english-end
 
 
-def _vacant_begin(got, hands, now):
+def _vacant_begin(got: WakePlan, hands: keys.Hands, now: Callable[[], float]) -> tuple[str, VacantState, str] | None:
     """席の空いた待ち受けの始め。張らないとき（ペインの前の会話でない・控えを書けない）は None、張るなら (印, 控えの状態, ログの道)。"""
     inbox, place = got["inbox"], got["place"]
     try:
@@ -86,14 +94,14 @@ def _vacant_begin(got, hands, now):
     mine_ = kept if kept.get("session") == got["session"] else {}
     # 初めての会話は、席の待ち受けが読んだ所から読む（席の会話が終わってからこの会話が張るまでに届いた知らせも知らせる）
     seat_pos = wakestate.read_pos(inbox, place)
-    state = {"token": token, "session": got["session"], "owner": got["owner"], "pid": os.getpid(), "since": now(),
+    state: VacantState = {"token": token, "session": got["session"], "owner": got["owner"], "pid": os.getpid(), "since": now(),
              "pos": mine_.get("pos", wakestate.size_of(log) if seat_pos is None else seat_pos), "told": list(mine_.get("told") or [])}
     if not _vacant_save(inbox, place, state):
         return None   # 控えを書けない（ディスクが一杯など）と、同じタスク番号を何度も知らせうるので張らない
     return token, state, log
 
 
-def _vacant_save(inbox, place, state):
+def _vacant_save(inbox: str, place: str, state: VacantState) -> bool:
     """席の空いた待ち受けの控えを書く。書けなければ False。"""
     try:
         wakestate.write_vacant(inbox, place, state)
@@ -102,7 +110,7 @@ def _vacant_save(inbox, place, state):
     return True
 
 
-def _seat_taken(got, attrs_of: deptattrs.Reader):
+def _seat_taken(got: WakePlan, attrs_of: deptattrs.Reader) -> bool:
     """席に会話が付いたか（属性の会話が替わったか）。属性を読めない回は席が替わったか分からないので False（待ち受けを続ける・知らせる側に倒す）。"""
     try:
         return attrs_of(got["cwd"]).session != got["seat"]
@@ -110,17 +118,17 @@ def _seat_taken(got, attrs_of: deptattrs.Reader):
         return False
 
 
-def _vacant_new(got, state, log):
+def _vacant_new(got: WakePlan, state: VacantState, log: str) -> tuple[list[str], int]:
     """順番待ちとログから、まだ知らせていないタスク番号を集める。返しは (新しい番号, 読む前のログの位置)。state["pos"] を進める。"""
     inbox, place = got["inbox"], got["place"]
     ids, pos = [q["id"] for q in wakequeue.queued(inbox, place) if q.get("id")], state["pos"]
     if wakestate.size_of(log) > pos:
         records, state["pos"], _ = wake.read_new(log, pos)
-        ids += [r["id"] for r in records if wake.mine(r, got["names"]) and r.get("id")]
+        ids += [i for r in records if wake.mine(r, got["names"]) and (i := r.get("id"))]
     return [i for i in dict.fromkeys(ids) if i not in state["told"]], pos
 
 
-def watch_vacant(got, err, hands=keys.Hands(), clock=wake.Clock(), attrs_of: deptattrs.Reader = placeattrs.read):
+def watch_vacant(got: WakePlan, err: WakeOut, hands: keys.Hands = keys.Hands(), clock: wake.Clock = wake.Clock(), attrs_of: deptattrs.Reader = placeattrs.read) -> int:
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
     この会話が herdr のペインの前に居る会話でなければ（talk_window。hands は窓を読む口の束 keys.Hands。clock は待つ間の時計と間と親の処理 wake.Clock。会話の中から起動した claude -p の試しなど）張らない。
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
@@ -148,7 +156,7 @@ def watch_vacant(got, err, hands=keys.Hands(), clock=wake.Clock(), attrs_of: dep
         clock.pause(wake.POLL)
 
 
-def _vacant_tell(got, state, log, err, attrs_of: deptattrs.Reader):
+def _vacant_tell(got: WakePlan, state: VacantState, log: str, err: WakeOut, attrs_of: deptattrs.Reader) -> int | None:
     """窓口宛てにまだ知らせていないタスク番号が在れば、控えに残してから err に知らせを出して 2。待ち受けを抜けるなら 0、待ち続けるなら None。"""
     inbox, place = got["inbox"], got["place"]
     new, pos = _vacant_new(got, state, log)

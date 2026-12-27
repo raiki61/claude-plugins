@@ -20,23 +20,34 @@
   ディスクの空きを toolplace.py が絞ってから place を呼ぶ。
 """
 
+from __future__ import annotations
+
 import contextlib
 import json
 import os
 import re
 import shutil
 import tempfile
+import typing
 
 from kit import procx
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from companytypes import Role, Tool, ToolSchema
+    from gittypes import Git
+    from landtypes import ToolLeft, ToolSpot
+    from porttypes import Worktree
+    from taskcore.viewtypes import LogRow
 
 TAIL_LINES = 20   # 外れの記録と回すタスクに載せる、ツールの出力の終わりの行数
 PREFIX = "works-dispatch-tool-"   # 走らせる場所の親のフォルダの名前の頭（tempfile.mkdtemp の prefix）
 OWNER = "works-dispatch-tool pid "   # 走らせる場所の鍵の訳。後ろに作った処理の pid
 KEPT_REF = "refs/company/kept-tools/"   # 消した場所の先頭の commit がどのブランチにも無いか、未コミットの変更が在ったとき、残す ref の頭（後ろに commit の id）
-TYPES = {"string": str, "boolean": bool, "array": list, "object": dict}
+TYPES: dict[str, type] = {"string": str, "boolean": bool, "array": list, "object": dict}
 
 
-def find(roles, role_name, tool_name):
+def find(roles: Mapping[str, Role], role_name: str, tool_name: str) -> tuple[tuple[Role, Tool], None] | tuple[None, str]:
     """(役の項目, ツール) か、見つからない訳の文。"""
     the_role = roles.get(role_name)
     if the_role is None:
@@ -52,7 +63,7 @@ def find(roles, role_name, tool_name):
     return (the_role, tool), None
 
 
-def _typed(value, kind):
+def _typed(value: object, kind: str) -> bool:
     if kind == "integer":
         return isinstance(value, int) and not isinstance(value, bool)
     if kind == "number":
@@ -70,7 +81,7 @@ SCHEMA_KEYS = {"type", "properties", "required", "additionalProperties", "title"
 PROPERTY_KEYS = {"type", "description", "title"}
 
 
-def schema_problems(schema):
+def schema_problems(schema: Mapping[str, object]) -> list[str]:
     """inputSchema のうち check_input が確かめない書き方の並び（空なら全部確かめる）。"""
     out = [f"keyword {k}" for k in schema if k not in SCHEMA_KEYS]
     req = schema.get("required", [])
@@ -94,7 +105,7 @@ def schema_problems(schema):
     return out
 
 
-def check_input(schema, value):
+def check_input(schema: ToolSchema, value: object) -> list[str]:
     """入力がツールの inputSchema に合わない訳の並び（空なら合う）。"""
     if not isinstance(value, dict):
         return ["入力が JSON の物（{...}）で無い"]
@@ -110,7 +121,7 @@ def check_input(schema, value):
     return out
 
 
-def base(env=None, home=None):
+def base(env: Mapping[str, str] | None = None, home: str | None = None) -> str:
     """ツールを走らせる場所を作る親のフォルダ: <XDG_CACHE_HOME>/works-dispatch/tools（XDG_CACHE_HOME が無いか絶対のパスでなければ
     ~/.cache。XDG Base Directory の決まりのとおり）。場所は origin の既定のブランチの中身を全部出すので大きい（2026-12-23 の my_notes で約 0.7 GB）。
     一時のフォルダ（TMPDIR・/tmp）はメモリの上の tmpfs のことがあり、数個で埋まるので使わない。読む口。"""
@@ -122,7 +133,7 @@ def base(env=None, home=None):
 
 
 @contextlib.contextmanager
-def place(root, g, parent=None, paths=()):
+def place(root: str, g: Git, parent: str | None = None, paths: Sequence[str] = ()) -> Iterator[tuple[str, str | None]]:
     """ツールを走らせる場所: origin の既定のブランチ（会社の形を読むのと同じ ref）の中身を、一時の worktree に出したもの。代表の clone の
     作業ツリーは、持ち主がほかのブランチを開いていることがあり、そのブランチにツールの台本が在るとは限らないため。origin/HEAD が無ければ
     代表の clone のルート（(場所, 注記) を渡す）。作る前に、前に殺された処理が残した場所を消す（sweep）。作るのは parent（省けば base）の
@@ -152,12 +163,12 @@ def place(root, g, parent=None, paths=()):
             pass
 
 
-def is_place(path):
+def is_place(path: str | None) -> bool:
     """ツールを走らせる場所（place が作る一時の worktree）のパスの形か。"""
     return os.path.basename(path or "") == "tree" and os.path.basename(os.path.dirname(path or "")).startswith(PREFIX)
 
 
-def leftovers(entries, alive=procx.alive, exists=os.path.exists):
+def leftovers(entries: Iterable[Worktree], alive: Callable[[int], bool] = procx.alive, exists: Callable[[str], bool] = os.path.exists) -> list[str]:
     """git の worktree の並び（gitx.listed_worktrees）のうち、ツールを走らせる場所で、作った処理がもう居ない物のパスの並び。
     鍵の訳が OWNER と pid の物はその pid の処理が居なければ、ほかの物は親のフォルダがもう無ければ、残り物とみる。ほかの物は、鍵の無い
     物（この版より前の place が作った。この版の place は作っている途中から鍵が在る）と、ほかの訳の鍵（git が作る途中に掛ける
@@ -182,7 +193,7 @@ def leftovers(entries, alive=procx.alive, exists=os.path.exists):
 GIT_FAILED = "git"   # 残すか消す git のコマンドが失敗した
 
 
-def judge(entry, g, root):
+def judge(entry: ToolSpot, g: Git, root: str) -> ToolLeft:
     """残り物の場所 1 つの扱い（消す前に並べる・手で消す手順を書く口）。{path, keep, dirty}。dirty は未コミットの変更か git に足して
     いないファイルが在るか（.gitignore に当たる物は数えない。読めなければ在るとみる）。在れば消す前にその中身の commit を作って残す
     （settle）。keep は、消す前に KEPT_REF に残す先頭の commit（どのブランチにも在れば None）。読む口。"""
@@ -191,7 +202,7 @@ def judge(entry, g, root):
     return {"path": path, "keep": keep, "dirty": os.path.isdir(path) and not g.is_clean(path)}
 
 
-def settle(entry, g, root):
+def settle(entry: ToolSpot, g: Git, root: str) -> ToolLeft:
     """場所 1 つを、中身を残してから消す: 未コミットの変更が在れば先頭の commit の上にその中身の commit を作り（gitx.save_changes。
     親を辿れば先頭の commit も残る）、無ければどのブランチにも無い先頭の commit を、KEPT_REF の下に残してから、git の worktree の記録と
     親の一時のフォルダを消す。
@@ -206,7 +217,7 @@ def settle(entry, g, root):
     return got
 
 
-def sweep(root, g, alive=procx.alive):
+def sweep(root: str, g: Git, alive: Callable[[int], bool] = procx.alive) -> tuple[list[ToolLeft], list[tuple[str, str, str]]]:
     """leftovers を settle で消す。(消した settle の並び, 消せなかった (パス, 訳のキー〔GIT_FAILED〕, 人向けの訳) の並び)。書く口。"""
     done, failed = [], []
     entries = g.listed_worktrees(root)
@@ -219,28 +230,28 @@ def sweep(root, g, alive=procx.alive):
     return done, failed
 
 
-def tail(text, lines=TAIL_LINES):
+def tail(text: str | None, lines: int = TAIL_LINES) -> str:
     return "\n".join((text or "").rstrip().splitlines()[-lines:])
 
 
-def label(tool):
+def label(tool: Tool) -> str:
     return tool.get("title") or tool["name"]
 
 
-def miss_text(role_name, tool, value, code, out_tail):
+def miss_text(role_name: str, tool: Tool, value: object, code: int, out_tail: str) -> str:
     """片づかなかったツールの仕事を、AI の部署へのタスクに変えた本文。"""
     return (f"機械のツール「{label(tool)}」（{role_name}/{tool['name']}）が片づけられなかった（終了の値 {code}）。\n\n"
             f"入力: {json.dumps(value, ensure_ascii=False)}\n\nツールの出力の終わり:\n```\n{out_tail}\n```\n\n"
             "この入力の仕事を進める。")
 
 
-def miss_title(role_name, tool_name):
+def miss_title(role_name: str, tool_name: str) -> str:
     """片づかなかったツールの仕事を回すタスクの題（「ツール <役>/<name> が片づけられなかった仕事」。ログの行の title）。人が読む字なので、
     ツールが自分の回したタスクを見分けるのには使わない（見分けるのは handed_asks）。"""
     return f"ツール {role_name}/{tool_name} が片づけられなかった仕事"
 
 
-def handed_asks(rows, tool_name):
+def handed_asks(rows: Iterable[LogRow], tool_name: str) -> set[str]:
     """ログの行から、ツール tool_name が片づかずに回したタスク番号の集まり。calls.invoke が回す前に書く外れの行（kind miss）の tool と
     ask で見る（題は人が読む字なので読まない。docs/standards/machine-readable-values.md の決まり 1・3）。役の名前は見ない（役の名前を
     替えても、前の名前で回したタスクを同じツールの物と数える）。同じ入力の打ち直しで回さなかった外れ（rerun_of）は ask を持たないので
@@ -248,12 +259,12 @@ def handed_asks(rows, tool_name):
     return {r["ask"] for r in rows if r.get("kind") == "miss" and r.get("tool") == tool_name and isinstance(r.get("ask"), str) and r["ask"]}
 
 
-def auto_name(role_name, tool):
+def auto_name(role_name: str, tool: Tool) -> str:
     """回す先の部署を自動で立てるときの名前（「<ツールを持つ役>：<ツールの title、無ければ name>」）。"""
     return f"{role_name}：{label(tool)}"
 
 
-def auto_branch(tool, ask_id):
+def auto_branch(tool: Tool, ask_id: str) -> str:
     """回す先の部署を自動で立てるときのブランチ（work/<ツールの name を英小文字にし、英数字でない字を - にした物>-<タスク番号の末尾 6 字>）。"""
     slug = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", tool["name"].lower())).strip("-") or "tool"
     return f"work/{slug}-{ask_id[-6:]}"

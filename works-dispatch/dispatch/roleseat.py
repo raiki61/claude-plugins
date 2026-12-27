@@ -5,9 +5,12 @@
 役の本文を組む処理と、そのほかのフックの処理は role_hook.py に在る。role_hook.py から分けた。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import sys
+import typing
 
 import config
 from kit import filex
@@ -18,13 +21,18 @@ import wakenames
 from nodes import launch, provision
 from ports import chat, chat_proc, term
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from delivertypes import BlockedStart
+    from porttypes import Payload, Session
+
 
 # 会話の id が変わるやり直し（SessionStart の source）
 RENEWED = ("clear", "compact", "resume")
 START = "startup"   # 新しく起動した会話の始まり（SessionStart の source）
 
 
-def renews(payload, cwd, attrs: deptattrs.Attrs, env=os.environ, same=lambda attrs: chat_proc.in_process(attrs.pid)):
+def renews(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ, same: Callable[[deptattrs.Attrs], bool] = lambda attrs: chat_proc.in_process(attrs.pid)) -> bool:
     """この会話が、部署か本社の窓口の会話の席を取ってよいか（属性 company.session と違う id の会話で、真なら属性の会話の id をこの会話の
     id に書き直してよい）。取ってよいのは 2 つ。
     - やり直し（/clear・compact・resume）で会話の id が変わった物。属性の会話がほかの処理でまだ動いている会話（elsewhere。部署の会話が
@@ -53,7 +61,7 @@ def renews(payload, cwd, attrs: deptattrs.Attrs, env=os.environ, same=lambda att
     return not elsewhere(payload, attrs, env)
 
 
-def seat_marks(payload, attrs: deptattrs.Attrs, env=os.environ):
+def seat_marks(payload: Payload, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> dict[str, str | None]:
     """席を取った会話（renews が真）が属性に書く値。やり直しは会話の id だけを替える（provision.renew_session。裏の会話の短い id は
     /clear の後も変わらない）。新しく起動した会話は、手で起動して席を取った会話（hand_seat）として書く。"""
     sid = payload.get("session_id")
@@ -62,7 +70,7 @@ def seat_marks(payload, attrs: deptattrs.Attrs, env=os.environ):
     return provision.renew_session(attrs, sid)
 
 
-def unknown_launch():
+def unknown_launch() -> dict[str, str | None]:
     """起動した設定を機械が知らない会話が席を取ったときに、属性から消す値（部署の席の取り直し〔hand_seat〕と、窓口の --desk が使う）。
     起動した値（company.launched）を消して旗なしで起動したと見る（rolelaunch.NO_FLAGS）ので、会社の形の起動の設定（model・effort・
     [roles.settings]）と違えば、待ち受けが区切りでその設定で起動し直す（wake_handoff.restart_due）。前の会話で起動し直さずに残した値
@@ -70,7 +78,7 @@ def unknown_launch():
     return {wakenames.LAUNCHED: None, wakenames.RESTART_KEPT: None}
 
 
-def hand_seat(sid, job, account=None):
+def hand_seat(sid: str | None, job: str | None, account: str | None = None) -> dict[str, str | None]:
     """手で起動した会話が部署の席を取るときに属性へ書く物。会話の始まりの取り直し（seat_marks）と --reorg --seat が使う、席の決まりの 1 か所。
     機械が部署の会話を起動するとき（--task の道。--move も同じ道）は、起動の前に属性の会話の id を消し、起動した会話の id は起動した側が
     書く（deptstart の mark_place と attach）。だから前の会話の id が残ったまま席を取る会話は、機械が起動した物でなく、どのコマンド・旗で
@@ -84,19 +92,19 @@ def hand_seat(sid, job, account=None):
     return {"session": sid, "job": job, **unknown_launch(), **({"account": account} if account else {})}
 
 
-def _own_account(accounts_, env):
+def _own_account(accounts_: Iterable[config.Account], env: Mapping[str, str]) -> config.Account | None:
     """アカウントの並びのうち、この会話のアカウント（設定のフォルダが CLAUDE_CONFIG_DIR の物）。無ければ None。"""
     mine = chat.config_folder(None, env)
     return next((x for x in accounts_ if chat.config_folder(x.config_dir, {}) == mine), None)
 
 
-def account_of(attrs: deptattrs.Attrs, env=os.environ):
+def account_of(attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> str | None:
     """この会話のアカウント（dispatch の設定のアカウントのうち、設定のフォルダが CLAUDE_CONFIG_DIR の物）の名前。分からなければ None。"""
     own = _own_account(_accounts(attrs, env), env)
     return own.name if own else None
 
 
-def elsewhere(payload, attrs: deptattrs.Attrs, env=os.environ):
+def elsewhere(payload: Payload, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> bool:
     """属性の会話（company.session）がこの会話と別の会話で、この会話の処理（Claude Code）と別の処理でまだ動いているか。真なら、この会話は
     部署の会話ではなく、同じ作業場のほかの会話（部署の会話が Bash から起動した入れ子の claude -p・人が開いたほかの会話）。
     属性の id を書き直すのは /clear・compact で id だけが変わった同じ処理か、前の会話の処理が終わった後の resume で、どちらも偽になる。
@@ -108,15 +116,17 @@ def elsewhere(payload, attrs: deptattrs.Attrs, env=os.environ):
     if not attrs.session or attrs.session == sid or not mine:
         return False
     held = _held_alive(attrs, env)
-    return bool(held) and str(held.get("pid")) != str(mine)
+    return held is not None and str(held.get("pid")) != str(mine)
 
 
-def refresh_session(payload, cwd, attrs: deptattrs.Attrs, same=lambda attrs: chat_proc.in_process(attrs.pid), env=os.environ):
+def refresh_session(payload: Payload, cwd: str, attrs: deptattrs.Attrs, same: Callable[[deptattrs.Attrs], bool] = lambda attrs: chat_proc.in_process(attrs.pid), env: Mapping[str, str] = os.environ) -> str | None:
     """部署か本社の窓口の会話の席をこの会話が取ってよければ（renews。やり直しで id が変わったか、止まった会話の後に新しく起動した）、
     属性 company.session を書き直す（seat_marks）。書いたら新しい id、書かなければ None。"""
     if not renews(payload, cwd, attrs, env, same):
         return None
-    provision.mark(cwd, gitx.root_of(gitx.common_dir(cwd)), seat_marks(payload, attrs, env), gitx)
+    common = gitx.common_dir(cwd)
+    assert common is not None   # renews が、git の外の場所を偽にする
+    provision.mark(cwd, gitx.root_of(common), seat_marks(payload, attrs, env), gitx)
     return payload.get("session_id")
 
 
@@ -126,7 +136,7 @@ STANDDOWN = "works-dispatch-standdown"
 ENDED = ("done", "failed", "stopped")
 
 
-def _listed(attrs: deptattrs.Attrs, env):
+def _listed(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> list[Session] | None:
     """属性のアカウント（company.account）の会話の一覧。dispatch の設定に無ければ、この会話のフォルダで読む。読めなければ None。"""
     folder = next((x.config_dir for x in _accounts(attrs, env) if x.name == attrs.account), None)
     try:
@@ -135,28 +145,28 @@ def _listed(attrs: deptattrs.Attrs, env):
         return None
 
 
-def _held_in(attrs: deptattrs.Attrs, listed):
+def _held_in(attrs: deptattrs.Attrs, listed: Iterable[Session] | None) -> Session | None:
     """会話の一覧 listed の中で動いている、属性の会話（company.session）の 1 件。居なければ None。"""
     return next((x for x in listed or () if x.get("sessionId") == attrs.session and x.get("state") not in ENDED), None)
 
 
-def _held_alive(attrs: deptattrs.Attrs, env):
+def _held_alive(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> Session | None:
     """属性の会話（company.session）が会話の一覧で動いているなら、その 1 件。読めなければ None（止めない側に倒す）。"""
     return _held_in(attrs, _listed(attrs, env))
 
 
-def vacated(attrs: deptattrs.Attrs, env=os.environ):
+def vacated(attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> bool:
     """属性の会話（company.session）がもう動いていないと、会話の一覧で分かったか。一覧が読めなければ偽（分からない）。一覧は対話の会話も
     処理の番号と一緒に載せる（2026-12-21 に Claude Code 2.1.353 の claude agents --json で、窓の前の会話が kind interactive で載るのを見た）。"""
     items = _listed(attrs, env)
     return items is not None and _held_in(attrs, items) is None
 
 
-def _attach_later(blocked, job, cwd):
+def _attach_later(blocked: str, job: str, cwd: str) -> str | None:
     """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ
     （打つのは launch ノード。D4）。打てなければ訳。"""
     try:
-        mark = json.loads(blocked)
+        mark: BlockedStart = json.loads(blocked)
         pane, command = mark["pane"], mark.get("command")
     except (ValueError, TypeError, KeyError) as e:
         return f"確認で止まった起動の印を読めない（{e}）"
@@ -165,7 +175,8 @@ def _attach_later(blocked, job, cwd):
         # 別の作業場に移っていることがある）
         info = next((p for p in term.panes() if p.get("pane_id") == pane), None)
         top = gitx.toplevel(cwd) or cwd
-        if not info or not info.get("cwd") or not filex.inside(info["cwd"], top):
+        here = info.get("cwd") if info else None
+        if not here or not filex.inside(here, top):
             return f"ペイン {pane} がこの作業場に無いので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
         if launch.run_when_shell(pane, chat.attach_command(command, job), term):
             return None
@@ -174,7 +185,7 @@ def _attach_later(blocked, job, cwd):
     return f"ペイン {pane} の前にシェルが戻らないので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
 
 
-def take_seat(payload, cwd, attrs: deptattrs.Attrs, env=os.environ):
+def take_seat(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> tuple[deptattrs.Attrs, Session | None, list[str]]:
     """新しく起動した裏の会話（SessionStart の source が startup で、CLAUDE_JOB_DIR の在る会話）が、部署の会話の席を取る。
     返すのは (今の属性, 2 本目の会話なら席に座る会話の 1 件、ほかは None, 注記の並び)。
     - 確認の画面で止まった起動の印（provision.BLOCKED_START）が在り、属性の会話が動いていなければ、この会話を部署の会話として属性に書き、
@@ -192,7 +203,7 @@ def take_seat(payload, cwd, attrs: deptattrs.Attrs, env=os.environ):
         return attrs, None, []
     if not attrs.blocked_start and not (attrs.session and attrs.session != sid and attrs.job != job):
         return attrs, None, []   # ふつうの起動（--task がこの後に会話の id を書く）か、属性の会話そのもの
-    notes = []
+    notes: list[str] = []
     with filex.lock(os.path.join(here, provision.START_LOCK)):
         attrs = placeattrs.read(cwd)   # 同じ時に始まった会話が先に書いたかを、ロックの中で読み直す
         held = _held_alive(attrs, env) if attrs.session and attrs.session != sid else None
@@ -221,7 +232,7 @@ STANDDOWN_REASON = ("works-dispatch: この会話は、部署の会話（{held}�
                     "要らないので `{remove}` で消す（部署の会話は `{attach}` で窓に開く）")
 
 
-def _accounts(attrs: deptattrs.Attrs, env):
+def _accounts(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[config.Account, ...]:
     """dispatch の設定のアカウントの並び。読めなければ空（会話の始まりを止めない）。"""
     try:
         return config.load(attrs.config, env, missing_ok=True).accounts
@@ -229,19 +240,19 @@ def _accounts(attrs: deptattrs.Attrs, env):
         return ()
 
 
-def standdown_words(held, job, attrs: deptattrs.Attrs, env):
+def standdown_words(held: Session, job: str | None, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str, str]:
     """2 本目の会話に出す (会話に足す英語の文, 持ち主に見せる止めの訳)。消すコマンドはこの会話のアカウント（CLAUDE_CONFIG_DIR）の物、
     開くコマンドは部署の会話のアカウント（company.account）の物。"""
     accounts_ = _accounts(attrs, env)
     own = _own_account(accounts_, env)
     theirs = next((x.command for x in accounts_ if x.name == attrs.account), None)
     remove = f"{own.command if own else chat.COMMAND} rm {job}"
-    shown = held.get("id") or attrs.job or held.get("sessionId")
+    shown = held.get("id") or attrs.job or held["sessionId"]
     return (STANDDOWN_TEXT.format(held=shown, remove=remove),
             STANDDOWN_REASON.format(held=shown, remove=remove, attach=chat.attach_command(theirs, shown)))
 
 
-def seated(payload, cwd, attrs: deptattrs.Attrs, env=os.environ):
+def seated(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> bool:
     """この会話に、その場所の役の本文を足してよいか。部署の worktree なら、属性の会話がほかの処理で動いていない（elsewhere が偽）とき足す
     （部署の会話が起動した入れ子の claude -p に、部署の役を名乗らせない）。窓口の席（本社〔代表の clone〕か、本社の属性が写って
     残った作業場。provision.desk_seat）では、窓口の席に座る会話だけ:
@@ -260,7 +271,7 @@ def seated(payload, cwd, attrs: deptattrs.Attrs, env=os.environ):
     return bool(title) and title in [attrs.name, *gitx.former_names(attrs)]
 
 
-def stand_down(held, attrs: deptattrs.Attrs, env):
+def stand_down(held: Session, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> int:
     """2 本目の会話の始まり: 役の本文の代わりに引く文を足し、裏の会話の置き場に印（STANDDOWN）を書く（以後の発言は prompt が止める）。"""
     job = chat.job_of(env)
     text, reason = standdown_words(held, job, attrs, env)
@@ -274,7 +285,7 @@ def stand_down(held, attrs: deptattrs.Attrs, env):
     return 0
 
 
-def stood_down(env):
+def stood_down(env: Mapping[str, str]) -> str | None:
     """この会話が 2 本目の会話の印（STANDDOWN）を持てば、止めの訳。無ければ None。"""
     folder = env.get(chat.JOB_ENV)
     if not folder:

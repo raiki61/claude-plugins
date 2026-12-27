@@ -17,19 +17,27 @@
 前に起動した時は受信箱のログの kind start の行（status sent）で数える。
 """
 
+from __future__ import annotations
+
 import re
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from companytypes import Skill, Start
+    from taskcore.viewtypes import LogRow
 
 UNITS = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
 EVERY = re.compile(r"^([1-9][0-9]*)([mhdw])$")
 
 
-def seconds(every):
+def seconds(every: object) -> int | None:
     """周期の字（例 "7d"）の秒。形が違えば None。"""
     m = EVERY.match(every) if isinstance(every, str) else None
     return int(m.group(1)) * UNITS[m.group(2)] if m else None
 
 
-def _faults(raw):
+def _faults(raw: Mapping[str, typing.Any]) -> list[str]:
     """[skills.start] の表 raw の、形が違う所の文の並び。"""
     bad = []
     report = raw.get("report_to")
@@ -47,7 +55,7 @@ def _faults(raw):
     return bad
 
 
-def parse(raw, where, problems):
+def parse(raw: object, where: str, problems: list[str]) -> Start | None:
     """[skills.start] の表を読む。無ければ None。形が違えば problems に書いて None（その受け持ちは起動しない）。"""
     if raw is None:
         return None
@@ -62,26 +70,27 @@ def parse(raw, where, problems):
             "by": raw.get("by")}
 
 
-def last_started(records, name):
+def last_started(records: Iterable[LogRow], name: str) -> float | None:
     """受け持ち name を前に起動した時（ログの kind start・status sent の行の at の最大）。無ければ None。"""
     return max((r.get("at") or 0 for r in records
                 if r.get("kind") == "start" and r.get("skill") == name and r.get("status") == "sent"), default=None)
 
 
-def due(start, last, now):
+def due(start: Start | None, last: float | None, now: float) -> bool:
     """周期の来た受け持ちか。周期の無い物は来ない。一度も起動していなければ来ている。"""
-    if not start or not start.get("every"):
+    every = seconds(start["every"]) if start and start.get("every") else None
+    if every is None:
         return False
-    return last is None or now - last >= seconds(start["every"])
+    return last is None or now - last >= every
 
 
-def body(name, by, text):
+def body(name: str, by: str, text: str) -> str:
     """部署に渡すタスクの本文。頭に、どの受け持ちを誰が起動したかの 1 行（周期で起動した物は毎回同じ字になり、同じ中身のタスクを
     2 度積まない見分け〔指紋〕が効く）。"""
     return f"会社の形の受け持ち「{name}」の起動方法（[skills.start]）で、{by}が出したタスクです。\n\n{text.strip()}\n"
 
 
-def branch(skill, ask_id):
+def branch(skill: Skill, ask_id: str) -> str:
     """起動した部署のブランチ（work/<受け持ちの id を英小文字にし、英数字でない字を - にした物、無ければ start>-<タスク番号の末尾 6 字>）。"""
     slug = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", (skill.get("id") or "").lower())).strip("-") or "start"
     return f"work/{slug}-{ask_id[-6:]}"

@@ -4,11 +4,13 @@
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
 import re
-from typing import Any
+import typing
 
 import deptattrs
 import gitx
@@ -23,8 +25,18 @@ import wakestate
 from nodes import deliver, launch, provision, sync, tree, wake
 from ports import chat, term
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from companytypes import Department
+    from gittypes import Git
+    from movetypes import Launched, SeenDept
+    from porttypes import Session, Sessions
+    from waketypes import WakeMark
+    from wiring import Ports
+    import config
 
-def account_of(dept, accounts_):
+
+def account_of(dept: Department, accounts_: Sequence[config.Account]) -> config.Account | None:
     """部署の属性のアカウント（company.account）の設定。無ければ、アカウントが 1 つだけならそれ、ほかは None。"""
     return next((x for x in accounts_ if x.name == dept["attrs"].account), accounts_[0] if len(accounts_) == 1 else None)
 
@@ -33,9 +45,9 @@ def account_of(dept, accounts_):
 class Talks:
     """部署の会話を見て、窓へ戻すのに要る物（会社を見渡した回〔roster.survey〕ごとに 1 組）。accounts はアカウントの並び、ports は外への口、
     sessions は読んだ会話の一覧（無ければ None）、source は部署の会社の代表の clone（閉じた作業場を開き直すのに使う。None なら開き直さない）。"""
-    accounts: tuple
-    ports: Any
-    sessions: dict | None = None
+    accounts: Sequence[config.Account]
+    ports: Ports
+    sessions: Sessions | None = None
     source: str | None = None
 
 
@@ -43,17 +55,17 @@ class Talks:
 class _Return:
     """部署の会話を窓へ戻す 1 回（revive）が、段をまたいで使う物。dept は部署、full は戻す会話の長い id、found はその id を属性でなく
     会話の一覧から決めたか（戻ったら属性に書き戻す）、talks は会話を見る物。"""
-    dept: dict
+    dept: Department
     full: str
     found: bool
     talks: Talks
 
     @property
-    def account(self):
+    def account(self) -> config.Account | None:
         return account_of(self.dept, self.talks.accounts)
 
     @property
-    def command(self):
+    def command(self) -> str:
         """アカウントのコマンド（アカウントが分からなければ既定の物）。"""
         return self.account.command if self.account else chat.COMMAND
 
@@ -66,13 +78,13 @@ REVIVE_LOOKS = 20
 EXITED = re.compile(r"Session \S+ has exited\.")
 
 
-def inbox_company(inbox, settings, g=gitx):
+def inbox_company(inbox: str, settings: str | None, g: Git = gitx) -> str:
     """受信箱の在る会社の名前（宛先の「会社/名前」の会社。待ち受けと同じ読み方）。"""
     root = gitx.root_of(deliver.common_of_inbox(inbox))
     return tree.company_name(root, tree.read_info(root, settings, g))
 
 
-def listener(inbox, company_name, name):
+def listener(inbox: str | None, company_name: str | None, name: str | None) -> tuple[str | None, WakeMark | None]:
     """宛先「会社/名前」の待ち受けの (宛先, 印)。名前が無いか、待ち受けが居なければ (宛先か None, None)。"""
     if not (inbox and company_name and name):
         return None, None
@@ -80,13 +92,13 @@ def listener(inbox, company_name, name):
     return to, wakemark.listening(inbox, to)
 
 
-def resting_listener(inbox, company_name, entry, ports):
+def resting_listener(inbox: str | None, company_name: str | None, entry: Session | None, ports: Ports) -> list[str]:
     """会話の一覧の 1 件 entry の依頼元の会話が、ターンの途中（status が busy か waiting。chat.MID_TURN）で待ち受けが止まっているだけなら、ターンの終わりに
     張り直す待ち受けが受ける宛先の並び（wake_hook.plan と同じ作り方）。ほかは []。見るのは、会話の作業フォルダに待ち受けの居た跡
     （wakestate.has_history）が在り、その場所の属性の会話がこの会話であること（plan は属性の会話でない会話には待ち受けを張らない。本社の
     窓口でないほかの会話のタスクを、窓口の待ち受けに宛てない）。跡の無い場所はフックの無い前の版の会話で、--deliver は asker_route の宛先にログの知らせを置く（窓には打たない）。"""
-    cwd = (entry or {}).get("cwd")
-    if not (inbox and company_name and cwd and entry.get("status") in chat.MID_TURN):
+    cwd = entry.get("cwd") if entry else None
+    if not (inbox and company_name and entry and cwd and entry.get("status") in chat.MID_TURN):
         return []
     place = ports.git.git_dir(cwd)
     if not (place and wakestate.has_history(inbox, place)):
@@ -97,7 +109,7 @@ def resting_listener(inbox, company_name, entry, ports):
     return wakenames.addresses(company_name, attrs, gitx.former_names(attrs))
 
 
-def own_place(ports, cwd):
+def own_place(ports: Ports, cwd: str) -> tuple[str, str | None]:
     """場所に結び付く口（--deliver・--wait・--rest・--compact・--done と --ask の --forward）が読む部署の場所と、読み替えたときの
     注記（読み替えなければ None）の対。打った場所（cwd）の属性の会話（company.session）が打った会話でなく、同じリポジトリの作業場の
     うち 1 つだけの部署の属性の会話が打った会話なら、その場所に読み替える。部署の会話がシェルで本社（代表の clone）などへ移って打つと、
@@ -123,7 +135,7 @@ def own_place(ports, cwd):
                   f"（{mine.name or '-'}）の場所 {path} で読む")
 
 
-def live_window(dept, ports):
+def live_window(dept: SeenDept, ports: Ports) -> str | None:
     """部署の窓（会話の居るペイン）か None。herdr はペインの会話の印を、attach の画面が終わってシェルに戻った後も残すので、
     印だけでは落ちた会話を見分けられない（まっさらな環境での 6 回目の試しの 1）。前に居るのがシェルなら（macOS・Linux）、
     画面の終わりに「Session … has exited.」が出ていれば（Windows を含む。Windows は前のプロセスを見る口が当てにならない）、
@@ -147,7 +159,7 @@ def live_window(dept, ports):
     return pane
 
 
-def talk_away(dept, ports):
+def talk_away(dept: SeenDept, ports: Ports) -> bool:
     """部署の窓（herdr のペイン）は在るのに、そこに会話が居ない（live_window と同じ見分け）か。窓の無い部署と本社（窓口は手前の会話で、
     attach では戻らない）は偽。--tree の「窓 あり」と、引数なしの dispatch・--nudge の言葉に、会話が落ちたままなのを出すのに使う
     （2026-11-01 に example-app で、PC の再起動で窓がシェルだけになった結果報告済みの部署が「終わった … 窓 あり」と出続けた。タスク番号 29b389）。"""
@@ -159,7 +171,7 @@ def talk_away(dept, ports):
         return False   # 窓を読めないときは、居ると見て今までどおりに出す
 
 
-def revive(dept, talks):
+def revive(dept: Department, talks: Talks) -> tuple[str | None, str]:
     """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の会話の id（属性の物、無ければ会話の一覧の
     部署の場所の裏の会話。roster.talk_id に会話の一覧だけを渡す）で、部署のペインに
     `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
@@ -186,7 +198,7 @@ def revive(dept, talks):
     return _seen_back(back, pane, command)
 
 
-def _seen_back(back, pane, command):
+def _seen_back(back: _Return, pane: str, command: str) -> tuple[str | None, str]:
     """attach を打った後の窓を見て、revive が返す (戻ったペインか None, 言葉)。"""
     ports = back.talks.ports
     if _came_back(pane, ports):
@@ -199,7 +211,7 @@ def _seen_back(back, pane, command):
     return None, _not_back(pane, command, ports)
 
 
-def _job_unknown(pane, ports):
+def _job_unknown(pane: str, ports: Ports) -> bool:
     """attach を打った窓に、裏の会話が見つからないという断り（chat.no_session）が出て、シェルに戻っているか。"""
     try:
         return chat.no_session(ports.term.read(pane, 6)) and (os.name == "nt" or ports.term.shell_in_front(pane))
@@ -207,7 +219,7 @@ def _job_unknown(pane, ports):
         return False
 
 
-def _running_elsewhere(acc, full, ports):
+def _running_elsewhere(acc: config.Account | None, full: str, ports: Ports) -> str | None:
     """部署の会話 full（長い id）が、裏の会話の一覧に無いのにほかで動いているなら（手で別の窓に `claude --resume` で開いた形）、
     裏で続けさせない訳。会話の一覧に出ない会話は見分けられない。"""
     try:
@@ -215,24 +227,25 @@ def _running_elsewhere(acc, full, ports):
                         if x.get("sessionId") == full and x.get("state") not in ("done", "failed", "stopped")), None)
     except chat.Error:
         return None
-    return running and (f"部署の会話 {full} は裏の会話の一覧に無いが、ほかで動いている（処理 {running.get('pid') or running.get('id') or '-'}）ので、"
+    if not running:
+        return None
+    return (f"部署の会話 {full} は裏の会話の一覧に無いが、ほかで動いている（処理 {running.get('pid') or running.get('id') or '-'}）ので、"
                         f"裏で続けさせない（2 つ目の写しを立てない）。その会話を {chat.EXIT} で閉じてから打ち直す")
 
 
-def _launched_flags(attrs: deptattrs.Attrs, env):
+def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str | None, str | None]:
     """部署を立てたときの (model, effort)（属性 company.launched）。effort の inherit は、立てたときと同じ解き方で、打った会話の effort
     〔chat.effort_of〕に解く。値は戻すコマンドを打った会話の物で、立てたときの依頼元の値とは違いうる。分からなければ None（旗を付けない）。"""
     try:
-        launched = json.loads(attrs.launched or "{}")
+        got = json.loads(attrs.launched or "{}")
     except ValueError:
-        launched = {}
-    if not isinstance(launched, dict):
-        launched = {}
+        got = {}
+    launched: Launched = typing.cast("Launched", got if isinstance(got, dict) else {})
     effort = launched.get("effort")
     return launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort
 
 
-def _resume_background(back, pane):
+def _resume_background(back: _Return, pane: str) -> tuple[str | None, str]:
     """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
     （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
     場所に書いた役の設定、無ければ部署の既定）・model・effort（_launched_flags）は、部署を立てたときと同じ。(戻ったペインか None, 言葉)。
@@ -246,7 +259,9 @@ def _resume_background(back, pane):
         return None, busy
     model, effort = _launched_flags(a, ports.env)
     try:
-        own = os.path.join(ports.git.git_dir(dept["path"]), rolelaunch.SETTINGS_FILE)
+        folder = ports.git.git_dir(dept["path"])
+        assert folder is not None   # 属性（git の設定）を読めた部署の作業場
+        own = os.path.join(folder, rolelaunch.SETTINGS_FILE)
     except (gitx.GitError, OSError):
         own = ""
     settings = own if own and os.path.isfile(own) else ports.department_settings()
@@ -257,6 +272,7 @@ def _resume_background(back, pane):
     if got["status"] != "sent":
         return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが起動できなかった（{got['detail'] or got['status']}）"
     sid = chat.attach_id(None, full)
+    assert sid is not None   # full が在れば、その頭から作る
     shown = launch.attach({"account": {"command": command}}, pane, sid, ports.term)
     if shown["status"] != "attached" or not _came_back(pane, ports):
         return None, _not_back(pane, chat.attach_command(command, sid), ports)
@@ -264,15 +280,20 @@ def _resume_background(back, pane):
     return pane, said + (_mark_back(back) if back.found else "")
 
 
-def _attach_id(dept, full, sessions_):
+def _attach_id(dept: Department, full: str, sessions_: Sessions | None) -> str:
     """attach に打つ会話の id。"""
     entry = next((x for items in (sessions_ or {}).values() for x in items if x.get("sessionId") == full), None)
     # attach は短い id で打つ（部署を立てるときと同じ）。一覧に無ければ属性の短い id（company.job。/clear で会話の id が変わっても
     # 変わらない）
-    return chat.attach_id(entry, full) if entry or not dept["attrs"].job else dept["attrs"].job
+    job = dept["attrs"].job
+    if job and not entry:
+        return job
+    sid = chat.attach_id(entry, full)
+    assert sid is not None   # full が在れば、その頭から作る
+    return sid
 
 
-def _shell_pane(dept, talks):
+def _shell_pane(dept: Department, talks: Talks) -> tuple[Department, str | None, str]:
     """attach を打つ、前にシェルが居る部署のペイン。(部署〔作業場を開き直したらペインを差し替えた物〕, ペインか None, 無いときの訳)。"""
     ports = talks.ports
     try:
@@ -292,12 +313,13 @@ def _shell_pane(dept, talks):
     return dept, pane, why
 
 
-def _reopen(dept, talks):
+def _reopen(dept: Department, talks: Talks) -> Department:
     """閉じた部署の作業場を開き直し、新しいペインに名前と札を付けて、シェルが前に出るのを待つ。開けば、ペインを差し替えた部署を返す。"""
     ports = talks.ports
+    assert talks.source is not None   # 呼ぶ側（_shell_pane）が確かめた
     fresh, ws = provision.reopen(talks.source, dept["path"], dept["attrs"].name or os.path.basename(dept["path"]), ports.term)
     if fresh:
-        dept = {**dept, "panes": [{"pane_id": fresh, "agent": None}]}
+        dept = {**dept, "panes": [{"pane_id": fresh, "label": None, "agent": None, "agent_status": None, "agent_session": None}]}
         # 開き直したペインにも、部署の名前・表示名・札を --sync と同じに付ける。開き直した作業場は新しいので、印も付け直す
         sync.apply([sync.op(fresh, dept["attrs"], len(talks.accounts) > 1)], ports.term)
         if ws:
@@ -309,13 +331,13 @@ def _reopen(dept, talks):
     return dept
 
 
-def _came_back(pane, ports):
+def _came_back(pane: str, ports: Ports) -> bool:
     """attach を打った後、窓に会話が戻ったか（REVIVE_LOOKS 回まで、ports.pause ごとに見る）。"""
     for look in range(REVIVE_LOOKS):
         ports.pause()
         try:
             screen = ports.term.read(pane, 6)
-            alive = (ports.term.agent(pane) or {}).get("agent") and not EXITED.search(screen or "") \
+            alive = ports.term.agent(pane).get("agent") and not EXITED.search(screen or "") \
                 and not chat.no_session(screen) and (os.name == "nt" or not ports.term.shell_in_front(pane))
         except term.Error:
             alive = False
@@ -324,19 +346,24 @@ def _came_back(pane, ports):
     return False
 
 
-def _mark_back(back):
+def _mark_back(back: _Return) -> str:
     """会話の一覧から選んで戻した会話を部署の属性に書き戻し、言葉に足す一言を返す。"""
     # 会話の一覧から選んだ会話が窓に戻ったのを見てから、属性に書き戻す（外れた会話を属性に残さない）
     dept, ports = back.dept, back.talks.ports
     try:
-        provision.mark(dept["path"], back.talks.source or gitx.root_of(ports.git.common_dir(dept["path"])),
+        source = back.talks.source
+        if not source:
+            common = ports.git.common_dir(dept["path"])
+            assert common is not None   # 属性（git の設定）を読めた部署の作業場
+            source = gitx.root_of(common)
+        provision.mark(dept["path"], source,
                        {k: dept["attrs"].value(k) for k in ("session", "job", "account")}, ports.git)
         return "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
     except (gitx.GitError, OSError) as e:
         return f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
 
 
-def _not_back(pane, command, ports):
+def _not_back(pane: str, command: str, ports: Ports) -> str:
     """attach を打っても窓に会話が戻らなかったときの言葉（端末に貼り付けの印が残っていれば、その直し方）。"""
     try:
         screen = ports.term.read(pane, 6)
@@ -350,7 +377,7 @@ def _not_back(pane, command, ports):
     return f"ペイン {pane} で {command} を打ったが、窓に会話が戻らない（画面を見て、会話が戻ったら --ask を打ち直す）"
 
 
-def dept_talk(dept, items):
+def dept_talk(dept: Department, items: Iterable[Session]) -> Session | None:
     """会話の一覧から部署の会話の 1 件。属性の会話の id（company.session）の物、無ければ部署の場所に居る裏の会話が 1 つだけならそれ。
     部署の会話で /clear を打つと会話の id が変わり、属性の id は古いまま残る（2026-10-16 の試しの部署で、属性と一覧の id が違った）。"""
     full = dept["attrs"].session
@@ -362,28 +389,38 @@ def dept_talk(dept, items):
     return here[0] if len(here) == 1 else None
 
 
-def busy_check(dept, accounts_, ports):
+class _BusyCheck:
+    """部署の会話がターンの途中かを見る関数（busy_check が作る）。found は最後に見つけた会話の id、waiting は確かめの画面で人の答えを
+    待っているか。"""
+
+    def __init__(self, dept: Department, folder: str | None, ports: Ports) -> None:
+        self._dept, self._folder, self._ports = dept, folder, ports
+        self.found: str | None = None
+        self.waiting = False
+
+    def __call__(self) -> bool:
+        self.waiting = False   # 一覧を読めない回に、前の回の印を残さない
+        try:
+            items = self._ports.list_sessions(self._folder)
+        except chat.Error:
+            return False
+        talk = dept_talk(self._dept, items)
+        if not talk:
+            return False
+        self.found = talk.get("sessionId")
+        self.waiting = talk.get("status") == chat.WAITING
+        return talk.get("status") in chat.MID_TURN
+
+
+def busy_check(dept: Department, accounts_: Sequence[config.Account], ports: Ports) -> _BusyCheck:
     """部署の会話がターンの途中（会話の一覧の status が busy か waiting。chat.MID_TURN）かを見る関数。裏で起動し直す前に、ターンが始まっていないかの見直しに使う（restart_quiet）。
     見つけた会話の id を関数の found に、確かめの画面で人の答えを待っている（waiting）かを waiting に残す（属性の id が古ければ、
     タスクの属性と一緒に書き直す）。"""
     acc = account_of(dept, accounts_)
-
-    def busy():
-        busy.waiting = False   # 一覧を読めない回に、前の回の印を残さない
-        try:
-            items = ports.list_sessions(acc.config_dir if acc else None)
-        except chat.Error:
-            return False
-        talk = dept_talk(dept, items)
-        if talk:
-            busy.found = talk.get("sessionId")
-        busy.waiting = bool(talk) and talk.get("status") == chat.WAITING
-        return bool(talk) and talk.get("status") in chat.MID_TURN
-    busy.found, busy.waiting = None, False
-    return busy
+    return _BusyCheck(dept, acc.config_dir if acc else None, ports)
 
 
-def nudge_line(held, boss, now=None, fell=True):
+def nudge_line(held: str, boss: str | None, now: float | None = None, fell: bool = True) -> str:
     """戻した部署に、落ちる前のタスクの結果報告を促す 1 行。頭に時刻を入れて、前に送った促しと字を分ける（届いたかの確かめが、画面に
     残った前の促しを今の促しと見誤らないように）。fell が偽なら、落ちていない手の空いた会話への促し（nudge_idle）で、「落ちて戻った」と
     書かない。"""
@@ -393,7 +430,7 @@ def nudge_line(held, boss, now=None, fell=True):
             "完了していれば要約を結果報告のコマンド（--deliver）で返し、途中なら続けてから返す。")
 
 
-def start_reading(spot, notes):
+def start_reading(spot: wakequeue.Spot, notes: list[str]) -> None:
     """ログに知らせを足す前に、その場所の待ち受けの読んだ所が無ければ今の終わりを書く（wakestate.start_at_end。初めての待ち受けが、
     足した知らせを取りこぼさない）。書けなければ notes に訳を足す。"""
     try:
@@ -402,7 +439,7 @@ def start_reading(spot, notes):
         notes.append(f"作業場に待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、初めての待ち受けは渡さないことがある")
 
 
-def nudge_notice(dept, to, dest_inbox, ports, fell=True):
+def nudge_notice(dept: Department, to: str | None, dest_inbox: str, ports: Ports, fell: bool = True) -> list[str]:
     """窓に会話が居ない部署を attach で戻す前に、結果報告していないタスクが在れば、結果報告を促す 1 行（nudge_line）をログの知らせ（kind say）で
     置く。戻った会話の始まりの待ち受けが渡し、会話を再開させる（前は戻した窓に直に打っていた。タスク番号 9dccfe・d70b23）。回答待ち（--wait）の
     タスクは促さない（待つと決めたタスクを急かす）。fell は nudge_line へ渡す（落ちていない会話への促しなら偽）。出す注記の並び。"""
@@ -411,7 +448,9 @@ def nudge_notice(dept, to, dest_inbox, ports, fell=True):
         return []
     if not to:   # 部署の名前（company.name）が無い: 待ち受けの宛先が作れず、置いても誰も読まない
         return [f"部署の名前（company.name）が無いので、タスク番号 {held} の結果報告を促す 1 行をログに置けない（戻った会話で続きを頼む）"]
-    notes = []
-    start_reading(wakequeue.Spot(dest_inbox, ports.git.git_dir(dept["path"])), notes)
+    notes: list[str] = []
+    place = ports.git.git_dir(dept["path"])
+    assert place is not None   # 属性（git の設定）を読めた部署の作業場
+    start_reading(wakequeue.Spot(dest_inbox, place), notes)
     deliver.log(dest_inbox, wake.notice(to, wake.SAY, wake.Letter(held, None, nudge_line(held, dept["attrs"].boss, ports.now(), fell)), ports.now()))
     return notes + [f"タスク番号 {held} の結果報告を促す 1 行をログに置いた（戻った会話の始まりの待ち受けが渡す）"]

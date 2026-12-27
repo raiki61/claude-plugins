@@ -9,18 +9,26 @@
 描き手は字を返すだけで、ファイルを読まない（読むのは boardsnap.Snapshot.text が、ログの行の file に書かれた受信箱の物だけ）。
 """
 
+from __future__ import annotations
+
 import re
 import tomllib
+import typing
 
 import mdblocks
 import mdinline
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable
+    from mdtypes import HolderItem, Outline, Section
+    HolderReader = Callable[[str], tuple[int, str] | None]   # 箇条の 1 行 → 担当者の字の位置と名前
 
 __all__ = ["render", "outline"]
 
 HOLDER_MAX = 60   # これより長い担当者の字は、担当者の名前でなく文と見て札にしない
 
 
-def render(text):
+def render(text: str | None) -> str:
     """Markdown の字 → HTML の字（<div class="md"> で包む）。"""
     text = (text or "").replace("\x00", "").lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
     try:
@@ -30,7 +38,7 @@ def render(text):
         return f'<div class="md"><pre><code>{mdinline.esc(text)}</code></pre></div>'
 
 
-def outline(text, holder=None):
+def outline(text: str | None, holder: HolderReader | None = None) -> Outline | None:
     """Markdown の字 → 見出しで分けたセクションの並び（本文のパネルで、結論を先に出し、長いセクションを畳み、未解決の質問を担当者ごとの札にするため）。
     返す形: {"title": 頭の見出しの字, "front": 頭書きの HTML, "sections": [セクション]}。セクションは {"title": 見出しの HTML（頭のセクションは ""）,
     "plain": 見出しの字, "level": 見出しの深さ, "html": 中身の HTML, "size": 中身の字の数, "items": 担当者つきの項目の並びか None}。
@@ -61,7 +69,7 @@ def outline(text, holder=None):
         return None
 
 
-def _front(lines):
+def _front(lines: list[str]) -> tuple[str, list[str]]:
     """1 行目が +++ か --- で、同じ行で閉じていれば、そこまでを頭書きとして畳む。TOML（+++）として読めれば表にし、
     読めない物と YAML（---）は元の字のまま出す。"""
     if not lines or lines[0].strip() not in ("+++", "---"):
@@ -88,7 +96,7 @@ def _front(lines):
     return f'<details class="front"><summary>{summary}</summary>{body}</details>', lines[end + 1:]
 
 
-def _value(v):
+def _value(v: object) -> str:
     """頭書きの値を字にする。表は「名前: 値」の並び、表の並び（[[open]] など）は 1 件ずつの箇条にする。"""
     if isinstance(v, dict):
         return "<br>".join(f"<b>{mdinline.esc(k)}</b>: {_value(x)}" for k, x in v.items()) or "（空）"
@@ -101,7 +109,7 @@ def _value(v):
     return mdinline.esc(v)
 
 
-def _headings(lines):
+def _headings(lines: list[str]) -> list[tuple[int, int, str]]:
     """囲みの外の、字下げしない見出しの行（行の番号・深さ・字）。"""
     out, fence = [], None
     for k, line in enumerate(lines):
@@ -118,7 +126,7 @@ def _headings(lines):
     return out
 
 
-def _trim(lines):
+def _trim(lines: list[str]) -> list[str]:
     """セクションの中身の頭と終わりの空の行と、終わりの区切りの線（セクションの間に引いた ---）を外す。"""
     lines = list(lines)
     while lines and (not lines[-1].strip() or mdblocks.RULE.match(lines[-1])):
@@ -128,20 +136,20 @@ def _trim(lines):
     return lines
 
 
-def _section(title, level, lines, holder):
+def _section(title: str, level: int, lines: list[str], holder: HolderReader | None) -> Section:
     body = _trim(lines)
     return {"title": mdinline.inline(title), "plain": title, "level": level, "html": mdblocks.blocks(body),
             "size": sum(len(x.strip()) for x in body), "items": _holders(body, holder) if holder else None}
 
 
-def _holders(body, holder):
+def _holders(body: list[str], holder: HolderReader) -> list[HolderItem] | None:
     """中身が 1 つの箇条だけで、項目の最後の行に holder が担当者を見つけた物が 1 つでも在れば、項目ごとに {html, holder} を返す。"""
-    if not body or not (m := mdblocks.ITEM.match(body[0])) or m.group(1):   # 字下げしない箇条で始まるセクションだけ
+    if not body or not (head := mdblocks.ITEM.match(body[0])) or head.group(1):   # 字下げしない箇条で始まるセクションだけ
         return None
     _, items, loose, end = mdblocks.scan(body, 0)
     if end < len(body) or not items:
         return None
-    out = []
+    out: list[HolderItem] = []
     for _, lines in items:
         lines = list(lines)
         name = None

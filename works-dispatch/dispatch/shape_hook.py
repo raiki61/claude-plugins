@@ -13,10 +13,13 @@ git fetch の後）。そのターンを終えた会話のこのフックが、�
 裏で走るのでターンの終わりを待たせない。誤りは stderr に 1 行出し、会話は止めない。
 """
 
+from __future__ import annotations
+
 import hashlib
 import os
 import pathlib
 import sys
+import typing
 import placeattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -30,23 +33,27 @@ except (ImportError, SyntaxError) as _e:
     print(f"works-dispatch: 会社の形の替わりを herdr に揃えるフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
     sys.exit(0)
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from porttypes import Payload
+
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
 
-def mark_path(common):
+def mark_path(common: str) -> str:
     """前に表示を揃えた会社の形の digest の控え。"""
     return os.path.join(common, "company", "shape-synced")
 
 
-def _sync(config_path, root):
+def _sync(config_path: str | None, root: str) -> tuple[list[str], int]:
     import shapes   # 替わったときだけ読む（会社を読む部品と外への口の束を読むので重い）
     import wiring
     return shapes.sync_companies(config_path, wiring.Ports(), only=root)
 
 
-def run(payload, env=os.environ, sync=_sync):
+def run(payload: Payload, env: Mapping[str, str] = os.environ, sync: Callable[[str | None, str], tuple[list[str], int]] = _sync) -> tuple[bool, list[str]]:
     """替わっていれば揃え直す。(揃え直したか, 出す行の並び)。"""
     cwd = payload.get("cwd") or os.getcwd()
     common = gitx.common_dir(cwd)
@@ -55,9 +62,10 @@ def run(payload, env=os.environ, sync=_sync):
     root = gitx.root_of(common)
     config_path = placeattrs.read(cwd).config
     info = tree.read_info(root, config.folder_of(config_path, env), gitx)
-    if not info.get("text"):
+    text = info.get("text")
+    if not text:
         return False, []
-    digest = hashlib.sha256(info["text"].encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     mark = mark_path(common)
     try:
         with open(mark, encoding="utf-8") as f:
@@ -74,8 +82,8 @@ def run(payload, env=os.environ, sync=_sync):
     return True, []
 
 
-def main(stdin=sys.stdin, env=os.environ):
-    payload = filex.stream_dict(stdin) or {}
+def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ) -> int:
+    payload = typing.cast("Payload", filex.stream_dict(stdin) or {})   # フックの入力の表
     try:
         _, lines = run(payload, env)
     except Exception as e:  # フックの誤りで会話を止めない

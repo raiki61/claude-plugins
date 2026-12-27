@@ -11,28 +11,38 @@
 使い方: python3 nodes/cost.py <覚えるファイル>   … 今の見積もりを JSON で出す
 """
 
+from __future__ import annotations
+
 import json
 import pathlib
 import statistics
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit import filex  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping
+    from _typeshed import StrPath
+    from vendor.multi_account_lib.usage import Snapshot, WindowName
+    History = dict[str, list[float]]   # 枠の名前 → 1 件あたりの値の並び
+    Snapshots = Mapping[str, Snapshot | None]   # アカウントの名前 → 使用率の控え（外の JSON なので、ここでも形を見る）
 
 # Windows の既定の標準出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
-WINDOWS = ("seven_day", "five_hour")
+WINDOWS: tuple[WindowName, ...] = ("seven_day", "five_hour")
 KEEP = 10  # 枠ごとに覚える回数。PR の大きさで値が揺れるので、古い回は捨てて今の使い方に寄せる
 
 
-def _empty():
+def _empty() -> History:
     return {w: [] for w in WINDOWS}
 
 
-def samples(before, after, counts):
+def samples(before: Snapshots, after: Snapshots, counts: Mapping[str, int]) -> History:
     """before・after は {アカウント名: 控え}、counts は {アカウント名: 開いた PR の数}。枠ごとの 1 件あたりの値の並びを返す。"""
     out = _empty()
     for name, n in counts.items():
@@ -50,9 +60,9 @@ def samples(before, after, counts):
     return out
 
 
-def estimate(history):
+def estimate(history: History) -> dict[str, float] | None:
     """{枠: 1 件あたりの見積もり, "runs": 測った回の数}。まだ 1 回も測っていなければ None。"""
-    got = {w: statistics.median(history[w]) for w in WINDOWS if history.get(w)}
+    got: dict[str, float] = {w: statistics.median(history[w]) for w in WINDOWS if history.get(w)}
     if not got:
         return None
     return {**got, "runs": max(len(history.get(w) or []) for w in WINDOWS)}
@@ -62,7 +72,7 @@ class CostError(ValueError):
     """覚えるファイルが読めない（壊れている）。空として読んで上書きすると、覚えた回が消える。"""
 
 
-def load(path):
+def load(path: StrPath) -> History:
     """覚えた値。ファイルが無ければ空。読めない・形が違えば CostError（前は空として読み、次の save が上書きした）。"""
     try:
         raw = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
@@ -76,15 +86,15 @@ def load(path):
     return {w: [float(x) for x in raw.get(w, [])] for w in WINDOWS}
 
 
-def save(path, new):
+def save(path: StrPath, new: History) -> None:
     """new の値を足し、枠ごとに新しい KEEP 回ぶんだけ残して書く。今のファイルが読めなければ書かずに CostError。"""
     path = pathlib.Path(path)
     old = load(path)
-    data = {"schema": 1, **{w: (old[w] + list(new.get(w) or []))[-KEEP:] for w in WINDOWS}}
+    data: dict[str, object] = {"schema": 1, **{w: (old[w] + list(new.get(w) or []))[-KEEP:] for w in WINDOWS}}
     filex.write_json(path, data)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)

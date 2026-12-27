@@ -3,29 +3,37 @@
 dispatch.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
 import tomllib
+import typing
 
 import config
 import ghx
 from nodes import tree
 from ports import chat, chat_talk, term
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Sequence
+    from wiring import Ports
+
 
 # 代表の clone の、git が追わないファイルのうち、PR ごとの clone へ写す候補（環境変数・ローカルだけの設定）
 LOCAL_FILE = re.compile(r"(^|/)\.env[^/]*$|\.local(\.[^/]+)?$")
 
 
-def _write_new(path, text):
+def _write_new(path: str, text: str) -> None:
     """まだ無いファイル path に text を書く（置き場も作る）。"""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
-def _config_draft(repo, source, second, local, seen):
+def _config_draft(repo: str, source: str, second: str, local: Sequence[str], seen: Sequence[str]) -> str:
     """dispatch の設定の下書きの字。second は 2 ターン目の文のファイル、local は代表の clone で見つかった写す候補、seen は在るアカウント。"""
     q = json.dumps
     return "\n".join([
@@ -50,7 +58,7 @@ def _config_draft(repo, source, second, local, seen):
     ])
 
 
-def _init(a, ports):
+def _init(a: argparse.Namespace, ports: Ports) -> int:
     if not (a.repo and a.source):
         print("止めた: --init には --repo OWNER/NAME と --source <代表の clone> が要る")
         return 2
@@ -268,14 +276,14 @@ DRAFT_DESK = ("持ち主と話し、仕事をタスクに変えて部署に配�
               "ブランチがメインブランチに入っていれば --retire <部署の名前> で畳む。")
 
 
-def _draft_gh_user(ports, candidates):
+def _draft_gh_user(ports: Ports, candidates: Sequence[tuple[str | None, str]]) -> tuple[str, str] | tuple[None, str]:
     """下書きに書く gh_user と、その行の注記（1 行）。candidates は (アカウント, 注記) の先に試す並び（設定の [[repos]] の gh_user・origin の
     持ち主）で、鍵を `gh auth token --user` で取り出せる最初の物を書く（部署の会話は gh_user の鍵をそれで取り出す。origin の持ち主が組織なら
     取り出せないので飛ばす）。どれも取り出せなければ gh の今のアカウント。それも読めないか鍵を取り出せない（鍵を GH_TOKEN で渡している人など）
     なら書かず (None, 訳)。注記は TOML の 1 行の注記の中に置くので、gh の誤りの文は 1 行に畳む（複数行のまま入れると、2 行目が # の外に
     出て TOML が壊れる）。2026-10-19 に works-factory の会社で、gh の今のアカウント（会社の仕事のアカウント）が入り、リポジトリの持ち主の
     アカウントに手で直した。"""
-    def one_line(e):
+    def one_line(e: object) -> str:
         return " ".join(str(e).split())[:160]
     for user, note in candidates:
         if not user:
@@ -298,11 +306,11 @@ def _draft_gh_user(ports, candidates):
                   if any(u for u, _ in candidates) else "（--init-company を打った時の gh の今のアカウント）")
 
 
-def _toml_text(v):
+def _toml_text(v: str) -> str:
     return json.dumps(v, ensure_ascii=False)   # TOML の基本の文字列と同じ書き方
 
 
-def _company_draft(a, ports, root):
+def _company_draft(a: argparse.Namespace, ports: Ports, root: str) -> str:
     """会社の形の下書きの字。必ず TOML として読める形にする（読めなければ tomllib の例外で止める。作り手の誤り）。"""
     # 会社の名前は origin の OWNER/NAME の NAME（clone のフォルダの名前は、同じリポジトリの 2 つ目の clone で works-factory-co のように
     # 違う）。gh_user は設定の [[repos]] の gh_user、次に origin の持ち主を先に試す（2026-10-19 の works-factory の会社で両方を手で直した）
@@ -326,7 +334,7 @@ def _company_draft(a, ports, root):
     return text
 
 
-def _init_company(a, ports, cwd):
+def _init_company(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--init-company。会社の形の下書きを、リポジトリの中の .claude/company.toml（--local なら設定の置き場の companies/）に書く。
     在れば上書きしない。commit はしない（するかは利用者が決める）。"""
     place = os.path.expanduser(a.repo) if a.repo else cwd

@@ -5,20 +5,29 @@
 deptstart.py から分けた（行の数の線。docs/standards/module-boundaries.md の決まり 5）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import io
+import typing
 
 import deptbrief
 import deptstart
 from nodes import role
 
+if typing.TYPE_CHECKING:
+    from depttypes import Prepared
+    from plantypes import PlanRow
+    from porttypes import Term
+    from rounds import Round
 
-def pr_name(number):
+
+def pr_name(number: int) -> str:
     """PR・issue の部署の名前（「#<番号>」。PR と issue は番号を分け合うので、1 つのリポジトリの中で重ならない）。"""
     return f"#{number}"
 
 
-def open_pr(rnd, row, prov, gh_user):
+def open_pr(rnd: Round, row: PlanRow, prov: Prepared, gh_user: str | None) -> tuple[str, list[str]]:
     """PR・issue の部署を立てる。rnd は入口の 1 回（rounds.Round）。
     作業場は呼んだ側が provision.prepare で開いた物（prov）、アカウントは呼んだ側の割り振り（row の
     account）、gh のアカウントは呼んだ側が会社の形と設定から決めた物（gh_user）。役は組み込みの「PR」（roleload.builtin_roles。会社の形が
@@ -39,19 +48,21 @@ def open_pr(rnd, row, prov, gh_user):
     told = [x for x in said.getvalue().splitlines() if x.strip()]
     if stopped is not None:
         return "launch_failed", getattr(run, "notes", []) + told
-    if row["account"]["name"] in run.taken:
-        run.notes.append(f"「{name}」という名前の会話がほかの会社でアカウント {row['account']['name']} にも開いている"
+    account, pane = row["account"], prov["pane"]
+    assert account is not None and pane is not None   # 呼んだ側が、アカウントを割り振り、場所を用意できた PR だけを渡す
+    if account["name"] in run.taken:
+        run.notes.append(f"「{name}」という名前の会話がほかの会社でアカウント {account['name']} にも開いている"
                          "（dispatch の宛て方は会社ごとなので止めない。SendMessage の宛先は 1 つに決まらない）")
     run.caller = {"account": None, "name": None}   # 依頼元は無い（タスクを受けない部署）
-    run.row, run.prov, run.pane, run.existed = row, prov, prov["pane"], not prov["created"]
+    run.row, run.prov, run.pane, run.existed = row, prov, pane, not prov["created"]
     run.build_attrs()
     run.start()
     if run.result == "started" and not rnd.a.open_only:   # --open-only は窓に打たないので待たない（持ち主が手で打つ）
-        run.result = _window_ready(rnd.ports.term, run.pane, run.notes)
+        run.result = _window_ready(rnd.ports.term, pane, run.notes)
     return run.result, run.notes + told
 
 
-def _window_ready(term, pane, notes):
+def _window_ready(term: Term, pane: str, notes: list[str]) -> str:
     """attach を打った窓に会話が出て、入力を待つまで待つ（herdr.wait_ready。期限は足さない）。結末の語（started・blocked・launch_failed）。
     呼んだ側はこの窓に /catchup と --then のコマンドを herdr の agent prompt で打つ。attach を打った直後は herdr がまだ窓の会話を
     見つけておらず、打つと agent_not_found で断られる（2026-12-16 に example-app の #3033 で、--pr を 3 回打って 3 回とも send_failed
@@ -64,7 +75,7 @@ def _window_ready(term, pane, notes):
     return "blocked" if state == "blocked" else "started"
 
 
-def _preflight(run, gh_user):
+def _preflight(run: deptstart._TaskStart, gh_user: str | None) -> None:
     """--task の preflight の代わり。始める前の確かめは開く回が済ませたので、gh のアカウントと注記だけを決める。"""
     run.gh_user = gh_user
     run.repo = run.repo._replace(gh_user=gh_user)

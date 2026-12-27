@@ -39,6 +39,8 @@ worktree の口で場所と作業場（attach の窓）を消し、ローカル�
 使い方は入口から: python3 dispatch.py --clean [--apply]
 """
 
+from __future__ import annotations
+
 import dataclasses
 import filecmp
 import os
@@ -54,10 +56,16 @@ import deptattrs  # noqa: E402
 import gitx  # noqa: E402
 from ports import chat, term  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from cleantypes import CleanChat, CleanRow, DeptRow, Lost, PrRow, Released, Removed, SweptBranch, Talk
+    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from gittypes import Git
+    from porttypes import BranchPr, Place, Session, Term
+
 FINISHED = ("MERGED", "CLOSED")
 
 
-def _same(a, b):
+def _same(a: str | None, b: str | None) -> bool:
     return filex.same(a or "", b or "")
 
 
@@ -65,7 +73,7 @@ class Unknown(Exception):
     """PR が読めない（pr_for_branch が投げる）。その場所は消さない。"""
 
 
-def changed_copies(path, copy_root, copy_files):
+def changed_copies(path: str, copy_root: str, copy_files: Iterable[str]) -> list[str]:
     """copy_files のうち、場所に在って、写し元（copy_root）と中身が違うもの（写し元が無いものも含む）。"""
     out = []
     for rel in copy_files:
@@ -75,7 +83,7 @@ def changed_copies(path, copy_root, copy_files):
     return out
 
 
-def in_pr(path, pr_head, head_sha, is_ancestor):
+def in_pr(path: str, pr_head: str | None, head_sha: Callable[[str], str | None], is_ancestor: Callable[[str, str, str], bool]) -> str | None:
     """ローカルのブランチの先頭が PR の head と同じか、その祖先（origin より遅れているだけ）なら、その先頭の commit。ローカルにしか無い commit が有る・
     読めない（PR の head の commit がローカルに無いときも含む）なら None（消さない側に倒す）。is_ancestor(場所, a, b) は a が b の祖先か。
     2026-10-20 に、遅れているだけのマージ済みの PR のローカルのブランチ（behind 10 と 2）を、先頭が PR の head と違うだけでローカルの作業と数えて残し続けた。"""
@@ -89,16 +97,16 @@ def in_pr(path, pr_head, head_sha, is_ancestor):
 class PlaceWork:
     """PR の場所に、消すと失うローカルの作業が残っているかを見る口。is_clean(場所)・stashed(場所, ブランチ)・head_sha(場所) と、
     changed(場所)（写し元と中身の違う copy_files の並び。changed_copies）・is_ancestor(場所, a, b)（in_pr に渡す）。"""
-    is_clean: Callable
-    stashed: Callable
-    head_sha: Callable
-    changed: Callable = lambda path: []
-    is_ancestor: Callable = lambda path, a, b: False
+    is_clean: Callable[[str], bool]
+    stashed: Callable[[str, str], bool]
+    head_sha: Callable[[str], str | None]
+    changed: Callable[[str], list[str]] = lambda path: []
+    is_ancestor: Callable[[str, str, str], bool] = lambda path, a, b: False
 
 
-def _settle(row, pr, open_cwds, work):
-    """PR を持つ行の消せるか（removable）と訳（reason）を決める。"""
-    path, branch = row["path"], row["branch"]
+def _settle(row: PrRow, branch: str, pr: BranchPr, open_cwds: Collection[str], work: PlaceWork) -> None:
+    """PR を持つ行の消せるか（removable）と訳（reason）を決める。branch は行のブランチ。"""
+    path = row["path"]
     if pr["state"] not in FINISHED:
         row["reason"] = "pr_open"
     elif any(filex.inside(c, path) for c in open_cwds if c):
@@ -116,7 +124,7 @@ def _settle(row, pr, open_cwds, work):
             row["removable"] = True
 
 
-def candidates(places, pr_for_branch, open_cwds, work, source=None):
+def candidates(places: Iterable[Place], pr_for_branch: Callable[[str], BranchPr | None], open_cwds: Collection[str], work: PlaceWork, source: str | None = None) -> list[PrRow]:
     """places は herdr.worktrees の並び。pr_for_branch(ブランチ) は {number, state, head_sha}・None（PR が無い）・Unknown を投げる。
     open_cwds は開いている会話の作業フォルダ、work は PlaceWork。
     返す 1 行は {path, branch, number, state, pr_head, head, removable, reason, files}。head は、ローカルのブランチの先頭が PR の head と同じかその祖先と
@@ -126,8 +134,8 @@ def candidates(places, pr_for_branch, open_cwds, work, source=None):
         path, branch = place["path"], place.get("branch")
         if source and _same(path, source):
             continue
-        row = {"path": path, "branch": branch, "number": None, "state": None, "pr_head": None, "head": None,
-               "removable": False, "reason": None, "files": []}
+        row: PrRow = {"path": path, "branch": branch, "number": None, "state": None, "pr_head": None, "head": None,
+                      "removable": False, "reason": None, "files": []}
         rows.append(row)
         if not branch:
             row["reason"] = "no_branch"
@@ -140,20 +148,20 @@ def candidates(places, pr_for_branch, open_cwds, work, source=None):
         if pr is None:
             row["reason"] = "no_pr"
             continue
-        row.update(number=pr["number"], state=pr["state"], pr_head=pr.get("head_sha"))
-        _settle(row, pr, open_cwds, work)
+        row["number"], row["state"], row["pr_head"] = pr["number"], pr["state"], pr.get("head_sha")
+        _settle(row, branch, pr, open_cwds, work)
     return rows
 
 
-def release(source, path, h=term):
+def release(source: str, path: str, h: Term = term) -> Released:
     """その場所の worktree の作業場（herdr がその場所に返す open_workspace_id）を閉じる（checkout は残す）。
     送り直す前に古い作業場を畳むのに使う。{status, workspace, detail}。status は closed・none（開いていない）・close_failed。
     閉じる前に、その作業場の全部のペインの前がシェルかを確かめ、シェルでない物（会話・エディタ・dev server）が居れば閉じない。
     同じフォルダに cd しただけのほかの作業場には触らない（そのペインを探して閉じると、持ち主の別の作業場ごと閉じてしまう）。"""
-    out = {"status": "close_failed", "workspace": None, "detail": None}
+    out: Released = {"status": "close_failed", "workspace": None, "detail": None}
     try:
         place = next((p for p in h.worktrees(source) if _same(p.get("path"), path)), None)
-        ws = (place or {}).get("workspace")
+        ws = place.get("workspace") if place else None
         if not ws:
             out["status"] = "none"
             return out
@@ -173,14 +181,14 @@ def release(source, path, h=term):
 DONE = ("done", "stopped", "failed")
 
 
-def ended(s):
+def ended(s: Session) -> bool:
     """会話の一覧の 1 件 s が終わっているか。state が stopped・failed か、done で処理の番号（pid）が無い物。done で pid の有る会話は、
     ターンを終えて手が空いただけで処理は生きている（タスク番号 e7bbd1 で、手が空いた部署を --clean が「消せる」と出していた。タスク番号 d70b23）。"""
     state = s.get("state")
     return state in DONE and not (state == "done" and s.get("pid"))
 
 
-def _department_row(place, attrs: deptattrs.Attrs, s, talks, head):
+def _department_row(place: Place, attrs: deptattrs.Attrs, s: Talk | None, talks: Iterable[Talk], head: str | None) -> DeptRow:
     """departments の返す 1 行の、消してよいかを決める前の形。s は部署の会話の 1 件（一覧に無ければ None）、head はブランチの今の先頭。"""
     path, talk = place["path"], s or {}
     return {"path": path, "branch": place.get("branch"), "name": attrs.name, "account": attrs.account,
@@ -194,10 +202,10 @@ def _department_row(place, attrs: deptattrs.Attrs, s, talks, head):
 class DeptWork:
     """部署の成果に、消すと失う物が残っているかを見る口。is_clean(場所)・unpushed(場所)・merged(場所)（ブランチの先頭がメインブランチに
     入っているか）・head_sha(場所)。"""
-    is_clean: Callable
-    unpushed: Callable
-    merged: Callable
-    head_sha: Callable
+    is_clean: Callable[[str], bool]
+    unpushed: Callable[[str], bool]
+    merged: Callable[[str], bool]
+    head_sha: Callable[[str], str | None]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -211,13 +219,13 @@ class InFlight:
       2026-10-18 に点検の部署が順番待ちの 2 件を残して消え、見渡しが半日返事を待った）。
     - waiting(場所, 属性): この部署が頼んで返事（頼んだ先の結果報告）のまだ来ていないタスク番号の並び（askedwork.asked_open。結果報告の
       未解決の質問の担当者に書いたタスク番号は除く）。"""
-    session_of: Callable
-    talks: tuple = ()
-    queued: Callable = lambda path: False
-    waiting: Callable = lambda path, attrs: []
+    session_of: Callable[[deptattrs.Attrs, str], Talk | None]
+    talks: Sequence[Talk] = ()
+    queued: Callable[[str], bool] = lambda path: False
+    waiting: Callable[[str, deptattrs.Attrs], Iterable[str]] = lambda path, attrs: []
 
 
-def departments(places, attrs_of: deptattrs.Reader, work, flight, source=None):
+def departments(places: Iterable[Place], attrs_of: deptattrs.Reader, work: DeptWork, flight: InFlight, source: str | None = None) -> list[DeptRow]:
     """部署ごとに、消してよいか。attrs_of(場所) は部署の git の属性、work は DeptWork、flight は InFlight。会話を見分ける id がどちらも
     無い部署と、短い id の会話が一覧に無い部署は並べない。会話は ended が真のときだけ終わったとみなす（手が空いただけの会話は running）。
     flight.talks のうち作業フォルダ（cwd）がその場所かその下で、今の会話でなく終わった物を、部署の前の会話（former）として行に載せ、
@@ -245,16 +253,16 @@ def departments(places, attrs_of: deptattrs.Reader, work, flight, source=None):
     return rows
 
 
-def former(here, s):
+def former(here: Iterable[Talk], s: Talk | None) -> list[Talk]:
     """場所の会話の並び here のうち、今の会話 s でない終わった物（ended）。動いている物は載せない（消さない側に倒す）。"""
     now = {(s or {}).get("id"), (s or {}).get("sessionId")} - {None}
     return [x for x in here if ended(x) and not ({x.get("id"), x.get("sessionId")} & now)]
 
 
-def _decide_removable(row, attrs: deptattrs.Attrs, s, work, flight):
+def _decide_removable(row: DeptRow, attrs: deptattrs.Attrs, s: Talk | None, work: DeptWork, flight: InFlight) -> None:
     """部署 1 件の行 row に、消してよいか（removable）と、消せない訳（reason。waiting のときは waiting も）を書く。訳は上から順に当て、最初の物で止める。"""
     path, branch = row["path"], row["branch"]
-    reasons = (
+    reasons: tuple[tuple[str, Callable[[], object]], ...] = (
         ("persistent", lambda: attrs.lifecycle == gitx.PERSISTENT),
         ("running", lambda: s is not None and not ended(s)),
         ("queued", lambda: flight.queued(path)),
@@ -278,17 +286,19 @@ class Removers:
     env は claude を呼ぶ環境で、config_dir を書かないアカウントの置き場をこの環境の CLAUDE_CONFIG_DIR で決める。
     打った会話の環境のままにせず、会話の一覧を読んだのと同じ環境を渡す（2026-10-17 に p2 の会話から打った --clean --apply が、main の
     会話を p2 の置き場で探して「No job matching」で断られた）。"""
-    term: typing.Any
-    git: typing.Any
-    chat: typing.Any
-    env: typing.Any = None
+    term: Term
+    git: Git
+    chat: CleanChat
+    env: Mapping[str, str] | None = None
 
 
-def retire(row, source, label, by):
+def retire(row: DeptRow, source: str, label: str, by: Removers) -> Removed:
     """部署の 1 行を消す: 部署の会話（行の former に載った前の会話と、今の会話）を drop_talks で消し、続けて remove で場所と窓と
     ローカルのブランチを消す。by は Removers。会話の一時の置き場を写せない・rm が断る（未 push の commit など）なら、場所も消さない。
     {path, branch, removed, branch_deleted, detail}。"""
-    talks = list(row.get("former") or []) + ([{"id": row["session"], "config_dir": row["config_dir"]}] if row.get("session") else [])
+    talks = list(row.get("former") or [])
+    if row["session"]:
+        talks.append({"id": row["session"], "config_dir": row["config_dir"]})
     g = by.git
     ok, notes = drop_talks(talks, source, by)
     if not ok:
@@ -302,13 +312,14 @@ def retire(row, source, label, by):
     return out
 
 
-def drop_talks(talks, source, by):
+def drop_talks(talks: Iterable[Talk], source: str, by: Removers) -> tuple[bool, str]:
     """会話（会話の一覧の 1 件の形。id か sessionId と config_dir）を 1 つずつ消す: 一時の置き場（by.chat.job_tmp）に物が在れば、先に
     source の共通の .git に写し（cleankeep.keep_tmp）、by.chat.remove_session（claude rm。rm は一時の置き場も消す）で消す。部署はそこに残すと
     書いた物を置くことがある。写せない・rm が断る会話が在れば、そこで止める。(全部消せたか, 消した物と止めた訳の文。無ければ空)。書く口。"""
-    done = []
+    done: list[str] = []
     for s in talks:
         job = s.get("id") or s.get("sessionId")
+        assert job is not None   # 会話の一覧の 1 件は、裏の会話なら id、手前の会話なら sessionId を必ず持つ
         try:
             n, dest = cleankeep.keep_tmp(by.chat.job_tmp(s.get("config_dir"), job, by.env), source, job, by.git)
         except OSError as e:
@@ -320,7 +331,7 @@ def drop_talks(talks, source, by):
     return True, "。".join(done)
 
 
-def retire_lost(lost, source, by):
+def retire_lost(lost: Lost, source: str, by: Removers) -> tuple[bool, str]:
     """作業場が先に消えた部署（retirelost.find の 1 件。会話は止めてある）の残りを消す: 会話を drop_talks で消し、端末の作業場が
     残っていれば閉じ、メインブランチに入ったローカルのブランチを消す（tidy_branches。作業場が消えると部署のブランチは、どの worktree も
     開いていないブランチになる）。作業場が無いので、retire の remove は呼ばない。写せない・消せない物が在ればそこで止める。
@@ -339,11 +350,11 @@ def retire_lost(lost, source, by):
     return True, "。".join(done + ([swept] if swept else []))
 
 
-def remove(row, source, label, h=term, g=gitx):
+def remove(row: CleanRow, source: str, label: str, h: Term = term, g: Git = gitx) -> Removed:
     """候補の 1 行の場所を消し、ローカルのブランチも消す（先頭が行の head〔無ければ pr_head〕と同じときだけ）。
     {path, branch, removed, branch_deleted, detail}。"""
     path = row["path"]
-    out = {"path": path, "branch": row["branch"], "removed": False, "branch_deleted": False, "detail": None}
+    out: Removed = {"path": path, "branch": row["branch"], "removed": False, "branch_deleted": False, "detail": None}
     try:
         h.remove_worktree(source, path, label)
     except (h.Error, OSError) as e:
@@ -354,7 +365,8 @@ def remove(row, source, label, h=term, g=gitx):
         return out
     try:
         # ブランチに乗っていない場所は、消すローカルのブランチが無い
-        out["branch_deleted"] = not row["branch"] or g.delete_branch(source, row["branch"], row.get("head") or row["pr_head"]) in (
+        # 先頭を読めなかった行は、どの commit とも違う空の字と比べて残す
+        out["branch_deleted"] = not row["branch"] or g.delete_branch(source, row["branch"], row.get("head") or row["pr_head"] or "") in (
             "deleted", "absent")
     except gitx.GitError as e:
         out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} を消せなかった（{e}）"
@@ -363,7 +375,7 @@ def remove(row, source, label, h=term, g=gitx):
     return out
 
 
-def _safe_list(h, source):
+def _safe_list(h: Term, source: str) -> list[Place]:
     try:
         return h.worktrees(source)
     except h.Error:
@@ -373,7 +385,7 @@ def _safe_list(h, source):
 SWEPT = {"deleted": "deleted", "absent": "deleted", "moved": "moved"}   # gitx.delete_branch の値 → stale_branches の status
 
 
-def stale_branches(source, apply, g=gitx):
+def stale_branches(source: str, apply: bool, g: Git = gitx) -> list[SweptBranch]:
     """どの worktree も開いていないローカルのブランチのうち、先頭がメインブランチ（origin の既定のブランチのローカルの控え）に入っている物
     （gitx.applied_in）を消す（apply が偽なら見立てだけ）。1 行は {branch, status}。status は deleted（消した・もう無い）・would（apply が偽で、
     消せる）・moved（並べた後に先頭が動いたので残した）・failed（git が断った。次に回す）。worktree の並び・ブランチ・メインブランチのどれかを
@@ -388,7 +400,7 @@ def stale_branches(source, apply, g=gitx):
     if not listed or tips is None:
         return []
     opened = {e["branch"] for e in listed if e.get("branch")} | {main}
-    out = []
+    out: list[SweptBranch] = []
     for branch, sha in sorted(tips.items()):
         if branch in opened or not g.applied_in(source, sha, f"refs/remotes/origin/{main}"):
             continue
@@ -402,7 +414,7 @@ def stale_branches(source, apply, g=gitx):
     return out
 
 
-def tidy_branches(source, own=(), g=gitx):
+def tidy_branches(source: str, own: Iterable[str] = (), g: Git = gitx) -> str:
     """部署を畳んだ後のローカルのブランチの片付け: stale_branches で消し、own（畳んだ部署が乗ったブランチ）のうち残った物を添えた文
     （無ければ空）。書く口。"""
     rows = stale_branches(source, True, g)

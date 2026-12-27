@@ -32,45 +32,56 @@
 apply で herdr に書く（--dry-run は plan だけ）。
 """
 
+from __future__ import annotations
+
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import deptattrs
 from nodes import role  # noqa: E402
 from ports import term  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+    from companytypes import Company, Department, DeptPane, Skill
+    from depttypes import PaneOp, PaneResult, WorkspaceMove, WorkspaceOp, WorkspaceResult
+    from porttypes import Term, Workspace
+
 SOURCE = "company"  # herdr pane report-metadata・workspace report-metadata の出どころ
 TOKENS = ("role", "account", "boss")  # 札に出す属性
 
 
-def label(name, account, many_accounts):
+def label(name: str, account: str | None, many_accounts: bool) -> str:
     """ペインの名前。アカウントが 2 つ以上なら、どのアカウントの会話かを名前の後ろに添える（例: catchup作り直し p2）。"""
     return f"{name} {account}" if many_accounts and account else name
 
 
-def op(pane, attrs: deptattrs.Attrs, many_accounts, current_label=None):
+def op(pane: str, attrs: deptattrs.Attrs, many_accounts: bool, current_label: str | None = None) -> PaneOp:
     """1 つのペインに付ける物。{pane, label（付け直さないなら None）, display_agent, title, tokens, clear_tokens}。
     属性に無い表示名・題名・札は消す側に回す（正本から消えた物を表示に残さない）。"""
     name = attrs.name
     want = label(name, attrs.account, many_accounts) if name else None
     return {"pane": pane, "label": want if want and want != current_label else None,
             "display_agent": attrs.role, "title": name,
-            "tokens": {k: attrs.value(k) for k in TOKENS if attrs.value(k)}, "clear_tokens": [k for k in TOKENS if not attrs.value(k)]}
+            "tokens": {k: v for k in TOKENS if (v := attrs.value(k))}, "clear_tokens": [k for k in TOKENS if not attrs.value(k)]}
 
 
-def seat_tokens(seat):
+def seat_tokens(seat: str) -> dict[str, str]:
     """作業場に付ける印: 比べる seat（席のキー。role.seat）と、サイドバーに出す kind（見せる語。role.seat_label）。"""
-    return {"kind": role.seat_label(seat), "seat": seat}
+    shown = role.seat_label(seat)
+    assert shown is not None   # 席のキーが在れば、見せる語も在る
+    return {"kind": shown, "seat": seat}
 
 
-def kind_op(workspace, seat):
+def kind_op(workspace: str, seat: str | None) -> WorkspaceOp:
     """1 つの作業場に印 kind と seat だけを付ける物（名前は付け直さない。部署を立てたとき・開き直したときに、--sync と同じ値を付ける）。
     seat は席のキー（role.seat。役が無ければ None で、付けない）。"""
     return {"workspace": workspace, "label": None, "seat": seat}
 
 
-def _target(dept):
+def _target(dept: Department) -> list[DeptPane]:
     talking = [p for p in dept["panes"] if p.get("agent")]
     sid = dept["attrs"].session
     mine = [p for p in talking if sid and p.get("agent_session") == sid]
@@ -83,9 +94,10 @@ def _target(dept):
     return dept["panes"] if len(dept["panes"]) == 1 else []
 
 
-def plan(companies, many_accounts):
+def plan(companies: Iterable[Company], many_accounts: bool) -> tuple[list[PaneOp], list[str]]:
     """(付ける物の並び, 付けられない部署の注記)。companies は tree ノードの build の結果。"""
-    ops, notes = [], []
+    ops: list[PaneOp] = []
+    notes: list[str] = []
     for c in companies:
         for d in c["departments"]:
             if not d["attrs"]:
@@ -102,36 +114,37 @@ def plan(companies, many_accounts):
     return ops, notes
 
 
-def workspace_ops(companies, workspaces):
+def workspace_ops(companies: Iterable[Company], workspaces: Iterable[Workspace]) -> list[WorkspaceOp]:
     """作業場に付ける物の並び。1 件は {workspace, label, seat}（付け直さない物は None）。workspaces は herdr の作業場の並び
     （1 件は {workspace_id, label, tokens}。今の名前と印 seat を比べる）。"""
     now = {w["workspace_id"]: (w.get("label"), (w.get("tokens") or {}).get("seat")) for w in workspaces}
-    claims = {}
+    claims: dict[str, list[tuple[str | None, str | None]]] = {}
     for c in companies:
         for d in c["departments"]:
-            if d["attrs"] and d.get("workspace"):
+            workspace = d.get("workspace")
+            if d["attrs"] and workspace:
                 # 本社（元の clone）の作業場は herdr の木の親なので、会社の名前にする（会社の名前は親の作業場にだけ出す）
                 name = c["name"] if d.get("head_office") else d["attrs"].name
-                claims.setdefault(d["workspace"], []).append((name, d.get("seat")))
-    out = []
+                claims.setdefault(workspace, []).append((name, d.get("seat")))
+    out: list[WorkspaceOp] = []
     for ws, got in claims.items():
         if len(got) != 1 or ws not in now:
             continue
         (name, want), (label, seat_now) = got[0], now[ws]
-        o = {"workspace": ws, "label": name if name and label != name else None, "seat": want if want and seat_now != want else None}
+        o: WorkspaceOp = {"workspace": ws, "label": name if name and label != name else None, "seat": want if want and seat_now != want else None}
         if o["label"] or o["seat"]:
             out.append(o)
     return out
 
 
-def workspace_line(o):
+def workspace_line(o: WorkspaceOp) -> str:
     """作業場に付ける物の 1 行（--sync・--reorg の報告と --dry-run）。"""
     return f"作業場 {o['workspace']}: 名前 {o['label'] or 'そのまま'}  印 {role.seat_label(o['seat']) or 'そのまま'}"
 
 
-def apply_workspaces(ops, h):
+def apply_workspaces(ops: Iterable[WorkspaceOp], h: Term) -> list[WorkspaceResult]:
     """作業場の名前と印を herdr に書く。1 件ごとに {workspace, status: done|failed, detail}。1 件の失敗で残りを止めない。"""
-    out = []
+    out: list[WorkspaceResult] = []
     for o in ops:
         try:
             if o["label"]:
@@ -144,9 +157,9 @@ def apply_workspaces(ops, h):
     return out
 
 
-def apply(ops, h):
+def apply(ops: Iterable[PaneOp], h: Term) -> list[PaneResult]:
     """herdr に書く。1 件ごとに {pane, status: done|failed, detail}。1 件の失敗で残りを止めない。"""
-    out = []
+    out: list[PaneResult] = []
     for o in ops:
         try:
             if o["label"]:
@@ -158,22 +171,26 @@ def apply(ops, h):
     return out
 
 
-def flow_order(workspaces, seat_of, skills_of):
+def flow_order(workspaces: Sequence[Workspace], seat_of: Callable[[str], tuple[str | None, str | None]], skills_of: Callable[[str], Iterable[Skill]]) -> list[WorkspaceMove]:
     """部署の作業場を仕事の流れの順にする動かし方の並び。1 件は {workspace, index, label}（herdr.move_workspace に渡す。順に当てる）。
     workspaces は herdr の作業場の並び（herdr.workspaces の形。並びの順）、seat_of は worktree の場所 → (席のキー〔role.seat〕, 部署の名前)、skills_of は
     元の clone のルート → 会社の形の受け持ちの並び（[[skills]] の書き順）。もう流れの順なら空。"""
     ids = [w["workspace_id"] for w in workspaces]
     want = list(ids)
-    slots = {}
+    slots: dict[str, list[int]] = {}
+    paths: dict[int, str] = {}
     for i, w in enumerate(workspaces):
-        if w.get("repo_root") and w.get("linked") and w.get("path"):
-            slots.setdefault(w["repo_root"], []).append(i)
+        root, path = w.get("repo_root"), w.get("path")
+        if root and w.get("linked") and path:
+            slots.setdefault(root, []).append(i)
+            paths[i] = path
     for root, places in slots.items():
         names = [x.get("name") for x in skills_of(root)]
-        for place, i in zip(places, sorted(places, key=lambda i: (*role.flow_rank(*seat_of(workspaces[i]["path"]), names), i))):
+        for place, i in zip(places, sorted(places, key=lambda i: (*role.flow_rank(*seat_of(paths[i]), names), i))):
             want[place] = ids[i]
     labels = {w["workspace_id"]: w.get("label") for w in workspaces}
-    now, out = list(ids), []
+    now = list(ids)
+    out: list[WorkspaceMove] = []
     for i, ws in enumerate(want):
         if now[i] != ws:
             now.insert(i, now.pop(now.index(ws)))
@@ -181,15 +198,16 @@ def flow_order(workspaces, seat_of, skills_of):
     return out
 
 
-def order_line(o):
+def order_line(o: WorkspaceMove) -> str:
     """作業場を動かす 1 行（--sync の報告と --dry-run）。"""
     return f"作業場 {o['workspace']}（{o['label'] or '-'}）: 並びの {o['index'] + 1} 番目へ"
 
 
-def apply_order(moves, h):
+def apply_order(moves: Iterable[WorkspaceMove], h: Term) -> list[WorkspaceResult]:
     """flow_order の動かし方を herdr に当てる。1 件ごとに {workspace, status: done|failed|skipped, detail}。位置は前の動かしの後の並びで
     数えるので、1 件が失敗したら残りは当てない（skipped）。"""
-    out, failed = [], None
+    out: list[WorkspaceResult] = []
+    failed: str | None = None
     for o in moves:
         if failed:
             out.append({"workspace": o["workspace"], "status": "skipped", "detail": "前の作業場を動かせなかった"})

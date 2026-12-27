@@ -15,26 +15,35 @@ landing.py と同じ入口の層に置く。
 - 札は名乗らない（--land-order の order に当たらず、申し出た順で通る）。待つ長さに上限は置かない（期限を足さない決まり D5）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import errno
 import signal
 import subprocess
 import sys
 import threading
+import typing
 
 import gitx
 import landorder
 from nodes import landqueue
 
+if typing.TYPE_CHECKING:
+    import config
+    import types
+    from collections.abc import Callable, Sequence
+    from wiring import Ports
+
 QUEUE_FAILED = 125   # 列に入れずコマンドを走らせなかった（GNU の env が自分の誤りで返す値と同じ）
 FORWARD = tuple(getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n))   # コマンドに送り直す合図
 
 
-def _say(line):
+def _say(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def _wait_out(child):
+def _wait_out(child: subprocess.Popen[bytes]) -> int:
     """child が終わるまで待って終了の値を返す。"""
     while True:
         try:
@@ -43,17 +52,18 @@ def _wait_out(child):
             continue
 
 
-def _run(command):
+def _run(command: Sequence[str]) -> int:
     """command を走らせ、終わるまで待って終了の値を返す。待つ間の合図はコマンドに送り直し、コマンドより先に抜けない。
 
     合図の受け手はコマンドを起動する前に据える。起動した後に据えると、起動の途中から据えるまでに届いた SIGTERM は元の受け手が受けて
     （既定なら --queue-run だけが落ちて列を抜け、コマンドは走り続ける）コマンドへ送り直されない。起動の途中に届いた合図は控えて、
     起動してから送る。"""
-    child, pending = None, []
-    old = {}
+    child: subprocess.Popen[bytes] | None = None
+    pending: list[int] = []
+    old: dict[signal.Signals, typing.Any] = {}   # 値は signal.signal の返す前の受け手
     if threading.current_thread() is threading.main_thread():   # 合図の受け手は主のスレッドでしか替えられない
 
-        def forward(signum, frame):
+        def forward(signum: int, frame: types.FrameType | None) -> None:
             if child is None:   # まだ起動していない。起動してから送る
                 pending.append(signum)
                 return
@@ -71,7 +81,7 @@ def _run(command):
             signal.signal(s, h)
 
 
-def main(repo, command, ports, config_path=None, run=_run):
+def main(repo: config.Repo, command: Sequence[str], ports: Ports, config_path: str | None = None, run: Callable[[Sequence[str]], int] = _run) -> int:
     """--queue-run -- <コマンド>。列の先頭を取ってから command（引数の並び）を run で走らせ、その終了の値を返す。"""
     if not command:
         _say("止めた: --queue-run の後に -- と走らせるコマンドを書く（例 --queue-run -- git push origin HEAD:master）")

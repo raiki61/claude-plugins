@@ -1,6 +1,9 @@
 """--move（立っている部署か窓口の会話を起動し直す）の引数と段。--task・--ask と共に使う --model・--effort の確かめもここ。流れは move.py が持つ。"""
 
+from __future__ import annotations
+
 import os
+import typing
 
 import deptstart
 import move
@@ -8,8 +11,12 @@ import rolelaunch
 import routing
 from nodes import role
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from wiring import Ports
 
-def options(ap):
+
+def options(ap: argparse.ArgumentParser) -> None:
     """引数の定義: --move と、部署だけのモデルと effort。"""
     ap.add_argument("--move", metavar="部署か窓口", nargs="?", const="", help="立っている部署か本社の窓口の会話を、ほかのアカウントで起動し直す（前の会話を"
                     "止めてから。--account が無ければ使用率の順で空いている物。ターンの途中ならそのターンの終わりに移す予約。--from でアカウントの全部）")
@@ -27,7 +34,7 @@ def options(ap):
     ap.add_argument("--from", dest="move_from", metavar="アカウント", help="--move と一緒に: そのアカウントで動いている全部の部署と窓口を移す（ターンの途中なら予約）")
 
 
-def own_flags(a, ports):
+def own_flags(a: argparse.Namespace, ports: object) -> object:
     """--model・--effort を、受ける入口と一緒に、正しい値で渡したかを確かめる。"""
     if a.model is None and a.effort is None:
         return routing.NEXT
@@ -41,7 +48,7 @@ def own_flags(a, ports):
     return routing.checked(why)
 
 
-def commands(a, ports):
+def commands(a: argparse.Namespace, ports: Ports) -> object:
     """--move と、--move とだけ一緒に使う引数の確かめ。"""
     if a.move is not None:
         return _move(a, ports)
@@ -50,7 +57,7 @@ def commands(a, ports):
     return routing.NEXT
 
 
-def _move(a, ports):
+def _move(a: argparse.Namespace, ports: Ports) -> int:
     """--move（--from が在れば、そのアカウントの全部）。終了の値を返す。"""
     why = _flag_problem(a)
     if why:
@@ -58,7 +65,7 @@ def _move(a, ports):
     return (move.move_from if a.move_from else move.move)(a, ports, os.getcwd(), deptstart._task)
 
 
-def _flag_problem(a):
+def _flag_problem(a: argparse.Namespace) -> str | None:
     """--move の引数の組み合わせの誤り（無ければ None）。--from は部署の名前を書かずに打つ（--move --from <アカウント>）。"""
     if a.mid_task and not a.if_changed:
         return "--mid-task は --move <部署か窓口> --if-changed と一緒にだけ使う（待ち受けが付ける）"

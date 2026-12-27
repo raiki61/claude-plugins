@@ -3,17 +3,26 @@
 会話を止める所は movestop、起動する所は movelaunch が持つ。movelaunch から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク a25238）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import os
 import pathlib
 import shutil
 import sys
 import time
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import deptattrs  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import role  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from talktypes import StoppedShells
+    from collections.abc import Callable
+    from companytypes import Department
+    from waketypes import IdleWait
 
 
 LIMITED = "使用上限に当たった"   # ログの why（--if-limited で移したとき）
@@ -36,7 +45,7 @@ _OPENINGS = {
 _MOVED = "前の会話（アカウント {old}）を、アカウント {chosen} へ移して起動し直した（--move）。"
 
 
-def _pending_file(attrs: deptattrs.Attrs):
+def _pending_file(attrs: deptattrs.Attrs) -> tuple[str, str] | None:
     """受けていて、まだ結果報告していないタスクの (番号, 本文の場所の字)。無ければ None。"""
     ask = attrs.ask
     if not ask or attrs.delivered == ask:
@@ -45,7 +54,7 @@ def _pending_file(attrs: deptattrs.Attrs):
     return ask, file if os.path.isfile(file) else "受信箱の " + ask + "-ask.md"
 
 
-def first_text(attrs: deptattrs.Attrs, dept, old, chosen, why):
+def first_text(attrs: deptattrs.Attrs, dept: Department, old: str | None, chosen: str, why: str) -> str:
     """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（タスクとブランチ）を渡す。attrs は前の会話を止めた後の
     属性、dept は部署か窓口の 1 行（tree.build の形）、old と chosen は前と今のアカウント。"""
     head = bool(dept.get("head_office"))
@@ -64,7 +73,7 @@ def first_text(attrs: deptattrs.Attrs, dept, old, chosen, why):
     return text if head else text + " 受けているタスクは無い。次のタスクを待つ。"
 
 
-def handoff(folder):
+def handoff(folder: str) -> tuple[str, Callable[[], None]]:
     """前の会話が folder（作業場の git ディレクトリ）に書いた引継ぎ（wakenames.HANDOFF）の (最初の文に足す一文, 起動できた後に呼ぶ片付け)。
     一文は、書いた時刻の名前（handoff-<時刻>.md）の写しを指す。元のファイルは起動できてから消す: 残すと、後のタスクの --move が前のタスクの
     引継ぎを指し続け、起動の前に消すと、起動できなかった後の打ち直しが引継ぎを指さない。写せなければ元の場所を指し、消さない。"""
@@ -80,14 +89,14 @@ def handoff(folder):
     except OSError:
         kept = path   # 写せなくても、引継ぎは指す
 
-    def settle():
+    def settle() -> None:
         with contextlib.suppress(OSError):   # 消せなければ、次の --move がもう一度指すだけ
             if kept != path and os.stat(path).st_mtime == written:   # 起動した会話が書き直した引継ぎは消さない
                 os.unlink(path)
     return f" 前の会話が書いた引継ぎ {kept}（{time.strftime('%Y-%m-%d %H:%M', at)} に書いた）が在る。続きを再開する前に読む。", settle
 
 
-def dropped_line(idle, shells):
+def dropped_line(idle: IdleWait | None, shells: StoppedShells | None) -> str:
     """前の会話の裏の処理をどうしたかを、新しい会話への最初の文とログに足す文。無ければ空。idle は裏の処理を残してターンを終えた控え
     （movestop.DeptTalk.idle）、shells は残った裏の Bash を止めた結果（shells_said）。"""
     if not idle:
@@ -97,7 +106,7 @@ def dropped_line(idle, shells):
             "引き継げない。" + (shells_said(shells) or " 前の会話の裏の Bash は、処理の一覧に見つからなかった。要る物は、動いていないかを確かめてからやり直す。"))
 
 
-def shells_said(shells):
+def shells_said(shells: StoppedShells | None) -> str:
     """前の会話が残した裏の Bash を止めた結果（ports.stop_shells。裏の会話を止めていなければ {}）を言う文。言うことが無ければ空。
     止めたと書くのは、止まったのを読み戻したときだけ（2026-12-22 に、止めたと書いた裏の Bash が動き続け、新しい会話が同じ作業場で
     同じ処理を重ねるところだった。タスク 740a8a）。"""

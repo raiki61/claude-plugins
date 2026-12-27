@@ -235,7 +235,7 @@ depends_on = ["deptattrs", "gitx"]
 
 [[modules]]
 path = "nodes.handover"
-depends_on = ["deptattrs", "gitx", "kit"]
+depends_on = ["deptattrs", "gitx", "kit", "taskcore"]
 
 # nodes/clean.py から分けた共有の部品（場所や部署を消す前に残す写しと、その片付け。ノードも流れも読まない）
 [[modules]]
@@ -473,7 +473,7 @@ depends_on = ["config", "deliver_target", "ghx", "installed", "kit", "nodes.prov
 
 [[modules]]
 path = "todo"
-depends_on = ["deliver_legacy", "health", "jsonio", "kit", "nodes.deliver", "taskcore", "wakequeue"]
+depends_on = ["deliver_front", "deliver_legacy", "health", "jsonio", "kit", "nodes.deliver", "taskcore", "wakequeue"]
 
 [[modules]]
 path = "termsettings"
@@ -522,7 +522,7 @@ depends_on = ["api_core", "api_tokens", "boardview", "installed", "ports", "task
 # 部署がタスクを取る所（同じタスクに会話を 2 本立てない。my_notes のタスク f0e56a）。取る操作は api_core の入口を、読む受信箱は boardview.inbox_for を使う
 [[modules]]
 path = "taskclaim"
-depends_on = ["api_core", "boardview", "deptattrs", "nodes.deliver"]
+depends_on = ["api_core", "boardview", "deptattrs", "nodes.deliver", "taskcore"]
 
 [[modules]]
 path = "goals"
@@ -543,7 +543,7 @@ depends_on = ["gitx", "landorder", "nodes.landqueue"]
 
 [[modules]]
 path = "queues"
-depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo", "wakequeue"]
+depends_on = ["deptattrs", "nodes.deliver", "ports", "roster", "taskcore", "todo", "wakequeue"]
 
 [[modules]]
 path = "reorg"
@@ -659,7 +659,7 @@ depends_on = ["config", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.prov
 
 [[modules]]
 path = "askqueue"
-depends_on = ["convos", "nodes.deliver", "nodes.role", "nodes.wake", "queues", "unstick", "wakemark", "wakequeue"]
+depends_on = ["convos", "deptattrs", "nodes.deliver", "nodes.role", "nodes.wake", "queues", "unstick", "wakemark", "wakequeue"]
 
 [[modules]]
 path = "landgate"
@@ -798,7 +798,7 @@ depends_on = ["convos", "deliver_target", "gitx", "movehold", "movelaunch", "mov
 [[modules]]
 path = "treeasks"
 depends_on = ["cleankeep", "deliver_legacy", "deptattrs", "health", "nodes.deliver", "nodes.role", "nodes.tree", "rolelaunch", "roleload",
-    "unstick", "wakequeue", "wakestate"]
+    "taskcore", "unstick", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "aftercalls"
@@ -843,7 +843,7 @@ depends_on = ["cleans", "config", "deliver_target", "gitx", "kit", "leftovers", 
 [[modules]]
 path = "handoversteps"
 depends_on = ["delivers", "deptattrs", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.wake", "orders", "queues",
-    "wakequeue", "wakestate"]
+    "taskcore", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "landing"
@@ -877,7 +877,7 @@ depends_on = ["deptattrs"]
 [[modules]]
 path = "handover"
 depends_on = ["config", "delivers", "deptattrs", "gitx", "handoversteps", "kit", "nodes.deliver", "nodes.handover", "nodes.tree",
-    "nodes.wake", "ports", "reorg", "roster", "shaperole", "wakemark", "wakenames", "windows"]
+    "nodes.wake", "ports", "reorg", "roster", "shaperole", "taskcore", "wakemark", "wakenames", "windows"]
 
 [[modules]]
 path = "catchup_depts"
@@ -936,7 +936,7 @@ depends_on = []
 # 段 19（コマンドの口。引数の定義と段を口ごとに持つ）
 [[modules]]
 path = "apicmds"
-depends_on = ["api_core", "api_tokens", "boardview", "kit", "mcp_stdio", "nodes.deliver", "ports", "routing"]
+depends_on = ["api_core", "api_tokens", "boardview", "kit", "mcp_stdio", "nodes.deliver", "ports", "routing", "taskcore"]
 
 [[modules]]
 path = "goalcmds"

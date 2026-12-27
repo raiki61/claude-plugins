@@ -2,6 +2,10 @@
 決めるだけで、会話も場所も動かさない（開く・送る・止めるのは catchups.py）。catchups.py から分けた（タスク 2a3479）。
 """
 
+from __future__ import annotations
+
+import typing
+
 import catchup_depts
 import catchup_sent
 from kit import filex
@@ -11,8 +15,14 @@ import gitx
 from nodes import fresh, role, sessions
 from ports import chat, term
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from plantypes import OpenItem, SessionRow
+    from porttypes import PrActivity, Term
+    from rounds import Round
 
-def _pane_at(h, path):
+
+def _pane_at(h: Term, path: str) -> str | None:
     """作業フォルダがちょうど path で、herdr が Claude Code の会話を見ているペインの ID（無ければ None）。読めなければ HerdrError。"""
     return next((p["pane_id"] for p in h.panes()
                  if p.get("agent") == chat.AGENT and filex.same(p.get("cwd") or "", path)), None)
@@ -28,22 +38,26 @@ class Judge:
     ほかに、/catchup だけを送る PR（catchup_only）。rnd は入口の 1 回（rounds.Round）、places は {ブランチ: 場所}、sess は開いている会話
     （sessions.collect）、notes は報告の頭に足す行の並び（呼んだ側と同じ list に足す）。"""
 
-    def __init__(self, rnd, places, sess, notes):
+    def __init__(self, rnd: Round, places: Mapping[str, str], sess: Sequence[SessionRow], notes: list[str]) -> None:
         self.rnd, self.places, self.sess, self.notes = rnd, places, sess, notes
-        self.acts, self.catchup_only = {}, set()   # acts は読んだ PR の動き（ghx.activity）の控え
-        self.quiet, self.in_dept = set(), set()
-        self.verdicts, self.refresh, self.direct = {}, {}, {}
+        self.acts: dict[int, PrActivity] = {}   # 読んだ PR の動き（ghx.activity）の控え
+        self.catchup_only: set[int] = set()
+        self.quiet: set[int] = set()
+        self.in_dept: set[int] = set()
+        self.verdicts: dict[int, str] = {}
+        self.refresh: dict[int, SessionRow] = {}
+        self.direct: dict[int, tuple[str, SessionRow]] = {}
         self.open_keys = sessions.open_keys(sess)
         self.named = bool(rnd.a.pr)   # --pr で名指した PR は、会話が開いていても手すきでローカルの作業が無ければ立て直して /catchup を打つ（タスク 2d6839）
 
-    def judge(self, my_prs):
+    def judge(self, my_prs: Sequence[OpenItem]) -> None:
         """自分の番の PR を 1 件ずつ決める。--issue の回は会話の判定をしない。"""
         self._find_catchup_only(my_prs)
         # PR の部署の会話が開いている PR: 自分以外の動きが前に送った時より後に有れば、部署の会話を止めて新しく立て直す
         for p in (my_prs if self.rnd.a.issue is None else []):
             self._judge(p)
 
-    def _find_catchup_only(self, my_prs):
+    def _find_catchup_only(self, my_prs: Iterable[OpenItem]) -> None:
         # 自分が作者でレビュアーの付いていない PR は、開くが /catchup だけ送る（2 ターン目の文はレビューの進め方なので送らない）
         self.acts, self.catchup_only = {}, set()
         for p in my_prs:
@@ -55,7 +69,7 @@ class Judge:
                 if p["number"] in self.acts and fresh.own_unreviewed(p, self.acts[p["number"]]):
                     self.catchup_only.add(p["number"])
 
-    def attrs(self, path):
+    def attrs(self, path: str | None) -> deptattrs.Attrs:
         """場所の属性（場所が無ければ空。読めなければ空として読み、訳を notes に足す）。"""
         if not path:
             return deptattrs.NONE
@@ -65,9 +79,9 @@ class Judge:
             self.notes.append(f"{path}: 属性を読めない（{e}）。前に送った控えが無いものとして読む")
             return deptattrs.NONE
 
-    def _judge(self, p):
+    def _judge(self, p: OpenItem) -> None:
         """PR 1 件の場所の会話を見て、判定を quiet・in_dept・verdicts・direct・refresh のどれかに書く（どれにも書かなければ開く）。"""
-        path = self.places.get(p["head"])
+        path = self.places.get(p["head"] or "")
         attrs = self.attrs(path)
         inside = catchup_depts.sessions_at(self.sess, path) if path else []
         if attrs.role and not role.is_pr(attrs):
@@ -75,7 +89,7 @@ class Judge:
             # （部署は --clean・--retire が畳む）
             self.in_dept.add(p["number"])
             return
-        if not inside:
+        if not path or not inside:
             self._judge_unopened(p, attrs)
             return
         if not attrs.role or catchup_depts.not_own([s["session_id"] for s in inside], attrs):
@@ -92,7 +106,7 @@ class Judge:
             return
         self._judge_refresh(p, path, attrs, inside)
 
-    def _judge_unopened(self, p, attrs: deptattrs.Attrs):
+    def _judge_unopened(self, p: OpenItem, attrs: deptattrs.Attrs) -> None:
         # 会話が開いていない PR: 前に送った後に動きが無ければ、開き直さない（回答待ちの PR を、持ち主が会話を閉じただけで
         # もう一度レビューしない。持ち主 2026-10-15）。--pr で名指したときは開く
         if self.named:
@@ -112,7 +126,7 @@ class Judge:
         if fresh.quiet_since_sent(rec, act):
             self.quiet.add(p["number"])
 
-    def _judge_then(self, p, path, inside):
+    def _judge_then(self, p: OpenItem, path: str, inside: Sequence[SessionRow]) -> None:
         # --then は、開いている会話を立て直さずにその会話へ打つ（前のレビューの報告が会話に残る。タスク 96bf89）。ローカルの作業が有っても
         # 会話を終えないので止めない。手すきかと入力フィールドの打ちかけの字は、1 本ずつ打つ直前にも見る（turn.in_order）
         if inside[0].get("status") != "idle":
@@ -129,7 +143,7 @@ class Judge:
             return
         self.direct[p["number"]] = (pane, inside[0])
 
-    def _judge_refresh(self, p, path, attrs: deptattrs.Attrs, inside):
+    def _judge_refresh(self, p: OpenItem, path: str, attrs: deptattrs.Attrs, inside: Sequence[SessionRow]) -> None:
         """部署の会話が 1 つ開いている PR を、送り直す（refresh）か、そのままにする訳（verdicts）に決める（fresh.decide）。"""
         rec = catchup_sent.sent_of(attrs)
         if rec["open_only"] and not self.named:
@@ -139,12 +153,14 @@ class Judge:
             return
         try:
             # 名指しの PR は相手の動きを見ずに決める（fresh.decide の named）ので読まない
-            act = {} if self.named else self.acts.get(p["number"]) or self.rnd.ports.activity(self.rnd.repo, p["number"])
+            act = None if self.named else self.acts.get(p["number"]) or self.rnd.ports.activity(self.rnd.repo, p["number"])
         except ghx.GhError as e:
             self.notes.append(f"#{p['number']}: {e}（送り直さない）")
             self.verdicts[p["number"]] = "unread_news"
             return
-        local = catchup_sent.local_work(self.rnd.ports, path, p["head"], rec)
+        head = p["head"]
+        assert head is not None   # 場所はブランチで引くので、場所の在る PR はブランチを持つ
+        local = catchup_sent.local_work(self.rnd.ports, path, head, rec)
         v = fresh.decide(inside[0], act, fresh.Sent(rec["at"], rec["head"]),
                          fresh.Local(self.rnd.ports.is_clean(path), local), named=self.named)
         if v == "refresh":

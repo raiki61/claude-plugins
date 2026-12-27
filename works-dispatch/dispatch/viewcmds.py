@@ -1,8 +1,11 @@
 """記録を見る口の引数と段: タスクの木（--todo）・ダッシュボード（--board）と、そこに出る問いを閉じる --settle・借りるか買うかの部品の集計（--rent-effect）。
 流れは todo.py・board.py・boardsettle.py・rentfx.py が持つ。"""
 
+from __future__ import annotations
+
 import argparse
 import os
+import typing
 
 import api_core
 import apicmds
@@ -12,8 +15,12 @@ import rentfx
 import routing
 import todo
 
+if typing.TYPE_CHECKING:
+    from boardtypes import SettleOut
+    from wiring import Ports
 
-def options_todo(ap):
+
+def options_todo(ap: argparse.ArgumentParser) -> None:
     """引数の定義: --todo。"""
     ap.add_argument("--todo", metavar="タスク番号", nargs="?", const="",
                     help="受信箱のログからタスクの木（タスク → 回した先・出したタスク、と未解決の質問の続き）を作って出す。完了したブランチは出さない"
@@ -26,7 +33,7 @@ def options_todo(ap):
     ap.add_argument("--html", metavar="ファイル", help="--todo と一緒に: 1 枚の HTML のページに書く（--all もタスク番号も無ければ完了したブランチを初めは隠し、ページの中で出せる）")
 
 
-def options_board(ap):
+def options_board(ap: argparse.ArgumentParser) -> None:
     """引数の定義: --board。"""
     ap.add_argument("--board", action="store_true", help="ログだけから、「お知らせ」・「要対応」（回答待ちのタスク・期限の近い目標・目標にするかを決める物）・「目標」・"
                     "「領域」・「完了」の 5 つの表示を切り替えるページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
@@ -34,7 +41,7 @@ def options_board(ap):
     ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら止める
 
 
-def options_settle(ap):
+def options_settle(ap: argparse.ArgumentParser) -> None:
     """引数の定義: --board の起動し直し・未解決の質問を閉じる --settle。"""
     ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
     ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（プラグインを更新した後など）")
@@ -48,7 +55,7 @@ def options_settle(ap):
                     "結果報告）が開いたまま残った物を拾って閉じる（of の無かった頃の写しの片づけ。--dry-run で先に見る）")
 
 
-def options_rent(ap):
+def options_rent(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 借りるか買うかの集計。"""
     ap.add_argument("--rent-effect", action="store_true",
                     help="借りるか買うかの部品（rent-or-buy）が効いたかの集計の点を出す（--since・--until の期間の会話の記録で、部品の"
@@ -57,19 +64,19 @@ def options_rent(ap):
     ap.add_argument("--until", metavar="T", help="--rent-effect と一緒に: 期間の終わり（含まない。省けば今）")
 
 
-def rent_commands(a, ports):
+def rent_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--rent-effect と、それとだけ一緒に使う引数の確かめ。"""
     if (a.since or a.until) and not a.rent_effect:
         return routing.refused("--since と --until は --rent-effect と一緒にだけ使う")
     return rentfx.main(a.since, a.until, a.json) if a.rent_effect else routing.NEXT
 
 
-def gone_md(a, ports):
+def gone_md(a: argparse.Namespace, ports: Ports) -> object:
     """もう無い --board --md を止める。"""
     return routing.checked("--md はもう無い。--board はログだけを読む（docs/board.md）" if a.md else None)
 
 
-def todo_commands(a, ports):
+def todo_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--todo と、--todo・--board・--settle とだけ一緒に使う引数の確かめ。"""
     if (a.all or a.html or a.state or a.to) and a.todo is None:
         return routing.refused("--all・--html・--state・--to は --todo と一緒にだけ使う")
@@ -82,12 +89,12 @@ def todo_commands(a, ports):
     return routing.NEXT
 
 
-def board_commands(a, ports):
+def board_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--board と --settle。"""
     if a.board:
         return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(apicmds.api_entries(os.getcwd()), inbox_for, env=ports.env))
     if a.settle is not None:
-        out = {}
+        out: SettleOut = {}
         rc = boardsettle.settle(a, ports, os.getcwd(), out)
         apicmds.result(a, **out)
         return rc

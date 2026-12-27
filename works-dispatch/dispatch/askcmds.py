@@ -1,8 +1,11 @@
 """タスクのやりとりの口の引数と段: 頼む --ask・順番待ちを動かす --take・--withdraw・--first・--nudge・足しと知らせの --note・--say。外の依頼元
 （--via）の確かめもここ。流れは orders.py・queuecmds.py・nudges.py・says.py が持つ。"""
 
+from __future__ import annotations
+
 import argparse
 import os
+import typing
 
 import api_core
 import apicmds
@@ -17,8 +20,11 @@ import says
 import starts
 from ports import chat
 
+if typing.TYPE_CHECKING:
+    from wiring import Ports
 
-def options_ask(ap):
+
+def options_ask(ap: argparse.ArgumentParser) -> None:
     """引数の定義: タスクを頼む。"""
     ap.add_argument("--ask", metavar="宛先", help="「会社/役」か部署の名前の部署か、会社の名前だけならその会社の窓口に頼む（--text か --brief。部署が無ければ --task と --branch で立てる）")
     ap.add_argument("--text", help="--ask・--note・--say・--settle と一緒に: タスク・足し・知らせ・問いを閉じた訳の文（長い物は --brief のファイルで渡す）")
@@ -29,7 +35,7 @@ def options_ask(ap):
                     "--ask <宛先>（と --task・--branch）を添えれば、タスク番号と依頼元をそのままにほかの部署へ頼み直す（--text は元の本文の前に置く添え書き）")
 
 
-def options_queue(ap):
+def options_queue(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 順番待ちを動かす・知らせる。"""
     ap.add_argument("--withdraw", metavar="タスク番号", help="順番待ちの 1 件を、渡さずに中止する（ログに残す）。順番待ちに無いタスク番号なら、ログで開いていると出るタスクを、"
                     "中止の行を足して閉じる（受けた部署がまだ受けていれば止まる）")
@@ -46,14 +52,14 @@ def options_queue(ap):
                     "会話は裏で起動し直す〕。端末のペインに直に打つ代わり）")
 
 
-def options_assignee(ap):
+def options_assignee(ap: argparse.ArgumentParser) -> None:
     """引数の定義: タスクの取り手の名指し。"""
     # タスクを外から操作する API と取る操作（設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）
     ap.add_argument("--assignee", metavar="取り手", help="--ask と一緒に: その取り手（<トークンの名前か local>/<名前>）だけがタスクを取れる"
                     "（--claim。省けば誰でも取れる）")
 
 
-def options_outside(ap):
+def options_outside(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 外の口（API・MCP・会話の外のエージェント）から来たタスクの印。"""
     # API の値を返す入口（apicmds.api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
     ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
@@ -63,20 +69,20 @@ def options_outside(ap):
     ap.add_argument("--result", help=argparse.SUPPRESS)
 
 
-def stray_forward(a, ports):
+def stray_forward(a: argparse.Namespace, ports: object) -> object:
     """--ask の無い --forward を止める。"""
     if a.forward and (a.ask is None or a.take is not None):
         return routing.refused("--forward は --ask と一緒にだけ使う（--take --ask はタスク番号と依頼元をそのまま回すので要らない）")
     return routing.NEXT
 
 
-def marks(a, ports):
+def marks(a: argparse.Namespace, ports: Ports) -> object:
     """--assignee・--id・--via と、外の依頼元の名前の確かめ。"""
     why = _marks_refused(a)
     return routing.refused(why) if why else _outside_names(a, ports)
 
 
-def _marks_refused(a):
+def _marks_refused(a: argparse.Namespace) -> str | None:
     """--assignee・--id の値と組み合わせを断る訳。断らなければ None。"""
     if a.assignee is not None and (a.ask is None or not api_core.FULL_NAME_RE.match(a.assignee)):
         return "--assignee は --ask と一緒に、<トークンの名前か local>/<名前>（[a-z0-9._-] の 1〜64 字）の形で渡す"
@@ -85,7 +91,7 @@ def _marks_refused(a):
     return None
 
 
-def _outside_names(a, ports):
+def _outside_names(a: argparse.Namespace, ports: Ports) -> object:
     """外の依頼元（Claude Code の会話を持たない依頼元。--via と --from-name）の確かめと、部署と窓口の名前が外の依頼元の形（inboxio.outside_name の
     「<口>:<名前>」）を取らないことの確かめ（外の依頼元の宛先と会話の待ち受けの宛先を重ねない。設計 docs/specs/2026-12-16-outside-requester-design.md の 3）。"""
     if a.via is not None:
@@ -99,14 +105,14 @@ def _outside_names(a, ports):
     return routing.NEXT
 
 
-def commands(a, ports):
+def commands(a: argparse.Namespace, ports: Ports) -> object:
     """タスクのやりとり（--take・--withdraw・--first・--nudge・--note・--say・--ask）。"""
     cwd = os.getcwd()
     rc = _queue_orders(a, ports, cwd)
     if rc is not routing.NEXT:
         return rc
     if a.note is not None:
-        out = {}
+        out: dict[str, str] = {}
         rc = says.note(a, ports, cwd, out)
         apicmds.result(a, **out)
         return rc
@@ -117,7 +123,7 @@ def commands(a, ports):
     return routing.NEXT
 
 
-def _queue_orders(a, ports, cwd):
+def _queue_orders(a: argparse.Namespace, ports: Ports, cwd: str) -> object:
     """順番待ちを動かす口（--take・--withdraw・--first・--nudge）。"""
     if a.take is not None:
         return queuecmds.take(a, ports, cwd, deptstart._task)
@@ -130,7 +136,7 @@ def _queue_orders(a, ports, cwd):
     return routing.NEXT
 
 
-def _ask(a, ports):
+def _ask(a: argparse.Namespace, ports: Ports) -> int:
     """--ask（orders.send）。目標の結び忘れを先に止め、送れたら --due を裏で打つ（starts.due_later）。"""
     cwd = os.getcwd()
     if a.under is not None and a.single:
@@ -146,6 +152,6 @@ def _ask(a, ports):
     return asked.code
 
 
-def stray_text(a, ports):
+def stray_text(a: argparse.Namespace, ports: object) -> object:
     """文を受ける口がここまでに無かった --text を止める。"""
     return routing.checked("--text は --ask と一緒にだけ使う" if a.text is not None else None)

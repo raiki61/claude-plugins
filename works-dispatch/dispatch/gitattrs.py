@@ -4,13 +4,21 @@
 unset_worktree_attr・drop_copied_attrs）だけを持つ。ブランチや commit を読む git の口は gitx.py。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import time
+import typing
 
 from kit import filex
 import deptattrs
 import gitcore
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Container, Mapping, Sequence
+    from kit.cmdrun import Runner
+    from porttypes import Inherited
 
 
 ATTR = "company."
@@ -33,19 +41,19 @@ MAIN_ID = "."
 DESK_ONLY = "pid"
 
 
-def _id_of(admin):
+def _id_of(admin: str) -> str:
     """worktree の管理の場所（git の git-dir）から、その worktree の id。管理の場所の中に commondir（共通の場所を指すファイル）が
     在るのは linked の worktree だけで、本社の .git には無い。"""
     return os.path.basename(os.path.normpath(admin)) if os.path.isfile(os.path.join(admin, "commondir")) else MAIN_ID
 
 
-def worktree_id(cwd, runner=gitcore.default_runner):
+def worktree_id(cwd: str, runner: Runner = gitcore.default_runner) -> str | None:
     """その worktree の id（OWN_ID に書く値）。読めなければ None。"""
     admin = gitcore.run_git(cwd, ["rev-parse", "--absolute-git-dir"], runner)
     return _id_of(admin) if admin else None
 
 
-def _read_attrs(cwd, runner):
+def _read_attrs(cwd: str, runner: Runner) -> tuple[dict[str, str], str | None]:
     """その worktree の company.* を ({名前: 値}, 値を読んだ config.worktree のパスから分かる worktree の id) で。パスは --show-origin（linked の worktree なら
     絶対のパスの .git/worktrees/<id>/config.worktree、本社なら -C で中のフォルダを指しても相対のパスの .git/config.worktree）から。
     読めなければ ({}, None)。
@@ -65,7 +73,7 @@ def _read_attrs(cwd, runner):
     return attrs, _id_of(os.path.dirname(here)) if os.path.isabs(here) else MAIN_ID
 
 
-def copy_of(attrs, here):
+def copy_of(attrs: Mapping[str, str], here: str | None) -> bool:
     """読んだ属性が、ほかの worktree から git の worktree add で写った物か: 書いた worktree の id OWN_ID が、値を読んだ config.worktree の
     worktree の id と違うか、本社でない worktree の窓口の属性（DESK_ONLY を持つ）で id が無い。id を書く前の版の本社から写った窓口の属性が、
     example-app の本社でない worktree 2 か所に残っていた。処理の番号が使い回されると、そこで起きた会話が --desk の会話と同じ処理と
@@ -78,7 +86,7 @@ def copy_of(attrs, here):
     return here != MAIN_ID and bool(attrs.get(DESK_ONLY))
 
 
-def worktree_attrs(cwd, runner=gitcore.default_runner, copies=False):
+def worktree_attrs(cwd: str, runner: Runner = gitcore.default_runner, copies: bool = False) -> dict[str, str]:
     """その worktree の git の設定 company.<名前> を {名前: 値} で（名前は git が小文字にそろえる）。
     extensions.worktreeConfig が入っていない・属性が無い・読めないときは空。
     属性の worktree の id（OWN_ID）が値を読んだ config.worktree の worktree の id と違えば、git の worktree add が別の worktree の属性を写した物なので、空として
@@ -90,7 +98,7 @@ def worktree_attrs(cwd, runner=gitcore.default_runner, copies=False):
     return shape_attrs(*_read_attrs(cwd, runner), copies=copies)
 
 
-def shape_attrs(attrs, here, copies=False):
+def shape_attrs(attrs: Mapping[str, str], here: str | None, copies: bool = False) -> dict[str, str]:
     """読んだ属性（{名前: 値}、値を読んだ config.worktree の worktree の id）を、worktree_attrs の返す形にする（写しを空と読む・OWN_ID を外す）。
     git を起動しない（試験の git の偽物も同じ決め方で読む）。"""
     attrs = dict(attrs)
@@ -100,17 +108,16 @@ def shape_attrs(attrs, here, copies=False):
     return attrs
 
 
-def former_names(attrs: deptattrs.Attrs, strict=False):
+def former_names(attrs: deptattrs.Attrs, strict: bool = False) -> list[str]:
     """部署の前の名前の並び（属性 company.former-names。--reorg と --desk が名前を替えたときに JSON の並びで書く）。
     読めない（JSON でない・空でない文字列の並びでない）とき、strict なら AttrError（書き足す道が、空として上書きして前の名前を
     消さない）、ほかは標準エラーに知らせて空。"""
     raw = attrs.former_names or "[]"
     try:
         got = json.loads(raw)
-        ok = isinstance(got, list) and all(isinstance(n, str) and n for n in got)
     except ValueError:
-        ok = False
-    if ok:
+        got = None
+    if isinstance(got, list) and all(isinstance(n, str) and n for n in got):
         return got
     why = f"部署 {attrs.name or '?'} の属性 company.former-names が空でない文字列の JSON の並びでない（{raw[:120]}）"
     if strict:
@@ -122,7 +129,12 @@ def former_names(attrs: deptattrs.Attrs, strict=False):
 INHERITED = "inherited"   # 部署の属性: --handover で継いだ物の JSON の並び。1 件は {id, from, names〔宛先の並び〕, place, session, since, desk}
 
 
-def inherited(attrs: deptattrs.Attrs):
+def _is_inherited(x: object) -> typing.TypeGuard[Inherited]:
+    """継いだ物の 1 件の形（names の並びと、ログの位置 since を持つ）か。"""
+    return isinstance(x, dict) and isinstance(x.get("names"), list) and isinstance(x.get("since"), int)
+
+
+def inherited(attrs: deptattrs.Attrs) -> list[Inherited]:
     """部署の属性 company.inherited の並び（継いだ物）。読めない物は標準エラーに知らせて外す。"""
     raw = attrs.inherited or "[]"
     try:
@@ -132,12 +144,12 @@ def inherited(attrs: deptattrs.Attrs):
     if not isinstance(got, list):
         filex.warn(f"注記: 部署 {attrs.name or '?'} の属性 company.{INHERITED} が JSON の並びでない（{raw[:120]}）。継いだ物は無いものとして読んだ")
         return []
-    return [x for x in got if isinstance(x, dict) and isinstance(x.get("names"), list) and isinstance(x.get("since"), int)]
+    return [x for x in got if _is_inherited(x)]
 
 
-def inherited_since(attrs: deptattrs.Attrs):
+def inherited_since(attrs: deptattrs.Attrs) -> dict[str, int]:
     """待ち受けに渡す {宛先: 位置}: 継いだ宛先は、ログのその位置より後の行だけを自分宛てと見る。同じ宛先を 2 度継いだら後の位置。"""
-    out = {}
+    out: dict[str, int] = {}
     for x in inherited(attrs):
         for to in x["names"]:
             if isinstance(to, str):
@@ -145,17 +157,17 @@ def inherited_since(attrs: deptattrs.Attrs):
     return out
 
 
-def inherited_names(attrs: deptattrs.Attrs):
+def inherited_names(attrs: deptattrs.Attrs) -> list[str]:
     """継いだ名前（会社を外した物）の並び。"""
     return list(dict.fromkeys(to.partition("/")[2] or to for x in inherited(attrs) for to in x["names"] if isinstance(to, str)))
 
 
-def inherited_desk(attrs: deptattrs.Attrs):
+def inherited_desk(attrs: deptattrs.Attrs) -> bool:
     """本社の窓口を継いだ部署か（継いだ物のどれかが desk）。"""
     return any(x.get("desk") for x in inherited(attrs))
 
 
-def enable_worktree_config(source, runner=gitcore.default_runner):
+def enable_worktree_config(source: str, runner: Runner = gitcore.default_runner) -> str:
     """元の clone に extensions.worktreeConfig = true を入れ、その前提の形を保つ（部署ごとの設定を使う前提）。書く口。部署を立てる
     たびに呼ぶ。already（もう入っている）・enabled（入れた）のどちらか。
     git の文書（git help worktree の CONFIGURATION FILE のセクション）は、この拡張を使うリポジトリでは共通の設定に core.worktree と
@@ -178,7 +190,7 @@ def enable_worktree_config(source, runner=gitcore.default_runner):
 UNSHARED = {"core.worktree": (None, []), "core.bare": ("false", ["--type=bool"])}
 
 
-def _move_shared(source, runner):
+def _move_shared(source: str, runner: Runner) -> None:
     """共通の設定に在る UNSHARED の値を、元の clone の config.worktree へ移す。元の clone の側に同じ設定が既に在ればそちらを残す。
     元の clone から見た値は移す前と同じで、ほかの worktree だけが共通の値を継がなくなる。先に書いてから共通の側を消す（途中で
     止まっても値は消えない）。書けなければ GitError。"""
@@ -195,7 +207,7 @@ def _move_shared(source, runner):
         _config_write(["git", "-C", source, "config", "--local", "--unset-all", key], runner)
 
 
-def _rerere(source, runner):
+def _rerere(source: str, runner: Runner) -> None:
     """前に手で解いたぶつかりを git に覚えさせる（--land のリベースが使い直す。git rerere）。持ち主がどこか（local・global・
     system）に値を書いていれば替えない。"""
     for key in ("rerere.enabled", "rerere.autoUpdate"):
@@ -215,7 +227,7 @@ CONFIG_TRIES = 20
 CONFIG_PAUSE = 0.1
 
 
-def _config_write(argv, runner, ok=(0,), pause=time.sleep):
+def _config_write(argv: Sequence[str], runner: Runner, ok: Container[int] = (0,), pause: Callable[[float], object] = time.sleep) -> str:
     """設定を書く git config を打ち、鍵で断られたら打ち直す（最初の 1 回を含めて CONFIG_TRIES 回まで打つ）。ok の外の終了の値なら GitError。"""
     for i in range(CONFIG_TRIES):
         p = runner(argv, env={**os.environ, "LC_ALL": "C"})   # 断りの文を英語で読む（訳された git でも鍵と見分ける）
@@ -227,12 +239,12 @@ def _config_write(argv, runner, ok=(0,), pause=time.sleep):
     return p.stdout.strip()
 
 
-def unset_worktree_attr(cwd, name, runner=gitcore.default_runner):
+def unset_worktree_attr(cwd: str, name: str, runner: Runner = gitcore.default_runner) -> None:
     """その worktree の git の設定 company.<名前> を消す。書く口。もともと無ければ何もしない（git config は終了の値 5 を返す）。"""
     _config_write(["git", "-C", cwd, "config", "--worktree", "--unset", f"{ATTR}{name}"], runner, ok=(0, 5))
 
 
-def drop_copied_attrs(cwd, runner=gitcore.default_runner):
+def drop_copied_attrs(cwd: str, runner: Runner = gitcore.default_runner) -> bool:
     """その worktree の company.* が、ほかの worktree から写った物（worktree_attrs が空と読む物）なら、丸ごと消す。書く口。
     消したら真。写しの上に属性を書くと、書いた id が写しの残りまでこの worktree の物に見せる（provision.mark が書く前に呼ぶ）。"""
     if not copy_of(*_read_attrs(cwd, runner)):
@@ -241,6 +253,6 @@ def drop_copied_attrs(cwd, runner=gitcore.default_runner):
     return True
 
 
-def set_worktree_attr(cwd, name, value, runner=gitcore.default_runner):
+def set_worktree_attr(cwd: str, name: str, value: str, runner: Runner = gitcore.default_runner) -> None:
     """その worktree の git の設定 company.<名前> に値を書く（同じ値なら同じ結果）。書く口。"""
     _config_write(["git", "-C", cwd, "config", "--worktree", f"{ATTR}{name}", value], runner)

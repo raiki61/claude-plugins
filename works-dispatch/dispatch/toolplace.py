@@ -17,6 +17,8 @@
   比べて小さい。使い回すと、前の呼びの書きかけや残った処理が次の呼びに混じりうる）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import dataclasses
 import os
@@ -26,6 +28,11 @@ import typing
 
 from kit import filex
 from nodes import landqueue, provision, tools
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from companytypes import Tool
+    from wiring import Ports
 
 FOLDER = "tool-turns"   # 共通の .git の company/ の下の、枠と列の置き場（ツールごとに tool-<ツールの名前>）
 # 同じツールが同時に走る本数の上限。2026-12-23 の my_notes の写し 109 本の始まりと長さで計算すると、10 本なら待ちと走りの和が全部 30 分
@@ -38,19 +45,19 @@ POLL = 1.0        # 枠の空きを見直す間（秒）
 ROOM_POLL = 5.0   # ディスクの空きを見直す間（秒）
 
 
-def _say(line):
+def _say(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
 @dataclasses.dataclass(frozen=True)
 class Wait:
     """順番と空きの待ち方。待っている訳を 1 行で出す say と、次に見直すまで眠る sleep。どの待ちも、訳を 1 度出してから眠って見直す。"""
-    say: typing.Callable = _say
-    sleep: typing.Callable = time.sleep
+    say: Callable[[str], object] = _say
+    sleep: Callable[[float], object] = time.sleep
 
 
 @contextlib.contextmanager
-def place(root, inbox, tool, ports, wait=Wait()):
+def place(root: str, inbox: str, tool: Tool, ports: Ports, wait: Wait = Wait()) -> Iterator[tuple[str, str | None]]:
     """tools.place と同じ (場所, 注記) を、枠とディスクの空きが取れてから渡す。inbox は会社の受信箱（置き場をその隣に置く）。
     tool はツールの定義（会社の形の [[roles.tools]]）で、名前 name と paths を見る。
     paths（ツールが要ると書いたフォルダ）が在れば、場所にはそれだけを出し、本数の枠は取らない。
@@ -66,7 +73,7 @@ def place(root, inbox, tool, ports, wait=Wait()):
         yield got
 
 
-def _take_slot(held, folder, tool_name, wait):
+def _take_slot(held: contextlib.ExitStack[bool | None], folder: str, tool_name: str, wait: Wait) -> None:
     """枠を 1 つ取り、held に積む（held が抜けるときに空く）。全部埋まっていれば、空くまで待つ。"""
     told = False
     while True:
@@ -81,7 +88,7 @@ def _take_slot(held, folder, tool_name, wait):
         wait.sleep(POLL)
 
 
-def _wait_room(root, tool, ports, wait):
+def _wait_room(root: str, tool: Tool, ports: Ports, wait: Wait) -> None:
     """場所を作っても RESERVE が残るだけの空きが在るまで待つ。空きを読めなければ待たない。足りない間は、落ちた処理の残した場所を消してみる。"""
     ref = ports.git.origin_head(root)
     if not ref:

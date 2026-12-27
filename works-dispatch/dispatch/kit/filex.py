@@ -22,13 +22,20 @@
 - inside: cwd が置き場かその下か。リンクを辿った実際のパスで比べる（前はノードの 6 か所に写していた）。
 """
 
+from __future__ import annotations
+
 import contextlib
 import json
 import os
 import pathlib
 import sys
 import time
+import typing
 import uuid
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Sequence
+    from _typeshed import StrPath, SupportsWrite
 
 __all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "folded", "inside", "lock", "read_dict", "read_jsonl", "read_rows", "replace", "rotate", "same", "stream_dict", "tail",
            "try_lock", "unlock", "warn", "write_json"]
@@ -36,7 +43,7 @@ __all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "folded", "inside", "lock",
 LOCK_SUFFIX = ".lock"
 
 
-def replace(path, text):
+def replace(path: StrPath, text: str) -> None:
     """path を text に替える（一時ファイルに書いてから os.replace）。一時ファイルの名前は処理と乱数で一意にし、同じ時に書く物どうしで
     上書きし合わない。前のファイルが在れば、その権限を引き継ぐ（無ければ umask に従う）。"""
     folder = os.path.dirname(os.path.abspath(path))
@@ -56,52 +63,57 @@ def replace(path, text):
         raise
 
 
-def write_json(path, value, **form):
+def write_json(path: StrPath, value: object, **form: typing.Any) -> None:
     """path を value の JSON に替える（replace で書く。日本語はそのまま書く）。form は json.dumps に渡す形（indent・sort_keys）。"""
     replace(path, json.dumps(value, ensure_ascii=False, **form))
 
 
-def _grab(f, wait, pause):
+def _grab(f: typing.IO[bytes], wait: bool, pause: Callable[[float], object]) -> bool:
     """開いたファイル f のロックを取る。取れたか（wait が真なら、ほかが持っている間は待つ）。"""
-    if os.name != "nt":
+    if sys.platform == "win32":
+        import msvcrt
+        f.seek(0)
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError as e:
+                if e.errno not in (13, 36):   # EACCES・EDEADLOCK はほかが持っている。ほかの誤りは待たずに投げる
+                    raise
+            if not wait:
+                return False
+            pause(0.2)
+    else:
         import fcntl
         try:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
             return False
         return True
-    import msvcrt
-    f.seek(0)
-    while True:
-        try:
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            return True
-        except OSError as e:
-            if e.errno not in (13, 36):   # EACCES・EDEADLOCK はほかが持っている。ほかの誤りは待たずに投げる
-                raise
-        if not wait:
-            return False
-        pause(0.2)
 
 
-def try_lock(f):
+def _no_wait(_seconds: float) -> None:
+    """待たずに 1 度だけ試すロックの、間を置く口（呼ばれない）。"""
+
+
+def try_lock(f: typing.IO[bytes]) -> bool:
     """開いたファイル f に、待たずに排他のロックを掛ける。掛かったか（ほかが持っていれば偽）。閉じるか unlock で外れる。"""
-    return _grab(f, False, None)
+    return _grab(f, False, _no_wait)
 
 
-def unlock(f):
+def unlock(f: typing.IO[bytes]) -> None:
     """掛けたロックを外す（Windows は閉じたときの外しが遅れうるので、閉じる前に外す）。"""
-    if os.name != "nt":
+    if sys.platform == "win32":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
         import fcntl
         fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        return
-    import msvcrt
-    f.seek(0)
-    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 @contextlib.contextmanager
-def lock(path, wait=True, pause=time.sleep):
+def lock(path: str, wait: bool = True, pause: Callable[[float], object] = time.sleep) -> Iterator[bool]:
     """path のファイルにロックを掛けて持つ。wait が真なら、ほかが持っている間は待つ（True を渡す）。偽なら待たず、取れなければ
     False を渡す。ロックのファイルは消さない（消すと、開いている物と新しく作った物で別のロックになる）。"""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -114,7 +126,7 @@ def lock(path, wait=True, pause=time.sleep):
                 unlock(f)
 
 
-def append_line(path, line):
+def append_line(path: str, line: str) -> None:
     """path に 1 行足す（line の末尾の改行は 1 つにそろえる）。path + LOCK_SUFFIX のロックを持って書く（長い行を書く間に、ほかの
     処理の行が割り込まない）。"""
     data = (line.rstrip("\n") + "\n").encode("utf-8")
@@ -134,10 +146,10 @@ def append_line(path, line):
             os.close(fd)
 
 
-def rotate(path, limit):
+def rotate(path: str, limit: int) -> None:
     """path が limit バイトを超えていれば <path>.1 に退ける（前の .1 は消える。logrotate の rotate 1 と同じ）。append_line と同じロックを
     持って替えるので、足している途中の行を割らない。無ければ何もしない。"""
-    def over():
+    def over() -> bool:
         try:
             return os.path.getsize(path) > limit
         except FileNotFoundError:
@@ -148,7 +160,7 @@ def rotate(path, limit):
                 os.replace(path, path + ".1")
 
 
-def read_dict(path):
+def read_dict(path: StrPath) -> dict[str, typing.Any] | None:
     """path の JSON の物（dict）。無い・読めない・物でない（並びなど）ときは None。空の控えを {} で読みたい側は `or {}` を付ける。"""
     try:
         with open(path, encoding="utf-8") as f:
@@ -158,7 +170,7 @@ def read_dict(path):
     return got if isinstance(got, dict) else None
 
 
-def stream_dict(stream):
+def stream_dict(stream: typing.IO[str]) -> dict[str, typing.Any] | None:
     """開いたファイル stream の JSON の物（dict）。空か null なら {}。読めない・物でないときは None。"""
     try:
         got = json.loads(stream.read() or "{}") or {}
@@ -167,31 +179,39 @@ def stream_dict(stream):
     return got if isinstance(got, dict) else None
 
 
-def tail(path, size):
+def tail(path: StrPath, size: int) -> bytes:
     """path の終わりの size バイト（ファイルが小さければ全部）。頭の行や字は途中から始まることがある。読めなければ OSError。"""
     with open(path, "rb") as f:
         f.seek(max(0, os.path.getsize(path) - size))
         return f.read()
 
 
+class BadLine(typing.TypedDict):
+    """読めない行 1 つ: 行の頭のバイト at・訳 why・行の頭の字 text。"""
+
+    at: int
+    why: str
+    text: str
+
+
 class _Read:
     """read_jsonl の結果。rows は読めた行（dict）の並び、pos は読み終えた所（バイト）、bad は読めない行の並び
     [{"at": 行の頭のバイト, "why": 訳, "text": 行の頭の字}]。"""
 
-    def __init__(self, rows, pos, bad):
+    def __init__(self, rows: list[dict[str, typing.Any]], pos: int, bad: list[BadLine]) -> None:
         self.rows, self.pos, self.bad = rows, pos, bad
 
 
-def _row(line):
-    """JSON Lines の 1 行（バイト列）を (物, None) にする。読めないか物（dict）でなければ (None, 訳)。"""
+def _row(line: bytes) -> dict[str, typing.Any] | str:
+    """JSON Lines の 1 行（バイト列）の物（dict）。読めないか物でなければ、その訳の字。"""
     try:
         got = json.loads(line.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as e:
-        return None, str(e)
-    return (got, None) if isinstance(got, dict) else (None, f"JSON の物でない（{type(got).__name__}）")
+        return str(e)
+    return got if isinstance(got, dict) else f"JSON の物でない（{type(got).__name__}）"
 
 
-def read_jsonl(path, start=0, end=None, stop=False, want=None):
+def read_jsonl(path: StrPath, start: int = 0, end: int | None = None, stop: bool = False, want: Callable[[bytes], object] | None = None) -> _Read:
     """path の start バイト目から end バイト目（None なら終わり）までの、書き終わった行（改行まで）を JSON として読む。
     終わりの改行の無い行は、書いている途中なので読まず、pos もその頭で止める。JSON の物（dict）でない行は bad に入れる。
     stop が真なら最初の読めない行で止める（rows はその前まで、pos はその行の頭。読んだ所を覚えて続きから読む物が、読めない行の先へ
@@ -203,15 +223,17 @@ def read_jsonl(path, start=0, end=None, stop=False, want=None):
             data = f.read() if end is None else f.read(max(end - start, 0))
     except FileNotFoundError:
         return _Read([], start, [])
-    rows, bad, at = [], [], start
+    rows: list[dict[str, typing.Any]] = []
+    bad: list[BadLine] = []
+    at = start
     for chunk in data.splitlines(keepends=True):
         if not chunk.endswith(b"\n"):
             break   # 書いている途中の行
         line = chunk.strip()
         if line and (want is None or want(line)):
-            got, why = _row(line)
-            if why:
-                bad.append({"at": at, "why": why, "text": line[:120].decode("utf-8", "replace")})
+            got = _row(line)
+            if isinstance(got, str):
+                bad.append({"at": at, "why": got, "text": line[:120].decode("utf-8", "replace")})
                 if stop:
                     return _Read(rows, at, bad)
             else:
@@ -220,10 +242,10 @@ def read_jsonl(path, start=0, end=None, stop=False, want=None):
     return _Read(rows, at, bad)
 
 
-_warned = set()
+_warned: set[str] = set()
 
 
-def warn(text, err=None):
+def warn(text: str, err: SupportsWrite[str] | None = None) -> None:
     """text を標準エラーに出す。同じ処理の中で同じ字は 1 度だけ（待ち受けのように同じ所を何度も読む物が、同じ訳を出し続けない）。"""
     if text in _warned:
         return
@@ -231,7 +253,7 @@ def warn(text, err=None):
     print(text, file=err or sys.stderr)
 
 
-def bad_text(path, bad, what="ログ"):
+def bad_text(path: StrPath, bad: Sequence[BadLine], what: str = "ログ") -> str:
     """読めない行の知らせの字（1 件目と数）。"""
     first = bad[0]
     more = f"ほか {len(bad) - 1} 行。" if len(bad) > 1 else ""
@@ -239,7 +261,7 @@ def bad_text(path, bad, what="ログ"):
             "その行を直すか消す")
 
 
-def read_rows(path, *, end=None, want=None):
+def read_rows(path: StrPath, *, end: int | None = None, want: Callable[[bytes], object] | None = None) -> list[dict[str, typing.Any]]:
     """read_jsonl の読めた行の並び。読めない行は飛ばし、標準エラーに知らせる（黙って飛ばすと、その行が無かったのと同じに見える）。"""
     got = read_jsonl(path, end=end, want=want)
     if got.bad:
@@ -247,17 +269,17 @@ def read_rows(path, *, end=None, want=None):
     return got.rows
 
 
-def same(a, b):
+def same(a: StrPath, b: StrPath) -> bool:
     """2 つのパスが同じ場所か。リンクを辿った実際のパスで比べる。"""
     return os.path.realpath(a) == os.path.realpath(b)
 
 
-def folded(path):
+def folded(path: str) -> str:
     """path を、同じ場所なら同じ字になる形に直す（リンクを解き、OS の決まりで大文字小文字と区切りを揃える）。"""
     return os.path.normcase(os.path.realpath(path))
 
 
-def inside(cwd, path):
+def inside(cwd: StrPath, path: StrPath) -> bool:
     """cwd が path かその下か。リンクを辿った実際のパスで比べる（~/src がリンクでも見落とさない）。"""
     c, p = pathlib.PurePath(os.path.realpath(cwd)), pathlib.PurePath(os.path.realpath(path))
     return c == p or p in c.parents

@@ -4,8 +4,12 @@ issue の 1 件を PR の形にする（issue_item）・前の会話の報告を
 catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「モジュールの分け方」）。
 """
 
+from __future__ import annotations
+
 import concurrent.futures
+import functools
 import os
+import typing
 
 import config
 import gitx
@@ -14,8 +18,16 @@ import wiring
 from nodes import role, tree, turn
 from ports import chat_talk
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from gittypes import Git
+    from plantypes import IssueItem, OpenItem, PlanRow, SessionRow
+    from rounds import Round
+    from vendor.multi_account_lib.ranking import Row
+    from wiring import Ports
 
-def issue_item(repo, number, ports, notes):
+
+def issue_item(repo: config.Repo, number: int, ports: Ports, notes: list[str]) -> IssueItem:
     """--issue の 1 件を、prs の 1 件と同じ形（kind が issue）にする。ブランチは issue に結んだブランチ（2 本以上なら最初の 1 本）。
     結んだブランチが見えなければ、issue を閉じる開いた PR のブランチ（ブランチから PR を作ると、GitHub はブランチの結びつきを PR に置き換える）。
     どちらも無ければ head は None で、provision の前に GitHub にブランチを作って結ぶ。"""
@@ -35,23 +47,45 @@ def issue_item(repo, number, ports, notes):
     return {"number": number, "kind": "issue", "title": info["title"], "head": head, "url": info.get("url")}
 
 
-def earlier_report(cfg, ports, r, notes):
+def account_of(row: PlanRow) -> Row:
+    """割り振った行のアカウント。"""
+    account = row["account"]
+    assert account is not None   # 割り振り（assign.plan）が assigned の行に必ず書く
+    return account
+
+
+def place_of(row: PlanRow) -> str:
+    """場所の在る行（開いた PR・送り直す PR）の場所。"""
+    path = row["path"]
+    assert path is not None   # 開いた行は provision の返した場所を、送り直す行は会話の居る場所を持つ
+    return path
+
+
+def catchup_of(ports: Ports, row: PlanRow) -> str:
+    """割り振った行のアカウントの会話に送る catchup のコマンドの名前。"""
+    command = ports.catchup_command(account_of(row).get("config_dir"))
+    assert command is not None   # 始める前の確かめ（Ports.preflight）が、アカウントごとに 1 つに決まることを見てある
+    return command
+
+
+def earlier_report(cfg: config.Config, ports: Ports, r: PlanRow, notes: list[str]) -> str | None:
     """その PR の場所で前に開いた会話（全アカウントの、その場所の会話の記録。送り直しで終えた会話も、持ち主が閉じた会話も）のうち、
     報告の在るいちばん新しい物（/catchup だけで終えた会話は飛ばす）の報告を、場所の git の置き場（git が追わず、作業ツリーを汚さない。
     worktree を消せば一緒に消える）の works-dispatch/reports に残し（turn.keep_report）、そのパスを返す。前の会話が無いか、どの会話にも
     報告が無ければ None。"""
-    talks = sorted(((at, os.path.join(chat_talk.talk_dir(acc.config_dir, r["path"], ports.account_env), name), acc.config_dir)
-                    for acc in cfg.accounts for at, name in chat_talk.talks(acc.config_dir, r["path"], ports.account_env) or ()),
+    path = place_of(r)
+    talks = sorted(((at, os.path.join(chat_talk.talk_dir(acc.config_dir, path, ports.account_env), name), acc.config_dir)
+                    for acc in cfg.accounts for at, name in chat_talk.talks(acc.config_dir, path, ports.account_env) or ()),
                    reverse=True)
     if not talks:
         return None
     try:
-        place = ports.git.git_dir(r["path"])
+        place = ports.git.git_dir(path)
         if not place:
             raise OSError("場所の git の置き場が読めない")
         for _, talk, config_dir in talks:
             kept = turn.keep_report(talk, os.path.join(place, "works-dispatch", "reports"),
-                                    ports.catchup_command(config_dir) or ports.catchup_command(r["account"].get("config_dir")))
+                                    ports.catchup_command(config_dir) or ports.catchup_command(account_of(r).get("config_dir")))
             if kept:
                 return kept
         return None
@@ -60,7 +94,7 @@ def earlier_report(cfg, ports, r, notes):
         return None
 
 
-def cost_note(est, limit_percent):
+def cost_note(est: Mapping[str, float] | None, limit_percent: float) -> str:
     if est is None:
         return ("1 件あたりの使用率をまだ測っていないので、選べるアカウントに 1 件ずつ順に配った"
                 "（今回の /catchup の前後で測って覚え、次からはアカウントの残りに合わせて入れる）")
@@ -69,23 +103,25 @@ def cost_note(est, limit_percent):
             f"各アカウントに、使用率が {limit_percent}% に届かない件数まで入れた")
 
 
-def type_then(rnd, ready, direct, results):
+def type_then(rnd: Round, ready: Sequence[tuple[PlanRow, str]], direct: Mapping[int, tuple[str, SessionRow]], results: dict[int, str]) -> tuple[list[str], list[int]]:
     """--then のコマンドを、PR ごとに 1 本ずつ前のターンの終わりを待って順に打つ（turn.in_order。PR どうしは並べて走らせる）。
     ready は起動したばかりの会話（/catchup <番号> を頭に足して打つ）、direct は開いていた手すきの会話（PR の番号 → (ペイン, sessions の行)。
     --then のコマンドだけを打つ）。結末の語を results に書き、何本目まで打ったかを PR ごとに控え（wiring.THEN_FILE）に書く。
     (報告の頭に足す行, /catchup の終わった開いたばかりの PR の番号) を返す（送った控えは呼んだ側がその PR の部署に書く）。"""
     ports, then = rnd.ports, rnd.a.then
     dirs = {x.name: x.config_dir for x in rnd.cfg.accounts}
-    jobs = {}   # PR の番号 → (ペイン, 打つコマンドの並び, その会話の場所, アカウントの設定の置き場, 開いたばかりか)
+    jobs: dict[int, tuple[str, list[str], str, str | None, bool]] = {}   # PR の番号 → (ペイン, 打つコマンドの並び, その会話の場所, アカウントの設定の置き場, 開いたばかりか)
     for r, pane in ready:
-        jobs[r["number"]] = (pane, [f"{ports.catchup_command(r['account'].get('config_dir'))} {r['number']}", *then], r["path"],
-                             r["account"].get("config_dir"), True)
+        jobs[r["number"]] = (pane, [f"{catchup_of(ports, r)} {r['number']}", *then], place_of(r),
+                             account_of(r).get("config_dir"), True)
     for n, (pane, s) in direct.items():
-        jobs[n] = (pane, list(then), s["cwd"], dirs.get(s["account"]), False)
+        cwd = s["cwd"]
+        assert cwd is not None   # 作業フォルダが PR の場所の中の会話だけを選んである（catchup_judge.py）
+        jobs[n] = (pane, list(then), cwd, dirs.get(s["account"]), False)
     if not jobs:
         return [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        futures = {n: pool.submit(turn.in_order, turn.Talk(pane, ports.term, lambda d=d, at=at: ports.state(d, at)), cmds)
+        futures = {n: pool.submit(turn.in_order, turn.Talk(pane, ports.term, functools.partial(ports.state, d, at)), cmds)
                    for n, (pane, cmds, at, d, _) in jobs.items()}
         got = {n: f.result() for n, f in futures.items()}
     notes, caught = [], []
@@ -106,17 +142,17 @@ def type_then(rnd, ready, direct, results):
     return notes, caught
 
 
-def place_gh_user(repo, config_path, g):
+def place_gh_user(repo: config.Repo, config_path: str | None, g: Git) -> str | None:
     """その repo の作業場（部署・PR の作業場・本社）に書く gh のアカウント（属性 company.gh-user）。--task と同じ決め方
     （role.gh_user: dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user）。無ければ None。"""
     info = tree.read_info(repo.source, config.folder_of(config_path, os.environ), g)
     return role.gh_user(repo.gh_user, roleload.load(info["path"], info["text"]))[0]
 
 
-def name(row):
+def name(row: PlanRow) -> str:
     return f"{'issue ' if row.get('kind') == 'issue' else ''}#{row['number']}"
 
 
-def held_row(p, outcome, places, kind="pr"):
+def held_row(p: OpenItem, outcome: str, places: Mapping[str, str], kind: str = "pr") -> PlanRow:
     return {"number": p["number"], "kind": kind, "title": p["title"], "head": p["head"], "url": p.get("url"), "fork": False,
-            "outcome": outcome, "account": None, "path": places.get(p["head"])}
+            "outcome": outcome, "account": None, "path": places.get(p["head"] or "")}

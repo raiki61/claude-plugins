@@ -12,9 +12,12 @@ dispatch.py の流れの続きで、ノード（nodes/provision.py の mark・no
 会話の名前（Claude Code の /rename）は外から替える口が無いので替えず、会話の中で打つ /rename を出す。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
+import typing
 
 from kit import filex
 import config
@@ -26,8 +29,15 @@ import roleseat
 import roster
 from nodes import provision, role, sync, tree
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Iterable, Mapping
+    from companytypes import Company, Role, Shape
+    from gittypes import Git
+    from wiring import Ports
 
-def renamed(attrs: deptattrs.Attrs, new_name, also=()):
+
+def renamed(attrs: deptattrs.Attrs, new_name: str | None, also: Iterable[str | None] = ()) -> str | None:
     """名前を替えるときに書く former-names の値（JSON の並び。前の名前と also の名前を足し、新しい名前は外す）。足す物が無ければ None。
     今の値が読めなければ gitx.AttrError（読めないまま空として上書きすると、前の名前で宛てたタスクが届かなくなる）。"""
     old = attrs.name
@@ -41,7 +51,7 @@ def renamed(attrs: deptattrs.Attrs, new_name, also=()):
     return json.dumps(list(dict.fromkeys(names)), ensure_ascii=False)
 
 
-def name_clash(companies, place, name, g):
+def name_clash(companies: Iterable[Company], place: str, name: str, g: Git) -> str | None:
     """同じ会社のほかの場所が同じ名前（今の名前か、--handover で継いだ名前）を持っていれば、その場所の字。宛先が 1 つに決まらなくなるので
     止める（継いだ名前を本社の --desk が名乗ると、前の名前で宛てたタスクと結果報告の返し先が、継いだ部署でなく本社に当たる）。ほかの会社の
     同じ名前は「会社/名前」で分けられるので止めない（--task と同じ。0.48.0）。"""
@@ -55,7 +65,7 @@ def name_clash(companies, place, name, g):
     return None
 
 
-def _resync(a, ports, place, notes):
+def _resync(a: argparse.Namespace, ports: Ports, place: str, notes: list[str]) -> list[str]:
     """その場所の分だけ、herdr の表示を属性から付け直す（--sync と同じ部品）。出す行の並び。"""
     try:
         _, accounts_, _, _, companies, _, more = roster.survey(a.config, ports)
@@ -63,7 +73,7 @@ def _resync(a, ports, place, notes):
     except term.Error as e:
         return [f"{term.NAME} を読めないので表示を付け直せなかった（{e}）。{term.NAME} が戻ったら --sync を打つ"]
     notes += more
-    mine = [{**c, "departments": [d for d in c["departments"] if filex.same(d["path"], place)]} for c in companies]
+    mine: list[Company] = [{**c, "departments": [d for d in c["departments"] if filex.same(d["path"], place)]} for c in companies]
     ops, why = sync.plan(mine, len(accounts_) > 1)
     ws_ops = sync.workspace_ops(mine, workspaces_)
     done = sync.apply_workspaces(ws_ops, ports.term) + sync.apply(ops, ports.term)
@@ -78,9 +88,9 @@ class Rewrite:
     place: str
     root: str
     before: deptattrs.Attrs
-    changes: dict
+    changes: Mapping[str, str | None]
 
-    def lines(self):
+    def lines(self) -> list[str]:
         """今の値と違う属性の行の並び。"""
         return [f"- company.{k}: {self.before.value(k) or '-'} → {v or '（消す）'}" for k, v in self.changes.items() if self.before.value(k) != v]
 
@@ -90,15 +100,15 @@ class Report:
     """付け替えの報告の、書いた結果のほかの字: 見出し（head）・前に出す注記（notes）・最後に足す行（after）・打った会話の名前（talk_name。
     もうその名前なら /rename を勧めない）。"""
     head: str
-    notes: list
-    after: list
+    notes: list[str]
+    after: list[str]
     talk_name: str | None = None
 
-    def show(self, lines):
+    def show(self, lines: list[str]) -> None:
         print("\n".join(self.notes + lines + self.after))
 
 
-def write(a, ports, rewrite, report):
+def write(a: argparse.Namespace, ports: Ports, rewrite: Rewrite, report: Report) -> int:
     """属性を書き、表示を付け直して報告する。終了の値。"""
     shown, head = rewrite.lines(), report.head
     if not shown:
@@ -113,7 +123,7 @@ def write(a, ports, rewrite, report):
         print("\n".join(report.notes + [f"止めた: 属性を書けなかった（{e}）"]))
         return 1
     out = [f"{head}:"] + shown + _resync(a, ports, rewrite.place, report.notes)
-    name, old = rewrite.changes.get("name"), rewrite.before.name
+    name, old = deptattrs.Attrs.of(rewrite.changes).name, rewrite.before.name
     if name and name != old and old:
         out.append(f"前の名前 {old} でも --land・--ask で引ける（ブランチの名前でも引ける）")
     if name and name != report.talk_name:   # 会話の名前がもうその名前なら勧めない（claude --name 窓口 で起動した窓口など）
@@ -123,12 +133,12 @@ def write(a, ports, rewrite, report):
     return 0
 
 
-def shape_of(source, a, g):
+def shape_of(source: str, a: argparse.Namespace, g: Git) -> tuple[Shape, list[str]]:
     info = tree.read_info(source, config.folder_of(a.config, os.environ), g)
     return roleload.load(info["path"], info["text"]), info["notes"]
 
 
-def _reorg_misused(a):
+def _reorg_misused(a: argparse.Namespace) -> str | None:
     """--reorg の引数の組み合わせの誤り。無ければ None。"""
     if a.persistent and a.ephemeral:
         return "--persistent と --ephemeral は一緒に使えない"
@@ -137,7 +147,7 @@ def _reorg_misused(a):
     return None
 
 
-def reorg(a, ports, cwd):
+def reorg(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--reorg。今いる部署の属性を付け替える。終了の値（2 は使い方の誤りか部署でない）。"""
     why = _reorg_misused(a)
     if why:
@@ -170,11 +180,12 @@ def reorg(a, ports, cwd):
                   Report(f"部署 {attrs.name or cwd}（役 {the_role}）を組み直す", notes, [SEATED] if seat else [], talk_name))
 
 
-def _picked_role(a, shape, attrs: deptattrs.Attrs):
+def _picked_role(a: argparse.Namespace, shape: Shape, attrs: deptattrs.Attrs) -> tuple[str, Role | None, str | None]:
     """組み直した後の役。--role が無ければ今の役。(役の名前, 会社の形の役の項目, 止める訳か None)。"""
     if a.role:
         got, why = role.pick(shape, a.role, True)
         return role.current(shape, a.role), got, why
+    assert attrs.role is not None   # 役の無い場所は reorg が先に断る
     the_role = role.current(shape, attrs.role)
     return the_role, shape["roles"].get(the_role), None
 
@@ -184,13 +195,13 @@ SEATED = ("この会話が部署の会話の席に付く。起動した設定（
           "違えば、待ち受けが次の区切りでその設定で起動し直す（タスクごとに会話を空にする部署は、次のタスクを渡す前）")
 
 
-def _boss_change(a):
+def _boss_change(a: argparse.Namespace) -> dict[str, str | None]:
     """--boss で替える属性。"""
     # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
     return {"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None} if a.boss else {}
 
 
-def _seat_change(a, ports, attrs: deptattrs.Attrs, notes):
+def _seat_change(a: argparse.Namespace, ports: Ports, attrs: deptattrs.Attrs, notes: list[str]) -> tuple[str | None, dict[str, str | None]]:
     """--seat で替える属性。打った会話を部署の会話の席に付ける（手で起動した会話が席を取る決まり roleseat.hand_seat。
     会話の始まりのフックが前の会話の止まったのを見て取る物と同じ値）。席は 1 つなので、属性の会話がほかの処理で動いているか、それを
     確かめられなければ止める（--desk の席の決まりと同じ）。(止める訳か None, 替える属性。--seat が無いか、もう席に居れば空)。"""
@@ -211,7 +222,7 @@ def _seat_change(a, ports, attrs: deptattrs.Attrs, notes):
     return (why, {}) if why else (None, roleseat.hand_seat(session, chat.job_of(ports.env), account))
 
 
-def _seat_held(attrs: deptattrs.Attrs, survey, ports):
+def _seat_held(attrs: deptattrs.Attrs, survey: roster.Survey, ports: Ports) -> str | None:
     """部署の会話の席に、ほかの動いている会話が居るか、居ないと確かめられなければ、席に付けない訳。空いていれば None。"""
     held, sessions_ = attrs.session, survey.sessions
     if held and attrs.account and attrs.account not in sessions_:
@@ -227,9 +238,9 @@ def _seat_held(attrs: deptattrs.Attrs, survey, ports):
     return f"部署の会話（会話 {held}）がまだ動いている。席は 1 つなので、その会話を終えてから（{how}）打ち直す"
 
 
-def _role_changes(a, the_role, got):
+def _role_changes(a: argparse.Namespace, the_role: str, got: Role | None) -> dict[str, str | None]:
     """--role・--persistent・--ephemeral で替える属性（役・always か tmp か・役の context）。"""
-    changes = {}
+    changes: dict[str, str | None] = {}
     if a.role:
         changes["role"] = the_role
     if a.persistent or a.ephemeral:
@@ -241,7 +252,7 @@ def _role_changes(a, the_role, got):
     return changes
 
 
-def _name_change(a, ports, attrs: deptattrs.Attrs, cwd, changes):
+def _name_change(a: argparse.Namespace, ports: Ports, attrs: deptattrs.Attrs, cwd: str, changes: dict[str, str | None]) -> tuple[bool, str | None]:
     """--name で替える属性（名前と前の名前）を changes に足す。(足せたか, 会話の名前)。"""
     try:
         _, _, sessions_, _, companies, _, _ = roster.survey(a.config, ports)

@@ -20,10 +20,13 @@
 続けて通る）、会社ごとの錠を持つ方だけが数えて起動し、もう一方はその会社を待たずに飛ばすので、同じ受け持ちを 2 度起動しない。
 """
 
+from __future__ import annotations
+
 import contextlib
 import dataclasses
 import os
 import sys
+import typing
 
 from kit import filex, timex
 import gitx
@@ -35,21 +38,34 @@ import reminds
 import deliver_target
 from nodes import deliver, role, start, tree
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from companytypes import Company, Department, Info, Role, Skill, Start
+    from gittypes import Git
+    from porttypes import Sessions
+    from taskcore.viewtypes import LogRow
+    from wiring import Ports
+
+    Fold = Callable[[str], Iterable[str]]   # 会社の代表の clone → 片付けの行（catchup_fold.fold_company）
+    TaskWay = Callable[..., int]            # 部署を立てる道（deptstart._task）
+
 DISPATCH_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch.py")
 DUE_LOG = "due.log"   # 受信箱の下の、タスクと結果報告が裏で打った --due の出力の置き場（打つたびに書き足す）
 DUE_LOCK = "due.lock"   # 受信箱の下の、--due が会社ごとに掛ける錠（_due_lock）
 CALLER_ENV = (chat.SESSION_ENV, term.PANE_ENV, chat.EFFORT_ENV, chat.JOB_ENV)   # 打った会話の印（id・窓・effort・裏の処理の置き場）。裏の --due には渡さない（due_later）
 
 
-def _skill(info, name):
+def _skill(info: Info, name: str) -> Skill | None:
     return next((s for s in info.get("skills", []) if s["name"] == name), None)
 
 
-def _text(root, info, st, g):
+def _text(root: str, info: Info, st: Start, g: Git) -> tuple[str, None] | tuple[None, str]:
     """タスクの本文の字か、読めない訳。brief は会社の形と同じ所（origin の既定のブランチ、無ければ代表の clone の作業ツリー）から読む。"""
-    if st.get("text"):
-        return st["text"], None
-    rel = st["brief"]
+    text, rel = st.get("text"), st.get("brief")
+    if text:
+        return text, None
+    assert rel is not None   # 起動方法は brief か text のどちらかを持つ（nodes/start.py の parse）
     ref = g.origin_head(root) if info.get("source") == "origin" else None
     if ref:
         got = g.file_at(root, ref, rel)
@@ -61,7 +77,7 @@ def _text(root, info, st, g):
         return None, f"タスクの本文 {rel} を読めない（{e}）"
 
 
-def _boss(report_to, company, companies, ports):
+def _boss(report_to: str, company: Company, companies: Sequence[Company], ports: Ports) -> tuple[dict[str, str | None], None] | tuple[None, str]:
     """report_to（名前か「会社/名前」）から依頼元の属性。(属性, 訳か None)。"""
     where, sep, name = report_to.rpartition("/")
     if sep and where:
@@ -73,25 +89,25 @@ def _boss(report_to, company, companies, ports):
             "boss-inbox": deliver.inbox_at(company["root"], ports.git)}, None
 
 
-def _the_role(skill, info):
+def _the_role(name: str, info: Info) -> Role | None:
     """受け持ちの役を会社の形から引く。無いか、AI の部署を持たない役なら None。"""
     shape = roleload.load(info["path"], info["text"])
-    the_role = shape["roles"].get(role.current(shape, skill["role"]))
+    the_role = shape["roles"].get(role.current(shape, name))
     if the_role is None or the_role.get("machine"):
         return None
     return the_role
 
 
-def _earlier_departments(company, name, inbox, ports):
+def _earlier_departments(company: Company, name: str, inbox: str | None, ports: Ports) -> list[Department]:
     """前の回の部署: 受け持ちの名前の部署と、per-ask の受け持ちの前の起動が立てた「<受け持ち>：<タスク番号の終わり 6 字>」の部署
     （同じ受け持ちへのふつうのタスクが立てた部署は数えない）。"""
-    earlier = {role.per_ask_name(name, r["id"]) for r in (deliver.records(inbox) if inbox else ())
-               if r.get("kind") == "start" and r.get("skill") == name and r.get("id")}
+    earlier = {role.per_ask_name(name, i) for r in (deliver.records(inbox) if inbox else ())
+               if r.get("kind") == "start" and r.get("skill") == name and (i := r.get("id"))}
     return [d for d in company["departments"] if d["attrs"].name == name] + \
         [d for d in company["departments"] if d["attrs"].name in earlier]
 
 
-def _still_running_line(skill, name, running):
+def _still_running_line(skill: Skill, name: str, running: Sequence[Department]) -> str:
     """前の回の部署がまだ立っているときの、起動しなかった行。"""
     stray = skill.get("lifetime") == role.PER_ASK and running[0]["attrs"].name == name
     return (f"起動しなかった: 受け持ち「{name}」の前の回の部署がまだ立っている（{running[0]['path']}）。"
@@ -103,18 +119,21 @@ def _still_running_line(skill, name, running):
 @dataclasses.dataclass(frozen=True)
 class _Start:
     """受け持ちの起動 1 回の中身（起動すると決めてから送るまでに決まる物）。by は起動した者、body は会話に渡すタスクの本文、ask_id はタスク番号、
-    dept は立てる（か積む先の）部署の名前、boss は依頼元の属性。"""
+    dept は立てる（か積む先の）部署の名前、boss は依頼元の属性、report_to は結果報告を返す先の名前。"""
     by: str
     body: str
     ask_id: str
     dept: str
-    boss: dict
+    boss: dict[str, str | None]
+    report_to: str
 
 
-def _send_start(company, skill, made, asks):
+def _send_start(company: Company, skill: Skill, made: _Start, asks: autoask.AutoAsk) -> tuple[int, list[str]]:
     """起動 made（_Start）のタスクの本文を受信箱に置いて --ask で送り、起動の記録を足す。(終了の値, 出す行)。"""
-    name, report_to = skill["name"], skill["start"]["report_to"]
-    inbox = deliver.inbox_of(asks.ports.git.common_dir(company["root"]))
+    name, report_to = skill["name"], made.report_to
+    common = asks.ports.git.common_dir(company["root"])
+    assert common is not None   # 会社の代表の clone なので、git の場所が在る
+    inbox = deliver.inbox_of(common)
     brief = deliver.put(inbox, f"{made.ask_id}-start.md", made.body)
     rc, ns = asks.send(company["root"], f"{company['name']}/{skill['role']}", brief=brief, task=made.dept, branch=start.branch(skill, made.ask_id),
                        ask_id=made.ask_id, from_boss=made.boss, forward=False, title=f"受け持ち「{name}」の起動（{made.by}）")
@@ -125,19 +144,22 @@ def _send_start(company, skill, made, asks):
     return 0, [f"起動した: {company['name']}/{ns.task}（{made.by}）タスク番号 {made.ask_id}。結果報告は {report_to} に返る"]
 
 
-def fire(company, skill, by, found, asks):
+def fire(company: Company, skill: Skill, by: str, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[int, list[str]]:
     """受け持ちを 1 つ起動する。(終了の値 0 起動した・1 起動できなかった・2 起動しなかった〔形の誤りか前の回が立っている〕, 出す行)。
     by は本文の頭とログに書く、起動した者（周期かコマンド）。found は会社と部署を読んだ答え（roster.Survey）、asks は送る口（autoask.AutoAsk）。"""
     ports = asks.ports
     name, st = skill["name"], skill["start"]
+    assert st is not None   # 起動方法の無い受け持ちは、呼ぶ側（start_now・due_all）が外す
     info = tree.read_info(company["root"], found.settings, ports.git)
-    if not skill.get("role"):
+    role_name = skill.get("role")
+    if not role_name:
         return 2, [f"止めた: 受け持ち「{name}」に役（role）が無いので起動できない"]
-    the_role = _the_role(skill, info)
+    the_role = _the_role(role_name, info)
     if the_role is None:
         return 2, [f"止めた: 受け持ち「{name}」の役「{skill['role']}」が会社の形に無いか、AI の部署を持たない役"]
     life = role.lifetime_at(the_role, info["skills"], name)
     common = ports.git.common_dir(company["root"])
+    assert common is not None   # 会社の代表の clone なので、git の場所が在る
     inbox = deliver.inbox_of(common)
     running = _earlier_departments(company, name, inbox, ports)
     resident = bool(running) and running[0]["attrs"].name == name and running[0]["attrs"].lifecycle == gitx.PERSISTENT
@@ -148,20 +170,20 @@ def fire(company, skill, by, found, asks):
     # いれば、今までどおりその順番待ちに積む。per-ask かはタスクと同じく、tree.read_info が解いた受け持ちの lifetime（deliver_target.find_target の per_ask）
     per_ask = skill.get("lifetime") == role.PER_ASK and not resident
     text, why = _text(company["root"], info, st, ports.git)
-    if why:
+    if text is None:
         return 1, [f"止めた: {why}"]
     boss, why = _boss(st["report_to"], company, found.companies, ports)
-    if why:
+    if boss is None:
         return 1, [f"止めた: {why}"]
     ask_id = deliver.new_id(ports.now())
-    made = _Start(by, start.body(name, by, text), ask_id, role.per_ask_name(name, ask_id) if per_ask else name, boss)
+    made = _Start(by, start.body(name, by, text), ask_id, role.per_ask_name(name, ask_id) if per_ask else name, boss, st["report_to"])
     if asks.args.dry_run:
         return 0, [f"起動する: {company['name']}/{made.dept}（役 {skill['role']}、{by}）→ 結果報告は {st['report_to']} に返す",
                    f"- タスクの本文の頭: {made.body.splitlines()[0]}"]
     return _send_start(company, skill, made, asks)
 
 
-def _caller(a, ports, cwd, sessions_):
+def _caller(a: argparse.Namespace, ports: Ports, cwd: str, sessions_: Sessions) -> str | None:
     """--start を打った会話の名前。Claude Code の外（会話の id が無い）は None。"""
     sid = chat.session_of(ports.env)
     if not sid:
@@ -169,7 +191,7 @@ def _caller(a, ports, cwd, sessions_):
     return a.from_name or roster.place_name(cwd, sid, ports) or ports.caller(sessions_)[1] or "名の無い会話"
 
 
-def _company_to_start(target, companies, ports, cwd):
+def _company_to_start(target: str, companies: Sequence[Company], ports: Ports, cwd: str) -> tuple[Company, str, None] | tuple[None, str, str]:
     """--start の宛先（「会社/受け持ち」か、打った場所の会社の受け持ちの名前）の (会社, 受け持ちの名前, 止める訳か None)。"""
     where, sep, name = target.strip().rpartition("/")
     if sep and where:
@@ -186,7 +208,7 @@ def _company_to_start(target, companies, ports, cwd):
         return None, name, str(e)
 
 
-def start_now(a, ports, cwd, task):
+def start_now(a: argparse.Namespace, ports: Ports, cwd: str, task: TaskWay) -> int:
     """--start。終了の値（0 起動した・1 起動できなかった・2 使い方の誤りか起動しなかった）。"""
     try:
         found = roster.survey(a.config, ports)
@@ -195,19 +217,21 @@ def start_now(a, ports, cwd, task):
         return 1
     notes = found.notes
     company, name, why = _company_to_start(a.start, found.companies, ports, cwd)
-    if why:
+    if company is None:
         print("\n".join(notes + [f"止めた: {why}"]))
         return 2
     info = tree.read_info(company["root"], found.settings, ports.git)
     skill = _skill(info, name)
-    if skill is None or not skill.get("start"):
+    st = skill.get("start") if skill else None
+    if skill is None or not st:
         print("\n".join(notes + [f"注記: {p}" for p in info["problems"]]
                         + [f"止めた: {company['name']} の会社の形に、起動方法（[skills.start]）の有る受け持ち「{name}」が無い"]))
         return 2
     caller = _caller(a, ports, cwd, found.sessions)
-    refused = bool(skill["start"]["by"]) and caller is not None and caller not in skill["start"]["by"]
+    by = st["by"] or []
+    refused = bool(by) and caller is not None and caller not in by
     if refused:
-        said = f"受け持ち「{name}」をコマンドで起動できるのは {'・'.join(skill['start']['by'])}（会社の形の by）。打った会話は {caller}"
+        said = f"受け持ち「{name}」をコマンドで起動できるのは {'・'.join(by)}（会社の形の by）。打った会話は {caller}"
         if not a.dry_run:
             print("\n".join(notes + [f"止めた: {said}"]))
             return 2
@@ -220,7 +244,7 @@ def start_now(a, ports, cwd, task):
 
 
 @contextlib.contextmanager
-def _due_lock(inbox):
+def _due_lock(inbox: str | None) -> Iterator[bool]:
     """その会社の --due の錠を、待たずに取る。取れたら True、ほかが持っていれば False を渡す。受信箱が無ければ True（数えるログも
     無い）。錠は受信箱の下の due.lock に掛け、持つ処理が落ちれば OS が外す。"""
     if not inbox:
@@ -230,12 +254,13 @@ def _due_lock(inbox):
         yield got
 
 
-def _fire_due_skills(company, records, now, found, asks):
+def _fire_due_skills(company: Company, records: Sequence[LogRow], now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
     """会社の受け持ちのうち周期の来た物を起動する。(報告の行, 起動できなかった物が在れば 1・無ければ 0)。"""
-    lines, worst = [], 0
+    lines: list[str] = []
+    worst = 0
     for skill in company["skills"]:
         st = skill.get("start")
-        if not start.due(st, start.last_started(records, skill["name"]), now):
+        if not st or not start.due(st, start.last_started(records, skill["name"]), now):
             continue
         rc, out = fire(company, skill, f"周期（{st['every']} ごと）", found, asks)
         lines += out
@@ -243,7 +268,7 @@ def _fire_due_skills(company, records, now, found, asks):
     return lines, worst
 
 
-def _notify_reminds(inbox, company, now, found, asks):
+def _notify_reminds(inbox: str, company: Company, now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
     """見る時の来たリマインダーを担当者に知らせる（docs/ledger.md の「リマインダー」。同じ錠の中なので 2 度は知らせない）。
     (報告の行, 知らせられなければ 1・でなければ 0)。"""
     try:
@@ -252,7 +277,7 @@ def _notify_reminds(inbox, company, now, found, asks):
         return [f"注記: {company['name']} のリマインダーを知らせられなかった（{e}）"], 1
 
 
-def _fold_company(fold, company):
+def _fold_company(fold: Fold, company: Company) -> list[str]:
     """終わりの印を打てずに止まった部署を、引数なしの dispatch を待たずに拾う（2026-11-28 に my_notes の部署が、ディスクが満杯の
     間に --done を打てずに 1 時間半残った。my_notes のタスク 7eb034 の足し deae42）。片付けの行を返す。"""
     try:
@@ -261,7 +286,7 @@ def _fold_company(fold, company):
         return [f"注記: {company['name']} の、終わりの印の無い部署を片付けるかを読めなかった（{e}）"]
 
 
-def _due_company(inbox, company, now, found, asks):
+def _due_company(inbox: str | None, company: Company, now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
     """会社 1 つの、周期の来た受け持ちの起動と、見る時の来たリマインダーの知らせ。(報告の行, 終了の値)。"""
     records = deliver.records(inbox) if inbox else []
     out, rc = _fire_due_skills(company, records, now, found, asks)
@@ -271,7 +296,7 @@ def _due_company(inbox, company, now, found, asks):
     return out, rc
 
 
-def due_all(a, ports, task, fold=None):
+def due_all(a: argparse.Namespace, ports: Ports, task: TaskWay, fold: Fold | None = None) -> int:
     """--due。周期の来た受け持ちを全部起動する。終了の値（0 起動できなかった物が無い・1 1 つでも起動できなかった）。
     fold（会社の代表の clone を受けて報告の行を返す関数。catchup_fold.fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
     終わりの印（--done）の無い畳む部署を、引数なしの dispatch と同じ決まりで片付ける（片付けの行は報告の最後に足すだけで、終了の値を変えない）。"""
@@ -282,7 +307,7 @@ def due_all(a, ports, task, fold=None):
         return 1
     lines, worst, now = list(found.notes), 0, ports.now()
     asks = autoask.AutoAsk(a, ports, task)
-    folded = []   # 部署の片付けの行（周期の起動とリマインダーの「無い」の報告には数えない）
+    folded: list[str] = []   # 部署の片付けの行（周期の起動とリマインダーの「無い」の報告には数えない）
     for company in found.companies:
         inbox = deliver.inbox_at(company["root"], ports.git)
         # ログを読んでから起動した行を書くまで、ほかの --due に数えさせない（タスクと結果報告が続けて通ると、裏の --due が並んで走る）。
@@ -302,12 +327,12 @@ def due_all(a, ports, task, fold=None):
     return worst
 
 
-def config_args(a):
+def config_args(a: argparse.Namespace) -> list[str]:
     """裏で打つ dispatch.py に、打ったコマンドの設定の置き場を継がせる引数の並び。"""
     return ["--config", a.config] if a.config else []
 
 
-def dispatch_later(ports, cwd, args, log, head):
+def dispatch_later(ports: Ports, cwd: str, args: Sequence[str], log: str, head: str) -> None:
     """dispatch.py を引数 args で、会話から切り離して裏で打つ。出力は log に、時刻と head の行の後に書き足す。打った会話の印
     （CALLER_ENV）は渡さない。"""
     argv = [sys.executable, DISPATCH_PY, *args]
@@ -318,7 +343,7 @@ def dispatch_later(ports, cwd, args, log, head):
     ports.spawn(argv, cwd, log, env)
 
 
-def due_later(a, ports, cwd, trigger):
+def due_later(a: argparse.Namespace, ports: Ports, cwd: str, trigger: str) -> None:
     """入口の --ask か --deliver が通った後に、--due を会話から切り離して裏で打つ（タスクと結果報告が周期を刻む。終わりを待たない）。
     出力は打った場所の会社の受信箱の due.log に書き足す。trigger は出力の頭に書く、打たせた物（タスクか結果報告）。
     裏の --due には打った会話の印（会話の id・窓・effort・裏の処理の置き場）を渡さない。effort を渡すと、effort = "inherit" の受け持ちが

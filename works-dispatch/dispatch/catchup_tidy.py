@@ -7,6 +7,10 @@ catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.
 部署の道（窓を閉じる・畳む）に替えた（attach の窓には /exit を打てず、閉じた PR の会話が残った。タスク 957fdb）。
 """
 
+from __future__ import annotations
+
+import typing
+
 import catchup_depts
 import catchup_fold
 import catchup_stepback
@@ -14,8 +18,16 @@ import cleans
 from nodes import clean, provision, sessions
 from ports import chat
 
+if typing.TYPE_CHECKING:
+    from cleantypes import PrRow
+    from collections.abc import Sequence
+    from porttypes import Place
+    from wiring import Ports
+    import config
+    from rounds import Round
 
-def tidy(rnd, found, turn):
+
+def tidy(rnd: Round, found: Sequence[Place], turn: catchup_stepback.Turn) -> list[str]:
     """一覧の回の片付け。返すのは報告の頭に置く行。読めない・畳めない物は、その場所の行にして続ける。
     - PR の部署: 自分の番（turn。catchup_stepback.Turn）に居ない開いている PR の物は窓を閉じ、閉じた・マージ済みの PR の物は畳む。
     - 部署でない場所（found のうち PR の部署でない物。作業の部署は呼ぶ側が外した）: 閉じた PR（MERGED・CLOSED）の物を片付ける
@@ -26,7 +38,7 @@ def tidy(rnd, found, turn):
     except chat.Error as e:
         return [f"片付けを飛ばした（開いている会話を読めない: {e}）"]
     rows = catchup_depts.department_worktrees(found, ports, repo.source, pr=True)
-    names = {x["branch"]: name for x, name in rows if x.get("branch")}
+    names = {branch: name for x, name in rows if (branch := x.get("branch"))}
     depts = [x for x, _ in rows if x.get("branch")]
     out = catchup_stepback.step_back(rnd, depts, names, turn)
     out += catchup_fold.fold_pr_departments(rnd, depts, names, [s for items in listed.values() for s in items])
@@ -41,7 +53,7 @@ def tidy(rnd, found, turn):
     return out
 
 
-def _tidy_row(repo, ports, dry_run, r):
+def _tidy_row(repo: config.Repo, ports: Ports, dry_run: bool, r: PrRow) -> str | None:
     """tidy の部署でない閉じた PR の場所 1 つ分。報告の 1 行（触らない場所は None）。"""
     finished = r["state"] in clean.FINISHED
     if r["reason"] == "session" and finished:

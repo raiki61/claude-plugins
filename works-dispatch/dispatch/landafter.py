@@ -2,8 +2,11 @@
 """--land が push し終えた後の始末（landing.py から分けた）。後始末の段 finish、束の控えと疑いの印の掃除、代表の clone のメインブランチを
 origin にそろえる catch_up（--deliver の後も使う）・tell_desk を持つ。ゲートや束の道は持たない。"""
 
+from __future__ import annotations
+
 import dataclasses
 import time
+import typing
 
 from ports import term
 import deptattrs
@@ -13,6 +16,14 @@ import deliver_target
 import wakenames
 from nodes import batch, deliver, land, landqueue, provision, tree, wake
 import landtidy
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Mapping, Sequence
+    import landing
+    import landplace
+    from batchtypes import TicketFacts
+    from companytypes import Info
+    from gittypes import Git
 
 FAILED = "failed"   # 代表の clone のメインブランチをそろえる git が誤りを返した（gitx.advance_branch の値に並べる、こちらの札）
 LAGS = ("dirty", "local_only", FAILED)   # 代表の clone のメインブランチが遅れたまま残り、窓口に知らせる形
@@ -28,19 +39,19 @@ class Followed:
     err: Exception | None = None
 
 
-def _sweep_held(run, candidate, riders):
+def _sweep_held(run: landing.Run, candidate: str, riders: Sequence[TicketFacts]) -> None:
     """順番を持つ間（列が有るとき）の掃除。束の控えと、入れたブランチの疑いの印を掃く。"""
     if not run.hold.queue:
         return
     # 順番を持つ間に掃く（後ろの束ね役が push の前に書いた控えを、push されなかった物と見て消さない）。入れたブランチの疑いの印も外す
     sweep_batches(run, candidate)
     try:
-        suspects_without(run, {run.dept.branch, *(f["branch"] for f in riders)})
+        suspects_without(run, {run.dept.work_branch, *(f["branch"] for f in riders)})
     except OSError as e:
         print(f"注記: 疑いの印を書き直せなかった（{e}）。印はブランチの先頭が動けば当たらなくなる")
 
 
-def record_base(dept, commit, g):
+def record_base(dept: landplace.Dept, commit: str, g: Git) -> bool:
     """部署がメインブランチを知った位置（company.base）を commit にできたか。書けなければ注記を出す。"""
     try:
         provision.mark(dept.path, dept.source, {"base": commit}, g)
@@ -50,7 +61,7 @@ def record_base(dept, commit, g):
     return True
 
 
-def finish(run, candidate, ref, riders=()):
+def finish(run: landing.Run, candidate: str, ref: str | None, riders: Sequence[TicketFacts] = ()) -> int:
     """後始末の段（push し終えた後）: 束の控えと疑いの印を掃き、列の順番を渡し、代表の clone をそろえ、合図を打ち、company.base を進め、ゲートのブランチと
     入れたブランチを origin から消し（drop_landed）、片付ける。
     riders は束に乗せた部署（_look の事実の並び）で、合図に乗った部署の属性を渡す（合図は束ごとに 1 回。束の設計 9）。"""
@@ -59,6 +70,7 @@ def finish(run, candidate, ref, riders=()):
     _sweep_held(run, candidate, riders)
     run.hold.drop()   # push し終えたので、列の次の処理に順番を渡す（代表の clone のそろえ・合図・片付けは順番の外で）
     followed, notes = _follow(source, main, g, candidate)
+    assert followed is not None   # そろえる先 candidate を渡した
     for n in notes:
         print(n)
     print(f"メインブランチ {main} を {candidate[:7]} へ fast-forward して push した（ローカルの {main}: {followed.local if followed.err is None else f'そろえられなかった: {followed.err}'}）")
@@ -69,11 +81,11 @@ def finish(run, candidate, ref, riders=()):
             print(line)
     # この部署がメインブランチを知った位置を、入れた後のメインブランチに進める（次の --land のゲートは、ここより後にほかの部署が入れた行を見る）
     record_base(dept, candidate, g)
-    _drop_branches(run, ref, [dept.branch, *(f["branch"] for f in riders)], candidate)
+    _drop_branches(run, ref, [dept.work_branch, *(f["branch"] for f in riders)], candidate)
     return landtidy.tidy(run.request.fold, outer.ports, dept, candidate)
 
 
-def _drop_branches(run, ref, branches, landed):
+def _drop_branches(run: landing.Run, ref: str | None, branches: Sequence[str], landed: str) -> None:
     """入れた後に、ゲートのブランチ ref と入れたブランチ branches を origin から消す。"""
     if ref:
         try:
@@ -84,12 +96,12 @@ def _drop_branches(run, ref, branches, landed):
         print(line)
 
 
-def drop_landed(run, branches, landed):
+def drop_landed(run: landing.Run, branches: Iterable[str], landed: str) -> list[str]:
     """入れたブランチ branches を origin から消す（land.drop_landed）。そのブランチから開いた PR と、そのブランチをマージ先にした開いた PR が
     無いかは gh に問う。出す行の並び。書く口。"""
     ports, repo = run.outer.ports, run.dept.repo
 
-    def open_pr(branch):
+    def open_pr(branch: str) -> str | None:
         try:
             env = ports.gh_env(repo)
             pr = ports.gh.pr_for_branch(repo.repo, branch, env=env)
@@ -102,28 +114,28 @@ def drop_landed(run, branches, landed):
     return land.drop_landed(repo.source, [b for b in branches if b != run.shape.main], landed, ports.git, open_pr)
 
 
-def suspects_without(run, branches, add=None):
+def suspects_without(run: landing.Run, branches: Collection[str], add: Mapping[str, str] | None = None) -> None:
     """疑いの印から branches を外し、add（{ブランチ: commit}）を足して書く。ブランチの先頭が印の commit から動いた印（部署が直して push し直した）も
     ここで掃除する（束の設計 6.2）。"""
-    g, queue = run.outer.ports.git, run.hold.queue
+    g, (queue, _) = run.outer.ports.git, run.hold.held()
     marks = {b: s for b, s in landqueue.suspects(queue).items()
              if b not in branches and g.rev(run.dept.source, f"refs/heads/{b}") == s}
     landqueue.set_suspects(queue, {**marks, **(add or {})})
 
 
-def sweep_batches(run, base):
+def sweep_batches(run: landing.Run, base: str) -> None:
     """受け取りの完了した束の控えと、push されなかった束の控えを消す（束の設計 11。列の先頭を持つ処理だけが打つ）。"""
-    g, source = run.outer.ports.git, run.dept.source
+    g, source, (queue, _) = run.outer.ports.git, run.dept.source, run.hold.held()
     tip_of = lambda b: g.rev(source, f"refs/heads/{b}") if b else None   # noqa: E731
     try:
-        for ticket, record in landqueue.batches(run.hold.queue):
+        for ticket, record in landqueue.batches(queue):
             if batch.finished(record, base, tip_of, g, source):
-                landqueue.drop_batch(run.hold.queue, ticket)
+                landqueue.drop_batch(queue, ticket)
     except (gitx.GitError, OSError) as e:
         print(f"注記: 束の控えを掃けなかった（{e}）。残っても、入ったかは写しが祖先かで見るので、誤って受け取ることは無い")
 
 
-def catch_up(source, info, main, g):
+def catch_up(source: str, info: Info, main: str, g: Git) -> list[str]:
     """代表の clone のローカルのメインブランチを、origin のメインブランチの先頭へそろえる（--deliver の後）。--land の後のそろえと同じく、そろえられなければ
     窓口にログの知らせで渡す。部署が --land を通さずに手で push した成果も、代表の clone に届けるため（2026-10-17 の my_notes。
     部署が git push origin HEAD:master で入れ、代表の clone の master が黙って遅れた。タスク番号 d3f166）。取り直せなくても（ローカルのネットワークの
@@ -138,7 +150,7 @@ def catch_up(source, info, main, g):
     return out
 
 
-def _follow(source, main, g, sha=None):
+def _follow(source: str, main: str, g: Git, sha: str | None = None) -> tuple[Followed | None, list[str]]:
     """メインブランチを取り直し、代表の clone のローカルのメインブランチを sha（省けば取り直した origin/<メインブランチ> の先頭）へ fast-forward する。取り直せなくても、
     sha かローカルの origin/<メインブランチ> まではそろえる。(結果〔Followed〕か、そろえる先が無ければ None, 注記の並び)。"""
     notes = []
@@ -155,7 +167,7 @@ def _follow(source, main, g, sha=None):
         return Followed(sha, FAILED, e), notes
 
 
-def tell_desk(source, info, main, followed, g):
+def tell_desk(source: str, info: Info, main: str, followed: Followed, g: Git) -> str:
     """代表の clone のメインブランチを進められなかったことを、その会社の窓口（本社の --desk の会話）にログの知らせで渡す。窓口の会話のフックと
     決まりは代表の clone の作業ツリーから読まれるので、進まないとメインブランチに入れた物が窓口に効かない（5d75df）。出す行を返す。"""
     candidate, local = followed.sha, followed.local
@@ -177,10 +189,10 @@ def tell_desk(source, info, main, followed, g):
             f"代表の clone の作業ツリーから読むフックと会社の形は前の版のまま。{fix}")
     try:
         far, _ = deliver_target.parse_target(to)
-        inbox = deliver.inbox_of(g.common_dir(source))
+        inbox = _inbox_at(source, g)
         if far and far != company:
             # ほかの会社の窓口: その窓口の居る会社の受信箱のログに置く（待ち受けはその会社のログを読む）
-            inbox = next((deliver.inbox_of(g.common_dir(p)) for p in _company_roots() if tree.company_name(p, tree.read_info(p, None, g)) == far),
+            inbox = next((_inbox_at(p, g) for p in _company_roots() if tree.company_name(p, tree.read_info(p, None, g)) == far),
                          inbox)
         deliver.log(inbox, wake.notice(to, wake.NOTE, wake.Letter(None, None, text), time.time()))
         provision.mark(source, source, {"behind": seen}, g)
@@ -189,9 +201,16 @@ def tell_desk(source, info, main, followed, g):
     return f"注記: 代表の clone の {main} を進められなかった（{why}）。窓口 {to} にログの知らせで渡した"
 
 
-def _company_roots():
+def _inbox_at(root: str, g: Git) -> str:
+    """代表の clone root の会社の受信箱。"""
+    common = g.common_dir(root)
+    assert common is not None   # 代表の clone なので git の場所
+    return deliver.inbox_of(common)
+
+
+def _company_roots() -> list[str]:
     """herdr に開いている会社の代表の clone の並び（ほかの会社の窓口の受信箱を引く）。読めなければ空。"""
     try:
-        return [w["repo_root"] for w in term.workspaces() if w.get("repo_root")]
+        return [root for w in term.workspaces() if (root := w.get("repo_root"))]
     except (term.Error, OSError):   # herdr が入っていない（FileNotFoundError）も、知らせを自分の会社のログに置く
         return []

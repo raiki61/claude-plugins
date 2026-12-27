@@ -67,6 +67,8 @@ commit していない変更が残り、その会社の会話の結果報告や 
 読み直す git が 2〜3 回走る）。会社でないリポジトリの会話には何も足さない。
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -74,6 +76,7 @@ import pathlib
 import shlex
 import sys
 import tempfile
+import typing
 import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -94,6 +97,12 @@ except (ImportError, SyntaxError) as _e:
     # どの会話の始まりにも走るので、PATH の python3 が古い（tomllib の無い 3.10 以前）ときも会話を邪魔しない
     print(f"works-dispatch: 役を足すフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
     sys.exit(0)
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from porttypes import Payload, Session
+
+    _Flags = tuple[bool, str | None, str | None, list[str]]   # _append_notes の flags
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -130,7 +139,7 @@ DESK_HINT = ("works-dispatch: この本社の窓口の席は窓口「{name}」�
              "前の会話がまだ動いていると断られたら、出力のとおりにその会話を終えてから打ち直す）。")
 
 
-def _append_line(path, line):
+def _append_line(path: str, line: str) -> None:
     """CLAUDE_ENV_FILE（path）に 1 行を足す（同じ行がもう在れば足さない）。"""
     try:
         with open(path, encoding="utf-8") as f:
@@ -142,7 +151,7 @@ def _append_line(path, line):
         f.write(line + "\n")
 
 
-def put_env(attrs: deptattrs.Attrs, env):
+def put_env(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> None:
     """部署の gh のアカウントの鍵を、会話の Bash の GH_TOKEN に入れる 1 行を CLAUDE_ENV_FILE に足す（もう在れば足さない）。"""
     path = env.get(chat.ENV_FILE)
     if not attrs.gh_user or not path:
@@ -150,7 +159,7 @@ def put_env(attrs: deptattrs.Attrs, env):
     _append_line(path, role.env_line(attrs.gh_user))
 
 
-def put_tmpdir(attrs: deptattrs.Attrs, env, posix=os.name != "nt"):
+def put_tmpdir(attrs: deptattrs.Attrs, env: Mapping[str, str], posix: bool = os.name != "nt") -> str | None:
     """部署の会話の Bash の一時の置き場（TMPDIR）を、その会話の裏の処理の置き場の中（$CLAUDE_JOB_DIR/tmp/tmpdir）に向ける 1 行を
     CLAUDE_ENV_FILE に足す（タスク 96620c。部署が /tmp に置いた venv や build の物が会話の後も残り、/ を埋めた）。その場所は会話を消すと
     一緒に消え、部署を畳むときの一時の置き場の写し（cleankeep.keep_tmp）も写さない。足した場所を返す。部署でない・裏の会話でない
@@ -164,7 +173,7 @@ def put_tmpdir(attrs: deptattrs.Attrs, env, posix=os.name != "nt"):
     return where
 
 
-def text_for(cwd, env=os.environ, attrs: deptattrs.Attrs | None = None):
+def text_for(cwd: str, env: Mapping[str, str] = os.environ, attrs: deptattrs.Attrs | None = None) -> str | None:
     """その場所で足す文。部署でなければ None。"""
     attrs = placeattrs.read(cwd) if attrs is None else attrs
     if not attrs.role:
@@ -188,7 +197,7 @@ def text_for(cwd, env=os.environ, attrs: deptattrs.Attrs | None = None):
     return text + parked_text(attrs)
 
 
-def commands_text(dept, ephemeral, desk=False):
+def commands_text(dept: str, ephemeral: bool, desk: bool = False) -> str:
     """部署の会話に足す、よく打つコマンドの全文。部署の会話はこれらを打つたびにスキルの別ファイル（deliver.md・land.md・clean.md）を
     読んでいた（2026-10-22〜29 の会話の記録で、スキルとして読んだ別ファイルの字数の 7 割がこの 3 本。タスク af40f6）ので、字を渡して読まずに済ませる。
     本社の窓口（desk）には、結果報告・main に入れる・終わりの印を足さず、頼む・足す・知らせるだけを足す。足す・知らせるは、ほかの会話の
@@ -215,7 +224,7 @@ def commands_text(dept, ephemeral, desk=False):
 PARKED_HEAD = "\n\nこの部署が回答待ちのまま保留にしたタスク（今のタスクとは別。ログでは回答待ちのまま閉じていない）:\n"
 
 
-def parked_text(attrs: deptattrs.Attrs):
+def parked_text(attrs: deptattrs.Attrs) -> str:
     """保留にしたタスク（--wait --park）が在れば、会話の始まりに足す行。/clear の後の会話も、回答待ちのタスクと返し方を知る。"""
     parked = deliver.parked_of(attrs)
     if not parked:
@@ -231,7 +240,7 @@ OVER_HEAD = ("（works-dispatch: この文は {chars:,} 字で、フックの上
              "続きの手順が落ちているので、下に示された置き場のファイルを Read で全部読んでから進める）")
 
 
-def note_size(text, cwd, attrs: deptattrs.Attrs):
+def note_size(text: str, cwd: str, attrs: deptattrs.Attrs) -> None:
     """部署か窓口に足す役の文 text の字数を受信箱に控える（health.note_size。上限を超えていれば書き、収まれば消す）。書けなくても止めない。
     役の文を作り直したとき（SessionStart と、changed が今の文を足すとき）に呼ぶ。"""
     try:
@@ -242,14 +251,14 @@ def note_size(text, cwd, attrs: deptattrs.Attrs):
         print(f"works-dispatch: 役の本文の字数を控えられなかった（{e}）", file=sys.stderr)
 
 
-def fit(text):
+def fit(text: str) -> str:
     """additionalContext に出す文 text が上限を超えていれば、頭に OVER_HEAD を足した文。収まっていればそのまま。"""
     if len(text) <= chat.CONTEXT_LIMIT:
         return text
     return OVER_HEAD.format(chars=len(text), limit=chat.CONTEXT_LIMIT, preview=chat.CONTEXT_PREVIEW) + "\n" + text
 
 
-def hint_for(cwd, env=os.environ, attrs: deptattrs.Attrs | None = None, title=None):
+def hint_for(cwd: str, env: Mapping[str, str] = os.environ, attrs: deptattrs.Attrs | None = None, title: str | None = None) -> str | None:
     """部署でない会話に足す頼み方の 1 行（HINT）。本社の、窓口の名前（company.name か前の名前）を付けて起動した窓口でない会話
     （title は claude --name の名前）には、窓口の席を取り直す 1 行（DESK_HINT）を足す。名前の無い試し（claude -p）やほかの会話には
     足さない（読んだ試しが --desk で席を取りうる。53d5d1・6be241）。会社の場所でなければ None。"""
@@ -269,20 +278,20 @@ def hint_for(cwd, env=os.environ, attrs: deptattrs.Attrs | None = None, title=No
     return text
 
 
-def seen_path(sid, env=os.environ):
+def seen_path(sid: str, env: Mapping[str, str] = os.environ) -> str:
     """この会話に前に足した文の控え（1 行目が中身の digest、2 行目が文に書いた dispatch.py のパス）の置き場。"""
     folder = env.get("TMPDIR") or tempfile.gettempdir()
     return os.path.join(folder, f"works-dispatch-role-{''.join(c for c in sid if c.isalnum() or c == '-')}")
 
 
-def _digest(text):
+def _digest(text: str) -> str:
     # 保留のタスクの行（parked_text）は除く。保留はこの会話が --wait --park と --deliver --for で増やし減らすので、変わっても役の本文を
     # 足し直さない（足し直すと、替わっていない役の本文が CHANGED_HEAD の下にもう一度全部入る）。コマンドの頭（RUN）も、版とアカウントの
     # 置き場が入るだけで中身は同じなので除く
     return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].replace(RUN, "<RUN>").encode("utf-8")).hexdigest()
 
 
-def _given(sid, text, env):
+def _given(sid: str, text: str, env: Mapping[str, str]) -> bool:
     """この会話に text と同じ中身の文を前に足していて、その文に書いた dispatch.py がまだ在るか。控えが無い・読めないなら偽。"""
     try:
         with open(seen_path(sid, env), encoding="utf-8") as f:
@@ -292,7 +301,7 @@ def _given(sid, text, env):
     return was == _digest(text) and os.path.isfile(script)
 
 
-def remember(sid, text, env=os.environ):
+def remember(sid: str | None, text: str, env: Mapping[str, str] = os.environ) -> None:
     """この会話に足した文の控えを書く。書けなくても会話は止めない。"""
     if not sid:
         return
@@ -308,7 +317,7 @@ CHANGED_MARK = "works-dispatch:role-changed"   # 会話の記録から足し直�
 CHANGED_HEAD = f"（{CHANGED_MARK}）この会話の役の本文が替わったので、今の物に読み替える（前に足された役の本文より、こちらが先）:"
 
 
-def changed(payload, env=os.environ, attrs: deptattrs.Attrs | None = None):
+def changed(payload: Payload, env: Mapping[str, str] = os.environ, attrs: deptattrs.Attrs | None = None) -> str | None:
     """この会話に前に足した文と、その場所の役に今足す文が違えば、足す字（CHANGED_HEAD と今の文）。同じか役の無い場所なら None。"""
     sid, cwd = payload.get("session_id"), payload.get("cwd") or os.getcwd()
     if not sid:
@@ -326,13 +335,13 @@ def changed(payload, env=os.environ, attrs: deptattrs.Attrs | None = None):
     return f"{CHANGED_HEAD}\n{text}"
 
 
-def late_hint(payload, cwd, attrs: deptattrs.Attrs, env=os.environ, seated_=None):
+def late_hint(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ, seated_: Callable[[Payload, str, deptattrs.Attrs], bool] | None = None) -> str | None:
     """この会話にまだ何も足していない（控えが無い）、役の本文を受けない会話で、場所が会社なら HINT。足したら控えを書く。
     会社になる前から動いている会話に、会社になった後のターンで届ける。"""
     sid = payload.get("session_id")
     if not sid or os.path.exists(seen_path(sid, env)):
         return None
-    if attrs.role and (seated_ or (lambda *a: roleseat.seated(*a, env=env)))(payload, cwd, attrs):
+    if attrs.role and (seated_ or (lambda p, c, a: roleseat.seated(p, c, a, env=env)))(payload, cwd, attrs):
         return None   # 部署か窓口の会話（役の本文は changed が足す）
     text = hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
@@ -340,9 +349,9 @@ def late_hint(payload, cwd, attrs: deptattrs.Attrs, env=os.environ, seated_=None
     return text
 
 
-def prompt(stdin=sys.stdin, env=os.environ):
+def prompt(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ) -> int:
     """UserPromptSubmit（--prompt）。2 本目の会話（stood_down）なら発言を止める。ほかは、役の文が替わっていれば、今の文を足す。"""
-    payload = filex.stream_dict(stdin) or {}
+    payload = typing.cast("Payload", filex.stream_dict(stdin) or {})   # フックの入力の表
     reason = roleseat.stood_down(env)
     if reason:
         # 発言を止める答え（https://code.claude.com/docs/en/hooks の UserPromptSubmit の decision: "block"。発言は会話に入らない）
@@ -367,9 +376,10 @@ def prompt(stdin=sys.stdin, env=os.environ):
     return 0
 
 
-def _take_seat_safely(payload, cwd, attrs: deptattrs.Attrs, env):
+def _take_seat_safely(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[deptattrs.Attrs, Session | None, list[str]]:
     """席の取り合い（take_seat）を、書けなくても会話を止めずに回す。返しは (属性, 先に居る会話, 足す訳の行)。"""
-    held, seat_notes = None, []
+    held: Session | None = None
+    seat_notes: list[str] = []
     try:
         attrs, held, seat_notes = roleseat.take_seat(payload, cwd, attrs, env)
     except (gitx.GitError, OSError) as e:
@@ -377,9 +387,9 @@ def _take_seat_safely(payload, cwd, attrs: deptattrs.Attrs, env):
     return attrs, held, seat_notes
 
 
-def _rewrite_attrs(payload, cwd, attrs: deptattrs.Attrs, env):
+def _rewrite_attrs(payload: Payload, cwd: str, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[deptattrs.Attrs, list[str | None]]:
     """会話の id と役の名前を書き直す。返しは (属性, 書いた物の 2 項 [会話の id, 役の名前])。"""
-    wrote = [None, None]
+    wrote: list[str | None] = [None, None]
     try:
         wrote = [roleseat.refresh_session(payload, cwd, attrs, env=env), roleshape.rename_role(cwd, attrs, env)]
         if any(wrote):
@@ -389,7 +399,7 @@ def _rewrite_attrs(payload, cwd, attrs: deptattrs.Attrs, env):
     return attrs, wrote
 
 
-def _put_env_files(attrs: deptattrs.Attrs, env):
+def _put_env_files(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> str | None:
     """会話の Bash の環境（GH_TOKEN と TMPDIR）を整える。返しは TMPDIR を向けた置き場（向けなければ None）。"""
     try:
         put_env(attrs, env)
@@ -403,7 +413,7 @@ def _put_env_files(attrs: deptattrs.Attrs, env):
     return tmp
 
 
-def _base_text(payload, cwd, env, attrs: deptattrs.Attrs):
+def _base_text(payload: Payload, cwd: str, env: Mapping[str, str], attrs: deptattrs.Attrs) -> tuple[str | None, bool]:
     """足す本文を作り、控える。返しは (本文, 部署の会話か)。"""
     dept = bool(attrs.role) and roleseat.seated(payload, cwd, attrs, env=env)
     text = text_for(cwd, env, attrs) if dept else hint_for(cwd, env, attrs, payload.get("session_title"))
@@ -414,7 +424,7 @@ def _base_text(payload, cwd, env, attrs: deptattrs.Attrs):
     return text, dept
 
 
-def _append_notes(text, cwd, attrs: deptattrs.Attrs, flags):
+def _append_notes(text: str | None, cwd: str, attrs: deptattrs.Attrs, flags: _Flags) -> str | None:
     """本文の後ろに、席の引き継ぎ・TMPDIR・席の訳の行を足す。flags は (部署の会話か, 会話の id を書いたか, TMPDIR の置き場, 席の訳の行)。"""
     dept, wrote_session, tmp, seat_notes = flags
     if text and wrote_session and gitx.is_main_worktree(cwd) is True:
@@ -429,8 +439,8 @@ def _append_notes(text, cwd, attrs: deptattrs.Attrs, flags):
     return text
 
 
-def main(stdin=sys.stdin, env=os.environ):
-    payload = filex.stream_dict(stdin) or {}
+def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ) -> int:
+    payload = typing.cast("Payload", filex.stream_dict(stdin) or {})   # フックの入力の表
     if chat.in_subagent(payload):
         return 0   # サブエージェントの compact の SessionStart。役の本文は本体の会話の物で、サブエージェントに部署を名乗らせない
     if roleseat.stood_down(env):

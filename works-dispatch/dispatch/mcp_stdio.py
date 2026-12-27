@@ -15,18 +15,30 @@ tools/list・tools/call と ping だけ）。ツールは --board の /api/v1/ �
 - 標準出力は JSON-RPC だけに使う。起動したら sys.stdout を標準エラーに向け直し、ほかの部品の print が混ざらないようにする。
 """
 
+from __future__ import annotations
+
 import json
 import sys
 import threading
 import time
 import traceback
+import typing
 
 import api_core
 import api_tokens
 import boardview
 import installed
 from ports import chat
+from taskcore import claim as C
 from taskcore import ledger
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from mcptypes import RpcParams, ToolArgs, ToolSpec
+    from taskcore.viewtypes import LedgerView, Question
+    from wiring import Ports
+    RpcReply = dict[str, object]
+    CoreFactory = Callable[[Callable[[str], tuple[str, str] | None]], api_core.Core]
 
 PROTOCOL = "2025-11-25"   # 答える版の既定（クライアントの版を知らなければこれを返す）
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")   # 受ける版（クライアントが言った版がここに在れば、その版で答える）
@@ -41,11 +53,11 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR =
 
 _ID = {"type": "string", "pattern": r"^\d{8}-\d{6}-[0-9a-f]{6}$"}
 _CLAIMANT = {"type": "string", "pattern": "^[a-z0-9._-]{1,64}$"}
-_TTL = {"type": "integer", "minimum": api_core.C.TTL_MIN, "maximum": api_core.C.TTL_MAX}
+_TTL = {"type": "integer", "minimum": C.TTL_MIN, "maximum": C.TTL_MAX}
 _FENCE = {"type": "integer", "minimum": 1}
 
 
-def _obj(props, required=()):
+def _obj(props: Mapping[str, object], required: Sequence[str] = ()) -> dict[str, object]:
     return {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
 
 
@@ -55,7 +67,7 @@ INSTRUCTIONS = ("Tools for the works-dispatch task ledger of the company (git re
                 f"piece of work handed to a department (a {chat.NAME} conversation that works for hours); ask returns the task id at once "
                 "and does not wait for the work. Read with list_tasks, get_task and list_questions. Results come back as JSON with an "
                 "HTTP-like status (2xx ok; 4xx refused, with reason and said).")
-TOOLS = (
+TOOLS: tuple[ToolSpec, ...] = (
     {"name": "list_tasks", "need": "read", "read_only": True,
      "description": "List every task of the company as a tree (same as GET /api/v1/tasks of the board): roots and tasks by id, "
                     "each with state (queued, working, waiting, done, dropped, failed), title, children, and lease (who holds it, or null).",
@@ -90,7 +102,7 @@ TOOLS = (
      "description": "Take a task with a lease so that only one claimant works on it. The full claimant name becomes local/<claimant>. "
                     "Keep the fence from the answer for heartbeat and release. 409 held means someone else holds a live lease.",
      "inputSchema": _obj({"task": {**_ID, "description": "Task id."}, "claimant": _CLAIMANT,
-                          "ttl_seconds": {**_TTL, "description": f"Lease length (default {api_core.C.TTL_DEFAULT})."}}, ["task", "claimant"])},
+                          "ttl_seconds": {**_TTL, "description": f"Lease length (default {C.TTL_DEFAULT})."}}, ["task", "claimant"])},
     {"name": "heartbeat", "need": "ask", "read_only": False,
      "description": "Extend the lease you hold. 409 stale or not_holder means the task is no longer yours.",
      "inputSchema": _obj({"task": {**_ID, "description": "Task id."}, "claimant": _CLAIMANT, "fence": _FENCE,
@@ -104,28 +116,28 @@ TOOLS = (
 CLAIM_OPS = {"claim": "acquire", "heartbeat": "renew", "release": "release"}
 
 
-def _listed(tool):
+def _listed(tool: ToolSpec) -> dict[str, object]:
     """tools/list の 1 件（内向きの要る範囲と読むだけの印を、MCP のツールの形に直す）。"""
     return {"name": tool["name"], "description": tool["description"], "inputSchema": tool["inputSchema"],
             "annotations": {"readOnlyHint": tool["read_only"], "destructiveHint": False, "openWorldHint": False}}
 
 
-def _error(i, code, message):
+def _error(i: object, code: int, message: str) -> RpcReply:
     return {"jsonrpc": "2.0", "id": i, "error": {"code": code, "message": message}}
 
 
-def _str_or_none(value):
+def _str_or_none(value: object) -> str | None:
     return value if value is None or isinstance(value, str) else ""
 
 
 class Server:
     """1 つの stdio の接続。core は api_core.Core、read() は (射影, 持ち主の問いの並び) を今のログから返す。"""
 
-    def __init__(self, core, read, scope, now=time.time):
+    def __init__(self, core: api_core.Core, read: Callable[[], tuple[LedgerView, list[Question]]], scope: str, now: Callable[[], float] = time.time) -> None:
         self.core, self.read, self.scope, self.now = core, read, scope, now
         self.tools = {t["name"]: t for t in TOOLS if api_tokens.allowed(scope, t["need"])}
 
-    def handle(self, msg):
+    def handle(self, msg: object) -> RpcReply | None:
         """1 つのメッセージへの答え（送らない物は None）。"""
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             i = msg.get("id") if isinstance(msg, dict) else None
@@ -139,9 +151,9 @@ class Server:
         params = {} if params is None else params
         if not isinstance(params, dict):
             return _error(i, INVALID_PARAMS, "params must be an object")
-        return self._by_method(method, i, params)
+        return self._by_method(method, i, typing.cast("RpcParams", params))   # クライアントの JSON。値の形は使う所が見る
 
-    def _by_method(self, method, i, params):
+    def _by_method(self, method: str, i: object, params: RpcParams) -> RpcReply:
         """要求の method ごとの答え。"""
         if method == "initialize":
             return self._initialize(i, params)
@@ -153,7 +165,7 @@ class Server:
             return self._tools_call(i, params)
         return _error(i, METHOD_NOT_FOUND, f"method not found: {method}")
 
-    def _initialize(self, i, params):
+    def _initialize(self, i: object, params: RpcParams) -> RpcReply:
         """initialize への答え（相手の protocolVersion が対応する物ならそれ、でなければこちらの PROTOCOL）。"""
         asked = params.get("protocolVersion")
         return {"jsonrpc": "2.0", "id": i, "result": {
@@ -162,7 +174,7 @@ class Server:
             "serverInfo": {"name": NAME, "version": installed.plugin_version() or "dev"},
             "instructions": INSTRUCTIONS}}
 
-    def _tools_call(self, i, params):
+    def _tools_call(self, i: object, params: RpcParams) -> RpcReply:
         """tools/call への答え。部品の誤りも、会話を切らずにツールの誤りとして返す。"""
         name, args = params.get("name"), params.get("arguments")
         args = {} if args is None else args
@@ -171,7 +183,7 @@ class Server:
         if not isinstance(args, dict):
             return _error(i, INVALID_PARAMS, "arguments must be an object")
         try:
-            code, got = self.call(name, args)
+            code, got = self.call(name, typing.cast("ToolArgs", args))   # クライアントの JSON。値の形は使う所が見る
         except Exception as e:   # 部品の誤りも、会話を切らずにツールの誤りとして返す（中身は標準エラーにも残す）
             traceback.print_exc(file=sys.stderr)
             code, got = 500, {"reason": "internal", "said": f"{type(e).__name__}: {e}"}
@@ -180,7 +192,7 @@ class Server:
         return {"jsonrpc": "2.0", "id": i, "result": {"content": [{"type": "text", "text": text}],
                                                       "structuredContent": json.loads(text), "isError": code >= 400}}
 
-    def _read_call(self, name, args, now):
+    def _read_call(self, name: str, args: ToolArgs, now: float) -> tuple[int, Mapping[str, object]]:
         """読むだけのツール 1 回の (状態の番号, 答えの辞書)。"""
         view, qs = self.read()
         if name == "list_tasks":
@@ -192,7 +204,7 @@ class Server:
             return 400, {"reason": "bad_request", "said": "id（タスク番号の字）が要る"}
         return self.core.task_view(view, tid, now)
 
-    def call(self, name, args):
+    def call(self, name: str, args: ToolArgs) -> tuple[int, Mapping[str, object]]:
         """ツール 1 回の (状態の番号, 答えの辞書)。番号の意味は --board の /api/v1/ の同じ道と同じ（docs/api.md）。"""
         now = self.now()
         if name in ("list_tasks", "get_task", "list_questions"):
@@ -204,16 +216,18 @@ class Server:
             return 400, {"reason": "bad_request", "said": "task（タスク番号の字）が要る"}
         if name == "note":
             return self.core.add_note(tid, {"text": args.get("text"), "id": args.get("id")}, api_core.LOCAL, via=VIA)
-        return self.core.claim(CLAIM_OPS[name], tid, api_core.Taker(api_core.LOCAL, args.get("claimant"), VIA),
+        # claimant の形は core.claim（claim.check）が見て、字でなければ 400 を返す
+        return self.core.claim(CLAIM_OPS[name], tid, api_core.Taker(api_core.LOCAL, typing.cast("str", args.get("claimant")), VIA),
                                args.get("ttl_seconds"), args.get("fence"))
 
 
-def run(server, stdin, stdout):
+def run(server: Server, stdin: Iterable[bytes], stdout: typing.IO[bytes]) -> None:
     """stdin（バイトの行）を読み切るまで、1 行ずつ答えて stdout（バイト）に書く。"""
     for raw in stdin:
         line = raw.strip()
         if not line:
             continue
+        out: RpcReply | None
         try:
             msg = json.loads(line.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
@@ -227,22 +241,22 @@ def run(server, stdin, stdout):
         if out is not None:
             # 字の中の改行は \n に直るので、1 つのメッセージは 1 行に収まる（stdio の決まり: メッセージに改行を入れない）。
             # U+2028・U+2029 は JSON ではそのまま書けるが、行の区切りと読む読み手（splitlines など）が在るので、これも \u で書く
-            line = json.dumps(out, ensure_ascii=False, default=str).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-            stdout.write(line.encode("utf-8") + b"\n")
+            text = json.dumps(out, ensure_ascii=False, default=str).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+            stdout.write(text.encode("utf-8") + b"\n")
             stdout.flush()
 
 
-def spawn(f):
+def spawn(f: Callable[[], object]) -> None:
     """起動（タスクを足した後の部署の起動）を回す糸。daemon にしないので、標準入力が閉じても、回している起動を終えてからプロセスが終わる。"""
     threading.Thread(target=f).start()
 
 
-def place(env, cwd):
+def place(env: Mapping[str, str], cwd: str) -> str:
     """会社を決める場所（読む受信箱と、--ask・--note を打つ場所）。CLAUDE_PROJECT_DIR が在ればそれ、無ければ起動された場所。"""
     return env.get(chat.PROJECT_ENV) or cwd
 
 
-def serve(ports, cwd, make_core, stdin=None, stdout=None):
+def serve(ports: Ports, cwd: str, make_core: CoreFactory, stdin: Iterable[bytes] | None = None, stdout: typing.IO[bytes] | None = None) -> int:
     """--mcp。cwd は place で決めた場所。make_core は inbox_for を受けて受け口の層（api_core.Core）を返す関数（流れの入口を知るのは
     呼び手の dispatch.py。設計の 8）。終了の値を返す（標準入力が閉じるまで返らない）。"""
     scope = (ports.env.get(SCOPE_ENV) or SCOPE_DEFAULT).strip()
@@ -257,7 +271,7 @@ def serve(ports, cwd, make_core, stdin=None, stdout=None):
     starts = [ledger.inbox_of(common)]
     core = make_core(boardview.inbox_for(starts, ports.git.common_dir))
 
-    def read():
+    def read() -> tuple[LedgerView, list[Question]]:
         _, rows, view = boardview.read_view(starts, ports.git.common_dir)
         return view, boardview.questions(rows, view)
     out, before = stdout or sys.stdout.buffer, sys.stdout

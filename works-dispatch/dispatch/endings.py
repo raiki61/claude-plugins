@@ -5,7 +5,10 @@ Stop フックの入口は orders.py stop のまま。
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
+from __future__ import annotations
+
 import os
+import typing
 
 from kit import filex
 import askedwork
@@ -20,6 +23,12 @@ import wakequeue
 import wakestate
 from nodes import deliver, provision
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Mapping
+    from taskcore.viewtypes import LogRow
+    from wiring import Ports
+
 
 # 人の回答待ちの印（部署の属性）。値はタスク番号と訳。A2A の input-required（人の入力が要って止まっているタスク）に当たる
 WAITING, WAITING_WHY = deliver.WAITING, deliver.WAITING_WHY
@@ -28,7 +37,7 @@ WAITING, WAITING_WHY = deliver.WAITING, deliver.WAITING_WHY
 PARKED, parked_of = deliver.PARKED, deliver.parked_of   # 保留にしたタスク（--wait <訳> --park）
 
 
-def wait_for_input(a, ports, cwd):
+def wait_for_input(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--wait <訳>。部署が今のタスクを、人の答えが要って止まっている（回答待ち）と印す。その間、止まる前のフックは結果報告を促さない。
     人がその会話に打つと、文を受けたフック（wake_hook.py --pause）が印を外す。印は結果報告でも外れる。打った場所の会社と依頼元の
     受信箱のログに kind waiting で残す。終了の値を返す。"""
@@ -41,7 +50,7 @@ def wait_for_input(a, ports, cwd):
     return (_park if getattr(a, "park", False) else _wait)(attrs, why, ports, cwd)
 
 
-def _wait_refused(attrs: deptattrs.Attrs, why, cwd):
+def _wait_refused(attrs: deptattrs.Attrs, why: str, cwd: str) -> str | None:
     """--wait を断る文。断らなければ None。"""
     if not attrs.role:
         return f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。回答待ちは頼まれた部署の場所で印す"
@@ -50,7 +59,7 @@ def _wait_refused(attrs: deptattrs.Attrs, why, cwd):
     return None if why else "止めた: 何の答えを誰から待つのかを --wait に書く"
 
 
-def _wait(attrs: deptattrs.Attrs, why, ports, cwd):
+def _wait(attrs: deptattrs.Attrs, why: str, ports: Ports, cwd: str) -> int:
     """今のタスクに回答待ちの印を付け、ログにも残す。終了の値を返す。"""
     ask = attrs.ask
     if not _write_marks(cwd, {WAITING: ask, WAITING_WHY: why}, ports, "回答待ちの印"):
@@ -63,7 +72,7 @@ def _wait(attrs: deptattrs.Attrs, why, ports, cwd):
     return 0
 
 
-def _park(attrs: deptattrs.Attrs, why, ports, cwd):
+def _park(attrs: deptattrs.Attrs, why: str, ports: Ports, cwd: str) -> int:
     """--wait --park（保留）。受けたタスクと依頼元を company.parked に移し、今のタスクを空ける（次のタスクを受けられる）。結果報告済みの印は
     書かない（タスクはログで回答待ちのまま閉じず、--todo にも残る）。答えは --deliver --for <タスク番号> で返す。終了の値を返す。"""
     ask = attrs.ask
@@ -80,23 +89,25 @@ def _park(attrs: deptattrs.Attrs, why, ports, cwd):
     return 0
 
 
-def _write_marks(cwd, marks, ports, what):
+def _write_marks(cwd: str, marks: Mapping[str, str | None], ports: Ports, what: str) -> bool:
     """部署の場所 cwd の属性に印 marks を書き、書けたかを返す。書けなければ、印の呼び名 what で止めた行を出す。"""
+    common = ports.git.common_dir(cwd)
+    assert common is not None   # 部署の属性が在る場所は git の作業場
     try:
-        provision.mark(cwd, gitx.root_of(ports.git.common_dir(cwd)), marks, ports.git)
+        provision.mark(cwd, gitx.root_of(common), marks, ports.git)
     except (gitx.GitError, OSError) as e:
         print(f"止めた: {what}を書けなかった（{e}）")
         return False
     return True
 
 
-def _log_waiting(attrs: deptattrs.Attrs, row, ports, cwd):
+def _log_waiting(attrs: deptattrs.Attrs, row: LogRow, ports: Ports, cwd: str) -> None:
     """回答待ちの行 row を、打った場所の会社と依頼元のログに残す（タスクの状態をログから読めるように。印は git の属性で、ログの射影からは
     見えない。docs/ledger.md）。"""
-    queues.log_each([deliver.inbox_of(ports.git.common_dir(cwd)), attrs.boss_inbox], row)
+    queues.log_each([deliver.inbox_at(cwd, ports.git), attrs.boss_inbox], row)
 
 
-def rest_here(a, ports, cwd):
+def rest_here(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--rest。部署か窓口の会話が、今は会話を空にしてよい区切りだと印す（属性 company.rest に場所の会話の id。待ち受けが会話の
     始まりに今の会話の id へ書き直す属性なので、打った会話の id になる。待ち受けは、この印が自分の会話の id のときだけ区切りと見る）。このターンの終わりに
     待ち受け（wake_hook.py）が、窓の入力フィールドが空なら窓に /clear を打って空にし、印を外す。区切りかどうかは会話が役の本文の決まりで
@@ -117,10 +128,12 @@ def rest_here(a, ports, cwd):
     if pending:
         # --move が移す印を付けたが、会話がターンの途中で移せなかった。区切りの印が結果報告の後にしか打てないと、タスクが長いと移す時が
         # 来ない（2026-10-19、p3 の週の枠が尽きる前に移そうとした部署。タスク番号 20261019-004101-f39d00 の困りごと）
+        place = ports.git.git_dir(cwd)
+        assert place is not None   # 部署の属性が在る場所は git の作業場
         print(f"区切りと印した。このターンの終わりに、待ち受けがこの会話をアカウント {attrs.move_to} へ移して起動し直し、"
               f"新しい会話にタスク番号 {ask} を渡す（会話は空にしない。移せなければ区切りの印 company.{wakenames.REST} を外し、この会話のまま続ける。"
               f"移す先の印 company.{wakenames.MOVE_TO} は残るので、次の --rest でまた試す）。新しい会話は前の会話の記憶を持たないので、"
-              f"このターンを終える前に、作業場の git ディレクトリの {wakenames.HANDOFF}（{os.path.join(ports.git.git_dir(cwd), wakenames.HANDOFF)}）に"
+              f"このターンを終える前に、作業場の git ディレクトリの {wakenames.HANDOFF}（{os.path.join(place, wakenames.HANDOFF)}）に"
               "引継ぎ（完了したこと・次の手）を書く。新しい会話への最初の文がそのファイルを指す")
         return 0
     print("区切りと印した。このターンの終わりに、窓の入力フィールドが空なら、機械がこの会話の窓に /clear を打って空にする"
@@ -129,7 +142,7 @@ def rest_here(a, ports, cwd):
     return 0
 
 
-def _never_folds(attrs: deptattrs.Attrs, common, place, cwd):
+def _never_folds(attrs: deptattrs.Attrs, common: str | None, place: str | None, cwd: str) -> str | None:
     """--done で畳む部署でない場所（部署でない・窓口・always）なら断る文。畳む部署なら None。"""
     if not attrs.role or not attrs.name:
         return f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す"
@@ -140,18 +153,18 @@ def _never_folds(attrs: deptattrs.Attrs, common, place, cwd):
     return None
 
 
-def _done_talk_id(attrs: deptattrs.Attrs, ports):
-    """部署の会話の id。属性に無く、打った会話が部署の裏の会話とも確かめられなければ、止めた行を出して None。決め方は roster.talk_id に
+def _done_talk_id(attrs: deptattrs.Attrs, ports: Ports) -> str | None:
+    """部署の会話の id。属性に無く、打った会話が部署の裏の会話とも確かめられなければ、止めた行を出して None。決め方は roster.attrs_talk に
     打った会話の環境変数だけを渡す（属性の id、無ければ打った会話の短い id が属性の company.job と同じときのその会話の id）。属性は
     --done の印と一緒に書く（finish_here）。"""
-    talk, _ = roster.talk_id({"attrs": attrs}, env=ports.env)
+    talk, _ = roster.attrs_talk(attrs, env=ports.env)
     if not talk:
         print("止めた: 部署の属性に会話の id（company.session）が無く、打ったこの会話が部署の裏の会話（短い id が company.job と同じ）とも"
               "確かめられないので、機械が会話を止めて畳めない。部署の会話の中から打ち直す")
     return talk
 
 
-def _done_refuse_open_work(attrs: deptattrs.Attrs, common, place, cwd, ports):
+def _done_refuse_open_work(attrs: deptattrs.Attrs, common: str, place: str, cwd: str, ports: Ports) -> int | None:
     """結果報告していないタスク・順番待ち・頼んで返事の来ていないタスク・未コミットの変更が在れば、止めた行を出して 2。無ければ None。"""
     ask = attrs.ask
     if ask and attrs.delivered != ask:
@@ -181,7 +194,7 @@ def _done_refuse_open_work(attrs: deptattrs.Attrs, common, place, cwd, ports):
     return None
 
 
-def _done_refuse_unlanded(cwd, main, attrs: deptattrs.Attrs, ports):
+def _done_refuse_unlanded(cwd: str, main: str, attrs: deptattrs.Attrs, ports: Ports) -> int | None:
     """ローカルにしか無い commit か、メインブランチに入っていないブランチが在れば、止めた行を出して 2。無ければ None。"""
     merged = leftovers.landed(cwd, main, attrs, ports.git, ports.gh)
     if ports.unpushed(cwd, landed=lambda: merged):
@@ -204,7 +217,7 @@ def _done_refuse_unlanded(cwd, main, attrs: deptattrs.Attrs, ports):
     return None
 
 
-def finish_here(a, ports, cwd):
+def finish_here(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--done。畳む部署の会話が、結果報告してメインブランチに入れ終えたので片付けてよいと印す（属性 company.finished に場所の会話の id）。このターンの
     終わりに待ち受け（wake_hook.py）が --retire を会話から切り離して走らせ、会話を止めて部屋を --clean と同じ決まりで片付ける。
     断るのは、部署でない・窓口・always・会話の id が属性に無く、打った会話が部署の裏の会話とも確かめられない・結果報告していないタスクか順番待ちのタスクが在る・未コミットの変更かローカルにしか無い
@@ -218,6 +231,7 @@ def finish_here(a, ports, cwd):
     if refused:
         print(refused)
         return 2
+    assert common is not None and place is not None   # _never_folds が、git の外の場所を断る
     talk = _done_talk_id(attrs, ports)
     if not talk:
         return 2

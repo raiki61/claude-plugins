@@ -14,9 +14,9 @@ from taskcore import area as A
 from taskcore import ledger, logrow, logs, questions
 
 if typing.TYPE_CHECKING:
+    from taskcore.pagetypes import AreaEntry, AskEntry, DoneAsk, DoneGoal, GoalEntry, InboxItem, OpenQuestion, Page, PromoteEntry, Turn
     from taskcore.viewtypes import Area, FileRef, Goal, LedgerView, LogRow, Question, TaskView
 
-Json = typing.Dict[str, typing.Any]   # ページに渡す JSON の物（形は model の docstring）
 
 SCHEMA = 6   # ページに渡す JSON の形の版（6: お知らせの受信箱の inbox。5: areas に動いているタスクの無い active の領域も出し、各々に last_done。4 は入力待ちのタスクの
              # questions の各々に id・deliver・n・since・at・after・forgot。3 は目標なしのタスク single をやめ、領域ごとの areas と領域の無い
@@ -51,13 +51,9 @@ def files_of(rows: Iterable[LogRow]) -> dict[str, list[FileRef]]:
         path = r.get("file")
         if isinstance(r.get("to"), str) or not isinstance(path, str) or INBOX not in os.path.normpath(path).replace(os.sep, "/"):
             continue
-        if r.get("kind") == "ask" and r.get("id"):
-            key, kind = r["id"], "ask"
-        elif r.get("kind") == "deliver" and isinstance(r.get("ask"), str) and r["ask"] and r.get("status") != "failed":
-            key, kind = r["ask"], "deliver"
-        else:
-            continue
-        if (key, path) in seen:
+        kind = r.get("kind")
+        key = r.get("id") if kind == "ask" else r.get("ask") if kind == "deliver" and r.get("status") != "failed" else None
+        if kind is None or not isinstance(key, str) or not key or (key, path) in seen:
             continue
         seen.add((key, path))
         out.setdefault(key, []).append({"kind": kind, "id": r.get("id"), "at": r.get("at"), "path": path,
@@ -87,8 +83,9 @@ def _retired(rows: Iterable[LogRow]) -> dict[str, list[float]]:
     の行は「畳まずに残した」行なので数えない。"""
     out: dict[str, list[float]] = {}
     for r in rows:
-        if r.get("kind") == "retired" and r.get("status") != "kept" and isinstance(r.get("path"), str) and r["path"]:
-            out.setdefault(os.path.normpath(r["path"]), []).append(G.stamp(r.get("at")))
+        path = r.get("path")
+        if r.get("kind") == "retired" and r.get("status") != "kept" and isinstance(path, str) and path:
+            out.setdefault(os.path.normpath(path), []).append(G.stamp(r.get("at")))
     return out
 
 
@@ -184,7 +181,7 @@ class _Facts:
 
     state: Mapping[str, str]
     tree: Mapping[str, Rolled]
-    open_q: Mapping[str, list[Json]]
+    open_q: Mapping[str, list[OpenQuestion]]
     files: Mapping[str, list[FileRef]]
     area: Mapping[str, str | None]
 
@@ -195,7 +192,7 @@ class _Asks:
     def __init__(self, tasks: Mapping[str, TaskView], owner: Mapping[str, str], facts: _Facts) -> None:
         self.tasks, self.owner, self.facts = tasks, owner, facts
 
-    def entry(self, i: str, children: Iterable[Json] = ()) -> Json:
+    def entry(self, i: str, children: Iterable[AskEntry] = ()) -> AskEntry:
         """state は木の状態（札に出す）、own はタスクの自分の状態、below は木の下で完了・取り消しでないタスクの数（自分が完了・取り消しで、木の
         状態を繰り上げたときだけ。ほかは空）。area は割り振った領域の題（無ければ None）。問いは自分の状態が入力待ちのときだけ付ける
         （繰り上げた入力待ちの問いは、子の項目に付く）。"""
@@ -208,13 +205,13 @@ class _Asks:
                 "why": t["why"] if t["state"] == "waiting" else None, "files": facts.files.get(i, []),
                 "area": facts.area.get(i), "key": f"{i}:{state}", "children": list(children)}
 
-    def tree(self, i: str, gid: str | None, seen: set[str]) -> Json:
+    def tree(self, i: str, gid: str | None, seen: set[str]) -> AskEntry:
         """タスク i とその木の下のタスクのうち、同じ目標（gid。結ばれていない木なら None）に割り振った物。輪は seen で止める。"""
         seen.add(i)
         kids = [j for j in _below(self.tasks[i]) if j in self.tasks and self.owner.get(j) == gid and j not in seen]
         return self.entry(i, [self.tree(j, gid, seen) for j in kids if j not in seen])
 
-    def roots(self, gid: str) -> list[Json]:
+    def roots(self, gid: str) -> list[AskEntry]:
         """目標 gid のタスクの木の並び（結んだタスクのうち、同じ目標のほかのタスクの下に当たらない物。作った順）。"""
         mine = sorted((i for i, g in self.owner.items() if g == gid), key=lambda i: (self.tasks[i]["created"] or 0, i))
         kids = {k for i in mine for k in _below(self.tasks[i])}
@@ -223,7 +220,7 @@ class _Asks:
         return [self.tree(i, gid, seen) for i in top if i not in seen]
 
 
-def _goal_entry(goals: Mapping[str, Goal], gid: str, asks: _Asks) -> Json:
+def _goal_entry(goals: Mapping[str, Goal], gid: str, asks: _Asks) -> GoalEntry:
     g = goals[gid]
     kids = [] if g["parent"] else sorted(g["children"], key=lambda c: G.sort_key(goals[c]))
     return {"id": gid, "title": g["title"], "summary": g["summary"], "done_when": g["done_when"], "source": g["source"], "status": g["status"],
@@ -259,7 +256,7 @@ class Reader:
 class _Event:
     """お知らせに載せる出来事。at は起きた時刻、kind は INPUT_REQUIRED か COMPLETED、key は既読を覚える鍵（_Derived.inbox に書く）、note は添える 1 行。"""
 
-    at: typing.Any
+    at: float | None
     kind: str
     key: str
     note: str | None = None
@@ -273,7 +270,7 @@ class Origin:
     notes: Iterable[str] = ()
 
 
-def model(rows: Sequence[LogRow], view: LedgerView, now: float, reader: Reader, origin: Origin = Origin()) -> Json:
+def model(rows: Sequence[LogRow], view: LedgerView, now: float, reader: Reader, origin: Origin = Origin()) -> Page:
     """ページに渡す JSON（設計 5 のセクション）。純関数で、時刻は now だけを使う。
     - turn（「要対応」）: asks は入力待ちのタスク（どの目標の物も、結ばれていない物も）、goals は期限が今日から DUE_DAYS 日以内か過ぎた
       開いている持ち主の目標（子の目標も）、promote は目標に上げる候補（source ai の開いている目標で、割り振ったタスクが PROMOTE_MIN 件以上。
@@ -347,7 +344,7 @@ class _Derived:
             return _Event(self.tree[i][2], COMPLETED, f"{i}:{COMPLETED}")
         return None
 
-    def inbox(self, now: float, gist: Callable[[str], str | None]) -> list[Json]:
+    def inbox(self, now: float, gist: Callable[[str], str | None]) -> list[InboxItem]:
         """お知らせ（設計 docs/specs/2026-12-06-board-look-design.md の 10）: ページが 1 度だけ知らせる物と同じ、回答待ち（自分の状態）と完了（木の
         全部が終わった物）の出来事のうち、INBOX_DAYS 日より新しい物を新しい順に INBOX_LIMIT 件。各々 {"key", "kind"（input_required か completed）, "id",
         "title", "company", "at", "group"（目標の一番上の題か領域の題。無ければ None）, "note"（回答待ちは一番新しい開いた問いの字か待っている
@@ -355,7 +352,7 @@ class _Derived:
         字で、ページが既読と済みを覚える鍵（回答待ちは一番新しい開いた問いの id を足すので、答えた後に届いた新しい問いは別のお知らせになる）。
         gist は結果報告のファイルのパス → 結論の 1 行（I/O は呼ぶ側）。"""
         group = _groups(self.tasks, self.goals, self.owner, self.areas, self.area_of)
-        out: list[Json] = []
+        out: list[InboxItem] = []
         for i, t in self.tasks.items():
             e = self._event(i)
             if e is None or G.stamp(e.at) < now - INBOX_DAYS * 86400:
@@ -370,12 +367,12 @@ class _Derived:
                 x["note"] = _cut(gist(paths[-1]), GIST_MAX) if paths else None
         return out
 
-    def grouped(self) -> dict[str | None, list[Json]]:
+    def grouped(self) -> dict[str | None, list[AskEntry]]:
         """領域の id（無ければ None）→ 目標の木に出ない、木の状態が完了・取り消しでないタスクの木の並び（ほかの動いている木の下に入らない物を頭にする）。"""
         tasks, placed = self.tasks, self.placed
         live = sorted((i for i in tasks if i not in placed and self.tree[i][0] not in CLOSED), key=self.newest)
         under = _unplaced_below(tasks, placed, live)
-        grouped: dict[str | None, list[Json]] = {}
+        grouped: dict[str | None, list[AskEntry]] = {}
         seen: set[str] = set()
         for i in [i for i in live if i not in under] + live:   # 後ろの live は、互いの下に当たる輪で頭が無いときの逃げ（seen で 1 度だけ）
             if i not in seen:
@@ -395,7 +392,7 @@ def _unplaced_below(tasks: Mapping[str, TaskView], placed: Container[str], live:
     return under
 
 
-def _turn(d: _Derived, now: float) -> Json:
+def _turn(d: _Derived, now: float) -> Turn:
     """「要対応」: 入力待ちのタスク・期限の近い目標・目標に上げる候補。"""
     due = _due(d.goals, now)
     promote = _promote(d.goals, d.owner, d.asks)
@@ -404,9 +401,9 @@ def _turn(d: _Derived, now: float) -> Json:
             "promote": promote}
 
 
-def _open_questions(rows: Sequence[LogRow], qs: Sequence[Question]) -> dict[str, list[Json]]:
+def _open_questions(rows: Sequence[LogRow], qs: Sequence[Question]) -> dict[str, list[OpenQuestion]]:
     """タスク番号 → 閉じていない持ち主の問いの並び（届いた順。model の docstring の questions の形）。"""
-    open_q: dict[str, list[Json]] = {}
+    open_q: dict[str, list[OpenQuestion]] = {}
     after, forgot = questions.answered_before(qs), questions.forgotten(rows)
     for q in sorted(qs, key=lambda q: G.stamp(q["at"])):
         if not q["settled"]:
@@ -427,8 +424,8 @@ def _last_done(tasks: Iterable[str], tree: Mapping[str, Rolled], area_of: Mappin
     return last
 
 
-def _by_area(areas: Mapping[str, Area], grouped: Mapping[str | None, list[Json]], last: Mapping[str, str], asks: _Asks,
-             tree: Mapping[str, Rolled]) -> list[Json]:
+def _by_area(areas: Mapping[str, Area], grouped: Mapping[str | None, list[AskEntry]], last: Mapping[str, str], asks: _Asks,
+             tree: Mapping[str, Rolled]) -> list[AreaEntry]:
     """領域のセクションの並び（使っている領域は全部、もう使わない領域は頭を持つ物だけ。領域の並びの順）。"""
     return [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped.get(x["id"], []),
              "last_done": {**asks.entry(last[x["id"]]), "at": tree[last[x["id"]]][2]} if x["id"] in last else None}
@@ -442,7 +439,7 @@ def _due(goals: Mapping[str, Goal], now: float) -> list[Goal]:
             and (day := _day(g["due"])) is not None and (day - today).days <= DUE_DAYS]
 
 
-def _promote(goals: Mapping[str, Goal], owner: Mapping[str, str], asks: _Asks) -> list[Json]:
+def _promote(goals: Mapping[str, Goal], owner: Mapping[str, str], asks: _Asks) -> list[PromoteEntry]:
     """目標に上げる候補（source ai の開いている目標で、割り振ったタスクが PROMOTE_MIN 件以上。count に件数）。"""
     count: dict[str, int] = {}
     for gid in owner.values():
@@ -452,9 +449,9 @@ def _promote(goals: Mapping[str, Goal], owner: Mapping[str, str], asks: _Asks) -
             if g["source"] == G.AI and g["status"] in G.OPEN and count.get(g["id"], 0) >= PROMOTE_MIN]
 
 
-def _done(tasks: Iterable[str], tree: Mapping[str, Rolled], goals: Mapping[str, Goal], asks: _Asks) -> list[Json]:
+def _done(tasks: Iterable[str], tree: Mapping[str, Rolled], goals: Mapping[str, Goal], asks: _Asks) -> list[DoneAsk | DoneGoal]:
     """「完了」の並び: 木の状態が完了・取り消しのタスクと、閉じた目標。新しい順（切る前の全件）。"""
-    done = [{"type": "ask", **asks.entry(i), "at": tree[i][2]} for i in tasks if tree[i][0] in CLOSED]
+    done: list[DoneAsk | DoneGoal] = [{"type": "ask", **asks.entry(i), "at": tree[i][2]} for i in tasks if tree[i][0] in CLOSED]
     done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
               "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in goals.values() if g["status"] in G.CLOSED]
     done.sort(key=lambda x: -G.stamp(x["at"]))

@@ -1,7 +1,10 @@
 """設定と会社（repo）を読んでから回す口の引数と段（commands）: --land-order・--land・--task・--clean・--check と、PR と issue を開く回。ほかの口の
 段がどれも受け持たなかったときに、dispatch.py が最後に回す（引数なしの一覧の回もここ）。"""
 
+from __future__ import annotations
+
 import os
+import typing
 
 import aftercalls
 import autoask
@@ -18,8 +21,12 @@ import routing
 import shapes
 from ports import chat
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from wiring import Ports
 
-def options_open(ap):
+
+def options_open(ap: argparse.ArgumentParser) -> None:
     """引数の定義: PR と issue を開く回。"""
     ap.add_argument("--pr", type=int, action="append", metavar="N",
                     help="自分の番の一覧を使わず、この番号の PR だけを開く（繰り返して複数）")
@@ -33,14 +40,14 @@ def options_open(ap):
                          "会話が開いて手すきなら立て直さずにその会話に、開いていなければ開いて /catchup の後に。2 ターン目の文は送らない）")
 
 
-def options_upkeep(ap):
+def options_upkeep(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 始める前の確かめ・片付け。"""
     ap.add_argument("--check", action="store_true", help="始める前の確かめだけを走らせ、足りない物と直し方を出す")
     ap.add_argument("--clean", action="store_true", help="元の clone の worktree のうち消してよいものを並べる")
     ap.add_argument("--apply", action="store_true", help="--clean と一緒に: 並べたものを本当に消す")
 
 
-def options_task(ap):
+def options_task(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 部署を立てる（--task。幾つかは --ask と一緒にも使う）。"""
     ap.add_argument("--task", metavar="名前", help="部署を 1 つ起動する。名前は会話・ペイン・作業場の名前になる（--branch と --brief が要る）")
     ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
@@ -53,7 +60,7 @@ def options_task(ap):
                     help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
 
 
-def options_land(ap):
+def options_land(ap: argparse.ArgumentParser) -> None:
     """引数の定義: メインブランチへ入れる。"""
     ap.add_argument("--land", metavar="部署", help="部署の成果を、会社の形の [land] の決まりでメインブランチに入れる（ゲートを待ち、緑なら fast-forward）")
     ap.add_argument("--land-order", nargs="*", metavar="部署",
@@ -61,18 +68,18 @@ def options_land(ap):
                          "（判断役が決める。- だけなら指定を消して申し出た順に戻す。決め手は docs/land.md の「入れる順を決める」）")
 
 
-def options_keep_removal(ap):
+def options_keep_removal(ap: argparse.ArgumentParser) -> None:
     """引数の定義: --land のゲートを通す旗。"""
     ap.add_argument("--keep-removal", action="store_true",
                     help="--land と一緒に: 部署がメインブランチを知った後にほかの部署が入れた行を、このブランチが消していても入れる（わざと消すとき）")
 
 
-def stray_keep_removal(a, ports):
+def stray_keep_removal(a: argparse.Namespace, ports: object) -> object:
     """--land の無い --keep-removal を止める。"""
     return routing.checked("--keep-removal は --land と一緒にだけ使う" if a.keep_removal and a.land is None else None)
 
 
-def commands(a, ports):
+def commands(a: argparse.Namespace, ports: Ports) -> object:
     """設定と会社（repo）を読んでから回す入口（--land-order・--land・--task・--clean・--check と、PR と issue を開く回）。"""
     # 部署の回（--task・--land）は、[[repos]] が無くても、代表の clone の場所から会社を決める（_department_repo）
     # --check は、[[repos]] が無ければ部署の回の前提だけを確かめる（_check）
@@ -91,7 +98,7 @@ def commands(a, ports):
     return _repo_entry(a, ports, cfg, repo, clone)
 
 
-def _then_problem(a):
+def _then_problem(a: argparse.Namespace) -> str | None:
     """--then の使い方の誤り。無ければ None。"""
     if not a.pr or a.open_only or a.no_second:
         return ("--then は --pr と一緒にだけ使い、--open-only・--no-second とは一緒に使えない"
@@ -100,7 +107,7 @@ def _then_problem(a):
     return f"--then に渡せるのは 1 行のスラッシュコマンドだけ（/ で始まり、改行を含まない）: {bad[0]!r}" if bad else None
 
 
-def _open_problem(a):
+def _open_problem(a: argparse.Namespace) -> str | None:
     """PR と issue を開く回・--task の引数の組み合わせの誤り。無ければ None。"""
     if a.apply and not a.clean:
         return "--apply は --clean と一緒にだけ使う"
@@ -118,7 +125,7 @@ def _open_problem(a):
     return f"{', '.join(task_args)} は --task と一緒にだけ使う" if a.task is None and task_args else None
 
 
-def _open_flag_checks(a):
+def _open_flag_checks(a: argparse.Namespace) -> object:
     """PR と issue を開く回・--task の引数の組み合わせを確かめる（--then は前後の空白を落として a に書き戻す）。"""
     why = _open_problem(a)
     if why:
@@ -128,14 +135,14 @@ def _open_flag_checks(a):
     return routing.NEXT
 
 
-def _land_order_entry(a, ports, repo):
+def _land_order_entry(a: argparse.Namespace, ports: Ports, repo: config.Repo) -> int:
     """--land-order。終了の値を返す。"""
     if a.land is not None or a.task is not None or a.pr or a.issue is not None or a.clean or a.check:
         return routing.refused("--land-order はほかの入口（--land・--task・--pr・--issue・--clean・--check）と一緒に使えない")
     return landorder.main(repo, a.land_order, ports, a.config)
 
 
-def _land_entry(a, ports, cfg, repo):
+def _land_entry(a: argparse.Namespace, ports: Ports, cfg: config.Config, repo: config.Repo) -> int:
     """--land。終了の値を返す。"""
     if a.task is not None or a.pr or a.issue is not None or a.clean or a.check or a.no_second:
         return routing.refused("--land はほかの入口（--task・--pr・--issue・--clean・--check・--no-second）と一緒に使えない")
@@ -145,8 +152,10 @@ def _land_entry(a, ports, cfg, repo):
     return landing.main(landing.Request(repo, a.land, fold, a.config, a.keep_removal), outer, dry_run=a.dry_run)
 
 
-def _repo_entry(a, ports, cfg, repo, clone):
+def _repo_entry(a: argparse.Namespace, ports: Ports, cfg: config.Config, repo: config.Repo | None, clone: config.Repo | None) -> int:
     """読んだ設定と会社で、入口を 1 つ回す（どれも名指さなければ PR と issue を開く回）。"""
+    if repo is None:   # 会社を決めずに回すのは --check だけ（commands）
+        return _check_entry(ports, cfg, clone)
     if a.land_order is not None:
         return _land_order_entry(a, ports, repo)
     if a.land is not None:
@@ -160,7 +169,7 @@ def _repo_entry(a, ports, cfg, repo, clone):
     return catchups._listing(rounds.Round(a, cfg, repo, ports))
 
 
-def _task_entry(a, ports, cfg, repo):
+def _task_entry(a: argparse.Namespace, ports: Ports, cfg: config.Config, repo: config.Repo) -> int:
     """--task の入口。ほかの入口と混ぜず、名前と --branch と --brief が揃っているのを確かめて回す。"""
     if a.pr or a.issue is not None or a.clean or a.check or a.no_second:
         return routing.refused("--task は --pr・--issue・--clean・--check・--no-second と一緒に使えない（1 回に 1 つの入口）")
@@ -169,7 +178,7 @@ def _task_entry(a, ports, cfg, repo):
     return deptstart._task(rounds.Round(a, cfg, repo, ports))
 
 
-def _check_entry(ports, cfg, clone):
+def _check_entry(ports: Ports, cfg: config.Config, clone: config.Repo | None) -> int:
     """--check の入口。"""
     if clone and clone not in cfg.repos:
         # 設定の [[repos]] に無い代表の clone のパス。部署の回は [[repos]] 無しで立つので、その clone の部署の前提を確かめる

@@ -7,6 +7,8 @@ always の部署の作業場を進める（follow_main・adopt_batch・lag_note�
 wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import pathlib
@@ -26,12 +28,33 @@ import wakestate
 import wake_move
 from nodes import batch, deliver, land, landqueue, landrebase, provision, role, tree
 
+if typing.TYPE_CHECKING:
+    import types
+    from collections.abc import Callable, Mapping
+
+    import taskclaim
+    from accounttypes import MoveChoice
+    from delivertypes import Parked
+    from depttypes import MainFollowed, MainLag
+    from porttypes import Payload, Place
+    from taskcore.viewtypes import LogRow
+    from wakequeue import Found
+    from wakestate import Turn
+    from waketypes import WakePlan
+
+    CatchUp = Callable[[str], MainFollowed]                                  # 作業場をメインブランチの先頭へ進める口（provision.follow_main）
+    Adopt = Callable[[WakePlan, deptattrs.Attrs, str], str | None]           # 束で入った中身を受け取る口（adopt_batch）
+    KeyOf = Callable[[str, deptattrs.Attrs], str | None]                     # 会社の形の今の起動の設定を読む口（roleshape.launch_key）
+    JudgeOf = Callable[[WakePlan, deptattrs.Attrs, bool], MoveChoice | None]   # 移すかを決める口（wake_move.judge）
+    LightOf = Callable[[Payload, deptattrs.Attrs], bool]                     # 移す費用の安い時かを見る口（wake_move.light）
+    Say = Callable[[WakePlan, deptattrs.Attrs], str | None]                  # 作業場を整えて、渡す字に添える文を返す口（follow_main・lag_note）
+
 
 # 会話の始まり（SessionStart）のうち、会話が空で始まった物（source）。ほかの始まり（resume・compact）は前の会話を持っている
 EMPTY_STARTS = ("startup", "clear")
 
 
-def unready(payload, job, read=None, bare=False):
+def unready(payload: Payload, job: str | None, read: Callable[[str], bytes] | None = None, bare: bool = False) -> bool:
     """裏の会話（job が在る。claude --bg）がまだ最初の文を受けていないか: 起動したばかり（SessionStart の startup）で、会話の記録の
     ファイル（transcript_path）がまだ無いか、人の文の行（"type":"user"）がまだ無い。記録のファイルは最初の文を受けたときにでき、
     頭に会話の名前などの行を書いてから文の行を書く（文の行の前に待ち明けると、unseen がタスク番号を見つけられずに渡し直す）。
@@ -57,7 +80,7 @@ def unready(payload, job, read=None, bare=False):
     return b'"type":"user"' not in seen
 
 
-def unseen(turn, attrs: deptattrs.Attrs, git_dir=None):
+def unseen(turn: Turn, attrs: deptattrs.Attrs, git_dir: Callable[[str], str | None] | None = None) -> bool:
     """この会話が持つ結果報告していないタスク（company.ask）の字が、会話に届いていないか: 会話の記録（transcript_path）にタスク番号が無く、
     --move の最初の文（move-brief.md を読ませる）で渡した物でもない。渡した字は会話の処理が殺されると消え（unready の 4bae53）、
     ログの handed の行だけが残る。最初の文の後に処理が殺されたときも、起動し直した会話の待ち受けがここで見つける。
@@ -81,7 +104,7 @@ def unseen(turn, attrs: deptattrs.Attrs, git_dir=None):
     return True
 
 
-def again_text(attrs: deptattrs.Attrs, run):
+def again_text(attrs: deptattrs.Attrs, run: str) -> str:
     """届かなかったタスクを渡し直す字。タスクの本文は依頼元の受信箱の <タスク番号>-ask.md に在る。"""
     ask, boss = attrs.ask, attrs.boss or "依頼元"
     file = os.path.join(attrs.boss_inbox or "", f"{ask}-ask.md")
@@ -91,19 +114,19 @@ def again_text(attrs: deptattrs.Attrs, run):
             f"{boss} へ返す（足りない項目はコマンドが教える）。")
 
 
-def read_part(got):
+def read_part(got: WakePlan) -> list[LogRow] | None:
     """ログのうち、この場所の待ち受けが読み終えた所（wake の pos）までの行。読めなければ None（全部を読んだと見る）。"""
     pos = wakestate.read_pos(got["inbox"], got["place"])
     if pos is None:
         return None
     path = os.path.join(got["inbox"], wakenames.LOG)
     try:
-        return filex.read_rows(path, end=pos)
+        return typing.cast("list[LogRow]", filex.read_rows(path, end=pos))   # 中身は読む側が確かめる（LogRow）
     except OSError:
         return None
 
 
-def must_clear(payload, attrs: deptattrs.Attrs):
+def must_clear(payload: Payload, attrs: deptattrs.Attrs) -> bool:
     """タスクごとに空の会話で受ける部署（fresh）が、次のタスクを受ける前に会話を空にしなければならないか。結果報告し終えていて
     （company.delivered が company.ask）、まだ空にしていない（company.cleared が違う）とき。ただし会話が空で始まった時と、保留のタスク
     （company.parked。--wait --park）が在る間を除く（空にすると、保留の答えを返す会話の中身が消える）。"""
@@ -115,7 +138,7 @@ def must_clear(payload, attrs: deptattrs.Attrs):
     return not (chat.event(payload) == chat.START and payload.get("source") in EMPTY_STARTS)
 
 
-def early_due(got, attrs: deptattrs.Attrs, env=os.environ, now=time.time):
+def early_due(got: WakePlan, attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ, now: Callable[[], float] = time.time) -> bool:
     """区切りで（new の部署が次のタスクを受ける前と、--rest のターンの終わりに）ほかのアカウントへ移すか（wake_move.judge。区切りは移す
     費用の安い時なので、使用率の目安の腕も効く）。移る先が在るか、--move が今のアカウントを名指した（company.move-to が今のアカウント。
     --if-changed が同じアカウントのまま起動し直す）とき真。移さないときの訳と、使えない予約を外すのは judge。設定や控えを読めなければ偽
@@ -127,7 +150,7 @@ def early_due(got, attrs: deptattrs.Attrs, env=os.environ, now=time.time):
     return bool(got_ and got_["to"] or attrs.move_to and attrs.move_to == attrs.account)
 
 
-def _after_adopt(got, attrs: deptattrs.Attrs, r, catch_up, adopt):
+def _after_adopt(got: WakePlan, attrs: deptattrs.Attrs, r: MainFollowed, catch_up: CatchUp, adopt: Adopt) -> tuple[MainFollowed, str]:
     """束で入った中身を受け取れたら進め直す。(進めた結果, 渡す字の頭に添える文)。受け取る物が無ければ (r, "")。"""
     took = adopt(got, attrs, r["main"])
     if took:
@@ -135,7 +158,7 @@ def _after_adopt(got, attrs: deptattrs.Attrs, r, catch_up, adopt):
     return r, ""
 
 
-def follow_main(got, attrs: deptattrs.Attrs, catch_up=None, adopt=None):
+def follow_main(got: WakePlan, attrs: deptattrs.Attrs, catch_up: CatchUp | None = None, adopt: Adopt | None = None) -> str | None:
     """always の部署（属性 company.lifecycle が persistent）が順番待ちの次のタスクを受ける前に、作業場のブランチを origin のメインブランチの
     先頭まで fast-forward する（provision.follow_main）。always の部署の作業場はタスクのたびに作り直さないので、進めないとメインブランチに
     入れた組織の直しが効かない（2026-10-20 に my_notes の調べものが 20 commit 遅れ、費用を下げる役の定義の直しが効かなかった。タスク番号 72f7e4）。
@@ -166,14 +189,14 @@ def follow_main(got, attrs: deptattrs.Attrs, catch_up=None, adopt=None):
     return _restart_note(got, attrs, r, lead + f"作業場のブランチを {main} の先頭へ進めた（{r['behind']} 個の commit を取り込んだ）")
 
 
-def _local_only_note(r, main, lead):
+def _local_only_note(r: MainFollowed, main: str, lead: str) -> str:
     """メインブランチに無い commit の在るブランチは動かさない、と渡す字に添える文。"""
     return lead + (f"作業場のブランチに {main} に無い commit が {r['ahead']} 個在るので、{main} の先頭（足りない commit {r['behind']} 個）へ"
                    f"進めていない（書き換えない）。このタスクはこのブランチのまま受ける。前のタスクの書きかけなら、その依頼元に確かめてから --land で入れ、"
                    "違うなら扱いを依頼元に問う")
 
 
-def _restart_note(got, attrs: deptattrs.Attrs, r, said):
+def _restart_note(got: WakePlan, attrs: deptattrs.Attrs, r: MainFollowed, said: str) -> str:
     """進めた後、起動するときにしか読まないファイルが替わっていれば、起動し直す印を書いて添える文を返す。said は進めたと言う頭の文。"""
     # 会社の形（tree.INFO_FILE）は起動の設定（rolelaunch.launch_key）と役の文（role_hook.changed）が別に見るので、起動し直す訳にしない
     if r["startup"] is None:   # 替わったかが分からなければ、起動し直す側に倒す（起動し直しても失う物は空にするのと同じ）
@@ -197,7 +220,7 @@ def _restart_note(got, attrs: deptattrs.Attrs, r, said):
     return said + "ので、次の区切り（タスクを結果報告した後に --rest を打ったターンの終わり）で、同じアカウントのまま起動し直す"
 
 
-def adopt_batch(got, attrs: deptattrs.Attrs, main):
+def adopt_batch(got: WakePlan, attrs: deptattrs.Attrs, main: str) -> str | None:
     """always の部署の作業場のブランチが、前の束でメインブランチ main に写しが入った物のままなら（HEAD が束に重ねる前の先頭と同じ）、写しに
     替える（--land の受け取りと同じ手。batch.adoptable と landrebase.adopt）。受け取ったら添える文、受け取る物が無ければ None。
     束の後に commit を足した作業場（受け取りの手が onto）は替えない（足した commit は書きかけで、部署の次の --land が受け取って入れる）。"""
@@ -207,19 +230,22 @@ def adopt_batch(got, attrs: deptattrs.Attrs, main):
     branch = gitx.branch(cwd)
     if rules["problems"] or rules["batch"] < 2 or not rules["queue"] or not branch:
         return None
-    queue = os.path.join(gitx.common_dir(root), rules["queue"])
+    common = gitx.common_dir(root)
+    assert common is not None   # 待ち受けを張った会社の代表の clone
+    queue = os.path.join(common, rules["queue"])
     base, head = gitx.rev(cwd, f"refs/remotes/origin/{main}"), gitx.rev(cwd, "HEAD")
     hit = batch.adoptable(landqueue.batches(queue), batch.Tip(cwd, branch, head, gitx.is_clean(cwd)), base, gitx) if base and head else None
     if not hit or hit[0] != "reset":
         return None
     _, record, row = hit
     new, notes = landrebase.adopt(cwd, branch, row, "reset", gitx)
+    assert new is not None   # 写しに替える手（reset）は、替えた後の HEAD を必ず返す
     provision.mark(cwd, root, {"base": record["candidate"]}, gitx)
     return "；".join([f"束（束ね役 {record.get('leader') or '-'}）でメインブランチに入った中身を受け取った（ブランチ {branch} を写し "
                      f"{new[:7]} に替えた）", *notes])
 
 
-def lag_note(got, attrs: deptattrs.Attrs, count=None):
+def lag_note(got: WakePlan, attrs: deptattrs.Attrs, count: Callable[[str], MainLag] | None = None) -> str | None:
     """会話の裏の処理が動いていて follow_main で作業場を進めないとき、渡す字の頭とログ（kind followed の行と、handed の行の
     followed）に添える文。always の部署の作業場がメインブランチより遅れていれば、進めていないことと足りない commit の数を書く（遅れて
     いない・always の部署でなければ None）。黙って進めずに渡すと、会話はメインブランチに入った直しの無い作業場でタスクを受け、それを
@@ -243,7 +269,7 @@ def lag_note(got, attrs: deptattrs.Attrs, count=None):
     return said + f"{main} に入った直しが要るなら、裏の処理が終わってから、この会話で git merge --ff-only origin/{main} を打って進める"
 
 
-def restartable(turn, attrs: deptattrs.Attrs, background_ok=False):
+def restartable(turn: Turn, attrs: deptattrs.Attrs, background_ok: bool = False) -> bool:
     """起動し直せる形か（restart_due と move_due の共通の確かめ）。裏の処理が残る（background_ok なら数えない。急ぐ移しは、裏の処理の
     猶予を wake_check の _move が測る）・会話の id も裏の会話の id も無い・この会話の起動し直しが
     もう走っている（company.restarting がこの会話の id。人が打って待ち受けが替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・
@@ -260,14 +286,14 @@ def restartable(turn, attrs: deptattrs.Attrs, background_ok=False):
     if provision.desk_seat(got["place"], common, attrs):
         return True
     root = gitx.root_of(common) if common else None
-    source = [{"path": root, "linked": False, "branch": gitx.branch(root)}] if root else []
+    source: list[Place] = [{"path": root, "linked": False, "branch": gitx.branch(root), "workspace": None, "prunable": False}] if root else []
     return not provision.task_blockers({"head_office": False, "branch": gitx.branch(got["cwd"])}, source)
 
 
 EASY = "move"   # accounts.early の腕のうち、移す費用の安い時だけ移す急がない物（使用率の目安）。ほかの移す腕（wish・hours・limit）は急ぐ
 
 
-def move_due(turn, attrs: deptattrs.Attrs, key_of=roleshape.launch_key, judge_of=None, light_of=None):
+def move_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launch_key, judge_of: JudgeOf | None = None, light_of: LightOf | None = None) -> tuple[str, bool, str] | None:
     """ターンの終わり（Stop）に、区切りを待たずにほかのアカウントへ移すか（wake_check の移す段）。移すなら (会社の形の今の値
     〔rolelaunch.launch_key の字〕, 移す費用の安い時か, accounts.early の腕の種類)、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
     予約（company.move-to が今と違うアカウント）・使える時間帯の終わる手前・選ばない線（limit_percent）はいつでも、使用率の目安
@@ -297,7 +323,7 @@ def move_due(turn, attrs: deptattrs.Attrs, key_of=roleshape.launch_key, judge_of
     return (key, cheap, got_["kind"]) if key else None
 
 
-def restart_due(turn, attrs: deptattrs.Attrs, key_of=roleshape.launch_key, at_rest=False, early_of=early_due):
+def restart_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launch_key, at_rest: bool = False, early_of: Callable[[WakePlan, deptattrs.Attrs], bool] = early_due) -> str | None:
     """new の部署が次のタスクを受ける前に（at_rest なら、会話を引き継ぐ部署か窓口が区切り〔--rest〕のターンの終わりに）、起動し直すか。
     起動し直すなら会社の形の今の値（rolelaunch.launch_key の字）、ほかは None。/clear は起動したときの --model・--effort・--settings を
     残すので、会社の形の起動の設定を替えたら、空にするのでなく起動し直す（6bdc72）。値が同じでも、使用上限に当たる前の区切りで
@@ -325,7 +351,7 @@ def restart_due(turn, attrs: deptattrs.Attrs, key_of=roleshape.launch_key, at_re
 AUTO_PARK = "回答待ちの間に順番待ちに次のタスクが来た"
 
 
-def park_waiting(got, attrs: deptattrs.Attrs, now, trouble):
+def park_waiting(got: WakePlan, attrs: deptattrs.Attrs, now: Callable[[], float], trouble: Callable[[str, Exception], None]) -> Parked | None:
     """回答待ち（--wait）のタスクを持つ部署の順番待ちに次のタスクが在るとき、そのタスクを --park と同じに保留にして今のタスクを空ける
     （deliver.park_marks）。保留の件を返す。保留にできなければ、訳を順番待ちの先頭のタスクの held の行でログに残し（trouble）、None
     （check は HOLD を返し、待ち受けが間を置いて試し直す。一度しくじったまま渡さずに黙って待ち続けない）。
@@ -352,7 +378,7 @@ def park_waiting(got, attrs: deptattrs.Attrs, now, trouble):
 CLAIM_RETRY = 60
 
 
-def claim_item(got, item):
+def claim_item(got: WakePlan, item: Found) -> tuple[str, str | None, str | None]:
     """順番待ちの先頭の件 item のタスクを、この部署（clone とブランチ）が取る（taskclaim.take。同じタスクに会話を 2 本立てない。
     my_notes のタスク f0e56a）。(答え〔taskclaim の TAKEN・HELD・SKIP の字〕, 属性 company.claim に書く値, 訳の文)。取りの仕組みが
     動かなければ、取らずに渡す答え。"""
@@ -363,15 +389,15 @@ def claim_item(got, item):
         return "skip", None, f"タスクを取れなかった（{e}）。取らずに渡す"
 
 
-def release_item(got, item, stamp):
+def release_item(got: WakePlan, item: Found, stamp: str) -> str | None:
     """claim_item が取った（属性に書く値 stamp）のに、件 item をほかに取られて渡せなかったとき、取りを外す（taskclaim.release。外せなければ訳の文）。"""
     import taskclaim   # claim_item と同じ
     return taskclaim.release(stamp, _claim_book(taskclaim, got, item))
 
 
-def _claim_book(taskclaim, got, item):
+def _claim_book(claims: types.ModuleType, got: WakePlan, item: Found) -> taskclaim.Book:
     """件 item のタスクの取りを読み書きする台帳（受けた会社と頼んだ会社の受信箱）。"""
-    return taskclaim.Book([got["inbox"], (item.get("marks") or {}).get("boss-inbox")], gitx)
+    return taskclaim.Book([got["inbox"], deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox], gitx)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -381,8 +407,8 @@ class Handoff:
     文か None を返す）、lag は会話の裏の処理が動いていて進めないときに代わりに呼ぶ口（lag_note。同じ形）、claim は渡す前にタスクを取る口
     （claim_item。ほかの部署が生きた lease を持てば渡さずに待つ）、release は取った後に渡せなかったときに外す口（release_item）。"""
 
-    key_of: typing.Callable = roleshape.launch_key
-    follow: typing.Callable = follow_main
-    lag: typing.Callable = lag_note
-    claim: typing.Callable = claim_item
-    release: typing.Callable = release_item
+    key_of: KeyOf = roleshape.launch_key
+    follow: Say = follow_main
+    lag: Say = lag_note
+    claim: Callable[[WakePlan, Found], tuple[str, str | None, str | None]] = claim_item
+    release: Callable[[WakePlan, Found, str], str | None] = release_item

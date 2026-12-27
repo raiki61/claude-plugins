@@ -14,6 +14,9 @@ import typing
 from kit import filex
 import wakenames
 
+if typing.TYPE_CHECKING:
+    from waketypes import ItemNote
+
 
 class _Ident(typing.TypedDict):
     id: str
@@ -25,13 +28,13 @@ _More = typing.TypedDict("_More", {
     "line": str,                                  # 会話に渡す 1 行
     "required": "list[str]",                      # 結果報告に要る項目
     "digest": str,                                # 同じ中身のタスクを 2 度積まないための、本文の要約値
-    "marks": "dict[str, typing.Any]",             # 受けた部署の属性に書く物（依頼元など）
+    "marks": "dict[str, str | None]",             # 受けた部署の属性に書く物（依頼元など。`-` の名前 → 値）
     "at": float,                                  # 積んだ時刻
-    "from": "dict[str, typing.Any]",              # 頼んだ側
+    "from": str,                                  # 頼んだ側の名前
     "title": "str | None",
     "front": float,                               # 先頭に回した時刻（--first）
     "added": "list[str]",                         # 後から打った足しの行（--note）
-    "notes": "list[dict[str, typing.Any]]",       # 後から打った足しの控え
+    "notes": "list[ItemNote]",                    # 後から打った足しの控え
 }, total=False)
 
 

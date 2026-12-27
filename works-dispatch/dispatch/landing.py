@@ -29,8 +29,11 @@
 束の道は landbatch.py、push し終えた後の始末は landafter.py、入れた部署の片付けは landtidy.py。ここは並べる順と空打ちの見立てを持つ。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
+import typing
 
 from ports import term
 import config
@@ -44,6 +47,12 @@ import landbatch
 import landgate
 import landplace
 import landtidy
+
+if typing.TYPE_CHECKING:
+    from companytypes import AfterCall, Info, LandRules
+    from wiring import Ports
+
+    Ruled = tuple[landplace.Dept, Info, LandRules]   # 部署と、会社の形の読みと、部署の役で読んだ取り込みの決まり
 
 # --land がすること（Plan の step）
 OFFER_PR, LANDED, REBASE, GATE = "offer-pr", "landed", "rebase", "gate"
@@ -96,28 +105,34 @@ class Plan:
     base: str | None
     queue: str | None
     batch: int
-    after: list
+    after: list[AfterCall]
+
+    @property
+    def onto(self) -> str:
+        """origin のメインブランチの先頭（取り込み方 pr のほかの段が読む）。"""
+        assert self.base is not None
+        return self.base
 
 
-def decide(rules, tips):
+def decide(rules: LandRules, tips: Tips) -> Plan:
     """取り込みの決まり rules（land.read_rules）と読んだ先頭 tips から、することを決める（Plan）。読みも書きもしない。"""
     step = OFFER_PR if rules["mode"] == "pr" else LANDED if tips.landed else REBASE if tips.behind else GATE
     # 束は列で待つ札から作るので、列が無ければ束にしない
     return Plan(step, tips.head, tips.base, rules["queue"], rules["batch"] if rules["queue"] else 1, rules["after"])
 
 
-def main(request, outer, dry_run=False):
+def main(request: Request, outer: landgate.Outer, dry_run: bool = False) -> int:
     """--land <名前>。request は打った指定（Request）、outer は外への口（landgate.Outer）。dry_run なら、することの見立てを出すだけで
     何も書かない（_preview）。終了の値。"""
     with landqueue.Hold() as hold:
         return _preview(request, outer, hold) if dry_run else _land(request, outer, hold)
 
 
-def _land(request, outer, hold):
+def _land(request: Request, outer: landgate.Outer, hold: landqueue.Hold) -> int:
     """本当に入れる 1 回。部署と決まりを読み、列に並んでメインブランチを取り直し、することを決めて行う。終了の値。"""
-    code, opened = _open(request, outer.ports)
-    if code is not None:
-        return code
+    opened = _open(request, outer.ports)
+    if isinstance(opened, int):
+        return opened
     try:
         run, head = _aim(request, outer, hold, opened)
         if run.shape.rules["mode"] == "pr":
@@ -125,54 +140,55 @@ def _land(request, outer, hold):
         # 名乗れば、判断役の --land-order が順を決められる
         if run.shape.rules["queue"] and not _line_up(run):
             return 1
-        base = land.refresh(run.dept.source, run.shape.main, outer.ports.git)
+        base = land.main_tip(run.dept.source, run.shape.main, outer.ports.git)
     except (gitx.GitError, ghx.GhError) as e:
         print(f"止めた: {e}")
         return 1
     if run.shape.rules["batch"] > 1:
         # 束の会社は順番を取った後に HEAD を読み直し（列で待つ間に足した commit も入れる）、前の束で入っていれば受け取る（束の設計 8.2）
-        code, run, head = landbatch.adopt(run, outer.ports.git.rev(run.dept.path, "HEAD"), base)
+        code, run, head = landbatch.adopt(run, _head(outer.ports, run.dept), base)
         if code is not None:
             return code
     return _carry_out(run, decide(run.shape.rules, _tips(run, head, base)))
 
 
-def _open(request, ports, lead=None):
+def _open(request: Request, ports: Ports, lead: str | None = None) -> int | Ruled:
     """部署を探し（_find_dept）、取り込みの決まりを読み（_land_rules）、部署の場所を確かめる（_land_ready）。lead は決まりの次に出す行。
-    (止めるときの終了の値, (部署, 会社の形の読み, 決まり))。"""
-    code, dept = _find_dept(request, ports)
-    if code is not None:
-        return code, None
-    code, opened = _land_rules(request, ports, dept)
-    if code is not None:
-        return code, None
+    (部署, 会社の形の読み, 決まり) か、止めるときの終了の値。"""
+    dept = _find_dept(request, ports)
+    if isinstance(dept, int):
+        return dept
+    opened = _land_rules(request, ports, dept)
+    if isinstance(opened, int):
+        return opened
     if lead:
         print(lead)
-    return _land_ready(ports, dept), opened
+    code = _land_ready(ports, dept)
+    return opened if code is None else code
 
 
-def _find_dept(request, ports):
-    """部署を名前かブランチの名前（無ければ前の名前）で探す。(止めるときの終了の値, 部署〔landplace.Dept〕)。"""
+def _find_dept(request: Request, ports: Ports) -> int | landplace.Dept:
+    """部署を名前かブランチの名前（無ければ前の名前）で探す。部署（landplace.Dept）か、止めるときの終了の値。"""
     name = request.name
     try:
         found = ports.places(request.repo)
     except term.Error as e:
         print(f"止めた: 元の clone の worktree を読めない（{e}）")
-        return 1, None
+        return 1
     hits = landplace.find(found, name, ports.attrs)
     if len(hits) != 1:
         print(f"止めた: 部署 {name} が" + ("無い（今の名前・前の名前・ブランチの名前で探した。部署の名前は --tree の「会話」に出る）"
                                          if not hits else f" {len(hits)} つ在る（ブランチの名前で指す）"))
-        return 1, None
+        return 1
     place, attrs = hits[0]
     if attrs.name != name and place.get("branch") != name:
         print(f"注記: {name} は前の名前。部署の今の名前は {attrs.name or '-'}")
-    return None, landplace.Dept(request.repo, found, place, attrs, name)
+    return landplace.Dept(request.repo, found, place, attrs, name)
 
 
-def _land_rules(request, ports, dept):
+def _land_rules(request: Request, ports: Ports, dept: landplace.Dept) -> int | Ruled:
     """会社の形を読み、部署の役で [land] の決まりを読む。gh のアカウントも決める。取り込み方が none なら 0 で終える。
-    (止めるときの終了の値, (gh のアカウントを決めた部署, 会社の形の読み, 決まり))。"""
+    (gh のアカウントを決めた部署, 会社の形の読み, 決まり) か、止めるときの終了の値。"""
     info = tree.read_info(dept.source, config.folder_of(request.config_path, os.environ), ports.git)
     rules = land.read_rules(info.get("path"), dept.attrs.role, info.get("text"))
     for n in info["notes"]:
@@ -180,17 +196,17 @@ def _land_rules(request, ports, dept):
             print(f"注記: {n}")
     if rules["problems"]:
         print("止めた（取り込みの決まりが読めない）:\n" + "\n".join(f"- {p}" for p in rules["problems"]))
-        return 2, None
+        return 2
     # gh のアカウントは --task と同じ決め方（dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user）
     repo = dept.repo._replace(gh_user=role.gh_user(dept.repo.gh_user, roleload.load(info.get("path"), info.get("text")))[0])
     print(f"部署 {dept.name}（ブランチ {dept.branch or '-'}）: 取り込み方 {rules['mode']}、ゲート {rules['gate'] or '-'}")
     if rules["mode"] == "none":
         print("取り込みの決まりが none なので、何もしない（会社の形の [land] で決める）")
-        return 0, None
-    return None, (dataclasses.replace(dept, repo=repo), info, rules)
+        return 0
+    return dataclasses.replace(dept, repo=repo), info, rules
 
 
-def _land_ready(ports, dept):
+def _land_ready(ports: Ports, dept: landplace.Dept) -> int | None:
     """部署がブランチに乗り、場所に未コミットの変更が無いかを確かめる。止めるなら終了の値、進めるなら None。"""
     if not dept.branch:
         print("止めた: 部署がブランチに乗っていない")
@@ -205,7 +221,14 @@ def _land_ready(ports, dept):
     return None
 
 
-def _aim(request, outer, hold, opened):
+def _head(ports: Ports, dept: landplace.Dept) -> str:
+    """部署の場所の先頭の commit。ブランチに乗った場所（_land_ready）なので在る。"""
+    head = ports.git.rev(dept.path, "HEAD")
+    assert head is not None
+    return head
+
+
+def _aim(request: Request, outer: landgate.Outer, hold: landqueue.Hold, opened: Ruled) -> tuple[Run, str]:
     """メインブランチの名前と gh の鍵と部署の先頭を読む。(この回〔Run〕, 部署の先頭)。読めなければ GitError か GhError。"""
     dept, info, rules = opened
     ports = outer.ports
@@ -213,67 +236,69 @@ def _aim(request, outer, hold, opened):
     # gh の鍵は、GitHub を使う取り込み方（pr と CI のブランチのゲート）でだけ取り出す。ローカルの検証のゲートなら GitHub を要さない
     env = ports.gh_env(dept.repo) if rules["mode"] == "pr" or rules["gate"] != land.GATE_CHECK else None
     shape = landplace.Shape(info, rules, main_, land.Hub(dept.repo.repo, ports.gh, env))
-    return Run(request, dept, shape, outer, hold), ports.git.rev(dept.path, "HEAD")
+    return Run(request, dept, shape, outer, hold), _head(ports, dept)
 
 
-def _queue_dir(run):
+def _queue_dir(run: Run) -> str:
     """メインブランチへ入れる列の置き場（共通の .git の下）。"""
-    return os.path.join(run.outer.ports.git.common_dir(run.dept.source), run.shape.rules["queue"])
+    common, queue = run.outer.ports.git.common_dir(run.dept.source), run.shape.rules["queue"]
+    assert common is not None and queue is not None   # 代表の clone は git で、呼ぶ側は queue の在る会社でだけ呼ぶ
+    return os.path.join(common, queue)
 
 
-def _line_up(run):
+def _line_up(run: Run) -> bool:
     """メインブランチへ入れる列に部署の名で並べたか。並べなければ止めた行を出す。"""
     queue = _queue_dir(run)
     try:
-        run.hold.take(queue, name=(run.dept.name, run.dept.branch))
+        run.hold.take(queue, name=(run.dept.name, run.dept.work_branch))
     except OSError as e:
         print(f"止めた: メインブランチへ入れる列（{queue}）に入れない: {e}")
         return False
     return True
 
 
-def _tips(run, head, base):
+def _tips(run: Run, head: str, base: str) -> Tips:
     """部署の先頭 head と、ローカルに在るメインブランチの先頭 base の前後を読む。"""
     g, source = run.outer.ports.git, run.dept.source
     landed = g.is_ancestor(source, head, base)
     return Tips(head, base, landed, not landed and not g.is_ancestor(source, base, head))
 
 
-def _carry_out(run, plan):
+def _carry_out(run: Run, plan: Plan) -> int:
     """決めたこと plan を行う。もう入っていれば片付け、遅れていればリベースし、書き換えの取り合いのゲートと知らせを見て、
     ゲートを回し、緑なら push して片付ける。終了の値。"""
     ports, dept, main_ = run.outer.ports, run.dept, run.shape.main
     if plan.step == OFFER_PR:
         return _offer_pr(run, plan.head)
     if plan.step == LANDED:
-        print(f"ブランチ {dept.branch} はもうメインブランチ {main_} に入っている")
+        print(f"ブランチ {dept.work_branch} はもうメインブランチ {main_} に入っている")
         run.hold.drop()
         return landtidy.tidy(run.request.fold, ports, dept, plan.head)
-    head = landplace.rebase_here(ports, dept, plan.base, main_, run.request.config_path) if plan.step == REBASE else plan.head
-    if head is None or not landplace.clear_to_land(ports, dept, plan.base, head, run.request):
+    head = landplace.rebase_here(ports, dept, plan.onto, main_, run.request.config_path) if plan.step == REBASE else plan.head
+    if head is None or not landplace.clear_to_land(ports, dept, plan.onto, head, run.request):
         return 1
-    landplace.notices(ports.git, dept, run.shape, plan.base, head)
+    landplace.notices(ports.git, dept, run.shape, plan.onto, head)
     if plan.batch > 1:
-        code, head = landbatch.bundle(run, head, plan.base)
+        code, head = landbatch.bundle(run, head, plan.onto)
         if code is not None:
             return code
     return _gate_and_publish(run, head)
 
 
-def _offer_pr(run, head):
+def _offer_pr(run: Run, head: str) -> int:
     """取り込み方 pr の道。確かめが通れば PR を出す（開いていれば push だけ）。終了の値。"""
     dept, main_ = run.dept, run.shape.main
     if not _pr_checked(run, head):
         return 1
-    url, how, onto = land.offer_pr(dept.source, dept.branch, main_, run.outer.ports.git, run.shape.hub)
+    url, how, onto = land.offer_pr(dept.source, dept.work_branch, main_, run.outer.ports.git, run.shape.hub)
     if how == "stacked":
-        print(land.stacked_text(dept.branch, url, onto, main_))
+        print(land.stacked_text(dept.work_branch, url, onto, main_))
         return 1
     print(f"PR を出した: {url}" if how == "made" else f"PR は既に開いているので、ブランチを push しただけ: {url}")
     return 0
 
 
-def _pr_checked(run, head):
+def _pr_checked(run: Run, head: str) -> bool:
     """取り込み方 pr で PR を出す（か push する）前に、会社の形の pr_check を走らせる（prcheck.py）。書いていなければ何もせずに真。
     通れば結果を出して真、通らなければ止めた訳と出力の終わりを出して偽。"""
     command = run.shape.rules["pr_check"]
@@ -284,7 +309,7 @@ def _pr_checked(run, head):
     return ok
 
 
-def _gate_and_publish(run, head):
+def _gate_and_publish(run: Run, head: str) -> int:
     """ゲートを回し、緑なら push して片付ける。終了の値。"""
     try:
         verdict, label, points, ref = landgate.gate(run, head, run.dept.path)
@@ -293,25 +318,24 @@ def _gate_and_publish(run, head):
         return 1
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
     if verdict["result"] == "red":
-        print(landplace.ask(run.outer.ports, run.dept.place, landcheck.red_text(run.dept.branch, label, points), run.request.config_path))
+        print(landplace.ask(run.outer.ports, run.dept.place, landcheck.red_text(run.dept.work_branch, label, points), run.request.config_path))
         return 1
     code = _publish(run, head)
     return landafter.finish(run, head, ref) if code is None else code
 
 
-def _publish(run, candidate):
+def _publish(run: Run, candidate: str) -> int | None:
     """出す段: メインブランチを取り直し、まだ候補の祖先ならメインブランチを候補へ fast-forward して push する。push したら None。
     メインブランチが先に進んでいれば、部署の場所でリベースしてゲートから回し直した終わりの値（リベースできなければ 1）、止まれば 1。"""
     g, source, main = run.outer.ports.git, run.dept.source, run.shape.main
-    rebase = lambda base: main_again(run) if landplace.rebase_here(run.outer.ports, run.dept, base, main, run.request.config_path) else 1
     try:
-        base = land.refresh(source, main, g)
+        base = land.main_tip(source, main, g)
     except gitx.GitError as e:
         print(f"止めた: メインブランチを取り直せない（{e}）")
         return 1
     if not g.is_ancestor(source, base, candidate):
         # ゲートを回す間にメインブランチが先に進んだ: リベースできれば、リベースしたブランチでゲートから回し直す
-        return rebase(base)
+        return _rebase_again(run, base)
     try:
         # push は部署の作業場から打つ。push の前のゲート（core.hooksPath の相対の .githooks など）は git を打った作業場の物が走るので、
         # 代表の clone が遅れていると古いゲートが走り、メインブランチの今の決まりで通るはずの push を止めた（2026-10-17 の my_notes。5d75df）
@@ -319,35 +343,41 @@ def _publish(run, candidate):
     except gitx.GitError as e:
         # 断られた訳を、メインブランチを取り直して分ける: 先に進んでいればリベースを依頼し、そうでなければ（ブランチの保護・認証など）止める
         try:
-            moved = not g.is_ancestor(source, land.refresh(source, main, g), candidate)
+            moved = not g.is_ancestor(source, land.main_tip(source, main, g), candidate)
         except gitx.GitError:
             moved = False
         if not moved:
             print(f"止めた: メインブランチ {main} への push が断られた（{e}）")
             return 1
         try:
-            base = land.refresh(source, main, g)
+            base = land.main_tip(source, main, g)
         except gitx.GitError as e2:
             print(f"止めた: メインブランチを取り直せない（{e2}）")
             return 1
-        return rebase(base)
+        return _rebase_again(run, base)
     return None
 
 
-def main_again(run):
+def _rebase_again(run: Run, base: str) -> int:
+    """部署の場所でメインブランチの先頭 base の上にリベースし、ゲートから回し直した終わりの値。リベースできなければ 1。"""
+    landed = landplace.rebase_here(run.outer.ports, run.dept, base, run.shape.main, run.request.config_path)
+    return main_again(run) if landed else 1
+
+
+def main_again(run: Run) -> int:
     """リベースしたブランチで、--land を頭から回し直す（ゲートも書き換えの取り合いのゲートも、リベースしたブランチでもう一度通す）。
     列の順番（run.hold）は持ったまま回し直す（列に並び直さない）。"""
     print("リベースしたブランチで、ゲートから回し直す")
     return _land(run.request, run.outer, run.hold)
 
 
-def _preview(request, outer, hold):
+def _preview(request: Request, outer: landgate.Outer, hold: landqueue.Hold) -> int:
     """--land --dry-run。本当の流れ（_land）と同じ物を読んで同じに決め、決めた値を文にして出す（_show）だけで止まる。列に並ばず、
     メインブランチは取り直さずに origin に問い合わせて読む。本当の流れと同じ所で止まると見立てたら、同じ終わりの値を返す。"""
-    code, opened = _open(request, outer.ports, "空打ち（--dry-run）: することを見立てるだけで、何も書かない・push しない・部署に頼まない"
-                                               "（取り込み方 pr の pr_check は走らせる）")
-    if code is not None:
-        return code
+    opened = _open(request, outer.ports, "空打ち（--dry-run）: することを見立てるだけで、何も書かない・push しない・部署に頼まない"
+                                         "（取り込み方 pr の pr_check は走らせる）")
+    if isinstance(opened, int):
+        return opened
     try:
         run, head = _aim(request, outer, hold, opened)
         tips = Tips(head) if run.shape.rules["mode"] == "pr" else _remote_tips(run, head)
@@ -357,7 +387,7 @@ def _preview(request, outer, hold):
         return 1
 
 
-def _remote_tips(run, head):
+def _remote_tips(run: Run, head: str) -> Tips | None:
     """空打ちの先頭の読み。origin に問い合わせ、ローカルの ref は変えない。origin のメインブランチを読めない・無いときは理由を出して None。"""
     g, source, main_ = run.outer.ports.git, run.dept.source, run.shape.main
     try:
@@ -372,7 +402,7 @@ def _remote_tips(run, head):
     return _tips(run, head, base) if g.rev(source, base) is not None else Tips(head, base, behind=True)
 
 
-def _show(run, plan):
+def _show(run: Run, plan: Plan) -> int:
     """決めたこと plan を見立ての文にして出す。終了の値（本当の流れが止まる所なら 1）。"""
     ports, dept, main_ = run.outer.ports, run.dept, run.shape.main
     if plan.step == OFFER_PR:
@@ -380,37 +410,37 @@ def _show(run, plan):
     if plan.queue:
         print(f"列: 本当に打てば、メインブランチを取り直す前に列 {_queue_dir(run)} に並び、"
               "push し終えるまで先頭を持つ（空打ちでは並ばない）")
-    print(f"メインブランチ {main_}: origin の先頭 {plan.base[:7]}（origin に問い合わせて読んだ。ローカルの ref は取り直していない）")
+    print(f"メインブランチ {main_}: origin の先頭 {plan.onto[:7]}（origin に問い合わせて読んだ。ローカルの ref は取り直していない）")
     if plan.step == REBASE:
         print(f"見立て: メインブランチが部署のブランチの祖先でないので、本当に打てば部署の場所で git でリベースしてからゲートに出す（空打ちでは"
               f"リベースしないので、ここで止まる）。機械で解けないぶつかりが残れば、部署に頼む文:\n"
-              f"{landrebase.rebase_text(dept.branch, main_)}")
+              f"{landrebase.rebase_text(dept.work_branch, main_)}")
         return 1
     if plan.step == LANDED:
-        print(f"見立て: ブランチ {dept.branch} はもうメインブランチ {main_} に入っているので、片付けに進む")
+        print(f"見立て: ブランチ {dept.work_branch} はもうメインブランチ {main_} に入っているので、片付けに進む")
     elif not _show_gate(run, plan):
         return 1
     landtidy.foresee(run.request.fold, ports, dept)
     return 0
 
 
-def _show_pr(run, head):
+def _show_pr(run: Run, head: str) -> int:
     """取り込み方 pr の見立て。PR を人に渡す前の確かめが通らなければ、本当の流れと同じく止めて 1。"""
     if not _pr_checked(run, head):
         return 1
-    print(f"する事: 部署のブランチ {run.dept.branch}（{head[:7]}）を origin に push し、メインブランチ {run.shape.main} への PR を出す"
+    print(f"する事: 部署のブランチ {run.dept.work_branch}（{head[:7]}）を origin に push し、メインブランチ {run.shape.main} への PR を出す"
           "（開いた PR が既に在れば push だけ。マージ先がメインブランチでない開いた PR しか無ければ、push だけして PR は出さずに止める）")
     return 0
 
 
-def _show_gate(run, plan):
+def _show_gate(run: Run, plan: Plan) -> bool:
     """ゲートに出して入れる見立て（書き換えの取り合い・知らせ・入れる commit・ゲート・緑ならすること）。本当の流れが止まる所なら偽。"""
     ports, dept = run.outer.ports, run.dept
-    taken = landplace.overwrite_gate(ports, dept, plan.base, plan.head, run.request.keep_removal)
+    taken = landplace.overwrite_gate(ports, dept, plan.onto, plan.head, run.request.keep_removal)
     if taken is not None:
         print(f"止まる見立て: {taken}")
         return False
-    landplace.notices(ports.git, dept, run.shape, plan.base, plan.head)
+    landplace.notices(ports.git, dept, run.shape, plan.onto, plan.head)
     if not _show_commits_and_gate(run, plan):
         return False
     print(f"緑なら: メインブランチをもう一度取り直し、まだ祖先ならメインブランチ {run.shape.main} を候補へ fast-forward して push する。赤なら失敗の要点を部署に頼む")
@@ -421,16 +451,17 @@ def _show_gate(run, plan):
     return True
 
 
-def _show_commits_and_gate(run, plan):
+def _show_commits_and_gate(run: Run, plan: Plan) -> bool:
     """見立てのうち、入れる commit とゲートの回し方を出す段。読めなければ偽。"""
     dept, rules, main_ = run.dept, run.shape.rules, run.shape.main
     try:
-        got = run.outer.ports.git.subjects(dept.source, plan.base, plan.head)
+        got = run.outer.ports.git.subjects(dept.source, plan.onto, plan.head)
         print(f"入れる commit（{len(got)} 件）:\n" + "\n".join(f"- {c}" for c in got))
+        assert rules["gate"] is not None   # 取り込み方が ff-after-ci なら在る（land._check_mode）
         if rules["gate"] == land.GATE_CHECK:
             print(f"ゲート: ローカルの検証 {rules['check']} を部署の場所で回す")
         else:
-            ref = landgate.gate_ref(rules["gate"], dept.name, dept.branch, dept.path, (main_, dept.branch))
+            ref = landgate.gate_ref(rules["gate"], dept.name, dept.work_branch, dept.path, (main_, dept.work_branch))
             print(f"ゲート: 候補の commit をブランチ {ref} に push し、その run の結末を待つ（緑ならゲートのブランチを消す）")
     except (gitx.GitError, OSError, ValueError) as e:
         print(f"止めた: {e}")
@@ -438,17 +469,21 @@ def _show_commits_and_gate(run, plan):
     return True
 
 
-def _show_batch(run, plan):
+def _show_batch(run: Run, plan: Plan) -> None:
     """--land --dry-run の束の見立て（束の設計 10）。読むだけで、一時の場所を作らない。本当に打てば列の最後に並ぶので、この部署は先に並んだ
     札の束に乗るか、先頭を取って後ろに待つ札を束ねる。今列に待つ札の次の束の見込みと、部署のブランチと merge してぶつかる見込みの札を出す。"""
-    g, source, branch, queue = run.outer.ports.git, run.dept.source, run.dept.branch, _queue_dir(run)
+    g, source, branch, queue = run.outer.ports.git, run.dept.source, run.dept.work_branch, _queue_dir(run)
     waiting = landqueue.alive(queue) if os.path.isdir(queue) else []
     print(f"束: 上限 {plan.batch} 本。本当に打てば列の最後に並び、先に並んだ札の束に乗るか、先頭を取ったときに後ろに待つ札を束ねる（今待つ札 {len(waiting)} 本）")
     if not waiting:
         return
     marks = landqueue.suspects(queue)
     nxt = batch.upcoming([(n, landqueue.who(queue, n)) for n in waiting[1:]], plan.batch, marks)
-    name = lambda n: (landqueue.who(queue, n) or (n,))[0] or n   # noqa: E731
+
+    def name(ticket: str) -> str:
+        who = landqueue.who(queue, ticket)
+        return who[0] if who and who[0] else ticket
+
     print(f"- 今先頭で進む札: {name(waiting[0])}。次の束の見込み: {'・'.join(name(n) for n in nxt) or '無し'}")
     clash = [name(n) for n in waiting for w in [landqueue.who(queue, n)] if w and w[1] and w[1] != branch
              and g.rev(source, f"refs/heads/{w[1]}") and g.merges_clean(source, plan.head, f"refs/heads/{w[1]}") is False]

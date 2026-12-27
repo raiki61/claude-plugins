@@ -3,6 +3,8 @@
 持つ。流れから呼ばれる部品。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
@@ -17,6 +19,14 @@ import gitx
 import landafter
 from nodes import deliver, land, provision, tree
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Mapping
+    from delivertypes import Parked
+    from gittypes import Git
+    from taskcore.viewtypes import LogRow
+    from wiring import Ports
+
 
 POSTED = "posted"   # 結果報告のログの status: 依頼元の窓が無いので、依頼元の名前に宛てた知らせをログに置いた（結果報告済みにする）
 OUTSIDE = "outside"   # 結果報告のログの status: 依頼元が外の依頼元（inboxio.is_outside。会話を持たない）なので、知らせを置かず、結果報告の行だけで返した
@@ -28,13 +38,14 @@ SELF = "self"   # 結果報告のログの status: 依頼元がこの部署自�
 class Dept:
     """結果報告を出す部署: 外への口 ports で触る作業場 cwd と、その共通の .git common（git の場所でなければ None）と、作業場の属性 mine
     （返すタスクに読み替える前の物）。"""
-    ports: typing.Any
+    ports: Ports
     cwd: str
-    common: str
+    common: str | None
     mine: deptattrs.Attrs
 
-    def mark(self, marks):
+    def mark(self, marks: Mapping[str, str | None]) -> None:
         """作業場の属性を書き換える（値が None の鍵は消す）。書けなければ gitx.GitError か OSError。"""
+        assert self.common is not None   # 部署の属性が在る場所は git の作業場
         provision.mark(self.cwd, gitx.root_of(self.common), marks, self.ports.git)
 
 
@@ -43,33 +54,33 @@ class Returned:
     """返すタスク: attrs は、ask と依頼元（boss 一式）を返すタスクの物に読み替えた部署の属性。for_ask は --for で回したタスクへ返すときの
     番号、shelved は保留のタスクへ返すときの保留の件（どちらも無ければ、今受けているタスクか、前に結果報告したタスクの続き）。"""
     attrs: deptattrs.Attrs
-    for_ask: str = None
-    shelved: dict = None
+    for_ask: str | None = None
+    shelved: Parked | None = None
 
     @property
-    def ask_id(self):
+    def ask_id(self) -> str | None:
         return self.attrs.ask
 
-    def row_fields(self):
+    def row_fields(self) -> LogRow:
         """結果報告の行に足す鍵。保留のタスクへの返しは、そのタスクを閉じる結果報告なので for を書かない（parked を書く）。"""
         if self.shelved:
             return {"parked": True}
         return {"for": self.for_ask} if self.for_ask else {}
 
 
-def to_self(mine, attrs: deptattrs.Attrs, own_inbox):
+def to_self(mine: deptattrs.Attrs, attrs: deptattrs.Attrs, own_inbox: str) -> bool:
     """依頼元（attrs の boss 一式。引き継ぎで読み替えた後の物）がこの部署自身か: 依頼元の受信箱がこの部署の会社の物で、依頼元の名前が
     この部署の今の名前か --handover で継いだ名前か、依頼元の会話の id がこの部署の会話の id。--reorg --name で替える前の名前は見ない
     （替えた後にその名前を名乗ったほかの部署への結果報告を、自分宛てと見て閉じない）。"""
     inbox = attrs.boss_inbox
     if not inbox or not filex.same(inbox, own_inbox):
         return False
-    names = [mine.name] + gitx.inherited_names(mine)
+    names = [mine.name, *gitx.inherited_names(mine)]
     return bool(attrs.boss and attrs.boss in names
                 or attrs.boss_session and attrs.boss_session == mine.session)
 
 
-def sent_to(dept, inbox):
+def sent_to(dept: Dept, inbox: str) -> list[str]:
     """結果報告の行を書いた受信箱 inbox を、作業場の属性 company.delivered-to（deliver.DELIVERED_TO）に足す。タスクの有無・届き方に
     よらず、行を書いたら控える（その作業場の結果報告を、どの会社の受信箱からも引けるように。deliver.place_inboxes が読む）。
     部署でない場所（common が無い・役が無い）には書かない。出す行の並び。"""
@@ -85,13 +96,13 @@ def sent_to(dept, inbox):
     return []
 
 
-def closed_marks(dept, returned):
+def closed_marks(dept: Dept, returned: Returned) -> list[str]:
     """結果報告が届いた（か、知らせを置いた・自分宛てで閉じた）後の印: 今のタスク（部署の属性の ask）なら結果報告済み、保留のタスクなら保留から外す。
     --for で回して閉じたタスクや、前に結果報告したタスクの続き（今のタスクでない番号）へ返したなら印は変えない。出す行の並び。"""
     ask_id, shelved = returned.ask_id, returned.shelved
     if shelved:
         rest = [p for p in endings.parked_of(dept.mine) if p["id"] != shelved["id"]]
-        marks = {endings.PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
+        marks: dict[str, str | None] = {endings.PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
     elif ask_id and not returned.for_ask and ask_id == dept.mine.ask:
         marks = {"delivered": ask_id, endings.WAITING: None, endings.WAITING_WHY: None}
     else:
@@ -104,12 +115,13 @@ def closed_marks(dept, returned):
     return []
 
 
-def deliver_self(a, dept, returned, report, notes):
+def deliver_self(a: argparse.Namespace, dept: Dept, returned: Returned, report: deliver.Report, notes: list[str]) -> int:
     """依頼元がこの部署自身の結果報告: 知らせずに、要約を受信箱に置き、ログに status self で書いて閉じる。終了の値。引き継ぎ（--handover）で
     依頼元の受け持ちを継いだとき、継ぐ前に依頼元の部署から受けたタスク（と、その部署が回したタスクの --for の返し）がこれになる。
     自分の窓に打ち込むと、自分の入力に割り込む。"""
     ports, mine, attrs = dept.ports, dept.mine, returned.attrs
     inbox = attrs.boss_inbox
+    assert inbox is not None   # 呼ぶ側（_deliver_to_self）が、依頼元の受信箱がこの会社の物と見てから呼ぶ
     file_id = deliver.new_id(ports.now())
     target = os.path.join(inbox, f"{file_id}-deliver.md")
     how = f"依頼元 {attrs.boss or '-'} はこの部署自身（引き継ぎで継いだ受け持ち）。知らせずに閉じる"
@@ -132,7 +144,7 @@ def deliver_self(a, dept, returned, report, notes):
     return 0
 
 
-def follow_main(source, settings, role_name, g):
+def follow_main(source: str, settings: str, role_name: str | None, g: Git) -> list[str]:
     """結果報告の後に、部署の会社の代表の clone のメインブランチを origin のメインブランチにそろえる（そろえられなければ窓口に知らせる。landafter.catch_up）。
     --land（取り込み方 ff-after-ci）を使う会社だけ。部署が --land を通さずに手で push しても、成果が代表の clone に届く。出す行の並び。"""
     info = tree.read_info(source, settings, g)

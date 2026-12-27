@@ -97,10 +97,13 @@ PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れ�
 止める・回す順（STAGES）と、main と --queue-run を持つ。
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from wiring import Ports  # noqa: E402,F401  口の束は wiring が組み立てる（試験は dispatch.Ports で取る）
@@ -119,13 +122,16 @@ import shapes  # noqa: E402
 import startcmds  # noqa: E402
 import viewcmds  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
 
-def _split_queue_run(argv):
+def _split_queue_run(argv: list[str]) -> tuple[list[str], list[str] | None]:
     """--queue-run の後ろ（-- から先）は走らせるコマンドなので、argparse に渡す前に切り出す。(dispatch の引数, コマンドか None)。"""
     if "--queue-run" not in argv:
         return argv, None
@@ -134,7 +140,7 @@ def _split_queue_run(argv):
     return argv[:i + 1], rest[1:] if rest[:1] == ["--"] else []
 
 
-def _queue_run_others(argv):
+def _queue_run_others(argv: Sequence[str]) -> list[str]:
     """--queue-run の前に書いた、--repo と --config のほかの引数（--queue-run はほかの入口と混ぜると、先に読む入口に黙って飲まれるので止める）。"""
     head, out, i = argv[:-1], [], 0
     while i < len(head):
@@ -147,7 +153,7 @@ def _queue_run_others(argv):
     return out
 
 
-def _option_queue_run(ap):
+def _option_queue_run(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 外のツールが --land と同じ列に並ぶ口。"""
     ap.add_argument("--queue-run", action="store_true",
                     help="-- の後ろのコマンドを、メインブランチへ入れる列（会社の形の [land] の queue）の先頭を取ってから走らせ、"
@@ -173,7 +179,7 @@ STAGES = (
     repocmds.commands)
 
 
-def _parser():
+def _parser() -> argparse.ArgumentParser:
     """dispatch.py の引数の定義（main が読む）。"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
@@ -184,7 +190,7 @@ def _parser():
     return ap
 
 
-def main(argv=None, ports=None):
+def main(argv: Sequence[str] | None = None, ports: Ports | None = None) -> int | None:
     """引数を読み、入口を 1 つ選んで回す。段は上から順に、一緒に使えない引数を止める（終了の値 2）か、受け持つ入口を回して
     その終了の値を返す（STAGES）。最後の段（repocmds.commands）は必ず受け持つ。"""
     argv, command = _split_queue_run(sys.argv[1:] if argv is None else list(argv))
@@ -195,10 +201,12 @@ def main(argv=None, ports=None):
         return 2
     if a.queue_run:
         return _queue_run(a, argv, command, ports)
-    return routing.first_taken(STAGES, a, ports)
+    rc = routing.first_taken(STAGES, a, ports)
+    assert rc is None or isinstance(rc, int)   # 最後の段が必ず受け持つので、routing.NEXT は残らない
+    return rc
 
 
-def _queue_run(a, argv, command, ports):
+def _queue_run(a: argparse.Namespace, argv: Sequence[str], command: list[str] | None, ports: Ports) -> int:
     """--queue-run。会社は部署の回と同じに、--repo か打った場所の代表の clone から決める（_department_repo）。"""
     others = _queue_run_others(argv)
     if others:
@@ -209,7 +217,7 @@ def _queue_run(a, argv, command, ports):
     except config.ConfigError as e:
         print(f"止めた: メインブランチへ入れる列に入れない: {e}。コマンドは走らせていない", file=sys.stderr)
         return queuerun.QUEUE_FAILED
-    return queuerun.main(repo, command, ports, a.config)
+    return queuerun.main(repo, command or [], ports, a.config)
 
 
 if __name__ == "__main__":

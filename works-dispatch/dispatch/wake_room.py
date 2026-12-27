@@ -7,9 +7,12 @@
 ターンの終わりまで見つからない。ターンを止めず、待たせもしない。長いターンの途中では知らせない。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import shutil
+import typing
 
 from kit import filex
 import placeattrs
@@ -18,12 +21,17 @@ import wakenames
 import wakestate
 from ports import chat
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from waketypes import WakePlan
+    from smalltypes import RoomKept
+
 EVERY = 60.0   # 測る間（秒）
 SHARE = 20     # 測るのにかかった秒の何倍を次まで空けるか（ファイルの多い置き場や重い機械でも、測る手間を時間の 5% までにする）
 MARK = "works-dispatch-tmp-told"   # 前の知らせの控え（tmproom.judge の kept）。会話の置き場に置き、会話と一緒に消える（/clear の後も残る）
 
 
-def _free(path):
+def _free(path: str) -> int | None:
     try:
         return shutil.disk_usage(path).free
     except OSError:
@@ -38,12 +46,12 @@ class Room:
     控えを書けなければ知らせない（知らせた文で始まったターンの終わりに、また同じ文を送り続けないため。訳は待ち受けの出力に残す。
     線を超えたのが、ディスクが満杯になった後に初めて見つかった会話には届かない）。"""
 
-    def __init__(self, got, job_dir, sight=placeattrs.Sight(), measure=tmproom.measure, free=_free):
+    def __init__(self, got: WakePlan, job_dir: str, sight: placeattrs.Sight = placeattrs.Sight(), measure: Callable[[str], dict[str, int]] = tmproom.measure, free: Callable[[str], int | None] = _free) -> None:
         self.got, self.tmp, self.mark = got, os.path.join(job_dir, "tmp"), os.path.join(job_dir, MARK)
         self.sight, self.measure, self.free = sight, measure, free
         self.due = sight.now()
 
-    def __call__(self):
+    def __call__(self) -> str | None:
         start = self.sight.now()
         if start < self.due:
             return None
@@ -56,9 +64,9 @@ class Room:
             end = self.sight.now()
             self.due = end + max(EVERY, SHARE * (end - start))
 
-    def _look(self):
+    def _look(self) -> str | None:
         sizes = self.measure(self.tmp)
-        kept = filex.read_dict(self.mark) or {}
+        kept = typing.cast("RoomKept", filex.read_dict(self.mark) or {})
         tell, keep = tmproom.judge(sizes.get(self.tmp, 0), kept, self.sight.now())
         if tell:
             attrs = self.sight.attrs_of(self.got["cwd"])
@@ -70,7 +78,7 @@ class Room:
         return tmproom.note(self.tmp, sizes, self.free(self.tmp)) if tell else None
 
 
-def room_for(got, env=os.environ):
+def room_for(got: WakePlan, env: Mapping[str, str] = os.environ) -> Room | None:
     """この待ち受けが置き場を見るなら Room。裏の会話でない（置き場 CLAUDE_JOB_DIR が無い）なら None。"""
     job_dir = env.get(chat.JOB_ENV)
     return Room(got, job_dir) if job_dir else None

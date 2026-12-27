@@ -27,11 +27,14 @@
   stops.stop_after が持つ。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
 import re
 import shlex
+import typing
 
 import deliver_front
 from kit import filex
@@ -44,6 +47,14 @@ from inboxio import digest, log, new_id, put, records  # noqa: F401  inboxio.py 
 from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, open_asks  # noqa: F401  芯へ移した名前を、呼ぶ側のため読み直して出す
 from taskcore.questions import OWNER_KEYS  # noqa: F401
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from delivertypes import OpenQuestion, Parked, ShellRun
+    from gittypes import Git
+    from porttypes import Payload
+    from taskcore.viewtypes import LogRow, Review
+    from wakequeue import Item
+
 SHORT_TEXT = 400                  # これより長いか改行を含むタスクの文は、本文を窓に打たず受信箱のファイルを指す
 STOP_LIMIT = 3                    # 同じ会話・同じタスクで Stop フックが差し戻す上限
 
@@ -54,12 +65,12 @@ STOP_LIMIT = 3                    # 同じ会話・同じタスクで Stop フ�
 PARKED = "parked"
 
 
-def parked_of(attrs: deptattrs.Attrs, strict=False):
+def parked_of(attrs: deptattrs.Attrs, strict: bool = False) -> list[Parked]:
     """部署の属性 company.parked の並び（保留にしたタスク）。読めない（JSON でない・id の在る物の並びでない）とき、strict なら
     gitx.AttrError（書き足す道が、空として上書きして保留のタスクを消さない）、ほかは標準エラーに知らせて空。"""
     raw = attrs.parked or "[]"
     try:
-        got = json.loads(raw)
+        got: list[Parked] = json.loads(raw)
         ok = isinstance(got, list) and all(isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"] for x in got)
     except ValueError:
         ok = False
@@ -82,12 +93,12 @@ BOSS_KEYS = ("boss", "boss-session", "boss-account", "boss-pane", "boss-inbox")
 DELIVERED_TO = "delivered-to"
 
 
-def delivered_to(attrs: deptattrs.Attrs, strict=False):
+def delivered_to(attrs: deptattrs.Attrs, strict: bool = False) -> list[str]:
     """部署の属性 company.delivered-to の受信箱の並び。読めない（JSON の字の並びでない）とき、strict なら gitx.AttrError（書き足す道が、
     空として上書きして前の控えを消さない）、ほかは標準エラーに知らせて空。"""
     raw = attrs.delivered_to or "[]"
     try:
-        got = json.loads(raw)
+        got: list[str] | None = json.loads(raw)
     except ValueError:
         got = None
     if isinstance(got, list) and all(isinstance(x, str) and x for x in got):
@@ -99,13 +110,13 @@ def delivered_to(attrs: deptattrs.Attrs, strict=False):
     return []
 
 
-def inbox_at(place, g):
+def inbox_at(place: str, g: Git) -> str | None:
     """場所 place の会社の受信箱のパス（g は git の口）。git の場所でなければ None。"""
     common = g.common_dir(place)
     return inbox_of(common) if common else None
 
 
-def place_inboxes(common, attrs: deptattrs.Attrs):
+def place_inboxes(common: str | None, attrs: deptattrs.Attrs) -> list[str]:
     """その作業場の行（出した結果報告・頼んだタスク）を引く起点の受信箱の並び: 作業場の会社の受信箱、依頼元の受信箱（company.boss-inbox）、
     結果報告を書いた受信箱（company.delivered-to）。ここから todo.inboxes_from で行が指すほかの受信箱へたどる。common が無ければ作業場の会社の物は除く。"""
     got = ([inbox_of(common)] if common else []) + ([attrs.boss_inbox] if attrs.boss_inbox else []) + delivered_to(attrs)
@@ -115,32 +126,37 @@ def place_inboxes(common, attrs: deptattrs.Attrs):
 WAITING, WAITING_WHY = "waiting", "waiting-why"   # 人の回答待ちの印（--wait）。値はタスク番号と訳
 
 
-def park_marks(attrs: deptattrs.Attrs, why, at):
+def park_marks(attrs: deptattrs.Attrs, why: str, at: float) -> tuple[dict[str, str | None], Parked]:
     """部署の今のタスク（属性 company.ask）を回答待ちのまま保留にする属性の書き換え（--wait <訳> --park と、回答待ちのタスクを持つ部署に
     順番待ちが来たときの待ち受け〔wake_hook〕が使う）。(書く属性, 保留の件)。受けたタスクと依頼元を company.parked に移し、今のタスクを空ける
     （次のタスクを受けられる）。結果報告済みの印は書かない（タスクはログで回答待ちのまま閉じない）。保留の並びを読めなければ gitx.AttrError。"""
-    entry = {"id": attrs.ask, "why": why, "at": at, **{k: attrs.value(k) for k in BOSS_KEYS}}
+    assert attrs.ask is not None   # 呼ぶ側（--wait と待ち受け）が、今のタスクが在るのを見てから呼ぶ
+    entry: Parked = {"id": attrs.ask, "why": why, "at": at, "boss": attrs.boss, "boss-session": attrs.boss_session,
+                     "boss-account": attrs.boss_account, "boss-pane": attrs.boss_pane, "boss-inbox": attrs.boss_inbox}
     kept = [p for p in parked_of(attrs, strict=True) if p["id"] != entry["id"]]
     return ({PARKED: json.dumps(kept + [entry], ensure_ascii=False), "ask": None, "ask-digest": None, WAITING: None,
              WAITING_WHY: None, **{k: None for k in BOSS_KEYS}}, entry)
 
 
-def park_record(attrs: deptattrs.Attrs, cwd, why, at, auto=None):
+def park_record(attrs: deptattrs.Attrs, cwd: str, why: str, at: float, auto: str | None = None) -> LogRow:
     """保留にしたことをログに残す kind waiting の行（parked が true）。auto は、待ち受けが自分で保留にしたときの訳。"""
-    return {"id": attrs.ask, "kind": "waiting", "at": at, "why": why, "parked": True,
-            "from": {"name": attrs.name, "session": attrs.session, "place": cwd}, **({"auto": auto} if auto else {})}
+    row: LogRow = {"id": attrs.ask, "kind": "waiting", "at": at, "why": why, "parked": True,
+                   "from": {"name": attrs.name, "session": attrs.session, "place": cwd}}
+    if auto:
+        row["auto"] = auto
+    return row
 
 
 GATE_TAIL = 20   # 結果報告の検査が通らなかったとき、部署に返す検査の出力の終わりの行数
 
 
-def child_env(env=None):
+def child_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
     """シェルの字で走らせる子に渡す環境。子の Python の標準入出力を UTF-8 にする（入力の JSON を UTF-8 で渡し、出力を UTF-8 で読むので、
     Windows の既定の符号〔cp1252・cp932〕のままだと日本語の入力を読み違え、日本語を print して UnicodeEncodeError で落ちる）。"""
     return {**(os.environ if env is None else env), "PYTHONIOENCODING": "utf-8"}
 
 
-def gate(command, place, payload, runner):
+def gate(command: str, place: str, payload: Mapping[str, object], runner: ShellRun) -> tuple[int, str]:
     """結果報告の検査。command（シェルの字）を place（部署の作業場のルート）で走らせ、payload（role・ask・boss・branch・place・items・open・summary・
     version。boss は返し先の依頼元の名前で、--handover で移した依頼元は後継に読み替えた後の物）を JSON で標準入力に渡す。(終了の値, 標準出力と標準エラーの終わりの GATE_TAIL 行)。0 なら通った、0 以外なら送らない。
     runner は subprocess.run（このノードは subprocess を持たないので、流れの orders.py が渡す）。"""
@@ -150,7 +166,7 @@ def gate(command, place, payload, runner):
     return p.returncode, "\n".join(both.rstrip().splitlines()[-GATE_TAIL:])
 
 
-def absent_files(command, place):
+def absent_files(command: str, place: str) -> list[str]:
     """結果報告の検査のコマンドの字のうち、place からの相対のファイルの名に見えて（/ を含むか拡張子を持つ）place に無い物の並び。会社の形は
     origin のメインブランチから読むが、検査は部署の作業場で走るので、台本の入る前のメインブランチから切ったブランチでは台本が無い（2026-10-17 に my_notes の
     調べものの結果報告が tools/deliver_check.py が無くて止まった）。"""
@@ -162,18 +178,18 @@ def absent_files(command, place):
             and not os.path.exists(os.path.join(place, w))]
 
 
-def flat(text):
+def flat(text: str) -> str:
     return " / ".join(x.strip() for x in text.splitlines() if x.strip())
 
 
 # ---- 会話に渡す 1 行（ログの知らせの文） ----
 
-def deliver_command(run):
+def deliver_command(run: str) -> str:
     """run は dispatch.py を起動する字（引用符付きの Python と dispatch.py のパス。roster.RUN）。"""
     return f"{run} --deliver <要約のファイル>"
 
 
-def rules_of(required):
+def rules_of(required: Sequence[str]) -> list[str]:
     """要る項目に付く決まりの短い文の並び（返し方の文に添えて、部署が送り返されてから知ることを減らす）。"""
     out = []
     if OPEN in required:
@@ -190,14 +206,14 @@ def rules_of(required):
     return out
 
 
-def tail(required, run):
+def tail(required: Sequence[str], run: str) -> str:
     """タスクの後ろに付ける、返し方の 1 文。run は渡す会話のアカウントの dispatch.py を起動する字にする。要る項目と、その項目に付く決まり（URL が要るか など）を書く。"""
     rules = rules_of(required)
     return (f" 終わったら、要約を {'・'.join(required)} の項目で書いたファイルにして、{deliver_command(run)} で"
             "依頼元へ返す（項目が足りなければ送られずに返ってくる" + (f"。{'・'.join(rules)}" if rules else "") + "）。")
 
 
-def ask_head(ask_id, sender, text, file):
+def ask_head(ask_id: str, sender: str | None, text: str | None, file: str | None) -> str:
     """宛先の部署の会話に渡す 1 行の、返し方（tail）の前まで。短い文は本文ごと、長い物は受信箱のファイルを指す。コマンドの字を含まないので、
     どのアカウントの会話にもそのまま渡せる。「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。
     タスクの文がそれを打ち消さないように）。"""
@@ -205,7 +221,7 @@ def ask_head(ask_id, sender, text, file):
     return head + (text if text and "\n" not in text and len(text) <= SHORT_TEXT else f"{file} を読んで進めてください。")
 
 
-def queued_text(item, run, plain):
+def queued_text(item: Item, run: str, plain: Callable[[list[Item]], str]) -> str:
     """順番待ちの件 item を会話に渡す字。返し方のコマンドの字は、渡す側（受ける部署の待ち受けか --take を打った会話）の run で
     ここで組む。積む側が組むと、積んだ会話のアカウントのプラグインの置き場のパスが、別のアカウントの部署に渡った（2026-12-17、p1 の
     会話が積んだタスクが p3 の窓口に p1 のパスで渡った。タスク 0e4a5d）。件は、返し方の前までの 1 行 line・要る項目 required・
@@ -220,18 +236,18 @@ def queued_text(item, run, plain):
 class Report:
     """1 通の結果報告の中身: 部署のブランチ branch・項目の名前ごとの文 items・役が求める項目の並び required と、要約の頭書きから読んだ
     未解決の質問 questions（open の並び）・見直しの結果 review。受信箱のファイル・ログの行・会話に渡す 1 行は、どれもここから作る。"""
-    branch: str
-    items: dict
-    required: list
-    questions: list
-    review: dict
+    branch: str | None
+    items: dict[str, str]
+    required: list[str]
+    questions: list[OpenQuestion] | None
+    review: Review | None
 
-    def text(self):
+    def text(self) -> str:
         """受信箱に置く要約の全文。"""
         return summary_text(self.items, self.required)
 
 
-def deliver_line(ask_id, sender, report, path):
+def deliver_line(ask_id: str | None, sender: str, report: Report, path: str) -> str:
     """依頼元の会話に渡す 1 行（要約を本文ごと。全文は受信箱）。"""
     items, required = report.items, report.required
     order = list(required) + [k for k in items if k not in required]
@@ -256,7 +272,7 @@ OUTSIDE_WAIT = (
 # terms: english-end
 
 
-def stop_verdict(payload, attrs: deptattrs.Attrs, count, run):
+def stop_verdict(payload: Payload, attrs: deptattrs.Attrs, count: int, run: str) -> str | None:
     """差し戻すなら、その訳の文。差し戻さないなら None。count はこの会話・このタスクで差し戻した回数。
     部署が --wait で人の回答待ちにしたタスク（company.waiting が今のタスク）は促さない（人がその会話に打つと印が外れ、また促す）。"""
     if not attrs.role:
@@ -284,7 +300,7 @@ def stop_verdict(payload, attrs: deptattrs.Attrs, count, run):
     # terms: english-end
 
 
-def stall_line(attrs: deptattrs.Attrs, run):
+def stall_line(attrs: deptattrs.Attrs, run: str) -> str:
     """部署がタスクを結果報告しないまま Stop フックの差し戻しを使い切ってターンを終えたとき、依頼元へ渡す知らせの 1 行。差し戻しの後は
     会話を再開させる物が無く、部署は知られずに止まる（2026-10-26 の見渡し。順番待ちのタスクが 45 分渡らなかった。タスク番号 3ddd8e）。"""
     ask, name = attrs.ask, attrs.name or "部署"
@@ -293,6 +309,6 @@ def stall_line(attrs: deptattrs.Attrs, run):
             "送ると、部署の会話が再開する。")
 
 
-def stop_count_path(tmp_dir, session_id, ask):
+def stop_count_path(tmp_dir: str, session_id: str, ask: str | None) -> str:
     safe = re.sub(r"[^0-9A-Za-z_.-]", "_", f"{session_id}-{ask}")
     return os.path.join(tmp_dir, "works-dispatch-stop", safe)

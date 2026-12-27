@@ -9,7 +9,15 @@
 コマンドを止める）・--deliver（delivers.py。結果報告に結果を書くだけで、止めない）。
 """
 
+from __future__ import annotations
+
+import typing
+
 import landgate
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    Checker = Callable[[str, str, Mapping[str, str]], tuple[int, str]]   # (コマンド, 場所, 足す環境変数) → (終わりの値, 出力)。landgate.run_check
 
 ITEM = "PR の前の確かめ"   # 結果報告に機械が足す項目の名前（取り込み方 pr で pr_check を書いた会社の部署）
 # コマンドに渡す環境変数: 人に渡す PR の先頭の commit（作業場の HEAD と違うことがある）と、マージ先の ref（例 origin/main）
@@ -17,7 +25,7 @@ WORKS_PR_HEAD, WORKS_PR_BASE = "WORKS_PR_HEAD", "WORKS_PR_BASE"
 TAIL = 20   # 見せる出力の終わりの行数
 
 
-def result(command, place, base, head, checker=landgate.run_check):
+def result(command: str, place: str, base: str, head: str, checker: Checker = landgate.run_check) -> tuple[bool, str]:
     """command を place（部署の作業場のルート）で走らせる。(通ったか, 結果の文)。文は 1 行目に結果、続けて出力の終わりの TAIL 行。"""
     code, said = checker(command, place, {WORKS_PR_HEAD: head, WORKS_PR_BASE: base})
     tail = [f"  {x}" for x in said.splitlines() if x.strip()][-TAIL:]

@@ -17,9 +17,12 @@ docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 --ask … --under はその目標の最初の行が在る受信箱。
 """
 
+from __future__ import annotations
+
 import collections
 import re
 import time
+import typing
 
 import roster
 import todo
@@ -29,13 +32,21 @@ from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as A
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from asktypes import GoalRule
+    from collections.abc import Iterable, Mapping, Sequence
+    from taskcore.viewtypes import Goal, LogRow, RowParty, TaskView
+    from wiring import Ports
+
+Stop = tuple[None, str | None]   # フィールドの読みを止める返し: (None, 誤りの文。もう出していれば None)
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CLEAR = "-"   # --goal-set で値を消す字
 STATUS_WORDS = {G.ACTIVE: "進行中", G.PAUSED: "一時停止", G.COMPLETED: "達成", G.RETIRED: "中止"}
 MOMENTUM_WORDS = {"on_track": "順調", "at_risk": "危うい", "behind": "遅れ"}
 
 
-def date_of(text):
+def date_of(text: str | None) -> str | typing.Literal[False]:
     """期限の字（YYYY-MM-DD）を確かめた物か、読めなければ False。"""
     text = (text or "").strip()
     if not DATE.match(text):
@@ -47,7 +58,7 @@ def date_of(text):
     return text
 
 
-def inbox_rows(ports, cwd):
+def inbox_rows(ports: Ports, cwd: str) -> tuple[str, list[str], list[LogRow]] | None:
     """(打った場所の受信箱, たどった受信箱の並び, 全部の行) か、git でなければ None。"""
     common = ports.git.common_dir(cwd)
     if not common:
@@ -58,7 +69,7 @@ def inbox_rows(ports, cwd):
     return here, inboxes, rows
 
 
-def _ask_id(tasks, key):
+def _ask_id(tasks: Iterable[str], key: str | None) -> tuple[str | None, str | None]:
     """タスク番号（全部か末尾の 6 文字）をログのタスク番号に引く。(タスク番号か None, 誤りの文か None)。"""
     key = (key or "").strip()
     hits = [i for i in tasks if i == key or (len(key) == 6 and i.endswith("-" + key))]
@@ -67,7 +78,7 @@ def _ask_id(tasks, key):
     return hits[0], None
 
 
-def _goal(goals, key, what="目標"):
+def _goal(goals: Mapping[str, Goal], key: str | None, what: str = "目標") -> str | None:
     """目標の id か、引けなければ誤りを出して None。"""
     gid, _ = G.resolve(goals, key)
     if gid is None:
@@ -75,17 +86,17 @@ def _goal(goals, key, what="目標"):
     return gid
 
 
-def origin_of(ports, cwd):
+def origin_of(ports: Ports, cwd: str) -> RowParty:
     sid = chat.session_of(ports.env)
     return {"name": roster.place_name(cwd, sid, ports), "session": sid, "place": cwd}
 
 
-def _by(a, origin):
+def _by(a: argparse.Namespace, origin: RowParty) -> str | None:
     """行の by: --by-owner なら owner（持ち主の言葉で書いた）、ほかは書いた会話の名前。"""
     return G.OWNER if a.by_owner else origin["name"]
 
 
-def _home(inboxes, gid, kind=G.GOAL):
+def _home(inboxes: Iterable[str], gid: str | None, kind: str = G.GOAL) -> str | None:
     """目標 gid（kind が area なら領域）の最初の行が在る受信箱（無ければ None）。"""
     for inbox in inboxes:
         if any(r.get("kind") == kind and r.get("id") == gid for r in deliver.records(inbox)):
@@ -93,16 +104,16 @@ def _home(inboxes, gid, kind=G.GOAL):
     return None
 
 
-def _clearable(value):
+def _clearable(value: str | None) -> tuple[bool, str]:
     """--goal-set の値: (消すなら True, 字)。"""
     value = (value or "").strip()
     return value == CLEAR, value
 
 
-def _fields(a, goals, me=None):
+def _fields(a: argparse.Namespace, goals: Mapping[str, Goal], me: str | None = None) -> tuple[LogRow | None, str | None]:
     """--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note・--done-when から、行に書くフィールド。
     me は直す目標（--goal-set）。誤りなら (None, 文)。"""
-    row = {}
+    row: LogRow = {}
     for step in (_title_text_on_order, _status_source, _momentum_done_when):
         stop = step(a, row)
         if stop:
@@ -114,7 +125,7 @@ def _fields(a, goals, me=None):
     return row, None
 
 
-def _fields_or_say(a, goals, me=None):
+def _fields_or_say(a: argparse.Namespace, goals: Mapping[str, Goal], me: str | None = None) -> LogRow | None:
     """_fields の行のフィールド。誤りなら、文が在れば出して None。"""
     fields, err = _fields(a, goals, me)
     if err:
@@ -122,7 +133,7 @@ def _fields_or_say(a, goals, me=None):
     return fields
 
 
-def title_and_text(a, row):
+def title_and_text(a: argparse.Namespace, row: LogRow) -> Stop | None:
     """--title・--text を row に書く。誤りなら (None, 文)、無ければ None。領域（areas）の行も同じ書き方。"""
     if getattr(a, "goal_title", None) is not None:
         title = " ".join(a.goal_title.split())
@@ -135,7 +146,7 @@ def title_and_text(a, row):
     return None
 
 
-def _title_text_on_order(a, row):
+def _title_text_on_order(a: argparse.Namespace, row: LogRow) -> Stop | None:
     """--title・--text・--on・--order を row に書く。誤りなら (None, 文)、無ければ None。"""
     stop = title_and_text(a, row)
     if stop:
@@ -154,7 +165,7 @@ def _title_text_on_order(a, row):
     return None
 
 
-def _status_source(a, row):
+def _status_source(a: argparse.Namespace, row: LogRow) -> Stop | None:
     """--goal-status・--goal-source を row に書く。誤りなら (None, 文)、無ければ None。"""
     if a.goal_status is not None:
         if a.goal_status not in G.STATUSES:
@@ -167,7 +178,7 @@ def _status_source(a, row):
     return None
 
 
-def _momentum_done_when(a, row):
+def _momentum_done_when(a: argparse.Namespace, row: LogRow) -> Stop | None:
     """--momentum・--momentum-note・--done-when を row に書く。誤りなら (None, 文)、無ければ None。"""
     if a.momentum is not None:
         gone, text = _clearable(a.momentum)
@@ -185,7 +196,7 @@ def _momentum_done_when(a, row):
     return None
 
 
-def _under_field(a, goals, me, row):
+def _under_field(a: argparse.Namespace, goals: Mapping[str, Goal], me: str | None, row: LogRow) -> Stop | None:
     """--under（親の目標）を row に書く。誤りなら (None, 文か None)、無ければ None。"""
     gone, text = _clearable(a.under)
     if gone:
@@ -201,7 +212,7 @@ def _under_field(a, goals, me, row):
     return None
 
 
-def _two_levels(goals, parent, me):
+def _two_levels(goals: Mapping[str, Goal], parent: str, me: str | None) -> str | None:
     """目標は 2 段まで: 親にできない訳か None。"""
     if parent == me:
         return f"止めた: 目標 {parent} を自分の親にはできない"
@@ -212,12 +223,12 @@ def _two_levels(goals, parent, me):
     return None
 
 
-def _refuse_owner(what):
+def _refuse_owner(what: str) -> int:
     print(f"止めた: {what}のは、持ち主の言葉があった時だけ。持ち主が言ったなら --by-owner を付けて打ち直す（行の by が owner になる）")
     return 2
 
 
-def add(a, ports, cwd):
+def add(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--goal <題>。終了の値を返す。"""
     title = " ".join((a.goal or "").split())
     if not title:
@@ -240,9 +251,10 @@ def add(a, ports, cwd):
         return 2
     origin = origin_of(ports, cwd)
     gid = G.new_id(goals)
-    row = {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), "title": title, "source": source,
+    row: LogRow = {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), "title": title, "source": source,
            "status": G.ACTIVE, **fields, "from": origin}
-    where = f"（{goals[fields['parent']]['title']} の下）" if fields.get("parent") else ""
+    parent = fields.get("parent")
+    where = f"（{goals[parent]['title']} の下）" if parent else ""
     if a.dry_run:
         print(f"目標を立てる: {title}{where}  source {source}（--dry-run なので書いていない）")
         return 0
@@ -251,7 +263,7 @@ def add(a, ports, cwd):
     return 0
 
 
-def change(a, ports, cwd):
+def change(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--goal-set <目標>。終了の値を返す。"""
     got = inbox_rows(ports, cwd)
     if got is None:
@@ -282,20 +294,21 @@ def change(a, ports, cwd):
     return 0
 
 
-def _owner_only(g, fields):
+def _owner_only(g: Goal, fields: LogRow) -> str | None:
     """持ち主の目標の直しのうち、持ち主だけが打てる物（--by-owner が要る物）なら、断る訳の字。ほかは None。"""
     if G.OWNER not in (g["source"], fields.get("source")):
         return None
     if "parent" in fields:
         return "持ち主の目標の親を変える"
-    if fields.get("status") in G.CLOSED:
-        return f"持ち主の目標を {fields['status']} にする"
+    status = fields.get("status")
+    if status in G.CLOSED:
+        return f"持ち主の目標を {status} にする"
     if fields.get("source") == G.OWNER and g["source"] != G.OWNER:
         return "ai の目標を持ち主の目標（owner）に上げる"
     return None
 
 
-def note(a, ports, cwd):
+def note(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--goal-update <目標> --text <一言> [--about <タスク番号>]。終了の値を返す。"""
     text = " ".join((a.text or "").split())
     if not text:
@@ -312,7 +325,7 @@ def note(a, ports, cwd):
     about = None
     if a.about is not None:
         about, err = _ask_id(ledger.build(rows)["tasks"], a.about)
-        if err:
+        if about is None:
             print(err)
             return 2
     if a.dry_run:
@@ -324,7 +337,7 @@ def note(a, ports, cwd):
     return 0
 
 
-def link(a, ports, cwd):
+def link(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--goal-link <タスク番号> (--under <目標> | --single)。終了の値を返す。"""
     if (a.under is None) == (not a.single):
         print("止めた: --goal-link は --under <目標>（結ぶ・結び直す）か --single（外す）のどちらか 1 つと一緒に打つ")
@@ -335,7 +348,7 @@ def link(a, ports, cwd):
     here, inboxes, rows = got
     goals = G.project(rows)
     ask_id, err = _ask_id(ledger.build(rows)["tasks"], a.goal_link)
-    if err:
+    if ask_id is None:
         print(err)
         return 2
     now = G.links(rows, goals).get(ask_id)
@@ -345,7 +358,9 @@ def link(a, ports, cwd):
     if a.under is None and now is None:
         print(f"タスク {ask_id} はどの目標にも結ばれていない（書いていない）")
         return 0
-    what = f"目標 {gid}（{goals[gid]['title']}）に結ぶ" if gid else f"目標 {now}（{goals[now]['title']}）から外す"
+    tie = gid or now
+    assert tie is not None   # 結ぶ先も今の結びも無い形は、上で返した
+    what = f"目標 {tie}（{goals[tie]['title']}）" + ("に結ぶ" if gid else "から外す")
     if a.dry_run:
         print(f"タスク {ask_id} を{what}（--dry-run なので書いていない）")
         return 0
@@ -355,14 +370,14 @@ def link(a, ports, cwd):
     return 0
 
 
-def _line(g):
+def _line(g: Goal) -> str:
     bits = [STATUS_WORDS[g["status"]], f"期限 {g['due']}" if g["due"] else "",
             MOMENTUM_WORDS[g["momentum"]] + (f"（{g['momentum_note']}）" if g["momentum_note"] else "") if g["momentum"] else "",
             "持ち主" if g["source"] == G.OWNER else "AI"]
     return "  ".join(b for b in bits if b)
 
 
-def _task_lines(mine, depth):
+def _task_lines(mine: Sequence[TaskView], depth: int) -> list[str]:
     """目標に結んだタスク mine の行（状態ごとの件数の行と、1 件ずつの行）。"""
     if not mine:
         return []
@@ -372,7 +387,7 @@ def _task_lines(mine, depth):
             + [f"{pad}- [{t['label']}] {t['title'] or '（題なし）'}  {t['id']}" for t in mine])
 
 
-def _goal_lines(g, depth, mine):
+def _goal_lines(g: Goal, depth: int, mine: Sequence[TaskView]) -> list[str]:
     """目標 1 つの行（題・終わりの条件・結んだタスク）。"""
     pad = "  " * depth
     return ([f"{pad}- {g['title'] or '（題なし）'}  {g['id']}  {_line(g)}"]
@@ -380,32 +395,32 @@ def _goal_lines(g, depth, mine):
             + _task_lines(mine, depth + 1))
 
 
-def show(a, ports, cwd):
+def show(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--goals。終了の値を返す。"""
     got = inbox_rows(ports, cwd)
     if got is None:
         return 2
     _, _, rows = got
     goals, tasks = G.project(rows), ledger.build(rows)["tasks"]
-    by_goal = collections.defaultdict(list)
+    by_goal: dict[str, list[TaskView]] = collections.defaultdict(list)
     for ask_id, gid in G.links(rows, goals).items():
         if ask_id in tasks:
-            by_goal[gid].append(tasks[ask_id] | {"id": ask_id})
-    keep = (lambda g: True) if a.all else (lambda g: g["status"] in G.OPEN)
-    tops = sorted((g for g in goals.values() if not g["parent"] and keep(g)), key=G.sort_key)
+            by_goal[gid].append(tasks[ask_id])
+    keep = {i for i, g in goals.items() if a.all or g["status"] in G.OPEN}
+    tops = sorted((g for g in goals.values() if not g["parent"] and g["id"] in keep), key=G.sort_key)
     if not tops:
         print("開いている目標は無い" if not a.all else "目標は無い")
         return 0
     lines = []
     for g in tops:
         lines += _goal_lines(g, 0, by_goal[g["id"]])
-        for c in sorted((goals[c] for c, _ in G.descendants(goals, g["id"]) if keep(goals[c])), key=G.sort_key):
+        for c in sorted((goals[c] for c, _ in G.descendants(goals, g["id"]) if c in keep), key=G.sort_key):
             lines += _goal_lines(c, 1, by_goal[c["id"]])
     print("\n".join(lines))
     return 0
 
 
-def for_ask(a, ports, cwd):
+def for_ask(a: argparse.Namespace, ports: Ports, cwd: str) -> tuple[GoalRule | None, str | None]:
     """入口の --ask の結び忘れの規則（orders.send の goal）。(規則か None, 誤りの文か None)。規則は {"required"〔打った場所の会社の
     ログに goal の行が在る〕, "goal"〔--under の目標の id か None〕, "title", "inbox"〔その目標の最初の行が在る受信箱〕, "single",
     "area_required"〔打った場所の会社のログに area の行が在る〕, "area"〔--area の領域の id か None〕, "area_title", "area_inbox"〔その
@@ -416,41 +431,41 @@ def for_ask(a, ports, cwd):
         return None, None
     here = deliver.inbox_of(common)
     mine = deliver.records(here)
-    rule = {"required": any(r.get("kind") == G.GOAL for r in mine), "goal": None, "title": None, "inbox": None,
+    rule: GoalRule = {"required": any(r.get("kind") == G.GOAL for r in mine), "goal": None, "title": None, "inbox": None,
             "single": bool(a.single), "area_required": any(r.get("kind") == A.AREA for r in mine), "area": None, "area_title": None,
             "area_inbox": None}
     if a.under is None and getattr(a, "area", None) is None:
         return rule, None
     inboxes, rows = todo.inboxes_from([here], ports.git.common_dir)
     if a.under is not None:
-        found, why = _goal_rule(a.under, rows, inboxes, here)
+        why = _goal_rule(rule, a.under, rows, inboxes, here)
         if why:
             return None, why
-        rule.update(found)
     if getattr(a, "area", None) is not None:
-        found, why = _area_rule(a.area, rows, inboxes, here)
+        why = _area_rule(rule, a.area, rows, inboxes, here)
         if why:
             return None, why
-        rule.update(found)
     return rule, None
 
 
-def _goal_rule(under, rows, inboxes, here):
-    """for_ask の規則のうち --under の目標の分。(分か None, 断る文か None)。"""
+def _goal_rule(rule: GoalRule, under: str, rows: Sequence[LogRow], inboxes: Iterable[str], here: str) -> str | None:
+    """for_ask の規則 rule に --under の目標の分を書く。断るなら、その文。"""
     goals = G.project(rows)
     gid, _ = G.resolve(goals, under)
     if gid is None:
-        return None, f"止めた: --under の目標 {under} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。タスクは出していない"
-    return {"goal": gid, "title": goals[gid]["title"], "inbox": _home(inboxes, gid) or here}, None
+        return f"止めた: --under の目標 {under} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。タスクは出していない"
+    rule["goal"], rule["title"], rule["inbox"] = gid, goals[gid]["title"], _home(inboxes, gid) or here
+    return None
 
 
-def _area_rule(area, rows, inboxes, here):
-    """for_ask の規則のうち --area の領域の分。(分か None, 断る文か None)。"""
+def _area_rule(rule: GoalRule, area: str, rows: Sequence[LogRow], inboxes: Iterable[str], here: str) -> str | None:
+    """for_ask の規則 rule に --area の領域の分を書く。断るなら、その文。"""
     areas = A.project(rows)
     aid, hits = A.resolve(areas, area)
     if aid is None:
-        return None, (f"止めた: --area の領域 {area} が" + ("ログに無い" if not hits else f" {hits} 件に当たる")
-                      + "（a- 付きの id か a- の後の 6 文字か題で渡す。--areas で見る）。タスクは出していない")
+        return (f"止めた: --area の領域 {area} が" + ("ログに無い" if not hits else f" {hits} 件に当たる")
+                + "（a- 付きの id か a- の後の 6 文字か題で渡す。--areas で見る）。タスクは出していない")
     if areas[aid]["status"] != A.ACTIVE:
-        return None, f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）。ほかの領域を --area に渡す。タスクは出していない"
-    return {"area": aid, "area_title": areas[aid]["title"], "area_inbox": _home(inboxes, aid, A.AREA) or here}, None
+        return f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）。ほかの領域を --area に渡す。タスクは出していない"
+    rule["area"], rule["area_title"], rule["area_inbox"] = aid, areas[aid]["title"], _home(inboxes, aid, A.AREA) or here
+    return None

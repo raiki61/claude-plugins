@@ -3,8 +3,11 @@
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
+import typing
 
 import convos
 import posts
@@ -16,37 +19,45 @@ import wakequeue
 from nodes import deliver, wake
 from ports import chat, chat_talk, term
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from collections.abc import Sequence
+    from companytypes import Department
+    from wiring import Ports
+    import config
+    from stucktypes import DeptSeen, DeptState
+
 
 @dataclasses.dataclass(frozen=True)
 class _Nudge:
     """催促する部署 1 つと、その今の形。where は見せる名前（会社/部署）、to は待ち受けの宛先（部署の名前が無ければ None）、spot は
     順番待ちの置き場、talks は会話を見て戻す物、kind と x は unstick.dept_state の答え、notes は先に出す注記の並び、dry_run は手を出さずに見せるだけか。"""
-    dept: dict
+    dept: Department
     where: str
     to: str | None
     spot: wakequeue.Spot
     talks: convos.Talks
     kind: str
-    x: dict
-    notes: list
+    x: DeptState
+    notes: list[str]
     dry_run: bool
 
     @property
-    def held(self):
+    def held(self) -> str | None:
         """部署が受けて、まだ結果報告していないタスク番号。"""
         return wake.pending(self.dept["attrs"])
 
-    def log(self, pane, why, status, detail):
+    def log(self, pane: str | None, why: str, status: str, detail: str) -> None:
         """受けたままのタスクへ催促したことを、受信箱のログに kind nudged で残す。"""
         deliver.log(self.spot.inbox, {"id": self.held, "kind": "nudged", "at": self.talks.ports.now(), "place": self.dept["path"], "pane": pane,
                                       "why": why, "status": status, "detail": detail})
 
-    def say(self, line):
+    def say(self, line: str) -> None:
         """注記と 1 行を出す。"""
         print("\n".join(self.notes + [line]))
 
 
-def nudge(a, ports, cwd):
+def nudge(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--nudge <部署>。部署の今の形（unstick.dept_state。--tree の行と同じ見分け）で、表 NUDGE から手を引く。終了の値を返す。
     - 順番待ちが渡らずに止まっていれば動かす（_stuck。unstick.wake_stuck）。--ask が止まった部署に積むときは同じことを自分でするので、
       これはタスクを足さずに動かす口（段取りが --tree の「止まっている」を見て打つ）。
@@ -77,20 +88,20 @@ def nudge(a, ports, cwd):
     if spot is None:
         print("\n".join(notes + [f"止めた: 「{a.nudge}」という立っている部署が無い"]))
         return 2
-    seen = {**unstick.stuck_facts(spot, dept), "talk_away": convos.talk_away(dept, ports), "queue": len(spot.queued())}
+    seen: DeptSeen = {**unstick.stuck_facts(spot, dept), "talk_away": convos.talk_away(dept, ports), "queue": len(spot.queued())}
     kind, x = unstick.dept_state(dept, seen)
     talks = convos.Talks(survey.accounts, ports, survey.sessions, company["root"])
     to = convos.listener(spot.inbox, company["name"], dept["attrs"].name)[0]
     return NUDGE[kind](_Nudge(dept, where, to, spot, talks, kind, x, notes, a.dry_run))
 
 
-def _say(n, line):
+def _say(n: _Nudge, line: str) -> int:
     """注記と 1 行を出して 0 を返す（動かさない手）。"""
     n.say(line)
     return 0
 
 
-def _stuck(n):
+def _stuck(n: _Nudge) -> int:
     """順番待ちが渡らずに止まった部署（unstick.STUCK）を動かす（unstick.wake_stuck）。--dry-run は、--nudge では動かせない形
     （unstick.seat_lost・vacant_desk）ならその手を、ほかは動かし方を出す。"""
     why = unstick.stuck_text(n.kind, n.x)
@@ -103,12 +114,12 @@ def _stuck(n):
         return _say(n, f"{n.where} の順番待ちが止まっている（{why}）。" + (
             f"--nudge では動かせない: {lost}" if lost else
             "窓に会話が居なければ attach で戻し、居れば窓に字を打たずに裏の会話を止めて attach で起動し直す"))
-    moved = []
+    moved: list[bool] = []
     print("\n".join(n.notes + unstick.wake_stuck(n.dept, n.where, n.spot, n.talks, moved)))
     return 0 if moved else 1
 
 
-def _away_done(n):
+def _away_done(n: _Nudge) -> int:
     """窓に会話が居ないが、受けたタスクは結果報告済みの部署。戻さない: する事が無く、次の --ask が戻してから依頼し、PR のマージを待つ
     部署は引数なしの dispatch が会話を戻さずに畳む。順番待ちが在って止まっていなければ、裏の会話の待ち受けが渡す（窓に attach の画面が
     無いだけ）。"""
@@ -116,7 +127,7 @@ def _away_done(n):
     return _say(n, f"{n.where} の窓に会話は居ないが、受けたタスクは結果報告済みなので戻さない（次の --ask が attach で戻してから頼む。{queue}）")
 
 
-def _away_waiting(n):
+def _away_waiting(n: _Nudge) -> int:
     """窓に会話が居ないが、結果報告していないタスクが回答待ち（--wait）の部署。待つと決めたタスクを急かさないので戻さない（順番待ちが
     渡らずに止まっていれば、形は wait_blocks で _stuck が戻す。ここに来るのは順番待ちが空か、今の版の待ち受けが保留にして渡すとき）。"""
     head = f"{n.where} の窓に会話は居ないが、タスク番号 {n.x['task']} は回答待ち（{n.x['waiting_why'] or '-'}）なので戻さない（"
@@ -124,18 +135,18 @@ def _away_waiting(n):
                            "順番待ちは空。順番待ちにタスクが来たら --ask が戻し、戻った会話の待ち受けがそのタスクを保留にして渡す）"))
 
 
-def _idle_waiting(n):
+def _idle_waiting(n: _Nudge) -> int:
     """窓に会話が居て、結果報告していないタスクが回答待ち（--wait）の部署。結果報告を促さない。"""
     return _say(n, f"{n.where} の番号 {n.x['task']} は回答待ち（{n.x['waiting_why'] or '-'}）なので、結果報告を促さない")
 
 
-def _fine(n):
+def _fine(n: _Nudge) -> int:
     """止まっていない部署。"""
     q = n.x["queue"]
     return _say(n, f"{n.where} の順番待ち（{q} 件）は止まっていない（" + ("待ち受けが渡す）" if q else "順番待ちが空）"))
 
 
-def asked_note(dept, accounts_, ports):
+def asked_note(dept: Department, accounts_: Sequence[config.Account], ports: Ports) -> str | None:
     """部署の会話が人の返事を待って止まっている（会話の一覧の state が blocked で、status が確かめの画面〔waiting〕でない。Claude Code の
     文書の「blocked always means the session needs something from you」。会話が問いを出してターンを終えた形）なら、その問い（最後の答えの頭）を
     出す 1 行。ほかは None。--tree の「止まっている」はこの state で、タスクを結果報告していない部署は、問いが窓にしか出ず依頼元へ届かない
@@ -154,7 +165,7 @@ def asked_note(dept, accounts_, ports):
             + "。問いに答えられるのが依頼元か持ち主なら、そちらで答えを用意してから --say で渡す")
 
 
-def nudge_idle(n):
+def nudge_idle(n: _Nudge) -> int:
     """--nudge の、部署の形が idle_holder（窓に会話が居て、回答待ちでないタスクを結果報告していない。本社の窓口を除く）の部署。ターンの
     途中の会話は促さない。ほかは、nudge_away と同じ結果報告を促す 1 行（nudge_line）をログの知らせで置く。
     その場所の待ち受けが動いていれば（wakemark.watching）それが渡し、居なければ裏の会話を窓に字を打たずに起動し直す（restart_quiet。
@@ -187,7 +198,7 @@ def nudge_idle(n):
     return 0 if pane else 1
 
 
-def nudge_away(n):
+def nudge_away(n: _Nudge) -> int:
     """--nudge の、部署の形が away（窓に会話が居なく、回答待ちでないタスクを結果報告していない）の部署。--ask が落ちた部署に頼むときと
     同じに、結果報告を促す 1 行（nudge_line）を部署の待ち受けの宛先のログの知らせで置いてから attach で戻す（nudge_notice。戻った会話の
     始まりの待ち受けが渡す。窓には打たない）。順番待ちが空でも、受けたままのタスクを済ませる会話を戻す口。終了の値を返す。"""

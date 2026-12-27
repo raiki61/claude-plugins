@@ -4,6 +4,8 @@
 dispatch.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
+from __future__ import annotations
+
 import os
 import time
 import typing
@@ -25,15 +27,24 @@ import tierx
 from nodes import accounts, provision, role, sync, tools, tree
 from ports import chat, term
 
+if typing.TYPE_CHECKING:
+    import argparse
+    from accounttypes import Overview
+    from collections.abc import Callable, Iterable, Sequence
+    from companytypes import Company, Department, Shape, Skill
+    from depttypes import PaneOp
+    from porttypes import Workspace
+    from wiring import Ports
 
-def _overview(accounts_, ports):
+
+def _overview(accounts_: Sequence[config.Account], ports: Ports) -> list[Overview]:
     """アカウントごとの選び方（自動か名指しだけか・名指しで同時に立てる数）とモデルの別名の読み替え先。アカウントが 1 つで、named_only も
     max_open も読み替え先も無ければ空。"""
     shown = accounts.overview(accounts_, ports.account_env)
     return shown if len(shown) > 1 or any(x["named_only"] or x["max_open"] != 1 or x["models"] for x in shown) else []
 
 
-def _department_repo(cfg, name, ports, cwd):
+def _department_repo(cfg: config.Config, name: str | None, ports: Ports, cwd: str) -> config.Repo:
     """部署の回（--task・--land）の repo。--repo が設定の [[repos]] の名前か source ならそれ。--repo がフォルダなら、その場所の
     git の共通の .git から代表の clone を決める（config.repo_at。[[repos]] に無ければ最小の repo）。--repo が無ければ今いる場所から
     同じに決める。決められなければ config.ConfigError。今いる場所が git でなく --repo も無いときも、設定の [[repos]] が在っても選ばずに
@@ -56,7 +67,7 @@ def _department_repo(cfg, name, ports, cwd):
                              "（その会社の代表の clone の中から打つか、--repo に代表の clone のパスか設定の [[repos]] の名前を渡す）")
 
 
-def _company(a, ports):
+def _company(a: argparse.Namespace, ports: Ports) -> int:
     """--tree と --sync。herdr の作業場から会社を出し、部署と属性と会社の情報を読んで組み立て（survey_companies）、--sync はその
     組み立てから付け直す（sync_companies）。dispatch の設定は無くてよい。有れば、アカウントごとの会話の一覧で部署の会話のアカウントを
     見て、設定の置き場の会社の情報を読む。"""
@@ -86,12 +97,12 @@ def _company(a, ports):
     return 0
 
 
-def survey_companies(config_path, ports, only=None, plugins=False):
+def survey_companies(config_path: str | None, ports: Ports, only: str | None = None, plugins: bool = False) -> tuple[tuple[config.Account, ...], list[Workspace], list[Company], str, list[str]]:
     """herdr の作業場から会社を出し（tree.roots）、会社ごとに部署（herdr アダプタの worktrees）と属性（git）と会社の情報を読んで
     組み立てる（tree.build）。only を渡せば、その代表の clone の会社だけ。(アカウントの並び, herdr の作業場の並び, 会社の並び,
     設定の置き場, 注記)。plugins が真なら、注記に termsettings.setting_notes（使えない版を指す設定など）と limits.expiry_notes
     （Keychain のトークンの期限）も足す（どちらも --tree だけが出す）。herdr を読めなければ term.Error。"""
-    notes = []
+    notes: list[str] = []
     cfg, accounts_, path = roster.load_accounts(config_path, notes)
     limits_dir = cfg.limits_dir if cfg else None
     if plugins:
@@ -119,7 +130,7 @@ def survey_companies(config_path, ports, only=None, plugins=False):
     return accounts_, workspaces_, companies, settings, notes
 
 
-def sync_companies(config_path, ports, dry_run=False, only=None):
+def sync_companies(config_path: str | None, ports: Ports, dry_run: bool = False, only: str | None = None) -> tuple[list[str], int]:
     """--sync の中身。会社の形の役を部署と本社の属性に写し直し（_sync_roles）、付ける物を決めて（sync.plan）herdr に書く（sync.apply）。
     only を渡せば、その代表の clone の会社だけ（会社の形が替わったときのターンの終わりのフック。shape_hook.py）。(出す行の並び, 終了の値)。"""
     try:
@@ -144,17 +155,17 @@ def sync_companies(config_path, ports, dry_run=False, only=None):
             1 if any(r["status"] != "done" for r in done) else 0)
 
 
-def _flow_inputs(companies, workspaces_):
+def _flow_inputs(companies: Sequence[Company], workspaces_: Iterable[Workspace]) -> tuple[list[Workspace], Callable[[str], tuple[str | None, str | None]], Callable[[str], list[Skill]]]:
     """sync.flow_order に渡す (作業場の並び, 場所 → (席のキー, 部署の名前), ルート → 受け持ちの並び)。会社の並び（tree.build）の部署を使い、並べるのは
     その会社の作業場だけ（ほかの作業場は会社の印を外して渡す。--sync の only で絞った会社のほかは動かさない）。"""
     roots = {os.path.realpath(c["root"]): c for c in companies}
     seats = {os.path.realpath(d["path"]): (d.get("seat"), d["attrs"].name) for c in companies for d in c["departments"] if d.get("path")}
-    listed = [w if w.get("repo_root") and os.path.realpath(w["repo_root"]) in roots else {**w, "repo_root": None} for w in workspaces_]
+    listed: list[Workspace] = [w if (root := w.get("repo_root")) and os.path.realpath(root) in roots else {**w, "repo_root": None} for w in workspaces_]
     return (listed, lambda path: seats.get(os.path.realpath(path), (None, None)),
             lambda root: roots[os.path.realpath(root)].get("skills") or [])
 
 
-def _sync_roles(companies, settings, ports, dry_run, repos=()):
+def _sync_roles(companies: Iterable[Company], settings: str, ports: Ports, dry_run: bool, repos: Sequence[config.Repo] = ()) -> list[str]:
     """会社の形の役を、今いる部署と本社の属性に写し直す（会社の形を変えたら、--sync 1 回で全部の場所に行き渡らせる。--ask・
     --reorg --role を待たない）。属性 company.role が役の前の名前（former_names）なら今の名前に、company.fresh は役の context に（new なら付け、carry なら消す）。
     gh のアカウント（company.gh-user）は、--task と同じ決め方（place_gh_user。repos は dispatch の設定の [[repos]]）の値が在れば、
@@ -172,10 +183,10 @@ def _sync_roles(companies, settings, ports, dry_run, repos=()):
 class _Office(typing.NamedTuple):
     """--sync が書き換える前の本社の属性。本社も同じ回で書き換わるので、写しかどうかは控えたこの値と比べる。"""
     attrs: deptattrs.Attrs
-    written: dict   # git に書いてあるまま（知らない名前の属性も持つ。写しを消すときに比べる）
+    written: dict[str, str]   # git に書いてあるまま（知らない名前の属性も持つ。写しを消すときに比べる）
 
 
-def _sync_company_roles(c, settings, ports, dry_run, repos):
+def _sync_company_roles(c: Company, settings: str, ports: Ports, dry_run: bool, repos: Sequence[config.Repo]) -> list[str]:
     """_sync_roles の 1 社分。出す行の並び。"""
     out = []
     info = tree.read_info(c["root"], settings, ports.git)
@@ -202,10 +213,11 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
     return out
 
 
-def _dept_role_changes(d, shape, gh_user, office, ports):
+def _dept_role_changes(d: Department, shape: Shape, gh_user: str | None, office: _Office | None, ports: Ports) -> tuple[dict[str, str | None], list[str]]:
     """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。office は書き換える前の本社の属性（_Office。無ければ None）。"""
     got = role.entry(shape, d["attrs"].role)
-    changes, why = {}, []
+    changes: dict[str, str | None] = {}
+    why: list[str] = []
     if got and d["attrs"].role != got["name"]:
         changes["role"] = got["name"]
         why.append(f"company.role {d['attrs'].role} → {got['name']}（役の前の名前を今の名前に）")
@@ -226,13 +238,13 @@ def _dept_role_changes(d, shape, gh_user, office, ports):
     return changes, why
 
 
-def _op_line(o):
+def _op_line(o: PaneOp) -> str:
     shown = [f"名前 {o['label']}" if o["label"] else "名前はそのまま", f"表示名 {o['display_agent'] or '-'}",
              f"題名 {o['title'] or '-'}", "札 " + ("、".join(f"{k}={v}" for k, v in o["tokens"].items()) or "-")]
     return f"ペイン {o['pane']}: " + "  ".join(shown)
 
 
-def _clone_of(cfg, name, ports):
+def _clone_of(cfg: config.Config, name: str | None, ports: Ports) -> config.Repo | None:
     """--check の --repo が、設定の [[repos]] の名前でも source でもない、git の中のフォルダなら、その代表の clone の repo（[[repos]] の
     物か、無ければ最小の repo。config.repo_at）。そうでなければ None（今までどおり pick_repo で選ぶか止める）。"""
     if not name or not os.path.isdir(os.path.expanduser(name)):
@@ -246,10 +258,10 @@ def _clone_of(cfg, name, ports):
     return config.repo_at(cfg, root, ports.origin) if root else None
 
 
-def _tier_step(cfg, ports, task):
+def _tier_step(cfg: config.Config, ports: Ports, task: bool) -> tuple[list[str], int]:
     """先に要るツールの段（tiers）を点検する。(部署の回に要らない物の注記の並び, 止める終わりの値)。足りなければ案内を出して 2 を返す（設計 4.11）。
     部品が無ければ注記にして、今までの確かめを続ける。"""
-    tier_notes = []
+    tier_notes: list[str] = []
     try:
         tiers = ports.tiers(list(dict.fromkeys(a.command for a in cfg.accounts)))
     except tierx.TierError as e:
@@ -266,7 +278,7 @@ def _tier_step(cfg, ports, task):
     return tier_notes, 0
 
 
-def _session_problems(cfg, ports):
+def _session_problems(cfg: config.Config, ports: Ports) -> list[str]:
     """アカウントごとに開いている会話を読めるかを確かめ、読めない物の文の並びを返す。"""
     out = []
     for acc in cfg.accounts:
@@ -277,7 +289,7 @@ def _session_problems(cfg, ports):
     return out
 
 
-def _check_notes(cfg, ports, tier_notes, preflight_notes, lead):
+def _check_notes(cfg: config.Config, ports: Ports, tier_notes: list[str], preflight_notes: list[str], lead: str | None) -> list[str]:
     """--check が出す注記の並び。設定・段の点検・前提の注記に、元の clone と rent-or-buy の注記を足し、先頭に lead（無くて設定に
     [[repos]] も無ければ、部署の回の前提だけを確かめた断り）を置く。"""
     # origin/HEAD が無い元の clone は、会社の形を作業ツリーから読む（止めずに直し方を出す）
@@ -294,7 +306,7 @@ def _check_notes(cfg, ports, tier_notes, preflight_notes, lead):
     return notes
 
 
-def _check(cfg, ports, task=None, lead=None):
+def _check(cfg: config.Config, ports: Ports, task: bool | None = None, lead: str | None = None) -> int:
     """--check。task は部署の回の前提だけを確かめるか（省けば、設定に [[repos]] が無いとき）。lead は注記の先頭に置く 1 行。"""
     if task is None:
         task = not cfg.repos

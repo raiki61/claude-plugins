@@ -4,12 +4,19 @@
 サイドバーの作業内容のフック（activity.py）が Python 3.9 でも読むので、3.9 の文法で書き、tomllib などを読まない。
 """
 
+from __future__ import annotations
+
 import os
+import typing
 
 from ports import chat, term
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Collection, Container, Iterable, Sequence
+    from porttypes import Pane, Proc, Term
 
-def place_of(path):
+
+def place_of(path: str) -> str:
     """場所のルート（path から上へたどって最初に .git の在るフォルダ。git の作業場のルート）。無ければ path 自身。git を呼ばずに字と
     ファイルだけで決める（ペインの数だけ呼ぶので）。"""
     here = os.path.realpath(path)
@@ -23,7 +30,7 @@ def place_of(path):
         up = parent
 
 
-def own_pane(cwd, sid=None, listed=None):
+def own_pane(cwd: str, sid: str | None = None, listed: Sequence[Pane] | None = None) -> str | None:
     """会話の居るペイン。場所のルート（place_of）がこの会話と同じペインのうち、会話の印〔agent_session〕がこの会話の id の物が 1 つなら
     それ、無ければ場所の同じ物が 1 つならそれ。決まらなければ None。listed は端末の口の panes() の並び（省けば読む）。
     場所の違うペインは、印がこの会話の id でも選ばない（端末の印は前にそのペインに居た会話や別の部署の会話の id のまま残ることが
@@ -34,27 +41,27 @@ def own_pane(cwd, sid=None, listed=None):
         return None
     here = place_of(cwd)
     talking = [p for p in (term.panes() if listed is None else listed) if p.get("agent")]
-    hits = [p for p in talking if p.get("cwd") and place_of(p["cwd"]) == here]
+    hits = [p for p in talking if (at := p.get("cwd")) and place_of(at) == here]
     mine = [p for p in hits if sid and p.get("agent_session") == sid]
     if len(mine) == 1:
         return mine[0]["pane_id"]
     return hits[0]["pane_id"] if len(hits) == 1 else None
 
 
-def holds_talk(processes, pids, jobs):
+def holds_talk(processes: Iterable[Proc], pids: Container[int | None], jobs: Collection[str]) -> bool:
     """ペインの前のプロセス（端末の口の front_processes）に、この会話が居るか。会話の処理そのもの（pids のどれか。前で開いた会話）か、
     この会話の裏の処理を開いた処理（会話の口の attached。jobs は裏の処理の短い id の候補）が居れば真。
     会話の印〔agent_session〕は古いまま残ることがあるので見ない。"""
     return any(p.get("pid") in pids or chat.attached(p.get("argv") or [], jobs) for p in processes)
 
 
-def talk_window(cwd, h, pids=(), jobs=()):
+def talk_window(cwd: str, h: Term, pids: Iterable[int | None] = (), jobs: Iterable[str | None] = ()) -> str | None:
     """会話を消す打ち込み（/clear）の打ち先。場所がこの会話の場所のペインのうち、前のプロセスにこの会話が居ると確かめられた物
     （holds_talk。jobs は裏の処理の短い id の候補で、clear_now は属性 company.job・会話の口の job_of・会話の id の頭を渡す）が
     1 つならそれ、ほかは None。h は端末の口。会話の印（agent_session）も、場所だけでの代わりも使わない（印は前に居た会話や
     別の部署の会話の id のまま残り、2026-10-17 に my_notes で別の部署の窓に /clear を打った。持ち主の決め: 自分の会話だと確かめ
     られなければ打たずに残す）。"""
     here = place_of(cwd)
-    hits = [p["pane_id"] for p in h.panes() if p.get("agent") and p.get("cwd") and place_of(p["cwd"]) == here]
+    hits = [p["pane_id"] for p in h.panes() if p.get("agent") and (at := p.get("cwd")) and place_of(at) == here]
     mine = [x for x in hits if holds_talk(h.front_processes(x), {p for p in pids if p is not None}, {j for j in jobs if j})]
     return mine[0] if len(mine) == 1 else None

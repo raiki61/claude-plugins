@@ -32,6 +32,8 @@ in_order は、--then のコマンドを 1 本ずつ、前のターンの終わ�
 使い方: python3 nodes/turn.py --pane <ペイン ID> --text <文> [--wait] [--out <パス>]
 """
 
+from __future__ import annotations
+
 import argparse
 import dataclasses
 import os
@@ -43,6 +45,11 @@ import typing
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat, chat_talk, term  # noqa: E402
 import jsonio  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from depttypes import PaneResult
+    from porttypes import Term
 
 FINISHED = ("idle", "done")
 
@@ -56,13 +63,13 @@ EARLIER = "前にこの PR を開いた会話の報告（GitHub に出してい�
 REPORTS_HEAD = "# 前にこの PR を開いた会話の報告\n\n会話の記録: {talk}\n"
 
 
-def with_carry(second, catchup, earlier=None):
+def with_carry(second: str, catchup: str, earlier: str | None = None) -> str:
     """2 ターン目の文の後ろに引き継ぎの一言と、前の会話の報告を残した場所 earlier（有れば）を渡す一言を足す。ペインに打ち込むので、
     改行で途中送信しないよう空白 1 つでつなぐ。"""
     return " ".join(filter(None, (second.rstrip(), CARRY.format(catchup=catchup), earlier and EARLIER.format(path=earlier))))
 
 
-def _catchup_turn(said, catchup):
+def _catchup_turn(said: str, catchup: str | None) -> bool:
     """そのターンを始めた文が 1 ターン目の /catchup か。記録には、打った字のままか、スラッシュコマンドの印（<command-name>）で残る。
     コマンドの名前が分からなければ（catchup が None）見分けず、そのターンの答えも残す。"""
     head = said.lstrip()
@@ -70,7 +77,7 @@ def _catchup_turn(said, catchup):
                               or head.startswith("<command-") and f"<command-name>{catchup}</command-name>" in head)
 
 
-def keep_report(talk, folder, catchup, replies=chat_talk.turn_replies):
+def keep_report(talk: str, folder: str, catchup: str | None, replies: Callable[[str], list[tuple[str, str]]] = chat_talk.turn_replies) -> str | None:
     """前の会話の記録 talk の、1 ターン目（catchup。最初に出てくる物だけ。後から打った /catchup の答えは残す）の外のターンの最後の答えを、
     folder/<記録の名前>.md に古い順に書き、そのパスを返す。答えが無ければ（/catchup だけで終えた会話など）書かずに None。同じ会話は
     同じファイルに書き直し、ほかの会話の物は消さない。"""
@@ -88,7 +95,7 @@ def keep_report(talk, folder, catchup, replies=chat_talk.turn_replies):
     return path
 
 
-def send(pane, text, wait, h=term, until=()):
+def send(pane: str, text: str, wait: bool, h: Term = term, until: Sequence[str] = ()) -> PaneResult:
     try:
         status = h.prompt(pane, text, wait, until=until) if until else h.prompt(pane, text, wait)
         return {"pane": pane, "status": status, "detail": None}
@@ -102,26 +109,27 @@ class Talk:
     ターンの終わりも herdr の見立てで待つ）・見直す前に間を置く口 pause。"""
 
     pane: str
-    h: typing.Any = term
-    state: typing.Any = None
-    pause: typing.Callable = lambda: time.sleep(POLL_S)
+    h: Term = term
+    state: Callable[[], str | None] | None = None
+    pause: Callable[[], object] = lambda: time.sleep(POLL_S)
 
 
-def _turn_over(pane, h, got):
+def _turn_over(pane: str, h: Term, got: str | None) -> str | None:
     """state() の答え got と herdr の見立てから、ターンの終わり方（idle・blocked）。まだ終わっていなければ None。"""
     if got == "idle":
         return "idle"
     if got == chat.WAITING:
         return "blocked"
-    seen = (h.agent(pane) or {}).get("agent_status")
+    seen = h.agent(pane).get("agent_status")
     if got is None and seen in FINISHED:
         return "idle"
     return "blocked" if seen == "blocked" else None
 
 
-def _turn_end(talk):
+def _turn_end(talk: Talk) -> str:
     """動き出した後、Claude Code が idle を返すまで待つ。idle・blocked のどちらか。Claude Code が waiting（確かめの画面で人の答えを
     待つ）を返せば blocked。state() が None（会話が見えない）の回は herdr の見立てを使う。"""
+    assert talk.state is not None   # 呼ぶ側は、状態を問う口が在るときだけ呼ぶ
     while True:
         over = _turn_over(talk.pane, talk.h, talk.state())
         if over:
@@ -129,7 +137,7 @@ def _turn_end(talk):
         talk.pause()
 
 
-def catchup_then_second(talk, number, second, *, catchup, earlier=None):
+def catchup_then_second(talk: Talk, number: int, second: str | None, *, catchup: str, earlier: str | None = None) -> str:
     """結末の語 sent・blocked・stalled・send_failed のどれかを返す。second が None なら 1 ターン目だけ送る。
     catchup は送るコマンドの名前（例 /attention:catchup）。入口がアカウントのプラグインから組み立てて渡す。
     talk は送る相手の会話（Talk）。earlier は前の会話の報告を残したパス（keep_report。無ければ None）。"""
@@ -155,18 +163,18 @@ BUSY = ("working", "blocked")   # herdr の見立てで、会話がターンの�
 TYPING = "typing"   # 入力フィールドに人の打ちかけの字が在るか、入力フィールドが見えない（打つと字が混ざる・消える）
 
 
-def free(pane, h=term, busy=True):
+def free(pane: str, h: Term = term, busy: bool = True) -> str | None:
     """会話に今 1 行を打ってよいか。打ってよければ None、だめなら busy（herdr の見立てでターンの途中か確かめの画面）か TYPING。
     入力フィールドの薄字（Claude Code の次の文の候補）は打ちかけと数えない（claudex.typed）。窓を読めなければ h.Error。
     busy が偽なら herdr の見立ては見ない（Claude Code 自身が idle を返した直後。会話が裏に待ちのコマンドを残すと、herdr はターンが
     終わっても working と見続ける。上の #2003 の件）。"""
-    if busy and (h.agent(pane) or {}).get("agent_status") in BUSY:
+    if busy and h.agent(pane).get("agent_status") in BUSY:
         return "busy"
     box = chat.typed(h.read(pane, 40, ansi=True))
     return TYPING if box is None or box else None
 
 
-def _type_one(talk, text, last, ended):
+def _type_one(talk: Talk, text: str, last: bool, ended: bool) -> tuple[str | None, bool, bool]:
     """in_order の 1 本を打つ。last は最後の 1 本か、ended は前の 1 本の終わりを Claude Code 自身の idle で見たか。
     (止まる結末の語。続けてよければ None, この 1 本を打ったか, この 1 本の終わりを idle で見たか)。"""
     pane, h = talk.pane, talk.h
@@ -193,7 +201,7 @@ def _type_one(talk, text, last, ended):
     return None if got["status"] in FINISHED else got["status"], True, idle
 
 
-def in_order(talk, commands):
+def in_order(talk: Talk, commands: Sequence[str]) -> tuple[str, int]:
     """commands（1 行ずつのコマンド）を、前のターンが終わってから 1 本ずつ順に打つ。(結末の語, 打った本数) を返す。
     結末の語は sent（全部打った）・busy・typing（打つ前に会話が手すきでない・入力フィールドに字が在る）・blocked・stalled・send_failed。
     どの 1 本も、打つ直前に free で確かめる。最後の 1 本は終わりを待たずに打つ（catchup_then_second の 2 ターン目と同じ）。
@@ -207,7 +215,7 @@ def in_order(talk, commands):
     return "sent", len(commands)
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pane", required=True)
     ap.add_argument("--text", required=True)

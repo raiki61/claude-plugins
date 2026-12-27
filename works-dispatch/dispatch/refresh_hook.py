@@ -15,6 +15,8 @@
 裏で走るのでターンの終わりを待たせない。誤りは stderr に 1 行出し、会話は止めない。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import pathlib
@@ -36,6 +38,10 @@ except (ImportError, SyntaxError) as _e:
     # 裏で走るので、古い Python でも会話を止めない。知らせは止まる前のフック（orders.py stop）が会話ごとに 1 回出す
     sys.exit(0)
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from porttypes import Payload, Term
+
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
@@ -48,25 +54,25 @@ class Running:
     """動いている会話と、それが読み込んだプラグイン。host は会話の処理の (番号, 起きた時刻) を返す口、same は番号の処理がこの会話の物かを見る口、
     plugin_root は読み込んだこの版の置き場。どれも、読み込んだ後に更新されたか（refresh.stale）を決める元。"""
 
-    host: typing.Callable = chat_proc.host
-    same: typing.Callable = chat_proc.in_process
+    host: Callable[[], tuple[int | None, float | None]] = chat_proc.host
+    same: Callable[[int | str | None], bool] = chat_proc.in_process
     plugin_root: str = PLUGIN_ROOT
 
 
-def _typer(pane, h, cwd, common, sid):
+def _typer(pane: str, h: Term, cwd: str, common: str, sid: str | None) -> Callable[[str], object]:
     """窓 pane に字を打つ口（refresh.reload_when_free の type_in）。keys.type_command で、打つ前に打った字と会話 sid の控えを
     属性 company.typed に書く（送られずに残った字を、wakenames.own_typed が人の打ちかけと見分ける）。"""
-    def record(text):
+    def record(text: str) -> None:
         provision.mark(cwd, gitx.root_of(common), {wakenames.TYPED: wakenames.typed_mark(sid, text)}, gitx)
     return lambda text: keys.type_command(pane, h, text, record)
 
 
-def _jobs(payload, attrs: deptattrs.Attrs, env):
+def _jobs(payload: Payload, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str | None, str | None, str | None]:
     """この会話の裏の処理の短い id になりうる物（窓の前で attach している claude を、この会話の物と見分ける）。"""
     return attrs.job, chat.job_of(env), chat.attach_id(None, payload.get("session_id"))
 
 
-def _common_if_reloadable(payload, cwd, attrs: deptattrs.Attrs, same):
+def _common_if_reloadable(payload: Payload, cwd: str, attrs: deptattrs.Attrs, same: Callable[[str | None], bool]) -> str | None:
     """読み直しを打ちうる会話の場所なら、git の共通の置き場。打たない場所か会話なら None。"""
     if not attrs.role or not placeattrs.own_talk(attrs, payload):
         return None   # 部署でない場所か、場所の属性の会話でない会話（入れ子の claude -p が部署の窓に読み直しを打たない）
@@ -76,7 +82,7 @@ def _common_if_reloadable(payload, cwd, attrs: deptattrs.Attrs, same):
     return common
 
 
-def run(payload, env=os.environ, running=Running(), hands=keys.Hands(), now=time.time):
+def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running = Running(), hands: keys.Hands = keys.Hands(), now: Callable[[], float] = time.time) -> str | None:
     """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。
     打ち先の窓は、/clear と同じく、窓の前のプロセスにこの会話が居ると確かめた窓だけ（会話の印と場所だけでは、前に居た会話や別の
     部署の会話の窓に打ちうる。c52730 の 5）。会話の処理の番号か、この会話の裏の処理へ attach した claude で確かめる。"""
@@ -93,6 +99,7 @@ def run(payload, env=os.environ, running=Running(), hands=keys.Hands(), now=time
         return None
     hands = hands.paced(1)
     h = hands.h
+    assert hands.pause is not None   # paced が埋める
     try:
         pane = windows.talk_window(cwd, h, [pid], _jobs(payload, attrs, env))
     except h.Error:
@@ -106,8 +113,8 @@ def run(payload, env=os.environ, running=Running(), hands=keys.Hands(), now=time
     return status
 
 
-def main(stdin=sys.stdin, env=os.environ):
-    payload = filex.stream_dict(stdin) or {}
+def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ) -> int:
+    payload = typing.cast("Payload", filex.stream_dict(stdin) or {})   # フックの入力の表
     try:
         status = run(payload, env)
     except Exception as e:  # フックの誤りで会話を止めない

@@ -3,13 +3,22 @@ busy）と、人が窓で打っている途中か（typing）の見分け。手�
 確かめてから進める。catchup_depts.py から分けた（タスク 2a3479）。
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING   # typing は下の関数の名前と重なる
+
 import catchup_sent
 import wakequeue
 from nodes import clean, deliver
 from ports import chat, term
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+    from porttypes import Session
+    from wiring import Ports
 
-def busy(ports, path, mine, landed=None):
+
+def busy(ports: Ports, path: str, mine: Iterable[Session], landed: Callable[[], object] | None = None) -> str | None:
     """部署の窓を閉じない訳（無ければ None）。mine はその場所の会話の一覧の行。landed（引数なしで呼ぶ関数）が真を返せば、remote の
     どのブランチにも無い commit をローカルの作業と数えない（gitx.unpushed。マージの後に head のブランチが消えた PR の部署。--done と同じ）。"""
     if any(s.get("state") == "blocked" or (s.get("status") or s.get("state")) not in ("idle",) + clean.DONE for s in mine):
@@ -25,13 +34,13 @@ def busy(ports, path, mine, landed=None):
     rec = catchup_sent.sent_of(attrs)
     # PR の部署の HEAD が /catchup を送った時の head のままなら、remote に見えない commit は作者の force-push で消えた物（ローカルで
     # 積んだ物でない）なので、そのブランチの stash だけを見る（送り直しの catchup_sent.local_work と同じ見分け）
-    if (ports.stashed(path, ports.branch(path)) if rec["head"] and ports.head_sha(path) == rec["head"]
+    if (ports.stashed(path, ports.branch(path) or "") if rec["head"] and ports.head_sha(path) == rec["head"]
             else ports.unpushed(path, landed=landed)):
         return "ローカルにしか無い commit か stash が有る"
     return None
 
 
-def typing(ports, workspace):
+def typing(ports: Ports, workspace: str | None) -> str | None:
     """部署の窓で attach の画面の入力フィールドに、人の打ちかけの字が在るか、入力フィールドが見えなければ、その訳（無ければ None）。
     窓が無ければ None。"""
     if not workspace:

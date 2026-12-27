@@ -18,9 +18,11 @@
 サイドバーの作業内容のフック（activity.py）が Python 3.9 でも読むので、3.9 の文法で書く。
 """
 
-import claudex as chat  # noqa: F401
-import claudex_price as chat_price  # noqa: F401
-import claudex_proc as chat_proc  # noqa: F401
-import claudex_talk as chat_talk  # noqa: F401
-import claudex_trust as chat_trust  # noqa: F401
-import herdr as term  # noqa: F401
+import claudex as chat
+import claudex_price as chat_price
+import claudex_proc as chat_proc
+import claudex_talk as chat_talk
+import claudex_trust as chat_trust
+import herdr as term
+
+__all__ = ["chat", "chat_price", "chat_proc", "chat_talk", "chat_trust", "term"]   # 口の外が ports から取ってよい名前

@@ -1,10 +1,14 @@
 """タスクを外から操作する口: 値を返す入口（API・MCP）の部品と、タスクの取り手（--claim など）・トークン（--token）・MCP のサーバー（--mcp）の引数と段。
 受け口の層は api_core.py、MCP のサーバーは mcp_stdio.py が持つ。"""
+
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import typing
 
 from kit import timex
 from ports import chat
@@ -14,17 +18,24 @@ import boardview
 import mcp_stdio
 import routing
 from nodes import deliver
+from taskcore import claim as claim_rules
+
+if typing.TYPE_CHECKING:
+    import argparse
+    from apitypes import AskRequest, EntryOut, NoteRequest, SettleRequest
+    from collections.abc import Callable, Iterable, Mapping
+    from wiring import Ports
 
 
-def options(ap):
+def options(ap: argparse.ArgumentParser) -> None:
     """引数の定義: タスクを外から操作する API・MCP。"""
     ap.add_argument("--claim", metavar="タスク番号", help="タスクを期限つきで取る（--claimant が要る。--ttl で期限の秒。答えに fence の番号が出る）")
     ap.add_argument("--heartbeat", metavar="タスク番号", help="取ったタスクの期限を延ばす（--claimant と --fence が要る。--ttl で期限の秒）")
     ap.add_argument("--release", metavar="タスク番号", help="取ったタスクを外す（--claimant と --fence が要る）")
     ap.add_argument("--claimant", metavar="名前", help="--claim・--heartbeat・--release と一緒に: 取り手の名前（[a-z0-9._-] の 1〜64 字。"
                     "ログには local/<名前> で残る。既定は無い）")
-    ap.add_argument("--ttl", type=int, metavar="秒", help=f"--claim・--heartbeat と一緒に: 期限の長さ（{api_core.C.TTL_MIN}〜{api_core.C.TTL_MAX}。"
-                    f"省けば --claim は {api_core.C.TTL_DEFAULT}、--heartbeat は今の期限の長さ）")
+    ap.add_argument("--ttl", type=int, metavar="秒", help=f"--claim・--heartbeat と一緒に: 期限の長さ（{claim_rules.TTL_MIN}〜{claim_rules.TTL_MAX}。"
+                    f"省けば --claim は {claim_rules.TTL_DEFAULT}、--heartbeat は今の期限の長さ）")
     ap.add_argument("--fence", type=int, metavar="番号", help="--heartbeat・--release と一緒に: --claim が出した fence の番号")
     ap.add_argument("--token", nargs="+", metavar=("new|revoke", "名前"), help="API のトークンを作る（new <名前> --scope <範囲>。値は 1 度だけ出す）"
                     "か消す（revoke <名前>）。置き場は ~/.config/works-dispatch/tokens.toml")
@@ -34,21 +45,21 @@ def options(ap):
                     "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
 
 
-def result(a, **value):
+def result(a: argparse.Namespace, **value: object) -> None:
     """--result <ファイル>: 終わりの値（番号・閉じた数など）を JSON で書く（API の値を返す入口が読む）。"""
     if a.result:
         pathlib.Path(a.result).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
 
 
-def _child_env(env, mcp):
+def _child_env(env: Mapping[str, str] | None, mcp: bool) -> dict[str, str]:
     """値を返す入口が打つ dispatch.py の環境。env を省けば今の環境で、mcp でなければ会話の id を外した物。"""
-    env = dict(os.environ if env is None else env)
+    out = dict(os.environ if env is None else env)
     if not mcp:
-        env.pop(chat.SESSION_ENV, None)
-    return env
+        out.pop(chat.SESSION_ENV, None)
+    return out
 
 
-def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
+def api_entries(cwd: str, env: Mapping[str, str] | None = None, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run, mcp: bool = False) -> api_core.Entries:
     """受け口の層（api_core.Core）に渡す値を返す入口の 3 つ（api_core.Entries。設計の 3 の「値を返す入口」と 8）。どれも CLI の --ask・--note・--settle を、
     この dispatch.py を別の処理として打って通す（止める条件が CLI とずれない。--board の糸の中で print を拾い合わない。部署を立てる途中で
     落ちても --board を巻き込まない）。期限は足さない（D5。CLI の --ask を手で打つのと同じに、終わるまで待つ）。会話の id（chat.SESSION_ENV）は渡さない: --board を会話の中から立てても、API から来たタスクの
@@ -59,40 +70,41 @@ def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
     env = _child_env(env, mcp)
     in_chat = mcp and bool(chat.session_of(env))
 
-    def boss(req):
+    def boss(req: AskRequest | NoteRequest | SettleRequest) -> list[str]:
         return [] if in_chat else [f"--from-name={req['boss']}"]
 
-    def call(args):
+    def call(args: Iterable[str]) -> EntryOut:
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "result.json")
             p = run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch.py"), *args, "--result", out], cwd=cwd, env=env,
                     stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            value: EntryOut
             try:
                 value = json.loads(pathlib.Path(out).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 value = {}
         return {**value, "rc": p.returncode, "said": (p.stdout + p.stderr).strip()}
 
-    def ask(req, check):
+    def ask(req: AskRequest, check: bool) -> EntryOut:
         head = "+++\ntitle = " + json.dumps(req["title"], ensure_ascii=False) + "\n+++\n"
         # 値は「--名前=値」の 1 つの要素で渡す（- で始まる本文や名前を、argparse がオプションと読まない）
         args = [f"--ask={req['to']}", "--text=" + head + (req.get("text") or ""), *boss(req), f"--via={req['via']}", f"--id={req['id']}"]
-        args += [f"--{k}={req[k]}" for k in ("under", "area", "assignee") if req.get(k)]
+        args += [f"--{k}={v}" for k, v in (("under", req.get("under")), ("area", req.get("area")), ("assignee", req.get("assignee"))) if v]
         args += ["--single"] if req.get("single") else []
         return call(args + (["--dry-run"] if check else []))
 
-    def note(req):
+    def note(req: NoteRequest) -> EntryOut:
         return call([f"--note={req['task']}", f"--text={req['text']}", *boss(req), f"--via={req['via']}", f"--id={req['id']}"])
 
-    def settle(req):
+    def settle(req: SettleRequest) -> EntryOut:
         said = ["--answer", f"--text={req['answer']}"] if req.get("answer") else [f"--text={req['why']}"] if req.get("why") else []
         return call(["--settle", req["question"], *boss(req), f"--via={req['via']}", *said])
 
     return api_core.Entries(ask, note, settle)
 
 
-def commands(a, ports):
+def commands(a: argparse.Namespace, ports: Ports) -> object:
     """--claim・--heartbeat・--release・--token と、それらとだけ一緒に使う引数の確かめ。"""
     claims = [(op, v) for op, v in (("acquire", a.claim), ("renew", a.heartbeat), ("release", a.release)) if v is not None]
     if len(claims) > 1:
@@ -106,7 +118,7 @@ def commands(a, ports):
     return _token(a) if a.token is not None else routing.NEXT
 
 
-def mcp(a, ports):
+def mcp(a: argparse.Namespace, ports: Ports) -> object:
     """--mcp。"""
     if not a.mcp:
         return routing.NEXT
@@ -115,7 +127,7 @@ def mcp(a, ports):
                                                                          env=ports.env, spawn=mcp_stdio.spawn))
 
 
-def _claim(a, ports, op, tid):
+def _claim(a: argparse.Namespace, ports: Ports, op: str, tid: str) -> int:
     """--claim・--heartbeat・--release（設計の 3 の「タスクを取る（claim）」）。取り手は local/<--claimant>。"""
     if not a.claimant:
         print("止めた: --claimant <名前> が要る（既定は置かない。書き忘れた 2 本が同じ名前で取り合いに勝たないため）")
@@ -137,7 +149,7 @@ def _claim(a, ports, op, tid):
     return 2 if code in (400, 404) else 1
 
 
-def _token(a):
+def _token(a: argparse.Namespace) -> int:
     """--token new <名前> --scope <範囲> / --token revoke <名前>（設計の 3 の「認証」）。"""
     path = api_tokens.tokens_path()
     verb, rest = a.token[0], a.token[1:]

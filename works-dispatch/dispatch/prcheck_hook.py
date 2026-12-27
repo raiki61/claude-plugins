@@ -11,10 +11,13 @@ draft でない `gh pr create`・レビュアーを頼む `gh pr edit --add-revi
 フック自身の誤りは会話を止めずに stderr に 1 行出す。
 """
 
+from __future__ import annotations
+
 import os
 import pathlib
 import re
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import config  # noqa: E402
@@ -27,13 +30,20 @@ import shellread  # noqa: E402
 from nodes import land, tree  # noqa: E402
 from ports import chat  # noqa: E402
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+    from companytypes import LandRules
+    from delivertypes import HandedCall
+    from gittypes import Git
+    from porttypes import Gh, Payload
+
 # gh pr ready・gh pr edit のオプションのうち値を取らない物（ほかは次の語を値に取る。PR を指す位置の引数と見分けるため）
 FLAGS = {"--undo", "--remove-milestone", "-h", "--help"}
 API_PR = re.compile(r"/pulls/(\d+)/requested_reviewers")
 WRITE_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
 
 
-def _positional(args):
+def _positional(args: Sequence[str]) -> str | None:
     """args（gh pr <サブコマンド> の後ろ）の最初の位置の引数（PR の番号・URL・ブランチの名前）。値を取るオプションの値は飛ばす。無ければ None。"""
     skip = False
     for i, w in enumerate(args):
@@ -51,7 +61,7 @@ def _positional(args):
     return None
 
 
-def _calls_of_gh(words):
+def _calls_of_gh(words: Sequence[str]) -> list[HandedCall]:
     """1 つのコマンドの語の並びから、PR を人に渡す gh の呼び出しの並び（handed の 1 件の形）。"""
     at = shellread.command_at(words)
     if at is None or shellread.name_of(words[at]) != "gh":
@@ -73,13 +83,13 @@ def _calls_of_gh(words):
     return []
 
 
-def handed(command):
+def handed(command: str) -> list[HandedCall]:
     """コマンドの字のうち、PR を人に渡す gh の呼び出しの並び。1 件は {"kind": ready・create・reviewer, "target": PR の番号・URL・
     ブランチの名前（無ければ今のブランチ）, "repo": --repo の値, "base": gh pr create のマージ先, "head": gh pr create の --head}。"""
     return [c for words in shellread.commands(command) for c in _calls_of_gh(words)]
 
 
-def _tip(place, call, g=gitx, gh=ghx):
+def _tip(place: str, call: HandedCall, g: Git = gitx, gh: Gh = ghx) -> tuple[str, str]:
     """渡す PR の (先頭の commit, メインブランチの ref)。gh pr create は作業場の先頭と --base（無ければ origin の既定のブランチ）、
     ほかは PR を gh で読む。読めなければ ValueError（訳）。"""
     if call["kind"] == "create":
@@ -104,13 +114,15 @@ def _tip(place, call, g=gitx, gh=ghx):
     return head, f"origin/{base}"
 
 
-def _rules(place, attrs: deptattrs.Attrs, g):
+def _rules(place: str, attrs: deptattrs.Attrs, g: Git) -> LandRules:
     """place の会社の形の [land] の決まりを、部署の役で読む（land.read_rules の形。--land が読むのと同じ会社の形と役）。"""
-    info = tree.read_info(gitx.root_of(g.common_dir(place)), config.folder_of(attrs.config, os.environ), g)
+    common = g.common_dir(place)
+    assert common is not None   # 役の属性が在る場所は git の作業場
+    info = tree.read_info(gitx.root_of(common), config.folder_of(attrs.config, os.environ), g)
     return land.read_rules(info.get("path"), attrs.role, info.get("text"))
 
 
-def verdict(payload, g=gitx, gh=ghx, checker=landgate.run_check):
+def verdict(payload: Payload, g: Git = gitx, gh: Gh = ghx, checker: prcheck.Checker = landgate.run_check) -> str | None:
     """止める訳（会話に見せる文）。止めなければ None。"""
     calls = handed(chat.tool_command(payload))
     place = payload.get("cwd") or os.getcwd()
@@ -122,18 +134,21 @@ def verdict(payload, g=gitx, gh=ghx, checker=landgate.run_check):
     if rules["problems"]:
         return "\n".join(["works-dispatch: 会社の形の [land] を読めず、PR を人に渡す前の確かめ（pr_check）が要るか分からないので止めた"]
                          + [f"- {p}" for p in rules["problems"]])
-    for call in calls if rules["pr_check"] else ():
+    check = rules["pr_check"]
+    if not check:
+        return None
+    for call in calls:
         try:
             head, base = _tip(place, call, g, gh)
         except ValueError as e:
             return f"works-dispatch: PR を人に渡す前の確かめ（会社の形の [land] の pr_check）にかける commit が分からないので止めた: {e}"
-        ok, said = prcheck.result(rules["pr_check"], place, base, head, checker)
+        ok, said = prcheck.result(check, place, base, head, checker)
         if not ok:
             return f"works-dispatch: 部署が PR を人に渡す前の確かめが通らないので止めた（--land の取り込み方 pr と同じ決まり）\n{said}"
     return None
 
 
-def main(stdin=sys.stdin):
+def main(stdin: typing.IO[str] = sys.stdin) -> int:
     return chat.pre_tool_hook(verdict, "PR を人に渡す前の確かめのフック", stdin)
 
 

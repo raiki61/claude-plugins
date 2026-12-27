@@ -4,6 +4,8 @@
 wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import pathlib
@@ -22,6 +24,10 @@ import wakemark
 import wakenames
 from nodes import deliver, provision, role, tree, wake
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from waketypes import Ending, Restart, Spawn, WakeEdge, WakePlan
+
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 RUN = procx.command_text((sys.executable, DISPATCH_PY))   # roster.RUN と同じ字
@@ -34,11 +40,11 @@ class Spawner:
     """コマンドを会話から切り離して走らせる口: 処理を起動する spawn・出力のファイルの名前に付ける時刻 now・detached の殻で走らせるか detach
     （None なら、POSIX で本物の Popen のとき）。"""
 
-    spawn: typing.Any = subprocess.Popen
-    now: typing.Callable = time.time
-    detach: typing.Any = None
+    spawn: Spawn = subprocess.Popen
+    now: Callable[[], float] = time.time
+    detach: bool | None = None
 
-    def run_logged(self, argv, folder, label, cwd):
+    def run_logged(self, argv: Sequence[str], folder: str, label: str, cwd: str) -> tuple[str, Ending]:
         """argv を会話から切り離して走らせ、出力を folder/<label の英数字>-<秒>.log に残す（殻で走らせるなら、終わりの値を .done に書く）。
         (出力のファイル, 終わりを見る口〔殻なら _DoneFile、そうでなければ spawn の返り値〕)。走らせられなければ OSError。"""
         out = os.path.join(folder, f"{''.join(c for c in label if c.isalnum())}-{int(self.now())}.log")
@@ -53,11 +59,12 @@ class Spawner:
             return out, self.spawn(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
 
 
-def retire_later(got, attrs: deptattrs.Attrs, spawner=Spawner()):
+def retire_later(got: WakePlan, attrs: deptattrs.Attrs, spawner: Spawner = Spawner()) -> bool:
     """終わりと印した畳む部署（--done）の印を外し、dispatch.py --retire <会社/部署> を会話から切り離して裏で走らせる（spawner）。走らせたら True。
     走らせられなければ、残った訳を属性に書いて False（印は外したまま。打ち直しはしない）。detached の殻で走らせたときは、
     終わりの値を .done に書く（0 でなければ --tree と --todo が出す。health.py）。"""
     name = attrs.name
+    assert name is not None   # 名前の無い場所には待ち受けを張らない（wake_hook.plan）
     argv = ([sys.executable, "-u", DISPATCH_PY, "--retire", f"{got['company']}/{name}"]
             + (["--config", attrs.config] if attrs.config else []))
     provision.mark(got["cwd"], got["root"], {wakenames.FINISHED: None}, gitx)
@@ -77,7 +84,7 @@ class UntieError(Exception):
     """untie が回す先（会社と既定の役）を決められない。訳は待ち受けがログに残す（loose）。"""
 
 
-def untie(got, edges, spawner=Spawner(), env=os.environ):
+def untie(got: WakePlan, edges: Sequence[WakeEdge], spawner: Spawner = Spawner(), env: Mapping[str, str] = os.environ) -> tuple[str, Ending] | None:
     """回答待ちの輪（knot の返り）をほどく: 先頭のタスクを、積まれた部署の会社に、積まれた部署の受け持ちの名前を付けた作業の部署を
     立てて、dispatch.py --take <タスク番号> --ask <会社>/<既定の役> --task <受け持ち>：<タスク番号の末尾> --branch work/ask-<タスク番号の末尾> で回す
     （ブランチ名は、在るブランチとぶつかれば gitx.ask_branch の次の候補）
@@ -121,7 +128,7 @@ def untie(got, edges, spawner=Spawner(), env=os.environ):
     return ask_id, waiter
 
 
-def restart_first(got, key, light=True, spawner=Spawner(), clock=wake.Clock()):
+def restart_first(got: WakePlan, key: str, light: bool = True, spawner: Spawner = Spawner(), clock: wake.Clock = wake.Clock()) -> bool:
     """dispatch.py --move <会社/部署> --if-changed を会話から切り離して走らせ、終わるまで待つ。--move がこの会話を止めて起動し直したら
     True（新しい会話の待ち受けがタスクを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
     company.restart-kept に残し、False（この会話にタスクを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
@@ -131,6 +138,7 @@ def restart_first(got, key, light=True, spawner=Spawner(), clock=wake.Clock()):
     light が偽（区切りでなく文脈も長い、ターンの終わりの移す段）なら --mid-task を付ける。"""
     attrs = placeattrs.read(got["cwd"])
     name = attrs.name
+    assert name is not None   # 名前の無い場所には待ち受けを張らない（wake_hook.plan）
     argv = ([sys.executable, "-u", DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
             + ([] if light else ["--mid-task"])   # 移す費用の安い時でなければ、--if-changed は使用率の目安の腕で移さない（wake_move.light）
             + (["--config", attrs.config] if attrs.config else []))   # -u: 途中で止まっても、そこまでの出力を残す
@@ -158,18 +166,18 @@ class Runs:
     """ターンの終わりの確かめの段が、dispatch.py を走らせる口。spawn は --retire を起動する口（retire_later に渡す）、restart は起動し直す口
     （restart_first）、unknot は回答待ちの輪をほどく口（untie。(席, 輪のタスクの並び) を受ける）。"""
 
-    spawn: typing.Callable = subprocess.Popen
-    restart: typing.Callable = restart_first
-    unknot: typing.Callable = untie
+    spawn: Spawn = subprocess.Popen
+    restart: Restart = restart_first
+    unknot: Callable[[WakePlan, Sequence[WakeEdge]], tuple[str, Ending] | None] = untie
 
 
 class _DoneFile:
     """切り離して走らせたコマンドの終わりを、殻が書く終わりの値のファイルで見る（Popen の poll と同じ形。数でない値は 1）。"""
 
-    def __init__(self, path):
+    def __init__(self, path: str) -> None:
         self.path = path
 
-    def poll(self):
+    def poll(self) -> int | None:
         try:
             text = pathlib.Path(self.path).read_text(encoding="utf-8").strip()
         except OSError:

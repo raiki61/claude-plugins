@@ -2,13 +2,20 @@
 引き継ぐ。会話の一覧や起動は claudex.py。
 """
 
+from __future__ import annotations
+
 import json
 import os
+import typing
 
 from kit import filex
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from talktypes import Project
 
-def trust_file(config_dir, env):
+
+def trust_file(config_dir: str | None, env: Mapping[str, str]) -> str:
     """Claude Code がフォルダの信頼を記録するファイル（全体の設定のファイル .claude.json）。
     CLAUDE_CONFIG_DIR を入れて起動するなら <そのフォルダ>/.claude.json、入れなければ ~/.claude.json
     （2026-10-14 にローカルの 4 アカウントで、信頼したフォルダの記録がこの形で分かれているのを見た）。"""
@@ -18,16 +25,16 @@ def trust_file(config_dir, env):
     return os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude.json")
 
 
-def _same_folder(a, b):
+def _same_folder(a: str, b: str) -> bool:
     """2 つのパスが同じフォルダか。Claude Code が .claude.json の projects に書く字は、区切りや記号のリンクの解き方が dispatch の
     持つ字と違うことがある（Windows は区切りを / で書き、dispatch は逆スラッシュで書いた物を持つ。macOS の /tmp は
     /private/tmp の記号のリンク）。リンクを解き、OS の決まりで大文字小文字と区切りを揃えて比べる。"""
-    def norm(p):
+    def norm(p: str) -> str:
         return filex.folded(os.path.expanduser(p))
     return norm(a) == norm(b)
 
 
-def _project(projects, folder):
+def _project(projects: Mapping[str, Project], folder: str) -> tuple[str | None, Project | None]:
     """projects の中の、そのフォルダの (鍵, 項目)。字が同じ物を先に、無ければ同じフォルダを指す物（_same_folder）。無ければ (None, None)。"""
     if folder in projects:
         return folder, projects[folder]
@@ -37,14 +44,14 @@ def _project(projects, folder):
     return None, None
 
 
-def key_like(found_key, path):
+def key_like(found_key: str | None, path: str) -> str:
     """新しく書く鍵の字を、見つけた鍵（Claude Code が書いた物）の区切りに揃える（Windows で / の物なら / にする）。"""
     if found_key and "/" in found_key and "\\" not in found_key and "\\" in path:
         return path.replace("\\", "/")
     return path
 
 
-def inherit_trust(path_of_file, source, clone, vouchers=()):
+def inherit_trust(path_of_file: str, source: str, clone: str, vouchers: Iterable[str] = ()) -> str:
     """元の clone が信頼済みなら、そこから作った作業場（clone は、元の clone の worktree のパス）にも信頼の印を付ける。結末の語を返す:
     inherited（付けた）・already（もう付いている）・source_untrusted（元が信頼されていない。確認がふつうに出る）・no_file。
 
@@ -85,7 +92,7 @@ def inherit_trust(path_of_file, source, clone, vouchers=()):
     return "inherited"
 
 
-def is_trusted(path_of_file, folder):
+def is_trusted(path_of_file: str, folder: str) -> bool:
     """そのアカウントがフォルダ（リポジトリのルート）を信頼済みか。ファイルが読めなければ偽。"""
     try:
         with open(path_of_file, encoding="utf-8") as f:

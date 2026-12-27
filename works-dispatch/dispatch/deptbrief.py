@@ -2,14 +2,20 @@
 どれを部署に言うか。部署を立てる段の並び（deptstart.py）は持たない。deptstart.py から分けた（タスク 2a3479）。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import shlex
+import typing
 from collections.abc import Callable
 
 import roster
 
+if typing.TYPE_CHECKING:
+    from depttypes import TalkRef
 
-def contact(caller, account, run=roster.RUN):
+
+def contact(caller: TalkRef, account: str, run: str = roster.RUN) -> str:
     """サブエージェントの最初の文の後ろに書き足す、連絡の道の 1 文。呼んだ会話と同じアカウントで、その名前が分かれば SendMessage。
     アカウントが違うと SendMessage が届かない（2026-10-16 に持ち主のローカルで、別のアカウントの会話どうしで両方向とも
     「No agent named … is reachable」になり、各会話の一覧にも同じアカウントの会話しか出なかった）ので、タスク番号を通す --say で
@@ -29,10 +35,10 @@ class Brief:
     """部署に最初に送る文の材料。path はタスクのファイル。None（PR の部署。prdept.open_pr）なら最初の文を付けずに起動し、/catchup は開く回が窓に
     打つ。tail は連絡の道の文の代わりを、起動する会話のアカウントの dispatch.py を起動する字から組む関数（--ask は結果報告のコマンドでの返し方。
     deliver.tail に要る項目を結んだ物）。None なら連絡の道の文（contact）。"""
-    path: str = None
-    tail: Callable = None
+    path: str | None = None
+    tail: Callable[[str], str] | None = None
 
-    def text(self, caller, account, run=roster.RUN):
+    def text(self, caller: TalkRef, account: str, run: str = roster.RUN) -> str | None:
         """送る文（1 行。path が None なら None）。caller は呼んだ会話、account は起動するアカウント。コマンドの字（run）は、立てる側でなく
         起動するアカウントの置き場で組む（立てる側の置き場のパスを、別のアカウントの部署に渡さない。タスク 0e4a5d）。
         「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""
@@ -40,7 +46,7 @@ class Brief:
             return None
         return f"作業のタスクです。{self.path} を読んで進めてください。" + (self.tail(run) if self.tail else contact(caller, account, run))
 
-    def route(self, caller, account):
+    def route(self, caller: TalkRef, account: str) -> str:
         """連絡の道を人に見せる語（結末の行と --dry-run の出力）。"""
         if self.tail:
             return "結果報告のコマンドで依頼元の窓へ"

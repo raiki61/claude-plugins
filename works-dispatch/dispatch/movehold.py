@@ -3,10 +3,13 @@
 待っている間に部署か窓口が消えたか・会話が動き出したかを見る。起動し直す所は movelaunch、会話の終え方は movestop が持つ。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import pathlib
 import sys
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ports import chat  # noqa: E402
@@ -20,6 +23,14 @@ import movetext  # noqa: E402
 import wakemark  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, wake  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+    from companytypes import Department
+    from movetypes import CompanyRoot, WaitAgain, Watched
+    from taskcore.viewtypes import LogRow
+    from vendor.multi_account_lib.ranking import Row
+    from wiring import Ports
 
 
 # --if-limited が移さずに待つとき、次に見直すまでの最短と最長の秒。最短はフックが続けて走らない間（limit_hook.AGAIN）と同じにする
@@ -41,19 +52,19 @@ class Waiting:
     None）、notes は先に出す注記の並び。"""
     target: movestop.Target
     token: str | None
-    notes: list
+    notes: list[str]
 
-    def say(self, line):
+    def say(self, line: str) -> None:
         """注記と 1 行を出す。"""
         print("\n".join(self.notes + [line]))
 
 
-def watched(dept, company):
+def watched(dept: Department, company: CompanyRoot) -> Watched:
     """待つ部署か窓口の、待った後に消えたかを見る値（gone に渡す）。"""
     return {"place": dept["path"], "root": company["root"], "name": dept["attrs"].name or dept.get("branch")}
 
 
-def gone(held, token, ports):
+def gone(held: Watched, token: str, ports: Ports) -> int | None:
     """待っている部署か窓口が消えた（作業場が無いか、部署の属性 company.role が無い）なら、ログに kind moved・status skipped で訳を
     残して 0。待ちの印（company.limit-hold）がもう token でなければ、_once と同じく何もせずに 0。居て印もそのままか、作業場の属性を
     読めなければ None（読めないのは一時の誤りと見て待ち続ける）。宛先は herdr の一覧から引くので、畳まれた部署は引けず、その誤りを
@@ -77,7 +88,9 @@ def gone(held, token, ports):
         why = "作業場が無い"
     detail = f"待つのをやめた: 待っている間に {held['name']} が消えた（{why}。畳まれたか片付けられた）"
     try:
-        deliver.log(deliver.inbox_of(ports.git.common_dir(held["root"])),
+        common = ports.git.common_dir(held["root"])
+        assert common is not None, f"{held['root']} の git の場所を読めない"
+        deliver.log(deliver.inbox_of(common),
                     {"kind": "moved", "at": ports.now(), "name": held["name"], "path": place, "from": None, "to": None,
                      "why": GONE, "status": "skipped", "detail": detail})
     except Exception as e:   # noqa: BLE001
@@ -86,7 +99,7 @@ def gone(held, token, ports):
     return 0
 
 
-def pane_of(dept, ports):
+def pane_of(dept: Department, ports: Ports) -> str | None:
     """止まった会話の居るペイン。窓口は属性の会話の居るペイン、部署は会話の居る窓（convos.live_window）。無ければ None。"""
     if dept.get("head_office"):
         sid = dept["attrs"].session
@@ -94,12 +107,12 @@ def pane_of(dept, ports):
     return convos.live_window(dept, ports)
 
 
-def stay(w, pane, ports):
+def stay(w: Waiting, pane: str | None, ports: Ports) -> int | WaitAgain | None:
     """待った後に、窓の会話に手を出さない訳が在れば、その終わり方（会話が動いていれば待つのをやめて 0、入力フィールドに字が在れば
     待ち直す）。手を出してよければ None。窓を読めなければ term.Error。"""
     if pane is None:
         return None
-    status = (ports.term.agent(pane) or {}).get("agent_status")
+    status = ports.term.agent(pane).get("agent_status")
     if status in movestop.BUSY:
         _unhold(w, ports)
         w.say(f"待つのをやめた: {w.target.where} の会話はもう動いている（{status}）")
@@ -115,7 +128,7 @@ def stay(w, pane, ports):
     return None
 
 
-def _unhold(w, ports):
+def _unhold(w: Waiting, ports: Ports) -> None:
     """待ちの印がまだこの処理の字なら外す（後から待ち始めた --move の字は消さない）。"""
     try:
         now_mark = ports.attrs(w.target.dept["path"]).limit_hold
@@ -125,19 +138,19 @@ def _unhold(w, ports):
         w.target.mark({wakenames.LIMIT_HOLD: None}, ports)
 
 
-def _tries(inbox, place, now):
+def _tries(inbox: str, place: str, now: float) -> int:
     """この場所で、続きの知らせを渡そうとした最近（LONGEST の 3 倍の間）の回数。続きの知らせの後もまた断られ続けるときに、待つ間を延ばす。"""
     return sum(1 for r in deliver.records(inbox) if r.get("kind") == "nudged" and r.get("why") == GONE_ON
                and r.get("place") == place and isinstance(r.get("at"), (int, float)) and now - r["at"] < 3 * LONGEST)
 
 
-def hold(w, ports, ranked, mine, why):
+def hold(w: Waiting, ports: Ports, ranked: Sequence[Row], mine: Row | None, why: str) -> WaitAgain:
     """--if-limited で移さずに待つ（w は Waiting、mine は今のアカウントの見立て）。初めて待つ（w.token が None）ときは、待ちの印（company.limit-hold）をこの処理の字で書き（前に待って
     いた処理は、印が替わったのを見てやめる）、ログに kind moved・status waiting で残す。{"until", "token"}。"""
     company, dept, token = w.target.company, w.target.dept, w.token
     attrs = dept["attrs"]
     now = ports.now()
-    inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
+    inbox = w.target.inbox(ports)
     # 続きの知らせの後もまた断られ続ける（使用率の控えに出ない上限など）なら、渡す間を 2 倍ずつ延ばす（LONGEST まで）
     until = min(max(accounts.next_look(ranked, now, WAIT), now + WAIT * 2 ** _tries(inbox, dept["path"], now)), now + LONGEST)
     if token is None:
@@ -151,7 +164,7 @@ def hold(w, ports, ranked, mine, why):
     return {"until": until, "token": token, "held": watched(dept, company)}
 
 
-def go_on(w, talks, mine):
+def go_on(w: Waiting, talks: convos.Talks, mine: Row) -> int | WaitAgain:
     """待った後に、止まった会話（部署か窓口。w は Waiting）へ続きの知らせ（GO_ON）を渡す。窓には打たず（持ち主 2026-11-01「herdrが逆に直でうたれると
     まずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）、宛先「会社/名前」へのログの知らせ（kind say）で置き、待ち受けに渡させる
     （_hand_go_on）。知らせは待ちの印の字（w.token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに
@@ -163,9 +176,9 @@ def go_on(w, talks, mine):
     waiting = stay(w, pane, ports)
     if waiting is not None:
         return waiting
-    inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
+    inbox = w.target.inbox(ports)
     ask = attrs.ask if attrs.ask and attrs.delivered != attrs.ask else None
-    row = {"id": ask, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane, "why": GONE_ON}
+    row: LogRow = {"id": ask, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane, "why": GONE_ON}
     place = ports.git.git_dir(dept["path"])
     if attrs.name and place:
         to = wakenames.address(company["name"], attrs.name)
@@ -187,7 +200,7 @@ def go_on(w, talks, mine):
     return 0
 
 
-def _hand_go_on(dept, talks, pane, spot, to):
+def _hand_go_on(dept: Department, talks: convos.Talks, pane: str | None, spot: wakequeue.Spot, to: str) -> tuple[str, str]:
     """ログに置いた続きの知らせを渡す待ち受けが、宛先 to に居る形にする。(ログの status, 言葉)。誤りで終わったターンでは Stop のフックが
     走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し（convos.revive）、居れば裏の会話を止めて
     attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。窓口は手前の会話で裏で起動し直せないので、

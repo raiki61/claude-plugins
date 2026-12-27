@@ -10,14 +10,24 @@
 判断役が何もしなければ、列は今までどおり申し出た順に通る。
 """
 
+from __future__ import annotations
+
 import dataclasses
 import os
 import time
+import typing
 
 import config
 from kit import filex
 import gitx
 from nodes import batch, land, landqueue, tree
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from gittypes import Git
+    from wiring import Ports
+
+    Files = set[str] | typing.Literal["no-branch"] | None   # 札のブランチが変えたファイル（_changed_files）
 
 SHOWN = 5   # 重なるファイルを名前で出す数
 NO_QUEUE = "会社の形の [land] に queue が無い"
@@ -33,13 +43,13 @@ class Line:
     limit: int = 1
 
 
-def place(repo, ports, config_path):
+def place(repo: config.Repo, ports: Ports, config_path: str | None) -> tuple[str | None, str | None]:
     """(列の置き場, 会社の形に書いたメインブランチ〔無ければ None〕) か、読めなければ (None, 訳)。--queue-run（queuerun.py）も同じ置き場を使う。"""
     got, why = _rules(repo, ports, config_path)
     return (None, why) if got is None else (got.queue, got.main)
 
 
-def _rules(repo, ports, config_path):
+def _rules(repo: config.Repo, ports: Ports, config_path: str | None) -> tuple[Line, None] | tuple[None, str]:
     """(列〔Line〕, None) か、読めなければ (None, 訳)。"""
     g = ports.git
     info = tree.read_info(repo.source, config.folder_of(config_path, os.environ),
@@ -49,10 +59,12 @@ def _rules(repo, ports, config_path):
         return None, "取り込みの決まりが読めない: " + " / ".join(rules["problems"])
     if not rules["queue"]:
         return None, NO_QUEUE
-    return Line(os.path.join(g.common_dir(repo.source), rules["queue"]), rules["main"], rules["batch"]), None
+    common = g.common_dir(repo.source)
+    assert common is not None   # 代表の clone なので git の場所
+    return Line(os.path.join(common, rules["queue"]), rules["main"], rules["batch"]), None
 
 
-def write(queue, names):
+def write(queue: str, names: Sequence[str]) -> None:
     """入れる順 names を order に書く（途中で読まれても半端な中身を見せないよう、置き換えで書く）。names が空なら消す。"""
     path = os.path.join(queue, landqueue.ORDER)
     if not names:
@@ -62,13 +74,13 @@ def write(queue, names):
     filex.replace(path, "# 判断役が --land-order で書いた入れる順（上から先に入る）\n" + "".join(n + "\n" for n in names))
 
 
-def rows(line, source, g, now=None):
+def rows(line: Line, source: str, g: Git, now: float | None = None) -> list[str]:
     """待っている札ごとの行の並び（今の入れる順）。line は列（Line。main は決まった物）で、束の上限が 2 以上なら次の束に入る見込みの札に印を添える。"""
     now = time.time() if now is None else now
     queue = line.queue
     names = landqueue.alive(queue) if os.path.isdir(queue) else []
     nxt = batch.upcoming([(n, landqueue.who(queue, n)) for n in names[1:]], line.limit, landqueue.suspects(queue)) if line.limit > 1 else []
-    seen = {}
+    seen: dict[str, tuple[tuple[str, str] | None, Files]] = {}
     for n in names:
         w = landqueue.who(queue, n)
         seen[n] = (w, _changed_files(g, source, line.main, w))
@@ -86,7 +98,7 @@ def rows(line, source, g, now=None):
     return out
 
 
-def _changed_files(g, source, main, w):
+def _changed_files(g: Git, source: str, main: str | None, w: tuple[str, str] | None) -> Files:
     """名乗り w のブランチが origin/main から変えたファイルの集合。名乗りにブランチが無ければ "no-branch"、読めなければ None。"""
     if not (w and w[1]):
         return "no-branch"
@@ -96,7 +108,7 @@ def _changed_files(g, source, main, w):
         return None
 
 
-def _waited_minutes(n, now):
+def _waited_minutes(n: str, now: float) -> int | None:
     """札 n が列で待った分。札の名前から読めなければ None。"""
     try:
         return int((now - int(n[:20]) / 1e9) // 60)
@@ -104,7 +116,7 @@ def _waited_minutes(n, now):
         return None
 
 
-def _file_bits(n, files, seen):
+def _file_bits(n: str, files: Files, seen: Mapping[str, tuple[tuple[str, str] | None, Files]]) -> list[str]:
     """札 n の変えたファイルの注記（読めない・件数・ほかの待ちとの重なり）。"""
     if files == "no-branch":
         return ["名乗りにブランチが無い（変えたファイルを読めない）"]
@@ -118,7 +130,7 @@ def _file_bits(n, files, seen):
     return bits
 
 
-def main(repo, names, ports, config_path=None):
+def main(repo: config.Repo, names: list[str], ports: Ports, config_path: str | None = None) -> int:
     """--land-order [部署 ...]。名前が無ければ列を出し、有れば入れる順を書き、`-` だけなら消す。"""
     if "-" in names and names != ["-"]:
         print("止めた: - は指定を消すときに 1 つだけ渡す（ほかの名前と混ぜない）")
@@ -130,7 +142,7 @@ def main(repo, names, ports, config_path=None):
         return 1
 
 
-def _main(repo, names, ports, config_path):
+def _main(repo: config.Repo, names: list[str], ports: Ports, config_path: str | None) -> int:
     line, why = _rules(repo, ports, config_path)
     if line is None:
         print(f"止めた: {why}" + ("（列が無いので、入れる順は打った順に決まる）" if why == NO_QUEUE else ""))

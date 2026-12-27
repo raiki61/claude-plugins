@@ -1,10 +1,19 @@
 """--tree の人の読む形（会社・受ける仕事・窓口・部署の行）と、窓に会話が居ない部署の添え字（away_note）。会社と部署を組み立てるのは nodes/tree.py で、ここは組み立てた物を字にするだけ。"""
 
+from __future__ import annotations
+
+import typing
+
 import deptattrs
 import rolelaunch
 from kit import timex
 from nodes import role, tree
 from ports import term
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+    from companytypes import Company, Department, Skill, ToolRow
+    from stucktypes import DeptState
 
 
 # 回答待ちのタスクが順番待ちを止めている訳（--tree の行と --nudge の stuck_why の字。{0} はタスク番号、{1} は --wait の訳）
@@ -15,12 +24,12 @@ WAIT_BLOCKS = "回答待ちのタスク {0}（{1}）を持ったまま順番待�
 STUCK = ("stalled", "wait_blocks", "held")
 
 
-def _state(d):
+def _state(d: Department) -> tuple[str, DeptState]:
     """部署の形 (種類, 値)（treeasks.annotate が置いた dept_state）。置かれていなければ何も出さない fine。"""
-    return d.get("dept_state") or ("fine", {})
+    return d.get("dept_state") or ("fine", {"task": None, "waiting": False, "waiting_why": None, "away": False, "queue": 0})
 
 
-def away_note(d):
+def away_note(d: Department) -> str:
     """窓は在るのに会話が居ない部署の「窓 あり」に添える字（ほかは空の字）。部署の形（dept_state）から、--nudge のすること
     （nudges.nudge が同じ形で引く手）を言う:
     - 順番待ちが止まっていれば（STUCK）、--nudge が attach で戻す（unstick.wake_stuck）。結果報告していないタスクが回答待ちなら、戻った会話の
@@ -46,14 +55,15 @@ def away_note(d):
     return "・会話が居ない（受けたタスクは結果報告済みなので attach で戻さなくてよい。次の --ask が戻してから頼む）"
 
 
-def _skill_line(s):
+def _skill_line(s: Skill) -> str:
     """受ける仕事 1 件の行。"""
+    start = s.get("start")
     return (f"  受ける仕事: {s['name']}" + (f"（{s['description']}）" if s["description"] else "")
             + (f" → {s['role']}" if s["role"] else "")
             + "".join(f"  {k} {s[k]}" for k in ("model", "effort") if s.get(k))
             + (f"  先に使うアカウント {s['account_wish']}" if s.get("account_wish") else "")
-            + (f"  起動方法: {(s['start']['every'] + ' ごとか') if s['start']['every'] else ''}--start"
-               f"、{s['start']['report_to']} に返す" if s.get("start") else "")
+            + (f"  起動方法: {(start['every'] + ' ごとか') if start['every'] else ''}--start"
+               f"、{start['report_to']} に返す" if start else "")
             + (f"（前 {timex.when(s.get('last_started'))}・次 {timex.when(s.get('next_start'))}）"
                if "next_start" in s else "")
             + (f"  {s['lifetime']}" if s.get("lifetime") else "")
@@ -61,10 +71,10 @@ def _skill_line(s):
             + (f"  宛て方 {s['ask']}" if s.get("ask") else ""))
 
 
-def _desk_lines(c):
+def _desk_lines(c: Company) -> list[str]:
     """窓口の行（無ければ空の並び）。"""
-    if c.get("desk"):
-        desk = c["desk"]   # model・effort はこの会社の本社の窓口だけ（ほかの会社が兼ねる窓口は、その会社の行に出る）
+    desk = c.get("desk")
+    if desk:   # model・effort はこの会社の本社の窓口だけ（ほかの会社が兼ねる窓口は、その会社の行に出る）
         return [f"  窓口: {desk['name']}（受ける仕事に当たらない件・部署をまたぐ件）"
                 + ("".join(f"  {k} {desk[k] or '既定'}" for k in ("model", "effort")) if "model" in desk else "")
                 + f"  宛て方 {desk['ask']}"]
@@ -73,14 +83,14 @@ def _desk_lines(c):
     return []
 
 
-def _tool_line(t):
+def _tool_line(t: ToolRow) -> str:
     """ツール 1 件の行。"""
     return (f"  ツール: {t['role']}/{t['name']}" + (f"（{t['title']}）" if t["title"] else "")
             + f"  片づかなければ {t['fallback_role']} に回す"
             + (f"（先に使うアカウント {t['account']}）" if t.get("account") else "") + f"  外れ {t['misses']} 回")
 
 
-def _stuck_text(kind, x):
+def _stuck_text(kind: str, x: DeptState) -> str | None:
     """順番待ちが止まっている部署（部署の形が STUCK）の、--tree の訳。ほかは None。"""
     if kind == "stalled" and x["seat_vacant"]:
         return ("渡す待ち受けが居ない（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"
@@ -92,7 +102,7 @@ def _stuck_text(kind, x):
     return f"渡さずに待っている（{x['why']}）" if kind == "held" else None
 
 
-def _queue_field(d):
+def _queue_field(d: Department) -> str:
     """部署の順番待ちのフィールド（止まっていれば、その訳と動かし方を添える）。"""
     kind, x = _state(d)
     stuck = _stuck_text(kind, x)
@@ -103,15 +113,15 @@ def _queue_field(d):
             + (f"  ! {stuck}（--nudge {d['name'] or d['branch']} {how}）" if stuck else ""))
 
 
-def _stuck_fields(d):
+def _stuck_fields(d: Department) -> list[str]:
     """部署の止まりのフィールド（裏の処理を待ったままの会話・畳まれない終わりの印・会話の id の欠け）。"""
     fields = []
-    if d.get("long_wait"):
-        w = d["long_wait"]
+    w = d.get("long_wait")
+    if w:
         fields.append(f"! 裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を待ってターンを終えたまま、"
                       f"{timex.when(w['since'])} から同じタスクで会話が動いていない（待つ処理が終わらない形かを窓で確かめる）")
-    if d.get("finish_stuck"):
-        w = d["finish_stuck"]
+    w = d.get("finish_stuck")
+    if w:
         fields.append(f"! 終わりの印（--done）が有るのに、裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を残した"
                       f"{timex.when(w['since'])} のターンの終わりから畳まれていない（畳む待ち受けが居ない。--retire {d['name'] or d['branch']} で畳む）")
     if d.get("no_talk_id"):
@@ -119,7 +129,7 @@ def _stuck_fields(d):
     return fields
 
 
-def _department_line(d, i, depts):
+def _department_line(d: Department, i: int, depts: Sequence[Department]) -> str:
     """部署 1 件の行（i は depts の中の順番）。"""
     head = "本社" if d["head_office"] else ("└" if i == len(depts) - 1 else "├")
     fields = [tree.STATES[d["state"]] + (f"（会話 {d['sessions']}）" if d["sessions"] > 1 else "")]
@@ -139,7 +149,7 @@ def _department_line(d, i, depts):
     return f"  {head} {d['branch'] or '（ブランチ無し）'}  " + "  ".join(fields)
 
 
-def _ask_lines(c):
+def _ask_lines(c: Company) -> list[str]:
     """動いているタスクの行（無ければ空の並び）。"""
     if not c.get("asks"):
         return []
@@ -150,13 +160,13 @@ def _ask_lines(c):
     return out
 
 
-def lines(companies):
+def lines(companies: Sequence[Company]) -> list[str]:
     """人の読む形。会社ごとに、頭の行・受ける仕事（と宛て方）・窓口・本社・部署の行。"""
     if not companies:
         return [f"{term.NAME} に開いている会社（git のリポジトリ）も、裏の会話も無い"]
     out = []
     for c in companies:
-        where = {"origin": "既定のブランチ", "repo": "リポジトリの中", "settings": "設定の置き場"}.get(c["info_source"])
+        where = {"origin": "既定のブランチ", "repo": "リポジトリの中", "settings": "設定の置き場"}.get(c["info_source"] or "")
         out.append(f"{c['name']}  {c['root']}" + (f"  （会社の情報: {where}）" if where else "  （会社の情報なし）"))
         if c["description"]:
             out.append(f"  {c['description']}")

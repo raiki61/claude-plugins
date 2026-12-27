@@ -13,17 +13,25 @@ checkout など）・乗り換えた先から起動された（HOPPED）とき�
 このプラグインの版を読む plugin_version も置く（同じ置き場の読み方。orders と board に在った同じ処理を寄せた。タスク 4f1797）。
 ほかのプラグイン（tiers・rent-or-buy）の入口を探す plugin_bin も置く（同じ控えの読み方。tierx と rentx に在った同じ処理を寄せた。タスク 8a91a7）。"""
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import typing
+
+if typing.TYPE_CHECKING:
+    from accounttypes import InstallEntry
+    from collections.abc import Mapping, Sequence
+    from _typeshed import StrPath
 
 HOPPED = "WORKS_DISPATCH_HOPPED"   # 乗り換えた先の印（行ったり来たりを止める）
 RECORD = "installed_plugins.json"   # 置き場のルート（<設定のフォルダ>/plugins）の、入れた物の控え
 
 
-def plugin_version(root=None):
+def plugin_version(root: StrPath | None = None) -> str | None:
     """この works-dispatch の版（タスクの行・結果報告・ボードの版。orders と board に在った同じ読み方を 1 か所に寄せた。タスク 4f1797）。plugin.json に version が在ればそれ、無ければ入った置き場のフォルダの名前（Claude Code は version の無い
     プラグインを commit の SHA で版を付け、~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版> に置く。
     https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。どちらも無ければ None（作業場から直に動かすとき）。
@@ -35,20 +43,21 @@ def plugin_version(root=None):
     except (OSError, ValueError, AttributeError):
         got = None
     if got:
-        return got
+        return typing.cast("str", got)   # plugin.json の version は字（Claude Code の決まり）
     return root.name if root.parent.parent.parent.name == "cache" else None
 
 
-def entries_of(record, key):
+def entries_of(record: StrPath, key: str) -> list[InstallEntry]:
     """入れた物の控え record の key（<プラグイン>@<マーケット>）の、installPath の有る物の並び。同じプラグインを user と project の
     両方に入れていれば、アカウント全体に効く user の物を先にする。控えが読めない・形が違えば OSError・ValueError・AttributeError。"""
     with open(record, encoding="utf-8") as f:
         got = (json.load(f).get("plugins") or {}).get(key) or []
-    got = [e for e in (got if isinstance(got, list) else [got]) if isinstance(e, dict) and e.get("installPath")]
-    return sorted(got, key=lambda e: e.get("scope") != "user")
+    # isinstance と installPath の有無を確かめた項目を、読む形として扱う
+    entries = [typing.cast("InstallEntry", e) for e in (got if isinstance(got, list) else [got]) if isinstance(e, dict) and e.get("installPath")]
+    return sorted(entries, key=lambda e: e.get("scope") != "user")
 
 
-def plugin_bin(name, root):
+def plugin_bin(name: str, root: StrPath) -> str | None:
     """root（このプラグインのルート）から見た、ほかのプラグイン name の入口 bin/<name> のパス（無ければ None）。探す順:
     1. リポジトリの checkout の隣の <name>/bin/<name>（試験・開発）
     2. root が置き場（<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>）なら、入れた物の控えが指す、同じマーケットの
@@ -67,11 +76,11 @@ def plugin_bin(name, root):
     return next((str(p) for p in (pathlib.Path(e["installPath"]) / "bin" / name for e in entries) if p.is_file()), None)
 
 
-def _same(a, b):
+def _same(a: StrPath, b: StrPath) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
-def _caller_entries(env, root, key):
+def _caller_entries(env: Mapping[str, str], root: pathlib.Path, key: str) -> tuple[pathlib.Path, list[InstallEntry]] | None:
     """打った会話のアカウント（環境変数 CLAUDE_CONFIG_DIR。Claude Code の設定のフォルダ）が script の置き場のアカウント（root の親）と違えば、
     そのアカウントの入れた物の控えと key の物の並び (控え, 並び)。同じアカウント・変数が無い・控えが読めない・key が無いときは None
     （script のアカウントの控えで探す）。"""
@@ -86,7 +95,7 @@ def _caller_entries(env, root, key):
     return (record, entries) if entries else None
 
 
-def _entries_for(env, root, key):
+def _entries_for(env: Mapping[str, str], root: pathlib.Path, key: str) -> tuple[pathlib.Path, list[InstallEntry], str | None]:
     """key のプラグインの入れた物の (控え, 並び, 読めない訳か None)。打った会話のアカウントの控えを先に、無ければ root（script の置き場の
     アカウント）の控えを読む。"""
     mine = _caller_entries(env, root, key)
@@ -100,14 +109,14 @@ def _entries_for(env, root, key):
     return record, entries, None if entries else f"入れた物の控え {record} に {key} の installPath が無い"
 
 
-def _odd_place(here):
+def _odd_place(here: pathlib.Path) -> str | None:
     """版の置き場の形でない here がプラグインの置き場の中なら、乗り換えられない訳。置き場の外なら None。"""
     if "cache" in here.parts and "plugins" in here.parts:
         return f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない"
     return None
 
 
-def look(script, env=os.environ):
+def look(script: StrPath, env: Mapping[str, str] = os.environ) -> tuple[str | None, str | None]:
     """(script の代わりに起動する dispatch.py のパス, 乗り換えられない訳)。乗り換えるなら訳は None。乗り換えないのが正しい
     （今の版・置き場の外・乗り換えた先）なら両方 None。版の置き場の中なのに控えの形が思っていたのと違って乗り換えられなければ、
     パスは None で訳を返す（黙って前の版のまま動くと、新しい版の決まりを飛ばしても誰も気づかない）。
@@ -132,12 +141,12 @@ def look(script, env=os.environ):
     return None, f"入れた物の控え {record} の指す置き場（{'、'.join(e['installPath'] for e in entries)}）に {here.parent.name}/{here.name} が無い"
 
 
-def target(script, env=os.environ):
+def target(script: StrPath, env: Mapping[str, str] = os.environ) -> str | None:
     """script（動いている dispatch.py）の代わりに起動する dispatch.py のパス。乗り換えないなら None。"""
     return look(script, env)[0]
 
 
-def hop(script, argv, env=os.environ):
+def hop(script: str, argv: Sequence[str], env: Mapping[str, str] = os.environ) -> int | None:
     """乗り換えるなら、今の版を起動して終了の値を返す。乗り換えないなら None。exec でなく子として起動するのは、Windows の os.execv が
     呼んだ側のシェルに先に戻ってしまうため。"""
     there, why = look(script, env)

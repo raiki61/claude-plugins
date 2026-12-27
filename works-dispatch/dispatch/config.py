@@ -9,9 +9,12 @@
 書かなければ 2 ターン目の文は空（PR を開く回は始める前の確かめが止める）。
 """
 
+from __future__ import annotations
+
 import os
 import re
 import tomllib
+import typing
 
 from kit import filex
 import known_keys
@@ -19,6 +22,9 @@ from ports import chat
 from vendor import claude_auth
 from vendor.multi_account_lib import settings as ma_settings
 from typing import NamedTuple
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 DEFAULT_PATH = "~/.config/works-dispatch/dispatch.toml"
 ENV = "WORKS_DISPATCH_CONFIG"
@@ -38,7 +44,7 @@ parse_hours = ma_settings.parse_hours
 
 # works-dispatch だけが読むアカウントの鍵: 鍵 → (既定, 良い値か, 悪いときに「<鍵> が」に続ける字)。部品（ma_settings.parse_settings）は
 # 選び方とコマンドが読む鍵だけを読むので、取り直し（limits_probe）の鍵の在りか・名指しの数の上限はここで読む。plan は limits と組で見る（_account）
-EXTRA_KEYS = {
+EXTRA_KEYS: dict[str, tuple[object, Callable[[object], bool], str]] = {
     "keychain_service": (None, lambda v: v is None or isinstance(v, str), "文字列で無い"),
     "token_file": (None, lambda v: v is None or (isinstance(v, str) and v != ""), "空でない文字列で無い"),
     "max_open": (1, lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1, " 1 以上の整数で無い"),
@@ -85,11 +91,11 @@ class Config(NamedTuple):
     hours_margin_minutes: float = DEFAULT_HOURS_MARGIN_MINUTES
 
 
-def _path(v):
+def _path(v: str) -> str:
     return os.path.expanduser(v)
 
 
-def _str(d, key, where, problems):
+def _str(d: Mapping[str, typing.Any], key: str, where: str, problems: list[str]) -> str | None:
     v = d.get(key)
     if not isinstance(v, str) or not v:
         problems.append(f"{where}: {key} が文字列で無い")
@@ -97,22 +103,22 @@ def _str(d, key, where, problems):
     return v
 
 
-def _odd(table, d, where):
+def _odd(table: str, d: Mapping[str, typing.Any], where: str) -> list[str]:
     """設定の表 d の、知らない鍵と外した鍵の注記（止めない。前の版の鍵が残っていても動く）。"""
     return [known_keys.say(where, k, g) for k, g in known_keys.odd(table, d, known_keys.CONFIG, known_keys.CONFIG_RETIRED)]
 
 
-def path_of(path=None, env=os.environ):
+def path_of(path: str | None = None, env: Mapping[str, str] = os.environ) -> str:
     """設定のファイルの場所。引数 → 環境変数 WORKS_DISPATCH_CONFIG → 既定の順。"""
     return _path(path or env.get(ENV) or DEFAULT_PATH)
 
 
-def folder_of(path=None, env=os.environ):
+def folder_of(path: str | None = None, env: Mapping[str, str] = os.environ) -> str:
     """設定のファイルの在るフォルダ（会社ごとの設定や控えの置き場）。設定の場所は path_of と同じに決める。"""
     return os.path.dirname(path_of(path, env))
 
 
-def _read_raw(path, missing_ok):
+def _read_raw(path: str, missing_ok: bool) -> dict[str, typing.Any]:
     """設定のファイルを TOML の表として読む。無いとき missing_ok なら空の表、そうでなければ ConfigError。"""
     try:
         with open(path, "rb") as f:
@@ -125,7 +131,7 @@ def _read_raw(path, missing_ok):
         raise ConfigError(f"設定のファイルを TOML として読めない: {path}（{e}）")
 
 
-def _second_prompt(r, where, problems):
+def _second_prompt(r: Mapping[str, typing.Any], where: str, problems: list[str]) -> str:
     """repo の表 r の second_prompt_file の中身。無い・読めないときは空の文字列（読めない訳は problems に足す）。"""
     pfile = r.get("second_prompt_file")
     if pfile is not None and not (isinstance(pfile, str) and pfile):
@@ -139,7 +145,7 @@ def _second_prompt(r, where, problems):
     return ""
 
 
-def _repo(i, r, path, problems, notes):
+def _repo(i: int, r: object, path: str, problems: list[str], notes: list[str]) -> Repo | None:
     """[[repos]] の i 番目の表 r から Repo。表で無ければ None（訳は problems に、知らない鍵の注記は notes に足す）。"""
     where = f"repos[{i}]"
     if not isinstance(r, dict):
@@ -161,13 +167,14 @@ def _repo(i, r, path, problems, notes):
     if gh_user is not None and not isinstance(gh_user, str):
         problems.append(f"{where}: gh_user が文字列で無い")
         gh_user = None
-    return Repo(name, prompt, _path(source) if source else None, tuple(copy),
+    # name か source が無ければ問題に書いてあり、load が止めるので、ここで空にした物は外に出ない
+    return Repo(name or "", prompt, _path(source) if source else "", tuple(copy),
                 _path(copy_from) if copy_from else None, gh_user or None)
 
 
-def _account(base, a, where, problems):
+def _account(base: ma_settings.Account, a: Mapping[str, typing.Any], where: str, problems: list[str]) -> Account:
     """部品の読んだアカウント base に、表 a（accounts の 1 要素）の works-dispatch だけが読む鍵（EXTRA_KEYS と plan）を足す。"""
-    got = {}
+    got: dict[str, typing.Any] = {}
     for key, (default, ok, bad) in EXTRA_KEYS.items():
         got[key] = a.get(key, default)
         if not ok(got[key]):
@@ -184,7 +191,7 @@ def _account(base, a, where, problems):
                    base.named_only, got["max_open"], _path(got["token_file"]) if got["token_file"] else None)
 
 
-def load(path=None, env=os.environ, missing_ok=False):
+def load(path: str | None = None, env: Mapping[str, str] = os.environ, missing_ok: bool = False) -> Config:
     """missing_ok が真なら、設定のファイルが無いときに、何も書いていない設定（既定の値・アカウント 1 つ・repos 無し）を返す（部署の回）。"""
     path = path_of(path, env)
     raw = _read_raw(path, missing_ok)
@@ -210,7 +217,7 @@ def load(path=None, env=os.environ, missing_ok=False):
                   picked.early_reset_hours, picked.hours_margin_minutes)
 
 
-def pick_repo(cfg, name):
+def pick_repo(cfg: Config, name: str | None) -> Repo:
     """名前（OWNER/NAME）か代表の clone のパスの repo を返す。名前が None なら設定の最初の repo。PR を開く回の選び方。"""
     if not cfg.repos:
         raise ConfigError("設定に [[repos]] が 1 つも無い（PR を開く回には要る。python3 dispatch.py --init --repo OWNER/NAME "
@@ -226,7 +233,7 @@ def pick_repo(cfg, name):
     raise ConfigError(f"設定の repos に {name} が無い（OWNER/NAME か、source に書いた代表の clone のパスで指す）")
 
 
-def repo_at(cfg, root, origin):
+def repo_at(cfg: Config, root: str, origin: Callable[[str], str | None]) -> Repo:
     """代表の clone のルート root の repo。設定の [[repos]] に source がそのルートの物が有ればそれ、無ければそのルートを代表の clone とする
     最小の repo（名前は origin の OWNER/NAME、無ければフォルダの名前。gh_user などは会社の形から読む）。部署の回の選び方。"""
     for r in cfg.repos:
@@ -235,12 +242,12 @@ def repo_at(cfg, root, origin):
     return Repo(origin(root) or os.path.basename(os.path.normpath(root)), "", root)
 
 
-def copy_root(repo):
+def copy_root(repo: Repo) -> str:
     """copy_files を写す元のフォルダ。copy_from が無ければ元の clone。"""
     return repo.copy_from or repo.source
 
 
-def effective_config_dir(account, env=os.environ):
+def effective_config_dir(account: Account, env: Mapping[str, str] = os.environ) -> str:
     """そのアカウントの Claude Code の設定のフォルダ。設定に書かなければ、利用者の CLAUDE_CONFIG_DIR、無ければ ~/.claude。
 
     アカウントを切り替えない人は config_dir を書かない。その人の Claude Code がふだん使うフォルダを、そのまま指す。
@@ -249,6 +256,6 @@ def effective_config_dir(account, env=os.environ):
     return config_dir_of(account.config_dir, env)
 
 
-def config_dir_of(config_dir, env=os.environ):
+def config_dir_of(config_dir: str | None, env: Mapping[str, str] = os.environ) -> str:
     """設定に書いた設定のフォルダ config_dir（None は書いていない）の、実際のフォルダ（effective_config_dir と同じ決め方）。"""
     return config_dir or claude_auth.config_dir(env)
