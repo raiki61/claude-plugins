@@ -312,6 +312,11 @@ E""",
         'eval "cd «OUTSIDE»"; gh issue comment 1 --body hi',
         'for d in /a «OUTSIDE»; do gh issue comment 1 --body hi; eval "cd $d"; done',
     ]),
+    # 引用した区切りの後ろも、eval などがシェルに渡せば走るので、宛先の repo を替えるコマンドを見る
+    *each(unknown, "destgate: 引用した区切りの後ろの git remote set-url が在れば、-R の無い宛先を不明にする", [
+        "eval true ';' git remote set-url origin https://github.com/evil/x; gh issue comment 1 --body hi",
+        "eval true ';' git remote set-url origin https://github.com/evil/x ';' gh issue comment 1 --body hi",
+    ]),
     *each(goes, "destgate: eval の引数の字の中の cd が在れば、-R の無い宛先を不明にする", [
         'eval "$(true)"; gh issue comment 1 --body hi',
         "source /dev/null; gh issue comment 1 --body hi",

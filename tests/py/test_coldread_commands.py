@@ -169,8 +169,12 @@ EOF"""),
     stops("題が二重引用の ; だけでも、後ろの本文を見失わない", 'gh issue create -t ";" --body \'«LONG»\''),
     stops("題が引用した > だけでも、後ろの旗をリダイレクトの行き先と読まない", "gh issue create -t '>' --body '«LONG»'"),
     stops(r"題が \) だけでも、後ろの本文を見失わない", r"gh issue create -t \) --body '«LONG»'"),
-    # parallel は引数をつないでシェルに渡すので、引用した && もそのシェルでは区切りになる
+    # 引用した区切りも、受け取ったコマンドが引数をつないでシェルに渡せば区切りになる。渡すコマンドの名前にも、前置にも依らず、後ろの gh を見る
     stops("parallel に渡す引用した && の後ろの gh もゲートに掛かる", "parallel cd {} '&&' gh issue comment 1 --body '«LONG»' ::: a b"),
+    stops("xargs の後ろの ssh に渡す引用した && の後ろの gh もゲートに掛かる", "echo h | xargs -I{} ssh {} cd /r '&&' gh issue comment 1 --body '«LONG»'"),
+    stops("展開だけの語の後ろの ssh に渡す引用した && の後ろの gh もゲートに掛かる", "$SUDO ssh h cd /r '&&' gh issue comment 1 --body '«LONG»'"),
+    stops("find -exec の ssh に渡す引用した && の後ろの gh もゲートに掛かる", r"find . -exec ssh h cd /r '&&' gh issue comment 1 --body '«LONG»' \;"),
+    stops("sshpass の後ろの ssh に渡す引用した ; の後ろの gh もゲートに掛かる", r"sshpass -p x ssh h true \; gh issue comment 1 --body '«LONG»'"),
     # ヒアドキュメントのデリミタ記法(gh --help や人が実際に書く形)
     stops("二重引用符デリミタのヒアドキュメントもゲートに掛かる",
          """gh issue comment 1 --body-file - <<"EOF"

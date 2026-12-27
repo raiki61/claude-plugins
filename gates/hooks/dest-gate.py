@@ -433,8 +433,10 @@ def main():
     dest_env = bool(DEST_ENV_RE.search(prepared[0])
                     or any(DEST_ENV_RE.fullmatch(k) and v for k, v in os.environ.items()))
     # 宛先の repo を替えうるコマンドは、gh の前でも後でも見る(繰り返しの中・`&` で並べた物は後に書いても先に走りうる)。
-    # 引用の外の $( ) の中のコマンドも見るので、置換を語に留めない割り方(words を偽)で割る
-    retargeted = any(retargets(c.args) for c in cr.split_commands(cr.tokenize(prepared[0], words=False)))
+    # 引用の外の $( ) の中のコマンドも見るので、置換を語に留めない割り方(words を偽)で割る。引用した区切りの後ろ
+    # (`eval true ';' git remote set-url …`)も、シェルに渡されて走りうるので見る
+    cmds = cr.split_commands(cr.tokenize(prepared[0], words=False))
+    retargeted = any(retargets(c.args) for c in cr.rejoined(cmds, retargets))
     _check_calls(analysis, allow_patterns, dest_env or retargeted, snippet)
 
 

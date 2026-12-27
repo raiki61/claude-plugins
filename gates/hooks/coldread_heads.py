@@ -1,5 +1,5 @@
 """coldread-gate.py の部品: コマンドの頭の見分けと gh の呼び出しの見つけ方。前に付く env・sudo・xargs などを越えたコマンドの名前(command_start)・
-gh と works-dispatch の送るコマンドの呼び出し(gh_calls・dispatch_args)・find の式の閉じ忘れ(find_left_open)・引数をシェルに渡すコマンド(rejoined)・cd の見分け。"""
+gh と works-dispatch の送るコマンドの呼び出し(gh_calls・dispatch_args)・find の式の閉じ忘れ(find_left_open)・引用した区切りの後ろのコマンド(rejoined)・cd の見分け。"""
 import re
 
 from coldread_lex import HEREDOC_MARK_RE
@@ -391,24 +391,38 @@ def find_left_open(cmds, k):
     return opened > 0 or (in_exec and sep != ";")
 
 
-# 引数を空白でつないでシェルに渡す(ssh は渡し先のシェルに)コマンド。引用した区切り(`parallel cd {} '&&' gh …`)も、そのシェルでは区切り
-SHELL_JOINERS = {"eval", "parallel", "ssh", "watch"}
+def shell_separator(word):
+    """引数の語 word が、コマンドを区切る字(;・&&・||・|・&・改行)だけでできているか。区切りは引数に残らないので、引用した語と分かる。"""
+    return ops_only(word) and not set(word) & set("()<>")
 
 
-def rejoined(cmds):
-    """単純コマンドの列のうち、SHELL_JOINERS のコマンドを、引数の中の区切りの字だけの語で割り直した列。字句解析はその語を字のままの
-    引数と読む(1 度目のシェルの読みではそのとおり)ので、割らないと、後ろの gh を引数と見て通す。"""
+def _sends(args):
+    """単純コマンド 1 件(語の列)が、gh か works-dispatch の送るコマンドを走らせるか。"""
+    return bool(gh_calls(args)) or dispatch_args(args) is not None
+
+
+def rejoined(cmds, watched=_sends):
+    """単純コマンドの列に、引数の中の引用した区切りの後ろのコマンドを足した列。
+
+    引用した区切りは字のままの引数だが、受け取ったコマンドが引数をつないでシェルに渡せば(`parallel cd {} '&&' gh …`・`ssh host cd /x '&&'
+    gh …`・`eval`・`watch`)、そのシェルでは区切りになる。渡すコマンドは数え切れない(`sshpass … ssh`・`xargs ssh`・`find -exec ssh`)ので、
+    名前では見分けず、後ろに見張るコマンド(watched が真)が始まるなら走りうると見て、割った列を足す。無ければ字のままの引数とする。
+    gh の引数は、gh がシェルに渡さないので割らない。"""
     out = []
     for c in cmds:
-        at = command_start(c.args) if any(map(ops_only, c.args)) else len(c.args)
-        if at == len(c.args) or _base(c.args[at]) not in SHELL_JOINERS:
+        cuts = [i for i, a in enumerate(c.args) if shell_separator(a)]
+        at = command_start(c.args, skipped=[]) if cuts else 0
+        if not cuts or at == len(c.args) or _is_gh(c.args[at]):
             out.append(c)
             continue
-        before, redirects = c.ops, c.redirects   # 前の区切りとリダイレクトは、割った頭のコマンドに付ける
-        for part in split_commands([Operator(a) if ops_only(a) else a for a in c.args]):
-            ops = before + [(op, depth + c.depth) for op, depth in part.ops]
-            out.append(Simple(part.args, redirects + part.redirects, ops, part.depth + c.depth))
-            before, redirects = [], []
+        parts = split_commands([Operator(a) if shell_separator(a) else a for a in c.args])[1:]
+        if not any(watched(part.args) for part in parts):
+            out.append(c)
+            continue
+        # 自分でも gh を走らせうるコマンド(find の -exec・xargs)は引数を残し、ほかは初めの区切りの前までにする
+        keeps = _base(c.args[at]) in FIND_NAMES or bool(gh_calls(c.args))
+        out.append(c if keeps else Simple(c.args[:cuts[0]], c.redirects, c.ops, c.depth))
+        out += [Simple(part.args, [], [(op, c.depth) for op, _ in part.ops], c.depth) for part in parts]
     return out
 
 

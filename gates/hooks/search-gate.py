@@ -46,7 +46,7 @@ from searchgate_limits import READ_COST, READS_MAX, SPENT  # noqa: E402
 from searchgate_paths import WIDE_TEXT, Hit, check_path, glob_root, is_abs, resolve  # noqa: E402
 from searchgate_text import _filled_copy, substitutions, without_quoted_bodies, word_substitutions  # noqa: E402
 from searchgate_tools import (  # noqa: E402
-    FD, FD_PLACEHOLDER_RE, FIND, SHELLS, command_words, fd_split, find_execs, has_search_word, parallel_lines,
+    FD, FD_PLACEHOLDER_RE, FIND, GREP, RG, SHELLS, command_words, fd_split, find_execs, has_search_word, parallel_lines,
     parallel_words, shell_script, shell_stdin, starts_of, stdin_scripts)
 from searchgate_scope import scope_class  # noqa: E402
 
@@ -197,6 +197,12 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
     if name in SHELLS or name == "eval":
         for script in _scripts(cr, cmds, k, name, words, bodies):
             check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
+        return
+    if name not in FIND | FD | RG | GREP and any(map(cr.shell_separator, words)):
+        # 引用した区切りは字のままの引数だが、受け取ったコマンドが引数をつないでシェルに渡せば(`watch true ';' find /`)区切りになる。
+        # 渡すコマンドは数え切れないので、つないだ字も読む(投稿の前のゲートの rejoined と同じ考え方)。探すツールは引数を渡さない
+        line = " ".join(w if cr.shell_separator(w) else shlex.quote(w) for w in words)
+        check_command(cr, line, here, depth + 1, files)
         return
     args = _tool_args(cr, cmds, k, name, words, hops)
     _check_runs(cr, files, name, args, here, depth)
