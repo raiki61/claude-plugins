@@ -38,6 +38,8 @@ import re
 import shutil
 import time
 
+import spread_procs
+
 GRACE_MS = 60 * 60 * 1000          # 前の版の印から消すまで待つ間（ミリ秒）。読み直しと印の書き込みの間の行き違いをよける
 ORPHANED = ".orphaned_at"          # Claude Code が前の版に書く印（中身は書いた時刻のミリ秒）
 IN_USE = ".in_use"                 # Claude Code が会話ごとに書く使用中の印のフォルダ（中に <pid> か <pid>.tmp.<字> のファイル）
@@ -54,78 +56,6 @@ def cache_root(config_dir, home=None):
     """アカウントのプラグインの置き場。設定のフォルダが無い（既定の）アカウントは ~/.claude。"""
     base = pathlib.Path(os.path.expanduser(config_dir)) if config_dir else pathlib.Path(home or pathlib.Path.home()) / ".claude"
     return base / "plugins" / "cache"
-
-
-class Procs:
-    """/proc から読んだ、生きているプロセスの起動の時刻（/proc/<pid>/stat の 22 番目のフィールド）と、プロセスが持つ場所の字の並び。"""
-
-    def __init__(self, starts, refs):
-        self.starts = starts
-        # 版ごとに全部の字を回すと版の数 × 字の数になるので、NUL で繋いだ 1 本の字の中を探す（場所の字は NUL を含まない）
-        self.blob = "\0".join(refs)
-
-    def alive(self, pid, start):
-        """印の会話が生きているか。pid が在り、印の procStart が数字なら起動の時刻も合う（pid の使い回しを見分ける）。"""
-        now = self.starts.get(pid)
-        if now is None:
-            return False
-        return not (isinstance(start, str) and start.isdigit()) or start == now
-
-    def uses(self, path):
-        """どれかのプロセスが、その場所を字の一部に持つか。後ろの字は見ない（フックの起動の行は `"<場所>"/hooks/…` のように
-        引用符で切れる）。名前の頭が同じ別の版（1.0.1 と 1.0.10）も使うと見て残るが、残す向きなので壊れない。"""
-        # 設定のフォルダより上が symlink を通った字でも見つかるよう、設定のフォルダの名前から下（<設定のフォルダ>/plugins/cache/…/<版>）も探す
-        tail = os.path.join(*pathlib.Path(path).parts[-6:])
-        return any(r in self.blob for r in {str(path), os.path.abspath(path), os.path.realpath(path), tail})
-
-
-def links(base, names):
-    """/proc/<pid> の下の名前ごとの指す先（読めない物は飛ばす。ほかの人のプロセスの fd などは読めない）。"""
-    out = []
-    for n in names:
-        try:
-            out.append(os.readlink(os.path.join(base, n)))
-        except OSError:  # noqa: S110 ほかの人のプロセスや終わったプロセスの指す先は読めない。読めない物は使う場所に数えない（印と起動の引数で見る）
-            pass
-    return out
-
-
-def one_proc(base):
-    """1 つのプロセスの (起動の時刻, 場所の字の並び)。stat を読めなければ None（もう終わった）。"""
-    try:
-        with open(os.path.join(base, "stat"), encoding="utf-8", errors="replace") as f:
-            # 2 番目のフィールド（コマンドの名前）は空白や ) を含みうるので、最後の ) の後ろから数える（3 番目のフィールドが頭）
-            start = f.read().rsplit(")", 1)[1].split()[19]
-    except (OSError, IndexError):
-        return None
-    refs = []
-    try:
-        with open(os.path.join(base, "cmdline"), "rb") as f:
-            refs += f.read().decode("utf-8", "replace").split("\0")
-    except OSError:
-        refs = []   # 起動の引数を読めないプロセスは、ほかのフィールドだけで見る
-    try:
-        fds = [os.path.join("fd", fd) for fd in os.listdir(os.path.join(base, "fd"))]
-    except OSError:
-        fds = []
-    return start, refs + links(base, ["cwd", "exe", *fds])
-
-
-def read_procs(proc="/proc"):
-    """/proc を読んで Procs を作る。/proc が無ければ None（この OS では使っている版を確かめられない）。"""
-    if not os.path.isdir(os.path.join(proc, "self")):
-        return None
-    starts, refs = {}, []
-    for name in os.listdir(proc):
-        got = one_proc(os.path.join(proc, name)) if name.isdigit() else None
-        if got:
-            starts[int(name)] = got[0]
-            refs += got[1]
-    # ほかの人のプロセスを隠す /proc（hidepid）や別の pid の名前空間の中では、生きている会話が居ないように見え、使用中の版を消してしまう。
-    # pid 1 と自分の親が見えなければ、プロセスの一覧を信じずに飛ばす
-    if not {1, os.getppid()} <= starts.keys():
-        return None
-    return Procs(starts, [r for r in refs if r])
 
 
 def orphaned_at(version):
@@ -161,34 +91,38 @@ def markers(version):
     return out
 
 
+def reading_now(versions, marks, procs):
+    """生きている会話が、いま読んでいる版の集まり。会話ごとに、使用中の印の在る版のうち一番新しく入った物（頭の決まりの 2）。
+    marks は {版: 前の版の印の時刻か None}。使用中の印を読めない版が在れば UNREADABLE。"""
+    current = {}
+    # 入っている版（印が無い）が一番新しい。古い順に見て上書きするので、最後に残るのが一番新しい版（同じ新しさなら、名前の並びで前の版）
+    for v in sorted(sorted(versions, reverse=True), key=lambda v: float("inf") if marks[v] is None else marks[v]):
+        users = markers(v)
+        if users is UNREADABLE:
+            return UNREADABLE
+        current.update({pid: v for pid, start in users if procs.alive(pid, start)})
+    return set(current.values())
+
+
+def keep_reason(version, orphaned_ms, in_use, procs, now_ms):
+    """前の版を残す訳（KEEP_REASONS の鍵）。消してよければ None。"""
+    if now_ms - orphaned_ms < GRACE_MS:
+        return "young"
+    if version in in_use:
+        return "session"
+    return "process" if procs.uses(version) else None
+
+
 def plan(plugin, procs, now_ms):
     """1 つのプラグインのフォルダの版を、消す物と残した訳に分ける。({版: 訳}, [消す版])。訳は KEEP_REASONS の鍵。"""
     versions = sorted(d for d in plugin.iterdir() if d.is_dir() and not d.is_symlink() and not d.name.startswith("."))
     marks = {v: orphaned_at(v) for v in versions}
-    users = {v: markers(v) for v in versions}
-    if any(x is UNREADABLE for x in [*marks.values(), *users.values()]):
-        return {v: "unreadable" for v in versions if marks[v] is not None}, []
-    newest = float("inf")
-    rank = {v: newest if marks[v] is None else marks[v] for v in versions}
-    current = {}
-    for v in versions:
-        for pid, start in users[v]:
-            if procs.alive(pid, start) and (pid not in current or rank[v] > rank[current[pid]]):
-                current[pid] = v
-    in_use = set(current.values())
-    kept, doomed = {}, []
-    for v in versions:
-        if marks[v] is None:
-            continue
-        if now_ms - marks[v] < GRACE_MS:
-            kept[v] = "young"
-        elif v in in_use:
-            kept[v] = "session"
-        elif procs.uses(v):
-            kept[v] = "process"
-        else:
-            doomed.append(v)
-    return kept, doomed
+    old = [v for v in versions if marks[v] is not None]
+    in_use = UNREADABLE if UNREADABLE in marks.values() else reading_now(versions, marks, procs)
+    if in_use is UNREADABLE:
+        return {v: "unreadable" for v in old}, []
+    why = {v: keep_reason(v, marks[v], in_use, procs, now_ms) for v in old}
+    return {v: r for v, r in why.items() if r}, [v for v in old if not why[v]]
 
 
 KEEP_REASONS = {"session": "いま読んでいる会話が在る", "young": "印から 1 時間に満たない",
@@ -285,7 +219,7 @@ def prune(accounts, dry, procs=None, now_ms=None, home=None):
     """配る先のアカウント [(名前, 設定のフォルダか None)] ごとに、使われていない古い版を消し、行の並びを返す。
     procs を渡さなければ /proc を読む（試験は偽物を渡す）。"""
     try:
-        procs = procs or read_procs()
+        procs = procs or spread_procs.read_procs()
     except OSError as e:
         return [line(None, f"古い版の片付け: プロセスの一覧 /proc を読めなかった（{e}）", True)]
     if procs is None:

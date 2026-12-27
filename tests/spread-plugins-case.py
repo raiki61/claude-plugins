@@ -496,14 +496,15 @@ def install_missing():
             return 0, json.dumps({"entries": []})
         return runner(argv, env)
     rc, out = run(shapeless, {})
-    names, (failed, _) = sp.offered("main", MARKET, {}, shapeless)
-    assert rc == 1 and names == [] and failed, out   # 一覧の形が違えば、入れずに失敗に数える
-    names, (failed, line) = sp.offered("main", MARKET, {}, world(offered=[])[0])
-    assert names == [] and failed, line   # 空の一覧で全部を外れたと見ない
+    offered = lambda broken: sp.spread_account.Account("main", MARKET, {}, broken).offered()
+    names, line = offered(shapeless)
+    assert rc == 1 and names == [] and line["failed"], out   # 一覧の形が違えば、入れずに失敗に数える
+    names, line = offered(world(offered=[])[0])
+    assert names == [] and line["failed"], line   # 空の一覧で全部を外れたと見ない
     def no_location(argv, env=None):   # marketplace list が落ちて clone の置き場を読めない（取り直しの間と別に、失敗に数える）
         return (1, "boom") if argv[:4] == ["claude", "plugin", "marketplace", "list"] else runner(argv, env)
-    names, (failed, line) = sp.offered("main", MARKET, {}, no_location)
-    assert names == [] and failed and "置き場を読めない" in line, line
+    names, line = offered(no_location)
+    assert names == [] and line["failed"] and "置き場を読めない" in line["text"], line
     print("INSTALL_MISSING_OK")
 
 
@@ -554,17 +555,17 @@ def _put_version(pr, v, mark, users):
     return v
 
 
-def _prune_procs(pr, plug, now, home):
+def _prune_procs(pr, sprocs, plug, now, home):
     """prune_unused の、プロセスの一覧（/proc）の読みの段。plug は版 inst・cur の在るプラグインの置き場。"""
     hidden = pathlib.Path(tempfile.mkdtemp())   # pid 1 と親の見えない /proc（hidepid・別の pid の名前空間）は信じない
     for pid in ("self", str(os.getpid())):
         (hidden / pid).mkdir()
         (hidden / pid / "stat").write_text(f"{os.getpid()} (python3) S 1 " + " ".join(["0"] * 30), encoding="utf-8")
-    assert pr.read_procs(str(hidden)) is None
-    linked = pr.Procs({}, [f"/elsewhere/{pathlib.Path(*(plug / 'inst').parts[-6:])}/hooks/x.sh"])
+    assert sprocs.read_procs(str(hidden)) is None
+    linked = sprocs.Procs({}, [f"/elsewhere/{pathlib.Path(*(plug / 'inst').parts[-6:])}/hooks/x.sh"])
     assert linked.uses(plug / "inst") and not linked.uses(plug / "cur")   # 設定のフォルダより上が symlink を通った字でも使うと見る
 
-    real = pr.read_procs()
+    real = sprocs.read_procs()
     if real is not None:   # Linux（pid 1 と親の見える /proc）: 自分のプロセスの起動の時刻が読め、生きていると見る
         assert real.starts[os.getpid()].isdigit() and real.alive(os.getpid(), real.starts[os.getpid()]), real.starts.get(os.getpid())
         assert not real.alive(os.getpid(), str(int(real.starts[os.getpid()]) + 1))
@@ -575,7 +576,8 @@ def _prune_procs(pr, plug, now, home):
 
 def prune_unused():
     """古い版の片付け（scripts/spread_prune.py）の決まりを、一時の置き場と偽物のプロセスの一覧で確かめる。"""
-    import spread_prune as pr   # spread-plugins.py を読んだ時に scripts/ が探す先に入っている
+    import spread_procs as sprocs   # spread-plugins.py を読んだ時に scripts/ が探す先に入っている
+    import spread_prune as pr
     now = 10 ** 13
     older, old, young = str(now - 3 * pr.GRACE_MS), str(now - 2 * pr.GRACE_MS), str(now - pr.GRACE_MS // 6)
     home = pathlib.Path(tempfile.mkdtemp())
@@ -596,7 +598,7 @@ def prune_unused():
     other = plug.parent / "other"
     version("bad", "abc", root=other)                                   # 印を読めない版が在るプラグインは 1 つも消さない
     version("stale", old, root=other)
-    procs = pr.Procs({10: "100", 20: "200", 40: "123", 50: "500"}, ["bash", "-c", f'"{plug / "held"}"/hooks/wait.sh'])
+    procs = sprocs.Procs({10: "100", 20: "200", 40: "123", 50: "500"}, ["bash", "-c", f'"{plug / "held"}"/hooks/wait.sh'])
     names = lambda root: sorted(d.name for d in root.iterdir())
 
     before = names(plug)
@@ -612,7 +614,7 @@ def prune_unused():
     (again / pr.ORPHANED).unlink()   # 片付けが決めた後に Claude Code が同じ版を入れ直した
     assert pr.remove(again) is None and again.is_dir()
     assert pr.prune([("none", str(home / "nothing"))], False, procs, now) == []   # 置き場の無いアカウントは何も出さない
-    _prune_procs(pr, plug, now, home)
+    _prune_procs(pr, sprocs, plug, now, home)
     print("PRUNE_UNUSED_OK")
 
 
