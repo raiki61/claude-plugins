@@ -31,10 +31,10 @@ GRAPH = {"kind": "graph", "caption": "流れ", "groups": [{"id": "g", "text": "�
     {"id": "a", "text": "入口"},
     {"id": "b", "text": "判定", "was": "前の判定", "group": "g", "points": [1], "code": [{"path": "app/retry.py"}],
      "fields": [{"name": "code", "type": "int", "in": "after"}]},
-    {"id": "c", "text": "出口", "in": "after"}, {"id": "d", "text": "古い出口", "in": "before"}],
-    "edges": [{"from": "a", "to": "b", "text": "呼ぶ", "points": [2]}, {"from": "b", "to": "c", "in": "after"},
-              {"from": "b", "to": "d", "in": "before", "dashed": True}],
-    "play": [{"text": "入る", "nodes": ["a"], "edges": ["a>b"]}, {"text": "出る", "nodes": ["c"]}]}
+    {"id": "c", "text": "出口", "in": "after", "points": []}, {"id": "d", "text": "古い出口", "in": "before", "points": []}],
+    "edges": [{"from": "a", "to": "b", "text": "呼ぶ", "points": [2]}, {"from": "b", "to": "c", "in": "after", "points": []},
+              {"from": "b", "to": "d", "in": "before", "dashed": True, "points": []}],
+    "play": [{"text": "入る", "nodes": ["a"], "edges": ["a>b"]}, {"text": "`exit` へ出る", "nodes": ["c"]}]}
 SEQUENCE = {"kind": "sequence", "caption": "やり取り", "play": True, "actors": [{"id": "u", "text": "利用者"}, {"id": "s", "text": "server"}],
             "steps": [{"from": "u", "to": "s", "text": "頼む"}, {"from": "s", "to": "s", "text": "数える", "in": "after"},
                       {"from": "s", "to": "u", "text": "返す", "in": "before"}]}
@@ -110,7 +110,7 @@ class SectionsTest(unittest.TestCase):
             return { ids: $$("#app > section.sec").map(x => x.id), pill: text(".pr-head .state"), meta: $(".pr-meta").textContent,
               strip: $(".strip .nx").textContent, foot: $(".foot summary").textContent, next: [".next:not(.rest)", ".next.rest"].map(q => $$(q + " > li > span").map(x => x.firstChild.textContent)),
               more: text(".next-more summary"), go: $$(".next .go").map(a => a.getAttribute("href")), toc: $$("#toc-list li").map(x => x.dataset.for),
-              since: text("#since .evlog summary"), ci: text("#ci .ci-err"), local: $("#local pre").textContent };""")
+              objects: $$("#app *").filter(x => x.textContent.includes("[object ")).length, since: text("#since .evlog summary"), ci: text("#ci .ci-err"), local: $("#local pre").textContent };""")
         self.assertEqual(got["ids"], ["about", "now", "threads", "ci", "changes", "local"])
         self.assertEqual(got["pill"], ["Open"])
         for want in ("hanako", "1 個のファイルを変更", "+3", "−1", "#5"):
@@ -122,6 +122,7 @@ class SectionsTest(unittest.TestCase):
         self.assertEqual(got["go"], ["#threads", "#ci"])
         self.assertEqual(got["toc"], ["about", "points", "explain", "now", "since", "threads", "ci", "changes", "local"])
         self.assertEqual(len(got["since"]), 1)
+        self.assertEqual(got["objects"], 0)  # 要素の並びを字にした「[object HTMLSpanElement]」が出ない（コマ送りの字幕で起きた）
         self.assertEqual(got["ci"], ["落ちた", "ログの期限切れ"])
         self.assertIn("変更なし", got["local"])
         self.assertIn("2 件", got["foot"])  # AI の分と機械の分を合わせる
@@ -159,6 +160,34 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual((before["lines"], after["lines"]), (["a>b", "b>d"], ["a>b", "b>c"]))
         self.assertEqual((before["groups"], after["groups"], got["hit"], got["plain"], got["nan"]), (1, 1, True, True, False))
 
+    def test_boxes_and_lines_of_the_same_name_keep_their_own_code_and_highlight(self):
+        # 箱の id は図ごとにしか一意でない（変更前と変更後の図に同じ "api" を置く）。同じ箱の間に、同じ言葉の線が 2 本在ることもある
+        retry, docs = [{"path": "app/retry.py"}], [{"path": "docs/x.md"}]
+        first = {"kind": "graph", "nodes": [{"id": "a", "text": "入口"}, {"id": "api", "text": "前の受け口", "points": [1], "code": retry}],
+                 "edges": [{"from": "a", "to": "api", "text": "呼ぶ", "code": retry}, {"from": "a", "to": "api", "text": "呼ぶ", "code": docs}]}
+        last = {"kind": "graph", "nodes": [{"id": "api", "text": "後の受け口", "points": [2], "code": docs}]}
+        got = draw(full_data(), full_fields(figure=[first, COMPARE, last]), """
+            const figs = $$(".fig"), api = figs.map(f => $('.g-node[data-id="api"]', f));
+            const codeOf = x => { press(x); press($(".pop-own")); const path = $(".code-dlg-head .muted").textContent; key(document, "Escape"); return path; };
+            const out = { boxes: [api[0], api[2]].map(codeOf), lines: $$(".g-elabel", figs[0]).map(codeOf) };
+            $("#point-2 summary").dispatchEvent(new MouseEvent("mouseenter"));
+            out.lit = [api[0], api[2]].map(x => x.classList.contains("pk-hl"));
+            return out;""")
+        self.assertEqual(got, {"boxes": ["app/retry.py", "docs/x.md"], "lines": ["app/retry.py", "docs/x.md"], "lit": [False, True]})
+
+    def test_graph_is_drawn_again_for_the_room_it_has(self):
+        # 目次の形を決めた後の幅で描き、幅が変わったら描き直す（描いた時の幅のままだと、狭めた窓で図が枠からはみ出した）。
+        # 外れた箱に付いた札は閉じる
+        got = draw(full_data(), full_fields(figure=GRAPH), """
+            const width = () => parseFloat($(".g-fit").style.width), frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const first = $(".g-fit"), wide = width(); window.setRoom(1300); await frame();
+            const steady = first === $(".g-fit"); press($('.g-node[data-id="b"]'));
+            window.setRoom(420); await frame();
+            const narrow = width(), pops = $$(".pop").length, drawn = $(".g-fit");
+            window.setRoom(420); await frame();
+            return { steady, shrunk: narrow < wide, pops, kept: drawn === $(".g-fit") };""")
+        self.assertEqual(got, {"steady": True, "shrunk": True, "pops": 0, "kept": True})
+
     def test_playing_a_figure_lights_the_boxes_and_lines_of_the_step(self):
         got = draw(full_data(), full_fields(figure=[GRAPH, SEQUENCE, STEPS]), """
             const out = $$(".fig").map(fig => {
@@ -174,7 +203,7 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual(graph["on"], ["c"])
         self.assertEqual(len(seq["on"]), 1)
         self.assertEqual(steps["on"], ["1"])
-        self.assertEqual([x["cap"] for x in got["out"]], ["2 / 2　出る", "2 / 3　数える", "2 / 2　描く"])
+        self.assertEqual([x["cap"] for x in got["out"]], ["2 / 2　exit へ出る", "2 / 3　数える", "2 / 2　描く"])
         self.assertEqual([x["rest"] for x in got["out"]], [0, 0, 0])
         self.assertEqual((got["started"], got["stopped"]), ("⏸ 止める", "▶ 順に見る"))
 
@@ -264,12 +293,13 @@ class PressTest(unittest.TestCase):
     def test_threads_mark_the_line_and_draw_comments_harmless(self):
         got = draw(full_data(), full_fields(), """
             const [mine, other] = $$("#threads .thread");
-            return { sub: $("#threads .sub").textContent, labels: $$(".thread-head .label", mine).map(x => x.textContent), who: [mine, other].map(t => $$(".c-head b", t).map(b => b.textContent)),
+            return { sub: $("#threads .sub").textContent, labels: $$(".thread-head .label", mine).map(x => x.textContent), where: text("#threads .path-link"), who: [mine, other].map(t => $$(".c-head b", t).map(b => b.textContent)),
               lines: [mine, other].map(t => $$("tr.is-commented", t).map(r => [".line-num1", ".line-num2"].map(q => $(q, r).textContent.trim()))), strong: $("strong", mine).textContent, img: $$("img", mine).length,
               hrefs: $$(".c-body a", mine).map(a => a.getAttribute("href")), raw: $(".c-body:not(.clamp)", mine).textContent.includes("<img src=x onerror=alert(1)>"),
               reply: $$(".thread-foot a").map(a => a.getAttribute("href")), after: $$(".after", mine).length };""")
         self.assertEqual(got["sub"], "2 件 · うち 1 件が自分の返すターン")
         self.assertEqual(got["labels"], ["行がずれている", "前回から変更あり", "自分が返すターン"])
+        self.assertEqual(got["where"], ["app/retry.py:12", "app/retry.py:11（削除された側。base の版の行）"])  # 端末の thread_where と同じ言葉
         self.assertEqual(got["who"], [["自分", "hanako"], ["jiro", "自分"]])
         # 印は、今の版への指摘なら今の版の 12 行目、削除された側への指摘なら前の版の 11 行目に付く（[前の版の行, 今の版の行]）
         self.assertEqual(got["lines"], [[["", "12"]], [["11", ""]]])

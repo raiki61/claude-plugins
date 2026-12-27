@@ -9,7 +9,7 @@ node が無ければ NODE は None。calc を使う試験は `@unittest.skipUnle
 render は、npm の global に入れた jsdom を使う（CI は .github/workflows/test.yml の段が入れる）。使う試験は、呼ぶ側（tests/run/）が
 先に has_jsdom で見て、無ければ見送りにする。jsdom は配置を計算しない
 （https://github.com/jsdom/jsdom#unimplemented-parts-of-the-web-platform ）ので、大きさは仮の値（要素の幅は字の数から・高さは 24px・
-描く所の幅は窓の幅から 100px を引いた物）で、置き場所の良し悪しは CALC の試験が見る。
+描く所の幅は窓の幅から 100px と、本文の左に並べた目次の 236px を引いた物）で、置き場所の良し悪しは CALC の試験が見る。
 """
 
 import functools
@@ -38,7 +38,7 @@ process.stdin.on('end', () => {
 
 # 標準入力の JSON（{"page", "probe", "width"}）を読み、ページを描いた後に probe（async の関数の中身。return で値を返す）を走らせて、
 # {"value", "errors"} を 1 行で出す。errors は、ページのスクリプトと、押した後の処理が投げた例外。jsdom に無い窓の機能は、ここで
-# 小さく足す: 要素の大きさ（仮の値）・dialog の開け閉め・帯の動き（animate）・飛び先（scrollIntoView。scrolled に id を残す）・CSS.escape・
+# 小さく足す: 要素の大きさ（仮の値）・幅の変わりの知らせ（ResizeObserver。setRoom(px) で描く所の幅を替えて知らせる）・dialog の開け閉め・帯の動き（animate）・飛び先（scrollIntoView。scrolled に id を残す）・CSS.escape・
 # structuredClone
 DOM_RUNNER = r"""
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -58,7 +58,11 @@ process.stdin.on('end', async () => {
       const size = (name, get) => Object.defineProperty(w.HTMLElement.prototype, name, { configurable: true, get });
       size('offsetWidth', function () { return 20 + 8 * this.textContent.length; });
       size('offsetHeight', () => 24);
-      Object.defineProperty(w.Element.prototype, 'clientWidth', { configurable: true, get: () => job.width - 100 });
+      let room = job.width - 100;
+      const watching = [];
+      Object.defineProperty(w.Element.prototype, 'clientWidth', { configurable: true, get: () => room - (w.document.body.matches('.toc-on:not(.toc-shut)') ? 236 : 0) });
+      w.ResizeObserver = class { constructor(run) { this.run = run; } observe() { watching.push(this); } };
+      w.setRoom = px => { room = px; watching.forEach(o => o.run([])); };
       w.Element.prototype.scrollIntoView = function () { w.scrolled.push(this.id); };
       w.Element.prototype.animate = () => ({ pause() {}, play() {}, cancel() {} });
       w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };

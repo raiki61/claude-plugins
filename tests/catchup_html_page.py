@@ -119,9 +119,6 @@ class FieldsTest(unittest.TestCase):
         # コマ送りは AI の書く "from>to" のまま（2 本とも光る）。ページの側は線の番号で光らせる
         play = dict(g1, play=[{"text": "x", "edges": ["a>b"]}, {"text": "y", "nodes": ["a"]}])
         self.assertEqual(ch.validate_fields(fields(figure=play)), [])
-        page = ch.page_template()
-        self.assertIn('"data-ek": ekey(e)', page)
-        self.assertIn('.g-edge[data-ek=', page)
 
     def test_boxes_with_the_same_id_in_two_figures_keep_their_own_code_and_highlight(self):
         # 箱の id は図ごとにしか一意でない（変更前と変更後の図に同じ "api" を置く）。id だけの鍵だと、後の図のコードが
@@ -136,15 +133,9 @@ class FieldsTest(unittest.TestCase):
         self.assertEqual(sorted(code), ["0.api", "2.api"])  # 図の番号.箱の id。図の並びのまま（compare も数える）
         self.assertIn("new = 1", code["0.api"][0]["text"])
         self.assertIn("+b", code["2.api"][0]["text"])
-        # ページの側も、コード・押せるか・変更点の光らせを図の番号.id で引き、光らせる箱を図の中の物に絞る
-        page = ch.page_template()
-        self.assertIn('"data-nk": nkey(n)', page)
-        self.assertIn(".g-node[data-nk=", page)
-        self.assertNotIn(".g-node[data-id=", page)
-        self.assertIn("`${fi}.${n.id}`", page.split("function pointsKey(", 1)[1].split("\nfunction ", 1)[0])
+        # ページの側が自分の物を引くかは catchup-dom-suite.py が描いて見る
         page = ch.page_template()
         self.assertIn("この PR では変えていない", page)
-        self.assertIn("POINT_EDGES", page)
         long = {"kind": "graph", "nodes": [{"id": "a", "text": "入口"}, {"id": "b", "text": "出口"}],
                 "edges": [{"from": "a", "to": "b", "text": "あ" * (ch.EDGE_TEXT_CAP + 1)}]}
         self.assertTrue(any(f"edges[0].text は {ch.EDGE_TEXT_CAP} 文字まで" in e for e in ch.validate_fields(fields(figure=long))))
@@ -219,12 +210,6 @@ class FieldsTest(unittest.TestCase):
         page = ch.page_template()
         self.assertIn("このセクションに出てくる語", page)  # 説明の前に一覧で出す
         self.assertIn("termify(", page)          # 文の中の同じ語に意味を付ける
-        # rich() は要素の並びを返す。el() は並びを平らにするが、replaceChildren / append に直に渡すと
-        # 並びが文字にされ「[object HTMLSpanElement]」と出る（コマ送りの字幕で起きた）
-        for line in page.splitlines():
-            if "replaceChildren(" in line:
-                for i in [k for k in range(len(line)) if line.startswith("rich(", k)]:
-                    self.assertTrue(line[:i].endswith("..."), line.strip())
 
     def test_points_code_refs_are_checked_against_the_diff(self):
         data = {"views": [{"id": "all", "text": DIFF}]}
@@ -306,10 +291,6 @@ class FieldsTest(unittest.TestCase):
                     self.assertEqual(any(c["side"] for c in cands), phased, at)
         # 描くものの範囲: 前後の片方の枚に箱が 1 つも無くても、枚の高さは 0（-Infinity にならない）
         self.assertEqual(page_js.calc(ch.page_template(), "[CALC.extent([], 8), CALC.extent([10, -4, 30], 8)]"), [[0, 0], [-12, 38]])
-        # 図を描く関数がこの計算を使う（配線）
-        graph = page_js.body(ch.page_template(), "graphFigure")
-        for want in ("CALC.pickLayout(CALC.graphCands(dims, room, phased))", "CALC.extent(ys, 8)"):
-            self.assertIn(want, graph)
 
     def test_figures_fit_their_frame_or_scroll_sideways_at_any_width(self):
         # 図は、枠に収めるか、収まらない分を横に送れる（見切れ = スクロールでも届かない・黙って切れる、を作らない）
@@ -318,15 +299,9 @@ class FieldsTest(unittest.TestCase):
         # 1. 真ん中・右に寄せる並べ方は safe にする。ただの center・flex-end は、枠より広い中身を左へはみ出させ、
         #    左へ出た分は横のスクロールでも届かない
         self.assertEqual(re.findall(r"justify-content:\s*(?:center|flex-end|end)\b", css), [])
-        # 2. 幅で形を決める図は、描く所の実の幅で組み、幅が変わったら描き直す（描いた時の窓の幅のままだと、狭めた窓ではみ出した）。
-        #    幅は、描く前に決める目次の形の後で測る
-        mount = page_js.body(ch.page_template(), "mountFigures")
-        for want in ("ResizeObserver", "draw(f, room)", "BY_WIDTH.has(f.kind)"):
-            self.assertIn(want, mount)
-        self.assertIn("function graphFigure(F, room)", tpl)
-        self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("  mountFigures();\n"))
+        # 2. 幅で形を決める図が、描く所の幅に合わせて描き直すかは catchup-dom-suite.py が描いて見る
         # 3. 倍率は、等倍で組んで測った大きさのまま見た目だけ拡げ縮めする（組み直すと字の折れ方が変わり、測った箱に入らない）
-        self.assertIn("transform:scale(", page_js.body(ch.page_template(), "graphFigure"))
+        self.assertIn("transform:scale(", tpl)
 
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_clicking_a_box_or_line_opens_a_card_beside_it_without_moving_the_page(self):
@@ -366,8 +341,6 @@ class FieldsTest(unittest.TestCase):
         self.assertEqual(pair(["package.json", "packages/web/package.json", "src/{a.py → b.py}"], paths), paths)
         # 数が合わないときだけ名前で組み、後ろ一致の一番長いものを取る。当たらなければ空（呼ぶ側が path で引き直す）
         self.assertEqual(pair(["packages/web/package.json", "src/{a.py → b.py}"], paths), ["packages/web/package.json", None])
-        # 差分を描く所がこの組み方を使う（配線）
-        self.assertIn("CALC.pairFiles(wrappers.map(fileName), v.files)", ch.page_template())
 
     def test_several_figures_of_different_kinds_are_numbered_in_errors(self):
         figs = [{"kind": "compare", "rows": [{"name": "待ち", "before": "30 秒", "after": "10 秒"}]},

@@ -108,21 +108,8 @@ class TemplateTest(unittest.TestCase):
                          [["目次を開く", "false"], ["折りたたむ", "true"], ["目次を開く", "false"], ["閉じる", "true"]])
 
     def test_toc_button_shows_on_narrow_windows_and_follows_resize(self):
-        # 目次の形を決めるのは CALC（上の試験）で、ページはそれを窓の幅が変わるたびに当てる（配線）
+        # 目次の形・ボタンの字・残す開閉・開いた後の resize への追従は、catchup-dom-suite.py が描いて見る。ここは CSS だけ
         tpl = self.TPL
-        # 目次は窓の幅で作るかを分けない（目次の塊は条件の無い塊）
-        self.assertRegex(tpl, r"\n\{\n  const secs = \[\.\.\.app\.querySelectorAll\(\"section\.sec\"\)\];")
-        fit = re.search(r"^const fitToc = \(\) => \{\n(.*?)^\};", tpl, re.M | re.S)
-        self.assertIsNotNone(fit)
-        self.assertIn("CALC.tocClasses(wide, tocSaved())", fit.group(1))
-        # 形を決めるのは図を描く前（図は本文の幅で組む）
-        self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("  mountFigures();\n"))
-        # 開いた後の resize にも追従する
-        self.assertIn('window.addEventListener("resize", () => { if (fitToc()) paintBtn(); });', tpl)
-        # 押した開閉を残すか・ボタンの字は CALC が決め、残すのはボタンの 1 か所だけ
-        self.assertIn("CALC.tocKeep(tocWide, shut())", tpl)
-        self.assertIn("CALC.tocButton(tocWide, shut())", tpl)
-        self.assertEqual(tpl.count("tocSave("), 1)
         # 狭い時の目次は表に出し、閉じた形は左の端のボタンだけにする。本文はボタンの分だけ空け、開いても本文を寄せず重ねる
         self.assertRegex(tpl, r"(?m)^body\.toc-on \.toc, body\.toc-narrow \.toc \{ display: block; position: fixed;")
         self.assertRegex(tpl, r"(?m)^body\.toc-on\.toc-shut \.toc, body\.toc-narrow\.toc-shut \.toc \{ width: 28px;")

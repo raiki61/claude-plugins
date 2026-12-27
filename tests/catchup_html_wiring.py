@@ -46,10 +46,6 @@ class PageItemTest(unittest.TestCase):
         th = pr_node()["reviewThreads"]["nodes"][0]
         page = self.build(pr_node(reviewThreads=conn([dict(th, diffSide="LEFT"), th])))
         self.assertEqual([t["left"] for t in page["threads"]], [True, False])
-        tpl = ch.page_template()
-        body = tpl.split("\nfunction thread(", 1)[1].split("\nfunction ", 1)[0]
-        self.assertIn('th.left ? ".line-num1" : ".line-num2"', body)
-        self.assertIn("（削除された側。base の版の行）", body)  # 端末の thread_where と同じ言葉
 
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_thread_where_a_teammate_replied_last_keeps_my_comment_first(self):
@@ -69,10 +65,6 @@ class PageItemTest(unittest.TestCase):
             ("theirs-first", "自分が最後に発言している（相手のターン）", False),
             ("theirs-first", "自分は入っていない（他の人同士の会話）", False),
             ("mine-first", "自分が返すターン", True)])
-        # スレッドを描く関数がこの 2 つを使う（配線）
-        th = page_js.body(tpl, "thread")
-        for want in ("CALC.threadOrder(th)", "CALC.threadTurnLabel(th)"):
-            self.assertIn(want, th)
 
     def test_own_pr_reviewed_after_request_hides_candidates(self):
         # GitHub はレビューを送った人を依頼の一覧から外す（#1901）。依頼の記録とレビューがあれば候補の札は出さない
