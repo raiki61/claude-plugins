@@ -7,8 +7,9 @@ target-version = "py312"  # ルートの README が書く、要る Python の下
 [lint]
 # C901: 関数の複雑さ（McCabe）。PLR0915: 関数の文の数。F821・F822・F823: 定義されていない名前（2026-12-08 に import を消した commit が
 # main の CI を NameError で赤にした。タスク a42bbe）。S110・S112: 訳を書かずに例外を握りつぶす except（訳は `# noqa: S110 <訳>`。
-# docs/standards/machine-readable-values.md の決まり 4）。構文の誤りは選ばなくても ruff が出す
-select = ["C901", "PLR0915", "F821", "F822", "F823", "S110", "S112"]
+# docs/standards/machine-readable-values.md の決まり 4）。TC004: 型の検査だけが読む import（if typing.TYPE_CHECKING:）の名前を実行時に使う所
+# （打つと NameError で落ちるが、F821 と型の検査は名前が在ると見る）。構文の誤りは選ばなくても ruff が出す
+select = ["C901", "PLR0915", "F821", "F822", "F823", "S110", "S112", "TC004"]
 
 # 下の 2 つの線は、本体のコードを測った最大に合わせて、既定より下げてある（2026-12-27 の作り直しの後。タスク 345e08・9dabe4）。作り直した所がまた
 # 大きくならないようにする線なので、超えた関数は、線を上げずに分ける。分けない訳の有る物だけ `# noqa: C901 <訳>`（文の数は PLR0915）で外す
