@@ -121,7 +121,7 @@ jobs:
         run: |
           python -m pip install -c scripts/lint-requirements.txt tach
           bash scripts/tach.sh
-      # **型を書き終えた Python のファイルは mypy で見る**（見るファイルはルートの mypy.ini。足した訳と版の選び方は scripts/typecheck.sh の頭）。
+      # **型を書き終えた Python のファイルは mypy で見る**（見るファイルはプラグインごとの mypy.ini。足した訳と版の選び方は scripts/typecheck.sh の頭）。
       # 版は scripts/lint-requirements.txt から入れる。回すのは ubuntu の 1 本だけ: 読む版（3.12）を mypy.ini が決め、ファイルの字を読むだけ
       - name: typecheck
         if: matrix.os == 'ubuntu-latest'

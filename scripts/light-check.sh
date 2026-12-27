@@ -90,7 +90,7 @@ optional actionlint 指摘を出した
 # GitHub Actions の設定の検査 zizmor（外の action の SHA 固定・checkout の資格情報の残りなど。CI と同じ版。訳と版の選び方は scripts/zizmor.sh の頭）。
 # 用意できない機械では見送る
 optional zizmor 指摘を出した
-# 型の検査 mypy（CI と同じ版。見るファイルはルートの mypy.ini、訳と版の選び方は scripts/typecheck.sh の頭）。1 秒かからない。用意できない機械では見送る
+# 型の検査 mypy（CI と同じ版。見るファイルはプラグインごとの mypy.ini、訳と版の選び方は scripts/typecheck.sh の頭）。用意できない機械では見送る
 optional typecheck 指摘を出した
 # 1 行目が feat か fix の commit に本文が在るか（gitlint の B6。設定と訳はルートの .gitlint と scripts/commit-body.sh の頭）。決まりを文で頼むだけでは
 # 3 割の commit にしか届かなかった（2026-12-20 の測り。docs/reform/ledger.md のタスク 8d1492）。用意できない機械では見送る（CI では回さない）
