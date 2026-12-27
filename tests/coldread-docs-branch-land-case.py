@@ -1,34 +1,27 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_BRANCH_LAND_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, subprocess, sys
+import json, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls, repo, lead, stage = work / "cfg", work / "calls", work / "repo", work / "lead", work / "stage"
+from coldread_docs_bench import Bench  # noqa: E402
+# --land のゲートの中で回ると、--land が渡す環境変数(WORKS_LAND_*)を継いで、この試験の木に無い commit を読もうとするので外す
+bench = Bench(*sys.argv[1:3], drop=("CLAUDE_JOB_DIR", "WORKS_LAND_"), outside_tmp=False)
+work, cfg, calls, repo, git = bench.work, bench.cfg, bench.calls, bench.repo, bench.git
+lead, stage = work / "lead", work / "stage"
 calls.mkdir()
 repo.mkdir()
 # 読み手の差し替え: 依頼文を calls/ に残し、印STUCK が在れば詰まりを返す
 READER = ('f=$(mktemp "%s/c.XXXXXX") && cat > "$f"; if grep -q 印STUCK "$f"; then "$CR_PY" "$CR_REPLY_PY" "stuck=印STUCK の語が分からない"; '
           'else "$CR_PY" "$CR_REPLY_PY"; fi') % calls.as_posix()
 
-def git(*a, cwd=repo):
-    return subprocess.run(["git", "-C", str(cwd), *a], check=True, capture_output=True).stdout.decode("utf-8").strip()
-
 def check(**land):
-    e = {k: v for k, v in os.environ.items() if not k.startswith(("COLDREAD_", "CLAUDE_JOB_DIR", "WORKS_LAND_"))}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD=READER, **land)
-    r = subprocess.run([sys.executable, str(gate), "branch-check"], cwd=str(stage), capture_output=True, env=e, timeout=120)
-    return r.returncode, r.stdout.decode("utf-8")
+    return bench.command("branch-check", cwd=stage, reader=READER, **land)
 
 def doc(mark, extra=""):
     return "# 題\n\nこの文書は印T の設計を書く。\n\n## セクション\n\n" + "".join("印%s の %d 行目。\n" % (mark, i) for i in range(40)) + extra
 
-git("init", "-q", "-b", "main")
-git("config", "user.email", "t@example.com")
-git("config", "user.name", "t")
+bench.git_init("-b", "main")
 git("config", "core.autocrlf", "false")
 git("config", "extensions.worktreeConfig", "true")
 (repo / "old.md").write_text(doc("O"), encoding="utf-8")

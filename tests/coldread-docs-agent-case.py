@@ -1,24 +1,13 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_AGENT_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, subprocess, sys
+import json, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls = work / "cfg", work / "calls"
+from coldread_docs_bench import Bench  # noqa: E402
+bench = Bench(*sys.argv[1:3])
+work, calls, run = bench.work, bench.calls, bench.run
 calls.mkdir()
-
-def run(mode, payload, reader=None):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"))   # WORK の下の文書を読ませる
-    if reader:
-        e["COLDREAD_READER_CMD"] = reader
-    r = subprocess.run([sys.executable, str(gate), mode], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
 
 # 読み手の差し替え: 受けた依頼文を calls/ に 1 本ずつ残し、本文に在る印をそのまま指摘に写す（どの文書を読んだかを指摘から引く）
 FIND = ('n=$(ls "%s" | wc -l | tr -d " "); cat > "%s/$n.txt"; '
@@ -33,7 +22,7 @@ m, x, y = doc("m.md"), doc("x.md"), doc("y.md")
 run("docs-record", {"session_id": "s1", "tool_input": {"file_path": m}})
 run("docs-record", {"session_id": "s1", "agent_id": "agent-x", "agent_type": "general-purpose", "tool_input": {"file_path": x}})
 run("docs-record", {"session_id": "s1", "agent_id": "agent-y", "agent_type": "general-purpose", "tool_input": {"file_path": y}})
-pend = cfg / "coldread-gate/docs"
+pend = bench.state
 assert sorted(p.name for p in pend.glob("*.pending")) == ["s1.agent-x.pending", "s1.agent-y.pending", "s1.pending"], list(pend.iterdir())
 assert (pend / "s1.agent-x.pending").read_text(encoding="utf-8").split() == [x], "サブエージェントの記録にほかの役の文書が混ざる"
 

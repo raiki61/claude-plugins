@@ -1,23 +1,13 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_CLAIM_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import importlib.util, json, os, pathlib, shlex, subprocess, sys, time
+import importlib.util, json, os, pathlib, shlex, sys, time
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls = work / "cfg", work / "calls"
+from coldread_docs_bench import Bench  # noqa: E402
+bench = Bench(*sys.argv[1:3], drop=("CLAUDE_CODE_ENTRYPOINT",))
+root, work, cfg, calls, docs, run = bench.root, bench.work, bench.cfg, bench.calls, bench.state, bench.run
 calls.mkdir()
-docs = cfg / "coldread-gate/docs"
-
-def run(mode, payload, reader):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_") and k != "CLAUDE_CODE_ENTRYPOINT"}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"), COLDREAD_READER_CMD=reader)
-    r = subprocess.run([sys.executable, str(gate), mode], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
 
 snaps = work / "snaps"
 snaps.mkdir()
@@ -33,7 +23,7 @@ def old(path, days):
     os.utime(path, (t, t))
 
 os.environ.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"))   # run() の子と同じ置き場
-spec = importlib.util.spec_from_file_location("g", gate)
+spec = importlib.util.spec_from_file_location("g", bench.gate)
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 hooks = json.loads((root / "gates/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]

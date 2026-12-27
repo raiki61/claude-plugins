@@ -1,18 +1,15 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_BRANCH_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import os, pathlib, subprocess, sys
+import pathlib, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls, repo = work / "cfg", work / "calls", work / "repo"
+from coldread_docs_bench import Bench  # noqa: E402
+# --land のゲートの中で回ると、--land が渡す環境変数(WORKS_LAND_*)を継いで、この試験の木に無い commit を読もうとするので外す
+bench = Bench(*sys.argv[1:3], drop=("CLAUDE_JOB_DIR", "WORKS_LAND_"), outside_tmp=False)
+work, cfg, calls, repo, git = bench.work, bench.cfg, bench.calls, bench.repo, bench.git
 calls.mkdir()
 repo.mkdir()
-
-def git(*a):
-    return subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True).stdout.decode("utf-8").strip()
 
 # 読み手の差し替え: 依頼文を calls/ に残し、印「印STUCK」が在れば詰まり、「印GUESS」が在れば推測だけ、ほかは指摘ゼロを返す。
 # 「印FRESH」も在れば、その詰まりを印STUCK の詰まりの前に出す。「印QUOTE」が在れば、ほかの印より先に「印QUOTE の文」を quotes に写した詰まりだけを返す
@@ -36,11 +33,7 @@ READER = ('R() { "$CR_PY" "$CR_REPLY_PY" "$@"; }; '
           'elif grep -q 印GUESS "$f"; then R "guess=印GUESS を推測で読んだ"; else R; fi') % calls.as_posix()
 
 def check(reader=READER, *args):
-    # --land のゲートの中で回ると、--land が渡す環境変数(WORKS_LAND_*)を継いで、この試験の木に無い commit を読もうとする
-    e = {k: v for k, v in os.environ.items() if not k.startswith(("COLDREAD_", "CLAUDE_JOB_DIR", "WORKS_LAND_"))}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD=reader)
-    r = subprocess.run([sys.executable, str(gate), "branch-check", *args], cwd=str(repo), capture_output=True, env=e, timeout=120)
-    return r.returncode, r.stdout.decode("utf-8")
+    return bench.command("branch-check", *args, cwd=repo, reader=reader)
 
 def prompts(suffix=""):
     return [f.read_text(encoding="utf-8") for f in sorted(calls.iterdir(), key=lambda f: f.stat().st_mtime_ns)
@@ -50,9 +43,7 @@ def doc(*secs):
     return "# 題\n\nこの文書は印T の設計を書く。\n\n" + "".join("## セクション%s\n\n%s\n\n" % (k, "".join("印%s の %d 行目。\n" % (k, i) for i in range(40)) + extra)
                                                   for k, extra in secs)   # 1 つのセクションで 300 字(DOC_MIN_LEN)を超える
 
-git("init", "-q", "-b", "main")
-git("config", "user.email", "t@example.com")
-git("config", "user.name", "t")
+bench.git_init("-b", "main")
 git("config", "core.autocrlf", "false")
 (repo / ".gitattributes").write_text("gen.md linguist-generated\n", encoding="utf-8")
 (repo / "old.md").write_text(doc(("A", ""), ("B", ""), ("C", "")), encoding="utf-8")
@@ -238,10 +229,9 @@ git("commit", "-q", "-am", "skill body")
 before = len(prompts())
 rc, out = check()
 assert rc == 0 and sum("印SB2" in p for p in prompts()[before:]) == 1, (rc, out)   # SKILL.md だけ。字の変わらない別ファイルは前提が替わっても読み直さない(10)
-e = {k: v for k, v in os.environ.items() if not k.startswith(("COLDREAD_", "CLAUDE_JOB_DIR"))}
-e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD=READER)
 before = len(prompts())
-subprocess.run([sys.executable, str(gate), "read", str(skill / "references/a.md")], cwd=str(repo), capture_output=True, env=e, timeout=120, check=True)
+rc, out = bench.command("read", str(skill / "references/a.md"), cwd=repo, reader=READER)
+assert rc == 0, (rc, out)
 assert "--- 前提: SKILL.md ---" in prompts()[before], prompts()[before][:300]
 
 # 10) 同じブランチで打ち直したら、前の回に読んだ版から変えたセクションだけを新しく読む(読むたびに直していない段落から別の詰まりが出て、

@@ -1,28 +1,21 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_TMP_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, subprocess, sys
+import os, pathlib, subprocess, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls = work / "cfg", work / "calls"
+from coldread_docs_bench import Bench  # noqa: E402
+bench = Bench(*sys.argv[1:3], outside_tmp=False)
+work, cfg, calls = bench.work, bench.cfg, bench.calls
 calls.mkdir()
-# 読み手の差し替え: 受けた依頼文を calls/ に 1 本ずつ残す(並んで読むので名前は mktemp で分ける)
-READER = 'f=$(mktemp "%s/c.XXXXXX") && cat > "$f"; "$CR_PY" "$CR_REPLY_PY"' % calls.as_posix()
 
 def read_marks(docs, **env):
     """docs を 1 回の記録と終わりに流し、読み手に渡った文書の印を返す。"""
     for f in calls.iterdir():
         f.unlink()
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD=READER, **env)
     for mode, payload in [*(("docs-record", {"session_id": "s1", "tool_name": "Write", "tool_input": {"file_path": str(p)}})
                             for p in docs), ("docs-check", {"session_id": "s1", "hook_event_name": "Stop"})]:
-        r = subprocess.run([sys.executable, str(gate), mode], input=json.dumps(payload).encode("utf-8"),
-                           capture_output=True, env=e, timeout=60)
-        assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
+        bench.run(mode, payload, bench.keeping(), **env)
     got = [f.read_text(encoding="utf-8") for f in calls.iterdir()]
     return sorted(m for m in (pathlib.Path(p).stem for p in docs) if any("印" + m + "。" in t for t in got))
 

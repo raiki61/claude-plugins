@@ -1,34 +1,20 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_FOCUS_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import importlib.util, json, os, pathlib, subprocess, sys
+import importlib.util, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls, repo = work / "cfg", work / "calls", work / "repo"
+from coldread_docs_bench import Bench, NO_READER  # noqa: E402
+bench = Bench(*sys.argv[1:3], reader=NO_READER)
+work, cfg, calls, repo, run, git = bench.work, bench.cfg, bench.calls, bench.repo, bench.run, bench.git
 calls.mkdir()
 repo.mkdir()
-spec = importlib.util.spec_from_file_location("gate_focus", gate)
+spec = importlib.util.spec_from_file_location("gate_focus", bench.gate)
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 
-def run(mode, payload, reader=None):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD=reader or "cat >/dev/null; exit 1",
-             COLDREAD_TMP_DIRS=str(work / "tmp-root"))   # WORK の下の git の外の文書も読ませる
-    r = subprocess.run([sys.executable, str(gate), *([mode] if mode else [])], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
-
-def git(*a):
-    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
-
-# 読み手の差し替え: 受けた依頼文を calls/ に 1 本ずつ残す。返すのは CLEAN(渡った本文だけを見る)。
-# 1 回の終わりに複数の文書を並べて読むので、名前は mktemp で分ける(数えて名付けると、並んだ読み手が同じ名前に書く)
-READER = 'f=$(mktemp "%s/c.XXXXXX") && cat > "$f"; "$CR_PY" "$CR_REPLY_PY"' % calls.as_posix()
+# 渡った依頼文の本文だけを見る(指摘は返さない)。1 回の終わりに複数の文書を並べて読むので、番号で名付ける replying は使わない
+READER = bench.keeping()
 def prompts():
     return [f.read_text(encoding="utf-8") for f in sorted(calls.iterdir(), key=lambda f: f.stat().st_mtime_ns)]
 def last_prompt():
@@ -40,9 +26,7 @@ def design(mark_c="", mark_e=""):
                    for k in "ABCDE")
     return "# 設計の題\n\nこの文書は印T の設計を書く。\n\n" + secs
 
-git("init", "-q")
-git("config", "user.email", "t@example.com")
-git("config", "user.name", "t")
+bench.git_init()
 git("config", "core.autocrlf", "false")
 (repo / ".gitattributes").write_text("gen/*.txt linguist-generated\nsnap.md linguist-generated=true\nkeep.md -linguist-generated\nno.md linguist-generated=false\nprim.md -coldread\nkept.md coldread\n", encoding="utf-8")
 doc = repo / "design.md"

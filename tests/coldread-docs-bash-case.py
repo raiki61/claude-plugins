@@ -1,36 +1,18 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_BASH_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, subprocess, sys
+import json, os, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg = work / "cfg"
-repo, plain = work / "repo", work / "plain"
+from coldread_docs_bench import Bench, NO_READER  # noqa: E402
+bench = Bench(*sys.argv[1:3], reader=NO_READER, outside_tmp=False)
+root, work, repo, run, git, pending = bench.root, bench.work, bench.repo, bench.run, bench.git, bench.pending
+plain = work / "plain"
 repo.mkdir()
 plain.mkdir()
 
-def run(mode, payload, **env):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD="cat >/dev/null; exit 1", **env)
-    r = subprocess.run([sys.executable, str(gate), *([mode] if mode else [])], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
-
-def git(*a):
-    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
-
-def pending(sid):
-    f = cfg / "coldread-gate/docs" / (sid + ".pending")
-    return sorted(set(f.read_text(encoding="utf-8").split())) if f.exists() else []
-
 real = lambda p: os.path.realpath(str(p))
-git("init", "-q")
-git("config", "user.email", "t@example.com")
-git("config", "user.name", "t")
+bench.git_init()
 (repo / "t.md").write_text("tracked\n", encoding="utf-8")
 (repo / "m.md").write_text("tracked\n", encoding="utf-8")
 git("add", ".")
@@ -54,7 +36,7 @@ bash("s1", "tu1", repo, "python3 tools/write_docs.py", in_repo)
 got = pending("s1")
 want = sorted(real(repo / n) for n in ("new.md", "t.md", "sub/deep.txt"))
 assert got == want, f"git の変更一覧の差で拾った文書が違う: {got} / 期待 {want}"
-assert not list((cfg / "coldread-gate/docs/snap").glob("*.json")), "Bash の後に控えが残る"
+assert not list((bench.state / "snap").glob("*.json")), "Bash の後に控えが残る"
 
 def in_plain():
     (plain / "a.md").write_text("a\n", encoding="utf-8")

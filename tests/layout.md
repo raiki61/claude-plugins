@@ -25,7 +25,7 @@
 - `tests/<頭>_<役目>.mjs`: 1000 行を超えた `-dry.mjs` を分けた部品。入口の `-dry.mjs`（`run.sh` が node で起動する）はケースの名前の表と起動だけを持ち、部品が export するケースの関数を import する。偽物の agent と共有の部品は `<頭>_fixtures.mjs` に在る。
 - `tests/py/`: pytest の試験（`test.yml` の `pytest` の job）。`MIGRATION.md` は `run.sh` から移して消した台本のセクションの記録。
 - `tests/fixtures/`: 試験が読む固定の入力。
-- 試験の部品: `run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`page_js.py`（ページの JS を node で呼ぶ）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
+- 試験の部品: `coldread_docs_bench.py`（coldread のローカルの文書の試験 `coldread-docs-*-case.py` などが使う作業の置き場。会話の環境を継がせずにゲートを子として起動する・git を打つ・待ちの一覧を読む・読み手の代役）・`run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`page_js.py`（ページの JS を node で呼ぶ）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
 - 試験の外の検査とツール:
   - `removed-tests.py`: ブランチが消した試験の一覧。
   - `value-rules.py`: 機械が読む値の決まり 3（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所。決まり 4（訳の無い例外の握りつぶし）は ruff の S110・S112 を `scripts/code-dirt.sh` が回す。

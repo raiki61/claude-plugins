@@ -1,29 +1,16 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_SIBLINGS_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, subprocess, sys, time
+import os, sys, time
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, repo = work / "cfg", work / "repo"
+from coldread_docs_bench import Bench, NO_READER  # noqa: E402
+bench = Bench(*sys.argv[1:3], drop=("GIT_",), reader=NO_READER, outside_tmp=False)
+cfg, repo, run, git = bench.cfg, bench.repo, bench.run, bench.git
 repo.mkdir()
 
-def run(mode, payload):
-    e = {k: v for k, v in os.environ.items() if not k.startswith(("COLDREAD_", "GIT_"))}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD="cat >/dev/null; exit 1")
-    r = subprocess.run([sys.executable, str(gate), *([mode] if mode else [])], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
-
-def git(*a):
-    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
-
 def pending(agent=""):
-    f = cfg / "coldread-gate/docs" / ("s1" + ("." + agent if agent else "") + ".pending")
-    return sorted({os.path.realpath(p) for p in f.read_text(encoding="utf-8").split()}) if f.exists() else []
+    return sorted({os.path.realpath(p) for p in bench.pending("s1" + ("." + agent if agent else ""))})
 
 def pay(agent, tid, command):
     return dict({"session_id": "s1", "tool_name": "Bash", "tool_use_id": tid, "cwd": str(repo),
@@ -40,9 +27,7 @@ def write(name, text="本文\n"):
     time.sleep(0.05)   # mtime と窓の時刻の前後をはっきりさせる
 
 real = lambda n: os.path.realpath(str(repo / n))
-git("init", "-q", "-b", "main")
-git("config", "user.email", "t@example.com")
-git("config", "user.name", "t")
+bench.git_init("-b", "main")
 write("base.md")
 git("add", ".")
 git("commit", "-q", "-m", "init")

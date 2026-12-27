@@ -1,33 +1,16 @@
 """coldread のローカルの文書の読みが、前に書き手へ返した詰まりを、引いた文が変わっていない限り返し直さないかの検査。
 tests/run/40-gates-coldread.sh の expect_output "DOCS_TOLD_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する。
 ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, re, shlex, subprocess, sys
+import json, os, pathlib, re, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls = work / "cfg", work / "calls"
+from coldread_docs_bench import Bench  # noqa: E402
+bench = Bench(*sys.argv[1:3])
+work, cfg, calls, run, stub = bench.work, bench.cfg, bench.calls, bench.run, bench.replying
 calls.mkdir()
 for k in [k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "COLDREAD_"))]:
     del os.environ[k]
-
-
-def run(mode, payload, reader=None):
-    e = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"))
-    if reader:
-        e["COLDREAD_READER_CMD"] = reader
-    r = subprocess.run([sys.executable, str(gate), mode], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
-
-
-def stub(*findings):
-    """読み手の代役。呼ばれた回数を calls/ に残し、決まった答え(tests/coldread-reply.py の引数。:: の後ろは引いた字)を返す。"""
-    return ('n=$(ls "%s" | wc -l | tr -d " "); cat > "%s/$n.txt"; "$CR_PY" "$CR_REPLY_PY" %s'
-            % (calls, calls, " ".join(shlex.quote(f) for f in findings)))
 
 
 def check(path, text, reader):

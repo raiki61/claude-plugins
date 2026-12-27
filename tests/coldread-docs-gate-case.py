@@ -1,13 +1,13 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_GATE_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import importlib.util, json, os, pathlib, re, shlex, subprocess, sys
+import importlib.util, json, os, pathlib, re, subprocess, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, calls = work / "cfg", work / "calls"
+from coldread_docs_bench import Bench  # noqa: E402
+bench = Bench(*sys.argv[1:3])
+root, work, gate, cfg, calls, run, raw, stub = (bench.root, bench.work, bench.gate, bench.cfg, bench.calls, bench.run, bench.raw,
+                                                 bench.replying)
 calls.mkdir()
 # 代役の答えには modelUsage が無い。親のモデル読み替えと設定フォルダを継がず、試験の設定で読む。
 for k in [k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "COLDREAD_"))]:
@@ -17,21 +17,6 @@ spec = importlib.util.spec_from_file_location("gate_docs", gate)
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 
-def run(mode, payload, reader=None, **env):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
-    # 文書は一時フォルダの下(WORK)に置くので、一時の置き場のルートを別の所に向けて、git の外の文書として読ませる
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"), **env)
-    if reader:
-        e["COLDREAD_READER_CMD"] = reader
-    r = subprocess.run([sys.executable, str(gate), mode], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
-
-# 読み手の差し替え: 呼ばれるたびに受けた依頼文を calls/ に 1 本ずつ残し、決まった答え(tests/coldread-reply.py の引数)を返す
-def stub(*findings):
-    return ('n=$(ls "%s" | wc -l | tr -d " "); cat > "%s/$n.txt"; "$CR_PY" "$CR_REPLY_PY" %s'
-            % (calls, calls, " ".join(shlex.quote(f) for f in findings)))
 FIND = stub("stuck=『例の方針』が何か分からない", "guess=方針は決まっていると読んだ")
 CLEAN = stub()
 
@@ -105,11 +90,6 @@ assert re.search(r"^\S+ \S+\treader-down\t.*\t\d+s\te=%s\tsid=" % g.DOC_EFFORT, 
 # ターンの終わりを塞がない: 対話の会話(入口 cli)の親の Stop は、待つ口(docs-check)は読まずに、裏の口(docs-check-async)が
 # 読み、指摘を標準エラーに書いて 2 で終わる(asyncRewake が会話を呼び起こす)。画面の無い会話(sdk-cli)と入口の分からない会話は
 # 待つ口が読み、裏の口は読まない。サブエージェントの終わりは裏の口では読まない
-def raw(mode, payload, reader, **env):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"), COLDREAD_READER_CMD=reader, **env)
-    return subprocess.run([sys.executable, str(gate), mode], input=json.dumps(payload).encode("utf-8"),
-                          capture_output=True, env=e, timeout=60)
 def touch(session, n, agent=None):
     pathlib.Path(a).write_text(long_text + "\n%s の %d 度目。" % (session, n), encoding="utf-8")
     run("docs-record", {"session_id": session, "tool_input": {"file_path": a}, **({"agent_id": agent} if agent else {})})

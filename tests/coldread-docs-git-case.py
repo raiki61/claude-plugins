@@ -1,29 +1,15 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_GIT_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, subprocess, sys
+import os, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate = root / "gates/hooks/coldread-gate.py"
-work.mkdir(parents=True)
-cfg, repo, fresh = work / "cfg", work / "repo", work / "fresh"
+from coldread_docs_bench import Bench, NO_READER  # noqa: E402
+bench = Bench(*sys.argv[1:3], drop=("GIT_",), reader=NO_READER, outside_tmp=False)
+work, repo, run, git, pending = bench.work, bench.repo, bench.run, bench.git, bench.pending
+fresh = work / "fresh"
 repo.mkdir()
 fresh.mkdir()
-
-def run(mode, payload):
-    e = {k: v for k, v in os.environ.items() if not k.startswith(("COLDREAD_", "GIT_"))}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_READER_CMD="cat >/dev/null; exit 1")
-    r = subprocess.run([sys.executable, str(gate), *([mode] if mode else [])], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (mode, r.returncode, r.stderr.decode("utf-8", "replace"))
-
-def git(*a, cwd=repo, check=True):
-    return subprocess.run(["git", "-C", str(cwd), *a], check=check, capture_output=True)
-
-def pending(sid):
-    f = cfg / "coldread-gate/docs" / (sid + ".pending")
-    return sorted(set(f.read_text(encoding="utf-8").split())) if f.exists() else []
 
 def bash(sid, command, effect, cwd=repo):
     pay = {"session_id": sid, "tool_name": "Bash", "tool_use_id": "tu-" + sid, "cwd": str(cwd), "tool_input": {"command": command}}
@@ -36,9 +22,7 @@ def write(name, text, at=repo):
 
 real = lambda p: os.path.realpath(str(p))
 for d in (repo, fresh):
-    git("init", "-q", "-b", "main", cwd=d)
-    git("config", "user.email", "t@example.com", cwd=d)
-    git("config", "user.name", "t", cwd=d)
+    bench.git_init("-b", "main", cwd=d)
     git("config", "core.autocrlf", "false", cwd=d)
 for n in ("up.md", "own.md", "clash.md"):
     write(n, n + " の初めの版\n")
@@ -80,7 +64,7 @@ git("switch", "-q", "-c", "clash", "main~1")
 write("clash.md", "部署の側の版\n")
 git("commit", "-q", "-am", "clash")
 bash("s5", "git merge main", lambda: git("merge", "-q", "main", check=False))
-assert git("status", "--porcelain").stdout.decode().count("UU clash.md") == 1, "試験の前提: clash.md が衝突していない"
+assert git("status", "--porcelain").count("UU clash.md") == 1, "試験の前提: clash.md が衝突していない"
 assert pending("s5") == [], f"merge で入った文書を拾った: {pending('s5')}"
 def resolve():
     write("clash.md", "部署が衝突を直した版\n")

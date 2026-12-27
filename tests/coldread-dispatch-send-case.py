@@ -1,37 +1,26 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DISPATCH_SEND_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, shlex, subprocess, sys
+import json, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-gate, dest = root / "gates/hooks/coldread-gate.py", root / "gates/hooks/dest-gate.py"
-cfg, calls = work / "cfg", work / "calls"
-calls.mkdir(parents=True)
+from coldread_docs_bench import Bench  # noqa: E402
+# 会話の一時の置き場（CLAUDE_JOB_DIR）は継がない: WORK がその下に在ると、文書を一時の物として読まず、読み直さないことが空回りで緑になる
+bench = Bench(*sys.argv[1:3], drop=("CLAUDE_JOB_DIR",))
+root, work, gate, cfg, calls, stub = bench.root, bench.work, bench.gate, bench.cfg, bench.calls, bench.replying
+dest = root / "gates/hooks/dest-gate.py"
+calls.mkdir()
 (cfg / "destgate").mkdir(parents=True)
 (cfg / "destgate/allowlist").write_text("good/*\n", encoding="utf-8")
 
-def hook(script, payload, reader=None, *args, job=None):
-    # 会話の一時の置き場（CLAUDE_JOB_DIR）は継がない: WORK がその下に在ると、文書を一時の物として読まず、読み直さないことが空回りで緑になる。
+def hook(script, payload, reader=None, mode="", job=None):
     # 入口は sdk-cli にする（対話の会話〔cli〕の親の Stop は、待つ口の docs-check では読まない）
-    e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_") and k != "CLAUDE_JOB_DIR"}
-    e.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"), CLAUDE_CODE_ENTRYPOINT="sdk-cli")
-    if reader:
-        e["COLDREAD_READER_CMD"] = reader
-    if job:
-        e["CLAUDE_JOB_DIR"] = job
-    r = subprocess.run([sys.executable, str(script), *args], input=json.dumps(payload).encode("utf-8"),
-                       capture_output=True, env=e, timeout=60)
-    assert r.returncode == 0, (script.name, args, r.returncode, r.stderr.decode("utf-8", "replace"))
-    return r.stdout.decode("utf-8")
+    return bench.run(mode, payload, reader, script, CLAUDE_CODE_ENTRYPOINT="sdk-cli", **({"CLAUDE_JOB_DIR": job} if job else {}))
 
 def bash(command, reader, script=gate, job=None):
     out = hook(script, {"session_id": "d1", "cwd": str(work), "tool_name": "Bash", "tool_input": {"command": command}}, reader, job=job)
     return json.loads(out)["hookSpecificOutput"] if out else None
 
-def stub(*findings):
-    return ('n=$(ls "%s" | wc -l | tr -d " "); cat > "%s/$n.txt"; "$CR_PY" "$CR_REPLY_PY" %s'
-            % (calls, calls, " ".join(shlex.quote(f) for f in findings)))
 FIND, CLEAN = stub("stuck=『例の件』が何か分からない"), stub()
 read = lambda: len(list(calls.iterdir()))
 # 検査に通った投稿は許可（allow）を返さず、知らせ（additionalContext）だけを返す（利用者の権限の設定に任せる。タスク 76475f）
