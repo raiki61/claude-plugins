@@ -124,25 +124,40 @@ def pick_tails(is_pr, focus, has_threads, has_red):
     return True, has_threads, has_red
 
 
-def render_command(data_path, fields_path):
-    """--render: 入力データ（--out が書いた JSON。会話の話題なら -）と AI のフィールドを雛形に流し込み、path と 1 行を出す。"""
-    def load(path, what):
-        try:
-            with open(path, encoding="utf-8") as f:
-                return json.load(f)
-        except OSError as e:
-            sys.exit(f"{what} {path} が読めない（{e.strerror or e}）")
-        except ValueError as e:
-            sys.exit(f"{what} {path} が JSON として読めない（{e}）")
-    data = None if data_path == "-" else load(data_path, "入力データ")
-    if data is not None and (not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA):
-        sys.exit(f"入力データ {data_path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
+def _load_json(path, what):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except OSError as e:
+        sys.exit(f"{what} {path} が読めない（{e.strerror or e}）")
+    except ValueError as e:
+        sys.exit(f"{what} {path} が JSON として読めない（{e}）")
+
+
+def _load_data(path):
+    """--render の入力データ。会話の話題（-）なら None。"""
+    if path == "-":
+        return None
+    data = _load_json(path, "入力データ")
+    if not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA:
+        sys.exit(f"入力データ {path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
                  "走らせ直せば新しく書く）")
-    fields = load(fields_path, "フィールドの JSON")
-    # 図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む（ローカルに同じ commit が有れば git show、なければ GitHub）
+    return data
+
+
+def _data_head_reader(data):
+    """図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む関数（ローカルに同じ commit が有れば git show、なければ
+    GitHub）。PR でなければ None。"""
     owner, _, name = ((data or {}).get("repo") or "").partition("/")
     oid = ((data or {}).get("head") or {}).get("oid")
-    read = catchup_fetch.head_reader(owner, name, oid) if owner and name and oid else None
+    return catchup_fetch.head_reader(owner, name, oid) if owner and name and oid else None
+
+
+def render_command(data_path, fields_path):
+    """--render: 入力データ（--out が書いた JSON。会話の話題なら -）と AI のフィールドを雛形に流し込み、path と 1 行を出す。"""
+    data = _load_data(data_path)
+    fields = _load_json(fields_path, "フィールドの JSON")
+    read = _data_head_reader(data)
     errs = catchup_html.validate_fields(fields, need_title=data is None, data=data, read=read)
     if errs:
         print(f"フィールドの JSON {fields_path} を直す所が {len(errs)} 件ある:", file=sys.stderr)
@@ -215,22 +230,29 @@ def parser():
     return p
 
 
-def main(argv=None):
-    a = parser().parse_args(argv)
-    if a.render:
-        if a.words or a.setup or a.check:
-            sys.exit("--render は入力データとフィールドの JSON の 2 つだけを取る（対象・--setup と一緒に使えない）")
-        return render_command(*a.render)
-    if a.setup:
-        if a.words:
-            sys.exit("--setup は対象を取らない")
-        return setup_command(a.check)
-    if a.check:
+def _check_modes(a):
+    """一緒に使えない引数の組なら止める。"""
+    if a.render and (a.words or a.setup or a.check):
+        sys.exit("--render は入力データとフィールドの JSON の 2 つだけを取る（対象・--setup と一緒に使えない）")
+    if a.setup and a.words:
+        sys.exit("--setup は対象を取らない")
+    if a.check and not a.setup:
         sys.exit("--check は --setup と一緒に使う（何も変えずに準備を確かめる）")
 
-    sink = {}  # HTML の入力データ。--out のときだけ組んで JSON に書く（組むのに gh と git を余分に呼ぶ）
-    if not a.out:
-        return report(a)
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    _check_modes(a)
+    if a.render:
+        return render_command(*a.render)
+    if a.setup:
+        return setup_command(a.check)
+    return report_to_file(a) if a.out else report(a)
+
+
+def report_to_file(a):
+    """--out: 報告をファイルに書き、HTML の入力データも JSON に書く（--out のときだけ組む。組むのに gh と git を余分に呼ぶ）。"""
+    sink = {}
     code = outfile.run_to_file(lambda: report(a, sink), "catchup")
     if sink.get("page"):
         path = catchup_html.save_data(sink["page"])
@@ -297,15 +319,22 @@ def report_frame(a, owner, name, num):
     return 0
 
 
+def _keeper(sink):
+    """描く入力データを組む関数を受け取り、組んだ物を sink["page"] に入れる関数を返す（sink が None なら組まない）。文字の
+    入力データの後で呼ぶ。組めなくても文字の入力データ（AI が読む本体）は落とさない。"""
+    def keep(build):
+        if sink is None:
+            return
+        try:
+            sink["page"] = build()
+        except Exception as e:  # noqa: BLE001 — 落とすと、取り終えた文字の入力データまで失われる
+            sink["error"] = f"{type(e).__name__}: {e}"
+    return keep
+
+
 def report(a, sink=None):
     """端末の報告を出す。sink（dict）を渡すと、HTML の入力データを sink["page"] に入れる（--frame では入れない）。"""
-    def keep(build):
-        # 描く入力データは文字の入力データの後で組む。組めなくても文字の入力データ（AI が読む本体）は落とさない
-        if sink is not None and not a.frame:
-            try:
-                sink["page"] = build()
-            except Exception as e:  # noqa: BLE001 — 落とすと、取り終えた文字の入力データまで失われる
-                sink["error"] = f"{type(e).__name__}: {e}"
+    keep = _keeper(None if a.frame else sink)
     target, focus = split_words(a.words)
     owner, name, num, local = catchup_fetch.resolve_target(target, a.repo)
     pre_lines = []  # ブランチ名で切り替えた・切り替えなかったの行（見出しに足す）
@@ -365,22 +394,13 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
     print(catchup_text.render(node, me, ev, refs, unlinked, anchor, anchor_kind, a.full, a.limit,
                  collect_caps(node), with_map=with_map, with_threads=with_threads,
                  with_ci=with_ci, branch_lines=branch_lines, stacked=stacked, since=since))
-    # 並びは、作者の言葉（本文。どの呼び方でも出る）→ 私が動く入力データ（指摘・CI）→ 読み直す入力データ（地図）
-    # → GitHub にないローカルの状態
-    tails = [catchup_body.render_body(node, a.full, lambda n: catchup_body.fetch_ref(owner, name, n))]
     pr_head = catchup_fetch.head_oid(node)  # issue なら None
     read_lines = catchup_fetch.head_reader(owner, name, pr_head) if with_threads else None
-    if with_threads:
-        tails.append(catchup_threads.render_threads(node, me, read_lines, full=a.full,
-                                    diff_since=catchup_threads.since_differ(owner, name, pr_head)))
     ci = catchup_threads.ci_failures(node, owner, name, full=a.full) if with_ci else None
-    if with_ci:
-        tails.append(catchup_threads.render_ci(node, owner, name, full=a.full, failures=ci))
-    if with_map:
-        tails.append(catchup_map.render_map(node, owner, name))
+    tails = _item_tails(node, owner, name, me, a.full, with_map=with_map, read_lines=read_lines, ci=ci)
     local_text = _local_text(local, on_branch, num, pr_head, is_pr)
-    if local or on_branch:
-        tails.append(local_text)
+    if local_text:
+        tails.append(local_text)  # GitHub にないローカルの状態は最後
     keep(lambda: catchup_page.page_item(
         node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, collect_caps(node), full=a.full,
         stacked=stacked, since=since, with_map=with_map, with_threads=with_threads, ci=ci, read_lines=read_lines,
@@ -391,6 +411,20 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
         print()
         print(t)
     return 0
+
+
+def _item_tails(node, owner, name, me, full, *, with_map, read_lines, ci):
+    """末尾の入力データ。並びは、作者の言葉（本文。どの呼び方でも出る）→ 私が動く入力データ（指摘・CI）→ 読み直す入力データ
+    （地図）。read_lines は指摘を出すときだけ、ci（ci_failures の戻り値）は CI を出すときだけ渡す（ほかは None）。"""
+    tails = [catchup_body.render_body(node, full, lambda n: catchup_body.fetch_ref(owner, name, n))]
+    if read_lines:
+        differ = catchup_threads.since_differ(owner, name, catchup_fetch.head_oid(node))
+        tails.append(catchup_threads.render_threads(node, me, read_lines, full=full, diff_since=differ))
+    if ci is not None:
+        tails.append(catchup_threads.render_ci(node, owner, name, full=full, failures=ci))
+    if with_map:
+        tails.append(catchup_map.render_map(node, owner, name))
+    return tails
 
 
 def _switch_first(a, local, pre_lines, owner, name, num, node):

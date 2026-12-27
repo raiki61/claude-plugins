@@ -134,6 +134,16 @@ def read_notes(unknown, replies, turns):
     return notes
 
 
+def _records(path):
+    """記録の行を 1 つずつ。書きかけ・壊れた行は飛ばす。"""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:  # noqa: S112 書きかけ・壊れた行は飛ばす
+                continue
+
+
 def read(path):
     """記録を 1 度なめて、題と往復の並びを組み立てる。
 
@@ -145,24 +155,17 @@ def read(path):
     transcript.prompt_source で、知らない値と、返答が有るのに依頼が 0 件のことは注記の並びで返す。"""
     title, first_ts, turns = None, None, []
     unknown, replies = {}, 0
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                o = json.loads(line)
-            except json.JSONDecodeError:  # noqa: S112 書きかけ・壊れた行は飛ばす
-                continue
-            kind = o.get("type")
-            if first_ts is None and o.get("timestamp"):
-                first_ts = o["timestamp"]
-
-            if kind == "ai-title" and o.get("aiTitle"):
-                title = o["aiTitle"]
-            elif kind == "user":
-                take_prompt(o, turns, unknown)
-            elif kind == "assistant":
-                replies += 1
-                if turns:
-                    add_reply(turns[-1], o.get("message", {}).get("content", []))
+    for o in _records(path):
+        kind = o.get("type")
+        first_ts = first_ts or o.get("timestamp")
+        if kind == "ai-title":
+            title = o.get("aiTitle") or title
+        elif kind == "user":
+            take_prompt(o, turns, unknown)
+        elif kind == "assistant":
+            replies += 1
+            if turns:
+                add_reply(turns[-1], o.get("message", {}).get("content", []))
     notes = read_notes(unknown, replies, turns)
     return title, turns, first_ts, dt.datetime.fromtimestamp(path.stat().st_mtime), notes
 
@@ -229,36 +232,43 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
 
 def turn_lines(out, turns, full, limit, topic):
     """経過のセクション。上限を超えた往復は間を省く。戻り値は省いた往復の数。"""
-    w = out.append
-    shown, elided = turns, 0
-    if not full and len(turns) > limit:
-        head = limit // 3
-        shown = turns[:head] + [None] + turns[head - limit:]
-        elided = len(turns) - limit
-    w("## 経過（依頼と、それに対して何をしたか）")
+    shown, elided = (turns, 0) if full else _elide(turns, limit)
+    out.append("## 経過（依頼と、それに対して何をしたか）")
     if not turns:
-        w("  この話題が出た往復はない" if topic else "  依頼の記録がまだない")
+        out.append("  この話題が出た往復はない" if topic else "  依頼の記録がまだない")
     for item in shown:
-        w("")
+        out.append("")
         if item is None:
-            w(f"  … 間の {elided} 往復は省いた（--full で全部出る）")
-            continue
-        at = stamp(item["at"])
-        head = f"  [{at:%m-%d %H:%M}] " if at else "  "
-        w(head + squeeze(item["ask"], 0 if full else 160))
-        if item["reply"]:
-            w("      → " + squeeze(item["reply"], 0 if full else 200))
-        detail = []
-        if item["marks"]:
-            detail.append("・".join(transcript.LANDMARK_LABELS[k] for k in item["marks"]))
-        if item["tools"]:
-            detail.append("ツール " + ", ".join(
-                f"{k}×{v}" for k, v in sorted(item["tools"].items(),
-                                              key=lambda kv: -kv[1])[:4]))
-        if detail:
-            w("      " + " / ".join(detail))
-    w("")
+            out.append(f"  … 間の {elided} 往復は省いた（--full で全部出る）")
+        else:
+            out.extend(_turn_rows(item, full))
+    out.append("")
     return elided
+
+
+def _elide(turns, limit):
+    """上限を超えたら間の往復を省き、省いた所に None を置く。戻り値は (往復の並び, 省いた数)。"""
+    if len(turns) <= limit:
+        return turns, 0
+    head = limit // 3
+    return turns[:head] + [None] + turns[head - limit:], len(turns) - limit
+
+
+def _turn_rows(item, full):
+    """往復 1 つ: 依頼・返答の冒頭・目印とツール。"""
+    at = stamp(item["at"])
+    rows = [(f"  [{at:%m-%d %H:%M}] " if at else "  ") + squeeze(item["ask"], 0 if full else 160)]
+    if item["reply"]:
+        rows.append("      → " + squeeze(item["reply"], 0 if full else 200))
+    detail = []
+    if item["marks"]:
+        detail.append("・".join(transcript.LANDMARK_LABELS[k] for k in item["marks"]))
+    if item["tools"]:
+        most = sorted(item["tools"].items(), key=lambda kv: -kv[1])[:4]
+        detail.append("ツール " + ", ".join(f"{k}×{v}" for k, v in most))
+    if detail:
+        rows.append("      " + " / ".join(detail))
+    return rows
 
 
 def item_lines(out, cwd, turns, branch):
