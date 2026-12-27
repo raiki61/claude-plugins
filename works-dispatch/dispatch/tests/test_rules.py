@@ -70,6 +70,11 @@ class EachFenceCatches(unittest.TestCase):
             self.assertCaught(fences.d4_outward, {"nodes/assign.py": line + "\n"})
         self.assertEqual(fences.d4_outward(tree({"nodes/assign.py": "from kit import filex\n", "ghx.py": "from kit import cmdrun\n"})), [])
 
+    def test_d4_allows_imports_only_the_type_checker_reads(self):
+        guarded = "import typing\nif typing.TYPE_CHECKING:\n    import subprocess\n    from kit.cmdrun import Runner\n"
+        self.assertEqual(fences.d4_outward(tree({"nodes/assign.py": guarded})), [])
+        self.assertCaught(fences.d4_outward, {"nodes/assign.py": guarded + "else:\n    import subprocess\n"})
+
     def test_d4_herdr_write_outside_launch_and_turn(self):
         self.assertCaught(fences.d4_outward, {"nodes/report.py": "import herdr\nherdr.run('p', 'c')\n"})
         self.assertCaught(fences.d4_outward, {"nodes/report.py": "import herdr as h\nh.prompt('p', 't', False)\n"})

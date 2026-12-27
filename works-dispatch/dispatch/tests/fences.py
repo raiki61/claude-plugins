@@ -227,11 +227,19 @@ def _calls_writes(node, rel):
     return [f"D4 {rel}: 書く関数 {f.attr} を呼んでいる（{sorted(WRITES[f.attr])} の外）"]
 
 
+def _type_only(tree):
+    """`if typing.TYPE_CHECKING:` の中の文の並び。型の検査だけが読み、実行時には取り込まれない（PEP 484）ので、取り込んでも起動はできない。"""
+    return [x for n in ast.walk(tree) if isinstance(n, ast.If) and ast.unparse(n.test) in ("typing.TYPE_CHECKING", "TYPE_CHECKING")
+            for stmt in n.body for x in ast.walk(stmt)]
+
+
 def d4_outward(root):
     out = []
     for rel, p in _files(root, "*.py"):
-        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
-            out += _takes_launchers(node, rel)
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        types = set(map(id, _type_only(tree)))
+        for node in ast.walk(tree):
+            out += _takes_launchers(node, rel) if id(node) not in types else []
             if rel not in PORTS:   # 口の中（gitx が分けた先から出し直す）は数えない
                 out += _takes_writes(node, rel) + _calls_writes(node, rel)
     return out
