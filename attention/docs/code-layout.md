@@ -329,6 +329,16 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 - 移していない物: `ghcli`・`ghpage`・`ghtext`・`outfile`（works-dispatch に写しが在り、置き場を替えると写しの側の並びも替わる）と、`pagefile`（`~/.cache/attention/` の置き場の決まりを持つ）・`filelang`（変更の枠と木の見せ方の決まりを持つ）。
 - 寄せていない物: 時刻の読みと JSON のファイルの読みは、上の「同じ役目の小さな関数」の訳のとおり、1 行の上に呼び手ごとの違う扱いが載るので、薄い包みになる。ファイルのロックは attention に無い。
 
+### 分岐の多い関数（30 本。2026-12-27、タスク bf30b1）
+
+ruff の C901（McCabe の複雑さ）の線を既定の 10 から 7 に、PLR0915（文の数）の線を 50 から 25 に一時的に下げて測り、当たった 30 本と 11 本（重なりを含む）を、同じファイルの中で分けた。分けた後はどちらも 0 本。線そのもの（ルートの `ruff.toml`）は変えていない。行の並びと字は変えていない。
+
+- 検査は、どれも誤りの並びを返す形にそろえた（`catchup_fields`・`catchup_figure`）。並びの要素を 1 つずつ見る所は `catchup_figure._each`、図の形ごとの分岐は表 `_KIND_CHECKS` が持つ。図の形を足すときは、検査の関数を 1 本書いて表と `FIGURE_KINDS` に足す。
+- 報告とページの材料は、1 つのセクションか 1 つの見え方を 1 つの関数にした（`catchup_local`・`catchup_body`・`catchup_text`・`catchup_page`・`changemap.frames_section`・`what-am-i-doing.py` の `turn_lines`）。
+- `--switch` の判定（`catchup_switch`）は、切り替えない訳を例外 `_Stay` で投げ、入口の 2 つ（`switch_branch`・`switch_to_branch`）が今の位置を添える。切り替える先は `_Goal` の 1 つの値で渡す。止める条件を足すときは、訳を投げる関数を足して入口の並びに置く。
+- 差分を hunk ごとに分ける所は、`catchup_threads` と `changeframe` が別々に持っていたので `kit.gitdiff.split_hunks` に寄せた。
+- /whose-turn の部品と `ghcli` は、works-dispatch の写しも同じ commit で揃えた。
+
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
 2026-12-08 の時点で、本体のコードに例外は無い（汚れの照合の基準に、見渡しの物は 0 件。数は `git ls-files` に載った attention の本体のコード〔`.py`・`.js`・`.mjs`・`.sh`。生成の印の在る Workflow の台本は除き、その部品を数える〕）。Workflow の台本 2 本は上の「Workflow の台本」で部品に分け、`scripts/lib/vscode_view.py` と works-dispatch の `dispatch/vscode.py` の重なりは、仕組みの部署のタスク 5e5a1f が works-dispatch の側を attention の開き方にそろえて無くした。
