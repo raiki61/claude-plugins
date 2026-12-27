@@ -1,5 +1,5 @@
 """順番待ち（wakequeue）とログの射影（taskcore）を、でたらめな順の操作で動かし、いつも成り立つはずの条件を確かめる試験の入口。操作と条件は
-queue_machine.py・ledger_machine.py・start_machine.py（部署を立てる道）。
+queue_machine.py と ledger_machine.py。
 
 操作の列は Hypothesis（https://hypothesis.readthedocs.io/en/latest/stateful.html ）が作り、条件が崩れたら短く縮めた列を出す。Hypothesis は試験だけの
 依存で、版は tests/py/requirements.txt。入っていないローカルでは見送り、CI は .github/workflows/test.yml が入れる（入れ忘れは
@@ -77,10 +77,6 @@ class Machines(unittest.TestCase):
     def test_the_queue_keeps_every_task_in_one_place_and_in_order_and_loses_no_change(self) -> None:
         from .queue_machine import QueueMachine
         self.run_machine(QueueMachine, examples=150, steps=40)
-
-    def test_a_task_handed_to_a_new_department_is_worked_on_in_one_place_however_the_start_ends(self) -> None:
-        from .start_machine import StartMachine
-        self.run_machine(StartMachine, examples=30, steps=12)
 
     def test_a_task_is_claimed_by_one_taker_at_a_time(self) -> None:
         from .ledger_machine import ClaimMachine

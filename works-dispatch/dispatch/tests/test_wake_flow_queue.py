@@ -150,9 +150,8 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 2)
 
     def hand_on(self, code: int, item: wakequeue.Found, task: str, branch: str, *more: str) -> tuple[argparse.Namespace, str]:
-        """順番待ちの item を --take … --ask 作業 で回す。頼む道（askflow.send）は code を返す偽物（0 なら届いた）。頼まれた引数。"""
-        got = asknew.Asked(code) if code else asknew.Asked(0, item["id"], {"company": "co", "name": task, "role": "作業"})
-        with mock.patch.object(askflow, "send", return_value=got) as ask:
+        """順番待ちの item を --take … --ask 作業 で回す。頼む道（askflow.send）は code を返す偽物。頼まれた引数。"""
+        with mock.patch.object(askflow, "send", return_value=asknew.Asked(code)) as ask:
             out = self.expect(code, self.place, "--take", item["id"], "--ask", "作業", "--task", task, "--branch", branch, *more)
         ask.assert_called_once()
         return ask.call_args.args[0], out

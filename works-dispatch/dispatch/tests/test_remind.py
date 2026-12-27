@@ -20,7 +20,6 @@ from . import schemacheck
 import autoask
 import gitx
 import askflow
-import asknew
 import shaperole
 import convos
 import deliver_target
@@ -36,6 +35,7 @@ from .typed import company as company_of, department, given, noted, skill
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
+    from asktypes import StartDept
     from companytypes import Company, Department, Skill
     from rounds import Round
     from taskcore.viewtypes import LogRow, Reminder, TaskView
@@ -259,10 +259,10 @@ class Flow(unittest.TestCase):
         self.now = time.time()
 
     @contextlib.contextmanager
-    def asker(self, company: Company, ask: Callable[[argparse.Namespace], asknew.Asked]) -> Iterator[reminds.Reach]:
-        """立っていない担当者へ頼む口（reminds.asker）。頼む道（askflow.send）は ask に替える。"""
+    def asker(self, company: Company, ask: Callable[[argparse.Namespace, Ports, str, StartDept], int]) -> Iterator[reminds.Reach]:
+        """立っていない担当者へ頼む口（reminds.asker）。頼む道（askflow.ask）は ask に替える。"""
         with swap(shaperole, "current_role", shaperole.current_role)(lambda settings, g=gitx: same_role), \
-                swap(askflow, "send", askflow.send)(lambda a, ports, cwd, task, goal=None: ask(a)):
+                swap(askflow, "ask", askflow.ask)(lambda a, ports, cwd, task: ask(a, ports, cwd, task)):
             yield reminds.asker(company, roster.Survey(None, (), {}, [], [company], "", []),
                                 autoask.AutoAsk(argparse.Namespace(dry_run=False, config=None), self.ports, no_task))
 
@@ -274,7 +274,7 @@ class Flow(unittest.TestCase):
         standing = department("/co/w", "work/ask-1", attrs={"name": "仕組み", "role": "担当"})
         kept = department("/co/k", "work/k", attrs={"name": "点検", "role": "担当", "lifecycle": gitx.PERSISTENT})
 
-        def route(holder: str, company: Company) -> tuple[str, str] | None:
+        def route(holder: str, company: Company) -> tuple[str, str, Company] | None:
             return reminds.route(holder, deliver_target.Book([company], str(self.root), same_role))
         self.assertIsNone(route("co/仕組み", self.company([self.desk(), standing], [self.DUTY])))
         self.assertEqual(given(route("co/仕組み", self.folded_company()))[0], "co/仕組み")
@@ -292,7 +292,7 @@ class Flow(unittest.TestCase):
     def test_a_reminder_of_a_folded_holder_goes_once_by_an_ask(self) -> None:
         self.held_by_the_duty("効き目を測る")
         sent: list[argparse.Namespace] = []
-        with self.asker(self.folded_company(), lambda ns: noted(sent, ns, asknew.Asked(0, ns.ask_id))) as reach:
+        with self.asker(self.folded_company(), lambda ns, ports, cwd, task: noted(sent, ns, 0)) as reach:
             dry = self.notified(dry_run=True, reach=reach)
             self.assertEqual((len(dry), sent), (1, []))
             self.assertIn("頼む", dry[0])
@@ -311,9 +311,11 @@ class Flow(unittest.TestCase):
         self.held_by_the_duty("見る")
         calls: list[argparse.Namespace] = []
 
-        def ask(ns: argparse.Namespace) -> asknew.Asked:
+        def ask(ns: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
             calls.append(ns)
-            return asknew.Asked(1, ns.ask_id if len(calls) == 2 else None)   # 2 度目: 部署に届いたが、立てる道が 0 以外を返した
+            if len(calls) == 2:   # 2 度目: 部署に届いた後に立てる道が 0 以外を返した（ログは sent）
+                deliver.log(self.box, {"id": ns.ask_id, "kind": "ask", "at": self.now, "status": "sent"})
+            return 1
         with self.asker(self.folded_company(), ask) as reach:
             self.assertIn("頼めなかった", self.notified(reach=reach)[0])
             self.assertFalse([r for r in self.rows() if r["kind"] == remind.REMINDED or isinstance(r.get("to"), str)])

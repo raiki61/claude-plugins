@@ -62,7 +62,7 @@ def take(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
 
 
 def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, held: wakequeue.Held) -> int:
-    """順番待ちから手元に取った件 held を、ほかの部署に頼み直す（--take --ask）。届けた段（askqueue の enqueue・deptstart の _receive）が、
+    """順番待ちから手元に取った件 held を、ほかの部署に頼み直す（--take --ask）。届けた段（askqueue の enqueue・deptstart の attach）が、
     渡した hand で届いたことを知らせる。届かないまま返るか例外が出れば、件は元の順番待ちに戻る。終了の値を返す。"""
     item = held.item
     brief, body = item.get("file"), None
@@ -84,8 +84,8 @@ def _ask_again(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, h
                                "from_boss": {k: v for k, v in marks.items() if k == "boss" or k.startswith("boss-")}})
     try:
         asked = askflow.send(ns, ports, cwd, task)
-        # 終了の値が 0 以外でも、タスクが宛先に届いていれば（起動が確認の画面で止まった・窓につなげなかったなど）戻さない。戻すと同じタスクが 2 度渡る
-        if asked.id:
+        # 0 以外でも、タスクが宛先に届いていれば（部署の会話は起動したが窓につなげなかったなど）戻さない。戻すと同じタスクが 2 度渡る
+        if asked.code == 0 or asked.id:
             held.handed()
     finally:
         if not held.done:

@@ -68,8 +68,8 @@ def closed_ids(records: Iterable[LogRow]) -> set[AskId]:
 def open_asks(records: Sequence[LogRow], held: Container[AskId] = ()) -> list[LogRow]:
     """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
     queued。同じタスク番号が頼み直されたら後の行）。閉じたと見るのは closed_ids と同じ行（states.closing）。
-    held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、status が failed の行の
-    タスクも、ここに在れば数える（部署が持つかは属性が正。最初の頼みだけ。頼み直しが断られた failed の行は、元の頼みの行を替えない）。後継へ移ったタスク（inherited の
+    held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
+    タスクも、ここに在れば数える（最初の頼みだけ。頼み直しが断られた failed の行は、元の頼みの行を替えない）。後継へ移ったタスク（inherited の
     行）は、返す行の宛先 to を後継に読み替える。"""
     asks: dict[AskId, LogRow] = {}
     for r in records:
