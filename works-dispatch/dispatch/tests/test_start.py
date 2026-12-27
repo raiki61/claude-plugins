@@ -8,7 +8,9 @@ import unittest
 import unittest.mock
 
 from . import test_deliver
+from .deliver_cases import company, dept_row
 import autoask
+import deliver_target
 import starts
 import wakequeue
 from nodes import deliver, provision, start, tree
@@ -141,6 +143,14 @@ class Start(unittest.TestCase):
         self.assertEqual(rc, 2, out)   # 終了の値は本当に打った時と同じ
         self.assertIn("本当に打てばここで止まる", out)
         self.assertIn("起動する: ", out)
+
+    def test_by_lets_a_namesake_in_another_company_through_only_when_it_is_the_one_written(self):
+        # 打った会話は名前だけで比べるので、by の名前がほかの会社の会話を指すとき、打った場所の会社に居る同じ名前の会話は通さない
+        mine = company("a", "/r/a", dept_row(name="相談", role="相談", lifecycle="persistent", path="/r/a-w"))
+        theirs = company("b", "/r/b", dept_row(name="相談", role="統括", lifecycle="persistent", path="/r/b-w"))
+        book = deliver_target.Book([mine, theirs], "/r/a")
+        self.assertIsNotNone(starts._refusal("調べ", ["b/統括"], "相談", book, "/r/a/.git"))
+        self.assertIsNone(starts._refusal("調べ", ["b/統括"], "相談", book, "/r/b/.git"))
 
     def test_a_person_outside_claude_code_may_always_start(self):
         self.seated(shape_text('report_to = "社長室"\ntext = "見直す"\nby = ["社長室"]'))

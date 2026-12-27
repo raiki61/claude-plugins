@@ -25,6 +25,7 @@ if typing.TYPE_CHECKING:
     from batchtypes import TicketFacts
     from companytypes import Info
     from gittypes import Git
+    from porttypes import Place
 
 FAILED = "failed"   # 代表の clone のメインブランチをそろえる git が誤りを返した（gitx.advance_branch の値に並べる、こちらの札）
 LAGS = ("dirty", "local_only", FAILED)   # 代表の clone のメインブランチが遅れたまま残り、窓口に知らせる形
@@ -202,8 +203,13 @@ def tell_desk(source: str, info: Info, main: str, followed: Followed, g: Git) ->
 def _standing_desk(source: str, desk: str, g: Git) -> tuple[str, str]:
     """代表の clone source の会社の形の desk が今指す窓口の (居る会社の代表の clone, 待ち受けの宛先「会社/今の名前」)。引き方は --ask の
     宛先と同じ（deliver_target.find_standing）で、引けなければ deliver_target.DeliverError。"""
-    roots = list(dict.fromkeys(_company_roots()))
-    companies = tree.build(roots, {p: term.worktrees(p) for p in roots}, tree.Seen([]), lambda p: deptattrs.Attrs.of(g.worktree_attrs(p)),
+    places: dict[str, list[Place]] = {}
+    for p in _company_roots():
+        try:
+            places[p] = term.worktrees(p)
+        except term.Error:   # 読めない会社の部署は空と見て、ほかの会社から引く（roster.companies_of と同じ）
+            places[p] = []
+    companies = tree.build(list(places), places, tree.Seen([]), lambda p: deptattrs.Attrs.of(g.worktree_attrs(p)),
                            lambda p: tree.read_info(p, None, g))
     company, dept = deliver_target.find_standing(deliver_target.Book(companies, source, shaperole.current_role(None, g)), desk)
     name = dept["attrs"].name
@@ -219,8 +225,8 @@ def _inbox_at(root: str, g: Git) -> str:
 
 
 def _company_roots() -> list[str]:
-    """herdr に開いている会社の代表の clone の並び（ほかの会社の窓口の受信箱を引く）。読めなければ空。"""
+    """herdr に開いている会社の代表の clone の並び（会社の形の desk が指す、ほかの会社の窓口を引く）。読めなければ空。"""
     try:
         return [root for w in term.workspaces() if (root := w.get("repo_root"))]
-    except (term.Error, OSError):   # herdr が入っていない（FileNotFoundError）も、知らせを自分の会社のログに置く
+    except (term.Error, OSError):   # herdr が入っていない（FileNotFoundError）も。空なら desk を引けず、窓口に知らせられなかったと出す
         return []
