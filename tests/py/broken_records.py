@@ -48,6 +48,8 @@ VALUE = {
     # ——[block] が黙って数えられなくなる、このツールの存在理由そのものの穴。
     "bad-label": lambda r: r["units"][0].update(label="blocker"),
     "drop-key": lambda r: r["units"][0].pop("key"),
+    # key は周をまたぐ突合の識別子なので、文字列だけ（数で書くと、次の周に文字列で書いた同じ key と別の物になる）
+    "key-number": lambda r: r["units"][0].update(key=230),
     # R1〜R4 の verdict。フィールドごと無い・1 つ欠ける・語彙外・役に許されない値。
     "drop-reviews": lambda r: r.pop("reviews"),
     "drop-review-R3": lambda r: r["reviews"].pop("R3"),
@@ -217,6 +219,11 @@ for name, mutate in {
     # （実測で 6 本がそうだった）。どれも「記録を静かに間違わせる」向きなので、1 本ずつ赤を見る。
     "q-not-object": lambda r: r["questions"].append("問い"),
     "q-no-key": lambda r: add_q(r, kind="rule", origin=NIT_KEY, status="held", reason="r"),
+    "q-key-number": lambda r: add_q(r, key=230, kind="rule", origin=NIT_KEY, status="held", reason="r"),
+    # 出どころ・選択肢の形は、種類と状態に依らず見る（決着した問いの出どころは実在を見ないので、ここで見ないと素通りする）
+    "q-origin-list": lambda r: add_q(r, key="x", kind="rule", origin=[NIT_KEY], status="held", reason="r"),
+    "q-origin-number-resolved": lambda r: add_q(r, key="x", kind="rule", origin=230, status="resolved", reason="r", resolution="決めた"),
+    "q-options-type-not-fork": lambda r: add_q(r, key="x", kind="rule", origin=NIT_KEY, status="held", reason="r", options="(A) と (B)"),
     "q-empty-reason": lambda r: add_q(r, key="x", kind="rule", origin=NIT_KEY, status="held", reason=""),
     "q-depends-type": lambda r: add_q(r, key="x", kind="rule", origin=NIT_KEY, status="held",
                                       reason="r", depends="まとめて 1 本の文字列"),

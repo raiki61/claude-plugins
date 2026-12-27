@@ -147,12 +147,15 @@ def _check_units(given: list[object], path: str) -> dict[str, Unit]:
 
 
 def _check_key(item: JsonObject, where: str, purpose: str) -> str:
-    """突合の識別子 key が在り、空でないことを確かめて、key を返す。`purpose` は何に使うか（ユニットと問いの検査が使う）"""
+    """突合の識別子 key が在り、空でない文字列であることを確かめて、key を返す。`purpose` は何に使うか（ユニットと問いの検査が使う）"""
     if "key" not in item:
         fail(f"{where} に key が無い（{purpose}）")
-    if not item["key"]:
-        fail(f"{where} の key が空: {item['key']!r}（{purpose}）")
-    return typing.cast(str, item["key"])
+    key = item["key"]
+    if not key:
+        fail(f"{where} の key が空: {key!r}（{purpose}）")
+    if not isinstance(key, str):
+        fail(f"{where} の key が文字列でない: {key!r}（{purpose}）")
+    return key
 
 
 def _reject_unknown_fields(item: JsonObject, known: Collection[str], where: str, why: str = "") -> None:
@@ -229,13 +232,21 @@ def _check_question_fields(q: JsonObject, where: str) -> Question:
     extra_fields = QUESTION_KINDS[kind].fields
     require_fields(q, ("reason",) + extra_fields + QUESTION_STATUS[status], where,
                    "きっかけ・根拠を書け", f"kind={kind} / status={status}")
-    if "options" in extra_fields:
-        options = q["options"]
-        if not (_is_filled_strs(options) and len(options) >= 2):
-            fail(f"{where} の options は選択肢 2 つ以上の配列（各項に帰結まで書け）")
+    options = q.get("options", [])
+    if "options" in extra_fields and not (_is_filled_strs(options) and len(options) >= 2):
+        fail(f"{where} の options は選択肢 2 つ以上の配列（各項に帰結まで書け）")
+    _check_optional_fields(q, options, where)
+    return typing.cast(Question, q)
+
+
+def _check_optional_fields(q: JsonObject, options: object, where: str) -> None:
+    """種類に依らず、書いてあるなら形を守るフィールド: options・depends・origin（_check_question_fields の一部）"""
+    if not _is_filled_strs(options):
+        fail(f"{where} の options は選択肢の文字列の配列: {options!r}")
     if not _is_filled_strs(q.get("depends", [])):
         fail(f"{where} の depends は、この答え待ちで手を止めるユニットの key の配列")
-    return typing.cast(Question, q)
+    if not isinstance(q.get("origin", ""), str):
+        fail(f"{where} の origin が文字列でない: {q['origin']!r}（1 つの出どころの名前を書け）")
 
 
 def _is_filled_strs(v: object) -> typing.TypeGuard[list[str]]:
