@@ -115,6 +115,14 @@ jobs:
         run: |
           python -m pip install -c scripts/lint-requirements.txt tach
           bash scripts/tach.sh
+      # **型を書き終えた Python のファイルは mypy で見る**（見るファイルはルートの mypy.ini。足した訳と版の選び方は scripts/typecheck.sh の頭）。
+      # 版は scripts/lint-requirements.txt から入れる。回すのは ubuntu の 1 本だけ: 読む版（3.12）を mypy.ini が決め、ファイルの字を読むだけ
+      - name: typecheck
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          python -m pip install -c scripts/lint-requirements.txt mypy
+          bash scripts/typecheck.sh
       # **コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）と定義されていない名前（ruff の F821 など）と試験からしか使われていないコード（vulture）は
       # 1 件でも赤**（線と訳は scripts/code-dirt.sh の頭）。
       # main へ入れる前は軽い検査が回すので、ここは --no-verify の push を拾う。
