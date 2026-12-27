@@ -235,6 +235,8 @@ class SleepLoops(unittest.TestCase):
         "while read l; do echo $l; done < f",
         # while read は行を読み終えれば終わる
         "while read u; do curl $u; sleep 1; done < urls",
+        "while  read u; do curl $u; sleep 1; done < urls",
+        "until\t IFS=  read u; do sleep 1; done < urls",
         "while IFS= read -r u; do sleep 1; done < urls",
         "for ((i = 0; i < 3; i++)); do sleep 1; done",
         # コメントの中のループは走らない。$# と ${#x} はコメントでない

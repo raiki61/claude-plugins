@@ -44,7 +44,8 @@ _LOOP_HEAD = r"(?:^|[;&|(){}!\n]|\b(?:do|then|else|if|elif|coproc|time(?:[ \t]+-
 FOR = re.compile(_LOOP_HEAD + r"for\s")
 # `while read` は行を読み終えれば終わるので待ちでない(`ps aux | grep x | while read p; do kill $p; done`)。
 # 終わる条件の無い `for ((;;))` は while と同じに見る(写した元から足した)
-WHILE_UNTIL = re.compile(_LOOP_HEAD + r"(?:(?:while|until)\s+(?!(?:IFS=\S*\s+)?read\b)|for\s*\(\([^;]*;\s*;)")
+# read の前の空白は先読みの中で読む(外で \s+ と読むと、空白が 2 つ以上のとき 1 つ手前で切れて read を見落とし、`while  read p` を止めていた)
+WHILE_UNTIL = re.compile(_LOOP_HEAD + r"(?:(?:while|until)(?!\s+(?:IFS=\S*\s+)?read\b)\s|for\s*\(\([^;]*;\s*;)")
 # コマンド行の全体から探す形。pgrep・pidwait の -f(-fl・-af など)と --full、pkill -0(生きているかだけを見る)、
 # ps の出力を grep する形。`2>&1` の & では切らない
 _ARGS = r"(?:[^|;&\n]|\d?>&\d?)*?"
