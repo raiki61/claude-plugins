@@ -219,6 +219,11 @@ depends_on = []
 path = "ports"
 depends_on = ["claudex", "claudex_price", "claudex_proc", "claudex_talk", "claudex_trust", "herdr"]
 
+# 部署を消しても成果が残るか（retire と cleans が読む）
+[[modules]]
+path = "retiresafe"
+depends_on = ["gitx"]
+
 # 段 3
 [[modules]]
 path = "config"
@@ -665,11 +670,6 @@ path = "retirelost"
 depends_on = ["kit", "nodes.clean", "nodes.launch", "ports"]
 
 [[modules]]
-path = "retire"
-depends_on = ["config", "deliver_target", "endings", "gitx", "kit", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "ports",
-    "queuecmds", "retirelost", "roster", "wakenames", "wakequeue"]
-
-[[modules]]
 path = "says"
 depends_on = ["convos", "deliver_target", "gitx", "inboxio", "installed", "kit", "nodes.deliver", "nodes.tools", "nodes.tree", "nodes.wake", "orders",
     "ports", "queues", "roleload", "roster", "unstick", "wakemark", "wakenames", "wakequeue", "wakestate"]
@@ -733,7 +733,7 @@ depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_targe
 [[modules]]
 path = "cleans"
 depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "kit", "landtidy", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
-    "retire", "retirelost", "wakenames", "wakequeue", "wakestate"]
+    "retirelost", "retiresafe", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "delivers"
@@ -747,6 +747,12 @@ depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "
     "nodes.landqueue", "nodes.landrebase", "nodes.provision"]
 
 # 段 14
+# 部署の行と残す訳は、段 13 の cleans（--clean）と同じ物を使う
+[[modules]]
+path = "retire"
+depends_on = ["cleans", "config", "deliver_target", "endings", "gitx", "kit", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "ports",
+    "queuecmds", "retirelost", "retiresafe", "roster", "wakenames", "wakequeue"]
+
 # 引き継ぎ（--handover）の、書く手順（段 15 の handover が読む）
 [[modules]]
 path = "handoversteps"
@@ -781,7 +787,7 @@ depends_on = ["config", "delivers", "handoversteps", "kit", "gitx", "nodes.deliv
 
 [[modules]]
 path = "catchup_depts"
-depends_on = ["cleans", "config", "convos", "deliver_target", "deptstart", "endings", "kit", "ghx", "gitx", "nodes.clean",
+depends_on = ["config", "convos", "deliver_target", "deptstart", "endings", "kit", "ghx", "gitx", "nodes.clean",
     "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "retire", "says",
     "shapes", "unstick", "wakequeue"]
 

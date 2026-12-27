@@ -120,6 +120,5 @@ def _fold_pr_one(a, repo, ports, p, name, company, listed):
         return f"{where}: 閉じた PR だが、{why}ので畳まない（畳むなら --retire '{company}/{name}'）"
     if a.dry_run:
         return f"{where}: 閉じた PR なので、部署を畳む（--retire と同じ手）"
-    rc, said = catchup_depts._quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": f"{company}/{name}"}), ports,
-                                    repo.source, cleans._department_rows, cleans.DEPT_REASONS)
+    rc, said = catchup_depts._quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": f"{company}/{name}"}), ports, repo.source)
     return f"{where}: " + ("閉じた PR なので、部署を畳んだ" if rc == 0 else f"閉じた PR だが、部署を畳めなかった（{said}）")

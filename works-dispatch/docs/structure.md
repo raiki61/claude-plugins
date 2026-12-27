@@ -106,6 +106,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `moverestart.py` — `--move --if-changed` の判断（会社の形の起動の設定が替わったか、ほかのアカウントへ移す訳が在るか）。
 - `retire.py` — `--retire`。畳む部署の会話を止め、作業場とローカルのブランチを片付ける。
 - `retirelost.py` — 作業場が先に消えた部署（gh pr merge --delete-branch が worktree を消した形など）の残り（会話・端末の作業場・ペイン）を、消えた場所を鍵に集める。`retire.py` が名前で部署を引けなかったときに畳み、`cleans.py` が `--clean` の一覧に出す。消す手は `nodes/clean.py` の `retire_lost`。
+- `retiresafe.py` — 畳む部署の成果が、部署を消しても残るか（部署の先頭を、ローカルのほかのブランチか origin のブランチが持つか）の見分け。`retire.py` と `cleans.py` が使う。
 - `reorg.py` — 組み直しの流れ（`--reorg`）と、属性を書いて表示を付け直し、報告する所（`--desk` と `--handover` も使う）。
 - `desks.py` — 本社の窓口の席（`--desk`）。窓口に付ける役と名前・本社に書く属性・席に付いてよい会話の決まり。`autodesk.py` も使う。
 - `autodesk.py` — `--ask` の依頼元の名付け。本社のまだ窓口でない会話を、`--desk` と同じ属性で窓口に名付ける。

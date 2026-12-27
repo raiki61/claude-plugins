@@ -13,8 +13,8 @@ import endings
 import ghx
 import gitx
 import landtidy
-import retire
 import retirelost
+import retiresafe
 import wakenames
 import wakequeue
 import wakestate
@@ -146,8 +146,8 @@ def _unlanded_note(d, attrs, ports, name, base):
     """結果報告済みでブランチが入れ先（base）に入っていない部署の訳。入れ先の先頭が別のブランチに入っていればそれを添える。"""
     try:
         # 入れ先のブランチの先頭は GitHub が作った commit（マージの commit など）でローカルに無いことがあるので、取ってから比べる
-        parked = retire.parked_on(d["path"], d["pr_head"], d["branch"], ports.git, fetch=True,
-                                  merged=endings.merged_into(d["path"], attrs, ports.git, ports.gh))
+        parked = retiresafe.parked_on(d["path"], d["pr_head"], d["branch"], ports.git,
+                                      endings.merged_into(d["path"], attrs, ports.git, ports.gh))
     except gitx.GitError:
         parked = None   # origin を読めなければ、入れ損ねの訳のまま出す
     if parked == base:
