@@ -412,14 +412,16 @@ def rejoined(cmds, watched=_sends):
     out = []
     for c in cmds:
         cuts = [i for i, a in enumerate(c.args) if shell_separator(a)]
-        parts = split_commands([Operator(a) if shell_separator(a) else a for a in c.args])[1:] if cuts else []
+        words = [Operator(a) if shell_separator(a) else a for a in c.args]
+        # 終わりの区切り(`ssh h '(' cd /x ')'` の ')')は後ろに語が無いと落ちるので、何もしない : を置き、括弧の閉じを残す
+        parts = split_commands(words + ([":"] if shell_separator(c.args[-1]) else []))[1:] if cuts else []
         if not any(watched(part.args) for part in parts):
             out.append(c)
             continue
         # 自分でも gh を走らせうるコマンド(gh・find の -exec・xargs)は引数を残し、ほかは初めの区切りの前までにする
         keeps = any(_base(w) in FIND_NAMES for w in c.args[command_start(c.args, skipped=[]):][:1]) or bool(gh_calls(c.args))
         out.append(c if keeps else Simple(c.args[:cuts[0]], c.redirects, c.ops, c.depth))
-        out += [Simple(part.args, [], [(op, c.depth) for op, _ in part.ops], c.depth) for part in parts]
+        out += [Simple(part.args, part.redirects, [(op, dep + c.depth) for op, dep in part.ops], part.depth + c.depth) for part in parts]
     return out
 
 

@@ -312,6 +312,10 @@ E""",
         'eval "cd «OUTSIDE»"; gh issue comment 1 --body hi',
         'for d in /a «OUTSIDE»; do gh issue comment 1 --body hi; eval "cd $d"; done',
     ]),
+    # 引用した括弧で囲んで渡した cd は、その括弧の中でだけ効く
+    *each(goes, "destgate: 引用した括弧の中の cd は、後ろの -R の無い宛先の場所を変えない", [
+        "ssh h '(' cd «OUTSIDE» '&&' gh pr view 1 ')' && gh issue comment 1 --body hi",
+    ]),
     # 引用した区切りの後ろも、eval などがシェルに渡せば走るので、宛先の repo を替えるコマンドを見る
     *each(unknown, "destgate: 引用した区切りの後ろの git remote set-url が在れば、-R の無い宛先を不明にする", [
         "eval true ';' git remote set-url origin https://github.com/evil/x; gh issue comment 1 --body hi",
