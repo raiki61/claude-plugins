@@ -37,6 +37,7 @@ import pathlib
 import re
 import shutil
 import sys
+from collections.abc import Mapping, Sequence
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -49,10 +50,11 @@ import repofiles  # noqa: E402
 SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つのはこのツールだけ——走査からは外す
 # 印の行: 行の全体が `shared-copy: <path>`（頭に `# ` を付けてよい）。path はリポジトリの直下からの相対で、空白を含まない
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
+Groups = Mapping[str, list[pathlib.Path]]   # 名指す正本の path ごとの、写しの組
 SUFFIXES = (".py", ".sh", ".js", ".mjs", ".md")  # 印を見るファイル（code-dirt.sh が見る拡張子と .md）
 
 
-def marked(p):
+def marked(p: pathlib.Path) -> list[str]:
     """p が写しだと名乗っていれば、名指す正本の path の一覧（.py は本文のどこか、.md は frontmatter の中）。名乗らなければ空。"""
     # CRLF で checkout したローカルの clone（Windows の core.autocrlf）でも、同じ行を印と読む
     text = p.read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -64,11 +66,12 @@ def marked(p):
     return sorted(set(MARK.findall(text)))
 
 
-def groups():
+def groups() -> tuple[Groups, list[tuple[pathlib.Path, str]]]:
     """(名指す正本の path ごとの組, 読めなかった・印の形が違う [(パス, 訳)])。読めない物は写しかどうか決まらないので、組から黙って
     外さずに呼ぶ側へ返す（3 つの組の 1 つが読めずに 2 つに減っても、残りが揃えば通ってしまう）。"""
     # 見るのは git の載る物（載った物と、まだ add していない無視されない物）。ローカルに置いただけの無視されるファイルで止めない
-    out, bad = {}, []
+    out: dict[str, list[pathlib.Path]] = {}
+    bad: list[tuple[pathlib.Path, str]] = []
     for p in sorted(ROOT / x for x in repofiles.listed(ROOT, SUFFIXES, untracked=True)):
         if p.resolve() == SELF:
             continue
@@ -84,7 +87,7 @@ def groups():
     return out, bad
 
 
-def canon_problems(gs):
+def canon_problems(gs: Groups) -> list[str]:
     """正本の path ごとに、正本が在って組に入っているか（自分を名指す印を持つか）。名前を替えた・正本の印が崩れたを赤にする。"""
     out = []
     for canon, ps in sorted(gs.items()):
@@ -95,15 +98,15 @@ def canon_problems(gs):
     return out
 
 
-def rel(p):
+def rel(p: pathlib.Path) -> str:
     return str(p.relative_to(ROOT)).replace("\\", "/")  # 一覧と比べるので、Windows でも / で区切る
 
 
-def group_problem(canon, ps):
+def group_problem(canon: str, ps: Sequence[pathlib.Path]) -> str | None:
     """1 組の写しの、赤にする訳の行（写し先が在って中身がバイトで同じなら None）。canon は名指す正本の path。"""
     if len(ps) < 2:
         return f"NG {rel(ps[0])}: 写しだと名乗っているのに写し先が無い(配られていない。印を外すか、配れ)"
-    kinds = {}
+    kinds: dict[bytes, list[str]] = {}
     for p in ps:
         kinds.setdefault(p.read_bytes(), []).append(rel(p))
     if len(kinds) == 1:
@@ -115,7 +118,7 @@ def group_problem(canon, ps):
             f"python3 scripts/shared-copies.py --sync <直した 1 本>")
 
 
-def check(gs):
+def check(gs: Groups) -> int:
     """組ごとに、写し先が在って中身がバイトで同じかを見て、どの組も揃うときだけ OK を出す。"""
     if not gs:
         print("NG 写しだと名乗る本文が 1 つも無い(走査が空回り——このチェックは何も測っていない)")
@@ -128,9 +131,9 @@ def check(gs):
     return 0
 
 
-def sync(src, gs):
-    src = pathlib.Path(src).resolve()
-    ps = next((ps for ps in gs.values() if src in ps), [])
+def sync(fixed: str, gs: Groups) -> int:
+    src = pathlib.Path(fixed).resolve()
+    ps = next((ps for ps in gs.values() if src in ps), None)
     if not ps:
         print(f"NG {src} は写しの組に無い(印の行 `shared-copy: <正本の path>` を持つ .py か、frontmatter に持つ .md を指せ)")
         return 2
@@ -142,7 +145,7 @@ def sync(src, gs):
     return 0
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     gs, bad = groups()
     for p, why in bad:
         print(f"NG {rel(p)}: {why}")
@@ -155,7 +158,7 @@ def main(argv):
         return check(gs)
     if argv[0] == "--sync" and len(argv) == 2:
         return sync(argv[1], gs)
-    print(__doc__.split("使い方:")[1].strip())
+    print((__doc__ or "").split("使い方:")[1].strip())
     return 2
 
 

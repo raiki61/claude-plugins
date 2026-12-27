@@ -22,6 +22,7 @@ import json
 import pathlib
 import re
 import sys
+from collections.abc import Iterable, Mapping
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -33,6 +34,8 @@ import repofiles  # noqa: E402
 
 BASELINE = ROOT / "scripts" / "terms-baseline.json"
 _spec = importlib.util.spec_from_file_location("terms", ROOT / "works-dispatch" / "dispatch" / "terms.py")
+if _spec is None or _spec.loader is None:
+    raise ImportError("works-dispatch/dispatch/terms.py を読めない")
 terms = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(terms)
 
@@ -41,14 +44,15 @@ SKIPPED = re.compile(r"(^|/)docs/adr/|(^|/)vendor/|/20\d\d-\d\d-\d\d[^/]*$|^docs
                      r"|^works-dispatch/dispatch/terms\.py$|^works-dispatch/dispatch/tests/test_terms\.py$|^scripts/terms")
 
 
-def targets():
+def targets() -> list[str]:
     """見るファイルのパス（git の追っているファイルのうち、SUFFIXES で終わり SKIPPED に当たらない物）。"""
     return [x for x in repofiles.listed(ROOT, SUFFIXES) if not SKIPPED.search(x)]
 
 
-def counts():
+def counts() -> tuple[dict[str, int], list[tuple[str, Exception]]]:
     """(ファイルごとの件数, 読めなかった [(パス, 訳)])。読めない物を 0 件と数えると、増えたかを確かめずに通してしまう。"""
-    out, unread = {}, []
+    out: dict[str, int] = {}
+    unread: list[tuple[str, Exception]] = []
     for path in targets():
         try:
             n = len(terms.text_problems((ROOT / path).read_text(encoding="utf-8")))
@@ -60,7 +64,7 @@ def counts():
     return out, unread
 
 
-def show(paths):
+def show(paths: Iterable[str]) -> int:
     """ファイルの当たった行を出す（--list）。"""
     for p in paths:
         for n, found, expected in terms.text_problems((ROOT / p).read_text(encoding="utf-8")):
@@ -68,14 +72,14 @@ def show(paths):
     return 0
 
 
-def update(now):
+def update(now: Mapping[str, int]) -> int:
     """今の件数を基準に書く（--update）。"""
     BASELINE.write_text(json.dumps(now, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print(f"基準を書いた: {len(now)} ファイル・{sum(now.values())} 件")
     return 0
 
 
-def compare(now, base):
+def compare(now: Mapping[str, int], base: Mapping[str, int]) -> list[str]:
     """今の件数と基準が違うファイルの、人に見せる行の並び（増えた物、減った物の順）。"""
     more = [f"増えた: {p}（基準 {base.get(p, 0)} 件 → {n} 件）。python3 scripts/terms.py --list {p} で行を見て、"
             f"python3 works-dispatch/dispatch/terms.py --fix {p} で直す" for p, n in now.items() if n > base.get(p, 0)]
@@ -84,7 +88,7 @@ def compare(now, base):
     return more + less
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if argv[:1] == ["--list"]:
         return show(argv[1:])
     now, unread = counts()

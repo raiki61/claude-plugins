@@ -12,6 +12,7 @@ SPREAD = [
           ("spread-plugins: 手の空いた部署と窓口の会話にだけ打ち、ターンの途中・打ちかけの会話とローカルの除外は飛ばす（薄字の候補は打ちかけと見ない）。自分の marketplace の物だけ更新",
            "only-company-talks", "ONLY_COMPANY_TALKS_OK"),
           ("spread-plugins: 設定の accounts と skip に形の違う物が混ざれば、黙って飛ばさずに止める", "bad-config", "BAD_CONFIG_OK"),
+          ("spread-plugins: 入口を起動すると本体が回り、本体の終了の値で終わる", "entry", "ENTRY_OK"),
           ("spread-plugins: 1 つでも失敗したら 0 以外で終わる（works-dispatch が AI の部署に回す）。marketplace の更新は落ちたら 1 回だけ打ち直し、なお落ちても入った版がメインブランチとそろえば数えない。プラグインの更新が落ちたアカウントは 1 回だけ配り直す",
            "failure-is-nonzero", "FAILURE_IS_NONZERO_OK"),
           ("spread-plugins: ローカルの設定の accounts（部署を起動しないアカウント）にも配り、同じ設定のフォルダは 1 回だけ",

@@ -31,34 +31,58 @@ main に入れるたびに全部のプラグインの新しい版の置き場（
 /proc の無い OS で飛ばした行は skipped = True を持つ（試験と後の処理は text を読まずにこれらを見る）。
 """
 
+from __future__ import annotations
+
+import enum
 import json
 import os
 import pathlib
 import re
 import shutil
 import time
+import typing
 
 import spread_procs
+from spread_steps import Step
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Mapping
+    from spread_config import Target
 
 GRACE_MS = 60 * 60 * 1000          # 前の版の印から消すまで待つ間（ミリ秒）。読み直しと印の書き込みの間の行き違いをよける
 ORPHANED = ".orphaned_at"          # Claude Code が前の版に書く印（中身は書いた時刻のミリ秒）
 IN_USE = ".in_use"                 # Claude Code が会話ごとに書く使用中の印のフォルダ（中に <pid> か <pid>.tmp.<字> のファイル）
 PRUNING = ".pruning-"              # 消している途中の版の名前の頭
 MARKER = re.compile(r"^(\d+)(?:\.tmp\..*)?$")
-UNREADABLE = object()              # 印を読めなかった版の印
 
 
-def line(account, text, failed=False):
+class Unreadable(enum.Enum):
+    """読めなかった印の代わりに返す値（ただ 1 つ。型の検査が、読めた値と `is` で見分けられる形）。"""
+    MARK = "unreadable"
+
+
+UNREADABLE: typing.Final = Unreadable.MARK
+
+
+class PruneStep(Step, total=False):
+    """片付けの行。まとめの行と飛ばした行だけが、下のフィールドも持つ（頭の「返す行」）。"""
+    removed: int
+    freed: int
+    kept: dict[str, int]
+    skipped: bool
+
+
+def line(account: str | None, text: str, failed: bool = False) -> PruneStep:
     return {"kind": "prune", "account": account, "text": text, "failed": failed}
 
 
-def cache_root(config_dir, home=None):
+def cache_root(config_dir: str | None, home: pathlib.Path | None = None) -> pathlib.Path:
     """アカウントのプラグインの置き場。設定のフォルダが無い（既定の）アカウントは ~/.claude。"""
     base = pathlib.Path(os.path.expanduser(config_dir)) if config_dir else pathlib.Path(home or pathlib.Path.home()) / ".claude"
     return base / "plugins" / "cache"
 
 
-def orphaned_at(version):
+def orphaned_at(version: pathlib.Path) -> int | Unreadable | None:
     """前の版の印の時刻（ミリ秒）。印が無い（入っている版）なら None、読めないか数でなければ UNREADABLE。"""
     try:
         text = (version / ORPHANED).read_text(encoding="utf-8").strip()
@@ -69,7 +93,7 @@ def orphaned_at(version):
     return int(text) if text.isdigit() else UNREADABLE
 
 
-def markers(version):
+def markers(version: pathlib.Path) -> list[tuple[int, str | None]] | Unreadable:
     """版の使用中の印 [(pid, procStart)]。印のフォルダが無ければ空、読めなければ UNREADABLE。"""
     folder = version / IN_USE
     try:
@@ -91,12 +115,12 @@ def markers(version):
     return out
 
 
-def reading_now(versions, marks, procs):
+def reading_now(marks: Mapping[pathlib.Path, int | None], procs: spread_procs.Procs) -> set[pathlib.Path] | Unreadable:
     """生きている会話が、いま読んでいる版の集まり。会話ごとに、使用中の印の在る版のうち一番新しく入った物（頭の決まりの 2）。
-    marks は {版: 前の版の印の時刻か None}。使用中の印を読めない版が在れば UNREADABLE。"""
-    current = {}
+    marks は、そのプラグインの全部の版の {版: 前の版の印の時刻か None}。使用中の印を読めない版が在れば UNREADABLE。"""
+    current: dict[int, pathlib.Path] = {}
     # 入っている版（印が無い）が一番新しい。古い順に見て上書きするので、最後に残るのが一番新しい版（同じ新しさなら、名前の並びで前の版）
-    for v in sorted(sorted(versions, reverse=True), key=lambda v: float("inf") if marks[v] is None else marks[v]):
+    for v, _ in sorted(sorted(marks.items(), key=lambda m: m[0], reverse=True), key=lambda m: float("inf") if m[1] is None else m[1]):
         users = markers(v)
         if users is UNREADABLE:
             return UNREADABLE
@@ -104,7 +128,7 @@ def reading_now(versions, marks, procs):
     return set(current.values())
 
 
-def keep_reason(version, orphaned_ms, in_use, procs, now_ms):
+def keep_reason(version: pathlib.Path, orphaned_ms: int, in_use: Collection[pathlib.Path], procs: spread_procs.Procs, now_ms: int) -> str | None:
     """前の版を残す訳（KEEP_REASONS の鍵）。消してよければ None。"""
     if now_ms - orphaned_ms < GRACE_MS:
         return "young"
@@ -113,23 +137,23 @@ def keep_reason(version, orphaned_ms, in_use, procs, now_ms):
     return "process" if procs.uses(version) else None
 
 
-def plan(plugin, procs, now_ms):
+def plan(plugin: pathlib.Path, procs: spread_procs.Procs, now_ms: int) -> tuple[dict[pathlib.Path, str], list[pathlib.Path]]:
     """1 つのプラグインのフォルダの版を、消す物と残した訳に分ける。({版: 訳}, [消す版])。訳は KEEP_REASONS の鍵。"""
     versions = sorted(d for d in plugin.iterdir() if d.is_dir() and not d.is_symlink() and not d.name.startswith("."))
     marks = {v: orphaned_at(v) for v in versions}
-    old = [v for v in versions if marks[v] is not None]
-    in_use = UNREADABLE if UNREADABLE in marks.values() else reading_now(versions, marks, procs)
+    read = {v: at for v, at in marks.items() if at is not UNREADABLE}
+    in_use = reading_now(read, procs) if len(read) == len(marks) else UNREADABLE
     if in_use is UNREADABLE:
-        return {v: "unreadable" for v in old}, []
-    why = {v: keep_reason(v, marks[v], in_use, procs, now_ms) for v in old}
-    return {v: r for v, r in why.items() if r}, [v for v in old if not why[v]]
+        return {v: "unreadable" for v, at in marks.items() if at is not None}, []
+    why = {v: keep_reason(v, at, in_use, procs, now_ms) for v, at in read.items() if at is not None}
+    return {v: r for v, r in why.items() if r}, [v for v, r in why.items() if not r]
 
 
 KEEP_REASONS = {"session": "いま読んでいる会話が在る", "young": "印から 1 時間に満たない",
                 "process": "プロセスが中のファイルを使う", "unreadable": "同じプラグインの印を読めない"}
 
 
-def size_of(path):
+def size_of(path: pathlib.Path) -> int:
     total = 0
     for top, _, files in os.walk(path):
         for f in files:
@@ -140,7 +164,7 @@ def size_of(path):
     return total
 
 
-def remove(version):
+def remove(version: pathlib.Path) -> int | None:
     """版を消す。消したら大きさ（バイト）、消す前に印が消えた（Claude Code が入れ直した）か先に消えていたら None。"""
     if not (version / ORPHANED).exists():
         return None
@@ -154,7 +178,7 @@ def remove(version):
     return size
 
 
-def leftovers(plugin, procs):
+def leftovers(plugin: pathlib.Path, procs: spread_procs.Procs) -> list[pathlib.Path]:
     """前の回に名前を替えたまま消し切れなかった版（名前の pid が生きていない物）。"""
     out = []
     for d in plugin.iterdir():
@@ -164,7 +188,7 @@ def leftovers(plugin, procs):
     return out
 
 
-def drop(version, leftover):
+def drop(version: pathlib.Path, leftover: bool) -> int | None:
     """1 つの版を消し、消した大きさ（バイト）を返す。消す前に印が消えた・先に消えていたら None。"""
     if not leftover:
         return remove(version)
@@ -173,14 +197,15 @@ def drop(version, leftover):
     return size
 
 
-def prune_plugin(name, plugin, procs, dry, now_ms):
+def prune_plugin(name: str, plugin: pathlib.Path, procs: spread_procs.Procs, dry: bool, now_ms: int) -> tuple[int, int, list[str], list[PruneStep]]:
     """1 つのプラグインのフォルダを片付ける。(消した数, 消した大きさ, 残した訳の並び, 失敗の行)。"""
     try:
         why, doomed = plan(plugin, procs, now_ms)
         rest = leftovers(plugin, procs)
     except OSError as e:
         return 0, 0, [], [line(name, f"{name}: {plugin} を読めなかった（{e}）", True)]
-    gone, freed, bad = 0, 0, []
+    gone, freed = 0, 0
+    bad: list[PruneStep] = []
     for v in doomed + rest:
         try:
             size = size_of(v) if dry else drop(v, v in rest)
@@ -194,10 +219,12 @@ def prune_plugin(name, plugin, procs, dry, now_ms):
     return gone, freed, list(why.values()), bad
 
 
-def prune_account(name, root, procs, dry, now_ms):
+def prune_account(name: str, root: pathlib.Path, procs: spread_procs.Procs, dry: bool, now_ms: int) -> list[PruneStep]:
     if not root.is_dir():
         return []
-    freed, gone, kept, out = 0, 0, {}, []
+    freed, gone = 0, 0
+    kept: dict[str, int] = {}
+    out: list[PruneStep] = []
     try:
         plugins = [q for m in sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink())
                    for q in sorted(p for p in m.iterdir() if p.is_dir() and not p.is_symlink())]
@@ -212,10 +239,11 @@ def prune_account(name, root, procs, dry, now_ms):
     verb = "消す（空打ちなので消していない）" if dry else "消した"
     text = (f"{name}: 使われていない古い版を {gone} 個{verb}（{freed / 1e6:.0f} MB）。"
             + (f"残した古い版 {sum(kept.values())} 個（{detail}）" if kept else "残した古い版は無い"))
-    return [dict(line(name, text), removed=gone, freed=freed, kept=kept)] + out
+    return [{**line(name, text), "removed": gone, "freed": freed, "kept": kept}, *out]
 
 
-def prune(accounts, dry, procs=None, now_ms=None, home=None):
+def prune(accounts: Iterable[Target], dry: bool, procs: spread_procs.Procs | None = None, now_ms: int | None = None,
+          home: pathlib.Path | None = None) -> list[PruneStep]:
     """配る先のアカウント [(名前, 設定のフォルダか None)] ごとに、使われていない古い版を消し、行の並びを返す。
     procs を渡さなければ /proc を読む（試験は偽物を渡す）。"""
     try:
@@ -223,11 +251,11 @@ def prune(accounts, dry, procs=None, now_ms=None, home=None):
     except OSError as e:
         return [line(None, f"古い版の片付け: プロセスの一覧 /proc を読めなかった（{e}）", True)]
     if procs is None:
-        return [dict(line(None, "古い版の片付け: 飛ばした（会話が使っている版をプロセスの一覧 /proc で確かめるので Linux だけで、"
+        return [{**line(None, "古い版の片付け: 飛ばした（会話が使っている版をプロセスの一覧 /proc で確かめるので Linux だけで、"
                            "ほかの人のプロセスを隠す /proc でも確かめられない。"
-                           "ここでは Claude Code が印から 14 日で消す）"), skipped=True)]
+                           "ここでは Claude Code が印から 14 日で消す）"), "skipped": True}]
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
-    out = []
+    out: list[PruneStep] = []
     for name, config_dir in accounts:
         out += prune_account(name, cache_root(config_dir, home), procs, dry, now_ms)
     return out

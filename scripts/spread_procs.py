@@ -6,6 +6,7 @@ read_procs が None を返す。
 
 import os
 import pathlib
+from collections.abc import Iterable, Mapping
 
 __all__ = ["Procs", "read_procs"]
 
@@ -13,19 +14,19 @@ __all__ = ["Procs", "read_procs"]
 class Procs:
     """/proc から読んだ、生きているプロセスの起動の時刻（/proc/<pid>/stat の 22 番目のフィールド）と、プロセスが持つ場所の字の並び。"""
 
-    def __init__(self, starts, refs):
+    def __init__(self, starts: Mapping[int, str], refs: Iterable[str]) -> None:
         self.starts = starts
         # 版ごとに全部の字を回すと版の数 × 字の数になるので、NUL で繋いだ 1 本の字の中を探す（場所の字は NUL を含まない）
         self.blob = "\0".join(refs)
 
-    def alive(self, pid, start):
+    def alive(self, pid: int, start: str | None) -> bool:
         """印の会話が生きているか。pid が在り、印の procStart が数字なら起動の時刻も合う（pid の使い回しを見分ける）。"""
         now = self.starts.get(pid)
         if now is None:
             return False
         return not (isinstance(start, str) and start.isdigit()) or start == now
 
-    def uses(self, path):
+    def uses(self, path: str | os.PathLike[str]) -> bool:
         """どれかのプロセスが、その場所を字の一部に持つか。後ろの字は見ない（フックの起動の行は `"<場所>"/hooks/…` のように
         引用符で切れる）。名前の頭が同じ別の版（1.0.1 と 1.0.10）も使うと見て残るが、残す向きなので壊れない。"""
         # 設定のフォルダより上が symlink を通った字でも見つかるよう、設定のフォルダの名前から下（<設定のフォルダ>/plugins/cache/…/<版>）も探す
@@ -33,7 +34,7 @@ class Procs:
         return any(r in self.blob for r in {str(path), os.path.abspath(path), os.path.realpath(path), tail})
 
 
-def links(base, names):
+def links(base: str, names: Iterable[str]) -> list[str]:
     """/proc/<pid> の下の名前ごとの指す先（読めない物は飛ばす。ほかの人のプロセスの fd などは読めない）。"""
     out = []
     for n in names:
@@ -44,7 +45,7 @@ def links(base, names):
     return out
 
 
-def one_proc(base):
+def one_proc(base: str) -> tuple[str, list[str]] | None:
     """1 つのプロセスの (起動の時刻, 場所の字の並び)。stat を読めなければ None（もう終わった）。"""
     try:
         with open(os.path.join(base, "stat"), encoding="utf-8", errors="replace") as f:
@@ -52,7 +53,7 @@ def one_proc(base):
             start = f.read().rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError):
         return None
-    refs = []
+    refs: list[str] = []
     try:
         with open(os.path.join(base, "cmdline"), "rb") as f:
             refs += f.read().decode("utf-8", "replace").split("\0")
@@ -65,11 +66,12 @@ def one_proc(base):
     return start, refs + links(base, ["cwd", "exe", *fds])
 
 
-def read_procs(proc="/proc"):
+def read_procs(proc: str = "/proc") -> Procs | None:
     """/proc を読んで Procs を作る。/proc が無ければ None（この OS では使っている版を確かめられない）。"""
     if not os.path.isdir(os.path.join(proc, "self")):
         return None
-    starts, refs = {}, []
+    starts: dict[int, str] = {}
+    refs: list[str] = []
     for name in os.listdir(proc):
         got = one_proc(os.path.join(proc, name)) if name.isdigit() else None
         if got:

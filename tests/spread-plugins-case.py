@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""scripts/spread-plugins.py（役「配布」のツール）を、claude・herdr・git を偽物の runner にして回す。
+"""scripts/spread-plugins.py（役「配布」のツール。本体は scripts/spread_run.py）を、claude・herdr・git を偽物の runner にして回す。
 
 使い方: python3 tests/spread-plugins-case.py <場合>
 - only-company-talks: /reload-plugins は部署と窓口の会話（company.role の在る場所）にだけ打ち、入力フィールドに字の在る会話とローカルの
   設定で除いた作業場は飛ばす（薄字の候補だけの入力フィールドは空と見て打つ）。入っている自分の marketplace のプラグインだけ更新する
 - bad-config: 設定の accounts と skip に形の違う物が混ざれば、黙って飛ばさずに 2 で止める
+- entry: 入口 scripts/spread-plugins.py を起動すると本体が回り、本体の終了の値で終わる（読めない入力を渡すので、何も配らない）
 - failure-is-nonzero: 1 つでも失敗したら 1 で終わる（works-dispatch が AI の部署に回す）。marketplace の更新は落ちたら 1 回だけ打ち直し、
   それでも落ちても入った版が全部メインブランチとそろえば失敗に数えない。プラグインの更新が落ちたアカウントは 1 回だけ配り直す
 - local-accounts: ローカルの設定の accounts（部署を起動しないアカウント）にも配り、works-dispatch の設定と同じ設定のフォルダは 1 回だけ
@@ -31,24 +32,30 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-import types
 import typing
-from collections.abc import Callable, Collection, Iterable, Mapping
-
-import module_file
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sp = module_file.load(ROOT / "scripts" / "spread-plugins.py", "spread_plugins")
+sys.path.insert(0, str(ROOT / "scripts"))
+import spread_account  # noqa: E402
+import spread_procs  # noqa: E402
+import spread_prune  # noqa: E402
+import spread_run  # noqa: E402
+from spread_config import Target  # noqa: E402
+from spread_steps import Runner, Step  # noqa: E402
+
+if typing.TYPE_CHECKING:
+    from kit.cmdrun import Runner as HerdrRunner
 
 RULE = "─" * 20
 EMPTY = f"{RULE}\n❯ \n{RULE}\n"
 TYPED = f"{RULE}\n❯ 打ちかけ\n{RULE}\n"
 SUGGESTED = f"{RULE}\n❯ \x1b[2m消していいよ\x1b[22m\n{RULE}\n"   # Claude Code が薄字で出す次の文の候補（打った字ではない）
-MARKET = sp.marketplace_name()
+MARKET = spread_run.marketplace_name()
 
 
 def plugin_dir(whole: bool = True) -> str:
@@ -81,11 +88,6 @@ Answer = tuple[int, str]                       # (終了の値, 出力)
 Call = tuple[list[typing.Any], object]         # 打った argv と、そのときの設定のフォルダ（片付けの偽物は (["prune", 空打ちか], アカウントの並び)）
 Listed = Callable[[str, str], list[Row]]       # (入った場所, 入った版) → claude plugin list --json の並び
 Version = str | Callable[[int], str]           # 入った版か、plugin update を打った数から版を返す関数
-
-
-class Runner(typing.Protocol):
-    """scripts/spread_steps.py の run の形: argv を環境 env で起動し、(終了の値, 出力) を返す。"""
-    def __call__(self, argv: list[str], env: Env = None) -> Answer: ...
 
 
 class FakeWorld:
@@ -152,7 +154,7 @@ class FakeWorld:
         return None
 
     def _root_git(self, argv: list[str], env: Env) -> Answer | None:
-        if not (argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT)):
+        if not (argv[:2] == ["git", "-C"] and argv[2] == str(spread_run.ROOT)):
             return None
         if argv[3] == "fetch":
             return 0, ""
@@ -202,10 +204,10 @@ def world(fail: Collection[str] = (), installed: str | None = None, gone: str = 
     return runner, runner.calls
 
 
-def herdr_runner(runner: Runner) -> Callable[..., subprocess.CompletedProcess[str]]:
+def herdr_runner(runner: Runner) -> "HerdrRunner":
     """偽物の runner（(終了の値, 出力)）を、works-dispatch の herdr の口が呼ぶ形（argv → CompletedProcess）にする。"""
-    def call(argv: list[str], env: Env = None) -> subprocess.CompletedProcess[str]:
-        code, out = runner(argv, env)
+    def call(argv: Sequence[str], env: Env = None) -> subprocess.CompletedProcess[str]:
+        code, out = runner(list(argv), env)
         return subprocess.CompletedProcess(argv, code, stdout=out, stderr="")
     return call
 
@@ -213,7 +215,7 @@ def herdr_runner(runner: Runner) -> Callable[..., subprocess.CompletedProcess[st
 def run(runner: Runner, value: Row, local: str = 'skip = ["plugins1"]\n', calls: list[Call] | None = None) -> tuple[int, str]:
     """配るツールを回す。古い版の片付け（spread_prune）は本物の置き場に触らないよう偽物にし、calls が在れば呼ばれた形を
     (["prune", 空打ちか], アカウントの並び) で足す（読み直しの後に呼ぶかを順で見る）。"""
-    def prune(accs: object, dry: bool) -> list[Row]:
+    def prune(accs: Iterable[Target], dry: bool) -> list[Step]:
         if calls is not None:
             calls.append((["prune", dry], accs))
         return []
@@ -225,7 +227,7 @@ def run(runner: Runner, value: Row, local: str = 'skip = ["plugins1"]\n', calls:
     old = sys.stdout
     sys.stdout = out
     try:
-        rc = sp.main(io.StringIO(json.dumps(value)), runner, {"WORKS_DISPATCH_CONFIG": str(d / "dispatch.toml")},
+        rc = spread_run.main(io.StringIO(json.dumps(value)), runner, {"WORKS_DISPATCH_CONFIG": str(d / "dispatch.toml")},
                      str(d / "spread.toml"), herdr_runner(runner), prune)
     finally:
         sys.stdout = old
@@ -257,6 +259,12 @@ def bad_config() -> None:
     rc, out = run(runner, {}, 'accounts = [{ name = "p9", config_dir = 3 }]\n')
     assert rc == 2 and "止めた" in out and not calls, (rc, out)
     print("BAD_CONFIG_OK")
+
+
+def entry() -> None:
+    p = subprocess.run([sys.executable, str(ROOT / "scripts" / "spread-plugins.py")], input="[]", capture_output=True, text=True, encoding="utf-8")
+    assert p.returncode == 2 and "止めた" in p.stdout, p
+    print("ENTRY_OK")
 
 
 def _update_retries() -> None:
@@ -364,7 +372,7 @@ def _updates(calls: list[Call]) -> list[object]:
 
 def _reads_root(call: Call) -> bool:
     """メインブランチの版の読み（リポジトリのルートへの git）か。"""
-    return call[0][:1] == ["git"] and call[0][2] == str(sp.ROOT)
+    return call[0][:1] == ["git"] and call[0][2] == str(spread_run.ROOT)
 
 
 def _copy_without_manifest() -> None:
@@ -583,9 +591,10 @@ def _installed_list_unreadable() -> None:
     assert rc == 1 and not _installs(calls), calls
 
 
-def _offered_by(runner: Runner) -> tuple[list[str], Row]:
+def _offered_by(runner: Runner) -> tuple[list[str], Step]:
     """アカウント main の、marketplace の一覧に載っているプラグインの名前と、読めなかったときの行。"""
-    names, line = sp.spread_account.Account("main", MARKET, {}, runner).offered()
+    names, line = spread_account.Account("main", MARKET, {}, runner).offered()
+    assert line is not None, names
     return names, line
 
 
@@ -658,44 +667,44 @@ def shape_changed() -> None:
     print("SHAPE_CHANGED_OK")
 
 
-def _put_version(pr: types.ModuleType, v: pathlib.Path, mark: str | None, users: Iterable[tuple[str, str]]) -> pathlib.Path:
+def _put_version(v: pathlib.Path, mark: str | None, users: Iterable[tuple[str, str]]) -> pathlib.Path:
     """プラグインの版 1 つ分の置き場 v を作る。mark は古い版の印の中身（無ければ印を置かない）、users はいま読む会話の印 (名前, 中身) の並び。"""
     (v / ".claude-plugin").mkdir(parents=True)
     (v / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
     if mark is not None:
-        (v / pr.ORPHANED).write_text(mark, encoding="utf-8")
+        (v / spread_prune.ORPHANED).write_text(mark, encoding="utf-8")
     if users:
-        (v / pr.IN_USE).mkdir()
+        (v / spread_prune.IN_USE).mkdir()
     for file, body in users:
-        (v / pr.IN_USE / file).write_text(body, encoding="utf-8")
+        (v / spread_prune.IN_USE / file).write_text(body, encoding="utf-8")
     return v
 
 
-def _prune_procs(pr: types.ModuleType, sprocs: types.ModuleType, plug: pathlib.Path, now: int, home: pathlib.Path) -> None:
+def _prune_procs(plug: pathlib.Path, now: int, home: pathlib.Path) -> None:
     """prune_unused の、プロセスの一覧（/proc）の読みの段。plug は版 inst・cur の在るプラグインの置き場。"""
     hidden = pathlib.Path(tempfile.mkdtemp())   # pid 1 と親の見えない /proc（hidepid・別の pid の名前空間）は信じない
     for pid in ("self", str(os.getpid())):
         (hidden / pid).mkdir()
         (hidden / pid / "stat").write_text(f"{os.getpid()} (python3) S 1 " + " ".join(["0"] * 30), encoding="utf-8")
-    assert sprocs.read_procs(str(hidden)) is None
-    linked = sprocs.Procs({}, [f"/elsewhere/{pathlib.Path(*(plug / 'inst').parts[-6:])}/hooks/x.sh"])
+    assert spread_procs.read_procs(str(hidden)) is None
+    linked = spread_procs.Procs({}, [f"/elsewhere/{pathlib.Path(*(plug / 'inst').parts[-6:])}/hooks/x.sh"])
     assert linked.uses(plug / "inst") and not linked.uses(plug / "cur")   # 設定のフォルダより上が symlink を通った字でも使うと見る
 
-    real = sprocs.read_procs()
+    real = spread_procs.read_procs()
     if real is not None:   # Linux（pid 1 と親の見える /proc）: 自分のプロセスの起動の時刻が読め、生きていると見る
         assert real.starts[os.getpid()].isdigit() and real.alive(os.getpid(), real.starts[os.getpid()]), real.starts.get(os.getpid())
         assert not real.alive(os.getpid(), str(int(real.starts[os.getpid()]) + 1))
     else:   # /proc の無い OS（とほかのプロセスを隠す /proc）では消さずに 1 行出す（失敗に数えない）
-        lines = pr.prune([("main", None)], False, None, now, home)
+        lines = spread_prune.prune([("main", None)], False, None, now, home)
         assert len(lines) == 1 and lines[0]["skipped"] and not lines[0]["failed"], lines
 
 
-def _version_places(pr: types.ModuleType, plug: pathlib.Path, now: int) -> pathlib.Path:
+def _version_places(plug: pathlib.Path, now: int) -> pathlib.Path:
     """片付けの決まりの 1 つずつに当たる版を、プラグインの置き場 plug と隣のプラグイン other に作り、other を返す。"""
-    older, old, young = str(now - 3 * pr.GRACE_MS), str(now - 2 * pr.GRACE_MS), str(now - pr.GRACE_MS // 6)
+    older, old, young = str(now - 3 * spread_prune.GRACE_MS), str(now - 2 * spread_prune.GRACE_MS), str(now - spread_prune.GRACE_MS // 6)
 
     def version(name: str, mark: str | None = None, users: Iterable[tuple[str, str]] = (), root: pathlib.Path = plug) -> pathlib.Path:
-        return _put_version(pr, root / name, mark, users)
+        return _put_version(root / name, mark, users)
 
     def lease(pid: int, start: str) -> tuple[str, str]:
         return str(pid), json.dumps({"pid": pid, "procStart": start})
@@ -707,15 +716,15 @@ def _version_places(pr: types.ModuleType, plug: pathlib.Path, now: int) -> pathl
     version("young", young)                                             # 印から 1 時間に満たない
     version("held", old)                                                # 裏の待ち受けが中のファイルを起動の引数に持つ
     version("half", old, [("50.tmp.ab", "{")])                          # 書きかけの印でも、生きている会話 50 がいま読む
-    (plug / f"{pr.PRUNING}gone-77").mkdir()                             # 前の回の残り（pid 77 は居ない）
-    (plug / f"{pr.PRUNING}busy-10").mkdir()                             # 片付けの途中（pid 10 が生きている）
+    (plug / f"{spread_prune.PRUNING}gone-77").mkdir()                             # 前の回の残り（pid 77 は居ない）
+    (plug / f"{spread_prune.PRUNING}busy-10").mkdir()                             # 片付けの途中（pid 10 が生きている）
     other = plug.parent / "other"
     version("bad", "abc", root=other)                                   # 印を読めない版が在るプラグインは 1 つも消さない
     version("stale", old, root=other)
     return other
 
 
-def _prune_marked(pr: types.ModuleType, plug: pathlib.Path, other: pathlib.Path, prune: Callable[[bool], list[Row]]) -> None:
+def _prune_marked(plug: pathlib.Path, other: pathlib.Path, prune: Callable[[bool], list[spread_prune.PruneStep]]) -> None:
     """空打ちは消さず、本番は使われていない古い版だけを消す。prune(空打ちか) は片付けを 1 回回す。"""
     def names(root: pathlib.Path) -> list[str]:
         return sorted(d.name for d in root.iterdir())
@@ -723,7 +732,7 @@ def _prune_marked(pr: types.ModuleType, plug: pathlib.Path, other: pathlib.Path,
     lines = prune(True)
     assert names(plug) == before and len(lines) == 1 and not lines[0]["failed"] and lines[0]["removed"] == 4, lines   # 空打ちは消さない
     lines = prune(False)
-    assert names(plug) == sorted(["inst", "cur", "young", "held", "half", f"{pr.PRUNING}busy-10"]), names(plug)
+    assert names(plug) == sorted(["inst", "cur", "young", "held", "half", f"{spread_prune.PRUNING}busy-10"]), names(plug)
     assert names(other) == ["bad", "stale"], names(other)
     assert len(lines) == 1 and not lines[0]["failed"] and lines[0]["removed"] == 4 and lines[0]["freed"] > 0, lines
     assert lines[0]["kept"] == {"session": 2, "young": 1, "process": 1, "unreadable": 2}, lines
@@ -731,24 +740,22 @@ def _prune_marked(pr: types.ModuleType, plug: pathlib.Path, other: pathlib.Path,
 
 def prune_unused() -> None:
     """古い版の片付け（scripts/spread_prune.py）の決まりを、一時の置き場と偽物のプロセスの一覧で確かめる。"""
-    import spread_procs as sprocs   # spread-plugins.py を読んだ時に scripts/ が探す先に入っている
-    import spread_prune as pr
     now = 10 ** 13
     home = pathlib.Path(tempfile.mkdtemp())
-    plug = pr.cache_root(None, home) / "m" / "plug"
-    other = _version_places(pr, plug, now)
-    procs = sprocs.Procs({10: "100", 20: "200", 40: "123", 50: "500"}, ["bash", "-c", f'"{plug / "held"}"/hooks/wait.sh'])
-    _prune_marked(pr, plug, other, lambda dry: pr.prune([("main", None)], dry, procs, now, home))
+    plug = spread_prune.cache_root(None, home) / "m" / "plug"
+    other = _version_places(plug, now)
+    procs = spread_procs.Procs({10: "100", 20: "200", 40: "123", 50: "500"}, ["bash", "-c", f'"{plug / "held"}"/hooks/wait.sh'])
+    _prune_marked(plug, other, lambda dry: spread_prune.prune([("main", None)], dry, procs, now, home))
 
-    again = _put_version(pr, plug / "again", None, ())   # 片付けが決めた後に Claude Code が同じ版を入れ直した（印が無い）
-    assert pr.remove(again) is None and again.is_dir()
-    assert pr.prune([("none", str(home / "nothing"))], False, procs, now) == []   # 置き場の無いアカウントは何も出さない
-    _prune_procs(pr, sprocs, plug, now, home)
+    again = _put_version(plug / "again", None, ())   # 片付けが決めた後に Claude Code が同じ版を入れ直した（印が無い）
+    assert spread_prune.remove(again) is None and again.is_dir()
+    assert spread_prune.prune([("none", str(home / "nothing"))], False, procs, now) == []   # 置き場の無いアカウントは何も出さない
+    _prune_procs(plug, now, home)
     print("PRUNE_UNUSED_OK")
 
 
 if __name__ == "__main__":
-    {"only-company-talks": only_company_talks, "bad-config": bad_config, "failure-is-nonzero": failure_is_nonzero,
+    {"only-company-talks": only_company_talks, "bad-config": bad_config, "entry": entry, "failure-is-nonzero": failure_is_nonzero,
      "local-accounts": local_accounts, "broken-copy": broken_copy, "mend-clone": mend_clone,
      "real-shapes": real_shapes, "install-missing": install_missing, "shape-changed": shape_changed,
      "prune-unused": prune_unused}[sys.argv[1]]()

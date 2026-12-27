@@ -9,18 +9,24 @@ import json
 import os
 import pathlib
 import typing
+from collections.abc import Collection, Iterable, Mapping
 
 import spread_steps
+from spread_steps import Step
 
 __all__ = ["Account", "Copy", "claude_env"]
 
 
-def claude_env(config_dir, env=os.environ):
+def claude_env(config_dir: str | None, env: Mapping[str, str] = os.environ) -> dict[str, str]:
     """設定のフォルダ（None なら既定）で Claude Code を起動する環境変数。"""
     out = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
     if config_dir:
         out["CLAUDE_CONFIG_DIR"] = os.path.expanduser(config_dir)
     return out
+
+
+Installed = dict[str, tuple[str | None, str | None]]   # 入っているプラグイン {id: (入った場所, 版)}
+Fired = tuple[str, str]                                 # 0 で終わったコマンド (install か update, id)
 
 
 class Copy(typing.NamedTuple):
@@ -35,18 +41,18 @@ class Copy(typing.NamedTuple):
 class Account:
     name: str
     market: str            # このリポジトリの marketplace の名前
-    env: dict              # Claude Code を起動する環境変数（claude_env）
-    runner: typing.Callable = spread_steps.run
+    env: Mapping[str, str] # Claude Code を起動する環境変数（claude_env）
+    runner: spread_steps.Runner = spread_steps.run
 
-    def claude(self, *argv):
+    def claude(self, *argv: str) -> tuple[int, str]:
         """このアカウントで `claude plugin <argv>` を打つ。(終了の値, 出力)。"""
         return self.runner(["claude", "plugin", *argv], self.env)
 
-    def step(self, kind, text, failed):
+    def step(self, kind: str, text: str, failed: bool) -> Step:
         """このアカウントの手の結果。text の頭にアカウントの名前を付ける。"""
         return spread_steps.step(self.name, kind, f"{self.name}: {text}", failed)
 
-    def spread(self, dry, keep_out=()):
+    def spread(self, dry: bool, keep_out: Collection[str] = ()) -> tuple[list[Step], list[Copy]]:
         """このアカウントの marketplace とプラグインを更新し、marketplace に載っているのに入っていない物（keep_out の名前を除く）を
         入れる。(step の並び, 写しの揃った Copy の並び)。版は spread_versions.check が照合する。"""
         steps = [self._update_marketplace(dry)] + self._mend_clone(dry)
@@ -54,11 +60,12 @@ class Account:
         if err:
             # 入っている物を読めないときに入れると、全部を入れ直してしまうので、読めたときだけ入れる
             steps.append(self.step("list", err, True))
-            installs, gone = [], set()
+            installs: list[str] = []
+            gone: set[str] = set()
         else:
             got, installs, gone = self._plan_installs(ids, keep_out)
             steps += got
-        done = []
+        done: list[Fired] = []
         for verb, targets in (("install", installs), ("update", sorted(set(ids) - gone))):
             got, ok = self._fire(verb, targets, dry)
             steps += got
@@ -66,7 +73,7 @@ class Account:
         got, whole = self._check_copies(done)
         return steps + got, whole
 
-    def _update_marketplace(self, dry):
+    def _update_marketplace(self, dry: bool) -> Step:
         """`claude plugin marketplace update` を打つ（落ちたら 1 回だけ打ち直す）。step の 1 つ。"""
         argv = ("marketplace", "update", self.market)
         line = f"claude plugin {' '.join(argv)}"
@@ -80,7 +87,7 @@ class Account:
         return self.step("marketplace-update", f"{line} " + ("済" if code == 0 else f"失敗（{out.strip()[:200]}）"),
                          code != 0)
 
-    def _clone_location(self):
+    def _clone_location(self) -> str | None:
         """その設定のフォルダの marketplace の clone の置き場（読めなければ None）。"""
         code, out = self.claude("marketplace", "list", "--json")
         try:
@@ -90,7 +97,7 @@ class Account:
             return None
         return loc if isinstance(loc, str) and loc else None
 
-    def _mend_clone(self, dry):
+    def _mend_clone(self, dry: bool) -> list[Step]:
         """その設定のフォルダの marketplace の clone で、作業ツリーから消えた tracked のファイルを index から戻す。step の並び。
         clone のやり直しが途中で切れると、作業ツリーが欠けたまま marketplace update は済になり、その後の plugin update は
         欠けた写しを入れるか（plugin.json の無い写しは版でなく commit の名前の版で入る）「destination is empty after copy」で
@@ -115,7 +122,7 @@ class Account:
         code, out = self.runner(["git", "-C", loc, "checkout", "--", "."])
         return [self.step("mend", what + (" 済" if code == 0 else f" 失敗（{out.strip()[:200]}）"), code != 0)]
 
-    def offered(self):
+    def offered(self) -> tuple[list[str], Step | None]:
         """(marketplace の clone に載っているプラグインの名前の並び, step か None)。clone の置き場が無いとき
         （別の会話が取り直している間。_mend_clone と同じ）は失敗でない offered の step にし、配った後に main の一覧と照合する（spread_versions.reconcile）。
         載っている物の形が違えば失敗に数える（黙って入れずに「配った」と出さない）。"""
@@ -140,7 +147,7 @@ class Account:
             return [], self.step("install", f"marketplace の clone の一覧の形が違う 失敗（{type(e).__name__}: {e}）", True)
         return names, None
 
-    def _installed_ids(self):
+    def _installed_ids(self) -> tuple[Installed, str | None]:
         """(入っているこの marketplace のプラグインの {id: (入った場所, 版)}, 読めなかったときの訳か None)。user の scope の物だけ。"""
         code, out = self.claude("list", "--json")
         try:
@@ -161,7 +168,7 @@ class Account:
             return {}, f"この marketplace（{self.market}）のプラグインが user の scope に 1 つも無い（claude plugin list --json の id・scope の形が変わったか、入っていない）"
         return ids, None
 
-    def _plan_installs(self, ids, keep_out):
+    def _plan_installs(self, ids: Installed, keep_out: Collection[str]) -> tuple[list[Step], list[str], set[str]]:
         """入っている物（ids）を読めた後に、入れる物と update しない物を決める。(step の並び, 入れる id の並び, 外れた id の集まり)。"""
         names, line = self.offered()
         if line:
@@ -174,13 +181,14 @@ class Account:
         gone = {i for i in ids if i.rsplit("@", 1)[0] not in names}
         # 入っている物には違いないので、id を持たせて reconcile の照合で入った物に数える（数えないと、更新の落ちた clone に
         # 無いだけで main に在る物を「入っていない」と失敗に数える。CI の run 47600938709 で落ちた）
-        steps = [dict(self.step("left", f"{i} は marketplace の一覧から外れたので update しない", False), id=i)
-                 for i in sorted(gone)]
+        steps: list[Step] = [{**self.step("left", f"{i} は marketplace の一覧から外れたので update しない", False), "id": i}
+                             for i in sorted(gone)]
         return steps, sorted({f"{n}@{self.market}" for n in names if n not in keep_out and f"{n}@{self.market}" not in ids}), gone
 
-    def _fire(self, verb, targets, dry):
+    def _fire(self, verb: str, targets: Iterable[str], dry: bool) -> tuple[list[Step], list[Fired]]:
         """targets の id ごとに `claude plugin <verb>`（install か update）を打つ。(step の並び〔空打ちと失敗〕, 0 で終わった [(verb, id)])。"""
-        steps, done = [], []
+        steps: list[Step] = []
+        done: list[Fired] = []
         for i in targets:
             line = f"claude plugin {verb} {i}"
             if dry:
@@ -193,13 +201,14 @@ class Account:
                 done.append((verb, i))
         return steps, done
 
-    def _check_copies(self, done):
+    def _check_copies(self, done: Collection[Fired]) -> tuple[list[Step], list[Copy]]:
         """0 で終わった install・update の入った写しを確かめる。(step の並び, 写しの揃った Copy の並び)。
         入った写しに .claude-plugin/plugin.json が無ければ失敗に数える（欠けた写しを済と数えない）。"""
         if not done:
             return [], []
         after, err = self._installed_ids()
-        steps, whole = [], []
+        steps: list[Step] = []
+        whole: list[Copy] = []
         for verb, i in done:
             head = f"claude plugin {verb} {i} "
             where, version = after.get(i, (None, None))
