@@ -666,7 +666,7 @@ class HookPlan(HookBase):
         os.makedirs(self.inbox, exist_ok=True)
         def vacant(posix):
             return wake_vacant.vacant_plan({"cwd": self.src, "session_id": "s9"}, env=self.env, parent=lambda: 8,
-                                         running=lambda pid: False, posix=posix)
+                                           running=(lambda pid: False) if posix else None)
         self.assertIsNotNone(vacant(True))   # 同じ形でも POSIX では席が空いたと見る
         self.assertIsNone(vacant(False))
 
