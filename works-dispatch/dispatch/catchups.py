@@ -19,6 +19,7 @@ import ghx
 import gitx
 import movelaunch
 import prdept
+import rounds
 from nodes import accounts, assign, clean, cost, fresh, provision, prs, report, role, sessions, turn
 from ports import chat, term
 
@@ -355,7 +356,7 @@ class _Listing:
         if (r["kind"] == "pr" and not prov["created"] and not (self.a.no_second or self.a.open_only or self.a.then)
                 and r["number"] not in self.catchup_only):
             r["earlier"] = catchup_open.earlier_report(self.cfg, self.ports, r, self.notes)   # 新しい会話を起動する前に（起動すると、それがいちばん新しい記録になる）
-        got, told = prdept.open_pr(self.cfg, self.repo, self.a, self.ports, r, prov, gh_user)
+        got, told = prdept.open_pr(rounds.Round(self.a, self.cfg, self.repo, self.ports), r, prov, gh_user)
         self.notes += [f"{name}: {x}" for x in told]
         if got == "started":
             return r, prov["pane"]

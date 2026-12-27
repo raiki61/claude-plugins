@@ -19,6 +19,7 @@ import convos  # noqa: E402
 import rolelaunch  # noqa: E402
 import deliver_target  # noqa: E402
 import movetext  # noqa: E402
+import rounds  # noqa: E402
 import wakenames  # noqa: E402
 import wakestate  # noqa: E402
 import windows  # noqa: E402
@@ -140,7 +141,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     pathlib.Path(brief).write_text(text_of(attrs) + movetext.dropped_line(idle, shells) + handoff + "\n", encoding="utf-8")
     ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, [x.name for x in cfg.accounts], stopped)
     repo = config.repo_at(cfg, company["root"], ports.origin)
-    rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
+    rc = task(rounds.Round(ns, cfg, repo, ports), extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
         settle_handoff()
         return 0, movetext.dropped_line(idle, shells).strip() or None   # ログの moved の行に、止めた裏の処理を残す
@@ -302,7 +303,7 @@ def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, nam
     ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
-    # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptstart._brief_text）
+    # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptbrief.Brief.text）
     tail = functools.partial(deliver.tail, deliver.required_items(the_role)) if pending else None
     # 起動し直した会話の連絡の道（最初の文の報告の宛先と、出力の「連絡の道」）は、--move を打った会話でなく部署の依頼元（company.boss）。
     # 打った会話を宛先にすると、ほかの会社の窓口から移した部署が、同じ名前の別の会話へ報告を送った（2026-12-09、my_notes の部署 ABCD）

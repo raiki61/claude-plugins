@@ -395,6 +395,11 @@ path = "rentfx"
 depends_on = ["kit", "ports", "renttalk", "rentx"]
 
 # 段 5
+# 入口の 1 回の値（打った引数・設定・会社・外への口）
+[[modules]]
+path = "rounds"
+depends_on = ["config", "nodes.provision"]
+
 [[modules]]
 path = "wake_spawn"
 depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "roleload", "wakemark", "wakenames"]
@@ -594,7 +599,7 @@ depends_on = ["deliver_target", "gitx", "nodes.deliver"]
 
 [[modules]]
 path = "asknew"
-depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "ports", "queues", "taskclaim"]
+depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "ports", "queues", "rounds", "taskclaim"]
 
 [[modules]]
 path = "askqueue"
@@ -650,7 +655,7 @@ depends_on = ["deliver_front", "gitx", "nodes.deliver", "nodes.provision", "node
 [[modules]]
 path = "movelaunch"
 depends_on = ["config", "convos", "deliver_target", "kit", "gitx", "movetext", "nodes.accounts", "nodes.deliver", "nodes.keys", "nodes.launch",
-    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "wakenames", "wakestate", "windows"]
+    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "rounds", "wakenames", "wakestate", "windows"]
 
 [[modules]]
 path = "nudges"
@@ -759,8 +764,12 @@ path = "deptfind"
 depends_on = ["kit", "ports"]
 
 [[modules]]
+path = "deptbrief"
+depends_on = ["roster"]
+
+[[modules]]
 path = "deptstart"
-depends_on = ["calls", "config", "deptfind", "kit", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.launch",
+depends_on = ["calls", "config", "deptbrief", "deptfind", "kit", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.launch",
     "nodes.provision", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tree", "ports", "rolelaunch", "roleload", "roster", "wakenames"]
 
 [[modules]]
@@ -782,7 +791,7 @@ depends_on = ["cleans", "config", "convos", "deliver_target", "deptstart", "endi
 
 [[modules]]
 path = "prdept"
-depends_on = ["deptstart", "nodes.role"]
+depends_on = ["deptbrief", "deptstart", "nodes.role"]
 
 [[modules]]
 path = "shape_hook"
@@ -802,7 +811,7 @@ depends_on = ["catchup_depts", "cleans", "config", "kit", "nodes.clean", "nodes.
 path = "catchups"
 depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx", "gitx", "movelaunch", "nodes.accounts", "nodes.assign",
     "nodes.clean", "nodes.cost", "nodes.fresh", "nodes.provision", "nodes.prs", "nodes.report", "nodes.role", "nodes.sessions", "nodes.turn",
-    "ports", "prdept"]
+    "ports", "prdept", "rounds"]
 
 # 段 18（dispatch から分けた apicmds と routing。タスク a1e13d）
 [[modules]]
@@ -820,7 +829,7 @@ depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_d
 # 段 20（repocmds は段 19 の routing の NEXT を読む）
 [[modules]]
 path = "repocmds"
-depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "routing", "shapes"]
+depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "rounds", "routing", "shapes"]
 
 # 段 21
 [[modules]]

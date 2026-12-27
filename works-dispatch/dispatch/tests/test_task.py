@@ -14,6 +14,7 @@ from .worlds import BG, TaskWorld
 import dispatch
 import calls
 import deptfind
+import deptbrief
 import deptstart
 import gitx
 from config import Repo
@@ -371,12 +372,12 @@ class Task(TaskWorld, unittest.TestCase):
         [command] = self.sent(ports)
         self.assertTrue(command.startswith("claude-a2 --bg "), command)
         self.assertIn(("run", "P0", "claude-a2 attach bg0"), ports.term.writes)
-        # 連絡の道の 1 文は deptstart._contact が組む。--say の道で、宛先は呼んだ会話の名前。同じアカウントの道（SendMessage）と
+        # 連絡の道の 1 文は deptbrief.contact が組む。--say の道で、宛先は呼んだ会話の名前。同じアカウントの道（SendMessage）と
         # 画面に書く道の文は出さない
         self.assertIn("--say", command)
         self.assertIn("窓口", command)
-        for other in (deptstart._contact({"name": "窓口", "account": "a2"}, "a2"), deptstart._contact({"name": None, "account": None}, "a2"),
-                      deptstart._contact({"name": None, "account": "a1"}, "a2")):
+        for other in (deptbrief.contact({"name": "窓口", "account": "a2"}, "a2"), deptbrief.contact({"name": None, "account": None}, "a2"),
+                      deptbrief.contact({"name": None, "account": "a1"}, "a2")):
             self.assertNotIn(other, command)
 
     def test_account_with_fewer_running_conversations_gets_the_department(self):
@@ -466,9 +467,9 @@ class Task(TaskWorld, unittest.TestCase):
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
-        # 呼んだ会話もアカウントも分からないので、画面に書く道（deptstart._contact が組む 1 文）。名前を渡すフラグを出力に添える
-        self.assertIn(deptstart._contact({"name": None, "account": None}, "a1"), command)
-        self.assertNotIn(deptstart._contact({"name": None, "account": "a1"}, "a1"), command)
+        # 呼んだ会話もアカウントも分からないので、画面に書く道（deptbrief.contact が組む 1 文）。名前を渡すフラグを出力に添える
+        self.assertIn(deptbrief.contact({"name": None, "account": None}, "a1"), command)
+        self.assertNotIn(deptbrief.contact({"name": None, "account": "a1"}, "a1"), command)
         self.assertIn("--from-name", out)
         self.assertIn("--from-account", out)
 
@@ -486,8 +487,8 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
         # アカウントは分かるが名前が分からないので、画面に書く道（名前の分からない側の 1 文）
-        self.assertIn(deptstart._contact({"name": None, "account": "a1"}, "a1"), command)
-        self.assertNotIn(deptstart._contact({"name": None, "account": None}, "a1"), command)
+        self.assertIn(deptbrief.contact({"name": None, "account": "a1"}, "a1"), command)
+        self.assertNotIn(deptbrief.contact({"name": None, "account": None}, "a1"), command)
 
     def test_from_account_not_in_the_config_stops(self):
         ports = self.ports()
@@ -553,9 +554,9 @@ class Task(TaskWorld, unittest.TestCase):
             with self.subTest(replaces=replaces):
                 ports = self.ports({dirs["a1"]: [old]})
 
-                def task(cfg, repo, a, p, replaces=replaces, **kw):
-                    a.replaces = replaces
-                    return real(cfg, repo, a, p, **kw)
+                def task(rnd, replaces=replaces, **kw):
+                    rnd.a.replaces = replaces
+                    return real(rnd, **kw)
                 with mock.patch.object(deptstart, "_task", task):
                     rc, out = self.run_task(ports)
                 self.assertEqual(rc, want, out)
@@ -594,9 +595,9 @@ class Task(TaskWorld, unittest.TestCase):
                 ports = self.ports({f"{pathlib.Path(self.cfg).parent}/c1": [
                     {"pid": 9, "kind": "interactive", "sessionId": "s-sdk", "name": "hand-made-fc", "cwd": place, "status": "busy"}]})
 
-                def task(cfg, repo, a, p, replaces=replaces, **kw):
-                    a.replaces = replaces
-                    return real(cfg, repo, a, p, **kw)
+                def task(rnd, replaces=replaces, **kw):
+                    rnd.a.replaces = replaces
+                    return real(rnd, **kw)
                 with mock.patch.object(deptstart, "_task", task):
                     rc, out = self.run_task(ports, branch=branch)
                 self.assertEqual(rc, 0, out)

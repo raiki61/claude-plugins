@@ -51,7 +51,8 @@ class MoveWorld(Steps):
     def fake_task(self, rc=0):
         seen = []
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
+        def task(rnd, extra_attrs=None, tail=None, refreshed=False):
+            ns = rnd.a
             seen.append({"ns": ns, "extra": extra_attrs, "tail": tail,
                          "brief": pathlib.Path(ns.brief).read_text(encoding="utf-8"), "attrs": self.g.worktree_attrs(self.place)})
             return rc

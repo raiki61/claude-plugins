@@ -9,6 +9,7 @@ import config
 import deptstart
 import landing
 import landorder
+import rounds
 import shapes
 from routing import NEXT
 
@@ -112,7 +113,7 @@ def _task_entry(a, ports, cfg, repo):
     if not (a.task.strip() and a.branch and a.brief):
         print("止めた: --task には、名前と --branch <ブランチ> と --brief <タスクのファイル> が要る")
         return 2
-    return deptstart._task(cfg, repo, a, ports)
+    return deptstart._task(rounds.Round(a, cfg, repo, ports))
 
 
 def _check_entry(ports, cfg, clone):

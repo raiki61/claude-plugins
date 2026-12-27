@@ -6,10 +6,10 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 
 import json
 import os
-import shlex
 
 import calls
 import config
+import deptbrief
 import deptfind
 from kit import filex
 import ghx
@@ -42,34 +42,9 @@ def _branch_places(places):
     return {p["branch"]: p["path"] for p in places if p.get("linked") and p.get("branch") and not p.get("prunable")}
 
 
-def _contact(caller, account, run=roster.RUN):
-    """サブエージェントの最初の文の後ろに書き足す、連絡の道の 1 文。呼んだ会話と同じアカウントで、その名前が分かれば SendMessage。
-    アカウントが違うと SendMessage が届かない（2026-10-16 に持ち主のローカルで、別のアカウントの会話どうしで両方向とも
-    「No agent named … is reachable」になり、各会話の一覧にも同じアカウントの会話しか出なかった）ので、タスク番号を通す --say で
-    呼んだ会話へ送らせる（前は画面に書いて止まらせ、呼んだ側が herdr でこの画面に打ち込んで読んでいた。タスク番号 23101c）。呼んだ会話の
-    名前が分からなければ --say の宛先も決められないので、画面に書いて止まらせる。"""
-    if caller["name"] and caller["account"] == account:
-        return f"報告は区切りごとに SendMessage で「{caller['name']}」へ送る（呼んだ会話と同じアカウントなので届く）。"
-    if caller["name"]:
-        return (f"報告は区切りごとに {run} --say {shlex.quote(caller['name'])} --text <報告> で「{caller['name']}」へ送る"
-                "（呼んだ会話とはアカウントが違い、SendMessage が届かない。--say が宛先を見つけられずに止めたら、画面に短く書いて止まる）。")
-    why = "呼んだ会話が分からず" if not caller["account"] else "呼んだ会話の名前が分からず"
-    return f"報告は区切りごとにこの画面に短く書いて止まる（{why}、SendMessage と --say の宛先を決められない）。"
-
-
-def _brief_text(brief, caller, account, tail=None, run=roster.RUN):
-    """サブエージェントに最初に送る文（1 行）。tail は連絡の道の文の代わりを run（起動する会話のアカウントの dispatch.py を起動する字）から
-    組む関数（--ask は結果報告のコマンドでの返し方。deliver.tail に要る項目を結んだ物）。コマンドの字は、立てる側でなく起動するアカウントの
-    置き場で組む（立てる側の置き場のパスを、別のアカウントの部署に渡さない。タスク 0e4a5d）。brief が None
-    （PR の部署。prdept.open_pr）なら None（最初の文を付けずに起動し、/catchup は開く回が窓に打つ）。
-    「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""
-    if brief is None:
-        return None
-    return f"作業のタスクです。{brief} を読んで進めてください。" + (tail(run) if tail else _contact(caller, account, run))
-
-
-def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
-    """部署を 1 つ立てる（会社の形の設計 9.1）。場所は PR と同じ決まり（provision.prepare_task。herdr が元の clone の子の作業場として
+def _task(rnd, extra_attrs=None, tail=None, refreshed=False):
+    """部署を 1 つ立てる（会社の形の設計 9.1）。rnd は入口の 1 回（rounds.Round）。
+    場所は PR と同じ決まり（provision.prepare_task。herdr が元の clone の子の作業場として
     worktree を作る）、アカウントは同じ割り振り（accounts.rank と assign.plan。1 件なので、使用率が上限に届かないアカウントのうち
     順の頭）。部署の属性を git に書き（provision.mark）、その作業場のペインで Claude Code の裏の会話を起動し（launch.start_background。
     裏の会話が自分で worktree を作らないよう、templates/department-settings.json で worktree.bgIsolation を none にする）、会話の一覧から
@@ -80,12 +55,13 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
     置き換え、フックの作った worktree は claude rm が消さずに断る。
 
     会社の形は、読む前に origin の既定のブランチを取り直してから読む（provision.refresh_shape。--dry-run では取り直さない）。refreshed は、
-    呼んだ側（--ask）がもう取り直したこと。"""
+    呼んだ側（--ask）がもう取り直したこと。extra_attrs は部署の属性に足す物、tail は返し方の文を組む関数（deptbrief.Brief）。"""
+    a = rnd.a
     brief = os.path.abspath(os.path.expanduser(a.brief))
     if not os.path.isfile(brief):
         print(f"止めた: タスクのファイルが無い: {brief}")
         return 2
-    run = _TaskStart(cfg, repo, a, ports, brief, extra_attrs, tail, refreshed)
+    run = _TaskStart(rnd, deptbrief.Brief(brief, tail), extra_attrs, refreshed)
     for stage in (run.read_shape, run.preflight, run.read_talks, run.pick_flags, run.check_names, run.read_caller,
                   run.rank_accounts, run.plan_row, run.build_attrs, run.check_room):   # build_attrs は止めない（None を返す）
         stopped = stage()
@@ -105,9 +81,9 @@ class _TaskStart:
     """_task の 1 回の状態（会社の形・役・会話の一覧・場所・選んだアカウント・部署の属性・作業場・結末・注記）と、その段。
     止める段は終了の値を返し、続ける段は None を返す。注記（notes）は preflight が作り、後の段が足していく。"""
 
-    def __init__(self, cfg, repo, a, ports, brief, extra_attrs, tail, refreshed):
-        self.cfg, self.repo, self.a, self.ports, self.brief = cfg, repo, a, ports, brief
-        self.extra_attrs, self.tail, self.refreshed = extra_attrs, tail, refreshed
+    def __init__(self, rnd, brief, extra_attrs=None, refreshed=False):
+        self.cfg, self.repo, self.a, self.ports = rnd.cfg, rnd.repo, rnd.a, rnd.ports   # cfg と repo は preflight がこの会社だけの物に替える
+        self.brief, self.extra_attrs, self.refreshed = brief, extra_attrs, refreshed
 
     def read_shape(self):
         """会社の形を読み、部署の役と受け持ちを決める。"""
@@ -300,12 +276,10 @@ class _TaskStart:
                       # 起動したときの会社の形の model・effort（new の部署の待ち受けが、今の値と比べて起動し直すかを決める）
                       rolelaunch.OWN_MODEL: self.own["model"], rolelaunch.OWN_EFFORT: self.own["effort"],
                       wakenames.LAUNCHED: rolelaunch.launch_key(the_role, self.duty, self.own),
-                      # 最初の文を付けずに起動するか（PR の部署。_brief_text が None）。起動したばかりの会話の待ち受けが、来ない最初の文を待たない
-                      wakenames.BARE_START: "1" if self.brief is None else None,
+                      # 最初の文を付けずに起動するか（PR の部署。Brief.path が None）。起動したばかりの会話の待ち受けが、来ない最初の文を待たない
+                      wakenames.BARE_START: "1" if self.brief.path is None else None,
                       **{k: v for k, v in (self.extra_attrs or {}).items() if v}}
-        self.route = ("結果報告のコマンドで依頼元の窓へ" if self.tail else f"SendMessage で「{caller['name']}」へ"
-                      if caller["name"] and caller["account"] == account else f"--say で「{caller['name']}」へ"
-                      if caller["name"] else "区切りで画面に書いて止まる")
+        self.route = self.brief.route(caller, account)
 
     def check_room(self):
         """ディスクの空きを確かめる（タスク 96620c）。作業場を新しく作る回だけ、作る前に止める。空きを読めないときは止めない。"""
@@ -343,7 +317,7 @@ class _TaskStart:
             + (f"（自動の compact の割合 {pct}%。env の {chat.AUTO_COMPACT_PCT_ENV} で渡す）" if pct else "")
             + (f"（受け持ち {duty['name']} の settings を重ねた）" if duty and duty.get("settings") else ""),
             "- gh のアカウント: " + (f"{self.gh_user}（会話の Bash がコマンドごとに鍵を取り出し、GH_TOKEN に入れる）" if self.gh_user else "渡さない"),
-            f"- 最初の文: {_brief_text(self.brief, self.caller, self.account, self.tail, self.run)}"]))
+            f"- 最初の文: {self.brief.text(self.caller, self.account, self.run)}"]))
         return 0
 
     def prepare(self):
@@ -408,7 +382,7 @@ class _TaskStart:
                 settings = rolelaunch.write_settings(ports.git.git_dir(prov["path"]), rolelaunch.settings_for(self.the_role, self.duty))
             except (OSError, TypeError) as e:
                 self.notes.append(f"役 {self.role_name} と受け持ちの設定を書けなかったので、それらの設定なしで起動する（{e}）")
-        got = launch.start_background(row, self.pane, a.task, settings, _brief_text(self.brief, self.caller, self.account, self.tail, self.run),
+        got = launch.start_background(row, self.pane, a.task, settings, self.brief.text(self.caller, self.account, self.run),
                                       ports.term, pause=ports.pause, model=self.model, effort=self.effort)
         if got["detail"]:
             self.notes.append(got["detail"])

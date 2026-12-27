@@ -5,10 +5,10 @@
 deptstart.py から分けた（行の数の線。docs/standards/module-boundaries.md の決まり 5）。
 """
 
-import argparse
 import contextlib
 import io
 
+import deptbrief
 import deptstart
 from nodes import role
 
@@ -18,17 +18,18 @@ def pr_name(number):
     return f"#{number}"
 
 
-def open_pr(cfg, repo, a, ports, row, prov, gh_user):
-    """PR・issue の部署を立てる。作業場は呼んだ側が provision.prepare で開いた物（prov）、アカウントは呼んだ側の割り振り（row の
+def open_pr(rnd, row, prov, gh_user):
+    """PR・issue の部署を立てる。rnd は入口の 1 回（rounds.Round）。
+    作業場は呼んだ側が provision.prepare で開いた物（prov）、アカウントは呼んだ側の割り振り（row の
     account）、gh のアカウントは呼んだ側が会社の形と設定から決めた物（gh_user）。役は組み込みの「PR」（roleload.builtin_roles。会社の形が
     同じ名前の役を書けばそれ）、名前は pr_name、寿命は畳む部署。PR の部署かは役だけで見分ける（role.is_pr）。部署の属性を書き、
     最初の文を付けずに裏の会話を起動して、同じペインで attach し（--task と同じ段）、窓に会話が出て入力を待つまで待つ（_window_ready。
     --open-only の回は窓に打たないので待たない）。
     /catchup と 2 ターン目の文は、呼んだ側がその窓に打つ。(結末の語〔started・pane_busy・blocked・launch_failed など〕, 注記の並び)。"""
-    ns = argparse.Namespace(**{**vars(a), "role": role.PR, "task": pr_name(row["number"]), "branch": row["head"], "brief": None,
-                               "persistent": False, "dry_run": False, "from_account": None, "from_name": None, "model": None,
-                               "effort": None, "base": None})
-    run = deptstart._TaskStart(cfg, repo, ns, ports, None, None, None, True)
+    name = pr_name(row["number"])
+    start = rnd.typed(role=role.PR, task=name, branch=row["head"], brief=None, persistent=False, dry_run=False, from_account=None,
+                      from_name=None, model=None, effort=None, base=None)
+    run = deptstart._TaskStart(start, deptbrief.Brief(), refreshed=True)
     said, stopped = io.StringIO(), None
     with contextlib.redirect_stdout(said):   # 止めた訳は画面でなく、開く回の報告の注記に出す
         for stage in (run.read_shape, lambda: _preflight(run, gh_user), run.read_talks, run.pick_flags, run.check_names):
@@ -39,14 +40,14 @@ def open_pr(cfg, repo, a, ports, row, prov, gh_user):
     if stopped is not None:
         return "launch_failed", getattr(run, "notes", []) + told
     if row["account"]["name"] in run.taken:
-        run.notes.append(f"「{ns.task}」という名前の会話がほかの会社でアカウント {row['account']['name']} にも開いている"
+        run.notes.append(f"「{name}」という名前の会話がほかの会社でアカウント {row['account']['name']} にも開いている"
                          "（dispatch の宛て方は会社ごとなので止めない。SendMessage の宛先は 1 つに決まらない）")
     run.caller = {"account": None, "name": None}   # 依頼元は無い（タスクを受けない部署）
     run.row, run.prov, run.pane, run.existed = row, prov, prov["pane"], not prov["created"]
     run.build_attrs()
     run.start()
-    if run.result == "started" and not a.open_only:   # --open-only は窓に打たないので待たない（持ち主が手で打つ）
-        run.result = _window_ready(ports.term, run.pane, run.notes)
+    if run.result == "started" and not rnd.a.open_only:   # --open-only は窓に打たないので待たない（持ち主が手で打つ）
+        run.result = _window_ready(rnd.ports.term, run.pane, run.notes)
     return run.result, run.notes + told
 
 

@@ -69,7 +69,9 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
 - `catchup_tidy.py` — 一覧の回で、閉じた PR と自分の番でない PR の場所を片付ける部品（PR の部署は窓を閉じるか、--retire と同じ手で畳む）。
 - `prdept.py` — dispatch が開く PR・issue の部署を立てる口（`deptstart.py` の段を使う。`deptstart.py` から分けた）。
-- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`。
+- `rounds.py` — 入口の 1 回の値 `Round`（打った引数・設定・会社・外への口の 4 つ）。会社を 1 つ決めてから回す入口（`--task` と、PR と issue を開く回）の段が、4 つを別々の引数で引き回さずにこれを受ける。
+- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`・`deptbrief.py`。
+- `deptbrief.py` — 立てた部署に最初に送る文と、連絡の道の決め方（`deptstart.py` から分けた）。
 - `deptfind.py` — 起動した裏の会話が会話の一覧に出るのを見て探す段（`deptstart.py` から分けた）。
 - `shapes.py` — 会社を決めて読み、herdr の表示をそろえる回（`--tree`・`--sync`・`--check`）。
 - `inits.py` — 初めの設定（`--init`・`--init-company`）。

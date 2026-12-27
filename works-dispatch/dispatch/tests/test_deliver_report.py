@@ -391,7 +391,8 @@ class FlowReport(FlowWorld, unittest.TestCase):
     def test_a_new_department_that_does_not_start_leaves_why_in_the_ledger(self):
         self.shape('[[roles]]\nname = "作業"\n')
 
-        def not_started(cfg, repo, a, ports, **kw):
+        def not_started(rnd, **kw):
+            a = rnd.a
             print(f"部署 {a.task}  {a.branch}  -  no_account（使用率が上限に届かないアカウントが無い）")
             return 0
         with mock.patch.object(sys.modules["deptstart"], "_task", not_started):
@@ -416,7 +417,8 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.shape('[[roles]]\nname = "作業"\n')
         seen = []
 
-        def started(cfg, repo, a, ports, **kw):
+        def started(rnd, **kw):
+            a = rnd.a
             seen.append((a.task, a.model, a.effort))
             return 0
         with mock.patch.object(sys.modules["deptstart"], "_task", started):
@@ -434,7 +436,8 @@ class FlowReport(FlowWorld, unittest.TestCase):
         # launch_failed の訳は要約の行より前の行に在る。要約の行だけを残すと、状態の語しか残らない
         self.shape('[[roles]]\nname = "作業"\n')
 
-        def failed(cfg, repo, a, ports, **kw):
+        def failed(rnd, **kw):
+            a = rnd.a
             print(f"claude が起動しなかった（exit 1）\n部署 {a.task}  {a.branch}  p1  launch_failed\n- ペイン 1（x）")
             return 1
         with mock.patch.object(sys.modules["deptstart"], "_task", failed):
