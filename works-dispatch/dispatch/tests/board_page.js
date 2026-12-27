@@ -1,4 +1,4 @@
-// Runs the inline scripts of the board page (templates/board.html) in node with a fake browser, for test_board_page.py and test_board_page_inbox.py.
+// Runs the inline scripts of the board page (templates/board.html with the parts of templates/board/ put in) in node with a fake browser, for test_board_page.py and test_board_page_inbox.py.
 // Usage: node board_page.js <page.html> <scenario.json>  -> prints one JSON object on stdout.
 //
 // The fake browser is permissive: any element property or method that is not modelled returns another fake element,
@@ -40,14 +40,35 @@ const FALSE_PROPS = new Set(["open", "checked", "hidden", "disabled"]);
 const EMPTY_PROPS = new Set(["innerHTML", "outerHTML", "textContent", "innerText", "value", "id", "className",
                              "tagName", "nodeName", "title"]);
 
+const NULL_PROPS = new Set(["parentNode", "parentElement", "firstChild", "lastChild", "firstElementChild", "nextSibling", "previousSibling"]);
+const LIST_PROPS = new Set(["children", "childNodes", "attributes"]);
+const VALUES = [[LIST_PROPS, () => []], [NULL_PROPS, () => null], [ZERO_PROPS, () => 0], [FALSE_PROPS, () => false], [EMPTY_PROPS, () => ""]];
+const has = (o, p) => Object.prototype.hasOwnProperty.call(o, p);
+
+// What a symbol (or `then`, so that awaiting an element does not treat it as a promise) reads as.
+function symbolValue(p) {
+  if (p === Symbol.toPrimitive) return () => "";
+  if (p === Symbol.iterator) return function* () {};
+  return undefined;
+}
+// The value of a property the page never wrote: a method, a plain default, or another fake element when it is not modelled.
+function unwritten(p, methods) {
+  if (p in methods) return methods[p];
+  const known = VALUES.find(([names]) => names.has(p));
+  return known ? known[1]() : fakeElement();
+}
+
+function fakeClassList() {
+  const classes = new Set();
+  return {add: (...c) => c.forEach(x => classes.add(x)), remove: (...c) => c.forEach(x => classes.delete(x)),
+          toggle: (c, on) => { const v = on === undefined ? !classes.has(c) : !!on; v ? classes.add(c) : classes.delete(c); return v; },
+          contains: c => classes.has(c), replace: (a, b) => { classes.delete(a); classes.add(b); }};
+}
+
 function fakeElement(tag) {
   const store = {tagName: (tag || "div").toUpperCase(), style: {}, dataset: {}};
   const attrs = {};
   const listeners = [];
-  const classes = new Set();
-  const classList = {add: (...c) => c.forEach(x => classes.add(x)), remove: (...c) => c.forEach(x => classes.delete(x)),
-                     toggle: (c, on) => { const v = on === undefined ? !classes.has(c) : !!on; v ? classes.add(c) : classes.delete(c); return v; },
-                     contains: c => classes.has(c), replace: (a, b) => { classes.delete(a); classes.add(b); }};
   let self;
   const methods = {
     getAttribute: k => (k in attrs ? attrs[k] : null), setAttribute: (k, v) => { attrs[k] = String(v); },
@@ -64,26 +85,13 @@ function fakeElement(tag) {
     getBoundingClientRect: () => ({top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0}),
     showModal: () => { store.open = true; }, show: () => { store.open = true; }, close: () => { store.open = false; },
     cloneNode: () => fakeElement(tag), forEach: () => {},
+    classList: fakeClassList(), isConnected: true, get ownerDocument() { return document; },
   };
   const target = () => self;
   self = new Proxy(target, {
     get(t, p) {
-      if (p === Symbol.toPrimitive) return () => "";
-      if (p === Symbol.iterator) return function* () {};
-      if (typeof p === "symbol" || p === "then") return undefined;
-      if (Object.prototype.hasOwnProperty.call(store, p)) return store[p];
-      if (p === "classList") return classList;
-      if (p === "children" || p === "childNodes") return [];
-      if (p === "attributes") return [];
-      if (p === "parentNode" || p === "parentElement" || p === "firstChild" || p === "lastChild"
-          || p === "firstElementChild" || p === "nextSibling" || p === "previousSibling") return null;
-      if (p === "isConnected") return true;
-      if (p === "ownerDocument") return document;
-      if (p in methods) return methods[p];
-      if (ZERO_PROPS.has(p)) return 0;
-      if (FALSE_PROPS.has(p)) return false;
-      if (EMPTY_PROPS.has(p)) return "";
-      return fakeElement();
+      if (typeof p === "symbol" || p === "then") return symbolValue(p);
+      return has(store, p) ? store[p] : unwritten(p, methods);
     },
     set(t, p, v) {
       if (HTML_PROPS.has(p)) write("html", v);
@@ -122,7 +130,7 @@ const docExtra = {
   hidden: false, visibilityState: "visible", readyState: "complete",
 };
 const documentProxy = new Proxy(document, {
-  get(t, p) { return Object.prototype.hasOwnProperty.call(docExtra, p) ? docExtra[p] : t[p]; },
+  get(t, p) { return has(docExtra, p) ? docExtra[p] : t[p]; },
   set(t, p, v) { t[p] = v; return true; },
 });
 
@@ -159,17 +167,16 @@ function response(status, body) {
   return {ok: status >= 200 && status < 300, status,
           json: () => Promise.resolve(JSON.parse(JSON.stringify(body))), text: () => Promise.resolve(JSON.stringify(body))};
 }
+function answer(path) {   // The response of a GET path of --board
+  if (path === "data" || path.startsWith("data?")) return response(200, sc.data);
+  const texts = sc.texts || {};
+  const id = path.startsWith("text?") ? new URLSearchParams(path.slice(5)).get("id") : null;
+  return id !== null && has(texts, id) ? response(200, texts[id]) : response(404, "not found");
+}
 function fetch(url, init) {
   const u = String(url);
   out.requests.push({url: u, method: String((init && init.method) || "GET").toUpperCase()});
-  const path = u.replace(/^https?:\/\/[^/]+/, "").replace(/^\.?\//, "");
-  if (path === "data" || path.startsWith("data?")) return Promise.resolve(response(200, sc.data));
-  if (path.startsWith("text?")) {
-    const id = new URLSearchParams(path.slice(5)).get("id");
-    const texts = sc.texts || {};
-    return Promise.resolve(Object.prototype.hasOwnProperty.call(texts, id) ? response(200, texts[id]) : response(404, "not found"));
-  }
-  return Promise.resolve(response(404, "not found"));
+  return Promise.resolve(answer(u.replace(/^https?:\/\/[^/]+/, "").replace(/^\.?\//, "")));
 }
 
 const location = new Proxy({href: "http://localhost:18791/", origin: "http://localhost:18791", protocol: "http:",
@@ -223,57 +230,68 @@ function clickTarget(attr, receipt) {
   const mentions = sel => typeof sel === "string" && sel.includes(attr);
   const extra = {dataset: {[camel]: receipt}, getAttribute: k => (k === attr ? receipt : null), hasAttribute: k => k === attr,
                  closest: sel => (mentions(sel) ? proxy : null), matches: mentions};
-  const proxy = new Proxy(t, {get: (o, p) => (Object.prototype.hasOwnProperty.call(extra, p) ? extra[p] : o[p]),
+  const proxy = new Proxy(t, {get: (o, p) => (has(extra, p) ? extra[p] : o[p]),
                               set: (o, p, v) => { o[p] = v; return true; }});
   return proxy;
 }
 
+// The data-* attributes whose value is the receipt in the HTML the page has written.
+function attrsNaming(receipt, htmlWrites) {
+  const quoted = receipt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new Set([...htmlWrites.matchAll(new RegExp(`(data-[\\w-]+)\\s*=\\s*["']${quoted}["']`, "g"))].map(m => m[1]));
+}
+async function clickAttr(attr, receipt) {
+  const target = clickTarget(attr, receipt);
+  const event = {type: "click", target, currentTarget: target, button: 0, preventDefault() {}, stopPropagation() {},
+                 stopImmediatePropagation() {}};
+  for (const [, fn] of allListeners.filter(([type]) => type === "click")) call(`click ${attr}`, () => fn.call(target, event));
+  for (const store of allElements.filter(x => typeof x.onclick === "function")) call(`onclick ${attr}`, () => store.onclick.call(target, event));
+  await flush();
+}
+async function clickInline(code) {
+  const target = fakeElement("button");
+  ctx.__event = {type: "click", target, currentTarget: target, preventDefault() {}, stopPropagation() {}};
+  call("inline onclick", () => vm.runInContext(`(function (event) { ${code} }).call(__event.target, __event)`, ctx));
+  await flush();
+}
 async function clickReceipt(receipt) {
   const htmlWrites = out.writes.filter(w => w.kind === "html").map(w => w.value).join("\n");
-  const quoted = receipt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const attrs = new Set([...htmlWrites.matchAll(new RegExp(`(data-[\\w-]+)\\s*=\\s*["']${quoted}["']`, "g"))].map(m => m[1]));
-  for (const attr of attrs) {
-    const target = clickTarget(attr, receipt);
-    const event = {type: "click", target, currentTarget: target, button: 0, preventDefault() {}, stopPropagation() {},
-                   stopImmediatePropagation() {}};
-    for (const [type, fn] of [...allListeners]) if (type === "click") call(`click ${attr}`, () => fn.call(target, event));
-    for (const store of [...allElements]) if (typeof store.onclick === "function") call(`onclick ${attr}`, () => store.onclick.call(target, event));
-    await flush();
-  }
-  for (const m of htmlWrites.matchAll(/\sonclick\s*=\s*"([^"]*)"/g)) {
-    const code = unescapeHtml(m[1]);
-    if (!code.includes(receipt) && !code.includes(receipt.slice(-6))) continue;
-    const target = fakeElement("button");
-    ctx.__event = {type: "click", target, currentTarget: target, preventDefault() {}, stopPropagation() {}};
-    call("inline onclick", () => vm.runInContext(`(function (event) { ${code} }).call(__event.target, __event)`, ctx));
-    await flush();
-  }
+  for (const attr of attrsNaming(receipt, htmlWrites)) await clickAttr(attr, receipt);
+  const inline = [...htmlWrites.matchAll(/\sonclick\s*=\s*"([^"]*)"/g)].map(m => unescapeHtml(m[1]));
+  for (const code of inline.filter(c => c.includes(receipt) || c.includes(receipt.slice(-6)))) await clickInline(code);
 }
 
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
 
-(async () => {
-  const scripts = [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
-  for (const m of scripts) {
-    if (/\ssrc\s*=/.test(m[1] || "")) { fail("script", "external script"); continue; }
-    call("page script", () => vm.runInContext(m[2], ctx, {filename: "board.html"}));
+function runScripts() {
+  for (const m of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)) {
+    if (/\ssrc\s*=/.test(m[1] || "")) fail("script", "external script");
+    else call("page script", () => vm.runInContext(m[2], ctx, {filename: "board.html"}));
   }
-  for (const [t, fn] of docListeners) if (t === "DOMContentLoaded" || t === "readystatechange") call(`document ${t}`, () => fn({}));
-  for (const [t, fn] of winListeners) if (t === "load" || t === "DOMContentLoaded") call(`window ${t}`, () => fn({}));
+}
+function fireLoaded(where, listeners, types) {
+  for (const [t, fn] of listeners) if (types.includes(t)) call(`${where} ${t}`, () => fn({}));
+}
+// The server sends the current JSON as the first "update" right after connecting (board.py _events), so the first
+// update repeats `data`; later updates are the scenario's changes.
+async function sendUpdate(data, first) {
+  for (const s of sources) {
+    if (first) { s.readyState = 1; s.fire("open", {type: "open"}); }
+    s.fire("update", {type: "update", data: JSON.stringify(data)});
+  }
   await flush();
-  // The server sends the current JSON as the first "update" right after connecting (board.py _events), so the first
-  // update repeats `data`; later updates are the scenario's changes.
+  out.notificationsAfter.push(out.notifications.length);
+}
+
+(async () => {
+  runScripts();
+  fireLoaded("document", docListeners, ["DOMContentLoaded", "readystatechange"]);
+  fireLoaded("window", winListeners, ["load", "DOMContentLoaded"]);
+  await flush();
   out.notificationsAfter.push(out.notifications.length);
   const updates = [sc.data, ...(sc.updates || [])];
-  for (let i = 0; i < updates.length; i++) {
-    step = i;
-    for (const s of sources) {
-      if (i === 0) { s.readyState = 1; s.fire("open", {type: "open"}); }
-      s.fire("update", {type: "update", data: JSON.stringify(updates[i])});
-    }
-    await flush();
-    out.notificationsAfter.push(out.notifications.length);
-  }
+  for (step = 0; step < updates.length; step++) await sendUpdate(updates[step], step === 0);
+  step = updates.length - 1;
   if (sc.click) {
     step = updates.length;
     await clickReceipt(String(sc.click));

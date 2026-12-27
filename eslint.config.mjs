@@ -15,13 +15,15 @@ const line = (key) => {
 
 export default [
   // 試験のファイル（ruff.toml・.jscpd.json の同じ形の glob と揃える）
-  { ignores: ["**/tests/**", "**/test/**", "**/test_*.{js,mjs,cjs}"] },
+  // 偽のブラウザー（board_page.js）だけは見る。試験の場面でなく、ページを動かす部品で、本体と同じに読まれ直される（タスク 0ee5f0）
+  { ignores: ["**/tests/**/*", "**/test/**/*", "**/test_*.{js,mjs,cjs}", "!works-dispatch/dispatch/tests/board_page.js"] },
   {
     rules: {
       complexity: ["error", line("max-complexity")],
       "max-statements": ["error", line("max-statements")],
     },
   },
-  // ページの部品（attention/templates/catchup/）は 1 つの関数の中へ差し込まれ、VS Code の拡張は CommonJS。どちらも ES modules でない
+  // ページの部品（attention/templates/catchup/・works-dispatch/dispatch/templates/board/）は 1 つのスクリプトへ差し込まれ、VS Code の拡張と
+  // 偽のブラウザーは CommonJS。どれも ES modules でない
   { files: ["**/*.js"], languageOptions: { sourceType: "script" } },
 ];
