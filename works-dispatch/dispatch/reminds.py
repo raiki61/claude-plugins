@@ -9,8 +9,6 @@
   知らせの代わりに --ask と同じ道で頼む（route と asker）。--due はタスクと結果報告のたびに裏で走る（starts.due_later）。--todo は見る時の来た物を出す。
 """
 
-import argparse
-
 import config
 import gitx
 import askboss
@@ -182,36 +180,36 @@ def asked(company, ask_id, git):
                for r in deliver.records(deliver.inbox_of(common)))
 
 
-def asker(company, companies, settings, ports, a, task):
-    """notify に渡す、担当者の部署が立っていないリマインダーをタスクにする関数。(r, 知らせの文, 試し打ちか) → (出す行, タスク番号か None)
+def asker(company, found, asks):
+    """notify に渡す、担当者の部署が立っていないリマインダーをタスクにする関数（company は --due が見ている会社、found は会社と部署を読んだ答え
+    〔roster.Survey〕、asks は送る口〔autoask.AutoAsk〕）。(r, 知らせの文, 試し打ちか) → (出す行, タスク番号か None)
     か None（担当者の部署が立っているか、宛先か依頼元が決まらないので、知らせで渡す）。タスクは --due の外から打った形で、starts.fire と
-    同じく orders.ask に渡す。依頼元は担当者の会社の窓口で、結果報告は窓口の待ち受けに届く。タスクが通らなければ (出す行, None) を返し、
+    同じ口で送る。依頼元は担当者の会社の窓口で、結果報告は窓口の待ち受けに届く。タスクが通らなければ (出す行, None) を返し、
     reminded の行を書かずに次の --due で頼み直す。"""
-    book = deliver_target.Book(companies, company["root"], orders.current_role(settings, ports.git))
+    git = asks.ports.git
+    book = deliver_target.Book(found.companies, company["root"], orders.current_role(found.settings, git))
 
     def reach(r, line, dry_run):
         how = route(r["holder"], book)
         if how is None:
             return None
         to, why, there = how
-        boss = askboss.desk_boss(r["holder"].rpartition("/")[0], book.companies, book.here, book.current, ports.git)
+        boss = askboss.desk_boss(r["holder"].rpartition("/")[0], book.companies, book.here, book.current, git)
         if boss is None:
             return None
         if dry_run:
             return f"頼む: リマインダー タスク番号 {r['id']} を {to} に（{why}）", None
-        ask_id = deliver.new_id(ports.now())
-        ns = argparse.Namespace(**{**vars(a), "ask": to, "text": line, "brief": None, "task": None, "branch": None, "role": None,
-                                   "persistent": False, "ask_id": ask_id, "forward": False, "title": f"リマインダー（タスク番号 {r['id']}）",
-                                   "from_boss": boss})
-        rc = orders.ask(ns, ports, company["root"], task)
-        if rc != 0 and not asked(there, ask_id, ports.git):
+        ask_id = deliver.new_id(asks.ports.now())
+        rc, _ = asks.send(company["root"], to, text=line, ask_id=ask_id, forward=False, title=f"リマインダー（タスク番号 {r['id']}）", from_boss=boss)
+        if rc != 0 and not asked(there, ask_id, git):
             return f"頼めなかった: リマインダー タスク番号 {r['id']} を {to} に（終了の値 {rc}。次の --due で頼み直す）", None
         return f"頼んだ: リマインダー タスク番号 {r['id']} を {to} に タスク番号 {ask_id}（{why}）", ask_id
     return reach
 
 
-def _notify_one(inbox, r, why, now, dry_run, reach):
-    """見る時の来たリマインダー r を担当者に渡し、出す 1 行を返す。reminded の行は渡せたときだけ残す（頼めなかった・dry_run なら書かない）。"""
+def _notify_one(inbox, came, now, dry_run, reach):
+    """見る時の来た came（due の (リマインダー, 訳)）を担当者に渡し、出す 1 行を返す。reminded の行は渡せたときだけ残す（頼めなかった・dry_run なら書かない）。"""
+    r, why = came
     line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {roster.RUN} --remind-done {r['id']} で閉じる"
             "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
     asked = reach(r, line, dry_run) if reach else None
@@ -240,8 +238,8 @@ def notify(inbox, common_dir, now, dry_run=False, reach=None):
         _, rows = todo.inboxes_from([inbox], common_dir)
         tasks = ledger.build(rows)["tasks"]
     out = []
-    for r, why in due(rems, tasks, now):
-        if not r["holder"]:
+    for came in due(rems, tasks, now):
+        if not came[0]["holder"]:
             continue
-        out.append(_notify_one(inbox, r, why, now, dry_run, reach))
+        out.append(_notify_one(inbox, came, now, dry_run, reach))
     return out

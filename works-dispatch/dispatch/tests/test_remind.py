@@ -12,12 +12,14 @@ import unittest
 from unittest import mock
 
 from . import schemacheck
+import autoask
 import gitx
 import orders
 import convos
 import deliver_target
 import deliver_find
 import reminds
+import roster
 import todo
 from nodes import deliver, wake
 from taskcore import ledger, remind, todoview
@@ -225,7 +227,8 @@ class Flow(unittest.TestCase):
     def asker(self, company, ask):
         """立っていない担当者へ頼む口（reminds.asker）。頼む道（orders.ask）は ask に替える。"""
         with mock.patch.object(orders, "current_role", lambda settings, g: same_role), mock.patch.object(orders, "ask", ask):
-            yield reminds.asker(company, [company], None, self.ports, argparse.Namespace(dry_run=False, config=None), None)
+            yield reminds.asker(company, roster.Survey(None, (), {}, [], [company], None, []),
+                                autoask.AutoAsk(argparse.Namespace(dry_run=False, config=None), self.ports, None))
 
     def notified(self, **kw):
         return reminds.notify(str(self.inbox), self.ports.git.common_dir, self.now, **kw)

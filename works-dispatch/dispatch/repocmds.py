@@ -2,6 +2,7 @@
 それらの引数の組み合わせの確かめ。dispatch.py の main が、routing.py の段がどれも受け持たなかったときに呼ぶ。"""
 import os
 
+import autoask
 import calls
 import catchups
 import cleans
@@ -86,7 +87,7 @@ def _land_entry(a, ports, cfg, repo):
         return 2
     return landing.main(cfg, repo, a.land, ports, cleans._department_rows, cleans.DEPT_REASONS, a.config, dry_run=a.dry_run,
                         keep_removal=a.keep_removal,
-                        after=lambda rules, source, attrs, members=(): calls.fire(rules, source, ports, a, deptstart._task, attrs, members))
+                        after=lambda rules, source, attrs, members=(): calls.fire(rules, source, autoask.AutoAsk(a, ports, deptstart._task), attrs, members))
 
 
 def _repo_entry(a, ports, cfg, repo, clone):

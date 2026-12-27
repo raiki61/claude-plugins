@@ -36,7 +36,7 @@ class Survey(typing.NamedTuple):
     """herdr に開いている会社と部署を 1 回で読んだ物（survey の答え）。同じ時に読んだ物どうしなので、一緒に持ち回る。
     cfg は設定（読めなければ None）、sessions は会話の一覧（アカウントの名 → 並び）、companies は会社の並び（tree.build）、
     settings は設定の置き場、notes は注記。"""
-    cfg: object
+    cfg: typing.Any
     accounts: tuple
     sessions: dict
     panes: list

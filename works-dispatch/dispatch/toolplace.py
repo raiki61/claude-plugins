@@ -18,6 +18,7 @@
 """
 
 import contextlib
+import dataclasses
 import os
 import sys
 import time
@@ -40,22 +41,30 @@ def _say(line):
     print(line, file=sys.stderr, flush=True)
 
 
+@dataclasses.dataclass(frozen=True)
+class Wait:
+    """順番と空きの待ち方。待っている訳を 1 行で出す say と、次に見直すまで眠る sleep。どの待ちも、訳を 1 度出してから眠って見直す。"""
+    say: object = _say
+    sleep: object = time.sleep
+
+
 @contextlib.contextmanager
-def place(root, inbox, tool_name, ports, paths=(), say=_say, sleep=time.sleep):
+def place(root, inbox, tool, ports, wait=Wait()):
     """tools.place と同じ (場所, 注記) を、枠とディスクの空きが取れてから渡す。inbox は会社の受信箱（置き場をその隣に置く）。
-    paths（ツールが要ると書いたフォルダ）が在れば、場所にはそれだけを出し、本数の枠は取らない。
+    tool はツールの定義（会社の形の [[roles.tools]]）で、名前 name と paths を見る。paths（ツールが要ると書いたフォルダ）が在れば、場所にはそれだけを出し、本数の枠は取らない。
     抜けると、場所を消してから枠を空ける。書く口（枠と列のファイル・一時の worktree）。"""
-    folder = os.path.join(os.path.dirname(inbox), FOLDER, f"tool-{tool_name}")
+    folder = os.path.join(os.path.dirname(inbox), FOLDER, f"tool-{tool['name']}")
     with contextlib.ExitStack() as held:
-        with landqueue.turn(os.path.join(folder, "queue"), say=say, sleep=sleep, what=f"ツール {tool_name} を走らせる順番の列"):
-            if not paths:
-                _take_slot(held, folder, tool_name, say, sleep)
-            _wait_room(root, tool_name, paths, ports, say, sleep)
-            got = held.enter_context(tools.place(root, ports.git, paths=paths))   # 既定のブランチの先頭は、待ち終えた今の物を読む
+        with landqueue.turn(os.path.join(folder, "queue"), say=wait.say, sleep=wait.sleep,
+                            what=f"ツール {tool['name']} を走らせる順番の列"):
+            if not tool["paths"]:
+                _take_slot(held, folder, tool["name"], wait)
+            _wait_room(root, tool, ports, wait)
+            got = held.enter_context(tools.place(root, ports.git, paths=tool["paths"]))   # 既定のブランチの先頭は、待ち終えた今の物を読む
         yield got
 
 
-def _take_slot(held, folder, tool_name, say, sleep):
+def _take_slot(held, folder, tool_name, wait):
     """枠を 1 つ取り、held に積む（held が抜けるときに空く）。全部埋まっていれば、空くまで待つ。"""
     told = False
     while True:
@@ -65,19 +74,19 @@ def _take_slot(held, folder, tool_name, say, sleep):
                     held.enter_context(one.pop_all())
                     return
         if not told:
-            say(f"ツール {tool_name} は同時に {PARALLEL} 本まで走る。{PARALLEL} 本が走っているので、1 本終わるのを待つ（次に走るのはこの呼び）")
+            wait.say(f"ツール {tool_name} は同時に {PARALLEL} 本まで走る。{PARALLEL} 本が走っているので、1 本終わるのを待つ（次に走るのはこの呼び）")
             told = True
-        sleep(POLL)
+        wait.sleep(POLL)
 
 
-def _wait_room(root, tool_name, paths, ports, say, sleep):
+def _wait_room(root, tool, ports, wait):
     """場所を作っても RESERVE が残るだけの空きが在るまで待つ。空きを読めなければ待たない。足りない間は、落ちた処理の残した場所を消してみる。"""
     ref = ports.git.origin_head(root)
     if not ref:
         return   # 場所を作らず、代表の clone で走らせる（tools.place）
     base = tools.base()
     os.makedirs(base, exist_ok=True)
-    checkout = ports.git.tree_bytes(root, ref, paths=paths)
+    checkout = ports.git.tree_bytes(root, ref, paths=tool["paths"])
     need = RESERVE + (provision.ROOM_FALLBACK if checkout is None else checkout)
     told = False
     while True:
@@ -86,7 +95,7 @@ def _wait_room(root, tool_name, paths, ports, say, sleep):
             return
         tools.sweep(root, ports.git)
         if not told:
-            say(f"ツール {tool_name} を走らせる場所を作るディスクの空きが足りない（{provision.room_text(free, need)}）。空くのを待つ"
-                "（空けるなら dispatch.py --clean --apply で、畳める部署と作業場を片付ける）")
+            wait.say(f"ツール {tool['name']} を走らせる場所を作るディスクの空きが足りない（{provision.room_text(free, need)}）。空くのを待つ"
+                     "（空けるなら dispatch.py --clean --apply で、畳める部署と作業場を片付ける）")
             told = True
-        sleep(ROOM_POLL)
+        wait.sleep(ROOM_POLL)

@@ -645,6 +645,11 @@ path = "nudges"
 depends_on = ["convos", "deliver_target", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster", "unstick",
     "wakemark", "wakequeue"]
 
+# 台本が --ask を打つ口（starts・calls・repocmds が読む）
+[[modules]]
+path = "autoask"
+depends_on = ["orders"]
+
 [[modules]]
 path = "reminds"
 depends_on = ["askboss", "config", "convos", "deliver_target", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster",
@@ -695,7 +700,7 @@ depends_on = ["deliver_target", "gitx", "nodes.landcheck", "nodes.landrebase", "
 
 [[modules]]
 path = "starts"
-depends_on = ["deliver_target", "kit", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "orders", "ports", "reminds",
+depends_on = ["autoask", "deliver_target", "kit", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "ports", "reminds",
     "roleload", "roster"]
 
 # delivers から分けた 2 本（長さの目安。タスク a1e13d）。delivers が読むので 1 段下に置いた
@@ -715,7 +720,7 @@ depends_on = ["deliver_target", "gitx", "movehold", "movelaunch", "moverestart",
 
 [[modules]]
 path = "calls"
-depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_target", "kit", "gitx", "health", "nodes.deliver",
+depends_on = ["askboss", "autoask", "cleankeep", "config", "deliver_legacy", "deliver_target", "kit", "gitx", "health", "nodes.deliver",
     "nodes.land", "nodes.role", "nodes.tools", "nodes.tree", "orders", "ports", "rolelaunch", "roleload", "roster", "starts",
     "toolplace", "unstick", "wakequeue", "wakestate"]
 
@@ -808,7 +813,7 @@ depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_d
 # 段 20（repocmds は段 19 の routing の NEXT を読む）
 [[modules]]
 path = "repocmds"
-depends_on = ["calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "routing", "shapes"]
+depends_on = ["autoask", "calls", "catchups", "cleans", "config", "deptstart", "landing", "landorder", "routing", "shapes"]
 
 # 段 21
 [[modules]]
