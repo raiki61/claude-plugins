@@ -101,7 +101,8 @@ class OldPython(unittest.TestCase):
                 script = str(DISPATCH / name)
                 code = f"import runpy, sys; sys.version_info = (3, 10, 0); sys.argv = {[script, *args]!r}; runpy.run_path({script!r}, run_name='__main__')"
                 p = subprocess.run([sys.executable, "-c", code], input='{"cwd": "/", "session_id": "s1", "hook_event_name": "Stop"}',
-                                   capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TMPDIR": d, "TEMP": d, "TMP": d})
+                                   capture_output=True, text=True, encoding="utf-8", cwd=DISPATCH,   # 台本の置き場を sys.path の頭に置く
+                                   env={**os.environ, "TMPDIR": d, "TEMP": d, "TMP": d, "PYTHONIOENCODING": "utf-8"})
                 self.assertIn(p.returncode, (0, 1), p.stderr)
                 self.assertEqual(p.stdout, "")
                 self.assertNotIn("Traceback", p.stderr)
