@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from unittest import mock
-from catchup_html_fixtures import ch, conn, cu, event, fields, ME, page_js, pr_node, ROOT, SCRIPTS, user
+from catchup_html_fixtures import ch, conn, cu, event, fields, ME, page_js, pr_node, SCRIPTS, user
 
 
 class PageItemTest(unittest.TestCase):
@@ -46,7 +46,7 @@ class PageItemTest(unittest.TestCase):
         th = pr_node()["reviewThreads"]["nodes"][0]
         page = self.build(pr_node(reviewThreads=conn([dict(th, diffSide="LEFT"), th])))
         self.assertEqual([t["left"] for t in page["threads"]], [True, False])
-        tpl = (ROOT / "attention" / "templates" / "catchup.html").read_text(encoding="utf-8")
+        tpl = ch.page_template()
         body = tpl.split("\nfunction thread(", 1)[1].split("\nfunction ", 1)[0]
         self.assertIn('th.left ? ".line-num1" : ".line-num2"', body)
         self.assertIn("（削除された側。base の版の行）", body)  # 端末の thread_where と同じ言葉
@@ -55,7 +55,7 @@ class PageItemTest(unittest.TestCase):
     def test_thread_where_a_teammate_replied_last_keeps_my_comment_first(self):
         # 持ち主の側の人（担当）が最後に返したスレッドは私のターンでないが、私が最後に発言したのでもない。
         # 発言を「相手が先・私が後」に並べると、担当の返事が私より前に見えた。端末と同じ言い方も出す
-        tpl = ROOT / "attention" / "templates" / "catchup.html"
+        tpl = ch.page_template()
         threads = [{"side_last": "taro", "mine": {"quote": "q"}},
                    # 私でない人が返すターン（人の最後の発言が私でない）も私が先。端末と同じ言い方を出す（タスク e07d56）
                    {"owes": ["hanako", "jiro"], "mine": {"quote": "q"}},

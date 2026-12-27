@@ -1,0 +1,109 @@
+"use strict";
+// DOM に触らない計算（数え方・並べ方・置き場所・class の付け方）。下のページのスクリプトがこれを呼び、
+// 試験（tests/page_js.py）はこの塊だけを node で読んで呼ぶ。ここでは document・window・要素に触らない
+const CALC = {
+  // 図（graph）の形の候補を組む。dims は向きごとに組んだ大きさ {w, h}（0 番が AI の dir、1 番がもう一方。同じくらいなら
+  // 0 番が勝つ）、room は描く幅、phased は前後の 2 枚を描くか。2 枚は上下に積む（左に「変更前」の札の列。3.5em と間 8px を
+  // 多めに見て 64px）か、左右に並べる（間 48px。間は拡げ縮めしない）。倍率は 0.7〜1.35 倍で幅に合わせる
+  graphCands(dims, room, phased) {
+    const ROW_HEAD = 64, SIDE_GAP = 48;
+    const zoomFit = (need, r) => { const fit = r / need; return fit < 1 ? Math.max(0.7, fit) : Math.min(1.35, fit); };
+    const out = [];
+    dims.forEach(({ w, h }, k) => {
+      const pen = k ? 1.25 : 1;
+      const rs = room - (phased ? ROW_HEAD : 0), zs = zoomFit(w, rs);
+      out.push({ k, side: false, zoom: zs, over: w * zs - rs, cost: h * zs * (phased ? 2 : 1) * pen });
+      if (phased) {
+        const rl = room - SIDE_GAP, zl = zoomFit(2 * w, rl);
+        out.push({ k, side: true, zoom: zl, over: 2 * w * zl - rl, cost: h * zl * pen });
+      }
+    });
+    return out;
+  },
+  // 描くものの座標の並び vals の範囲に margin px の余白を付けた [lo, hi]。何も無ければ [0, 0]（前後の片方の枚に箱が
+  // 1 つも無い図。空の並びの Math.min は Infinity で、枚の高さが -Infinity になる）
+  extent(vals, margin) {
+    return vals.length ? [Math.min(...vals) - margin, Math.max(...vals) + margin] : [0, 0];
+  },
+  // 図の形の候補（向きと並べ方ごと）から 1 つを選ぶ。候補は zoom（倍率）・cost（描いた高さ。低いほど良い）・
+  // over（その倍率で窓の幅から出る px。0 以下なら入る）を持つ。窓に入る形のうち、文字が等倍以上で読める形を先に取り、
+  // その中で高さが一番低いもの。入る形がどれも縮めてあれば、縮め方が一番小さいもの。高さだけで選ぶと、縮めた形ほど
+  // 低くなって勝ち、横に長い図の文字が 9px まで小さくなった（2026-10-16）。どれも入らなければ、窓から出る幅が一番
+  // 小さいもの（横に送る量が一番少ない）。入らない形どうしを倍率で比べると、どれも下限の倍率で並び、前後の 2 枚を
+  // 横に並べた形（幅が 2 倍）が低さで勝って、窓の 2 倍の幅を横に送らせた（2026-12-08、PR3268 の図）
+  pickLayout(cands) {
+    const fits = cands.filter(c => c.over <= 1), readable = fits.filter(c => c.zoom >= 1);
+    if (readable.length) return readable.reduce((a, b) => (b.cost < a.cost ? b : a));
+    if (fits.length) return fits.reduce((a, b) => (b.zoom > a.zoom || (b.zoom === a.zoom && b.cost < a.cost) ? b : a));
+    return cands.reduce((a, b) => (b.over < a.over || (b.over === a.over && b.cost < a.cost) ? b : a));
+  },
+  // 押した所の横の札の置き場所（画面の中の座標）。押した所の右に置き、入らなければ左、それも無理なら下。
+  // 画面の外へははみ出さない。r は押した所の矩形（left・right・top・bottom）、w・h は札の大きさ、vw・vh は画面の大きさ
+  popPlace(r, w, h, vw, vh) {
+    const gap = 10;
+    let x = r.right + gap;
+    if (x + w > vw - 8) x = r.left - gap - w;
+    if (x < 8) x = Math.max(8, Math.min(vw - w - 8, r.left));
+    let y = x === r.right + gap || x === r.left - gap - w ? r.top : r.bottom + gap;
+    y = Math.max(8, Math.min(y, vh - h - 8));
+    return { x, y };
+  },
+  // 同じ所をもう一度押したか。押した所（要素）で比べる。題で比べると、同じ言葉の別の線・箱（「呼ぶ」が 2 本など）で開かずに閉じる
+  isAgain(pop, anchorEl) { return !!pop && pop.anchor === anchorEl; },
+  // 差分の file の箱（名前の並び）と v.files を組む。両方とも同じ diff の同じ順（v.files は parse_diff）なので、数が合えば順で組む。
+  // 名前の後ろ一致で組むと、package.json が packages/web/package.json の箱を取り、同じ階層の改名（src/{a.py → b.py}）は
+  // どれにも当たらない。数が合わないときだけ、後ろ一致の一番長いもの。当たらなければ null
+  pairFiles(names, files) {
+    const named = name => files.filter(x => name.endsWith(x.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    return names.map((name, i) => (names.length === files.length ? files[i] : named(name)) || null);
+  },
+  // 出来事を、続けて動いた同じ人ごとに塊にする（20 分以内）。担当の付け替えはターンを動かさないので入れない。
+  // author は PR の作者（作者のスレッドは「返信」、ほかの人のは「指摘」と数える）
+  groupEvents(evs, author) {
+    const groups = [];
+    for (const e of evs.filter(e => !/^担当/.test(e.kind))) {
+      const g = groups[groups.length - 1];
+      if (g && g.who === e.who && e.min - g.lastMin <= 20) { g.items.push(e); g.last = e.when; g.lastMin = e.min; }
+      else groups.push({ who: e.who, first: e.when, last: e.when, lastMin: e.min, items: [e] });
+    }
+    for (const g of groups) {
+      const push = g.items.filter(e => e.cat === "push");
+      const th = g.items.filter(e => /^スレッド/.test(e.kind)).length;
+      const com = g.items.filter(e => e.kind === "コメント").length;
+      const rest = [...new Set(g.items.filter(e => e.cat !== "push" && !/^スレッド/.test(e.kind) && e.kind !== "コメント").map(e => e.kind))];
+      const parts = [push.length ? `push ${push[push.length - 1].sha}${push.length > 1 ? ` ほか ${push.length - 1}` : ""}` : null,
+        th ? (g.who === author ? `${th} 件に返信` : `${th} 件に指摘`) : null, com ? (com > 1 ? `コメント ${com}` : "コメント") : null, ...rest];
+      g.label = parts.filter(Boolean).join(" · ");
+    }
+    return groups;
+  },
+  // 出来事の記録の行（時刻・誰・何）。新しい方の cap 個だけを並べ、省いた数を cut に返す。me は私の行（色を変える）
+  eventRows(groups, cap) {
+    const day = s => String(s || "").replace(/^(\d{2})-(\d{2}) /, "$1/$2 ");
+    const rows = groups.slice(-cap).map(g => ({ when: g.first === g.last ? day(g.first) : `${day(g.first)}–${day(g.last).slice(-5)}`,
+      who: g.who, label: g.label, me: g.who === "自分" }));
+    return { rows, cut: groups.length - rows.length };
+  },
+  // スレッドの発言の並び。発言は GitHub と同じく古い順。私が返すターンか、持ち主の側の人が最後に返しているか、
+  // 私でない人が返すターン（人の最後の発言が私でない）なら私が先、ほかの相手のターンなら私が後（私が最後に発言している）
+  threadOrder(th) { return th.my_turn || th.side_last || (th.owes && th.owes.length) ? "mine-first" : "theirs-first"; },
+  // スレッドの見出しのターンの印。端末の thread_where と同じ言葉。severe は私が返すターン（赤の印）
+  threadTurnLabel(th) {
+    if (th.my_turn) return { text: "自分が返すターン", severe: true };
+    return { text: th.side_last ? `持ち主の側の ${th.side_last} が最後に返している（相手のターン）`
+      : th.owes && th.owes.length ? `${th.owes.join(", ")} が返すターン（相手のターン）`
+      : th.mine ? "自分が最後に発言している（相手のターン）" : "自分は入っていない（他の人同士の会話）", severe: false };
+  },
+  // 目次の形（body の class）。wide は窓が広いか、saved は残した開閉（"shut"・"open"・残せなかった時は null）。
+  // 広ければ本文の左に並べ（toc-on）、残した開閉で始める。狭ければ閉じた形で始め、開くと本文に重ねる（toc-narrow）。
+  // どの幅でも目次を作り、閉じた形でも左の端に開閉のボタンを残す（形の見た目は CSS の toc-on・toc-narrow・toc-shut）
+  tocClasses(wide, saved) { return { "toc-on": wide, "toc-narrow": !wide, "toc-shut": !wide || saved === "shut" }; },
+  // 押した後の開閉のうち残す値。残すのは広い時だけ（狭い時に開いても、広い時の形を書き換えない）。残さなければ null
+  tocKeep(wide, shut) { return wide ? (shut ? "shut" : "open") : null; },
+  // 開閉のボタンの字・説明・aria-expanded の値
+  tocButton(wide, shut) {
+    return { text: shut ? "目次を開く" : wide ? "折りたたむ" : "閉じる",
+      title: shut ? (wide ? "左に目次を出す" : "目次を本文に重ねて出す") : wide ? "目次を閉じて本文を広く使う" : "目次を閉じる",
+      expanded: String(!shut) };
+  },
+};

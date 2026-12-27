@@ -119,7 +119,7 @@ class FieldsTest(unittest.TestCase):
         # コマ送りは AI の書く "from>to" のまま（2 本とも光る）。ページの側は線の番号で光らせる
         play = dict(g1, play=[{"text": "x", "edges": ["a>b"]}, {"text": "y", "nodes": ["a"]}])
         self.assertEqual(ch.validate_fields(fields(figure=play)), [])
-        page = ch.TEMPLATE.read_text(encoding="utf-8")
+        page = ch.page_template()
         self.assertIn('"data-ek": ekey(e)', page)
         self.assertIn('.g-edge[data-ek=', page)
 
@@ -137,12 +137,12 @@ class FieldsTest(unittest.TestCase):
         self.assertIn("new = 1", code["0.api"][0]["text"])
         self.assertIn("+b", code["2.api"][0]["text"])
         # ページの側も、コード・押せるか・変更点の光らせを図の番号.id で引き、光らせる箱を図の中の物に絞る
-        page = ch.TEMPLATE.read_text(encoding="utf-8")
+        page = ch.page_template()
         self.assertIn('"data-nk": nkey(n)', page)
         self.assertIn(".g-node[data-nk=", page)
         self.assertNotIn(".g-node[data-id=", page)
         self.assertIn("`${fi}.${n.id}`", page.split("function pointsKey(", 1)[1].split("\nfunction ", 1)[0])
-        page = ch.TEMPLATE.read_text(encoding="utf-8")
+        page = ch.page_template()
         self.assertIn("この PR では変えていない", page)
         self.assertIn("POINT_EDGES", page)
         long = {"kind": "graph", "nodes": [{"id": "a", "text": "入口"}, {"id": "b", "text": "出口"}],
@@ -199,7 +199,7 @@ class FieldsTest(unittest.TestCase):
         errs = ch.validate_fields(fields(headline="あ" * 61, next=["い" * 61]))
         self.assertTrue(any("headline は 60 文字まで" in e for e in errs), errs)
         self.assertTrue(any("next[0] は 60 文字まで" in e for e in errs), errs)
-        self.assertIn('facts(A.where, "nb-where")', ch.TEMPLATE.read_text(encoding="utf-8"))  # 箇条で描く
+        self.assertIn('facts(A.where, "nb-where")', ch.page_template())  # 箇条で描く
 
     def test_points_are_short_enough_to_compare_side_by_side(self):
         ok = {"items": [{"title": "上限を足す", "before": "いくらでも保存できた", "after": "1000 文字までにする"}]}
@@ -216,7 +216,7 @@ class FieldsTest(unittest.TestCase):
         self.assertTrue(any("重なっている" in e for e in errs) and any("知らないフィールド see" in e for e in errs))
         self.assertTrue(any("terms は 1〜16 個" in e for e in ch.validate_fields(fields(terms=ok * 17))))
         self.assertTrue(any("means は 160 文字まで" in e for e in ch.validate_fields(fields(terms=[{"term": "a", "means": "あ" * 161}]))))
-        page = ch.TEMPLATE.read_text(encoding="utf-8")
+        page = ch.page_template()
         self.assertIn("このセクションに出てくる語", page)  # 説明の前に一覧で出す
         self.assertIn("termify(", page)          # 文の中の同じ語に意味を付ける
         # rich() は要素の並びを返す。el() は並びを平らにするが、replaceChildren / append に直に渡すと
@@ -256,7 +256,7 @@ class FieldsTest(unittest.TestCase):
     def test_page_carries_the_code_of_points_and_boxes_and_the_layout_library(self):
         data = dict(ch.SAMPLE_DATA)
         f = dict(ch.SAMPLE_FIELDS)
-        page = ch.build_html(ch.TEMPLATE.read_text(encoding="utf-8"), data, f, ch.index_entry(data, f, "x.html", ch.dt.datetime(2026, 1, 1)))
+        page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, f, "x.html", ch.dt.datetime(2026, 1, 1)))
         self.assertIn('"code": {"points": [[{"path": "app/retry.py"', page)
         self.assertIn('"nodes": {"0.walk": [{"path": "app/retry.py"', page)
         self.assertIn("埋め込み: @dagrejs/dagre 3.1.1", page)
@@ -267,7 +267,7 @@ class FieldsTest(unittest.TestCase):
         # 候補は zoom（倍率）・cost（描いた高さ）・over（その倍率で窓から出る px。0 以下なら入る）を持つ。
         # 高さだけで形を選ぶと、縮めた形ほど低くて勝ち、横に長い図の字が 9px まで小さくなった。
         # 窓に入り等倍以上で読める形を先に絞り、その中で低いもの。窓に入らない形は読める形に数えない
-        pick = lambda cands: page_js.calc(ch.TEMPLATE, f"CALC.pickLayout({json.dumps(cands)}).id")  # noqa: E731
+        pick = lambda cands: page_js.calc(ch.page_template(), f"CALC.pickLayout({json.dumps(cands)}).id")  # noqa: E731
         self.assertEqual(pick([{"id": "縮めて低い", "zoom": 0.8, "cost": 100, "over": 0}, {"id": "等倍で高い", "zoom": 1, "cost": 300, "over": -5},
                                {"id": "等倍でもっと高い", "zoom": 1.2, "cost": 400, "over": 0},
                                {"id": "入らない", "zoom": 1, "cost": 50, "over": 200}]), "等倍で高い")
@@ -293,7 +293,7 @@ class FieldsTest(unittest.TestCase):
                 for room in (206, 374, 614, 800, 994, 1314):
                     expr = (f"(() => {{ const c = CALC.graphCands({json.dumps(dims)}, {room}, {json.dumps(phased)});"
                             " return [c, CALC.pickLayout(c)]; })()")
-                    cands, best = page_js.calc(ch.TEMPLATE, expr)
+                    cands, best = page_js.calc(ch.page_template(), expr)
                     real = lambda c: (2 * dims[c["k"]]["w"] * c["zoom"] + 48 if c["side"]  # noqa: E731
                                       else dims[c["k"]]["w"] * c["zoom"] + (64 if phased else 0))
                     at = (dims, phased, room)
@@ -305,50 +305,50 @@ class FieldsTest(unittest.TestCase):
                         self.assertEqual(real(best), min(real(c) for c in cands), at)
                     self.assertEqual(any(c["side"] for c in cands), phased, at)
         # 描くものの範囲: 前後の片方の枚に箱が 1 つも無くても、枚の高さは 0（-Infinity にならない）
-        self.assertEqual(page_js.calc(ch.TEMPLATE, "[CALC.extent([], 8), CALC.extent([10, -4, 30], 8)]"), [[0, 0], [-12, 38]])
+        self.assertEqual(page_js.calc(ch.page_template(), "[CALC.extent([], 8), CALC.extent([10, -4, 30], 8)]"), [[0, 0], [-12, 38]])
         # 図を描く関数がこの計算を使う（配線）
-        graph = page_js.body(ch.TEMPLATE, "graphFigure")
+        graph = page_js.body(ch.page_template(), "graphFigure")
         for want in ("CALC.pickLayout(CALC.graphCands(dims, room, phased))", "CALC.extent(ys, 8)"):
             self.assertIn(want, graph)
 
     def test_figures_fit_their_frame_or_scroll_sideways_at_any_width(self):
         # 図は、枠に収めるか、収まらない分を横に送れる（見切れ = スクロールでも届かない・黙って切れる、を作らない）
-        tpl = ch.TEMPLATE.read_text(encoding="utf-8")
+        tpl = ch.page_template()
         css = re.findall(r"<style>(.*?)</style>", tpl[:tpl.index("</head>")], re.S)[-1]  # ページの CSS（前の塊は埋め込んだ部品の CSS）
         # 1. 真ん中・右に寄せる並べ方は safe にする。ただの center・flex-end は、枠より広い中身を左へはみ出させ、
         #    左へ出た分は横のスクロールでも届かない
         self.assertEqual(re.findall(r"justify-content:\s*(?:center|flex-end|end)\b", css), [])
         # 2. 幅で形を決める図は、描く所の実の幅で組み、幅が変わったら描き直す（描いた時の窓の幅のままだと、狭めた窓ではみ出した）。
         #    幅は、描く前に決める目次の形の後で測る
-        mount = page_js.body(ch.TEMPLATE, "mountFigures")
+        mount = page_js.body(ch.page_template(), "mountFigures")
         for want in ("ResizeObserver", "draw(f, room)", "BY_WIDTH.has(f.kind)"):
             self.assertIn(want, mount)
         self.assertIn("function graphFigure(F, room)", tpl)
         self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("  mountFigures();\n"))
         # 3. 倍率は、等倍で組んで測った大きさのまま見た目だけ拡げ縮めする（組み直すと字の折れ方が変わり、測った箱に入らない）
-        self.assertIn("transform:scale(", page_js.body(ch.TEMPLATE, "graphFigure"))
+        self.assertIn("transform:scale(", page_js.body(ch.page_template(), "graphFigure"))
 
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_clicking_a_box_or_line_opens_a_card_beside_it_without_moving_the_page(self):
         # 凡例の項へ飛ばしたりコードの窓をいきなり開いたりすると、読んでいた所を見失う。押した所の横に札を出す。
         # 札は今の画面（1000×800）の中に置くので、ページを動かさずに読める
         place = lambda left, top: page_js.calc(  # noqa: E731
-            ch.TEMPLATE, f"CALC.popPlace({{left: {left}, right: {left + 100}, top: {top}, bottom: {top + 30}}}, 300, 200, 1000, 800)")
+            ch.page_template(), f"CALC.popPlace({{left: {left}, right: {left + 100}, top: {top}, bottom: {top + 30}}}, 300, 200, 1000, 800)")
         self.assertEqual(place(100, 50), {"x": 210, "y": 50})    # 右に入れば右の横
         self.assertEqual(place(800, 50), {"x": 490, "y": 50})    # 右に入らなければ左の横
         self.assertEqual(place(150, 50), {"x": 260, "y": 50})
-        below = page_js.calc(ch.TEMPLATE, "CALC.popPlace({left: 0, right: 900, top: 50, bottom: 80}, 300, 200, 1000, 800)")
+        below = page_js.calc(ch.page_template(), "CALC.popPlace({left: 0, right: 900, top: 50, bottom: 80}, 300, 200, 1000, 800)")
         self.assertEqual(below, {"x": 8, "y": 90})               # 左右とも入らなければ下
         for x, y in ((100, 700), (800, -40)):
             got = place(x, y)
             self.assertTrue(8 <= got["x"] <= 1000 - 300 - 8 and 8 <= got["y"] <= 800 - 200 - 8, got)
         # もう一度押したかは押した所で比べる。題で比べると、同じ言葉の別の線（「呼ぶ」が 2 本）で開かずに閉じた
-        self.assertEqual(page_js.calc(ch.TEMPLATE, """(() => {
+        self.assertEqual(page_js.calc(ch.page_template(), """(() => {
           const a = { title: "呼ぶ" }, b = { title: "呼ぶ" }, pop = { anchor: a, title: "呼ぶ" };
           return [CALC.isAgain(pop, a), CALC.isAgain(pop, b), CALC.isAgain(null, a)];
         })()"""), [True, False, False])
         # 札を出す関数がこの 2 つを使い、ページを動かさない（配線）
-        pop = page_js.body(ch.TEMPLATE, "showPop")
+        pop = page_js.body(ch.page_template(), "showPop")
         for want in ("CALC.isAgain(pop, anchorEl)", "CALC.popPlace("):
             self.assertIn(want, pop)
         self.assertNotIn("scrollIntoView", pop)
@@ -358,7 +358,7 @@ class FieldsTest(unittest.TestCase):
         # 名前の後ろ一致で組むと、package.json が packages/web/package.json の箱を取り（±・GitHub の link・飛び先の
         # id が別の file の物）、同じ階層の改名（src/{a.py → b.py}）はどれにも当たらなかった。数が合えば順で組む
         pair = lambda names, paths: page_js.calc(  # noqa: E731
-            ch.TEMPLATE, f"CALC.pairFiles({json.dumps(names)}, {json.dumps([{'path': p} for p in paths])}).map(f => f && f.path)")
+            ch.page_template(), f"CALC.pairFiles({json.dumps(names)}, {json.dumps([{'path': p} for p in paths])}).map(f => f && f.path)")
         paths = ["package.json", "packages/web/package.json", "src/b.py"]
         self.assertEqual(pair(["packages/web/package.json", "package.json", "src/{a.py → b.py}"],
                               ["packages/web/package.json", "package.json", "src/b.py"]),
@@ -367,7 +367,7 @@ class FieldsTest(unittest.TestCase):
         # 数が合わないときだけ名前で組み、後ろ一致の一番長いものを取る。当たらなければ空（呼ぶ側が path で引き直す）
         self.assertEqual(pair(["packages/web/package.json", "src/{a.py → b.py}"], paths), ["packages/web/package.json", None])
         # 差分を描く所がこの組み方を使う（配線）
-        self.assertIn("CALC.pairFiles(wrappers.map(fileName), v.files)", ch.TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("CALC.pairFiles(wrappers.map(fileName), v.files)", ch.page_template())
 
     def test_several_figures_of_different_kinds_are_numbered_in_errors(self):
         figs = [{"kind": "compare", "rows": [{"name": "待ち", "before": "30 秒", "after": "10 秒"}]},
@@ -429,7 +429,7 @@ class FieldsTest(unittest.TestCase):
         seq = {"kind": "sequence", "play": "yes", "actors": [{"id": "a", "text": "a"}, {"id": "b", "text": "b"}],
                "steps": [{"from": "a", "to": "b", "text": "t"}]}
         self.assertTrue(any("figure.play は true か false" in e for e in ch.validate_fields(fields(figure=seq))))
-        self.assertIn("function player(frames, apply)", ch.TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("function player(frames, apply)", ch.page_template())
 
     def test_title_is_required_only_without_material(self):
         self.assertEqual(ch.validate_fields(fields()), [])
@@ -500,7 +500,7 @@ class PageTest(unittest.TestCase):
 
     def test_script_close_in_data_does_not_end_the_slot(self):
         d = self.data(title="</script><script>alert(1)</script>")
-        html = ch.build_html(ch.TEMPLATE.read_text(encoding="utf-8"), d, fields(),
+        html = ch.build_html(ch.page_template(), d, fields(),
                              ch.index_entry(d, fields(), "o-r/1.html", ch.dt.datetime(2026, 10, 15)))
         self.assertNotIn("</script><script>alert", html)
         self.assertIn("\\u003c/script>", html)
@@ -511,7 +511,7 @@ class PageTest(unittest.TestCase):
         title = f"x {ch.DATA_SLOT} {ch.INDEX_SLOT} y"
         d = self.data(title=title)
         entry = ch.index_entry(d, fields(), "o-r/1.html", ch.dt.datetime(2026, 10, 15))
-        page = ch.build_html(ch.TEMPLATE.read_text(encoding="utf-8"), d, fields(), entry)
+        page = ch.build_html(ch.page_template(), d, fields(), entry)
         self.assertNotIn(f'id="data">{ch.DATA_SLOT}', page)
         self.assertIn('"title": "x /*__DATA__*/null', page.replace("\\u003c", "<"))
         self.assertNotIn(f">{ch.INDEX_SLOT}<", page)
@@ -519,7 +519,7 @@ class PageTest(unittest.TestCase):
     def test_write_page_overwrites_and_rebuilds_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            tpl = ch.TEMPLATE.read_text(encoding="utf-8")
+            tpl = ch.page_template()
             t1, t2 = ch.dt.datetime(2026, 10, 15, 9), ch.dt.datetime(2026, 10, 15, 10)
             p1, line = ch.write_page(self.data("o-r/1", "一つ目"), fields(), root, tpl, t1)
             self.assertEqual(p1, root / "o-r" / "1.html")

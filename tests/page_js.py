@@ -1,4 +1,4 @@
-"""ページの雛形（attention/templates/*.html）の中の JS を、ブラウザ無しに node で呼ぶ試験の部品。
+"""ページの雛形の字（部品を差し込んだ 1 枚。catchup_html.page_template()）の中の JS を、ブラウザ無しに node で呼ぶ試験の部品。
 
 - calc(雛形, 式): 雛形の `<script id="calc">`（DOM に触らない計算の塊。`const CALC = {...}`）だけを node の vm で読み、
   CALC を使う JS の式の値を JSON で返す。式の中で作った物の同一性（`a === b`）も見られる。
@@ -15,7 +15,6 @@ render は、npm の global に入れた jsdom を使う（CI は .github/workfl
 import functools
 import json
 import os
-import pathlib
 import re
 import shutil
 import subprocess
@@ -76,7 +75,7 @@ process.stdin.on('end', async () => {
 
 
 def _scripts(template):
-    return [(attrs, body) for attrs, body in SCRIPT_RE.findall(pathlib.Path(template).read_text(encoding="utf-8"))]
+    return [(attrs, body) for attrs, body in SCRIPT_RE.findall(template)]
 
 
 def _run(job, runner=RUNNER, env=None):
@@ -91,22 +90,22 @@ def body(template, name):
 
     計算は calc で呼んで確かめ、ページがその計算を本当に呼ぶか（配線）だけをこの字で見る。無ければ AssertionError。
     """
-    lines = pathlib.Path(template).read_text(encoding="utf-8").splitlines()
+    lines = template.splitlines()
     for i, line in enumerate(lines):
         m = re.match(r"^(\s*)(?:async )?function " + re.escape(name) + r"\(", line)
         if m:
             end = next((j for j in range(i + 1, len(lines)) if lines[j] == m.group(1) + "}"), None)
             if end is None:
-                raise AssertionError(f"{template} の関数 {name} の閉じが見つからない")
+                raise AssertionError(f"雛形の関数 {name} の閉じが見つからない")
             return "\n".join(lines[i:end + 1])
-    raise AssertionError(f"{template} に関数 {name} が無い")
+    raise AssertionError(f"雛形に関数 {name} が無い")
 
 
 def calc(template, expr):
     """雛形の計算の塊（`<script id="calc">`）を読み、JS の式 expr の値を返す。"""
     blocks = [body for attrs, body in _scripts(template) if 'id="calc"' in attrs]
     if len(blocks) != 1:
-        raise AssertionError(f'{template} に <script id="calc"> がちょうど 1 つ無い（{len(blocks)} 個）')
+        raise AssertionError(f'雛形に <script id="calc"> がちょうど 1 つ無い（{len(blocks)} 個）')
     return _run({"scripts": blocks, "expr": expr})
 
 

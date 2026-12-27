@@ -48,6 +48,8 @@ from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, VIEW_TYPE,  # noqa
 SCHEMA = 1
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE.parent.parent / "templates" / "catchup.html"
+PARTS = TEMPLATE.with_suffix("")  # ページの JS の部品（templates/catchup/*.js）
+PART_SLOT = re.compile(r"^/\*__PART__ ([\w-]+\.js)\*/\n", re.M)
 DATA_SLOT = "/*__DATA__*/null"
 INDEX_SLOT = "/*__INDEX__*/null"
 TITLE_SLOT = "<title>catchup</title>"
@@ -82,6 +84,11 @@ def index_entry(data, fields, rel, now):
             "next": ((fields or {}).get("next") or [""])[0], "updated": now.isoformat(timespec="seconds")}
 
 
+def page_template():
+    """雛形の字。JS の部品の差し込み口（PART_SLOT の行）を、部品のファイルの中身に替えて 1 枚にする。"""
+    return PART_SLOT.sub(lambda m: (PARTS / m.group(1)).read_text(encoding="utf-8"), TEMPLATE.read_text(encoding="utf-8"))
+
+
 def build_html(template, data, fields, entry, read=None):
     title = " ".join(x for x in (entry["ref"], entry["title"]) if x) or "catchup"
     for slot in (DATA_SLOT, INDEX_SLOT, TITLE_SLOT):
@@ -108,7 +115,7 @@ def write_page(data, fields, root=None, template=None, now=None, read=None):
     """ページを書き、index を組み直す。戻り値は (ページの path, 1 行の要約)。"""
     root = pathlib.Path(root) if root else cache_root()
     now = now or dt.datetime.now().astimezone()
-    template = template if template is not None else TEMPLATE.read_text(encoding="utf-8")
+    template = template if template is not None else page_template()
     rel = page_rel(data, fields)
     entry = index_entry(data, fields, rel, now)
     path = root / rel
@@ -235,9 +242,8 @@ def _draw_sample(root, home, now, env, fresh, sleep, did, missing):
     """見本のページを描き、フォーカスを取らずに開く拡張が動いていれば開かせる。入れたばかりなら動き出すのを少し待つ。"""
     root = pathlib.Path(root) if root else cache_root(home)
     sample = root / "setup-sample.html"
-    template = TEMPLATE.read_text(encoding="utf-8")
     entry = index_entry(SAMPLE_DATA, SAMPLE_FIELDS, sample.name, now or dt.datetime.now().astimezone())
-    atomic.write_text(sample, build_html(template, SAMPLE_DATA, SAMPLE_FIELDS, dict(entry, page="")))
+    atomic.write_text(sample, build_html(page_template(), SAMPLE_DATA, SAMPLE_FIELDS, dict(entry, page="")))
     rebuild_index(root)
     did.append(f"見本のページを {sample} に描いた")
     if fresh and not vscode_view.wait_for_opener(home, sleep=sleep or time.sleep):

@@ -12,12 +12,12 @@ import unittest
 import zipfile
 
 from unittest import mock
-from catchup_html_fixtures import ch, load, page_js, ROOT, SCRIPTS, vscode_opener
+from catchup_html_fixtures import ch, load, page_js, SCRIPTS, vscode_opener
 
 
 class TemplateTest(unittest.TestCase):
     """雛形の作りの決まり。ブラウザで描く所は試験で動かせないので、作りの印で固定する。"""
-    TPL = (ROOT / "attention" / "templates" / "catchup.html").read_text(encoding="utf-8")
+    TPL = ch.page_template()
 
     def test_comment_markdown_is_drawn_by_the_pinned_parser_with_raw_html_escaped(self):
         # 発言の本文は GitHub と同じく Markdown で描く。生の HTML・javascript: のリンク・外の画像は描かせない
@@ -41,7 +41,7 @@ class TemplateTest(unittest.TestCase):
                # 同じ人でも 20 分より空けば別の行
                {"who": "hanako", "when": "11-02 12:00", "min": 120, "kind": "スレッドに指摘"}]
         rows = lambda cap: page_js.calc(  # noqa: E731
-            ch.TEMPLATE, f"CALC.eventRows(CALC.groupEvents({json.dumps(evs, ensure_ascii=False)}, '自分'), {cap})")
+            ch.page_template(), f"CALC.eventRows(CALC.groupEvents({json.dumps(evs, ensure_ascii=False)}, '自分'), {cap})")
         got = rows(12)
         self.assertEqual(got["cut"], 0)
         self.assertEqual([(r["when"], r["who"], r["label"], r["me"]) for r in got["rows"]],
@@ -52,8 +52,8 @@ class TemplateTest(unittest.TestCase):
         short = rows(1)
         self.assertEqual(([r["when"] for r in short["rows"]], short["cut"]), (["11/02 12:00"], 2))
         # 記録を描く関数がこの数え方を使い、畳んだ記録（evlog）にする（配線）
-        tpl = ch.TEMPLATE.read_text(encoding="utf-8")
-        log = page_js.body(ch.TEMPLATE, "eventLog")
+        tpl = ch.page_template()
+        log = page_js.body(ch.page_template(), "eventLog")
         for want in ("CALC.eventRows(", 'class: "evlog"'):
             self.assertIn(want, log)
         self.assertIn("CALC.groupEvents(", tpl)
@@ -93,7 +93,7 @@ class TemplateTest(unittest.TestCase):
         # 目次はどの幅でも作り、閉じた形でも開閉のボタンを出す（VS Code でエディタを分割すると窓が 1200px 未満になる。
         # 持ち主 2026-12-01「あれ。折りたたむかどうかの選択もでないことある？」）。広ければ本文の左に並べて残した開閉で始め、
         # 狭ければ閉じた形で始めて、開くと本文に重ねる
-        calc = lambda expr: page_js.calc(ch.TEMPLATE, expr)  # noqa: E731
+        calc = lambda expr: page_js.calc(ch.page_template(), expr)  # noqa: E731
         for wide in (True, False):
             for saved in (None, "open", "shut"):
                 got = calc(f"CALC.tocClasses({json.dumps(wide)}, {json.dumps(saved)})")

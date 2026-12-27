@@ -63,7 +63,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   localgit（git を呼び、ブランチ・commit・変わったファイルを問い合わせる）→ extcmd     gitremote（remote の URL の owner/name）→ localgit
   gitdiff（diff の本文の読み）  eawidth（東アジア幅の桁）  atomic（書きかけを残さない書き方）  jsonc（注記の有る JSON の読みと、注記を残した key の足し）
 
-雛形（templates/*.html）: catchup.html。catchup_html が材料を流し込む
+雛形（templates/）: catchup.html と、ページの JS の部品 catchup/*.js。catchup_html の page_template が部品を差し込んで 1 枚にし、build_html が材料を流し込む
 VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このファイルを開いて」の依頼のファイルを読んで、
   フォーカスを取らずに開く（描いたページと、attention-open が頼むホームの下のファイルと行）。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
@@ -80,7 +80,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
 6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と、名前が `whose_turn_` で始まる部品。写し先は同じリポジトリの `works-dispatch/dispatch/vendor/whose-turn/`。部品はその下の `lib/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
-7. ページの雛形は `templates/<コマンド>.html`。雛形の中の JS が DOM に触らない計算は `<script id="calc">` に置く（試験が node で呼ぶ）。
+7. ページの雛形は `templates/<コマンド>.html` に、自分で書くページの JS は `templates/<コマンド>/<役目>.js` に置き（埋め込むライブラリは雛形に残す）、雛形の `/*__PART__ <役目>.js*/` の行で差し込む（描いたページは 1 枚で完結する）。DOM に触らない計算は `calc.js` に置く（試験が node で呼ぶ）。`.js` に置くのは、汚れの照合（ルートの `scripts/code-dirt.sh`）が `.html` の中の JS を見ないため。
 8. 試験はリポジトリのルートの `tests/`（CI とルートの tests/ は点検の部署の受け持ち。点検の部署は、`.claude/company.toml` に定めた、この受け持ちを持つ Claude Code の会話）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も、attention の担当が同じ commit で直す。
 
 ## 守る線（分けるとき）

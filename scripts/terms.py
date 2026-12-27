@@ -36,7 +36,7 @@ _spec = importlib.util.spec_from_file_location("terms", ROOT / "works-dispatch" 
 terms = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(terms)
 
-SUFFIXES = (".md", ".py", ".toml", ".sh", ".json", ".yaml", ".yml", ".html")
+SUFFIXES = (".md", ".py", ".toml", ".sh", ".json", ".yaml", ".yml", ".html", ".js")
 SKIPPED = re.compile(r"(^|/)docs/adr/|(^|/)vendor/|/20\d\d-\d\d-\d\d[^/]*$|^docs/reform/ledger\.md$"
                      r"|^works-dispatch/dispatch/terms\.py$|^works-dispatch/dispatch/tests/test_terms\.py$|^scripts/terms")
 

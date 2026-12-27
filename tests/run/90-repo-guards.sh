@@ -70,12 +70,13 @@ PY
 # GitHub で保護しておらず、--land を通さずに手で push する道もある（docs/releasing.md）ので、main に入った後の CI でも同じ口で見る
 expect_output 0 "TERMS_OK" "リポジトリの文の IT の定着語でない言い方の件数が、ファイルごとに基準（scripts/terms-baseline.json）と同じ" \
     "$PY_BIN" "$ROOT/scripts/terms.py"
-# 語の検査（scripts/terms.py）が、人に見せる画面のひな形（.html。attention/templates/ の catchup.html）も見ること。
+# 語の検査（scripts/terms.py）が、人に見せる画面のひな形（.html と、画面の字を書く .js。attention/templates/ の catchup.html と catchup/）も見ること。
 # ツールの出力の文も定着語で書く決まり（ルートの CLAUDE.md の「会話」）に入るので、拡張子の一覧から落ちると黙って見なくなる
-expect_output 0 "TERMS_HTML_OK" "語の検査（scripts/terms.py）が、画面のひな形の .html も見る" \
+expect_output 0 "TERMS_HTML_OK" "語の検査（scripts/terms.py）が、画面のひな形の .html と .js も見る" \
     "$PY_BIN" -c 'import importlib.util, sys
 s = importlib.util.spec_from_file_location("t", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
-print("TERMS_HTML_OK" if "attention/templates/catchup.html" in m.targets() else "見ない: attention/templates/catchup.html")' "$ROOT/scripts/terms.py"
+lost = {"attention/templates/catchup.html", "attention/templates/catchup/calc.js"} - set(m.targets())
+print(f"見ない: {sorted(lost)}" if lost else "TERMS_HTML_OK")' "$ROOT/scripts/terms.py"
 # **機械が読む値の標準の決まり 3（日本語の定数で比べる所）の数が、ファイルごとに基準どおりであること。** 決まり 4（訳を書かずに
 # 例外を握りつぶす except）は ruff の S110・S112 に任せた（scripts/code-dirt.sh が 1 件でも赤にする）。数え方は docs/standards/machine-readable-values.md の「守らせ方」で、見る口は tests/value-rules.py の 1 本
 # （基準は tests/value-rules-baseline.json。増えたら赤、減ったら --update で基準を書き直させる。terms.py と同じ形）

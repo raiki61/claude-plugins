@@ -90,7 +90,7 @@ def full_fields(**over):
 
 def draw(data, f, probe, width=1400):
     """材料 data とフィールド f のページを描き、probe（JS。$・$$・text・press・key が使える）の値を返す。"""
-    page = ch.build_html(ch.TEMPLATE.read_text(encoding="utf-8"), data, f, ch.index_entry(data, f, "o-r/7.html", dt.datetime(2026, 10, 15)))
+    page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, f, "o-r/7.html", dt.datetime(2026, 10, 15)))
     return page_js.render(page, HELPERS + probe, width)
 
 
