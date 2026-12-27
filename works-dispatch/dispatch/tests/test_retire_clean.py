@@ -228,7 +228,7 @@ class RetireClean(RetireWorld, unittest.TestCase):
                                            stops.SentBack(0), os.path.dirname(self.cfg)))   # 同じ作業場の別の会話
         wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
-        wakequeue.take(self.inbox, self.g.git_dir(self.place))
+        wakequeue.pull(wakequeue.queued(self.inbox, self.g.git_dir(self.place))[0])
         provision.mark(self.place, self.src, {wakenames.FINISHED: "s-dept"}, self.g)
         self.assertIsNone(self.after())
         provision.mark(self.place, self.src, {wakenames.FINISHED: None, "lifecycle": "persistent"}, self.g)

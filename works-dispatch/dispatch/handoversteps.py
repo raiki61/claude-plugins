@@ -159,9 +159,8 @@ class Steps:
         fresh = orders.FRESH if (heir.role or {}).get("context") == orders.NEW else None
         logged = {r.get("id") for r in records if r.get("kind") == wake.QUEUED and r.get(ho.KIND) == hid}
         for q in wakequeue.queued(inbox, self.prev.place) if self.prev.place else []:
-            item = {k: v for k, v in q.items() if k != "path"}
-            if item["id"] not in logged:
-                deliver.log(inbox, {**wake.notice(heir.address, wake.QUEUED, wake.Letter(item["id"], item.get("file"), None), self.ports.now()), ho.KIND: hid})
-            wakequeue.move(q, inbox, heir.place, {**item, "to": heir.address, "marks": {**(item.get("marks") or {}), "fresh": fresh}})
-            out.append(f"- 順番待ちの {item['id']} を移した")
+            if q["id"] not in logged:
+                deliver.log(inbox, {**wake.notice(heir.address, wake.QUEUED, wake.Letter(q["id"], q.get("file"), None), self.ports.now()), ho.KIND: hid})
+            moved = wakequeue.move(q, inbox, heir.place, lambda now: {**now, "to": heir.address, "marks": {**(now.get("marks") or {}), "fresh": fresh}})
+            out.append(f"- 順番待ちの {q['id']} を移した" if moved else f"- 順番待ちの {q['id']} は、移す前にほかが取ったか中止したので移さない")
         return out

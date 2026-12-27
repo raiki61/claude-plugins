@@ -13,6 +13,7 @@ from deptattrs import Attrs
 import orders
 import asknew
 import askqueue
+import queues
 import relays
 import stops
 import convos
@@ -167,6 +168,76 @@ class WakeFlowQueue(FlowBase):
                 self.assertEqual(rc, 2, out)
         self.assertEqual(pathlib.Path(first["file"]).read_text(encoding="utf-8"), before)
 
+    def test_withdraw_waits_for_a_hand_on_to_settle_instead_of_closing_the_ask_under_it(self):
+        # 頼み直す間（部署を立てる数十秒）、件はどの順番待ちにも無い。そこで中止と閉じると、閉じたタスクが頼み直した先で動くか、順番待ちに戻る
+        first, _ = self.queue_two()
+
+        def hand_on(asked):
+            def send(*a):
+                rc, out = self.main(self.src, "--withdraw", first["id"])
+                self.assertEqual(rc, 2, out)
+                self.assertIn("頼み直している", out)
+                return asked
+            with mock.patch.object(orders, "send", send):
+                return self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y")[0]
+
+        def withdrawn():
+            return [r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"]
+        self.assertEqual(hand_on(asknew.Asked(2)), 2)   # 頼み直せずに戻した。終わった後の中止は、戻した件を消す
+        self.assertIsNotNone(wakequeue.find(self.inbox, first["id"]))
+        self.assertEqual(withdrawn(), [])
+        self.assertEqual(hand_on(asknew.Asked(0, first["id"], {"company": "co", "name": "調べ：先", "role": "作業"})), 0)
+        self.assertEqual(withdrawn(), [])
+        self.assertIsNone(wakequeue.find(self.inbox, first["id"]))
+
+    def meanwhile(self, change):
+        """順番待ちの件を番号で見つけた直後に、ほかの道が change（見つけた件を受ける）をした形にする（with で使う）。"""
+        real = queues.find_queued
+
+        def find(*a, **kw):
+            item, notes = real(*a, **kw)
+            change(item)
+            return item, notes
+        return mock.patch.object(queues, "find_queued", find)
+
+    def test_a_note_added_between_finding_an_ask_and_changing_it_survives_every_command(self):
+        def note(item):
+            wakequeue.edit(item, lambda now: {**now, "added": [*(now.get("added") or []), "間の足し"]})
+        first, _ = self.queue_two()
+        for typed, added in ((("--first",), 1), (("--note",), 3)):   # --note は、間の足し 2 つと自分の足し
+            with self.meanwhile(note):
+                rc, out = self.main(self.src, *typed, first["id"], *(["--text", "自分の足し"] if typed == ("--note",) else []))
+            self.assertEqual(rc, 0, out)
+            item = wakequeue.find(self.inbox, first["id"])
+            self.assertIn("front", item)
+            self.assertEqual(len(item["added"]), added)
+        with self.meanwhile(note), mock.patch.object(orders, "send", lambda *a: asknew.Asked(2)):   # 頼み直せずに戻す
+            rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(wakequeue.find(self.inbox, first["id"])["added"]), 4)
+
+    def test_a_note_on_a_queued_ask_reaches_the_department_it_is_handed_on_to(self):
+        first, _ = self.queue_two()
+        before = pathlib.Path(first["file"]).read_text(encoding="utf-8")
+        self.expect(0, self.src, "--note", first["id"], "--text", "範囲に B も足す")
+        for more in ([], ["--text", "割り振りが回した"]):   # 頼み直せずに戻したら、足しは件に残り、本文は元のまま
+            self.hand_on(1, first, "調べ：先", "b/y", *more)
+            self.assertEqual(pathlib.Path(first["file"]).read_text(encoding="utf-8"), before)
+            self.assertEqual(len(wakequeue.find(self.inbox, first["id"])["added"]), 1)
+        a, _ = self.hand_on(0, first, "調べ：先", "b/y", "--text", "割り振りが回した")
+        body = pathlib.Path(a.brief).read_text(encoding="utf-8")
+        self.assertEqual([body.count(x) for x in ("割り振りが回した", "先のタスク", "範囲に B も足す")], [1, 1, 1])
+
+    def test_an_ask_withdrawn_between_finding_it_and_changing_it_does_not_come_back(self):
+        for typed in (["--first"], ["--note"]):
+            first, _ = self.queue_two()
+            with self.meanwhile(wakequeue.pull):
+                rc, out = self.main(self.src, *typed, first["id"], *(["--text", "足し"] if typed == ["--note"] else []))
+            self.assertEqual(rc, 2, out)
+            self.assertIsNone(wakequeue.find(self.inbox, first["id"]))
+            for q in wakequeue.queued(self.inbox, self.dept_place()):
+                wakequeue.pull(q)
+
     def test_take_with_ask_does_not_put_back_an_ask_that_reached_the_new_department(self):
         # 部署の会話は起動してタスクが届いたが、窓につなげずに立てる道が 0 以外を返した。前は順番待ちに戻し、同じタスクが 2 度渡った
         first, _ = self.queue_two()
@@ -258,7 +329,7 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(rc, 0, out)
         self.assertIn("1 件", out)
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [urgent["id"], first["id"]])
-        self.assertEqual(wakequeue.take(self.inbox, self.dept_place())["id"], urgent["id"])   # 待ち受けが渡すのも先頭から
+        self.assertEqual(wakequeue.pull(wakequeue.queued(self.inbox, self.dept_place())[0])["id"], urgent["id"])   # 待ち受けが渡すのも先頭から
         (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "reordered"]
         self.assertEqual((moved["id"], moved["passed"]), (urgent["id"], [first["id"]]))
         rc, out = self.main(self.src, "--first", urgent["id"])
@@ -269,7 +340,7 @@ class WakeFlowQueue(FlowBase):
         rc, out = self.main(self.src, "--note", first["id"], "--text", "範囲に B も足す")
         self.assertEqual(rc, 0, out)
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [first["id"], urgent["id"]])   # 順は替えない
-        text = deliver.queued_text(wakequeue.take(self.inbox, self.dept_place()), "<受け手>", wake.wake_text)
+        text = deliver.queued_text(wakequeue.pull(wakequeue.queued(self.inbox, self.dept_place())[0]), "<受け手>", wake.wake_text)
         self.assertIn(first["line"], text)
         self.assertRegex(text, rf"<受け手> --deliver .*\nタスクの足しです（タスク番号 {first['id']} への、desk から。足しの番号 \S+）: 範囲に B も足す")
         (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note"]

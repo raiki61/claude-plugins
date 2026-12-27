@@ -709,7 +709,7 @@ depends_on = ["askboss", "asknew", "askqueue", "autodesk", "convos", "deliver_fr
 # orders から分けた、順番待ちのタスクを扱うコマンド（--take・--withdraw・--first。--take --ask が orders.ask を呼ぶので orders の上。タスク a1e13d）
 [[modules]]
 path = "queuecmds"
-depends_on = ["deliver_front", "deptattrs", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "orders", "ports", "queues", "roster",
+depends_on = ["deliver_front", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.wake", "orders", "ports", "queues", "roster",
     "taskclaim", "taskcore", "wakemark", "wakequeue"]
 
 [[modules]]

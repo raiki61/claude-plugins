@@ -208,7 +208,7 @@ class HookRing(HookBase):
         self.asked("c1", "調べ", self.place, other)
         self.asked("q1", "点検", other, self.place)
         self.listens(other, "点検")
-        wakequeue.take(self.inbox, self.g.git_dir(other))   # 点検が c1 を受けた（動いている）
+        wakequeue.pull(wakequeue.queued(self.inbox, self.g.git_dir(other))[0])   # 点検が c1 を受けた（動いている）
         self.assertIsNone(wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"]))
 
     def test_untie_takes_the_ask_to_a_task_named_after_its_owner_and_logs_the_ring(self):
@@ -293,7 +293,7 @@ class HookHand(HookBase):
         self.assertIsNone(self.checker()())   # 渡した物は順番待ちから消える
 
     def test_an_ask_another_department_holds_is_not_handed_until_the_claim_lets_it(self):
-        # 同じタスクに会話を 2 本立てない（my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは、順番待ちに戻して待ち、
+        # 同じタスクに会話を 2 本立てない（my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは、順番待ちに置いたまま待ち、
         # 訳はログに 1 度だけ残す。取り直すのは CLAIM_RETRY 秒ごと。取れたら渡し、取りの印を属性に書く
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
         self.put("a1")
@@ -306,7 +306,7 @@ class HookHand(HookBase):
         check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
                                    handoff=wake_handoff.Handoff(claim=claim), sight=placeattrs.Sight(now=lambda: clock[0]))
         self.assertEqual(check(), wake.HOLD)
-        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.g.git_dir(self.place))], ["a1"])   # 同じ場所に戻した
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.g.git_dir(self.place))], ["a1"])   # 順番待ちに在るまま
         clock[0] += 1
         self.assertEqual(check(), wake.HOLD)
         self.assertEqual(asked, ["a1"], "取り直すのは CLAIM_RETRY 秒ごと")
@@ -319,6 +319,26 @@ class HookHand(HookBase):
         clock[0] += wake_handoff.CLAIM_RETRY
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertEqual(self.g.worktree_attrs(self.place)["claim"], '{"ask": "a1"}')
+
+    def test_an_ask_withdrawn_while_the_waiter_claims_it_is_not_handed_and_the_claim_is_released(self):
+        # 待ち受けが先頭を見てから取るまでの間（取り〔claim〕を付けている間）に中止されたら、渡さず、付けた取りを外し、次の先頭を渡す
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0"}, self.g)
+        self.put("a1")
+        self.put("a2")
+        released = []
+
+        def claim(got, item):
+            if item["id"] == "a1":
+                wakequeue.pull(wakequeue.find(self.inbox, "a1"))
+            return "taken", f"{item['id']} の取り", None
+
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                   handoff=wake_handoff.Handoff(claim=claim, release=lambda got, item, stamp: released.append((item["id"], stamp))),
+                                   sight=placeattrs.Sight(now=lambda: 5))
+        self.assertEqual(check(), wake.HOLD)
+        self.assertEqual(released, [("a1", "a1 の取り")])
+        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a2）"))
+        self.assertEqual(len(released), 1)
 
     def test_a_handed_ask_without_a_claim_clears_the_last_claim_mark(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)

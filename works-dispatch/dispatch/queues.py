@@ -15,11 +15,6 @@ from ports import term
 from taskcore import ledger, todoview
 
 
-def queue_inbox(item):
-    """順番待ちの件のファイル（<受信箱>/queue/<場所の鍵>/<タスク番号>.json）から、その受信箱。"""
-    return os.path.dirname(os.path.dirname(os.path.dirname(item["path"])))
-
-
 def forwarded_to(ask_id, ports, cwd, companies):
     """タスク番号 ask_id が回して閉じたタスク（ログに kind forwarded の行が在る）なら、回した先をたどった、まだ終わっていないタスク番号の
     並び（ログの射影の taskcore/ledger。docs/ledger.md）。回していなければ None。ログは打った場所の会社と herdr に開いている会社の物から、
@@ -61,7 +56,7 @@ def log_taken(item, record, also=()):
     """順番待ちから取った知らせを、順番待ちの在る受信箱と依頼元の受信箱（と also の受信箱）のログに足す（中止と回した先を
     両方に残す）。記録の行なので、to は辞書にする（to が字の行は待ち受けが知らせと読み、宛先の会話を再開させる。設計の 3.1）。"""
     boss_inbox = (item.get("marks") or {}).get("boss-inbox")
-    log_each([queue_inbox(item), boss_inbox, *also], record)
+    log_each([wakequeue.inbox_of(item), boss_inbox, *also], record)
 
 
 def log_goal_link(goal, ask_id, by, ports):

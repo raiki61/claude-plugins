@@ -300,34 +300,45 @@ class _Checker:
         return _GO
 
     def _take(self):
-        """錠の中で順番待ちから次の 1 件を取り、タスクを取って（claim）属性に印を書く段。(check の答えか _GO, 取った件か None)。"""
-        got, now, told = self.got, self.sight.now, self.told
+        """錠の中で順番待ちの次の 1 件のタスクを取って（claim）から件を順番待ちから取り、属性に印を書く段。(check の答えか _GO, 取った件か None)。
+        渡すと決まるまで、件は順番待ちに置いたままにする（取ってから戻すと、その間の --withdraw と --note が件を見つけられない）。"""
+        got = self.got
         with wakemark.ask_lock(got["inbox"], got["place"]):
             # 錠の中で読み直す（上で読んだ後に、--ask が窓にタスクを打っているかもしれない）
             if wake.pending(self.sight.attrs_of(got["cwd"])):
                 return None, None
-            item = wakequeue.take(got["inbox"], got["place"])
-            if item is None:
+            waiting = wakequeue.queued(got["inbox"], got["place"])
+            if not waiting:
                 return None, None
-            # 同じタスクをほかの部署が生きた lease で取っていれば渡さず、順番待ちの同じ場所に戻して待つ（期限が切れるか、そのタスクが
-            # 閉じれば渡す）。訳はタスクごとに 1 度だけログに残す
-            if now() < self.claim_waits.get(item.get("id"), 0):   # 取れなかった件は CLAIM_RETRY 秒ごとにだけ取り直す（ログを読み直す費用）
-                wakequeue.enqueue(got["inbox"], got["place"], item)   # take は path を外して返すので、同じ置き場・同じ名前に積み直す（積んだ順も同じ）
+            claimed, stamp = self._claim(waiting[0])
+            if not claimed:
                 return wake.HOLD, None
-            answer, stamp, why = self.handoff.claim(got, item)
-            if answer == "held":
-                self.claim_waits[item.get("id")] = now() + wake_handoff.CLAIM_RETRY
-                wakequeue.enqueue(got["inbox"], got["place"], item)
-                if (item.get("id"), "claim") not in told:
-                    told.add((item.get("id"), "claim"))
-                    deliver.log(got["inbox"], {"id": item.get("id"), "kind": "held", "at": now(), "place": got["cwd"],
-                                               "session": got["session"], "detail": f"渡さずに待つ（{why}）"})
+            item = wakequeue.pull(waiting[0])
+            if item is None:   # 見てから取るまでの間に、ほかが取ったか中止した。間を置いて次の先頭を見る
+                left = stamp and self.handoff.release(got, waiting[0], stamp)
+                if left:
+                    filex.warn(f"注記: {left}")
                 return wake.HOLD, None
             # 次のタスクを受けたら、前の終わりの印は外す（終わりは、受けたタスクを済ませてから --done で印し直す）。取りの印は取れたときだけ
             # 書き、取らなかったときは前のタスクの物を消す
-            provision.mark(got["cwd"], got["root"], {**(item.get("marks") or {}), wakenames.FINISHED: None,
-                                                     "claim": stamp if answer == "taken" else None}, gitx)
+            provision.mark(got["cwd"], got["root"], {**(item.get("marks") or {}), wakenames.FINISHED: None, "claim": stamp}, gitx)
         return _GO, item
+
+    def _claim(self, head):
+        """順番待ちの先頭の件 head のタスクを取る。(渡してよいか, 取れたときに属性 company.claim に書く値か None)。同じタスクをほかの部署が
+        生きた lease で取っていれば渡さずに待つ（期限が切れるか、そのタスクが閉じれば渡す）。訳はタスクごとに 1 度だけログに残す。"""
+        got, now, told = self.got, self.sight.now, self.told
+        if now() < self.claim_waits.get(head["id"], 0):   # 取れなかった件は CLAIM_RETRY 秒ごとにだけ取り直す（ログを読み直す費用）
+            return False, None
+        answer, stamp, why = self.handoff.claim(got, head)
+        if answer != "held":
+            return True, stamp if answer == "taken" else None
+        self.claim_waits[head["id"]] = now() + wake_handoff.CLAIM_RETRY
+        if (head["id"], "claim") not in told:
+            told.add((head["id"], "claim"))
+            deliver.log(got["inbox"], {"id": head["id"], "kind": "held", "at": now(), "place": got["cwd"],
+                                       "session": got["session"], "detail": f"渡さずに待つ（{why}）"})
+        return False, None
 
     def _hand(self, item, parked, kept, followed, unrested):
         """取った件 item を渡したことをログの handed の行に残し、会話を再開させる字（保留・空にしない訳・作業場を進めた文・区切りの訳を頭に添える）を返す。"""

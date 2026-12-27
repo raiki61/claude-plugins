@@ -1,9 +1,11 @@
-"""部署ごとの順番待ち（受信箱の queue/<場所の鍵>/<タスク番号>.json）: 積む・並べる・探す・取る・移す。
+"""部署ごとの順番待ち（受信箱の queue/<場所の鍵>/<タスク番号>.json）: 積む・並べる・探す・書き換える・取る・戻す・移す。
+積まれた件を変える入口は edit・pull・put_back・move だけで、どれも 1 つの錠（changing）の中で今の件を読み直してから変える。
 渡すかどうかの決めは持たない（nodes/wake.py の watch と wake_check.py）。
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -36,7 +38,7 @@ _More = typing.TypedDict("_More", {
 class Item(_Ident, _More):
     """順番待ちの 1 件（ファイルの JSON の物）。id のほか（_More）は、積んだ版と後から足した物によって無いことがある。
 
-    積む側も渡す側も辞書のまま読み書きし、知らないフィールドも落とさずに書き戻す（put_back・move）ので、値を包み直さない TypedDict にする
+    積む側も渡す側も辞書のまま読み書きし、知らないフィールドも落とさずに書き戻す（edit・put_back・move）ので、値を包み直さない TypedDict にする
     （実行時は普通の dict と同じで、フィールドの名前は型の検査 scripts/typecheck.sh が見る）。"""
 
 
@@ -44,6 +46,9 @@ class Found(Item):
     """順番待ちから読んだ 1 件。path は読んだファイルで、取る・戻す・移すときに使う（ファイルには書かない）。"""
 
     path: str
+
+
+Change = typing.Callable[[Item], Item]   # 今の件の中身（path は無い）を受けて、書き換えた中身を返す
 
 
 @dataclasses.dataclass(frozen=True)
@@ -126,18 +131,70 @@ def find(inbox: str, ask_id: str) -> Found | None:
     return None
 
 
-def pull(item: Found) -> bool:
-    """順番待ちから、find で見つけた件を取る（ファイルを消す）。ほかが先に取っていれば False。"""
-    try:
-        os.unlink(item["path"])
-    except OSError:
-        return False
-    return True
+def inbox_of(item: Found) -> str:
+    """件のファイル（<受信箱>/queue/<場所の鍵>/<タスク番号>.json）から、その受信箱。"""
+    return os.path.dirname(os.path.dirname(os.path.dirname(item["path"])))
+
+
+@contextlib.contextmanager
+def changing(inbox: str) -> typing.Iterator[None]:
+    """受信箱 inbox の順番待ちの錠を持つ。積まれた件を書き換える・取る・移す・戻すのは、どれもこの錠の中でする（edit・pull・move・put_back）。
+    持つ間に、ほかの道が同じ件を書き換えることは無い。件を読むだけの道（queued・find）は取らない（書き込みは差し替えなので、書きかけは見えない）。
+
+    部署の錠（wakemark.ask_lock）とは別の物: 部署の錠は 1 つの部署の属性と受けているタスクを守り、件を書き換える道の一部（--withdraw・--first・
+    --note）は取らない。両方を取るときは、部署の錠を先に取る。この錠を持ったまま、この錠を取る関数を呼ばない（同じ処理の中でも待ち合う）。"""
+    with filex.lock(os.path.join(inbox, wakenames.QUEUE_DIR + filex.LOCK_SUFFIX)):
+        yield
+
+
+def edit(item: Found, change: Change) -> Found | None:
+    """find か queued で見つけた件を、その場で書き換える（並びの場所は変わらない）。change は、錠の中で読み直した今の件を受けて、新しい中身を
+    返す。見つけた後にほかが取ったか移していれば、change を呼ばずに None。書き換えた件を返す。
+
+    見つけた時の中身を書き戻さないので、見つけてから書くまでの間にほかが足した物は消えず、取った件は戻らない。形はデータベースの
+    SELECT … FOR UPDATE と同じ（ほかの書き換えを待ち、今の行を返す。消えていれば返さない。
+    https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS ）。"""
+    with changing(inbox_of(item)):
+        return _rewrite(item["path"], change)
+
+
+def _rewrite(path: str, change: Change) -> Found | None:
+    """錠の中で、path の今の件を読んで change の返す中身に書き換える（edit と move の共通の段）。無ければ None。"""
+    now = _item(path)
+    if now is None:
+        return None
+    body = change(_bare(now))
+    filex.write_json(path, body)
+    return typing.cast(Found, {**body, "path": path})
+
+
+def pull(item: Found) -> Found | None:
+    """find か queued で見つけた件を、順番待ちから取る（ファイルを消す）。取った時の中身を返す（見つけた後にほかが足した物も入る）。
+    ほかが先に取っていれば None。"""
+    with changing(inbox_of(item)):
+        now = _item(item["path"])
+        if now is None:
+            return None
+        try:
+            os.unlink(item["path"])
+        except OSError:
+            return None
+        return now
 
 
 def put_back(item: Found) -> None:
-    """pull で取った件を、同じ順番待ちの同じ場所（同じファイルの名前なので、積んだ順も同じ）に戻す。"""
-    filex.write_json(item["path"], _bare(item))
+    """pull で取った件を、同じ順番待ちの同じ場所（同じファイルの名前なので、積んだ順も同じ）に戻す。取ってから戻すまで in_hand を持つ。"""
+    with changing(inbox_of(item)):
+        filex.write_json(item["path"], _bare(item))
+
+
+@contextlib.contextmanager
+def in_hand(inbox: str, ask_id: str) -> typing.Iterator[bool]:
+    """タスク ask_id の件を手元に持つ錠を、待たずに取る。取れたかを渡す。順番待ちから取った件を、ほかへ積むか戻すまで時間のかかる道
+    （--take --ask。部署を立てる数十秒）が、取る前から終わりまで持つ。その間、件はどの順番待ちにも無いが、無くなったのではない。
+    順番待ちに無いタスクを閉じる道（--withdraw）は、この錠を取れたときだけ「無い」と決める。持つ処理が落ちれば OS が外す。"""
+    with filex.lock(os.path.join(inbox, "hands", ask_id + filex.LOCK_SUFFIX), wait=False) as got:
+        yield bool(got)
 
 
 def enqueue(inbox: str, place: str, item: Item) -> str:
@@ -150,22 +207,15 @@ def enqueue(inbox: str, place: str, item: Item) -> str:
     return path
 
 
-def move(item: Found, inbox: str, place: str, body: Item) -> str:
-    """find か queued で見つけた件を、中身を body に書き直してから、ほかの場所の順番待ちへ rename で移す（同じ受信箱の中なので、
-    件はどの時点でもどちらか 1 か所にだけ在る。途中で落ちても、2 か所に残らず、消えもしない）。移した先のパスを返す。"""
-    filex.write_json(item["path"], body)
-    path = os.path.join(queue_dir(inbox, place), f"{body['id']}.json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    os.replace(item["path"], path)
-    return path
-
-
-def take(inbox: str, place: str) -> Item | None:
-    """順番待ちの先頭を取り（ファイルを消し）、その件を返す。無ければ None。"""
-    for item in queued(inbox, place):
-        try:
-            os.unlink(item["path"])
-        except OSError:  # noqa: S112
-            continue   # ほかが先に取った
-        return _bare(item)
-    return None
+def move(item: Found, inbox: str, place: str, change: Change) -> str | None:
+    """find か queued で見つけた件を、change（edit と同じ）で書き換えてから、ほかの場所の順番待ちへ rename で移す（同じ受信箱の中なので、
+    件はどの時点でもどちらか 1 か所にだけ在る。途中で落ちても、2 か所に残らず、消えもしない）。移した先のパスを返す。見つけた後に
+    ほかが取ったか中止していれば、移さずに None。"""
+    with changing(inbox):
+        now = _rewrite(item["path"], change)
+        if now is None:
+            return None
+        path = os.path.join(queue_dir(inbox, place), f"{now['id']}.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.replace(item["path"], path)
+        return path

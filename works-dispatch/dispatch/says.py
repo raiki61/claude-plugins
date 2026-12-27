@@ -200,7 +200,7 @@ def _note_start(a, ports, cwd, out):
 def _note_queued(n, item):
     """順番待ちに在るタスクへの足し: 足しのゲートを通し、順番待ちの件の 1 行に足しを添えて積み直す。終了の値。"""
     a, ports, notes = n.a, n.caller.ports, n.survey.notes
-    bad, said = n.gates(_inbox_company(queues.queue_inbox(item), n.survey.companies, ports), None, None)
+    bad, said = n.gates(_inbox_company(wakequeue.inbox_of(item), n.survey.companies, ports), None, None)
     notes += said
     if bad:
         print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
@@ -208,14 +208,12 @@ def _note_queued(n, item):
     if a.dry_run:
         print("\n".join(notes + [f"タスク番号 {a.note} は順番待ち（{os.path.dirname(item['path'])}）に在る。渡すときの 1 行に足しを添える"]))
         return 0
-    if not wakequeue.pull(item):
-        print("\n".join(notes + [f"止めた: タスク番号 {a.note} は今ちょうど渡った。もう一度打つと、受けた部署に足しを届ける"]))
-        return 2
-    path = deliver.put(n.inbox, f"{n.id}-note.md", n.body)
-    line = n.line(path)
+    path = deliver.put(n.inbox, f"{n.id}-note.md", n.body)   # 件が指す前に書く
+    line, told = n.line(path), {"id": n.id, "file": path, "from": n.by.name or "名の無い会話", "at": ports.now()}
     # 足しの行は件の added に足し、渡す側が件の 1 行の後ろに並べる（deliver.queued_text。件の 1 行の返し方は渡す側が組む）
-    wakequeue.put_back({**item, "added": (item.get("added") or []) + [line],
-                   "notes": (item.get("notes") or []) + [{"id": n.id, "file": path, "from": n.by.name or "名の無い会話", "at": ports.now()}]})
+    if not wakequeue.edit(item, lambda now: {**now, "added": [*(now.get("added") or []), line], "notes": [*(now.get("notes") or []), told]}):
+        print("\n".join(notes + [f"止めた: タスク番号 {a.note} は、見つけた後に渡ったか、ほかの順番待ちへ移った。もう一度打つと、今の場所に足しを届ける"]))
+        return 2
     queues.log_taken(item, n.row("queued", path), also=[n.inbox])
     print("\n".join(notes + [f"足し {n.id} → タスク番号 {a.note}（順番待ちに在る）  渡すときの 1 行に添えた", f"- 本文: {path}"]))
     return 0

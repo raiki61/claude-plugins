@@ -410,7 +410,7 @@ class Watch(unittest.TestCase):
             wakequeue.enqueue(self.inbox, self.place, {"id": i, "line": i})
         self.assertEqual([x["id"] for x in wakequeue.queued(self.inbox, self.place)],
                          ["20261017-000001-aaaaaa", "20261017-000002-bbbbbb"])
-        self.assertEqual(wakequeue.take(self.inbox, self.place)["id"], "20261017-000001-aaaaaa")
+        self.assertEqual(wakequeue.pull(wakequeue.queued(self.inbox, self.place)[0])["id"], "20261017-000001-aaaaaa")
         self.assertEqual(len(wakequeue.queued(self.inbox, self.place)), 1)
 
     def test_half_written_line_waits_for_its_end(self):

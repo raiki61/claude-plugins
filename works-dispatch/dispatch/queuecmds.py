@@ -9,6 +9,7 @@ import contextlib
 import os
 import pathlib
 
+from kit import filex
 import deptattrs
 import gitx
 import orders
@@ -20,6 +21,9 @@ import wakequeue
 from nodes import deliver, provision, wake
 from ports import chat, term
 from taskcore import ledger
+
+
+GONE = "、見つけた後にほかが取ったか、ほかの順番待ちへ移した（もう一度打つと、今の場所を探し直す）"
 
 
 def take(a, ports, cwd, task):
@@ -37,26 +41,31 @@ def take(a, ports, cwd, task):
         print("\n".join(notes + [f"タスク番号 {a.take} を順番待ち（{os.path.dirname(item['path'])}）から取り、{a.ask} に頼み直す"
                                  f"（依頼元 {(item.get('marks') or {}).get('boss') or '-'} はそのまま）"]))
         return 0
-    if not wakequeue.pull(item):
-        print("\n".join(notes + [f"止めた: タスク番号 {a.take} はほかが先に取った"]))
-        return 2
-    return _ask_again(a, ports, cwd, task, item)
+    with wakequeue.in_hand(wakequeue.inbox_of(item), item["id"]) as mine:   # 頼み直す間に、--withdraw が「どこにも無い」と見て閉じないように
+        taken = wakequeue.pull(item) if mine else None
+        if taken is None:
+            print("\n".join(notes + [f"止めた: タスク番号 {a.take} は{GONE}"]))
+            return 2
+        return _ask_again(a, ports, cwd, task, taken)
 
 
 def _ask_again(a, ports, cwd, task, item):
     """順番待ちから取った item を、ほかの部署に頼み直す（--take --ask）。頼めなければ元の順番待ちに戻す。終了の値を返す。"""
     brief, body = item.get("file"), None
-    if a.text:
+    added = [x for x in item.get("added") or [] if isinstance(x, str)]
+    if a.text or added:
         try:
             body = pathlib.Path(brief).read_text(encoding="utf-8")
         except (OSError, TypeError) as e:
             wakequeue.put_back(item)
             print(f"止めた: タスク番号 {a.take} のタスクのファイルを読めないので、元の順番待ちに戻した（{e}）")
             return 2
-        # 回す側の添え書き（担当が回したこと・避けるファイルなど）を、元のタスクの本文の前に置く
+        # 回す側の添え書き（担当が回したこと・避けるファイルなど）を元のタスクの本文の前に、積んだ後の足し（--note）を後ろに置く。
+        # 足しは順番待ちの件にだけ在り、頼み直しは本文から新しいタスクを組むので、本文に移さないと回した先に届かない
+        text = "\n\n---\n\n".join([body.rstrip("\n"), "\n".join(added)]) + "\n" if added else body
         common = ports.git.common_dir(cwd)
-        brief = deliver.put(deliver.inbox_of(common) if common else queues.queue_inbox(item), f"{item.get('id')}-ask.md",
-                            deliver_front.wrap(a.text, body))
+        brief = deliver.put(deliver.inbox_of(common) if common else wakequeue.inbox_of(item), f"{item.get('id')}-ask.md",
+                            deliver_front.wrap(a.text, text) if a.text else text)
     marks = item.get("marks") or {}
     ns = argparse.Namespace(**{**vars(a), "brief": brief, "text": None, "ask_id": item.get("id"), "title": item.get("title"),
                                "from_boss": {k: v for k, v in marks.items() if k == "boss" or k.startswith("boss-")}})
@@ -73,7 +82,7 @@ def _ask_again(a, ports, cwd, task, item):
 
 
 def _put_back(item, body):
-    """順番待ちに戻す。添え書きを足した本文は元のタスクのファイルと同じ名前に書くので、body（元の本文。添え書きを足していなければ None）
+    """順番待ちに戻す。添え書きか足しを入れた本文は元のタスクのファイルと同じ名前に書くので、body（元の本文。何も入れていなければ None）
     に戻す（重ねて包まないように）。"""
     wakequeue.put_back(item)
     if body is None:
@@ -81,7 +90,7 @@ def _put_back(item, body):
     try:
         pathlib.Path(item["file"]).write_text(body, encoding="utf-8")
     except OSError as e:
-        print(f"注記: タスクのファイルを元の本文に戻せなかった（{e}）。添え書きの付いたまま順番待ちに在る")
+        print(f"注記: タスクのファイルを元の本文に戻せなかった（{e}）。添え書きか足しの入ったまま順番待ちに在る")
 
 
 def _take_here(a, ports, cwd):
@@ -119,15 +128,16 @@ def _take_locked(a, ports, cwd, common, place_dir):
     if answer == taskclaim.HELD:
         print(f"止めた: {why}")
         return 1
-    if not wakequeue.pull(item):
+    taken = wakequeue.pull(item)
+    if taken is None:
         print("\n".join([f"止めた: タスク番号 {a.take} はほかが先に取った"]
                         + [f"注記: {x}" for x in [answer == taskclaim.TAKEN and taskclaim.release(stamp, book)] if x]))
         return 2
-    provision.mark(cwd, root, {**(item.get("marks") or {}), taskclaim.ATTR: stamp if answer == taskclaim.TAKEN else None}, ports.git)
+    provision.mark(cwd, root, {**(taken.get("marks") or {}), taskclaim.ATTR: stamp if answer == taskclaim.TAKEN else None}, ports.git)
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"name": attrs.name, "role": attrs.role}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
-                      + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(item, roster.RUN, wake.wake_text)]))
+                      + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(taken, roster.RUN, wake.wake_text)]))
     return 0
 
 
@@ -145,12 +155,12 @@ def withdraw(a, ports, cwd):
         logs = queues.read_ledger(ports, cwd, companies)
         item = next((got for got in (wakequeue.find(x, a.withdraw) for x in logs.inboxes) if got), None)
     if item is None:
-        return _withdraw_stray(a, ports, cwd, logs, notes)
+        return _withdraw_stray(a, ports, cwd, companies, logs, notes)
     if a.dry_run:
         print("\n".join(notes + [f"タスク番号 {a.withdraw} を順番待ち（{os.path.dirname(item['path'])}）から中止する"]))
         return 0
     if not wakequeue.pull(item):
-        print("\n".join(notes + [f"止めた: タスク番号 {a.withdraw} はほかが先に取った"]))
+        print("\n".join(notes + [f"止めた: タスク番号 {a.withdraw} は{GONE}"]))
         return 2
     queues.log_taken(item, {"id": item.get("id"), "kind": "withdrawn", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "by": {"session": chat.session_of(ports.env), "place": cwd}})
@@ -158,21 +168,47 @@ def withdraw(a, ports, cwd):
     return 0
 
 
-def _withdraw_stray(a, ports, cwd, logs, notes):
+def _withdraw_stray(a, ports, cwd, companies, logs, notes):
     """順番待ちに無いのに、読んだログ logs（todo.Logs）の射影が開いている（順番待ち・進行中・回答待ち）と出すタスクを、中止の行を足して閉じる。
     ログに閉じる行の無いまま、順番待ちの件が消えた（--withdraw の無かった 2026-10-17 の朝に、段取りが my_notes の 6 件を手で
     動かした）か、受けた部署の作業場が結果報告せずに消えた（my_notes の 75aeee）タスクで、閉じないと --todo に開いている物として残り続ける。
-    古い行は書き換えず、行を足す（docs/ledger.md）。行には前の状態（was）と訳（why）を書く。受けた部署がまだそのタスクを受けていれば
-    （属性のタスクがその番号で、まだ結果報告していない）閉じない。確かめと書き込みは、その部署の待ち受けと同じ錠の中でする（待ち受けは
-    順番待ちの件を消してから属性を書くので、その間に確かめると、渡している最中のタスクを閉じてしまう）。"""
+    古い行は書き換えず、行を足す（docs/ledger.md）。順番待ちに無いだけでは閉じない: --take --ask が件を手元に持って頼み直している間も
+    順番待ちには無いので、手元に持つ錠（wakequeue.in_hand）を取り、その中で順番待ちとログを読み直してから決める（_close_stray）。終了の値を返す。"""
     i = a.withdraw
+    why = _not_open(logs, i)
+    if why:
+        print("\n".join(notes + [why]))
+        return 2
+    inboxes = {filex.folded(x): x for x in logs.inboxes if os.path.isdir(x)}   # 同じ受信箱の錠を、別の書き方のパスで 2 度取らない
+    with contextlib.ExitStack() as locks:
+        if not all([locks.enter_context(wakequeue.in_hand(x, i)) for x in inboxes.values()]):
+            print("\n".join(notes + [f"止めた: タスク番号 {i} は、今ほかの会話がほかの部署へ頼み直している（--take --ask）。終わってからもう一度打つ"]))
+            return 2
+        logs = queues.read_ledger(ports, cwd, companies)
+        why = _not_open(logs, i) or (f"止めた: タスク番号 {i} は、探した後に順番待ちに積まれた。もう一度打つと中止する"
+                                     if any(wakequeue.find(x, i) for x in logs.inboxes) else None)
+        if why:
+            print("\n".join(notes + [why]))
+            return 2
+        return _close_stray(a, ports, cwd, logs, notes)
+
+
+def _not_open(logs, i):
+    """ログ logs の射影で、タスク i が開いていなければ、中止できない訳の行。開いていれば None。"""
     t = ledger.build(logs.rows)["tasks"].get(i)
     if t is None:
-        print("\n".join(notes + [f"止めた: タスク番号 {i} はどの順番待ちにも、読んだログにも無い（短い 6 桁でなく、長いタスク番号で渡す）"]))
-        return 2
+        return f"止めた: タスク番号 {i} はどの順番待ちにも、読んだログにも無い（短い 6 桁でなく、長いタスク番号で渡す）"
     if t["state"] not in ("queued", "working", "waiting"):
-        print("\n".join(notes + [f"止めた: タスク番号 {i} はどの順番待ちにも無く、ログではもう閉じている（{t['label']}）"]))
-        return 2
+        return f"止めた: タスク番号 {i} はどの順番待ちにも無く、ログではもう閉じている（{t['label']}）"
+    return None
+
+
+def _close_stray(a, ports, cwd, logs, notes):
+    """どの順番待ちにも手元にも無いと確かめたタスクに、中止の行を足す。行には前の状態（was）と訳（why）を書く。受けた部署がまだそのタスクを
+    受けていれば（属性のタスクがその番号で、まだ結果報告していない）閉じない。確かめと書き込みは、その部署の待ち受けと同じ錠の中でする
+    （待ち受けは順番待ちの件を消してから属性を書くので、その間に確かめると、渡している最中のタスクを閉じてしまう）。終了の値を返す。"""
+    i = a.withdraw
+    t = ledger.build(logs.rows)["tasks"][i]
     place = ledger.received_at(logs.rows, i)
     there = bool(place) and os.path.isdir(place)
     common = ports.git.common_dir(place) if there else None
@@ -207,10 +243,9 @@ def first(a, ports, cwd):
     if a.dry_run:
         print("\n".join(notes + [f"タスク番号 {a.first} を順番待ち（{os.path.dirname(item['path'])}）の先頭に回す（{len(passed)} 件を追い越す）"]))
         return 0
-    if not wakequeue.pull(item):
-        print("\n".join(notes + [f"止めた: タスク番号 {a.first} はほかが先に取った"]))
+    if not wakequeue.edit(item, lambda now: {**now, "front": ports.now()}):
+        print("\n".join(notes + [f"止めた: タスク番号 {a.first} は{GONE}"]))
         return 2
-    wakequeue.put_back({**item, "front": ports.now()})
     queues.log_taken(item, {"id": item.get("id"), "kind": "reordered", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "passed": passed, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join(notes + [f"タスク番号 {a.first} を順番待ちの先頭に回した（{len(passed)} 件" + (f"〔{'・'.join(passed)}〕" if passed else "")

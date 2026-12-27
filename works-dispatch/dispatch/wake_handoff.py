@@ -353,15 +353,25 @@ CLAIM_RETRY = 60
 
 
 def claim_item(got, item):
-    """順番待ちから取った件 item のタスクを、この部署（clone とブランチ）が取る（taskclaim.take。同じタスクに会話を 2 本立てない。
+    """順番待ちの先頭の件 item のタスクを、この部署（clone とブランチ）が取る（taskclaim.take。同じタスクに会話を 2 本立てない。
     my_notes のタスク f0e56a）。(答え〔taskclaim の TAKEN・HELD・SKIP の字〕, 属性 company.claim に書く値, 訳の文)。取りの仕組みが
     動かなければ、取らずに渡す答え。"""
     try:
         import taskclaim   # 待ち受けが渡すときだけ要る。フックが読み込む物を増やさないため、ここで読む
-        return taskclaim.take(item.get("id"), got["root"], gitx.branch(got["cwd"]),
-                              taskclaim.Book([got["inbox"], (item.get("marks") or {}).get("boss-inbox")], gitx))
+        return taskclaim.take(item.get("id"), got["root"], gitx.branch(got["cwd"]), _claim_book(taskclaim, got, item))
     except Exception as e:   # noqa: BLE001（取りの仕組みの外れで、タスクを渡すのを止めない）
         return "skip", None, f"タスクを取れなかった（{e}）。取らずに渡す"
+
+
+def release_item(got, item, stamp):
+    """claim_item が取った（属性に書く値 stamp）のに、件 item をほかに取られて渡せなかったとき、取りを外す（taskclaim.release。外せなければ訳の文）。"""
+    import taskclaim   # claim_item と同じ
+    return taskclaim.release(stamp, _claim_book(taskclaim, got, item))
+
+
+def _claim_book(taskclaim, got, item):
+    """件 item のタスクの取りを読み書きする台帳（受けた会社と頼んだ会社の受信箱）。"""
+    return taskclaim.Book([got["inbox"], (item.get("marks") or {}).get("boss-inbox")], gitx)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -369,9 +379,10 @@ class Handoff:
     """次のタスクを渡す前に、この部署を整える口（wake_check の段が呼ぶ）。key_of は会社の形の今の model・effort を読む口（起動し直すかを
     restart_due と move_due が決める）、follow は always の部署の作業場をメインブランチの先頭へ進める口（follow_main。(席, 属性) を受け、渡す字に添える
     文か None を返す）、lag は会話の裏の処理が動いていて進めないときに代わりに呼ぶ口（lag_note。同じ形）、claim は渡す前にタスクを取る口
-    （claim_item。ほかの部署が生きた lease を持てば渡さずに待つ）。"""
+    （claim_item。ほかの部署が生きた lease を持てば渡さずに待つ）、release は取った後に渡せなかったときに外す口（release_item）。"""
 
     key_of: typing.Callable = roleshape.launch_key
     follow: typing.Callable = follow_main
     lag: typing.Callable = lag_note
     claim: typing.Callable = claim_item
+    release: typing.Callable = release_item

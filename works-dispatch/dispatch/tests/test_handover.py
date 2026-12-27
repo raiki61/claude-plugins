@@ -250,12 +250,30 @@ class Handover(unittest.TestCase):
         both = [q["id"] for q in wakequeue.queued(self.inbox, self.desk_place)] + [q["id"] for q in wakequeue.queued(self.inbox, self.office_place)]
         self.assertEqual(sorted(both), ["q1", "q2"])   # どの件も 1 か所にだけ在る
         self.assertEqual(wakequeue.find(self.inbox, "q1")["path"], wakequeue.queued(self.inbox, self.office_place)[0]["path"])
-        self.assertEqual(wakequeue.take(self.inbox, self.office_place)["id"], "q1")   # 後継の待ち受けが落ちた後に q1 を渡した
+        self.assertEqual(wakequeue.pull(wakequeue.queued(self.inbox, self.office_place)[0])["id"], "q1")   # 後継の待ち受けが落ちた後に q1 を渡した
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])   # q1 を 2 度積まない
         self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
         self.assertEqual(sorted(r["id"] for r in self.rows(wake.QUEUED) if r.get(handover.KIND)), ["q1", "q2"])
+
+    def test_an_ask_withdrawn_and_a_note_added_while_the_queue_moves_are_kept(self):
+        # 順番待ちを読んでから 1 件ずつ移すまでの間に、q1 が中止され、q2 に足しが付いた
+        self.queue("q1")
+        self.queue("q2")
+        real, seen = wakequeue.move, []
+
+        def meanwhile(q, *a):
+            if not seen:
+                wakequeue.pull(wakequeue.find(self.inbox, "q1"))
+                wakequeue.edit(wakequeue.find(self.inbox, "q2"), lambda now: {**now, "added": ["足し"]})
+            seen.append(q["id"])
+            return real(q, *a)
+        with mock.patch.object(wakequeue, "move", meanwhile):
+            self.run_handover(0)
+        self.assertEqual(seen, ["q1", "q2"])
+        self.assertEqual([(q["id"], q["added"]) for q in wakequeue.queued(self.inbox, self.office_place)], [("q2", ["足し"])])
+        self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
 
     def run_handover(self, code):
         """--handover 段取り を打ち、終わりの値が code なのを確かめる。出力。"""

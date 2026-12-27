@@ -172,7 +172,7 @@
 - `dispatch/wakenames.py`: 受信箱の置き場の名前（`WAKE_DIR`・`QUEUE_DIR`・`LOG`）・場所の鍵（`key`）・部署と窓口の属性の名前（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）・宛先の作り方（`address`・`addresses`）・機械が打った字の控えの値（`typed_mark`）と、入力フィールドに残った字が機械の物かの見分け（`own_typed`）。ファイルは読み書きしない。
 - `dispatch/wakestate.py`: 受信箱の `wake/` の控え（keepalive・compact の判断・裏の処理を残したターン・席の空いた待ち受け〔窓口の席が空いた本社で、席に付いていない会話に張る待ち受け。`wake_vacant.py`〕）と、ログを読んだ所（`.pos`・`.bad`）の読み書き。`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）もここ（読むのが控えだけなので）。
 - `dispatch/wakemark.py`: 待ち受けの印（`claim`・`release`）、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。
-- `dispatch/wakequeue.py`: 部署ごとの順番待ち（`enqueue`・`queued`・`take`・`move`）。
+- `dispatch/wakequeue.py`: 部署ごとの順番待ち（`enqueue`・`queued`・`find`・`edit`・`pull`・`put_back`・`move`）。積まれた件を変える 4 つ（`edit`・`pull`・`put_back`・`move`）は、受信箱ごとに 1 つの錠（`changing`。`queue.lock`）を持ち、その中で件を読み直してから変える。見つけた時の中身を書き戻さないので、見つけてから変えるまでの間にほかのコマンドが中止・足し・並べ替えをしても、中止したタスクは戻らず、足しは消えない（データベースの `SELECT … FOR UPDATE` と同じ形。https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS ）。`--take --ask` のように、件を取ってから積み直すまで時間のかかる道は、その間 `in_hand` の錠を持つ（`--withdraw` が、手元に在る件を無くなった物と見て閉じない）。件に付いた足し（`added`）は、頼み直すタスクの本文の後ろに移して回した先へ渡す。取る順は `in_hand`・タスクの錠（`ask_lock`）・`changing`。
 - `nodes/wake.py` に残るのは、待ち受けの本体（`watch`）・知らせ（`notice`・`mine`・`wake_text`）・check の返り `HOLD`・間（`POLL`・`BEAT`・`GRACE`）・順番待ちが止まったかの見立て（`stalled`・`wait_blocks`・`held`）・切り離す殻（`detached`）。
 
 ### 一覧の回の部署の扱い
