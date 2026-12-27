@@ -59,9 +59,9 @@ check_unused() {
     while IFS= read -r -d '' f; do body+=("$f"); done < <(python_bodies)
     "${vulture[@]}" --config vulture.toml "${body[@]}"
 }
-# 設定が見ない試験のファイルも渡るので、見ないという警告は出させない
+# 設定が見ない試験のファイルも渡るので、見ないという警告は出させない。設定を名指すのは、下のフォルダに置かれた別の設定に替わらないようにするため
 check_js_functions() {
-    git ls-files -z -- '*.js' '*.mjs' '*.cjs' | xargs -0 npx -y "$ESLINT" --no-warn-ignored
+    git ls-files -z -- '*.js' '*.mjs' '*.cjs' | xargs -0 npx -y "$ESLINT" --config eslint.config.mjs --no-warn-ignored
 }
 # 当たりの無いときの集計の表は出さない（軽い検査の出力を短く保つ）
 check_copies() {

@@ -15,7 +15,7 @@ const line = (key) => {
 
 export default [
   // 試験のファイル（ruff.toml・.jscpd.json の同じ形の glob と揃える）
-  { ignores: ["**/tests/**", "**/test/**", "**/test_*"] },
+  { ignores: ["**/tests/**", "**/test/**", "**/test_*.{js,mjs,cjs}"] },
   {
     rules: {
       complexity: ["error", line("max-complexity")],
