@@ -16,8 +16,9 @@ except ImportError:   # 3.10 以前(works-dispatch の頭書きを TOML とし�
     tomllib = None
 
 import coldread_common
-from coldread_common import _git, _locked, _lost, READER_LOG, READER_NOTICES, READER_TIMEOUT, STATE_DIR
-from coldread_log import _expiry, _rotate, GATE_VERSION
+from coldread_lib import git_bytes, json_lines, locked, rotate, write_private
+from coldread_common import _lost, READER_LOG, READER_NOTICES, READER_TIMEOUT, STATE_DIR
+from coldread_log import _expiry, GATE_VERSION, LOG_MAX
 from coldread_verdict import reader_reply, ReaderAuth, ReaderShape
 
 
@@ -36,7 +37,7 @@ def reader_source(payload=None, cwd=None, branch=None):
     cwd = cwd or payload.get("cwd") or os.getcwd()
     try:
         # 属性が無い(git config は 1 で終わる)・git の外・時間切れは、どれも空の属性(会社への帰属は欠測として残す)
-        listed = _git(["config", "--null", "--get-regexp", r"^company\."], cwd)
+        listed = git_bytes(["config", "--null", "--get-regexp", r"^company\."], cwd)
         attrs = dict(item.split("\n", 1) for item in _child_text(listed).split("\0") if "\n" in item)
         if not attrs and branch:
             # --land の一時の作業場は部署属性を持たない。既存のブランチ検出で1本に決まった元の作業場だけを使う。
@@ -45,7 +46,7 @@ def reader_source(payload=None, cwd=None, branch=None):
                 return reader_source(payload, cwd=matches[0])
         source.update(department=attrs.get("company.name"), request_id=attrs.get("company.ask"))
         source["writer_session_id"] = source["writer_session_id"] or attrs.get("company.session")
-        common = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
+        common = git_bytes(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
         if common is not None:
             root = os.path.dirname(_child_text(common).strip())
             source["company"] = os.path.basename(root)
@@ -61,7 +62,7 @@ def reader_source(payload=None, cwd=None, branch=None):
 
 def _branch_worktrees(branch, cwd):
     """ブランチ branch を出している作業場のパスの列(git worktree list から)。"""
-    listed = _git(["worktree", "list", "--porcelain", "-z"], cwd)
+    listed = git_bytes(["worktree", "list", "--porcelain", "-z"], cwd)
     matches = []
     for record in _child_text(listed or b"").split("\0\0"):
         fields = dict(item.split(" ", 1) for item in record.split("\0") if " " in item)
@@ -72,9 +73,9 @@ def _branch_worktrees(branch, cwd):
 
 def _company_toml(root, cwd):
     """会社の形(company.toml)の中身のバイト列。origin の既定のブランチの版、無ければ本体の clone の版、works-dispatch の設定の
-    companies/ の版の順に探し、最初に在る物。どれも無ければ None。読めない(OSError)・字の崩れ(ValueError)の例外はここで捕まえず、呼ぶ側(reader_source)が捕まえる(git の失敗と時間切れは _git が None にする)。"""
-    head = _git(["symbolic-ref", "refs/remotes/origin/HEAD"], cwd)
-    text = _git(["show", head.decode().strip() + ":.claude/company.toml"], cwd) if head else None
+    companies/ の版の順に探し、最初に在る物。どれも無ければ None。読めない(OSError)・字の崩れ(ValueError)の例外はここで捕まえず、呼ぶ側(reader_source)が捕まえる(git の失敗と時間切れは git_bytes が None にする)。"""
+    head = git_bytes(["symbolic-ref", "refs/remotes/origin/HEAD"], cwd)
+    text = git_bytes(["show", head.decode().strip() + ":.claude/company.toml"], cwd) if head else None
     if text is None:
         settings = os.path.dirname(os.path.expanduser(os.environ.get("WORKS_DISPATCH_CONFIG") or DISPATCH_CONFIG))
         places = [os.path.join(root, ".claude", "company.toml"),
@@ -251,6 +252,12 @@ def _meter_number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 and (not isinstance(value, float) or math.isfinite(value)) else None
 
 
+def _usage_lost(what, exc):
+    """使用量の記録の読み書きが崩れたことを、標準エラー(_lost)に加えて、検査の結果の知らせ(READER_NOTICES)にも載せる。"""
+    READER_NOTICES.add("読み手の使用量記録の保存・ロック・ローテーションに失敗した。検査結果は返すが、使用量に欠測・重複・記録の消失がありうる。持ち主にこの失敗を1行で伝えること。")
+    _lost(what, exc)
+
+
 def _reader_measure(proc, call, started, status):
     """公開するのは識別子と使用量の許可リストだけ。欠測は null、例外や結果の本文は保存しない。"""
     try:
@@ -286,13 +293,11 @@ def _reader_measure(proc, call, started, status):
                total_cost_usd=_meter_number(result.get("total_cost_usd")))
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
-        _rotate(READER_LOG)
-        with _locked(READER_LOG):
-            fd = os.open(READER_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as f:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        rotate(READER_LOG, LOG_MAX, _usage_lost)
+        with locked(READER_LOG, _usage_lost):
+            write_private(READER_LOG, json_lines([row]), append=True)
     except OSError as exc:
-        _lost("読み手の使用量を記録できない(%s)" % READER_LOG, exc)
+        _usage_lost("読み手の使用量を記録できない(%s)" % READER_LOG, exc)
 
 
 def _reader_attempt(argv, prompt, timeout, call, env=None, note=None, redirected=False):

@@ -6,7 +6,8 @@ import os
 import re
 import time
 
-from coldread_common import _lost, _read_dict, DENY_STREAK_WINDOW, STATE_DIR
+from coldread_lib import read_dict, remove_file, write_private
+from coldread_common import _lost, DENY_STREAK_WINDOW, STATE_DIR
 from coldread_dispatch import owner_view, sent_digests
 from coldread_classify import DISPATCH_SUB
 from coldread_log import GATE_VERSION, same_post
@@ -47,7 +48,7 @@ def _round_path(session, target):
 
 def load_round(session, target, fp):
     """同じ投稿の前の回の記録({round, body, found, fp, t, v})。無い・古い・別の版の・本文が似ていない(別の投稿)なら None。"""
-    prev = _read_dict(_round_path(session, target))
+    prev = read_dict(_round_path(session, target))
     if not (prev is not None and isinstance(prev.get("t"), (int, float)) and isinstance(prev.get("body"), str)
             and isinstance(prev.get("found"), dict) and isinstance(prev.get("round"), int)):
         return None   # 壊れた記録は無いものとして、1 回目の読み方に戻る
@@ -68,21 +69,14 @@ def save_round(session, target, fp, body, found, round_no):
                     os.remove(path)
             except OSError:  # noqa: S110
                 pass   # 消せない古い記録が 1 つ在っても、この回の記録は書く
-        fd = os.open(_round_path(session, target), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # 本文を持つので本人だけが読める
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"round": round_no, "t": now, "v": GATE_VERSION, "fp": fp, "body": body, "found": found}, f,
-                      ensure_ascii=False)
+        write_private(_round_path(session, target), json.dumps(   # 本文を持つので本人だけが読める
+            {"round": round_no, "t": now, "v": GATE_VERSION, "fp": fp, "body": body, "found": found}, ensure_ascii=False))
     except OSError as exc:
         _lost("回の記録を書けない", exc)   # 記録できなくても検査は続く(次の回が 1 回目の読み方に戻るだけ)
 
 
 def drop_round(session, target):
-    try:
-        os.remove(_round_path(session, target))
-    except FileNotFoundError:  # noqa: S110
-        pass   # 回の記録の無い(1 回目で通った)投稿
-    except OSError as exc:
-        _lost("回の記録を消せない", exc)
+    remove_file(_round_path(session, target), _lost, "回の記録を消せない")   # 1 回目で通った投稿は記録が無い
 
 
 class _Picked:

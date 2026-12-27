@@ -105,7 +105,8 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
 
 中身は役目ごとに隣の coldread_*.py に分けてある(このファイルは入口で、フックと手で打つコマンドが起動する)。並びは読む向きの順で、
 後ろの物は前の物だけを読む(循環しない。向きは gates/tach.toml に書き、CI の Tach が見る):
-  coldread_common       記録と状態の置き場・帳面のロック・失敗の知らせ・git の呼び方
+  coldread_lib          OS のファイルと git の扱い(ロック・原子的な書き込み・控えと記録の読み書き・git の呼び方)
+  coldread_common       記録と状態の置き場・上限と時間切れの値・失敗の知らせ
   coldread_lex          シェルの字を読む下回り(本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み)
   coldread_subst        $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け
   coldread_shield       ヒアドキュメントの盾(本文を印に替える)と $'…' の書き直し
@@ -157,7 +158,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # 部品は、この入口を読み込むたびに読み直す。1 つのプロセスで入口を 2 度読む(試験が別の置き場の写しを読むなど)と、前に読んだ
 # 部品(別の置き場の物や、値を差し替えた物)を使い回してしまうため。1 本のファイルだった頃と同じく、読み込みごとに別の中身にする。
-_PART_NAMES = ("coldread_common", "coldread_lex", "coldread_subst", "coldread_shield", "coldread_normalize",
+_PART_NAMES = ("coldread_lib", "coldread_common", "coldread_lex", "coldread_subst", "coldread_shield", "coldread_normalize",
                "coldread_shell", "coldread_dispatch", "coldread_heads", "coldread_values", "coldread_ghargs",
                "coldread_classify", "coldread_screen", "coldread_bodyenv", "coldread_bodywriters", "coldread_bodyfiles",
                "coldread_body", "coldread_log", "coldread_verdict", "coldread_reader", "coldread_doc_state",
@@ -168,6 +169,7 @@ for _name in _PART_NAMES:
     sys.modules.pop(_name, None)
 del _name
 
+import coldread_lib  # noqa: E402
 import coldread_common  # noqa: E402
 import coldread_lex  # noqa: E402
 import coldread_subst  # noqa: E402
@@ -202,7 +204,7 @@ import coldread_post  # noqa: E402
 import coldread_branchmarks  # noqa: E402
 import coldread_branch  # noqa: E402
 
-_PARTS = (coldread_common, coldread_lex, coldread_subst, coldread_shield, coldread_normalize, coldread_shell,
+_PARTS = (coldread_lib, coldread_common, coldread_lex, coldread_subst, coldread_shield, coldread_normalize, coldread_shell,
           coldread_dispatch, coldread_heads, coldread_values, coldread_ghargs, coldread_classify, coldread_screen,
           coldread_bodyenv, coldread_bodywriters, coldread_bodyfiles, coldread_body, coldread_log, coldread_verdict,
           coldread_reader, coldread_doc_state, coldread_doc_writes, coldread_doc_base, coldread_doc_excerpt,

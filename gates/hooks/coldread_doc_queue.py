@@ -3,7 +3,8 @@
 import os
 import time
 
-from coldread_common import _locked, _lost, _replace_text
+from coldread_lib import locked, remove_file, replace_text
+from coldread_common import _lost
 from coldread_log import log_line
 from coldread_doc_state import DOC_LOG, DOC_PENDING_LOCK, DOC_STOP_TIMEOUT, _forget
 
@@ -62,7 +63,7 @@ def _swap_in(pending, claim):
     lines = []
     try:
         # 書き足す口(docs_record)と同じロックで替える。開いてから書くまでの間に替えると、書いた行が読み終えた読みかけに落ちる
-        with _locked(DOC_PENDING_LOCK):
+        with locked(DOC_PENDING_LOCK, _lost):
             os.replace(pending, claim)
         os.utime(claim)
         with open(claim, encoding="utf-8") as f:
@@ -111,7 +112,7 @@ def _absorb(claim, lines, left):
     for took, old, got in left:   # 読み終えた中身は覚えたままなので、パスを足しても読み直さない
         lines += _claim_parts(got)[0]
     try:
-        _replace_text(claim, "".join(line + "\n" for line in lines))
+        replace_text(claim, "".join(line + "\n" for line in lines))
     except OSError as exc:
         _lost("残った読みかけを取り戻せない(%s)" % claim, exc)
         return False
@@ -126,9 +127,4 @@ def _absorb(claim, lines, left):
 
 
 def _drop_claim(claim):
-    try:
-        os.remove(claim)
-    except FileNotFoundError:  # noqa: S110
-        pass   # もう消えている: 消す物は無い
-    except OSError as exc:
-        _lost("読みかけを消せない(%s。次の終わりにもう一度読む)" % claim, exc)
+    remove_file(claim, _lost, "読みかけを消せない(%s。次の終わりにもう一度読む)" % claim)

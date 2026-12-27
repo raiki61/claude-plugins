@@ -12,13 +12,13 @@ g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 log = str(work / "x.log")
 g.LOG_MAX = 1000
-locked, real = [], g._locked
+locked, real = [], g.locked
 @contextlib.contextmanager
-def spy(path):
+def spy(path, warn):
     locked.append(path)
-    with real(path):
+    with real(path, warn):
         yield
-g._locked = spy
+g.locked = spy
 for i in range(100):
     g.log_line(log, "line %03d %s" % (i, "x" * 20))
 assert os.path.getsize(log) <= 1000 + 60 and os.path.exists(log + ".1"), (os.path.getsize(log), os.path.exists(log + ".1"))

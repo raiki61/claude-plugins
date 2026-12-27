@@ -9,7 +9,8 @@ import shutil
 import sys
 import time
 
-from coldread_common import _git_text, _locked, _lost, READER_NOTICES
+from coldread_lib import git_text, locked
+from coldread_common import _lost, READER_NOTICES
 from coldread_log import _expiry_lines, _version_once, log_line
 from coldread_verdict import demote, INLINE_MAX, model_notices, notices, quote_parts
 from coldread_reader import READER_SOURCE, reader_source
@@ -196,7 +197,7 @@ def _put_back(session, agent, where, bases, later, who):
         _keep_base(where, path, {"text": bases[path]} if bases.get(path) is not None else {})
     pending = _pending(session, agent)
     try:
-        with _locked(DOC_PENDING_LOCK), open(pending, "a", encoding="utf-8") as f:
+        with locked(DOC_PENDING_LOCK, _lost), open(pending, "a", encoding="utf-8") as f:
             f.write("".join(path + "\n" for path, _, _, _ in later))
     except OSError as exc:
         _lost("読みきれない文書を待ちの一覧に戻せない(%s。書き直すまで読まれない)" % pending, exc)
@@ -252,7 +253,7 @@ def _doc_key(path, tops):
     real = os.path.realpath(path)
     d = os.path.dirname(real)
     if d not in tops:
-        got = (_git_text(["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], d) or "").split("\n")
+        got = (git_text(["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], d) or "").split("\n")
         tops[d] = (os.path.realpath(got[0]), os.path.realpath(got[1])) if len(got) > 1 and got[0] and got[1] else None
     if not tops[d]:
         return real

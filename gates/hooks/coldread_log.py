@@ -1,4 +1,4 @@
-"""coldread-gate.py の部品: 記録の書き方(ローテーション・末尾の読み)・続けて止まった回数・同じ投稿の見分け(指紋)・
+"""coldread-gate.py の部品: 記録の書き方・続けて止まった回数・同じ投稿の見分け(指紋)・
 入っている版との違いの知らせ・アカウントの期限の知らせ。"""
 import json
 import os
@@ -6,7 +6,8 @@ import threading
 import time
 from vendor import claude_auth
 
-from coldread_common import _locked, _lost, _read_dict, _replace_text, _safe, DENY_LOG, DENY_STREAK_WINDOW, STATE_DIR
+from coldread_lib import drop_oldest, locked, read_dict, replace_text, rotate, safe_name, tail_lines
+from coldread_common import _lost, DENY_LOG, DENY_STREAK_WINDOW, STATE_DIR
 
 
 # 1 本のログの上限(バイト)。超えたら <名前>.1 に替えて新しく書き始める(前の .1 は消える)。上限が無かった頃は、
@@ -15,51 +16,15 @@ from coldread_common import _locked, _lost, _read_dict, _replace_text, _safe, DE
 LOG_MAX = 2 << 20
 
 
-def _rotate(path):
-    """path が LOG_MAX を超えていたら <path>.1 に替える。替えるかはロックの中で測り直して決める(並ぶ口が同時に超えたのを見て
-    続けて替えると、先の口が替えた後の短い記録を後の口がまた .1 に替え、前の .1 の中身が消える)。替えられなくても書き足しは続ける。"""
-    try:
-        if os.path.getsize(path) <= LOG_MAX:
-            return
-        with _locked(path):
-            if os.path.getsize(path) > LOG_MAX:
-                os.replace(path, path + ".1")
-    except FileNotFoundError:  # noqa: S110
-        pass   # ほかの口が先に替えたか消した: 替える物が無い
-    except OSError as exc:
-        _lost("記録を回せない(%s。書き足しは続ける)" % path, exc)
-
-
-def _drop_oldest(folder, keep):
-    """folder の中を、新しい keep 個を残して古い順に消す。"""
-    for e in sorted(os.scandir(folder), key=lambda e: e.stat().st_mtime)[:-keep]:
-        os.remove(e.path)
-
-
 def log_line(path: str, text: str) -> None:
     """path の置き場のフォルダも作る(searchgate・waitgate・destgate の記録は coldread と別のフォルダに在る)。"""
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        _rotate(path)
+        rotate(path, LOG_MAX, _lost)
         with open(path, "a", encoding="utf-8") as f:
             f.write("%s\t%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), text))
     except OSError as exc:
         _lost("記録を書けない(%s)" % path, exc)
-
-
-def tail_lines(path, n, chunk=256 << 10):
-    """path の最後の n 行(行末は外す)。末尾の chunk バイトだけを読む(途中から読んだ最初の欠けた行は捨てる)。
-    バイトで読むので、行末は字で読むときのように \n にそろわない。Windows で書いた記録の行末 \r\n の \r も外す(残すと、行の
-    最後の列の値が \r 付きになり、deny_streak が同じ書き手の行を数えない)。"""
-    with open(path, "rb") as f:
-        f.seek(0, os.SEEK_END)
-        start = max(0, f.tell() - chunk)
-        f.seek(start)
-        data = f.read()
-    lines = [line.rstrip("\r") for line in data.decode("utf-8", errors="replace").split("\n")]   # splitlines は \x0c なども切る
-    if lines and not lines[-1]:
-        lines.pop()   # 最後の行末の後の空
-    return (lines[1:] if start else lines)[-n:]
 
 
 def _deny_row(line):
@@ -145,7 +110,7 @@ def plugin_version():
     """このプラグインの版。plugin.json に version が在ればそれ、無ければ置き場(~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>)の
     フォルダの名前(版を書かないプラグインは commit の SHA が入る。https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version )。
     置き場の外(clone から直に読む --plugin-dir など)は "?"。"""
-    got = (_read_dict(os.path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json")) or {}).get("version")
+    got = (read_dict(os.path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json")) or {}).get("version")
     if got:
         return str(got)
     in_cache = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(PLUGIN_DIR)))) == "cache"
@@ -202,7 +167,7 @@ def installed_elsewhere():
     cache = os.path.dirname(os.path.dirname(os.path.dirname(here)))
     if os.path.basename(cache) != "cache":
         return None
-    installed = _read_dict(os.path.join(os.path.dirname(cache), "installed_plugins.json"))
+    installed = read_dict(os.path.join(os.path.dirname(cache), "installed_plugins.json"))
     if installed is None:
         return None
     entries = installed.get("plugins") or {}
@@ -245,7 +210,7 @@ def _version_once(session):
     note = "持ち主に 1 行で伝える: " + VERSION_NOTE
     try:
         os.makedirs(VERSION_TOLD, exist_ok=True)
-        os.close(os.open(os.path.join(VERSION_TOLD, "%s-%s" % (_safe(session)[:64], _safe(_INSTALLED)[:32])),
+        os.close(os.open(os.path.join(VERSION_TOLD, "%s-%s" % (safe_name(session)[:64], safe_name(_INSTALLED)[:32])),
                          os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     except FileExistsError:
         return ""
@@ -253,7 +218,7 @@ def _version_once(session):
         _lost("版のずれを伝えた印を置けない(%s。次の終わりにも伝える)" % VERSION_TOLD, exc)
         return note
     try:
-        _drop_oldest(VERSION_TOLD, VERSION_TOLD_KEEP)
+        drop_oldest(VERSION_TOLD, VERSION_TOLD_KEEP)
     except OSError:  # noqa: S110
         pass   # 古い印を消せなければ次の回にまた消す
     return note
@@ -289,13 +254,13 @@ def _expiry_lines(today=None):
         due = [svc for svc, note in sorted(_EXPIRY.items()) if note and svc not in _EXPIRY_SHOWN]
         if due:
             today = today or time.strftime("%Y-%m-%d")
-            with _locked(EXPIRY_TOLD):
-                told = _read_dict(EXPIRY_TOLD, "期限を知らせた日を読めない(%s。今日も知らせる)" % EXPIRY_TOLD) or {}
+            with locked(EXPIRY_TOLD, _lost):
+                told = read_dict(EXPIRY_TOLD, _lost, "期限を知らせた日を読めない(%s。今日も知らせる)" % EXPIRY_TOLD) or {}
                 for svc in due:
                     _EXPIRY_SHOWN[svc] = None if told.get(svc) == today else _EXPIRY[svc]
                     told[svc] = today
                 try:
-                    _replace_text(EXPIRY_TOLD, json.dumps(told, ensure_ascii=False))
+                    replace_text(EXPIRY_TOLD, json.dumps(told, ensure_ascii=False))
                 except OSError as exc:
                     _lost("期限を知らせた日を書けない(%s。次の起動でも知らせる)" % EXPIRY_TOLD, exc)
         return [note for _, note in sorted(_EXPIRY_SHOWN.items()) if note]

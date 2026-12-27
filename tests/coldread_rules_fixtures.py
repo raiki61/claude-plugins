@@ -155,7 +155,7 @@ def branch_run(fail_rel):
 
     def git_stub(args, cwd=None, *rest, **kw):
         return WORK.encode() if args[:2] == ["rev-parse", "--show-toplevel"] else None
-    with patched(_git=git_stub, _branch_docs=lambda root, base: ("0" * 40, docs),
+    with patched(git_bytes=git_stub, _branch_docs=lambda root, base: ("0" * 40, docs),
                  _branch_where=lambda root, mb, *a, **k: (None, None, "b"), _generated=lambda paths: set(),
                  _moved_lines=lambda root, mb: set(), doc_excerpt=lambda *a, **k: None, _last_path=lambda *a, **k: None,
                  _branch_verdict=verdict, _remember=lambda d: remembered.extend(d),

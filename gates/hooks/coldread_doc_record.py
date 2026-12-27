@@ -6,7 +6,8 @@ import re
 import stat
 import time
 
-from coldread_common import _git, _git_text, _locked, _lost, _read_dict, _replace_text, _safe
+from coldread_lib import git_bytes, git_text, locked, read_dict, replace_text, safe_name
+from coldread_common import _lost
 from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_PENDING_LOCK, DOC_SNAP_KEEP, docs_off, _ledger, _note, _pending, _role, _who
 from coldread_doc_writes import _named, _tool_docs, _written_by_command
 from coldread_doc_base import _base_dir, _base_file, _keep_base, _prune_bases, _rev_entry
@@ -26,7 +27,7 @@ DOC_SNAP_DIR = os.path.join(DOC_DIR, "snap")
 
 def _git_docs(root):
     """git の作業ツリー root の変更一覧(追跡外も含む)のうち文書 → {実パス: [mtime_ns, 大きさ]}。取れなければ None。"""
-    out = _git_text(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], root)
+    out = git_text(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], root)
     if out is None:
         return None
     docs = {}
@@ -44,7 +45,7 @@ def _git_docs(root):
 
 
 def _snap_file(payload):
-    return os.path.join(DOC_SNAP_DIR, _safe(str(payload.get("tool_use_id") or "")) + ".json")
+    return os.path.join(DOC_SNAP_DIR, safe_name(str(payload.get("tool_use_id") or "")) + ".json")
 
 
 # 書いた役が書いた文書と、git が作業ツリーに持ち込んだ文書(リベース・merge・pull・checkout など)を分ける。
@@ -59,7 +60,7 @@ def _snap_file(payload):
 # 衝突して止まった文書(変更一覧の印 UU・AA など)は、いつも拾わない。書いた役が直して git add した後に、変わった文書として拾う
 # **見出しを読むのは、機械向けの形が無いから**(docs/standards/machine-readable-values.md の決まり 2 の最後)。どのコマンドが HEAD を
 # 動かしたかを porcelain の形で出す口を git は持たない。見出しの「commit」「commit (amend)」などは git が訳さずに書く ASCII の語で
-# (builtin/commit.c の reflog_msg。_() で囲まない)、_git は LC_ALL=C で読む。知らない見出しは commit 以外の移動と見て、
+# (builtin/commit.c の reflog_msg。_() で囲まない)、git_bytes は LC_ALL=C で読む。知らない見出しは commit 以外の移動と見て、
 # 変更一覧の差を拾わない側(書いていない文書を読まない側)に倒れる
 OWN_COMMIT_MSGS = ("commit", "commit (initial)", "commit (amend)")
 UNMERGED = ("DD", "AU", "UD", "UA", "DU", "AA", "UU")   # git status --porcelain の衝突の印(git-status の文書の Short Format)
@@ -68,7 +69,7 @@ REFLOG_MAX = 500   # 1 回のコマンドの間に足された移動を探す上
 
 def _reflog(root, n):
     """HEAD の移動の記録を新しい順に n 件まで [[移した先の commit, 時刻つきの位置, 見出し], …]。無い・取れなければ []。"""
-    out = _git_text(["log", "-g", "-n", str(n), "--date=raw", "--format=%H%x1f%gd%x1f%gs%x1e", "HEAD", "--"], root)
+    out = git_text(["log", "-g", "-n", str(n), "--date=raw", "--format=%H%x1f%gd%x1f%gs%x1e", "HEAD", "--"], root)
     rows = [r.lstrip("\n").split("\x1f") for r in (out or "").split("\x1e")]
     return [r for r in rows if len(r) == 3]
 
@@ -135,7 +136,7 @@ def _windows(root):
     live = []
     try:
         for e in os.scandir(DOC_SNAP_DIR):
-            w = None if e.name.endswith(".tmp") else _read_dict(e.path)   # .tmp は書きかけの一時のファイル(_replace_text)
+            w = None if e.name.endswith(".tmp") else read_dict(e.path)   # .tmp は書きかけの一時のファイル(replace_text)
             if w is None:
                 continue   # ほかの役が消した・書きかけの控え(並ぶ役の控えは書いた役の終わりに消える)
             if w.get("root") == root and w.get("r") is not None and later.get(w["r"], 0) <= w.get("t0", 0):
@@ -150,7 +151,7 @@ def _drop_snaps(role):
     見続けないため。"""
     try:
         for e in os.scandir(DOC_SNAP_DIR):
-            w = _read_dict(e.path)
+            w = read_dict(e.path)
             try:
                 if w is not None and w.get("r") == role:
                     os.remove(e.path)
@@ -187,10 +188,10 @@ def docs_snapshot(payload):
         return
     t0 = time.time()   # 変更一覧を取る前の時刻。差に出る書き込みは、この後に起きている
     cwd = payload.get("cwd") or ""
-    top = _git_text(["rev-parse", "--show-toplevel"], cwd) if os.path.isdir(cwd) else None
+    top = git_text(["rev-parse", "--show-toplevel"], cwd) if os.path.isdir(cwd) else None
     root = top.strip() if top else None
     docs = _git_docs(root) if root else None
-    head = _git(["rev-parse", "--verify", "-q", "HEAD"], root) if docs is not None else None   # 書く前の版の在り処
+    head = git_bytes(["rev-parse", "--verify", "-q", "HEAD"], root) if docs is not None else None   # 書く前の版の在り処
     last = _reflog(root, 1) if docs is not None else []   # 走る前の HEAD の移動の記録の頭(走った間に足された分を見分ける)
     os.makedirs(DOC_SNAP_DIR, exist_ok=True)
     now = time.time()
@@ -201,7 +202,7 @@ def docs_snapshot(payload):
         except OSError:  # noqa: S110
             pass   # 消せない古い控えは次の回にまた消す(古い控えは時刻で外れるので、残っても見分けを崩さない)
     command = (payload.get("tool_input") or {}).get("command") or ""
-    _replace_text(_snap_file(payload), json.dumps({
+    replace_text(_snap_file(payload), json.dumps({
         "root": root if docs is not None else None, "docs": docs or {},
         "head": head.decode("ascii", "replace").strip() if head else None,
         "reflog": last[0] if last else None,
@@ -211,7 +212,7 @@ def docs_snapshot(payload):
 def _load_snap(payload):
     """走る前の控え(_snap_file。読めなければ None)。読んだ控えは消す。"""
     # 無ければ None(走る前のフックが来なかった): git の差を取らず、書き込み先の読みだけで拾う
-    snap = _read_dict(_snap_file(payload), "走る前の文書の控えを読めない")
+    snap = read_dict(_snap_file(payload), _lost, "走る前の文書の控えを読めない")
     if snap is not None:
         try:
             os.remove(_snap_file(payload))
@@ -224,13 +225,13 @@ def _commit_docs(snap, commits, bases, items):
     """HEAD が走る前の控え(snap)から動いたなら、動いた間の書いた役の commit が変えた文書を commits に、その commit の前の版を
     bases に、(文書, 時刻, 窓の始め, commit で拾ったか) を items に足す。返すのは、HEAD の動きに commit 以外の移動
     (リベース・merge・checkout など)が在ったか(_head_moves の moved)。"""
-    head = _git(["rev-parse", "--verify", "-q", "HEAD"], snap["root"])
+    head = git_bytes(["rev-parse", "--verify", "-q", "HEAD"], snap["root"])
     if (head or b"").decode("ascii", "replace").strip() == (snap.get("head") or "") and snap.get("reflog") is not None:
         return False   # HEAD が動いていない
     steps, moved = _head_moves(snap)
     for old, new, when, lo in steps:
-        diff = (_git_text(["diff", "--name-only", "-z", "--no-renames", old, new, "--"], snap["root"]) if old else
-                _git_text(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", new],
+        diff = (git_text(["diff", "--name-only", "-z", "--no-renames", old, new, "--"], snap["root"]) if old else
+                git_text(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", new],
                           snap["root"]))
         for rel in (diff or "").split("\0"):
             full = os.path.realpath(os.path.join(snap["root"], rel)) if rel.lower().endswith(DOC_EXTS) else ""
@@ -301,7 +302,7 @@ def docs_record(payload):
     try:
         os.makedirs(DOC_DIR, exist_ok=True)
         pending = _pending(*_who(payload))
-        with _locked(DOC_PENDING_LOCK), open(pending, "a", encoding="utf-8") as f:   # 読む口が一覧を取るのと同じロック(_take_pending)
+        with locked(DOC_PENDING_LOCK, _lost), open(pending, "a", encoding="utf-8") as f:   # 読む口が一覧を取るのと同じロック(_take_pending)
             f.write("".join(p + "\n" for p in paths))
     except OSError as exc:
         _lost("待ちの一覧に書けない(この文書はターンの終わりに読まれない)", exc)

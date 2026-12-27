@@ -4,7 +4,8 @@ import hashlib
 import importlib.util
 import os
 
-from coldread_common import _git, _git_text, READER_NOTICES
+from coldread_lib import git_bytes, git_text
+from coldread_common import READER_NOTICES
 from coldread_log import log_line
 from coldread_verdict import finding_line, finding_lines
 from coldread_reader import READER_SOURCE, reader_source
@@ -30,7 +31,7 @@ from coldread_branchmarks import _branch_verdict, _cache_key, _last_path, _load_
 
 def _branch_docs(root, base):
     """(分かれ目の commit, [(作業ツリーのルートからのパス, 実パス)])。ブランチが足した・変えた文書だけ。分かれ目が取れなければ None。"""
-    mb = _git(["merge-base", "HEAD", base], root)
+    mb = git_bytes(["merge-base", "HEAD", base], root)
     if not mb:
         return None
     mb = mb.decode("ascii", "replace").strip()
@@ -39,7 +40,7 @@ def _branch_docs(root, base):
 
 def _diff_docs(root, mb, kinds):
     """分かれ目 mb から HEAD までに、kinds(git diff の --diff-filter の字)の変わり方をした文書の、作業ツリーのルートからのパス。"""
-    out = _git_text(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=" + kinds, mb, "HEAD", "--"], root) or ""
+    out = git_text(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=" + kinds, mb, "HEAD", "--"], root) or ""
     return [r for r in out.split("\0") if r.lower().endswith(DOC_EXTS)]
 
 
@@ -87,7 +88,7 @@ def _branch_where(root, mb, env=None):
     名前で、取れなければ None(前の回を使わず、分かれ目から読む)。文書を読む commit が None なら作業ツリーから読む。--land の環境変数
     (LAND_TIP・LAND_KEY・LAND_BRANCH)が 1 つでも在れば、それだけを使う。読む commit が HEAD の祖先でなければ WhereError。"""
     env = os.environ if env is None else env
-    common = _git_text(["rev-parse", "--path-format=absolute", "--git-common-dir"], root)
+    common = git_text(["rev-parse", "--path-format=absolute", "--git-common-dir"], root)
     if not common:
         return None, None, None
     common = common.strip()
@@ -96,11 +97,11 @@ def _branch_where(root, mb, env=None):
         return ("%s\0%s" % (common, name) if name else None), tip, name
     tip = env.get(LAND_TIP) or None
     if tip:
-        got = _git(["rev-parse", "--verify", "-q", tip + "^{commit}"], root)
+        got = git_bytes(["rev-parse", "--verify", "-q", tip + "^{commit}"], root)
         sha = got.decode("ascii", "replace").strip() if got else None
-        if not sha or _git(["merge-base", "--is-ancestor", sha, "HEAD"], root) is None:
+        if not sha or git_bytes(["merge-base", "--is-ancestor", sha, "HEAD"], root) is None:
             raise WhereError("$%s の %s が HEAD の祖先でない(--land が渡した文書を読む commit を使えない)" % (LAND_TIP, tip))
-        head = _git(["rev-parse", "HEAD"], root)
+        head = git_bytes(["rev-parse", "HEAD"], root)
         tip = None if head and head.decode("ascii", "replace").strip() == sha else sha   # HEAD なら作業ツリーから(今までと同じ)
     key = env.get(LAND_KEY) or None
     return ("%s\0%s" % (common, key) if key else None), tip, env.get(LAND_BRANCH) or None
@@ -112,22 +113,22 @@ def _guess_where(root, mb):
     ツリーから読む)。ほかの形(束で重ねた先頭など)は (None, None) で、前の回を使わず作業ツリーから読む。頭と HEAD が違う形を受けると、
     束で乗った部署の文書を、そのブランチの頭と同じ字として読まずに通す。--land は版を上げる commit を足さなくなった(claude-plugins の
     docs/adr/0078-plugin-version-is-commit-sha.md)ので、頭の 1 commit 先を頭として読む形は消した。"""
-    name = _git_text(["symbolic-ref", "-q", "--short", "HEAD"], root)
+    name = git_text(["symbolic-ref", "-q", "--short", "HEAD"], root)
     if name is not None:
         names = name.split()
         return (names[0], None) if len(names) == 1 else (None, None)
-    name = _git_text(["for-each-ref", "--format=%(refname:short)", "--merged", "HEAD", "--no-merged", mb, "refs/heads/"], root)
+    name = git_text(["for-each-ref", "--format=%(refname:short)", "--merged", "HEAD", "--no-merged", mb, "refs/heads/"], root)
     names = name.split() if name else []
     if len(names) != 1:
         return None, None
-    heads = _git(["rev-parse", "HEAD", names[0]], root)
+    heads = git_bytes(["rev-parse", "HEAD", names[0]], root)
     heads = heads.decode("ascii", "replace").split() if heads else []
     return (names[0], None) if len(heads) == 2 and heads[0] == heads[1] else (None, None)
 
 
 def _tip_text(root, tip, rel):
     """ブランチの頭(tip)の文書(rel)の字。tip に無い・UTF-8 でなければ None(作業ツリーから読む)。"""
-    got = _git(["show", "%s:%s" % (tip, rel)], root)
+    got = git_bytes(["show", "%s:%s" % (tip, rel)], root)
     try:
         return got.decode("utf-8").replace("\r\n", "\n") if got is not None else None
     except UnicodeDecodeError:
@@ -175,13 +176,13 @@ def branch_check(argv):
         except Exception as exc:
             print("coldread branch-check: --fixer の %s から fix_text を読めない(%s)" % (where or "(パスが無い)", str(exc)[:150]))
             return 2
-    top = _git_text(["rev-parse", "--show-toplevel"], os.getcwd())
+    top = git_text(["rev-parse", "--show-toplevel"], os.getcwd())
     if not top:
         print("coldread branch-check: git の作業ツリーの中で走らせる")
         return 2
     root = top.strip()
     if not base:
-        head = _git_text(["rev-parse", "--abbrev-ref", "origin/HEAD"], root)
+        head = git_text(["rev-parse", "--abbrev-ref", "origin/HEAD"], root)
         base = head.strip() if head else "origin/main"
     got = _branch_docs(root, base)
     if got is None:
@@ -225,7 +226,7 @@ def _branch_picked(root, mb, docs, where, tip, fixer):
             continue
         if full in generated or len(text) < DOC_MIN_LEN or any(m in text.split("\n", 1)[0] for m in DOC_SKIP_MARKS):
             continue
-        old = _git_text(["show", "%s:%s" % (mb, rel)], root)
+        old = git_text(["show", "%s:%s" % (mb, rel)], root)
         part = doc_excerpt(full, text, old if old is not None else _moved_base(text, moved), fixer)
         if part == "":
             continue

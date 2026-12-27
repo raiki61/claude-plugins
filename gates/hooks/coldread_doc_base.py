@@ -6,7 +6,7 @@ import os
 import shutil
 import time
 
-from coldread_common import _git, _git_text, _read_dict
+from coldread_lib import git_bytes, git_text, read_dict
 from coldread_doc_state import DOC_DIR, DOC_SNAP_KEEP, _role
 
 
@@ -25,7 +25,7 @@ def _base_file(where, path):
 def _rev_entry(path, root=None, head=None):
     """文書の HEAD の版の在り処 {"rev", "root", "rel"}。git の外・HEAD の無い checkout・作業ツリーの外なら {}(全体を読む)。"""
     if not (root and head):
-        out = _git_text(["rev-parse", "--show-toplevel", "--verify", "-q", "HEAD"], os.path.dirname(path) or ".")
+        out = git_text(["rev-parse", "--show-toplevel", "--verify", "-q", "HEAD"], os.path.dirname(path) or ".")
         lines = out.split("\n") if out else []
         if len(lines) < 2 or not lines[1].strip():
             return {}
@@ -62,7 +62,7 @@ def _prune_bases():
 
 def _cat_blobs(root, specs):
     """git cat-file --batch で <rev>:<path> の中身を読む。読めない(HEAD に無い・UTF-8 でない)ものは None。"""
-    out, pos, data = [], 0, _git(["cat-file", "--batch"], root, "".join(s + "\n" for s in specs).encode("utf-8")) or b""
+    out, pos, data = [], 0, git_bytes(["cat-file", "--batch"], root, "".join(s + "\n" for s in specs).encode("utf-8")) or b""
     for _ in specs:
         nl = data.find(b"\n", pos)
         if nl < 0:
@@ -86,7 +86,7 @@ def _bases(where, paths):
     """{パス: 前の版の本文}。控えの無い・前の版の無い(新しい)文書は None(全体を読む)。"""
     out, revs = {}, {}
     for p in paths:
-        e = _read_dict(_base_file(where, p)) or {}
+        e = read_dict(_base_file(where, p)) or {}
         if isinstance(e.get("text"), str):
             out[p] = e["text"]
         elif e.get("rev") and e.get("root") and e.get("rel") and "\n" not in e["rel"]:

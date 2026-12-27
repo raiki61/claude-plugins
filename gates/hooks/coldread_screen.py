@@ -6,7 +6,8 @@ import shutil
 import subprocess
 import time
 
-from coldread_common import _git_text, GH_BUDGET, GH_PAGES, GH_TIMEOUT
+from coldread_lib import git_text
+from coldread_common import GH_BUDGET, GH_PAGES, GH_TIMEOUT
 from coldread_ghargs import global_flag_width
 from coldread_heads import FED_MARK, FED_WORD
 
@@ -405,7 +406,7 @@ def _pr_branch_lines(g, flags, repo, default_branch, lines, missed):
     base = flags.get("--base") or default_branch
     head = flags.get("--head")
     if not head and g.cwd:
-        out = _git_text(["rev-parse", "--abbrev-ref", "HEAD"], g.cwd)
+        out = git_text(["rev-parse", "--abbrev-ref", "HEAD"], g.cwd)
         head = out.strip() if out else None
         head = None if head == "HEAD" else head  # ブランチの無い状態(detached)では gh もブランチを決められない
     if base and head:

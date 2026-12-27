@@ -4,7 +4,8 @@ import hashlib
 import os
 import tempfile
 
-from coldread_common import _git, CONFIG_DIR
+from coldread_lib import git_bytes
+from coldread_common import CONFIG_DIR
 
 
 DOC_MIN_LEN = int(os.environ.get("COLDREAD_DOC_MIN_LEN", "300"))   # これ未満の文書は読まない(字)
@@ -91,7 +92,7 @@ def _scratch(path):
         return False
     # これらの置き場の下でも、git の作業ツリーの中なら人に見せる文書として読む。git が無い・時間切れなら外と見る
     d = os.path.dirname(os.path.abspath(path))
-    return not (os.path.isdir(d) and _git(["rev-parse", "--show-toplevel"], d))
+    return not (os.path.isdir(d) and git_bytes(["rev-parse", "--show-toplevel"], d))
 
 
 def _in_git_dir(path):
@@ -143,7 +144,7 @@ def _generated(paths):
     for p in paths:
         by_dir.setdefault(os.path.dirname(p) or ".", []).append(p)
     for d, ps in by_dir.items():
-        got = _git(["check-attr", "-z", "--stdin", GENERATED_ATTR, SKIP_ATTR], d,
+        got = git_bytes(["check-attr", "-z", "--stdin", GENERATED_ATTR, SKIP_ATTR], d,
                    b"".join(os.path.basename(p).encode("utf-8") + b"\0" for p in ps))
         if got is None:
             continue   # 印を引けない: 生成物と見ずに読む側に倒す(読まずに通す側には倒さない)

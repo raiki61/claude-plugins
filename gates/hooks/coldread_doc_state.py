@@ -5,8 +5,8 @@ import json
 import os
 import time
 
-from coldread_common import _locked, _lost, _replace_text, _safe, STATE_DIR
-from coldread_log import _drop_oldest
+from coldread_lib import drop_oldest, json_lines, locked, replace_text, safe_name, write_private
+from coldread_common import _lost, STATE_DIR
 
 
 # 文書と見なす拡張子。記録の口はこれで終わるファイルだけを待ちの一覧に載せる
@@ -46,9 +46,9 @@ def docs_off():
 def _pending(session, agent=""):
     """書いた役ごとの待ちの一覧。親は <session>.pending、サブエージェントは <session>.<agent_id>.pending。
 
-    区切りの「.」は _safe が両方の名前から消すので、親の名前とサブエージェントの名前は重ならない。
+    区切りの「.」は safe_name が両方の名前から消すので、親の名前とサブエージェントの名前は重ならない。
     """
-    name = _safe(session or "nosession") + ("." + _safe(agent) if agent else "")
+    name = safe_name(session or "nosession") + ("." + safe_name(agent) if agent else "")
     return os.path.join(DOC_DIR, "%s.pending" % name)
 
 
@@ -65,9 +65,9 @@ def _role(session, agent):
 def _ledger(path):
     """帳面の行(JSON)を読む。大きくなりすぎたら古い行を捨てる。帳面が無ければ []。
 
-    読み書きは _locked の中でする(並ぶ役のフックが足した行を、古い行を捨てる書き直しで消さない)。読めない行は
+    読み書きは locked の中でする(並ぶ役のフックが足した行を、古い行を捨てる書き直しで消さない)。読めない行は
     _lost で知らせて飛ばす(帳面の行は見分けの材料で、欠けると見分けずに拾う側に倒れる)。"""
-    with _locked(path):
+    with locked(path, _lost):
         try:
             with open(path, encoding="utf-8") as f:
                 lines = [line for line in f if line.strip()]
@@ -93,7 +93,7 @@ def _ledger(path):
             if os.path.getsize(path) > LEDGER_MAX:
                 cut = time.time() - DOC_SNAP_KEEP
                 rows = [r for r in rows if (r.get("t1") or r.get("t") or 0) >= cut]
-                _replace_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+                replace_text(path, json_lines(rows))
                 if bad:   # 書き直しは読めた行だけを残す。読めなかった行も消えたことを、消えた後に分かるように残す
                     _lost("帳面の古い行を捨てるときに、読めない行も捨てた(%s)" % path, "%d 行" % bad)
         except OSError as exc:
@@ -104,8 +104,8 @@ def _ledger(path):
 def _note(path, rows):
     try:
         os.makedirs(DOC_DIR, exist_ok=True)
-        with _locked(path), open(path, "a", encoding="utf-8") as f:
-            f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        with locked(path, _lost), open(path, "a", encoding="utf-8") as f:
+            f.write(json_lines(rows))
     except OSError as exc:
         _lost("帳面に書けない(%s)" % path, exc)   # 書けなければ見分けずに拾う側(前と同じ)に倒れる
 
@@ -142,9 +142,9 @@ def _tell(digests):
 def _rewrite(path, new_lines, failed):
     """ハッシュの一覧 path を new_lines(今の一覧) に書き直す。書けなければ failed を残す。"""
     try:
-        with _locked(path):   # 並んだ読みどうしで、片方が覚えた分を書き直しで消さない
+        with locked(path, _lost):   # 並んだ読みどうしで、片方が覚えた分を書き直しで消さない
             lines = new_lines(_digests(path))
-            _replace_text(path, "\n".join(lines) + ("\n" if lines else ""))
+            replace_text(path, "\n".join(lines) + ("\n" if lines else ""))
     except OSError as exc:
         _lost(failed, exc)
 
@@ -164,12 +164,11 @@ def _digests(path):
 def _write_findings(session, body):
     """親に返す指摘の全文をファイルに書き、その場所を返す。古いものは DOC_FINDINGS_KEEP 本を残して消す。"""
     os.makedirs(DOC_FINDINGS, exist_ok=True)
-    path = os.path.join(DOC_FINDINGS, "%s-%s-%d.txt" % (time.strftime("%Y%m%d-%H%M%S"), _safe(session)[:8], os.getpid()))
+    path = os.path.join(DOC_FINDINGS, "%s-%s-%d.txt" % (time.strftime("%Y%m%d-%H%M%S"), safe_name(session)[:8], os.getpid()))
     # 指摘は本文を引くので本人だけが読める(回の記録 save_round と同じ)
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        f.write(body + "\n")
+    write_private(path, body + "\n")
     try:
-        _drop_oldest(DOC_FINDINGS, DOC_FINDINGS_KEEP)
+        drop_oldest(DOC_FINDINGS, DOC_FINDINGS_KEEP)
     except OSError:  # noqa: S110
         pass   # 古い指摘のファイルを消せなければ次の回にまた消す(今の指摘は上で書けている)
     return path
