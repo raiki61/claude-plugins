@@ -147,31 +147,31 @@ class Bash(unittest.TestCase):
         "fd -V",
     ]
 
-    def test_stops_wide_starts(self):
+    def test_stops_wide_starts(self) -> None:
         for command in self.STOP:
             with self.subTest(command=command):
                 reason, _ = run("Bash", {"command": command})
                 self.assertIsNotNone(reason, "止まらなかった")
-                self.assertIn("searchgate", reason)
-                self.assertIn("逃げ道は無い", reason)
+                self.assertIn("searchgate", reason or "")
+                self.assertIn("逃げ道は無い", reason or "")
 
-    def test_passes_narrow_starts(self):
+    def test_passes_narrow_starts(self) -> None:
         for command in self.PASS:
             with self.subTest(command=command):
                 reason, out = run("Bash", {"command": command})
                 self.assertIsNone(reason, out)
 
-    def test_passes_calls_without_a_start(self):
+    def test_passes_calls_without_a_start(self) -> None:
         for command in self.PASS_IN_HOME:
             with self.subTest(command=command):
                 reason, out = run("Bash", {"command": command}, cwd=HOME)
                 self.assertIsNone(reason, out)
 
-    def test_names_the_start_it_stopped(self):
+    def test_names_the_start_it_stopped(self) -> None:
         reason, _ = run("Bash", {"command": "find ~ -name x"})
-        self.assertIn("find の起点 /home/tester は", reason)
+        self.assertIn("find の起点 /home/tester は", reason or "")
 
-    def test_names_the_first_written_start_in_every_process(self):
+    def test_names_the_first_written_start_in_every_process(self) -> None:
         """止める起点が 2 つ以上在るコマンドは、決まった順に見て、最初に当たる起点を理由に出す。順は、単純コマンドごとに、引数の語の中の
         置換・リダイレクトの行き先の引用の外の置換・ヒアドキュメントの本文の置換・コマンド自身の起点で、それぞれの中は書いた順。
         リダイレクトの行き先の引用の中の置換と、語に割れた引用の外の ` … ` は、全部のコマンドの後。理由は、文字列のハッシュの種(PYTHONHASHSEED。省けばプロセスごとに替わる)に依らない。"""
@@ -200,7 +200,7 @@ class Bash(unittest.TestCase):
                     self.assertIn("find の起点 /usr は", run("Bash", {"command": command})[0] or "")
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_relative_start_after_cd(self):
+    def test_relative_start_after_cd(self) -> None:
         self.assertIsNotNone(run("Bash", {"command": "cd / && find . -name x"})[0])
         # 探すコマンドより後ろの繰り返しの語は、前の cd が走るかを変えない
         self.assertIsNotNone(run("Bash", {"command": "cd / && find . -name x | while read f; do echo $f; done"})[0])
@@ -229,7 +229,7 @@ class Bash(unittest.TestCase):
         self.assertIsNotNone(run("Bash", {"command": "cd /; while read f; do :; done < list; find . -name x"})[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_later_cd_in_a_loop_moves_the_next_pass(self):
+    def test_later_cd_in_a_loop_moves_the_next_pass(self) -> None:
         # 繰り返しの中で探すコマンドの後ろに書いた cd は、2 回目からの探す場所を変える
         for command, cwd in (("for d in a b; do find . -name x; cd ..; done", HOME + "/src"),
                              ("for i in 1 2; do find . -name x; cd /; done", WORK),
@@ -252,7 +252,7 @@ class Bash(unittest.TestCase):
         self.assertLess(cpu_used() - started, 10)
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_in_a_loop_before_the_search_repeats(self):
+    def test_cd_in_a_loop_before_the_search_repeats(self) -> None:
         # 探すコマンドより前に閉じる繰り返しの中の cd は、回ごとに重なる(前は 1 回だけたどり、2 回目の cd .. を見落として通していた)
         cwd = HOME + "/src/repo"
         for command in ("for i in 1 2; do cd ..; done; find . -name x", "for i in 1 2 3; do cd ..; done; find . -name x",
@@ -274,7 +274,7 @@ class Bash(unittest.TestCase):
         self.assertLess(cpu_used() - started, 10)
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_or_continue_skips_the_rest_of_the_pass(self):
+    def test_cd_or_continue_skips_the_rest_of_the_pass(self) -> None:
         # `cd "$d" || continue`・`|| break` の cd が落ちると、この回の残り(後ろの cd .. も)を飛ばすので、動かなかった場所から
         # cd .. で / やホームに届くことはない(前は届くと読み、/tmp や ~/work の下を回る繰り返しを止めていた)
         for cwd in ("/tmp", HOME + "/work", "/usr/src"):
@@ -291,7 +291,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_continue_where_a_condition_cd_failed_skips_the_rest_of_the_pass(self):
+    def test_continue_where_a_condition_cd_failed_skips_the_rest_of_the_pass(self) -> None:
         # `if ! cd "$d"; then continue; fi` の then も、cd が落ちたときにこの回の残りを飛ばす(前は exit・return だけを見て、
         # 動かなかった場所からの cd .. でホームに届いたと読み、止めていた)
         for cwd in ("/tmp", HOME + "/work", HOME + "/src/repo"):
@@ -311,7 +311,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_then_after_a_condition_cd_runs_only_where_the_cd_moved(self):
+    def test_then_after_a_condition_cd_runs_only_where_the_cd_moved(self) -> None:
         # 条件の最後の cd が移れたときにだけ走る then・do の cd は、cd が落ちた場所には当てない(前は落ちた場所にも then の cd .. を
         # 当て、~/src で打つとホームに届いたと読んで止めていた)
         for command in ("if cd sub; then make; cd ..; fi; rg bar .", "if [ -d sub ] && cd sub; then make; cd ..; fi; rg bar .",
@@ -337,7 +337,7 @@ class Bash(unittest.TestCase):
         self.assertLess(cpu_used() - started, 10)
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cds_of_one_then_section_or_and_chain_run_together(self):
+    def test_cds_of_one_then_section_or_and_chain_run_together(self) -> None:
         # then・else の区画と && の繋がりの中の cd は、組に入らなければどれも走らない。入らなかった場所に組の後ろの cd .. を
         # 当てない(前は当てて、繰り返しの回ごとに 1 つずつ上がり、/ やホームに届いたと読んで止めていた)
         for command, cwd in (('for d in */; do [ -d "$d/.git" ] && cd "$d" && git pull && cd ..; done; rg x .', WORK + "/a/b"),
@@ -372,7 +372,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME + "/src")[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_in_a_group_after_and_or_runs_only_with_the_group(self):
+    def test_cd_in_a_group_after_and_or_runs_only_with_the_group(self) -> None:
         # `{ }` のまとまりの中の cd は、頭の前の && || でまとまりごと走らないことがある(前は頭でない cd を必ず走ると読み、
         # ホームで打つと ~/proj で探すと読んで通していた)
         for command in ("[ -d proj ] && { echo found; cd proj; }; rg foo .",
@@ -419,7 +419,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src")[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_or_a_group_that_exits_and_and_chained_cd_in_a_condition(self):
+    def test_cd_or_a_group_that_exits_and_and_chained_cd_in_a_condition(self) -> None:
         # `|| { …; exit 1; }` のまとまりも、最後が exit なら cd が落ちたときに後ろを走らせない。条件の中で && で繋いだ cd は、
         # 条件が通ったときに走る then で移れた(前はどちらも止めていた)
         for command in ("cd proj || { echo no; exit 1; }; rg foo .", "cd proj || { echo no >&2; exit 1; }\nrg foo .",
@@ -441,7 +441,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_inside_an_escape_does_not_move_the_later_commands(self):
+    def test_cd_inside_an_escape_does_not_move_the_later_commands(self) -> None:
         # 逃げ口(`|| { …; exit 1; }`)の中の cd は、cd が落ちたときに走って抜けるので、後ろのコマンドの場所を変えない(前は中の
         # cd .. を移れた側にも当て、ホームに届いたと読んで止めていた)
         for command in ("cd sub || { cd ..; exit 1; }; cd ../..; rg foo .", "cd sub || { cd /; exit 1; }; rg foo ."):
@@ -458,7 +458,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME + "/src/a")[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_in_a_condition_is_sure_only_where_the_condition_held(self):
+    def test_cd_in_a_condition_is_sure_only_where_the_condition_held(self) -> None:
         # 条件の中の cd は、else・繰り返しの後ろ・until の do では落ちて移っていないことがある
         for command in ("if cd sub; then echo ok; else find . -name x; fi", "while cd sub; do break; done; find . -name x",
                         "until cd sub; do find . -name x; done", "if cd sub; then :; fi; find . -name x"):
@@ -472,7 +472,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_is_sure_where_only_a_moved_cd_reaches(self):
+    def test_cd_is_sure_where_only_a_moved_cd_reaches(self) -> None:
         # `!` で裏返した条件の cd は else で移れた。cd が落ちた区画が exit で終わる if と、cd が移れるまで回る until・while ! の
         # 後ろでも移れた(前は then・do の中でだけ移れたと見て止めていた)
         for command in ("if ! cd proj; then exit 1; fi; rg foo .", "if cd proj; then :; else exit 1; fi; rg foo .",
@@ -496,7 +496,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_cd_in_a_piped_or_backgrounded_group_does_not_reach_later_commands(self):
+    def test_cd_in_a_piped_or_backgrounded_group_does_not_reach_later_commands(self) -> None:
         # パイプの中か & で後ろに回した `{ }` のまとまりは別のシェルで走るので、中の cd は閉じの } の後ろに届かない(前は届くと見て、
         # ホームの `{ cd proj; } | cat; rg x .` を ~/proj で探すと読んで通し、~/src/repo の `{ cd ..; cd ..; } | tee log; rg x .` を止めていた)
         for command in ("{ cd proj; } | cat; rg x .", "{ cd proj; } & rg x .", "echo | { cd proj; }; rg x .",
@@ -509,7 +509,7 @@ class Bash(unittest.TestCase):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=cwd)[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_reserved_words_after_time_and_function_name_start_a_command(self):
+    def test_reserved_words_after_time_and_function_name_start_a_command(self) -> None:
         # `time`(予約語。旗は -p と --)の後ろの `{`・`!`・if などと、`function 名前` の後ろの `{` はコマンドの頭(前はどれも
         # `time`・`function` の引数と読み、中の探すコマンドと cd を見落として通していた)。`function f { … }` は `f() { … }` と同じに読む
         for command, cwd in (("function f { rg foo /; }; f", WORK), ("function f { cd /; }; f; rg foo .", WORK),
@@ -526,22 +526,22 @@ class Bash(unittest.TestCase):
             with self.subTest(command=command, cwd=cwd):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=cwd)[0])
 
-    def test_drive_start_is_not_joined_to_cwd(self):
+    def test_drive_start_is_not_joined_to_cwd(self) -> None:
         # ドライブの形の起点(D:\)は絶対で、cwd に繋がない(繋ぐと /home/tester/src/repo/D: になって通っていた)
         self.assertIsNotNone(run("Bash", {"command": "find 'D:\\' -name x"})[0])
 
     @unittest.skipUnless(os.name == "nt", "C:\\… の cwd は Windows の Claude Code だけが渡す(ほかの OS では絶対のパスでないので cd の読み方が捨てる)")
-    def test_relative_start_in_windows_cwd(self):
+    def test_relative_start_in_windows_cwd(self) -> None:
         self.assertIsNone(run("Bash", {"command": "find src -name x"}, cwd="C:\\Users\\tester\\repo")[0])
         self.assertIsNotNone(run("Bash", {"command": "find .. -name x"}, cwd="C:\\Users\\tester")[0])
 
-    def test_relative_start_in_wide_cwd(self):
+    def test_relative_start_in_wide_cwd(self) -> None:
         self.assertIsNotNone(run("Bash", {"command": "find . -name x"}, cwd=HOME)[0])
         self.assertIsNotNone(run("Bash", {"command": "rg needle"}, cwd="/")[0])
 
 
 class Tools(unittest.TestCase):
-    def test_glob(self):
+    def test_glob(self) -> None:
         stop = [{"pattern": "**/research.json", "path": "/"},
                 {"pattern": "/Users/**/x.ts"},
                 {"pattern": "**/x.ts", "path": "~"},
@@ -565,29 +565,29 @@ class Tools(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertIsNone(run("Glob", args)[0])
 
-    def test_grep(self):
+    def test_grep(self) -> None:
         self.assertIsNotNone(run("Grep", {"pattern": "x", "path": "/"})[0])
         self.assertIsNotNone(run("Grep", {"pattern": "x", "path": "$HOME"})[0])
         self.assertIsNone(run("Grep", {"pattern": "x", "path": "/home/tester/src"})[0])
         self.assertIsNone(run("Grep", {"pattern": "/"})[0])
 
-    def test_other_tools_pass(self):
+    def test_other_tools_pass(self) -> None:
         self.assertIsNone(run("Read", {"file_path": "/"})[0])
 
 
 class FailClosed(unittest.TestCase):
-    def test_unreadable_input_is_stopped(self):
-        reason, _ = run(None, None, raw="not json")
-        self.assertIn("検査自体に失敗した", reason)
+    def test_unreadable_input_is_stopped(self) -> None:
+        reason, _ = run("", None, raw="not json")
+        self.assertIn("検査自体に失敗した", reason or "")
 
-    def test_unnormalizable_command_is_stopped(self):
+    def test_unnormalizable_command_is_stopped(self) -> None:
         # coldread の正規化が読めない形(`$[ ]`)と見たコマンドは、どこで何を探すかを決められないので止める。字面の find だけを
         # 拾うと rg・cd の後の find を通す(前は None に正規表現を掛けて落ちていた)
         for command in ("echo $[1+1]; find / -name a", ": $[0]; rg foo /", "echo $[1+1]; cd / && find . -name x"):
             with self.subTest(command=command):
                 self.assertIn("読めない形", run("Bash", {"command": command})[0] or "")
 
-    def test_search_words_only_in_quoted_heredoc_bodies_pass(self):
+    def test_search_words_only_in_quoted_heredoc_bodies_pass(self) -> None:
         # 読めない形でも、探すツールの語が区切りを引用したヒアドキュメントの本文(展開も実行もしない字)の中にしか無ければ通す
         # (前は `git commit -m "$(cat <<'EOF'` の本文の字で止めていた)
         for command in ("git commit -m \"$(cat <<'EOF'\nfix: grep -r handling. Don't\nEOF)\"",
@@ -604,7 +604,7 @@ class FailClosed(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
-    def test_quoted_bodies_given_to_a_shell_are_not_skipped(self):
+    def test_quoted_bodies_given_to_a_shell_are_not_skipped(self) -> None:
         # 読めない形のコマンドでも、シェルが走らせる本文(bash・ssh … bash・bash -s・bash -c "$(cat <<'EOF'"・行を \ でつないだ
         # シェル・パイプの先のシェル)は除かずに見る(前は区切りを引用した本文をどれも除いて、本文の find / を通していた)
         for command in ("x=$[1+1]; bash <<'EOF'\nfind / -name x\nEOF", "x=$[1+1]; ssh host bash <<'EOF'\nfind / -name x\nEOF",
@@ -618,7 +618,7 @@ class FailClosed(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command})[0])
 
-    def test_stop_is_logged(self):
+    def test_stop_is_logged(self) -> None:
         with tempfile.TemporaryDirectory() as cfg:
             env = dict(os.environ, HOME=HOME, CLAUDE_CONFIG_DIR=cfg)
             data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "find / -name x"}, "cwd": WORK})
@@ -628,7 +628,7 @@ class FailClosed(unittest.TestCase):
 
 
 
-def load_tests(loader, tests, pattern):
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     """unittest の load_tests の決まり（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で、部品の試験を足す。"""
     for name in PARTS:
         tests.addTests(loader.loadTestsFromModule(importlib.import_module(name)))

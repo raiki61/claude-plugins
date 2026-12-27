@@ -9,24 +9,25 @@ bench = Bench(*sys.argv[1:3], drop=("GIT_",), reader=NO_READER, outside_tmp=Fals
 cfg, repo, run, git = bench.cfg, bench.repo, bench.run, bench.git
 repo.mkdir()
 
-def pending(agent=""):
+def pending(agent: str = "") -> list[str]:
     return sorted({os.path.realpath(p) for p in bench.pending("s1" + ("." + agent if agent else ""))})
 
-def pay(agent, tid, command):
+def pay(agent: str, tid: str, command: str) -> dict[str, object]:
     return dict({"session_id": "s1", "tool_name": "Bash", "tool_use_id": tid, "cwd": str(repo),
                  "tool_input": {"command": command}}, **({"agent_id": agent} if agent else {}))
 
-def start(agent, tid, command):
+def start(agent: str, tid: str, command: str) -> None:
     run("", dict(pay(agent, tid, command), hook_event_name="PreToolUse"))
 
-def end(agent, tid, command):
+def end(agent: str, tid: str, command: str) -> None:
     run("docs-record", dict(pay(agent, tid, command), hook_event_name="PostToolUse"))
 
-def write(name, text="本文\n"):
+def write(name: str, text: str = "本文\n") -> None:
     (repo / name).write_text(text, encoding="utf-8")
     time.sleep(0.05)   # mtime と窓の時刻の前後をはっきりさせる
 
-real = lambda n: os.path.realpath(str(repo / n))
+def real(n: str) -> str:
+    return os.path.realpath(repo / n)
 bench.git_init("-b", "main")
 write("base.md")
 git("add", ".")

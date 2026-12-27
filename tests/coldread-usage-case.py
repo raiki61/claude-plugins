@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """初見読みの使用量記録。実物の result の見本と、呼び出しの代役で照合する。"""
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -8,33 +7,39 @@ import subprocess
 import tempfile
 import time
 import unittest
+from collections.abc import Mapping
+from typing import Any
 from unittest.mock import patch
 
+import module_file
+from typed_fakes import swap
+
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("coldread_usage", ROOT / "gates/hooks/coldread-gate.py")
-g = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(g)
+g = module_file.load(ROOT / "gates/hooks/coldread-gate.py", "coldread_usage")
+import coldread_doc_state  # noqa: E402
+import coldread_reader  # noqa: E402  入口が置き場を sys.path に足した後に読む
 
 
 class UsageTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.log = Path(self.tmp.name) / "reader-usage.jsonl"
-        self.original_log = g.READER_LOG
-        g.READER_LOG = str(self.log)
-        self.addCleanup(setattr, g, "READER_LOG", self.original_log)
-        self.result = json.loads((ROOT / "tests/fixtures/coldread-result-2.1.307.json").read_text())
+        log = patch.object(g, "READER_LOG", str(self.log))
+        log.start()
+        self.addCleanup(log.stop)
+        self.result: dict[str, Any] = json.loads((ROOT / "tests/fixtures/coldread-result-2.1.307.json").read_text())
         g.READER_NOTICES.clear()
         self.addCleanup(g.READER_NOTICES.clear)
 
-    def record(self, result, status="ok"):
+    def record(self, result: dict[str, Any], status: str = "ok") -> dict[str, Any]:
         proc = subprocess.CompletedProcess([], 0, json.dumps(result).encode(), b"")
         g._reader_measure(proc, {"writer_session_id": "writer-full", "reader_session_id": "chosen"},
                           time.monotonic(), status)
-        return json.loads(self.log.read_text().splitlines()[-1])
+        row: dict[str, Any] = json.loads(self.log.read_text().splitlines()[-1])
+        return row
 
-    def test_actual_result_and_privacy(self):
+    def test_actual_result_and_privacy(self) -> None:
         self.result.update(result="会話本文の秘密", structured_output={"findings": [{"text": "秘密"}]})
         row = self.record(self.result)
         self.assertEqual(row["usage"]["thinking_tokens"], 6377)
@@ -47,7 +52,7 @@ class UsageTests(unittest.TestCase):
         if os.name != "nt":
             self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
 
-    def test_missing_is_not_zero(self):
+    def test_missing_is_not_zero(self) -> None:
         row = self.record({})
         self.assertIsNone(row["usage"]["thinking_tokens"])
         self.assertIsNone(row["usage"]["output_tokens"])
@@ -57,7 +62,7 @@ class UsageTests(unittest.TestCase):
         row = self.record({"usage": {"output_tokens": 1, "output_tokens_details": {"thinking_tokens": 2}}})
         self.assertIsNone(row["usage"]["nonthinking_output_tokens"])
 
-    def test_shape_auth_timeout_and_launch_are_recorded(self):
+    def test_shape_auth_timeout_and_launch_are_recorded(self) -> None:
         for raw, error in ((b'{"type":"result","is_error":false}', g.ReaderShape),
                            (b"Failed to authenticate: OAuth session expired", g.ReaderAuth)):
             with patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, raw, b"")):
@@ -70,7 +75,7 @@ class UsageTests(unittest.TestCase):
             self.assertEqual(json.loads(self.log.read_text().splitlines()[-1])["status"], status)
         self.assertNotIn("秘密", self.log.read_text())
 
-    def test_log_failure_is_visible_without_losing_result(self):
+    def test_log_failure_is_visible_without_losing_result(self) -> None:
         with patch.object(g.os, "open", side_effect=PermissionError("書込できない")), \
              patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(self.result).encode(), b"")):
             self.assertEqual(g._reader_attempt([], "秘密", 1, {}), self.result["structured_output"])
@@ -88,7 +93,7 @@ class UsageTests(unittest.TestCase):
             for note in notes:
                 self.assertIn(note, context)
 
-    def test_invalid_counters_are_missing(self):
+    def test_invalid_counters_are_missing(self) -> None:
         row = self.record({"session_id": {"text": "秘密"}, "usage": {"output_tokens": float("inf"), "input_tokens": True},
                            "modelUsage": {"haiku": {"costUSD": float("nan"), "costBasis": "秘密"}}})
         self.assertIsNone(row["usage"]["output_tokens"])
@@ -98,7 +103,7 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(row["reader_session_id"], "chosen")
         self.assertNotIn("秘密", self.log.read_text())
 
-    def test_default_argv_and_cache(self):
+    def test_default_argv_and_cache(self) -> None:
         argv = g.reader_argv("claude", {})
         for flag in ("--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config"):
             self.assertIn(flag, argv)
@@ -106,10 +111,10 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(json.loads(argv[argv.index("--mcp-config") + 1]), {"mcpServers": {}})
         self.assertEqual(argv[argv.index("--output-format") + 1], "json")
         calls = []
-        def fake(argv, **kwargs):
+        def fake(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
             calls.append((argv, kwargs))
             return subprocess.CompletedProcess(argv, 0, json.dumps(self.result).encode(), b"")
-        with patch.object(g, "reader_envs", return_value=([({"CLAUDE_CONFIG_DIR": self.tmp.name}, "")], False)), \
+        with swap(g, coldread_reader.reader_envs)(lambda env: ([({"CLAUDE_CONFIG_DIR": self.tmp.name}, "")], False)), \
              patch.object(g.subprocess, "run", side_effect=fake), patch.dict(os.environ, {}, clear=True):
             g.run_reader("秘密", {}, model="haiku", effort="high")
         argv, kwargs = calls[0]
@@ -117,10 +122,10 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(kwargs["env"]["FORCE_PROMPT_CACHING_5M"], "1")
         self.assertEqual(kwargs["input"], "秘密".encode())
 
-    def test_source_uses_session_environment_and_company_name(self):
+    def test_source_uses_session_environment_and_company_name(self) -> None:
         common = Path(self.tmp.name) / "alias-clone" / ".git"
         calls = []
-        def fake(argv, **kwargs):
+        def fake(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
             calls.append(argv)
             if "--get-regexp" in argv:
                 raw = b"company.name\nteam\0company.ask\nrequest\0company.session\nattribute-session\0"
@@ -138,13 +143,13 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(source.company, "configured-company")
         self.assertEqual(source.request_id, "request")
 
-    def test_company_name_from_dispatch_settings(self):
+    def test_company_name_from_dispatch_settings(self) -> None:
         root = Path(self.tmp.name) / "alias-clone"
         settings = Path(self.tmp.name) / "settings"
         file = settings / "companies" / (g.urllib.parse.quote(os.path.realpath(root), safe="") + ".toml")
         file.parent.mkdir(parents=True)
         file.write_text('name = "external-company"\n')
-        def fake(argv, **kwargs):
+        def fake(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
             if "config" in argv:
                 return subprocess.CompletedProcess(argv, 1, b"", b"")
             if "rev-parse" in argv:
@@ -154,9 +159,9 @@ class UsageTests(unittest.TestCase):
              patch.dict(os.environ, {"WORKS_DISPATCH_CONFIG": str(settings / "dispatch.toml")}, clear=True):
             self.assertEqual(g.reader_source(cwd=self.tmp.name).company, "external-company")
 
-    def test_stage_uses_unique_branch_worktree(self):
+    def test_stage_uses_unique_branch_worktree(self) -> None:
         origin = str(Path(self.tmp.name) / "writer")
-        def fake(argv, **kwargs):
+        def fake(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
             if "config" in argv:
                 raw = b"company.name\nteam\0company.ask\nrequest\0company.session\nwriter-session\0" if origin in argv else b""
             elif "worktree" in argv:
@@ -173,8 +178,8 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(source.request_id, "request")
         self.assertNotIn("cwd", source.raw())
 
-    def test_stage_rejects_ambiguous_worktrees(self):
-        def fake(argv, **kwargs):
+    def test_stage_rejects_ambiguous_worktrees(self) -> None:
+        def fake(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
             if "worktree" in argv:
                 raw = b"worktree /one\0branch refs/heads/work/test\0\0worktree /two\0branch refs/heads/work/test\0\0"
                 return subprocess.CompletedProcess(argv, 0, raw, b"")
@@ -185,11 +190,11 @@ class UsageTests(unittest.TestCase):
         self.assertIsNone(source.department)
         self.assertIsNone(source.writer_session_id)
 
-    def test_auth_switch_records_each_attempt(self):
+    def test_auth_switch_records_each_attempt(self) -> None:
         envs = [({"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / name)}, "") for name in ("first", "second")]
         failed = subprocess.CompletedProcess([], 0, b"Failed to authenticate: OAuth session expired", b"")
         succeeded = subprocess.CompletedProcess([], 0, json.dumps(self.result).encode(), b"")
-        with patch.object(g, "reader_envs", return_value=(envs, True)), \
+        with swap(g, coldread_reader.reader_envs)(lambda env: (envs, True)), \
              patch.object(g.subprocess, "run", side_effect=[failed, succeeded]), patch.dict(os.environ, {}, clear=True):
             self.assertEqual(g.run_reader("秘密", {}, model="haiku", effort="high"), self.result["structured_output"])
         rows = [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -202,9 +207,10 @@ class UsageTests(unittest.TestCase):
         self.assertNotIn("秘密", self.log.read_text())
         # モデル照合で止まる回も、切替先の説明を残し、成功ではなく shape として記録する。
         envs = [(envs[0][0], "読み替えを外して first の keychain(item)")]
+        models: Mapping[str, object]
         for models in ({"gpt-6.1-sol": {}}, {"claude-sonnet-5-5": {}}, {}):
-            result = dict(self.result, modelUsage=models)
-            with patch.object(g, "reader_envs", return_value=(envs, True)), \
+            result = {**self.result, "modelUsage": models}
+            with swap(g, coldread_reader.reader_envs)(lambda env: (envs, True)), \
                  patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(result).encode(), b"")), \
                  patch.dict(os.environ, {}, clear=True):
                 with self.assertRaisesRegex(g.ReaderShape, "読み替えを外して first"):
@@ -214,13 +220,13 @@ class UsageTests(unittest.TestCase):
             self.assertEqual(row["usage"]["output_tokens"], 7281)
         self.assertNotIn("秘密", self.log.read_text())
 
-    def test_no_auth_points_to_login(self):
+    def test_no_auth_points_to_login(self) -> None:
         # 鍵を環境変数でだけ渡す人: フックに鍵が届かず(段 none)、読み手が「Not logged in」で終わる。ログインへ導く 1 行を知らせに足す
         cfg = str(Path(self.tmp.name) / "cfg")
         for out, rc, err in ((b"Not logged in \xc2\xb7 Please run /login", 0, g.ReaderAuth),
                              (json.dumps({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}).encode(), 1, RuntimeError)):
             g.READER_NOTICES.clear()
-            with patch.object(g, "reader_envs", return_value=([({"CLAUDE_CONFIG_DIR": cfg}, "none")], False)), \
+            with swap(g, coldread_reader.reader_envs)(lambda env: ([({"CLAUDE_CONFIG_DIR": cfg}, "none")], False)), \
                  patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], rc, out, b"")), \
                  patch.dict(os.environ, {}, clear=True):
                 with self.assertRaises(err):
@@ -236,14 +242,14 @@ class UsageTests(unittest.TestCase):
         Path(cfg, ".credentials.json").write_text("{}")
         for note in ("inherited(ANTHROPIC_API_KEY)", "none"):
             g.READER_NOTICES.clear()
-            with patch.object(g, "reader_envs", return_value=([({"CLAUDE_CONFIG_DIR": cfg}, note)], False)), \
+            with swap(g, coldread_reader.reader_envs)(lambda env: ([({"CLAUDE_CONFIG_DIR": cfg}, note)], False)), \
                  patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"Claude AI usage limit reached", b"")), \
                  patch.dict(os.environ, {}, clear=True):
                 with self.assertRaises(g.ReaderAuth):
                     g.run_reader("秘密", {})
             self.assertEqual(g.READER_NOTICES, set(), note)
 
-    def test_read_command_goes_through_run_python(self):
+    def test_read_command_goes_through_run_python(self) -> None:
         # 知らせの文が打たせる形。素の python3 は Windows で Microsoft Store へ誘う代わりの物に当たる(docs/standards/cross-os.md の決まり 1)
         cmd = g.read_cmd()
         self.assertTrue(cmd.startswith("bash "), cmd)
@@ -255,9 +261,9 @@ class UsageTests(unittest.TestCase):
         for path in [hooks / "coldread-gate.py", *sorted(hooks.glob("coldread_*.py"))]:
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"python3 %s", path.name)
 
-    def test_record_only_hook_does_not_read_company(self):
+    def test_record_only_hook_does_not_read_company(self) -> None:
         payload = {"session_id": "writer"}
-        with patch.object(g, "docs_off", return_value=False), patch.dict(os.environ, {}, clear=True), \
+        with swap(g, coldread_doc_state.docs_off)(lambda: False), patch.dict(os.environ, {}, clear=True), \
              patch.object(g.json, "load", return_value=payload), patch.object(g, "reader_source") as source, \
              patch.object(g, "docs_record") as record, patch.object(g, "docs_session_end") as ended:
             g.hook_main("docs-record")
@@ -266,7 +272,7 @@ class UsageTests(unittest.TestCase):
         record.assert_called_once_with(g.HookInput.of(payload))
         ended.assert_called_once_with(g.HookInput.of(payload))
 
-    def test_source_uses_full_hook_identity(self):
+    def test_source_uses_full_hook_identity(self) -> None:
         source = g.reader_source(g.HookInput.of({"session_id": "full-writer-session", "agent_id": "full-agent", "cwd": str(ROOT)}))
         self.assertEqual(source.writer_session_id, "full-writer-session")
         self.assertEqual(source.writer_agent_id, "full-agent")

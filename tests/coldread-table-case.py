@@ -12,25 +12,26 @@ gh の側が変わったときはここを直す。
 (片側だけ編集すると赤い)。倒れ先(deny の理由)も同じ形で、実装の文言集合と突合する。
 """
 import ast
-import importlib.util
 import glob
 import io
 import os
 import pathlib
 import sys
+from collections.abc import Set as AbstractSet
 import tempfile
 import subprocess
+
+import module_file
+
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
 gate_path = os.path.join(os.path.dirname(__file__), "..", "gates", "hooks", "coldread-gate.py")
-spec = importlib.util.spec_from_file_location("coldread_gate", gate_path)
-gate = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gate)
+gate = module_file.load(gate_path, "coldread_gate")
 
 
-def posting_bodies(command):
+def posting_bodies(command: str) -> tuple[list[str], list[str], bool]:
     """コマンド文字列から (本文候補, 検査できない本文の説明, 解析成否) を返す(ゲートのコマンドの解析 analyze の結果の 3 つ)。"""
     a = gate.analyze(command, None)
     return a.candidates, a.blocked, a.parsed
@@ -204,8 +205,7 @@ with open(OK_FILE, "w", encoding="utf-8") as f:
     f.write(BODY + PAD)
 with open(BIG, "w", encoding="utf-8") as f:
     f.write("x" * (gate.MAX_LEN + 1))
-with open(LATIN, "wb") as f:
-    f.write(b"\xff\xfe not utf-8 " + PAD.encode())
+pathlib.Path(LATIN).write_bytes(b"\xff\xfe not utf-8 " + PAD.encode())
 
 # works-dispatch の dispatch.py の本文を運ぶ旗 1 つ = ここ 1 行(鍵は旗の綴り)。実装の DISPATCH_BODY_FLAGS と突き合わせる。
 # 走らせ方は python3 で直に書く形と、スキルが書く run-python.sh を挟む形の両方
@@ -269,12 +269,12 @@ BLOCKED_CASES = [
 failures = []
 
 
-def bodies_of(command):
+def bodies_of(command: str) -> tuple[list[str], list[str], bool]:
     candidates, blocked, parsed = posting_bodies(command)
     return [c for c in candidates if len(c.strip()) >= 200], blocked, parsed
 
 
-def compare_keys(what, expected, actual):
+def compare_keys(what: str, expected: AbstractSet[object], actual: AbstractSet[object]) -> None:
     missing = sorted(map(str, expected - actual))
     extra = sorted(map(str, actual - expected))
     if missing:
@@ -331,12 +331,12 @@ for command, why in POSTING + [(c, str(k)) for k, c in WRAPPER_CASES + RESERVED_
 
 # 逃げ道 COLDREAD_SKIP=1 はエージェントに使わせない(持ち主の判断 2026-10-16)。どの前置の形で書かれても、
 # 本文は今までどおり拾われる(書いた事実の記録に使う wants_skip も同じ前置を読む)
-for _key, command in WRAPPER_CASES + RESERVED_CASES:
+for why, command in WRAPPER_CASES + RESERVED_CASES:
     skipped = command.replace("gh ", "COLDREAD_SKIP=1 gh ", 1)
     if not bodies_of(skipped)[0]:
-        failures.append("%s: 逃げ道を前置すると本文を拾えない" % _key)
+        failures.append("%s: 逃げ道を前置すると本文を拾えない" % why)
     if not gate.wants_skip(skipped):
-        failures.append("%s: 逃げ道を書いた事実を読めない" % _key)
+        failures.append("%s: 逃げ道を書いた事実を読めない" % why)
 
 # 素通しであるべき形
 for command, why in QUIET + [(c, str(k)) for k, c in NOT_BODY_CASES + NON_POSTING_CASES]:
@@ -358,11 +358,11 @@ if any(SECRET in c for c in mutation_candidates) or not any(BODY in c for c in m
 # 倒れ先: 理由ごとに、その理由で実際に止まることを確かめる
 gate.LONG_TEXT_FLAGS[PATCH_FLAG] = "zz-unknown-kind"
 try:
-    for reason, command in BLOCKED_CASES:
-        if command is None:
+    for reason, blocked_command in BLOCKED_CASES:
+        if blocked_command is None:
             blocked, parsed = gate.classify(["gist", "create", "/tmp/real.md"], [])[1], True
         else:
-            _bodies, blocked, parsed = bodies_of(command)
+            _bodies, blocked, parsed = bodies_of(blocked_command)
         if reason not in blocked:
             failures.append("倒れ先 %r で止まらない (blocked=%s parsed=%s)" % (reason, blocked, parsed))
 finally:
@@ -384,7 +384,7 @@ if rules.returncode:
     failures.append("コマンドを読む決まりの試験が失敗した")
 
 if failures:
-    for f in failures:
-        print("表の検査で漏れ: " + f)
+    for failure in failures:
+        print("表の検査で漏れ: " + failure)
     sys.exit(1)
 print("TABLE_OK")

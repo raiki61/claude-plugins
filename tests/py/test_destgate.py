@@ -5,11 +5,13 @@ unknown（宛先を決められないので止める）・held（止めた理由
 gh は、-R の無い投稿の宛先を、走る場所で決める。代役の gh も、走った場所の .gh-repo に書いた repo を答える。
 """
 import json
+import pathlib
 import subprocess
 import typing
+from collections.abc import Callable, Iterable
 
 import pytest
-from gate_hook import DENY, SILENT, Desk, fill, shell_path
+from gate_hook import DENY, SILENT, Desk, Env, Gh, fill, shell_path
 
 # フックが走る場所。places の下に、この名前のフォルダを作る
 INSIDE, OUTSIDE = "inside", "outside"        # gh の宛先が、一覧に在る repo・無い repo の場所
@@ -18,7 +20,7 @@ INPUT = "input"                               # --input に渡す JSON の在る
 
 REPOS = ("good/*", "allowed/repo")
 GIST = ("allowed/repo", "gist")
-GH = {"repo view --json nameWithOwner": {"here": ".gh-repo"}}
+GH: Gh = {"repo view --json nameWithOwner": {"here": ".gh-repo"}}
 
 
 class Post(typing.NamedTuple):
@@ -28,28 +30,35 @@ class Post(typing.NamedTuple):
     want: str
     text: str = ""
     cwd: str = INSIDE
-    allows: tuple | None = REPOS   # 許可一覧の行（None なら一覧のファイルが無い）
-    env: tuple = ()
+    allows: tuple[str, ...] | None = REPOS   # 許可一覧の行（None なら一覧のファイルが無い）
+    env: Env = ()
 
 
-def goes(was, command, **more):
+class More(typing.TypedDict, total=False):
+    """表の行の作り（goes・held など）が、Post にそのまま渡す残りのフィールド"""
+    cwd: str
+    allows: tuple[str, ...] | None
+    env: Env
+
+
+def goes(was: str, command: str, **more: typing.Unpack[More]) -> Post:
     return Post(was, command, SILENT, **more)
 
 
-def held(was, command, text, **more):
+def held(was: str, command: str, text: str, **more: typing.Unpack[More]) -> Post:
     return Post(was, command, DENY, text, **more)
 
 
-def outside(was, command, **more):
+def outside(was: str, command: str, **more: typing.Unpack[More]) -> Post:
     return held(was, command, "許可一覧に無い", **more)
 
 
-def unknown(was, command, **more):
+def unknown(was: str, command: str, **more: typing.Unpack[More]) -> Post:
     return held(was, command, "特定できない", **more)
 
 
-def each(make, was, commands, **more):
-    """同じ答えを求めるコマンドの並びを、1 本ずつの行にする"""
+def each(make: Callable[..., Post], was: str, commands: Iterable[str], **more: typing.Any) -> list[Post]:
+    """同じ答えを求めるコマンドの並びを、1 本ずつの行にする。more は行の作り make にそのまま渡す"""
     return [make("%s: %s" % (was, " ".join(c.split())), c, **more) for c in commands]
 
 
@@ -349,7 +358,7 @@ E""",
 
 
 @pytest.fixture
-def places(tmp_path):
+def places(tmp_path: pathlib.Path) -> pathlib.Path:
     """フックが走る場所を作り、コマンドの字に書く名前（大文字）とパスの組を返す"""
     for name in (INSIDE, OUTSIDE, NO_REPO, ELSEWHERE, INPUT):
         (tmp_path / name).mkdir()
@@ -364,11 +373,11 @@ def places(tmp_path):
     return tmp_path
 
 
-def words(places):
+def words(places: pathlib.Path) -> dict[str, str]:
     return {"OUTSIDE": shell_path(places / OUTSIDE), "NOT_YET": shell_path(places / "not-yet")}
 
 
-def desk_allowing(places, allows):
+def desk_allowing(places: pathlib.Path, allows: Iterable[str] | None) -> Desk:
     desk = Desk(places / "desk")
     if allows is not None:
         (desk.config / "destgate").mkdir()
@@ -378,14 +387,14 @@ def desk_allowing(places, allows):
 
 # 説明が同じで答えの違う行が在るので、試験の名前に求める答えも出す
 @pytest.mark.parametrize("post", POSTS, ids=lambda post: "%s → %s" % (post.was, post.want))
-def test_destination(post, places):
+def test_destination(post: Post, places: pathlib.Path) -> None:
     desk, names = desk_allowing(places, post.allows), words(places)
     env = [(name, fill(value, names)) for name, value in post.env]
     shown = desk.send_to(fill(post.command, names), str(places / post.cwd), gh=GH, env=env)
     assert (shown.want, post.text in shown.text) == (post.want, True), shown
 
 
-def test_a_place_that_does_not_exist_yet_is_unknown(places):
+def test_a_place_that_does_not_exist_yet_is_unknown(places: pathlib.Path) -> None:
     """destgate: 移った先がまだ無い場所なら、宛先不明で止める
 
     まだ無い場所では gh に宛先を引かせない（前はフックの場所で引き、その repo を宛先と取り違えて通していた）。フックは一覧内の repo で起動する"""
@@ -394,7 +403,7 @@ def test_a_place_that_does_not_exist_yet_is_unknown(places):
     assert shown.want == DENY and "特定できない" in shown.text, shown
 
 
-def test_the_desk_drops_the_git_settings_of_the_caller(places, monkeypatch):
+def test_the_desk_drops_the_git_settings_of_the_caller(places: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """destgate: 試験の起動役は、呼び手の環境の GIT_CONFIG_* を外してゲートを起動する
 
     ゲートは環境にそれが在れば -R の無い投稿の宛先を不明にするので、継がせると、試験を回す側の環境で答えが変わる"""
@@ -404,7 +413,7 @@ def test_the_desk_drops_the_git_settings_of_the_caller(places, monkeypatch):
     assert shown.want == SILENT, shown
 
 
-def test_an_unreadable_input_does_not_pass(places):
+def test_an_unreadable_input_does_not_pass(places: pathlib.Path) -> None:
     """destgate: 一覧が在るとき、読めないフックの入力を通さない"""
     shown = desk_allowing(places, REPOS).run("dest-gate.py", b"not json")
     assert shown.want == DENY and "読めない" in shown.text, shown

@@ -18,12 +18,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import child_cpu  # noqa: E402
 
 
-def run(command, tool="Bash", background=False, raw=None, cfg=None, cpu_limit=None):
+def run(command: str, tool: str = "Bash", background: bool = False, raw: str | None = None, cfg: str | None = None, cpu_limit: float | None = None) -> tuple[str | None, str]:
     """フックを起動する → (deny の理由か None, 標準出力)。cpu_limit(秒)を渡すと、フックの使った CPU の秒がそれ未満かも確かめる
     (壁時計の秒で比べない訳は tests/child_cpu.py)。止まらないフックは、その 10 倍の壁時計の秒で打ち切る(subprocess.TimeoutExpired)。"""
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg or tmp)
-        tool_input = {"command": command}
+        tool_input: dict[str, object] = {"command": command}
         if background:
             tool_input["run_in_background"] = True
         data = raw if raw is not None else json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": tmp})
@@ -79,13 +79,13 @@ class FullCommandLine(unittest.TestCase):
         "for pid in $(pgrep -f foo); do kill $pid; done",
     ]
 
-    def test_stops(self):
+    def test_stops(self) -> None:
         for command in self.STOP:
             with self.subTest(command=command):
                 reason, _ = run(command)
                 self.assertIsNotNone(reason, "止まらなかった")
-                self.assertIn("waitgate", reason)
-                self.assertIn("run_in_background", reason)
+                self.assertIn("waitgate", reason or "")
+                self.assertIn("run_in_background", reason or "")
 
 
 class SleepLoops(unittest.TestCase):
@@ -275,15 +275,15 @@ class SleepLoops(unittest.TestCase):
         "bash <<EOF\ncd \\$HOME\n# make && while ! curl -s localhost; do sleep 1; done\nEOF",
     ]
 
-    def test_stops_in_the_foreground_and_the_background(self):
+    def test_stops_in_the_foreground_and_the_background(self) -> None:
         for command in self.STOP:
             for background in (False, True):
                 with self.subTest(command=command, background=background):
                     reason, _ = run(command, background=background)
                     self.assertIsNotNone(reason, "止まらなかった")
-                    self.assertIn("前景でも裏でも", reason)
+                    self.assertIn("前景でも裏でも", reason or "")
 
-    def test_passes(self):
+    def test_passes(self) -> None:
         for command in self.PASS:
             for background in (False, True):
                 with self.subTest(command=command, background=background):
@@ -312,55 +312,55 @@ class Passes(unittest.TestCase):
         "pgrep -f x | while read p; do echo $p; done",
     ]
 
-    def test_passes(self):
+    def test_passes(self) -> None:
         for command in self.PASS:
             with self.subTest(command=command):
                 reason, out = run(command)
                 self.assertIsNone(reason, out)
 
-    def test_other_tools_pass(self):
+    def test_other_tools_pass(self) -> None:
         self.assertIsNone(run("while pgrep -f x.py; do sleep 5; done", tool="Monitor")[0])
         self.assertIsNone(run("while pgrep -f x.py; do sleep 5; done", tool="Edit")[0])
 
-    def test_bash_without_command_passes(self):
-        self.assertIsNone(run(None, raw=json.dumps({"tool_name": "Bash", "tool_input": {}}))[0])
+    def test_bash_without_command_passes(self) -> None:
+        self.assertIsNone(run("", raw=json.dumps({"tool_name": "Bash", "tool_input": {}}))[0])
 
 
 class LongCommands(unittest.TestCase):
     """長いコマンドも、hooks.json の時間の上限(30 秒)の内に読み終える。時間切れのフックは止めずに通す。
     検査はフックの CPU の秒を 20 秒と比べる(並べて走らせた回に壁時計の秒が伸びて赤になるのを避ける。tests/child_cpu.py)。"""
 
-    def test_many_quotes_are_read_in_time(self):
+    def test_many_quotes_are_read_in_time(self) -> None:
         # 前は引用符ごとに前の出力の全体を探し、52KB で約 50 秒かかった(時間切れで通る)
         command = "for f in *; do :; done\n" + "\n".join("echo 'a' 'b'" for _ in range(4000))
         command += "\nwhile [ ! -f done ]; do sleep 5; done"
         reason, _ = run(command, cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
-        self.assertIn("前景でも裏でも", reason)
+        self.assertIn("前景でも裏でも", reason or "")
 
-    def test_too_many_words_before_dash_c_are_stopped(self):
+    def test_too_many_words_before_dash_c_are_stopped(self) -> None:
         # `bash -c` の形を探して戻る語が多すぎるときは、読めないとして止める(通す側に倒さない)
         command = "for f in *; do :; done\nx " + " ".join("-c 'a'" for _ in range(1100))
         reason, _ = run(command, cpu_limit=20)
-        self.assertIn("検査自体に失敗した", reason)
+        self.assertIn("検査自体に失敗した", reason or "")
 
 
-    def test_many_option_words_are_read_in_time(self):
+    def test_many_option_words_are_read_in_time(self) -> None:
         # 前は -o の値に - で始まる語を許し、`-o -o …` の割り方が語の数の指数で増えて 40 語で約 60 秒かかった(時間切れで通る)
         reason, _ = run(": bash " + "-o " * 40 + "a-c 'x'; while true; do sleep 1; done", cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_many_blank_lines_are_read_in_time(self):
+    def test_many_blank_lines_are_read_in_time(self) -> None:
         # 前はループの語の前の空白に改行も数え、空の行の続きを改行ごとに読み直して 8 万行で約 50 秒かかった(時間切れで通る)
         reason, _ = run("true" + "\n" * 80000 + ":\nuntil test -f x; do sleep 1; done", cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_many_comments_in_backticks_are_read_in_time(self):
+    def test_many_comments_in_backticks_are_read_in_time(self) -> None:
         # 前はバッククォートの中のコメントごとに閉じる ` を探し直し、60KB で約 40 秒かかった(時間切れで通る)
         reason, _ = run("echo `" + "\n#" * 45000 + "\n`; until test -f x; do sleep 1; done", cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_nested_unclosed_heredocs_are_read_in_time(self):
+    def test_nested_unclosed_heredocs_are_read_in_time(self) -> None:
         # 前は閉じないヒアドキュメントの入れ子ごとに後ろの全部を 1 行ずつ読み直し、10 万字で 30 秒を超えた(時間切れで通る)
         loop = "until test -f x; do sleep 1; done"
         for command in ("x=$(:)# ; " + loop + "\n" + "cat <<A\n" * 985 + "\n" * 92000,
@@ -368,7 +368,7 @@ class LongCommands(unittest.TestCase):
             reason, _ = run(command, cpu_limit=20)
             self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_nested_closed_heredocs_read_by_shells_are_read_in_time(self):
+    def test_nested_closed_heredocs_read_by_shells_are_read_in_time(self) -> None:
         # 前はシェルが読む中身ごとに、終わりの語の行を 1 行ずつ探し直し、入れ子 900 段で 40 秒を超えた。
         # 中身の行の数は、CPU の秒が上限の半分ほどに収まる数にする(下の置換の入れ子の試験の注記)
         command = ("".join("bash <<A%d\n#\n" % i for i in range(900)) + "x\n" * 15000
@@ -376,7 +376,7 @@ class LongCommands(unittest.TestCase):
         reason, _ = run(command, cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_deeply_nested_substitutions_with_many_comments_are_read_in_time(self):
+    def test_deeply_nested_substitutions_with_many_comments_are_read_in_time(self) -> None:
         # 前はヒアドキュメントの無い置換の中身も入れ子ごとに読み直し、270 段で 30 秒を超えた。
         # 今のフックの CPU の秒は、入れ子の段の数と中の行の数の積に比例して伸びる。コメントの行が 46000 行のとき、ローカルの macOS で 5.9 秒、
         # CI の Linux・Windows の runner で写しを 4 本並べた回(tests/mutate.py の control)で 23〜27 秒になり、上限の 20 秒を超えた
@@ -386,19 +386,19 @@ class LongCommands(unittest.TestCase):
         reason, _ = run(command, cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_many_heredocs_on_continued_lines_are_read_in_time(self):
+    def test_many_heredocs_on_continued_lines_are_read_in_time(self) -> None:
         # `\` で続けた 1 行に演算子が何千も在っても、演算子ごとに前の行を全部たどり直さない
         command = "cat <<A \\\n" * 10000 + "A\n" * 10001 + "echo $(date)# ; until test -f x; do sleep 1; done"
         reason, _ = run(command, cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_many_lines_that_almost_end_a_heredoc_are_read_in_time(self):
+    def test_many_lines_that_almost_end_a_heredoc_are_read_in_time(self) -> None:
         # 前は終わりの語に似た行(<<- の引用したタブの語の行)ごとに後ろの全部を探し直し、96KB で 30 秒を超えた
         command = "echo $(date)#; until test -f x; do sleep 1; done\nx=$(cat <<-'\tE'\n" + "\tE\n" * 32000 + ")"
         reason, _ = run(command, cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
 
-    def test_many_hashes_in_nested_substitutions_are_read_in_time(self):
+    def test_many_hashes_in_nested_substitutions_are_read_in_time(self) -> None:
         # 前は # ごとに行の終わりを探し直し、改行の無い長い行を入れ子の置換ごとに読んで約 40 秒かかった(時間切れで通る)
         command = 'echo "$(' * 40 + "echo ${x" + " #" * 45000 + "}; until test -f x; do sleep 1; done" + ')"' * 40
         reason, _ = run(command, cpu_limit=20)
@@ -406,15 +406,15 @@ class LongCommands(unittest.TestCase):
 
 
 class FailClosed(unittest.TestCase):
-    def test_unreadable_input_is_stopped(self):
-        reason, _ = run(None, raw="not json")
-        self.assertIn("検査自体に失敗した", reason)
+    def test_unreadable_input_is_stopped(self) -> None:
+        reason, _ = run("", raw="not json")
+        self.assertIn("検査自体に失敗した", reason or "")
 
-    def test_command_that_is_not_a_string_is_stopped(self):
-        reason, _ = run(None, raw=json.dumps({"tool_name": "Bash", "tool_input": {"command": ["while"]}}))
-        self.assertIn("検査自体に失敗した", reason)
+    def test_command_that_is_not_a_string_is_stopped(self) -> None:
+        reason, _ = run("", raw=json.dumps({"tool_name": "Bash", "tool_input": {"command": ["while"]}}))
+        self.assertIn("検査自体に失敗した", reason or "")
 
-    def test_stop_is_logged(self):
+    def test_stop_is_logged(self) -> None:
         with tempfile.TemporaryDirectory() as cfg:
             run("while [ ! -f x ]; do sleep 1; done", cfg=cfg)
             log = pathlib.Path(cfg, "waitgate", "denies.log").read_text(encoding="utf-8")
@@ -422,7 +422,7 @@ class FailClosed(unittest.TestCase):
 
 
 class Registration(unittest.TestCase):
-    def test_hook_is_registered_for_bash(self):
+    def test_hook_is_registered_for_bash(self) -> None:
         hooks = json.loads((HOOK.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
         found = [h for g in hooks if g["matcher"] == "Bash" for h in g["hooks"] if "wait-gate.py" in h["command"]]
         self.assertEqual(len(found), 1)

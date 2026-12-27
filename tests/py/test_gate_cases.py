@@ -3,12 +3,15 @@ Python を選ぶ入口・判定表。1 回の起動の答えだけを見る投�
 
 読み手は台本の中で差し替え、呼ばれた回数と渡った依頼文をファイルに残させて数える（指摘を返すかだけを見ると、読まずに通す形も緑になる）。
 """
+import pathlib
+import typing
+
 import pytest
-from case_scripts import PYTHON, check, rows
+from case_scripts import PYTHON, Row, check, rows
 from gate_hook import REPO
 
 
-def bench(name, was, want):
+def bench(name: str, was: str, want: str) -> list[typing.Any]:
     """リポジトリのルートと、まだ無い作業の置き場を渡して起動する台本の行"""
     return rows("tests/coldread-%s-case.py" % name, (was, (str(REPO), "«WORK»"), want))
 
@@ -51,7 +54,7 @@ CASES = [
 
 
 @pytest.mark.parametrize("row", CASES)
-def test_gate(row, tmp_path):
+def test_gate(row: Row, tmp_path: pathlib.Path) -> None:
     # 台本の中の読み手の代役は、起動する Python と、答えを組む coldread-reply.py を環境から取る
     reader = {"CR_PY": PYTHON, "CR_REPLY_PY": (REPO / "tests" / "coldread-reply.py").as_posix()}
     check(row._replace(args=tuple(arg.replace("«WORK»", str(tmp_path / "work")) for arg in row.args)), **reader)

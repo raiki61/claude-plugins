@@ -1,27 +1,27 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import importlib.util, sys
+import sys
+from collections.abc import Callable
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
+import module_file  # noqa: E402
 from coldread_docs_bench import Bench, NO_READER  # noqa: E402
 bench = Bench(*sys.argv[1:3], reader=NO_READER)
 work, cfg, calls, repo, run, git = bench.work, bench.cfg, bench.calls, bench.repo, bench.run, bench.git
 calls.mkdir()
 repo.mkdir()
-spec = importlib.util.spec_from_file_location("gate_focus", bench.gate)
-g = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(g)
+g = module_file.load(bench.gate, "gate_focus")
 
 # 渡った依頼文の本文だけを見る(指摘は返さない)。1 回の終わりに複数の文書を並べて読むので、番号で名付ける replying は使わない
 READER = bench.keeping()
-def prompts():
+def prompts() -> list[str]:
     return [f.read_text(encoding="utf-8") for f in sorted(calls.iterdir(), key=lambda f: f.stat().st_mtime_ns)]
-def last_prompt():
+def last_prompt() -> tuple[str, int]:
     got = prompts()
     return got[-1], len(got)
 
-def design(mark_c="", mark_e=""):
+def design(mark_c: str = "", mark_e: str = "") -> str:
     secs = "".join("## セクション%s\n\n%s\n\n" % (k, "".join("印%s の %d 行目。\n" % (k, i) for i in range(12)) + (mark_c if k == "C" else mark_e if k == "E" else ""))
                    for k in "ABCDE")
     return "# 設計の題\n\nこの文書は印T の設計を書く。\n\n" + secs
@@ -61,12 +61,12 @@ assert "\t%d/%d\t" % (len(body), len(doc.read_text(encoding="utf-8"))) in (cfg /
 # 2) Bash: 前の版は走る前の HEAD。commit したあとに書き換え、同じコマンドで commit しても、走る前の HEAD と比べる
 git("add", ".")
 git("commit", "-q", "-m", "c")
-def bash(sid, tid, command, effect):
+def bash(sid: str, tid: str, command: str, effect: Callable[[], object]) -> None:
     pay = {"session_id": sid, "tool_name": "Bash", "tool_use_id": tid, "cwd": str(repo), "tool_input": {"command": command}}
     run("", dict(pay, hook_event_name="PreToolUse"))
     effect()
     run("docs-record", dict(pay, hook_event_name="PostToolUse"))
-def edit_b_and_commit():
+def edit_b_and_commit() -> None:
     doc.write_text(doc.read_text(encoding="utf-8").replace("印B の 5 行目。", "印B の 5 行目を印Z に直した。"), encoding="utf-8")
     git("commit", "-q", "-am", "b")
 bash("s2", "tu1", "python3 tools/edit.py && git commit -am b", edit_b_and_commit)
@@ -131,7 +131,7 @@ assert "印U" in body and "印D の 0 行目" in body and "印A" not in body and
 
 # 8) DOC_SECTION_MAX 字を超えるセクションは、セクションの見出しと、書き換えた箇条(字下げした子の箇条と、字下げした囲みを含む。囲みの中の
 #    字下げの無い行・空行では切らない)だけ
-def long_doc(mark=""):
+def long_doc(mark: str = "") -> str:
     items = "".join("- **箇条%d**: %s\n" % (i, "印L%d の文。" % i * 30) for i in range(12))
     child = "- **親の箇条**: 印P の文。\n  - 子の箇条: 印Q の文%s。\n\n  ```\n- 囲みの中: 印R\n\n続き: 印S\n  ```\n" % mark
     return "# 長い文書\n\nこの文書は印T の長いセクションを持つ。\n\n## 短いセクション\n\n印A の文。\n\n## 長いセクション\n\n" + items + child + "- **後の箇条**: 印N の文。\n"

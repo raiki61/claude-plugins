@@ -22,7 +22,7 @@ _SCRIPT_PARTS = (
 )
 
 
-def _long_script():
+def _long_script() -> str:
     """cd と置換の多い 600 行ほどの手書きの台本。末尾で src を探す。"""
     rand = random.Random(1)
     subs = ["src", "tests", "docs", "pkg/a", "pkg/b", "tools", "web/app"]
@@ -37,19 +37,19 @@ def _long_script():
 
 class BashReading(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_substitution_runs_in_the_cwd_of_its_command(self):
+    def test_substitution_runs_in_the_cwd_of_its_command(self) -> None:
         # $( ) の中は、それを持つコマンドの場所(前の cd)と変数で走る
         self.assertIsNotNone(run("Bash", {"command": 'cd / && echo "$(find . -name x)"'})[0])
         self.assertIsNotNone(run("Bash", {"command": 'D=/; echo "$(find $D -name x)"'})[0])
         self.assertIsNotNone(run("Bash", {"command": "cd ~ && for f in $(find . -name '*.json'); do echo; done"})[0])
         self.assertIsNone(run("Bash", {"command": 'cd /tmp && echo "$(find . -name foo)"'}, cwd=HOME)[0])
 
-    def test_wrappers_after_hops_are_skipped(self):
+    def test_wrappers_after_hops_are_skipped(self) -> None:
         # nice・sudo の後ろの timeout・env も前置きとして飛ばす
         self.assertIsNotNone(run("Bash", {"command": "nice -n 19 timeout 300 find / -name x"})[0])
         self.assertIsNotNone(run("Bash", {"command": "sudo env X=1 find / -name x"})[0])
 
-    def test_bare_substitution_after_a_wrapper_is_skipped(self):
+    def test_bare_substitution_after_a_wrapper_is_skipped(self) -> None:
         # env・sudo の後ろの引用の外の置換だけの語(`env $(cat .env | xargs)`)は代入と同じに越え、後ろのコマンドを見る
         # (前は置換を語に留めた後、その語をコマンド名と読み、後ろの find・rg を見ずに通していた。タスク cae1e2)
         for command in posix_cd(("env $(cat .env | xargs) find / -name x", "sudo env $(cat .env) rg foo /",
@@ -69,7 +69,7 @@ class BashReading(unittest.TestCase):
         for command in ("$(true) cd src; rg foo .", "echo cd /; rg foo ."):
             self.assertIsNone(run("Bash", {"command": command})[0], command)
 
-    def test_assignments_only_command_reads_earlier_assignments(self):
+    def test_assignments_only_command_reads_earlier_assignments(self) -> None:
         # 代入だけのコマンド(`D=/ x=$(rg foo $D)`)は左から順に代入するので、後ろの語の $( ) は前の語の代入を見て起点を解く
         # (前は前の語の値を知らず、起点の $D を解けずに通していた。タスク cae1e2)
         for command in ("D=/ x=$(rg foo $D)", "d=~ out=$(grep -rl foo $d)", 'D=/ x="$(find $D -name y)"',
@@ -86,7 +86,7 @@ class BashReading(unittest.TestCase):
         for command in ("D=src x=$(rg foo $D) true", "D=/ env x=$(rg foo $D)", "x=$(rg foo $D) D=/ true"):
             self.assertIsNone(run("Bash", {"command": command})[0], command)
 
-    def test_backticks_inside_a_bare_substitution_are_read(self):
+    def test_backticks_inside_a_bare_substitution_are_read(self) -> None:
         # 引用の外の $( … ) の中の ` … ` も読む(中に ` が在るとトークン化が単純コマンドに割り、割った語は ` の中身を持たない。
         # 前は外の読み直しが $( … ) ごと飛ばし、`x=$(echo `rg foo /`)` を通していた。タスク cae1e2)
         for command in posix_cd(("x=$(echo `rg foo /`)", "x=$(cd / && n=`find . -name x`)", "x=$(echo $(echo `rg foo /`))",
@@ -95,7 +95,7 @@ class BashReading(unittest.TestCase):
         for command in ("x=$(echo `rg foo src`)", "x=$(cd ~/p && n=`find . -name x`)"):
             self.assertIsNone(run("Bash", {"command": command}, cwd=HOME)[0], command)
 
-    def test_quoted_close_parens_do_not_end_a_substitution(self):
+    def test_quoted_close_parens_do_not_end_a_substitution(self) -> None:
         # 置換の中の引用の中の ) では置換を閉じない(前は引用を見ずに数え、' の中の ) で閉じたと読んで、後ろの ` … ` と rg を
         # 単一引用の中と見て通していた)
         for command in ("x=$(echo ')' `rg foo /`)", "x=$(printf '%s)' `rg foo /`)", "echo \"$(printf '%s)\\n' x; rg foo /)\"",
@@ -104,7 +104,7 @@ class BashReading(unittest.TestCase):
         for command in ("x=$(echo ')' `rg foo src`)", "echo \"$(printf '%s)\\n' x; rg foo src)\""):
             self.assertIsNone(run("Bash", {"command": command})[0], command)
 
-    def test_quoted_open_parens_do_not_keep_a_substitution_open(self):
+    def test_quoted_open_parens_do_not_keep_a_substitution_open(self) -> None:
         # 置換の中の引用の中や \ の後の ( では置換を開いたままにしない(前は引用を見ない数え方の閉じない遠い所まで中身と読み、
         # 後ろの ` … ` を外のコマンドとして見ずに通していた。タスク cae1e2)
         for command, cwd in posix_cd((("x=$(sed 's/(.*//' f); n=`rg foo /`", WORK), ("x=$(grep -c '(' f); n=`find / -name x`", WORK),
@@ -119,7 +119,7 @@ class BashReading(unittest.TestCase):
                         'echo "$(echo "(" ${x:-)} ; rg foo /)"'):
             self.assertIsNotNone(run("Bash", {"command": command}, cwd=WORK)[0], command)
 
-    def test_an_unclosed_count_is_not_read_to_the_end(self):
+    def test_an_unclosed_count_is_not_read_to_the_end(self) -> None:
         # 数え方が閉じないときは、終わりまでを中身として読まない。後ろの引用の中の字をコマンドと読まず、引用した ( を持つ置換を
         # 600 並べた語も時間切れの前に読み終える(タスク cae1e2)
         for command in ("echo \"$(echo '(')\"; git commit -m \"note; find / -name x\"", "n=$(printf '(('); git commit -m \"fix; rg foo /\"",
@@ -130,7 +130,7 @@ class BashReading(unittest.TestCase):
         self.assertIsNotNone(run("Bash", {"command": 'echo "' + "$(echo '(')" * 600 + '"; rg foo /'}, cwd=WORK)[0])
         self.assertLess(cpu_used() - started, 10)
 
-    def test_words_after_an_early_close_by_quotes_are_read(self):
+    def test_words_after_an_early_close_by_quotes_are_read(self) -> None:
         # 数え方が閉じなくても、引用を見る閉じの後ろの、外の読みが引用の中と見て飛ばす字は読む(commit 87964f05 で読むのを
         # やめたとき、引用した ( を 2 つ持ち case の型か ${y%)} で手前に閉じる置換の、後ろの rg を落としていた。タスク cae1e2)
         for command in ('x="$(echo "((" ; case a in a) :;; esac; rg foo /)"', "x=\"$(grep -c '((' f; case $a in y) :;; esac; rg foo /)\"",
@@ -154,7 +154,7 @@ class BashReading(unittest.TestCase):
         for command in ('x=`git rev-parse HEAD` rg foo src', "v=`git log -1 --format='%s'`; echo \"$v\""):
             self.assertIsNone(run("Bash", {"command": command}, cwd=WORK)[0], command)
 
-    def test_unclosed_substitutions_in_long_words_are_read_in_time(self):
+    def test_unclosed_substitutions_in_long_words_are_read_in_time(self) -> None:
         # 閉じない置換の後ろの " を全部は切らず、初めの 16 個と、) の後ろの次の " でだけ切る(" ごとに切ると、後ろに echo "step" を 150 行続けた 11KB の
         # 台本で読んだ量が予算に当たり、止めていた。タスク cae1e2)
         script = 'echo "count: $(grep -c "(" f.txt) done"\n' + 'echo "step"; grep -rn "foo" src/ | head -5\nfind . -name "*.py" | wc -l\n' * 150
@@ -165,7 +165,7 @@ class BashReading(unittest.TestCase):
         self.assertIsNone(run("Bash", {"command": 'echo "' + "$(echo '(')" * 9000 + '"; rg foo src'}, cwd=WORK)[0])
         self.assertLess(cpu_used() - started, 10)
 
-    def test_parallel_runs_the_command_after_it(self):
+    def test_parallel_runs_the_command_after_it(self) -> None:
         # GNU parallel の後ろのコマンドも見る。値を取る旗(-j 4・-S host)の値は飛ばし、::: の後ろの値はコマンドに足して走る
         # (前は parallel を前置と見ず、`parallel rg {} / ::: foo bar` を通していた)
         for command in ("parallel rg {} / ::: foo bar", "parallel -j 4 rg foo ::: / ~", "parallel find / -name {} ::: a b",
@@ -180,7 +180,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
-    def test_long_and_bundled_flags_of_xargs_and_parallel_take_their_values(self):
+    def test_long_and_bundled_flags_of_xargs_and_parallel_take_their_values(self) -> None:
         # xargs の長い形の旗(--arg-file・--delimiter など)と parallel の値を取る旗(--block-size など)と、束ねた 1 字の旗
         # (-0n 2・-kS host)の値を飛ばす(前は値をコマンドと読み、後ろの rg を見落とした)
         for command in ("xargs --arg-file list rg foo /", "xargs --delimiter , rg foo /", "xargs --max-args 2 rg foo /",
@@ -197,7 +197,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
 
-    def test_parallel_runs_a_one_word_command_through_the_shell(self):
+    def test_parallel_runs_a_one_word_command_through_the_shell(self) -> None:
         # 1 語の文字列で渡したコマンド・シェルに渡すコマンド・コマンドの無い parallel は、::: の値を {} に入れるか後ろに足した
         # 文字列をシェルが走らせる(前は 1 語のコマンドを名前と読み、どれも通していた)
         for command in ('parallel "rg foo {}" ::: /', "parallel 'find {} -name x' ::: /",
@@ -212,12 +212,12 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
 
-    def test_wrappers_written_as_full_paths_are_skipped(self):
+    def test_wrappers_written_as_full_paths_are_skipped(self) -> None:
         for command in ("/usr/bin/time find / -name x", "/usr/bin/env find / -name x", "/usr/bin/timeout 60 find / -name x"):
             with self.subTest(command=command):
                 self.assertIsNotNone(run("Bash", {"command": command})[0])
 
-    def test_find_paths_after_the_expression_are_read(self):
+    def test_find_paths_after_the_expression_are_read(self) -> None:
         # Claude Code の find は bfs で走り、式の後ろに書いたパスも起点にする
         for command in ("find -name x /", "find . -name x /", "find -maxdepth 3 ~", "find . -type f -name '*.json' /Users"):
             with self.subTest(command=command):
@@ -228,7 +228,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command})[0])
 
-    def test_find_exec_after_a_closing_semicolon_and_a_parenthesis_is_read(self):
+    def test_find_exec_after_a_closing_semicolon_and_a_parenthesis_is_read(self) -> None:
         # -exec の閉じの \; と式の括弧が並んでも、後ろの -exec を繋いで読む。-exec は `{} +` の + か ; でだけ閉じる(前は
         # 区切りの組で見て割れた後ろを読まず、+ の語でも閉じたと見て、どれも通していた)
         for command in ("find . \\( -name a -exec true \\; \\) -exec rg x / \\;",
@@ -244,7 +244,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command})[0])
 
-    def test_find_exec_closes_only_at_a_plus_after_braces(self):
+    def test_find_exec_closes_only_at_a_plus_after_braces(self) -> None:
         # -exec の後ろのコマンドの引数の + は閉じでない(前は + で閉じたと見て、後ろの / を find の式の語と読んで通していた)
         for command in ("find . -exec rg + -newer / \\;", "find . -exec echo + \\; -name x /", "find . -exec rg x {} + /"):
             with self.subTest(command=command):
@@ -255,7 +255,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
 
-    def test_quoted_substitutions_are_text(self):
+    def test_quoted_substitutions_are_text(self) -> None:
         # 単一引用の中と \ の後の $( )・` ` は、シェルが走らせない字(commit の本文に書いたコマンドの例で止めない)
         for command in ("git commit -m 'x $(rg foo /) y'", "git commit -m 'x `rg foo /` y'", 'echo "\\$(rg foo /)"',
                         "echo '$(rg foo /)'\"$(rg foo src)\"", "echo '`'; echo '$(find / -name x)'"):
@@ -267,7 +267,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNotNone(run("Bash", {"command": command})[0])
 
-    def test_words_joined_for_a_shell_are_read_again(self):
+    def test_words_joined_for_a_shell_are_read_again(self) -> None:
         # bash -c・eval・parallel・シェルの標準入力に渡した字は、渡し先のシェルがもう 1 度読むので、引用した置換と区切りも走る。
         # 引用した区切りは、受け取ったコマンドの名前に依らず、シェルに渡されうると見る
         for command in posix_cd(("bash -c 'x=$(rg foo /)'", "eval 'echo $(rg foo /)'", "echo '$(rg foo /)' | sh", "eval cd / '&&' rg foo .",
@@ -281,7 +281,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
 
-    def test_quoted_closing_parenthesis_is_not_a_subshell_close(self):
+    def test_quoted_closing_parenthesis_is_not_a_subshell_close(self) -> None:
         # 引用か \ の後の閉じ括弧(`')'`・`\)`)は語と見る(前はサブシェルの閉じと見て、find の後ろを読まず、cd が後ろに届かないと
         # 読んで通していた)
         for command in posix_cd(("find fd -name ')' -exec rg x / \\;", "find fd -exec echo \\) \\; -exec rg x / \\;",
@@ -296,7 +296,7 @@ class BashReading(unittest.TestCase):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_process_substitution_after_a_redirect_is_a_subshell(self):
+    def test_process_substitution_after_a_redirect_is_a_subshell(self) -> None:
         # リダイレクトの行き先のプロセス置換(`< <(…)`・`> >(…)`)は別のプロセスで、中の cd は後ろに届かない(前は `<(` ごと
         # 読み飛ばして中の語を外のコマンドに繋ぎ、`(` を数えず、中の cd が後ろに届くと読んでホームの `rg foo .` を通していた)
         for command, cwd in (("mapfile -t a < <(cd src && ls); rg foo .", HOME), ("cat < <(cd src; ls); rg foo .", HOME),
@@ -308,7 +308,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=WORK)[0])
 
-    def test_words_after_an_unquoted_substitution_belong_to_the_same_command(self):
+    def test_words_after_an_unquoted_substitution_belong_to_the_same_command(self) -> None:
         # 引用の外の `$( )`・`<( )` の閉じの後ろの語も同じコマンドの語(前は ( を区切りと読み、閉じの ) の後ろを別のコマンドに割って、
         # 作業場の中の `rg $(cat pat.txt) /` の起点 / を見なかった)。置換の中の探すコマンドと cd は今までどおり読む
         for command in posix_cd(("rg $(cat pat.txt) /", 'grep -r "$(cat p)" /', "rg foo < <(echo) /", "grep -r $((1+1)) /",
@@ -319,7 +319,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=WORK)[0])
 
-    def test_nested_substitutions_after_maybe_cds_stop_before_the_timeout(self):
+    def test_nested_substitutions_after_maybe_cds_stop_before_the_timeout(self) -> None:
         # $( ) の中身は外のコマンドの走りうる cwd ごとに読み直すので、走るとは限らない cd の後の入れ子の $( ) は掛け算で増える
         # (前は 7 段で 2 分かかり、時間切れは通す)。cd の無いコマンドを並べた長い 1 本も、cd をたどる数が増える(前は 2 万本で
         # 40 秒)。どちらも時間切れの前に、読み切れないとして止める
@@ -340,7 +340,7 @@ class BashReading(unittest.TestCase):
                 self.assertIsNone(run("Bash", {"command": command})[0])
         self.assertIsNotNone(run("Bash", {"command": shallow.replace("src", "/")})[0])
 
-    def test_many_unclosed_substitutions_are_read_before_the_timeout(self):
+    def test_many_unclosed_substitutions_are_read_before_the_timeout(self) -> None:
         # 閉じない $( が多く並んでも、閉じる所を $( ごとに初めから読み直さない(前は字の数の 2 乗の時間がかかり、10 万字の
         # ヒアドキュメントで 60 秒・二重引用で 40 秒を超え、フックの時間切れで後ろの rg foo / を通していた。タスク cae1e2)
         for command in ("cat <<EOF >/dev/null\n" + "$($\\)" * 20000 + "\nEOF\nrg foo /",
@@ -350,7 +350,7 @@ class BashReading(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command})[0])
                 self.assertLess(cpu_used() - started, 10)
 
-    def test_long_scripts_with_cds_and_assignments_are_read_to_the_end(self):
+    def test_long_scripts_with_cds_and_assignments_are_read_to_the_end(self) -> None:
         # cd と置換の多い数百行の手書きの台本は読み切って通す。前は、代入だけのコマンドの語の置換を 2 度読み直し、cd ごとの
         # 場所の動きも cd の後ろのコマンドごとに引き直していたので、600 行の台本と、`a=$(pwd) b=$(rg -c x .)` の並ぶ 100 行を
         # 読み切れないとして止めていた
@@ -366,10 +366,10 @@ class BashReading(unittest.TestCase):
         self.assertIsNotNone(run("Bash", {"command": script + "\nrg foo /"})[0])
         self.assertIsNotNone(run("Bash", {"command": multi + "\na=$(pwd) b=$(rg -c x /)"})[0])
 
-    def test_contents_past_the_deepest_level_are_not_passed_unread(self):
+    def test_contents_past_the_deepest_level_are_not_passed_unread(self) -> None:
         # 読む段の終わり(8 段)より深い二重引用の中の $( )・bash -c に探すツールの語が在れば、読み切れないとして止める(前は黙って
         # 通していた)。探すツールの語の無い深い入れ子は今までどおり通す
-        def wrap(inner, levels):
+        def wrap(inner: str, levels: int) -> str:
             for _ in range(levels):
                 inner = "echo $(%s)" % inner
             return inner
@@ -378,7 +378,7 @@ class BashReading(unittest.TestCase):
                 self.assertIsNotNone(run("Bash", {"command": command})[0])
         self.assertIsNone(run("Bash", {"command": wrap('echo "$(echo hi)"', 10) + "; rg foo src"})[0])
 
-    def test_heredocs_inside_a_substitution_are_read(self):
+    def test_heredocs_inside_a_substitution_are_read(self) -> None:
         # $( )・<( ) の中のヒアドキュメントの本文も読む(中のシェルが走らせる本文と、区切りを引用しない本文の $( ))。前は中身を
         # 読み直すときに本文を持たず、`x=$(bash <<'EOF'` の本文の rg foo / を通していた。区切りを引用した本文の字は今までどおり通す
         for command in posix_cd(("x=$(bash <<'EOF'\nrg foo /\nEOF\n)", "x=$(sh -s <<EOF\nfind / -name x\nEOF\n)",
@@ -392,7 +392,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command})[0])
 
-    def test_fd_exec_command_is_read(self):
+    def test_fd_exec_command_is_read(self) -> None:
         # fd の -x・-X・--exec・--exec-batch の後ろのコマンドも探すコマンドとして読む(前は読まず、`fd foo -x rg y / {}` を通していた)
         for command in ("fd foo -x rg y / {}", "fd -e py -X rg -l foo /", "fd -Hx rg y /", "fd --exec=rg y /",
                         "fd --exec-batch rg -l foo ~", "fd -e x foo -x find / -name {}", 'fd -e x foo -x sh -c "rg y /"',
@@ -414,7 +414,7 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNotNone(run("Bash", {"command": command}, cwd=HOME)[0])
 
-    def test_grep_with_a_number_flag_is_recursive(self):
+    def test_grep_with_a_number_flag_is_recursive(self) -> None:
         # Claude Code の grep は ugrep で走り、-NUM と --depth は下をたどる深さ
         self.assertIsNotNone(run("Bash", {"command": "git log | grep -5 needle"}, cwd=HOME)[0])
         for command in ("grep -9 needle ~", "grep --depth=5 needle /", "grep -5r needle /", "rgrep needle /"):
@@ -423,7 +423,7 @@ class BashReading(unittest.TestCase):
         self.assertIsNone(run("Bash", {"command": "grep -5 needle file.txt"})[0])
         self.assertIsNone(run("Bash", {"command": "grep -A5 needle file.txt"})[0])
 
-    def test_scripts_given_to_a_shell_are_read(self):
+    def test_scripts_given_to_a_shell_are_read(self) -> None:
         # stdin に渡すスクリプト・bash -c と eval の中の外の変数・名前付きのホーム
         for command in posix_cd(("bash <<'EOF'\nfind / -name x\nEOF", "sh -s <<EOF\nfind / -name x\nEOF",
                                  'D=/; bash -c "find $D -name x"', 'D=/; eval "find $D -name x"', "D=/; eval 'find $D -name x'",
@@ -438,7 +438,7 @@ class BashReading(unittest.TestCase):
         self.assertIsNone(run("Bash", {"command": "bash script.sh <<EOF\nfind / -name x\nEOF"})[0])
         self.assertIsNone(run("Bash", {"command": 'D=src; eval "find $D -name x"'})[0])
 
-    def test_substitutions_in_unquoted_heredoc_bodies_are_read(self):
+    def test_substitutions_in_unquoted_heredoc_bodies_are_read(self) -> None:
         # 区切りを引用しないヒアドキュメントの本文の $( ) と ` ` は、シェルに渡さないコマンドの本文でも走る(' は本文の中では字)
         for command in ("cat <<EOF > out.txt\n$(find / -name x)\nEOF", "cat <<EOF > out.txt\n`find ~ -name x`\nEOF",
                         'python3 - <<EOF\nprint("""$(rg -l foo /)""")\nEOF', "cat <<EOF\nIt's $(find / -name x)\nEOF",
@@ -452,14 +452,14 @@ class BashReading(unittest.TestCase):
                 self.assertIsNone(run("Bash", {"command": command})[0])
 
     @unittest.skipIf(os.name == "nt", "cd の行き先は Windows では cygpath で Windows の形に直る(coldread と同じ読み方)")
-    def test_backticks_run_in_the_cwd_of_their_command(self):
+    def test_backticks_run_in_the_cwd_of_their_command(self) -> None:
         for command in ("cd / && for f in `find . -name '*.json'`; do :; done", "cd / && a=`find . -name x`"):
             with self.subTest(command=command):
                 self.assertIsNotNone(run("Bash", {"command": command})[0])
         # 語に割れないバッククォートは、` を持つコマンドの場所で見て、後ろの cd の行き先では見ない
         self.assertIsNone(run("Bash", {"command": "cd /tmp && n=`find . -name '*.py' | wc -l` && cd ~ && echo $n"})[0])
 
-    def test_recursive_grep_after_a_pipe_searches_cwd(self):
+    def test_recursive_grep_after_a_pipe_searches_cwd(self) -> None:
         # grep -r は起点が無ければ、前がパイプでも cwd を探す(stdin を読まない)。rg は stdin を読む
         self.assertIsNotNone(run("Bash", {"command": "ls | grep -r needle"}, cwd=HOME)[0])
         self.assertIsNone(run("Bash", {"command": "ls | rg needle"}, cwd=HOME)[0])

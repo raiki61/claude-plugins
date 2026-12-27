@@ -13,7 +13,7 @@ calls.mkdir()
 FIND = ('n=$(ls "%s" | wc -l | tr -d " "); cat > "%s/$n.txt"; '
         '"$CR_PY" "$CR_REPLY_PY" "stuck=『$(grep -o "印[A-Z]" "%s/$n.txt" | head -1)』が何か分からない"' % (calls, calls, calls))
 
-def doc(name):
+def doc(name: str) -> str:
     f = work / name
     f.write_text("# 手順\n\n" + ("印%s の方針どおりに進める。" % name[0].upper()) * 30, encoding="utf-8")
     return str(f)

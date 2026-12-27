@@ -3,7 +3,9 @@
 本物の木を見る検査は、走査が黙って空回りしても緑になりうるので、違反を 1 つ足した小さな木でも赤になることを確かめる。
 """
 import ast
+import pathlib
 import re
+from collections.abc import Iterator
 
 import pytest
 from case_scripts import Row, check
@@ -35,9 +37,9 @@ NOT_RATCHET = {
 }
 
 
-def test_the_tests_hold_no_count_of_tests():
+def test_the_tests_hold_no_count_of_tests() -> None:
     """検査の置き場の整数の定数は、どれも理由つきで、試験の件数の定数が無い"""
-    declared = {}
+    declared: dict[str, list[str]] = {}
     for path in [*REPO.rglob("*.py"), *REPO.rglob("*.sh")]:
         parts = path.relative_to(REPO).parts
         if "tests" in parts and not {".git", "node_modules"} & set(parts):
@@ -53,7 +55,7 @@ def test_the_tests_hold_no_count_of_tests():
 MIN = 2   # 1 語の一致は普通の参照
 
 
-def members(node):
+def members(node: ast.AST) -> set[str]:
     """式から取れる文字列の集合（タプル・リスト・集合・辞書の鍵。包む呼び出しの引数と lambda の中も見る）。取れなければ空"""
     if isinstance(node, ast.Lambda):
         return members(node.body)
@@ -65,7 +67,7 @@ def members(node):
     return words if all(isinstance(item, ast.Constant) and item.value in words for item in items) else set()
 
 
-def name_tables(root):
+def name_tables(root: pathlib.Path) -> dict[tuple[pathlib.Path, str], set[str]]:
     """検証器とその部品の、モジュール直下の大文字の名前表。(ファイル, 名前) → 語の集合（同じ名前の表が検証器ごとに在る）"""
     validators = sorted((root / "convergence-loops" / "scripts").glob("*-record.py"))
     assert validators, "検証器を 1 本も拾えない（置き場が移ったのに glob が古い）"
@@ -80,7 +82,7 @@ def name_tables(root):
     return found
 
 
-def membership_tests(root):
+def membership_tests(root: pathlib.Path) -> Iterator[tuple[pathlib.Path, set[str]]]:
     """読む側の所属の判定（in・not in）の (ファイル, 語の集合)"""
     for path in sorted(path for folder in ("convergence-loops/scripts", "scripts", "tests") for path in (root / folder).glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -88,7 +90,7 @@ def membership_tests(root):
                 yield from ((path, members(right)) for right in node.comparators)
 
 
-def table_copies(root):
+def table_copies(root: pathlib.Path) -> list[tuple[str, str]]:
     """名前表の 2 語以上を並べ直している所属の判定の (ファイルの名前, 表の名前)"""
     tables, tests = name_tables(root), list(membership_tests(root))
     assert tables and tests, "走査が空回りしている（名前表 %d・所属の判定 %d）" % (len(tables), len(tests))
@@ -96,7 +98,7 @@ def table_copies(root):
             if len(words) >= MIN and words <= table and path.resolve() != owner]
 
 
-def test_no_reader_copies_a_name_table():
+def test_no_reader_copies_a_name_table() -> None:
     """名前表の要素を読む側が文字列で並べ直していない（並べた側だけ狭くなる形）"""
     assert table_copies(REPO) == []
 
@@ -112,7 +114,7 @@ TREE = {   # 検証器 2 本と、直に import する部品と、部品の先�
 }
 
 
-def written(root, files):
+def written(root: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text, encoding="utf-8")
@@ -128,12 +130,12 @@ def written(root, files):
     ('k not in ["p", "q"]', {FIRST: 'KINDS = ("alpha", "beta", "gamma")\n'}, ["COMMON"]),
     ('k in ("m", "n")', {SECOND: 'FIELDS = ["one", "two"]\n'}, []),
 ], ids=["one-word", "two-words", "wrapped-table", "shared-part", "direct-part", "part-of-a-part", "not-imported"])
-def test_a_copied_table_is_found(tmp_path, test, change, copied):
+def test_a_copied_table_is_found(tmp_path: pathlib.Path, test: str, change: dict[str, str], copied: list[str]) -> None:
     root = written(tmp_path, {**TREE, **change, READER: "def f(k):\n    return %s\n" % test})
     assert table_copies(root) == [("t.py", name) for name in copied]
 
 
-def test_a_tree_without_validators_is_not_green(tmp_path):
+def test_a_tree_without_validators_is_not_green(tmp_path: pathlib.Path) -> None:
     written(tmp_path, {name: text for name, text in TREE.items() if name not in (FIRST, SECOND)})
     with pytest.raises(AssertionError, match="検証器を 1 本も拾えない"):
         table_copies(tmp_path)
@@ -165,11 +167,11 @@ ENCODING = [
 ]
 
 
-def test_every_child_is_read_with_an_encoding():
+def test_every_child_is_read_with_an_encoding() -> None:
     """子の出力を文字で読む呼びは encoding を明示している（Windows の既定コーデックに依らない）"""
     check(Row("本物の木", "scripts/sub-encoding.py", (str(REPO),), "SUB_ENCODING_OK"))
 
 
 @pytest.mark.parametrize("change, code, want", [row[1:] for row in ENCODING], ids=[row[0] for row in ENCODING])
-def test_a_missing_encoding_is_found(tmp_path, change, code, want):
+def test_a_missing_encoding_is_found(tmp_path: pathlib.Path, change: dict[str, str], code: int, want: str) -> None:
     check(Row("違反を足した木", "scripts/sub-encoding.py", (str(written(tmp_path, {**GOOD, **change})),), want, code))

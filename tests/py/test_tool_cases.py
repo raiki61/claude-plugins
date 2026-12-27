@@ -2,8 +2,10 @@
 
 claude・herdr・gh・git は、台本の中の偽物の runner が答える。本物のアカウント・GitHub・受信箱には触らない。
 """
+import pathlib
+
 import pytest
-from case_scripts import check, rows
+from case_scripts import Row, check, rows
 
 SPREAD = [
     *rows("tests/spread-plugins-case.py",
@@ -65,12 +67,12 @@ CI = [
 
 
 @pytest.mark.parametrize("row", SPREAD)
-def test_spread_plugins(row):
+def test_spread_plugins(row: Row) -> None:
     check(row)
 
 
 @pytest.mark.parametrize("row", CI)
-def test_ci_tools_leave_nothing_behind(row, tmp_path):
+def test_ci_tools_leave_nothing_behind(row: Row, tmp_path: pathlib.Path) -> None:
     """一時の場所の残り: ci-watch の場合を回し終えた TMPDIR に、試験が一時の場所を残さない
 
     台本が mkdtemp で作った場所を消さずにいたとき、一時の置き場に 5 日で ci-watch-* が 1,500 余り残った（タスク 24f62a）"""

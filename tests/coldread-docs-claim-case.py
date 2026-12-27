@@ -1,31 +1,32 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import importlib.util, json, os, pathlib, shlex, sys, time
+import json, os, pathlib, shlex, sys, time
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
+import module_file  # noqa: E402
 from coldread_docs_bench import Bench  # noqa: E402
+from typed_fakes import swap  # noqa: E402
 bench = Bench(*sys.argv[1:3], drop=("CLAUDE_CODE_ENTRYPOINT",))
 root, work, cfg, calls, docs, run = bench.root, bench.work, bench.cfg, bench.calls, bench.state, bench.run
 calls.mkdir()
 
 snaps = work / "snaps"
 snaps.mkdir()
-def stub(*findings):
+def stub(*findings: str) -> str:
     # 読み手が呼ばれたときの読みかけを写す(読む前に一覧を消さず、覚えた中身を書いてから読ませるかを見る)
     return ('cat "%s"/s1.pending.*.reading > "$(mktemp "%s/s.XXXXXX")" 2>/dev/null; cat > "$(mktemp "%s/c.XXXXXX")"; "$CR_PY" "$CR_REPLY_PY" %s'
             % (docs, snaps, calls, " ".join(shlex.quote(f) for f in findings)))
 CLEAN = stub()
 a = work / "a.md"
 a.write_text("# 手順\n\n" + "例の方針どおりに進める。" * 40, encoding="utf-8")
-def old(path, days):
+def old(path: str | os.PathLike[str], days: float) -> None:
     t = time.time() - days * 86400
     os.utime(path, (t, t))
 
 os.environ.update(CLAUDE_CONFIG_DIR=str(cfg), COLDREAD_TMP_DIRS=str(work / "tmp-root"))   # run() の子と同じ置き場
-spec = importlib.util.spec_from_file_location("g", bench.gate)
-g = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(g)
+g = module_file.load(bench.gate, "g")
+import coldread_doc_queue, coldread_doc_read, coldread_findings  # noqa: E401, E402  入口が置き場を sys.path に足した後に読む
 hooks = json.loads((root / "gates/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
 assert {h["timeout"] for k in ("Stop", "SubagentStop") for e in hooks[k] for h in e["hooks"]} == {g.DOC_STOP_TIMEOUT}, "hooks.json の timeout と DOC_STOP_TIMEOUT が違う"
 assert g.DOC_READ_MAX >= g.DOC_WORKERS and g.DOC_READ_MAX // g.DOC_WORKERS * g.DOC_READ_TIMEOUT < g.DOC_STOP_TIMEOUT
@@ -84,13 +85,16 @@ for m in many:
 before = len(list(calls.iterdir()))
 assert run("docs-check", {"session_id": "s5", "hook_event_name": "Stop"}, CLEAN) == "" and len(list(calls.iterdir())) - before == len(many), "待って読む親の Stop に上限を掛けた"
 # 返す指摘の無かった中身は、読み終えたら読みかけに印(#done)を付ける(切られても読み直さない)
-kept = []
-g.read_doc = lambda *a, **k: g.Findings()
-g._drop_claim = lambda claim: kept.append(pathlib.Path(claim).read_text(encoding="utf-8"))
+kept: list[str] = []
+def no_findings(text: str, focus: bool = False, premise: str = "", timeout: float = 0) -> coldread_findings.Findings:
+    return coldread_findings.Findings()
+def keep_claim(claim: str) -> None:
+    kept.append(pathlib.Path(claim).read_text(encoding="utf-8"))
 c = work / "c.md"
 c.write_text("# 3 つ目の手順\n\n" + "読みかけに印を付けて進める。" * 40, encoding="utf-8")
 g.docs_record(g.HookInput.of({"session_id": "s4", "tool_input": {"file_path": str(c)}}))
-g._read_pending("s4", "")
+with swap(g, coldread_doc_read.read_doc)(no_findings), swap(g, coldread_doc_queue._drop_claim)(keep_claim):
+    g._read_pending("s4", "")
 assert len(kept) == 1 and any(x.startswith("#done ") for x in kept[0].splitlines()), f"読み終えた印を付けない: {kept}"
 
 # 読まれずに残った古い一覧は、親の会話の終わりに 1 度だけ知らせる(サブエージェントの終わりには出さない)

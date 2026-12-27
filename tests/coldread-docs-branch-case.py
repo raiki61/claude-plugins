@@ -32,14 +32,14 @@ READER = ('R() { "$CR_PY" "$CR_REPLY_PY" "$@"; }; '
           'else R "stuck=印STUCK の語が分からない"; fi; '
           'elif grep -q 印GUESS "$f"; then R "guess=印GUESS を推測で読んだ"; else R; fi') % calls.as_posix()
 
-def check(reader=READER, *args):
+def check(reader: str = READER, *args: str) -> tuple[int, str]:
     return bench.command("branch-check", *args, cwd=repo, reader=reader)
 
-def prompts(suffix=""):
+def prompts(suffix: str = "") -> list[str]:
     return [f.read_text(encoding="utf-8") for f in sorted(calls.iterdir(), key=lambda f: f.stat().st_mtime_ns)
             if f.suffix == suffix or (not suffix and f.suffix not in (".base", ".recheck"))]
 
-def doc(*secs):
+def doc(*secs: tuple[str, str]) -> str:
     return "# 題\n\nこの文書は印T の設計を書く。\n\n" + "".join("## セクション%s\n\n%s\n\n" % (k, "".join("印%s の %d 行目。\n" % (k, i) for i in range(40)) + extra)
                                                   for k, extra in secs)   # 1 つのセクションで 300 字(DOC_MIN_LEN)を超える
 
@@ -179,7 +179,7 @@ git("rebase", "-q", "main")
 (repo / "words.md").write_text(doc(("W", "新語 を使う 1 行目。\nノード を使う 2 行目。\n印STUCK は前から在る。\n")), encoding="utf-8")
 git("commit", "-q", "-am", "swap words")
 
-def read_words(*args):
+def read_words(*args: str) -> tuple[int, str, int]:
     before = len(prompts())
     rc, out = check(READER, *args)
     return rc, out, sum("印W の 0 行目" in p for p in prompts()[before:])
@@ -207,7 +207,8 @@ before = len(prompts())
 skill, near = repo / "pl/skills/s", repo / "pl/skills/lower"
 (skill / "references").mkdir(parents=True)
 near.mkdir(parents=True)
-lines = lambda mark: "".join("印%s の %d 行目。\n" % (mark, i) for i in range(40))
+def lines(mark: str) -> str:
+    return "".join("印%s の %d 行目。\n" % (mark, i) for i in range(40))
 (skill / "SKILL.md").write_text("# スキル\n\n" + lines("SB") + "詳しくは [references/a.md](references/a.md) を読む。\n", encoding="utf-8")
 (skill / "references/a.md").write_text("# 別ファイル\n\n" + lines("RA"), encoding="utf-8")
 (skill / "references/b.md").write_text("# 指されない別ファイル\n\n" + lines("RB"), encoding="utf-8")
@@ -218,12 +219,12 @@ lines = lambda mark: "".join("印%s の %d 行目。\n" % (mark, i) for i in ran
 git("add", ".")
 git("commit", "-q", "-m", "skill")
 rc, out = check()
-got = {p.split("--- 本文 ---\n")[1].split("\n", 1)[0]: p.split("--- 本文 ---\n")[0] for p in prompts()[before:]}
-assert rc == 0 and set(got) == {"# スキル", "# 別ファイル", "# 指されない別ファイル", "# 同じ名前", "# 小文字", "# 小文字の隣", "# 外"}, (rc, list(got), out)
+heads = {p.split("--- 本文 ---\n")[1].split("\n", 1)[0]: p.split("--- 本文 ---\n")[0] for p in prompts()[before:]}
+assert rc == 0 and set(heads) == {"# スキル", "# 別ファイル", "# 指されない別ファイル", "# 同じ名前", "# 小文字", "# 小文字の隣", "# 外"}, (rc, list(heads), out)
 for title in ("# 別ファイル", "# 指されない別ファイル", "# 同じ名前"):
-    assert "--- 前提: SKILL.md ---\n# スキル" in got[title] and "前提ここまで" in got[title], (title, got[title])
-assert "(references/a.md)は、AI が本文の指す場面で" in got["# スキル"] and "印RA" not in got["# スキル"] and "--- 前提" not in got["# スキル"], got["# スキル"]
-assert not any("補足: 本文は、AI が使う手順書" in got[t] for t in ("# 小文字", "# 小文字の隣", "# 外")), got["# 外"]
+    assert "--- 前提: SKILL.md ---\n# スキル" in heads[title] and "前提ここまで" in heads[title], (title, heads[title])
+assert "(references/a.md)は、AI が本文の指す場面で" in heads["# スキル"] and "印RA" not in heads["# スキル"] and "--- 前提" not in heads["# スキル"], heads["# スキル"]
+assert not any("補足: 本文は、AI が使う手順書" in heads[t] for t in ("# 小文字", "# 小文字の隣", "# 外")), heads["# 外"]
 (skill / "SKILL.md").write_text("# スキル\n\n" + lines("SB") + "印SB2 を足した。詳しくは [references/a.md](references/a.md) を読む。\n", encoding="utf-8")
 git("commit", "-q", "-am", "skill body")
 before = len(prompts())

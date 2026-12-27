@@ -9,7 +9,7 @@ import sys
 import types
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent)]   # この置き場の部品と、ルートの tests/ の共有の部品
 import fence  # noqa: E402
 import gate_hook  # noqa: E402
 import pytest  # noqa: E402

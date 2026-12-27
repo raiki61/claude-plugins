@@ -1,12 +1,16 @@
 """チェック（fence.py）が赤になることを、内側に回した pytest で確かめる。赤を一度も見ていないチェックは効いていると扱わない。"""
+import typing
+from collections.abc import Callable
+
 import pytest
 
+Inner = Callable[..., typing.Any]   # inner(ファイル名 → 中身, 引数…) → 内側の pytest の結果（pytest.RunResult）
 PASSING = "def test_a():\n    pass\n"
 
 
 @pytest.fixture
-def inner(pytester):
-    def run(files, *args):
+def inner(pytester: pytest.Pytester) -> Inner:
+    def run(files: dict[str, str], *args: str) -> typing.Any:
         # 内側の置き場の conftest も、外側（この置き場の conftest.py）と同じ形でチェックを載せる
         pytester.makeconftest("import fence, pathlib\n\n\ndef pytest_configure(config):\n"
                               "    fence.install(config, pathlib.Path(__file__).parent)\n")
@@ -22,26 +26,26 @@ def inner(pytester):
     pytest.param("import pytest\npytest.skip('x', allow_module_level=True)\ndef test_b():\n    pass\n", id="skip-module"),
     pytest.param("import pytest\npytest.importorskip('no_such_module_here')\ndef test_b():\n    pass\n", id="importorskip"),
 ])
-def test_skip_fails_the_run(inner, body):
+def test_skip_fails_the_run(inner: Inner, body: str) -> None:
     r = inner({"test_ok": PASSING, "test_skip": body})
     assert r.ret == pytest.ExitCode.TESTS_FAILED
     r.stdout.fnmatch_lines(["*飛ばされたテストが 1 件*"])
 
 
-def test_emptied_file_fails_the_run(inner):
+def test_emptied_file_fails_the_run(inner: Inner) -> None:
     # テストを全部消したファイルもモジュールとしては集まり、pytest は緑と報告する——空のファイルを名指して赤
     r = inner({"test_ok": PASSING, "test_two": PASSING, "test_empty": "X = 1\n"})
     assert r.ret == pytest.ExitCode.TESTS_FAILED
     r.stdout.fnmatch_lines(["*テストが 1 件も無いファイルが 1 本*test_empty.py*"])
 
 
-def test_full_run_passes(inner):
+def test_full_run_passes(inner: Inner) -> None:
     r = inner({"test_ok": PASSING, "test_two": PASSING})
     assert r.ret == pytest.ExitCode.OK
     assert "テストが 1 件も無いファイル" not in r.stdout.str()
 
 
-def test_collection_error_fails_the_run(inner):
+def test_collection_error_fails_the_run(inner: Inner) -> None:
     # 集める段の誤り（import の失敗）は pytest 自身が止める。fence が緑に書き換えない
     r = inner({"test_ok": PASSING, "test_broken": "import no_such_module_here\ndef test_b():\n    pass\n"})
     assert r.ret == pytest.ExitCode.INTERRUPTED
@@ -53,28 +57,28 @@ def test_collection_error_fails_the_run(inner):
     pytest.param(("test_ok.py::test_a",), id="node-id"),
     pytest.param(("--ignore", "test_empty.py"), id="ignore"),
 ])
-def test_run_that_skips_files_drops_only_the_empty_file_check(inner, args):
+def test_run_that_skips_files_drops_only_the_empty_file_check(inner: Inner, args: list[str]) -> None:
     # ファイルを集めない回は空のファイルのチェックを外し、外した旨を出す。飛ばしの見張りは外さない（下の -k の回で見る）
     r = inner({"test_ok": PASSING, "test_empty": "X = 1\n"}, *args)
     assert r.ret == pytest.ExitCode.OK
     r.stdout.fnmatch_lines(["*空のファイルのチェックを外した（置き場のテストのファイル 2 本のうち 1 本だけを集めた）*"])
 
 
-def test_collect_only_run_keeps_the_empty_file_check(inner):
+def test_collect_only_run_keeps_the_empty_file_check(inner: Inner) -> None:
     # 集めるだけの回も、集めたファイルは全件の回と同じ——空のファイルのチェックを当てる
     r = inner({"test_ok": PASSING, "test_empty": "X = 1\n"}, "--collect-only")
     assert r.ret == pytest.ExitCode.TESTS_FAILED
     r.stdout.fnmatch_lines(["*テストが 1 件も無いファイルが 1 本*"])
 
 
-def test_keyword_run_keeps_the_empty_file_check(inner):
+def test_keyword_run_keeps_the_empty_file_check(inner: Inner) -> None:
     # -k は集めた後で選ぶので、集めたファイルは変わらない——チェックを付けたまま見る
     r = inner({"test_ok": PASSING, "test_empty": "X = 1\n"}, "-k", "test_ok")
     assert r.ret == pytest.ExitCode.TESTS_FAILED
     r.stdout.fnmatch_lines(["*テストが 1 件も無いファイルが 1 本*"])
 
 
-def test_selected_run_still_fails_on_skip(inner):
+def test_selected_run_still_fails_on_skip(inner: Inner) -> None:
     r = inner({"test_ok": PASSING, "test_skip": "import pytest\n@pytest.mark.skip\ndef test_b():\n    pass\n"}, "-k", "test_")
     assert r.ret == pytest.ExitCode.TESTS_FAILED
     r.stdout.fnmatch_lines(["*飛ばされたテストが 1 件*"])
@@ -83,7 +87,7 @@ def test_selected_run_still_fails_on_skip(inner):
 DECLARED = "import pytest\n@pytest.mark.skipif(True, reason='SKIP process-group: POSIX の物')\ndef test_b():\n    pass\n"
 
 
-def test_declared_skip_passes_only_when_its_capability_is_allowed(inner, monkeypatch):
+def test_declared_skip_passes_only_when_its_capability_is_allowed(inner: Inner, monkeypatch: pytest.MonkeyPatch) -> None:
     # 宣言つきの見送りは、能力が SKIP_ALLOW に在るときだけ許して一覧に出す。無い・別の能力・既定（空）なら今までどおり失敗
     monkeypatch.setenv("SKIP_ALLOW", "posix-mode process-group")
     r = inner({"test_ok": PASSING, "test_skip": DECLARED})
@@ -92,14 +96,14 @@ def test_declared_skip_passes_only_when_its_capability_is_allowed(inner, monkeyp
 
 
 @pytest.mark.parametrize("allow", [pytest.param("", id="default-empty"), pytest.param("fifo", id="other-capability")])
-def test_declared_skip_fails_when_its_capability_is_not_allowed(inner, monkeypatch, allow):
+def test_declared_skip_fails_when_its_capability_is_not_allowed(inner: Inner, monkeypatch: pytest.MonkeyPatch, allow: str) -> None:
     monkeypatch.setenv("SKIP_ALLOW", allow)
     r = inner({"test_ok": PASSING, "test_skip": DECLARED})
     assert r.ret == pytest.ExitCode.TESTS_FAILED
     r.stdout.fnmatch_lines(["*飛ばされたテストが 1 件*"])
 
 
-def test_declared_xfail_is_not_allowed(inner, monkeypatch):
+def test_declared_xfail_is_not_allowed(inner: Inner, monkeypatch: pytest.MonkeyPatch) -> None:
     # xfail は走らせて結果を見ない形なので、理由が宣言の形でも許さない
     monkeypatch.setenv("SKIP_ALLOW", "process-group")
     r = inner({"test_ok": PASSING, "test_x": "import pytest\n@pytest.mark.xfail(reason='SKIP process-group: x')\ndef test_b():\n    assert 0\n"})

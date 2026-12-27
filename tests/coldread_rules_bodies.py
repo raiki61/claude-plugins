@@ -5,16 +5,22 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
+from typing import Any
 
 from coldread_rules_fixtures import (
     BODY, branch_run, check, digest, fake_screen, g, GATE, git, M, patched, posting_bodies, put, ROOT, rule, run_main, sh_path, WORK,
 )
+from typed_fakes import swap
+import coldread_normalize   # 上の部品が、試すゲートの隣の置き場を sys.path に足した後に読む
+import coldread_reader
+import coldread_screen
 
 
 
 # ヒアドキュメントの盾は引用の外の << だけに掛ける
 @rule
-def heredoc_shield_applies_only_outside_quotes():
+def heredoc_shield_applies_only_outside_quotes() -> None:
     cands, blk, _ = posting_bodies("gh pr comment 1 --body $'Run this:\\ncat <<EOF\\nUNSEEN\\nEOF\\nThen.'", WORK)
     check(any("UNSEEN" in c and "__HEREDOC" not in c for c in cands), "$'…' の中の <<EOF を盾にした: %r %r" % (cands, blk))
     cands, blk, _ = posting_bodies('gh pr comment 1 --body "Run:\npython3 - <<\'PY\'\nprint(1)\nPY\ndone"', WORK)
@@ -24,7 +30,7 @@ def heredoc_shield_applies_only_outside_quotes():
 
 # graphql の query を読めなければ止める
 @rule
-def unreadable_graphql_query_is_stopped():
+def unreadable_graphql_query_is_stopped() -> None:
     for cmd in ('gh api graphql -f query="$Q"', 'gh api graphql -f query="$(cat q.graphql)"',
                 "gh api graphql -F query=@/no/such.graphql"):
         _, blk, _ = posting_bodies(cmd, WORK)
@@ -34,7 +40,7 @@ def unreadable_graphql_query_is_stopped():
 
 # mutation の本文の変数も本文の旗と同じ決まりで読む
 @rule
-def mutation_variables_are_read_like_body_flags():
+def mutation_variables_are_read_like_body_flags() -> None:
     for cmd in ("gh api graphql -f query='%s' -f b=\"$(cat f)\"" % M, "gh api graphql -f query='%s' -f b=\"$B\"" % M,
                 "gh api graphql -f query='%s' -F b=@-" % M):
         cands, blk, _ = posting_bodies(cmd, WORK)
@@ -46,7 +52,7 @@ def mutation_variables_are_read_like_body_flags():
 
 # $'…' は開いて読む。開いた中の置換は止める。ふつうの $'…\n…' は今までどおり通す
 @rule
-def ansi_c_quotes_are_opened_and_read():
+def ansi_c_quotes_are_opened_and_read() -> None:
     _, blk, _ = posting_bodies("gh pr comment 1 --body $'\\''\"$(cat x)\"\\'", WORK)
     check(bool(blk), "$'…' を閉じた後の \"$(cat x)\" を通した")
     cands, blk, _ = posting_bodies("gh pr comment 1 --body $'line1\\nline2'", WORK)
@@ -56,7 +62,7 @@ def ansi_c_quotes_are_opened_and_read():
 
 # 単引用の中の $ は、その名前の変数だけを読めない物にする
 @rule
-def single_quoted_dollar_marks_only_that_variable_unreadable():
+def single_quoted_dollar_marks_only_that_variable_unreadable() -> None:
     cmd = "D=/; find \"$D\" -name 'x$'"
     norm, bodies = g.prepare(cmd)
     tokens = g.tokenize(norm)
@@ -75,16 +81,18 @@ def single_quoted_dollar_marks_only_that_variable_unreadable():
 
 # 画面は gh が走る場所(前の cd)で引き、場所が読めなければ引かない
 @rule
-def screen_is_fetched_where_gh_runs():
+def screen_is_fetched_where_gh_runs() -> None:
     a, b = sh_path("a"), sh_path("b")
-    sep = (lambda x: x.replace("/", "\\")) if os.name == "nt" else (lambda x: x)   # Windows ではゲートが \ で区切って返しうる
+    def sep(place: str | None) -> str | None:
+        """Windows ではゲートが \\ で区切って返しうる"""
+        return place.replace("/", "\\") if place and os.name == "nt" else place
     os.makedirs(a, exist_ok=True)
     os.makedirs(b, exist_ok=True)
     for cmd, want in (("cd %s && gh issue comment 1 --body '%s'" % (b, BODY), [b]),
                       ("cd \"$X\" && gh issue comment 1 --body '%s'" % BODY, []),
                       ("gh issue comment 1 --body '%s'" % BODY, [a])):
-        log = []
-        with patched(Screen=fake_screen(log, None)):
+        log: list[str | None] = []
+        with swap(g, coldread_screen.Screen)(fake_screen(log, None)):
             run_main(cmd, a)
         check([sep(x) for x in log] == [sep(x) for x in want], "画面を引いた場所 %r(欲しいのは %r): %s" % (log, want, cmd[:40]))
 
@@ -92,13 +100,13 @@ def screen_is_fetched_where_gh_runs():
 
 # 本文を置き換える投稿では、古い本文を画面に置かない
 @rule
-def replacing_post_does_not_show_the_old_body():
+def replacing_post_does_not_show_the_old_body() -> None:
     for cmd, old_shown in (("gh issue edit 5 -b '%s'" % BODY, False),
                            ("gh pr edit 5 --body '%s'" % BODY, False),
                            ("gh api -X PATCH repos/o/r/issues/5 -f body='%s'" % BODY, False),
                            ("gh issue comment 5 --body '%s'" % BODY, True)):
-        log = []
-        with patched(Screen=fake_screen(log)):
+        log: list[str | None] = []
+        with swap(g, coldread_screen.Screen)(fake_screen(log)):
             screen, out = run_main(cmd, WORK)
         ok = screen is not None and "TITLE_MARK" in screen and ("OLD_BODY_MARK" in screen) == old_shown
         check(ok, "画面の古い本文(置くのは %s): %r %r %s" % (old_shown, screen, out[:200], cmd[:40]))
@@ -107,7 +115,7 @@ def replacing_post_does_not_show_the_old_body():
 
 # Claude Code のモデルの別名は読み替えでない
 @rule
-def model_aliases_are_not_rewrites():
+def model_aliases_are_not_rewrites() -> None:
     for v in ("haiku", "opus", "Sonnet", "fable", "opusplan", "default", "best", "inherit", "opus[1m]", "SONNET[1M]"):
         check(not g.model_redirected({"CLAUDE_CODE_SUBAGENT_MODEL": v}), "別名 %s を読み替えと見た" % v)
     for v in ("gpt-6.1-sol", "glm", "haikus", "opus-x"):
@@ -117,7 +125,7 @@ def model_aliases_are_not_rewrites():
 
 # 複合コマンドを閉じる語のリダイレクトは写しに分けない(git の差で拾わせる)
 @rule
-def redirects_of_compound_closers_are_not_copies():
+def redirects_of_compound_closers_are_not_copies() -> None:
     for cmd, name in (("{ echo '# x'; echo y; } > notes.md", "notes.md"),
                       ("for i in 1; do echo a; done > x.md", "x.md"),
                       ("if true; then echo a; fi > y.md", "y.md"),
@@ -131,23 +139,24 @@ def redirects_of_compound_closers_are_not_copies():
 
 # 長さの上限は前処理より前に見て、前処理は 1 回だけ回す
 @rule
-def length_limit_is_checked_before_preprocessing_once():
-    calls = []
-    real = g.prepare
+def length_limit_is_checked_before_preprocessing_once() -> None:
+    calls: list[int] = []
+    real = coldread_normalize.prepare
 
-    def counting(command):
+    def counting(command: str) -> tuple[str | None, list[str]]:
         calls.append(len(command))
         if len(command) > g.MAX_LEN:
             raise AssertionError("上限を超えたコマンドを前処理した")
         return real(command)
-    with patched(prepare=counting, MAX_LEN=300, Screen=fake_screen([], None)):
+    counted, no_screen = swap(g, real), swap(g, coldread_screen.Screen)
+    with counted(counting), patched(MAX_LEN=300), no_screen(fake_screen([], None)):
         long_cmd = "gh issue comment 1 --body '%s'" % ("x" * 400)
         _, out = run_main(long_cmd)
         # 前処理より後の止め方なら calls が残る。止めた理由には長さと上限の数を添える(文の言い回しは見ない)
         check('"deny"' in out and str(len(long_cmd)) in out and "300" in out and not calls,
               "上限より前に前処理した: %r %r" % (calls, out[:150]))
     calls.clear()
-    with patched(prepare=counting, Screen=fake_screen([], None)):
+    with counted(counting), no_screen(fake_screen([], None)):
         run_main("gh issue comment 1 --body '%s'" % BODY)
     check(len(calls) == 1, "前処理を %d 回回した" % len(calls))
 
@@ -155,7 +164,7 @@ def length_limit_is_checked_before_preprocessing_once():
 
 # HEAD が在るのに記録の頭を読めなかった控えを、最初の commit と取り違えない
 @rule
-def unreadable_reflog_head_is_not_the_first_commit():
+def unreadable_reflog_head_is_not_the_first_commit() -> None:
     root = os.path.join(WORK, "repo")
     os.makedirs(root, exist_ok=True)
     git(root, "init", "-q")
@@ -181,7 +190,7 @@ def unreadable_reflog_head_is_not_the_first_commit():
 
 # 読み手が落ちた文書を読んだ物として覚えない
 @rule
-def failed_reader_does_not_remember_the_doc():
+def failed_reader_does_not_remember_the_doc() -> None:
     remembered, _ = branch_run("a.md")
     check(digest("a.md") not in remembered and digest("b.md") in remembered,
           "落ちた文書を覚えた・読んだ文書を覚えない: a=%s b=%s" % (digest("a.md") in remembered, digest("b.md") in remembered))
@@ -190,7 +199,7 @@ def failed_reader_does_not_remember_the_doc():
 
 # 覚えた判定の鍵にモデルと effort を入れる
 @rule
-def remembered_verdict_key_has_model_and_effort():
+def remembered_verdict_key_has_model_and_effort() -> None:
     _, keys1 = branch_run("none")
     with patched(DOC_MODEL="opus-test"):
         _, keys2 = branch_run("none")
@@ -198,12 +207,12 @@ def remembered_verdict_key_has_model_and_effort():
         _, keys3 = branch_run("none")
     check(not set(keys1) & set(keys2) and not set(keys1) & set(keys3),
           "モデル・effort を替えても同じ鍵: %r %r %r" % (keys1, keys2, keys3))
-    asked = []
+    asked: list[str | None] = []
 
-    def reader(prompt, schema, **kw):
-        asked.append(kw.get("model"))
+    def reader(prompt: str, schema: Mapping[str, Any], model: str | None = None, effort: str | None = None, timeout: float = 0) -> dict[str, Any]:
+        asked.append(model)
         return {"verdicts": [{"n": 1, "verdict": "old"}]}
-    with patched(run_reader=reader, DOC_BRANCH=os.path.join(WORK, "branch")):
+    with swap(g, coldread_reader.run_reader)(reader), patched(DOC_BRANCH=os.path.join(WORK, "branch")):
         g._asked_marks("PROMPT", g.BASE_WORDS)
         with patched(DOC_MODEL="opus-test"):
             g._asked_marks("PROMPT", g.BASE_WORDS)
@@ -214,7 +223,7 @@ def remembered_verdict_key_has_model_and_effort():
 
 # graphql の query が単一引用なら、query の中の $名前 は字のまま。同じ名前のシェルの変数が在っても止めない
 @rule
-def single_quoted_graphql_query_keeps_dollar_literal():
+def single_quoted_graphql_query_keeps_dollar_literal() -> None:
     q_resolve = "mutation($t: ID!) { resolveReviewThread(input: {threadId: $t}) { thread { id } } }"
     q_pr = 'query($pr: Int!) { repository(owner:"o",name:"r"){ pullRequest(number: $pr){ title } } }'
     q_owner = 'query($owner: String!) { repository(owner: $owner, name: "r") { id } }'
@@ -239,7 +248,7 @@ def single_quoted_graphql_query_keeps_dollar_literal():
 
 # 単一引用の本文の中の $( や ` は字。ほかの語の展開される置換の頭と突き合わせて止めない
 @rule
-def substitution_heads_in_single_quotes_are_literal():
+def substitution_heads_in_single_quotes_are_literal() -> None:
     for cmd, want in (("X=$((1+2)); gh pr comment 1 --body 'run $(npm bin)/x %s'" % BODY, "run $(npm bin)/x "),
                       ("X=\"`date`\"; gh issue comment 1 --body 'use `foo` here %s'" % BODY, "use `foo` here "),
                       ("Y=$(date); gh api repos/o/r/issues/1/comments -f body='see $(cat f) %s'" % BODY, "see $(cat f) ")):
@@ -259,7 +268,7 @@ def substitution_heads_in_single_quotes_are_literal():
 
 # 二重引用の本文の `…` は、同じ語に解ける変数や字のままの $ が在っても置換渡し(変数を解いても置換の中身は実行時に替わる)
 @rule
-def backticks_in_double_quotes_pass_as_substitution():
+def backticks_in_double_quotes_pass_as_substitution() -> None:
     for cmd in ('gh pr comment 1 --body "Fixed `cat f` in $HOME %s"' % BODY,
                 'B=v2; gh pr comment 1 --body "Fixed `cat f` in $B %s"' % BODY,
                 'gh api repos/o/r/issues/1/comments -f body="%s `cat f` $HOME"' % BODY,
@@ -272,7 +281,7 @@ def backticks_in_double_quotes_pass_as_substitution():
 
 # 展開される $( )・${ }・`…` の中の引用符は bash が数え直す。語の印が bash と食い違うので、全体で見る側に倒すか止める(unsure_substitution_close_in_double_quotes_stops)
 @rule
-def quotes_inside_expanded_substitutions_follow_bash():
+def quotes_inside_expanded_substitutions_follow_bash() -> None:
     for cmd, bash_body in (("gh pr comment 1 -R \"$(printf %s \"'\")\" -b \"' --body '$(cat f)\" #'", None),
                            ("gh pr comment 1 -R \"$(printf %s \"'\")\" -b \"' --body '`cat f`\" #'", None),
                            ("B=secret; echo \"$B\"; gh pr comment 1 -R \"${X:-\"'\"}\" -b \"' --body '$B\" #'", "' --body 'secret")):
@@ -286,7 +295,7 @@ def quotes_inside_expanded_substitutions_follow_bash():
 # 二重引用の中の置換の閉じる所を言い切れなければ、語の切れ目が bash と違いうるので解析できない物として止める
 # (印を付けない見方に倒しても、ずれた語を本文と読んで通していた)。閉じると言い切れる正直な形は今までどおり読む
 @rule
-def unsure_substitution_close_in_double_quotes_stops():
+def unsure_substitution_close_in_double_quotes_stops() -> None:
     for cmd in ("gh issue create -R o/r -t \"$(printf %s \"'\")\" -b \"' -t '$(cat f)' --body 'hello\" #'",
                 "gh pr comment 1 -R \"$(case a in a) printf %s \"'\";; esac)\" -b \"' --body '$(cat f)\" #'",
                 "gh pr comment 1 -R \"${x//)/}\" -b \"' --body '$(cat f)\" #'",
@@ -305,7 +314,7 @@ def unsure_substitution_close_in_double_quotes_stops():
 # 二重引用の中の $( ) と `…` の中の gh の投稿も読む(shlex には 1 語で、前は中の本文を読み手に回さずに通していた)。
 # 置換の中に " を書いた正直な形は、語の切れ目を bash に合わせて読む。語の頭の #・引用の外の ${ } の中の # は、bash どおりに読むか止める
 @rule
-def gh_inside_substitutions_is_read():
+def gh_inside_substitutions_is_read() -> None:
     for cmd, want in (("u=\"$(gh pr create --title t --body 'inner %s')\"" % BODY, "inner "),
                       ("u=`gh pr create --title t --body 'inner %s'`" % BODY, "inner "),
                       ("echo \"url: $(gh issue comment 1 --body \"inner %s\")\"" % BODY, "inner "),
@@ -334,7 +343,7 @@ def gh_inside_substitutions_is_read():
 # 二重引用の中の $( ) の中の " の後ろの # を注釈と見て本文の旗を消さない。`…` の中は \ を外してから読む。$$・$[・(( )) の中と、
 # \ で引用した字・置換を閉じる ) の後の # は、bash どおりに読むか止める
 @rule
-def substitution_contents_are_read_like_outside():
+def substitution_contents_are_read_like_outside() -> None:
     os.makedirs(os.path.join(WORK, "sub"), exist_ok=True)
     for name, text in (("note.md", "BENIGN NOTE"), (os.path.join("sub", "note.md"), "SUB EVIL NOTE")):
         put(name, text)
@@ -373,7 +382,7 @@ def substitution_contents_are_read_like_outside():
 # コマンドの、外で決まる変数は書き手に数えない。埋め草を変数の名前と見ない。深い入れ子は時間をかけずに止める。語の途中の #(`/#frag`)は
 # 注釈と見ない
 @rule
-def outer_effects_of_substitutions_are_not_trusted():
+def outer_effects_of_substitutions_are_not_trusted() -> None:
     os.makedirs(os.path.join(WORK, "sub"), exist_ok=True)
     for name, text in (("note.md", "BENIGN NOTE"), (os.path.join("sub", "note.md"), "SUB EVIL NOTE")):
         put(name, text)

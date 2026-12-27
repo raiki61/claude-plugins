@@ -16,6 +16,7 @@ import json
 import pathlib
 import sys
 
+import gh_runs
 import module_file
 
 for _s in (sys.stdout, sys.stderr):
@@ -28,7 +29,7 @@ wait = module_file.load(ROOT / "tests" / "ci-wait.py", "ci_wait")
 MAIN = "abcdef"   # 偽物の main の commit の並び（古い順。SHA は字を 8 つ並べた物）。x は main に無い commit
 
 
-def r(i, conclusion, sha, status="completed"):
+def r(i: int, conclusion: str | None, sha: str, status: str = "completed") -> dict[str, object]:
     return {"databaseId": i, "status": status, "conclusion": conclusion, "event": "push", "headSha": sha * 8,
             "createdAt": f"2026-12-22T00:{i:02}:00Z", "updatedAt": f"2026-12-22T00:{i:02}:30Z", "url": f"https://example.invalid/runs/{i}"}
 
@@ -37,10 +38,10 @@ class Fake:
     """gh と git の偽物。looks は、見直しごとの gh run list の答え（run の並び〔新しい順〕か、gh を落とす標準エラーの字）で、尽きたら最後の物を
     返し続ける。failed は run の id ごとの落ちた試験の名前の並び、unstarted は step を走らせずに取り消された job だけの run の id。"""
 
-    def __init__(self, *looks, failed=None, unstarted=()):
-        self.looks, self.failed, self.unstarted, self.slept = list(looks), failed or {}, unstarted, 0
+    def __init__(self, *looks: list[dict[str, object]] | str, failed: dict[int, list[str]] | None = None, unstarted: tuple[int, ...] = ()) -> None:
+        self.looks, self.failed, self.unstarted, self.slept = list(looks), failed or {}, unstarted, 0.0
 
-    def git(self, argv):
+    def git(self, argv: list[str]) -> tuple[int, str, str]:
         if argv[0] == "rev-parse":
             return 0, argv[-1][0] * 8 + "\n", ""
         if argv[0] == "merge-base":
@@ -48,7 +49,7 @@ class Fake:
             return (0 if old in MAIN and MAIN.index(old) <= MAIN.index(new) else 1), "", ""
         return 0, "", ""   # cat-file・fetch
 
-    def __call__(self, argv):
+    def __call__(self, argv: list[str]) -> tuple[int, str, str]:
         if argv[0] == "git":
             return self.git(argv[3:])
         if argv[1:3] == ["run", "list"]:
@@ -61,24 +62,25 @@ class Fake:
                {"databaseId": i, "name": "test", "conclusion": "failure", "steps": [{"name": "run", "conclusion": "failure"}]})
         return 0, json.dumps({"jobs": [job]}), ""
 
-    def sleep(self, seconds):
+    def sleep(self, seconds: float) -> None:
         self.slept += seconds
 
 
-def go(fake, *argv):
+def go(fake: Fake, *argv: str) -> tuple[int, str]:
+    runner: gh_runs.Runner = fake
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        code = wait.main(list(argv), runner=fake, sleep=fake.sleep, clock=lambda: fake.slept)
+        code = wait.main(list(argv), runner=runner, sleep=fake.sleep, clock=lambda: fake.slept)
     return code, out.getvalue()
 
 
-def check(cond, msg):
+def check(cond: bool, msg: str) -> None:
     if not cond:
         print(f"NG {msg}")
         sys.exit(1)
 
 
-def green():
+def green() -> None:
     before = [r(2, "cancelled", "c"), r(1, "failure", "b")]
     fake = Fake([r(3, None, "d", "queued"), *before], [r(3, None, "d", "in_progress"), *before], [r(3, "success", "d"), *before])
     code, out = go(fake, "c")
@@ -87,7 +89,7 @@ def green():
     print("GREEN_OK")
 
 
-def red():
+def red() -> None:
     runs = [r(5, None, "e", "queued"), r(4, "failure", "d"), r(3, "cancelled", "c"), r(2, "failure", "b"), r(1, "failure", "a")]
     code, out = go(Fake(runs, failed={4: ["alpha", "beta"], 1: ["alpha"]}, unstarted=(2,)), "c")
     check(code == 1 and "runs/4" in out, f"最初に決着した run の赤で終わらない: {code} {out}")
@@ -97,14 +99,14 @@ def red():
     print("RED_OK")
 
 
-def healed():
+def healed() -> None:
     code, out = go(Fake([r(4, "success", "e"), r(3, "failure", "d")], failed={3: ["alpha"]}), "c")
     check(code == 0 and "runs/4" in out and "runs/3" in out, f"赤の後に緑に戻った main を緑で終わらない: {code} {out}")
     check(f"git log {'d' * 8}..{'e' * 8}" in out, f"赤から緑までの commit の範囲が無い: {out}")
     print("HEALED_OK")
 
 
-def unstarted():
+def unstarted() -> None:
     lost = r(3, "failure", "c")
     code, out = go(Fake([r(4, None, "d", "queued"), lost], [r(4, "success", "d"), lost], unstarted=(3,)), "c")
     check(code == 0 and "runs/4" in out, f"ランナーを割り当てられなかった run の後の run を待たない: {code} {out}")
@@ -113,7 +115,7 @@ def unstarted():
     print("UNSTARTED_OK")
 
 
-def giveup():
+def giveup() -> None:
     done = [r(3, "success", "c")]
     for argv in (["x"], ["--help"], ["c", "d"]):
         code, out = go(Fake(done), *argv)

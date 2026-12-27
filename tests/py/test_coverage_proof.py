@@ -3,11 +3,14 @@
 - 終了コードの境界・赤の腕の空振り・旧い側の測りの版の照合・セクションの境目の読み取り・検証器の起動に付ける文脈の名前
 """
 import os
+import pathlib
 import subprocess
 import sys
+import typing
 
 import coverage_proof
 import pytest
+import pytest_nodes
 
 HERE = coverage_proof.HERE
 REPO = coverage_proof.REPO
@@ -19,8 +22,8 @@ SECTION = ('echo "x-record.py"', 'echo "y-record.py"')
     (ValueError("境目が無い"), 2),
     (SystemExit(1), 1),
 ], ids=["systemexit-text", "exception", "systemexit-int"])
-def test_boundary(monkeypatch, raised, code):
-    def main():
+def test_boundary(monkeypatch: pytest.MonkeyPatch, raised: BaseException, code: int) -> None:
+    def main() -> typing.NoReturn:
         raise raised
     monkeypatch.setattr(coverage_proof, "main", main)
     with pytest.raises(SystemExit) as e:
@@ -28,8 +31,8 @@ def test_boundary(monkeypatch, raised, code):
     assert e.value.code == code
 
 
-def test_deselected_nothing_stops():
-    res = coverage_proof.pytest_nodes.Result()
+def test_deselected_nothing_stops() -> None:
+    res = pytest_nodes.Result()
     assert coverage_proof.deselected([], res, "181 passed in 1.8s") == 0
     with pytest.raises(SystemExit) as e:
         coverage_proof.deselected(["--deselect", "tests/py/test_review_record.py::test_validator[hist-carry-age]"],
@@ -37,17 +40,17 @@ def test_deselected_nothing_stops():
     assert e.value.code == 2
 
 
-def test_unread_result_stops():
+def test_unread_result_stops() -> None:
     """pytest の結果の JSON が無い（pytest が終わりまで来なかった）回は、選び外した件数を 0 と読まずに止める"""
     with pytest.raises(SystemExit) as e:
         coverage_proof.deselected([], None, "INTERNALERROR")
     assert e.value.code == 2
 
 
-def test_red_arm_id_deselects_one():
+def test_red_arm_id_deselects_one() -> None:
     """赤の腕と同じ起動方法（cwd はリポジトリのルート）で、tests/py をルートに書いた node id を --deselect に渡すと、ちょうど 1 件外れる"""
     nid = "test_review_record.py::test_validator[hist-two-rounds]"
-    got, res = coverage_proof.pytest_nodes.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
+    got, res = pytest_nodes.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
                                                 "--deselect", nid, str(HERE)], cwd=REPO)
     assert got.returncode == 0, got
     assert coverage_proof.deselected(["--deselect", nid], res, got.stdout.decode("utf-8", "replace")) == 1, got
@@ -59,17 +62,17 @@ def test_red_arm_id_deselects_one():
     ["head", SECTION[1], "body", SECTION[0]],
     ["head", SECTION[0], "a", SECTION[0], "b", SECTION[1]],
 ], ids=["none", "no-end", "reversed", "twice"])
-def test_bounds_rejects_unclear_section(lines):
+def test_bounds_rejects_unclear_section(lines: list[str]) -> None:
     with pytest.raises(SystemExit, match="セクションの境目"):
         coverage_proof.bounds(lines, SECTION)
 
 
-def test_bounds_finds_section():
+def test_bounds_finds_section() -> None:
     assert coverage_proof.bounds(["head", SECTION[0], "body", SECTION[1], "tail"], SECTION) == (1, 3)
 
 
 @pytest.mark.parametrize("change", ["validator", "script-before-end", "plugin-file", "script-after-end", "other-plugin"])
-def test_digest_tracks_inputs(tmp_path, change):
+def test_digest_tracks_inputs(tmp_path: pathlib.Path, change: str) -> None:
     cl = tmp_path / "convergence-loops"
     (cl / "scripts").mkdir(parents=True)
     (cl / "templates" / "sub").mkdir(parents=True)
@@ -108,7 +111,7 @@ def process_startup():
 
 
 @pytest.mark.parametrize("started_by", ["site", "pth"])
-def test_site_names_validator_launch(tmp_path, started_by):
+def test_site_names_validator_launch(tmp_path: pathlib.Path, started_by: str) -> None:
     """--entry の検証器の起動に引数の文脈を付ける。pip で入れた coverage.py は .pth が先に測りを始め、sitecustomize の process_startup は
     None を返す（pth）。そのときも始まっている測りに付ける"""
     (tmp_path / "fake").mkdir()

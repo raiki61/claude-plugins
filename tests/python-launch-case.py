@@ -58,18 +58,19 @@ EXEMPT = {
 }
 
 
-def launches(line):
+def launches(line: str) -> bool:
     return bool(BARE.search(line) or EXISTS.search(line))
 
 
-def hits(text):
+def hits(text: str) -> list[tuple[int, str]]:
     """(行の番号, 行) の list。番号は 1 から。"""
     return [(i, line) for i, line in enumerate(text.split("\n"), 1) if launches(line)]
 
 
-def targets(root):
+def targets(root: pathlib.Path) -> tuple[list[pathlib.Path], list[str]]:
     """見るファイルの list と、走査そのものの食い違いの list を返す。"""
-    found, bad = [], []
+    found: list[pathlib.Path] = []
+    bad: list[str] = []
     for plugin in local_plugins(root):
         src = plugin.src
         if isinstance(plugin.declared.get("hooks"), dict):
@@ -81,9 +82,9 @@ def targets(root):
     return found, bad
 
 
-def scan(root, exempt):
+def scan(root: pathlib.Path, exempt: dict[str, dict[str, str]]) -> tuple[list[pathlib.Path], list[str]]:
     found, bad = targets(root)
-    used = set()
+    used: set[tuple[str, str]] = set()
     for path in found:
         rel = path.relative_to(root).as_posix()
         allowed = exempt.get(rel, {})
@@ -101,7 +102,7 @@ def scan(root, exempt):
     return found, bad
 
 
-def tree():
+def tree() -> int:
     found, bad = scan(ROOT, EXEMPT)
     if bad:
         print("\n".join(bad))
@@ -140,12 +141,12 @@ ARM_FINE = [
 ]
 
 
-def arms():
+def arms() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         return _arms(pathlib.Path(tmp))
 
 
-def _arms(d):
+def _arms(d: pathlib.Path) -> int:
     for s in ARM_LAUNCHES:
         assert hits(s), f"素の起動を落とさない: {s}"
     for s in ARM_FINE:
@@ -155,7 +156,7 @@ def _arms(d):
     return 0
 
 
-def _scan_arms(d):
+def _scan_arms(d: pathlib.Path) -> None:
     # 走査と外す一覧: hooks.json・skills の下の深い .md・commands の下の .md を見て、外した行は通し、当たらなくなった字は消させる
     r = d / "repo"
     files = {
@@ -170,7 +171,7 @@ def _scan_arms(d):
     for rel, body in files.items():
         (r / rel).parent.mkdir(parents=True, exist_ok=True)
         (r / rel).write_text(body, encoding="utf-8")
-    extra = {"moved": {"hooks": "./other.json"}, "inline": {"hooks": {"Stop": [{"hooks": [{"command": "python3 x.py"}]}]}}}
+    extra: dict[str, dict[str, object]] = {"moved": {"hooks": "./other.json"}, "inline": {"hooks": {"Stop": [{"hooks": [{"command": "python3 x.py"}]}]}}}
     for p in ("a", "moved", "inline"):
         (r / p / ".claude-plugin").mkdir(parents=True)
         (r / p / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": p, **extra.get(p, {})}, indent=1), encoding="utf-8")

@@ -1,10 +1,14 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import importlib.util, json, os, pathlib, re, subprocess, sys
+import json, os, pathlib, re, subprocess, sys, typing
+from collections.abc import Mapping
+from unittest import mock
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
+import module_file  # noqa: E402
 from coldread_docs_bench import Bench  # noqa: E402
+from typed_fakes import swap  # noqa: E402
 bench = Bench(*sys.argv[1:3])
 root, work, gate, cfg, calls, run, raw, stub = (bench.root, bench.work, bench.gate, bench.cfg, bench.calls, bench.run, bench.raw,
                                                  bench.replying)
@@ -13,14 +17,15 @@ calls.mkdir()
 for k in [k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "COLDREAD_"))]:
     del os.environ[k]
 os.environ["CLAUDE_CONFIG_DIR"] = str(cfg)
-spec = importlib.util.spec_from_file_location("gate_docs", gate)
-g = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(g)
+g = module_file.load(gate, "gate_docs")
+from vendor import claude_auth  # noqa: E402  入口が置き場を sys.path に足した後に読む
+if typing.TYPE_CHECKING:
+    from vendor.claude_auth import Runner
 
 FIND = stub("stuck=『例の方針』が何か分からない", "guess=方針は決まっていると読んだ")
 CLEAN = stub()
 
-def doc(name, text):
+def doc(name: str, text: str) -> str:
     f = work / name
     f.write_text(text, encoding="utf-8")
     return str(f)
@@ -90,7 +95,7 @@ assert re.search(r"^\S+ \S+\treader-down\t.*\t\d+s\te=%s\tsid=" % g.DOC_EFFORT, 
 # ターンの終わりを塞がない: 対話の会話(入口 cli)の親の Stop は、待つ口(docs-check)は読まずに、裏の口(docs-check-async)が
 # 読み、指摘を標準エラーに書いて 2 で終わる(asyncRewake が会話を呼び起こす)。画面の無い会話(sdk-cli)と入口の分からない会話は
 # 待つ口が読み、裏の口は読まない。サブエージェントの終わりは裏の口では読まない
-def touch(session, n, agent=None):
+def touch(session: str, n: int, agent: str | None = None) -> None:
     pathlib.Path(a).write_text(long_text + "\n%s の %d 度目。" % (session, n), encoding="utf-8")
     run("docs-record", {"session_id": session, "tool_input": {"file_path": a}, **({"agent_id": agent} if agent else {})})
 before = len(list(calls.iterdir()))
@@ -115,9 +120,9 @@ assert "この会話で見て" in told and "/clear" not in told, "/clear の前�
 for entry in ("sdk-cli", None):
     touch("s6", 3 if entry else 4)
     env = {"CLAUDE_CODE_ENTRYPOINT": entry} if entry else {}
-    idle = raw("docs-check-async", {"session_id": "s6", "hook_event_name": "Stop"}, FIND, **env)
+    idle = raw("docs-check-async", {"session_id": "s6", "hook_event_name": "Stop"}, FIND, None, **env)
     assert idle.returncode == 0 and (cfg / "coldread-gate/docs/s6.pending").exists(), f"画面の無い会話({entry})で裏の口が読んだ"
-    waited = raw("docs-check", {"session_id": "s6", "hook_event_name": "Stop"}, FIND, **env)
+    waited = raw("docs-check", {"session_id": "s6", "hook_event_name": "Stop"}, FIND, None, **env)
     assert waited.returncode == 0 and "詰まり 1 件" in json.loads(waited.stdout)["hookSpecificOutput"]["additionalContext"], entry
 touch("s7", 5, agent="agent-q")
 sub_bg = raw("docs-check-async", {"session_id": "s7", "agent_id": "agent-q", "hook_event_name": "SubagentStop"}, FIND, CLAUDE_CODE_ENTRYPOINT="cli")
@@ -137,7 +142,7 @@ assert raw("docs-check", {"session_id": "s7", "agent_id": "agent-q", "hook_event
 assert len(re.findall(r"^\S+ \S+\tguess=1\t", (cfg / "coldread-gate/docs.log").read_text(encoding="utf-8"), re.M)) == 3
 
 # 読み手のモデルと effort: ローカルの文書は既定 haiku・high、投稿は既定 sonnet・medium のまま。既定は環境変数を外した子で見る
-def loaded(**env):
+def loaded(**env: str) -> list[str]:
     e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
     r = subprocess.run([sys.executable, "-c", "import importlib.util as u, sys; s = u.spec_from_file_location('g', sys.argv[1]); m = u.module_from_spec(s); "
                         "s.loader.exec_module(m); a = m.reader_argv('claude', {}); print(m.DOC_MODEL, m.DOC_EFFORT, a[a.index('--model') + 1], a[a.index('--effort') + 1])", str(gate)],
@@ -146,15 +151,20 @@ def loaded(**env):
 assert loaded() == ["haiku", "high", "sonnet", "medium"], loaded()
 assert loaded(COLDREAD_DOC_EFFORT="low")[1] == "low", "COLDREAD_DOC_EFFORT でローカルの文書の effort を替えられない"
 # 実際に読み手へ渡る引数も見る(read_doc が effort を渡し忘れても、上の値の検査だけでは通る)。起動と認証は差し替える
-pick = lambda a, flag: a[a.index(flag) + 1]
-seen_argv, seen_timeout, saved = [], [], (g.subprocess.run, g.claude_auth.auth_env, os.environ.pop("COLDREAD_READER_CMD", None))
-g.claude_auth.auth_env = lambda env, **kw: (dict(env), "none")
-g.subprocess.run = lambda argv, **kw: (seen_argv.append(argv), seen_timeout.append(kw.get("timeout")), subprocess.CompletedProcess(argv, 0, json.dumps(
-    {"type": "result", "is_error": False, "structured_output": {"findings": []}}).encode("utf-8"), b""))[2]
-try:
+def pick(argv: list[str], flag: str) -> str:
+    return argv[argv.index(flag) + 1]
+seen_argv: list[list[str]] = []
+seen_timeout: list[object] = []
+os.environ.pop("COLDREAD_READER_CMD", None)
+def started(argv: list[str], **kw: object) -> subprocess.CompletedProcess[bytes]:
+    seen_argv.append(argv)
+    seen_timeout.append(kw.get("timeout"))
+    return subprocess.CompletedProcess(argv, 0, json.dumps(
+        {"type": "result", "is_error": False, "structured_output": {"findings": []}}).encode("utf-8"), b"")
+def no_auth(env: Mapping[str, str], platform: str = "", runner: "Runner" = subprocess.run, service: str | None = None) -> tuple[dict[str, str], str]:
+    return dict(env), "none"
+with mock.patch.object(g.subprocess, "run", started), swap(g.claude_auth, claude_auth.auth_env)(no_auth):
     g.read_doc("本文")
-finally:
-    g.subprocess.run, g.claude_auth.auth_env = saved[:2]
 assert seen_argv and (pick(seen_argv[0], "--model"), pick(seen_argv[0], "--effort")) == (g.DOC_MODEL, g.DOC_EFFORT), seen_argv
 # ローカルの文書の読み役は、待って読む口でも投稿の読み役の上限(READER_TIMEOUT)より長く待つ。read_doc の既定の値(__defaults__)を覗かず、
 # timeout を渡さずに呼んだ read_doc が起動に渡した上限で見る(2026-11-28 の点検の台帳)
@@ -163,15 +173,15 @@ assert g.DOC_READ_TIMEOUT > g.READER_TIMEOUT and seen_timeout and set(seen_timeo
 # フックの宣言: 書いた後は記録だけ、ターンの終わりに読む
 hooks = json.loads((root / "gates/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
 post = [h for grp in hooks.get("PostToolUse", []) if grp.get("matcher") == "Write|Edit|MultiEdit" for h in grp["hooks"]]
-stop = [h for grp in hooks.get("Stop", []) for h in grp["hooks"]]
+stops = [h for grp in hooks.get("Stop", []) for h in grp["hooks"]]
 assert any(h["command"].endswith("coldread-gate.py\" docs-record") for h in post), post
 # 待つ口・裏の口・サブエージェントの終わりの口の timeout は、どれも読み役の 2 巡(DOC_WORKERS 本ずつ、1 回 DOC_READ_TIMEOUT)より長い。
 # 裏の口は asyncRewake(指摘が在れば 2 で会話を呼び起こす)
-assert any(h["command"].endswith("coldread-gate.py\" docs-check") and h.get("timeout", 0) > 2 * g.DOC_READ_TIMEOUT for h in stop), stop
+assert any(h["command"].endswith("coldread-gate.py\" docs-check") and h.get("timeout", 0) > 2 * g.DOC_READ_TIMEOUT for h in stops), stops
 assert any(h["command"].endswith("coldread-gate.py\" docs-check-async") and h.get("asyncRewake") is True
-           and h.get("timeout", 0) > 2 * g.DOC_READ_TIMEOUT for h in stop), stop
-sub = [h for grp in hooks.get("SubagentStop", []) if not grp.get("matcher") for h in grp["hooks"]]
-assert any(h["command"].endswith("coldread-gate.py\" docs-check") and h.get("timeout", 0) > 2 * g.DOC_READ_TIMEOUT for h in sub), f"サブエージェントの終わりに読む口が無いか、timeout が読み役の 2 巡に足りない（matcher 無しで全部のサブエージェントに効かせる）: {sub}"
+           and h.get("timeout", 0) > 2 * g.DOC_READ_TIMEOUT for h in stops), stops
+subs = [h for grp in hooks.get("SubagentStop", []) if not grp.get("matcher") for h in grp["hooks"]]
+assert any(h["command"].endswith("coldread-gate.py\" docs-check") and h.get("timeout", 0) > 2 * g.DOC_READ_TIMEOUT for h in subs), f"サブエージェントの終わりに読む口が無いか、timeout が読み役の 2 巡に足りない（matcher 無しで全部のサブエージェントに効かせる）: {subs}"
 # 待ちの一覧を読む口(_read_pending)の既定の上限は、ターンの終わりの口が timeout を渡さずに呼ぶ所で効く。子のプロセスの中で外から
 # 見えないので、ここだけ既定の値で見る(read_doc の側は上で起動に渡った上限で見る)
 assert g._read_pending.__defaults__[-1] == g.DOC_READ_TIMEOUT

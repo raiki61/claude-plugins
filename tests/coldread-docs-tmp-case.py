@@ -1,6 +1,7 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
 import os, pathlib, subprocess, sys
+from collections.abc import Sequence
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
@@ -9,22 +10,22 @@ bench = Bench(*sys.argv[1:3], outside_tmp=False)
 work, cfg, calls = bench.work, bench.cfg, bench.calls
 calls.mkdir()
 
-def read_marks(docs, **env):
+def read_marks(docs: Sequence[pathlib.Path], **env: str) -> list[str]:
     """docs を 1 回の記録と終わりに流し、読み手に渡った文書の印を返す。"""
     for f in calls.iterdir():
         f.unlink()
-    for mode, payload in [*(("docs-record", {"session_id": "s1", "tool_name": "Write", "tool_input": {"file_path": str(p)}})
-                            for p in docs), ("docs-check", {"session_id": "s1", "hook_event_name": "Stop"})]:
-        bench.run(mode, payload, bench.keeping(), **env)
+    for p in docs:
+        bench.run("docs-record", {"session_id": "s1", "tool_name": "Write", "tool_input": {"file_path": str(p)}}, bench.keeping(), None, **env)
+    bench.run("docs-check", {"session_id": "s1", "hook_event_name": "Stop"}, bench.keeping(), None, **env)
     got = [f.read_text(encoding="utf-8") for f in calls.iterdir()]
     return sorted(m for m in (pathlib.Path(p).stem for p in docs) if any("印" + m + "。" in t for t in got))
 
-def doc(path):
+def doc(path: pathlib.Path) -> pathlib.Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("# 題\n\n" + ("印%s。" % path.stem) * 60, encoding="utf-8")   # 300 字を超える。印は名前ごとに変える
     return path
 
-def git_init(d):
+def git_init(d: pathlib.Path) -> None:
     d.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q", str(d)], check=True, capture_output=True)
 

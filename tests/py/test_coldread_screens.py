@@ -4,9 +4,10 @@
 返信を書く（2026-09-06 に PR 1583 で実測、39 回止まった）。gh は代役で、THREADS の呼び方にだけ答える（CI に gh の認証は無い）。
 """
 import json
+import types
 
 import pytest
-from gate_hook import POST, REPO, Reader, fill, judge, passes, reads, says, stops
+from gate_hook import POST, REPO, Case, Desk, Reader, fill, judge, passes, reads, says, stops
 
 # REST の正式形（PR 番号入り）。2026-09-06 の実物の投稿 16 件がこの形で、PR 番号無しの形を前提にした版は取りこぼして文脈ゼロに落ちていた
 REPLY = """gh api repos/o/r/pulls/9/comments/77/replies -X POST --jq .html_url --input - <<'EOF'
@@ -58,12 +59,12 @@ THREADS = {name: json.dumps(answer, ensure_ascii=False) for name, answer in {
 NEW_PR = ("初めて開いた", "新しい PR「F3 を足す」(o/r)", "main ← feat", "src/f3.py", "#5「issue 5 の題」(?)", "語の意味ではない", "画面と本文を合わせても")
 
 
-def raw(answer):
+def raw(answer: object) -> Reader:
     """答えの JSON をそのまま出す読み手（tests/coldread-reply.py が組まない、形の崩れた答え）"""
     return Reader(json.dumps(answer, ensure_ascii=False).encode("utf-8") + b"\n")
 
 
-def answered(findings):
+def answered(findings: object) -> Reader:
     return raw({"type": "result", "subtype": "success", "is_error": False, "result": "", "structured_output": {"findings": findings}})
 
 
@@ -146,11 +147,11 @@ EOF""", hides=("画面に既に見えているもの",), gh=THREADS),
 
 
 @pytest.mark.parametrize("case", SCREENS, ids=lambda case: case.was)
-def test_screen(case, desk):
+def test_screen(case: Case, desk: Desk) -> None:
     judge(case, desk.post(fill(case.command), case.reader, gh=case.gh, cwd=fill(case.cwd, {"REPO": str(REPO)}), env=case.env))
 
 
-def test_the_screen_prompt_names_every_kind(desk, gate):
+def test_the_screen_prompt_names_every_kind(desk: Desk, gate: types.ModuleType) -> None:
     """画面モードの依頼文は、画面を語彙の辞書にしない(相手の語を地の文で使えば「なぞり」)
 
     画面が既知にするのは「何を指しているか」で、「どう書くか」ではない。画面を語彙の辞書にすると、スレッドの癖のある書き方に読み手が

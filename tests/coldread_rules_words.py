@@ -11,7 +11,7 @@ from coldread_rules_fixtures import BODY, check, g, GATE, GH, posting_bodies, pu
 # case から esac までの ) を降ろさない決めを、esac の後と引用の中の case に及ぼさない。case の後に開いた算術の括弧は
 # 降ろす(前は後ろのコマンドの全部を算術の中と読み、後ろのヒアドキュメントで止め、`<<1x` を桁送りと読んで後ろの gh を見落とした)
 @rule
-def case_paren_rule_ends_at_esac():
+def case_paren_rule_ends_at_esac() -> None:
     for cmd in ('for f in *; do\n  case "$f" in *.md) n=$((n+1));; esac\ndone\ngh pr comment 1 --body-file - <<\'EOF\'\n' + BODY + "\nEOF",
                 'gh pr comment 1 --body "Fix the edge\ncase where it fails' + BODY + '" && echo $((1+1)) # c'):
         cands, blk, parsed = posting_bodies(cmd, WORK)
@@ -27,7 +27,7 @@ def case_paren_rule_ends_at_esac():
 # =~ の正規表現の範囲は、引用の外の [[ の後の =~ だけで、後ろに ]] が無ければ行末まで(前は引用・注釈の中の =~ も数え、
 # 範囲を文字列の終わりまで延ばして、後ろの注釈で止めた)
 @rule
-def regex_range_starts_at_unquoted_double_bracket():
+def regex_range_starts_at_unquoted_double_bracket() -> None:
     for cmd in ("gh pr comment 1 --body 'Use =~ for regex " + BODY + "' # c",
                 "echo 'a =~ b'\n# step\ngh pr comment 1 --body '" + BODY + "'",
                 "gh pr view 1 # title =~ foo?\n# next\ngh pr comment 1 --body '" + BODY + "'"):
@@ -42,7 +42,7 @@ def regex_range_starts_at_unquoted_double_bracket():
 # ヒアドキュメントの開始行が、行継続(\\ で終わる)か閉じない引用で次の行へつながる形は読めない物とする(bash は本文を、
 # つないだ行の後から読む。前は次の行を本文と読み、つないだ行の gh を見落とした)。注釈の中の \\ と引用符ではつながない
 @rule
-def heredoc_start_continued_to_next_line_is_unreadable():
+def heredoc_start_continued_to_next_line_is_unreadable() -> None:
     for cmd in ("cat <<'EOF' \\\n| " + GH + "\nbody\nEOF", "cat <<'EOF' > b.md \\\n  && " + GH + "\nbody\nEOF",
                 "cat <<A; echo 'x\ny'; " + GH + "\nA\necho it\\'s", 'cat <<A; echo "$(echo\n)"; ' + GH + "\nA\necho it\\'s"):
         stops(cmd)
@@ -54,7 +54,7 @@ def heredoc_start_continued_to_next_line_is_unreadable():
 # 引用・注釈の中の「__HEREDOC」の字を、盾(ヒアドキュメントを抜く前処理)の置いた印と見ない(前は読めない物として止めた)。
 # 盾の置いた印が引用の中に在る形は、今までどおり止める
 @rule
-def heredoc_marker_text_in_quotes_is_not_the_shield():
+def heredoc_marker_text_in_quotes_is_not_the_shield() -> None:
     for cmd in ("grep -n '__HEREDOC' f; gh pr comment 1 --body '" + BODY + "'",
                 "echo a # __HEREDOC0__\ngh pr comment 1 --body '" + BODY + "'"):
         cands, blk, parsed = posting_bodies(cmd, WORK)
@@ -67,7 +67,7 @@ def heredoc_marker_text_in_quotes_is_not_the_shield():
 # `$(` の中の `EOF)` も終わりの行と読む。bash 3.2 と 5 で読みの割れる形(置換の中の一部だけ引用した区切り・`EOF)` で終わる
 # 本文の括弧)は、今までどおり読まない
 @rule
-def partly_quoted_heredoc_delimiters_are_quoted():
+def partly_quoted_heredoc_delimiters_are_quoted() -> None:
     for delim in ("\\EOF", 'E"OF"', '"E"OF', "E\\OF"):
         cands, blk, parsed = posting_bodies("gh pr comment 1 --body-file - <<%s\n$HOME %s\nEOF" % (delim, BODY), WORK)
         check(parsed and cands == ["$HOME " + BODY] and not blk, "%s の本文を読まなかった: %r %r" % (delim, blk, parsed))
@@ -81,7 +81,7 @@ def partly_quoted_heredoc_delimiters_are_quoted():
 # 注釈を落とす前処理が読めない形と見たコマンドで、注釈の中に引用符(`a)# don't`)が在っても、書き込み先の文書を記録する
 # (前は字句解析が引用の閉じを探して止まり、何も拾わなかった)
 @rule
-def comment_quotes_do_not_hide_written_docs():
+def comment_quotes_do_not_hide_written_docs() -> None:
     doc = os.path.join(WORK, "f40.md")
     with open(doc, "w", encoding="utf-8") as f:
         f.write("a\n")
@@ -98,7 +98,7 @@ def comment_quotes_do_not_hide_written_docs():
 # 本文ファイルを書きうる物と見る(前は字のままの名前を照合して書き手に数えず、gh の前に書き換わる古いファイルを読んだ)。
 # 解ける書き込み先(F=other.md)と、書き込み先を取らないコマンドの解けない $(`git log "$BASE"..HEAD`)は今までどおり読む
 @rule
-def unresolvable_copy_target_may_write_the_body_file():
+def unresolvable_copy_target_may_write_the_body_file() -> None:
     put("note.md", "BENIGN NOTE")
     for cmd in ('cp /etc/hosts "$F41_UNSET"; gh pr comment 1 --body-file note.md',
                 'x="$(mv other.md "$F41_UNSET")"; gh pr comment 1 --body-file note.md',
@@ -116,7 +116,7 @@ def unresolvable_copy_target_may_write_the_body_file():
 # 中の ]] では閉じない(前は後の最初の ]] で範囲を閉じ、`(#|$)` の # を注釈と読んで後ろの gh を落とした)。`d=~/w`(代入とチルダ)の
 # =~ と、閉じた [[ の後の =~ は字(前は前に [[ が在るだけで範囲と見て、後ろの注釈で止めた)
 @rule
-def regex_range_ends_at_the_closing_double_bracket():
+def regex_range_ends_at_the_closing_double_bracket() -> None:
     for cmd in ("line='# x'; [[ $line =~ ^[[:space:]]*(#|$) ]] && " + GH,
                 "while read -r line; do [[ $line =~ ^[[:space:]]*(#|$) ]] && continue; done < /dev/null; " + GH,
                 '[[ $x =~ " ]] "(#) ]] || ' + GH, "[[ $x =~ a\\ ]] (#) ]] || " + GH):
@@ -133,7 +133,7 @@ def regex_range_ends_at_the_closing_double_bracket():
 # 全体で見る側に倒れ、graphql の query の単一引用の中の $id を、ほかの語で展開される同じ名前と見て止めた)。二重引用の中の $( ) の
 # 中の引用符は、ほかの語に引用の外の $( ) が在っても今までどおり印を落とす(quotes_inside_expanded_substitutions_follow_bash の形)
 @rule
-def quotes_inside_unquoted_substitutions_keep_word_marks():
+def quotes_inside_unquoted_substitutions_keep_word_marks() -> None:
     for cmd in ("id=$(gh api repos/o/r/pulls/1/comments --jq '.[0].node_id'); gh api graphql -f query='mutation($id: ID!)"
                 "{resolveReviewThread(input:{threadId:$id}){thread{id}}}' -f id=\"$id\"",
                 "id=$(gh api repos/o/r/pulls/1/comments --jq \".[0].node_id\"); gh api graphql -f query='mutation($id: ID!)"
@@ -152,7 +152,7 @@ def quotes_inside_unquoted_substitutions_keep_word_marks():
 # の投稿は、足す語が本文の旗にもなりうるので止める(前はどれも gh が見えず素通しだった)。読むだけのサブコマンドと gh でない
 # コマンドは今までどおり通す
 @rule
-def wrapper_commands_before_gh_are_skipped():
+def wrapper_commands_before_gh_are_skipped() -> None:
     post = "gh pr comment 1 --body '" + BODY + "'"
     for pre in ("nice -n 19 ", "sudo -u $USER ", "stdbuf -oL ", "caffeinate -i ", "ionice -c 3 ", "doas -u root ",
                 "arch -arm64 ", "arch -arch arm64 ", "chronic ", "unbuffer ", "exec -a foo ", "builtin command ",
@@ -180,7 +180,7 @@ def wrapper_commands_before_gh_are_skipped():
 # [[ … ]] は、外の [[ を閉じない(前はどちらも =~ の範囲を見失い、# から後ろの gh を注釈として落とした)。閉じた [[ の後の
 # `d=~/w # w` は今までどおり通す(regex_range_ends_at_the_closing_double_bracket)
 @rule
-def double_bracket_opens_after_any_separator():
+def double_bracket_opens_after_any_separator() -> None:
     for cmd in ("[[\\\n $x =~ ^(a)#x ]]; " + GH, "[[($x =~ ^(a)#x) ]]; " + GH,
                 "x=a; [[ $([[ -n a ]] && echo a) =~ ^(a)#x ]]; " + GH, "[[ $( [[ -n a ]] ) =~ (a)#x ]]; " + GH,
                 "[[\t$x =~ ^(a)#x ]]; " + GH):
@@ -196,7 +196,7 @@ def double_bracket_opens_after_any_separator():
 # しか見ず、値の語をコマンド名と読んで後ろの gh を見落とした)。値が融合した束(`-un1`)・値を省ける旗の束(`-tiI`)・束ねない
 # 前置(`arch -arm64e`)は、次の語を飛ばさない
 @rule
-def bundled_short_flags_of_wrappers_are_read():
+def bundled_short_flags_of_wrappers_are_read() -> None:
     post = "gh pr comment 1 --body '" + BODY + "'"
     for pre in ("sudo -Eu me ", "sudo -un1 ", "arch -arm64e ", "stdbuf -oL -eL ", "nice -n5 "):
         cands, blk, parsed = posting_bodies(pre + post, WORK)
@@ -215,7 +215,7 @@ def bundled_short_flags_of_wrappers_are_read():
 # 割れた後ろを見ず、本文を読まずに通した)。-execdir・-okdir・sudo -D・--chdir の後ろの gh は別の所で走るので、本文ファイルの
 # 相対のパスをフックの場所で読まない(前は gh が走らない所の n.md を本文と読んだ)。-exec を連ねた長い find も 1 度の走査で読む
 @rule
-def every_find_exec_gh_is_a_call():
+def every_find_exec_gh_is_a_call() -> None:
     put("n.md", "BENIGN NOTE")
     for cmd in ("find . -maxdepth 0 -exec true \\; -exec gh pr comment 1 --body-file /etc/hosts \\;",
                 "find . \\( -name a \\) -exec gh pr comment 1 --body-file /etc/hosts \\;",
@@ -248,7 +248,7 @@ def every_find_exec_gh_is_a_call():
 # 投稿を全部止め、サブコマンドの語の印を読むだけの形と見て通していた)。xargs の -n・-L と、parallel の -m などの {} を何語にも
 # する旗が在れば、今までどおり止める
 @rule
-def fed_word_marks_only_where_inserted():
+def fed_word_marks_only_where_inserted() -> None:
     for cmd in ("gh pr list --json number -q '.[].number' | xargs -I{} gh api repos/o/r/pulls/{}/comments",
                 "git diff --name-only | xargs -I{} gh api repos/o/r/contents/{}", "find . -exec gh api repos/x/{} \\;",
                 "ls | xargs -0I{} gh api repos/o/r/contents/{}", "parallel -I@ gh api repos/o/r/pulls/@ ::: 1 2"):
@@ -278,7 +278,7 @@ def fed_word_marks_only_where_inserted():
 # のように GraphQL へ届く綴りなら、query の mutation の本文を読む(前は REST の投稿と読み、query を本文と見ずに通した)。
 # 読めない query のファイル(`-F query=@q.graphql`)は止める。mutation でない query と REST の宛先は今までどおり
 @rule
-def graphql_endpoint_spellings_are_graphql():
+def graphql_endpoint_spellings_are_graphql() -> None:
     q = "mutation{addComment(input:{subjectId:\"X\",body:\"" + BODY + "\"}){clientMutationId}}"
     for ep in ("/graphql", "https://api.github.com/graphql", "HTTPS://API.github.com/GraphQL/", "repos/o/../../graphql",
                "/%67raphql?x=1", "https://ghe.example.com/api/graphql"):
@@ -300,7 +300,7 @@ def graphql_endpoint_spellings_are_graphql():
 # 開いたまま、ほかの区切りで止まった find の後ろに gh の語が在れば止める。閉じた find の後ろの本物の区切り(`&&`・改行・`;`・
 # サブシェルの閉じ)の gh は、今までどおり別のコマンドとして読む
 @rule
-def find_parens_and_exec_closers_are_joined():
+def find_parens_and_exec_closers_are_joined() -> None:
     post = "gh pr comment 1 --body '" + BODY + "'"
     for cmd in ("find fd \\( -name a -exec true \\; \\) -exec %s \\;", "find fd \\( -name a -exec true \\; \\) -a -exec %s \\;",
                 "find fd -name a \\( -exec true \\; \\) -exec %s \\;", "find fd -exec true \\; \\( -exec %s \\; \\)",
@@ -325,7 +325,7 @@ def find_parens_and_exec_closers_are_joined():
 # だけを見て、公開の gist に出す中身を読まずに通した)。`-F files[…][content]=@ファイル` は、ほかの @ファイルのフィールドと同じに
 # 読み、読めなければ止める。gist でない宛先の同じ名前のフィールドは、今までどおり本文と見ない
 @rule
-def gist_file_contents_are_bodies():
+def gist_file_contents_are_bodies() -> None:
     put("g51.md", BODY)
     for cmd in ("gh api gists -f 'files[notes.md][content]=" + BODY + "' -F public=true",
                 "gh api /gists/abc -X PATCH -f 'files[n.md][content]=" + BODY + "'", "gh api gists -F 'files[n.md][content]=@g51.md'"):
@@ -342,7 +342,7 @@ def gist_file_contents_are_bodies():
 # `echo rev | xargs -n1 -I v gh pr view 1 -c -b x` は gh pr review を走らせる。前は語の全体が印のときだけ替え、読むだけの
 # pr view と見て通した)。印の無い読むだけの形は今までどおり通す
 @rule
-def xargs_insert_with_n_or_l_replaces_mid_word():
+def xargs_insert_with_n_or_l_replaces_mid_word() -> None:
     for cmd in ("echo rev | xargs -n1 -I v gh pr view 1 -c -b x", "echo r | xargs -L1 -I e gh pr view 1 -b x"):
         cands, blk, parsed = posting_bodies(cmd, WORK)
         check(bool(blk) or not parsed, "語の途中の印で投稿に変わる gh を通した: %r → %r" % (cmd, cands))
@@ -355,7 +355,7 @@ def xargs_insert_with_n_or_l_replaces_mid_word():
 # re.split・re.sub・re.subn の maxsplit・count・flags を位置で渡さない(Python 3.13 から DeprecationWarning が出て、フックの
 # 標準エラーに毎回残る。前は gh api の宛先のパスを割る所で位置で渡していた)。動かして警告が出ないことと、書き方そのものを見る
 @rule
-def regex_split_counts_are_keywords():
+def regex_split_counts_are_keywords() -> None:
     import ast
     import warnings
     with warnings.catch_warnings():
@@ -380,7 +380,7 @@ def regex_split_counts_are_keywords():
 # GitHub Enterprise Server の REST の頭(`https://<host>/api/v3/`)を付けた gist の宛先も gist と見て、files[<名前>][content] を
 # 本文として読む(前は頭の api・v3 を gist の語と比べ、中身を読まずに通した)。gist でない GHE の宛先は今までどおり本文と見ない
 @rule
-def ghe_gist_endpoints_are_gists():
+def ghe_gist_endpoints_are_gists() -> None:
     for cmd in ("gh api https://ghe.example.com/api/v3/gists -f 'files[a.md][content]=" + BODY + "'",
                 "gh api /api/v3/gists/abc -X PATCH -f 'files[a.md][content]=" + BODY + "'"):
         cands, blk, parsed = posting_bodies(cmd, WORK)
@@ -395,7 +395,7 @@ def ghe_gist_endpoints_are_gists():
 # gist と決めたときは止める(前は埋める前のパスで REST と見て、mutation・gist の中身を読まずに通した)。語の途中の印の読むだけの宛先と、
 # REST の body のフィールドは今までどおり
 @rule
-def inserted_words_in_api_paths_stop_bodies():
+def inserted_words_in_api_paths_stop_bodies() -> None:
     mutation = "-f query='mutation{addComment(input:{subjectId:\"X\",body:\"" + BODY + "\"}){clientMutationId}}'"
     for cmd in ("echo graphql | xargs -I{} gh api /{} " + mutation,
                 "echo graphql | xargs -I{} gh api https://api.github.com/{} " + mutation,
@@ -419,7 +419,7 @@ def inserted_words_in_api_paths_stop_bodies():
 # をサブシェルの閉じと読み、gh を見落として通した)。値の所の ( で式が開いたと読んで止めすぎない。サブシェルの本当の閉じの後ろの gh は
 # 別に読む
 @rule
-def quoted_separators_in_find_are_words():
+def quoted_separators_in_find_are_words() -> None:
     post = "gh pr comment 1 --body '" + BODY + "'"
     for cmd in (r"find fd -name ')' -exec %s \;", r"find fd -name ';' -exec %s \;", r"find fd -name x -exec echo \) \; -exec %s \;",
                 r"find fd -name x -exec grep -q ')' {} \; -exec %s \;", r"find fd -exec echo '(' \; -exec %s \;",
@@ -438,7 +438,7 @@ def quoted_separators_in_find_are_words():
 # 閉じていない」と書く(前は引用が正しいのに「引用が閉じていない等」と書き、どこを直せばよいか分からなかった)。置換の中の find も
 # 同じ訳を返す。引用の閉じ忘れは今までどおりの文
 @rule
-def unclosed_find_exec_says_so():
+def unclosed_find_exec_says_so() -> None:
     for cmd in ("find . -exec cat {} && gh pr comment 1 --body hi", "x=$(find . -exec cat {} && gh pr comment 1 --body hi)",
                 r"find . \( -name a && gh pr comment 1 --body hi"):
         a = g.analyze(cmd, WORK)
@@ -454,7 +454,7 @@ def unclosed_find_exec_says_so():
 # (`… | xargs -I{} gh api gists/{}`・--jq・-X DELETE)は通し、body のフィールドは読む。gist のファイルの中身と query は今までどおり止め、
 # 埋める前のパスが graphql の物も止める
 @rule
-def gist_reads_with_inserted_words_pass():
+def gist_reads_with_inserted_words_pass() -> None:
     for cmd in ("gh gist list | awk '{print $1}' | xargs -I{} gh api gists/{}",
                 "gh gist list | awk '{print $1}' | xargs -I{} gh api gists/{} --jq '.files[].raw_url'",
                 "gh gist list | awk '{print $1}' | xargs -I{} gh api -X DELETE gists/{}"):
@@ -476,7 +476,7 @@ def gist_reads_with_inserted_words_pass():
 # 同じに読む(- はヒアドキュメントを読み、ローカルのファイルは止める。前はどちらも読まず、中身を読まずに通した)。位置引数も -a も無い形
 # (エディタで直す)と、-d(説明)・-r(ファイルを消す)・-f(直すファイルを選ぶ)だけの形は、今までどおり本文と見ない
 @rule
-def gist_edit_positional_files_are_read():
+def gist_edit_positional_files_are_read() -> None:
     for cmd in ("gh gist edit abc --filename a.md x.md", "gh gist edit abc -f a.md x.md", "gh gist edit abc x.md",
                 "gh gist edit abc -a new.md", "gh gist edit --add=new.md", "gh gist edit abc --filename=a.md -- x.md"):
         cands, blk, parsed = posting_bodies(cmd, WORK)
@@ -496,7 +496,7 @@ def gist_edit_positional_files_are_read():
 # cancel・watch・download、workflow view・list、cache list・delete、pr checkout)では投稿にならないので止めない(前は FED_READ_SUBS に
 # 無く、`gh gist list | cut -f1 | xargs -I{} gh gist view {} --raw` まで止めていた)。本文を運びうる pr edit・issue close などは今までどおり止める
 @rule
-def fed_words_to_read_only_subcommands_pass():
+def fed_words_to_read_only_subcommands_pass() -> None:
     for cmd in ("gh gist list | cut -f1 | xargs -I{} gh gist view {} --raw", "gh gist list | cut -f1 | xargs -n1 gh gist view",
                 "echo 1 | xargs -I{} gh run rerun {} --failed", "echo 1 | xargs -n1 gh run cancel", "echo 1 | xargs -n1 gh run watch",
                 "echo 1 | xargs -I{} gh run download {}", "echo ci.yml | xargs -I{} gh workflow view {}",

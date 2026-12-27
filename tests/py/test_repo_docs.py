@@ -1,9 +1,10 @@
 """文書が、機械の側（コード・CI・設定）と食い違わないか。スキルとコマンドの頭と本文が、黙って切れない形か。"""
 import ast
+import pathlib
 import re
 
 import pytest
-from case_scripts import check, rows
+from case_scripts import Row, check, rows
 from gate_hook import REPO, load
 
 ATTENTION = REPO / "attention"
@@ -32,18 +33,18 @@ SCANS = [
 
 
 @pytest.mark.parametrize("row", SCANS)
-def test_scans_of_every_plugin(row):
+def test_scans_of_every_plugin(row: Row) -> None:
     check(row)
 
 
 # ---- /catchup・/what-am-i-doing の本文・README・仕様書が、機械の出力の語を同じ綴りで持つ（綴り違いは AI が探せない） ----
-def skill(name):
+def skill(name: str) -> str:
     """スキルの本文と別ファイル（references/）を合わせた字（語はどちらに在ってもよい）"""
     folder = ATTENTION / "skills" / name
     return "\n".join(path.read_text(encoding="utf-8") for path in [folder / "SKILL.md", *sorted((folder / "references").glob("*.md"))])
 
 
-def spoken(word, *paths):
+def spoken(word: str, *paths: pathlib.Path) -> str:
     """word が、paths の機械の出力の元の字（docstring と注釈を除いた文字列）に在ることを確かめて返す。試験に語を写すだけだと、機械が語を
     変えても、文書と試験の両方が古いまま緑になる"""
     for path in paths:
@@ -55,7 +56,7 @@ def spoken(word, *paths):
     raise AssertionError("機械の出力に「%s」が無い（機械が語を変えたなら、文書も直す）" % word)
 
 
-def test_the_pages_of_catchup_use_the_words_of_the_machine():
+def test_the_pages_of_catchup_use_the_words_of_the_machine() -> None:
     catchup = [ATTENTION / "scripts" / "catchup.py", *sorted(LIB.glob("catchup_*.py"))]
     [open_env] = re.findall(r'^OPEN_ENV = "([^"]+)"', (LIB / "vscode_view.py").read_text(encoding="utf-8"), re.M)
     words = [open_env, *(spoken(word, *catchup) for word in ("取り込み先", "上に積む", "依頼先の候補", "自分の痕跡以降に変わった file", "--render"))]
@@ -63,7 +64,7 @@ def test_the_pages_of_catchup_use_the_words_of_the_machine():
     assert [[word for word in words if word not in page] for page in pages] == [[], [], []]
 
 
-def test_the_pages_with_frames_use_the_words_of_the_machine():
+def test_the_pages_with_frames_use_the_words_of_the_machine() -> None:
     """端末に変更の枠（飛び先・言語名）と絵を出すのは /what-am-i-doing だけ"""
     filelang = load(LIB / "filelang.py")
     heading = filelang.lang_tag("a.py").replace(filelang.fence_lang("a.py"), "X")   # 枠の見出しの（言語名 X）
@@ -74,7 +75,7 @@ def test_the_pages_with_frames_use_the_words_of_the_machine():
     assert [[word for word in words if word not in page] for page in pages] == [[], []]
 
 
-def test_the_limits_of_the_spec_are_the_limits_of_the_machine(monkeypatch):
+def test_the_limits_of_the_spec_are_the_limits_of_the_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """仕様書のセクション 7 の上限の表が、機械の定数と同じ数値を持つ（数値の正本は仕様書。ずれたら片方が古い）"""
     monkeypatch.syspath_prepend(str(ATTENTION / "scripts"))
     monkeypatch.syspath_prepend(str(LIB))

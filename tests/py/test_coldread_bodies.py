@@ -4,10 +4,11 @@
 取りこぼしの穴から始めた表（BODIES）で、1 行がコマンド 1 本と求める答え（作りは gate_hook.py）。«FILES» は、fixture の files が作る置き場。
 """
 import os
+import pathlib
 import stat
 
 import pytest
-from gate_hook import BODY, PAD, fill, judge, reads, refused, shell_path, silent, stops
+from gate_hook import BODY, PAD, Case, Desk, fill, judge, reads, refused, shell_path, silent, stops
 
 BODIES = [
     # 1. 400 字未満のコマンドを解析の前に通していた。本文ファイル・変数を運ぶ短いコマンドが読まれずに出ていた
@@ -164,7 +165,7 @@ B""", "MARK_B"),
 
 
 @pytest.fixture
-def files(tmp_path):
+def files(tmp_path: pathlib.Path) -> pathlib.Path:
     """本文のファイルの置き場"""
     folder = tmp_path / "files"
     (folder / "b").mkdir(parents=True)
@@ -178,14 +179,14 @@ def files(tmp_path):
 
 
 @pytest.mark.parametrize("case", BODIES, ids=lambda case: case.was)
-def test_body(case, desk, files):
+def test_body(case: Case, desk: Desk, files: pathlib.Path) -> None:
     shell = {"FILES": shell_path(files)}
     native = {"FILES": str(files)}   # フックの環境と入力の cwd は、Git Bash が起動した子に渡す形（元の形）
     env = [(name, fill(value, native)) for name, value in case.env]
     judge(case, desk.post(fill(case.command, shell), case.reader, cwd=fill(case.cwd, native), env=env))
 
 
-def test_a_fifo_is_not_waited_for(desk, files):
+def test_a_fifo_is_not_waited_for(desk: Desk, files: pathlib.Path) -> None:
     """FIFO の本文ファイルは待たずに止める
 
     FIFO は書き手を待ってフックを止める（止まるとフックの時間切れで、無検査で通る）。Windows の Git Bash の mkfifo が作る物は、ネイティブの

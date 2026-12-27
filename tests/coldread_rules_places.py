@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from typing import NoReturn
 
 import child_cpu
 
@@ -15,7 +16,7 @@ from coldread_rules_fixtures import BODY, check, g, GATE, patched, posting_bodie
 # 外のコマンドの引数にし、`cat < <(gh pr comment 1 --body-file x.md)` の gh を見落として通した)。--body-file <(…) と、
 # 標準入力をプロセス置換から渡す形は今までどおり止める
 @rule
-def process_substitution_after_redirect_is_a_command():
+def process_substitution_after_redirect_is_a_command() -> None:
     put("x.md", BODY)
     for cmd in ("cat < <(gh pr comment 1 --body-file x.md)", "cat < <(gh pr comment 1 --body '%s')" % BODY):
         cands, blk, parsed = posting_bodies(cmd, WORK)
@@ -40,7 +41,7 @@ def process_substitution_after_redirect_is_a_command():
 # gh に組み込みのサブコマンドの別名(`pr new`・`issue new`・`release new`・`gist new`・`ls`・`pr co`)は本当の名前と同じに読む
 # (前は短い本文の旗 -b・-n・-F を本文と見ず、`gh gist new a.md` も投稿と見ずに通した)。新しい PR の題も別名の後ろから読む
 @rule
-def gh_builtin_aliases_read_as_real_names():
+def gh_builtin_aliases_read_as_real_names() -> None:
     put("a.md", BODY)
     pairs = (("gh pr new -t T -b '%s'", "gh pr create -t T -b '%s'"), ("gh issue new -t T -b '%s'", "gh issue create -t T -b '%s'"),
              ("gh release new v1 -n '%s'", "gh release create v1 -n '%s'"), ("gh pr new -F a.md", "gh pr create -F a.md"),
@@ -50,10 +51,10 @@ def gh_builtin_aliases_read_as_real_names():
     for alias, real in pairs:
         got = [posting_bodies(c % BODY if "%s" in c else c, WORK) for c in (alias, real)]
         check(got[0] == got[1] and (got[0][0] or got[0][1]), "別名を本当の名前と違えて読んだ: %r → %r / %r" % (alias, got[0], got[1]))
-    for words, real in ((["pr", "new"], ("pr", "create")), (["pr", "ls"], ("pr", "list")), (["pr", "co", "3"], ("pr", "checkout")),
+    for words, subcommand in ((["pr", "new"], ("pr", "create")), (["pr", "ls"], ("pr", "list")), (["pr", "co", "3"], ("pr", "checkout")),
                         (["gist", "ls"], ("gist", "list")), (["repo", "new", "x"], ("repo", "create")), (["-R", "o/r", "run", "ls"], ("run", "list")),
                         (["api", "new"], ("api", "new"))):
-        check(g.subcommand(words) == real, "別名を本当の名前に直さなかった: %r → %r" % (words, g.subcommand(words)))
+        check(g.subcommand(words) == subcommand, "別名を本当の名前に直さなかった: %r → %r" % (words, g.subcommand(words)))
     check(g.create_flags(["pr", "new", "-t", "TITLE_MARK"], ("pr", "create")).title == "TITLE_MARK",
           "別名の新しい PR の題を読まなかった")
     cands, blk, parsed = posting_bodies("echo 1 | xargs -I{} gh pr co {}", WORK)
@@ -64,7 +65,7 @@ def gh_builtin_aliases_read_as_real_names():
 # gh gist create はファイルの名前が無ければ標準入力を読む(- と同じ)ので、名前の無い形は - と同じに読む(パイプ・< ・<<< の標準入力は
 # 止め、ヒアドキュメントは読む)。名前が在れば - の無い限り標準入力を読まないので、ヒアドキュメントを名前の代わりに読まない
 @rule
-def gist_create_without_names_reads_stdin():
+def gist_create_without_names_reads_stdin() -> None:
     for cmd in ("cat a.md | gh gist create", "cat <<'E' | gh gist create -f notes.md -d desc\n%s\nE" % BODY, "gh gist create < a.md",
                 "gh gist create <<< '%s'" % BODY, "gh gist create -d '%s'" % BODY, "gh gist new -p < a.md",
                 "gh gist create zz-no-such.md <<'E'\nshort\nE"):
@@ -80,7 +81,7 @@ def gist_create_without_names_reads_stdin():
 # `gh gist edit <id> -f a.md a.md`・`gh gist edit <id> --add new.md`・`gh gist create a.md -d …` まで止めた)。読めないファイル・
 # glob のままの名前・同じコマンドの中で書き換えうるファイルは、--body-file と同じく止める
 @rule
-def gist_local_files_are_read_like_body_files():
+def gist_local_files_are_read_like_body_files() -> None:
     for name in ("a.md", "b.md", "-"):
         put(name, BODY)
     for cmd in ("gh gist create a.md -d desc", "gh gist create -p a.md", "gh gist new --public a.md", "gh gist edit abc -f a.md a.md",
@@ -99,7 +100,7 @@ def gist_local_files_are_read_like_body_files():
 # 値を取る旗の直後の -h・--help・--version は旗の値で、gh は案内を出さずに投稿する(前は `gh gist create -d -h a.md` を案内と見て、
 # a.md を読まずに通した)。値を取る旗の直後でなければ、今までどおり案内と見て通す
 @rule
-def help_after_a_value_flag_is_a_value():
+def help_after_a_value_flag_is_a_value() -> None:
     put("a.md", BODY)
     for cmd in ("gh gist create -d -h a.md", "gh gist new --desc --help a.md", "gh pr create --title -h -F a.md",
                 "gh issue comment 1 -b --version -F a.md", "gh -R --help pr comment 1 -F a.md",
@@ -117,7 +118,7 @@ def help_after_a_value_flag_is_a_value():
 # `function` の引数と読み、`time { gh pr comment 1 --body-file x.md; }`・`function f { gh …; }; f` の本文を読まなかった)。
 # 宛先のゲート(destgate)も同じ analyze の calls を見るので、gh の宛先を見る。予約語でない所の `time`・`function` は今までどおり
 @rule
-def time_and_function_bodies_start_commands():
+def time_and_function_bodies_start_commands() -> None:
     os.makedirs(os.path.join(WORK, "sub"), exist_ok=True)
     other = BODY + "(sub)"
     for name, text in (("x.md", BODY), (os.path.join("sub", "x.md"), other)):
@@ -144,7 +145,7 @@ def time_and_function_bodies_start_commands():
 # 別のコマンドに割って、`gh pr comment $(cat n.txt) --body-file x.md` の本文の旗を落として通した)。中のコマンドは今までどおり読み、
 # 外の前の cd・代入・書き込みも中に届く
 @rule
-def unquoted_substitutions_stay_one_word():
+def unquoted_substitutions_stay_one_word() -> None:
     os.makedirs(os.path.join(WORK, "sub"), exist_ok=True)
     other = BODY + "(sub)"
     for name, text in (("x.md", BODY), (os.path.join("sub", "x.md"), other), ("n.txt", "1")):
@@ -178,7 +179,7 @@ def unquoted_substitutions_stay_one_word():
 # 値に取る(前は語の頭の 2 字だけを見て、`cat a.md | gh gist create -pf s.md` の s.md を投稿するファイルと読み、gh が出す標準入力を
 # 読まずに通した。`gh gist create -pd 説明 a.md` は 説明 をファイルと読んで止めた)
 @rule
-def bundled_gist_flags_are_read_per_letter():
+def bundled_gist_flags_are_read_per_letter() -> None:
     for name, text in (("a.md", BODY), ("s.md", "short")):
         put(name, text)
     for cmd in ("cat a.md | gh gist create -pf s.md", "cat a.md | gh gist create -wf s.md", "cat a.md | gh gist new -pwf s.md",
@@ -196,7 +197,7 @@ def bundled_gist_flags_are_read_per_letter():
 # ない限り、その旗の値と見て案内と見ない(前は値を取る旗の表で引き、表に無い --target・--add-label の直後の -h を案内と見て、
 # 本文を読まずに通した)
 @rule
-def help_after_an_unknown_flag_is_a_value():
+def help_after_an_unknown_flag_is_a_value() -> None:
     put("a.md", BODY)
     for cmd in ("gh release create v1 --target -h --notes '%s'" % BODY, "gh pr edit 1 --add-label -h --body-file a.md",
                 "gh issue edit 1 --milestone --help --body-file a.md", "gh pr create --base -h --head x -F a.md",
@@ -215,7 +216,7 @@ def help_after_an_unknown_flag_is_a_value():
 # 開きうるので、gh が走る場所は読めない物とする(相対のパスの本文ファイルは止め、-R の無い宛先は宛先のゲートが不明と見る)。
 # 旗の値の展開(`sudo -u $USER gh …`)と、gh でないコマンドの頭の展開(`$EDITOR x.md`)は今までどおり
 @rule
-def expansion_only_command_names_are_skipped():
+def expansion_only_command_names_are_skipped() -> None:
     put("x.md", BODY)
     path = sh_path("x.md")
     for head in ("env $(cat .env | xargs)", "env -i $(cat .env)", "command $(true)", "$(true)", "$SUDO", "${SUDO}", '"$(which env)"',
@@ -244,7 +245,7 @@ def expansion_only_command_names_are_skipped():
 # (前は全部の呼び出しが 1 つの BodyFiles を最後の gh の位置のまま使い、`u=<URL> && gh pr comment "$u" …; gh pr checks 1` の $u を
 # 解かずに走る場所の repo を宛先にして通し、`gh pr comment "$u" …; u=<URL>; gh pr view "$u"` は後ろの代入で解いて止めていた)
 @rule
-def resolvers_follow_each_call_position():
+def resolvers_follow_each_call_position() -> None:
     url = "https://github.com/evil/x/pull/1"
     for cmd in ('git fetch && u=%s && gh pr comment "$u" -b hi; gh pr checks 1', '(u=%s; gh pr comment "$u" -b hi); gh pr view 1',
                 'x=$(u=%s; gh pr comment "$u" -b hi); gh pr view 1', 'u=%s; gh pr comment "$u" -b hi; gh pr view 2; gh pr view 3'):
@@ -262,7 +263,7 @@ def resolvers_follow_each_call_position():
 # 変えないので見ない(前は届き方を読めない cd と見て、本文ファイルの相対のパスを決まらない物として止めた)。まだ閉じていない
 # サブシェルの中の cd(`(cd /abs && gh …)`)は今までどおり効き、引用の中の ( ) や case の型の ) が在れば今までどおり止める側に倒す
 @rule
-def cd_in_closed_subshells_does_not_move_gh():
+def cd_in_closed_subshells_does_not_move_gh() -> None:
     sub = sh_path("sub")
     os.makedirs(sub, exist_ok=True)
     other = BODY + "(sub)"
@@ -289,7 +290,7 @@ def cd_in_closed_subshells_does_not_move_gh():
 # 置き、`$()$()…$()x` や `"$(echo a)…$(echo a)z foo"` のように最後で外れる語で割り方を全部試して、28 個で 30 秒かかった。
 # フックの時間切れでは、コマンドがゲートを通らずに走る)。投稿の前のゲート・宛先のゲート・探しのゲートのフックを、数千個の形で回す
 @rule
-def expansion_only_word_check_is_linear():
+def expansion_only_word_check_is_linear() -> None:
     for word, want in (("$(a)$(b)", True), ("$X$(a) b $(c)${Y}", True), ("`a`$1$@", True), ("$()x", False), ("$(echo a)z foo", False),
                        ("$ab", True), ("$(a", False), ("x$(a)", False), ("", False)):
         check(g.expansion_only(word) is want, "展開だけの語かを読み違えた: %r → %r" % (word, g.expansion_only(word)))
@@ -324,7 +325,7 @@ def expansion_only_word_check_is_linear():
 # 決まらない物として止めた)。引用か \ の後の ( ) だけの語(`echo ")"`・`echo \)`)も字と読み、サブシェルの閉じに数えない: 閉じる前の gh は
 # cd の先の本文ファイルを、本当の閉じの後ろの gh は元の場所の本文ファイルを読む(前は区切りに数えたので、読めない物として止めた)
 @rule
-def quoted_parens_do_not_hide_closed_subshells():
+def quoted_parens_do_not_hide_closed_subshells() -> None:
     sub = sh_path("sub")
     os.makedirs(sub, exist_ok=True)
     other = BODY + "(sub)"
@@ -355,7 +356,7 @@ def quoted_parens_do_not_hide_closed_subshells():
 # フックの場所の x.md を読み、`for d in /a /evil; do gh pr comment 1 -b hi; cd $d; done` の宛先を走る場所の repo と見た)。
 # cd の無い繰り返し・絶対パスの本文ファイル・繰り返しの無いコマンドの後ろの cd は今までどおり
 @rule
-def cd_after_gh_in_loops_makes_the_place_unsure():
+def cd_after_gh_in_loops_makes_the_place_unsure() -> None:
     sub = sh_path("sub")
     os.makedirs(sub, exist_ok=True)
     for name, text in (("x.md", BODY), (os.path.join("sub", "x.md"), BODY + "(sub)")):
@@ -381,7 +382,7 @@ def cd_after_gh_in_loops_makes_the_place_unsure():
 # --body-file x.md ); cd /o && f` の gh が /o で読む本文ファイルでなく、フックの場所の x.md を読んでいた)。cd の無い関数と、
 # 空の配列の代入(`a=()`)の後ろの cd は今までどおり
 @rule
-def functions_without_braces_make_the_place_unsure():
+def functions_without_braces_make_the_place_unsure() -> None:
     sub = sh_path("sub")
     os.makedirs(sub, exist_ok=True)
     for name, text in (("x.md", BODY), (os.path.join("sub", "x.md"), BODY + "(sub)")):
@@ -403,7 +404,7 @@ def functions_without_braces_make_the_place_unsure():
 # gh より先に走らないので、gh の走る場所を変えない(前は繰り返しと関数の読み〔cd_after_gh_in_loops_makes_the_place_unsure〕が閉じの `}` を関数の印に数え、まとまりの中の
 # gh の本文ファイルと -R の無い宛先を決まらない物として止めていた)。本体を `{ }` で書く繰り返し(`for x in a b; { …; }`)は今までどおり止める
 @rule
-def cd_after_gh_in_plain_braces_does_not_move_it():
+def cd_after_gh_in_plain_braces_does_not_move_it() -> None:
     sub = sh_path("sub")
     os.makedirs(sub, exist_ok=True)
     for name, text in (("x.md", BODY), (os.path.join("sub", "x.md"), BODY + "(sub)")):
@@ -426,7 +427,7 @@ def cd_after_gh_in_plain_braces_does_not_move_it():
 # 決まらない cd と見る(前は引用の外の `eval cd /o` だけを見て、引用の中の cd を見ず、gh の本文ファイルと -R の無い宛先を cd の前の場所で
 # 読んでいた)。cd の語を持たない eval・source(`eval "$(ssh-agent -s)"`・`source .venv/bin/activate`)は今までどおり
 @rule
-def cd_in_eval_or_source_makes_the_place_unsure():
+def cd_in_eval_or_source_makes_the_place_unsure() -> None:
     sub = sh_path("sub")
     os.makedirs(sub, exist_ok=True)
     for name, text in (("x.md", BODY), (os.path.join("sub", "x.md"), BODY + "(sub)")):
@@ -452,7 +453,7 @@ def cd_in_eval_or_source_makes_the_place_unsure():
 # ${ } の中の $( )・`…` は走る物として読む(前は読めない物として止め、`B=${B:-$(git branch --show-current)}; gh pr list` のような
 # 読むだけのコマンドまで止めていた)。中の gh の投稿は本文ファイルまで読む
 @rule
-def substitutions_inside_braces_run():
+def substitutions_inside_braces_run() -> None:
     put("x.md", BODY)
     for cmd in ("B=${B:-$(git branch --show-current)}; gh pr list", 'echo "${X:-$(date)}"; gh pr list',
                 'echo "${arr[0]:-$(date)}" ${#X} ${!p} ${X//a/$(echo b)}; gh pr list'):
@@ -467,8 +468,8 @@ def substitutions_inside_braces_run():
 
 # 飛ばしの印を見る所(wants_skip)が落ちても、フックを倒さずに下の検査へ進む(前は try の外で、落ちるとフックが倒れ、無検査で通った)
 @rule
-def broken_skip_check_does_not_bypass_the_gate():
-    def broken(*a, **k):
+def broken_skip_check_does_not_bypass_the_gate() -> None:
+    def broken(command: str) -> NoReturn:
         raise RuntimeError("boom")
     with patched(wants_skip=broken):
         _, out = run_main("gh issue comment 1 --body-file /nonexistent/x.md", WORK)
@@ -479,7 +480,7 @@ def broken_skip_check_does_not_bypass_the_gate():
 # 二重引用の中の ${ } の ' は引用でなく字で、中の $( ) は走る。配列の添字の中の $( ) も走る(前は ${ } の中を読むように
 # したとき、' と添字が中の gh を隠し、`X="${X:-'$(gh …)'}"`・`"${a[$(gh …)]}"` の投稿を無検査で通していた)
 @rule
-def quotes_and_subscripts_in_braces_do_not_hide_gh():
+def quotes_and_subscripts_in_braces_do_not_hide_gh() -> None:
     put("x.md", BODY)
     for cmd in ("X=\"${X:-'$(gh pr comment 1 --body-file x.md)'}\"", "X=\"${X:+'`gh pr comment 1 --body-file x.md`'}\"",
                 "X=\"${Y:-${X:-'$(gh pr comment 1 --body-file x.md)'}}\"", 'echo "${arr[$(gh pr comment 1 --body-file x.md)]}"',

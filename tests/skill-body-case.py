@@ -28,6 +28,8 @@ import re
 import sys
 import tempfile
 import urllib.parse
+from collections.abc import Iterator
+from typing import NamedTuple
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -43,8 +45,9 @@ TOC_HEAD = 20           # 決まり 5。目次を置く頭の行数
 CUSTOM_PATHS = ("skills", "commands")
 
 # 今 標準を満たさない物と、満たさない決まり（2026-10-18 の測り。各担当に分けの直しを標準が頼んである。docs/standards/README.md の台帳の 2 回目）
-EXEMPT = {
+EXEMPT: dict[str, set[str]] = {
 }
+Gap = tuple[str, str]   # 食い違い 1 つ: (決まりの名前, 文)
 
 FRONT = re.compile(r"\A---[ \t]*\n(.*?\n)?---[ \t]*(?:\n|\Z)", re.S)
 # 字下げは問わない（箇条書きの中の塊は 4 字以上字下げする）
@@ -58,13 +61,13 @@ BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)")
 LINK_TEXT = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
-def body_of(text):
+def body_of(text: str) -> str:
     """頭の YAML を除いた本文。頭が無ければ全体。"""
     m = FRONT.match(text)
     return text[m.end():] if m else text
 
 
-def prose_lines(text):
+def prose_lines(text: str) -> Iterator[tuple[int, str]]:
     """コードの塊（``` と ~~~）の外の行を、(行の番号, 行) で返す。塊の閉じは開きと同じ字で、同じ長さ以上の列。"""
     fence = None
     for i, line in enumerate(text.split("\n")):
@@ -78,7 +81,7 @@ def prose_lines(text):
             fence = None
 
 
-def link_targets(body):
+def link_targets(body: str) -> list[str]:
     """本文の相対パスのリンクの先（# と ? の後ろを除き、%xx を戻した物）。URL・ページの中の # だけ・絶対パス・置き換えの変数は除く。"""
     found = []
     for _, line in prose_lines(body):
@@ -93,12 +96,12 @@ def link_targets(body):
     return found
 
 
-def plain(s):
+def plain(s: str) -> str:
     """見出しと目次の項を比べる形（リンクは字だけ・` と ** を除き・空白を詰める）。"""
     return " ".join(LINK_TEXT.sub(r"\1", s).replace("`", "").replace("**", "").split())
 
 
-def toc_gap(text):
+def toc_gap(text: str) -> str | None:
     """100 行を超える別ファイルの目次の欠け（揃えば None）。目次の項は、見出しの字そのものか、見出しの字の後ろに区切り（空白・—・：・（）を置いて添え書きを続けた物。"""
     text = body_of(text)
     heads = [plain(m.group(1)) for _, line in prose_lines(text) if (m := HEADING2.match(line))]
@@ -111,11 +114,11 @@ def toc_gap(text):
     return None
 
 
-def read_md(path):
+def read_md(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8").removeprefix("\ufeff")
 
 
-def link_gaps(path, plugin_root, body):
+def link_gaps(path: pathlib.Path, plugin_root: pathlib.Path, body: str) -> list[Gap]:
     """本文 body のリンクの先の食い違い（プラグインのルートの外・無い先。決まり 4）。"""
     bad = []
     # ルートの中かは、書いたパスの .. を畳んで見る（シンボリックリンクは辿らない。marketplace の中の繋ぎは写すときに扱われる）
@@ -130,7 +133,7 @@ def link_gaps(path, plugin_root, body):
     return bad
 
 
-def side_gaps(path):
+def side_gaps(path: pathlib.Path) -> list[Gap]:
     """スキルの本文 path の隣の別ファイルの、目次の食い違い（決まり 5）。"""
     bad = []
     for side in sorted(p for p in path.parent.rglob("*.md") if p != path):
@@ -141,7 +144,7 @@ def side_gaps(path):
     return bad
 
 
-def check_file(path, plugin_root, kind):
+def check_file(path: pathlib.Path, plugin_root: pathlib.Path, kind: str) -> list[Gap]:
     """1 つのファイルの食い違いを (決まりの名前, 文) の list で返す。kind は skill・command。"""
     body = body_of(read_md(path))
     lines = len(body.splitlines())
@@ -149,7 +152,7 @@ def check_file(path, plugin_root, kind):
     return long + link_gaps(path, plugin_root, body) + (side_gaps(path) if kind == "skill" else [])
 
 
-def targets(root):
+def targets(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, pathlib.Path, str]], list[str]]:
     """(ファイル, プラグインのルート, kind) の list と、走査そのものの食い違いの list を返す。"""
     found, bad = [], []
     for plugin in local_plugins(root):
@@ -163,7 +166,7 @@ def targets(root):
     return found, bad
 
 
-def scan(root, exempt):
+def scan(root: pathlib.Path, exempt: dict[str, set[str]]) -> tuple[list[tuple[pathlib.Path, pathlib.Path, str]], list[str]]:
     found, bad = targets(root)
     seen = set()
     for path, src, kind in found:
@@ -179,7 +182,7 @@ def scan(root, exempt):
     return found, bad
 
 
-def tree():
+def tree() -> int:
     found, bad = scan(ROOT, EXEMPT)
     if bad:
         print("\n".join(bad))
@@ -191,62 +194,69 @@ def tree():
 HEAD = "---\ndescription: 何をするか\n---\n"
 SK = "skills/x/SKILL.md"
 LONG_OK = "# 題\n\n- 一 — 添え書き\n- [`--二`](#--二)\n\n" + "## 一\n" + "a\n" * 60 + "## `--二`\n" + "b\n" * 60
-# (why, 期待する決まりの名前の list, {ルートからの相対パス: 中身}[, kind])。この順に見る
+class Arm(NamedTuple):
+    why: str
+    want: list[str]         # 期待する決まりの名前
+    files: dict[str, str]   # ルートからの相対パス → 中身。最初の物を見る
+    kind: str = "skill"
+
+
+# この順に見る
 ARM_ROWS = [
-    ("素の本文", [], {SK: HEAD + "本文\n"}),
-    ("頭の YAML は行数に数えない", [], {SK: "---\ndescription: |\n" + "  あ\n" * BODY_LINES_LIMIT + "---\n本文\n"}),
-    ("字数は見ない", [], {SK: HEAD + "あ" * 6000}),
-    ("499 行", [], {SK: HEAD + "a\n" * (BODY_LINES_LIMIT - 1)}),
-    ("500 行", ["長さ"], {SK: HEAD + "a\n" * BODY_LINES_LIMIT}),
-    ("頭の YAML の無いコマンドも本文を測る", ["長さ"], {"commands/c.md": "a\n" * BODY_LINES_LIMIT}, "command"),
-    ("在る先", [], {SK: HEAD + "[手順](references/a.md#セクション) と [別名][r]\n\n[r]: <references/b c.md>\n",
+    Arm("素の本文", [], {SK: HEAD + "本文\n"}),
+    Arm("頭の YAML は行数に数えない", [], {SK: "---\ndescription: |\n" + "  あ\n" * BODY_LINES_LIMIT + "---\n本文\n"}),
+    Arm("字数は見ない", [], {SK: HEAD + "あ" * 6000}),
+    Arm("499 行", [], {SK: HEAD + "a\n" * (BODY_LINES_LIMIT - 1)}),
+    Arm("500 行", ["長さ"], {SK: HEAD + "a\n" * BODY_LINES_LIMIT}),
+    Arm("頭の YAML の無いコマンドも本文を測る", ["長さ"], {"commands/c.md": "a\n" * BODY_LINES_LIMIT}, "command"),
+    Arm("在る先", [], {SK: HEAD + "[手順](references/a.md#セクション) と [別名][r]\n\n[r]: <references/b c.md>\n",
                    "skills/x/references/a.md": "a\n", "skills/x/references/b c.md": "b\n"}),
-    ("%20 の先", [], {SK: HEAD + "[b](references/b%20c.md)\n", "skills/x/references/b c.md": "b\n"}),
-    ("無い先", ["無い先"], {SK: HEAD + "[手順](references/none.md)\n"}),
-    ("参照の形の無い先", ["無い先"], {SK: HEAD + "[r]: references/none.md\n"}),
-    ("画像の無い先", ["無い先"], {SK: HEAD + "![図](fig.svg)\n"}),
-    ("プラグインの中の別の所", [], {SK: HEAD + "[r](../../README.md)\n", "README.md": "r\n"}),
-    ("コマンドから隣のコマンド", [], {"commands/c.md": HEAD + "[d](d.md)\n", "commands/d.md": "d\n"}, "command"),
-    ("ルートの外", ["ルートの外"], {SK: HEAD + "[r](../../../outside.md)\n"}),
-    ("URL・ページの中・絶対パス・変数は見ない", [],
+    Arm("%20 の先", [], {SK: HEAD + "[b](references/b%20c.md)\n", "skills/x/references/b c.md": "b\n"}),
+    Arm("無い先", ["無い先"], {SK: HEAD + "[手順](references/none.md)\n"}),
+    Arm("参照の形の無い先", ["無い先"], {SK: HEAD + "[r]: references/none.md\n"}),
+    Arm("画像の無い先", ["無い先"], {SK: HEAD + "![図](fig.svg)\n"}),
+    Arm("プラグインの中の別の所", [], {SK: HEAD + "[r](../../README.md)\n", "README.md": "r\n"}),
+    Arm("コマンドから隣のコマンド", [], {"commands/c.md": HEAD + "[d](d.md)\n", "commands/d.md": "d\n"}, "command"),
+    Arm("ルートの外", ["ルートの外"], {SK: HEAD + "[r](../../../outside.md)\n"}),
+    Arm("URL・ページの中・絶対パス・変数は見ない", [],
      {SK: HEAD + "[a](https://x.example/a.md) [b](#セクション) [c](/abs.md) [d](mailto:a@b) [e](${CLAUDE_SKILL_DIR}/x.md)\n"}),
-    ("コードの中のリンクの形は見ない", [],
+    Arm("コードの中のリンクの形は見ない", [],
      {SK: HEAD + "`[#番号](URL)` の形\n```\n[a](none.md)\n```\n~~~~\n[b](none.md)\n```\n~~~~\n"}),
-    ("閉じの無い塊の後ろは見ない", [], {SK: HEAD + "```\n[a](none.md)\n"}),
-    ("閉じた塊の後ろは見る", ["無い先", "無い先"],
+    Arm("閉じの無い塊の後ろは見ない", [], {SK: HEAD + "```\n[a](none.md)\n"}),
+    Arm("閉じた塊の後ろは見る", ["無い先", "無い先"],
      {SK: HEAD + "```sh\n[a](none.md)\n```\n[b](none.md)\n- 項\n    ~~~\n    [c](none.md)\n    ~~~\n[d](none.md)\n"}),
-    ("短い列と字の続く列では閉じない", [],
+    Arm("短い列と字の続く列では閉じない", [],
      {SK: HEAD + "~~~~\n~~~\n[a](none.md)\n~~~~~\n````\n```\n[b](none.md)\n````\n```\n```x\n[c](none.md)\n```\n"}),
-    ("目次のある長い別ファイル", [], {SK: HEAD + "[r](references/r.md)\n", "skills/x/references/r.md": LONG_OK}),
-    ("100 行ちょうどは目次が要らない", [], {SK: HEAD, "skills/x/references/r.md": "a\n" * TOC_OVER}),
-    ("目次の無い長い別ファイル", ["目次"], {SK: HEAD, "skills/x/references/r.md": "## 一\n" + "a\n" * 120}),
-    ("見出しの欠けた目次", ["目次"],
+    Arm("目次のある長い別ファイル", [], {SK: HEAD + "[r](references/r.md)\n", "skills/x/references/r.md": LONG_OK}),
+    Arm("100 行ちょうどは目次が要らない", [], {SK: HEAD, "skills/x/references/r.md": "a\n" * TOC_OVER}),
+    Arm("目次の無い長い別ファイル", ["目次"], {SK: HEAD, "skills/x/references/r.md": "## 一\n" + "a\n" * 120}),
+    Arm("見出しの欠けた目次", ["目次"],
      {SK: HEAD, "skills/x/references/r.md": "- 一\n\n## 一\n" + "a\n" * 60 + "## 二\n" + "b\n" * 60}),
-    ("目次が頭の 20 行目", [], {SK: HEAD, "skills/x/references/r.md": "a\n" * (TOC_HEAD - 1) + "- 一\n## 一\n" + "a\n" * 100}),
-    ("目次が頭の 21 行目", ["目次"], {SK: HEAD, "skills/x/references/r.md": "a\n" * TOC_HEAD + "- 一\n## 一\n" + "a\n" * 100}),
-    ("見出しを含むだけの項は目次でない", ["目次"],
+    Arm("目次が頭の 20 行目", [], {SK: HEAD, "skills/x/references/r.md": "a\n" * (TOC_HEAD - 1) + "- 一\n## 一\n" + "a\n" * 100}),
+    Arm("目次が頭の 21 行目", ["目次"], {SK: HEAD, "skills/x/references/r.md": "a\n" * TOC_HEAD + "- 一\n## 一\n" + "a\n" * 100}),
+    Arm("見出しを含むだけの項は目次でない", ["目次"],
      {SK: HEAD, "skills/x/references/r.md": "- 手順一覧\n## 手順\n" + "a\n" * 120}),
-    ("頭の YAML の中の箇条書きは目次でない", ["目次"],
+    Arm("頭の YAML の中の箇条書きは目次でない", ["目次"],
      {SK: HEAD, "skills/x/references/r.md": "---\ntags:\n- 一\n---\n## 一\n" + "a\n" * 120}),
-    ("塊の後ろの見出しも目次に要る", ["目次"],
+    Arm("塊の後ろの見出しも目次に要る", ["目次"],
      {SK: HEAD, "skills/x/references/r.md": "- 一\n## 一\n```\n## 例\n```\n## 二\n" + "a\n" * 120}),
-    ("見出しの無い長い別ファイル", ["目次"], {SK: HEAD, "skills/x/references/r.md": "a\n" * 120}),
-    ("コードの中の ## は見出しでない", [],
+    Arm("見出しの無い長い別ファイル", ["目次"], {SK: HEAD, "skills/x/references/r.md": "a\n" * 120}),
+    Arm("コードの中の ## は見出しでない", [],
      {SK: HEAD, "skills/x/references/r.md": "- 一\n## 一\n```\n## 例\n```\n" + "a\n" * 120}),
-    ("スクリプトは目次を見ない", [], {SK: HEAD, "skills/x/scripts/s.py": "a = 1\n" * 200}),
-    ("コマンドはフォルダを持たないので目次を見ない", [],
+    Arm("スクリプトは目次を見ない", [], {SK: HEAD, "skills/x/scripts/s.py": "a = 1\n" * 200}),
+    Arm("コマンドはフォルダを持たないので目次を見ない", [],
      {"commands/c.md": HEAD, "commands/r.md": "a\n" * 200}, "command"),
 ]
 
 
-def arms():
+def arms() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         return _arms(pathlib.Path(tmp))
 
 
-def _arms(d):
+def _arms(d: pathlib.Path) -> int:
 
-    def probe(files, kind="skill"):
+    def probe(files: dict[str, str], kind: str = "skill") -> list[str]:
         """files は {プラグインのルートからの相対パス: 中身}。最初の物を見る。"""
         r = d / f"p{len(list(d.iterdir()))}"
         for rel, body in files.items():
@@ -254,7 +264,7 @@ def _arms(d):
             (r / rel).write_text(body, encoding="utf-8")
         return [rule for rule, _ in check_file(r / next(iter(files)), r, kind)]
 
-    def must(why, want, files, kind="skill"):
+    def must(why: str, want: list[str], files: dict[str, str], kind: str = "skill") -> None:
         got = probe(files, kind)
         assert got == want, f"{why}: {want} のはずが {got}"
 
@@ -265,7 +275,7 @@ def _arms(d):
     return 0
 
 
-def _scan_arms(d):
+def _scan_arms(d: pathlib.Path) -> None:
     """走査と外す一覧の検査。"""
     # 走査と外す一覧: 外した決まりは通し、満たした物・無い物は消させる。外していない決まりは落とす
     r = d / "repo"

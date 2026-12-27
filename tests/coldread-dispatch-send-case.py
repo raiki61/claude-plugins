@@ -1,10 +1,10 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, sys
+import json, pathlib, sys, typing
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-from coldread_docs_bench import Bench  # noqa: E402
+from coldread_docs_bench import Bench, Payload  # noqa: E402
 # 会話の一時の置き場（CLAUDE_JOB_DIR）は継がない: WORK がその下に在ると、文書を一時の物として読まず、読み直さないことが空回りで緑になる
 bench = Bench(*sys.argv[1:3], drop=("CLAUDE_JOB_DIR",))
 root, work, gate, cfg, calls, stub = bench.root, bench.work, bench.gate, bench.cfg, bench.calls, bench.replying
@@ -13,18 +13,22 @@ calls.mkdir()
 (cfg / "destgate").mkdir(parents=True)
 (cfg / "destgate/allowlist").write_text("good/*\n", encoding="utf-8")
 
-def hook(script, payload, reader=None, mode="", job=None):
+Output = dict[str, typing.Any]   # フックの答えの hookSpecificOutput
+
+def hook(script: pathlib.Path, payload: Payload, reader: str | None = None, mode: str = "", job: str | None = None) -> str:
     # 入口は sdk-cli にする（対話の会話〔cli〕の親の Stop は、待つ口の docs-check では読まない）
     return bench.run(mode, payload, reader, script, CLAUDE_CODE_ENTRYPOINT="sdk-cli", **({"CLAUDE_JOB_DIR": job} if job else {}))
 
-def bash(command, reader, script=gate, job=None):
+def bash(command: str, reader: str | None, script: pathlib.Path = gate, job: str | None = None) -> Output | None:
     out = hook(script, {"session_id": "d1", "cwd": str(work), "tool_name": "Bash", "tool_input": {"command": command}}, reader, job=job)
     return json.loads(out)["hookSpecificOutput"] if out else None
 
 FIND, CLEAN = stub("stuck=『例の件』が何か分からない"), stub()
-read = lambda: len(list(calls.iterdir()))
+def read() -> int:
+    return len(list(calls.iterdir()))
 # 検査に通った投稿は許可（allow）を返さず、知らせ（additionalContext）だけを返す（利用者の権限の設定に任せる。タスク 76475f）
-passed = lambda got: bool(got) and "permissionDecision" not in got and "検査を通過" in got.get("additionalContext", "")
+def passed(got: Output | None) -> bool:
+    return got is not None and "permissionDecision" not in got and "検査を通過" in got.get("additionalContext", "")
 D = "python3 %s" % (root / "works-dispatch/dispatch/dispatch.py").as_posix()
 toml = sys.version_info >= (3, 11)   # tomllib の無い Python（3.10 以前）では頭書きを TOML として読まない
 summary = work / "deliver.md"

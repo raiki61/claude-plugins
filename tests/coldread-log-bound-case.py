@@ -1,26 +1,31 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import contextlib, importlib.util, os, pathlib, sys
+import contextlib, os, pathlib, sys, typing
+from collections.abc import Iterator
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
+import module_file  # noqa: E402
+from typed_fakes import swap  # noqa: E402
 root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 work.mkdir(parents=True)
 os.environ["CLAUDE_CONFIG_DIR"] = str(work / "cfg")
-spec = importlib.util.spec_from_file_location("g", root / "gates/hooks/coldread-gate.py")
-g = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(g)
+g = module_file.load(root / "gates/hooks/coldread-gate.py", "g")
+import coldread_lib, coldread_log  # noqa: E401, E402  入口が置き場を sys.path に足した後に読む
+if typing.TYPE_CHECKING:
+    from coldread_lib import Warn
 log = str(work / "x.log")
-g.LOG_MAX = 1000
-locked, real = [], g.locked
+coldread_log.LOG_MAX = 1000
+locked: list[str] = []
+real = coldread_lib.locked
 @contextlib.contextmanager
-def spy(path, warn):
+def spy(path: str, warn: "Warn") -> Iterator[None]:
     locked.append(path)
     with real(path, warn):
         yield
-g.locked = spy
-for i in range(100):
-    g.log_line(log, "line %03d %s" % (i, "x" * 20))
+with swap(g, coldread_lib.locked)(spy):
+    for i in range(100):
+        g.log_line(log, "line %03d %s" % (i, "x" * 20))
 assert os.path.getsize(log) <= 1000 + 60 and os.path.exists(log + ".1"), (os.path.getsize(log), os.path.exists(log + ".1"))
 assert open(log, encoding="utf-8").read().splitlines()[-1].endswith("line 099 " + "x" * 20)
 assert locked and set(locked) == {log}, f"回すかをロックの中で決めない: {locked}"
@@ -37,8 +42,11 @@ with open(log, "w", encoding="utf-8") as f:   # 改ページ(\x0c)などは行�
     f.write("a\tb\x0cc\nd\te\n")
 assert g.tail_lines(log, 5) == ["a\tb\x0cc", "d\te"], g.tail_lines(log, 5)
 # 続けて止まった数は、記録の末尾だけを読む
-read = []
-g.tail_lines = lambda path, n, *a: read.append((path, n)) or []
-g.deny_streak("s", "t")
+read: list[tuple[str, int]] = []
+def no_lines(path: str, n: int, chunk: int = 0) -> list[str]:
+    read.append((path, n))
+    return []
+with swap(g, coldread_lib.tail_lines)(no_lines):
+    g.deny_streak("s", "t")
 assert read == [(g.DENY_LOG, 400)], f"deny_streak が末尾だけを読まない: {read}"
 print("LOG_BOUND_OK")

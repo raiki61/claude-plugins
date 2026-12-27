@@ -13,7 +13,7 @@ for k in [k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "
     del os.environ[k]
 
 
-def check(path, text, reader):
+def check(path: str, text: str, reader: str) -> tuple[str, bool]:
     """文書を書いて記録し、親の Stop(待つ口)で読ませる。(返した知らせ, 読み手が呼ばれたか)。"""
     before = len(list(calls.iterdir()))
     pathlib.Path(path).write_text(text, encoding="utf-8")
@@ -22,7 +22,7 @@ def check(path, text, reader):
     return (json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""), len(list(calls.iterdir())) > before
 
 
-def woke(told, path):
+def woke(told: str, path: str) -> bool:
     """書き手を呼び起こしたか: 知らせが在り、docs.log のその文書の最後の行の種類が finding(詰まりを返した)。"""
     rows = [r.split("\t") for r in (cfg / "coldread-gate/docs.log").read_text(encoding="utf-8").splitlines()]
     kinds = [r[1] for r in rows if len(r) > 2 and r[-1] == path]

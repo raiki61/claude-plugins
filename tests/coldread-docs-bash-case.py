@@ -1,6 +1,7 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, sys
+import json, os, pathlib, sys
+from collections.abc import Callable
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
@@ -11,7 +12,8 @@ plain = work / "plain"
 repo.mkdir()
 plain.mkdir()
 
-real = lambda p: os.path.realpath(str(p))
+def real(p: pathlib.Path) -> str:
+    return os.path.realpath(p)
 bench.git_init()
 (repo / "t.md").write_text("tracked\n", encoding="utf-8")
 (repo / "m.md").write_text("tracked\n", encoding="utf-8")
@@ -19,14 +21,14 @@ git("add", ".")
 git("commit", "-q", "-m", "init")
 (repo / "m.md").write_text("changed before the command\n", encoding="utf-8")   # 前から変わっている文書は拾わない
 
-def bash(sid, tid, cwd, command, effect):
+def bash(sid: str, tid: str, cwd: pathlib.Path, command: str, effect: Callable[[], object]) -> None:
     """PreToolUse(投稿のゲートと同じ口) → コマンドの効果 → PostToolUse(docs-record) を流す。"""
     pay = {"session_id": sid, "tool_name": "Bash", "tool_use_id": tid, "cwd": str(cwd), "tool_input": {"command": command}}
     run("", dict(pay, hook_event_name="PreToolUse"))
     effect()
     run("docs-record", dict(pay, hook_event_name="PostToolUse"))
 
-def in_repo():
+def in_repo() -> None:
     (repo / "new.md").write_text("new\n", encoding="utf-8")
     (repo / "t.md").write_text("tracked and edited by python\n", encoding="utf-8")
     (repo / "sub").mkdir()
@@ -38,7 +40,7 @@ want = sorted(real(repo / n) for n in ("new.md", "t.md", "sub/deep.txt"))
 assert got == want, f"git の変更一覧の差で拾った文書が違う: {got} / 期待 {want}"
 assert not list((bench.state / "snap").glob("*.json")), "Bash の後に控えが残る"
 
-def in_plain():
+def in_plain() -> None:
     (plain / "a.md").write_text("a\n", encoding="utf-8")
     (plain / "b.md").write_text("b\n", encoding="utf-8")
     (plain / "c.md").write_text("c\n", encoding="utf-8")
@@ -58,7 +60,7 @@ want = sorted(real(plain / n) for n in ("a.md", "b.md", "e.rst", "p.md", "h.txt"
 assert got == want, f"git の外で、中身が字面に在る書き込み先だけを拾えていない: {got} / 期待 {want}"
 
 # git の中でも、ほかのコマンドの出力をリダイレクトした写し(git の変更一覧には出る)は外す。python が書いた文書は差で拾う
-def in_repo_copy():
+def in_repo_copy() -> None:
     (repo / "log.txt").write_text("log\n", encoding="utf-8")
     (repo / "py2.md").write_text("py\n", encoding="utf-8")
 bash("s5", "tu5", repo, "git log > log.txt; python3 tools/write.py", in_repo_copy)
@@ -73,7 +75,7 @@ assert pending("s3") == [real(plain / "mcp.md")] and pending("s4") == [], (pendi
 # フックの宣言: Bash の後と失敗の後、MCP のツールの後にも記録の口が在る(前は Write|Edit|MultiEdit だけ)
 hooks = json.loads((root / "gates/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
 import re
-def fires(event, tool):
+def fires(event: str, tool: str) -> bool:
     return any(re.search(grp.get("matcher", ""), tool) and any(h["command"].endswith("docs-record") for h in grp["hooks"])
                for grp in hooks.get(event, []))
 assert all(fires("PostToolUse", t) for t in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "mcp__fs__write_file")), "PostToolUse の記録の口が足りない"

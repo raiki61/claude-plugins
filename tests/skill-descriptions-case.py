@@ -25,6 +25,7 @@ import pathlib
 import re
 import sys
 import tempfile
+import typing
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -45,25 +46,32 @@ CC_FRONT = re.compile(r"^---\s*\n([\s\S]*?)---\s*\n?")
 CUSTOM_PATHS = ("skills", "commands", "agents")
 
 
-def front_matter(text):
-    """本文 text の頭の YAML を読む。(頭の字, 構文木, 値の辞書, 食い違いの文か None)。食い違いが在れば、ほかは None。"""
+class Front(typing.NamedTuple):
+    """頭の YAML"""
+    text: str                    # 頭の字
+    node: yaml.MappingNode       # 構文木
+    data: dict[str, typing.Any]  # 値
+
+
+def front_matter(text: str) -> Front | str:
+    """本文 text の頭の YAML を読む。食い違いが在れば、その文を返す。"""
     m = FRONT.match(text)
     if not m:
-        return None, None, None, "頭の YAML が無い（1 行目が「---」でないか、閉じの「---」が無い）。Claude Code は説明の無いものとして読む"
+        return "頭の YAML が無い（1 行目が「---」でないか、閉じの「---」が無い）。Claude Code は説明の無いものとして読む"
     front = m.group(1) or ""
     cc = CC_FRONT.match(text)
     if not cc or cc.group(1).lstrip() != front.lstrip():
-        return None, None, None, "値の中の「---」で、Claude Code が頭の YAML をそこで閉じる（説明がそこで切れる）。値の中に「---」を書かない"
+        return "値の中の「---」で、Claude Code が頭の YAML をそこで閉じる（説明がそこで切れる）。値の中に「---」を書かない"
     try:
         node, data = yaml.compose(front), yaml.safe_load(front)
     except yaml.YAMLError as e:
-        return None, None, None, f"頭の YAML が読めない（Claude Code はフィールドを 1 つも持たないものとして読む）: {' '.join(str(e).split())}"
+        return f"頭の YAML が読めない（Claude Code はフィールドを 1 つも持たないものとして読む）: {' '.join(str(e).split())}"
     if not isinstance(data, dict) or not isinstance(node, yaml.MappingNode):
-        return None, None, None, "頭の YAML が「欄: 値」の並びになっていない"
-    return front, node, data, None
+        return "頭の YAML が「欄: 値」の並びになっていない"
+    return Front(front, node, data)
 
 
-def cut_values(front, node):
+def cut_values(front: str, node: yaml.MappingNode) -> list[str]:
     """description・when_to_use の値の後ろを、YAML が注釈として読み捨てる所の文の list。"""
     bad, pairs = [], node.value
     for i, (key, value) in enumerate(pairs):
@@ -80,21 +88,22 @@ def cut_values(front, node):
     return bad
 
 
-def check_file(path, kind):
+def check_file(path: pathlib.Path, kind: str) -> list[str]:
     """1 つのファイルの食い違いを文の list で返す。kind は skill・command・agent。"""
     # 改行は read_text が \n にそろえる。BOM は Claude Code も切り出す前に剥がす
     text = path.read_text(encoding="utf-8").removeprefix("\ufeff")
-    front, node, data, wrong = front_matter(text)
-    if wrong:
-        return [wrong]
-    bad = []
+    front = front_matter(text)
+    if isinstance(front, str):
+        return [front]
+    data = front.data
+    bad: list[str] = []
     desc = data.get("description")
     if not isinstance(desc, str) or not desc.strip():
         bad.append("description が無いか、空か、文字列でない")
     when = data.get("when_to_use")
     if when is not None and not isinstance(when, str):
         bad.append("when_to_use が文字列でない")
-    bad += cut_values(front, node)
+    bad += cut_values(front.text, front.node)
     if not isinstance(desc, str):
         return bad
     if kind == "skill" and len(desc) > SKILL_MAX:
@@ -105,7 +114,7 @@ def check_file(path, kind):
     return bad
 
 
-def targets(root):
+def targets(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, str]], list[str]]:
     """(相対パス, kind) の list と、走査そのものの食い違いの list を返す。"""
     found, bad = [], []
     for plugin in local_plugins(root):
@@ -121,14 +130,14 @@ def targets(root):
     return found, bad
 
 
-def scan(root):
+def scan(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, str]], list[str]]:
     found, bad = targets(root)
     for path, kind in found:
         bad += [f"{path.relative_to(root).as_posix()}: {b}" for b in check_file(path, kind)]
     return found, bad
 
 
-def tree():
+def tree() -> int:
     found, bad = scan(ROOT)
     if bad:
         print("\n".join(bad))
@@ -204,10 +213,10 @@ ARM_ROWS = [
 ]
 
 
-def arms():
+def arms() -> int:
     d = pathlib.Path(tempfile.mkdtemp())
 
-    def probe(body, kind="skill", name="SKILL.md"):
+    def probe(body: str, kind: str = "skill", name: str = "SKILL.md") -> list[str]:
         f = d / name
         f.write_text(body, encoding="utf-8", newline="")
         return check_file(f, kind)
@@ -223,7 +232,7 @@ def arms():
     return 0
 
 
-def _scan_arms(d):
+def _scan_arms(d: pathlib.Path) -> None:
     # 走査: 置き場を変えたプラグインと、何も見つからないプラグインを落とす。見つかる物は skills・commands（入れ子も）・agents。
     # bin/ のコマンドだけのプラグインは落とさない
     r = d / "repo"

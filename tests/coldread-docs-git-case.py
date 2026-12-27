@@ -1,6 +1,7 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import os, sys
+import os, pathlib, sys
+from collections.abc import Callable
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
@@ -11,16 +12,17 @@ fresh = work / "fresh"
 repo.mkdir()
 fresh.mkdir()
 
-def bash(sid, command, effect, cwd=repo):
+def bash(sid: str, command: str, effect: Callable[[], object], cwd: pathlib.Path = repo) -> None:
     pay = {"session_id": sid, "tool_name": "Bash", "tool_use_id": "tu-" + sid, "cwd": str(cwd), "tool_input": {"command": command}}
     run("", dict(pay, hook_event_name="PreToolUse"))
     effect()
     run("docs-record", dict(pay, hook_event_name="PostToolUse"))
 
-def write(name, text, at=repo):
+def write(name: str, text: str, at: pathlib.Path = repo) -> None:
     (at / name).write_text(text, encoding="utf-8")
 
-real = lambda p: os.path.realpath(str(p))
+def real(p: pathlib.Path) -> str:
+    return os.path.realpath(p)
 for d in (repo, fresh):
     bench.git_init("-b", "main", cwd=d)
     git("config", "core.autocrlf", "false", cwd=d)
@@ -45,7 +47,7 @@ assert pending("s1") == [], f"リベースで入った文書を拾った: {pendi
 
 # 2) 同じコマンドで書いて commit してからリベースする: 書いた文書だけを拾い、前の版は commit の前
 git("switch", "-q", "-c", "feat2", "main~1")
-def write_commit_rebase():
+def write_commit_rebase() -> None:
     write("mine.md", "部署が新しく書いた文書\n")
     git("add", "mine.md")
     git("commit", "-q", "-m", "mine")
@@ -66,7 +68,7 @@ git("commit", "-q", "-am", "clash")
 bash("s5", "git merge main", lambda: git("merge", "-q", "main", check=False))
 assert git("status", "--porcelain").count("UU clash.md") == 1, "試験の前提: clash.md が衝突していない"
 assert pending("s5") == [], f"merge で入った文書を拾った: {pending('s5')}"
-def resolve():
+def resolve() -> None:
     write("clash.md", "部署が衝突を直した版\n")
     git("add", "clash.md")
 bash("s6", "python3 tools/fix.py && git add clash.md", resolve)
@@ -82,7 +84,7 @@ assert pending("s7") == [], f"stash から戻した文書を拾った: {pending(
 git("checkout", "-q", "--", "up.md")
 
 # 6) 最初の commit(走る前に HEAD が無い)で書いて commit した文書は拾う
-def first_commit():
+def first_commit() -> None:
     write("first.md", "最初の文書\n", at=fresh)
     git("add", "first.md", cwd=fresh)
     git("commit", "-q", "-m", "first", cwd=fresh)
@@ -93,7 +95,7 @@ assert pending("s8") == [real(fresh / "first.md")], f"最初の commit で書い
 write("amend.md", "直す前\n", at=fresh)
 git("add", "amend.md", cwd=fresh)
 git("commit", "-q", "-m", "a", cwd=fresh)
-def amend():
+def amend() -> None:
     write("amend.md", "amend で直した\n", at=fresh)
     git("commit", "-q", "-a", "--amend", "--no-edit", cwd=fresh)
 bash("s9", "python3 tools/w.py && git commit -a --amend --no-edit", amend, cwd=fresh)

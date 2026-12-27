@@ -3,8 +3,10 @@
 COMMANDS の 1 行が、Bash のコマンド 1 本と求める答え。作りは答えごとに在る（gate_hook.py の stops・refused・passes・reads・silent）。
 読み手は代役で、答えと、届いた字を試験が決める・読む（CI に claude も Keychain も無い）。
 """
+import pathlib
+
 import pytest
-from gate_hook import CANNOT_START, DENIED, DOWN, POST, STUCK, UNPARSED, Reader, fill, judge, passes, reads, refused, says, shell_path, silent, stops
+from gate_hook import CANNOT_START, DENIED, DOWN, POST, STUCK, UNPARSED, Case, Desk, Reader, fill, judge, passes, reads, refused, says, shell_path, silent, stops
 
 COMMANDS = [
     silent("投稿以外の長いコマンドは素通し", "git status && echo «PAD»"),
@@ -280,14 +282,14 @@ EOF"""),
 
 
 @pytest.mark.parametrize("case", COMMANDS, ids=lambda case: case.was)
-def test_command(case, desk, tmp_path):
+def test_command(case: Case, desk: Desk, tmp_path: pathlib.Path) -> None:
     # 本文ファイルが無い検査の置き場は、作らないので無いと決まる（/tmp/body.md のような決め打ちは、ほかの会話の下書きが在ると赤になった）
     command = fill(case.command, {"NOWHERE": shell_path(tmp_path / "no-such-dir")})
     judge(case, desk.post(command, case.reader, env=case.env))
 
 
 # ---- 逃げ道（COLDREAD_SKIP=1。もう効かない） ----
-def test_a_refused_skip_is_logged(desk):
+def test_a_refused_skip_is_logged(desk: Desk) -> None:
     """効かせなかった逃げ道も記録に残る"""
     desk.post(fill("COLDREAD_SKIP=1 " + POST), STUCK)
     assert any("refused" in line for line in desk.log("skip.log")), desk.log("skip.log")
@@ -295,7 +297,7 @@ def test_a_refused_skip_is_logged(desk):
 
 @pytest.mark.parametrize("command, reader, text", [("COLDREAD_SKIP=1 " + POST, STUCK, DENIED), (POST, DOWN, CANNOT_START)], ids=[
     "止めた理由の文は、逃げ道を付けて出せと案内しない", "読み役の故障の理由の文も、逃げ道を案内しない"])
-def test_the_reason_offers_no_way_around(desk, command, reader, text):
+def test_the_reason_offers_no_way_around(desk: Desk, command: str, reader: Reader, text: str) -> None:
     # 逃げ道（COLDREAD_SKIP=1）を付けて出せと案内しない（持ち主の判断 2026-10-16）
     shown = desk.post(fill(command), reader)
     assert text in shown.text
@@ -303,17 +305,17 @@ def test_the_reason_offers_no_way_around(desk, command, reader, text):
 
 
 # ---- ゲートから漏れた投稿の記録（misses.log） ----
-def misses(desk, command):
+def misses(desk: Desk, command: str) -> list[list[str]]:
     desk.post(fill(command))
     return [line.split("\t")[1:] for line in desk.log("misses.log")]
 
 
-def test_a_missed_post_is_counted_by_its_flag(desk):
+def test_a_missed_post_is_counted_by_its_flag(desk: Desk) -> None:
     """ゲートから漏れた投稿は旗の綴りだけ misses.log に残る"""
     assert misses(desk, """sh -c 'gh issue comment 1 --body "«LONG»"'""") == [["--body", "sh"]]
 
 
-def test_a_secret_never_reaches_the_log(desk):
+def test_a_secret_never_reaches_the_log(desk: Desk) -> None:
     """misses.log に秘密の値を残さない
 
     コマンドの抜粋を残すと、gh secret set --body の値のような秘密そのものが平文で溜まる。見るのは、漏れた物の記録に実際に落ちる形
@@ -321,19 +323,19 @@ def test_a_secret_never_reaches_the_log(desk):
     assert misses(desk, """sh -c 'gh secret set MY_TOKEN --body "sk-secret-value-«PAD»"'""") == [["--body", "sh"]]
 
 
-def test_short_commands_are_counted_and_heredoc_bodies_are_not(desk):
+def test_short_commands_are_counted_and_heredoc_bodies_are_not(desk: Desk) -> None:
     """misses.log は短いコマンドの落ちも旗と先頭の語で残し、ヒアドキュメントの中身の綴りは数えない"""
     desk.post("sh -c 'gh issue comment 1 --body hi'")
     assert misses(desk, "cat > /dev/null <<'EOF'\ngh issue comment 1 --body の書き方の説明\nEOF\ngh pr view 1") == [["--body", "sh"]]
 
 
 # ---- 読めない入力 ----
-def test_an_unreadable_input_does_not_pass(desk):
+def test_an_unreadable_input_does_not_pass(desk: Desk) -> None:
     """投稿のゲートは、読めないフックの入力を通さない"""
     assert "フックの入力(JSON)を読めない" in desk.run("coldread-gate.py", b"not json").text
 
 
-def test_the_documents_mouth_tells_an_unreadable_input(desk):
+def test_the_documents_mouth_tells_an_unreadable_input(desk: Desk) -> None:
     """ローカルの文書の口は、読めないフックの入力を黙って捨てず標準エラーに出す
 
     止める物が無いので、止めない"""

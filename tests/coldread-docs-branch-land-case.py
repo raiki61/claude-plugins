@@ -15,10 +15,10 @@ repo.mkdir()
 READER = ('f=$(mktemp "%s/c.XXXXXX") && cat > "$f"; if grep -q 印STUCK "$f"; then "$CR_PY" "$CR_REPLY_PY" "stuck=印STUCK の語が分からない"; '
           'else "$CR_PY" "$CR_REPLY_PY"; fi') % calls.as_posix()
 
-def check(**land):
+def check(**land: str) -> tuple[int, str]:
     return bench.command("branch-check", cwd=stage, reader=READER, **land)
 
-def doc(mark, extra=""):
+def doc(mark: str, extra: str = "") -> str:
     return "# 題\n\nこの文書は印T の設計を書く。\n\n## セクション\n\n" + "".join("印%s の %d 行目。\n" % (mark, i) for i in range(40)) + extra
 
 bench.git_init("-b", "main")

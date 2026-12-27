@@ -7,9 +7,10 @@
 import json
 import pathlib
 import re
+from collections.abc import Callable
 
 import pytest
-from gate_hook import DOWN, POST, Reader, fill, says
+from gate_hook import DOWN, POST, Desk, Reader, Shown, fill, says
 from test_coldread_screens import REPLY, THREADS
 
 EVERY_STOP = says("stuck/word=F3 が分からない", "stuck/referent=「それ」が何を指すか分からない", "stuck/flow=前の段とつながらない",
@@ -30,38 +31,41 @@ POSTS = {
 }
 
 
+Compare = Callable[[Shown], None]   # フックが出した物を、写しと比べる（fixture の shown）
+
+
 @pytest.fixture
-def shown(desk, snapshot):
+def shown(desk: Desk, snapshot: object) -> Compare:
     """フックが出した JSON の、見せる文を写しと比べる口。試験と OS で変わる字（置き場・ホーム）は名前に替える"""
-    def named(text):
+    def named(text: str) -> str:
         config = str(desk.config)
         text = re.sub(re.escape(config) + r"[\w\\/.-]*", lambda m: "«設定の置き場»" + m.group()[len(config):].replace("\\", "/"), text)
         return text.replace(pathlib.Path.home().as_posix(), "«ホーム»")
 
-    def compare(answer):
+    def compare(answer: Shown) -> None:
         told = {"systemMessage": answer.out.get("systemMessage"), **answer.out["hookSpecificOutput"]}
         assert {key: value and named(value) for key, value in told.items()} == snapshot
     return compare
 
 
 @pytest.mark.parametrize("name", POSTS)
-def test_post(desk, shown, name):
+def test_post(desk: Desk, shown: Compare, name: str) -> None:
     command, reader = POSTS[name]
     shown(desk.post(fill(command), reader, gh=THREADS))
 
 
-def test_a_post_over_the_limit(desk, shown):
+def test_a_post_over_the_limit(desk: Desk, shown: Compare) -> None:
     shown(desk.post(fill(POST), env=[("COLDREAD_MAX_LEN", "100")]))
 
 
-def test_a_post_that_keeps_stopping(desk, shown):
+def test_a_post_that_keeps_stopping(desk: Desk, shown: Compare) -> None:
     for _ in range(2):
         desk.post(fill(POST), CARRIED, session="s1")
     shown(desk.post(fill(POST), CARRIED, session="s1"))
 
 
 @pytest.mark.parametrize("command", ["gh issue comment 1 -R evil/place --body hi", "gh issue comment 1 --body hi"], ids=["一覧に無い宛先", "決まらない宛先"])
-def test_destination(desk, shown, command):
+def test_destination(desk: Desk, shown: Compare, command: str) -> None:
     (desk.config / "destgate").mkdir()
     (desk.config / "destgate" / "allowlist").write_text("good/*\n", encoding="utf-8")
     shown(desk.send_to(command, "/work/repo"))
@@ -71,5 +75,5 @@ def test_destination(desk, shown, command):
     ("search-gate.py", "find / -name x"), ("search-gate.py", "rg foo $[1]"),
     ("wait-gate.py", "until test -f out; do sleep 5; done"), ("wait-gate.py", "while pgrep -f build; do sleep 5; done"),
 ], ids=["広い所からの探し", "読み切れない探し", "sleep の待ち", "コマンド行の全体で探す待ち"])
-def test_command(desk, shown, hook, command):
+def test_command(desk: Desk, shown: Compare, hook: str, command: str) -> None:
     shown(desk.run(hook, json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/work/repo"}).encode("utf-8")))
