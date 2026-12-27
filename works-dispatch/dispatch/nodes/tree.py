@@ -23,6 +23,7 @@
 入口の dispatch.py --tree が、herdr・git・claude から読んだ物を渡して build を呼ぶ。人の読む形にするのは treelines.lines。
 """
 
+import dataclasses
 import os
 import tomllib
 import urllib.parse
@@ -331,8 +332,38 @@ def _found_sessions(flat, attrs, sessions):
     return found
 
 
-def _department_row(p, a, seat, mine, talks, sessions):
-    """部署 1 件の行。p は herdr.worktrees の 1 件、a はその属性、seat は役の席、mine はその部署のペイン、talks はその部署の会話（新しい順）。"""
+@dataclasses.dataclass(frozen=True)
+class Seen:
+    """今見えている物: herdr のペインの並び（panes）と、アカウントの名 → そのアカウントの claude agents --json --all の並び（sessions。無ければ
+    会話を見ない）。"""
+    panes: list
+    sessions: dict = None
+
+
+class _Found:
+    """並べた部署（worktree）ごとの、git の属性・その部署のペイン・その部署の会話。部署は worktree の 1 件（場所）で引く。"""
+
+    def __init__(self, company_roots, every, attrs_of, seen):
+        flat = [p for _, p in every]
+        self.sessions = seen.sessions
+        self._panes = _owned_panes(flat, seen.panes)
+        self._attrs = _place_attrs(company_roots, every, attrs_of)
+        self._talks = _found_sessions(flat, self._attrs, seen.sessions)
+
+    def attrs(self, p):
+        return self._attrs[id(p)]
+
+    def panes(self, p):
+        return self._panes.get(id(p), [])
+
+    def talks(self, p):
+        """その部署の会話（新しい順）。"""
+        return sorted(self._talks.get(id(p), []), key=lambda s: -(s.get("startedAt") or 0))
+
+
+def _department_row(p, seat, found):
+    """部署 1 件の行。p は herdr.worktrees の 1 件、seat は役の席、found は _Found。"""
+    a, mine, talks = found.attrs(p), found.panes(p), found.talks(p)
     main = next((s for s in talks if a.get("session") and s.get("sessionId") == a["session"]), None) or \
         next(iter(talks), None)
     return {
@@ -342,7 +373,7 @@ def _department_row(p, a, seat, mine, talks, sessions):
         "session": None if main is None else {k: main.get(k) for k in ("id", "sessionId", "name", "account", "kind",
                                                                        "state", "status", "cwd")},
         "sessions": len(talks),
-        "talk_gone": talk_gone(a, sessions),
+        "talk_gone": talk_gone(a, found.sessions),
         "panes": [{"pane_id": x["pane_id"], "label": x.get("label"), "agent": x.get("agent"),
                    "agent_status": x.get("agent_status"),
                    "agent_session": x.get("agent_session")} for x in mine],
@@ -353,34 +384,26 @@ def _department_row(p, a, seat, mine, talks, sessions):
     }
 
 
-def _company_rows(root, info, every, attrs, owned, found, sessions):
-    """会社 1 件の部署の行の並び。本社（元の clone）を頭に、部署は herdr の作業場の並びと同じ仕事の流れの順（role.flow_rank）、同じ順の中は
+def _company_rows(info, places, found):
+    """会社 1 件の部署の行の並び。places はその会社の worktree の並び、found は _Found。本社（元の clone）を頭に、部署は herdr の作業場の並びと同じ仕事の流れの順（role.flow_rank）、同じ順の中は
     ブランチの名前。"""
-    rows = []
     duties = [x.get("name") for x in info.get("skills", [])]
     shape = roleload.load(info.get("path"), info.get("text"))
-    seats = {id(p): role.seat(attrs[id(p)], info.get("skills", []), shape) for r, p in every if r == root}
-    for p in sorted((p for r, p in every if r == root),
-                    key=lambda p: (p.get("linked", False), *role.flow_rank(seats[id(p)], attrs[id(p)].get("name"), duties),
-                                   p.get("branch") or "")):
-        talks = sorted(found.get(id(p), []), key=lambda s: -(s.get("startedAt") or 0))
-        rows.append(_department_row(p, attrs[id(p)], seats[id(p)], owned.get(id(p), []), talks, sessions))
-    return rows
+    seats = {id(p): role.seat(found.attrs(p), info.get("skills", []), shape) for p in places}
+    order = sorted(places, key=lambda p: (p.get("linked", False), *role.flow_rank(seats[id(p)], found.attrs(p).get("name"), duties),
+                                          p.get("branch") or ""))
+    return [_department_row(p, seats[id(p)], found) for p in order]
 
 
-def build(company_roots, places_of, panes, attrs_of, info_of, sessions=None):
-    """会社の並び。places_of は 元の clone のルート → herdr.worktrees の並び（元の clone 自身は linked=False）。panes は herdr の
-    ペインの並び。attrs_of は 部署の場所 → その部署の git の属性。info_of は ルート → read_info の結果。sessions は
-    アカウントの名 → そのアカウントの claude agents --json --all の並び（無ければ会話を見ない）。"""
+def build(company_roots, places_of, seen, attrs_of, info_of):
+    """会社の並び。places_of は 元の clone のルート → herdr.worktrees の並び（元の clone 自身は linked=False）。seen は Seen。
+    attrs_of は 部署の場所 → その部署の git の属性。info_of は ルート → read_info の結果。"""
     every = [(root, p) for root in company_roots for p in places_of.get(root, []) if not p.get("prunable")]
-    flat = [p for _, p in every]
-    owned = _owned_panes(flat, panes)
-    attrs = _place_attrs(company_roots, every, attrs_of)
-    found = _found_sessions(flat, attrs, sessions)
+    found = _Found(company_roots, every, attrs_of, seen)
     companies = []
     for root in company_roots:
         info = info_of(root)
-        rows = _company_rows(root, info, every, attrs, owned, found, sessions)
+        rows = _company_rows(info, [p for r, p in every if r == root], found)
         companies.append({"root": root, "name": company_name(root, info),
                           "info_source": info.get("source"), "info_path": info.get("path"),
                           "description": info.get("description"), "skills": info.get("skills", []), "desk_of": info.get("desk"),

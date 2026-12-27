@@ -87,8 +87,8 @@ class Build(unittest.TestCase):
                          "boss": "窓口"}}
 
     def build(self, panes=(), sessions=None):
-        return tree.build(["/s/r"], self.PLACES, list(panes), lambda p: self.ATTRS.get(p, {}),
-                          lambda root: {"source": None, "name": None, "skills": [], "problems": []}, sessions)
+        return tree.build(["/s/r"], self.PLACES, tree.Seen(list(panes), sessions), lambda p: self.ATTRS.get(p, {}),
+                          lambda root: {"source": None, "name": None, "skills": [], "problems": []})
 
     def test_departments_carry_attrs_session_state_and_window(self):
         sessions = {"p2": [{"id": "a1", "sessionId": "s-a", "name": "調べ", "cwd": "/elsewhere", "kind": "background",
@@ -115,7 +115,7 @@ class Build(unittest.TestCase):
         """本物の git の clone src を会社として読んだ、(会社の行, その場所の並び)。"""
         places = [{"path": os.path.realpath(e["path"]), "branch": e["branch"], "linked": os.path.realpath(e["path"]) != src}
                   for e in gitx.listed_worktrees(src)]
-        [c] = tree.build([src], {src: places}, [], gitx.worktree_attrs,
+        [c] = tree.build([src], {src: places}, tree.Seen([]), gitx.worktree_attrs,
                          lambda root: {"source": None, "name": None, "skills": [], "problems": []})
         return c, places
 
