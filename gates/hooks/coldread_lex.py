@@ -1,4 +1,5 @@
-"""coldread-gate.py の部品: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語・括弧と case と # の読み(どの段の読みも使う小さな関数)。"""
+"""coldread-gate.py の部品: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語・括弧と case と # の読み(どの段の読みも使う小さな関数)・
+段を積んで読む class の土台(StagedReader)。"""
 import re
 
 
@@ -209,19 +210,6 @@ def _skip_escape(text, i, in_tick):
     return i + 2
 
 
-def _tick_end(text, i):
-    """i の ` を閉じる ` の位置(bash と同じく、\\ の後の字は飛ばして探す)。閉じなければ文字列の長さ。"""
-    j = i + 1
-    while j < len(text):
-        if text[j] == "\\":
-            j += 2
-        elif text[j] == "`":
-            return j
-        else:
-            j += 1
-    return len(text)
-
-
 class _Unreadable(Exception):
     """読む所を言い切れない。shield_heredocs は解析用の文字列を None にし、normalize_shell は None を返す。"""
 
@@ -236,3 +224,65 @@ def push_open(text, i, stack):
     """i の `$(` か `${` の段(閉じの字の ) か })を stack に積み、開きの 2 字目の位置を返す(置換の段を積んで読む関数の共通の手)。"""
     stack.append(")" if text[i + 1] == "(" else "}")
     return i + 1
+
+
+class StagedReader:
+    """引用と置換の段を積みながら、シェルの字を左から 1 度だけ読む class の土台(盾の _Shield と normalize_shell の _Normalize)。
+
+    読みの状態は、段の積み(stack)・引用の外の括弧と case の積み・\\ で引用した字の位置。どの段でどの字をどう読むかは、下の class が
+    2 つの表に書く: _STEPS は段の種類 → {止まった字 → 読みのメソッド}、_CODE は _STEPS に無い段(引用の外)の同じ表。表に無い字は 1 字
+    進むだけ。読みのメソッドは (字の位置, 一番上の段) を受け、次に読む位置を返す。読む所を言い切れないときは _Unreadable を投げる。"""
+
+    def __init__(self, text):
+        self.text = text
+        # 段は [種類, $( の段なら開いた括弧の数]。種類は None=引用の外、"'"・'"'=引用、"`"=`…`、"("=$(…)、"{"=${ }
+        self.stack = [[None, 0]]
+        # 引用の外の ( の積み(_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
+        self.parens, self.closed = [], {}
+        self.case_marks = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
+        self.case_at = _case_at(text)
+        self.escaped_at = -2   # \ で引用した字の位置。その後の # は語の途中(`a\ #x`。行継続をまたいでも同じ)
+
+    def _read_event(self, m):
+        """止まった所(正規表現の当たり m)を、今の段の表で引いた読みに渡す。"""
+        top = self.stack[-1]
+        read = self._STEPS.get(top[0], self._CODE).get(m.group(0))
+        return m.start() + 1 if read is None else read(self, m.start(), top)
+
+    def _on_close(self, i, top):
+        """段の閉じの字。"""
+        self.stack.pop()
+        return i + 1
+
+    def _on_brace(self, i, top):
+        """$( が段を開かない所の $。${ だけが段を開く。"""
+        if not self.text.startswith("${", i):
+            return i + 1
+        self.stack.append(["{", 0])
+        return i + 2
+
+    def _on_expansion(self, i, top):
+        """$( と ${ が段を開く所の $。"""
+        if not self.text.startswith("$(", i):
+            return self._on_brace(i, top)
+        self.stack.append(["(", 1])
+        return i + 2
+
+    def _on_case_word(self, i, top):
+        """case・esac の語(どちらも 4 字)。"""
+        _case_word(self.text, i, self.text[i:i + 4], self.parens, self.case_marks)
+        return i + 4
+
+    def _on_open_paren(self, i, top):
+        """引用の外の (。$( の段なら開いた括弧の数を足し、引用の外の ( の積みに載せる。"""
+        if top[0] == "(":
+            top[1] += 1
+        _open_paren(self.text, i, self.parens)
+        return i + 1
+
+    # どちらの class でも同じ読みの字。下の class の表は、これに自分の読みを足す
+    _QUOTED = {'"': _on_close, "$": _on_expansion}   # 二重引用の段
+    _BRACE = {"}": _on_close, "$": _on_brace}         # ${ } の段
+    # 引用の外。$( は、盾では $ の読みが段を開き、normalize_shell では ( の読みが括弧として数える
+    _CODE = {"$": _on_brace, "(": _on_open_paren, "case": _on_case_word, "esac": _on_case_word}
+    _STEPS = {'"': _QUOTED, "{": _BRACE}

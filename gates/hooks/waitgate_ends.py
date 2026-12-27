@@ -2,6 +2,7 @@
 import re
 
 import waitgate_flags as flags
+from gate_chars import find_or_end, past, unescaped
 
 
 # `<<<`(here-string)は除く。終わりの語は引用符で囲む形(`<<'END-1'`)と、`\` を前に付けて引用する形(`<<\EOF`)と、
@@ -12,15 +13,21 @@ HEREDOC = re.compile(r"(?<!<)<<(?!<)(?P<dash>-?)[ \t]*(?P<raw>(?:%s|[A-Za-z_])(?
 HEREDOC_PIECE = re.compile(r"'([^'\n]*)'|\"([^\"\n]*)\"|\\([^\n])|(.)")
 
 
+def heredoc_word(match):
+    """ヒアドキュメントの頭(HEREDOC の当たり)の終わりの語。シェルと同じく引用を外した字。"""
+    return "".join("".join(piece) for piece in HEREDOC_PIECE.findall(match.group("raw")))
+
+
+def _end_line(word, dash):
+    """終わりの語の行(印の行も)に当たる正規表現。"""
+    return re.compile(r"^%s%s$|^%s$" % ("\t*" if dash else "", re.escape(word), re.escape(end_mark(word))), re.M)
+
+
 def heredoc_body_end(text, index, word, dash):
     """index の行から始まるヒアドキュメントの中身の、終わりの語の行(印の行も)の後の位置と、その行が在ったか。無ければ(末尾, 偽)。
     行ごとに読まずに正規表現で探す(入れ子のヒアドキュメントごとに後ろの全部を読むので、行ごとだと深さ × 長さの手間になる)。"""
-    ends = re.compile(r"^%s%s$|^%s$" % ("\t*" if dash else "", re.escape(word), re.escape(end_mark(word))), re.M)
-    hit = ends.search(text, index) if index == 0 or text[index - 1] == "\n" else None
-    if hit is None:
-        return len(text), False
-    end = text.find("\n", hit.start())
-    return (len(text) if end < 0 else end + 1), True
+    hit = _end_line(word, dash).search(text, index) if index == 0 or text[index - 1] == "\n" else None
+    return (len(text), False) if hit is None else (past(text, "\n", hit.start()), True)
 
 
 def backtick_inner(text, quoted=False):
@@ -32,8 +39,7 @@ def backtick_inner(text, quoted=False):
 def quote_end(text, start):
     """start の引用符を閉じる位置。閉じていなければ末尾。"""
     if text[start] == "'":
-        end = text.find("'", start + 1)
-        return end if end >= 0 else len(text)
+        return find_or_end(text, "'", start + 1)
     index = start + 1
     while index < len(text):
         if text[index] == "\\":
@@ -70,8 +76,7 @@ def paren_end(text, start):
 
 
 def backtick_end(text, start):
-    end = text.find("`", start + 1)
-    return end if end >= 0 else len(text)
+    return find_or_end(text, "`", start + 1)
 
 
 def end_mark(word):
@@ -115,21 +120,6 @@ def logical_line_start(text, index, starts):
     return line_start
 
 
-def _jump(text, index, jumps, ends, early):
-    """heredoc_end が index から読む行の頭: 終わりの語の行(ends)・早く閉じる行(early)・`` ` `` を持つ行のどれかに当たりうる、
-    いちばん前の行(無ければ末尾)。jumps は種類ごとの前の答えで、読む位置が越えた物だけ探し直して書き換える。"""
-    if jumps["ends"] < index:
-        hit = ends.search(text, index)
-        jumps["ends"] = hit.start() if hit else len(text)
-    if jumps["early"] < index:
-        hit = early.search(text, index)
-        jumps["early"] = hit.start() if hit else len(text)
-    if jumps["tick"] < index:
-        tick = text.find("`", index)
-        jumps["tick"] = len(text) if tick < 0 else text.rfind("\n", 0, tick) + 1
-    return max(index, min(jumps.values()))
-
-
 def heredoc_end(text, index, match, found, stop=None):
     """index の行から始まるヒアドキュメントの中身を found に積み、(読み終えた位置, 置き換えが閉じたか)を返す。
 
@@ -142,57 +132,64 @@ def heredoc_end(text, index, match, found, stop=None):
       zsh は終わりの語だけの行まで中身と読むので、EARLY_CLOSE が偽のときはこの閉じ方をしない(read_both_ways が両方で見る。
       `EOF handling (#12) is fixed; it's …` のような中身の行を閉じと読むと、後の中身の `'` で後の行のループが引用符に隠れる)。
     閉じたときは、閉じる記号の手前(`$( )` は終わりの語の後)の位置を返し、呼び元はその記号から読み続ける。"""
-    word = "".join("".join(piece) for piece in HEREDOC_PIECE.findall(match.group("raw")))
-    body_start = index
-    closed = False
-    keep = len(text)
-    tabs = "\t*" if match.group("dash") else ""
-    ends = re.compile(r"^%s%s$|^%s$" % (tabs, re.escape(word), re.escape(end_mark(word))), re.M)
-    early = re.compile(r"^%s%s[^\n]*\)" % (tabs, re.escape(word)), re.M) if stop == ")" and flags.EARLY_CLOSE else None
-    # 下のどれかに当たりうる行の頭(無ければ末尾)。探すのは、読む位置が前の答えを越えたときだけ(当たらない行が続いても
-    # 探し直しを掛け算にしない)
-    jumps = {"ends": -1, "early": -1 if early else len(text), "tick": -1 if stop == "`" else len(text)}
-    while index < len(text):
-        # 当たりうる行まで飛ぶ(行ごとに読むと、閉じない入れ子のヒアドキュメントで深さ × 長さの手間になる)
-        index = _jump(text, index, jumps, ends, early)
-        if index >= len(text):
-            break
-        end = text.find("\n", index)
-        line_end = len(text) if end < 0 else end
-        line = text[index:line_end]
-        tick = unescaped_backtick(line) if stop == "`" else -1
-        if tick >= 0:
-            index, closed = index + tick, True
-            keep = index
-            break
-        stripped = line.lstrip("\t") if match.group("dash") else line
-        if stripped == word or line == end_mark(word):
-            index = len(text) if end < 0 else end + 1
-            keep = -index   # 負の数は「終わりの語の行を印の行に替えて、その後から写す」(drop_heredoc_bodies)
-            break
-        if stop == ")" and flags.EARLY_CLOSE and stripped.startswith(word) and ")" in stripped[len(word):]:
-            keep = index
-            index, closed = line_end - len(stripped) + len(word), True
-            flags.EARLY_CLOSED.append(index)
-            break
-        index = len(text) if end < 0 else end + 1
-    found.append((match.start(), body_start, keep, word))
-    return index, closed
+    word = heredoc_word(match)
+    end, keep, closed = _BodyScan(text, word, bool(match.group("dash")), stop).run(index)
+    found.append((match.start(), index, keep, word))
+    return end, closed
 
 
-def next_backtick(text, start):
-    """text の start から後の、`\\` で引用していない最初の `` ` `` の位置。無ければ末尾。"""
-    found = unescaped_backtick(text, start)
-    return len(text) if found < 0 else found
+class _BodyScan:
+    """heredoc_end の、中身 1 つの終わりの探し。終わりうる行まで飛びながら読む(行ごとに読むと、閉じない入れ子のヒアドキュメントで
+    深さ × 長さの手間になる)。"""
+
+    def __init__(self, text, word, dash, stop):
+        self.text, self.word, self.dash, self.stop = text, word, dash, stop
+        self.ends = _end_line(word, dash)
+        self.early = None   # `$( )` を早く閉じる行(`EOF)"`)
+        if stop == ")" and flags.EARLY_CLOSE:
+            self.early = re.compile(r"^%s%s[^\n]*\)" % ("\t*" if dash else "", re.escape(word)), re.M)
+        # 終わりうる行の頭の、種類ごとの前の答え(無ければ末尾)。探すのは、読む位置が前の答えを越えたときだけ(当たらない行が
+        # 続いても探し直しを掛け算にしない)
+        self.jumps = {"ends": -1, "early": -1 if self.early else len(text), "tick": -1 if stop == "`" else len(text)}
+
+    def run(self, index):
+        """→ (読み終えた位置, 呼び元が写し直す位置, 置き換えが閉じたか)。写し直す位置が負の数なら、「終わりの語の行を印の行に
+        替えて、その後から写す」(drop_heredoc_bodies)。"""
+        size = len(self.text)
+        while (index := self._jump(index)) < size:
+            line_end = find_or_end(self.text, "\n", index)
+            got = self._closed_by(index, line_end)
+            if got is not None:
+                return got
+            index = min(line_end + 1, size)
+        return size, size, False
+
+    def _jump(self, index):
+        """index から読む行の頭: 終わりの語の行・早く閉じる行・`` ` `` を持つ行のどれかに当たりうる、いちばん前の行(無ければ末尾)。"""
+        text, jumps = self.text, self.jumps
+        for kind, line in (("ends", self.ends), ("early", self.early)):
+            if jumps[kind] < index:
+                hit = line.search(text, index)
+                jumps[kind] = hit.start() if hit else len(text)
+        if jumps["tick"] < index:
+            tick = text.find("`", index)
+            jumps["tick"] = len(text) if tick < 0 else text.rfind("\n", 0, tick) + 1
+        return max(index, min(jumps.values()))
+
+    def _closed_by(self, index, line_end):
+        """index から line_end までの行で中身が終わるなら run の答え、終わらなければ None。"""
+        line = self.text[index:line_end]
+        tick = unescaped(line, "`", 0) if self.stop == "`" else len(line)
+        if tick < len(line):
+            return index + tick, index + tick, True
+        bare = line.lstrip("\t") if self.dash else line
+        if bare == self.word or line == end_mark(self.word):
+            after = min(line_end + 1, len(self.text))
+            return after, -after, False
+        if self.early and bare.startswith(self.word) and ")" in bare[len(self.word):]:
+            close = line_end - len(bare) + len(self.word)
+            flags.EARLY_CLOSED.append(close)
+            return close, index, True
+        return None
 
 
-def unescaped_backtick(line, index=0):
-    """line の index から後の、`\\` で引用していない最初の `` ` `` の位置。無ければ -1。"""
-    while index < len(line):
-        if line[index] == "\\":
-            index += 2
-        elif line[index] == "`":
-            return index
-        else:
-            index += 1
-    return -1

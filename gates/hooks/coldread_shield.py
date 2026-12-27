@@ -2,9 +2,10 @@
 import re
 
 from coldread_lex import (
-    ANSI_C_MARK, _case_at, _CASE_EVENT, _case_word, _close_paren, _comment_at, Expands, heredoc_delimiter, HEREDOC_MARK, HEREDOC_RE,
-    _open_paren, push_open, _skip_escape, _tick_end, _Unreadable,
+    ANSI_C_MARK, _case_at, _CASE_EVENT, _close_paren, _comment_at, Expands, heredoc_delimiter, HEREDOC_MARK, HEREDOC_RE,
+    push_open, _skip_escape, StagedReader, _Unreadable,
 )
+from gate_chars import find_or_end, past, unescaped
 
 
 # $'…'(ANSI-C の引用)の中の \ の書き方のうち、1 字に決まる物(bash の文書の「ANSI-C Quoting」)
@@ -28,27 +29,71 @@ def _ansi_c(text, i):
     中身は bash 5 と同じに開く: \0 などの NUL はそこから後を捨て、知らない書き方(\q・\x の後に 16 進の字が無い)は \ ごと残す。
     \c(制御の字)・UTF-8 にならない字・字の番号の外の \u は読めない物として ANSI_C_MARK を置く(本文に在れば止める)。
     """
-    out, j, n, cut = bytearray(), i + 2, len(text), False
+    opened, j = _ansi_c_open(text, i + 2)
+    if opened is not None and j >= len(text):
+        return None
+    # 読めない物の閉じが無ければ、文字列の終わりまでを替える(字句解析が引用の閉じ忘れとして止める)
+    return "'%s'" % _ansi_c_quoted(opened), min(unescaped(text, "'", j) + 1, len(text))
+
+
+def _ansi_c_open(text, j):
+    """_ansi_c の、位置 j からの中身を開いた bytes と、読み終えた位置(閉じの '。無ければ文字列の終わり)。読めない書き方が在れば、
+    bytes を None にして、その書き方の次の位置を返す。"""
+    out, cut, n = bytearray(), False, len(text)
     while j < n and text[j] != "'":
-        c = text[j]
-        if c != "\\" or j + 1 >= n:
-            got = c.encode("utf-8", "surrogatepass")
-            j += 1
-        else:
+        if text[j] == "\\" and j + 1 < n:
             got, j = _ansi_c_escape(text, j)
             if got is None:
-                return "'%s'" % ANSI_C_MARK, _ansi_c_end(text, j)
-        if b"\0" in got:
-            cut = True
+                return None, j
+        else:
+            got, j = text[j].encode("utf-8", "surrogatepass"), j + 1
+        cut = cut or b"\0" in got
         if not cut:
             out += got
-    if j >= n:
-        return None
+    return out, j
+
+
+def _ansi_c_quoted(opened):
+    """開いた bytes を、単一引用の中に書く字にする。開けなかった物(None)と UTF-8 にならない物は ANSI_C_MARK。"""
+    if opened is None:
+        return ANSI_C_MARK
     try:
-        decoded = out.decode("utf-8")
+        return opened.decode("utf-8").replace("'", "'\\''")
     except UnicodeDecodeError:
-        return "'%s'" % ANSI_C_MARK, j + 1
-    return "'%s'" % decoded.replace("'", "'\\''"), j + 1
+        return ANSI_C_MARK
+
+
+def _ansi_c_octal(e, text, j):
+    r"""\ooo(8 進の番号 1〜3 桁)。"""
+    m = _OCT_RE.match(text, j)
+    return bytes([int(e + m.group(0), 8) & 0xFF]), m.end()
+
+
+def _ansi_c_hex(e, text, j):
+    r"""\xHH・\uHHHH・\UHHHHHHHH。16 進の字が続かなければ字のまま、字の番号の外の \u・\U は読めない。"""
+    m = _HEX_RES[e].match(text, j)
+    if m is None:
+        return _ansi_c_literal(e, text, j)
+    number = int(m.group(0), 16)
+    if e == "x":
+        return bytes([number]), m.end()
+    if number > 0x10FFFF or 0xD800 <= number <= 0xDFFF:
+        return None, m.end()
+    return chr(number).encode("utf-8"), m.end()
+
+
+def _ansi_c_control(e, text, j):
+    r"""\cX(制御の字)は開かない。"""
+    return None, j
+
+
+def _ansi_c_literal(e, text, j):
+    r"""知らない書き方は \ ごと残す。"""
+    return ("\\" + e).encode("utf-8", "surrogatepass"), j
+
+
+# \ の次の字 → 書き方の読み (その字, text, 続きの位置) → (開いた bytes か None, 次に読む位置)。載せていない字は _ansi_c_literal
+_ANSI_C_READERS = {**dict.fromkeys("01234567", _ansi_c_octal), **dict.fromkeys("xuU", _ansi_c_hex), "c": _ansi_c_control}
 
 
 def _ansi_c_escape(text, j):
@@ -56,33 +101,8 @@ def _ansi_c_escape(text, j):
     外の \u)なら bytes を None にする(_ansi_c が ANSI_C_MARK を置く)。"""
     e, j = text[j + 1], j + 2
     if e in _ANSI_C_SIMPLE:
-        got = _ANSI_C_SIMPLE[e]
-    elif e in "01234567":
-        m = _OCT_RE.match(text, j)
-        got, j = bytes([int(e + m.group(0), 8) & 0xFF]), m.end()
-    elif e in "xuU":
-        m = _HEX_RES[e].match(text, j)
-        if m is None:
-            got = ("\\" + e).encode("utf-8")
-        elif e == "x":
-            got, j = bytes([int(m.group(0), 16)]), m.end()
-        else:
-            point, j = int(m.group(0), 16), m.end()
-            if point > 0x10FFFF or 0xD800 <= point <= 0xDFFF:
-                return None, j
-            got = chr(point).encode("utf-8")
-    elif e == "c":
-        return None, j
-    else:
-        got = ("\\" + e).encode("utf-8", "surrogatepass")
-    return got, j
-
-
-def _ansi_c_end(text, j):
-    """$'…' の途中の位置 j から、閉じの次の位置。閉じが無ければ文字列の終わり(字句解析が引用の閉じ忘れとして止める)。"""
-    while j < len(text) and text[j] != "'":
-        j += 2 if text[j] == "\\" else 1
-    return min(j + 1, len(text))
+        return _ANSI_C_SIMPLE[e], j
+    return _ANSI_C_READERS.get(e, _ansi_c_literal)(e, text, j)
 
 
 _HEREDOC_HEAD_RE = re.compile(r"<<(-)?\s*")
@@ -100,28 +120,35 @@ def _heredoc_at(text, i, in_sub, top_level):
     置換の中(top_level でない)では、一部だけ引用した区切りの形と、`EOF)` で終わる本文に括弧・引用符・\ を含む形は読まない。
     bash 3.2 は置換の閉じる ) を、ヒアドキュメントを知らずに括弧と引用符を数えて探すので、本文の中の ) で置換を閉じ、
     bash 5 と走る物が割れる(`u="$(cat <<\EOF` の次の行の `)" ; gh …`)。"""
-    if not in_sub:
-        hm = HEREDOC_RE.match(text, i)
-        if hm:
-            return bool(hm.group(2)), hm.group(4), hm.group(5) or "", hm.end()
+    hm = None if in_sub else HEREDOC_RE.match(text, i)
+    if hm:
+        return bool(hm.group(2)), hm.group(4), hm.group(5) or "", hm.end()
     head = _HEREDOC_HEAD_RE.match(text, i)
     word = heredoc_delimiter(text, head.end())
     if word is None:
         return None
     parts, quoted, delim, j = word
-    if not top_level and (len(parts) > 1 or parts[0][0] == "\\"):
-        return None   # 置換の中の、一部だけ引用した区切り
-    if not in_sub and len(parts) == 1 and parts[0][0] != "\\":
-        return None   # HEREDOC_RE が読めなかった 1 語の区切り(終わりの行が無い)。同じ探しを 2 度しない
+    partly = len(parts) > 1 or parts[0][0] == "\\"   # 区切りの語の一部だけを引用した形
+    # 置換の中では一部だけ引用した区切りを読まない。置換の外の 1 語の区切りは、HEREDOC_RE が読めなかった物(終わりの行が無い)
+    # なので、同じ探しを 2 度しない
+    if (partly and not top_level) or (not partly and not in_sub):
+        return None
+    got = _heredoc_tail(text, j, bool(head.group(1)), delim, in_sub)
+    return None if got is None else (quoted, *got)
+
+
+def _heredoc_tail(text, j, dash, delim, in_sub):
+    r"""_heredoc_at の、区切りの語の次の位置 j から、(開始行の続き, 本文, 終わりの行の次の位置)。終わりの行が無いか、`EOF)` で終わる
+    本文の括弧・引用符で bash 3.2 が置換を閉じる所が割れるなら None。dash は `<<-` か(終わりの行の頭のタブを許す)。"""
     tail = re.compile(r"([^\r\n]*)\r?\n(?:(.*?)\r?\n)??%s%s(?:\r?\n|\r?$%s)"
-                      % ("\t*" if head.group(1) else "", re.escape(delim), r"|(?P<paren>)(?=\))" if in_sub else ""), re.S)
+                      % ("\t*" if dash else "", re.escape(delim), r"|(?P<paren>)(?=\))" if in_sub else ""), re.S)
     tm = tail.match(text, j)
     if tm is None:
         return None
     body = tm.group(2) or ""
     if in_sub and tm.group("paren") is not None and re.search(r"""[()'"`\\]""", body):
-        return None   # `EOF)` で終わる本文の括弧・引用符で、bash 3.2 が置換を閉じる所が割れる
-    return quoted, tm.group(1), body, tm.end()
+        return None
+    return tm.group(1), body, tm.end()
 
 
 def _line_runs_on(rest):
@@ -163,39 +190,26 @@ def _runs_on_quoted(rest, i, c, stack):
 def _runs_on_code(rest, i, c, top, stack, escaped):
     """_line_runs_on の、二重引用の外の字 c(位置 i)の読み → (読んだ最後の字の位置, 答え)。答えが None でなければ、_line_runs_on は
     それを返す(閉じない単一引用・$'…' なら真、注釈の頭なら段が残るか)。escaped は直前に \\ で引用した字の位置。"""
-    if c == "`" and top == "`":
-        stack.pop()
-    elif rest.startswith("$'", i) or c == "'":
+    if c == "'" or rest.startswith("$'", i):
         i = _single_quote_close(rest, i)
-        if i is None:
-            return None, True
+        return i, (True if i is None else None)
+    if c == "#" and i - 1 != escaped and (i == 0 or rest[i - 1] in " \t;&|"):
+        return i, bool(stack)
+    if rest.startswith(("$(", "${"), i):
+        i = push_open(rest, i, stack)
+    elif c == top:
+        stack.pop()
     elif c in '"`':
         stack.append(c)
-    elif rest.startswith(("$(", "${"), i):
-        i = push_open(rest, i, stack)
     elif c == "(" and top == ")":
         stack.append(")")
-    elif c in ")}" and c == top:
-        stack.pop()
-    elif c == "#" and i - 1 != escaped and (i == 0 or rest[i - 1] in " \t;&|"):
-        return i, bool(stack)
     return i, None
 
 
 def _single_quote_close(rest, i):
     """i で始まる $'…'(中は \\ が次の字を引用する)か '…' の、閉じの ' の位置。閉じなければ None。"""
-    n = len(rest)
-    if rest.startswith("$'", i):
-        j = i + 2
-        while j < n and rest[j] != "'":
-            j += 2 if rest[j] == "\\" else 1
-        if j >= n:
-            return None
-        return j
-    j = rest.find("'", i + 1)
-    if j < 0:
-        return None
-    return j
+    j = unescaped(rest, "'", i + 2) if rest[i] == "$" else find_or_end(rest, "'", i + 1)
+    return j if j < len(rest) else None
 
 
 def shield_heredocs(command):
@@ -219,24 +233,16 @@ def shield_heredocs(command):
     return _Shield(command).run()
 
 
-class _Shield:
-    """shield_heredocs の 1 回の読み。字を左から 1 度だけ読み、読みの状態(書き換えた字・取り出した本文・引用と置換の段・
-    括弧と case の積み・行継続)を持つ。段ごとの読みは _in_* のメソッド、引用の外の字の種類ごとの読みは _on_* のメソッドで、
-    どれも次に読む位置を返す。読む所を言い切れないときは _Unreadable を投げる。"""
+class _Shield(StagedReader):
+    """shield_heredocs の 1 回の読み。読みながら text を書き換え、StagedReader の状態のほかに、取り出した本文・
+    `…` の段・行継続を持つ。"""
 
     def __init__(self, command):
+        super().__init__(command)
         self.bodies = []
-        self.text = command
-        # 文脈と、$( の段なら開いた括弧の数、`…` の段なら閉じる ` の位置と入る前の括弧の積み。None=引用の外、'"'=二重引用、
-        # "("=$(…)、"`"=`…`、"{"=${ }
-        self.stack = [[None, 0]]
-        self.ticks = []      # stack の中の `…` の段の番号(内側が後ろ)
+        self.ticks = []      # stack の中の `…` の段の番号(内側が後ろ)。段は閉じる ` の位置と、入る前の括弧の積みも持つ
         self.pending = []    # 置換の中のヒアドキュメントの (段の深さ, 開始行の終わりの改行の位置)。段がそれより前で閉じれば読めない
-        # 引用の外の ( の積み(_open_paren)と、閉じた ) の種類と、行継続の後の位置 → 直前の字の位置
-        self.parens, self.closed, self.joins = [], {}, {}
-        self.case_marks = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
-        self.escaped_at = -2
-        self.case_at = _case_at(self.text)
+        self.joins = {}      # 行継続の後の位置 → 直前の字の位置
 
     def run(self):
         """→ (解析用の文字列, 本文の並び)。読む所を言い切れなければ (None, 本文の並び)。"""
@@ -254,17 +260,10 @@ class _Shield:
                 if not self._pop_to(self.ticks[-1], end):
                     raise _Unreadable
                 i = end + 1
-                continue
-            if m is None:
+            elif m is None:
                 return self.text, self.bodies
-            i, c, top = m.start(), m.group(0), self.stack[-1]
-            if top[0] == '"':
-                i = self._in_double_quote(i, c)
-                continue
-            if top[0] == "{":
-                i = self._in_brace(i, c)
-                continue
-            i = self._in_code(i, c, top)
+            else:
+                i = self._read_event(m)
 
     def _pop_to(self, k, at):
         """stack を k 段に戻す。戻す段の中のヒアドキュメントの本文が、閉じる所(at)より後の行に在れば読めない。
@@ -278,9 +277,24 @@ class _Shield:
         del stack[k:]
         return True
 
-    def _open_tick(self, at):
+    def _on_escape(self, i, top):
+        """二重引用と ${ } の中の \\。"""
+        return _skip_escape(self.text, i, bool(self.ticks))
+
+    def _on_single_quote(self, i, top):
+        """'。閉じの次まで飛ばす。"""
+        return past(self.text, "'", i + 1)
+
+    def _on_double_quote(self, i, top):
+        """二重引用の外の "。段を開く。"""
+        self.stack.append(['"', 0])
+        return i + 1
+
+    def _on_backtick(self, i, top):
+        """`。閉じる ` の位置を先に決めて段を開く(閉じるのは _read)。"""
         self.ticks.append(len(self.stack))
-        self.stack.append(["`", _tick_end(self.text, at), self.parens[:]])
+        self.stack.append(["`", unescaped(self.text, "`", i + 1), self.parens[:]])
+        return i + 1
 
     def _shift(self, at, end, delta):
         """text の at から end の手前までを書き換えて、長さが delta だけ変わった後に、後ろの位置をずらす。
@@ -298,129 +312,29 @@ class _Shield:
         elif self.case_at >= at:
             self.case_at = _case_at(self.text, at)
 
-    def _in_double_quote(self, i, c):
-        """二重引用の中。見るのは \\・閉じる "・`…`・$( )・${ } の頭だけ。"""
-        text, stack = self.text, self.stack
-        if c == "\\":
-            i = _skip_escape(text, i, bool(self.ticks))
-        elif c == '"':
-            stack.pop()
-            i += 1
-        elif c == "`":
-            self._open_tick(i)
-            i += 1
-        elif text.startswith("$(", i):
-            stack.append(["(", 1])
-            i += 2
-        elif text.startswith("${", i):
-            stack.append(["{", 0])
-            i += 2
-        else:
-            i += 1
-        return i
-
-    def _in_brace(self, i, c):
-        """${ } の中: 引用と入れ子だけを追う(# も << も字。normalize_shell の ${ } の段と同じ)。"""
-        text, stack = self.text, self.stack
-        if c == "\\":
-            i = _skip_escape(text, i, bool(self.ticks))
-        elif c == "'":
-            j = text.find("'", i + 1)
-            i = len(text) if j < 0 else j + 1
-        elif c == '"':
-            stack.append(['"', 0])
-            i += 1
-        elif c == "`":
-            self._open_tick(i)
-            i += 1
-        elif text.startswith("${", i):
-            stack.append(["{", 0])
-            i += 2
-        elif c == "}":
-            stack.pop()
-            i += 1
-        else:
-            i += 1
-        return i
-
-    def _in_code(self, i, c, top):
-        """引用の外(と、$(…)・`…` の中)。字の種類ごとに読む。"""
-        text = self.text
-        if c == "\\":
-            i = self._on_backslash(i)
-        elif c in ("'", '"', "`"):
-            i = self._on_quote(i, c)
-        elif c == "$":
-            i = self._on_dollar(i)
-        elif c == "(":
-            i = self._on_open_paren(i, top)
-        elif c == ")":
-            i = self._on_close_paren(i, top)
-        elif c in ("case", "esac"):
-            _case_word(text, i, c, self.parens, self.case_marks)
-            i += 4
-        elif c == "#":
-            i = self._on_hash(i)
-        elif c == "<":
-            i = self._on_redirect(i, top)
-        else:
-            i += 1
-        return i
-
-    def _on_quote(self, i, c):
-        """引用の外の '・"・`。'…' は閉じの次まで飛ばし、" と ` は段を開く。"""
-        text = self.text
-        if c == "'":
-            j = text.find("'", i + 1)
-            i = len(text) if j < 0 else j + 1
-        elif c == '"':
-            self.stack.append(['"', 0])
-            i += 1
-        elif c == "`":
-            self._open_tick(i)
-            i += 1
-        return i
-
-    def _on_open_paren(self, i, top):
-        """(。$( の段なら開いた括弧の数を足し、引用の外の ( の積みに載せる。"""
-        text = self.text
-        if top[0] == "(":
-            top[1] += 1
-        _open_paren(text, i, self.parens)
-        i += 1
-        return i
-
-    def _on_backslash(self, i):
-        """\\ と改行(行継続)は、つないだ後の位置から直前の字を引けるように覚える。ほかの \\ は次の字を引用する。"""
+    def _on_backslash(self, i, top):
+        """引用の外の \\。改行の前(行継続)なら、つないだ後の位置から直前の字を引けるように覚える。ほかは次の字を引用する。"""
         text = self.text
         if text.startswith(("\\\n", "\\\r\n"), i):
             k = i + (3 if text[i + 1] == "\r" else 2)
             self.joins[k] = self.joins.get(i, i - 1)
-            i = k
-        else:
-            i = _skip_escape(text, i, bool(self.ticks))
-            self.escaped_at = i - 1
+            return k
+        i = _skip_escape(text, i, bool(self.ticks))
+        self.escaped_at = i - 1
         return i
 
-    def _on_dollar(self, i):
-        """$。$'…' は単一引用の形に書き直し、$( と ${ は段を開く。"""
-        if self.text.startswith("$'", i):
-            got = _ansi_c(self.text, i)
-            if got is None:
-                i += 2   # 閉じの無い $'…'。字句解析が引用の閉じ忘れとして止める
-            else:
-                self.text = self.text[:i] + got[0] + self.text[got[1]:]
-                self._shift(i, got[1], len(got[0]) - (got[1] - i))
-                i += len(got[0])
-        elif self.text.startswith("$(", i):
-            self.stack.append(["(", 1])
-            i += 2
-        elif self.text.startswith("${", i):
-            self.stack.append(["{", 0])
-            i += 2
-        else:
-            i += 2 if self.text.startswith("$$", i) else 1   # $$'…' の $$ は番号の展開で、後ろの ' は単一引用
-        return i
+    def _on_dollar(self, i, top):
+        """引用の外の $。$'…' は単一引用の形に書き直し、$( と ${ は段を開く。"""
+        if self.text.startswith("$$", i):
+            return i + 2   # $$'…' の $$ は番号の展開で、後ろの ' は単一引用
+        if not self.text.startswith("$'", i):
+            return self._on_expansion(i, top)
+        got = _ansi_c(self.text, i)
+        if got is None:
+            return i + 2   # 閉じの無い $'…'。字句解析が引用の閉じ忘れとして止める
+        self.text = self.text[:i] + got[0] + self.text[got[1]:]
+        self._shift(i, got[1], len(got[0]) - (got[1] - i))
+        return i + len(got[0])
 
     def _on_close_paren(self, i, top):
         """)。$( の段の最後の ) なら段を閉じ、ほかは引用の外の ( の積みから下ろす。"""
@@ -436,15 +350,11 @@ class _Shield:
         i += 1
         return i
 
-    def _on_hash(self, i):
+    def _on_hash(self, i, top):
         """#。注釈か言い切れない(normalize_shell が読めない物とする)なら、行の終わりまで飛ばす。"""
-        text = self.text
-        if _comment_at(text, self.joins.get(i, i - 1), self.escaped_at, self.closed) is False:
-            i += 1
-        else:   # 注釈か、言い切れない(normalize_shell が読めない物とする)
-            nl = text.find("\n", i)
-            i = len(text) if nl < 0 else nl
-        return i
+        if _comment_at(self.text, self.joins.get(i, i - 1), self.escaped_at, self.closed) is False:
+            return i + 1
+        return find_or_end(self.text, "\n", i)
 
     def _on_redirect(self, i, top):
         """<。ヒア文字列の <<< は越え、<< はヒアドキュメントとして読む。"""
@@ -478,3 +388,13 @@ class _Shield:
             self.pending.append((len(self.stack), i + len(new) - 1))
         i += len(head)
         return i
+
+    # 段は、二重引用・${ }・それ以外(引用の外と、$(…)・`…` の中)。${ } の中の # と << は字(normalize_shell の ${ } の段と同じ)
+    _STEPS = {
+        '"': {**StagedReader._QUOTED, "\\": _on_escape, "`": _on_backtick},
+        "{": {**StagedReader._BRACE, "\\": _on_escape, "'": _on_single_quote, '"': _on_double_quote, "`": _on_backtick},
+    }
+    _CODE = {
+        **StagedReader._CODE, "\\": _on_backslash, "'": _on_single_quote, '"': _on_double_quote, "`": _on_backtick,
+        "$": _on_dollar, ")": _on_close_paren, "#": _on_hash, "<": _on_redirect,
+    }

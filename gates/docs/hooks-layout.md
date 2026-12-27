@@ -19,11 +19,12 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_*`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `vendor.claude_auth`。
+- 字の位置の探し: `gate_chars`（何も読まない）。閉じる字まで飛ぶ（`find_or_end`・`past`）・`\` で引用していない字を探す（`unescaped`）・字ごとに引用の中かを渡す（`quoted_chars`）。公開の名前は `__all__`。シェルの文法もゲートの決まりも持たず、coldread・searchgate・waitgate の字の読みが使う。
 - 認証: `vendor/claude_auth.py`（Tach では `vendor.claude_auth`、読む側は `from vendor import claude_auth`。読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。`coldread_common` は、状態の置き場を決めるときに、Claude Code の設定の置き場の求め方をこの部品から借りる）。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。`vendor/` は写しだけの置き場で、`vendor/__init__.py` は空（置き場と読み方の決まりは docs/standards/shared-libraries.md の決まり 5・7）。
 - coldread の部品（一覧の先に書いた物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
   - `coldread_lib`（何も読まない）: OS のファイルと git の扱い。ロック（`locked`）・一時のファイルを経た書き出し（`replace_text`）・本人だけが読める書き込み（`write_private`）・JSON の控えの読み（`read_dict`）・記録を `.1` に替える所（`rotate`）と末尾の読み（`tail_lines`）・git の呼び方（`git_bytes` は bytes、`git_text` は字）。公開の名前は `__all__`。ゲートの決まり（置き場・上限の値・知らせの文）を持たず、失敗の知らせ方は呼ぶ側が引数 `warn` で渡す。2 つ目のプラグインが要るときに `libs/` へ切り出す元（[docs/standards/shared-libraries.md](../../docs/standards/shared-libraries.md) の決まり 1）
   - `coldread_common`: 状態の置き場・上限と時間切れの値・失敗の知らせ（`_lost`）→ `vendor.claude_auth`
-  - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
+  - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst（lex のほかは `gate_chars` も読む）
   - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）。ほかの部品を import しない
   - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
   - `coldread_screen`: 投稿先の画面 → lib・common・heads・ghargs
@@ -35,32 +36,32 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - `coldread_docs`: 書いた役の終わりの読み（docs-check）→ 文書の部品
   - 投稿のゲート: `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（本体の `main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
   - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branch`（branch-check）→ branchmarks と `coldread_doc_state`・`coldread_doc_base`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
-- searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
-- waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → flags・`waitgate_hash` → flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → ends・hash・shells・`waitgate_text` → ends・hash・shells・heredoc
+- searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → gate_chars・limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
+- waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → gate_chars・flags・`waitgate_hash` → gate_chars・flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → gate_chars・ends・hash・shells・`waitgate_text` → gate_chars・ends・hash・shells・heredoc
 - `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。gates の名前と、`--min` を省いたときの版（3.9）を決めて、選び方の本体 `vendor/pick-python.sh` を読む。`vendor/pick-python.sh` はリポジトリの `libs/pick-python/pick-python.sh` を正本とする写しで、`scripts/shared-copies.py` が同じ中身かを確かめる（直すのは正本）。
 
 ## 新しいファイルの置き場の決まり
 
 1. フックの入口を足すときだけ、名前に `-` を使う（`<名前>-gate.py`）。`hooks.json` に書き、`tach.toml` の `<root>`（Tach が、どのモジュールにも入らないコードの集まり、ここでは 4 本の入口を指す名前）の `depends_on` に読む部品を書く。
 2. 入口の中身は、入口の名前の頭を揃えた部品に置く（`coldread_*`・`searchgate_*`・`waitgate_*`）。`-` は `_` に、`-gate` は落とす。coldread の部品は `coldread_` で始める（試験の一部が `coldread_*.py` の glob で部品を集める。下の「coldread」）。
-3. 2 つ以上の入口が使う物は、どれかの入口の部品に置かず `gate_shell`（入口どうしで共有する物の置き場の部品。`hooks/gate_shell.py`）に置く。gates 以外のプラグインも使う物は、`libs/` に正本を置き、`hooks/vendor/` に `scripts/shared-copies.py` の写しで置く（`claude_auth` と同じ）。
+3. 2 つ以上の入口が使う物は、どれかの入口の部品に置かず、入口の殻の物（標準入出力・記録・拒む口）は `gate_shell`（`hooks/gate_shell.py`）に、字の位置の探しは `gate_chars`（`hooks/gate_chars.py`）に置く。gates 以外のプラグインも使う物は、`libs/` に正本を置き、`hooks/vendor/` に `scripts/shared-copies.py` の写しで置く（`claude_auth` と同じ）。
 4. 部品を足したら、同じ commit で `tach.toml` に `[[modules]]` と `depends_on` を書き、入口が import するなら `<root>` にも足す。coldread の部品は入口の `_PART_NAMES` と `_PARTS` と docstring の一覧にも足す（足さないと、入口から名前を引けず、差し替えも伝わらない）。
 5. 部品は自分より下の物だけを読む。上の部品の物が欲しくなったら、その物を下の部品へ移す（循環を作らない）。
 6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。部品は 1 ファイル 500 行以下、関数はルートの `ruff.toml` の線（文の数 PLR0915 と複雑さ C901）以下に収め（このリポジトリの持ち主が 2026-12-08 に線を置くと決めた。汚れの照合 scripts/code-dirt.sh が軽い検査と CI で止める）、超えるなら部品か段ごとの関数に分ける。例外は下の「長い関数の分け方」の末に書く。
 
 ## coldread（投稿の初見読みと、ローカルの文書の初見読み）
 
-部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の、配る版の置き場（plugin cache）へ入口と部品を `coldread_*.py` で写す所と、`tests/coldread-rules-case.py` の部品・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
+部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/coldread-rules-case.py` の部品・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の見る範囲から漏れる。
 works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、シェルの字の解析ではないので `coldread_shell` から `coldread_dispatch` へ移した（`coldread_shell` の変わる理由をシェルの文法だけにする）。
 
 ### 投稿の判定（シェルの字の解析・コマンドの見分け・本文の取り出し）
 
 分ける前は `coldread_shell`（1381 行）・`coldread_classify`（1197 行）・`coldread_body`（870 行）の 3 本だった。今は次のように分けた（一覧の先に書いた物ほど下回り）。
 
-- `coldread_lex`: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語（探しのゲートの `searchgate_text` も引く）・括弧と case と # の読み。読めないと決めたことを伝える `_Unreadable` もここに置く。
+- `coldread_lex`: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語（探しのゲートの `searchgate_text` も引く）・括弧と case と # の読み。読めないと決めたことを伝える `_Unreadable` もここに置く。段を積みながら字を読む class の土台 `StagedReader` もここに置き、盾と `normalize_shell` が継ぐ。
 - `coldread_subst`: `$( )`・`` ` ` ``・`${ }` の置換の範囲と、展開される置換・変数が在るかの見分け。
-- `coldread_shield`: ヒアドキュメントの盾（`shield_heredocs`）。1 回の読みは `_Shield` の class で、段ごとの読み（`_in_*`）と字の種類ごとの読み（`_on_*`）のメソッドに分けた。
-- `coldread_normalize`: 行継続と注釈の除去（`normalize_shell`。1 回の読みは `_Normalize`）と、盾と合わせた前処理の口（`prepare`）。
+- `coldread_shield`: ヒアドキュメントの盾（`shield_heredocs`）。1 回の読みは `_Shield` の class で、どの段でどの字をどう読むかの表（`_STEPS`・`_CODE`）と、読みの `_on_*` のメソッドに分けた。`$'…'` の書き方も、`\` の次の字で引く表（`_ANSI_C_READERS`）で開く。
+- `coldread_normalize`: 行継続と注釈の除去（`normalize_shell`。1 回の読みは `_Normalize` で、`_Shield` と同じ形の表を持つ）と、盾と合わせた前処理の口（`prepare`）。
 - `coldread_shell`: トークン化と単純コマンドへの区切り。
 - `coldread_heads`: コマンドの頭の見分け（前に付く env・sudo・xargs などを越えたコマンドの名前）と、gh と works-dispatch の呼び出しの見つけ方。
 - `coldread_values`: 本文の旗の値の読み。値を積む口 `BodySink` は値の種類ごとのメソッド（`_add_json`・`_add_text`・`_add_file`）に分けた。試験（`tests/coldread-table-case.py`）は実装の `blocked.append("…")` の字を AST で集めて止めた理由の一覧と照合するので、メソッドの中でも `self.blocked` でなく `blocked` の名前で積む。
@@ -95,13 +96,13 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 - `searchgate_limits`: 1 つのコマンドの検査で読む量の上限と、読んだ量 `SPENT`。`SPENT` は部品の間で 1 つの dict を共有するので、入れ替えずに中身だけを替える。
 - `searchgate_paths`: 何を広い場所と見るか・パスを比べる形・起点の解き方・止める合図の `Hit`。
 - `searchgate_text`: コマンドの字の読み（置換の中身・引用したヒアドキュメントの本文を除く）。
-- `searchgate_tools`: 探すツールごとの引数の読み（find・fd・rg・grep の起点、前置を越えた走るコマンド、殻に渡す中身、粗選別の `WORD_RE`）。
+- `searchgate_tools`: 探すツールごとの引数の読み（find・fd・rg・grep の起点、前置を越えた走るコマンド、殻に渡す中身、粗選別の `has_search_word`）。
 - `searchgate_layout`: 単純コマンドごとの囲むブロックと区切り（`layout`。1 回の読みは `_Layout`）と、繰り返しの頭の語 `LOOPS`。
 - `searchgate_reach`: cd の効果が後ろのコマンドに届くか・必ず走ったかの読み。`ScopeFlow` の基底の class `CdReach` で、状態（`self.lay` と控えの表）は `ScopeFlow.__init__` が作る。
 - `searchgate_scope`: cd と変数の追い。`ScopeFlow(CdReach)` を関数の外の class にし、`scope_class(cr)` が coldread の `BodyFiles` と合わせた型を作る（中で coldread を指すのは `self._cr`）。
 
 入口に残すのは、入力の読み（`main`）・コマンドを単純コマンドに割って見る流れ（`check_command`・`check_simple`・`before_scope`）・止め方（`deny`）。
-長かった字の読みは、1 回の読みを class にした: `without_quoted_bodies`（115 行）は `_QuotedBodies`、`layout`（97 行）は `_Layout`（どちらも字の種類ごとの `_on_*` のメソッド。読み切れない形は `_Unreadable` を投げる）。`_close`（67 行）は読みの本体 `_close_scan` を、`substitutions`（70 行）は数え方の中身も読む所 `_read_past_close` を、`ScopeFlow._walk`（84 行）は届き方の引き `_flow_of` と cd を場所ごとに当てる所 `_cd_places` を分けた。入口の `check_command`（95 行）は、読みに進むかの確かめ（`_worth_reading`）・読めない形（`_unparsed`）・1 つの写しの読み（`_check_text`）・単純コマンド 1 つの読み（`_check_one`）に分けた。
+長かった字の読みは、1 回の読みを class にした: `without_quoted_bodies`（115 行）は `_QuotedBodies`、`layout`（97 行）は `_Layout`（どちらも字か語の種類ごとの `_on_*` のメソッド。読み切れない形は `_Unreadable` を投げる）。`_close`（67 行）は読みの本体 `_close_scan` を、`substitutions`（70 行）は数え方の中身も読む所 `_read_past_close` を、`ScopeFlow._walk`（84 行）は 1 回のたどりを `_Walk` の class に、届き方の引き `_flow_of` と cd を場所ごとに当てる所 `_cd_places` を関数に分けた。入口の `check_command`（95 行）は、読みに進むかの確かめ（`_worth_reading`）・読めない形（`_unparsed`）・1 つの写しの読み（`_check_text`）・単純コマンド 1 つの読み（`_check_one`）に分けた。
 coldread-gate.py は重いので、今までどおり探すツールの語が在るときだけ読み込み、そのときに `Scope` の型を作る。部品は coldread の部品を import せず、入口が読んだ物を引数 `cr` で受ける（Tach の向きに coldread を入れない）。
 試験は searchgate をプロセスとして起動するだけで、中の名前を引かない（`tests/searchgate-suite.py`）。中の名前を動かしても試験の側は直さなくてよい。ただし、`re.split` などの書き方を見る検査（`tests/coldread_rules_words.py` の `regex_split_counts_are_keywords`）は部品のファイルを glob で集める。
 
@@ -110,7 +111,7 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 - `waitgate_text`: コマンドの字から、シェルが走らせる所だけを取り出す口（`executed_text`）。引用符の中身を走らせる形（`bash -c`・`eval`）の読み直しと置換の中身もここ。
 - `waitgate_flags`: 読み方の迷う所（コメントか分からない `#`・`$( )` の中のヒアドキュメントの閉じ方）の旗（`COMMENTS`・`EARLY_CLOSE`）と、旗を替えて読み直す `read_both_ways`。旗は読みの途中で替えるので、読む側（`waitgate_hash.comment_at`・`waitgate_ends.heredoc_end`）は `from import` で名前を写さず、`import waitgate_flags as flags` と書いて `flags.COMMENTS` のように属性で引く（名前を写すと、替えた旗が読む側に届かない）。
 - `waitgate_ends`: 引用符・括弧・バッククォート・ヒアドキュメントの閉じの位置と、ヒアドキュメントの頭の形。
-- `waitgate_hash`: `#` をコメントの始まりと読むか（`comment_at`）。`#` の読み方を決める `hash_kinds` の 1 回の読みは `_HashScan` で、字の種類ごとのメソッドに分けた。
+- `waitgate_hash`: `#` をコメントの始まりと読むか（`comment_at`）。`#` の読み方を決める `hash_kinds` の 1 回の読みは `_HashScan` で、字の種類ごとのメソッドと、字からメソッドを引く表（`_QUOTED`・`_CODE`）に分けた。
 - `waitgate_shells`: 中身をシェルが走らせる形の見分け（`bash -c '…'`・`eval "…"`・`bash <<EOF`）。
 - `waitgate_heredoc`: ヒアドキュメントの中身を外す（`drop_heredoc_bodies`）。
 - 入口の `wait-gate.py` に残すのは、ループと待ちの語の形・止める訳の文・判定（`reason_in`）。
@@ -132,8 +133,8 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 ## 長い関数の分け方
 
-字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_hash._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_layout._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。50 行を少し超えた字の読みは、1 つの段（二重引用の段・組の閉じの位置・`{ }` のまとまりの広げ方など）を名前の付いた関数かメソッドに出す。同じ手が複数の部品に在れば下回りに 1 つだけ置く（`$(`・`${` の段を積む `coldread_lex.push_open`）。
-振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。ローカルでは試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i`（`i` は次に読む位置）に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
+字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、字の種類ごとの読みを `_on_*` のメソッドに分ける。どの段でどの字をどれで読むかは、if の並びでなく、段と字からメソッドを引く表（class の `_CODE` など。表で駆動する字句解析）に書く（`waitgate_hash._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`。語を単位に読む `searchgate_layout._Layout` と `coldread_shell._Splitter` は、表を持たずに語の種類で分ける）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。50 行を少し超えた字の読みは、1 つの段（二重引用の段・組の閉じの位置・`{ }` のまとまりの広げ方など）を名前の付いた関数かメソッドに出す。同じ手が複数の部品に在れば下回りに 1 つだけ置く（`$(`・`${` の段を積む `coldread_lex.push_open`・閉じる字まで飛ぶ `gate_chars`）。標準の `shlex`・`tokenize` に替えないのは、どちらも字の位置と、展開の段・ヒアドキュメントの本文を返さないため（`shlex` は、前処理の済んだ字を語に割る `coldread_shell.tokenize` でだけ使う）。
+振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。ローカルでは試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i`（`i` は次に読む位置）に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。分け方が元の分岐と 1 対 1 に対応しないとき（表に替えたときなど）は、前の版の `gates/hooks` を一時の置き場に取り出し、試験の字とそれを乱数で崩した字を両方の版に渡して、答えが同じかを比べる。
 
 gates の本体は、どのファイルも 500 行以下、どの関数も 50 行以下、どの関数も複雑さ（ruff の C901 が数える McCabe の複雑さ）をルートの `ruff.toml` の線以下に収めた（測り方は `bash scripts/code-dirt.sh`。軽い検査 `scripts/light-check.sh` の中でこの検査が回り、ファイルの行数・関数の複雑さ・関数の文の数〔ruff の PLR0915〕が線を超える直しを 1 件でも止める。関数の行数そのものは機械が見ないので、50 行以下はレビューで守る）。複雑さを下げるときも上と同じく、if の 1 つのブランチか 1 つの段を名前の付いた関数かメソッドに出し、外へ出せない局所の変数は引数で渡して返り値で受ける。分けると読みにくくなる関数が出ても、読みにくさは名前と引数で補い、線を外す例外にはしない。
 

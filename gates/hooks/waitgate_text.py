@@ -8,7 +8,8 @@
 """
 import re
 
-from waitgate_ends import backtick_end, backtick_inner, next_backtick, paren_end, quote_end
+from gate_chars import find_or_end, unescaped
+from waitgate_ends import backtick_end, backtick_inner, paren_end, quote_end
 from waitgate_hash import comment_at
 from waitgate_shells import shell_argument_before
 from waitgate_heredoc import drop_heredoc_bodies
@@ -28,26 +29,21 @@ def executed_text(command):
         if len(out) > solid and not out[-1].isspace():
             solid = len(out)
         char = command[index]
-        if char == "\\":
-            out.append(" ")
-            index += 2
-        elif char == "#" and comment_at(command, index):
+        if char == "#" and comment_at(command, index):
             # 語の頭の # から行末まではコメントで走らない。中の引用符を数えると、後の行のループを引用符の中と取り違える
-            end = command.find("\n", index)
-            index = len(command) if end < 0 else end
+            index = find_or_end(command, "\n", index)
         elif char in "'\"":
             end = quote_end(command, index)
-            inner = command[index + 1:end]
-            out.append(quoted_text(inner, char, out, solid))
+            out.append(quoted_text(command[index + 1:end], char, out, solid))
             index = end + 1
         elif char == "`":
             # シェルは先に閉じる `` ` `` で閉じる。中の引用符をその先まで数えると、後の行のループを引用符の中と取り違える
-            end = next_backtick(command, index + 1)
+            end = unescaped(command, "`", index + 1)
             out.append(" (%s) " % executed_text(backtick_inner(command[index + 1:end])))
             index = end + 1
         else:
-            out.append(char)
-            index += 1
+            out.append(" " if char == "\\" else char)
+            index += 2 if char == "\\" else 1
     return "".join(out)
 
 

@@ -1,5 +1,6 @@
 """waitgate の字の読みの部品: ヒアドキュメントの中身を外す(drop_heredoc_bodies)。中身をシェルが読む形(`bash <<EOF`)は残す。"""
-from waitgate_ends import end_mark, HEREDOC, heredoc_end, logical_line_start, next_backtick, shell_read_body
+from gate_chars import find_or_end, past, unescaped
+from waitgate_ends import end_mark, HEREDOC, heredoc_end, logical_line_start, shell_read_body
 from waitgate_hash import comment_at
 from waitgate_shells import SHELL_STDIN
 
@@ -59,7 +60,7 @@ def scan_code(text, index, stop, found):
     pending = []
     depth = 0
     # `` ` `` の中は、シェルが先に閉じる `` ` ``(`\` で引用していない物)で閉じる。中の引用符はそこを越えない
-    close = next_backtick(text, index) if stop == "`" else len(text)
+    close = unescaped(text, "`", index) if stop == "`" else len(text)
     while index < len(text):
         index = min(index, close)
         char = text[index]
@@ -72,13 +73,8 @@ def scan_code(text, index, stop, found):
             pending = []
         elif (skipped := _skip_span(text, index, char, found)) is not None:
             index = skipped
-        elif char == "`":
-            index = scan_code(text, index + 1, "`", found) + 1
-        elif char == "(":
-            depth += 1
-            index += 1
-        elif char == ")":
-            depth = max(depth - 1, 0)
+        elif char in "()":
+            depth = max(depth + (1 if char == "(" else -1), 0)
             index += 1
         else:
             index = _heredoc_head(text, index, char, pending)
@@ -86,21 +82,19 @@ def scan_code(text, index, stop, found):
 
 
 def _skip_span(text, index, char, found):
-    """scan_code の、index から読み飛ばす所(コメント・単一引用・二重引用・$( ))の次の位置。二重引用と $( ) の中は scan_code で
-    読む。どれでもなければ None。"""
+    """scan_code の、index から読み飛ばす所(コメント・単一引用・二重引用・$( )・`` `…` ``)の次の位置。単一引用とコメントのほかは、
+    中を scan_code で読む。どれでもなければ None。"""
     if char == "#" and comment_at(text, index):
-        end = text.find("\n", index)
-        index = len(text) if end < 0 else end
-    elif char == "'":
-        end = text.find("'", index + 1)
-        index = len(text) if end < 0 else end + 1
-    elif char == '"':
-        index = scan_double_quote(text, index, found) + 1
-    elif text.startswith("$(", index):
-        index = scan_code(text, index + 2, ")", found) + 1
-    else:
-        return None
-    return index
+        return find_or_end(text, "\n", index)
+    if char == "'":
+        return past(text, "'", index + 1)
+    if char == '"':
+        return scan_double_quote(text, index, found) + 1
+    if char == "`":
+        return scan_code(text, index + 1, "`", found) + 1
+    if text.startswith("$(", index):
+        return scan_code(text, index + 2, ")", found) + 1
+    return None
 
 
 def _heredoc_head(text, index, char, pending):

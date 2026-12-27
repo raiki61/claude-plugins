@@ -6,7 +6,8 @@ import re
 import shlex
 
 from coldread_lex import FUNCTION_BODY_HEADS, OP_CHARS, REDIRECT_OPS, RESERVED, TIME_PREFIXES, TIMED_HEADS
-from coldread_subst import _live, substitution_spans
+from coldread_subst import live_places, substitution_spans
+from gate_chars import quoted_chars
 
 
 # 展開される $ と `、字のままの $ を一時に退ける字(私用の領域の字)。語ごとに、どの $・` が展開されるかを運ぶ(mark_words)
@@ -31,16 +32,15 @@ def mark_words(norm, tokens):
 
     印が無い頃は、本文の値の $名前 と置換の頭をコマンド全体で見ていた。`for t in …; do gh api graphql -f query='mutation($t: ID!) …'
     -f t="$t"` の query は単一引用で字のままなのに、同じ名前が展開される所にも在るので読めない物と見て止め、`X=$((1+2)); gh pr comment
-    1 --body 'run $(npm bin)/x'` の本文は、ほかの語の $( の頭を含むので止めていた。印は、展開される $・`(_live と同じ見方)を
+    1 --body 'run $(npm bin)/x'` の本文は、ほかの語の $( の頭を含むので止めていた。印は、展開される $・`(live_places)を
     私用の字に替えた写しを同じ shlex に通して作る。替えるのは 1 字を 1 字にだけで、引用と区切りの字は替えないので語の切れ目は
     変わらない。それでも写しの語を元の字に戻して元の語と 1 つでも違えば、印を付けずに元の見方(全体で見る)に倒す。
     字のままの $ が後ろの字と $名前 の語を作りうるコマンド('$'S・"$"S。_DOLLAR_JOIN_RE)と、私用の字を元から含むコマンドも同じ。
     """
     if any(c in norm for c in (LIVE_DOLLAR, LIVE_TICK, HELD_DOLLAR)) or _DOLLAR_JOIN_RE.search(norm):
         return tokens
-    spots, in_dq = [], set()
-    _live(norm, lambda t, i: t[i] in "$`" and spots.append(i))
-    _live(norm, lambda t, i: t[i] == "$" and in_dq.add(i), where=('"',))
+    spots = [i for i in live_places(norm) if norm[i] in "$`"]
+    in_dq = {i for i in live_places(norm, where=('"',)) if norm[i] == "$"}
     if not spots or _quote_in_substitution(norm, spots, in_dq):
         return tokens
     chars = list(norm)
@@ -61,11 +61,11 @@ def mark_words(norm, tokens):
 
 
 def _quote_in_substitution(norm, spots, in_dq):
-    """二重引用の中で展開される $( ・ ${ と、`…` の中に引用符が在るか。在れば、bash が置換の中で引用を数え直す所を、_live・shlex は
+    """二重引用の中で展開される $( ・ ${ と、`…` の中に引用符が在るか。在れば、bash が置換の中で引用を数え直す所を、quoted_chars・shlex は
     外の引用の続きと読む(`"$(printf %s "'")"`・`"${X:-"'"}"`)ので、語の印が bash と食い違う。mark_words は印を付けずに全体で見る
     側へ倒す。in_dq は、二重引用の中で展開される $ の位置。
 
-    引用の外の $( と ${ の中は見ない。bash はその中の引用を外と同じに数え、_live・shlex も同じに読むので、印は食い違わない
+    引用の外の $( と ${ の中は見ない。bash はその中の引用を外と同じに数え、quoted_chars・shlex も同じに読むので、印は食い違わない
     (中で二重引用の中に置いた $( は、in_dq に入るのでここで見る)。前は引用の外の $( の中の引用符でも印を落とし、
     `id=$(gh api … --jq '.[0].node_id'); gh api graphql -f query='mutation($id: ID!) …' -f id="$id"` の単一引用の中の $id を
     展開される名前と見て止めた(印の無い見方に倒れた)。
@@ -186,30 +186,7 @@ def _paren_word(tok):
 
 def _quoted_parens(text):
     """text の、shlex が引用の中か \\ の後と読む ( ) の位置の並び。"""
-    out, i, quote = [], 0, None
-    while i < len(text):
-        c = text[i]
-        if quote == "'":
-            quote = _paren_in_quote(c, i, quote, out)
-        elif c == "\\":
-            if text[i + 1:i + 2] in ("(", ")"):
-                out.append(i + 1)
-            i += 1
-        elif quote == '"':
-            quote = _paren_in_quote(c, i, quote, out)
-        elif c in "'\"":
-            quote = c
-        i += 1
-    return out
-
-
-def _paren_in_quote(c, i, quote, out):
-    """_quoted_parens の、引用 quote(' か ")の中の字 c(位置 i)の読み。( ) なら位置を out に積む。後ろの引用の状態(閉じれば None)を返す。"""
-    if c == quote:
-        return None
-    if c in "()":
-        out.append(i)
-    return quote
+    return [i for i, quote in quoted_chars(text) if quote is not None and text[i] in "()"]
 
 
 def _mark_quoted_ops(text, tokens):
@@ -295,67 +272,73 @@ def _push_ops(tok, ops, depth):
     return depth
 
 
-def _close_command(cmds, cur, redirects, ops, depth):
-    """split_commands の、組み立て中の単純コマンドを cmds に閉じる手 → 次のコマンドの (語, リダイレクト, 前の区切り)。
-    語がまだ無ければ閉じる物が無く、リダイレクトと区切りは次の語のコマンドに残す。"""
-    if not cur:
-        return cur, redirects, ops
-    cmds.append(Simple(cur, redirects, ops, depth))
-    return [], [], []
-
-
 def split_commands(tokens):
     """演算子で区切った単純コマンド(Simple)の列。リダイレクトは引数列から除き、redirects に残す。
 
     区切りを残すのは、本文ファイルのパスを静的に解くとき(変数の代入・cd)に、前のコマンドの効果が
     gh まで届くか(; && 改行なら届く。| & ( ) は別のプロセスなので届かない)を見るため。
     """
-    cmds, cur, redirects, ops, depth, cmd_depth, i = [], [], [], [], 0, 0, 0
-    while i < len(tokens):
-        tok = tokens[i]
-        if tok and all(c in OP_CHARS for c in tok):
+    return _Splitter().run(tokens)
+
+
+class _Splitter:
+    """split_commands の 1 回の読み。閉じた単純コマンドの列(cmds)と、組み立て中のコマンドの語・リダイレクト・前の区切りと、
+    括弧の深さ(depth は今、cmd_depth は組み立て中のコマンドの頭)を持つ。"""
+
+    def __init__(self):
+        self.cmds, self.cur, self.redirects, self.ops = [], [], [], []
+        self.depth = self.cmd_depth = 0
+
+    def run(self, tokens):
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
             if tok in REDIRECT_OPS:
-                i = _take_redirect(tokens, i, tok, cur, redirects)
+                i = self._on_redirect(tokens, i, tok)
                 continue
-            # ; | & && || 改行 () は単純コマンドの区切り。shlex は続いた区切りを 1 語にする(`);`)ので演算子に割る
-            cur, redirects, ops = _close_command(cmds, cur, redirects, ops, cmd_depth)
-            depth = _push_ops(tok, ops, depth)
+            if tok and all(c in OP_CHARS for c in tok):
+                # ; | & && || 改行 () は単純コマンドの区切り。shlex は続いた区切りを 1 語にする(`);`)ので演算子に割る
+                self._close()
+                self.depth = _push_ops(tok, self.ops, self.depth)
+            else:
+                self._on_word(tok)
             i += 1
-            continue
+        self._close()
+        return self.cmds
+
+    def _close(self):
+        """組み立て中の単純コマンドを閉じる。語がまだ無ければ閉じる物が無く、リダイレクトと区切りは次の語のコマンドに残す。"""
+        if self.cur:
+            self.cmds.append(Simple(self.cur, self.redirects, self.ops, self.cmd_depth))
+            self.cur, self.redirects, self.ops = [], [], []
+
+    def _on_word(self, tok):
         # 予約語はコマンド位置(蓄積中の単純コマンドが空)でだけ読み飛ばす。ここで捌くのは、
         # 同じ意味の `( gh … )` が `(` の区切りとして既に通っていたのに `{ gh …; }` は
         # 抜ける、という非対称を構成として消すため。gh_calls と wants_skip の両方が
         # simple_commands を通るので、表の読者が増えても片方だけ外れることが起きない。
         # 全トークンから除いてはいけない——`--body do` の本文が空になる(実測)。
-        brk = head_break(cur, tok)
+        brk = head_break(self.cur, tok)
         if brk == "time":
-            cur = []   # `time { gh …; }` の `time` は予約語で、後ろの予約語からがコマンド(前の区切りは後ろのコマンドに残す)
+            self.cur = []   # `time { gh …; }` の `time` は予約語で、後ろの予約語からがコマンド(前の区切りは後ろのコマンドに残す)
         elif brk == "function":
-            # `function f { gh …; }` の `function f` は 1 つのコマンド
-            cur, redirects, ops = _close_command(cmds, cur, redirects, ops, cmd_depth)
-        if not cur and tok in RESERVED:
-            i += 1
-            continue
-        if not cur:
-            cmd_depth = depth
-        cur.append(tok)
-        i += 1
-    _close_command(cmds, cur, redirects, ops, cmd_depth)
-    return cmds
+            self._close()   # `function f { gh …; }` の `function f` は 1 つのコマンド
+        if not self.cur:
+            if tok in RESERVED:
+                return
+            self.cmd_depth = self.depth
+        self.cur.append(tok)
 
-
-def _take_redirect(tokens, i, tok, cur, redirects):
-    """split_commands の、i のリダイレクトの演算子 tok の読み。行き先と組にして redirects に積み(先行の fd 番号は cur から外す)、
-    次に読む位置を返す。"""
-    # 2>&1 の 2 のような先行 fd 番号はリダイレクトの一部で、引数ではない
-    if cur and cur[-1].isdigit():
-        cur.pop()
-    redirects.append((tok, tokens[i + 1] if i + 1 < len(tokens) else ""))
-    # 行き先のプロセス置換(`< <(…)`・`> >(…)`)は、ふつう tokenize が 1 語に留める(中は analyze が別に読む)。閉じる所を
-    # 言い切れずに shlex が `<(` を区切りに割ったときは、演算子だけを読み飛ばし、`(` をサブシェルの開きに数える。
-    # 前は `<(` ごと読み飛ばして中の語を外のコマンドの引数にし、`cat < <(gh pr comment 1 --body-file x.md)` の gh を見落とした
-    i += 1 if procsub_split(tokens[i + 1:i + 2]) else 2
-    return i
+    def _on_redirect(self, tokens, i, tok):
+        """i のリダイレクトの演算子 tok。行き先と組にして積み(先行の fd 番号は引数から外す)、次に読む位置を返す。"""
+        # 2>&1 の 2 のような先行 fd 番号はリダイレクトの一部で、引数ではない
+        if self.cur and self.cur[-1].isdigit():
+            self.cur.pop()
+        self.redirects.append((tok, tokens[i + 1] if i + 1 < len(tokens) else ""))
+        # 行き先のプロセス置換(`< <(…)`・`> >(…)`)は、ふつう tokenize が 1 語に留める(中は analyze が別に読む)。閉じる所を
+        # 言い切れずに shlex が `<(` を区切りに割ったときは、演算子だけを読み飛ばし、`(` をサブシェルの開きに数える。
+        # 前は `<(` ごと読み飛ばして中の語を外のコマンドの引数にし、`cat < <(gh pr comment 1 --body-file x.md)` の gh を見落とした
+        return i + (1 if procsub_split(tokens[i + 1:i + 2]) else 2)
 
 
 def simple_commands(tokens):

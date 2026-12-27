@@ -1,0 +1,46 @@
+r"""シェルの字を 1 字ずつ読む部品(coldread_*・searchgate_*・waitgate_*)が共有する、字の位置の探し。シェルの文法も、ゲートの決まりも
+持たない。
+
+どれも、見つからなければ文字列の長さを返す(閉じない引用と、行の終わりの無い最後の行は、残りの全部を中身と読む)。見つかったかで
+分ける呼び手は、答えを文字列の長さと比べる。
+"""
+
+__all__ = ["find_or_end", "past", "quoted_chars", "unescaped"]
+
+
+def find_or_end(text, what, start):
+    """start から後の、最初の what の位置。無ければ文字列の長さ。"""
+    found = text.find(what, start)
+    return len(text) if found < 0 else found
+
+
+def past(text, what, start):
+    """start から後の、最初の what の次の位置。無ければ文字列の長さ。"""
+    return min(find_or_end(text, what, start) + len(what), len(text))
+
+
+def unescaped(text, char, start):
+    r"""start から後の、\ で引用していない最初の char の位置。無ければ文字列の長さ。start の字は引用していないと見る。"""
+    i, n = start, len(text)
+    while i < n and text[i] != char:
+        i += 2 if text[i] == "\\" else 1
+    return min(i, n)
+
+
+def quoted_chars(text):
+    r"""text の字を左から (位置, 引用) の組で渡す。引用は、外なら None、'…' か "…" の中ならその引用符、\ の後の字なら "\\"。
+    引用符と \ の字そのものは渡さない。引用の中の置換は数え直さず、"…" の中の字と読む。"""
+    i, quote, n = 0, None, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\" and quote != "'":
+            i += 1
+            if i < n:
+                yield i, "\\"
+        elif c == quote:
+            quote = None
+        elif quote is None and c in "'\"":
+            quote = c
+        else:
+            yield i, quote
+        i += 1

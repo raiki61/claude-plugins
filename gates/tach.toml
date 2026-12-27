@@ -88,6 +88,11 @@ depends_on = []
 path = "gate_shell"
 depends_on = ["vendor.claude_auth"]
 
+# シェルの字の位置の探し（閉じる字・行の終わり・引用の中か）。coldread_*・searchgate_*・waitgate_* の字の読みが共有し、文法も決まりも持たない
+[[modules]]
+path = "gate_chars"
+depends_on = []
+
 # ---- coldread-gate.py の部品。並びは読む向きの順で、後ろの物は前の物だけを読む（循環しない） ----
 
 # OS のファイルと git の扱い（ロック・原子的な書き込み・控えと記録の読み書き・git の呼び方）。ゲートの決まりを持たない
@@ -108,22 +113,22 @@ depends_on = []
 # $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け
 [[modules]]
 path = "coldread_subst"
-depends_on = ["coldread_lex"]
+depends_on = ["gate_chars", "coldread_lex"]
 
 # ヒアドキュメントの盾（本文を印に替える）と $'…' の書き直し
 [[modules]]
 path = "coldread_shield"
-depends_on = ["coldread_lex"]
+depends_on = ["gate_chars", "coldread_lex"]
 
 # 行継続と注釈の除去と、盾と合わせた前処理の口（prepare）
 [[modules]]
 path = "coldread_normalize"
-depends_on = ["coldread_lex", "coldread_subst", "coldread_shield"]
+depends_on = ["gate_chars", "coldread_lex", "coldread_subst", "coldread_shield"]
 
 # トークン化と単純コマンドへの区切り
 [[modules]]
 path = "coldread_shell"
-depends_on = ["coldread_lex", "coldread_subst"]
+depends_on = ["gate_chars", "coldread_lex", "coldread_subst"]
 
 # works-dispatch の結果報告（--deliver）の読み（持ち主への問いの取り出し・送った本文の鍵）
 [[modules]]
@@ -364,7 +369,7 @@ depends_on = []
 # コマンドの字の読み(置換の中身・引用したヒアドキュメントの本文を除く)
 [[modules]]
 path = "searchgate_text"
-depends_on = ["searchgate_limits"]
+depends_on = ["gate_chars", "searchgate_limits"]
 
 # 探すツールごとの引数の読み
 [[modules]]
@@ -396,12 +401,12 @@ depends_on = []
 # 引用符・括弧・バッククォート・ヒアドキュメントの閉じの位置
 [[modules]]
 path = "waitgate_ends"
-depends_on = ["waitgate_flags"]
+depends_on = ["gate_chars", "waitgate_flags"]
 
 # コメントの始まりの # の見分け(comment_at・hash_kinds)
 [[modules]]
 path = "waitgate_hash"
-depends_on = ["waitgate_flags", "waitgate_ends"]
+depends_on = ["gate_chars", "waitgate_flags", "waitgate_ends"]
 
 # 中身をシェルが走らせる形の見分け(bash -c・eval・bash <<EOF)
 [[modules]]
@@ -411,9 +416,9 @@ depends_on = []
 # ヒアドキュメントの中身を外す(drop_heredoc_bodies)
 [[modules]]
 path = "waitgate_heredoc"
-depends_on = ["waitgate_ends", "waitgate_hash", "waitgate_shells"]
+depends_on = ["gate_chars", "waitgate_ends", "waitgate_hash", "waitgate_shells"]
 
 # 字の読みの口(シェルが走らせる所だけを取り出す executed_text。迷う所は waitgate_flags の旗で読み方を選ぶ)
 [[modules]]
 path = "waitgate_text"
-depends_on = ["waitgate_ends", "waitgate_hash", "waitgate_shells", "waitgate_heredoc"]
+depends_on = ["gate_chars", "waitgate_ends", "waitgate_hash", "waitgate_shells", "waitgate_heredoc"]
