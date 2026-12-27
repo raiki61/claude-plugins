@@ -15,13 +15,53 @@ import landafter
 import landgate
 import landplace
 import landtidy
-from landtypes import Moved, Pushed, Shrunk, Stopped, Untied
 
 if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Sequence
     import landing
     from batchtypes import BatchRow, TicketFacts
-    from landtypes import AdoptStep, BatchEnd
+    from landtypes import AdoptStep
+
+
+# 束を 1 回回した結末（landbatch._batch_once）。結末ごとに要る値だけを持つ
+@dataclasses.dataclass(frozen=True)
+class Pushed:
+    """束をメインブランチへ push し終えた。"""
+
+    candidate: str
+    ref: str | None   # ゲートのブランチ
+    kept: list[TicketFacts]   # 乗せた札
+
+
+@dataclasses.dataclass(frozen=True)
+class Untied:
+    """束にしないか、赤でほどいた。束ね役 1 本を先頭 head で回す。"""
+
+    head: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Shrunk:
+    """ゲートの間に乗る札が抜けた。残す札 riders で束を作り直す。"""
+
+    riders: list[TicketFacts]
+
+
+@dataclasses.dataclass(frozen=True)
+class Moved:
+    """ゲートの間にメインブランチが tip へ進んだ。"""
+
+    tip: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Stopped:
+    """終わりの値 code で止める。"""
+
+    code: int
+
+
+BatchEnd = Pushed | Untied | Shrunk | Moved | Stopped
 
 
 def _look(run: landing.Run, base: str, only: Collection[str] | None = None) -> list[TicketFacts]:

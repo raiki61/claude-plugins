@@ -95,11 +95,6 @@ depends_on = []
 path = "known_keys"
 depends_on = []
 
-# 束の回の結末（landbatch が作って読む。ほかの *types は型の検査だけが読むので、置き場に書かない）
-[[modules]]
-path = "landtypes"
-depends_on = []
-
 [[modules]]
 path = "limits_entry"
 depends_on = []
@@ -834,7 +829,7 @@ depends_on = ["nodes.land", "prcheck"]
 
 [[modules]]
 path = "landbatch"
-depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "landtypes", "nodes.batch", "nodes.land", "nodes.landcheck",
+depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land", "nodes.landcheck",
     "nodes.landqueue", "nodes.landrebase"]
 
 # 段 14

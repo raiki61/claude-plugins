@@ -239,6 +239,6 @@ def main(since: str | None, until: str | None, as_json: bool = False, home: str 
     none_added: OutcomeCount = {"recorded": 0, "duplicates": 0}
     written = rentx.outcome(rows) if rows else none_added
     why = next((x.why for x in (records, written) if isinstance(x, Refused)), None)
-    got["outcomes"] = {**(none_added if isinstance(written, Refused) else written), "keyless": keyless, "why": why}
+    got["outcomes"] = {**(none_added if isinstance(written, Refused) or not written else written), "keyless": keyless, "why": why}
     print(json.dumps(got, ensure_ascii=False, indent=1) if as_json else render(got))
     return 0

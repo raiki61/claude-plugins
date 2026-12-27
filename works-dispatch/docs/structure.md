@@ -22,7 +22,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 外への口  ports（束ね役）  herdr（+ _call _argv）  claudex（+ _talk _proc _trust _price _hook _screen）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
-下回り  kit/（使い回せる部品。cmdrun  filex  procx  py311  timex）  jsonio  config  known_keys  installed
+下回り  kit/（使い回せる部品。cmdrun  filex  outcome  procx  py311  timex）  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
 写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
@@ -267,6 +267,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `kit/` — 使い回せる部品の置き場（ライブラリの元。tach では 1 つのモジュール）。標準ライブラリだけを読み、works-dispatch の言葉（部署・会社の形・タスク）を知らない物だけを置く。使う側は `from kit import filex` の形で読み、各モジュールの `__all__` に在る名前だけを使う。2 つ目のプラグインが同じ関数を要るときに、リポジトリの `libs/` へ切り出す（docs/standards/shared-libraries.md の決まり 1）。
   - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
   - `kit/filex.py` — ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・終わりだけの読み（`tail`）・パスの比べ（`same`・`inside`・`folded`）。
+  - `kit/outcome.py` — 値を返せないときに、値の代わりに返す訳の型 `Refused`。値か訳のどちらか 1 つだけを返す関数の返り値の型は、組でなく `値の型 | Refused` にする。
   - `kit/procx.py` — ほかの処理が居るか（`alive`）と、コマンドの並びをシェルに打てる字にする `command_text`。外のコマンドは起動しない（起動は `cmdrun`）。
   - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。フックの入口（`prcheck_hook.py` を除く）が一番先に読み、ImportError を受けたら、会話を止めない終了の値で終わる。`tomllib`（3.11 から）を使う部品は後で読むので、ここで確かめないと途中で落ちる。
   - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。
@@ -277,7 +278,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 ### 芯（`taskcore/`）
 
-- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`viewtypes.py`（ログの行と、射影が出す辞書の型）・`pagetypes.py`（`--board` のページの JSON の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
+- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`ids.py`（タスク番号・会話の id・ペインの id の型。実行時は字で、型の検査だけが別の物として見る）・`wordtypes.py`（行の種類・状態・結末の、決まった字の型）・`viewtypes.py`（ログの行と、射影が出す辞書の型）・`pagetypes.py`（`--board` のページの JSON の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
 
 ### 値の形（`*types.py`）
 
