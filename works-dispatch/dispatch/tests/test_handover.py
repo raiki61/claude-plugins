@@ -162,6 +162,7 @@ class Handover(unittest.TestCase):
         self.queue("q1")
         wakequeue.edit(wakequeue.find(self.inbox, "q1"), lambda now: {**now, "marks": {**now["marks"], "boss-inbox": theirs}})
         provision.mark(self.src, self.src, {deliver.PARKED: json.dumps([{"id": "p1", "boss-inbox": self.inbox}])}, self.g)
+        self.ports.now = lambda: 3.0   # 引き継ぎは、頼んだ後
         self.run_handover(0)
         rows = self.rows()
         tasks = ledger.build(ledger.merge(rows))["tasks"]
@@ -293,6 +294,7 @@ class Handover(unittest.TestCase):
             self.run_handover(0)
         self.assertEqual(seen, ["q1", "q2"])
         self.assertEqual([(q["id"], q["added"]) for q in wakequeue.queued(self.inbox, self.office_place)], [("q2", ["足し"])])
+        self.assertEqual([r["id"] for r in self.rows(handover.INHERITED)], ["q2"])   # 移さなかった q1 を後継の物と書かない
         self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
 
     def run_handover(self, code):

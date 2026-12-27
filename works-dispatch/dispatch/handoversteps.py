@@ -176,13 +176,18 @@ class Steps:
         out = []
         hid, inbox, heir = self.begun.id, self.company.inbox, self.heir
         # 5. 順番待ちを移す。1 件ずつ、宛先を書き直してから rename で後継の順番待ちへ移す（件はいつもどちらか 1 か所にだけ在るので、
-        #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの知らせの行は移す前に書き、引き継ぎの id で 2 度書かない
+        #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの行は、順番待ちの錠の中で件がまだ在ると分かってから、
+        #    移す前に書く（ほかが取った件を後継の物と書かず、書いた後に落ちても打ち直しが移す）。引き継ぎの id で 2 度書かない
         fresh = orders.FRESH if (heir.role or {}).get("context") == orders.NEW else None
         logged = ho.logged(records, wake.QUEUED, hid)
+
+        def to_heir(now):
+            marks = now.get("marks") or {}
+            if now["id"] not in logged:
+                deliver.log(inbox, {**wake.notice(heir.address, wake.QUEUED, wake.Letter(now["id"], now.get("file"), None), self.ports.now()), ho.KIND: hid})
+            self._log_inherited(now["id"], marks.get("boss-inbox"), records)
+            return {**now, "to": heir.address, "marks": {**marks, "fresh": fresh}}
         for q in self.prev.queued(inbox):
-            if q["id"] not in logged:
-                deliver.log(inbox, {**wake.notice(heir.address, wake.QUEUED, wake.Letter(q["id"], q.get("file"), None), self.ports.now()), ho.KIND: hid})
-            self._log_inherited(q["id"], (q.get("marks") or {}).get("boss-inbox"), records)
-            moved = wakequeue.move(q, inbox, heir.place, lambda now: {**now, "to": heir.address, "marks": {**(now.get("marks") or {}), "fresh": fresh}})
+            moved = wakequeue.move(q, inbox, heir.place, to_heir)
             out.append(f"- 順番待ちの {q['id']} を移した" if moved else f"- 順番待ちの {q['id']} は、移す前にほかが取ったか中止したので移さない")
         return out
