@@ -276,32 +276,33 @@ def handed_over(inbox, attrs, top=None):
             for q in r.get("holders") or [] if isinstance(q, dict) and q.get("ask")}
 
 
+def _asked_since(rows, attrs, cwd):
+    """行の並び rows のうち、この部署が今のタスク（attrs の ask）を受けてから出したタスクの番号の並び。cause が今のタスクの物（結果報告の前に
+    出した物）と、cause が無く、今のタスクを結果報告した後に出した物（--ask は結果報告の後には cause を書かない。cause_of）。"""
+    ask = attrs.get("ask")
+    # 今のタスクを結果報告した時（結果報告の行は依頼元の受信箱に在る）。cause の無いタスクは、この時より後に出した物だけ数える
+    after = min((r.get("at") or 0 for r in rows if states.is_report(r) and r["ask"] == ask), default=None)
+
+    def of_this(r):
+        return r.get("cause") == ask or "cause" in r and r["cause"] is None and after is not None and (r.get("at") or 0) >= after
+    return [r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and not isinstance(r.get("to"), str)
+            and of_this(r) and asked_here(r, attrs, cwd)]
+
+
 def handed_open(common, attrs, cwd, g=gitx):
-    """この部署が今のタスク（attrs の ask）を受けてから出したタスクのうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（todoview.awaited）の
+    """この部署が今のタスク（attrs の ask）を受けてから出したタスク（_asked_since）のうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（todoview.awaited）の
     タスク番号の並び。返事（結果報告）が来ても、返事の未解決の質問の担当者のタスクが終わっていなければ答えは出ていない（--todo にも開いているタスクとして出る）。
     入れられない訳を別のタスクに預けた部署（--land を窓口や段取りに依頼し、その返事が「持ち主の回答待ち」の番号を担当者に書いて返った形）を、
     預けた先の答えが出るまで差し戻さないのに使う（2026-10-19 に my_notes の写しの部署が、段取りに預けた後も 3 回差し戻された。
-    タスク番号 2a2001）。出したタスクは、タスクの行の cause が今のタスクの物（結果報告の前に出した物）と、cause が無く、今のタスクを結果報告した後に出した物
-    （--ask は結果報告の後には cause を書かない。cause_of）。前のタスクを受けていた間に出した物と、ほかの部署のタスクは数えない。
+    タスク番号 2a2001）。前のタスクを受けていた間に出した物と、ほかの部署のタスクは数えない。
     会社をまたいでログをたどるので、ブランチが入っていないときだけ呼び、ローカルの受信箱に出したタスクが無ければたどらない。"""
-    ask = attrs.get("ask")
-
-    def mine(rows):
-        # 今のタスクを結果報告した時（結果報告の行は依頼元の受信箱に在る）。cause の無いタスクは、この時より後に出した物だけ数える
-        done = [r.get("at") or 0 for r in rows if states.is_report(r) and r["ask"] == ask]
-        after = min(done) if done else None
-        return [r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and not isinstance(r.get("to"), str)
-                and (r.get("cause") == ask or "cause" in r and r["cause"] is None and after is not None and (r.get("at") or 0) >= after)
-                and asked_here(r, attrs, cwd)]
-
     # ローカルと依頼元の受信箱だけで出したタスクが無ければ、会社をまたいでたどらない
     starts = [x for x in deliver.place_inboxes(common, attrs) if os.path.isdir(x)]
-    if not mine(ledger.merge(*[deliver.records(x) for x in starts])):
+    if not _asked_since(ledger.merge(*[deliver.records(x) for x in starts]), attrs, cwd):
         return []
     _, rows = todo.inboxes_from(starts, g.common_dir)
-    got = mine(rows)
     view = ledger.build(rows, questions_of=todo.questions, reminders=remind.project(rows))
-    return [i for i in dict.fromkeys(got) if todoview.awaited(view, i)]
+    return [i for i in dict.fromkeys(_asked_since(rows, attrs, cwd)) if todoview.awaited(view, i)]
 
 
 def landed(cwd, main, attrs, g=gitx, gh=ghx):

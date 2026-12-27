@@ -233,6 +233,21 @@ def _note_bad_request(tid, body):
     return None
 
 
+def _bad_task(body):
+    """足すタスクの本文 body の、形の合わない訳。合っていれば None。"""
+    if not (_text(body.get("to")) and _text(body.get("title")) and _text(body.get("text"), empty=True)):
+        return "to・title・text（字）が要る"
+    if "\n" in body["title"] or len(body["title"]) > TITLE_MAX:
+        return f"title は 1 行で {TITLE_MAX} 字まで"
+    if not (_opt_str(body, "under") and _opt_str(body, "area")) or not isinstance(body.get("single", False), bool):
+        return "under・area は字、single は真偽"
+    if body.get("assignee") is not None and not FULL_NAME_RE.match(str(body["assignee"])):
+        return "assignee は <トークンの名前か local>/<取り手> の形（[a-z0-9._-] の 1〜64 字）"
+    if body.get("id") is not None and not ID_RE.match(str(body["id"])):
+        return "id は YYYYMMDD-HHMMSS-<16 進の 6 字> の形"
+    return None
+
+
 class Core:
     """受け口の層の本体。ask(req, check) は値を返す入口（check が真なら検査だけ）で、{"rc", "said", "id"〔届いた先のタスク番号〕,
     "status"} を返す。note(req)・settle(req) は {"rc", "said", ...}。inbox_for(タスク番号) は (受けた会社の受信箱, 頼んだ会社の受信箱)
@@ -248,16 +263,9 @@ class Core:
 
     def add_task(self, body, who, via="api"):
         """POST /api/v1/tasks。(状態の番号, 答えの辞書)。"""
-        if not (_text(body.get("to")) and _text(body.get("title")) and _text(body.get("text"), empty=True)):
-            return 400, {"reason": "bad_request", "said": "to・title・text（字）が要る"}
-        if "\n" in body["title"] or len(body["title"]) > TITLE_MAX:
-            return 400, {"reason": "bad_request", "said": f"title は 1 行で {TITLE_MAX} 字まで"}
-        if not (_opt_str(body, "under") and _opt_str(body, "area")) or not isinstance(body.get("single", False), bool):
-            return 400, {"reason": "bad_request", "said": "under・area は字、single は真偽"}
-        if body.get("assignee") is not None and not FULL_NAME_RE.match(str(body["assignee"])):
-            return 400, {"reason": "bad_request", "said": "assignee は <トークンの名前か local>/<取り手> の形（[a-z0-9._-] の 1〜64 字）"}
-        if body.get("id") is not None and not ID_RE.match(str(body["id"])):
-            return 400, {"reason": "bad_request", "said": "id は YYYYMMDD-HHMMSS-<16 進の 6 字> の形"}
+        bad = _bad_task(body)
+        if bad:
+            return 400, {"reason": "bad_request", "said": bad}
         fields = {k: body.get(k) for k in ("to", "title", "text", "under", "area", "single", "assignee")}
         tid = body.get("id") or inboxio.new_id(self.now())
         dig = _digest(fields, who)

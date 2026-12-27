@@ -87,25 +87,34 @@ def _rows(raw, key):
     return got if isinstance(got, list) else []
 
 
+def _notes(where, table, row):
+    """表 row（known_keys の表の名前 table）の、知らない鍵と外した鍵の注記の並び。"""
+    return [say(where, k, g) for k, g in odd(table, row)]
+
+
+def _entry(path, table, i, row):
+    """並びの表の i 件目の、注記に書く場所（`<path>: roles[0]（調べ）`）。"""
+    named = isinstance(row, dict) and isinstance(row.get("name"), str)
+    return f"{path}: {table}[{i}]" + (f"（{row['name']}）" if named else "")
+
+
 def company(raw, path):
     """会社の形の全部の表の、知らない鍵と外した鍵の注記の並び。形の違う表（並びのはずが表など）は、読む側が problems に書くのでここでは見ない。"""
-    out = [say(path, k, g) for k, g in odd("", raw)]
+    out = _notes(path, "", raw)
     for i, r in enumerate(_rows(raw, "roles")):
-        name = f"（{r['name']}）" if isinstance(r, dict) and isinstance(r.get("name"), str) else ""
-        out += [say(f"{path}: roles[{i}]{name}", k, g) for k, g in odd("roles", r)]
+        where = _entry(path, "roles", i, r)
+        out += _notes(where, "roles", r)
         for j, t in enumerate(_rows(r, "tools") if isinstance(r, dict) else []):
-            out += [say(f"{path}: roles[{i}]{name} の tools[{j}]", k, g) for k, g in odd("roles.tools", t)]
+            out += _notes(f"{where} の tools[{j}]", "roles.tools", t)
     for i, s in enumerate(_rows(raw, "skills")):
-        name = f"（{s['name']}）" if isinstance(s, dict) and isinstance(s.get("name"), str) else ""
-        out += [say(f"{path}: skills[{i}]{name}", k, g) for k, g in odd("skills", s)]
-        if isinstance(s, dict):
-            out += [say(f"{path}: skills[{i}]{name} の start", k, g) for k, g in odd("skills.start", s.get("start"))]
+        where = _entry(path, "skills", i, s)
+        out += _notes(where, "skills", s) + (_notes(f"{where} の start", "skills.start", s.get("start")) if isinstance(s, dict) else [])
     out += land(raw.get("land"), path)
     task = raw.get("task")
     if isinstance(task, dict):
-        out += [say(f"{path}: task", k, g) for k, g in odd("task", task)]
+        out += _notes(f"{path}: task", "task", task)
         for i, x in enumerate(_rows(task, "after")):
-            out += [say(f"{path}: task.after[{i}]", k, g) for k, g in odd("task.after", x)]
+            out += _notes(f"{path}: task.after[{i}]", "task.after", x)
     return out
 
 

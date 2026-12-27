@@ -15,6 +15,7 @@
 """
 
 import argparse
+import collections
 import contextlib
 import io
 import json
@@ -236,45 +237,50 @@ def call(a, ports, cwd, task):
     return rc
 
 
+def _tool_rows(shape, skills, records):
+    """会社の形 shape の役のツールの行（--tree に出す）。外れの回数は受信箱のログ records の kind miss の行で数える。"""
+    misses = collections.Counter((r.get("role"), r.get("tool")) for r in records if r.get("kind") == "miss")
+    return [{"role": r["name"], "name": t["name"], "title": t["title"], "fallback_role": t["fallback_role"],
+             "machine": r["machine"], "misses": misses[(r["name"], t["name"])],
+             "account": _fallback_account(shape, skills, t["fallback_role"])}
+            for r in shape["roles"].values() for t in r["tools"]]
+
+
+def _annotate_dept(d, inbox, here, now):
+    """部署の行 d に、順番待ちと今の形を足す（annotate）。here は部署の git ディレクトリ（受信箱が無ければ None）。"""
+    attrs = d.get("attrs") or {}
+    d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
+    d["queue_dir"] = wakequeue.queue_dir(inbox, here) if here else None
+    d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(inbox, here, d), "talk_away": d.get("talk_away"), "queue": d["queue"]})
+    d["no_talk_id"] = bool(attrs.get("role")) and not d.get("head_office") and not attrs.get("session")
+    d["long_wait"] = wakestate.long_wait(inbox, here, attrs, now) if here else None
+    d["finish_stuck"] = wakestate.finish_stuck(inbox, here, attrs, now) if here else None
+
+
 def annotate(companies, settings, g):
     """--tree にタスク番号を足す: 会社ごとにツール（役・名前・title・外れの回数）を tools に、部署ごとに順番待ちの件数と置き場を queue・
     queue_dir に、部署の今の形（順番待ちが止まっているか・窓に会話が居ないか・受けたタスクを結果報告していないか。unstick.dept_state の
     (種類, 値)。窓に会話が居ないかは、先に置いた talk_away を見る）を dept_state に、部署の属性に会話の id（company.session）が無いかを
     no_talk_id に、裏の処理を残したターンの終わりから同じタスクのまま
     長く動いていないか（wakestate.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wakestate.finish_stuck）を
-    finish_stuck に。外れは受信箱のログの kind miss の行で数える。
+    finish_stuck に。
     会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）を health に。
     会社の形の役を読んで外した物（roleload.load の problems）を problems に足す。"""
     for c in companies:
         common = g.common_dir(c["root"])
-        inbox = deliver.inbox_of(common) if common else None
+        inbox = c["inbox"] = deliver.inbox_of(common) if common else None
         info = tree.read_info(c["root"], settings, g)
         shape = roleload.load(info["path"], info["text"])
         # 会社の形の役で外した物（回す先の無いツールなど）も注記に出す。外しただけでは --land の合図が黙って呼ばれなくなるため
         c["problems"] = c.get("problems", []) + [p for p in shape["problems"] if p not in c.get("problems", [])]
-        misses, records = {}, deliver.records(inbox) if inbox else []
-        for r in records:
-            if r.get("kind") == "miss":
-                misses[(r.get("role"), r.get("tool"))] = misses.get((r.get("role"), r.get("tool")), 0) + 1
-        c["tools"] = [{"role": r["name"], "name": t["name"], "title": t["title"], "fallback_role": t["fallback_role"],
-                       "machine": r["machine"], "misses": misses.get((r["name"], t["name"]), 0),
-                       "account": _fallback_account(shape, c.get("skills", []), t["fallback_role"])}
-                      for r in shape["roles"].values() for t in r["tools"]]
+        records = deliver.records(inbox) if inbox else []
+        c["tools"] = _tool_rows(shape, c.get("skills", []), records)
         tree.contacts(c, shape)   # 受ける仕事ごとの宛て方と窓口
-        c["inbox"] = inbox
         now = time.time()
         c["health"] = (health.inbox_notes(inbox, now) + health.due(c["skills"], records, now)
                        + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now) if common else []))
         for d in c["departments"]:
-            here = g.git_dir(d["path"]) if inbox else None
-            d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
-            d["queue_dir"] = wakequeue.queue_dir(inbox, here) if here else None
-            attrs = d.get("attrs") or {}
-            d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(inbox, here, d), "talk_away": d.get("talk_away"),
-                                                     "queue": d["queue"]})
-            d["no_talk_id"] = bool(attrs.get("role")) and not d.get("head_office") and not attrs.get("session")
-            d["long_wait"] = wakestate.long_wait(inbox, here, attrs, now) if here else None
-            d["finish_stuck"] = wakestate.finish_stuck(inbox, here, attrs, now) if here else None
+            _annotate_dept(d, inbox, g.git_dir(d["path"]) if inbox else None, now)
     asks_of(companies)
     return companies
 
