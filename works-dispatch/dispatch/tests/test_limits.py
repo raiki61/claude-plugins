@@ -159,8 +159,8 @@ class ProbeAll(unittest.TestCase):
         def fake_fetch(tok):
             asked.append(tok)
             return HEADERS if fetch is None else fetch(tok)
-        limits_probe.probe_all(accts, str(self.dir), {"HOME": "/h"}, NOW,
-                         token=token or (lambda user_config, explicit: (f"tok-{explicit or user_config}", "keychain")), fetch=fake_fetch)
+        limits_probe.probe_all(accts, str(self.dir), NOW,
+                               limits_probe.Asker({"HOME": "/h"}, token=token or (lambda user_config, explicit: (f"tok-{explicit or user_config}", "keychain")), ask=fake_fetch))
         return asked
 
     def test_every_account_is_probed_and_written_for_one_or_seven(self):
@@ -212,8 +212,9 @@ class ProbeAll(unittest.TestCase):
         (self.dir / "a0.json").write_text(json.dumps(fresh), encoding="utf-8")
         (self.dir / ".probe-a0").write_text(str(NOW), encoding="utf-8")
         asked = []
-        limits_probe.probe_all(accounts(1), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"),
-                         fetch=lambda tok: asked.append(tok) or HEADERS, force=True)
+        limits_probe.probe_all(accounts(1), self.dir, NOW,
+                               limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=lambda tok: asked.append(tok) or HEADERS),
+                               limits_probe.Scope(force=True))
         self.assertEqual(asked, ["tok"])
 
     def test_network_failure_is_logged(self):
@@ -229,26 +230,28 @@ class ProbeAll(unittest.TestCase):
 
         def down(tok):
             raise OSError("10 秒待っても応答が無い")
-        got = limits_probe.probe_all(accounts(2) + (config.Account("local", "c", None, None, False),), self.dir, {}, NOW,
-                               token=lambda c, e: ("tok", "x"), fetch=down)
+        got = limits_probe.probe_all(accounts(2) + (config.Account("local", "c", None, None, False),), self.dir, NOW,
+                                     limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=down))
         self.assertEqual(got["a0"], {"result": "fresh", "reason": None})
         self.assertEqual(got["a1"]["result"], "failed")
         self.assertIn("10 秒待っても応答が無い", got["a1"]["reason"])
         self.assertNotIn("local", got)   # 使用率の枠の無いアカウントは載せない
         # 待ちの間に投げ直さなかったアカウントも、前の失敗の訳を添えて failed にする（黙って古い控えで選ばせない）
-        again = limits_probe.probe_all(accounts(2), self.dir, {}, NOW + 60, token=lambda c, e: ("tok", "x"), fetch=lambda tok: HEADERS)
+        again = limits_probe.probe_all(accounts(2), self.dir, NOW + 60,
+                                       limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=lambda tok: HEADERS))
         self.assertEqual(again["a1"]["result"], "failed")
         self.assertIn("投げ直さない", again["a1"]["reason"])
         self.assertIn("10 秒待っても応答が無い", again["a1"]["reason"])
-        ok = limits_probe.probe_all(accounts(2), self.dir, {}, NOW + limits_probe.PROBE_RETRY_MIN * 60 + 1, token=lambda c, e: ("tok", "x"),
-                              fetch=lambda tok: HEADERS)
+        ok = limits_probe.probe_all(accounts(2), self.dir, NOW + limits_probe.PROBE_RETRY_MIN * 60 + 1,
+                                    limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=lambda tok: HEADERS))
         self.assertEqual(ok["a1"], {"result": "ok", "reason": None})
 
     def test_budget_stops_asking_the_rest_without_recording_a_failure(self):
         ticks = iter([0, 0, 31, 31])
         asked = []
-        got = limits_probe.probe_all(accounts(3), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"),
-                               fetch=lambda tok: asked.append(tok) or HEADERS, budget=30, clock=lambda: next(ticks))
+        got = limits_probe.probe_all(accounts(3), self.dir, NOW,
+                                     limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=lambda tok: asked.append(tok) or HEADERS),
+                                     limits_probe.Scope(budget=30, clock=lambda: next(ticks)))
         self.assertEqual(len(asked), 1)
         self.assertEqual(got["a0"]["result"], "ok")
         self.assertEqual([got[n]["result"] for n in ("a1", "a2")], ["over_budget", "over_budget"])
@@ -546,7 +549,7 @@ class Breakage(unittest.TestCase):
 
     def test_failed_probe_leaves_a_record_that_tree_and_the_tab_bar_show_until_it_works(self):
         down = {"content-type": "application/json", limits_probe.STATUS: "404", limits_probe.ERROR: "model not found"}
-        limits_probe.probe_all(accounts(1), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"), fetch=lambda tok: down)
+        limits_probe.probe_all(accounts(1), self.dir, NOW, limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=lambda tok: down))
         fail = limits_store.failure(self.dir, "a0")
         self.assertIn("HTTP 404", fail["reason"])
         self.assertIn("model not found", fail["reason"])
@@ -555,10 +558,12 @@ class Breakage(unittest.TestCase):
         self.assertIn("取り直し失敗", limits.render("a0", None, NOW, fail))
         # 待ちの間は投げ直さず、待ちの後に取れたら失敗の控えを消す
         asked = []
-        limits_probe.probe_all(accounts(1), self.dir, {}, NOW + 60, token=lambda c, e: ("tok", "x"), fetch=lambda tok: asked.append(tok) or HEADERS)
+        limits_probe.probe_all(accounts(1), self.dir, NOW + 60,
+                               limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=lambda tok: asked.append(tok) or HEADERS))
         self.assertEqual(asked, [])
         later = NOW + limits_probe.PROBE_RETRY_MIN * 60 + 1
-        limits_probe.probe_all(accounts(1), self.dir, {}, later, token=lambda c, e: ("tok", "x"), fetch=lambda tok: HEADERS)
+        limits_probe.probe_all(accounts(1), self.dir, later,
+                               limits_probe.Asker({}, token=lambda c, e: ("tok", "x"), ask=lambda tok: HEADERS))
         self.assertIsNone(limits_store.failure(self.dir, "a0"))
         self.assertTrue((self.dir / ".probe-a0").exists())
 

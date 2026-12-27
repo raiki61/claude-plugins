@@ -3,12 +3,14 @@
 タブバーの入口の写し（limits_tabbar.py）は持たない。タブバーから呼ぶ道が引くので、macOS 付属の Python 3.9 でも読める形で書く。
 """
 
+import dataclasses
 import datetime
 import http.client
 import json
 import pathlib
 import threading
 import time
+import typing
 import urllib.error
 import urllib.request
 
@@ -189,25 +191,50 @@ def file_token(path):
     return tok, f"token_file({path})"
 
 
-def _not_asked(d, name, now, force, budget, start, clock):
-    """問い合わせないアカウントの結果（probe_all の返りの 1 件）。問い合わせるなら None。"""
-    if not (force or need_probe(filex.read_dict(d / f"{name}.json"), now)):
-        return {"result": "fresh", "reason": None}
-    held = _held_back(d, name, now, force)
-    if held is not None:
-        return held
-    if budget is not None and clock() - start >= budget:
-        return {"result": "over_budget", "reason": f"取り直しの時間の上限 {budget:g} 秒を使い切ったので問い合わせていない"}
-    return None
+@dataclasses.dataclass(frozen=True)
+class Asker:
+    """API に使用率を問い合わせる口。token(user_config, explicit) は (トークン, 出どころ) か (None, 探した所) を返す鍵の探し方で、None なら環境 env の
+    下で vendor/claude_auth.py（正本 libs/claude-auth/claude_auth.py）の account_token を使う。ask(トークン) は問い合わせて応答ヘッダを返す（fetch）。"""
+
+    env: typing.Any
+    token: typing.Any = None
+    ask: typing.Callable = fetch
+
+    def find_token(self, user_config, explicit):
+        """アカウントの鍵を探す。(トークン, 出どころ) か (None, 探した所)。"""
+        if self.token is not None:
+            return self.token(user_config, explicit)
+        return claude_auth.account_token(user_config, probe_env(self.env), explicit)
 
 
-def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=False, budget=None, clock=time.monotonic):
-    """取り直しの要るアカウントだけ、順に問い合わせて控えを書く。失敗は probe.log に残し、黙って落とさない。
+@dataclasses.dataclass(frozen=True)
+class Scope:
+    """1 回の取り直しで、どこまで問い合わせるか。
     force は古さと試み直しの待ちを見ずに全部に問い合わせる（dispatch が、始める前と /catchup の後の今の値を取るのに使う）。
     budget は全体の時間の上限（秒）。使い切ったら、残りのアカウントには問い合わせない（失敗の控えも書かない。投げていないため）。
     1 回の問い合わせは fetch の FETCH_WAIT で切れるので、かかる時間は多くて budget + FETCH_WAIT と鍵の探しの分。None は上限なし。
     budget も期限を足さない決まり D5 の狭い例外（FETCH_WAIT の注記）で、打ち切るのは残りの問い合わせを投げることだけ。
-    clock は経った時間を測る時計（試験用）。
+    clock は経った時間を測る時計（試験用）。"""
+
+    force: bool = False
+    budget: typing.Any = None
+    clock: typing.Callable = time.monotonic
+
+
+def _not_asked(d, name, now, scope, start):
+    """問い合わせないアカウントの結果（probe_all の返りの 1 件）。問い合わせるなら None。start は取り直しを始めた時（scope.clock の値）。"""
+    if not (scope.force or need_probe(filex.read_dict(d / f"{name}.json"), now)):
+        return {"result": "fresh", "reason": None}
+    held = _held_back(d, name, now, scope.force)
+    if held is not None:
+        return held
+    if scope.budget is not None and scope.clock() - start >= scope.budget:
+        return {"result": "over_budget", "reason": f"取り直しの時間の上限 {scope.budget:g} 秒を使い切ったので問い合わせていない"}
+    return None
+
+
+def probe_all(accounts, limits_dir, now, asker, scope=Scope()):
+    """取り直しの要るアカウントだけ、順に問い合わせて（asker）控えを書く。失敗は probe.log に残し、黙って落とさない。どこまで問い合わせるかは scope。
 
     返すのは、使用率の枠の有るアカウントの名 → {"result": 結果, "reason": 訳か None}。結果は次のどれか。
     - "ok": 問い合わせて控えを書いた
@@ -216,22 +243,18 @@ def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=Fal
       失敗していて投げ直さなかったときも、前の失敗の訳を添えてこれにする
     - "over_budget": budget を使い切ったので問い合わせなかった
 
-    token(user_config, explicit) は (トークン, 出どころ) か (None, 探した所) を返す。既定は vendor/claude_auth.py（正本 libs/claude-auth/claude_auth.py）の account_token。
-    設定に token_file の有るアカウントは、先にそのファイルを読み（file_token）、読めなかったときだけ token で探す。
+    設定に token_file の有るアカウントは、先にそのファイルを読み（file_token）、読めなかったときだけ asker の鍵の探し方で探す。
     取れた時刻を .probe-<名前> に、失敗した時刻と訳を probe-failed-<名前>.json に残し、どちらからも PROBE_RETRY_MIN の間は投げ直さない。
     時刻は試みた後に書く。失敗は .probe-<名前> に書かない（取れたように見せない。--tree とタブバーが失敗を出す）。
     """
-    if token is None:
-        def token(user_config, explicit):
-            return claude_auth.account_token(user_config, probe_env(env), explicit)
     d = pathlib.Path(limits_dir)
     d.mkdir(parents=True, exist_ok=True)
-    start, out = clock(), {}
+    start, out = scope.clock(), {}
     for a in accounts:
         if not a.limits:
             continue
-        got = _not_asked(d, a.name, now, force, budget, start, clock)
-        out[a.name] = _probe_one(d, a, now, token, fetch) if got is None else got
+        got = _not_asked(d, a.name, now, scope, start)
+        out[a.name] = _probe_one(d, a, now, asker) if got is None else got
     return out
 
 
@@ -255,11 +278,11 @@ def _held_back(d, name, now, force):
     return None
 
 
-def _probe_one(d, a, now, token, fetch):
+def _probe_one(d, a, now, asker):
     """アカウント a に 1 回問い合わせて控えを書き、試みた時刻を残す（取れたら .probe-<名前>、失敗なら probe.log と probe-failed-<名前>.json）。
     返すのは probe_all の結果の 1 件（ok か failed）。"""
     stamp, failed = d / f".probe-{a.name}", d / limits_store.FAILED.format(a.name)
-    reason = _ask_usage(d, a, now, token, fetch)
+    reason = _ask_usage(d, a, now, asker)
     if reason:
         _log(d, f"{a.name}: {reason}")
         limits_store.write_json(failed, {"at": now, "reason": reason})
@@ -272,16 +295,16 @@ def _probe_one(d, a, now, token, fetch):
     return {"result": "ok", "reason": None}
 
 
-def _ask_usage(d, a, now, token, fetch):
+def _ask_usage(d, a, now, asker):
     """鍵を探して API に問い合わせ、取れた使用率を控え（<名前>.json）に書く。取れなければ訳を返す（取れたら None）。"""
     tok, note = file_token(a.token_file) if a.token_file else (None, "")
     if not tok:
-        tok, found = token(a.config_dir, a.keychain_service)
+        tok, found = asker.find_token(a.config_dir, a.keychain_service)
         note = f"{note}、{found}" if note else found
     if not tok:
         return f"鍵が無い: {note}"
     try:
-        headers = fetch(tok)
+        headers = asker.ask(tok)
     except (OSError, http.client.HTTPException) as e:
         return f"通信に失敗（プロキシの設定か通信断）: {e!r}"
     snap = from_headers(headers, now)

@@ -49,11 +49,13 @@ class MoveFront(MoveWorld, unittest.TestCase):
         place = self.g.git_dir(self.place)
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):
-            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE + 1, log)
+            wakestate.waiting_note(self.inbox, place,
+                                   wakestate.EndedTurn("s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE + 1, log))
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
             self.assertEqual(rc, movelaunch.NOT_NOW, out)
             self.assertNotIn("/exit", self.typed_lines())
-            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE, log)
+            wakestate.waiting_note(self.inbox, place,
+                                   wakestate.EndedTurn("s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE, log))
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
         self.assertEqual(rc, 0, out)
         self.assertIn("/exit", self.typed_lines())

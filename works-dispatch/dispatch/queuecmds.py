@@ -113,14 +113,14 @@ def _take_locked(a, ports, cwd, common, inbox, place_dir):
     # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは取らない
     import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
     root = gitx.root_of(common)
-    boxes = [inbox, (item.get("marks") or {}).get("boss-inbox")]
-    answer, stamp, why = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), boxes, ports.git, ports.env)
+    book = taskclaim.Book([inbox, (item.get("marks") or {}).get("boss-inbox")], ports.git, ports.env)
+    answer, stamp, why = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), book)
     if answer == taskclaim.HELD:
         print(f"止めた: {why}")
         return 1
     if not wakequeue.pull(item):
         print("\n".join([f"止めた: タスク番号 {a.take} はほかが先に取った"]
-                        + [f"注記: {x}" for x in [answer == taskclaim.TAKEN and taskclaim.release(stamp, boxes, ports.git, ports.env)] if x]))
+                        + [f"注記: {x}" for x in [answer == taskclaim.TAKEN and taskclaim.release(stamp, book)] if x]))
         return 2
     provision.mark(cwd, root, {**(item.get("marks") or {}), taskclaim.ATTR: stamp if answer == taskclaim.TAKEN else None}, ports.git)
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),

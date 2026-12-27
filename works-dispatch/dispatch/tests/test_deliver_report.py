@@ -302,7 +302,7 @@ class FlowReport(FlowWorld, unittest.TestCase):
         # タスクの途中でも、同じ仕事の前の部分が完了した区切りで compact を印せる（compact するのはターンの終わりの待ち受け）
         self.ask_then_summary(GOOD)
         inbox, place = deliver.inbox_of(self.g.common_dir(self.src)), self.g.git_dir(self.place)
-        wakestate.compact_note(inbox, place, "s-dept", deferred=1, judged=True)   # 待ち受けが費用の判断で付けた印の控え
+        wakestate.compact_note(inbox, place, "s-dept", wakestate.CompactNote(deferred=1, judged=True))   # 待ち受けが費用の判断で付けた印の控え
         self.ports.env = {**self.ports.env, "HOME": scratch()}   # 会話の記録は見つからない（決められないので印を書く）
         rc, out = self.main(self.place, "--compact", "次は  直しを書く")
         self.assertEqual(rc, 0, out)
@@ -317,11 +317,12 @@ class FlowReport(FlowWorld, unittest.TestCase):
         # 印したターンの終わりは、結果報告していなくても差し戻さない
         out = io.StringIO()
         payload = json.dumps({"session_id": "s-dept", "cwd": self.place})
-        self.assertEqual(stops.stop_hook(io.StringIO(payload), out, lambda cwd: dict(attrs), scratch(), lambda: None), 0)
+        self.assertEqual(stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: dict(attrs), lambda: None), scratch()), 0)
         self.assertEqual(out.getvalue(), "")
         for other in (None, "s-other", "1"):   # 印が無いか、ほかの会話の物なら差し戻す
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(payload), out, lambda cwd: {**attrs, wakenames.COMPACT: other}, scratch(), lambda: None)
+            stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: {**attrs, wakenames.COMPACT: other}, lambda: None),
+                            scratch())
             self.assertEqual(json.loads(out.getvalue())["decision"], "block")
 
     def compact_judged_by(self, judge, *focus):

@@ -84,9 +84,9 @@ class Marks(unittest.TestCase):
     def after_compact(self, judged, focus):
         attrs = {wakenames.COMPACT: "s1", **({wakenames.COMPACT_FOCUS: focus} if focus else {})}
         got = {"session": "s1", "inbox": scratch(), "place": scratch(), "cwd": scratch(), "root": scratch()}
-        with mock.patch.object(wakestate, "compact_state", return_value={"forced": False, "judged": judged}), \
+        with mock.patch.object(wakestate, "compact_state", return_value=wakestate.CompactNote(judged=judged)), \
                 mock.patch.object(wakestate, "compact_forget"), mock.patch.object(wake_hook.provision, "mark"):
-            kind, text = wake_compact.compact_turn(got, {"hook_event_name": chat.START, "source": "compact"}, attrs)
+            kind, text = wake_compact.compact_turn(wakestate.Turn(got, {"hook_event_name": chat.START, "source": "compact"}), attrs)
         self.assertEqual(kind, "wake")
         return text
 

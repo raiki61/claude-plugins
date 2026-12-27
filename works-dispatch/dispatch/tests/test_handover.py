@@ -383,7 +383,8 @@ class Handover(unittest.TestCase):
     def test_an_ask_that_passes_the_check_is_queued_for_the_successor(self):
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
-        wakemark.claim(self.inbox, self.office_place, [f"{self.company}/社長室", f"{self.company}/段取り"], "s-a", os.getpid(), "t", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, self.office_place, [f"{self.company}/社長室", f"{self.company}/段取り"], "s-a", os.getpid()),
+                       "t", 0)
         fold = self.fold()
         with contextlib.chdir(fold):
             rc, out = self.main("--ask", f"{self.company}/段取り", "--text", "仕事を頼む")
@@ -393,7 +394,7 @@ class Handover(unittest.TestCase):
 
     def test_an_ask_raced_by_the_handover_stops_instead_of_queueing_where_no_one_reads(self):
         # 宛先を読んだ後、タスクを置く前に、引き継ぎが前の場所を畳んだ: 誰も渡さない場所に積まず、打ち直しを促す
-        wakemark.claim(self.inbox, self.desk_place, [f"{self.company}/段取り"], "s-desk", os.getpid(), "t", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, self.desk_place, [f"{self.company}/段取り"], "s-desk", os.getpid()), "t", 0)
         fold = self.fold()
         real = wakemark.ask_lock
 

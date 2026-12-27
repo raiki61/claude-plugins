@@ -85,8 +85,7 @@ def type_then(rnd, ready, direct, results):
     if not jobs:
         return [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        futures = {n: pool.submit(turn.in_order, pane, cmds, ports.term,
-                                  state=(lambda d=d, at=at: ports.state(d, at)))
+        futures = {n: pool.submit(turn.in_order, turn.Talk(pane, ports.term, lambda d=d, at=at: ports.state(d, at)), cmds)
                    for n, (pane, cmds, at, d, _) in jobs.items()}
         got = {n: f.result() for n, f in futures.items()}
     notes, caught = [], []

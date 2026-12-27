@@ -19,6 +19,7 @@ import askboss
 import queuecmds
 import stops
 import convos
+import placeattrs
 import role_hook
 import wake_check
 import wake_handoff
@@ -35,6 +36,7 @@ import unstick
 import wakemark
 import wakenames
 import wakequeue
+import wakestate
 from nodes import deliver, keys, provision, role
 from . import scratch
 
@@ -87,9 +89,8 @@ ME = 4242   # 試験の中の、この会話の処理（Claude Code）の番号
 def busy_reason(cwd):
     """会話がまだ動いている窓を空にしない訳（wake_window.clear_now が出し、待ち受けがログの held の detail に書く字）。試験に字を写さず、
     出す側から引く（--nudge は unstick.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
-    why = []
-    wake_window.clear_now({"cwd": cwd, "session": "s"}, {}, {}, Window(cwd, status="working"), me=lambda: ME, why=why)
-    return why[0]
+    return wake_window.clear_now(wakestate.Turn({"cwd": cwd, "session": "s"}, {}), {},
+                                 keys.Hands(Window(cwd, status="working"), lambda: ME))
 
 
 class Window:
@@ -159,12 +160,13 @@ class HookBase(Steps, unittest.TestCase):
         return wake_hook.plan({"cwd": cwd or self.place, "session_id": sid}, env=self.env, parent=parent, same=same)
 
     def checker(self, payload=None, window=None):
-        return wake_check.checker(self.plan(), payload or {"hook_event_name": "Stop"}, h=window or Window(self.place),
-                                 now=lambda: 5, me=lambda: ME)
+        return wake_check.checker(wakestate.Turn(self.plan(), payload or {"hook_event_name": "Stop"}),
+                                  keys.Hands(window or Window(self.place), lambda: ME), sight=placeattrs.Sight(now=lambda: 5))
 
     def emptied(self):
         """/clear を受けて空になる窓（空にした後の会話の始まりの待ち受けが、新しい会話の id で印を書く）。"""
-        return Window(self.place, on_clear=lambda: wakemark.claim(self.inbox, self.g.git_dir(self.place), ["co/調べ"], "s-new", 7, "t2", 0))
+        return Window(self.place, on_clear=lambda: wakemark.claim(wakemark.Seat(self.inbox, self.g.git_dir(self.place), ["co/調べ"], "s-new", 7),
+                                                                  "t2", 0))
 
     def put(self, ask_id, **marks):
         wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": ask_id, "line": f"タスクです（タスク番号 {ask_id}）",
@@ -196,7 +198,7 @@ class FlowBase(Steps, unittest.TestCase):
 
     def listen(self, name, place, owner=None):
         to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), name)
-        wakemark.claim(self.inbox, place, [to], "s", owner or os.getpid(), "t", time.time())
+        wakemark.claim(wakemark.Seat(self.inbox, place, [to], "s", owner or os.getpid()), "t", time.time())
         if owner:   # 居ない会話の印は古くもする（Windows は処理の番号でなく印の更新の新しさで居るかを見る）
             old = time.time() - wakemark.FRESH - 60
             os.utime(wakemark.mark_path(self.inbox, place), (old, old))

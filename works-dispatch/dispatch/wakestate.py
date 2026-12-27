@@ -3,12 +3,23 @@
 """
 
 import contextlib
+import dataclasses
 import json
 import os
 import time
+import typing
 
 from kit import filex
 import wakenames
+
+
+@dataclasses.dataclass(frozen=True)
+class Turn:
+    """待ち受けが見る、会話のターンの終わりか始まり: got は待ち受けの席（wake_hook.plan の返しの dict。場所・受信箱・宛先・会話の id など）、payload は
+    待ち受けを起動したフックの入力（どの出来事か・残した裏の処理・会話の記録の場所）。属性は待つ間に替わるので持たない。"""
+
+    got: typing.Any
+    payload: typing.Any
 
 
 def warm_path(inbox, place):
@@ -17,24 +28,32 @@ def warm_path(inbox, place):
     return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".warm.json")
 
 
+@dataclasses.dataclass(frozen=True)
+class WarmNote:
+    """同じ会話が同じ物を待つ間の keepalive の控え: 続けて送った本数 sent・止めたか stopped・送った分の費用の累計 spent（ドル）。"""
+
+    sent: int = 0
+    stopped: bool = False
+    spent: float = 0
+
+
 def warm_state(inbox, place, session, tasks):
     """同じ会話（session）が同じ物（tasks。裏の処理の id か数と、ask:・child:・parked: のタスク。wake_warm.warm_for）を待つ間の keepalive の
-    控え {sent, stopped, spent}。控えが無い・読めない・会話か待つ物が替わっていれば {sent: 0, stopped: False, spent: 0}（新しい待ちの始まり）。"""
-    fresh = {"sent": 0, "stopped": False, "spent": 0}
-    # 控えが無いか壊れていれば {} を読み、下の判定が fresh と同じ値を返す（新しい待ちとして数え直す。多く数えても、送る本数の上限に早く着くだけ）
+    控え（WarmNote）。控えが無い・読めない・会話か待つ物が替わっていれば、0 本の控え（新しい待ちの始まり）。"""
+    # 控えが無いか壊れていれば {} を読み、下の判定が 0 本の控えと同じ値を返す（新しい待ちとして数え直す。多く数えても、送る本数の上限に早く着くだけ）
     got = filex.read_dict(warm_path(inbox, place)) or {}
     if got.get("session") != session or got.get("tasks") != tasks:
-        return fresh
+        return WarmNote()
     spent = got.get("spent")   # 控えはこの待ち受けだけが書く。壊れた spent は、壊れた控えと同じく新しい待ちとして 0 から数える
-    return {"sent": got.get("sent") if isinstance(got.get("sent"), int) else 0, "stopped": got.get("stopped") is True,
-            "spent": spent if isinstance(spent, (int, float)) and not isinstance(spent, bool) and spent >= 0 else 0}
+    return WarmNote(sent=got.get("sent") if isinstance(got.get("sent"), int) else 0, stopped=got.get("stopped") is True,
+                    spent=spent if isinstance(spent, (int, float)) and not isinstance(spent, bool) and spent >= 0 else 0)
 
 
-def warm_note(inbox, place, session, tasks, sent, stopped=False, spent=0):
-    """keepalive を送った本数と、止めたかと、送った分の費用の累計を控えに書く。"""
+def warm_note(inbox, place, session, tasks, note):
+    """会話 session が tasks を待つ間の keepalive の控え note（WarmNote）を書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
-    filex.write_json(warm_path(inbox, place), {"session": session, "tasks": tasks, "sent": sent, "stopped": stopped,
-                                              "spent": spent})
+    filex.write_json(warm_path(inbox, place), {"session": session, "tasks": tasks, "sent": note.sent, "stopped": note.stopped,
+                                              "spent": note.spent})
 
 
 def compact_path(inbox, place):
@@ -44,25 +63,40 @@ def compact_path(inbox, place):
     return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".compact.json")
 
 
+@dataclasses.dataclass(frozen=True)
+class CompactNote:
+    """会話の compact の判断の控え。asked は会話に焦点を問うたか、deferred は会話が skip と答えて延ばした回数、judged は判断で compact の印を
+    付けたか、ending は会話が終わり際と答えた（skip: end）待ちか、forced は判断で付けた印（judged）が強制の線の物か（ログの compact の行の
+    mouth を forced にする）。"""
+
+    asked: bool = False
+    deferred: int = 0
+    judged: bool = False
+    ending: bool = False
+    forced: bool = False
+
+    def kept(self):
+        """問いと判断の済んだ後にも残す分（延ばした回数と終わり際）だけの控え。"""
+        return CompactNote(deferred=self.deferred, ending=self.ending)
+
+
 def compact_state(inbox, place, session):
-    """同じ会話（session）の compact の判断の控え {asked, deferred, ending, judged, forced}。控えが無い・読めない・会話が替わっていれば
-    {asked: False, deferred: 0, ending: False, judged: False, forced: False}。forced は、判断で付けた印（judged）が強制の線の物か
-    （ログの compact の行の mouth を forced にする）。前の版の控えの turned（ターンの終わりの問いに延ばした回数）は読まない。"""
-    fresh = {"asked": False, "deferred": 0, "ending": False, "judged": False, "forced": False}
-    # 控えが無いか壊れていれば {} を読み、下の判定が fresh と同じ値を返す（問うていない・延ばしていないと見る。延ばす回数が上限から数え直しになるだけ）
+    """同じ会話（session）の compact の判断の控え（CompactNote）。控えが無い・読めない・会話が替わっていれば、既定の値の控え。
+    前の版の控えの turned（ターンの終わりの問いに延ばした回数）は読まない。"""
+    # 控えが無いか壊れていれば {} を読み、下の判定が既定の値の控えと同じ値を返す（問うていない・延ばしていないと見る。延ばす回数が上限から数え直しになるだけ）
     got = filex.read_dict(compact_path(inbox, place)) or {}
     if got.get("session") != session:
-        return fresh
+        return CompactNote()
     count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
-    return {"asked": got.get("asked") is True, "judged": got.get("judged") is True, "ending": got.get("ending") is True,
-            "forced": got.get("forced") is True, "deferred": count(got.get("deferred"))}
+    return CompactNote(asked=got.get("asked") is True, judged=got.get("judged") is True, ending=got.get("ending") is True,
+                       forced=got.get("forced") is True, deferred=count(got.get("deferred")))
 
 
-def compact_note(inbox, place, session, asked=False, deferred=0, judged=False, ending=False, forced=False):
-    """compact の判断の控えを書く。"""
+def compact_note(inbox, place, session, note):
+    """会話 session の compact の判断の控え note（CompactNote）を書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
-    filex.write_json(compact_path(inbox, place), {"session": session, "asked": asked, "deferred": deferred, "ending": ending,
-                                                 "judged": judged, "forced": forced})
+    filex.write_json(compact_path(inbox, place), {"session": session, "asked": note.asked, "deferred": note.deferred, "ending": note.ending,
+                                                 "judged": note.judged, "forced": note.forced})
 
 
 def compact_forget(inbox, place):
@@ -120,26 +154,38 @@ def waiting_of(inbox, place):
     return filex.read_dict(waiting_path(inbox, place)) or {}
 
 
-def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
-    """ターンの終わり（Stop）に、裏の処理（tasks。id の並びか数）を残したなら控えに書き、残さなかったなら控えを消す。控えには、その時の
+@dataclasses.dataclass(frozen=True)
+class EndedTurn:
+    """終えたターンと、そのとき残した物: 会話の id session・受けたタスク ask・残した裏の処理 tasks（id か数の並び。
+    残さなければ空）・終えた時刻 at・会話の記録の場所 transcript（分からなければ None）。"""
+
+    session: typing.Any
+    ask: typing.Any
+    tasks: list
+    at: float
+    transcript: typing.Any = None
+
+
+def waiting_note(inbox, place, turn):
+    """ターンの終わり（Stop。turn は EndedTurn）に、裏の処理を残したなら控えに書き、残さなかったなら控えを消す。控えには、その時の
     会話の記録（transcript）の大きさを pos に書く（long_wait が、その後にターンの行が足されたかで会話が動いたかを見る）。
     keepalive のターン（waiting_kept の印の有る控えの後のターン）の終わりで、会話・タスク・待つ処理が前の控えと同じなら、at は前の値を
     残す（keepalive は会話を動かしていない。残さないと、送るたびに long_wait の時計が戻り、止まった部署が --tree に出ない）。"""
     path = waiting_path(inbox, place)
-    if not tasks:
+    if not turn.tasks:
         with contextlib.suppress(FileNotFoundError):
             os.remove(path)
         return
     try:
-        pos = os.path.getsize(transcript) if transcript else None
+        pos = os.path.getsize(turn.transcript) if turn.transcript else None
     except OSError:
         pos = None
-    before = filex.read_dict(path) or {}
+    at, before = turn.at, filex.read_dict(path) or {}
     if (before.get("kept") is True and isinstance(before.get("at"), (int, float))
-            and (before.get("session"), before.get("ask"), before.get("tasks")) == (session, ask, tasks)):
+            and (before.get("session"), before.get("ask"), before.get("tasks")) == (turn.session, turn.ask, turn.tasks)):
         at = before["at"]
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
-    filex.write_json(path, {"session": session, "ask": ask, "tasks": tasks, "at": at, "transcript": transcript, "pos": pos})
+    filex.write_json(path, {"session": turn.session, "ask": turn.ask, "tasks": turn.tasks, "at": at, "transcript": turn.transcript, "pos": pos})
 
 
 def idle_wait(inbox, place, session):

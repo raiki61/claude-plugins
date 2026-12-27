@@ -21,7 +21,7 @@ asknew.py（`_Asking` が継ぐ）、依頼元と親のタスクを決める部�
 起動し直す部品は convos.py、受信箱のログと順番待ちを探す部品は queues.py。順番待ちが渡らずに止まった部署を動かす部品は unstick.py（タスク 4f1797）。
 
 `python3 orders.py stop`: プラグインの Stop フックの入口（パスは替えない）。判定の本体は stops.py（stops.stop_hook）。部署でない場所では
-何もしない。差し戻しの文は stops.stop_reason が決める（結果報告の後の文は endings.stop_after）。
+何もしない。差し戻しの文は stops.stop_reason が決める（結果報告の後の文は stops.stop_after）。
 """
 
 import json

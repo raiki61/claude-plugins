@@ -24,9 +24,11 @@ docs/specs/2026-10-17-reception-design.md の 3・4 章）。人の打つ入力�
   受信箱の wake/<場所の鍵>.lock の錠（wakemark.ask_lock）を取ってから属性を読み直し、未結果報告のタスクが無いときだけ書く。
 """
 
+import dataclasses
 import json
 import os
 import time
+import typing
 
 from kit import filex
 import wakemark
@@ -198,22 +200,40 @@ def _names_at(names, since, pos):
     return [n for n in names if not (n in since and since[n] > pos)], (min(later) if later else None)
 
 
-def watch(inbox, place, names, session, owner, token, err, now=time.time, pause=time.sleep, parent=os.getppid, check=None,
-          ready=None, since=None, idle=None):
-    """待ち受けの本体。終了の値（2 は会話に渡す字を err に出した。0 は替わった・会話が居なくなった・場所が消えた・check が終わらせた）。
-    owner は待ち受けを起動した会話の処理（Claude Code）の番号で、parent() がそれと違えば（会話の処理が落ちて親が替わった）終わる。
-    場所（place。部署の worktree の git の置き場）が消えたら、印を消して終わる。印は受信箱（inbox）に在るので場所が消えても残り、
-    抜けないとフックの期限（hooks.json の 7 日）まで待ち続け、その間は裏の会話が止まらない（タスク b90cb0）。
+@dataclasses.dataclass(frozen=True)
+class Clock:
+    """待ち続ける間に周ごとに見る外: 時刻 now・間を置く口 pause・待ち受けの親の処理の番号 parent（席の owner と違えば、会話の処理が落ちた）。"""
+
+    now: typing.Callable = time.time
+    pause: typing.Callable = time.sleep
+    parent: typing.Callable = os.getppid
+
+
+@dataclasses.dataclass(frozen=True)
+class Asks:
+    """待つ間に聞く口。どれも None なら聞かない。
     check は、読み始める時と、自分宛ての順番待ちの知らせ（queued）を見るたびに（同じ回にほかの知らせが在れば、そちらを先に会話へ
     渡して呼ばない）呼ぶ関数で、("wake", 字)（その字で会話を再開させる）・
     ("end", None)（0 で終わる。会話を空にしたなど）・HOLD（渡せる時を待つ。BEAT ごとに呼び直す）・None（待ち続ける）を返す。
     ready は会話が字を受けられるかを返す関数（None なら常に受けられる）。受けられない間は、印を張ったままログを読まず check も
-    呼ばない（読んだ所を進めないので、受けられるようになってから同じ行で起動する）。since は {宛先: 位置} で、その宛先はログのその
-    位置より後の行だけを自分宛てと見る（_names_at）。idle は、渡す知らせが無い周ごとに呼ぶ関数で、字を返せばその字で会話を
-    再開させる（keepalive。wake_warm.Warm）。None を返せば待ち続ける。"""
-    wakemark.claim(inbox, place, names, session, owner, token, now())
-    pause(GRACE)
-    w = _Watch(inbox, place, names, owner, token, err, now, pause, parent, check, ready, since, idle)
+    呼ばない（読んだ所を進めないので、受けられるようになってから同じ行で起動する）。idle は、渡す知らせが無い周ごとに呼ぶ関数で、
+    字を返せばその字で会話を再開させる（keepalive。wake_warm.Warm）。None を返せば待ち続ける。"""
+
+    check: typing.Any = None
+    ready: typing.Any = None
+    idle: typing.Any = None
+
+
+def watch(seat, token, err, asks=Asks(), clock=Clock()):
+    """待ち受けの本体。終了の値（2 は会話に渡す字を err に出した。0 は替わった・会話が居なくなった・場所が消えた・check が終わらせた）。
+    seat は待つ席（wakemark.Seat）。その owner は待ち受けを起動した会話の処理（Claude Code）の番号で、clock の parent() がそれと違えば
+    （会話の処理が落ちて親が替わった）終わる。since の宛先は、ログのその位置より後の行だけを自分宛てと見る（_names_at）。
+    場所（place。部署の worktree の git の置き場）が消えたら、印を消して終わる。印は受信箱（inbox）に在るので場所が消えても残り、
+    抜けないとフックの期限（hooks.json の 7 日）まで待ち続け、その間は裏の会話が止まらない（タスク b90cb0）。
+    asks は待つ間に聞く口（Asks）、clock は時計と間と親の処理（Clock）。"""
+    wakemark.claim(seat, token, clock.now())
+    clock.pause(GRACE)
+    w = _Watch(seat, token, err, asks, clock)
     while True:
         done = w.step()
         if done is not None:
@@ -222,26 +242,25 @@ def watch(inbox, place, names, session, owner, token, err, now=time.time, pause=
 
 class _Watch:
     """watch の 1 回分の状態（読んだ位置・渡せる時を待っているか・最後に印に触った時）と、周ごとの段。step が 1 周で、終わるなら終了の値を、
-    続けるなら None を返す。now・pause・parent は watch に渡された物で、段の中でもそのまま呼ぶ（呼ぶ順と回数を変えない）。"""
+    続けるなら None を返す。clock は watch に渡された物で、段の中でもそのまま呼ぶ（呼ぶ順と回数を変えない）。"""
 
-    def __init__(self, inbox, place, names, owner, token, err, now, pause, parent, check, ready, since, idle):
-        self.inbox, self.place, self.names, self.owner, self.token, self.err = inbox, place, names, owner, token, err
-        self.now, self.pause, self.parent = now, pause, parent
-        self.check, self.ready, self.since, self.idle = check, ready, since, idle
-        self.log = os.path.join(inbox, wakenames.LOG)
-        self.pos = wakestate.read_pos(inbox, place)
+    def __init__(self, seat, token, err, asks, clock):
+        self.seat, self.token, self.err, self.asks, self.clock = seat, token, err, asks, clock
+        self.inbox, self.place = seat.inbox, seat.place
+        self.log = os.path.join(self.inbox, wakenames.LOG)
+        self.pos = wakestate.read_pos(self.inbox, self.place)
         if self.pos is None:
             self.pos = wakestate.size_of(self.log)
-            filex.replace(wakestate.pos_path(inbox, place), str(self.pos))
-        self.holding, self.first = False, check is not None   # first: 読み始めの check をまだ呼んでいない
-        self.beat = now()
+            filex.replace(wakestate.pos_path(self.inbox, self.place), str(self.pos))
+        self.holding, self.first = False, asks.check is not None   # first: 読み始めの check をまだ呼んでいない
+        self.beat = clock.now()
 
     def step(self):
         """1 周。終わる値か、続けるなら None。"""
         out = self._gone()
         if out is not None:
             return out
-        if self.ready is not None and not self.ready():
+        if self.asks.ready is not None and not self.asks.ready():
             self._idle_beat()
             return None
         out = self._first_check()
@@ -260,23 +279,23 @@ class _Watch:
         if not os.path.isdir(self.place):
             wakemark.release(self.inbox, self.place, self.token)
             return 0   # 部署の場所が消えた（畳まれた）。渡す先が無い
-        if self.parent() != self.owner:
+        if self.clock.parent() != self.seat.owner:
             wakemark.release(self.inbox, self.place, self.token)
             return 0
         return None
 
     def _idle_beat(self):
         """会話が字を受けられない周: 印を張ったまま、BEAT ごとに印に触って待つ（ログは読まない）。"""
-        if self.now() - self.beat >= BEAT:
+        if self.clock.now() - self.beat >= BEAT:
             wakemark.touch_mark(self.inbox, self.place)
-            self.beat = self.now()
-        self.pause(POLL)
+            self.beat = self.clock.now()
+        self.clock.pause(POLL)
 
     def _first_check(self):
         """読み始めの check（1 回だけ）。終わらせる答えなら終了の値、そうでなければ None。"""
         if self.first:
             self.first = False
-            verdict = self.check()
+            verdict = self.asks.check()
             self.holding = verdict == HOLD
             if verdict and not self.holding:
                 return _finish(verdict, self.err)
@@ -289,14 +308,14 @@ class _Watch:
         if size < self.pos:
             self.pos = size   # ログを作り直した
         if size > self.pos:
-            now_names, cut = _names_at(self.names, self.since or {}, self.pos)
+            now_names, cut = _names_at(self.seat.names, self.seat.since or {}, self.pos)
             records, self.pos, bad = read_new(log, self.pos, cut)
             hits = untold(records, [r for r in records if mine(r, now_names)])   # --deliver が先に渡した足しは渡さない
             filex.replace(wakestate.pos_path(self.inbox, self.place), str(self.pos))   # 出す前に進める（同じ行で 2 度起動しない）
             said = [r for r in hits if r.get("kind") != QUEUED]
             broken = _bad_news(self.inbox, self.place, log, bad)
             # 知らせ（said）が在れば先に会話へ渡し、順番待ちはそのターンの終わりに見る（同じ回に見ると、知らせを受ける前に空にしうる）
-            verdict = self.check() if self.check and hits and not said else None
+            verdict = self.asks.check() if self.asks.check and hits and not said else None
             self.holding = self.holding or verdict == HOLD
             if verdict and verdict[0] == "end" and not said and not broken:
                 return 0
@@ -317,18 +336,18 @@ class _Watch:
 
     def _beat_and_idle(self):
         """BEAT ごとの印の更新（渡せる時を待っていれば check も）と、渡す知らせが無い周の idle。字が返れば会話を再開させる終了の値、無ければ待って None。"""
-        if self.now() - self.beat >= BEAT:
+        if self.clock.now() - self.beat >= BEAT:
             if self.holding:
-                verdict = self.check()
+                verdict = self.asks.check()
                 self.holding = verdict == HOLD
                 if verdict and not self.holding:
                     return _finish(verdict, self.err)
             wakemark.touch_mark(self.inbox, self.place)
-            self.beat = self.now()
-        said = self.idle() if self.idle else None
+            self.beat = self.clock.now()
+        said = self.asks.idle() if self.asks.idle else None
         if said:
             return _finish(("wake", said), self.err)
-        self.pause(POLL)
+        self.clock.pause(POLL)
         return None
 
 

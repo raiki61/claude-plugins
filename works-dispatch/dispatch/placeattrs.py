@@ -13,12 +13,25 @@ Bash から起動した入れ子の `claude -p`（takt の子など）や人が�
 （2026-12-17、example-app の PR の部署で、takt の子が Stop フックに差し戻され続けた。タスク 94f04f）。
 """
 
+import dataclasses
+import time
+import typing
+
 import gitx
 
 
 def read(cwd):
     """場所 cwd の部署の属性（gitx.worktree_attrs の返し）。部署でない場所なら空の dict。"""
     return gitx.worktree_attrs(cwd)
+
+
+@dataclasses.dataclass(frozen=True)
+class Sight:
+    """待つ間に見直す、場所の今: 場所の部署の属性を読む口 attrs_of（read）と、今の時刻 now。待ち受けの部品は、どちらも決める直前に読む
+    （待つ間に会話かほかのコマンドが属性を書き直す）。"""
+
+    attrs_of: typing.Callable = read
+    now: typing.Callable = time.time
 
 
 def own_talk(attrs, payload):

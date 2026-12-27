@@ -318,11 +318,11 @@ class _Listing:
         stamp = {r["number"]: catchup_sent.sent_marks(ports.now(), ports.head_sha(r["path"]), catchup_sent.LISTING if listing else None)
                  for r, _ in ready}
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(ready)) as pool:
-            futures = {r["number"]: pool.submit(turn.catchup_then_second, r["number"], pane, second[r["number"]], ports.term,
-                                                catchup=ports.catchup_command(r["account"].get("config_dir")),
-                                                state=(lambda r=r: ports.state(r["account"].get("config_dir"), r["path"])),
-                                                earlier=r.get("earlier"))
-                       for r, pane in ready}
+            talks = {r["number"]: turn.Talk(pane, ports.term, lambda r=r: ports.state(r["account"].get("config_dir"), r["path"]))
+                     for r, pane in ready}
+            futures = {r["number"]: pool.submit(turn.catchup_then_second, talks[r["number"]], r["number"], second[r["number"]],
+                                                catchup=ports.catchup_command(r["account"].get("config_dir")), earlier=r.get("earlier"))
+                       for r, _ in ready}
             self.results.update({n: f.result() for n, f in futures.items()})
         for r, _ in ready:
             if self.results.get(r["number"]) == "sent" and r["kind"] == "pr":

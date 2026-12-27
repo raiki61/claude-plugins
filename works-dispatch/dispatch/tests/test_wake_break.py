@@ -10,6 +10,7 @@ import time
 import unittest
 from unittest import mock
 
+import placeattrs
 import role_hook
 import wake_check
 import wake_handoff
@@ -20,6 +21,7 @@ import wake_spawn
 import unstick
 import rolelaunch
 import roleseat
+import wakemark
 import wakenames
 import wakequeue
 import wakestate
@@ -37,11 +39,11 @@ class HookBreak(HookBase):
         attrs = self.fresh_dept(launched=rolelaunch.launch_key(None), cleared=None)
         self.put("a1")
         got, stop = self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}
-        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
+        self.assertEqual(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: opus), opus)
         self.assertTrue(wake_handoff.must_clear(stop, attrs))
         parked = {**attrs, deliver.PARKED: json.dumps([{"id": "c1", "boss": "段取り"}])}
-        self.assertIsNone(wake_handoff.restart_due(got, stop, parked, key_of=lambda cwd, a: opus))
-        self.assertIsNone(wake_handoff.restart_due(got, stop, parked, key_of=lambda cwd, a: opus, at_rest=True))
+        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), parked, key_of=lambda cwd, a: opus))
+        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), parked, key_of=lambda cwd, a: opus, at_rest=True))
         self.assertFalse(wake_handoff.must_clear(stop, parked))
 
     def test_a_break_clears_the_talk_even_with_a_parked_ask(self):
@@ -65,11 +67,11 @@ class HookBreak(HookBase):
         before = self.fresh_dept(launched=opus, **{wakenames.RESTART_KEPT: opus})
         self.put("a1")
         got, stop = self.plan(), {"hook_event_name": "Stop"}
-        self.assertIsNone(wake_handoff.restart_due(got, stop, before, key_of=lambda cwd, a: opus))   # 機械が会社の形の値で起動した会話
+        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), before, key_of=lambda cwd, a: opus))   # 機械が会社の形の値で起動した会話
         provision.mark(self.place, self.src, roleseat.hand_seat(got["session"], None), self.g)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs.get("launched"), attrs.get(wakenames.RESTART_KEPT)), (None, None))
-        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
+        self.assertEqual(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: opus), opus)
 
     # /clear は起動したときの --model・--effort を残すので、会社の形の値が起動したときと違えば起動し直す（6bdc72）
     def test_fresh_department_restarts_before_the_next_ask_when_the_shape_changed_its_model(self):
@@ -77,7 +79,7 @@ class HookBreak(HookBase):
         attrs, got, stop = self.fresh_dept(launched=rolelaunch.launch_key(None)), self.plan(), {"hook_event_name": "Stop"}
 
         def due(payload=stop, key=opus, **changed):
-            return wake_handoff.restart_due(got, payload, {**attrs, **changed}, key_of=lambda cwd, a: key)
+            return wake_handoff.restart_due(wakestate.Turn(got, payload), {**attrs, **changed}, key_of=lambda cwd, a: key)
         self.assertIsNone(due())   # 渡すタスクが無い
         self.put("a1")
         self.assertEqual(due(), opus)
@@ -101,8 +103,9 @@ class HookBreak(HookBase):
         tried = []
 
         def check(restarted):
-            return wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
-                                      restart=lambda got_, key: tried.append(key) or restarted, key_of=lambda cwd, a: opus)()
+            return wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
+                                      wake_spawn.Runs(restart=lambda got_, key: tried.append(key) or restarted),
+                                      wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(check(True), ("end", None))   # 起動し直した会話の待ち受けが渡す
         self.assertEqual(tried, [opus])
         self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
@@ -115,11 +118,12 @@ class HookBreak(HookBase):
         got = self.plan()
         stop = {"hook_event_name": "Stop"}
         self.put("a1")
-        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: False))
-        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True), same)
+        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: same,
+                                                   early_of=lambda g, a: False))
+        self.assertEqual(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True), same)
         # 作業場がブランチに居ない部署は起動し直せないので、--move を走らせない（provision.task_blockers）
         self.g.heads[os.path.realpath(self.place)] = None
-        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True))
+        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True))
 
     def department_near_the_limit(self):
         """使用率が目安を超えたアカウント a1 で動く部署。a2 には空きが在る。(属性, 待ち受けの計画)。"""
@@ -209,9 +213,9 @@ class HookBreak(HookBase):
         # タスクを持つ会話がこの会話でなければ見ない
         pathlib.Path(talk).write_text("{}\n", encoding="utf-8")
         got = self.plan()
-        self.assertTrue(wake_handoff.unseen(got, stop, self.g.worktree_attrs(self.place)))
+        self.assertTrue(wake_handoff.unseen(wakestate.Turn(got, stop), self.g.worktree_attrs(self.place)))
         provision.mark(self.place, self.src, {"session": "s9"}, self.g)
-        self.assertFalse(wake_handoff.unseen(got, stop, self.g.worktree_attrs(self.place)))
+        self.assertFalse(wake_handoff.unseen(wakestate.Turn(got, stop), self.g.worktree_attrs(self.place)))
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "handed"], [])
 
     def test_restart_first_waits_for_the_move_and_hands_the_ask_back_when_the_talk_was_not_stopped(self):
@@ -228,7 +232,7 @@ class HookBreak(HookBase):
             seen.append((argv, kw["cwd"]))
             self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.RESTARTING], "j1")   # 走らせる前に印を付ける
             return Done()
-        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=spawn, now=lambda: 5))
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(spawn, now=lambda: 5)))
         (argv, cwd), = seen
         self.assertEqual(argv[1:], ["-u", wake_spawn.DISPATCH_PY, "--move", "co/調べ", "--if-changed"])
         self.assertEqual(cwd, self.place)
@@ -239,13 +243,13 @@ class HookBreak(HookBase):
         def stopped(argv, **kw):   # --move が前の会話を止めて印を外した
             provision.mark(self.place, self.src, {wakenames.RESTARTING: None}, self.g)
             return Done()
-        self.assertTrue(wake_spawn.restart_first(got, opus, spawn=stopped, now=lambda: 5))
+        self.assertTrue(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(stopped, now=lambda: 5)))
 
         class Later:   # --move が今は起動し直さない（ターンの途中・打ちかけの字）で終わった
             def poll(self):
                 return wakenames.NOT_NOW
         provision.mark(self.place, self.src, {wakenames.RESTART_KEPT: None}, self.g)
-        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=lambda argv, **kw: Later(), now=lambda: 5))
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(lambda argv, **kw: Later(), now=lambda: 5)))
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.RESTARTING, attrs)
         self.assertNotIn(wakenames.RESTART_KEPT, attrs)   # 次の区切りでまた試す
@@ -275,8 +279,9 @@ class HookBreak(HookBase):
         opus = rolelaunch.launch_key({"model": "opus"})
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s0"}, self.g)
         tried, w = [], Window(self.place)
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}, h=w, now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}), keys.Hands(w, lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key: tried.append(key) or True),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))
         self.assertIsNone(check())
         self.assertEqual((tried, w.writes), ([], []))
 
@@ -313,9 +318,10 @@ class HookBreak(HookBase):
         self.assertEqual([any(p in r["detail"] for p in unstick.PASSING) for r in held], [True, True, False])
         # 裏の処理が残るだけなら止めない（知らせをこの会話で受ける）。前の会話のまま、訳を頭に付けて渡し、起動し直さない
         tried = []
-        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}, h=Window(self.place),
-                                       now=lambda: 5, me=lambda: ME, restart=lambda got_, key: tried.append(key) or True,
-                                       key_of=lambda cwd, a: "other")()
+        kind, text = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}),
+                                        keys.Hands(Window(self.place), lambda: ME),
+                                        wake_spawn.Runs(restart=lambda got_, key: tried.append(key) or True),
+                                        wake_handoff.Handoff(key_of=lambda cwd, a: "other"), placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(kind, "wake")
         self.assertIn(wake_window.NOT_CLEARED_BACKGROUND, text.splitlines()[0])
         self.assertEqual(tried, [])
@@ -324,8 +330,8 @@ class HookBreak(HookBase):
         # 会話が前の会話を持って始まった（resume・compact）ときも空にしてから。空で始まった時は渡す
         self.assertEqual(self.checker({"hook_event_name": "SessionStart", "source": "resume"}, Window(self.place, status="working"))(),
                          wake.HOLD)
-        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart", "source": "startup"}, h=Window(self.place),
-                                now=lambda: 5)
+        got = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "SessionStart", "source": "startup"}),
+                                 keys.Hands(Window(self.place)), sight=placeattrs.Sight(now=lambda: 5))
         self.assertEqual(got(), ("wake", "タスクです（タスク番号 a2）"))
 
     def test_a_held_watcher_tries_again_each_beat_until_it_can_clear(self):
@@ -343,9 +349,10 @@ class HookBreak(HookBase):
             if clock[0] > 10:
                 w.status = "idle"   # ターンが終わって手が空いた
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
-            rc = wake.watch(got["inbox"], got["place"], got["names"], "s1", 7, "t1", io.StringIO(), now=lambda: clock[0],
-                            pause=pause, parent=lambda: 7, check=wake_check.checker(got, {"hook_event_name": "Stop"}, h=w,
-                                                                                    now=lambda: 5, me=lambda: ME))
+            rc = wake.watch(wakemark.Seat(got["inbox"], got["place"], got["names"], "s1", 7), "t1", io.StringIO(),
+                            wake.Asks(check=wake_check.checker(wakestate.Turn(got, {"hook_event_name": "Stop"}), keys.Hands(w, lambda: ME),
+                                                               sight=placeattrs.Sight(now=lambda: 5))),
+                            wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
         self.assertEqual(rc, 0)
         self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
@@ -369,17 +376,19 @@ class HookBreak(HookBase):
         stop = {"hook_event_name": "Stop", "session_id": "s1"}
         got = self.plan()
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus, at_rest=True), opus)
-        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 区切りでなければ引き継ぐ
-        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: rolelaunch.launch_key(None), at_rest=True))
+        self.assertEqual(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: opus, at_rest=True), opus)
+        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: opus))   # 区切りでなければ引き継ぐ
+        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: rolelaunch.launch_key(None),
+                                                   at_rest=True))
         tried, w = [], Window(self.place)
-        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(w, lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key: tried.append(key) or True),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))
         self.assertEqual(check(), ("end", None))
         self.assertEqual((tried, w.writes), ([opus], []))
         w = self.emptied()   # 起動し直せなければ、前と同じく /clear で空にする
-        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
-                                  key_of=lambda cwd, a: opus)
+        check = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(w, lambda: ME), wake_spawn.Runs(restart=lambda got_, key: False),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(check(), ("end", None))
         self.assertEqual(w.writes[0], keys.CLEAR)
@@ -436,21 +445,25 @@ class HookBreak(HookBase):
         def reserved(got_, attrs, light):
             return {"to": attrs[wakenames.MOVE_TO], "kind": "wish", "why": "予約"} if attrs.get(wakenames.MOVE_TO) else None
 
-        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key, light=True: tried.append((key, light)) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(w, lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key, light=True: tried.append((key, light)) or True),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))
         with mock.patch.object(wake_move, "judge", reserved):
             self.assertEqual(check(), ("end", None))
             self.assertEqual((tried, w.writes), ([(opus, False)], []))   # タスクの途中なので --mid-task を付ける
-            check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key, light=True: False,
-                                      key_of=lambda cwd, a: opus)
+            check = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(w, lambda: ME),
+                                       wake_spawn.Runs(restart=lambda got_, key, light=True: False),
+                                       wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))
             self.assertIsNone(check())   # 移せなければ、空にせず、この会話のまま続ける
             # 終わりの印（--done）の在る会話と、ターンの終わりでない始まり（SessionStart）では移さない
             provision.mark(self.place, self.src, {wakenames.FINISHED: "s1"}, self.g)
-            self.assertIsNone(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus))
+            self.assertIsNone(wake_handoff.move_due(wakestate.Turn(got, stop), self.g.worktree_attrs(self.place),
+                                                    key_of=lambda cwd, a: opus))
             provision.mark(self.place, self.src, {wakenames.FINISHED: None}, self.g)
             start = {"hook_event_name": "SessionStart", "session_id": "s1", "source": "compact"}
-            self.assertIsNone(wake_handoff.move_due(got, start, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus))
-            self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus), (opus, False, "wish"))
+            self.assertIsNone(wake_handoff.move_due(wakestate.Turn(got, start), self.g.worktree_attrs(self.place),
+                                                    key_of=lambda cwd, a: opus))
+            self.assertEqual(wake_handoff.move_due(wakestate.Turn(got, stop), self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus), (opus, False, "wish"))
         self.assertEqual(w.writes, [])
 
     def test_a_due_move_waits_out_the_grace_for_background_work_and_then_moves(self):
@@ -465,11 +478,12 @@ class HookBreak(HookBase):
         pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
         stop = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
         got = self.plan()
-        wakestate.waiting_note(got["inbox"], got["place"], "s1", "a0", ["b1"], 1000, log)
+        wakestate.waiting_note(got["inbox"], got["place"], wakestate.EndedTurn("s1", "a0", ["b1"], 1000, log))
         clock, tried = [1000 + wakestate.STOP_GRACE - 1], []
         reserved = lambda got_, attrs, light: {"to": "a2", "kind": "wish", "why": "予約"}
-        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
-                                  restart=lambda got_, key, light=True: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        check = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key, light=True: tried.append(key) or True),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: clock[0]))
         with mock.patch.object(wake_move, "judge", reserved):
             self.assertEqual(check(), wake.HOLD)
             self.assertEqual(tried, [])
@@ -478,11 +492,13 @@ class HookBreak(HookBase):
             self.assertEqual(tried, [opus])
             with open(log, "a", encoding="utf-8") as f:   # 裏の処理の終わりの知らせで次のターンが動いた
                 f.write(json.dumps({"type": "user"}) + "\n")
-            moved = wake_check.checker(got, stop, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
-                                       restart=lambda *a, **k: self.fail("動いた会話を移した"), key_of=lambda cwd, a: opus)()
+            moved = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(Window(self.place), lambda: ME),
+                                       wake_spawn.Runs(restart=lambda *a, **k: self.fail("動いた会話を移した")),
+                                       wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: clock[0]))()
             self.assertIsNone(moved)   # 移さず、順番待ちも無いので待つ
         early = lambda got_, attrs, light: {"to": "a2", "kind": wake_handoff.EASY, "why": "目安"}
-        self.assertIsNone(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus, judge_of=early))
+        self.assertIsNone(wake_handoff.move_due(wakestate.Turn(got, stop), self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus,
+                                                judge_of=early))
 
     def test_the_early_mark_moves_only_when_the_moment_is_cheap(self):
         # 使用率の目安の腕（kind move）は、移す費用の安い時（wake_move.light）だけ移す。安くなければ judge を light 偽で聞き直し、その答えに従う
@@ -496,17 +512,19 @@ class HookBreak(HookBase):
             return {"to": "a2", "kind": "move", "why": ""} if light else {"to": None, "kind": "heavy", "why": ""}
 
         attrs = self.g.worktree_attrs(self.place)
-        self.assertIsNone(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=judge, light_of=lambda p, a: False))
+        self.assertIsNone(wake_handoff.move_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: opus, judge_of=judge,
+                                                light_of=lambda p, a: False))
         self.assertEqual(asked, [True, False])
-        self.assertEqual(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=judge, light_of=lambda p, a: True),
+        self.assertEqual(wake_handoff.move_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: opus, judge_of=judge,
+                                               light_of=lambda p, a: True),
                          (opus, True, "move"))
         # 予約・選ばない線の腕は、文脈の長さを読まない（タスクの区切りかだけを返す）
         limit = lambda got_, attrs, light: {"to": "a2", "kind": "limit", "why": ""}
-        self.assertEqual(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=limit,
+        self.assertEqual(wake_handoff.move_due(wakestate.Turn(got, stop), attrs, key_of=lambda cwd, a: opus, judge_of=limit,
                                                light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, False, "limit"))
         provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)   # 結果報告し終えた区切りでは、目安の腕も文脈を読まずに移す
-        self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus, judge_of=judge,
-                                               light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, True, "move"))
+        self.assertEqual(wake_handoff.move_due(wakestate.Turn(got, stop), self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus,
+                                               judge_of=judge, light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, True, "move"))
 
     def test_a_typed_prompt_takes_the_break_mark_off(self):
         # 人の文でターンが始まったら、区切りの印を外す（人と話している途中の会話を空にしない）

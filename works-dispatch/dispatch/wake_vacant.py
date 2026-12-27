@@ -5,7 +5,6 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 """
 
 import os
-import time
 
 from kit import filex
 import config
@@ -16,12 +15,16 @@ import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, tree, wake
+from nodes import deliver, keys, tree, wake
 from wake_spawn import RUN
 from wake_window import talk_window
 
 
-def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, running=chat_proc.running, posix=os.name != "nt"):
+# 会話の処理が動いているかを見る口。Windows では無い（chat_proc.running がいつも偽を返す）
+RUNNING = chat_proc.running if os.name != "nt" else None
+
+
+def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, running=RUNNING):
     """席の空いた本社（代表の clone の窓口の席）で、席に付いていない会話の待ち受けの plan か None。plan が None を返した会話にだけ聞く。
     席が空いたと見るのは、--desk が書いた会話の処理（company.pid）がもう Claude Code として動いておらず、席の待ち受けの印の会話も
     生きていないとき。--nudge・--ask が外から見る unstick.seat_state（会話の一覧の talk_gone と窓の会話の id で比べる）と分けているのは、
@@ -31,9 +34,9 @@ def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.get
     この待ち受けはタスクも知らせも渡さず、窓口宛ての物が届いたら、席が空いていることと --desk で席に付く手を会話に知らせる
     （watch_vacant）。窓口の会話を持ち主が /exit などで終え、同じ窓で別の会話を起動したまま --desk を打たないと、窓口の待ち受けが
     張られず、窓口宛てのタスクが順番待ちに積まれたまま誰にも知らされなかった（2026-11-28、example-app の本社。タスク番号 cbc737）。
-    Windows では張らない（None）。会話の処理が動いているかを見る口（chat_proc.running）が Windows ではいつも偽を返し、席の待ち受けの印の
+    Windows では張らない（running が None。返しも None）。会話の処理が動いているかを見る口（chat_proc.running）が Windows ではいつも偽を返し、席の待ち受けの印の
     生死（wakemark.alive）も印の更新の時刻でしか見ないので、動いている窓口の席を空いたと見てしまう（wakemark.vacant_watcher も Windows では None）。"""
-    if not posix:
+    if running is None:
         return None
     cwd = payload.get("cwd") or os.getcwd()
     sid = payload.get("session_id")
@@ -68,11 +71,11 @@ VACANT_NOTE = ("(works-dispatch: this conversation runs in the head office of co
 # terms: english-end
 
 
-def _vacant_begin(got, h, me, now):
+def _vacant_begin(got, hands, now):
     """席の空いた待ち受けの始め。張らないとき（ペインの前の会話でない・控えを書けない）は None、張るなら (印, 控えの状態, ログの道)。"""
     inbox, place = got["inbox"], got["place"]
     try:
-        if talk_window(got["cwd"], h, [me()]) is None:
+        if talk_window(got["cwd"], hands.h, [hands.me()]) is None:
             return None
     except term.Error:
         return None
@@ -116,23 +119,23 @@ def _vacant_new(got, state, log):
     return [i for i in dict.fromkeys(ids) if i not in state["told"]], pos
 
 
-def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=placeattrs.read, now=time.time, pause=time.sleep, parent=os.getppid):
+def watch_vacant(got, err, hands=keys.Hands(), clock=wake.Clock(), attrs_of=placeattrs.read):
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
-    この会話が herdr のペインの前に居る会話でなければ（talk_window。会話の中から起動した claude -p の試しなど）張らない。
+    この会話が herdr のペインの前に居る会話でなければ（talk_window。hands は窓を読む口の束 keys.Hands。clock は待つ間の時計と間と親の処理 wake.Clock。会話の中から起動した claude -p の試しなど）張らない。
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
     VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wakestate.vacant_path に会話ごとに残す）。
     タスクも知らせも渡さず、席の待ち受けの読んだ所（wakestate.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
     抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。
     席に付いたかを unstick.seat_state で見ないのは、張った時に覚えた席の会話（got の seat）から属性が替わったかだけを、会話の一覧を
     読まずに待ちの間ずっと見るため（seat_state は外から 1 回、会話の一覧と窓の会話で比べる）。"""
-    inbox, place = got["inbox"], got["place"]
-    begun = _vacant_begin(got, h, me, now)
+    inbox, place, now = got["inbox"], got["place"], clock.now
+    begun = _vacant_begin(got, hands, now)
     if begun is None:
         return 0
     token, state, log = begun
     beat = now()
     while True:
-        if (wakestate.read_vacant(inbox, place) or {}).get("token") != token or parent() != got["owner"]:
+        if (wakestate.read_vacant(inbox, place) or {}).get("token") != token or clock.parent() != got["owner"]:
             return 0
         if now() - beat >= wake.BEAT:
             beat = now()
@@ -141,7 +144,7 @@ def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=plac
         code = _vacant_tell(got, state, log, err, attrs_of)
         if code is not None:
             return code
-        pause(wake.POLL)
+        clock.pause(wake.POLL)
 
 
 def _vacant_tell(got, state, log, err, attrs_of):

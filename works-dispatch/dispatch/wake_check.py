@@ -6,23 +6,20 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 """
 
 import os
-import subprocess
-import time
 
 from kit import filex
 import gitx
 import placeattrs
-import roleshape
 import wake_handoff
-from ports import chat, chat_proc, chat_talk, term
+from ports import chat, chat_talk
 import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, provision, wake
+from nodes import deliver, keys, provision, wake
 from wake_compact import compact_turn
 from wake_knot import knot, open_children
-from wake_spawn import RUN, UntieError, restart_first, retire_later, untie
+from wake_spawn import RUN, Runs, Spawner, UntieError, retire_later
 from wake_window import NOT_CLEARED_BACKGROUND, clear_now
 
 
@@ -40,10 +37,9 @@ class _Checker:
     （_unfinished）→ 畳む（_retire）→ 作業場を進める（_follow）→ 空にする（_clear）→ 区切り（_rest）→ 起動し直す → 取る（_take）→
     渡す（_hand）。"""
 
-    def __init__(self, got, payload, h, attrs_of, now, me, spawn, restart, key_of, unknot, follow, lag, claim):
-        self.got, self.payload, self.h, self.attrs_of, self.now, self.me = got, payload, h, attrs_of, now, me
-        self.spawn, self.restart, self.key_of, self.unknot, self.follow, self.lag, self.claim = (
-            spawn, restart, key_of, unknot, follow, lag, claim)
+    def __init__(self, turn, hands, runs, handoff, sight):
+        self.turn, self.got, self.payload = turn, turn.got, turn.payload
+        self.hands, self.runs, self.handoff, self.sight = hands, runs, handoff, sight
         # fresh の部署をすぐ替わる訳で空にできないときは、前の会話のまま次のタスクを渡さず wake.HOLD を返す（watch が間を置いて見直す）。
         # 順番待ちに次が在れば、渡さない訳を順番待ちの受信箱のログに 1 度だけ残す（段取りがログで見て、--nudge で動かせる）
         self.told, self.untied, self.follows = set(), {}, {}   # follows: 順番待ちの先頭のタスク → 作業場を進めて添える文（follow）
@@ -58,7 +54,7 @@ class _Checker:
             waiting = wakequeue.queued(got["inbox"], got["place"])
             if waiting and (waiting[0].get("id"), what, why) not in told:
                 told.add((waiting[0].get("id"), what, why))
-                deliver.log(got["inbox"], {"id": waiting[0].get("id"), "kind": "held", "at": self.now(), "place": got["cwd"],
+                deliver.log(got["inbox"], {"id": waiting[0].get("id"), "kind": "held", "at": self.sight.now(), "place": got["cwd"],
                                            "session": got["session"], "detail": f"{what}（{why}）"})
         except Exception as e2:  # ログに書けなくても待ち受けは止めない。訳は待ち受けの出力に残す
             filex.warn(f"注記: {what}（{why}）。ログにも書けない（{type(e2).__name__}: {e2}）")
@@ -81,22 +77,21 @@ class _Checker:
             if not edges:
                 return
             tries = untied.get(edges[0][0], [])
-            # 終わりは wake_spawn._run_logged の口で見る（殻の .done は POSIX でだけ書かれる。Windows は Popen の poll）
+            # 終わりは wake_spawn.Spawner.run_logged の口で見る（殻の .done は POSIX でだけ書かれる。Windows は Popen の poll）
             if tries and (len(tries) >= UNTIE_TRIES or tries[-1] and tries[-1].poll() in (None, 0)):
                 return
         except Exception as e:
             return self.trouble("回答待ちの輪を確かめられない", e)
         try:
-            ran = self.unknot(got, edges)
+            ran = self.runs.unknot(got, edges)
         except Exception as e:
             self.trouble(f"回答待ちの輪（タスク番号 {edges[0][0]}）をほどけない", e)
             ran = None
         untied[edges[0][0]] = tries + [ran and ran[1]]   # 走らせられなかった回・落ちた回（None）も数え、次の確かめで回し直す
 
     def check(self):
-        got, payload = self.got, self.payload
-        attrs = self.attrs_of(got["cwd"])
-        verdict = compact_turn(got, payload, attrs, self.h, me=self.me) or self._move(attrs)
+        attrs = self.sight.attrs_of(self.got["cwd"])
+        verdict = compact_turn(self.turn, attrs, self.hands) or self._move(attrs)
         if verdict:
             return verdict
         held = self._park(attrs)
@@ -122,8 +117,8 @@ class _Checker:
         verdict = self._rest(attrs, kept, unrested)
         if verdict is not _GO:
             return verdict
-        key = None if kept else wake_handoff.restart_due(self.got, self.payload, attrs, self.key_of)   # 起動し直すと、子の返事を受ける会話が居なくなる
-        if key and self.restart(self.got, key):
+        key = None if kept else wake_handoff.restart_due(self.turn, attrs, self.handoff.key_of)   # 起動し直すと、子の返事を受ける会話が居なくなる
+        if key and self.runs.restart(self.got, key):
             return "end", None   # 会社の形の起動の設定が替わったので起動し直した。起動し直した会話の待ち受けが、次を渡す
         verdict, item = self._take()
         if verdict is not _GO:
@@ -138,20 +133,20 @@ class _Checker:
         if ask and attrs.get("delivered") != ask and attrs.get(deliver.WAITING) == ask and wakequeue.queued(got["inbox"], got["place"]):
             with wakemark.ask_lock(got["inbox"], got["place"]):
                 # 錠の中で読み直す（読んだ後に結果報告していれば、結果報告済みのタスクを保留に移さない）
-                attrs = self.attrs_of(got["cwd"])
+                attrs = self.sight.attrs_of(got["cwd"])
                 ask = attrs.get("ask")
                 if ask and attrs.get("delivered") != ask and attrs.get(deliver.WAITING) == ask:
-                    parked = wake_handoff.park_waiting(got, attrs, self.now, self.trouble)
+                    parked = wake_handoff.park_waiting(got, attrs, self.sight.now, self.trouble)
                     if parked is None:
                         return None
-                    return self.attrs_of(got["cwd"]), parked
+                    return self.sight.attrs_of(got["cwd"]), parked
         return attrs, None
 
     def _move(self, attrs):
         """ターンの終わりにほかのアカウントへ移す段（wake_handoff.move_due）。移したら ("end", None)（移った先の会話の待ち受けが、
         タスクと知らせを渡す）、ほかは None。使用率の目安の腕（kind move）は、この会話が出した子のタスクの返事を待つ間は移さない
         （予約・時間帯・選ばない線の腕は、上限や時間帯で止まる前に移すので待たない）。"""
-        found = wake_handoff.move_due(self.got, self.payload, attrs, self.key_of)
+        found = wake_handoff.move_due(self.turn, attrs, self.handoff.key_of)
         if found and found[2] == wake_handoff.EASY and open_children(self.got, attrs, read=wake_handoff.read_part(self.got)):
             return None   # 目安の腕は急がない。子の返事を待つ会話は移さない（起動し直すと、子の返事を受ける会話が居なくなる）
         if found and self.payload.get("background_tasks"):
@@ -162,15 +157,15 @@ class _Checker:
             idle = wakestate.idle_wait(self.got["inbox"], self.got["place"], self.got["session"])
             if idle is None:
                 return None   # 会話が動いた（次のターンの終わりの待ち受けが決める）か、控えが無い
-            if self.now() - idle["at"] < wakestate.STOP_GRACE:
+            if self.sight.now() - idle["at"] < wakestate.STOP_GRACE:
                 return wake.HOLD   # 間を置いて見直す
-        return ("end", None) if found and self.restart(self.got, found[0], light=found[1]) else None
+        return ("end", None) if found and self.runs.restart(self.got, found[0], light=found[1]) else None
 
     def _unfinished(self, attrs, ask):
         """結果報告していないタスク ask を持つ間の段（渡し直す・回答待ちの輪をほどく）。check の答えを返す。ほかのアカウントへ移すのは、
         この段の前の移す段（wake_handoff.move_due）。"""
-        got, payload, now = self.got, self.payload, self.now
-        if wake_handoff.unseen(got, payload, attrs) and not any(r.get("kind") == "handed" and r.get("again") and r.get("id") == ask
+        got, payload, now = self.got, self.payload, self.sight.now
+        if wake_handoff.unseen(self.turn, attrs) and not any(r.get("kind") == "handed" and r.get("again") and r.get("id") == ask
                                                     and r.get("session") == got["session"] for r in deliver.records(got["inbox"])):
             # 同じ会話へ渡し直すのは 1 度まで（記録を読み違えても、ターンごとに同じタスクを重ねない）
             deliver.log(got["inbox"], {"id": ask, "kind": "handed", "at": now(), "place": got["cwd"], "session": got["session"],
@@ -183,7 +178,7 @@ class _Checker:
 
     def _retire(self, attrs):
         """畳む部署が終わりと印した（--done）ターンの終わりに --retire を走らせる段。決まらなければ _GO。"""
-        got, payload, now, finishing = self.got, self.payload, self.now, self.finishing
+        got, payload, now, finishing = self.got, self.payload, self.sight.now, self.finishing
         if finishing and (finishing[0] is None or not attrs.get(wakenames.FINISHED)):
             return None   # 畳むのを待つ間に印が外れた（人の文が始めたターンなど）。畳まず、空にもせず、次のターンの終わりに任せる
         if not (chat.event(payload) == "Stop" and attrs.get(wakenames.FINISHED) and not wakequeue.queued(got["inbox"], got["place"])):
@@ -194,7 +189,7 @@ class _Checker:
             if verdict is not _GO:
                 return verdict
         finishing[:] = [None]   # 走らせるのは 1 度（走らせられなければ印を外して訳を残す。retire_later）
-        if retire_later(got, attrs, self.spawn, now):
+        if retire_later(got, attrs, Spawner(self.runs.spawn, now)):
             return "end", None
         return _GO
 
@@ -214,11 +209,11 @@ class _Checker:
             finishing[:] = [None]
             return None
         if not finishing:
-            finishing.extend([self.now(), os.path.getsize(path) if os.path.exists(path) else 0])
+            finishing.extend([self.sight.now(), os.path.getsize(path) if os.path.exists(path) else 0])
             self._log_retiring("waiting", finishing[0], f"裏の処理が残るので、終わるか {wakestate.STOP_GRACE // 60} 分たつまで畳むのを待つ")
-        if self.now() - finishing[0] < wakestate.STOP_GRACE:
+        if self.sight.now() - finishing[0] < wakestate.STOP_GRACE:
             return wake.HOLD   # 間を置いて見直す（裏の処理が終われば、知らせで始まるターンの終わりの待ち受けに替わる）
-        self._log_retiring("late", self.now(), f"裏の処理が {wakestate.STOP_GRACE // 60} 分たっても終わらないので、会話ごと止めて畳む")
+        self._log_retiring("late", self.sight.now(), f"裏の処理が {wakestate.STOP_GRACE // 60} 分たっても終わらないので、会話ごと止めて畳む")
         return _GO
 
     def _log_retiring(self, status, at, detail):
@@ -238,16 +233,16 @@ class _Checker:
         waiting = wakequeue.queued(got["inbox"], got["place"])
         first = waiting[0].get("id") if waiting else None
         if waiting and first not in follows:
-            follows[first] = (self.lag if payload.get("background_tasks") else self.follow)(got, attrs)
+            follows[first] = (self.handoff.lag if payload.get("background_tasks") else self.handoff.follow)(got, attrs)
             if follows[first]:
                 # 空にした・起動し直した会話の待ち受けが渡すときは、もう先頭を含むので handed の行に添わない。ここで残す
-                deliver.log(got["inbox"], {"kind": "followed", "next": first, "at": self.now(), "place": got["cwd"],
+                deliver.log(got["inbox"], {"kind": "followed", "next": first, "at": self.sight.now(), "place": got["cwd"],
                                            "session": got["session"], "detail": follows[first]})
-                attrs = self.attrs_of(got["cwd"])   # 起動し直す名指し（company.move-to）を印したかもしれない
+                attrs = self.sight.attrs_of(got["cwd"])   # 起動し直す名指し（company.move-to）を印したかもしれない
                 if attrs.get(wakenames.MOVE_TO) == attrs.get("account") and not open_children(got, attrs, read=wake_handoff.read_part(got)):
                     # 起動し直すなら、先に空にしない（空にした後の会話の待ち受けが起動し直すので、/clear が無駄に 1 度挟まる）
-                    key = wake_handoff.restart_due(got, payload, attrs, self.key_of)
-                    if key and self.restart(got, key):
+                    key = wake_handoff.restart_due(self.turn, attrs, self.handoff.key_of)
+                    if key and self.runs.restart(got, key):
                         return ("end", None), attrs, None   # 起動し直した会話の待ち受けが、次を渡す
         return _GO, attrs, (follows.get(first) if waiting else None)
 
@@ -270,22 +265,22 @@ class _Checker:
         children = open_children(got, attrs, read=wake_handoff.read_part(got))
         if children:
             return self._keep_for_children(children, kept)
-        why = []
-        if clear_now(got, payload, attrs, self.h, me=self.me, why=why):
+        why = clear_now(self.turn, attrs, self.hands)
+        if why is None:
             return "end", None   # 空にした後の会話の始まりの待ち受けが、次を渡す
         waiting = wakequeue.queued(got["inbox"], got["place"])
         if not waiting:
             return wake.HOLD
-        if why[0] != NOT_CLEARED_BACKGROUND:
+        if why != NOT_CLEARED_BACKGROUND:
             # すぐ替わる訳（会話が動いている・入力フィールドに字が在るなど）は、間を置いて空にするのを試し直す
-            if (waiting[0].get("id"), why[0]) not in told:
-                told.add((waiting[0].get("id"), why[0]))
-                deliver.log(got["inbox"], {"id": waiting[0].get("id"), "kind": "held", "at": self.now(), "place": got["cwd"],
-                                           "session": got["session"], "detail": f"前の会話を空にできないので渡さずに待つ（{why[0]}）"})
+            if (waiting[0].get("id"), why) not in told:
+                told.add((waiting[0].get("id"), why))
+                deliver.log(got["inbox"], {"id": waiting[0].get("id"), "kind": "held", "at": self.sight.now(), "place": got["cwd"],
+                                           "session": got["session"], "detail": f"前の会話を空にできないので渡さずに待つ（{why}）"})
             return wake.HOLD
         # 裏の処理は終わるまで何時間もかかりうる（2026-10-18 に見直しで、自分の行に当たり続ける pgrep の待ちが終わらなかった）。
         # この待ち受けが持つ payload の裏の処理は、ターンの終わりの時の物で、待つ間に読み直せない
-        kept.append(why[0])
+        kept.append(why)
         return _GO
 
     def _rest(self, attrs, kept, unrested):
@@ -294,19 +289,21 @@ class _Checker:
         # 区切りの印はこの会話が打った物だけ見る（前の会話の印が残っていても、持ち主と話している今の会話を起動し直さない）
         if kept or not (chat.event(payload) == "Stop" and attrs.get(wakenames.REST) and attrs[wakenames.REST] in (got["session"], "1")):
             return _GO
-        key = wake_handoff.restart_due(got, payload, attrs, self.key_of, at_rest=True)
-        if key and self.restart(got, key):
+        key = wake_handoff.restart_due(self.turn, attrs, self.handoff.key_of, at_rest=True)
+        if key and self.runs.restart(got, key):
             return "end", None   # 区切りで、会社の形の起動の設定が替わっていたので起動し直した。起動し直した会話の待ち受けが、次を渡す
-        if clear_now(got, payload, attrs, self.h, marks={wakenames.REST: None}, me=self.me, why=unrested):
+        why = clear_now(self.turn, attrs, self.hands, marks={wakenames.REST: None})
+        if why is None:
             return "end", None   # 会話が自分で区切りと印した（--rest）。空にした後の待ち受けが、次を渡す
+        unrested.append(why)
         return _GO
 
     def _take(self):
         """錠の中で順番待ちから次の 1 件を取り、タスクを取って（claim）属性に印を書く段。(check の答えか _GO, 取った件か None)。"""
-        got, now, told = self.got, self.now, self.told
+        got, now, told = self.got, self.sight.now, self.told
         with wakemark.ask_lock(got["inbox"], got["place"]):
             # 錠の中で読み直す（上で読んだ後に、--ask が窓にタスクを打っているかもしれない）
-            if wake.pending(self.attrs_of(got["cwd"])):
+            if wake.pending(self.sight.attrs_of(got["cwd"])):
                 return None, None
             item = wakequeue.take(got["inbox"], got["place"])
             if item is None:
@@ -316,7 +313,7 @@ class _Checker:
             if now() < self.claim_waits.get(item.get("id"), 0):   # 取れなかった件は CLAIM_RETRY 秒ごとにだけ取り直す（ログを読み直す費用）
                 wakequeue.enqueue(got["inbox"], got["place"], item)   # take は path を外して返すので、同じ置き場・同じ名前に積み直す（積んだ順も同じ）
                 return wake.HOLD, None
-            answer, stamp, why = self.claim(got, item)
+            answer, stamp, why = self.handoff.claim(got, item)
             if answer == "held":
                 self.claim_waits[item.get("id")] = now() + wake_handoff.CLAIM_RETRY
                 wakequeue.enqueue(got["inbox"], got["place"], item)
@@ -334,7 +331,7 @@ class _Checker:
     def _hand(self, item, parked, kept, followed, unrested):
         """取った件 item を渡したことをログの handed の行に残し、会話を再開させる字（保留・空にしない訳・作業場を進めた文・区切りの訳を頭に添える）を返す。"""
         got = self.got
-        deliver.log(got["inbox"], {"id": item.get("id"), "kind": "handed", "at": self.now(), "place": got["cwd"],
+        deliver.log(got["inbox"], {"id": item.get("id"), "kind": "handed", "at": self.sight.now(), "place": got["cwd"],
                                    "session": got["session"], **({"unrested": unrested[0]} if unrested else {}),
                                    **({"kept": kept[0]} if kept else {}), **({"followed": followed} if followed else {})})
         text = deliver.queued_text(item, RUN, wake.wake_text)   # 返し方のコマンドは、受ける部署の待ち受けの置き場で組む
@@ -353,12 +350,8 @@ class _Checker:
         return text
 
 
-def checker(got, payload, h=term, attrs_of=placeattrs.read, now=time.time, me=lambda: chat_proc.host()[0],
-            spawn=subprocess.Popen, restart=restart_first, key_of=roleshape.launch_key, unknot=untie,
-            follow=wake_handoff.follow_main, lag=wake_handoff.lag_note, claim=wake_handoff.claim_item):
-    """wake.watch に渡す check（タスク番号の設計 4.2 の順。段は _Checker）。me は clear_now に渡す（この会話の処理の番号）。spawn は --retire を起動する口。
-    restart は起動し直す口（restart_first）、key_of は会社の形の今の model・effort を読む口（roleshape.launch_key）。
-    unknot は回答待ちの輪をほどく口（untie。(got, 輪のタスクの並び) を受ける）。follow は always の部署の作業場をメインブランチの先頭へ
-    進める口（follow_main。(got, 属性) を受け、渡す字に添える文か None を返す）。lag は会話の裏の処理が動いていて進めないときに
-    代わりに呼ぶ口（lag_note。同じ形）。claim は渡す前にタスクを取る口（claim_item。ほかの部署が生きた lease を持てば渡さずに待つ）。"""
-    return _Checker(got, payload, h, attrs_of, now, me, spawn, restart, key_of, unknot, follow, lag, claim).check
+def checker(turn, hands=keys.Hands(), runs=Runs(), handoff=wake_handoff.Handoff(), sight=placeattrs.Sight()):
+    """wake.watch に渡す check（タスク番号の設計 4.2 の順。段は _Checker）。hands は窓に /clear と /compact を打つ口の束（keys.Hands）、runs は
+    dispatch.py を走らせる口（wake_spawn.Runs）、handoff は次のタスクを渡す前に部署を整える口（wake_handoff.Handoff）、sight は場所の属性と
+    時刻を読む口（placeattrs.Sight）。"""
+    return _Checker(turn, hands, runs, handoff, sight).check

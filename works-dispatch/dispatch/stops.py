@@ -1,17 +1,20 @@
 """部署の会話がターンを終えるときの差し戻しの判定。Stop フック（`python3 orders.py stop`。入口のパスは替えない）の本体の stop_hook と、
-差し戻しの文と数え方（stop_reason）、差し戻しを使い切った部署を依頼元へ知らせる stalled、受けたタスクの取りを延ばす keep_claim を持つ。
+差し戻しの文と数え方（stop_reason。結果報告の後の文は stop_after）、差し戻しを使い切った部署を依頼元へ知らせる stalled、受けたタスクの取りを延ばす keep_claim を持つ。
 待ち受け（wake_warm.Late）も、ターンの終わりに残った知らせで会話が再開しなかったとき、同じ stop_reason を呼ぶ。
 
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。依頼の流れと Stop フックの判定は変わる理由が
 違い、待ち受けが依頼の流れ全部を読まずに済む。タスク 4f1797）。
 """
 
+import dataclasses
 import json
 import os
 import pathlib
+import shlex
 import sys
 import tempfile
 import time
+import typing
 
 import config
 import convos
@@ -23,7 +26,7 @@ import placeattrs
 import relays
 import roster
 import wakenames
-from nodes import deliver, provision, wake
+from nodes import deliver, land, provision, tree, wake
 from ports import chat_proc, chat_talk
 
 
@@ -50,6 +53,64 @@ def read_sent_back(payload, key, tmp_dir):
         return path, 0
 
 
+@dataclasses.dataclass(frozen=True)
+class Site:
+    """ターンを終えた部署の作業場: 場所 cwd・その部署の属性 attrs と、作業場が main に入ったかを読む git の口 g と gh の口 gh。"""
+
+    cwd: str
+    attrs: dict
+    g: typing.Any = gitx
+    gh: typing.Any = ghx
+
+
+@dataclasses.dataclass(frozen=True)
+class SentBack:
+    """この会話・このタスクの差し戻しの数え方: 差し戻した回数 count（deliver.STOP_LIMIT まで）と、それを 0 に戻す口 rearm（無ければ戻さない）。"""
+
+    count: int
+    rearm: typing.Any = None
+
+
+def stop_after(payload, site, sent, settings):
+    """結果報告し終えた部署のターンの終わりに差し戻す訳（endings.leftover が unlanded か finish のとき）。差し戻さないなら None。site は部署の作業場
+    （Site）、sent は差し戻しの数え方（SentBack）、settings は dispatch の設定の置き場。unlanded は --land を使う会社（会社の形の [land] の取り込み方が
+    ff-after-ci）だけ（PR で入れる会社は、ブランチがメインブランチに入るのを人の見直しが待つ）。未解決の質問に担当者を書いただけでは、その担当者が
+    タスクを受けていなければ誰も追わない。leftover が waiting（頼んだ返事を待つ）か handed（入れる手を別のタスクに預けた）なら、sent の rearm() で
+    差し戻した回数を 0 に戻す（預ける前に上限まで差し戻した部署にも、返事や預けた先の答えが出て入っていなければ、また差し戻す）。"""
+    sid, attrs, g = payload.get("session_id"), site.attrs, site.g
+    if attrs.get("session") and sid and attrs["session"] != sid:
+        return None
+    got = endings.leftover(site.cwd, attrs, g, site.gh)
+    if got is not None and got[0] in ("waiting", "handed") and sent.rearm:
+        sent.rearm()
+    if sent.count >= deliver.STOP_LIMIT or got is None or got[0] in ("waiting", "handed"):
+        return None
+    kind, main = got
+    name = attrs.get("name") or attrs.get("branch") or "<department>"
+    # 部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
+    # terms: english-begin
+    limit = f" (this send-back fires up to {deliver.STOP_LIMIT} times; this is #{sent.count + 1})."
+    if kind == "finish":
+        return (f"Ask {attrs['ask']} is delivered and the branch is in the main branch. This is a tmp department, so end the turn "
+                f"with {roster.RUN} --done (the machine stops the conversation and cleans up the room). If you are in the middle of a talk "
+                f"with the owner, you may end the turn without running --done{limit}")
+    # terms: english-end
+    root = gitx.root_of(g.common_dir(site.cwd))
+    info = tree.read_info(root, settings, g)
+    if land.read_rules(info.get("path"), attrs.get("role"), info.get("text"))["mode"] != "ff-after-ci":
+        return None
+    # terms: english-begin
+    return (f"Ask {attrs['ask']} is delivered, but the branch is not in the main branch (the local copy of origin/{main}). Before "
+            f"you stop, land it with {roster.RUN} --land {shlex.quote(name)} (if another conversation landed it, run git fetch origin and "
+            f"then stop). If auto mode's permission check blocked --land, do not retry; ask the front desk (「窓口」) to land it with "
+            f"{roster.RUN} --ask {shlex.quote(tree.company_name(root, info))} (this send-back stays off until that ask is answered; even "
+            "after a reply, it counts as unanswered until the asks of the reply's open-question holders close; both show in "
+            "--todo). Writing a holder in the open questions alone does not deliver an ask to that holder. If the ask was "
+            "withdrawn and you will not land, push the branch to origin and end the turn (the asker cleans up with --retire). "
+            f"If you are in the middle of a talk with the owner, you may end the turn without landing{limit}")
+    # terms: english-end
+
+
 def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     """部署の会話がターンを終えるときの差し戻しの文か None（差し戻さない）。差し戻すなら、この会話・このタスクで差し戻した数を控えに
     1 つ進める。結果報告の前は deliver.stop_verdict、結果報告の後（ブランチをメインブランチに入れていない・畳む部署が終わりの印を
@@ -74,8 +135,9 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     if reason is None and attrs.get("delivered") == attrs["ask"]:
         # 結果報告の後: ブランチをメインブランチに入れずに、か畳む部署が終わりの印を打たずに、ターンを終えて残らない（leftover）。数えるのは別の控え
         path, count = read_sent_back(payload, f"{attrs['ask']}-after", tmp_dir)
-        reason = endings.stop_after(payload, cwd, attrs, count, config.folder_of(attrs.get("config"), os.environ), gitx,
-                            rearm=lambda: pathlib.Path(path).unlink(missing_ok=True), gh=ghx)   # gh の口も呼ぶ時に引く（試験は偽物に替える）
+        reason = stop_after(payload, Site(cwd, attrs, gitx, ghx),   # gh の口も呼ぶ時に引く（試験は偽物に替える）
+                            SentBack(count, rearm=lambda: pathlib.Path(path).unlink(missing_ok=True)),
+                            config.folder_of(attrs.get("config"), os.environ))
     if reason is None:
         return None
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -106,7 +168,17 @@ def relay_reason(payload, cwd, attrs, tmp_dir=None):
     # terms: english-end
 
 
-def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shells=chat_proc.background_shells, company_of=None):
+@dataclasses.dataclass(frozen=True)
+class Reads:
+    """差し戻すかを決める前に外を読む口: 場所の属性 attrs_of（placeattrs.read）・裏で動いている処理の数 shells・依頼元の受信箱の会社の名前
+    company_of（stalled。None なら受信箱から引く）。"""
+
+    attrs_of: typing.Callable = placeattrs.read
+    shells: typing.Callable = chat_proc.background_shells
+    company_of: typing.Any = None
+
+
+def stop_hook(stdin=sys.stdin, out=sys.stdout, reads=Reads(), tmp_dir=None):
     """プラグインの Stop フック。部署の会話で受けたタスクを結果報告していないか、結果報告の後に残ってはいけないまま止まるなら、止まるのを
     差し戻す（{"decision": "block"}。文と数え方は stop_reason）。
     部署の会話が裏の処理（run_in_background の Bash・裏で立てたサブエージェントなど）を待っている間は差し戻さない（裏の処理が
@@ -118,18 +190,19 @@ def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shel
     見た）ので、そのときは待ち受けが少し待ってから同じ差し戻しを送る（wake_warm.Late）。動いているのを確かめられないとき
     （一覧も ps も無く、待ち行列も空）は差し戻す。待っている印を herdr に出すのは tiers の statusline
     （tiers-statusline setup で入れる。全部の会話に効き、30 秒ごとに描き直す）の受け持ちで、ここでは出さない。
-    働くのは場所の属性の会話だけ（placeattrs.own_talk）。同じ作業場で動くほかの会話には何もしない。"""
+    働くのは場所の属性の会話だけ（placeattrs.own_talk）。同じ作業場で動くほかの会話には何もしない。
+    reads は外を読む口（Reads）、tmp_dir は差し戻した数の控えの置き場（read_sent_back）。"""
     payload = json.loads(stdin.read() or "{}")
     cwd = payload.get("cwd") or os.getcwd()
-    attrs = (attrs_of or placeattrs.read)(cwd)   # 場所の部署の属性（git の口は呼ぶ時に引く。試験は偽物に替える。tests/fakegit.wire）
+    attrs = reads.attrs_of(cwd)   # 場所の部署の属性（git の口は呼ぶ時に引く。試験は偽物に替える。tests/fakegit.wire）
     if not placeattrs.own_talk(attrs, payload):
         return 0   # 同じ作業場のほかの会話（部署の会話が起動した入れ子の claude -p など）。差し戻しも取りの延ばしもしない
     told = keep_claim(cwd, attrs) if attrs.get("role") else None
-    if not attrs.get("role") or not attrs.get("ask") or chat_talk.resumers(payload, shells):
+    if not attrs.get("role") or not attrs.get("ask") or chat_talk.resumers(payload, reads.shells):
         if told:
             out.write(json.dumps({"systemMessage": told}, ensure_ascii=False))
         return 0
-    reason = stop_reason(payload, cwd, attrs, tmp_dir, company_of)
+    reason = stop_reason(payload, cwd, attrs, tmp_dir, reads.company_of)
     if reason or told:
         out.write(json.dumps({**({"decision": "block", "reason": reason} if reason else {}),
                               **({"systemMessage": told} if told else {})}, ensure_ascii=False))

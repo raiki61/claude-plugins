@@ -33,10 +33,12 @@ in_order は、--then のコマンドを 1 本ずつ、前のターンの終わ�
 """
 
 import argparse
+import dataclasses
 import os
 import pathlib
 import sys
 import time
+import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat, chat_talk, term  # noqa: E402
@@ -94,6 +96,17 @@ def send(pane, text, wait, h=term, until=()):
         return {"pane": pane, "status": "failed", "detail": str(e)}
 
 
+@dataclasses.dataclass(frozen=True)
+class Talk:
+    """ターンを送る相手の会話: 窓 pane・herdr の口 h・その会話の状態を Claude Code 自身に問う口 state（idle・busy・waiting・None を返す。口が None なら、
+    ターンの終わりも herdr の見立てで待つ）・見直す前に間を置く口 pause。"""
+
+    pane: str
+    h: typing.Any = term
+    state: typing.Any = None
+    pause: typing.Callable = lambda: time.sleep(POLL_S)
+
+
 def _turn_over(pane, h, got):
     """state() の答え got と herdr の見立てから、ターンの終わり方（idle・blocked）。まだ終わっていなければ None。"""
     if got == "idle":
@@ -106,30 +119,30 @@ def _turn_over(pane, h, got):
     return "blocked" if seen == "blocked" else None
 
 
-def _turn_end(pane, h, state, pause):
+def _turn_end(talk):
     """動き出した後、Claude Code が idle を返すまで待つ。idle・blocked のどちらか。Claude Code が waiting（確かめの画面で人の答えを
     待つ）を返せば blocked。state() が None（会話が見えない）の回は herdr の見立てを使う。"""
     while True:
-        over = _turn_over(pane, h, state())
+        over = _turn_over(talk.pane, talk.h, talk.state())
         if over:
             return over
-        pause()
+        talk.pause()
 
 
-def catchup_then_second(number, pane, second, h=term, *, catchup, state=None, pause=lambda: time.sleep(POLL_S), earlier=None):
+def catchup_then_second(talk, number, second, *, catchup, earlier=None):
     """結末の語 sent・blocked・stalled・send_failed のどれかを返す。second が None なら 1 ターン目だけ送る。
     catchup は送るコマンドの名前（例 /attention:catchup）。入口がアカウントのプラグインから組み立てて渡す。
-    earlier は前の会話の報告を残したパス（keep_report。無ければ None）。
-    state() は、その会話の状態を Claude Code 自身に問う口（idle・busy・waiting・None）。None を渡すと、終わりも herdr の見立てで待つ。"""
+    talk は送る相手の会話（Talk）。earlier は前の会話の報告を残したパス（keep_report。無ければ None）。"""
+    pane, h = talk.pane, talk.h
     if second is None:
         only = send(pane, f"{catchup} {number}", False, h)
         return "sent" if only["status"] == "sent" else "send_failed"
-    first = send(pane, f"{catchup} {number}", True, h, until=("working", "blocked") if state else ())
+    first = send(pane, f"{catchup} {number}", True, h, until=("working", "blocked") if talk.state else ())
     if first["status"] == "failed":
         return "send_failed"
-    if state is not None and first["status"] == "working":
+    if talk.state is not None and first["status"] == "working":
         try:
-            first["status"] = _turn_end(pane, h, state, pause)
+            first["status"] = _turn_end(talk)
         except h.Error:   # 長い 1 ターン目の間に窓が閉じた・herdr が落ちた。ほかの PR の結末を道連れにしない
             return "send_failed"
     if first["status"] not in FINISHED:
@@ -153,25 +166,26 @@ def free(pane, h=term, busy=True):
     return TYPING if box is None or box else None
 
 
-def _type_one(pane, text, last, ended, h, state, pause):
+def _type_one(talk, text, last, ended):
     """in_order の 1 本を打つ。last は最後の 1 本か、ended は前の 1 本の終わりを Claude Code 自身の idle で見たか。
     (止まる結末の語。続けてよければ None, この 1 本を打ったか, この 1 本の終わりを idle で見たか)。"""
+    pane, h = talk.pane, talk.h
     try:
         if ended:
-            pause()
+            talk.pause()
         held = free(pane, h, busy=not ended)
     except h.Error:
         return "send_failed", False, False
     if held:
         return held, False, False
-    got = send(pane, text, False, h) if last else send(pane, text, True, h, until=("working", "blocked") if state else ())
+    got = send(pane, text, False, h) if last else send(pane, text, True, h, until=("working", "blocked") if talk.state else ())
     if last or got["status"] == "failed":
         sent = got["status"] == "sent"
         return "sent" if sent else "send_failed", sent, False
     idle = ended
-    if state is not None and got["status"] == "working":
+    if talk.state is not None and got["status"] == "working":
         try:
-            got["status"] = _turn_end(pane, h, state, pause)
+            got["status"] = _turn_end(talk)
         except h.Error:
             return "send_failed", True, False
         idle = got["status"] == "idle"
@@ -179,7 +193,7 @@ def _type_one(pane, text, last, ended, h, state, pause):
     return None if got["status"] in FINISHED else got["status"], True, idle
 
 
-def in_order(pane, commands, h=term, *, state=None, pause=lambda: time.sleep(POLL_S)):
+def in_order(talk, commands):
     """commands（1 行ずつのコマンド）を、前のターンが終わってから 1 本ずつ順に打つ。(結末の語, 打った本数) を返す。
     結末の語は sent（全部打った）・busy・typing（打つ前に会話が手すきでない・入力フィールドに字が在る）・blocked・stalled・send_failed。
     どの 1 本も、打つ直前に free で確かめる。最後の 1 本は終わりを待たずに打つ（catchup_then_second の 2 ターン目と同じ）。
@@ -187,7 +201,7 @@ def in_order(pane, commands, h=term, *, state=None, pause=lambda: time.sleep(POL
     idle を返して終えた後は、画面が描き直されるまで 1 回 pause してから、入力フィールドだけを見る（free の busy を偽に）。"""
     ended = False
     for i, text in enumerate(commands):
-        word, typed, ended = _type_one(pane, text, i + 1 == len(commands), ended, h, state, pause)
+        word, typed, ended = _type_one(talk, text, i + 1 == len(commands), ended)
         if word is not None:
             return word, i + typed
     return "sent", len(commands)

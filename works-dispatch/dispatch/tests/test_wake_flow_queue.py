@@ -714,7 +714,7 @@ class WakeFlowQueue(FlowBase):
         summary = self.ask_then_summary(test_deliver.GOOD)
         provision.mark(self.place, self.src, {"boss": "my-notes-d7"}, self.g)
         to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "段取り")
-        wakemark.claim(self.inbox, self.g.git_dir(self.src), [to], "s-desk", os.getpid(), "t", time.time())
+        wakemark.claim(wakemark.Seat(self.inbox, self.g.git_dir(self.src), [to], "s-desk", os.getpid()), "t", time.time())
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])

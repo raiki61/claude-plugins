@@ -429,7 +429,7 @@ class StopVerdict(unittest.TestCase):
         outs = []
         for _ in range(deliver.STOP_LIMIT + 1):
             out = io.StringIO()
-            self.assertEqual(stops.stop_hook(io.StringIO(payload), out, lambda cwd: dict(self.ATTRS), tmp, lambda: None), 0)
+            self.assertEqual(stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: dict(self.ATTRS), lambda: None), tmp), 0)
             outs.append(out.getvalue())
         self.assertEqual([json.loads(o)["decision"] for o in outs[:-1]], ["block"] * deliver.STOP_LIMIT)
         self.assertEqual(outs[-1], "")
@@ -443,7 +443,7 @@ class StopVerdict(unittest.TestCase):
         outs = []
         for _ in range(deliver.STOP_LIMIT + 2):
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(payload), out, lambda cwd: dict(attrs), tmp, lambda: 0, company_of=lambda x: "co")
+            stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: dict(attrs), lambda: 0, company_of=lambda x: "co"), tmp)
             outs.append(out.getvalue())
         self.assertEqual(outs[deliver.STOP_LIMIT:], ["", ""])
         (row,) = deliver.records(inbox)
@@ -455,8 +455,8 @@ class StopVerdict(unittest.TestCase):
         for bad, company in (({**attrs, "boss-inbox": None}, "co"), (attrs, None)):
             tmp = scratch()
             for _ in range(deliver.STOP_LIMIT + 1):
-                stops.stop_hook(io.StringIO(payload), io.StringIO(), lambda cwd: dict(bad), tmp, lambda: 0,
-                                 company_of=lambda x: company)
+                stops.stop_hook(io.StringIO(payload), io.StringIO(),
+                                stops.Reads(lambda cwd: dict(bad), lambda: 0, company_of=lambda x: company), tmp)
         self.assertEqual(len(deliver.records(inbox)), 1)
 
     def test_plugin_hook_runs_orders_stop_and_is_quiet_outside_a_department(self):
@@ -473,7 +473,8 @@ class StopVerdict(unittest.TestCase):
         # （2026-12-17 の example-app の PR の部署で、takt の子が止まれず約 2 時間進まなかった。タスク 94f04f）
         def stop(sid, attrs):
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(json.dumps({"session_id": sid, "cwd": "/w"})), out, lambda cwd: dict(attrs), scratch(), lambda: 0)
+            stops.stop_hook(io.StringIO(json.dumps({"session_id": sid, "cwd": "/w"})), out,
+                            stops.Reads(lambda cwd: dict(attrs), lambda: 0), scratch())
             return out.getvalue()
         self.assertEqual(stop("s-child", self.ATTRS), "")
         self.assertEqual(json.loads(stop("s1", self.ATTRS))["decision"], "block")
@@ -483,7 +484,7 @@ class StopVerdict(unittest.TestCase):
     def test_hook_does_nothing_outside_a_department(self):
         out = io.StringIO()
         self.assertEqual(stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w"})), out,
-                                          lambda cwd: {}, scratch(), lambda: None), 0)
+                                         stops.Reads(lambda cwd: {}, lambda: None), scratch()), 0)
         self.assertEqual(out.getvalue(), "")
 
     def test_waiting_for_background_work_is_not_sent_back(self):
@@ -493,8 +494,8 @@ class StopVerdict(unittest.TestCase):
 
         def stop(n):
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w"})), out, lambda cwd: dict(attrs), scratch(),
-                             lambda: n)
+            stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w"})), out,
+                            stops.Reads(lambda cwd: dict(attrs), lambda: n), scratch())
             return out.getvalue()
         self.assertEqual(stop(1), "")
         self.assertEqual(json.loads(stop(0))["decision"], "block")   # 待ち終えた: 結果報告していなければ差し戻す
@@ -505,7 +506,7 @@ class StopVerdict(unittest.TestCase):
         def stop(payload, shells=lambda: 0):
             out = io.StringIO()
             stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w", **payload})), out,
-                             lambda cwd: dict(self.ATTRS), scratch(), shells)
+                            stops.Reads(lambda cwd: dict(self.ATTRS), shells), scratch())
             return out.getvalue()
         agent = {"id": "a1", "type": "subagent", "status": "running", "agent_type": "convergence-loops:inspector"}
         self.assertEqual(stop({"background_tasks": [agent]}), "")
@@ -528,7 +529,7 @@ class StopVerdict(unittest.TestCase):
             if running is not None:
                 payload["background_tasks"] = list(running)
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(json.dumps(payload)), out, lambda cwd: dict(attrs or self.ATTRS), scratch(), shells)
+            stops.stop_hook(io.StringIO(json.dumps(payload)), out, stops.Reads(lambda cwd: dict(attrs or self.ATTRS), shells), scratch())
             return out.getvalue()
         self.assertEqual(stop("enqueue"), "")
         self.assertEqual(stop("enqueue", "dequeue", "enqueue"), "")

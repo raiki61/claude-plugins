@@ -314,7 +314,8 @@ class Move(MoveWorld, unittest.TestCase):
         self.window_says("working")
         log = os.path.join(scratch(), "talk.jsonl")
         pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
-        wakestate.waiting_note(self.inbox, self.g.git_dir(self.place), "s-dept", None, ["b1", "b2"], self.ports.now() - ago, log)
+        wakestate.waiting_note(self.inbox, self.g.git_dir(self.place),
+                               wakestate.EndedTurn("s-dept", None, ["b1", "b2"], self.ports.now() - ago, log))
         return log
 
     def test_a_turn_ended_with_background_work_is_reserved_in_the_grace_and_stopped_after_it(self):

@@ -10,7 +10,6 @@
 import json
 import os
 import shutil
-import time
 
 from kit import filex
 import placeattrs
@@ -39,13 +38,13 @@ class Room:
     控えを書けなければ知らせない（知らせた文で始まったターンの終わりに、また同じ文を送り続けないため。訳は待ち受けの出力に残す。
     線を超えたのが、ディスクが満杯になった後に初めて見つかった会話には届かない）。"""
 
-    def __init__(self, got, job_dir, now=time.time, attrs_of=placeattrs.read, measure=tmproom.measure, free=_free):
+    def __init__(self, got, job_dir, sight=placeattrs.Sight(), measure=tmproom.measure, free=_free):
         self.got, self.tmp, self.mark = got, os.path.join(job_dir, "tmp"), os.path.join(job_dir, MARK)
-        self.now, self.attrs_of, self.measure, self.free = now, attrs_of, measure, free
-        self.due = now()
+        self.sight, self.measure, self.free = sight, measure, free
+        self.due = sight.now()
 
     def __call__(self):
-        start = self.now()
+        start = self.sight.now()
         if start < self.due:
             return None
         try:
@@ -54,15 +53,15 @@ class Room:
             filex.warn(f"注記: 会話の一時の置き場の大きさを知らせられない（{type(e).__name__}: {getattr(e, 'strerror', None) or e}）")   # 書きかけの名前を入れず、同じ訳を 1 度にする
             return None
         finally:
-            end = self.now()
+            end = self.sight.now()
             self.due = end + max(EVERY, SHARE * (end - start))
 
     def _look(self):
         sizes = self.measure(self.tmp)
         kept = filex.read_dict(self.mark) or {}
-        tell, keep = tmproom.judge(sizes.get(self.tmp, 0), kept, self.now())
+        tell, keep = tmproom.judge(sizes.get(self.tmp, 0), kept, self.sight.now())
         if tell:
-            attrs = self.attrs_of(self.got["cwd"])
+            attrs = self.sight.attrs_of(self.got["cwd"])
             if any(attrs.get(k) for k in (wakenames.FINISHED, wakenames.RESTARTING, wakenames.COMPACT)):
                 return None
             wakestate.waiting_kept(self.got["inbox"], self.got["place"])   # このターンで --tree の長い待ちの時計を戻さない（keepalive と同じ）

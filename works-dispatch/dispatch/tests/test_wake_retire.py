@@ -17,6 +17,7 @@ from .test_provision import git
 import gitx
 import health
 import inboxio
+import placeattrs
 import role_hook
 import wake_check
 import wake_hook
@@ -51,7 +52,8 @@ class HookRetire(HookBase):
                                               "fresh": role.FRESH, wakenames.FINISHED: "s1"}, self.g)
         seen, spawn = self.spawner()
         w = Window(self.place)
-        got = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=w, now=lambda: 5, spawn=spawn)
+        got = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(w), wake_spawn.Runs(spawn=spawn),
+                                 sight=placeattrs.Sight(now=lambda: 5))
         self.assertEqual(got(), ("end", None))
         [(argv, kw)] = seen
         self.assertEqual(argv[1:2] + argv[3:], ["-u", "--retire", "co/調べ"])
@@ -69,7 +71,7 @@ class HookRetire(HookBase):
 
         def spawn(argv, **kw):   # --retire の代わりに、終わりの値 3 で終わる物を殻で走らせる
             return subprocess.Popen(argv[:argv.index(sys.executable)] + ["/bin/sh", "-c", "echo gone; exit 3"], **kw)
-        self.assertTrue(wake_spawn.retire_later(got, {"name": "調べ"}, spawn, now=lambda: 7, detach=True))
+        self.assertTrue(wake_spawn.retire_later(got, {"name": "調べ"}, wake_spawn.Spawner(spawn, now=lambda: 7, detach=True)))
         done = os.path.join(self.inbox, wake_spawn.RETIRES, "調べ-7.done")
         for _ in range(100):
             if os.path.isfile(done) and open(done).read().strip():
@@ -83,7 +85,8 @@ class HookRetire(HookBase):
         seen, spawn = self.spawner()
 
         def check(payload):
-            return wake_check.checker(self.plan(), payload, h=Window(self.place), now=lambda: 5, spawn=spawn)()
+            return wake_check.checker(wakestate.Turn(self.plan(), payload), keys.Hands(Window(self.place)), wake_spawn.Runs(spawn=spawn),
+                                      sight=placeattrs.Sight(now=lambda: 5))()
         self.assertIsNone(check({"hook_event_name": "Stop"}))   # a0 を結果報告していない
         provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)
         log = os.path.join(scratch(), "t.jsonl")
@@ -104,7 +107,8 @@ class HookRetire(HookBase):
         log = os.path.join(scratch(), "t.jsonl")
         write_line(log, {"type": "assistant", "message": {"content": "done"}})
         payload = {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
-        check = wake_check.checker(self.plan(), payload, h=Window(self.place), now=lambda: clock[0], spawn=spawn)
+        check = wake_check.checker(wakestate.Turn(self.plan(), payload), keys.Hands(Window(self.place)), wake_spawn.Runs(spawn=spawn),
+                                   sight=placeattrs.Sight(now=lambda: clock[0]))
         self.assertEqual(check(), wake.HOLD)
         clock[0] += wakestate.STOP_GRACE - 1
         self.assertEqual(check(), wake.HOLD)
@@ -127,8 +131,9 @@ class HookRetire(HookBase):
         log = os.path.join(scratch(), "t.jsonl")
         write_line(log, {"type": "assistant", "message": {"content": "done"}})
         tasks = [{"id": "b1", "status": "running"}]
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": tasks},
-                                  h=Window(self.place), now=lambda: clock[0], spawn=spawn)
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": tasks}),
+                                   keys.Hands(Window(self.place)), wake_spawn.Runs(spawn=spawn),
+                                   sight=placeattrs.Sight(now=lambda: clock[0]))
         self.assertEqual(check(), wake.HOLD)
         write_line(log, {"type": "user", "message": {"content": "<task-notification>"}})
         clock[0] += wakestate.STOP_GRACE
@@ -136,8 +141,9 @@ class HookRetire(HookBase):
         self.assertIsNone(check())
         self.assertEqual(seen, [])
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.FINISHED], "s1")   # 次のターンの終わりの待ち受けが畳む
-        blind = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": tasks}, h=Window(self.place),
-                                  now=lambda: clock[0], spawn=spawn)
+        blind = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "background_tasks": tasks}),
+                                   keys.Hands(Window(self.place)), wake_spawn.Runs(spawn=spawn),
+                                   sight=placeattrs.Sight(now=lambda: clock[0]))
         self.assertIsNone(blind())
         self.assertEqual(seen, [])
 
@@ -150,8 +156,8 @@ class HookRetire(HookBase):
         w = Window(self.place)
         log = os.path.join(scratch(), "t.jsonl")
         write_line(log, {"type": "assistant", "message": {"content": "done"}})
-        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1"}]},
-                                  h=w, now=lambda: clock[0], spawn=spawn)
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1"}]}),
+                                   keys.Hands(w), wake_spawn.Runs(spawn=spawn), sight=placeattrs.Sight(now=lambda: clock[0]))
         self.assertEqual(check(), wake.HOLD)
         wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s1"})
         clock[0] += wakestate.STOP_GRACE
@@ -164,7 +170,8 @@ class HookRetire(HookBase):
                                               wakenames.FINISHED: "s1"}, self.g)
         self.put("a1")
         seen, spawn = self.spawner()
-        got = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, spawn=spawn)
+        got = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place)),
+                                 wake_spawn.Runs(spawn=spawn), sight=placeattrs.Sight(now=lambda: 5))
         self.assertEqual(got(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertEqual(seen, [])
         self.assertNotIn(wakenames.FINISHED, self.g.worktree_attrs(self.place))
@@ -172,7 +179,8 @@ class HookRetire(HookBase):
     def test_a_retire_that_cannot_start_leaves_the_room_with_the_reason(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", wakenames.FINISHED: "s1"}, self.g)
         _, spawn = self.spawner(fail=OSError("no python"))
-        got = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, spawn=spawn)
+        got = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place)),
+                                 wake_spawn.Runs(spawn=spawn), sight=placeattrs.Sight(now=lambda: 5))
         self.assertIsNone(got())
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.FINISHED, attrs)   # 打ち直しはしない
@@ -220,7 +228,8 @@ class HookRetire(HookBase):
         self.assertEqual(got["job"], "8c4a1102")
         attached = self.emptied()
         attached.front = [{"pid": ME + 1, "argv": ["claude", "attach", "8c4a1102"]}]
-        verdict = wake_check.checker(got, {"hook_event_name": "Stop"}, h=attached, now=lambda: 5, me=lambda: ME)()
+        verdict = wake_check.checker(wakestate.Turn(got, {"hook_event_name": "Stop"}), keys.Hands(attached, lambda: ME),
+                                     sight=placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(verdict, ("end", None))   # 空にした（空にした後の待ち受けが渡す）
         self.assertEqual(attached.writes, [keys.CLEAR])
         wake_hook.keep_job(got)
@@ -248,7 +257,7 @@ class HookRetire(HookBase):
     def test_a_typed_prompt_pauses_the_watcher(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a1", "waiting": "a1"}, self.g)
         place = self.g.git_dir(self.place)
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "t", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "t", 0)
         with mock.patch.dict(os.environ, self.env):
             wake_hook.main(["--pause"], io.StringIO(json.dumps({"cwd": self.place, "session_id": "s1"})))
         self.assertEqual(wakemark.read_mark(self.inbox, place)["token"], "paused")
@@ -269,7 +278,7 @@ class HookRetire(HookBase):
         # 立て直し、本体の待ち受けを替えて keepalive の時計を 21 分間に 9 回戻した
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a1"}, self.g)
         place = self.g.git_dir(self.place)
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "t", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "t", 0)
         payload = {"cwd": self.place, "session_id": "s1", "hook_event_name": "SessionStart", "source": "compact", "agent_id": "a9de"}
         with mock.patch.dict(os.environ, self.env), mock.patch.object(wake_hook, "plan", side_effect=AssertionError("待ち受けを立てた")):
             self.assertEqual(wake_hook.main([], io.StringIO(json.dumps(payload)), io.StringIO(), env={}), 0)
@@ -279,7 +288,7 @@ class HookRetire(HookBase):
         payload = {"cwd": self.place, "session_id": "s1", "hook_event_name": "Stop"}
         err = io.StringIO()
         with mock.patch.dict(os.environ, self.env), mock.patch.object(wake, "GRACE", 0), mock.patch.object(wake, "POLL", 0.05):
-            rc = wake_hook.main([], io.StringIO(json.dumps(payload)), err, newer=newer, jump=jump, now=lambda: 5, env=env or {})
+            rc = wake_hook.main([], io.StringIO(json.dumps(payload)), err, wake_hook.Hopper(newer, jump, lambda: 5), env=env or {})
         return rc, payload, err.getvalue()
 
     def after_the_first_look(self, act):
@@ -376,14 +385,14 @@ class HookRetire(HookBase):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "limit-hold": "x"}, self.g)
         self.put("a1")
         place = self.g.git_dir(self.place)
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "paused", 0)   # 替わる間に人の文で --pause が書き替えた
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "paused", 0)   # 替わる間に人の文で --pause が書き替えた
         env = {wake_hook.HANDED_OVER: "old-token"}
         rc, _, _ = self.hop_main(lambda: None, lambda *a: 1 / 0, env)
         self.assertEqual((rc, env), (0, {}))   # 渡さずに終わり、印は子に継がせない
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, place)], ["a1"])
         self.assertEqual(wakemark.read_mark(self.inbox, place)["token"], "paused")
         self.assertEqual(self.g.worktree_attrs(self.place)["limit-hold"], "x")   # 何時間も前の Stop の後始末を繰り返さない
-        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getppid(), "old-token", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "old-token", 0)
         rc, _, err = self.hop_main(lambda: None, lambda *a: 1 / 0, {wake_hook.HANDED_OVER: "old-token"})
         self.assertEqual(rc, 2)   # 印がまだ前の待ち受けの物なら、続けて渡す
         self.assertIn("タスクです（タスク番号 a1）", err)

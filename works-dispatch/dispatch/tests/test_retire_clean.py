@@ -1,4 +1,4 @@
-"""止められない会話と --clean の一覧の行と、結果報告し終えた部署がターンを終えて残る訳（endings.leftover・stop_after・Stop のフック）。
+"""止められない会話と --clean の一覧の行と、結果報告し終えた部署がターンを終えて残る訳（endings.leftover・stops.stop_after・Stop のフック）。
 git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from .retire_cases import RetireWorld
@@ -82,8 +82,9 @@ class RetireClean(RetireWorld, unittest.TestCase):
     LAND = '[land]\nmode = "ff-after-ci"\ncheck = "true"\n'
 
     def after(self, count=0):
-        return endings.stop_after({"session_id": "s-dept"}, self.place, self.g.worktree_attrs(self.place), count, os.path.dirname(self.cfg),
-                                 self.g, gh=self.ports.gh)
+        return stops.stop_after({"session_id": "s-dept"},
+                                stops.Site(self.place, self.g.worktree_attrs(self.place), self.g, gh=self.ports.gh),
+                                stops.SentBack(count), os.path.dirname(self.cfg))
 
     def test_a_delivered_but_unlanded_department_is_sent_back_and_clean_tells_it_from_waiting(self):
         # 2026-10-17 に my_notes で、--land が止まった部署が未解決の質問に「担当者: 段取り」と書いただけで 1 日残った
@@ -215,8 +216,8 @@ class RetireClean(RetireWorld, unittest.TestCase):
         self.assertIn("q1", got)
         self.assertNotIn("--land", got)
         self.assertIsNone(self.after(count=deliver.STOP_LIMIT))
-        self.assertIsNone(endings.stop_after({"session_id": "other"}, self.place, self.g.worktree_attrs(self.place), 0,
-                                            os.path.dirname(self.cfg), self.g))   # 同じ作業場の別の会話
+        self.assertIsNone(stops.stop_after({"session_id": "other"}, stops.Site(self.place, self.g.worktree_attrs(self.place), self.g),
+                                           stops.SentBack(0), os.path.dirname(self.cfg)))   # 同じ作業場の別の会話
         wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
         wakequeue.take(self.inbox, self.g.git_dir(self.place))
@@ -224,8 +225,9 @@ class RetireClean(RetireWorld, unittest.TestCase):
         self.assertIsNone(self.after())
         provision.mark(self.place, self.src, {wakenames.FINISHED: None, "lifecycle": "persistent"}, self.g)
         self.assertIsNone(self.after())   # always の部署は畳まない
-        self.assertIsNone(endings.stop_after({"session_id": "s-desk"}, self.src, {"role": "窓口", "name": "desk", "ask": "q1",
-                                                                                "delivered": "q1"}, 0, os.path.dirname(self.cfg), self.g))
+        self.assertIsNone(stops.stop_after({"session_id": "s-desk"}, stops.Site(self.src, {"role": "窓口", "name": "desk", "ask": "q1",
+                                                                                "delivered": "q1"}, self.g), stops.SentBack(0),
+                                           os.path.dirname(self.cfg)))
 
     def test_the_stop_hook_sends_back_after_delivery_up_to_the_limit(self):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)

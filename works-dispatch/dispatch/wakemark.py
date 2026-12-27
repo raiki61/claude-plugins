@@ -3,10 +3,12 @@
 """
 
 import contextlib
+import dataclasses
 import json
 import os
 import re
 import time
+import typing
 import uuid
 
 from ports import chat_proc
@@ -59,12 +61,27 @@ def new_token():
 PARKS = "parks"
 
 
-def claim(inbox, place, names, session, owner, token, now):
-    """その場所の待ち受けの印を書く（前の待ち受けの印を上書きして、前の物を終わらせる）。読んだ所が無ければログの終わりを書く
+@dataclasses.dataclass(frozen=True)
+class Seat:
+    """待ち受けの席: どの場所（受信箱 inbox と、部署の worktree の git の置き場 place）で、どの会話が、どの宛先を待つか。names は待つ宛先、session は
+    待つ会話の id、owner は待ち受けを起動した会話の処理の番号、since は --handover で継いだ宛先の {宛先: ログの位置}（その位置より後の行だけを
+    自分宛てと見る。無ければ None）。印（claim）と待ち受けの本体（nodes/wake.py の watch）が、同じ席を受ける。"""
+
+    inbox: str
+    place: typing.Any
+    names: list
+    session: typing.Any
+    owner: int
+    since: typing.Any = None
+
+
+def claim(seat, token, now):
+    """席 seat の待ち受けの印を書く（前の待ち受けの印を上書きして、前の物を終わらせる）。読んだ所が無ければログの終わりを書く
     （待ち受けが居た跡。順番待ちに積んでよい印になる）。"""
+    inbox, place = seat.inbox, seat.place
     with _mark_lock(mark_path(inbox, place)):
         filex.write_json(mark_path(inbox, place), {
-            "names": names, "session": session, "owner": owner, "pid": os.getpid(), "token": token, "place": place, "since": now,
+            "names": seat.names, "session": seat.session, "owner": seat.owner, "pid": os.getpid(), "token": token, "place": place, "since": now,
             PARKS: True})
     if wakestate.read_pos(inbox, place) is None:
         filex.replace(wakestate.pos_path(inbox, place), str(wakestate.size_of(os.path.join(inbox, wakenames.LOG))))

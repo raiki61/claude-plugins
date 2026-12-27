@@ -341,7 +341,7 @@ class WakeFlowNudge(FlowBase):
         self.listen("調べ", self.dept_place())
         wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
         deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
-        wakestate.waiting_note(self.inbox, self.dept_place(), "s-dept", "a0", ["t1"], time.time())
+        wakestate.waiting_note(self.inbox, self.dept_place(), wakestate.EndedTurn("s-dept", "a0", ["t1"], time.time()))
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
         self.restartable()
         rc, out = self.main(self.src, "--nudge", "調べ")

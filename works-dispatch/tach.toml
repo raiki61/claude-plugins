@@ -539,8 +539,8 @@ depends_on = ["kit", "nodes.deliver", "taskcore"]
 
 [[modules]]
 path = "endings"
-depends_on = ["kit", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "queues", "relays", "roster",
-    "taskcore", "todo", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["kit", "ghx", "gitx", "nodes.deliver", "nodes.provision", "queues", "relays", "roster", "taskcore", "todo", "wakenames",
+    "wakequeue", "wakestate"]
 
 [[modules]]
 path = "limit_hook"
@@ -573,12 +573,12 @@ depends_on = ["desks", "gitx", "nodes.provision", "ports", "reorg", "roster"]
 
 [[modules]]
 path = "wake_compact"
-depends_on = ["kit", "gitx", "nodes.deliver", "nodes.provision", "ports", "rentx", "rolelaunch", "roleshape", "tmproom", "wake_window",
+depends_on = ["kit", "gitx", "nodes.deliver", "nodes.keys", "nodes.provision", "ports", "rentx", "rolelaunch", "roleshape", "tmproom", "wake_window",
     "wakenames", "wakestate"]
 
 [[modules]]
 path = "wake_vacant"
-depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.tree", "nodes.wake", "placeattrs", "ports", "wake_spawn", "wake_window",
+depends_on = ["config", "gitx", "kit", "nodes.deliver", "nodes.keys", "nodes.tree", "nodes.wake", "placeattrs", "ports", "wake_spawn", "wake_window",
     "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 # wake_move は wake_compact の文脈の長さ（context_of）を読み、wake_handoff が wake_move を読む（タスク 1abaa4）
@@ -600,8 +600,8 @@ depends_on = ["deliver_target", "endings", "gitx", "kit", "nodes.deliver", "node
 # 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
 path = "stops"
-depends_on = ["config", "convos", "endings", "ghx", "gitx", "inboxio", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports",
-    "relays", "roster", "taskclaim", "wakenames"]
+depends_on = ["config", "convos", "endings", "ghx", "gitx", "inboxio", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree",
+    "nodes.wake", "placeattrs", "ports", "relays", "roster", "taskclaim", "wakenames"]
 
 [[modules]]
 path = "unstick"
@@ -636,7 +636,7 @@ depends_on = ["gitx", "nodes.clean", "nodes.provision", "ports"]
 
 [[modules]]
 path = "wake_check"
-depends_on = ["kit", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports", "roleshape", "wake_compact",
+depends_on = ["kit", "gitx", "nodes.deliver", "nodes.keys", "nodes.provision", "nodes.wake", "placeattrs", "ports", "wake_compact",
     "wake_handoff", "wake_knot", "wake_spawn", "wake_window", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 # 段 10
