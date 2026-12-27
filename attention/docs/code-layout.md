@@ -45,7 +45,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   turn（PR の今の番。次に誰が動くかの判定）→ people（関わる人。ほかを読まない）・ghtext     ghpage（一覧を全ページ。/whose-turn が使う）→ ghcli・turn
   ページ（/catchup が使う。vscode_opener は attention-open も使う）:
     vscode_view（描いたページを VS Code で開く）→ vscode_opener（フォーカスを取らずに開く拡張との受け渡しと、~/.vscode-server の場所）→ atomic・pagefile
-    vscode_view → extcmd（code の CLI を走らせる）
+    vscode_view → extcmd（code の CLI を走らせる）・jsonc（注記の有る設定のファイル）・atomic
     pagefile（ページの置き場 ~/.cache/attention/<コマンド>/・<script> に埋める JSON・file 名の字。ほかを読まない）
   変更の地図（/catchup・/what-am-i-doing が共用）:
     changemap（ローカルの git の答えで木と変更の中身のセクションを組む）→ changeframe・filetree・fileoutline・filelang・gitdiff・localgit
@@ -61,7 +61,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 プラグインに依らない部品（scripts/lib/kit/。ライブラリの元。`from kit import localgit` の形で読む。上の図では kit. を略した。kit の外を読まない）
   extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
   localgit（git を呼び、ブランチ・commit・変わったファイルを問い合わせる）→ extcmd     gitremote（remote の URL の owner/name）→ localgit
-  gitdiff（diff の本文の読み）  eawidth（東アジア幅の桁）  atomic（書きかけを残さない書き方）
+  gitdiff（diff の本文の読み）  eawidth（東アジア幅の桁）  atomic（書きかけを残さない書き方）  jsonc（注記の有る JSON の読みと、注記を残した key の足し）
 
 雛形（templates/*.html）: catchup.html。catchup_html が材料を流し込む
 VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このファイルを開いて」の依頼のファイルを読んで、
@@ -324,6 +324,7 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 `scripts/lib/` の直下に、attention の決まりを知らない部品と、PR や /catchup の決まりを持つ部品が並んで混ざっていた。前者をパッケージ `kit` に集め、モジュールごとに `__all__` で公開の名前を書いた。1 本のファイルにまとめずモジュールを残したのは、変わる理由（git の出力の形・OS のファイルの扱い・字の幅）が違うため（標準 [部品の共有とモジュールの境界](../../docs/standards/module-boundaries.md)の決まり 5）。
 
 - 移した物: `atomic`・`eawidth`・`extcmd`・`gitdiff`・`gitremote`・`localgit`。このセクションより上の記録が `scripts/lib/` の直下の名で書いている物は、ここへ移った。
+- `vscode_view.py` から切り出した物: `jsonc`。`/catchup setup` が Machine の設定を足すときの、注記の有る JSON の読みと差し込み。字を 3 か所で別々に走査していた所を、1 つの走査（`_scan`）にした。公開の口は `strip_comments` と `add_member` の 2 つ。
 - 移していない物: `ghcli`・`ghpage`・`ghtext`・`outfile`（works-dispatch に写しが在り、置き場を替えると写しの側の並びも替わる）と、`pagefile`（`~/.cache/attention/` の置き場の決まりを持つ）・`filelang`（変更の枠と木の見せ方の決まりを持つ）。
 - 寄せていない物: 時刻の読みと JSON のファイルの読みは、上の「同じ役目の小さな関数」の訳のとおり、1 行の上に呼び手ごとの違う扱いが載るので、薄い包みになる。ファイルのロックは attention に無い。
 

@@ -37,6 +37,10 @@ depends_on = []
 path = "kit.gitdiff"
 depends_on = []
 
+[[modules]]
+path = "kit.jsonc"
+depends_on = []
+
 # ローカルの git（localgit）は、外のコマンドを走らせる下回り（extcmd）の上に在る。
 [[modules]]
 path = "kit.localgit"
@@ -140,7 +144,7 @@ depends_on = ["kit.atomic", "pagefile"]
 
 [[modules]]
 path = "vscode_view"
-depends_on = ["kit.atomic", "kit.extcmd", "vscode_opener"]
+depends_on = ["kit.atomic", "kit.extcmd", "kit.jsonc", "vscode_opener"]
 
 [[modules]]
 path = "catchup_html"

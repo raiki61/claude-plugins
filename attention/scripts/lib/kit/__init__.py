@@ -3,6 +3,7 @@
 - extcmd: 外のコマンドを上限の秒つきで 1 回走らせる
 - atomic: 書きかけを残さずにファイルを書く
 - localgit・gitremote・gitdiff: ローカルの git への問い合わせ・remote の URL・diff の本文の読み
+- jsonc: 注記の有る JSON を読み、注記を残したまま key を足す
 - eawidth: 東アジア幅の桁
 
 使う側は `from kit import localgit` の形で読み、各モジュールの __all__ に在る名前だけを使う。ここの部品は、lib/ のほかの部品を
