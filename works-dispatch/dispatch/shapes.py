@@ -6,6 +6,7 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 
 import os
 import time
+import typing
 
 from kit import filex
 import config
@@ -168,6 +169,12 @@ def _sync_roles(companies, settings, ports, dry_run, repos=()):
     return out
 
 
+class _Office(typing.NamedTuple):
+    """--sync が書き換える前の本社の属性。本社も同じ回で書き換わるので、写しかどうかは控えたこの値と比べる。"""
+    attrs: deptattrs.Attrs
+    written: dict   # git に書いてあるまま（知らない名前の属性も持つ。写しを消すときに比べる）
+
+
 def _sync_company_roles(c, settings, ports, dry_run, repos):
     """_sync_roles の 1 社分。出す行の並び。"""
     out = []
@@ -175,7 +182,7 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
     shape = roleload.load(info["path"], info["text"])
     listed = next((r.gh_user for r in repos if r.source and filex.same(r.source, c["root"])), None)
     gh_user = role.gh_user(listed, shape)[0]   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
-    office = next((d for d in c["departments"] if d["head_office"]), None)
+    office = next((_Office(d["attrs"], ports.git.worktree_attrs(d["path"])) for d in c["departments"] if d["head_office"]), None)
     for d in c["departments"]:
         changes, why = _dept_role_changes(d, shape, gh_user, office, ports)
         if not changes:
@@ -196,7 +203,7 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
 
 
 def _dept_role_changes(d, shape, gh_user, office, ports):
-    """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。office は本社の部署の行（無ければ None）。"""
+    """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。office は書き換える前の本社の属性（_Office。無ければ None）。"""
     got = role.entry(shape, d["attrs"].role)
     changes, why = {}, []
     if got and d["attrs"].role != got["name"]:
@@ -208,11 +215,10 @@ def _dept_role_changes(d, shape, gh_user, office, ports):
         why.append(f"company.fresh {d['attrs'].fresh or '-'} → {want or '（消す）'}（役 {got['name']} の context を写す）")
     if gh_user and d["attrs"].gh_user != gh_user and not d.get("tool_place"):
         here = deptattrs.NONE if d["head_office"] else ports.attrs(d["path"])
-        if office and tree.copied_from(office["attrs"], here):
+        if office and tree.copied_from(office.attrs, here):
             # 本社の属性の写し（id を書く前の版の本社から写った物）の上に gh-user だけを書くと、書いた worktree の id が写しの名前と
             # 役までこの場所の物に見せ、本社と同じ名前の場所が 2 つになる。PR を開く回が作った作業場にするのと同じく、写しを消して書く
-            read = ports.git.worktree_attrs   # 知らない名前の物も消すので、型に直す前の dict で比べる
-            gone = provision.copied(read(office["path"]), read(d["path"]), keep=("gh-user",))
+            gone = provision.copied(office.written, ports.git.worktree_attrs(d["path"]), keep=("gh-user",))
             changes.update(gone)
             why.append(f"本社から写った属性 {', '.join('company.' + k for k in gone)} を消す")
         changes["gh-user"] = gh_user

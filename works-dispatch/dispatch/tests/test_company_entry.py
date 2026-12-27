@@ -83,6 +83,22 @@ class Entry(unittest.TestCase):
         rc, out = self.main("--sync")   # 揃った後は書かない
         self.assertNotIn("company.gh-user", out)
 
+    def test_sync_drops_the_copied_attributes_in_the_run_that_renames_the_role_of_the_head_office(self):
+        # 本社の役の名前も同じ回で書き換わる。写しかどうかは、書き換える前の本社の属性と比べる
+        with open(self.cfg, "a", encoding="utf-8") as f:
+            f.write('gh_user = "me-at-work"\n')
+        shape = pathlib.Path(self.src, ".claude", "company.toml")
+        shape.parent.mkdir(exist_ok=True)
+        shape.write_text('[[roles]]\nname = "受付"\nformer_names = ["窓口"]\n[[roles]]\nname = "調べ役"\n', encoding="utf-8")
+        copy = self.g.add_worktree(str(pathlib.Path(self.root) / "copy"), "feat/2", "origin/main")
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口"}, self.g)
+        for k, v in {"role": "窓口", "name": "窓口"}.items():   # id を書く前の版の本社から写った属性
+            self.g.set_worktree_attr(copy, k, v)
+        rc, out = self.main("--sync")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.g.worktree_attrs(self.src)["role"], "受付")
+        self.assertEqual(self.g.worktree_attrs(copy, copies=True), {"gh-user": "me-at-work"})
+
     def test_sync_renames_a_former_role_name_to_the_current_one(self):
         # 会社の形で役の名前を替え、前の名前を former_names に書けば、--sync が前の名前を持つ場所の属性を今の名前に書き直す
         shape = pathlib.Path(self.src, ".claude", "company.toml")
