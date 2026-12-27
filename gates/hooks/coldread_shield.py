@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from coldread_lex import (
     ANSI_C_MARK, _case_at, _CASE_EVENT, _close_paren, _comment_at, Expands, heredoc_delimiter, HEREDOC_MARK, HEREDOC_RE,
-    push_open, _skip_escape, Stage, StagedReader, _Unreadable,
+    ParenKind, Parens, push_open, _skip_escape, Stage, StagedReader, _Unreadable,
 )
 from gate_chars import find_or_end, past, unescaped
 

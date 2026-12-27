@@ -4,12 +4,12 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import Literal, TYPE_CHECKING, Union
 
 from coldread_lex import Expands
 from coldread_shell import _SEQUENTIAL, Simple
 from coldread_heads import command_start, ENV_PREFIX_RE
-from coldread_values import own_heredocs
+from coldread_values import own_heredocs, Unread
 from coldread_bodyenv import _dest_unresolved, read_body_file, READ_ONLY_CMDS, REASSIGN_CMDS, _VAR_REF_RE, WRITE_OPS
 
 
@@ -18,6 +18,10 @@ _NAME_WORD_RE = re.compile(r"([A-Za-z_]\w*)(?:\+?=|$)")
 
 # `${名前:=値}`・`${名前=値}`(無ければ代入する展開)
 _DEFAULT_ASSIGN_RE = re.compile(r"\$\{([A-Za-z_]\w*):?=")
+
+
+# 本文ファイルを書く物: `cat > f <<EOF` 1 本で書くヒアドキュメントの番号か、中身の分からない書き手
+_Writer = Union[int, Literal["writer"]]
 
 
 class FileWriters:
@@ -81,10 +85,10 @@ class FileWriters:
             return "writer"
         return self.heredocs[first]
 
-    def _writers_in_commands(self, target: str, base: str, named: re.Pattern[str]) -> list[int | str]:
+    def _writers_in_commands(self, target: str, base: str, named: re.Pattern[str]) -> list[_Writer]:
         """writer の、外から見える単純コマンドの書き手(リダイレクト・引数の名前・ヒアドキュメントの中の名前)。
         `cat > f <<EOF` 1 本で書く物はヒアドキュメントの番号、ほかは "writer" を並べて返す。"""
-        found: list[int | str] = []
+        found: list[_Writer] = []
         after = self.k if self.looped else self._reach(self.k, _SEQUENTIAL + ("||",))
         for j, c in enumerate(self.cmds):
             if self.k < j < after:
@@ -95,9 +99,9 @@ class FileWriters:
                 found.extend(self._argument_writers(c.args, at, base, named))
         return found
 
-    def _argument_writers(self, args: list[str], at: int, base: str, named: re.Pattern[str]) -> list[str]:
+    def _argument_writers(self, args: list[str], at: int, base: str, named: re.Pattern[str]) -> list[_Writer]:
         """_writers_in_commands の、書きうるコマンド(at 番目の語がコマンド名)の引数とヒアドキュメントの書き手。"writer" を並べて返す。"""
-        found = ["writer" for t in args[1:] if os.path.basename((self.var(t) or t).rstrip("/")) == base]
+        found: list[_Writer] = ["writer" for t in args[1:] if os.path.basename((self.var(t) or t).rstrip("/")) == base]
         # 書き込み先が解けない $ を持つ(`cp /etc/hosts "$F"` の F が外で決まる)と、本文ファイルを書くかを決められない。
         # 前は字のままの "$F" の名前を照合して書き手に数えず、gh の前に書き換わる古いファイルを読んでいた
         if _dest_unresolved(args, at, self.var):
@@ -109,10 +113,10 @@ class FileWriters:
             found.append("writer")
         return found
 
-    def _redirect_writers(self, j: int, c: Simple, target: str, base: str) -> list[int | str]:
+    def _redirect_writers(self, j: int, c: Simple, target: str, base: str) -> list[_Writer]:
         """_writers_in_commands の、j 番目の単純コマンド c のリダイレクトの書き手。`cat > f <<EOF` 1 本で書く物はヒアドキュメントの
         番号、ほかは "writer" を、リダイレクトの順に並べて返す。"""
-        found: list[int | str] = []
+        found: list[_Writer] = []
         # gh 自身のリダイレクト(`gh … --body-file f > f`)も書き手に数える: シェルが gh より先に f を空にする
         for op, dest in c.redirects:
             if op not in WRITE_OPS:
@@ -127,7 +131,7 @@ class FileWriters:
                 found.append(int(marks[0][9:-2]) if heredoc else "writer")
         return found
 
-    def _writers_in_substitutions(self, base: str, named: re.Pattern[str]) -> list[str]:
+    def _writers_in_substitutions(self, base: str, named: re.Pattern[str]) -> list[_Writer]:
         """writer の、二重引用の中の置換で走るコマンド(self.hidden)の書き手。"writer" を並べて返す。
         `x="$(cp a f)"; gh … --body-file f` のような物で、走る順は読まずに書き手に数える。"""
         inner = self._hidden_names()
@@ -164,16 +168,14 @@ class FileWriters:
                 or _dest_unresolved(args, at, self.var)
                 or any(named.search(body) for body in own_heredocs(args, self.heredocs)))
 
-    def read(self, value: str) -> tuple[str | None, str | None]:
-        """本文ファイルの中身 → (本文, None) か (None, 理由)。"""
+    def read(self, value: str) -> str | Unread:
+        """本文ファイルの中身。読めなければ Unread。"""
         target = self.path(value)
         if target is None:
-            return None, "path"
+            return Unread("path")
         w = self.writer(target)
         if w == "writer":
-            return None, "writer"
+            return Unread("writer")
         if isinstance(w, Expands):
-            return None, "expand"
-        if w is not None:
-            return w, None
-        return read_body_file(target)
+            return Unread("expand")
+        return read_body_file(target) if w is None else w

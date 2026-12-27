@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import urllib.parse
 
+from coldread_lex import BodyKind
 from coldread_heads import FED_WORD
 
 NON_POSTING = {("secret", "set"), ("variable", "set")}
@@ -23,7 +24,7 @@ LONG_FLAG_NOT_BODY = {("--comment", ("pr", "review"))}
 # pr review -c=--comment(レビュー種別を選ぶ真偽旗で値を取らない)。
 # そこで短縮形は「その綴りが本文を意味するサブコマンド」の中でだけ本文と見る。長い旗の側は
 # 一般のままなので、gh が投稿サブコマンドを増やしても --body 等で書かれていればゲートに掛かる。
-SHORT_TEXT_FLAGS = {
+SHORT_TEXT_FLAGS: dict[str, tuple[BodyKind, set[tuple[str, ...]]]] = {
     "-b": ("text", {("issue", "comment"), ("issue", "create"), ("issue", "edit"),
                     ("pr", "comment"), ("pr", "create"), ("pr", "edit"),
                     ("pr", "merge"), ("pr", "revert"), ("pr", "review"),

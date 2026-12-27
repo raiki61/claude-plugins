@@ -22,16 +22,16 @@ from coldread_doc_state import (
     DOC_LOG, DOC_PENDING_LOCK, DOC_READ_MAX, DOC_READ_TIMEOUT, DOC_WORKERS, _forget, _ledger, _pending, _remember, _role,
     _seen, _tell, _told, _who, _write_findings,
 )
-from coldread_doc_rows import Base, Claim
+from coldread_doc_rows import Base, Claim, Role
 from coldread_doc_base import _base_dir, _bases, _keep_base
 from coldread_doc_excerpt import doc_excerpt
-from coldread_doc_pick import doc_to_read, _generated, GENERATED_ATTR, SKIP_ATTR
-from coldread_doc_queue import DOC_DONE_MARK, DOC_SEEN_MARK, _drop_claim, _take_pending
+from coldread_doc_pick import doc_to_read, _generated, GENERATED_ATTR, Skip, SKIP_ATTR
+from coldread_doc_queue import ClaimPath, DOC_DONE_MARK, DOC_SEEN_MARK, _drop_claim, _take_pending
 from coldread_doc_read import DOC_EFFORT, doc_feedback, DOC_FOCUS_MARK, DOC_MODEL, _down_reason, read_cmd, Reading, skill_premise, _timed_read
 from coldread_doc_clear import _cleared
 from coldread_doc_record import DOC_CLAIMS
 from coldread_doc_told import _doc_key, _drop_told, Tops
-from hook_input import HookInput
+from hook_input import AgentId, HookInput, SessionId, short_id
 
 
 # ---- ローカルの文書(書いた後に記録し、書いた役の終わりにまとめて読む) -----------------------------
@@ -98,22 +98,23 @@ class _ToRead(typing.NamedTuple):
 _Futures = Dict["concurrent.futures.Future[Reading]", _ToRead]
 
 
-def _read_pending(session: str, agent: str, limit: int | None = DOC_READ_MAX, timeout: float = DOC_READ_TIMEOUT) -> DocsRead:
+def _read_pending(session: SessionId, agent: AgentId, limit: int | None = DOC_READ_MAX, timeout: float = DOC_READ_TIMEOUT) -> DocsRead:
     """書いた役の待ちの一覧を取り(読みかけに替える)、読ませる文書を limit 本まで読ませ(None なら全部)、読み終えてから読みかけを消す。"""
-    claim, paths = _take_pending(_pending(session, agent))
-    if claim is None:
+    took = _take_pending(_pending(session, agent))
+    if took is None:
         return DocsRead()
+    claim, paths = took
     got = _read_claimed(session, agent, claim, paths, timeout, limit)
     _drop_claim(claim)
     return got
 
 
-def _read_claimed(session: str, agent: str, claim: str, paths: list[str], timeout: float, limit: int | None) -> DocsRead:
+def _read_claimed(session: SessionId, agent: AgentId, claim: ClaimPath, paths: list[str], timeout: float, limit: int | None) -> DocsRead:
     """読みかけ claim に取った文書 paths を読ませる。段は、ほかの役が後から書いた物を外す・前の版を取り出す・読む物を選ぶ・
     上限を超えた分を次の終わりに回す・読む中身を覚える・並べて読む・結果を数える、の順。"""
     # 同じ文書が別の綴り(Write の abspath と Bash の実パス)で載っていても 1 回だけ読む
     paths = list({os.path.realpath(p): p for p in paths}.values())
-    who = "sid=%s" % session[:8] + ("\taid=%s" % agent[:17] if agent else "")
+    who = "sid=%s" % short_id(session) + ("\taid=%s" % agent[:17] if agent else "")
     paths = _written_last_by(_role(session, agent), paths, who)
     where = _base_dir(session, agent)
     bases = _bases(where, paths)
@@ -128,7 +129,7 @@ def _read_claimed(session: str, agent: str, claim: str, paths: list[str], timeou
     return _tally(_read_all(claim, picked, timeout), who)._replace(later=len(later))
 
 
-def _written_last_by(role: str, paths: list[str], who: str) -> list[str]:
+def _written_last_by(role: Role, paths: list[str], who: str) -> list[str]:
     """paths のうち、最後に書いた印(DOC_CLAIMS)が role の物か、印の無い物。ほかの役が後から書いた物は記録に残して外す。"""
     last: dict[str, Claim] = {}
     for claim in _ledger(DOC_CLAIMS, Claim.of):
@@ -149,26 +150,26 @@ def _to_read(paths: Iterable[str], bases: Mapping[str, str | None], who: str) ->
     seen = _seen()
     todo = []
     for path in paths:
-        text, why = doc_to_read(path, seen)
-        if text is None:
-            log_line(DOC_LOG, "skip\t%s\t%s\t%s" % (why, who, path))
+        got = doc_to_read(path, seen)
+        if isinstance(got, Skip):
+            log_line(DOC_LOG, "skip\t%s\t%s\t%s" % (got.why, who, path))
         else:
-            todo.append((path, text, why))
-    generated = _generated([path for path, _, _ in todo]) if todo else set()
+            todo.append((path, got))
+    generated = _generated([path for path, _ in todo]) if todo else set()
     picked = []
-    for path, text, digest in todo:
+    for path, doc in todo:
         if path in generated:
             log_line(DOC_LOG, "skip\t読まない印(%s か -%s)\t%s\t%s" % (GENERATED_ATTR, SKIP_ATTR, who, path))
             continue
-        part = doc_excerpt(path, text, bases.get(path))
+        part = doc_excerpt(path, doc.text, bases.get(path))
         if part == "":
             log_line(DOC_LOG, "skip\t書く前と同じ中身\t%s\t%s" % (who, path))
             continue
-        picked.append(_ToRead(path, text, digest, part))
+        picked.append(_ToRead(path, doc.text, doc.digest, part))
     return picked
 
 
-def _put_back(session: str, agent: str, where: str, bases: Mapping[str, str | None], later: Sequence[_ToRead], who: str) -> None:
+def _put_back(session: SessionId, agent: AgentId, where: str, bases: Mapping[str, str | None], later: Sequence[_ToRead], who: str) -> None:
     """上限を超えた分は、前の版の控えを置き直して待ちの一覧に戻す(次の終わりに、書き換えた所だけを読む)。控えは _read_claimed が
     消した後に置き直すので、その間に次のターンの書き込みが同じ文書の控えを先に置くと、そちらが残る(_read_claimed の rmtree が
     裏の読みの間に置かれた控えを消すのと同じ、前からの隙間)"""
@@ -183,7 +184,7 @@ def _put_back(session: str, agent: str, where: str, bases: Mapping[str, str | No
     log_line(DOC_LOG, "defer\t%d\t%s" % (len(later), who))
 
 
-def _mark_seen(claim: str, picked: Sequence[_ToRead]) -> None:
+def _mark_seen(claim: ClaimPath, picked: Sequence[_ToRead]) -> None:
     """読む前に、読む中身を読んだ物として覚えておき、読めなかった物だけ後で外す。読み終えてから覚えていた頃は、裏の読み
     (1 回 2〜4 分)の間に同じ文書が commit で記録し直され、次のターンの終わりの読みが同じ中身をもう一度読んだ
     (2026-10-17 に説明書の部署で実測: 同じ 11 本を 05:29:04 と 05:30:23 に同じ字数で 2 回読んだ)"""
@@ -196,7 +197,7 @@ def _mark_seen(claim: str, picked: Sequence[_ToRead]) -> None:
     _remember([doc.digest for doc in picked])
 
 
-def _read_all(claim: str, picked: Iterable[_ToRead], timeout: float) -> _Futures:
+def _read_all(claim: ClaimPath, picked: Iterable[_ToRead], timeout: float) -> _Futures:
     """picked を DOC_WORKERS 本ずつ並べて読ませる。{読み終えた future: 読ませた文書}。
     返す指摘の無かった物から、読みかけに読み終えた印を付ける(切られても読み直さない)。"""
     with concurrent.futures.ThreadPoolExecutor(max_workers=DOC_WORKERS) as pool:
@@ -323,7 +324,7 @@ def _agent_context(reader: str, notes: Sequence[str], tail: str) -> str:
     return "\n\n".join(filter(None, (head, *notes, tail, model_notices())))
 
 
-def _parent_context(session: str, reader: str, read: DocsRead, tail: str, background: bool) -> str:
+def _parent_context(session: SessionId, reader: str, read: DocsRead, tail: str, background: bool) -> str:
     """親の会話に返す知らせ(残り物・注記を足す前)。指摘の全文はファイルに書き、その場所と直させ方だけを返す。
     書き出せないときは、先頭の文書の指摘だけを返す(_inline_context)。"""
     notes = read.notes
@@ -333,7 +334,7 @@ def _parent_context(session: str, reader: str, read: DocsRead, tail: str, backgr
     try:
         where = _write_findings(session, "\n\n".join((reader + "が、親の会話で書いた文書を読んだ指摘。", *notes)))
     except OSError as exc:
-        log_line(DOC_LOG, "findings-unwritten\t%s\tsid=%s" % (type(exc).__name__, session[:8]))
+        log_line(DOC_LOG, "findings-unwritten\t%s\tsid=%s" % (type(exc).__name__, short_id(session)))
         return _inline_context(reader, turn, notes, tail, exc)
     if background and _cleared(session):
         return "\n\n".join(filter(None, ((
@@ -343,7 +344,7 @@ def _parent_context(session: str, reader: str, read: DocsRead, tail: str, backgr
             "推測で埋めた箇所は、文書のほかの所・commit の記録・タスクのファイルで意図が確かめられるものだけを直させ、"
             "確かめられないものは直さずに残す(推測を別の推測で書き換えない)。"
             "直さずに残すと判断したものは、そのまま終えてよい——同じ中身は読み直さず、変わっていない文への同じ詰まりは返し直さない。"
-            % (reader, session[:8], len(notes), read.stuck, read.guess, where, DOC_FIXER)), tail)))
+            % (reader, short_id(session), len(notes), read.stuck, read.guess, where, DOC_FIXER)), tail)))
     return "\n\n".join(filter(None, ((
         "%sが、%sで書いた文書 %d 本に指摘を出した(詰まり %d 件・推測で埋めた箇所 %d 件)。全文は %s 。"
         "新しいサブエージェントにこのファイルを渡して直させ、全文をこの会話に読み込まない。%s"

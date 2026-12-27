@@ -173,12 +173,12 @@ def no_source(hook: hook_input.HookInput = hook_input.HookInput(), cwd: str | No
 
 def branch_run(fail_rel: str) -> tuple[list[str], list[str]]:
     """branch_check を、読み手の代わりの _branch_verdict で回す。(覚えた中身のハッシュ, _branch_verdict に渡った鍵)。"""
-    docs = []
+    docs: list[tuple[coldread_lib.RelPath, str]] = []
     for rel in ("a.md", "b.md"):
         full = os.path.join(WORK, rel)
         with open(full, "w", encoding="utf-8") as f:
             f.write("# %s\n\n%s\n" % (rel, BODY * 2))
-        docs.append((rel, full))
+        docs.append((coldread_lib.RelPath(rel), full))
     remembered: list[str] = []
     keys: list[str] = []
 
@@ -188,7 +188,7 @@ def branch_run(fail_rel: str) -> tuple[list[str], list[str]]:
             raise RuntimeError("読み手が落ちた")
         return coldread_branchmarks.Verdict(coldread_findings.Findings(), cached=False, old=set(), asked=True, quoted=())
     with swap(g, coldread_lib.git_bytes)(git_stub), \
-         swap(g, coldread_branchdocs._branch_docs)(lambda root, base: ("0" * 40, docs)), \
+         swap(g, coldread_branchdocs._branch_docs)(lambda root, base: (coldread_lib.Commit("0" * 40), docs)), \
          swap(g, coldread_branchdocs._branch_where)(where), \
          swap(g, coldread_doc_pick._generated)(lambda paths: set()), \
          swap(g, coldread_branchdocs._moved_lines)(lambda root, mb: set()), \

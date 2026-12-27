@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable, Mapping
+from typing import List, Literal, Tuple
 
 
 # ---- 投稿の判定 ------------------------------------------------------------
@@ -38,7 +39,8 @@ HEREDOC_RE = re.compile(
 #
 # 長い旗は綴りだけで判定してよい——gh 2.96.0 の全サブコマンドを走査した結果、この 5 つが
 # 本文以外を指すのは secret/variable set の --body(値は秘密そのもの)だけだった。
-LONG_TEXT_FLAGS = {
+BodyKind = Literal["text", "file", "json"]   # 本文の旗の値の種類。json は gh api の --input(classify が積む)
+LONG_TEXT_FLAGS: dict[str, BodyKind] = {
     "--body": "text", "--notes": "text", "--comment": "text", "--readme": "text",
     "--body-file": "file", "--notes-file": "file",
 }
@@ -126,7 +128,12 @@ def heredoc_delimiter(text: str, j: int) -> tuple[list[str], bool, str, int] | N
 _CASE_EVENT = r"(?<![\w-])(?:case(?=[ \t\n])|esac(?=[ \t\r\n;&|)]|$))"
 
 
-def _comment_at(text: str, at: int, escaped_at: int, closed: Mapping[int, str | None]) -> bool | None:
+# 引用の外の括弧の種類。word=置換・プロセス置換・配列の括弧(閉じる ) の後も語が続く)、group=サブシェル・関数・(( )) の括弧(閉じる ) の後は語頭)
+ParenKind = Literal["word", "group"]
+Parens = List[Tuple[ParenKind, bool]]   # 開いた括弧の (種類, 算術の中か)
+
+
+def _comment_at(text: str, at: int, escaped_at: int, closed: Mapping[int, ParenKind | None]) -> bool | None:
     r"""# が注釈の始まりか。言い切れなければ None。at は # の直前の字の位置(行継続〔\ と改行〕は前後をつなぐので、その手前の字。
     無ければ -1)、escaped_at は直前に \ で引用した字の位置、closed は閉じた ) の位置ごとの種類(_close_paren が書く)。
 
@@ -148,15 +155,14 @@ def _comment_at(text: str, at: int, escaped_at: int, closed: Mapping[int, str | 
     return text[at] in " \t\n;|&("
 
 
-def _open_paren(text: str, i: int, parens: list[tuple[str, bool]]) -> None:
-    """引用の外の ( を積む。積むのは (種類, 算術の中か)。種類は "word"=置換・プロセス置換・配列の括弧(閉じる ) の後も語が続く)、
-    "group"=サブシェル・関数・(( )) の括弧(閉じる ) の後は語頭)。`((`・`$((` とその中の括弧は算術の中で、# は注釈にならない
+def _open_paren(text: str, i: int, parens: Parens) -> None:
+    """引用の外の ( を積む。`((・`$((` とその中の括弧は算術の中で、# は注釈にならない
     (bash は (( から )) までを 1 つの式として読み、行をまたいでも続く)。"""
     arith = text.startswith("((", i) or (i > 0 and text[i - 1] == "(") or bool(parens and parens[-1][1])
     parens.append(("word" if i and text[i - 1] in "$<>=" else "group", arith))
 
 
-def _close_paren(i: int, parens: list[tuple[str, bool]], closed: dict[int, str | None], case_at: int, case_marks: list[int]) -> None:
+def _close_paren(i: int, parens: Parens, closed: dict[int, ParenKind | None], case_at: int, case_marks: list[int]) -> None:
     """引用の外の ) で積んだ ( を降ろし、閉じた種類を closed に書く。開きの無い ) は種類を言い切れない(None)。
     case の後の ) は、パターンの ) か括弧を閉じる ) か見分けられないので、種類を None にする。case から esac までの間
     (case_marks。_case_word が積む)は、積みも降ろさない(降ろすと、算術の中の印が早く外れて、算術の中の # を注釈と読む)。
@@ -187,7 +193,7 @@ def _command_word_at(text: str, i: int) -> bool:
     return False
 
 
-def _case_word(text: str, i: int, word: str, parens: list[tuple[str, bool]], case_marks: list[int]) -> None:
+def _case_word(text: str, i: int, word: str, parens: Parens, case_marks: list[int]) -> None:
     """引用の外の case・esac の語。コマンドの語の位置の case で括弧の積みの深さを積み、esac で降ろして、case の後に積んだ
     括弧を捨てる(パターンの ) で降ろさなかった開き〔`(a)` の ( 〕が残らないように)。引用の中・語の途中の case は数えない。"""
     if not _command_word_at(text, i):
@@ -237,7 +243,7 @@ class Stage:
     kind: str | None   # None=引用の外、"'"・'"'=引用、"`"=`…`、"("=$(…)、"{"=${ }
     opened: int = 0    # $( の段で開いた括弧の数
     end: int = 0       # 盾の `…` の段の、閉じる ` の位置
-    parens: list[tuple[str, bool]] = dataclasses.field(default_factory=list)   # 盾の `…` の段に入る前の括弧の積み
+    parens: Parens = dataclasses.field(default_factory=list)   # 盾の `…` の段に入る前の括弧の積み
 
 
 class StagedReader:
@@ -251,8 +257,8 @@ class StagedReader:
         self.text = text
         self.stack = [Stage(None)]
         # 引用の外の ( の積み(_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
-        self.parens: list[tuple[str, bool]] = []
-        self.closed: dict[int, str | None] = {}
+        self.parens: Parens = []
+        self.closed: dict[int, ParenKind | None] = {}
         self.case_marks: list[int] = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
         self.case_at = _case_at(text)
         self.escaped_at = -2   # \ で引用した字の位置。その後の # は語の途中(`a\ #x`。行継続をまたいでも同じ)

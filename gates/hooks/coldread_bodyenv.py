@@ -11,6 +11,7 @@ from collections.abc import Callable
 from coldread_common import MAX_LEN
 from coldread_shell import _DOLLAR_JOIN_RE, Simple
 from coldread_heads import command_start
+from coldread_values import Unread
 
 
 # ---- 本文ファイル(フックが自分で読む) ----------------------------------------
@@ -176,36 +177,36 @@ def _read_up_to(fd: int, size: int) -> bytes:
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_BINARY", 0)
 
 
-def read_body_file(path: str) -> tuple[str | None, str | None]:
-    """通常のファイルを UTF-8 で読む → (本文, None) か (None, 理由)。理由は unreadable・notreg・large・utf8。"""
-    data, why = _read_regular(path, MAX_LEN * 4)   # UTF-8 の 1 字は 4 バイトまで
-    if data is None:
-        return None, why
+def read_body_file(path: str) -> str | Unread:
+    """通常のファイルを UTF-8 で読んだ本文。読めなければ Unread。"""
+    data = _read_regular(path, MAX_LEN * 4)   # UTF-8 の 1 字は 4 バイトまで
+    if isinstance(data, Unread):
+        return data
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return None, "utf8"
-    return (text, None) if len(text) <= MAX_LEN else (None, "large")
+        return Unread("utf8")
+    return text if len(text) <= MAX_LEN else Unread("large")
 
 
-def _read_regular(path: str, limit: int) -> tuple[bytes | None, str | None]:
-    """limit バイトまでの通常のファイルの中身 → (bytes, None) か (None, 理由)。
+def _read_regular(path: str, limit: int) -> bytes | Unread:
+    """limit バイトまでの通常のファイルの中身。読めなければ Unread。
 
     開いてから fstat で確かめる(stat と open の間に差し替えられても FIFO を掴まない)。大きさの食い違い(読む間の書き換え)も止める。
     """
     try:
         fd = os.open(path, _OPEN_FLAGS)
     except OSError:
-        return None, ("notreg" if os.path.isdir(path) else "unreadable")   # Windows はディレクトリを開けない
+        return Unread("notreg" if os.path.isdir(path) else "unreadable")   # Windows はディレクトリを開けない
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            return None, "notreg"
+            return Unread("notreg")
         if st.st_size > limit:
-            return None, "large"
+            return Unread("large")
         data = _read_up_to(fd, limit + 1)
     except OSError:
-        return None, "unreadable"
+        return Unread("unreadable")
     finally:
         os.close(fd)
-    return (data, None) if len(data) == st.st_size else (None, "unreadable")
+    return data if len(data) == st.st_size else Unread("unreadable")

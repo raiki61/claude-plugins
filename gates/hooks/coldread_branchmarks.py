@@ -9,9 +9,9 @@ import json
 import os
 import typing
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
-from coldread_lib import drop_oldest, read_dict, replace_text
+from coldread_lib import drop_oldest, read_dict, RelPath, replace_text
 from coldread_common import _lost
 from coldread_log import log_line
 from coldread_findings import COLD_KINDS, Finding, finding_line, Findings, ReaderShape
@@ -87,16 +87,20 @@ def _verdict_schema(words: Sequence[str]) -> dict[str, Any]:
     }
 
 
-BASE_WORDS = ("old", "new")
+BASE_WORDS: tuple[Literal["old", "new"], ...] = ("old", "new")
 
 
-def _verdict_marks(reply: Mapping[str, Any], words: Sequence[str]) -> dict[int, str]:
+_W = TypeVar("_W", bound=str)   # 係の答えの語(BASE_WORDS か RECHECK_WORDS のどれか)
+
+
+def _verdict_marks(reply: Mapping[str, Any], words: Sequence[_W]) -> dict[int, _W]:
     """比べる係・問い直す係の答え(structured_output)を {番号: words のどれか} にする。形が違えば例外(呼び元が止める側に倒す)。"""
     items = reply.get("verdicts")
-    marks: dict[int, str] = {}
+    marks: dict[int, _W] = {}
     for item in items if isinstance(items, list) else ():
-        n, word = (item.get("n"), item.get("verdict")) if isinstance(item, dict) else (None, None)
-        if type(n) is not int or not isinstance(word, str) or word not in words:
+        n, said = (item.get("n"), item.get("verdict")) if isinstance(item, dict) else (None, None)
+        word = next((w for w in words if w == said), None)
+        if type(n) is not int or word is None:
             marks.clear()
             break
         if n in marks:   # 同じ番号の答えが 2 つあれば、どちらが答えか決まらない
@@ -107,14 +111,14 @@ def _verdict_marks(reply: Mapping[str, Any], words: Sequence[str]) -> dict[int, 
     return marks
 
 
-def _load_marks(raw: Mapping[str, Any], words: Sequence[str]) -> dict[int, str]:
+def _load_marks(raw: Mapping[str, Any], words: Sequence[_W]) -> dict[int, _W]:
     """覚えた答え {"番号": words のどれか}(JSON の鍵は文字列)から。形が違えば ReaderShape。"""
     if not all(n.isdecimal() and word in words for n, word in raw.items()):
         raise ReaderShape("覚えた答えの形が違う: %r" % str(raw)[:150])
     return {int(n): word for n, word in raw.items()}
 
 
-def _asked_marks(prompt: str, words: Sequence[str]) -> dict[int, str]:
+def _asked_marks(prompt: str, words: Sequence[_W]) -> dict[int, _W]:
     """prompt を係に問い、{番号: 答え} を覚えた物か出して覚えた物で返す。"""
     marks, _ = _branch_cached(_cache_key(prompt), lambda: _verdict_marks(
         run_reader(prompt, _verdict_schema(words), model=DOC_MODEL, effort=DOC_EFFORT, timeout=DOC_READ_TIMEOUT), words),
@@ -155,7 +159,7 @@ RECHECK_HEAD = """あなたは文書の直しを確かめる係です。前の�
 - 迷ったら still
 答えは指定の JSON の形で返し、verdicts に詰まり 1 件ごとに番号(n)と still か fixed(verdict)を入れる。
 """
-RECHECK_WORDS = ("still", "fixed")
+RECHECK_WORDS: tuple[Literal["still", "fixed"], ...] = ("still", "fixed")
 QUOTE_MIN = 4   # 引いた文として数える字数の下限(短い語は本文のほかの所にも在り、消えたかの見分けにならない)
 
 
@@ -187,7 +191,7 @@ def _still_stuck(stuck: Sequence[Finding], text: str, premise: str = "") -> tupl
     return [item for k, item in enumerate(stuck) if marks.get(k + 1) != "fixed"], True
 
 
-def _last_path(where: str | None, rel: str) -> str | None:
+def _last_path(where: str | None, rel: RelPath) -> str | None:
     """ブランチ(where)の文書(rel)の、前の回に読み終えた版の控えの置き場。where が None なら None。"""
     if where is None:
         return None
@@ -242,7 +246,7 @@ def _save_last(path: str, last: Last) -> None:
 
 class BranchDoc(typing.NamedTuple):
     """ブランチの文書のうち、読むと決めた 1 本。"""
-    rel: str             # ルートからのパス
+    rel: RelPath         # ルートからのパス
     text: str            # 今の版の字
     body: str | None     # 読み手に読ませる本文(前の回から字が変わらなければ None)
     focus: bool          # body が、書き換えた所の抜き出しか

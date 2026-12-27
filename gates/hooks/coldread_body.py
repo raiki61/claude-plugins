@@ -7,10 +7,11 @@ import re
 import typing
 from collections.abc import Callable, Iterable
 
+from coldread_common import Target
 from coldread_lex import BODY_FLAG_RE
 from coldread_normalize import normalize_shell, prepare
 from coldread_shell import mark_words, Simple, split_commands, tokenize
-from coldread_subst import SUB_FILL, has_live_variable, live_substitutions, substitution_spans
+from coldread_subst import has_live_variable, live_substitutions, Span, SpanKind, SUB_FILL, substitution_spans
 from coldread_classify import classify, classify_dispatch, dispatch_flag, dispatch_mode
 from coldread_ghargs import NON_POSTING, subcommand
 from coldread_heads import (
@@ -62,11 +63,11 @@ class Analysis:
                 return sub, args, cwd
         return None, [], None
 
-    def target_of(self, body: str | None = None) -> tuple[str, Dest | None]:
+    def target_of(self, body: str | None = None) -> tuple[Target, Dest | None]:
         """log に残す投稿先と、画面を取る投稿先 (ラベル, dest)。"""
         sub, args, _ = self.call_of(body)
         if sub is None and not args:
-            return "-", None
+            return Target("-"), None
         dest = destination(args, sub) if sub else None
         return target_label(sub, dest), dest
 
@@ -95,10 +96,10 @@ def analyze(command: str, cwd: str | None = None, prepared: tuple[str | None, li
     spans = None if norm is None else substitution_spans(norm)
     if norm is None or spans is None:
         return Analysis(False)
-    inner, rest = read_substitutions(norm, spans, heredoc_bodies, depth)
-    if inner is None or rest is None:
-        return Analysis(False, why=rest)
-    norm = rest
+    read = read_substitutions(norm, spans, heredoc_bodies, depth)
+    if isinstance(read, _Unparsed):
+        return Analysis(False, why=read.why)
+    inner, norm = read
     tokens = tokenize(norm)
     if tokens is None:
         return Analysis(False)
@@ -194,9 +195,9 @@ def _note_miss(out: Analysis, c: Simple, sent: tuple[list[str], list[str]] | Non
         out.misses.append((hit.group(0), _head_word(c.args)))
     # dispatch.py の語と本文の旗が在るのに、走らせる形と読めなかった(python3 "$D" --deliver …・sh -c "…")
     if sent is None and DISPATCH_SCRIPT in joined:
-        flag = next((dispatch_flag(t)[0] for t in c.args if dispatch_flag(t)[0]), None)
+        flag = next(filter(None, map(dispatch_flag, c.args)), None)
         if flag:
-            out.misses.append((flag, _head_word(c.args)))
+            out.misses.append((flag[0], _head_word(c.args)))
 
 
 def _add_inner(out: Analysis, cmds: list[Simple], inner: list[Analysis]) -> None:
@@ -258,10 +259,13 @@ SUB_DEPTH = 4
 _PARAM_NAME_RE = re.compile(r"^[#!]?(?:\w+|[@*#?$!-])")
 
 
-def read_substitutions(norm: str, spans: list[tuple[int, int, str, bool]], heredoc_bodies: list[str],
-                       depth: int) -> tuple[list[Analysis] | None, str | None]:
-    """substitution_spans の置換の中身を、別のコマンドとして読む → (中の Analysis の並び, 語に割る写し)。読めなければ
-    (None, 読めなかった訳か None)。
+class _Unparsed(typing.NamedTuple):
+    """置換の中身を解析できなかった。語に割る写し(str)と別の型にして、訳を写しと取り違えないようにする。"""
+    why: str | None   # 分かるときだけ
+
+
+def read_substitutions(norm: str, spans: list[Span], heredoc_bodies: list[str], depth: int) -> tuple[list[Analysis], str] | _Unparsed:
+    """substitution_spans の置換の中身を、別のコマンドとして読む → (中の Analysis の並び, 語に割る写し)。
 
     中の gh は、外のコマンドの cd・代入・ファイルへの書き込みの後で走るが、中を読むときにはそれが見えないので、走る場所を
     知らない物として読む(本文ファイルと変数の本文は止まる側に倒れる)。`…` の中身は、bash と同じく \\$ \\` \\\\
@@ -280,10 +284,10 @@ def read_substitutions(norm: str, spans: list[tuple[int, int, str, bool]], hered
             # 二重引用の中の ${ } の ' は引用でなく字で、`"${X:-'$(gh …)'}"` の gh も走る。: の語にすると(_inner_code)' が中身を
             # 隠すので、読めない物とする
             if depth >= SUB_DEPTH or (kind == "{" and in_dq and "'" in body):
-                return None, None
+                return _Unparsed(None)
             sub = analyze("", None, (_inner_code(body, kind, in_dq, heredoc_bodies), heredoc_bodies), depth + 1)
             if not sub.parsed:
-                return None, sub.why
+                return _Unparsed(sub.why)
             inner.append(sub)
         if _hides_words(body, kind, in_dq):
             chars = chars or list(norm)
@@ -291,14 +295,14 @@ def read_substitutions(norm: str, spans: list[tuple[int, int, str, bool]], hered
     return inner, norm if chars is None else "".join(chars)
 
 
-def _hides_words(body: str, kind: str, in_dq: bool) -> bool:
+def _hides_words(body: str, kind: SpanKind, in_dq: bool) -> bool:
     """中身 body の引用符が、外の語の切れ目を bash と違う所に見せうるか(read_substitutions が埋め草に替える物)。"""
     if kind == "{":
         return in_dq and '"' in body
     return '"' in body or (kind == "`" and "'" in body)
 
 
-def _inner_code(body: str, kind: str, in_dq: bool, heredoc_bodies: list[str]) -> str | None:
+def _inner_code(body: str, kind: SpanKind, in_dq: bool, heredoc_bodies: list[str]) -> str | None:
     """read_substitutions の、置換の中身 body を別のコマンドとして読む字。`…` は bash と同じく \\$ \\` \\\\(二重引用の中なら
     \\" も)の \\ を外し、注釈を落とす(読めなければ None)。${ } は、中の $( )・`…` が走るかは値しだいなので、走る物として、名前を
     外した残り(:-$(…) など)を : の引数の語にする(前は読めない物として止め、`B=${B:-$(git branch --show-current)}; gh pr list` の

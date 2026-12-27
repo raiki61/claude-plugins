@@ -8,7 +8,17 @@ from __future__ import annotations
 import dataclasses
 import json
 import sys
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, NewType, Optional
+
+
+SessionId = NewType("SessionId", str)   # 会話の id(全体)
+ShortSid = NewType("ShortSid", str)     # 記録に書く、会話の id の先頭の 8 字(short_id)。同じ会話かを比べるのはこの字どうしでだけ
+AgentId = NewType("AgentId", str)       # サブエージェントの id。親なら ""
+
+
+def short_id(session: SessionId) -> ShortSid:
+    """記録に書く形の会話の id。"""
+    return ShortSid(session[:8])
 
 
 class HookInputError(ValueError):
@@ -32,8 +42,8 @@ def _object(raw: Mapping[str, Any], key: str) -> Dict[str, Any]:
 class HookInput:
     """フック 1 回の入力。口ごとに在るフィールドが違い、無い物は "" か空。"""
 
-    session_id: str = ""
-    agent_id: str = ""         # サブエージェントの中のフックにだけ付く
+    session_id: SessionId = SessionId("")
+    agent_id: AgentId = AgentId("")   # サブエージェントの中のフックにだけ付く
     cwd: str = ""
     event: str = ""            # hook_event_name
     reason: str = ""           # SessionEnd の終わった訳
@@ -52,7 +62,7 @@ class HookInput:
         response = response if isinstance(response, dict) else {}
         original = response.get("originalFile")
         return cls(
-            session_id=_text(raw, "session_id"), agent_id=_text(raw, "agent_id"), cwd=_text(raw, "cwd"),
+            session_id=SessionId(_text(raw, "session_id")), agent_id=AgentId(_text(raw, "agent_id")), cwd=_text(raw, "cwd"),
             event=_text(raw, "hook_event_name"), reason=_text(raw, "reason"), tool_name=_text(raw, "tool_name"),
             tool_use_id=_text(raw, "tool_use_id"), tool_input=_object(raw, "tool_input"),
             original_file=original if isinstance(original, str) else None, created=response.get("type") == "create")

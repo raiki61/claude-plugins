@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import os
 import sys
+from typing import Literal
 
 import coldread_common
 from hook_input import read_hook_input
 
 USAGE = ("使い方: coldread-gate.py [docs-record | docs-check | docs-check-async | branch-check [--base <ref>] [--fixer <Python のファイル>]"
          " | read <パス> | prompt](引数なしは投稿のゲート)")
-DOC_MODES = ("docs-record", "docs-check", "docs-check-async", "docs-session-end")
+DocMode = Literal["docs-record", "docs-check", "docs-check-async", "docs-session-end"]
+DOC_MODES: tuple[DocMode, ...] = ("docs-record", "docs-check", "docs-check-async", "docs-session-end")
 
 
 def run(argv: list[str]) -> None:
@@ -37,7 +39,7 @@ def run(argv: list[str]) -> None:
         sys.exit(USAGE)
 
 
-def hook_main(mode: str) -> None:
+def hook_main(mode: DocMode) -> None:
     """ローカルの文書の口。フックの入力は JSON の stdin。失敗しても書き手の作業を止めない(ローカルの文書は書いた後でも直せる)。"""
     from coldread_doc_state import docs_off
     if docs_off() or os.environ.get("COLDREAD_IN_READER") == "1":
@@ -54,9 +56,11 @@ def hook_main(mode: str) -> None:
     elif mode == "docs-session-end":
         from coldread_doc_clear import docs_session_end
         docs_session_end(hook)
-    else:
+    elif mode == "docs-check" or mode == "docs-check-async":
         from coldread_doc_end import docs_check
         docs_check(hook, background=mode == "docs-check-async")
+    else:
+        coldread_common.assert_never(mode)
 
 
 def read_now(path: str) -> int:

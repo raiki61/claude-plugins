@@ -9,10 +9,10 @@ import subprocess
 import time
 import typing
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Literal, Union
 
 from coldread_lib import git_text
-from coldread_common import GH_BUDGET, GH_PAGES, GH_TIMEOUT
+from coldread_common import GH_BUDGET, GH_PAGES, GH_TIMEOUT, Target
 from coldread_ghargs import after_words, global_flag_width
 from coldread_ghview import Comment, compared_files, file_paths, Item, RepoInfo
 from coldread_heads import FED_MARK, FED_WORD
@@ -46,8 +46,11 @@ SCREEN_CLIP_NOTE = 60      # clip が付ける「以下略」の行ぶんの余�
 # gh api の path から投稿先の種別を読む。群 o/r が owner/repo、群 n が番号か ID。
 # review コメントへの返信は REST の正式形が pulls/N/comments/ID/replies(PR 番号入り)で、
 # 今日の投稿 16 件がこの形だった。PR 番号無しの形も記録に 5 件あるので両方受ける
+ViewKind = Literal["pr", "issue"]                    # gh の旗で書いたスレッド(gh pr view・gh issue view で引く)
+ItemKind = Literal["item", "issue-comment-edit"]     # gh api のパスで書いたスレッド(gh api で引く)
+ReviewKind = Literal["review-reply", "review-edit"]  # gh api のパスで書いた、PR のレビューの指摘のスレッド
 _REPO = r"^repos/(?P<o>[^/]+)/(?P<r>[^/]+)/"
-API_DEST_RES = (
+API_DEST_RES: tuple[tuple[re.Pattern[str], Union[ItemKind, ReviewKind]], ...] = (
     (re.compile(_REPO + r"pulls/\d+/comments/(?P<n>\d+)/replies$"), "review-reply"),
     (re.compile(_REPO + r"pulls/comments/(?P<n>\d+)/replies$"), "review-reply"),
     (re.compile(_REPO + r"pulls/comments/(?P<n>\d+)$"), "review-edit"),
@@ -62,7 +65,8 @@ PR_THREAD_SUBS = {("pr", "comment"), ("pr", "review"), ("pr", "close"), ("pr", "
                   ("pr", "merge"), ("pr", "revert"), ("pr", "edit")}
 ISSUE_THREAD_SUBS = {("issue", "comment"), ("issue", "close"), ("issue", "reopen"), ("issue", "edit")}
 # 新しく作るもので、GitHub が本文の周りに題などを出すもの(new_item_screen)。値は読み手に示す呼び名
-NEW_ITEM_SUBS: dict[tuple[str, ...], str] = {("pr", "create"): "PR", ("issue", "create"): "issue"}
+Noun = Literal["PR", "issue"]
+NEW_ITEM_SUBS: dict[tuple[str, ...], Noun] = {("pr", "create"): "PR", ("issue", "create"): "issue"}
 # その 2 つの旗のうち値を取るもの(gh 2.x の `gh pr create --help`・`gh issue create --help`)。短縮形 → 長い形。
 # 値を値として読み飛ばさないと、本文や題の値が「-t…」で始まるだけで別の旗に読める
 CREATE_VALUE_FLAGS = {"-a": "--assignee", "-B": "--base", "-b": "--body", "-F": "--body-file", "-H": "--head",
@@ -72,7 +76,7 @@ CREATE_VALUE_FLAGS = {"-a": "--assignee", "-B": "--base", "-b": "--body", "-F": 
 
 class Dest(typing.NamedTuple):
     """投稿先の、既に在るスレッド。"""
-    kind: str          # pr・issue(gh の旗から)か、API_DEST_RES の種別(gh api のパスから)
+    kind: Union[ViewKind, ItemKind, ReviewKind]
     repo: str | None   # owner/repo。書いていなければ None(gh が走る場所のリポジトリ)
     ref: str | None    # 番号・URL・ブランチ・コメントの ID。書いていなければ None(今のブランチの PR)
 
@@ -196,7 +200,7 @@ def destination(args: list[str], sub: tuple[str, ...]) -> Dest | None:
         return None
     if sub[0] == "api":
         return _api_thread(_api_path(sub) or "")
-    kind = "pr" if sub in PR_THREAD_SUBS else "issue" if sub in ISSUE_THREAD_SUBS else None
+    kind: ViewKind | None = "pr" if sub in PR_THREAD_SUBS else "issue" if sub in ISSUE_THREAD_SUBS else None
     if kind is None:
         return None
     dest = Dest(kind, repo_flag(args), positional_after(args, sub))
@@ -213,12 +217,12 @@ def _api_thread(path: str) -> Dest | None:
     return None
 
 
-def target_label(sub: tuple[str, ...] | None, dest: Dest | None) -> str:
+def target_label(sub: tuple[str, ...] | None, dest: Dest | None) -> Target:
     """log に残す投稿先の綴り。スレッドなら 種別:repo:番号、新規作成ならサブコマンド、不明なら -。"""
     if dest:
         kind, repo, ref = dest
-        return "%s:%s:%s" % (kind, repo or "cwd", ref or "current")
-    return ":".join(sub) if sub else "-"
+        return Target("%s:%s:%s" % (kind, repo or "cwd", ref or "current"))
+    return Target(":".join(sub) if sub else "-")
 
 
 def clip(text: str, limit: int) -> str:
@@ -305,7 +309,7 @@ class _Thread(typing.NamedTuple):
     comments: list[Comment]   # 古い順
 
 
-def _thread_by_api(g: Screen, kind: str, repo: str, ref: str) -> _Thread:
+def _thread_by_api(g: Screen, kind: ItemKind, repo: str, ref: str) -> _Thread:
     """gh api の宛先(issue・PR の番号か、直すコメントの ID)の _Thread。直すコメントは comments から除く(新しい本文が置き換える)。"""
     skip = None
     if kind == "issue-comment-edit":
@@ -318,9 +322,9 @@ def _thread_by_api(g: Screen, kind: str, repo: str, ref: str) -> _Thread:
     return _Thread(item, item.is_pr, repo, ref, file_paths(files), comments)
 
 
-def _thread_by_view(g: Screen, kind: str, repo: str | None, ref: str | None) -> _Thread:
+def _thread_by_view(g: Screen, kind: ViewKind, repo: str | None, ref: str | None) -> _Thread:
     """gh pr / issue の宛先の _Thread。番号・URL・ブランチの解決は gh 自身に任せる。"""
-    argv = [kind, "view"] + ([ref] if ref else []) + (["-R", repo] if repo else [])
+    argv: list[str] = [kind, "view"] + ([ref] if ref else []) + (["-R", repo] if repo else [])
     fields = "number,title,body,comments,url,state" + (",isDraft,files" if kind == "pr" else "")
     item = Item.of(g.json(argv + ["--json", fields]))
     where = re.sub(r"^https?://[^/]+/", "", item.url).split("/pull/")[0].split("/issues/")[0] or None
@@ -352,7 +356,7 @@ def screen_for(dest: Dest, cwd: str | None, body: str = "", replaces: bool = Fal
                     referenced_lines(g, thread.repo, nums) if thread.repo else [])
 
 
-def _review_screen(g: Screen, kind: str, repo: str, ref: str, body: str) -> str:
+def _review_screen(g: Screen, kind: ReviewKind, repo: str, ref: str, body: str) -> str:
     """screen_for の、PR のレビューの指摘(ref はコメントの番号)への返信と直し。元の指摘に連なるスレッドの画面を返す。"""
     c = Comment.of(g.json(["api", "repos/%s/pulls/comments/%s" % (repo, ref)]))
     root_id = c.reply_to or c.id

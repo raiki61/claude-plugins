@@ -10,7 +10,7 @@ import time
 from typing import NoReturn, Protocol
 
 from coldread_lib import read_dict, remove_file, write_private
-from coldread_common import _lost, DENY_STREAK_WINDOW, STATE_DIR
+from coldread_common import _lost, DENY_STREAK_WINDOW, Fingerprint, STATE_DIR, Target
 from coldread_dispatch import owner_view, sent_digests
 from coldread_classify import DISPATCH_SUB
 from coldread_screen import Dest
@@ -20,19 +20,20 @@ from coldread_findings import Findings, ReaderShape
 from coldread_verdict import allow, Round
 from coldread_doc_state import _remember
 from coldread_postnotes import OWNER_NOTE
+from hook_input import ShortSid
 
 FP_SIZE = 16       # 本文の指紋(MinHash)の数。log に本文を写さずに「同じ投稿の書き直しか」を比べるため
 _FP_SALTS = [int(hashlib.sha256(b"coldread-fp-%d" % i).hexdigest()[:16], 16) for i in range(FP_SIZE)]
 _MASK64 = (1 << 64) - 1
 
 
-def fingerprint(text: str) -> str:
+def fingerprint(text: str) -> Fingerprint:
     """本文の指紋(5 字の断片の MinHash を 16 個、16 進 64 字)。本文を復元できない形で、書き直しの近さだけを比べる。"""
     t = re.sub(r"\s+", " ", text.strip())
     shingles = {t[i:i + 5] for i in range(max(1, len(t) - 4))}
     hs = [int.from_bytes(hashlib.blake2b(s.encode("utf-8"), digest_size=8).digest(), "big") for s in shingles]
     mins = (min((((h ^ salt) * 0x9E3779B97F4A7C15) & _MASK64) for h in hs) >> 48 for salt in _FP_SALTS)
-    return "".join("%04x" % m for m in mins)
+    return Fingerprint("".join("%04x" % m for m in mins))
 
 
 # 書き直しの回の記録。前の回の本文と指摘を、書き手(session)と投稿先の組ごとに 1 つ持つ(2 回目からの読み手に渡すため)。
@@ -44,15 +45,15 @@ ROUND_DIR = os.path.join(STATE_DIR, "rounds")
 ROUND_SAME = 8
 
 
-def _pair_key(session: str, target: str) -> str:
+def _pair_key(session: ShortSid, target: Target) -> str:
     return hashlib.sha256(("%s\0%s" % (session, target)).encode("utf-8")).hexdigest()
 
 
-def _round_path(session: str, target: str) -> str:
+def _round_path(session: ShortSid, target: Target) -> str:
     return os.path.join(ROUND_DIR, _pair_key(session, target)[:32] + ".json")
 
 
-def load_round(session: str, target: str, fp: str) -> Round | None:
+def load_round(session: ShortSid, target: Target, fp: Fingerprint) -> Round | None:
     """同じ投稿の前の回の記録(save_round が書いた物)。無い・古い・別の版の・本文が似ていない(別の投稿)なら None。"""
     prev = read_dict(_round_path(session, target)) or {}
     at, body, number = map(prev.get, ("t", "body", "round"))
@@ -67,7 +68,7 @@ def load_round(session: str, target: str, fp: str) -> Round | None:
     return Round(number, body, found)
 
 
-def save_round(session: str, target: str, fp: str, this: Round) -> None:
+def save_round(session: ShortSid, target: Target, fp: Fingerprint, this: Round) -> None:
     try:
         os.makedirs(ROUND_DIR, exist_ok=True)
         now = time.time()
@@ -84,7 +85,7 @@ def save_round(session: str, target: str, fp: str, this: Round) -> None:
         _lost("回の記録を書けない", exc)   # 記録できなくても検査は続く(次の回が 1 回目の読み方に戻るだけ)
 
 
-def drop_round(session: str, target: str) -> None:
+def drop_round(session: ShortSid, target: Target) -> None:
     remove_file(_round_path(session, target), _lost, "回の記録を消せない")   # 1 回目で通った投稿は記録が無い
 
 
@@ -106,7 +107,7 @@ class _Picked:
     owner_only: bool   # 読むのが持ち主への問いだけか。ここから下の 4 つは stop_or_pass が決める
     body: str          # 代表の本文
     text: str          # 読み手に渡す字
-    fp: str            # text の指紋
+    fp: Fingerprint    # text の指紋
 
     def __init__(self, analysis: Analysis) -> None:
         self.analysis = analysis
@@ -141,10 +142,10 @@ class _Picked:
         self.text = owner_text if self.owner_only else self.body
         self.fp = fingerprint(self.text)
 
-    def target_and_dest(self) -> tuple[str, Dest | None]:
+    def target_and_dest(self) -> tuple[Target, Dest | None]:
         """(投稿先の記録の名前, 画面を引く宛先)。投稿先の解釈で例外が出てもゲートを落とさない(落ちるとフックのクラッシュ=
         無検査で通る)。解釈できないときは文脈ゼロ側(厳しい側)へ倒れる。"""
         try:
             return self.analysis.target_of(self.body)
         except Exception:
-            return "-", None
+            return Target("-"), None

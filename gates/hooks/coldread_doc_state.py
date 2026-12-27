@@ -1,17 +1,18 @@
 """coldread-gate.py の部品: ローカルの文書の初見読みの状態の置き場と帳面。
 置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面(JSON の行)の読み書き・読んだ中身の一覧・詰まりを返した文の一覧・
-指摘の全文の書き出しを持つ。ほかの coldread_doc_* の部品はここを読み、ここは文書の部品を読まない。"""
+指摘の全文の書き出しを持つ。ほかの coldread_doc_* の部品はここを読み、ここが読む文書の部品は、行の形の coldread_doc_rows だけ。"""
 from __future__ import annotations
 
 import json
 import os
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from typing import Any, Protocol, TypeVar
+from typing import Any, NewType, Protocol, TypeVar
 
 from coldread_lib import drop_oldest, json_lines, locked, replace_text, safe_name, write_private
 from coldread_common import _lost, STATE_DIR
-from hook_input import HookInput
+from coldread_doc_rows import Role
+from hook_input import AgentId, HookInput, SessionId
 
 
 # 文書と見なす拡張子。記録の口はこれで終わるファイルだけを待ちの一覧に載せる
@@ -48,23 +49,26 @@ def docs_off() -> bool:
     return os.environ.get("COLDREAD_DOCS_OFF") == "1"
 
 
-def _pending(session: str, agent: str = "") -> str:
+PendingPath = NewType("PendingPath", str)   # 待ちの一覧の場所
+
+
+def _pending(session: SessionId, agent: AgentId = AgentId("")) -> PendingPath:
     """書いた役ごとの待ちの一覧。親は <session>.pending、サブエージェントは <session>.<agent_id>.pending。
 
     区切りの「.」は safe_name が両方の名前から消すので、親の名前とサブエージェントの名前は重ならない。
     """
     name = safe_name(session or "nosession") + ("." + safe_name(agent) if agent else "")
-    return os.path.join(DOC_DIR, "%s.pending" % name)
+    return PendingPath(os.path.join(DOC_DIR, "%s.pending" % name))
 
 
-def _who(hook: HookInput) -> tuple[str, str]:
+def _who(hook: HookInput) -> tuple[SessionId, AgentId]:
     """(session_id, agent_id)。agent_id はサブエージェントの中のフックにだけ付く(親では空)。"""
     return hook.session_id, hook.agent_id
 
 
-def _role(session: str, agent: str) -> str:
+def _role(session: SessionId, agent: AgentId) -> Role:
     """役の名前(待ちの一覧と同じ)。"""
-    return os.path.basename(_pending(session, agent))[:-len(".pending")]
+    return Role(os.path.basename(_pending(session, agent))[:-len(".pending")])
 
 
 class Row(Protocol):

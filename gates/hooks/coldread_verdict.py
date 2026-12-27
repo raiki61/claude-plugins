@@ -11,7 +11,7 @@ from typing import Any, NoReturn, Tuple
 
 from coldread_common import READER_NOTICES
 from coldread_findings import demote, Finding, finding_lines, Findings, KINDS, STOP_KINDS
-from coldread_screen import clip
+from coldread_screen import clip, Noun
 from coldread_log import _expiry_lines, VERSION_NOTE
 
 
@@ -61,7 +61,7 @@ _NUMBER_NOTE = "#番号の付いた参照(#123 など)は、GitHub がリンク�
 # スレッドの返信が「本文」とだけ書いて指すのは、画面に見えている PR・issue の本文。スレッドの読み手だけに渡す(tests/py/test_coldread_parts.py が引く)
 _BODY_REF_NOTE = "本文が「本文」とだけ書いて指すのは、この PR・issue の本文(画面に見えている)。指す先の詰まりにしない"
 # 新しい PR/issue を開いた読み手が、本文の周りに見ているもの(new_item_screen が組む物)
-NEW_SCREEN_ITEMS = {"PR": "題・リポジトリ・取り込む先と元のブランチ・変更ファイルの一覧・本文が参照している番号の題と状態",
+NEW_SCREEN_ITEMS: dict[Noun, str] = {"PR": "題・リポジトリ・取り込む先と元のブランチ・変更ファイルの一覧・本文が参照している番号の題と状態",
                     "issue": "題・リポジトリ・本文が参照している番号の題と状態"}
 NEW_PROMPT = """あなたはこの {noun} を初めて開いた読者です。会話の経緯もリポジトリの中身も見ていません。
 ただし GitHub はこの {noun} の本文の周りに次のものを表示していて、あなたはそれを見ています。
@@ -109,7 +109,7 @@ SCREEN_PROMPT = """あなたはこの返信を受け取る側の人(スレッド
 """ + _RULES
 
 
-def reader_prompt(screen: str | None, noun: str | None = None) -> str:
+def reader_prompt(screen: str | None, noun: Noun | None = None) -> str:
     """読み手に渡す依頼文(本文の手前まで)。noun(PR/issue)が有れば新しく作る物の画面、
     画面だけ有ればスレッドの画面、どちらも無ければ文脈ゼロ。"""
     if screen and noun:

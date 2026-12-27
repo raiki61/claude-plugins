@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 
-from coldread_lex import LONG_TEXT_FLAGS
+from coldread_lex import BodyKind, LONG_TEXT_FLAGS
 from coldread_heads import FED_MARK, FED_WORD
 from coldread_values import BodyReader, BodySink, graphql_bodies, Judged, Live, own_heredocs, word_tail
 from coldread_ghargs import (
@@ -24,20 +24,20 @@ from coldread_ghargs import (
 # 読み(docs-check)がターンの終わり、つまり送った後に読み直して直せない指摘を出さないようにする(2026-10-19、タスク 5bb988)。
 # 旗の綴りは works-dispatch/dispatch/dispatch.py の argparse。argparse は長い旗の頭だけの綴り(--deli)も受けるので、
 # ここに在る旗の頭もその旗と見る(ほかの旗にも合う頭は argparse が「あいまい」で止めるので、どちらに倒しても送られない)。
-DISPATCH_BODY_FLAGS = {"--deliver": "file"}
+DISPATCH_BODY_FLAGS: dict[str, BodyKind] = {"--deliver": "file"}
 
 DISPATCH_SUB = "works-dispatch"   # Analysis.calls のサブコマンドの頭(gh のサブコマンドと分ける。destgate は宛先を問わない)
 
 DRY_RUN = "--dry-run"   # dispatch.py の送らない試し(頭だけの綴り --dr も argparse は受ける。--d・--du は別の旗と分けられない)
 
 
-def dispatch_flag(tok: str) -> tuple[str | None, str | None]:
-    """dispatch.py の引数の語 1 つ → (本文を運ぶ旗の正しい綴り, = の後の値か None)。本文の旗でなければ (None, None)。"""
+def dispatch_flag(tok: str) -> tuple[str, str | None] | None:
+    """dispatch.py の引数の語 1 つ → (本文を運ぶ旗の正しい綴り, = の後の値か None)。本文の旗でなければ None。"""
     if not tok.startswith("--") or tok == "--":
-        return None, None
+        return None
     name, val = tok.split("=", 1) if "=" in tok else (tok, None)
     hits = [f for f in DISPATCH_BODY_FLAGS if f.startswith(name)]
-    return (hits[0], val) if len(hits) == 1 else (None, None)
+    return (hits[0], val) if len(hits) == 1 else None
 
 
 def dispatch_mode(args: list[str]) -> tuple[str, ...]:
@@ -62,8 +62,9 @@ def classify_dispatch(args: list[str], heredoc_bodies: list[str], live_substitut
         return candidates, blocked   # argparse が案内を出して終わるか、送らずに並べるだけ
     i = 0
     while i < len(args):
-        flag, val = dispatch_flag(args[i])
-        if flag:
+        found = dispatch_flag(args[i])
+        if found:
+            flag, val = found
             if val is None and i + 1 < len(args):
                 i += 1
                 val = args[i]

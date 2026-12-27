@@ -9,7 +9,7 @@ import os
 from collections.abc import Sequence
 from typing import Callable
 
-from coldread_lib import git_text
+from coldread_lib import Commit, git_text, GitRoot, RelPath
 from coldread_common import READER_NOTICES
 from coldread_log import log_line
 from coldread_findings import Finding, finding_line, finding_lines
@@ -94,13 +94,13 @@ def branch_check(argv: list[str]) -> int:
     return 1 if result.stuck or result.down or unread else 0
 
 
-def _branch_args(argv: list[str]) -> tuple[str, str, Fixer | None]:
+def _branch_args(argv: list[str]) -> tuple[GitRoot, str, Fixer | None]:
     """branch-check の引数と走らせた場所から (作業ツリーのルート, メインブランチの ref, 語の置き換えか None)。"""
     fixer = _fixer_arg(argv)
     top = git_text(["rev-parse", "--show-toplevel"], os.getcwd())
     if not top:
         raise _Unusable("git の作業ツリーの中で走らせる")
-    root = top.strip()
+    root = GitRoot(top.strip())
     base = _flag_arg(argv, "--base")
     if not base:
         head = git_text(["rev-parse", "--abbrev-ref", "origin/HEAD"], root)
@@ -124,7 +124,7 @@ def _fixer_arg(argv: list[str]) -> Fixer | None:
         raise _Unusable("--fixer の %s から fix_text を読めない(%s)" % (path or "(パスが無い)", str(exc)[:150]))
 
 
-def _branch_picked(root: str, mb: str, docs: Sequence[tuple[str, str]], where: Where, fixer: Fixer | None) -> tuple[list[BranchDoc], list[str]]:
+def _branch_picked(root: GitRoot, mb: Commit, docs: Sequence[tuple[RelPath, str]], where: Where, fixer: Fixer | None) -> tuple[list[BranchDoc], list[str]]:
     """ブランチの文書 docs のうち読む物の並びと、開けなかった文書の訳の並び。生成物の印・短い・読まない印・分かれ目から
     書き換えの無い物と、前の回から変わらない物は外す。"""
     generated = _generated([full for _, full in docs]) if docs else set()
@@ -147,7 +147,7 @@ def _branch_picked(root: str, mb: str, docs: Sequence[tuple[str, str]], where: W
     return picked, unread
 
 
-def _branch_doc(rel: str, full: str, text: str, old: str | None, part: str | None, lpath: str | None, fixer: Fixer | None) -> BranchDoc:
+def _branch_doc(rel: RelPath, full: str, text: str, old: str | None, part: str | None, lpath: str | None, fixer: Fixer | None) -> BranchDoc:
     """読むと決めた文書 1 本の BranchDoc。part は分かれ目の版からの抜き出し(None なら全体)で、前の回の控え(lpath)が在れば、そこからの
     抜き出しに替える。"""
     last = _load_last(lpath) if lpath else None
@@ -168,10 +168,10 @@ class _BranchResult:
         self.guess = 0                  # 推測で埋めた箇所の数
         self.carried = 0                # メインブランチの版にも在ったので止めない詰まりの数
         self.down: list[str] = []       # 読めなかった文書の訳
-        self.failed: set[str] = set()   # 読めなかった文書の rel
+        self.failed: set[RelPath] = set()   # 読めなかった文書の rel
         self.fresh = 0                  # 覚えた判定を使わずに読んだ数
 
-    def add_down(self, rel: str, exc: Exception) -> None:
+    def add_down(self, rel: RelPath, exc: Exception) -> None:
         """文書 rel を読めなかった。"""
         log_line(DOC_LOG, "reader-down\t%s\tbranch\t%s" % (str(exc)[:150].replace("\n", " "), rel))
         self.down.append("%s: %s" % (rel, _down_reason(exc)))

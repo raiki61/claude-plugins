@@ -4,12 +4,12 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable
+from typing import Literal
 
 import waitgate_flags as flags
 from gate_chars import find_or_end, past, unescaped
 from waitgate_ends import HEREDOC, heredoc_body_end, heredoc_word
 
-CODE, COMMENT, UNSURE = 0, 1, 2
 _HASH_EVENT = re.compile(r"[\\\n'\"`$(){}\[\]#<]")
 _HASH_QUOTED_EVENT = re.compile(r'[\\"`]|\$\(')
 _ANSI_QUOTED = re.compile(r"(?:[^'\\]|\\.)*'?", re.S)
@@ -25,15 +25,15 @@ def comment_at(text: str, index: int) -> bool:
     """text[index] の # をコメントの始まり(語の頭)と読むか。迷う # は COMMENTS のとおりに読む(read_both_ways が両方で見る)。
     迷わない # まで読み替えると、本物のコメントの中の `'`・`<<WORD`・ループの語をコードと読み、後の行のループを見落としたり、
     走らないループの語で止めたりする。"""
-    kind = hash_kinds(text).get(index, UNSURE)
-    if kind == UNSURE:
+    kind = hash_kinds(text).get(index, "unsure")
+    if kind == "unsure":
         flags.COMMENTED.append(index)
         return flags.COMMENTS
-    return kind == COMMENT
+    return kind == "comment"
 
 
-def hash_kinds(text: str, depth: int = 0) -> dict[int, int]:
-    r"""text の、引用符の外の # の位置ごとの読み方(CODE・COMMENT・UNSURE)。載っていない位置は UNSURE。
+def hash_kinds(text: str, depth: int = 0) -> dict[int, flags.HashKind]:
+    r"""text の、引用符の外の # の位置ごとの読み方(語の中の字 code・コメントの始まり comment・迷う unsure)。載っていない位置は unsure。
 
     - 語の頭(行の頭・空白・`;`・`&`・`|`・`<`・`>` の後)の # はコメント。ただし、閉じていない `${ }`・`[[ ]]`・`(( ))`・
       `$(( ))`・語の中の `( )`(`@( )`)の中(`${x%% #*}`・`[[ x =~ (a|#) ]]`・`(( x = 1 #2 ))`・`${y:-` の次の行の #)
@@ -60,7 +60,7 @@ def hash_kinds(text: str, depth: int = 0) -> dict[int, int]:
 class _Frame:
     """_HashScan の段 1 つ。"""
 
-    kind: str   # code・sub=$( )・`=`…`・"=二重引用
+    kind: Literal["code", "sub", "`", '"']   # sub=$( )・`=`…`・"=二重引用
     opens: list[int] = dataclasses.field(default_factory=lambda: [0, 0, 0])   # この段で開いた {・[・( の数
     close: int = -1   # `…` の段の、閉じる ` の位置
 
@@ -72,14 +72,14 @@ class _HashScan:
 
     def __init__(self, text: str, depth: int) -> None:
         self.text, self.depth, self.size = text, depth, len(text)
-        self.kinds: dict[int, int] = {}
+        self.kinds: dict[int, flags.HashKind] = {}
         self.frames = [_Frame("code")]
         self.joins: dict[int, bool] = {}       # 行をつなぐ \ と改行の、改行の位置 → 迷う # の後のつなぎか
         self.escaped: set[int] = set()  # \ で引用した字の位置
         self.pending: list[tuple[str, bool, bool]] = []     # この行で始まり、次の行から中身を読むヒアドキュメント(終わりの語, -, 引用したか)
         self.unsure_until = self.line_end = -1
 
-    def run(self) -> dict[int, int]:
+    def run(self) -> dict[int, flags.HashKind]:
         """段ごとに、次の止まる字を探し、その字の読みを段の表(_QUOTED・_CODE)で引く。止まる字が残っていなければ終わる。"""
         index = 0
         while index < self.size:
@@ -103,7 +103,7 @@ class _HashScan:
         """`。`…` の段の中なら閉じ、ほかは開く。"""
         return self._toggle("`", index, frame)
 
-    def _toggle(self, char: str, index: int, frame: _Frame) -> int:
+    def _toggle(self, char: Literal["`", '"'], index: int, frame: _Frame) -> int:
         if frame.kind == char:
             self.frames.pop()
         else:
@@ -172,13 +172,13 @@ class _HashScan:
         return index + 1
 
     def _on_hash(self, index: int, frame: _Frame) -> int:
-        """#。読み方(CODE・COMMENT・UNSURE)を決めて kinds に置き、コメントなら行の終わり(`…` の中は閉じる ` まで)へ飛ぶ。"""
+        """#。読み方を決めて kinds に置き、コメントなら行の終わり(`…` の中は閉じる ` まで)へ飛ぶ。"""
         kind = self.kinds[index] = self._kind_at(index, frame)
         if self.line_end < index:   # 同じ行の # ごとに行の終わりを探し直さない(改行の無い長い行で掛け算にしない)
             self.line_end = find_or_end(self.text, "\n", index)
-        if kind == UNSURE:
+        if kind == "unsure":
             self.unsure_until = self.line_end
-        if kind != COMMENT:
+        if kind != "comment":
             return index + 1
         if frame.kind != "`":
             return self.line_end
@@ -186,7 +186,7 @@ class _HashScan:
             frame.close = unescaped(self.text, "`", index)
         return min(self.line_end, frame.close)
 
-    def _kind_at(self, index: int, frame: _Frame) -> int:
+    def _kind_at(self, index: int, frame: _Frame) -> flags.HashKind:
         """index の # の読み方。前の字(\\ と改行の行継続は、つないだ先の前の字)と、開いた括弧と、迷う # の後かで決める。"""
         text = self.text
         at, sure = index - 1, True
@@ -195,10 +195,10 @@ class _HashScan:
             at -= 2
         prev = text[at] if at >= 0 else "\n"
         if at in self.escaped or prev not in " \t\n;&|<>()":
-            return CODE
+            return "code"
         if prev in "()" or any(frame.opens) or not sure or index < self.unsure_until:
-            return UNSURE
-        return COMMENT
+            return "unsure"
+        return "comment"
 
     def _on_heredoc_head(self, index: int, frame: _Frame) -> int:
         """< の字。`<<WORD` なら、次の行から読む中身として pending に積む。"""

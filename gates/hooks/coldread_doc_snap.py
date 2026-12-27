@@ -8,10 +8,10 @@ import re
 import stat
 import time
 
-from coldread_lib import git_bytes, git_text, read_dict, replace_text, safe_name
+from coldread_lib import Commit, git_bytes, git_text, GitRoot, read_dict, replace_text, safe_name
 from coldread_common import _lost
 from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_SNAP_KEEP, docs_off, _role, _who
-from coldread_doc_rows import Move, Snap
+from coldread_doc_rows import Move, Role, Snap
 from hook_input import HookInput
 
 
@@ -20,7 +20,7 @@ UNMERGED = ("DD", "AU", "UD", "UA", "DU", "AA", "UU")   # git status --porcelain
 COMMIT_RE = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b")
 
 
-def _git_docs(root: str) -> dict[str, tuple[int, int]] | None:
+def _git_docs(root: GitRoot) -> dict[str, tuple[int, int]] | None:
     """git の作業ツリー root の変更一覧(追跡外も含む)のうち文書 → {実パス: (mtime_ns, 大きさ)}。取れなければ None。"""
     out = git_text(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], root)
     if out is None:
@@ -43,11 +43,11 @@ def _snap_file(hook: HookInput) -> str:
     return os.path.join(DOC_SNAP_DIR, safe_name(hook.tool_use_id) + ".json")
 
 
-def _reflog(root: str, n: int) -> list[Move]:
+def _reflog(root: GitRoot, n: int) -> list[Move]:
     """HEAD の移動の記録を新しい順に n 件まで。無い・取れなければ []。"""
     out = git_text(["log", "-g", "-n", str(n), "--date=raw", "--format=%H%x1f%gd%x1f%gs%x1e", "HEAD", "--"], root)
     rows = [r.lstrip("\n").split("\x1f") for r in (out or "").split("\x1e")]
-    return [Move(*r) for r in rows if len(r) == 3]
+    return [Move(Commit(r[0]), r[1], r[2]) for r in rows if len(r) == 3]
 
 
 DOC_NAME_RE = re.compile(r"[^\s'\"`<>|;&()=,]+")
@@ -64,10 +64,10 @@ def docs_snapshot(hook: HookInput) -> None:
         return
     t0 = time.time()   # 変更一覧を取る前の時刻。差に出る書き込みは、この後に起きている
     top = git_text(["rev-parse", "--show-toplevel"], hook.cwd) if os.path.isdir(hook.cwd) else None
-    root = top.strip() if top else None
+    root = GitRoot(top.strip()) if top else None
     docs = _git_docs(root) if root else None
     if root is None or docs is None:
-        root, docs = "", {}
+        root, docs = GitRoot(""), {}
     head = git_bytes(["rev-parse", "--verify", "-q", "HEAD"], root) if root else None   # 書く前の版の在り処
     last = _reflog(root, 1) if root else []   # 走る前の HEAD の移動の記録の頭(走った間に足された分を見分ける)
     os.makedirs(DOC_SNAP_DIR, exist_ok=True)
@@ -79,7 +79,7 @@ def docs_snapshot(hook: HookInput) -> None:
         except OSError:  # noqa: S110
             pass   # 消せない古い控えは次の回にまた消す(古い控えは時刻で外れるので、残っても見分けを崩さない)
     command = hook.command()
-    snap = Snap(root, docs, head.decode("ascii", "replace").strip() if head else "", last[0] if last else None,
+    snap = Snap(root, docs, Commit(head.decode("ascii", "replace").strip() if head else ""), last[0] if last else None,
                 _role(*_who(hook)), t0, tuple(_named(command)), bool(COMMIT_RE.search(command)))
     replace_text(_snap_file(hook), json.dumps(snap.raw()))
 
@@ -97,7 +97,7 @@ def _load_snap(hook: HookInput) -> Snap | None:
     return Snap.of(raw)
 
 
-def _drop_snaps(role: str) -> None:
+def _drop_snaps(role: Role) -> None:
     """終わった役の走る前の控えを消す。後のフックが来なかった控え(投稿のゲートや利用者に止められた Bash)を、走っている窓と
     見続けないため。"""
     try:

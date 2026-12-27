@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from typing import Any, List, Protocol, Tuple, Union
+from typing import Any, List, Literal, NamedTuple, Protocol, Tuple, Union
 
-from coldread_lex import ANSI_C_MARK, Expands, HEREDOC_MARK
+from coldread_common import assert_never
+from coldread_lex import ANSI_C_MARK, BodyKind, Expands, HEREDOC_MARK
 from coldread_shell import LIVE_DOLLAR, LIVE_TICK, Word
 
 Live = Union[bool, List[str]]          # 展開される置換が在るか。並びなら、その頭の字(coldread_subst の live_substitutions)
@@ -30,9 +31,10 @@ def word_tail(tok: str, start: int) -> Word:
     return w
 
 
-# 本文ファイルを読まなかった理由(ctx.read が返すキー)ごとの説明。直し方が違うので語を分ける。理由を足したら、実際に止まる例を
+FileFail = Literal["path", "writer", "notreg", "large", "utf8", "unreadable", "expand", "noctx"]
+# 本文ファイルを読まなかった理由(Unread の why)ごとの説明。直し方が違うので語を分ける。理由を足したら、実際に止まる例を
 # tests/coldread-table-case.py の BLOCKED_CASES に足すまで赤い
-FILE_FAILED = {
+FILE_FAILED: dict[FileFail, str] = {
     "path": "本文ファイルのパスが決まらない",
     "writer": "本文ファイルを同じコマンドの中で書き換えうる",
     "notreg": "本文ファイルが通常のファイルでない",
@@ -44,10 +46,20 @@ FILE_FAILED = {
 }
 
 
+class Unread(NamedTuple):
+    """本文ファイルを読まなかった。読めた中身(str)と別の型にして、理由を本文と取り違えないようにする。"""
+    why: FileFail
+
+
+class BadJson(NamedTuple):
+    """--input の JSON から本文を取り出せない。json は JSON として読めない、pos は本文の位置の外に長い文字列が在る。"""
+    why: Literal["json", "pos"]
+
+
 class BodyReader(Protocol):
     """BodySink の ctx(coldread_bodyfiles の BodyFiles)のうち、使う口。"""
 
-    def read(self, value: str) -> tuple[str | None, str | None]: ...
+    def read(self, value: str) -> str | Unread: ...
 
     def var(self, value: str, marked: str | None = None) -> str | None: ...
 
@@ -67,18 +79,19 @@ class BodySink:
         # live_substitution は真偽か、展開される置換の頭の並び(live_substitutions)。並びなら、値の途中の置換も見分ける
         self.heads = live_substitution if isinstance(live_substitution, list) else []
 
-    def _file_failed(self, why: str | None) -> None:
+    def _file_failed(self, why: FileFail) -> None:
         """本文ファイルを読まなかった理由を blocked へ積む。"""
-        self.blocked.append(FILE_FAILED.get(why or "noctx", FILE_FAILED["noctx"]))
+        self.blocked.append(FILE_FAILED[why])
 
     def _read_file(self, value: str) -> str | None:
         """本文ファイルの中身。読めなければ理由を blocked へ積んで None。"""
-        text, why = self.ctx.read(value) if self.ctx else (None, "noctx")
-        if text is None:
-            self._file_failed(why)
-        return text
+        got = self.ctx.read(value) if self.ctx else Unread("noctx")
+        if isinstance(got, Unread):
+            self._file_failed(got.why)
+            return None
+        return got
 
-    def add(self, kind: str, value: str) -> None:
+    def add(self, kind: BodyKind, value: str) -> None:
         """本文旗 1 つ分を判定し、candidates(読ませる)か blocked(止める)へ必ず積む。
 
         積まないのは「本文でないと確かめた」ときだけで、それは not_body で明示する。
@@ -92,15 +105,23 @@ class BodySink:
         if ANSI_C_MARK in value:
             # $'…' の中身を開けなかった(\c・UTF-8 にならない字。shield_heredocs の _ansi_c)。字のままでは出る本文と違う
             blocked.append("$'…' の引用を読めない")
-        elif kind == "json":
-            not_body = self._add_json(value)
-        elif kind == "text":
-            self._add_text(value)
-        elif kind == "file":
-            self._add_file(value)
+        else:
+            not_body = self._add_kind(kind, value)
         if not not_body and len(candidates) + len(blocked) == mark:
             # 引き金は 2 つ: 表に知らない種別が足された・分岐が倒れ先を書き忘れた。
             blocked.append("本文旗の値を判定できない")
+
+    def _add_kind(self, kind: BodyKind, value: str) -> bool:
+        """種別ごとの判定。本文でないと確かめたら真。種別を足して分岐を書き忘れると、返す値の無い道が残るので mypy が止める
+        (coldread_common の assert_never を使わないのは、走ったときに例外にせず、add が「判定できない」で止めるため)。"""
+        if kind == "json":
+            return self._add_json(value)
+        if kind == "text":
+            self._add_text(value)
+            return False
+        if kind == "file":
+            self._add_file(value)
+            return False
 
     def _add_json(self, value: str) -> bool:
         """gh api --input の値。本文らしい長さの文字列を持たない JSON だった(本文でないと確かめた)なら真。"""
@@ -109,17 +130,19 @@ class BodySink:
         # gh api --input の中身は本文とは限らない(secrets の暗号値・設定の JSON 等)。
         # 本文の位置(.body と review の comments[].body)の中身だけを読ませる。
         for raw in self._json_inputs(value):
-            body, why = json_bodies(raw)
-            if why == "json":
+            got = json_bodies(raw)
+            if got is None:
+                not_body = True  # 本文らしい長さの文字列を持たない JSON
+            elif isinstance(got, str):
+                candidates.append(got)
+            elif got.why == "json":
                 blocked.append("JSON として読めない --input")
-            elif why == "pos":
+            elif got.why == "pos":
                 # 本文の位置の外に長い文字列がある。投稿本文なのか設定値なのか
                 # 判らないので、読み役へ送らず「検査できない」として止める。
                 blocked.append("JSON の本文の位置を特定できない")
-            elif body is not None:
-                candidates.append(body)
             else:
-                not_body = True  # 本文らしい長さの文字列を持たない JSON
+                assert_never(got.why)
         return not_body
 
     def _json_inputs(self, value: str) -> list[str]:
@@ -239,8 +262,8 @@ def graphql_bodies(query: str, fields: dict[str, tuple[bool, str]], field: Calla
     return None if len(found) < len(texts) else found
 
 
-def json_bodies(raw: str) -> tuple[str | None, str | None]:
-    """--input の JSON → (本文, 理由)。本文を持たないと確かめたら (None, None)。理由は json・pos。
+def json_bodies(raw: str) -> str | BadJson | None:
+    """--input の JSON の本文。本文を持たないと確かめたら None、取り出せなければ BadJson。
 
     本文の位置は .body と、review の行コメント comments[].body。.body だけを見ていた頃は、行コメントが
     読まれずに出ていた(27 件。.body が空の review も在った)。読ませるのは 1 本にまとめた全部——
@@ -250,16 +273,16 @@ def json_bodies(raw: str) -> tuple[str | None, str | None]:
     try:
         obj = json.loads(raw)
     except ValueError:
-        return None, "json"
+        return BadJson("json")
     texts: list[str] = []
     rest = obj
     if isinstance(obj, dict):
         rest = _pop_bodies(obj, texts)
     if json_has_long_text(rest):
-        return None, "pos"
+        return BadJson("pos")
     if not texts:
-        return None, None
-    return "\n\n".join(t for t in texts if t.strip()), None
+        return None
+    return "\n\n".join(t for t in texts if t.strip())
 
 
 def _pop_bodies(obj: dict[str, Any], texts: list[str]) -> dict[str, Any]:

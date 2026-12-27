@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import tempfile
+import typing
 from collections.abc import Collection, Iterable
 
 from coldread_lib import git_bytes
@@ -115,26 +116,37 @@ def _in_git_dir(path: str) -> bool:
     return False
 
 
-def doc_to_read(path: str, seen: Collection[str]) -> tuple[str | None, str]:
-    """読むなら (本文, 中身のハッシュ)、読まないなら (None, 理由)。"""
+class DocText(typing.NamedTuple):
+    """読む文書の本文。"""
+    text: str
+    digest: str   # 中身のハッシュ
+
+
+class Skip(typing.NamedTuple):
+    """読まない文書。"""
+    why: str
+
+
+def doc_to_read(path: str, seen: Collection[str]) -> DocText | Skip:
+    """読む文書の本文か、読まない訳。"""
     if _scratch(path):
-        return None, "一時の置き場かキャッシュの置き場(git の外)"
+        return Skip("一時の置き場かキャッシュの置き場(git の外)")
     if _in_git_dir(path):
-        return None, "git の管理の場所(.git の下)"
+        return Skip("git の管理の場所(.git の下)")
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()
     except (OSError, UnicodeDecodeError) as e:
-        return None, "読めない(%s)" % type(e).__name__
+        return Skip("読めない(%s)" % type(e).__name__)
     first = text.split("\n", 1)[0]
     if any(mark in first for mark in DOC_SKIP_MARKS):
-        return None, "1 行目に逃げ道の印"
+        return Skip("1 行目に逃げ道の印")
     if len(text) < DOC_MIN_LEN:
-        return None, "%d 字(%d 字未満は読まない)" % (len(text), DOC_MIN_LEN)
+        return Skip("%d 字(%d 字未満は読まない)" % (len(text), DOC_MIN_LEN))
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     if digest in seen:
-        return None, "同じ中身を前に読んだ"
-    return text, digest
+        return Skip("同じ中身を前に読んだ")
+    return DocText(text, digest)
 
 
 def _generated(paths: Iterable[str]) -> set[str]:

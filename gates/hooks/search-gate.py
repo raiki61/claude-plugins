@@ -51,7 +51,7 @@ from searchgate_limits import READ_COST, READS_MAX, SPENT  # noqa: E402
 from searchgate_paths import WIDE_TEXT, Hit, check_path, glob_root, is_abs, resolve  # noqa: E402
 from searchgate_text import _filled_copy, substitutions, without_quoted_bodies, word_substitutions  # noqa: E402
 from searchgate_tools import (  # noqa: E402
-    FD, FD_PLACEHOLDER_RE, FIND, GREP, RG, SHELLS, command_words, fd_split, find_execs, has_search_word, parallel_lines,
+    FD, FD_PLACEHOLDER_RE, FIND, GREP, RG, SHELLS, Hop, command_words, fd_split, find_execs, has_search_word, parallel_lines,
     parallel_words, shell_script, shell_stdin, starts_of, stdin_scripts)
 from searchgate_scope import ScopeFlow, scope_class  # noqa: E402
 
@@ -201,12 +201,12 @@ def _written_substitutions(cr: types.ModuleType, c: Command, bodies: list[str]) 
 def check_simple(cr: types.ModuleType, files: ScopeFlow, cmds: list[Command], k: int, words: list[str], bodies: list[str], here: str | None,
                  depth: int) -> None:
     """k 番目の単純コマンド(前置の環境変数と env などを除いた語 words)を、cwd が here のときとして見る。"""
-    words, hops = command_words(cr, words)
+    words, hop = command_words(cr, words)
     c = cmds[k]
     at = cr.command_start(c.args)
     if not words or ("command" in c.args[:at] and {"-v", "-V"} & set(c.args[:at])):
         return   # command -v rg は在るかを引くだけ
-    if hops == "parallel" and _check_parallel_lines(cr, files, words, here, depth):
+    if hop == "parallel" and _check_parallel_lines(cr, files, words, here, depth):
         return
     name = os.path.basename(words[0])
     if name in SHELLS or name == "eval":
@@ -219,19 +219,19 @@ def check_simple(cr: types.ModuleType, files: ScopeFlow, cmds: list[Command], k:
         line = " ".join(w if cr.shell_separator(w) else _live_quoted(w) for w in words)
         check_command(cr, line, here, depth + 1, files)
         return
-    args = _tool_args(cr, cmds, k, name, words, hops)
+    args = _tool_args(cr, cmds, k, name, words, hop)
     _check_runs(cr, files, name, args, here, depth)
     piped = any(op == "|" for op, _ in c.ops)
-    for start in starts_of(name, args, piped, hops):
+    for start in starts_of(name, args, piped, hop):
         check_path(name, files.var(start) if "$" in start else start, here)
 
 
-def _tool_args(cr: types.ModuleType, cmds: Sequence[Command], k: int, name: str, words: list[str], hops: bool | str) -> list[str]:
+def _tool_args(cr: types.ModuleType, cmds: Sequence[Command], k: int, name: str, words: list[str], hop: Hop | None) -> list[str]:
     """k 番目のコマンドが走らせるツール name(words[0])の引数。parallel は ::: の後ろの値を足す。find の式の括弧か -exec が開いたまま
     区切りが来て、後ろに探すツールの語が在れば ValueError を投げる(投稿の前のゲートと同じく、後ろまで find の引数のつもりと見る)。"""
     if name in FIND and cr.find_left_open(cmds, k) and any(has_search_word(" ".join(c.args)) for c in cmds[k + 1:]):
         raise ValueError("find の式の括弧か -exec が開いたまま区切りが来て、find の引数を読み切れない")
-    return parallel_words(words[1:]) if hops == "parallel" else words[1:]
+    return parallel_words(words[1:]) if hop == "parallel" else words[1:]
 
 
 def _check_parallel_lines(cr: types.ModuleType, files: ScopeFlow, words: list[str], here: str | None, depth: int) -> bool:

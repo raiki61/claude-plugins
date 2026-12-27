@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterable, Iterator
-from typing import IO, Any, Callable
+from typing import IO, Any, Callable, NewType
 if sys.platform == "win32":
     import msvcrt
 else:
@@ -22,9 +22,13 @@ else:
 if sys.version_info >= (3, 11):
     import tomllib
 
-__all__ = ["CAN_READ_TOML", "drop_oldest", "git_bytes", "git_text", "json_lines", "locked", "read_dict", "read_toml", "remove_file", "replace_text",
-           "rotate", "safe_name", "tail_lines", "write_private"]
+__all__ = ["CAN_READ_TOML", "Commit", "drop_oldest", "git_bytes", "git_text", "GitRoot", "json_lines", "locked", "read_dict", "read_toml", "RelPath",
+           "remove_file", "replace_text", "rotate", "safe_name", "tail_lines", "write_private"]
 
+# git の作業ツリーのルート・commit の SHA・ルートからのパス(区切りは /)。どれも字なので、並べて渡すときに取り違えないよう型を分ける
+GitRoot = NewType("GitRoot", str)
+Commit = NewType("Commit", str)
+RelPath = NewType("RelPath", str)
 Warn = Callable[[str, object], None]   # 続けられる失敗の知らせ方(何が, 訳)
 
 GIT_TIMEOUT = 5   # git 1 回の上限(秒)。PostToolUse のフックの timeout(10s)に収める。超えたら静的な読みだけにする

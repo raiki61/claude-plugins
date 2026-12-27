@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import types
-from typing import NamedTuple, Optional, Protocol, Tuple, Union
+from typing import Literal, NamedTuple, Protocol, Tuple, Union
 
+# ブロックの頭の語(kinds の値)。条件から始まるブロックと、そうでない物
+CondWord = Literal["if", "while", "until"]
+BlockWord = Union[CondWord, Literal["for", "select", "case"]]
+_COND_WORDS: tuple[CondWord, ...] = ("if", "while", "until")
+_LIST_WORDS: tuple[Literal["for", "select", "case"], ...] = ("for", "select", "case")
 # 繰り返しの頭の語(kinds の値。ScopeFlow と CdReach が繰り返しを見分ける)
 LOOPS = {"for", "select", "while", "until"}
 
@@ -38,17 +43,17 @@ class Head(NamedTuple):
 class _Block:
     """開いているブロック 1 つ。"""
     nid: int
-    word: str            # 頭の語
+    word: BlockWord      # 頭の語
     sec: int             # 区画の番号
     cond: bool           # 条件の区画か
     in_pattern: bool     # case の型を読んでいるか
 
 
 # `!` の裏返し: True か "?"
-Neg = Optional[Union[bool, str]]
+Neg = Literal[True, "?"]
 
 
-def layout(cr: types.ModuleType, tokens: list[str], kinds: dict[int, str] | None = None, negs: dict[int, bool | str] | None = None,
+def layout(cr: types.ModuleType, tokens: list[str], kinds: dict[int, BlockWord] | None = None, negs: dict[int, Neg] | None = None,
            braces: dict[int, int] | None = None) -> list[Head]:
     """単純コマンドごと(split_commands と同じ順)の (囲むブロックの道, 括弧の深さ, 直前の区切り((演算子, 深さ) の列), 語の頭)。
     閉じの足りない・余るコマンドでは split_commands と数が合わないことがある(呼ぶ側が比べる)。kinds を渡せば、ブロックの番号 → 頭の語(if・while・for など)を書き込む。
@@ -65,7 +70,7 @@ class _Layout:
     """layout の 1 回の読み。語を左から 1 度だけ読み、読みの状態(開いたブロックの積み・括弧の深さ・前の区切り・今のコマンドの語と
     頭・`!` の裏返し・開いた `{`)を持つ。区切りの語は _on_operator、ほかの語は _on_word で読み、どちらも次に読む位置を返す。"""
 
-    def __init__(self, cr: types.ModuleType, tokens: list[str], kinds: dict[int, str] | None, negs: dict[int, bool | str] | None,
+    def __init__(self, cr: types.ModuleType, tokens: list[str], kinds: dict[int, BlockWord] | None, negs: dict[int, Neg] | None,
                  braces: dict[int, int] | None) -> None:
         self.cr, self.tokens, self.kinds, self.negs, self.braces = cr, tokens, kinds, negs, braces
         self.out: list[Head] = []
@@ -75,8 +80,8 @@ class _Layout:
         self.opened: list[int] = []
         self.depth, self.nid = 0, 0
         self.head: Head       # cur に語が在るときだけ読む(_on_head が入れる)
-        self.neg: Neg = None
-        self.taken: tuple[list[tuple[str, int]], Neg] = ([], None)   # 今のコマンドの頭で取った前の区切りと `!`(`time` を捨てるときに戻す)
+        self.neg: Neg | None = None
+        self.taken: tuple[list[tuple[str, int]], Neg | None] = ([], None)   # 今のコマンドの頭で取った前の区切りと `!`(`time` を捨てるときに戻す)
 
     def _close(self) -> None:
         """今のコマンドに語が在れば、その頭を out に足して、今のコマンドを空にする。"""
@@ -158,13 +163,13 @@ class _Layout:
             self.neg = True if self.neg is None else "?"
         elif self.neg and tok in ("{", "if", "while", "until"):
             self.neg = "?"
-        if tok in ("if", "while", "until"):
+        if tok in _COND_WORDS:
             self._open_block(tok)
         elif top and tok in _NEXT_PART:
             top.sec, top.cond = top.sec + 1, _NEXT_PART[tok]
         return i + 1
 
-    def _open_block(self, tok: str) -> None:
+    def _open_block(self, tok: CondWord) -> None:
         """if・while・until のブロックを開く。初めの区画は条件。"""
         self.nid += 1
         self.stack.append(_Block(self.nid, tok, 0, True, False))
@@ -184,7 +189,7 @@ class _Layout:
             at = self.opened.pop()
             if self.braces is not None:
                 self.braces[at] = len(out)
-        if tok in ("for", "select", "case"):
+        if tok in _LIST_WORDS:
             self.nid += 1
             stack.append(_Block(self.nid, tok, 1 if tok == "case" else 0, False, tok == "case"))
             if self.kinds is not None:

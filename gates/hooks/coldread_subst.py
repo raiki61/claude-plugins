@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
+from typing import Literal, NamedTuple
 
 from coldread_lex import _CASE_WORD_RE, push_open
 from gate_chars import past_plain, quoted_chars, unescaped
@@ -31,9 +32,19 @@ def live_substitutions(text: str) -> list[str]:
 # 変数に見え、前の `____=…` の代入の値を本文と読んでいた)
 SUB_FILL = "."
 
+SpanKind = Literal["`", "(", "{"]   # 置換の種類: `…`・$( )と <( ) など・${ }
 
-def substitution_spans(norm: str) -> list[tuple[int, int, str, bool]] | None:
-    """bash が 1 つの語の中で走らせる置換の、(頭, 閉じる字の位置, 種類, 二重引用の中か) の並び。閉じる所を言い切れなければ None。
+
+class Span(NamedTuple):
+    """置換 1 つの範囲。"""
+    start: int       # 頭
+    end: int         # 閉じる字の位置
+    kind: SpanKind
+    in_dq: bool      # 二重引用の中か
+
+
+def substitution_spans(norm: str) -> list[Span] | None:
+    """bash が 1 つの語の中で走らせる置換の範囲の並び。閉じる所を言い切れなければ None。
 
     見るのは、二重引用の中の $( )・${ } と、`…` と、引用の外の ${ }・$( )・$(( ))・<( )・>( )。種類は ` か ( か { で、
     引用の外の ( の物(bare_spans)は、tokenize が 1 語に留める(前は shlex が ( を区切りと見て語に割り、閉じの ) の後ろの語を
@@ -43,7 +54,7 @@ def substitution_spans(norm: str) -> list[tuple[int, int, str, bool]] | None:
     1 つでも言い切れなければ、後ろの引用の外の ( の物も並べない(閉じない $( が並ぶと、閉じを探す読みが長さの 2 乗になる)。
     bash は置換の中で引用符を数え直す。中に " を持つ置換は、shlex が置換の途中で二重引用を閉じて語の切れ目が bash と違う
     (`-t "$(printf %s "'")" -b "' -t '$(cat f)' --body 'hello" #'`)ので、analyze が中身を字のままの埋め草に替えてから語に割る。"""
-    spans: list[tuple[int, int, str, bool]] = []
+    spans: list[Span] = []
     i, in_dq, bare = 0, False, True
     while i < len(norm):
         kind = _substitution_kind(norm, i, in_dq)
@@ -52,7 +63,7 @@ def substitution_spans(norm: str) -> list[tuple[int, int, str, bool]] | None:
             continue
         end = substitution_end(norm, i)
         if end is not None:
-            spans.append((i, end, kind, in_dq))
+            spans.append(Span(i, end, kind, in_dq))
             i = end
         elif kind == "(" and not in_dq:
             bare = False
@@ -62,11 +73,11 @@ def substitution_spans(norm: str) -> list[tuple[int, int, str, bool]] | None:
     return spans
 
 
-def _substitution_kind(norm: str, i: int, in_dq: bool) -> str | None:
+def _substitution_kind(norm: str, i: int, in_dq: bool) -> SpanKind | None:
     """i の字から始まる、substitution_spans が見る置換の種類(` か ( か {)。始まらなければ None。"""
     c = norm[i]
     if c == "`":
-        return c
+        return "`"
     if norm.startswith("${", i):
         return "{"
     return "(" if c in ("$" if in_dq else "$<>") and norm.startswith("(", i + 1) else None

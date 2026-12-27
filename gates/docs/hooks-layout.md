@@ -24,14 +24,14 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 - 認証: `vendor/claude_auth.py`（Tach では `vendor.claude_auth`、読む側は `from vendor import claude_auth`。読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。`coldread_common` は、状態の置き場を決めるときに、Claude Code の設定の置き場の求め方をこの部品から借りる）。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。`vendor/` は写しだけの置き場で、`vendor/__init__.py` は空（置き場と読み方の決まりは docs/standards/shared-libraries.md の決まり 5・7）。
 - coldread の部品（一覧の先に書いた物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
   - `coldread_lib`（何も読まない）: OS のファイルと git の扱い。ロック（`locked`）・一時のファイルを経た書き出し（`replace_text`）・本人だけが読める書き込み（`write_private`）・JSON の控えの読み（`read_dict`）・TOML の読み（`read_toml`）・記録を `.1` に替える所（`rotate`）と末尾の読み（`tail_lines`）・git の呼び方（`git_bytes` は bytes、`git_text` は字）。公開の名前は `__all__`。ゲートの決まり（置き場・上限の値・知らせの文）を持たず、失敗の知らせ方は呼ぶ側が引数 `warn` で渡す。2 つ目のプラグインが要るときに `libs/` へ切り出す元（[docs/standards/shared-libraries.md](../../docs/standards/shared-libraries.md) の決まり 1）
-  - `coldread_common`: 状態の置き場・上限と時間切れの値・失敗の知らせ（`_lost`）→ `vendor.claude_auth`
+  - `coldread_common`: 状態の置き場・上限と時間切れの値・失敗の知らせ（`_lost`）・部品が共有する型（下の「値の型」）→ `vendor.claude_auth`
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst（lex のほかは `gate_chars` も読む）
   - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）→ lib
-  - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
+  - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → common・lex・shell・`coldread_ghargs` → lex・heads・`coldread_classify` → lex・heads・values・ghargs
   - `coldread_ghview`（何も読まない）: 画面の材料として gh から取る JSON の形（issue・PR・コメント・リポジトリ）
   - `coldread_screen`: 投稿先の画面 → lib・common・heads・ghargs・ghview
-  - 本文の取り出し: `coldread_bodyenv` → common・shell・heads・`coldread_bodywriters` → bodyenv ほか・`coldread_bodyfiles` → bodywriters ほか・`coldread_body` → 上の部品
-  - `coldread_log`: 記録の書き方・期限の知らせ → vendor.claude_auth・lib・common
+  - 本文の取り出し: `coldread_bodyenv` → common・shell・heads・values・`coldread_bodywriters` → bodyenv ほか・`coldread_bodyfiles` → bodywriters ほか・`coldread_body` → 上の部品
+  - `coldread_log`: 記録の書き方・期限の知らせ → vendor.claude_auth・hook_input・lib・common
   - `coldread_findings`（何も読まない）: 読み手の指摘。種類の表 `KINDS`・答えの JSON Schema・指摘 1 件の型 `Finding` と 1 回の読みの型 `Findings`・止めない側に下げる口 `demote`
   - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・前の回の引き継ぎ・allow と deny → common・screen・log・findings
   - `coldread_result`: 読み手の `claude` が返す JSON の読み（答えと使用量）→ findings
@@ -40,7 +40,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - `coldread_docs`: 文書を書いた会話（「役」。サブエージェントのこともある）がターンを終えるときに、その役が書いた文書のうちまだ読ませていない物を読み手に読ませ、指摘をその役に返す。入口のサブコマンド `docs-check` の中身 → 文書の部品
   - 入口の 2 つの使われ方: `coldread_run`（起動されたとき。引数で口を振り分け、その口の部品だけを読む）・`coldread_facade`（試験が import したとき。隣の `coldread_*.py` をファイルの一覧から全部読む）
   - ほかのゲートに貸す名前の束: `coldread_syntax`（`search-gate.py` へ。シェルの字の読み）・`coldread_ghcalls`（`dest-gate.py` へ。gh の呼び出しの読み）
-  - 投稿のゲート: `coldread_pretool`（フックの口の `main`。走る前の文書の控えを取り、送るコマンドの語が無ければここで通す）→ `coldread_doc_snap` と、語が在るときだけ `coldread_post`・`coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（検査の本体の `inspect`）→ 上の部品と `coldread_doc_state`
+  - 投稿のゲート: `coldread_pretool`（フックの口の `main`。走る前の文書の控えを取り、送るコマンドの語が無ければここで通す）→ `coldread_doc_snap` と、語が在るときだけ `coldread_post`・`coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ hook_input・common・normalize・shell・heads・screen・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（検査の本体の `inspect`）→ 上の部品と `coldread_doc_state`
   - main に入れる前のゲート（次の 3 本）
     - `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`
     - `coldread_branchdocs`（ブランチが書いた文書とその版の決め方。分かれ目・移しただけの行・`--land` との環境変数の約束）→ lib・`coldread_doc_state`・`coldread_doc_base`
@@ -56,6 +56,14 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 - 要る場合の決まった部品は、使う関数の中で import する。遅らせる import の既製の手のうち、標準の `importlib.util.LazyLoader` は、読み込みの失敗が後の別の所で出るので使わない（Python の文書も、起動の時間が大事な場合のほかは勧めない。https://docs.python.org/3/library/importlib.html#importlib.util.LazyLoader ）。`lazy import` の文（https://peps.python.org/pep-0810/ ）は Python 3.15 からで、gates が動く下限の 3.9 では書けない。
 - 口ごとの本数の線は [gates/import-lines.toml](../import-lines.toml) に在り、`scripts/import-lines.py` が軽い検査と CI で見る。超えたら、その回に要らない部品を関数の中の import に移す。
 - 2026-12-28 に測った中央値（Linux 1 台、15 回ずつ。Python の起動だけなら 7 ミリ秒）: 投稿でない Bash の前は 48 本・59 ミリ秒から 11 本・30 ミリ秒、Bash の後は 48 本・61 ミリ秒から 23 本・36 ミリ秒、ターンの終わりは 48 本・56 ミリ秒から 12 本・29 ミリ秒、grep の前の探しのゲートは 56 本・64 ミリ秒から 24 本・38 ミリ秒（タスク 101ff2）。
+
+## 値の型
+
+字で渡す値の取り違えを、型の検査（mypy の strict。`gates/mypy.ini`）が止める形にする。
+
+- 読めた値と読めなかった訳は、`(値, 訳)` の組でなく別の型で返す（本文ファイルの `str | Unread`、`--input` の JSON の `str | BadJson | None`、置換の中の `_Unparsed`、文書の `DocText | Skip`）。呼ぶ側は型で分ける。
+- 決まった語のどれかを取る値は `typing.Literal` の型を付け、語の一覧の隣に置く（指摘の種類 `Kind`、投稿先の種別 `ViewKind`・`ItemKind`・`ReviewKind`、読み方 `Mode`、文書の口 `DocMode`、本文の旗の種別 `BodyKind`、ブロックの頭の語 `BlockWord` など）。分岐の最後には `coldread_common.assert_never` を置く。走ったときに例外でなく止める文へ倒す所（`BodySink._add_kind`）は、どの分岐でも値を返す形にし、書き忘れを mypy の missing return で止める。
+- 並べて渡す識別子とパスは `typing.NewType` で分け、値の生まれる部品に置く: `hook_input` の `SessionId`・`ShortSid`（先頭の 8 字）・`AgentId`、`coldread_common` の `Target`（投稿先の綴り）・`Fingerprint`（本文の指紋）、`coldread_lib` の `GitRoot`・`Commit`・`RelPath`、`coldread_doc_rows` の `Role`、`coldread_doc_state` の `PendingPath`、`coldread_doc_queue` の `ClaimPath`。字を何にでも使う引数（コマンド・本文）には付けない。
 
 ## 新しいファイルの置き場の決まり
 
@@ -93,8 +101,8 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 
 分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（一覧の先に書いた物ほど下回り）。
 
-- `coldread_doc_state`: 状態の置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面（JSON の行）の読み書き・読んだ中身の一覧・詰まりを返した文の一覧・指摘の全文の書き出し。ほかの文書の部品を読まない。
-- `coldread_doc_rows`: 帳面の行と控えの JSON の形（書いた印 `Claim`・Bash の窓 `Window`・Bash が走る前の控え `Snap`・書く前の版 `Base` など）。ほかの部品を読まない。ファイルとの行き来は、各々の `of`（読む）と `raw`（書く）だけが知る。
+- `coldread_doc_state`: 状態の置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面（JSON の行）の読み書き・読んだ中身の一覧・詰まりを返した文の一覧・指摘の全文の書き出し。読む文書の部品は `coldread_doc_rows` だけ。
+- `coldread_doc_rows`: 帳面の行と控えの JSON の形（書いた印 `Claim`・Bash の窓 `Window`・Bash が走る前の控え `Snap`・書く前の版 `Base` など）→ hook_input・lib（型だけ）。ファイルとの行き来は、各々の `of`（読む）と `raw`（書く）だけが知る。
 - `coldread_doc_snap`: Bash が走る前の文書の控え（`docs_snapshot`）と、その読み・片付け。投稿のゲートが Bash のたびに呼ぶので、記録の口から分け、コマンドの解析を読まない。
 - `coldread_doc_writes`: Bash のコマンドの字から、どの文書を書いたかを読む。git を見ない。
 - `coldread_doc_base`: 書く前の版の控え（記録の口が置く）と、控えからの取り出し（読む口が読む）。

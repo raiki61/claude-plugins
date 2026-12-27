@@ -9,11 +9,13 @@ from coldread_common import _lost
 from coldread_normalize import prepare
 from coldread_shell import simple_commands, tokenize
 from coldread_heads import command_start
+from coldread_screen import Noun
 from coldread_verdict import CARRY_ONLY_ROUND, NEW_SCREEN_ITEMS, SCREEN_ITEMS
 from coldread_doc_state import _write_findings, DOC_FINDINGS
+from hook_input import ShortSid
 
 
-def spill(session: str, title: str, full: str, dropped: int) -> str:
+def spill(session: ShortSid, title: str, full: str, dropped: int) -> str:
     """clip_sections で落とした分の在り処の 1 行。全文 full を findings のファイルに書き、その場所を指す。書けなければ、
     書けなかった訳を言う。落とした物が無ければ空文字。"""
     if not dropped:
@@ -77,23 +79,26 @@ STREAK_CARRY_NOTE = ("【同じ投稿が %d 回続けて止まった%s】%d 回�
                      "止める数は直すたびに減る(新しく気づいた物は止めずに疑問として返る)。挙がった所だけを直して打ち直す。")
 
 
+Mode = typing.Literal["screen", "new", "cold"]   # 読み方(スレッドの画面・新しい PR や issue の画面・文脈ゼロ)
+
+
 class _View(typing.NamedTuple):
     """読み手に渡す画面。"""
     screen: str | None   # 画面の字
     screen_note: str     # 書き手への添え書き
-    noun: str | None     # 新しく作る物の名(PR・issue)
-    mode: str            # 読み方(screen=スレッドの画面・new=新しい PR・issue の画面・cold=文脈ゼロ)
+    noun: Noun | None    # 新しく作る物の名(PR・issue)
+    mode: Mode
 
 
 def _findings_head(view: _View, round_no: int, again: bool) -> str:
     """止めた理由の見出し: 誰が読んだか(読み方)と、何回目の検査で何を見て止めたか。"""
-    role = {"screen": "この返信を受け取る相手として、スレッドの画面と本文を読んだ別プロセスの読み手",
+    role: dict[Mode, str] = {"screen": "この返信を受け取る相手として、スレッドの画面と本文を読んだ別プロセスの読み手",
             "new": "この %s を初めて開く人として、GitHub が本文の周りに出すものと本文を読んだ別プロセスの読み手" % view.noun,
-            }.get(view.mode, "文脈ゼロの別プロセスの読み手")
+            "cold": "文脈ゼロの別プロセスの読み手"}
     return (
         "外部投稿ゲート: coldreader(%s)がこの本文で詰まった(%s)。詰まりを直してから同じ形で再実行すること"
         "(再実行時は新しい coldreader が、この回の指摘と直した差分を渡されて読み、回を追って止める物を絞る):"
-        % (role, "%d 回目の検査。前の回から残った詰まり・なぞりだけで止めた(止める数は直すたびに減る)" % round_no
+        % (role[view.mode], "%d 回目の検査。前の回から残った詰まり・なぞりだけで止めた(止める数は直すたびに減る)" % round_no
                  if round_no >= CARRY_ONLY_ROUND else
                  "%d 回目の検査。前の回の指摘が解けたかと、直しが持ち込んだ物だけを見て、読み手が解けないと言い切った物で止めた"
                  % round_no if again
@@ -112,7 +117,7 @@ def _howto(view: _View, again: bool) -> str:
             "地の文に写した箇所は、画面に同じ語が有っても「なぞり」として止まる。直し方は自分の言葉に置き換える)。")
     else:
         howto = (("" if again else "直し方: 指摘の類型を言語化してから、同型を本文全体で掃討する(指摘された 1 箇所だけ直さない)。")
-                 + ("読み手は " + NEW_SCREEN_ITEMS.get(view.noun or "", "") + " を画面で見ているので、それらを本文で説明し直さなくてよい。"
+                 + ("読み手は " + (NEW_SCREEN_ITEMS[view.noun] if view.noun else "") + " を画面で見ているので、それらを本文で説明し直さなくてよい。"
                     if view.mode == "new" else ""))
     # 2 回目からは、次の回の読み手が見る所(前の指摘と直した所)に直しを絞らせる。掃討で直していない所まで書き換えると、
     # 書き換えた所がみな次の回に読まれる

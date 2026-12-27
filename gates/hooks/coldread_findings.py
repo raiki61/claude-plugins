@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable, Collection, Iterable
-from typing import Any
+from typing import Any, Literal
 
 
 # 読み手の答えの種類。比べるのは ASCII のキーで、表示の語はこの表から引く(docs/standards/machine-readable-values.md の決まり 3)。
@@ -14,10 +14,13 @@ from typing import Any
 # 画面が既知にするのは指す先であって語彙ではない。詰まりの条件文の中に「相手の語で書けば詰まり」と
 # 埋めた形は、実物の読み手(sonnet)に 1 件も拾われなかった(2026-09-07 に実測: 北極星・ニアバイ・
 # クロージングを地の文に写した返信が詰まり 0 件)。独立の種類として問う
-KINDS = {"stuck": "詰まり", "echo": "なぞり", "question": "疑問", "guess": "補完", "redundant": "冗長"}
-STOP_KINDS = ("stuck", "echo")
-COLD_KINDS = ("stuck", "question", "guess")   # 文脈ゼロ・新しい PR/issue の読み手(画面の語を知らないので冗長・なぞりを問わない)
-CAUSES = {"word": "語", "referent": "指す先", "flow": "筋", "ask": "求めること・急ぐか"}   # 詰まりの訳(依頼文の _FORMAT_COMMON)
+Kind = Literal["stuck", "echo", "question", "guess", "redundant"]
+StopKind = Literal["stuck", "echo"]
+Cause = Literal["word", "referent", "flow", "ask"]
+KINDS: dict[Kind, str] = {"stuck": "詰まり", "echo": "なぞり", "question": "疑問", "guess": "補完", "redundant": "冗長"}
+STOP_KINDS: tuple[StopKind, ...] = ("stuck", "echo")
+COLD_KINDS: tuple[Kind, ...] = ("stuck", "question", "guess")   # 文脈ゼロ・新しい PR/issue の読み手(画面の語を知らないので冗長・なぞりを問わない)
+CAUSES: dict[Cause, str] = {"word": "語", "referent": "指す先", "flow": "筋", "ask": "求めること・急ぐか"}   # 詰まりの訳(依頼文の _FORMAT_COMMON)
 # 読み手が詰まり(stuck・なぞり)の text を、書き出してから終わりで取り消した物(「…説明されているので意味は取れる。詰まりなし。」
 # 「…推測可能。詰まりとしては扱わない。」)は、止める指摘ではない。依頼文で疑問か補完にせよと言っても書く
 # (2026-10-19 に実測: ブランチのゲートの読み手〔haiku〕が詰まり 4 件のうち 3 件をこの形で出し、--land が止まった)。
@@ -45,7 +48,7 @@ class ReaderAuth(RuntimeError):
     (reader-shape)と分けて、読み手が読めなかった物として扱い、採った認証の段を添えて人に返す。"""
 
 
-def reader_schema(kinds: Iterable[str]) -> dict[str, Any]:
+def reader_schema(kinds: Iterable[Kind]) -> dict[str, Any]:
     """読み手に返させる答えの JSON Schema(claude -p --json-schema)。種類はキーで選ばせる(決まり 3)。"""
     return {
         "type": "object",
@@ -71,7 +74,7 @@ def reader_schema(kinds: Iterable[str]) -> dict[str, Any]:
 class Finding:
     """指摘 1 件。"""
     text: str
-    cause: str | None = None         # 詰まりの訳(CAUSES の鍵)
+    cause: Cause | None = None       # 詰まりの訳
     carried: bool = False            # 前の回から残った印
     sure: bool = False               # 推測でも埋められず、解けないと言い切った印
     quotes: tuple[str, ...] = ()     # 読み手が本文から写した文
@@ -98,7 +101,7 @@ class Findings:
     redundant: tuple[Finding, ...] = ()
 
     @classmethod
-    def of(cls, raw: object, kinds: Iterable[str]) -> Findings:
+    def of(cls, raw: object, kinds: Iterable[Kind]) -> Findings:
         """覚えた判定の JSON(raw() の形)から。kinds の種類が並びで在ることを求め、ほかの種類は無ければ空。形が違えば ReaderShape。"""
         got = {**dict.fromkeys(KINDS, []), **dict.fromkeys(kinds), **raw} if isinstance(raw, dict) else {}
         if not got or not all(isinstance(got[kind], list) for kind in KINDS):
@@ -109,16 +112,18 @@ class Findings:
         """JSON に書く形。"""
         return dataclasses.asdict(self)
 
-    def by_kind(self, kind: str) -> tuple[Finding, ...]:
-        """種類(KINDS の鍵)1 つの並び。"""
-        return {"stuck": self.stuck, "echo": self.echo, "question": self.question, "guess": self.guess, "redundant": self.redundant}[kind]
+    def by_kind(self, kind: Kind) -> tuple[Finding, ...]:
+        """種類 1 つの並び。"""
+        by: dict[Kind, tuple[Finding, ...]] = {"stuck": self.stuck, "echo": self.echo, "question": self.question,
+                                               "guess": self.guess, "redundant": self.redundant}
+        return by[kind]
 
     def with_stuck(self, stuck: Iterable[Finding]) -> Findings:
         """詰まりだけを替えた物。"""
         return dataclasses.replace(self, stuck=tuple(stuck))
 
 
-def sort_findings(reply: dict[str, Any], kinds: Collection[str] = tuple(KINDS)) -> Findings:
+def sort_findings(reply: dict[str, Any], kinds: Collection[Kind] = tuple(KINDS)) -> Findings:
     """読み手の答え(structured_output)を種類ごとの指摘の並びにする。
 
     知らない種類・空の text・形の違う要素は読み飛ばさずに ReaderShape にする(決まり 4)。--json-schema が形を
@@ -126,10 +131,11 @@ def sort_findings(reply: dict[str, Any], kinds: Collection[str] = tuple(KINDS)) 
     items = reply.get("findings")
     if not isinstance(items, list):
         raise ReaderShape("findings が配列でない: %r" % str(reply)[:150])
-    found: dict[str, list[Finding]] = {kind: [] for kind in KINDS}
+    found: dict[Kind, list[Finding]] = {kind: [] for kind in KINDS}
     for raw in items:
-        kind = raw.get("kind") if isinstance(raw, dict) else None
-        if not isinstance(kind, str) or kind not in kinds:
+        word = raw.get("kind") if isinstance(raw, dict) else None
+        kind = next((k for k in kinds if k == word), None)
+        if kind is None:
             raise ReaderShape("指摘の形が違う: %r" % str(raw)[:150])
         item = Finding.of(raw)
         if kind in STOP_KINDS and retracted(item.text):
@@ -142,7 +148,7 @@ def sort_findings(reply: dict[str, Any], kinds: Collection[str] = tuple(KINDS)) 
 def demote(found: Findings, keeps: Callable[[Finding], bool], label: str) -> Findings:
     """止める種類の指摘のうち keeps(指摘 → bool)が偽の物を、label を頭に付けて疑問に移した物(止めずに書き手へ返す)。
     keeps は指摘ごとに並びの順で 1 度だけ呼ぶ(carried_only は残りの数を数えながら決める)。"""
-    kept: dict[str, tuple[Finding, ...]] = {}
+    kept: dict[StopKind, tuple[Finding, ...]] = {}
     moved: list[Finding] = []
     for kind in STOP_KINDS:
         items = [(item, keeps(item)) for item in found.by_kind(kind)]
@@ -177,11 +183,11 @@ def quoted_in(item: Finding, text: str) -> bool:
     return all(p in body for p in quote_parts(item))
 
 
-def finding_line(kind: str, item: Finding) -> str:
+def finding_line(kind: Kind, item: Finding) -> str:
     """指摘 1 件の表示の行(人が読む。機械はこの行を読み直さない)。"""
     return "%s: %s%s%s" % (KINDS[kind], "(前の回) " if item.carried else "",
                            "(%s) " % CAUSES[item.cause] if item.cause else "", item.text)
 
 
-def finding_lines(found: Findings, kind: str) -> list[str]:
+def finding_lines(found: Findings, kind: Kind) -> list[str]:
     return [finding_line(kind, item) for item in found.by_kind(kind)]

@@ -6,7 +6,12 @@ from __future__ import annotations
 import dataclasses
 import typing
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NewType
+
+from coldread_lib import Commit, GitRoot, RelPath
+from hook_input import SessionId
+
+Role = NewType("Role", str)   # 書いた役の名前(coldread_doc_state の _role が待ちの一覧の名前から作る)
 
 
 def _num(raw: Mapping[str, Any], key: str) -> float:
@@ -28,12 +33,12 @@ def _words(raw: Mapping[str, Any], key: str) -> tuple[str, ...]:
 class Claim:
     """書いた印: 文書 path(実パス)を、役 role が時刻 at に書いた。"""
     path: str
-    role: str
+    role: Role
     at: float
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> Claim:
-        return cls(_str(raw, "p"), _str(raw, "r"), _num(raw, "t"))
+        return cls(_str(raw, "p"), Role(_str(raw, "r")), _num(raw, "t"))
 
     def raw(self) -> dict[str, Any]:
         return {"p": self.path, "r": self.role, "t": self.at}
@@ -42,8 +47,8 @@ class Claim:
 @dataclasses.dataclass(frozen=True)
 class Window:
     """Bash 1 回の窓。"""
-    root: str               # git の作業ツリー
-    role: str
+    root: GitRoot           # git の作業ツリー
+    role: Role
     start: float
     end: float | None       # 走っている間は None
     words: tuple[str, ...]  # 字面に現れた文書の名前
@@ -51,7 +56,7 @@ class Window:
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> Window:
-        return cls(_str(raw, "root"), _str(raw, "r"), _num(raw, "t0"), _num(raw, "t1") or None, _words(raw, "w"), bool(raw.get("c")))
+        return cls(GitRoot(_str(raw, "root")), Role(_str(raw, "r")), _num(raw, "t0"), _num(raw, "t1") or None, _words(raw, "w"), bool(raw.get("c")))
 
     def raw(self) -> dict[str, Any]:
         return {"root": self.root, "r": self.role, "t0": self.start, "t1": self.end, "w": self.words, "c": self.commits}
@@ -64,7 +69,7 @@ class Window:
 
 class Move(typing.NamedTuple):
     """HEAD の移動の記録(reflog)の 1 件。"""
-    sha: str      # 移した先の commit
+    sha: Commit   # 移した先の commit
     where: str    # 時刻つきの位置。--date=raw で「HEAD@{1792183593 +0900}」
     subject: str  # 見出し
 
@@ -72,11 +77,11 @@ class Move(typing.NamedTuple):
 @dataclasses.dataclass(frozen=True)
 class Snap:
     """Bash が走る前の、cwd の git の状態の控え。git の外なら root は ""。"""
-    root: str = ""
+    root: GitRoot = GitRoot("")
     docs: Mapping[str, tuple[int, int]] = dataclasses.field(default_factory=dict)   # 変更一覧の文書の 実パス → (mtime_ns, 大きさ)
-    head: str = ""             # HEAD の commit。commit が無ければ ""
+    head: Commit = Commit("")   # HEAD の commit。commit が無ければ ""
     reflog: Move | None = None   # HEAD の移動の記録の頭
-    role: str = ""
+    role: Role = Role("")
     start: float = 0           # 走り始め(変更一覧を取る前の時刻)
     words: tuple[str, ...] = ()
     commits: bool = False
@@ -85,14 +90,14 @@ class Snap:
     def of(cls, raw: Mapping[str, Any]) -> Snap:
         docs, last = raw.get("docs"), _words(raw, "reflog")
         stats = {path: st for path, st in docs.items() if isinstance(st, list) and list(map(type, st)) == [int, int]} if isinstance(docs, dict) else {}
-        return cls(_str(raw, "root"), {path: (st[0], st[1]) for path, st in stats.items()}, _str(raw, "head"),
-                   Move(*last) if len(last) == len(Move._fields) else None, _str(raw, "r"), _num(raw, "t0"), _words(raw, "w"), bool(raw.get("c")))
+        return cls(GitRoot(_str(raw, "root")), {path: (st[0], st[1]) for path, st in stats.items()}, Commit(_str(raw, "head")),
+                   Move(Commit(last[0]), *last[1:]) if len(last) == len(Move._fields) else None, Role(_str(raw, "r")), _num(raw, "t0"), _words(raw, "w"), bool(raw.get("c")))
 
     def raw(self) -> dict[str, Any]:
         return {"root": self.root or None, "docs": self.docs, "head": self.head or None, "reflog": self.reflog,
                 "r": self.role, "t0": self.start, "w": self.words, "c": self.commits}
 
-    def window(self, role: str, end: float | None) -> Window:
+    def window(self, role: Role, end: float | None) -> Window:
         """この控えを取った Bash の窓。"""
         return Window(self.root, role, self.start, end, self.words, self.commits)
 
@@ -100,12 +105,12 @@ class Snap:
 @dataclasses.dataclass(frozen=True)
 class Cleared:
     """/clear で終わった会話。"""
-    session: str
+    session: SessionId
     at: float
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> Cleared:
-        return cls(_str(raw, "s"), _num(raw, "t"))
+        return cls(SessionId(_str(raw, "s")), _num(raw, "t"))
 
     def raw(self) -> dict[str, Any]:
         return {"s": self.session, "t": self.at}
@@ -131,14 +136,14 @@ class Base:
     """文書の書く前の版: 本文そのもの(text)か、git の在り処(commit rev の、作業ツリー root の rel)。どちらも無ければ、前の版は無い
     (全体を読む)。"""
     text: str | None = None
-    rev: str = ""
-    root: str = ""
-    rel: str = ""
+    rev: Commit = Commit("")
+    root: GitRoot = GitRoot("")
+    rel: RelPath = RelPath("")
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> Base:
         text = raw.get("text")
-        return cls(text if isinstance(text, str) else None, _str(raw, "rev"), _str(raw, "root"), _str(raw, "rel"))
+        return cls(text if isinstance(text, str) else None, Commit(_str(raw, "rev")), GitRoot(_str(raw, "root")), RelPath(_str(raw, "rel")))
 
     def raw(self) -> dict[str, Any]:
         if self.text is not None:

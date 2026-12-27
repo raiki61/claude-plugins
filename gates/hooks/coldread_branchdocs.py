@@ -6,24 +6,24 @@ import os
 import typing
 from collections.abc import Collection, Mapping
 
-from coldread_lib import git_bytes, git_text
+from coldread_lib import Commit, git_bytes, git_text, GitRoot, RelPath
 from coldread_doc_state import DOC_EXTS
 from coldread_doc_base import _cat_blobs
 
 
-def _branch_docs(root: str, base: str) -> tuple[str, list[tuple[str, str]]] | None:
+def _branch_docs(root: GitRoot, base: str) -> tuple[Commit, list[tuple[RelPath, str]]] | None:
     """(分かれ目の commit, [(作業ツリーのルートからのパス, 実パス)])。ブランチが足した・変えた文書だけ。分かれ目が取れなければ None。"""
     out = git_bytes(["merge-base", "HEAD", base], root)
     if not out:
         return None
-    mb = out.decode("ascii", "replace").strip()
+    mb = Commit(out.decode("ascii", "replace").strip())
     return mb, [(r, os.path.join(root, r)) for r in _diff_docs(root, mb, "AM") if os.path.isfile(os.path.join(root, r))]
 
 
-def _diff_docs(root: str, mb: str, kinds: str) -> list[str]:
+def _diff_docs(root: GitRoot, mb: Commit, kinds: str) -> list[RelPath]:
     """分かれ目 mb から HEAD までに、kinds(git diff の --diff-filter の字)の変わり方をした文書の、作業ツリーのルートからのパス。"""
     out = git_text(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=" + kinds, mb, "HEAD", "--"], root) or ""
-    return [r for r in out.split("\0") if r.lower().endswith(DOC_EXTS)]
+    return [RelPath(r) for r in out.split("\0") if r.lower().endswith(DOC_EXTS)]
 
 
 # ブランチが足した文書のうち、ブランチが消した・変えた文書の分かれ目の版に在った行は、移しただけの行として読み直さない(git の copy の
@@ -36,7 +36,7 @@ def _line_key(line: str) -> str:
     return line.strip().lstrip("#").strip()
 
 
-def _moved_lines(root: str, mb: str) -> set[str]:
+def _moved_lines(root: GitRoot, mb: Commit) -> set[str]:
     """ブランチが消した・変えた文書の、分かれ目の版の行(_line_key で比べる形)の集まり。"""
     rels = _diff_docs(root, mb, "DM")
     keys: set[str] = set()
@@ -68,11 +68,11 @@ class WhereError(Exception):
 class Where(typing.NamedTuple):
     """文書をどこから読み、どのブランチの物と見るか。"""
     key: str | None      # 前の回の控えを分ける鍵。None なら前の回を使わず、分かれ目から読む
-    tip: str | None      # 文書を読む commit。None なら作業ツリーから読む
+    tip: Commit | None      # 文書を読む commit。None なら作業ツリーから読む
     branch: str | None   # 読み手の記録の帰属を引く、実在のブランチ
 
 
-def _branch_where(root: str, mb: str, env: Mapping[str, str] | None = None) -> Where:
+def _branch_where(root: GitRoot, mb: Commit, env: Mapping[str, str] | None = None) -> Where:
     """文書を読む所を決める。鍵は共通の .git の場所と、ブランチ(か --land が渡した鍵)の名前。--land の環境変数
     (LAND_TIP・LAND_KEY・LAND_BRANCH)が 1 つでも在れば、それだけを使う。読む commit が HEAD の祖先でなければ WhereError。"""
     env = os.environ if env is None else env
@@ -86,7 +86,7 @@ def _branch_where(root: str, mb: str, env: Mapping[str, str] | None = None) -> W
     tip = env.get(LAND_TIP) or None
     if tip:
         got = git_bytes(["rev-parse", "--verify", "-q", tip + "^{commit}"], root)
-        sha = got.decode("ascii", "replace").strip() if got else None
+        sha = Commit(got.decode("ascii", "replace").strip()) if got else None
         if not sha or git_bytes(["merge-base", "--is-ancestor", sha, "HEAD"], root) is None:
             raise WhereError("$%s の %s が HEAD の祖先でない(--land が渡した文書を読む commit を使えない)" % (LAND_TIP, tip))
         head = git_bytes(["rev-parse", "HEAD"], root)
@@ -95,7 +95,7 @@ def _branch_where(root: str, mb: str, env: Mapping[str, str] | None = None) -> W
     return Where("%s\0%s" % (common, key) if key else None, tip, env.get(LAND_BRANCH) or None)
 
 
-def _guess_branch(root: str, mb: str) -> str | None:
+def _guess_branch(root: GitRoot, mb: Commit) -> str | None:
     """環境変数の無いときの、ブランチの名前の推し量り。今のブランチの名前か、ブランチに居ない HEAD なら、HEAD から
     辿れて分かれ目(mb)から辿れないブランチが 1 本だけで、その頭が HEAD と同じときのそのブランチ(文書はいつも作業ツリーから
     読む)。ほかの形(束で重ねた先頭など)は None で、前の回を使わず作業ツリーから読む。頭と HEAD が違う形を受けると、
@@ -113,7 +113,7 @@ def _guess_branch(root: str, mb: str) -> str | None:
     return names[0] if len(heads) == 2 and heads[0] == heads[1] else None
 
 
-def _tip_text(root: str, tip: str, rel: str) -> str | None:
+def _tip_text(root: GitRoot, tip: Commit, rel: RelPath) -> str | None:
     """ブランチの頭(tip)の文書(rel)の字。tip に無い・UTF-8 でなければ None(作業ツリーから読む)。"""
     got = git_bytes(["show", "%s:%s" % (tip, rel)], root)
     try:
@@ -122,7 +122,7 @@ def _tip_text(root: str, tip: str, rel: str) -> str | None:
         return None   # 作業ツリーから読み、読めなければ開けなかった文書に数える
 
 
-def _branch_text(root: str, tip: str | None, rel: str, full: str) -> str:
+def _branch_text(root: GitRoot, tip: Commit | None, rel: RelPath, full: str) -> str:
     """文書の今の版の字。--land が文書を読む commit(WORKS_LAND_TIP)を HEAD と別に渡したとき(tip)は、その commit の字を読んで控える。"""
     text = _tip_text(root, tip, rel) if tip else None
     if text is None:

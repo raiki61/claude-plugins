@@ -8,11 +8,11 @@ import time
 import typing
 from collections.abc import Iterable, Mapping, Sequence
 
-from coldread_lib import git_bytes, git_text, locked, read_dict
+from coldread_lib import Commit, git_bytes, git_text, GitRoot, locked, read_dict
 from coldread_common import _lost
-from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_PENDING_LOCK, _ledger, _note, _pending, _role, _who
+from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_PENDING_LOCK, _ledger, _note, _pending, PendingPath, _role, _who
 from coldread_doc_snap import DOC_SNAP_DIR, _git_docs, _load_snap, _reflog
-from coldread_doc_rows import Base, Claim, Move, Snap, Window
+from coldread_doc_rows import Base, Claim, Move, Role, Snap, Window
 from coldread_doc_base import _base_dir, _base_file, _keep_base, _prune_bases, _rev_entry
 from hook_input import HookInput
 
@@ -52,8 +52,8 @@ def _reflog_time(move: Move | None) -> int:
 
 class _Commit(typing.NamedTuple):
     """走った間の、書いた役の commit 1 件。"""
-    before: str | None   # 前の commit。最初の commit なら None
-    after: str
+    before: Commit | None   # 前の commit。最初の commit なら None
+    after: Commit
     at: float            # この移動の時刻
     since: float         # 前の移動の時刻
 
@@ -103,11 +103,11 @@ DOC_CLAIMS = os.path.join(DOC_DIR, "claims")
 DOC_WINDOWS = os.path.join(DOC_DIR, "windows")
 
 
-def _windows(root: str) -> list[Window]:
+def _windows(root: GitRoot) -> list[Window]:
     """root で走った・走っている Bash の窓。走っている窓のうち、同じ役が後から走り始めて終えた窓が在るもの(投稿のゲートに
     止められて後のフックが来なかった控え。役が終われば _drop_snaps が消す)は外す。"""
     done = [w for w in _ledger(DOC_WINDOWS, Window.of) if w.root == root]
-    later: dict[str, float] = {}
+    later: dict[Role, float] = {}
     for w in done:
         later[w.role] = max(later.get(w.role, 0), w.start)
     live = []
@@ -132,7 +132,7 @@ class _Changed(typing.NamedTuple):
     committed: bool   # 書いた役の commit で拾ったか
 
 
-def _theirs(snap: Snap, role: str, items: Sequence[_Changed], now: float) -> set[str]:
+def _theirs(snap: Snap, role: Role, items: Sequence[_Changed], now: float) -> set[str]:
     """差で拾った文書 items のうち、ほかの役が書いたと見る物の集合。"""
     if not items:
         return set()
@@ -153,7 +153,7 @@ def _theirs(snap: Snap, role: str, items: Sequence[_Changed], now: float) -> set
     return out
 
 
-def _commit_docs(snap: Snap, commits: list[str], bases: dict[str, str | None], items: list[_Changed]) -> bool:
+def _commit_docs(snap: Snap, commits: list[str], bases: dict[str, Commit | None], items: list[_Changed]) -> bool:
     """HEAD が走る前の控え(snap)から動いたなら、動いた間の書いた役の commit が変えた文書を commits に、その commit の前の版を
     bases に、文書ごとの _Changed を items に足す。返すのは、HEAD の動きに commit 以外の移動
     (リベース・merge・checkout など)が在ったか(_head_moves の moved)。"""
@@ -196,7 +196,7 @@ def _tool_docs(hook: HookInput) -> list[str]:
     return [os.path.abspath(v) for v in hook.texts("file_path", "notebook_path")]
 
 
-def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, str | None]]:
+def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, Commit | None]]:
     """PostToolUse(Bash): (書いた文書, 走る前の控え, {書いた役の commit で拾った文書: その commit の前の版})。
 
     書いた文書は、控えと取り直しの差で増えた・変わった文書と、走った間の書いた役の commit が変えた文書と、
@@ -204,7 +204,7 @@ def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, str |
     """
     found: list[str] = []
     commits: list[str] = []
-    bases: dict[str, str | None] = {}
+    bases: dict[str, Commit | None] = {}
     items: list[_Changed] = []
     moved = False
     snap = _load_snap(hook)
@@ -246,7 +246,7 @@ def _others_docs(hook: HookInput, snap: Snap, items: Sequence[_Changed]) -> set[
     return theirs
 
 
-def _queue(pending: str, paths: Iterable[str]) -> bool:
+def _queue(pending: PendingPath, paths: Iterable[str]) -> bool:
     """paths を待ちの一覧 pending に書き足す。書けなければ知らせて False。"""
     try:
         os.makedirs(DOC_DIR, exist_ok=True)
@@ -258,7 +258,7 @@ def _queue(pending: str, paths: Iterable[str]) -> bool:
     return True
 
 
-def _base_entry(path: str, hook: HookInput, snap: Snap | None, bases: Mapping[str, str | None]) -> Base:
+def _base_entry(path: str, hook: HookInput, snap: Snap | None, bases: Mapping[str, Commit | None]) -> Base:
     """文書 path の書く前の版の控え。前の版が無ければ空の Base(全体を読む)。hook は書くツールの答えを持つ入力、snap は
     Bash が走る前の控え、bases は書いた役の commit ごとの前の版(_bash_docs)。"""
     if hook.original_file is not None:
@@ -276,7 +276,7 @@ def _base_entry(path: str, hook: HookInput, snap: Snap | None, bases: Mapping[st
 def docs_record(hook: HookInput) -> None:
     """PostToolUse: 書いた文書のパスを書いた役の待ちの一覧に足し、書く前の版(の在り処)を控える。読まない・止めない。"""
     snap = None
-    bases: dict[str, str | None] = {}
+    bases: dict[str, Commit | None] = {}
     if hook.tool_name == "Bash":
         paths, snap, bases = _bash_docs(hook)
     else:

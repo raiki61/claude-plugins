@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from coldread_lex import _CASE_EVENT, _close_paren, _comment_at, HEREDOC_MARK_RE, Stage, StagedReader, _Unreadable
+from coldread_lex import _CASE_EVENT, _close_paren, _comment_at, HEREDOC_MARK_RE, ParenKind, Parens, Stage, StagedReader, _Unreadable
 from coldread_subst import live_anywhere
 from coldread_shield import shield_heredocs
 from gate_chars import find_or_end

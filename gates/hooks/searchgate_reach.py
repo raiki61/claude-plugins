@@ -5,12 +5,12 @@ from __future__ import annotations
 import bisect
 import types
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, NamedTuple, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Literal, NamedTuple, Optional, Tuple, Union
 
-from searchgate_layout import LOOPS, Command, Head, Part
+from searchgate_layout import LOOPS, BlockWord, Command, Head, Neg, Part
 
 # まとめて走る組の印: 区画の道か、("{", まとまりの頭のコマンドの番号)
-UnitKey = Union[Tuple[Part, ...], Tuple[str, int]]
+UnitKey = Union[Tuple[Part, ...], Tuple[Literal["{"], int]]
 Unit = Tuple[Optional[int], Optional[UnitKey]]
 
 
@@ -27,8 +27,8 @@ class CdReach:
     """cd の届き方の読み。ScopeFlow の基底で、self.lay・self.kinds・self.negs・self.braces と控えの表は ScopeFlow.__init__ が作る。"""
 
     lay: list[Head]
-    kinds: dict[int, str]
-    negs: dict[int, bool | str]
+    kinds: dict[int, BlockWord]
+    negs: dict[int, Neg]
     braces: dict[int, int]
     cmds: list[Command]
     _cr: types.ModuleType
@@ -253,11 +253,11 @@ class CdReach:
         return sorted(((start, end) for start, end in self.braces.items() if (start <= j if own else start < j) and j < end),
                       reverse=True)
 
-    def _brace_unit(self, j: int, path: tuple[Part, ...], d: int) -> tuple[int, int, tuple[str, int] | None] | None:
+    def _brace_unit(self, j: int, path: tuple[Part, ...], d: int) -> tuple[int, int, UnitKey | None] | None:
         """_unit_end の、j 番目の cd を頭か頭から ; 改行だけで繋がる所に持つ `{ }` のまとまりを外へ広げた (組の頭のコマンドの番号,
         組の後ろを探し始める番号, まとまりの印か None)。path・d は j の道と括弧の深さ。まとまりが落ちても後ろが走るなら None。"""
         head, scan = j, j + 1
-        key: tuple[str, int] | None = None
+        key: UnitKey | None = None
         for start, end in self._groups(j, True):
             # cd がまとまりのじかのコマンドでなければ(if・case・サブシェルの中)、まとまりが走っても走るとは限らない。じかか
             # は閉じの } と道・深さが同じかで見る(頭のコマンドは if の条件の中のこともある)。前は見ず、`true && { cd ..;

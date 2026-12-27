@@ -119,12 +119,12 @@ depends_on = ["coldread_lex", "coldread_shell"]
 # 本文の旗の値の読み（積む口 BodySink・gh api の JSON と graphql の本文）
 [[modules]]
 path = "coldread_values"
-depends_on = ["coldread_lex", "coldread_shell"]
+depends_on = ["coldread_common", "coldread_lex", "coldread_shell"]
 
 # gh の引数列の表と読み（旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・api の宛先）
 [[modules]]
 path = "coldread_ghargs"
-depends_on = ["coldread_heads"]
+depends_on = ["coldread_lex", "coldread_heads"]
 
 # 投稿の判定の口（gh の投稿か・本文を運ぶ旗。投稿の判定の正本）
 [[modules]]
@@ -144,7 +144,7 @@ depends_on = ["coldread_lib", "coldread_common", "coldread_heads", "coldread_gha
 # 本文ファイルと変数を静的に解く下回り（コマンドの表・パスの写し・本文ファイルの読み）
 [[modules]]
 path = "coldread_bodyenv"
-depends_on = ["coldread_common", "coldread_shell", "coldread_heads"]
+depends_on = ["coldread_values", "coldread_common", "coldread_shell", "coldread_heads"]
 
 # 本文ファイルを同じコマンドの中で書く物の見分け（BodyFiles の mixin）
 [[modules]]
@@ -160,6 +160,7 @@ depends_on = ["coldread_shell", "coldread_heads", "coldread_bodyenv", "coldread_
 [[modules]]
 path = "coldread_body"
 depends_on = [
+    "coldread_common",
     "coldread_lex",
     "coldread_subst",
     "coldread_normalize",
@@ -189,7 +190,7 @@ depends_on = [
 # 記録の書き方・続けて止まった回数・入っている版と期限の知らせ
 [[modules]]
 path = "coldread_log"
-depends_on = ["vendor.claude_auth", "coldread_lib", "coldread_common"]
+depends_on = ["hook_input", "vendor.claude_auth", "coldread_lib", "coldread_common"]
 
 # 宛先のゲート（dest-gate）に貸す、gh の呼び出しの読みの名前
 [[modules]]
@@ -241,12 +242,12 @@ depends_on = [
 # 置き場と帳面・読みの時間と数の上限・読んだ中身の一覧・指摘の全文の書き出し
 [[modules]]
 path = "coldread_doc_state"
-depends_on = ["hook_input", "coldread_lib", "coldread_common"]
+depends_on = ["coldread_doc_rows", "hook_input", "coldread_lib", "coldread_common"]
 
 # 帳面の行と控えの JSON の形（書いた印・Bash の窓・走る前の控え・書く前の版）
 [[modules]]
 path = "coldread_doc_rows"
-depends_on = []
+depends_on = ["hook_input", "coldread_lib"]
 
 # Bash が走る前の文書の控えと、その読み・片付け（投稿のゲートが Bash のたびに呼ぶ）
 [[modules]]
@@ -270,7 +271,7 @@ depends_on = [
 # 書く前の版の控えと取り出し
 [[modules]]
 path = "coldread_doc_base"
-depends_on = ["coldread_lib", "coldread_doc_state", "coldread_doc_rows"]
+depends_on = ["hook_input", "coldread_lib", "coldread_doc_state", "coldread_doc_rows"]
 
 # 書き換えた所を含むセクションの抜き出し
 [[modules]]
@@ -357,12 +358,13 @@ depends_on = [
 # 投稿のゲートが書き手に返す文と、もう効かない逃げ道の印
 [[modules]]
 path = "coldread_postnotes"
-depends_on = ["coldread_common", "coldread_normalize", "coldread_shell", "coldread_heads", "coldread_verdict", "coldread_doc_state"]
+depends_on = ["hook_input", "coldread_screen", "coldread_common", "coldread_normalize", "coldread_shell", "coldread_heads", "coldread_verdict", "coldread_doc_state"]
 
 # 投稿のゲートの書き直しの回の記録と、読み手に読ませる本文の選び
 [[modules]]
 path = "coldread_postround"
 depends_on = [
+    "hook_input",
     "coldread_lib",
     "coldread_common",
     "coldread_dispatch",

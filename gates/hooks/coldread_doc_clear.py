@@ -6,7 +6,7 @@ import time
 
 from coldread_doc_state import DOC_DIR, _ledger, _note
 from coldread_doc_rows import Cleared
-from hook_input import HookInput
+from hook_input import HookInput, SessionId
 
 
 # 裏の読みの間に /clear が打たれると、読み終えた知らせは /clear の後の空の会話を呼び起こす(公式の hooks の文書の asyncRewake は
@@ -23,6 +23,6 @@ def docs_session_end(hook: HookInput) -> None:
         _note(DOC_CLEARED, [Cleared(hook.session_id, time.time())])
 
 
-def _cleared(session: str) -> bool:
+def _cleared(session: SessionId) -> bool:
     """この会話が /clear で終わっているか。"""
     return any(row.session == session for row in _ledger(DOC_CLEARED, Cleared.of))

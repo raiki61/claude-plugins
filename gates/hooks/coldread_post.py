@@ -5,12 +5,12 @@ from __future__ import annotations
 import os
 from typing import NoReturn
 
-from coldread_common import DENY_LOG, MAX_LEN, MISS_LOG, SKIP_LOG, STUCK_LOG
+from coldread_common import DENY_LOG, Fingerprint, MAX_LEN, MISS_LOG, SKIP_LOG, STUCK_LOG, Target
 from coldread_normalize import prepare
 from coldread_dispatch import sent_digests
 from coldread_classify import DISPATCH_SUB
 from coldread_heads import FIND_OPEN_WHY
-from coldread_screen import Dest, new_item_screen, NEW_ITEM_SUBS, replaces_body, screen_for
+from coldread_screen import Dest, new_item_screen, NEW_ITEM_SUBS, Noun, replaces_body, screen_for
 from coldread_body import Analysis, analyze
 from coldread_bodyenv import SHARED_ENV
 from coldread_log import deny_streak, GATE_VERSION, log_line
@@ -25,11 +25,11 @@ from coldread_verdict import (
 from coldread_reader import mark_source, run_reader
 from coldread_doc_state import _remember
 from coldread_postnotes import (
-    _findings_head, _howto, OWNER_NOTE, SCOPE_NOTE, SKIP_PREFIX_RE, SKIP_REFUSED_NOTE, spill, STREAK_CARRY_NOTE, STUCK_MARK,
+    _findings_head, _howto, Mode, OWNER_NOTE, SCOPE_NOTE, SKIP_PREFIX_RE, SKIP_REFUSED_NOTE, spill, STREAK_CARRY_NOTE, STUCK_MARK,
     _View, wants_skip,
 )
 from coldread_postround import drop_round, load_round, _Picked, save_round
-from hook_input import HookInput
+from hook_input import HookInput, short_id
 
 
 def inspect(hook: HookInput, command: str) -> NoReturn:
@@ -52,9 +52,9 @@ class _Post:
     def __init__(self, hook: HookInput, command: str) -> None:
         self.hook, self.command = hook, command
         # log の各行に書き手(session)・版・投稿先を残す。連続 deny は session ごとに数える
-        self.sid = hook.session_id[:8]
+        self.sid = short_id(hook.session_id)
         self.cwd = hook.cwd or None
-        self.target = "-"  # 投稿先が分かった時点で付け替える(record は呼んだ時の値を読む)
+        self.target = Target("-")  # 投稿先が分かった時点で付け替える(record は呼んだ時の値を読む)
         self.skip_note = ""
 
     def run(self) -> NoReturn:
@@ -74,7 +74,7 @@ class _Post:
     def record(self, text: str, extra: str = "") -> None:
         log_line(DENY_LOG, "%s\tsid=%s\tv=%s\tto=%s%s" % (text, self.sid, GATE_VERSION, self.target, extra))
 
-    def stop(self, kind: str, message: str, length: int | None = None, fp: str | None = None, round_no: int | None = None) -> NoReturn:
+    def stop(self, kind: str, message: str, length: int | None = None, fp: Fingerprint | None = None, round_no: int | None = None) -> NoReturn:
         """deny して終わる。同じ投稿が STUCK_MARK 回続けて止まったら、記録に残し、この先の止まり方を先頭に添える。
         round_no は読み手が読んだ回(読んで止めたときだけ)。続けて止まった数(本文の近さが緩い)と回(前の回の記録を
         引き継ぐ近さが厳しい)はずれうるので、知らせは回に合わせる。"""
@@ -202,7 +202,7 @@ class _Post:
             screen, missed = self._new_screen(noun, sub, sub_args, sub_cwd, body)
         else:
             missed = ""
-        mode = ("new" if noun else "screen") if screen else "cold"
+        mode: Mode = ("new" if noun else "screen") if screen else "cold"
         return _View(screen, missed or screen_note, noun, mode)
 
     @staticmethod
@@ -221,7 +221,7 @@ class _Post:
                       "文脈ゼロで読んだ。画面に有るもの(PR/issue 番号・相手の名前・元の指摘)への詰まりは無視してよい。" % error)
 
     @staticmethod
-    def _new_screen(noun: str, sub: tuple[str, ...], sub_args: list[str], sub_cwd: str | None, body: str) -> tuple[str | None, str]:
+    def _new_screen(noun: Noun, sub: tuple[str, ...], sub_args: list[str], sub_cwd: str | None, body: str) -> tuple[str | None, str]:
         """新しい PR・issue(noun)の (画面か None, 取れなかった物が在るときに書き手へ伝える文)。"""
         screen = None
         try:   # 画面を組む途中の失敗でゲートを落とさない(落ちると無検査で通る)

@@ -10,9 +10,10 @@ from collections.abc import Iterable
 from coldread_lib import locked, remove_file, replace_text
 from coldread_common import _lost
 from coldread_log import log_line
-from coldread_doc_state import DOC_LOG, DOC_PENDING_LOCK, DOC_STOP_TIMEOUT, _forget
+from coldread_doc_state import DOC_LOG, DOC_PENDING_LOCK, DOC_STOP_TIMEOUT, _forget, PendingPath
 
 
+ClaimPath = typing.NewType("ClaimPath", str)   # 読みかけの場所
 # 読みかけ。読む口は、待ちの一覧を読む前に <一覧>.<pid>-<時刻>.reading へ替えて取り、読み終えてから消す。一覧を読む前に消し、読む前に
 # 中身を読んだ物として覚えていた頃は、読みの途中で口が切られる(Stop の timeout・会話を閉じたときに切られる裏の口)と、一覧も
 # 読み直す手がかりも消え、その文書は読まれないままになった(タスク f18e0a。標準 docs/standards/breakage-detection.md の決まり 2)。
@@ -26,9 +27,9 @@ DOC_SEEN_MARK = "#seen "       # 読みかけの、覚えた中身のハッシ�
 DOC_DONE_MARK = "#done "
 
 
-def _claim_name(pending: str) -> str:
+def _claim_name(pending: PendingPath) -> ClaimPath:
     """この口の読みかけの名前。pid に時刻を添える(同じ pid が後で使い回されても、前の読みかけと重ならない)。"""
-    return "%s.%d-%d%s" % (pending, os.getpid(), time.time_ns(), DOC_READING)
+    return ClaimPath("%s.%d-%d%s" % (pending, os.getpid(), time.time_ns(), DOC_READING))
 
 
 def _claim_parts(lines: Iterable[str]) -> tuple[list[str], list[str]]:
@@ -46,35 +47,35 @@ def _claim_parts(lines: Iterable[str]) -> tuple[list[str], list[str]]:
 
 class _Left(typing.NamedTuple):
     """取り戻した、切られた口の読みかけ。"""
-    took: str          # この口が替えた名前
-    old: str           # 元の名前
+    took: ClaimPath    # この口が替えた名前
+    old: ClaimPath     # 元の名前
     lines: list[str]   # 中身の行
 
 
-def _waiting(pending: str) -> bool:
+def _waiting(pending: PendingPath) -> bool:
     """取る物(待ちの一覧 pending か、同じ役の口の読みかけ)が在りうるか。無ければ _take_pending は何も取らない。"""
-    return os.path.exists(pending) or bool(_left_claims(pending, ""))
+    return os.path.exists(pending) or bool(_left_claims(pending, None))
 
 
-def _take_pending(pending: str) -> tuple[str | None, list[str]]:
+def _take_pending(pending: PendingPath) -> tuple[ClaimPath, list[str]] | None:
     """待ちの一覧を、この口の読みかけに替えて取る。同じ役の前の口が切られて残した読みかけ(DOC_READING_STALE より古い物)も
     取り戻して足し、その口が覚えた中身のうち読み終えていない物を忘れる(もう一度読む)。(読みかけの場所, パスの並び)。
-    取る物が無ければ (None, [])。"""
+    取る物が無ければ None。"""
     claim = _claim_name(pending)
     lines = _swap_in(pending, claim)
     if lines is None:
-        return None, []
+        return None
     left = _stale_claims(pending, claim)
     if left and not _absorb(claim, lines, left):
-        return None, []
+        return None
     paths = _claim_parts(lines)[0]
     if not paths:
         _drop_claim(claim)
-        return None, []
+        return None
     return claim, paths
 
 
-def _swap_in(pending: str, claim: str) -> list[str] | None:
+def _swap_in(pending: PendingPath, claim: ClaimPath) -> list[str] | None:
     """待ちの一覧を読みかけ claim に替えて、その行を返す。一覧が無ければ []、替えられなければ None。"""
     lines: list[str] = []
     try:
@@ -92,7 +93,7 @@ def _swap_in(pending: str, claim: str) -> list[str] | None:
     return lines
 
 
-def _stale_claims(pending: str, claim: str) -> list[_Left]:
+def _stale_claims(pending: PendingPath, claim: ClaimPath) -> list[_Left]:
     """同じ役の前の口が切られて残した読みかけを、この口の名前に替えて取る。"""
     left = []
     for old in _left_claims(pending, claim):
@@ -107,18 +108,18 @@ def _stale_claims(pending: str, claim: str) -> list[_Left]:
     return left
 
 
-def _left_claims(pending: str, claim: str) -> list[str]:
+def _left_claims(pending: PendingPath, claim: ClaimPath | None) -> list[ClaimPath]:
     """待ちの一覧 pending の読みかけのパスのうち、この口の物(claim)でない物。取った口がまだ読んでいる物も入る。"""
     head, tail = os.path.split(pending)
     try:
         names = os.listdir(head)
     except OSError:
         names = []
-    paths = [os.path.join(head, n) for n in names if n.startswith(tail + ".") and n.endswith(DOC_READING)]
+    paths = [ClaimPath(os.path.join(head, n)) for n in names if n.startswith(tail + ".") and n.endswith(DOC_READING)]
     return [p for p in paths if p != claim]
 
 
-def _retake(pending: str, old: str) -> str | None:
+def _retake(pending: PendingPath, old: ClaimPath) -> ClaimPath | None:
     """切られた口の読みかけ old をこの口の名前に替え、替えた名前を返す。まだ読んでいる口の物・ほかの口が先に取った物・替えられない物は
     None。"""
     try:
@@ -134,7 +135,7 @@ def _retake(pending: str, old: str) -> str | None:
     return took
 
 
-def _absorb(claim: str, lines: list[str], left: Iterable[_Left]) -> bool:
+def _absorb(claim: ClaimPath, lines: list[str], left: Iterable[_Left]) -> bool:
     """取り戻した読みかけ left のパスを lines(この口の読みかけの行。その場で足す)と claim に足し、覚えた中身のうち読み終えて
     いない物を忘れ、取り戻した読みかけを消す。claim に書けなければ False。"""
     for back in left:   # 読み終えた中身は覚えたままなので、パスを足しても読み直さない
@@ -154,5 +155,5 @@ def _absorb(claim: str, lines: list[str], left: Iterable[_Left]) -> bool:
     return True
 
 
-def _drop_claim(claim: str) -> None:
+def _drop_claim(claim: ClaimPath) -> None:
     remove_file(claim, _lost, "読みかけを消せない(%s。次の終わりにもう一度読む)" % claim)

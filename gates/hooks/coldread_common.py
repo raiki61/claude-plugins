@@ -1,10 +1,12 @@
-"""coldread-gate.py の部品: 記録と状態の置き場(CLAUDE_CONFIG_DIR の下の coldread-gate/)・上限と時間切れの値・読み書きの失敗の知らせ。
+"""coldread-gate.py の部品: 記録と状態の置き場(CLAUDE_CONFIG_DIR の下の coldread-gate/)・上限と時間切れの値・読み書きの失敗の知らせ・部品が共有する型(投稿先の綴り Target・本文の指紋 Fingerprint・assert_never)。
 
 入口(coldread-gate.py)が __main__ で走るときの口の名前(MODE)も、入口がここに置く(読み役の記録が口ごとに数える。run_reader)。"""
 from __future__ import annotations
 
 import os
 import sys
+from typing import NewType, NoReturn
+
 from vendor import claude_auth
 
 
@@ -16,6 +18,16 @@ def _lost(what: str, exc: object) -> None:
         sys.stderr.write("coldread-gate: %s: %s\n" % (what, exc))
     except (OSError, ValueError):  # noqa: S110
         pass   # 標準エラーも書けなければ、出す先が残っていない
+
+
+Target = NewType("Target", str)             # 記録に残す投稿先の綴り(種別:リポジトリ:番号など。分からなければ "-")
+Fingerprint = NewType("Fingerprint", str)   # 本文の指紋(coldread_postround の fingerprint)。投稿先の綴りとも本文とも比べない
+
+
+def assert_never(value: NoReturn) -> NoReturn:
+    """閉じた型(Literal など)の値で分けた分岐の最後に置く。型に値を足して分岐を書き忘れると、mypy がここで止める。typing.assert_never と同じ物で、
+    あちらは Python 3.11 からなので(gates の下限は 3.9)、ここに書く(https://docs.python.org/3/library/typing.html#typing.assert_never )。"""
+    raise AssertionError("在り得ない値: %r" % (value,))
 
 
 MODE = ""   # 口の名前(引数なしは投稿のゲートで空)。入口が置く

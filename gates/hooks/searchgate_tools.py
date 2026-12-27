@@ -11,7 +11,7 @@ import re
 import shlex
 import types
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Literal, Protocol
 
 from searchgate_limits import PARALLEL_MAX
 
@@ -28,6 +28,7 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 
 # 後ろに走らせるコマンドを取る前置。coldread の command_start が飛ばす物(env・timeout など)のほかに、ここで越える
 # 前置の旗のうち値を取る物(値ごと飛ばす)。旗と数(chrt の優先度・nice -19)を飛ばした次の語を、走るコマンドと見る
+Hop = Literal["xargs", "parallel"]   # 引数を標準入力やリストから足して走らせる前置
 HOPS: dict[str, set[str]] = {"nice": {"-n"}, "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}, "doas": {"-u", "-C"},
         # xargs は GNU と BSD の値を取る旗(GNU の長い形も)。-e・-i・-l と --eof・--replace・--max-lines の値は
         # = か語に付けてだけ渡る
@@ -288,11 +289,11 @@ def _fd_short(args: list[str], i: int, a: str, own: list[str]) -> tuple[int, lis
     return i, start
 
 
-def starts_of(name: str, args: list[str], piped: bool, xargs: bool | str = False) -> list[str]:
+def starts_of(name: str, args: list[str], piped: bool, hop: Hop | None = None) -> list[str]:
     """ツール name の引数 args から起点を返す。探さない形(grep の再帰でない・stdin を読む)なら []。
 
     piped は前がパイプのとき(rg は起点の無いとき stdin を読み、cwd を探さない。grep -r は前がパイプでも cwd を探す
-    〔GNU grep の -r の説明と macOS の grep で確かめた〕)。xargs は xargs の後ろのとき(起点は標準入力から足されるので、
+    〔GNU grep の -r の説明と macOS の grep で確かめた〕)。hop は xargs・parallel の後ろのとき(起点は標準入力から足されるので、
     起点の無い grep -r も cwd を探さない)。"""
     if "--help" in args or "--version" in args or (name in FD | RG and {"-h", "-V"} & set(args)):
         return []   # 使い方と版を出すだけ
@@ -320,29 +321,32 @@ def starts_of(name: str, args: list[str], piped: bool, xargs: bool | str = False
             return []
         given = any(o in ("-e", "--regexp", "-f", "--file") for o, _ in opts)
         paths = pos if given else pos[1:]
-        return paths or ([] if xargs else ["."])
+        return paths or ([] if hop else ["."])
     return []
 
 
-def command_words(cr: types.ModuleType, words: list[str]) -> tuple[list[str], bool | str]:
-    """前置を越えた語の列と、xargs・parallel の後ろか(parallel の後ろなら "parallel")。前置(nice -n 19 find …・xargs -0 rg …)の
+def command_words(cr: types.ModuleType, words: list[str]) -> tuple[list[str], Hop | None]:
+    """前置を越えた語の列と、xargs・parallel の後ろならその名前(両方なら parallel)。前置(nice -n 19 find …・xargs -0 rg …)の
     後の env・timeout なども越える(nice -n 19 timeout 300 find …)。パスで書いた前置(/usr/bin/time・/usr/bin/env)も名前で越える。
     語の列は元の語の列の後ろの部分のまま返す(find の引数を元の語の列から取り直すので)。コマンド名の位置の展開だけの語
     (`$(true) find …`・`$SUDO rg …`・`` `true` rg …``)も越える: 展開は空にも前置にもなりうるので、後ろの語をコマンドと見て読む
     (前はその語をコマンド名と読み、後ろの find・rg を見ずに通していた)。"""
-    hops: bool | str = False
+    hop: Hop | None = None
     words = words[cr.command_start(words, skipped=[]):]
     while words:
         base = os.path.basename(words[0])
         if base in HOPS:
-            hops = "parallel" if base == "parallel" else hops or base == "xargs"
+            if base == "parallel":
+                hop = "parallel"
+            elif base == "xargs":
+                hop = hop or "xargs"
             words = after_hop(words)
         elif base in cr.WRAPPERS and base != words[0]:
             words = [base] + words[1:]
         else:
             break
         words = words[cr.command_start(words, skipped=[]):]
-    return words, hops
+    return words, hop
 
 
 def shell_stdin(args: list[str]) -> bool:

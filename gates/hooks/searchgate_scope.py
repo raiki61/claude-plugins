@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple, Optional
 
 from searchgate_limits import DESTS_MAX, PLACES_MAX, SPENT, STEPS_MAX, STEP_COST, WALKS_MAX, _shallow
 from searchgate_paths import expand_home, home
-from searchgate_layout import layout, LOOPS, Command
+from searchgate_layout import layout, LOOPS, BlockWord, Command, Neg
 from searchgate_reach import CdReach, UnitKey
 
 # 変数名 → (値, 代入したコマンドの番号)。値が 1 つに決まらなければ None
@@ -71,8 +71,8 @@ class ScopeFlow(CdReach, _BodyFiles):
         # コマンド全体で変数と cd を解かず、`for f in *; do n=$f; done; cd / && find .` を通していた。
         # cd が走るかは、cd ごとに cwds_here で見る
         self.conditional = False
-        self.kinds: dict[int, str] = {}   # ブロックの番号 → 頭の語
-        self.negs: dict[int, bool | str] = {}   # `!` で裏返したコマンドの番号 → True か "?"(layout)
+        self.kinds: dict[int, BlockWord] = {}   # ブロックの番号 → 頭の語
+        self.negs: dict[int, Neg] = {}   # `!` で裏返したコマンドの番号 → True か "?"(layout)
         self.braces: dict[int, int] = {}   # `{ }` のまとまりの最初のコマンドの番号 → 閉じの `}` の番号(layout)
         # cwds_here の控え: (cd, k) → (届くか, 必ず走ったか)・(cd, 前の場所) → 行き先・繰り返しの番号 → 中のコマンド・回の頭の場所
         self._flow: dict[tuple[int, int], Flow] = {}

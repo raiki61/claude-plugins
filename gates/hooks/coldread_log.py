@@ -9,12 +9,13 @@ import threading
 import time
 import typing
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from vendor import claude_auth
 
 from coldread_lib import drop_oldest, locked, read_dict, replace_text, rotate, safe_name, tail_lines
-from coldread_common import _lost, DENY_LOG, DENY_STREAK_WINDOW, STATE_DIR
+from coldread_common import _lost, DENY_LOG, DENY_STREAK_WINDOW, Fingerprint, STATE_DIR, Target
+from hook_input import SessionId, ShortSid
 
 
 # 1 本のログの上限(バイト)。超えたら <名前>.1 に替えて新しく書き始める(前の .1 は消える)。上限が無かった頃は、
@@ -40,10 +41,10 @@ class _DenyRow(typing.NamedTuple):
     verdict: str
     kind: str
     size: int | None   # 本文の長さ
-    sid: str | None
+    sid: ShortSid | None
     version: str | None
-    target: str | None
-    fp: str | None
+    target: Target | None
+    fp: Fingerprint | None
 
 
 def _deny_row(line: str) -> _DenyRow | None:
@@ -57,10 +58,12 @@ def _deny_row(line: str) -> _DenyRow | None:
         return None
     cols = dict(p.split("=", 1) for p in parts[2:] if "=" in p)
     size = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else None
-    return _DenyRow(ts, parts[1], parts[2] if len(parts) > 2 else "-", size, *map(cols.get, ("sid", "v", "to", "fp")))
+    sid, version, target, fp = map(cols.get, ("sid", "v", "to", "fp"))
+    return _DenyRow(ts, parts[1], parts[2] if len(parts) > 2 else "-", size, None if sid is None else ShortSid(sid), version,
+                    None if target is None else Target(target), None if fp is None else Fingerprint(fp))
 
 
-def _streak_step(row: _DenyRow, session: str, target: str, fp: str | None, inspected: bool) -> str:
+def _streak_step(row: _DenyRow, session: ShortSid, target: Target, fp: Fingerprint | None, inspected: bool) -> Literal["skip", "stop", "count"]:
     """deny_streak が辿る止めた記録の 1 行 row を、飛ばす("skip")・連続を切る("stop")・数える
     ("count")のどれにするか。見る順は deny_streak の注の決まりの順。"""
     if (row.sid or "") != session:
@@ -78,7 +81,7 @@ def _streak_step(row: _DenyRow, session: str, target: str, fp: str | None, inspe
     return "count" if same_post(fp, row.fp) else "stop"
 
 
-def deny_streak(session: str, target: str, fp: str | None = None, inspected: bool = True) -> tuple[int, list[int], list[str]]:
+def deny_streak(session: ShortSid, target: Target, fp: Fingerprint | None = None, inspected: bool = True) -> tuple[int, list[int], list[str]]:
     """同じ書き手(session)の同じ投稿が直近に続けて止められた (回数, その間の本文の長さの列, 止めた種別の列)。列は古い順。
 
     log は profile で共有なので、他の session の行は無いものとして飛ばす——数えると並行セッションの
@@ -232,7 +235,7 @@ VERSION_TOLD = os.path.join(STATE_DIR, "version-told")
 VERSION_TOLD_KEEP = 200   # 残す印の数(古いものから消す)
 
 
-def _version_once(session: str) -> str:
+def _version_once(session: SessionId) -> str:
     """裏の口で、版のずれの注記を会話に 1 回だけ返す(入っている版が替われば、また 1 回)。印を置けなければ毎回返す
     (知らせを落とすより、繰り返すほうがまし)。ずれが無ければ空文字。"""
     if not (_INSTALLED and VERSION_NOTE):
@@ -299,7 +302,7 @@ def _expiry_lines(today: str | None = None) -> list[str]:
 FP_SAME = 3        # 指紋が 16 個中これ以上一致すれば同じ投稿の書き直しと見る(推定の Jaccard ≥ 0.19)
 
 
-def same_post(fp_a: str | None, fp_b: str | None, need: int = FP_SAME) -> bool:
+def same_post(fp_a: Fingerprint | None, fp_b: Fingerprint | None, need: int = FP_SAME) -> bool:
     if not fp_a or not fp_b or len(fp_a) != len(fp_b):
         return True   # 指紋の無い行(本文を取り出せなかった deny)は、宛先だけで同じ投稿と見る
     return sum(fp_a[i:i + 4] == fp_b[i:i + 4] for i in range(0, len(fp_a), 4)) >= need

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Literal
 
 
 # 迷う # (comment_at)をコメントと読むか。read_both_ways が、読む読み(真)で止まらず迷う # を読んだ(COMMENTED)ときは、
@@ -11,7 +12,8 @@ from collections.abc import Callable
 COMMENTS = True
 COMMENTED: list[int] = []
 # 文字列ごとの、# の位置と読み方(hash_kinds)。read_both_ways が読むたびに空にする
-KINDS: dict[str, dict[int, int]] = {}
+HashKind = Literal["code", "comment", "unsure"]
+KINDS: dict[str, dict[int, HashKind]] = {}
 
 
 # `$( )` の中のヒアドキュメントを、終わりの語で始まり `)` を持つ行で閉じるか(bash の読み)。zsh は終わりの語だけの行でしか
