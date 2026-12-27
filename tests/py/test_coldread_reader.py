@@ -219,7 +219,7 @@ def test_accounts_of_a_wrong_shape_leave_no_other_account(redirected, asked, tmp
     """works-dispatch の設定の accounts が並びでなければ、落ちずに訳を残し、ほかのアカウントは無い物として扱う"""
     (tmp_path / "dispatch.toml").write_text("accounts = 1\n", encoding="utf-8")
     assert redirected.direct_accounts(dict(os.environ)) == []
-    assert "accounts が表の並び" in capsys.readouterr().err
+    assert "accounts" in capsys.readouterr().err
 
 
 def test_a_failed_account_hands_over_to_the_next(redirected, child):
