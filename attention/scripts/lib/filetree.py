@@ -9,8 +9,8 @@ git は呼ばない（呼ぶのは changemap）。
 
 import re
 
-import eawidth  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
-import filelang
+import filelang  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
+from kit import eawidth
 
 
 SIBLINGS_SHOWN = 4   # 木で 1 階層に薄く並べる周辺の名前の数

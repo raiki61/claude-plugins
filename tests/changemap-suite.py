@@ -26,13 +26,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "attention" / "scripts" / "lib"))
 import changeframe  # noqa: E402
 import changemap  # noqa: E402
-import eawidth  # noqa: E402
+from kit import eawidth  # noqa: E402
 import filelang  # noqa: E402
 import fileoutline  # noqa: E402
 import filetree  # noqa: E402
-import gitdiff  # noqa: E402
-import gitremote  # noqa: E402
-import localgit  # noqa: E402
+from kit import gitdiff  # noqa: E402
+from kit import gitremote  # noqa: E402
+from kit import localgit  # noqa: E402
 
 
 DIFF = '''diff --git "a/docs/\\346\\227\\245\\346\\234\\254.md" "b/docs/\\346\\227\\245\\346\\234\\254.md"

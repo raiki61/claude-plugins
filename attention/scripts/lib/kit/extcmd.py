@@ -16,6 +16,8 @@ import os
 import subprocess
 from typing import NamedTuple, Optional, Union
 
+__all__ = ["Done", "run", "output"]
+
 
 class Done(NamedTuple):
     code: Optional[int]  # 終了コード。起動できない・時間切れは None

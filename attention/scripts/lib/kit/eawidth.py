@@ -5,6 +5,8 @@
 
 import unicodedata
 
+__all__ = ["width"]
+
 
 def width(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)

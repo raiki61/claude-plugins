@@ -8,7 +8,7 @@ import re
 
 import changeframe
 import filelang
-import gitdiff
+from kit import gitdiff
 import catchup_fetch
 import catchup_events
 import catchup_judge

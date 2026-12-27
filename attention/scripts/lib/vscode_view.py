@@ -15,8 +15,7 @@ import pathlib
 import shutil
 import time
 
-import atomic  # 同じ lib/ にある。書きかけを残さない書き方
-import extcmd  # 同じ lib/ にある。外のコマンドを上限の秒つきで走らせる下回り
+from kit import atomic, extcmd  # 書きかけを残さない書き方・外のコマンドを上限の秒つきで走らせる下回り
 import vscode_opener  # 同じ lib/ にある。フォーカスを取らずに開く拡張との受け渡し
 
 OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら描いた後に開かない（works-dispatch が起動する会話）。ほかは、フォーカスを取らない拡張で開く

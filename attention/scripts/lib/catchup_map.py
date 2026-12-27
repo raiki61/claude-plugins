@@ -11,7 +11,7 @@ import changemap
 import filelang
 import fileoutline
 import filetree
-import gitdiff
+from kit import gitdiff
 import catchup_fetch
 
 

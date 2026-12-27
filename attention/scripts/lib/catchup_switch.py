@@ -7,8 +7,7 @@
 import os
 
 import filetree
-import gitremote
-import localgit
+from kit import gitremote, localgit
 import catchup_fetch
 
 

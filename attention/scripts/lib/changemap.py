@@ -16,8 +16,7 @@ import changeframe  # 同じ lib/ にある。呼び手が lib/ を sys.path に
 import filelang
 import fileoutline
 import filetree
-import gitdiff
-import localgit
+from kit import gitdiff, localgit
 
 
 def frame_diff(cwd=None, rev="HEAD", paths=()):

@@ -5,6 +5,8 @@ import pathlib
 import shutil
 import tempfile
 
+__all__ = ["write_text"]
+
 
 def write_text(path, text):
     """同じ階層の一時ファイルに書いてから置き換える。拡張の autoRefresh（onFileChange）や後の段が書きかけを読まない。"""

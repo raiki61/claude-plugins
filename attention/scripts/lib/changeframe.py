@@ -6,9 +6,8 @@ attention/docs/catchup-spec.md のセクション 7 で、ここの定数と同�
 
 import os
 
-import eawidth  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
-import filelang
-import gitdiff
+import filelang  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
+from kit import eawidth, gitdiff
 
 
 # 読む人が判断に使うのは diff ではなく「今のコードの中で、どこが変わったか」。unified diff は patch の

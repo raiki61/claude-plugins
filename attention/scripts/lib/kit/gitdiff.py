@@ -9,6 +9,8 @@ git も GitHub も呼ばない。本文を受け取って分けるだけ。/catc
 
 import re
 
+__all__ = ["HUNK_RE", "unquote_git_path", "head_paths", "side_path", "split_diff", "added_lines", "call_refs"]
+
 
 def unquote_git_path(s):
     r"""git の core.quotePath 形式（"…" の中に \ooo の 8 進エスケープ）を UTF-8 に戻す。"""
@@ -28,13 +30,13 @@ def unquote_git_path(s):
 
 
 # "diff --git a/x b/y" の行。path が ' b/' を含むと切れ目が決まらないので、path の正は '+++ b/…' 行
-# （削除なら '--- a/…'）。ここは塊の切れ目と仮の path にだけ使う。catchup_diff.parse_diff と共用
-GIT_DIFF_HEAD = re.compile(r'diff --git ("?)a/(.*?)\1 ("?)b/(.*?)\3$')
+# （削除なら '--- a/…'）。ここは塊の切れ目と仮の path にだけ使う
+_GIT_DIFF_HEAD = re.compile(r'diff --git ("?)a/(.*?)\1 ("?)b/(.*?)\3$')
 
 
 def head_paths(line):
     """"diff --git a/x b/y" の行から (旧, 新) の path を返す。読めなければ None。"""
-    m = GIT_DIFF_HEAD.match(line)
+    m = _GIT_DIFF_HEAD.match(line)
     if not m:
         return None
     return (unquote_git_path(m.group(1) + m.group(2) + m.group(1)),

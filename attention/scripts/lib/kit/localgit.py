@@ -10,8 +10,13 @@
 import os
 import shutil
 
-import extcmd  # 同じ lib/ にある。外のコマンドを上限の秒つきで走らせる
+from . import extcmd  # 外のコマンドを上限の秒つきで走らせる
 
+__all__ = [
+    "CONFIG_SANE", "DIFF_SANE",
+    "run", "git", "repo_top", "has_commit", "current_branch", "branch_exists", "default_branch_ref", "commit_oid",
+    "commit_range", "pathspecs", "diff_base", "name_status", "changed_pairs", "tracked_set", "tracked_names",
+]
 
 # 読み手の git の設定のうち、出力の形を変える物を git の既定に戻す（-c は設定のファイルより強い）。
 # diff.relative=true は下の階層から呼ぶと path が cwd からの相対になり、cwd の外の file が落ちる（--no-relative は git 2.28 から。
@@ -58,7 +63,7 @@ def current_branch(cwd=None):
     return out.strip() if out is not None else None
 
 
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git の空の木。最初の commit には親がない
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git の空の木。最初の commit には親がない
 
 
 def branch_exists(token, cwd=None):
@@ -93,14 +98,14 @@ def commit_range(oid, cwd=None):
     """その commit 1 つ分の diff の範囲。親がない（最初の commit）なら空の木と比べる。
     merge commit は第 1 親との差（git show の既定と同じ）。"""
     parent = git("rev-parse", "--verify", "--quiet", f"{oid}^", cwd=cwd)
-    return f"{(parent or '').strip() or EMPTY_TREE}..{oid}"
+    return f"{(parent or '').strip() or _EMPTY_TREE}..{oid}"
 
 
 # 読み手の git 設定で diff の形が変わるのを止める。color.ui=always は tty でなくても ANSI を出し、
 # diff.external と .gitattributes の diff driver は unified diff を出さず、textconv は行を書き換える。
 # 前の 2 つは split_diff の "diff --git " 一致を外して全 file が「中身が diff にない」という嘘の断りになり、
 # textconv は嘘の行を枠に貼る（どれも実測）。他人の checkout（fork）は相手の .gitattributes を持つ。
-# diff.mnemonicPrefix=true は `git diff HEAD` の接頭辞を c/ w/ にし、GIT_DIFF_HEAD（a/ b/ だけ）が外れる。
+# diff.mnemonicPrefix=true は `git diff HEAD` の接頭辞を c/ w/ にし、gitdiff の見出しの照合（a/ b/ だけ）が外れる。
 # 設定のうち -c で既定に戻せる物（diff.relative・diff.renames・status.renames）は run() の CONFIG_SANE が止める
 DIFF_SANE = ("--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
 
@@ -116,7 +121,7 @@ def diff_base(rev="HEAD", cwd=None):
     """diff の比べる元。HEAD がまだない（git init の直後で commit が 1 つもない）なら空の木——HEAD のまま
     渡すと git diff が失敗し、木は出るのに中身が「出せない」になる（実測）。HEAD 以外はそのまま。"""
     if rev == "HEAD" and git("rev-parse", "--verify", "-q", "HEAD", cwd=cwd) is None:
-        return EMPTY_TREE
+        return _EMPTY_TREE
     return rev
 
 

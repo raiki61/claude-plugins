@@ -20,11 +20,33 @@
 source_roots = ["scripts/lib"]
 forbid_circular_dependencies = true
 
-# 下の層: ほかの部品を import しない。
+# プラグインに依らない部品（lib/kit/。ライブラリの元）。kit の外の部品を import しない。
 [[modules]]
-path = "atomic"
+path = "kit.atomic"
 depends_on = []
 
+[[modules]]
+path = "kit.eawidth"
+depends_on = []
+
+[[modules]]
+path = "kit.extcmd"
+depends_on = []
+
+[[modules]]
+path = "kit.gitdiff"
+depends_on = []
+
+# ローカルの git（localgit）は、外のコマンドを走らせる下回り（extcmd）の上に在る。
+[[modules]]
+path = "kit.localgit"
+depends_on = ["kit.extcmd"]
+
+[[modules]]
+path = "kit.gitremote"
+depends_on = ["kit.localgit"]
+
+# 下の層: ほかの部品を import しない。
 # 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。入口の what-am-i-doing.py が
 # `from vendor import claude_auth` で読む）。
 [[modules]]
@@ -32,15 +54,7 @@ path = "vendor.claude_auth"
 depends_on = []
 
 [[modules]]
-path = "eawidth"
-depends_on = []
-
-[[modules]]
 path = "filelang"
-depends_on = []
-
-[[modules]]
-path = "extcmd"
 depends_on = []
 
 [[modules]]
@@ -50,11 +64,6 @@ depends_on = []
 [[modules]]
 path = "ghtext"
 depends_on = []
-
-[[modules]]
-path = "gitdiff"
-depends_on = []
-
 
 [[modules]]
 path = "outfile"
@@ -73,11 +82,6 @@ depends_on = []
 path = "transcript"
 depends_on = []
 
-# ローカルの git（localgit）は、外のコマンドを走らせる下回り（extcmd）の上に在る。
-[[modules]]
-path = "localgit"
-depends_on = ["extcmd"]
-
 # 人の事実と PR のターンの判定（/catchup・/whose-turn が共用）。
 [[modules]]
 path = "people"
@@ -92,34 +96,30 @@ path = "ghpage"
 depends_on = ["ghcli", "turn"]
 
 # 変更の地図の部品（/catchup・/what-am-i-doing が共用。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
-# 下から: 物差し（eawidth）・拡張子の表（filelang）・diff の本文の読み（gitdiff）・ローカルの git（localgit）は上の下の層 →
-# remote URL（gitremote）・新しいファイルの頭と骨組み（fileoutline）・木（filetree）・枠（changeframe）→ ローカルの git の答えで繋ぐ changemap。
-[[modules]]
-path = "gitremote"
-depends_on = ["localgit"]
-
+# 下から: 拡張子の表（filelang）→ 物差し・diff の本文の読み・ローカルの git・remote URL は kit →
+# 新しいファイルの頭と骨組み（fileoutline）・木（filetree）・枠（changeframe）→ ローカルの git の答えで繋ぐ changemap。
 [[modules]]
 path = "fileoutline"
 depends_on = ["filelang"]
 
 [[modules]]
 path = "filetree"
-depends_on = ["eawidth", "filelang"]
+depends_on = ["kit.eawidth", "filelang"]
 
 [[modules]]
 path = "changeframe"
-depends_on = ["eawidth", "filelang", "gitdiff"]
+depends_on = ["kit.eawidth", "filelang", "kit.gitdiff"]
 
 [[modules]]
 path = "changemap"
-depends_on = ["changeframe", "filelang", "fileoutline", "filetree", "gitdiff", "localgit"]
+depends_on = ["changeframe", "filelang", "fileoutline", "filetree", "kit.gitdiff", "kit.localgit"]
 
 # /catchup の報告を 1 枚の HTML に描く部品（catchup.py が読む）。ページを書く・index・setup の入口が
 # catchup_html で、下の 5 つは役目ごとに分けた部品（attention/docs/code-layout.md）。
 # 下から: 差分の解析（diff）→ 変更点が指すコード（code）→ 図の形の検査（figure）→ フィールドの検査（fields）。VS Code で開く所（vscode_view）はほかの 4 つを読まない。
 [[modules]]
 path = "catchup_diff"
-depends_on = ["gitdiff"]
+depends_on = ["kit.gitdiff"]
 
 [[modules]]
 path = "catchup_code"
@@ -136,21 +136,21 @@ depends_on = ["catchup_code", "catchup_figure"]
 # フォーカスを取らずに開く拡張（attention/vscode-opener/）との受け渡し（vscode_opener）は、VS Code で開く所（vscode_view）だけが読む。
 [[modules]]
 path = "vscode_opener"
-depends_on = ["atomic", "pagefile"]
+depends_on = ["kit.atomic", "pagefile"]
 
 [[modules]]
 path = "vscode_view"
-depends_on = ["atomic", "extcmd", "vscode_opener"]
+depends_on = ["kit.atomic", "kit.extcmd", "vscode_opener"]
 
 [[modules]]
 path = "catchup_html"
-depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "catchup_figure", "pagefile", "vscode_view"]
+depends_on = ["kit.atomic", "catchup_code", "catchup_diff", "catchup_fields", "catchup_figure", "pagefile", "vscode_view"]
 
 # /catchup の部品（入口の scripts/catchup.py から役目ごとに分けた。標準の決まり 5。2026-12-06 の頼み 6db4bb）。
 # 下から: 取得（fetch）と判定（judge）→ 集めて行にする物（since・body・map・threads・switch）→ 報告（local・text）→ HTML の材料（page）。
 [[modules]]
 path = "catchup_fetch"
-depends_on = ["catchup_html", "extcmd", "ghcli", "gitremote", "localgit", "pagefile", "people", "turn"]
+depends_on = ["catchup_html", "kit.extcmd", "ghcli", "kit.gitremote", "kit.localgit", "pagefile", "people", "turn"]
 
 [[modules]]
 path = "catchup_events"
@@ -162,7 +162,7 @@ depends_on = ["catchup_events", "ghtext", "people", "stance", "turn"]
 
 [[modules]]
 path = "catchup_since"
-depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "localgit"]
+depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "kit.localgit"]
 
 [[modules]]
 path = "catchup_body"
@@ -170,19 +170,19 @@ depends_on = ["catchup_fetch", "ghtext"]
 
 [[modules]]
 path = "catchup_map"
-depends_on = ["catchup_fetch", "changeframe", "changemap", "filelang", "fileoutline", "filetree", "gitdiff"]
+depends_on = ["catchup_fetch", "changeframe", "changemap", "filelang", "fileoutline", "filetree", "kit.gitdiff"]
 
 [[modules]]
 path = "catchup_threads"
-depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "catchup_since", "changeframe", "filelang", "gitdiff"]
+depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "catchup_since", "changeframe", "filelang", "kit.gitdiff"]
 
 [[modules]]
 path = "catchup_switch"
-depends_on = ["catchup_fetch", "filetree", "gitremote", "localgit"]
+depends_on = ["catchup_fetch", "filetree", "kit.gitremote", "kit.localgit"]
 
 [[modules]]
 path = "catchup_local"
-depends_on = ["catchup_body", "catchup_map", "changeframe", "changemap", "filelang", "localgit"]
+depends_on = ["catchup_body", "catchup_map", "changeframe", "changemap", "filelang", "kit.localgit"]
 
 [[modules]]
 path = "catchup_text"
@@ -191,12 +191,12 @@ depends_on = ["catchup_body", "catchup_events", "catchup_judge", "catchup_since"
 [[modules]]
 path = "catchup_page"
 depends_on = ["catchup_body", "catchup_events", "catchup_fetch", "catchup_html", "catchup_judge", "catchup_local", "catchup_map",
-              "catchup_since", "catchup_text", "catchup_threads", "localgit", "pagefile", "people"]
+              "catchup_since", "catchup_text", "catchup_threads", "kit.localgit", "pagefile", "people"]
 
 # /my-turn の --sync の git の呼び口（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
 [[modules]]
 path = "my_turn_git"
-depends_on = ["extcmd", "localgit"]
+depends_on = ["kit.extcmd", "kit.localgit"]
 
 # /whose-turn の判定と報告（入口の scripts/whose-turn.py から分けた。2026-12-08、タスク 710a18）。
 # 下から、発言とメンションの読み（posts）→ 信号（signals）→ 4 段（tiers）、行に添える事実（facts）→ 報告の形（report）。

@@ -3,8 +3,7 @@
 git と外のコマンドを 1 回走らせる口（run・git・must_git）と、止めるときの例外 Stop。
 """
 
-import extcmd  # 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
-import localgit  # ローカルの git の部品（CONFIG_SANE）を /what-am-i-doing と共用
+from kit import extcmd, localgit  # 外のコマンドを上限の秒つきで走らせる下回りと、ローカルの git の部品（CONFIG_SANE）
 
 
 class Stop(Exception):

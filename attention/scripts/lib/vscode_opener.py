@@ -26,7 +26,7 @@ import secrets
 import time
 import zipfile
 
-import atomic  # 同じ lib/ にある。書きかけを残さない書き方
+from kit import atomic  # 書きかけを残さない書き方
 import pagefile  # 同じ lib/ にある。~/.cache/attention/<名> の置き場
 
 HERE = pathlib.Path(__file__).resolve().parent

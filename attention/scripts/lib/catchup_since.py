@@ -7,7 +7,7 @@
 import concurrent.futures
 import json
 
-import localgit
+from kit import localgit
 import catchup_fetch
 import catchup_events
 import catchup_judge

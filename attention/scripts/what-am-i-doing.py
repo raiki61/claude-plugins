@@ -27,9 +27,9 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import changeframe  # noqa: E402 — 変更の枠（--frame の 1 file）。/catchup と共用
 import changemap  # noqa: E402 — 変更ファイルの木と変更の中身のセクション。/catchup と共用
-import extcmd  # noqa: E402 — 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
+from kit import extcmd  # noqa: E402 — 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
 import filelang  # noqa: E402 — 枠の見出しの言語名
-import localgit  # noqa: E402 — ローカルの git（ブランチ・log・追跡の有無）
+from kit import localgit  # noqa: E402 — ローカルの git（ブランチ・log・追跡の有無）
 from vendor import claude_auth  # noqa: E402 — 設定のフォルダの決め方（リポジトリの libs/claude-auth/ の写し）
 from stance import stance  # noqa: E402 — 立場の判定。/catchup と共用
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/catchup と共用

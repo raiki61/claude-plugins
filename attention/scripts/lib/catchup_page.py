@@ -7,7 +7,7 @@ import datetime as dt
 import os
 import re
 
-import localgit
+from kit import localgit
 import people
 import catchup_html
 import pagefile

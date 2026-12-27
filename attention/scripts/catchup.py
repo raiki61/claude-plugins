@@ -59,7 +59,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import changeframe  # noqa: E402 — 変更の枠（--frame の 1 file）。/what-am-i-doing と共用
 import filelang  # noqa: E402 — 枠の見出しの言語名
-import localgit  # noqa: E402 — ローカルの git（ブランチの tip の commit）
+from kit import localgit  # noqa: E402 — ローカルの git（ブランチの tip の commit）
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/whose-turn と共用
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn と共用
 import catchup_html  # noqa: E402 — 報告を 1 枚の HTML に描く部品（--render と --setup）

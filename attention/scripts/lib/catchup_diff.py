@@ -8,7 +8,7 @@ attention/docs/code-layout.md）。呼び手は catchup_html の同じ名前で�
 import hashlib
 import re
 
-import gitdiff  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
+from kit import gitdiff
 
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")

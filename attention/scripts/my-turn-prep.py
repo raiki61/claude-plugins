@@ -14,7 +14,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import localgit  # noqa: E402 — ローカルの git の部品（has_commit）を /what-am-i-doing と共用
+from kit import localgit  # noqa: E402 — ローカルの git の部品（has_commit）を /what-am-i-doing と共用
 import my_turn_git  # noqa: E402 — git の呼び口
 
 for _stream in (sys.stdout, sys.stderr):

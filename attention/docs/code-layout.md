@@ -51,14 +51,17 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
     changemap（ローカルの git の答えで木と変更の中身のセクションを組む）→ changeframe・filetree・fileoutline・filelang・gitdiff・localgit
     changeframe（「変更の枠」＝現在のコードの抜粋に変更行の帯を付けた物を描く）→ gitdiff・filelang・eawidth
     filetree（「木」＝変更ファイルを周りの追跡ファイルの中に置いた表示。IDE の変更一覧と同じ形）→ filelang・eawidth
-    fileoutline（新しいファイルの先頭のコメントと骨組み）→ filelang     gitremote（origin の URL の owner/name。/catchup が使う）→ localgit
+    fileoutline（新しいファイルの先頭のコメントと骨組み）→ filelang
   ▼
-下回り（scripts/lib/。ほかの部品を読まない。depends_on = []。例外は localgit で、extcmd だけを読む）
+下回り（scripts/lib/。ほかの部品を読まない。depends_on = []）
   ghcli（gh を呼ぶ）  ghtext（発言の読み）  stance（立場）  transcript（会話の記録。/what-am-i-doing が使う）
-  extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
-  localgit（git を extcmd で呼び、ブランチ・commit・変わったファイルを問い合わせる。下回りの中で extcmd だけを読む）  gitdiff（diff の本文の読み）  filelang（拡張子ごとの表）  eawidth（東アジア幅の桁）
-  atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）
+  filelang（拡張子ごとの表）  outfile（報告をファイルへ）
   vendor/claude_auth（子の claude に認証を足す。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ。`from vendor import claude_auth` で読む）
+  ▼
+プラグインに依らない部品（scripts/lib/kit/。ライブラリの元。`from kit import localgit` の形で読む。上の図では kit. を略した。kit の外を読まない）
+  extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
+  localgit（git を呼び、ブランチ・commit・変わったファイルを問い合わせる）→ extcmd     gitremote（remote の URL の owner/name）→ localgit
+  gitdiff（diff の本文の読み）  eawidth（東アジア幅の桁）  atomic（書きかけを残さない書き方）
 
 雛形（templates/*.html）: catchup.html。catchup_html が材料を流し込む
 VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このファイルを開いて」の依頼のファイルを読んで、
@@ -72,6 +75,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 1. スキルが打つ入口は `scripts/<コマンドの名>.py`。入口に置くのは、引数の読み・処理の部品を呼ぶ順・出力だけにする。判定や取得は `scripts/lib/` の部品にする。
 2. `scripts/lib/` の名前で持ち主を示す: 1 つのコマンドだけが使う部品は `<コマンド>_<役目>.py`（例: `catchup_fetch.py`）、2 つ以上のコマンドが使う部品は役目だけの名（例: `people.py`・`turn.py`）。使うコマンドが 1 つに減った部品（`ghpage`・`gitremote`・`pagefile`・`transcript` など）は、コマンドに依らない役目のままなら名前を替えない。
+   プラグインに依らない部品（PR のターンや /catchup の決まりを知らず、値を受け取って値を返す物）は `scripts/lib/kit/` に置き、公開の名前を `__all__` に書き、ほかの名前は `_` で始める。kit の部品は kit の外を import しない。2 つ目のプラグインが同じ物を要ると分かったら `libs/` へ切り出す（リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 1・4）。
 3. `scripts/lib/` にファイルを足したら、同じ commit で `attention/tach.toml` に置き場と `depends_on` を手で書く（`tach sync` で写さない）。頼る先の無い部品にも `depends_on = []` を書く。
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
@@ -314,6 +318,14 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 - 消した物: コマンド `commands/reflect.md`・スキル `skills/milestone-map/`・入口 `scripts/reflect.py`・`scripts/milestone-map.py`・`scripts/project-dates.py`・部品 `reflect_` の 6 本と `milestone_` の 2 本・雛形 2 枚・仕様 `docs/reflect-spec.md`・試験 `tests/reflect-suite.py`・`tests/milestone-map-suite.py`。これで `commands/` は無くなった。
 - 残した物と変えた所: `ghpage` は一覧の全ページの取得だけにした（検索の全ページの `search_all` と、入れ子の一覧をたどる `dig` を外した）。`people` から、/milestone-map だけが読んでいた Linked PR の作者（`linked_prs`）と閉じた人（`closer_of`）を外し、`ghtext` を読まなくなった。この 2 本は works-dispatch の写しも同じ commit で揃えた。試験の部品 `tests/page_js.py` から、/reflect のページだけに使っていた偽の DOM（`render`）を外した。
 - 利用者の側に残る物は消していない: 描いたページ（`~/.cache/attention/reflect/`・`~/.cache/attention/milestone-map/`）・提案の台帳（`${XDG_STATE_HOME:-~/.local/state}/attention/reflect-ledger.json`）・日記の振り返りのセクション（日記は環境変数 ATTENTION_REFLECT_DIARY_DIR のフォルダに在る利用者の Markdown の日記で、セクションは `<!-- reflect:start -->` から `<!-- reflect:end -->` まで）。どれも読むコマンドはもう無いが、利用者自身のデータなので、消すかは利用者が決める。
+
+### プラグインに依らない部品（`scripts/lib/kit/`。2026-12-27、タスク bf30b1）
+
+`scripts/lib/` の直下に、attention の決まりを知らない部品と、PR や /catchup の決まりを持つ部品が並んで混ざっていた。前者をパッケージ `kit` に集め、モジュールごとに `__all__` で公開の名前を書いた。1 本のファイルにまとめずモジュールを残したのは、変わる理由（git の出力の形・OS のファイルの扱い・字の幅）が違うため（標準 [部品の共有とモジュールの境界](../../docs/standards/module-boundaries.md)の決まり 5）。
+
+- 移した物: `atomic`・`eawidth`・`extcmd`・`gitdiff`・`gitremote`・`localgit`。このセクションより上の記録が `scripts/lib/` の直下の名で書いている物は、ここへ移った。
+- 移していない物: `ghcli`・`ghpage`・`ghtext`・`outfile`（works-dispatch に写しが在り、置き場を替えると写しの側の並びも替わる）と、`pagefile`（`~/.cache/attention/` の置き場の決まりを持つ）・`filelang`（変更の枠と木の見せ方の決まりを持つ）。
+- 寄せていない物: 時刻の読みと JSON のファイルの読みは、上の「同じ役目の小さな関数」の訳のとおり、1 行の上に呼び手ごとの違う扱いが載るので、薄い包みになる。ファイルのロックは attention に無い。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 

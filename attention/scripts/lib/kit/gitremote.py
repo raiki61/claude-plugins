@@ -4,7 +4,9 @@
 
 import re
 
-import localgit  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
+from . import localgit
+
+__all__ = ["REPO_TAIL", "origin_url", "repo_of", "origin_is", "swap_repo", "origin_matches"]
 
 
 def origin_url(top):

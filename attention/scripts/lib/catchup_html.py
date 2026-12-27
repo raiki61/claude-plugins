@@ -33,7 +33,7 @@ import shutil
 import tempfile
 import time
 
-import atomic  # 同じ lib/ にある。書きかけを残さない書き方
+from kit import atomic  # 書きかけを残さない書き方
 import pagefile  # ページの置き場・埋める JSON・file 名の字
 import vscode_view
 # 呼び手と試験が catchup_html の名前で読む部品の名前（下の各ファイルが正本）

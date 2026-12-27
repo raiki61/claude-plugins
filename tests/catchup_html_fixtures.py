@@ -9,7 +9,7 @@ sys.path.insert(0, str(SCRIPTS / "lib"))
 sys.path.append(str(ROOT / "tests"))
 # 下の 3 つは、部品が from catchup_html_fixtures import で引く
 import page_js  # noqa: E402  雛形の DOM に触らない計算（<script id="calc">）を node で呼ぶ
-import gitdiff  # noqa: E402  diff の本文の読み（ページの差分の解析と path の読み方が同じかを比べる）
+from kit import gitdiff  # noqa: E402  diff の本文の読み（ページの差分の解析と path の読み方が同じかを比べる）
 import vscode_opener  # noqa: E402  フォーカスを取らずに開く拡張との受け渡し（偽の返事を置く）
 
 

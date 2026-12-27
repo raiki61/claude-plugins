@@ -10,7 +10,7 @@ import sys
 import changeframe
 import changemap
 import filelang
-import localgit
+from kit import localgit
 import catchup_body
 import catchup_map
 

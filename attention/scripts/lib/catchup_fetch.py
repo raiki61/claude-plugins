@@ -12,9 +12,7 @@ import shutil
 import sys
 from urllib.parse import quote
 
-import extcmd
-import gitremote
-import localgit
+from kit import extcmd, gitremote, localgit
 from ghcli import GH_TIMEOUT_SEC, gh
 import turn
 import people
@@ -111,7 +109,7 @@ LEGACY_QUERY = query(turn.LEGACY_ASSIGNEES)
 def local_email():
     """ローカルの git config の user.email（小文字）。GitHub の login に結び付いていない commit を
     自分のものと見分けるのに使う。git がない・未設定・応答がないなら空文字で、その場合は照合しない
-    （本体の報告は成り立つ）。待つ秒は lib/localgit.py の run の既定、gh の秒は lib/ghcli.py。"""
+    （本体の報告は成り立つ）。待つ秒は lib/kit/localgit.py の run の既定、gh の秒は lib/ghcli.py。"""
     return (localgit.git("config", "--get", "user.email") or "").strip().lower()
 URL_RE = re.compile(r"https?://[^/]+/([^/]+)/([^/]+)/(?:pull|issues)/(\d+)")
 
