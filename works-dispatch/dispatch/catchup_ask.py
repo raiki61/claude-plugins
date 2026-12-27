@@ -12,7 +12,7 @@ import deptattrs
 import deptstart
 import ghx
 import gitx
-import askflow
+import orders
 from nodes import deliver, wake
 
 if typing.TYPE_CHECKING:
@@ -62,14 +62,14 @@ def _review_text(p: OpenItem) -> str:
 
 
 def _ask_department(rnd: Round, name: str, p: OpenItem) -> tuple[int, str, list[str]]:
-    """部署 name に、PR p の返していないスレッドを頼む（askflow.ask。--ask を打ったのと同じ道）。依頼元は頼む側の会社の窓口
+    """部署 name に、PR p の返していないスレッドを頼む（orders.ask。--ask を打ったのと同じ道）。依頼元は頼む側の会社の窓口
     （askboss.lent_boss。結果報告は窓口の待ち受けに届き、窓口が持ち主へ渡す）。(終了の値, タスク番号, --ask の出す行)。"""
     ask_id = deliver.new_id(rnd.ports.now())
     asking = rnd.typed(ask=name, text=_review_text(p), brief=None, task=None, branch=None, role=None, persistent=False, ask_id=ask_id,
                        forward=False, dry_run=False, title=f"PR #{p['number']} の返していないスレッド", from_boss={"boss": None})
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
-        rc = askflow.ask(asking.a, rnd.ports, rnd.repo.source, deptstart._task)
+        rc = orders.ask(asking.a, rnd.ports, rnd.repo.source, deptstart._task)
     return rc, ask_id, [x for x in said.getvalue().splitlines() if x.strip()]
 
 

@@ -270,26 +270,24 @@ def _clean(cfg: config.Config, repo: config.Repo, apply: bool, ports: Ports) -> 
     dept_paths = {os.path.realpath(d["path"]) for d in depts}
     branches = clean.stale_branches(repo.source, apply, ports.git)
     _print_departments(depts, ports)
-    for line in [*notes, *_print_lost(cfg, repo, ports, listed), *(landtidy.branch_line(r) for r in branches)]:
-        print(line)
+    notes = [*notes, *_print_lost(cfg, repo, ports, listed), *(landtidy.branch_line(r) for r in branches)]
+    if notes:
+        print("\n".join(notes))
     failed, stale = _tool_places(repo, ports, apply)
     cwds = {cwd for items in listed.values() for s in items if (cwd := s.get("cwd"))}
     agent_failed, agents, agent_count = _agent_places(repo, ports, apply, cwds)
+    failed += agent_failed
     if apply:
         failed += _retire_departments(depts, repo, ports)
         _prune_kept(repo, ports)
     found = [p for p in found if os.path.realpath(p.get("path") or "") not in dept_paths and not tools.is_place(p.get("path"))
              and not agentplaces.is_place(p.get("path"), repo.source)]
     removable = stale or agents or any(d["removable"] for d in depts) or any(r["status"] == "would" for r in branches)
-    listed_repo = any(filex.same(r.source, repo.source) for r in cfg.repos)   # PR の状態を GitHub に問うのは、PR を開く回に使うリポジトリだけ
-    rows = _candidates(repo, ports, found, cwds, _changed(repo)) if listed_repo else []
+    rows = _pr_rows(cfg, repo, ports, found, cwds)
     if not rows and not depts and not agent_count:
-        print(f"元の clone {repo.source} の worktree は無い" if listed_repo else
-              f"元の clone {repo.source} に部署は無い（設定の [[repos]] に無いので、PR の作業場は見ない）")
-    failed += agent_failed + _pr_places(rows, repo, ports, apply)
-    if not apply and (removable or any(r["removable"] for r in rows)):
-        print("消すには --clean --apply を付けて打ち直す")
-    return 1 if apply and failed else 0
+        print(f"元の clone {repo.source} に部署は無い（設定の [[repos]] に無いので、PR の作業場は見ない）" if rows is None else
+              f"元の clone {repo.source} の worktree は無い")
+    return _clean_places(rows or [], repo, ports, failed) if apply else _show_places(rows or [], removable)
 
 
 def _print_departments(depts: Iterable[DeptRow], ports: Ports) -> None:
@@ -329,16 +327,39 @@ def _retire_departments(depts: Iterable[DeptRow], repo: config.Repo, ports: Port
     return failed
 
 
-def _pr_places(rows: Sequence[PrRow], repo: config.Repo, ports: Ports, apply: bool) -> int:
-    """PR の作業場を並べ（消せる・残す）、apply なら消せる物を消す。消せなかった数。"""
-    for r in rows:
-        mark = "消せる" if r["removable"] else f"残す（{r['reason']}{': ' + ', '.join(r['files']) if r['files'] else ''}）"
-        print(f"{_where(r)}  {r['state'] or '-'}  {mark}")
-    if not apply:
-        return 0
+def _remove_places(rows: Iterable[PrRow], repo: config.Repo, ports: Ports) -> int:
+    """消せる PR の作業場を消す（--apply）。消せなかった件数。"""
     failed = 0
     for r in (r for r in rows if r["removable"]):
         got = clean.remove(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git)
         print(f"{_where(r)} {'消した' if got['removed'] else '消せなかった'}" + (f": {got['detail']}" if got["detail"] else ""))
         failed += not got["removed"]
     return failed
+
+
+def _pr_rows(cfg: config.Config, repo: config.Repo, ports: Ports, found: Iterable[Place], cwds: Collection[str]) -> list[PrRow] | None:
+    """PR の作業場の片付けの候補。設定の [[repos]] に無い会社なら None で、見ない（PR の状態を GitHub に問うのは、PR を開く回に使う
+    リポジトリだけ）。"""
+    known = any(filex.same(r.source, repo.source) for r in cfg.repos)
+    return _candidates(repo, ports, found, cwds, _changed(repo)) if known else None
+
+
+def _print_places(rows: Iterable[PrRow]) -> None:
+    """PR の作業場の行（消せる・残す）を出す。"""
+    for r in rows:
+        mark = "消せる" if r["removable"] else f"残す（{r['reason']}{': ' + ', '.join(r['files']) if r['files'] else ''}）"
+        print(f"{_where(r)}  {r['state'] or '-'}  {mark}")
+
+
+def _show_places(rows: Sequence[PrRow], removable: bool) -> int:
+    """_clean の PR の作業場の段（一覧だけの回）。removable は、PR の作業場のほかに消せる物が在るか。何も消さないので、終わりの値はいつも 0。"""
+    _print_places(rows)
+    if removable or any(r["removable"] for r in rows):
+        print("消すには --clean --apply を付けて打ち直す")
+    return 0
+
+
+def _clean_places(rows: Sequence[PrRow], repo: config.Repo, ports: Ports, failed: int) -> int:
+    """_clean の PR の作業場の段（--apply の回）。failed はここまでに消せなかった数。終わりの値を返す。"""
+    _print_places(rows)
+    return 1 if failed + _remove_places(rows, repo, ports) else 0

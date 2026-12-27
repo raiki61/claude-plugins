@@ -1,7 +1,7 @@
 """新しい部署を立てて頼む段（`--ask` の宛先の部署が無いとき）。部署の名前とブランチを決め、作業場を用意して会話を起動する処理（deptstart._task）に渡し、届いたかをログに書く。
-立っている部署への順番待ち（askqueue.py）と、--ask の段の並び（askflow.py の `_Asking`）は持たない。
+立っている部署への順番待ち（askqueue.py）と、--ask の段の並び（orders.py の `_Asking`）は持たない。
 
-orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。`NewDept` は `askflow._Asking` の
+orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。`NewDept` は `orders._Asking` の
 段の一部で、`_Asking` が継ぐ（`self` の値〔a・ports・cwd・company・role・boss・notes ほか〕は `_Asking` の段が決めた物を読む）。
 """
 
@@ -66,7 +66,7 @@ def why_not(said: str) -> str | None:
 
 
 class NewDept:
-    """`--ask` の宛先の役の部署が無いときの段（`to_new` から）。`askflow._Asking` が継ぐ。"""
+    """`--ask` の宛先の役の部署が無いときの段（`to_new` から）。`orders._Asking` が継ぐ。"""
 
     # 継いだ `_Asking` の段が決めて、ここの段が読む値
     a: argparse.Namespace

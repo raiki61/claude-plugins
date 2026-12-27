@@ -29,7 +29,7 @@ from .gitworld import git
 from .typed import given
 import dispatch
 import gitx
-import askflow
+import orders
 import asknew
 import askboss
 import queuecmds
@@ -37,7 +37,6 @@ import stops
 import wake_check
 import wake_handoff
 import wake_hook
-import wake_wait
 import wake_move
 import wake_vacant
 import wake_warm
@@ -121,7 +120,7 @@ class FlowStage(Steps):
         provision.mark(self.place, self.src, {"role": "調べ役", "account": "a1", "name": "調べ", "session": "s-dept"}, git)
         self.ports = FakePorts([], git=fake)
         self.ports.term = CompanyHerdr(self.src, fake)
-        patcher = mock.patch.object(stops, "_gh", lambda: self.ports.gh)   # フック（stops.stop_hook）が使う gh の口も偽物にする
+        patcher = mock.patch.object(stops, "ghx", self.ports.gh)   # フック（stops.stop_hook）が呼ぶ時に引く gh の口も偽物にする
         patcher.start()
         self.addCleanup(patcher.stop)
         self.desk = self.ports.term.open_at(self.src, agent="claude")["pane_id"]
@@ -186,7 +185,7 @@ class FlowStage(Steps):
         self.ports.term.run = run
 
     def ask_args(self, **given: object) -> argparse.Namespace:
-        """askflow.ask・queuecmds.take・retire.spread に直に渡す引数。本物の dispatch の引数の定義（dispatch._parser）の既定に given を重ねて
+        """orders.ask・queuecmds.take・retire.spread に直に渡す引数。本物の dispatch の引数の定義（dispatch._parser）の既定に given を重ねて
         作るので、dispatch に引数が増えても試験の側で引数の写しを直さない。"""
         a = dispatch._parser().parse_args(["--config", self.cfg])
         vars(a).update(given)
@@ -214,7 +213,7 @@ class FlowWorld(FlowStage):
 
     def setUp(self) -> None:
         self.cfg, self.root, self.g = fake_cfg()
-        fakegit.wire(self, self.g, askflow, asknew, askboss, queuecmds, stops, wake_hook, wake_wait, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact,
+        fakegit.wire(self, self.g, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact,
                      wake_knot, wake_spawn, role_hook, limit_hook, refresh_hook, shape_hook)
         self.src = gitx_source(self.cfg)
         self.place = self.g.add_worktree(str(pathlib.Path(self.root) / "dept"), "dept/a", "origin/main")
@@ -249,9 +248,9 @@ class AskWorld(FlowWorld):
     """--ask が部署を立てる道を回す場。test_deliver_ask.FlowAsk と、その本の一部を [[repos]] の無い設定で回し直す test_setup.AskWithoutRepos が継ぐ。"""
 
     def ask_directly(self, task: StartDept, **given: object) -> str:
-        """本社から askflow.ask を、部署の立て方を task に替えて直に呼ぶ。出力。"""
+        """本社から orders.ask を、部署の立て方を task に替えて直に呼ぶ。出力。"""
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
-            askflow.ask(self.ask_args(**given), self.ports, self.src, task)
+            orders.ask(self.ask_args(**given), self.ports, self.src, task)
         return buf.getvalue()
 
     def held_by_the_bare_department(self, *texts: str) -> list[wakequeue.Found]:

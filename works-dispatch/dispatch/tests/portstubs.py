@@ -36,7 +36,7 @@ def swap(place: object, name: str, real: F) -> Callable[[F], mock._patch[F]]:
     """place（モジュールか口）の関数 name を、続けて渡す偽物に替える mock.patch.object。real は place から引いた本体の関数を渡し、偽物をその型と
     比べる（mock.patch.object は名前を字で受けるので、本体の引数が変わって偽物が古いままになっても、型の検査は何も言わない）:
 
-        with swap(askflow, "send", askflow.send)(fake_send):
+        with swap(orders, "send", orders.send)(fake_send):
     """
     if getattr(place, name) != real:
         raise ValueError(f"{name} は、差し替える先の関数でない: {real!r}")

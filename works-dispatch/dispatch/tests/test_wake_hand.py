@@ -13,7 +13,6 @@ import typing
 import unittest
 from unittest import mock
 
-import wake_wait
 from deptattrs import Attrs
 from depttypes import MainFollowed
 from . import fakegit
@@ -304,22 +303,22 @@ class HookHand(HookBase):
         stop: Payload = {"hook_event_name": "Stop", "session_id": "s1"}
         self.assertFalse(wake_handoff.must_clear(stop, Attrs.of(self.g.worktree_attrs(self.place))))   # 空にした後
         err = io.StringIO()
-        out = wake_wait.WithRole(err, {"session_id": "s1"}, changed=lambda payload: None, woke=lambda: wake_wait.woken(self.plan()))
+        out = wake_hook.WithRole(err, {"session_id": "s1"}, changed=lambda payload: None, woke=lambda: wake_hook.woken(self.plan()))
         out.write("結果報告です（タスク番号 d1）\n")
         self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
         self.assertTrue(wake_handoff.must_clear(stop, Attrs.of(self.g.worktree_attrs(self.place))))   # 起動されたターンの終わりに空にする
         provision.mark(self.place, self.src, {"cleared": "a0", "fresh": None}, self.g)   # 会話を引き継ぐ役では外さない
-        wake_wait.woken(self.plan())
+        wake_hook.woken(self.plan())
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
 
     def test_the_wake_text_starts_with_the_new_role_text_when_it_changed(self) -> None:
         err = io.StringIO()
-        out = wake_wait.WithRole(err, {"session_id": "s1"}, changed=lambda payload: "役が替わった")
+        out = wake_hook.WithRole(err, {"session_id": "s1"}, changed=lambda payload: "役が替わった")
         out.write("結果報告です\n")
         out.write("続き\n")
         self.assertEqual(err.getvalue(), "役が替わった\n\n結果報告です\n続き\n")
         err = io.StringIO()
-        wake_wait.WithRole(err, {}, changed=lambda payload: None).write("結果報告です\n")
+        wake_hook.WithRole(err, {}, changed=lambda payload: None).write("結果報告です\n")
         self.assertEqual(err.getvalue(), "結果報告です\n")
 
     def test_hands_the_next_ask_only_after_the_last_one_was_delivered(self) -> None:

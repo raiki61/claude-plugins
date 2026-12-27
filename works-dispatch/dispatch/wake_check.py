@@ -11,7 +11,6 @@ import enum
 import os
 import typing
 
-import installed
 from kit import filex
 import deptattrs
 import gitx
@@ -25,7 +24,7 @@ import wakestate
 from nodes import deliver, keys, provision, wake
 from wake_compact import compact_turn
 from wake_knot import knot, open_children
-from wake_spawn import Runs, Spawner, UntieError, retire_later
+from wake_spawn import RUN, Runs, Spawner, UntieError, retire_later
 from wake_window import NOT_CLEARED_BACKGROUND, clear_now
 
 if typing.TYPE_CHECKING:
@@ -191,7 +190,7 @@ class _Checker:
             # 同じ会話へ渡し直すのは 1 度まで（記録を読み違えても、ターンごとに同じタスクを重ねない）
             deliver.log(got["inbox"], {"id": ask, "kind": "handed", "at": now(), "place": got["cwd"], "session": got["session"],
                                        "again": "会話の記録にタスク番号が無い（渡した字が届かなかった）"})
-            return "wake", wake_handoff.again_text(attrs, installed.RUN)
+            return "wake", wake_handoff.again_text(attrs, RUN)
         if not payload.get("background_tasks"):
             # 結果報告の前に子の返事を待ってターンを終えた部署（always の担当なども）も、輪の途中に入りうる
             self.loose(attrs)
@@ -366,7 +365,7 @@ class _Checker:
         deliver.log(got["inbox"], {"id": item.get("id"), "kind": "handed", "at": self.sight.now(), "place": got["cwd"],
                                    "session": got["session"], **({"unrested": unrested[0]} if unrested else {}),
                                    **({"kept": kept[0]} if kept else {}), **({"followed": followed} if followed else {})})
-        text = deliver.queued_text(item, installed.RUN, wake.wake_text)   # 返し方のコマンドは、受ける部署の待ち受けの置き場で組む
+        text = deliver.queued_text(item, RUN, wake.wake_text)   # 返し方のコマンドは、受ける部署の待ち受けの置き場で組む
         if parked:
             text = (f"（タスク番号 {parked['id']} は回答待ち〔{parked['why']}〕のまま、この部署の順番待ちに次のタスクが来たので、待ち受けが --park と"
                     f"同じに保留にした。答えが出たら --deliver <要約> --for {parked['id']} で依頼元 {parked.get('boss') or '-'} へ返す）\n" + text)

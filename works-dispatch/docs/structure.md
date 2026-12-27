@@ -6,7 +6,7 @@ works-dispatch の `dispatch/` の下の、どのファイルが何を持ち、�
 
 ## 構成図
 
-import の向きは上から下だけで、import の向きを検査するツール tach が見る（段 N のモジュールは、段 N より下のモジュールだけを import する。循環は禁止）。図の `orders.py(Stop)` の Stop は、起動する Claude Code のフックの名前（ターンの終わりのたびに走る）。
+import の向きは上から下だけで、tach が見る（段 N のモジュールは、段 N より下のモジュールだけを import する。循環は禁止）。
 
 ```
 入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py  mcp_stdio.py
@@ -22,7 +22,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 外への口  ports（束ね役）  herdr（+ _call _argv）  claudex（+ _talk _proc _trust _price _hook _screen）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
-下回り  kit/（使い回せる部品。cmdrun  filex  procx  py311  timex）  jsonio  config  known_keys  installed
+下回り  kit/（使い回せる部品。cmdrun  filex  procx  timex）  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
 写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
@@ -46,8 +46,8 @@ import の向きは上から下だけで、import の向きを検査するツー
 `hooks/hooks.json` が起動するファイルと、使う側が直に打つファイル。パスは替えず、中身は分けて持たせる（internals.md の「モジュールの分け方」）。
 
 - `dispatch.py` — コマンドの入口。`main` と `--queue-run` の入口と、口ごとのモジュール（`*cmds.py`）を `--help` に並べる順（`OPTIONS`）と、段を回す順（`STAGES`）を持つ。引数の定義と、一緒に使えない引数を止める確かめと、入口への振り分けは、口ごとのモジュールが一緒に持つ（約束は `routing.py`）。
-- `orders.py` — Stop フックの入口（`hooks.json` が `orders.py stop` で起動する）。判定の本体は `stops.py`。依頼（`--ask`）の流れは `askflow.py` に在る。
-- `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文でターンが始まったときに、印（回答待ち・区切り・終わりの `--wait`・`--rest`・`--compact`・`--done`）を外すことを持つ。待つと決めた会話で待つ段は `wake_wait.py`。
+- `orders.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
+- `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文でターンが始まったときに、印（回答待ち・区切り・終わりの `--wait`・`--rest`・`--compact`・`--done`）を外すこと・今の版への替わりを持つ。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
 - `rolesize.py` — 会社の形（`.claude/company.toml`）から部署と窓口の会話に足す役の文の字数を、main ブランチへ入れる前に測る（`role_hook.compose` で組んだ文を数え、フックの上限から余裕を引いた線を超えたら赤）。このリポジトリの軽い検査 `scripts/light-check.sh` が回す。
 - `limit_hook.py` — StopFailure のフック。部署（畳む部署はタスクを受けている間だけ。PR の部署はいつも）と窓口の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
@@ -60,7 +60,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 ### 流れ（入口から分けた、コマンドごとの回）
 
-`dispatch.py` の流れを、変わる理由ごとに分けたファイル。どのノードをどの順に呼ぶかを持つ。ノードはこれらを import しない（チェック D3 の `UPWARD`）。
+`dispatch.py` や `orders.py` の流れを、変わる理由ごとに分けたファイル。どのノードをどの順に呼ぶかを持つ。ノードはこれらを import しない（チェック D3 の `UPWARD`）。
 
 - `routing.py` — コマンドの口の約束（段が受け持たないときに返す `NEXT`・止める `refused`・段を順に回す `first_taken`）。引数を足すときは、下の `*cmds.py` のうちその口の 1 本だけを直す（引数の定義・組み合わせの確かめ・回す入口がそこに揃う）。新しい口を足すときは、`dispatch.py` の `OPTIONS` と `STAGES` にも並べる。
 - `askcmds.py` — タスクのやりとりの口（`--ask`・`--take`・`--withdraw`・`--first`・`--nudge`・`--note`・`--say`）と、外の依頼元の印（`--via` など）の引数と段。
@@ -99,12 +99,11 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `landtidy.py` — 入れた部署の片付けと、どの worktree も開いていない、メインブランチに入ったローカルのブランチの掃除（`--clean` も使う）。
 - `landorder.py` — `--land-order`（main へ入れる列の順を判断役が決める）。
 - `queuerun.py` — `--queue-run`（main へ入れる列に並んで外のツールのコマンドを 1 つ走らせる）。
-- `askflow.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
-- `queuecmds.py` — 順番待ちのタスクを扱うコマンド（`--take`・`--withdraw`・`--first`）。`--take --ask` は `askflow.ask` を呼ぶ。`askflow.py` から分けた。
-- `askqueue.py` — `--ask` の宛先の部署が立っているときに、タスクを順番待ちに積む段（同じ中身の確かめ・積み・部署を動かす）。`askflow.py` から分けた。
-- `asknew.py` — `--ask` の宛先の部署が無いときに、新しい部署を立てて最初の文でタスクを渡す段（部署の名前とブランチを決める・作業場を用意して会話を起動する `deptstart.py` の `--task` の処理に渡す・届いたかをログに書く）。`askflow.py` の `_Asking` が継ぐ。`askflow.py` から分けた。
-- `shaperole.py` — 会社の形から、部署の役の項目を引く（`shape_role`）。ほかに、宛先に役の前の名前（`former_names`）が書かれていれば今の名前に読み替える口（`current_role`）と、役の項目にこの版の読まない鍵が在れば `--ask`・`--deliver` を止める訳（`gate_keys`。検査を決める鍵の書き間違いを、検査なしで通さないため）を持つ。`askflow.py` から分けた。
-- `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`askflow.py` から分けた。
+- `queuecmds.py` — 順番待ちのタスクを扱うコマンド（`--take`・`--withdraw`・`--first`）。`--take --ask` は `orders.ask` を呼ぶ。`orders.py` から分けた。
+- `askqueue.py` — `--ask` の宛先の部署が立っているときに、タスクを順番待ちに積む段（同じ中身の確かめ・積み・部署を動かす）。`orders.py` から分けた。
+- `asknew.py` — `--ask` の宛先の部署が無いときに、新しい部署を立てて最初の文でタスクを渡す段（部署の名前とブランチを決める・作業場を用意して会話を起動する `deptstart.py` の `--task` の処理に渡す・届いたかをログに書く）。`orders.py` の `_Asking` が継ぐ。`orders.py` から分けた。
+- `shaperole.py` — 会社の形から、部署の役の項目を引く（`shape_role`）。ほかに、宛先に役の前の名前（`former_names`）が書かれていれば今の名前に読み替える口（`current_role`）と、役の項目にこの版の読まない鍵が在れば `--ask`・`--deliver` を止める訳（`gate_keys`。検査を決める鍵の書き間違いを、検査なしで通さないため）を持つ。`orders.py` から分けた。
+- `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（`--call`）。会社の形に書いたツールを 1 本走らせ（`invoke`）、片づかなければ AI へのタスクにして回す。
 - `aftercalls.py` — 出来事の後に、会社の形に書いたツールを順に呼ぶ合図（メインブランチに入れた後の `[[land.after]]` と、部署を立てた後の `[[task.after]]`）。どの出来事に・どの並びを・どの依頼元で呼ぶかを持ち、走らせ方は `calls.invoke`。`calls.py` から分けた。
 - `treeasks.py` — `--tree` の会社と部署の行に、ツール・順番待ち・部署の今の形・開いているタスク・会社の形に書いた会話の名前のうち引けない物を足す（`annotate`）。読むだけ。`calls.py` から分けた。
@@ -121,7 +120,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `endings.py` — 部署の会話が自分で打つ、止まり方と終わり方（`--wait`・`--rest`・`--done`）。印（部署の属性に書く。`--wait` は人の回答待ち、`--rest` は会話を空にしてよい区切り、`--done` は部署を片付けてよい終わり）を書く条件と、断る訳を持つ。
 - `askedwork.py` — 部署がほかへ頼んだタスクのうち、答えの出ていない物を受信箱のログから引く（どのログを読み、どの行をこの部署が頼んだと見るか）。`--done` を断るかと、結果報告した部署のターンの終わりを Stop フックが差し戻す（終わらせずに続けさせる）かを決めるのに使う。`endings.py` から分けた。
 - `leftovers.py` — 結果報告した部署が畳まれずに残る訳（`leftover`）と、ブランチがメインブランチに入ったか（`landed`・`merged_into`）、結果報告の後に人が話しかけたか（`talked_since`）。`--clean`・一覧を開く回・Stop フックが使う。`endings.py` から分けた。
-- `autoask.py` — 人の代わりに台本が `--ask` を打つ口（`AutoAsk`）。片づかなかったツールの仕事（`calls.py`）・受け持ちの起動（`starts.py`）・担当者の部署が立っていないリマインダー（`reminds.py`）が、どれもこの `AutoAsk` を通して `askflow.ask` にタスクを渡す。
+- `autoask.py` — 人の代わりに台本が `--ask` を打つ口（`AutoAsk`）。片づかなかったツールの仕事（`calls.py`）・受け持ちの起動（`starts.py`）・担当者の部署が立っていないリマインダー（`reminds.py`）が、`orders.ask` へ同じ渡し方でタスクを渡す。
 - `starts.py` — 受け持ちを起動する流れ。
 - `move.py` — `--move` と `--move --from <アカウント>`。立っている部署か窓口の会話を、ほかのアカウントで起動し直す入口と、1 回分の流れ（設定を読み、移る先を選び、起動し直すか待つかを決める）。
 - `movestop.py` — 立っている部署か窓口の会話を、入れ替えるために終える所と、終えた会話へ戻る手（窓の前に居る物の見分け・`/exit` か `claude stop` か・ターンの途中なら止めない守り・残った裏の Bash）。`--move` と、PR の部署の送り直し（`catchups.py`）が使う。会話の終え方を替えるときに直すのはここ。
@@ -158,7 +157,6 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 `wake_hook.py` から役目ごとに分けたモジュール（詳しくは internals.md の「待ち受けのモジュール」）。
 
-- `wake_wait.py` — 待つと決めた会話で知らせを待つ段（`wait`）。プラグインの別の版が入っていれば、起動の直後かタスクを渡す前に、同じ処理のまま（exec）その版の `wake_hook.py` に入れ替わって待ち続ける（`hop`）。会話を再開させる文の頭に、会社の形の今の役の文を足す処理（`WithRole`）も持つ。
 - `wake_window.py` — 止まった会話の窓に `/clear` と `/compact` を打つ。
 - `wake_compact.py` — compact と keepalive の判断と、compact の区切りのターンの終わりに打つ回。
 - `wake_knot.py` — 子のタスクの返事待ちと、返事待ちが部署どうしで輪になったか（回答待ちの輪）を読む。読むだけで書かない。
@@ -190,7 +188,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `inboxio.py` — 受信箱と台帳の読み書きの部品（タスク番号 `new_id`・本文の指紋 `digest`・本文を置く `put`・台帳に 1 行足す `log`・台帳を読む `records`・待ち受けの動きの行を読む `watch_records`）と、外の依頼元の名前の決まり（`outside_name`・`is_outside`。設計 [specs/2026-12-16-outside-requester-design.md](specs/2026-12-16-outside-requester-design.md)）。部署の属性・herdr・Claude Code の会話を知らない。`nodes/deliver.py` から分けた。
 - `deliver_legacy.py` — 頭書きの無い古いタスクと結果報告を読む部品（題の拾い方と、古い要約の担当者）。`nodes/deliver.py` から分けた。
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
-- `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み、フォルダの信頼の印の写し）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
+- `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
 - `roleshape.py` — 会社の形と部署の属性から、その場所の役の値を読む（役の名前の書き直し `rename_role`・起動の値 `launch_key`・keepalive の設定・プロンプトキャッシュの寿命と自動の compact の線）。役の本文フックと待ち受けの部品が読む。`role_hook.py` から分けた。
 - `roleseat.py` — 会話の始まりの、部署の会話の席の取り合い。席は部署（窓口なら窓口）の会話の枠で、作業場の属性 `company.session` が部署の会話として指す会話が席を持つ。取り合いは、どの会話がその席を持つかを決めること。持つ物は 4 つ。(1) やり直し（/clear・compact・resume）で変わった会話の id と、属性の会話が止まった後に新しく起動した会話（startup）の id を、属性へ書き直してよいかの決まり（`renews`。`wake_hook.py` も使う）と、その書き直し（`seat_marks`。startup の会話は手で起動した会話として書く `hand_seat`。`--reorg --seat` も使う）。(2) 起動がフォルダの信頼などの確認の画面で止まり、人が答えた後に始まった会話が席を取る処理。(3) 同じ作業場の 2 本目の会話（人が見る画面でなく裏で動く会話）を止める処理。(4) 役の本文を会話へ足してよいかの判定。(1) のやり直しと (4) は、属性の会話（`company.session` の会話）が、いま始まった会話と別の処理でまだ動いているか（`elsewhere`。見方は [internals.md](internals.md) の決まり B）を見る。(1) の startup は、属性の会話がもう動いていないと会話の一覧で分かったか（`vacated`）を見る。動いていれば、始まった会話は部署の会話が Bash から起動した入れ子の会話や人が開いたほかの会話なので、席（属性の id の書き直し）も役の本文も渡さない。(2) と (3) は `source` が startup の裏の会話だけが対象で、属性の会話が動いているかを `elsewhere` でなく自分の見方（`claude agents --json` の会話の一覧に属性の会話の id が在るか）で見る。pid の比べは、/clear・compact・resume と入れ子の `claude -p` を見分けるための物なので、(1) と (4) にだけ要る。役の本文を組む処理とほかのフックの処理は `role_hook.py` に残り、このファイルはそこから分けた。
 - `roleopen.py` — 部署が結果報告に書いた、持ち主への質問のうち、まだ答えの記録が無い物を並べ、持ち主が会話で答えたら `--settle` で閉じるよう部署の会話に伝える文を作る（`owner_open`）。`role_hook.py` から分けた。
@@ -267,7 +265,6 @@ import の向きは上から下だけで、import の向きを検査するツー
   - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
   - `kit/filex.py` — ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・終わりだけの読み（`tail`）・パスの比べ（`same`・`inside`・`folded`）。
   - `kit/procx.py` — ほかの処理が居るか（`alive`）と、コマンドの並びをシェルに打てる字にする `command_text`。外のコマンドは起動しない（起動は `cmdrun`）。
-  - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。フックの入口（`prcheck_hook.py` を除く）が一番先に読み、ImportError を受けたら、会話を止めない終了の値で終わる。`tomllib`（3.11 から）を使う部品は後で読むので、ここで確かめないと途中で落ちる。
   - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。

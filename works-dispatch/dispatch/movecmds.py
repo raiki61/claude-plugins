@@ -5,7 +5,11 @@ from __future__ import annotations
 import os
 import typing
 
+import deptstart
+import move
+import rolelaunch
 import routing
+from nodes import role
 
 if typing.TYPE_CHECKING:
     import argparse
@@ -18,11 +22,9 @@ def options(ap: argparse.ArgumentParser) -> None:
                     "止めてから。--account が無ければ使用率の順で空いている物。ターンの途中ならそのターンの終わりに移す予約。--from でアカウントの全部）")
     ap.add_argument("--account", help="--move と一緒に: 移る先のアカウントの名（今のアカウントを名指せば、同じアカウントのまま"
                     "会社の形の今の起動の設定で起動し直す）")
-    import rolelaunch
     ap.add_argument("--model", help="--task か --ask（部署を新しく立てるとき）か --move と一緒に: その部署だけのモデル（opus・sonnet など）。"
                     "会社の形の受け持ち・役の model より先に効き、部署の属性 company.model に残る（起動し直しても戻さない）。"
                     f"--move では、立っている部署の値を替えて起動し直す（{rolelaunch.OWN_CLEAR} なら外して会社の形の値に戻す）")
-    from nodes import role
     ap.add_argument("--effort", help="--model と同じく、その部署だけの effort（" + "・".join(role.EFFORTS) + "）。属性 company.effort に残る")
     ap.add_argument("--if-limited", action="store_true",
                     help="--move と一緒に: 今のアカウントの使用率が上限に達しているときだけ移す（上限で止まったときのフックが付ける）")
@@ -42,7 +44,6 @@ def own_flags(a: argparse.Namespace, ports: object) -> object:
         return routing.refused("--model・--effort は --task か --ask（部署を新しく立てるとき）か --move と一緒にだけ使う")
     if a.move is not None and (a.if_limited or a.if_changed):
         return routing.refused("--model・--effort は --if-limited・--if-changed と一緒に使わない（--move <部署> --model … で値を替える）")
-    import rolelaunch
     why = rolelaunch.own_problem(a.model, a.effort, clear=a.move is not None)
     return routing.checked(why)
 
@@ -61,8 +62,6 @@ def _move(a: argparse.Namespace, ports: Ports) -> int:
     why = _flag_problem(a)
     if why:
         return routing.refused(why)
-    import deptstart
-    import move
     return (move.move_from if a.move_from else move.move)(a, ports, os.getcwd(), deptstart._task)
 
 

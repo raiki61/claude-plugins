@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from deptattrs import Attrs
-import askflow
+import orders
 import asknew
 import askqueue
 import queues
@@ -147,8 +147,8 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 2)
 
     def hand_on(self, code: int, item: wakequeue.Found, task: str, branch: str, *more: str) -> tuple[argparse.Namespace, str]:
-        """順番待ちの item を --take … --ask 作業 で回す。頼む道（askflow.send）は code を返す偽物。頼まれた引数。"""
-        with mock.patch.object(askflow, "send", return_value=asknew.Asked(code)) as ask:
+        """順番待ちの item を --take … --ask 作業 で回す。頼む道（orders.send）は code を返す偽物。頼まれた引数。"""
+        with mock.patch.object(orders, "send", return_value=asknew.Asked(code)) as ask:
             out = self.expect(code, self.place, "--take", item["id"], "--ask", "作業", "--task", task, "--branch", branch, *more)
         ask.assert_called_once()
         return ask.call_args.args[0], out
@@ -178,7 +178,7 @@ class WakeFlowQueue(FlowBase):
         # 添え書きを足した本文は元のタスクと同じファイルに書く。頼み直しが断られて順番待ちに戻すときは、元の本文に戻す
         first, _ = self.queue_two()
         before = pathlib.Path(given(first["file"])).read_text(encoding="utf-8")
-        with swap(askflow, "send", askflow.send)(lambda *a: asknew.Asked(2)):
+        with swap(orders, "send", orders.send)(lambda *a: asknew.Asked(2)):
             for _ in range(2):
                 rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
                                     "--text", "割り振りが回した")
@@ -195,7 +195,7 @@ class WakeFlowQueue(FlowBase):
                 self.assertEqual(rc, 2, out)
                 self.assertIn("頼み直している", out)
                 return asked
-            with swap(askflow, "send", askflow.send)(send):
+            with swap(orders, "send", orders.send)(send):
                 return self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y")[0]
 
         def withdrawn() -> list[str | None]:
@@ -228,7 +228,7 @@ class WakeFlowQueue(FlowBase):
             item = wakequeue.find(self.inbox, first["id"])
             self.assertIn("front", given(item))
             self.assertEqual(len(given(item)["added"]), added)
-        with self.meanwhile(note), swap(askflow, "send", askflow.send)(lambda *a: asknew.Asked(2)):   # 頼み直せずに戻す
+        with self.meanwhile(note), swap(orders, "send", orders.send)(lambda *a: asknew.Asked(2)):   # 頼み直せずに戻す
             rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y")
         self.assertEqual(rc, 2, out)
         self.assertEqual(len(given(wakequeue.find(self.inbox, first["id"]))["added"]), 4)
@@ -262,7 +262,7 @@ class WakeFlowQueue(FlowBase):
         def fake_send(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, goal: GoalRule | None = None) -> asknew.Asked:
             return asknew.Asked(1, a.ask_id, {"company": "co", "name": "調べ：先", "role": "作業"})
         note = "割り振りが回した"
-        with swap(askflow, "send", askflow.send)(fake_send):
+        with swap(orders, "send", orders.send)(fake_send):
             rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
                                 "--text", note)
         self.assertEqual(rc, 1, out)

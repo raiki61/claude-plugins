@@ -25,7 +25,7 @@ from nodes import deliver, provision
 from wake_compact import (CONSULT_TEXT, Consult, compact_judge, compact_log, forced_buy, forced_line, keepalive_plan,
                           sent, warm_log)
 from wake_knot import open_children
-import installed
+from wake_spawn import RUN
 from wake_window import MOVED, compact_now, still_since
 
 if typing.TYPE_CHECKING:
@@ -246,7 +246,7 @@ class Warm:
             return None   # 送る時刻に _tick が訳をログに残す
         if wakequeue.queued(self.got["inbox"], self.got["place"]):
             return None
-        if not self.running and deliver.stop_verdict(self.payload, attrs, 0, installed.RUN):
+        if not self.running and deliver.stop_verdict(self.payload, attrs, 0, RUN):
             # 結果報告していないタスクが在り、裏の処理も無い: Stop フック（stops.stop_hook）がこのターンの終わりを差し戻している（ターンは終わっていない）か、
             # 入力の待ち行列に残った知らせで会話がすぐ再開する（再開しなければ Late が差し戻しを送る）。打たない
             # （2026-10-26 の見渡し。タスク番号 3ddd8e）

@@ -27,7 +27,7 @@ def duty_shape(duty: str, role: str, lifetime: str) -> str:
 
 def recording_task(seen: list[tuple[str | None, str | None, str | None]],
                    start: Callable[[Namespace, Mapping[str, str | None] | None], int] = lambda ns, extra_attrs: 1) -> StartDept:
-    """askflow.ask などに渡す、部署の立て方の偽物。頼まれた (部署の名前, ブランチ, 役) を seen に足し、start が返す値（1 は立たなかった）で終わる。"""
+    """orders.ask などに渡す、部署の立て方の偽物。頼まれた (部署の名前, ブランチ, 役) を seen に足し、start が返す値（1 は立たなかった）で終わる。"""
     def task(rnd: Round, /, *, extra_attrs: Mapping[str, str | None] | None = None, tail: Callable[[str], str] | None = None,
              refreshed: bool = False) -> int:
         ns = rnd.a

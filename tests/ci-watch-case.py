@@ -579,7 +579,7 @@ def reopen_missing_row() -> None:
 
 
 def reopen_merged_miss() -> None:
-    """同じ出力の外れが開いているタスクに渡っていれば、askflow.ask は同じ中身のタスクに重ねてタスクの行を書かない。渡し損ねに数えない。"""
+    """同じ出力の外れが開いているタスクに渡っていれば、orders.ask は同じ中身のタスクに重ねてタスクの行を書かない。渡し損ねに数えない。"""
     held = HELD
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})

@@ -8,7 +8,6 @@ import contextlib
 import io
 import os
 import pathlib
-import wake_wait
 from deptattrs import Attrs
 import shlex
 import subprocess
@@ -169,10 +168,10 @@ class Swollen(unittest.TestCase):
         pathlib.Path(self.tmp, "x").write_bytes(b"x" * 100_000)
         payload: Payload = {"hook_event_name": "SessionStart", "cwd": self.got["cwd"]}
         with mock.patch.object(tmproom, "LINE", 50_000), mock.patch.dict(os.environ, {"CLAUDE_JOB_DIR": self.job}):
-            self.assertTrue(given(given(wake_wait._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO()))()).startswith(tmproom.HEAD))
+            self.assertTrue(given(given(wake_hook._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO()))()).startswith(tmproom.HEAD))
         with mock.patch.dict(os.environ):
             os.environ.pop("CLAUDE_JOB_DIR", None)
-            self.assertIsNone(wake_wait._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO()))   # 裏の会話でない
+            self.assertIsNone(wake_hook._idle_for(wakestate.Turn(self.got, payload), None, io.StringIO()))   # 裏の会話でない
 
     def test_the_largest_areas_are_listed_with_the_names_of_their_conversations(self) -> None:
         home = scratch()

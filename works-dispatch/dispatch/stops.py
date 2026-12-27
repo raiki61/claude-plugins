@@ -18,13 +18,18 @@ import tempfile
 import time
 import typing
 
-# どの会話のターンの終わりにも待たせて走るので、頭で読むのは部署か・裏の処理を待っているかを見分ける部品だけ。ほかは、要ると分かった後に
-# 使う関数の中で読む（docs/internals.md の「起動で読む物」）
+import config
+import convos
 import deptattrs
+import ghx
 import gitx
-import installed
+import inboxio
+import leftovers
 import placeattrs
+import relays
+import roster
 import wakenames
+from nodes import deliver, land, provision, tree, wake
 from ports import chat_proc, chat_talk
 
 if typing.TYPE_CHECKING:
@@ -34,18 +39,9 @@ if typing.TYPE_CHECKING:
     from porttypes import Gh, Payload
 
 
-def _gh() -> Gh:
-    """gh の口。結果報告の後の部署だけが使うので、使う時に読む（試験は偽物に替える）。"""
-    import ghx
-    return ghx
-
-
 def stalled(attrs: deptattrs.Attrs, settings_dir: str, company_of: CompanyOf | None = None, now: Callable[[], float] = time.time) -> bool:
     """差し戻しを使い切って止まった部署を、依頼元の待ち受けへログの知らせ（wake.NOTE）で知らせる。依頼元の受信箱か会社が分からなければ
     知らせない（真偽を返す）。依頼元の待ち受けが今いなくても、張られればログの知らせで届く（結果報告の知らせと同じ宛て方）。"""
-    import convos
-    import inboxio
-    from nodes import deliver, wake
     inbox, boss = attrs.boss_inbox, attrs.boss
     if not (inbox and boss and os.path.isdir(inbox)) or inboxio.is_outside(boss):
         return False   # 外の依頼元は待ち受けを持たず、台帳のタスクの状態を読みに来る（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
@@ -53,13 +49,12 @@ def stalled(attrs: deptattrs.Attrs, settings_dir: str, company_of: CompanyOf | N
     if not company:
         return False
     at = now()   # 知らせの番号は新しく取る（タスク番号で書くと、--todo がそのタスクに足しが来たと数える。ledger.subject）
-    deliver.log(inbox, wake.notice(wakenames.address(company, boss), wake.NOTE, wake.Letter(deliver.new_id(at), None, deliver.stall_line(attrs, installed.RUN)), at))
+    deliver.log(inbox, wake.notice(wakenames.address(company, boss), wake.NOTE, wake.Letter(deliver.new_id(at), None, deliver.stall_line(attrs, roster.RUN)), at))
     return True
 
 
 def read_sent_back(payload: Payload, key: str | None, tmp_dir: str | None) -> tuple[str, int]:
     """この会話・key（タスク番号）で差し戻した数の控えの (置き場, 数)。読めなければ数は 0。"""
-    from nodes import deliver
     path = deliver.stop_count_path(tmp_dir or tempfile.gettempdir(), payload.get("session_id") or "-", key)
     try:
         return path, int(pathlib.Path(path).read_text(encoding="utf-8").strip() or 0)
@@ -73,8 +68,8 @@ class Site:
 
     cwd: str
     attrs: deptattrs.Attrs
-    gh: Gh
     g: Git = gitx
+    gh: Gh = ghx
 
 
 @dataclasses.dataclass(frozen=True)
@@ -94,8 +89,6 @@ def stop_after(payload: Payload, site: Site, sent: SentBack, settings: str) -> s
     sid, attrs, g = payload.get("session_id"), site.attrs, site.g
     if attrs.session and sid and attrs.session != sid:
         return None
-    import leftovers
-    from nodes import deliver, land, tree
     got = leftovers.leftover(site.cwd, attrs, g, site.gh)
     if got is not None and got[0] in ("waiting", "handed") and sent.rearm:
         sent.rearm()
@@ -108,7 +101,7 @@ def stop_after(payload: Payload, site: Site, sent: SentBack, settings: str) -> s
     limit = f" (this send-back fires up to {deliver.STOP_LIMIT} times; this is #{sent.count + 1})."
     if kind == "finish":
         return (f"Ask {attrs.ask} is delivered and the branch is in the main branch. This is a tmp department, so end the turn "
-                f"with {installed.RUN} --done (the machine stops the conversation and cleans up the room). If you are in the middle of a talk "
+                f"with {roster.RUN} --done (the machine stops the conversation and cleans up the room). If you are in the middle of a talk "
                 f"with the owner, you may end the turn without running --done{limit}")
     # terms: english-end
     common = g.common_dir(site.cwd)
@@ -119,9 +112,9 @@ def stop_after(payload: Payload, site: Site, sent: SentBack, settings: str) -> s
         return None
     # terms: english-begin
     return (f"Ask {attrs.ask} is delivered, but the branch is not in the main branch (the local copy of origin/{main}). Before "
-            f"you stop, land it with {installed.RUN} --land {shlex.quote(name)} (if another conversation landed it, run git fetch origin and "
+            f"you stop, land it with {roster.RUN} --land {shlex.quote(name)} (if another conversation landed it, run git fetch origin and "
             f"then stop). If auto mode's permission check blocked --land, do not retry; ask the front desk (「窓口」) to land it with "
-            f"{installed.RUN} --ask {shlex.quote(tree.company_name(root, info))} (this send-back stays off until that ask is answered; even "
+            f"{roster.RUN} --ask {shlex.quote(tree.company_name(root, info))} (this send-back stays off until that ask is answered; even "
             "after a reply, it counts as unanswered until the asks of the reply's open-question holders close; both show in "
             "--todo). Writing a holder in the open questions alone does not deliver an ask to that holder. If the ask was "
             "withdrawn and you will not land, push the branch to origin and end the turn (the asker cleans up with --retire). "
@@ -137,14 +130,12 @@ def stop_reason(payload: Payload, cwd: str, attrs: deptattrs.Attrs, tmp_dir: str
     待ち受け（wake_warm.Late）。"""
     if attrs.value(wakenames.COMPACT) and attrs.value(wakenames.COMPACT) == payload.get("session_id"):
         return None   # 会話が compact の区切りと印して（--compact）ターンを終える。待ち受けが compact し、続きをさせる
-    import config
-    from nodes import deliver
     relay = relay_reason(payload, cwd, attrs, tmp_dir)
     if relay:
         return relay
     path, count = read_sent_back(payload, attrs.ask, tmp_dir)
-    reason = deliver.stop_verdict(payload, attrs, count, installed.RUN)
-    if reason is None and count == deliver.STOP_LIMIT and deliver.stop_verdict(payload, attrs, 0, installed.RUN):
+    reason = deliver.stop_verdict(payload, attrs, count, roster.RUN)
+    if reason is None and count == deliver.STOP_LIMIT and deliver.stop_verdict(payload, attrs, 0, roster.RUN):
         # 差し戻しを使い切った: 止まるのは通すが、知られずに止まらないよう依頼元へ 1 度だけ知らせる（数を上限より 1 つ進めて、2 度は知らせない）
         try:
             stalled(attrs, config.folder_of(attrs.config, os.environ), company_of)
@@ -155,7 +146,7 @@ def stop_reason(payload: Payload, cwd: str, attrs: deptattrs.Attrs, tmp_dir: str
     if reason is None and attrs.delivered == attrs.ask:
         # 結果報告の後: ブランチをメインブランチに入れずに、か畳む部署が終わりの印を打たずに、ターンを終えて残らない（leftover）。数えるのは別の控え
         path, count = read_sent_back(payload, f"{attrs.ask}-after", tmp_dir)
-        reason = stop_after(payload, Site(cwd, attrs, _gh()),
+        reason = stop_after(payload, Site(cwd, attrs, gitx, ghx),   # gh の口も呼ぶ時に引く（試験は偽物に替える）
                             SentBack(count, rearm=lambda: pathlib.Path(path).unlink(missing_ok=True)),
                             config.folder_of(attrs.config, os.environ))
     if reason is None:
@@ -170,8 +161,6 @@ def relay_reason(payload: Payload, cwd: str, attrs: deptattrs.Attrs, tmp_dir: st
     タスクの結果報告の有無に関わらず判じる（窓口は回した後に次のタスクを受ける）。数え方は結果報告の差し戻しと別の控えで、上限は同じ。"""
     if not placeattrs.own_talk(attrs, payload):
         return None   # 同じ作業場の別の会話
-    import relays
-    from nodes import deliver
     common = gitx.common_dir(cwd)
     owed = relays.relays_owed(deliver.inbox_of(common), attrs, gitx.toplevel(cwd) or cwd) if common else []
     if not owed:
@@ -185,7 +174,7 @@ def relay_reason(payload: Payload, cwd: str, attrs: deptattrs.Attrs, tmp_dir: st
     # terms: english-begin
     return ("You forwarded these asks with --forward, and the results of the asks you forwarded them to have come back to you. "
             "The asker of each is still waiting: nothing reaches the asker until you relay. Review the result, do what it needs, "
-            "and relay it before you stop:\n" + "\n".join(relays.relay_lines(owed, installed.RUN))
+            "and relay it before you stop:\n" + "\n".join(relays.relay_lines(owed, roster.RUN))
             + f"\n(this send-back fires up to {deliver.STOP_LIMIT} times; this is #{count + 1}).")
     # terms: english-end
 
@@ -237,8 +226,7 @@ def keep_claim(cwd: str, attrs: deptattrs.Attrs, now: Callable[[], float] = time
     if not attrs.claim:
         return None
     try:
-        import taskclaim   # 印の在る部署だけが読む
-        from nodes import provision
+        import taskclaim   # 印の在る部署だけが読む（Stop フックの起動を軽くする）
         stamp, told = taskclaim.keep(attrs, cwd, gitx, clock=now)
         # 読んだ後に待ち受けが次のタスクを渡して印を書き替えていれば、古いタスクの印で上書きしない
         if stamp is not ... and placeattrs.read(cwd).value(taskclaim.ATTR) == attrs.value(taskclaim.ATTR):

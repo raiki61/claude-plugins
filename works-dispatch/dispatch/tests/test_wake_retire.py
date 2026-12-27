@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import wake_wait
 import itertools
 import json
 import os
@@ -35,7 +34,6 @@ import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from ports import chat
 from nodes import deliver, keys, provision, role, wake
 from . import scratch
 from .wake_cases import write_line, ME, Window, HookBase
@@ -49,7 +47,7 @@ if typing.TYPE_CHECKING:
     from typing import Any
     from porttypes import Pane
     from waketypes import Spawn, Verdict
-    from wake_wait import Jump
+    from wake_hook import Jump
 
 
 def no_jump(*_: object) -> typing.NoReturn:
@@ -256,9 +254,9 @@ class HookRetire(HookBase):
                                      sight=placeattrs.Sight(now=lambda: 5))()
         self.assertEqual(verdict, ("end", None))   # 空にした（空にした後の待ち受けが渡す）
         self.assertEqual(attached.writes, [keys.CLEAR])
-        wake_wait.keep_job(got)
+        wake_hook.keep_job(got)
         self.assertEqual(self.g.worktree_attrs(self.place)["job"], "8c4a1102")
-        self.assertIsNone(chat.job_of({}))   # 裏の会話でなければ無い
+        self.assertIsNone(wake_hook.job_of({}))   # 裏の会話でなければ無い
 
     def test_a_pane_of_another_place_is_not_the_window_even_with_this_talk_mark(self) -> None:
         # herdr の印は別の部署の会話の id のまま残ることがある（2026-10-17 に my_notes で、ノートの手入れの待ち受けが印の合った
@@ -312,7 +310,7 @@ class HookRetire(HookBase):
         payload: Payload = {"cwd": self.place, "session_id": "s1", "hook_event_name": "Stop"}
         err = io.StringIO()
         with mock.patch.dict(os.environ, self.env), mock.patch.object(wake, "GRACE", 0), mock.patch.object(wake, "POLL", 0.05):
-            rc = wake_hook.main([], io.StringIO(json.dumps(payload)), err, wake_wait.Hopper(newer, jump, lambda: 5), env=env or {})
+            rc = wake_hook.main([], io.StringIO(json.dumps(payload)), err, wake_hook.Hopper(newer, jump, lambda: 5), env=env or {})
         return rc, payload, err.getvalue()
 
     def after_the_first_look(self, act: Callable[[], object]) -> AbstractContextManager[object]:
@@ -370,9 +368,9 @@ class HookRetire(HookBase):
 
     def test_a_waiter_that_hops_right_after_it_starts_hands_over_no_token(self) -> None:
         seen = []
-        with mock.patch.dict(os.environ, {wakenames.HANDED_OVER: "stale"}), mock.patch.object(os, "dup2"):
-            wake_wait.hop("/x/wake_hook.py", [], {}, None, execv=lambda *a: seen.append(a[2]))
-        self.assertNotIn(wakenames.HANDED_OVER, seen[0])
+        with mock.patch.dict(os.environ, {wake_hook.HANDED_OVER: "stale"}), mock.patch.object(os, "dup2"):
+            wake_hook.hop("/x/wake_hook.py", [], {}, None, execv=lambda *a: seen.append(a[2]))
+        self.assertNotIn(wake_hook.HANDED_OVER, seen[0])
 
     def test_a_waiter_that_cannot_hand_over_keeps_waiting_in_its_own_version(self) -> None:
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
@@ -413,14 +411,14 @@ class HookRetire(HookBase):
         self.put("a1")
         place = self.g.admin_dir(self.place)
         wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "paused", 0)   # 替わる間に人の文で --pause が書き替えた
-        env = {wakenames.HANDED_OVER: "old-token"}
+        env = {wake_hook.HANDED_OVER: "old-token"}
         rc, _, _ = self.hop_main(lambda: None, no_jump, env)
         self.assertEqual((rc, env), (0, {}))   # 渡さずに終わり、印は子に継がせない
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, place)], ["a1"])
         self.assertEqual(given(wakemark.read_mark(self.inbox, place))["token"], "paused")
         self.assertEqual(self.g.worktree_attrs(self.place)["limit-hold"], "x")   # 何時間も前の Stop の後始末を繰り返さない
         wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "old-token", 0)
-        rc, _, err = self.hop_main(lambda: None, no_jump, {wakenames.HANDED_OVER: "old-token"})
+        rc, _, err = self.hop_main(lambda: None, no_jump, {wake_hook.HANDED_OVER: "old-token"})
         self.assertEqual(rc, 2)   # 印がまだ前の待ち受けの物なら、続けて渡す
         self.assertIn("タスクです（タスク番号 a1）", err)
 
@@ -436,15 +434,15 @@ class HookRetire(HookBase):
             (root / "installed_plugins.json").write_text(json.dumps({"plugins": {"works-dispatch@raiki61": [
                 {"scope": "user", "installPath": str(new.parent.parent.parent / version)}]}}), encoding="utf-8")
         record("0.2.0")
-        self.assertEqual(wake_wait.newer_self(str(mine), posix=True), str(new))   # 探し方は OS によらない（Windows の CI でも確かめる）
-        self.assertIsNone(wake_wait.newer_self(str(new), posix=True))
+        self.assertEqual(wake_hook.newer_self(str(mine), posix=True), str(new))   # 探し方は OS によらない（Windows の CI でも確かめる）
+        self.assertIsNone(wake_hook.newer_self(str(new), posix=True))
         # dispatch.py の乗り換えた先から起動した会話にも継がれる印では止めない
         with mock.patch.dict(os.environ, {"WORKS_DISPATCH_HOPPED": "1"}):
-            self.assertEqual(wake_wait.newer_self(str(mine), posix=True), str(new))
-        self.assertIsNone(wake_wait.newer_self(str(mine), posix=False))   # Windows は替わらない
+            self.assertEqual(wake_hook.newer_self(str(mine), posix=True), str(new))
+        self.assertIsNone(wake_hook.newer_self(str(mine), posix=False))   # Windows は替わらない
         record("0.1.0")
-        self.assertIsNone(wake_wait.newer_self(str(mine), posix=True))
-        self.assertIsNone(wake_wait.newer_self(str(DISPATCH / "wake_hook.py"), posix=True))   # リポジトリの checkout
+        self.assertIsNone(wake_hook.newer_self(str(mine), posix=True))
+        self.assertIsNone(wake_hook.newer_self(str(DISPATCH / "wake_hook.py"), posix=True))   # リポジトリの checkout
 
     def test_plugin_declares_the_waiter_on_stop_and_session_start_and_the_pause_on_prompts(self) -> None:
         hooks = json.loads((DISPATCH.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]

@@ -32,7 +32,7 @@ from ports import chat, chat_talk
 from wake_window import MOVED, compact_now, still_since
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from talktypes import TalkRow
     from companytypes import Keepalive
     from delivertypes import CompactJudged
@@ -40,7 +40,7 @@ if typing.TYPE_CHECKING:
     from renttypes import KeepPlan, RentAnswer, RentAsk
     from taskcore.viewtypes import ConsultReply, LogRow, WatchRow
     from wakestate import Turn
-    from waketypes import Verdict, WakeHere, WakeTalk, WarmExtra
+    from waketypes import Verdict, WakeHere, WakePlan, WakeTalk, WarmExtra
 
     _Size = tuple[int | None, str | None]                                # トークンの数か、分からない訳
     WindowOf = Callable[[str, deptattrs.Attrs], _Size]                   # 場所の会話の自動の compact の線（roleshape.auto_compact_of）
@@ -268,7 +268,11 @@ def _resumed(focus: str | None, judged: bool) -> str:
             " compact の後にも届く）")
 
 
-UNMARK = {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}   # compact の区切りの印を外す属性の書き方
+def _judged_failed(got: WakePlan, attrs: deptattrs.Attrs, why: str) -> None:
+    """費用の判断で付けた印の compact を打てなかった（訳 why）ことを、控えとログに残す。"""
+    mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
+    wakestate.compact_note(got["inbox"], got["place"], got["session"], mine.kept())
+    warm_log(got, attrs, [], status="compact-failed", detail=why)
 
 
 def compact_turn(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Hands(), ttl_of: TtlOf = roleshape.cache_ttl_of, line_of: LineOf = forced_line) -> Verdict | None:
@@ -283,34 +287,32 @@ def compact_turn(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Ha
         attrs = consult_answer(turn, attrs, ttl_of, line_of)
     if not attrs.value(wakenames.COMPACT) or attrs.value(wakenames.COMPACT) != got["session"]:
         return None
+    clear = {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}
     state = wakestate.compact_state(got["inbox"], got["place"], got["session"])
+    judged = state.judged
+    mouth = "forced" if state.forced else "keepalive" if judged else "mark"
+    focus = attrs.compact_focus
     if chat.event(payload) == chat.START and payload.get("source") == "compact":
-        provision.mark(got["cwd"], got["root"], UNMARK, gitx)
+        provision.mark(got["cwd"], got["root"], clear, gitx)
         wakestate.compact_forget(got["inbox"], got["place"])
-        return "wake", _resumed(attrs.compact_focus, state.judged)
+        return "wake", _resumed(focus, judged)
     if chat.event(payload) != "Stop" or attrs.rest or attrs.finished:
         return None
-    return _press_compact(turn, attrs, hands, state)
-
-
-def _press_compact(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, state: wakestate.CompactNote) -> Verdict | None:
-    """区切りと印した会話の窓に /compact を打ち、打てたかをログに残して、check が返す物を決める。打てなければ、会話が付けた印なら訳を添えて
-    会話を起動し、費用の判断が付けた印（state.judged）なら起動しない。会話が裏の処理の知らせで動き出していたら、会話が付けた印は残して次の
-    ターンの終わりに試し直す。"""
-    got = turn.got
-    still = still_since(chat_talk.transcript(turn.payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
+    still = still_since(chat_talk.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
     why = compact_now(turn, attrs, hands, still)
     if why is None:
-        mouth = "forced" if state.forced else "keepalive" if state.judged else "mark"
-        compact_log(got, attrs, status="compacted", mouth=mouth, focus=bool(attrs.compact_focus))
+        compact_log(got, attrs, status="compacted", mouth=mouth, focus=bool(focus))
         return "end", None   # compact の後の会話の始まりの待ち受けが、続きをさせる
-    if why == MOVED and not state.judged:
+    return _not_compacted(got, attrs, why, judged, clear)
+
+
+def _not_compacted(got: WakePlan, attrs: deptattrs.Attrs, why: str, judged: bool, clear: Mapping[str, str | None]) -> Verdict | None:
+    """/compact を打てなかった（訳 why）ときに compact_turn が返す物。"""
+    if why == MOVED and not judged:
         return None   # 会話は裏の処理の知らせで動いている。起動せずに印を残し、そのターンの終わりにまた試す
-    provision.mark(got["cwd"], got["root"], UNMARK, gitx)
-    if state.judged:
-        mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
-        wakestate.compact_note(got["inbox"], got["place"], got["session"], mine.kept())
-        warm_log(got, attrs, [], status="compact-failed", detail=why)
+    provision.mark(got["cwd"], got["root"], clear, gitx)
+    if judged:
+        _judged_failed(got, attrs, why)
         return None   # 判断で付けた印は会話が頼んだ物でないので、起動せずに待ちを続ける（次の keepalive の時刻にまた判断する）
     return "wake", (f"（区切り〔--compact〕で compact できなかった: {why}。この会話のまま続ける。続きが今は無ければ、そのままターンを"
                     "終える）")

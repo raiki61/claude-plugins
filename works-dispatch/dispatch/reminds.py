@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import typing
 
-import installed
 import config
 import gitx
 import askboss
@@ -188,7 +187,7 @@ def route(holder: str, book: deliver_target.Book) -> tuple[str, str, Company] | 
 
 
 def asked(company: Company, ask_id: str, git: Git) -> bool:
-    """タスク番号 ask_id のタスクが company のログで届いたか（sent）か積まれた（queued）か。askflow.ask は、タスクが部署に届いた後に立てる道が
+    """タスク番号 ask_id のタスクが company のログで届いたか（sent）か積まれた（queued）か。orders.ask は、タスクが部署に届いた後に立てる道が
     0 以外を返しても、その値を返すので、終了の値でなくログで見る。"""
     common = git.common_dir(company["root"])
     if not common:
@@ -228,7 +227,7 @@ def asker(company: Company, found: roster.Survey, asks: autoask.AutoAsk) -> Reac
 def _notify_one(inbox: str, came: tuple[Reminder, str], holder: str, now: float, dry_run: bool, reach: Reach | None) -> str:
     """見る時の来た came（due の (リマインダー, 訳)）を担当者 holder に渡し、出す 1 行を返す。reminded の行は渡せたときだけ残す（頼めなかった・dry_run なら書かない）。"""
     r, why = came
-    line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {installed.RUN} --remind-done {r['id']} で閉じる"
+    line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {roster.RUN} --remind-done {r['id']} で閉じる"
             "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
     asked = reach(r, line, dry_run) if reach else None
     if asked:

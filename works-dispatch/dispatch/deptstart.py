@@ -25,6 +25,7 @@ from nodes import accounts, assign, launch, provision, role, sessions, sync, tre
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from accounttypes import AccountPlace
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from companytypes import Own, Shape, Skill
     from depttypes import TalkRef
@@ -35,6 +36,18 @@ if typing.TYPE_CHECKING:
 
 
 DEFAULT_ROLE = role.DEFAULT   # --role を渡さず、会社の形に default_role も無いときの役
+
+
+def _trust_note(ports: Ports, account: AccountPlace, source: str, path: str, accounts_: Iterable[config.Account]) -> str | None:
+    """元の clone の信頼の印を作業場に付ける。付けば None、付かなければ注記の文。"""
+    try:
+        trusted = ports.trust(account, source, path, accounts_)
+    except OSError as e:
+        trusted = f"書けない（{e}）"
+    if trusted in ("inherited", "already"):
+        return None
+    return (f"どのアカウントも元の clone を信頼していないので、{chat.NAME} がフォルダの信頼の確認を出す" if trusted == "source_untrusted"
+            else f"信頼の印を付けられない（{trusted}）。{chat.NAME} がフォルダの信頼の確認を出す")
 
 
 def _branch_places(places: Iterable[Place]) -> dict[str, str]:
@@ -355,10 +368,9 @@ class _TaskStart:
     def mark_place(self) -> None:
         """信頼の印を付け、作業場の git の設定に部署の属性を書く。"""
         ports, repo, path, attrs = self.ports, self.repo, self.path, self.attrs
-        distrust = rolelaunch.distrust(ports, self.chosen, repo.source, path, self.cfg.accounts)
-        if distrust:
-            why = "どのアカウントも元の clone を信頼していないので、" if distrust == "source_untrusted" else f"信頼の印を付けられない（{distrust}）。"
-            self.notes.append(f"{why}{chat.NAME} がフォルダの信頼の確認を出す")
+        untrusted = _trust_note(ports, self.chosen, repo.source, path, self.cfg.accounts)
+        if untrusted:
+            self.notes.append(untrusted)
         try:
             provision.hide_claude_dir(repo.source, ports.git)
             # 本社の属性が部署に写って残ると、部署が窓口の会話を自分の会話と取り違える（まっさらな環境での 4 回目の試しの 3）。

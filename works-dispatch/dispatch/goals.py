@@ -10,7 +10,7 @@ docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 --goal-update <目標> --text <一言> [--about <タスク番号>]（note）: 進みの記録を書く。
 --goal-link <タスク番号> (--under <目標> | --single)（link）: タスクを目標に結ぶ・結び直す・外す。
 --goals [--all]（show）: 開いている目標の木と、結んだタスクの数と状態を出す。
---ask … [--area <領域>] [--under <目標> | --single]（for_ask）: 入口の --ask の結び忘れの規則を作る（判じるのは askflow._Asking）。ログに
+--ask … [--area <領域>] [--under <目標> | --single]（for_ask）: 入口の --ask の結び忘れの規則を作る（判じるのは orders._Asking）。ログに
   領域の在る会社のルートのタスクは --area が要り、領域の無い会社でログに目標の在る物は --under か --single が要る。
 
 行は目標を立てた会社の受信箱に置く: --goal は打った場所の会社の受信箱、--goal-set・--goal-update・--goal-link・
@@ -421,11 +421,11 @@ def show(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
 
 
 def for_ask(a: argparse.Namespace, ports: Ports, cwd: str) -> tuple[GoalRule | None, str | None]:
-    """入口の --ask の結び忘れの規則（askflow.send の goal）。(規則か None, 誤りの文か None)。規則は {"required"〔打った場所の会社の
+    """入口の --ask の結び忘れの規則（orders.send の goal）。(規則か None, 誤りの文か None)。規則は {"required"〔打った場所の会社の
     ログに goal の行が在る〕, "goal"〔--under の目標の id か None〕, "title", "inbox"〔その目標の最初の行が在る受信箱〕, "single",
     "area_required"〔打った場所の会社のログに area の行が在る〕, "area"〔--area の領域の id か None〕, "area_title", "area_inbox"〔その
     領域の最初の行が在る受信箱〕}。--under の目標・--area の領域が引けないか、もう使わない（archived）領域なら、タスクを出す前に断る文を
-    返す。git でなければ規則を作らない（askflow._Asking がその場所を断る）。"""
+    返す。git でなければ規則を作らない（orders._Asking がその場所を断る）。"""
     common = ports.git.common_dir(cwd)
     if not common:
         return None, None

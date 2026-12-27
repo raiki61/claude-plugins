@@ -53,7 +53,7 @@ KINDS: dict[str, typing.Literal["id", "ask"] | None] = {
                           # --compact が印を付けた・付けなかった〔worth・why・context・spent・compact_cost・reason〕、compacted は compact を
                           # 打った〔mouth が mark・keepalive・forced、focus は焦点付きか、when が turn-end ならターンの終わり〕。
                           # wake_compact.compact_log・compacts.compact_here。機械が書くので、タスクの更新の時刻を進めない
-    "hopped": None,       # 前の版の待ち受けが、今入っている版の待ち受けに替わった（from・to に版の置き場。wake_wait.newer_self）
+    "hopped": None,       # 前の版の待ち受けが、今入っている版の待ち受けに替わった（from・to に版の置き場。wake_hook.newer_self）
     "retired": None,      # 畳む部署を畳んだ（--retire）
     "retiring": None,     # 終わりの印の部署が裏の処理を残してターンを終えたので、待ち受けが畳むのを待った（status waiting）・猶予
                           # （wakestate.STOP_GRACE）を過ぎて会話ごと止めて畳んだ（status late）。tasks に残った裏の処理。wake_check.checker

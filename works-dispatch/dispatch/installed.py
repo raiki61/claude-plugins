@@ -1,7 +1,7 @@
 """今入っている版の dispatch.py へ乗り換える。
 
 タスクの行と結果報告の返し方は、送った側の dispatch.py のパス（プラグインの版の置き場 cache/<マーケット>/<プラグイン>/<版>/ の中）を
-そのまま書く（RUN）。プラグインを上げた後も、Claude Code は前の版の置き場を 14 日残すので、部署がその字で打つと古い版が
+そのまま書く（roster.RUN）。プラグインを上げた後も、Claude Code は前の版の置き場を 14 日残すので、部署がその字で打つと古い版が
 動く。古い版は新しい版で足した決まり（会社の形の [[land.after]] など）を知らずに黙って飛ばす（2026-10-17、0.25.0 を入れた
 --land を 0.23.0 の dispatch.py で打ち、配布の合図が走らなかった）。
 
@@ -11,8 +11,7 @@ checkout など）・乗り換えた先から起動された（HOPPED）とき�
 その訳を標準エラーに出してから、そのまま動く（壊れの見つけ方の標準 docs/standards/breakage-detection.md の決まり 3）。
 
 このプラグインの版を読む plugin_version も置く（同じ置き場の読み方。orders と board に在った同じ処理を寄せた。タスク 4f1797）。
-ほかのプラグイン（tiers・rent-or-buy）の入口を探す plugin_bin も置く（同じ控えの読み方。tierx と rentx に在った同じ処理を寄せた。タスク 8a91a7）。
-動いているこの版の dispatch.py のパス DISPATCH_PY と、それを打つコマンドの字 RUN もここの 1 か所に置く（roster・wake_spawn・role_hook に同じ 2 行が在った。タスク a54539）。"""
+ほかのプラグイン（tiers・rent-or-buy）の入口を探す plugin_bin も置く（同じ控えの読み方。tierx と rentx に在った同じ処理を寄せた。タスク 8a91a7）。"""
 
 from __future__ import annotations
 
@@ -23,8 +22,6 @@ import subprocess
 import sys
 import typing
 
-from kit import procx
-
 if typing.TYPE_CHECKING:
     from accounttypes import InstallEntry
     from collections.abc import Mapping, Sequence
@@ -32,10 +29,6 @@ if typing.TYPE_CHECKING:
 
 HOPPED = "WORKS_DISPATCH_HOPPED"   # 乗り換えた先の印（行ったり来たりを止める）
 RECORD = "installed_plugins.json"   # 置き場のルート（<設定のフォルダ>/plugins）の、入れた物の控え
-DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-# 部署に「この字で返せ」と渡す dispatch.py の起動コマンド。今動いている Python で、パスは / 区切りで引用符を付ける
-# （Windows の Claude Code の Bash のツールは Git Bash で、\ と空白のパスがそのままでは崩れ、python3 が無いこともある）
-RUN = procx.command_text((sys.executable, DISPATCH_PY))
 
 
 def plugin_version(root: StrPath | None = None) -> str | None:

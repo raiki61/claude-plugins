@@ -47,9 +47,37 @@ from nodes import deliver, handover as ho, tree, wake
 if typing.TYPE_CHECKING:
     import argparse
     from collections.abc import Iterable, Sequence
+    from delivertypes import Parked
     from taskcore.viewtypes import LogRow
     from wiring import Ports
     import companytypes
+    from wakequeue import Found
+
+
+def _plan_names(prev: Prev, heir_name: str, names: Iterable[str]) -> list[str]:
+    """移す物の一覧のうち、宛先と前の場所の行。"""
+    return [f"- 移す宛先: {'、'.join(names)} → {heir_name}（後継の company.former-names に足す）",
+            f"- 前の場所 {prev.path} の company.* を全部消す" + ("（本社の窓口を解く）" if prev.head else "")]
+
+
+def _plan_items(copies: Sequence[LogRow], since: int, queue: Sequence[Found], parked: Sequence[Parked]) -> list[str]:
+    """移す物の一覧のうち、1 件ずつ移す物の行（未読の知らせ copies・順番待ち queue・保留のタスク parked）。since は後継が前の宛先宛てを拾い
+    始めるログの位置。"""
+    return [f"- 写し直す未読の知らせ: {len(copies)} 件（後継はログの {since} バイトより後の、前の宛先宛ての知らせを拾う）",
+            f"- 移す順番待ち: {'、'.join(q['id'] for q in queue) or 'なし'}",
+            f"- 移す保留のタスク: {'、'.join(p['id'] for p in parked) or 'なし'}"]
+
+
+def _plan_returns(old: str, children: Sequence[str], owed: Sequence[str], mine: Sequence[str]) -> list[str]:
+    """移す物の一覧のうち、動かさずに返し先だけが後継へ替わるタスクの行。"""
+    out = []
+    if children:
+        out.append(f"- 依頼元が {old} の部署（結果報告の返し先を後継に読み替える）: " + "、".join(children))
+    if owed:
+        out.append(f"- {old} が回して、まだ --for で返していないタスク（後継が --deliver --for <タスク番号> で返す）: " + "、".join(owed))
+    if mine:
+        out.append(f"- この部署が持つタスクのうち依頼元が {old} の物（結果報告すると依頼元が自分になり、送らずに閉じる）: " + "、".join(mine))
+    return out
 
 
 def _owed(records: Sequence[LogRow], old: str, prev_path: str | None) -> list[str]:
@@ -223,17 +251,9 @@ class _Handover:
             companies = []
             self.notes.append(f"{term.NAME} を読めないので、依頼元が {old} の部署の一覧は出さない（{e}）")
         held = wake.pending(attrs)
-        self.plan = [f"- 移す宛先: {'、'.join(self.names)} → {self.name}（後継の company.former-names に足す）",
-                     f"- 前の場所 {prev.path} の company.* を全部消す" + ("（本社の窓口を解く）" if prev.head else ""),
-                     f"- 写し直す未読の知らせ: {len(copies)} 件（後継はログの {end} バイトより後の、前の宛先宛ての知らせを拾う）",
-                     f"- 移す順番待ち: {'、'.join(q['id'] for q in queue) or 'なし'}",
-                     f"- 移す保留のタスク: {'、'.join(p['id'] for p in self.parked_prev) or 'なし'}"]
-        # 動かさずに、返し先だけが後継へ替わるタスク（無い種類の行は出さない）
-        returns = {f"依頼元が {old} の部署（結果報告の返し先を後継に読み替える）": _children(companies, old, inbox),
-                   f"{old} が回して、まだ --for で返していないタスク（後継が --deliver --for <タスク番号> で返す）": _owed(self.records, old, prev.path),
-                   f"この部署が持つタスクのうち依頼元が {old} の物（結果報告すると依頼元が自分になり、送らずに閉じる）":
-                       [held] if held and attrs.boss == old else []}
-        self.plan += [f"- {what}: " + "、".join(ids) for what, ids in returns.items() if ids]
+        self.plan = (_plan_names(prev, self.name, self.names) + _plan_items(copies, end, queue, self.parked_prev)
+                     + _plan_returns(old, _children(companies, old, inbox), _owed(self.records, old, prev.path),
+                                     [held] if held and attrs.boss == old else []))
         return None
 
     def show_plan(self) -> int | None:

@@ -14,7 +14,7 @@ from .portstubs import swap
 from .deliver_cases import GOOD
 from .worlds import FlowWorld
 from .deliver_cases import dept_row
-import askflow
+import orders
 import deliver_target
 import starts
 import wakequeue
@@ -125,7 +125,7 @@ class Start(FlowWorld):
         def ask(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
             seen.append((a.task, a.branch, a.ask_id))
             return 0
-        with swap(askflow, "ask", askflow.ask)(ask):
+        with swap(orders, "ask", orders.ask)(ask):
             rc, out = self.main(self.src, "--start", "調べ")
             self.assertEqual(rc, 0, out)
             ((name, branch, ask_id),) = seen

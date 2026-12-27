@@ -52,7 +52,6 @@ HANDOFF = "handoff.md"
 # --move --if-changed が「今は起動し直さない」で終わる値（会話がターンの途中・入力フィールドに打ちかけの字）。訳がすぐ替わるので、待ち受けは
 # 今の値を RESTART_KEPT に残さず、次の区切りで試し直す。sysexits の EX_TEMPFAIL（https://man.freebsd.org/cgi/man.cgi?query=sysexits ）
 NOT_NOW = 75
-HANDED_OVER = "WORKS_DISPATCH_WAKE_FROM"   # 環境変数: 前の版の待ち受けから替わった印（値は前の待ち受けの印の token。wake_wait.hop）
 # 部署と窓口の属性: 機械が窓の会話にコマンドを打つ直前に書く、打った字の控え（typed_mark。打った字とその時の会話の id）。
 # own_typed が、送られずに入力フィールドに残った字を機械の物と見分けるのに使う。控えは 1 件で、次に打つと書き替わる
 TYPED = "typed"

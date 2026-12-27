@@ -9,7 +9,7 @@
   タスクも結果報告も来ない間も刻みたい人は、ローカルの OS の予定（macOS の launchd・Linux の cron か systemd の timer・Windows のタスク
   スケジューラ）に、例えば 10 分ごとに --due を打たせる。
 
-起動するのは askflow.ask と同じ宛て方（宛先「会社/受け持ちの役」、部署の名前は受け持ちの名前。per-ask の受け持ちはタスクと同じく
+起動するのは orders.ask と同じ宛て方（宛先「会社/受け持ちの役」、部署の名前は受け持ちの名前。per-ask の受け持ちはタスクと同じく
 「<受け持ち>：<タスク番号の終わり 6 字>」。受け持ちの名前の always の部署が立っていれば受け持ちの名前）: その名前の always の部署が
 在ればその順番待ちに積み、無ければその名前の部署を立てる。
 結果報告の返り先（依頼元の属性）は起動した者でなく report_to。report_to と by の名前は --ask の宛先と同じ引き方で今の会話に当て
@@ -46,6 +46,7 @@ if typing.TYPE_CHECKING:
     from companytypes import Company, Department, Info, Role, Skill, Start
     from gittypes import Git
     from porttypes import Sessions
+    from taskcore.viewtypes import LogRow
     from wiring import Ports
 
     Fold = Callable[[str], Iterable[str]]   # 会社の代表の clone → 片付けの行（catchup_fold.fold_company）
@@ -277,6 +278,29 @@ def _due_lock(inbox: str | None) -> Iterator[bool]:
         yield got
 
 
+def _fire_due_skills(company: Company, records: Sequence[LogRow], now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
+    """会社の受け持ちのうち周期の来た物を起動する。(報告の行, 起動できなかった物が在れば 1・無ければ 0)。"""
+    lines: list[str] = []
+    worst = 0
+    for skill in company["skills"]:
+        st = skill.get("start")
+        if not st or not start.due(st, start.last_started(records, skill["name"]), now):
+            continue
+        rc, out = fire(company, skill, f"周期（{st['every']} ごと）", found, asks)
+        lines += out
+        worst = max(worst, 1 if rc == 1 else 0)
+    return lines, worst
+
+
+def _notify_reminds(inbox: str, company: Company, now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
+    """見る時の来たリマインダーを担当者に知らせる（docs/ledger.md の「リマインダー」。同じ錠の中なので 2 度は知らせない）。
+    (報告の行, 知らせられなければ 1・でなければ 0)。"""
+    try:
+        return reminds.notify(inbox, asks.ports.git.common_dir, now, dry_run=asks.args.dry_run, reach=reminds.asker(company, found, asks)), 0
+    except (OSError, ValueError) as e:
+        return [f"注記: {company['name']} のリマインダーを知らせられなかった（{e}）"], 1
+
+
 def _fold_company(fold: Fold, company: Company) -> list[str]:
     """終わりの印を打てずに止まった部署を、引数なしの dispatch を待たずに拾う（2026-11-28 に my_notes の部署が、ディスクが満杯の
     間に --done を打てずに 1 時間半残った。my_notes のタスク 7eb034 の足し deae42）。片付けの行を返す。"""
@@ -287,24 +311,13 @@ def _fold_company(fold: Fold, company: Company) -> list[str]:
 
 
 def _due_company(inbox: str | None, company: Company, now: float, found: roster.Survey, asks: autoask.AutoAsk) -> tuple[list[str], int]:
-    """会社 1 つの、周期の来た受け持ちを起動し、見る時の来たリマインダーを担当者に知らせる（docs/ledger.md の「リマインダー」。呼ぶ側の
-    錠の中なので 2 度は知らせない）。(報告の行, 起動できないか知らせられない物が在れば 1・無ければ 0)。"""
+    """会社 1 つの、周期の来た受け持ちの起動と、見る時の来たリマインダーの知らせ。(報告の行, 終了の値)。"""
     records = deliver.records(inbox) if inbox else []
-    lines: list[str] = []
-    failed = False
-    for skill in company["skills"]:
-        st = skill.get("start")
-        if st and start.due(st, start.last_started(records, skill["name"]), now):
-            rc, out = fire(company, skill, f"周期（{st['every']} ごと）", found, asks)
-            lines += out
-            failed = failed or rc == 1
+    out, rc = _fire_due_skills(company, records, now, found, asks)
     if inbox:
-        try:
-            lines += reminds.notify(inbox, asks.ports.git.common_dir, now, dry_run=asks.args.dry_run, reach=reminds.asker(company, found, asks))
-        except (OSError, ValueError) as e:
-            lines.append(f"注記: {company['name']} のリマインダーを知らせられなかった（{e}）")
-            failed = True
-    return lines, int(failed)
+        told, failed = _notify_reminds(inbox, company, now, found, asks)
+        out, rc = out + told, failed or rc
+    return out, rc
 
 
 def due_all(a: argparse.Namespace, ports: Ports, task: TaskWay, fold: Fold | None = None) -> int:

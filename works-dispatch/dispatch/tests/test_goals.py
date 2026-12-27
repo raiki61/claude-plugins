@@ -22,7 +22,8 @@ from .typed import given, party
 from .worlds import FlowWorld
 import dispatch
 import deptstart
-import askflow
+import goals
+import orders
 import wakequeue
 from nodes import deliver, provision
 from taskcore import ledger
@@ -829,11 +830,11 @@ class AskUnder(FlowWorld):
         self.assertEqual(self.rows(AR.LINK), [])
 
     def test_internal_callers_are_not_held_by_the_rule(self) -> None:
-        # リマインダー・起動・合図・PR のスレッドのタスクは vars(a) を写して askflow.ask を呼ぶ。規則は入口の --ask だけに掛かる
+        # リマインダー・起動・合図・PR のスレッドのタスクは vars(a) を写して orders.ask を呼ぶ。規則は入口の --ask だけに掛かる
         self.put_goal()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = askflow.ask(self.ask_args(ask="調べ", text="調べて"), self.ports, self.src, deptstart._task)
+            rc = orders.ask(self.ask_args(ask="調べ", text="調べて"), self.ports, self.src, deptstart._task)
         self.assertEqual(rc, 0, buf.getvalue())
         self.assertEqual(len(self.rows("ask")), 1)
 

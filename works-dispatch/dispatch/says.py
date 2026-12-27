@@ -18,7 +18,7 @@ import convos
 import gitx
 import inboxio
 import installed
-import askflow
+import orders
 import posts
 import queues
 import roleload
@@ -195,7 +195,7 @@ class _Note:
 def _note_start(a: argparse.Namespace, ports: Ports, cwd: str, out: dict[str, str] | None) -> int | _Note:
     """--note の始まり: 足しの本文・打った場所の受信箱・会社の一覧・打った会話・足しの番号を読む。
     止めるときは終了の値、続けるなら段をまたいで使う値（_Note）を返す。"""
-    body = askflow.text_of(a, "--note", "足し")
+    body = orders.text_of(a, "--note", "足し")
     if body is None:
         return 2
     common = ports.git.common_dir(cwd)
@@ -371,7 +371,7 @@ def _mark_listening(spot: wakequeue.Spot, notes: list[str]) -> None:
 def _say_body(a: argparse.Namespace) -> str | None:
     """--say の知らせの本文。無いか、コマンドの形の字（/model・/exit など。知らせの文の中に入るだけで効かず、効いたと取り違える）なら、
     訳を出して None。"""
-    body = askflow.text_of(a, "--say", "知らせ")
+    body = orders.text_of(a, "--say", "知らせ")
     if body is not None and SAY_COMMAND.match(body.lstrip()):
         print("止めた: --say はコマンド（/model・/exit など）を送らない（知らせの文の中に入るだけで効かない）。モデル・effort を替えるなら会社の形を直して --move、"
               "部署を畳むなら --retire、PR の会話を閉じるなら dispatch を引数なしで打つ。確かめの画面（許可など）は持ち主が答える")

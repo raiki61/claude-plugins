@@ -27,18 +27,19 @@ import deptattrs
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
-    from kit import py311  # noqa: E402,F401 読むだけで版を確かめる
     from kit import filex  # noqa: E402
     from ports import chat, chat_proc  # noqa: E402
+    import windows  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
+    import wakenames  # noqa: E402
+    from nodes import keys, provision, refresh  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # 裏で走るので、古い Python でも会話を止めない。知らせは止まる前のフック（orders.py stop）が会話ごとに 1 回出す
     sys.exit(0)
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from nodes import keys
     from porttypes import Payload, Term
 
 for _s in (sys.stdout, sys.stderr):
@@ -61,9 +62,6 @@ class Running:
 def _typer(pane: str, h: Term, cwd: str, common: str, sid: str | None) -> Callable[[str], object]:
     """窓 pane に字を打つ口（refresh.reload_when_free の type_in）。keys.type_command で、打つ前に打った字と会話 sid の控えを
     属性 company.typed に書く（送られずに残った字を、wakenames.own_typed が人の打ちかけと見分ける）。"""
-    from nodes import keys, provision
-    import wakenames
-
     def record(text: str) -> None:
         provision.mark(cwd, gitx.root_of(common), {wakenames.TYPED: wakenames.typed_mark(sid, text)}, gitx)
     return lambda text: keys.type_command(pane, h, text, record)
@@ -78,14 +76,13 @@ def _common_if_reloadable(payload: Payload, cwd: str, attrs: deptattrs.Attrs, sa
     """読み直しを打ちうる会話の場所なら、git の共通の置き場。打たない場所か会話なら None。"""
     if not attrs.role or not placeattrs.own_talk(attrs, payload):
         return None   # 部署でない場所か、場所の属性の会話でない会話（入れ子の claude -p が部署の窓に読み直しを打たない）
-    from nodes import provision
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place or provision.desk_seat(place, common, attrs) and not same(attrs.pid):
         return None   # git の外か、窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
     return common
 
 
-def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running = Running(), hands: keys.Hands | None = None, now: Callable[[], float] = time.time) -> str | None:
+def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running = Running(), hands: keys.Hands = keys.Hands(), now: Callable[[], float] = time.time) -> str | None:
     """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。
     打ち先の窓は、/clear と同じく、窓の前のプロセスにこの会話が居ると確かめた窓だけ（会話の印と場所だけでは、前に居た会話や別の
     部署の会話の窓に打ちうる。c52730 の 5）。会話の処理の番号か、この会話の裏の処理へ attach した claude で確かめる。"""
@@ -94,15 +91,13 @@ def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running 
     common = _common_if_reloadable(payload, cwd, attrs, running.same)
     if not common:
         return None
-    from nodes import keys, provision, refresh   # 部署の会話だけが使う
     path = refresh.installed_file(running.plugin_root)   # 読み込んだこの版の置き場の、入れた物の控え
     if not path:
         return None
     pid, started = running.host()
     if not refresh.stale(refresh.newest_update(path, cwd), started, refresh.reloaded_at(attrs.value(refresh.ATTR), pid)):
         return None
-    import windows   # 替えるときだけ、窓を探す
-    hands = (hands or keys.Hands()).paced(1)
+    hands = hands.paced(1)
     h = hands.h
     assert hands.pause is not None   # paced が埋める
     try:
@@ -125,7 +120,6 @@ def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ)
     except Exception as e:  # フックの誤りで会話を止めない
         status = str(e)
     if status == "failed" or status not in (None, "sent", "busy", "typing", "clearing", "unseen"):
-        from nodes import refresh
         print(f"works-dispatch: 古い版のプラグインのまま動いている会話を替えられなかった（{status}。次のターンの終わりにもう一度見る。"
               f"手でなら {refresh.RELOAD}）", file=sys.stderr)
     return 0

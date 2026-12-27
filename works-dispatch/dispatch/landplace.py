@@ -76,7 +76,7 @@ def tell(name: str, text: str, config_path: str | None, ports: Ports, cwd: str) 
     """部署 name に返事の要らない知らせを --say と同じ口（says.say）で置く。(終わりの値, 出した行)。試験が差し替える。"""
     import contextlib
     import io
-    import says   # says は askflow を読み、askflow は入口の層で landplace より重いので、要るときだけ読む
+    import says   # says は orders を読み、orders は入口の層で landplace より重いので、要るときだけ読む
     out = io.StringIO()
     a = argparse.Namespace(say=name, text=text, brief=None, from_name="--land", from_account=None, dry_run=False, config=config_path)
     with contextlib.redirect_stdout(out):

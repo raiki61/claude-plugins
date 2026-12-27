@@ -13,7 +13,7 @@ from deptattrs import Attrs
 from .dispatch_cases import FakePorts, pr
 from .portstubs import swap
 import catchup_ask
-import askflow
+import orders
 from nodes import clean
 from ports import term
 from .lifecycle_cases import LifecycleWorld, run_main, line
@@ -79,14 +79,14 @@ class LifecycleDepartments(LifecycleWorld):
 
     @contextlib.contextmanager
     def asks_taken(self) -> Iterator[list[argparse.Namespace]]:
-        """部署に頼む口（askflow.ask）を、積んだと答える偽物に替える。頼まれた引数の並び。"""
+        """部署に頼む口（orders.ask）を、積んだと答える偽物に替える。頼まれた引数の並び。"""
         asked = []
 
         def ask(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
             asked.append(a)
             print(f"タスク番号 {a.ask_id} を部署「{a.ask}」に積んだ")
             return 0
-        with swap(askflow, "ask", askflow.ask)(ask):
+        with swap(orders, "ask", orders.ask)(ask):
             yield asked
 
     def test_asking_a_department_names_the_pr_and_writes_the_record(self) -> None:
@@ -121,7 +121,7 @@ class LifecycleDepartments(LifecycleWorld):
 
     def test_a_department_that_fails_to_take_the_ask_leaves_no_record(self) -> None:
         path, ports = self.owed_department()
-        with swap(askflow, "ask", askflow.ask)(lambda a, ports, cwd, task: (print("止めた: 名前が無い"), 1)[1]):
+        with swap(orders, "ask", orders.ask)(lambda a, ports, cwd, task: (print("止めた: 名前が無い"), 1)[1]):
             rc, out = run_main(self.cfg, ports)
         self.assertIn("部署に頼めなかった（終了の値 1。次の回で頼み直す）。--ask の出力:\n  止めた: 名前が無い", out)
         self.assertIsNone(catchup_ask.review_of(Attrs.of(self.g.worktree_attrs(path))))

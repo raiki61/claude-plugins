@@ -31,6 +31,7 @@ issue から始めるとき（入口の --issue）に、issue に結んだブラ
 
 from __future__ import annotations
 
+import argparse
 import os
 import pathlib
 import shutil
@@ -39,12 +40,14 @@ import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from kit import filex  # noqa: E402
+import config  # noqa: E402
 import deptattrs  # noqa: E402
+import ghx  # noqa: E402
 import gitx  # noqa: E402
-from ports import chat  # noqa: E402
+from ports import chat, term  # noqa: E402
+import jsonio  # noqa: E402
 
 if typing.TYPE_CHECKING:
-    import config
     from collections.abc import Container, Iterable, Mapping, Sequence
     from depttypes import AssignedRow, BranchRow, MainFollowed, MainLag, MovedSpot, PlaceRow, Prepared, TaskPlaceRow
     from gittypes import Git
@@ -81,14 +84,13 @@ def would(row: BranchRow, places: Sequence[Place]) -> str:
     return "reuse" if find(places, branch) else "create"
 
 
-def link_branch(repo: config.Repo, number: int, base: str, gh: Gh, env: Mapping[str, str] | None = None) -> list[str]:
+def link_branch(repo: config.Repo, number: int, base: str, gh: Gh = ghx, env: Mapping[str, str] | None = None) -> list[str]:
     """issue にブランチを結ぶ（GitHub に base からブランチを作る）。作った後に読み戻した、issue に結んだブランチの並びを返す。"""
     gh.issue_develop(repo.repo, number, base, env=env)
     return gh.issue_branches(repo.repo, number, env=env)
 
 
 def _copy(repo: config.Repo, path: str) -> list[str]:
-    import config
     notes = []
     for rel in repo.copy_files:
         src = os.path.join(config.copy_root(repo), rel)
@@ -151,21 +153,23 @@ class _Attempt:
             seen = find(h.worktrees(repo.source), self.branch)
         except (gitx.GitError, h.Error, OSError) as e:
             return self.failed(e)
-        if seen is None or not seen.get("workspace"):
-            from ports import term
-            return self.refused("／".join([*self.notes, f"作った後の読み戻しで、ブランチ {self.branch} の場所の作業場が {term.NAME} に見えない"]))
-        why = None
-        if not filex.same(seen["path"], made["path"]):
-            why = f"作った後の読み戻しで、ブランチ {self.branch} の場所が {seen['path']}（{made['path']} のはず）"
-        elif (branch := g.branch(made["path"])) != self.branch:
-            why = f"作った後の読み戻しで、{made['path']} のブランチが {branch}（{self.branch} のはず）"
-        elif not made.get("pane_id"):
-            why = "作業場のペインが返らなかった"
-        if why:
-            return self.refused("／".join([*self.notes, why]))
+        misses = _misses(made, seen, self.branch, g) or ([] if made.get("pane_id") else ["作業場のペインが返らなかった"])
+        if misses or seen is None:   # 場所が見えなければ _misses が訳を返している
+            return self.refused("／".join(self.notes + misses))
         self.out.update({"path": made["path"], "pane": made["pane_id"], "workspace": seen["workspace"], "status": "ready",
                          "detail": "／".join(self.notes) or None})
         return self.out
+
+
+def _misses(made: Opened, seen: Place | None, branch: str | None, g: Git) -> list[str]:
+    """読み戻した場所（seen。herdr の worktree の並びの 1 件か None）と git が、作った・開いた場所 made と合わない所の並び。"""
+    if seen is None or not seen.get("workspace"):
+        return [f"作った後の読み戻しで、ブランチ {branch} の場所の作業場が {term.NAME} に見えない"]
+    if not filex.same(seen["path"], made["path"]):
+        return [f"作った後の読み戻しで、ブランチ {branch} の場所が {seen['path']}（{made['path']} のはず）"]
+    if g.branch(made["path"]) != branch:
+        return [f"作った後の読み戻しで、{made['path']} のブランチが {g.branch(made['path'])}（{branch} のはず）"]
+    return []
 
 
 def _open_place(repo: config.Repo, attempt: _Attempt, branch: str, places: Iterable[Place], h: Term) -> Opened:
@@ -190,7 +194,7 @@ def _catch_up(path: str, row: PlaceRow, branch: str, g: Git, notes: list[str]) -
         notes.append(f"ブランチ {branch} にローカルにしか無い commit が有るので、origin の head へ fast-forward しなかった")
 
 
-def prepare(row: PlaceRow, repo: config.Repo, h: Term, g: Git = gitx) -> Prepared:
+def prepare(row: PlaceRow, repo: config.Repo, h: Term = term, g: Git = gitx) -> Prepared:
     branch = row.get("head")
     attempt = _Attempt(row["number"], branch)
     refused = _no_place(row, branch)
@@ -211,7 +215,7 @@ def prepare(row: PlaceRow, repo: config.Repo, h: Term, g: Git = gitx) -> Prepare
     return attempt.confirm(repo, made, h, g)
 
 
-def prepare_task(row: TaskPlaceRow, repo: config.Repo, default_branch: str | None, h: Term, g: Git = gitx) -> Prepared:
+def prepare_task(row: TaskPlaceRow, repo: config.Repo, default_branch: str | None, h: Term = term, g: Git = gitx) -> Prepared:
     """サブエージェント（入口の --task）の場所を用意する。row は {head: ブランチ, label: 作業の名前}。PR の場所と同じく、ブランチの場所が在れば開き直し、
     無ければ herdr に作らせる（置き場は herdr の worktrees.directory）。元の clone 自身がそのブランチを開いていれば branch_busy。
 
@@ -300,7 +304,7 @@ def big_text(rows: Sequence[tuple[str, int]]) -> str:
     return f"。会話の一時の置き場の大きい順: {'・'.join(shown)}（動いている会話の物は、その会話に消すよう頼む）" if shown else ""
 
 
-def reopen(source: str, path: str, name: str, h: Term) -> tuple[str | None, str | None]:
+def reopen(source: str, path: str, name: str, h: Term = term) -> tuple[str | None, str | None]:
     """閉じた部署の作業場（ペインを閉じると作業場も閉じる）を herdr に開き直し、(新しいペイン, 作業場) を返す。書く口（herdr の
     作業場）。開けなければ HerdrError。"""
     got = h.open_worktree(source, path, name)
@@ -449,10 +453,6 @@ def hide_claude_dir(source: str, g: Git = gitx) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    import argparse
-    import config
-    from ports import term
-    import jsonio
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan", required=True)
     ap.add_argument("--number", type=int, required=True)
@@ -463,7 +463,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     repo = config.pick_repo(config.load(a.config, os.environ), a.repo)
     rows: list[AssignedRow] = jsonio.load(a.plan)["plan"]
     row = next(r for r in rows if r["number"] == a.number and r["outcome"] == "assigned")
-    jsonio.dump({"provision": prepare(row, repo, term)}, a.out)
+    jsonio.dump({"provision": prepare(row, repo)}, a.out)
     return 0
 
 

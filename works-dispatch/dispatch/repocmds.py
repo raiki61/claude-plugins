@@ -6,10 +6,22 @@ from __future__ import annotations
 import os
 import typing
 
+import aftercalls
+import autoask
+import catchups
+import cleans
+import config
+import deptstart
+import landgate
+import landing
+import landorder
+import landtidy
+import rounds
 import routing
+import shapes
+from ports import chat
 
 if typing.TYPE_CHECKING:
-    import config
     import argparse
     from wiring import Ports
 
@@ -41,11 +53,9 @@ def options_task(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
     ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませるタスクのファイル")
     ap.add_argument("--base", help="--task と一緒に: ブランチを新しく作るときの元にする origin のブランチ（省けば既定のブランチ）")
-    from ports import chat
     ap.add_argument("--from-name", help=f"--task か --ask と一緒に: 呼んだ会話の名前（{chat.NAME} の中から走らせれば自分で探す）")
     ap.add_argument("--from-account", help="--task か --ask と一緒に: 呼んだ会話のアカウントの名（同上）")
-    from nodes import role
-    ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {role.DEFAULT}）")
+    ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {deptstart.DEFAULT_ROLE}）")
     ap.add_argument("--persistent", action="store_true",
                     help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
 
@@ -75,10 +85,8 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
     # --check は、[[repos]] が無ければ部署の回の前提だけを確かめる（_check）
     # --clean も部署の回と同じに決める（設定が無くても、--repo のパスか今いる場所の代表の clone の部署を片付ける）
     department = a.task is not None or a.land is not None or a.land_order is not None or a.clean
-    import config
     try:
         cfg = config.load(a.config, os.environ, missing_ok=department or a.check)
-        import shapes
         clone = shapes._clone_of(cfg, a.repo, ports) if a.check and cfg.repos else None
         repo = (shapes._department_repo(cfg, a.repo, ports, ports.cwd()) if department else
                 None if a.check and (not cfg.repos or clone) else config.pick_repo(cfg, a.repo))
@@ -131,7 +139,6 @@ def _land_order_entry(a: argparse.Namespace, ports: Ports, repo: config.Repo) ->
     """--land-order。終了の値を返す。"""
     if a.land is not None or a.task is not None or a.pr or a.issue is not None or a.clean or a.check:
         return routing.refused("--land-order はほかの入口（--land・--task・--pr・--issue・--clean・--check）と一緒に使えない")
-    import landorder
     return landorder.main(repo, a.land_order, ports, a.config)
 
 
@@ -139,16 +146,9 @@ def _land_entry(a: argparse.Namespace, ports: Ports, cfg: config.Config, repo: c
     """--land。終了の値を返す。"""
     if a.task is not None or a.pr or a.issue is not None or a.clean or a.check or a.no_second:
         return routing.refused("--land はほかの入口（--task・--pr・--issue・--clean・--check・--no-second）と一緒に使えない")
-    import cleans
-    import landtidy
     fold = landtidy.Fold(cfg, cleans._department_rows, cleans.DEPT_REASONS)
-    import autoask
-    import deptstart
     asks = autoask.AutoAsk(a, ports, deptstart._task)
-    import aftercalls
-    import landgate
     outer = landgate.Outer(ports, after=lambda rules, source, attrs, members=(): aftercalls.fire(rules, source, asks, attrs, members))
-    import landing
     return landing.main(landing.Request(repo, a.land, fold, a.config, a.keep_removal), outer, dry_run=a.dry_run)
 
 
@@ -163,12 +163,9 @@ def _repo_entry(a: argparse.Namespace, ports: Ports, cfg: config.Config, repo: c
     if a.task is not None:
         return _task_entry(a, ports, cfg, repo)
     if a.clean:
-        import cleans
         return cleans._clean(cfg, repo, a.apply, ports)
     if a.check:
         return _check_entry(ports, cfg, clone)
-    import catchups
-    import rounds
     return catchups._listing(rounds.Round(a, cfg, repo, ports))
 
 
@@ -178,14 +175,11 @@ def _task_entry(a: argparse.Namespace, ports: Ports, cfg: config.Config, repo: c
         return routing.refused("--task は --pr・--issue・--clean・--check・--no-second と一緒に使えない（1 回に 1 つの入口）")
     if not (a.task.strip() and a.branch and a.brief):
         return routing.refused("--task には、名前と --branch <ブランチ> と --brief <タスクのファイル> が要る")
-    import deptstart
-    import rounds
     return deptstart._task(rounds.Round(a, cfg, repo, ports))
 
 
 def _check_entry(ports: Ports, cfg: config.Config, clone: config.Repo | None) -> int:
     """--check の入口。"""
-    import shapes
     if clone and clone not in cfg.repos:
         # 設定の [[repos]] に無い代表の clone のパス。部署の回は [[repos]] 無しで立つので、その clone の部署の前提を確かめる
         # （2026-10-19 に works-factory の会社で「設定の repos に無い」で止まり、要らない [[repos]] を手で書いた）

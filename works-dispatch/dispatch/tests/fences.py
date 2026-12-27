@@ -27,9 +27,9 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # landgate.py は入口 dispatch.py の --land の流れ（landing.py）からゲートの段を分けた物で、ローカルの検証のコマンドを回す
 # calls.py は入口 dispatch.py の --call と --land の合図の流れを分けた物で、会社の形に書かれたツールのコマンドを回す
 # installed.py は入口 dispatch.py が前の版の置き場で打たれたとき、今入っている版の dispatch.py を起動する
-# askflow.py は入口 dispatch.py の --ask の流れを分けた物で、会社の形に書かれたタスクの検査（ask_check）のコマンドを回す
-# delivers.py は入口 dispatch.py の --deliver の流れを分けた物で、結果報告の検査（deliver_check）のコマンドを回す
-# says.py は入口 dispatch.py の --say と --note の流れを分けた物で、足しの検査（note_check）のコマンドを回す
+# orders.py は入口 dispatch.py の --ask の流れを分けた物で、会社の形に書かれたタスクの検査（ask_check）のコマンドを回す
+# delivers.py は入口 dispatch.py の --deliver の流れを orders.py から分けた物で、結果報告の検査（deliver_check）のコマンドを回す
+# says.py は入口 dispatch.py の --say と --note の流れを orders.py から分けた物で、足しの検査（note_check）のコマンドを回す
 # limit_hook.py は上限で止まった会話から切り離して --move を起動する（会話の子として待たない）
 # wake_check.py は待ち受けの入口 wake_hook.py から分けた、ターンの終わりの確かめ（checker）で、wake_spawn.py の回に渡す起動の口（subprocess.Popen）を既定の引数に持つ
 # wake_spawn.py は wake_hook.py から分けた物で、終わりと印した（--done）部署の会話から切り離して --retire を起動する（同じく、会話を止めるので
@@ -39,7 +39,7 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # wiring.py は入口の口の束（Ports）を組み立てる所で、始める前の確かめが作業場のシェルを起動して読む
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
 SUBPROCESS_OK = {"kit/cmdrun.py", "herdr.py", "herdr_argv.py", "gitx.py", "claudex.py", "ghx.py", "tierx.py", "dispatch.py", "landgate.py",
-                 "calls.py", "installed.py", "askflow.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
+                 "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
                  "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "apicmds.py"}
 # apicmds.py は dispatch.py の値を返す入口の部品を分けた物で、dispatch.py を別の処理として打つ（subprocess.run を既定の引数に持つ）
 # D4: 外のコマンドの既定の起動 cmdrun を import してよい所。cmdrun は subprocess を包んだだけなので、ここを見ないと subprocess の一覧の外から
@@ -144,10 +144,10 @@ def d2_no_sh(root: Root) -> list[str]:
 
 
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
-UPWARD = {"dispatch", "orders", "askflow", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
+UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "aftercalls", "treeasks", "move", "movestop", "movelaunch", "handoversteps", "movehold", "moverestart", "reorg", "desks", "autodesk", "retire", "retiresafe", "starts", "installed",
           "queuerun", "convos", "queues", "endings", "askedwork", "leftovers", "shaperole", "says", "posts", "nudges", "catchups", "catchup_depts", "catchup_judge", "catchup_sent", "catchup_busy", "catchup_stepback", "catchup_ask", "catchup_fold", "catchup_open", "catchup_tidy", "rounds", "deptstart", "deptbrief", "deptfind", "shapes", "inits",
-          "cleans", "deliver_find", "deliver_close", "deliver_reach", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "wake_wait", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "apicmds", "askcmds", "companycmds", "goalcmds", "movecmds", "placecmds", "startcmds", "viewcmds",
+          "cleans", "deliver_find", "deliver_close", "deliver_reach", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "apicmds", "askcmds", "companycmds", "goalcmds", "movecmds", "placecmds", "startcmds", "viewcmds",
           "roleshape", "roleseat", "roleopen", "rolesize", "treelines"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
 # - refresh・tree・sync が読むのは、役の名前と並べ方（role）・起動方法のフィールド（start.parse）で、どれも流れではなく

@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import typing
 
+import areas
+import goals
 import routing
 
 if typing.TYPE_CHECKING:
@@ -90,8 +92,6 @@ def _goal(a: argparse.Namespace, ports: Ports, which: str) -> object:
     if extra:
         return routing.refused(f"{'・'.join(extra)} は {which} と一緒に使えない")
     cwd = os.getcwd()
-    import areas
-    import goals
     return {"--goal": goals.add, "--goal-set": goals.change, "--goal-update": goals.note, "--goal-link": goals.link,
             "--goals": goals.show, "--area-add": areas.add, "--area-set": areas.change,
             "--area-link": areas.link, "--areas": areas.show, "--goal-move": areas.move}[which](a, ports, cwd)

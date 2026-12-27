@@ -1,4 +1,4 @@
-"""部署の会話と待ち受けの様子を見て、止まった会話を起動し直す部品。頼む（askflow.py）・知らせる（says.py）・催促する（nudges.py）・
+"""部署の会話と待ち受けの様子を見て、止まった会話を起動し直す部品。頼む（orders.py）・知らせる（says.py）・催促する（nudges.py）・
 結果報告する（delivers.py）・部署を移す（movelaunch.py・movehold.py）の流れが共に使う。
 
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。

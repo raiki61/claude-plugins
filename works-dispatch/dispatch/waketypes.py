@@ -172,7 +172,7 @@ class CompactExtra(TurnMark, total=False):
 
 
 class WakeOut(typing.Protocol):
-    """会話を再開させる字の書き先（標準エラーと wake_wait.WithRole）。"""
+    """会話を再開させる字の書き先（標準エラーと wake_hook.WithRole）。"""
 
     def write(self, text: str, /) -> object: ...
 

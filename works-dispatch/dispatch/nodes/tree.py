@@ -446,7 +446,7 @@ def contacts(company: Company, shape: Shape) -> Company:
     する形（ITIL のサービスデスク）に当たる。受ける仕事ごとの宛先は働きごとに宛先を分ける形（RFC 2142）に当たる。
     宛先の決まりは deliver_target.find_target と同じ: always の受け持ちと、頼まれたときだけ立てる受け持ち（until-idle・per-ask）は部署の名前（＝受け持ちの名前。役を足す
     フックが同じ名前で結ぶ）で宛て、always の受け持ちの部署がまだ立っていなければ役で宛てて --task に受け持ちの名前を添える（その名前で立つ）。役の無い受け持ちは役で宛てて --task に
-    部署の名前を添える。立てるときはブランチ（--branch）も要る（askflow.ask）。依頼元（属性 company.boss）は結果報告の返し先で、ここでは使わない。"""
+    部署の名前を添える。立てるときはブランチ（--branch）も要る（orders.ask）。依頼元（属性 company.boss）は結果報告の返し先で、ここでは使わない。"""
     plain = company["name"]
     named = {d["attrs"].name for d in company["departments"]}
     for s in company["skills"]:

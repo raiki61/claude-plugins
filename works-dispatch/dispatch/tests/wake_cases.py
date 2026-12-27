@@ -10,11 +10,12 @@ import subprocess
 import sys
 import time
 import typing
+from unittest import mock
 
 from deptattrs import Attrs
 from . import fakegit
 from .worlds import FlowWorld, Steps
-import askflow
+import orders
 import asknew
 import askboss
 import queuecmds
@@ -25,7 +26,6 @@ import role_hook
 import wake_check
 import wake_handoff
 import wake_hook
-import wake_wait
 import wake_move
 import wake_vacant
 import wake_warm
@@ -173,8 +173,8 @@ class HookBase(Steps):
         self.src = self.g.source
         self.place = self.g.add_worktree(str(d / "dept"), "dept/a", "main")
         self.repos = fakegit.Repos(self.g)   # フックの git の口（ほかの会社の clone を足せる）
-        fakegit.wire(self, self.repos, wake_hook, wake_wait, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact, wake_knot, wake_spawn,
-                     role_hook, askflow, asknew, askboss, queuecmds, stops)
+        fakegit.wire(self, self.repos, wake_hook, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact, wake_knot, wake_spawn,
+                     role_hook, orders, asknew, askboss, queuecmds, stops)
         self.inbox = deliver.inbox_of(given(self.g.common_dir(self.src)))
         self.env = {"WORKS_DISPATCH_CONFIG": "/none/c.toml", "TMPDIR": scratch()}   # 会話に足した役の文の控え（role_hook.seen_path）の置き場
         quiet = swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: (None, "試験では部品に聞かない"))   # 決まった数で動く

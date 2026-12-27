@@ -1,5 +1,5 @@
 """タスクの自分の状態の決まり: どの行がタスクを閉じるか（closing）、本物の結果報告の行か（is_report）、開いているか（is_open）。
---todo（ledger.build）・待ち受けとフック（closed_ids・open_asks）・コマンドの止める確かめ（askflow.py）が、この 1 か所を読む。
+--todo（ledger.build）・待ち受けとフック（closed_ids・open_asks）・コマンドの止める確かめ（orders.py）が、この 1 か所を読む。
 前は同じ条件が 3〜6 か所に写されて少しずつ違った（設計 docs/specs/2026-12-06-task-core-design.md の 1）。"""
 
 from __future__ import annotations

@@ -178,7 +178,7 @@ class FlowFallen(FlowWorld):
 
     def test_exited_line_on_the_screen_counts_as_fallen(self) -> None:
         # Windows では前のプロセスを見る口が当てにならないので、画面の「Session … has exited.」でも見分ける
-        askflow = __import__("askflow")
+        orders = __import__("orders")
         self.ports.term.screen = "Session d has exited.\nPS C:\\w> "
         dept: SeenDept = {"panes": [dept_pane(self.window, agent="claude")]}
         self.assertIsNone(convos.live_window(dept, self.ports))

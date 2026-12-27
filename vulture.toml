@@ -19,8 +19,6 @@ ignore_names = [
     "whitespace", "commenters", "whitespace_split", "dont_write_bytecode", "daemon_threads",
     # 呼べる物の型（typing.Protocol）が持つ、呼びの形。名前でなく呼び f(...) で使う（works-dispatch/dispatch/kit/cmdrun.py の Runner など）
     "__call__",
-    # モジュールの属性の引きに Python が呼ぶ関数（PEP 562。works-dispatch/dispatch/ports.py が、口のアダプタを初めて引かれたときに読む）
-    "__getattr__",
     # モジュールの型の差し替え（gates/hooks/coldread_facade.py の _Entry。読むのは Python の属性の引き）
     "__class__",
     # ツール ci-watch（会社の形の [[roles.tools]]）の tests/ci-watch.py が呼ぶ。置き場は tests/ だが試験でなく本番のツール

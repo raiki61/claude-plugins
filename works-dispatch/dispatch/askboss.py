@@ -1,5 +1,5 @@
 """依頼元（boss）と親のタスク（cause）を決める部品。部署の属性と、ログの行の依頼元の鍵（`BOSS_KEYS`・`BOSS_FIELDS`）・渡された依頼元を借りる
-（`lent_boss`・`desk_boss`）・打った場所が受けているタスクとその依頼元（`cause_of`・`cause_boss_of`）。--ask の段の並び（askflow.py）は持たない。
+（`lent_boss`・`desk_boss`）・打った場所が受けているタスクとその依頼元（`cause_of`・`cause_boss_of`）。--ask の段の並び（orders.py）は持たない。
 
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。
 """

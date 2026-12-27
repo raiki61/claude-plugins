@@ -7,7 +7,7 @@ docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・7・8。
 - タスクを取る操作（claim・heartbeat・release）の錠と書き: 錠（claims/<タスク番号>.lock）の中でログを読み直し、答えを芯の
   taskcore/claim.py に聞いて、claim の行を足す。
 
-トークンは api_tokens.py が持つ（ここは、値から引いた名前だけを受け取る）。流れの入口（askflow など）は import しない。ask・note・settle の 3 つの関数と、タスク番号から受けた会社と頼んだ会社の受信箱を引く
+トークンは api_tokens.py が持つ（ここは、値から引いた名前だけを受け取る）。流れの入口（orders など）は import しない。ask・note・settle の 3 つの関数と、タスク番号から受けた会社と頼んだ会社の受信箱を引く
 inbox_for を受け取って呼ぶ（設計の 8。分けたときは、この 4 つを差し替えれば会社の形の無い使い方ができる）。
 """
 

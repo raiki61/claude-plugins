@@ -19,7 +19,6 @@ import typing
 
 from kit import filex, timex
 import api_core
-import routing
 from taskcore import claim as C
 
 if typing.TYPE_CHECKING:
@@ -28,7 +27,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
 
-SCOPES = routing.TOKEN_SCOPES       # 範囲。後ろほど広い（owner は ask に加えて持ち主の問いを閉じられる）
+SCOPES = ("read", "ask", "owner")   # 範囲。後ろほど広い（owner は ask に加えて持ち主の問いを閉じられる）
 PAGE = "board"                      # --board のページの使い捨ての鍵（page_token）の名前。トークンの名前には使えない
 
 

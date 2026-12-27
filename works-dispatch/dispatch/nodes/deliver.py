@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """deliver ノード: 依頼と結果報告（会社の形の設計 4.5・4.10 の 3・9.2）の中身。宛先と依頼元の窓を決め、要約の項目を確かめ、受信箱に
-記録を残し、会話に渡す 1 行を作る（窓には打たず、ログの知らせとして待ち受けが渡す）。流れ（どの順に呼ぶか）は askflow.py が持つ。
+記録を残し、会話に渡す 1 行を作る（窓には打たず、ログの知らせとして待ち受けが渡す）。流れ（どの順に呼ぶか）は orders.py が持つ。
 宛先と依頼元の窓の決め方は deliver_target.py、タスクと要約の書式（頭書き・書き方の文・要約の項目の読みと検査）は deliver_front.py、
 受信箱と台帳の読み書きは inboxio.py、頭書きの無い古い物の読みは deliver_legacy.py に分けた（このファイルは部署の属性の読み書き・結果報告の検査・
 会話に渡す 1 行・Stop フックの判定を持ち、分けた名前を呼ぶ側のため読み直して出す）。
@@ -159,7 +159,7 @@ def child_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
 def gate(command: str, place: str, payload: Mapping[str, object], runner: ShellRun) -> tuple[int, str]:
     """結果報告の検査。command（シェルの字）を place（部署の作業場のルート）で走らせ、payload（role・ask・boss・branch・place・items・open・summary・
     version。boss は返し先の依頼元の名前で、--handover で移した依頼元は後継に読み替えた後の物）を JSON で標準入力に渡す。(終了の値, 標準出力と標準エラーの終わりの GATE_TAIL 行)。0 なら通った、0 以外なら送らない。
-    runner は subprocess.run（このノードは subprocess を持たないので、流れの askflow.py が渡す）。"""
+    runner は subprocess.run（このノードは subprocess を持たないので、流れの orders.py が渡す）。"""
     p = runner(command, shell=True, cwd=place, input=json.dumps(payload, ensure_ascii=False), capture_output=True,
                text=True, encoding="utf-8", errors="replace", env=child_env())
     both = (p.stdout or "") + (p.stderr or "")
@@ -185,7 +185,7 @@ def flat(text: str) -> str:
 # ---- 会話に渡す 1 行（ログの知らせの文） ----
 
 def deliver_command(run: str) -> str:
-    """run は dispatch.py を起動する字（引用符付きの Python と dispatch.py のパス。installed.RUN）。"""
+    """run は dispatch.py を起動する字（引用符付きの Python と dispatch.py のパス。roster.RUN）。"""
     return f"{run} --deliver <要約のファイル>"
 
 
