@@ -13,7 +13,7 @@ import wakenames
 # 会話の記録の中で、待ち受けが渡した文を見分ける印（試験 test_rentfx が、今の文に含まれることを確かめる）
 ASK_MARK = "good time to compact"                      # compact の焦点の問い（wake_compact.CONSULT_TEXT。前の版のターンの終わりの問いも同じ字を持つ）
 PING_HEAD = "keepalive"                                # keepalive の文の頭（rolelaunch.KEEPALIVE_TEXT。10-23 の版は「（keepalive: …」）
-JUDGED_MARK = "費用の判断で会話を compact した"         # 部品の判断で打った compact の後の続き（wake_compact.compact_turn）
+JUDGED_MARK = "費用の判断で会話を compact した"         # 部品の判断で打った compact の後の続き（wake_compact._resumed）
 CUT_MARK = "区切り〔--compact〕で会話を compact した"   # 区切りで打った compact の後の続き（同じ）
 MARKS = (ASK_MARK, PING_HEAD, JUDGED_MARK, CUT_MARK)
 

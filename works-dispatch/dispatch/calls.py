@@ -268,7 +268,7 @@ def annotate(companies, settings, g):
     会社の形の役を読んで外した物（roleload.load の problems）を problems に足す。"""
     for c in companies:
         common = g.common_dir(c["root"])
-        inbox = c["inbox"] = deliver.inbox_of(common) if common else None
+        inbox = deliver.inbox_of(common) if common else None
         info = tree.read_info(c["root"], settings, g)
         shape = roleload.load(info["path"], info["text"])
         # 会社の形の役で外した物（回す先の無いツールなど）も注記に出す。外しただけでは --land の合図が黙って呼ばれなくなるため
@@ -276,6 +276,7 @@ def annotate(companies, settings, g):
         records = deliver.records(inbox) if inbox else []
         c["tools"] = _tool_rows(shape, c.get("skills", []), records)
         tree.contacts(c, shape)   # 受ける仕事ごとの宛て方と窓口
+        c["inbox"] = inbox
         now = time.time()
         c["health"] = (health.inbox_notes(inbox, now) + health.due(c["skills"], records, now)
                        + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now) if common else []))

@@ -1,6 +1,6 @@
 # 借りるか買うかの部品が効いたかの集計（`--rent-effect`）
 
-借りるか買うかの部品（rent-or-buy。keepalive を送り続けるか止めるか、compact を打つかを費用で決める部品）が、費用を下げたかを、毎回同じ数え方で出すための定義。打つ人と、数え方を直す人向け。数え方は `dispatch/rentfx.py` に在り、変えるときはこの文書も直す。パスは works-dispatch のフォルダからの物。
+借りるか買うかの部品（rent-or-buy。keepalive を送り続けるか止めるか、compact を打つかを費用で決める部品）が、費用を下げたかを、毎回同じ数え方で出すための定義。打つ人と、数え方を直す人向け。数え方は、会話 1 つの測りが `dispatch/renttalk.py`、期間の全部の会話のまとめが `dispatch/rentfx.py` に在り、変えるときはこの文書も直す。パスは works-dispatch のフォルダからの物。
 
 この文書の言葉:
 - 部署: works-dispatch が仕事ごとに立てる、役を持った Claude Code の会話（README の冒頭）。待ち受けは、部署の会話の外で動き、会話が止まっている間に文を送るフック（`dispatch/wake_hook.py`）。
@@ -35,7 +35,7 @@ python3 dispatch/dispatch.py --rent-effect [--since 2026-10-24T00:00:00Z] [--unt
 
 ## 見分け方
 
-会話の記録（Claude Code が書く、会話ごとの JSON Lines。`dispatch/claudex_talk.py` の `talk_events` が、要求・ターンを始めた文・compact の出来事に読み替える）の、ターンを始めた文に、次の印を探す（`rentfx.py` の定数。`dispatch/tests/test_rentfx.py` の `Marks` が、今の待ち受けの文に含まれることを確かめる）。探す字は括弧の中。
+会話の記録（Claude Code が書く、会話ごとの JSON Lines。`dispatch/claudex_talk.py` の `talk_events` が、要求・ターンを始めた文・compact の出来事に読み替える）の、ターンを始めた文に、次の印を探す（`renttalk.py` の定数。`dispatch/tests/test_rentfx.py` の `Marks` が、今の待ち受けの文に含まれることを確かめる）。探す字は括弧の中。
 - `ASK_MARK`（`good time to compact`）: 問いのターン。
 - `PING_HEAD`（`keepalive`）: 文の頭（頭の「（」を除く）が keepalive なら keepalive のターン。今の文は `keepalive ping, no action needed. …` で始まる（10-23 の版は `（keepalive: …` と括弧付きで始まったので、「（」を除いて見る）。
 - `JUDGED_MARK`（`費用の判断で会話を compact した`）: 部品の判断で打った compact の後の続きの文。その文の直前の compact 1 回が、部品の判断の物。

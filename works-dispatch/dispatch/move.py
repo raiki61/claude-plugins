@@ -132,14 +132,14 @@ def _living_at(account, sessions_, companies):
             if d["attrs"].get("account") == account and d["attrs"].get("role") and d["attrs"].get("name") in alive]
 
 
-def _moved_lines(account, done):
-    """--move --from の結末 done（宛先 → 終了の値）を報告する行と、移せなかった宛先の並び。"""
+def _moved_lines(account, count, done):
+    """--move --from で当たった count 件の会話の結末 done（宛先 → 終了の値）を報告する行と、移せなかった宛先の並び。"""
     kinds = (("今移した", (0,)), ("ターンの終わりに移すよう予約した", (movelaunch.NOT_NOW,)),
              ("もうほかのアカウントに居るので触らなかった", (GONE,)))
     lines = [f"{what}: {'、'.join(t for t, rc in done.items() if rc in codes)}" for what, codes in kinds
              if any(rc in codes for rc in done.values())]
     bad = [t for t, rc in done.items() if rc not in (0, movelaunch.NOT_NOW, GONE)]
-    return [f"アカウント {account} の {len(done)} 件の会話:"] + lines + ([f"移せなかった: {'、'.join(bad)}"] if bad else []), bad
+    return [f"アカウント {account} の {count} 件の会話:"] + lines + ([f"移せなかった: {'、'.join(bad)}"] if bad else []), bad
 
 
 def move_from(a, ports, cwd, task):
@@ -169,7 +169,7 @@ def move_from(a, ports, cwd, task):
         except Exception as e:   # noqa: BLE001  1 つの会話で落ちても、ほかの会話は移す
             print(f"{target}: 移せなかった（{type(e).__name__}: {e}）")
             done[target] = 1
-    lines, bad = _moved_lines(a.move_from, done)
+    lines, bad = _moved_lines(a.move_from, len(targets), done)
     print("\n".join(lines))
     return 1 if bad else 0
 
