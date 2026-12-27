@@ -1,5 +1,5 @@
 """部署と窓口を起動するときの設定を組み立てる。起動の旗（model・effort・account）・起動したときの字（launch_key）・--settings に渡す設定・
-keepalive と自動の compact の線・設定のファイルの書き込み。役の項目を読む所は roleload.py、役の名前や受け持ちの引き方は nodes/role.py。
+keepalive と自動の compact の線・設定のファイルの書き込み・フォルダの信頼の印の写し（distrust）。役の項目を読む所は roleload.py、役の名前や受け持ちの引き方は nodes/role.py。
 role ノードから分けた（フィールドの一覧は nodes/role.py の説明）。
 """
 

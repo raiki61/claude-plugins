@@ -295,7 +295,8 @@ def compact_turn(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands = keys.Ha
 
 def _press_compact(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, state: wakestate.CompactNote) -> Verdict | None:
     """区切りと印した会話の窓に /compact を打ち、打てたかをログに残して、check が返す物を決める。打てなければ、会話が付けた印なら訳を添えて
-    会話を起動し、費用の判断が付けた印（state.judged）なら起動しない。"""
+    会話を起動し、費用の判断が付けた印（state.judged）なら起動しない。会話が裏の処理の知らせで動き出していたら、会話が付けた印は残して次の
+    ターンの終わりに試し直す。"""
     got = turn.got
     still = still_since(chat_talk.transcript(turn.payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
     why = compact_now(turn, attrs, hands, still)

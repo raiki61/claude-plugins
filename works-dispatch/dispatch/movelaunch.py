@@ -41,7 +41,7 @@ from nodes import accounts, deliver, launch, provision, role, wake  # noqa: E402
 if typing.TYPE_CHECKING:
     from asktypes import StartDept
     from collections.abc import Sequence
-    from companytypes import Department, Role
+    from companytypes import Department
     from depttypes import PaneResult
     from movetypes import CompanyRoot
     from roster import Survey
@@ -265,38 +265,51 @@ def _move_desk(command: Command, survey: Survey, target: movestop.Target, order:
     held = talk.exit_held()
     if held:
         return held
-    the_role, _ = shaperole.shape_role(root, survey.settings, attrs.role or "", ports.git)
-    conf, warn = _desk_conf(root, the_role, attrs, ports)
-    key = None if warn else rolelaunch.launch_key(the_role)   # 設定を書けなければ、起動した値を知らないと見る
-    model, effort = rolelaunch.desk_flags(the_role)
-    untrusted = rolelaunch.distrust(ports, {"name": acc.name, "config_dir": acc.config_dir}, root, root, cfg.accounts)
-    distrust = untrusted and f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{untrusted}）"
+    ready = _desk_ready(command, survey, target, acc, folder)
     ended = talk.end()
     if ended.refused:
         return ended.refused
     # 前の会話は終わった。起動する値を書き、待ち受けと区切りの印を外す
-    target.mark({wakenames.LAUNCHED: key, wakenames.LAUNCHING: "1",
+    target.mark({wakenames.LAUNCHED: ready.key, wakenames.LAUNCHING: "1",
                  wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
                  wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: order.hold}, ports)
     handoff, settle_handoff = movetext.handoff(folder)
-    told = launch.Talk(attrs.name or "窓口", conf, movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why)
-                       + movetext.shells_said(ended.shells) + handoff, model=model, effort=effort)
+    text = movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + movetext.shells_said(ended.shells) + handoff
+    told = launch.Talk(attrs.name or "窓口", ready.conf, text, model=ready.model, effort=ready.effort)
     got = launch.start_named(acc.command, talk.pane, told, ports.term)
     if got["status"] == "ready":
         settle_handoff()
-        return 0, "。".join(x for x in (warn, distrust, movetext.shells_said(ended.shells).strip()) if x) or None
-    back = _desk_back(talk, talk.way_back(ended.exited, talk.target.attrs.session, acc.command), got, key)
-    return 1, "。".join(x for x in (got["detail"] or got["status"], distrust, back) if x)
+        return 0, "。".join(x for x in (ready.warn, ready.distrust, movetext.shells_said(ended.shells).strip()) if x) or None
+    back = _desk_back(talk, talk.way_back(ended.exited, talk.target.attrs.session, acc.command), got, ready.key)
+    return 1, "。".join(x for x in (got["detail"] or got["status"], ready.distrust, back) if x)
 
 
-def _desk_conf(root: str, the_role: Role | None, attrs: deptattrs.Attrs, ports: Ports) -> tuple[str | None, str | None]:
-    """窓口の役の起動の設定を書く。(設定のファイル。役に設定が無いか書けなければ None, 書けなかった訳か None)。"""
-    folder = ports.git.git_dir(root)
-    assert folder is not None   # 呼ぶ側（_move_desk）が、git の場所を読めない clone を先に断る
+@dataclasses.dataclass(frozen=True)
+class _DeskReady:
+    """窓口の新しい会話を起動する値。conf は役の設定のファイル、key は起動する設定の字（書けなければ、起動した値を知らないと見て None）、
+    warn と distrust は、設定と信頼の印を書けなかった訳。"""
+    conf: str | None
+    key: str | None
+    model: str | None
+    effort: str | None
+    warn: str | None
+    distrust: str | None
+
+
+def _desk_ready(command: Command, survey: Survey, target: movestop.Target, acc: config.Account, folder: str) -> _DeskReady:
+    """前の会話を終える前にする用意。窓口の役の設定を代表の clone の git ディレクトリ folder に書き、移る先のアカウント acc に信頼の印を写す。"""
+    ports, root, role_name = command.ports, target.root, target.attrs.role
+    the_role, _ = shaperole.shape_role(root, survey.settings, role_name or "", ports.git)
+    conf = warn = None
     try:
-        return rolelaunch.write_desk_settings(folder, the_role), None
+        conf = rolelaunch.write_desk_settings(folder, the_role)
     except (gitx.GitError, OSError, TypeError) as e:
-        return None, f"役 {attrs.role} の設定を書けなかったので、役の設定なしで起動した（{e}）"
+        warn = f"役 {role_name} の設定を書けなかったので、役の設定なしで起動した（{e}）"
+    key = None if warn else rolelaunch.launch_key(the_role)
+    model, effort = rolelaunch.desk_flags(the_role)
+    untrusted = rolelaunch.distrust(ports, {"name": acc.name, "config_dir": acc.config_dir}, root, root, _config(survey).accounts)
+    distrust = untrusted and f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{untrusted}）"
+    return _DeskReady(conf, key, model, effort, warn, distrust)
 
 
 def _desk_back(talk: movestop.DeskTalk, back_command: str, got: PaneResult, key: str | None) -> str:

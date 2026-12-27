@@ -343,6 +343,15 @@ class _Derived:
             return _Event(self.tree[i][2], COMPLETED, f"{i}:{COMPLETED}")
         return None
 
+    def _group_titles(self) -> dict[str, str | None]:
+        """タスク番号 → お知らせの束ねの題。目標に結んだタスクはその目標の一番上の題（閉じた目標でも使う）、無ければ領域の題。"""
+        titles = {i: self.areas[a]["title"] for i, a in self.area_of.items() if a in self.areas}
+        for i, g in self.owner.items():
+            top = self.goals.get(G.top_of(self.goals, g))
+            if top and top["title"]:
+                titles[i] = top["title"]
+        return titles
+
     def inbox(self, now: float, gist: Callable[[str], str | None]) -> list[InboxItem]:
         """お知らせ（設計 docs/specs/2026-12-06-board-look-design.md の 10）: ページが 1 度だけ知らせる物と同じ、回答待ち（自分の状態）と完了（木の
         全部が終わった物）の出来事のうち、INBOX_DAYS 日より新しい物を新しい順に INBOX_LIMIT 件。各々 {"key", "kind"（input_required か completed）, "id",
@@ -350,9 +359,7 @@ class _Derived:
         理由、完了は結果報告の結論の 1 行。どちらも空白を詰めて GIST_MAX 字まで。無ければ None）}。key は、同じ出来事なら作り直しても変わらない
         字で、ページが既読と済みを覚える鍵（回答待ちは一番新しい開いた問いの id を足すので、答えた後に届いた新しい問いは別のお知らせになる）。
         gist は結果報告のファイルのパス → 結論の 1 行（I/O は呼ぶ側）。"""
-        # 束ねの題（group）は、目標に結んだタスクはその目標の一番上の題（閉じた目標でも使う）、ほかは領域の題
-        group = {i: self.areas[a]["title"] for i, a in self.area_of.items() if a in self.areas}
-        group |= {i: title for i, g in self.owner.items() if (top := G.top_of(self.goals, g)) in self.goals and (title := self.goals[top]["title"])}
+        group = self._group_titles()
         out: list[InboxItem] = []
         for i, t in self.tasks.items():
             e = self._event(i)
