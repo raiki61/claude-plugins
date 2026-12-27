@@ -322,6 +322,14 @@ expect_output 0 "OK" "changemap: 変更の地図の部品の回帰（unittest。
 # GitHub にも git にも VS Code にも触らない。VS Code の CLI は差し替え、置き場と設定は一時の階層に書く
 expect_output 0 "OK" "catchup_html: フィールドの検査・雛形への差し込み・index の組み直し・socket の選び方・Machine の設定の足し方・PR の材料のターンと止めているもの・--render の出力・雛形の作り（unittest）" \
     "$PY_BIN" "$ROOT/tests/catchup-html-suite.py"
+# ページを DOM の実装 jsdom で本当に描き、押したときの振る舞いまで見る。jsdom は CI がどの OS にも入れる。ローカルに無ければ見送りにし、
+# CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（jsdom）として赤にする（スキルの説明のチェックの pyyaml と同じ形）
+if "$PY_BIN" "$ROOT/tests/catchup-dom-suite.py" --has-jsdom; then
+    expect_output 0 "OK" "catchup のページ: 材料ごとのセクション・図の 7 つの形・押したときの札とコードの窓・差分の切り替えと畳み・発言の無害化・目次の開閉（unittest。jsdom で描く）" \
+        "$PY_BIN" "$ROOT/tests/catchup-dom-suite.py"
+else
+    skip_check "catchup のページを描く試験" "jsdom: DOM の実装（npm の jsdom）がローカルに無い（CI はどの OS にも入れる）"
+fi
 
 scope
 # ---- scripts/spread-plugins.py: 会社の形の役「配布」のツール（全アカウントに配る） ----
