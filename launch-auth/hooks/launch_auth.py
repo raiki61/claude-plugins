@@ -41,10 +41,10 @@ import posixpath
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 import time
 
+import kit
 from vendor import claude_auth
 
 NAME = "launch-auth"
@@ -95,22 +95,15 @@ def _declared(program, script):
 
 def _entries(manifest):
     """plugin.json の metadata の launchers のうち、dict の物の並び。読めない・形が違えば空。"""
-    try:
-        with open(manifest, encoding="utf-8") as f:
-            entries = (json.load(f).get("metadata") or {}).get(DECLARE)
-    except (OSError, ValueError, AttributeError):
-        return []
+    metadata = kit.read_dict(manifest).get("metadata")
+    entries = metadata.get(DECLARE) if isinstance(metadata, dict) else None
     return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
 
 
 def launchers(env):
     """入れたプラグイン（設定のフォルダの installed_plugins.json の installPath）が宣言する (プログラム, 起動スクリプト) の集まり。
     プログラムが中継にしてよい名前でない物は外す。"""
-    try:
-        with open(pathlib.Path(claude_auth.config_dir(env)).joinpath(*INSTALLED), encoding="utf-8") as f:
-            plugins = json.load(f).get("plugins") or {}
-    except (OSError, ValueError, AttributeError):
-        return set()
+    plugins = kit.read_dict(pathlib.Path(claude_auth.config_dir(env)).joinpath(*INSTALLED)).get("plugins")
     found = set()
     for installs in plugins.values() if isinstance(plugins, dict) else ():
         for install in installs if isinstance(installs, list) else ():
@@ -126,35 +119,6 @@ def launchers(env):
 def programs(env):
     """入れたプラグインの宣言にある、中継にしてよいプログラムの名前の集まり。"""
     return {p for p, _ in launchers(env)}
-
-
-def _bash_path(path, nt=None):
-    """Windows の path（C:\\Users\\…）を Git Bash の PATH に書ける形（/c/Users/…）に直す。ほかの OS ではそのまま。"""
-    nt = os.name == "nt" if nt is None else nt
-    if not nt:
-        return path
-    path = path.replace("\\", "/")
-    m = re.match(r"([A-Za-z]):(/.*)?$", path)
-    return "/%s%s" % (m.group(1).lower(), m.group(2) or "") if m else path
-
-
-def _native_path(path, nt=None):
-    """_bash_path の逆。Git Bash の形（/c/Users/…）を Windows の path（C:/Users/…）に直す。ほかの OS ではそのまま。"""
-    nt = os.name == "nt" if nt is None else nt
-    m = re.match(r"/([A-Za-z])(/.*)?$", path) if nt else None
-    return "%s:%s" % (m.group(1).upper(), m.group(2) or "/") if m else path
-
-
-def _write(path, text):
-    """別の会話が同じ時に読んでも半端な中身を見せないよう、横に書いてから置き換える。"""
-    tmp = path.with_name(".%s.%d" % (path.name, os.getpid()))
-    try:
-        tmp.write_text(text, encoding="utf-8", newline="\n")
-        tmp.chmod(0o755)
-        os.replace(tmp, path)
-    finally:
-        with contextlib.suppress(OSError):   # 置き換えられなかった横の書きかけを残さない
-            tmp.unlink()
 
 
 def _session_id(hook):
@@ -202,9 +166,9 @@ def _put(bindir, names):
     あるので、1 つの中継の誤りで、ほかの中継と PATH の行を止めない。"""
     for name in names:
         try:
-            _write(bindir / name, SHIM.format(
-                program=name, runner=shlex.quote(_bash_path(str(HERE / "run-python.sh"))),
-                source=shlex.quote(_bash_path(str(HERE / "launch_auth.py")))))
+            kit.replace(bindir / name, SHIM.format(
+                program=name, runner=shlex.quote(kit.bash_path(str(HERE / "run-python.sh"))),
+                source=shlex.quote(kit.bash_path(str(HERE / "launch_auth.py")))), 0o755)
         except OSError as e:   # Windows で別の会話が打っている中継は置き換えられない。前の中身のまま使う
             sys.stderr.write("%s: %s の中継を書き直せなかった（%s）\n" % (NAME, name, e))
 
@@ -222,7 +186,7 @@ def _stale(shim):
         if line.startswith("src="):
             with contextlib.suppress(ValueError):
                 words = shlex.split(line[len("src="):])
-                return len(words) != 1 or not os.path.isfile(_native_path(words[0]))
+                return len(words) != 1 or not os.path.isfile(kit.native_path(words[0]))
     return True
 
 
@@ -244,8 +208,8 @@ def _mend(data, declared):
 
 def _direct(program):
     """中継を通さずに、中継と同じ入口を直に打つ形（`<プログラム> <ファイル> …` の頭の <プログラム> と替える字）。"""
-    return "bash %s %s run %s" % (shlex.quote(_bash_path(str(HERE / "run-python.sh"))),
-                                  shlex.quote(_bash_path(str(HERE / "launch_auth.py"))), program)
+    return "bash %s %s run %s" % (shlex.quote(kit.bash_path(str(HERE / "run-python.sh"))),
+                                  shlex.quote(kit.bash_path(str(HERE / "launch_auth.py"))), program)
 
 
 def session(env, hook=None):
@@ -257,7 +221,7 @@ def session(env, hook=None):
     if not names:
         return []
     bindir = pathlib.Path(data) / BIN
-    shim_bin = _bash_path(str(bindir))
+    shim_bin = kit.bash_path(str(bindir))
     try:
         bindir.mkdir(parents=True, exist_ok=True)
     except OSError as e:
@@ -265,11 +229,8 @@ def session(env, hook=None):
         return []
     _place(bindir, names)
     try:
-        line = 'export PATH=%s":$PATH"\n' % shlex.quote(shim_bin)
-        with open(env_file, "a+", encoding="utf-8") as f:   # ほかのフックの行を消さないよう足す。同じ会話の再開で二度書かない
-            f.seek(0)
-            if line not in f.read():
-                f.write(line)
+        # ほかのフックの行を消さないよう足す。同じ会話の再開で二度書かない
+        kit.append_once(env_file, 'export PATH=%s":$PATH"\n' % shlex.quote(shim_bin))
     except OSError as e:
         sys.stderr.write("%s: CLAUDE_ENV_FILE に書けなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
         return []
@@ -318,27 +279,6 @@ def check(env, hook):
                "・".join("`%s` を `%s`" % (p, _direct(p)) for p in sorted({p for p, _ in hits})), sid))
 
 
-def _exec(argv, env):
-    """argv を起動する。POSIX では置き換わる（終わりの値・シグナルをそのまま渡す）。Windows では子の終わりの値を返す。"""
-    if os.name == "posix":
-        os.execve(argv[0], argv, env)
-    return subprocess.run(argv, env=env).returncode
-
-
-def _without(path, place, cwd=None):
-    """PATH の字 path から、place と物理の同じ置き場（symlink・相対・末尾の / を解いた先が同じ）の要素と空の要素を抜いた字。
-    相対の要素は cwd（省けば今の作業のフォルダ）から解く。"""
-    base = cwd or os.getcwd()
-
-    def same(entry):
-        try:
-            return os.path.samefile(os.path.join(base, _native_path(entry)), os.path.join(base, _native_path(place)))
-        except OSError:   # 無い・読めない要素は place と同じでない
-            return False
-
-    return os.pathsep.join(e for e in path.split(os.pathsep) if e and not same(e))
-
-
 def run(argv, env, cwd=None):
     """中継から: argv = [--shim <中継のパス>] [プログラム, ファイル, 引数…]。本物のプログラムを、宣言された起動スクリプトなら
     認証を足して起動する。--shim が在れば、本物を引く PATH と子に渡す PATH から、その中継の置き場と物理の同じ要素を抜く
@@ -346,7 +286,7 @@ def run(argv, env, cwd=None):
     if argv[:1] == ["--shim"] and len(argv) >= 2:
         shim, argv = argv[1], argv[2:]
         path = env.get("PATH") or ""
-        kept = _without(path, os.path.dirname(shim) or ".", cwd)   # Git Bash から渡ると \ 区切りのことがある
+        kept = kit.without_place(path, os.path.dirname(shim) or ".", cwd)   # Git Bash から渡ると \ 区切りのことがある
         if kept != path:
             env = dict(env, PATH=kept)
     if len(argv) < 2:
@@ -363,25 +303,16 @@ def run(argv, env, cwd=None):
         sys.stderr.write("%s: 認証の段 %s\n" % (NAME, note))
         if not claude_auth.added(note):
             sys.stderr.write(NAME + ": 認証を足せなかった。足し方は https://github.com/raiki61/claude-plugins/tree/main/libs/claude-auth\n")
-    return _exec([real] + list(argv[1:]), child)
-
-
-def _hook_input():
-    """フックの標準入力の JSON。読めなければ空の dict（session は印を置かずに中継を置き、check は黙る。どちらも認証の有無を変えない）。"""
-    try:
-        got = json.load(sys.stdin)
-    except (OSError, ValueError):
-        return {}
-    return got if isinstance(got, dict) else {}
+    return kit.become([real] + list(argv[1:]), child)
 
 
 def main(argv, env=None):
     env = dict(os.environ) if env is None else env
     if argv[:1] == ["session"]:
-        session(env, _hook_input())
+        session(env, kit.stream_dict(sys.stdin))
         return 0
     if argv[:1] == ["check"]:
-        note = check(env, _hook_input())
+        note = check(env, kit.stream_dict(sys.stdin))
         if note:
             print(json.dumps({"systemMessage": note,
                               "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}},

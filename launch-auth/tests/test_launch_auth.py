@@ -34,6 +34,7 @@ import unittest.mock
 HOOKS = pathlib.Path(__file__).resolve().parent.parent / "hooks"
 sys.path.insert(0, str(HOOKS))
 
+import kit  # noqa: E402
 import launch_auth  # noqa: E402
 
 TOKEN = "sk-ant-oat01-" + "x" * 20
@@ -106,7 +107,7 @@ class Session(World):
         lines = self.env_file.read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines[0], "export OTHER=1")
         self.assertEqual(len(lines), 2)
-        self.assertIn(launch_auth._bash_path(str(self.data / launch_auth.BIN)), lines[1])
+        self.assertIn(kit.bash_path(str(self.data / launch_auth.BIN)), lines[1])
         self.assertTrue(lines[1].startswith("export PATH=") and lines[1].endswith(':$PATH"'), lines[1])
 
     def test_token_is_written_nowhere(self):
@@ -129,17 +130,17 @@ class Session(World):
                 self.assertEqual(self.env_file.read_text(encoding="utf-8"), "export OTHER=1\n")
 
     def test_windows_paths_are_written_in_the_git_bash_form(self):
-        self.assertEqual(launch_auth._bash_path(r"C:\Users\me\data\bin", nt=True), "/c/Users/me/data/bin")
-        self.assertEqual(launch_auth._bash_path("D:", nt=True), "/d")
-        self.assertEqual(launch_auth._bash_path("/home/me/bin", nt=True), "/home/me/bin")
-        self.assertEqual(launch_auth._bash_path(r"C:\x", nt=False), r"C:\x")
+        self.assertEqual(kit.bash_path(r"C:\Users\me\data\bin", nt=True), "/c/Users/me/data/bin")
+        self.assertEqual(kit.bash_path("D:", nt=True), "/d")
+        self.assertEqual(kit.bash_path("/home/me/bin", nt=True), "/home/me/bin")
+        self.assertEqual(kit.bash_path(r"C:\x", nt=False), r"C:\x")
 
 
 class Run(World):
     def run_launcher(self, argv, env, cwd=None):
         ran = []
         err = io.StringIO()
-        with unittest.mock.patch.object(launch_auth, "_exec", lambda a, e: ran.append((a, e)) or 3), \
+        with unittest.mock.patch.object(kit, "become", lambda a, e: ran.append((a, e)) or 3), \
                 unittest.mock.patch("sys.stderr", err):
             got = launch_auth.run(argv, env, cwd=cwd or str(self.base))
         return got, ran, err.getvalue()
@@ -257,13 +258,13 @@ class Check(World):
         self.assertEqual(words[0], "bash")
         self.assertEqual(words[-2:], ["run", "bun"])
         for name in ("run-python.sh", "launch_auth.py"):
-            self.assertTrue(any(os.path.isfile(launch_auth._native_path(w.strip("'"))) and w.strip("'").endswith(name)
+            self.assertTrue(any(os.path.isfile(kit.native_path(w.strip("'"))) and w.strip("'").endswith(name)
                                 for w in words), (name, words))
 
     def test_shims_that_are_missing_or_point_to_a_removed_version_are_mended_before_any_line(self):
         launch_auth.session(self.env, {"session_id": "sess-1"})
         bindir = self.data / launch_auth.BIN
-        here = launch_auth._bash_path(str(launch_auth.HERE / "launch_auth.py"))
+        here = kit.bash_path(str(launch_auth.HERE / "launch_auth.py"))
         elsewhere = write(self.base / "other-version" / "launch_auth.py")
         tool(self.base / "py-tool", manifest={"metadata": {"launchers": [{"program": "python3", "script": "run.py"}]}})
         self.install({"arsenal@arsenal": [{"installPath": str(self.arsenal)}],
@@ -294,11 +295,11 @@ class Check(World):
         self.assertEqual(self.shims(), [])
 
     def test_windows_shim_paths_are_read_back_in_the_native_form(self):
-        self.assertEqual(launch_auth._native_path("/c/Users/me/launch_auth.py", nt=True), "C:/Users/me/launch_auth.py")
-        self.assertEqual(launch_auth._native_path("/d", nt=True), "D:/")
-        self.assertEqual(launch_auth._native_path("/c/x", nt=False), "/c/x")
+        self.assertEqual(kit.native_path("/c/Users/me/launch_auth.py", nt=True), "C:/Users/me/launch_auth.py")
+        self.assertEqual(kit.native_path("/d", nt=True), "D:/")
+        self.assertEqual(kit.native_path("/c/x", nt=False), "/c/x")
         path = r"C:\Users\me\launch_auth.py"
-        self.assertEqual(launch_auth._native_path(launch_auth._bash_path(path, nt=True), nt=True), path.replace("\\", "/"))
+        self.assertEqual(kit.native_path(kit.bash_path(path, nt=True), nt=True), path.replace("\\", "/"))
 
     def marks(self):
         sessions = self.data / launch_auth.SESSIONS
