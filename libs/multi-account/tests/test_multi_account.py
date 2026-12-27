@@ -76,20 +76,20 @@ class Settings(unittest.TestCase):
 class Rank(unittest.TestCase):
     def test_over_limit_is_not_eligible(self):
         accts = [settings.Account("a", "c"), settings.Account("b", "c")]
-        rows = ranking.rank(accts, {"a": snap((96, NOW + 3600), (10, NOW + 86400)), "b": snap((10, NOW + 3600), (10, NOW + 86400))}, 95, NOW)
+        rows = ranking.rank(accts, {"a": snap((96, NOW + 3600), (10, NOW + 86400)), "b": snap((10, NOW + 3600), (10, NOW + 86400))}, ranking.Rules(95), NOW)
         self.assertEqual([r["name"] for r in rows], ["b", "a"])
         self.assertFalse(rows[1]["eligible"])
         self.assertEqual(rows[1]["eligible_at"], NOW + 3600)
 
     def test_earlier_week_reset_comes_first(self):
         accts = [settings.Account("late", "c"), settings.Account("soon", "c")]
-        rows = ranking.rank(accts, {"late": snap((0, None), (10, NOW + 6 * 86400)), "soon": snap((0, None), (80, NOW + 86400))}, 95, NOW)
+        rows = ranking.rank(accts, {"late": snap((0, None), (10, NOW + 6 * 86400)), "soon": snap((0, None), (80, NOW + 86400))}, ranking.Rules(95), NOW)
         self.assertEqual(rows[0]["name"], "soon")
 
     def test_unknown_goes_last_and_stale_is_unknown(self):
         accts = [settings.Account("old", "c"), settings.Account("none", "c"), settings.Account("ok", "c")]
         old = snap((10, NOW + 3600), (10, NOW + 86400), at=NOW - (usage.TRUST_HOURS + 1) * 3600)
-        rows = ranking.rank(accts, {"old": old, "ok": snap((10, NOW + 3600), (10, NOW + 86400))}, 95, NOW)
+        rows = ranking.rank(accts, {"old": old, "ok": snap((10, NOW + 3600), (10, NOW + 86400))}, ranking.Rules(95), NOW)
         self.assertEqual(rows[0]["name"], "ok")
         self.assertTrue(next(r for r in rows if r["name"] == "old")["stale"])
         self.assertFalse(any(r["known"] for r in rows if r["name"] != "ok"))
@@ -97,13 +97,13 @@ class Rank(unittest.TestCase):
     def test_named_only_and_hours(self):
         closed = settings.parse_hours("00:00-00:01 UTC")
         accts = [settings.Account("n", "c", named_only=True), settings.Account("h", "c", hours=closed)]
-        rows = ranking.rank(accts, {}, 95, NOW + 3600)
+        rows = ranking.rank(accts, {}, ranking.Rules(95), NOW + 3600)
         self.assertFalse(any(r["eligible"] for r in rows))
         self.assertTrue(ranking.named(rows, "n")[0]["eligible"])
         self.assertTrue(next(r for r in rows if r["name"] == "h")["shut"])
 
     def test_why_reads(self):
-        rows = ranking.rank([settings.Account("a", "c")], {"a": snap((20, NOW + 3600), (30, NOW + 86400))}, 95, NOW)
+        rows = ranking.rank([settings.Account("a", "c")], {"a": snap((20, NOW + 3600), (30, NOW + 86400))}, ranking.Rules(95), NOW)
         self.assertIn("5 時間 20%・週 30%", ranking.why(rows[0], NOW))
 
     def test_read_usage(self):

@@ -162,8 +162,7 @@ def main(argv=None, env=os.environ):
     if problems:
         return _say("設定の形が違う: " + "／".join(problems), 2)
     now = a.now or time.time()
-    rows = ranking.rank(s.accounts, usage.read_usage(s.limits_dir, [x.name for x in s.accounts if x.limits]), s.limit_percent, now,
-                margin_minutes=s.hours_margin_minutes, early_percent=s.early_percent, early_reset_hours=s.early_reset_hours)
+    rows = ranking.rank(s.accounts, usage.read_usage(s.limits_dir, [x.name for x in s.accounts if x.limits]), s, now)
     return {"rank": _rank, "pick": _pick, "exec": _exec}[a.cmd](a, rows, now, env)
 
 

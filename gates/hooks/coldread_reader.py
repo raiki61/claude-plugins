@@ -207,9 +207,7 @@ def direct_accounts(env):
             continue
         keys[account.name] = (account.config_dir, folder, table.get("keychain_service"))
         found.append(account)
-    rows = ranking.rank(found, ma_usage.read_usage(picked.limits_dir, list(keys)), picked.limit_percent, time.time(),
-                        margin_minutes=picked.hours_margin_minutes, early_percent=picked.early_percent,
-                        early_reset_hours=picked.early_reset_hours)
+    rows = ranking.rank(found, ma_usage.read_usage(picked.limits_dir, list(keys)), picked, time.time())
     return [(row["name"],) + keys[row["name"]] for row in rows if row["eligible"]]
 
 

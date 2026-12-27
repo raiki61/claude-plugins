@@ -97,28 +97,35 @@ def is_num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _take(d, key, default, ok, bad, problems, where=""):
-    """表 d の key の値（無ければ default）。ok(値) が偽なら「<where><key> が<bad>」を problems に足し、default を返す。
-    bad は「が」の直後に字のまま続く（英数字で始まる bad は頭に空白を持つ）。"""
-    v = d.get(key, default)
-    if ok(v):
-        return v
-    problems.append(f"{where}{key} が{bad}")
-    return default
+class _Table(NamedTuple):
+    """読む表 values と、形の違う値を見つけた時の問題の文を足す先 problems と、その文の頭に付ける表の在りか where。"""
+    values: dict
+    problems: list
+    where: str = ""
+
+    def take(self, key, default, ok, bad):
+        """key の値（無ければ default）。ok(値) が偽なら「<where><key> が<bad>」を problems に足し、default を返す。
+        bad は「が」の直後に字のまま続く（英数字で始まる bad は頭に空白を持つ）。"""
+        v = self.values.get(key, default)
+        if ok(v):
+            return v
+        self.problems.append(f"{self.where}{key} が{bad}")
+        return default
 
 
 def _account_of(a, where, margin, seen, problems):
     """表 1 つ（accounts の 1 要素）から Account を作る。name の重なりと、margin（hours_margin_minutes）が hours の長さ以上で
     一度も選ばれないことも問題にする。"""
     at = f"{where}: "
-    name, command = [_take(a, k, None, lambda v: isinstance(v, str) and v != "", "文字列で無い", problems, at) for k in ("name", "command")]
+    got = _Table(a, problems, at)
+    name, command = [got.take(k, None, lambda v: isinstance(v, str) and v != "", "文字列で無い") for k in ("name", "command")]
     if name in seen:   # 名前で引く表（使用率の控えのファイル <limits_dir>/<name>.json など）で、後の 1 つが前の 1 つを隠す
         problems.append(f"{at}name の {name} が {seen[name]} と重なる")
     elif name:
         seen[name] = where
-    cdir = _take(a, "config_dir", None, lambda v: v is None or isinstance(v, str), "文字列で無い", problems, at)
-    has_limits = _take(a, "limits", True, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
-    named_only = _take(a, "named_only", False, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
+    cdir = got.take("config_dir", None, lambda v: v is None or isinstance(v, str), "文字列で無い")
+    has_limits = got.take("limits", True, lambda v: isinstance(v, bool), " true か false で無い")
+    named_only = got.take("named_only", False, lambda v: isinstance(v, bool), " true か false で無い")
     hours = None if a.get("hours") is None else parse_hours(a["hours"])
     if isinstance(hours, str):
         problems.append(at + hours)
@@ -146,10 +153,11 @@ def parse_settings(raw):
     hours_margin_minutes・accounts）を (Settings, 問題の文の並び) にする。ほかの鍵は見ない（同じファイルにほかのツールの鍵が在ってよい）。
     形の違う値は既定の値に替える。accounts を書かなければ Settings.accounts は空（既定の 1 つを足すかは呼び手が決める）。"""
     problems = []
-    limit = _take(raw, "limit_percent", DEFAULT_LIMIT, _int, "整数で無い", problems)
-    limits_dir = _take(raw, "limits_dir", DEFAULT_LIMITS_DIR, lambda v: isinstance(v, str), "文字列で無い", problems)
-    early = _take(raw, "move_early_percent", DEFAULT_EARLY_PERCENT, _int, "整数で無い", problems)
-    early_hours = _take(raw, "move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い", problems)
-    margin = _take(raw, "hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い", problems)
+    got = _Table(raw, problems)
+    limit = got.take("limit_percent", DEFAULT_LIMIT, _int, "整数で無い")
+    limits_dir = got.take("limits_dir", DEFAULT_LIMITS_DIR, lambda v: isinstance(v, str), "文字列で無い")
+    early = got.take("move_early_percent", DEFAULT_EARLY_PERCENT, _int, "整数で無い")
+    early_hours = got.take("move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い")
+    margin = got.take("hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い")
     accounts, bad = parse_accounts(raw.get("accounts", []), margin)
     return Settings(limit, os.path.expanduser(limits_dir), tuple(accounts), early, early_hours, margin), problems + bad

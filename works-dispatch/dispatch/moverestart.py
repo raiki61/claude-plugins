@@ -117,9 +117,7 @@ def _restart_ranked(a, ports, survey, target):
     if not a.dry_run:
         ports.refresh_limits(cfg, metered)
     now = ports.now()
-    ranked = accounts.rank(cfg.accounts, ports.read_limits(cfg.limits_dir, metered), cfg.limit_percent, now,
-                           accounts.count_running(survey.sessions), margin_minutes=cfg.hours_margin_minutes,
-                           early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
+    ranked = accounts.rank(cfg.accounts, ports.read_limits(cfg.limits_dir, metered), cfg, now, accounts.count_running(survey.sessions))
     # 使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（上限で移す --if-limited はターンの途中で切られ、そのターンの作業が消える）
     early = accounts.early(ranked, old, accounts.Line(cfg.early_percent, cfg.early_reset_hours, now, cfg.limit_percent, not getattr(a, "mid_task", False)),
                            attrs.move_to, attrs.move_kept)

@@ -67,6 +67,7 @@ _reopens = ma_ranking.reopens
 urgency = ma_ranking.urgency
 lasting_hot = ma_ranking.lasting_hot
 rank = ma_ranking.rank
+Rules = ma_ranking.Rules   # rank の線。使う側はふつう設定（config.Config）をそのまま渡す
 named = ma_ranking.named
 _pct = ma_ranking.pct
 _left = ma_ranking.left
@@ -376,8 +377,7 @@ def main(argv=None, env=os.environ, ports=None):
         probed = ports.refresh_limits(cfg, metered, force=False, budget=PICK_PROBE_BUDGET)
     running, notes = gather_running(cfg.accounts, ports.list_sessions)
     lim = ports.read_limits(cfg.limits_dir, metered)
-    rows = rank(cfg.accounts, lim, cfg.limit_percent, now, running, margin_minutes=cfg.hours_margin_minutes,
-                early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
+    rows = rank(cfg.accounts, lim, cfg, now, running)
     missed = unchecked(probed, lim)
     notes += [unchecked_note(x, now) for x in missed]
     if not a.pick:

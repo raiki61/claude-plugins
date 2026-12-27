@@ -5,17 +5,26 @@ shared-copy: libs/multi-account/multi_account_lib/ranking.py
 """
 
 import datetime
+from typing import NamedTuple
 
 from .settings import DEFAULT_EARLY_PERCENT, DEFAULT_EARLY_RESET_HOURS, DEFAULT_HOURS_MARGIN_MINUTES, zone_of
 from .usage import TRUST_HOURS, WINDOWS, stale
 
 # 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
 __all__ = ["WEEK_HOURS", "MIN_HOURS", "NAMED_ONLY", "window", "opening", "shut", "reopens", "urgency", "lasting_hot",
-           "rank", "named", "pct", "left", "why"]
+           "Rules", "rank", "named", "pct", "left", "why"]
 
 WEEK_HOURS = 7 * 24   # 週の枠の長さ。切り替わりの時刻が分からない週の枠は、今から 1 週間で切り替わるとみなす
 MIN_HOURS = 1   # 週の切り替わりまでの時間の下限。切り替わりの直前で点数が際限なく大きくならないため
 NAMED_ONLY = "名指しのときだけ使うアカウント（設定の named_only = true）"   # 自動で選ばない訳
+
+
+class Rules(NamedTuple):
+    """順を決める線。設定（settings.Settings）が同じ名前の属性で持つので、使う側はふつう設定をそのまま渡す。"""
+    limit_percent: float   # 使用率がここに達したアカウントは選ばない
+    early_percent: float = DEFAULT_EARLY_PERCENT   # 早めに移す目安
+    early_reset_hours: float = DEFAULT_EARLY_RESET_HOURS   # 目安に達した枠が、この時間以内に戻るなら後ろに回さない
+    hours_margin_minutes: float = DEFAULT_HOURS_MARGIN_MINUTES   # 使える時間帯の終わりのこの分数より手前からは選ばない
 
 
 def window(raw, now):
@@ -79,17 +88,17 @@ def lasting_hot(windows, early_percent, reset_hours, now):
             and (windows[k]["resets_at"] is None or windows[k]["resets_at"] - now > reset_hours * 3600)]
 
 
-def _barred(a, w, limit_percent, now, margin_minutes):
+def _barred(a, w, rules, now):
     """アカウント a を選べない (訳の並び, 選べるようになる時刻, 時間帯で閉じているか)。時刻は、訳が無いか、時刻の分からない訳が在れば None。
     w は枠の名 → window の形。"""
-    over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= limit_percent]
-    closed = shut(a.hours, now, margin_minutes)
-    why = [f"{k} が {w[k]['used']}% で上限 {limit_percent}% に達した" for k in over] + ([closed] if closed else [])
+    over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= rules.limit_percent]
+    closed = shut(a.hours, now, rules.hours_margin_minutes)
+    why = [f"{k} が {w[k]['used']}% で上限 {rules.limit_percent}% に達した" for k in over] + ([closed] if closed else [])
     ends = [w[k]["resets_at"] for k in over] + ([reopens(a.hours, now)] if closed else [])
     return why, max(ends) if ends and None not in ends else None, closed is not None
 
 
-def _row(a, limits, limit_percent, now, running, margin_minutes, early_percent, early_reset_hours):
+def _row(a, limits, rules, now, running):
     """アカウント 1 つの行（rank の 1 要素）。"""
     raw = limits.get(a.name) if a.limits else None
     old = stale(raw, now)   # 古い控え（取り直せていない）は、使用率が分からない物と同じに扱う
@@ -97,7 +106,7 @@ def _row(a, limits, limit_percent, now, running, margin_minutes, early_percent, 
     w = {k: window(raw.get(k) if known else None, now) for k in WINDOWS}
     used = [w[k]["used"] for k in WINDOWS if w[k]["used"] is not None]
     last = [window(raw.get(k), now)["used"] for k in WINDOWS] if old else []
-    why_not, opens, closed = _barred(a, w, limit_percent, now, margin_minutes)
+    why_not, opens, closed = _barred(a, w, rules, now)
     named_only = getattr(a, "named_only", False)
     return {
         "name": a.name,
@@ -108,7 +117,7 @@ def _row(a, limits, limit_percent, now, running, margin_minutes, early_percent, 
         "known": known,
         "absent": [k for k in WINDOWS if known and raw.get(k) is None and any(isinstance(raw.get(j), dict) for j in WINDOWS)],
         "stale": old,
-        "stale_over": any(u is not None and u >= limit_percent for u in last),
+        "stale_over": any(u is not None and u >= rules.limit_percent for u in last),
         "eligible": not why_not and not named_only,
         "reason": "、".join(why_not) or (NAMED_ONLY if named_only else None),
         "named_only": named_only,
@@ -116,28 +125,27 @@ def _row(a, limits, limit_percent, now, running, margin_minutes, early_percent, 
         "eligible_at": None if named_only else opens,
         "hours": a.hours.text if a.hours else None,
         "shut": closed,
-        "score": urgency(w["seven_day"], w["five_hour"], limit_percent, now) if known else None,
-        "held": known and bool(lasting_hot(w, early_percent, early_reset_hours, now)),
+        "score": urgency(w["seven_day"], w["five_hour"], rules.limit_percent, now) if known else None,
+        "held": known and bool(lasting_hot(w, rules.early_percent, rules.early_reset_hours, now)),
         "peak": max(used) if used else None,
         "running": running.get(a.name, 0),
     }
 
 
-def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=DEFAULT_HOURS_MARGIN_MINUTES,
-         early_percent=DEFAULT_EARLY_PERCENT, early_reset_hours=DEFAULT_EARLY_RESET_HOURS):
-    """アカウントを選ぶ順に並べた行の並び。limits は名 → 控え（read_usage の形）、running は名 → 動いている会話の数（無い名は 0）。
+def rank(accounts, limits, rules, now, running=None):
+    """アカウントを選ぶ順に並べた行の並び。limits は名 → 控え（read_usage の形）、rules は順を決める線（Rules か設定）、running は名 → 動いている会話の数（無い名は 0）。
     並びは、選べる（eligible）物 → 使用率の分かる（known）物 → 早めに移す目安に達していない（held でない）物 → 点数（score。urgency）の
     高い順 → 動いている会話の少ない順 → 設定の順。
     - eligible: 使用率の上限に達した枠が無く、使える時間帯の中で、名指しのときだけ使うアカウントでない。reason は選べない訳。
     - known: 控えが在り、古くない（stale でない）。古い控えは使用率の分からない物と同じに扱い、stale を真にする。stale_over は、
       古い控えの最後の値で上限に達していたか。
-    - held: 早めに移す目安 early_percent に達した枠が early_reset_hours より先まで戻らないか（lasting_hot。known のときだけ）。
-    - shut: 使える時間帯の外か、終わりまで margin_minutes を切ったか。
+    - held: 早めに移す目安 rules.early_percent に達した枠が rules.early_reset_hours より先まで戻らないか（lasting_hot。known のときだけ）。
+    - shut: 使える時間帯の外か、終わりまで rules.hours_margin_minutes を切ったか。
     - eligible_at: 選べないアカウントがまた選べるようになる時刻（上限に達した枠の切り替わりと、使える時間帯の始まりの遅い方。
       分からなければ None。名指しのときだけ使うアカウントは自動では選べるようにならないので None）。
     - named_ok: 名指しのときだけ使うアカウントで、上限にも時間帯にも外れていない（名指せば使える）か。
     - absent: known なのに null だった枠の名の並び（5 時間の枠の無いアカウントなら ["five_hour"]）。どの枠も null のときは空。"""
-    rows = [_row(a, limits, limit_percent, now, running or {}, margin_minutes, early_percent, early_reset_hours) for a in accounts]
+    rows = [_row(a, limits, rules, now, running or {}) for a in accounts]
     # 並べ替えは安定なので、同じ順の物は設定の順に残る
     return sorted(rows, key=lambda r: (not r["eligible"], not r["known"], r["held"], -(r["score"] or 0), r["running"]))
 

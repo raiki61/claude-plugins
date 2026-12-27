@@ -58,9 +58,7 @@ def judge(got, attrs: deptattrs.Attrs, light_now, env=os.environ, now=time.time)
         return None
     metered = [x.name for x in cfg.accounts if x.limits]
     at = now()
-    rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
-                         margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
-                         early_reset_hours=cfg.early_reset_hours)
+    rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg, at)
     got_ = accounts.early(rows, attrs.account, accounts.Line(cfg.early_percent, cfg.early_reset_hours, at, cfg.limit_percent, light_now),
                           attrs.move_to, attrs.move_kept)
     _note(got, attrs, got_, at)

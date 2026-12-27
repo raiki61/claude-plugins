@@ -223,9 +223,7 @@ class _TaskStart:
             self.notes.append(f"「{a.task}」という名前の会話がほかの会社でアカウント {', '.join(sorted(taken))} に開いているので、"
                               "そのアカウントを避けて振る")
             pool = free
-        ranked = accounts.rank(pool, ports.read_limits(cfg.limits_dir, self.metered), cfg.limit_percent, ports.now(),
-                               accounts.count_running(listed), margin_minutes=cfg.hours_margin_minutes,
-                               early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
+        ranked = accounts.rank(pool, ports.read_limits(cfg.limits_dir, self.metered), cfg, ports.now(), accounts.count_running(listed))
         # 会社の形の役か受け持ちが名指したアカウント（account）は、使えれば順の頭へ。使えなければ使用率の順のまま、訳を注記に出す。
         # --move の起動し直し（only_account）では名指しを見ない（アカウントを替えるのは --move の受け持ち）
         self.wish, self.wisher = (None, None) if only else rolelaunch.launch_account(self.the_role, self.duty)

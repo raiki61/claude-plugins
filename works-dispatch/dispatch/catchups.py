@@ -123,9 +123,7 @@ class _Listing:
         if not a.dry_run:
             ports.refresh_limits(cfg, self.metered)
         self.before = ports.read_limits(cfg.limits_dir, self.metered)
-        ranked = accounts.rank(cfg.accounts, self.before, cfg.limit_percent, ports.now(), accounts.count_running(self.listed),
-                               margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
-                               early_reset_hours=cfg.early_reset_hours)
+        ranked = accounts.rank(cfg.accounts, self.before, cfg, ports.now(), accounts.count_running(self.listed))
         try:
             est = cost.estimate(ports.load_cost(cfg.limits_dir))
         except cost.CostError as e:

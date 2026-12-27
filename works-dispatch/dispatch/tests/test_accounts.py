@@ -54,7 +54,7 @@ class Rank(unittest.TestCase):
     def test_the_earlier_weekly_reset_comes_first(self):
         # 点数 = 5 時間の上限までの残りの割合 ÷ 週の切り替わりまでの時間。週の残りの量は入れない（タスク 8467bf）。
         # p2 1/43.5 時間 ≒ 0.0230・main 94/95 ÷ 43.5 ≒ 0.0227・p1 94/95 ÷ 53.5 ≒ 0.0185・p3 71/95 ÷ 116.5 ≒ 0.0064
-        got = accounts.rank(ACCTS, limits(), 95, NOW)
+        got = accounts.rank(ACCTS, limits(), accounts.Rules(95), NOW)
         self.assertEqual(names(got), ["p2", "main", "p1", "p3"])
         self.assertAlmostEqual(by(got, "p1")["score"], 94 / 95 / 53.5, places=6)
         self.assertFalse(any(r["held"] for r in got))
@@ -75,7 +75,7 @@ class Rank(unittest.TestCase):
                  "週が切り替わって間もない p3 は最後で、ほかは切り替わりの早い順": (just_reset, None, ["p2", "main", "p1", "p3"])}
         for case, (lim, running, want) in table.items():
             with self.subTest(case):
-                self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW, running)), want)
+                self.assertEqual(names(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW, running)), want)
 
     def test_an_account_past_the_early_mark_waits_behind_the_others(self):
         # 区切りで早めに移す目安（既定 93%）に達し、1 時間より先まで戻らないアカウントは、立ててもすぐ early がほかへ移すので後ろへ
@@ -83,23 +83,23 @@ class Rank(unittest.TestCase):
                "p1": {"seven_day": window(88, NOW + hours(97.6)), "five_hour": None},
                "p2": {"seven_day": window(94, NOW + hours(72.6)), "five_hour": None},
                "p3": {"seven_day": window(30, NOW + hours(160.6)), "five_hour": None}}
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         self.assertEqual(names(got), ["main", "p1", "p3", "p2"])
         self.assertEqual((by(got, "p2")["held"], by(got, "p2")["eligible"]), (True, True))
         self.assertEqual(accounts.early(got, "p2", accounts.Line(93, 1, NOW))["to"], "main")   # 早めに移す先も同じ順の頭
         # 目安を設定で上げれば後ろへ回さない
-        self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW, early_percent=95))[0], "p2")
+        self.assertEqual(names(accounts.rank(ACCTS, lim, accounts.Rules(95, early_percent=95), NOW))[0], "p2")
         # 達した枠が 1 時間以内に戻るなら後ろへ回さない（early も移さない）。切り替わりが最も早いので頭
         lim["p2"]["seven_day"] = window(94, NOW + hours(0.5))
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         self.assertEqual((names(got)[0], by(got, "p2")["held"]), ("p2", False))
         # 5 時間の枠で達したときも同じ
         lim["p2"] = {"seven_day": window(50, NOW + hours(20)), "five_hour": window(94, NOW + hours(3))}
-        self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW))[-1], "p2")
+        self.assertEqual(names(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW))[-1], "p2")
         # 全部が目安に達していれば、その中で切り替わりの早い順。why がそれを言う
         lim = {k: {"seven_day": window(94, NOW + hours(h)), "five_hour": None}
                for k, h in (("main", 50), ("p1", 30), ("p2", 70), ("p3", 90))}
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         self.assertEqual(names(got), ["p1", "main", "p2", "p3"])
         self.assertIn("早めに移す目安に達している", accounts.why(got[0], NOW))
 
@@ -107,14 +107,14 @@ class Rank(unittest.TestCase):
         # 取り直しが何時間も止まった控えは、使い切っていても低く見える。古い値で選ばない
         lim = limits()
         lim["p1"]["five_hour"]["updated_at"] = NOW - hours(4)
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         self.assertEqual(names(got)[-1], "p1")
         self.assertTrue(by(got, "p1")["stale"])
         self.assertFalse(by(got, "p1")["known"])
         self.assertIsNone(by(got, "p1")["score"])
         self.assertFalse(by(got, "p1")["stale_over"])   # 最後の値は上限の下（--move --if-limited は移さない）
         lim["p1"]["five_hour"]["used_percentage"] = 99
-        self.assertTrue(by(accounts.rank(ACCTS, lim, 95, NOW), "p1")["stale_over"])
+        self.assertTrue(by(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW), "p1")["stale_over"])
 
     def test_five_hour_use_lowers_the_score_smoothly(self):
         # 5 時間の枠を使うほど点数は下がり、上限の手前で 0 に近づく（切り替わりの早いアカウントの 5 時間の枠を先に食い潰さない）。
@@ -131,7 +131,7 @@ class Rank(unittest.TestCase):
                  "5 時間 74% の p2 と週の切り替わりが少し遅い main": ((ACCTS[0], ACCTS[2]), two, ["main", "p2"], {"p2": 74})}
         for case, (accts, rows, want, peaks) in table.items():
             with self.subTest(case):
-                got = accounts.rank(accts, rows, 95, NOW)
+                got = accounts.rank(accts, rows, accounts.Rules(95), NOW)
                 self.assertEqual(names(got)[:len(want)], want)
                 for name, peak in peaks.items():
                     self.assertEqual(by(got, name)["peak"], peak)
@@ -139,7 +139,7 @@ class Rank(unittest.TestCase):
     def test_peak_uses_the_known_window_when_the_other_is_missing(self):
         lim = limits()
         lim["p1"]["five_hour"] = None
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         self.assertEqual(by(got, "p1")["peak"], 38)
         self.assertAlmostEqual(by(got, "p1")["score"], 1 / 53.5, places=6)   # 分からない 5 時間の枠は 0% とみなす
 
@@ -150,35 +150,35 @@ class Rank(unittest.TestCase):
         for h in (20, 24, 25, 60, 100):
             lim["p2"]["seven_day"] = window(38, NOW + hours(h))
             lim["p2"]["five_hour"]["used_percentage"] = 1
-            scores.append(by(accounts.rank(ACCTS, lim, 95, NOW), "p2")["score"])
+            scores.append(by(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW), "p2")["score"])
         self.assertEqual(scores, sorted(scores, reverse=True))
         self.assertAlmostEqual(scores[1] / scores[2], 25 / 24, places=6)   # 24 時間と 25 時間の差は 1 時間分だけ
         lim["p2"]["seven_day"] = window(38, NOW + hours(20))
-        self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW))[0], "p2")
+        self.assertEqual(names(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW))[0], "p2")
 
     def test_a_reset_within_the_last_hour_counts_as_one_hour(self):
         lim = limits()
         lim["p2"]["seven_day"] = window(90, NOW + 60)
-        self.assertAlmostEqual(by(accounts.rank(ACCTS, lim, 95, NOW), "p2")["score"], 1.0, places=6)
+        self.assertAlmostEqual(by(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW), "p2")["score"], 1.0, places=6)
 
     def test_an_unknown_weekly_reset_counts_as_a_full_week(self):
         lim = limits()
         lim["p2"]["seven_day"] = {"used_percentage": 0}
         lim["p2"]["five_hour"]["used_percentage"] = 0
-        self.assertAlmostEqual(by(accounts.rank(ACCTS, lim, 95, NOW), "p2")["score"], 1 / 168, places=6)
+        self.assertAlmostEqual(by(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW), "p2")["score"], 1 / 168, places=6)
 
     def test_a_freshly_reset_week_does_not_take_everything(self):
         # 週が切り替わったばかり（0%・168 時間）なら、残りが多くても、先に切り替わるアカウントを使い切った後に取っておく
         lim = limits()
         lim["p3"]["seven_day"] = window(0, NOW + hours(168))
         lim["p3"]["five_hour"]["used_percentage"] = 0
-        self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW))[-1], "p3")
+        self.assertEqual(names(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW))[-1], "p3")
 
     def test_fewer_running_conversations_win_a_tie(self):
         # main と p2 は週 86%・同じ切り替わり・5 時間 0% で点数が同じ。動いている会話の少ない p2 が先
         lim = limits()
         lim["main"]["five_hour"]["used_percentage"] = 0
-        got = accounts.rank(ACCTS, lim, 95, NOW, {"main": 3, "p2": 1})
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW, {"main": 3, "p2": 1})
         self.assertEqual(names(got)[0:2], ["p2", "main"])
         self.assertEqual(by(got, "main")["running"], 3)
         self.assertEqual(by(got, "p1")["running"], 0)
@@ -186,11 +186,11 @@ class Rank(unittest.TestCase):
     def test_same_running_count_falls_back_to_config_order(self):
         lim = limits()
         lim["main"]["five_hour"]["used_percentage"] = 0
-        got = accounts.rank(ACCTS, lim, 95, NOW, {"main": 2, "p2": 2})
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW, {"main": 2, "p2": 2})
         self.assertEqual(names(got)[0:2], ["main", "p2"])
 
     def test_running_does_not_beat_a_higher_score(self):
-        self.assertEqual(names(accounts.rank(ACCTS, limits(), 95, NOW, {"p2": 9}))[0], "p2")
+        self.assertEqual(names(accounts.rank(ACCTS, limits(), accounts.Rules(95), NOW, {"p2": 9}))[0], "p2")
 
     def test_an_account_at_or_over_the_limit_is_excluded_from_the_table(self):
         # 使用率は 1% 刻みの整数で届くので、95 は 95.0〜95.9% のどれか。上限ちょうども外す。週の切り替わりが近くても同じ
@@ -202,7 +202,7 @@ class Rank(unittest.TestCase):
                         lim["p2"][window_name]["used_percentage"] = used
                         if reset == "near":
                             lim["p2"]["seven_day"]["resets_at"] = NOW + hours(2)
-                        got = accounts.rank(ACCTS, lim, 95, NOW)
+                        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
                         row = by(got, "p2")
                         if used < 95:
                             self.assertTrue(row["eligible"])
@@ -217,14 +217,14 @@ class Rank(unittest.TestCase):
     def test_past_reset_counts_as_zero(self):
         lim = limits()
         lim["p3"]["seven_day"] = {"used_percentage": 99, "resets_at": NOW - 10}
-        row = by(accounts.rank(ACCTS, lim, 95, NOW), "p3")
+        row = by(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW), "p3")
         self.assertTrue(row["eligible"])
         self.assertEqual(row["seven_day"]["used"], 0)
 
     def test_missing_or_broken_limits_go_last_but_eligible(self):
         lim = limits()
         lim["p1"] = None
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         self.assertEqual(names(got)[-1], "p1")
         self.assertTrue(by(got, "p1")["eligible"])
         self.assertFalse(by(got, "p1")["known"])
@@ -234,7 +234,7 @@ class Rank(unittest.TestCase):
         accts = ACCTS[:2] + (Account("local", "claude-ollama", None, None, False), Account("p9", "c9"))
         lim = limits()
         lim["local"] = {"seven_day": {"used_percentage": 99, "resets_at": NOW + 60}, "five_hour": None}
-        got = accounts.rank(accts, lim, 95, NOW)
+        got = accounts.rank(accts, lim, accounts.Rules(95), NOW)
         self.assertEqual(names(got), ["main", "p1", "local", "p9"])
         self.assertTrue(by(got, "local")["eligible"])
         self.assertIsNone(by(got, "local")["seven_day"]["used"])
@@ -242,7 +242,7 @@ class Rank(unittest.TestCase):
     def test_missing_limits_go_last_even_with_no_running_conversation(self):
         lim = limits()
         lim["p1"] = None
-        self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW, {"p3": 5, "main": 5, "p2": 5}))[-1], "p1")
+        self.assertEqual(names(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW, {"p3": 5, "main": 5, "p2": 5}))[-1], "p1")
 
 class NoFiveHourWindow(unittest.TestCase):
     """5 時間の枠の無いアカウント（2026-11-01 から、いちばん上のサブスクリプション）。控えの five_hour が null で、週の枠だけが在る。"""
@@ -256,7 +256,7 @@ class NoFiveHourWindow(unittest.TestCase):
     def test_week_alone_decides_the_order_and_the_limit(self):
         lim = self.lim()
         lim["p1"]["seven_day"] = {"used_percentage": 95, "resets_at": 1792155600}
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         p2 = by(got, "p2")
         self.assertTrue(p2["known"])
         self.assertEqual(p2["absent"], ["five_hour"])
@@ -269,33 +269,33 @@ class NoFiveHourWindow(unittest.TestCase):
 
     def test_mixed_plans_keep_the_five_hour_window_where_it_exists(self):
         lim = self.lim(p3={"used_percentage": 96, "resets_at": 1791968400})
-        got = accounts.rank(ACCTS, lim, 95, NOW)
+        got = accounts.rank(ACCTS, lim, accounts.Rules(95), NOW)
         self.assertFalse(by(got, "p3")["eligible"])
         self.assertIn("five_hour が 96%", by(got, "p3")["reason"])
         self.assertEqual(by(got, "p3")["absent"], [])
 
     def test_the_reason_says_there_is_no_five_hour_window_instead_of_unknown(self):
-        row = by(accounts.rank(ACCTS, self.lim(), 95, NOW), "p1")
+        row = by(accounts.rank(ACCTS, self.lim(), accounts.Rules(95), NOW), "p1")
         line = accounts.why(row, NOW)
         self.assertIn("5 時間の枠なし・週 38%", line)
         self.assertNotIn(accounts._pct(None), line)   # 「不明」は出さない
 
     def test_unknown_stays_for_a_missing_or_stale_snapshot(self):
-        self.assertEqual(by(accounts.rank(ACCTS, {"p1": None}, 95, NOW), "p1")["absent"], [])
+        self.assertEqual(by(accounts.rank(ACCTS, {"p1": None}, accounts.Rules(95), NOW), "p1")["absent"], [])
         old = {"five_hour": None, "seven_day": {"used_percentage": 38, "resets_at": 1792155600, "updated_at": NOW - hours(4)}}
-        row = by(accounts.rank(ACCTS, {"p1": old}, 95, NOW), "p1")
+        row = by(accounts.rank(ACCTS, {"p1": old}, accounts.Rules(95), NOW), "p1")
         self.assertEqual(row["absent"], [])
         self.assertEqual((row["known"], row["stale"]), (False, True))   # 古い控えは分からない物として扱う
 
     def test_a_snapshot_with_no_window_at_all_is_not_called_week_only(self):
-        row = by(accounts.rank(ACCTS, {"p1": {"five_hour": None, "seven_day": None}}, 95, NOW), "p1")
+        row = by(accounts.rank(ACCTS, {"p1": {"five_hour": None, "seven_day": None}}, accounts.Rules(95), NOW), "p1")
         self.assertEqual(row["absent"], [])
         self.assertIn(accounts._pct(None), accounts.why(row, NOW))
 
     def test_moving_early_looks_at_the_week_alone(self):
         lim = self.lim()
         lim["p2"]["seven_day"] = {"used_percentage": 92, "resets_at": 1792119600}
-        got = accounts.early(accounts.rank(ACCTS, lim, 95, NOW), "p2", accounts.Line(90, 1, NOW))
+        got = accounts.early(accounts.rank(ACCTS, lim, accounts.Rules(95), NOW), "p2", accounts.Line(90, 1, NOW))
         self.assertEqual(got["to"], "main")   # 目安に届かないアカウントのうち、週の切り替わりの早い main
         self.assertIn("週の枠 92%", got["why"])
         self.assertNotIn("5 時間", got["why"])
@@ -506,7 +506,7 @@ class ReadLimits(unittest.TestCase):
         (d / "p1.json").write_text(json.dumps({"five_hour": {"used_percentage": 100, "resets_at": 2000}, "seven_day": None}), encoding="utf-8")
         got = limits_.read_limits(str(d), ["p1"])
         self.assertEqual(got["p1"]["five_hour"]["used_percentage"], 100)
-        (row,) = accounts.rank([config.Account(name="p1", command="claude")], got, 95, 1000)
+        (row,) = accounts.rank([config.Account(name="p1", command="claude")], got, accounts.Rules(95), 1000)
         self.assertFalse(row["eligible"])
 
 
@@ -538,16 +538,16 @@ class Hours(unittest.TestCase):
     def test_rank_skips_the_account_outside_or_near_the_end_of_its_hours(self):
         accts = (Account("p1", "c1"), self.cheap)
         lim = {"p1": {"seven_day": {"used_percentage": 99, "resets_at": self.inside + 86400 * 3}, "five_hour": {"used_percentage": 1}}}
-        rows = accounts.rank(accts, lim, 95, self.inside)
+        rows = accounts.rank(accts, lim, accounts.Rules(95), self.inside)
         self.assertEqual(names(rows), ["cheap", "p1"])   # 使用率の分からないアカウントでも、時間帯の中なら上限のアカウントより前
         self.assertTrue(by(rows, "cheap")["eligible"])
         self.assertEqual((by(rows, "cheap")["hours"], by(rows, "cheap")["shut"]), ("17:00-25:00 Asia/Tokyo", False))
         # 訳には、終わる手前なら残りの時間、外なら次に始まる時刻が届く
         for at, word in ((self.closing, "20 分"), (self.outside, "17:00 Asia/Tokyo")):
-            row = by(accounts.rank(accts, lim, 95, at), "cheap")
+            row = by(accounts.rank(accts, lim, accounts.Rules(95), at), "cheap")
             self.assertEqual((row["eligible"], row["shut"]), (False, True))
             self.assertIn(word, row["reason"])
-        self.assertTrue(by(accounts.rank(accts, lim, 95, self.closing, margin_minutes=10), "cheap")["eligible"])
+        self.assertTrue(by(accounts.rank(accts, lim, accounts.Rules(95, hours_margin_minutes=10), self.closing), "cheap")["eligible"])
         self.assertEqual(schemacheck.check({"schema": 1, "accounts": rows}, schemacheck.schema("accounts")), [])
 
     def test_eligible_at_and_the_next_look_of_a_waiting_move(self):
@@ -557,33 +557,33 @@ class Hours(unittest.TestCase):
         lim = {"p1": {"seven_day": {"used_percentage": 99, "resets_at": week}, "five_hour": {"used_percentage": 1}}}
         opens = self.end + 16 * 3600   # 次の日の 17:00 Asia/Tokyo
         for at in (self.closing, self.outside):
-            rows = accounts.rank(accts, lim, 95, at)
+            rows = accounts.rank(accts, lim, accounts.Rules(95), at)
             self.assertEqual((by(rows, "p1")["eligible_at"], by(rows, "cheap")["eligible_at"]), (week, opens))
             self.assertEqual(accounts.next_look(rows, at, 600), opens)   # 早く空く方
-        rows = accounts.rank(accts, lim, 95, self.inside)
+        rows = accounts.rank(accts, lim, accounts.Rules(95), self.inside)
         self.assertIsNone(by(rows, "cheap")["eligible_at"])   # 選べる
         self.assertEqual(accounts.next_look(rows, self.inside, 600), self.inside + 600)   # 選べるアカウントが在れば最短の間
         unknown = {"p1": {"seven_day": {"used_percentage": 99}, "five_hour": {"used_percentage": 1}}}
-        rows = accounts.rank(accts, unknown, 95, self.outside)
+        rows = accounts.rank(accts, unknown, accounts.Rules(95), self.outside)
         self.assertIsNone(by(rows, "p1")["eligible_at"])   # 切り替わりの時刻が分からない
         self.assertEqual(accounts.next_look(rows, self.outside, 600), opens)
-        self.assertEqual(accounts.next_look(accounts.rank(accts[:1], unknown, 95, self.outside), self.outside, 600), self.outside + 600)
+        self.assertEqual(accounts.next_look(accounts.rank(accts[:1], unknown, accounts.Rules(95), self.outside), self.outside, 600), self.outside + 600)
         self.assertEqual(schemacheck.check({"schema": 1, "accounts": rows}, schemacheck.schema("accounts")), [])
 
     def test_early_moves_off_the_account_before_its_hours_end(self):
         accts = (Account("p1", "c1"), self.cheap)
         lim = {"p1": {"seven_day": {"used_percentage": 50}, "five_hour": {"used_percentage": 1}}}
-        self.assertIsNone(accounts.early(accounts.rank(accts, lim, 95, self.inside), "cheap", accounts.Line(90, 1, self.inside)))
-        got = accounts.early(accounts.rank(accts, lim, 95, self.closing), "cheap", accounts.Line(90, 1, self.closing))
+        self.assertIsNone(accounts.early(accounts.rank(accts, lim, accounts.Rules(95), self.inside), "cheap", accounts.Line(90, 1, self.inside)))
+        got = accounts.early(accounts.rank(accts, lim, accounts.Rules(95), self.closing), "cheap", accounts.Line(90, 1, self.closing))
         self.assertEqual((got["to"], got["kind"]), ("p1", "hours"))
         self.assertIn("20 分", got["why"])   # 終わりまでの残りが訳に届く
         full = {"p1": {"seven_day": {"used_percentage": 99}, "five_hour": {"used_percentage": 1}}}
-        got = accounts.early(accounts.rank(accts, full, 95, self.closing), "cheap", accounts.Line(90, 1, self.closing))
+        got = accounts.early(accounts.rank(accts, full, accounts.Rules(95), self.closing), "cheap", accounts.Line(90, 1, self.closing))
         self.assertEqual((got["to"], got["kind"]), (None, "hours_none"))
-        got = accounts.early(accounts.rank(accts, lim, 95, self.outside), "p1", accounts.Line(90, 1, self.outside), wish="cheap")
+        got = accounts.early(accounts.rank(accts, lim, accounts.Rules(95), self.outside), "p1", accounts.Line(90, 1, self.outside), wish="cheap")
         self.assertEqual((got["to"], got["kind"]), (None, "bad"))   # 名指しの先が時間帯の外
         self.assertIn("cheap", got["why"])
-        got = accounts.early(accounts.rank(accts, lim, 95, self.closing), "cheap", accounts.Line(90, 1, self.closing), wish="p9")
+        got = accounts.early(accounts.rank(accts, lim, accounts.Rules(95), self.closing), "cheap", accounts.Line(90, 1, self.closing), wish="p9")
         self.assertEqual((got["to"], got["kind"]), ("p1", "hours"))   # 名指しが使えなくても、終わる手前ならほかへ移す
 
 
@@ -597,7 +597,7 @@ class Prefer(unittest.TestCase):
     lim = {"p1": {"seven_day": {"used_percentage": 10, "resets_at": Hours.inside + 86400 * 3}, "five_hour": {"used_percentage": 1}}}
 
     def rows(self, at=Hours.inside):
-        return accounts.rank(self.accts, self.lim, 95, at)
+        return accounts.rank(self.accts, self.lim, accounts.Rules(95), at)
 
     def test_a_usable_wish_goes_first_even_without_limits(self):
         self.assertEqual(names(self.rows()), ["p1", "cheap"])   # 名指しが無ければ、控えの無い cheap は後
@@ -629,7 +629,7 @@ class Prefer(unittest.TestCase):
 
     def test_an_account_over_its_limit_is_not_used_even_when_named(self):
         lim = {"p1": {"seven_day": {"used_percentage": 99, "resets_at": Hours.inside + 86400}, "five_hour": {"used_percentage": 1}}}
-        got, note = accounts.prefer(accounts.rank(self.accts, lim, 95, Hours.inside), accounts.Wish("p1", 0, "役 作業"))
+        got, note = accounts.prefer(accounts.rank(self.accts, lim, accounts.Rules(95), Hours.inside), accounts.Wish("p1", 0, "役 作業"))
         self.assertEqual(names(got)[0], "cheap")
         self.assertIn("p1", note)   # 外した枠と使用率が注記に届く
         self.assertIn("seven_day", note)
@@ -653,7 +653,7 @@ class Early(unittest.TestCase):
                "p2": {"five_hour": {"used_percentage": 0, "resets_at": 1792383600}, "seven_day": {"used_percentage": 98, "resets_at": 1792670400}},
                "p3": {"five_hour": {"used_percentage": 77, "resets_at": 1792373400}, "seven_day": {"used_percentage": 98, "resets_at": 1792382400}},
                **more}
-        return accounts.rank(ACCTS, lim, 95, self.now)
+        return accounts.rank(ACCTS, lim, accounts.Rules(95), self.now)
 
     def test_the_hot_account_moves_to_the_head_of_the_order_below_the_mark(self):
         got = accounts.early(self.rows(), "p3", accounts.Line(90, 1, self.now))
@@ -699,7 +699,7 @@ class TurnEnd(unittest.TestCase):
                "p1": {"seven_day": window(96, NOW + hours(60)), "five_hour": window(5, NOW + hours(3))},
                "p2": {"seven_day": p2, "five_hour": window(1, NOW + hours(3))},
                "p3": {"seven_day": window(p3, NOW + hours(150)), "five_hour": window(1, NOW + hours(3))}}
-        return accounts.rank(ACCTS, lim, 97, NOW, early_percent=95)
+        return accounts.rank(ACCTS, lim, accounts.Rules(97, early_percent=95), NOW)
 
     def early(self, rows, light=True, **kw):
         return accounts.early(rows, "p2", accounts.Line(95, 1, NOW, limit_percent=97, light=light), **kw)
@@ -748,7 +748,7 @@ class NamedOnly(unittest.TestCase):
 
     def rows(self, used=10):
         lim = {"p1": {"seven_day": window(used, NOW + 86400 * 3), "five_hour": window(1, NOW + 3600)}}
-        return accounts.rank(self.accts, lim, 95, NOW)
+        return accounts.rank(self.accts, lim, accounts.Rules(95), NOW)
 
     def test_it_is_never_picked_automatically_even_when_every_other_account_is_over(self):
         got = self.rows()
@@ -758,8 +758,7 @@ class NamedOnly(unittest.TestCase):
         self.assertIsNone(by(got, "nim")["eligible_at"])
         self.assertEqual((by(got, "cheap")["named_only"], by(got, "cheap")["named_ok"]), (False, False))
         # Anthropic の口（p1）が上限で、使用率の枠の無い cheap も無い: nim は選ばれない
-        only = accounts.rank(self.accts[:1] + (self.nim,), {"p1": {"seven_day": window(99, NOW + 86400), "five_hour": window(1, NOW + 3600)}},
-                             95, NOW)
+        only = accounts.rank(self.accts[:1] + (self.nim,), {"p1": {"seven_day": window(99, NOW + 86400), "five_hour": window(1, NOW + 3600)}}, accounts.Rules(95), NOW)
         self.assertFalse(any(r["eligible"] for r in only))
         self.assertIsNone(accounts.early(only, "p1", accounts.Line(90, 1, NOW))["to"])
         self.assertEqual(accounts.next_look(only, NOW, 600), NOW + 86400)   # nim を待たず、p1 の週の枠の切り替わりまで待つ
@@ -774,7 +773,7 @@ class NamedOnly(unittest.TestCase):
 
     def test_named_but_closed_or_busy_it_is_still_not_used(self):
         shut = Account("nim", "claude-nim", limits=False, named_only=True, hours=config.parse_hours("08:00-09:00 UTC"))
-        rows = accounts.rank(self.accts[:2] + (shut,), {}, 95, NOW)   # NOW は UTC 07:30
+        rows = accounts.rank(self.accts[:2] + (shut,), {}, accounts.Rules(95), NOW)   # NOW は UTC 07:30
         self.assertFalse(by(rows, "nim")["named_ok"])
         self.assertTrue(by(rows, "nim")["shut"])
         self.assertIn("08:00-09:00 UTC", by(rows, "nim")["reason"])   # 時間帯が訳に届く

@@ -284,9 +284,7 @@ class _Once:
         metered = [x.name for x in cfg.accounts if x.limits]
         if not a.dry_run:
             ports.refresh_limits(cfg, metered)
-        self.ranked = ranked = accounts.rank(cfg.accounts, ports.read_limits(cfg.limits_dir, metered), cfg.limit_percent, ports.now(),
-                                             accounts.count_running(self.sessions_), margin_minutes=cfg.hours_margin_minutes,
-                                             early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
+        self.ranked = ranked = accounts.rank(cfg.accounts, ports.read_limits(cfg.limits_dir, metered), cfg, ports.now(), accounts.count_running(self.sessions_))
         self.mine = mine = next((r for r in ranked if r["name"] == old), None)
         # 名指しのときだけ使うアカウント（named_only）で動いている会話は、名指しで立ったので、上限と時間帯で外れていなければ使える
         self.usable = bool(mine and (mine["eligible"] or mine.get("named_ok")) and not mine.get("stale_over"))

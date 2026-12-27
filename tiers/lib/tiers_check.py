@@ -54,8 +54,14 @@ TOP = 3
 TIERS = {0: "Claude Code だけ", 1: "gh（GitHub の CLI）", 2: "herdr と、アカウントの起動コマンド", 3: "Archon"}
 
 
-def _item(tier, name, found=None, problem=None, fix=(), guide=()):
-    return {"tier": tier, "name": name, "ok": problem is None, "found": found, "problem": problem,
+def _ok(tier, name, found):
+    """通った点検の項目。found は見つけた物の説明。"""
+    return {"tier": tier, "name": name, "ok": True, "found": found, "problem": None, "fix": [], "guide": [], "manual": True}
+
+
+def _lacks(tier, name, problem, fix=(), guide=()):
+    """足りない物の点検の項目。problem は足りない訳、fix は入れ方の行、guide は初めての人への案内の行。"""
+    return {"tier": tier, "name": name, "ok": False, "found": None, "problem": problem,
             "fix": list(fix), "guide": list(guide), "manual": True}
 
 
@@ -74,17 +80,17 @@ def _json(text):
         return None
 
 
-def _installed(probe, tier, cmd, label, version_args, guide=()):
+def _installed(probe, tier, cmd, label, guide=()):
     """コマンドが PATH に在り、版を出せるか。(点検の項目, コマンドのパスか None)"""
     path = probe.which(cmd)
     install = tiers_guide.INSTALL[cmd][tiers_probe.os_key(probe.platform)]
     if not path:
-        return _item(tier, label, problem=f"{cmd} が PATH に無い", fix=install, guide=guide), None
-    code, out = probe.run([path, *version_args])
+        return _lacks(tier, label, f"{cmd} が PATH に無い", fix=install, guide=guide), None
+    code, out = probe.run([path, "--version"])
     if code != 0:
-        return _item(tier, label, found=path, problem=f"{cmd} {' '.join(version_args)} が通らない: {_first_line(out)[:200]}",
-                     fix=install, guide=guide), None
-    return _item(tier, label, found=_first_line(out) or path), path
+        return {**_lacks(tier, label, f"{cmd} --version が通らない: {_first_line(out)[:200]}",
+                         fix=install, guide=guide), "found": path}, None
+    return _ok(tier, label, _first_line(out) or path), path
 
 
 def _login(probe, tier, cmd, label, dirs=None):
@@ -95,17 +101,17 @@ def _login(probe, tier, cmd, label, dirs=None):
     fix = [f"{cmd} を起動して /login を打つ（か {cmd} auth login）"]
     got = _json(text)
     if not isinstance(got, dict) or not isinstance(got.get("loggedIn"), bool):
-        return _item(tier, label, problem=f"{cmd} auth status --json の答えが読めない（終了コード {code}）: {_first_line(text)[:200]}",
-                     fix=fix)
+        return _lacks(tier, label, f"{cmd} auth status --json の答えが読めない（終了コード {code}）: {_first_line(text)[:200]}",
+                      fix=fix)
     if not got["loggedIn"]:
-        return _item(tier, label, problem=f"{cmd} でログインしていない（{cmd} auth status --json の loggedIn が false）", fix=fix)
+        return _lacks(tier, label, f"{cmd} でログインしていない（{cmd} auth status --json の loggedIn が false）", fix=fix)
     if dirs is not None:
         dirs[cmd] = got.get("configDirectory") if isinstance(got.get("configDirectory"), str) and got["configDirectory"] else None
-    return _item(tier, label, found=f"ログイン済み（{got.get('authMethod') or '方法は不明'}）")
+    return _ok(tier, label, f"ログイン済み（{got.get('authMethod') or '方法は不明'}）")
 
 
 def check_claude(probe, dirs=None):
-    item, path = _installed(probe, 0, "claude", "Claude Code", ["--version"])
+    item, path = _installed(probe, 0, "claude", "Claude Code")
     return [item] + ([_login(probe, 0, "claude", "Claude Code のログイン", dirs)] if path else [])
 
 
@@ -128,21 +134,20 @@ def _plugins_item(probe, d):
     record = os.path.join(os.path.expanduser(d), "plugins", "installed_plugins.json")
     label = f"プラグインの控え（{d}）"
     if not probe.isdir(os.path.expanduser(d)):   # 打ち間違いを「控えが無い」として通さない
-        return _item(0, label, problem=f"{d} が無い", fix=["--config-dir にアカウントの設定のフォルダ（CLAUDE_CONFIG_DIR）を渡す"])
+        return _lacks(0, label, f"{d} が無い", fix=["--config-dir にアカウントの設定のフォルダ（CLAUDE_CONFIG_DIR）を渡す"])
     try:
         text = probe.read(record)
         plugins = json.loads(text).get("plugins") if text is not None else {}
     except (OSError, ValueError, AttributeError) as e:
-        return _item(0, label, problem=f"{record} が読めない（{e}）", fix=["Claude Code を起動して /plugin で入れた物を見る"])
+        return _lacks(0, label, f"{record} が読めない（{e}）", fix=["Claude Code を起動して /plugin で入れた物を見る"])
     if not isinstance(plugins, dict):
-        return _item(0, label, problem=f"{record} の plugins が表でない（控えの形が変わった）",
-                     fix=["tiers の check_plugins を、今の控えの形に合わせて直す"])
+        return _lacks(0, label, f"{record} の plugins が表でない（控えの形が変わった）", fix=["tiers の check_plugins を、今の控えの形に合わせて直す"])
     gone = _gone_places(probe, plugins)
     if not gone:
-        return _item(0, label, found=f"{sum(len(v) if isinstance(v, list) else 1 for v in plugins.values())} 項目の置き場が在る")
-    return _item(0, label, problem="消えた（か、前の版として消える）置き場を指す項目がある: "
+        return _ok(0, label, f"{sum(len(v) if isinstance(v, list) else 1 for v in plugins.values())} 項目の置き場が在る")
+    return _lacks(0, label, "消えた（か、前の版として消える）置き場を指す項目がある: "
                  + "、".join(f"{n}（{s}{w}）{p}" for n, s, w, p in gone),
-                 fix=[f"CLAUDE_CONFIG_DIR={shlex.quote(d)} claude plugin uninstall {n} --scope {s}"
+                  fix=[f"CLAUDE_CONFIG_DIR={shlex.quote(d)} claude plugin uninstall {n} --scope {s}"
                       + ("（project・local の範囲は、その projectPath のフォルダで打つ。要るなら入れ直す）" if s != "user" else "（要るなら入れ直す）")
                       for n, s, _, _ in gone])
 
@@ -173,14 +178,14 @@ def check_herdr_links(probe, herdr, config_dirs):
         code, text, err = probe.run_in([herdr, "integration", "status"], os.path.expanduser(d))
         m = HERDR_LINK.search(text or "")
         if m and m.group(1) == "current":
-            out.append(_item(2, label, found="入っている"))
+            out.append(_ok(2, label, "入っている"))
         elif m and m.group(1) in ("outdated", "not installed"):
-            out.append(_item(2, label, problem=f"herdr の Claude Code の連携が{'古い' if m.group(1) == 'outdated' else '入っていない'}",
-                             fix=fix, guide=tiers_guide.herdr_link_guide(os_key)))
+            out.append(_lacks(2, label, f"herdr の Claude Code の連携が{'古い' if m.group(1) == 'outdated' else '入っていない'}",
+                              fix=fix, guide=tiers_guide.herdr_link_guide(os_key)))
         else:
             seen = next((line.strip() for line in (text or "").splitlines() if line.startswith("claude")), "") or _first_line(text + err)
-            out.append(_item(2, label, problem=f"herdr integration status の claude の行が読めない（終了コード {code}）: {seen[:200]}",
-                             fix=["herdr integration status を手で打って見る。形が変わったなら tiers の HERDR_LINK を直す"]))
+            out.append(_lacks(2, label, f"herdr integration status の claude の行が読めない（終了コード {code}）: {seen[:200]}",
+                              fix=["herdr integration status を手で打って見る。形が変わったなら tiers の HERDR_LINK を直す"]))
     return out
 
 
@@ -203,26 +208,27 @@ def check_statusline(probe, config_dirs):
     for d in config_dirs:
         label = f"statusline（{d}）"
         if not statusline.uses_it(d, probe.read):
-            out.append(_item(2, label, found=f"tiers の statusline は使っていない（使うなら tiers-statusline setup --config-dir {shlex.quote(d)}）"))
+            out.append(_ok(2, label, f"tiers の statusline は使っていない（使うなら tiers-statusline setup --config-dir {shlex.quote(d)}）"))
             continue
         setup = f"tiers-statusline setup --config-dir {shlex.quote(d)}"
         if not probe.isdir(str(statusline.data_link(d))):
-            out.append(_item(2, label, problem=f"statusLine の指すリンク {statusline.data_link(d)} が無い（印もステータスラインも出ない）", fix=[setup]))
+            out.append(_lacks(2, label, f"statusLine の指すリンク {statusline.data_link(d)} が無い（印もステータスラインも出ない）",
+                              fix=[setup]))
             continue
         try:
             cur, base = probe.read(str(over)), probe.read(str(remote))
             want = statusline.compose(base, statusline.RULE.read_text(encoding="utf-8")) if base is not None and _has_tomllib() else None
         except (OSError, ValueError) as e:
-            out.append(_item(2, label, problem=f"herdr の判定ルールの上書きを作れない（{e}）", fix=["tiers-statusline refresh を打って訳を見る"]))
+            out.append(_lacks(2, label, f"herdr の判定ルールの上書きを作れない（{e}）", fix=["tiers-statusline refresh を打って訳を見る"]))
             continue
         if cur is None or not cur.startswith(statusline.MARK):
-            out.append(_item(2, label, problem=f"herdr の判定ルールの上書き {over} が{'無い' if cur is None else 'tiers の作った物でない'}"
+            out.append(_lacks(2, label, f"herdr の判定ルールの上書き {over} が{'無い' if cur is None else 'tiers の作った物でない'}"
                              "（印を herdr が作業中と見分けない）", fix=[setup]))
         elif want is not None and cur != want:
-            out.append(_item(2, label, problem=f"herdr の判定ルールの上書き {over} が、herdr の今の配られたルールから作った物でない"
+            out.append(_lacks(2, label, f"herdr の判定ルールの上書き {over} が、herdr の今の配られたルールから作った物でない"
                              "（上書きの間は herdr が配り直したルールが効かない）", fix=["tiers-statusline refresh"]))
         else:
-            out.append(_item(2, label, found="tiers の statusline を使い、印を herdr が見分ける支度がそろっている"))
+            out.append(_ok(2, label, "tiers の statusline を使い、印を herdr が見分ける支度がそろっている"))
     return out
 
 
@@ -246,9 +252,9 @@ def _unknown_folder(cmd, config_dirs):
     フォルダ（config_dirs）が在れば、そちらを見たことで通す。"""
     label = f"アカウントの設定（{cmd}）"
     if config_dirs:
-        return _item(2, label, found=f"{cmd} の設定のフォルダは auth status --json から分からない。--config-dir で渡したフォルダを見た")
-    return _item(2, label, problem=f"{cmd} auth status --json に configDirectory が無く、{cmd} の設定のフォルダが分からない",
-                 fix=["Claude Code を新しくする（claude update）",
+        return _ok(2, label, f"{cmd} の設定のフォルダは auth status --json から分からない。--config-dir で渡したフォルダを見た")
+    return _lacks(2, label, f"{cmd} auth status --json に configDirectory が無く、{cmd} の設定のフォルダが分からない",
+                  fix=["Claude Code を新しくする（claude update）",
                       f"新しくしても無ければ、tiers に --config-dir で {cmd} の設定のフォルダを渡す"])
 
 
@@ -278,14 +284,14 @@ def _folder_items(probe, d, cmds):
         label = f"{need.name}（{d}）"
         fix = [setup, f"か、{path} の{need.manual}"]
         if broken:
-            out.append(_item(2, label, problem=broken, fix=[f"{path} を JSON の {{}} として読める形に直してから、下のどれか"] + fix))
+            out.append(_lacks(2, label, broken, fix=[f"{path} を JSON の {{}} として読める形に直してから、下のどれか"] + fix))
             continue
         state, said = need.state(got)
         if state == settings.OK:
-            out.append(_item(2, label, found=f"{said}（{path}{who}）"))
+            out.append(_ok(2, label, f"{said}（{path}{who}）"))
         else:   # 形が違うと setup は書かないので、先に手で直させる
-            out.append(_item(2, label, problem=f"{path} の{said}（{need.why}{who}）",
-                             fix=fix if state == settings.MISSING else [f"{path} の形を直してから、下のどれか"] + fix))
+            out.append(_lacks(2, label, f"{path} の{said}（{need.why}{who}）",
+                              fix=fix if state == settings.MISSING else [f"{path} の形を直してから、下のどれか"] + fix))
     return out
 
 
@@ -295,21 +301,21 @@ def _same_path(d):
 
 
 def check_gh(probe):
-    item, path = _installed(probe, 1, "gh", "gh", ["--version"])
+    item, path = _installed(probe, 1, "gh", "gh")
     if not path:
         return [item]
     code, text = probe.run([path, "auth", "status"])
     if code != 0:
-        return [item, _item(1, "gh のログイン", problem=f"gh auth status が通らない（ログインしていない）: {_first_line(text)[:200]}",
-                            fix=["gh auth login"])]
-    return [item, _item(1, "gh のログイン", found="gh auth status が通る")]
+        return [item, _lacks(1, "gh のログイン", f"gh auth status が通らない（ログインしていない）: {_first_line(text)[:200]}",
+                             fix=["gh auth login"])]
+    return [item, _ok(1, "gh のログイン", "gh auth status が通る")]
 
 
 def check_herdr(probe, launchers, config_dirs=(), dirs=None):
     """dirs は、起動コマンド → 設定のフォルダ（_login が控える。段 0 の claude の分も入る）。"""
     dirs = {} if dirs is None else dirs
     os_key = tiers_probe.os_key(probe.platform)
-    item, path = _installed(probe, 2, "herdr", "herdr", ["--version"], guide=tiers_guide.herdr_install_guide(os_key))
+    item, path = _installed(probe, 2, "herdr", "herdr", guide=tiers_guide.herdr_install_guide(os_key))
     out = [item]
     if path:
         # herdr status server --json（0.9.3 で読んだ形: {"status": "running", "running": true, …, "socket": "<パス>"}。動いていなければ
@@ -318,7 +324,7 @@ def check_herdr(probe, launchers, config_dirs=(), dirs=None):
         code, text, err = probe.run_apart([path, "status", "server", "--json"])
         got = _json(text)
         if isinstance(got, dict) and got.get("running") is True:
-            out.append(_item(2, "herdr の動き", found="herdr の server が動いている"))
+            out.append(_ok(2, "herdr の動き", "herdr の server が動いている"))
         else:
             # どこの socket を見たか（答えの socket）を添える。HOME や XDG_CONFIG_HOME が違うと、別の置き場の server を見ていることが
             # ある（まっさらな環境での 1 回目の試しの 8）
@@ -326,30 +332,30 @@ def check_herdr(probe, launchers, config_dirs=(), dirs=None):
             where = f"（見た socket: {sock}）" if isinstance(sock, str) and sock else ""
             said = (f"herdr の server が動いていない{where}" if isinstance(got, dict)
                     else f"herdr status server --json の答えが読めない（終了コード {code}）: {_first_line(text + err)[:200]}")
-            out.append(_item(2, "herdr の動き", problem=said,
-                             fix=["作業するフォルダで herdr を起動する: herdr"], guide=tiers_guide.herdr_start_guide(os_key)))
+            out.append(_lacks(2, "herdr の動き", said,
+                              fix=["作業するフォルダで herdr を起動する: herdr"], guide=tiers_guide.herdr_start_guide(os_key)))
         out += check_herdr_links(probe, path, config_dirs)
         out += check_statusline(probe, config_dirs)
     found = []
     for cmd in launchers:
         if probe.shell_has(cmd):
             found.append(cmd)
-            out.append(_item(2, f"起動コマンド {cmd}", found=f"{cmd} がシェルで見つかる"))
+            out.append(_ok(2, f"起動コマンド {cmd}", f"{cmd} がシェルで見つかる"))
             if cmd != "claude":   # claude のログインは段 0 で見た
                 out.append(_login(probe, 2, cmd, f"起動コマンド {cmd} のログイン", dirs))
         else:
-            out.append(_item(2, f"起動コマンド {cmd}", problem=f"アカウントの起動コマンド {cmd} がシェルで見つからない",
-                             fix=[f"シェルの設定に {cmd} を足す（中身は、そのアカウントの CLAUDE_CONFIG_DIR を決めて claude を起動する関数か別名）。"
-                                  "アカウントが 1 つなら claude のままでよい"],
-                             guide=tiers_guide.LAUNCHER_GUIDE))
+            out.append(_lacks(2, f"起動コマンド {cmd}", f"アカウントの起動コマンド {cmd} がシェルで見つからない",
+                              fix=[f"シェルの設定に {cmd} を足す（中身は、そのアカウントの CLAUDE_CONFIG_DIR を決めて claude を起動する関数か別名）。"
+                                  "アカウントが 1 つなら claude のままでよい"], guide=tiers_guide.LAUNCHER_GUIDE))
     return out + check_settings(probe, found, dirs, config_dirs)
 
 
 def check_archon(probe):
     path = probe.which("archon")
     if not path:
-        return [_item(3, "Archon", problem="archon が PATH に無い", fix=tiers_guide.INSTALL["archon"][tiers_probe.os_key(probe.platform)])]
-    return [_item(3, "Archon", found=path)]
+        return [_lacks(3, "Archon", "archon が PATH に無い",
+                       fix=tiers_guide.INSTALL["archon"][tiers_probe.os_key(probe.platform)])]
+    return [_ok(3, "Archon", path)]
 
 
 def check(tier, launchers=(), probe=None, config_dirs=()):
