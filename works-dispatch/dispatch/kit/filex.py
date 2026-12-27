@@ -181,6 +181,15 @@ class _Read:
         self.rows, self.pos, self.bad = rows, pos, bad
 
 
+def _row(line):
+    """JSON Lines の 1 行（バイト列）を (物, None) にする。読めないか物（dict）でなければ (None, 訳)。"""
+    try:
+        got = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as e:
+        return None, str(e)
+    return (got, None) if isinstance(got, dict) else (None, f"JSON の物でない（{type(got).__name__}）")
+
+
 def read_jsonl(path, start=0, end=None, stop=False, want=None):
     """path の start バイト目から end バイト目（None なら終わり）までの、書き終わった行（改行まで）を JSON として読む。
     終わりの改行の無い行は、書いている途中なので読まず、pos もその頭で止める。JSON の物（dict）でない行は bad に入れる。
@@ -199,11 +208,7 @@ def read_jsonl(path, start=0, end=None, stop=False, want=None):
             break   # 書いている途中の行
         line = chunk.strip()
         if line and (want is None or want(line)):
-            try:
-                got = json.loads(line.decode("utf-8"))
-                why = None if isinstance(got, dict) else f"JSON の物でない（{type(got).__name__}）"
-            except (UnicodeDecodeError, ValueError) as e:
-                got, why = None, str(e)
+            got, why = _row(line)
             if why:
                 bad.append({"at": at, "why": why, "text": line[:120].decode("utf-8", "replace")})
                 if stop:

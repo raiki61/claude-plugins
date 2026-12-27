@@ -61,21 +61,30 @@ def lease_of(claim_rows, assignee=None):
     全体で、在ればほかの名前の acquire を無いものとして読む。形の外れた行（期限か fence が数でない）も無いものとして読む。"""
     lease = None
     for r in sorted(claim_rows, key=sort_key):
-        op, who, fence, t = r.get("op"), r.get("claimant"), r.get("fence"), r.get("at")
-        t = t if _num(t) else 0
+        who, fence, t = r.get("claimant"), r.get("fence"), r.get("at") if _num(r.get("at")) else 0
         if not isinstance(who, str) or not _int(fence):
             continue
-        if op == "acquire":
-            if alive(lease, t) or (assignee and who != assignee) or not _num(r.get("lease_expires_at")):
-                continue
-            lease = {"claimant": who, "lease_expires_at": r["lease_expires_at"], "ttl_seconds": r.get("ttl_seconds"), "fence": fence}
-        elif lease is None or lease["claimant"] != who or lease["fence"] != fence:
-            continue
-        elif op == "renew":
-            if alive(lease, t) and _num(r.get("lease_expires_at")):
-                lease = dict(lease, lease_expires_at=r["lease_expires_at"], ttl_seconds=r.get("ttl_seconds", lease["ttl_seconds"]))
-        elif op == "release":
-            lease = None
+        if r.get("op") == "acquire":
+            if not alive(lease, t) and (not assignee or who == assignee):
+                lease = _acquired(r) or lease
+        elif lease is not None and (lease["claimant"], lease["fence"]) == (who, fence):
+            lease = _next_lease(lease, r, t)
+    return lease
+
+
+def _acquired(r):
+    """acquire の行 r が作る lease。期限が数でなければ None。"""
+    if not _num(r.get("lease_expires_at")):
+        return None
+    return {"claimant": r["claimant"], "lease_expires_at": r["lease_expires_at"], "ttl_seconds": r.get("ttl_seconds"), "fence": r["fence"]}
+
+
+def _next_lease(lease, r, t):
+    """lease を持つ取り手の、acquire でない行 r を時刻 t に当てた後の lease。release は手放し（None）、renew は生きている間だけ期限を延ばす。"""
+    if r.get("op") == "release":
+        return None
+    if r.get("op") == "renew" and alive(lease, t) and _num(r.get("lease_expires_at")):
+        return dict(lease, lease_expires_at=r["lease_expires_at"], ttl_seconds=r.get("ttl_seconds", lease["ttl_seconds"]))
     return lease
 
 

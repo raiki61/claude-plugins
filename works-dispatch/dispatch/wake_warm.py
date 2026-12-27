@@ -134,8 +134,10 @@ class Warm:
             said = self._turn_end()
             if said is not None:
                 return said[0]
-        if self.now() < self.due:
-            return None
+        return None if self.now() < self.due else self._on_time()
+
+    def _on_time(self):
+        """送る時刻の判断。渡す文か None。送らないと決めた待ちは止め（off）、訳をログに残す。"""
         attrs = self.attrs_of(self.got["cwd"])
         why = work_unwanted(self.got, attrs)
         if why:
@@ -148,10 +150,14 @@ class Warm:
         said = self._compact(attrs, state) if self.compact and not self.failed else None
         if said is not None:
             return said[0]
-        if self.plan["action"] == "buy" if self.plan else state["sent"] >= self.conf["limit"]:
+        if self._spent_enough(state):
             self._stop(attrs, state)
             return None
         return self._send(attrs, state, self.conf["text"], **({"compact": self.compact_note} if self.compact_note else {}))
+
+    def _spent_enough(self, state):
+        """この仕事の間は keepalive をもう送らなくてよいか。部品の答え（plan）が在ればその答え、無ければ送った本数の上限で決める。"""
+        return self.plan["action"] == "buy" if self.plan else state["sent"] >= self.conf["limit"]
 
     def _stop(self, attrs, state):
         """この仕事の間は keepalive をもう送らないと控えに書き、訳をログに残す。"""

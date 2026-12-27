@@ -180,20 +180,31 @@ def stale_queue(inbox, now):
         if not os.path.isdir(d):
             continue   # .DS_Store など。置き場でない物を読むと NotADirectoryError で --tree と --todo ごと落ちる
         items = wakequeue.listed(d)
-        if not items:
-            try:
-                if now - os.stat(d).st_mtime > EMPTY_DAYS * 86400:
-                    os.rmdir(d)   # 空でなければ OS が断る（読んだ後に積まれた物は消さない）
-            except OSError as e:
-                if e.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):   # ほかが先に消したか、読んだ後に積まれた: 消さなくてよい
-                    out.append(f"空の順番待ちの置き場 {d} を消せない（{e.strerror or e}）。中を見て要らなければ消す")
-            continue
-        oldest = min(items, key=lambda q: _mtime(q["path"]))
-        age = now - _mtime(oldest["path"])
-        if age > QUEUE_STALE_MIN * 60:
-            out.append(f"{oldest.get('to')} の順番待ちに {len(items)} 件。一番古いタスク番号 {oldest.get('id')} は {int(age // 60)} 分積まれたまま、"
-                       "まだ誰も受けていない（--tree でその部署の様子を見る。止まっていれば --nudge）")
+        note = _old_queue_note(items, now) if items else _drop_old_empty(d, now)
+        if note:
+            out.append(note)
     return out
+
+
+def _old_queue_note(items, now):
+    """1 つの宛先の順番待ち items の、一番古い物が QUEUE_STALE_MIN 分より前に積まれていれば、その注記。でなければ None。"""
+    oldest = min(items, key=lambda q: _mtime(q["path"]))
+    age = now - _mtime(oldest["path"])
+    if age <= QUEUE_STALE_MIN * 60:
+        return None
+    return (f"{oldest.get('to')} の順番待ちに {len(items)} 件。一番古いタスク番号 {oldest.get('id')} は {int(age // 60)} 分積まれたまま、"
+            "まだ誰も受けていない（--tree でその部署の様子を見る。止まっていれば --nudge）")
+
+
+def _drop_old_empty(d, now):
+    """EMPTY_DAYS 日より古い空の置き場 d を消す。消せなければその注記、ほかは None。"""
+    try:
+        if now - os.stat(d).st_mtime > EMPTY_DAYS * 86400:
+            os.rmdir(d)   # 空でなければ OS が断る（読んだ後に積まれた物は消さない）
+    except OSError as e:
+        if e.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):   # ほかが先に消したか、読んだ後に積まれた: 消さなくてよい
+            return f"空の順番待ちの置き場 {d} を消せない（{e.strerror or e}）。中を見て要らなければ消す"
+    return None
 
 
 def _mtime(path):

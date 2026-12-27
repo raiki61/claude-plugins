@@ -88,30 +88,43 @@ def project(rows):
     領域へ移した目標（moved_to の在る物。終わりの無い分類だった物）は目標でなくなったので入れない（移した先は moved で引く）。
     親は 2 段まで: 書いた親がログに無い・自分を指す・その親が射影で親を持つ目標は、親の無い目標として扱う（親を外された目標は、自分の子の親になれる）。"""
     out = {i: g for i, g in overlay(rows).items() if not g["moved_to"]}
-    written = {i: g["parent"] for i, g in out.items()}
-    placed = {}   # 目標 → 射影の親（None は親の無い目標）。親になれるのは、射影で親を持たない目標だけ
-    for i in out:   # 親を辿って輪になる目標は、輪の全部を親の無い目標にする（行の順で片方だけ切らない）
-        path, j = [], i
-        while j in out and j not in placed and j not in path:
-            path.append(j)
-            j = written[j]
-        if j in path:
-            placed.update(dict.fromkeys(path[path.index(j):]))
+    placed = _placed_parents({i: g["parent"] for i, g in out.items()})
+    for g in sorted(out.values(), key=lambda g: g["created"]):
+        g["parent"] = placed[g["id"]]
+        if g["parent"]:
+            out[g["parent"]]["children"].append(g["id"])
+    updates = (r for r in rows if _mine(r, UPDATE) and isinstance(r.get("goal"), str) and r["goal"] in out)
+    for r in sorted(updates, key=lambda r: stamp(r.get("at"))):
+        out[r["goal"]]["updates"].append({"id": r.get("id"), "at": stamp(r.get("at")), "summary": r.get("summary"), "ask": r.get("ask"),
+                                          "by": r.get("by")})
+    return out
+
+
+def _placed_parents(written):
+    """ログに書いた親の表 written（{目標: 書いた親}）から、射影の親の表（None は親の無い目標）。親になれるのは、射影で親を持たない目標だけ。"""
+    placed = dict.fromkeys(_in_loops(written))
 
     def parent_of(i):
         if i not in placed:
             p = written[i]
-            placed[i] = p if p in out and parent_of(p) is None else None
+            placed[i] = p if p in written and parent_of(p) is None else None
         return placed[i]
 
-    for g in sorted(out.values(), key=lambda g: g["created"]):
-        g["parent"] = parent_of(g["id"])
-        if g["parent"]:
-            out[g["parent"]]["children"].append(g["id"])
-    for r in sorted((r for r in rows if _mine(r, UPDATE) and isinstance(r.get("goal"), str) and r["goal"] in out), key=lambda r: stamp(r.get("at"))):
-        out[r["goal"]]["updates"].append({"id": r.get("id"), "at": stamp(r.get("at")), "summary": r.get("summary"), "ask": r.get("ask"),
-                                          "by": r.get("by")})
-    return out
+    return {i: parent_of(i) for i in written}
+
+
+def _in_loops(written):
+    """親を辿ると輪になる目標の集まり。輪の全部を入れる（行の順で片方だけ切らない）。"""
+    looped, seen = set(), set()
+    for i in written:
+        path, j = [], i
+        while j in written and j not in seen and j not in path:
+            path.append(j)
+            j = written[j]
+        if j in path:
+            looped.update(path[path.index(j):])
+        seen.update(path)
+    return looped
 
 
 def links(rows, goals):

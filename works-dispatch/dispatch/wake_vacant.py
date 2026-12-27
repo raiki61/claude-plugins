@@ -138,15 +138,24 @@ def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=plac
             beat = now()
             if _seat_taken(got, attrs_of):
                 return 0   # 席に会話が付いた（この会話か、ほかの会話）。付いた会話の待ち受けが渡す
-        new, pos = _vacant_new(got, state, log)
-        if new and _seat_taken(got, attrs_of):
-            return 0   # ターンの途中に席に会話が付いた（BEAT より前）。付いた会話の待ち受けが渡す
-        state["told"] += new
-        if (new or state["pos"] != pos) and not _vacant_save(inbox, place, state):
-            return 0   # 知らせたタスク番号を残せないと、次の待ち受けが同じタスク番号をまた知らせるので、知らせずに抜ける
-        if new:
-            err.write(VACANT_NOTE.format(company=got["company"], desk=got["desk"], seat=got["seat"], ids=", ".join(new),
-                                         queued=len(wakequeue.queued(inbox, place)), run=RUN) + "\n")
-            err.flush()
-            return 2
+        code = _vacant_tell(got, state, log, err, attrs_of)
+        if code is not None:
+            return code
         pause(wake.POLL)
+
+
+def _vacant_tell(got, state, log, err, attrs_of):
+    """窓口宛てにまだ知らせていないタスク番号が在れば、控えに残してから err に知らせを出して 2。待ち受けを抜けるなら 0、待ち続けるなら None。"""
+    inbox, place = got["inbox"], got["place"]
+    new, pos = _vacant_new(got, state, log)
+    if new and _seat_taken(got, attrs_of):
+        return 0   # ターンの途中に席に会話が付いた（BEAT より前）。付いた会話の待ち受けが渡す
+    state["told"] += new
+    if (new or state["pos"] != pos) and not _vacant_save(inbox, place, state):
+        return 0   # 知らせたタスク番号を残せないと、次の待ち受けが同じタスク番号をまた知らせるので、知らせずに抜ける
+    if not new:
+        return None
+    err.write(VACANT_NOTE.format(company=got["company"], desk=got["desk"], seat=got["seat"], ids=", ".join(new),
+                                 queued=len(wakequeue.queued(inbox, place)), run=RUN) + "\n")
+    err.flush()
+    return 2

@@ -35,47 +35,67 @@ def wait_for_input(a, ports, cwd):
     人がその会話に打つと、文を受けたフック（wake_hook.py --pause）が印を外す。印は結果報告でも外れる。打った場所の会社と依頼元の
     受信箱のログに kind waiting で残す。終了の値を返す。"""
     attrs = ports.attrs(cwd)
-    ask = attrs.get("ask")
     why = (a.wait or "").strip()
+    refused = _wait_refused(attrs, why, cwd)
+    if refused:
+        print(refused)
+        return 2
+    return (_park if getattr(a, "park", False) else _wait)(attrs, why, ports, cwd)
+
+
+def _wait_refused(attrs, why, cwd):
+    """--wait を断る文。断らなければ None。"""
     if not attrs.get("role"):
-        print(f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。回答待ちは頼まれた部署の場所で印す")
-        return 2
-    if not ask or attrs.get("delivered") == ask:
-        print("止めた: 結果報告していないタスクが無い（回答待ちにするタスクが無い）")
-        return 2
-    if not why:
-        print("止めた: 何の答えを誰から待つのかを --wait に書く")
-        return 2
-    common = ports.git.common_dir(cwd)
-    park = getattr(a, "park", False)
-    if park:
-        # 保留: 受けたタスクと依頼元を company.parked に移し、今のタスクを空ける（次のタスクを受けられる）。結果報告済みの印は書かない
-        # （タスクはログで回答待ちのまま閉じず、--todo にも残る）。答えは --deliver --for <タスク番号> で返す
-        try:
-            marks, entry = deliver.park_marks(attrs, why, ports.now())
-        except gitx.AttrError as e:
-            print(f"止めた: {e}")
-            return 2
-    else:
-        marks = {WAITING: ask, WAITING_WHY: why}
-    try:
-        provision.mark(cwd, gitx.root_of(common), marks, ports.git)
-    except (gitx.GitError, OSError) as e:
-        print(f"止めた: 回答待ちの印を書けなかった（{e}）")
+        return f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。回答待ちは頼まれた部署の場所で印す"
+    if not attrs.get("ask") or attrs.get("delivered") == attrs["ask"]:
+        return "止めた: 結果報告していないタスクが無い（回答待ちにするタスクが無い）"
+    return None if why else "止めた: 何の答えを誰から待つのかを --wait に書く"
+
+
+def _wait(attrs, why, ports, cwd):
+    """今のタスクに回答待ちの印を付け、ログにも残す。終了の値を返す。"""
+    ask = attrs["ask"]
+    if not _marked(cwd, {WAITING: ask, WAITING_WHY: why}, ports, "回答待ちの印"):
         return 1
-    # 回答待ちをログにも残す（タスクの状態をログから読めるように。印は git の属性で、ログの射影からは見えない。docs/ledger.md）
-    queues.log_each([deliver.inbox_of(common), attrs.get("boss-inbox")],
-              deliver.park_record(attrs, cwd, why, ports.now()) if park else
-              {"id": ask, "kind": "waiting", "at": ports.now(), "why": why,
-               "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}})
-    if park:
-        print(f"タスク番号 {ask} を回答待ちのまま保留にした（{why}）。今のタスクは空いたので、順番待ちの次のタスクをターンの終わりに待ち受けが渡す。"
-              f"タスク番号 {ask} はログで回答待ちのまま閉じない。答えが出たら --deliver <要約> --for {ask} で依頼元 {entry['boss'] or '-'} へ返す")
-        return 0
+    _log_waiting(attrs, {"id": ask, "kind": "waiting", "at": ports.now(), "why": why,
+                         "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}}, ports, cwd)
     print(f"タスク番号 {ask} を回答待ちにした（{why}）。止まる前のフックは結果報告を促さない。人がこの会話に打つと印が外れる。"
           "答えが出たら --deliver で返す（答えを待つ間にこの部署の順番待ちにタスクが来たら、待ち受けがこのタスクを --park と同じに保留にして"
           f"次を渡す。保留の答えは --deliver <要約> --for {ask} で返す）")
     return 0
+
+
+def _park(attrs, why, ports, cwd):
+    """--wait --park（保留）。受けたタスクと依頼元を company.parked に移し、今のタスクを空ける（次のタスクを受けられる）。結果報告済みの印は
+    書かない（タスクはログで回答待ちのまま閉じず、--todo にも残る）。答えは --deliver --for <タスク番号> で返す。終了の値を返す。"""
+    ask = attrs["ask"]
+    try:
+        marks, entry = deliver.park_marks(attrs, why, ports.now())
+    except gitx.AttrError as e:
+        print(f"止めた: {e}")
+        return 2
+    if not _marked(cwd, marks, ports, "回答待ちの印"):
+        return 1
+    _log_waiting(attrs, deliver.park_record(attrs, cwd, why, ports.now()), ports, cwd)
+    print(f"タスク番号 {ask} を回答待ちのまま保留にした（{why}）。今のタスクは空いたので、順番待ちの次のタスクをターンの終わりに待ち受けが渡す。"
+          f"タスク番号 {ask} はログで回答待ちのまま閉じない。答えが出たら --deliver <要約> --for {ask} で依頼元 {entry['boss'] or '-'} へ返す")
+    return 0
+
+
+def _marked(cwd, marks, ports, what):
+    """部署の場所 cwd の属性に印 marks を書けたか。書けなければ、印の呼び名 what で止めた行を出す。"""
+    try:
+        provision.mark(cwd, gitx.root_of(ports.git.common_dir(cwd)), marks, ports.git)
+    except (gitx.GitError, OSError) as e:
+        print(f"止めた: {what}を書けなかった（{e}）")
+        return False
+    return True
+
+
+def _log_waiting(attrs, row, ports, cwd):
+    """回答待ちの行 row を、打った場所の会社と依頼元のログに残す（タスクの状態をログから読めるように。印は git の属性で、ログの射影からは
+    見えない。docs/ledger.md）。"""
+    queues.log_each([deliver.inbox_of(ports.git.common_dir(cwd)), attrs.get("boss-inbox")], row)
 
 
 def rest_here(a, ports, cwd):
@@ -94,11 +114,7 @@ def rest_here(a, ports, cwd):
         print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。区切りは、受けたタスクを結果報告で閉じてから印す（--move がほかのアカウントへ"
               f"移す印 company.{wakenames.MOVE_TO} を付けた会話だけは、結果報告の前でも印せる）")
         return 2
-    common = ports.git.common_dir(cwd)
-    try:
-        provision.mark(cwd, gitx.root_of(common), {wakenames.REST: attrs.get("session") or "1"}, ports.git)
-    except (gitx.GitError, OSError) as e:
-        print(f"止めた: 区切りの印を書けなかった（{e}）")
+    if not _marked(cwd, {wakenames.REST: attrs.get("session") or "1"}, ports, "区切りの印"):
         return 1
     if pending:
         # --move が移す印を付けたが、会話がターンの途中で移せなかった。区切りの印が結果報告の後にしか打てないと、タスクが長いと移す時が
@@ -113,6 +129,17 @@ def rest_here(a, ports, cwd):
           "（空にした後の会話の始まりに役の本文が足される。会社の形の起動の設定が起動したときと違えば、/clear の代わりに"
           "その設定で起動し直す）。人がこの会話に打つと印が外れる")
     return 0
+
+
+def _never_folds(attrs, common, place, cwd):
+    """--done で畳む部署でない場所（部署でない・窓口・always）なら断る文。畳む部署なら None。"""
+    if not attrs.get("role") or not attrs.get("name"):
+        return f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す"
+    if not common or not place or filex.same(place, common):
+        return "止めた: 窓口は畳まない。会話を空にしてよい区切りなら --rest で印す"
+    if attrs.get("lifecycle") == gitx.PERSISTENT:
+        return "止めた: always の部署は畳まない。会話を空にしてよい区切りなら --rest で印す"
+    return None
 
 
 def _done_talk_id(attrs, ports):
@@ -188,15 +215,10 @@ def finish_here(a, ports, cwd):
     この部署が頼んで返事の来ていないタスクが在る時も断る（結果報告の未解決の質問の担当者に書いたタスクは数えない。asked_open）。
     --forward で回した先の結果報告が届いたのに、依頼元へ --for で返していない時も断る（relays.relays_owed）。"""
     attrs = ports.attrs(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
-        print(f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す")
-        return 2
     common, place = ports.git.common_dir(cwd), ports.git.git_dir(cwd)
-    if not common or not place or filex.same(place, common):
-        print("止めた: 窓口は畳まない。会話を空にしてよい区切りなら --rest で印す")
-        return 2
-    if attrs.get("lifecycle") == gitx.PERSISTENT:
-        print("止めた: always の部署は畳まない。会話を空にしてよい区切りなら --rest で印す")
+    refused = _never_folds(attrs, common, place, cwd)
+    if refused:
+        print(refused)
         return 2
     talk = _done_talk_id(attrs, ports)
     if not talk:
@@ -204,19 +226,15 @@ def finish_here(a, ports, cwd):
     rc = _done_refuse_open_work(attrs, common, place, cwd, ports)
     if rc:
         return rc
-    root = gitx.root_of(common)
     try:
-        main = ports.git.default_branch(root)
+        main = ports.git.default_branch(gitx.root_of(common))
     except gitx.GitError as e:
         print(f"止めた: ブランチがメインブランチに入っているかを読めない（{e}）")
         return 1
     rc = _done_refuse_unlanded(cwd, main, attrs, ports)
     if rc:
         return rc
-    try:
-        provision.mark(cwd, root, {"session": talk, wakenames.FINISHED: talk, wakenames.RETIRE_KEPT: None}, ports.git)
-    except (gitx.GitError, OSError) as e:
-        print(f"止めた: 終わりの印を書けなかった（{e}）")
+    if not _marked(cwd, {"session": talk, wakenames.FINISHED: talk, wakenames.RETIRE_KEPT: None}, ports, "終わりの印"):
         return 1
     print("終わりと印した。このターンの終わりに、機械がこの会話を止め、部屋（作業場・worktree・会話・ローカルのブランチ）を --clean と同じ決まりで"
           "片付ける。片付けられなければ部屋を残し、訳は --clean の一覧に出る。人がこの会話に打つと印が外れる。"
@@ -237,13 +255,7 @@ def asked_here(row, attrs, top):
     sender = row.get("from") or {}
     if sender.get("name") != attrs.get("name") or not sender.get("place"):
         return False
-    return inside(sender["place"], top)
-
-
-def inside(path, top):
-    """path が作業場 top か、その下のフォルダか。"""
-    path, top = os.path.realpath(path), os.path.realpath(top)
-    return path == top or path.startswith(top + os.sep)
+    return filex.inside(sender["place"], top)
 
 
 def received_inboxes(rows, top):
@@ -251,8 +263,8 @@ def received_inboxes(rows, top):
     （kind が handed。場所は渡した部署の作業場）と、部署を立てたタスクの行（宛先の場所 to.path）で当て、そのタスク番号の行が指す受信箱
     （本文のファイルの置き場と依頼元の受信箱。ledger.inboxes_in）を返す。ほかの会社から受けたタスクの結果報告の行は、その会社の受信箱に在る。"""
     got = {r.get("id") for r in rows if r.get("id") and (
-        (r.get("kind") == "handed" and isinstance(r.get("place"), str) and r["place"] and inside(r["place"], top))
-        or (isinstance(r.get("to"), dict) and isinstance(r["to"].get("path"), str) and r["to"]["path"] and inside(r["to"]["path"], top)))}
+        (r.get("kind") == "handed" and isinstance(r.get("place"), str) and r["place"] and filex.inside(r["place"], top))
+        or (isinstance(r.get("to"), dict) and isinstance(r["to"].get("path"), str) and r["to"]["path"] and filex.inside(r["to"]["path"], top)))}
     return ledger.inboxes_in([r for r in rows if r.get("id") in got])
 
 
@@ -451,22 +463,16 @@ def talked_since(transcript, since):
     except (OSError, UnicodeDecodeError):
         return None
     marked = False   # origin を書く Claude Code か（一度も見なければ、人の文を見分けられない）
-    for i, line in enumerate(lines):
-        if not line.strip():
-            continue
-        row = _parse_row(line, i == len(lines) - 1)
+    rows = (_parse_row(line, i == len(lines) - 1) for i, line in enumerate(lines) if line.strip())
+    for row in rows:
         if row is _UNREADABLE:
             return None   # 読めない行が人の文かもしれない。見分けられないとして、畳まずに合図の側へ倒す
         kind = _origin_kind(row)
-        if kind is None:
-            continue
-        marked = True
+        marked = marked or kind is not None
         if kind == "human":
             at = timex.epoch(row.get("timestamp"))
-            if at is None:
-                return None
-            if at > since:
-                return True
+            if at is None or at > since:
+                return None if at is None else True
     return False if marked else None
 
 
