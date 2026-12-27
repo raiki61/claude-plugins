@@ -54,33 +54,45 @@ def members(node):
     return list(node.elts) if isinstance(node, (ast.Tuple, ast.List, ast.Set)) else [node]
 
 
+def re_calls(tree):
+    """re の関数の呼びかを答える関数。tree の import の別名（import re as X・from re import Y as Z）も見る"""
+    mods, names = {"re"}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods.update(a.asname or a.name for a in node.names if a.name == "re")
+        elif isinstance(node, ast.ImportFrom) and node.module == "re":
+            names.update(a.asname or a.name for a in node.names if a.name in RE_FUNCS)
+
+    def is_re(f):
+        if isinstance(f, ast.Name):
+            return f.id in names
+        return isinstance(f, ast.Attribute) and f.attr in RE_FUNCS and isinstance(f.value, ast.Name) and f.value.id in mods
+    return is_re
+
+
+def compared(node):
+    """比べる式（==・!=・in・not in）の両側。左はその物だけ、右はタプル・リスト・集合なら中も（標準の「守らせ方」の書き方どおり）"""
+    sides = [node.left, *node.comparators]
+    return [c for i, op in enumerate(node.ops) if isinstance(op, CMP_OPS) for c in [sides[i], *members(sides[i + 1])]]
+
+
+def called(node, is_re):
+    """呼びの引数のうち、字と比べる物（startswith・endswith の引数と、re の関数の型）"""
+    if isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith"):
+        return [c for a in node.args for c in members(a)]
+    if not is_re(node.func):
+        return []
+    return node.args[:1] or [k.value for k in node.keywords if k.arg == "pattern"][:1]
+
+
 def hits(text):
     """rule3 の行の一覧。構文木にできなければ SyntaxError のまま投げる"""
     tree = ast.parse(text)
-    re_mods, re_names = {"re"}, {}   # re の別名（import re as X）と、from re import で取った名前 → 関数名
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            re_mods.update(a.asname or a.name for a in node.names if a.name == "re")
-        elif isinstance(node, ast.ImportFrom) and node.module == "re":
-            re_names.update({a.asname or a.name: a.name for a in node.names if a.name in RE_FUNCS})
+    is_re = re_calls(tree)
     r3 = {}   # 定数のノード → 行（比べる式の連なり a == "x" == b で同じ定数を 2 度数えない）
     for node in ast.walk(tree):
-        if isinstance(node, ast.Compare):
-            for i, op in enumerate(node.ops):
-                if not isinstance(op, CMP_OPS):
-                    continue
-                left = node.left if i == 0 else node.comparators[i - 1]
-                # 左はその物だけ、右はタプル・リスト・集合なら中も（標準の「守らせ方」の書き方どおり）
-                r3.update({id(c): c.lineno for c in [left, *members(node.comparators[i])] if cjk(c)})
-        elif isinstance(node, ast.Call):
-            f = node.func
-            if isinstance(f, ast.Attribute) and f.attr in ("startswith", "endswith"):
-                r3.update({id(c): c.lineno for a in node.args for c in members(a) if cjk(c)})
-            elif (isinstance(f, ast.Attribute) and f.attr in RE_FUNCS and isinstance(f.value, ast.Name) and f.value.id in re_mods) or \
-                    (isinstance(f, ast.Name) and f.id in re_names):
-                pat = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "pattern"), None)
-                if pat is not None and cjk(pat):
-                    r3[id(pat)] = pat.lineno
+        found = compared(node) if isinstance(node, ast.Compare) else called(node, is_re) if isinstance(node, ast.Call) else ()
+        r3.update({id(c): c.lineno for c in found if cjk(c)})
     return sorted(r3.values())
 
 
@@ -106,11 +118,26 @@ def counts():
     return out, unread
 
 
+def moved(base, now):
+    """基準 base と今の数 now の違い（増えた物の文の並び, 減った物の文の並び）"""
+    up, down = [], []
+    for path in sorted(set(now) | set(base)):
+        for rule in RULES:
+            a, b = base.get(path, {}).get(rule, 0), now.get(path, {}).get(rule, 0)
+            if a != b:
+                (up if b > a else down).append(f"{path}: {rule} {a} → {b}")
+    return up, down
+
+
+def show_lines(paths):
+    for p in paths:
+        for n in hits((ROOT / p).read_text(encoding="utf-8")):
+            print(f"{p}:{n}: rule3 日本語の定数で比べている")
+
+
 def main(argv):
     if argv[:1] == ["--list"]:
-        for p in argv[1:]:
-            for n in hits((ROOT / p).read_text(encoding="utf-8")):
-                print(f"{p}:{n}: rule3 日本語の定数で比べている")
+        show_lines(argv[1:])
         return 0
     now, unread = counts()
     for u in unread:
@@ -126,14 +153,7 @@ def main(argv):
     except (OSError, ValueError) as exc:
         print(f"NG 基準 {BASELINE.relative_to(ROOT)} を読めない: {exc}")
         return 1
-    up, down = [], []
-    for path in sorted(set(now) | set(base)):
-        for rule in RULES:
-            a, b = base.get(path, {}).get(rule, 0), now.get(path, {}).get(rule, 0)
-            if b > a:
-                up.append(f"{path}: {rule} {a} → {b}")
-            elif b < a:
-                down.append(f"{path}: {rule} {a} → {b}")
+    up, down = moved(base, now)
     for x in up:
         print(f"NG 増えた {x}（python3 tests/value-rules.py --list {x.split(':')[0]} で行を見て、"
               "docs/standards/machine-readable-values.md の決まり 3 に合わせて直す）")

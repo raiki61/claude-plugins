@@ -34,6 +34,8 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8", errors="replace")
 
+from marketplace_plugins import local_plugins  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STANDARD = "docs/standards/cross-os.md の決まり 1"
 CUSTOM_PATHS = ("skills", "commands", "hooks")   # hooks は路の文字列のときだけ置き場の変更（object なら直に書いたフック）
@@ -67,19 +69,12 @@ def hits(text):
 
 def targets(root):
     """見るファイルの list と、走査そのものの食い違いの list を返す。"""
-    market = json.loads((root / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     found, bad = [], []
-    for plugin in market["plugins"]:
-        if not isinstance(plugin["source"], str):   # ほかのリポジトリを指す項目（arsenal）は、そのリポジトリが見る（docs/standards/plugin-manifest.md の決まり 6）
-            continue
-        src = root / plugin["source"]
-        manifest = src / ".claude-plugin" / "plugin.json"
-        declared = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
-        custom = [k for k in CUSTOM_PATHS if k in declared and not (k == "hooks" and isinstance(declared[k], dict))]
-        if isinstance(declared.get("hooks"), dict):
-            found.append(manifest)
-        if custom:
-            bad.append(f"{plugin['name']}: plugin.json が置き場（{', '.join(custom)}）を変えている。このチェックの走査も合わせて直す")
+    for plugin in local_plugins(root):
+        src = plugin.src
+        if isinstance(plugin.declared.get("hooks"), dict):
+            found.append(plugin.manifest)
+        bad += plugin.moved(CUSTOM_PATHS)
         found += sorted({*src.glob("hooks/hooks.json"), *src.glob("skills/**/*.md"), *src.glob("commands/**/*.md")})
     if not any(f.name == "hooks.json" for f in found) or not any(f.suffix == ".md" for f in found):
         bad.append(EMPTY_SCAN)

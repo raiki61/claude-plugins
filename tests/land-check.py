@@ -206,6 +206,22 @@ def judge(out, rc, known):
     return stop, notes
 
 
+def run_affected():
+    """変わった入力に当たる検査だけで tests/run.sh を回す。(出力の字, 終わりの値)。"""
+    extra, said = scope_env(ROOT)
+    print("land-check: " + said)
+    env = dict(os.environ, **extra)
+    env.pop("FAIL_ON_SKIP", None)   # CI の設定が継がれると、land の見送りが赤の行の無い失敗になる
+    nice = ["nice", "-n", "19"] if shutil.which("nice") else []
+    r = subprocess.run(nice + ["bash", str(ROOT / "tests" / "run.sh")], capture_output=True, env=env)
+    return (r.stdout + r.stderr).decode("utf-8", "replace").replace("\r\n", "\n"), r.returncode
+
+
+def show_spent(seconds):
+    load = " ".join("%.1f" % x for x in os.getloadavg()) if hasattr(os, "getloadavg") else "取れない"
+    print("land-check: %d 分 %d 秒かかった（終わりの load average %s）" % (seconds // 60, seconds % 60, load))
+
+
 def main(argv):
     started, ran = time.monotonic(), not argv
     if argv[:1] == ["--judge"] and len(argv) == 3:
@@ -214,13 +230,7 @@ def main(argv):
         print(scope_env(ROOT, argv[1] if len(argv) == 2 else None)[1])
         return 0
     elif not argv:
-        extra, said = scope_env(ROOT)
-        print("land-check: " + said)
-        env = dict(os.environ, **extra)
-        env.pop("FAIL_ON_SKIP", None)   # CI の設定が継がれると、land の見送りが赤の行の無い失敗になる
-        nice = ["nice", "-n", "19"] if shutil.which("nice") else []
-        r = subprocess.run(nice + ["bash", str(ROOT / "tests" / "run.sh")], capture_output=True, env=env)
-        out, rc = (r.stdout + r.stderr).decode("utf-8", "replace").replace("\r\n", "\n"), r.returncode
+        out, rc = run_affected()
     else:
         print(__doc__.split("使い方: ")[1].split("\n終わりの値:")[0].rstrip())
         return 2
@@ -237,9 +247,7 @@ def main(argv):
     if skipped:
         print("land-check: 入力の変わっていない検査 %d 件を見送った（main に入った後の CI が回す）" % skipped)
     if ran:
-        spent = int(time.monotonic() - started)
-        load = " ".join("%.1f" % x for x in os.getloadavg()) if hasattr(os, "getloadavg") else "取れない"
-        print("land-check: %d 分 %d 秒かかった（終わりの load average %s）" % (spent // 60, spent % 60, load))
+        show_spent(int(time.monotonic() - started))
     print("land-check: %s" % ("止める物 %d 件" % len(stop) if stop else "tests/run.sh に、一覧の外の赤は無い"))
     return 1 if stop else 0
 

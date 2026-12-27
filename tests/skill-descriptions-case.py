@@ -30,6 +30,7 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8", errors="replace")
 
+from marketplace_plugins import local_plugins  # noqa: E402
 import yaml  # noqa: E402  ——無い環境は tests/run.sh が先に見て、見送り（# SKIP pyyaml）にする
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -44,24 +45,48 @@ CC_FRONT = re.compile(r"^---\s*\n([\s\S]*?)---\s*\n?")
 CUSTOM_PATHS = ("skills", "commands", "agents")
 
 
+def front_matter(text):
+    """本文 text の頭の YAML を読む。(頭の字, 構文木, 値の辞書, 食い違いの文か None)。食い違いが在れば、ほかは None。"""
+    m = FRONT.match(text)
+    if not m:
+        return None, None, None, "頭の YAML が無い（1 行目が「---」でないか、閉じの「---」が無い）。Claude Code は説明の無いものとして読む"
+    front = m.group(1) or ""
+    cc = CC_FRONT.match(text)
+    if not cc or cc.group(1).lstrip() != front.lstrip():
+        return None, None, None, "値の中の「---」で、Claude Code が頭の YAML をそこで閉じる（説明がそこで切れる）。値の中に「---」を書かない"
+    try:
+        node, data = yaml.compose(front), yaml.safe_load(front)
+    except yaml.YAMLError as e:
+        return None, None, None, f"頭の YAML が読めない（Claude Code はフィールドを 1 つも持たないものとして読む）: {' '.join(str(e).split())}"
+    if not isinstance(data, dict) or not isinstance(node, yaml.MappingNode):
+        return None, None, None, "頭の YAML が「欄: 値」の並びになっていない"
+    return front, node, data, None
+
+
+def cut_values(front, node):
+    """description・when_to_use の値の後ろを、YAML が注釈として読み捨てる所の文の list。"""
+    bad, pairs = [], node.value
+    for i, (key, value) in enumerate(pairs):
+        if key.value not in ("description", "when_to_use"):
+            continue
+        # 読んだ値の終わりから次のフィールドまでに残った文のうち、説明を切ったのは、フィールドの名前より深い所から始まる物だけ——値と同じ行に続く物
+        # （YAML の注釈は前に空白が要るので、必ず 1 字以上深い）と、値の続きのつもりで字下げした行。フィールドと同じ深さの注釈の行は何も切っていない
+        nxt = pairs[i + 1][0].start_mark.index if i + 1 < len(pairs) else len(front)
+        lost = next((line for line in front[value.end_mark.index:nxt].split("\n")
+                     if line.strip() and len(line) - len(line.lstrip(" \t")) > key.start_mark.column), None)
+        if lost is not None:
+            bad.append(f"{key.value} の後ろの「{lost.strip()[:40]}」を YAML が注釈として読み捨てる（説明がそこで切れる）。"
+                       "値を引用符で囲むか、空白の後の「#」をやめる")
+    return bad
+
+
 def check_file(path, kind):
     """1 つのファイルの食い違いを文の list で返す。kind は skill・command・agent。"""
     # 改行は read_text が \n にそろえる。BOM は Claude Code も切り出す前に剥がす
     text = path.read_text(encoding="utf-8").removeprefix("\ufeff")
-    m = FRONT.match(text)
-    if not m:
-        return ["頭の YAML が無い（1 行目が「---」でないか、閉じの「---」が無い）。Claude Code は説明の無いものとして読む"]
-    front = m.group(1) or ""
-    cc = CC_FRONT.match(text)
-    if not cc or cc.group(1).lstrip() != front.lstrip():
-        return ["値の中の「---」で、Claude Code が頭の YAML をそこで閉じる（説明がそこで切れる）。値の中に「---」を書かない"]
-    try:
-        node = yaml.compose(front)
-        data = yaml.safe_load(front)
-    except yaml.YAMLError as e:
-        return [f"頭の YAML が読めない（Claude Code はフィールドを 1 つも持たないものとして読む）: {' '.join(str(e).split())}"]
-    if not isinstance(data, dict) or not isinstance(node, yaml.MappingNode):
-        return ["頭の YAML が「欄: 値」の並びになっていない"]
+    front, node, data, wrong = front_matter(text)
+    if wrong:
+        return [wrong]
     bad = []
     desc = data.get("description")
     if not isinstance(desc, str) or not desc.strip():
@@ -69,18 +94,7 @@ def check_file(path, kind):
     when = data.get("when_to_use")
     if when is not None and not isinstance(when, str):
         bad.append("when_to_use が文字列でない")
-    pairs = node.value
-    for i, (key, value) in enumerate(pairs):
-        if key.value not in ("description", "when_to_use"):
-            continue
-        # 読んだ値の終わりから次のフィールドまでに残った文のうち、説明を切ったのは、フィールドの名前より深い所から始まる物だけ——値と同じ行に続く物
-        # （YAML の注釈は前に空白が要るので、必ず 1 字以上深い）と、値の続きのつもりで字下げした行。フィールドと同じ深さの注釈の行は何も切っていない
-        nxt = pairs[i + 1][0].start_mark.index if i + 1 < len(pairs) else len(front)
-        for line in front[value.end_mark.index:nxt].split("\n"):
-            if line.strip() and len(line) - len(line.lstrip(" \t")) > key.start_mark.column:
-                bad.append(f"{key.value} の後ろの「{line.strip()[:40]}」を YAML が注釈として読み捨てる（説明がそこで切れる）。"
-                           "値を引用符で囲むか、空白の後の「#」をやめる")
-                break
+    bad += cut_values(front, node)
     if not isinstance(desc, str):
         return bad
     if kind == "skill" and len(desc) > SKILL_MAX:
@@ -93,23 +107,16 @@ def check_file(path, kind):
 
 def targets(root):
     """(相対パス, kind) の list と、走査そのものの食い違いの list を返す。"""
-    market = json.loads((root / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     found, bad = [], []
-    for plugin in market["plugins"]:
-        if not isinstance(plugin["source"], str):   # ほかのリポジトリを指す項目（arsenal）は、そのリポジトリが見る（docs/standards/plugin-manifest.md の決まり 6）
-            continue
-        src = root / plugin["source"]
-        manifest = src / ".claude-plugin" / "plugin.json"
-        declared = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
-        custom = [k for k in CUSTOM_PATHS if k in declared]
-        if custom:
-            bad.append(f"{plugin['name']}: plugin.json が置き場（{', '.join(custom)}）を変えている。このチェックの走査も合わせて直す")
+    for plugin in local_plugins(root):
+        src = plugin.src
+        bad += plugin.moved(CUSTOM_PATHS)
         mine = ([(f, "skill") for f in sorted(src.glob("skills/*/SKILL.md"))]
                 + [(f, "command") for f in sorted(src.glob("commands/**/*.md"))]
                 + [(f, "agent") for f in sorted(src.glob("agents/*.md"))])
         # bin/ のコマンドだけを配るプラグイン（rent-or-buy）とフックだけを配るプラグイン（launch-auth）は説明を持たないが、空回りではない
         if not mine and not any(f.is_file() for f in src.glob("bin/*")) and not (src / "hooks" / "hooks.json").is_file():
-            bad.append(f"{plugin['name']}: スキル・コマンド・役が 1 つも見つからない（走査が空回りしている）")
+            bad.append(f"{plugin.name}: スキル・コマンド・役が 1 つも見つからない（走査が空回りしている）")
         found += mine
     return found, bad
 

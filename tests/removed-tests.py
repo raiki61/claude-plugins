@@ -18,6 +18,7 @@
 使い方: python3 tests/removed-tests.py [<分かれ目の rev>]   （rev の既定は origin/main との分かれ目）
 読む人: main へ入れるゲート（scripts/light-check.sh が回す）・結果報告の前の部署（一覧を要約の決め手に書く。ルートの CLAUDE.md の「試験」）
 """
+import itertools
 import pathlib
 import re
 import shlex
@@ -33,31 +34,26 @@ def git(*args):
     return subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
+def sh_name(line):
+    """シェルの 1 行が検査（SH_ARG の関数の呼び）なら、その説明。検査の行でなければ None"""
+    head = line.split(None, 1)
+    if not head or head[0] not in SH_ARG:
+        return None
+    lex = shlex.shlex(line, posix=True)
+    lex.whitespace_split = True
+    try:   # 要る語の数だけ読む——説明より後の引数は次の行へ続く引用（python3 -c "…" など）でもよい
+        words = list(itertools.islice(lex, SH_ARG[head[0]] + 1))
+    except ValueError:   # 説明までの引用が閉じない行は試験の行でない
+        return None
+    return words[-1] if len(words) > SH_ARG[head[0]] else None
+
+
 def names(path, text):
     """ファイルの本文から試験の名前の集合を取る（形の分からないファイルは空）"""
     if path.endswith(".py"):
         return set(PY_TEST.findall(text))
     if path.endswith(".sh"):
-        out = set()
-        for line in re.sub(r"\\\r?\n", " ", text).splitlines():
-            head = line.split(None, 1)
-            if not head or head[0] not in SH_ARG:
-                continue
-            # 要る語の数だけ読む——説明より後の引数は次の行へ続く引用（python3 -c "…" など）でもよい
-            lex = shlex.shlex(line, posix=True)
-            lex.whitespace_split = True
-            words = []
-            try:
-                while len(words) <= SH_ARG[head[0]]:
-                    w = lex.get_token()
-                    if w is None:
-                        break
-                    words.append(w)
-            except ValueError:   # noqa: S112 説明までの引用が閉じない行は試験の行でない
-                continue
-            if len(words) > SH_ARG[head[0]]:
-                out.add(words[SH_ARG[head[0]]])
-        return out
+        return {n for line in re.sub(r"\\\r?\n", " ", text).splitlines() if (n := sh_name(line)) is not None}
     return set()
 
 

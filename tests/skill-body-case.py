@@ -33,6 +33,8 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8", errors="replace")
 
+from marketplace_plugins import local_plugins  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STANDARD = "docs/standards/skill-authoring.md"
 BODY_LINES_LIMIT = 500  # 決まり 1。500 行「未満」
@@ -139,17 +141,10 @@ def check_file(path, plugin_root, kind):
 
 def targets(root):
     """(ファイル, プラグインのルート, kind) の list と、走査そのものの食い違いの list を返す。"""
-    market = json.loads((root / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     found, bad = [], []
-    for plugin in market["plugins"]:
-        if not isinstance(plugin["source"], str):   # ほかのリポジトリを指す項目（arsenal）は、そのリポジトリが見る（docs/standards/plugin-manifest.md の決まり 6）
-            continue
-        src = root / plugin["source"]
-        manifest = src / ".claude-plugin" / "plugin.json"
-        declared = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
-        custom = [k for k in CUSTOM_PATHS if k in declared]
-        if custom:
-            bad.append(f"{plugin['name']}: plugin.json が置き場（{', '.join(custom)}）を変えている。このチェックの走査も合わせて直す")
+    for plugin in local_plugins(root):
+        src = plugin.src
+        bad += plugin.moved(CUSTOM_PATHS)
         mine = ([(f, src, "skill") for f in sorted(src.glob("skills/*/SKILL.md"))]
                 + [(f, src, "command") for f in sorted(src.glob("commands/**/*.md"))])
         found += mine

@@ -306,6 +306,36 @@ def stale_finding(wf, runner, now):
                     f"{(now - sched[-1]).days} 日。今までの間隔は長くて {gap.days} 日）"}
 
 
+def decided_runs(wf, runs, runner):
+    """緑か赤に決着した run の並び（新しい順）。"""
+    decided = [r for r in runs if r["status"] == "completed" and r["conclusion"] in RED + GREEN]
+    if decided:
+        return decided
+    # 読む数の全部が取り消しか途中なら、決着ごとに最新を引く
+    return sorted((r for c in RED + GREEN for r in runs_of(wf, runner, "--status", c, limit=1)),
+                  key=lambda r: when(r["createdAt"]), reverse=True)
+
+
+def workflow_findings(wf, runner, now, root):
+    """workflow 1 つについて知らせる物の並び（findings の段）。"""
+    name, path = wf["name"], wf["path"]
+    found = []
+    if wf["state"] != "active":
+        found.append({"key": f"{path}:state:{wf['state']}", "since": None,
+                      "text": f"{name}（{path}）の状態が {wf['state']}。戻すなら gh workflow enable {os.path.basename(path)}"})
+    runs = runs_of(wf, runner)
+    if not runs:
+        return found + [{"key": f"{path}:never", "since": None,
+                         "text": f"{name}（{path}）は main で 1 度も回っていない。起動するなら gh workflow run {os.path.basename(path)}"}]
+    decided = decided_runs(wf, runs, runner)
+    if decided and decided[0]["conclusion"] in RED:
+        found.append(red_finding(wf, runs, decided, runner, root))
+    found.append(often(wf, runs, decided, runner, now))
+    if SCHEDULED.search((root / path).read_text(encoding="utf-8", errors="replace")):
+        found.append(stale_finding(wf, runner, now))
+    return [x for x in found if x]
+
+
 def findings(runner, now, root=ROOT):
     """知らせる物の並び。1 件は {key, text, since, fixed, wait}。fixed は、続いた赤の run の番号を書いた、最新の赤の run の commit より後の main の commit の短い印（直し済み。
     知らせない。無ければ None）。wait は、落ちた job がどれもランナーの取り消し（unstarted_count）の赤の後に、まだ途中の run の
@@ -313,32 +343,8 @@ def findings(runner, now, root=ROOT):
     None）と、その全部を読めたか（failed_names）。fixed・wait・names・whole は赤の件だけが持つ。since は赤の件の最新の赤の run が決着した時刻（タスクが閉じた後に知らせ直すかの
     見分け。始まった時刻で見ると、戻しの commit を push してすぐ結果報告し、その後に赤で決着した run を見落とす）で、ほかの件は None。
     gh を読めなければ RuntimeError。"""
-    found = []
-    for wf in gh_json(["workflow", "list", "--all", "--json", "id,name,path,state"], runner):
-        name, path = wf["name"], wf["path"]
-        if not (root / path).is_file():
-            continue
-        if wf["state"] != "active":
-            found.append({"key": f"{path}:state:{wf['state']}", "since": None,
-                          "text": f"{name}（{path}）の状態が {wf['state']}。戻すなら gh workflow enable {os.path.basename(path)}"})
-        runs = runs_of(wf, runner)
-        if not runs:
-            found.append({"key": f"{path}:never", "since": None,
-                          "text": f"{name}（{path}）は main で 1 度も回っていない。起動するなら gh workflow run {os.path.basename(path)}"})
-            continue
-        decided = [r for r in runs if r["status"] == "completed" and r["conclusion"] in RED + GREEN]   # 新しい順
-        if not decided:   # 読む数の全部が取り消しか途中なら、決着ごとに最新を引く
-            decided = sorted((r for c in RED + GREEN for r in runs_of(wf, runner, "--status", c, limit=1)),
-                             key=lambda r: when(r["createdAt"]), reverse=True)
-        if decided and decided[0]["conclusion"] in RED:
-            found.append(red_finding(wf, runs, decided, runner, root))
-        if hit := often(wf, runs, decided, runner, now):
-            found.append(hit)
-        if not SCHEDULED.search((root / path).read_text(encoding="utf-8", errors="replace")):
-            continue
-        if stale := stale_finding(wf, runner, now):
-            found.append(stale)
-    return found
+    return [x for wf in gh_json(["workflow", "list", "--all", "--json", "id,name,path,state"], runner)
+            if (root / wf["path"]).is_file() for x in workflow_findings(wf, runner, now, root)]
 
 
 def common_dir(runner):

@@ -174,7 +174,7 @@ def measured(out, side):
     return data
 
 
-def main():
+def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("out", type=pathlib.Path)
     p.add_argument("--section", nargs=2, required=True, metavar=("BEGIN", "END"))
@@ -183,37 +183,55 @@ def main():
     p.add_argument("--coverage-from", action="append", default=[], type=lambda s: str(pathlib.Path(s).resolve()))
     p.add_argument("--only-new", action="store_true")
     p.add_argument("pytest_args", nargs="*")
-    a = p.parse_args()
+    return p.parse_args()
+
+
+def emptied(folder):
+    """folder を、中のファイルを消した空の置き場にして返す"""
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in folder.iterdir():
+        f.unlink()
+    return folder
+
+
+def check_old(out, digest):
+    """--only-new が使う旧い側の測りが在り、今と同じ入力で取られたことを確かめる。違えば止める"""
+    mark = out / "old" / "inputs"
+    if not any((out / "old").glob(".coverage*")) or not mark.is_file():
+        stop(f"--only-new なのに {out / 'old'} に旧い側の測り（か、測った時の入力の印 inputs）が無い")
+    if mark.read_text(encoding="utf-8") != digest:
+        stop("旧い側の測りが、今の台本・入口のプラグインの置き場・python・coverage.py と別の版で取られた——旧い側を回し直せ")
+
+
+def measure_old(out, digest, env, section):
+    """旧い側（台本のセクション）を回して測り、測った時の入力の印を残す。赤なら止める"""
+    got = run_old(out, env, section)
+    (out / "old.log").write_bytes(got.stdout + got.stderr)
+    if got.returncode != 0:
+        stop(f"旧い側（台本のセクション）が赤で終わった（終了 {got.returncode}）——包含を言える状態でない", got)
+    (out / "old" / "inputs").write_text(digest, encoding="utf-8")
+
+
+def main():
+    a = parse_args()
     sys.path[:0] = a.coverage_from
     try:
         import coverage
     except ImportError:
         stop("coverage.py を import できない——入れるか、--coverage-from で置き場を渡せ")
     out = a.out.resolve()
-    (out / "new").mkdir(parents=True, exist_ok=True)
-    for f in (out / "new").iterdir():
-        f.unlink()
+    emptied(out / "new")
     section = tuple(a.section)
     entry = pathlib.PurePosixPath(a.entry).as_posix()
     if not (REPO / entry).is_file():
         stop(f"--entry の {entry} がリポジトリのルートの下に無い")
     # 回す前に取る（回している間に変わった物を掴まない）。old/ の中に置くので、旧い側を回し直すたびに消える
     digest = inputs_digest(REPO, section, entry, (sys.version, coverage.__version__))
-    mark = out / "old" / "inputs"
     if a.only_new:
-        if not any((out / "old").glob(".coverage*")) or not mark.is_file():
-            stop(f"--only-new なのに {out / 'old'} に旧い側の測り（か、測った時の入力の印 inputs）が無い")
-        if mark.read_text(encoding="utf-8") != digest:
-            stop("旧い側の測りが、今の台本・入口のプラグインの置き場・python・coverage.py と別の版で取られた——旧い側を回し直せ")
+        check_old(out, digest)
     else:
-        (out / "old").mkdir(exist_ok=True)
-        for f in (out / "old").iterdir():
-            f.unlink()
-        got = run_old(out, env_for(out, "old", a.coverage_from, entry), section)
-        (out / "old.log").write_bytes(got.stdout + got.stderr)
-        if got.returncode != 0:
-            stop(f"旧い側（台本のセクション）が赤で終わった（終了 {got.returncode}）——包含を言える状態でない", got)
-        mark.write_text(digest, encoding="utf-8")
+        emptied(out / "old")
+        measure_old(out, digest, env_for(out, "old", a.coverage_from, entry), section)
     got, res = run_new(env_for(out, "new", a.coverage_from, entry), a.pytest_args)
     (out / "new.log").write_bytes(got.stdout + got.stderr)
     if got.returncode != 0:

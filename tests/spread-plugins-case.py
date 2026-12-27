@@ -541,6 +541,38 @@ def shape_changed():
     print("SHAPE_CHANGED_OK")
 
 
+def _put_version(pr, v, mark, users):
+    """プラグインの版 1 つ分の置き場 v を作る。mark は古い版の印の中身（無ければ印を置かない）、users はいま読む会話の印 (名前, 中身) の並び。"""
+    (v / ".claude-plugin").mkdir(parents=True)
+    (v / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
+    if mark is not None:
+        (v / pr.ORPHANED).write_text(mark, encoding="utf-8")
+    if users:
+        (v / pr.IN_USE).mkdir()
+    for file, body in users:
+        (v / pr.IN_USE / file).write_text(body, encoding="utf-8")
+    return v
+
+
+def _prune_procs(pr, plug, now, home):
+    """prune_unused の、プロセスの一覧（/proc）の読みの段。plug は版 inst・cur の在るプラグインの置き場。"""
+    hidden = pathlib.Path(tempfile.mkdtemp())   # pid 1 と親の見えない /proc（hidepid・別の pid の名前空間）は信じない
+    for pid in ("self", str(os.getpid())):
+        (hidden / pid).mkdir()
+        (hidden / pid / "stat").write_text(f"{os.getpid()} (python3) S 1 " + " ".join(["0"] * 30), encoding="utf-8")
+    assert pr.read_procs(str(hidden)) is None
+    linked = pr.Procs({}, [f"/elsewhere/{pathlib.Path(*(plug / 'inst').parts[-6:])}/hooks/x.sh"])
+    assert linked.uses(plug / "inst") and not linked.uses(plug / "cur")   # 設定のフォルダより上が symlink を通った字でも使うと見る
+
+    real = pr.read_procs()
+    if real is not None:   # Linux（pid 1 と親の見える /proc）: 自分のプロセスの起動の時刻が読め、生きていると見る
+        assert real.starts[os.getpid()].isdigit() and real.alive(os.getpid(), real.starts[os.getpid()]), real.starts.get(os.getpid())
+        assert not real.alive(os.getpid(), str(int(real.starts[os.getpid()]) + 1))
+    else:   # /proc の無い OS（とほかのプロセスを隠す /proc）では消さずに 1 行出す（失敗に数えない）
+        lines = pr.prune([("main", None)], False, None, now, home)
+        assert len(lines) == 1 and lines[0]["skipped"] and not lines[0]["failed"], lines
+
+
 def prune_unused():
     """古い版の片付け（scripts/spread_prune.py）の決まりを、一時の置き場と偽物のプロセスの一覧で確かめる。"""
     import spread_prune as pr   # spread-plugins.py を読んだ時に scripts/ が探す先に入っている
@@ -549,18 +581,7 @@ def prune_unused():
     home = pathlib.Path(tempfile.mkdtemp())
     plug = pr.cache_root(None, home) / "m" / "plug"
 
-    def version(name, mark=None, users=(), root=plug):
-        v = root / name
-        (v / ".claude-plugin").mkdir(parents=True)
-        (v / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
-        if mark is not None:
-            (v / pr.ORPHANED).write_text(mark, encoding="utf-8")
-        if users:
-            (v / pr.IN_USE).mkdir()
-        for file, body in users:
-            (v / pr.IN_USE / file).write_text(body, encoding="utf-8")
-        return v
-
+    version = lambda name, mark=None, users=(), root=plug: _put_version(pr, root / name, mark, users)
     lease = lambda pid, start: (str(pid), json.dumps({"pid": pid, "procStart": start}))
     version("inst", users=[lease(10, "100")])                          # 入っている版（会話 10 がいま読む）
     version("cur", old, [lease(20, "200")])                             # 会話 20 はこの前の版のまま読み直していない
@@ -591,21 +612,7 @@ def prune_unused():
     (again / pr.ORPHANED).unlink()   # 片付けが決めた後に Claude Code が同じ版を入れ直した
     assert pr.remove(again) is None and again.is_dir()
     assert pr.prune([("none", str(home / "nothing"))], False, procs, now) == []   # 置き場の無いアカウントは何も出さない
-    hidden = pathlib.Path(tempfile.mkdtemp())   # pid 1 と親の見えない /proc（hidepid・別の pid の名前空間）は信じない
-    for pid in ("self", str(os.getpid())):
-        (hidden / pid).mkdir()
-        (hidden / pid / "stat").write_text(f"{os.getpid()} (python3) S 1 " + " ".join(["0"] * 30), encoding="utf-8")
-    assert pr.read_procs(str(hidden)) is None
-    linked = pr.Procs({}, [f"/elsewhere/{pathlib.Path(*(plug / 'inst').parts[-6:])}/hooks/x.sh"])
-    assert linked.uses(plug / "inst") and not linked.uses(plug / "cur")   # 設定のフォルダより上が symlink を通った字でも使うと見る
-
-    real = pr.read_procs()
-    if real is not None:   # Linux（pid 1 と親の見える /proc）: 自分のプロセスの起動の時刻が読め、生きていると見る
-        assert real.starts[os.getpid()].isdigit() and real.alive(os.getpid(), real.starts[os.getpid()]), real.starts.get(os.getpid())
-        assert not real.alive(os.getpid(), str(int(real.starts[os.getpid()]) + 1))
-    else:   # /proc の無い OS（とほかのプロセスを隠す /proc）では消さずに 1 行出す（失敗に数えない）
-        lines = pr.prune([("main", None)], False, None, now, home)
-        assert len(lines) == 1 and lines[0]["skipped"] and not lines[0]["failed"], lines
+    _prune_procs(pr, plug, now, home)
     print("PRUNE_UNUSED_OK")
 
 
