@@ -43,28 +43,34 @@ oh = measure.overhead()
 ROLES = ("担当", "作業")
 
 
+def asked_and_delivered():
+    """(タスク番号 → (頼んだ時刻, 役), タスク番号 → (最初の通った結果報告を送った会話, その時刻))。"""
+    sent, done = {}, {}
+    for r in measure.ledger_rows("claude-plugins"):
+        if r.get("status") == "failed":
+            continue
+        if r.get("kind") == "ask" and isinstance(r.get("id"), str):
+            sent.setdefault(r["id"], (r.get("at"), (r.get("to") or {}).get("role")))
+        elif r.get("kind") == "deliver" and isinstance(r.get("ask"), str):
+            sid = (r.get("from") or {}).get("session")
+            if sid:
+                done.setdefault(r["ask"], (sid, r.get("at")))
+    return sent, done
+
+
 def asks():
     """[(タスク番号, 役, 会話, 始まり, 終わり)]。終わりは最初の通った結果報告の時刻。"""
-    sent, role, done = {}, {}, {}
-    for r in measure.ledger_rows("claude-plugins"):
-        if r.get("kind") == "ask" and r.get("status") != "failed" and isinstance(r.get("id"), str):
-            sent.setdefault(r["id"], r.get("at"))
-            role.setdefault(r["id"], (r.get("to") or {}).get("role"))
-        elif r.get("kind") == "deliver" and r.get("status") != "failed" and isinstance(r.get("ask"), str):
-            sid = (r.get("from") or {}).get("session")
-            if sid and r["ask"] not in done:
-                done[r["ask"]] = (sid, r.get("at"))
+    sent, done = asked_and_delivered()
     by_session = collections.defaultdict(list)
     for aid, (sid, end) in done.items():
-        if aid in sent and isinstance(end, (int, float)) and isinstance(sent[aid], (int, float)):
+        if aid in sent and isinstance(end, (int, float)) and isinstance(sent[aid][0], (int, float)):
             by_session[sid].append((end, aid))
     out = []
     for sid, ends in by_session.items():
-        ends.sort()
         prev = None
-        for end, aid in ends:
-            start = sent[aid] if prev is None else max(sent[aid], prev)
-            out.append((aid, role[aid], sid, start, end))
+        for end, aid in sorted(ends):
+            at, role = sent[aid]
+            out.append((aid, role, sid, at if prev is None else max(at, prev), end))
             prev = end
     return out
 
@@ -128,6 +134,17 @@ def usage_cost(d, price):
     return out
 
 
+def blocks(d, kind):
+    """会話の記録の 1 行の message.content のうち、種類（type）が kind の塊。"""
+    return [b for b in (d.get("message") or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == kind]
+
+
+def last_text(rows):
+    """会話の記録の行のうち、空でない最後の文（無ければ空の字）。"""
+    texts = [b["text"].strip() for d in rows for b in blocks(d, "text") if b.get("text", "").strip()]
+    return texts[-1] if texts else ""
+
+
 class Task:
     """1 件のタスクの間（start〜end）に出た要求・compact・読み直し・サブエージェントを数える。
 
@@ -173,8 +190,8 @@ class Task:
         self.epoch += 1
 
     def reads(self, d):
-        for b in (d.get("message") or {}).get("content") or []:
-            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Read":
+        for b in blocks(d, "tool_use"):
+            if b.get("name") == "Read":
                 fp = (b.get("input") or {}).get("file_path")
                 if not fp:
                     continue
@@ -187,20 +204,14 @@ class Task:
 
     def read_subagents(self, path):
         for sp in glob.glob(os.path.join(path[:-6], "subagents", "*.jsonl")):
-            used = False
-            last_text = ""
-            for d in oh.read_jsonl(sp):
-                if not self.inside(d) or d.get("type") != "assistant":
-                    continue
-                used = True
+            rows = [d for d in oh.read_jsonl(sp) if self.inside(d) and d.get("type") == "assistant"]
+            if not rows:
+                continue
+            self.m["subagents"] += 1
+            for d in rows:
                 self.note_request(d, "sub")
-                for b in (d.get("message") or {}).get("content") or []:
-                    if isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip():
-                        last_text = b["text"].strip()
-            if used:
-                self.m["subagents"] += 1
-                if last_text.lstrip("`*# ").lower().startswith("needs_work"):
-                    self.m["needs_work"] += 1
+            if last_text(rows).lstrip("`*# ").lower().startswith("needs_work"):
+                self.m["needs_work"] += 1
 
     def cost(self, price):
         """要求ごとの usage を本体とサブエージェントに分けて足し、本体で一番多く使ったモデルを返す。"""
