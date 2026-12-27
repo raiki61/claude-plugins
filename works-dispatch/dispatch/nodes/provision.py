@@ -112,15 +112,62 @@ def _no_place(row, branch):
     return None if branch else "ブランチが決まっていない"
 
 
-def _open_place(repo, branch, places, out, notes, h):
-    """ブランチ branch の作業場を開く（無ければ作る）。作ったら out の created を立て、写しの注記を notes に足す。herdr の返す作業場。"""
+class _Attempt:
+    """場所を用意する 1 回の途中: 返す値（out。ブランチ・場所・結末）と、そこまでの注記（notes）。失敗も出来上がりも、注記を detail に並べて返すので
+    1 つに持つ。"""
+
+    def __init__(self, number, branch):
+        self.branch, self.notes = branch, []
+        self.out = {"number": number, "branch": branch, "path": None, "pane": None, "workspace": None,
+                    "created": False, "status": "provision_failed", "detail": None}
+
+    def refused(self, detail, status="provision_failed"):
+        """場所を用意しない訳を detail に書いて返す。"""
+        self.out.update(status=status, detail=detail)
+        return self.out
+
+    def failed(self, error):
+        """場所を用意する途中の失敗（error）を、それまでの注記と並べて返す。"""
+        return self.refused("／".join(self.notes + [str(error)]))
+
+    def created(self, repo, made):
+        """新しく作った作業場 made に、作った印を立てて copy_files を写す。"""
+        self.out["created"] = True
+        self.notes += _copy(repo, made["path"])
+        return made
+
+    def confirm(self, repo, made, h, g):
+        """作った・開いた場所 made を、herdr の worktree の並びと git から読み戻して、ready にするか、外れを detail に書いて返す。"""
+        try:
+            seen = find(h.worktrees(repo.source), self.branch)
+        except (gitx.GitError, h.Error, OSError) as e:
+            return self.failed(e)
+        misses = _misses(made, seen, self.branch, g) or ([] if made.get("pane_id") else ["作業場のペインが返らなかった"])
+        if misses:
+            return self.refused("／".join(self.notes + misses))
+        self.out.update(path=made["path"], pane=made["pane_id"], workspace=seen["workspace"], status="ready",
+                        detail="／".join(self.notes) or None)
+        return self.out
+
+
+def _misses(made, seen, branch, g):
+    """読み戻した場所（seen。herdr の worktree の並びの 1 件か None）と git が、作った・開いた場所 made と合わない所の並び。"""
+    if seen is None or not seen.get("workspace"):
+        return [f"作った後の読み戻しで、ブランチ {branch} の場所の作業場が {term.NAME} に見えない"]
+    if not filex.same(seen["path"], made["path"]):
+        return [f"作った後の読み戻しで、ブランチ {branch} の場所が {seen['path']}（{made['path']} のはず）"]
+    if g.branch(made["path"]) != branch:
+        return [f"作った後の読み戻しで、{made['path']} のブランチが {g.branch(made['path'])}（{branch} のはず）"]
+    return []
+
+
+def _open_place(repo, attempt, places, h):
+    """ブランチの作業場を開く（無ければ作る）。herdr の返す作業場。"""
+    branch = attempt.branch
     place = find(places, branch)
     if place is not None:
         return h.open_worktree(repo.source, place["path"], label(repo, branch))
-    made = h.create_worktree(repo.source, branch, f"origin/{branch}", label(repo, branch))
-    out["created"] = True
-    notes += _copy(repo, made["path"])
-    return made
+    return attempt.created(repo, h.create_worktree(repo.source, branch, f"origin/{branch}", label(repo, branch)))
 
 
 def _catch_up(path, row, branch, g, notes):
@@ -139,58 +186,22 @@ def _catch_up(path, row, branch, g, notes):
 
 def prepare(row, repo, h=term, g=gitx):
     branch = row.get("head")
-    out = {"number": row["number"], "branch": branch, "path": None, "pane": None, "workspace": None,
-           "created": False, "status": "provision_failed", "detail": None}
+    attempt = _Attempt(row["number"], branch)
     refused = _no_place(row, branch)
     if refused:
-        out["detail"] = refused
-        return out
-    notes = []
+        return attempt.refused(refused)
     try:
         g.fetch(repo.source, branch)
         places = h.worktrees(repo.source)
         if source_holds(places, branch):
-            out.update(status="branch_busy", detail=f"元の clone {repo.source} がブランチ {branch} を開いている（ブランチを替えない。"
-                                                     "元の clone を別のブランチへ移すか、そこで作業する）")
-            return out
-        made = _open_place(repo, branch, places, out, notes, h)
+            return attempt.refused(f"元の clone {repo.source} がブランチ {branch} を開いている（ブランチを替えない。"
+                                "元の clone を別のブランチへ移すか、そこで作業する）", status="branch_busy")
+        made = _open_place(repo, attempt, places, h)
         _drop_upstreams(repo, places, branch, g)
-        _catch_up(made["path"], row, branch, g, notes)
+        _catch_up(made["path"], row, branch, g, attempt.notes)
     except (gitx.GitError, h.Error, OSError) as e:
-        return _failed(out, notes, e)
-    return _confirm(out, made, repo, branch, notes, h, g)
-
-
-def _failed(out, notes, error):
-    """場所を用意する途中の失敗（error）を、それまでの注記（notes）と並べて out の detail に書いて返す。"""
-    out["detail"] = "／".join(notes + [str(error)])
-    return out
-
-
-def _confirm(out, made, repo, branch, notes, h, g):
-    """herdr の worktree の並びを引き直して _read_back に渡す。引けなければ _failed。"""
-    try:
-        seen = find(h.worktrees(repo.source), branch)
-    except (gitx.GitError, h.Error, OSError) as e:
-        return _failed(out, notes, e)
-    return _read_back(out, made, seen, branch, notes, g)
-
-
-def _read_back(out, made, seen, branch, notes, g):
-    """作った・開いた場所を、herdr の worktree の並び（seen）と git から読み戻して、out を ready にするか、外れを detail に書く。"""
-    misses = []
-    if seen is None or not seen.get("workspace"):
-        misses.append(f"作った後の読み戻しで、ブランチ {branch} の場所の作業場が {term.NAME} に見えない")
-    elif not filex.same(seen["path"], made["path"]):
-        misses.append(f"作った後の読み戻しで、ブランチ {branch} の場所が {seen['path']}（{made['path']} のはず）")
-    elif g.branch(made["path"]) != branch:
-        misses.append(f"作った後の読み戻しで、{made['path']} のブランチが {g.branch(made['path'])}（{branch} のはず）")
-    if misses or not made.get("pane_id"):
-        out["detail"] = "／".join(notes + (misses or ["作業場のペインが返らなかった"]))
-        return out
-    out.update(path=made["path"], pane=made["pane_id"], workspace=seen["workspace"], status="ready",
-               detail="／".join(notes) or None)
-    return out
+        return attempt.failed(e)
+    return attempt.confirm(repo, made, h, g)
 
 
 def prepare_task(row, repo, default_branch, h=term, g=gitx):
@@ -201,18 +212,14 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
     origin の既定のブランチ（default_branch）。ローカルに同じ名前のブランチが在れば、herdr はそれを開く。在る場所は git で動かさない
     （サブエージェントのブランチはローカルで積む物なので、origin へ fast-forward しない）。作業場の名前（herdr の label）は作業の名前にする。"""
     branch, name = row.get("head"), row.get("label")
-    out = {"number": None, "branch": branch, "path": None, "pane": None, "workspace": None,
-           "created": False, "status": "provision_failed", "detail": None}
+    attempt = _Attempt(None, branch)
     if not branch:
-        out["detail"] = "ブランチが決まっていない"
-        return out
-    notes = []
+        return attempt.refused("ブランチが決まっていない")
     try:
         places = h.worktrees(repo.source)
         if source_holds(places, branch):
-            out.update(status="branch_busy", detail=f"元の clone {repo.source} がブランチ {branch} を開いている（ブランチを替えない。"
-                                                     "元の clone を別のブランチへ移すか、別のブランチの名前で頼む）")
-            return out
+            return attempt.refused(f"元の clone {repo.source} がブランチ {branch} を開いている（ブランチを替えない。"
+                                "元の clone を別のブランチへ移すか、別のブランチの名前で頼む）", status="branch_busy")
         place = find(places, branch)
         if place is None:
             try:
@@ -221,15 +228,13 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
             except gitx.GitError:
                 g.fetch(repo.source, default_branch)
                 base = f"origin/{default_branch}"
-            made = h.create_worktree(repo.source, branch, base, name)
-            out["created"] = True
-            notes += _copy(repo, made["path"])
+            made = attempt.created(repo, h.create_worktree(repo.source, branch, base, name))
         else:
             made = h.open_worktree(repo.source, place["path"], name)
         _drop_upstreams(repo, places, branch, g)
     except (gitx.GitError, h.Error, OSError) as e:
-        return _failed(out, notes, e)
-    return _confirm(out, made, repo, branch, notes, h, g)
+        return attempt.failed(e)
+    return attempt.confirm(repo, made, h, g)
 
 
 # 起動し直し（--move・待ち受けの --if-changed）が、前の会話を止める前に断る訳。--task（prepare_task）と同じ道で場所を開くので、そこが断る形を先に見る
