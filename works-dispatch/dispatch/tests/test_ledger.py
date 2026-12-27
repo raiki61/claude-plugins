@@ -245,9 +245,10 @@ class ConstantNames:
     """コードに出る名前を、そのモジュールの文字の定数の値まで引く。trees は {ファイルのパス: 構文木}。"""
 
     def __init__(self, trees):
+        # 型を書いた代入（KIND: typing.Final = "handover"）も定数
         self.consts = {(p.stem, t.id): n.value.value for p, tree in trees.items() for n in tree.body
-                       if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
-                       for t in n.targets if isinstance(t, ast.Name)}
+                       if isinstance(n, (ast.Assign, ast.AnnAssign)) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+                       for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
         self.modules = {p.stem for p in trees}
         froms = {p: [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)] for p, tree in trees.items()}
         self.aliases = {p: {a.asname: a.name for n in found for a in n.names if a.asname} for p, found in froms.items()}

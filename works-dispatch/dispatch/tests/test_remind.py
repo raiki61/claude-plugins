@@ -208,7 +208,7 @@ class Flow(unittest.TestCase):
 
     def company(self, departments=(), skills=()):
         return {"name": "co", "root": str(self.root), "info_source": "origin", "departments": list(departments),
-                "skills": list(skills)}
+                "skills": list(skills), "desk_of": None}
 
     DUTY = {"name": "仕組み", "role": "担当", "lifetime": "until-idle"}   # 頼まれたときに立つ受け持ち
 

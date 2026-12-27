@@ -9,7 +9,7 @@ def dept_row(name=None, role=None, lifecycle=None, session=None, panes=(), branc
 
 
 def company(name, root, *depts):
-    return {"name": name, "root": root, "departments": list(depts)}
+    return {"name": name, "root": root, "departments": list(depts), "desk_of": None}
 
 
 def duty_shape(duty, role, lifetime):

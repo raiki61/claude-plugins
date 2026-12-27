@@ -227,7 +227,7 @@ class Call(unittest.TestCase):
         self.assertIn("機械のツール「全アカウントに配る」（配布/spread-plugins）が片づけられなかった（終了の値 4）", brief)
         self.assertIn("p2 で失敗", brief)
         # 外れは --tree で数えられる
-        companies = [{"root": self.src, "name": "src", "skills": [], "departments": []}]   # tree.build の会社の 1 件の形
+        companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "desk_of": None}]   # tree.build の会社の 1 件の形
         treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
         self.assertEqual(companies[0]["tools"][0]["misses"], 1)
 
@@ -327,7 +327,7 @@ class Call(unittest.TestCase):
         # 片づかなかった仕事を回す役の部署は hand_over が立てるので、役の account が効く。--tree のツールの行に出す
         self.use("true")
         self.shape(shape_text("true").replace('name = "調べ役"\n', 'name = "調べ役"\naccount = "cheapest"\n', 1))
-        companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": []}]
+        companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": [], "desk_of": None}]
         treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
         self.assertEqual(companies[0]["tools"][0]["account"], "cheapest")
         companies[0].update(info_source=None, description=None)
@@ -336,7 +336,7 @@ class Call(unittest.TestCase):
     def test_a_tool_dropped_for_its_fallback_shows_on_the_tree(self):
         # 外したツールは --land の合図で黙って呼ばれなくなるので、--tree の会社の注記に出す
         self.use("true", fallback='fallback_role = "見張り"')
-        companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": []}]
+        companies = [{"root": self.src, "name": "src", "skills": [], "departments": [], "problems": [], "desk_of": None}]
         treeasks.annotate(companies, os.path.dirname(self.cfg), self.g)
         self.assertEqual(companies[0]["tools"], [])
         self.assertIn("回す先 見張り が会社の形の役にも受け持ちにも無いので外す", companies[0]["problems"][0])

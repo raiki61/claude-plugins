@@ -97,6 +97,7 @@ from nodes import deliver, tools  # noqa: E402
 from taskcore import ledger  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from kit import cmdrun
     from taskcore.viewtypes import LogRow
 
 TOOL = "ci-watch"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールのタスクを見分ける（handed_asks）
@@ -201,9 +202,12 @@ class State:
     limited: datetime.datetime | None = None   # 利用制限か通信の失敗に当たり始めた時刻
 
 
-def as_proc(runner: Runner) -> Callable[[list[str]], subprocess.CompletedProcess[str]]:
-    """このファイルの runner（(終了の値, 標準出力, 標準エラー) を返す）を、works-dispatch の gitx が受ける runner（CompletedProcess を返す）の形にする。"""
-    return lambda argv: subprocess.CompletedProcess(argv, *runner(argv))
+def as_proc(runner: Runner) -> cmdrun.Runner:
+    """このファイルの runner（(終了の値, 標準出力, 標準エラー) を返す）を、works-dispatch の gitx が受ける runner（CompletedProcess を返す）の形にする。
+    環境（env）は、このツールの呼ぶ gitx の関数が渡さないので読まない。"""
+    def run(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(argv), *runner(list(argv)))
+    return run
 
 
 def red_starts(decided: Sequence[Run]) -> list[Run]:
@@ -426,7 +430,7 @@ def mine(inbox: str, place_common: Callable[[str], str | None]) -> Log:
     # 人の回答待ち（--wait・--wait --park）のタスクには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
     # ないので --withdraw を勧めない（2026-12-05、タスク a58669。持ち主に選んでもらう問いのタスク 20b983 を、閉じよと知らせた）
     waits = {i: " ".join(str(t["why"] or "-").split()) for i, t in ledger.build(raw)["tasks"].items() if t["state"] == "waiting"}
-    return Log(rows, keys, [OpenAsk(r["id"], stamp(r.get("at")), waits.get(r["id"])) for r in deliver.open_asks(raw)])
+    return Log(rows, keys, [OpenAsk(i, stamp(r.get("at")), waits.get(i)) for r in deliver.open_asks(raw) if (i := r["id"])])
 
 
 def family(rows: Sequence[LogLine], root: str) -> set[str]:
