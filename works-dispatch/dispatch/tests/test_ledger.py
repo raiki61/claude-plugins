@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 from . import DISPATCH, schemacheck
-import filex
+from kit import filex, timex
 import inboxio
 import todo
 import deliver_legacy
@@ -460,7 +460,7 @@ class Todo(unittest.TestCase):
         self.assertEqual(ids(to="nobody"), [])
         rc, out = self.run_todo(to="調べ", all=True)
         self.assertIn("件数: 順番待ち 1・進行中 0・回答待ち 0・完了 1・", out)   # 数えは宛先で絞った範囲
-        self.assertIn(f"{C}  {todo.when(4)}  宛先 co/調べ  1 時間前", out)
+        self.assertIn(f"{C}  {timex.when(4)}  宛先 co/調べ  1 時間前", out)
         got = json.loads(self.run_todo(state="queued", to="調べ", json=True)[1])
         self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
         self.assertEqual(([n["task"]["id"] for n in got["forest"]], got["summary"]["filter"]), ([C], {"states": ["queued"], "to": "調べ"}))

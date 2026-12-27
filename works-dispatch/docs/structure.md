@@ -22,7 +22,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust _price）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
-下回り  cmdrun  filex  jsonio  config  known_keys  installed
+下回り  kit/（使い回せる部品。cmdrun  filex  timex）  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
 写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
@@ -200,7 +200,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 外への口
 
-外のツール 1 つにつき 1 ファイル（Claude Code は役目で 5 本）。`dispatch/` の中のほかのファイルは、下回り（起動の `cmdrun`・ファイルの `filex`）のほかは読まない（`claudex.py` が設定のフォルダの決め方を `claudex_talk.py` から読むのだけが口どうしの例外）。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
+外のツール 1 つにつき 1 ファイル（Claude Code は役目で 5 本）。`dispatch/` の中のほかのファイルは、下回りの `kit/`（起動の `cmdrun`・ファイルの `filex`・時刻の `timex`）のほかは読まない（`claudex.py` が設定のフォルダの決め方を `claudex_talk.py` から読むのだけが口どうしの例外）。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
 
 - `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
 - `herdr.py` — herdr への口。
@@ -220,8 +220,10 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 下回り
 
-- `cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
-- `filex.py` — ファイルの原子的な書き込み・ロック・JSON Lines の足しと読み。
+- `kit/` — 使い回せる部品の置き場（ライブラリの元。tach では 1 つのモジュール）。標準ライブラリだけを読み、works-dispatch の言葉（部署・会社の形・タスク）を知らない物だけを置く。使う側は `from kit import filex` の形で読み、各モジュールの `__all__` に在る名前だけを使う。2 つ目のプラグインが同じ関数を要るときに、リポジトリの `libs/` へ切り出す（docs/standards/shared-libraries.md の決まり 1）。
+  - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
+  - `kit/filex.py` — ファイルの原子的な書き込み・ロック・JSON Lines の足しと読み。
+  - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。
 - `known_keys.py` — 会社の形と dispatch の設定の、読む鍵と外した鍵の一覧。
@@ -260,9 +262,9 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 2. 新しいコマンドの流れ: 入口の隣に新しいモジュールを置く。流れを持つ側なので、`dispatch/tests/fences.py` の `UPWARD` に名前を足す（足さないと、ノードがそれを import しても D3 が止めない）。検査は tach（向き）と D3。
 3. 入出力が JSON で決まる、1 つの純粋な判断や仕事: `nodes/` に置く。ほかのノードも流れも import しない。ノードをまたいで使いたい物は、ノードに置かず共有の部品として下げる。検査は D3。
 4. 外のツールを呼ぶ（subprocess・コマンド・API）: 外への口のファイルにだけ書く。新しいツールなら口を 1 ファイル足し、`fences.py` の `SUBPROCESS_OK`（subprocess を import してよい一覧）と、書き込みなら `PORTS`・`WRITES` に載せる。herdr と Claude Code の名前は口の外に書かない。検査は D4・D9 と tach。
-   - 起動して待ち、出力を字で受けるだけの既定の起動は、`subprocess.run` の 1 行を口ごとに書かず、下回りの `cmdrun.run` を `_default_runner` の名前で持つ（前は同じ 1 行が 5 か所に在った。タスク a1e13d）。`cmdrun` を import してよいのは外への口と `nodes/prs.py` だけ（`fences.py` の `CMDRUN_OK`。D4 が見る）。subprocess を import する必要が残るのは、`Popen` で切り離す・待たずに読むなど、`cmdrun.run` の形に合わない起動だけ。
+   - 起動して待ち、出力を字で受けるだけの既定の起動は、`subprocess.run` の 1 行を口ごとに書かず、下回りの `kit/` の `cmdrun.run` を `_default_runner` の名前で持つ（前は同じ 1 行が 5 か所に在った。タスク a1e13d）。`cmdrun` を import してよいのは外への口と `nodes/prs.py` だけ（`fences.py` の `CMDRUN_OK`。D4 が見る）。subprocess を import する必要が残るのは、`Popen` で切り離す・待たずに読むなど、`cmdrun.run` の形に合わない起動だけ。
    - 窓に字やキーを打つ回（会話への `/clear`・`/compact`・`/exit`、残った字への Enter など）は、口（`ports.term`）を引数で受けるノードに置き、`WRITES` の `prompt`・`send_keys` にそのノードを載せる。今は `nodes/keys.py` が持つ。中身を決めるノード（`nodes/deliver.py` など）には置かない（窓に打つ部品が中身を決めるノードの中に在ると、窓に打たないノードまで `WRITES` に載ることになる）。
-5. 複数のモジュールが使う小さな部品: それを使う全部のモジュールが読める、一番下の段に置く。使う側の一つに置いて、ほかが上向きに読む形にしない。tach が向きと循環を止める。
+5. 複数のモジュールが使う小さな部品: 標準ライブラリだけで書けて works-dispatch の言葉を知らない物（ファイル・時刻・コマンドの起動など）は `kit/` に置く。それ以外は、それを使う全部のモジュールが読める、一番下の段に置く。使う側の一つに置いて、ほかが上向きに読む形にしない。tach が向きと循環を止める。
 6. 受信箱のログの行から、タスクや目標の状態を決める決まり（I/O を持たない物）: `taskcore/` に置く。tach が、芯から外への import を止める。
 7. ほかのプラグインの物の写し: `vendor/` に置く。正本を別に持ち、`scripts/shared-copies.py` が一致を見る。写しを直接直さない。tach に載せるのは、dispatch が import する写しだけ。
 8. どれにも当たらない任意のツール: 「流れの外のツール」に置く。検査は無いので、これを増やす前に 1〜7 に当たらないかをよく見る。

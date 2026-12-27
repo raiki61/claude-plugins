@@ -5,12 +5,11 @@ Stop フックの入口は orders.py stop のまま。
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
-import datetime
 import json
 import os
 import shlex
 
-import filex
+from kit import filex, timex
 import ghx
 import gitx
 import queues
@@ -439,14 +438,6 @@ def _origin_kind(row):
     return origin.get("kind") or "" if isinstance(origin, dict) else None
 
 
-def _stamp_of(row):
-    """行の timestamp の時刻（秒）。読めなければ None。"""
-    try:
-        return datetime.datetime.fromisoformat(str(row.get("timestamp")).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
 def talked_since(transcript, since):
     """会話の記録（transcript。Claude Code の <会話の id>.jsonl）に、時刻 since より後の人の文が在るか。True（在る）・False（無い）・
     None（記録を読めない・人の文の印を書かない Claude Code で見分けられない）。人の文は、Claude Code が行に書く origin の kind が human の
@@ -470,7 +461,7 @@ def talked_since(transcript, since):
             continue
         marked = True
         if kind == "human":
-            at = _stamp_of(row)
+            at = timex.epoch(row.get("timestamp"))
             if at is None:
                 return None
             if at > since:

@@ -17,7 +17,7 @@ SKIP = ("tests", "vendor")
 OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 
 # D4: subprocess を import してよい所（外への口・段の点検 tiers を呼ぶ tierx・始める前の確かめを持つ入口）
-# cmdrun.py は外への口と whose-turn を呼ぶ nodes/prs.py が使う、外のコマンドの既定の起動（出力を字で受ける 1 行）を 1 か所に寄せた下回り（タスク a1e13d）
+# kit/cmdrun.py は外への口と whose-turn を呼ぶ nodes/prs.py が使う、外のコマンドの既定の起動（出力を字で受ける 1 行）を 1 か所に寄せた下回り（タスク a1e13d）
 # landgate.py は入口 dispatch.py の --land の流れ（landing.py）からゲートの段を分けた物で、ローカルの検証のコマンドを回す
 # calls.py は入口 dispatch.py の --call と --land の合図の流れを分けた物で、会社の形に書かれたツールのコマンドを回す
 # installed.py は入口 dispatch.py が前の版の置き場で打たれたとき、今入っている版の dispatch.py を起動する
@@ -32,7 +32,7 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # queuerun.py は入口 dispatch.py の --queue-run の流れを分けた物で、メインブランチへ入れる列の先頭を取ってから外のツールのコマンドを回す
 # wiring.py は入口の口の束（Ports）を組み立てる所で、始める前の確かめが作業場のシェルを起動して読む
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
-SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "tierx.py", "dispatch.py", "landgate.py",
+SUBPROCESS_OK = {"kit/cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "tierx.py", "dispatch.py", "landgate.py",
                  "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
                  "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "apicmds.py"}
 # apicmds.py は dispatch.py の値を返す入口の部品を分けた物で、dispatch.py を別の処理として打つ（subprocess.run を既定の引数に持つ）
@@ -182,21 +182,27 @@ def d3_nodes_blind(root, known=D3_KNOWN):
     return out
 
 
+def _takes_cmdrun(node):
+    """import の 1 文が、外のコマンドの既定の起動（kit の cmdrun）を取り込むか。"""
+    if isinstance(node, ast.Import):
+        return any(a.name == "kit.cmdrun" for a in node.names)
+    return isinstance(node, ast.ImportFrom) and (
+        node.module == "kit.cmdrun" or node.module == "kit" and any(a.name == "cmdrun" for a in node.names))
+
+
 def d4_outward(root):
     out = []
     for rel, p in _files(root, "*.py"):
         tree = ast.parse(p.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
+            if _takes_cmdrun(node) and rel not in CMDRUN_OK:
+                out.append(f"D4 {rel}: cmdrun を import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
             if isinstance(node, ast.Import):
                 if any(a.name == "subprocess" for a in node.names) and rel not in SUBPROCESS_OK:
                     out.append(f"D4 {rel}: subprocess を import している（外への口の外）")
-                if any(a.name == "cmdrun" for a in node.names) and rel not in CMDRUN_OK:
-                    out.append(f"D4 {rel}: cmdrun を import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
             elif isinstance(node, ast.ImportFrom):
                 if node.module == "subprocess" and rel not in SUBPROCESS_OK:
                     out.append(f"D4 {rel}: subprocess から import している（外への口の外）")
-                if node.module == "cmdrun" and rel not in CMDRUN_OK:
-                    out.append(f"D4 {rel}: cmdrun から import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
                 if node.module in ("herdr", "gitx", "gitcore", "gitattrs", "gitland", "ghx", "claudex") and rel not in PORTS:   # 口の中（gitx が分けた先から出し直す）は数えない
                     for a in node.names:
                         if a.name in WRITES and rel not in WRITES[a.name]:

@@ -5,8 +5,8 @@ import os
 import pathlib
 import subprocess
 import sys
-import time
 
+from kit import timex
 from ports import chat
 import api_core
 import areas
@@ -81,7 +81,7 @@ def claim(a, ports, op, tid):
     lease = got.get("lease")
     if code == 200:
         print(f"{tid}: " + (f"取り手 {lease['claimant']}・fence {lease['fence']}・期限 "
-                            f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(lease['lease_expires_at']))}" if lease else "誰も取っていない"))
+                            f"{timex.local(lease['lease_expires_at'], '%Y-%m-%d %H:%M:%S')}" if lease else "誰も取っていない"))
         return 0
     print(f"止めた: {tid}（{code} {got.get('reason')}）" + (f" {got.get('said')}" if got.get("said") else "")
           + (f" 今の取り手 {lease['claimant']}・fence {lease['fence']}" if lease else "")

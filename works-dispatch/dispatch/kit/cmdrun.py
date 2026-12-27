@@ -8,6 +8,8 @@
 
 import subprocess
 
+__all__ = ["run"]
+
 
 def run(argv, env=None):
     """argv を起動して待ち、subprocess.CompletedProcess（stdout・stderr は字）を返す。env が None ならこのプロセスの環境のまま。"""

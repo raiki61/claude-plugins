@@ -13,6 +13,7 @@ import math
 import time
 
 import rentx
+from kit import timex
 from ports import chat, chat_talk
 import wakenames
 
@@ -32,10 +33,6 @@ OPEN = "終わらなかった"   # 次の本当の要求が記録に無い待ち
 BASE_AUTO_LINE = chat.MODEL_WINDOW * chat.AUTO_COMPACT_PCT_DEFAULT // 100
 # 線の上の端: 窓をモデルの上限まで使ったときに Claude Code が打つ所（今は 1M − 約 3.3 万 = 約 967K。chat.AUTO_COMPACT_BUFFER の注の文書）
 DEFAULT_LINE = chat.MODEL_WINDOW - chat.AUTO_COMPACT_BUFFER
-
-
-def _stamp(t):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
 def _ctx(r):
@@ -374,7 +371,7 @@ def measure(since, until, home=None, prices=None, files=None):
                 rebuild_over_summary=_median([n - post for _, n, post in built]))
     ka_low, ka_high = ka["avoided_low"] - ka["sent_cost"], ka["avoided"] - ka["sent_cost"]
     nets = sorted((comp["low"]["net"], comp["high"]["net"]))
-    return {"since": _stamp(since), "until": _stamp(until), "sessions": len(sessions),
+    return {"since": timex.utc(since), "until": timex.utc(until), "sessions": len(sessions),
             "keepalive": {"rows": dict(sorted(table.items())), "total": ka, "net": {"low": ka_low, "high": ka_high},
                           "expired_without_warming": {"rewrote": rewrote[0], "waits": rewrote[1], "share": q}},
             "asks": {"turns": asked[0], "cost": asked[1]}, "linger": linger, "compact": comp,
@@ -482,7 +479,7 @@ def main(since, until, as_json=False, home=None):
         return 2
     p = Prices()
     got, sessions = measure(t0, t1, home, p)
-    records, why = rentx.records(_stamp(t0), _stamp(t1))
+    records, why = rentx.records(timex.utc(t0), timex.utc(t1))
     rows, keyless = outcomes(sessions, records or [], p)
     written, why2 = rentx.outcome(rows) if rows else ({"recorded": 0, "duplicates": 0}, None)
     got["outcomes"] = dict(written or {"recorded": 0, "duplicates": 0}, keyless=keyless, why=why or why2)

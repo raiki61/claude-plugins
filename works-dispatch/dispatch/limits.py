@@ -43,7 +43,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import filex  # noqa: E402
+from kit import filex, timex  # noqa: E402
 import limits_entry  # noqa: E402
 import limits_probe  # noqa: E402
 import limits_store  # noqa: E402
@@ -68,7 +68,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 def _when(fail):
     at = fail.get("at")
-    return time.strftime("%m-%d %H:%M", time.localtime(at)) if _num(at) else "?"
+    return timex.local(at) if _num(at) else "?"
 
 
 def problems(accounts, limits_dir, now):

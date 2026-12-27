@@ -5,7 +5,7 @@ deptstart.py から分けた（役目で分ける。docs/standards/module-bounda
 
 import re
 
-import filex
+from kit import filex
 from ports import chat, term
 
 

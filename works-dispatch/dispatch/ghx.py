@@ -10,10 +10,9 @@ gh にはフォルダごとにアカウントを替える仕組みが無い。�
 マシン全体の有効なアカウント（gh auth switch）は替えない。並行するほかの作業まで巻き込むため。
 """
 
-import datetime
 import json
 
-import cmdrun
+from kit import cmdrun, timex
 from vendor.multi_account_lib import gh as ma_gh
 
 
@@ -181,13 +180,6 @@ def login(runner=_default_runner, env=None):
     return name
 
 
-def _epoch(stamp):
-    try:
-        return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-    except (AttributeError, ValueError):
-        return None
-
-
 ACTIVITY_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     author { login }
@@ -218,9 +210,9 @@ def pr_activity(repo, number, me, runner=_default_runner, env=None):
     who = lambda actor: (actor or {}).get("login")
     author = who(got.get("author"))
     human = lambda actor: (actor or {}).get("__typename") != "Bot"
-    times = [_epoch(c.get("createdAt")) for c in nodes("comments") if who(c.get("author")) != me and human(c.get("author"))]
-    times += [_epoch(r.get("submittedAt")) for r in nodes("reviews") if who(r.get("author")) != me and human(r.get("author"))]
-    times += [_epoch((c.get("commit") or {}).get("committedDate")) for c in nodes("commits")
+    times = [timex.epoch(c.get("createdAt")) for c in nodes("comments") if who(c.get("author")) != me and human(c.get("author"))]
+    times += [timex.epoch(r.get("submittedAt")) for r in nodes("reviews") if who(r.get("author")) != me and human(r.get("author"))]
+    times += [timex.epoch((c.get("commit") or {}).get("committedDate")) for c in nodes("commits")
               if me not in [who(a.get("user")) for a in ((c.get("commit") or {}).get("authors") or {}).get("nodes") or []]]
     people = [r for r in nodes("reviews") if human(r.get("author")) and who(r.get("author")) not in (author, None)]
     asked = [q for q in nodes("reviewRequests") if ((q.get("requestedReviewer") or {}).get("__typename")) in ("User", "Team")]

@@ -9,7 +9,7 @@ import os
 import subprocess
 import time
 
-import filex
+from kit import filex
 import gitx
 import placeattrs
 import roleshape

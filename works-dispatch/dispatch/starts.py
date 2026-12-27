@@ -24,9 +24,8 @@ import argparse
 import contextlib
 import os
 import sys
-import time
 
-import filex
+from kit import filex, timex
 import gitx
 from ports import chat, term
 import orders
@@ -297,7 +296,7 @@ def due_later(a, ports, cwd, trigger):
         env = {k: v for k, v in ports.env.items() if k not in CALLER_ENV}
         os.makedirs(os.path.dirname(log), exist_ok=True)
         with open(log, "a", encoding="utf-8") as f:
-            f.write(f"--- {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(ports.now()))} {trigger}の後\n")
+            f.write(f"--- {timex.utc(ports.now())} {trigger}の後\n")
         ports.spawn(argv, cwd, log, env)
     except Exception as e:  # タスクと結果報告はもう通った。裏の --due を打てなくても、その終了の値を変えない
         print(f"注記: 周期の来た受け持ちを起動する --due を裏で打てなかった（{e}）。要れば --due を手で打つ")

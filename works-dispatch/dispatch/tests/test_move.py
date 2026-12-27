@@ -17,7 +17,7 @@ import movelaunch
 import movetext
 import rolelaunch
 import deliver_target
-import filex
+from kit import filex
 import wakenames
 import wakestate
 from nodes import accounts, deliver, keys, provision, role, wake

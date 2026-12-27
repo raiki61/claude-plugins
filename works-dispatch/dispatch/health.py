@@ -30,7 +30,7 @@ import os
 import time
 
 import cleankeep
-import filex
+from kit import filex
 import inboxio
 import wakenames
 import wakequeue

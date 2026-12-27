@@ -24,7 +24,7 @@ import threading
 import time
 import tomllib
 
-import filex
+from kit import filex, timex
 import inboxio
 from taskcore import claim as C
 from taskcore import ledger, states
@@ -110,7 +110,7 @@ def new_token(path, name, scope, now=time.time):
     if scope not in SCOPES:
         raise ValueError(f"範囲は {'・'.join(SCOPES)} のどれか")
     value = secrets.token_urlsafe(32)
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now()))
+    stamp = timex.utc(now())
     if not _change_tokens(path, lambda entries: None if any(t["name"] == name for t in entries)
                           else entries + [{"name": name, "scope": scope, "sha256": _hash(value), "created": stamp}]):
         raise ValueError(f"名前 {name} のトークンはもう在る（--token revoke {name} で消してから作り直す）")

@@ -7,7 +7,7 @@ import collections
 import json
 import pathlib
 
-import filex
+from kit import filex
 
 # 写しから読んだアカウント。dispatch の設定の Account と同じ名前のフィールドを持つ（config は tomllib を引くので、ここでは import しない）
 Snap = collections.namedtuple("Snap", "name command config_dir keychain_service limits plan token_file", defaults=(None,))

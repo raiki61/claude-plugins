@@ -11,7 +11,7 @@ from .test_launch_turn import CATCHUP
 import claudex_talk
 import catchup_depts
 import catchups
-import filex
+from kit import filex
 import herdr as real_herdr
 from nodes import report, role, turn
 from .lifecycle_cases import LifecycleWorld, run_main, line

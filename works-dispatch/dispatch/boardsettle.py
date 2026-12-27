@@ -13,7 +13,7 @@ import os
 import boardview
 import config
 import convos
-import filex
+from kit import filex
 import gitx
 import inboxio
 import says

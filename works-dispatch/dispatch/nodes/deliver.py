@@ -33,7 +33,7 @@ import re
 import shlex
 
 import deliver_front
-import filex
+from kit import filex
 import gitx
 from deliver_front import (  # noqa: F401  要約の項目の書式は deliver_front.py へ分けた。呼ぶ側のため名前を読み直して出す
     BRANCH_ITEM, CONCLUSION_ITEM, CONCLUSION_LINES, DEFAULT_ITEMS, ENGLISH, FENCE, ITEM_ALIASES, OPEN, PREAMBLE, REVIEW, TIGHT, URL,

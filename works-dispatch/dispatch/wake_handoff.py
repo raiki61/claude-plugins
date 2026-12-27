@@ -12,7 +12,7 @@ import pathlib
 import time
 
 import config
-import filex
+from kit import filex
 import gitx
 import roleshape
 from ports import chat, chat_talk

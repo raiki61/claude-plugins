@@ -7,7 +7,7 @@ import json
 import os
 import time
 
-import filex
+from kit import filex
 import wakenames
 
 

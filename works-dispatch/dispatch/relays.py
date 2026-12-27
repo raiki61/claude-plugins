@@ -8,7 +8,7 @@
 
 import os
 
-import filex
+from kit import filex
 from nodes import deliver
 from taskcore import states
 

@@ -6,7 +6,7 @@ role_hook.py から分けた（役の本文を足すフックと、待ち受け�
 import os
 
 import config
-import filex
+from kit import filex
 import gitx
 import rolelaunch
 import roleload

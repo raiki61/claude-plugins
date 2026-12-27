@@ -1,14 +1,9 @@
 """--tree の人の読む形（会社・受ける仕事・窓口・部署の行）と、窓に会話が居ない部署の添え字（away_note）。会社と部署を組み立てるのは nodes/tree.py で、ここは組み立てた物を字にするだけ。"""
 
-import time
-
 import rolelaunch
+from kit import timex
 from nodes import role, tree
 from ports import term
-
-
-def _at(t):
-    return time.strftime("%m-%d %H:%M", time.localtime(t)) if t else "-"
 
 
 # 回答待ちのタスクが順番待ちを止めている訳（--tree の行と --nudge の stuck_why の字。{0} はタスク番号、{1} は --wait の訳）
@@ -58,7 +53,7 @@ def _skill_line(s):
             + (f"  先に使うアカウント {s['account_wish']}" if s.get("account_wish") else "")
             + (f"  起動方法: {(s['start']['every'] + ' ごとか') if s['start']['every'] else ''}--start"
                f"、{s['start']['report_to']} に返す" if s.get("start") else "")
-            + (f"（前 {_at(s.get('last_started'))}・次 {_at(s.get('next_start'))}）"
+            + (f"（前 {timex.when(s.get('last_started'))}・次 {timex.when(s.get('next_start'))}）"
                if "next_start" in s else "")
             + (f"  {s['lifetime']}" if s.get("lifetime") else "")
             + ("  rent-or-buy off" if s.get("rent_or_buy") is False else "")
@@ -113,11 +108,11 @@ def _stuck_fields(d):
     if d.get("long_wait"):
         w = d["long_wait"]
         fields.append(f"! 裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を待ってターンを終えたまま、"
-                      f"{_at(w['since'])} から同じタスクで会話が動いていない（待つ処理が終わらない形かを窓で確かめる）")
+                      f"{timex.when(w['since'])} から同じタスクで会話が動いていない（待つ処理が終わらない形かを窓で確かめる）")
     if d.get("finish_stuck"):
         w = d["finish_stuck"]
         fields.append(f"! 終わりの印（--done）が有るのに、裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を残した"
-                      f"{_at(w['since'])} のターンの終わりから畳まれていない（畳む待ち受けが居ない。--retire {d['name'] or d['branch']} で畳む）")
+                      f"{timex.when(w['since'])} のターンの終わりから畳まれていない（畳む待ち受けが居ない。--retire {d['name'] or d['branch']} で畳む）")
     if d.get("no_talk_id"):
         fields.append("! 会話の id（company.session）が無い（窓の会話が落ちたとき、--ask か --nudge が会話の一覧の部署の場所の会話で戻して書き戻す）")
     return fields
@@ -149,8 +144,7 @@ def _ask_lines(c):
         return []
     out = [f"  動いているタスク（ログでまだ閉じていない物。{len(c['asks'])} 件）:"]
     for a in c["asks"]:
-        stamp = time.strftime("%m-%d %H:%M", time.localtime(a["at"])) if a.get("at") else "-"
-        out.append(f"    {a['id']}  {stamp}  {a['from'] or '-'} → {a['to'] or '-'}  {a['state']}"
+        out.append(f"    {a['id']}  {timex.when(a.get('at'))}  {a['from'] or '-'} → {a['to'] or '-'}  {a['state']}"
                    + (f"  {a['title']}" if a.get("title") else ""))
     return out
 

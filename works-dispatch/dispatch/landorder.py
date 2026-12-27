@@ -14,7 +14,7 @@ import os
 import time
 
 import config
-import filex
+from kit import filex
 import gitx
 from nodes import batch, land, landqueue, tree
 

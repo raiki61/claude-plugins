@@ -65,6 +65,11 @@ class EachFenceCatches(unittest.TestCase):
         self.assertCaught(fences.d4_outward, {"nodes/assign.py": "import subprocess\n"})
         self.assertCaught(fences.d4_outward, {"nodes/assign.py": "from subprocess import run\n"})
 
+    def test_d4_cmdrun_outside_ports(self):
+        for line in ("from kit import cmdrun", "from kit import filex, cmdrun", "from kit.cmdrun import run", "import kit.cmdrun"):
+            self.assertCaught(fences.d4_outward, {"nodes/assign.py": line + "\n"})
+        self.assertEqual(fences.d4_outward(tree({"nodes/assign.py": "from kit import filex\n", "ghx.py": "from kit import cmdrun\n"})), [])
+
     def test_d4_herdr_write_outside_launch_and_turn(self):
         self.assertCaught(fences.d4_outward, {"nodes/report.py": "import herdr\nherdr.run('p', 'c')\n"})
         self.assertCaught(fences.d4_outward, {"nodes/report.py": "import herdr as h\nh.prompt('p', 't', False)\n"})

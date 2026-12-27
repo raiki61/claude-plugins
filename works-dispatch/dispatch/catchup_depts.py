@@ -21,7 +21,7 @@ import config
 import convos
 import deptstart
 import endings
-import filex
+from kit import filex
 import ghx
 import gitx
 import orders

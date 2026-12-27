@@ -27,7 +27,7 @@ import tomllib
 
 import cleankeep
 import config
-import filex
+from kit import filex, timex
 import gitx
 from ports import term
 import askboss
@@ -375,7 +375,7 @@ def task_later(a, ports, source, place):
         env = {k: v for k, v in ports.env.items() if k not in starts.CALLER_ENV}
         os.makedirs(os.path.dirname(log), exist_ok=True)
         with open(log, "a", encoding="utf-8") as f:
-            f.write(f"--- {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(ports.now()))} 部署 {os.path.basename(place)} を立てた後\n")
+            f.write(f"--- {timex.utc(ports.now())} 部署 {os.path.basename(place)} を立てた後\n")
         ports.spawn(argv, source, log, env)
     except Exception as e:  # 部署はもう立った。合図を打てなくても、--task の終了の値を変えない
         return f"注記: 部署を立てた後の合図（[[task.after]]）を裏で打てなかった（{e}）。要れば dispatch.py --after-task {place} を手で打つ"

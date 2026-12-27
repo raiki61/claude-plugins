@@ -11,7 +11,7 @@ import stat
 import sys
 import time
 
-import filex
+from kit import filex
 import gitx
 
 KEPT_TMP = ("company", "kept-tmp")   # 共通の .git の下の、消した部署の会話の一時の置き場の写し

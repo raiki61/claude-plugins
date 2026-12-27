@@ -26,7 +26,7 @@ import json
 import os
 
 import config
-import filex
+from kit import filex
 import gitx
 from ports import term
 import orders

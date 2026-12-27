@@ -10,7 +10,7 @@ import os
 import sys
 
 import config
-import filex
+from kit import filex
 import gitx
 import wakenames
 from nodes import launch, provision

@@ -12,7 +12,7 @@ import os
 import shutil
 import time
 
-import filex
+from kit import filex
 import placeattrs
 import tmproom
 import wakenames

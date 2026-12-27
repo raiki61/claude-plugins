@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest import mock
 
+from kit import timex
 import rentfx
 import rentx
 import rolelaunch
@@ -259,9 +260,9 @@ class Outcomes(unittest.TestCase):
                 said(T0 + 5000, "続き"), req(T0 + 5000, "b", read=100000, w1=100)]
         p = prices()
         _, sessions = rentfx.measure(T0, T0 + 86400, prices=p, files={"s1": write(rows)})
-        records = [{"scene": "keepalive", "ts": rentfx._stamp(T0 + 2990), "input": {"key": "s1/0000abcd"}, "output": {"action": "rent"}},
-                   {"scene": "keepalive", "ts": rentfx._stamp(T0 + 2990), "input": {}, "output": {"action": "rent"}},
-                   {"scene": "decide", "ts": rentfx._stamp(T0), "input": {"key": "s1/x"}, "output": {}}]
+        records = [{"scene": "keepalive", "ts": timex.utc(T0 + 2990), "input": {"key": "s1/0000abcd"}, "output": {"action": "rent"}},
+                   {"scene": "keepalive", "ts": timex.utc(T0 + 2990), "input": {}, "output": {"action": "rent"}},
+                   {"scene": "decide", "ts": timex.utc(T0), "input": {"key": "s1/x"}, "output": {}}]
         got, keyless = rentfx.outcomes(sessions, records, p)
         self.assertEqual(keyless, 1)
         self.assertEqual([g["key"] for g in got], ["s1/0000abcd"])

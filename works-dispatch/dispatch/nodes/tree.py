@@ -27,7 +27,7 @@ import os
 import tomllib
 import urllib.parse
 
-import filex
+from kit import filex
 import gitx
 import known_keys
 import rolelaunch

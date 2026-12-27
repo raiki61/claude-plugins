@@ -25,7 +25,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
-import filex  # noqa: E402
+from kit import filex  # noqa: E402
 import jsonio  # noqa: E402
 
 

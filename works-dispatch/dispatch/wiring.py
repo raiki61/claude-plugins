@@ -16,7 +16,7 @@ import time
 
 import cleankeep
 import config
-import filex
+from kit import filex
 import ghx
 import gitx
 import limits

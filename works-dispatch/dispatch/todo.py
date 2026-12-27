@@ -19,10 +19,10 @@ JSON で（出したタスクの結果報告の要約のファイルを reports 
 """
 
 import os
-import time
 
 import health
 import jsonio
+from kit import timex
 import deliver_legacy
 import wakequeue
 from nodes import deliver
@@ -83,10 +83,6 @@ def forgotten(rows):
             for q, f in sorted(owner_questions.forgotten(rows).items())]
 
 
-def when(at):
-    return time.strftime("%m-%d %H:%M", time.localtime(at)) if at else "-"
-
-
 def _target(a, view, inboxes, ports):
     """--todo <タスク番号> の絞り先。(絞り先のタスク番号か None, 終わりの値か None)。終わりの値が None でなければそこで終える。"""
     if not a.todo:
@@ -119,10 +115,10 @@ def _states_of(a):
 
 def _write_html(a, view, forest, counted, filtering, top, inboxes, now):
     """--html のページを書く。終了の値を返す。"""
-    made = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+    made = timex.local(now, "%Y-%m-%d %H:%M")
     try:
         with open(os.path.expanduser(a.html), "w", encoding="utf-8") as f:
-            f.write(todoview.page(forest, view, made, when, everything=filtering or a.all or top is not None, counted=counted,
+            f.write(todoview.page(forest, view, made, timex.when, everything=filtering or a.all or top is not None, counted=counted,
                                 flat=filtering))
     except OSError as e:
         print(f"止めた: ページを書けない（{e}）")
@@ -142,7 +138,7 @@ def _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, n
                      "reports": reports(forest, rows), "owner_questions": open_questions(rows),
                      "summary": {**counted, "filter": {"states": states, "to": to} if filtering else None}}, None)
         return 0
-    out = todoview.lines(forest, when, now if filtering else None)
+    out = todoview.lines(forest, timex.when, now if filtering else None)
     empty = "当たるタスクは無い" if filtering else "開いているタスクは無い（完了した物は --all で出す）"
     print("\n".join([f"! {n}" for n in notes] + reminder_lines(rems) + [todoview.tally_line(counted), ""] + (out or [empty])))
     return 0

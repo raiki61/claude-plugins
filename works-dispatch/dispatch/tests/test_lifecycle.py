@@ -18,7 +18,7 @@ import unittest
 from .test_launch_turn import CATCHUP, SECOND
 from .test_launch_turn import FakeHerdr as TurnHerdr
 import catchup_depts
-import filex
+from kit import filex
 import ghx
 from nodes import fresh, turn
 from . import scratch

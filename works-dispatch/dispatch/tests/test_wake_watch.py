@@ -19,7 +19,7 @@ import wake_knot
 import nudges
 import roleseat
 import unstick
-import filex
+from kit import filex
 import wakemark
 import wakenames
 import wakequeue

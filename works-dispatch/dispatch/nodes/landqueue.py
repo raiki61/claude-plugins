@@ -33,7 +33,7 @@ import os
 import time
 from pathlib import Path
 
-import filex
+from kit import filex
 
 try:
     import fcntl

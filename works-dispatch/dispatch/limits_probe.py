@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
-import filex
+from kit import filex, timex
 import limits_store
 from vendor import claude_auth
 from vendor.multi_account_lib import settings as ma_settings, usage as ma_usage
@@ -235,7 +235,7 @@ def _held_back(d, name, now, force):
     last = max([x for x in (got, tried) if ma_settings.is_num(x)], default=None)
     if not force and last is not None and now - last < PROBE_RETRY_MIN * 60:
         if ma_settings.is_num(tried) and tried == last:
-            when = time.strftime("%H:%M", time.localtime(tried))
+            when = timex.local(tried, "%H:%M")
             return {"result": "failed",
                     "reason": f"{when} の取り直しが失敗し、{PROBE_RETRY_MIN} 分は投げ直さない: {fail.get('reason')}"}
         return {"result": "fresh", "reason": None}

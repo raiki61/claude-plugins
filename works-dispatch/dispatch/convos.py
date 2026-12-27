@@ -7,10 +7,10 @@ orders.py から分けた（役目で分ける。docs/standards/module-boundarie
 import json
 import os
 import re
-import time
 
 import endings
 import gitx
+from kit import timex
 import roster
 import rolelaunch
 import deliver_target
@@ -337,7 +337,7 @@ def nudge_line(held, boss, now=None, fell=True):
     """戻した部署に、落ちる前のタスクの結果報告を促す 1 行。頭に時刻を入れて、前に送った促しと字を分ける（届いたかの確かめが、画面に
     残った前の促しを今の促しと見誤らないように）。fell が偽なら、落ちていない手の空いた会話への促し（nudge_idle）で、「落ちて戻った」と
     書かない。"""
-    stamp = time.strftime("%H:%M:%S", time.localtime(now)) if now else ""
+    stamp = timex.local(now, "%H:%M:%S") if now else ""
     how = "落ちて戻った" if fell else "手が空いたまま"
     return (f"再開の知らせです{f'（{stamp}）' if stamp else ''}: この会話は{how}。タスク番号 {held}（{boss or '依頼元'} から）のタスクをまだ結果報告していない。"
             "完了していれば要約を結果報告のコマンド（--deliver）で返し、途中なら続けてから返す。")

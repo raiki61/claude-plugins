@@ -13,7 +13,7 @@ import unittest
 from . import test_deliver
 from .test_provision import git
 import calls
-import filex
+from kit import filex
 import askboss
 import roleload
 import roster

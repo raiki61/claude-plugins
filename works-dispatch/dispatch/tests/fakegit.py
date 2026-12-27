@@ -20,7 +20,7 @@ import subprocess
 import traceback
 from unittest import mock
 
-import cmdrun
+from kit import cmdrun
 import gitattrs
 import gitx
 import placeattrs

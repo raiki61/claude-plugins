@@ -10,7 +10,7 @@ import time
 import uuid
 
 from ports import chat_proc
-import filex
+from kit import filex
 import wakenames
 import wakestate
 

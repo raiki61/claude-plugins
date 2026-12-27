@@ -13,7 +13,7 @@ import movehold
 import movelaunch
 import rolelaunch
 import roleload
-import filex
+from kit import filex
 import wakenames
 import wakestate
 from nodes import deliver, keys, launch, provision, role, wake

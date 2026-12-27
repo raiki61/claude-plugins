@@ -6,10 +6,10 @@
 import os
 import pathlib
 import sys
-import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ports import chat  # noqa: E402
+from kit import timex  # noqa: E402
 import gitx  # noqa: E402
 import convos  # noqa: E402
 import unstick  # noqa: E402
@@ -95,7 +95,7 @@ def stay(dept, pane, ports, company, token, notes, where):
     if box:
         now = ports.now()
         print("\n".join(notes + [f"待つ: {where} の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在る（持ち主が打ちかけの字を消さない）"
-                                 f"。{time.strftime('%H:%M', time.localtime(now + WAIT))} に見直す"]))
+                                 f"。{timex.local(now + WAIT, '%H:%M')} に見直す"]))
         return {"until": now + WAIT, "token": token}
     return None
 
@@ -130,7 +130,7 @@ def hold(ports, company, dept, ranked, mine, notes, why, token):
         deliver.log(inbox,
                     {"kind": "moved", "at": now, "name": attrs.get("name"), "path": dept["path"], "from": attrs.get("account"),
                      "to": None, "why": movetext.CLOSED if mine and mine["shut"] else movetext.LIMITED, "status": WAITING, "detail": why})
-    at = time.strftime("%H:%M", time.localtime(until))
+    at = timex.local(until, "%H:%M")
     print("\n".join(notes + [f"待つ: {why}。{at} に見直す（ほかのアカウントが空けば移し、今のアカウントが使えれば同じ会話に続きの知らせを渡す）"]))
     return {"until": until, "token": token, "held": watched(dept, company)}
 
@@ -178,7 +178,7 @@ def go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
         now = ports.now()
         until = now + min(WAIT * 2 ** _tries(inbox, dept["path"], now), LONGEST)
         print("\n".join(notes + [f"待つ: {where} の止まった会話に続きの知らせを渡せなかった（{said}）。"
-                                 f"{time.strftime('%H:%M', time.localtime(until))} に見直す"]))
+                                 f"{timex.local(until, '%H:%M')} に見直す"]))
         return {"until": until, "token": token}
     print("\n".join(notes + [f"{where}: 止まった会話への、アカウント {mine['name']} のまま続ける知らせをログに置いた（窓には打たない。{said}）"]))
     _unhold(dept, company, token, ports)

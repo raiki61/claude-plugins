@@ -3,7 +3,7 @@
 gitx.py（口そのもの）・gitattrs.py・gitland.py が使う。git の操作そのもの〔ブランチや commit を読む・書く〕はここに置かない。
 """
 
-import cmdrun
+from kit import cmdrun
 
 default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 

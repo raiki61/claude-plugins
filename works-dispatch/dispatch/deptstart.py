@@ -11,7 +11,7 @@ import shlex
 import calls
 import config
 import deptfind
-import filex
+from kit import filex
 import ghx
 import gitx
 import rolelaunch

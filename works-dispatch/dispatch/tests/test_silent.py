@@ -8,7 +8,7 @@ import pathlib
 import subprocess
 import unittest
 
-import filex
+from kit import filex
 import gitx
 import terms
 import wakenames
@@ -56,8 +56,8 @@ class FileX(unittest.TestCase):
         with filex.lock(p) as first:
             self.assertTrue(first)
             out = subprocess.run(
-                ["python3", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import filex\n"
-                 "with filex.lock(sys.argv[2], wait=False) as got: print(got)", os.path.dirname(filex.__file__), p],
+                ["python3", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from kit import filex\n"
+                 "with filex.lock(sys.argv[2], wait=False) as got: print(got)", os.path.dirname(os.path.dirname(filex.__file__)), p],
                 capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(out.stdout.strip(), "False", out.stderr)
 

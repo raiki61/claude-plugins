@@ -7,7 +7,7 @@ import os
 import pathlib
 import shlex
 
-import filex
+from kit import filex
 import limits_entry
 import limits_store
 

@@ -13,9 +13,8 @@ import os
 import re
 import time
 import unicodedata
-from datetime import datetime
 
-import filex
+from kit import filex, timex
 import gitx
 import rentx
 import roleshape
@@ -75,18 +74,6 @@ CONSULT_OUTPUT_TOKENS = 300 - 5
 # 問いで焦点が返らない割合（計画の 4.2 の w_k。ログの consult の行で役ごとに数えるまでは 0 と置く）
 CONSULT_MISS = 0
 FOCUS_CHARS = 300   # 会話の答えから焦点に採る字の上限（窓に打つ 1 行）
-
-
-def _iso(t):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
-
-
-def _epoch(text):
-    """部品の時刻（ISO 8601。Z か時差付き）の秒。読めなければ None。"""
-    try:
-        return datetime.fromisoformat(text).timestamp()
-    except (TypeError, ValueError):
-        return None
 
 
 def decision_key(payload):
@@ -296,14 +283,14 @@ def keepalive_plan(payload, conf, spent, now=time.time):
     （rent-or-buy keepalive。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。spent はこの待ちで送った分の費用の累計（ドル。
     wakestate.warm_state）。({action, due, rent, reason, why}, None) か、聞けなければ (None, 訳)（Warm は conf の every と limit で動く）。
     due は部品の next_at（会話の記録の最後の要求の始まり + 寿命 − 部品の余裕 margin_s）。rent か next_at が読めない答えは、聞けなかったのと同じに扱う。"""
-    got, why = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": _iso(now()),
+    got, why = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": timex.utc(now()),
                                   **decision_key(payload)}, chat_talk.transcript(payload))
     if why:
         return None, why
     rent = got.get("rent")
     if isinstance(rent, bool) or not isinstance(rent, (int, float)) or not rent >= 0:
         return None, f"借りるか買うかの部品の答えの rent が 0 以上の数でない（{rent!r}）"   # 費用が数えられないと止め時が来ない
-    due = _epoch(got.get("next_at"))
+    due = timex.epoch(got.get("next_at"))
     if due is None:
         return None, f"借りるか買うかの部品の答えの next_at を読めない（{got.get('next_at')!r}）"
     return {"action": got["action"], "due": due, "rent": rent, "reason": got.get("reason"), "why": got.get("why")}, None

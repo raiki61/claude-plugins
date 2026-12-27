@@ -22,7 +22,7 @@ import os
 import sys
 import time
 
-import filex
+from kit import filex
 from nodes import landqueue, provision, tools
 
 FOLDER = "tool-turns"   # 共通の .git の company/ の下の、枠と列の置き場（ツールごとに tool-<ツールの名前>）

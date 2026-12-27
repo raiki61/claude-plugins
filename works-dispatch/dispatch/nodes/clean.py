@@ -46,7 +46,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import cleankeep  # noqa: E402
-import filex  # noqa: E402
+from kit import filex  # noqa: E402
 import gitx  # noqa: E402
 from ports import chat, term  # noqa: E402
 

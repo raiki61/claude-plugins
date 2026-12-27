@@ -6,7 +6,7 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 
 import os
 
-import filex
+from kit import filex
 import gitx
 import wakemark
 import wakequeue

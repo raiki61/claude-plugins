@@ -48,7 +48,7 @@ import urllib.parse
 import urllib.request
 
 import api_core
-import filex
+from kit import filex
 from taskcore import goal as G
 from taskcore import questions as Q
 from taskcore import views as V

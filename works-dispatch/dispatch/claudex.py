@@ -14,7 +14,7 @@ import re
 import sys
 
 import claudex_talk
-import cmdrun
+from kit import cmdrun
 from vendor import claude_auth
 
 

@@ -19,10 +19,10 @@ Claude Code 2.1.302 の実物で、プラグインを更新した後の /clear �
 タスクを渡す前に自分で今入っている版に替わる（wake_hook.newer_self）。
 """
 
-import datetime
 import json
 import os
 
+from kit import timex
 import wakenames
 from nodes import role
 from ports import chat, chat_talk
@@ -43,13 +43,6 @@ def installed_file(plugin_root):
     return os.sep.join(parts[:-4] + [chat_talk.PLUGINS_FILE])
 
 
-def _epoch(text):
-    try:
-        return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
 def _applies(entry, cwd):
     """その控えの 1 件が、この場所の会話に読み込まれる物か（user の物か、この場所を含むプロジェクトの物）。"""
     if entry.get("scope", "user") == "user":
@@ -68,7 +61,7 @@ def newest_update(path, cwd):
             plugins = json.load(f).get("plugins") or {}
     except (OSError, ValueError, AttributeError):
         return None
-    times = [_epoch(e.get("lastUpdated") or e.get("installedAt"))
+    times = [timex.epoch(e.get("lastUpdated") or e.get("installedAt"))
              for entries in plugins.values() if isinstance(entries, list)
              for e in entries if isinstance(e, dict) and _applies(e, cwd)]
     return max((t for t in times if t is not None), default=None)

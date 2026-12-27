@@ -14,7 +14,7 @@ import re
 import time
 import uuid
 
-import filex
+from kit import filex
 from taskcore.claim import NAME
 from taskcore.ledger import LOG, WATCH_KINDS, WATCH_LOG
 

@@ -28,7 +28,7 @@ import socket
 import subprocess
 import time
 
-import cmdrun
+from kit import cmdrun
 
 STALLED = "agent_prompt_stalled"
 

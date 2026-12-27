@@ -7,7 +7,7 @@ import re
 import signal
 import time
 
-import cmdrun
+from kit import cmdrun
 
 
 _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）

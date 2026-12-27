@@ -89,7 +89,7 @@ try:
     import placeattrs  # noqa: E402
     import role_hook  # noqa: E402
     import roleseat  # noqa: E402
-    import filex  # noqa: E402
+    from kit import filex  # noqa: E402
     import installed  # noqa: E402
     import wake_check  # noqa: E402
     import wake_handoff  # noqa: E402

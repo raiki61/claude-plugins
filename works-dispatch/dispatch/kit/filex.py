@@ -23,6 +23,8 @@ import sys
 import time
 import uuid
 
+__all__ = ["LOCK_SUFFIX", "append_line", "bad_text", "inside", "lock", "read_dict", "read_jsonl", "replace", "rotate", "warn"]
+
 LOCK_SUFFIX = ".lock"
 
 
@@ -128,7 +130,7 @@ def read_dict(path):
     return got if isinstance(got, dict) else None
 
 
-class Read:
+class _Read:
     """read_jsonl の結果。rows は読めた行（dict）の並び、pos は読み終えた所（バイト）、bad は読めない行の並び
     [{"at": 行の頭のバイト, "why": 訳, "text": 行の頭の字}]。"""
 
@@ -147,7 +149,7 @@ def read_jsonl(path, start=0, end=None, stop=False, want=None):
             f.seek(start)
             data = f.read() if end is None else f.read(max(end - start, 0))
     except FileNotFoundError:
-        return Read([], start, [])
+        return _Read([], start, [])
     rows, bad, at = [], [], start
     for chunk in data.splitlines(keepends=True):
         if not chunk.endswith(b"\n"):
@@ -162,11 +164,11 @@ def read_jsonl(path, start=0, end=None, stop=False, want=None):
             if why:
                 bad.append({"at": at, "why": why, "text": line[:120].decode("utf-8", "replace")})
                 if stop:
-                    return Read(rows, at, bad)
+                    return _Read(rows, at, bad)
             else:
                 rows.append(got)
         at += len(chunk)
-    return Read(rows, at, bad)
+    return _Read(rows, at, bad)
 
 
 _warned = set()

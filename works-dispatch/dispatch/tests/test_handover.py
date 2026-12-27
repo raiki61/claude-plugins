@@ -12,7 +12,7 @@ from unittest import mock
 from . import DISPATCH, fakegit  # noqa: F401
 from .company_cases import CompanyHerdr
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
-import filex
+from kit import filex
 import gitx
 import deliver_close
 import roster

@@ -5,7 +5,7 @@
 import json
 import os
 
-import filex
+from kit import filex
 import wakenames
 
 

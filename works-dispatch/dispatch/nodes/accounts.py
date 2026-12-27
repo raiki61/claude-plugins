@@ -40,9 +40,9 @@ import argparse
 import os
 import pathlib
 import sys
-import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from kit import timex  # noqa: E402
 from ports import chat  # noqa: E402
 import config  # noqa: E402
 import jsonio  # noqa: E402
@@ -263,7 +263,7 @@ def unchecked_note(item, now):
     if since is None:
         used = "控えの時刻が分からない（控えが無ければ、使用率の分からない物として順の最後に置いた）"
     else:
-        at = f"{time.strftime('%m-%d %H:%M', time.localtime(since))}（{_left(now - since)}前）の控え"
+        at = f"{timex.local(since)}（{_left(now - since)}前）の控え"
         used = (f"{at}は {ma_usage.TRUST_HOURS} 時間より古いので、使用率の分からない物として順の最後に置いた"
                 if now - since > ma_usage.TRUST_HOURS * 3600 else f"{at}の値で選んだ")
     return f"アカウント {item['name']} の使用率を取り直せなかった（{item['reason']}）。{used}"
