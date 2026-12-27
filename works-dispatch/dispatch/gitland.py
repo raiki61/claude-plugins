@@ -129,7 +129,7 @@ def advance_branch(source, branch, sha, runner=gitcore.default_runner):
     return "updated" if p.returncode == 0 else "dirty"
 
 
-def add_detached(source, path, sha, runner=gitcore.default_runner, lock=None, paths=()):
+def add_detached(source, path, sha, lock=None, paths=()):
     """ブランチに乗らない一時の worktree を path に sha で作る（取り込みの束を重ねる場所・機械のツールを走らせる場所）。
     lock を渡せば、作ると同時にその訳で鍵を掛ける（git worktree add --lock --reason。後から lock を打つのと違い、鍵の無い間が無い。
     2026-10-18 に git 2.50 で、作っている途中〔post-checkout のフックの中〕から訳の鍵が在るのを見た）。
@@ -140,6 +140,7 @@ def add_detached(source, path, sha, runner=gitcore.default_runner, lock=None, pa
     extensions.worktreeConfig が入っていなければ config --worktree は共通の設定を指すので、そのときは触らない（写しも起きない）。
     paths（ルートからのフォルダの並び）を渡せば、ルートのファイルとそのフォルダだけを出す（git sparse-checkout の cone。ほかのファイルは
     index と commit には在り、場所の中で git sparse-checkout disable を打てば出る）。"""
+    runner = gitcore.default_runner
     gitcore.must(["git", "-C", source, "worktree", "add", "--quiet", "--detach", *(["--no-checkout"] if paths else []),
                   *(["--lock", "--reason", lock] if lock else []), path, sha], runner)
     _drop_copied_company(source, path, runner)
