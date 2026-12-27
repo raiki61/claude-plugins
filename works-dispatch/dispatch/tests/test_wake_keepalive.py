@@ -14,7 +14,6 @@ from unittest import mock
 import health
 import inboxio
 import stops
-import endings
 import placeattrs
 import wake_vacant
 import wake_warm
@@ -642,10 +641,10 @@ class Late(unittest.TestCase):
         self.attrs = {**self.attrs, "delivered": "a1"}
         late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: self.attrs, lambda: self.clock[0]))
         self.clock[0] += wake_warm.LATE_WAIT
-        def after(payload, cwd, attrs, count, settings, g, rearm=None, gh=None):
-            seen.append(count)
+        def after(payload, site, sent, settings):
+            seen.append(sent.count)
             return "main に入れていない"
-        with mock.patch.object(tempfile, "gettempdir", lambda: tmp), mock.patch.object(endings, "stop_after", after):
+        with mock.patch.object(tempfile, "gettempdir", lambda: tmp), mock.patch.object(stops, "stop_after", after):
             self.assertEqual(late(), wake_warm.LATE_NOTE + "main に入れていない")
         self.assertEqual(seen, [0])
         self.assertEqual(pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1-after")).read_text(encoding="utf-8"), "1")

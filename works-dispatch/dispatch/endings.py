@@ -1,5 +1,5 @@
 """部署の止まり方と終わり方（入口の dispatch.py --wait・--rest・--done と、引数なしの dispatch.py が畳めるかを決める材料）。
-結果報告の後に部署が残る訳（leftover）と、そのときの Stop フックの差し戻しの文（stop_after）もここが持つ。
+結果報告の後に部署が残る訳（leftover）もここが持つ。そのときの差し戻しの文は stops.stop_after。
 Stop フックの入口は orders.py stop のまま。
 
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
@@ -7,7 +7,6 @@ orders.py から分けた（役目で分ける。docs/standards/module-boundarie
 
 import json
 import os
-import shlex
 
 from kit import filex, timex
 import ghx
@@ -19,7 +18,7 @@ import todo
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, land, provision, tree
+from nodes import deliver, provision
 from taskcore import ledger, remind, states, todoview
 
 
@@ -356,7 +355,7 @@ def leftover(cwd, attrs, g=gitx, gh=ghx):
     finish（tmp の
     部署で、ブランチもメインブランチに入っているのに終わりの印〔--done〕が無い）。部署でない・窓口・結果報告していないタスクが在る・終わりの印が在る・
     順番待ちにタスクが在る（待ち受けが次を渡す）・メインブランチを読めない・always の部署でブランチが入っている、ときは None。
-    --clean の一覧（入れ損ねた部署と、返事を待つだけの部署を分けて出す）と Stop フック（stop_after）が使う。2026-10-17 に my_notes で、
+    --clean の一覧（入れ損ねた部署と、返事を待つだけの部署を分けて出す）と Stop フック（stops.stop_after）が使う。2026-10-17 に my_notes で、
     --land が止まって入れ損ねた部署が、未解決の質問に「担当者: 段取り」と書いただけで段取りに頼まず、1 日残った。--clean はこれを、
     返事を待つだけの部署と同じ一行で出していた。"""
     ask = attrs.get("ask")
@@ -380,46 +379,6 @@ def leftover(cwd, attrs, g=gitx, gh=ghx):
         handed = handed_open(common, attrs, root, g)
         return ("handed", handed) if handed else ("unlanded", main)
     return None if attrs.get("lifecycle") == gitx.PERSISTENT else ("finish", main)
-
-
-def stop_after(payload, cwd, attrs, count, settings, g=gitx, rearm=None, gh=ghx):
-    """結果報告し終えた部署のターンの終わりに差し戻す訳（leftover が unlanded か finish のとき）。差し戻さないなら None。count はこの会話・
-    このタスクで差し戻した回数（deliver.STOP_LIMIT まで）。unlanded は --land を使う会社（会社の形の [land] の取り込み方が
-    ff-after-ci）だけ（PR で入れる会社は、ブランチがメインブランチに入るのを人の見直しが待つ）。未解決の質問に担当者を書いただけでは、その担当者が
-    タスクを受けていなければ誰も追わない。leftover が waiting（頼んだ返事を待つ）か handed（入れる手を別のタスクに預けた）なら、rearm() で
-    差し戻した回数を 0 に戻す（預ける前に上限まで差し戻した部署にも、返事や預けた先の答えが出て入っていなければ、また差し戻す）。"""
-    sid = payload.get("session_id")
-    if attrs.get("session") and sid and attrs["session"] != sid:
-        return None
-    got = leftover(cwd, attrs, g, gh)
-    if got is not None and got[0] in ("waiting", "handed") and rearm:
-        rearm()
-    if count >= deliver.STOP_LIMIT or got is None or got[0] in ("waiting", "handed"):
-        return None
-    kind, main = got
-    name = attrs.get("name") or attrs.get("branch") or "<department>"
-    # 部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
-    # terms: english-begin
-    limit = f" (this send-back fires up to {deliver.STOP_LIMIT} times; this is #{count + 1})."
-    if kind == "finish":
-        return (f"Ask {attrs['ask']} is delivered and the branch is in the main branch. This is a tmp department, so end the turn "
-                f"with {roster.RUN} --done (the machine stops the conversation and cleans up the room). If you are in the middle of a talk "
-                f"with the owner, you may end the turn without running --done{limit}")
-    # terms: english-end
-    root = gitx.root_of(g.common_dir(cwd))
-    info = tree.read_info(root, settings, g)
-    if land.read_rules(info.get("path"), attrs.get("role"), info.get("text"))["mode"] != "ff-after-ci":
-        return None
-    # terms: english-begin
-    return (f"Ask {attrs['ask']} is delivered, but the branch is not in the main branch (the local copy of origin/{main}). Before "
-            f"you stop, land it with {roster.RUN} --land {shlex.quote(name)} (if another conversation landed it, run git fetch origin and "
-            f"then stop). If auto mode's permission check blocked --land, do not retry; ask the front desk (「窓口」) to land it with "
-            f"{roster.RUN} --ask {shlex.quote(tree.company_name(root, info))} (this send-back stays off until that ask is answered; even "
-            "after a reply, it counts as unanswered until the asks of the reply's open-question holders close; both show in "
-            "--todo). Writing a holder in the open questions alone does not deliver an ask to that holder. If the ask was "
-            "withdrawn and you will not land, push the branch to origin and end the turn (the asker cleans up with --retire). "
-            f"If you are in the middle of a talk with the owner, you may end the turn without landing{limit}")
-    # terms: english-end
 
 
 def delivered_at(inboxes, ask, place):

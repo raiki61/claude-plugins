@@ -510,8 +510,8 @@ depends_on = ["kit", "nodes.deliver", "taskcore"]
 
 [[modules]]
 path = "endings"
-depends_on = ["kit", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "queues", "relays", "roster",
-    "taskcore", "todo", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["kit", "ghx", "gitx", "nodes.deliver", "nodes.provision", "queues", "relays", "roster", "taskcore", "todo", "wakenames",
+    "wakequeue", "wakestate"]
 
 [[modules]]
 path = "limit_hook"
@@ -567,8 +567,8 @@ depends_on = ["deliver_target", "endings", "gitx", "kit", "nodes.deliver", "node
 # 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
 path = "stops"
-depends_on = ["config", "convos", "endings", "ghx", "gitx", "inboxio", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports",
-    "relays", "roster", "taskclaim", "wakenames"]
+depends_on = ["config", "convos", "endings", "ghx", "gitx", "inboxio", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree",
+    "nodes.wake", "placeattrs", "ports", "relays", "roster", "taskclaim", "wakenames"]
 
 [[modules]]
 path = "unstick"

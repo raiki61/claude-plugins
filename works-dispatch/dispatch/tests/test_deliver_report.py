@@ -317,11 +317,12 @@ class FlowReport(FlowWorld, unittest.TestCase):
         # 印したターンの終わりは、結果報告していなくても差し戻さない
         out = io.StringIO()
         payload = json.dumps({"session_id": "s-dept", "cwd": self.place})
-        self.assertEqual(stops.stop_hook(io.StringIO(payload), out, lambda cwd: dict(attrs), scratch(), lambda: None), 0)
+        self.assertEqual(stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: dict(attrs), lambda: None), scratch()), 0)
         self.assertEqual(out.getvalue(), "")
         for other in (None, "s-other", "1"):   # 印が無いか、ほかの会話の物なら差し戻す
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(payload), out, lambda cwd: {**attrs, wakenames.COMPACT: other}, scratch(), lambda: None)
+            stops.stop_hook(io.StringIO(payload), out, stops.Reads(lambda cwd: {**attrs, wakenames.COMPACT: other}, lambda: None),
+                            scratch())
             self.assertEqual(json.loads(out.getvalue())["decision"], "block")
 
     def compact_judged_by(self, judge, *focus):
