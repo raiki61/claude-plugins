@@ -175,7 +175,7 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
     shape = roleload.load(info["path"], info["text"])
     listed = next((r.gh_user for r in repos if r.source and filex.same(r.source, c["root"])), None)
     gh_user = role.gh_user(listed, shape)[0]   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
-    office = next((d["attrs"] for d in c["departments"] if d["head_office"]), deptattrs.NONE)
+    office = next((d for d in c["departments"] if d["head_office"]), None)
     for d in c["departments"]:
         changes, why = _dept_role_changes(d, shape, gh_user, office, ports)
         if not changes:
@@ -196,7 +196,7 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
 
 
 def _dept_role_changes(d, shape, gh_user, office, ports):
-    """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。"""
+    """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。office は本社の部署の行（無ければ None）。"""
     got = role.entry(shape, d["attrs"].role)
     changes, why = {}, []
     if got and d["attrs"].role != got["name"]:
@@ -208,10 +208,11 @@ def _dept_role_changes(d, shape, gh_user, office, ports):
         why.append(f"company.fresh {d['attrs'].fresh or '-'} → {want or '（消す）'}（役 {got['name']} の context を写す）")
     if gh_user and d["attrs"].gh_user != gh_user and not d.get("tool_place"):
         here = deptattrs.NONE if d["head_office"] else ports.attrs(d["path"])
-        if tree.copied_from(office, here):
+        if office and tree.copied_from(office["attrs"], here):
             # 本社の属性の写し（id を書く前の版の本社から写った物）の上に gh-user だけを書くと、書いた worktree の id が写しの名前と
             # 役までこの場所の物に見せ、本社と同じ名前の場所が 2 つになる。PR を開く回が作った作業場にするのと同じく、写しを消して書く
-            gone = provision.copied(office.raw(), here.raw(), keep=("gh-user",))
+            read = ports.git.worktree_attrs   # 知らない名前の物も消すので、型に直す前の dict で比べる
+            gone = provision.copied(read(office["path"]), read(d["path"]), keep=("gh-user",))
             changes.update(gone)
             why.append(f"本社から写った属性 {', '.join('company.' + k for k in gone)} を消す")
         changes["gh-user"] = gh_user

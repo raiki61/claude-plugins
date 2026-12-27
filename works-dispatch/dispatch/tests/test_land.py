@@ -179,7 +179,7 @@ class FastForwardAfterCi(LandCase):
         calls = []
 
         def after(items, source, attrs, **kw):
-            calls.append((items, source, attrs.get("name"), w.origin("main"), kw))
+            calls.append((items, source, attrs.name, w.origin("main"), kw))
             return ["合図の行"]
         repo = Repo("o/r", "", w.source, (), None, None)
         out = io.StringIO()

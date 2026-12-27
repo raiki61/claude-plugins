@@ -65,6 +65,8 @@ class Entry(unittest.TestCase):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口"}, self.g)
         for k, v in {"role": "窓口", "name": "窓口"}.items():   # id を書く前の版の本社から写った属性
             self.g.set_worktree_attr(copy, k, v)
+        for place in (self.src, copy):   # この版の知らない名前の属性も、本社と同じ値なら写し
+            self.g.set_worktree_attr(place, "unknown-here", "1")
         provision.mark(pr_place, self.src, {"opened": "pr"}, self.g)   # 前の版が PR を開いた場所の印
         self.ports.term.open_at(pr_place, agent="claude")
         self.ports.term.open_at(copy, agent="claude")
@@ -76,7 +78,7 @@ class Entry(unittest.TestCase):
         for place in (self.src, self.place, pr_place):
             self.assertEqual(self.g.worktree_attrs(place)["gh-user"], "me-at-work", place)
         self.assertEqual(self.g.worktree_attrs(copy, copies=True), {"gh-user": "me-at-work"})
-        self.assertIn("本社から写った属性 company.role, company.name を消す", out)
+        self.assertIn("本社から写った属性 company.role, company.name, company.unknown-here を消す", out)
         self.assertEqual(self.g.worktree_attrs(self.src)["role"], "窓口")
         rc, out = self.main("--sync")   # 揃った後は書かない
         self.assertNotIn("company.gh-user", out)

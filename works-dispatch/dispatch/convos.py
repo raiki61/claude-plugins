@@ -120,7 +120,7 @@ def own_place(ports, cwd):
         return cwd, None
     (path, mine), = found
     return path, (f"注記: 打った場所 {here} の部署（{attrs.name or '-'}）の会話はこの会話でないので、この会話の部署"
-                  f"（{mine.get('name') or '-'}）の場所 {path} で読む")
+                  f"（{mine.name or '-'}）の場所 {path} で読む")
 
 
 def live_window(dept, ports):

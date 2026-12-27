@@ -274,6 +274,16 @@ class Reader:
 
 
 @dataclasses.dataclass(frozen=True)
+class _Event:
+    """お知らせに載せる出来事。at は起きた時刻、kind は INPUT_REQUIRED か COMPLETED、key は既読を覚える鍵（_Derived.inbox に書く）、note は添える 1 行。"""
+
+    at: typing.Any
+    kind: str
+    key: str
+    note: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
 class Origin:
     """射影の出どころとしてページにそのまま出す物: 読んだ受信箱のパスと、読んだときの注記。"""
 
@@ -345,14 +355,14 @@ class _Derived:
         """更新の新しい順に並べる鍵。"""
         return -(self.tasks[i]["updated"] or 0)
 
-    def _event(self, i: str) -> Json | None:
-        """タスク i の、お知らせに載せる出来事（inbox の 1 件のうち at・kind・key・note）。回答待ちでも完了でもなければ None。"""
+    def _event(self, i: str) -> _Event | None:
+        """タスク i の、お知らせに載せる出来事。回答待ちでも完了でもなければ None。"""
         if self.state[i] == INPUT_REQUIRED:
             qs, t = self.open_q.get(i) or [], self.tasks[i]
-            return {"at": qs[-1]["at"] if qs else t["updated"], "kind": INPUT_REQUIRED,
-                    "key": f"{i}:{INPUT_REQUIRED}:{qs[-1]['id'] if qs else 'wait'}", "note": _cut(qs[-1]["text"] if qs else t["why"], GIST_MAX)}
+            return _Event(qs[-1]["at"] if qs else t["updated"], INPUT_REQUIRED, f"{i}:{INPUT_REQUIRED}:{qs[-1]['id'] if qs else 'wait'}",
+                          _cut(qs[-1]["text"] if qs else t["why"], GIST_MAX))
         if self.tree[i][0] == COMPLETED:
-            return {"at": self.tree[i][2], "kind": COMPLETED, "key": f"{i}:{COMPLETED}", "note": None}
+            return _Event(self.tree[i][2], COMPLETED, f"{i}:{COMPLETED}")
         return None
 
     def inbox(self, now: float, gist: Callable[[str], str | None]) -> list[Json]:
@@ -366,10 +376,10 @@ class _Derived:
         out: list[Json] = []
         for i, t in self.tasks.items():
             e = self._event(i)
-            if e is None or G.stamp(e["at"]) < now - INBOX_DAYS * 86400:
+            if e is None or G.stamp(e.at) < now - INBOX_DAYS * 86400:
                 continue
-            out.append({"key": e["key"], "kind": e["kind"], "id": i, "title": (t["title"] or "")[:TITLE_MAX] or None,
-                        "company": t["to"]["company"], "at": e["at"], "group": group.get(i), "note": e["note"]})
+            out.append({"key": e.key, "kind": e.kind, "id": i, "title": (t["title"] or "")[:TITLE_MAX] or None,
+                        "company": t["to"]["company"], "at": e.at, "group": group.get(i), "note": e.note})
         out.sort(key=lambda x: (-G.stamp(x["at"]), x["key"]))
         out = out[:INBOX_LIMIT]
         for x in out:

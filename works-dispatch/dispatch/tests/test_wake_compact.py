@@ -255,7 +255,7 @@ class HookCompact(HookBase):
         # 打てれば keepalive は送らない（compact の要求がキャッシュを読む。compact の後の会話の始まりの待ち受けが会話を起動する）
         _, warm = self.judged_warm(self.transcript(150000), [1240.0])
         wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", wakestate.CompactNote(deferred=wake_compact.DEFER_LIMIT))
-        warm.compact_with = lambda turn, attrs, still: self.assertEqual(attrs[wakenames.COMPACT], "s1")
+        warm.compact_with = lambda turn, attrs, still: self.assertEqual(attrs.value(wakenames.COMPACT), "s1")
         with self.rent_or_buy(self.PAST_LIMIT):
             self.assertIsNone(warm())
         self.assertEqual(self.asked_part[0][1]["deferred"], wake_compact.DEFER_LIMIT)
@@ -324,7 +324,7 @@ class HookCompact(HookBase):
         """文脈が 150,000 トークンの会話の、強制の線が line の keepalive の時計。(時計, 打った compact の焦点が貯まる並び)。"""
         _, warm = self.judged_warm(self.transcript(150000), [1240.0])
         typed = []
-        warm.line, warm.compact_with = line, lambda turn, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
+        warm.line, warm.compact_with = line, lambda turn, attrs, still: typed.append(attrs.value(wakenames.COMPACT_FOCUS))
         return warm, typed
 
     def test_at_the_forced_line_the_part_is_told_and_compact_is_typed_without_a_question(self):
@@ -390,14 +390,14 @@ class HookCompact(HookBase):
         log, clock = self.transcript(150000), [1000.0]
         payload, warm = self.judged_warm(log, clock)
         warm.ended, warm.line, typed = True, 150001, []
-        warm.compact_with = lambda turn, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
+        warm.compact_with = lambda turn, attrs, still: typed.append(attrs.value(wakenames.COMPACT_FOCUS))
         rows = len(inboxio.watch_records(self.inbox))
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: self.fail("ターンの終わりに部品に聞いた")):
             self.assertIsNone(warm())
             self.assertEqual((typed, len(inboxio.watch_records(self.inbox))), ([], rows))   # ログには打った時だけ書く
             payload, warm = self.judged_warm(log, clock)
             warm.ended, warm.line = True, 150000
-            warm.compact_with = lambda turn, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
+            warm.compact_with = lambda turn, attrs, still: typed.append(attrs.value(wakenames.COMPACT_FOCUS))
             self.assertIsNone(warm())
         self.assertEqual(typed, [None])
         keep, row = inboxio.watch_records(self.inbox)[-1], deliver.records(self.inbox)[-1]

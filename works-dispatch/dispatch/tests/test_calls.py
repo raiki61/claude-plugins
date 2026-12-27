@@ -409,7 +409,7 @@ class Call(unittest.TestCase):
                                brief=None, task=None, branch=None, role=None, persistent=False)
         place_dir = self.g.git_dir(self.place)
         fire = lambda: aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
-                                  self.g.worktree_attrs(self.place))
+                                  Attrs.of(self.g.worktree_attrs(self.place)))
         # 待ち受けの居た跡が無ければ積んでも渡す者が居ないので止める。訳は合図の行のすぐ下に出る
         lines = fire()
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回さなかったか回せなかった（訳は下の行）")
@@ -489,7 +489,7 @@ class Call(unittest.TestCase):
         self.use(self.script(f"import os, sys; print(os.environ['{aftercalls.WORKS_LAND_MEMBERS}'].replace(chr(10), ',')); sys.exit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
-        members = [{"name": "b", "ask": "r-b"}, {"name": "c", "ask": "r-c", "delivered": "r-c"}, {"name": "d", "ask": "l"}, {"name": "e"}]
+        members = [Attrs.of(x) for x in ({"name": "b", "ask": "r-b"}, {"name": "c", "ask": "r-c", "delivered": "r-c"}, {"name": "d", "ask": "l"}, {"name": "e"})]
         aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, None),
                    Attrs.of({"name": "a", "ask": "l", "boss": "窓口", "boss-inbox": self.inbox}), members=members)
         rows = deliver.records(self.inbox)

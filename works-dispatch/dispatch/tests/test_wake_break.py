@@ -444,7 +444,7 @@ class HookBreak(HookBase):
         tried, w = [], Window(self.place)
 
         def reserved(got_, attrs, light):
-            return {"to": attrs[wakenames.MOVE_TO], "kind": "wish", "why": "予約"} if attrs.get(wakenames.MOVE_TO) else None
+            return {"to": attrs.move_to, "kind": "wish", "why": "予約"} if attrs.move_to else None
 
         check = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(w, lambda: ME),
                                    wake_spawn.Runs(restart=lambda got_, key, light=True: tried.append((key, light)) or True),

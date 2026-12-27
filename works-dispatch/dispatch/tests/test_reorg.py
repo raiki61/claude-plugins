@@ -398,8 +398,8 @@ class AutoDesk(unittest.TestCase):
         self.shape.write_text('desk_role = "相談"\n[[roles]]\nname = "相談"\n[[roles]]\nname = "担当"\n', encoding="utf-8")
         rc, out = self.ask()
         self.assertEqual(rc, 0, out)
-        attrs = self.g.worktree_attrs(self.src)
-        self.assertEqual((attrs["name"], gitx.former_names(attrs)), ("相談", ["my-notes-31"]))
+        attrs = Attrs.of(self.g.worktree_attrs(self.src))
+        self.assertEqual((attrs.name, gitx.former_names(attrs)), ("相談", ["my-notes-31"]))
         self.assertIn("my-notes-31", out)   # 前に頼んだときの名前を名指す（その結果報告も窓口に届く: former-names）
 
     def test_desk_by_hand_also_keeps_the_list_name_of_earlier_asks(self):
@@ -407,7 +407,7 @@ class AutoDesk(unittest.TestCase):
         self.assertEqual(self.ask()[0], 0)
         rc, out = self.main("--desk", "相談", "--role", "相談")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(gitx.former_names(self.g.worktree_attrs(self.src)), ["my-notes-31"])
+        self.assertEqual(gitx.former_names(Attrs.of(self.g.worktree_attrs(self.src))), ["my-notes-31"])
 
     def test_other_talks_are_not_taken_for_the_desk(self):
         cases = (("試しや裏の処理（kind が interactive でない）", lambda: self.sessions[1].update(kind="bg"), "持ち主と話す会話でない", False),

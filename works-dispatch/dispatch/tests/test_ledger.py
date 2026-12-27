@@ -274,8 +274,8 @@ def row_kinds(tree):
 
 def notice_kinds(tree):
     """知らせの行を組む wake.notice の呼びの、種類の引数の式。"""
-    return [n.args[2] for n in ast.walk(tree)
-            if isinstance(n, ast.Call) and ast.unparse(n.func).endswith("wake.notice") and len(n.args) >= 3]
+    return [n.args[1] for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and ast.unparse(n.func).endswith("wake.notice") and len(n.args) >= 2]
 
 
 class Catalog(unittest.TestCase):
@@ -462,7 +462,7 @@ class Todo(unittest.TestCase):
         self.write(far, [{"id": "z", "kind": "deliver", "ask": None, "at": 9, "status": "sent", "file": "/z.md",
                           "from": {"name": "調べ", "place": "/v"}, "holders": [{"holder": "持ち主（価値で選ぶ）"}]}])
         self.assertEqual(json.loads(self.run_todo(json=True)[1])["owner_questions"], [])
-        self.ports.attrs = lambda cwd: {deliver.DELIVERED_TO: json.dumps([str(far)])}
+        self.ports.attrs = lambda cwd: Attrs.of({deliver.DELIVERED_TO: json.dumps([str(far)])})
         self.assertEqual([q["id"] for q in json.loads(self.run_todo(json=True)[1])["owner_questions"]], ["z#1"])
 
     def listed_ids(self, **kw):

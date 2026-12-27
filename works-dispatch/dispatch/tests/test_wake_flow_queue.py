@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from . import test_deliver
+from deptattrs import Attrs
 import orders
 import asknew
 import askqueue
@@ -590,7 +591,7 @@ class WakeFlowQueue(FlowBase):
     # 届いた結果報告が回した側で止まった。タスク 0e4a5d）
     def owed(self):
         """窓口が依頼元へ返す務めの残る、回して閉じたタスクの番号。"""
-        return [r["id"] for r in relays.relays_owed(self.inbox, self.g.worktree_attrs(self.src), self.src)]
+        return [r["id"] for r in relays.relays_owed(self.inbox, Attrs.of(self.g.worktree_attrs(self.src)), self.src)]
 
     def relay_reason(self, session="s-desk"):
         """本社の会話 session のターンの終わりに、返す務めで差し戻す訳（差し戻さなければ None）。"""

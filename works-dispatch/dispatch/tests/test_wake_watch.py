@@ -212,7 +212,7 @@ class Watch(unittest.TestCase):
 
     def stalled(self, attrs, *now, posix=True, **more):
         with posix_kill():
-            return wake.stalled(wakequeue.Spot(self.inbox, self.place), attrs, *now, posix=posix, **more)
+            return wake.stalled(wakequeue.Spot(self.inbox, self.place), Attrs.of(attrs), *now, posix=posix, **more)
 
     DONE = {"ask": "a0", "delivered": "a0"}   # 前のタスクを結果報告し終えた部署の属性
 
@@ -461,7 +461,7 @@ class HookPlan(HookBase):
         cwd, env = cwd or self.place, env or self.env
         payload = {"cwd": cwd, "session_id": "s9", "hook_event_name": "SessionStart", "source": source}
         return (wake_hook.plan(payload, env=env, parent=lambda: 8, same=same),
-                roleseat.renews(payload, cwd, Attrs.of(self.g.worktree_attrs(cwd)), env, lambda a: same(a.get("pid"))))
+                roleseat.renews(payload, cwd, Attrs.of(self.g.worktree_attrs(cwd)), env, lambda a: same(a.pid)))
 
     def test_a_restarted_department_talk_is_followed_whichever_hook_reads_first(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)

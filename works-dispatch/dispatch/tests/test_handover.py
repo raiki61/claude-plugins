@@ -486,8 +486,8 @@ class Handover(unittest.TestCase):
         self.assertIsNone(handover.successor(rows, {"name": "タスク番号", "session": "s-desk"}, before))
         # 依頼元が自分（今の名前か継いだ名前）なら送らずに閉じる。--reorg --name で替える前の名前は自分と見ない
         own = os.path.join(self.src, ".git", "company", "inbox")
-        mine = {"name": "社長室", "former-names": '["段取り", "調べもの"]', "session": "s-a",
-                gitx.INHERITED: json.dumps([{"id": h, "from": "段取り", "names": ["段取り"], "since": 0}])}
+        mine = Attrs.of({"name": "社長室", "former-names": '["段取り", "調べもの"]', "session": "s-a",
+                gitx.INHERITED: json.dumps([{"id": h, "from": "段取り", "names": ["段取り"], "since": 0}])})
         self.assertTrue(deliver_close.to_self(mine, Attrs.of({"boss": "段取り", "boss-inbox": own}), own))
         self.assertTrue(deliver_close.to_self(mine, Attrs.of({"boss": "社長室", "boss-inbox": own}), own))
         self.assertFalse(deliver_close.to_self(mine, Attrs.of({"boss": "調べもの", "boss-inbox": own}), own))

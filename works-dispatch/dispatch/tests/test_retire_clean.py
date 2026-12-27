@@ -115,6 +115,12 @@ class RetireClean(RetireWorld, unittest.TestCase):
         self.assertIn("タスク番号 c1", row)
         self.assertNotIn("--land 調べ", row)
 
+    def test_a_department_without_a_name_is_sent_back_too(self):
+        self.shape(self.LAND)
+        provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1", "name": None}, self.g)
+        self.g.commit(self.place, {}, "x")
+        self.assertIn("--land '<department>'", self.after())
+
     def test_a_department_that_handed_the_landing_to_an_open_ask_is_not_sent_back(self):
         # 2026-10-19 に my_notes で、--land が CI の赤で止まった部署が段取りに入れるのをタスク（c1）、段取りが持ち主への問い（c2）を
         # 担当者に書いて返した後も、3 回差し戻された（タスク番号 2a2001）。c2 が閉じても入っていなければ、また差し戻す

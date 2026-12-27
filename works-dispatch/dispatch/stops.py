@@ -87,7 +87,7 @@ def stop_after(payload, site, sent, settings):
     if sent.count >= deliver.STOP_LIMIT or got is None or got[0] in ("waiting", "handed"):
         return None
     kind, main = got
-    name = attrs.name or attrs.branch or "<department>"
+    name = attrs.name or "<department>"
     # 部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
     # terms: english-begin
     limit = f" (this send-back fires up to {deliver.STOP_LIMIT} times; this is #{sent.count + 1})."

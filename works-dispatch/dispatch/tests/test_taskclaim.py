@@ -7,6 +7,7 @@ import types
 import unittest
 
 import taskclaim
+from deptattrs import Attrs
 from nodes import deliver
 from taskcore import claim as C
 
@@ -66,7 +67,7 @@ class TaskClaim(unittest.TestCase):
         self.assertEqual(taskclaim.take(TID, self.src, None, taskclaim.Book([self.box], GIT, self.env))[0], taskclaim.SKIP)
 
     def keep(self, attrs):
-        return taskclaim.keep(attrs, self.tmp.name, GIT, self.env, clock=lambda: self.now[0])
+        return taskclaim.keep(Attrs.of(attrs), self.tmp.name, GIT, self.env, clock=lambda: self.now[0])
 
     def test_keep_renews_only_past_half_the_ttl_and_retakes_a_lapsed_lease(self):
         _, stamp, _ = self.take("work/a")

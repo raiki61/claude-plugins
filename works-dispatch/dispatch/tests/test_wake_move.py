@@ -62,7 +62,7 @@ class Light(unittest.TestCase):
         for case, (attrs, tokens, want) in table.items():
             with self.subTest(case):
                 payload = self.transcript(tokens) if tokens else {}
-                self.assertEqual(wake_move.light(payload, attrs), want)
+                self.assertEqual(wake_move.light(payload, Attrs.of(attrs)), want)
 
 
 if __name__ == "__main__":

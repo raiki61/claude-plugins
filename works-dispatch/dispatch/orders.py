@@ -31,13 +31,13 @@ import subprocess
 import sys
 import tempfile
 import deptattrs
-import shaperole
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     from kit import filex  # noqa: E402
     from ports import chat, term  # noqa: E402
     import roleload  # noqa: E402
+    import shaperole  # noqa: E402
     import windows  # noqa: E402
     import gitx  # noqa: E402
     import installed  # noqa: E402

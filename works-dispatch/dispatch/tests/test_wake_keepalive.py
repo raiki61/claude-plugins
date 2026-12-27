@@ -57,7 +57,7 @@ class Keepalive(unittest.TestCase):
     def why(self, attrs):
         """送らない訳（ログの skipped の行の detail）。訳の文は人が読むだけなので、1 か所の定義（wake_warm.work_unwanted）から引き、
         試験は、どの属性でどの訳の行を残したか・訳どうしが分かれているかで見る。"""
-        return wake_warm.work_unwanted(self.got, attrs)
+        return wake_warm.work_unwanted(self.got, Attrs.of(attrs))
 
     def add(self, row, end="\n"):
         with open(self.log, "a", encoding="utf-8") as f:
@@ -574,7 +574,7 @@ class Late(unittest.TestCase):
 
     def late(self, nudge="差し戻し"):
         return wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]),
-                              nudge=lambda payload, cwd, attrs: self.asked.append(attrs["ask"]) or nudge)
+                              nudge=lambda payload, cwd, attrs: self.asked.append(attrs.ask) or nudge)
 
     def test_it_sends_the_hooks_nudge_once_when_the_turn_does_not_resume(self):
         late = self.late()
@@ -632,7 +632,7 @@ class Late(unittest.TestCase):
         late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]))
         self.clock[0] += wake_warm.LATE_WAIT
         with mock.patch.object(tempfile, "gettempdir", lambda: tmp), \
-                mock.patch.object(stops, "stalled", lambda attrs, settings, company_of=None: sent.append(attrs["ask"])):
+                mock.patch.object(stops, "stalled", lambda attrs, settings, company_of=None: sent.append(attrs.ask)):
             self.assertIsNone(late())
         self.assertEqual(sent, ["a1"])
         self.assertEqual(count.read_text(encoding="utf-8"), str(deliver.STOP_LIMIT + 1), "2 度は知らせない")

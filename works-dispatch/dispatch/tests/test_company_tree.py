@@ -200,12 +200,12 @@ class Build(unittest.TestCase):
         self.assertEqual(gitx.worktree_attrs(former)["name"], "説明書")
 
     def test_a_department_set_up_by_provision_is_not_a_copy(self):
-        office = {"name": "段取り", "role": "段取り", "session": "s-h"}
+        office = Attrs.of({"name": "段取り", "role": "段取り", "session": "s-h"})
         self.assertTrue(tree.copied_from(office, Attrs.of({"name": "段取り", "role": "段取り", "session": "s-old"})))
         # 部署の立て方がメインブランチを知った位置（base）を書いた部署は、本社と同じ名前でも隠さない（「2 つ以上ある」で止まる）
         self.assertFalse(tree.copied_from(office, Attrs.of({"name": "段取り", "role": "段取り", "base": "abc"})))
         self.assertFalse(tree.copied_from(office, Attrs.of({"name": "段取り", "role": "調べ役"})))
-        self.assertFalse(tree.copied_from({}, Attrs.of({"name": "調べ"})))
+        self.assertFalse(tree.copied_from(Attrs.of({}), Attrs.of({"name": "調べ"})))
 
     def test_lines_show_the_tree(self):
         sessions = {"p2": [{"id": "a1", "sessionId": "s-a", "cwd": "/wt/r/a", "kind": "background", "state": "working"}]}
@@ -293,7 +293,7 @@ class Sync(unittest.TestCase):
 
     def dept(self, attrs, panes, branch="dept/a"):
         attrs = Attrs.of(attrs)
-        return {"branch": branch, "path": "/wt", "attrs": Attrs.of(attrs), "panes": panes, "seat": role.seat(attrs)}
+        return {"branch": branch, "path": "/wt", "attrs": attrs, "panes": panes, "seat": role.seat(attrs)}
 
     def test_plan_names_and_tags_the_conversation_pane_only_where_attrs_exist(self):
         attrs = {"role": "調べ役", "account": "p2", "name": "調べ", "boss": "窓口"}
