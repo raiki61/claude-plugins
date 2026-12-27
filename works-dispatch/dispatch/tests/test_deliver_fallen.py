@@ -359,7 +359,7 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         self.assertEqual(rows, [(i, "queued")])
 
     def test_ask_to_a_fallen_department_that_cannot_be_revived_queues_and_records_why(self):
-        # 戻せない（属性にも一覧にも会話の id が無い）部署へもタスクは積む（届いている）。戻せなかった訳はログのタスクの行と出力に残す
+        # 戻せない（属性にも一覧にも会話の id が無い）部署へもタスクは積む（届いている）。戻せなかった訳はログの nudged の行と出力に残す
         self.fall()
         self.g.unset_worktree_attr(self.place, "session")
         self.ports.list_sessions = lambda cdir, include_done=False: []
