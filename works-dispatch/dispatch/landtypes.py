@@ -48,13 +48,12 @@ class ToolSpot(typing.TypedDict):
 
 
 class ToolLeft(typing.TypedDict):
-    """場所 1 つの扱い（tools.judge・settle）。keep は残す commit、dirty は未コミットの変更か git に足していないファイルが在るか、
-    saved は前の settle が中身を残し終えているか。"""
+    """場所 1 つの扱い（tools.judge・settle）。keep は残す commit、dirty は未コミットの変更か git に足していないファイルが在るか。"""
 
     path: str
     keep: str | None
     dirty: bool
-    saved: bool
+    saved: bool   # 前の settle が中身を残し終えているか
 
 
 class Checker(typing.Protocol):
