@@ -133,12 +133,16 @@ def test_the_streak_tells_what_stops_from_now_on(streak, gate):
 
 
 def test_the_streak_comes_first(streak):
-    """続けて止まった知らせは deny 理由の先頭に在る（末尾に置いた案内は 36 回無視された）"""
+    """続けて止まった知らせは deny 理由の先頭に在る
+
+    末尾に置いた案内は 36 回無視された"""
     assert streak.startswith("【") and STREAK in streak[:40], streak[:80]
 
 
 def test_the_streak_does_not_ask_the_owner_for_a_pass(streak):
-    """続けて止まった知らせは、持ち主に許しを打たせる道を案内しない（持ち主 2026-10-17「人からパスを売ってもらう運用はやめて」）"""
+    """続けて止まった知らせは、持ち主に許しを打たせる道を案内しない
+
+    持ち主 2026-10-17「人からパスを売ってもらう運用はやめて」"""
     assert "coldread-pass" not in streak
 
 
@@ -190,7 +194,9 @@ def rounds(desk):
 
 
 def test_a_broken_round_is_no_round(talk):
-    """壊れた前の回の記録は無いものとして、1 回目として読む（落ちると無検査で通る）"""
+    """壊れた前の回の記録は無いものとして、1 回目として読む
+
+    落ちると無検査で通る"""
     talk.post(STUCK)
     for path in rounds(talk.desk):
         path.write_text("[]", encoding="utf-8")

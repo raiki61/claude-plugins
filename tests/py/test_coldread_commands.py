@@ -320,6 +320,8 @@ def test_an_unreadable_input_does_not_pass(desk):
 
 
 def test_the_documents_mouth_tells_an_unreadable_input(desk):
-    """ローカルの文書の口は、読めないフックの入力を黙って捨てず標準エラーに出す（止める物が無いので、止めない）"""
+    """ローカルの文書の口は、読めないフックの入力を黙って捨てず標準エラーに出す
+
+    止める物が無いので、止めない"""
     shown = desk.run("coldread-gate.py", b"[1]", "docs-record")
     assert "フックの入力(JSON)を読めない" in shown.err and not shown.text, shown

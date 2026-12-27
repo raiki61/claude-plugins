@@ -10,14 +10,16 @@
 - .py は def test_*（pytest・unittest）
 - .sh は expect_output の 3 つ目の引数と expect_exit の 2 つ目の引数（検査の説明。ルートの tests/run.sh の形）。行末のバックスラッシュで
   折り返した行はつないでから、shell と同じ引用の規則（shlex）で引数に分ける
-ファイルの中で消えた名前のうち、変わったほかのファイルに新しく現れた名前は、移しただけと見なして出さない。説明を書き換えた検査は、
-消えた側に出る（書き換えたのか消したのかは、読む人が差分で見分ける）。
+ファイルの中で消えた名前のうち、変わったほかのファイルに新しく現れた名前は、移しただけと見なして出さない。.py では、新しく現れた
+文字列（表の行の説明）と、docstring の行も名前に数える——台本の検査を pytest へ移すときは、説明の字をそのまま表か docstring に写す。
+説明を書き換えた検査は、消えた側に出る（書き換えたのか消したのかは、読む人が差分で見分ける）。
 見ないもの: 台本の中の check の 1 件・parametrize の 1 行（名前の単位でなく、行の単位の消し方は差分で読む）。
 移したと見なすのは名前だけで決めるので、変わったほかのファイルが同じ名前の試験を足すと、消えた側に出ない。
 
 使い方: python3 tests/removed-tests.py [<分かれ目の rev>]   （rev の既定は origin/main との分かれ目）
 読む人: main へ入れるゲート（scripts/light-check.sh が回す）・結果報告の前の部署（一覧を要約の決め手に書く。ルートの CLAUDE.md の「試験」）
 """
+import ast
 import itertools
 import pathlib
 import re
@@ -57,19 +59,32 @@ def names(path, text):
     return set()
 
 
+def mentions(path, text):
+    """移した先として見る名前: 試験の名前と、.py では文字列の定数とその行（docstring の 1 行も）"""
+    found = names(path, text)
+    try:
+        tree = ast.parse(text if path.endswith(".py") else "")
+    except SyntaxError:   # 書きかけの .py。名前だけで比べる
+        return found
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found |= {node.value, *(line.strip() for line in node.value.splitlines())}
+    return found
+
+
 def removed(base):
     """[(パス, 名前)]。base の版にあって今の作業ツリーで消えた試験（移しただけの物を除く）"""
     diff = git("diff", "--name-only", "--no-renames", base, "--", "*.py", "*.sh")
     if diff.returncode != 0:
         raise RuntimeError(diff.stderr.strip())
-    before, after = {}, {}
+    gone, moved_in = set(), set()
     for path in diff.stdout.splitlines():
-        old = git("show", f"{base}:{path}")
-        before[path] = names(path, old.stdout) if old.returncode == 0 else set()
-        now = ROOT / path
-        after[path] = names(path, now.read_text(encoding="utf-8", errors="replace")) if now.is_file() else set()
-    moved_in = set().union(*(after[p] - before[p] for p in after)) if after else set()
-    return sorted((p, n) for p in before for n in before[p] - after[p] if n not in moved_in)
+        shown, now = git("show", f"{base}:{path}"), ROOT / path
+        old = shown.stdout if shown.returncode == 0 else ""
+        new = now.read_text(encoding="utf-8", errors="replace") if now.is_file() else ""
+        gone |= {(path, name) for name in names(path, old) - names(path, new)}
+        moved_in |= mentions(path, new) - mentions(path, old)
+    return sorted((path, name) for path, name in gone if name not in moved_in)
 
 
 def main(argv):

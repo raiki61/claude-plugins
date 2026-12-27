@@ -118,6 +118,8 @@ def test_waitgate_reads_no_loop_in_single_quotes(waited, text):
 
 @given(text=IN_QUOTES)
 def test_a_quoted_body_reaches_the_reader_as_written(modules, text):
+    # 演算子の字だけの語は、引用していても字句解析が区切りと同じ語にする（coldread_shell の Word.quoted_op の注）ので、ここでは作らない
+    assume(not text or not set(text) <= modules[2].OP_CHARS)
     got = modules[2].analyze("gh issue comment 1 --body '%s'" % text)
     assert (got.parsed, got.candidates, got.blocked) == (True, [text], [])
 

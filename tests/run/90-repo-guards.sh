@@ -371,14 +371,14 @@ $1"; }
             echo "途中で抜けた回 $e（2 を期待）・最後まで走った回 $d・赤で抜けた回 $r・子のシェルの回 $s（$sub）: $early"
         fi' _ "$ROOT/tests/run.sh"
 # ---- tests/removed-tests.py: ブランチが消した試験の一覧（件数の定数の代わりに、消えた試験を止めずに見せる） ----
-# 一時のリポジトリに分かれ目の版を作り、試験を 1 本消す・別のファイルへ移す・検査の説明を消す（説明を次の行へ折り返した検査と、
+# 一時のリポジトリに分かれ目の版を作り、試験を 1 本消す・別のファイルへ移す・検査を .py の表へ移す・検査の説明を消す（説明を次の行へ折り返した検査と、
 # 期待の字を単一引用符で書いた検査も）・commit せずに消す、を当てる。
 # 消した物だけが出て、移した物は出ず、何も消さない回は「無い」と出る。止めない台本なので、どの回も終わりの値は 0
 RT="$WORK/removed-tests"
 mkdir -p "$RT/tests" && cp "$ROOT/tests/removed-tests.py" "$RT/tests/" && (
     cd "$RT" && git init -q && git config user.email t@example.invalid && git config user.name t \
     && printf 'def test_keep():\n    pass\n\n\ndef test_gone():\n    pass\n\n\ndef test_moved():\n    pass\n' > tests/test_a.py \
-    && printf 'expect_output 0 "OK" "残る検査" \\\n    true\nexpect_output 0 "OK" "消す検査" true\nexpect_exit 0 "消す exit の検査" true\n' > tests/run.sh \
+    && printf 'expect_output 0 "OK" "残る検査" \\\n    true\nexpect_output 0 "OK" "消す検査" true\nexpect_exit 0 "消す exit の検査" true\nexpect_output 0 "OK" "表へ移す検査" true\n' > tests/run.sh \
     && printf "expect_output 1 '使い方' \\\\\n    \"折り返した説明の検査\" true\n" >> tests/run.sh \
     && printf 'def test_uncommitted():\n    pass\n' > tests/test_b.py \
     && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
@@ -387,7 +387,7 @@ expect_output 0 "消えた試験は無い" "removed-tests: 何も消していな
     "$PY_BIN" "$RT/tests/removed-tests.py"
 (
     cd "$RT" && printf 'def test_keep():\n    pass\n' > tests/test_a.py \
-    && printf 'def test_moved():\n    pass\n' > tests/test_c.py \
+    && printf 'ROWS = [("表へ移す検査", 0)]\n\n\ndef test_moved():\n    pass\n' > tests/test_c.py \
     && printf 'expect_output 0 "OK" "残る検査" \\\n    true\n' > tests/run.sh && git add -A && git commit -qm change \
     && printf 'X = "def test_uncommitted は文字の中"\n' > tests/test_b.py
 ) >/dev/null 2>&1

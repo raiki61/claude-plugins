@@ -6,3 +6,5 @@ pytest==9.1.1
 hypothesis==6.179.0
 # 出力を丸ごと写して比べる試験（承認済みの写しは __snapshots__/*.ambr）
 syrupy==7.0.4
+# workflow とスキルの頭の YAML を読む（版は test.yml の test の job の pyyaml の段と同じ）
+pyyaml==6.0.3

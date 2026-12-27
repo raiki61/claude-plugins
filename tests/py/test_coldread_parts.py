@@ -103,8 +103,9 @@ def test_a_path_is_left_alone_outside_windows(gate, monkeypatch):
 
 
 # ---- 検査に失敗したときの倒れ方 ----
-def test_an_exception_in_the_analysis_stops_the_post(gate, monkeypatch, capsys):
+def test_an_exception_in_the_analysis_stops_the_post(gate, monkeypatch, capsys, tmp_path):
     """解析が例外で落ちても deny(fail-closed)
+    解析の例外の検査は、本物の設定フォルダに記録を書かない
 
     実物の入力で ValueError でない例外を出す手段は Python の版に依るので、解析を必ず落ちる物に替えて倒れ先だけを固定する"""
     def always_raises(*args, **more):
@@ -116,10 +117,13 @@ def test_an_exception_in_the_analysis_stops_the_post(gate, monkeypatch, capsys):
         gate.main()
     answer = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert answer["permissionDecision"] == "deny" and UNPARSED in answer["permissionDecisionReason"]
+    assert "parse-fail" in (tmp_path / "gate-config" / "coldread-gate" / "denies.log").read_text(encoding="utf-8")
 
 
 def test_a_failing_refusal_still_refuses(monkeypatch, capsys):
-    """gates の殻: 渡した deny が落ちても、検査の失敗を止める（例外のまま終えると、Claude Code は止めずに通す）"""
+    """gates の殻: 渡した deny が落ちても、検査の失敗を止める
+
+    例外のまま終えると、Claude Code は止めずに通す"""
     monkeypatch.syspath_prepend(str(HOOKS))
     import gate_shell
 

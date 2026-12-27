@@ -128,6 +128,9 @@ EOF""", hides=("画面に既に見えているもの",), gh=THREADS),
     stops("quotes が文字列の並びでない詰まりは、読み飛ばさずに止める",
          "gh pr comment 9 --body '«LONG»'", text="指摘の形が違う", reader=answered([{"kind": "stuck", "text": "x", "quotes": "本文の文"}]), gh=THREADS),
     stops("返信の deny の直し方に「相手の語は指してよいが、相手の語で書かない」が在る", "gh pr comment 9 --body '«LONG»'", "相手の語で書かない", gh=THREADS),
+    # 引いた字が本文に無くても、画面（元の指摘など）に在れば、在る物への詰まりとして止める
+    stops("画面を添えて読んだ返信は、画面の字を引いた詰まりで止める", "gh pr comment 9 --body '«LONG»'", "投稿を止めている詰まり",
+         reader=says("stuck/word=ZZSCREENQ が分からない::fixture 3 の略"), gh=THREADS),
     # 冗長(画面に有るものの説明)は止めない申し送り。詰まりと同じフィールドに混ぜると「直せ」と読まれる
     passes("冗長は止めずに申し送る", REPLY, "削ってよい", reader=says("redundant=冒頭で PR 番号とリポジトリ名を説明している"), gh=THREADS),
     # 直し方は読み方で変える。画面モードで「同型を掃討」と言うと、画面に有るものの説明を足す向きに働く
