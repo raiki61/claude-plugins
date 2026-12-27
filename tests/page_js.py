@@ -129,11 +129,11 @@ def has_jsdom():
     return env is not None and subprocess.run([NODE, "-e", "require('jsdom')"], capture_output=True, env=env).returncode == 0
 
 
-def render(page, probe, width=1400):
+def render(page, probe, width=1400, broken=False):
     """ページの字 page を幅 width の窓に描き、JS の probe（async の関数の中身）が return した値を返す。
 
-    描く間か probe の間にページのスクリプトが例外を投げたら AssertionError。"""
+    描く間か probe の間にページのスクリプトが例外を投げたら AssertionError（broken が真なら、投げたまま残ったページを見る）。"""
     got = _run({"page": page, "probe": probe, "width": width}, DOM_RUNNER, _dom_env())
-    if got["errors"]:
+    if got["errors"] and not broken:
         raise AssertionError("ページのスクリプトが例外を投げた:\n" + "\n".join(got["errors"]))
     return got["value"]

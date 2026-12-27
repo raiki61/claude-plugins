@@ -322,6 +322,25 @@ class PressTest(unittest.TestCase):
         self.assertEqual(narrow, {"start": ["toc-narrow", "toc-shut"], "label": "目次を開く", "pressed": ["toc-narrow"], "kept": None,
                                   "escape": ["toc-narrow", "toc-shut"], "resized": ["toc-on"]})
 
+    def test_overlaid_toc_closes_when_a_link_or_the_page_is_pressed(self):
+        # 本文に重ねたままだと、飛んだ先の本文を隠す。広い時は本文の左に並ぶので閉じない
+        probe = """
+            const shut = () => document.body.classList.contains("toc-shut"), btn = $(".toc-btn"), out = [];
+            for (const x of [$(".toc a"), document.body]) { if (shut()) press(btn); const before = shut(); press(x); out.push([before, shut()]); }
+            return out;"""
+        self.assertEqual(draw(full_data(), full_fields(), probe, width=900), [[False, True], [False, True]])
+        self.assertEqual(draw(full_data(), full_fields(), probe), [[False, False], [False, False]])
+
+    def test_sections_above_a_broken_one_stay_on_the_page(self):
+        # 差分を描く部品が読めないと指摘のセクションで止まる。その上の「いまのターン」までは読める
+        page = ch.page_template().replace("const D2H = ", "window.Diff2HtmlUI = null; const D2H = ", 1)
+        data, f = full_data(), full_fields(points=None, figure=None)
+        page = ch.build_html(page, data, f, ch.index_entry(data, f, "o-r/7.html", dt.datetime(2026, 10, 15)))
+        with self.assertRaisesRegex(AssertionError, "Diff2HtmlUI"):
+            page_js.render(page, "return 1;")
+        ids = page_js.render(page, HELPERS + 'return $$("#app > section.sec").map(x => x.id);', broken=True)
+        self.assertEqual(ids, ["about", "now"])
+
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--has-jsdom"]:

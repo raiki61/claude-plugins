@@ -665,21 +665,24 @@ details.foot ul { margin: 6px 0 0; padding-left: 1.4em; }
 </script>
 <script>
 "use strict";
-// 下に埋め込んだ highlight.js と diff2html を読み終えてから組む。部品は前の部品の名前を使う
+// 下に埋め込んだ highlight.js と diff2html を読み終えてから組む。部品は 1 つの関数の中で名前を共有する。読み込む間に
+// 走る文は前の部品の名前だけを使い、後で呼ばれる関数は後ろの部品の名前も使ってよい
 // 入力データは id="data" の 1 か所: {"data": catchup.py が組んだ事実, "fields": AI が書いたフィールド}。形は lib/catchup_html.py の見本と lib/catchup_fields.py の検査
 document.addEventListener("DOMContentLoaded", () => {
 /*__PART__ data.js*/
 /*__PART__ dom.js*/
 /*__PART__ text.js*/
-/*__PART__ now.js*/
 /*__PART__ figure-parts.js*/
 /*__PART__ code.js*/
 /*__PART__ graph.js*/
 /*__PART__ points.js*/
 /*__PART__ figures.js*/
 /*__PART__ about.js*/
+/*__PART__ now.js*/
+/*__PART__ threads.js*/
 /*__PART__ changes.js*/
 /*__PART__ toc.js*/
+/*__PART__ main.js*/
 });
 </script>
 <script>

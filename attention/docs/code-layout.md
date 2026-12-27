@@ -64,6 +64,13 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   gitdiff（diff の本文の読み）  eawidth（東アジア幅の桁）  atomic（書きかけを残さない書き方）  jsonc（注記の有る JSON の読みと、注記を残した key の足し）
 
 雛形（templates/）: catchup.html と、ページの JS の部品 catchup/*.js。catchup_html の page_template が部品を差し込んで 1 枚にし、build_html が材料を流し込む
+  ページの JS の部品（下の行の部品が上の行の名前を読む。逆の向きは 3 つだけ: graph → points の showPop・code → changes の selectView・about → toc の isWide。どれも、押した時か main が組む時に呼ぶ）:
+    calc（DOM に触らない計算。CALC の 1 つの名前で読む）
+    data（材料の読み）  dom（要素を組む。ライブラリの元）
+    text（字・Markdown・リンク）  figure-parts（図の枠・前後の印・コマ送り）
+    code（差分の描き方・コードの窓）  graph（箱と線）  points（変えたことの並びと札）  figures（ほかの図の形と、形の名前から描く関数への表 FIGURES）
+    about・now・threads・changes・toc（セクション 1 つずつ。要素か null を返す）
+    main（上から順にページへ足す）
 VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このファイルを開いて」の依頼のファイルを読んで、
   フォーカスを取らずに開く（描いたページと、attention-open が頼むホームの下のファイルと行）。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
@@ -80,7 +87,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
 6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と、名前が `whose_turn_` で始まる部品。写し先は同じリポジトリの `works-dispatch/dispatch/vendor/whose-turn/`。部品はその下の `lib/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
-7. ページの雛形は `templates/<コマンド>.html` に、自分で書くページの JS は `templates/<コマンド>/<役目>.js` に置き（埋め込むライブラリは雛形に残す）、雛形の `/*__PART__ <役目>.js*/` の行で差し込む（描いたページは 1 枚で完結する）。DOM に触らない計算は `calc.js` に置く（試験が node で呼ぶ）。`.js` に置くのは、汚れの照合（ルートの `scripts/code-dirt.sh`）が `.html` の中の JS を見ないため。
+7. ページの雛形は `templates/<コマンド>.html` に、自分で書くページの JS は `templates/<コマンド>/<役目>.js` に置き（埋め込むライブラリは雛形に残す）、雛形の `/*__PART__ <役目>.js*/` の行で差し込む（描いたページは 1 枚で完結する）。部品は差し込みの並びの順に 1 つの関数の中へ入り、名前を共有する。ページへ足す・聞き耳を立てるなどの順のある手は `main.js` に置き、ほかの部品は、呼ばれて要素を返す関数にする（押した所の札のように、ページに 1 つだけの物の聞き耳は、その物の部品に置く）。DOM に触らない計算は `calc.js` に置く（試験が node で呼ぶ）。`.js` に置くのは、汚れの照合（ルートの `scripts/code-dirt.sh`）が `.html` の中の JS を見ないため。
 8. 試験はリポジトリのルートの `tests/`（CI とルートの tests/ は点検の部署の受け持ち。点検の部署は、`.claude/company.toml` に定めた、この受け持ちを持つ Claude Code の会話）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も、attention の担当が同じ commit で直す。
 
 ## 守る線（分けるとき）
@@ -338,6 +345,26 @@ ruff の C901（McCabe の複雑さ）の線を既定の 10 から 7 に、PLR09
 - `--switch` の判定（`catchup_switch`）は、切り替えない訳を例外 `_Stay` で投げ、入口の 2 つ（`switch_branch`・`switch_to_branch`）が今の位置を添える。切り替える先は `_Goal` の 1 つの値で渡す。止める条件を足すときは、訳を投げる関数を足して入口の並びに置く。
 - 差分を hunk ごとに分ける所は、`catchup_threads` と `changeframe` が別々に持っていたので `kit.gitdiff.split_hunks` に寄せた。
 - attention の /whose-turn（自分を待っている PR や issue を一覧するコマンド）の部品 `scripts/lib/whose_turn_*.py` と、gh の CLI を呼ぶ共通の部品 `scripts/lib/ghcli.py` は、works-dispatch プラグインが `works-dispatch/dispatch/vendor/whose-turn/lib/` にそのままの写しを持つ。直すのは attention の側で、リポジトリのルートで `python3 scripts/shared-copies.py --sync <直したファイルのパス>` を打つと、その内容が写しに配られる。この分け方では、`ghcli.py`・`whose_turn_facts.py`・`whose_turn_signals.py`・`whose_turn_tiers.py` の写しを同じ commit でそろえた。
+
+### VS Code の拡張と、ページの JS（2026-12-27、タスク d2a088）
+
+タスク bf30b1 は Python だけを直した。JS は 2 か所に在り、ページの 1,060 行は `catchup.html` の中に在ったので、汚れの照合（`.js` のファイルだけを見る）のどの線にも当たっていなかった。ESLint 10.17.0 の complexity・max-statements・max-lines-per-function（空行とコメントを除く）を、7・20・50 に下げて測った。
+
+- 前: 27 件（複雑さ 22・文 3・行 2）。一番大きいのは、ページ全体を組む 1 つの関数の、複雑さ 97・153 文・820 行（中の関数の行を含む）。次が `graphFigure` の、複雑さ 21・37 文・156 行。
+- 後: 0 件。複雑さの最大は 7、ファイルの最大は 174 行。
+
+分け方:
+
+- `templates/catchup/*.js`: 雛形から行を変えずに切り出し（組んだ字がバイトで同じ）、その後で部品ごとに分けた。同じ処理を寄せた物は、当たりで字を切って並べる `splitBy`（2 か所）・前後の印と色から class を選ぶ `phaseClass`（7 か所）・押せる所の属性 `pressable`（3 か所）・図の枠と凡例 `figure`・`legend`（6 か所）・行の数 `plusMinus`（3 か所）・コードを開くボタン `codeButton`（3 か所）・前と後の 2 行 `beforeAfter`（2 か所）。
+- `graph.js` は、宣言を読む・測る・組む・描くの段（Split Phase https://refactoring.com/catalog/splitPhase.html ）。囲みの矩形・線の曲がり・変更点の束ね・出来事の言い方は、DOM に触らない計算として `CALC` に移した。
+- 画面の部品の種類ごとの分岐は表 `SCREEN_PARTS`。種類を足すときは `catchup_figure.SCREEN_TYPES` と両方に足す。
+- `extension.js`: `takeRequests` を、名前の並び `requestNames`・1 件の読み `readRequest`・新しいか `isFresh`・消えた頼みを忘れる `forgetGone` に、`openQuietly` を、開き方 `showOptions`・エディタの選び `editorFor`・開けたか `openedWith` に分けた。
+
+使い回せる部品（ライブラリの元）は `dom.js` の 1 つに集めた。Python の `__all__` に当たる公開の名前は `el`・`classes`・`pressable`・`splitBy`・`measuring` と、属性 1 つを付ける `setAttr`。`libs/` へは上げていない（works-dispatch の画面 `board.html` は自分の描き方を持ち、同じ関数を写していない。リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 1）。拡張の `writeAtomic`・`readJson` は、拡張が 1 本のファイルで配られ、使うのがそこだけなので移していない。
+
+前後で同じかは、main の CI と同じ GitHub の runner で比べた。検査に通る材料を乱数で作り、前の版と新しい版の両方を jsdom で描き、描いた直後と、押す・乗せる・キーを打つ・幅を変えるたびの DOM が同じかを見た（235 通り。例外を投げて描けない材料は、同じ例外で描けないこと）。拡張は、振る舞いの試験（`tests/vscode-opener-suite.py`）を先に書き、前の版と新しい版の両方で通した。ページの振る舞いの試験は `tests/catchup-dom-suite.py`。
+
+採らなかった手: ES modules と束ねるツール（esbuild など）。描いたページは 1 枚で完結させるので束ねる段が要るが、プラグインは git の clone のまま配られ、組んだ物を commit するか、入れた先で組むことになる。雛形には材料を差し込む口が前から在るので、同じ仕組みの口を 1 種類足すだけにした。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 

@@ -9,8 +9,9 @@ const views = M.views || [];
 const allView = views.find(v => v.id === "all") || views[views.length - 1];
 const sinceView = views.find(v => v.id === "since");
 const byPath = new Map(views.flatMap(v => v.files).map(f => [f.path, f]));
+const threads = M.threads || [], ci = M.ci || [];
 
-const next = A.next || [];
+const next = A.next || [], explain = A.explain || [];
 const POINTS = (A.points && A.points.items) || [];
 const FIGS = [A.figure].flat().filter(f => f && typeof f === "object");
 // このセクションの語

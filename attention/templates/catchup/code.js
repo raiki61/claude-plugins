@@ -21,12 +21,24 @@ function drawDiff(target, text) {
   return target;
 }
 
+// 変更のセクションの file へ飛ぶリンク。view の見え方（省けば「前回から」、無ければ先頭）を選び、畳んでいれば開く
+function jump(f, text, view = sinceView || views[0]) {
+  return el("a", { class: "go", href: "#file-" + f.anchor, onclick: e => {
+    e.preventDefault();
+    selectView(view);
+    const w = document.getElementById("file-" + f.anchor);
+    if (!w) return;
+    if (w.classList.contains("collapsed")) w.querySelector(".d2h-file-header").click();
+    w.scrollIntoView({ block: "start" });
+  } }, text);
+}
+
 // 指したコード 1 つ。差分の外の file（受け先の API の形など）は、この PR では変えていない今の姿だと断ってから見せる
 function codeBlock(c) {
   const f = byPath.get(c.path);
   return [c.outside ? el("p", { class: "note" }, `${c.path} はこの PR では変えていない。PR の先頭の版の、指した所の前後`) : null,
     drawDiff(el("div", { class: "pt-diff" }), c.text),
-    f && allView ? el("p", { class: "note" }, jump(f, `${c.path} の変更をまるごと読む ↓`, "go", allView.id)) : null];
+    f && allView ? el("p", { class: "note" }, jump(f, `${c.path} の変更をまるごと読む ↓`, allView)) : null];
 }
 // コードは大きな窓で開く（画面の 9 割。Esc で閉じる）。凡例や箱の中で開くと幅が足りず、行が切れた（2026-10-16）
 let codeDlg = null;

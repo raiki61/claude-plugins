@@ -67,9 +67,10 @@ const pathEl = (path, line) => {
 const avatarColor = name => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 45% 45%)`; };
 const avatar = name => el("span", { class: "avatar", style: `background:${name === "自分" ? "var(--bgColor-severe-emphasis)" : avatarColor(name)}`, "aria-hidden": "true" },
   name === "自分" ? "自分" : name.replace(/[^0-9A-Za-z]/g, "").slice(0, 2).toUpperCase() || "?");
+// 増えた行と減った行の数
+const plusMinus = (add, del) => [el("span", { class: "add" }, `+${add}`), el("span", { class: "del" }, `−${del}`)];
 const section = (id, title, sub, ...kids) => el("section", { class: "sec", id },
   el("div", { class: "sec-head" }, el("h2", {}, title), sub ? el("span", { class: "sub" }, sub) : null), ...kids);
-const prose = (...paras) => el("div", { class: "prose" }, paras.filter(Boolean).map(p => el("p", {}, rich(p))));
 // 前回から・止めているもの: 1 項 1 事実の並びは箇条で、1 つの文字列は段落で描く。無ければ null
 function facts(v, cls) {
   if (!Array.isArray(v)) return v ? el("p", { class: cls }, rich(v)) : null;
