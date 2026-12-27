@@ -24,6 +24,24 @@
 - 壊した記録の作り方の正本は [broken_records.py](broken_records.py) に移した（前は台本の heredoc が正本で、broken_records.py はそれを読んで
   走らせていた）。台本の研究記録・診断記録のセクションが読む深いネストの記録（`deep.json`）だけは、それを読む `tests/run/20-loop-records.sh` が自分で書く
 
+### gates の投稿と宛先のゲート・ケースの台本の起動・リポジトリの走査（2026-12-27 に消した。タスク 92aa54）
+
+- 消した物: `tests/run/40-gates-coldread.sh`・`50-coldread-reply.sh`・`60-coldread-holes-and-gates.sh`（searchgate と waitgate の unittest の一式の
+  起動は `40-gates-suites.sh` に残した）、`70-attention-plugins.sh` のケースの台本の起動、`80-repo-lint.sh` の shellcheck の外の検査。1 件だけを
+  起動する台本 `tests/coldread-case.sh`・`destgate-case.sh`・`coldread-raise-case.py` も消した。消す前の形は
+  https://github.com/raiki61/claude-plugins/tree/e4954bd3/tests/run
+- 条件 1（台帳）: 台本の検査の説明の字を、行き先の表の行（pytest の id）か、試験の docstring の 1 行に写した。`python3 tests/removed-tests.py e4954bd3` が、
+  行き先の無い説明だけを出す。残る 5 件は 1 件の検査を分けた物で、行き先は次のとおり
+  - 「attention 3 本: --out は値を取らず…」→ `test_attention_cases.py` の `test_out_takes_no_value`・`test_the_section_lines_stop_at_the_mark`・`test_the_report_file_is_only_for_its_owner`
+  - 「catchup --switch: $cs_desc」（表を回す行）→ `test_attention_cases.py` の表の行（説明ごとに 1 行）
+  - 「${scan##*/} の照合が違反の見本の表で…」→ `test_repo_code.py` の `test_a_copied_table_is_found`・`test_a_tree_without_validators_is_not_green`・`test_a_missing_encoding_is_found`
+  - 「CI の設定が shellcheck を回す…」→ `test_workflows.py` の、`ci` を受ける試験の全部と `test_the_install_action_uses_the_given_version`
+  - 「コマンドの本文 2 本と README と仕様書が…」→ `test_repo_docs.py` の `test_the_pages_of_catchup_use_the_words_of_the_machine`・`test_the_pages_with_frames_use_the_words_of_the_machine`
+- 条件 4（被覆）: «被覆»
+- 条件 2・3（変異）は撃っていない（docs/adr/0019・0020）
+- 移すときに見る所を狭めた検査は無い。1 つの起動の出力を `sh -c` の `case` で見分けていた検査は、出た JSON の決め（止める・通す・何も出さない）と
+  理由の字と、読み手に届いた字を、別々に見る形になった
+
 ## 次にセクションを消すとき
 
 被覆の包含は [coverage_proof.py](coverage_proof.py) で測る（使い方と終了コードはツールの docstring）。撃つのは CI の手で起動する

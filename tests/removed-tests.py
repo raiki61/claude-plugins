@@ -47,7 +47,9 @@ def sh_name(line):
         words = list(itertools.islice(lex, SH_ARG[head[0]] + 1))
     except ValueError:   # 説明までの引用が閉じない行は試験の行でない
         return None
-    return words[-1] if len(words) > SH_ARG[head[0]] else None
+    if len(words) <= SH_ARG[head[0]]:
+        return None
+    return words[-1].replace("\\$", "$").replace("\\`", "`")   # 二重引用の中の \$ と \` は、シェルが字の $ と ` にする（shlex は \ を残す）
 
 
 def names(path, text):

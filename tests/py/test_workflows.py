@@ -83,7 +83,8 @@ def test_ci_runs_shellcheck(ci):
     assert installs and not any("if" in step for step in installs)
 
 
-@pytest.mark.parametrize("name, tools", [("actionlint", "actionlint-py"), ("tach", "tach"), ("zizmor", "zizmor"), ("code-dirt", "ruff vulture")])
+@pytest.mark.parametrize("name, tools", [
+    ("actionlint", "actionlint-py"), ("tach", "tach"), ("zizmor", "zizmor"), ("typecheck", "mypy"), ("code-dirt", "ruff vulture")])
 def test_ci_runs_the_static_checks(ci, name, tools):
     """段が消えると、その検査をするのは、同じ版のツールが在る機械の軽い検査だけになる"""
     assert re.fullmatch(PIP + r"%s\nbash scripts/%s\.sh\n?" % (tools, name), ci.step(name)["run"])
@@ -135,7 +136,7 @@ def test_ci_checks_names_against_a_pinned_dependency(ci):
 
 
 def test_the_weekly_check_uses_the_latest(latest):
-    """最新の claude で配る形の検査を回す workflow は、定期と手での起動だけで起き、読むだけの権限で、依存先の今の main とも照合する"""
+    """最新の claude で配る形の検査を回す workflow が、定期と手での起動だけで起き、読むだけの権限で、@latest の claude を入れて tests/plugin-validate.py を回し、依存先の今の main と呼んでいる名前を照合する"""
     assert set(latest.on) == {"schedule", "workflow_dispatch"} and latest.doc["permissions"] == {"contents": "read"}
     assert latest.uses(INSTALL_CLAUDE) == [{"version": "latest"}]
     for script in (r"tests/plugin-validate\.py(\s|$)", r"convergence-loops/scripts/dep-names\.py --toolkit "):
@@ -168,7 +169,9 @@ def test_ci_measures_the_declared_floor():
 @pytest.mark.parametrize("name, version", [("other.yml", '"3.11"'), ("other.yml", "3.11"), ("m.yaml", "${{ matrix.py }}"), ("m.yaml", None)],
                          ids=["quoted", "bare", "expression", "no-version"])
 def test_every_workflow_is_measured(tmp_path, name, version):
-    """test.yml 以外の workflow の python-version も README の下限と突き合わせる。引用符の無い版も拾い、版を読めない workflow は黙って飛ばさない"""
+    """test.yml 以外の workflow の python-version も README の下限と突き合わせる
+    引用符の無い python-version も拾う
+    版を読めない workflow（.yaml・matrix の式）は黙って飛ばさず赤"""
     flows = tmp_path / ".github" / "workflows"
     flows.mkdir(parents=True)
     (tmp_path / "convergence-loops").mkdir()

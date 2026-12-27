@@ -93,3 +93,6 @@ GONE_NAMES |= {"BLIND_JUDGE_PROMPT", "CALLERS", "LINES_DW_KEYS", "LINES_SUM_KEYS
 # 2026-12-22 に消した attention の /milestone-map（消す前の形 https://github.com/raiki61/claude-plugins/tree/c2eafca8/attention ）のコードにだけ
 # 在った名。attention/docs/code-layout.md の「分けた物」の記録が名指したまま残る
 GONE_NAMES |= {"SINCE_DAYS"}
+# 2026-12-27 にルートの台本から tests/py/ へ移した検査の合格の印（移す前の形
+# https://github.com/raiki61/claude-plugins/blob/e4954bd3/tests/run/80-repo-lint.sh ）。docs/standards/README.md のずれの台帳が名指したまま残る
+GONE_NAMES |= {"TABLE_COPIES_OK"}

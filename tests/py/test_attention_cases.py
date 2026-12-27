@@ -224,7 +224,9 @@ def test_attention(row):
 
 
 def test_every_switch_case_is_in_the_table():
-    """catchup --switch: 表のケースと台本のケース（CASES）が 1 つずつ揃う（台本に足して表に足し忘れたケースは、誰にも回されない）"""
+    """catchup --switch: 表のケースと台本のケース（CASES）が 1 つずつ揃う
+
+    台本に足して表に足し忘れたケースは、誰にも回されない"""
     code, listed = ran([PYTHON, str(REPO / SWITCH), "--list"])
     assert code == 0, listed
     assert sorted(listed.split()) == sorted(param.values[0].args[0] for param in CASES if param.values[0].script == SWITCH and param.values[0].args)
