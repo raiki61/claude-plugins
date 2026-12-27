@@ -655,7 +655,7 @@ depends_on = ["deliver_target", "deptattrs", "gitx", "nodes.deliver"]
 
 [[modules]]
 path = "asknew"
-depends_on = ["config", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "ports", "queues", "rounds", "taskclaim"]
+depends_on = ["config", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "queues", "rounds", "taskclaim"]
 
 [[modules]]
 path = "askqueue"
@@ -860,8 +860,12 @@ path = "deptbrief"
 depends_on = ["installed"]
 
 [[modules]]
+path = "deptorder"
+depends_on = ["nodes.role", "nodes.sync", "ports"]
+
+[[modules]]
 path = "deptstart"
-depends_on = ["aftercalls", "config", "deptbrief", "deptfind", "ghx", "gitx", "kit", "nodes.accounts", "nodes.assign", "nodes.launch",
+depends_on = ["aftercalls", "config", "deptbrief", "deptfind", "deptorder", "ghx", "gitx", "kit", "nodes.accounts", "nodes.assign", "nodes.launch",
     "nodes.provision", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tree", "ports", "rolelaunch", "roleload", "roster", "wakenames"]
 
 [[modules]]

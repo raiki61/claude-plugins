@@ -16,6 +16,7 @@ from .deliver_cases import GOOD
 from .worlds import FlowWorld
 from .deliver_cases import dept_row
 import askflow
+import asknew
 import deliver_target
 import starts
 import wakequeue
@@ -23,7 +24,7 @@ from nodes import deliver, provision, start, tree
 from .typed import company, given, skill, start_of
 
 if typing.TYPE_CHECKING:
-    from asktypes import StartDept
+    from asktypes import GoalRule, StartDept
     from taskcore.viewtypes import LogRow
     from wiring import Ports
 
@@ -123,10 +124,10 @@ class Start(FlowWorld):
         provision.mark(self.place, self.src, {"name": "調べ：abc123"}, self.g)   # 素の名前の部署は無く、ふつうのタスクの部署が立っている
         seen = []
 
-        def ask(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept) -> int:
+        def send(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, goal: GoalRule | None = None) -> asknew.Asked:
             seen.append((a.task, a.branch, a.ask_id))
-            return 0
-        with swap(askflow, "ask", askflow.ask)(ask):
+            return asknew.Asked(0, a.ask_id, {"company": "src", "name": a.task, "role": "調べ役"})
+        with swap(askflow, "send", askflow.send)(send):
             rc, out = self.main(self.src, "--start", "調べ")
             self.assertEqual(rc, 0, out)
             ((name, branch, ask_id),) = seen

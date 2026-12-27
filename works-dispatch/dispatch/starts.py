@@ -160,12 +160,12 @@ def _send_start(company: Company, skill: Skill, made: _Start, asks: autoask.Auto
     assert common is not None   # 会社の代表の clone なので、git の場所が在る
     inbox = deliver.inbox_of(common)
     brief = deliver.put(inbox, f"{made.ask_id}-start.md", made.body)
-    rc, ns = asks.send(company["root"], f"{company['name']}/{skill['role']}", brief=brief, task=made.dept, branch=start.branch(skill, made.ask_id),
-                       ask_id=made.ask_id, from_boss=made.boss, forward=False, title=f"受け持ち「{name}」の起動（{made.by}）")
+    asked, ns = asks.send(company["root"], f"{company['name']}/{skill['role']}", brief=brief, task=made.dept, branch=start.branch(skill, made.ask_id),
+                          ask_id=made.ask_id, from_boss=made.boss, forward=False, title=f"受け持ち「{name}」の起動（{made.by}）")
     deliver.log(inbox, {"kind": "start", "skill": name, "id": made.ask_id, "by": made.by, "report_to": report_to,
-                        "status": "sent" if rc == 0 else "failed", "at": asks.ports.now()})
-    if rc != 0:
-        return 1, [f"受け持ち「{name}」を起動しようとしたが、タスクが通らなかった（終了の値 {rc}。上の出力を見る）"]
+                        "status": "sent" if asked.id else "failed", "at": asks.ports.now()})
+    if asked.id is None:
+        return 1, [f"受け持ち「{name}」を起動しようとしたが、タスクが通らなかった（終了の値 {asked.code}。上の出力を見る）"]
     return 0, [f"起動した: {company['name']}/{ns.task}（{made.by}）タスク番号 {made.ask_id}。結果報告は {report_to} に返る"]
 
 

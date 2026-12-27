@@ -161,14 +161,15 @@ class StartBackground(unittest.TestCase):
         self.assertEqual(got["status"], "sent")
         self.assertEqual(len([c for c in h.calls if c[0] == "agent"]), 2)
 
-    def test_other_herdr_errors_while_waiting_are_launch_failed(self) -> None:
+    def test_other_herdr_errors_after_typing_leave_it_to_the_list_of_talks(self) -> None:
+        # 打ち込んだ後にペインを読めなくなっても、会話は始まっていることがある。起動できなかったとは言わず、会話の一覧で確かめさせる
         h = FakeHerdr(shell=[True, False, True])
 
         def agent(target: str) -> PaneAgent:
             raise real_herdr.Error(["herdr", "agent", "get"], "pane_not_found")
         h.agent = agent
         got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "launch_failed")
+        self.assertEqual(got["status"], "sent")
         self.assertIn("pane_not_found", given(got["detail"]))
 
     def test_herdr_error_is_launch_failed(self) -> None:

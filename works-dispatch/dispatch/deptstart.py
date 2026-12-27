@@ -14,6 +14,7 @@ import aftercalls
 import config
 import deptbrief
 import deptfind
+import deptorder
 from kit import filex
 from kit.outcome import Refused
 import ghx
@@ -26,11 +27,11 @@ from nodes import accounts, assign, launch, provision, role, sessions, sync, tre
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
-    from companytypes import Own, Shape, Skill
+    from collections.abc import Callable, Iterable, Mapping
+    from companytypes import Own
     from depttypes import PlaceStatus, StartWord, TalkRef
     from plantypes import PlanItem, PlanRow, TaskRow
-    from porttypes import Place, Workspace
+    from porttypes import Place
     from rounds import Round
     from wiring import Ports
 
@@ -85,6 +86,7 @@ class _TaskStart:
     def __init__(self, rnd: Round, brief: deptbrief.Brief, extra_attrs: Mapping[str, str | None] | None = None, refreshed: bool = False) -> None:
         self.cfg, self.repo, self.a, self.ports = rnd.cfg, rnd.repo, rnd.a, rnd.ports   # cfg と repo は preflight がこの会社だけの物に替える
         self.brief, self.extra_attrs, self.refreshed = brief, extra_attrs, refreshed
+        self.received = False   # 最初の文がこの部署に届いたか（_receive）
 
     def read_shape(self) -> int | None:
         """会社の形を読み、部署の役と受け持ちを決める。"""
@@ -345,13 +347,40 @@ class _TaskStart:
         return None
 
     def start(self) -> None:
-        """用意できた作業場に属性を書き、裏の会話を起動し、起動を送れたら窓につなぐ。"""
+        """用意できた作業場に属性を書き、裏の会話を起動し、起動を送れたら窓につなぐ。
+
+        --ask のタスク（extra_attrs の ask）を誰が持つかは、作業場の属性 company.ask の 1 つで決まる: 終わった後にこの作業場に在れば
+        この部署が持ち、無ければ持たない。起動した会話が始まりに読むので起動の前に書き（書けなければ起動しない）、届いていないと分かれば消す
+        （例外で抜けるときも）。打ち込んだ後に会話が起きたかを確かめられなければ、届いたとみなして残す（消すと 2 つの部署が持ちうる）。ログの sent・取り（taskclaim）・順番待ちに戻すかは、どれもこの属性に従う（asknew._log_new）。"""
         path, pane = self.prov["path"], self.prov["pane"]
         assert path is not None and pane is not None   # 用意できた（ready の）場所には、パスもペインも在る
         self.path, self.window = path, pane
-        self.mark_place()
-        if self.launch() == "sent":
-            self.attach()
+        task = (self.extra_attrs or {}).get("ask")
+        try:
+            self.mark_place()
+            if task and self.ports.attrs(path).ask != task:
+                self.result = "launch_failed"
+                self.notes.append("受けたタスクの番号を部署の属性に書けないので、会話を起動しなかった")
+            elif self.launch() == "sent":
+                self.attach()
+        finally:
+            if task and not self.received and self.ports.attrs(path).ask in (None, task):   # 書く前に失敗すれば、前のタスクの番号が残っている
+                self._let_go()
+
+    def _receive(self) -> None:
+        """最初の文が部署に届いた（会話が始まった・確認の画面に人が答えれば始まる・始まっていないと言い切れない）。順番待ちから手元に取って頼み直した件（--take --ask。
+        wakequeue.Held）なら、届いたその場で知らせる。ここから後は、どう終わっても部署がタスクを持つ。"""
+        self.received = True
+        hand = getattr(self.a, "hand", None)
+        if hand:
+            hand.handed()
+
+    def _let_go(self) -> None:
+        """タスクが部署に届いていないと分かったので、受けた印（属性 company.ask）を消す。"""
+        try:
+            provision.mark(self.path, self.repo.source, {"ask": None}, self.ports.git)
+        except (gitx.GitError, OSError) as e:
+            self.notes.append(f"起動しなかった部署の属性から、受けたタスクの番号を消せなかった（{e}）。この部署が受けたと記録される")
 
     def mark_place(self) -> None:
         """信頼の印を付け、作業場の git の設定に部署の属性を書く。"""
@@ -404,6 +433,7 @@ class _TaskStart:
             self.notes.append(got["detail"])
         self.result = got["status"]
         if got["status"] == "blocked":
+            self._receive()   # 起動のコマンドは最初の文を持って待っていて、人が答えれば会話が始まる
             # 確認に答えた後に始まる会話が、この印を見て自分を部署の会話として属性に書き、このペインに attach を打つ
             # （roleseat.take_seat。2026-12-06、my_notes のタスク 265241）
             try:
@@ -419,12 +449,12 @@ class _TaskStart:
         a, ports, path, pane = self.a, self.ports, self.path, self.window
         talk = deptfind.started(ports, self.chosen.get("config_dir"), a.task, path, pane)
         if isinstance(talk, Refused):
+            if isinstance(talk, deptfind.Unsure):
+                self._receive()
             self.result = "launch_failed"
             self.notes.append(talk.why)
             return
-        hand = getattr(a, "hand", None)   # 順番待ちから手元に取って頼み直す件（--take --ask。wakequeue.Held）
-        if hand:
-            hand.handed()   # 会話が始まり、最初の文でタスクが届いた
+        self._receive()
         sid = chat.attach_id(talk)
         assert sid is not None   # 一覧の会話には、短い id か会話の id が在る
         try:
@@ -448,7 +478,7 @@ class _TaskStart:
         if workspace := self.prov.get("workspace"):
             sealed = sync.apply_workspaces([sync.kind_op(workspace, role.seat(written, self.info["skills"], self.shape))], ports.term)
             self.notes += [f"作業場に席の印（寿命と会話）を付けられなかった（{x['detail']}）" for x in sealed if x["status"] != "done"]
-            self.notes += _order_company(self.repo.source, self.info["skills"], self.shape, ports)
+            self.notes += deptorder.order_company(self.repo.source, self.info["skills"], self.shape, ports)
 
     def finish(self) -> int:
         """新しく立てた部署の後の合図を呼び、結末を出して終了の値を返す。"""
@@ -462,19 +492,3 @@ class _TaskStart:
         print("\n".join(self.notes + [f"部署 {self.where}  {a.branch}  {self.account}  {self.result}"] +
                         ([f"- ペイン {pane}（{self.pane_label}）、作業場 {prov['path']}、連絡の道: {self.route}"] if pane else [])))
         return 0 if self.result == "started" else 1   # 起きなかった（launch_failed・blocked など）を、呼んだ側（--ask・台本）に終了の値で知らせる
-
-
-def _order_company(source: str, skills: Sequence[Skill], shape: Shape, ports: Ports) -> list[str]:
-    """立てた部署の会社の作業場を、仕事の流れの順に並べ直す（sync.flow_order。herdr は新しい作業場を後ろに足すので、always の部署を
-    立てたときは前へ動かす）。ほかの会社の作業場は、会社の印を外して渡し、動かさない。並べ直せなかった訳の注記の並び。"""
-    root = os.path.realpath(source)
-    try:
-        listed: list[Workspace] = [w if (r := w.get("repo_root")) and os.path.realpath(r) == root else {**w, "repo_root": None}
-                  for w in ports.term.workspaces()]
-    except term.Error as e:
-        return [f"作業場を流れの順に並べられなかった（{term.NAME} を読めない: {e}）"]
-    def seat_of(path: str) -> tuple[str | None, str | None]:
-        attrs = ports.attrs(path)
-        return role.seat(attrs, skills, shape), attrs.name
-    done = sync.apply_order(sync.flow_order(listed, seat_of, lambda r: skills), ports.term)
-    return [f"作業場を流れの順に並べられなかった（{x['detail']}）" for x in done if x["status"] == "failed"]
