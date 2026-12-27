@@ -12,7 +12,7 @@ A, B = "local/a", "local/b"
 
 
 def decide(op, rows, who, now, is_open=True, assignee=None, ttl=None, fence=None):
-    return claim.decide(op, is_open=is_open, assignee=assignee, claim_rows=rows, claimant=who, now=now, ttl=ttl, fence=fence)
+    return claim.decide(claim.Request(op, who, ttl, fence), claim.Target(is_open, assignee, rows), now)
 
 
 def run(rows, op, who, now, **kw):

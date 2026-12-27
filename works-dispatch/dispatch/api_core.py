@@ -436,8 +436,7 @@ class Core:
             if task is None:
                 return 404, {"reason": "not_found"}
             mine = [r for r in rows if r.get("kind") == C.KIND and r.get("id") == tid]
-            ans = C.decide(op, is_open=states.is_open(task["state"]), assignee=task.get("assignee"), claim_rows=mine,
-                           claimant=full, now=self.now(), ttl=ttl, fence=fence)
+            ans = C.decide(C.Request(op, full, ttl, fence), C.Target(states.is_open(task["state"]), task.get("assignee"), mine), self.now())
             if ans.get("row"):
                 row = {**ans["row"], "id": tid, "from": {"name": prefix}}
                 if via:
