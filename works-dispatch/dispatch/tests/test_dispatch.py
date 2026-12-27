@@ -99,6 +99,27 @@ class Prs(unittest.TestCase):
         self.assertEqual(prs_node.read("o/r", runner=runner, env={"GH_TOKEN": "t"}), ([], set()))
         self.assertEqual(seen, [{"GH_TOKEN": "t"}])
 
+    def test_roles_are_asked_of_whose_turn_by_number(self) -> None:
+        calls: list[Sequence[str]] = []
+
+        def runner(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"schema": 1, "roles": [
+                {"number": 7, "role": "implementer"}, {"number": 9, "role": "reviewer"}]}), "")
+
+        self.assertEqual(prs_node.roles("o/r", [7, 9], runner=runner), {7: "implementer", 9: "reviewer"})
+        self.assertEqual(calls[0][2:], ["--repo", "o/r", "--role", "7", "--role", "9"])
+
+    def test_a_missing_role_raises_instead_of_reading_as_not_mine(self) -> None:
+        bodies: list[object] = [{"schema": 1}, {"schema": 1, "roles": []}, {"schema": 1, "roles": [{"number": 7, "role": None}]}, []]
+        for body in bodies:
+            with self.subTest(body=body):
+                def runner(argv: Sequence[str], /, env: Mapping[str, str] | None = None, body: object = body) -> subprocess.CompletedProcess[str]:
+                    return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+
+                with self.assertRaises(prs_node.PrsError):
+                    prs_node.roles("o/r", [7], runner=runner)
+
     def test_read_failure_raises(self) -> None:
         def runner(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(argv, 1, "", "gh: not logged in")
@@ -378,9 +399,9 @@ class Main(unittest.TestCase):
                 self.assertIn(want, out)
                 self.assertEqual(ports.term.writes, [])
 
-    def test_pr_opens_only_the_named_prs_without_whose_turn(self) -> None:
+    def test_pr_opens_only_the_named_prs_without_reading_the_list(self) -> None:
         ports = FakePorts([pr(1), pr(2)], git=self.g)
-        ports.fetch_prs = lambda repo: self.fail("--pr では whose-turn を呼ばない")
+        ports.fetch_prs = lambda repo: self.fail("--pr では自分の番の一覧を読まない")
         rc, out = run_main(["--config", self.cfg, "--pr", "5", "--dry-run"], ports)
         self.assertEqual(rc, 0)
         self.assertEqual(list(by_number(out)), ["#5"])

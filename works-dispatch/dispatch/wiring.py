@@ -253,6 +253,11 @@ class Ports:
         from nodes import prs
         return prs.read(repo.repo, env=self.gh_env(repo))
 
+    def pr_roles(self, repo: config.Repo, numbers: Sequence[int]) -> dict[int, str]:
+        """番号の PR ごとの、自分の役割（一覧の PR の role と同じ決め方）。"""
+        from nodes import prs
+        return prs.roles(repo.repo, numbers, env=self.gh_env(repo))
+
     def list_sessions(self, config_dir: str | None, include_done: bool = False) -> list[Session]:
         return chat.sessions(config_dir, base_env=self.account_env, include_done=include_done)
 

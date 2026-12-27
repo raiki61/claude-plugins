@@ -15,7 +15,7 @@
 quiet_since_sent は、会話の開いていない PR を開き直さずに置くか（前に送った後に動きが無ければ no_news）。入口は、--pr で名指した
 ときは使わない。
 
-own_unreviewed は、自分が作者でレビュアーの付いていない PR（レビューの依頼も、作者のほかの人のレビューも無い）。持ち主の決め
+own_unreviewed は、自分の PR（作者か、担当として受けた人が自分。whose-turn の role が implementer）でレビュアーの付いていない物（レビューの依頼も、作者のほかの人のレビューも無い）。持ち主の決め
 （2026-10-16「いつも開くようにして、my-turn はいらない」）で、開くが /catchup だけを送り、2 ターン目の文は送らない。
 """
 
@@ -31,7 +31,7 @@ if typing.TYPE_CHECKING:
 
 
 def own_unreviewed(pr: OpenItem, activity: PrActivity) -> bool:
-    return pr.get("role") == "implementer" and not activity.get("reviewers")
+    return pr["role"] == "implementer" and not activity.get("reviewers")
 
 
 def quiet_since_sent(sent: SentRecord | None, activity: PrActivity) -> bool:

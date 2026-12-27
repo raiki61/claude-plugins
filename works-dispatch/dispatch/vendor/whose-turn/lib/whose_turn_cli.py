@@ -15,7 +15,7 @@ import concurrent.futures
 import dataclasses
 import datetime as dt
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Optional, TypeVar
 
 import ghnode
@@ -26,26 +26,34 @@ import whose_turn_posts
 import whose_turn_report
 import whose_turn_scan
 from ghcli import gh
-from ghpage import MissingField, fetch_all, stop_on_errors, truncated
+from ghpage import MissingField, fetch_all, fetch_one, stop_on_errors, truncated
 
 ItemT = TypeVar("ItemT", bound=ghnode.Item)
 
 
-def fetch_kinds(query: str, legacy: str, owner: str, name: str, field: str, read: Callable[[ghnode.Raw], ItemT]) -> list[ItemT]:
-    """open な PR か issue の全件。assignedActors のない GitHub では種別なしで取り直す——止めると、その GitHub では
+def fetch_kinds(query: str, legacy: str, fetch: Callable[[str, Collection[str]], list[ItemT]]) -> list[ItemT]:
+    """fetch(問い, その GitHub に無くてもよいフィールド) で取った PR か issue。assignedActors のない GitHub では種別なしで取り直す——止めると、その GitHub では
     /whose-turn が丸ごと走らない。取り直したものには kinds_unknown の印を付ける"""
     try:
-        return fetch_all(query, owner, name, field, read, optional={turn.KINDS_FIELD})
+        return fetch(query, {turn.KINDS_FIELD})
     except MissingField:
-        return [dataclasses.replace(item, kinds_unknown=True) for item in fetch_all(legacy, owner, name, field, read)]
+        return [dataclasses.replace(item, kinds_unknown=True) for item in fetch(legacy, ())]
 
 
 def fetch_prs(owner: str, name: str) -> list[opened.OpenPr]:
-    return fetch_kinds(opened.PR_QUERY, opened.LEGACY_PR_QUERY, owner, name, "pullRequests", opened.read_pr)
+    return fetch_kinds(opened.PR_QUERY, opened.LEGACY_PR_QUERY,
+                       lambda query, optional: fetch_all(query, owner, name, "pullRequests", opened.read_pr, optional))
+
+
+def fetch_numbered_prs(owner: str, name: str, numbers: Sequence[int]) -> list[opened.OpenPr]:
+    """番号の PR を、番号の並びのまま。閉じた PR も取る"""
+    return fetch_kinds(opened.ONE_PR_QUERY, opened.LEGACY_ONE_PR_QUERY,
+                       lambda query, optional: [fetch_one(query, owner, name, "pullRequest", n, opened.read_pr, optional) for n in numbers])
 
 
 def fetch_issues(owner: str, name: str) -> list[opened.OpenIssue]:
-    return fetch_kinds(opened.ISSUE_QUERY, opened.LEGACY_ISSUE_QUERY, owner, name, "issues", opened.read_issue)
+    return fetch_kinds(opened.ISSUE_QUERY, opened.LEGACY_ISSUE_QUERY,
+                       lambda query, optional: fetch_all(query, owner, name, "issues", opened.read_issue, optional))
 
 
 def fetch_reactions(ids: Sequence[str]) -> list[opened.Reactions]:
@@ -97,12 +105,23 @@ def parser(definition: str) -> argparse.ArgumentParser:
         "履歴）が走査の上限に当たった open な PR の番号（自分の番かの判定が取りこぼしで外れうるもの。prs にないものも含む）。"
         "--materials・--all・--out と一緒に使え、報告と同じ中身（人ごとのセクション・メンション・担当 issue・上限・見ていないもの・入力データ）をキーで出す",
     )
+    ap.add_argument(
+        "--role",
+        type=int,
+        action="append",
+        metavar="N",
+        help="番号で指した PR（閉じた PR でもよい。複数なら重ねる）の、対象の人の役割だけを JSON で出す（roles に番号と role。"
+        "決め方は --json の role と同じ）。全件の走査はしないので、--all・--materials とは一緒に使えない",
+    )
     outfile.add_flag(ap)
     return ap
 
 
 def main(definition: str, argv: Optional[Sequence[str]] = None) -> None:
-    a = parser(definition).parse_args(argv)
+    ap = parser(definition)
+    a = ap.parse_args(argv)
+    if a.role and (a.all or a.materials):
+        ap.error("--role は --all・--materials と一緒に使えない")
     if not a.out:
         return report(a)
     return outfile.run_to_file(
@@ -111,6 +130,12 @@ def main(definition: str, argv: Optional[Sequence[str]] = None) -> None:
 
 
 def report(a: argparse.Namespace) -> None:
+    if a.role:
+        repo, me = target(a)
+        owner, name = repo.split("/", 1)
+        got = whose_turn_report.roles_report(repo, me, fetch_numbered_prs(owner, name, a.role))
+        print(json.dumps(got, ensure_ascii=False, indent=2))
+        return
     s = scan(a)
     if a.json:
         print(json.dumps(whose_turn_report.json_report(s), ensure_ascii=False, indent=2))
@@ -118,11 +143,16 @@ def report(a: argparse.Namespace) -> None:
     whose_turn_report.text_report(s)
 
 
+def target(a: argparse.Namespace) -> tuple[str, str]:
+    """引数の指す (リポジトリ OWNER/NAME, 対象の人の login)。省けば、カレントリポジトリと gh の認証ユーザー"""
+    repo = a.repo or gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").strip()
+    return repo, a.login or gh("api", "user", "--jq", ".login").strip()
+
+
 def scan(a: argparse.Namespace) -> whose_turn_scan.Scan:
     """引数の指すリポジトリの、open な PR と issue の全件を取って判定する。"""
-    repo = a.repo or gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").strip()
+    repo, me = target(a)
     owner, name = repo.split("/", 1)
-    me = a.login or gh("api", "user", "--jq", ".login").strip()
     view = whose_turn_scan.View(repo, me, dt.datetime.now(dt.timezone.utc), everyone=a.all, materials=a.materials)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         prs = pool.submit(fetch_prs, owner, name)

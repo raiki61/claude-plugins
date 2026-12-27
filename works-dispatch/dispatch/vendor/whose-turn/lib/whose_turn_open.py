@@ -1,4 +1,4 @@
-"""/whose-turn が GitHub から取る物。open な PR と issue・投稿のリアクションの問い（GraphQL）と、答えを 1 度だけ直す型
+"""/whose-turn が GitHub から取る物。open な PR と issue・番号で指した PR・投稿のリアクションの問い（GraphQL）と、答えを 1 度だけ直す型
 （OpenPr・OpenIssue・Reactions）。
 
 判定と報告（whose_turn_posts から上）は、ここの型のフィールドだけを読む。gh は呼ばない（呼ぶのは whose_turn_cli）。
@@ -21,13 +21,9 @@ import turn
 ACTOR = "{ login __typename }"
 
 
-def pr_query(assignees: str) -> str:
+def pr_fields(assignees: str) -> str:
+    """read_pr が読む、PR 1 件のフィールド"""
     return f"""
-query($owner: String!, $name: String!, $cursor: String) {{
-  repository(owner: $owner, name: $name) {{
-    pullRequests(first: 10, states: OPEN, after: $cursor) {{
-      pageInfo {{ hasNextPage endCursor }}
-      nodes {{
         number title url headRefName isDraft reviewDecision mergeStateStatus createdAt updatedAt
         body additions deletions changedFiles
         author {ACTOR}
@@ -49,12 +45,33 @@ query($owner: String!, $name: String!, $cursor: String) {{
           contexts(first: 100) {{ totalCount nodes {{
             ... on CheckRun {{ name conclusion completedAt }}
             ... on StatusContext {{ context state createdAt }} }} }} }} }} }} }}
-      }} }} }} }}
+"""
+
+
+def pr_query(assignees: str) -> str:
+    """open な PR の全件"""
+    return f"""
+query($owner: String!, $name: String!, $cursor: String) {{
+  repository(owner: $owner, name: $name) {{
+    pullRequests(first: 10, states: OPEN, after: $cursor) {{
+      pageInfo {{ hasNextPage endCursor }}
+      nodes {{{pr_fields(assignees)}      }} }} }} }}
+"""
+
+
+def one_pr_query(assignees: str) -> str:
+    """番号の PR 1 件（open でなくてもよい）"""
+    return f"""
+query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    pullRequest(number: $number) {{{pr_fields(assignees)}    }} }} }}
 """
 
 
 PR_QUERY = pr_query(turn.ASSIGNEES)
 LEGACY_PR_QUERY = pr_query(turn.LEGACY_ASSIGNEES)
+ONE_PR_QUERY = one_pr_query(turn.ASSIGNEES)
+LEGACY_ONE_PR_QUERY = one_pr_query(turn.LEGACY_ASSIGNEES)
 
 # メンション候補の投稿だけ、本人のリアクション（👍 で済ませた返答）を後から引く。
 # 本体クエリに入れると GraphQL の資源上限に当たる（実測: issue 40 件/ページで "Resource limits exceeded"）
@@ -103,7 +120,7 @@ class Pending:
 
 @dataclasses.dataclass(frozen=True)
 class OpenPr(ghnode.PullRequest):
-    """open な PR。"""
+    """PR。走査では open な物だけ、番号で指した PR（ONE_PR_QUERY）では閉じた物も入る。"""
 
     updated_at: str
     merge_state: str

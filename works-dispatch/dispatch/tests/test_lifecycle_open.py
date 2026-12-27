@@ -46,12 +46,18 @@ class LifecycleOpen(LifecycleWorld):
         self.assertTrue(line(out, 1).endswith("sent"), out)
         self.assertEqual([x[2] for x in ports.term.writes if x[0] == "prompt"][0], f"{CATCHUP} 1")
 
-    @unittest.expectedFailure   # --pr の答え（ghx.pr_info）に役 role が無く、自分の PR かを見分けられない（タスク 78c2a3）。直したら印を外す
     def test_naming_an_own_pr_without_reviewers_sends_only_catchup(self) -> None:
         ports = FakePorts([], git=self.g)
         ports.acts = {1: acted(reviewers=False)}
         run_main(self.cfg, ports, "--pr", "1")
         self.assertEqual([x[2] for x in ports.term.writes if x[0] == "prompt"], [f"{CATCHUP} 1"])   # 2 ターン目は送らない
+
+    def test_naming_someone_elses_pr_without_reviewers_sends_both_turns(self) -> None:
+        ports = FakePorts([], git=self.g)
+        ports.acts, ports.others = {1: acted(reviewers=False)}, {1}
+        run_main(self.cfg, ports, "--pr", "1")
+        sent = [x[2] for x in ports.term.writes if x[0] == "prompt"]
+        self.assertEqual((len(sent), sent[0]), (2, f"{CATCHUP} 1"))
 
     def test_naming_a_pr_with_an_open_idle_conversation_reopens_it_without_news(self) -> None:
         # 持ち主 2026-11-23「開いてっていったときに絶対にcatchupうつの修正させて」（タスク 2d6839）。前は already_open で黙って飛ばした

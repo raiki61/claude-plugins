@@ -418,6 +418,9 @@ class BarePorts(wiring.Ports):
     def fetch_prs(self, repo: config.Repo) -> tuple[list[porttypes.MinePr], set[int]]:
         unanswered("ports.fetch_prs")
 
+    def pr_roles(self, repo: config.Repo, numbers: Sequence[int]) -> dict[int, str]:
+        unanswered("ports.pr_roles")
+
     def pr_info(self, repo: config.Repo, number: int) -> porttypes.PrInfo:
         unanswered("ports.pr_info")
 

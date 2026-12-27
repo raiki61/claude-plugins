@@ -1,6 +1,6 @@
 """PR と issue を開く回と部署を立てる回の、割り振りの値の形: 開く物の項目・開いている会話の行・計画の行。
 
-項目を作るのは whose-turn と gh の口（porttypes の MinePr・PrInfo）と catchup_open.py（issue）と deptstart.py（部署）、会話の行を作るのは
+項目を作るのは whose-turn と gh の口（porttypes の MinePr・PrInfo）と catchup_open.py（--pr の NamedPr・issue）と deptstart.py（部署）、会話の行を作るのは
 nodes/sessions.py、計画の行を作るのは nodes/assign.py と catchup_open.py（held_row）で、読むのは catchups.py・deptstart.py・nodes/provision.py・
 nodes/report.py などの流れ。どれも実行時は普通の dict で、ここは型だけを持つ。
 """
@@ -45,8 +45,8 @@ class PlanItem(typing.TypedDict, typing.Generic[Number]):
 
 
 class OpenItem(PlanItem[int]):
-    """PR と issue を開く回の項目 1 件（一覧の MinePr・--pr の PrInfo・--issue の IssueItem のどれか）を読む形。role と owed_threads は一覧の PR
-    だけ、closed は閉じた issue だけが持つ。"""
+    """PR と issue を開く回の項目 1 件（一覧の MinePr・--pr の NamedPr・--issue の IssueItem のどれか）を読む形。role は PR の
+    どちらにも必ず在り、issue には無い。owed_threads は一覧の PR だけ、closed は閉じた issue だけが持つ。"""
 
     role: typing.NotRequired[ReadOnly[str]]
     owed_threads: typing.NotRequired[ReadOnly[int]]

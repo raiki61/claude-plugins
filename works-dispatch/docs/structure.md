@@ -210,7 +210,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 1 つの仕事と入出力の JSON（`schemas/`）を持つ。ほかのノードも流れも import しない（D3）。
 
-- `nodes/prs.py` — 自分の番の PR を集める。
+- `nodes/prs.py` — 自分の番の PR を集め、番号で名指した PR の自分の役割を読む。
 - `nodes/sessions.py` — 開いている会話を、Claude Code 自身から集める。
 - `nodes/fresh.py` — 会話の開いている PR を送り直すかを決める。
 - `nodes/accounts.py` — 使用率の控えと動いている会話の数から、選べるアカウントとその順を決める。

@@ -1,5 +1,5 @@
 """PR と issue を開いて送る段の部品。catchups.py（PR と issue を開く回）の _Listing が呼ぶ。
-issue の 1 件を PR の形にする（issue_item）・前の会話の報告を残す（earlier_report）・--then のコマンドを打つ（type_then）・
+名指した PR に自分の役割を足す（named_items）・issue の 1 件を PR の形にする（issue_item）・前の会話の報告を残す（earlier_report）・--then のコマンドを打つ（type_then）・
 作業場に書く gh のアカウント（place_gh_user）・報告の行の部品。ほかの部品の持ち主は catchups.py の頭の一覧に在る。
 catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「モジュールの分け方」）。
 """
@@ -20,13 +20,21 @@ from ports import chat_talk
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import PaneId
-    from porttypes import OpenKind
+    from porttypes import NamedPr, OpenKind
     from collections.abc import Mapping, Sequence
     from gittypes import Git
     from plantypes import IssueItem, OpenItem, OpenWord, PlanOutcome, PlanRow, SessionRow
     from rounds import Round
     from vendor.multi_account_lib.ranking import Row
     from wiring import Ports
+
+
+def named_items(repo: config.Repo, numbers: Sequence[int], ports: Ports) -> list[NamedPr]:
+    """--pr で名指した PR を、番号の並びのまま、一覧の 1 件と同じく自分の役割（role）を持つ形にする。"""
+    found = [ports.pr_info(repo, n) for n in numbers]
+    roles = ports.pr_roles(repo, numbers)
+    return [{"number": pr["number"], "title": pr["title"], "head": pr["head"], "url": pr["url"], "state": pr["state"], "fork": pr["fork"],
+             "role": roles[pr["number"]]} for pr in found]
 
 
 def issue_item(repo: config.Repo, number: int, ports: Ports, notes: list[str]) -> IssueItem:

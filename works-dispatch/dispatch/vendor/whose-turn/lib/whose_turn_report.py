@@ -84,6 +84,12 @@ def json_report(s: Scan) -> Json:
     return data
 
 
+def roles_report(repo: str, me: str, prs: Iterable[OpenPr]) -> Json:
+    """--role の報告。番号で指した PR ごとの、me の役割。決め方は --json の prs の role と同じ（whose_turn_facts.role_key）"""
+    return {"schema": 1, "repo": repo, "login": me,
+            "roles": [{"number": p.number, "role": whose_turn_facts.role_key(p, me)} for p in prs]}
+
+
 def _mine_items(s: Scan) -> list[Json]:
     """--json の prs。「自分の番」の PR を、文の報告と同じ並びで。"""
     me = s.view.me

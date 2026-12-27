@@ -1,7 +1,9 @@
 """whose-turn の試験の部品: スレッドのターン（TurnThreads）・名指し（Mentions）・取得（Fetch）・切り詰め（Truncation）・時刻の表示（LocalTime・Display）。"""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import shutil
 import subprocess
@@ -546,6 +548,11 @@ def page(*nodes: PrAnswer) -> dict[str, object]:
         "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": list(nodes)}}}}
 
 
+def one(node: PrAnswer) -> dict[str, object]:
+    """番号で指した PR 1 件の答え"""
+    return {"data": {"repository": {"pullRequest": node}}}
+
+
 class Fetch(unittest.TestCase):
     def fetch(self, *responses: Answer) -> tuple[list[whose_turn_open.OpenPr], list[str]]:
         calls: list[Sequence[str]] = []
@@ -570,6 +577,38 @@ class Fetch(unittest.TestCase):
         self.assertEqual(self.fetch((0, page(raw_pr())))[0], [pr()])
         # UserConnection の __typename はいつも User で、取ると Bot も人に数える
         self.assertIn("assignees(first: 10) { totalCount nodes { login } }", " ".join(whose_turn_open.LEGACY_PR_QUERY.split()))
+
+    def roles(self, who: str, *responses: Answer) -> tuple[dict[str, object], list[Sequence[str]]]:
+        """--role 1 --role 9 の出力の JSON と、gh の起動"""
+        calls: list[Sequence[str]] = []
+        out = io.StringIO()
+        with (
+            mock.patch.object(shutil, "which", return_value="gh"),
+            mock.patch.object(subprocess, "run", gh_runs(calls, *responses)),
+            contextlib.redirect_stdout(out),
+        ):
+            whose_turn_cli.main("", [who, "--repo", "o/n", "--role", "1", "--role", "9"])
+        return json.loads(out.getvalue()), calls
+
+    def test_role_reads_only_the_named_prs_and_follows_who_holds_them(self) -> None:
+        """番号で指した PR の role は --json の role と同じ決め方: 作者か、担当として受けた人が implementer"""
+        mine, handed = one(raw_pr(number=1)), one(raw_pr(number=9, assignees=conn(user("bob"))))
+        got, calls = self.roles("alice", (0, mine), (0, handed))
+        self.assertEqual(got, {"schema": 1, "repo": "o/n", "login": "alice",
+                               "roles": [{"number": 1, "role": "implementer"}, {"number": 9, "role": "reviewer"}]})
+        self.assertEqual([argv[-2:] for argv in calls], [["-F", "number=1"], ["-F", "number=9"]])
+        self.assertEqual(self.roles("bob", (0, mine), (0, handed))[0]["roles"],
+                         [{"number": 1, "role": "reviewer"}, {"number": 9, "role": "implementer"}])
+
+    def test_role_on_a_github_without_assigned_actors_stays_with_the_author(self) -> None:
+        handed = one(raw_pr(number=9, assignees=conn({"login": "bob"})))
+        got, _ = self.roles("alice", (1, missing("assignedActors")), (0, one(raw_pr(number=1))), (0, handed))
+        self.assertEqual(got["roles"], [{"number": 1, "role": "implementer"}, {"number": 9, "role": "implementer"}])
+
+    def test_role_does_not_go_with_the_options_of_the_full_report(self) -> None:
+        for flag in ("--all", "--materials"):
+            with self.subTest(flag), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                whose_turn_cli.main("", ["bob", "--repo", "o/n", "--role", "1", flag])
 
     def test_a_504_is_retried_with_or_without_an_errors_body(self) -> None:
         for body in ("", {"errors": [{"message": "Something went wrong"}]}):

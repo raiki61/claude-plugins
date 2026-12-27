@@ -96,7 +96,7 @@ class _Listing:
             if a.issue is not None:
                 self.my_prs = [catchup_open.issue_item(repo, a.issue, ports, self.notes)]
             elif a.pr:
-                self.my_prs = [ports.pr_info(repo, n) for n in a.pr]
+                self.my_prs = catchup_open.named_items(repo, a.pr, ports)
             else:
                 self.my_prs, self.limited = ports.fetch_prs(repo)
             self.listed = {acc.name: ports.list_sessions(acc.config_dir) for acc in self.cfg.accounts}
@@ -199,7 +199,7 @@ class _Listing:
         # issue から始めたものは 1 ターン目の /catchup まで（2 ターン目の文は PR のレビューの文なので送らない）
         second = {r["number"]: None if (a.no_second or r["kind"] == "issue" or r["number"] in self.judged.catchup_only)
                   else repo.second_prompt for r, _ in ready}
-        self.notes.extend(f"#{r['number']}: 自分が作者でレビュアーの付いていない PR なので、/catchup だけ送った"
+        self.notes.extend(f"#{r['number']}: 自分の PR でレビュアーが付いていないので、/catchup だけ送った"
                           for r, _ in ready if r["number"] in self.judged.catchup_only and not (a.no_second or a.then))
         if a.then:
             # 開いた会話には /catchup の後に --then のコマンドを、開いていた会話には --then のコマンドだけを、1 本ずつ順に打つ

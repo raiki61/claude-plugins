@@ -65,9 +65,12 @@ For two of the blind spots, namely whether you are included in a review request 
 ```
 python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] [--all] [--materials] [--out]
 python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] --json [--all] [--materials] [--out]
+python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] --role N [--role N ...] [--out]
 ```
 
 `--json` outputs the same content as the report as JSON, with keys instead of text layout: `sections` (per person, the "your turn" and "their turn" PRs with number, URL, title, author, role, day count and fact lines; role is `implementer` when that person holds the PR, as its author or as the assignee who received it, and `reviewer` otherwise), `waits` (unanswered mentions, with the same role for PRs), `assigned_issues`, `scope`, `limits`, `blind_spots` and `not_seen`; with `--materials`, also the full texts (`waits[].text` and `threads`). The skill reads this JSON. `prs` keeps the earlier shape for other tools (works-dispatch): only your "your turn" PRs (number, URL, title, head branch, role, day count, and `owed_threads`: the number of unresolved threads where a person, not a bot, waits for your reply), in the same set and order as the "your turn" section of the report. `limited` lists the numbers of open PRs where the data the judgment uses hit a fetch limit (comments, reviews, threads or checks not fully read, or exactly 100 timeline events, the most the query takes), including PRs that are not in `prs`; whether such a PR is your turn may be wrong. Reaction limits are not counted, because reactions do not affect the judgment.
+
+`--role N` answers one question for other tools (works-dispatch): is PR number `N` yours? It prints JSON whose `roles` lists the number and the role of each named PR, open or closed. The role is decided by the same rule as `role` in `--json`. It does not scan the repository, so it cannot be combined with `--all` or `--materials`.
 
 The definitions of the judgments and what is not looked at are in `--help`. The script's judgment of whose turn each PR is (the sections and rows of the report) is a pure function, and `tests/whose-turn-suite.py` pins its rules one line at a time. The AI then only reads the materials to classify the mentions and threads, as the skill describes. All times, in headings and rows, are shown in local time.
 

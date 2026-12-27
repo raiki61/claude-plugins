@@ -296,6 +296,11 @@ class FakePorts(wiring.Ports):
     def pr_info(self, repo: config.Repo, number: int) -> PrInfo:
         return {"number": number, "title": f"t{number}", "head": f"feat/{number}", "url": f"u{number}", "state": "OPEN", "fork": False}
 
+    others: Container[int] = ()   # 人の PR の番号（自分の役割がレビュアー。ほかは自分の PR）
+
+    def pr_roles(self, repo: config.Repo, numbers: Sequence[int]) -> dict[int, str]:
+        return {n: "reviewer" if n in self.others else "implementer" for n in numbers}
+
     # issues: issue の番号 → {title, branches, prs}（インスタンスごと）
 
     def issue_info(self, repo: config.Repo, number: int) -> IssueInfo:

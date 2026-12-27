@@ -1,6 +1,6 @@
-"""GitHub の GraphQL の一覧を全部のページまで取る共通部。/whose-turn が使う。
+"""GitHub の GraphQL の一覧を全部のページまで取る・番号の 1 件を取る共通部。/whose-turn が使う。
 
-fetch_all() はカーソルで最後のページまで取り、GraphQL のエラーなら止める。ただし、呼ぶ側が optional に挙げた
+fetch_all() はカーソルで最後のページまで取り、fetch_one() は番号の 1 件を取る。どちらも GraphQL のエラーなら止める。ただし、呼ぶ側が optional に挙げた
 フィールドをその GitHub が持たないとき（GHES の古い版など）だけは MissingField を投げ、呼ぶ側が別の問い合わせで
 取り直せるようにする。truncated() は、ページを取らない入れ子の一覧（first: N）が上限に当たったかを 1 行で言う。
 """
@@ -36,19 +36,33 @@ def fetch_all(query: str, owner: str, name: str, field: str, read: Callable[[ghn
               optional: Collection[str] = ()) -> list[T]:
     """repository の一覧 field（"pullRequests" など）の全ページを、カーソル（$cursor）で最後のページまで取り、1 件ずつ read で直す。
     optional に挙げたフィールドがないと返ったときだけ MissingField を投げ、ほかのエラーは止める"""
-    args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name]
     found: list[T] = []
     cursor: Optional[str] = None
     while True:
-        answer = ghnode.answer(gh(*args, *(["-f", "cursor=" + cursor] if cursor else []), graphql_errors=bool(optional)))
-        if answer.missing_only(optional):
-            raise MissingField()
-        stop_on_errors(answer.errors)
-        page = answer.data["repository"][field]
+        page = _repository(query, owner, name, ["-f", "cursor=" + cursor] if cursor else [], optional)[field]
         found += map(read, page["nodes"])
         if not page["pageInfo"]["hasNextPage"]:
             return found
         cursor = page["pageInfo"]["endCursor"]
+
+
+def fetch_one(query: str, owner: str, name: str, field: str, number: int, read: Callable[[ghnode.Raw], T],
+              optional: Collection[str] = ()) -> T:
+    """repository の番号の 1 件 field（"pullRequest" など。番号は $number）を取り、read で直す。無い番号は GraphQL のエラーなので止める。
+    optional は fetch_all と同じ"""
+    # -F は値を数として渡す（$number は Int!）
+    return read(_repository(query, owner, name, ["-F", f"number={number}"], optional)[field])
+
+
+def _repository(query: str, owner: str, name: str, variables: Sequence[str], optional: Collection[str]) -> ghnode.Raw:
+    """query を 1 回投げた答えの repository。エラーの扱いは fetch_all・fetch_one の説明のとおり"""
+    answer = ghnode.answer(gh("api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name, *variables,
+                              graphql_errors=bool(optional)))
+    if answer.missing_only(optional):
+        raise MissingField()
+    stop_on_errors(answer.errors)
+    repository: ghnode.Raw = answer.data["repository"]
+    return repository
 
 
 def truncated(conn: ghnode.Conn[Any], what: str, where: str) -> Optional[str]:

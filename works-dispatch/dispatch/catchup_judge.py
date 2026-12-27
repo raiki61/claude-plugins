@@ -59,10 +59,11 @@ class Judge:
             self._judge(p)
 
     def _find_catchup_only(self, my_prs: Iterable[OpenItem]) -> None:
-        # 自分が作者でレビュアーの付いていない PR は、開くが /catchup だけ送る（2 ターン目の文はレビューの進め方なので送らない）
+        # 自分の PR（whose-turn の role が implementer）でレビュアーの付いていない物は、一覧でも名指しでも、開くが /catchup だけ送る（2 ターン目の文は
+        # レビューの進め方なので送らない）。role は PR に必ず在る（.get で読まない。欠けた物を「自分の PR でない」と読むと、黙って 2 ターン目まで送る）
         self.acts, self.catchup_only = {}, set()
         for p in my_prs:
-            if p.get("role") == "implementer" and p.get("kind", "pr") == "pr":
+            if p.get("kind", "pr") == "pr" and p["role"] == "implementer":
                 try:
                     self.acts[p["number"]] = self.rnd.ports.activity(self.rnd.repo, p["number"])
                 except ghx.GhError as e:

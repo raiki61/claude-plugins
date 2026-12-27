@@ -145,8 +145,13 @@ class PrInfo(typing.TypedDict):
     url: str | None
     state: PrState | None
     fork: bool
-    kind: typing.NotRequired[OpenKind]   # この 4 つは PR には無い（一覧の PR・issue の項目と同じ並びで読む。plantypes.OpenItem）。kind が無ければ pr
-    role: typing.NotRequired[str]
+
+
+class NamedPr(PrInfo):
+    """--pr で名指した PR 1 件（catchup_open.named_items）。PR の中身（PrInfo）に、自分の役割（whose-turn の role）を足した物。"""
+
+    role: str
+    kind: typing.NotRequired[OpenKind]   # この 3 つは名指しの PR には無い（一覧の PR・issue の項目と同じ並びで読む。plantypes.OpenItem）。kind が無ければ pr
     owed_threads: typing.NotRequired[int]
     closed: typing.NotRequired[bool]
 
