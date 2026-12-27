@@ -37,10 +37,21 @@ import pytest_nodes  # noqa: E402  ——pytest の結果を JSON で受ける 1
 import run_parts  # noqa: E402  ——tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む（tests/run_parts.py）
 
 
+class Finder(modulefinder.ModuleFinder):
+    """標準の modulefinder は、__init__.py の無い置き場（名前空間パッケージ。プラグインの vendor/ など）の import で AttributeError で落ちるので、
+    見つからなかった import（ModuleFinder が飛ばす物）に数える"""
+
+    def find_module(self, name, path, parent=None):
+        try:
+            return super().find_module(name, path, parent)
+        except AttributeError as broken:
+            raise ImportError(name) from broken
+
+
 def sibling_modules(entry):
     """entry（Python のファイル）と、それが同じ置き場から直にか間接に import するファイルのパスの集合。
     名前表の並べ直しの検査（test_repo_code.py）も、これで正本の置き場を求める"""
-    finder = modulefinder.ModuleFinder(path=[str(entry.parent)])
+    finder = Finder(path=[str(entry.parent)])
     finder.run_script(str(entry))
     files = {pathlib.Path(m.__file__).resolve() for m in finder.modules.values() if m.__file__}
     return {f for f in files if f.parent == entry.parent.resolve()}
