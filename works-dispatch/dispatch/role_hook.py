@@ -98,6 +98,7 @@ except (ImportError, SyntaxError) as _e:
     sys.exit(0)
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from collections.abc import Callable, Mapping
     from companytypes import Info, Shape
     from porttypes import Payload
@@ -296,7 +297,7 @@ def hint_for(cwd: str, env: Mapping[str, str] = os.environ, attrs: deptattrs.Att
     return text
 
 
-def seen_path(sid: str, env: Mapping[str, str] = os.environ) -> str:
+def seen_path(sid: SessionId, env: Mapping[str, str] = os.environ) -> str:
     """この会話に前に足した文の控え（1 行目が中身の digest、2 行目が文に書いた dispatch.py のパス）の置き場。"""
     folder = env.get("TMPDIR") or tempfile.gettempdir()
     return os.path.join(folder, f"works-dispatch-role-{''.join(c for c in sid if c.isalnum() or c == '-')}")
@@ -309,7 +310,7 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].replace(installed.RUN, "<RUN>").encode("utf-8")).hexdigest()
 
 
-def _given(sid: str, text: str, env: Mapping[str, str]) -> bool:
+def _given(sid: SessionId, text: str, env: Mapping[str, str]) -> bool:
     """この会話に text と同じ中身の文を前に足していて、その文に書いた dispatch.py がまだ在るか。控えが無い・読めないなら偽。"""
     try:
         with open(seen_path(sid, env), encoding="utf-8") as f:
@@ -319,7 +320,7 @@ def _given(sid: str, text: str, env: Mapping[str, str]) -> bool:
     return was == _digest(text) and os.path.isfile(script)
 
 
-def remember(sid: str | None, text: str, env: Mapping[str, str] = os.environ) -> None:
+def remember(sid: SessionId | None, text: str, env: Mapping[str, str] = os.environ) -> None:
     """この会話に足した文の控えを書く。書けなくても会話は止めない。"""
     if not sid:
         return

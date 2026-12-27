@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import typing
+from taskcore.ids import AskId
 import board
 import boardview
 import deliver_front
@@ -22,7 +23,7 @@ from taskcore import area as AR
 
 if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from typing import Any, Unpack
     from boardview import TextReader
     from delivertypes import OpenQuestion
@@ -53,10 +54,10 @@ class Browsed(typing.TypedDict):
     eventSources: int
 
 
-A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
+A, B = AskId("20261201-000001-aaaaaa"), AskId("20261201-000002-bbbbbb")
 
 
-D1, D2 = "20261202-000001-111111", "20261202-000002-222222"
+D1, D2 = AskId("20261202-000001-111111"), AskId("20261202-000002-222222")
 
 
 G1, G2, G3, G4, G5 = "g-111111", "g-222222", "g-333333", "g-444444", "g-555555"
@@ -65,30 +66,30 @@ G1, G2, G3, G4, G5 = "g-111111", "g-222222", "g-333333", "g-444444", "g-555555"
 NOW = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))   # ローカルの時刻の 2026-12-01 の昼。「要対応」の期限の境目は 12-08（今日から 7 日）
 
 
-def rid(n: int) -> str:
+def rid(n: int) -> AskId:
     """タスク番号の形の id（末尾の 6 文字は n の 16 進）。"""
-    return f"20261203-{n:06d}-{n:06x}"
+    return AskId(f"20261203-{n:06d}-{n:06x}")
 
 
 def goal(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": G.GOAL, "at": at, **kw}
+    return {"id": AskId(i), "kind": G.GOAL, "at": at, **kw}
 
 
 def link(n: int, at: float, ask_id: str, gid: str) -> LogRow:
     """タスクを目標に結ぶ行（goal_link）。"""
-    return {"id": f"20261205-00000{n}-00000{n}", "kind": G.LINK, "at": at, "ask": ask_id, "goal": gid, "by": "相談"}
+    return {"id": AskId(f"20261205-00000{n}-00000{n}"), "kind": G.LINK, "at": at, "ask": AskId(ask_id), "goal": gid, "by": "相談"}
 
 
 R1, R2 = "a-aaaaaa", "a-bbbbbb"
 
 
 def area(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": AR.AREA, "at": at, **kw}
+    return {"id": AskId(i), "kind": AR.AREA, "at": at, **kw}
 
 
 def area_link(n: int, at: float, ask_id: str, aid: str) -> LogRow:
     """タスクを領域に結ぶ行（area_link）。"""
-    return AR.link_row(f"20261206-00000{n}-00000{n}", at, ask_id, aid, "相談")
+    return AR.link_row(AskId(f"20261206-00000{n}-00000{n}"), at, AskId(ask_id), aid, "相談")
 
 
 GOALS = [goal(G1, 1, title="書類を出す", status="active", due="2026-12-08", summary="メモ", source="owner", by="owner"),
@@ -98,22 +99,22 @@ GOALS = [goal(G1, 1, title="書類を出す", status="active", due="2026-12-08",
 
 
 def ask(i: str, at: float, /, company: str = "co", **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": "ask", "at": at, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
+    return {"id": AskId(i), "kind": "ask", "at": at, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
             "to": {"company": company, "name": "担当", "path": "/co/dept"}, "file": None, **kw}
 
 
-def delivered(i: str, ask_id: str, at: float, holders: Iterable[str], file: str | None = None) -> LogRow:
+def delivered(i: AskId, ask_id: AskId, at: float, holders: Iterable[str], file: str | None = None) -> LogRow:
     return {"id": i, "kind": "deliver", "ask": ask_id, "at": at, "from": {"name": "担当"}, "file": file,
             "holders": [{"holder": h, "ask": None} for h in holders]}
 
 
-def copied(i: str, ask_id: str, at: float, of: str, file: str | None = None, kind: str | None = None) -> LogRow:
+def copied(i: AskId, ask_id: AskId, at: float, of: str, file: str | None = None, kind: str | None = None) -> LogRow:
     """上へ写して返した持ち主の問い 1 件の結果報告（[[open]] の of で元の問いを指した物。holders の of は --deliver が束の id に引いた物）。"""
     return {"id": i, "kind": "deliver", "ask": ask_id, "at": at, "from": {"name": "窓口"}, "file": file,
             "holders": [{"holder": kind or CHOOSE, "ask": None, "of": of}]}
 
 
-def gone(i: str, at: float, /, company: str = "co", **kw: Unpack[LogRow]) -> list[LogRow]:
+def gone(i: AskId, at: float, /, company: str = "co", **kw: Unpack[LogRow]) -> list[LogRow]:
     """失敗のタスク: 受けた部署が結果報告せずに畳まれた物（タスク 2816d3 から、出したときに断られたタスク〔ask の status failed〕は失敗でなく
     取り消し）。受けた作業場をタスクごとに分け、その作業場を畳んだ retired の行を後に置く。"""
     place = f"/co/gone-{i[-6:]}"
@@ -201,7 +202,7 @@ INBOX_STATE, VIEW_STATE = "works-dispatch-board:inbox", "works-dispatch-board:vi
 STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "completed": "完了", "canceled": "中止", "failed": "失敗"}
 
 
-def browse(data: Page, updates: Iterable[Page] = (), permission: str = "granted", storage: dict[str, str] | None = None, texts: dict[str, Any] | None = None, click: str | None = None, key: str = "") -> Browsed:
+def browse(data: Page, updates: Iterable[Page] = (), permission: str = "granted", storage: dict[str, str] | None = None, texts: Mapping[AskId, Any] | None = None, click: str | None = None, key: str = "") -> Browsed:
     """組んだページ（board.page_template）のスクリプトを偽のブラウザー（tests/board_page.js）で動かす。data は /data と、つないだ直後の SSE の
     update で届く JSON、updates はその後に届く update の並び、key は --board がページに埋める鍵（空なら答える口を出さない）。
     返す物は board_page.js の頭のコメントのとおり。"""

@@ -22,6 +22,7 @@ from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PROMPT, START, HookEven
 from claudex_screen import input_box, typed  # noqa: F401
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import JobId, SessionId, TalkId
     from collections.abc import Container, Iterable, Mapping, Sequence
     from kit.cmdrun import Runner
     from porttypes import Session, Sessions, TalkState, TalkStatus
@@ -245,17 +246,22 @@ def missing_flags(runner: Runner = _default_runner, flags: Sequence[str] = TASK_
     return [f for f in flags if f not in text]
 
 
-def attach_id(entry: Session | None, session_id: str | None = None) -> str | None:
+def attach_id(entry: Session | None, session_id: SessionId | None = None) -> JobId | None:
     """`claude attach` に渡す会話の id。会話の一覧（claude agents --json）の短い `id`（8 字）を使う。Claude Code 2.1.301 の attach は
     長い id（sessionId。UUID）を「No job matching」と断る（まっさらな環境での 6 回目の試し）。一覧に無ければ、長い id の頭の 8 字
     （短い id は長い id の頭と同じ字だった）。"""
     if entry and entry.get("id"):
         return entry["id"]
-    full = (entry or {}).get("sessionId") or session_id or ""
-    return full.split("-")[0][:8] if full else None
+    full = (entry or {}).get("sessionId") or session_id
+    return short_id(full) if full else None
 
 
-def remove_session(config_dir: str | None, session_id: str, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
+def short_id(talk: TalkId) -> JobId:
+    """会話の id の頭から作る、裏の会話の短い id（短い id を渡せばそのまま）。会話の一覧で短い id を引けないときに使う。"""
+    return typing.cast("JobId", talk.split("-")[0][:8])
+
+
+def remove_session(config_dir: str | None, session_id: TalkId, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
     """そのアカウントの裏の会話を消す（`claude rm <id>`）。書く口。(消えたか, claude の言葉)。
     rm は、どのリモートにも無い commit や確かめられないファイルのある worktree なら、消さずに断る（2026-10-16 に 2.1.301 で見た。
     会話が作った worktree でなければ、worktree は残して会話だけを消した）。鍵は要らず、設定のフォルダだけで通った。
@@ -276,7 +282,7 @@ def no_session(said: str | None) -> bool:
     return any(x in (said or "") for x in NO_JOB)
 
 
-def stop_session(config_dir: str | None, job: str, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
+def stop_session(config_dir: str | None, job: TalkId, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
     """そのアカウントの裏の会話を止める（`claude stop <id>`。会話の記録は残り、attach で戻せる）。書く口。(止まったか, claude の言葉)。
     窓に attach の画面が開いたままだと、attach が会話を再開させるので、先に窓をシェルに戻す（launch.to_shell）。
     stop がその id の裏の会話を見つけない（no_session）ときは、止める会話がもう無いので止まったとみなす（rm と同じ。2026-12-09 に、VM が
@@ -284,21 +290,21 @@ def stop_session(config_dir: str | None, job: str, runner: Runner = _default_run
     return _end_job(["claude", "stop", job], config_dir, runner, base_env)
 
 
-def job_tmp(config_dir: str | None, session_id: str, env: Mapping[str, str] | None = None) -> str:
+def job_tmp(config_dir: str | None, session_id: TalkId, env: Mapping[str, str] | None = None) -> str:
     """裏の会話の一時の置き場（<設定のフォルダ>/jobs/<短い id>/tmp）。会話が残すと書いた物もここに在り、claude rm は会話と一緒に
     ここも消す（2026-10-17 に 2.1.301 で、--clean が消した部署の測りのツールがここと一緒に消えた）。設定のフォルダの決め方は
     claudex_talk.settings_folder と同じ（config_dir、無ければ env の CLAUDE_CONFIG_DIR、無ければ ~/.claude）。"""
     env = os.environ if env is None else env
     folder = claudex_talk.settings_folder(config_dir, env)
-    return os.path.join(os.path.expanduser(folder), "jobs", attach_id({"sessionId": session_id}) or "", "tmp")
+    return os.path.join(os.path.expanduser(folder), "jobs", short_id(session_id), "tmp")
 
 
-def job_tmps(config_dir: str | None, env: Mapping[str, str] | None = None) -> list[tuple[str, str]]:
+def job_tmps(config_dir: str | None, env: Mapping[str, str] | None = None) -> list[tuple[JobId, str]]:
     """そのアカウントの裏の会話の一時の置き場の [(短い id, パス)]（止まった会話の物も入る。job_tmp と同じ置き場）。無ければ空。"""
     env = os.environ if env is None else env
     jobs = os.path.join(os.path.expanduser(claudex_talk.settings_folder(config_dir, env)), "jobs")
     try:
-        return [(j, os.path.join(jobs, j, "tmp")) for j in sorted(os.listdir(jobs)) if os.path.isdir(os.path.join(jobs, j, "tmp"))]
+        return [(typing.cast("JobId", j), os.path.join(jobs, j, "tmp")) for j in sorted(os.listdir(jobs)) if os.path.isdir(os.path.join(jobs, j, "tmp"))]
     except OSError:
         return []
 
@@ -310,7 +316,7 @@ def same_talk(entry: Session, ids: Iterable[str | None]) -> bool:
     return bool(found) and (entry.get("sessionId") in found or entry.get("id") in found)
 
 
-def latest(items: Iterable[Session], session_id: str | None, ancestors: Container[int | None] = ()) -> Session | None:
+def latest(items: Iterable[Session], session_id: SessionId | None, ancestors: Container[int | None] = ()) -> Session | None:
     """一覧のうち、その識別子の 1 件か None。同じ会話を一時停止したまま --resume で開き直すと、同じ sessionId の項目が古い処理と
     今の処理の 2 つ並ぶ（2026-10-16 に 2.1.301 で見た。古い方は状態 T のまま古い名前を持つ）。そのときは ancestors（呼んだ
     処理の親の pid）に当たる方、当たらなければ startedAt の新しい方を取る。"""
@@ -319,7 +325,7 @@ def latest(items: Iterable[Session], session_id: str | None, ancestors: Containe
     return max(mine or hits, key=lambda s: s.get("startedAt") or 0, default=None)
 
 
-def caller_pid(listed: Sessions, session_id: str | None, ancestors: Container[int | None] = ()) -> int | None:
+def caller_pid(listed: Sessions, session_id: SessionId | None, ancestors: Container[int | None] = ()) -> int | None:
     """呼んだ会話の処理（Claude Code）の番号（一覧の 1 件の pid）。見つからなければ None。選び方は caller と同じ。"""
     for items in listed.values() if session_id else ():
         s = latest(items, session_id, ancestors)
@@ -335,7 +341,7 @@ class CallerTalk(typing.NamedTuple):
     name: str | None
 
 
-def caller(listed: Sessions, session_id: str | None, ancestors: Container[int | None] = ()) -> CallerTalk:
+def caller(listed: Sessions, session_id: SessionId | None, ancestors: Container[int | None] = ()) -> CallerTalk:
     """呼んだ会話（このコマンドを走らせている Claude Code の会話）。見つからなければ、どちらも None の CallerTalk。
 
     listed は アカウントの名 → そのアカウントの `claude agents --json` の並び。session_id は Claude Code が Bash のツールの子に渡す
@@ -351,9 +357,10 @@ def caller(listed: Sessions, session_id: str | None, ancestors: Container[int | 
     return CallerTalk(None, None)
 
 
-def session_of(env: Mapping[str, str]) -> str | None:
+def session_of(env: Mapping[str, str]) -> SessionId | None:
     """打った会話の id（SESSION_ENV）。Claude Code の外から打てば None。"""
-    return env.get(SESSION_ENV)
+    sid = env.get(SESSION_ENV)
+    return None if sid is None else typing.cast("SessionId", sid)
 
 
 def effort_of(env: Mapping[str, str]) -> str | None:
@@ -361,12 +368,12 @@ def effort_of(env: Mapping[str, str]) -> str | None:
     return env.get(EFFORT_ENV) or None
 
 
-def job_of(env: Mapping[str, str] = os.environ) -> str | None:
+def job_of(env: Mapping[str, str] = os.environ) -> JobId | None:
     """この会話の裏の処理の短い id（`claude attach` に渡す物）。Claude Code は裏の会話（claude --bg）の処理に、置き場
     <設定のフォルダ>/jobs/<短い id> を CLAUDE_JOB_DIR で渡し、フックはそれを継ぐ。短い id は会話の id の頭と同じとは限らない
     （2026-10-17 に割り振りで、会話 081f72dd を短い id 8c4a1102 の処理が続けていた）。裏の会話でなければ None。"""
     d = (env.get(JOB_ENV) or "").rstrip("/\\")
-    return os.path.basename(d) or None
+    return typing.cast("JobId", os.path.basename(d)) if d else None
 
 
 def attached(argv: Sequence[str], jobs: Container[str]) -> bool:
@@ -380,7 +387,7 @@ def attach_view(commands: Iterable[str] | None) -> bool:
     return any(" attach " in f" {c} " for c in commands or ())
 
 
-def attach_command(command: str | None, job: str) -> str:
+def attach_command(command: str | None, job: TalkId) -> str:
     """そのアカウントの起動のコマンド（アカウントが無く None なら COMMAND）で、裏の会話 job を窓に開く 1 行。"""
     return f"{COMMAND if command is None else command} attach {job}"
 

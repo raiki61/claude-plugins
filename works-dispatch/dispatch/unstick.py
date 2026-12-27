@@ -21,6 +21,7 @@ from nodes import deliver, launch, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, TalkId
     from companytypes import Department
     from stucktypes import DeptForm, DeptLook, DeptSeen, DeptState, SeatForm
     from wiring import Ports
@@ -99,7 +100,7 @@ def stuck_why(spot: wakequeue.Spot, dept: Department) -> str | None:
     return stuck_text(*dept_state(dept, stuck_facts(spot, dept)))
 
 
-def seat_state(dept: Department, pane: str | None) -> tuple[SeatForm | None, str | None]:
+def seat_state(dept: Department, pane: PaneId | None) -> tuple[SeatForm | None, str | None]:
     """席の会話（属性の company.session）がもう居ない部署（tree.talk_gone）の、窓 pane の形。(形, 窓の会話の id か None)。形は:
     - desk_other・dept_other: 窓に、属性の会話と別の会話が居る（本社の窓口か部署か）。待ち受けは属性の会話の id の会話にしか張られない
       （wake_hook.plan）ので、その会話のターンの終わりにも張られない。
@@ -118,7 +119,7 @@ def seat_state(dept: Department, pane: str | None) -> tuple[SeatForm | None, str
     return ("desk_no_window" if pane is None else "desk_unknown"), None
 
 
-def seat_lost(dept: Department, pane: str | None) -> str | None:
+def seat_lost(dept: Department, pane: PaneId | None) -> str | None:
     """受けたままのタスクを持つ会話がもう居ない部署で、1 行を打っても attach で戻しても待ち受けが張られない形（seat_state の
     desk_other・dept_other・desk_no_window）なら、その訳と動かす手。ほかは None。受けたままのタスクが結果報告されるまで待ち受けは
     次を渡さない（wake_hook の check）ので、席に付いた会話がそのタスクを済ませる。"""
@@ -138,7 +139,7 @@ def seat_lost(dept: Department, pane: str | None) -> str | None:
             f"窓の会話を確かめ、要らなければ終えてから --nudge で部署の会話を attach で戻す（戻った会話が{task}を続ける）")
 
 
-def vacant_desk(dept: Department, pane: str | None, spot: wakequeue.Spot | None = None) -> str | None:
+def vacant_desk(dept: Department, pane: PaneId | None, spot: wakequeue.Spot | None = None) -> str | None:
     """本社の窓口の席の会話がもう居ない（seat_state の desk_ で始まる形）とき、窓口宛ての物がどう渡るか（渡らないか）と、窓に打たずに
     済ませる手の言葉。ほかは None（いつもの道。席の会話が居る・本社でない・窓の会話が席の会話のまま）。席に付いていない会話のターンの
     終わりにも窓口の待ち受けは張られない（wake_hook.plan）ので、「窓口の会話の次のターンの終わりに張られる」と言わない。その会話に、
@@ -174,7 +175,7 @@ def vacant_desk(dept: Department, pane: str | None, spot: wakequeue.Spot | None 
 PASSING = ("会話がまだ動いている", "窓の入力フィールド")
 
 
-def _count_moved(moved: list[bool] | None, pane: str | None) -> None:
+def _count_moved(moved: list[bool] | None, pane: PaneId | None) -> None:
     """部署を動かした（戻った窓 pane が在る）なら、並び moved に True を足す。"""
     if pane and moved is not None:
         moved.append(True)
@@ -228,7 +229,7 @@ def wake_stuck(dept: Department, where: str, spot: wakequeue.Spot, talks: convos
 STOP_LOOKS = 20
 
 
-def _not_to_shell(pane: str, ports: Ports) -> str | None:
+def _not_to_shell(pane: PaneId, ports: Ports) -> str | None:
     """部署の窓の attach の画面をシェルに戻す。戻せなければ、起動し直さない訳。"""
     said = f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった"
     try:
@@ -237,7 +238,7 @@ def _not_to_shell(pane: str, ports: Ports) -> str | None:
         return f"{said}（{e}）"
 
 
-def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.Talks) -> tuple[str, str | None]:
+def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.Talks) -> tuple[str, PaneId | None]:
     """窓に会話が居るのに待ち受けが居ない（か前の版の待ち受けが渡さずに待つ）部署の裏の会話（claude --bg）を、窓に字を打たずに
     起動し直す: 窓の attach の画面をシェルに戻し（launch.to_shell）、claude stop で止め、attach で戻す（revive）。戻った会話の始まり
     （SessionStart）に今の版の待ち受けが張られ、ログの知らせと順番待ちを渡す。会話の記録は残り、続きから再開する。(言葉, 戻った窓か None)。
@@ -268,7 +269,7 @@ def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.T
     return _stop_and_revive(dept, job, talks)
 
 
-def _stop_and_revive(dept: Department, job: str, talks: convos.Talks) -> tuple[str, str | None]:
+def _stop_and_revive(dept: Department, job: TalkId, talks: convos.Talks) -> tuple[str, PaneId | None]:
     """部署の裏の会話 job を claude stop で止めて attach で戻す。restart_quiet が返す (言葉, 戻った窓か None)。"""
     acc, ports = convos.account_of(dept, talks.accounts), talks.ports
     ok, said = ports.stop_session(acc.config_dir if acc else None, job)
@@ -281,7 +282,7 @@ def _stop_and_revive(dept: Department, job: str, talks: convos.Talks) -> tuple[s
     return (f"窓に字を打たずに、部署の裏の会話 {job} を止めて attach で起動し直した（戻った会話の始まりに今の版の待ち受けが張られ、渡す）{seen}"), back
 
 
-def _quiet_refusal(dept: Department, spot: wakequeue.Spot | None, ports: Ports, pane: str) -> str | None:
+def _quiet_refusal(dept: Department, spot: wakequeue.Spot | None, ports: Ports, pane: PaneId) -> str | None:
     """窓の今の状態から、裏で起動し直さない訳（言葉）。起動し直してよければ None。"""
     a = dept["attrs"]
     name = a.name or os.path.basename(dept["path"])

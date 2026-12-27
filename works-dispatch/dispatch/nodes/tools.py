@@ -33,6 +33,7 @@ from kit import filex, procx
 from kit.outcome import Refused
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from companytypes import Role, Tool, ToolSchema
     from gittypes import Git
@@ -302,7 +303,7 @@ def auto_name(role_name: str, tool: Tool) -> str:
     return f"{role_name}：{label(tool)}"
 
 
-def auto_branch(tool: Tool, ask_id: str) -> str:
+def auto_branch(tool: Tool, ask_id: AskId) -> str:
     """回す先の部署を自動で立てるときのブランチ（work/<ツールの name を英小文字にし、英数字でない字を - にした物>-<タスク番号の末尾 6 字>）。"""
     slug = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", tool["name"].lower())).strip("-") or "tool"
     return f"work/{slug}-{ask_id[-6:]}"

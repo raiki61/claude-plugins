@@ -12,6 +12,7 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from taskcore import goal as G
 from taskcore import area as A
 from taskcore import ledger, logrow, logs, questions
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
@@ -41,12 +42,12 @@ FAILED = "failed"
 INBOX = "/company/inbox/"                                              # /text が出してよいパスの目印
 
 
-def files_of(rows: Iterable[LogRow]) -> dict[str, list[FileRef]]:
+def files_of(rows: Iterable[LogRow]) -> dict[AskId, list[FileRef]]:
     """タスク番号 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path", "from", "to"〔行の from・to の名前〕}]（時刻の順、同じパスは 1 度）。出してよいのは
     ログの行の file だけ: タスクの行（知らせでない ask）の本文と、そのタスクへの結果報告の行（知らせでなく、届かなかった物でない deliver。鍵は
     ask の番号）の要約。ログの行が崩れていてもほかのファイルを出さないよう、.. を畳んだパスに /company/inbox/ を含む物だけを出す（--ask と
     --deliver は本文と要約をそこへ写す）。"""
-    out: dict[str, list[FileRef]] = {}
+    out: dict[AskId, list[FileRef]] = {}
     seen: set[tuple[str, str]] = set()
     for r in rows:
         path = r.get("file")
@@ -68,10 +69,10 @@ def _party(x: object) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def _received(rows: Iterable[LogRow]) -> dict[str, tuple[float, str]]:
+def _received(rows: Iterable[LogRow]) -> dict[AskId, tuple[float, str]]:
     """タスク → それを最後に受けた作業場 (時刻, パス)。どの行が場所を決めるかは ledger.received_at と同じ logrow.placed。retired の行の時刻と
     比べるので、時刻も持つ。"""
-    out: dict[str, tuple[float, str]] = {}
+    out: dict[AskId, tuple[float, str]] = {}
     for r in rows:
         i, place = r.get("id"), logrow.placed(r)
         if i and place:
@@ -106,7 +107,7 @@ def a2a(t: TaskView, asking: bool, gone: bool, held: bool = False) -> str:
     return WORKING
 
 
-def states(rows: Sequence[LogRow], view: LedgerView) -> dict[str, str]:
+def states(rows: Sequence[LogRow], view: LedgerView) -> dict[AskId, str]:
     """タスクごとの状態 {タスク番号: 状態}。タスクを受けた部署が畳まれたかは、タスクを最後に受けた作業場（_received）を、retired の行の path と
     正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。閉じていない持ち主の問いが在るかは questions.asking（--todo と同じ関数）で見る。"""
     got, gone = _received(rows), _retired(rows)
@@ -119,7 +120,7 @@ def states(rows: Sequence[LogRow], view: LedgerView) -> dict[str, str]:
     return out
 
 
-def _below(t: TaskView) -> list[str]:
+def _below(t: TaskView) -> list[AskId]:
     """タスクの木の下（--todo の木と同じく、子と続き〔未解決の質問の担当者にしたタスク〕）。"""
     return list(dict.fromkeys(t["children"] + t["follows"]))
 
@@ -129,12 +130,12 @@ Rolled = typing.Tuple[str, typing.Dict[str, int], typing.Optional[float]]   # �
 ROLLUP = (INPUT_REQUIRED, WORKING, FAILED)   # 木の下から親へ繰り上げる状態の順（先に在る物を出す）
 
 
-def rollup(tasks: Mapping[str, TaskView], state: Mapping[str, str]) -> dict[str, Rolled]:
+def rollup(tasks: Mapping[AskId, TaskView], state: Mapping[AskId, str]) -> dict[AskId, Rolled]:
     """木の状態（設計 5「木の状態」）{タスク番号: (状態, 木の下で完了・取り消しでないタスクの数 {状態: 件数}, 終わった時刻)}。自分の状態（state）が
     完了・取り消しでも、木の下（_below。子と続き。孫から先も、どの目標に割り振ったかによらず）に完了・取り消しでないタスクが在れば、その中の
     状態を ROLLUP の順（入力待ち → 作業中 → 失敗）で親の状態に繰り上げる。輪は 1 度たどったタスクで止める。完了・取り消しでないタスクは
     自分の状態のまま。終わった時刻は、木の全部が完了・取り消しのとき、木の中で一番遅く閉じた時刻（「完了」の並びの順に使う）。"""
-    out: dict[str, Rolled] = {}
+    out: dict[AskId, Rolled] = {}
     for i, t in tasks.items():
         own = state[i]
         if own not in CLOSED:
@@ -160,7 +161,7 @@ def rollup(tasks: Mapping[str, TaskView], state: Mapping[str, str]) -> dict[str,
     return out
 
 
-def assign(tasks: Mapping[str, TaskView], ties: Mapping[str, str]) -> dict[str, str]:
+def assign(tasks: Mapping[AskId, TaskView], ties: Mapping[AskId, str]) -> dict[AskId, str]:
     """タスク → 割り振った目標の id（領域の割り振りにも使う。ties が taskcore/area.ties）。目標に結んだタスク（ties。taskcore/goal.links）が先で、
     そのタスクの木の下のタスクは、どの目標にも結んでいなければ同じ目標に入れる（子に自分の goal_link が在れば、子の方を使う）。結んだタスクは
     作った順に見る。"""
@@ -180,20 +181,20 @@ def assign(tasks: Mapping[str, TaskView], ties: Mapping[str, str]) -> dict[str, 
 class _Facts:
     """タスクの項目に載せる、タスク番号ごとの事実: 自分の状態・木の状態（rollup）・閉じていない持ち主の問い・本文と要約のファイル・領域の題。"""
 
-    state: Mapping[str, str]
-    tree: Mapping[str, Rolled]
-    open_q: Mapping[str, list[OpenQuestion]]
-    files: Mapping[str, list[FileRef]]
-    area: Mapping[str, str | None]
+    state: Mapping[AskId, str]
+    tree: Mapping[AskId, Rolled]
+    open_q: Mapping[AskId, list[OpenQuestion]]
+    files: Mapping[AskId, list[FileRef]]
+    area: Mapping[AskId, str | None]
 
 
 class _Asks:
     """タスクの項目を作る（状態・持ち主の問い・ファイル・木の下）。owner はタスクを割り振った目標で、木を同じ目標の中だけでたどるのに使う。"""
 
-    def __init__(self, tasks: Mapping[str, TaskView], owner: Mapping[str, str], facts: _Facts) -> None:
+    def __init__(self, tasks: Mapping[AskId, TaskView], owner: Mapping[AskId, str], facts: _Facts) -> None:
         self.tasks, self.owner, self.facts = tasks, owner, facts
 
-    def entry(self, i: str, children: Iterable[AskEntry] = ()) -> AskEntry:
+    def entry(self, i: AskId, children: Iterable[AskEntry] = ()) -> AskEntry:
         """state は木の状態（札に出す）、own はタスクの自分の状態、below は木の下で完了・取り消しでないタスクの数（自分が完了・取り消しで、木の
         状態を繰り上げたときだけ。ほかは空）。area は割り振った領域の題（無ければ None）。問いは自分の状態が入力待ちのときだけ付ける
         （繰り上げた入力待ちの問いは、子の項目に付く）。"""
@@ -206,7 +207,7 @@ class _Asks:
                 "why": t["why"] if t["state"] == "waiting" else None, "files": facts.files.get(i, []),
                 "area": facts.area.get(i), "key": f"{i}:{state}", "children": list(children)}
 
-    def tree(self, i: str, gid: str | None, seen: set[str]) -> AskEntry:
+    def tree(self, i: AskId, gid: str | None, seen: set[AskId]) -> AskEntry:
         """タスク i とその木の下のタスクのうち、同じ目標（gid。結ばれていない木なら None）に割り振った物。輪は seen で止める。"""
         seen.add(i)
         kids = [j for j in _below(self.tasks[i]) if j in self.tasks and self.owner.get(j) == gid and j not in seen]
@@ -217,7 +218,7 @@ class _Asks:
         mine = sorted((i for i, g in self.owner.items() if g == gid), key=lambda i: (self.tasks[i]["created"] or 0, i))
         kids = {k for i in mine for k in _below(self.tasks[i])}
         top = [i for i in mine if i not in kids] or mine   # 全部が互いの下に当たる輪なら、作った順に並べて seen で止める
-        seen: set[str] = set()
+        seen: set[AskId] = set()
         return [self.tree(i, gid, seen) for i in top if i not in seen]
 
 
@@ -330,11 +331,11 @@ class _Derived:
         facts = _Facts(self.state, self.tree, self.open_q, self.files, {i: self.areas[a]["title"] for i, a in self.area_of.items()})
         self.asks = _Asks(self.tasks, self.placed, facts)
 
-    def newest(self, i: str) -> float:
+    def newest(self, i: AskId) -> float:
         """更新の新しい順に並べる鍵。"""
         return -(self.tasks[i]["updated"] or 0)
 
-    def _event(self, i: str) -> _Event | None:
+    def _event(self, i: AskId) -> _Event | None:
         """タスク i の、お知らせに載せる出来事。回答待ちでも完了でもなければ None。"""
         if self.state[i] == INPUT_REQUIRED:
             qs, t = self.open_q.get(i) or [], self.tasks[i]
@@ -344,7 +345,7 @@ class _Derived:
             return _Event(self.tree[i][2], COMPLETED, f"{i}:{COMPLETED}")
         return None
 
-    def _group_titles(self) -> dict[str, str | None]:
+    def _group_titles(self) -> dict[AskId, str | None]:
         """タスク番号 → お知らせの束ねの題。目標に結んだタスクはその目標の一番上の題（閉じた目標でも使う）、無ければ領域の題。"""
         titles = {i: self.areas[a]["title"] for i, a in self.area_of.items() if a in self.areas}
         for i, g in self.owner.items():
@@ -382,7 +383,7 @@ class _Derived:
         live = sorted((i for i in tasks if i not in placed and self.tree[i][0] not in CLOSED), key=self.newest)
         under = _unplaced_below(tasks, placed, live)
         grouped: dict[str | None, list[AskEntry]] = {}
-        seen: set[str] = set()
+        seen: set[AskId] = set()
         for i in [i for i in live if i not in under] + live:   # 後ろの live は、互いの下に当たる輪で頭が無いときの逃げ（seen で 1 度だけ）
             if i not in seen:
                 grouped.setdefault(self.area_of.get(i), []).append(self.asks.tree(i, None, seen))
@@ -390,7 +391,7 @@ class _Derived:
 
     def area_entries(self, grouped: Mapping[str | None, list[AskEntry]]) -> list[AreaEntry]:
         """領域のセクションの並び（使っている領域は全部、もう使わない領域は頭を持つ物だけ。領域の並びの順）。grouped は grouped() の返り。"""
-        last: dict[str, str] = {}   # 領域の id → その領域で一番遅く閉じたタスク（木の状態が完了・取り消しの物）
+        last: dict[str, AskId] = {}   # 領域の id → その領域で一番遅く閉じたタスク（木の状態が完了・取り消しの物）
         for i in self.tasks:
             aid = self.area_of.get(i)
             if aid and self.tree[i][0] in CLOSED and (aid not in last or G.stamp(self.tree[i][2]) > G.stamp(self.tree[last[aid]][2])):
@@ -408,9 +409,9 @@ class _Derived:
         return done
 
 
-def _unplaced_below(tasks: Mapping[str, TaskView], placed: Container[str], live: Iterable[str]) -> set[str]:
+def _unplaced_below(tasks: Mapping[AskId, TaskView], placed: Container[AskId], live: Iterable[AskId]) -> set[AskId]:
     """動いている結ばれていないタスク live の木（_Asks.tree が辿るのと同じ、結ばれていない下のタスク）に入る物。完了したタスクを挟んでも辿る。"""
-    under: set[str] = set()
+    under: set[AskId] = set()
     stack = [k for i in live for k in _below(tasks[i])]
     while stack:
         k = stack.pop()
@@ -429,13 +430,13 @@ def _turn(d: _Derived, now: float) -> Turn:
             "promote": promote}
 
 
-def _open_questions(rows: Sequence[LogRow], qs: Sequence[Question]) -> dict[str, list[OpenQuestion]]:
+def _open_questions(rows: Sequence[LogRow], qs: Sequence[Question]) -> dict[AskId, list[OpenQuestion]]:
     """タスク番号 → 閉じていない持ち主の問いの並び（届いた順。model の docstring の questions の形）。"""
-    open_q: dict[str, list[OpenQuestion]] = {}
+    open_q: dict[AskId, list[OpenQuestion]] = {}
     after, forgot = questions.answered_before(qs), questions.forgotten(rows)
     for q in sorted(qs, key=lambda q: G.stamp(q["at"])):
         if not q["settled"]:
-            open_q.setdefault(q["ask"] or "", []).append({"id": q["id"], "deliver": q["deliver"], "n": q["n"], "kind": q["kind"],
+            open_q.setdefault(q["ask"] or AskId(""), []).append({"id": q["id"], "deliver": q["deliver"], "n": q["n"], "kind": q["kind"],
                                                     "severity": q["severity"], "text": q["text"], "since": q["since"], "at": q["at"],
                                                     "after": after.get(q["id"]), "forgot": forgot.get(q["id"]),
                                                     "reply": q["reply"]["wake"]})
@@ -449,7 +450,7 @@ def _due(goals: Mapping[str, Goal], now: float) -> list[Goal]:
             and (day := _day(g["due"])) is not None and (day - today).days <= DUE_DAYS]
 
 
-def _promote(goals: Mapping[str, Goal], owner: Mapping[str, str], asks: _Asks) -> list[PromoteEntry]:
+def _promote(goals: Mapping[str, Goal], owner: Mapping[AskId, str], asks: _Asks) -> list[PromoteEntry]:
     """目標に上げる候補（source ai の開いている目標で、割り振ったタスクが PROMOTE_MIN 件以上。count に件数）。"""
     count: dict[str, int] = {}
     for gid in owner.values():

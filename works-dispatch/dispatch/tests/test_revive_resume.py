@@ -6,6 +6,7 @@ import os
 import shlex
 import unittest
 
+from taskcore.ids import SessionId
 from .worlds import FlowWorld
 from nodes import deliver, provision
 
@@ -58,7 +59,7 @@ class ReviveResume(FlowWorld):
         # 同じ id の会話が一覧に動いていれば（手で別の窓に --resume で開いた形）、--bg --resume は写しを立てるので打たない
         listed = self.ports.list_sessions
         self.ports.list_sessions = lambda config_dir, include_done=False: listed(config_dir, include_done) + [
-            {"pid": 63340, "sessionId": FULL, "name": "調べ", "kind": "interactive", "status": "idle"}]
+            {"pid": 63340, "sessionId": SessionId(FULL), "name": "調べ", "kind": "interactive", "status": "idle"}]
         self.job_lost()
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual(rc, 1, out)

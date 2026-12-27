@@ -28,6 +28,7 @@ from taskcore import ledger
 from taskcore import area as A
 from taskcore import goal as G
 from taskcore import views as V
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     import argparse
@@ -93,7 +94,7 @@ def add(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         return 2
     origin = GS.origin_of(ports, cwd)
     aid = A.new_id(areas)
-    row: LogRow = {"id": aid, "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), "title": title, "status": A.ACTIVE, **fields, "from": origin}
+    row: LogRow = {"id": AskId(aid), "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), "title": title, "status": A.ACTIVE, **fields, "from": origin}
     if a.dry_run:
         print(f"領域を立てる: {title}（--dry-run なので書いていない）")
         return 0
@@ -127,7 +128,7 @@ def change(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         print(f"領域 {aid}（{areas[aid]['title']}）を直す: {shown}（--dry-run なので書いていない）")
         return 0
     origin = GS.origin_of(ports, cwd)
-    deliver.log(GS._home(inboxes, aid, A.AREA) or here, {"id": aid, "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), **fields,
+    deliver.log(GS._home(inboxes, aid, A.AREA) or here, {"id": AskId(aid), "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), **fields,
                                                          "from": origin})
     print(f"領域 {aid}（{areas[aid]['title']}）を直した: {shown}")
     return 0
@@ -204,7 +205,7 @@ def move(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         print(f"{what}（--dry-run なので書いていない）")
         return 0
     origin = GS.origin_of(ports, cwd)
-    deliver.log(GS._home(inboxes, gid) or here, {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": GS._by(a, origin), "moved_to": aid,
+    deliver.log(GS._home(inboxes, gid) or here, {"id": AskId(gid), "kind": G.GOAL, "at": ports.now(), "by": GS._by(a, origin), "moved_to": aid,
                                                  "from": origin})
     print(what.replace("移す（", "移した（", 1))
     return 0

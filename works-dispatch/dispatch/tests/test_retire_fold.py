@@ -3,6 +3,7 @@ git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from __future__ import annotations
 
+from taskcore.ids import AskId, JobId, SessionId
 from .portstubs import swap
 from .retire_cases import RetireWorld
 import json
@@ -222,11 +223,11 @@ class FoldFromListing(RetireWorld):
         super().setUp()
         self.state = "working"   # 起動したまま、status は idle で手が空いている（samples/claude-agents.json に在る組）
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {"id": "d", "sessionId": "s-dept", "name": "調べ", "cwd": self.place, "kind": "background", "status": "idle",
+            {"id": JobId("d"), "sessionId": SessionId("s-dept"), "name": "調べ", "cwd": self.place, "kind": "background", "status": "idle",
              "state": self.state}]
         self.ports.term.screen = "─" * 20 + "\n❯\n" + "─" * 20   # 部署の窓の attach の画面の、空の入力フィールド
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "q1", "status": "sent", "at": 1000,
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d1"), "ask": AskId("q1"), "status": "sent", "at": 1000,
                                  "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}})
         self.talks = scratch()
         self.addCleanup(rmtree, self.talks)
@@ -292,7 +293,7 @@ class FoldFromListing(RetireWorld):
         self.assertTrue(os.path.exists(self.place))
         said = self.said()
         self.assertEqual(len(said), 1)
-        self.assertIn(f": {leftovers.fold_line('q1')} ", given(said[0]["text"]))   # 本文を指すファイルでなく、1 行に本文ごと載る
+        self.assertIn(f": {leftovers.fold_line(AskId('q1'))} ", given(said[0]["text"]))   # 本文を指すファイルでなく、1 行に本文ごと載る
         self.assertEqual(self.g.worktree_attrs(self.place)[leftovers.FOLD_TOLD], "q1")
         rc, out = self.main(self.src)   # 次の回は 2 度送らない。畳む手を示す
         self.assertIn("--retire '調べ'", self.line(out))
@@ -320,14 +321,14 @@ class FoldFromListing(RetireWorld):
         self.ports.term.screen = text
 
     def test_departments_with_work_left_are_neither_folded_nor_signaled(self) -> None:
-        dept: Session = {"id": "d", "sessionId": "s-dept", "kind": "background"}
+        dept: Session = {"id": JobId("d"), "sessionId": SessionId("s-dept"), "kind": "background"}
         cases: tuple[tuple[str, Callable[[], object], str], ...] = (   # leave は、畳まない訳になる残り物を作る
                 ("busy", lambda: self._talks({**dept, "status": "busy"}), "会話が作業中か回答待ち"),
                 ("dirty", lambda: self.g.dirty.add(self.place), "未コミットの変更が有る"),
                 ("typing", lambda: self._screen("─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20), "の入力フィールドに打ちかけの字が在る"),
                 # 確かめの画面などで入力フィールドが出ていない。打ちかけが無いと言い切れない
                 ("no_box", lambda: self._screen("Do you want to proceed?\n❯ 1. Yes"), "の入力フィールドが見えない"),
-                ("other_talk", lambda: self._talks({**dept, "status": "idle"}, {"sessionId": "s-mine", "kind": "interactive", "status": "idle"}),
+                ("other_talk", lambda: self._talks({**dept, "status": "idle"}, {"sessionId": SessionId("s-mine"), "kind": "interactive", "status": "idle"}),
                  "同じ場所に部署の会話のほかの会話（s-mine）が開いている"))
         for case, leave, why in cases:
             with self.subTest(case):

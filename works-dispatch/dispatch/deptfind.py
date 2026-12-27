@@ -13,6 +13,7 @@ from kit.outcome import Refused
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from collections.abc import Iterable
     from porttypes import Session
     from wiring import Ports
@@ -39,7 +40,7 @@ def _shown_on_screen(screen: str, items: Iterable[Session]) -> Session | None:
                  or (s.get("sessionId") or "").startswith(shown.group(1))), None)
 
 
-def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: str) -> Session | Refused:
+def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: PaneId) -> Session | Refused:
     """起動した裏の会話を、そのアカウントの会話の一覧（終わった物も）から、名前と場所で探す。無ければ訳。
     出るまで STARTED_LOOKS 回まで見直す。見つからなければ、ペインの画面の終わりを訳に添える。"""
     tail = ""

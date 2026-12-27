@@ -14,6 +14,7 @@ import deliver_target
 from nodes import deliver
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     import argparse
     from collections.abc import Callable, Mapping, Sequence
     from companytypes import Company
@@ -71,7 +72,7 @@ def desk_boss(company: str, companies: Sequence[Company], here_root: str | None,
     return {"boss": desk, "boss-account": None, "boss-session": None, "boss-pane": None, "boss-inbox": deliver.inbox_of(common)}
 
 
-def cause_of(a: argparse.Namespace, here: str, ports: Ports) -> str | None:
+def cause_of(a: argparse.Namespace, here: str, ports: Ports) -> AskId | None:
     """タスクの行の cause（このタスクを打った場所が、そのとき受けていて、まだ結果報告していないタスク番号。ログのタスクの木の親。
     docs/ledger.md）。合図で回したタスクは、メインブランチに入れた部署のタスク。受けているタスクが無い場所（窓口・持ち主の会話）は None。"""
     given = deptattrs.Attrs.of(getattr(a, "from_boss", None) or {}).ask
@@ -85,7 +86,7 @@ def cause_of(a: argparse.Namespace, here: str, ports: Ports) -> str | None:
     return held if held and attrs.delivered != held else None
 
 
-def cause_boss_of(a: argparse.Namespace, here: str, ports: Ports, cause: str | None) -> RowParty | None:
+def cause_boss_of(a: argparse.Namespace, here: str, ports: Ports, cause: AskId | None) -> RowParty | None:
     """タスクの行の cause_boss（cause のタスクの依頼元。forwarded の行の boss と同じ形）か None。子のタスクの答えを --deliver --for で
     元の依頼元へ返すときに引く（元のタスクの依頼元は、部署の属性が次のタスクで書き替わると、ほかに残らない）。"""
     if not cause:

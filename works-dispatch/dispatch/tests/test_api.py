@@ -13,6 +13,7 @@ import threading
 import typing
 import unittest
 
+from taskcore.ids import AskId
 from taskcore.logs import InboxDir
 from kit import procx
 import api_core
@@ -33,12 +34,12 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Lease, LedgerView, TaskView
     from apitypes import AskRequest, EntryOut, NoteRequest, SettleRequest
 
-TID = "20261207-010203-abcdef"
-TID2 = "20261207-010204-123456"
-NID = "20261207-010205-fedcba"
+TID = AskId("20261207-010203-abcdef")
+TID2 = AskId("20261207-010204-123456")
+NID = AskId("20261207-010205-fedcba")
 
 
-def bare_task(tid: str, lease: Lease | None) -> TaskView:
+def bare_task(tid: AskId, lease: Lease | None) -> TaskView:
     """番号と lease のほかは何も無い射影のタスク 1 件。"""
     return {"id": tid, "title": None, "state": "working", "created": None, "updated": None, "parent": None, "parent_by": None, "children": [],
             "follows": [], "reminders": [], "questions": [], "notes": 0, "to": {"company": None, "name": None}, "why": None, "closed": None,
@@ -67,7 +68,7 @@ class FakeCore(api_core.Core):
         self.seen.append(("add", body, who))
         return 202, {"id": TID, "state": "starting"}
 
-    def add_note(self, tid: str, body: Mapping[str, object], who: str, via: str = "api") -> tuple[int, ApiAnswer]:
+    def add_note(self, tid: AskId, body: Mapping[str, object], who: str, via: str = "api") -> tuple[int, ApiAnswer]:
         self.seen.append(("note", tid, body["text"], who))
         return 200, {"id": NID, "task": tid}
 
@@ -75,11 +76,11 @@ class FakeCore(api_core.Core):
         self.seen.append(("settle", qid, who))
         return 200, {"question": qid, "already": False, "closed": 1}
 
-    def claim(self, op: str, tid: str, taker: api_core.Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
+    def claim(self, op: str, tid: AskId, taker: api_core.Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
         self.seen.append(("claim", op, taker.prefix, taker.name))
         return 200, {"lease": None}
 
-    def task_view(self, view: LedgerView, tid: str, now: float | None = None) -> tuple[int, TaskAnswer | ApiAnswer]:
+    def task_view(self, view: LedgerView, tid: AskId, now: float | None = None) -> tuple[int, TaskAnswer | ApiAnswer]:
         return 404, {"reason": "not_found"}
 
 
@@ -193,7 +194,7 @@ class Fake:
         self.calls.append(("check" if check else "launch", req))
         if check:
             return self.check
-        return self.launch or {"rc": 0, "said": "ok", "id": req["id"]}
+        return self.launch or {"rc": 0, "said": "ok", "id": AskId(req["id"])}
 
     def note(self, req: NoteRequest) -> EntryOut:
         self.calls.append(("note", req))

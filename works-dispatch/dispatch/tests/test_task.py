@@ -10,6 +10,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import JobId, SessionId
 from .portstubs import swap_start
 from . import DISPATCH, fakegit  # noqa: F401
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
@@ -364,7 +365,7 @@ class Task(TaskWorld):
 
     def test_same_account_caller_gets_sendmessage_and_becomes_the_boss(self) -> None:
         dirs = two_accounts(self.cfg)
-        ports = self.ports({dirs["a1"]: [{"sessionId": "s-caller", "name": "窓口", "cwd": "/x"}]})
+        ports = self.ports({dirs["a1"]: [{"sessionId": SessionId("s-caller"), "name": "窓口", "cwd": "/x"}]})
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
@@ -377,7 +378,7 @@ class Task(TaskWorld):
     def test_other_account_caller_gets_the_say_route(self) -> None:
         # アカウントが違えば SendMessage が届かないので、タスク番号を通す --say で呼んだ会話へ返させる（herdr で画面に打ち込ませない。タスク番号 23101c）
         dirs = two_accounts(self.cfg)
-        ports = self.ports({dirs["a1"]: [{"sessionId": "s-caller", "name": "窓口", "cwd": "/x"}]})
+        ports = self.ports({dirs["a1"]: [{"sessionId": SessionId("s-caller"), "name": "窓口", "cwd": "/x"}]})
         ports.limits_seq = [over("a1")]
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
@@ -396,8 +397,8 @@ class Task(TaskWorld):
     def test_account_with_fewer_running_conversations_gets_the_department(self) -> None:
         # 使用率が同じ（ここでは控えが無い）なら、PR と同じく動いている会話の少ないアカウントに立てる。a1 は設定の順では先
         dirs = two_accounts(self.cfg)
-        ports = self.ports({dirs["a1"]: [{"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "working"},
-                                         {"sessionId": "w2", "cwd": "/y", "kind": "interactive", "status": "busy"}]})
+        ports = self.ports({dirs["a1"]: [{"sessionId": SessionId("w1"), "cwd": "/x", "kind": "background", "state": "working"},
+                                         {"sessionId": SessionId("w2"), "cwd": "/y", "kind": "interactive", "status": "busy"}]})
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
         self.assertIn("task/fix  a2  started", out)
@@ -431,7 +432,7 @@ class Task(TaskWorld):
         rc, out = self.run_task(self.ports({dirs["a2"]: [idle]}))
         self.assertEqual(rc, 0, out)
         self.assertIn("task/fix  a2  started", out)
-        rc, out = self.run_task(self.ports({dirs["a2"]: [idle, {**idle, "sessionId": "w2"}]}), name="別", branch="task/other")
+        rc, out = self.run_task(self.ports({dirs["a2"]: [idle, {**idle, "sessionId": SessionId("w2")}]}), name="別", branch="task/other")
         self.assertEqual(rc, 0, out)
         self.assertIn("task/other  a1  started", out)
         self.assertIn("終わっていない会話が 2 件在り、設定の max_open（2）に達した", out)
@@ -532,7 +533,7 @@ class Task(TaskWorld):
 
     def test_a_conversation_with_the_same_name_elsewhere_and_no_other_account_stops(self) -> None:
         dirs = {"a1": f"{pathlib.Path(self.cfg).parent}/c1"}
-        ports = self.ports({dirs["a1"]: [{"sessionId": "s-other", "name": "直し", "cwd": "/x"}]})
+        ports = self.ports({dirs["a1"]: [{"sessionId": SessionId("s-other"), "name": "直し", "cwd": "/x"}]})
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 1)
         self.assertIn("「直し」という名前の会話がほかの会社でもう開いていて（アカウント a1）、振れるアカウントがほかに無い", out)
@@ -541,7 +542,7 @@ class Task(TaskWorld):
     def test_a_conversation_with_the_same_name_in_another_company_moves_to_another_account(self) -> None:
         # 会社が違えば同じ名前の部署を並べて立てる。SendMessage の宛先はアカウントの中で決まるので、重なったアカウントを避ける
         dirs = two_accounts(self.cfg)
-        ports = self.ports({dirs["a1"]: [{"sessionId": "s-other", "name": "直し", "cwd": "/elsewhere", "state": "working"}]})
+        ports = self.ports({dirs["a1"]: [{"sessionId": SessionId("s-other"), "name": "直し", "cwd": "/elsewhere", "state": "working"}]})
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
@@ -551,7 +552,7 @@ class Task(TaskWorld):
     def test_a_conversation_with_the_same_name_in_this_company_stops_even_with_another_account(self) -> None:
         # 同じ会社の中の重なりは、「会社/名前」の宛て方でも分けられないので止める
         dirs = two_accounts(self.cfg)
-        ports = self.ports({dirs["a1"]: [{"sessionId": "s-other", "name": "直し", "cwd": gitx_source(self.cfg), "state": "working"}]})
+        ports = self.ports({dirs["a1"]: [{"sessionId": SessionId("s-other"), "name": "直し", "cwd": gitx_source(self.cfg), "state": "working"}]})
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 1)
         self.assertIn("「直し」という名前の会話がこの会社にもう開いている（アカウント a1）", out)
@@ -561,7 +562,7 @@ class Task(TaskWorld):
         # --move は前の会話を止めてから --task の道で起動し直し、止めた会話の id を replaces で渡す。止めた会話が一覧に残っていても、
         # 同じ名前の別の会話と数えない（id で見分け、名前と状態では見分けない）。id の違う同じ名前の会話は、今までどおり止める
         dirs = two_accounts(self.cfg)
-        old: Session = {"id": "old", "sessionId": "old-full", "name": "直し", "cwd": gitx_source(self.cfg), "state": "blocked", "status": "idle"}
+        old: Session = {"id": JobId("old"), "sessionId": SessionId("old-full"), "name": "直し", "cwd": gitx_source(self.cfg), "state": "blocked", "status": "idle"}
         real = deptstart._task
         for replaces, want in ((("old-full", "old"), 0), (("old",), 0), ((), 1), (("other-full", "other"), 1)):
             with self.subTest(replaces=replaces):
@@ -582,7 +583,7 @@ class Task(TaskWorld):
     def test_a_conversation_open_in_the_place_is_already_open(self) -> None:
         elsewhere = str(pathlib.Path(self.root).parent / "hand-made")
         self.g.add_worktree(elsewhere, "task/fix", "origin/main")
-        ports = self.ports({f"{pathlib.Path(self.cfg).parent}/c1": [{"sessionId": "s1", "name": "別", "cwd": elsewhere}]})
+        ports = self.ports({f"{pathlib.Path(self.cfg).parent}/c1": [{"sessionId": SessionId("s1"), "name": "別", "cwd": elsewhere}]})
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 1, out)   # 起動していないことを、呼んだ側（--move・--ask）に終了の値で知らせる
         self.assertIn("already_open", out)
@@ -606,7 +607,7 @@ class Task(TaskWorld):
                 place = str(pathlib.Path(self.root).parent / f"hand-made-{i}")
                 self.g.add_worktree(place, branch, "origin/main")
                 ports = self.ports({f"{pathlib.Path(self.cfg).parent}/c1": [
-                    {"pid": 9, "kind": "interactive", "sessionId": "s-sdk", "name": "hand-made-fc", "cwd": place, "status": "busy"}]})
+                    {"pid": 9, "kind": "interactive", "sessionId": SessionId("s-sdk"), "name": "hand-made-fc", "cwd": place, "status": "busy"}]})
 
                 def task(rnd: Round, /, *, replaces: tuple[str, ...] = replaces, **kw: typing.Any) -> int:
                     rnd.a.replaces = replaces

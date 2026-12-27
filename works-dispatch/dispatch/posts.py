@@ -24,12 +24,12 @@ from nodes import deliver, wake
 from ports import term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from companytypes import Company, Department
     from porttypes import Session
     from waketypes import WakeMark
-    from wiring import Ports
     from wiring import Ports
 
 
@@ -60,7 +60,7 @@ def find(seen: roster.Survey, to: str, caller: Caller) -> tuple[Company, Departm
     return roster.find_place(book, to, seen.cfg, ports)
 
 
-def handoff(dept: Department, heard: WakeMark | None, pane: str | None, spot: wakequeue.Spot, talks: convos.Talks) -> str:
+def handoff(dept: Department, heard: WakeMark | None, pane: PaneId | None, spot: wakequeue.Spot, talks: convos.Talks) -> str:
     """ログに置いた --say の知らせが、どう渡るか（ログの detail と画面に出す言葉）。窓には打たない。
     - 待ち受けが居れば、待ち受けが渡す。
     - 窓口（本社の手前の会話）は、ターンの終わりに張られる待ち受けが渡す（裏で起動し直せない）。席の会話がもう居なければ、そうは
@@ -87,7 +87,7 @@ def handoff(dept: Department, heard: WakeMark | None, pane: str | None, spot: wa
     return said if back else f"{said}。知らせはログに置いたので、部署の会話の次のターンの終わりに待ち受けが渡す"
 
 
-def asker_route(sid: str | None, entry: Session | None, companies: Sequence[Company] | None, ports: Ports) -> Route | None:
+def asker_route(sid: SessionId | None, entry: Session | None, companies: Sequence[Company] | None, ports: Ports) -> Route | None:
     """待ち受けの居ない、生きた依頼元の会話（--deliver の依頼元）へ知らせを置く先（Route）か None。
     依頼元の会話は、部署の属性の会話（company.session）が sid の部署（本社の窓口を含む）か、会話の一覧の作業フォルダ（entry の cwd）の
     部署（本社は除く。本社には窓口のほかの会話も居る）で引く。宛先は「会社/名前」。役の無い場所・名前の無い部署・1 つに決まらないときは
@@ -108,7 +108,7 @@ def asker_route(sid: str | None, entry: Session | None, companies: Sequence[Comp
     return Route(company, dept, wakenames.address(company["name"], attrs.name), wakequeue.Spot(deliver.inbox_of(common), place))
 
 
-def route_plan(route: Route, pane: str | None) -> str:
+def route_plan(route: Route, pane: PaneId | None) -> str:
     """asker_route の先へ置いた知らせが、どう渡るかの見立て（--deliver --dry-run の言葉。handoff と同じ分け方）。"""
     if route.dept.get("head_office"):
         return unstick.vacant_desk(route.dept, pane, route.spot) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
@@ -117,7 +117,7 @@ def route_plan(route: Route, pane: str | None) -> str:
     return "ターンの途中ならターンの終わりの待ち受けが渡し、手が空いていれば裏の会話を起動し直して、始まりの待ち受けが渡す"
 
 
-def post_to_asker(route: Route, letter: wake.Letter, pane: str | None, talks: convos.Talks, notes: list[str]) -> str:
+def post_to_asker(route: Route, letter: wake.Letter, pane: PaneId | None, talks: convos.Talks, notes: list[str]) -> str:
     """待ち受けの居ない依頼元の会話（asker_route）へ、結果報告の知らせをログに置き、--say と同じに待ち受けに渡させる（handoff。
     窓には打たない。タスク番号 7714db）。ログの detail に書く言葉を返す。"""
     dept, spot, ports = route.dept, route.spot, talks.ports
@@ -156,7 +156,7 @@ def tell(to: str, inbox: InboxDir, letter: wake.Letter, caller: Caller, notes: l
     return "noticed", handoff(dept, None, pane, spot, convos.Talks(seen.accounts, ports, seen.sessions, company["root"]))
 
 
-def how_handed(heard: WakeMark | None, dept: Department, pane: str | None, spot: wakequeue.Spot) -> str:
+def how_handed(heard: WakeMark | None, dept: Department, pane: PaneId | None, spot: wakequeue.Spot) -> str:
     """--dry-run に出す、知らせがどう渡るかの言葉。"""
     if heard:
         return "待ち受けが渡す"

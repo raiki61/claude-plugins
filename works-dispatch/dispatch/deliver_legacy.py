@@ -9,6 +9,7 @@ import re
 import typing
 
 import deliver_front
+from taskcore.ids import AskId
 from taskcore.questions import OWNER_KEYS, SEVERITY_DEFAULT
 
 if typing.TYPE_CHECKING:
@@ -172,7 +173,7 @@ def open_holders(text: str | None) -> list[HolderRow]:
             got = deliver_front.ASK_ID_RE.search(holder)
             level = deliver_front.SEVERITY_TAIL_RE.search(item[:found.start()])   # 持ち主の問いの行の重大度の札（render_open）。無ければ P2
             of = deliver_front.OF_TAIL_RE.search(item[:found.start()])   # 上へ写して返した問いの元の問いの札（render_open）。holders_of の of に戻す
-            row: HolderRow = {"holder": holder, "ask": got.group(0) if got else None}
+            row: HolderRow = {"holder": holder, "ask": AskId(got.group(0)) if got else None}
             if of:
                 row["of"] = of.group(1)
             if holder in OWNER_KEYS.values():

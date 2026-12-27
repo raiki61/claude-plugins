@@ -28,6 +28,7 @@ from nodes import deliver, wake
 from taskcore import ledger, remind
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, SessionId
     from taskcore.logs import InboxDir
     import argparse
     import autoask
@@ -38,10 +39,10 @@ if typing.TYPE_CHECKING:
     from wiring import Ports
 
     # リマインダー・知らせの文・試し打ちか → (出す行, 頼んだタスクの番号か None)。None は、知らせで渡す（asker）
-    Reach = Callable[[Reminder, str, bool], tuple[str, str | None] | None]
+    Reach = Callable[[Reminder, str, bool], tuple[str, AskId | None] | None]
 
 
-def _resolve(tasks: Iterable[str], short: str) -> tuple[str | None, int]:
+def _resolve(tasks: Iterable[AskId], short: str) -> tuple[AskId | None, int]:
     hits = [i for i in tasks if i == short or i.endswith("-" + short)]
     return hits[0] if len(hits) == 1 else None, len(hits)
 
@@ -65,7 +66,7 @@ def _text_and_on(a: argparse.Namespace) -> tuple[str, float | None] | None:
     return text, on
 
 
-def _my_place(ports: Ports, cwd: str) -> tuple[str, str | None, str] | None:
+def _my_place(ports: Ports, cwd: str) -> tuple[str, SessionId | None, str] | None:
     """受信箱の元の .git・会話の id・待ち受けの名前。(common, sid, name)。決まらなければ止めた行を出して None。"""
     common = ports.git.common_dir(cwd)
     if not common:
@@ -79,9 +80,9 @@ def _my_place(ports: Ports, cwd: str) -> tuple[str, str | None, str] | None:
     return common, sid, name
 
 
-def _after_ids(a: argparse.Namespace, inbox: InboxDir, ports: Ports) -> list[str] | None:
+def _after_ids(a: argparse.Namespace, inbox: InboxDir, ports: Ports) -> list[AskId] | None:
     """--after で待つタスク番号を、ログの長い番号に解く。解けない・もう閉じているときは止めた行を出して None。"""
-    after: list[str] = []
+    after: list[AskId] = []
     if a.after:
         _, rows = todo.inboxes_from([inbox], ports.git.common_dir)
         tasks = ledger.build(rows)["tasks"]
@@ -155,7 +156,7 @@ def close(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     return 2
 
 
-def due(rems: Mapping[str, Reminder], tasks: Mapping[str, TaskView], now: float) -> list[tuple[Reminder, str]]:
+def due(rems: Mapping[AskId, Reminder], tasks: Mapping[AskId, TaskView], now: float) -> list[tuple[Reminder, str]]:
     """開いていて、見る時が来た (リマインダー, 訳) の並び（知らせたかは問わない。--todo が出す）。"""
     return [(r, why) for r in rems.values() for why in [remind.came(r, tasks, now)] if why]
 
@@ -188,7 +189,7 @@ def route(holder: str, book: deliver_target.Book) -> tuple[str, str, Company] | 
     return company, f"担当者 {holder} の部署が立っておらず、名前で立て直せないので、会社 {company} の窓口に頼む", desk["company"]
 
 
-def asked(company: Company, ask_id: str, git: Git) -> bool:
+def asked(company: Company, ask_id: AskId, git: Git) -> bool:
     """タスク番号 ask_id のタスクが company のログで届いたか（sent）か積まれた（queued）か。askflow.ask は、タスクが部署に届いた後に立てる道が
     0 以外を返しても、その値を返すので、終了の値でなくログで見る。"""
     common = git.common_dir(company["root"])
@@ -207,7 +208,7 @@ def asker(company: Company, found: roster.Survey, asks: autoask.AutoAsk) -> Reac
     git = asks.ports.git
     book = deliver_target.Book(found.companies, company["root"], shaperole.current_role(found.settings, git))
 
-    def reach(r: Reminder, line: str, dry_run: bool) -> tuple[str, str | None] | None:
+    def reach(r: Reminder, line: str, dry_run: bool) -> tuple[str, AskId | None] | None:
         holder = r["holder"] or ""   # 担当者の無い物は notify が飛ばしている
         how = route(holder, book)
         if how is None:
@@ -252,7 +253,7 @@ def notify(inbox: InboxDir, common_dir: Callable[[str], str | None], now: float,
     rems = {i: r for i, r in remind.project(deliver.records(inbox)).items() if not r["closed"] and not r["reminded"]}
     if not rems:
         return []
-    tasks: Mapping[str, TaskView] = {}
+    tasks: Mapping[AskId, TaskView] = {}
     if any(r["after"] for r in rems.values()):
         _, rows = todo.inboxes_from([inbox], common_dir)
         tasks = ledger.build(rows)["tasks"]

@@ -32,6 +32,7 @@ from nodes import deliver, tools, tree, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, SessionId
     from taskcore.logs import InboxDir
     from collections.abc import Iterable, Mapping
     from companytypes import Company, Department
@@ -44,7 +45,7 @@ if typing.TYPE_CHECKING:
     _Dest = tuple[convos.Talks, list[str], Company, Department]   # 引けた宛先: 会話を戻す材料・注記・会社・部署
 
 
-def note_line(ask_id: str, note_id: str, sender: str, text: str, file: str) -> str:
+def note_line(ask_id: AskId, note_id: AskId, sender: str, text: str, file: str) -> str:
     """今受けているタスクへの足しを、部署の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。"""
     body = text if text and "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{file} を読む。"
     return (f"タスクの足しです（タスク番号 {ask_id} への、{sender} から。足しの番号 {note_id}）: {body} "
@@ -52,7 +53,7 @@ def note_line(ask_id: str, note_id: str, sender: str, text: str, file: str) -> s
             "どこまで済んだかを結果報告で返す）。")
 
 
-def _sender(a: argparse.Namespace, ports: Ports, cwd: str, sessions_: Sessions) -> tuple[str | None, str | None, RowParty]:
+def _sender(a: argparse.Namespace, ports: Ports, cwd: str, sessions_: Sessions) -> tuple[SessionId | None, str | None, RowParty]:
     """--note と --say を打った会話の (会話の id, 名前, ログの by)。名前は --from-name、打った場所の部署の名前、会話の一覧の名前の順。
     アカウントは --from-account、無ければ会話の一覧で引いた物。"""
     sid = chat.session_of(ports.env)
@@ -151,7 +152,7 @@ def note(a: argparse.Namespace, ports: Ports, cwd: str, out: dict[str, str] | No
 @dataclasses.dataclass(frozen=True)
 class _By:
     """足しを打った会話: 会話の id（sid）・名前（name。無ければ None）・ログの行の from に書く物（row）。"""
-    sid: str | None
+    sid: SessionId | None
     name: str | None
     row: RowParty
 
@@ -165,7 +166,7 @@ class _Note:
     survey: roster.Survey
     common: str
     body: str
-    id: str
+    id: AskId
     by: _By
 
     @property
@@ -299,7 +300,7 @@ def _note_held(n: _Note, company: Company, dept: Department) -> int:
     return 0
 
 
-def hand_untold(ports: Ports, cwd: str, ask_id: str | None, dry_run: bool) -> int | None:
+def hand_untold(ports: Ports, cwd: str, ask_id: AskId | None, dry_run: bool) -> int | None:
     """--deliver の確かめ: 部署の場所 cwd が返すタスク ask_id への足しのうち、まだ会話に渡っていない物（wake.untold_notes）が在れば、
     足しをこの出力で会話に渡し、渡した印（wake.TOLD）をログに書いて、送らせずに 2。足しはターンの終わりの待ち受けが渡すので、同じ
     ターンで結果報告すると、足しを読まないままタスクを閉じる（2026-12-18、my_notes で 7 件。タスク 229441）。印を書くので、打ち直せば
@@ -321,7 +322,7 @@ def hand_untold(ports: Ports, cwd: str, ask_id: str | None, dry_run: bool) -> in
 SAY_COMMAND = re.compile(r"^/[A-Za-z][\w:-]*(?:\s|$)")   # --say が断る、会話のコマンドの形（/model・/exit。名前の後に / が続くパスは当たらない）
 
 
-def say_line(say_id: str, sender: str, text: str, file: str) -> str:
+def say_line(say_id: AskId, sender: str, text: str, file: str) -> str:
     """返事の要らない知らせ（--say）を、宛先の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。"""
     body = text if text and "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{file} を読む。"
     return (f"知らせです（{sender} から。タスク番号 {say_id}）: {body} "

@@ -6,6 +6,7 @@ import pathlib
 import tempfile
 import typing
 import unittest
+from taskcore.ids import AskId, SessionId
 from . import schemacheck
 import boardview
 import todo
@@ -79,9 +80,9 @@ class Questions(unittest.TestCase):
         qs = boardview.questions(rows, view)
         self.assertEqual([(q["id"], q["kind"], q["text"], q["company"]) for q in qs],
                          [(f"{D1}#1", "choose", "一", "co"), (f"{D1}#2", "confirm", "二", "co")])
-        rows2 = rows + [{"id": "x1", "kind": SETTLED, "at": 5, "deliver": D1, "ask": A, "n": [2]}]
+        rows2 = rows + [{"id": AskId("x1"), "kind": SETTLED, "at": 5, "deliver": D1, "ask": A, "n": [2]}]
         self.assertEqual([q["settled"] for q in boardview.questions(rows2, view)], [None, 5])
-        rows3 = rows2 + [{"id": "x2", "kind": SETTLED, "at": 6, "deliver": D1, "ask": A, "n": None}]
+        rows3 = rows2 + [{"id": AskId("x2"), "kind": SETTLED, "at": 6, "deliver": D1, "ask": A, "n": None}]
         self.assertEqual([q["settled"] for q in boardview.questions(rows3, view)], [6, 5])
 
     def test_a_count_that_does_not_match_the_ledger_keeps_the_items_without_text(self) -> None:
@@ -130,7 +131,7 @@ class Copies(unittest.TestCase):
 
     def test_settling_the_copy_closes_the_original_and_the_other_way(self) -> None:
         for closed in ((self.E2, self.C2), (self.E1, self.C1)):
-            rows = self.rows({"id": rid(401), "kind": SETTLED, "at": 9, "deliver": closed[0], "ask": closed[1], "n": None})
+            rows = self.rows({"id": AskId(rid(401)), "kind": SETTLED, "at": 9, "deliver": closed[0], "ask": AskId(closed[1]), "n": None})
             (q,) = self.qs(rows)
             self.assertEqual(q["settled"], 9, closed)
             self.assertEqual(run(rows)["turn"]["asks"], [], closed)
@@ -157,12 +158,12 @@ class Copies(unittest.TestCase):
         self.assertEqual(ids(run(rows)["turn"]["asks"]), [self.C3])
         for target in (self.E1, self.E2[-6:], self.C3):   # どの段の番号でも同じ束に当たる
             self.assertEqual([x["id"] for x in pick(self.qs(rows), target)], [f"{self.E1}#1"], target)
-        rows = rows + [{"id": rid(402), "kind": SETTLED, "at": 9, "deliver": self.E2, "ask": self.C2, "n": None}]
+        rows = rows + [{"id": AskId(rid(402)), "kind": SETTLED, "at": 9, "deliver": self.E2, "ask": self.C2, "n": None}]
         self.assertEqual([x["settled"] for x in self.qs(rows)], [9])
         self.assertEqual(run(rows)["turn"]["asks"], [])
 
     def test_a_copy_whose_original_is_in_an_unread_ledger_still_groups_with_its_siblings(self) -> None:
-        far = "20261101-000000-ffffff#1"
+        far = AskId("20261101-000000-ffffff#1")
         rows = ledger.merge([ask(self.C2, 2), ask(self.C3, 1), copied(self.E2, self.C2, 5, far), copied(self.E3, self.C3, 6, far)])
         (q,) = self.qs(rows)
         self.assertEqual((q["id"], q["ask"]), (far, self.C3))
@@ -196,15 +197,15 @@ class States(unittest.TestCase):
         x = self.ids
         f = "/s/d.md"
         self.rows: list[LogRow] = [
-            ask(x["a"], 1), {"id": x["a"], "kind": "withdrawn", "at": 2}, delivered(rid(101), x["a"], 3, [CHOOSE], f),
+            ask(x["a"], 1), {"id": AskId(x["a"]), "kind": "withdrawn", "at": 2}, delivered(rid(101), x["a"], 3, [CHOOSE], f),
             ask(x["b"], 1), {**delivered(rid(102), x["b"], 3, [CHOOSE], f), "to": {"name": "窓口", "wake": "co/窓口"}},
             ask(x["c"], 1), delivered(rid(103), x["c"], 3, [CHOOSE], f),
-            {"id": rid(104), "kind": SETTLED, "at": 4, "deliver": rid(103), "ask": x["c"], "n": None},
-            ask(x["e"], 1), {"id": x["e"], "kind": "waiting", "at": 2, "why": "持ち主の答え"},
+            {"id": AskId(rid(104)), "kind": SETTLED, "at": 4, "deliver": rid(103), "ask": AskId(x["c"]), "n": None},
+            ask(x["e"], 1), {"id": AskId(x["e"]), "kind": "waiting", "at": 2, "why": "持ち主の答え"},
             ask(x["f"], 1, status="failed"),
             ask(x["h"], 1, status="queued"),
             ask(x["i"], 1),
-            ask(x["j"], 1), ask(x["k"], 2), {"id": x["j"], "kind": "forwarded", "at": 3, "child": x["k"]},
+            ask(x["j"], 1), ask(x["k"], 2), {"id": AskId(x["j"]), "kind": "forwarded", "at": 3, "child": AskId(x["k"])},
         ]
         texts: dict[str | None, str] = {f: summary_text([{"question": "一", "holder": "owner:choose"}])}
         self.got = run(self.rows, read=texts.get)
@@ -253,9 +254,9 @@ class Followups(unittest.TestCase):
     動かしたのに閉じていない疑い（forgot）を付ける。疑いは知らせるだけで閉じない。"""
 
     T, U = rid(1), rid(2)
-    DESK: RowParty = {"name": "窓口", "session": "s-desk"}
+    DESK: RowParty = {"name": "窓口", "session": SessionId("s-desk")}
 
-    def deliver_to_desk(self, n: int, ask_id: str, at: float, kind: str, file: str | None) -> LogRow:
+    def deliver_to_desk(self, n: int, ask_id: AskId, at: float, kind: str, file: str | None) -> LogRow:
         """窓口（ask の依頼元）へ返した、持ち主の問い 1 件の結果報告。"""
         return {**delivered(rid(n), ask_id, at, [kind], file), "to": {**self.DESK}}
 
@@ -266,7 +267,7 @@ class Followups(unittest.TestCase):
 
     def test_a_new_question_after_an_answer_points_at_the_answered_one(self) -> None:
         rows: list[LogRow] = [ask(self.T, 1), self.deliver_to_desk(201, self.T, 3, CHOOSE, "/s/1.md"),
-                {"id": rid(202), "kind": SETTLED, "at": 4, "deliver": rid(201), "ask": self.T, "n": None},
+                {"id": AskId(rid(202)), "kind": SETTLED, "at": 4, "deliver": rid(201), "ask": self.T, "n": None},
                 self.deliver_to_desk(203, self.T, 5, CHOOSE, "/s/2.md")]
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
         (q,) = self.questions_of(rows, {"/s/1.md": "SHA で固めるか", "/s/2.md": "次の版をどう出すか"})[self.T]
@@ -284,9 +285,9 @@ class Followups(unittest.TestCase):
         base: list[LogRow] = [ask(self.T, 1), self.deliver_to_desk(221, self.T, 3, CHOOSE, None)]
         follow = ask(self.U, 6, cause=self.T)   # ask の依頼元は窓口（ask の from）
         cases: dict[str, LogRow] = {"ask": follow,
-                 "for": {"id": rid(222), "kind": "deliver", "ask": rid(9), "for": self.T, "at": 6, "from": {**self.DESK},
+                 "for": {"id": AskId(rid(222)), "kind": "deliver", "ask": AskId(rid(9)), "for": self.T, "at": 6, "from": {**self.DESK},
                          "to": {"name": "相談"}, "file": None},
-                 "note": {"id": rid(223), "kind": "note", "ask": self.T[-6:], "at": 6, "from": {**self.DESK}, "text": "足し"}}
+                 "note": {"id": AskId(rid(223)), "kind": "note", "ask": AskId(self.T[-6:]), "at": 6, "from": {**self.DESK}, "text": "足し"}}
         for how, row in cases.items():
             rows = base + [row]
             self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [], how)
@@ -299,12 +300,12 @@ class Followups(unittest.TestCase):
         others: dict[str, LogRow] = {"before": ask(self.U, 2, cause=self.T),                                       # 結果報告より前
                   "failed": ask(self.U, 6, cause=self.T, status="failed"),                      # 断られた
                   "someone else": {**ask(self.U, 6, cause=self.T), "from": {"name": "相談"}},   # 結果報告を受けていない会話
-                  "other ask": ask(self.U, 6, cause=rid(9))}                                    # 別のタスク
+                  "other ask": ask(self.U, 6, cause=AskId(rid(9)))}                                    # 別のタスク
         for why, row in others.items():
             (q,) = self.questions_of(base + [row], {})[self.T]
             self.assertIsNone(q["forgot"], why)
         settled = base + [ask(self.U, 6, cause=self.T),
-                          {"id": rid(232), "kind": SETTLED, "at": 7, "deliver": rid(231), "ask": self.T, "n": None}]
+                          {"id": AskId(rid(232)), "kind": SETTLED, "at": 7, "deliver": rid(231), "ask": self.T, "n": None}]
         self.assertEqual(questions_forgotten(settled), {})   # 閉じた問いは疑わない
         self.assertEqual(len(questions_forgotten(base + [ask(self.U, 6, cause=self.T)])), 1)   # 疑いは知らせるだけで、閉じない
         self.assertIn(self.T, questions_asking(base + [ask(self.U, 6, cause=self.T)]))
@@ -319,8 +320,8 @@ class Followups(unittest.TestCase):
     def test_a_new_question_points_at_the_last_answer_before_it(self) -> None:
         rows: list[LogRow] = [ask(self.T, 1), self.deliver_to_desk(261, self.T, 2, CHOOSE, "/s/1.md"),
                 self.deliver_to_desk(262, self.T, 3, CHOOSE, "/s/2.md"),
-                {"id": rid(263), "kind": SETTLED, "at": 5, "deliver": rid(262), "ask": self.T, "n": None},
-                {"id": rid(264), "kind": SETTLED, "at": 4, "deliver": rid(261), "ask": self.T, "n": None},
+                {"id": AskId(rid(263)), "kind": SETTLED, "at": 5, "deliver": rid(262), "ask": self.T, "n": None},
+                {"id": AskId(rid(264)), "kind": SETTLED, "at": 4, "deliver": rid(261), "ask": self.T, "n": None},
                 self.deliver_to_desk(265, self.T, 6, CHOOSE, "/s/3.md")]
         (q,) = self.questions_of(rows, {"/s/1.md": "一", "/s/2.md": "二", "/s/3.md": "三"})[self.T]
         self.assertEqual((q["text"], given(q["after"])["id"]), ("三", f"{rid(262)}#1"))   # 一番遅く閉じた問い

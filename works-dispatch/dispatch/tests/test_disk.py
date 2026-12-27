@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import pathlib
+from taskcore.ids import JobId, SessionId
 import wake_wait
 from deptattrs import Attrs
 import shlex
@@ -150,7 +151,7 @@ class Swollen(unittest.TestCase):
             with self.subTest(gib=gib):
                 self.size, err = gib * GIB, io.StringIO()
                 rounds: list[float] = []
-                got = wake.watch(wakemark.Seat(self.got["inbox"], self.got["place"], ["c/d"], "s1", 7), f"t{gib}", err,
+                got = wake.watch(wakemark.Seat(self.got["inbox"], self.got["place"], ["c/d"], SessionId("s1"), 7), f"t{gib}", err,
                                  wake.Asks(idle=self.room()),
                                  wake.Clock(now=lambda: self.clock[0], pause=rounds.append, parent=lambda: 7 if len(rounds) < 4 else 8))
                 self.assertEqual((got, err.getvalue().startswith(tmproom.HEAD)), (code, code == 2))
@@ -184,7 +185,7 @@ class Swollen(unittest.TestCase):
             (place / "x").write_bytes(b"x" * size)
         pathlib.Path(home, "jobs", "cccc3333").mkdir()   # 一時の置き場の無い会話
         rows = wiring.Ports(env={}, login_config_dir=lambda: None).big_tmps([config.Account("p1", "claude-p1", home, None, True), config.Account("none", "c", scratch(), None, True)],
-                                             {"p1": [{"id": "aaaa1111", "name": "調べもの"}]})
+                                             {"p1": [{"id": JobId("aaaa1111"), "name": "調べもの"}]})
         self.assertEqual([name for name, _ in rows], ["会話 bbbb2222", "調べもの"])
         self.assertGreaterEqual(rows[0][1], 400_000)
 
@@ -436,7 +437,7 @@ class KeptTmpSkips(unittest.TestCase):
         (self.tmp / "work" / "note.md").write_text("keep", encoding="utf-8")
         with open(self.tmp / "big.bin", "wb") as f:
             f.truncate(cleankeep.KEPT_FILE_LIMIT + 1)
-        n, dest = cleankeep.keep_tmp(str(self.tmp), "/src", "s1", self.g)
+        n, dest = cleankeep.keep_tmp(str(self.tmp), "/src", JobId("s1"), self.g)
         self.assertEqual(n, 2)   # work と big.bin（tmpdir は数えない）
         self.assertEqual(pathlib.Path(given(dest), "work", "note.md").read_text(encoding="utf-8"), "keep")
         self.assertFalse(os.path.exists(os.path.join(given(dest), cleankeep.TMPDIR_NAME)))
@@ -450,7 +451,7 @@ class KeptTmpSkips(unittest.TestCase):
     def test_only_tmpdir_means_nothing_to_copy(self) -> None:
         (self.tmp / cleankeep.TMPDIR_NAME).mkdir()
         (self.tmp / cleankeep.TMPDIR_NAME / "f").write_text("tmp", encoding="utf-8")
-        self.assertEqual(cleankeep.keep_tmp(str(self.tmp), "/src", "s2", self.g), (0, None))
+        self.assertEqual(cleankeep.keep_tmp(str(self.tmp), "/src", JobId("s2"), self.g), (0, None))
 
 
 if __name__ == "__main__":

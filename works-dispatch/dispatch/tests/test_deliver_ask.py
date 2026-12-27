@@ -10,6 +10,7 @@ import sys
 import typing
 import unittest
 
+from taskcore.ids import AskId, JobId, SessionId
 from .worlds import AskWorld
 import installed
 import gitx
@@ -67,8 +68,8 @@ class FlowAsk(AskWorld):
 
     def _session_rows(self, **dept: typing.Unpack[Listed]) -> None:
         def listed(config_dir: str | None, include_done: bool = False) -> list[Session]:
-            row: Listed = {"id": "s", "sessionId": "s-dept", "name": "調べ", "cwd": self.place, "kind": "background", **dept}
-            return [{"sessionId": "s-desk", "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"}, row]
+            row: Listed = {"id": JobId("s"), "sessionId": SessionId("s-dept"), "name": "調べ", "cwd": self.place, "kind": "background", **dept}
+            return [{"sessionId": SessionId("s-desk"), "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"}, row]
         self.ports.list_sessions = listed
 
     def _fresh_mid_turn(self) -> None:
@@ -233,7 +234,7 @@ class FlowAsk(AskWorld):
         own = dept_row(name="見渡し：abc123", role="担当", path="/r/a")
         got = deliver_target.find_target(deliver_target.Book(self.per_ask_company(own), self.src), "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
         self.assertEqual((got["department"], got["asked"], got["per_ask"]), (None, "見渡し", True))
-        self.assertEqual(asknew.asked_name(got, "20261026-092520-d14822"), "見渡し：d14822")
+        self.assertEqual(asknew.asked_name(got, AskId("20261026-092520-d14822")), "見渡し：d14822")
         bare = dept_row(name="見渡し", role="担当", path="/r/w")   # 受け持ちの名前の部署（移す前の always）へは届く
         got = deliver_target.find_target(deliver_target.Book(self.per_ask_company(own, bare), self.src), "co/見渡し")
         self.assertEqual(given(got["department"])["path"], "/r/w")

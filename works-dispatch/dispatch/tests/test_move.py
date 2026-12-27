@@ -12,6 +12,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import SessionId
 from deptattrs import Attrs
 import limit_hook
 import movelaunch
@@ -332,7 +333,7 @@ class Move(MoveWorld):
         log = os.path.join(scratch(), "talk.jsonl")
         pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
         wakestate.waiting_note(self.inbox, self.g.admin_dir(self.place),
-                               wakestate.EndedTurn("s-dept", None, ["b1", "b2"], self.ports.now() - ago, log))
+                               wakestate.EndedTurn(SessionId("s-dept"), None, ["b1", "b2"], self.ports.now() - ago, log))
         return log
 
     def test_a_turn_ended_with_background_work_is_reserved_in_the_grace_and_stopped_after_it(self) -> None:
@@ -441,7 +442,7 @@ class FirstText(unittest.TestCase):
 
 class LimitHook(FlowWorld):
     def test_only_resident_departments_and_the_desk_move_on_a_rate_limit(self) -> None:
-        base: Payload = {"cwd": self.place, "session_id": "s-dept", "error": "rate_limit"}
+        base: Payload = {"cwd": self.place, "session_id": SessionId("s-dept"), "error": "rate_limit"}
         self.assertIsNone(limit_hook.plan(base))   # タスクを受けていない畳む部署
         provision.mark(self.place, self.src, {"ask": "q1"}, self.g)   # タスクの途中の畳む部署（until-idle の受け持ち）は移す
         self.assertEqual(given(limit_hook.plan(base))[0][2:4], ["--move", "src/調べ"])
@@ -451,13 +452,13 @@ class LimitHook(FlowWorld):
         self.assertEqual(cwd, self.place)
         self.assertIsNone(limit_hook.plan({**base, "error": "overloaded"}))
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk"}, self.g)
-        self.assertIsNone(limit_hook.plan({"cwd": self.src, "session_id": "s-other", "error": "rate_limit"}))
-        self.assertEqual(given(limit_hook.plan({"cwd": self.src, "session_id": "s-desk", "error": "rate_limit"}))[0][3], "src/窓口")
+        self.assertIsNone(limit_hook.plan({"cwd": self.src, "session_id": SessionId("s-other"), "error": "rate_limit"}))
+        self.assertEqual(given(limit_hook.plan({"cwd": self.src, "session_id": SessionId("s-desk"), "error": "rate_limit"}))[0][3], "src/窓口")
 
     def test_a_pr_department_moves_on_a_rate_limit_without_an_ask(self) -> None:
         # dispatch が開いた PR・issue の部署（役 PR）はタスクを受けないが、使用上限で止まれば移す（タスク 957fdb の足し
         # 44439f: 週の上限で止まった PR の会話が、ほかのアカウントへ移らずに止まったまま残った）
-        base: Payload = {"cwd": self.place, "session_id": "s-dept", "error": "rate_limit"}
+        base: Payload = {"cwd": self.place, "session_id": SessionId("s-dept"), "error": "rate_limit"}
         self.assertIsNone(limit_hook.plan(base))
         provision.mark(self.place, self.src, {"opened": "pr"}, self.g)   # 前の版の開いた印だけでは PR の部署と見ない
         self.assertIsNone(limit_hook.plan(base))
@@ -466,7 +467,7 @@ class LimitHook(FlowWorld):
 
     def test_other_errors_move_only_when_the_account_is_outside_its_hours(self) -> None:
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
-        base: Payload = {"cwd": self.place, "session_id": "s-dept", "error": "unknown"}
+        base: Payload = {"cwd": self.place, "session_id": SessionId("s-dept"), "error": "unknown"}
         self.assertIsNone(limit_hook.plan(base, closed_of=lambda attrs: False))
         self.assertEqual(given(limit_hook.plan(base, closed_of=lambda attrs: True))[0][2:5], ["--move", "src/調べ", "--if-limited"])
         self.assertIsNone(limit_hook.plan(typing.cast("Payload", {**base, "error": None}), closed_of=lambda attrs: True))
@@ -501,7 +502,7 @@ class LimitHook(FlowWorld):
     def test_the_move_names_the_company_so_a_same_named_department_elsewhere_is_not_hit(self) -> None:
         # ほかの会社にも同じ名前の部署が在ると、名前だけの --move は「2 つ以上ある」で止まる。会社を添えて宛てる
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
-        argv, _, _ = given(limit_hook.plan({"cwd": self.place, "session_id": "s-dept", "error": "rate_limit"}))
+        argv, _, _ = given(limit_hook.plan({"cwd": self.place, "session_id": SessionId("s-dept"), "error": "rate_limit"}))
         mine = dept_row(name="調べ", role="調べ役", path=self.place)
         companies = [company("src", self.src, mine),
                      company("other", "/r/other", dept_row(name="調べ", role="調べ役", path="/r/other-w"))]

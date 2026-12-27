@@ -9,6 +9,7 @@ import re
 import time
 import typing
 import unittest
+from taskcore.ids import AskId
 import board
 import mdview
 from taskcore import goal as G
@@ -74,13 +75,13 @@ class Page(unittest.TestCase):
             goal(g["over"], 3, title="過ぎた期限の目標", source="owner", order=3, due=self.due["over"]),
             goal(g["child"], 4, title="子の目標の題", source="owner", parent=g["far"]),
             goal(g["ai"], 5, title="AI の目標の題", source="ai"),
-            {"id": rid(390), "kind": G.UPDATE, "goal": g["far"], "at": 6, "summary": "手土産の案を 2 つに絞った", "by": "相談"},
+            {"id": AskId(rid(390)), "kind": G.UPDATE, "goal": g["far"], "at": 6, "summary": "手土産の案を 2 つに絞った", "by": "相談"},
             ask(x["work"], 10, company="co-work", title="作業中のタスク"), link(1, 10.5, x["work"], g["far"]),
-            {**ask(x["kid"], 11, company="co-kid", title="子のタスク"), "cause": x["work"]},
+            {**ask(x["kid"], 11, company="co-kid", title="子のタスク"), "cause": AskId(x["work"])},
             ask(x["wait"], 12, company="co-wait", title="入力待ちのタスク"), delivered(rid(391), x["wait"], 13, [CHOOSE], f),
             link(2, 12.5, x["wait"], g["far"]),
             ask(x["done"], 14, company="co-done", title="完了のタスク"), delivered(rid(392), x["done"], 15, []),
-            ask(x["drop"], 16, company="co-drop", title="取り消しのタスク"), {"id": x["drop"], "kind": "withdrawn", "at": 17},
+            ask(x["drop"], 16, company="co-drop", title="取り消しのタスク"), {"id": x[AskId("drop")], "kind": "withdrawn", "at": 17},
             *gone(x["fail"], 18, company="co-fail", title="失敗のタスク"),
             ask(x["solo"], 19, company="co-solo", title="単発の作業中"),
             ask(x["aiask"], 20, company="co-ai", title="AI の目標のタスク"), link(3, 20.5, x["aiask"], g["ai"]),

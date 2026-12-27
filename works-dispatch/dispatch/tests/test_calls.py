@@ -13,6 +13,7 @@ import tempfile
 import typing
 import unittest
 
+from taskcore.ids import AskId, PaneId, SessionId
 from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from .gitworld import git
@@ -150,7 +151,7 @@ class Fields(unittest.TestCase):
     def test_auto_department_name_and_branch(self) -> None:
         tool = tool_of("Spread_Plugins.v2", title="全アカウントに配る")
         self.assertEqual(tools.auto_name("配布", tool), "配布：全アカウントに配る")
-        self.assertEqual(tools.auto_branch(tool, "20261017-010203-a1b2c3"), "work/spread-plugins-v2-a1b2c3")
+        self.assertEqual(tools.auto_branch(tool, AskId("20261017-010203-a1b2c3")), "work/spread-plugins-v2-a1b2c3")
 
     def test_leftover_tool_places_are_those_whose_run_is_gone(self) -> None:
         def t(name: str) -> str:
@@ -337,7 +338,7 @@ class Call(CallStage, FlowWorld):
         """会社の形のツールが片づかなかった仕事を、会社のルートから回す（部署を立てる道は task）。"""
         company = calls.Company.read(self.src, tree.read_info(self.src, os.path.dirname(self.cfg), self.g))
         tool = company.shape["roles"]["配布"]["tools"][0]
-        return calls.hand_over(company, calls.Request("配布", tool["name"], {}), calls.Miss(tool, 1, "", "20261017-010203-a1b2c3"),
+        return calls.hand_over(company, calls.Request("配布", tool["name"], {}), calls.Miss(tool, 1, "", AskId("20261017-010203-a1b2c3")),
                                autoask.AutoAsk(a, self.ports, task), calls.Origin(cwd=self.src))
 
     def test_bad_input_stops_before_running(self) -> None:
@@ -501,7 +502,7 @@ class Call(CallStage, FlowWorld):
         self.assertEqual((party(row["from"])["name"], row["cause"]), ("窓口", "20261029-005748-29e7fd"))
 
     def test_a_handed_boss_falls_back_to_the_parent_asks_boss_then_the_desk(self) -> None:
-        parent: RowParty = {"name": "窓口", "session": "s0", "account": "a0", "pane": "w1:p1", "inbox": InboxDir("/in")}
+        parent: RowParty = {"name": "窓口", "session": SessionId("s0"), "account": "a0", "pane": PaneId("w1:p1"), "inbox": InboxDir("/in")}
         desk: dict[str, str | None] = {"boss": "タスク番号", "boss-inbox": "/desk"}
         self.assertEqual(askboss.lent_boss({"ask": "x", "boss": "依頼元", "boss-inbox": "/b"}, parent, lambda: desk),
                          {"boss": "依頼元", "boss-inbox": "/b"})

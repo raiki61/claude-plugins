@@ -12,23 +12,24 @@ from taskcore import ledger, states
 from taskcore.ledger import OLD_STATE_WORDS, STATES
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import LedgerView, Node, Tally, TaskView
     from taskcore.wordtypes import TaskState
 
 When = typing.Callable[[typing.Optional[float]], str]   # 時刻 → 日時の字（呼ぶ側が渡す）
 
 
-def _forwarded_kids(tasks: Mapping[str, TaskView], t: TaskView) -> list[str]:
+def _forwarded_kids(tasks: Mapping[AskId, TaskView], t: TaskView) -> list[AskId]:
     """t の子のうち、回した先（forwarded の線）の番号の並び（逆順。stack に積んで元の順に取り出す）。"""
     return [c for c in reversed(t["children"]) if tasks[c]["parent_by"] == "forwarded"]
 
 
-def _walk_open(tasks: Mapping[str, TaskView], stack: list[str], ahead: Callable[[TaskView], list[str]],
-               collect: Callable[[TaskView, list[str]], None] | None = None) -> list[str]:
+def _walk_open(tasks: Mapping[AskId, TaskView], stack: list[AskId], ahead: Callable[[TaskView], list[AskId]],
+               collect: Callable[[TaskView, list[AskId]], None] | None = None) -> list[AskId]:
     """stack の番号から ahead(t) の先へたどり、自分がまだ終わっていないタスクの番号の並びを返す（開いた物の先へは進まない）。
     終わった物ごとに collect(t, out) を呼ぶ（out に足せる）。"""
-    out: list[str] = []
-    seen: set[str] = set()
+    out: list[AskId] = []
+    seen: set[AskId] = set()
     while stack:
         j = stack.pop()
         if j in seen:
@@ -44,42 +45,42 @@ def _walk_open(tasks: Mapping[str, TaskView], stack: list[str], ahead: Callable[
     return out
 
 
-def forwarded_open(view: LedgerView, i: str) -> list[str]:
+def forwarded_open(view: LedgerView, i: AskId) -> list[AskId]:
     """回した先（forwarded の線）だけをたどって、i から続くタスクのうち、自分がまだ終わっていない物の番号の並び（i 自身が終わって
     いなければ [i]）。足し（--note）を、回して閉じたタスクから今動いている先へ回すのに使う。"""
     tasks = view["tasks"]
     if i not in tasks:
         return []
 
-    def ahead(t: TaskView) -> list[str]:
+    def ahead(t: TaskView) -> list[AskId]:
         return _forwarded_kids(tasks, t)
     return _walk_open(tasks, [i], ahead)
 
 
-def awaited(view: LedgerView, i: str) -> list[str]:
+def awaited(view: LedgerView, i: AskId) -> list[AskId]:
     """i の答えがまだ出ていないか。i から、回した先（forwarded の線）と、結果報告の未解決の質問の担当者のタスク（続き）だけを先へたどり、
     自分がまだ終わっていないタスクと、担当者に書かれた閉じていないリマインダーの番号の並びを返す（無ければ空。i を知らなければ空）。子のタスク（cause）はたどらない。受けた部署が
     タスクの途中で出した別の仕事で、i の答えを待つ物ではない（開いているか〔open〕は子もたどるので、持ち主への中継のようにタスクを受けたまま
     別のタスクを出し続ける部署の先では、いつまでも閉じない。2026-10-19 の my_notes のタスク 22e6bf）。"""
     tasks = view["tasks"]
 
-    def open_reminders(t: TaskView, out: list[str]) -> None:
+    def open_reminders(t: TaskView, out: list[AskId]) -> None:
         out += [r for r in t["reminders"] if not view["reminders"][r]["closed"] and r not in out]
 
-    def ahead(t: TaskView) -> list[str]:
+    def ahead(t: TaskView) -> list[AskId]:
         return _forwarded_kids(tasks, t) + list(reversed(t["follows"]))
     return _walk_open(tasks, [i] if i in tasks else [], ahead, open_reminders)
 
 
-def select(view: LedgerView, top: str | None = None, everything: bool = False) -> list[Node]:
+def select(view: LedgerView, top: AskId | None = None, everything: bool = False) -> list[Node]:
     """見せるタスクの木 [{"task", "kids", "follows", "reminders"}]。top を渡せばそのタスクから下だけ。everything でなければ、開いているブランチと
     閉じていないリマインダーの続きだけ。reminders は続きのリマインダー（remind.project の物）の並び。"""
     tasks, rems = view["tasks"], view["reminders"]
 
-    def keep(i: str) -> bool:
+    def keep(i: AskId) -> bool:
         return everything or tasks[i]["open"]
 
-    def node(i: str, seen: set[str]) -> Node:
+    def node(i: AskId, seen: set[AskId]) -> Node:
         seen = seen | {i}
         t = tasks[i]
         kids = [node(c, seen) for c in sorted(t["children"], key=lambda c: tasks[c]["created"] or 0) if keep(c) and c not in seen]
@@ -97,7 +98,7 @@ def state_of(word: str) -> TaskState | None:
     return next((k for k, v in STATES.items() if word in (k, v[0])), OLD_STATE_WORDS.get(word))
 
 
-def scope(view: LedgerView, top: str | None = None, to: str | None = None) -> list[str]:
+def scope(view: LedgerView, top: AskId | None = None, to: str | None = None) -> list[AskId]:
     """数えるタスク番号の並び。top を渡せばそのタスクと、子をたどった下のタスクだけ。to を渡せば宛先の部署の名前・会社の名前・
     「会社/名前」のどれかが to と同じ物だけ。"""
     tasks = view["tasks"]
@@ -119,14 +120,14 @@ def scope(view: LedgerView, top: str | None = None, to: str | None = None) -> li
     return ids
 
 
-def flat(view: LedgerView, ids: Iterable[str], states: Container[str]) -> list[Node]:
+def flat(view: LedgerView, ids: Iterable[AskId], states: Container[str]) -> list[Node]:
     """絞り込みの見せ方: ids のうち状態が states に入るタスクを、木にせず、更新の古い順（動きの無い間の長い順）に並べた forest。"""
     tasks = view["tasks"]
     keep = [i for i in ids if tasks[i]["state"] in states]
     return [{"task": tasks[i], "kids": [], "follows": [], "reminders": []} for i in sorted(keep, key=lambda i: tasks[i]["updated"] or 0)]
 
 
-def tally(view: LedgerView, ids: Sequence[str], now: float) -> Tally:
+def tally(view: LedgerView, ids: Sequence[AskId], now: float) -> Tally:
     """ids のタスクの数え: 状態ごとの件数・完了の割合（完了 ÷ 失敗を除いた全件。分母が 0 なら None）・開いているタスク（自分が順番待ち・
     動いている・回答待ち）のうち更新のいちばん古い物と、その更新から now までの秒。"""
     tasks = view["tasks"]
@@ -244,7 +245,7 @@ def _title(t: TaskView) -> str:
     return html.escape(t["title"] or "（題なし）")
 
 
-def _extra(n: Node, tasks: Mapping[str, TaskView]) -> str:
+def _extra(n: Node, tasks: Mapping[AskId, TaskView]) -> str:
     """木の 1 つのタスク n の下に足す行（回答待ちの訳・続きのタスク・続きのリマインダー）の HTML。"""
     t = n["task"]
     extra = ""

@@ -33,6 +33,7 @@ from nodes import deliver
 from taskcore import claim as claim_rules
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import types
     from apitypes import ApiAnswer, ClaimStamp
@@ -95,7 +96,7 @@ class Book:
         return api_core.Core(None, boardview.inbox_for(starts, self.git.common_dir), now=self.clock, env=self.env)
 
 
-def _stamp(ask_id: str, lease: Lease) -> str:
+def _stamp(ask_id: AskId, lease: Lease) -> str:
     stamp: ClaimStamp = {"ask": ask_id, "claimant": lease["claimant"], "fence": lease["fence"], "until": lease["lease_expires_at"]}
     return json.dumps(stamp, ensure_ascii=False)
 
@@ -105,7 +106,7 @@ def _me(name: str) -> api_core.Taker:
     return api_core.Taker(api_core.LOCAL, name, via=None)
 
 
-def held_text(ask_id: str, lease: Lease | None) -> str:
+def held_text(ask_id: AskId, lease: Lease | None) -> str:
     """ほかの取り手が持つときの訳の文。"""
     who = (lease["claimant"] if lease else None) or "ほかの取り手"
     text = (f"タスク番号 {ask_id} はほかの取り手 {who} が取っている（同じタスクに会話を 2 本立てない。取り手が落ちていれば、"
@@ -116,7 +117,7 @@ def held_text(ask_id: str, lease: Lease | None) -> str:
     return text + "）"
 
 
-def take(ask_id: str | None, source: str | None, branch: str | None, book: Book) -> Claimed:
+def take(ask_id: AskId | None, source: str | None, branch: str | None, book: Book) -> Claimed:
     """タスク ask_id を、clone source のブランチ branch の部署が、台帳 book（Book）で取る。
     返すのは Taken・Held・Skipped のどれか。
     取り手が決まらない・タスクがログに無い（404）・閉じている・割り当てがほかの者（403）・錠やログを読めないときは Skipped（取らずに
@@ -149,7 +150,7 @@ def release(stamp: str, book: Book) -> str | None:
     return None if code == 200 else f"取ったタスクの取り（claim）を外せなかった（{code} {got.get('reason')}）"
 
 
-def _read_stamp(raw: str, ask: str | None) -> tuple[str, str, int, float] | None:
+def _read_stamp(raw: str, ask: AskId | None) -> tuple[AskId, str, int, float] | None:
     """属性の値 raw の (タスク番号, 取り手, fence, 期限)。読めないか、今のタスク ask の物でなければ None。"""
     try:
         mine: ClaimStamp = json.loads(raw)
@@ -161,7 +162,7 @@ def _read_stamp(raw: str, ask: str | None) -> tuple[str, str, int, float] | None
     return ask_id, full, fence, until
 
 
-def _renew(core: api_core.Core, ask_id: str, name: str, fence: int) -> tuple[int, ApiAnswer]:
+def _renew(core: api_core.Core, ask_id: AskId, name: str, fence: int) -> tuple[int, ApiAnswer]:
     """lease を延ばし、期限が切れたか取り直されていれば取り直す。(終了の番号, 答え)。"""
     code, got = core.claim("renew", ask_id, _me(name), TTL, fence)
     if code != 200 and got.get("reason") in ("not_holder", "stale"):

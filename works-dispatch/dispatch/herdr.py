@@ -38,6 +38,7 @@ from herdr_call import HerdrError
 from kit import cmdrun
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from kit.cmdrun import Runner
     from porttypes import AgentStatus, Opened, Pane, PaneAgent, Place, Proc, PromptEnd, RemovedPlace, Workspace
@@ -146,18 +147,18 @@ def _spawn(argv: Sequence[str]) -> None:
                      start_new_session=True)
 
 
-def report_activity(pane: str, text: str, ttl_ms: int, spawn: Callable[[Sequence[str]], object] = _spawn) -> None:
+def report_activity(pane: PaneId, text: str, ttl_ms: int, spawn: Callable[[Sequence[str]], object] = _spawn) -> None:
     """ペインのサイドバーの印 $act に text を送る。終わりを待たずに手放す（フックから呼ぶので、ツールの呼び出しを待たせない）。"""
     spawn(["herdr", "pane", "report-metadata", pane, "--source", "claude-activity",
            "--ttl-ms", str(ttl_ms), "--token", f"act={text}"])
 
 
-def run(pane: str, command: str, runner: Runner = _default_runner) -> None:
+def run(pane: PaneId, command: str, runner: Runner = _default_runner) -> None:
     """ペインのシェルにコマンドを打ち込み、Enter まで送る。書く口その 1。"""
     herdr_call.call(["herdr", "pane", "run", pane, command], runner, quiet_ok=True)
 
 
-def rename_pane(pane: str, label: str, runner: Runner = _default_runner) -> None:
+def rename_pane(pane: PaneId, label: str, runner: Runner = _default_runner) -> None:
     """ペインに名前（label）を付ける。書く口。名前は 1 つの argv で渡す（herdr は残りの引数を空白でつなぐが、1 つなら字のまま）。"""
     herdr_call.call(["herdr", "pane", "rename", pane, label], runner)
 
@@ -177,7 +178,7 @@ class PaneFace:
     clear_tokens: Sequence[str] = ()
 
 
-def report_pane_metadata(pane: str, source: str, face: PaneFace, runner: Runner = _default_runner) -> None:
+def report_pane_metadata(pane: PaneId, source: str, face: PaneFace, runner: Runner = _default_runner) -> None:
     """ペインの見せ方 face（PaneFace。--display-agent・--title・--token 名=値）を、出どころ source の分として付ける。書く口。
     herdr は出どころごとに値を持ち、同じ出どころで打ち直すと置き換わる。値が None の表示名・題名と、clear_tokens の札は消す
     （正本から消えた物を表示に残さない。何度打っても同じ結果）。成功しても何も出さない（2026-10-16 に herdr 0.9.3 で見た。
@@ -203,7 +204,7 @@ def report_workspace_metadata(workspace: str, source: str, tokens: Mapping[str, 
     _report(argv, tokens, clear_tokens, runner)
 
 
-def read(pane: str, lines: int, runner: Runner = _default_runner, ansi: bool = False) -> str:
+def read(pane: PaneId, lines: int, runner: Runner = _default_runner, ansi: bool = False) -> str:
     """ペインの画面の終わりの lines 行（読むだけ。起動できなかった訳を報告に添えるのに使う）。JSON でなく画面の字のまま返る
     （2026-10-16 に herdr 0.9.3 で見た）。ansi なら色と薄字の制御の字（SGR）を付けたまま返す（claudex.typed が薄字を見分ける）。"""
     argv = ["herdr", "pane", "read", pane, "--lines", str(lines)] + (["--ansi"] if ansi else [])
@@ -222,32 +223,32 @@ def _argv(proc: RawProcess, read_argv: ReadArgv) -> list[str]:
     return read_argv(proc.get("pid"))
 
 
-def _process_info(pane: str, runner: Runner) -> ProcessInfo:
+def _process_info(pane: PaneId, runner: Runner) -> ProcessInfo:
     """herdr pane process-info の process_info（無ければ {}）。"""
     got: ProcessAnswer = herdr_call.call(["herdr", "pane", "process-info", "--pane", pane], runner)
     return got.get("process_info", {})
 
 
-def foreground(pane: str, runner: Runner = _default_runner, read_argv: ReadArgv | None = None) -> list[str]:
+def foreground(pane: PaneId, runner: Runner = _default_runner, read_argv: ReadArgv | None = None) -> list[str]:
     """ペインの前で動いているプロセスの起動したコマンドの並び（herdr pane process-info の foreground_processes の cmdline。herdr が
     返さなければ herdr_argv.proc_argv で読む）。読む口。"""
     info = _process_info(pane, runner)
     return [p.get("cmdline") or " ".join(_argv(p, read_argv or herdr_argv.proc_argv)) for p in info.get("foreground_processes") or []]
 
 
-def front_processes(pane: str, runner: Runner = _default_runner, read_argv: ReadArgv | None = None) -> list[Proc]:
+def front_processes(pane: PaneId, runner: Runner = _default_runner, read_argv: ReadArgv | None = None) -> list[Proc]:
     """ペインの前で動いているプロセスの並び（herdr pane process-info の foreground_processes を、口の形の {pid, argv} に。argv を
     herdr が返さなければ herdr_argv.proc_argv で読む）。読む口。"""
     info = _process_info(pane, runner)
     return [{"pid": p.get("pid"), "argv": _argv(p, read_argv or herdr_argv.proc_argv)} for p in info.get("foreground_processes") or []]
 
 
-def send_keys(pane: str, *keys: str, runner: Runner = _default_runner) -> None:
+def send_keys(pane: PaneId, *keys: str, runner: Runner = _default_runner) -> None:
     """ペインにキーを送る（herdr pane send-keys。例 ctrl+c・enter）。書く口。"""
     herdr_call.call(["herdr", "pane", "send-keys", pane, *keys], runner, quiet_ok=True)
 
 
-def shell_in_front(pane: str, runner: Runner = _default_runner) -> bool:
+def shell_in_front(pane: PaneId, runner: Runner = _default_runner) -> bool:
     """ペインの前にシェルだけが居るか（起動したコマンドがまだ始まっていない・もう終わった）。"""
     info = _process_info(pane, runner)
     return info.get("foreground_process_group_id") == info.get("shell_pid")
@@ -257,7 +258,7 @@ def shell_in_front(pane: str, runner: Runner = _default_runner) -> bool:
 STARTED: tuple[AgentStatus, ...] = ("working", "idle", "done", "blocked")
 
 
-def wait_ready(pane: str, runner: Runner = _default_runner, pause: Callable[[], object] = lambda: time.sleep(0.5), until: Iterable[AgentStatus] = ()) -> AgentStatus:
+def wait_ready(pane: PaneId, runner: Runner = _default_runner, pause: Callable[[], object] = lambda: time.sleep(0.5), until: Iterable[AgentStatus] = ()) -> AgentStatus:
     """起動した直後に、会話が見つかって入力を待つか、確認の画面（フォルダの信頼・ログインなど）で止まるまで待ち、状態を返す。
     until を渡すと、その状態のどれかを見た所で返す（herdr agent wait --until）。会話が始まったかだけを見る呼び手は STARTED を渡す。渡さないと、
     動き出した会話のターンと裏の処理が終わるまで返らない（2026-12-23 に、--move が窓口を起動した後、新しい会話の手が空くまで 29 分待った）。

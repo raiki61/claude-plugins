@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+from taskcore.ids import SessionId
 import installed
 from deptattrs import Attrs
 import shlex
@@ -78,7 +79,7 @@ class Hook(unittest.TestCase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs["job"]), ("a5b0bc07-bbbb", "8c4a1102"))
         # 書き直した後は、Stop フックがこの会話を部署の会話と見て、結果報告していないタスクを差し戻す
-        self.assertIsNotNone(deliver.stop_verdict({"session_id": "a5b0bc07-bbbb"}, Attrs.of(attrs), 0, "run"))
+        self.assertIsNotNone(deliver.stop_verdict({"session_id": SessionId("a5b0bc07-bbbb")}, Attrs.of(attrs), 0, "run"))
         for source in ("compact", "resume"):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.place, "session_id": f"s-{source}", "source": source})), self.env)
             attrs = self.g.worktree_attrs(self.place)
@@ -207,7 +208,7 @@ class Hook(unittest.TestCase):
         self.assertTrue(self.hooked(role_hook.prompt).startswith(self.OVER))
         self.assertEqual(len(self.sizes(inbox)), 1)
         self.role_text_length(over=False)
-        self.assertIsNotNone(role_hook.changed({"cwd": self.place, "session_id": "s-dept"}, self.env))
+        self.assertIsNotNone(role_hook.changed({"cwd": self.place, "session_id": SessionId("s-dept")}, self.env))
         self.assertEqual(self.sizes(inbox), [])
 
     def test_the_flag_of_a_folded_department_is_dropped_when_read(self) -> None:
@@ -309,7 +310,7 @@ class Hook(unittest.TestCase):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "session_id": "s-new", "source": "clear"})), self.env)
         self.assertEqual(self.g.worktree_attrs(self.src)["session"], "s-new")
         self.assertIn("席はこの会話に引き継いだ", out.getvalue())   # 窓口は空にした後に --desk を打ち直して確かめなくてよい
-        self.assertIsNone(role_hook.changed({"cwd": self.src, "session_id": "s-new"}, self.env))   # 次の発言で役の本文を足し直さない
+        self.assertIsNone(role_hook.changed({"cwd": self.src, "session_id": SessionId("s-new")}, self.env))   # 次の発言で役の本文を足し直さない
 
     def test_only_the_desk_seat_gets_the_head_office_role(self) -> None:
         # 代表の clone で起きた試しの claude -p（名前が無い）や、窓口が動いている間に起きた会話は、窓口として振る舞わない（53d5d1・6be241）
@@ -350,7 +351,7 @@ class Hook(unittest.TestCase):
         with swap(claudex_proc, "running", claudex_proc.running)(lambda pid, *rest: True), contextlib.redirect_stdout(out):
             role_hook.main(io.StringIO(json.dumps({"cwd": copy, "session_id": "s-pr", "source": "startup"})), self.env)
             role_hook.main(io.StringIO(json.dumps({"cwd": copy, "session_id": "s-pr2", "source": "clear"})), self.env)
-            self.assertIsNone(wake_hook.plan({"cwd": copy, "session_id": "s-pr2"}))   # 窓口あてのタスクを待ち受けない
+            self.assertIsNone(wake_hook.plan({"cwd": copy, "session_id": SessionId("s-pr2")}))   # 窓口あてのタスクを待ち受けない
         self.assertNotIn("タスクを配る。", out.getvalue())
         self.assertEqual(self.g.worktree_attrs(copy, copies=True)["session"], "s-desk")   # PR の会話の /clear で席を取らない
         out = io.StringIO()
@@ -434,7 +435,7 @@ class Hook(unittest.TestCase):
         # 役の文のうち版で替わるのはコマンドのパスだけで、前の版のパスは置き場が在る間は今の版に乗り換えて動く。置き場が消えたら今のパスを渡す
         write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "相談"\ninstructions = "持ち主と話す。"\n')
         provision.mark(self.place, self.src, {"role": "相談", "name": "相談", "session": "s1"}, self.g)
-        payload: Payload = {"cwd": self.place, "session_id": "s1"}
+        payload: Payload = {"cwd": self.place, "session_id": SessionId("s1")}
 
         def version(name: str) -> tuple[pathlib.Path, contextlib.AbstractContextManager[object]]:
             script = pathlib.Path(self.src) / "cache" / name / "dispatch" / "dispatch.py"
@@ -459,15 +460,15 @@ class Hook(unittest.TestCase):
         parked = json.dumps([{"id": "c1", "boss": "窓口", "why": "持ち主の答え"}], ensure_ascii=False)
         provision.mark(self.place, self.src, {deliver.PARKED: parked}, self.g)
         self.assertIn("タスク番号 c1", given(role_hook.text_for(self.place, self.env)))
-        self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env))
+        self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": SessionId("s1")}, self.env))
         provision.mark(self.place, self.src, {deliver.PARKED: None}, self.g)
-        self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env))
+        self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": SessionId("s1")}, self.env))
         provision.mark(self.place, self.src, {deliver.PARKED: parked}, self.g)
         write(shape, '[[roles]]\nname = "相談"\ninstructions = "持ち主と話し、タスクは段取りに渡す。"\n')
-        got = role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env)
+        got = role_hook.changed({"cwd": self.place, "session_id": SessionId("s1")}, self.env)
         self.assertTrue(given(got).startswith(role_hook.CHANGED_HEAD), got)   # 役の本文が替われば、保留の行も添えて足し直す
         self.assertIn("タスク番号 c1", given(got))
-        self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env))
+        self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": SessionId("s1")}, self.env))
 
     def test_a_talk_outside_the_departments_of_a_company_gets_how_to_ask_other_companies(self) -> None:
         # 部署でない会話（PR のブランチの会話など）が SendMessage で依頼し、タスク番号のログに依頼元が残らなかった（2026-10-17 の example-app）

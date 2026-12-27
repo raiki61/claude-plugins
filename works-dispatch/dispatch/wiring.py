@@ -26,6 +26,7 @@ from ports import chat, term
 from vendor import login_shell
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import TalkId
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from accounttypes import AccountPlace, Probed
     from talktypes import StoppedShells
@@ -353,23 +354,23 @@ class Ports:
     def caller(self, listed: Sessions) -> chat.CallerTalk:
         """このコマンドを走らせている会話。Claude Code の中から走っていなければ、どちらも None。"""
         from ports import chat_proc
-        return chat.caller(listed, self.env.get("CLAUDE_CODE_SESSION_ID"), chat_proc.ancestors())
+        return chat.caller(listed, chat.session_of(self.env), chat_proc.ancestors())
 
     def caller_pid(self, listed: Sessions) -> int | None:
         """このコマンドを走らせている会話の処理（Claude Code）の番号。一覧に見えなければ None。"""
         from ports import chat_proc
-        return chat.caller_pid(listed, self.env.get("CLAUDE_CODE_SESSION_ID"), chat_proc.ancestors())
+        return chat.caller_pid(listed, chat.session_of(self.env), chat_proc.ancestors())
 
-    def stop_session(self, config_dir: str | None, job: str) -> tuple[bool, str]:
+    def stop_session(self, config_dir: str | None, job: TalkId) -> tuple[bool, str]:
         """そのアカウントの裏の会話を止める（--move が起動し直す前に）。(止まったか, claude の言葉)。"""
         return chat.stop_session(config_dir, job, base_env=self.account_env)
 
-    def stop_shells(self, job: str) -> StoppedShells | None:
+    def stop_shells(self, job: TalkId) -> StoppedShells | None:
         """止めた裏の会話 job が残した裏の Bash を止める（claudex_proc.stop_shells）。会話の Bash の TMPDIR は会話の一時の置き場の中
         （role_hook.put_tmpdir）なので、そのパスの終わりを目印にする（設定のフォルダの書き方〔~・symlink〕の違いを見ない）。"""
         import cleankeep
         from ports import chat_proc
-        return chat_proc.stop_shells(os.path.join(os.sep, "jobs", chat.attach_id(None, job) or job, "tmp", cleankeep.TMPDIR_NAME))
+        return chat_proc.stop_shells(os.path.join(os.sep, "jobs", chat.short_id(job), "tmp", cleankeep.TMPDIR_NAME))
 
     def same_process(self, pid: int | str | None) -> bool:
         """その番号の処理が、このコマンドを走らせている処理の親をたどった中に在るか（claudex_proc.in_process）。"""

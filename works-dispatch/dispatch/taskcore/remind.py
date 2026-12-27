@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping
 from taskcore import states
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import Awaited, LogRow, Reminder, TaskView
 
 REMIND: typing.Final = "remind"             # 立てた（id はリマインダーの番号。text・holder・on・after）
@@ -35,7 +36,7 @@ def stamp(at: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
 
-def _apply(out: dict[str, Reminder], r: LogRow, i: str) -> None:
+def _apply(out: dict[AskId, Reminder], r: LogRow, i: AskId) -> None:
     """リマインダー番号 i の行 r を、集まり out に当てる。"""
     kind = r.get("kind")
     if isinstance(r.get("to"), str):
@@ -50,10 +51,10 @@ def _apply(out: dict[str, Reminder], r: LogRow, i: str) -> None:
         out[i]["closed"] = r.get("at")
 
 
-def project(rows: Iterable[LogRow]) -> dict[str, Reminder]:
+def project(rows: Iterable[LogRow]) -> dict[AskId, Reminder]:
     """行の並びから {タスク番号: リマインダー}。知らせの行（to が字）は、リマインダーの番号を指していれば知らせた印に数える（reminded の
     行を書く前に落ちても、2 度は知らせない）。"""
-    out: dict[str, Reminder] = {}
+    out: dict[AskId, Reminder] = {}
     for r in rows:
         i = r.get("id")
         if i:
@@ -61,7 +62,7 @@ def project(rows: Iterable[LogRow]) -> dict[str, Reminder]:
     return out
 
 
-def came(rem: Reminder, tasks: Mapping[str, TaskView], now: float) -> str | None:
+def came(rem: Reminder, tasks: Mapping[AskId, TaskView], now: float) -> str | None:
     """見る時が来た訳か None。見る日が過ぎたか、待つタスクのどれかが閉じたら来た（どちらか先に来た方）。tasks は ledger.build のタスク。"""
     if rem["closed"]:
         return None

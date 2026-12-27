@@ -11,6 +11,7 @@ import re
 import typing
 import unittest
 
+from taskcore.ids import JobId, SessionId
 from deptattrs import Attrs
 from . import DISPATCH, fakegit  # noqa: F401
 from .company_cases import CompanyHerdr
@@ -49,9 +50,9 @@ class ReorgStage(unittest.TestCase):
         self.office_pane = self.ports.term.open_at(self.src, agent="claude")["pane_id"]
         self.pane = self.ports.term.open_at(self.place, agent="claude")["pane_id"]
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-a"}
-        self.sessions: list[Session] = [{"id": "a", "sessionId": "s-a", "name": "振り分け", "cwd": self.place, "kind": "background",
+        self.sessions: list[Session] = [{"id": JobId("a"), "sessionId": SessionId("s-a"), "name": "振り分け", "cwd": self.place, "kind": "background",
                           "state": "working"},
-                         {"id": "d", "sessionId": "s-desk", "name": "my-notes-31", "cwd": self.src, "kind": "interactive",
+                         {"id": JobId("d"), "sessionId": SessionId("s-desk"), "name": "my-notes-31", "cwd": self.src, "kind": "interactive",
                           "status": "busy"}]
         self.ports.list_sessions = lambda config_dir, include_done=False: list(self.sessions)
         self.ports._cwd = self.place
@@ -129,7 +130,7 @@ class Reorg(ReorgStage):
     def test_seat_puts_the_talk_started_by_hand_in_the_seat_once_the_old_talk_has_ended(self) -> None:
         provision.mark(self.place, self.src, {"job": "a", "launched": "k1", "restart-kept": "k2", "model": "fable", "move-to": "a1"}, self.g)
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-hand"}
-        self.sessions.append({"id": "h", "sessionId": "s-hand", "cwd": self.place, "kind": "interactive", "status": "idle", "pid": 42})
+        self.sessions.append({"id": JobId("h"), "sessionId": SessionId("s-hand"), "cwd": self.place, "kind": "interactive", "status": "idle", "pid": 42})
         rc, out = self.main("--reorg", "--seat")
         self.assertEqual(rc, 2, out)
         self.assertIn("部署の会話（会話 s-a）がまだ動いている", out)
@@ -171,7 +172,7 @@ class Reorg(ReorgStage):
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-desk"}
         for p in self.ports.term._panes:
             if p["pane_id"] == self.office_pane:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         for _ in range(2):   # 2 度目は、本社が今持つ名前と同じ名前を名乗る
             rc, out = self.main("--desk")
             self.assertEqual(rc, 0, out)
@@ -192,7 +193,7 @@ class Reorg(ReorgStage):
         # 本社には持ち主のほかの会話も居る。窓口の会話の印のペインだけに付ける
         for p in self.ports.term._panes:
             if p["pane_id"] == self.office_pane:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         self.ports.term.add_pane(self.ws(self.office_pane), self.src, agent="claude")
         rc, out = self.main("--desk")
         self.assertEqual(rc, 0, out)
@@ -350,7 +351,7 @@ class Reorg(ReorgStage):
         self.assertEqual((attrs.get("launched"), attrs.get(wakenames.LAUNCHING)), ("k1", None))
         rc, out = self.main("--desk")   # 同じ会話が打ち直しても残す
         self.assertEqual(self.g.worktree_attrs(self.src).get("launched"), "k1")
-        self.sessions[1]["sessionId"] = "s-hand"   # 持ち主が手で起動した会話
+        self.sessions[1]["sessionId"] = SessionId("s-hand")   # 持ち主が手で起動した会話
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-hand"}
         rc, out = self.main("--desk")
         self.assertEqual(rc, 0, out)
@@ -429,7 +430,7 @@ class AutoDesk(ReorgStage):
 
         cases: tuple[tuple[str, Callable[[], object], str, bool], ...] = (("試しや裏の処理（kind が interactive でない）", lambda: self.sessions[1].update({"kind": "background"}), "持ち主と話す会話でない", False),
                  ("ほかの持ち主の会話も本社に居る",
-                  lambda: self.sessions.append({"id": "o", "sessionId": "s-other", "name": "my-notes-9f", "cwd": self.src,
+                  lambda: self.sessions.append({"id": JobId("o"), "sessionId": SessionId("s-other"), "name": "my-notes-9f", "cwd": self.src,
                                                 "kind": "interactive", "status": "idle"}), "my-notes-9f", True),
                  ("前の窓口の会話が動いている", running_desk, "窓口 相談 の会話（処理 777）が動いている", False))
         for what, arrange, said, hint in cases:

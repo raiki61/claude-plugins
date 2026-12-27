@@ -7,6 +7,7 @@ import pathlib
 import tempfile
 import typing
 import unittest
+from taskcore.ids import AskId
 from taskcore.logs import InboxDir
 import boardsnap
 import boardview
@@ -38,7 +39,7 @@ class Inbox(unittest.TestCase):
                 delivered(rid(991), x["done"], NOW - 4 * H, [], file=f + "d.md"),
                 ask(x["wait"], NOW - 3 * H, title="待ち"), delivered(rid(992), x["wait"], NOW - 2 * H, [CHOOSE], file=f + "q.md"),
                 ask(x["work"], NOW - 3 * H, title="作業中"),
-                ask(x["drop"], NOW - 3 * H, title="取り消し"), {"id": x["drop"], "kind": "withdrawn", "at": NOW - 2 * H},
+                ask(x["drop"], NOW - 3 * H, title="取り消し"), {"id": AskId(x["drop"]), "kind": "withdrawn", "at": NOW - 2 * H},
                 ask(x["goal"], NOW - 3 * H, title="目標の下"), link(1, NOW - 3 * H, x["goal"], G2),
                 delivered(rid(993), x["goal"], NOW - H, [])]
         texts: dict[str | None, str] = {f + "d.md": '+++\ntitle = "x"\n+++\n## 結論\n\n- お知らせの受信箱を作った。\n- 2 行目\n\n## 決め手\nhttps://example.com/\n',
@@ -169,7 +170,7 @@ class SnapshotText(unittest.TestCase):
 
     def test_unknown_receipts_paths_and_unreadable_files_are_none(self) -> None:
         for key in (B, "ffffff", "", "../secret.md", str(self.secret), "a.md"):
-            self.assertIsNone(self.snap.text(key), key)
+            self.assertIsNone(self.snap.text(AskId(key)), key)
 
     def test_a_new_delivery_is_served_by_the_same_snapshot(self) -> None:
         d2 = self.inbox / "d2.md"

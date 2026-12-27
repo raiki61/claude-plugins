@@ -12,6 +12,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId, PaneId, SessionId
 from gitcore import GitDir
 from deptattrs import Attrs
 import askflow
@@ -91,7 +92,7 @@ class WakeFlowQueue(FlowBase):
         self.listen("調べ", self.dept_place(), owner=dead_pid())
         real = convos.live_window
 
-        def handed_meanwhile(dept: SeenDept, ports: Ports) -> str | None:
+        def handed_meanwhile(dept: SeenDept, ports: Ports) -> PaneId | None:
             provision.mark(self.place, self.src, {"ask": "a1", "boss": "段取り"}, self.g)
             return real(dept, ports)
         with swap(convos, "live_window", convos.live_window)(handed_meanwhile):
@@ -335,7 +336,7 @@ class WakeFlowQueue(FlowBase):
     def test_withdraw_closes_an_ask_whose_worktree_is_gone_and_stops_on_an_unknown_one(self) -> None:
         # 10-16 の 75aeee: 宛先の作業場が結果報告せずに消えた
         gone = str(pathlib.Path(self.root) / "gone")
-        i = "20261016-103911-aaaaaa"
+        i = AskId("20261016-103911-aaaaaa")
         deliver.log(self.inbox, {"id": i, "kind": "ask", "at": 1, "status": "sent", "file": None,
                                  "from": {"name": "desk", "place": self.src}, "to": {"name": "点検", "path": gone}})
         rc, out = self.main(self.src, "--withdraw", i)
@@ -614,7 +615,7 @@ class WakeFlowQueue(FlowBase):
         (item,) = self.queued()
         self.assertIn(item["id"], self.expect(0, self.src, "--note", "a0", "--text", "範囲に B も足す"))
         self.assertEqual([r["ask"] for r in self.logged("note")], [item["id"]])
-        deliver.log(self.inbox, {"id": "f", "kind": "deliver", "ask": item["id"], "at": 9e9, "status": "sent"})
+        deliver.log(self.inbox, {"id": AskId("f"), "kind": "deliver", "ask": item["id"], "at": 9e9, "status": "sent"})
         self.assertIn("a0", self.expect(2, self.src, "--note", "a0", "--text", "まだ足す"))
         self.assertEqual(len(self.logged("note")), 1)   # 止めた足しは置かない
 
@@ -699,8 +700,8 @@ class WakeFlowQueue(FlowBase):
     def test_deliver_for_refuses_a_number_another_department_forwarded_and_an_unknown_one(self) -> None:
         # ほかの部署が回した行の番号は渡せない（その部署の依頼元へ届く。タスク番号 b54685）
         _, summary = self.forwarded_by_the_desk()
-        deliver.log(self.inbox, {"id": "f0", "kind": "forwarded", "child": "f1", "from": {"name": "窓口2", "place": "/elsewhere"},
-                                 "boss": {"name": "社長室", "session": "s-boss", "inbox": self.inbox}})
+        deliver.log(self.inbox, {"id": AskId("f0"), "kind": "forwarded", "child": AskId("f1"), "from": {"name": "窓口2", "place": "/elsewhere"},
+                                 "boss": {"name": "社長室", "session": SessionId("s-boss"), "inbox": self.inbox}})
         self.refused_for(summary, "f1", "f1", "desk", "窓口2")   # 渡したタスク番号・この部署・回した部署
         self.refused_for(summary, "nope", "nope")
 
@@ -713,18 +714,18 @@ class WakeFlowQueue(FlowBase):
 
     def relay_reason(self, session: str = "s-desk") -> str | None:
         """本社の会話 session のターンの終わりに、返す務めで差し戻す訳（差し戻さなければ None）。"""
-        return stops.relay_reason({"session_id": session}, self.src, Attrs.of(self.g.worktree_attrs(self.src)), os.path.join(self.root, "stop-tmp"))
+        return stops.relay_reason({"session_id": SessionId(session)}, self.src, Attrs.of(self.g.worktree_attrs(self.src)), os.path.join(self.root, "stop-tmp"))
 
     def report_of(self, child: str) -> None:
-        deliver.log(self.inbox, {"id": "d1", "kind": "deliver", "ask": child, "at": 9e9, "status": "sent", "from": {"name": "調べ"}})
+        deliver.log(self.inbox, {"id": AskId("d1"), "kind": "deliver", "ask": AskId(child), "at": 9e9, "status": "sent", "from": {"name": "調べ"}})
 
     def test_a_forwarders_relay_is_not_owed_until_the_child_reports_and_the_report_says_how_to_return_it(self) -> None:
         child, _ = self.forwarded_by_the_desk()
         self.assertEqual((self.owed(), self.relay_reason()), ([], None))
-        hint = relays.relay_hint(self.inbox, child)   # 回した先の結果報告の 1 行に付く、回した元と依頼元と返し方
+        hint = relays.relay_hint(self.inbox, AskId(child))   # 回した先の結果報告の 1 行に付く、回した元と依頼元と返し方
         for part in ("a0", "社長室", "--for a0"):
             self.assertIn(part, hint)
-        self.assertEqual(relays.relay_hint(self.inbox, "a0"), "")   # 回した先でないタスクには付けない
+        self.assertEqual(relays.relay_hint(self.inbox, AskId("a0")), "")   # 回した先でないタスクには付けない
 
     def test_a_forwarders_relay_is_owed_from_the_childs_report_until_it_is_returned_with_for(self) -> None:
         child, summary = self.forwarded_by_the_desk()
@@ -743,7 +744,7 @@ class WakeFlowQueue(FlowBase):
         # 受けた後でも、子の行に残した依頼元（cause_boss）へ届く（my_notes のタスク 20261019-005554-1f3389）。元の番号でも、子の番号でも引ける
         self.desk_holding(**{"boss-session": "s-boss"})
         # a0 はこの部署が受けたタスク（ログのタスクの行の宛先がこの部署）。受けたタスクでも、子を回した元の番号は --for に渡せる
-        deliver.log(self.inbox, {"id": "a0", "kind": "ask", "cause": None, "from": {"name": "社長室", "place": "/elsewhere"},
+        deliver.log(self.inbox, {"id": AskId("a0"), "kind": "ask", "cause": None, "from": {"name": "社長室", "place": "/elsewhere"},
                                  "to": {"name": "desk"}})
         self.expect(0, self.src, "--ask", "調べ", "--text", "未解決の質問を調べて")
         (row,) = [r for r in self.logged("ask") if r.get("cause") == "a0"]
@@ -759,9 +760,9 @@ class WakeFlowQueue(FlowBase):
         # の 481db2 は、届け先が割り振り自身に決まった）。誰が閉じたかも出す
         self.desk_holding(**{"ask": "a1", "delivered": "a0", "boss": "持ち主", "boss-session": "s-owner"})
         summary = summary_file(self.root, GOOD)
-        deliver.log(self.inbox, {"id": "c9", "kind": "ask", "cause": "a9", "from": {"name": "点検", "place": "/elsewhere"},
-                                 "to": {"name": "desk"}, "cause_boss": {"name": "desk", "session": "s-desk", "inbox": self.inbox}})
-        deliver.log(self.inbox, {"id": "d9", "kind": "deliver", "ask": "c9", "status": "sent", "from": {"name": "desk：c9"}})
+        deliver.log(self.inbox, {"id": AskId("c9"), "kind": "ask", "cause": AskId("a9"), "from": {"name": "点検", "place": "/elsewhere"},
+                                 "to": {"name": "desk"}, "cause_boss": {"name": "desk", "session": SessionId("s-desk"), "inbox": self.inbox}})
+        deliver.log(self.inbox, {"id": AskId("d9"), "kind": "deliver", "ask": AskId("c9"), "status": "sent", "from": {"name": "desk：c9"}})
         self.refused_for(summary, "c9", "c9", "desk", "点検", "desk：c9", "d9")   # 渡した番号・この部署・回した部署・閉じた部署とその結果報告
         out = self.refused_for(summary, "a9", "a9", "desk", "点検")
         self.assertNotIn("desk：c9", out)   # a9 には結果報告の行が無い（閉じた部署を出さない）
@@ -769,18 +770,18 @@ class WakeFlowQueue(FlowBase):
     def test_a_child_ask_without_cause_boss_finds_the_asker_in_the_original_asks_row(self) -> None:
         # cause_boss を書く前の版の行: 元のタスクの行（依頼元の受信箱のログに在る）の from と本文の置き場から依頼元を組み立てる
         theirs = os.path.join("/x", "other", ".git", "company", "inbox")
-        rows: list[LogRow] = [{"kind": "ask", "id": "a0", "file": os.path.join(theirs, "a0-ask.md"), "cause": None,
-                 "from": {"name": "fc", "session": "s-fc", "account": "p1", "place": "/x/other"}},
-                {"kind": "ask", "id": "c1", "cause": "a0", "file": "/y/.git/company/inbox/c1-ask.md", "from": {"name": "調べもの"}}]
+        rows: list[LogRow] = [{"kind": "ask", "id": AskId("a0"), "file": os.path.join(theirs, "a0-ask.md"), "cause": None,
+                 "from": {"name": "fc", "session": SessionId("s-fc"), "account": "p1", "place": "/x/other"}},
+                {"kind": "ask", "id": AskId("c1"), "cause": AskId("a0"), "file": "/y/.git/company/inbox/c1-ask.md", "from": {"name": "調べもの"}}]
         for key in ("a0", "c1"):
-            got = deliver_find.caused_ask(rows, key)
+            got = deliver_find.caused_ask(rows, AskId(key))
             self.assertEqual((given(got)["id"], given(got)["boss"]["name"], given(got)["boss"]["session"], given(got)["boss"]["inbox"]), ("a0", "fc", "s-fc", theirs))
-        self.assertIsNone(deliver_find.caused_ask(rows, "nope"))
+        self.assertIsNone(deliver_find.caused_ask(rows, AskId("nope")))
         # 子が回した孫の行（cause が子）と、--take で回し直した子の行（cause が回し直した部署のタスク）が後に在っても、子の最初の行で引く
-        later: list[LogRow] = rows + [{"kind": "ask", "id": "g1", "cause": "c1", "cause_boss": {"name": "調べもの"}},
-                        {"kind": "ask", "id": "c1", "cause": "b9", "cause_boss": {"name": "ほか"}}]
-        self.assertEqual(given(deliver_find.caused_ask(later, "c1"))["id"], "a0")
-        self.assertIsNone(deliver_find.caused_ask(rows[1:], "c1"))   # 元のタスクの行が読めなければ引けない
+        later: list[LogRow] = rows + [{"kind": "ask", "id": AskId("g1"), "cause": AskId("c1"), "cause_boss": {"name": "調べもの"}},
+                        {"kind": "ask", "id": AskId("c1"), "cause": AskId("b9"), "cause_boss": {"name": "ほか"}}]
+        self.assertEqual(given(deliver_find.caused_ask(later, AskId("c1")))["id"], "a0")
+        self.assertIsNone(deliver_find.caused_ask(rows[1:], AskId("c1")))   # 元のタスクの行が読めなければ引けない
 
     def test_a_machine_role_cannot_be_asked(self) -> None:
         self.shape('[[roles]]\nname = "配布"\nmachine = true\n')
@@ -814,8 +815,8 @@ class WakeFlowQueue(FlowBase):
         rc, out = self.main(self.src, "--note", ask, "--text", "B も見る")
         self.assertEqual(rc, 0, out)
         (sent,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note" and isinstance(r.get("to"), dict)]
-        deliver.log(self.inbox, {"id": "n-other", "kind": "note", "ask": "other", "status": "noticed", "to": {"wake": "co/x"}})
-        deliver.log(self.inbox, wake.notice("co/x", wake.NOTE, wake.Letter("n-other", None, "ほかのタスクへの足し"), 1))
+        deliver.log(self.inbox, {"id": AskId("n-other"), "kind": "note", "ask": AskId("other"), "status": "noticed", "to": {"wake": "co/x"}})
+        deliver.log(self.inbox, wake.notice("co/x", wake.NOTE, wake.Letter(AskId("n-other"), None, "ほかのタスクへの足し"), 1))
         for dry in (["--dry-run"], []):
             rc, out = self.main(self.place, "--deliver", summary, *dry)
             self.assertEqual(rc, 2, out)
@@ -833,7 +834,7 @@ class WakeFlowQueue(FlowBase):
         summary = self.ask_then_summary(GOOD)
         provision.mark(self.place, self.src, {"boss": "my-notes-d7"}, self.g)
         to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "段取り")
-        wakemark.claim(wakemark.Seat(self.inbox, self.g.admin_dir(self.src), [to], "s-desk", os.getpid()), "t", time.time())
+        wakemark.claim(wakemark.Seat(self.inbox, self.g.admin_dir(self.src), [to], SessionId("s-desk"), os.getpid()), "t", time.time())
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])

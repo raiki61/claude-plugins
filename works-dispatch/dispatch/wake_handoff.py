@@ -30,6 +30,7 @@ import wake_move
 from nodes import batch, deliver, land, landqueue, landrebase, provision, role, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import JobId
     import types
     from collections.abc import Callable, Mapping
 
@@ -55,7 +56,7 @@ if typing.TYPE_CHECKING:
 EMPTY_STARTS = ("startup", "clear")
 
 
-def unready(payload: Payload, job: str | None, read: Callable[[str], bytes] | None = None, bare: bool = False) -> bool:
+def unready(payload: Payload, job: JobId | None, read: Callable[[str], bytes] | None = None, bare: bool = False) -> bool:
     """裏の会話（job が在る。claude --bg）がまだ最初の文を受けていないか: 起動したばかり（SessionStart の startup）で、会話の記録の
     ファイル（transcript_path）がまだ無いか、人の文の行（"type":"user"）がまだ無い。記録のファイルは最初の文を受けたときにでき、
     頭に会話の名前などの行を書いてから文の行を書く（文の行の前に待ち明けると、unseen がタスク番号を見つけられずに渡し直す）。

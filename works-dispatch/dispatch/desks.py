@@ -35,6 +35,7 @@ import wakenames
 from nodes import deliver, launch, role
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     import argparse
     from companytypes import Company, Shape
     from porttypes import Sessions
@@ -91,7 +92,7 @@ class Caller:
     会話の処理の番号（pid）。"""
     account: str | None
     talk_name: str | None
-    session: str | None
+    session: SessionId | None
     pid: int | None
 
 

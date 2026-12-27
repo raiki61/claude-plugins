@@ -37,6 +37,7 @@ import deliver_target
 from nodes import deliver, role, tools, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import argparse
     from asktypes import StartDept
@@ -99,7 +100,7 @@ class Miss:
     tool: Tool
     code: int
     tail: str
-    ask_id: str
+    ask_id: AskId
 
 
 def tool_env() -> dict[str, str]:
@@ -202,7 +203,7 @@ def invoke(company: Company, req: Request, asks: autoask.AutoAsk, origin: Origin
             f"ツール {req} は片づかなかった（終了の値 {code}）が、空打ち（入力の {DRY_RUN} が true）なので AI に回さない"]
     out_tail = tools.tail(both)
     again = rerun_of(inbox, cwd, req, asks) if origin.boss is None else None
-    ask_id = "" if again else deliver.new_id(ports.now())
+    ask_id = deliver.new_id(ports.now())
     tied: LogRow = {"rerun_of": again} if again else {"ask": ask_id}
     deliver.log(inbox, {"kind": "miss", **req.fields(), "code": code, "tail": out_tail, "at": ports.now(), **tied})
     if again:
@@ -212,7 +213,7 @@ def invoke(company: Company, req: Request, asks: autoask.AutoAsk, origin: Origin
     return hand_over(company, req, Miss(tool, code, out_tail, ask_id), asks, dataclasses.replace(origin, cwd=cwd))
 
 
-def rerun_of(inbox: InboxDir, cwd: str, req: Request, asks: autoask.AutoAsk) -> str | None:
+def rerun_of(inbox: InboxDir, cwd: str, req: Request, asks: autoask.AutoAsk) -> AskId | None:
     """打った場所 cwd が受けている、まだ結果報告していないタスク（ログの cause と同じ物）が、呼び req が片づかずに回ったタスク
     （外れの行の ask がその番号で、role・tool・input が同じ）なら、その番号。でなければ None。入力は JSON の値で比べる（鍵の順は見ない）。"""
     held = askboss.cause_of(asks.args, cwd, asks.ports)

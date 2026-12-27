@@ -12,6 +12,7 @@ import typing
 from taskcore.questions import OWNER_KEYS, SEVERITIES, SEVERITY_DEFAULT
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from collections.abc import Container, Iterable, Mapping, Sequence
     from companytypes import Role
     from delivertypes import FrontData, OpenQuestion
@@ -253,7 +254,7 @@ def holders_of(questions: Iterable[OpenQuestion] | None) -> list[HolderRow]:
         if h:
             written = q.get("of")
             of = written.strip() if isinstance(written, str) else None
-            row: HolderRow = {"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None}
+            row: HolderRow = {"holder": holder_text(h), "ask": typing.cast("AskId", h) if ASK_ID.fullmatch(h) else None}
             if of:
                 row["of"] = of
             if h in OWNER_KEYS:   # severity は持ち主の問いにだけ付ける

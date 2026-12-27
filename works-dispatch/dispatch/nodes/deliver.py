@@ -48,6 +48,7 @@ from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, o
 from taskcore.questions import OWNER_KEYS  # noqa: F401
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, SessionId
     from taskcore.logs import InboxDir
     from collections.abc import Callable, Mapping, Sequence
     from delivertypes import OpenQuestion, Parked, ShellRun
@@ -214,7 +215,7 @@ def tail(required: Sequence[str], run: str) -> str:
             "依頼元へ返す（項目が足りなければ送られずに返ってくる" + (f"。{'・'.join(rules)}" if rules else "") + "）。")
 
 
-def ask_head(ask_id: str, sender: str | None, text: str | None, file: str | None) -> str:
+def ask_head(ask_id: AskId, sender: str | None, text: str | None, file: str | None) -> str:
     """宛先の部署の会話に渡す 1 行の、返し方（tail）の前まで。短い文は本文ごと、長い物は受信箱のファイルを指す。コマンドの字を含まないので、
     どのアカウントの会話にもそのまま渡せる。「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。
     タスクの文がそれを打ち消さないように）。"""
@@ -248,7 +249,7 @@ class Report:
         return summary_text(self.items, self.required)
 
 
-def deliver_line(ask_id: str | None, sender: str, report: Report, path: str) -> str:
+def deliver_line(ask_id: AskId | None, sender: str, report: Report, path: str) -> str:
     """依頼元の会話に渡す 1 行（要約を本文ごと。全文は受信箱）。"""
     items, required = report.items, report.required
     order = list(required) + [k for k in items if k not in required]
@@ -310,6 +311,6 @@ def stall_line(attrs: deptattrs.Attrs, run: str) -> str:
             "送ると、部署の会話が再開する。")
 
 
-def stop_count_path(tmp_dir: str, session_id: str, ask: str | None) -> str:
-    safe = re.sub(r"[^0-9A-Za-z_.-]", "_", f"{session_id}-{ask}")
+def stop_count_path(tmp_dir: str, session_id: SessionId | None, key: str | None) -> str:
+    safe = re.sub(r"[^0-9A-Za-z_.-]", "_", f"{session_id or '-'}-{key}")
     return os.path.join(tmp_dir, "works-dispatch-stop", safe)

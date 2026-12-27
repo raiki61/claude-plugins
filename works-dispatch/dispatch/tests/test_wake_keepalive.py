@@ -14,6 +14,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId, SessionId
 from kit.outcome import Refused
 from deptattrs import Attrs
 import health
@@ -51,7 +52,7 @@ class Keepalive(unittest.TestCase):
         self.log = os.path.join(self.cwd, "talk.jsonl")
         pathlib.Path(self.log).write_text("{}\n", encoding="utf-8")
         self.got = wake_plan(self.cwd, self.inbox, self.place)
-        self.payload: Payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.log,
+        self.payload: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1"), "transcript_path": self.log,
                                  "background_tasks": [{"id": "b1", "type": "shell", "status": "running"},
                                                       {"id": "b0", "type": "subagent", "status": "completed"}]}
         self.conf: KeepaliveConf = {"every": 210, "text": "（keepalive）", "ttl": 300, "limit": 2}
@@ -91,7 +92,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         self.clock[0] += 1
         self.assertEqual(warm(), "（keepalive）")
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0))
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, SessionId("s1"), ["b1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0))
         self.clock[0] += 210
         self.assertEqual(self.warm()(), None)   # 次の待ち受けの時計はその時から
         self.clock[0] += 210
@@ -112,8 +113,8 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         self.assertEqual(len(inboxio.watch_records(self.inbox)), 3)
         # 待つ裏の処理か会話が替われば数え直す
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1", "b2"]).sent, 0)
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s2", ["b1"]).sent, 0)
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, SessionId("s1"), ["b1", "b2"]).sent, 0)
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, SessionId("s2"), ["b1"]).sent, 0)
 
     def test_a_turn_row_added_to_the_transcript_stops_the_wait_and_other_rows_do_not(self) -> None:
         warm = self.warm()
@@ -212,8 +213,8 @@ class Keepalive(unittest.TestCase):
 
     def asked(self, child: str, at: float = 1000.0, session: str = "s1") -> None:
         """この部署（名前「調べ」）が出したタスクの行をログに足す。"""
-        deliver.log(self.inbox, {"kind": "ask", "id": child, "at": at, "status": "sent",
-                                 "from": {"name": "調べ", "place": self.cwd, "session": session}})
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId(child), "at": at, "status": "sent",
+                                 "from": {"name": "調べ", "place": self.cwd, "session": SessionId(session)}})
 
     def test_it_sends_while_waiting_for_the_answers_to_asks_it_sent_without_background_work(self) -> None:
         # 司令塔のように、部署へタスクを出して結果報告を待ちながらターンを終えた会話（裏の処理は無い）にも送る（my_notes のタスク 144229）
@@ -231,7 +232,7 @@ class Keepalive(unittest.TestCase):
                                   placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
         self.clock[0] += 210
         self.assertEqual(given(warm)(), "（keepalive）")
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["child:c1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0))
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, SessionId("s1"), ["child:c1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0))
         # 保留のタスク（--wait --park）の答えも待つ物に入る。並びが替われば数え直す
         self.attrs = {"name": "調べ", "parked": json.dumps([{"id": "p1"}])}
         self.assertEqual(given(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
@@ -241,7 +242,7 @@ class Keepalive(unittest.TestCase):
         self.attrs = {"name": "調べ"}
         warm = wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
                                   placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(self.attrs), now=lambda: self.clock[0]))
-        deliver.log(self.inbox, {"kind": "deliver", "ask": "c1", "at": 1100.0})
+        deliver.log(self.inbox, {"kind": "deliver", "ask": AskId("c1"), "at": 1100.0})
         self.clock[0] += 210
         self.assertIsNone(given(warm)())
         self.assertIsNotNone(self.why(self.attrs))
@@ -266,9 +267,9 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=lambda cwd, a, *, read: None),
                                              placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({"name": "調べ"}))))
         self.assertEqual(len(self.skipped()), 1)
-        deliver.log(self.inbox, {"kind": "deliver", "ask": "c1", "at": 1100.0})
+        deliver.log(self.inbox, {"kind": "deliver", "ask": AskId("c1"), "at": 1100.0})
         self.asked("c0", at=10.0, session="s0")
-        handed: LogRow = {"kind": "handed", "id": "a1", "at": 500.0, "place": self.cwd}
+        handed: LogRow = {"kind": "handed", "id": AskId("a1"), "at": 500.0, "place": self.cwd}
         deliver.log(self.inbox, handed)
         self.assertEqual(given(wake_warm.warm_for(wakestate.Turn(self.got, idle), wake_warm.Shape(conf_of=conf),
                                             placeattrs.Sight(attrs_of=lambda cwd: Attrs.of({"name": "調べ", "ask": "a1"})))).tasks,
@@ -373,7 +374,7 @@ class Keepalive(unittest.TestCase):
                            placeattrs.Sight(attrs_of=lambda cwd: Attrs.of(attrs), now=lambda: 2000.0))
         self.assertFalse(os.path.exists(wakestate.waiting_path(self.inbox, self.place)))
         # 数だけ分かる裏の処理（count:N）は数を出す
-        wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn("s1", "a1", ["count:2"], 0.0, self.log))
+        wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn(SessionId("s1"), AskId("a1"), ["count:2"], 0.0, self.log))
         self.assertEqual(given(wakestate.long_wait(self.inbox, self.place, Attrs.of(attrs), now=long))["tasks"], 2)
         # 時刻はローカルの時刻で 11-03 09:05 になる時点を置き、書式は試験の側の字で見る（対象と同じ strftime で期待値を作らない）
         since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))
@@ -454,7 +455,7 @@ class Keepalive(unittest.TestCase):
         self.assertEqual(wakestate.turned(self.log, size + 10), (True, size))   # 記録が作り直された
         self.assertEqual(wakestate.turned(self.log, -1), (False, -1))   # 読めない位置
         self.assertEqual(wakestate.turned(os.path.join(self.cwd, "none.jsonl"), 0), (False, 0))
-        wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn("s1", "a1", ["b1"], 0.0, self.log))
+        wakestate.waiting_note(self.inbox, self.place, wakestate.EndedTurn(SessionId("s1"), AskId("a1"), ["b1"], 0.0, self.log))
         with open(wakestate.waiting_path(self.inbox, self.place), "w", encoding="utf-8") as f:
             json.dump({"session": "s1", "ask": "a1", "tasks": ["b1"], "at": 0.0, "transcript": self.log, "pos": -5}, f)
         self.assertIsNone(wakestate.long_wait(self.inbox, self.place, Attrs.of({"ask": "a1", "session": "s1"}), now=wakestate.LONG_WAIT + 1))
@@ -465,11 +466,11 @@ class Keepalive(unittest.TestCase):
         def pause(sec: float) -> None:
             clock[0] += sec
             if clock[0] == 5:
-                deliver.log(inbox, {"to": "co/調べ", "id": "d1", "kind": "deliver", "text": "結果報告が届いた", "at": 1})
+                deliver.log(inbox, {"to": "co/調べ", "id": AskId("d1"), "kind": "deliver", "text": "結果報告が届いた", "at": 1})
             if clock[0] > 60:
                 raise AssertionError("待ち受けが終わらない")
         err = io.StringIO()
-        rc = wake.watch(wakemark.Seat(inbox, place, ["co/調べ"], "s1", 7), "t1", err,
+        rc = wake.watch(wakemark.Seat(inbox, place, ["co/調べ"], SessionId("s1"), 7), "t1", err,
                         wake.Asks(idle=lambda: "（keepalive）" if clock[0] >= 5 else None),
                         wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
         self.assertEqual(rc, 2)
@@ -488,7 +489,7 @@ class Keepalive(unittest.TestCase):
             said.append(clock[0])
             return "（keepalive）" if clock[0] >= 30 else None
         err = io.StringIO()
-        rc = wake.watch(wakemark.Seat(inbox, place, ["co/調べ"], "s1", 7), "t1", err, wake.Asks(idle=idle),
+        rc = wake.watch(wakemark.Seat(inbox, place, ["co/調べ"], SessionId("s1"), 7), "t1", err, wake.Asks(idle=idle),
                         wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
         self.assertEqual((rc, err.getvalue()), (2, "（keepalive）\n"))
 
@@ -506,7 +507,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         self.clock[0] = 1100.0
         self.assertEqual(warm(), "（keepalive）")
-        self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0.01))
+        self.assertEqual(wakestate.warm_state(self.inbox, self.place, SessionId("s1"), ["b1"]), wakestate.WarmNote(sent=1, stopped=False, spent=0.01))
         row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["sent"], row["spent"], row["reason"]), (1, 0.01, "within_buy_cost"))
         warm = wake_warm.Warm(wakestate.Turn(self.got, self.payload), wake_warm.Wait(["b1"]),
@@ -515,7 +516,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["status"], row["reason"], row["spent"]), ("stopped", "reached_buy_cost", 0.01))
-        self.assertTrue(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]).stopped)
+        self.assertTrue(wakestate.warm_state(self.inbox, self.place, SessionId("s1"), ["b1"]).stopped)
         # 止めた後の待ちは、同じ物を待つ間は送らず、ログにも書き足さない
         warm = wake_warm.Warm(wakestate.Turn(self.got, self.payload), wake_warm.Wait(["b1"]),
                               wake_warm.Terms(self.conf, plan=self.planned(due=1000.0)),
@@ -584,7 +585,7 @@ class Late(unittest.TestCase):
         self.log = os.path.join(self.cwd, "talk.jsonl")
         self.add({"type": "assistant"}, {"type": "queue-operation", "operation": "enqueue", "content": "<task-notification>"})
         self.got = wake_plan(self.cwd, scratch_inbox(), scratch_place())
-        self.payload: Payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": self.cwd, "transcript_path": self.log, "background_tasks": []}
+        self.payload: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1"), "cwd": self.cwd, "transcript_path": self.log, "background_tasks": []}
         self.attrs = {"role": "担当", "ask": "a1"}
         self.clock = [1000.0]
         self.asked: list[str | None] = []
@@ -642,13 +643,13 @@ class Late(unittest.TestCase):
         with swap(tempfile, "gettempdir", tempfile.gettempdir)(lambda: tmp):
             text = late()
         self.assertIn("You have not delivered ask a1 yet", given(text))
-        self.assertEqual(pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1")).read_text(encoding="utf-8"), "1", "Stop フックと同じ控えで数える")
+        self.assertEqual(pathlib.Path(deliver.stop_count_path(tmp, SessionId("s1"), "a1")).read_text(encoding="utf-8"), "1", "Stop フックと同じ控えで数える")
 
     def test_at_the_limit_it_leaves_the_stopped_notice_instead(self) -> None:
         # Stop フックが差し戻しを使い切った後なら、送らずに依頼元へ止まった知らせを置く（Stop フックと同じ 1 度だけ）
         tmp = scratch()
         sent: list[str | None] = []
-        count = pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1"))
+        count = pathlib.Path(deliver.stop_count_path(tmp, SessionId("s1"), "a1"))
         count.parent.mkdir(parents=True, exist_ok=True)
         count.write_text(str(deliver.STOP_LIMIT), encoding="utf-8")
         late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]))
@@ -670,8 +671,8 @@ class Late(unittest.TestCase):
         with swap(tempfile, "gettempdir", tempfile.gettempdir)(lambda: tmp), swap(stops, "stop_after", stops.stop_after)(after):
             self.assertEqual(late(), wake_warm.LATE_NOTE + "main に入れていない")
         self.assertEqual(seen, [0])
-        self.assertEqual(pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1-after")).read_text(encoding="utf-8"), "1")
-        self.assertFalse(os.path.exists(deliver.stop_count_path(tmp, "s1", "a1")), "結果報告の前の控えは進めない")
+        self.assertEqual(pathlib.Path(deliver.stop_count_path(tmp, SessionId("s1"), "a1-after")).read_text(encoding="utf-8"), "1")
+        self.assertFalse(os.path.exists(deliver.stop_count_path(tmp, SessionId("s1"), "a1")), "結果報告の前の控えは進めない")
 
     def test_it_is_set_only_when_the_hook_let_the_turn_end_for_a_queued_notice(self) -> None:
         def late_for(payload: Payload | None = None, attrs: Mapping[str, str] | None = None, shells: Callable[[], int | None] = lambda: 0,

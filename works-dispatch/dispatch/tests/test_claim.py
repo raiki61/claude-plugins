@@ -7,6 +7,7 @@ import random
 import typing
 import unittest
 
+from taskcore.ids import AskId
 from . import schemacheck
 from taskcore import claim, ledger
 from .typed import given
@@ -17,7 +18,7 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Answer, Lease, LogRow
     from taskcore.wordtypes import AskStatus, ClaimOp
 
-T = "20261207-000001-aaaaaa"
+T = AskId("20261207-000001-aaaaaa")
 A, B = "local/a", "local/b"
 
 
@@ -212,7 +213,7 @@ class Reading(unittest.TestCase):
         self.assertEqual((claim.alive(lease, 9.9), claim.alive(lease, 10), claim.alive(None, 0)), (True, False, False))
 
     def test_leases_groups_by_task_and_reads_its_assignee(self) -> None:
-        other = "20261207-000002-bbbbbb"
+        other = AskId("20261207-000002-bbbbbb")
         rows: list[LogRow] = [self.row("acquire", A, 1, 1), {**self.row("acquire", B, 1, 1), "id": other}, {"kind": "note", "id": T, "at": 2}]
         got = claim.leases(rows, {T: None, other: A})
         self.assertEqual((given(got[T])["claimant"], got[other]), (A, None))
@@ -256,11 +257,11 @@ class EntryAndProjectionAgree(unittest.TestCase):
 
 
 def ask(i: str, at: float, status: AskStatus = "sent", /, **extra: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": "ask", "at": at, "status": status, "from": {"name": "desk", "place": "/desk"},
+    return {"id": AskId(i), "kind": "ask", "at": at, "status": status, "from": {"name": "desk", "place": "/desk"},
             "to": {"company": "co", "name": "調べ", "path": "/co/dept"}, "file": None, **extra}
 
 
-def claim_row(i: str, op: ClaimOp, who: str, at: float, fence: int, ttl: int = 60) -> LogRow:
+def claim_row(i: AskId, op: ClaimOp, who: str, at: float, fence: int, ttl: int = 60) -> LogRow:
     r: LogRow = {"kind": "claim", "id": i, "op": op, "claimant": who, "at": at, "fence": fence, "from": {"name": "local"}}
     if op != "release":
         r["lease_expires_at"], r["ttl_seconds"] = at + ttl, ttl
@@ -279,8 +280,8 @@ class Projection(unittest.TestCase):
         self.assertEqual((t["updated"], t["state"]), (1, "working"))
 
     def test_a_closed_task_has_no_lease(self) -> None:
-        ends: tuple[LogRow, ...] = ({"id": "d1", "kind": "deliver", "ask": T, "at": 9, "status": "sent"}, {"id": T, "kind": "withdrawn", "at": 9},
-                    {"id": T, "kind": "forwarded", "at": 9, "child": "x", "boss": {"name": "desk"}, "from": {"name": "調べ"}})
+        ends: tuple[LogRow, ...] = ({"id": AskId("d1"), "kind": "deliver", "ask": T, "at": 9, "status": "sent"}, {"id": T, "kind": "withdrawn", "at": 9},
+                    {"id": T, "kind": "forwarded", "at": 9, "child": AskId("x"), "boss": {"name": "desk"}, "from": {"name": "調べ"}})
         for end in ends:
             with self.subTest(kind=end["kind"]):
                 t = ledger.build(ledger.merge([ask(T, 1), claim_row(T, "acquire", A, 5, 1), end]))["tasks"][T]

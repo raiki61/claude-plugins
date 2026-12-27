@@ -14,6 +14,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import SessionId
 from taskcore.logs import InboxDir
 from . import DISPATCH
 import claudex
@@ -297,7 +298,7 @@ class Agents(unittest.TestCase):
         cases: tuple[tuple[TalkStatus, bool, bool], ...] = (("busy", True, False), ("waiting", True, True), ("idle", False, False))
         for status, mid, waiting in cases:
             def listed(config_dir: str | None, include_done: bool = False, s: TalkStatus = status) -> list[Session]:
-                return [{"sessionId": "s1", "status": s}]
+                return [{"sessionId": SessionId("s1"), "status": s}]
             ports = BarePorts()
             ports.list_sessions = listed
             busy = convos.busy_check(dept, (), ports)

@@ -24,6 +24,7 @@ import todo
 import deliver_legacy
 from nodes import deliver, wake
 from taskcore import ledger, todoview
+from taskcore.ids import AskId, SessionId
 from .portstubs import BarePorts, GitStub
 
 if typing.TYPE_CHECKING:
@@ -32,18 +33,18 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import HolderRow, LogRow, RowParty, TaskView
     from taskcore.wordtypes import AskStatus, RowKind
 
-A, B, C, D = (f"20261018-0000{n:02d}-{h}" for n, h in ((1, "aaaaaa"), (2, "bbbbbb"), (3, "cccccc"), (4, "dddddd")))
+A, B, C, D = (AskId(f"20261018-0000{n:02d}-{h}") for n, h in ((1, "aaaaaa"), (2, "bbbbbb"), (3, "cccccc"), (4, "dddddd")))
 
 
 class Extra(typing.TypedDict, total=False):
     """ask の行に足すフィールド。"""
 
-    cause: str | None
-    causes: list[str]
+    cause: AskId | None
+    causes: list[AskId]
 
 
 def ask(i: str, at: float, status: AskStatus = "sent", frm: RowParty | None = None, to: RowParty | None = None, **extra: Unpack[Extra]) -> LogRow:
-    row: LogRow = {"id": i, "kind": "ask", "at": at, "status": status, "from": frm or {"name": "desk", "place": "/desk"},
+    row: LogRow = {"id": AskId(i), "kind": "ask", "at": at, "status": status, "from": frm or {"name": "desk", "place": "/desk"},
                    "to": to or {"company": "co", "name": "調べ", "path": "/co/dept"}, "file": None}
     if "cause" in extra:
         row["cause"] = extra["cause"]
@@ -52,7 +53,7 @@ def ask(i: str, at: float, status: AskStatus = "sent", frm: RowParty | None = No
     return row
 
 
-def build(rows: list[LogRow], questions_of: Callable[[LogRow], object] | None = None) -> dict[str, TaskView]:
+def build(rows: list[LogRow], questions_of: Callable[[LogRow], object] | None = None) -> dict[AskId, TaskView]:
     return ledger.build(ledger.merge(rows), questions_of=questions_of)["tasks"]
 
 
@@ -66,8 +67,8 @@ class Projection(unittest.TestCase):
 
     def test_an_ask_taken_here_is_working_but_one_taken_to_another_place_waits_for_its_ask_row(self) -> None:
         rows: list[LogRow] = [ask(A, 1, "queued"), {"id": A, "kind": "taken", "at": 2, "to": {"name": "調べ", "role": "担当"},
-                                      "by": {"session": "s", "place": "/co/dept"}},
-                ask(B, 1, "queued"), {"id": B, "kind": "taken", "at": 2, "to": {"ask": "作業"}, "by": {"session": "s", "place": "/desk"}}]
+                                      "by": {"session": SessionId("s"), "place": "/co/dept"}},
+                ask(B, 1, "queued"), {"id": B, "kind": "taken", "at": 2, "to": {"ask": "作業"}, "by": {"session": SessionId("s"), "place": "/desk"}}]
         tasks = build(rows)
         self.assertEqual((tasks[A]["state"], tasks[B]["state"]), ("working", "queued"))
         self.assertEqual((ledger.received_at(rows, A), ledger.received_at(rows, B)), ("/co/dept", "/co/dept"))
@@ -79,15 +80,15 @@ class Projection(unittest.TestCase):
         self.assertEqual(build(rows)[A]["why"], "持ち主の答え")
         rows.append({"id": A, "kind": "resumed", "at": 4})
         self.assertEqual(build(rows)[A]["state"], "working")
-        rows += [{"id": "f1", "kind": "deliver", "ask": A, "at": 5, "status": "sent"},
-                 {"id": "n1", "kind": "note", "ask": A, "at": 6, "status": "noticed"}]
+        rows += [{"id": AskId("f1"), "kind": "deliver", "ask": A, "at": 5, "status": "sent"},
+                 {"id": AskId("n1"), "kind": "note", "ask": A, "at": 6, "status": "noticed"}]
         got = build(rows)[A]
         self.assertEqual((got["state"], got["label"], got["progress"], got["open"], got["notes"]), ("done", "完了", "completed", False, 1))
         # 中止・届かず・届かなかった結果報告（failed）・回した元への返し（for）
         self.assertEqual(build([ask(A, 1, "queued"), {"id": A, "kind": "withdrawn", "at": 2}])[A]["progress"], "cancelled")
         self.assertEqual(build([ask(A, 1, "failed")])[A]["open"], False)
-        self.assertEqual(build([ask(A, 1), {"id": "f", "kind": "deliver", "ask": A, "at": 2, "status": "failed"}])[A]["state"], "working")
-        self.assertEqual(build([ask(A, 1), {"id": "f", "kind": "deliver", "ask": A, "at": 2, "status": "sent", "for": B}])[A]["state"],
+        self.assertEqual(build([ask(A, 1), {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 2, "status": "failed"}])[A]["state"], "working")
+        self.assertEqual(build([ask(A, 1), {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 2, "status": "sent", "for": B}])[A]["state"],
                          "working")
         # 依頼元の待ち受けへの知らせ（to が字の行）は、id がタスク
         self.assertEqual(build([ask(A, 1), {"id": A, "kind": "deliver", "at": 2, "to": "co/desk", "file": "/f.md"}])[A]["state"], "done")
@@ -126,38 +127,38 @@ class Projection(unittest.TestCase):
         # cause のフィールドが在って空（受けていたタスクが無い場所から打った）なら、古い行の見分けをしない
         self.assertIsNone(build([ask(A, 1), ask(B, 2, frm=dept, cause=None)])[B]["parent"])
         # 古い行の見分けは、その場所がその時まだ閉じていないタスクにだけ結ぶ（返し終えた前のタスクの子にしない）
-        rows = [ask(A, 1), {"id": "f", "kind": "deliver", "ask": A, "at": 2, "status": "sent"}, ask(B, 3, frm=dept)]
+        rows = [ask(A, 1), {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 2, "status": "sent"}, ask(B, 3, frm=dept)]
         self.assertIsNone(build(rows)[B]["parent"])
 
     def test_extra_causes_link_the_ask_under_each_listed_parent_without_moving_its_tree_parent(self) -> None:
         # 束の合図が回したタスク（束の設計 9）: 親は cause の 1 つのまま、causes に並べたタスクの子にも並べる（自分・親・自分の下・無いタスクは飛ばす）
         dept: RowParty = {"name": "調べ", "place": "/co/dept"}
-        rows: list[LogRow] = [ask(A, 1), ask(B, 2), ask(C, 3, frm=dept, cause=A, causes=[B, A, C, "missing"]), ask(D, 4, frm=dept, cause=C, causes=[C])]
+        rows: list[LogRow] = [ask(A, 1), ask(B, 2), ask(C, 3, frm=dept, cause=A, causes=[B, A, C, AskId("missing")]), ask(D, 4, frm=dept, cause=C, causes=[C])]
         got = build(rows)
         self.assertEqual((got[C]["parent"], got[C]["parent_by"]), (A, "cause"))
         self.assertEqual((got[A]["children"], got[B]["children"], got[C]["children"]), ([C], [C], [D]))
 
     def test_a_forwarded_ask_missing_from_the_ledgers_read_still_leads_to_its_child(self) -> None:
-        rows: list[LogRow] = [{"id": "a0", "kind": "forwarded", "at": 1, "child": A, "boss": {"name": "社長室"}, "from": {"name": "desk"}},
+        rows: list[LogRow] = [{"id": AskId("a0"), "kind": "forwarded", "at": 1, "child": A, "boss": {"name": "社長室"}, "from": {"name": "desk"}},
                 ask(A, 2, "queued")]
         view = ledger.build(ledger.merge(rows))
-        self.assertEqual((view["tasks"]["a0"]["children"], view["tasks"]["a0"]["from"]), ([A], "社長室"))
-        self.assertEqual(todoview.forwarded_open(view, "a0"), [A])
+        self.assertEqual((view["tasks"][AskId("a0")]["children"], view["tasks"][AskId("a0")]["from"]), ([A], "社長室"))
+        self.assertEqual(todoview.forwarded_open(view, AskId("a0")), [A])
 
     def test_open_holders_link_the_next_asks_and_keep_the_others_as_questions(self) -> None:
         rows: list[LogRow] = [ask(A, 1), ask(B, 2, frm={"name": "x", "place": "/x"}),
-                {"id": "f", "kind": "deliver", "ask": A, "at": 3, "status": "sent",
+                {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 3, "status": "sent",
                  "holders": [{"holder": f"割り振り（タスク番号 {B}）", "ask": B}, {"holder": "持ち主（価値で選ぶ）", "ask": None}]}]
         got = build(rows)
         self.assertEqual((got[A]["state"], got[A]["follows"], got[A]["open"]), ("done", [B], True))   # 続きが開いているので開いている
         self.assertEqual([q["holder"] for q in got[A]["questions"]], [f"割り振り（タスク番号 {B}）", "持ち主（価値で選ぶ）"])
-        rows.append({"id": "g", "kind": "deliver", "ask": B, "at": 4, "status": "sent"})
+        rows.append({"id": AskId("g"), "kind": "deliver", "ask": B, "at": 4, "status": "sent"})
         # 持ち主の問いが閉じていない間は開いている（--board の入力待ちと同じ答え。taskcore の設計 6 の 5）
         self.assertTrue(build(rows)[A]["open"])
-        rows.append({"id": "s", "kind": "settled", "at": 5, "deliver": "f"})
+        rows.append({"id": AskId("s"), "kind": "settled", "at": 5, "deliver": "f"})
         self.assertFalse(build(rows)[A]["open"])   # 持ち主の問いは --settle で閉じる。部署の担当者は閉じる行が無いので開いている物に数えない
         # holders のフィールドの無い古い結果報告の行は questions_of で読み、6 桁の短いタスク番号も 1 つに当たれば結ぶ
-        old: list[LogRow] = [ask(A, 1), ask(B, 2, frm={"name": "x", "place": "/x"}), {"id": "f", "kind": "deliver", "ask": A, "at": 3, "status": "sent"}]
+        old: list[LogRow] = [ask(A, 1), ask(B, 2, frm={"name": "x", "place": "/x"}), {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 3, "status": "sent"}]
         got = build(old, questions_of=lambda r: [{"holder": "段取り（タスク番号 bbbbbb）", "ask": None}])
         self.assertEqual(got[A]["follows"], [B])
         # holders のフィールドの担当者（頭書きの holder）からは、古い行なら拾える字でも 6 桁を拾わない（名前の中の 16 進の字をタスク番号と取り違えない。タスク番号 0715c5）
@@ -166,16 +167,16 @@ class Projection(unittest.TestCase):
 
     def test_follows_in_a_loop_do_not_hang(self) -> None:
         rows: list[LogRow] = [ask(A, 1), ask(B, 2, frm={"name": "x", "place": "/x"}),
-                {"id": "f", "kind": "deliver", "ask": A, "at": 3, "status": "sent", "holders": [{"holder": B, "ask": B}]},
-                {"id": "g", "kind": "deliver", "ask": B, "at": 4, "status": "sent", "holders": [{"holder": A, "ask": A}]}]
+                {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 3, "status": "sent", "holders": [{"holder": B, "ask": B}]},
+                {"id": AskId("g"), "kind": "deliver", "ask": B, "at": 4, "status": "sent", "holders": [{"holder": A, "ask": A}]}]
         got = build(rows)
         self.assertEqual((got[A]["open"], got[B]["open"]), (False, False))
 
     def test_select_drops_finished_branches_unless_asked(self) -> None:
         dept: RowParty = {"name": "調べ", "place": "/co/dept"}
-        rows: list[LogRow] = [ask(A, 1), {"id": "f", "kind": "deliver", "ask": A, "at": 5, "status": "sent"},
-                ask(B, 2, frm=dept, cause=A), ask(C, 3, frm=dept, cause=A), {"id": "g", "kind": "deliver", "ask": C, "at": 4, "status": "sent"},
-                ask(D, 6), {"id": "h", "kind": "deliver", "ask": D, "at": 7, "status": "sent"}]
+        rows: list[LogRow] = [ask(A, 1), {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 5, "status": "sent"},
+                ask(B, 2, frm=dept, cause=A), ask(C, 3, frm=dept, cause=A), {"id": AskId("g"), "kind": "deliver", "ask": C, "at": 4, "status": "sent"},
+                ask(D, 6), {"id": AskId("h"), "kind": "deliver", "ask": D, "at": 7, "status": "sent"}]
         view = ledger.build(ledger.merge(rows))
         (root,) = todoview.select(view)
         self.assertEqual((root["task"]["id"], [k["task"]["id"] for k in root["kids"]]), (A, [B]))
@@ -187,7 +188,7 @@ class Projection(unittest.TestCase):
         dept: RowParty = {"name": "調べ", "place": "/co/dept"}
         rows: list[LogRow] = [ask(A, 1), {"id": A, "kind": "forwarded", "at": 2, "child": B}, ask(B, 2, "queued"),
                 {"id": B, "kind": "forwarded", "at": 3, "child": C}, ask(C, 3), ask(D, 4, frm=dept, cause=C),
-                {"id": "f", "kind": "deliver", "ask": C, "at": 5, "status": "sent"}]
+                {"id": AskId("f"), "kind": "deliver", "ask": C, "at": 5, "status": "sent"}]
         view = ledger.build(ledger.merge(rows))
         self.assertEqual(todoview.forwarded_open(view, A), [])    # C は済み。C が出した D へは回していないのでたどらない
         self.assertEqual(todoview.forwarded_open(view, D), [D])
@@ -197,21 +198,21 @@ class Projection(unittest.TestCase):
         # 社長室は B を受けたまま別件（D）を出し続けたので、子までたどる open は B が閉じた後も閉じなかった（タスク番号 2a2001）
         desk: RowParty = {"name": "社長室", "place": "/co/desk"}
         rows: list[LogRow] = [ask(A, 1), ask(B, 2, frm={"name": "段取り", "place": "/co"}),
-                {"id": "f", "kind": "deliver", "ask": A, "at": 3, "status": "sent", "holders": [{"holder": B, "ask": B}]},
+                {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 3, "status": "sent", "holders": [{"holder": B, "ask": B}]},
                 ask(D, 4, frm=desk, cause=B)]
         view = ledger.build(ledger.merge(rows))
         self.assertEqual(todoview.awaited(view, A), [B])
-        rows.append({"id": "g", "kind": "deliver", "ask": B, "at": 5, "status": "sent"})
+        rows.append({"id": AskId("g"), "kind": "deliver", "ask": B, "at": 5, "status": "sent"})
         view = ledger.build(ledger.merge(rows))
         self.assertEqual(todoview.awaited(view, A), [])
         self.assertTrue(view["tasks"][A]["open"])   # --todo は B の子の D まで開いていると出す
         # 回して閉じたタスクは回した先をたどる。知らないタスク番号は空
         rows = [ask(A, 1), {"id": A, "kind": "forwarded", "at": 2, "child": B}, ask(B, 2)]
         self.assertEqual(todoview.awaited(ledger.build(ledger.merge(rows)), A), [B])
-        self.assertEqual(todoview.awaited(ledger.build(ledger.merge(rows)), "x"), [])
+        self.assertEqual(todoview.awaited(ledger.build(ledger.merge(rows)), AskId("x")), [])
 
     def test_the_page_is_one_file_with_its_own_style_and_script(self) -> None:
-        rows: list[LogRow] = [ask(A, 1), {"id": "f", "kind": "deliver", "ask": A, "at": 2, "status": "sent", "holders": [{"holder": B, "ask": B}]},
+        rows: list[LogRow] = [ask(A, 1), {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 2, "status": "sent", "holders": [{"holder": B, "ask": B}]},
                 ask(B, 3, frm={"name": "x", "place": "/x"})]
         view = ledger.build(ledger.merge(rows), title_of=lambda f: "<題>")
         view["tasks"][A]["file"] = "/a.md"
@@ -259,8 +260,8 @@ class Log(unittest.TestCase):
 
     def test_merge_drops_only_rows_that_are_the_same_as_a_whole(self) -> None:
         # 同じ行が 2 つの会社のログに在れば 1 つにする。時刻・種類・番号だけが同じ別の行（宛先ごとの行など）は残す
-        a: LogRow = {"id": "x", "kind": "note", "at": 2, "to": "co/a"}
-        b: LogRow = {"id": "x", "kind": "note", "at": 2, "to": "co/b"}
+        a: LogRow = {"id": AskId("x"), "kind": "note", "at": 2, "to": "co/a"}
+        b: LogRow = {"id": AskId("x"), "kind": "note", "at": 2, "to": "co/b"}
         first: LogRow = {"kind": "told", "at": 1, "ids": ["x"]}
         self.assertEqual(ledger.merge([a, b], [{**a}, first]), [first, a, b])
 
@@ -427,10 +428,10 @@ class Todo(unittest.TestCase):
         self.write(self.mine, [ask(A, 1, frm={"name": "desk", "place": str(root / "mine")},
                                    to={"company": "theirs", "name": "調べ", "path": str(root / "theirs" / "dept")})
                                | {"file": str(mine / f"{A}-ask.md")},
-                               {"id": "g", "kind": "deliver", "ask": A, "at": 5, "status": "sent", "file": str(mine / "g.md")}])
+                               {"id": AskId("g"), "kind": "deliver", "ask": A, "at": 5, "status": "sent", "file": str(mine / "g.md")}])
         self.write(self.theirs, [ask(B, 2, frm={"name": "調べ", "place": str(root / "theirs" / "dept")},
                                      to={"company": "theirs", "name": "作業", "path": "/w"}) | {"file": str(theirs / f"{B}-ask.md")},
-                                 {"id": "f", "kind": "deliver", "ask": B, "at": 3, "status": "sent", "file": str(summary)},
+                                 {"id": AskId("f"), "kind": "deliver", "ask": B, "at": 3, "status": "sent", "file": str(summary)},
                                  ask(C, 4, "queued", frm={"name": "x", "place": "/x"})])
         self.queued_c = theirs / "queue" / "k" / f"{C}.json"   # C は本当に順番待ちに在る
         self.queued_c.parent.mkdir(parents=True)
@@ -491,10 +492,10 @@ class Todo(unittest.TestCase):
     def test_json_lists_the_open_owner_questions_with_their_copies_whatever_the_filter(self) -> None:
         # 外のツールが、作業場の問いが閉じているかを見る口。閉じた問いは出さず、写し（of）は元と同じ group で出す
         owner: HolderRow = {"holder": "持ち主（価値で選ぶ）", "ask": None}
-        self.write(self.theirs, [{"id": "q", "kind": "deliver", "ask": B, "at": 6, "status": "sent", "file": "/q.md",
+        self.write(self.theirs, [{"id": AskId("q"), "kind": "deliver", "ask": B, "at": 6, "status": "sent", "file": "/q.md",
                                   "from": {"name": "作業", "place": "/w"}, "holders": [owner, owner]},
-                                 {"id": "s", "kind": "settled", "deliver": "q", "n": [1], "at": 8}])
-        self.write(self.mine, [{"id": "up", "kind": "deliver", "ask": A, "at": 7, "status": "sent", "file": "/up.md",
+                                 {"id": AskId("s"), "kind": "settled", "deliver": "q", "n": [1], "at": 8}])
+        self.write(self.mine, [{"id": AskId("up"), "kind": "deliver", "ask": A, "at": 7, "status": "sent", "file": "/up.md",
                                 "from": {"name": "調べ", "place": "/v"}, "holders": [{**owner, "of": "q#2"}]}])
         want = [{"id": "q#2", "group": "q#2", "ask": B, "at": 6, "place": "/w", "path": "/q.md"},
                 {"id": "up#1", "group": "q#2", "ask": A, "at": 7, "place": "/v", "path": "/up.md"}]
@@ -503,14 +504,14 @@ class Todo(unittest.TestCase):
                 got = json.loads(self.run_todo(json=True, **kw)[1])
                 self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
                 self.assertEqual(got["owner_questions"], want)
-        self.write(self.mine, [{"id": "t", "kind": "settled", "deliver": "up", "n": [1], "at": 9}])   # 写しを閉じれば元も閉じる
+        self.write(self.mine, [{"id": AskId("t"), "kind": "settled", "deliver": "up", "n": [1], "at": 9}])   # 写しを閉じれば元も閉じる
         self.assertEqual(json.loads(self.run_todo(json=True)[1])["owner_questions"], [])
 
     def test_questions_delivered_to_an_inbox_no_row_points_to_are_read_from_the_place(self) -> None:
         # 結果報告の行は依頼元の受信箱にだけ在り、作業場の会社のログにはそこを指す行が無いことがある（属性 company.delivered-to が控える）
         far = self.root / "far" / ".git" / "company" / "inbox"
         far.mkdir(parents=True)
-        self.write(InboxDir(str(far)), [{"id": "z", "kind": "deliver", "ask": None, "at": 9, "status": "sent", "file": "/z.md",
+        self.write(InboxDir(str(far)), [{"id": AskId("z"), "kind": "deliver", "ask": None, "at": 9, "status": "sent", "file": "/z.md",
                           "from": {"name": "調べ", "place": "/v"}, "holders": [{"holder": "持ち主（価値で選ぶ）", "ask": None}]}])
         self.assertEqual(json.loads(self.run_todo(json=True)[1])["owner_questions"], [])
         self.ports.own = Attrs.of({deliver.DELIVERED_TO: json.dumps([str(far)])})

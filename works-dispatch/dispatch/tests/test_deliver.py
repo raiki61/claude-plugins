@@ -13,6 +13,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId, PaneId, SessionId
 from gitcore import GitDir
 from deptattrs import Attrs
 from . import DISPATCH
@@ -373,10 +374,10 @@ class Summary(unittest.TestCase):
         self.assertEqual(deliver.required_items(role("担当", deliver=["結論", old])), ["結論", deliver.BRANCH_ITEM])
 
     def test_short_text_is_typed_and_long_text_points_at_the_file(self) -> None:
-        line = deliver.ask_head("id1", "desk", "直して", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
+        line = deliver.ask_head(AskId("id1"), "desk", "直して", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
         self.assertTrue(line.startswith("タスクです（タスク番号 id1、desk から）: 直して 終わったら"))
         self.assertIn("py /p/dispatch.py --deliver <要約のファイル>", line)
-        line = deliver.ask_head("id1", "desk", "一\n二", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
+        line = deliver.ask_head(AskId("id1"), "desk", "一\n二", "/i/id1-ask.md") + deliver.tail(["結論"], "py /p/dispatch.py")
         self.assertIn("/i/id1-ask.md を読んで", line)
         self.assertNotIn("\n", line)
 
@@ -406,27 +407,27 @@ class TypedBox(unittest.TestCase):
 class BossWindow(unittest.TestCase):
     def test_department_window_then_matching_mark_then_the_pane_at_ask_time(self) -> None:
         boss_dept = dept_row(session="s-boss", panes=[dept_pane("P9", agent="claude")])
-        self.assertEqual(deliver_target.boss_window(Attrs.of({}), "s-boss", None, [], [company("a", "/r", boss_dept)]), ("P9", "部署の窓"))
+        self.assertEqual(deliver_target.boss_window(Attrs.of({}), SessionId("s-boss"), None, [], [company("a", "/r", boss_dept)]), ("P9", "部署の窓"))
         panes: list[Pane] = [pane_of("P1", agent="claude", cwd="/r/w", agent_session="s-boss"),
                              pane_of("P2", agent="claude", cwd="/r/home", agent_session="s-boss")]
         # herdr は attach の窓に別の会話の印を付けることがある。場所が会話と合うペインだけを使う
-        self.assertEqual(deliver_target.boss_window(Attrs.of({}), "s-boss", {"cwd": "/r/home"}, panes, []), ("P2", "会話の印"))
-        self.assertEqual(deliver_target.boss_window(Attrs.of({"boss-pane": "P1"}), "s-x", None, panes, [])[0], "P1")
+        self.assertEqual(deliver_target.boss_window(Attrs.of({}), SessionId("s-boss"), {"cwd": "/r/home"}, panes, []), ("P2", "会話の印"))
+        self.assertEqual(deliver_target.boss_window(Attrs.of({"boss-pane": "P1"}), SessionId("s-x"), None, panes, [])[0], "P1")
         pane, why = deliver_target.boss_window(Attrs.of({}), None, None, panes, [])
         self.assertIsNone(pane)
         self.assertIn("分からない", why)
 
     def test_boss_session_by_name_only_when_it_is_one(self) -> None:
-        sessions: dict[str, list[Session]] = {"m": [{"sessionId": "s1", "name": "desk", "state": "working"},
-                                              {"sessionId": "s0", "name": "desk", "state": "done"}]}
+        sessions: dict[str, list[Session]] = {"m": [{"sessionId": SessionId("s1"), "name": "desk", "state": "working"},
+                                              {"sessionId": SessionId("s0"), "name": "desk", "state": "done"}]}
         self.assertEqual(deliver_target.boss_session(Attrs.of({"boss": "desk", "boss-account": "m"}), sessions)[0], "s1")
-        sessions["m"].append({"sessionId": "s2", "name": "desk"})
+        sessions["m"].append({"sessionId": SessionId("s2"), "name": "desk"})
         self.assertEqual(deliver_target.boss_session(Attrs.of({"boss": "desk", "boss-account": "m"}), sessions), (None, None))
         self.assertEqual(deliver_target.boss_session(Attrs.of({"boss-session": "s2", "boss-account": "m"}), sessions)[0], "s2")
 
     def test_boss_session_takes_the_current_process_of_a_resumed_session(self) -> None:
-        old: Session = {"pid": 1, "startedAt": 100, "sessionId": "s1", "name": "desk", "cwd": "/old"}
-        new: Session = {"pid": 2, "startedAt": 200, "sessionId": "s1", "name": "desk", "cwd": "/new"}
+        old: Session = {"pid": 1, "startedAt": 100, "sessionId": SessionId("s1"), "name": "desk", "cwd": "/old"}
+        new: Session = {"pid": 2, "startedAt": 200, "sessionId": SessionId("s1"), "name": "desk", "cwd": "/new"}
         sessions: dict[str, list[Session]] = {"m": [old, new]}
         self.assertEqual(deliver_target.boss_session(Attrs.of({"boss-session": "s1", "boss-account": "m"}), sessions), ("s1", new))
         # 名前で引くときも、同じ id の 2 件は 1 つの会話に数える
@@ -437,24 +438,24 @@ class StopVerdict(unittest.TestCase):
     ATTRS = {"role": "サブエージェント", "ask": "id1", "session": "s1", "boss": "desk"}
 
     def test_blocks_only_an_undelivered_ask_in_its_own_conversation_up_to_the_limit(self) -> None:
-        self.assertIn("ask id1", given(deliver.stop_verdict({"session_id": "s1"}, Attrs.of(self.ATTRS), 0, "/d.py")))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({}), 0, "/d.py"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({"ask": "id1"}), 0, "/d.py"))   # 部署でない
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({**self.ATTRS, "delivered": "id1"}), 0, "/d.py"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "other"}, Attrs.of(self.ATTRS), 0, "/d.py"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of(self.ATTRS), deliver.STOP_LIMIT, "/d.py"))
+        self.assertIn("ask id1", given(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of(self.ATTRS), 0, "/d.py")))
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of({}), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of({"ask": "id1"}), 0, "/d.py"))   # 部署でない
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of({**self.ATTRS, "delivered": "id1"}), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("other")}, Attrs.of(self.ATTRS), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of(self.ATTRS), deliver.STOP_LIMIT, "/d.py"))
         # --wait で人の回答待ちにしたタスクは促さない。前のタスクの印が残っていても、今のタスクは促す
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({**self.ATTRS, "waiting": "id1"}), 0, "/d.py"))
-        self.assertIn("ask id1", given(deliver.stop_verdict({"session_id": "s1"}, Attrs.of({**self.ATTRS, "waiting": "id0"}), 0, "/d.py")))
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of({**self.ATTRS, "waiting": "id1"}), 0, "/d.py"))
+        self.assertIn("ask id1", given(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of({**self.ATTRS, "waiting": "id0"}), 0, "/d.py")))
 
     def test_names_the_ask_file_so_a_talk_that_missed_the_ask_can_read_it(self) -> None:
         # 渡した字が会話に届かなくても、差し戻しから本文へたどれる（my_notes のタスク 4bae53）
         inbox = scratch_inbox()
         attrs = {**self.ATTRS, "boss-inbox": inbox}
-        self.assertNotIn("The ask's text is at", given(deliver.stop_verdict({"session_id": "s1"}, Attrs.of(attrs), 0, "/d.py")))   # 本文の無い場所は書かない
+        self.assertNotIn("The ask's text is at", given(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of(attrs), 0, "/d.py")))   # 本文の無い場所は書かない
         file = os.path.join(inbox, "id1-ask.md")
         pathlib.Path(file).write_text("タスク", encoding="utf-8")
-        self.assertIn(f"The ask's text is at {file}", given(deliver.stop_verdict({"session_id": "s1"}, Attrs.of(attrs), 0, "/d.py")))
+        self.assertIn(f"The ask's text is at {file}", given(deliver.stop_verdict({"session_id": SessionId("s1")}, Attrs.of(attrs), 0, "/d.py")))
 
     def test_hook_blocks_with_json_then_gives_up_after_the_limit(self) -> None:
         tmp = scratch()
@@ -666,19 +667,19 @@ class AskerRoute(unittest.TestCase):
         head = department("/r", attrs={"session": "s0"}, head_office=True)
         nameless = department("/w/x", attrs={"role": "調べ役", "session": "s2"})
         companies = self.company(dept, pr_dept, plain, head, nameless)
-        got = posts.asker_route("s1", None, companies, self.ports)
+        got = posts.asker_route(SessionId("s1"), None, companies, self.ports)
         self.assertEqual((given(got).to, given(got).spot.inbox), ("co/調べ", deliver.inbox_of("/r/.git")))
-        self.assertEqual(given(posts.asker_route("s7", None, companies, self.ports)).to, "co/#7")
-        got = posts.asker_route("s9", {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
+        self.assertEqual(given(posts.asker_route(SessionId("s7"), None, companies, self.ports)).to, "co/#7")
+        got = posts.asker_route(SessionId("s9"), {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
         self.assertEqual(given(got).to, "co/#7")
-        self.assertIsNone(posts.asker_route("s9", {"cwd": "/w/old"}, companies, self.ports))   # 役の無い場所
-        self.assertIsNone(posts.asker_route("s0", None, companies, self.ports))   # 本社の役の無い会話
-        self.assertIsNone(posts.asker_route("s9", {"cwd": "/r"}, companies, self.ports))
-        self.assertIsNone(posts.asker_route("s2", None, companies, self.ports))   # 名前の無い部署
-        self.assertIsNone(posts.asker_route("s9", None, companies, self.ports))   # 見つからない
-        got = posts.asker_route("s9", {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
+        self.assertIsNone(posts.asker_route(SessionId("s9"), {"cwd": "/w/old"}, companies, self.ports))   # 役の無い場所
+        self.assertIsNone(posts.asker_route(SessionId("s0"), None, companies, self.ports))   # 本社の役の無い会話
+        self.assertIsNone(posts.asker_route(SessionId("s9"), {"cwd": "/r"}, companies, self.ports))
+        self.assertIsNone(posts.asker_route(SessionId("s2"), None, companies, self.ports))   # 名前の無い部署
+        self.assertIsNone(posts.asker_route(SessionId("s9"), None, companies, self.ports))   # 見つからない
+        got = posts.asker_route(SessionId("s9"), {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
         self.assertEqual(given(got).to, "co/#7")
-        self.assertIsNone(posts.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
+        self.assertIsNone(posts.asker_route(SessionId("s9"), {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
 
     def test_post_with_a_listener_on_the_route_does_not_restart(self) -> None:
         # 依頼元の名前（company.boss）と違う宛先に待ち受けが居れば、その待ち受けが渡し、会話を起動し直さない
@@ -690,7 +691,7 @@ class AskerRoute(unittest.TestCase):
                 mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
                 mock.patch.object(convos, "start_reading"):
             self.ports.now = lambda: 100.0
-            said = posts.post_to_asker(route, wake.Letter("a1", "/x.md", "結果報告です"), "P1", convos.Talks((), self.ports, {}), [])
+            said = posts.post_to_asker(route, wake.Letter(AskId("a1"), "/x.md", "結果報告です"), PaneId("P1"), convos.Talks((), self.ports, {}), [])
         self.assertEqual(said, "待ち受けが渡す")
         restart.assert_not_called()
         revive.assert_not_called()

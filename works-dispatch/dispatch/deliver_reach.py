@@ -21,6 +21,7 @@ from nodes import deliver, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, PaneId, SessionId
     from taskcore.logs import InboxDir
     from porttypes import Sessions
     from wiring import Ports
@@ -42,8 +43,8 @@ class Reach:
     inbox: InboxDir
     way: str = _LOST
     to: str | None = None
-    sid: str | None = None
-    pane: str | None = None
+    sid: SessionId | None = None
+    pane: PaneId | None = None
     how: str | None = None
     route: posts.Route | None = None
     accounts: tuple[config.Account, ...] = ()
@@ -63,7 +64,7 @@ class Reach:
             return f"{self.to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{posts.route_plan(self.route, self.pane)}）"
         return f"窓なし（{self.how}）" + (f"。{self.to} への知らせをログに置く" if self.way == _LEFT else "")
 
-    def tell(self, ask_id: str | None, path: str, line: str, ports: Ports, notes: list[str]) -> tuple[DeliverStatus, str | None]:
+    def tell(self, ask_id: AskId | None, path: str, line: str, ports: Ports, notes: list[str]) -> tuple[DeliverStatus, str | None]:
         """受信箱に置いた要約 path を、会話に渡す 1 行 line で依頼元に知らせる。(ログの status, detail)。"""
         if self.way == _OUTSIDE:
             return deliver_close.OUTSIDE, self.how

@@ -16,6 +16,7 @@ from taskcore import ledger, logrow, logs, remind, states
 from taskcore import questions as Q
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from delivertypes import OpenQuestion
@@ -23,14 +24,14 @@ if typing.TYPE_CHECKING:
     from wiring import Ports
 
 
-def forwarded_ask(inbox: InboxDir, ask_id: str) -> LogRow | None:
+def forwarded_ask(inbox: InboxDir, ask_id: AskId) -> LogRow | None:
     """--deliver --for の引き当て: 受信箱のログから、回した元のタスク（id）か回した先のタスク（child）が ask_id の forwarded の行の
     最後の 1 件。無ければ None。"""
     rows = [r for r in deliver.records(inbox) if r.get("kind") == "forwarded" and ask_id in (r.get("id"), r.get("child"))]
     return rows[-1] if rows else None
 
 
-def caused_ask(rows: Sequence[LogRow], ask_id: str) -> LogRow | None:
+def caused_ask(rows: Sequence[LogRow], ask_id: AskId) -> LogRow | None:
     """--deliver --for の 2 つ目の引き当て: cause 付きの --ask で回した子のタスク（受けたタスクを閉じずに、未解決の質問などをほかの部署へ
     回した物）。ask_id が子の番号（kind ask の行の id）か、子を出した元の番号（その行の cause）なら、子の行の cause_boss（--ask が
     書く）か、それが無ければ元の番号の kind ask の行（依頼元の受信箱のログに在る。依頼元が部署でない会話でも、別の会社でも在る）から
@@ -55,7 +56,7 @@ def caused_ask(rows: Sequence[LogRow], ask_id: str) -> LogRow | None:
                                    "pane": None, "inbox": logs.inbox_of_file(asks[-1]["file"])}}
 
 
-def sent_elsewhere(record: LogRow, rows: Sequence[LogRow], ask_id: str, attrs: deptattrs.Attrs, top: str) -> str | None:
+def sent_elsewhere(record: LogRow, rows: Sequence[LogRow], ask_id: AskId, attrs: deptattrs.Attrs, top: str) -> str | None:
     """--deliver --for で引き当てた行（forwarded の行か、cause 付きの子のタスクの行）を書いたのがこの部署でなければ、止める訳を返す。
     この部署なら None。この部署かは、行の from の名前が属性 company.name か前の名前（company.former-names。--handover で継いだ名前も
     入る）と同じか、from の場所がこの作業場（top）の中かで見る（from の無い前の版の行は通す）。ほかの部署が回したタスク番号を --for に渡すと、その部署の依頼元へ届く（2026-10-18 の割り振り。点検から
@@ -84,7 +85,7 @@ def _sent_here(sender: RowParty, attrs: deptattrs.Attrs, top: str) -> bool:
                                    or os.path.normpath(place).startswith(os.path.normpath(top) + os.sep)))
 
 
-def told_ask(rows: Sequence[LogRow], ask_id: str, attrs: deptattrs.Attrs, top: str) -> LogRow | None:
+def told_ask(rows: Sequence[LogRow], ask_id: AskId, attrs: deptattrs.Attrs, top: str) -> LogRow | None:
     """--deliver --for に、この部署が前に結果報告したタスクを渡したときの引き当て: rows（会社をまたいでたどったログの行）のうち、この部署が
     出した、タスク ask_id の本物の結果報告の行（states.is_report）の最後の 1 件から、その宛先を依頼元にした forwarded の行と同じ形
     （id と boss）を返す。依頼元の受信箱は、要約を置いたファイルの置き場。無ければ None。"""

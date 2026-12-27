@@ -17,6 +17,7 @@ from nodes import deliver
 from taskcore import logrow, states
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from collections.abc import Iterable
     from taskcore.viewtypes import LogRow
@@ -56,7 +57,7 @@ def relay_lines(owed: Iterable[LogRow], run: str) -> list[str]:
     # terms: english-end
 
 
-def relay_hint(inbox: InboxDir, ask_id: str | None) -> str:
+def relay_hint(inbox: InboxDir, ask_id: AskId | None) -> str:
     """結果報告するタスクが、受け手が --forward で回した先なら、受け手に渡す 1 行に足す、返す相手と返し方（無ければ空）。受け手は
     回した側で、依頼元へは受け手が返す。コマンドの置き場は書かない（受け手の会話は自分の置き場で打つ）。"""
     rows = [r for r in deliver.records(inbox) if r.get("kind") == "forwarded" and r.get("child") == ask_id and r.get("id")] if ask_id else []

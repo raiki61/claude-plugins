@@ -10,6 +10,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, JobId, SessionId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     import subprocess
@@ -28,7 +29,7 @@ class WakeTalk(WakeHere):
     """会話の居る場所: 作業場・会社の受信箱・会話の id。"""
 
     inbox: InboxDir
-    session: str | None
+    session: SessionId | None
 
 
 class WakePlan(WakeTalk):
@@ -40,7 +41,7 @@ class WakePlan(WakeTalk):
     owner: int
     company: str
     adopt: typing.NotRequired[bool]                        # 会話が替わったので属性の会話の id を書き直す
-    job: typing.NotRequired[str | None]
+    job: typing.NotRequired[JobId | None]
     bare: typing.NotRequired[bool]
     since: typing.NotRequired[dict[str, int] | None]       # 継いだ宛先 → ログの位置
     desk: typing.NotRequired[str | None]                   # ここから下は席の空いた本社だけ
@@ -52,7 +53,7 @@ class WakeMark(typing.TypedDict, total=False):
     """待ち受けの印（wake/<場所の鍵>.json）。_mtime は印の更新の時刻で、読む側が足す（ファイルには無い）。"""
 
     names: list[str]
-    session: str | None
+    session: SessionId | None
     owner: int | None      # 印を書いた待ち受けの親（会話の処理）の番号
     pid: int
     token: str
@@ -65,8 +66,8 @@ class WakeMark(typing.TypedDict, total=False):
 class WaitNote(typing.TypedDict, total=False):
     """裏の処理を残して終えたターンの控え（wakestate.waiting_note）。kept は keepalive を送った印。"""
 
-    session: str | None
-    ask: str | None
+    session: SessionId | None
+    ask: AskId | None
     tasks: list[str]
     at: float
     transcript: str | None
@@ -77,7 +78,7 @@ class WaitNote(typing.TypedDict, total=False):
 class WarmKept(typing.TypedDict, total=False):
     """keepalive の控え（wakestate.warm_note）。"""
 
-    session: str | None
+    session: SessionId | None
     tasks: list[str]
     sent: int
     stopped: bool
@@ -87,7 +88,7 @@ class WarmKept(typing.TypedDict, total=False):
 class CompactKept(typing.TypedDict, total=False):
     """compact の判断の控え（wakestate.compact_note）。"""
 
-    session: str | None
+    session: SessionId | None
     asked: bool
     deferred: int
     ending: bool
@@ -113,7 +114,7 @@ class VacantState(typing.TypedDict, total=False):
     """席の空いた本社の待ち受けの控え（wake_vacant）。"""
 
     token: str
-    session: str | None
+    session: SessionId | None
     owner: int
     pid: int
     since: float
@@ -128,13 +129,13 @@ _NoteFrom = typing.TypedDict("_NoteFrom", {"from": "str"})
 class ItemNote(_NoteFrom):
     """順番待ちの件に後から打った足し 1 つの控え（--note。says.py が足す）。"""
 
-    id: str
+    id: AskId
     file: str
     at: float
 
 
 Verdict = tuple[typing.Literal["wake"], str] | tuple[typing.Literal["end", "hold"], None]   # ターンの終わりの確かめの答え: ("wake", 会話に渡す字)・("end", None)・("hold", None)（nodes/wake.py の Asks）
-WakeEdge = tuple[str, str, str, str]   # 回答待ちの輪の線: (タスク番号, 頼んだ部署の名前, 積まれた部署の名前, 積まれた部署の場所)
+WakeEdge = tuple["AskId", str, str, str]   # 回答待ちの輪の線: (タスク番号, 頼んだ部署の名前, 積まれた部署の名前, 積まれた部署の場所)
 
 
 

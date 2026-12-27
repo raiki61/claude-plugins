@@ -16,6 +16,7 @@ import typing
 import unittest
 import unittest.mock
 
+from taskcore.ids import JobId, PaneId, SessionId
 from . import DISPATCH  # noqa: F401
 import claudex
 import claudex_proc
@@ -80,7 +81,7 @@ class Herdr(unittest.TestCase):
         self.assertEqual(herdr.agent("p", runner=f), {"agent": "claude", "agent_status": "idle"})
         f = Fake(ok({"id": "x", "result": {"type": "pane_process_info", "process_info": {"foreground_processes": [
             {"pid": 21, "argv0": "claude", "argv": ["claude", "attach", "ab"], "cmdline": "claude attach ab"}, {"pid": 22}]}}}))
-        self.assertEqual(herdr.front_processes("p", runner=f, read_argv=lambda pid: []),
+        self.assertEqual(herdr.front_processes(PaneId("p"), runner=f, read_argv=lambda pid: []),
                          [{"pid": 21, "argv": ["claude", "attach", "ab"]}, {"pid": 22, "argv": []}])
 
     def test_front_processes_read_the_argv_herdr_left_out(self) -> None:
@@ -92,13 +93,13 @@ class Herdr(unittest.TestCase):
         def read(pid: int | str | None) -> list[str]:
             asked.append(pid)
             return ["claude", "attach", "3c558ee2"]
-        self.assertEqual(herdr.front_processes("p", runner=Fake(info), read_argv=read), [{"pid": 21, "argv": ["claude", "attach", "3c558ee2"]}])
-        self.assertEqual(herdr.foreground("p", runner=Fake(info), read_argv=read), ["claude attach 3c558ee2"])
+        self.assertEqual(herdr.front_processes(PaneId("p"), runner=Fake(info), read_argv=read), [{"pid": 21, "argv": ["claude", "attach", "3c558ee2"]}])
+        self.assertEqual(herdr.foreground(PaneId("p"), runner=Fake(info), read_argv=read), ["claude attach 3c558ee2"])
         self.assertEqual(asked, [21, 21])
         # herdr が返した物はそのまま使い、読みに行かない（cmdline だけの物は空白で分ける）
         given = ok({"id": "x", "result": {"type": "pane_process_info", "process_info": {"foreground_processes": [
             {"pid": 31, "cmdline": "claude attach ab"}, {"pid": 32, "argv": ["bash"]}]}}})
-        self.assertEqual(herdr.front_processes("p", runner=Fake(given), read_argv=read),
+        self.assertEqual(herdr.front_processes(PaneId("p"), runner=Fake(given), read_argv=read),
                          [{"pid": 31, "argv": ["claude", "attach", "ab"]}, {"pid": 32, "argv": ["bash"]}])
         self.assertEqual(asked, [21, 21])
 
@@ -162,22 +163,22 @@ class Herdr(unittest.TestCase):
 
     def test_rename_pane_passes_the_name_as_one_argv(self) -> None:
         f = Fake(ok({"id": "cli:pane:rename", "result": {"type": "pane_info", "pane": {"pane_id": "w1:p1", "label": "直し p2"}}}))
-        herdr.rename_pane("w1:p1", "直し p2", runner=f)
+        herdr.rename_pane(PaneId("w1:p1"), "直し p2", runner=f)
         self.assertEqual(f.calls[0][0], ["herdr", "pane", "rename", "w1:p1", "直し p2"])
 
     def test_rename_pane_error_raises(self) -> None:
         with self.assertRaises(herdr.Error):
-            herdr.rename_pane("w1:p1", "x", runner=Fake((1, '{"error": {"code": "pane_not_found"}}', "")))
+            herdr.rename_pane(PaneId("w1:p1"), "x", runner=Fake((1, '{"error": {"code": "pane_not_found"}}', "")))
 
     def test_run_sends_command_line(self) -> None:
         f = Fake(ok({"id": "x", "result": {}}))
-        herdr.run("wB:p1", "claude-x", runner=f)
+        herdr.run(PaneId("wB:p1"), "claude-x", runner=f)
         self.assertEqual(f.calls[0][0], ["herdr", "pane", "run", "wB:p1", "claude-x"])
 
     def test_write_commands_accept_empty_output(self) -> None:
         # 2026-10-14 にローカルの herdr 0.9.3 で見た実物: pane run と workspace close は、成功しても何も出さない
         f = Fake((0, "", ""), (0, "", ""))
-        herdr.run("wB:p1", "claude-x", runner=f)
+        herdr.run(PaneId("wB:p1"), "claude-x", runner=f)
         herdr.close_workspace("wB", runner=f)
         # 閉じるのは渡した作業場（取り違えると別の作業場の会話が消える）
         self.assertEqual([c[0] for c in f.calls], [["herdr", "pane", "run", "wB:p1", "claude-x"],
@@ -197,17 +198,17 @@ class Herdr(unittest.TestCase):
     def test_wait_ready_waits_through_not_found_while_the_command_runs(self) -> None:
         # 起動した直後は herdr がまだ会話を見つけておらず、agent wait は待たずに agent_not_found を返す
         f = Fake(self.NOT_FOUND, self.procs(False), self.NOT_FOUND, self.procs(False), self.IDLE)
-        self.assertEqual(herdr.wait_ready("p", runner=f, pause=lambda: None), "idle")
+        self.assertEqual(herdr.wait_ready(PaneId("p"), runner=f, pause=lambda: None), "idle")
         self.assertEqual(f.calls[1][0], ["herdr", "pane", "process-info", "--pane", "p"])
 
     def test_wait_ready_also_waits_before_the_command_has_started(self) -> None:
         f = Fake(self.NOT_FOUND, self.procs(True), self.NOT_FOUND, self.procs(False), self.IDLE)
-        self.assertEqual(herdr.wait_ready("p", runner=f, pause=lambda: None), "idle")
+        self.assertEqual(herdr.wait_ready(PaneId("p"), runner=f, pause=lambda: None), "idle")
 
     def test_wait_ready_stops_when_the_command_ended_without_a_conversation(self) -> None:
         f = Fake(self.NOT_FOUND, self.procs(False), self.NOT_FOUND, self.procs(True))
         with self.assertRaises(herdr.Error) as e:
-            herdr.wait_ready("p", runner=f, pause=lambda: None)
+            herdr.wait_ready(PaneId("p"), runner=f, pause=lambda: None)
         self.assertIn("会話が始まらなかった", str(e.exception))
 
     def test_agent_reads_one_pane(self) -> None:
@@ -232,19 +233,19 @@ class Herdr(unittest.TestCase):
 
     def test_report_activity_hands_off_the_sidebar_token(self) -> None:
         seen: list[Sequence[str]] = []
-        herdr.report_activity("w1:p1", "Read b.py", 3600000, spawn=seen.append)
+        herdr.report_activity(PaneId("w1:p1"), "Read b.py", 3600000, spawn=seen.append)
         self.assertEqual(seen, [["herdr", "pane", "report-metadata", "w1:p1", "--source", "claude-activity",
                                  "--ttl-ms", "3600000", "--token", "act=Read b.py"]])
 
     def test_wait_ready_also_ends_on_a_confirmation_screen(self) -> None:
         # --until を付けない agent wait は idle・done・blocked のどれでも返る（herdr agent wait --help）
         f = Fake(ok({"id": "x", "result": {"type": "agent_waited", "agent": {"agent_status": "blocked"}}}))
-        self.assertEqual(herdr.wait_ready("wB:p1", runner=f, pause=lambda: None), "blocked")
+        self.assertEqual(herdr.wait_ready(PaneId("wB:p1"), runner=f, pause=lambda: None), "blocked")
         self.assertEqual(f.calls[0][0], ["herdr", "agent", "wait", "wB:p1"])
 
     def test_wait_ready_ends_on_any_of_the_named_states(self) -> None:
         f = Fake(ok({"id": "x", "result": {"type": "agent_waited", "agent": {"agent_status": "working"}}}))
-        self.assertEqual(herdr.wait_ready("p", runner=f, pause=lambda: None, until=("working", "idle")), "working")
+        self.assertEqual(herdr.wait_ready(PaneId("p"), runner=f, pause=lambda: None, until=("working", "idle")), "working")
         self.assertEqual(f.calls[0][0], ["herdr", "agent", "wait", "p", "--until", "working", "--until", "idle"])
 
     def test_methods_from_schema(self) -> None:
@@ -754,34 +755,34 @@ class ClaudeName(unittest.TestCase):
 
     def test_remove_session_runs_rm_in_the_account_folder_and_says_why_it_kept(self) -> None:
         f = Fake((1, "kept 82fbd328 — its worktree is still at x\n", ""))
-        self.assertEqual(claudex.remove_session("/c1", "82fbd328", runner=f, base_env={}),
+        self.assertEqual(claudex.remove_session("/c1", JobId("82fbd328"), runner=f, base_env={}),
                          (False, "kept 82fbd328 — its worktree is still at x"))
         self.assertEqual(f.calls[0][0], ["claude", "rm", "82fbd328"])
         self.assertEqual(given(f.calls[0][1])["CLAUDE_CONFIG_DIR"], "/c1")
-        self.assertTrue(claudex.remove_session(None, "x", runner=Fake((0, "removed x", "")), base_env={})[0])
+        self.assertTrue(claudex.remove_session(None, JobId("x"), runner=Fake((0, "removed x", "")), base_env={})[0])
         # その id の会話が無ければ、消す物がもう無いので消えたとみなす（2026-10-20 の claude-plugins の --retire）
-        self.assertEqual(claudex.remove_session(None, "6f9684a7", runner=Fake((1, "", "No job matching '6f9684a7'\n")), base_env={}),
+        self.assertEqual(claudex.remove_session(None, JobId("6f9684a7"), runner=Fake((1, "", "No job matching '6f9684a7'\n")), base_env={}),
                          (True, "No job matching '6f9684a7'"))
 
     def test_job_tmp_is_under_the_account_folder_by_the_short_id(self) -> None:
-        self.assertEqual(claudex.job_tmp("/c/p1", "35f0e1c2"), os.path.join("/c/p1", "jobs", "35f0e1c2", "tmp"))
-        self.assertEqual(claudex.job_tmp(None, "35f0e1c2-aaaa-bbbb", {"HOME": "/h"}), os.path.join("/h", ".claude", "jobs", "35f0e1c2", "tmp"))
-        self.assertEqual(claudex.job_tmp(None, "35f0e1c2", {"HOME": "/h", "CLAUDE_CONFIG_DIR": "/x"}), os.path.join("/x", "jobs", "35f0e1c2", "tmp"))
+        self.assertEqual(claudex.job_tmp("/c/p1", JobId("35f0e1c2")), os.path.join("/c/p1", "jobs", "35f0e1c2", "tmp"))
+        self.assertEqual(claudex.job_tmp(None, SessionId("35f0e1c2-aaaa-bbbb"), {"HOME": "/h"}), os.path.join("/h", ".claude", "jobs", "35f0e1c2", "tmp"))
+        self.assertEqual(claudex.job_tmp(None, JobId("35f0e1c2"), {"HOME": "/h", "CLAUDE_CONFIG_DIR": "/x"}), os.path.join("/x", "jobs", "35f0e1c2", "tmp"))
 
     def test_caller_is_the_account_whose_listing_has_the_session(self) -> None:
-        listed: dict[str, list[Session]] = {"a1": [{"sessionId": "s1", "name": "x"}], "a2": [{"sessionId": "s2", "name": "窓口"}]}
-        self.assertEqual(claudex.caller(listed, "s2"), ("a2", "窓口"))
-        self.assertEqual(claudex.caller(listed, "s9"), (None, None))
+        listed: dict[str, list[Session]] = {"a1": [{"sessionId": SessionId("s1"), "name": "x"}], "a2": [{"sessionId": SessionId("s2"), "name": "窓口"}]}
+        self.assertEqual(claudex.caller(listed, SessionId("s2")), ("a2", "窓口"))
+        self.assertEqual(claudex.caller(listed, SessionId("s9")), (None, None))
         self.assertEqual(claudex.caller(listed, None), (None, None))
 
     def test_caller_takes_the_current_process_when_a_resumed_session_is_listed_twice(self) -> None:
         # 一時停止したまま --resume で開き直すと、同じ sessionId で古い処理（古い名前）と今の処理が並ぶ（2026-10-16 に 2.1.301 で見た）
-        old: Session = {"pid": 19749, "startedAt": 100, "sessionId": "s1", "name": "desk"}
-        new: Session = {"pid": 35433, "startedAt": 200, "sessionId": "s1", "name": "窓口"}
-        self.assertEqual(claudex.caller({"a1": [old, new]}, "s1"), ("a1", "窓口"))
-        self.assertEqual(claudex.caller({"a1": [new, old]}, "s1"), ("a1", "窓口"))
+        old: Session = {"pid": 19749, "startedAt": 100, "sessionId": SessionId("s1"), "name": "desk"}
+        new: Session = {"pid": 35433, "startedAt": 200, "sessionId": SessionId("s1"), "name": "窓口"}
+        self.assertEqual(claudex.caller({"a1": [old, new]}, SessionId("s1")), ("a1", "窓口"))
+        self.assertEqual(claudex.caller({"a1": [new, old]}, SessionId("s1")), ("a1", "窓口"))
         # 親をたどって当たる処理があれば、そちらを取る
-        self.assertEqual(claudex.caller({"a1": [new, old]}, "s1", [500, 19749, 1]), ("a1", "desk"))
+        self.assertEqual(claudex.caller({"a1": [new, old]}, SessionId("s1"), [500, 19749, 1]), ("a1", "desk"))
 
     def test_ancestors_walks_the_parents_from_the_pid(self) -> None:
         f = Fake((0, "  1     0\n 10     1\n 20    10\n 30    20\n 99     1\n", ""))

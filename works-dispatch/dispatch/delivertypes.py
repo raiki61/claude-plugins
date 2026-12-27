@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, PaneId, SessionId
     from taskcore.logs import InboxDir
     import subprocess
     from collections.abc import Callable
@@ -42,7 +43,7 @@ _ParkedBoss = typing.TypedDict("_ParkedBoss", {
 class Parked(_ParkedBoss, total=False):
     """保留にしたタスク 1 件（部署の属性 company.parked の並びの 1 つ）。boss で始まる物は依頼元の属性の写し（deliver.BOSS_KEYS）。"""
 
-    id: typing.Required[str]
+    id: typing.Required[AskId]
     why: str
     at: float
 
@@ -51,9 +52,9 @@ class Heir(typing.TypedDict, total=False):
     """--handover で受け持ちを移した依頼元の後継（handover.successor）。via は引き継ぎの番号、path は後継の作業場。"""
 
     name: typing.Required[str | None]
-    session: typing.Required[str | None]
+    session: typing.Required[SessionId | None]
     account: typing.Required[str | None]
-    pane: typing.Required[str | None]
+    pane: typing.Required[PaneId | None]
     via: typing.Required[str]
     path: typing.Required[str | None]
 
@@ -82,7 +83,7 @@ class CompactJudged(typing.TypedDict):
 class BlockedStart(typing.TypedDict):
     """確認の画面で止まった起動の印（属性 company.blocked-start の JSON。書くのは deptstart.py、読むのは roleseat.py）。"""
 
-    pane: str
+    pane: PaneId
     command: typing.NotRequired[str | None]
 
 

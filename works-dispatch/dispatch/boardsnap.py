@@ -17,6 +17,7 @@ from nodes import deliver
 from taskcore.views import files_of
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from taskcore.viewtypes import FileRef
     from collections.abc import Callable, Sequence
@@ -39,7 +40,7 @@ class Snapshot:
         self.body, self.version, self.dirty, self.clients, self.last = b"", 0, True, 0, 0.0
         self.sig: tuple[tuple[str, int | None, int | None], ...] | None = None
         self.watching: list[str] = []
-        self.files: dict[str, list[FileRef]] = {}   # タスク番号 → /text が出してよいファイル（files_of。作り直すたびに入れ替える）
+        self.files: dict[AskId, list[FileRef]] = {}   # タスク番号 → /text が出してよいファイル（files_of。作り直すたびに入れ替える）
         # 作る前の仮の射影。読む側は fresh で作ってから読む
         self.view = typing.cast("LedgerView", {"tasks": {}, "roots": []})
         self.qs: list[Question] = []   # API の読み（/api/v1/）が返す射影と持ち主の問い（作り直すたびに入れ替える）
@@ -91,7 +92,7 @@ class Snapshot:
         with self.cond:
             return self.body, self.version
 
-    def text(self, receipt: str) -> bytes | None:
+    def text(self, receipt: AskId) -> bytes | None:
         """/text: タスク番号のタスクの本文と結果報告の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "from", "to", "text", "html", "outline"}]}。html は
         text を Markdown として描いた物〔mdview.render〕、outline は見出しで分けたセクションの並び〔mdview.outline。分けられなければ null〕）。読むのは、今のログの
         行の file に書かれたファイル（files_of）だけで、要求からパスは受け取らない。タスク番号がログに無いか、どのファイルも読めなければ None。"""

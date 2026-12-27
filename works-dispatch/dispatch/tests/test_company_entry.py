@@ -7,6 +7,7 @@ import os
 import pathlib
 import typing
 import unittest
+from taskcore.ids import JobId, SessionId
 from . import DISPATCH  # noqa: F401
 from . import fakegit, schemacheck
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
@@ -37,7 +38,7 @@ class Entry(unittest.TestCase):
         self.ports.term.open_at(self.src)
         self.pane = self.ports.term.open_at(self.place, agent="claude")["pane_id"]
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {"id": "a", "sessionId": "s-a", "name": "調べ", "cwd": self.place, "kind": "background", "state": "working"}]
+            {"id": JobId("a"), "sessionId": SessionId("s-a"), "name": "調べ", "cwd": self.place, "kind": "background", "state": "working"}]
 
     def main(self, *argv: str) -> tuple[int | None, str]:
         return run_main(["--config", self.cfg, *argv], self.ports)

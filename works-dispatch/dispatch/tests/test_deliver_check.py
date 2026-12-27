@@ -9,6 +9,7 @@ import sys
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId
 from taskcore.logs import InboxDir
 from .role_cases import SHAPE
 from .worlds import FlowWorld, summary_file
@@ -193,8 +194,8 @@ class FlowCheck(FlowWorld):
         self.other_clone(str(other))
         theirs = InboxDir(os.path.join(str(other), ".git", "company", "inbox"))
         os.makedirs(theirs)
-        deliver.log(theirs, {"id": "20261018-224301-4e6a26", "kind": "ask", "at": 2, "status": "sent", "to": {"name": "x"}})
-        deliver.log(self.inbox, {"id": "20261018-224300-aaaaaa", "kind": "ask", "at": 1, "status": "sent",
+        deliver.log(theirs, {"id": AskId("20261018-224301-4e6a26"), "kind": "ask", "at": 2, "status": "sent", "to": {"name": "x"}})
+        deliver.log(self.inbox, {"id": AskId("20261018-224300-aaaaaa"), "kind": "ask", "at": 1, "status": "sent",
                                  "to": {"name": "x", "path": str(other)}})
         summary = self.ask_then_summary(GOOD.replace("open = []", '[[open]]\nquestion = "測り直す"\nholder = "20261018-224301-4e6a26"'))
         rc, out = self.main(self.place, "--deliver", summary)
@@ -207,8 +208,8 @@ class FlowCheck(FlowWorld):
         self.other_clone(str(other))
         theirs = InboxDir(os.path.join(str(other), ".git", "company", "inbox"))
         os.makedirs(theirs)
-        deliver.log(theirs, {"id": "20261018-224301-4e6a26", "kind": "ask", "at": 2, "status": "sent", "to": {"name": "x"}})
-        deliver.log(self.inbox, {"id": "20261018-224300-bbbbbb", "kind": "ask", "at": 1, "status": "failed", "to": {"name": "x"}})
+        deliver.log(theirs, {"id": AskId("20261018-224301-4e6a26"), "kind": "ask", "at": 2, "status": "sent", "to": {"name": "x"}})
+        deliver.log(self.inbox, {"id": AskId("20261018-224300-bbbbbb"), "kind": "ask", "at": 1, "status": "failed", "to": {"name": "x"}})
         for holder in ("20261018-224301-4e6a26", "20261018-224300-bbbbbb"):
             summary = self.ask_then_summary(GOOD.replace("open = []", f'[[open]]\nquestion = "測り直す"\nholder = "{holder}"'))
             rc, out = self.main(self.place, "--deliver", summary)
@@ -220,8 +221,8 @@ class FlowCheck(FlowWorld):
         # 下のタスクの持ち主の問いを指さずに写して上へ返すと、写しを閉じても元が回答待ちに残った（example-app の窓口の結果報告 93beed。タスク 327e3d）
         summary = self.ask_then_summary(GOOD)
         mine = self.g.worktree_attrs(self.place)["ask"]
-        child, theirs = "20261205-221356-039cdf", "20261205-221630-738b1a"
-        deliver.log(self.inbox, {"id": child, "kind": "ask", "at": 1, "status": "sent", "cause": mine, "to": {"name": "x"}})
+        child, theirs = AskId("20261205-221356-039cdf"), AskId("20261205-221630-738b1a")
+        deliver.log(self.inbox, {"id": child, "kind": "ask", "at": 1, "status": "sent", "cause": AskId(mine), "to": {"name": "x"}})
         deliver.log(self.inbox, {"id": theirs, "kind": "deliver", "ask": child, "at": 2, "from": {"name": "x"}, "file": None,
                                  "holders": [{"holder": deliver.OWNER_KEYS["owner:choose"], "ask": None}]})
         rc, out = self.main(self.place, "--deliver", summary)

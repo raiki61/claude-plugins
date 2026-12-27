@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import typing
 
+from taskcore.ids import JobId, SessionId
 from deptattrs import Attrs
 from .portstubs import swap
 from .worlds import FlowWorld
@@ -29,7 +30,7 @@ class RetireWorld(FlowWorld):
         self.state: TalkState = "working"
         self.pid: int | None = 4242   # 動く処理の有る会話は、一覧に処理の番号（pid）が有る
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {"id": "d", "sessionId": "s-dept", "name": "調べ", "cwd": self.place, "kind": "background", "state": self.state,
+            {"id": JobId("d"), "sessionId": SessionId("s-dept"), "name": "調べ", "cwd": self.place, "kind": "background", "state": self.state,
              **({"pid": self.pid} if self.pid else {})}]
         self.stopped: list[str] = []
 

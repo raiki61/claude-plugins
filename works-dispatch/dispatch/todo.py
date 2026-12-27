@@ -34,6 +34,7 @@ from nodes import deliver
 from taskcore import ledger, logrow, logs, questions as owner_questions, remind, todoview, views
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Callable, Iterable, Sequence
@@ -86,7 +87,7 @@ def strays(view: LedgerView, rows: Sequence[LogRow], inboxes: Iterable[InboxDir]
     （渡す物も結果報告する部署も無いので、ほかの行では閉じない。docs/ledger.md の「ログと、順番待ち・作業場が食い違うとき」）。"""
     out = []
     for i, t in view["tasks"].items():
-        if t["state"] == "queued" and not any(wakequeue.find(x, i) for x in inboxes):
+        if t["state"] == "queued" and not any(wakequeue.find(x, t["id"]) for x in inboxes):
             out.append(f"タスク番号 {i} は順番待ちと出るが、どの順番待ちの置き場にも無い（--withdraw {i} で閉じる）")
         elif t["state"] in ("working", "waiting"):
             place = ledger.received_at(rows, i)
@@ -105,7 +106,7 @@ def forgotten(rows: Sequence[LogRow]) -> list[str]:
             for q, f in sorted(owner_questions.forgotten(rows).items())]
 
 
-def _target(a: argparse.Namespace, view: LedgerView, inboxes: list[InboxDir], ports: Ports) -> tuple[str | None, int | None]:
+def _target(a: argparse.Namespace, view: LedgerView, inboxes: list[InboxDir], ports: Ports) -> tuple[AskId | None, int | None]:
     """--todo <タスク番号> の絞り先。(絞り先のタスク番号か None, 終わりの値か None)。終わりの値が None でなければそこで終える。"""
     if not a.todo:
         return None, None
@@ -148,7 +149,7 @@ class _Seen:
 @dataclasses.dataclass(frozen=True)
 class _Narrow:
     """出すタスクの絞り方。top は木のルートにするタスク番号、states は出す状態の並び（None なら平らに並べず木で出す）、to は宛先。"""
-    top: str | None
+    top: AskId | None
     states: list[TaskState] | None
     to: str | None
 
@@ -194,13 +195,14 @@ def reports(forest: Iterable[Node], rows: Sequence[LogRow]) -> dict[str, list[Re
     """forest に出したタスク（木の子もたどる）の結果報告の要約のファイル {タスク番号: [{"id", "at", "path", "from"}]}（時刻の順。
     views.files_of の結果報告の物）。結果報告の無いタスクは入れない。Claude Code の会話を持たない外の依頼元は、--todo <タスク番号> --json の
     これで要約のファイルを引いて読む（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）。"""
-    stack, shown = list(forest), set[str]()
+    stack = list(forest)
+    shown: set[AskId] = set()
     while stack:
         n = stack.pop()
         shown.add(n["task"]["id"])
         stack += n["kids"]
     files = views.files_of(rows)
-    got: dict[str, list[ReportRef]] = {
+    got: dict[AskId, list[ReportRef]] = {
         i: [{"id": f["id"], "at": f["at"], "path": f["path"], "from": f["from"]} for f in files.get(i, []) if f["kind"] == "deliver"] for i in shown}
     return {i: v for i, v in got.items() if v}
 

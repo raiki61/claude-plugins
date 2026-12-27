@@ -30,6 +30,7 @@ from nodes import deliver, provision
 from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as AR
+from taskcore.ids import AskId, SessionId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -37,7 +38,7 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Area, Goal, LogRow
     from taskcore.wordtypes import AreaStatus
 
-A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
+A, B = AskId("20261201-000001-aaaaaa"), AskId("20261201-000002-bbbbbb")
 G1, G2, G3, G4 = "g-111111", "g-222222", "g-333333", "g-444444"
 GID = re.compile(r"^g-[0-9a-f]{6}$")
 AID = re.compile(r"^a-[0-9a-f]{6}$")
@@ -45,28 +46,28 @@ R1, R2 = "a-aaaaaa", "a-bbbbbb"
 
 
 def ask(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": "ask", "at": at, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
+    return {"id": AskId(i), "kind": "ask", "at": at, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
             "to": {"company": "co", "name": "担当", "path": "/co/dept"}, "file": None, **kw}
 
 
 def goal(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": G.GOAL, "at": at, **kw}
+    return {"id": AskId(i), "kind": G.GOAL, "at": at, **kw}
 
 
 def update(i: str, at: float, gid: str, text: str, /, **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": G.UPDATE, "at": at, "goal": gid, "summary": text, "by": "相談", **kw}
+    return {"id": AskId(i), "kind": G.UPDATE, "at": at, "goal": gid, "summary": text, "by": "相談", **kw}
 
 
 def link(i: str, at: float, ask_id: str, gid: str | None, /) -> LogRow:
-    return {"id": i, "kind": G.LINK, "at": at, "ask": ask_id, "goal": gid, "by": "相談"}
+    return {"id": AskId(i), "kind": G.LINK, "at": at, "ask": AskId(ask_id), "goal": gid, "by": "相談"}
 
 
 def area(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": AR.AREA, "at": at, **kw}
+    return {"id": AskId(i), "kind": AR.AREA, "at": at, **kw}
 
 
 def area_link(i: str, at: float, ask_id: str, aid: str | None, /) -> LogRow:
-    return AR.link_row(i, at, ask_id, aid, "相談")
+    return AR.link_row(AskId(i), at, AskId(ask_id), aid, "相談")
 
 
 def valid(rows: Sequence[LogRow]) -> list[str]:
@@ -108,7 +109,7 @@ class Kinds(unittest.TestCase):
     def test_rows_of_the_three_kinds_pass_the_schema_with_nulls(self) -> None:
         rows: list[LogRow] = [{**goal(G1, 1, title="ABCD に近づく", summary="…", parent=None, source="owner", status="active", due="2026-12-20", order=3,
                         momentum="at_risk", momentum_note="手土産の案が未決のまま 3 日", by="owner"),
-                 "from": {"name": "相談", "session": "s", "place": "/p"}},
+                 "from": {"name": "相談", "session": SessionId("s"), "place": "/p"}},
                 goal(G1, 2, due=None, order=None, momentum=None, momentum_note=None, summary=None),
                 update("20261205-000001-cccccc", 3, G1, "調べ直しの結果報告が来た", ask=A),
                 link("20261205-000002-dddddd", 4, A, G1), link("20261205-000003-eeeeee", 5, A, None)]
@@ -117,7 +118,7 @@ class Kinds(unittest.TestCase):
     def test_by_keeps_the_object_form_of_the_existing_kinds(self) -> None:
         # 既存の種類（taken・withdrawn・reordered・remind-done）は by を {"session", "place"} の object で書く。目標の行の文字列の by を
         # 足しても、既存の行の形は変えない（docs/ledger.md の taken・remind-done の行）
-        rows: list[LogRow] = [{"id": A, "kind": "taken", "at": 1, "from": "/p", "to": {"ask": "調べ"}, "name": "調べ", "by": {"session": "s", "place": "/desk"}},
+        rows: list[LogRow] = [{"id": A, "kind": "taken", "at": 1, "from": "/p", "to": {"ask": "調べ"}, "name": "調べ", "by": {"session": SessionId("s"), "place": "/desk"}},
                 link("20261205-000002-dddddd", 2, A, G1)]
         self.assertEqual(valid(rows), [])
 
@@ -195,7 +196,7 @@ class Project(unittest.TestCase):
         self.assertEqual(g[G1]["updates"][0]["ask"], A)
 
     def test_links_latest_row_wins_null_unlinks_and_unknown_goals_are_dropped(self) -> None:
-        C = "20261201-000003-cccccc"
+        C = AskId("20261201-000003-cccccc")
         rows = [goal(G1, 1, title="一"), goal(G2, 2, title="二"),
                 link("20261205-000001-000001", 3, A, G1), link("20261205-000002-000002", 4, A, G2),   # 結び直し
                 link("20261205-000003-000003", 5, B, G1), link("20261205-000004-000004", 6, B, None),   # 外す
@@ -779,7 +780,7 @@ class AskUnder(FlowWorld):
 
     def test_an_ask_with_a_cause_needs_neither(self) -> None:
         self.put_goal()
-        held = "20261201-000009-999999"
+        held = AskId("20261201-000009-999999")
         provision.mark(self.src, self.src, {"ask": held}, self.g)   # 打った場所が受けていて、まだ結果報告していないタスク
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 0, out)
@@ -828,7 +829,7 @@ class AskUnder(FlowWorld):
 
     def test_an_ask_with_a_cause_needs_no_area(self) -> None:
         self.put_area()
-        held = "20261201-000009-999999"
+        held = AskId("20261201-000009-999999")
         provision.mark(self.src, self.src, {"ask": held}, self.g)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 0, out)

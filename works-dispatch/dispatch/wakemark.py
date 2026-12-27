@@ -19,6 +19,7 @@ import wakenames
 import wakestate
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     from collections.abc import Callable, Iterator, Mapping
@@ -79,7 +80,7 @@ class Seat:
     inbox: InboxDir
     place: GitDir
     names: list[str]
-    session: str | None
+    session: SessionId | None
     owner: int
     since: dict[str, int] | None = None
 
@@ -213,7 +214,7 @@ def listening(inbox: InboxDir, to: str | None, now: float | None = None, posix: 
     return next((got for got in _living(inbox, now, posix) if to in (got.get("names") or [])), None)
 
 
-def listening_session(inbox: InboxDir, session: str | None, now: float | None = None, posix: bool = os.name != "nt") -> WakeMark | None:
+def listening_session(inbox: InboxDir, session: SessionId | None, now: float | None = None, posix: bool = os.name != "nt") -> WakeMark | None:
     """会話の id が session の、宛先を持つ生きた会話の印が在れば、その印。無ければ None（名前で引けない依頼元を会話の id で引く）。"""
     return next((got for got in _living(inbox, now, posix) if session and got.get("session") == session and got.get("names")),
                 None)

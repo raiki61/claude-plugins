@@ -12,6 +12,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
 from taskcore import claim, ledger, states
+from taskcore.ids import AskId, SessionId
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import Lease, LogRow, RowParty, TaskView
@@ -44,11 +45,11 @@ class LedgerMachine(RuleBasedStateMachine):
         super().__init__()
         self.logs: tuple[list[LogRow], list[LogRow]] = ([], [])
         self.written = self.clock = self.n = 0
-        self.state: dict[str, str] = {}    # タスク → 状態
-        self.holder: dict[str, str] = {}   # タスク → 受けている（順番待ちなら、受ける）部署
-        self.parent: dict[str, tuple[str | None, str | None]] = {}   # タスク → (親, 結びの元)。親が無ければ (None, None)
-        self.follows: dict[str, list[str]] = {}  # タスク → 結果報告の未解決の質問の担当者にしたタスク
-        self.closed: dict[str, str] = {}   # 射影が閉じたと出したタスク → そのときの状態
+        self.state: dict[AskId, str] = {}    # タスク → 状態
+        self.holder: dict[AskId, str] = {}   # タスク → 受けている（順番待ちなら、受ける）部署
+        self.parent: dict[AskId, tuple[AskId | None, str | None]] = {}   # タスク → (親, 結びの元)。親が無ければ (None, None)
+        self.follows: dict[AskId, list[AskId]] = {}  # タスク → 結果報告の未解決の質問の担当者にしたタスク
+        self.closed: dict[AskId, str] = {}   # 射影が閉じたと出したタスク → そのときの状態
 
     # ---- 行と模型 ----
 
@@ -58,24 +59,24 @@ class LedgerMachine(RuleBasedStateMachine):
         for k in logs:
             self.logs[k].append({"at": self.clock, **row})
 
-    def number(self) -> str:
+    def number(self) -> AskId:
         self.n += 1
-        return f"20261201-{self.n:06d}-{self.n:06x}"
+        return AskId(f"20261201-{self.n:06d}-{self.n:06x}")
 
     def rows(self) -> list[LogRow]:
         return ledger.merge(*self.logs)
 
-    def among(self, *wanted: str) -> list[str]:
+    def among(self, *wanted: str) -> list[AskId]:
         return [i for i, s in self.state.items() if s in wanted]
 
-    def pick(self, pick: int, *wanted: str) -> str:
+    def pick(self, pick: int, *wanted: str) -> AskId:
         got = self.among(*wanted)
         return got[pick % len(got)]
 
-    def ask_row(self, i: str, dept: str, status: AskStatus, sender: str = "窓口") -> LogRow:
+    def ask_row(self, i: AskId, dept: str, status: AskStatus, sender: str = "窓口") -> LogRow:
         return {"id": i, "kind": "ask", "status": status, "from": party(sender), "to": party(dept, "path"), "title": f"題 {i}", "file": None}
 
-    def new_task(self, logs: Logs, dept: str, status: AskStatus, sender: str = "窓口", cause: str | None = None) -> str:
+    def new_task(self, logs: Logs, dept: str, status: AskStatus, sender: str = "窓口", cause: AskId | None = None) -> AskId:
         i = self.number()
         self.add(logs, {**self.ask_row(i, dept, status, sender), "cause": cause})
         self.state[i] = {"sent": "working", "queued": "queued", "failed": "failed"}[status]
@@ -102,7 +103,7 @@ class LedgerMachine(RuleBasedStateMachine):
         i = self.pick(pick, "queued")
         here = party(self.holder[i])
         self.add(logs, {"id": i, "kind": "handed", "place": here["place"]} if how == "handed"
-                 else {"id": i, "kind": "taken", "to": {"name": here["name"], "role": "担当"}, "by": {"session": "s", "place": here["place"]}})
+                 else {"id": i, "kind": "taken", "to": {"name": here["name"], "role": "担当"}, "by": {"session": SessionId("s"), "place": here["place"]}})
         self.state[i] = "working"
 
     @precondition(lambda self: self.among("queued"))
@@ -113,7 +114,7 @@ class LedgerMachine(RuleBasedStateMachine):
         self.add(logs, self.ask_row(i, dept, status))
         if status == "failed":
             return
-        self.add(logs, {"id": i, "kind": "taken", "to": {"ask": dept}, "by": {"session": "s", "place": "/会社"}})
+        self.add(logs, {"id": i, "kind": "taken", "to": {"ask": dept}, "by": {"session": SessionId("s"), "place": "/会社"}})
         self.state[i], self.holder[i] = "working" if status == "sent" else "queued", dept
 
     @precondition(lambda self: self.among("queued", "waiting"))
@@ -143,7 +144,7 @@ class LedgerMachine(RuleBasedStateMachine):
     def deliver(self, logs: Logs, pick: int, status: DeliverStatus, notice: bool, next_one: int) -> None:
         """結果報告。未解決の質問の担当者に、どれかのタスクを書く。届かなかった物（failed）は閉じず、続きにも結ばない。依頼元の待ち受けへの知らせの行（to が字）が続くことがある。"""
         i, follow = self.pick(pick, "working", "waiting"), self.pick(next_one, *OPEN, *CLOSED)
-        self.add(logs, {"id": self.number(), "kind": "deliver", "ask": i, "status": status, "from": party(self.holder[i]), "to": party("窓口"),
+        self.add(logs, {"id": AskId(self.number()), "kind": "deliver", "ask": i, "status": status, "from": party(self.holder[i]), "to": party("窓口"),
                         "holders": [{"holder": "作業", "ask": follow}]})
         if status == "failed":
             return
@@ -172,8 +173,8 @@ class LedgerMachine(RuleBasedStateMachine):
     def late_row(self, logs: Logs, pick: int, kind: RowKind) -> None:
         """閉じたタスクに遅れて届いた行。状態は戻らない。"""
         i = self.pick(pick, "done", "dropped")
-        rows: dict[RowKind, LogRow] = {"note": {"id": self.number(), "kind": "note", "ask": i}, "ask": self.ask_row(i, "調べ", "sent"),
-                                   "deliver": {"id": self.number(), "kind": "deliver", "ask": i, "status": "sent"}}
+        rows: dict[RowKind, LogRow] = {"note": {"id": AskId(self.number()), "kind": "note", "ask": i}, "ask": self.ask_row(i, "調べ", "sent"),
+                                   "deliver": {"id": AskId(self.number()), "kind": "deliver", "ask": i, "status": "sent"}}
         self.add(logs, rows.get(kind, {"id": i, "kind": kind, "place": "/会社/調べ"}))
 
     # ---- いつも成り立つ条件 ----
@@ -207,9 +208,9 @@ class LedgerMachine(RuleBasedStateMachine):
         for i, t in tasks.items():
             assert t["open"] == any(self.state[j] in OPEN for j in self.below(tasks, i)), f"{i} の木の下に開いている物が在るかが違う"
 
-    def below(self, tasks: dict[str, TaskView], top: str) -> set[str]:
+    def below(self, tasks: dict[AskId, TaskView], top: AskId) -> set[AskId]:
         """top と、子と続きをたどって届く全部のタスク。"""
-        seen: set[str] = set()
+        seen: set[AskId] = set()
         stack = [top]
         while stack:
             j = stack.pop()
@@ -222,7 +223,7 @@ class LedgerMachine(RuleBasedStateMachine):
 class ClaimMachine(RuleBasedStateMachine):
     """1 つのタスクを取る・延ばす・外す・期限が過ぎる・閉じるを、でたらめな順に行う。"""
 
-    TASK = "20261201-000001-000001"
+    TASK = AskId("20261201-000001-000001")
 
     def __init__(self) -> None:
         super().__init__()

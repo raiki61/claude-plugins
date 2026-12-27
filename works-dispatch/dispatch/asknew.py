@@ -25,6 +25,7 @@ from nodes import deliver, provision, role
 from ports import term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import taskclaim
     from asktypes import GoalRule, Marks, StartDept, Target
@@ -40,11 +41,11 @@ class Asked:
     """--ask の答え。code は終了の値。タスクが宛先に届いた（送った・積んだ・同じ中身が動いている）なら、id はそのタスク番号、to は宛先
     {"company", "name", "role"}。届かなければどちらも None。"""
     code: int
-    id: str | None = None
+    id: AskId | None = None
     to: RowParty | None = None
 
 
-def asked_name(target: Target, ask_id: str) -> str:
+def asked_name(target: Target, ask_id: AskId) -> str:
     """頼まれたときだけ立てる受け持ちへのタスク（deliver_target.find_target が asked を付けた宛先）で立てる部署の名前。受け持ちの名前か、
     lifetime = "per-ask" ならタスクごとの部署の名前（role.per_ask_name）。"""
     return role.per_ask_name(target["asked"], ask_id) if target.get("per_ask") else target["asked"]
@@ -84,14 +85,14 @@ class NewDept:
     role: str | None
     own: list[str]
     required: list[str]
-    ask_id: str
+    ask_id: AskId
     inbox: InboxDir
     name: str | None
     boss: Marks
     links: LogRow
     origin: RowParty
 
-    def reached(self, code: int, task_id: str, name: str | None) -> Asked:
+    def reached(self, code: int, task_id: AskId, name: str | None) -> Asked:
         """タスク task_id が、宛先の会社の部署 name に届いた答え。"""
         return Asked(code, task_id, {"company": self.company["name"], "name": name, "role": self.role})
 

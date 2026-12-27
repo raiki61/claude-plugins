@@ -31,6 +31,7 @@ import installed
 from ports import chat
 from taskcore import claim as C
 from taskcore import ledger
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
@@ -40,7 +41,7 @@ if typing.TYPE_CHECKING:
     from wiring import Ports
     from taskcore.wordtypes import ClaimOp
     RpcReply = dict[str, object]
-    CoreFactory = Callable[[Callable[[str], tuple[InboxDir, InboxDir] | None]], api_core.Core]
+    CoreFactory = Callable[[Callable[[AskId], tuple[InboxDir, InboxDir] | None]], api_core.Core]
 
 PROTOCOL = "2025-11-25"   # 答える版の既定（クライアントの版を知らなければこれを返す）
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")   # 受ける版（クライアントが言った版がここに在れば、その版で答える）
@@ -204,7 +205,7 @@ class Server:
         tid = _str_or_none(args.get("id"))
         if not tid:
             return 400, {"reason": "bad_request", "said": "id（タスク番号の字）が要る"}
-        return self.core.task_view(view, tid, now)
+        return self.core.task_view(view, AskId(tid), now)
 
     def call(self, name: str, args: ToolArgs) -> tuple[int, Mapping[str, object]]:
         """ツール 1 回の (状態の番号, 答えの辞書)。番号の意味は --board の /api/v1/ の同じ道と同じ（docs/api.md）。"""
@@ -217,9 +218,9 @@ class Server:
         if not tid:
             return 400, {"reason": "bad_request", "said": "task（タスク番号の字）が要る"}
         if name == "note":
-            return self.core.add_note(tid, {"text": args.get("text"), "id": args.get("id")}, api_core.LOCAL, via=VIA)
+            return self.core.add_note(AskId(tid), {"text": args.get("text"), "id": args.get("id")}, api_core.LOCAL, via=VIA)
         # claimant の形は core.claim（claim.check）が見て、字でなければ 400 を返す
-        return self.core.claim(CLAIM_OPS[name], tid, api_core.Taker(api_core.LOCAL, typing.cast("str", args.get("claimant")), VIA),
+        return self.core.claim(CLAIM_OPS[name], AskId(tid), api_core.Taker(api_core.LOCAL, typing.cast("str", args.get("claimant")), VIA),
                                args.get("ttl_seconds"), args.get("fence"))
 
 

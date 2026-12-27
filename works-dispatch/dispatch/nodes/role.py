@@ -83,6 +83,7 @@ import deptattrs
 import gitx
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from collections.abc import Iterable, Sequence
     from companytypes import Lifetime, Role, Shape, Skill
 
@@ -281,7 +282,7 @@ def asked(duty: Skill | None) -> typing.TypeGuard[Skill]:
     return duty is not None and duty.get("lifetime") in (UNTIL_IDLE, PER_ASK)
 
 
-def per_ask_name(duty_name: str, ask_id: str) -> str:
+def per_ask_name(duty_name: str, ask_id: AskId) -> str:
     """タスクごとの部署（lifetime = "per-ask" の受け持ち）の名前。「<受け持ち>：<タスク番号の終わり 6 字>」（ブランチ work/ask-<同じ 6 字> と揃える）。"""
     return f"{duty_name}{DUTY_SEP}{ask_id[-6:]}"
 

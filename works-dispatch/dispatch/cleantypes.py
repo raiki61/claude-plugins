@@ -11,6 +11,7 @@ import typing
 from porttypes import Session
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import TalkId
     from collections.abc import Mapping
     from porttypes import Pane, PrState
 
@@ -52,7 +53,7 @@ class DeptRow(CleanRow):
 
     name: str | None
     account: str | None
-    session: str | None
+    session: TalkId | None
     config_dir: str | None
     state: str
     pid: int | None
@@ -103,6 +104,6 @@ class Lost(typing.TypedDict):
 class CleanChat(typing.Protocol):
     """片付けが会話の口に求める物。"""
 
-    def job_tmp(self, config_dir: str | None, session_id: str, env: Mapping[str, str] | None, /) -> str: ...
+    def job_tmp(self, config_dir: str | None, session_id: TalkId, env: Mapping[str, str] | None, /) -> str: ...
 
-    def remove_session(self, config_dir: str | None, session_id: str, /, *, base_env: Mapping[str, str] | None) -> tuple[bool, str]: ...
+    def remove_session(self, config_dir: str | None, session_id: TalkId, /, *, base_env: Mapping[str, str] | None) -> tuple[bool, str]: ...

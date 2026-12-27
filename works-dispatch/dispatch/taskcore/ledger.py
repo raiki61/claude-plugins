@@ -37,6 +37,7 @@ from taskcore.logs import (  # noqa: F401  ログの置き場から分けた名�
     INBOX, LOG, WATCH_KINDS, WATCH_LOG, common_of_inbox, company_of_inbox, inbox_of, inboxes_in, merge, places_in)
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import ForwardedMark, Lease, LedgerView, LogRow, Reminder, TaskView
     from taskcore.wordtypes import AskStatus, ParentBy, TaskState
 
@@ -58,19 +59,19 @@ OLD_STATE_WORDS: dict[str, TaskState] = {"動いている": "working", "答え�
 SHORT_ID = re.compile(r"(?<![0-9a-f-])[0-9a-f]{6}(?![0-9a-f])")
 
 
-def closed_ids(records: Iterable[LogRow]) -> set[str]:
+def closed_ids(records: Iterable[LogRow]) -> set[AskId]:
     """ログの行から、閉じたタスク番号の集まり（states.closing が閉じると答える行の在る物。本物の結果報告・依頼元の待ち受けへの結果報告の知らせ・
     回して閉じた〔forwarded〕・中止した〔withdrawn〕。引き継ぎで写し直した行は数えない）。"""
     return {shut[0] for r in records if (shut := states.closing(r)) is not None}
 
 
-def open_asks(records: Sequence[LogRow], held: Container[str] = ()) -> list[LogRow]:
+def open_asks(records: Sequence[LogRow], held: Container[AskId] = ()) -> list[LogRow]:
     """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
     queued。同じタスク番号が頼み直されたら後の行）。閉じたと見るのは closed_ids と同じ行（states.closing）。
     held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
     タスクも、ここに在れば数える（最初の頼みだけ。頼み直しが断られた failed の行は、元の頼みの行を替えない）。後継へ移ったタスク（inherited の
     行）は、返す行の宛先 to を後継に読み替える。"""
-    asks: dict[str, LogRow] = {}
+    asks: dict[AskId, LogRow] = {}
     for r in records:
         i = r.get("id")
         if r.get("kind") == "ask" and i and (r.get("status") in ("sent", "queued") or (i in held and i not in asks)):
@@ -82,7 +83,7 @@ def open_asks(records: Sequence[LogRow], held: Container[str] = ()) -> list[LogR
     return [r for i, r in asks.items() if i not in closed]
 
 
-def received_at(rows: Iterable[LogRow], i: str) -> str | None:
+def received_at(rows: Iterable[LogRow], i: AskId) -> str | None:
     """タスク i を最後に受けた（か、受ける）作業場のパス（無ければ None）。どの行が場所を決めるかは logrow.placed で、時刻の順で最後の物。"""
     place: str | None = None
     for r in rows:
@@ -96,7 +97,7 @@ class Task:
     """組み立ての途中のタスク 1 件。origin はそのタスク番号の最初の ask の行（回した行からしか知らないタスクでは、その行から組んだ物）で、
     親を見分けるのに使う。forwarded は、回して閉じたか。"""
 
-    id: str
+    id: AskId
     origin: logrow.Ask
     created: float | None
     updated: float | None
@@ -108,11 +109,11 @@ class Task:
     closed: float | None = None
     why: str | None = None
     notes: int = 0
-    parent: str | None = None
+    parent: AskId | None = None
     parent_by: ParentBy | None = None
-    children: list[str] = dataclasses.field(default_factory=list)
-    follows: list[str] = dataclasses.field(default_factory=list)
-    reminders: list[str] = dataclasses.field(default_factory=list)
+    children: list[AskId] = dataclasses.field(default_factory=list)
+    follows: list[AskId] = dataclasses.field(default_factory=list)
+    reminders: list[AskId] = dataclasses.field(default_factory=list)
     questions: list[logrow.Holder] = dataclasses.field(default_factory=list)
 
 
@@ -122,7 +123,7 @@ class Receipt(typing.NamedTuple):
     at: float | None
     place: str
     name: str | None
-    task: str
+    task: AskId
 
 
 def _inside(at: str | None, root: str) -> bool:
@@ -130,7 +131,7 @@ def _inside(at: str | None, root: str) -> bool:
     return bool(at and root) and (at == root or at.startswith(root + os.sep))
 
 
-def _short(asks: Iterable[str], h: str) -> str | None:
+def _short(asks: Iterable[AskId], h: str) -> AskId | None:
     """担当者の字の 6 桁の短いタスク番号を、タスク番号に引く（ちょうど 1 つに当たるときだけ）。holders のフィールドの無い古い結果報告の行にだけ使う。"""
     for m in SHORT_ID.findall(h):
         hits = [i for i in asks if i.endswith("-" + m)]
@@ -140,7 +141,7 @@ def _short(asks: Iterable[str], h: str) -> str | None:
 
 
 def build(rows: Sequence[LogRow], title_of: Callable[[str], str | None] | None = None,
-          questions_of: Callable[[LogRow], object] | None = None, reminders: dict[str, Reminder] | None = None) -> LedgerView:
+          questions_of: Callable[[LogRow], object] | None = None, reminders: dict[AskId, Reminder] | None = None) -> LedgerView:
     """行の並び（merge した物）から射影 {"schema", "tasks": {タスク番号: タスク}, "roots": [タスク番号], "reminders": {タスク番号: リマインダー}} を作る。
     reminders は同じ行の remind.project の物（{タスク番号: リマインダー}。流れの側が渡す。省けば結ばない）で、タスクの木には入れず、結果報告の
     未解決の質問の担当者に書かれた物をタスクの reminders に結ぶ。題はタスクの行の title。title_of(本文のファイル) は
@@ -163,10 +164,10 @@ def build(rows: Sequence[LogRow], title_of: Callable[[str], str | None] | None =
             "roots": [i for i, t in tasks.items() if not t.parent], "reminders": rems}
 
 
-def _gather(rows: Sequence[logrow.Row]) -> dict[str, Task]:
+def _gather(rows: Sequence[logrow.Row]) -> dict[AskId, Task]:
     """タスクの行（知らせでない ask）から {タスク番号: タスク} を作る。同じタスク番号の後の行は、空の本文のファイル・題だけを埋める
     （宛先は、頼み直しが断られたかで決まるので、状態と一緒に _step_ask が進める）。"""
-    tasks: dict[str, Task] = {}
+    tasks: dict[AskId, Task] = {}
     for r in rows:
         if not isinstance(r.body, logrow.Ask):
             continue
@@ -186,11 +187,11 @@ def _task(row: logrow.Row, ask: logrow.Ask) -> Task:
     return Task(row.task, ask, row.at, row.at, ask.to, ask.title, ask.file)
 
 
-def _play(rows: Sequence[logrow.Row], tasks: dict[str, Task]) -> list[Receipt]:
+def _play(rows: Sequence[logrow.Row], tasks: dict[AskId, Task]) -> list[Receipt]:
     """状態を変える行を時刻の順にタスクへ当てる（更新の時刻・状態・宛先・足しの数・閉じた時刻）。返すのは、タスクを受けた場所の並び
     （古い行の親を見分けるのに使う）。"""
     received: list[Receipt] = []
-    asked: set[str] = set()
+    asked: set[AskId] = set()
     for r in rows:
         t = tasks.get(r.task)
         if t is None or r.copied:   # 引き継ぎで写し直した知らせは、元の行で数えた
@@ -205,7 +206,7 @@ def _play(rows: Sequence[logrow.Row], tasks: dict[str, Task]) -> list[Receipt]:
     return received
 
 
-def _step(t: Task, r: logrow.Row, asked: set[str], received: list[Receipt]) -> None:
+def _step(t: Task, r: logrow.Row, asked: set[AskId], received: list[Receipt]) -> None:
     """開いているタスク t に行 r を 1 つ当てる。asked は ask の行を見たタスク番号の集まり、received は受けた場所の並び（どちらも足していく）。"""
     body = r.body
     if isinstance(body, logrow.Ask):
@@ -226,7 +227,7 @@ def _step(t: Task, r: logrow.Row, asked: set[str], received: list[Receipt]) -> N
 _ASKED_STATE: dict[AskStatus, TaskState] = {"sent": "working", "queued": "queued", "failed": "failed"}   # 頼みが届いたか → タスクの状態
 
 
-def _step_ask(t: Task, r: logrow.Row, ask: logrow.Ask, asked: set[str], received: list[Receipt]) -> None:
+def _step_ask(t: Task, r: logrow.Row, ask: logrow.Ask, asked: set[AskId], received: list[Receipt]) -> None:
     """ask の行（知らせでない物）を、開いているタスク t に当てる。"""
     # failed は、そのタスク番号の最初の ask の行でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
     # 頼み直して断られた行で、タスクは元の部署の順番待ちに戻っているので、状態も宛先も変えない（open_asks も前の行で開いたと見る。
@@ -252,7 +253,7 @@ def _step_received(t: Task, r: logrow.Row, got: logrow.Received, received: list[
         received.append(Receipt(r.at, got.place, got.name if got.taken else t.to.name, r.task))
 
 
-def _guess_parent(t: Task, tasks: dict[str, Task], received: list[Receipt]) -> str | None:
+def _guess_parent(t: Task, tasks: dict[AskId, Task], received: list[Receipt]) -> AskId | None:
     """親を書いていない古い行のタスク t の親の番号（打った場所と名前から推す）。無ければ None。その場所がその時受けていて、まだ閉じて
     いないタスク（窓口のようにタスクを受けては返す always の部署の会話が、閉じた前のタスクの子としてタスクを出したと読まない）。"""
     sender, made = t.origin.sender, t.created or 0
@@ -269,7 +270,7 @@ def _open_at(t: Task, at: float) -> bool:
     return t.closed is None or t.closed > at
 
 
-def _link_parents(rows: Sequence[logrow.Row], tasks: dict[str, Task], received: list[Receipt]) -> None:
+def _link_parents(rows: Sequence[logrow.Row], tasks: dict[AskId, Task], received: list[Receipt]) -> None:
     """親を結ぶ。回した行が先、次にタスクの行の cause、どちらも無い古い行は推す（_guess_parent）。received は _play の物で、時刻の順に並べ替える。"""
     for r in rows:
         if isinstance(r.body, logrow.Forwarded) and r.body.child in tasks:
@@ -283,7 +284,7 @@ def _link_parents(rows: Sequence[logrow.Row], tasks: dict[str, Task], received: 
             _link(tasks, parent, t.id, "cause" if t.origin.named else "inferred")
 
 
-def _link_causes(tasks: dict[str, Task]) -> None:
+def _link_causes(tasks: dict[AskId, Task]) -> None:
     """並べた親: タスクの行の causes（束の合図で回したタスク。どの部署の変更が原因か分からないので、乗った部署のタスクにも子として並べる）。
     木の親（parent）は cause の 1 つのまま。"""
     for t in tasks.values():
@@ -293,7 +294,7 @@ def _link_causes(tasks: dict[str, Task]) -> None:
                 tasks[extra].children.append(t.id)
 
 
-def _link_follows(rows: Sequence[logrow.Row], tasks: dict[str, Task], rems: Mapping[str, Reminder],
+def _link_follows(rows: Sequence[logrow.Row], tasks: dict[AskId, Task], rems: Mapping[AskId, Reminder],
                   questions_of: Callable[[LogRow], object] | None) -> None:
     """続き: 結果報告の未解決の質問の担当者の番号（タスクか、リマインダー）を、タスクの questions・follows・reminders に結ぶ。"""
     for r in rows:
@@ -312,7 +313,7 @@ def _link_follows(rows: Sequence[logrow.Row], tasks: dict[str, Task], rems: Mapp
                 _follow(t, logrow.Holder(h.holder, h.ask or _short(tasks, h.holder or "")), tasks, rems)
 
 
-def _follow(t: Task, h: logrow.Holder, tasks: Mapping[str, Task], rems: Mapping[str, Reminder]) -> None:
+def _follow(t: Task, h: logrow.Holder, tasks: Mapping[AskId, Task], rems: Mapping[AskId, Reminder]) -> None:
     """未解決の質問 1 件の担当者 h を、タスク t に結ぶ（番号が読んだログのタスクでもリマインダーでもなければ、担当者の字だけを残す）。"""
     got = h.ask if h.ask in tasks or h.ask in rems else None
     t.questions.append(logrow.Holder(h.holder, got))
@@ -321,7 +322,7 @@ def _follow(t: Task, h: logrow.Holder, tasks: Mapping[str, Task], rems: Mapping[
         ties.append(got)
 
 
-def _read_titles(tasks: dict[str, Task], title_of: Callable[[str], str | None]) -> None:
+def _read_titles(tasks: dict[AskId, Task], title_of: Callable[[str], str | None]) -> None:
     """題のフィールドの無い古いタスクの行の題を、本文のファイルから読む。"""
     for t in tasks.values():
         if t.file and not t.title:
@@ -342,16 +343,16 @@ def _view(t: Task, lease: Lease | None, live: bool) -> TaskView:
         **mark, "open": live, "label": label, "progress": progress}
 
 
-def _link(tasks: dict[str, Task], parent: str, child: str, by: ParentBy) -> None:
+def _link(tasks: dict[AskId, Task], parent: AskId, child: AskId, by: ParentBy) -> None:
     if parent == child or tasks[child].parent or _below(tasks, child, parent):
         return
     tasks[child].parent, tasks[child].parent_by = parent, by
     tasks[parent].children.append(child)
 
 
-def _below(tasks: dict[str, Task], top: str, i: str | None) -> bool:
+def _below(tasks: dict[AskId, Task], top: AskId, i: AskId | None) -> bool:
     """i が top の子孫か（親をつなぐと輪になるかの確かめ）。"""
-    seen: set[str] = set()
+    seen: set[AskId] = set()
     while i and i not in seen:
         if i == top:
             return True
@@ -360,13 +361,13 @@ def _below(tasks: dict[str, Task], top: str, i: str | None) -> bool:
     return False
 
 
-def _open(tasks: dict[str, Task], rems: Mapping[str, Reminder], asked: Container[str | None]) -> dict[str, bool]:
+def _open(tasks: dict[AskId, Task], rems: Mapping[AskId, Reminder], asked: Container[AskId | None]) -> dict[AskId, bool]:
     """{タスク番号: 木の下に開いている物が在るか}。自分が開いているのは、終わっていないか、閉じていないリマインダーを持つか（held）、閉じていない
     持ち主の問いを持つ（asked。questions.asking）とき。木の下は子と続きで、輪が在っても届くタスクを全部たどる（--board の木の状態〔views.rollup〕
     と同じたどり方。前は輪の途中で自分の状態だけを見て覚えたので、たどり始めの順で答えが変わった）。--board の木の状態が完了・取り消しでない
     ことと同じ答え（設計 6 の 5）。答えの出たタスクは覚え、開いている物が無いと分かったタスクの下はたどり直さない。"""
     own = {i: states.is_open(t.state) or _waits(rems, t.reminders) or i in asked for i, t in tasks.items()}
-    out: dict[str, bool] = {}
+    out: dict[AskId, bool] = {}
     for i, t in tasks.items():
         hit, seen, stack = own[i], {i}, t.children + t.follows
         while stack and not hit:
@@ -383,7 +384,7 @@ def _open(tasks: dict[str, Task], rems: Mapping[str, Reminder], asked: Container
     return out
 
 
-def _waits(rems: Mapping[str, Reminder], ids: Iterable[str]) -> bool:
+def _waits(rems: Mapping[AskId, Reminder], ids: Iterable[AskId]) -> bool:
     """リマインダーの番号の並び ids に、閉じていない物が在るか。"""
     return any(not rems[r]["closed"] for r in ids)
 

@@ -9,6 +9,7 @@ import pathlib
 import typing
 import unittest
 
+from taskcore.ids import JobId, SessionId
 from deptattrs import Attrs
 from . import fakegit
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, pr
@@ -102,7 +103,7 @@ class LifecycleWorld(unittest.TestCase):
         ports.term.talking.add(pane["pane_id"])
         ports.term.attached.add(pane["pane_id"])
         ports.term.front[pane["pane_id"]] = ["claude-a1", "attach", session[:8]]
-        ports.agents = list(ports.agents) + [{"id": session[:8], "sessionId": session, "name": f"#{n}", "cwd": path, "kind": "background",
+        ports.agents = list(ports.agents) + [{"id": JobId(session[:8]), "sessionId": SessionId(session), "name": f"#{n}", "cwd": path, "kind": "background",
                                               "status": status, "startedAt": started * 1000, "pane": pane["pane_id"]}]
         return pane
 

@@ -11,6 +11,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import SessionId
 from deptattrs import Attrs
 from kit import timex
 from nodes import provision
@@ -153,7 +154,7 @@ class Keepalive(unittest.TestCase):
                 said(T0 + 5000, "続き"), req(T0 + 5000, "b", read=100000, w1=100),
                 # 温めずに寿命を超え、書き直した待ち（下の端に掛ける割合 1/1）
                 said(T0 + 9000, "次"), req(T0 + 9000, "c", w1=100000)]
-        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
+        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={SessionId("s1"): write(rows)})
         row = got["keepalive"]["rows"]["1〜12時間・keepalive"]
         self.assertEqual((row["waits"], row["sent"]), (1, 1))
         self.assertAlmostEqual(row["sent_cost"], 1 * 4e-6 + 50 * 8e-6 + 100000 * 2e-7 + 3 * 2e-5)
@@ -165,7 +166,7 @@ class Keepalive(unittest.TestCase):
         rows = [said(T0, "直して"), req(T0, "a", w5=10000),
                 hook(T0 + 200, rolelaunch.KEEPALIVE_TEXT), req(T0 + 200, "p", read=10000, w5=10),
                 said(T0 + 900, "続き"), req(T0 + 900, "b", w5=10100)]
-        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
+        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={SessionId("s1"): write(rows)})
         row = got["keepalive"]["rows"]["5分〜1時間・keepalive"]
         self.assertEqual((row["failed"], row["avoided"]), (1, 0))
         self.assertAlmostEqual(row["failed_sent_cost"], row["sent_cost"])
@@ -177,7 +178,7 @@ class Keepalive(unittest.TestCase):
                 hook(T0 + 200, rolelaunch.KEEPALIVE_TEXT), req(T0 + 200, "p", read=10000, w5=10),
                 said(T0 + 400, "<command-name>/compact</command-name>"), compact(T0 + 401, 10010, 2000),
                 said(T0 + 900, "続き"), req(T0 + 900, "b", w5=2100)]
-        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
+        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={SessionId("s1"): write(rows)})
         row = got["keepalive"]["rows"]["5分〜1時間・keepalive"]
         self.assertEqual((row["waits"], row["sent"], row["failed"], row["avoided"]), (1, 1, 0, 0))
 
@@ -190,7 +191,7 @@ class Compact(unittest.TestCase):
                 hook(T0 + 612, "（待ちの間に、" + renttalk.JUDGED_MARK + "。焦点: x）", "SessionStart:compact"),
                 req(T0 + 613, "f", w1=12000),
                 said(T0 + 700, "続き"), req(T0 + 700, "b", read=12000, w1=100)]
-        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
+        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={SessionId("s1"): write(rows)})
         for name in ("low", "high"):
             c = got["compact"][name]
             self.assertEqual(c["count"], {"judged": 1, "cut": 0, "auto": 0})
@@ -213,7 +214,7 @@ class Compact(unittest.TestCase):
                 hook(T0 + 612, "（待ちの間に、" + renttalk.JUDGED_MARK + "。焦点: x）", "SessionStart:compact"),
                 req(T0 + 613, "f", w1=40000),
                 said(T0 + 700, "続き"), req(T0 + 700, "b", read=40000, w1=100)]
-        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
+        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={SessionId("s1"): write(rows)})
         c = got["compact"]["high"]
         self.assertAlmostEqual(c["first"], (151000 * 2e-7 + 1001 * 8e-6) - (1 * 4e-6 + 40000 * 8e-6))
         self.assertAlmostEqual(c["kept"], (151000 + 1001 - 40001) * 2e-7)
@@ -230,7 +231,7 @@ class Compact(unittest.TestCase):
                 compact(T0 + 4200, 30000, 8000), judged,
                 req(T0 + 4300, "f", w1=20000),
                 said(T0 + 4400, "続き"), req(T0 + 4400, "b", read=20000, w1=100)]
-        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
+        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={SessionId("s1"): write(rows)})
         c = got["compact"]["high"]
         self.assertEqual((c["count"]["judged"], c["cold"]), (2, 1))
         self.assertAlmostEqual(c["summary"], 151000 * 5e-6 + 10000 * 2e-5 + 30000 * 2e-7 + 8000 * 2e-5)
@@ -238,7 +239,7 @@ class Compact(unittest.TestCase):
         self.assertAlmostEqual(c["first"], (151000 + 1001) * 8e-6 - (1 * 4e-6 + 20000 * 8e-6))
         # 2 回目が区切りなら、基準でも打つかは基準の文脈 151000（COMPACT_FLOOR 以上）で決める
         rows[rows.index(judged)] = hook(T0 + 4201, "（区切り〔--compact〕で会話を compact した。…）", "SessionStart:compact")
-        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
+        got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={SessionId("s1"): write(rows)})
         c = got["compact"]["high"]
         self.assertEqual((c["count"], c["shared"]), ({"judged": 1, "cut": 0, "auto": 0}, 1))
 
@@ -249,13 +250,13 @@ class Compact(unittest.TestCase):
                 req(T0 + 12, "f", w1=12000),
                 said(T0 + 20, "続き"), req(T0 + 20, "b", read=12000, w1=8000),   # 部品の判断の compact なら、基準は 20001 + 150000 で線 168000 に着く
                 said(T0 + 30, "続き"), req(T0 + 30, "c", read=20000, w1=100)]
-        sess = renttalk.Session("s1", renttalk.turns(given(chat_talk.talk_events(write(rows)))), prices(), T0, T0 + 86400)
+        sess = renttalk.Session(SessionId("s1"), renttalk.turns(given(chat_talk.talk_events(write(rows)))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
         sess.compacts(out, renttalk.Baseline(168000, 5000, 1001, 5000))
         # 区切りの compact は、基準の文脈 161000 が COMPACT_FLOOR 以上なので基準でも打つ（差に数えない）
         self.assertEqual((out["shared"], out["count"]["cut"], out["base_auto"]), (1, 0, 0))
         rows[3] = hook(T0 + 11, "（待ちの間に、" + renttalk.JUDGED_MARK + "。）", "SessionStart:compact")
-        sess = renttalk.Session("s1", renttalk.turns(given(chat_talk.talk_events(write(rows)))), prices(), T0, T0 + 86400)
+        sess = renttalk.Session(SessionId("s1"), renttalk.turns(given(chat_talk.talk_events(write(rows)))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
         sess.compacts(out, renttalk.Baseline(168000, 5000, 1001, 5000))
         self.assertEqual((out["count"]["judged"], out["base_auto"]), (1, 1))
@@ -272,7 +273,7 @@ class Outcomes(unittest.TestCase):
                 hook(T0 + 3000, rolelaunch.KEEPALIVE_TEXT), req(T0 + 3000, "p", read=100000, w1=50, out=3),
                 said(T0 + 5000, "続き"), req(T0 + 5000, "b", read=100000, w1=100)]
         p = prices()
-        _, sessions = rentfx.measure(T0, T0 + 86400, prices=p, files={"s1": write(rows)})
+        _, sessions = rentfx.measure(T0, T0 + 86400, prices=p, files={SessionId("s1"): write(rows)})
         records: list[RentRecord] = [{"scene": "keepalive", "ts": timex.utc(T0 + 2990), "input": {"key": "s1/0000abcd"}, "output": {"action": "rent"}},
                    {"scene": "keepalive", "ts": timex.utc(T0 + 2990), "input": {}, "output": {"action": "rent"}},
                    {"scene": "decide", "ts": timex.utc(T0), "input": {"key": "s1/x"}, "output": {}}]

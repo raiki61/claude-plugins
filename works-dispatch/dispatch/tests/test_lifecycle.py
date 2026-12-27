@@ -18,6 +18,7 @@ import subprocess
 import typing
 import unittest
 
+from taskcore.ids import PaneId
 from deptattrs import Attrs
 from .test_launch_turn import CATCHUP, SECOND
 from .test_launch_turn import FakeHerdr as TurnHerdr
@@ -131,21 +132,21 @@ class TurnEnd(unittest.TestCase):
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
         answers: list[TalkStatus] = ["busy", "busy", "idle"]
         states = iter(answers)
-        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: next(states), pause=lambda: None), 7, SECOND, catchup=CATCHUP)
+        got = turn.catchup_then_second(turn.Talk(PaneId("p"), h, state=lambda: next(states), pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "sent")
         prompts = [c for c in h.calls if c[0] == "prompt"]
         self.assertEqual([c[2] for c in prompts], [f"{CATCHUP} 7", turn.with_carry(SECOND, CATCHUP)])
 
     def test_blocked_on_screen_stops_before_the_second_turn(self) -> None:
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "blocked"})
-        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
+        got = turn.catchup_then_second(turn.Talk(PaneId("p"), h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "blocked")
         self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), 1)
 
     def test_waiting_from_claude_stops_before_the_second_turn(self) -> None:
         # Claude Code が waiting（確かめの画面で人の答えを待つ）を返せば、herdr が作業中と見ていても blocked で止める
         h = TurnHerdr(prompts=["working"], agent={"agent": "claude", "agent_status": "working"})
-        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "waiting", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
+        got = turn.catchup_then_second(turn.Talk(PaneId("p"), h, state=lambda: "waiting", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "blocked")
         self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), 1)
 
@@ -156,7 +157,7 @@ class TurnEnd(unittest.TestCase):
         def gone(target: str) -> typing.NoReturn:
             raise TurnHerdr.Error(["herdr", "agent"], "pane_not_found")
         h.agent = gone
-        got = turn.catchup_then_second(turn.Talk("p", h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
+        got = turn.catchup_then_second(turn.Talk(PaneId("p"), h, state=lambda: "busy", pause=lambda: None), 7, SECOND, catchup=CATCHUP)
         self.assertEqual(got, "send_failed")
 
 

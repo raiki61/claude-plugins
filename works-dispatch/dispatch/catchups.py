@@ -33,6 +33,7 @@ from nodes import accounts, assign, clean, cost, provision, prs, report, session
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from collections.abc import Iterable, Mapping, Sequence
     from depttypes import Prepared
     from movetypes import StoppedPlace
@@ -209,7 +210,7 @@ class _Listing:
             self._send(ready, second)
             self._measure(ready, second)
 
-    def _open_one(self, r: PlanRow, gh_user: str | None) -> tuple[PlanRow, str] | None:
+    def _open_one(self, r: PlanRow, gh_user: str | None) -> tuple[PlanRow, PaneId] | None:
         """割り振った PR 1 件の場所を開いて PR の部署を立てる（prdept.open_pr）。立てば (r, 部署の窓のペイン)、立たなければ None
         （結末は results に）。"""
         if r["number"] in self.judged.refresh and not self._end_old(r):
@@ -303,7 +304,7 @@ class _Listing:
         except (gitx.GitError, OSError) as e:
             self.notes.append(f"#{r['number']}: 部署の属性に送った控えを書けなかった（{e}）。次の一覧の回は、前に送った時刻が無いものとして読む")
 
-    def _mark_open_only(self, ready: Iterable[tuple[PlanRow, str]]) -> None:
+    def _mark_open_only(self, ready: Iterable[tuple[PlanRow, PaneId]]) -> None:
         # 開くだけ。PR は部署の属性に開いた印を書き、印が残る間は一覧の回が会話を送り直さない（at と head は開いた時の物。会話を閉じた後は、
         # 開いた後に相手の動きが有れば一覧の回が新しい会話を開いて /catchup を送り、控えをふつうの物に書き換える）
         for r, _ in ready:
@@ -311,7 +312,7 @@ class _Listing:
             if r["kind"] == "pr":
                 self._mark_sent(r, catchup_sent.sent_marks(self.ports.now(), self.ports.head_sha(catchup_open.place_of(r)), catchup_sent.OPEN_ONLY))
 
-    def _send_then(self, ready: Sequence[tuple[PlanRow, str]]) -> None:
+    def _send_then(self, ready: Sequence[tuple[PlanRow, PaneId]]) -> None:
         """--then のコマンドを打ち（catchup_open.type_then）、控えを書き、/catchup の終わった PR のページを扱う。"""
         stamp = {r["number"]: catchup_sent.sent_marks(self.ports.now(), self.ports.head_sha(catchup_open.place_of(r))) for r, _ in ready}
         told, caught = catchup_open.type_then(self.rnd, ready, self.judged.direct, self.results)
@@ -323,7 +324,7 @@ class _Listing:
         if opened:
             self.notes.append(opened)
 
-    def _send(self, ready: Sequence[tuple[PlanRow, str]], second: Mapping[int, str | None]) -> None:
+    def _send(self, ready: Sequence[tuple[PlanRow, PaneId]], second: Mapping[int, str | None]) -> None:
         """起動した会話に /catchup と 2 ターン目の文を並べて送り（turn.catchup_then_second）、送れた PR の控えを書く。"""
         ports, listing = self.ports, self.listing
         # 送った時刻は 1 ターン目を送る直前（その後の動きを「新しい返事」と見る）、head はその時の場所の head（force-push の見分け）。
@@ -343,7 +344,7 @@ class _Listing:
                 if r["number"] in self.judged.refresh:
                     self.results[r["number"]] = "refreshed"
 
-    def _measure(self, ready: Sequence[tuple[PlanRow, str]], second: Mapping[int, str | None]) -> None:
+    def _measure(self, ready: Sequence[tuple[PlanRow, PaneId]], second: Mapping[int, str | None]) -> None:
         """送った後の使用率を測って 1 件あたりの見積もりの材料に足し、送り終えた PR の /catchup のページを扱う。"""
         cfg, ports = self.cfg, self.ports
         # 1 件あたりの使用率は、/catchup の終わりまで待った件だけで測る（待たずに送った件は、測る時にまだ使っていない）

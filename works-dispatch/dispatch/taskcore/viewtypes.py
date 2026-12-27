@@ -10,6 +10,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, PaneId, SessionId
     from taskcore.logs import InboxDir
     from taskcore.wordtypes import ActedHow, AreaStatus, ClaimOp, ClaimRefusal, GoalSource, GoalStatus, Momentum, OwnerAct, ParentBy, RowKind, RowStatus, Severity, TaskState
 
@@ -21,14 +22,14 @@ class RowParty(typing.TypedDict, total=False):
     name: str | None
     role: str | None
     branch: str | None
-    session: str | None
+    session: SessionId | None
     account: str | None
-    pane: str | None
+    pane: PaneId | None
     place: str          # 打った場所（作業場のパス。handover の行では worktree の git の置き場）
     path: str | None    # 作業場のパス（to の行。立てられなかった部署は None）
     wake: str | None    # 待ち受けの宛先「会社/名前」
     inbox: InboxDir | None   # 依頼元の受信箱（boss・cause_boss）
-    ask: str            # 回した先のタスク（前の版の taken の行の to）
+    ask: str              # 頼み直した先に打った宛先の字（前の版の taken の行の to）
     former: list[str]   # ここから下は handover の started の行の from
     names: list[str]
     head: bool | None   # 前の場所が本社の窓口か
@@ -41,7 +42,7 @@ class HolderRow(typing.TypedDict):
     """結果報告の行の holders の 1 件（未解決の質問の担当者。作るのは deliver_front.holders_of）。"""
 
     holder: str
-    ask: str | None
+    ask: AskId | None
     of: typing.NotRequired[str]
     severity: typing.NotRequired[str]
 
@@ -58,7 +59,7 @@ class SettledAnswer(typing.TypedDict, total=False):
     """--settle --answer で持ち主の答えを届けた先と届け方（settled の行の answer）。"""
 
     to: str
-    id: str
+    id: AskId
     file: str
     status: str
     detail: str | None
@@ -84,41 +85,41 @@ class LogRow(_RowWords, total=False):
     形に頼る所は isinstance で確かめる（to は知らせの行では字、ほかの行では辞書か null）。"""
 
     kind: RowKind
-    id: str | None
+    id: AskId | None
     at: float
     status: RowStatus | None
     detail: str | None
     to: RowParty | str | None
     by: RowParty | str | None
     via: str
-    ask: str | None
+    ask: AskId | None
     file: str | None
     title: str | None
     text: str | None
     why: str | None
     place: str              # 行を書いた待ち受けか部署の作業場
-    session: str | None
-    pane: str | None
+    session: SessionId | None
+    pane: PaneId | None
     name: str | None
     path: str | None
     # 頼む・渡す・取り出す・閉じる
-    cause: str | None
-    causes: list[str]
+    cause: AskId | None
+    causes: list[AskId]
     cause_boss: RowParty
     assignee: str
     boss: RowParty
-    child: str
+    child: AskId
     relay: bool
     was: TaskState
-    skipped: list[str]
-    passed: list[str]
+    skipped: list[AskId]
+    passed: list[AskId]
     unrested: str
     kept: str
     followed: str
     again: str
     auto: str
     next: str | None
-    parked: bool | list[str]   # handover の行では保留のタスク番号の並び
+    parked: bool | list[AskId]   # handover の行では保留のタスク番号の並び
     # 結果報告と、持ち主の問いを閉じる
     holders: list[HolderRow]
     review: Review | None
@@ -136,14 +137,14 @@ class LogRow(_RowWords, total=False):
     # 引き継ぎ
     handover: str
     copied: list[object]       # 元の行の鍵（nodes/handover.copy_key）
-    queue: list[str]
+    queue: list[AskId]
     # 機械窓口のツールと、受け持ちの起動
     role: str | None
     tool: str
     input: typing.Any          # ツールに渡した JSON のまま
     code: int
     tail: str
-    rerun_of: str
+    rerun_of: AskId
     skill: str
     report_to: str
     # compact の判断
@@ -164,7 +165,7 @@ class LogRow(_RowWords, total=False):
     # リマインダー
     holder: str | None
     on: float | None
-    after: list[str]
+    after: list[AskId]
     # 目標と領域
     goal: str | None
     area: str | None
@@ -204,13 +205,13 @@ class Awaited(typing.TypedDict):
     """リマインダーの待つ物: 見る日と、閉じるのを待つタスク。"""
 
     on: float | None
-    after: list[str]
+    after: list[AskId]
 
 
 class Reminder(Awaited):
     """リマインダー（taskcore/remind）。"""
 
-    id: str
+    id: AskId
     text: str
     holder: str | None
     created: float | None
@@ -228,7 +229,7 @@ class HolderView(typing.TypedDict):
     """結果報告の未解決の質問 1 件の担当者と、担当者の指すタスクかリマインダーの番号。"""
 
     holder: str | None
-    ask: str | None
+    ask: AskId | None
 
 
 class PartyView(typing.TypedDict):
@@ -251,16 +252,16 @@ class ForwardedMark(typing.TypedDict, total=False):
 class PublicTask(_Sender, ForwardedMark):
     """射影のタスク 1 件のうち、会社の外（API）にも出す物。"""
 
-    id: str
+    id: AskId
     title: str | None
     state: TaskState
     created: float | None
     updated: float | None
-    parent: str | None
+    parent: AskId | None
     parent_by: ParentBy | None
-    children: list[str]
-    follows: list[str]
-    reminders: list[str]
+    children: list[AskId]
+    follows: list[AskId]
+    reminders: list[AskId]
     questions: list[HolderView]
     notes: int
     to: PartyView
@@ -283,9 +284,9 @@ class LedgerView(typing.TypedDict):
     """ledger.build の射影。"""
 
     schema: int
-    tasks: dict[str, TaskView]
-    roots: list[str]
-    reminders: dict[str, Reminder]
+    tasks: dict[AskId, TaskView]
+    roots: list[AskId]
+    reminders: dict[AskId, Reminder]
 
 
 class Answer(typing.TypedDict):
@@ -301,10 +302,10 @@ class Answer(typing.TypedDict):
 class Update(typing.TypedDict):
     """目標の進みの一言（goal_update の行）。"""
 
-    id: str | None
+    id: AskId | None
     at: float
     summary: str | None
-    ask: str | None
+    ask: AskId | None
     by: RowParty | str | None   # 行に書かれたまま
 
 
@@ -355,8 +356,8 @@ class Member(typing.TypedDict):
     """束（Group）に入る問い 1 つ。row はその問いを載せた結果報告の行。"""
 
     key: str
-    deliver: str
-    ask: str | None
+    deliver: AskId
+    ask: AskId | None
     n: int
     kind: OwnerAct
     severity: Severity
@@ -386,8 +387,8 @@ class Reply(typing.TypedDict):
 class QuestionRef(typing.TypedDict):
     """束の問い 1 つを指す番号と、その要約のファイル。"""
 
-    deliver: str
-    ask: str | None
+    deliver: AskId
+    ask: AskId | None
     n: int
     file: str | None
     severity: Severity
@@ -401,7 +402,7 @@ class Question(typing.TypedDict):
     n: int
     kind: OwnerAct
     severity: Severity
-    ask: str | None
+    ask: AskId | None
     company: str | None
     who: str | None
     title: str | None
@@ -419,7 +420,7 @@ class Acted(typing.TypedDict):
 
     how: ActedHow
     what: str
-    id: str | None
+    id: AskId | None
     at: float | None
 
 
@@ -436,14 +437,14 @@ class Node(typing.TypedDict):
 
     task: TaskView
     kids: list[Node]
-    follows: list[str]
+    follows: list[AskId]
     reminders: list[Reminder]
 
 
 class Oldest(typing.TypedDict):
     """開いているタスクのうち、更新のいちばん古い物。"""
 
-    id: str
+    id: AskId
     updated: float | None
     age: float
 
@@ -461,7 +462,7 @@ class FileRef(_Sender):
     """/text が出してよいファイル 1 つ（files_of）。"""
 
     kind: typing.Literal["ask", "deliver"]
-    id: str | None
+    id: AskId | None
     at: float | None
     path: str
     to: str | None

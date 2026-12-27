@@ -15,13 +15,14 @@ from kit import filex
 import wakenames
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     from waketypes import ItemNote
 
 
 class _Ident(typing.TypedDict):
-    id: str
+    id: AskId
 
 
 _More = typing.TypedDict("_More", {
@@ -122,7 +123,7 @@ def _bare(item: Item) -> Item:
     return typing.cast(Item, {k: v for k, v in item.items() if k != "path"})
 
 
-def find(inbox: InboxDir, ask_id: str) -> Found | None:
+def find(inbox: InboxDir, ask_id: AskId) -> Found | None:
     """受信箱のどれかの順番待ちに積まれたタスク番号 ask_id の件（path を添える）。無ければ None。"""
     root = os.path.join(inbox, wakenames.QUEUE_DIR)
     try:
@@ -194,7 +195,7 @@ def put_back(item: Found) -> None:
 
 
 @contextlib.contextmanager
-def in_hand(inbox: InboxDir, ask_id: str) -> typing.Iterator[bool]:
+def in_hand(inbox: InboxDir, ask_id: AskId) -> typing.Iterator[bool]:
     """タスク ask_id の件を手元に持つ錠を、待たずに取る。取れたかを渡す。順番待ちから取った件を、ほかへ積むか戻すまで時間のかかる道
     （--take --ask。部署を立てる数十秒）が、取る前から終わりまで持つ。その間、件はどの順番待ちにも無いが、無くなったのではない。
     順番待ちに無いタスクを閉じる道（--withdraw）は、この錠を取れたときだけ「無い」と決める。持つ処理が落ちれば OS が外す。"""

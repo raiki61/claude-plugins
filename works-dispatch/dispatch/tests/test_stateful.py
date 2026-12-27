@@ -15,6 +15,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId
 from gitcore import GitDir
 from taskcore.logs import InboxDir
 import wakequeue
@@ -35,8 +36,8 @@ class Overlap(unittest.TestCase):
         """件 a1 を change（wakequeue の書き換えの入口）で書き換えている途中に、ほかが同じ件を取る。(ほかが取れた件, 終わった後に順番待ちに在る件)。"""
         root = scratch(prefix="dispatch-overlap-")
         inbox, place = InboxDir(os.path.join(root, "inbox")), GitDir(os.path.join(root, "甲", ".git"))
-        wakequeue.enqueue(inbox, place, {"id": "a1"})
-        item, got = wakequeue.find(inbox, "a1"), []
+        wakequeue.enqueue(inbox, place, {"id": AskId("a1")})
+        item, got = wakequeue.find(inbox, AskId("a1")), []
         other = threading.Thread(target=lambda: got.append(wakequeue.pull(given(item))))
 
         def during(now: wakequeue.Item) -> wakequeue.Item:   # 今の件を読んだ後で、書く前
@@ -46,7 +47,7 @@ class Overlap(unittest.TestCase):
         change(given(item), inbox, place, during)
         other.join(30)
         self.assertFalse(other.is_alive(), "錠が放されない")
-        return got[0], wakequeue.find(inbox, "a1")
+        return got[0], wakequeue.find(inbox, AskId("a1"))
 
     def test_a_task_pulled_while_it_is_being_edited_has_the_edit_and_does_not_come_back(self) -> None:
         pulled, left = self.overlap(lambda item, inbox, place, during: wakequeue.edit(item, during))

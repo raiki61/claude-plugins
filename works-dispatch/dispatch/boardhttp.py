@@ -16,6 +16,7 @@ import urllib.parse
 import api_core
 import api_tokens
 import installed
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     from boardtypes import TokenOwner
@@ -187,7 +188,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         if name == "questions":
             # 問いの並びは集まり（set）などを含みうるので、字にできない値は字に直して返す（_json の default=str）
             return self._json(200, api_core.public_questions(qs))
-        code, got = core.task_view(view, args[0], now)
+        code, got = core.task_view(view, AskId(args[0]), now)
         return self._json(code, got)
 
     def _api_write(self, name: str, args: tuple[str, ...], body: ApiBody, who: TokenOwner, core: api_core.Core) -> None:
@@ -195,13 +196,13 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         if name == "add":
             code, got = core.add_task(body, who["name"])
         elif name == "note":
-            code, got = core.add_note(args[0], body, who["name"])
+            code, got = core.add_note(AskId(args[0]), body, who["name"])
         elif name == "settle":
             code, got = core.settle(args[0], body, who["name"])
         else:
             if body.get("claimant") is None:
                 return self._json(400, {"reason": "bad_request", "said": "claimant が要る"})
-            code, got = core.claim(CLAIM_OPS[args[1]], args[0], api_core.Taker(who["name"], str(body.get("claimant"))),
+            code, got = core.claim(CLAIM_OPS[args[1]], AskId(args[0]), api_core.Taker(who["name"], str(body.get("claimant"))),
                                    body.get("ttl_seconds"), body.get("fence"))
         headers = [("Retry-After", str(got.get("retry_after")))] if code == 503 and got.get("retry_after") else []
         return self._json(code, got, headers)
@@ -236,7 +237,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
             return self._send(200, "application/json; charset=utf-8", self._health())
         if path == "/events":
             return self._events()
-        body = self.snap.text((urllib.parse.parse_qs(query).get("id") or [""])[0]) if path == "/text" else None
+        body = self.snap.text(AskId((urllib.parse.parse_qs(query).get("id") or [""])[0])) if path == "/text" else None
         if body is None:
             return self._send(404, "text/plain; charset=utf-8", b"not found\n")
         return self._send(200, "application/json; charset=utf-8", body)

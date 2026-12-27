@@ -17,6 +17,7 @@ from nodes import deliver
 from taskcore import ledger, logrow, logs, remind, states, todoview
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from collections.abc import Iterable
     from gittypes import Git
@@ -69,7 +70,7 @@ def handed_over(inbox: InboxDir | None, attrs: deptattrs.Attrs, top: str | None 
             for q in r.get("holders") or [] if isinstance(q, dict) and (ask := q.get("ask"))}
 
 
-def _asked_since(rows: Iterable[LogRow], attrs: deptattrs.Attrs, cwd: str) -> list[str]:
+def _asked_since(rows: Iterable[LogRow], attrs: deptattrs.Attrs, cwd: str) -> list[AskId]:
     """行の並び rows のうち、この部署が今のタスク（attrs の ask）を受けてから出したタスクの番号の並び。cause が今のタスクの物（結果報告の前に
     出した物）と、cause が無く、今のタスクを結果報告した後に出した物（--ask は結果報告の後には cause を書かない。cause_of）。"""
     ask = attrs.ask

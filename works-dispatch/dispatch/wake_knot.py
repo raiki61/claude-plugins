@@ -19,18 +19,18 @@ from nodes import deliver, wake
 from taskcore import ledger, logrow
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     from collections.abc import Iterable, Sequence
     from taskcore.viewtypes import LogRow
-    from waketypes import WakeTalk
+    from waketypes import WakeEdge, WakeTalk
+
+    Out = tuple[AskId, str]         # 部署から出ている線: (子のタスク番号, 積まれた部署の場所)
+    Line = tuple[AskId, str, str]   # 輪を探す線: (子のタスク番号, 頼んだ部署の場所, 積まれた部署の場所)
 
 
-Out = tuple[str, str]         # 部署から出ている線: (子のタスク番号, 積まれた部署の場所)
-Line = tuple[str, str, str]   # 輪を探す線: (子のタスク番号, 頼んだ部署の場所, 積まれた部署の場所)
-
-
-def open_children(got: WakeTalk, attrs: deptattrs.Attrs, records: list[LogRow] | None = None, read: Iterable[LogRow] | None = None) -> list[str]:
+def open_children(got: WakeTalk, attrs: deptattrs.Attrs, records: list[LogRow] | None = None, read: Iterable[LogRow] | None = None) -> list[AskId]:
     """この部署が出して、まだ閉じていないタスク番号の並び。数えるのは、タスクの行の from が部署（今の名前か前の名前で、場所が部署の
     作業場の中）で、今の会話が出した物（前の会話が残した古い行で順番待ちを止めない）。今の会話が出した物とは、会話の id（got の
     session か、属性 company.session）が同じ物と、今の会話が始まった後に出した物。始まりは、今のタスク（company.ask）を渡した時から、
@@ -70,7 +70,7 @@ def blocked(attrs: deptattrs.Attrs, inbox: InboxDir, place: GitDir) -> bool:
     return bool(wake.pending(attrs)) and wakemark.watching(inbox, place)
 
 
-def queued_children(children: Iterable[str], records: Iterable[LogRow]) -> list[Out]:
+def queued_children(children: Iterable[AskId], records: Iterable[LogRow]) -> list[Out]:
     """子のタスクのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の番号, 宛先の部署の場所)]。宛先は
     ledger.received_at の場所（--take で頼み直されたら、頼み直した先。--handover で移ったら、後継。断られた頼み直しは数えない）。"""
     out = []
@@ -147,7 +147,7 @@ def _way_back(first: Line, ring: Sequence[Line]) -> list[Line]:
     return path
 
 
-def knot(got: WakeTalk, attrs: deptattrs.Attrs, children: Iterable[str], records: list[LogRow] | None = None) -> list[tuple[str, str, str, str]] | None:
+def knot(got: WakeTalk, attrs: deptattrs.Attrs, children: Iterable[AskId], records: list[LogRow] | None = None) -> list[WakeEdge] | None:
     """この部署が渡さずに止まっている間に、回答待ちが輪になっているか。輪なら、ほどく 1 つの輪のタスクの並び [(タスク番号, 頼んだ部署の名前,
     積まれた部署の名前, 積まれた部署の場所)]（先頭がほどくタスク）、輪でなければ None。
     たどるのは「止まっている部署（blocked）が出して返事の来ていないタスクが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を

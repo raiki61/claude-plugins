@@ -8,6 +8,7 @@ import shutil
 import stat
 import typing
 import unittest
+from taskcore.ids import JobId, SessionId
 from deptattrs import Attrs
 from . import fakegit
 from .portstubs import GitStub
@@ -28,7 +29,7 @@ if typing.TYPE_CHECKING:
 
 def finished_row(path: str) -> DeptRow:
     """retire に渡す、終わった会話 a（置き場 /c）の部署 dept/a の行。"""
-    return {"path": path, "branch": "dept/a", "session": "a", "config_dir": "/c", "pr_head": None, "removable": True, "reason": None,
+    return {"path": path, "branch": "dept/a", "session": JobId("a"), "config_dir": "/c", "pr_head": None, "removable": True, "reason": None,
             "name": None, "account": None, "state": "done", "pid": None, "waiting": [], "former": []}
 
 
@@ -46,7 +47,7 @@ class Departments(unittest.TestCase):
         self.removed: list[tuple[str | None, str]] = []
         self.rm_env: list[Mapping[str, str] | None] = []
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {"id": sid[-1], "sessionId": sid, "state": st} for sid, st in self.state.items()] if include_done else []
+            {"id": JobId(sid[-1]), "sessionId": SessionId(sid), "state": st} for sid, st in self.state.items()] if include_done else []
 
     def dept(self, branch: str, session: str) -> str:
         path = self.ports.term.create_worktree(self.src, branch, "origin/main", branch)["path"]
@@ -178,25 +179,25 @@ class Departments(unittest.TestCase):
         obj = tmp / "repo" / "objects" / "ab"
         obj.write_text("blob\n", encoding="utf-8")
         obj.chmod(0o444)
-        n, dest = cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
+        n, dest = cleankeep.keep_tmp(str(tmp), self.src, JobId("ro"), self.g)
         obj.chmod(0o644)
         obj.write_text("blob2\n", encoding="utf-8")
         obj.chmod(0o444)
-        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, JobId("ro"), self.g)
         self.assertEqual(pathlib.Path(given(dest), "repo", "objects", "ab").read_text(encoding="utf-8"), "blob2\n")
         obj.chmod(0o644)
         shutil.rmtree(tmp / "repo")
         (tmp / "repo").write_text("now a file\n", encoding="utf-8")
-        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, JobId("ro"), self.g)
         self.assertEqual(pathlib.Path(given(dest), "repo").read_text(encoding="utf-8"), "now a file\n")
         # 逆の向き: 写し先に読み取り専用で写ったファイルが、写し元でフォルダに替わった
         (tmp / "repo").chmod(0o444)
-        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, JobId("ro"), self.g)
         (tmp / "repo").chmod(0o644)
         (tmp / "repo").unlink()
         (tmp / "repo").mkdir()
         (tmp / "repo" / "in").write_text("in\n", encoding="utf-8")
-        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, JobId("ro"), self.g)
         self.assertEqual(pathlib.Path(given(dest), "repo", "in").read_text(encoding="utf-8"), "in\n")
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "名前付きパイプ（mkfifo）は Windows に無い（Windows でも起きる部分は上の試験で見る）")
@@ -210,9 +211,9 @@ class Departments(unittest.TestCase):
         obj.chmod(0o444)
         (tmp / "link").symlink_to("repo")
         os.mkfifo(tmp / "pipe")
-        cleankeep.keep_tmp(str(tmp), self.src, "half", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, JobId("half"), self.g)
         (tmp / "new").write_text("later\n", encoding="utf-8")
-        n, dest = cleankeep.keep_tmp(str(tmp), self.src, "half", self.g)
+        n, dest = cleankeep.keep_tmp(str(tmp), self.src, JobId("half"), self.g)
         self.assertEqual(n, 4)
         self.assertEqual(pathlib.Path(given(dest), "repo", "objects", "ab").read_text(encoding="utf-8"), "blob\n")
         self.assertEqual(os.readlink(os.path.join(given(dest), "link")), "repo")
@@ -224,7 +225,7 @@ class Departments(unittest.TestCase):
         (tmp / "link" / "in").write_text("in\n", encoding="utf-8")
         shutil.rmtree(tmp / "repo")
         (tmp / "repo").write_text("now a file\n", encoding="utf-8")
-        cleankeep.keep_tmp(str(tmp), self.src, "half", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, JobId("half"), self.g)
         self.assertFalse(os.path.islink(os.path.join(given(dest), "link")))
         self.assertEqual(pathlib.Path(given(dest), "link", "in").read_text(encoding="utf-8"), "in\n")
         self.assertEqual(pathlib.Path(given(dest), "repo").read_text(encoding="utf-8"), "now a file\n")
@@ -238,7 +239,7 @@ class Departments(unittest.TestCase):
         (tmp / "locked").chmod(0o300)
         self.addCleanup((tmp / "locked").chmod, 0o700)
         with self.assertRaises(OSError):
-            cleankeep.keep_tmp(str(tmp), self.src, "locked", self.g)
+            cleankeep.keep_tmp(str(tmp), self.src, JobId("locked"), self.g)
 
     def test_retire_keeps_everything_when_job_tmp_cannot_be_copied(self) -> None:
         tmp = pathlib.Path(scratch())

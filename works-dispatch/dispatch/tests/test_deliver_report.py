@@ -11,6 +11,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId, JobId, SessionId
 from deptattrs import Attrs
 from .portstubs import swap, swap_start
 from .worlds import FlowWorld
@@ -63,7 +64,7 @@ class FlowReport(FlowWorld):
         self.assertIn("次のターンの終わり", given(recs[1]["detail"]))
         self.assertIn("## 結論\n直した。", pathlib.Path(given(recs[1]["file"])).read_text(encoding="utf-8"))
         # 結果報告の後は Stop フックが差し戻さない
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("s-dept")}, Attrs.of(attrs), 0, "/d.py"))
 
     def test_a_brief_or_summary_not_in_utf8_stops_with_a_reason(self) -> None:
         # Shift_JIS などで書いたファイルは、traceback でなく訳を出して止める
@@ -249,19 +250,19 @@ class FlowReport(FlowWorld):
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["waiting"], attrs["waiting-why"]), (attrs["ask"], "持ち主の答え（どちらの案にするか）"))
-        self.assertIsNone(deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py"))
+        self.assertIsNone(deliver.stop_verdict({"session_id": SessionId("s-dept")}, Attrs.of(attrs), 0, "/d.py"))
         # 人が打つと外れ、また促す（ほかの会話の文では外さない）
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-other"})
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s-other")})
         self.assertIn("waiting", self.g.worktree_attrs(self.place))
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept"})
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s-dept")})
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn("waiting", attrs)
         # 回答待ちと外れたことはログにも残り、ログの射影がそのタスクを回答待ち→動いているに読む（同じ受信箱には 1 行ずつ）
         rows = [r for r in deliver.records(self.inbox) if r.get("kind") in ("waiting", "resumed")]
         self.assertEqual([(r["kind"], r["id"]) for r in rows], [("waiting", attrs["ask"]), ("resumed", attrs["ask"])])
         self.assertEqual(rows[0]["why"], "持ち主の答え（どちらの案にするか）")
-        self.assertEqual(ledger.build(ledger.merge(deliver.records(self.inbox)))["tasks"][attrs["ask"]]["state"], "working")
-        self.assertIn("ask ", given(deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py")))
+        self.assertEqual(ledger.build(ledger.merge(deliver.records(self.inbox)))["tasks"][AskId(attrs["ask"])]["state"], "working")
+        self.assertIn("ask ", given(deliver.stop_verdict({"session_id": SessionId("s-dept")}, Attrs.of(attrs), 0, "/d.py")))
         # 結果報告でも外れる
         self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 0)
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
@@ -279,11 +280,11 @@ class FlowReport(FlowWorld):
                    "Stop hook blocking error from command \"Stop\": ")
         for text in (rolelaunch.KEEPALIVE_TEXT, wake_compact.CONSULT_TEXT):
             for prompt in (text, wrapped + text + "\n</system-reminder>"):
-                wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept", "prompt": prompt})
+                wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s-dept"), "prompt": prompt})
                 self.assertIn("waiting", self.g.worktree_attrs(self.place), prompt)
         self.assertNotIn("resumed", [r.get("kind") for r in deliver.records(self.inbox)])
         # 人の文では今までどおり外れる
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept", "prompt": "A にします"})
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s-dept"), "prompt": "A にします"})
         self.assertNotIn("waiting", self.g.worktree_attrs(self.place))
 
     def test_rest_marks_a_break_only_after_the_ask_is_delivered(self) -> None:
@@ -314,7 +315,7 @@ class FlowReport(FlowWorld):
         # タスクの途中でも、同じ仕事の前の部分が完了した区切りで compact を印せる（compact するのはターンの終わりの待ち受け）
         self.ask_then_summary(GOOD)
         inbox, place = deliver.inbox_of(given(self.g.common_dir(self.src))), self.g.admin_dir(self.place)
-        wakestate.compact_note(inbox, place, "s-dept", wakestate.CompactNote(deferred=1, judged=True))   # 待ち受けが費用の判断で付けた印の控え
+        wakestate.compact_note(inbox, place, SessionId("s-dept"), wakestate.CompactNote(deferred=1, judged=True))   # 待ち受けが費用の判断で付けた印の控え
         self.ports.env = {**self.ports.env, "HOME": scratch()}   # 会話の記録は見つからない（決められないので印を書く）
         rc, out = self.main(self.place, "--compact", "次は  直しを書く")
         self.assertEqual(rc, 0, out)
@@ -391,7 +392,7 @@ class FlowReport(FlowWorld):
         self.assertEqual(self.deliver_notices(), [])
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn("delivered", attrs)
-        self.assertIn("ask ", given(deliver.stop_verdict({"session_id": "s-dept"}, Attrs.of(attrs), 0, "/d.py")))
+        self.assertIn("ask ", given(deliver.stop_verdict({"session_id": SessionId("s-dept")}, Attrs.of(attrs), 0, "/d.py")))
 
     def test_a_new_department_on_the_askers_own_branch_stops_and_says_to_go_on_here(self) -> None:
         # 部署はブランチの作業場で起動するので、頼んだ会話の居るブランチには立たない。前はログに訳の無い failed を残した（3d3ccc）
@@ -467,8 +468,8 @@ class FlowReport(FlowWorld):
         def sent() -> list[str]:
             return [w[2] for w in self.prompts() if w[1] != self.desk]
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {"sessionId": "s-desk", "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"},
-            {"id": "s", "sessionId": "s-new" if "/clear" in sent() else "s-dept", "name": "調べ", "cwd": self.place,
+            {"sessionId": SessionId("s-desk"), "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"},
+            {"id": JobId("s"), "sessionId": SessionId("s-new" if "/clear" in sent() else "s-dept"), "name": "調べ", "cwd": self.place,
              "kind": "background", "state": "working",
              "status": "busy" if busy_before or any(x != "/clear" for x in sent()) else "idle"}]
         return sent

@@ -19,6 +19,7 @@ from collections.abc import Container, Iterable, Mapping, Sequence
 from taskcore import goal as G
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import Area, LogRow
 
 AREA: typing.Final = "area"
@@ -55,13 +56,13 @@ def project(rows: Iterable[LogRow]) -> dict[str, Area]:
     return out
 
 
-def links(rows: Iterable[LogRow], areas: Container[str]) -> dict[str, str]:
+def links(rows: Iterable[LogRow], areas: Container[str]) -> dict[AskId, str]:
     """タスク番号 → 結んだ領域の id（area_link の行から）。1 つのタスクについては一番新しい行が効き、area が null の行は外す。ログに無い
     領域を指す行は捨てる（前の結びを残す）。"""
     return G.latest_ties(((r, r.get("area")) for r in rows if G.mine(r, LINK) and "area" in r), areas)
 
 
-def ties(rows: Sequence[LogRow], areas: Container[str]) -> dict[str, str]:
+def ties(rows: Sequence[LogRow], areas: Container[str]) -> dict[AskId, str]:
     """タスク番号 → 領域の id（木で下へ広げる前の、タスクごとに決めた物）。area_link で結んだ領域が先で、結んでいないタスクのうち、
     領域へ移した目標（goal の行の moved_to。taskcore/goal の moved）に goal_link で結んだ物は、移した先の領域に入れる。"""
     moved = {gid: aid for gid, aid in G.moved(rows).items() if aid in areas}
@@ -92,6 +93,6 @@ def new_id(areas: Container[str]) -> str:
             return aid
 
 
-def link_row(row_id: str, at: float, ask_id: str, aid: str | None, by: str | None) -> LogRow:
+def link_row(row_id: AskId, at: float, ask_id: AskId, aid: str | None, by: str | None) -> LogRow:
     """タスク ask_id を領域 aid に結ぶ（aid が None なら外す）area_link の行。"""
     return {"id": row_id, "kind": LINK, "at": at, "ask": ask_id, "area": aid, "by": by}

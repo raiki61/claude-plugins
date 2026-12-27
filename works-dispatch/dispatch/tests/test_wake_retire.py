@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from taskcore.ids import AskId, SessionId
 import wake_wait
 import itertools
 import json
@@ -183,7 +184,7 @@ class HookRetire(HookBase):
         check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1"}]}),
                                    keys.Hands(w), wake_spawn.Runs(spawn=spawn), sight=placeattrs.Sight(now=lambda: clock[0]))
         self.assertEqual(check(), wake.HOLD)
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s1"})
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s1")})
         clock[0] += wakestate.STOP_GRACE
         self.assertIsNone(check())
         self.assertEqual((seen, w.writes), ([], []))
@@ -212,9 +213,9 @@ class HookRetire(HookBase):
 
     def test_a_typed_prompt_takes_the_finished_mark_off(self) -> None:
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", wakenames.FINISHED: "s1"}, self.g)
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s9"})
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s9")})
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.FINISHED], "s1")
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s1"})
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s1")})
         self.assertNotIn(wakenames.FINISHED, self.g.worktree_attrs(self.place))
 
     def test_the_window_is_the_pane_of_this_talk_when_the_place_has_several(self) -> None:
@@ -223,9 +224,9 @@ class HookRetire(HookBase):
             def panes(self) -> list[Pane]:
                 return [pane("p1", cwd=self.cwd, agent="claude", agent_session="s0"),
                         pane("p2", cwd=self.cwd, agent="claude", agent_session="s1")]
-        self.assertEqual(windows.own_pane(self.place, "s1", Many(self.place).panes()), "p2")
-        self.assertIsNone(windows.own_pane(self.place, "s7", Many(self.place).panes()))   # 結べなければ打たない
-        self.assertEqual(windows.own_pane(self.place, "s7", Window(self.place).panes()), "p1")   # 場所に 1 つなら、それ
+        self.assertEqual(windows.own_pane(self.place, SessionId("s1"), Many(self.place).panes()), "p2")
+        self.assertIsNone(windows.own_pane(self.place, SessionId("s7"), Many(self.place).panes()))   # 結べなければ打たない
+        self.assertEqual(windows.own_pane(self.place, SessionId("s7"), Window(self.place).panes()), "p1")   # 場所に 1 つなら、それ
 
     def test_clear_goes_only_to_a_window_where_this_talk_is_seen_running(self) -> None:
         # 会話を消す打ち込みは、窓の前のプロセスにこの会話が居ると確かめたときだけ打つ（印も、場所だけの代わりも使わない）
@@ -273,15 +274,15 @@ class HookRetire(HookBase):
         class Alone(Window):
             def panes(self) -> list[Pane]:
                 return [pane("p9", cwd=other, agent="claude", agent_session="s1")]
-        self.assertEqual(windows.own_pane(self.place, "s1", Stale(self.place).panes()), "p1")
-        self.assertIsNone(windows.own_pane(self.place, "s1", Alone(self.place).panes()))
+        self.assertEqual(windows.own_pane(self.place, SessionId("s1"), Stale(self.place).panes()), "p1")
+        self.assertIsNone(windows.own_pane(self.place, SessionId("s1"), Alone(self.place).panes()))
         os.makedirs(os.path.join(self.place, "sub"), exist_ok=True)   # 会話が作業場の下のフォルダに居ても、同じ場所と見る
-        self.assertEqual(windows.own_pane(os.path.join(self.place, "sub"), "s1", Stale(self.place).panes()), "p1")
+        self.assertEqual(windows.own_pane(os.path.join(self.place, "sub"), SessionId("s1"), Stale(self.place).panes()), "p1")
 
     def test_a_typed_prompt_pauses_the_watcher(self) -> None:
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a1", "waiting": "a1"}, self.g)
         place = self.g.admin_dir(self.place)
-        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "t", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], SessionId("s1"), os.getppid()), "t", 0)
         with mock.patch.dict(os.environ, self.env):
             wake_hook.main(["--pause"], io.StringIO(json.dumps({"cwd": self.place, "session_id": "s1"})))
         self.assertEqual(given(wakemark.read_mark(self.inbox, place))["token"], "paused")
@@ -302,14 +303,14 @@ class HookRetire(HookBase):
         # 立て直し、本体の待ち受けを替えて keepalive の時計を 21 分間に 9 回戻した
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "ask": "a1"}, self.g)
         place = self.g.admin_dir(self.place)
-        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "t", 0)
-        payload: Payload = {"cwd": self.place, "session_id": "s1", "hook_event_name": "SessionStart", "source": "compact", "agent_id": "a9de"}
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], SessionId("s1"), os.getppid()), "t", 0)
+        payload: Payload = {"cwd": self.place, "session_id": SessionId("s1"), "hook_event_name": "SessionStart", "source": "compact", "agent_id": "a9de"}
         with mock.patch.dict(os.environ, self.env), mock.patch.object(wake_hook, "plan", side_effect=AssertionError("待ち受けを立てた")):
             self.assertEqual(wake_hook.main([], io.StringIO(json.dumps(payload)), io.StringIO(), env={}), 0)
         self.assertEqual(given(wakemark.read_mark(self.inbox, place))["token"], "t")
 
     def hop_main(self, newer: Callable[[], str | None], jump: Jump, env: MutableMapping[str, str] | None = None) -> tuple[int, Payload, str]:
-        payload: Payload = {"cwd": self.place, "session_id": "s1", "hook_event_name": "Stop"}
+        payload: Payload = {"cwd": self.place, "session_id": SessionId("s1"), "hook_event_name": "Stop"}
         err = io.StringIO()
         with mock.patch.dict(os.environ, self.env), mock.patch.object(wake, "GRACE", 0), mock.patch.object(wake, "POLL", 0.05):
             rc = wake_hook.main([], io.StringIO(json.dumps(payload)), err, wake_wait.Hopper(newer, jump, lambda: 5), env=env or {})
@@ -341,7 +342,7 @@ class HookRetire(HookBase):
 
         def queue_an_ask() -> None:   # ログの知らせで、次の check が版を見直す
             self.put("a1")
-            deliver.log(self.inbox, wake.notice("co/調べ", wake.QUEUED, wake.Letter("a1", "/a1.md", "a1"), 1))
+            deliver.log(self.inbox, wake.notice("co/調べ", wake.QUEUED, wake.Letter(AskId("a1"), "/a1.md", "a1"), 1))
         newer = mock.Mock(side_effect=itertools.chain([None], itertools.repeat(there)))   # 起動の直後の確かめではまだ今の版。その後に版が上がる
         jump = mock.Mock(return_value=2)
         with self.after_the_first_look(queue_an_ask):
@@ -412,14 +413,14 @@ class HookRetire(HookBase):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "limit-hold": "x"}, self.g)
         self.put("a1")
         place = self.g.admin_dir(self.place)
-        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "paused", 0)   # 替わる間に人の文で --pause が書き替えた
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], SessionId("s1"), os.getppid()), "paused", 0)   # 替わる間に人の文で --pause が書き替えた
         env = {wakenames.HANDED_OVER: "old-token"}
         rc, _, _ = self.hop_main(lambda: None, no_jump, env)
         self.assertEqual((rc, env), (0, {}))   # 渡さずに終わり、印は子に継がせない
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, place)], ["a1"])
         self.assertEqual(given(wakemark.read_mark(self.inbox, place))["token"], "paused")
         self.assertEqual(self.g.worktree_attrs(self.place)["limit-hold"], "x")   # 何時間も前の Stop の後始末を繰り返さない
-        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getppid()), "old-token", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], SessionId("s1"), os.getppid()), "old-token", 0)
         rc, _, err = self.hop_main(lambda: None, no_jump, {wakenames.HANDED_OVER: "old-token"})
         self.assertEqual(rc, 2)   # 印がまだ前の待ち受けの物なら、続けて渡す
         self.assertIn("タスクです（タスク番号 a1）", err)
@@ -481,7 +482,7 @@ class HookProcess(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ"}, gitx)
         env = {**os.environ, **self.env, "TMPDIR": scratch()}
-        role_hook.remember("s1", given(role_hook.text_for(self.place, env)), env)   # 会話の始まりに足した役の文のまま（替わっていない）
+        role_hook.remember(SessionId("s1"), given(role_hook.text_for(self.place, env)), env)   # 会話の始まりに足した役の文のまま（替わっていない）
         proc = subprocess.Popen([sys.executable, str(DISPATCH / "wake_hook.py")], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
         given(proc.stdin).write(json.dumps({"cwd": self.place, "session_id": "s1", "hook_event_name": "Stop"}))
@@ -493,7 +494,7 @@ class HookProcess(unittest.TestCase):
             time.sleep(0.1)
         self.assertIsNotNone(wakemark.read_mark(self.inbox, given(place)), "待ち受けの印が出ない")
         time.sleep(wake.GRACE + 0.5)   # 読み始めの所（ログの終わり）を決めた後に書く
-        deliver.log(self.inbox, wake.notice("co/調べ", "deliver", wake.Letter("d1", "/d1.md", "結果報告です（タスク番号 d1）"), 1))
+        deliver.log(self.inbox, wake.notice("co/調べ", "deliver", wake.Letter(AskId("d1"), "/d1.md", "結果報告です（タスク番号 d1）"), 1))
         try:
             rc = proc.wait(30)
         finally:
@@ -537,7 +538,7 @@ class HookProcess(unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ"}, gitx)
         place = gitx.git_dir(self.place)
         line = "タスクです（タスク番号 a1）"   # 渡す字は順番待ちに積んだ字のまま
-        wakequeue.enqueue(self.inbox, given(place), {"id": "a1", "line": line, "marks": {"ask": "a1", "boss": "窓口"}})
+        wakequeue.enqueue(self.inbox, given(place), {"id": AskId("a1"), "line": line, "marks": {"ask": "a1", "boss": "窓口"}})
         payload = json.dumps({"cwd": self.place, "session_id": "s1", "hook_event_name": "Stop"})
         proc = subprocess.Popen([sys.executable, str(versions / "0.1.0" / "dispatch" / "wake_hook.py")], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",

@@ -31,6 +31,7 @@ from nodes import role
 from ports import chat, chat_talk
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from depttypes import ReloadEnd
     from collections.abc import Callable
     from talktypes import PluginEntry, PluginRecord
@@ -102,7 +103,7 @@ def clearing(attrs: deptattrs.Attrs) -> bool:
                 and attrs.cleared != ask)
 
 
-def _window_state(pane: str, h: Term) -> typing.Literal["busy", "unseen", "typing"] | None:
+def _window_state(pane: PaneId, h: Term) -> typing.Literal["busy", "unseen", "typing"] | None:
     """今の窓の見立ての語（busy・unseen・typing）。手が空いていて入力フィールドが空なら None。"""
     try:
         state = h.agent(pane).get("agent_status")
@@ -116,7 +117,7 @@ def _window_state(pane: str, h: Term) -> typing.Literal["busy", "unseen", "typin
     return "typing" if box else None
 
 
-def reload_when_free(pane: str, h: Term, pause: Callable[[], object], type_in: Callable[[str], object], hold: Callable[[], object] = lambda: False) -> ReloadEnd:
+def reload_when_free(pane: PaneId, h: Term, pause: Callable[[], object], type_in: Callable[[str], object], hold: Callable[[], object] = lambda: False) -> ReloadEnd:
     """手が空いていて入力フィールドが空なら、窓に /reload-plugins を type_in(RELOAD) で打つ（呼ぶ側が、打った字を控えてから打つ
     keys.type_command を渡す。ノードはほかのノードを読まない）。hold() が真の間（ほかのフックが窓に打つ途中）は待つ。書く口。
     結末の語を返す: sent（打った）・busy（ターンが続いている）・typing（入力フィールドに字が在る）・clearing（/clear が済まない）・

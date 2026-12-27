@@ -16,6 +16,7 @@ from ports import chat
 import wakenames
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from talktypes import Event, RequestEvent, SaidEvent
     from collections.abc import Callable, Iterable
     from renttypes import CompactRow, CompactSide, PriceAnswer, RateName, Rates, RequestRow, TalkTurn, TurnKind, Wait, WaitSum
@@ -137,7 +138,7 @@ def blank_waits() -> WaitSum:
 class Session:
     """1 つの会話の記録の上の比べ。"""
 
-    def __init__(self, sid: str, rows: list[TalkTurn], prices: Prices, since: float, until: float) -> None:
+    def __init__(self, sid: SessionId, rows: list[TalkTurn], prices: Prices, since: float, until: float) -> None:
         self.sid, self.rows, self.p, self.since, self.until = sid, rows, prices, since, until
 
     def within(self, t: float | None) -> bool:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import LogRow
     from taskcore.wordtypes import Closing, RowKind, TaskState
 
@@ -29,7 +30,7 @@ def is_report(row: LogRow) -> bool:
 _ENDS: dict[RowKind, Closing] = {"forwarded": "forwarded", "withdrawn": "dropped"}   # 行の id のタスクを閉じる種類 → 閉じた後の状態
 
 
-def closing(row: LogRow) -> tuple[str, Closing] | None:
+def closing(row: LogRow) -> tuple[AskId, Closing] | None:
     """行がタスクを閉じるなら (タスク番号, 閉じた後の状態)、閉じないなら None。閉じるのは、本物の結果報告（done）・依頼元の待ち受けへの
     結果報告の知らせ（to が字の deliver。id がタスク番号。done）・回した（forwarded。回した印。射影の最後に done へ直す）・中止した（withdrawn。dropped）。
     引き継ぎで写し直した行（copied）は、元の行で数えるので閉じない。"""

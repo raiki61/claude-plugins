@@ -18,6 +18,7 @@ from kit import filex
 import gitx
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import TalkId
     import types
     from collections.abc import Callable, Sequence
     from gittypes import Git
@@ -71,7 +72,7 @@ def _skip_in_tmp(tmp: str) -> tuple[Callable[[str, bool], bool], list[tuple[str,
     return skip, skipped
 
 
-def keep_tmp(tmp: str, source: str, session: str, g: Git = gitx) -> tuple[int, str | None]:
+def keep_tmp(tmp: str, source: str, session: TalkId, g: Git = gitx) -> tuple[int, str | None]:
     """会話の一時の置き場 tmp に物が在れば <共通の .git>/company/kept-tmp/<会話の id> に写し、(写した数, 写した先) を返す
     （空か無ければ (0, None)）。写せなければ OSError。会話の Bash の TMPDIR（TMPDIR_NAME）と、作り直せる依存のフォルダ（REBUILT_DIRS）と、
     KEPT_FILE_LIMIT より大きいファイルは写さず、写さなかった物を写しの SKIPPED に並べる（写すために満杯に近いディスクへ同じ量を書かない。

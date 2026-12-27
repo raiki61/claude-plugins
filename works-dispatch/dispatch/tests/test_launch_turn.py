@@ -8,6 +8,7 @@ import pathlib
 import typing
 import unittest
 
+from taskcore.ids import JobId, PaneId
 from . import DISPATCH  # noqa: F401
 from . import schemacheck
 import herdr as real_herdr
@@ -94,8 +95,8 @@ class StartInFront(unittest.TestCase):
 
     def test_a_talk_that_is_already_working_has_started(self) -> None:
         cases: tuple[tuple[str, Callable[[FakeHerdr], str | None], str | None], ...] = (
-            ("start_named", lambda h: launch.start_named("claude-x", "w:p1", launch.Talk("窓口", text="続き"), h, launch.Shell(posix=True))["status"], "ready"),
-            ("bring_back", lambda h: launch.bring_back("w:p1", "claude-x --resume s", h), None))
+            ("start_named", lambda h: launch.start_named("claude-x", PaneId("w:p1"), launch.Talk("窓口", text="続き"), h, launch.Shell(posix=True))["status"], "ready"),
+            ("bring_back", lambda h: launch.bring_back(PaneId("w:p1"), "claude-x --resume s", h), None))
         for what, call, good in cases:
             with self.subTest(what=what):
                 h = FakeHerdr(ready="working", agent={"agent": "claude", "agent_status": "working"})
@@ -105,8 +106,8 @@ class StartInFront(unittest.TestCase):
 
     def test_a_confirmation_screen_is_not_a_start(self) -> None:
         h = FakeHerdr(ready="blocked", agent={"agent": "claude", "agent_status": "blocked"})
-        self.assertEqual(launch.start_named("claude-x", "w:p1", launch.Talk("窓口", text="続き"), h, launch.Shell(posix=True))["status"], "blocked")
-        self.assertIsNotNone(launch.bring_back("w:p1", "claude-x --resume s", h))
+        self.assertEqual(launch.start_named("claude-x", PaneId("w:p1"), launch.Talk("窓口", text="続き"), h, launch.Shell(posix=True))["status"], "blocked")
+        self.assertIsNotNone(launch.bring_back(PaneId("w:p1"), "claude-x --resume s", h))
 
 
 class StartBackground(unittest.TestCase):
@@ -114,7 +115,7 @@ class StartBackground(unittest.TestCase):
 
     def test_names_the_pane_then_types_the_background_start_and_waits_for_the_shell(self) -> None:
         h = FakeHerdr(shell=[True, False, True])
-        got = launch.start_background(labelled("直し p2"), "w:p1", launch.Talk("直し 'a'", "/s/set.json", "タスク「x」"), h, launch.Shell(posix=True, pause=lambda: None))
+        got = launch.start_background(labelled("直し p2"), PaneId("w:p1"), launch.Talk("直し 'a'", "/s/set.json", "タスク「x」"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "sent")
         self.assertEqual([c for c in h.calls if c[0] in ("rename_pane", "run")],
                          [("rename_pane", "w:p1", "直し p2"),
@@ -122,24 +123,24 @@ class StartBackground(unittest.TestCase):
 
     def test_without_a_posix_shell_words_are_double_quoted(self) -> None:
         h = FakeHerdr()
-        launch.start_background(ROW, "w:p1", launch.Talk("直し", "C:\\s\\set.json", "タスク"), h, launch.Shell(posix=False, pause=lambda: None))
+        launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "C:\\s\\set.json", "タスク"), h, launch.Shell(posix=False, pause=lambda: None))
         self.assertEqual([c for c in h.calls if c[0] == "run"],
                          [("run", "w:p1", 'claude-x --bg --name "直し" --settings "C:\\s\\set.json" "タスク"')])
 
     def test_a_confirmation_screen_is_blocked_not_a_hang(self) -> None:
         h = FakeHerdr(shell=[True, False], agent={"agent": "claude", "agent_status": "blocked"})
-        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
+        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "blocked")
 
     def test_a_pane_name_that_cannot_be_set_does_not_stop_the_start(self) -> None:
         h = FakeHerdr(rename_error="pane_not_found")
-        got = launch.start_background(labelled("x"), "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
+        got = launch.start_background(labelled("x"), PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "sent")
         self.assertIn("ペインに名前を付けられなかった", given(got["detail"]))
 
     def test_busy_pane_is_neither_named_nor_typed_into(self) -> None:
         h = FakeHerdr(shell=False)
-        got = launch.start_background(labelled("x"), "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
+        got = launch.start_background(labelled("x"), PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "pane_busy")
         self.assertFalse([c for c in h.calls if c[0] in ("rename_pane", "run")])
 
@@ -156,7 +157,7 @@ class StartBackground(unittest.TestCase):
                 raise got
             return got
         h.agent = agent
-        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
+        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "sent")
         self.assertEqual(len([c for c in h.calls if c[0] == "agent"]), 2)
 
@@ -166,19 +167,19 @@ class StartBackground(unittest.TestCase):
         def agent(target: str) -> PaneAgent:
             raise real_herdr.Error(["herdr", "agent", "get"], "pane_not_found")
         h.agent = agent
-        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
+        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "launch_failed")
         self.assertIn("pane_not_found", given(got["detail"]))
 
     def test_herdr_error_is_launch_failed(self) -> None:
-        got = launch.start_background(ROW, "w:p1", launch.Talk("直し", "/s", "タスク"), FakeHerdr(run_error="pane_not_found"), launch.Shell(posix=True, pause=lambda: None))
+        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), FakeHerdr(run_error="pane_not_found"), launch.Shell(posix=True, pause=lambda: None))
         self.assertEqual(got["status"], "launch_failed")
 
     def test_attach_types_the_account_command_with_the_id(self) -> None:
         h = FakeHerdr()
-        self.assertEqual(launch.attach(ROW, "w:p1", "82fbd328", h)["status"], "attached")
+        self.assertEqual(launch.attach(ROW, PaneId("w:p1"), JobId("82fbd328"), h)["status"], "attached")
         self.assertEqual(h.calls, [("run", "w:p1", "claude-x attach 82fbd328")])
-        self.assertEqual(launch.attach(ROW, "w:p1", "x", FakeHerdr(run_error="boom"))["status"], "launch_failed")
+        self.assertEqual(launch.attach(ROW, PaneId("w:p1"), JobId("x"), FakeHerdr(run_error="boom"))["status"], "launch_failed")
 
 
 def said(text: str | list[dict[str, str]], **fields: object) -> dict[str, object]:
@@ -257,7 +258,7 @@ class KeepReport(unittest.TestCase):
 class Turn(unittest.TestCase):
     def test_idle_after_catchup_sends_second_without_waiting(self) -> None:
         h = FakeHerdr(prompts=["idle", "sent"])
-        self.assertEqual(turn.catchup_then_second(turn.Talk("wB:p1", h), 7, SECOND, catchup=CATCHUP), "sent")
+        self.assertEqual(turn.catchup_then_second(turn.Talk(PaneId("wB:p1"), h), 7, SECOND, catchup=CATCHUP), "sent")
         self.assertEqual(h.calls, [("prompt", "wB:p1", "/attention:catchup 7", True),
                                    ("prompt", "wB:p1", turn.with_carry(SECOND, CATCHUP), False)])
 
@@ -282,18 +283,18 @@ class Turn(unittest.TestCase):
         self.assertNotIn("\n", got)
         self.assertNotIn("my-turn", turn.EARLIER)
         h = FakeHerdr(prompts=["idle", "sent"])
-        self.assertEqual(turn.catchup_then_second(turn.Talk("wB:p1", h), 7, SECOND, catchup=CATCHUP, earlier="/r.md"), "sent")
+        self.assertEqual(turn.catchup_then_second(turn.Talk(PaneId("wB:p1"), h), 7, SECOND, catchup=CATCHUP, earlier="/r.md"), "sent")
         self.assertEqual(h.calls[1][2], turn.with_carry(SECOND, CATCHUP, "/r.md"))
         self.assertIn("/r.md", h.calls[1][2])
 
     def test_without_second_sends_only_catchup_and_does_not_wait(self) -> None:
         h = FakeHerdr(prompts=["sent"])
-        self.assertEqual(turn.catchup_then_second(turn.Talk("wB:p1", h), 7, None, catchup=CATCHUP), "sent")
+        self.assertEqual(turn.catchup_then_second(turn.Talk(PaneId("wB:p1"), h), 7, None, catchup=CATCHUP), "sent")
         self.assertEqual(h.calls, [("prompt", "wB:p1", "/attention:catchup 7", False)])
 
     def test_sends_the_catchup_command_it_is_given(self) -> None:
         h = FakeHerdr(prompts=["sent"])
-        turn.catchup_then_second(turn.Talk("p", h), 7, None, catchup="/watch:catchup")
+        turn.catchup_then_second(turn.Talk(PaneId("p"), h), 7, None, catchup="/watch:catchup")
         self.assertEqual(h.calls, [("prompt", "p", "/watch:catchup 7", False)])
 
     def test_the_second_goes_only_after_a_first_turn_that_ends(self) -> None:
@@ -302,11 +303,11 @@ class Turn(unittest.TestCase):
         for first, want, sends in ends:
             with self.subTest(first=first):
                 h = FakeHerdr(prompts=[first, "sent"])
-                self.assertEqual(turn.catchup_then_second(turn.Talk("p", h), 7, SECOND, catchup=CATCHUP), want)
+                self.assertEqual(turn.catchup_then_second(turn.Talk(PaneId("p"), h), 7, SECOND, catchup=CATCHUP), want)
                 self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), sends)
 
     def test_herdr_error_is_send_failed(self) -> None:
-        self.assertEqual(turn.catchup_then_second(turn.Talk("p", FakeHerdr(prompt_error="boom")), 7, SECOND, catchup=CATCHUP), "send_failed")
+        self.assertEqual(turn.catchup_then_second(turn.Talk(PaneId("p"), FakeHerdr(prompt_error="boom")), 7, SECOND, catchup=CATCHUP), "send_failed")
 
     BOX = "─" * 20 + "\n❯ \n" + "─" * 20
 
@@ -335,7 +336,7 @@ class Turn(unittest.TestCase):
         def state() -> TalkStatus:
             seen.append(len([c for c in h.calls if c[0] == "prompt"]))
             return "busy" if len(seen) < 3 else "idle"
-        self.assertEqual(turn.in_order(turn.Talk("p", h, state=state, pause=lambda: None), ["/a", "/b"]), ("sent", 2))
+        self.assertEqual(turn.in_order(turn.Talk(PaneId("p"), h, state=state, pause=lambda: None), ["/a", "/b"]), ("sent", 2))
         prompts = [c for c in h.calls if c[0] == "prompt"]
         self.assertEqual(prompts, [("prompt", "p", "/a", True, ("working", "blocked")), ("prompt", "p", "/b", False)])
         self.assertEqual(seen, [1, 1, 1])   # 2 本目を打つ前に、1 本目の終わりを 3 回問うた
@@ -343,34 +344,34 @@ class Turn(unittest.TestCase):
     def test_in_order_trusts_claude_code_idle_over_a_herdr_working_left_by_a_background_wait(self) -> None:
         # 会話が裏に待ちのコマンドを残すと、herdr はターンが終わっても working と見続ける（#2003）。Claude Code が idle を返したら 2 本目を打つ
         h = self.boxed([self.BOX], statuses=["idle", "working"], prompts=["working", "sent"])
-        self.assertEqual(turn.in_order(turn.Talk("p", h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), ("sent", 2))
+        self.assertEqual(turn.in_order(turn.Talk(PaneId("p"), h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), ("sent", 2))
 
     def test_in_order_stops_before_a_command_when_text_is_typed_or_the_box_is_not_seen(self) -> None:
         typed = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
         for screens, want in (([self.BOX, typed], ("typing", 1)), ([typed], ("typing", 0)), ([""], ("typing", 0))):
             with self.subTest(screens=screens):
                 h = self.boxed(screens)
-                self.assertEqual(turn.in_order(turn.Talk("p", h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), want)
+                self.assertEqual(turn.in_order(turn.Talk(PaneId("p"), h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), want)
                 self.assertEqual(len([c for c in h.calls if c[0] == "prompt"]), want[1])
 
     def test_in_order_does_not_type_into_a_working_conversation(self) -> None:
         h = self.boxed([self.BOX], statuses=["working"])
-        self.assertEqual(turn.in_order(turn.Talk("p", h), ["/a"]), ("busy", 0))
+        self.assertEqual(turn.in_order(turn.Talk(PaneId("p"), h), ["/a"]), ("busy", 0))
         self.assertNotIn("prompt", [c[0] for c in h.calls])
 
     def test_in_order_stops_after_a_blocked_or_stalled_command(self) -> None:
         for word in ("blocked", "stalled"):
             with self.subTest(word):
                 h = self.boxed([self.BOX], prompts=[word])
-                self.assertEqual(turn.in_order(turn.Talk("p", h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), (word, 1))
+                self.assertEqual(turn.in_order(turn.Talk(PaneId("p"), h, state=lambda: "idle", pause=lambda: None), ["/a", "/b"]), (word, 1))
 
     def test_in_order_herdr_error_is_send_failed_with_what_was_typed(self) -> None:
         h = self.boxed([self.BOX])
         h._prompt_error = "boom"
-        self.assertEqual(turn.in_order(turn.Talk("p", h), ["/a", "/b"]), ("send_failed", 0))
+        self.assertEqual(turn.in_order(turn.Talk(PaneId("p"), h), ["/a", "/b"]), ("send_failed", 0))
 
     def test_send_returns_schema_shaped_result(self) -> None:
-        sent = turn.send("p", "x", True, FakeHerdr(prompts=["blocked"]))
+        sent = turn.send(PaneId("p"), "x", True, FakeHerdr(prompts=["blocked"]))
         out = {"schema": 1, "turn": sent}
         self.assertEqual(sent["status"], "blocked")
         self.assertEqual(schemacheck.check(out, schemacheck.schema("turn")), [])

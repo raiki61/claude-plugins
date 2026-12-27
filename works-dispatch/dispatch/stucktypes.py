@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from typing_extensions import ReadOnly
 
     from deptattrs import Attrs
@@ -49,6 +50,6 @@ class DeptState(typing.TypedDict):
     queue: int
     holder_gone: typing.NotRequired[bool]        # ここから 3 つは stalled だけ
     seat_vacant: typing.NotRequired[bool]
-    session: typing.NotRequired[str | None]
+    session: typing.NotRequired[SessionId | None]
     blocks: typing.NotRequired[list[str]]        # wait_blocks だけ
     why: typing.NotRequired[str]                 # held だけ

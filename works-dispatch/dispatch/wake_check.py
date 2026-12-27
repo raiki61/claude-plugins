@@ -30,6 +30,7 @@ from wake_spawn import Runs, Spawner, UntieError, retire_later
 from wake_window import NOT_CLEARED_BACKGROUND, clear_now
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from collections.abc import Callable, Sequence
     from delivertypes import Parked
     from wakequeue import Found
@@ -184,7 +185,7 @@ class _Checker:
                 return wake.HOLD   # 間を置いて見直す
         return ("end", None) if found and self.runs.restart(self.got, found[0], light=found[1]) else None
 
-    def _unfinished(self, attrs: deptattrs.Attrs, ask: str) -> Verdict | None:
+    def _unfinished(self, attrs: deptattrs.Attrs, ask: AskId) -> Verdict | None:
         """結果報告していないタスク ask を持つ間の段（渡し直す・回答待ちの輪をほどく）。check の答えを返す。ほかのアカウントへ移すのは、
         この段の前の移す段（wake_handoff.move_due）。"""
         got, payload, now = self.got, self.payload, self.sight.now
@@ -269,7 +270,7 @@ class _Checker:
                         return ("end", None), attrs, None   # 起動し直した会話の待ち受けが、次を渡す
         return _GO, attrs, (follows.get(first) if waiting else None)
 
-    def _keep_for_children(self, children: Sequence[str], kept: list[str]) -> _Stage | None:
+    def _keep_for_children(self, children: Sequence[AskId], kept: list[str]) -> _Stage | None:
         """子のタスクの返事が残る部署の段。順番待ちが無ければ None（待つ）。在れば空にしない訳を kept に足して _GO。"""
         # 子のタスク（この会話が出して返事の来ていないタスク）が在る間は空にしない（持ち主の承認 dc0aa2: 受けたタスクも子のタスクも
         # 全部閉じたターンの終わりに空にする）。子の結果報告で起きたターンの終わりに、閉じていれば空にする（起動するときに印を外す。woken）。

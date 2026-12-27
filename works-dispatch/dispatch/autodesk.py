@@ -15,12 +15,13 @@ import roster
 from nodes import provision
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     import argparse
     from porttypes import Sessions
     from wiring import Ports
 
 
-def auto_desk(a: argparse.Namespace, ports: Ports, here: str | None, sid: str | None, survey: roster.Survey) -> tuple[str | None, list[str]]:
+def auto_desk(a: argparse.Namespace, ports: Ports, here: str | None, sid: SessionId | None, survey: roster.Survey) -> tuple[str | None, list[str]]:
     """--ask の依頼元の名付け。会社の形に desk_role が在る会社の本社で、まだ窓口でない会話（roster.place_name が None）が頼んだとき、
     --desk と同じ属性を本社に書いて窓口に名付ける（持ち主が新しい PC の本社で --desk を打ち忘れ、依頼元が会話の一覧の名前 my-notes-7b で
     書かれ、PC ごとに窓口の名前がずれた。タスク ee7368）。(名付けた窓口の名前か None, 注記の並び)。
@@ -64,14 +65,14 @@ def _desk_refusal(ports: Ports, office: desks.Office, name: str, caller: desks.C
     return clash and f"「{name}」という名前の部署がもう在る（{clash}）", False
 
 
-def _other_owner_talks(ports: Ports, sessions_: Sessions, sid: str | None, common: str) -> list[str]:
+def _other_owner_talks(ports: Ports, sessions_: Sessions, sid: SessionId | None, common: str) -> list[str]:
     """本社で動いている、持ち主と話す会話（会話 sid のほか）の名前の並び。"""
     return sorted({s.get("name") or s.get("sessionId") or "-" for items in sessions_.values() for s in items
                    if s.get("sessionId") != sid and s.get("kind") == "interactive" and not chat.fallen(s)
                    and desks.at_office(ports, s.get("cwd"), common)})
 
 
-def _auto_desk(a: argparse.Namespace, ports: Ports, here: str, sid: str, survey: roster.Survey) -> tuple[str | None, list[str]]:
+def _auto_desk(a: argparse.Namespace, ports: Ports, here: str, sid: SessionId, survey: roster.Survey) -> tuple[str | None, list[str]]:
     """auto_desk の本体。git か会社の形を読めなければ gitx.GitError か OSError。"""
     common = ports.git.common_dir(here)
     if not common or not desks.at_office(ports, here, common):

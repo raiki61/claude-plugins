@@ -20,6 +20,7 @@ from nodes import deliver, wake
 from ports import chat, chat_talk, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, PaneId
     import argparse
     from collections.abc import Callable, Sequence
     from companytypes import Department
@@ -44,11 +45,11 @@ class _Nudge:
     dry_run: bool
 
     @property
-    def held(self) -> str | None:
+    def held(self) -> AskId | None:
         """部署が受けて、まだ結果報告していないタスク番号。"""
         return wake.pending(self.dept["attrs"])
 
-    def log(self, pane: str | None, why: str, status: NudgeStatus, detail: str) -> None:
+    def log(self, pane: PaneId | None, why: str, status: NudgeStatus, detail: str) -> None:
         """受けたままのタスクへ催促したことを、受信箱のログに kind nudged で残す。"""
         deliver.log(self.spot.inbox, {"id": self.held, "kind": "nudged", "at": self.talks.ports.now(), "place": self.dept["path"], "pane": pane,
                                       "why": why, "status": status, "detail": detail})

@@ -8,6 +8,7 @@ import pathlib
 import typing
 from unittest import mock
 
+from taskcore.ids import JobId, PaneId, SessionId
 import claudex
 import movehold
 import movelaunch
@@ -33,7 +34,7 @@ class MoveDesk(MoveWorld):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         self.ports.term.talking.add(self.desk)
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 0, out)
@@ -47,7 +48,7 @@ class MoveDesk(MoveWorld):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         self.ports.term.talking.add(self.desk)
         self.ports.term.front = {self.desk: ["claude attach 1a2b3c4d"]}
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
@@ -62,7 +63,7 @@ class MoveDesk(MoveWorld):
             if p["pane_id"] == self.desk:
                 p["agent_session"] = None
         self.ports.term.front[self.desk] = ["claude-a1", "attach", "dk"]
-        alive: list[Session] = [{"id": "dk", "sessionId": "s-desk", "name": "窓口", "cwd": self.src, "kind": "background", "state": "working", "pid": 4242}]
+        alive: list[Session] = [{"id": JobId("dk"), "sessionId": SessionId("s-desk"), "name": "窓口", "cwd": self.src, "kind": "background", "state": "working", "pid": 4242}]
         self.ports.list_sessions = lambda config_dir, include_done=False: list(alive) if config_dir and config_dir.endswith("c1") else []
 
         def stop(config_dir: str | None, job: str) -> tuple[bool, str]:
@@ -85,7 +86,7 @@ class MoveDesk(MoveWorld):
         self.assertTrue(run.startswith("claude-a2 --name "), run)
 
     def test_a_desk_shown_by_attach_that_cannot_be_moved_is_attached_back(self) -> None:
-        failed: PaneResult[LaunchStatus] = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+        failed: PaneResult[LaunchStatus] = {"pane": PaneId(self.desk), "status": "launch_failed", "detail": "起動できない"}
         for what, stops, detail in (("止められない", (False, "断り"), "窓口の会話を終えられない"), ("起動できない", (True, ""), "前の会話を attach で戻した")):
             with self.subTest(what=what):
                 self.ports.term.writes.clear()
@@ -100,7 +101,7 @@ class MoveDesk(MoveWorld):
         """窓口が手前の会話で、窓の前に会話の処理（company.pid）が居て、会話の一覧にもその番号で出る。"""
         self.desk_world(pid="4242")
         self.ports.term.front_pid = {self.desk: 4242}
-        talk: Session = {"sessionId": "s-desk", "name": "窓口", "cwd": self.src, "kind": "interactive", "status": "idle", "pid": 4242}
+        talk: Session = {"sessionId": SessionId("s-desk"), "name": "窓口", "cwd": self.src, "kind": "interactive", "status": "idle", "pid": 4242}
         self.ports.list_sessions = lambda config_dir, include_done=False: [talk] if config_dir and config_dir.endswith("c1") else []
 
     def test_a_desk_without_a_session_id_comes_back_by_the_id_of_its_process(self) -> None:
@@ -110,7 +111,7 @@ class MoveDesk(MoveWorld):
                 self.setUp()
                 getattr(self, make)()
                 provision.mark(self.src, self.src, {"session": None}, self.g)
-                failed: PaneResult[LaunchStatus] = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+                failed: PaneResult[LaunchStatus] = {"pane": PaneId(self.desk), "status": "launch_failed", "detail": "起動できない"}
                 with mock.patch.object(launch, "start_named", return_value=failed):
                     rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
                 self.assertEqual(rc, 1, out)
@@ -120,7 +121,7 @@ class MoveDesk(MoveWorld):
         # 戻り先の分からない会話を終えない（新しい会話が起動しなければ、窓口が消えたままになる）
         self.desk_world(pid="4242", session=None)
         self.ports.term.front_pid = {self.desk: 4242}
-        self.ports.list_sessions = lambda config_dir, include_done=False: [{"id": "zz", "name": "ほか", "cwd": self.src, "kind": "background", "status": "idle"}]
+        self.ports.list_sessions = lambda config_dir, include_done=False: [{"id": JobId("zz"), "name": "ほか", "cwd": self.src, "kind": "background", "status": "idle"}]
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 1, out)
         self.assertIn("窓口の会話の id が分からない", out)
@@ -142,7 +143,7 @@ class MoveDesk(MoveWorld):
         self.attached_desk()
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         self.ports.term.front[self.desk] = ["claude", "--name", "ほか"]
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 1, out)
@@ -163,7 +164,7 @@ class MoveDesk(MoveWorld):
 
         def blocked(*_a: object, **_k: object) -> PaneResult[LaunchStatus]:
             h.talking.add(self.desk)   # 確認の画面が窓の前に居る。Esc でシェルに戻る（MoveWorld の send_keys）
-            return {"pane": self.desk, "status": "blocked", "detail": "確認の画面で止まっている"}
+            return {"pane": PaneId(self.desk), "status": "blocked", "detail": "確認の画面で止まっている"}
         with swap(launch, "start_named", launch.start_named)(blocked):
             rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 1, out)
@@ -176,9 +177,9 @@ class MoveDesk(MoveWorld):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         self.ports.term.talking.add(self.desk)
-        failed: PaneResult[LaunchStatus] = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+        failed: PaneResult[LaunchStatus] = {"pane": PaneId(self.desk), "status": "launch_failed", "detail": "起動できない"}
         with swap(launch, "start_named", launch.start_named)(lambda *a, **k: failed):
             rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 1, out)
@@ -195,7 +196,7 @@ class MoveDesk(MoveWorld):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         self.ports.term.talking.add(self.desk)
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 0, out)
@@ -269,18 +270,18 @@ class MoveDesk(MoveWorld):
         # 機械が打って送られずに残った字（控え company.typed と合う物）は、持ち主の打ちかけと見ない。部署は会話を止めれば字も消える。
         # 窓口は /exit をその後ろに続けて打たないよう、字を消してから打つ。人の字（前の会話の控えも）は今までどおり止める
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1", "session": "s1",
-                                              wakenames.TYPED: wakenames.typed_mark("s0", keys.CLEAR)}, self.g)
+                                              wakenames.TYPED: wakenames.typed_mark(SessionId("s0"), keys.CLEAR)}, self.g)
         h = self.ports.term
         h.screen = "─" * 20 + "\n❯ /clear [name]\n" + "─" * 20
         seen, task = self.fake_task()
         with swap_start(task):
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
             self.assertEqual(rc, movelaunch.NOT_NOW, out)   # 前の会話で打った物は、人の字と同じに見る
-            provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s1", keys.CLEAR)}, self.g)
+            provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark(SessionId("s1"), keys.CLEAR)}, self.g)
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, [("c1", "d")])
-        self.desk_world(**{wakenames.TYPED: wakenames.typed_mark("s-desk", keys.CLEAR)})
+        self.desk_world(**{wakenames.TYPED: wakenames.typed_mark(SessionId("s-desk"), keys.CLEAR)})
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")   # Ctrl+U で消えないと、/exit を続けて打たない
         self.assertEqual(rc, movelaunch.NOT_NOW, out)
         self.assertIn("入力フィールドに字（「/clear [name]」）が在る", out)
@@ -291,11 +292,11 @@ class MoveDesk(MoveWorld):
         writes = [w[:3] for w in h.writes if w[1] == self.desk and w[0] in ("prompt", "send_keys")]
         self.assertEqual(writes[1:3], [("send_keys", self.desk, "ctrl+u"), ("prompt", self.desk, keys.EXIT)])
         # /exit を打つ前に、打った字と会話の控えを書く（打った /exit が残れば、次の --move が機械の物と見分ける）
-        self.assertEqual(self.g.worktree_attrs(self.src)[wakenames.TYPED], wakenames.typed_mark("s-desk", keys.EXIT))
+        self.assertEqual(self.g.worktree_attrs(self.src)[wakenames.TYPED], wakenames.typed_mark(SessionId("s-desk"), keys.EXIT))
 
     def test_an_exit_the_move_left_unsent_is_wiped_and_typed_again(self) -> None:
         # 前の --move が打った /exit が送られずに残った窓口: 持ち主の打ちかけと見ず、Ctrl+U で消してから /exit を打ち直す
-        self.desk_world(**{wakenames.TYPED: wakenames.typed_mark("s-desk", keys.EXIT)})
+        self.desk_world(**{wakenames.TYPED: wakenames.typed_mark(SessionId("s-desk"), keys.EXIT)})
         h = self.ports.term
         h.screen = "─" * 20 + f"\n❯ {keys.EXIT}\n" + "─" * 20
         self.wipes_on_ctrl_u(h)

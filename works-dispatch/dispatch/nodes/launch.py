@@ -26,6 +26,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat, term  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import JobId, PaneId
     from collections.abc import Callable
     from depttypes import LaunchRow, LaunchStatus, PaneResult
     from porttypes import Term
@@ -65,7 +66,7 @@ class Talk:
 BUSY = "作業場のペインの前で、シェルではない物が動いている（打ち込まない。そのペインを空けてから打ち直す）"
 
 
-def _run_ready(h: Term, pane: str, command: str, result: PaneResult[LaunchStatus], blocked_tail: str = "") -> PaneResult[LaunchStatus]:
+def _run_ready(h: Term, pane: PaneId, command: str, result: PaneResult[LaunchStatus], blocked_tail: str = "") -> PaneResult[LaunchStatus]:
     """ペインの前がシェルなら command（最初の文を付けた起動）を打ち、会話が始まるまで待って、result の status と detail を書いて返す。
     status は ready・pane_busy・blocked・launch_failed（result の始めの値）。blocked_tail は確認の画面で止まったときの訳に足す字。"""
     try:
@@ -93,7 +94,7 @@ def _own_flags(talk: Talk, quote: Callable[[str], str]) -> str:
     return "".join(f"--{k} {quote(v)} " for k, v in (("model", talk.model), ("effort", talk.effort)) if v)
 
 
-def _label_pane(h: Term, pane: str, label: str) -> str | None:
+def _label_pane(h: Term, pane: PaneId, label: str) -> str | None:
     """ペインに名前 label を付ける。付けられなければその訳の文、付けたら None。"""
     try:
         h.rename_pane(pane, label)
@@ -102,7 +103,7 @@ def _label_pane(h: Term, pane: str, label: str) -> str | None:
     return None
 
 
-def _stops_at_prompt(h: Term, pane: str, pause: Pause) -> bool:
+def _stops_at_prompt(h: Term, pane: PaneId, pause: Pause) -> bool:
     """打ち込んだコマンドでシェルが前に戻るのを待つ。戻る前に確認の画面で止まったら True。herdr の失敗はそのまま上げる。"""
     while not h.shell_in_front(pane):
         # 打ち込んだ直後は herdr がまだ会話を見つけておらず、agent get が agent_not_found で落ちる（herdr.wait_ready と同じ遅れ）。
@@ -119,7 +120,7 @@ def _stops_at_prompt(h: Term, pane: str, pause: Pause) -> bool:
     return False
 
 
-def start_background(row: LaunchRow, pane: str, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult[LaunchStatus]:
+def start_background(row: LaunchRow, pane: PaneId, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult[LaunchStatus]:
     """部署の会話 talk（Talk）を裏で起動する: ペインに名前（row の label）を付け、
     `<アカウントのコマンド> --bg [--resume <会話の id>] --name <名前> --settings <ファイル> [--model <モデル>] [--effort <段>] [<最初の文>]` を打ち込み、シェルが前に戻る（--bg は起動してすぐ戻る）のを待つ。{pane, status, detail}。
     talk.resume が在れば、その会話を同じ id のまま裏で続ける（`claude --help` の --bg の「With --resume <session-id>, continues
@@ -157,7 +158,7 @@ def start_background(row: LaunchRow, pane: str, talk: Talk, h: Term = term, shel
 ATTACH_LOOKS, ATTACH_PAUSE = 20, 0.5
 
 
-def run_when_shell(pane: str, command: str, h: Term = term, pause: Pause | None = None, looks: int = ATTACH_LOOKS) -> bool:
+def run_when_shell(pane: PaneId, command: str, h: Term = term, pause: Pause | None = None, looks: int = ATTACH_LOOKS) -> bool:
     """ペインの前にシェルが戻るのを looks 回まで見て、戻ったら command を打ち込む。打てたら True、戻らなければ False。
     口の誤り（h.Error）は呼ぶ側へ投げる。"""
     pause = pause or (lambda: time.sleep(ATTACH_PAUSE))
@@ -170,17 +171,17 @@ def run_when_shell(pane: str, command: str, h: Term = term, pause: Pause | None 
     return False
 
 
-def attach(row: LaunchRow, pane: str, session_id: str, h: Term = term) -> PaneResult[LaunchStatus]:
+def attach(row: LaunchRow, pane: PaneId, job: JobId, h: Term = term) -> PaneResult[LaunchStatus]:
     """同じペインで `<アカウントのコマンド> attach <id>` を打ち込み、裏の会話の画面をペインに出す。ペインを閉じても会話は続く
     （2026-10-16 に試した）。{pane, status: attached|launch_failed, detail}。"""
     try:
-        h.run(pane, f"{row['account']['command']} attach {session_id}")
+        h.run(pane, f"{row['account']['command']} attach {job}")
     except h.Error as e:
         return {"pane": pane, "status": "launch_failed", "detail": str(e)}
     return {"pane": pane, "status": "attached", "detail": None}
 
 
-def end_stale_attach(pane: str, h: Term = term) -> bool:
+def end_stale_attach(pane: PaneId, h: Term = term) -> bool:
     """部署の窓の前に残った attach の画面を、Ctrl+Z でシェルに戻す。裏の処理が止まって会話が落ちた後も、attach は「Waking
     session …」のまま前に残る（Linux で見た。まっさらな環境での 7 回目の試しの 2）。`claude attach --help` は「Ctrl+Z drops back
     to your shell. The session keeps running either way.」と書き、Ctrl-C は attach を終わらせない（Linux の 2.1.301 で、生きた
@@ -200,7 +201,7 @@ def end_stale_attach(pane: str, h: Term = term) -> bool:
 SHELL, ATTACH, TALK, OTHER = "shell", "attach", "talk", "other"
 
 
-def front_kind(pane: str, h: Term = term) -> tuple[str, list[str]]:
+def front_kind(pane: PaneId, h: Term = term) -> tuple[str, list[str]]:
     """窓の前に居る物の (種類, 前で動くコマンドの並び)。種類は SHELL・ATTACH・TALK・OTHER。読めなければ h.Error。"""
     if h.shell_in_front(pane):
         return SHELL, []
@@ -212,7 +213,7 @@ def front_kind(pane: str, h: Term = term) -> tuple[str, list[str]]:
     return OTHER, commands
 
 
-def front_note(pane: str, h: Term = term) -> str:
+def front_note(pane: PaneId, h: Term = term) -> str:
     """窓の前をシェルに戻せないときの、前に居る物と、持ち主が窓で閉じる手（訳に添える字）。"""
     try:
         kind, commands = front_kind(pane, h)
@@ -233,7 +234,7 @@ def front_note(pane: str, h: Term = term) -> str:
 SHELL_LOOKS = 10
 
 
-def to_shell(pane: str, h: Term = term, pause: Pause = lambda: time.sleep(1), looks: int = SHELL_LOOKS) -> bool:
+def to_shell(pane: PaneId, h: Term = term, pause: Pause = lambda: time.sleep(1), looks: int = SHELL_LOOKS) -> bool:
     """窓の前の attach の画面を終わらせ、シェルが前に戻ったら True。Ctrl+Z の後、Claude Code 2.1.302 はシェルでなく会話の一覧の
     画面（claude agents）を出し、そこで Esc を押すとシェルに戻った（d7d50c。2.1.301 までは Ctrl+Z でシェルに戻った）ので、
     シェルが戻らなければ Esc を 1 回足す。前に attach が居なければ、シェルが居るかだけを返す。"""
@@ -245,7 +246,7 @@ def to_shell(pane: str, h: Term = term, pause: Pause = lambda: time.sleep(1), lo
     return end_stale_attach(pane, h) and _shell_after_escape(pane, h, pause, looks)
 
 
-def _shell_after_escape(pane: str, h: Term, pause: Pause, looks: int) -> bool:
+def _shell_after_escape(pane: PaneId, h: Term, pause: Pause, looks: int) -> bool:
     """attach を終わらせた後、looks 回まで見てシェルが前に戻ったら True。戻らなければ Esc を 1 回足す。"""
     escaped = False
     for i in range(looks):
@@ -261,7 +262,7 @@ def _shell_after_escape(pane: str, h: Term, pause: Pause, looks: int) -> bool:
     return False
 
 
-def start_named(command: str, pane: str, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult[LaunchStatus]:
+def start_named(command: str, pane: PaneId, talk: Talk, h: Term = term, shell: Shell = Shell()) -> PaneResult[LaunchStatus]:
     """前の会話（持ち主の前で動く会話。窓口など）talk（Talk）を、そのペインのシェルで `<アカウントのコマンド> --name <名前> [--model <値>]
     [--effort <値>] [--settings <ファイル>] <最初の文>` で起動する。{pane, status: ready|pane_busy|blocked|launch_failed, detail}。"""
     quote = shell.quote
@@ -271,7 +272,7 @@ def start_named(command: str, pane: str, talk: Talk, h: Term = term, shell: Shel
     return _run_ready(h, pane, command, {"pane": pane, "status": "launch_failed", "detail": None})
 
 
-def close_confirm(pane: str, h: Term = term, pause: Pause = lambda: time.sleep(1), looks: int = SHELL_LOOKS) -> bool:
+def close_confirm(pane: PaneId, h: Term = term, pause: Pause = lambda: time.sleep(1), looks: int = SHELL_LOOKS) -> bool:
     """起動した会話が始まる前の確認の画面（フォルダの信頼など）を Esc で取り消し、窓にシェルが戻るのを待つ。戻ったら True。確認には答えない
     （Esc は会話を始めずに終わる。docs/observed.md）。"""
     try:
@@ -285,7 +286,7 @@ def close_confirm(pane: str, h: Term = term, pause: Pause = lambda: time.sleep(1
     return False
 
 
-def bring_back(pane: str, command: str, h: Term = term) -> str | None:
+def bring_back(pane: PaneId, command: str, h: Term = term) -> str | None:
     """起動し直せなかったとき、ペインのシェルで command（前の会話へ戻るコマンド。`<コマンド> --resume <id>` か `<コマンド> attach <短い id>`）を
     打ち、会話が戻るのを待つ（戻った会話が動き出していても、手が空くのは待たない）。戻れば None、ほかは訳。"""
     try:

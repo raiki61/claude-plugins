@@ -26,6 +26,7 @@ import api_reserve
 import inboxio
 from taskcore import claim as C
 from taskcore import ledger, states
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
@@ -74,7 +75,7 @@ def _opt_str(value: object) -> bool:
     return value is None or _text(value)
 
 
-def _note_bad_request(tid: str | None, body: NoteBody) -> tuple[int, ApiAnswer] | None:
+def _note_bad_request(tid: AskId | None, body: NoteBody) -> tuple[int, ApiAnswer] | None:
     """足しの入力の形が違うときの 400 の答え。形が合えば None。"""
     if not ID_RE.match(tid or ""):
         return 400, {"reason": "bad_request", "said": "タスク番号の形が違う"}
@@ -102,7 +103,7 @@ def _bad_task(body: TaskBody) -> str | None:
     return None
 
 
-def _claim_answer(tid: str, ans: Answer, task: TaskView) -> tuple[int, ApiAnswer]:
+def _claim_answer(tid: AskId, ans: Answer, task: TaskView) -> tuple[int, ApiAnswer]:
     """claim の判断 ans から (状態の番号, 答えの辞書)。閉じたタスクには task の状態を添える。"""
     out: ApiAnswer = {"id": tid, "lease": ans["lease"]}
     reason = ans["reason"]
@@ -138,7 +139,7 @@ class Core:
     """受け口の層の本体。entries（Entries）は値を返す入口（取り手の口だけを使うなら None）。inbox_for(タスク番号) は
     (受けた会社の受信箱, 頼んだ会社の受信箱) か None（ログに無い）。"""
 
-    def __init__(self, entries: Entries | None, inbox_for: Callable[[str], tuple[InboxDir | None, InboxDir | None] | None], now: Callable[[], float] = time.time, env: Mapping[str, str] = os.environ, spawn: Callable[[Callable[[], None]], object] | None = None) -> None:
+    def __init__(self, entries: Entries | None, inbox_for: Callable[[AskId], tuple[InboxDir | None, InboxDir | None] | None], now: Callable[[], float] = time.time, env: Mapping[str, str] = os.environ, spawn: Callable[[Callable[[], None]], object] | None = None) -> None:
         self.entries, self.inbox_for = entries, inbox_for
         self.now, self.env = now, env
         self.res = api_reserve.Reservations(os.path.join(state_dir(env), "api-requests"))
@@ -155,7 +156,7 @@ class Core:
             return 400, {"reason": "bad_request", "said": bad}
         # 値の形は _bad_task が見た
         fields: AskFields = typing.cast("AskFields", {k: body.get(k) for k in ("to", "title", "text", "under", "area", "single", "assignee")})
-        tid = str(given.get("id") or "") or inboxio.new_id(self.now())
+        tid = AskId(str(given.get("id") or "")) or inboxio.new_id(self.now())
         dig = _digest(fields, who)
         rec = self.res.live(tid)
         if rec is not None:
@@ -170,7 +171,7 @@ class Core:
         self.spawn(lambda: self._launch(tid, req, rec))
         return 202, {"id": tid, "state": api_reserve.STARTING}
 
-    def _launch(self, tid: str, req: AskRequest, rec: Reserved) -> None:
+    def _launch(self, tid: AskId, req: AskRequest, rec: Reserved) -> None:
         got: EntryOut
         try:
             assert self.entries is not None and self.entries.ask is not None   # add_task が見た
@@ -178,7 +179,7 @@ class Core:
         except Exception as e:   # 裏の糸の誤りも予約に残す（starting のまま残すと、足しが 503 を返し続ける）
             got = {"rc": 1, "said": f"{type(e).__name__}: {e}"}
         sent = got.get("id")
-        held: str | None
+        held: AskId | None
         if got.get("rc") or not sent:
             state, held = api_reserve.FAILED, None
         elif sent != tid:
@@ -204,7 +205,7 @@ class Core:
 
     # ---- 読み ----
 
-    def task_view(self, view: LedgerView, tid: str, now: float | None = None) -> tuple[int, TaskAnswer | ApiAnswer]:
+    def task_view(self, view: LedgerView, tid: AskId, now: float | None = None) -> tuple[int, TaskAnswer | ApiAnswer]:
         """GET /api/v1/tasks/<番号> の答え。ログに在ればその射影（1 件と子）、無ければ予約（寄せた先が在ればその射影）。"""
         now = self.now() if now is None else now
         tasks = view.get("tasks") or {}
@@ -214,7 +215,7 @@ class Core:
         rec = self.res.live(tid) if ID_RE.match(tid or "") else None
         if not rec or rec.get("kind", "ask") != "ask":
             return 404, {"reason": "not_found"}
-        got = tasks.get(rec.get("held") or "")
+        got = tasks.get(held) if (held := rec.get("held")) else None
         if got is not None:
             return 200, {"requested": tid, "task": public_task(got, now),
                          "children": [public_task(tasks[c], now) for c in got.get("children") or [] if c in tasks]}
@@ -222,7 +223,7 @@ class Core:
 
     # ---- 足し ----
 
-    def add_note(self, tid: str, body: Mapping[str, object], who: str, via: str = "api") -> tuple[int, ApiAnswer]:
+    def add_note(self, tid: AskId, body: Mapping[str, object], who: str, via: str = "api") -> tuple[int, ApiAnswer]:
         """POST /api/v1/tasks/<番号>/notes。"""
         given = typing.cast("NoteBody", body)
         refused = _note_bad_request(tid, given)
@@ -234,9 +235,9 @@ class Core:
             return refused
         if nid is None:
             return self._note_now(tid, text, who, via, inboxio.new_id(self.now()))
-        return self._note_once(tid, text, who, via, str(nid))
+        return self._note_once(tid, text, who, via, AskId(str(nid)))
 
-    def _note_home(self, tid: str) -> tuple[str, tuple[int, ApiAnswer] | None]:
+    def _note_home(self, tid: AskId) -> tuple[AskId, tuple[int, ApiAnswer] | None]:
         """足し先のタスク番号と、足せない答え（起動の途中の 503。足せるなら None）の組。同じ中身の動いているタスクへ寄せた物は、寄せた先に足す。"""
         target = self.res.live(tid)
         if target and target.get("kind", "ask") == "ask":
@@ -247,7 +248,7 @@ class Core:
                 tid = held   # 同じ中身の動いているタスクへ寄せた: 寄せた先に足す（GET と同じ読み方）
         return tid, None
 
-    def _note_once(self, tid: str, text: str, who: str, via: str, nid: str) -> tuple[int, ApiAnswer]:
+    def _note_once(self, tid: AskId, text: str, who: str, via: str, nid: AskId) -> tuple[int, ApiAnswer]:
         """番号 nid を指した足しを、同じ番号の送り直しなら 1 回だけ足すように回す。"""
         dig = _digest({"task": tid, "text": text}, who)
         with filex.lock(self.res.path(nid)[:-len(".json")] + filex.LOCK_SUFFIX):
@@ -270,14 +271,14 @@ class Core:
                 self.res.update(nid, {**rec, "code": code, "answer": answer})
             return code, answer
 
-    def _note_now(self, tid: str, text: str, who: str, via: str, nid: str) -> tuple[int, ApiAnswer]:
+    def _note_now(self, tid: AskId, text: str, who: str, via: str, nid: AskId) -> tuple[int, ApiAnswer]:
         assert self.entries is not None and self.entries.note is not None   # 足す口を使う呼び手は入口を渡す（class の docstring）
         got = self.entries.note({"task": tid, "text": text, "boss": who, "via": via, "id": nid})
         if got.get("rc"):
             return (422 if got["rc"] == 2 else 500), {"reason": "refused", "said": got.get("said")}
         return 200, {"id": nid, "task": tid}
 
-    def _note_logged(self, tid: str, nid: str) -> bool:
+    def _note_logged(self, tid: AskId, nid: AskId) -> bool:
         boxes = self.inbox_for(tid) or ()
         return any(r.get("kind") == "note" and r.get("id") == nid for b in dict.fromkeys(x for x in boxes if x)
                    for r in inboxio.records(b))
@@ -307,7 +308,7 @@ class Core:
 
     # ---- タスクを取る ----
 
-    def claim(self, op: ClaimOp, tid: str, taker: Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
+    def claim(self, op: ClaimOp, tid: AskId, taker: Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
         """POST /api/v1/tasks/<番号>/claim・heartbeat・release と CLI の --claim・--heartbeat・--release。taker は取り手
         （Taker）。(状態の番号, 答えの辞書)。"""
         bad = C.check(op, taker.name, ttl, fence)

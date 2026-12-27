@@ -41,6 +41,7 @@ import deliver_reach
 from nodes import deliver, handover, land, tools, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Sequence
@@ -124,7 +125,7 @@ def _pick_task(d: _Delivery) -> int | None:
     return says.hand_untold(d.dept.ports, d.dept.cwd, d.returned.ask_id, d.a.dry_run)   # --for の回した先へ返す回は上で抜ける（その足しは --note が回した先へ回す）
 
 
-def _pick_for(d: _Delivery, for_ask: str) -> int | None:
+def _pick_for(d: _Delivery, for_ask: AskId) -> int | None:
     """--for <タスク番号>（保留のタスクでない物）: --forward で回して閉じたタスクの forwarded の行か、cause 付きの --ask で回した子の
     タスクの行を引き、タスクと依頼元をその行の物に替える。この部署が回した行を引けず、番号がこの部署が最後に結果報告したタスク
     （company.delivered。今のタスクでない物）なら、その結果報告の続きとして返す（_pick_told）。どれでもなければ止めて 2。
@@ -155,7 +156,7 @@ def _pick_for(d: _Delivery, for_ask: str) -> int | None:
     return None
 
 
-def _pick_told(d: _Delivery, for_ask: str) -> int | None:
+def _pick_told(d: _Delivery, for_ask: AskId) -> int | None:
     """--for に、この部署が最後に結果報告したタスク（company.delivered）を渡し、その後に別のタスクを受けているとき: 結果報告したタスクの続きを、
     その結果報告と同じ依頼元へ返す（--again と同じく、そのタスクへの 2 通目の結果報告としてログに書く）。依頼元は、属性が今のタスクの物に
     書き替わっているので、ログのそのタスクの結果報告の行（この作業場から出した最後の物）の宛先から引く。今受けているタスクは閉じない。

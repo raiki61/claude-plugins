@@ -14,6 +14,7 @@ import threading
 import typing
 import unittest
 from unittest import mock
+from taskcore.ids import AskId, SessionId
 from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import schemacheck
@@ -60,7 +61,7 @@ class Settle(unittest.TestCase):
         self.ports = BarePorts(git=_Git(str(self.root), common))
         self.ports.attrs = lambda path: Attrs.of({})
         self.ports.now = lambda: self.now
-        patch = swap(chat, "session_of", chat.session_of)(lambda env: "s1")
+        patch = swap(chat, "session_of", chat.session_of)(lambda env: SessionId("s1"))
         patch.start()
         self.addCleanup(patch.stop)
         f = str(self.inbox / "d1.md")
@@ -136,7 +137,7 @@ class Settle(unittest.TestCase):
         """of の無かった頃の写し: 窓口 C2 が子 C1 の問いを指さずに写して返し（E2）、持ち主が E2 を閉じた。元の E1 が開いたまま残る。"""
         C1, C2, E1, E2, E4 = rid(211), rid(212), rid(311), rid(312), rid(314)
         seed: tuple[LogRow, ...] = (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
-                                    {"id": rid(401), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
+                                    {"id": AskId(rid(401)), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
                                     delivered(E4, C1, 500, [CHOOSE]))   # 写しの後に届いた子の問いは写しでない（拾わない）
         for r in seed:
             deliver.log(self.box, r)
@@ -155,7 +156,7 @@ class Settle(unittest.TestCase):
         """C2 の E2 を閉じた後に、C2 が子 C1 の問いを of で写して E5 で返した（まだ開いている）。--copies は拾わない。"""
         C1, C2, E1, E2, E5 = rid(221), rid(222), rid(321), rid(322), rid(325)
         seed: tuple[LogRow, ...] = (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
-                                    {"id": rid(402), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
+                                    {"id": AskId(rid(402)), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
                                     copied(E5, C2, 500, f"{E1}#1"))
         for r in seed:
             deliver.log(self.box, r)
@@ -277,7 +278,7 @@ class Answer(Settle):
         other, (E1, E2, E3), _ = self.copies()
         rows = [r for r in deliver.records(self.box) if r.get("id") == E3]
         self.assertEqual(len(rows), 1)
-        deliver.log(self.box, {**rows[0], "id": rid(304), "at": 450, "holders": rows[0]["holders"], "to": {"name": "司令塔", "wake": "co/司令塔"}})
+        deliver.log(self.box, {**rows[0], "id": AskId(rid(304)), "at": 450, "holders": rows[0]["holders"], "to": {"name": "司令塔", "wake": "co/司令塔"}})
         rc, out = self.call(settle=[E1], answer=True, text="B にする")
         self.assertEqual(rc, 0, out)
         self.assertEqual([x[0] for x in self.told], ["co/司令塔"])   # 束の代表（一番上へ返した写し）を受けた会話
@@ -299,7 +300,7 @@ class Tell(unittest.TestCase):
     def test_a_listener_hands_it_over(self) -> None:
         there: WakeMark = {"names": ["co/窓口"]}
         with swap(wakemark, "listening", wakemark.listening)(lambda inbox, to, *rest: there if to in there["names"] else None):
-            got = posts.tell("co/窓口", self.inbox, wake.Letter("aid", "/p", "1 行"), posts.Caller(self.ports, "/x"), [])
+            got = posts.tell("co/窓口", self.inbox, wake.Letter(AskId("aid"), "/p", "1 行"), posts.Caller(self.ports, "/x"), [])
         self.assertEqual(got[0], "noticed")
         self.assertEqual([(r["to"], r["kind"], r["text"]) for r in self.notices()], [("co/窓口", "note", "1 行")])
 
@@ -307,7 +308,7 @@ class Tell(unittest.TestCase):
         def gone(config_path: str | None, ports: Ports) -> roster.Survey:
             raise term.Error(["herdr"], "herdr が無い")
         with swap(wakemark, "listening", wakemark.listening)(lambda inbox, to, *rest: None), swap(roster, "survey", roster.survey)(gone):
-            status, detail = posts.tell("co/窓口", self.inbox, wake.Letter("aid", "/p", "1 行"), posts.Caller(self.ports, "/x"), [])
+            status, detail = posts.tell("co/窓口", self.inbox, wake.Letter(AskId("aid"), "/p", "1 行"), posts.Caller(self.ports, "/x"), [])
         self.assertEqual(status, "posted")
         self.assertIn("待ち受けが張られたら届く", detail)
         self.assertEqual([r["to"] for r in self.notices()], ["co/窓口"])

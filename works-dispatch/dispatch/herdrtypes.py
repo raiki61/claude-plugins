@@ -9,15 +9,16 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from porttypes import AgentStatus
 
 
 class RawAgentSession(typing.TypedDict, total=False):
-    value: str
+    value: SessionId
 
 
 class RawPane(typing.TypedDict, total=False):
-    pane_id: typing.Required[str]
+    pane_id: typing.Required[PaneId]
     workspace_id: str
     cwd: str
     label: str
@@ -96,7 +97,7 @@ class WorktreeList(typing.TypedDict, total=False):
 
 
 class RawRootPane(typing.TypedDict):
-    pane_id: str
+    pane_id: PaneId
 
 
 class OpenedAnswer(typing.TypedDict, total=False):

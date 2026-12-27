@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     import api_core
     import api_tokens
     import boardhttp
@@ -34,7 +35,7 @@ class SettleOut(typing.TypedDict, total=False):
 class Mark(typing.TypedDict):
     """1 つの結果報告に書く閉じた印の材料。n は何番目の問いかの集まり。"""
 
-    ask: str | None
+    ask: AskId | None
     file: str | None
     n: set[int]
     why: str | None

@@ -10,6 +10,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId, PaneId, SessionId
 from gitcore import GitDir
 from taskcore.logs import InboxDir
 import nudges
@@ -87,8 +88,8 @@ class WakeFlowNudge(FlowBase):
     def held_for(self, detail: str) -> None:
         """待ち受けが順番待ちのタスク a1 を、訳 detail で渡さずに待っている形。"""
         if not self.queued():
-            wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
-        deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": detail})
+            wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
+        deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": detail})
 
     def test_nudge_leaves_a_department_that_is_not_stuck_or_waits_for_a_passing_reason(self) -> None:
         self.listening_department()
@@ -132,24 +133,24 @@ class WakeFlowNudge(FlowBase):
         with open(wakemark.mark_path(self.inbox, self.dept_place()), "w", encoding="utf-8") as f:
             json.dump({**mark, "pid": dead_pid()}, f)
         provision.mark(self.place, self.src, {"ask": "a0", "delivered": "a0", "session": "s-dept",
-                                              wakenames.TYPED: wakenames.typed_mark("s0", "/clear")}, self.g)
-        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
+                                              wakenames.TYPED: wakenames.typed_mark(SessionId("s0"), "/clear")}, self.g)
+        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
         self.restartable()
         self.ports.term.screen = f"{'─' * 20}\n❯ /clear [name]\n{'─' * 20}\n"
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)
         self.assertFalse([w for w in self.ports.term.writes if w[0] == "send_keys"])
-        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s-dept", "/clear")}, self.g)
+        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark(SessionId("s-dept"), "/clear")}, self.g)
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["s-dept"]), out)
 
     # 受けたままのタスクを持つ会話（company.session）が会話の一覧から消えると、待ち受けを張る者が居ないので、止まっていると見分ける
     # （2026-10-31 の example-app の本社。タスク 8908ab）
-    def holder_with_a_queue(self, gone: bool, window_talk: str | None = None) -> None:
+    def holder_with_a_queue(self, gone: bool, window_talk: SessionId | None = None) -> None:
         """部署がタスク a0 を受けたままで、順番待ちに a1 が在り、窓の入力フィールドが空の形。gone なら部署の会話が一覧に無い。
         window_talk は窓の会話の印（None は herdr が落とした形）。"""
         provision.mark(self.place, self.src, {"ask": "a0"}, self.g)   # 受けたまま、結果報告していない
-        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
+        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
         for p in self.ports.term._panes:
             if p["pane_id"] == self.window:
                 p["agent_session"] = window_talk
@@ -161,7 +162,7 @@ class WakeFlowNudge(FlowBase):
 
     def test_a_gone_talk_holding_an_ask_is_stalled_and_nudge_says_how_to_move_it(self) -> None:
         # 窓には別の会話が居る: 起動し直しても別の会話には待ち受けが張られないので動かさず、動かす手を出す
-        self.holder_with_a_queue(gone=True, window_talk="s-other")
+        self.holder_with_a_queue(gone=True, window_talk=SessionId("s-other"))
         _, out = self.main(self.src, "--tree")
         self.assertIn(unstick.STALLED, out)
         self.assertIn("--nudge 調べ --dry-run", out)
@@ -292,8 +293,8 @@ class WakeFlowNudge(FlowBase):
     def test_nudge_puts_the_window_back_when_the_talk_cannot_be_stopped(self) -> None:
         # 裏の会話を止められなければ、シェルに戻した窓を attach で戻し、動かせなかったとログに残す
         self.listen("調べ", self.dept_place())
-        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
-        deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
+        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
+        deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
         self.restartable(stop_ok=False)
         rc, out = self.main(self.src, "--nudge", "調べ")
@@ -306,8 +307,8 @@ class WakeFlowNudge(FlowBase):
     def test_nudge_does_not_stop_a_talk_whose_turn_starts_while_the_window_is_detached(self) -> None:
         # 窓を見てから attach の画面を外す間にターンが始まれば（会話の一覧の busy）、止めずに窓を attach で戻す
         self.listen("調べ", self.dept_place())
-        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
-        deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
+        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
+        deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
         self.restartable()
         h, listed = self.ports.term, self.ports.list_sessions
@@ -321,8 +322,8 @@ class WakeFlowNudge(FlowBase):
     def test_nudge_puts_the_window_back_when_the_window_does_not_return_to_the_shell(self) -> None:
         # attach の画面を外してもシェルが前に出なければ、止めずに終え、窓を attach で戻そうとする（会話もシェルも居ない窓を残さない）
         self.listen("調べ", self.dept_place())
-        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
-        deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
+        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
+        deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
         self.restartable()
         h, keys = self.ports.term, self.ports.term.send_keys
@@ -333,7 +334,7 @@ class WakeFlowNudge(FlowBase):
         h.send_keys = stuck
         backs, real = [], convos.revive
 
-        def revive(*args: Any, **kw: Any) -> tuple[str | None, str]:
+        def revive(*args: Any, **kw: Any) -> tuple[PaneId | None, str]:
             backs.append(real(*args, **kw))
             return backs[-1]
         with swap(convos, "revive", convos.revive)(revive):
@@ -354,9 +355,9 @@ class WakeFlowNudge(FlowBase):
     def test_nudge_does_not_restart_a_talk_that_left_background_tasks(self) -> None:
         # 前のターンが裏の処理を残した会話は、止めるとその処理が消えるので起動し直さない（処理が終われば知らせでターンが回る）
         self.listen("調べ", self.dept_place())
-        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
-        deliver.log(self.inbox, {"id": "a1", "kind": "held", "place": self.place, "session": "s", "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
-        wakestate.waiting_note(self.inbox, self.dept_place(), wakestate.EndedTurn("s-dept", "a0", ["t1"], time.time()))
+        wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
+        deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
+        wakestate.waiting_note(self.inbox, self.dept_place(), wakestate.EndedTurn(SessionId("s-dept"), AskId("a0"), ["t1"], time.time()))
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
         self.restartable()
         rc, out = self.main(self.src, "--nudge", "調べ")

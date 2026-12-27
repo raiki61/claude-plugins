@@ -27,10 +27,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import herdr  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from collections.abc import Callable, Mapping
     from porttypes import Payload
-    FindPane = Callable[[str | None, str | None], str | None]
-    SendActivity = Callable[[str, str, int], object]
+    FindPane = Callable[[str | None, SessionId | None], PaneId | None]
+    SendActivity = Callable[[PaneId, str, int], object]
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdin, sys.stdout, sys.stderr):
@@ -75,7 +76,7 @@ def label(payload: Payload) -> str | None:
     return None
 
 
-def confirmed_pane(cwd: str | None, sid: str | None, env: Mapping[str, str] = os.environ) -> str | None:
+def confirmed_pane(cwd: str | None, sid: SessionId | None, env: Mapping[str, str] = os.environ) -> PaneId | None:
     """この会話の居るペインのうち、窓の前のプロセスにこの会話が居ると確かめた物（/clear の打ち先と同じ確かめ方。windows.talk_window。wake_hook は tomllib を読むので、下限 3.9 のこのフックからは引かない）。
     会話の印と場所だけで決めると、前に居た会話や別の部署の会話の窓に札を付けた（2026-10-17、割り振りの窓にほかの会話の作業内容が
     出た。c52730 の 5）。決まらなければ None。"""
@@ -86,7 +87,7 @@ def confirmed_pane(cwd: str | None, sid: str | None, env: Mapping[str, str] = os
     return windows.talk_window(cwd, herdr, [claudex_proc.host()[0]], (claudex.job_of(env), claudex.attach_id(None, sid)))
 
 
-def pane_of(payload: Payload, tmp: pathlib.Path, find: FindPane | None = None) -> str | None:
+def pane_of(payload: Payload, tmp: pathlib.Path, find: FindPane | None = None) -> PaneId | None:
     """この会話の居るペイン（confirmed_pane。windows.talk_window の決め方。環境変数 HERDR_PANE_ID は裏の会話では別のペインを指すことがあるので使わない）。
     決まったら会話の id ごとの控えに残す。ツールの呼び出し（PreToolUse）では控えだけを見て、決まっていなければ印を送らない（ツールの
     たびに herdr を待たせない）。ほかの時（頼まれた時・ターンの終わりなど）は毎回引き直して控えを書き直す（同じ会話の id が --resume や
@@ -95,7 +96,8 @@ def pane_of(payload: Payload, tmp: pathlib.Path, find: FindPane | None = None) -
     memo = tmp / f"herdr-pane-{sid}" if sid else None
     if payload.get("hook_event_name") == "PreToolUse":
         try:
-            return (memo.read_text(encoding="utf-8").strip() or None) if memo else None
+            kept = memo.read_text(encoding="utf-8").strip() if memo else ""
+            return typing.cast("PaneId", kept) if kept else None
         except OSError:
             return None
     try:

@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import typing
 
+if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
+
 # from は Python の予約語で、クラスの形では書けない
 _Sender = typing.TypedDict("_Sender", {"from": "str | None"})
 
@@ -14,7 +17,7 @@ _Sender = typing.TypedDict("_Sender", {"from": "str | None"})
 class ReportRef(_Sender):
     """結果報告の要約のファイル 1 つ（todo.reports）。"""
 
-    id: str | None
+    id: AskId | None
     at: float | None
     path: str
 
@@ -24,7 +27,7 @@ class OpenLine(typing.TypedDict):
 
     id: str
     group: str
-    ask: str | None
+    ask: AskId | None
     at: float | None
     place: str | None
     path: str | None

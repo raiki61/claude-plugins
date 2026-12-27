@@ -20,6 +20,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import JobId, SessionId
 from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import fakegit
@@ -135,8 +136,8 @@ class FlowStage(Steps):
 
     def listed_talks(self, config_dir: str | None, include_done: bool = False) -> list[Session]:
         """会話の一覧。部署の会話は、窓に 1 行が送られると動き出す（status が busy になる）。--ask は送った後にそれを見て、届いたと確かめる。"""
-        return [{"sessionId": "s-desk", "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"},
-                {"id": "d", "sessionId": "s-dept", "name": "調べ", "cwd": self.place, "kind": "background", "state": "working",
+        return [{"sessionId": SessionId("s-desk"), "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"},
+                {"id": JobId("d"), "sessionId": SessionId("s-dept"), "name": "調べ", "cwd": self.place, "kind": "background", "state": "working",
                  "status": "busy" if any(w[0] == "prompt" and w[1] != self.desk for w in self.ports.term.writes) else "idle"}]
 
     def main(self, cwd: str, *argv: str) -> tuple[int | None, str]:
@@ -298,7 +299,7 @@ class TaskWorld(unittest.TestCase):
             for i, (w, hit) in enumerate(starting):
                 if starts and dirs[hit.group(1)] == config_dir:
                     cwd = next(p["cwd"] for p in ports.term.panes() if p["pane_id"] == w[1]) or ""
-                    got.append({"id": f"bg{i}", "sessionId": f"bg{i}-full", "name": shlex.split(w[2])[3], "cwd": cwd,
+                    got.append({"id": JobId(f"bg{i}"), "sessionId": SessionId(f"bg{i}-full"), "name": shlex.split(w[2])[3], "cwd": cwd,
                                 "kind": "background", "state": "working", "startedAt": i})
             return got
 

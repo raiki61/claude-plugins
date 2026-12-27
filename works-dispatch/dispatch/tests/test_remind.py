@@ -12,6 +12,7 @@ import time
 import typing
 import unittest
 
+from taskcore.ids import AskId, SessionId
 from gitcore import GitDir
 from taskcore.logs import InboxDir
 from deptattrs import Attrs
@@ -41,11 +42,11 @@ if typing.TYPE_CHECKING:
     from wiring import Ports
     from taskcore.wordtypes import AskStatus, TaskState
 
-A = "20261019-000001-aaaaaa"
+A = AskId("20261019-000001-aaaaaa")
 
 
 def ask(i: str, at: float, status: AskStatus = "sent") -> LogRow:
-    return {"id": i, "kind": "ask", "at": at, "status": status, "from": {"name": "段取り", "place": "/desk"},
+    return {"id": AskId(i), "kind": "ask", "at": at, "status": status, "from": {"name": "段取り", "place": "/desk"},
             "to": {"company": "co", "name": "割り振り", "path": "/co/dept"}, "file": None, "cause": None}
 
 
@@ -76,29 +77,29 @@ class Node(unittest.TestCase):
         self.assertIsNone(remind.parse_on("数日内"))
 
     def test_it_comes_on_the_day_or_when_an_ask_it_waits_for_closes_whichever_first(self) -> None:
-        rows: list[LogRow] = [{"id": "r", "kind": "remind", "at": 1, "text": "見る", "holder": "co/段取り", "on": 100, "after": [A]}]
-        rem = remind.project(rows)["r"]
+        rows: list[LogRow] = [{"id": AskId("r"), "kind": "remind", "at": 1, "text": "見る", "holder": "co/段取り", "on": 100, "after": [A]}]
+        rem = remind.project(rows)[AskId("r")]
         open_ = {A: task_view("working", "進行中")}
         self.assertIsNone(remind.came(rem, open_, 99))
         self.assertIn("見る日", given(remind.came(rem, open_, 100)))
         self.assertEqual(remind.came(rem, {A: task_view("done", "完了", forwarded=True)}, 50), f"タスク番号 {A} が閉じた（回した）")
-        rows.append({"id": "r", "kind": "remind-done", "at": 2})
-        self.assertIsNone(remind.came(remind.project(rows)["r"], open_, 100))   # 閉じた物は来ない
+        rows.append({"id": AskId("r"), "kind": "remind-done", "at": 2})
+        self.assertIsNone(remind.came(remind.project(rows)[AskId("r")], open_, 100))   # 閉じた物は来ない
 
     def test_notice_rows_and_the_catalog(self) -> None:
-        rows: list[LogRow] = [{"id": "r", "kind": "remind", "at": 1, "text": "見る", "holder": "co/段取り", "on": 1, "after": []},
-                wake.notice("co/段取り", wake.NOTE, wake.Letter("r", None, "知らせ"), 2)]
+        rows: list[LogRow] = [{"id": AskId("r"), "kind": "remind", "at": 1, "text": "見る", "holder": "co/段取り", "on": 1, "after": []},
+                wake.notice("co/段取り", wake.NOTE, wake.Letter(AskId("r"), None, "知らせ"), 2)]
         self.assertEqual(list(remind.project(rows)), ["r"])
-        self.assertEqual(remind.project(rows)["r"]["reminded"], 2)   # reminded の行の前に落ちても、知らせの行が印になる
+        self.assertEqual(remind.project(rows)[AskId("r")]["reminded"], 2)   # reminded の行の前に落ちても、知らせの行が印になる
         self.assertEqual(ledger.build(rows)["tasks"], {})   # リマインダーはタスクの木に入らない
         for kind in (remind.REMIND, remind.REMINDED, remind.REMIND_DONE):
             self.assertIn(kind, ledger.KINDS)
 
     def test_a_reminder_held_in_a_delivery_keeps_the_ask_open_until_it_closes(self) -> None:
         # 後でしか起きない事を追う疑問の担当者に、立てたリマインダーを書く（my_notes のタスク 20261020-195701-cbef3b）
-        r = "20261020-194429-5a8f86"
+        r = AskId("20261020-194429-5a8f86")
         rows: list[LogRow] = [ask(A, 1), {"id": r, "kind": "remind", "at": 2, "text": "測りを頼み直す", "holder": "co/段取り", "on": 9e9, "after": []},
-                {"id": "f1", "kind": "deliver", "ask": A, "at": 3, "status": "sent", "holders": [{"holder": r, "ask": r}]}]
+                {"id": AskId("f1"), "kind": "deliver", "ask": A, "at": 3, "status": "sent", "holders": [{"holder": r, "ask": r}]}]
         view = ledger.build(rows, reminders=remind.project(rows))
         t = view["tasks"][A]
         self.assertEqual((t["state"], t["follows"], t["reminders"], t["open"]), ("done", [], [r], True))
@@ -132,7 +133,7 @@ class Flow(unittest.TestCase):
         self.ports.attrs = lambda path: Attrs.of(self.attrs)
         self.ports.same_process = lambda pid: False
         for patch in (swap(convos, "inbox_company", convos.inbox_company)(lambda inbox, settings, g=gitx: "co"),
-                      swap(chat, "session_of", chat.session_of)(lambda env: "s1")):
+                      swap(chat, "session_of", chat.session_of)(lambda env: SessionId("s1"))):
             patch.start()
             self.addCleanup(patch.stop)
         self.addCleanup(self.tmp.cleanup)
@@ -174,7 +175,7 @@ class Flow(unittest.TestCase):
         deliver.log(self.box, ask(A, 1))
         self.call(reminds.put, remind="結果報告が来たら社長室へ返す", after=[A], on="2099-01-01")
         self.assertEqual(reminds.notify(self.box, self.ports.git.common_dir, self.now), [])   # まだ開いている
-        deliver.log(self.box, {"id": "f1", "kind": "deliver", "ask": A, "at": 5, "status": "sent"})
+        deliver.log(self.box, {"id": AskId("f1"), "kind": "deliver", "ask": A, "at": 5, "status": "sent"})
         self.assertEqual(len(reminds.notify(self.box, self.ports.git.common_dir, self.now, dry_run=True)), 1)
         self.assertFalse([r for r in self.rows() if isinstance(r.get("to"), str)])   # 試し打ちは書かない
         got = reminds.notify(self.box, self.ports.git.common_dir, self.now)
@@ -215,7 +216,7 @@ class Flow(unittest.TestCase):
         self.call(reminds.put, remind="測りを頼み直す", on="2099-01-01")
         (r,) = [given(x["id"]) for x in self.rows()]
         deliver.log(self.box, ask(A, 1))
-        deliver.log(self.box, {"id": "f1", "kind": "deliver", "ask": A, "at": 5, "status": "sent",
+        deliver.log(self.box, {"id": AskId("f1"), "kind": "deliver", "ask": A, "at": 5, "status": "sent",
                                       "holders": [{"holder": r, "ask": r}]})
 
         def shown(i: str, as_json: bool = False, page: str | None = None) -> tuple[int, str]:
@@ -285,7 +286,7 @@ class Flow(unittest.TestCase):
     def test_a_reminder_of_a_folded_holder_is_not_asked_without_a_desk(self) -> None:
         # 窓口が無ければ頼まない（結果報告の返り先が無い）
         with self.asker(self.company([], [self.DUTY]), lambda *a: self.fail("頼んだ")) as reach:
-            rem: Reminder = {"holder": "co/仕組み", "id": "x", "text": "", "on": None, "after": [], "created": None, "reminded": None, "closed": None}
+            rem: Reminder = {"holder": "co/仕組み", "id": AskId("x"), "text": "", "on": None, "after": [], "created": None, "reminded": None, "closed": None}
             self.assertIsNone(reach(rem, "", True))
 
     def test_a_reminder_of_a_folded_holder_goes_once_by_an_ask(self) -> None:

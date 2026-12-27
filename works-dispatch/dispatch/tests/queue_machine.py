@@ -9,6 +9,7 @@ import os
 import tempfile
 import typing
 
+from taskcore.ids import AskId
 from gitcore import GitDir
 from taskcore.logs import InboxDir
 from hypothesis import strategies as st
@@ -64,7 +65,7 @@ class QueueMachine(RuleBasedStateMachine):
     @rule(name=PLACES)
     def enqueue(self, name: str) -> None:
         n = len(self.asked) + 1
-        i = f"20261201-{n:06d}-{n:06x}"
+        i = AskId(f"20261201-{n:06d}-{n:06x}")
         # 前の版か先の版の書いたフィールドの在る件。形（Item）に無いので、形を名指して渡す
         wakequeue.enqueue(self.inbox, self.place(name), typing.cast("wakequeue.Item", {"id": i, "to": f"会社/{name}", "知らないフィールド": [n]}))
         self.asked.append(i)
@@ -75,7 +76,7 @@ class QueueMachine(RuleBasedStateMachine):
     def look(self, who: str, pick: int) -> None:
         """どのコマンドも、まず件を見つける。変えるまでの間に、ほかの人の操作が何度でも挟まる。"""
         name, i = self.waiting()[pick % len(self.waiting())]
-        self.seen[who] = name, given(wakequeue.find(self.inbox, i))
+        self.seen[who] = name, given(wakequeue.find(self.inbox, AskId(i)))
 
     def looked(self, pick: int) -> tuple[str, wakequeue.Found, bool]:
         """見つけておいた件のうち 1 つ: (見つけた部署, 件, まだその順番待ちに在るか)。"""
@@ -161,7 +162,7 @@ class QueueMachine(RuleBasedStateMachine):
     def find_agrees_with_the_queues_and_no_change_is_lost(self) -> None:
         queued = {i: name for name, i in self.waiting()}
         for i in self.asked:
-            got = wakequeue.find(self.inbox, i)
+            got = wakequeue.find(self.inbox, AskId(i))
             assert (got is not None) == (i in queued)
             if got:
                 self.check_body(got)

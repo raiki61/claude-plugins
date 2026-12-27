@@ -21,6 +21,7 @@ from kit import timex
 from ports import chat, chat_talk
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from collections.abc import Iterable, Mapping, Sequence
     from renttypes import (AskedEffect, BaseWorld, CompactSide, CompactSides, Effect, JudgedAnswer, JudgedFacts, KeepaliveEffect, Outcome,
                            OutcomeCount, OutcomeRow, RentRecord, WaitSum)
@@ -53,7 +54,7 @@ def lines_of(s: renttalk.Session, seen_line: int) -> tuple[int, int]:
     return max(seen_line, top), max(DEFAULT_LINE, top)
 
 
-def _read_sessions(files: Mapping[str, str], prices: renttalk.Prices, since: float, until: float) -> dict[str, renttalk.Session]:
+def _read_sessions(files: Mapping[SessionId, str], prices: renttalk.Prices, since: float, until: float) -> dict[str, renttalk.Session]:
     """部品の文の印の在る会話の記録を読む。{会話の id: Session}（id の順）。"""
     out: dict[str, renttalk.Session] = {}
     for sid, path in sorted(files.items()):
@@ -110,7 +111,7 @@ def _keepalive_effect(sessions: Iterable[renttalk.Session]) -> KeepaliveEffect:
             "expired_without_warming": {"rewrote": rewrote[0], "waits": rewrote[1], "share": share}}
 
 
-def measure(since: float, until: float, home: str | None = None, prices: renttalk.Prices | None = None, files: Mapping[str, str] | None = None) -> tuple[Effect, dict[str, renttalk.Session]]:
+def measure(since: float, until: float, home: str | None = None, prices: renttalk.Prices | None = None, files: Mapping[SessionId, str] | None = None) -> tuple[Effect, dict[str, renttalk.Session]]:
     """期間 [since, until)（秒）の集計の点。返す表の形は docs/rent-effect.md の「出力」。"""
     p = prices or renttalk.Prices()
     by_id = _read_sessions(files if files is not None else chat_talk.talk_files(home, since), p, since, until)

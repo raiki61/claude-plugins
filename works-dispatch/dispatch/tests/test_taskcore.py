@@ -15,6 +15,7 @@ from . import schemacheck
 from .typed import given
 from taskcore import ledger, questions, states
 from taskcore import views as V
+from taskcore.ids import AskId, SessionId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -50,9 +51,9 @@ class World:
         row["at"] = float(self.at)
         self.rows.append(row)
 
-    def rid(self, head: str) -> str:
+    def rid(self, head: str) -> AskId:
         self.n += 1
-        return f"{head}-{self.n:06d}-{self.n:06x}"
+        return AskId(f"{head}-{self.n:06d}-{self.n:06x}")
 
     def live(self) -> list[str]:
         return [i for i in self.tasks if self.status[i] != "failed"]
@@ -67,7 +68,7 @@ class World:
         getattr(self, f"act_{act}")(rnd.choice(live))
 
     def ask_row(self, i: str, status: AskStatus) -> LogRow:
-        return {"id": i, "kind": "ask", "status": status, "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
+        return {"id": AskId(i), "kind": "ask", "status": status, "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
                 "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None}
 
     def act_ask(self) -> None:
@@ -76,32 +77,32 @@ class World:
         status = self.rnd.choice(choices)
         row = self.ask_row(i, status)
         if self.tasks and self.rnd.random() < 0.4:
-            row["cause"] = self.rnd.choice(self.tasks)
+            row["cause"] = AskId(self.rnd.choice(self.tasks))
         self.tasks.append(i)
         self.status[i] = status
         self.add(row)
 
-    def act_resend(self, i: str) -> None:   # 順番待ちに積んだタスクを、部署が空いて出し直した（同じタスク番号の ask の行が 2 つ）
+    def act_resend(self, i: AskId) -> None:   # 順番待ちに積んだタスクを、部署が空いて出し直した（同じタスク番号の ask の行が 2 つ）
         if self.status[i] == "queued":
             self.add(self.ask_row(i, "sent"))
 
-    def act_refused(self, i: str) -> None:   # 順番待ちのタスクを --take で頼み直して断られた（同じタスク番号の ask failed。タスクは順番待ちに戻る）
+    def act_refused(self, i: AskId) -> None:   # 順番待ちのタスクを --take で頼み直して断られた（同じタスク番号の ask failed。タスクは順番待ちに戻る）
         if self.status[i] == "queued":
             self.add(self.ask_row(i, "failed"))
 
-    def act_handed(self, i: str) -> None:
+    def act_handed(self, i: AskId) -> None:
         self.add({"id": i, "kind": "handed", "place": f"/co/d-{i[-6:]}"})
 
-    def act_taken(self, i: str) -> None:   # 部署が順番待ちのタスクを自分で取った（--take。queued のときだけ作業中になる）
-        self.add({"id": i, "kind": "taken", "to": {"name": "担当"}, "by": {"session": "s", "place": f"/co/d-{i[-6:]}"}})
+    def act_taken(self, i: AskId) -> None:   # 部署が順番待ちのタスクを自分で取った（--take。queued のときだけ作業中になる）
+        self.add({"id": i, "kind": "taken", "to": {"name": "担当"}, "by": {"session": SessionId("s"), "place": f"/co/d-{i[-6:]}"}})
 
-    def act_waiting(self, i: str) -> None:
+    def act_waiting(self, i: AskId) -> None:
         self.add({"id": i, "kind": "waiting", "why": "持ち主の答え"})
 
-    def act_resumed(self, i: str) -> None:
+    def act_resumed(self, i: AskId) -> None:
         self.add({"id": i, "kind": "resumed"})
 
-    def act_report(self, i: str) -> None:
+    def act_report(self, i: AskId) -> None:
         rnd = self.rnd
         holders: list[HolderRow] = []
         for _ in range(rnd.randint(0, 3)):
@@ -110,7 +111,7 @@ class World:
                 holders.append({"holder": rnd.choice(OWNER), "ask": None})
             elif pick < 0.8:
                 j = rnd.choice(self.tasks)
-                holders.append({"holder": j, "ask": j})
+                holders.append({"holder": j, "ask": AskId(j)})
             else:
                 holders.append({"holder": "段取り", "ask": None})
         d = self.rid("20261202")
@@ -119,50 +120,50 @@ class World:
         if owners:
             self.reports.append((d, i, owners))
 
-    def act_notice(self, i: str) -> None:   # 依頼元の待ち受けへの結果報告の知らせ（to が字。id がタスク番号）。引き継ぎで写し直した行（copied）は閉じない
+    def act_notice(self, i: AskId) -> None:   # 依頼元の待ち受けへの結果報告の知らせ（to が字。id がタスク番号）。引き継ぎで写し直した行（copied）は閉じない
         row: LogRow = {"id": i, "kind": "deliver", "to": "相談", "status": "sent"}
         if self.rnd.random() < 0.3:
             row["copied"] = [self.rid("copy")]
         self.add(row)
 
-    def act_forwarded(self, i: str) -> None:
+    def act_forwarded(self, i: AskId) -> None:
         child = self.rnd.choice(self.tasks)
         if child != i:
-            self.add({"id": i, "kind": "forwarded", "child": child, "boss": {"name": "窓口"}, "from": {"name": "担当"}})
+            self.add({"id": i, "kind": "forwarded", "child": AskId(child), "boss": {"name": "窓口"}, "from": {"name": "担当"}})
 
-    def act_withdrawn(self, i: str) -> None:
+    def act_withdrawn(self, i: AskId) -> None:
         self.add({"id": i, "kind": "withdrawn"})
 
-    def act_note(self, i: str) -> None:
-        self.add({"id": self.rid("20261203"), "kind": "note", "ask": self.rnd.choice(self.tasks), "status": "noticed"})
+    def act_note(self, i: AskId) -> None:
+        self.add({"id": AskId(self.rid("20261203")), "kind": "note", "ask": AskId(self.rnd.choice(self.tasks)), "status": "noticed"})
 
-    def act_settled(self, i: str) -> None:
+    def act_settled(self, i: AskId) -> None:
         if not self.reports:
             return
         d, ask, count = self.rnd.choice(self.reports)
-        row: LogRow = {"id": self.rid("20261204"), "kind": questions.SETTLED, "deliver": d, "ask": ask}
+        row: LogRow = {"id": AskId(self.rid("20261204")), "kind": questions.SETTLED, "deliver": d, "ask": AskId(ask)}
         if self.rnd.random() < 0.5:
             row["n"] = [self.rnd.randint(1, count)]
         self.add(row)
 
-    def act_retired(self, i: str) -> None:
+    def act_retired(self, i: AskId) -> None:
         self.add({"kind": "retired", "name": "担当", "path": f"/co/d-{i[-6:]}", "status": "done"})
 
 
-def project(rows: list[LogRow]) -> tuple[LedgerView, dict[str, str], dict[str, str]]:
+def project(rows: list[LogRow]) -> tuple[LedgerView, dict[AskId, str], dict[AskId, str]]:
     """行（merge した物）から --todo の射影（ledger.build）と、--board の自分の状態（views.states）と木の状態（views.rollup）。"""
     view = ledger.build(rows)
     own = V.states(rows, view)
     return view, own, {i: x[0] for i, x in V.rollup(view["tasks"], own).items()}
 
 
-def dump(view: LedgerView, own: dict[str, str]) -> str:
+def dump(view: LedgerView, own: dict[AskId, str]) -> str:
     return json.dumps([view, own], ensure_ascii=False, sort_keys=True, default=str)
 
 
-def below(tasks: Mapping[str, TaskView], i: str) -> set[str]:
+def below(tasks: Mapping[AskId, TaskView], i: AskId) -> set[AskId]:
     """i から子と続きでたどって届くタスクの集まり（i 自身は、輪で戻ってこなければ入らない）。"""
-    seen, stack = set(), list(tasks[i]["children"] + tasks[i]["follows"])
+    seen, stack = set[AskId](), list(tasks[i]["children"] + tasks[i]["follows"])
     while stack:
         j = stack.pop()
         if j in seen or j not in tasks:
@@ -272,12 +273,12 @@ class Held(unittest.TestCase):
     """閉じていないリマインダーを持つ完了のタスクは、--todo で開いていて、--board で作業中（設計 6 の 4・5）。リマインダーを閉じると両方とも閉じる。"""
 
     def test_an_open_reminder_keeps_a_done_task_open_on_both(self) -> None:
-        a, d = tid(1), "20261202-000001-000001"
+        a, d = AskId(tid(1)), AskId("20261202-000001-000001")
         rows = ledger.merge([{"id": a, "kind": "ask", "at": 1.0, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
                               "to": {"company": "co", "name": "担当", "path": "/co/d"}, "file": None},
-                             {"id": d, "kind": "deliver", "ask": a, "at": 2.0, "status": "sent", "holders": [{"holder": "r1", "ask": "r1"}]}])
+                             {"id": d, "kind": "deliver", "ask": a, "at": 2.0, "status": "sent", "holders": [{"holder": "r1", "ask": AskId("r1")}]}])
         for closed, want in ((None, (True, V.WORKING)), (3.0, (False, V.COMPLETED))):
-            view = ledger.build(rows, reminders={"r1": {"id": "r1", "text": "見る", "holder": None, "on": None, "after": [], "created": None,
+            view = ledger.build(rows, reminders={AskId("r1"): {"id": AskId("r1"), "text": "見る", "holder": None, "on": None, "after": [], "created": None,
                                                   "reminded": None, "closed": closed}})
             own = V.states(rows, view)
             self.assertEqual((view["tasks"][a]["state"], view["tasks"][a]["open"], own[a]), ("done", *want))
@@ -288,7 +289,7 @@ class Held(unittest.TestCase):
         self.assertEqual(questions.heaviest(["P2", "P1", "P2"]), "P1")
         self.assertEqual(questions.heaviest(["P1", "P0", "P2"]), "P0")
         self.assertEqual(questions.heaviest([]), "P2")
-        a, d = tid(1), "20261202-000001-000001"
+        a, d = AskId(tid(1)), AskId("20261202-000001-000001")
         rows = ledger.merge([{"id": a, "kind": "ask", "at": 1.0, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
                               "to": {"company": "co", "name": "担当", "path": "/co/d"}, "file": None},
                              {"id": d, "kind": "deliver", "ask": a, "at": 2.0, "status": "sent",

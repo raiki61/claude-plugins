@@ -23,6 +23,7 @@ import re
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from collections.abc import Iterable, Mapping
     from companytypes import Skill, Start
     from taskcore.viewtypes import LogRow
@@ -90,7 +91,7 @@ def body(name: str, by: str, text: str) -> str:
     return f"会社の形の受け持ち「{name}」の起動方法（[skills.start]）で、{by}が出したタスクです。\n\n{text.strip()}\n"
 
 
-def branch(skill: Skill, ask_id: str) -> str:
+def branch(skill: Skill, ask_id: AskId) -> str:
     """起動した部署のブランチ（work/<受け持ちの id を英小文字にし、英数字でない字を - にした物、無ければ start>-<タスク番号の末尾 6 字>）。"""
     slug = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", (skill.get("id") or "").lower())).strip("-") or "start"
     return f"work/{slug}-{ask_id[-6:]}"

@@ -9,6 +9,7 @@ import os
 import tempfile
 import unittest
 
+from taskcore.ids import AskId, SessionId
 from taskcore.logs import InboxDir
 from deptattrs import Attrs
 import boardsettle
@@ -47,24 +48,24 @@ class OwnerOpen(unittest.TestCase):
         self.now = 1000.0
         self.ports = BarePorts(git=self.g, now=self.now)
 
-    def deliver_to(self, inbox: InboxDir, did: str, place: str, ask_id: str | None = None) -> list[str]:
+    def deliver_to(self, inbox: InboxDir, did: str, place: str, ask_id: AskId | None = None) -> list[str]:
         """--deliver が書くのと同じ形の結果報告の行を inbox に書き、作業場が部署なら書いた先を控える（deliver_close.sent_to）。"""
         path = deliver.put(inbox, f"{did}-deliver.md", summary(QUESTION))
-        deliver.log(inbox, {"id": did, "kind": "deliver", "ask": ask_id, "at": self.now, "status": "sent", "from": {"name": "設計", "place": place},
+        deliver.log(inbox, {"id": AskId(did), "kind": "deliver", "ask": ask_id, "at": self.now, "status": "sent", "from": {"name": "設計", "place": place},
                             "to": {"name": "相談"}, "file": path, "holders": [{"holder": OWNER_KEYS["owner:choose"], "ask": None}]})
         return deliver_close.sent_to(deliver_close.Dept(self.ports, place, self.g.common_dir(place), Attrs.of(self.g.worktree_attrs(place))), inbox)
 
     def note(self, sid: str = SID) -> str | None:
-        return roleopen.owner_open({"session_id": sid}, self.dept, Attrs.of(self.g.worktree_attrs(self.dept)), "RUN", git=self.g)
+        return roleopen.owner_open({"session_id": SessionId(sid)}, self.dept, Attrs.of(self.g.worktree_attrs(self.dept)), "RUN", git=self.g)
 
     def settle(self, target: str) -> int:
         a = argparse.Namespace(settle=[target], before=None, text="持ち主が A と答えた", dry_run=False, copies=False, answer=False, config=None)
-        with swap(chat, "session_of", chat.session_of)(lambda env: SID), contextlib.redirect_stdout(io.StringIO()):
+        with swap(chat, "session_of", chat.session_of)(lambda env: SessionId(SID)), contextlib.redirect_stdout(io.StringIO()):
             return boardsettle.settle(a, self.ports, self.dept)
 
     def test_delivery_to_another_company_without_ask_is_listed_and_settled_here(self) -> None:
         """依頼の無い結果報告を、作業場の会社のログからたどれない受信箱に書いても、部署の会話に問いが添えられ、その作業場の --settle で閉じる。"""
-        did = "20261206-075041-280b7e"
+        did = AskId("20261206-075041-280b7e")
         self.assertEqual(self.deliver_to(self.other, did, self.dept), [])
         got = self.note()
         self.assertIsNotNone(got)
@@ -76,7 +77,7 @@ class OwnerOpen(unittest.TestCase):
 
     def test_a_question_closed_through_its_copy_in_another_company_is_no_longer_listed(self) -> None:
         """依頼元が問いを上へ返した写し（of）はほかの会社の受信箱に在る。部署のログからそこをたどらなくても、写しを閉じれば元にも印が付き、添えなくなる。"""
-        did, up = "20261206-075041-280b7e", "20261206-080000-0c0c0c"
+        did, up = AskId("20261206-075041-280b7e"), AskId("20261206-080000-0c0c0c")
         own = ledger.inbox_of(given(self.common))
         os.makedirs(own, exist_ok=True)
         self.deliver_to(own, did, self.dept)
@@ -114,7 +115,7 @@ class OwnerOpen(unittest.TestCase):
         self.assertIsNone(self.note())
         elsewhere = os.path.join(self.tmp, "elsewhere")
         os.makedirs(elsewhere)
-        deliver.log(self.other, {"id": "20261206-090000-444444", "kind": "deliver", "ask": None, "at": self.now, "from": {"place": elsewhere},
+        deliver.log(self.other, {"id": AskId("20261206-090000-444444"), "kind": "deliver", "ask": None, "at": self.now, "from": {"place": elsewhere},
                                  "file": deliver.put(self.other, "x-deliver.md", summary(QUESTION)),
                                  "holders": [{"holder": OWNER_KEYS["owner:choose"], "ask": None}]})
         provision.mark(self.dept, self.g.source, {deliver.DELIVERED_TO: f'["{self.other}"]'}, self.g)

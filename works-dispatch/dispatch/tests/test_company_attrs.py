@@ -9,6 +9,7 @@ import socket
 import typing
 import unittest
 import urllib.parse
+from taskcore.ids import AskId, PaneId
 from .gitworld import git, make_world
 import gitx
 import herdr as real_herdr
@@ -34,13 +35,13 @@ class OpenAsks(unittest.TestCase):
         import deliver_legacy
         from nodes import deliver
         def ask(i: str) -> LogRow:
-            return {"kind": "ask", "id": i, "status": "queued", "to": {"company": "co", "name": "調べ"}}
-        records: list[LogRow] = [ask("a1"), ask("a2"), ask("a3"), ask("a4"), ask("a5"), ask("a6"), {"kind": "ask", "id": "a7", "status": "failed"},
-                   {"kind": "deliver", "id": "d1", "ask": "a1", "status": "sent"},
-                   {"kind": "deliver", "id": "a2", "to": "co/段取り"},   # 依頼元の待ち受けへの知らせ
-                   {"kind": "forwarded", "id": "a3"}, {"kind": "withdrawn", "id": "a4"},
-                   {"kind": "deliver", "id": "d5", "ask": "a5", "status": "failed"},   # 知らせられなかった結果報告は閉じない
-                   {"kind": "deliver", "id": "d6", "ask": "a6", "status": "sent", "for": "x"}]   # --for の返しは今のタスクを閉じない
+            return {"kind": "ask", "id": AskId(i), "status": "queued", "to": {"company": "co", "name": "調べ"}}
+        records: list[LogRow] = [ask("a1"), ask("a2"), ask("a3"), ask("a4"), ask("a5"), ask("a6"), {"kind": "ask", "id": AskId("a7"), "status": "failed"},
+                   {"kind": "deliver", "id": AskId("d1"), "ask": AskId("a1"), "status": "sent"},
+                   {"kind": "deliver", "id": AskId("a2"), "to": "co/段取り"},   # 依頼元の待ち受けへの知らせ
+                   {"kind": "forwarded", "id": AskId("a3")}, {"kind": "withdrawn", "id": AskId("a4")},
+                   {"kind": "deliver", "id": AskId("d5"), "ask": AskId("a5"), "status": "failed"},   # 知らせられなかった結果報告は閉じない
+                   {"kind": "deliver", "id": AskId("d6"), "ask": AskId("a6"), "status": "sent", "for": "x"}]   # --for の返しは今のタスクを閉じない
         self.assertEqual([r["id"] for r in deliver.open_asks(records)], ["a5", "a6"])
         f = pathlib.Path(scratch(), "q-ask.md")
         f.write_text("段取りが回した: 割り振りが止まっている\n\n---\n\n前提が違う、と思ったら返して。\n\n## 困りごと\n本文\n", encoding="utf-8")
@@ -64,7 +65,7 @@ class OpenAsks(unittest.TestCase):
         from nodes import deliver
         inbox = scratch_inbox()
         place = scratch_place()
-        deliver.log(inbox, {"kind": "ask", "id": "a1", "status": "sent", "at": 1, "from": {"name": "段取り"},
+        deliver.log(inbox, {"kind": "ask", "id": AskId("a1"), "status": "sent", "at": 1, "from": {"name": "段取り"},
                             "to": {"company": "co", "name": "調べ", "path": place}, "file": "/無い"})
         first = company_of("co", "/co")
         first["inbox"] = None
@@ -83,9 +84,9 @@ class OpenAsks(unittest.TestCase):
     def test_an_ask_moved_by_a_handover_shows_the_successor(self) -> None:
         from nodes import deliver, handover
         inbox, heir = scratch_inbox(), scratch()
-        deliver.log(inbox, {"kind": "ask", "id": "a1", "status": "queued", "at": 1, "from": {"name": "段取り"},
+        deliver.log(inbox, {"kind": "ask", "id": AskId("a1"), "status": "queued", "at": 1, "from": {"name": "段取り"},
                             "to": {"company": "co", "name": "調べ", "path": "/畳んだ"}, "file": "/無い"})
-        deliver.log(inbox, handover.inherited("a1", {"company": "co", "name": "作業", "path": heir}, "h1", 2))
+        deliver.log(inbox, handover.inherited(AskId("a1"), {"company": "co", "name": "作業", "path": heir}, "h1", 2))
         company = company_of("co", "/co", department(heir))
         company["inbox"] = inbox
         treeasks.asks_of([company])
@@ -98,9 +99,9 @@ class OpenAsks(unittest.TestCase):
         tries: tuple[tuple[int, AskStatus, RowParty], ...] = ((1, "queued", {"company": "co", "name": "調べ", "path": place}),
                                                        (2, "failed", {"company": "co2", "name": "作業", "path": None}))
         for at, status, to in tries:
-            deliver.log(inbox, {"kind": "ask", "id": "a1", "status": status, "at": at, "from": {"name": "段取り"}, "to": to, "file": "/無い"})
-        self.assertEqual([r["at"] for r in deliver.open_asks(deliver.records(inbox), held={"a1"})], [1])
-        self.assertEqual([r["at"] for r in deliver.open_asks(deliver.records(inbox)[1:], held={"a1"})], [2])   # 最初の頼みの failed は、受けていれば数える
+            deliver.log(inbox, {"kind": "ask", "id": AskId("a1"), "status": status, "at": at, "from": {"name": "段取り"}, "to": to, "file": "/無い"})
+        self.assertEqual([r["at"] for r in deliver.open_asks(deliver.records(inbox), held={AskId("a1")})], [1])
+        self.assertEqual([r["at"] for r in deliver.open_asks(deliver.records(inbox)[1:], held={AskId("a1")})], [2])   # 最初の頼みの failed は、受けていれば数える
 
 
 class Attrs(unittest.TestCase):
@@ -214,7 +215,7 @@ class HerdrPorts(unittest.TestCase):
 
     def test_metadata_sets_and_clears_in_one_call(self) -> None:
         run = FakeRunner("")
-        real_herdr.report_pane_metadata("p", "company", real_herdr.PaneFace("調べ役", None, {"role": "調べ役"}, ["boss"]), runner=run)
+        real_herdr.report_pane_metadata(PaneId("p"), "company", real_herdr.PaneFace("調べ役", None, {"role": "調べ役"}, ["boss"]), runner=run)
         self.assertEqual(run.calls, [["herdr", "pane", "report-metadata", "p", "--source", "company", "--display-agent", "調べ役",
                                       "--clear-title", "--token", "role=調べ役", "--clear-token", "boss"]])
 
@@ -225,9 +226,9 @@ class HerdrPorts(unittest.TestCase):
                                       "--token", "kind=always · new", "--clear-token", "old"]])
 
     def test_read_returns_the_screen_text(self) -> None:
-        self.assertEqual(real_herdr.read("p", 3, runner=FakeRunner("a\nb\n")), "a\nb\n")
+        self.assertEqual(real_herdr.read(PaneId("p"), 3, runner=FakeRunner("a\nb\n")), "a\nb\n")
         with self.assertRaises(real_herdr.Error):
-            real_herdr.read("p", 3, runner=FakeRunner("", rc=1))
+            real_herdr.read(PaneId("p"), 3, runner=FakeRunner("", rc=1))
 
 
 class Info(unittest.TestCase):

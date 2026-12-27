@@ -7,6 +7,7 @@ import pathlib
 import typing
 import unittest
 
+from taskcore.ids import SessionId
 from .portstubs import swap
 from . import fakegit
 from .dispatch_cases import FakePorts, pr
@@ -198,7 +199,7 @@ class LifecycleTidy(LifecycleWorld):
                 if case == "typing":
                     ports.term.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
                 if case == "other":
-                    ports.agents = list(ports.agents) + [{"sessionId": "s-other", "cwd": path, "status": "idle"}]
+                    ports.agents = list(ports.agents) + [{"sessionId": SessionId("s-other"), "cwd": path, "status": "idle"}]
                 if case == "no_ids":
                     self.mark_pr(path, 5)
                     ports.agents = [{"cwd": path, "status": "idle"}]

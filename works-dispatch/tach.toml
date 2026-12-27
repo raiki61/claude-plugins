@@ -503,7 +503,7 @@ depends_on = ["deliver_front", "deliver_legacy", "nodes.deliver", "taskcore", "t
 
 [[modules]]
 path = "boardhttp"
-depends_on = ["api_core", "api_tokens", "installed"]
+depends_on = ["api_core", "api_tokens", "installed", "taskcore"]
 
 [[modules]]
 path = "boardsnap"
@@ -612,7 +612,7 @@ depends_on = ["cleankeep", "config", "deptattrs", "gitx", "health", "kit", "node
 # 段 8
 [[modules]]
 path = "rolesize"
-depends_on = ["deptattrs", "gitx", "nodes.role", "nodes.tree", "ports", "role_hook", "roleload", "installed"]
+depends_on = ["deptattrs", "gitx", "installed", "nodes.role", "nodes.tree", "ports", "role_hook", "roleload", "taskcore"]
 
 [[modules]]
 path = "autodesk"
@@ -759,8 +759,8 @@ depends_on = ["config", "deptattrs", "kit", "gitx", "nodes.deliver", "nodes.prov
 # --if-changed の判断）→ move（段 13。入口と 1 回分の流れ）。
 [[modules]]
 path = "movehold"
-depends_on = ["convos", "gitx", "kit", "movestop", "movetext", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "unstick",
-    "wakemark", "wakenames", "wakequeue"]
+depends_on = ["convos", "gitx", "kit", "movestop", "movetext", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.wake",
+    "ports", "taskcore", "unstick", "wakemark", "wakenames", "wakequeue"]
 
 [[modules]]
 path = "moverestart"

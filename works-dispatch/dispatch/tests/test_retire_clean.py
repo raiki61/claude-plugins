@@ -3,6 +3,7 @@ git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from __future__ import annotations
 
+from taskcore.ids import AskId, SessionId
 from deptattrs import Attrs
 from .retire_cases import RetireWorld
 import io
@@ -65,7 +66,7 @@ class RetireClean(RetireWorld):
         rc, out = self.main(self.src, "--clean")
         self.assertIn("残す（受けたタスクをまだ結果報告していない", out)
         provision.mark(self.place, self.src, {"delivered": "q1"}, self.g)
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "点検"}})
         rc, out = self.main(self.src, "--clean", "--apply")
         self.assertIn("残す（この部署が頼んだ返事がまだ来ていない", out)
@@ -76,7 +77,7 @@ class RetireClean(RetireWorld):
     def test_retire_folds_a_department_that_only_waits_for_a_reply_and_names_the_ask(self) -> None:
         # 窓口が返事を待たないと決めて打つ --retire は畳む。返事は受信箱に届き、--todo がタスク番号で追う（タスク番号 d70b23）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "点検"}})
         self.state = "done"
         rc, out = self.main(self.src, "--retire", "調べ")
@@ -88,7 +89,7 @@ class RetireClean(RetireWorld):
     LAND = '[land]\nmode = "ff-after-ci"\ncheck = "true"\n'
 
     def after(self, count: int = 0) -> str | None:
-        return stops.stop_after({"session_id": "s-dept"},
+        return stops.stop_after({"session_id": SessionId("s-dept")},
                                 stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.ports.gh, self.g),
                                 stops.SentBack(count), os.path.dirname(self.cfg))
 
@@ -110,7 +111,7 @@ class RetireClean(RetireWorld):
         self.assertIn("--land 調べ", row)
         self.assertIn("--retire 調べ", row)
         # 入れてほしいと頼んだら、返事を待つ間は差し戻さず、--clean は回答待ちと出す
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 1,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "sent", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "src", "name": "desk"}})
         self.assertIsNone(self.after())
         self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c1"]))
@@ -132,9 +133,9 @@ class RetireClean(RetireWorld):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")
         dept: RowParty = {"name": "調べ", "place": self.place}
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 1, "cause": "q1", "from": dept, "to": {"name": "段取り"}})
-        deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "sent", "at": 2, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 3, "holders": [{"holder": "c2", "ask": "c2"}]})
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "sent", "at": 1, "cause": AskId("q1"), "from": dept, "to": {"name": "段取り"}})
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c2"), "status": "sent", "at": 2, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d1"), "ask": AskId("c1"), "status": "sent", "at": 3, "holders": [{"holder": "c2", "ask": AskId("c2")}]})
         self.assertIsNone(self.after())
         self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("handed", ["c1"]))
         row = self.clean_row()   # 預けたタスク番号と、追う手（--todo）と、入れる手を出す
@@ -142,23 +143,23 @@ class RetireClean(RetireWorld):
         self.assertIn("タスク番号 c1", row)
         self.assertIn("--todo", row)
         self.assertIn("--land 調べ", row)
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "c2", "status": "sent", "at": 4})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d2"), "ask": AskId("c2"), "status": "sent", "at": 4})
         self.assertIn("--land '調べ'", given(self.after()))
         # 預け先として数えるのは、今のタスク（q1）を受けてから出したタスクだけ（前のタスクの子や、ほかの部署のタスクを担当者に書いても外れない）
-        deliver.log(self.inbox, {"kind": "ask", "id": "c3", "status": "sent", "at": 5, "cause": "q0", "from": dept, "to": {"name": "段取り"}})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d3", "ask": "c3", "status": "sent", "at": 6, "holders": [{"holder": "c4", "ask": "c4"}]})
-        deliver.log(self.inbox, {"kind": "ask", "id": "c4", "status": "sent", "at": 5, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c3"), "status": "sent", "at": 5, "cause": AskId("q0"), "from": dept, "to": {"name": "段取り"}})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d3"), "ask": AskId("c3"), "status": "sent", "at": 6, "holders": [{"holder": "c4", "ask": AskId("c4")}]})
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c4"), "status": "sent", "at": 5, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
         self.assertIn("--land '調べ'", given(self.after()))
 
     def asked(self, ask_id: str, at: float, by: str | None = None, to: str = "段取り") -> None:
         """by（省けばこの場の部署）が to に頼んだタスクの行をログに置く（結果報告の後の --ask と同じく、親のタスク cause は書かない）。"""
-        deliver.log(self.inbox, {"kind": "ask", "id": ask_id, "status": "sent", "at": at, "cause": None,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId(ask_id), "status": "sent", "at": at, "cause": None,
                                  "from": {"name": by} if by else {"name": self.DEPT, "place": self.place}, "to": {"name": to}})
 
     def answered(self, ask_id: str, at: float, *holders: str) -> None:
         """タスク ask_id の結果報告の行をログに置く。holders は、未解決の質問の担当者に書いたタスク番号。"""
-        deliver.log(self.inbox, {"kind": "deliver", "id": f"d-{ask_id}", "ask": ask_id, "status": "sent", "at": at,
-                                 **({"holders": [{"holder": x, "ask": x} for x in holders]} if holders else {})})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId(f"d-{ask_id}"), "ask": AskId(ask_id), "status": "sent", "at": at,
+                                 **({"holders": [{"holder": x, "ask": AskId(x)} for x in holders]} if holders else {})})
 
     def sent_back(self) -> str | None:
         """部署のターンの終わりに、Stop のフックが差し戻す文（差し戻さなければ None）。"""
@@ -176,7 +177,7 @@ class RetireClean(RetireWorld):
         self.g.commit(self.place, {}, "x")
         self.asked("c0", 1)   # 結果報告の前に出したタスクは、入れるのを頼んだ物と数えない
         self.answered("c0", 2)
-        deliver.log(boss, {"kind": "deliver", "id": "dq", "ask": "q1", "status": "sent", "at": 3, "to": {"name": "依頼元"}})
+        deliver.log(boss, {"kind": "deliver", "id": AskId("dq"), "ask": AskId("q1"), "status": "sent", "at": 3, "to": {"name": "依頼元"}})
         got = [self.sent_back() for _ in range(deliver.STOP_LIMIT + 1)]
         self.assertEqual([x is not None for x in got], [True] * deliver.STOP_LIMIT + [False], got)
         self.assertIn("--land '調べ'", given(got[0]))
@@ -228,16 +229,16 @@ class RetireClean(RetireWorld):
         self.assertIn("q1", given(got))
         self.assertNotIn("--land", given(got))
         self.assertIsNone(self.after(count=deliver.STOP_LIMIT))
-        self.assertIsNone(stops.stop_after({"session_id": "other"}, stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.ports.gh, self.g),
+        self.assertIsNone(stops.stop_after({"session_id": SessionId("other")}, stops.Site(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.ports.gh, self.g),
                                            stops.SentBack(0), os.path.dirname(self.cfg)))   # 同じ作業場の別の会話
-        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": AskId("q2"), "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
         wakequeue.pull(wakequeue.queued(self.inbox, self.g.admin_dir(self.place))[0])
         provision.mark(self.place, self.src, {wakenames.FINISHED: "s-dept"}, self.g)
         self.assertIsNone(self.after())
         provision.mark(self.place, self.src, {wakenames.FINISHED: None, "lifecycle": "persistent"}, self.g)
         self.assertIsNone(self.after())   # always の部署は畳まない
-        self.assertIsNone(stops.stop_after({"session_id": "s-desk"}, stops.Site(self.src, Attrs.of({"role": "窓口", "name": "desk", "ask": "q1",
+        self.assertIsNone(stops.stop_after({"session_id": SessionId("s-desk")}, stops.Site(self.src, Attrs.of({"role": "窓口", "name": "desk", "ask": "q1",
                                                                                 "delivered": "q1"}), self.ports.gh, self.g), stops.SentBack(0),
                                            os.path.dirname(self.cfg)))
 

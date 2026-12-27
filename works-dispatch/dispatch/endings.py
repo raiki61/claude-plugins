@@ -24,6 +24,7 @@ import wakestate
 from nodes import deliver, provision
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from gitcore import GitDir
     import argparse
     from collections.abc import Mapping
@@ -154,7 +155,7 @@ def _never_folds(attrs: deptattrs.Attrs, common: str | None, place: GitDir | Non
     return None
 
 
-def _done_talk_id(attrs: deptattrs.Attrs, ports: Ports) -> str | None:
+def _done_talk_id(attrs: deptattrs.Attrs, ports: Ports) -> SessionId | None:
     """部署の会話の id。属性に無く、打った会話が部署の裏の会話とも確かめられなければ、止めた行を出して None。決め方は roster.attrs_talk に
     打った会話の環境変数だけを渡す（属性の id、無ければ打った会話の短い id が属性の company.job と同じときのその会話の id）。属性は
     --done の印と一緒に書く（finish_here）。"""

@@ -10,6 +10,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from depttypes import PlaceStatus, SendWord, StartWord
     from porttypes import OpenKind, TalkState, TalkStatus
     from typing_extensions import ReadOnly
@@ -91,7 +92,7 @@ class SessionRow(typing.TypedDict):
     """開いている会話の 1 行（nodes/sessions.py の collect）。started は起動した Unix 時刻。"""
 
     account: str
-    session_id: str | None
+    session_id: SessionId | None
     cwd: str | None
     status: TalkStatus | TalkState | None
     started: float | None

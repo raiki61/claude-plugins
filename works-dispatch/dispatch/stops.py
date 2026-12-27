@@ -60,7 +60,7 @@ def stalled(attrs: deptattrs.Attrs, settings_dir: str, company_of: CompanyOf | N
 def read_sent_back(payload: Payload, key: str | None, tmp_dir: str | None) -> tuple[str, int]:
     """この会話・key（タスク番号）で差し戻した数の控えの (置き場, 数)。読めなければ数は 0。"""
     from nodes import deliver
-    path = deliver.stop_count_path(tmp_dir or tempfile.gettempdir(), payload.get("session_id") or "-", key)
+    path = deliver.stop_count_path(tmp_dir or tempfile.gettempdir(), payload.get("session_id"), key)
     try:
         return path, int(pathlib.Path(path).read_text(encoding="utf-8").strip() or 0)
     except (OSError, ValueError):

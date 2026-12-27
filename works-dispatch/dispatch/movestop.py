@@ -37,6 +37,7 @@ import windows  # noqa: E402
 from nodes import deliver, keys, launch, provision  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import JobId, PaneId, SessionId, TalkId
     from taskcore.logs import InboxDir
     from collections.abc import Iterable, Mapping
 
@@ -123,16 +124,16 @@ class _Talk:
 
     if typing.TYPE_CHECKING:   # 実行時にも置くと、DeskTalk の同じ名前のフィールドの既定の値になる
         @property
-        def pane(self) -> str | None: ...
+        def pane(self) -> PaneId | None: ...
 
         @property
-        def job(self) -> str | None: ...
+        def job(self) -> TalkId | None: ...
 
     @property
     def _command(self) -> str | None:
         return self.account.command if self.account else None
 
-    def way_back(self, exited: bool, sid: str | None, fallback: str = chat.COMMAND) -> str:
+    def way_back(self, exited: bool, sid: SessionId | None, fallback: str = chat.COMMAND) -> str:
         """終えた会話へ戻るコマンド。/exit で終えた会話（exited）は --resume <sid>、止めた裏の会話は attach（裏の会話は止めても記録が残り、
         前の続きから戻る）。fallback は、前のアカウントが分からないときに --resume を付けるコマンド。"""
         if exited:
@@ -185,7 +186,7 @@ class _Talk:
             return 1, f"{kind}の窓 {pane} を読めない（{e}）"
         return (wakenames.NOT_NOW, held) if held else None
 
-    def _held(self, pane: str, act: str, idle: IdleWait | None) -> str | None:
+    def _held(self, pane: PaneId, act: str, idle: IdleWait | None) -> str | None:
         """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、機械が打って
         送られずに残ったコマンド〔wakenames.own_typed〕は数えない）が在れば、今は止めない訳（act は、しない事の字）。ほかは None。
         窓を読めなければ term.Error。idle は、会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）。herdr は裏の処理が動く間、
@@ -206,11 +207,11 @@ class DeptTalk(_Talk):
     """部署の裏の会話。pane は部署の窓（作業場の初めのペイン。無ければ None）。"""
 
     @property
-    def pane(self) -> str | None:
+    def pane(self) -> PaneId | None:
         return next((p["pane_id"] for p in self.target.dept["panes"]), None)
 
     @property
-    def job(self) -> str | None:
+    def job(self) -> TalkId | None:
         return self.target.attrs.job or self.target.attrs.session
 
     def idle(self) -> IdleWait | None:
@@ -306,7 +307,7 @@ class DeptTalk(_Talk):
         return "戻す窓か会話の id が無い"
 
 
-def _own_talk(dept: Department, pane: str, commands: Iterable[str]) -> bool:
+def _own_talk(dept: Department, pane: PaneId, commands: Iterable[str]) -> bool:
     """窓の前で動く会話が、部署自身の会話か（herdr がそのペインに見る会話の id か、前で動くコマンドの語〔`--resume=<id>` の形は = の後〕が、
     属性の会話の id か短い id と同じ）。字の一部が重なるだけでは見なさない。ほかの会話（持ち主が窓で開いた別の会話など）は終えない。"""
     ids = {x for x in (dept["attrs"].session, dept["attrs"].job) if x}
@@ -319,8 +320,8 @@ def _own_talk(dept: Department, pane: str, commands: Iterable[str]) -> bool:
 class DeskTalk(_Talk):
     """本社の窓口の会話。job は裏の会話（attach の画面で窓に映す）ならその短い id（手前の会話か、一覧に見えなければ None）、pane は会話の居る
     ペイン（分からなければ None）。find_desk が探して作り、target の属性の会話の id（company.session）は、空なら一覧から補ってある。"""
-    job: str | None
-    pane: str | None
+    job: JobId | None
+    pane: PaneId | None
 
     def cannot_end(self) -> str | None:
         """窓口の会話を終えに行けない訳（居るペインか、終えた後に戻る会話の id が分からない）。行けるなら None。"""
@@ -369,7 +370,7 @@ def find_desk(target: Target, account: config.Account | None, ports: Ports) -> D
     return DeskTalk(known, account, ports, job, _desk_pane(known.dept, ports, job))
 
 
-def _desk_ids(attrs: deptattrs.Attrs, account: config.Account | None, ports: Ports) -> tuple[str | None, str | None]:
+def _desk_ids(attrs: deptattrs.Attrs, account: config.Account | None, ports: Ports) -> tuple[SessionId | None, JobId | None]:
     """窓口の会話の (会話の id, 裏の会話ならその短い id)。分からない物は None。会話の id は属性 company.session で、空なら、--desk が書いた会話の
     処理（company.pid）の会話を一覧から引く。属性 company.job は、手前で開き直した後も前の値のまま残りうるので見ない。"""
     try:
@@ -380,7 +381,7 @@ def _desk_ids(attrs: deptattrs.Attrs, account: config.Account | None, ports: Por
     return session, next((chat.attach_id(s) for s in items if s.get("kind") == "background" and chat.same_talk(s, (session,))), None)
 
 
-def _desk_pane(dept: Department, ports: Ports, job: str | None) -> str | None:
+def _desk_pane(dept: Department, ports: Ports, job: JobId | None) -> PaneId | None:
     """窓口の会話の居るペイン。--desk が書いた会話の処理（company.pid）か、その裏の会話 job を開いた attach（窓の前に居るのは attach の処理で、
     company.pid の処理は裏に居る）が前に居るペイン（windows.holds_talk）を先に見て、無ければ herdr の
     会話の印（agent_session）が属性の会話の id（company.session）のペイン。印は、そのペインで前に動いた会話の id のまま残ることがある

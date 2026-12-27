@@ -42,6 +42,7 @@ import shaperole
 from nodes import deliver, role, start, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -146,7 +147,7 @@ class _Start:
     dept は立てる（か積む先の）部署の名前、boss は依頼元の属性、report_to は結果報告を返す先の名前。"""
     by: str
     body: str
-    ask_id: str
+    ask_id: AskId
     dept: str
     boss: dict[str, str | None]
     report_to: str

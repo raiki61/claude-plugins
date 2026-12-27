@@ -27,6 +27,7 @@ from ports import chat, term
 from taskcore import ledger, logrow
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from gitcore import GitDir
     import todo
     from asktypes import StartDept
@@ -208,7 +209,7 @@ def _withdraw_stray(a: argparse.Namespace, ports: Ports, cwd: str, companies: Se
         return _close_stray(a, ports, cwd, logs, notes)
 
 
-def _not_open(logs: todo.Logs, i: str) -> str | None:
+def _not_open(logs: todo.Logs, i: AskId) -> str | None:
     """ログ logs の射影で、タスク i が開いていなければ、中止できない訳の行。開いていれば None。"""
     t = ledger.build(logs.rows)["tasks"].get(i)
     if t is None:

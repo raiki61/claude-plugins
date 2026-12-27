@@ -21,6 +21,7 @@ from taskcore import logrow
 from nodes import deliver, handover as ho, provision, wake
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     from collections.abc import Sequence
@@ -77,11 +78,11 @@ class Heir:
 class Begun:
     """始めた引き継ぎ: 番号（id）と、始めた時に決めてログの started の行に書いた物 — 前の宛先の並び（names）・前の部署が読んだ所（pos。
     分からなければ None）・その時のログの終わり（end）・順番待ちに在ったタスク番号（queue）。打ち直した続きも、同じ値で手順を回す。"""
-    id: str
+    id: AskId
     names: list[str]
     pos: int | None
     end: int
-    queue: list[str]
+    queue: list[AskId]
 
     @classmethod
     def of(cls, row: LogRow) -> Begun:
@@ -137,7 +138,7 @@ class Steps:
                 + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"]
         return None
 
-    def _log_inherited(self, task: str, boss_inbox: InboxDir | None, records: Sequence[LogRow]) -> None:
+    def _log_inherited(self, task: AskId, boss_inbox: InboxDir | None, records: Sequence[LogRow]) -> None:
         """タスク task の宛先が後継に替わった行を、依頼元の会社（boss_inbox）と後継の会社の受信箱のログに足す（--take と同じ 2 か所。依頼元の
         会社の待ち受けは自分の受信箱だけで回答待ちの輪を見る）。もう書いたかは後継の会社のログ records で見るので、そちらを後に書く。"""
         hid, heir = self.begun.id, self.heir

@@ -15,6 +15,7 @@ import deptattrs
 from kit import filex
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
 
@@ -62,7 +63,7 @@ HANDED_OVER = "WORKS_DISPATCH_WAKE_FROM"   # 環境変数: 前の版の待ち受
 TYPED = "typed"
 
 
-def typed_mark(session: str | None, text: str) -> str:
+def typed_mark(session: SessionId | None, text: str) -> str:
     """属性 TYPED に書く値: 会話 session の窓に、機械が text を打った控え（JSON の {"session", "text"}）。"""
     return json.dumps({"session": session, "text": text}, ensure_ascii=False)
 
@@ -78,7 +79,7 @@ def _typed_of(attrs: deptattrs.Attrs) -> tuple[typing.Any, str]:
     return mark.get("session"), " ".join(str(mark.get("text") or "").split())
 
 
-def own_typed(box: str | None, attrs: deptattrs.Attrs, session: str | None = None) -> str | None:
+def own_typed(box: str | None, attrs: deptattrs.Attrs, session: SessionId | None = None) -> str | None:
     """窓の入力フィールドの字 box（chat.typed）が、機械が打って送られずに残ったコマンドなら、その打った字。ほかは None。
     機械の物と見るのは、字が属性 TYPED の控えの字だけ（後ろに Claude Code の引数の候補の [..] が付いてもよい。候補は薄字〔SGR 2〕で
     描かれず、typed が除けない）で、控えの会話の id がその会話（session。省けば属性の会話 company.session）のときだけ。ほかの字

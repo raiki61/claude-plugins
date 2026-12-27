@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import Lease, PublicTask
 
 
@@ -84,7 +85,7 @@ class EntryOut(typing.TypedDict, total=False):
 
     rc: int
     said: str
-    id: str
+    id: AskId
     status: str
     closed: int
     already: bool
@@ -137,7 +138,7 @@ class Reserved(typing.TypedDict, total=False):
     at: float
     state: str
     pid: int
-    held: str | None
+    held: AskId | None
     said: str | None
     done_at: float
     task: str
@@ -157,7 +158,7 @@ class TokenEntry(typing.TypedDict):
 class ClaimStamp(typing.TypedDict):
     """部署の属性 company.claim の値（JSON）。部署が取ったタスク・取り手の名前の全体・fence・期限（taskclaim.py が書いて読む）。"""
 
-    ask: str
+    ask: AskId
     claimant: str
     fence: int
     until: float

@@ -11,6 +11,7 @@ import subprocess
 import typing
 import unittest
 
+from taskcore.ids import JobId, PaneId, SessionId
 import claudex
 import movelaunch
 import movestop
@@ -57,12 +58,12 @@ class MoveFront(MoveWorld):
         seen, task = self.fake_task()
         with swap_start(task):
             wakestate.waiting_note(self.inbox, place,
-                                   wakestate.EndedTurn("s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE + 1, log))
+                                   wakestate.EndedTurn(SessionId("s-dept"), None, ["b1"], self.ports.now() - wakestate.STOP_GRACE + 1, log))
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
             self.assertEqual(rc, movelaunch.NOT_NOW, out)
             self.assertNotIn("/exit", self.typed_lines())
             wakestate.waiting_note(self.inbox, place,
-                                   wakestate.EndedTurn("s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE, log))
+                                   wakestate.EndedTurn(SessionId("s-dept"), None, ["b1"], self.ports.now() - wakestate.STOP_GRACE, log))
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
         self.assertEqual(rc, 0, out)
         self.assertIn("/exit", self.typed_lines())
@@ -72,10 +73,10 @@ class MoveFront(MoveWorld):
         # herdr は前のコマンドを 1 本の字（cmdline）で返すことがある。--resume=<id> の形も同じ会話
         attrs = {"session": "s-dept", "job": "d"}
         dept = department(attrs=attrs, panes=[dept_pane("P")])
-        self.assertTrue(movestop._own_talk(dept, "P", ["claude --resume s-dept"]))
-        self.assertTrue(movestop._own_talk(dept, "P", ["claude", "--resume=s-dept"]))
-        self.assertFalse(movestop._own_talk(dept, "P", ["claude --resume s-dept-2"]))
-        self.assertTrue(movestop._own_talk(department(attrs=attrs, panes=[dept_pane("P", agent_session="s-dept")]), "P", ["claude"]))
+        self.assertTrue(movestop._own_talk(dept, PaneId("P"), ["claude --resume s-dept"]))
+        self.assertTrue(movestop._own_talk(dept, PaneId("P"), ["claude", "--resume=s-dept"]))
+        self.assertFalse(movestop._own_talk(dept, PaneId("P"), ["claude --resume s-dept-2"]))
+        self.assertTrue(movestop._own_talk(department(attrs=attrs, panes=[dept_pane("P", agent_session="s-dept")]), PaneId("P"), ["claude"]))
 
     def test_the_departments_own_talk_is_not_ended_in_the_middle_of_a_turn(self) -> None:
         self.ports.term.front[self.window] = ["claude-a1", "--resume", "s-dept"]
@@ -151,7 +152,7 @@ class MoveRoute(MoveWorld):
         self.desk_world(pid="4242")
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
-                p["agent_session"] = "s-old"
+                p["agent_session"] = SessionId("s-old")
         self.ports.term.front_pid = {self.desk: 4242}
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 0, out)
@@ -181,11 +182,11 @@ class FrontNote(unittest.TestCase):
         return FrontTerm(front, agent, shell)
 
     def test_each_kind_of_front_gets_its_own_way_to_close(self) -> None:
-        self.assertIn("Ctrl+Z", launch.front_note("P", self.term(["claude", "attach", "d"], "claude")))
-        self.assertIn("/exit", launch.front_note("P", self.term(["claude", "--resume", "s"], "claude")))
-        note = launch.front_note("P", self.term(["vim", "a.txt"]))
+        self.assertIn("Ctrl+Z", launch.front_note(PaneId("P"), self.term(["claude", "attach", "d"], "claude")))
+        self.assertIn("/exit", launch.front_note(PaneId("P"), self.term(["claude", "--resume", "s"], "claude")))
+        note = launch.front_note(PaneId("P"), self.term(["vim", "a.txt"]))
         self.assertIn("会話でない物（vim・a.txt）", note)
-        self.assertEqual(launch.front_kind("P", self.term([], shell=True)), (launch.SHELL, []))
+        self.assertEqual(launch.front_kind(PaneId("P"), self.term([], shell=True)), (launch.SHELL, []))
 
 
 class StopSession(unittest.TestCase):
@@ -194,12 +195,12 @@ class StopSession(unittest.TestCase):
         for said in ("No job matching 'd'", "No session matching 'd'. Run 'claude agents' to list running sessions."):
             def runner(argv: Sequence[str], env: Mapping[str, str] | None = None, said: str = said) -> subprocess.CompletedProcess[str]:
                 return subprocess.CompletedProcess(argv, 1, "", said)
-            self.assertEqual(claudex.stop_session(None, "d", runner=runner, base_env={}), (True, said))
+            self.assertEqual(claudex.stop_session(None, JobId("d"), runner=runner, base_env={}), (True, said))
 
     def test_stop_reports_other_refusals(self) -> None:
         def runner(argv: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(argv, 1, "", "busy")
-        self.assertEqual(claudex.stop_session(None, "d", runner=runner, base_env={}), (False, "busy"))
+        self.assertEqual(claudex.stop_session(None, JobId("d"), runner=runner, base_env={}), (False, "busy"))
 
 
 if __name__ == "__main__":

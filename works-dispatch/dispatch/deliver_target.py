@@ -14,6 +14,7 @@ import gitx
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from collections.abc import Callable, Iterable, Sequence
     from asktypes import Target
     from companytypes import Company, Department, Skill
@@ -273,14 +274,14 @@ def desk_heir(company: Company) -> Department | None:
     return hits[0] if len(hits) == 1 else None
 
 
-def window(dept: SeenDept) -> str | None:
+def window(dept: SeenDept) -> PaneId | None:
     """部署の窓（会話の居るペイン）。無ければ None。"""
     return next((p["pane_id"] for p in dept["panes"] if p.get("agent")), None)
 
 
 # ---- 依頼元 ----
 
-def boss_session(attrs: deptattrs.Attrs, sessions: Sessions) -> tuple[str | None, Session | None]:
+def boss_session(attrs: deptattrs.Attrs, sessions: Sessions) -> tuple[SessionId | None, Session | None]:
     """依頼元の会話の (id, 一覧の 1 件か None)。sessions は アカウントの名 → 会話の並び。名前で引くのは、その名前の終わっていない
     会話が 1 つに決まるときだけ。一時停止したまま --resume で開き直した会話は、同じ id で古い処理と今の処理が並ぶので、今の処理
     （startedAt の新しい方）を 1 件とする。"""
@@ -291,7 +292,7 @@ def boss_session(attrs: deptattrs.Attrs, sessions: Sessions) -> tuple[str | None
         return sid, _latest(s for s in pool if s.get("sessionId") == sid)
     if not attrs.boss:
         return None, None
-    alive: dict[str | None, list[Session]] = {}
+    alive: dict[SessionId | None, list[Session]] = {}
     for s in pool:
         if s.get("name") == attrs.boss and not chat.finished(s):
             alive.setdefault(s.get("sessionId"), []).append(s)
@@ -307,7 +308,7 @@ def _same_place(pane: Pane, cwd: str | None) -> bool:
     return bool(cwd and here and filex.same(here, cwd))
 
 
-def _pane_of(sid: str, cwd: str | None, panes: Iterable[Pane], companies: Iterable[Company]) -> tuple[str, str] | None:
+def _pane_of(sid: SessionId, cwd: str | None, panes: Iterable[Pane], companies: Iterable[Company]) -> tuple[PaneId, str] | None:
     """会話 sid の居るペインと結び方の組。部署の窓が先、無ければ会話の印の付いたペインが 1 つに決まるとき。どちらも無ければ None。"""
     for c in companies:
         for d in c["departments"]:
@@ -317,7 +318,7 @@ def _pane_of(sid: str, cwd: str | None, panes: Iterable[Pane], companies: Iterab
     return (hits[0]["pane_id"], "会話の印") if len(hits) == 1 else None
 
 
-def boss_window(attrs: deptattrs.Attrs, sid: str | None, entry: Session | None, panes: Sequence[Pane], companies: Iterable[Company]) -> tuple[str, str] | tuple[None, str]:
+def boss_window(attrs: deptattrs.Attrs, sid: SessionId | None, entry: Session | None, panes: Sequence[Pane], companies: Iterable[Company]) -> tuple[PaneId, str] | tuple[None, str]:
     """依頼元の窓のペイン。(ペイン, 結び方) か (None, 訳)。"""
     cwd = entry.get("cwd") if entry else None
     got = _pane_of(sid, cwd, panes, companies) if sid else None

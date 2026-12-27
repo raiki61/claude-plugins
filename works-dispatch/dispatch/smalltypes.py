@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from plantypes import PlanRow
 
 
@@ -33,7 +34,7 @@ class ReviewAsked(typing.TypedDict):
     """部署に、PR の返していないスレッドを頼んだ控え（部署の属性から読んだ物。catchup_ask.review_of）。ask はタスク番号。"""
 
     at: float
-    ask: str | None
+    ask: AskId | None
 
 
 class OpenerAck(typing.TypedDict, total=False):

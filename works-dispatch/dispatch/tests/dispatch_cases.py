@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import typing
 
+from taskcore.ids import JobId, SessionId
 from . import fakegit
 from .gitworld import WorktreeHerdr, make_world
 import config
@@ -261,7 +262,7 @@ class FakePorts(wiring.Ports):
                 continue
             cwd = next((p["cwd"] for p in self.term.panes() if p["pane_id"] == w[1]), None) or ""
             sid = f"bg{i}"
-            row: Session = {"id": sid, "sessionId": f"{sid}-full", "name": words[words.index("--name") + 1], "cwd": cwd,
+            row: Session = {"id": JobId(sid), "sessionId": SessionId(f"{sid}-full"), "name": words[words.index("--name") + 1], "cwd": cwd,
                             "kind": "background", "startedAt": 10 ** 13 + i}   # 試験の場の会話より後に起きた
             stopped = {sid, f"{sid}-full"} & set(self.stopped)
             got.append({**row, "state": "stopped"} if stopped else odd_talk({**row, "state": "idle", "status": "idle"}))

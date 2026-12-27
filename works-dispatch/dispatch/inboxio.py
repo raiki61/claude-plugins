@@ -22,6 +22,7 @@ from taskcore.claim import NAME
 from taskcore.logs import LOG, WATCH_KINDS, WATCH_LOG
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from collections.abc import Collection
     from taskcore.viewtypes import LogRow, WatchRow
@@ -38,10 +39,10 @@ def digest(text: str | None) -> str:
     return hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()
 
 
-def new_id(now: float, rand: str | None = None) -> str:
+def new_id(now: float, rand: str | None = None) -> AskId:
     """タスク番号。時刻（UTC）と短い乱数。"""
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
-    return f"{stamp}-{rand or uuid.uuid4().hex[:6]}"
+    return typing.cast("AskId", f"{stamp}-{rand or uuid.uuid4().hex[:6]}")
 
 
 def put(inbox: InboxDir, name: str, text: str) -> str:

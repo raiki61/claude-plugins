@@ -9,6 +9,7 @@ import types
 import typing
 import unittest
 
+from taskcore.ids import AskId
 from taskcore.logs import InboxDir
 import taskclaim
 from deptattrs import Attrs
@@ -19,7 +20,7 @@ from .typed import given
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
 
-TID = "20261207-010203-abcdef"
+TID = AskId("20261207-010203-abcdef")
 GIT = types.SimpleNamespace(common_dir=lambda path: None)
 
 
@@ -40,7 +41,7 @@ class TaskClaim(unittest.TestCase):
         return taskclaim.Book([self.box], GIT, self.env, clock=lambda: self.now[0])
 
     def take(self, branch: str | None, ask_id: str = TID) -> taskclaim.Claimed:
-        return taskclaim.take(ask_id, self.src, branch, self.book())
+        return taskclaim.take(AskId(ask_id), self.src, branch, self.book())
 
     def stamp(self, branch: str | None) -> str:
         """branch の部署が取った印。取れなければ試験を赤にする。"""

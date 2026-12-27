@@ -6,6 +6,7 @@ import os
 import pathlib
 import typing
 import unittest
+from taskcore.ids import JobId, PaneId, SessionId
 from deptattrs import Attrs
 from . import schemacheck
 from .gitworld import git, make_world
@@ -103,10 +104,10 @@ class Build(unittest.TestCase):
                           lambda root: tree.blank())
 
     def test_departments_carry_attrs_session_state_and_window(self) -> None:
-        sessions: dict[str, list[Session]] = {"p2": [{"id": "a1", "sessionId": "s-a", "name": "調べ", "cwd": "/elsewhere", "kind": "background",
+        sessions: dict[str, list[Session]] = {"p2": [{"id": JobId("a1"), "sessionId": SessionId("s-a"), "name": "調べ", "cwd": "/elsewhere", "kind": "background",
                             "state": "blocked", "startedAt": 2}],
-                    "p1": [{"sessionId": "s-h", "name": "窓口", "cwd": "/s/r/sub", "kind": "interactive", "status": "busy"},
-                           {"id": "b1", "sessionId": "s-b", "name": "古い", "cwd": "/wt/r/b", "kind": "background",
+                    "p1": [{"sessionId": SessionId("s-h"), "name": "窓口", "cwd": "/s/r/sub", "kind": "interactive", "status": "busy"},
+                           {"id": JobId("b1"), "sessionId": SessionId("s-b"), "name": "古い", "cwd": "/wt/r/b", "kind": "background",
                             "state": "done", "startedAt": 1}]}
         panes = [pane("w2:p1", workspace_id="w2", cwd="/wt/r/a", agent="claude", label="調べ p2")]
         [c] = self.build(panes, sessions)
@@ -219,7 +220,7 @@ class Build(unittest.TestCase):
         self.assertFalse(tree.copied_from(Attrs.of({}), Attrs.of({"name": "調べ"})))
 
     def test_lines_show_the_tree(self) -> None:
-        sessions: dict[str, list[Session]] = {"p2": [{"id": "a1", "sessionId": "s-a", "cwd": "/wt/r/a", "kind": "background", "state": "working"}]}
+        sessions: dict[str, list[Session]] = {"p2": [{"id": JobId("a1"), "sessionId": SessionId("s-a"), "cwd": "/wt/r/a", "kind": "background", "state": "working"}]}
         text = "\n".join(treelines.lines(self.build((), sessions)))
         self.assertIn("r  /s/r  （会社の情報なし）", text)
         self.assertIn("  本社 main  会話なし", text)
@@ -313,7 +314,7 @@ class Sync(unittest.TestCase):
         self.assertEqual(notes, [])
 
     def test_same_label_is_not_renamed_and_missing_values_are_cleared(self) -> None:
-        op = sync.op("p", Attrs.of({"name": "調べ", "account": "p2"}), many_accounts=False, current_label="調べ")
+        op = sync.op(PaneId("p"), Attrs.of({"name": "調べ", "account": "p2"}), many_accounts=False, current_label="調べ")
         self.assertEqual((op["label"], op["display_agent"], op["clear_tokens"]), (None, None, ["role", "boss"]))
 
     def test_single_quiet_pane_is_used_and_none_is_noted(self) -> None:
@@ -353,7 +354,7 @@ class Sync(unittest.TestCase):
             def report_pane_metadata(self, pane: str, source: str, face: real_herdr.PaneFace) -> None:
                 self.calls.append(("meta", pane, source))
 
-        ops = [sync.op("bad", Attrs.of({"name": "x"}), False), sync.op("ok", Attrs.of({"name": "y"}), False)]
+        ops = [sync.op(PaneId("bad"), Attrs.of({"name": "x"}), False), sync.op(PaneId("ok"), Attrs.of({"name": "y"}), False)]
         got = sync.apply(ops, H())
         self.assertEqual([g["status"] for g in got], ["failed", "done"])
         self.assertEqual(H.calls, [("rename", "ok", "y"), ("meta", "ok", "company")])

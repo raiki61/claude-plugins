@@ -13,6 +13,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId, JobId, SessionId
 import installed
 from deptattrs import Attrs
 import placeattrs
@@ -52,7 +53,7 @@ class HookBreak(HookBase):
         attrs = self.fresh_dept(launched=rolelaunch.launch_key(None), cleared=None)
         self.put("a1")
         stop: Payload
-        got, stop = self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}
+        got, stop = self.plan(), {"hook_event_name": "Stop", "session_id": SessionId("s1")}
         self.assertEqual(wake_handoff.restart_due(wakestate.Turn(got, stop), Attrs.of(attrs), key_of=lambda cwd, a: opus), opus)
         self.assertTrue(wake_handoff.must_clear(stop, Attrs.of(attrs)))
         parked = {**attrs, deliver.PARKED: json.dumps([{"id": "c1", "boss": "段取り"}])}
@@ -68,7 +69,7 @@ class HookBreak(HookBase):
                                               deliver.PARKED: parked}, self.g)
         w = self.emptied()
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
-            self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": "s1"}, w)(), ("end", None))
+            self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": SessionId("s1")}, w)(), ("end", None))
         self.assertEqual(w.writes[0], keys.CLEAR)
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.REST, attrs)
@@ -171,29 +172,29 @@ class HookBreak(HookBase):
     def test_a_just_started_background_talk_is_unready_until_its_transcript_exists(self) -> None:
         path = os.path.join(self.place, "t.jsonl")
         start: Payload = {"hook_event_name": "SessionStart", "source": "startup", "transcript_path": path}
-        self.assertTrue(wake_handoff.unready(start, "j1"))
+        self.assertTrue(wake_handoff.unready(start, JobId("j1")))
         self.assertFalse(wake_handoff.unready(start, None))   # 人が端末で起動した会話は、最初の文を打つまで知らせを止めない
         payloads: tuple[Payload, ...] = ({**start, "source": "clear"}, {**start, "hook_event_name": "Stop"},
                                          typing.cast("Payload", {**start, "transcript_path": None}))
         for payload in payloads:
-            self.assertFalse(wake_handoff.unready(payload, "j1"))
+            self.assertFalse(wake_handoff.unready(payload, JobId("j1")))
         pathlib.Path(path).write_text('{"type":"custom-title"}\n', encoding="utf-8")
-        self.assertTrue(wake_handoff.unready(start, "j1"))   # 記録のファイルはできたが、最初の文の行がまだ無い
+        self.assertTrue(wake_handoff.unready(start, JobId("j1")))   # 記録のファイルはできたが、最初の文の行がまだ無い
         pathlib.Path(path).write_text('{"type":"custom-title"}\n{"type":"user","message":{}}\n', encoding="utf-8")
-        self.assertFalse(wake_handoff.unready(start, "j1"))
+        self.assertFalse(wake_handoff.unready(start, JobId("j1")))
 
     def test_a_department_launched_without_a_first_text_is_never_unready(self) -> None:
         # 最初の文を付けずに起動する部署（PR の部署）では、来ない最初の文を待たない。待つと --say も渡らない（タスク 472c7a）
         path = os.path.join(self.place, "t.jsonl")
         start: Payload = {"hook_event_name": "SessionStart", "source": "startup", "transcript_path": path}
-        self.assertTrue(wake_handoff.unready(start, "j1"))
-        self.assertFalse(wake_handoff.unready(start, "j1", bare=True))
+        self.assertTrue(wake_handoff.unready(start, JobId("j1")))
+        self.assertFalse(wake_handoff.unready(start, JobId("j1"), bare=True))
         self.fresh_dept()
         self.assertFalse(self.plan()["bare"])
         provision.mark(self.place, self.src, {wakenames.BARE_START: "1"}, self.g)
         got = self.plan()
         self.assertTrue(got["bare"])
-        self.assertFalse(wake_handoff.unready(start, got["job"] or "j1", bare=got["bare"]))
+        self.assertFalse(wake_handoff.unready(start, got["job"] or JobId("j1"), bare=got["bare"]))
 
     def test_an_ask_whose_text_never_reached_the_talk_is_handed_once_again(self) -> None:
         # my_notes のタスク 4bae53: 渡した字は殺された会話の処理と消え、起動し直した会話は move-brief.md の「タスクは無い」だけを読んだ
@@ -294,7 +295,7 @@ class HookBreak(HookBase):
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s0"}, self.g)
         tried: list[str] = []
         w = Window(self.place)
-        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}), keys.Hands(w, lambda: ME),
+        check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "session_id": SessionId("s1")}), keys.Hands(w, lambda: ME),
                                    wake_spawn.Runs(restart=lambda got_, key, light=True: noted(tried, key, True)),
                                    wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))
         self.assertIsNone(check())
@@ -366,7 +367,7 @@ class HookBreak(HookBase):
             if clock[0] > 10:
                 w.status = "idle"   # ターンが終わって手が空いた
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
-            rc = wake.watch(wakemark.Seat(got["inbox"], got["place"], got["names"], "s1", 7), "t1", io.StringIO(),
+            rc = wake.watch(wakemark.Seat(got["inbox"], got["place"], got["names"], SessionId("s1"), 7), "t1", io.StringIO(),
                             wake.Asks(check=wake_check.checker(wakestate.Turn(got, {"hook_event_name": "Stop"}), keys.Hands(w, lambda: ME),
                                                                sight=placeattrs.Sight(now=lambda: 5))),
                             wake.Clock(now=lambda: clock[0], pause=pause, parent=lambda: 7))
@@ -381,7 +382,7 @@ class HookBreak(HookBase):
         self.put("a1")
         w = self.emptied()
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
-            self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": "s1"}, w)(), ("end", None))
+            self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": SessionId("s1")}, w)(), ("end", None))
         self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertNotIn(wakenames.REST, self.g.worktree_attrs(self.place))   # 印は 1 度で外れる
         self.assertEqual(len(wakequeue.queued(self.inbox, self.g.admin_dir(self.place))), 1)   # 次は空にした後の会話に渡す
@@ -390,7 +391,7 @@ class HookBreak(HookBase):
         # 窓口の役の起動の設定を替えたら、区切りのターンの終わりに /clear でなく起動し直す（順番待ちが空でも。持ち主の手で起動し直さない）
         opus = rolelaunch.launch_key(role_of("担当", model="opus"))
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
-        stop: Payload = {"hook_event_name": "Stop", "session_id": "s1"}
+        stop: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1")}
         got = self.plan()
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual(wake_handoff.restart_due(wakestate.Turn(got, stop), Attrs.of(attrs), key_of=lambda cwd, a: opus, at_rest=True), opus)
@@ -416,7 +417,7 @@ class HookBreak(HookBase):
         # 区切りの /clear を 1 時間打たず、訳を残さないまま前の会話に 12 回渡した
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
         self.put("a1")
-        stop: Payload = {"hook_event_name": "Stop", "session_id": "s1"}
+        stop: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1")}
         w = self.emptied()
         w.box = "\x1b[0m\x1b[2m消していいよ\x1b[0m"
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
@@ -457,7 +458,7 @@ class HookBreak(HookBase):
         opus = rolelaunch.launch_key(role_of("担当", model="opus"))
         provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0",
                                               wakenames.MOVE_TO: "a2", wakenames.LAUNCHED: opus}, self.g)
-        stop: Payload = {"hook_event_name": "Stop", "session_id": "s1"}
+        stop: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1")}
         got = self.plan()
         tried: list[tuple[str, bool]] = []
         w = Window(self.place)
@@ -480,7 +481,7 @@ class HookBreak(HookBase):
             self.assertIsNone(wake_handoff.move_due(wakestate.Turn(got, stop), Attrs.of(self.g.worktree_attrs(self.place)),
                                                     key_of=lambda cwd, a: opus))
             provision.mark(self.place, self.src, {wakenames.FINISHED: None}, self.g)
-            start: Payload = {"hook_event_name": "SessionStart", "session_id": "s1", "source": "compact"}
+            start: Payload = {"hook_event_name": "SessionStart", "session_id": SessionId("s1"), "source": "compact"}
             self.assertIsNone(wake_handoff.move_due(wakestate.Turn(got, start), Attrs.of(self.g.worktree_attrs(self.place)),
                                                     key_of=lambda cwd, a: opus))
             self.assertEqual(wake_handoff.move_due(wakestate.Turn(got, stop), Attrs.of(self.g.worktree_attrs(self.place)), key_of=lambda cwd, a: opus), (opus, False, "wish"))
@@ -496,9 +497,9 @@ class HookBreak(HookBase):
                                               wakenames.MOVE_TO: "a2", wakenames.LAUNCHED: opus}, self.g)
         log = os.path.join(scratch(), "talk.jsonl")
         pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
-        stop: Payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
+        stop: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1"), "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
         got = self.plan()
-        wakestate.waiting_note(got["inbox"], got["place"], wakestate.EndedTurn("s1", "a0", ["b1"], 1000, log))
+        wakestate.waiting_note(got["inbox"], got["place"], wakestate.EndedTurn(SessionId("s1"), AskId("a0"), ["b1"], 1000, log))
         tried: list[str] = []
         clock = [1000 + wakestate.STOP_GRACE - 1]
         def reserved(got_: WakePlan, attrs: Attrs, light: bool) -> MoveChoice:
@@ -529,7 +530,7 @@ class HookBreak(HookBase):
         # 使用率の目安の腕（kind move）は、移す費用の安い時（wake_move.light）だけ移す。安くなければ judge を light 偽で聞き直し、その答えに従う
         opus = rolelaunch.launch_key(role_of("担当", model="opus"))
         provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0", wakenames.LAUNCHED: opus}, self.g)
-        stop: Payload = {"hook_event_name": "Stop", "session_id": "s1"}
+        stop: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1")}
         got, asked = self.plan(), []
 
         def judge(got_: WakePlan, attrs: Attrs, light: bool) -> MoveChoice:
@@ -556,9 +557,9 @@ class HookBreak(HookBase):
     def test_a_typed_prompt_takes_the_break_mark_off(self) -> None:
         # 人の文でターンが始まったら、区切りの印を外す（人と話している途中の会話を空にしない）
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s9"})   # 場所のほかの会話の文では外さない
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s9")})   # 場所のほかの会話の文では外さない
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.REST], "s1")
-        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s1"})
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": SessionId("s1")})
         self.assertNotIn(wakenames.REST, self.g.worktree_attrs(self.place))
 
 

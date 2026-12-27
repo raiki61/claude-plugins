@@ -13,6 +13,7 @@ import typing
 import unittest
 from unittest import mock
 
+from taskcore.ids import AskId, SessionId
 from taskcore.logs import InboxDir
 from kit.outcome import Refused
 import wake_wait
@@ -57,12 +58,12 @@ class HookRing(HookBase):
 
     def asked(self, ask_id: str, frm: str, frm_place: str, dest: str, at: int = 2) -> None:
         """frm（場所 frm_place）が dest の部署へタスク、dest の順番待ちに積まれたまま。"""
-        deliver.log(self.inbox, {"kind": "ask", "id": ask_id, "status": "queued", "at": at, "from": {"name": frm, "place": frm_place},
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId(ask_id), "status": "queued", "at": at, "from": {"name": frm, "place": frm_place},
                                  "to": {"company": "co", "path": dest}})
-        wakequeue.enqueue(self.inbox, self.repos.git_dir(dest), {"id": ask_id, "line": f"タスクです（タスク番号 {ask_id}）", "marks": {"ask": ask_id}})
+        wakequeue.enqueue(self.inbox, self.repos.git_dir(dest), {"id": AskId(ask_id), "line": f"タスクです（タスク番号 {ask_id}）", "marks": {"ask": ask_id}})
 
     def listens(self, path: str, name: str) -> None:
-        wakemark.claim(wakemark.Seat(self.inbox, self.g.admin_dir(path), [f"co/{name}"], f"s-{name}", 7), f"t-{name}", 0)
+        wakemark.claim(wakemark.Seat(self.inbox, self.g.admin_dir(path), [f"co/{name}"], SessionId(f"s-{name}"), 7), f"t-{name}", 0)
 
     @staticmethod
     def ring(edges: Sequence[WakeEdge] | None) -> list[tuple[str, str, str]]:
@@ -74,8 +75,8 @@ class HookRing(HookBase):
         held = {"role": "担当", "fresh": role.FRESH}
         provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
         other = self.dept("dept/b", **held, name="点検", ask="b0")
-        self.asked("20261018-000001-c00001", "調べ", self.place, other)
-        self.asked("20261018-000002-q00002", "点検", other, self.place)
+        self.asked(AskId("20261018-000001-c00001"), "調べ", self.place, other)
+        self.asked(AskId("20261018-000002-q00002"), "点検", other, self.place)
         tied: list[Sequence[WakeEdge]] = []
         done = os.path.join(self.inbox, "take.done")
         check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
@@ -85,7 +86,7 @@ class HookRing(HookBase):
         self.assertEqual(tied, [], "点検の待ち受けが居ない間は、点検は止まっていると見ない")
         self.listens(other, "点検")
         self.assertIsNone(check())   # 輪をほどいても、結果報告していないタスクが在る間は次を渡さない
-        self.assertEqual([self.ring(e) for e in tied], [[("20261018-000001-c00001", "調べ", "点検"), ("20261018-000002-q00002", "点検", "調べ")]])
+        self.assertEqual([self.ring(e) for e in tied], [[(AskId("20261018-000001-c00001"), "調べ", "点検"), (AskId("20261018-000002-q00002"), "点検", "調べ")]])
         self.assertEqual(tied[0][0][3], os.path.realpath(other))   # 回すタスクが積まれた部署の場所
         check()
         self.assertEqual(len(tied), 1, "回した --take が終わらない間・0 で終わった後は、同じタスクを回し直さない")
@@ -125,12 +126,12 @@ class HookRing(HookBase):
         other = self.dept("dept/b", **held, name="点検", ask="b0")
         review = self.dept("dept/c", **held, name="見直し", ask="c0")
         self.asked("20261018-000003-aaaaaa", "調べ", self.place, other)
-        self.asked("20261018-000002-bbbbbb", "点検", other, self.place)
-        self.asked("20261018-000001-cccccc", "点検", other, review)
+        self.asked(AskId("20261018-000002-bbbbbb"), "点検", other, self.place)
+        self.asked(AskId("20261018-000001-cccccc"), "点検", other, review)
         for path, name in ((other, "点検"), (review, "見直し")):
             self.listens(path, name)
-        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["20261018-000003-aaaaaa"])
-        self.assertEqual(self.ring(edges), [("20261018-000002-bbbbbb", "点検", "調べ"), ("20261018-000003-aaaaaa", "調べ", "点検")])
+        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), [AskId("20261018-000003-aaaaaa")])
+        self.assertEqual(self.ring(edges), [(AskId("20261018-000002-bbbbbb"), "点検", "調べ"), ("20261018-000003-aaaaaa", "調べ", "点検")])
 
     def test_overlapping_rings_pick_the_same_ask_from_every_department(self) -> None:
         # 割り振り ⇄ 点検 の輪と、点検 → 見直し → 割り振り の輪が重なる。どの部署から見ても、重なった輪の全体の一番古いタスクを回す
@@ -140,15 +141,15 @@ class HookRing(HookBase):
         review = self.dept("dept/c", **held, name="見直し", ask="c0")
         self.asked("20261018-000005-aaaaaa", "割り振り", self.place, check_)
         self.asked("20261018-000004-bbbbbb", "点検", check_, self.place)
-        self.asked("20261018-000001-cccccc", "点検", check_, review)
+        self.asked(AskId("20261018-000001-cccccc"), "点検", check_, review)
         self.asked("20261018-000003-dddddd", "見直し", review, self.place)
         for path, name in ((self.place, "割り振り"), (check_, "点検"), (review, "見直し")):
             self.listens(path, name)
-        here = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["20261018-000005-aaaaaa"])
-        got = wake_hook.plan({"cwd": review, "session_id": "s-見直し"}, env=self.env, parent=lambda: 7, same=lambda pid: False)
-        there = wake_knot.knot(given(got), Attrs.of(self.g.worktree_attrs(review)), ["20261018-000003-dddddd"])
-        self.assertEqual(self.ring(here)[0], ("20261018-000001-cccccc", "点検", "見直し"))
-        self.assertEqual(self.ring(there)[0], ("20261018-000001-cccccc", "点検", "見直し"))
+        here = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), [AskId("20261018-000005-aaaaaa")])
+        got = wake_hook.plan({"cwd": review, "session_id": SessionId("s-見直し")}, env=self.env, parent=lambda: 7, same=lambda pid: False)
+        there = wake_knot.knot(given(got), Attrs.of(self.g.worktree_attrs(review)), [AskId("20261018-000003-dddddd")])
+        self.assertEqual(self.ring(here)[0], (AskId("20261018-000001-cccccc"), "点検", "見直し"))
+        self.assertEqual(self.ring(there)[0], (AskId("20261018-000001-cccccc"), "点検", "見直し"))
         self.assertEqual([e[0] for e in given(here)], ["20261018-000001-cccccc", "20261018-000003-dddddd", "20261018-000005-aaaaaa"])
 
     def test_no_ring_when_a_department_on_the_way_carries_its_conversation_over(self) -> None:
@@ -159,7 +160,7 @@ class HookRing(HookBase):
         self.asked("c1", "調べ", self.place, other)
         self.asked("q1", "点検", other, self.place)
         self.listens(other, "点検")
-        self.assertIsNone(wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"]))
+        self.assertIsNone(wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), [AskId("c1")]))
 
     def test_a_ring_through_three_departments_with_an_undelivered_one_in_the_middle_is_found_from_each(self) -> None:
         # 割り振りは今のタスクを結果報告せずに点検への c1 の返事を待ち、点検は見直しへの c2 を、見直しは割り振りへの c3 を待つ（10-18 の
@@ -169,7 +170,7 @@ class HookRing(HookBase):
         check_ = self.dept("dept/b", **held, name="点検", ask="b0")
         review = self.dept("dept/c", **held, name="見直し", ask="c0")
         self.asked("20261018-000003-c00001", "割り振り", self.place, check_)
-        self.asked("20261018-000001-c00002", "点検", check_, review)
+        self.asked(AskId("20261018-000001-c00002"), "点検", check_, review)
         self.asked("20261018-000002-c00003", "見直し", review, self.place)
         for path, name in ((check_, "点検"), (review, "見直し")):
             self.listens(path, name)
@@ -181,7 +182,7 @@ class HookRing(HookBase):
         # 先頭が回すタスク（どこから見ても、輪の一番古いタスク）。その後に輪を順にたどる
         self.assertEqual([e[0] for e in tied[0]], ["20261018-000001-c00002", "20261018-000002-c00003", "20261018-000003-c00001"])
         self.listens(self.place, "割り振り")
-        got = wake_hook.plan({"cwd": review, "session_id": "s-見直し"}, env=self.env, parent=lambda: 7, same=lambda pid: False)
+        got = wake_hook.plan({"cwd": review, "session_id": SessionId("s-見直し")}, env=self.env, parent=lambda: 7, same=lambda pid: False)
         seen: list[Sequence[WakeEdge]] = []
         wake_check.checker(wakestate.Turn(given(got), stop), keys.Hands(Window(review), lambda: ME),
                            wake_spawn.Runs(unknot=lambda got, edges: seen.append(edges)), sight=placeattrs.Sight(now=lambda: 5))()
@@ -199,10 +200,10 @@ class HookRing(HookBase):
         other, review = self.dept("dept/b", **held, name="点検", ask="b0"), self.dept("dept/c", **held, name="見直し", ask="c0")
         self.asked("c1", "調べ", self.place, other)
         self.asked("q1", "点検", other, self.place)
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "failed", "at": 3, "from": {"name": "調べ", "place": self.place},
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "failed", "at": 3, "from": {"name": "調べ", "place": self.place},
                                  "to": {"company": "co", "path": review}})
         self.listens(other, "点検")
-        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"])
+        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), [AskId("c1")])
         self.assertEqual(self.ring(edges), [("c1", "調べ", "点検"), ("q1", "点検", "調べ")])
 
     def test_a_ring_stays_found_after_its_ask_moves_to_a_successor(self) -> None:
@@ -212,10 +213,10 @@ class HookRing(HookBase):
         old, heir = self.dept("dept/b", role="担当", name="点検"), self.dept("dept/c", **held, name="見直し", ask="c0")
         self.asked("c1", "調べ", self.place, old)
         self.asked("q1", "見直し", heir, self.place)
-        deliver.log(self.inbox, handover.inherited("c1", {"company": "co", "name": "見直し", "path": heir}, "h1", 3))
-        wakequeue.move(given(wakequeue.find(self.inbox, "c1")), self.inbox, self.g.admin_dir(heir), lambda now: now)
+        deliver.log(self.inbox, handover.inherited(AskId("c1"), {"company": "co", "name": "見直し", "path": heir}, "h1", 3))
+        wakequeue.move(given(wakequeue.find(self.inbox, AskId("c1"))), self.inbox, self.g.admin_dir(heir), lambda now: now)
         self.listens(heir, "見直し")
-        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"])
+        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), [AskId("c1")])
         self.assertEqual(self.ring(edges), [("c1", "調べ", "見直し"), ("q1", "見直し", "調べ")])
 
     def test_a_ring_across_two_companies_is_followed_through_each_inbox(self) -> None:
@@ -229,13 +230,13 @@ class HookRing(HookBase):
         inbox2 = deliver.inbox_of(given(g2.common_dir(src2)))
         # タスクの行は頼んだ側の会社の受信箱に、順番待ちは受ける側の会社の受信箱に在る
         self.asked("c1", "割り振り", self.place, other)
-        os.unlink(given(wakequeue.find(self.inbox, "c1"))["path"])
-        wakequeue.enqueue(inbox2, given(g2.git_dir(other)), {"id": "c1", "marks": {"ask": "c1"}})
-        deliver.log(inbox2, {"kind": "ask", "id": "q1", "status": "queued", "at": 2, "from": {"name": "調べもの", "place": other},
+        os.unlink(given(wakequeue.find(self.inbox, AskId("c1")))["path"])
+        wakequeue.enqueue(inbox2, given(g2.git_dir(other)), {"id": AskId("c1"), "marks": {"ask": "c1"}})
+        deliver.log(inbox2, {"kind": "ask", "id": AskId("q1"), "status": "queued", "at": 2, "from": {"name": "調べもの", "place": other},
                              "to": {"company": "co", "path": self.place}})
-        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "q1", "marks": {"ask": "q1"}})
-        wakemark.claim(wakemark.Seat(inbox2, given(g2.git_dir(other)), ["co2/調べもの"], "s2", 7), "t2", 0)
-        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"])
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": AskId("q1"), "marks": {"ask": "q1"}})
+        wakemark.claim(wakemark.Seat(inbox2, given(g2.git_dir(other)), ["co2/調べもの"], SessionId("s2"), 7), "t2", 0)
+        edges = wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), [AskId("c1")])
         self.assertEqual(self.ring(edges), [("c1", "割り振り", "調べもの"), ("q1", "調べもの", "割り振り")])
         runs: list[tuple[list[str], str]] = []
         wake_spawn.untie(self.plan(), given(edges),
@@ -253,7 +254,7 @@ class HookRing(HookBase):
         self.asked("q1", "点検", other, self.place)
         self.listens(other, "点検")
         wakequeue.pull(wakequeue.queued(self.inbox, self.g.admin_dir(other))[0])   # 点検が c1 を受けた（動いている）
-        self.assertIsNone(wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), ["c1"]))
+        self.assertIsNone(wake_knot.knot(self.plan(), Attrs.of(self.g.worktree_attrs(self.place)), [AskId("c1")]))
 
     def test_untie_takes_the_ask_to_a_task_named_after_its_owner_and_logs_the_ring(self) -> None:
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
@@ -262,7 +263,7 @@ class HookRing(HookBase):
         def spawn(argv: list[str], **kw: Any) -> subprocess.Popen[Any]:
             runs.append((argv, kw["cwd"]))
             return mock.Mock(spec=subprocess.Popen)
-        edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
+        edges = [(AskId("20261018-000001-bbbbbb"), "点検", "調べ", self.place), (AskId("20261018-000002-aaaaaa"), "調べ", "点検", "/x/点検")]
         got = self.plan()
         self.assertEqual(given(wake_spawn.untie(got, edges, wake_spawn.Spawner(spawn, now=lambda: 9, detach=False)))[0], "20261018-000001-bbbbbb")
         argv, cwd = runs[0]
@@ -280,14 +281,14 @@ class HookRing(HookBase):
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
 
         run = mock.Mock(spec=subprocess.Popen, **{"poll.return_value": 2})
-        edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
+        edges = [(AskId("20261018-000001-bbbbbb"), "点検", "調べ", self.place), (AskId("20261018-000002-aaaaaa"), "調べ", "点検", "/x/点検")]
         ask_id, waiter = given(wake_spawn.untie(self.plan(), edges, wake_spawn.Spawner(lambda argv, **kw: run, now=lambda: 9, detach=False)))
         self.assertEqual(waiter.poll(), 2)
 
     def test_untie_stops_when_the_default_role_is_not_in_the_shape(self) -> None:
         # 前は既定の役（作業）に倒して回し、役の名前を英語で書いた会社では役の無い部署を立てえた
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
-        edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place)]
+        edges = [(AskId("20261018-000001-bbbbbb"), "点検", "調べ", self.place)]
         runs: list[object] = []
         with mock.patch.object(role, "default", return_value=(None, "既定の役 作業 が会社の形に無い")):
             with self.assertRaises(wake_spawn.UntieError) as got:
@@ -303,10 +304,10 @@ class HookHand(HookBase):
         # タスクを受けていないターン（結果報告の知らせで起きた）の後も、次のタスクを空の会話で受ける（6a9337）
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0", "cleared": "a0",
                                               "fresh": role.FRESH}, self.g)
-        stop: Payload = {"hook_event_name": "Stop", "session_id": "s1"}
+        stop: Payload = {"hook_event_name": "Stop", "session_id": SessionId("s1")}
         self.assertFalse(wake_handoff.must_clear(stop, Attrs.of(self.g.worktree_attrs(self.place))))   # 空にした後
         err = io.StringIO()
-        out = wake_wait.WithRole(err, {"session_id": "s1"}, changed=lambda payload: None, woke=lambda: wake_wait.woken(self.plan()))
+        out = wake_wait.WithRole(err, {"session_id": SessionId("s1")}, changed=lambda payload: None, woke=lambda: wake_wait.woken(self.plan()))
         out.write("結果報告です（タスク番号 d1）\n")
         self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
         self.assertTrue(wake_handoff.must_clear(stop, Attrs.of(self.g.worktree_attrs(self.place))))   # 起動されたターンの終わりに空にする
@@ -316,7 +317,7 @@ class HookHand(HookBase):
 
     def test_the_wake_text_starts_with_the_new_role_text_when_it_changed(self) -> None:
         err = io.StringIO()
-        out = wake_wait.WithRole(err, {"session_id": "s1"}, changed=lambda payload: "役が替わった")
+        out = wake_wait.WithRole(err, {"session_id": SessionId("s1")}, changed=lambda payload: "役が替わった")
         out.write("結果報告です\n")
         out.write("続き\n")
         self.assertEqual(err.getvalue(), "役が替わった\n\n結果報告です\n続き\n")
@@ -374,7 +375,7 @@ class HookHand(HookBase):
 
         def claim(got: WakePlan, item: Found) -> str | Refused:
             if item["id"] == "a1":
-                wakequeue.pull(given(wakequeue.find(self.inbox, "a1")))
+                wakequeue.pull(given(wakequeue.find(self.inbox, AskId("a1"))))
             return f"{item['id']} の取り"
 
         check = wake_check.checker(wakestate.Turn(self.plan(), {"hook_event_name": "Stop"}), keys.Hands(Window(self.place), lambda: ME),
@@ -442,7 +443,7 @@ class HookHand(HookBase):
         place = self.g.admin_dir(self.place)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs)), ("a0", "回答待ち"))
-        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], "s1", os.getpid()), "t1", time.time())
+        wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], SessionId("s1"), os.getpid()), "t1", time.time())
         self.assertIsNone(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs), posix=True))
         mark = given(wakemark.read_mark(self.inbox, place))
         del mark[wakemark.PARKS]
@@ -672,7 +673,7 @@ class HookHand(HookBase):
         self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
         # 打つ前に、打った字と会話の控えを書く（own_typed）
-        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.TYPED], wakenames.typed_mark("s1", keys.CLEAR))
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.TYPED], wakenames.typed_mark(SessionId("s1"), keys.CLEAR))
         held = [r for r in deliver.records(self.inbox) if r["kind"] == "held"]
         self.assertIn("空になったのを見られない", given(held[0]["detail"]))
         w.on_clear = self.emptied().on_clear   # 試し直しで空になった
@@ -702,10 +703,10 @@ class HookHand(HookBase):
                 (keys.EXIT, ("s1", keys.CLEAR), None),
                 ("", ("s1", keys.CLEAR), None),
                 (None, ("s1", keys.CLEAR), None)):
-            attrs = {"session": "s1", **({wakenames.TYPED: wakenames.typed_mark(*mark)} if mark else {})}
+            attrs = {"session": "s1", **({wakenames.TYPED: wakenames.typed_mark(SessionId(mark[0]), mark[1])} if mark else {})}
             self.assertEqual(wakenames.own_typed(box, Attrs.of(attrs)), want, (box, mark))
         # 会話を名指せば属性の会話の代わりに比べる。読めない控えは無いのと同じ
-        self.assertEqual(wakenames.own_typed("/clear [name]", Attrs.of({wakenames.TYPED: wakenames.typed_mark("s2", keys.CLEAR)}), "s2"), keys.CLEAR)
+        self.assertEqual(wakenames.own_typed("/clear [name]", Attrs.of({wakenames.TYPED: wakenames.typed_mark(SessionId("s2"), keys.CLEAR)}), SessionId("s2")), keys.CLEAR)
         self.assertIsNone(wakenames.own_typed(keys.CLEAR, Attrs.of({"session": "s1", wakenames.TYPED: "s1"})))
 
     def test_a_clear_the_watcher_typed_but_left_unsent_is_sent_and_not_held_as_typed_text(self) -> None:
@@ -715,11 +716,11 @@ class HookHand(HookBase):
         self.put("a1")
         for box, mark in (("/clear [name]", None), ("/clear [name]", "s0"), ("/clear 覚え書き", "s1"),
                           ("/clear [a] 覚え書き [b]", "s1"), ("/clearx", "s1")):
-            provision.mark(self.place, self.src, {wakenames.TYPED: mark and wakenames.typed_mark(mark, keys.CLEAR)}, self.g)
+            provision.mark(self.place, self.src, {wakenames.TYPED: mark and wakenames.typed_mark(SessionId(mark), keys.CLEAR)}, self.g)
             w = Window(self.place, box=box)
             self.assertEqual(self.checker(window=w)(), wake.HOLD, box)
             self.assertEqual(w.writes, [], box)
-        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s1", keys.CLEAR)}, self.g)
+        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark(SessionId("s1"), keys.CLEAR)}, self.g)
         w = Window(self.place, box="/clear [name]")
         empty = self.emptied().on_clear
 
@@ -742,12 +743,12 @@ class HookHand(HookBase):
                                               "fresh": role.FRESH, "session": "s1"}, self.g)
         self.put("a1")
         for left in ("/compact 次の手", keys.EXIT):
-            provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s1", left)}, self.g)
+            provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark(SessionId("s1"), left)}, self.g)
             stays = Window(self.place, box=left)
             self.assertEqual(self.checker(window=stays)(), wake.HOLD, left)
             self.assertEqual(stays.writes, [("ctrl+u",)], left)
         # 消えれば打つ。控えは残った字と同じ物（控えと違う字は人の打ちかけと見て、消さずに止まる。test_own_typed_tells_the_machines_leftover_from_a_humans_text）
-        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s1", "/compact 次の手")}, self.g)
+        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark(SessionId("s1"), "/compact 次の手")}, self.g)
         w = self.emptied()
         w.box = "/compact 次の手"
 

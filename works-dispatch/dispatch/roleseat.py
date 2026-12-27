@@ -21,6 +21,7 @@ from nodes import provision
 from ports import chat, chat_proc
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import JobId, SessionId
     from collections.abc import Callable, Iterable, Mapping
     import config
     from delivertypes import BlockedStart
@@ -78,7 +79,7 @@ def unknown_launch() -> dict[str, str | None]:
     return {wakenames.LAUNCHED: None, wakenames.RESTART_KEPT: None}
 
 
-def hand_seat(sid: str | None, job: str | None, account: str | None = None) -> dict[str, str | None]:
+def hand_seat(sid: SessionId | None, job: JobId | None, account: str | None = None) -> dict[str, str | None]:
     """手で起動した会話が部署の席を取るときに属性へ書く物。会話の始まりの取り直し（seat_marks）と --reorg --seat が使う、席の決まりの 1 か所。
     機械が部署の会話を起動するとき（--task の道。--move も同じ道）は、起動の前に属性の会話の id を消し、起動した会話の id は起動した側が
     書く（deptstart の mark_place と attach）。だから前の会話の id が残ったまま席を取る会話は、機械が起動した物でなく、どのコマンド・旗で
@@ -161,7 +162,7 @@ def vacated(attrs: deptattrs.Attrs, env: Mapping[str, str] = os.environ) -> bool
     return items is not None and _held_in(attrs, items) is None
 
 
-def _attach_later(blocked: str, job: str, cwd: str) -> str | None:
+def _attach_later(blocked: str, job: JobId, cwd: str) -> str | None:
     """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ
     （打つのは launch ノード。D4）。打てなければ訳。"""
     from nodes import launch
@@ -242,7 +243,7 @@ def _accounts(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[config.Ac
         return ()
 
 
-def standdown_words(held: Session, job: str | None, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str, str]:
+def standdown_words(held: Session, job: JobId | None, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str, str]:
     """2 本目の会話に出す (会話に足す英語の文, 持ち主に見せる止めの訳)。消すコマンドはこの会話のアカウント（CLAUDE_CONFIG_DIR）の物、
     開くコマンドは部署の会話のアカウント（company.account）の物。"""
     accounts_ = _accounts(attrs, env)

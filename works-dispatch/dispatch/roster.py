@@ -21,6 +21,7 @@ from nodes import provision, tree
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from companytypes import Company, Department
     from deptattrs import Attrs
     from porttypes import Pane, Session, Sessions
@@ -198,7 +199,7 @@ def _pr_head(company: Company, number: str, cfg: config.Config, ports: Ports) ->
 
 
 
-def place_name(here: str, sid: str | None, ports: Ports) -> str | None:
+def place_name(here: str, sid: SessionId | None, ports: Ports) -> str | None:
     """頼んだ場所の名前（属性 company.name）か None。窓口と部署の待ち受けはこの名前で宛先を受ける（wake_hook.plan）ので、依頼元の
     名前に会話の一覧の名前より先に使う（一覧の名前は替わりうる。段取りが会話の名前 my-notes-d7 で依頼し、結果報告が待ち受けに届かず
     窓に打ち込まれた。my_notes のタスク 20261017-032608-18b5f5）。本社（代表の clone）は持ち主のほかの会話も居るので、--desk が書いた
@@ -213,29 +214,26 @@ def place_name(here: str, sid: str | None, ports: Ports) -> str | None:
     return attrs.name if not desk or (sid and attrs.session == sid) or ports.same_process(attrs.pid) else None
 
 
-def attrs_talk(attrs: Attrs, env: Mapping[str, str] | None = None, short: bool = False) -> tuple[str | None, dict[str, str | None]]:
-    """talk_id の決まりのうち、部署の属性と打った会話の環境変数だけで決まる 1〜3。会社の木を読まずに属性だけを持つ所（endings.py）も使う。"""
+def attrs_talk(attrs: Attrs, env: Mapping[str, str] | None = None) -> tuple[SessionId | None, dict[str, str | None]]:
+    """talk_id の決まりのうち、部署の属性と打った会話の環境変数だけで決まる 1 と 2。会社の木を読まずに属性だけを持つ所（endings.py）も使う。"""
     if attrs.session:
         return attrs.session, {}
     if env is not None and attrs.job and chat.job_of(env) == attrs.job:
         own = chat.session_of(env)
         if own:
             return own, {"session": own}
-    if short and attrs.job:
-        return attrs.job, {}
     return None, {}
 
 
-def talk_id(dept: Department, env: Mapping[str, str] | None = None, sessions: Sessions | None = None, short: bool = False) -> tuple[str | None, dict[str, str | None]]:
+def talk_id(dept: Department, env: Mapping[str, str] | None = None, sessions: Sessions | None = None) -> tuple[SessionId | None, dict[str, str | None]]:
     """部署の会話の id を決める唯一の決まり。(id か None, 部署の属性へ書き戻せる物の dict)。見る順は決まっていて、渡された材料だけを見る:
     1. 属性の会話の id（company.session）。書き戻す物は無い。
     2. env（打った会話の環境変数）が有り、打った会話の裏の処理の短い id（chat.job_of）が属性の短い id（company.job）と同じなら、打った
        会話の id（chat.session_of）。書き戻す物は {"session": id}。ほかの会話が部署の場所で打った id は使わない（部署の会話を見失う）。
-    3. short が真なら、属性の短い id（company.job）。書き戻す物は無い。
-    4. sessions（会話の一覧。アカウントの名 → 並び）が有れば、部署の場所の裏の会話（place_talk）。書き戻す物は会話の id・短い id・
+    3. sessions（会話の一覧。アカウントの名 → 並び）が有れば、部署の場所の裏の会話（place_talk）。書き戻す物は会話の id・短い id・
        アカウント。
     どれでも決まらなければ (None, {})。書き戻すかは呼ぶ側が決める。ファイルも外のコマンドも読まない。"""
-    known, wrote = attrs_talk(dept["attrs"], env, short)
+    known, wrote = attrs_talk(dept["attrs"], env)
     if known:
         return known, wrote
     found = place_talk(dept, sessions) if sessions is not None else None

@@ -37,6 +37,7 @@ except (ImportError, SyntaxError) as _e:
     sys.exit(0)
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from depttypes import ReloadEnd
     from collections.abc import Callable, Mapping
     from nodes import keys
@@ -59,7 +60,7 @@ class Running:
     plugin_root: str = PLUGIN_ROOT
 
 
-def _typer(pane: str, h: Term, cwd: str, common: str, sid: str | None) -> Callable[[str], object]:
+def _typer(pane: PaneId, h: Term, cwd: str, common: str, sid: SessionId | None) -> Callable[[str], object]:
     """窓 pane に字を打つ口（refresh.reload_when_free の type_in）。keys.type_command で、打つ前に打った字と会話 sid の控えを
     属性 company.typed に書く（送られずに残った字を、wakenames.own_typed が人の打ちかけと見分ける）。"""
     from nodes import keys, provision

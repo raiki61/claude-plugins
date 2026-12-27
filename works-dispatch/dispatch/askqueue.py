@@ -19,6 +19,7 @@ import wakequeue
 from nodes import deliver, role, wake
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from asktypes import GoalRule, Marks
@@ -26,7 +27,7 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow, RowParty
     from waketypes import WakeMark
 
-    _Done = tuple[int, str | None]   # 終わった段の答え: 終了の値と、宛先に届いたタスクの id（届いていなければ None）
+    _Done = tuple[int, AskId | None]   # 終わった段の答え: 終了の値と、宛先に届いたタスクの id（届いていなければ None）
 
 
 def moved_away(seen: deptattrs.Attrs, now: deptattrs.Attrs) -> bool:
@@ -44,7 +45,7 @@ class Ask:
     """頼むタスク 1 件（頼む側が決めた物）。id はタスク番号、sender は渡す 1 行に書く頼み手の名前、inbox は頼む側の受信箱、required は
     結果報告の項目、boss は渡すときに部署に書く依頼元の属性、origin と links はログの行の from と結び付き（cause など）、goal は結ぶ
     目標（goals.for_ask の辞書）、fresh はタスクごとに空の会話で受けるか。"""
-    id: str
+    id: AskId
     sender: str
     body: str
     title: str | None
@@ -129,7 +130,7 @@ class _QueueAsk:
         """順番待ちの中の、同じ中身（digest）の 1 件か None。"""
         return next((q for q in waiting if q.get("digest") == self.ask.digest), None)
 
-    def link_goal(self, task_id: str) -> None:
+    def link_goal(self, task_id: AskId) -> None:
         """目標のログに、このタスクを結ぶ。"""
         queues.log_goal_link(self.ask.goal, task_id, self.ask.origin.get("name"), self.ports)
 

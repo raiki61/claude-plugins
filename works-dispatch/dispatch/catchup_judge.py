@@ -16,13 +16,14 @@ from nodes import fresh, role, sessions
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from collections.abc import Iterable, Mapping, Sequence
     from plantypes import OpenItem, OpenWord, SessionRow
     from porttypes import PrActivity, Term
     from rounds import Round
 
 
-def _pane_at(h: Term, path: str) -> str | None:
+def _pane_at(h: Term, path: str) -> PaneId | None:
     """作業フォルダがちょうど path で、herdr が Claude Code の会話を見ているペインの ID（無ければ None）。読めなければ HerdrError。"""
     return next((p["pane_id"] for p in h.panes()
                  if p.get("agent") == chat.AGENT and filex.same(p.get("cwd") or "", path)), None)
@@ -46,7 +47,7 @@ class Judge:
         self.in_dept: set[int] = set()
         self.verdicts: dict[int, OpenWord] = {}
         self.refresh: dict[int, SessionRow] = {}
-        self.direct: dict[int, tuple[str, SessionRow]] = {}
+        self.direct: dict[int, tuple[PaneId, SessionRow]] = {}
         self.open_keys = sessions.open_keys(sess)
         self.named = bool(rnd.a.pr)   # --pr で名指した PR は、会話が開いていても手すきでローカルの作業が無ければ立て直して /catchup を打つ（タスク 2d6839）
 

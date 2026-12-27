@@ -10,6 +10,7 @@ import typing
 import unittest
 import urllib.error
 
+from taskcore.ids import AskId
 import notify
 from taskcore import ledger
 from .typed import given, refusal, taken
@@ -21,30 +22,30 @@ if typing.TYPE_CHECKING:
     from notifytypes import NoticeEvent, NotifyConfig
     from taskcore.viewtypes import LogRow, Question
 
-T1 = "20261207-010203-aaaaaa"
-T2 = "20261207-010204-bbbbbb"
-T3 = "20261207-010205-cccccc"
-T4 = "20261207-010206-dddddd"
+T1 = AskId("20261207-010203-aaaaaa")
+T2 = AskId("20261207-010204-bbbbbb")
+T3 = AskId("20261207-010205-cccccc")
+T4 = AskId("20261207-010206-dddddd")
 TITLE = "秘密の題 secret-title"
 TEXT = "秘密の問い secret-question"
 CONF: NotifyConfig = {"base": "https://ntfy.example", "topic": "works-test", "token": "tk_secret", "click_base": None}
 
 
 def ask(i: str, at: float, /, **kw: Unpack[LogRow]) -> LogRow:
-    return {"id": i, "kind": "ask", "at": at, "status": "sent", "title": TITLE, "from": {"name": "窓口"},
+    return {"id": AskId(i), "kind": "ask", "at": at, "status": "sent", "title": TITLE, "from": {"name": "窓口"},
             "to": {"company": "co", "name": "担当"}, **kw}
 
 
 def deliver_row(i: str, task: str, at: float) -> LogRow:
-    return {"id": i, "kind": "deliver", "ask": task, "at": at, "from": {"name": "担当"}, "to": {"name": "窓口"}, "file": "x.md"}
+    return {"id": AskId(i), "kind": "deliver", "ask": AskId(task), "at": at, "from": {"name": "担当"}, "to": {"name": "窓口"}, "file": "x.md"}
 
 
-def question(qid: str, task: str, severity: Severity = "P2", settled: float | None = None) -> Question:
+def question(qid: str, task: AskId, severity: Severity = "P2", settled: float | None = None) -> Question:
     return {"id": qid, "kind": "choose", "severity": severity, "ask": task, "title": TITLE, "text": TEXT, "settled": settled, "deliver": "", "n": 1,
             "company": None, "who": None, "since": None, "at": None, "file": None, "reply": {"wake": None, "name": None}, "members": []}
 
 
-def ev(key: str, priority: int = 3, task: str = T1) -> NoticeEvent:
+def ev(key: str, priority: int = 3, task: AskId = T1) -> NoticeEvent:
     return notify._event(key, priority, task, "問い（P2）", "問い 1 件（P2）")
 
 
@@ -134,8 +135,8 @@ class Events(unittest.TestCase):
 
     def test_priorities_and_which_deliveries(self) -> None:
         rows: list[LogRow] = [ask(T1, 1), ask(T2, 2, via="api"), {**ask(T3, 3), "status": "failed"}, ask(T4, 4),
-                {"id": "g-aaaaaa", "kind": "goal", "at": 1, "title": "目標", "source": "owner", "status": "active"},
-                {"id": "l1", "kind": "goal_link", "at": 5, "ask": T1, "goal": "g-aaaaaa", "by": "owner"},
+                {"id": AskId("g-aaaaaa"), "kind": "goal", "at": 1, "title": "目標", "source": "owner", "status": "active"},
+                {"id": AskId("l1"), "kind": "goal_link", "at": 5, "ask": T1, "goal": "g-aaaaaa", "by": "owner"},
                 deliver_row("20261207-020000-111111", T1, 10), deliver_row("20261207-020001-222222", T2, 11),
                 deliver_row("20261207-020002-333333", T4, 12)]
         qs = [question("q0", T1, "P0"), question("q1", T1, "P1"), question("q2", T4), question("q3", T4, "P0", settled=5)]
@@ -150,8 +151,8 @@ class Events(unittest.TestCase):
         self.assertEqual(order, sorted(order, reverse=True))
 
     def test_ai_goal_delivery_is_not_sent(self) -> None:
-        rows: list[LogRow] = [ask(T1, 1), {"id": "g-bbbbbb", "kind": "goal", "at": 1, "title": "AI", "source": "ai", "status": "active"},
-                {"id": "l1", "kind": "goal_link", "at": 2, "ask": T1, "goal": "g-bbbbbb", "by": "ai"},
+        rows: list[LogRow] = [ask(T1, 1), {"id": AskId("g-bbbbbb"), "kind": "goal", "at": 1, "title": "AI", "source": "ai", "status": "active"},
+                {"id": AskId("l1"), "kind": "goal_link", "at": 2, "ask": T1, "goal": "g-bbbbbb", "by": "ai"},
                 deliver_row("20261207-020000-111111", T1, 10)]
         self.assertEqual(self.build(rows), {})
 

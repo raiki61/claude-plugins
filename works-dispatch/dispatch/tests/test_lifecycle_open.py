@@ -9,6 +9,7 @@ import pathlib
 import typing
 import unittest
 
+from taskcore.ids import SessionId
 from .dispatch_cases import FakePorts, bg_starts, pr
 from .test_launch_turn import CATCHUP
 import claudex_talk
@@ -217,7 +218,7 @@ class LifecycleOpen(LifecycleWorld):
                 if case == "outside_herdr":
                     self.mark_pr(path, 1, "s-pr1")
                     ports.term.open_at(path)
-                    ports.agents = [{"sessionId": "s-other", "cwd": path, "status": "idle", "startedAt": 100000}]
+                    ports.agents = [{"sessionId": SessionId("s-other"), "cwd": path, "status": "idle", "startedAt": 100000}]
                 else:
                     self.talking_in(ports, path)
                 ports.acts = {1: acted(500.0)}

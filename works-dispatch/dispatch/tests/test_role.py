@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+from taskcore.ids import JobId, PaneId, SessionId
 from deptattrs import Attrs
 import shlex
 import typing
@@ -220,7 +221,7 @@ class Seat(unittest.TestCase):
         self.assertIsNone(role.seat(Attrs.of({})))
         self.assertEqual(role.seat_label("per-ask.rent-or-buy-off"), "per-ask · rent-or-buy off")
         self.assertEqual(sync.seat_tokens("always.new"), {"kind": "always · new", "seat": "always.new"})
-        self.assertEqual(sync.op("p", Attrs.of({"role": "担当", "lifecycle": "persistent", "name": "割り振り"}), False)["display_agent"], "担当")
+        self.assertEqual(sync.op(PaneId("p"), Attrs.of({"role": "担当", "lifecycle": "persistent", "name": "割り振り"}), False)["display_agent"], "担当")
 
 
 class ModelAndEffort(unittest.TestCase):
@@ -459,7 +460,7 @@ class Launch(unittest.TestCase):
 
     def started(self, posix: bool, **kw: str) -> tuple[PaneResult[LaunchStatus], str]:
         h = FakeHerdr()
-        got = launch.start_background(self.ROW, "P0", launch.Talk("直し", "s.json", "タスク", **kw), h, launch.Shell(posix=posix, pause=lambda: None))
+        got = launch.start_background(self.ROW, PaneId("P0"), launch.Talk("直し", "s.json", "タスク", **kw), h, launch.Shell(posix=posix, pause=lambda: None))
         return got, [w[2] for w in h.writes if w[0] == "run"][0]
 
     def test_model_is_put_before_the_first_text(self) -> None:
@@ -498,7 +499,7 @@ class TaskWithRole(TaskWorld):
             for i, w in enumerate(x for x in ports.term.writes if x[0] == "run" and BG.search(x[2])):
                 if dirs[given(BG.search(w[2])).group(1)] == config_dir:
                     cwd = given(next(p["cwd"] for p in ports.term.panes() if p["pane_id"] == w[1]))
-                    got.append({"id": f"bg{i}", "sessionId": f"bg{i}-full", "name": name, "cwd": cwd, "kind": "background",
+                    got.append({"id": JobId(f"bg{i}"), "sessionId": SessionId(f"bg{i}-full"), "name": name, "cwd": cwd, "kind": "background",
                                 "state": "working", "startedAt": i})
             return got
 

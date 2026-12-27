@@ -11,6 +11,7 @@ import sys
 import time
 import typing
 
+from taskcore.ids import AskId, SessionId
 from gitcore import GitDir
 from taskcore.logs import InboxDir
 from kit.outcome import Refused
@@ -115,7 +116,7 @@ ME = 4242   # 試験の中の、この会話の処理（Claude Code）の番号
 def busy_reason(cwd: str) -> str | None:
     """会話がまだ動いている窓を空にしない訳（wake_window.clear_now が出し、待ち受けがログの held の detail に書く字）。試験に字を写さず、
     出す側から引く（--nudge は unstick.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
-    here: WakePlan = {"cwd": cwd, "root": cwd, "inbox": InboxDir(""), "place": GitDir(cwd), "names": [], "session": "s", "owner": ME, "company": "co"}
+    here: WakePlan = {"cwd": cwd, "root": cwd, "inbox": InboxDir(""), "place": GitDir(cwd), "names": [], "session": SessionId("s"), "owner": ME, "company": "co"}
     return wake_window.clear_now(wakestate.Turn(here, {}), Attrs.of({}),
                                  keys.Hands(Window(cwd, status="working"), lambda: ME))
 
@@ -187,7 +188,7 @@ class HookBase(Steps):
     def seat(self, sid: str = "s1", parent: Callable[[], int] = lambda: 7, cwd: str | None = None,
              same: Callable[[str | None], bool] = lambda pid: False) -> WakePlan | None:
         """待ち受けの席（wake_hook.plan）。待ち受けを張らない会話なら None。"""
-        return wake_hook.plan({"cwd": cwd or self.place, "session_id": sid}, env=self.env, parent=parent, same=same)
+        return wake_hook.plan({"cwd": cwd or self.place, "session_id": SessionId(sid)}, env=self.env, parent=parent, same=same)
 
     def plan(self, sid: str = "s1", parent: Callable[[], int] = lambda: 7, cwd: str | None = None,
              same: Callable[[str | None], bool] = lambda pid: False) -> WakePlan:
@@ -200,11 +201,11 @@ class HookBase(Steps):
 
     def emptied(self) -> Window:
         """/clear を受けて空になる窓（空にした後の会話の始まりの待ち受けが、新しい会話の id で印を書く）。"""
-        return Window(self.place, on_clear=lambda: wakemark.claim(wakemark.Seat(self.inbox, self.g.admin_dir(self.place), ["co/調べ"], "s-new", 7),
+        return Window(self.place, on_clear=lambda: wakemark.claim(wakemark.Seat(self.inbox, self.g.admin_dir(self.place), ["co/調べ"], SessionId("s-new"), 7),
                                                                   "t2", 0))
 
     def put(self, ask_id: str, **marks: str | None) -> None:
-        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": ask_id, "line": f"タスクです（タスク番号 {ask_id}）",
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": AskId(ask_id), "line": f"タスクです（タスク番号 {ask_id}）",
                                                              "marks": {"ask": ask_id, "boss": "窓口", **marks}})
 
     def with_origin(self) -> Callable[..., None]:
@@ -228,7 +229,7 @@ class FlowBase(FlowWorld):
 
     def listen(self, name: str, place: GitDir, owner: int | None = None) -> str:
         to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), name)
-        wakemark.claim(wakemark.Seat(self.inbox, place, [to], "s", owner or os.getpid()), "t", time.time())
+        wakemark.claim(wakemark.Seat(self.inbox, place, [to], SessionId("s"), owner or os.getpid()), "t", time.time())
         if owner:   # 居ない会話の印は古くもする（Windows は処理の番号でなく印の更新の新しさで居るかを見る）
             old = time.time() - wakemark.FRESH - 60
             os.utime(wakemark.mark_path(self.inbox, place), (old, old))

@@ -16,6 +16,7 @@ import deptstart
 from nodes import role
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from depttypes import PlaceStatus, Prepared, StartWord
     from plantypes import PlanRow
     from porttypes import Term
@@ -62,7 +63,7 @@ def open_pr(rnd: Round, row: PlanRow, prov: Prepared, gh_user: str | None) -> tu
     return run.result, run.notes + told
 
 
-def _window_ready(term: Term, pane: str, notes: list[str]) -> StartWord:
+def _window_ready(term: Term, pane: PaneId, notes: list[str]) -> StartWord:
     """attach を打った窓に会話が出て、入力を待つまで待つ（herdr.wait_ready。期限は足さない）。結末の語（started・blocked・launch_failed）。
     呼んだ側はこの窓に /catchup と --then のコマンドを herdr の agent prompt で打つ。attach を打った直後は herdr がまだ窓の会話を
     見つけておらず、打つと agent_not_found で断られる（2026-12-16 に example-app の #3033 で、--pr を 3 回打って 3 回とも send_failed

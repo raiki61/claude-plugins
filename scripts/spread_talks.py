@@ -29,6 +29,7 @@ if typing.TYPE_CHECKING:
     from porttypes import Pane
     from spread_steps import Runner
     from spread_types import Talk
+    from taskcore.ids import PaneId
 
 RELOAD = refresh.RELOAD
 # herdr が会話に付ける状態のうち知っている物。手の空いた物は refresh.IDLE、ターンの途中は refresh.BUSY。unknown は herdr が
@@ -55,7 +56,7 @@ def status_skip(where: str, status: str | None) -> Talk | None:
     return None
 
 
-def input_skip(where: str, pane_id: str, herdr_run: HerdrRunner) -> Talk | None:
+def input_skip(where: str, pane_id: PaneId, herdr_run: HerdrRunner) -> Talk | None:
     """入力フィールドが見えないか字が在るときの行（空なら None）。"""
     try:
         box = claudex.typed(herdr.read(pane_id, 40, herdr_run, ansi=True))   # 薄字の候補は打った字と数えない
@@ -68,7 +69,7 @@ def input_skip(where: str, pane_id: str, herdr_run: HerdrRunner) -> Talk | None:
     return None
 
 
-def send_reload(where: str, pane_id: str, dry: bool, herdr_run: HerdrRunner) -> Talk:
+def send_reload(where: str, pane_id: PaneId, dry: bool, herdr_run: HerdrRunner) -> Talk:
     """/reload-plugins を打つ。行の 1 つ。"""
     if dry:
         return talk("reload", f"{where}: {RELOAD}（空打ち）", False)

@@ -45,6 +45,7 @@ from taskcore import logrow
 from nodes import deliver, handover as ho, tree, wake
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     import argparse
@@ -100,7 +101,7 @@ def _line_end(log: str, pos: int | None) -> int:
     return filex.read_jsonl(log, start).pos
 
 
-def _own_pane(ports: Ports, here: str, sid: str | None) -> str | None:
+def _own_pane(ports: Ports, here: str, sid: SessionId | None) -> PaneId | None:
     try:
         listed = ports.term.panes()
     except term.Error:
@@ -231,7 +232,7 @@ class _Handover:
                      f"- 移す順番待ち: {'、'.join(q['id'] for q in queue) or 'なし'}",
                      f"- 移す保留のタスク: {'、'.join(p['id'] for p in self.parked_prev) or 'なし'}"]
         # 動かさずに、返し先だけが後継へ替わるタスク（無い種類の行は出さない）
-        returns = {f"依頼元が {old} の部署（結果報告の返し先を後継に読み替える）": _children(companies, old, inbox),
+        returns: dict[str, list[str]] = {f"依頼元が {old} の部署（結果報告の返し先を後継に読み替える）": _children(companies, old, inbox),
                    f"{old} が回して、まだ --for で返していないタスク（後継が --deliver --for <タスク番号> で返す）": _owed(self.records, old, prev.path),
                    f"この部署が持つタスクのうち依頼元が {old} の物（結果報告すると依頼元が自分になり、送らずに閉じる）":
                        [held] if held and attrs.boss == old else []}

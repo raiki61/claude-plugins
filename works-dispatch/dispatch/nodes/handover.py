@@ -24,6 +24,7 @@ import gitx
 from taskcore import logrow
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from collections.abc import Iterable, Sequence
     from delivertypes import Heir
     from depttypes import BossRef
@@ -59,14 +60,14 @@ def _matches(row: LogRow, boss: BossRef) -> bool:
     return bool(boss.get("name")) and boss["name"] in [src.get("name"), *(src.get("former") or [])]
 
 
-def _before(ask: str | None, row: LogRow) -> bool:
+def _before(ask: AskId | None, row: LogRow) -> bool:
     """タスク番号 ask が、その handover より前に頼まれたか（どちらもタスク番号の頭の時刻で比べる。比べられなければ偽）。"""
     a, h = (ask or "")[:STAMP], (row.get("id") or "")[:STAMP]
     return len(a) == STAMP == len(h) and a[8:9] == "-" == h[8:9] and a.replace("-", "").isdigit() and h.replace("-", "").isdigit() \
         and a <= h
 
 
-def successor(records: Sequence[LogRow], boss: BossRef, ask: str | None) -> Heir | None:
+def successor(records: Sequence[LogRow], boss: BossRef, ask: AskId | None) -> Heir | None:
     """タスク番号 ask の依頼元（{name, session, account, pane, inbox}）が、移した前の部署なら、後継に読み替えた依頼元。読み替える物が無ければ
     None。records は依頼元の受信箱のログの行。移すより前に頼んだ物だけ読み替える（移した後に同じ名前で頼んだ物は、その依頼元へ返す）。
     後継がさらに移していれば先までたどる（同じ行を 2 度は使わない）。"""
@@ -97,7 +98,7 @@ def renamed(heir: Heir | None, attrs: deptattrs.Attrs) -> Heir | None:
     return {**heir, "name": name}
 
 
-def inherited(task: str, to: RowParty, hid: str, now: float) -> LogRow:
+def inherited(task: AskId, to: RowParty, hid: str, now: float) -> LogRow:
     """タスク task が、引き継ぎ hid で後継 to（{company, name, path}。ask の行の to と同じ形）へ移ったことを残すログの行。"""
     return {"id": task, "kind": INHERITED, "at": now, "to": to, KIND: hid}
 

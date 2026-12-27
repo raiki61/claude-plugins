@@ -22,6 +22,7 @@ import uuid
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import Goal, LogRow
     from taskcore.wordtypes import Momentum
 
@@ -140,15 +141,15 @@ def _in_loops(written: Mapping[str, str | None]) -> set[str]:
     return looped
 
 
-def links(rows: Iterable[LogRow], goals: Container[str]) -> dict[str, str]:
+def links(rows: Iterable[LogRow], goals: Container[str]) -> dict[AskId, str]:
     """タスク番号 → 結んだ目標の id（goal_link の行から）。1 つのタスクについては一番新しい行が効き、goal が null の行は外す。ログに無い
     目標を指す行は捨てる（前の結びを残す）。"""
     return latest_ties(((r, r.get("goal")) for r in rows if mine(r, LINK) and "goal" in r), goals)
 
 
-def latest_ties(tied: Iterable[tuple[LogRow, str | None]], known: Container[str]) -> dict[str, str]:
+def latest_ties(tied: Iterable[tuple[LogRow, str | None]], known: Container[str]) -> dict[AskId, str]:
     """結びの行と結んだ先の組から {タスク番号: 結んだ先}。時刻の順に当て、先が None の行は外し、known に無い先の行は捨てる。"""
-    out: dict[str, str] = {}
+    out: dict[AskId, str] = {}
     for r, to in sorted(tied, key=lambda x: stamp(x[0].get("at"))):
         ask = r.get("ask")
         if not isinstance(ask, str):
@@ -195,6 +196,6 @@ def new_id(goals: Container[str]) -> str:
             return gid
 
 
-def link_row(row_id: str, at: float, ask_id: str, gid: str | None, by: str | None) -> LogRow:
+def link_row(row_id: AskId, at: float, ask_id: AskId, gid: str | None, by: str | None) -> LogRow:
     """タスク ask_id を目標 gid に結ぶ（gid が None なら外す）goal_link の行。"""
     return {"id": row_id, "kind": LINK, "at": at, "ask": ask_id, "goal": gid, "by": by}

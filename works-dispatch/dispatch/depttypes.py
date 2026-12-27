@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from porttypes import PromptEnd
     from plantypes import PlanOutcome
     from typing_extensions import ReadOnly
@@ -63,7 +64,7 @@ class Prepared(typing.TypedDict):
     number: int | None
     branch: str | None
     path: str | None
-    pane: str | None
+    pane: PaneId | None
     workspace: str | None
     created: bool
     status: PlaceStatus
@@ -109,7 +110,7 @@ class LaunchRow(typing.TypedDict):
 class PaneResult(typing.TypedDict, typing.Generic[Status]):
     """ペイン 1 つに打った・書いた結末（launch は LaunchStatus、turn.send は PromptEnd か failed、sync.apply は WriteStatus）。"""
 
-    pane: str
+    pane: PaneId
     status: Status
     detail: str | None
 
@@ -125,7 +126,7 @@ class WorkspaceResult(typing.TypedDict):
 class PaneOp(typing.TypedDict):
     """ペイン 1 つに付ける物（sync.op）。label は付け直さないなら None。"""
 
-    pane: str
+    pane: PaneId
     label: str | None
     display_agent: str | None
     title: str | None
@@ -160,9 +161,9 @@ class BossRef(typing.TypedDict, total=False):
     """後継を引く（nodes/handover.successor）ときに渡す、属性に在る依頼元。"""
 
     name: typing.Required[str | None]
-    session: str | None
+    session: SessionId | None
     account: str | None
-    pane: str | None
+    pane: PaneId | None
 
 
 class AgentPlace(typing.TypedDict):

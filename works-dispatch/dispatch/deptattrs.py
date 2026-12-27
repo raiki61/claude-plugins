@@ -12,6 +12,7 @@ import dataclasses
 from typing import TYPE_CHECKING, Any, Callable, Dict, Mapping, Optional
 
 if TYPE_CHECKING:
+    from taskcore.ids import AskId, JobId, PaneId, SessionId
     from taskcore.logs import InboxDir
 
 
@@ -35,8 +36,8 @@ class Attrs:
     inherited: Optional[str] = None       # gitattrs.inherited
 
     # 会話（会話の始まりのフックと --move が書き直す）
-    session: Optional[str] = None
-    job: Optional[str] = None
+    session: "Optional[SessionId]" = None
+    job: "Optional[JobId]" = None
     account: Optional[str] = None
     pid: Optional[str] = None             # 窓口だけ（gitattrs.DESK_ONLY）
     model: Optional[str] = None
@@ -44,18 +45,18 @@ class Attrs:
     blocked_start: Optional[str] = None   # provision.BLOCKED_START
 
     # 受けているタスクと依頼元
-    ask: Optional[str] = None
+    ask: "Optional[AskId]" = None
     ask_digest: Optional[str] = None
-    delivered: Optional[str] = None
+    delivered: "Optional[AskId]" = None
     delivered_to: Optional[str] = None    # deliver.DELIVERED_TO
     claim: Optional[str] = None           # taskclaim.ATTR
     parked: Optional[str] = None          # deliver.parked_of
-    waiting: Optional[str] = None         # endings.WAITING
+    waiting: "Optional[AskId]" = None         # endings.WAITING
     waiting_why: Optional[str] = None     # endings.WAITING_WHY
     boss: Optional[str] = None
-    boss_session: Optional[str] = None
+    boss_session: "Optional[SessionId]" = None
     boss_account: Optional[str] = None
-    boss_pane: Optional[str] = None
+    boss_pane: "Optional[PaneId]" = None
     boss_inbox: "Optional[InboxDir]" = None
 
     # 会話の区切りと起動し直し（wakenames.py が名前と意味を持つ）
@@ -87,7 +88,7 @@ class Attrs:
     sent_head: Optional[str] = None
     sent_via: Optional[str] = None
     review_asked_at: Optional[str] = None  # catchup_ask.py
-    review_ask: Optional[str] = None
+    review_ask: "Optional[AskId]" = None
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> "Attrs":

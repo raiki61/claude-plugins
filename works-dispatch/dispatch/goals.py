@@ -32,6 +32,7 @@ from nodes import deliver
 from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as A
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
@@ -70,13 +71,13 @@ def inbox_rows(ports: Ports, cwd: str) -> tuple[InboxDir, list[InboxDir], list[L
     return here, inboxes, rows
 
 
-def _ask_id(tasks: Iterable[str], key: str | None) -> str | Refused:
+def _ask_id(tasks: Iterable[str], key: str | None) -> AskId | Refused:
     """タスク番号（全部か末尾の 6 文字）をログのタスク番号に引く。引けなければ誤りの文。"""
     key = (key or "").strip()
     hits = [i for i in tasks if i == key or (len(key) == 6 and i.endswith("-" + key))]
     if len(hits) != 1:
         return Refused(f"止めた: タスク番号 {key} がログに" + ("無い" if not hits else f" {len(hits)} 件ある（長いタスク番号で渡す）"))
-    return hits[0]
+    return AskId(hits[0])
 
 
 def _goal(goals: Mapping[str, Goal], key: str | None, what: str = "目標") -> str | None:
@@ -261,7 +262,7 @@ def add(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         return 2
     origin = origin_of(ports, cwd)
     gid = G.new_id(goals)
-    row: LogRow = {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), "title": title, "source": source,
+    row: LogRow = {"id": AskId(gid), "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), "title": title, "source": source,
            "status": G.ACTIVE, **fields, "from": origin}
     parent = fields.get("parent")
     where = f"（{goals[parent]['title']} の下）" if parent else ""
@@ -299,7 +300,7 @@ def change(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         print(f"目標 {gid}（{g['title']}）を直す: {shown}（--dry-run なので書いていない）")
         return 0
     origin = origin_of(ports, cwd)
-    deliver.log(_home(inboxes, gid) or here, {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), **fields, "from": origin})
+    deliver.log(_home(inboxes, gid) or here, {"id": AskId(gid), "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), **fields, "from": origin})
     print(f"目標 {gid}（{g['title']}）を直した: {shown}")
     return 0
 
@@ -332,7 +333,7 @@ def note(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     gid = _goal(goals, a.goal_update)
     if gid is None:
         return 2
-    about: str | None = None
+    about: AskId | None = None
     if a.about is not None:
         found = _ask_id(ledger.build(rows)["tasks"], a.about)
         if isinstance(found, Refused):

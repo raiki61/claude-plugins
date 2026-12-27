@@ -26,6 +26,7 @@ from ports import chat
 from taskcore import logrow
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     from collections.abc import Container, Iterable, Sequence
@@ -132,7 +133,7 @@ def _fallback_account(shape: Shape, skills: Iterable[Skill], to: str) -> str | N
     return rolelaunch.launch_account(the_role, duty)[0]
 
 
-def _held_asks(companies: Iterable[Company]) -> set[str]:
+def _held_asks(companies: Iterable[Company]) -> set[AskId]:
     """部署が受けていて、まだ結果報告していないタスク番号の集まり。"""
     attrs = [d.get("attrs") or deptattrs.NONE for c in companies for d in c["departments"]]
     return {x.ask for x in attrs if x.ask and x.delivered != x.ask}
@@ -148,7 +149,7 @@ def _receiver(companies: Iterable[Company], to: RowParty) -> tuple[Company | Non
     return c or (named[0] if named else None), c is None and bool(here)
 
 
-def _ask_state(company: Company, ask_id: str, gone: bool) -> str:
+def _ask_state(company: Company, ask_id: AskId, gone: bool) -> str:
     """まだ閉じていないタスク 1 件の、宛先の会社での状態の字。"""
     inbox = company.get("inbox")
     item = wakequeue.find(inbox, ask_id) if inbox else None

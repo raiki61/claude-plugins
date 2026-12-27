@@ -19,6 +19,7 @@ from ports import term
 from taskcore import ledger, todoview
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from asktypes import GoalRule
     from collections.abc import Iterable
@@ -27,7 +28,7 @@ if typing.TYPE_CHECKING:
     from wiring import Ports
 
 
-def forwarded_to(ask_id: str, ports: Ports, cwd: str, companies: Iterable[Company]) -> list[str] | None:
+def forwarded_to(ask_id: AskId, ports: Ports, cwd: str, companies: Iterable[Company]) -> list[str] | None:
     """タスク番号 ask_id が回して閉じたタスク（ログに kind forwarded の行が在る）なら、回した先をたどった、まだ終わっていないタスク番号の
     並び（ログの射影の taskcore/ledger。docs/ledger.md）。回していなければ None。ログは打った場所の会社と herdr に開いている会社の物から、
     --todo と同じく行が指すほかの会社の受信箱へたどる（開いていない会社にだけ在る回した先も見つける）。"""
@@ -47,7 +48,7 @@ def inboxes_of(ports: Ports, cwd: str, companies: Iterable[Company]) -> list[Inb
     return [deliver.inbox_of(got) for got in [ports.git.common_dir(cwd)] + [ports.git.common_dir(c["root"]) for c in companies] if got]
 
 
-def find_queued(ask_id: str, config_path: str | None, ports: Ports, cwd: str, companies: Iterable[Company] | None = None) -> tuple[wakequeue.Found | None, list[str]]:
+def find_queued(ask_id: AskId, config_path: str | None, ports: Ports, cwd: str, companies: Iterable[Company] | None = None) -> tuple[wakequeue.Found | None, list[str]]:
     """タスク番号 ask_id の順番待ちの件を、打った場所の会社と herdr に開いている会社の受信箱から探す。(件か None, 注記)。
     companies（survey の会社の並び）を渡せば herdr を読み直さない。"""
     notes = []
@@ -71,7 +72,7 @@ def log_taken(item: wakequeue.Found, record: LogRow, also: Iterable[InboxDir | N
     log_each([wakequeue.inbox_of(item), marks.boss_inbox, *also], record)
 
 
-def log_goal_link(goal: GoalRule | None, ask_id: str, by: str | None, ports: Ports) -> None:
+def log_goal_link(goal: GoalRule | None, ask_id: AskId, by: str | None, ports: Ports) -> None:
     """--ask … --under <目標>・--area <領域>: タスクの行を書いた時（同じ中身のタスクを使い回した時はそのタスク番号で）に、タスクを目標に
     結ぶ goal_link の行を目標の最初の行が在る受信箱（goal の inbox。goals.for_ask）に、領域に結ぶ area_link の行を領域の最初の行が在る
     受信箱（goal の area_inbox）に書く。目標も領域も無いタスク（--single・内部の呼び元）は何も書かない。"""

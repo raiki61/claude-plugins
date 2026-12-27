@@ -16,6 +16,7 @@ from nodes import deliver, provision
 from ports import chat, chat_talk
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     import argparse
     from collections.abc import Callable
     from delivertypes import CompactJudged
@@ -24,7 +25,7 @@ if typing.TYPE_CHECKING:
     from taskcore.wordtypes import CompactStatus
 
     Judge = Callable[[str, deptattrs.Attrs, str | None], CompactJudged]   # wake_compact.mark_judge
-    FindTalk = Callable[[str | None, str | None], str | None]             # chat_talk.talk_of
+    FindTalk = Callable[[SessionId | None, str | None], str | None]             # chat_talk.talk_of
 
 
 def compact_here(a: argparse.Namespace, ports: Ports, cwd: str, judge: Judge | None = None, find: FindTalk | None = None) -> int:

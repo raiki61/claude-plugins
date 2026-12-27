@@ -29,6 +29,7 @@ from taskcore import ledger, remind
 from taskcore import goal as G
 from taskcore import questions as Q
 from taskcore.logs import inbox_of_file
+from taskcore.ids import AskId
 from taskcore.questions import SETTLED, pick
 
 if typing.TYPE_CHECKING:
@@ -36,15 +37,14 @@ if typing.TYPE_CHECKING:
     import argparse
     from boardtypes import Mark, SettleOut
     from collections.abc import Callable, Mapping, Sequence
-    from taskcore.viewtypes import LedgerView, Question
     from wiring import Ports
     from taskcore.viewtypes import LedgerView, LogRow, Question, RowParty, SettledAnswer
 
 
-def below_of(view: LedgerView) -> Callable[[str | None], list[str]]:
+def below_of(view: LedgerView) -> Callable[[AskId | None], list[AskId]]:
     """タスク番号 → そのタスクの木の下（子と続き）の番号の並び。写しの検査（taskcore.questions.unlinked・stale_copies）に渡す。"""
-    def below(i: str | None) -> list[str]:
-        t = view["tasks"].get(i or "")
+    def below(i: AskId | None) -> list[AskId]:
+        t = view["tasks"].get(i) if i else None
         return list(dict.fromkeys((t.get("children") or []) + (t.get("follows") or []))) if t else []
     return below
 
@@ -271,9 +271,9 @@ def _reply_to(q: Question, inbox: InboxDir, a: argparse.Namespace, ports: Ports)
     return wakenames.address(company, name) if company else None
 
 
-def _answer_id(q: Question) -> str:
+def _answer_id(q: Question) -> AskId:
     """問いへの答えの番号。問い（束の代表の「結果報告の番号#番号」）から決まるので、1 つの問いに届ける答えは 1 本だけになる。"""
-    return f"{q['deliver']}-q{q['n']}-answer"
+    return AskId(f"{q['deliver']}-q{q['n']}-answer")
 
 
 def _closed_now(q: Question, inbox: InboxDir) -> bool:

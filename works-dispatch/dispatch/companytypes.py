@@ -9,6 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import JobId, PaneId, SessionId
     from porttypes import AgentStatus
     from deptattrs import Attrs
     from taskcore.logs import InboxDir
@@ -138,18 +139,18 @@ class Info(typing.TypedDict):
 class DeptPane(typing.TypedDict):
     """部署のペイン。"""
 
-    pane_id: str
+    pane_id: PaneId
     label: str | None
     agent: str | None
     agent_status: AgentStatus | None
-    agent_session: str | None
+    agent_session: SessionId | None
 
 
 class DeptSession(typing.TypedDict):
     """部署の会話（会話の一覧の 1 件から写した物）。"""
 
-    id: str | None
-    sessionId: str | None
+    id: JobId | None
+    sessionId: SessionId | None
     name: str | None
     account: str | None
     kind: str | None

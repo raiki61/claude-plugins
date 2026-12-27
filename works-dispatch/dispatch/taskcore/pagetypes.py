@@ -8,6 +8,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.wordtypes import OwnerAct, Severity
     from taskcore.viewtypes import Acted, Answered, FileRef, Update
 
@@ -31,7 +32,7 @@ class OpenQuestion(typing.TypedDict):
 class AskEntry(typing.TypedDict):
     """タスクの項目。"""
 
-    id: str
+    id: AskId
     title: str | None
     state: str
     own: str
@@ -137,7 +138,7 @@ class InboxItem(typing.TypedDict):
 
     key: str
     kind: str
-    id: str
+    id: AskId
     title: str | None
     company: str | None
     at: float | None

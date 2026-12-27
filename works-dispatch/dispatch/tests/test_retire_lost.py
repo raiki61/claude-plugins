@@ -10,6 +10,7 @@ import os
 import typing
 import unittest
 
+from taskcore.ids import JobId, SessionId
 from .retire_cases import RetireWorld
 import retirelost
 from .typed import pane, workspace
@@ -93,7 +94,7 @@ class RetireLost(RetireWorld):
         sessions = self.ports.list_sessions
         other = os.path.join(self.root, "gone-too")
         self.ports.list_sessions = lambda config_dir, include_done=False: sessions(config_dir, include_done) + [
-            {"id": "e", "sessionId": "s-e", "name": "調べ", "cwd": other, "kind": "background", "state": "stopped"}]
+            {"id": JobId("e"), "sessionId": SessionId("s-e"), "name": "調べ", "cwd": other, "kind": "background", "state": "stopped"}]
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
         self.assertIn("「調べ」に当たる物が 2 つ以上ある", out)
@@ -120,10 +121,10 @@ class RetireLost(RetireWorld):
         workspaces = [workspace("W1", label="一", repo_root="/r", path="/gone/a", linked=True),
                       workspace("W8", label="在る", repo_root="/r", path="/here/b", linked=True),
                       workspace("W0", label="本社", repo_root="/r", path="/gone/r", linked=False)]
-        sessions: dict[str, list[Session]] = {"a1": [{"id": "s1", "sessionId": "s-1", "name": "一", "cwd": "/gone/a"},
-                           {"id": "s2", "sessionId": "s-2", "name": "二", "cwd": "/gone/c"},
-                           {"id": "s3", "sessionId": "s-3", "name": "在る", "cwd": "/here/b"},
-                           {"id": "s4", "sessionId": "s-4", "name": "一", "cwd": "/gone/a/sub"},
+        sessions: dict[str, list[Session]] = {"a1": [{"id": JobId("s1"), "sessionId": SessionId("s-1"), "name": "一", "cwd": "/gone/a"},
+                           {"id": JobId("s2"), "sessionId": SessionId("s-2"), "name": "二", "cwd": "/gone/c"},
+                           {"id": JobId("s3"), "sessionId": SessionId("s-3"), "name": "在る", "cwd": "/here/b"},
+                           {"id": JobId("s4"), "sessionId": SessionId("s-4"), "name": "一", "cwd": "/gone/a/sub"},
                            typing.cast("Session", {"sessionId": None, "name": "無名", "cwd": "/gone/d"})]}
         got = retirelost.find(workspaces, panes, sessions, {"a1": "/cfg"}, exists=lambda p: p.startswith("/here"))
         by = {e["path"]: e for e in got}

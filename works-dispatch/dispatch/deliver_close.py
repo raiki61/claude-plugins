@@ -20,6 +20,7 @@ import landafter
 from nodes import deliver, land, provision, tree
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Mapping
@@ -55,11 +56,11 @@ class Returned:
     """返すタスク: attrs は、ask と依頼元（boss 一式）を返すタスクの物に読み替えた部署の属性。for_ask は --for で回したタスクへ返すときの
     番号、shelved は保留のタスクへ返すときの保留の件（どちらも無ければ、今受けているタスクか、前に結果報告したタスクの続き）。"""
     attrs: deptattrs.Attrs
-    for_ask: str | None = None
+    for_ask: AskId | None = None
     shelved: Parked | None = None
 
     @property
-    def ask_id(self) -> str | None:
+    def ask_id(self) -> AskId | None:
         return self.attrs.ask
 
     def row_fields(self) -> LogRow:

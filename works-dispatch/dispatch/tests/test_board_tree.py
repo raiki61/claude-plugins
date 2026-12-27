@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import typing
 import unittest
+from taskcore.ids import AskId
 from taskcore.logs import InboxDir
 from . import schemacheck
 import boardview
@@ -76,8 +77,8 @@ class Goals(unittest.TestCase):
                 goal(P, 4, title="p", source="owner", status="paused"),
                 goal(Q, 5, title="q", source="owner", status="completed"),
                 goal(R, 6, title="r", source="ai"),
-                {"id": rid(201), "kind": G.UPDATE, "goal": X, "at": 7, "summary": "一つ目", "by": "相談"},
-                {"id": rid(202), "kind": G.UPDATE, "goal": X, "at": 8, "summary": "二つ目", "by": "相談"}]
+                {"id": AskId(rid(201)), "kind": G.UPDATE, "goal": X, "at": 7, "summary": "一つ目", "by": "相談"},
+                {"id": AskId(rid(202)), "kind": G.UPDATE, "goal": X, "at": 8, "summary": "二つ目", "by": "相談"}]
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
         got = run(rows)
         self.assertEqual(ids(got["goals"]), [Y, X, Z, W, P])   # order → due → 立てた順。閉じた物と AI の物は出さない
@@ -235,7 +236,7 @@ class Rollup(unittest.TestCase):
     def setUp(self) -> None:
         self.P, self.C, self.K, self.F = rid(1), rid(2), rid(3), rid(4)
 
-    def entry(self, got: Page, i: str) -> AskEntry:
+    def entry(self, got: Page, i: AskId) -> AskEntry:
         return asks_of(got)[i]
 
     def test_a_delivered_parent_with_a_working_child_is_working_and_not_done(self) -> None:

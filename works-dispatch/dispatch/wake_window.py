@@ -21,6 +21,7 @@ from nodes import keys, provision
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from collections.abc import Callable, Iterable, Mapping
     from porttypes import Term
     from wakestate import Turn
@@ -31,7 +32,7 @@ if typing.TYPE_CHECKING:
 IDLE: tuple[str | None, ...] = ("idle", "done")
 
 
-def talk_window(cwd: str, h: Term = term, pids: Iterable[int | None] = (), jobs: Iterable[str | None] = ()) -> str | None:
+def talk_window(cwd: str, h: Term = term, pids: Iterable[int | None] = (), jobs: Iterable[str | None] = ()) -> PaneId | None:
     """会話を消す打ち込み（/clear）の打ち先（windows.talk_window。tomllib の無い Python でも読めるよう windows に置く）。"""
     return windows.talk_window(cwd, h, pids, jobs)
 
@@ -51,13 +52,13 @@ def _recorder(got: WakePlan) -> Callable[[str], None]:
     return lambda text: provision.mark(got["cwd"], got["root"], {wakenames.TYPED: wakenames.typed_mark(got["session"], text)}, gitx)
 
 
-def _own_window(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> str | None:
+def _own_window(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> PaneId | None:
     """この会話の居る窓（talk_window）。1 つに確かめられなければ None。"""
     jobs = (attrs.job, turn.got.get("job"), chat.attach_id(None, turn.payload.get("session_id")))
     return talk_window(turn.got["cwd"], hands.h, [hands.me()], jobs)
 
 
-def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[str, bool] | Refused:
+def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[PaneId, bool] | Refused:
     """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか)、打てないなら訳。
     入力フィールドに機械が打って残った字（wakenames.own_typed）は人の打ちかけと見ない。/clear なら Enter で送り直し（left）、
     ほかのコマンドは送り直さずに Ctrl+U で消して（keys.wipe_box）、空になったのを読み直してから /clear を打つ。"""
@@ -123,7 +124,7 @@ def still_since(path: str | None) -> Callable[[], bool] | None:
     return lambda: not wakestate.turned(path, start)[0]
 
 
-def _idle_or_why(pane: str, hands: keys.Hands) -> str | None:
+def _idle_or_why(pane: PaneId, hands: keys.Hands) -> str | None:
     """Stop の直後は herdr の会話の状態がまだ動いているのままのことがあるので、手が空くのを IDLE_LOOKS 回まで見直す。空かなければ訳。"""
     assert hands.pause is not None   # compact_now が paced で埋めた束を渡す
     for n in range(IDLE_LOOKS):
@@ -135,7 +136,7 @@ def _idle_or_why(pane: str, hands: keys.Hands) -> str | None:
     return None
 
 
-def _box_or_why(pane: str, h: Term) -> str | None:
+def _box_or_why(pane: PaneId, h: Term) -> str | None:
     """窓の入力フィールドが見えて空なら None。そうでなければ、その訳。"""
     box = chat.typed(h.read(pane, 40, ansi=True))
     if box is None:
@@ -143,7 +144,7 @@ def _box_or_why(pane: str, h: Term) -> str | None:
     return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）" if box else None
 
 
-def _compact_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, still: Callable[[], bool] | None) -> str | Refused:
+def _compact_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, still: Callable[[], bool] | None) -> PaneId | Refused:
     """/compact を打つ窓の確かめ。打てるなら窓、打てないなら訳。"""
     busy, h, pause = turn.payload.get("background_tasks"), hands.h, hands.pause
     assert pause is not None   # compact_now が paced で埋めた束を渡す

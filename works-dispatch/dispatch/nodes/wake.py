@@ -39,6 +39,7 @@ import wakenames
 import wakestate
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     import wakequeue
@@ -58,7 +59,7 @@ SAY: typing.Final = "say"         # タスクに結び付かない、返事の�
 TOLD: typing.Final = "told"       # ログの種類: 待ち受けが知らせ（結果報告・足し・--say など。順番待ちのタスクは handed）を会話に渡した（told_line）
 
 
-def pending(attrs: deptattrs.Attrs) -> str | None:
+def pending(attrs: deptattrs.Attrs) -> AskId | None:
     """部署が受けたタスクをまだ結果報告していなければ、そのタスク番号。ほかは None。"""
     held = attrs.ask
     return held if held and attrs.delivered != held else None
@@ -118,7 +119,7 @@ def held(spot: wakequeue.Spot, cwd: str, attrs: deptattrs.Attrs = deptattrs.NONE
 class Letter:
     """ログの知らせで会話に渡す 1 通。id は知らせの番号（結果報告ならタスク番号）、path は本文のファイル、line は会話に渡す 1 行
     （順番待ちに積んだ知らせのように、渡す側が後で 1 行を組む物は None）。"""
-    id: str | None
+    id: AskId | None
     path: str | None
     line: str | None
 
@@ -170,7 +171,7 @@ def untold(records: Sequence[LogRow], notices: Iterable[LogRow]) -> list[LogRow]
     return out[::-1]
 
 
-def untold_notes(records: Sequence[LogRow], ask_id: str) -> list[LogRow]:
+def untold_notes(records: Sequence[LogRow], ask_id: AskId) -> list[LogRow]:
     """タスク ask_id への足し（--note。部署が受けている間にログの知らせで置いた物）のうち、まだ会話に渡っていない知らせの行の並び。
     足しはターンの終わりの待ち受けが渡すので、同じターンのうちに結果報告して畳む部署には、届いていても一度も渡らない（2026-12-18、
     my_notes で 3 つのタスクへの足し 7 件が、結果報告の前に届いたまま読まれずに閉じた。タスク 229441）。--deliver はこれが在れば

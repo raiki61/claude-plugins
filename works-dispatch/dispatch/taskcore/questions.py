@@ -9,6 +9,7 @@ import typing
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.wordtypes import ActedHow, OwnerAct, Severity
     from taskcore.viewtypes import Acted, Answered, Group, HolderRow, LedgerView, LogRow, Member, Question, Reply, RowParty, Settled
 
@@ -60,11 +61,11 @@ def settled_of(rows: Iterable[LogRow]) -> dict[str, Settled]:
     return out
 
 
-def _owner_rows(rows: Iterable[LogRow]) -> list[tuple[str, LogRow, list[tuple[OwnerAct, str | None, Severity]]]]:
+def _owner_rows(rows: Iterable[LogRow]) -> list[tuple[AskId, LogRow, list[tuple[OwnerAct, str | None, Severity]]]]:
     """持ち主の問いを持つ結果報告の番号と行と、その問いの並び [(番号, 行, [(choose か confirm, 元の問い〔holders の of〕か None, 重大度〔holders の severity。無ければ P2〕)])]。本物の結果報告（失敗の行と、
     待ち受けへの知らせを除く）で、同じ番号の行は最初の 1 つだけ（2 つのログに在っても 1 度だけ数える）。"""
-    seen: set[str] = set()
-    out: list[tuple[str, LogRow, list[tuple[OwnerAct, str | None, Severity]]]] = []
+    seen: set[AskId] = set()
+    out: list[tuple[AskId, LogRow, list[tuple[OwnerAct, str | None, Severity]]]] = []
     for r in rows:
         i = r.get("id")
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
@@ -135,7 +136,7 @@ def _stamp(at: object) -> float:
     return at if isinstance(at, (int, float)) else 0
 
 
-def asking(rows: Sequence[LogRow]) -> set[str | None]:
+def asking(rows: Sequence[LogRow]) -> set[AskId | None]:
     """閉じていない持ち主の問いが在るタスクの番号の集まり。行だけで決まる（問いの数はログの holders の数）ので、要約のファイルを読まない。
     --todo の開いているか（ledger.build）と --board の入力待ち（views.states）が同じ答えを出すのに使う（設計 6 の 5）。写しで束ねた問いは、
     束の代表（groups の rep。上へ返した一番上の写し）のタスクだけが持つ（同じ問いを 2 つのタスクの回答待ちに出さない）。"""
@@ -160,7 +161,7 @@ def questions(rows: Sequence[LogRow], view: LedgerView, owner_qs: OwnerQuestions
         return qs[m["n"] - 1][1] if qs is not None and len(qs) == len(_owned(m["row"])) else None
     for g in groups(rows):
         rep = g["rep"]
-        task = view["tasks"].get(rep["ask"] or "")
+        task = view["tasks"].get(rep["ask"]) if rep["ask"] else None
         company = (task["to"]["company"] if task else None) or company_of_file(rep["file"])
         row, sender = rep["row"], rep["row"].get("from")
         out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "severity": g["severity"], "ask": rep["ask"],
@@ -336,7 +337,7 @@ def resolve(rows: Sequence[LogRow], target: object) -> str | Unmatched:
     return got[0][0]
 
 
-def unlinked(rows: Sequence[LogRow], below: Iterable[str], ask_id: str, linked: Collection[str]) -> list[Group]:
+def unlinked(rows: Sequence[LogRow], below: Iterable[AskId], ask_id: AskId, linked: Collection[str]) -> list[Group]:
     """--deliver の写しの検査: タスク ask_id の下のタスク（below。ledger の子と続き）の結果報告の、閉じていない持ち主の問いのうち、
     この結果報告の of（linked。束の id の集まり）でも、同じタスクの前の結果報告でも指していない物の並び（各々は groups の束）。
     上へ返すなら of で指し、自分で答えたか要らなくなったなら --settle で閉じる（同じ問いを指さずに写すと、写しを閉じても元が開いたまま残る）。"""
@@ -345,7 +346,7 @@ def unlinked(rows: Sequence[LogRow], below: Iterable[str], ask_id: str, linked: 
             and any(m["ask"] in below for m in g["members"]) and not any(m["ask"] == ask_id for m in g["members"])]
 
 
-def stale_copies(rows: Sequence[LogRow], below_of: Callable[[str | None], Iterable[str]]) -> dict[str, str]:
+def stale_copies(rows: Sequence[LogRow], below_of: Callable[[AskId | None], Iterable[AskId]]) -> dict[str, str]:
     """--settle --copies: of で指さずに写した問いの、元の側の残り。持ち主の問いを全部閉じた結果報告 P（タスク T）より前に、T の下のタスク
     （below_of(T)。ledger の子と続き）が結果報告した、閉じていない持ち主の問いの束を、{束の id: P の結果報告の番号} で返す（P は写しの側で、
     写しを閉じても元が開いたまま残った物。持ち主が答えたのは写しの側なので、元も閉じてよい）。束のどれかが P より後に届いたか、T 自身の

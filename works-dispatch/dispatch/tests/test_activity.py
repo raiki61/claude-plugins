@@ -14,6 +14,7 @@ from herdr_call import HerdrError  # noqa: E402
 import windows  # noqa: E402
 from . import scratch  # noqa: E402
 from .typed import given, pane  # noqa: E402
+from taskcore.ids import PaneId, SessionId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
@@ -52,7 +53,7 @@ class Handle(unittest.TestCase):
         self.panes = [pane("w9:p9", agent="claude", cwd="/other", agent_session="s-other"),
                       pane("w1:p1", agent="claude", cwd="/a", agent_session="s1")]
 
-    def find(self, cwd: str | None, sid: str | None) -> str | None:
+    def find(self, cwd: str | None, sid: SessionId | None) -> PaneId | None:
         self.looked.append(sid)
         return windows.own_pane(given(cwd), sid, self.panes)
 

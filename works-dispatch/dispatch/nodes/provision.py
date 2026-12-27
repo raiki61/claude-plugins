@@ -44,6 +44,7 @@ import gitx  # noqa: E402
 from ports import chat  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId, SessionId
     from plantypes import ForeseenWord
     import config
     from collections.abc import Container, Iterable, Mapping, Sequence
@@ -301,7 +302,7 @@ def big_text(rows: Sequence[tuple[str, int]]) -> str:
     return f"。会話の一時の置き場の大きい順: {'・'.join(shown)}（動いている会話の物は、その会話に消すよう頼む）" if shown else ""
 
 
-def reopen(source: str, path: str, name: str, h: Term) -> tuple[str | None, str | None]:
+def reopen(source: str, path: str, name: str, h: Term) -> tuple[PaneId | None, str | None]:
     """閉じた部署の作業場（ペインを閉じると作業場も閉じる）を herdr に開き直し、(新しいペイン, 作業場) を返す。書く口（herdr の
     作業場）。開けなければ HerdrError。"""
     got = h.open_worktree(source, path, name)
@@ -377,7 +378,7 @@ BLOCKED_START = "blocked-start"
 START_LOCK = "works-dispatch-start.lock"
 
 
-def renew_session(attrs: deptattrs.Attrs, sid: str | None) -> dict[str, str | None]:
+def renew_session(attrs: deptattrs.Attrs, sid: SessionId | None) -> dict[str, str | None]:
     """部署の会話の id が変わった（/clear・compact・resume）ときに書く属性。会話の id（company.session）と、裏の会話の短い id
     （company.job。attach に渡す。/clear の後も変わらない）。job の無い前の版の部署は、古い会話の id の頭の 8 字を job にする
     （短い id は最初の会話の id の頭と同じ字だった。2026-10-17 に 2.1.301 で、/clear の後の割り振りの部署で見た）。"""

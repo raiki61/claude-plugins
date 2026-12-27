@@ -23,6 +23,7 @@ import movetext  # noqa: E402
 import wakemark  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, wake  # noqa: E402
+from taskcore.ids import AskId, PaneId
 
 if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
@@ -101,7 +102,7 @@ def gone(held: Watched, token: str, ports: Ports) -> int | None:
     return 0
 
 
-def pane_of(dept: Department, ports: Ports) -> str | None:
+def pane_of(dept: Department, ports: Ports) -> PaneId | None:
     """止まった会話の居るペイン。窓口は属性の会話の居るペイン、部署は会話の居る窓（convos.live_window）。無ければ None。"""
     if dept.get("head_office"):
         sid = dept["attrs"].session
@@ -109,7 +110,7 @@ def pane_of(dept: Department, ports: Ports) -> str | None:
     return convos.live_window(dept, ports)
 
 
-def stay(w: Waiting, pane: str | None, ports: Ports) -> int | WaitAgain | None:
+def stay(w: Waiting, pane: PaneId | None, ports: Ports) -> int | WaitAgain | None:
     """待った後に、窓の会話に手を出さない訳が在れば、その終わり方（会話が動いていれば待つのをやめて 0、入力フィールドに字が在れば
     待ち直す）。手を出してよければ None。窓を読めなければ term.Error。"""
     if pane is None:
@@ -186,7 +187,7 @@ def go_on(w: Waiting, talks: convos.Talks, mine: Row) -> int | WaitAgain:
         to = wakenames.address(company["name"], attrs.name)
         if not any(r.get("kind") == wake.SAY and r.get("id") == w.token and r.get("to") == to for r in deliver.records(inbox)):
             convos.start_reading(wakequeue.Spot(inbox, place), w.notes)
-            deliver.log(inbox, wake.notice(to, wake.SAY, wake.Letter(w.token, None, GO_ON.format(account=mine["name"])), ports.now()))
+            deliver.log(inbox, wake.notice(to, wake.SAY, wake.Letter(AskId(w.token) if w.token else None, None, GO_ON.format(account=mine["name"])), ports.now()))
         status, said = _hand_go_on(dept, talks, pane, wakequeue.Spot(inbox, place), to)
     else:
         status, said = "failed", "部署の名前（company.name）か作業場の git の場所が無いので、続きの知らせの宛先を作れない"
@@ -202,7 +203,7 @@ def go_on(w: Waiting, talks: convos.Talks, mine: Row) -> int | WaitAgain:
     return 0
 
 
-def _hand_go_on(dept: Department, talks: convos.Talks, pane: str | None, spot: wakequeue.Spot, to: str) -> tuple[NudgeStatus, str]:
+def _hand_go_on(dept: Department, talks: convos.Talks, pane: PaneId | None, spot: wakequeue.Spot, to: str) -> tuple[NudgeStatus, str]:
     """ログに置いた続きの知らせを渡す待ち受けが、宛先 to に居る形にする。(ログの status, 言葉)。誤りで終わったターンでは Stop のフックが
     走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し（convos.revive）、居れば裏の会話を止めて
     attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。窓口は手前の会話で裏で起動し直せないので、

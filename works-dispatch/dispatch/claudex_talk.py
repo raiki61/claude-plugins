@@ -14,6 +14,7 @@ import typing
 from kit import filex
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import SessionId
     from talktypes import CacheCreation, CompactEvent, Content, Event, RequestEvent, SaidBy, SaidEvent, TalkRow
     from collections.abc import Callable, Iterable, Iterator, Mapping
     from porttypes import Payload
@@ -38,7 +39,7 @@ def transcript(payload: Payload) -> str | None:
     return payload.get("transcript_path")
 
 
-def payload_of(session: str | None, path: str | None) -> Payload:
+def payload_of(session: SessionId | None, path: str | None) -> Payload:
     """会話の id（session）と記録の場所（path）から、フックの入力の形（transcript・session_id で読める物）を作る。フックの入力を
     持たないコマンド（compacts.compact_here の --compact）が、フックと同じ判断の口を使うため。"""
     out: Payload = {}
@@ -257,7 +258,7 @@ def project_places(home: str, folder: str) -> list[str]:
         return []
 
 
-def talk_of(session: str | None, home: str | None = None) -> str | None:
+def talk_of(session: SessionId | None, home: str | None = None) -> str | None:
     """会話の id（session）の記録（アカウントごとの設定のフォルダ〔config_dirs〕の projects/<フォルダ>/<会話の id>.jsonl）のパス。
     同じ id の記録が複数のアカウントに在れば（部署が別のアカウントへ移ると写る）一番大きい物。無ければ None。フックの入力を持たない
     コマンド（compacts.compact_here）が、属性の会話の id から記録を引くのに使う。"""
@@ -281,12 +282,12 @@ def talk_of(session: str | None, home: str | None = None) -> str | None:
     return best and best[1]
 
 
-def talk_files(home: str | None = None, since: float | None = None) -> dict[str, str]:
+def talk_files(home: str | None = None, since: float | None = None) -> dict[SessionId, str]:
     """アカウントごとの設定のフォルダ（config_dirs）の会話の記録（projects/<フォルダ>/<会話の id>.jsonl。サブエージェントの記録は
     入らない）を、会話の id → パスの表で返す。同じ id の記録が複数のアカウントに在れば（部署が別のアカウントへ移ると写る）一番大きい物。
     since（秒）より前に最後に書いた記録は入れない。"""
     home = home or os.path.expanduser("~")
-    found: dict[str, tuple[int, str]] = {}
+    found: dict[SessionId, tuple[int, str]] = {}
     for folder in config_dirs(home):
         for place in project_places(home, folder):
             try:
@@ -297,7 +298,7 @@ def talk_files(home: str | None = None, since: float | None = None) -> dict[str,
                 st = e.stat()
                 if since is not None and st.st_mtime < since:
                     continue
-                sid = e.name[:-6]
+                sid = typing.cast("SessionId", e.name[:-6])
                 if sid not in found or st.st_size > found[sid][0]:
                     found[sid] = (st.st_size, e.path)
     return {sid: path for sid, (_, path) in found.items()}

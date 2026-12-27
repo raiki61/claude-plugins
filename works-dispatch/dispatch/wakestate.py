@@ -16,6 +16,7 @@ import deptattrs
 import wakenames
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId, SessionId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
     from talktypes import TalkRow
@@ -47,7 +48,7 @@ class WarmNote:
     spent: float = 0
 
 
-def warm_state(inbox: InboxDir, place: GitDir, session: str | None, tasks: list[str]) -> WarmNote:
+def warm_state(inbox: InboxDir, place: GitDir, session: SessionId | None, tasks: list[str]) -> WarmNote:
     """同じ会話（session）が同じ物（tasks。裏の処理の id か数と、ask:・child:・parked: のタスク。wake_warm.warm_for）を待つ間の keepalive の
     控え（WarmNote）。控えが無い・読めない・会話か待つ物が替わっていれば、0 本の控え（新しい待ちの始まり）。"""
     # 控えが無いか壊れていれば {} を読み、下の判定が 0 本の控えと同じ値を返す（新しい待ちとして数え直す。多く数えても、送る本数の上限に早く着くだけ）
@@ -60,7 +61,7 @@ def warm_state(inbox: InboxDir, place: GitDir, session: str | None, tasks: list[
                     spent=spent if isinstance(spent, (int, float)) and not isinstance(spent, bool) and spent >= 0 else 0)
 
 
-def warm_note(inbox: InboxDir, place: GitDir, session: str | None, tasks: list[str], note: WarmNote) -> None:
+def warm_note(inbox: InboxDir, place: GitDir, session: SessionId | None, tasks: list[str], note: WarmNote) -> None:
     """会話 session が tasks を待つ間の keepalive の控え note（WarmNote）を書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
     kept: WarmKept = {"session": session, "tasks": tasks, "sent": note.sent, "stopped": note.stopped, "spent": note.spent}
@@ -96,7 +97,7 @@ def _count(v: object) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
 
 
-def compact_state(inbox: InboxDir, place: GitDir, session: str | None) -> CompactNote:
+def compact_state(inbox: InboxDir, place: GitDir, session: SessionId | None) -> CompactNote:
     """同じ会話（session）の compact の判断の控え（CompactNote）。控えが無い・読めない・会話が替わっていれば、既定の値の控え。
     前の版の控えの turned（ターンの終わりの問いに延ばした回数）は読まない。"""
     # 控えが無いか壊れていれば {} を読み、下の判定が既定の値の控えと同じ値を返す（問うていない・延ばしていないと見る。延ばす回数が上限から数え直しになるだけ）
@@ -108,7 +109,7 @@ def compact_state(inbox: InboxDir, place: GitDir, session: str | None) -> Compac
                        forced=got.get("forced") is True, deferred=_count(got.get("deferred")))
 
 
-def compact_note(inbox: InboxDir, place: GitDir, session: str | None, note: CompactNote) -> None:
+def compact_note(inbox: InboxDir, place: GitDir, session: SessionId | None, note: CompactNote) -> None:
     """会話 session の compact の判断の控え note（CompactNote）を書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
     kept: CompactKept = {"session": session, "asked": note.asked, "deferred": note.deferred, "ending": note.ending, "judged": note.judged,
@@ -187,8 +188,8 @@ class EndedTurn:
     """終えたターンと、そのとき残した物: 会話の id session・受けたタスク ask・残した裏の処理 tasks（id か数の並び。
     残さなければ空）・終えた時刻 at・会話の記録の場所 transcript（分からなければ None）。"""
 
-    session: str | None
-    ask: str | None
+    session: SessionId | None
+    ask: AskId | None
     tasks: list[str]
     at: float
     transcript: str | None = None
@@ -218,7 +219,7 @@ def waiting_note(inbox: InboxDir, place: GitDir, turn: EndedTurn) -> None:
     filex.write_json(path, note)
 
 
-def idle_wait(inbox: InboxDir, place: GitDir, session: str | None) -> IdleWait | None:
+def idle_wait(inbox: InboxDir, place: GitDir, session: SessionId | None) -> IdleWait | None:
     """会話 session が裏の処理を残してターンを終え、その後にターンが動いていなければ {at: 裏の処理を残して待ち始めた時刻, tasks: 裏の処理の数}。
     ほかは None（控えが無い・別の会話の控え・その後に会話の記録にターンの行が足された・記録の場所が控えに無い）。herdr は裏の処理が
     動く間、ターンを終えた会話も working と出すので、ターンの途中かをこれで見分ける（movestop の _held）。at は keepalive のターンでは

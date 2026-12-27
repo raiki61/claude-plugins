@@ -26,6 +26,7 @@ from nodes import deliver, launch, provision, sync, tree, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import JobId, PaneId, SessionId
     from taskcore.logs import InboxDir
     from collections.abc import Iterable, Mapping, Sequence
     from companytypes import Department
@@ -57,7 +58,7 @@ class _Return:
     """部署の会話を窓へ戻す 1 回（revive）が、段をまたいで使う物。dept は部署、full は戻す会話の長い id、found はその id を属性でなく
     会話の一覧から決めたか（戻ったら属性に書き戻す）、talks は会話を見る物。"""
     dept: Department
-    full: str
+    full: SessionId
     found: bool
     talks: Talks
 
@@ -136,7 +137,7 @@ def own_place(ports: Ports, cwd: str) -> tuple[str, str | None]:
                   f"（{mine.name or '-'}）の場所 {path} で読む")
 
 
-def live_window(dept: SeenDept, ports: Ports) -> str | None:
+def live_window(dept: SeenDept, ports: Ports) -> PaneId | None:
     """部署の窓（会話の居るペイン）か None。herdr はペインの会話の印を、attach の画面が終わってシェルに戻った後も残すので、
     印だけでは落ちた会話を見分けられない（まっさらな環境での 6 回目の試しの 1）。前に居るのがシェルなら（macOS・Linux）、
     画面の終わりに「Session … has exited.」が出ていれば（Windows を含む。Windows は前のプロセスを見る口が当てにならない）、
@@ -172,7 +173,7 @@ def talk_away(dept: SeenDept, ports: Ports) -> bool:
         return False   # 窓を読めないときは、居ると見て今までどおりに出す
 
 
-def revive(dept: Department, talks: Talks) -> tuple[str | None, str]:
+def revive(dept: Department, talks: Talks) -> tuple[PaneId | None, str]:
     """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の会話の id（属性の物、無ければ会話の一覧の
     部署の場所の裏の会話。roster.talk_id に会話の一覧だけを渡す）で、部署のペインに
     `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
@@ -199,7 +200,7 @@ def revive(dept: Department, talks: Talks) -> tuple[str | None, str]:
     return _seen_back(back, pane, command)
 
 
-def _seen_back(back: _Return, pane: str, command: str) -> tuple[str | None, str]:
+def _seen_back(back: _Return, pane: PaneId, command: str) -> tuple[PaneId | None, str]:
     """attach を打った後の窓を見て、revive が返す (戻ったペインか None, 言葉)。"""
     ports = back.talks.ports
     if _came_back(pane, ports):
@@ -212,7 +213,7 @@ def _seen_back(back: _Return, pane: str, command: str) -> tuple[str | None, str]
     return None, _not_back(pane, command, ports)
 
 
-def _job_unknown(pane: str, ports: Ports) -> bool:
+def _job_unknown(pane: PaneId, ports: Ports) -> bool:
     """attach を打った窓に、裏の会話が見つからないという断り（chat.no_session）が出て、シェルに戻っているか。"""
     try:
         return chat.no_session(ports.term.read(pane, 6)) and (os.name == "nt" or ports.term.shell_in_front(pane))
@@ -220,7 +221,7 @@ def _job_unknown(pane: str, ports: Ports) -> bool:
         return False
 
 
-def _running_elsewhere(acc: config.Account | None, full: str, ports: Ports) -> str | None:
+def _running_elsewhere(acc: config.Account | None, full: SessionId, ports: Ports) -> str | None:
     """部署の会話 full（長い id）が、裏の会話の一覧に無いのにほかで動いているなら（手で別の窓に `claude --resume` で開いた形）、
     裏で続けさせない訳。会話の一覧に出ない会話は見分けられない。"""
     try:
@@ -246,7 +247,7 @@ def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> rolelaunc
     return rolelaunch.Flags(launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort)
 
 
-def _resume_background(back: _Return, pane: str) -> tuple[str | None, str]:
+def _resume_background(back: _Return, pane: PaneId) -> tuple[PaneId | None, str]:
     """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
     （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
     場所に書いた役の設定、無ければ部署の既定）・model・effort（_launched_flags）は、部署を立てたときと同じ。(戻ったペインか None, 言葉)。
@@ -281,7 +282,7 @@ def _resume_background(back: _Return, pane: str) -> tuple[str | None, str]:
     return pane, said + (_mark_back(back) if back.found else "")
 
 
-def _attach_id(dept: Department, full: str, sessions_: Sessions | None) -> str:
+def _attach_id(dept: Department, full: SessionId, sessions_: Sessions | None) -> JobId:
     """attach に打つ会話の id。"""
     entry = next((x for items in (sessions_ or {}).values() for x in items if x.get("sessionId") == full), None)
     # attach は短い id で打つ（部署を立てるときと同じ）。一覧に無ければ属性の短い id（company.job。/clear で会話の id が変わっても
@@ -294,7 +295,7 @@ def _attach_id(dept: Department, full: str, sessions_: Sessions | None) -> str:
     return sid
 
 
-def _shell_pane(dept: Department, talks: Talks) -> tuple[Department, str | None, str]:
+def _shell_pane(dept: Department, talks: Talks) -> tuple[Department, PaneId | None, str]:
     """attach を打つ、前にシェルが居る部署のペイン。(部署〔作業場を開き直したらペインを差し替えた物〕, ペインか None, 無いときの訳)。"""
     ports = talks.ports
     try:
@@ -332,7 +333,7 @@ def _reopen(dept: Department, talks: Talks) -> Department:
     return dept
 
 
-def _came_back(pane: str, ports: Ports) -> bool:
+def _came_back(pane: PaneId, ports: Ports) -> bool:
     """attach を打った後、窓に会話が戻ったか（REVIVE_LOOKS 回まで、ports.pause ごとに見る）。"""
     for look in range(REVIVE_LOOKS):
         ports.pause()
@@ -364,7 +365,7 @@ def _mark_back(back: _Return) -> str:
         return f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
 
 
-def _not_back(pane: str, command: str, ports: Ports) -> str:
+def _not_back(pane: PaneId, command: str, ports: Ports) -> str:
     """attach を打っても窓に会話が戻らなかったときの言葉（端末に貼り付けの印が残っていれば、その直し方）。"""
     try:
         screen = ports.term.read(pane, 6)

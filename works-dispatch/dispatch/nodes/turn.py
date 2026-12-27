@@ -47,6 +47,7 @@ from ports import chat, chat_talk, term  # noqa: E402
 import jsonio  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from collections.abc import Callable, Sequence
     from depttypes import PaneResult, SendWord, TurnEnd
     from porttypes import AgentStatus, TalkState, TalkStatus, Term
@@ -95,7 +96,7 @@ def keep_report(talk: str, folder: str, catchup: str | None, replies: Callable[[
     return path
 
 
-def send(pane: str, text: str, wait: bool, h: Term = term, until: Sequence[AgentStatus] = ()) -> PaneResult[TurnEnd]:
+def send(pane: PaneId, text: str, wait: bool, h: Term = term, until: Sequence[AgentStatus] = ()) -> PaneResult[TurnEnd]:
     try:
         status = h.prompt(pane, text, wait, until=until) if until else h.prompt(pane, text, wait)
         return {"pane": pane, "status": status, "detail": None}
@@ -108,13 +109,13 @@ class Talk:
     """ターンを送る相手の会話: 窓 pane・herdr の口 h・その会話の状態を Claude Code 自身に問う口 state（idle・busy・waiting・None を返す。口が None なら、
     ターンの終わりも herdr の見立てで待つ）・見直す前に間を置く口 pause。"""
 
-    pane: str
+    pane: PaneId
     h: Term = term
     state: Callable[[], TalkStatus | TalkState | None] | None = None
     pause: Callable[[], object] = lambda: time.sleep(POLL_S)
 
 
-def _turn_over(pane: str, h: Term, got: TalkStatus | TalkState | None) -> typing.Literal["idle", "blocked"] | None:
+def _turn_over(pane: PaneId, h: Term, got: TalkStatus | TalkState | None) -> typing.Literal["idle", "blocked"] | None:
     """state() の答え got と herdr の見立てから、ターンの終わり方（idle・blocked）。まだ終わっていなければ None。"""
     if got == "idle":
         return "idle"
@@ -171,7 +172,7 @@ BUSY: tuple[AgentStatus, ...] = ("working", "blocked")   # herdr の見立てで
 TYPING: typing.Final = "typing"   # 入力フィールドに人の打ちかけの字が在るか、入力フィールドが見えない（打つと字が混ざる・消える）
 
 
-def free(pane: str, h: Term = term, busy: bool = True) -> typing.Literal["busy", "typing"] | None:
+def free(pane: PaneId, h: Term = term, busy: bool = True) -> typing.Literal["busy", "typing"] | None:
     """会話に今 1 行を打ってよいか。打ってよければ None、だめなら busy（herdr の見立てでターンの途中か確かめの画面）か TYPING。
     入力フィールドの薄字（Claude Code の次の文の候補）は打ちかけと数えない（claudex.typed）。窓を読めなければ h.Error。
     busy が偽なら herdr の見立ては見ない（Claude Code 自身が idle を返した直後。会話が裏に待ちのコマンドを残すと、herdr はターンが

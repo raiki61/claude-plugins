@@ -10,6 +10,7 @@ import sys
 import typing
 import unittest
 
+from taskcore.ids import AskId, JobId, SessionId
 from .portstubs import swap
 from .worlds import FlowWorld
 import claudex_talk
@@ -38,7 +39,6 @@ class Evidence(typing.TypedDict, total=False):
 
     env: Mapping[str, str]
     sessions: Sessions
-    short: bool
 
 
 class FlowFallen(FlowWorld):
@@ -80,20 +80,19 @@ class FlowFallen(FlowWorld):
 
     def test_talk_id_reads_only_the_given_evidence_in_a_fixed_order(self) -> None:
         # 部署の会話の id は roster.talk_id だけが決める。見る順は 属性の id → 打った会話（短い id が company.job と同じときだけ）→
-        # 属性の短い id（short）→ 会話の一覧の部署の場所の裏の会話。渡さない材料は見ない。2 つ目の値は属性へ書き戻せる物
-        old: Session = {"kind": "background", "sessionId": "s-old", "id": "o", "cwd": self.place, "name": "調べ", "state": "done", "startedAt": 9}
-        talk: Session = {"kind": "background", "sessionId": "s-now", "id": "n", "cwd": self.place, "name": "調べ", "state": "working", "startedAt": 1}
+        # 会話の一覧の部署の場所の裏の会話。渡さない材料は見ない。2 つ目の値は属性へ書き戻せる物
+        old: Session = {"kind": "background", "sessionId": SessionId("s-old"), "id": JobId("o"), "cwd": self.place, "name": "調べ", "state": "done", "startedAt": 9}
+        talk: Session = {"kind": "background", "sessionId": SessionId("s-now"), "id": JobId("n"), "cwd": self.place, "name": "調べ", "state": "working", "startedAt": 1}
         listed = {"a1": [old, talk]}
         own = {"CLAUDE_CODE_SESSION_ID": "s-own", "CLAUDE_JOB_DIR": "/c/jobs/j"}
         other = {"CLAUDE_CODE_SESSION_ID": "s-other", "CLAUDE_JOB_DIR": "/c/jobs/x"}
         table: tuple[tuple[dict[str, str], Evidence, tuple[str | None, dict[str, str]]], ...] = (
-                 ({"session": "s-a", "job": "j"}, dict(env=own, sessions=listed, short=True), ("s-a", {})),
-                 ({"job": "j"}, dict(env=own, sessions=listed, short=True), ("s-own", {"session": "s-own"})),
-                 ({"job": "j"}, dict(env=other, sessions=listed, short=True), ("j", {})),   # ほかの会話の id は使わない
-                 ({"job": "j"}, dict(env=other), (None, {})),
+                 ({"session": "s-a", "job": "j"}, dict(env=own, sessions=listed), ("s-a", {})),
+                 ({"job": "j"}, dict(env=own, sessions=listed), ("s-own", {"session": "s-own"})),
+                 ({"job": "j"}, dict(env=other), (None, {})),   # ほかの会話の id は使わない
                  ({"job": "j", "name": "調べ"}, dict(env=other, sessions=listed),   # 動いている物を先に
                   ("s-now", {"session": "s-now", "job": "n", "account": "a1"})),
-                 ({"name": "調べ"}, dict(env=own, short=True), (None, {})),   # 一覧を渡さなければ場所では引かない
+                 ({"name": "調べ"}, dict(env=own), (None, {})),   # 一覧を渡さなければ場所では引かない
                  ({"name": "調べ", "account": "a2"}, dict(sessions=listed), (None, {})),   # 属性のアカウントの一覧だけを見る
                  ({}, {}, (None, {})))
         for attrs, given, want in table:
@@ -273,7 +272,7 @@ class FlowFallen(FlowWorld):
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], [])   # 促す 1 行も置かない
 
-    HELD = "20261016-000000-aaaaaa"   # 部署が受けたままのタスク
+    HELD = AskId("20261016-000000-aaaaaa")   # 部署が受けたままのタスク
 
     def fallen_while_waiting(self) -> None:
         """回答待ち（--wait）のタスク HELD を持つ部署の窓から、会話が落ちた形。"""
@@ -307,7 +306,7 @@ class FlowFallen(FlowWorld):
         # 順番待ちが在る: --tree は止まっていると出して --nudge を勧め、--nudge は戻す（戻った会話の待ち受けが保留にして渡す）。結果報告は促さない
         self.fallen_while_waiting()
         wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place),
-                          {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
+                          {"id": AskId("q1"), "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
         dept, out = self.tree_of_the_fallen()
         kind, x = dept["dept_state"]
         self.assertEqual(kind, "wait_blocks")
@@ -322,9 +321,9 @@ class FlowFallen(FlowWorld):
 
     def test_a_fallen_department_with_a_queue_and_an_ask_not_waiting_is_nudged_to_deliver(self) -> None:
         # 回答待ちでないタスクを持つ部署は、順番待ちが在っても、--tree の言うとおり戻して結果報告を促す
-        held = "20261016-000000-aaaaaa"
+        held = AskId("20261016-000000-aaaaaa")
         provision.mark(self.place, self.src, {"ask": held, "boss": "desk"}, self.g)
-        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1"}})
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": AskId("q1"), "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1"}})
         self.fall()
         rc, out = self.main(self.src, "--tree")
         self.assertIn("--nudge 調べ で戻して結果報告を促す", out)

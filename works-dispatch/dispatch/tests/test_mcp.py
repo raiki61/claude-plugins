@@ -14,6 +14,7 @@ import api_core
 import mcp_stdio
 from .portstubs import BarePorts, GitStub
 from .typed import given
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -22,7 +23,7 @@ if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LedgerView, Question
     from wiring import Ports
 
-TID = "20261207-010203-abcdef"
+TID = AskId("20261207-010203-abcdef")
 
 
 class FakeCore(api_core.Core):
@@ -35,15 +36,15 @@ class FakeCore(api_core.Core):
         self.seen.append(("add", body, who, via))
         return 202, {"id": TID, "state": "starting"}
 
-    def add_note(self, tid: str, body: Mapping[str, object], who: str, via: str = "api") -> tuple[int, ApiAnswer]:
+    def add_note(self, tid: AskId, body: Mapping[str, object], who: str, via: str = "api") -> tuple[int, ApiAnswer]:
         self.seen.append(("note", tid, body, who, via))
         return 200, {"id": "n", "task": tid}
 
-    def claim(self, op: str, tid: str, taker: api_core.Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
+    def claim(self, op: str, tid: AskId, taker: api_core.Taker, ttl: object = None, fence: object = None) -> tuple[int, ApiAnswer]:
         self.seen.append(("claim", op, tid, taker.prefix, taker.name, ttl, fence, taker.via))
         return 409, {"id": tid, "lease": None, "reason": "held"}
 
-    def task_view(self, view: LedgerView, tid: str, now: float | None = None) -> tuple[int, TaskAnswer | ApiAnswer]:
+    def task_view(self, view: LedgerView, tid: AskId, now: float | None = None) -> tuple[int, TaskAnswer | ApiAnswer]:
         self.seen.append(("view", tid))
         return 404, {"reason": "not_found"}
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import typing
 
+from taskcore.ids import JobId, PaneId, SessionId
 from . import scratch
 from deptattrs import Attrs
 from gitcore import GitDir
@@ -68,8 +69,8 @@ def party(value: RowParty | str | None) -> RowParty:
 def pane(pane_id: str, *, workspace_id: str | None = None, cwd: str | None = None, label: str | None = None, agent: str | None = None,
          agent_status: AgentStatus | None = None, agent_session: str | None = None) -> Pane:
     """端末のペイン 1 つ（herdr.panes の 1 件）。"""
-    return {"pane_id": pane_id, "workspace_id": workspace_id, "cwd": cwd, "label": label, "agent": agent, "agent_status": agent_status,
-            "agent_session": agent_session}
+    return {"pane_id": PaneId(pane_id), "workspace_id": workspace_id, "cwd": cwd, "label": label, "agent": agent, "agent_status": agent_status,
+            "agent_session": SessionId(agent_session) if agent_session else None}
 
 
 def odd_talk(row: Mapping[str, object]) -> Session:
@@ -80,13 +81,13 @@ def odd_talk(row: Mapping[str, object]) -> Session:
 def dept_pane(pane_id: str, *, label: str | None = None, agent: str | None = None, agent_status: AgentStatus | None = None,
               agent_session: str | None = None) -> DeptPane:
     """部署のペイン 1 つ（会社の木の中の形）。"""
-    return {"pane_id": pane_id, "label": label, "agent": agent, "agent_status": agent_status, "agent_session": agent_session}
+    return {"pane_id": PaneId(pane_id), "label": label, "agent": agent, "agent_status": agent_status, "agent_session": SessionId(agent_session) if agent_session else None}
 
 
 def dept_session(*, id: str | None = None, sessionId: str | None = None, name: str | None = None, account: str | None = None,
                  kind: str | None = None, state: str | None = None, status: str | None = None, cwd: str | None = None) -> DeptSession:
     """部署の会話 1 つ（会社の木の中の形）。"""
-    return {"id": id, "sessionId": sessionId, "name": name, "account": account, "kind": kind, "state": state, "status": status, "cwd": cwd}
+    return {"id": JobId(id) if id else None, "sessionId": SessionId(sessionId) if sessionId else None, "name": name, "account": account, "kind": kind, "state": state, "status": status, "cwd": cwd}
 
 
 def department(path: str = "/x", branch: str | None = "b", *, attrs: Mapping[str, str | None] | Attrs = Attrs(), head_office: bool = False,
@@ -159,8 +160,8 @@ def info(name: str | None = None, *, source: str | None = None, path: str | None
 def wake_plan(cwd: str, inbox: InboxDir, place: GitDir = GitDir(""), *, session: str | None = "s1", root: str = "", names: Iterable[str] = (), owner: int = 0,
               company: str = "co", job: str | None = None) -> WakePlan:
     """待ち受けの席（wake_hook.plan の答え）。"""
-    return {"cwd": cwd, "inbox": inbox, "session": session, "root": root, "place": place, "names": list(names), "owner": owner,
-            "company": company, "job": job}
+    return {"cwd": cwd, "inbox": inbox, "session": SessionId(session) if session else None, "root": root, "place": place, "names": list(names), "owner": owner,
+            "company": company, "job": JobId(job) if job else None}
 
 
 def without(payload: Payload, *keys: str) -> Payload:

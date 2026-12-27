@@ -57,6 +57,7 @@ import gitx  # noqa: E402
 from ports import chat, term  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import TalkId
     from cleantypes import CleanChat, CleanRow, DeptRow, KeepReason, Lost, PrRow, Released, Removed, SweepStatus, SweptBranch, Talk
     from collections.abc import Collection, Iterable, Mapping, Sequence
     from gittypes import DeleteEnd, Git
@@ -298,9 +299,9 @@ def retire(row: DeptRow, source: str, label: str, by: Removers) -> Removed:
     """部署の 1 行を消す: 部署の会話（行の former に載った前の会話と、今の会話）を drop_talks で消し、続けて remove で場所と窓と
     ローカルのブランチを消す。by は Removers。会話の一時の置き場を写せない・rm が断る（未 push の commit など）なら、場所も消さない。
     {path, branch, removed, branch_deleted, detail}。"""
-    talks = list(row.get("former") or [])
+    talks = [_end_of(x) for x in row.get("former") or []]
     if row["session"]:
-        talks.append({"id": row["session"], "config_dir": row["config_dir"]})
+        talks.append(EndedTalk(row["session"], row["config_dir"]))
     g = by.git
     ok, notes = drop_talks(talks, source, by)
     if not ok:
@@ -314,19 +315,31 @@ def retire(row: DeptRow, source: str, label: str, by: Removers) -> Removed:
     return out
 
 
-def drop_talks(talks: Iterable[Talk], source: str, by: Removers) -> tuple[bool, str]:
-    """会話（会話の一覧の 1 件の形。id か sessionId と config_dir）を 1 つずつ消す: 一時の置き場（by.chat.job_tmp）に物が在れば、先に
+class EndedTalk(typing.NamedTuple):
+    """消す会話 1 つ。claude rm に渡す id と、そのアカウントの設定のフォルダ。"""
+
+    id: TalkId
+    config_dir: str | None
+
+
+def _end_of(s: Talk) -> EndedTalk:
+    """会話の一覧の 1 件から、消す会話。裏の会話は短い id（id）、手前の会話は sessionId を必ず持つ。"""
+    talk = s.get("id") or s.get("sessionId")
+    assert talk is not None
+    return EndedTalk(talk, s.get("config_dir"))
+
+
+def drop_talks(talks: Iterable[EndedTalk], source: str, by: Removers) -> tuple[bool, str]:
+    """会話を 1 つずつ消す: 一時の置き場（by.chat.job_tmp）に物が在れば、先に
     source の共通の .git に写し（cleankeep.keep_tmp）、by.chat.remove_session（claude rm。rm は一時の置き場も消す）で消す。部署はそこに残すと
     書いた物を置くことがある。写せない・rm が断る会話が在れば、そこで止める。(全部消せたか, 消した物と止めた訳の文。無ければ空)。書く口。"""
     done: list[str] = []
-    for s in talks:
-        job = s.get("id") or s.get("sessionId")
-        assert job is not None   # 会話の一覧の 1 件は、裏の会話なら id、手前の会話なら sessionId を必ず持つ
+    for job, config_dir in talks:
         try:
-            n, dest = cleankeep.keep_tmp(by.chat.job_tmp(s.get("config_dir"), job, by.env), source, job, by.git)
+            n, dest = cleankeep.keep_tmp(by.chat.job_tmp(config_dir, job, by.env), source, job, by.git)
         except OSError as e:
             return False, "。".join(done + [f"会話の一時の置き場を写せないので消さない（会話 {job}: {e}）"])
-        ok, said = by.chat.remove_session(s.get("config_dir"), job, base_env=by.env)
+        ok, said = by.chat.remove_session(config_dir, job, base_env=by.env)
         if not ok:
             return False, "。".join(done + [f"{chat.REMOVE_COMMAND} が断った（会話 {job}: {said}）"])
         done.append(f"会話 {job} を消した" + (f"（会話の一時の置き場の {n} 件を {dest} に写した）" if n else ""))
@@ -338,7 +351,7 @@ def retire_lost(lost: Lost, source: str, by: Removers) -> tuple[bool, str]:
     残っていれば閉じ、メインブランチに入ったローカルのブランチを消す（tidy_branches。作業場が消えると部署のブランチは、どの worktree も
     開いていないブランチになる）。作業場が無いので、retire の remove は呼ばない。写せない・消せない物が在ればそこで止める。
     (消せたか, 訳か消した中身)。書く口。"""
-    ok, notes = drop_talks(lost["sessions"], source, by)
+    ok, notes = drop_talks([_end_of(x) for x in lost["sessions"]], source, by)
     done = [notes] if notes else []
     if not ok:
         return False, notes

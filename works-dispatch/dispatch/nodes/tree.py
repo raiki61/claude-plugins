@@ -350,7 +350,8 @@ def _found_sessions(flat: Sequence[Place], attrs: dict[int, deptattrs.Attrs], se
     found: dict[int, list[Session]] = {}
     for account, items in (sessions or {}).items():
         for s in items:
-            got = by_id.get(s.get("sessionId") or "") or _deepest(flat, s.get("cwd"))
+            sid = s.get("sessionId")
+            got = (by_id.get(sid) if sid else None) or _deepest(flat, s.get("cwd"))
             if got is not None:
                 found.setdefault(id(got), []).append({**s, "account": account})
     return found

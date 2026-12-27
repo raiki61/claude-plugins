@@ -19,6 +19,7 @@ import wakequeue
 from nodes import deliver
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     from talktypes import TalkRow
     from collections.abc import Iterable
@@ -91,7 +92,7 @@ def leftover(cwd: str, attrs: deptattrs.Attrs, g: Git = gitx, gh: Gh = ghx) -> t
     return None if attrs.lifecycle == gitx.PERSISTENT else ("finish", main)
 
 
-def delivered_at(inboxes: Iterable[InboxDir | None], ask: str, place: str) -> float | None:
+def delivered_at(inboxes: Iterable[InboxDir | None], ask: AskId, place: str) -> float | None:
     """部署（作業場 place）がタスク ask を最初に結果報告した時刻（ログの kind deliver の行の at。--again の分より前の物）。見つからなければ None。
     結果報告の行は依頼元の受信箱に書くので、呼ぶ側が部署の作業場の行を引く起点（deliver.place_inboxes）を渡す。"""
     times = [r["at"] for inbox in inboxes if inbox and os.path.isdir(inbox) for r in deliver.records(inbox)
@@ -153,7 +154,7 @@ FOLD_TOLD = "fold-told"
 FOLD_TRIED = "fold-tried"
 
 
-def fold_line(ask: str | None) -> str:
+def fold_line(ask: AskId | None) -> str:
     """main に入ったのに終わりの印の無い部署へ、引数なしの dispatch が送る合図の本文（--say の知らせの本文。部署だけが読むので英語）。
     読み直す物を増やさないよう、短い決まった 1 行にする。"""
     # terms: english-begin

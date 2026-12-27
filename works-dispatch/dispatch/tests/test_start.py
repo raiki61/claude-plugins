@@ -10,6 +10,7 @@ import typing
 import unittest
 import unittest.mock
 
+from taskcore.ids import AskId
 from .portstubs import swap
 from .deliver_cases import GOOD
 from .worlds import FlowWorld
@@ -72,8 +73,8 @@ class Fields(unittest.TestCase):
         self.assertFalse(start.due(start_of(None), None, 0))   # 周期の無い物はコマンドでだけ起動する
 
     def test_branch_of_a_started_department(self) -> None:
-        self.assertEqual(start.branch(skill("x", id="Org_Reform"), "20261017-010203-a1b2c3"), "work/org-reform-a1b2c3")
-        self.assertEqual(start.branch(skill("x"), "20261017-010203-a1b2c3"), "work/start-a1b2c3")
+        self.assertEqual(start.branch(skill("x", id="Org_Reform"), AskId("20261017-010203-a1b2c3")), "work/org-reform-a1b2c3")
+        self.assertEqual(start.branch(skill("x"), AskId("20261017-010203-a1b2c3")), "work/start-a1b2c3")
 
 
 class Start(FlowWorld):

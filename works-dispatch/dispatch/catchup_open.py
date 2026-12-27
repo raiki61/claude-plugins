@@ -19,6 +19,7 @@ from nodes import role, tree, turn
 from ports import chat_talk
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from porttypes import OpenKind
     from collections.abc import Mapping, Sequence
     from gittypes import Git
@@ -104,14 +105,14 @@ def cost_note(est: Mapping[str, float] | None, limit_percent: float) -> str:
             f"各アカウントに、使用率が {limit_percent}% に届かない件数まで入れた")
 
 
-def type_then(rnd: Round, ready: Sequence[tuple[PlanRow, str]], direct: Mapping[int, tuple[str, SessionRow]], results: dict[int, OpenWord]) -> tuple[list[str], list[int]]:
+def type_then(rnd: Round, ready: Sequence[tuple[PlanRow, PaneId]], direct: Mapping[int, tuple[PaneId, SessionRow]], results: dict[int, OpenWord]) -> tuple[list[str], list[int]]:
     """--then のコマンドを、PR ごとに 1 本ずつ前のターンの終わりを待って順に打つ（turn.in_order。PR どうしは並べて走らせる）。
     ready は起動したばかりの会話（/catchup <番号> を頭に足して打つ）、direct は開いていた手すきの会話（PR の番号 → (ペイン, sessions の行)。
     --then のコマンドだけを打つ）。結末の語を results に書き、何本目まで打ったかを PR ごとに控え（wiring.THEN_FILE）に書く。
     (報告の頭に足す行, /catchup の終わった開いたばかりの PR の番号) を返す（送った控えは呼んだ側がその PR の部署に書く）。"""
     ports, then = rnd.ports, rnd.a.then
     dirs = {x.name: x.config_dir for x in rnd.cfg.accounts}
-    jobs: dict[int, tuple[str, list[str], str, str | None, bool]] = {}   # PR の番号 → (ペイン, 打つコマンドの並び, その会話の場所, アカウントの設定の置き場, 開いたばかりか)
+    jobs: dict[int, tuple[PaneId, list[str], str, str | None, bool]] = {}   # PR の番号 → (ペイン, 打つコマンドの並び, その会話の場所, アカウントの設定の置き場, 開いたばかりか)
     for r, pane in ready:
         jobs[r["number"]] = (pane, [f"{catchup_of(ports, r)} {r['number']}", *then], place_of(r),
                              account_of(r).get("config_dir"), True)

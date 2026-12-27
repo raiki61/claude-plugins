@@ -44,6 +44,7 @@ from nodes import role  # noqa: E402
 from ports import term  # noqa: E402
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import PaneId
     from collections.abc import Callable, Iterable, Sequence
     from companytypes import Company, Department, DeptPane, Skill
     from depttypes import PaneOp, PaneResult, WorkspaceMove, WorkspaceOp, WorkspaceResult, WriteStatus
@@ -58,7 +59,7 @@ def label(name: str, account: str | None, many_accounts: bool) -> str:
     return f"{name} {account}" if many_accounts and account else name
 
 
-def op(pane: str, attrs: deptattrs.Attrs, many_accounts: bool, current_label: str | None = None) -> PaneOp:
+def op(pane: PaneId, attrs: deptattrs.Attrs, many_accounts: bool, current_label: str | None = None) -> PaneOp:
     """1 つのペインに付ける物。{pane, label（付け直さないなら None）, display_agent, title, tokens, clear_tokens}。
     属性に無い表示名・題名・札は消す側に回す（正本から消えた物を表示に残さない）。"""
     name = attrs.name

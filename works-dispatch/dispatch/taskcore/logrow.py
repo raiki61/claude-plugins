@@ -12,6 +12,7 @@ import typing
 from taskcore import states
 
 if typing.TYPE_CHECKING:
+    from taskcore.ids import AskId
     from taskcore.viewtypes import LogRow, RowParty
     from taskcore.wordtypes import AskStatus, Closing, RowKind
 
@@ -83,7 +84,7 @@ KINDS: dict[RowKind, typing.Literal["id", "ask"] | None] = {
 }
 
 
-def subject(row: LogRow) -> str | None:
+def subject(row: LogRow) -> AskId | None:
     """行が指すタスク番号（無ければ None）。"""
     kind = row.get("kind")
     field = KINDS.get(kind) if kind else None
@@ -127,7 +128,7 @@ class Holder(typing.NamedTuple):
     """結果報告の未解決の質問 1 件の担当者の字と、担当者がタスクかリマインダーならその番号。"""
 
     holder: str | None
-    ask: str | None
+    ask: AskId | None
 
 
 class Ask(typing.NamedTuple):
@@ -140,8 +141,8 @@ class Ask(typing.NamedTuple):
     to: Party = Party()
     assignee: str | None = None
     named: bool = True
-    cause: str | None = None
-    causes: tuple[str, ...] = ()
+    cause: AskId | None = None
+    causes: tuple[AskId, ...] = ()
 
 
 class Received(typing.NamedTuple):
@@ -167,7 +168,7 @@ class Waiting(typing.NamedTuple):
 class Forwarded(typing.NamedTuple):
     """ほかの部署へ回して閉じた行。child が回した先のタスク、by が回した部署、boss が元のタスクの依頼元。"""
 
-    child: str | None
+    child: AskId | None
     by: Party
     boss: Party
 
@@ -189,7 +190,7 @@ class Row(typing.NamedTuple):
     作るのの速い NamedTuple にする（frozen の dataclass はフィールドごとに __setattr__ を通る）。"""
 
     kind: RowKind | None
-    task: str
+    task: AskId
     at: float | None
     copied: bool
     end: Closing | None
@@ -198,6 +199,12 @@ class Row(typing.NamedTuple):
 
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def _id_of(value: object) -> AskId | None:
+    """行のフィールドのタスク番号。字でなければ None。"""
+    text = _text(value)
+    return None if text is None else typing.cast("AskId", text)
 
 
 _ASKED: dict[object, AskStatus] = {"sent": "sent", "queued": "queued", "failed": "failed"}   # 行の字 → 閉じた型の字
@@ -213,7 +220,7 @@ def holders_of(value: object) -> tuple[Holder, ...]:
     """担当者の並び（行の holders か、古い要約の文から読んだ物）。"""
     if not isinstance(value, list):
         return ()
-    return tuple(Holder(_text(h.get("holder")), _text(h.get("ask"))) for h in value if isinstance(h, dict))
+    return tuple(Holder(_text(h.get("holder")), _id_of(h.get("ask"))) for h in value if isinstance(h, dict))
 
 
 def _ask(row: LogRow) -> Ask | None:
@@ -221,7 +228,7 @@ def _ask(row: LogRow) -> Ask | None:
         return None
     causes = row.get("causes")
     return Ask(_ASKED.get(_text(row.get("status"))), _text(row.get("title")), _text(row.get("file")), _party(row.get("from")), _party(row.get("to"), "path"),
-               _text(row.get("assignee")), "cause" in row, _text(row.get("cause")),
+               _text(row.get("assignee")), "cause" in row, _id_of(row.get("cause")),
                tuple(c for c in causes if isinstance(c, str)) if isinstance(causes, list) else ())
 
 
@@ -243,7 +250,7 @@ def _waiting(row: LogRow) -> Waiting:
 
 
 def _forwarded(row: LogRow) -> Forwarded:
-    return Forwarded(_text(row.get("child")), _party(row.get("from")), _party(row.get("boss")))
+    return Forwarded(_id_of(row.get("child")), _party(row.get("from")), _party(row.get("boss")))
 
 
 def _report(row: LogRow) -> Report | None:

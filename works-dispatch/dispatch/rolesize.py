@@ -21,6 +21,7 @@ import gitx  # noqa: E402
 import installed  # noqa: E402
 import role_hook  # noqa: E402
 import roleload  # noqa: E402
+from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterator
@@ -47,7 +48,7 @@ def seats(info: Info, shape: Shape) -> Iterator[tuple[str, deptattrs.Attrs, bool
     for duty in info["skills"]:
         name = role.current(shape, duty.get("role") or default)
         used.add(name)
-        dept = role.per_ask_name(duty["name"], "0" * 6) if duty.get("lifetime") == role.PER_ASK else duty["name"]
+        dept = role.per_ask_name(duty["name"], AskId("0" * 6)) if duty.get("lifetime") == role.PER_ASK else duty["name"]
         yield f"受け持ち {duty['name']}（役 {name}）", _attrs(info, shape, dept, name), False
     for name in dict.fromkeys([default, *shape["roles"], *shape["builtin"]]):   # 会社の形に役が無くても、既定の役と組み込みの役の部署は立つ
         entry = role.entry(shape, name)

@@ -3,6 +3,7 @@ git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 from __future__ import annotations
 
+from taskcore.ids import AskId, JobId, SessionId
 from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from .retire_cases import RetireWorld
@@ -61,17 +62,17 @@ class Retire(RetireWorld):
 
     def test_done_refuses_while_an_ask_this_department_made_has_no_answer(self) -> None:
         # 業務改革が社長室に問いを回して答えを待つ間に畳むと、答えを受ける会話が居ない（813bb8 の見直しの指摘）
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "社長室"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c1）", out)
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent"})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d1"), "ask": AskId("c1"), "status": "sent"})
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
     def test_done_counts_an_ask_made_from_a_folder_under_the_workspace(self) -> None:
         # タスクの行の場所は --ask を打った所。作業場の下のフォルダ（cd works-dispatch など）から出したタスクも、回答待ちに数える
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}, "to": {"company": "co", "name": "点検"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
@@ -80,22 +81,22 @@ class Retire(RetireWorld):
     def test_done_passes_when_the_unanswered_ask_is_a_holder_of_the_delivery(self) -> None:
         # 測りのタスクを未解決の質問の担当者に書いて結果報告した部署は、返事を待たずに畳める（--todo がその番号で追う。タスク番号 20261020-054702-182900）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "業務改革"}})
-        deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "queued", "at": 2,
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c2"), "status": "queued", "at": 2,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "点検"}})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d0", "ask": "q0", "status": "sent", "at": 3,   # 順番待ちから受けた前のタスクの結果報告も数える
-                                 "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}, "holders": [{"holder": "c1", "ask": "c1"}]})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "q1", "status": "failed", "at": 4,   # 届かなかった結果報告は数えない
-                                 "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d9", "ask": "x1", "status": "sent", "at": 4,   # ほかの部署の結果報告は数えない
-                                 "from": {"name": "見直し", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d0"), "ask": AskId("q0"), "status": "sent", "at": 3,   # 順番待ちから受けた前のタスクの結果報告も数える
+                                 "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}, "holders": [{"holder": "c1", "ask": AskId("c1")}]})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d1"), "ask": AskId("q1"), "status": "failed", "at": 4,   # 届かなかった結果報告は数えない
+                                 "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": AskId("c2")}]})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d9"), "ask": AskId("x1"), "status": "sent", "at": 4,   # ほかの部署の結果報告は数えない
+                                 "from": {"name": "見直し", "place": self.place}, "holders": [{"holder": "c2", "ask": AskId("c2")}]})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c2）", out)
         self.assertEqual(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh), ("waiting", ["c2"]))
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "q1", "status": "sent", "at": 5,   # --again で c2 も担当者にした
-                                 "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
+        deliver.log(self.inbox, {"kind": "deliver", "id": AskId("d2"), "ask": AskId("q1"), "status": "sent", "at": 5,   # --again で c2 も担当者にした
+                                 "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": AskId("c2")}]})
         self.assertEqual(given(leftovers.leftover(self.place, Attrs.of(self.g.worktree_attrs(self.place)), self.g, self.ports.gh))[0], "finish")
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
@@ -105,18 +106,18 @@ class Retire(RetireWorld):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         other = InboxDir(os.path.join(self.root, "other", ".git", "company", "inbox"))
         os.makedirs(other)
-        deliver.log(self.inbox, {"kind": "ask", "id": "q0", "status": "queued", "at": 1, "file": os.path.join(other, "q0-ask.md"),
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("q0"), "status": "queued", "at": 1, "file": os.path.join(other, "q0-ask.md"),
                                  "to": {"name": "調べ"}})
-        deliver.log(self.inbox, {"id": "q0", "kind": "handed", "at": 2, "place": self.place})
-        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 3,
+        deliver.log(self.inbox, {"id": AskId("q0"), "kind": "handed", "at": 2, "place": self.place})
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("c1"), "status": "queued", "at": 3,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "見渡し"}})
-        deliver.log(self.inbox, {"kind": "ask", "id": "x0", "status": "queued", "at": 4,   # この部署が受けていないタスクの依頼元の受信箱は見ない
+        deliver.log(self.inbox, {"kind": "ask", "id": AskId("x0"), "status": "queued", "at": 4,   # この部署が受けていないタスクの依頼元の受信箱は見ない
                                  "file": os.path.join(self.root, "stray", ".git", "company", "inbox", "x0-ask.md"), "to": {"name": "見直し"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c1）", out)
-        deliver.log(other, {"kind": "deliver", "id": "d0", "ask": "q0", "status": "sent", "at": 5,
-                            "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c1", "ask": "c1"}]})
+        deliver.log(other, {"kind": "deliver", "id": AskId("d0"), "ask": AskId("q0"), "status": "sent", "at": 5,
+                            "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c1", "ask": AskId("c1")}]})
         self.assertEqual(askedwork.received_inboxes(deliver.records(self.inbox), self.place), [other])
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
@@ -147,10 +148,10 @@ class Retire(RetireWorld):
         # --move は前のアカウントの会話を止めて残す。畳むときに今の会話だけを消すと、前の会話とその一時の置き場が残り続けた（タスク番号 7acbb6）
         now = self.ports.list_sessions
         self.ports.list_sessions = lambda config_dir, include_done=False: now(config_dir, include_done) + [
-            {"id": "m", "sessionId": "s-moved", "cwd": self.place, "state": "stopped"},   # --move が止めて残した前の会話
-            {"id": "n", "sessionId": "s-sub", "cwd": os.path.join(self.place, "sub"), "state": "done"},   # 作業場の下のフォルダで終わった会話
-            {"id": "x", "sessionId": "s-idle", "cwd": self.place, "state": "done", "pid": 77},   # 手が空いただけで処理の生きた会話
-            {"id": "o", "sessionId": "s-other", "cwd": self.place + "-other", "state": "done"}]   # 名前の頭が同じほかの場所
+            {"id": JobId("m"), "sessionId": SessionId("s-moved"), "cwd": self.place, "state": "stopped"},   # --move が止めて残した前の会話
+            {"id": JobId("n"), "sessionId": SessionId("s-sub"), "cwd": os.path.join(self.place, "sub"), "state": "done"},   # 作業場の下のフォルダで終わった会話
+            {"id": JobId("x"), "sessionId": SessionId("s-idle"), "cwd": self.place, "state": "done", "pid": 77},   # 手が空いただけで処理の生きた会話
+            {"id": JobId("o"), "sessionId": SessionId("s-other"), "cwd": self.place + "-other", "state": "done"}]   # 名前の頭が同じほかの場所
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.removed, ["m", "n", "d"])
@@ -234,7 +235,7 @@ class Retire(RetireWorld):
         self.assertEqual(self.stopped, [])
 
     def test_done_and_retire_refuse_while_an_ask_waits_in_the_queue(self) -> None:
-        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": AskId("q2"), "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("順番待ちにタスクが在る", out)
@@ -250,7 +251,7 @@ class Retire(RetireWorld):
         brief = os.path.join(self.root, "q2-ask.md")
         with open(brief, "w", encoding="utf-8") as f:
             f.write("積まれていたタスク\n")
-        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": "20261111-000000-abc123", "line": "タスクです", "file": brief,
+        wakequeue.enqueue(self.inbox, self.g.admin_dir(self.place), {"id": AskId("20261111-000000-abc123"), "line": "タスクです", "file": brief,
                                                              "title": "積まれていたタスク", "marks": {"ask": "20261111-000000-abc123"}})
 
     def test_retire_of_a_stray_per_ask_department_stops_when_its_queue_cannot_be_handed_on(self) -> None:
@@ -321,8 +322,8 @@ class Retire(RetireWorld):
         self.state = "done"
         provision.mark(self.place, self.src, {"session": None, "job": "d"}, self.g)
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {"id": "d", "sessionId": "s-dept", "cwd": self.place, "kind": "background", "state": "done"},
-            {"id": "e", "sessionId": "s-new", "cwd": self.place, "kind": "background", "state": "working", "pid": 1}]
+            {"id": JobId("d"), "sessionId": SessionId("s-dept"), "cwd": self.place, "kind": "background", "state": "done"},
+            {"id": JobId("e"), "sessionId": SessionId("s-new"), "cwd": self.place, "kind": "background", "state": "working", "pid": 1}]
         rc, out = self.main(self.src, "--clean")
         self.assertIn("会話がまだ動いている", out)
         # 短い id の会話が一覧に無ければ、止まったと決められないので並べない
@@ -483,15 +484,15 @@ class DeliveredAndTalked(unittest.TestCase):
 
     def test_delivered_at_takes_the_first_delivery_of_the_ask_from_the_place(self) -> None:
         place = os.path.join(self.dir, "dept")
-        rows: tuple[LogRow, ...] = ({"kind": "deliver", "ask": "q1", "at": 30, "from": {"place": place}},             # --again の分
-                  {"kind": "deliver", "ask": "q1", "at": 20, "from": {"place": os.path.join(place, "sub")}},
-                  {"kind": "deliver", "ask": "q1", "at": 5, "from": {"place": os.path.join(self.dir, "other")}},  # ほかの部署
-                  {"kind": "deliver", "ask": "q2", "at": 1, "from": {"place": place}},             # ほかのタスク
-                  {"kind": "ask", "id": "q1", "at": 2, "from": {"place": place}})
+        rows: tuple[LogRow, ...] = ({"kind": "deliver", "ask": AskId("q1"), "at": 30, "from": {"place": place}},             # --again の分
+                  {"kind": "deliver", "ask": AskId("q1"), "at": 20, "from": {"place": os.path.join(place, "sub")}},
+                  {"kind": "deliver", "ask": AskId("q1"), "at": 5, "from": {"place": os.path.join(self.dir, "other")}},  # ほかの部署
+                  {"kind": "deliver", "ask": AskId("q2"), "at": 1, "from": {"place": place}},             # ほかのタスク
+                  {"kind": "ask", "id": AskId("q1"), "at": 2, "from": {"place": place}})
         for r in rows:
             deliver.log(self.inbox, r)
-        self.assertEqual(leftovers.delivered_at([None, self.inbox, InboxDir(os.path.join(self.dir, "none"))], "q1", place), 20)
-        self.assertIsNone(leftovers.delivered_at([self.inbox], "q9", place))
+        self.assertEqual(leftovers.delivered_at([None, self.inbox, InboxDir(os.path.join(self.dir, "none"))], AskId("q1"), place), 20)
+        self.assertIsNone(leftovers.delivered_at([self.inbox], AskId("q9"), place))
 
     def test_talked_since_reads_only_human_rows_after_the_time(self) -> None:
         path = os.path.join(self.dir, "t.jsonl")

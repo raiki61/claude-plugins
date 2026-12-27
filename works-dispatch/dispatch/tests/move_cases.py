@@ -13,6 +13,7 @@ from .worlds import FlowWorld
 import movehold
 import wakenames
 from nodes import deliver, launch, provision, role, wake
+from taskcore.ids import SessionId
 
 if typing.TYPE_CHECKING:
     from porttypes import AgentStatus
@@ -163,5 +164,5 @@ class MoveWorld(FlowWorld):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1", **more}, self.g)
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
-                p["agent_session"] = "s-desk"
+                p["agent_session"] = SessionId("s-desk")
         self.ports.term.talking.add(self.desk)
