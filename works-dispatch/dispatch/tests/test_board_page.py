@@ -87,6 +87,11 @@ class Page(unittest.TestCase):
         self.assertGreaterEqual(got["eventSources"], 1)   # 自動の描き直しは EventSource で受ける
         self.assertEqual({r["method"] for r in got["requests"]} - {"GET"}, set())
 
+    def test_the_fake_browser_returns_the_whole_record_however_large(self):
+        # 記録はパイプで受ける。パイプに一度に入る量（Linux の既定は 64 KiB）より大きくても、最後まで届く
+        stored = "x" * 1_000_000
+        self.assertEqual(browse(self.data, storage={"large": stored})["storage"]["large"], stored)
+
     def test_sections_come_in_the_design_order_with_counts(self):
         _, text = last_render(browse(self.data))
         tn = len(self.data["turn"]["asks"]) + len(self.data["turn"]["goals"]) + len(self.data["turn"]["promote"])

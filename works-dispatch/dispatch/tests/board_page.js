@@ -302,6 +302,7 @@ async function sendUpdate(data, first) {
   // and its `body` would be a new fake element on every read, so read the page's body through docExtra.
   const body = docExtra.body;
   out.body = {view: body.dataset.view ?? null, owner: body.dataset.owner ?? null};   // 選んだ表示と絞り込み（CSS が出し分ける）
-  process.stdout.write(JSON.stringify(out));
-  process.exit(0);
+  // Exit only when the write is done: a write to a pipe is asynchronous on POSIX and process.exit() drops what is still pending
+  // (https://nodejs.org/api/process.html#a-note-on-process-io). Exit explicitly, so a timer the page keeps rearming cannot hold node.
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
 })();
