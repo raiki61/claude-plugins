@@ -37,50 +37,70 @@ herdr の入れ方と連携の案内は、herdr の v0.9.5 の文書（Install H
     人の読む形にも同じ行を出す。0.1.x の後で足したフィールドで、無いフィールドを読まない呼び手はそのまま動くので schema は 1 のまま。
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import re
 import shlex
 import sys
+import typing
 
 import tiers_guide
 import tiers_probe
 import tiers_settings as settings
 import tiers_statusline as statusline
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    Dirs = dict[str, str | None]   # 起動コマンド → 設定のフォルダ（_login が控える。答えに無ければ None）
+
 SCHEMA = 1
 TOP = 3
 TIERS = {0: "Claude Code だけ", 1: "gh（GitHub の CLI）", 2: "herdr と、アカウントの起動コマンド", 3: "Archon"}
 
+# 点検の項目 1 つと、点検の結果（--json の形。フィールドの意味は頭の説明）
+Item = typing.TypedDict("Item", {
+    "tier": int, "name": str, "ok": bool, "found": "str | None", "problem": "str | None",
+    "fix": "list[str]", "guide": "list[str]", "manual": bool})
+Result = typing.TypedDict("Result", {"schema": int, "tier": int, "ok": bool, "missing": int, "checks": "list[Item]"})
 
-def _ok(tier, name, found):
+# 外のコマンドの答えの JSON のうち、読むフィールド。値の型は読む所で確かめる
+_Login = typing.TypedDict("_Login", {   # claude auth status --json
+    "loggedIn": object, "authMethod": object, "configDirectory": object}, total=False)
+_Server = typing.TypedDict("_Server", {"running": object, "socket": object}, total=False)   # herdr status server --json
+
+
+def _ok(tier: int, name: str, found: str) -> Item:
     """通った点検の項目。found は見つけた物の説明。"""
     return {"tier": tier, "name": name, "ok": True, "found": found, "problem": None, "fix": [], "guide": [], "manual": True}
 
 
-def _lacks(tier, name, problem, fix=(), guide=()):
+def _lacks(tier: int, name: str, problem: str, fix: Iterable[str] = (), guide: Iterable[str] = ()) -> Item:
     """足りない物の点検の項目。problem は足りない訳、fix は入れ方の行、guide は初めての人への案内の行。"""
     return {"tier": tier, "name": name, "ok": False, "found": None, "problem": problem,
             "fix": list(fix), "guide": list(guide), "manual": True}
 
 
-def _first_line(text):
+def _first_line(text: str | None) -> str:
     for line in (text or "").splitlines():
         if line.strip():
             return line.strip()
     return ""
 
 
-def _json(text):
-    """外のコマンドが出した JSON の字を読んだ値。読めなければ None（呼ぶ側が、読めない訳を項目に書く）。"""
+def _json(text: str | None) -> dict[str, object] | None:
+    """外のコマンドが出した JSON の表。読めない・表でないなら None（呼ぶ側が、読めない訳を項目に書く）。"""
     try:
-        return json.loads(text or "")
+        got = json.loads(text or "")
     except ValueError:
         return None
+    return got if isinstance(got, dict) else None
 
 
-def _installed(probe, tier, cmd, label, guide=()):
+def _installed(probe: tiers_probe.Probe, tier: int, cmd: tiers_guide.Tool, label: str, guide: Iterable[str] = ()) -> tuple[Item, str | None]:
     """コマンドが PATH に在り、版を出せるか。(点検の項目, コマンドのパスか None)"""
     path = probe.which(cmd)
     install = tiers_guide.INSTALL[cmd][tiers_probe.os_key(probe.platform)]
@@ -93,34 +113,35 @@ def _installed(probe, tier, cmd, label, guide=()):
     return _ok(tier, label, _first_line(out) or path), path
 
 
-def _login(probe, tier, cmd, label, dirs=None):
+def _login(probe: tiers_probe.Probe, tier: int, cmd: str, label: str, dirs: Dirs | None = None) -> Item:
     """cmd（claude か起動コマンド）でログインしているか（claude auth status --json の loggedIn）の点検の項目。答えの JSON が読めない
     ときも通さない（前は claude --version しか見ず、ログインが切れていても段 0 を通した）。dirs を渡せば、ログイン済みのときに
     dirs[cmd] へ設定のフォルダ（答えの configDirectory。2.1.309 で在るのを見た。無ければ None）を控える（check_settings が読む）。"""
     code, text = probe.auth_status(cmd)
     fix = [f"{cmd} を起動して /login を打つ（か {cmd} auth login）"]
-    got = _json(text)
-    if not isinstance(got, dict) or not isinstance(got.get("loggedIn"), bool):
+    got = typing.cast("_Login | None", _json(text))
+    if got is None or not isinstance(got.get("loggedIn"), bool):
         return _lacks(tier, label, f"{cmd} auth status --json の答えが読めない（終了コード {code}）: {_first_line(text)[:200]}",
                       fix=fix)
     if not got["loggedIn"]:
         return _lacks(tier, label, f"{cmd} でログインしていない（{cmd} auth status --json の loggedIn が false）", fix=fix)
     if dirs is not None:
-        dirs[cmd] = got.get("configDirectory") if isinstance(got.get("configDirectory"), str) and got["configDirectory"] else None
+        folder = got.get("configDirectory")
+        dirs[cmd] = folder if isinstance(folder, str) and folder else None
     return _ok(tier, label, f"ログイン済み（{got.get('authMethod') or '方法は不明'}）")
 
 
-def check_claude(probe, dirs=None):
+def check_claude(probe: tiers_probe.Probe, dirs: Dirs | None = None) -> list[Item]:
     item, path = _installed(probe, 0, "claude", "Claude Code")
     return [item] + ([_login(probe, 0, "claude", "Claude Code のログイン", dirs)] if path else [])
 
 
-def _gone_places(probe, plugins):
+def _gone_places(probe: tiers_probe.Probe, plugins: dict[str, object]) -> list[tuple[str, object, str, object]]:
     """入れたプラグインの控えの表 plugins のうち、消えた（か消える）置き場を指す項目の (名前, 範囲, 書き添える projectPath, 置き場) の並び。"""
     gone = []
     for name, entries in plugins.items():
         for e in entries if isinstance(entries, list) else [entries]:
-            e = e if isinstance(e, dict) else {}
+            e = statusline.as_install(e)
             path = e.get("installPath")
             # 前の版の印（.orphaned_at）の付いた置き場は、Claude Code が 14 日で消すので、消えた物と同じに扱う
             if not isinstance(path, str) or not probe.isdir(path) or probe.read(os.path.join(path, ".orphaned_at")) is not None:
@@ -129,7 +150,7 @@ def _gone_places(probe, plugins):
     return gone
 
 
-def _plugins_item(probe, d):
+def _plugins_item(probe: tiers_probe.Probe, d: str) -> Item:
     """アカウントの設定のフォルダ d の、プラグインの控えの点検の項目。"""
     record = os.path.join(os.path.expanduser(d), "plugins", "installed_plugins.json")
     label = f"プラグインの控え（{d}）"
@@ -152,7 +173,7 @@ def _plugins_item(probe, d):
                       for n, s, _, _ in gone])
 
 
-def check_plugins(probe, config_dirs):
+def check_plugins(probe: tiers_probe.Probe, config_dirs: Iterable[str]) -> list[Item]:
     """フォルダごとの、入れたプラグインの控えが消えた置き場（と、前の版の印 .orphaned_at の付いた消える置き場）を指していないかの点検の項目（段 0）。Claude Code は前の版の置き場を
     14 日で消すが、project の範囲の項目はそのプロジェクトで開き直すまで控えに残る（2026-10-18、~/.claude-p2 に消えた gates 0.7.0・
     attention 0.10.1 を指す項目が残っていた）。"""
@@ -164,7 +185,7 @@ def check_plugins(probe, config_dirs):
 HERDR_LINK = re.compile(r"^claude:\s+(current|outdated|not installed|unknown)\b", re.M)
 
 
-def check_herdr_links(probe, herdr, config_dirs):
+def check_herdr_links(probe: tiers_probe.Probe, herdr: str, config_dirs: Iterable[str]) -> list[Item]:
     """フォルダごとの、herdr の Claude Code の連携の点検の項目（段 2）。連携はフォルダごとに入れる物で、入っていないアカウントの会話は
     herdr から会話の状態が見えない（待ち受けと部署の様子の元）。"""
     os_key = tiers_probe.os_key(probe.platform)
@@ -189,7 +210,7 @@ def check_herdr_links(probe, herdr, config_dirs):
     return out
 
 
-def _has_tomllib():
+def _has_tomllib() -> bool:
     """上書きの正しい中身を作る compose は tomllib（Python 3.11 から）で TOML を確かめる。無い Python（3.10 まで）では作れないだけで、
     上書きが誤りとは言えないので、期待する中身は分からない物（None）に倒す。"""
     try:
@@ -199,7 +220,7 @@ def _has_tomllib():
     return True
 
 
-def check_statusline(probe, config_dirs):
+def check_statusline(probe: tiers_probe.Probe, config_dirs: Iterable[str]) -> list[Item]:
     """フォルダごとの、tiers の statusline（印「⧖ バックグラウンド作業中 N 本」を出す）の点検の項目（段 2）。statusLine が tiers の
     statusline を指すアカウントだけ、印を herdr が作業中と見分ける支度がそろっているかを見る（使うかは利用者が tiers-statusline setup で
     決める。statusLine はアカウントに 1 つなので、利用者の物を押しのけない）。"""
@@ -232,7 +253,7 @@ def check_statusline(probe, config_dirs):
     return out
 
 
-def check_settings(probe, launchers, dirs, config_dirs):
+def check_settings(probe: tiers_probe.Probe, launchers: Iterable[str], dirs: Dirs, config_dirs: Sequence[str]) -> list[Item]:
     """アカウントごとの settings.json に、tiers-settings setup が書く設定（tiers_settings.NEEDS: Claude がフィードバックの下書きを
     ためない feedbackDrafts = "off" と、選択肢の画面で問うツールを外す permissions.deny の AskUserQuestion）が在るかの点検の項目（段 2）。
     どちらも、無いと会話が画面の確認で止まり、外から閉じる・進めることができない（2026-10-23、works-dispatch が開いた会話で起きた）。
@@ -247,7 +268,7 @@ def check_settings(probe, launchers, dirs, config_dirs):
     return out
 
 
-def _unknown_folder(cmd, config_dirs):
+def _unknown_folder(cmd: str, config_dirs: Sequence[str]) -> Item:
     """auth status --json が設定のフォルダを答えない起動コマンド cmd の項目。どのフォルダの物かは引けないので、--config-dir で渡された
     フォルダ（config_dirs）が在れば、そちらを見たことで通す。"""
     label = f"アカウントの設定（{cmd}）"
@@ -258,19 +279,20 @@ def _unknown_folder(cmd, config_dirs):
                       f"新しくしても無ければ、tiers に --config-dir で {cmd} の設定のフォルダを渡す"])
 
 
-def _settings_folders(probe, logged_in, dirs, config_dirs):
+def _settings_folders(probe: tiers_probe.Probe, logged_in: list[str], dirs: Dirs, config_dirs: Iterable[str]) -> list[tuple[str, list[str]]]:
     """点検する設定のフォルダの並び [(見せるパス, そのフォルダで起動するコマンドの並び)]。同じフォルダは 1 つにまとめる。"""
-    folders = {}   # 比べる形のパス → 上の組
+    folders: dict[str, tuple[str, list[str]]] = {}   # 比べる形のパス → 上の組
     for cmd in logged_in:
-        if dirs[cmd] is not None:
-            folders.setdefault(_same_path(dirs[cmd]), (dirs[cmd], []))[1].append(cmd)
+        folder = dirs[cmd]
+        if folder is not None:
+            folders.setdefault(_same_path(folder), (folder, []))[1].append(cmd)
     for d in config_dirs:
         if probe.isdir(os.path.expanduser(d)):   # 無いフォルダは段 0 のプラグインの控えの点検が足りない物として出す
             folders.setdefault(_same_path(d), (d, []))
     return list(folders.values())
 
 
-def _folder_items(probe, d, cmds):
+def _folder_items(probe: tiers_probe.Probe, d: str, cmds: list[str]) -> list[Item]:
     """設定のフォルダ d（cmds はそこで起動するコマンドの並び）の settings.json を、設定（settings.NEEDS）ごとに点検した項目の並び。"""
     out = []
     path = statusline.settings_path(d)
@@ -295,12 +317,12 @@ def _folder_items(probe, d, cmds):
     return out
 
 
-def _same_path(d):
+def _same_path(d: str) -> str:
     """フォルダを比べる形（~ とシンボリックリンクを開き、区切りと大文字小文字を OS の扱いにそろえる）。"""
     return os.path.normcase(os.path.realpath(os.path.expanduser(d)))
 
 
-def check_gh(probe):
+def check_gh(probe: tiers_probe.Probe) -> list[Item]:
     item, path = _installed(probe, 1, "gh", "gh")
     if not path:
         return [item]
@@ -311,7 +333,7 @@ def check_gh(probe):
     return [item, _ok(1, "gh のログイン", "gh auth status が通る")]
 
 
-def check_herdr(probe, launchers, config_dirs=(), dirs=None):
+def check_herdr(probe: tiers_probe.Probe, launchers: Iterable[str], config_dirs: Sequence[str] = (), dirs: Dirs | None = None) -> list[Item]:
     """dirs は、起動コマンド → 設定のフォルダ（_login が控える。段 0 の claude の分も入る）。"""
     dirs = {} if dirs is None else dirs
     os_key = tiers_probe.os_key(probe.platform)
@@ -322,15 +344,15 @@ def check_herdr(probe, launchers, config_dirs=(), dirs=None):
         # status は not_running、running は false）。人向けの「status: running」の行を読まない
         # 止まっているときに 0 以外で終わっても、答えの JSON（running と socket）は読む
         code, text, err = probe.run_apart([path, "status", "server", "--json"])
-        got = _json(text)
-        if isinstance(got, dict) and got.get("running") is True:
+        got = typing.cast("_Server | None", _json(text))
+        if got is not None and got.get("running") is True:
             out.append(_ok(2, "herdr の動き", "herdr の server が動いている"))
         else:
             # どこの socket を見たか（答えの socket）を添える。HOME や XDG_CONFIG_HOME が違うと、別の置き場の server を見ていることが
             # ある（まっさらな環境での 1 回目の試しの 8）
-            sock = got.get("socket") if isinstance(got, dict) else None
+            sock = got.get("socket") if got is not None else None
             where = f"（見た socket: {sock}）" if isinstance(sock, str) and sock else ""
-            said = (f"herdr の server が動いていない{where}" if isinstance(got, dict)
+            said = (f"herdr の server が動いていない{where}" if got is not None
                     else f"herdr status server --json の答えが読めない（終了コード {code}）: {_first_line(text + err)[:200]}")
             out.append(_lacks(2, "herdr の動き", said,
                               fix=["作業するフォルダで herdr を起動する: herdr"], guide=tiers_guide.herdr_start_guide(os_key)))
@@ -350,7 +372,7 @@ def check_herdr(probe, launchers, config_dirs=(), dirs=None):
     return out + check_settings(probe, found, dirs, config_dirs)
 
 
-def check_archon(probe):
+def check_archon(probe: tiers_probe.Probe) -> list[Item]:
     path = probe.which("archon")
     if not path:
         return [_lacks(3, "Archon", "archon が PATH に無い",
@@ -358,11 +380,11 @@ def check_archon(probe):
     return [_ok(3, "Archon", path)]
 
 
-def check(tier, launchers=(), probe=None, config_dirs=()):
+def check(tier: int, launchers: Iterable[str] = (), probe: tiers_probe.Probe | None = None, config_dirs: Iterable[str] = ()) -> Result:
     """段 0〜tier を点検した結果（--json の形の dict）。config_dirs を渡せば、フォルダごとの点検も足す。"""
     probe = probe or tiers_probe.Probe()
     config_dirs = list(dict.fromkeys(config_dirs))
-    dirs = {}   # 起動コマンド → 設定のフォルダ（ログインの点検が控える）
+    dirs: Dirs = {}   # 起動コマンド → 設定のフォルダ（ログインの点検が控える）
     items = check_claude(probe, dirs) + check_plugins(probe, config_dirs)
     if tier >= 1:
         items += check_gh(probe)
@@ -374,7 +396,7 @@ def check(tier, launchers=(), probe=None, config_dirs=()):
     return {"schema": SCHEMA, "tier": tier, "ok": missing == 0, "missing": missing, "checks": items}
 
 
-def lines(result, again):
+def lines(result: Result, again: str) -> list[str]:
     """人の読む形。again は、済ませた後に打ち直すコマンド。"""
     out = [f"要るツールの点検（段 0〜{result['tier']}）"]
     for x in result["checks"]:
@@ -392,7 +414,7 @@ def lines(result, again):
     return out
 
 
-def main(argv=None, probe=None, stdout=None):
+def main(argv: list[str] | None = None, probe: tiers_probe.Probe | None = None, stdout: typing.TextIO | None = None) -> int:
     stdout = stdout or sys.stdout
     ap = argparse.ArgumentParser(prog="tiers", description="要るツールの段ごとの点検。足りない物と入れ方を返し、何も入れない。")
     ap.add_argument("--tier", type=int, default=0, help=f"点検する段（0〜{TOP}。下の段も含む）。" +

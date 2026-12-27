@@ -2,18 +2,26 @@
 何を点検するか（段ごとの項目）と、案内の文は持たない（tiers_check.py と tiers_guide.py）。
 """
 
+from __future__ import annotations
+
 import os
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import typing
 
 import tiers_statusline as statusline
 from vendor import login_shell
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
-def os_key(platform):
+    ArgvTo = Callable[[str], list[str]]   # 出力を書くファイル → 打つコマンドの並び
+
+
+def os_key(platform: str) -> str:
     if platform.startswith("darwin"):
         return "darwin"
     if platform.startswith("win"):
@@ -21,7 +29,7 @@ def os_key(platform):
     return "linux"
 
 
-def _run_apart(argv, env=None):
+def _run_apart(argv: list[str], env: Mapping[str, str] | None = None) -> tuple[int | None, str, str]:
     """(終了コード, 標準出力, 標準エラー)。起動できなければ (None, "", 訳)。"""
     try:
         p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
@@ -30,13 +38,13 @@ def _run_apart(argv, env=None):
     return p.returncode, p.stdout or "", p.stderr or ""
 
 
-def _run(argv):
+def _run(argv: list[str]) -> tuple[int | None, str]:
     """(終了コード, 標準出力と標準エラーを合わせた文)。起動できなければ (None, 訳)。"""
     code, out, err = _run_apart(argv)
     return code, out + err
 
 
-def _run_to_file(argv_to):
+def _run_to_file(argv_to: ArgvTo) -> tuple[int | None, str]:
     """argv_to(一時のファイル) のコマンドを打ち、(終了コード, そのファイルに書かれた字) を返す。シェルの設定ファイルが標準出力に出す字を、
     読みたい出力に混ぜないための形。何も書かれなければ、シェルの出した訳（コマンドが無いなど）を返す。起動できなければ (None, 訳)。"""
     fd, out = tempfile.mkstemp(prefix="tiers-auth-", suffix=".json")
@@ -60,32 +68,32 @@ def _run_to_file(argv_to):
 class Probe:
     """外への口。試験は同じ名前の口を持つ偽物を渡す。"""
 
-    def __init__(self, env=None, platform=None):
+    def __init__(self, env: Mapping[str, str] | None = None, platform: str | None = None) -> None:
         self.env = os.environ if env is None else env
         self.platform = platform or sys.platform
 
-    def which(self, cmd):
+    def which(self, cmd: str) -> str | None:
         return shutil.which(cmd, path=self.env.get("PATH"))
 
-    def run(self, argv):
+    def run(self, argv: list[str]) -> tuple[int | None, str]:
         return _run(argv)
 
-    def run_apart(self, argv):
+    def run_apart(self, argv: list[str]) -> tuple[int | None, str, str]:
         """機械向けの出力（JSON）を読む口。標準エラーを混ぜない。"""
         return _run_apart(argv)
 
-    def run_in(self, argv, config_dir):
+    def run_in(self, argv: list[str], config_dir: str) -> tuple[int | None, str, str]:
         """CLAUDE_CONFIG_DIR を config_dir にして打つ (終了コード, 標準出力, 標準エラー)。"""
         return _run_apart(argv, env={**self.env, "CLAUDE_CONFIG_DIR": config_dir})
 
-    def read(self, path):
+    def read(self, path: str) -> str | None:
         """ファイルの中身。無ければ None。読めなければ OSError。"""
         return statusline.read_file(path)
 
-    def isdir(self, path):
+    def isdir(self, path: str) -> bool:
         return os.path.isdir(path)
 
-    def auth_status(self, cmd):
+    def auth_status(self, cmd: str) -> tuple[int | None, str]:
         """cmd auth status --json の (終了コード, 出力の JSON の字)。起動コマンドはシェルの関数のことが多く、ログインの鍵もシェルの
         設定が渡すことがある（CLAUDE_CODE_OAUTH_TOKEN）ので、shell_has と同じシェルで打つ（_auth_argv）。シェルが無い機械では、PATH の
         コマンドを直に打つ。起動できなければ (None, 訳)。"""
@@ -98,7 +106,7 @@ class Probe:
         code, out, err = _run_apart([path, "auth", "status", "--json"])
         return code, out if out.strip() else err
 
-    def _auth_argv(self, cmd):
+    def _auth_argv(self, cmd: str) -> ArgvTo | None:
         """cmd auth status --json を利用者のシェルで打つコマンドを作る関数（出力を書くファイル → コマンドの並び）。打てるシェルが無ければ None。"""
         shell = login_shell.posix_shell(self.env, self.platform)
         if shell is not None:
@@ -110,7 +118,7 @@ class Probe:
                             f"& {login_shell.ps_quote(cmd)} auth status --json | Out-File -FilePath {login_shell.ps_quote(out)} -Encoding utf8; "
                             "exit $LASTEXITCODE"]
 
-    def shell_has(self, cmd):
+    def shell_has(self, cmd: str) -> bool:
         """利用者のシェルでそのコマンドが見つかるか（シェルの関数と別名も数える）。アカウントの起動コマンドは、シェルの設定に書いた
         関数であることが多く、PATH を探すだけでは見つからないため。探し方は libs/login-shell の写し（vendor/login_shell.py）。"""
         return login_shell.shell_has(cmd, self.env, self.platform, run=lambda argv: _run(argv)[0], which=self.which)

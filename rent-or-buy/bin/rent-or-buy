@@ -33,6 +33,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Any, Mapping, NoReturn, Optional, Union, cast
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -41,25 +42,25 @@ from prompt_cache import prices, transcript, translate  # noqa: E402
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         _emit({"error": "invalid_input", "why": message})
         sys.exit(2)
 
 
-def _emit(obj) -> None:
+def _emit(obj: object) -> None:
     print(json.dumps(obj, ensure_ascii=False))
 
 
-def _fail(key: str, why: str, code: int, row=None):
+def _fail(key: str, why: str, code: int, row: Optional[dict[str, object]] = None) -> int:
     """失敗を返す。row があれば入力ごと記録に残す（知らないモデル名などを機械で拾えるように）。"""
     out = {"error": key, "why": why}
     if row is not None:
-        _record(dict(row, output=out))
+        _record({**row, "output": out})
     _emit(out)
     return code
 
 
-def _record_path():
+def _record_path() -> Optional[Union[str, Path]]:
     """判断の記録の置き場。RENT_OR_BUY_RECORD（off なら None）か、キャッシュのフォルダの decisions.jsonl。"""
     target = os.environ.get("RENT_OR_BUY_RECORD")
     if target == "off":
@@ -67,23 +68,22 @@ def _record_path():
     return target or prices.cache_dir() / "decisions.jsonl"
 
 
-def _record(row: dict):
+def _record(row: Mapping[str, object]) -> Optional[str]:
     """判断の記録を足す。書けなければ訳を返す。"""
     path = _record_path()
     if path is None:
         return None
-    row = dict(row, ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-    return rent_or_buy.append_record(path, row)
+    return rent_or_buy.append_record(path, {**row, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
 
 
 def _outcome() -> int:
     """標準入力の結果（1 件の表か {"outcomes": [表, ...]}）を確かめ、まだ結果の無い鍵だけ記録に足す。1 件でも形が違えば何も足さない。"""
     try:
         data = _read_stdin()
-        items = data["outcomes"] if set(data) == {"outcomes"} else [data]
-        if not isinstance(items, list):
+        given = data["outcomes"] if set(data) == {"outcomes"} else [data]
+        if not isinstance(given, list):
             raise rent_or_buy.InputError("outcomes must be a JSON array")
-        items = [rent_or_buy.check_outcome(x) for x in items]
+        items = [rent_or_buy.check_outcome(x) for x in given]
     except rent_or_buy.InputError as e:
         return _fail("invalid_input", str(e), 2)
     path = _record_path()
@@ -103,7 +103,7 @@ def _outcome() -> int:
     return 0
 
 
-def _records(args) -> int:
+def _records(args: argparse.Namespace) -> int:
     path = _record_path()
     try:
         rows = rent_or_buy.read_records(path, args.since, args.until)
@@ -114,7 +114,7 @@ def _records(args) -> int:
     return 0
 
 
-def _read_stdin() -> dict:
+def _read_stdin() -> dict[str, Any]:
     text = sys.stdin.read()
     try:
         data = json.loads(text) if text.strip() else {}
@@ -125,12 +125,11 @@ def _read_stdin() -> dict:
     return data
 
 
-def _from_transcript(scene: str, facts: dict, path: str, override) -> tuple:
+def _from_transcript(scene: str, facts: translate.Facts, path: str, override: object) -> tuple[translate.Facts, dict[str, int]]:
     """記録から埋める事実を facts の下に敷く（標準入力の値が勝つ）。返すのは (事実, 記録の読み取りの情報)。"""
     tr = transcript.read(path)
-    base = {k: tr[k] for k in ("model", "context_tokens") if k in tr}
-    if scene == "keepalive" and "last_request_at" in tr:
-        base["last_request_at"] = tr["last_request_at"]
+    keys = ("model", "context_tokens") + (("last_request_at",) if scene == "keepalive" else ("after_write_tokens", "after_read_tokens"))
+    base = {k: v for k, v in tr.items() if k in keys}
     # この場面に要る事実が記録からも標準入力からも揃わなければ、既定で埋めず止める
     # （compact の直後でまだ応答が無いときなど。文脈の量を compact の後の量で代えることはしない）
     need = ("model", "context_tokens") + (("last_request_at",) if scene == "keepalive" else ())
@@ -138,46 +137,40 @@ def _from_transcript(scene: str, facts: dict, path: str, override) -> tuple:
     if lacking:
         raise transcript.TranscriptError("the transcript lacks %s needed for %s (no response yet after a compact?)"
                                          % (", ".join(lacking), scene))
-    if scene == "compact":
-        base.update({k: tr[k] for k in ("after_write_tokens", "after_read_tokens") if k in tr})
-        merged = {**base, **facts}
-        if "spent" not in merged:
-            price = prices.lookup(translate.check_model(merged["model"]), override)
-            base["spent"] = translate.extra_read_cost(tr["contexts_after_compact"], translate.after_tokens(merged), price)
-    return {**base, **facts}, {"skipped_lines": tr["skipped_lines"]}
+    merged = cast(translate.Facts, {**base, **facts})
+    if scene == "compact" and "spent" not in merged:
+        price = prices.lookup(translate.check_model(merged["model"]), override)
+        merged["spent"] = translate.extra_read_cost(tr["contexts_after_compact"], translate.after_tokens(merged), price)
+    return merged, {"skipped_lines": tr["skipped_lines"]}
 
 
-def _fail_row(scene: str, facts) -> dict:
-    row = {"scene": scene}
-    if facts is not None:
-        row["input"] = facts
-    return row
+def _answer(scene: str, received: Mapping[str, Any], path: Optional[str]) -> dict[str, object]:
+    """標準入力の JSON から、その場面の判断を作る。path は記録のファイル（--transcript）。"""
+    if scene == "decide":
+        return dict(rent_or_buy.decide(received))
+    # prices（単価の上書き）を受けるのは keepalive と compact だけ。decide では知らない鍵として止まる。ほかの鍵は translate が確かめる
+    override = received.get("prices")
+    facts = cast(translate.Facts, {k: v for k, v in received.items() if k != "prices"})
+    judge = translate.keepalive if scene == "keepalive" else translate.compact
+    if not path:
+        return judge(facts, override)
+    facts, info = _from_transcript(scene, facts, path, override)
+    return {**judge(facts, override), "transcript": info}
 
 
-def _judge(scene: str, args) -> int:
-    facts = received = None
+def _judge(scene: str, args: argparse.Namespace) -> int:
+    row: dict[str, object] = {"scene": scene}
     try:
-        facts = _read_stdin()
-        received = dict(facts)  # prices を取り出す前の写し。記録の input はこれ
-        # prices（単価の上書き）を受けるのは keepalive と compact だけ。decide では知らない鍵として止まる
-        override = facts.pop("prices", None) if scene != "decide" else None
-        info = None
-        if scene == "decide":
-            out = rent_or_buy.decide(facts)
-        else:
-            if args.transcript:
-                facts, info = _from_transcript(scene, facts, args.transcript, override)
-            out = getattr(translate, scene)(facts, override)
-            if info is not None:
-                out["transcript"] = info
+        received = _read_stdin()
+        row["input"] = received
+        out = _answer(scene, received, None if scene == "decide" else args.transcript)
     except (rent_or_buy.InputError, translate.FactsError) as e:
-        return _fail("invalid_input", str(e), 2, _fail_row(scene, received))
+        return _fail("invalid_input", str(e), 2, row)
     except prices.PricesError as e:
-        return _fail(e.key, e.why, e.code, _fail_row(scene, received))
+        return _fail(e.key, e.why, e.code, row)
     except transcript.TranscriptError as e:
-        return _fail("transcript_unreadable", str(e), 4, _fail_row(scene, received))
-    row = {"scene": scene, "input": received}
-    err = _record(dict(row, output=out))
+        return _fail("transcript_unreadable", str(e), 4, row)
+    err = _record({**row, "output": out})
     if err:
         out["record"] = err
     _emit(out)
@@ -185,7 +178,7 @@ def _judge(scene: str, args) -> int:
 
 
 def main() -> int:
-    ap = _Parser(prog="rent-or-buy", description=__doc__.splitlines()[0])
+    ap = _Parser(prog="rent-or-buy", description=(__doc__ or "").splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True, parser_class=_Parser)
     sub.add_parser("decide")
     for name in ("keepalive", "compact"):

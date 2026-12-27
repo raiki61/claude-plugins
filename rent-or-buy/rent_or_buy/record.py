@@ -6,19 +6,24 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Any, Callable, Iterator, Mapping, NotRequired, Optional, TypedDict, Union, cast
 
 from .core import InputError, _number
 
 MAX_BYTES = 10 * 1024 * 1024
 KEY_CHARS = 200   # 鍵の字数の上限（呼ぶ側の識別の字で、長い文を入れる所ではない）
 
+PathLike = Union[str, "os.PathLike[str]"]
+# 確かめた後の結果の 1 件（check_outcome。フィールドの意味もそこ）
+Outcome = TypedDict("Outcome", {"key": str, "paid": float, "alternative": NotRequired[Optional[float]],
+                                "detail": NotRequired[dict[str, Any]]})
+
 
 def _old(p: Path) -> Path:
     return p.with_name(p.stem + ".1" + p.suffix)
 
 
-def append_record(path, row: dict, max_bytes: int = MAX_BYTES) -> Optional[str]:
+def append_record(path: PathLike, row: Mapping[str, object], max_bytes: int = MAX_BYTES) -> Optional[str]:
     """row を 1 行足す。成功なら None、書けなければ訳の文を返す（判断は止めない）。
 
     max_bytes を超えていたら、名前を `<名前>.1<拡張子>` に替えて新しく始める（古い 1.1 は消える）。
@@ -48,7 +53,7 @@ def _instant(text: str) -> Optional[datetime]:
     return t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
 
 
-def read_records(path, since: Optional[str] = None, until: Optional[str] = None) -> Iterator[dict]:
+def read_records(path: Optional[PathLike], since: Optional[str] = None, until: Optional[str] = None) -> Iterator[dict[str, Any]]:
     """記録の行を古い順に返す（切った古い物 `<名前>.1<拡張子>` が先）。since ≤ ts < until の行だけ（字の並びでなく日時として比べる。
     読み方は _instant）。since・until が日時として読めなければ、何も返さずに InputError。読めない行と ts の無い行・ts を日時として
     読めない行は飛ばす。ファイルが無いか path が None なら何も返さない。"""
@@ -61,7 +66,7 @@ def read_records(path, since: Optional[str] = None, until: Optional[str] = None)
     return _rows(Path(path), *bounds) if path is not None else iter(())
 
 
-def _rows(p: Path, since: Optional[datetime], until: Optional[datetime]) -> Iterator[dict]:
+def _rows(p: Path, since: Optional[datetime], until: Optional[datetime]) -> Iterator[dict[str, Any]]:
     for f in (_old(p), p):
         try:
             data = f.read_bytes()
@@ -80,14 +85,14 @@ def _rows(p: Path, since: Optional[datetime], until: Optional[datetime]) -> Iter
             yield row
 
 
-def check_key(key, error=InputError) -> str:
+def check_key(key: object, error: Callable[[str], Exception] = InputError) -> str:
     """判断と結果を結ぶ鍵（1〜KEY_CHARS 字の字。中身は問わない）を確かめて返す。違えば error（呼ぶ側の誤りの型。省けば InputError）。"""
     if not isinstance(key, str) or not 0 < len(key) <= KEY_CHARS:
         raise error("key must be a string of 1 to %d characters" % KEY_CHARS)
     return key
 
 
-def check_outcome(item) -> dict:
+def check_outcome(item: object) -> Outcome:
     """結果の 1 件を確かめて返す。key（判断に渡した鍵）・paid（選んだ手で実際に払った額）は要る。alternative（選ばなかった手の
     見積もり。null は見積もれない）・detail（呼ぶ側の表。中は問わない）は省ける。ほかの鍵は InputError。"""
     if not isinstance(item, dict):
@@ -101,4 +106,4 @@ def check_outcome(item) -> dict:
         _number("alternative", item["alternative"])
     if "detail" in item and not isinstance(item["detail"], dict):
         raise InputError("detail must be a JSON object")
-    return item
+    return cast(Outcome, item)

@@ -3,6 +3,8 @@
 なぜ中継か・なぜ打つ前にも直すかは launch_auth.py の頭。
 """
 
+from __future__ import annotations
+
 import contextlib
 import os
 import pathlib
@@ -36,7 +38,7 @@ exec {program} "$@"
 """
 
 
-def place(bindir, names):
+def place(bindir: pathlib.Path, names: list[str]) -> None:
     """bindir に names の中継を書き、ほかの中継を消す。bindir を作れなければ OSError。"""
     bindir.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
@@ -47,7 +49,7 @@ def place(bindir, names):
     _put(bindir, names)
 
 
-def mend(bindir, names):
+def mend(bindir: pathlib.Path, names: list[str]) -> None:
     """置き場 bindir が在れば、names のうち、中継が無いか指す先の消えた物だけを、この版で書き直す。
 
     中継の置き場は同じアカウントの会話で 1 つで、中継は書いた版の launch_auth.py を指す。会話の途中で launch-auth を更新して古い版が
@@ -59,17 +61,18 @@ def mend(bindir, names):
         _put(bindir, [name for name in sorted(names) if _stale(bindir / name)])
 
 
-def direct(program):
+def direct(program: str) -> str:
     """中継を通さずに、中継と同じ入口を直に打つ形（`<プログラム> <ファイル> …` の頭の <プログラム> と替える字）。"""
     return "bash %s %s run %s" % (*_entry(), program)
 
 
-def _entry():
+def _entry() -> tuple[str, str]:
     """中継が打つ、この版の入口の 2 つのファイル（run-python.sh と launch_auth.py）の、シェルに書ける字。"""
-    return tuple(shlex.quote(kit.bash_path(str(HERE / name))) for name in ("run-python.sh", "launch_auth.py"))
+    runner, source = (shlex.quote(kit.bash_path(str(HERE / name))) for name in ("run-python.sh", "launch_auth.py"))
+    return runner, source
 
 
-def _put(bindir, names):
+def _put(bindir: pathlib.Path, names: list[str]) -> None:
     """bindir に names の中継を、この版の launch_auth.py を指す形で書く。同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことが
     あるので、1 つの中継の誤りで、ほかの中継と PATH の行を止めない。"""
     runner, source = _entry()
@@ -80,7 +83,7 @@ def _put(bindir, names):
             own.say("%s の中継を書き直せなかった（%s）" % (name, e))
 
 
-def _stale(shim):
+def _stale(shim: pathlib.Path) -> bool:
     """中継を書き直すか。無い・読めない、src の行が無いか指す launch_auth.py が無い、置き場をパスの字で書いた（bin= の行が在る。
     2026-12-15 より前の形で、置き場が symlink 越しのパスだと自分を呼び続ける）、のどれか。"""
     try:
@@ -91,7 +94,7 @@ def _stale(shim):
     return target is None or not os.path.isfile(kit.native_path(target)) or any(line.startswith("bin=") for line in lines)
 
 
-def _target(lines):
+def _target(lines: list[str]) -> str | None:
     """中継の行 lines の src の行が指すパス。src の行が無い・1 語に読めなければ None。"""
     for line in lines:
         if line.startswith("src="):

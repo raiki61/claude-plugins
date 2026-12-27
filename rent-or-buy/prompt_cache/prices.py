@@ -12,7 +12,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Optional
+from typing import Any, Mapping, Optional, TypedDict, TypeGuard, cast
 
 from . import names
 
@@ -36,6 +36,17 @@ TIER_SUFFIX = "_above_100k_tokens"  # 送る文が 10 万トークンを超え�
 TIER_LIMIT = 100_000
 KEEP = tuple(FIELDS.values()) + tuple(f + TIER_SUFFIX for f in FIELDS.values())
 
+Entry = dict[str, float]   # 1 つのモデルの単価。LiteLLM のフィールド（KEEP）→ 1 トークンあたりのドル
+Snapshot = TypedDict("Snapshot", {"source": str, "commit": str, "fetched": str, "models": dict[str, Entry]})   # 値段の写しと最新の控え
+# 単価の出どころ。写しと最新は commit と fetched（取った日。ファイルに書かれた値のまま）、使う人のファイルは file、呼ぶときの JSON は arg
+Origin = TypedDict("Origin", {"commit": object, "fetched": object, "file": str, "arg": bool}, total=False)
+Layer = tuple[str, Mapping[str, Entry], Origin]   # 単価の層: 名前・モデルの表・出どころ
+# prices.toml のうち、場面ごとに読む値（1 本や 1 回のトークン数と秒）
+Keepalive = TypedDict("Keepalive", {"write_tokens": int, "output_tokens": int, "margin_s": int})
+Compact = TypedDict("Compact", {"after_write_tokens": int, "after_read_tokens": int, "summary_tokens": int})
+Defaults = TypedDict("Defaults", {"keepalive": Keepalive, "compact": Compact})
+_Box = TypedDict("_Box", {"snap": Snapshot, "err": BaseException}, total=False)   # 別スレッドの答え。どちらか 1 つが入る
+
 
 class PricesError(Exception):
     """単価を決められない。key は機械の読む鍵、code は bin/rent-or-buy の終わりのコード。"""
@@ -50,14 +61,14 @@ def utc_date(now: Optional[float] = None) -> str:
     return time.strftime("%Y-%m-%d", time.gmtime(now))
 
 
-def cache_dir(env=os.environ) -> Path:
+def cache_dir(env: Mapping[str, str] = os.environ) -> Path:
     return Path(env.get("RENT_OR_BUY_CACHE_DIR") or Path.home() / ".cache" / "rent-or-buy")
 
 
-def usable(entry) -> bool:
+def usable(entry: Any) -> TypeGuard[Entry]:
     """5 つの単価が揃って正の数で、読み < 入力 < 書き込みの順か。"""
     try:
-        v = {k: entry[f] for k, f in FIELDS.items()}
+        v: Entry = {k: entry[f] for k, f in FIELDS.items()}
     except (KeyError, TypeError):
         return False
     if not all(_positive(x) for x in v.values()):
@@ -65,11 +76,11 @@ def usable(entry) -> bool:
     return v["read"] < v["input"] < min(v["write_5m"], v["write_1h"])
 
 
-def _positive(x) -> bool:
+def _positive(x: object) -> TypeGuard[float]:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
 
 
-def clean(entry: dict) -> dict:
+def clean(entry: Mapping[str, float]) -> Entry:
     """10 万トークン超の段のフィールドのうち、正の有限の数でない物と、基の単価より低い物を落とす。"""
     out = dict(entry)
     for f in FIELDS.values():
@@ -79,7 +90,7 @@ def clean(entry: dict) -> dict:
     return out
 
 
-def pick(raw: dict) -> dict:
+def pick(raw: Mapping[str, object]) -> dict[str, Entry]:
     """値段表から、Anthropic に直に繋ぐときの `claude-` の項目で、使える物の、使うフィールドだけを抜く。"""
     out = {}
     for key, entry in raw.items():
@@ -88,20 +99,20 @@ def pick(raw: dict) -> dict:
     return dict(sorted(out.items()))
 
 
-def build_snapshot(raw: dict, commit: str, fetched: str) -> dict:
+def build_snapshot(raw: Mapping[str, object], commit: str, fetched: str) -> Snapshot:
     return {"source": LITELLM_URL, "commit": commit, "fetched": fetched, "models": pick(raw)}
 
 
-def _read_table(path: Path) -> dict:
+def _read_table(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def defaults() -> dict:
-    """prices.toml（実測の値と既定）。"""
-    return tomllib.loads((HERE / "prices.toml").read_text(encoding="utf-8"))
+def defaults() -> Defaults:
+    """prices.toml（実測の値と既定。同梱のファイルなので形は確かめない）。"""
+    return cast(Defaults, tomllib.loads((HERE / "prices.toml").read_text(encoding="utf-8")))
 
 
-def _http_json(url: str, deadline: float):
+def _http_json(url: str, deadline: float) -> dict[str, Any]:
     """url の JSON を取る。deadline（time.monotonic の時刻）を過ぎたら TimeoutError。読みも区切って見る。"""
     def left() -> float:
         t = deadline - time.monotonic()
@@ -129,7 +140,7 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def fetch_snapshot(today: str, timeout: float = FETCH_TIMEOUT_S) -> dict:
+def fetch_snapshot(today: str, timeout: float = FETCH_TIMEOUT_S) -> Snapshot:
     """LiteLLM の main の commit を取り、その commit の値段表を取って、写しの形にする。2 回の取得をまとめて timeout 秒で打ち切る。
     失敗は例外のまま出す。値段表を main の URL から取らないのは、CDN の写しが数分遅れて別の commit の値段になりうるため。"""
     deadline = time.monotonic() + timeout
@@ -137,11 +148,11 @@ def fetch_snapshot(today: str, timeout: float = FETCH_TIMEOUT_S) -> dict:
     return build_snapshot(_http_json(LITELLM_AT_URL % commit, deadline), commit, today)
 
 
-def _fetch_within_deadline(today: str) -> dict:
+def _fetch_within_deadline(today: str) -> Snapshot:
     """fetch_snapshot を使い捨ての別スレッドで回し、FETCH_TIMEOUT_S で打ち切る（名前引きや遅い読みで固まっても待たせない）。"""
-    box: dict = {}
+    box: _Box = {}
 
-    def run():
+    def run() -> None:
         try:
             box["snap"] = fetch_snapshot(today)
         except BaseException as e:  # noqa: BLE001 - 呼び側へ運ぶ
@@ -157,7 +168,7 @@ def _fetch_within_deadline(today: str) -> dict:
     return box["snap"]
 
 
-def refresh_latest(env=os.environ, now: Optional[float] = None) -> None:
+def refresh_latest(env: Mapping[str, str] = os.environ, now: Optional[float] = None) -> None:
     """最新を 1 日に 1 回まで取り、cache_dir/latest.json に控える。RENT_OR_BUY_OFFLINE=1 なら取りに行かない。
 
     取れない・使える項目が 0 のときは、写しで計算する（仕様）ので何も書かない。試した印 latest.tried は
@@ -183,7 +194,7 @@ def refresh_latest(env=os.environ, now: Optional[float] = None) -> None:
         return
 
 
-def _layer(path: Path, label: str, tolerate: bool):
+def _layer(path: Path, label: str, tolerate: bool) -> tuple[dict[str, Entry], Origin]:
     """写しか最新のファイルを読む。tolerate なら読めない・壊れた物は無いものとする（写しは試験が守る）。"""
     try:
         data = _read_table(path)
@@ -197,7 +208,7 @@ def _layer(path: Path, label: str, tolerate: bool):
         raise PricesError("prices_unreadable", "cannot read %s: %s" % (label, path), 2)
 
 
-def _override(data, label: str) -> dict:
+def _override(data: object, label: str) -> dict[str, Entry]:
     if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
         raise PricesError("invalid_input", "%s must be a table of model name -> {field: price}" % label, 2)
     for model, fields in data.items():
@@ -210,30 +221,32 @@ def _override(data, label: str) -> dict:
 @dataclass(frozen=True)
 class Price:
     model: str   # 揃えた値段表の名前
-    entry: dict  # LiteLLM のフィールド → 単価
+    entry: Entry  # LiteLLM のフィールド → 単価
     source: str  # snapshot・latest・override
-    origin: dict
+    origin: Origin
     latest_skipped: Optional[str] = None  # 最新の控えを使わなかった訳（stale）
 
-    def rate(self, kind: str, prompt_tokens: int = 0) -> float:
+    def rate(self, kind: str, prompt_tokens: float = 0) -> float:
         """kind（FIELDS の鍵）の 1 トークンあたりの単価。送る文が 10 万を超えれば上の段のフィールドを使う。"""
         field = FIELDS[kind]
         if prompt_tokens > TIER_LIMIT and field + TIER_SUFFIX in self.entry:
             return self.entry[field + TIER_SUFFIX]
         return self.entry[field]
 
-    def info(self) -> dict:
-        out = {"model": self.model, "source": self.source, "origin": self.origin}
+    def info(self) -> dict[str, object]:
+        out: dict[str, object] = {"model": self.model, "source": self.source, "origin": self.origin}
         if self.latest_skipped:
             out["latest_skipped"] = self.latest_skipped
         return out
 
 
-def _stale(fetched, snap_fetched, now: Optional[float]) -> bool:
+def _stale(fetched: object, snap_fetched: object, now: Optional[float]) -> bool:
     """最新の控えの取得日が、写しの取得日より古いか、今から 7 日より前か（読めない日付も古い扱い）。"""
+    if not isinstance(fetched, str) or (snap_fetched and not isinstance(snap_fetched, str)):
+        return True
     try:
         got = date.fromisoformat(fetched)
-        if snap_fetched and got < date.fromisoformat(snap_fetched):
+        if isinstance(snap_fetched, str) and snap_fetched and got < date.fromisoformat(snap_fetched):
             return True
         today = date.fromisoformat(utc_date(now))
         return (today - got).days > LATEST_MAX_AGE_DAYS
@@ -241,10 +254,10 @@ def _stale(fetched, snap_fetched, now: Optional[float]) -> bool:
         return True
 
 
-def _layers(override, env, now):
+def _layers(override: object, env: Mapping[str, str], now: Optional[float]) -> tuple[list[Layer], Optional[str]]:
     """単価の層の並び（snapshot・latest・RENT_OR_BUY_PRICES・引数の上書き）と、latest を古くて外したときの印（外さなければ None）。"""
     snap, snap_origin = _layer(HERE / "snapshot.json", "bundled snapshot", tolerate=False)
-    layers = [("snapshot", snap, snap_origin)]
+    layers: list[Layer] = [("snapshot", snap, snap_origin)]
     refresh_latest(env, now)
     latest, latest_origin = _layer(cache_dir(env) / "latest.json", "latest", tolerate=True)
     skipped = None
@@ -264,7 +277,7 @@ def _layers(override, env, now):
     return layers, skipped
 
 
-def lookup(model: str, override: Optional[dict] = None, env=os.environ, now: Optional[float] = None) -> Price:
+def lookup(model: str, override: object = None, env: Mapping[str, str] = os.environ, now: Optional[float] = None) -> Price:
     """モデル名から単価を引く。知らないモデルは PricesError（unknown_model、コード 3）。"""
     layers, skipped = _layers(override, env, now)
 
@@ -277,7 +290,9 @@ def lookup(model: str, override: Optional[dict] = None, env=os.environ, now: Opt
     if key is None:
         raise PricesError("unknown_model", "model not in the price table: %r (normalized %r)" % (model, names.normalize(model)), 3)
 
-    entry, source, origin = {}, "", {}
+    entry: Entry = {}
+    source = ""
+    origin: Origin = {}
     for label, table, org in layers:
         if key in table:
             entry, source, origin = {**entry, **table[key]}, label, org

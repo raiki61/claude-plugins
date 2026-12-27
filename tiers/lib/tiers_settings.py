@@ -30,15 +30,22 @@
 終了コード: 0 = 済んだ / 1 = できなかった物がある / 2 = 使い方が違う
 """
 
+from __future__ import annotations
+
 import argparse
-import collections
 import json
 import os
 import sys
+import typing
 
 import tiers_statusline as statusline
 
-KEY = "feedbackDrafts"
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from tiers_statusline import Settings
+
+KEY: typing.Final = "feedbackDrafts"
 VALUE = "off"
 DENIED = "AskUserQuestion"
 
@@ -46,36 +53,56 @@ DENIED = "AskUserQuestion"
 OK, MISSING, BROKEN = "ok", "missing", "broken"
 
 
-def _feedback_state(settings):
+def _feedback_state(settings: Settings) -> tuple[str, str]:
     value = settings.get(KEY)
     if value == VALUE:
         return OK, f"{KEY} が {VALUE}"
     return MISSING, f"{KEY} が" + ("無い" if value is None else f" {json.dumps(value, ensure_ascii=False)}")
 
 
-def _feedback_add(settings):
-    return {**settings, KEY: VALUE}
+def _feedback_add(settings: Settings) -> Settings:
+    out = settings.copy()
+    out[KEY] = VALUE
+    return out
 
 
-def _deny_state(settings):
+def _denied(settings: Settings) -> tuple[dict[str, object], list[object]] | str:
+    """permissions の表と、その deny の並び（無ければ空）。形が違えば訳の文。"""
     perms = settings.get("permissions", {})
     if not isinstance(perms, dict):
-        return BROKEN, "permissions が {} でない"
+        return "permissions が {} でない"
     deny = perms.get("deny", [])
     if not isinstance(deny, list):
-        return BROKEN, "permissions.deny が並び（[]）でない"
-    if DENIED in deny:
+        return "permissions.deny が並び（[]）でない"
+    return perms, deny
+
+
+def _deny_state(settings: Settings) -> tuple[str, str]:
+    got = _denied(settings)
+    if isinstance(got, str):
+        return BROKEN, got
+    if DENIED in got[1]:
         return OK, f"permissions.deny に {DENIED} が在る"
     return MISSING, f"permissions.deny に {DENIED} が無い"
 
 
-def _deny_add(settings):
-    perms = dict(settings.get("permissions", {}))
-    return {**settings, "permissions": {**perms, "deny": list(perms.get("deny", [])) + [DENIED]}}
+def _deny_add(settings: Settings) -> Settings:
+    got = _denied(settings)
+    assert not isinstance(got, str)   # 形の違う項目が在れば、setup_one は書く前に止まる
+    perms, deny = got
+    return {**settings, "permissions": {**perms, "deny": [*deny, DENIED]}}
 
 
-# name は tiers の点検の項目の名前、why は無いと何が起きるか、manual は手で書くときの 1 行、done は setup が書いたときの言葉
-Need = collections.namedtuple("Need", "name state add why manual done")
+class Need(typing.NamedTuple):
+    """setup が書く設定 1 つ。"""
+    name: str                                         # tiers の点検の項目の名前
+    state: Callable[[Settings], tuple[str, str]]      # (OK・MISSING・BROKEN のどれか, 言うこと)
+    add: Callable[[Settings], Settings]               # 足した写しを返す
+    why: str                                          # 無いと何が起きるか
+    manual: str                                       # 手で書くときの 1 行
+    done: str                                         # setup が書いたときの言葉
+
+
 NEEDS = (
     Need("フィードバックの下書き", _feedback_state, _feedback_add,
          "Claude がフィードバックの下書きをためると、/exit が送るか捨てるかの確認で止まり、外から会話を閉じられない",
@@ -88,7 +115,7 @@ NEEDS = (
 )
 
 
-def setup_one(config_dir):
+def setup_one(config_dir: str) -> tuple[bool, str]:
     """(済んだか, 言うこと)。形が違う項目が 1 つでも有れば、何も書かない。"""
     path = statusline.settings_path(config_dir)
     if not path.parent.is_dir():   # 打ち間違いで、使われないフォルダを作らない
@@ -112,7 +139,8 @@ def setup_one(config_dir):
                   + (f"（前の物は {saved}）" if saved else ""))
 
 
-def main(argv=None, stdout=None, env=None, stderr=None):
+def main(argv: list[str] | None = None, stdout: typing.TextIO | None = None, env: Mapping[str, str] | None = None,
+         stderr: typing.TextIO | None = None) -> int:
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     env = os.environ if env is None else env

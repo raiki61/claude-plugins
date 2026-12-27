@@ -4,26 +4,37 @@
 読めない行は数えて飛ばし、必要な値が 1 つも読めなければ TranscriptError。
 """
 import json
-from typing import Optional
+import os
+from typing import Optional, TypedDict, Union
+
+# 記録の行のうち、読むフィールド。公式に決まった形ではないので、違う行は feed が例外を受けて飛ばす
+_Usage = TypedDict("_Usage", {"input_tokens": Optional[int], "cache_read_input_tokens": Optional[int],
+                              "cache_creation_input_tokens": Optional[int]}, total=False)
+_Message = TypedDict("_Message", {"id": str, "model": object, "usage": _Usage})
+_Row = TypedDict("_Row", {"type": str, "subtype": str, "querySource": str, "timestamp": str, "isSidechain": bool,
+                          "message": _Message}, total=False)
+# 記録から読めた事実（read。フィールドの意味もそこ）
+Read = TypedDict("Read", {"skipped_lines": int, "model": str, "context_tokens": int, "after_write_tokens": int,
+                          "after_read_tokens": int, "contexts_after_compact": list[int], "last_request_at": str}, total=False)
 
 
 class TranscriptError(Exception):
     """記録を読めない。"""
 
 
-def _context(usage: dict) -> int:
-    return sum(int(usage.get(k) or 0) for k in
-               ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+def _context(usage: _Usage) -> int:
+    return (int(usage.get("input_tokens") or 0) + int(usage.get("cache_read_input_tokens") or 0)
+            + int(usage.get("cache_creation_input_tokens") or 0))
 
 
-def _cache(usage: dict) -> tuple:
+def _cache(usage: _Usage) -> tuple[int, int]:
     """(キャッシュに書いた量, 読んだ量)。書いた量にキャッシュに無い入力を含め、和が文脈になるようにする（compact の後の最初の要求が
     キャッシュに当たらなかったときに、compact の後の文脈を小さく見積もらない）。"""
     read = int(usage.get("cache_read_input_tokens") or 0)
     return _context(usage) - read, read
 
 
-def _lines(path) -> list:
+def _lines(path: Union[str, os.PathLike[str]]) -> list[bytes]:
     """記録を行に割って返す。開けなければ TranscriptError。"""
     try:
         # バイトのまま行に割る（bytes.splitlines は \n と \r だけで割る。str.splitlines は JSON の文字列の中の U+2028 などでも割る）。
@@ -37,11 +48,11 @@ def _lines(path) -> list:
 class _Scan:
     """記録の行を 1 行ずつ読んで溜める状態。"""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.last_request_at: Optional[str] = None
         self.compacted = False
-        self.responses: dict = {}  # message.id → (model, 文脈, (書いた量, 読んだ量))。同じ id の行は内容のブロックごとで、最後の行を採る
-        self.order: list = []      # compact の後に出た id の順
+        self.responses: dict[str, tuple[str, int, tuple[int, int]]] = {}  # message.id → (model, 文脈, (書いた量, 読んだ量))。同じ id の行は内容のブロックごとで、最後の行を採る
+        self.order: list[str] = [] # compact の後に出た id の順
         self.skipped = 0
 
     def feed(self, line: bytes) -> None:
@@ -49,7 +60,7 @@ class _Scan:
         if not line.strip():
             return
         try:
-            row = json.loads(line.decode("utf-8"))
+            row: _Row = json.loads(line.decode("utf-8"))
             kind = row.get("type")
             if kind == "api-request":
                 if row.get("querySource") == "repl_main_thread" and row.get("timestamp"):
@@ -61,7 +72,7 @@ class _Scan:
         except (ValueError, KeyError, TypeError, AttributeError):
             self.skipped += 1  # 形の違う行は飛ばして数える。出力の transcript.skipped_lines に出る
 
-    def _response(self, row: dict) -> None:
+    def _response(self, row: _Row) -> None:
         """assistant の行の応答を溜める。"""
         msg = row["message"]
         ctx = _context(msg["usage"])
@@ -72,13 +83,13 @@ class _Scan:
                 self.order.append(msg["id"])
             self.responses[msg["id"]] = (msg["model"], ctx, _cache(msg["usage"]))
 
-    def result(self) -> dict:
+    def result(self) -> Read:
         """溜めた物から出力の表を組む。何も読めなければ TranscriptError。"""
         responses, order = self.responses, self.order
-        out: dict = {"skipped_lines": self.skipped}
+        out: Read = {"skipped_lines": self.skipped}
         if order:
             model, ctx, _ = responses[order[-1]]
-            out.update(model=model, context_tokens=ctx)
+            out["model"], out["context_tokens"] = model, ctx
             if self.compacted:
                 out["after_write_tokens"], out["after_read_tokens"] = responses[order[0]][2]
         # compact の直後に応答がまだ無いときも、直前の応答の値は捨てている（compact の前の文脈は古い）
@@ -90,7 +101,7 @@ class _Scan:
         return out
 
 
-def read(path) -> dict:
+def read(path: Union[str, os.PathLike[str]]) -> Read:
     """次の鍵を持つ表を返す（読めた物だけ）。
 
     model・context_tokens（最後の応答）、last_request_at（会話の本体の最後の要求の時刻）、after_write_tokens・after_read_tokens

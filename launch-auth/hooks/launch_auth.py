@@ -37,12 +37,15 @@ shims（中継を書く・直す）・launch（run の中身。本物のプロ�
 kit（使い回せる部品。ライブラリの元）。向きは tach.toml。
 """
 
+from __future__ import annotations
+
 import json
 import os
 import posixpath
 import re
 import shlex
 import sys
+import typing
 
 import declares
 import kit
@@ -50,13 +53,19 @@ import launch
 import own
 import shims
 
+if typing.TYPE_CHECKING:
+    import pathlib
+    from collections.abc import Callable, Iterable, Mapping
 
-def session(env, hook=None):
+
+def session(env: Mapping[str, str], hook: own.Hook | None = None) -> list[str]:
     """中継を置き、PATH の頭に足す 1 行を CLAUDE_ENV_FILE に書き、この会話の印を置く。置いた中継の名前の並びを返す（置けなければ空）。"""
     data, env_file = own.DataDir.of(env), env.get("CLAUDE_ENV_FILE")
     if data:
         data.tidy()
-    names = _programs(declares.installed(env)) if data and env_file else []
+    if not data or not env_file:
+        return []
+    names = _programs(declares.installed(env))
     if not names or not _put_on_path(data.bin, names, env_file):
         return []
     sid = own.session_id(hook)
@@ -65,12 +74,12 @@ def session(env, hook=None):
     return names
 
 
-def _programs(launchers):
+def _programs(launchers: Iterable[declares.Launcher]) -> list[str]:
     """launchers のプログラムの名前の並び（重なりを除く）。"""
     return sorted({found.program for found in launchers})
 
 
-def _put_on_path(bindir, names, env_file):
+def _put_on_path(bindir: pathlib.Path, names: list[str], env_file: str) -> bool:
     """bindir に names の中継を置き、bindir を PATH の頭に足す 1 行を env_file に書く。できたか（できなければ訳を標準エラーに出す）。"""
     failed = "中継の置き場を作れなかった"
     try:
@@ -84,7 +93,7 @@ def _put_on_path(bindir, names, env_file):
     return True
 
 
-def check(env, hook):
+def check(env: Mapping[str, str], hook: own.Hook) -> str | None:
     """打つ前のフック（Bash）。中継を直し、印の無い会話で、宣言された起動スクリプトらしい 1 行なら、知らせの文を返す
     （知らせは会話に 1 回）。"""
     data, sid = own.DataDir.of(env), own.session_id(hook)
@@ -101,24 +110,24 @@ def check(env, hook):
     return _notice(hits, sid) if hits else None
 
 
-def _command(hook):
+def _command(hook: own.Hook) -> str:
     """フックの入力の、Bash が打とうとしている 1 行。無ければ空の字。"""
     tool_input = hook.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     return command if isinstance(command, str) else ""
 
 
-def _mentioned(command, launchers):
+def _mentioned(command: str, launchers: Iterable[declares.Launcher]) -> list[declares.Launcher]:
     """launchers のうち、command の字にプログラムの語と起動スクリプトのファイル名の両方が在る物の並び。打つ前の字はシェルが解く前なので、
     中継のように確かには決められない。知らせるだけに使い、認証を足すかの判定には使わない（変数で書いたファイル名は当たらず、知らせが
     出ないだけ）。"""
-    def named(program):
+    def named(program: str) -> re.Match[str] | None:
         return re.search(r"(?<![\w./-])%s(?![\w.-])" % re.escape(program), command)
 
     return sorted(found for found in launchers if posixpath.basename(found.script) in command and named(found.program))
 
 
-def _notice(hits, sid):
+def _notice(hits: list[declares.Launcher], sid: str) -> str:
     """認証が足されないかもしれないことと通し方の知らせの文。hits は当たった Launcher の並び、sid は会話の id。"""
     return ("%s: この会話は、中継（shim）を置く会話の開始のフックの印を持たないので、%s に Claude の認証が足されないかもしれない。"
             "会話が始まった後に launch-auth かツールを入れた・更新した会話では、会話の開始のフックが走っておらず、/reload-plugins でも"
@@ -131,13 +140,18 @@ def _notice(hits, sid):
                "・".join("`%s` を `%s`" % (program, shims.direct(program)) for program in _programs(hits)), sid))
 
 
-def _session_hook(_argv, env):
-    session(env, kit.stream_dict(sys.stdin))
+def _hook() -> own.Hook:
+    """フックの標準入力の JSON。値の型は読む所（own.session_id・_command）が確かめる。"""
+    return typing.cast(own.Hook, kit.stream_dict(sys.stdin))
+
+
+def _session_hook(_argv: list[str], env: Mapping[str, str]) -> int:
+    session(env, _hook())
     return 0
 
 
-def _check_hook(_argv, env):
-    note = check(env, kit.stream_dict(sys.stdin))
+def _check_hook(_argv: list[str], env: Mapping[str, str]) -> int:
+    note = check(env, _hook())
     if note:
         print(json.dumps({"systemMessage": note,
                           "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}},
@@ -145,10 +159,12 @@ def _check_hook(_argv, env):
     return 0
 
 
-COMMANDS = {"session": _session_hook, "check": _check_hook, "run": launch.run}   # 入口の 1 語目と、残りの引数と環境を受ける関数
+# 入口の 1 語目と、残りの引数と環境を受ける関数
+COMMANDS: dict[str, Callable[[list[str], Mapping[str, str]], int]] = {
+    "session": _session_hook, "check": _check_hook, "run": launch.run}
 
 
-def main(argv, env=None):
+def main(argv: list[str], env: Mapping[str, str] | None = None) -> int:
     command = COMMANDS.get(argv[0]) if argv else None
     if command is None:
         own.say("使い方は launch_auth.py の頭（session・check・run）")

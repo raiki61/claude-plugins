@@ -1,9 +1,19 @@
 """中心 decide。入力を確かめ、決め方で借りるか買うかを決め、強制・延期・問い合わせ口を重ねる。"""
+
+from __future__ import annotations
+
 import math
 from dataclasses import fields
-from typing import Callable, Optional
+from typing import Any, Callable, Mapping, Optional, TypedDict, cast
 
-from .policies import POLICIES, Inputs, fixed
+from .policies import POLICIES, Inputs, Reply, fixed
+
+# decide の答え。フィールドの意味は decide の説明
+Decision = TypedDict("Decision", {"action": str, "reason": str, "why": str, "consult": bool,
+                                  "prep": Optional[dict[str, Any]], "policy": str})
+
+
+Consult = Callable[[Inputs], object]   # 問い合わせ口。返事の形は _reply が確かめる
 
 
 class InputError(ValueError):
@@ -16,7 +26,7 @@ _BOOLS = ("certain", "forced", "ask")
 _REQUIRED = ("rent", "buy", "spent", "certain")
 
 
-def _number(key, v):
+def _number(key: str, v: object) -> float:
     # bool は int の仲間だが、数として受けない
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise InputError("%s must be a finite number: %r" % (key, v))
@@ -25,7 +35,7 @@ def _number(key, v):
     return v
 
 
-def _check_types(out):
+def _check_types(out: dict[str, Any]) -> None:
     """数・整数・真偽の鍵の型と下限を確かめる（違えば InputError）。"""
     for k in _NUMBERS:
         # null を受けるのは hazard だけ（無い、の意味）。ほかの数の null は黙って直さず止める
@@ -39,7 +49,7 @@ def _check_types(out):
             raise InputError("%s must be true or false: %r" % (k, out[k]))
 
 
-def _check_ranges(out):
+def _check_ranges(out: dict[str, Any]) -> None:
     """miss・hazard の上限と、answer・policy の形を確かめる（違えば InputError）。"""
     if out.get("miss", 0) > 1:
         raise InputError("miss must be a share from 0 to 1: %r" % out["miss"])
@@ -52,7 +62,7 @@ def _check_ranges(out):
         raise InputError("policy must be a string: %r" % (out["policy"],))
 
 
-def parse(raw: dict) -> Inputs:
+def parse(raw: Mapping[str, object]) -> Inputs:
     """表を Inputs に直す。知らない鍵・足りない鍵・型や範囲の違いは InputError。"""
     if not isinstance(raw, dict):
         raise InputError("input must be a JSON object")
@@ -63,23 +73,22 @@ def parse(raw: dict) -> Inputs:
     missing = [k for k in _REQUIRED if k not in raw]
     if missing:
         raise InputError("missing keys: %s" % ", ".join(missing))
-    out = dict(raw)
+    out: dict[str, Any] = dict(raw)   # 値の型は、すぐ下で確かめる
     _check_types(out)
     _check_ranges(out)
     return Inputs(**out)
 
 
-def _reply(r):
+def _reply(r: object) -> Optional[Reply]:
     """問い合わせ口の返事の形を確かめる。形が違えば None。"""
     if not isinstance(r, dict) or not isinstance(r.get("go"), bool):
         return None
-    if r["go"]:
-        prep = r.get("prep")
-        return r if prep is None or isinstance(prep, dict) else None
-    return r if isinstance(r.get("why"), str) else None
+    prep = r.get("prep")
+    fits = prep is None or isinstance(prep, dict) if r["go"] else isinstance(r.get("why"), str)
+    return cast(Reply, r) if fits else None
 
 
-def _apply_reply(r):
+def _apply_reply(r: object) -> tuple[str, str, str, Optional[dict[str, Any]]]:
     """返事を (action, reason, why 追記, prep) にする。r が None（形が違う・聞けない）なら聞かなかったのと同じに買う。"""
     reply = _reply(r)
     if reply is None:
@@ -89,17 +98,19 @@ def _apply_reply(r):
     return "rent", "consult_deferred", "deferred by the other side: %s" % reply["why"], None
 
 
-def _asked_reply(x, consult):
+def _asked_reply(x: Inputs, consult: Optional[Consult]) -> object:
     """買う前に相手に聞いた返事。x.answer（呼ぶ側が聞いて入れた物）が先、無ければ consult で聞く。"""
     if x.answer is not None:
         return x.answer
+    if consult is None:
+        return None
     try:
         return consult(x)
     except Exception:  # 相手が落ちても判断は止めない。聞かなかったのと同じに扱い、_apply_reply で買いにする
         return None
 
 
-def decide(raw: dict, consult: Optional[Callable[[Inputs], dict]] = None) -> dict:
+def decide(raw: Mapping[str, object], consult: Optional[Consult] = None) -> Decision:
     """借りるか買うかを決める。出力は {action, reason, why, consult, prep, policy}。
 
     reason は機械の読む短い鍵、why は英語の訳。consult は問い合わせ口。聞くべきときだけ呼ぶ。渡さなければ
@@ -114,7 +125,8 @@ def decide(raw: dict, consult: Optional[Callable[[Inputs], dict]] = None) -> dic
     action, reason, why = policy_fn(x)
     if note:
         reason = "unknown_policy_fallback"
-    why, prep, ask_now = note + why, None, False
+    why, ask_now = note + why, False
+    prep: Optional[dict[str, Any]] = None
     if x.forced:
         # 強制の上限は決め方の結果によらず買う
         action, reason, why = "buy", "forced", why + "; forced to buy at the caller's hard limit"

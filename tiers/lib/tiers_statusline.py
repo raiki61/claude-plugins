@@ -24,6 +24,8 @@
 macOS と Linux だけ（statusline.sh と bg-count.sh は bash・ps・jq で動く）。Python 3.11 以上（上書きが TOML として読めるかを tomllib で確かめる）。
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -31,6 +33,12 @@ import pathlib
 import subprocess
 import sys
 import time
+import typing
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    Read = Callable[[str], str | None]   # ファイルの中身を返す関数（無ければ None。読めなければ OSError）
 
 MARKETPLACE = "raiki61"
 PLUGIN_ID = f"tiers@{MARKETPLACE}"
@@ -41,18 +49,24 @@ RULE = ROOT / "statusline" / "claude-rule.toml"
 MARK = "# tiers-statusline が作った herdr の判定ルールの上書き。"   # 上書きの 1 行目。これで始まる物だけを作り直す（statusline.sh も頭で見分ける）
 FAILED = ".tiers-failed"   # 上書きが無いまま作れなかった印（上書きの名前の後ろに付ける。statusline.sh も同じ名前で見る）
 
+# 外の JSON のうち、読むフィールド。人と Claude Code が書く物なので、値の型は読む所で確かめる
+Settings = typing.TypedDict("Settings", {   # アカウントの settings.json。ほかの設定も持ったまま書き戻す
+    "statusLine": object, "permissions": object, "feedbackDrafts": object}, total=False)
+Install = typing.TypedDict("Install", {   # plugins/installed_plugins.json の項目 1 つ
+    "installPath": object, "scope": object, "projectPath": object}, total=False)
 
-def data_link(config_dir):
+
+def data_link(config_dir: str) -> pathlib.Path:
     """そのアカウントの、今の版の tiers を指すリンク（SessionStart のフックが張り替える）。"""
     return pathlib.Path(os.path.expanduser(config_dir)) / "plugins" / "data" / DATA_NAME / "current"
 
 
-def command_for(config_dir):
+def command_for(config_dir: str) -> str:
     """そのアカウントの settings.json の statusLine.command に書く値。"""
     return str(data_link(config_dir) / "statusline" / "statusline.sh")
 
 
-def herdr_paths(env):
+def herdr_paths(env: Mapping[str, str]) -> tuple[pathlib.Path, pathlib.Path]:
     """(ローカルの上書き, herdr が取った配られたルール)。"""
     home = env.get("HOME") or os.path.expanduser("~")
     conf = env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
@@ -61,19 +75,19 @@ def herdr_paths(env):
             pathlib.Path(state, "herdr", "agent-detection", "remote", "claude.toml"))
 
 
-def read_file(path):
+def read_file(path: str | pathlib.Path) -> str | None:
     try:
         return pathlib.Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
 
 
-def settings_path(config_dir):
+def settings_path(config_dir: str) -> pathlib.Path:
     """そのアカウントの Claude Code の settings.json。"""
     return pathlib.Path(os.path.expanduser(config_dir), "settings.json")
 
 
-def read_settings(path, read=None):
+def read_settings(path: pathlib.Path, read: Read | None = None) -> tuple[str | None, Settings]:
     """settings.json の (中身の字か None, 表)。無い・空は {}。読めない（フォルダ・権限・UTF-8 でない）・JSON でない・一番外が {} でない
     なら、訳の文の ValueError。read はファイルの中身を返す関数（無ければ None。読めなければ OSError。省けば read_file）。"""
     try:
@@ -83,10 +97,15 @@ def read_settings(path, read=None):
         raise ValueError(f"{path} が JSON として読めない（{e}）") from e
     if not isinstance(got, dict):
         raise ValueError(f"{path} の一番外が {{}} でない")
-    return text, got
+    return text, typing.cast(Settings, got)
 
 
-def stat_key(path):
+def as_install(entry: object) -> Install:
+    """プラグインの控えの項目 1 つ。表でなければ、何も無い項目として返す。"""
+    return typing.cast(Install, entry) if isinstance(entry, dict) else {}
+
+
+def stat_key(path: pathlib.Path) -> tuple[int, int] | None:
     """読んでいる間に書き換わったかを見分ける目印。無ければ None。"""
     try:
         st = os.stat(path)
@@ -95,7 +114,7 @@ def stat_key(path):
     return st.st_mtime_ns, st.st_size
 
 
-def write_file(path, text):
+def write_file(path: pathlib.Path, text: str) -> None:
     """書きかけを読ませない（statusline.sh が 30 秒ごとに、ペインの数だけ並んで起動しうる）。path がリンク（dotfiles の管理など）なら、
     リンクを普通のファイルで置き換えず、リンクの先に書く。"""
     path = pathlib.Path(os.path.realpath(path))
@@ -105,14 +124,14 @@ def write_file(path, text):
     os.replace(tmp, path)
 
 
-def backup(path):
+def backup(path: pathlib.Path) -> pathlib.Path:
     """前の物を同じフォルダに .bak.<日時>-tiers で残す（持ち主の今の残し方 settings.json.bak.<日時>-<訳> に合わせる）。"""
     dest = path.with_name(f"{path.name}.bak.{time.strftime('%Y%m%d-%H%M%S')}-tiers")
     dest.write_bytes(path.read_bytes())
     return dest
 
 
-def compose(base, rule):
+def compose(base: str, rule: str) -> str:
     """配られたルール base の後ろに足す規則 rule を足した上書き。TOML として読めなければ ValueError（壊れた上書きを herdr は捨てて
     配られたルールに戻るので、印が作業中に見えなくなる）。読めるかを確かめられない Python（3.10 まで）でも ValueError（確かめずに書くと、
     壊れた上書きが次に herdr が配り直すまで残る）。"""
@@ -138,7 +157,7 @@ def compose(base, rule):
     return text
 
 
-def _hold_off(over, cur, why):
+def _hold_off(over: pathlib.Path, cur: str | None, why: str) -> None:
     """上書き over を作れなかった訳 why が次に herdr が配り直すまで変わらないので、statusline.sh が 30 秒ごとに起動して同じ失敗を
     繰り返さないよう待たせる。cur は今の上書きの字（無ければ None）。"""
     if cur is not None and cur.startswith(MARK):
@@ -150,7 +169,7 @@ def _hold_off(over, cur, why):
             pass
 
 
-def refresh(env=None, force=False, run=None):
+def refresh(env: Mapping[str, str] | None = None, force: bool = False, run: Callable[..., object] | None = None) -> tuple[bool, str]:
     """herdr の上書きを作り直す。(済んだか, 言うこと)。force なら tiers の物でない上書きも .bak で残して置き換える（setup から）。"""
     env = os.environ if env is None else env
     run = run or subprocess.run   # 既定を引数に書くと、読み込んだ時の subprocess.run に決まり、試験が差し替えられない
@@ -184,20 +203,21 @@ def refresh(env=None, force=False, run=None):
     return True, f"{over} を作り直した" + (f"（前の物は {saved}）" if saved else "")
 
 
-def installed_root(config_dir):
+def installed_root(config_dir: str) -> str | None:
     """そのアカウントに user の範囲で入った tiers の置き場。無ければ None。"""
     text = read_file(pathlib.Path(os.path.expanduser(config_dir), "plugins", "installed_plugins.json"))
     try:
         entries = json.loads(text).get("plugins", {}).get(PLUGIN_ID) if text else None
     except (ValueError, AttributeError):
         return None
-    for e in entries if isinstance(entries, list) else []:
-        if isinstance(e, dict) and e.get("scope") == "user" and isinstance(e.get("installPath"), str) and os.path.isdir(e["installPath"]):
-            return e["installPath"]
+    for e in map(as_install, entries if isinstance(entries, list) else []):
+        path = e.get("installPath")
+        if e.get("scope") == "user" and isinstance(path, str) and os.path.isdir(path):
+            return path
     return None
 
 
-def uses_it(config_dir, read=None):
+def uses_it(config_dir: str, read: Read | None = None) -> bool:
     """そのアカウントの statusLine が、ここの statusline を指しているか。settings.json が読めない・JSON の表でないのは、使っていないのと
     同じに扱う（Claude Code の起動が先に止まる）。read は read_settings に渡す。"""
     try:
@@ -207,7 +227,7 @@ def uses_it(config_dir, read=None):
     return isinstance(line, dict) and line.get("command") == command_for(config_dir)
 
 
-def setup_one(config_dir):
+def setup_one(config_dir: str) -> tuple[bool, str]:
     """(済んだか, 言うこと)。"""
     root = installed_root(config_dir)
     if root is None:
@@ -227,29 +247,30 @@ def setup_one(config_dir):
         text, settings = read_settings(path)
     except ValueError as e:
         return False, f"{e}。直してから、もう一度打つ"
-    want = {**(settings.get("statusLine") if isinstance(settings.get("statusLine"), dict) else {}),
-            "type": "command", "command": command_for(config_dir)}
+    line, command = settings.get("statusLine"), command_for(config_dir)
+    want = {**(line if isinstance(line, dict) else {}), "type": "command", "command": command}
     want.setdefault("refreshInterval", 30)   # 裏の処理の数は会話が黙っている間にも替わる。印を消すのが遅れないように時計でも描き直す
-    if settings.get("statusLine") == want:
+    if line == want:
         return True, f"{config_dir}: statusLine は前から tiers の statusline を指している"
     saved = backup(path) if text is not None else None
     write_file(path, json.dumps({**settings, "statusLine": want}, ensure_ascii=False, indent=2) + "\n")
-    return True, f"{config_dir}: statusLine を {want['command']} にした" + (f"（前の物は {saved}）" if saved else "")
+    return True, f"{config_dir}: statusLine を {command} にした" + (f"（前の物は {saved}）" if saved else "")
 
 
-def account_dirs(given, env):
+def account_dirs(given: list[str], env: Mapping[str, str]) -> list[str]:
     """--config-dir で渡された設定のフォルダ（重複を除く）。省けば CLAUDE_CONFIG_DIR か ~/.claude。"""
     return list(dict.fromkeys(given)) or [env.get("CLAUDE_CONFIG_DIR") or "~/.claude"]
 
 
-def report(results, stdout, stderr):
+def report(results: list[tuple[bool, str]], stdout: typing.TextIO, stderr: typing.TextIO) -> int:
     """(成否, 文) の並びを出して終了コードを返す。できなかった物は stderr にも出す（statusline.sh は裏で打つ refresh の stderr だけをエラーの記録に残す）。"""
     for ok, said in results:
         print(said if ok else f"できなかった: {said}", file=stdout if ok else stderr)
     return 0 if all(ok for ok, _ in results) else 1
 
 
-def main(argv=None, stdout=None, env=None, stderr=None, platform=None):
+def main(argv: list[str] | None = None, stdout: typing.TextIO | None = None, env: Mapping[str, str] | None = None,
+         stderr: typing.TextIO | None = None, platform: str | None = None) -> int:
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     env = os.environ if env is None else env

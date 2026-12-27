@@ -1,7 +1,7 @@
 """モデル名の揃え。曖昧な照合はしない（違うモデルの値段を拾うと、自動の判断がずれるため）。"""
 import json
 import re
-from typing import Iterable, Optional
+from typing import Iterable, Mapping, Optional
 
 _BRACKET = re.compile(r"\[[^\]]*\]$")
 _VERSION = re.compile(r"-v\d+(:\d+)?$")
@@ -24,7 +24,7 @@ def normalize(name: str) -> str:
     return n
 
 
-def parse_aliases(text: Optional[str]) -> dict:
+def parse_aliases(text: Optional[str]) -> dict[str, str]:
     """環境変数 RENT_OR_BUY_MODEL_ALIASES を表にする。`名前=モデル` のカンマ区切りか JSON。形が違えば ValueError。"""
     if not text or not text.strip():
         return {}
@@ -43,7 +43,7 @@ def parse_aliases(text: Optional[str]) -> dict:
     return table
 
 
-def resolve(name: str, known: Iterable[str], aliases: Optional[dict] = None) -> Optional[str]:
+def resolve(name: str, known: Iterable[str], aliases: Optional[Mapping[str, str]] = None) -> Optional[str]:
     """値段表の名前を返す。使う人の対応表でそのまま引き、揃えた名前で値段表と対応表を引く。引けなければ None。"""
     known, aliases = set(known), aliases or {}
     if name in aliases:

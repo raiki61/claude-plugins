@@ -4,7 +4,10 @@
 強制の上限・延期の上限・問い合わせ口は決め方の外で、core.py が重ねる。
 """
 from dataclasses import dataclass
-from typing import Callable, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple, TypedDict
+
+# 問い合わせ口の返事。go が真なら prep（呼ぶ側に渡す表。中は問わない）、偽なら why（訳）を持つ
+Reply = TypedDict("Reply", {"go": bool, "prep": Optional[dict[str, Any]], "why": str}, total=False)
 
 
 @dataclass(frozen=True)
@@ -20,7 +23,7 @@ class Inputs:
     defer_limit: int = 0
     forced: bool = False
     ask: bool = False
-    answer: Optional[dict] = None
+    answer: Optional[Reply] = None
     policy: str = "fixed"
 
 
@@ -49,7 +52,7 @@ def fixed(x: Inputs) -> Tuple[str, str, str]:
     return "buy", "reached_buy_cost", "probability is high but the total reaches the buy cost: %s" % detail
 
 
-POLICIES: dict = {"fixed": fixed}
+POLICIES: dict[str, Policy] = {"fixed": fixed}
 
 
 def register(name: str, policy: Policy) -> None:

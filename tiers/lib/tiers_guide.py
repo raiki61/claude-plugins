@@ -2,8 +2,14 @@
 入れ方のコマンドは、各ツールの公式の README の「install」のセクションから写した（2026-10-16 に読んだ）。
 """
 
+from __future__ import annotations
+
+import typing
+
+Tool = typing.Literal["claude", "gh", "herdr", "archon"]   # 入れ方を持つツール
+
 # 入れ方。キーは sys.platform の頭（darwin・win32・それ以外は linux の扱い）
-INSTALL = {
+INSTALL: dict[Tool, dict[str, list[str]]] = {
     "claude": {
         "darwin": ["curl -fsSL https://claude.ai/install.sh | bash"],
         "linux": ["curl -fsSL https://claude.ai/install.sh | bash"],
@@ -27,7 +33,7 @@ INSTALL = {
 }
 
 
-def herdr_link_guide(os_key):
+def herdr_link_guide(os_key: str) -> list[str]:
     """Claude Code の連携（herdr integration install claude）の案内。herdr が無いときも動いていないときも出す。"""
     if os_key == "win32":
         per_dir = ('$env:CLAUDE_CONFIG_DIR = "$HOME\\.claude-p2"; herdr integration install claude; '
@@ -42,7 +48,7 @@ def herdr_link_guide(os_key):
     ]
 
 
-def herdr_install_guide(os_key):
+def herdr_install_guide(os_key: str) -> list[str]:
     """herdr が無い（版を出せない）ときの案内。入れ方のコマンド（fix）の前後に要ること。"""
     if os_key == "win32":
         out = [
@@ -65,7 +71,7 @@ def herdr_install_guide(os_key):
     return out + ["入ったかは herdr --version で確かめる"] + herdr_link_guide(os_key)
 
 
-def herdr_start_guide(os_key):
+def herdr_start_guide(os_key: str) -> list[str]:
     """herdr が動いていないときの案内。"""
     return ["初めて起動すると初回の案内が出る。進めると設定の integrations のタブが開き、PATH に在るエージェントの連携を入れられる"] \
         + herdr_link_guide(os_key)
