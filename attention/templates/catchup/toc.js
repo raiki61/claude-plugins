@@ -47,7 +47,7 @@ function tocNav(items) {
   // 狭い時に本文に重ねて出した目次は、項目を押した時・目次の外を押した時・Esc で閉じる（重ねたままだと飛んだ先の本文を隠す）
   const closeOverlay = () => { if (!tocWide && !tocShut()) setShut(true); };
   const toc = el("nav", { class: "toc", "aria-label": "目次", onclick: e => { if (e.target.closest("a")) closeOverlay(); } },
-    el("div", { class: "toc-top" }, el("div", { class: "toc-h" }, H.number ? `#${H.number}` : "目次"), btn), el("ol", { id: "toc-list" }, items));
+    el("div", { class: "toc-top" }, el("div", { class: "toc-h" }, "目次"), btn), el("ol", { id: "toc-list" }, items));
   document.addEventListener("click", e => { if (!toc.contains(e.target)) closeOverlay(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeOverlay(); });
   // 開いた後に窓の幅を変えても、目次とボタンの形を追従させる
