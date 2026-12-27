@@ -8,7 +8,7 @@
 表の行の組み立て（`table_rows`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
 （理由は record_common.py の冒頭）。
 """
-import collections
+import typing
 
 from record_common import require_labels, table_rows
 
@@ -44,25 +44,28 @@ MATERIALS = (
 # 動かせない」と書いてあるのに「阻害要因は無い」と出て exit 0 になり、検査 529 件も全部通った。
 # 行に持てば、**属性を書き忘れた時点で namedtuple の生成が落ちる**（起動時に必ず落ちるので、
 # 記録がその状態を使うまで待たない）。同じ形の直しは問いの種類の表で 1 度効いている。
-# `observed` = **その値が「今の周に自分で見た」と主張しているか。** 以前は無く、「見ていないのに
-# 黙って通る値」の集合を読む側が手で並べていた（`("not_applicable", "carried_over")` の 2 語）。
-# 表に無い性質を読む側が持つと、値を足した周にその 1 値だけチェックの外に落ちる——**値の性質は表が持つ。**
-Rule = collections.namedtuple("Rule", "fields blocks carryable observed")
+class Rule(typing.NamedTuple):
+    """素材の状態 1 つの性質"""
+    fields: tuple[str, ...]  # 追加に要求するフィールド
+    blocks: bool  # 収束を妨げるか
+    carryable: bool  # 次の周の持ち越しの元になれるか
+
+
 # 「やらなかった」を 3 値に割ってあるのが要点——散文だと awaiting_human（手順どおりの停止）と
 # not_run（逸脱）が同じ「未実施」に潰れ、さらに not_applicable にまで化ける。
 # not_applicable は持ち越しでなく not_applicable と書く（条件に当たらないのは今ラウンドの
 # 事実で、前ラウンドの判定の流用ではない）。
 STATUS = table_rows("素材の状態", Rule, {
-    "found": (("count", "detail"), False, True, True),
+    "found": (("count", "detail"), False, True),
     # 今ラウンドに見たが無かった（何を見たかを要求する）。
-    "clean": (("checked",), False, True, True),
+    "clean": (("checked",), False, True),
     # 前ラウンドの判定を流用した。**`clean` と分ける**——`clean` は「今回見た」で、
     # 持ち越しを `clean` に入れると最後に実際に見たラウンドが誰にも見えなくなる
     # （実例: 持ち越しを `clean` で書いた記録が 3 素材あった）。
-    "carried_over": (("from_round", "reason"), False, True, False),
-    "not_applicable": (("reason",), False, False, False),
-    "awaiting_human": (("reason",), True, False, False),  # 人の起動待ちで止まっている（blocks=True なので黙らない）
-    "not_run": (("reason",), True, False, False),  # やるべきだったが飛ばした（blocks=True なので黙らない）
+    "carried_over": (("from_round", "reason"), False, True),
+    "not_applicable": (("reason",), False, False),
+    "awaiting_human": (("reason",), True, False),  # 人の起動待ちで止まっている（blocks=True なので黙らない）
+    "not_run": (("reason",), True, False),  # やるべきだったが飛ばした（blocks=True なので黙らない）
 })
 
 # P1 の局所レビュー全体の前後で取る作業ツリーの突合（手順書 references/p1-materials.md の「局所」の項）。**素材と別のフィールドに
@@ -72,7 +75,14 @@ STATUS = table_rows("素材の状態", Rule, {
 # （戻した事実が記録に無いと、P2 が汚れた作業ツリーを見た素材を読んだかどうかが後から追えない）。
 # 前後で取る 3 つ（手順書が正本。検証器の案内の文はここを読む——診断と阻害要因の行に別々に書くと片方だけ直る）
 WORKTREE_COMMANDS = "git status --short・git stash list・git diff --shortstat <BASE>"
-WRule = collections.namedtuple("WRule", "fields blocks")
+
+
+class WRule(typing.NamedTuple):
+    """作業ツリーの突合の状態 1 つの性質（意味は Rule の同じ名前の属性と同じ）"""
+    fields: tuple[str, ...]
+    blocks: bool
+
+
 WORKTREE_CHECK = table_rows("作業ツリーの突合", WRule, {
     "match": ((), False),               # 前後が一致した
     "restored": (("restored",), False),  # 差が出たので戻した（何を戻したか・分かればどの役が書いたか）
@@ -88,28 +98,34 @@ RUNAWAY_ROUNDS = 5
 # P-R の俯瞰。収束条件の半分がここに載る。以前は「人が見る」として記録の外に置いていたが、
 # それは手順書自身が禁じる形——書いてあるだけの約束は writer が省略しても誰も気づかない。
 REVIEWS = ("R1", "R2", "R3", "R4")
-# `only_for` は「この判定を使える俯瞰」。R1 / R2 は第 1 ラウンドで必ず走り以降は再発火条件で
-# 回る、R3 / R4 は P-R でのみ走る——「条件に当たらない」の意味が役ごとに違うので値を絞る。
-# `machine_written` = **役が返した判定ではなく、走らなかったノードに機械が埋めた値。** 「最後の本物の判定」を
-# 覚える側はこれを除く——2 語（carried_over / not_applicable）を手で並べていたので、値を足した周に
-# その 1 値だけ「本物の判定」として記録され、前の周の諮る義務を静かに上書きする形だった。
-RRule = collections.namedtuple("RRule", "fields blocks carryable only_for machine_written")
+
+
+class RRule(typing.NamedTuple):
+    """俯瞰の判定 1 つの性質（fields・blocks・carryable の意味は Rule と同じ）"""
+    fields: tuple[str, ...]
+    blocks: bool
+    carryable: bool
+    # この判定を使える俯瞰。R1 / R2 は第 1 ラウンドで必ず走り以降は再発火条件で回る、R3 / R4 は P-R でのみ走る
+    # ——「条件に当たらない」の意味が役ごとに違うので値を絞る
+    only_for: tuple[str, ...]
+
+
 # **`carryable` に `unverifiable` / `premise-invalid` を入れるな**——blockers() はその回の
 # status しか見ないので、1 度持ち越した時点で人に諮る義務が阻害要因から消え、2 ラウンド目に
 # exit 0 が出る（実測: round 1 を unverifiable、round 2・3 を carried_over(from_round=1) にした
 # 記録で「阻害要因は、今ラウンドにも前ラウンドにも無い」）。諮る義務が続く限り、同じ値を
 # そのラウンドにもう一度書けばよい（それが「今も諮っている」の正直な記録である）。
 REVIEW_STATUS = table_rows("俯瞰の判定", RRule, {
-    "pass": (("reason",), False, True, REVIEWS, False),
-    "redesign-needed": (("reason",), True, False, REVIEWS, False),
+    "pass": (("reason",), False, True, REVIEWS),
+    "redesign-needed": (("reason",), True, False, REVIEWS),
     # 独立に確かめられない——収束でも再設計でもなく人へ。
-    "unverifiable": (("reason",), True, False, REVIEWS, False),
+    "unverifiable": (("reason",), True, False, REVIEWS),
     # R2 だけ。解くべき問いが立っていない——judge が根拠を検算してから人へ。
-    "premise-invalid": (("reason",), True, False, ("R2",), False),
-    "carried_over": (("from_round", "reason"), False, True, ("R1", "R2"), True),
+    "premise-invalid": (("reason",), True, False, ("R2",)),
+    "carried_over": (("from_round", "reason"), False, True, ("R1", "R2")),
     # R3 / R4 だけ。[block] が残り P-R に到達していない。
-    "not_applicable": (("reason",), False, False, ("R3", "R4"), True),
-    "not_run": (("reason",), True, False, REVIEWS, False),  # やるべきだったが飛ばした
+    "not_applicable": (("reason",), False, False, ("R3", "R4")),
+    "not_run": (("reason",), True, False, REVIEWS),  # やるべきだったが飛ばした
 })
 # 収束を宣言せずユーザーに諮る値 → それを載せる台帳の種類。同じ対応が集合・順方向・逆方向の
 # 3 表現に散っていると、逆向きだけ直し忘れたときに落ちない穴になる（表 1 つに畳む）。
@@ -136,33 +152,38 @@ LABELS = ("block", "suggest", "nit", "question", "info")
 # 一度に外れる）だった。実測: thrash が 3 本のどこにも属さず、origin に何を書いても通り、
 # 帰属と stuck の縛りを同時に外せた。表なら、種類を足して域を書き忘れた時点で review_checks.validate_questions の検査が落ちる。
 # 域: unit=units の key ／ material=素材名 ／ review=R1〜R4 ／ none=出どころを持たない。
-# note は種類の意味（読んでプロンプトに貼っていた graphloops の engine は 2026-12-06 に消え、今は読む所が無い）。
-Kind = collections.namedtuple("Kind", "domain fields note")
+class Kind(typing.NamedTuple):
+    """問いの種類 1 つの性質"""
+    domain: str  # origin の域
+    fields: tuple[str, ...]  # 追加に要求するフィールド
+
+
 QUESTION_KINDS = table_rows("問いの種類", Kind, {
-    "fork": ("unit", ("options",),
-             "設計の岐路——処方が機構の新設・共有面の拡大に及び、候補が複数で、世界の解（標準仕様・著名 OSS の定番）を当たっても"
-             "決まらない（手順書 P2「処方の列挙」・REVIEW.md「処方の最小性」）。世界の解で決まるなら岐路ではなく処方として採る。"
-             "選択肢は 2 つ以上、帰結まで書く。零処方（取り下げ・既存の機構 1 つ）が落ちる理由は reason に"),
-    "split": ("unit", (),
-              "修正が露呈させた既存の欠陥で、凍結した目的の外。別 PR に積むかを人が決める。"
-              "露呈の回収は既定のまま（REVIEW.md「別 Issue への先送りを既定にするな」）で、これは例外の申請"),
-    "rule": ("unit", (),
-             "同じ指摘が新証拠なく再燃し、原因がコードでなく観点の誤発火。REVIEW.md のどの観点かを reason に書く"),
-    "stuck": ("unit", (), "処方の誤りか設計の問題か（発火の条件と要求は stuck_unlisted が持つ）"),
-    "thrash": ("none", (),
-               "新規 [block] が出続けて収束に向かわない。件数の推移で見えるもので、特定のユニットに紐づかない"),
-    "premise": ("review", (),
-                "R2 が premise-invalid。別 context の judge が仮定を実態で検算したかが再審の中身"),
-    "unverifiable": ("review", (), "R が独立に確かめる材料を取れない"),
-    "awaiting": ("material", (),
-                 "素材が awaiting_human（未観測・打ち切られた一覧・洗えなかった決定記録・走らせられない CI）"),
-    # **素材を出どころにしない人の確かめ**。awaiting しか無かった頃、判定者は「Windows の実機で試していない」の
-    # 出どころに近い素材（CI のフィールド）を借り、CI を再実行する後の工程が毎周そのフィールドを clean で上書きして、周の最後の
+    # 設計の岐路——処方が機構の新設・共有面の拡大に及び、候補が複数で、世界の解（標準仕様・著名 OSS の定番）を当たっても
+    # 決まらない（手順書 P2「処方の列挙」・REVIEW.md「処方の最小性」）。世界の解で決まるなら岐路ではなく処方として採る。
+    # 選択肢は 2 つ以上、帰結まで書く。零処方（取り下げ・既存の機構 1 つ）が落ちる理由は reason に
+    "fork": ("unit", ("options",)),
+    # 修正が露呈させた既存の欠陥で、凍結した目的の外。別 PR に積むかを人が決める。
+    # 露呈の回収は既定のまま（REVIEW.md「別 Issue への先送りを既定にするな」）で、これは例外の申請
+    "split": ("unit", ()),
+    # 同じ指摘が新証拠なく再燃し、原因がコードでなく観点の誤発火。REVIEW.md のどの観点かを reason に書く
+    "rule": ("unit", ()),
+    # 処方の誤りか設計の問題か（発火の条件と要求は stuck_unlisted が持つ）
+    "stuck": ("unit", ()),
+    # 新規 [block] が出続けて収束に向かわない。件数の推移で見えるもので、特定のユニットに紐づかない
+    "thrash": ("none", ()),
+    # R2 が premise-invalid。別 context の judge が仮定を実態で検算したかが再審の中身
+    "premise": ("review", ()),
+    # R が独立に確かめる材料を取れない
+    "unverifiable": ("review", ()),
+    # 素材が awaiting_human（未観測・打ち切られた一覧・洗えなかった決定記録・走らせられない CI）
+    "awaiting": ("material", ()),
+    # 人が実地で確かめるまで決まらない（実機・外部の環境・権限の要る操作）で、どの素材も awaiting_human でない。周を止めず、最終報告の
+    # 冒頭に載る。**素材を出どころにしない人の確かめ**で、素材のフィールドを借りるな。awaiting しか無かった頃、判定者は「Windows の実機で
+    # 試していない」の出どころに近い素材（CI のフィールド）を借り、CI を再実行する後の工程が毎周そのフィールドを clean で上書きして、周の最後の
     # 検証で弾かれた（実走の申し送り: 5 周で 8 回の手の書き戻し）。人の承認を機械の検査と別のフィールドで持つのは
     # GitHub Actions の environment の required reviewers（status check と別の保護規則）と同じ形
-    "field": ("none", (),
-              "人が実地で確かめるまで決まらない（実機・外部の環境・権限の要る操作）で、どの素材も awaiting_human でない。"
-              "素材のフィールドを借りるな——CI のフィールドを借りると、CI を再実行する工程が毎周上書きする。周を止めず、最終報告の冒頭に載る"),
+    "field": ("none", ()),
 })
 ORIGIN_DOMAINS = ("unit", "material", "review", "none")
 ORIGIN_NOTE = {"unit": "origin は当該ユニットの key", "material": "origin は素材名",

@@ -57,17 +57,12 @@ VERDICTS = ("confirmed", "contradicted", "qualified", "unverifiable")
 CHECKED_VERDICTS = tuple(v for v in VERDICTS if v != "unverifiable")
 # 判定ごとに追加で要求するフィールド。適用条件のない確証・訂正のない相違/留保・
 # 「何が確認できれば判定できるか」のない検証不能は、いずれも不完全な判定。
-# note は判定語の意味（読んで役のプロンプトに貼っていた graphloops の engine は 2026-12-06 に消え、今は読む所が無い）。
-
-
-Verdict = collections.namedtuple("Verdict", "fields note")
-VERDICT_FIELDS = common.table_rows("判定語", Verdict, {
-    "confirmed": (("conditions",), "一次情報が主張どおり。conditions に適用条件・限界を必ず書く"
-                          "（適用条件のない確証は不完全で、後段の適応で使えない）"),
-    "contradicted": (("correction",), "一次情報と食い違う。correction に文書へ書くべき正しい記述"),
-    "qualified": (("correction",), "概ね正しいが重要な限定・精密化が要る。correction に限定を書く"),
-    "unverifiable": (("needs",), "一次情報に到達できない。needs に「何が確認できれば判定できるか」"),
-})
+VERDICT_FIELDS = {
+    "confirmed": ("conditions",),  # 一次情報が主張どおり。適用条件・限界を必ず書く（適用条件のない確証は不完全で、後段の適応で使えない）
+    "contradicted": ("correction",),  # 一次情報と食い違う。文書へ書くべき正しい記述
+    "qualified": ("correction",),  # 概ね正しいが重要な限定・精密化が要る。限定を書く
+    "unverifiable": ("needs",),  # 一次情報に到達できない。「何が確認できれば判定できるか」
+}
 # ゲートと、必須になる段（厚みの三段の表が正本: rederiver / cold-reader は標準以上、cartographer は重厚だけ）。
 # 検査は record_publish.check_gates が行の属性で分ける（名前で分岐しない）
 GATES = common.table_rows("ゲート", publish.Gate, {
@@ -201,7 +196,7 @@ def _check_claim(cl, at, path, ids, clusters):
     if cluster not in clusters:
         common.fail(f"{where} のクラスタ '{cluster}' が clusters に無い")
     verdict = common.require_choice(cl, "verdict", VERDICTS, where, publish.choices(VERDICTS))
-    for field in VERDICT_FIELDS[verdict].fields:
+    for field in VERDICT_FIELDS[verdict]:
         common.require_str(cl, field, f"{where}（verdict={verdict}）")
     for flag in ("load_bearing", "refuted"):
         common.require_bool(cl, flag, where)
