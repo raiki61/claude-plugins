@@ -177,7 +177,7 @@ class HerdrPorts(unittest.TestCase):
 
     def test_metadata_sets_and_clears_in_one_call(self):
         run = fake_runner("")
-        real_herdr.report_pane_metadata("p", "company", "調べ役", None, {"role": "調べ役"}, ["boss"], runner=run)
+        real_herdr.report_pane_metadata("p", "company", real_herdr.PaneFace("調べ役", None, {"role": "調べ役"}, ["boss"]), runner=run)
         self.assertEqual(run.calls, [["herdr", "pane", "report-metadata", "p", "--source", "company", "--display-agent", "調べ役",
                                       "--clear-title", "--token", "role=調べ役", "--clear-token", "boss"]])
 

@@ -22,6 +22,7 @@ agent_session〕にそろえた。herdr の名前と同じ字の鍵も、herdr �
 - 作業場（workspaces）・ブランチの場所（worktrees）・開いた場所（create_worktree・open_worktree）・消した場所（remove_worktree）は、各関数の説明
 """
 
+import dataclasses
 import json
 import os
 import socket
@@ -193,15 +194,25 @@ def rename_workspace(workspace, label, runner=_default_runner):
     _call(["herdr", "workspace", "rename", workspace, label], runner)
 
 
-def report_pane_metadata(pane, source, display_agent, title, tokens, clear_tokens=(), runner=_default_runner):
-    """ペインの表示名（--display-agent）・題名（--title）・札（--token 名=値）を、出どころ source の分として付ける。書く口。
+@dataclasses.dataclass(frozen=True)
+class PaneFace:
+    """ペインの見せ方。表示名 display_agent・題名 title（None なら消す）と、付ける札 tokens（名前 → 値）・消す札 clear_tokens。
+    1 回の report-metadata で、出どころ 1 つの分をまるごと置き換える。"""
+    display_agent: str
+    title: str
+    tokens: dict
+    clear_tokens: tuple = ()
+
+
+def report_pane_metadata(pane, source, face, runner=_default_runner):
+    """ペインの見せ方 face（PaneFace。--display-agent・--title・--token 名=値）を、出どころ source の分として付ける。書く口。
     herdr は出どころごとに値を持ち、同じ出どころで打ち直すと置き換わる。値が None の表示名・題名と、clear_tokens の札は消す
     （正本から消えた物を表示に残さない。何度打っても同じ結果）。成功しても何も出さない（2026-10-16 に herdr 0.9.3 で見た。
     --token と --clear-token、--clear-display-agent・--clear-title は 1 回の呼び出しに混ぜられた）。"""
     argv = ["herdr", "pane", "report-metadata", pane, "--source", source]
-    argv += ["--display-agent", display_agent] if display_agent else ["--clear-display-agent"]
-    argv += ["--title", title] if title else ["--clear-title"]
-    _report(argv, tokens, clear_tokens, runner)
+    argv += ["--display-agent", face.display_agent] if face.display_agent else ["--clear-display-agent"]
+    argv += ["--title", face.title] if face.title else ["--clear-title"]
+    _report(argv, face.tokens, face.clear_tokens, runner)
 
 
 def _report(argv, tokens, clear_tokens, runner):

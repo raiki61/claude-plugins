@@ -367,7 +367,7 @@ depends_on = ["config", "gitx", "jsonio", "ports"]
 
 [[modules]]
 path = "nodes.sync"
-depends_on = ["nodes.role"]
+depends_on = ["nodes.role", "ports"]
 
 [[modules]]
 path = "nodes.tree"

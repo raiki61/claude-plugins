@@ -92,7 +92,7 @@ class DepartmentPreflight(unittest.TestCase):
         result = {"schema": 1, "tier": 2, "ok": False, "missing": 1, "checks": [
             {"tier": 1, "name": "gh のログイン", "ok": False, "problem": "gh auth status が通らない", "fix": ["gh auth login"]}]}
         ports = FakePorts([])
-        ports._tier_check = lambda launchers: result
+        ports.tiers = lambda launchers: result
         ports.list_sessions = lambda cdir, include_done=False: []
         rc, out = run_main(["--config", str(cfg), "--check"], ports)
         self.assertEqual(rc, 0, out)

@@ -341,7 +341,7 @@ class Sync(unittest.TestCase):
                     raise real_herdr.Error(["herdr"], "pane_not_found")
                 self.calls.append(("rename", pane, label))
 
-            def report_pane_metadata(self, pane, source, display_agent, title, tokens, clear_tokens=()):
+            def report_pane_metadata(self, pane, source, face):
                 self.calls.append(("meta", pane, source))
 
         ops = [sync.op("bad", {"name": "x"}, False), sync.op("ok", {"name": "y"}, False)]

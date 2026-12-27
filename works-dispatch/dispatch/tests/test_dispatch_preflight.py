@@ -265,7 +265,7 @@ class Preflight(unittest.TestCase):
         cfg = config.load(cfg_path, env={})
         cfg = cfg._replace(accounts=cfg.accounts + (config.Account("a2", "claude-a2", f"{root}/c2"),))
         ports = quiet_ports(herdr_methods=lambda: {"pane.list"}, shell_has=lambda cmd: True, gh_ok=lambda repo, env=None: True,
-                               herdr_integration=lambda cdir: "current (v10)" if cdir.endswith("c2") else "not installed")
+                               herdr_integration=lambda cdir, env: "current (v10)" if cdir.endswith("c2") else "not installed")
         problems, notes = ports.preflight(cfg)
         text = "\n".join(notes)
         cdir = config.effective_config_dir(cfg.accounts[0], {})

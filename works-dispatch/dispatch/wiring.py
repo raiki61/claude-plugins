@@ -6,6 +6,7 @@
 （チェック D9〔tests/fences.py〕の外す所）。ツールを替えるときは ports とここを直す。
 """
 
+import dataclasses
 import os
 import pathlib
 import shlex
@@ -73,20 +74,27 @@ def env_command(name, value, command, windows=None):
 APPEND_DETACH = 'log=$1; shift; ( "$@" >>"$log" 2>&1 </dev/null ) &'
 
 
+@dataclasses.dataclass(frozen=True)
+class Probes:
+    """始める前の確かめ（Ports.preflight・tiers）が、外のツールの版・設定・連携を見る手。確かめだけが使い、流れとノードは使わない。
+    herdr_methods はローカルの herdr の API のメソッドの集合、herdr_integration(設定のフォルダ, 環境) は連携の状態の字、task_flags は PATH の
+    claude に無い旗の並び、shell_has(コマンド) はペインと同じ種類のシェル（-lic）で見つかるか（シェルの関数も数える）、
+    gh_ok(リポジトリ, env) は gh で読めるか、tier_check(起動コマンドの並び, env) は段の点検。"""
+    herdr_methods: object = dataclasses.field(default_factory=lambda: term.methods)
+    herdr_integration: object = dataclasses.field(default_factory=lambda: term.claude_integration)
+    task_flags: object = dataclasses.field(default_factory=lambda: chat.missing_flags)
+    shell_has: object = dataclasses.field(default_factory=lambda: login_shell.shell_has)
+    gh_ok: object = dataclasses.field(default_factory=lambda: ghx.can_read)
+    tier_check: object = dataclasses.field(default_factory=lambda: tierx.check)
+
+
 class Ports:
     """外への口を 1 つに束ねる。試験は同じ名前の口を持つ偽物を渡す。書く口は herdr のモジュールそのもので、launch と turn だけが使う。"""
 
-    def __init__(self, herdr_methods=None, shell_has=None, gh_ok=None, env=None, gh_env=None, herdr_integration=None,
-                 login_config_dir=None, worktrees=None, task_flags=None, tier_check=None):
-        self._herdr_methods = herdr_methods or term.methods
-        self._task_flags = task_flags or chat.missing_flags
-        # 起動コマンドの点検（ログインと設定のフォルダ）は、ペインで起きるシェルの CLAUDE_CONFIG_DIR で見る（account_env）
-        self._tier_check = tier_check or (lambda launchers: tierx.check(launchers, env=self.account_env))
-        self._herdr_integration = herdr_integration or (lambda cdir: term.claude_integration(cdir, dict(self.env)))
+    def __init__(self, probes=None, env=None, gh_env=None, login_config_dir=None, worktrees=None):
+        self._probes = probes or Probes()
         self._login_config_dir = login_config_dir or (lambda: _login_config_dir(self.env))
         self._account_env = None
-        self._shell_has = shell_has or login_shell.shell_has   # 作業場のペインと同じ種類のシェル（-lic）で探す。シェルの関数も数える
-        self._gh_ok = gh_ok or ghx.can_read
         self.env = os.environ if env is None else env
         self._gh_env = gh_env
         self._gh_envs = {}
@@ -118,7 +126,7 @@ class Ports:
         problems, notes = [], []
         task_only = problems if task else notes
         self._pre_herdr(problems, task_only)
-        missing_flags = self._task_flags()
+        missing_flags = self._probes.task_flags()
         if missing_flags:
             task_only.append(f"PATH の claude が {', '.join(missing_flags)} を持たない（部署（--task）は、名前を付けた裏の会話として、"
                              "その会話にだけ効く設定を渡して起動する。Claude Code を新しくする）")
@@ -139,7 +147,7 @@ class Ports:
     def _pre_herdr(self, problems, task_only):
         """preflight の herdr: ローカルの herdr の API に要るメソッドが在るか。"""
         try:
-            have = self._herdr_methods()
+            have = self._probes.herdr_methods()
             missing = HERDR_METHODS - have
             if missing:
                 problems.append(f"ローカルの herdr の API に {', '.join(sorted(missing))} が無い（herdr の版を確かめる）")
@@ -151,11 +159,11 @@ class Ports:
 
     def _pre_account(self, cfg, a, task, problems, notes):
         """preflight のアカウント 1 つ: 起動のコマンド・herdr の連携・/catchup のコマンド・使用率の控え。"""
-        if not self._shell_has(a.command):
+        if not self._probes.shell_has(a.command):
             problems.append(f"アカウント {a.name} の起動のコマンド {a.command} がシェルで見つからない")
         cdir = config.effective_config_dir(a, self.account_env)
         try:
-            state = self._herdr_integration(cdir)
+            state = self._probes.herdr_integration(cdir, dict(self.env))
         except (term.Error, OSError) as e:
             state = f"読めない（{e}）"
         if not state.startswith("current"):
@@ -216,13 +224,14 @@ class Ports:
             return
         if task:
             return   # 部署の回は GitHub を読まない（メインブランチの名前はローカルの origin/HEAD から。ローカルの bare リポジトリでも立つ）
-        if not self._gh_ok(repo.repo, env=env):
+        if not self._probes.gh_ok(repo.repo, env=env):
             problems.append(f"gh が {repo.repo} を読めない。whose-turn が自分の番の PR を集められない"
                             "（gh auth status で、このリポジトリを読めるアカウントが有効かを確かめる）")
 
     def tiers(self, launchers):
-        """要るツールの段の点検（tiers プラグイン）の結果。部品が無ければ tierx.TierError。"""
-        return self._tier_check(launchers)
+        """要るツールの段の点検（tiers プラグイン）の結果。部品が無ければ tierx.TierError。起動コマンドの点検（ログインと設定のフォルダ）は、
+        ペインで起きるシェルの CLAUDE_CONFIG_DIR で見る（account_env）。"""
+        return self._probes.tier_check(launchers, env=self.account_env)
 
     def fetch_prs(self, repo):
         """(自分の番の PR の並び, whose-turn の limited の番号の集合)。"""
