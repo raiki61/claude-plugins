@@ -73,7 +73,7 @@
 
 使う側の名前は変えない。部品へ移した関数と定数は、元のモジュール（`config`・`limits`・`ghx`・`nodes/accounts`）から同じ名前で読めるように、元のモジュールが部品の物を名前に結ぶ。呼ぶ側と試験は直さない（タスク管理の芯 taskcore を切り出した時と同じ形。works-dispatch/docs/specs/2026-12-06-task-core-design.md）。
 
-- `config.load` は、知らない鍵の注記と既定のアカウント（`claude` 1 つ）と [[repos]] を受け持ち、アカウントと選び方の値は `parse_settings` で読む。部品の `Account` に works-dispatch だけが読む鍵（`keychain_service`・`plan`・`max_open`・`token_file`）を足した `config.Account` を、`parse_settings` の返すアカウント（表 1 つにつき 1 つ、並びの順）と同じ表から作る（2026-12-08、タスク a88539）。表の並び（accounts と [[repos]]）は `tables_of` で読み、並びで無い値も問題の文にする。設定の誤りで出す警告・エラーの文は前と同じで、順は、部品が読む鍵の誤りを全部のアカウントの分だけ先に出し、works-dispatch だけが読む鍵の誤りをその後に出す。
+- `config.load` は、知らない鍵の注記と既定のアカウント（`claude` 1 つ）と [[repos]] を受け持ち、アカウントと選び方の値は `parse_settings` で読む。部品の `Account` に works-dispatch だけが読む鍵（`keychain_service`・`plan`・`max_open`・`token_file`）を足した `config.Account` を、`parse_settings` の返すアカウント（表 1 つにつき 1 つ、並びの順）と同じ表から作る（2026-12-08、タスク a88539）。設定の誤りで出す警告・エラーの文は前と同じで、順は、部品が読む鍵の誤りを全部のアカウントの分だけ先に出し、works-dispatch だけが読む鍵の誤りをその後に出す。表の並び（[[accounts]] と [[repos]]）は `tables_of` で読む。値が表の並びで無い（数や字が書いてある、並びの中に表で無い要素が在る）ときも、落ちずに、どこが違うかをエラーの文にする。
 - `ghx.env_for` は `gh_env` を呼び、部品の `TokenError` を works-dispatch の `GhError` に替える。
 
 ## 6. 広げるときの決まり
