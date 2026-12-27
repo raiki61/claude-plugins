@@ -44,7 +44,7 @@ class GoalRule(typing.TypedDict):
 
 
 class StartDept(typing.Protocol):
-    """部署を立てる道（deptstart._task）。返すのは終了の値。extra_attrs の ask（タスク番号）は、立てた部署にタスクが届いたときだけ、その作業場の
+    """部署を立てる道（deptstart._task）。返すのは終了の値。extra_attrs の ask（タスク番号）は、立てた部署にタスクが届いた（か、届いていないと言い切れない）ときだけ、その作業場の
     属性 company.ask に残る。届いたかは終了の値でなくこの属性で見る。"""
 
     def __call__(self, rnd: Round, /, *, extra_attrs: Mapping[str, str | None] | None = ..., tail: Callable[[str], str] | None = ...,

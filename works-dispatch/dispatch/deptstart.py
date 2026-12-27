@@ -364,7 +364,7 @@ class _TaskStart:
             elif self.launch() == "sent":
                 self.attach()
         finally:
-            if task and not self.received:
+            if task and not self.received and self.ports.attrs(path).ask in (None, task):   # 書く前に失敗すれば、前のタスクの番号が残っている
                 self._let_go()
 
     def _receive(self) -> None:

@@ -48,8 +48,8 @@ def _shown_on_screen(screen: str, items: Iterable[Session]) -> Session | None:
 
 @dataclasses.dataclass(frozen=True)
 class _Missed:
-    """1 回見て、会話が見つからなかった。tail はペインの画面の終わり（一覧を読めなければその訳）、empty は、一覧を読めて、画面にも起きたと
-    出ていないか。"""
+    """1 回見て、会話が見つからなかった。tail はペインの画面の終わり（一覧を読めなければその訳）、empty は、一覧と画面を読めて、画面にも
+    起きたと出ていないか。"""
 
     tail: str
     empty: bool
@@ -67,13 +67,13 @@ def _look(ports: Ports, config_dir: str | None, name: str, path: str, pane: Pane
     try:
         screen = ports.term.read(pane, 6)
     except term.Error as e:
-        screen = f"画面も読めない（{e}）"
+        return _Missed(f"画面も読めない（{e}）", False)
     return _shown_on_screen(screen, items) or _Missed(" ".join(screen.split())[-300:], not BACKGROUNDED.search(screen))
 
 
 def started(ports: Ports, config_dir: str | None, name: str, path: str, pane: PaneId) -> Session | Refused:
     """起動した裏の会話を、そのアカウントの会話の一覧（終わった物も）から、名前と場所で探す。
-    出るまで STARTED_LOOKS 回まで見直す（一覧を読めない回も見直す）。見つからなければ、ペインの画面の終わりを添えた訳。最後に一覧を読めて、
+    出るまで STARTED_LOOKS 回まで見直す（一覧を読めない回も見直す）。見つからなければ、ペインの画面の終わりを添えた訳。最後に一覧と画面を読めて、
     起動のコマンドが終わってシェルが前に戻り、画面にも起きたと出ていなければ、起きていない（Refused）。ほかは Unsure。"""
     got = _look(ports, config_dir, name, path, pane)
     for _ in range(STARTED_LOOKS - 1):
