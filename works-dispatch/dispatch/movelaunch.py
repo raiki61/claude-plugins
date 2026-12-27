@@ -234,8 +234,9 @@ def _move_desk(command, survey, target, order):
     """窓口の会話を終え（DeskTalk.end）、同じペインで移る先のアカウントの会話を窓口の名前（と役の起動の設定）で起動する。(終了の値, 言葉)。"""
     attrs, root, ports, acc = target.attrs, target.root, command.ports, _account(survey.cfg, order.chosen)
     talk = movestop.find_desk(target, _account(survey.cfg, target.old), ports)
-    if talk.pane is None:
-        return 1, talk.no_pane()
+    lost = talk.cannot_end()
+    if lost:
+        return 1, lost
     held = talk.exit_held()
     if held:
         return held
@@ -258,7 +259,7 @@ def _move_desk(command, survey, target, order):
     if got["status"] == "ready":
         settle_handoff()
         return 0, "。".join(x for x in (warn, distrust, movetext.shells_said(ended.shells).strip()) if x) or None
-    back = _desk_back(talk, talk.way_back(ended.exited, attrs.session, acc.command), got, key)
+    back = _desk_back(talk, talk.way_back(ended.exited, talk.target.attrs.session, acc.command), got, key)
     return 1, "。".join(x for x in (got["detail"] or got["status"], distrust, back) if x)
 
 

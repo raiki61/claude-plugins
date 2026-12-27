@@ -284,11 +284,20 @@ def _own_talk(dept, pane, commands):
 @dataclasses.dataclass(frozen=True)
 class DeskTalk(_Talk):
     """本社の窓口の会話。job は裏の会話（attach の画面で窓に映す）ならその短い id（手前の会話か、一覧に見えなければ None）、pane は会話の居る
-    ペイン（分からなければ None）。find_desk が探して作る。"""
+    ペイン（分からなければ None）。find_desk が探して作り、target の属性の会話の id（company.session）は、空なら一覧から補ってある。"""
     job: str | None
     pane: str | None
 
-    def no_pane(self):
+    def cannot_end(self):
+        """窓口の会話を終えに行けない訳（居るペインか、終えた後に戻る会話の id が分からない）。行けるなら None。"""
+        if self.pane is None:
+            return self._no_pane()
+        if not self.target.attrs.session:
+            return ("窓口の会話の id が分からないので終えない（新しい会話が起動しなかったときに、前の会話へ戻せない。属性 company.session が空で、"
+                    "会話の処理 company.pid の会話も会話の一覧に無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
+        return None
+
+    def _no_pane(self):
         """窓口の会話の居るペインが分からないときの言葉。"""
         if self.job:
             return (f"窓口の会話の居るペインが分からない（窓口は裏の会話 {self.job} で、それを開いた attach の画面がどのペインにも無い。"
@@ -320,17 +329,20 @@ class DeskTalk(_Talk):
 
 def find_desk(target, account, ports):
     """窓口の会話（DeskTalk）を探す。account は窓口の今の会話のアカウント（分からなければ None）。"""
-    job = _desk_job(target.attrs, account, ports)
-    return DeskTalk(target, account, ports, job, _desk_pane(target.dept, ports, job))
+    session, job = _desk_ids(target.attrs, account, ports)
+    known = dataclasses.replace(target, dept={**target.dept, "attrs": target.attrs.over({"session": session})})
+    return DeskTalk(known, account, ports, job, _desk_pane(known.dept, ports, job))
 
 
-def _desk_job(attrs: deptattrs.Attrs, account, ports):
-    """窓口の会話が裏の会話なら、その短い id。属性 company.job は、手前で開き直した後も前の値のまま残りうるので見ない。"""
+def _desk_ids(attrs: deptattrs.Attrs, account, ports):
+    """窓口の会話の (会話の id, 裏の会話ならその短い id)。分からない物は None。会話の id は属性 company.session で、空なら、--desk が書いた会話の
+    処理（company.pid）の会話を一覧から引く。属性 company.job は、手前で開き直した後も前の値のまま残りうるので見ない。"""
     try:
         items = ports.list_sessions(account.config_dir if account else None)
     except chat.Error:
-        return None
-    return next((chat.attach_id(s) for s in items if s.get("kind") == "background" and attrs.session == s.get("sessionId")), None)
+        items = []
+    session = attrs.session or next((s.get("sessionId") for s in items if attrs.pid and str(s.get("pid")) == attrs.pid), None)
+    return session, next((chat.attach_id(s) for s in items if s.get("kind") == "background" and chat.same_talk(s, (session,))), None)
 
 
 def _desk_pane(dept, ports, job):

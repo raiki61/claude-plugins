@@ -38,8 +38,6 @@ import shaperole
 import windows
 import wakemark
 import wakenames
-import wakequeue
-import wakestate
 from nodes import deliver, handover as ho, tree, wake
 
 
@@ -156,6 +154,9 @@ class _Handover:
         source = gitx.root_of(common)
         self.here = ports.git.toplevel(cwd) or cwd
         self.place = ports.git.git_dir(self.here)
+        if not self.place:
+            print(_no_git_dir(self.here))
+            return 2
         inbox = deliver.inbox_of(common)
         self.settings = settings = config.folder_of(a.config, os.environ)
         self.company = Company(tree.company_name(source, tree.read_info(source, settings, ports.git)), source, inbox)
@@ -194,6 +195,9 @@ class _Handover:
     def check_prev(self):
         """前の宛先と後継の宛先を決め、属性の読めない所と移せない訳（_blockers）が無いかを見る。"""
         begun, prev, attrs = self.begun, self.prev, self.attrs
+        if not begun and not prev.place:
+            print(_no_git_dir(prev.path))
+            return 2
         self.names = begun.names if begun else wakenames.addresses(self.company.name, prev.attrs, gitx.former_names(prev.attrs))
         try:
             self.parked_prev = deliver.parked_of(prev.attrs, strict=True)
@@ -213,14 +217,14 @@ class _Handover:
         ports, old, prev, attrs, company, inbox = self.ports, self.old, self.prev, self.attrs, self.company, self.company.inbox
         the_role, notes = shaperole.shape_role(company.root, self.settings, attrs.role, ports.git)
         self.notes = notes
-        self.queue = queue = wakequeue.queued(inbox, prev.place) if prev.place else []
+        self.queue = queue = prev.queued(inbox)
         bad = delivers.gate_queued(queue, the_role, f"{company.name}/{attrs.name}", company.root, ports)
         if bad:
             print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
                             + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))
             return 2
         self.heir = Heir(attrs.name, self.here, self.place, wakenames.address(company.name, attrs.name), the_role)
-        self.pos = pos = wakestate.read_pos(inbox, prev.place) if prev.place else None
+        self.pos = pos = prev.read_pos(inbox)
         self.end = end = _line_end(company.log, pos)
         copies = unread(company.log, end if pos is None else pos, end, self.names)
         try:
@@ -283,8 +287,7 @@ class _Handover:
         if not self.begun and not why:
             # 錠を取る前に読んだ所と順番待ちが、錠の中でも同じか（その間に前の待ち受けが読み進めるか、タスクが積まれたら、
             # 写す知らせと ask_check を通した順番待ちが替わる）
-            if (wakestate.read_pos(inbox, prev.place) if prev.place else None) != self.pos \
-                    or [q["id"] for q in wakequeue.queued(inbox, prev.place) if prev.place] != [q["id"] for q in self.queue]:
+            if prev.read_pos(inbox) != self.pos or [q["id"] for q in prev.queued(inbox)] != [q["id"] for q in self.queue]:
                 why = ["止めた: 移す物を読んだ後に、前の部署の待ち受けがログを読み進めたか、順番待ちにタスクが積まれた。前の待ち受けを止めて"
                        "から打ち直す（--dry-run で移す物を読み直す）"]
         return why
@@ -311,6 +314,13 @@ class _Handover:
         out += reorg._resync(a, ports, self.here, notes) + (reorg._resync(a, ports, prev.path, notes) if prev.path else [])
         print("\n".join(notes + [f"{self.old} を {self.attrs.name} へ移した（引き継ぎ {self.begun.id}）:"] + self.plan + out))
         return 0
+
+
+def _no_git_dir(path):
+    """場所 path の git ディレクトリを読めないので止める言葉。順番待ちと読んだ所の置き場は git ディレクトリで決まるので、読めないまま移すと、前の
+    部署の順番待ちと未読の知らせを残したまま、前の場所の属性を消してしまう。"""
+    return (f"止めた: {path} の git ディレクトリを読めないので、順番待ちと未読の知らせの置き場が決まらない（何も移していない）。そこで "
+            "git rev-parse --git-dir が通るようにしてから打ち直す")
 
 
 def _blockers(inbox, prev, place, prev_attrs: deptattrs.Attrs):

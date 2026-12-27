@@ -32,13 +32,22 @@ class Company:
 
 @dataclasses.dataclass(frozen=True)
 class Prev:
-    """前の部署か窓口: 移す元の名前・場所（path は worktree、place はその git ディレクトリ。続きでは無いことがある）・属性・本社の窓口か（head）。
+    """前の部署か窓口: 移す元の名前・場所（path は worktree、place はその git ディレクトリ。初めての引き継ぎではどちらも在り〔handover.py が確かめる〕、続きでは無いことがある）・属性・本社の窓口か（head）。
     続きでは、始めた時にログの行に書いた値。"""
     name: str
     path: str | None
     place: str | None
     attrs: deptattrs.Attrs
     head: typing.Any
+
+    def queued(self, inbox):
+        """受信箱 inbox の、前の部署の順番待ちの並び。場所が無ければ空（順番待ちの置き場は場所で決まる）。"""
+        spot = wakequeue.Spot.of(inbox, self.place)
+        return spot.queued() if spot else []
+
+    def read_pos(self, inbox):
+        """前の部署の待ち受けが、受信箱 inbox のログを読んだ所。場所が無いか、読んだ所が無ければ None。"""
+        return wakestate.read_pos(inbox, self.place) if self.place else None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -105,7 +114,7 @@ class Steps:
     def _gate_left_queue(self):
         """手順 0。後継の役が受けない順番待ちが積まれていれば、止める行の並び。無ければ None。"""
         # 0. 引き継ぎを始めた後に前の部署の順番待ちに積まれた件は、ここで後継の役の ask_check を通す（通らなければ何も替えずに止める）
-        left_queue = wakequeue.queued(self.company.inbox, self.prev.place) if self.prev.place else []
+        left_queue = self.prev.queued(self.company.inbox)
         bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(self.begun.queue)], self.heir.role,
                                    f"{self.company.name}/{self.heir.name}", self.company.root, self.ports)
         if bad:
@@ -158,7 +167,7 @@ class Steps:
         #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの知らせの行は移す前に書き、引き継ぎの id で 2 度書かない
         fresh = orders.FRESH if (heir.role or {}).get("context") == orders.NEW else None
         logged = {r.get("id") for r in records if r.get("kind") == wake.QUEUED and r.get(ho.KIND) == hid}
-        for q in wakequeue.queued(inbox, self.prev.place) if self.prev.place else []:
+        for q in self.prev.queued(inbox):
             if q["id"] not in logged:
                 deliver.log(inbox, {**wake.notice(heir.address, wake.QUEUED, wake.Letter(q["id"], q.get("file"), None), self.ports.now()), ho.KIND: hid})
             moved = wakequeue.move(q, inbox, heir.place, lambda now: {**now, "to": heir.address, "marks": {**(now.get("marks") or {}), "fresh": fresh}})

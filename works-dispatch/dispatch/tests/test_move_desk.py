@@ -89,6 +89,37 @@ class MoveDesk(MoveWorld, unittest.TestCase):
                 self.assertIn(detail, out)
                 self.assertEqual(self.desk_runs(), ["claude-a1 attach dk"])
 
+    def front_desk(self):
+        """窓口が手前の会話で、窓の前に会話の処理（company.pid）が居て、会話の一覧にもその番号で出る。"""
+        self.desk_world(pid="4242")
+        self.ports.term.front_pid = {self.desk: 4242}
+        talk = {"sessionId": "s-desk", "name": "窓口", "cwd": self.src, "kind": "interactive", "status": "idle", "pid": 4242}
+        self.ports.list_sessions = lambda cdir, include_done=False: [talk] if cdir and cdir.endswith("c1") else []
+
+    def test_a_desk_without_a_session_id_comes_back_by_the_id_of_its_process(self):
+        # 属性の会話の id が空でも、会話の処理（company.pid）の会話を一覧から引いて戻す（手前の会話は --resume、裏の会話は attach）
+        for make, back in (("front_desk", "claude-a1 --resume s-desk"), ("attached_desk", "claude-a1 attach dk")):
+            with self.subTest(make):
+                self.setUp()
+                getattr(self, make)()
+                provision.mark(self.src, self.src, {"session": None}, self.g)
+                failed = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+                with mock.patch.object(launch, "start_named", return_value=failed):
+                    rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(self.desk_runs(), [back])
+
+    def test_a_desk_whose_session_id_cannot_be_known_is_not_ended(self):
+        # 戻り先の分からない会話を終えない（新しい会話が起動しなければ、窓口が消えたままになる）
+        self.desk_world(pid="4242", session=None)
+        self.ports.term.front_pid = {self.desk: 4242}
+        self.ports.list_sessions = lambda cdir, include_done=False: [{"id": "zz", "name": "ほか", "cwd": self.src, "kind": "background", "status": "idle"}]
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("窓口の会話の id が分からない", out)
+        self.assertEqual(self.stopped, [])
+        self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
+
     def test_another_talk_in_a_window_with_the_mark_of_a_background_desk_is_not_ended(self):
         # 窓口は裏の会話で、どの窓にも映っていない。会話の印だけが残った窓では、ほかの会話が動いている
         self.attached_desk()

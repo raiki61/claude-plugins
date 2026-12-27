@@ -337,6 +337,20 @@ class Handover(unittest.TestCase):
         self.assertEqual(self.rows(handover.KIND), [])
         self.assertEqual(self.g.worktree_attrs(self.src).get("name"), "段取り")
 
+    def test_a_place_whose_git_dir_is_unreadable_stops_the_handover_and_changes_nothing(self):
+        # 順番待ちと読んだ所の置き場は git ディレクトリで決まる。前の場所でも後継の場所でも、読めなければ何も移さず、何も消さない
+        self.queue("q1")
+        real = self.g.git_dir
+        for what, broken in (("前の場所", self.src), ("後継の場所", self.place)):
+            with self.subTest(what):
+                before = (self.g.worktree_attrs(self.src), self.g.worktree_attrs(self.place))
+                with mock.patch.object(self.g, "git_dir", lambda cwd, broken=broken: None if filex.same(cwd, broken) else real(cwd)):
+                    out = self.run_handover(2)
+                self.assertIn("git ディレクトリを読めない", out)
+                self.assertEqual((self.g.worktree_attrs(self.src), self.g.worktree_attrs(self.place)), before)
+                self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.desk_place)], ["q1"])
+                self.assertEqual(self.rows(handover.KIND), [])
+
     def test_the_successor_without_a_read_position_starts_where_the_handover_ended(self):
         self.read_to_end(self.desk_place)
         self.say("段取り", "a2")

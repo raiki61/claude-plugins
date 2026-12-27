@@ -175,7 +175,8 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
     def test_closed_pr_department_with_work_left_is_kept_and_named(self):
         company = os.path.basename(self.src)
         for case, why in (("busy", "会話が作業中か回答待ち"), ("dirty", "未コミットの変更が有る"),
-                          ("typing", "入力フィールド"), ("other", "部署の会話のほかの会話")):
+                          ("typing", "入力フィールド"), ("other", "部署の会話のほかの会話"),
+                          ("no_ids", "部署の会話のほかの会話（?）")):   # 属性にも会話にも id が無ければ、部署の会話と言い切れない
             with self.subTest(case):
                 self.setUp()
                 path = self.place(5)
@@ -189,6 +190,9 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
                     ports.term.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
                 if case == "other":
                     ports.agents = list(ports.agents) + [{"sessionId": "s-other", "cwd": path, "status": "idle"}]
+                if case == "no_ids":
+                    self.mark_pr(path, 5)
+                    ports.agents = [{"cwd": path, "status": "idle"}]
                 self.merged(ports, 5, path)
                 with mock.patch.object(retire, "retire", lambda *a: self.fail("畳まない")):
                     rc, out = run_main(self.cfg, ports)

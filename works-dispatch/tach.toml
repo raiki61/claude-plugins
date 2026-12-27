@@ -877,7 +877,7 @@ depends_on = ["deptattrs"]
 [[modules]]
 path = "handover"
 depends_on = ["config", "delivers", "deptattrs", "gitx", "handoversteps", "kit", "nodes.deliver", "nodes.handover", "nodes.tree",
-    "nodes.wake", "ports", "reorg", "roster", "shaperole", "wakemark", "wakenames", "wakequeue", "wakestate", "windows"]
+    "nodes.wake", "ports", "reorg", "roster", "shaperole", "wakemark", "wakenames", "windows"]
 
 [[modules]]
 path = "catchup_depts"

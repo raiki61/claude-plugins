@@ -38,9 +38,12 @@ def _retire(rnd, name):
     return _quiet(retire.retire, rnd.typed(retire=name).a, rnd.ports, rnd.repo.source)
 
 
-def _held(ports, p, mine, other):
-    """部署の場所 p を畳まない訳（無ければ偽）。mine はその場所の会話、other はそのうち部署の会話でない物の id。
+def _held(ports, p, attrs: deptattrs.Attrs, listed):
+    """部署の場所 p を畳まない訳（ローカルの作業・入力中・ほかの会話。無ければ偽）。attrs はその場所の属性、listed は開いている会話の並び。
+    その場所の会話のうち、属性の会話の id（company.session）の物だけを部署の会話と見る。属性に id が無ければ、どれもほかの会話と数える。
     成果は main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit をローカルの作業と数えない（landed）。"""
+    mine = catchup_depts.sessions_at(listed, p["path"])
+    other = [s.get("sessionId") or "?" for s in mine if not chat.same_talk(s, (attrs.session,))]
     return (catchup_busy.busy(ports, p["path"], mine, landed=lambda: True) or catchup_busy.typing(ports, p.get("workspace"))
             or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
 
@@ -105,7 +108,7 @@ def _fold_one(rnd, p, name, listed):
         if into is None:
             return why and f"部署「{name}」: {why}"
     fold = _Fold(rnd, p, attrs, into)
-    why = fold.blocker(listed)
+    why = _held(ports, p, attrs, listed)
     if why:
         return f"{fold.where}: 結果報告済みで {fold.landed_at}が、{why}ので今回は畳まない"
     talked = fold.talked()
@@ -133,19 +136,12 @@ class _Fold:
     main に入った部署は None。"""
 
     def __init__(self, rnd, p, attrs: deptattrs.Attrs, into):
-        self.rnd, self.p, self.attrs, self.into = rnd, p, attrs, into
+        self.rnd, self.attrs, self.into = rnd, attrs, into
         self.landed_at = f"PR #{into[0]} が {into[1]} にマージされた" if into else "main に入った"
         self.landed_and = f"PR #{into[0]} が {into[1]} にマージされ" if into else "main に入り"
         self.path = p["path"]
         self.name, self.ask = attrs.name or p["branch"], attrs.ask
         self.where = f"部署「{self.name}」（タスク番号 {self.ask}）"
-
-    def blocker(self, listed):
-        """畳まない訳（ローカルの作業・入力中・ほかの会話）。無ければ空。"""
-        attrs = self.attrs
-        mine = catchup_depts.sessions_at(listed, self.path)
-        other = [s.get("sessionId") or "?" for s in mine if not attrs.session or s.get("sessionId") != attrs.session]
-        return _held(self.rnd.ports, self.p, mine, other)
 
     def talked(self):
         """結果報告の後に人が会話に打ったか（None は見分けられない）。"""
@@ -226,10 +222,7 @@ def _fold_pr_one(rnd, p, name, company, listed):
         return None
     where = f"#{got['number']} 部署「{name}」"
     try:
-        attrs = ports.attrs(p["path"])
-        mine = catchup_depts.sessions_at(listed, p["path"])
-        other = [s.get("sessionId") or "?" for s in mine if s.get("sessionId") != attrs.session]
-        why = _held(ports, p, mine, other)
+        why = _held(ports, p, ports.attrs(p["path"]), listed)
     except (OSError, term.Error) as e:
         why = f"畳んでよいかを読めない（{e}）"
     if why:
