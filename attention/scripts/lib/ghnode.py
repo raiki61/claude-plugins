@@ -1,11 +1,11 @@
 """GitHub の GraphQL の答えを、読む入口で 1 度だけ直す型。/whose-turn・/catchup で共用。
 
 答えの辞書の鍵（"createdAt" など）を読むのはここと、各コマンドの問いの隣に置いた読み（whose_turn_open・catchup_node）だけで、
-判定と報告はフィールドで読む。鍵の打ち間違いと取り忘れは、使う所でなく読む入口で KeyError になり、フィールドの打ち間違いは型の検査
-（scripts/typecheck.sh）が止める。読みの形は「検証せずに解析する」（https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/ ）。
+判定と報告はフィールドで読む。どの問いも取る鍵の取り忘れは、使う所でなく読む入口で KeyError になり（取らない問いの在る鍵は .get で
+読み、既定値になる）、フィールドの打ち間違いは型の検査（scripts/typecheck.sh）が止める。読みの形は「検証せずに解析する」（https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/ ）。
 
-2 つのコマンドの問いは取るフィールドが違う。両方が取る物だけを Item（PR と issue）と PullRequest に置き、片方だけが取る物は、その
-コマンドの型（継いだ型）に置く。同じ値の書き方の違い（CheckRun と StatusContext・null と空の字）は、ここでそろえる。
+2 つのコマンドの問いは取るフィールドが違う。PR と issue のフィールドは、両方が取る物だけを Item と PullRequest に置き、片方だけが
+取る物は、そのコマンドの型（継いだ型）に置く。入れ子の物（Comment・Review・Thread・Check・Event）は、片方だけが取るフィールドもここに置く。同じ値の書き方の違い（CheckRun と StatusContext・null と空の字）は、ここでそろえる。
 """
 
 # shared-copy: attention/scripts/lib/ghnode.py

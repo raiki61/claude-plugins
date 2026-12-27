@@ -58,7 +58,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
     fileoutline（新しいファイルの先頭のコメントと骨組み）→ filelang
   ▼
 下回り（scripts/lib/。ほかの部品を読まない。depends_on = []。ghtext だけは ghnode の型を読む）
-  ghcli（gh を呼ぶ）  ghnode（GitHub の答えを直す型。判定と報告の部品はどれも読む。上の行には turn・ghpage のほかは略した）  ghtext（発言の読み）  stance（立場）  transcript（会話の記録。/what-am-i-doing が使う）
+  ghcli（gh を呼ぶ）  ghnode（GitHub の答えを直す型。GitHub の答えを読む部品の多くが読む。上の行には turn・ghpage・catchup_node・whose_turn_open のほかは略した。どれが読むかは tach.toml）  ghtext（発言の読み）  stance（立場）  transcript（会話の記録。/what-am-i-doing が使う）
   filelang（拡張子ごとの表）  outfile（報告をファイルへ）
   vendor/claude_auth（子の claude に認証を足す。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ。`from vendor import claude_auth` で読む）
   ▼
@@ -69,7 +69,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 
 雛形（templates/）: catchup.html と、ページの JS の部品 catchup/*.js。catchup_html の page_template が部品を差し込んで 1 枚にし、build_html が材料を流し込む
   ページの JS の部品（下の行の部品が上の行の名前を読む。逆の向きは 3 つだけ: graph → points の showPop・code → changes の selectView・about → toc の isWide。どれも、押した時か main が組む時に呼ぶ）:
-    calc（DOM に触らない計算。CALC の 1 つの名前で読む）
+    calc（DOM に触らない計算の関数をまとめたオブジェクト CALC。ほかの部品は CALC.関数名 で呼ぶ）
     data（材料の読み）  dom（要素を組む。ライブラリの元）
     text（字・Markdown・リンク）  figure-parts（図の枠・前後の印・コマ送り）
     code（差分の描き方・コードの窓）  graph（箱と線）  points（変えたことの並びと札）  figures（ほかの図の形と、形の名前から描く関数への表 FIGURES）
@@ -96,17 +96,18 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ## 外から来た JSON を型に直す入口
 
-外のコマンドの答えとファイルの JSON は、読む入口で 1 度だけ、フィールドの決まった型（`dataclass(frozen=True)`）に直す。そこから先の判定と報告は、辞書を文字列の鍵で引かず、フィールドで読む。鍵の取り忘れは使う所でなく入口で `KeyError` になり、フィールドの打ち間違いと引数の渡し違いは、型の検査（`attention/mypy.ini` の strict。`scripts/typecheck.sh` が回す）が止める。形は「検証せずに解析する」（Parse, don't validate https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/ ）に合わせた。
+外のコマンドの答えとファイルの JSON は、読む入口で 1 度だけ、フィールドの決まった型（`dataclass(frozen=True)`）に直す。そこから先の判定と報告は、辞書を文字列の鍵で引かず、フィールドで読む。どの問いも取る鍵は `raw["鍵"]` で読むので、取り忘れは使う所でなく入口で `KeyError` になる。取らない問いの在る鍵は `raw.get` で読み、取らなければ型のフィールドの既定値になる（こちらの取り忘れは例外にならない）。フィールドの打ち間違いと引数の渡し違いは、型の検査（`attention/mypy.ini` の strict。`scripts/typecheck.sh` が回す）が止める。形は「検証せずに解析する」（Parse, don't validate https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/ ）に合わせた。
 
 - GitHub の GraphQL の答え: `ghnode`（2 つのコマンドが同じ形で取る物。`answer` が字を 1 度だけ解く）と、問いごとの読み。`/whose-turn` は `whose_turn_open` の `read_pr`・`read_issue`・`read_reactions`、`/catchup` は `catchup_node` の `read_item`。
 - `gh pr view`・`gh pr list` の `--json` と `gh api` の答え: `catchup_node` の `read_ends`・`read_stacked`・`read_line_counts`、`catchup_body.fetch_ref`、`my-turn-prep.py` の `_parse_pr_view`、`what-am-i-doing.py` の `role_on`。
 - 会話の記録（JSONL の 1 行）: `transcript.record`。
-- 描いたページに埋めた JSON（一覧を組み直すときに読み返す）: `catchup_html._entry`。VS Code の拡張との受け渡しのファイルと `package.json`: `vscode_opener`。VS Code の Machine の設定: `vscode_view`。
+- 描いたページに埋めた JSON（一覧を組み直すときに読み返す）: `catchup_html._entry`（返すのは下の `TypedDict`）。VS Code の拡張との受け渡しのファイルと `package.json`: `vscode_opener`。
+- 型に直さない物: VS Code の Machine の設定（`vscode_view`）。中身は持ち主の設定の全部で、鍵は決められない。足す鍵の有る無しだけを、辞書のまま見る。
 
 ページの JS へ渡す JSON は、自分で組んで自分で読み返す物なので、辞書のまま形だけを `catchup_pagetypes` の `TypedDict` に書く（鍵の打ち間違いは同じ型の検査が止める）。`catchup.py --render` は版（`SCHEMA`）を見てから、この型として読む。
 AI が書く JSON（`--render` のフィールドと図）は、形の間違いを全部並べて AI に返すのが役目なので、型に直さず、`catchup_fields`・`catchup_figure` が辞書のまま検査する。
 
-GitHub に取るフィールドを足すときは、問い（GraphQL）・型のフィールド・読みの 3 つを同じ commit で直す。両方のコマンドが取る物は `ghnode` に、片方だけが取る物はその問いの隣の型に置く。試験の偽物も、答えの JSON を組んで同じ読みを通し、型を直に組まない（読みの間違いが試験で見えるようにするため）。
+GitHub に取るフィールドを足すときは、問い（GraphQL）・型のフィールド・読みの 3 つを同じ commit で直す。両方のコマンドが取る物は `ghnode` に、片方だけが取る PR・issue のフィールドはその問いの隣の型に置く（発言・レビュー・スレッド・チェック・出来事のように入れ子の物は、片方だけが取るフィールドも `ghnode` の型に置く）。試験の PR と issue の偽物も、答えの JSON を組んで同じ読みを通し、型を直に組まない（読みの間違いが試験で見えるようにするため）。
 
 ## 守る線（分けるとき）
 
