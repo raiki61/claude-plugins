@@ -138,6 +138,11 @@ class Record(unittest.TestCase):
         self.assertEqual(got["five_hour"], win(0, NOW + 100))
         self.assertIsNone(limits.merge_statusline(old, {"five_hour": {"used_percentage": None, "resets_at": NOW + 100}}, NOW))
 
+    def test_a_measured_seven_day_window_replaces_a_kept_one_without_a_percentage(self):
+        old = {"five_hour": None, "seven_day": win(None, NOW + 999, NOW - 50)}
+        got = limits.merge_statusline(old, {"seven_day": {"used_percentage": 5, "resets_at": NOW + 999}}, NOW)
+        self.assertEqual(got["seven_day"], win(5, NOW + 999))
+
     def test_seven_day_is_written_only_when_its_window_moves_or_is_missing(self):
         old = {"five_hour": None, "seven_day": win(30, NOW + 999, NOW - 50)}
         same = limits.merge_statusline(old, {"seven_day": {"used_percentage": 62, "resets_at": NOW + 999}}, NOW)

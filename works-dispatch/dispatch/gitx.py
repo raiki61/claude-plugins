@@ -168,7 +168,7 @@ def drop_stray_upstreams(source: str, branches: Iterable[str | None], runner: Ru
 
 def stashed(cwd: str, branch: str | None, runner: Runner = gitcore.default_runner) -> bool:
     """そのブランチの上で作った stash が有るか。branch の None は、ブランチに乗っていない HEAD（branch() の答えをそのまま渡せる）。stash は worktree の間で共有なので、stash の記録の「WIP on <ブランチ>:」「On <ブランチ>:」で絞る。
-    読めない時は、有るとみなす（消さない側に倒す）。"""
+    ブランチに乗っていない HEAD の stash は、題からはどの worktree の物かを見分けられないので、ほかの worktree の物も数える。読めない時は、有るとみなす（消さない側に倒す）。"""
     out = gitcore.run_git(cwd, ["stash", "list", "--format=%gs"], runner)
     if out is None:
         return True

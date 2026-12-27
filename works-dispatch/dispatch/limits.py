@@ -185,8 +185,8 @@ def _five_hour(old: SnapshotWindow | None, new: SnapshotWindow | None, now: floa
 
 def _seven_day(old: SnapshotWindow | None, new: SnapshotWindow | None, now: float) -> SnapshotWindow | None:
     """7 日の枠: 大きさで採らない。移動する窓なので古い使用が抜けると下がり、放置した会話の古い高い値が probe の測った今の値を潰すため。
-    枠が進んだときと、控えに無いときだけ書く。"""
-    ahead = old is None or new and _num(new_at := new.get("resets_at")) and _num(old_at := old.get("resets_at")) and new_at > old_at
+    枠が進んだときと、控えに測った値が無いときだけ書く。"""
+    ahead = old is None or _bare(old) is None or new and _num(new_at := new.get("resets_at")) and _num(old_at := old.get("resets_at")) and new_at > old_at
     return {**new, "updated_at": now} if new and ahead else old
 
 
