@@ -247,9 +247,11 @@ class HookCompact(HookBase):
     def test_past_the_defer_limit_a_typed_compact_replaces_the_keepalive(self):
         # 打てれば keepalive は送らない（compact の要求がキャッシュを読む。compact の後の会話の始まりの待ち受けが会話を起動する）
         _, warm = self.judged_warm(self.transcript(150000), [1240.0])
+        wakestate.compact_note(self.inbox, self.g.git_dir(self.place), "s1", deferred=wake_compact.DEFER_LIMIT)
         warm.compact_with = lambda got, payload, attrs, still: self.assertEqual(attrs[wakenames.COMPACT], "s1")
         with self.rent_or_buy(self.PAST_LIMIT):
             self.assertIsNone(warm())
+        self.assertEqual(self.asked_part[0][1]["deferred"], wake_compact.DEFER_LIMIT)
         self.assertTrue(self.compact_state()["judged"])
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], "compacted")
 

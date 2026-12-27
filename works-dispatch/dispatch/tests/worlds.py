@@ -4,7 +4,7 @@
 - AskWorld: --ask が部署を立てる道を回す場（test_deliver_ask.FlowAsk・test_setup.AskWithoutRepos が継ぐ）
 - TaskWorld: 入口の --task を回す場（test_task.Task・test_role.TaskWithRole が継ぐ）
 
-どちらも unittest.TestCase と一緒に継ぐ mixin で、自分の試験を持たない（継いでも試験は二度走らない）。
+どれも unittest.TestCase と一緒に継ぐ mixin で、自分の試験を持たない（継いでも試験は二度走らない）。
 """
 
 import contextlib
