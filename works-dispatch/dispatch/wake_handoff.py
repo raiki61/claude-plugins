@@ -124,6 +124,14 @@ def early_due(got, attrs, env=os.environ, now=time.time):
     return bool(got_ and got_["to"] or attrs.get(wakenames.MOVE_TO) and attrs.get(wakenames.MOVE_TO) == attrs.get("account"))
 
 
+def _after_adopt(got, attrs, r, catch_up, adopt):
+    """束で入った中身を受け取れたら進め直す。(進めた結果, 渡す字の頭に添える文)。受け取る物が無ければ (r, "")。"""
+    took = adopt(got, attrs, r["main"])
+    if took:
+        return catch_up(got["cwd"]), took + "。"
+    return r, ""
+
+
 def follow_main(got, attrs, catch_up=None, adopt=None):
     """always の部署（属性 company.lifecycle が persistent）が順番待ちの次のタスクを受ける前に、作業場のブランチを origin のメインブランチの
     先頭まで fast-forward する（provision.follow_main）。always の部署の作業場はタスクのたびに作り直さないので、進めないとメインブランチに
@@ -145,9 +153,7 @@ def follow_main(got, attrs, catch_up=None, adopt=None):
     main, lead = r["main"], ""
     if r["status"] == "local_only":
         try:
-            took = (adopt or adopt_batch)(got, attrs, main)
-            if took:
-                r, lead = catch_up(got["cwd"]), took + "。"
+            r, lead = _after_adopt(got, attrs, r, catch_up, adopt or adopt_batch)
         except Exception as e:  # 受け取れなくても、タスクは渡す
             return f"束で入った中身を受け取れなかったので、この作業場のまま渡す（{type(e).__name__}: {e}）"
     if r["status"] == "local_only":

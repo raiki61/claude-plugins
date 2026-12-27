@@ -266,6 +266,11 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
     if why is None:
         compact_log(got, attrs, status="compacted", mouth=mouth, focus=bool(focus))
         return "end", None   # compact の後の会話の始まりの待ち受けが、続きをさせる
+    return _not_compacted(got, attrs, why, judged, clear)
+
+
+def _not_compacted(got, attrs, why, judged, clear):
+    """/compact を打てなかった（訳 why）ときに compact_turn が返す物。"""
     if why == MOVED and not judged:
         return None   # 会話は裏の処理の知らせで動いている。起動せずに印を残し、そのターンの終わりにまた試す
     provision.mark(got["cwd"], got["root"], clear, gitx)

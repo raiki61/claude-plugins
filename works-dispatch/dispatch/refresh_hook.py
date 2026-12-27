@@ -55,16 +55,24 @@ def _talk_pane(payload, cwd, attrs, pid, env, h):
     return windows.talk_window(cwd, h, [pid], jobs)
 
 
-def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_process, attrs_of=placeattrs.read,
-        pause=lambda: time.sleep(1), now=time.time, mark=provision.mark, plugin_root=PLUGIN_ROOT, window=None):
-    """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。"""
-    cwd = payload.get("cwd") or os.getcwd()
-    attrs = attrs_of(cwd)
+def _reload_common(payload, cwd, attrs, same):
+    """読み直しを打ちうる会話の場所なら、git の共通の置き場。打たない場所か会話なら None。"""
     if not attrs.get("role") or not placeattrs.own_talk(attrs, payload):
         return None   # 部署でない場所か、場所の属性の会話でない会話（入れ子の claude -p が部署の窓に読み直しを打たない）
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place or provision.desk_seat(place, common, attrs) and not same(attrs.get("pid")):
         return None   # git の外か、窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
+    return common
+
+
+def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_process, attrs_of=placeattrs.read,
+        pause=lambda: time.sleep(1), now=time.time, mark=provision.mark, plugin_root=PLUGIN_ROOT, window=None):
+    """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。"""
+    cwd = payload.get("cwd") or os.getcwd()
+    attrs = attrs_of(cwd)
+    common = _reload_common(payload, cwd, attrs, same)
+    if not common:
+        return None
     path = refresh.installed_file(plugin_root)   # 読み込んだこの版の置き場の、入れた物の控え
     if not path:
         return None

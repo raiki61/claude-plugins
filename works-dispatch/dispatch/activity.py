@@ -37,22 +37,17 @@ def _flat(text, n):
     return text[:n] + "…" if len(text) > n else text
 
 
+_TARGET_KEY = {"Bash": "command", "Read": "file_path", "Edit": "file_path", "Write": "file_path", "NotebookEdit": "file_path",
+               "Grep": "pattern", "Glob": "pattern", "WebFetch": "url", "WebSearch": "query", "Agent": "description",
+               "Task": "description", "Skill": "skill"}
+
+
 def _target(tool, inp):
-    if tool == "Bash":
-        return inp.get("command", "")
-    if tool in ("Read", "Edit", "Write", "NotebookEdit"):
-        return os.path.basename(inp.get("file_path", ""))
-    if tool in ("Grep", "Glob"):
-        return inp.get("pattern", "")
-    if tool == "WebFetch":
-        return inp.get("url", "")
-    if tool == "WebSearch":
-        return inp.get("query", "")
-    if tool in ("Agent", "Task"):
-        return inp.get("description", "")
-    if tool == "Skill":
-        return inp.get("skill", "")
-    return ""
+    key = _TARGET_KEY.get(tool)
+    if key is None:
+        return ""
+    value = inp.get(key, "")
+    return os.path.basename(value) if key == "file_path" else value
 
 
 def label(payload):
@@ -108,21 +103,17 @@ def pane_of(payload, tmp, find=None):
     return pane
 
 
-def handle(text, env, send=herdr.report_activity, find=None):
-    """1 回のフックの入力を処理する。頼まれた内容はペインごとの控えに残し、ターンの終わり（Stop など）にそこへ戻す。"""
-    if env.get("HERDR_ENV") != "1":
-        return
+def _payload(text):
+    """フックの入力の字を表にした物。JSON の表でなければ None。"""
     try:
         payload = json.loads(text)
     except ValueError:
-        return
-    if not isinstance(payload, dict):
-        return
-    tmp = pathlib.Path(env.get("TMPDIR") or tempfile.gettempdir())   # Windows は TMPDIR がふつう無く、/tmp も無い（role_hook.seen_path と同じ）
-    pane = pane_of(payload, tmp, find)
-    if not pane:
-        return
-    ask = tmp / f"herdr-ask-{pane.replace(':', '_')}"
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _line_to_send(payload, ask):
+    """このフックでペインに送る 1 行（無ければ空か None）。頼まれた内容は控え ask に書き、ターンの終わりは控えから戻す。"""
     event = payload.get("hook_event_name")
     line = label(payload)
     if event == "UserPromptSubmit" and line:
@@ -132,6 +123,21 @@ def handle(text, env, send=herdr.report_activity, find=None):
             line = ask.read_text(encoding="utf-8")
         except OSError:
             line = None
+    return line
+
+
+def handle(text, env, send=herdr.report_activity, find=None):
+    """1 回のフックの入力を処理する。頼まれた内容はペインごとの控えに残し、ターンの終わり（Stop など）にそこへ戻す。"""
+    if env.get("HERDR_ENV") != "1":
+        return
+    payload = _payload(text)
+    if payload is None:
+        return
+    tmp = pathlib.Path(env.get("TMPDIR") or tempfile.gettempdir())   # Windows は TMPDIR がふつう無く、/tmp も無い（role_hook.seen_path と同じ）
+    pane = pane_of(payload, tmp, find)
+    if not pane:
+        return
+    line = _line_to_send(payload, tmp / f"herdr-ask-{pane.replace(':', '_')}")
     if line and line.strip():
         send(pane, line, TTL_MS)
 

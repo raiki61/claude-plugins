@@ -119,6 +119,14 @@ def _idle_or_why(pane, h, pause):
     return None
 
 
+def _box_or_why(pane, h):
+    """窓の入力フィールドが見えて空なら None。そうでなければ、その訳。"""
+    box = chat.typed(h.read(pane, 40, ansi=True))
+    if box is None:
+        return "窓の入力フィールドが見えない"
+    return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）" if box else None
+
+
 def _compact_pane(got, payload, attrs, h, pause, me, busy, still):
     """/compact を打つ窓の確かめ。打てるなら (窓, None)、打てないなら (None, 訳)。"""
     try:
@@ -133,11 +141,9 @@ def _compact_pane(got, payload, attrs, h, pause, me, busy, still):
         reason = None if busy else _idle_or_why(pane, h, pause)
         if reason:
             return None, reason
-        box = chat.typed(h.read(pane, 40, ansi=True))
-        if box is None:
-            return None, "窓の入力フィールドが見えない"
-        if box:
-            return None, f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）"
+        why = _box_or_why(pane, h)
+        if why:
+            return None, why
     except h.Error as e:
         return None, f"{term.NAME} を読めない（{e}）"
     return pane, None

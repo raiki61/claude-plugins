@@ -113,6 +113,30 @@ def _branch_place(companies, target):
     return None
 
 
+def _pr_in_named(named, number, target, companies, here_root, cfg, ports):
+    """会社を書いた宛先の (会社, その PR のブランチの作業場の 1 行)。その会社で 1 つに決まらなければ DeliverError。"""
+    company = deliver_target.pr_company(named, target, companies, here_root)
+    head = _pr_head(company, number, cfg, ports)
+    hits = [d for d in company["departments"] if head and d.get("branch") == head]
+    if len(hits) != 1:
+        raise deliver_target.DeliverError(f"PR #{number} のブランチ {head or '-'} の作業場が {company['name']} に"
+                                          + ("無い（--pr で開いてから打つ）" if not hits else "2 つ以上ある"))
+    return company, hits[0]
+
+
+def _pr_hits(group, number, cfg, ports, unread):
+    """group の会社のうち PR のブランチの作業場を持つ (会社, 作業場の 1 行) の並び。PR を読めない会社の名前は unread に足す。"""
+    hits = []
+    for company in group:
+        try:
+            head = _pr_head(company, number, cfg, ports)
+        except deliver_target.DeliverError:
+            unread.append(company["name"])   # その番号の PR が無い会社も、ここに入る
+            continue
+        hits += [(company, d) for d in company["departments"] if head and d.get("branch") == head]
+    return hits
+
+
 def _pr_place(pr, target, companies, here_root, cfg, ports):
     """PR の番号の宛先から (会社, その PR のブランチの作業場の 1 行)。会社を書いた宛先はその会社だけを引く。書かない「#番号」は、
     打った会社を先に引き、当たらなければ開いているほかの会社のうち、その番号の PR のブランチの作業場を持つ物を引く（PR の番号は
@@ -122,24 +146,11 @@ def _pr_place(pr, target, companies, here_root, cfg, ports):
     if cfg is None:
         raise deliver_target.DeliverError(f"設定を読めないので、PR #{number} のリポジトリを決められない（部署の名前かブランチの名前で宛てる）")
     if pr.group("company"):
-        company = deliver_target.pr_company(pr.group("company"), target, companies, here_root)
-        head = _pr_head(company, number, cfg, ports)
-        hits = [d for d in company["departments"] if head and d.get("branch") == head]
-        if len(hits) != 1:
-            raise deliver_target.DeliverError(f"PR #{number} のブランチ {head or '-'} の作業場が {company['name']} に"
-                                              + ("無い（--pr で開いてから打つ）" if not hits else "2 つ以上ある"))
-        return company, hits[0]
+        return _pr_in_named(pr.group("company"), number, target, companies, here_root, cfg, ports)
     here = [c for c in companies if here_root and filex.same(c["root"], here_root)]
     unread = []
     for group in (here, [c for c in companies if c not in here]):
-        hits = []
-        for company in group:
-            try:
-                head = _pr_head(company, number, cfg, ports)
-            except deliver_target.DeliverError:
-                unread.append(company["name"])   # その番号の PR が無い会社も、ここに入る
-                continue
-            hits += [(company, d) for d in company["departments"] if head and d.get("branch") == head]
+        hits = _pr_hits(group, number, cfg, ports, unread)
         if len(hits) == 1:
             return hits[0]
         if hits:

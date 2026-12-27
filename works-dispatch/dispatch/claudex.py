@@ -172,6 +172,20 @@ def model_aliases(config_dir, env):
 CATCHUP_FILES = (("skills", "catchup", "SKILL.md"), ("commands", "catchup.md"))
 
 
+def _catchup_plugin(e):
+    """控えの 1 件 e が、/catchup を持つアカウント全体に入れたプラグインなら、その plugin.json の名前。違えば None。"""
+    if not isinstance(e, dict) or e.get("scope") != "user":
+        return None
+    path = e.get("installPath") or ""
+    if not any(os.path.isfile(os.path.join(path, *p)) for p in CATCHUP_FILES):
+        return None
+    try:
+        with open(os.path.join(path, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            return json.load(f).get("name")
+    except (OSError, ValueError, AttributeError):  # plugin.json の読めない置き場は飛ばす
+        return None
+
+
 def catchup_commands(config_dir):
     """そのアカウントで /catchup を受けるコマンドの名前（例 /attention:catchup）を、入っているプラグインから組み立てて返す。
 
@@ -185,22 +199,9 @@ def catchup_commands(config_dir):
             record = json.load(f)
     except (OSError, ValueError, TypeError):
         return []
-    found = set()
-    for entries in (record.get("plugins") or {}).values() if isinstance(record, dict) else ():
-        for e in entries if isinstance(entries, list) else [entries]:
-            if not isinstance(e, dict) or e.get("scope") != "user":
-                continue
-            path = e.get("installPath") or ""
-            if not any(os.path.isfile(os.path.join(path, *p)) for p in CATCHUP_FILES):
-                continue
-            try:
-                with open(os.path.join(path, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
-                    name = json.load(f).get("name")
-            except (OSError, ValueError, AttributeError):  # noqa: S112 plugin.json の読めない置き場は飛ばす
-                continue
-            if name:
-                found.add(f"/{name}:catchup")
-    return sorted(found)
+    every = (record.get("plugins") or {}).values() if isinstance(record, dict) else ()
+    names = (_catchup_plugin(e) for entries in every for e in (entries if isinstance(entries, list) else [entries]))
+    return sorted({f"/{name}:catchup" for name in names if name})
 
 
 def auth_env(env):

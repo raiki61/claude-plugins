@@ -65,6 +65,20 @@ def _turn_kind(e):
     return "real"
 
 
+def _mark_how(pending, e):
+    """compact の後に続くフックの文 e の印で、その compact pending の種類 how を決め直す。"""
+    if pending is not None and e["by"] == "hook":
+        text = e["text"]
+        pending["how"] = "judged" if JUDGED_MARK in text else "cut" if CUT_MARK in text else pending["how"]
+
+
+def _life_after(e, before):
+    """要求 e の後のキャッシュの寿命の秒。何も書かない要求は before のまま。"""
+    if e["write_1h"] or e["write_5m"]:
+        return HOUR if e["write_1h"] else FIVE_MIN
+    return before
+
+
 def turns(events):
     """出来事を要求ごとに (要求, そのターンの種類) にする。種類は ping（keepalive の文で始まったターン）・ask（焦点の問いで始まった
     ターン）・real（ほか）。compact は ("compact", 出来事) で並べ、その種類（judged・cut・auto・person）は後に続く文の印で決める。
@@ -75,10 +89,9 @@ def turns(events):
         if e["at"] is None:   # 時刻の無い行は待ちの長さを測れない
             continue
         if e["type"] == "said":
-            text, opens = e["text"], True
+            opens = True
             kind = _turn_kind(e)
-            if pending is not None and e["by"] == "hook":
-                pending["how"] = "judged" if JUDGED_MARK in text else "cut" if CUT_MARK in text else pending["how"]
+            _mark_how(pending, e)
             if e["by"] == "command" and e["text"] == chat.CLEAR:
                 out.append(("clear", e))
         elif e["type"] == "compact":
@@ -86,8 +99,7 @@ def turns(events):
             out.append(("compact", pending))
         elif e["type"] == "request":
             pending = None if kind == "real" else pending
-            if e["write_1h"] or e["write_5m"]:
-                life = HOUR if e["write_1h"] else FIVE_MIN
+            life = _life_after(e, life)
             out.append((kind, dict(e, life=life, opens=opens)))
             opens = False
     return out

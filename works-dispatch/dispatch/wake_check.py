@@ -251,6 +251,17 @@ class _Checker:
                         return ("end", None), attrs, None   # 起動し直した会話の待ち受けが、次を渡す
         return _GO, attrs, (follows.get(first) if waiting else None)
 
+    def _keep_for_children(self, children, kept):
+        """子のタスクの返事が残る部署の段。順番待ちが無ければ None（待つ）。在れば空にしない訳を kept に足して _GO。"""
+        # 子のタスク（この会話が出して返事の来ていないタスク）が在る間は空にしない（持ち主の承認 dc0aa2: 受けたタスクも子のタスクも
+        # 全部閉じたターンの終わりに空にする）。子の結果報告で起きたターンの終わりに、閉じていれば空にする（起動するときに印を外す。woken）。
+        # 順番待ちの次のタスクは、空にしないまま前の会話で渡す（子の返事はこの会話で受ける）。前は渡さずに待ったので、子のタスクが
+        # 止まった部署の順番待ちに積まれると、待ちが部署から部署へつながって半日止まった（2026-10-18、claude-plugins の割り振り）
+        if not wakequeue.queued(self.got["inbox"], self.got["place"]):
+            return None
+        kept.append(f"この会話が出した子のタスク（タスク番号 {'・'.join(children)}）の返事を、この会話で受けるため")
+        return _GO
+
     def _clear(self, attrs, kept):
         """役が fresh の部署を空にする段（must_clear）。空にしないまま前の会話で次を渡すなら、その訳を kept に足して _GO。"""
         got, payload, told = self.got, self.payload, self.told
@@ -258,14 +269,7 @@ class _Checker:
             return _GO
         children = open_children(got, attrs, read=wake_handoff.read_part(got))
         if children:
-            # 子のタスク（この会話が出して返事の来ていないタスク）が在る間は空にしない（持ち主の承認 dc0aa2: 受けたタスクも子のタスクも
-            # 全部閉じたターンの終わりに空にする）。子の結果報告で起きたターンの終わりに、閉じていれば空にする（起動するときに印を外す。woken）。
-            # 順番待ちの次のタスクは、空にしないまま前の会話で渡す（子の返事はこの会話で受ける）。前は渡さずに待ったので、子のタスクが
-            # 止まった部署の順番待ちに積まれると、待ちが部署から部署へつながって半日止まった（2026-10-18、claude-plugins の割り振り）
-            if not wakequeue.queued(got["inbox"], got["place"]):
-                return None
-            kept.append(f"この会話が出した子のタスク（タスク番号 {'・'.join(children)}）の返事を、この会話で受けるため")
-            return _GO
+            return self._keep_for_children(children, kept)
         why = []
         if clear_now(got, payload, attrs, self.h, me=self.me, why=why):
             return "end", None   # 空にした後の会話の始まりの待ち受けが、次を渡す

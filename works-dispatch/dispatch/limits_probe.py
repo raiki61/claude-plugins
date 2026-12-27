@@ -41,35 +41,45 @@ KNOWN_STATUS = ("allowed", "allowed_warning", "rejected")
 STATUS, ERROR = ":status", ":error"   # fetch が応答ヘッダに添える HTTP の状態と、誤りの応答の本文の頭（ヘッダの名前と重ならない）
 
 
+def _limit_headers(headers):
+    """応答ヘッダのうち ratelimit の物を {前置きを除いた小文字の名前: 値} で返す。"""
+    h = {}
+    for k, v in headers.items():
+        k = k.lower()   # HTTP のヘッダの名前は大文字と小文字を区別しない（RFC 9110 の 5.1）
+        if k.startswith(HEADER_PREFIX):
+            h[k[len(HEADER_PREFIX):]] = v.strip()
+    return h
+
+
+def _num(h, k):
+    """ヘッダの表 h の k の数。無いか数でなければ None。"""
+    try:
+        return float(h[k])
+    except (KeyError, ValueError):
+        return None
+
+
+def _window(h, k, claim, now):
+    """ヘッダの表 h から作る 1 つの枠の控え。枠にならなければ None。"""
+    used = _num(h, f"{k}-utilization")
+    if used is not None:
+        reset = _num(h, f"{k}-reset")
+        return {"used_percentage": round(used * 100, 6), "resets_at": int(reset) if reset is not None else None,
+                "updated_at": now}
+    if h.get("status") == "rejected" and h.get("representative-claim") == claim and _num(h, "reset") is not None:
+        return {"used_percentage": 100, "resets_at": int(_num(h, "reset")), "updated_at": now}
+    return None
+
+
 def from_headers(headers, now):
     """応答ヘッダ（鍵 → 値の表。fetch の返り）から控えを作る。ratelimit のヘッダが 1 つも枠にならなければ None。
 
     弾かれた（status=rejected）枠に自分のヘッダが無いときは、弾いた枠（representative-claim）を 100% として、
     全体の戻り時刻（reset）で埋める。埋めないと、弾かれる前の値が出続ける。
     """
-    h = {}
-    for k, v in headers.items():
-        k = k.lower()   # HTTP のヘッダの名前は大文字と小文字を区別しない（RFC 9110 の 5.1）
-        if k.startswith(HEADER_PREFIX):
-            h[k[len(HEADER_PREFIX):]] = v.strip()
-
-    def num(k):
-        try:
-            return float(h[k])
-        except (KeyError, ValueError):
-            return None
-
-    def win(k, claim):
-        used = num(f"{k}-utilization")
-        if used is not None:
-            reset = num(f"{k}-reset")
-            return {"used_percentage": round(used * 100, 6), "resets_at": int(reset) if reset is not None else None,
-                    "updated_at": now}
-        if h.get("status") == "rejected" and h.get("representative-claim") == claim and num("reset") is not None:
-            return {"used_percentage": 100, "resets_at": int(num("reset")), "updated_at": now}
-        return None
-
-    snap = {"five_hour": win("5h", "five_hour"), "seven_day": win("7d", "seven_day"), "updated_at": now, "source": "probe"}
+    h = _limit_headers(headers)
+    snap = {"five_hour": _window(h, "5h", "five_hour", now), "seven_day": _window(h, "7d", "seven_day", now),
+            "updated_at": now, "source": "probe"}
     unknown = sorted(f"{k}={v}" for k, v in h.items() if (k == "status" or k.endswith("-status")) and v not in KNOWN_STATUS)
     if unknown:
         snap["unknown"] = unknown
@@ -179,6 +189,18 @@ def file_token(path):
     return tok, f"token_file({path})"
 
 
+def _not_asked(d, name, now, force, budget, start, clock):
+    """問い合わせないアカウントの結果（probe_all の返りの 1 件）。問い合わせるなら None。"""
+    if not (force or need_probe(filex.read_dict(d / f"{name}.json"), now)):
+        return {"result": "fresh", "reason": None}
+    held = _held_back(d, name, now, force)
+    if held is not None:
+        return held
+    if budget is not None and clock() - start >= budget:
+        return {"result": "over_budget", "reason": f"取り直しの時間の上限 {budget:g} 秒を使い切ったので問い合わせていない"}
+    return None
+
+
 def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=False, budget=None, clock=time.monotonic):
     """取り直しの要るアカウントだけ、順に問い合わせて控えを書く。失敗は probe.log に残し、黙って落とさない。
     force は古さと試み直しの待ちを見ずに全部に問い合わせる（dispatch が、始める前と /catchup の後の今の値を取るのに使う）。
@@ -208,17 +230,8 @@ def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=Fal
     for a in accounts:
         if not a.limits:
             continue
-        if not (force or need_probe(filex.read_dict(d / f"{a.name}.json"), now)):
-            out[a.name] = {"result": "fresh", "reason": None}
-            continue
-        held = _held_back(d, a.name, now, force)
-        if held is not None:
-            out[a.name] = held
-            continue
-        if budget is not None and clock() - start >= budget:
-            out[a.name] = {"result": "over_budget", "reason": f"取り直しの時間の上限 {budget:g} 秒を使い切ったので問い合わせていない"}
-            continue
-        out[a.name] = _probe_one(d, a, now, token, fetch)
+        got = _not_asked(d, a.name, now, force, budget, start, clock)
+        out[a.name] = _probe_one(d, a, now, token, fetch) if got is None else got
     return out
 
 

@@ -373,19 +373,23 @@ class _Waiter:
             return "end", None
         return self.inner()
 
+    def _jump_early(self):
+        """起動の直後に今の版へ替わったなら、替わった先の終了の値。替わらなければ None。"""
+        # 前の版で立った待ち受けは、keepalive と compact を聞く前に今の版へ替わる。替わった先はフックの入力を初めから扱う（印を渡さない）。
+        # 聞いてから替わると、替わった先が keepalive を聞き直し（2026-10-24 の判断の記録で、10 秒以内の同じ聞き直し 98 組の全部が替わった
+        # 行と重なった。my_notes のタスク b527a1）、ターンの終わりの compact の判断は前の版の Warm ごと捨てられていた
+        if not self.early:
+            return None
+        to = self.look()
+        return self.jump_to(to, None) if to else None
+
     def wait(self, handed):
         """起動の直後に今の版を見て替わり、替わらなければ知らせを待つ（wake.watch）。check が替わる先を見つけたら、印がまだこの待ち受けの
         物なら替わる。終了の値を返す。"""
         got, payload, there = self.got, self.payload, self.there
-        # 前の版で立った待ち受けは、keepalive と compact を聞く前に今の版へ替わる。替わった先はフックの入力を初めから扱う（印を渡さない）。
-        # 聞いてから替わると、替わった先が keepalive を聞き直し（2026-10-24 の判断の記録で、10 秒以内の同じ聞き直し 98 組の全部が替わった
-        # 行と重なった。my_notes のタスク b527a1）、ターンの終わりの compact の判断は前の版の Warm ごと捨てられていた
-        if self.early:
-            to = self.look()
-            if to:
-                code = self.jump_to(to, None)
-                if code is not None:
-                    return code
+        code = self._jump_early()
+        if code is not None:
+            return code
         idle = _idle_for(got, payload, handed, self.err)
         while True:
             token = wakemark.new_token()
@@ -425,9 +429,7 @@ def _adopt_here(got, payload, env):
 def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop, now=time.time, env=os.environ):
     argv = sys.argv[1:] if argv is None else argv
     payload = filex.stream_dict(stdin)
-    if payload is None:
-        return 0
-    if chat.in_subagent(payload):
+    if payload is None or chat.in_subagent(payload):
         # サブエージェントの compact の SessionStart。待ち受けは本体の会話に 1 本だけ。立てると本体の待ち受けを替え、keepalive の時計を
         # 落とし（Stop でないので持たない。タスク番号 5ccb69 の部署では 21 分間に 9 回替わり、1 本も送られなかった）、知らせをサブエージェントへ渡しうる
         return 0

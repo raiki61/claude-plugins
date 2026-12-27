@@ -34,6 +34,15 @@ def _say(line):
     print(line, file=sys.stderr, flush=True)
 
 
+def _wait_out(child):
+    """child が終わるまで待って終了の値を返す。"""
+    while True:
+        try:
+            return child.wait()
+        except KeyboardInterrupt:   # noqa: S112 Ctrl-C は同じプロセスグループのコマンドにも届いている。コマンドが終わるのを待つ
+            continue
+
+
 def _run(command):
     """command を走らせ、終わるまで待って終了の値を返す。待つ間の合図はコマンドに送り直し、コマンドより先に抜けない。
 
@@ -56,11 +65,7 @@ def _run(command):
         for signum in pending:
             with contextlib.suppress(OSError):
                 child.send_signal(signum)
-        while True:
-            try:
-                return child.wait()
-            except KeyboardInterrupt:   # noqa: S112 Ctrl-C は同じプロセスグループのコマンドにも届いている。コマンドが終わるのを待つ
-                continue
+        return _wait_out(child)
     finally:
         for s, h in old.items():
             signal.signal(s, h)

@@ -23,21 +23,15 @@ def compact_here(a, ports, cwd, judge=None, find=None):
     印せる（タスクの途中の区切りのための口）。区切りかどうかとどの役が打つかは、会社の形の役の本文の決まりで判断する（ここでは決めない）。
     人がその会話に打つと印が外れる。終了の値を返す。judge・find は試験が差し替える口（mark_judge・chat_talk.talk_of。find は会話の id とホームのフォルダを受ける）。"""
     attrs = ports.attrs(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
-        print(f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。compact の区切りは部署か窓口の場所で印す")
-        return 2
-    if not attrs.get("session"):
-        print(f"止めた: {cwd} の属性に会話の id（company.session）が無く、印がこの会話の物かを待ち受けが見分けられない")
+    refused = _mark_refused(attrs, cwd)
+    if refused:
+        print(refused)
         return 2
     focus = " ".join((a.compact or "").split())
     common = ports.git.common_dir(cwd)
     inbox = deliver.inbox_of(common)
     import wake_compact   # 判断の口は待ち受けと同じ物を使う。読むのは --compact のときだけ（ほかのコマンドの起動を重くしない）
-    try:
-        talk = (find or chat_talk.talk_of)(attrs["session"], ports.env.get("HOME"))
-        judged = (judge or wake_compact.mark_judge)(cwd, attrs, talk)
-    except Exception as e:   # 会社の形や記録が読めないなどで判断が落ちても、決められないときと同じく印を書く（計画の 4.2）
-        judged = {"worth": None, "context": None, "spent": None, "compact_cost": None, "reason": None, "why": f"判断できない（{e}）"}
+    judged = _judged(cwd, attrs, ports, judge or wake_compact.mark_judge, find or chat_talk.talk_of)
     row = {k: judged.get(k) for k in ("worth", "context", "spent", "compact_cost", "reason", "why")}
     got = {"cwd": cwd, "session": attrs["session"], "inbox": inbox}
     if judged["worth"] is False:   # 待ち受けが keepalive の時刻の判断で付けた印と控えは残す（それはそれで次のターンの終わりに打つ）
@@ -53,10 +47,33 @@ def compact_here(a, ports, cwd, judge=None, find=None):
     with contextlib.suppress(OSError):   # 待ち受けが費用の判断で付けた印の控えを消す（この印は会話が付けた物として扱わせる）
         wakestate.compact_forget(inbox, ports.git.git_dir(cwd))
     wake_compact.compact_log(got, attrs, status="marked", **row)
+    print(_marked_said(judged, focus))
+    return 0
+
+
+def _mark_refused(attrs, cwd):
+    """--compact を断る文。断らなければ None。"""
+    if not attrs.get("role") or not attrs.get("name"):
+        return f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。compact の区切りは部署か窓口の場所で印す"
+    if not attrs.get("session"):
+        return f"止めた: {cwd} の属性に会話の id（company.session）が無く、印がこの会話の物かを待ち受けが見分けられない"
+    return None
+
+
+def _judged(cwd, attrs, ports, judge, find):
+    """compact の費用の元が取れるかの判断（wake_compact.mark_judge の返す表）。判断できなければ worth が None の表。"""
+    try:
+        talk = find(attrs["session"], ports.env.get("HOME"))
+        return judge(cwd, attrs, talk)
+    except Exception as e:   # 会社の形や記録が読めないなどで判断が落ちても、決められないときと同じく印を書く（計画の 4.2）
+        return {"worth": None, "context": None, "spent": None, "compact_cost": None, "reason": None, "why": f"判断できない（{e}）"}
+
+
+def _marked_said(judged, focus):
+    """区切りと印した後に、打った会話へ返す文。"""
     seen = ("compact の費用の元が取れると見たので" if judged["worth"]
             else f"compact の費用の元が取れるかを決められなかった（{judged['why']}）。決められないときは印を付けるので")
-    print(f"{seen}、compact の区切りと印した。このターンの終わりに、窓の入力フィールドが空なら、機械がこの会話の窓に "
-          f"{chat.COMPACT}{' ' + focus if focus else ''} を打ち、完了したら続きをさせる 1 行をこの会話に渡す（打てなかったときは、"
-          "compact せずに訳を添えた 1 行を渡す）。ここでターンを終える。止まる前のフックは、このターンの終わりに結果報告を促さない。続きに要ることで、"
-          "焦点に書けない長いものは、このターンを終える前にファイルに書いておく。人がこの会話に打つと印が外れる")
-    return 0
+    return (f"{seen}、compact の区切りと印した。このターンの終わりに、窓の入力フィールドが空なら、機械がこの会話の窓に "
+            f"{chat.COMPACT}{' ' + focus if focus else ''} を打ち、完了したら続きをさせる 1 行をこの会話に渡す（打てなかったときは、"
+            "compact せずに訳を添えた 1 行を渡す）。ここでターンを終える。止まる前のフックは、このターンの終わりに結果報告を促さない。続きに要ることで、"
+            "焦点に書けない長いものは、このターンを終える前にファイルに書いておく。人がこの会話に打つと印が外れる")

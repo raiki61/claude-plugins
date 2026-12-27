@@ -137,21 +137,19 @@ def methods(runner=_default_runner):
     p = runner(["herdr", "api", "schema", "--json"])
     if p.returncode != 0:
         raise HerdrError(["herdr", "api", "schema"], (p.stderr or p.stdout).strip()[:300])
-    found = set()
+    return set(_method_names(json.loads(p.stdout)))
 
-    def walk(x):
-        if isinstance(x, dict):
-            m = x.get("method")
-            if isinstance(m, dict) and isinstance(m.get("const"), str):
-                found.add(m["const"])
-            for v in x.values():
-                walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
 
-    walk(json.loads(p.stdout))
-    return found
+def _method_names(x):
+    """API の schema の x の中に在る method の定数の名を順に返す。"""
+    if isinstance(x, dict):
+        m = x.get("method")
+        if isinstance(m, dict) and isinstance(m.get("const"), str):
+            yield m["const"]
+        x = list(x.values())
+    if isinstance(x, list):
+        for v in x:
+            yield from _method_names(v)
 
 
 def claude_integration(config_dir, env, runner=_default_runner):
@@ -446,27 +444,40 @@ def _request(method, params, env=os.environ, runner=_default_runner, connect=Non
     1 行に、答え {id, result} か {id, error: {code, message}} の 1 行が返る）。"""
     argv = ["herdr", "api", method]
     if connect is None:
-        if not hasattr(socket, "AF_UNIX"):
-            raise HerdrError(argv, "この Python では herdr のソケットにつなげない（AF_UNIX が無い）")
-
-        def connect(path):
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.connect(path)
-            return s
+        connect = _unix_connect(argv)
     try:
-        s = connect(_socket_path(env, runner))
-        try:
-            s.sendall((json.dumps({"id": "works-dispatch", "method": method, "params": params}) + "\n").encode("utf-8"))
-            buf = b""
-            while b"\n" not in buf:
-                chunk = s.recv(65536)
-                if not chunk:
-                    break
-                buf += chunk
-        finally:
-            s.close()
+        buf = _exchange(connect(_socket_path(env, runner)), {"id": "works-dispatch", "method": method, "params": params})
     except OSError as e:
         raise HerdrError(argv, f"ソケットにつなげない（{e}）")
+    return _result(argv, buf)
+
+
+def _unix_connect(argv):
+    """ソケットのパスを受けてつなぐ関数。この Python でつなげなければ HerdrError。"""
+    if not hasattr(socket, "AF_UNIX"):
+        raise HerdrError(argv, "この Python では herdr のソケットにつなげない（AF_UNIX が無い）")
+
+    def connect(path):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(path)
+        return s
+    return connect
+
+
+def _exchange(s, request):
+    """つないだソケット s に request を 1 行で送り、答えの 1 行が揃うまで読んだバイトを返す。s は閉じる。"""
+    try:
+        s.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        buf = b""
+        while b"\n" not in buf and (chunk := s.recv(65536)):
+            buf += chunk
+        return buf
+    finally:
+        s.close()
+
+
+def _result(argv, buf):
+    """答えのバイト buf の 1 行目の result。JSON でないか error の答えなら HerdrError。"""
     try:
         got = json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
     except ValueError:

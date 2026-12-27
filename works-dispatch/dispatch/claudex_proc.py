@@ -88,6 +88,18 @@ def _shell_groups(procs, mark, mine):
     return out
 
 
+def _wait_groups(left, seconds, runner, sleep):
+    """処理の組の番号の集合 left が消えるのを seconds 秒まで見て待ち、残った組を返す。ps を読めない回は前のままと見る。"""
+    for _ in range(round(seconds / STOP_LOOK)):
+        if not left:
+            break
+        procs = _processes(runner)
+        left = left if procs is None else left & {group for _, group, _ in procs.values()}
+        if left:
+            sleep(STOP_LOOK)
+    return left
+
+
 def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=None, posix=os.name != "nt"):
     """止めた会話が残した Bash のツールのシェルを、子孫の処理の組ごと止める。{"stopped": 子孫まで止まったシェルの数, "left": 止まらなかった組の番号の
     並び}。ps を読めない所（Windows など）では、残っているかも分からないので None。
@@ -108,13 +120,7 @@ def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=No
                 (kill or os.killpg)(group, sig)
             except OSError:  # noqa: S110 もう終わった組か、送れない組。残ったかは下で読み戻す
                 pass
-        for _ in range(round(seconds / STOP_LOOK)):
-            if not left:
-                break
-            procs = _processes(runner)
-            left = left if procs is None else left & {group for _, group, _ in procs.values()}
-            if left:
-                sleep(STOP_LOOK)
+        left = _wait_groups(left, seconds, runner, sleep)
     return {"stopped": sum(not groups & left for groups in shells.values()), "left": sorted(left)}
 
 
@@ -197,6 +203,25 @@ def start_times(runner=_default_runner, now=None):
     return out
 
 
+def _aged_processes(text):
+    """ps の出力（pid・ppid・etime・command）を {処理の番号: (親の番号, 起きてからの時間, コマンド)} にする。"""
+    procs = {}
+    for line in text.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
+            procs[int(parts[0])] = (int(parts[1]), parts[2], parts[3] if len(parts) > 3 else "")
+    return procs
+
+
+def _claude_above(procs, pid):
+    """pid から親をたどって、最初の Claude Code の処理の番号。無ければ None。"""
+    chain = []
+    while pid in procs and pid not in chain and pid > 1:
+        chain.append(pid)
+        pid = procs[pid][0]
+    return next((x for x in chain if _is_claude(procs[x][2])), None)
+
+
 def host(runner=_default_runner, me=None, now=None):
     """このフックを起動した Claude Code の会話の (処理の番号, 起きた時刻〔秒〕)。分からなければ (None, None)。
     起きた時刻は ps の etime（起きてからの時間）から出す（ps の lstart は言語の設定で字が替わるので読まない）。ps の無い Windows では
@@ -210,16 +235,8 @@ def host(runner=_default_runner, me=None, now=None):
     if p.returncode != 0:
         return None, None
     now = time.time() if now is None else now
-    procs = {}
-    for line in p.stdout.splitlines():
-        parts = line.split(None, 3)
-        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
-            procs[int(parts[0])] = (int(parts[1]), parts[2], parts[3] if len(parts) > 3 else "")
-    chain, pid = [], me or os.getpid()
-    while pid in procs and pid not in chain and pid > 1:
-        chain.append(pid)
-        pid = procs[pid][0]
-    found = next((x for x in chain if _is_claude(procs[x][2])), None)
+    procs = _aged_processes(p.stdout)
+    found = _claude_above(procs, me or os.getpid())
     if found is None:
         return None, None
     secs = elapsed(procs[found][1])

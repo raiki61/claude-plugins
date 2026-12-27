@@ -139,21 +139,27 @@ def _mark_at(path):
     return (got, mtime) if isinstance(got, dict) else (None, None)
 
 
+def _mark_paths(inbox):
+    """受信箱の会話の印のファイルのパスの並び（ファイルの名前の順）。置き場を読めなければ None。"""
+    try:
+        names = sorted(os.listdir(wakenames.wake_dir(inbox)))
+    except OSError:
+        return None
+    # 同じ置き場の控え（<鍵>.warm.json など）は印でない。印と読むと持ち主の無い印として消していた
+    return [os.path.join(wakenames.wake_dir(inbox), n) for n in names if MARK_NAME.fullmatch(n)]
+
+
 def _living(inbox, now, posix, starts=None):
     """受信箱の、生きた会話の印の並び（ファイルの名前の順）。POSIX では、会話の死んだ印を見つけたら消す（読んだ所の .pos は残す。
     待ち受けが居た跡として順番待ちが使う）。消す直前に読み直し、token が替わっていれば（新しい待ち受けが書いた）消さない。
     Windows は更新の時刻で見るので、ターンの間の会話の印も古く見える。消さない。"""
     now = time.time() if now is None else now
-    try:
-        names = sorted(os.listdir(wakenames.wake_dir(inbox)))
-    except OSError:
+    paths = _mark_paths(inbox)
+    if paths is None:
         return
     if posix and starts is None:
         starts = chat_proc.start_times()
-    for n in names:
-        if not MARK_NAME.fullmatch(n):
-            continue   # 同じ置き場の控え（<鍵>.warm.json など）は印でない。印と読むと持ち主の無い印として消していた
-        path = os.path.join(wakenames.wake_dir(inbox), n)
+    for path in paths:
         got, mtime = _mark_at(path)
         if got is None:
             continue

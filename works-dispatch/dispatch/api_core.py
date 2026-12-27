@@ -248,6 +248,16 @@ def _bad_task(body):
     return None
 
 
+def _claim_answer(tid, ans, task):
+    """claim の判断 ans から (状態の番号, 答えの辞書)。閉じたタスクには task の状態を添える。"""
+    out = {"id": tid, "lease": ans.get("lease")}
+    if ans.get("reason"):
+        out["reason"] = ans["reason"]
+    if ans.get("reason") == "closed":
+        out["state"] = task["state"]
+    return ans["code"], out
+
+
 class Core:
     """受け口の層の本体。ask(req, check) は値を返す入口（check が真なら検査だけ）で、{"rc", "said", "id"〔届いた先のタスク番号〕,
     "status"} を返す。note(req)・settle(req) は {"rc", "said", ...}。inbox_for(タスク番号) は (受けた会社の受信箱, 頼んだ会社の受信箱)
@@ -433,12 +443,7 @@ class Core:
                 if via:
                     row["via"] = via
                 inboxio.log(dest, row)
-        out = {"id": tid, "lease": ans.get("lease")}
-        if ans.get("reason"):
-            out["reason"] = ans["reason"]
-        if ans.get("reason") == "closed":
-            out["state"] = task["state"]
-        return ans["code"], out
+        return _claim_answer(tid, ans, task)
 
 
 def public_task(t, now):

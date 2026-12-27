@@ -162,6 +162,12 @@ def vacant_desk(dept, pane, dest_inbox=None, place_dir=None):
 PASSING = ("会話がまだ動いている", "窓の入力フィールド")
 
 
+def _count_moved(moved, pane):
+    """部署を動かした（戻った窓 pane が在る）なら、並び moved に True を足す。"""
+    if pane and moved is not None:
+        moved.append(True)
+
+
 def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=None, source=None, moved=None):
     """順番待ちが渡らずに止まった部署（stuck_why）を、人の手なしに、窓に字を打たずに動かす。出す注記の並びを返す（止まっていなければ空）。
     - 受けたままのタスクを持つ会話がもう居なく、起動し直しても戻しても待ち受けが張られない形（seat_lost）なら、動かさずに手を返す。
@@ -196,15 +202,13 @@ def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=N
     if pane is None:
         pane, said = convos.revive(dept, accounts_, ports, sessions_, source)
         logged("revived" if pane else "failed", said)
-        if pane and moved is not None:
-            moved.append(True)
+        _count_moved(moved, pane)
         return [f"{head}。{said}"]
     if any(x in why for x in PASSING):
         return [f"{head}。訳がすぐ替わる物なので打たなかった（待ち受けが 5 秒ごとに試し直す）"]
     said, pane2 = restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
     logged("restarted" if pane2 else "failed", said)
-    if pane2 and moved is not None:
-        moved.append(True)
+    _count_moved(moved, pane2)
     return [f"{head}。{said}"]
 
 
@@ -250,6 +254,11 @@ def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None,
         why = "窓を外す間に部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
     if why:
         return _put_back(dept, accounts_, ports, sessions_, source, why)
+    return _stop_and_revive(dept, acc, job, accounts_, ports, sessions_, source)
+
+
+def _stop_and_revive(dept, acc, job, accounts_, ports, sessions_, source):
+    """部署の裏の会話 job を claude stop で止めて attach で戻す。restart_quiet が返す (言葉, 戻った窓か None)。"""
     ok, said = ports.stop_session(acc.config_dir if acc else None, job)
     if not ok:
         return _put_back(dept, accounts_, ports, sessions_, source, f"部署の会話 {job} を止められなかった（{said}）")

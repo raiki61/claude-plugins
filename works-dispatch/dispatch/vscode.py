@@ -79,20 +79,19 @@ def _answers(base, rid, alive):
     return [{"ok": False, "error": "返事を読めない"} if got is None else got for got in seen]
 
 
-def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
-    """版 PROTO の拡張が動いている窓のすべてに paths を開かせる。そういう窓が無ければ None（何も書かない）。
-    戻り値は (窓の数, {path: 返事の dict の並び})。全部の返事が揃うか、新しい返事が ACK_WAIT_SEC 来なければ返す。
-    書いた頼みと返事は返す前に消す（拡張はもう読んだか、もう開かない）。"""
-    base = opener_dir(home)
-    alive = windows(base, clock())
-    if not alive:
-        return None
+def _send_requests(base, paths, clock):
+    """paths の 1 つずつに開く頼みを書き、{path: 頼みの id} を返す。"""
     rids = {}
     for i, p in enumerate(paths):
         rid = f"{int(clock() * 1000)}-{os.getpid()}-{i}-{secrets.token_hex(3)}"
         filex.write_json(base / "requests" / f"{rid}.json",
                          {"id": rid, "path": p, "view_type": VIEW_TYPE, "preview": False, "at": clock()})
         rids[p] = rid
+    return rids
+
+
+def _await_acks(base, rids, alive, clock, sleep):
+    """全部の返事が揃うか、新しい返事が ACK_WAIT_SEC 来なくなるまで待つ。"""
     want, seen, last = len(alive) * len(rids), 0, clock()
     while True:
         got = sum(len(_acks(base, rid, alive)) for rid in rids.values())
@@ -101,13 +100,30 @@ def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
         if got >= want or clock() - last >= ACK_WAIT_SEC:
             break
         sleep(POLL_SEC)
-    answers = {p: _answers(base, rid, alive) for p, rid in rids.items()}
+
+
+def _drop_requests(base, rids):
+    """書いた頼みと返事のファイルを消す。"""
     for rid in rids.values():
         for f in [base / "requests" / f"{rid}.json", *(base / "acks").glob(f"{rid}.*.json")]:
             try:
                 os.unlink(f)
             except OSError:  # noqa: S110
                 pass  # 消せなくても開いたことは変わらない（attention の描く側が 5 分より古い物を消す）
+
+
+def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
+    """版 PROTO の拡張が動いている窓のすべてに paths を開かせる。そういう窓が無ければ None（何も書かない）。
+    戻り値は (窓の数, {path: 返事の dict の並び})。全部の返事が揃うか、新しい返事が ACK_WAIT_SEC 来なければ返す。
+    書いた頼みと返事は返す前に消す（拡張はもう読んだか、もう開かない）。"""
+    base = opener_dir(home)
+    alive = windows(base, clock())
+    if not alive:
+        return None
+    rids = _send_requests(base, paths, clock)
+    _await_acks(base, rids, alive, clock, sleep)
+    answers = {p: _answers(base, rid, alive) for p, rid in rids.items()}
+    _drop_requests(base, rids)
     return len(alive), answers
 
 

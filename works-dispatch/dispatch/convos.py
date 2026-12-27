@@ -150,6 +150,11 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
     got = launch.attach({"account": {"command": acc.command if acc else chat.COMMAND}}, pane, sid, ports.term)
     if got["status"] != "attached":
         return None, f"部署の会話を戻せなかった（{got['detail']}）。部署のペイン {pane} で {command} を打って戻す"
+    return _seen_back(dept, acc, full, pane, command, ports, found, source)
+
+
+def _seen_back(dept, acc, full, pane, command, ports, found, source):
+    """attach を打った後の窓を見て、revive が返す (戻ったペインか None, 言葉)。"""
     if _came_back(pane, ports):
         said = f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した"
         if found:

@@ -342,13 +342,19 @@ def _item(body, loose, depth):
     return box + inner[3:end] + inner[end + 4:]
 
 
-def _cells(line):
-    """表の 1 行を枡に分ける。\\| と、字の中のコード（` の並びで開いて同じ長さの並びで閉じた所。閉じの無い ` は字）の | では切らない。"""
+def _unbordered(line):
+    """表の 1 行から、前後の空きと両端の区切りの | を除いた字。"""
     s = line.strip()
     if s.startswith("|"):
         s = s[1:]
     if s.endswith("|") and not s.endswith("\\|"):
         s = s[:-1]
+    return s
+
+
+def _cells(line):
+    """表の 1 行を枡に分ける。\\| と、字の中のコード（` の並びで開いて同じ長さの並びで閉じた所。閉じの無い ` は字）の | では切らない。"""
+    s = _unbordered(line)
     spans = {start: end for start, _, _, end in _tick_pairs(s)}   # コードの開きの位置 → 閉じの後の位置
     cells, cur = [], []
     k = 0

@@ -138,6 +138,10 @@ class Server:
         params = {} if params is None else params
         if not isinstance(params, dict):
             return _error(i, INVALID_PARAMS, "params must be an object")
+        return self._by_method(method, i, params)
+
+    def _by_method(self, method, i, params):
+        """要求の method ごとの答え。"""
         if method == "initialize":
             return self._initialize(i, params)
         if method == "ping":
@@ -175,19 +179,23 @@ class Server:
         return {"jsonrpc": "2.0", "id": i, "result": {"content": [{"type": "text", "text": text}],
                                                       "structuredContent": json.loads(text), "isError": code >= 400}}
 
+    def _read_call(self, name, args, now):
+        """読むだけのツール 1 回の (状態の番号, 答えの辞書)。"""
+        view, qs = self.read()
+        if name == "list_tasks":
+            return 200, api_core.public_tree(view, now)
+        if name == "list_questions":
+            return 200, api_core.public_questions(qs)
+        tid = _str_or_none(args.get("id"))
+        if not tid:
+            return 400, {"reason": "bad_request", "said": "id（タスク番号の字）が要る"}
+        return self.core.task_view(view, tid, now)
+
     def call(self, name, args):
         """ツール 1 回の (状態の番号, 答えの辞書)。番号の意味は --board の /api/v1/ の同じ道と同じ（docs/api.md）。"""
         now = self.now()
         if name in ("list_tasks", "get_task", "list_questions"):
-            view, qs = self.read()
-            if name == "list_tasks":
-                return 200, api_core.public_tree(view, now)
-            if name == "list_questions":
-                return 200, api_core.public_questions(qs)
-            tid = _str_or_none(args.get("id"))
-            if not tid:
-                return 400, {"reason": "bad_request", "said": "id（タスク番号の字）が要る"}
-            return self.core.task_view(view, tid, now)
+            return self._read_call(name, args, now)
         if name == "ask":
             return self.core.add_task(args, api_core.LOCAL, via=VIA)
         tid = _str_or_none(args.get("task"))

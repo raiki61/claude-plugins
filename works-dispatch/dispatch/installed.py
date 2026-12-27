@@ -100,6 +100,13 @@ def _entries_for(env, root, key):
     return record, entries, None if entries else f"入れた物の控え {record} に {key} の installPath が無い"
 
 
+def _odd_place(here):
+    """版の置き場の形でない here がプラグインの置き場の中なら、乗り換えられない訳。置き場の外なら None。"""
+    if "cache" in here.parts and "plugins" in here.parts:
+        return f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない"
+    return None
+
+
 def look(script, env=os.environ):
     """(script の代わりに起動する dispatch.py のパス, 乗り換えられない訳)。乗り換えるなら訳は None。乗り換えないのが正しい
     （今の版・置き場の外・乗り換えた先）なら両方 None。版の置き場の中なのに控えの形が思っていたのと違って乗り換えられなければ、
@@ -111,9 +118,7 @@ def look(script, env=os.environ):
         return None, None
     here = pathlib.Path(script).resolve()
     if len(here.parents) < 6 or here.parents[4].name != "cache":
-        if "cache" in here.parts and "plugins" in here.parts:
-            return None, f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない"
-        return None, None
+        return None, _odd_place(here)
     version_dir, plugin, market, root = here.parents[1], here.parents[2].name, here.parents[3].name, here.parents[5]
     record, entries, why = _entries_for(env, root, f"{plugin}@{market}")
     if why:
