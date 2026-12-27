@@ -52,7 +52,7 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs["job"]), ("s-dept", "d"))
         self.ports.list_sessions = lambda cdir, include_done=False: []   # 一覧にも無ければ、今までどおり立て直しを頼む
-        pane, said = convos.revive({"attrs": {}, "path": self.place, "panes": []}, [], self.ports, {})
+        pane, said = convos.revive({"attrs": {}, "path": self.place, "panes": []}, convos.Talks([], self.ports, {}))
         self.assertIsNone(pane)
         self.assertIn("company.session", said)   # 戻せない訳は、無い属性の名前で言う
 

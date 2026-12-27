@@ -294,19 +294,19 @@ class Watch(unittest.TestCase):
         # 本社の窓口の席の会話がもう居ないときは「窓口の会話の次のターンの終わりに張られる」と言わない（タスク番号 cbc737）
         attrs = {"session": "s1", "pid": "7"}
         office = {"head_office": True, "talk_gone": True, "attrs": attrs, "panes": [{"pane_id": "w1:p1", "agent_session": "s2"}]}
-        said = unstick.vacant_desk(office, "w1:p1", self.inbox, self.place)
+        said = unstick.vacant_desk(office, "w1:p1", wakequeue.Spot(self.inbox, self.place))
         self.assertIn("窓口の席の会話 s1 はもう終わっている", said)
         self.assertIn("窓 w1:p1 の会話 s2 は席に付いていないので、その会話のターンの終わりにも窓口の待ち受けは張られない", said)
         self.assertIn("--take <タスク番号> --ask <会社>/<受ける仕事>", said)
         self.assertNotIn("次のターンの終わりに張られる", said)
-        self.assertIn("本社で会話を起動して --desk で席に付くまで渡らない", unstick.vacant_desk(office, None, self.inbox, self.place))
+        self.assertIn("本社で会話を起動して --desk で席に付くまで渡らない", unstick.vacant_desk(office, None, wakequeue.Spot(self.inbox, self.place)))
         self.assertIn("窓 w1:p1 の会話を特定できない", unstick.vacant_desk({**office, "panes": [{"pane_id": "w1:p1"}]}, "w1:p1"))
         wakestate.write_vacant(self.inbox, self.place, {"token": "t", "session": "s2", "pid": os.getpid(), "since": time.time()})
         # 席が空いたときの待ち受けの処理を見るのは POSIX だけ（Windows は処理を見る口が無く、wakemark.vacant_watcher がいつも None）
         self.assertIn("席が空いたときの待ち受けがその会話を再開させ" if os.name != "nt" else "待ち受けもまだ居ない",
-                      unstick.vacant_desk(office, "w1:p1", self.inbox, self.place))
+                      unstick.vacant_desk(office, "w1:p1", wakequeue.Spot(self.inbox, self.place)))
         wakestate.write_vacant(self.inbox, self.place, {"token": "paused", "session": "s2", "pid": os.getpid(), "since": time.time()})
-        self.assertIn("待ち受けもまだ居ない", unstick.vacant_desk(office, "w1:p1", self.inbox, self.place))   # 人の文で止めた
+        self.assertIn("待ち受けもまだ居ない", unstick.vacant_desk(office, "w1:p1", wakequeue.Spot(self.inbox, self.place)))   # 人の文で止めた
         self.assertIsNone(unstick.vacant_desk({**office, "talk_gone": False}, "w1:p1"))
         self.assertIsNone(unstick.vacant_desk({**office, "head_office": False}, "w1:p1"))
         self.assertIsNone(unstick.vacant_desk({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))

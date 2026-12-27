@@ -2,11 +2,29 @@
 渡すかどうかの決めは持たない（nodes/wake.py の watch と wake_check.py）。
 """
 
+import dataclasses
 import json
 import os
 
 from kit import filex
 import wakenames
+
+
+@dataclasses.dataclass(frozen=True)
+class Spot:
+    """1 つの部署の順番待ちと待ち受けの控えの置き場。会社の受信箱 inbox と、部署の作業場の git の場所 place で決まり、片方だけでは
+    どこも指さない。"""
+    inbox: str
+    place: str
+
+    @classmethod
+    def of(cls, inbox, place):
+        """両方そろえば置き場、片方でも引けていなければ None。"""
+        return cls(inbox, place) if inbox and place else None
+
+    def queued(self):
+        """この部署の順番待ちの並び（queued）。"""
+        return queued(self.inbox, self.place)
 
 
 def queue_dir(inbox, place):

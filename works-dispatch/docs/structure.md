@@ -94,6 +94,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
 - `prcheck.py` — PR を人に渡す前の確かめ（会社の形の `[land]` の `pr_check` のコマンド）を走らせ、部署に見せる文を作る（1 行目に通ったか・通らなかったか、続けてコマンドの出力の終わりの 20 行）。コマンドの中身は知らない。`--land`（取り込み方 pr）・`--deliver`・`prcheck_hook.py` が呼ぶ。
+- `posts.py` — ログに置いた知らせが宛先の会話へどう渡るか（`handoff`。待ち受けに渡させ、居なければ張られる形にする。窓には打たない）と、依頼元への宛て方（`asker_route`・`post_to_asker`）と、宛先の名前だけから届ける口（`tell`）。`says.py`・`delivers.py`・`boardsettle.py` が呼ぶ。`says.py` から分けた。
 - `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）と、`--deliver` が送る前に、まだ会話に渡っていない足しを渡して止める確かめ（`hand_untold`）。
 - `nudges.py` — 止まって見える部署への催促（`--nudge`）。
 - `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。

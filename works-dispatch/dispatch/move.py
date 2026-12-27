@@ -90,6 +90,7 @@ from ports import term  # noqa: E402
 import gitx  # noqa: E402
 import rolelaunch  # noqa: E402
 import roster  # noqa: E402
+import convos  # noqa: E402
 import movehold  # noqa: E402
 import movelaunch  # noqa: E402
 import movetext  # noqa: E402
@@ -298,15 +299,19 @@ class _Once:
         self.passing = self.usable and (mine["known"] or mine.get("stale"))   # 使用率の分かる今のアカウントが上限に届かない: 一時の混み合い
         return None
 
+    def _waiting(self, token):
+        """使用上限で待つ 1 件（movehold.Waiting）。token は待ちの印に書いた字（まだなら None）。"""
+        return movehold.Waiting(self.company, self.dept, token, self.notes)
+
     def limited_now(self):
         """--if-limited で、今のアカウントがまだ使える（一時の混み合い・待った後に戻った）なら、移さずに待つか続きの知らせを渡す。"""
         a, token, passing, old = self.a, self.token, self.passing, self.old
         if a.if_limited and not a.dry_run and (passing or token and self.usable):
             if token:
                 # 待った後も今のアカウントが使える: 同じ会話に続きの知らせを渡す（会話の記憶を残す）
-                return movehold.go_on(self.ports, self.accounts_, self.sessions_, self.company, self.dept, self.mine, self.notes, token)
-            return movehold.hold(self.ports, self.company, self.dept, self.ranked, self.mine, self.notes,
-                                 f"アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）ので移さない", token)
+                return movehold.go_on(self._waiting(token), convos.Talks(self.accounts_, self.ports, self.sessions_, self.company["root"]), self.mine)
+            return movehold.hold(self._waiting(token), self.ports, self.ranked, self.mine,
+                                 f"アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）ので移さない")
         if a.if_limited and passing:
             print("\n".join(self.notes + [f"移さない: アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）。"
                                           f"{movehold.WAIT // 60} 分待って、同じ会話に続きの知らせを渡す"]))
@@ -352,7 +357,7 @@ class _Once:
         none = stuck or (f"移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、"
                                          "使える時間帯の中のアカウントが無い）")
         if chosen is None and a.if_limited and not a.dry_run:
-            return movehold.hold(self.ports, self.company, self.dept, self.ranked, self.mine, notes, none, self.token)
+            return movehold.hold(self._waiting(self.token), self.ports, self.ranked, self.mine, none)
         if chosen is None and a.if_limited:
             print("\n".join(notes + [f"待つ: {none}。"
                                      "待って見直し、ほかのアカウントが空けば移し、今のアカウントが使えれば同じ会話に続きの知らせを渡す"]))
@@ -392,7 +397,7 @@ class _Once:
         if token:
             # 待った後に移す: 待つ間に持ち主が続きを打って会話が動き出したか、窓に打ちかけているなら、止めない（止まった直後に移す
             # 初めの回と違い、会話はもう止まったままとは限らない）
-            stay = movehold.stay(dept, movehold.pane_of(dept, ports), ports, company, token, self.notes, self.where)
+            stay = movehold.stay(self._waiting(token), movehold.pane_of(dept, ports), ports)
             if stay is not None:
                 return stay
         # 使用上限で移すときは、起動し直した部署の会話にも待ちの印を付ける。新しい会話の初めのターンも断られうる（移った先も同時の要求の
@@ -411,7 +416,7 @@ class _Once:
             rc = 1
         if a.if_limited and rc != 0:
             # 起動できなかった（前の会話へ戻した）か、窓口が今は止められなかった: 止まったまま残さず、待つ
-            return movehold.hold(ports, company, dept, self.ranked, self.mine, self.notes, f"アカウント {chosen} で起動し直せなかった", None)
+            return movehold.hold(self._waiting(None), ports, self.ranked, self.mine, f"アカウント {chosen} で起動し直せなかった")
         if watch:
             print(f"{movehold.WAIT // 60} 分後に、起動し直した会話が誤りで止まっていないかを見る（ターンが誤りなく終われば見ずにやめる）")
             return {"until": ports.now() + movehold.WAIT, "token": watch, "held": movehold.watched(dept, company)}

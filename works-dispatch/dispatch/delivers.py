@@ -4,7 +4,7 @@
 役に結果報告の検査（会社の形の deliver_check）が在れば走らせ（0 以外で終われば送らずに検査の出力を返す。deliver.gate）、
 依頼元の受信箱に置き、依頼元（「依頼元の会社/company.boss」。引けなければ company.boss-session の会話）の待ち受けが居ればその
 ログに知らせの 1 行を足す。居なければ、窓に打たずに依頼元の会話の宛先へログの知らせを置き、--say と同じに待ち受けに渡させる
-（says.asker_route・says.post_to_asker）。属性に結果報告済み（company.delivered）を書く。
+（posts.asker_route・posts.post_to_asker）。属性に結果報告済み（company.delivered）を書く。
 --for <タスク番号> を添えれば、--forward で回して閉じたタスクの依頼元（ログの forwarded の行）か、cause 付きの --ask で回した子のタスクの
 元のタスクの依頼元（元のタスクの kind ask の行）へ返し、今受けているタスクは閉じない。この部署が回した行が無く、番号が前に結果報告した
 タスク（company.delivered）なら、その結果報告と同じ依頼元へ、そのタスクの続きとして返す（_pick_told）。
@@ -31,6 +31,7 @@ import prcheck
 import relays
 import roster
 import says
+import posts
 import todo
 import deliver_close
 import deliver_find
@@ -389,12 +390,12 @@ def _choose_wake(d, entry, companies, living, names):
         d.to, d.gone = wakenames.address(convos.inbox_company(d.inbox, d.settings, d.ports.git), attrs["boss"]), True
     else:
         # 依頼元の会話は生きているが、待ち受けが居ない: 窓に打たず（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送って
-        # ほしい」。タスク番号 9dccfe・d70b23・7714db）、--say と同じに依頼元の宛先へログの知らせを置き、待ち受けに渡させる（_say_handoff）
+        # ほしい」。タスク番号 9dccfe・d70b23・7714db）、--say と同じに依頼元の宛先へログの知らせを置き、待ち受けに渡させる（posts.handoff）
         # 知らせを置けば結果報告済みにする（--say と同じく、置いた知らせは後で張られる待ち受けが渡すので、渡し方〔戻す・起動し直す〕が
         # 今できなくても打ち直しは要らない。渡し方はログの detail に残る）。依頼元の名前も無いときだけ結果報告済みにしない
-        d.route = says.asker_route(d.sid, entry, companies, d.ports)
+        d.route = posts.asker_route(d.sid, entry, companies, d.ports)
         if d.route:
-            d.to, d.how = d.route["to"], None
+            d.to, d.how = d.route.to, None
         elif d.to:
             # 待ち受けの張られない会話（役の無い本社の会話・部署の一覧に見えない会話）: 依頼元の名前に宛てて置き、結果報告済みにする
             d.gone, d.how = True, (f"依頼元の会話には待ち受けが張られない（役の無い本社の会話か、{term.NAME} の部署の一覧に見えない会話）" if d.sid
@@ -429,7 +430,7 @@ def _preview_send(d, target, line):
     if d.heard or d.outside:
         where = d.how
     elif d.route:
-        where = f"{d.to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{says.route_plan(d.route, d.pane)}）"
+        where = f"{d.to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{posts.route_plan(d.route, d.pane)}）"
     else:
         where = f"窓なし（{d.how}）" + (f"。{d.to} への知らせをログに置く" if d.gone else "")
     print("\n".join(d.notes + [f"送り先: {d.attrs.get('boss') or '-'}  {where}", f"受信箱: {target}", f"会話に渡す 1 行: {line}"]))
@@ -447,7 +448,7 @@ def _notify_boss(d, ask_id, path, line):
         deliver.log(d.inbox, wake.notice(d.to, ask_id, "deliver", path, line, d.ports.now()))
         return deliver_close.POSTED, f"{d.how}。{d.to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"
     if d.route:
-        return "sent", says.post_to_asker(d.route, ask_id, path, line, d.pane, d.accounts, d.ports, d.sessions, d.notes)
+        return "sent", posts.post_to_asker(d.route, posts.Letter(ask_id, path, line), d.pane, convos.Talks(d.accounts, d.ports, d.sessions), d.notes)
     return "failed", d.how
 
 

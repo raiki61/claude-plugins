@@ -306,21 +306,20 @@ def _orders(a, ports):
 
 
 def _ask(a, ports):
-    """--ask（orders.ask）。目標の結び忘れを先に止め、送れたら --due を裏で打つ（starts.due_later）。"""
+    """--ask（orders.send）。目標の結び忘れを先に止め、送れたら --due を裏で打つ（starts.due_later）。"""
     cwd = os.getcwd()
     if a.under is not None and a.single:
         print("止めた: --under（目標に結ぶ）と --single（どの目標にも結ばない）は一緒に使わない")
         return 2
-    rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは orders._ask。cause を決めた後）
+    rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは orders._Asking。cause を決めた後）
     if why:
         print(why)
         return 2
-    sent = {}
-    rc = orders.ask(a, ports, cwd, deptstart._task, sent=sent, goal=rule)
-    apicmds.result(a, id=sent.get("id"), to=sent.get("to"))
-    if rc == 0 and not a.dry_run:
+    asked = orders.send(a, ports, cwd, deptstart._task, goal=rule)
+    apicmds.result(a, id=asked.id, to=asked.to)
+    if asked.code == 0 and not a.dry_run:
         starts.due_later(a, ports, cwd, "タスク")
-    return rc
+    return asked.code
 
 
 def _deliver_here(a, ports, cwd):

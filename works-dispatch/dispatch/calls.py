@@ -256,7 +256,7 @@ def _annotate_dept(d, inbox, here, now):
     attrs = d.get("attrs") or {}
     d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
     d["queue_dir"] = wakequeue.queue_dir(inbox, here) if here else None
-    d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(inbox, here, d), "talk_away": d.get("talk_away"), "queue": d["queue"]})
+    d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(wakequeue.Spot.of(inbox, here), d), "talk_away": d.get("talk_away"), "queue": d["queue"]})
     d["no_talk_id"] = bool(attrs.get("role")) and not d.get("head_office") and not attrs.get("session")
     d["long_wait"] = wakestate.long_wait(inbox, here, attrs, now) if here else None
     d["finish_stuck"] = wakestate.finish_stuck(inbox, here, attrs, now) if here else None

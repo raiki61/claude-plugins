@@ -15,7 +15,8 @@ import claudex
 import claudex_proc
 import roleload
 import stops
-import says
+import posts
+import wakequeue
 import convos
 import installed
 import unstick
@@ -607,7 +608,7 @@ class LeftShells:
 
 
 class AskerRoute(unittest.TestCase):
-    """待ち受けの居ない依頼元へ結果報告の知らせを置く先（says.asker_route）。部署（PR の部署も）は「会社/名前」。役の無い場所・本社の役の
+    """待ち受けの居ない依頼元へ結果報告の知らせを置く先（posts.asker_route）。部署（PR の部署も）は「会社/名前」。役の無い場所・本社の役の
     無い会話・名前の無い部署には待ち受けが張られないので None（タスク番号 7714db。役の無い作業場の場所の鍵は 2026-12-10 に消した）。"""
 
     def setUp(self):
@@ -625,32 +626,31 @@ class AskerRoute(unittest.TestCase):
         head = {"path": "/r", "attrs": {"session": "s0"}, "head_office": True}
         nameless = {"path": "/w/x", "attrs": {"role": "調べ役", "session": "s2"}}
         companies = self.company(dept, pr_dept, plain, head, nameless)
-        got = says.asker_route("s1", None, companies, self.ports)
-        self.assertEqual((got["to"], got["inbox"]), ("co/調べ", deliver.inbox_of("/r/.git")))
-        self.assertEqual(says.asker_route("s7", None, companies, self.ports)["to"], "co/#7")
-        got = says.asker_route("s9", {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
-        self.assertEqual(got["to"], "co/#7")
-        self.assertIsNone(says.asker_route("s9", {"cwd": "/w/old"}, companies, self.ports))   # 役の無い場所
-        self.assertIsNone(says.asker_route("s0", None, companies, self.ports))   # 本社の役の無い会話
-        self.assertIsNone(says.asker_route("s9", {"cwd": "/r"}, companies, self.ports))
-        self.assertIsNone(says.asker_route("s2", None, companies, self.ports))   # 名前の無い部署
-        self.assertIsNone(says.asker_route("s9", None, companies, self.ports))   # 見つからない
-        got = says.asker_route("s9", {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
-        self.assertEqual(got["to"], "co/#7")
-        self.assertIsNone(says.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
+        got = posts.asker_route("s1", None, companies, self.ports)
+        self.assertEqual((got.to, got.spot.inbox), ("co/調べ", deliver.inbox_of("/r/.git")))
+        self.assertEqual(posts.asker_route("s7", None, companies, self.ports).to, "co/#7")
+        got = posts.asker_route("s9", {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
+        self.assertEqual(got.to, "co/#7")
+        self.assertIsNone(posts.asker_route("s9", {"cwd": "/w/old"}, companies, self.ports))   # 役の無い場所
+        self.assertIsNone(posts.asker_route("s0", None, companies, self.ports))   # 本社の役の無い会話
+        self.assertIsNone(posts.asker_route("s9", {"cwd": "/r"}, companies, self.ports))
+        self.assertIsNone(posts.asker_route("s2", None, companies, self.ports))   # 名前の無い部署
+        self.assertIsNone(posts.asker_route("s9", None, companies, self.ports))   # 見つからない
+        got = posts.asker_route("s9", {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
+        self.assertEqual(got.to, "co/#7")
+        self.assertIsNone(posts.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
 
     def test_post_with_a_listener_on_the_route_does_not_restart(self):
         # 依頼元の名前（company.boss）と違う宛先に待ち受けが居れば、その待ち受けが渡し、会話を起動し直さない
         inbox = scratch()
         self.addCleanup(rmtree, inbox)
         dept = {"path": "/w/dept", "attrs": {"role": "調べ役", "name": "調べ", "session": "s1"}}
-        route = {"company": {"name": "co", "root": "/r"}, "dept": dept, "to": "co/調べ", "inbox": inbox,
-                 "place": "/r/.git/worktrees/dept"}
+        route = posts.Route({"name": "co", "root": "/r"}, dept, "co/調べ", wakequeue.Spot(inbox, "/r/.git/worktrees/dept"))
         with mock.patch.object(wakemark, "listening", return_value={"names": ["co/調べ"]}), \
                 mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
                 mock.patch.object(convos, "start_reading"):
             self.ports.now = lambda: 100.0
-            said = says.post_to_asker(route, "a1", "/x.md", "結果報告です", "P1", (), self.ports, {}, [])
+            said = posts.post_to_asker(route, posts.Letter("a1", "/x.md", "結果報告です"), "P1", convos.Talks((), self.ports, {}), [])
         self.assertEqual(said, "待ち受けが渡す")
         restart.assert_not_called()
         revive.assert_not_called()

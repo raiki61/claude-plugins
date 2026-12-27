@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import nudges
-import says
+import posts
 import convos
 import wake_window
 import unstick
@@ -268,11 +268,12 @@ class WakeFlowNudge(FlowBase):
 
     def test_nudge_idle_stops_for_a_department_without_a_name_even_in_a_dry_run(self):
         # 部署の名前（company.name）が無いと待ち受けの宛先が作れない: --dry-run でも「ログに置く」と言わずに 1 で止める
-        a = types.SimpleNamespace(dry_run=True)
         dept = {"path": self.dept_place(), "attrs": {"ask": "a0"}}
+        n = nudges._Nudge(dept, "調べ", None, wakequeue.Spot(self.inbox, self.dept_place()), convos.Talks([], self.ports, {}, self.src),
+                          "idle_holder", {}, [], dry_run=True)
         with mock.patch.object(convos, "busy_check", lambda *x: (lambda: False)):
             with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-                rc = nudges.nudge_idle(a, dept, "調べ", self.inbox, self.dept_place(), [], self.ports, {}, self.src, [], None)
+                rc = nudges.nudge_idle(n)
         self.assertEqual(rc, 1, out.getvalue())
         self.assertIn("company.name", out.getvalue())   # 欠けた属性の名前
         self.assertIn("a0", out.getvalue())
@@ -331,8 +332,8 @@ class WakeFlowNudge(FlowBase):
     def test_say_to_the_front_desk_without_a_listener_never_revives_or_restarts_it(self):
         # 窓口は手前の会話なので、窓に会話が居なくても attach を打たず、裏で起動し直しもしない
         ports = types.SimpleNamespace(term=None)   # 窓にも一覧にも触れば落ちる
-        said = says._say_handoff({"head_office": True, "attrs": {"role": "窓口"}, "path": "/x"}, False, None,
-                                   "/i", "/g", [], ports, {}, None)
+        said = posts.handoff({"head_office": True, "attrs": {"role": "窓口"}, "path": "/x"}, False, None,
+                             wakequeue.Spot("/i", "/g"), convos.Talks([], ports, {}))
         self.assertTrue(said)
 
     def test_nudge_does_not_restart_a_talk_that_left_background_tasks(self):

@@ -12,7 +12,6 @@ import convos
 import treelines
 import wakemark
 import wakenames
-import wakequeue
 import wakestate
 from nodes import deliver, launch, wake
 from ports import chat, term
@@ -24,17 +23,17 @@ STALLED = "渡す待ち受けが居ない"   # stuck_why の訳のうち、タ�
 WAIT_BLOCKS = treelines.WAIT_BLOCKS
 
 
-def stuck_facts(dest_inbox, place_dir, dept):
+def stuck_facts(spot, dept):
     """部署の順番待ちの止まり方の見立て {stalled, wait_blocks, held}。見る順は、ターンを終えたのに渡す待ち受けが居ない（wake.stalled。
     受けたままのタスクを持つ会話がもう居ない〔tree.talk_gone〕物を含む）→ 回答待ち（--wait）のタスクを持ったまま順番待ちが在る
     （wake.wait_blocks。今の版の待ち受けは保留にして渡すので、続いていれば待ち受けが居ないか前の版）→ 待ち受けは居るが渡さずに待っている
-    （wake.held。ログの最後の行が held）で、前の物が当たれば後ろは見ない。受信箱か場所が無ければ、どれも当たらない。"""
-    if not (dest_inbox and place_dir):
+    （wake.held。ログの最後の行が held）で、前の物が当たれば後ろは見ない。置き場 spot が引けなければ（None）、どれも当たらない。"""
+    if not spot:
         return {"stalled": False, "wait_blocks": None, "held": None}
     a, gone = dept.get("attrs") or {}, dept.get("talk_gone")
-    stalled = wake.stalled(dest_inbox, place_dir, a, gone=gone)
-    blocks = None if stalled else wake.wait_blocks(dest_inbox, place_dir, a)
-    held = None if stalled or blocks else wake.held(dest_inbox, dept["path"], place_dir, a, gone)
+    stalled = wake.stalled(spot.inbox, spot.place, a, gone=gone)
+    blocks = None if stalled else wake.wait_blocks(spot.inbox, spot.place, a)
+    held = None if stalled or blocks else wake.held(spot.inbox, dept["path"], spot.place, a, gone)
     return {"stalled": stalled, "wait_blocks": blocks, "held": held}
 
 
@@ -82,9 +81,9 @@ def stuck_text(kind, x):
     return f"待ち受けが渡さずに待っている（{x['why']}）" if kind == "held" else None
 
 
-def stuck_why(dest_inbox, place_dir, dept):
+def stuck_why(spot, dept):
     """部署の順番待ちが渡らずに止まっていれば、その訳（stuck_text）。止まっていなければ None。見分けは dept_state と同じ。"""
-    return stuck_text(*dept_state(dept, stuck_facts(dest_inbox, place_dir, dept)))
+    return stuck_text(*dept_state(dept, stuck_facts(spot, dept)))
 
 
 def seat_state(dept, pane):
@@ -126,12 +125,12 @@ def seat_lost(dept, pane):
             f"窓の会話を確かめ、要らなければ終えてから --nudge で部署の会話を attach で戻す（戻った会話が{task}を続ける）")
 
 
-def vacant_desk(dept, pane, dest_inbox=None, place_dir=None):
+def vacant_desk(dept, pane, spot=None):
     """本社の窓口の席の会話がもう居ない（seat_state の desk_ で始まる形）とき、窓口宛ての物がどう渡るか（渡らないか）と、窓に打たずに
     済ませる手の言葉。ほかは None（いつもの道。席の会話が居る・本社でない・窓の会話が席の会話のまま）。席に付いていない会話のターンの
     終わりにも窓口の待ち受けは張られない（wake_hook.plan）ので、「窓口の会話の次のターンの終わりに張られる」と言わない。その会話に、
     席が空いたときの待ち受け（wake_vacant.watch_vacant。wakemark.vacant_watcher）が居れば、届いた物とその会話が --desk で席に付く手を
-    知らせる。"""
+    知らせる（spot は窓口の順番待ちの置き場。無ければその待ち受けは見ない）。"""
     a = dept.get("attrs") or {}
     kind, other = seat_state(dept, pane)
     if kind not in ("desk_other", "desk_no_window", "desk_unknown"):
@@ -144,7 +143,7 @@ def vacant_desk(dept, pane, dest_inbox=None, place_dir=None):
     if kind == "desk_unknown":
         return (f"{seat}。窓 {pane} の会話を特定できない（{term.NAME} が会話の id を出していない）。その会話が --desk で席に付くまで"
                 f"渡らない。{take}")
-    if dest_inbox and place_dir and wakemark.vacant_watcher(dest_inbox, place_dir) == other:
+    if spot and wakemark.vacant_watcher(spot.inbox, spot.place) == other:
         return (f"{seat}。窓 {pane} の会話 {other} は席に付いていないが、席が空いたときの待ち受けがその会話を再開させ、窓口宛ての物が"
                 "届いたことと --desk で席に付く手を知らせる（その会話が --desk を打てば、そのターンの終わりの待ち受けが渡す）")
     return (f"{seat}。窓 {pane} の会話 {other} は席に付いていないので、その会話のターンの終わりにも窓口の待ち受けは張られない。"
@@ -168,7 +167,7 @@ def _count_moved(moved, pane):
         moved.append(True)
 
 
-def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=None, source=None, moved=None):
+def wake_stuck(dept, where, spot, talks, moved=None):
     """順番待ちが渡らずに止まった部署（stuck_why）を、人の手なしに、窓に字を打たずに動かす。出す注記の並びを返す（止まっていなければ空）。
     - 受けたままのタスクを持つ会話がもう居なく、起動し直しても戻しても待ち受けが張られない形（seat_lost）なら、動かさずに手を返す。
       本社の窓口の席の会話がもう居なければ、受けたままのタスクが無くても同じく動かさず、vacant_desk の言葉を返す。
@@ -181,17 +180,17 @@ def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=N
     要らない。窓に直に打たないのは持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」（タスク番号 9dccfe）。
     動かしたかは受信箱のログに kind nudged で残し、動かしたら moved（並び）に True を足す。以前は「部署の窓に 1 文打つ」と持ち主に
     打たせていた（2026-10-17 の割り振り・説明書）。"""
-    why = stuck_why(dest_inbox, place_dir, dept)
+    why, ports = stuck_why(spot, dept), talks.ports
     if not why:
         return []
     head = f"宛先の部署 {where} の順番待ちが止まっていた（{why}）"
-    first_id = (wakequeue.queued(dest_inbox, place_dir) or [{}])[0].get("id")
+    first_id = (spot.queued() or [{}])[0].get("id")
 
     def logged(status, detail):
-        deliver.log(dest_inbox, {"id": first_id, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
+        deliver.log(spot.inbox, {"id": first_id, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
                                  "why": why, "status": status, "detail": detail})
     pane = convos.live_window(dept, ports)
-    lost = seat_lost(dept, pane) or vacant_desk(dept, pane, dest_inbox, place_dir)
+    lost = seat_lost(dept, pane) or vacant_desk(dept, pane, spot)
     if lost:
         logged("failed", lost)
         return [f"{head}。{lost}"]
@@ -200,13 +199,13 @@ def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=N
         logged("failed", said)
         return [f"{head}。{said}"]
     if pane is None:
-        pane, said = convos.revive(dept, accounts_, ports, sessions_, source)
+        pane, said = convos.revive(dept, talks)
         logged("revived" if pane else "failed", said)
         _count_moved(moved, pane)
         return [f"{head}。{said}"]
     if any(x in why for x in PASSING):
         return [f"{head}。訳がすぐ替わる物なので打たなかった（待ち受けが 5 秒ごとに試し直す）"]
-    said, pane2 = restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
+    said, pane2 = restart_quiet(dept, spot, talks)
     logged("restarted" if pane2 else "failed", said)
     _count_moved(moved, pane2)
     return [f"{head}。{said}"]
@@ -225,7 +224,7 @@ def _not_to_shell(pane, ports):
         return f"{said}（{e}）"
 
 
-def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None, source=None):
+def restart_quiet(dept, spot, talks):
     """窓に会話が居るのに待ち受けが居ない（か前の版の待ち受けが渡さずに待つ）部署の裏の会話（claude --bg）を、窓に字を打たずに
     起動し直す: 窓の attach の画面をシェルに戻し（launch.to_shell）、claude stop で止め、attach で戻す（revive）。戻った会話の始まり
     （SessionStart）に今の版の待ち受けが張られ、ログの知らせと順番待ちを渡す。会話の記録は残り、続きから再開する。(言葉, 戻った窓か None)。
@@ -234,42 +233,42 @@ def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None,
     起動し直さない（訳を返す）のは、本社の窓口（手前の会話で attach で戻せない）・会話が動いているか確かめの画面で止まっている・
     入力フィールドに人の打ちかけの字が在る（attach の画面を閉じると消える）・前のターンが裏の処理を残した（止めると消える。処理が
     終われば知らせでターンが回り、ターンの終わりに待ち受けが張られる）とき。"""
-    a = dept["attrs"]
+    a, ports = dept["attrs"], talks.ports
     if dept.get("head_office"):
-        return (dept.get("talk_gone") and vacant_desk(dept, convos.live_window(dept, ports), dest_inbox, place_dir)
+        return (dept.get("talk_gone") and vacant_desk(dept, convos.live_window(dept, ports), spot)
                 or "窓口の会話は手前の会話なので、裏で起動し直せない。窓口の会話の次のターンの終わりに待ち受けが張られる"), None
     pane = convos.live_window(dept, ports)
     if pane is None:
-        return convos.revive(dept, accounts_, ports, sessions_, source)[::-1]
+        return convos.revive(dept, talks)[::-1]
     job = a.get("job") or a.get("session")
     if not job:
         return "部署の属性に会話の id（company.job・company.session）が無いので、裏で起動し直せない", None
-    kept_as = _quiet_refusal(dept, dest_inbox, place_dir, ports, pane)
+    kept_as = _quiet_refusal(dept, spot, ports, pane)
     if kept_as:
         return kept_as, None
-    acc = convos.account_of(dept, accounts_)
     why = _not_to_shell(pane, ports)
     # 窓の状態を見てから attach の画面を外すまでの間にターンが始まっていないかを、会話の一覧（busy・waiting）で見直す
-    if not why and convos.busy_check(dept, accounts_, ports)():
+    if not why and convos.busy_check(dept, talks.accounts, ports)():
         why = "窓を外す間に部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
     if why:
-        return _put_back(dept, accounts_, ports, sessions_, source, why)
-    return _stop_and_revive(dept, acc, job, accounts_, ports, sessions_, source)
+        return _put_back(dept, talks, why)
+    return _stop_and_revive(dept, job, talks)
 
 
-def _stop_and_revive(dept, acc, job, accounts_, ports, sessions_, source):
+def _stop_and_revive(dept, job, talks):
     """部署の裏の会話 job を claude stop で止めて attach で戻す。restart_quiet が返す (言葉, 戻った窓か None)。"""
+    acc, ports = convos.account_of(dept, talks.accounts), talks.ports
     ok, said = ports.stop_session(acc.config_dir if acc else None, job)
     if not ok:
-        return _put_back(dept, accounts_, ports, sessions_, source, f"部署の会話 {job} を止められなかった（{said}）")
+        return _put_back(dept, talks, f"部署の会話 {job} を止められなかった（{said}）")
     seen = "" if _wait_stopped(dept, acc, ports) else "（会話の一覧で止まったのを見られないまま attach で戻した）"
-    back, why = convos.revive(dept, accounts_, ports, sessions_, source)
+    back, why = convos.revive(dept, talks)
     if not back:
         return f"部署の会話 {job} を止めたが、戻せなかった（{why}）{seen}", None
     return (f"窓に字を打たずに、部署の裏の会話 {job} を止めて attach で起動し直した（戻った会話の始まりに今の版の待ち受けが張られ、渡す）{seen}"), back
 
 
-def _quiet_refusal(dept, dest_inbox, place_dir, ports, pane):
+def _quiet_refusal(dept, spot, ports, pane):
     """窓の今の状態から、裏で起動し直さない訳（言葉）。起動し直してよければ None。"""
     a = dept["attrs"]
     name = a.get("name") or os.path.basename(dept["path"])
@@ -283,7 +282,7 @@ def _quiet_refusal(dept, dest_inbox, place_dir, ports, pane):
     if typed is None or (typed and not wakenames.own_typed(typed, a)):
         return (f"窓 {pane} の" + ("入力フィールドが見えない" if typed is None else "入力フィールドに人の打ちかけの字が在る")
                 + f"ので起動し直さなかった（attach の画面を閉じると消える。字を送るか消してから --nudge {name}）")
-    kept = wakestate.waiting_of(dest_inbox, place_dir) if dest_inbox and place_dir else {}
+    kept = wakestate.waiting_of(spot.inbox, spot.place) if spot else {}
     # 控えは、その場所の会話が裏の処理を残さずにターンを終えると消える。在れば、/clear で会話の id が替わっていても今の会話の物と見る
     if kept.get("tasks"):
         return ("部署の会話は前のターンで裏の処理を残している（止めると消える）ので起動し直さなかった。処理が終われば知らせでターンが回り、"
@@ -291,9 +290,9 @@ def _quiet_refusal(dept, dest_inbox, place_dir, ports, pane):
     return None
 
 
-def _put_back(dept, accounts_, ports, sessions_, source, said):
+def _put_back(dept, talks, said):
     """窓を attach の画面から外した後で止めずに終える時は、窓を attach で戻す（会話もシェルも前に居ない窓を残さない）。(言葉, None)。"""
-    back, why = convos.revive(dept, accounts_, ports, sessions_, source)
+    back, why = convos.revive(dept, talks)
     return f"{said}。" + ("窓は attach で戻した" if back else why), None
 
 

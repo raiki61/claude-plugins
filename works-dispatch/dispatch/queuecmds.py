@@ -59,9 +59,9 @@ def _ask_again(a, ports, cwd, task, item):
     marks = item.get("marks") or {}
     ns = argparse.Namespace(**{**vars(a), "brief": brief, "text": None, "ask_id": item.get("id"), "title": item.get("title"),
                                "from_boss": {k: v for k, v in marks.items() if k == "boss" or k.startswith("boss-")}})
-    sent = {}
-    rc = orders.ask(ns, ports, cwd, task, sent)
-    if rc != 0 and not sent:
+    asked = orders.send(ns, ports, cwd, task)
+    rc = asked.code
+    if rc != 0 and not asked.id:
         _put_back(item, body)
         print(f"タスク番号 {a.take} を {a.ask} に頼み直せなかったので、元の順番待ちの同じ場所に戻した")
         return rc

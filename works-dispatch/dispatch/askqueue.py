@@ -4,6 +4,7 @@
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。
 """
 
+import dataclasses
 import os
 
 import convos
@@ -24,119 +25,163 @@ def moved_text(where):
             "今の宛先を引き直す（前の名前は、継いだ部署に当たる）")
 
 
-def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, digest, ask, accounts_, sessions_, source, sent):
+@dataclasses.dataclass(frozen=True)
+class Ask:
+    """頼むタスク 1 件（頼む側が決めた物）。id はタスク番号、sender は渡す 1 行に書く頼み手の名前、inbox は頼む側の受信箱、required は
+    結果報告の項目、boss は渡すときに部署に書く依頼元の属性、origin と links はログの行の from と結び付き（cause など）、goal は結ぶ
+    目標（goals.for_ask の辞書）、fresh はタスクごとに空の会話で受けるか。"""
+    id: str
+    sender: str
+    body: str
+    title: str | None
+    inbox: str
+    required: list
+    boss: dict
+    origin: dict
+    links: dict
+    goal: dict
+    fresh: bool
+
+    @property
+    def digest(self):
+        return deliver.digest(self.body)
+
+
+@dataclasses.dataclass(frozen=True)
+class Dest:
+    """タスクを受ける、立っている部署。company は会社の名前、role は役の名前、dept は部署の 1 行（tree.build の物）、spot は順番待ちの置き場、
+    to と heard は待ち受けの宛先とその印（convos.listener）、own は頼んだこの会話自身か。"""
+    company: str
+    role: str
+    dept: dict
+    spot: wakequeue.Spot
+    to: str
+    heard: dict | None
+    own: bool
+
+    @property
+    def name(self):
+        return self.dept["attrs"].get("name")
+
+    @property
+    def where(self):
+        """見せる名前（会社/部署）。"""
+        return f"{self.company}/{self.name or self.role}"
+
+
+def queue_ask(ask, dest, talks, notes, dry_run):
     """立っている部署への --ask: 順番待ちに積み（同じ中身が積まれていればそのタスク番号を返す）、宛先の会社のログに知らせを
     足す。渡すのは部署の待ち受け（wake_hook.py）で、部署の窓には打たない（タスク番号 9dccfe・d70b23）。待ち受けが居なければ:
     - 窓に会話が居なければ attach で戻す（revive。戻った会話の始まりの待ち受けが渡す）。結果報告していないタスクを持つ部署（回答待ちを除く）には、
       戻す前に結果報告を促す 1 行（nudge_line）をログの知らせ（kind say）で置き、戻った会話の始まりの待ち受けが渡す。
     - 窓に会話が居れば、順番待ちが渡らずに止まった部署と同じに動かす（unstick.wake_stuck。ターンの途中ならターンの終わりの待ち受けが渡し、
       手が空いていれば裏の会話を止めて attach で起動し直す）。
-    積んだ（か同じ中身が積まれていた）なら、sent にそのタスクの id と宛先を書く。"""
-    q = _QueueAsk(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, digest, ask, accounts_, sessions_, source, sent)
-    waiting = wakequeue.queued(dest_inbox, place_dir)
+    (終了の値, 積んだ〔か同じ中身が積まれていた〕タスクの id。宛先に届いていなければ None)。"""
+    q = _QueueAsk(ask, dest, talks, notes)
+    waiting = dest.spot.queued()
     same = q.same_in(waiting)
     if same:
-        q.sent.update(id=same.get("id"), to=q.dest)
-        if not a.dry_run:
-            q.notes += unstick.wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, source)
+        if not dry_run:
+            q.notes += unstick.wake_stuck(dest.dept, dest.where, dest.spot, talks)
             q.link_goal(same.get("id"))
         return q.report_same(same)
-    file = os.path.join(ask["inbox"], f"{ask['id']}-ask.md")
-    if a.dry_run:
+    file = os.path.join(ask.inbox, f"{ask.id}-ask.md")
+    if dry_run:
         return q.preview(waiting, file)
-    path = deliver.put(ask["inbox"], os.path.basename(file), ask["body"])
-    line = deliver.ask_head(ask["id"], ask["sender"], ask["body"], path)   # 返し方のコマンドの字は渡す側が組む（deliver.queued_text）
-    marks = {**ask["boss"], "fresh": role.FRESH if ask["fresh"] else None, "ask-digest": digest}
-    stop = q.enqueue(path, line, marks)
+    path = deliver.put(ask.inbox, os.path.basename(file), ask.body)
+    stop = q.enqueue(path)
     if stop is not None:
         return stop
-    convos.start_reading(dest_inbox, place_dir, q.notes)
-    deliver.log(dest_inbox, wake.notice(to, ask["id"], wake.QUEUED, path, None, ports.now()))
+    convos.start_reading(dest.spot, q.notes)
+    deliver.log(dest.spot.inbox, wake.notice(dest.to, ask.id, wake.QUEUED, path, None, talks.ports.now()))
     q.record(path, q.wake_dept())
-    return 0
+    return 0, ask.id
 
 
 class _QueueAsk:
-    """queue_ask の 1 回分の値（宛先の部署・受信箱・積む中身）と段（同じ中身の確かめ・dry-run の表示・錠の中の積み・部署を動かす・ログ）。"""
+    """queue_ask の 1 回分（積むタスク・受ける部署・会話を戻す材料・注記）と段（同じ中身の確かめ・dry-run の表示・錠の中の積み・部署を動かす・ログ）。
+    終わる段は queue_ask と同じ組（終了の値, 届いたタスクの id）を返す。"""
 
-    def __init__(self, a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, digest, ask, accounts_, sessions_, source, sent):
-        self.a, self.ports, self.notes, self.where, self.dept = a, ports, notes, where, dept
-        self.dest_inbox, self.place_dir, self.to, self.heard, self.digest = dest_inbox, place_dir, to, heard, digest
-        self.ask, self.accounts_, self.sessions_, self.source, self.sent = ask, accounts_, sessions_, source, sent
-        self.dest = {"company": ask["company"], "name": dept["attrs"].get("name"), "role": ask["role"]}
+    def __init__(self, ask, dest, talks, notes):
+        self.ask, self.dest, self.talks, self.notes = ask, dest, talks, notes
+        self.ports = talks.ports
+
+    def say(self, *lines):
+        """注記と行を出す。"""
+        print("\n".join([*self.notes, *lines]))
 
     def same_in(self, waiting):
         """順番待ちの中の、同じ中身（digest）の 1 件か None。"""
-        return next((q for q in waiting if q.get("digest") == self.digest), None)
+        return next((q for q in waiting if q.get("digest") == self.ask.digest), None)
 
     def link_goal(self, task_id):
         """目標のログに、このタスクを結ぶ。"""
-        queues.log_goal_link(self.ask.get("goal"), task_id, (self.ask.get("from") or {}).get("name"), self.ports)
+        queues.log_goal_link(self.ask.goal, task_id, self.ask.origin.get("name"), self.ports)
 
     def report_same(self, same):
-        """同じ中身が積まれていたので出力する（新しくは積まない。sent は呼ぶ側が先に書く）。"""
-        print("\n".join(self.notes + [f"タスク {same.get('id')} → {self.where}  同じ中身のタスクが順番待ちに積まれている（新しく積まない）"]))
-        return 0
+        """同じ中身が積まれていたので出力する（新しくは積まない）。"""
+        self.say(f"タスク {same.get('id')} → {self.dest.where}  同じ中身のタスクが順番待ちに積まれている（新しく積まない）")
+        return 0, same.get("id")
 
     def preview(self, waiting, file):
         """--dry-run: 積む先と、会話に渡す 1 行を出す。"""
-        ask, heard = self.ask, self.heard
-        line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], file, ask["required"], "<dispatch.py>")   # 渡す側が自分の置き場で組む
-        print("\n".join(self.notes + [f"頼む先: {self.where}  順番待ちに積む（{len(waiting) + 1} 件目。窓には打たない。"
-                                      + ("待ち受けが渡す）" if heard else "待ち受けが居ないので、窓に会話が居なければ attach で戻し、"
-                                         "居れば手が空いてから裏で起動し直して、会話の始まりの待ち受けが渡す）"),
-                                      f"順番待ち: {wakequeue.queue_dir(self.dest_inbox, self.place_dir)}", f"会話に渡す 1 行: {line}",
-                                      "渡すときに書く属性: " + "、".join(f"company.{k}={v}" for k, v in ask["boss"].items() if v)]))
-        return 0
+        ask, dest = self.ask, self.dest
+        line = deliver.ask_line(ask.id, ask.sender, ask.body, file, ask.required, "<dispatch.py>")   # 渡す側が自分の置き場で組む
+        self.say(f"頼む先: {dest.where}  順番待ちに積む（{len(waiting) + 1} 件目。窓には打たない。"
+                 + ("待ち受けが渡す）" if dest.heard else "待ち受けが居ないので、窓に会話が居なければ attach で戻し、"
+                    "居れば手が空いてから裏で起動し直して、会話の始まりの待ち受けが渡す）"),
+                 f"順番待ち: {wakequeue.queue_dir(dest.spot.inbox, dest.spot.place)}", f"会話に渡す 1 行: {line}",
+                 "渡すときに書く属性: " + "、".join(f"company.{k}={v}" for k, v in ask.boss.items() if v))
+        return 0, None
 
-    def enqueue(self, path, line, marks):
-        """錠の中で順番待ちに積む。積まずに終わるなら終わりの値（宛先が畳まれた 1・同じ中身が先に積まれた 0）、積んだら None。"""
-        ask, dest_inbox, place_dir = self.ask, self.dest_inbox, self.place_dir
-        with wakemark.ask_lock(dest_inbox, place_dir):
+    def enqueue(self, path):
+        """錠の中で順番待ちに積む。積まずに終わるなら終わりの組（宛先が畳まれた 1・同じ中身が先に積まれた 0）、積んだら None。"""
+        ask, dest = self.ask, self.dest
+        line = deliver.ask_head(ask.id, ask.sender, ask.body, path)   # 返し方のコマンドの字は渡す側が組む（deliver.queued_text）
+        marks = {**ask.boss, "fresh": role.FRESH if ask.fresh else None, "ask-digest": ask.digest}
+        with wakemark.ask_lock(dest.spot.inbox, dest.spot.place):
             # 錠の中で宛先の属性を読み直す（読んでから今までの間に --handover が宛先を畳んでいれば、誰も渡さない順番待ちに積まない）
-            if moved_away(self.dept["attrs"], self.ports.attrs(self.dept["path"])):
-                print("\n".join(self.notes + [moved_text(self.where)]))
-                return 1
+            if moved_away(dest.dept["attrs"], self.ports.attrs(dest.dept["path"])):
+                self.say(moved_text(dest.where))
+                return 1, None
             # 同じ中身の確かめを錠の中でし直す（錠の外で見てから今までの間に、同じタスクを打ったほかの --ask が積んでいれば 2 度渡る）
-            same = self.same_in(wakequeue.queued(dest_inbox, place_dir))
+            same = self.same_in(dest.spot.queued())
             if same:
-                self.sent.update(id=same.get("id"), to=self.dest)
                 self.link_goal(same.get("id"))   # dry-run は錠の前で返っている
                 return self.report_same(same)
-            wakequeue.enqueue(dest_inbox, place_dir, {"id": ask["id"], "to": self.to, "file": path, "line": line,
-                                                 "required": list(ask["required"]), "digest": self.digest,
-                                                 "marks": marks, "at": self.ports.now(), "from": ask["sender"], "title": ask.get("title")})
+            wakequeue.enqueue(dest.spot.inbox, dest.spot.place,
+                              {"id": ask.id, "to": dest.to, "file": path, "line": line, "required": list(ask.required), "digest": ask.digest,
+                               "marks": marks, "at": self.ports.now(), "from": ask.sender, "title": ask.title})
         return None
 
     def wake_dept(self):
         """積んだ後に部署を動かす。戻せなかったときだけ、その訳（said）を返す。"""
-        ask, dept, ports = self.ask, self.dept, self.ports
+        dest, dept = self.dest, self.dest.dept
         failed = None
-        if ask.get("own"):
+        if dest.own:
             pass   # 宛先は頼んだこの会話（calls.hand_over）で、動いている。戻しも 1 行も要らない（ターンの終わりの待ち受けが渡す）
-        elif not self.heard and convos.live_window(dept, ports) is None:
+        elif not dest.heard and convos.live_window(dept, self.ports) is None:
             if not dept.get("head_office"):
-                self.notes += convos.nudge_notice(dept, self.to, self.dest_inbox, ports)
-            pane, said = convos.revive(dept, self.accounts_, ports, self.sessions_, self.source)
+                self.notes += convos.nudge_notice(dept, dest.to, dest.spot.inbox, self.ports)
+            pane, said = convos.revive(dept, self.talks)
             self.notes.append(said)
             if pane is None:
                 # タスクは積んだので届いている（--forward は閉じてよい）。戻せなかったことはログのタスクの行の detail と出力に残す
                 failed = said
         else:   # 待ち受けが居ても渡らずに止まっていれば動かす。居なければ、ターンの途中ならターンの終わりに張られ、手が空いていれば起動し直す
-            self.notes += unstick.wake_stuck(dept, self.where, self.dest_inbox, self.place_dir, self.accounts_, ports, self.sessions_, self.source)
+            self.notes += unstick.wake_stuck(dept, dest.where, dest.spot, self.talks)
         return failed
 
     def record(self, path, failed):
-        """ログに積んだ行を足し、目標に結び、sent を書いて出力する。"""
-        ask, dept, ports = self.ask, self.dept, self.ports
-        n = len(wakequeue.queued(self.dest_inbox, self.place_dir))
-        detail = f"順番待ちに積んだ（{n} 件目。{'待ち受けが渡す' if self.heard else '部署の待ち受けが張られたら渡す'}）"
+        """ログに積んだ行を足し、目標に結んで出力する。"""
+        ask, dest, dept = self.ask, self.dest, self.dest.dept
+        n = len(dest.spot.queued())
+        detail = f"順番待ちに積んだ（{n} 件目。{'待ち受けが渡す' if dest.heard else '部署の待ち受けが張られたら渡す'}）"
         if failed:
             detail += f"。部署の会話を戻せなかった（{failed}）。会話が戻れば、その始まりの待ち受けが渡す"
-        queues.log_ask(ask["inbox"], ask["boss"]["boss-inbox"], {"id": ask["id"], "kind": "ask", "at": ports.now(), "status": "queued", "detail": detail,
-                                   **ask["links"], "from": ask["from"], "to": {"company": ask["company"], "name": dept["attrs"].get("name"),
-                                                              "role": ask["role"], "branch": dept["branch"], "path": dept["path"],
-                                                              "pane": None, "wake": self.to}, "file": path, "title": ask.get("title")})
-        self.link_goal(ask["id"])
-        self.sent.update(id=ask["id"], to=self.dest)
-        print("\n".join(self.notes + [f"タスク {ask['id']} → {self.where}  {detail}", f"- 本文: {path}"]))
+        queues.log_ask(ask.inbox, ask.boss["boss-inbox"],
+                       {"id": ask.id, "kind": "ask", "at": self.ports.now(), "status": "queued", "detail": detail, **ask.links, "from": ask.origin,
+                        "to": {"company": dest.company, "name": dest.name, "role": dest.role, "branch": dept["branch"], "path": dept["path"],
+                               "pane": None, "wake": dest.to}, "file": path, "title": ask.title})
+        self.link_goal(ask.id)
+        self.say(f"タスク {ask.id} → {dest.where}  {detail}", f"- 本文: {path}")

@@ -4,9 +4,11 @@
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
+import dataclasses
 import json
 import os
 import re
+from typing import Any
 
 import endings
 import gitx
@@ -16,6 +18,7 @@ import rolelaunch
 import deliver_target
 import wakemark
 import wakenames
+import wakequeue
 import wakestate
 from nodes import deliver, launch, provision, sync, tree, wake
 from ports import chat, term
@@ -24,6 +27,35 @@ from ports import chat, term
 def account_of(dept, accounts_):
     """部署の属性のアカウント（company.account）の設定。無ければ、アカウントが 1 つだけならそれ、ほかは None。"""
     return next((x for x in accounts_ if x.name == dept["attrs"].get("account")), accounts_[0] if len(accounts_) == 1 else None)
+
+
+@dataclasses.dataclass(frozen=True)
+class Talks:
+    """部署の会話を見て、窓へ戻すのに要る物（会社を見渡した回〔roster.survey〕ごとに 1 組）。accounts はアカウントの並び、ports は外への口、
+    sessions は読んだ会話の一覧（無ければ None）、source は部署の会社の代表の clone（閉じた作業場を開き直すのに使う。None なら開き直さない）。"""
+    accounts: tuple
+    ports: Any
+    sessions: dict | None = None
+    source: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Return:
+    """部署の会話を窓へ戻す 1 回（revive）が、段をまたいで使う物。dept は部署、full は戻す会話の長い id、found はその id を属性でなく
+    会話の一覧から決めたか（戻ったら属性に書き戻す）、talks は会話を見る物。"""
+    dept: dict
+    full: str
+    found: bool
+    talks: Talks
+
+    @property
+    def account(self):
+        return account_of(self.dept, self.talks.accounts)
+
+    @property
+    def command(self):
+        """アカウントのコマンド（アカウントが分からなければ既定の物）。"""
+        return self.account.command if self.account else chat.COMMAND
 
 
 # 落ちた部署の会話を attach で戻した後、窓に会話が出るのを見る回数（1 回ごとに ports.pause）
@@ -127,7 +159,7 @@ def talk_away(dept, ports):
         return False   # 窓を読めないときは、居ると見て今までどおりに出す
 
 
-def revive(dept, accounts_, ports, sessions_=None, source=None):
+def revive(dept, talks):
     """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の会話の id（属性の物、無ければ会話の一覧の
     部署の場所の裏の会話。roster.talk_id に会話の一覧だけを渡す）で、部署のペインに
     `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
@@ -135,33 +167,35 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
     attach が裏の会話を見つけない（VM や PC が落ちて、裏の会話の一覧から消えた）ときは、同じ会話を裏の会話として続けさせてから
     attach し直す（_resume_background）。手で `claude --resume` を打って窓の前の会話にすると、部署の扱い（--move・--retire）から外れる
     （2026-12-09 に arsenal の部署で、--move が 4 回移せなかった）。"""
-    full, found = roster.talk_id(dept, sessions=sessions_)
+    full, found = roster.talk_id(dept, sessions=talks.sessions)
     if not full:
         return None, "部署の属性に会話の id（company.session）が無く、会話の一覧にも部署の場所の裏の会話が無いので戻せない（部署を立て直す）"
     if found:
         # 属性に会話の id が無く、会話の一覧の部署の場所の裏の会話で決めた（roster.talk_id）: その会話で戻し、戻ったら属性に書き戻す
         dept = {**dept, "attrs": {**dept["attrs"], **found}}
-    acc = account_of(dept, accounts_)
-    sid = _attach_id(dept, full, sessions_)
+    acc = account_of(dept, talks.accounts)
+    sid = _attach_id(dept, full, talks.sessions)
     command = chat.attach_command(acc.command if acc else None, sid)
-    dept, pane, why = _shell_pane(dept, accounts_, ports, source)
+    dept, pane, why = _shell_pane(dept, talks)
     if pane is None:
         return None, f"部署の会話を戻せなかった（{why}）。部署の作業場のペインで {command} を打って戻す"
-    got = launch.attach({"account": {"command": acc.command if acc else chat.COMMAND}}, pane, sid, ports.term)
+    back = _Return(dept, full, bool(found), talks)
+    got = launch.attach({"account": {"command": back.command}}, pane, sid, talks.ports.term)
     if got["status"] != "attached":
         return None, f"部署の会話を戻せなかった（{got['detail']}）。部署のペイン {pane} で {command} を打って戻す"
-    return _seen_back(dept, acc, full, pane, command, ports, found, source)
+    return _seen_back(back, pane, command)
 
 
-def _seen_back(dept, acc, full, pane, command, ports, found, source):
+def _seen_back(back, pane, command):
     """attach を打った後の窓を見て、revive が返す (戻ったペインか None, 言葉)。"""
+    ports = back.talks.ports
     if _came_back(pane, ports):
         said = f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した"
-        if found:
-            said += _mark_back(dept, ports, source)
+        if back.found:
+            said += _mark_back(back)
         return pane, said
     if _job_unknown(pane, ports):
-        return _resume_background(dept, acc, full, pane, ports, found, source)
+        return _resume_background(back, pane)
     return None, _not_back(pane, command, ports)
 
 
@@ -198,16 +232,16 @@ def _launched_flags(attrs, env):
     return launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort
 
 
-def _resume_background(dept, acc, full, pane, ports, found, source):
+def _resume_background(back, pane):
     """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
     （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
     場所に書いた役の設定、無ければ部署の既定）・model・effort（_launched_flags）は、部署を立てたときと同じ。(戻ったペインか None, 言葉)。
     同じ id の会話がほかで動いていれば（_running_elsewhere）、--bg --resume は 2 つ目の写しを起動する（`claude --help` の --bg）ので打たない。
     裏の会話の一覧から消えても、会話の記録が残っていれば同じ短い id で戻る（2026-12-09 に 2.1.340 で、claude rm で一覧から外した
     会話で確かめた。attach は「No session matching」と断り、--bg --resume の後の attach で戻った）。"""
+    dept, full, ports, command = back.dept, back.full, back.talks.ports, back.command
     a = dept["attrs"]
-    command = acc.command if acc else chat.COMMAND
-    busy = _running_elsewhere(acc, full, ports)
+    busy = _running_elsewhere(back.account, full, ports)
     if busy:
         return None, busy
     model, effort = _launched_flags(a, ports.env)
@@ -223,11 +257,11 @@ def _resume_background(dept, acc, full, pane, ports, found, source):
     if got["status"] != "sent":
         return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが起動できなかった（{got['detail'] or got['status']}）"
     sid = chat.attach_id(None, full)
-    back = launch.attach({"account": {"command": command}}, pane, sid, ports.term)
-    if back["status"] != "attached" or not _came_back(pane, ports):
+    shown = launch.attach({"account": {"command": command}}, pane, sid, ports.term)
+    if shown["status"] != "attached" or not _came_back(pane, ports):
         return None, _not_back(pane, chat.attach_command(command, sid), ports)
     said = f"部署の裏の会話が一覧に無かったので、ペイン {pane} で {resumed} を打って裏で続けさせ、attach で戻した"
-    return pane, said + (_mark_back(dept, ports, source) if found else "")
+    return pane, said + (_mark_back(back) if back.found else "")
 
 
 def _attach_id(dept, full, sessions_):
@@ -238,12 +272,13 @@ def _attach_id(dept, full, sessions_):
     return chat.attach_id(entry, full) if entry or not dept["attrs"].get("job") else dept["attrs"]["job"]
 
 
-def _shell_pane(dept, accounts_, ports, source):
+def _shell_pane(dept, talks):
     """attach を打つ、前にシェルが居る部署のペイン。(部署〔作業場を開き直したらペインを差し替えた物〕, ペインか None, 無いときの訳)。"""
+    ports = talks.ports
     try:
-        if not dept["panes"] and source:
+        if not dept["panes"] and talks.source:
             # ペインを閉じると部署の作業場も閉じる。開き直し、新しいペインのシェルで attach を打つ
-            dept = _reopen(dept, accounts_, ports, source)
+            dept = _reopen(dept, talks)
         pane = next((p["pane_id"] for p in dept["panes"] if ports.term.shell_in_front(p["pane_id"])), None)
         if pane is None:
             # 止まった attach が窓の前に残っていれば Ctrl+Z（2.1.302 からは続けて Esc）でシェルに戻し、シェルに戻るのを見る
@@ -257,13 +292,14 @@ def _shell_pane(dept, accounts_, ports, source):
     return dept, pane, why
 
 
-def _reopen(dept, accounts_, ports, source):
+def _reopen(dept, talks):
     """閉じた部署の作業場を開き直し、新しいペインに名前と札を付けて、シェルが前に出るのを待つ。開けば、ペインを差し替えた部署を返す。"""
-    fresh, ws = provision.reopen(source, dept["path"], dept["attrs"].get("name") or os.path.basename(dept["path"]), ports.term)
+    ports = talks.ports
+    fresh, ws = provision.reopen(talks.source, dept["path"], dept["attrs"].get("name") or os.path.basename(dept["path"]), ports.term)
     if fresh:
         dept = {**dept, "panes": [{"pane_id": fresh, "agent": None}]}
         # 開き直したペインにも、部署の名前・表示名・札を --sync と同じに付ける。開き直した作業場は新しいので、印も付け直す
-        sync.apply([sync.op(fresh, dept["attrs"], len(accounts_) > 1)], ports.term)
+        sync.apply([sync.op(fresh, dept["attrs"], len(talks.accounts) > 1)], ports.term)
         if ws:
             sync.apply_workspaces([sync.kind_op(ws, dept.get("seat"))], ports.term)
         for _ in range(REVIVE_LOOKS):
@@ -288,11 +324,12 @@ def _came_back(pane, ports):
     return False
 
 
-def _mark_back(dept, ports, source):
+def _mark_back(back):
     """会話の一覧から選んで戻した会話を部署の属性に書き戻し、言葉に足す一言を返す。"""
     # 会話の一覧から選んだ会話が窓に戻ったのを見てから、属性に書き戻す（外れた会話を属性に残さない）
+    dept, ports = back.dept, back.talks.ports
     try:
-        provision.mark(dept["path"], source or gitx.root_of(ports.git.common_dir(dept["path"])),
+        provision.mark(dept["path"], back.talks.source or gitx.root_of(ports.git.common_dir(dept["path"])),
                        {k: dept["attrs"][k] for k in ("session", "job", "account")}, ports.git)
         return "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
     except (gitx.GitError, OSError) as e:
@@ -356,11 +393,11 @@ def nudge_line(held, boss, now=None, fell=True):
             "完了していれば要約を結果報告のコマンド（--deliver）で返し、途中なら続けてから返す。")
 
 
-def start_reading(dest_inbox, place_dir, notes):
+def start_reading(spot, notes):
     """ログに知らせを足す前に、その場所の待ち受けの読んだ所が無ければ今の終わりを書く（wakestate.start_at_end。初めての待ち受けが、
     足した知らせを取りこぼさない）。書けなければ notes に訳を足す。"""
     try:
-        wakestate.start_at_end(dest_inbox, place_dir)
+        wakestate.start_at_end(spot.inbox, spot.place)
     except OSError as e:
         notes.append(f"作業場に待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、初めての待ち受けは渡さないことがある")
 
@@ -375,6 +412,6 @@ def nudge_notice(dept, to, dest_inbox, ports, fell=True):
     if not to:   # 部署の名前（company.name）が無い: 待ち受けの宛先が作れず、置いても誰も読まない
         return [f"部署の名前（company.name）が無いので、タスク番号 {held} の結果報告を促す 1 行をログに置けない（戻った会話で続きを頼む）"]
     notes = []
-    start_reading(dest_inbox, ports.git.git_dir(dept["path"]), notes)
+    start_reading(wakequeue.Spot(dest_inbox, ports.git.git_dir(dept["path"])), notes)
     deliver.log(dest_inbox, wake.notice(to, held, wake.SAY, None, nudge_line(held, dept["attrs"].get("boss"), ports.now(), fell), ports.now()))
     return notes + [f"タスク番号 {held} の結果報告を促す 1 行をログに置いた（戻った会話の始まりの待ち受けが渡す）"]

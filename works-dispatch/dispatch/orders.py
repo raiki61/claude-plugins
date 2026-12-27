@@ -42,6 +42,7 @@ try:
     import deliver_front  # noqa: E402
     import deliver_target  # noqa: E402
     import inboxio  # noqa: E402
+    import wakequeue  # noqa: E402
     import wakestate  # noqa: E402
     from nodes import deliver, provision, role, tools, tree  # noqa: E402
     import roster  # noqa: E402
@@ -112,11 +113,14 @@ def gate_keys(the_role, what):
 FRESH, NEW = role.FRESH, role.NEW
 
 
-def ask(a, ports, cwd, task, sent=None, goal=None):
-    """--ask。task は deptstart._task（部署を立てる道）。終了の値を返す。--forward なら、打った場所が受けているタスクを、このタスクで
-    回したとして閉じる（forwarded）。sent を渡せば、タスクが宛先に届いたとき回した先のタスクの id と宛先（to）を書く（_ask と同じ）。
-    goal は入口の --ask の結び忘れの規則（goals.for_ask の辞書。_ask が cause を決めた後で判じる）。内部の呼び元（リマインダー・起動・
-    合図・PR のスレッド）は渡さず、規則を掛けない。"""
+def ask(a, ports, cwd, task):
+    """send の、終了の値だけを返す口（リマインダー・起動・合図・PR のスレッドが使う。目標の結び忘れの規則を掛けない）。"""
+    return send(a, ports, cwd, task).code
+
+
+def send(a, ports, cwd, task, goal=None):
+    """--ask。task は deptstart._task（部署を立てる道）。答えは asknew.Asked。--forward なら、打った場所が受けているタスクを、このタスクで
+    回したとして閉じる（forwarded）。goal は入口の --ask の結び忘れの規則（goals.for_ask の辞書。_Asking が cause を決めた後で判じる）。"""
     held = None
     if getattr(a, "forward", False):
         at, moved = convos.own_place(ports, cwd)   # 回して閉じるのは、打った会話の部署が受けたタスク（打った場所の部署の物でなく）
@@ -126,27 +130,26 @@ def ask(a, ports, cwd, task, sent=None, goal=None):
         held = mine.get("ask")
         if not mine.get("role") or not held or mine.get("delivered") == held:
             print("止めた: --forward は、受けたタスクをまだ結果報告していない部署か窓口の場所から打つ（回す元のタスクが無い）")
-            return 2
-    sent = {} if sent is None else sent
-    rc = _ask(a, ports, cwd, task, sent, goal)
-    if held and rc == 0:
+            return asknew.Asked(2)
+    asked = _Asking(a, ports, cwd, task, goal).answer()
+    if held and asked.code == 0:
         if a.dry_run:
             print(f"- 回した元: タスク番号 {held} を閉じ、回した先をログに書く（依頼元 {mine.get('boss') or '-'} には知らせない。"
                   f"回した先の結果報告はこの会話に届くので、--deliver <要約> --for {held} で依頼元へ返す）")
-        elif sent:
-            print("\n".join(forwarded(mine, sent, ports, at)))
-    return rc
+        elif asked.id:
+            print("\n".join(forwarded(mine, asked, ports, at)))
+    return asked
 
 
-def forwarded(attrs, sent, ports, cwd):
-    """--forward で回した後: 受けたタスク（attrs の company.ask）から回した先のタスク（sent の id と to）への結び付きを、自分と依頼元の
+def forwarded(attrs, asked, ports, cwd):
+    """--forward で回した後: 受けたタスク（attrs の company.ask）から回した先のタスク（asked の id と to）への結び付きを、自分と依頼元の
     受信箱のログに kind forwarded で残し、受けたタスクを結果報告済みにする。依頼元には知らせない（回しただけの知らせで依頼元の会話を
     起動しない。依頼元は、結果か問いの結果報告で起きたときにログで追う）。回した先の結果報告は回した側に届き（回した側が見直してから
     返せるように、宛先は回した側）、結果と問いは回した側が --deliver --for <受けたタスク> で返す（依頼元はこの行から引く）。返す務めは行の
     印 relay（relays.RELAY）に書き、返すまで Stop フックが差し戻し、--done が断る（relays.relays_owed）。出す行を返す。"""
     held = attrs["ask"]
     common = ports.git.common_dir(cwd)
-    record = {"id": held, "kind": "forwarded", "at": ports.now(), "child": sent["id"], "to": sent["to"], relays.RELAY: True,
+    record = {"id": held, "kind": "forwarded", "at": ports.now(), "child": asked.id, "to": asked.to, relays.RELAY: True,
               "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd},
               "boss": {f: attrs.get(k) for k, f in askboss.BOSS_FIELDS.items()}}
     boss_inbox = attrs.get("boss-inbox")
@@ -156,7 +159,7 @@ def forwarded(attrs, sent, ports, cwd):
         provision.mark(cwd, gitx.root_of(common), {"delivered": held, endings.WAITING: None, endings.WAITING_WHY: None}, ports.git)
     except (gitx.GitError, OSError) as e:
         return [f"回した元の番号 {held} を結果報告済みにできなかった（{e}）。ログには回した先を書いた。--deliver で閉じる"]
-    return [f"回した元の番号 {held} を閉じ、回した先 {sent['id']} をログに書いた。依頼元 {attrs.get('boss') or '-'} には知らせていない。"
+    return [f"回した元の番号 {held} を閉じ、回した先 {asked.id} をログに書いた。依頼元 {attrs.get('boss') or '-'} には知らせていない。"
             f"回した先の結果報告はこの会話に届くので、見直してから --deliver <要約> --for {held} で依頼元へ返す"
             "（返すまで、ターンの終わりに Stop フックが差し戻し、--done は断る）"]
 
@@ -183,29 +186,24 @@ def refusal(head, bad):
     return "\n".join(head + [f"  {x}" for x in bad] + [deliver_front.ASK_FORMAT, again])
 
 
-def _ask(a, ports, cwd, task, sent, goal=None):
-    """--ask の本体。タスクが宛先に届いた（送った・積んだ・同じ中身が動いている）なら、sent に回した先のタスクの id と宛先（to）を書く。
-    goal（ask の docstring）が目標を持てば、タスクの行を書いた時と、同じ中身のタスクを使い回した時に goal_link を書く（log_goal_link）。
-    段は _Asking が持ち、どれかの段が終了の値を返せばそこで止める。宛先の部署が立っていれば順番待ちに積み（to_standing）、
-    無ければ新しく立てる（to_new）。"""
-    run = _Asking(a, ports, cwd, task, sent, goal)
-    for stage in (run.read_body, run.find_target, run.check_goal, run.check_own, run.read_role, run.run_gate,
-                  run.name_sender, run.check_open, run.check_self, run.fill_boss, run.link_fields):
-        rc = stage()
-        if rc is not None:
-            return rc
-    if run.dept is not None:
-        return run.to_standing()
-    return run.to_new()
-
-
 class _Asking(asknew.NewDept):
-    """_ask の 1 回の状態（タスクの本文・宛先・頼む側の会話・依頼元・ログに書く結び付き・注記の行）と、その段。段は止めるなら
-    終了の値、続けるなら None を返す。"""
+    """--ask の 1 回の状態（タスクの本文・宛先・頼む側の会話・依頼元・ログに書く結び付き・注記の行）と、その段。段は止めるなら
+    終了の値、続けるなら None を返す。goal（send の docstring）が目標を持てば、タスクの行を書いた時と、同じ中身のタスクを使い回した時に
+    goal_link を書く（log_goal_link）。"""
 
-    def __init__(self, a, ports, cwd, task, sent, goal):
-        self.a, self.ports, self.cwd, self.task, self.sent = a, ports, cwd, task, sent
+    def __init__(self, a, ports, cwd, task, goal):
+        self.a, self.ports, self.cwd, self.task = a, ports, cwd, task
         self.goal = goal or {}
+
+    def answer(self):
+        """段を順に回し、どれかの段が終了の値を返せばそこで止める。宛先の部署が立っていれば順番待ちに積み（to_standing）、無ければ
+        新しく立てる（to_new）。答えは asknew.Asked。"""
+        for stage in (self.read_body, self.find_target, self.check_goal, self.check_own, self.read_role, self.run_gate,
+                      self.name_sender, self.check_open, self.check_self, self.fill_boss, self.link_fields):
+            rc = stage()
+            if rc is not None:
+                return asknew.Asked(rc)
+        return self.to_standing() if self.dept is not None else self.to_new()
 
     def read_body(self):
         """タスクの本文と頭書きを読み、足りなければ断る。頼む会話の場所が git でなければ止める。"""
@@ -436,51 +434,45 @@ class _Asking(asknew.NewDept):
         return None
 
     def to_standing(self):
-        """宛先の部署が立っている: 同じ中身のタスクが動いていれば使い回し、でなければ順番待ちに積む（_queue）。"""
+        """宛先の部署が立っている: 同じ中身のタスクが動いていれば使い回し、でなければ順番待ちに積む（_queue）。答えは asknew.Asked。"""
         a, ports, dept, company, notes = self.a, self.ports, self.dept, self.company, self.notes
         held = dept["attrs"].get("ask")
         pending = held and dept["attrs"].get("delivered") != held
-        digest = deliver.digest(self.body)
-        if pending and dept["attrs"].get("ask-digest") == digest:
-            self.sent.update(id=held, to={"company": company["name"], "name": dept["attrs"].get("name"), "role": self.role})
+        if pending and dept["attrs"].get("ask-digest") == deliver.digest(self.body):
             if not a.dry_run:   # 使い回すタスクも目標に結ぶ（結ぶと出したのに行が無い、を作らない）
                 queues.log_goal_link(self.goal, held, self.name, ports)
             print("\n".join(notes + [f"タスク {held} → {self.where}  同じ中身のタスクが動いている（新しく積まない）"]))
-            return 0
-        dest_inbox = deliver.inbox_at(company["root"], ports.git)
-        place_dir = ports.git.git_dir(dept["path"])
-        to, heard = convos.listener(dest_inbox, company["name"], dept["attrs"].get("name"))
-        fresh = (self.the_role or {}).get("context") == NEW
-        spot = (dest_inbox, place_dir, to, heard, digest, fresh)
+            return self.reached(0, held, dept["attrs"].get("name"))
+        spot = wakequeue.Spot.of(deliver.inbox_at(company["root"], ports.git), ports.git.git_dir(dept["path"]))
+        to, heard = convos.listener(spot and spot.inbox, company["name"], dept["attrs"].get("name"))
+        dest = askqueue.Dest(company["name"], self.role, dept, spot, to, heard, self.self_ask) if to and spot else None
         if self.to_self_queue:
             # この会話のターンの終わりの待ち受け（wake_hook）が、今のタスクの後に渡す。窓には打たない（打つと、動いているこの会話の入力に混ざる）
-            if to and dest_inbox and place_dir and wakestate.has_history(dest_inbox, place_dir):
-                return self._queue(spot)
+            if dest and wakestate.has_history(spot.inbox, spot.place):
+                return self._queue(dest)
             print("\n".join(notes + [f"止めた: 宛先「{a.ask}」はこの会話自身（{dept['attrs'].get('name') or dept['path']}）で、"
                                      "この作業場に待ち受けの居た跡が無いので、順番待ちに積んでも渡す者が居ない。"
                                      "この会話で上のツールの出力を読んで進めるか、ほかの部署に頼む"]))
-            return 2
+            return asknew.Asked(2)
         if a.task or a.branch:
             notes.append(f"宛先の部署 {self.where} は立っているので、--task・--branch は使わない")
-        if to and dest_inbox and place_dir:
+        if dest:
             # 立っている部署へは、いつも順番待ちに積み、部署の待ち受けが裏で渡す。部署の窓（herdr のペイン）には打たない（持ち主
             # 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe。--say・--nudge と同じ形にした。タスク番号 d70b23）。
             # 前は待ち受けの居ない部署の窓にタスクの 1 行を打ち、タスクごとに空の会話で受ける役には先に /clear を打っていた。今は空にするのも
             # 渡す待ち受けがする（wake_hook の fresh）
-            return self._queue(spot)
+            return self._queue(dest)
         print("\n".join(notes + [f"止めた: 宛先の部署 {self.where} の名前（company.name）・受信箱・作業場の git の場所のどれかを引けないので、順番待ちに積めない"
                                  "（部署の窓には打たない。--tree で部署の場所を確かめる）"]))
-        return 1
+        return asknew.Asked(1)
 
-    def _queue(self, spot):
-        """順番待ちに積み、待ち受けが渡す（タスク番号の設計 4.1）。窓には打たない（タスク番号 9dccfe・d70b23）。spot は
-        (宛先の受信箱, 部署の git の場所, 待ち受けの宛先, 待ち受けが居るか, 本文の digest, タスクごとに空の会話で受けるか)。"""
-        dest_inbox, place_dir, to, heard, digest, fresh = spot
-        return askqueue.queue_ask(self.a, self.ports, self.notes, self.where, self.dept, dest_inbox, place_dir, to, heard, digest,
-                         {"id": self.ask_id, "sender": self.sender, "body": self.body, "title": self.title, "inbox": self.inbox,
-                          "required": self.required, "boss": self.boss, "fresh": fresh, "links": self.links, "from": self.origin,
-                          "company": self.company["name"], "role": self.role, "own": self.self_ask, "goal": self.goal},
-                         self.accounts_, self.sessions_, self.company["root"], self.sent)
+    def _queue(self, dest):
+        """順番待ちに積み、待ち受けが渡す（タスク番号の設計 4.1）。窓には打たない（タスク番号 9dccfe・d70b23）。"""
+        ask = askqueue.Ask(self.ask_id, self.sender, self.body, self.title, self.inbox, self.required, self.boss, self.origin, self.links, self.goal,
+                           fresh=(self.the_role or {}).get("context") == NEW)   # タスクごとに空の会話で受ける役か
+        talks = convos.Talks(self.accounts_, self.ports, self.sessions_, self.company["root"])
+        code, got = askqueue.queue_ask(ask, dest, talks, self.notes, self.a.dry_run)
+        return self.reached(code, got, dest.name) if got else asknew.Asked(code)
 
 
 if __name__ == "__main__":

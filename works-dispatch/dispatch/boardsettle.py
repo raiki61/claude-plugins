@@ -16,7 +16,7 @@ import convos
 from kit import filex
 import gitx
 import inboxio
-import says
+import posts
 import todo
 import wakenames
 from nodes import deliver
@@ -228,7 +228,7 @@ def _closed_now(q):
 
 
 def _send_answer(a, ports, cwd, q, to):
-    """持ち主の答えの本文と、宛先 to への知らせを、問いを載せた結果報告の置き場の受信箱に置く（says.tell。待ち受けが渡す）。
+    """持ち主の答えの本文と、宛先 to への知らせを、問いを載せた結果報告の置き場の受信箱に置く（posts.tell。待ち受けが渡す）。
     閉じる前に届けるので、閉じた印の後に届け損ねることは無い。届けた後に閉じ損ねて打ち直したときは、同じ答えの番号の知らせが
     もうログに在るので届け直さず、閉じるだけにする。閉じた印の行に足す {"to", "id", "file", "status", "detail"}。"""
     inbox = os.path.dirname(q["file"])
@@ -244,7 +244,7 @@ def _send_answer(a, ports, cwd, q, to):
     line = ANSWER_LINE.format(sender=getattr(a, "from_name", None) or "--settle を打った会話", ask=q["ask"], deliver=q["deliver"], n=q["n"],
                               question=" ".join((q.get("text") or "（問いの字を読めなかった）").split()), id=aid, body=shown)
     notes = []
-    status, detail = says.tell(to, inbox, aid, path, line, a.config, ports, cwd, notes)
+    status, detail = posts.tell(to, inbox, posts.Letter(aid, path, line), posts.Caller(ports, cwd, a.config), notes)
     for x in notes:
         print(x)
     print(f"答え {aid} → {to}  {status}（{detail}）")

@@ -144,7 +144,7 @@ class Answer(Settle):
     def setUp(self):
         super().setUp()
         self.told = []
-        tell = mock.patch.object(boardsettle.says, "tell", lambda *x: self.told.append(x) or ("noticed", "待ち受けが渡す"))
+        tell = mock.patch.object(boardsettle.posts, "tell", lambda *x: self.told.append(x) or ("noticed", "待ち受けが渡す"))
         tell.start()
         self.addCleanup(tell.stop)
         self.D3, self.C = rid(501), rid(502)
@@ -156,7 +156,8 @@ class Answer(Settle):
     def test_the_answer_reaches_who_received_the_delivery_and_closes_the_question(self):
         rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする", from_name="board")
         self.assertEqual(rc, 0, out)
-        (to, inbox, _, path, line, *_), = self.told
+        (to, inbox, letter, *_), = self.told
+        path, line = letter.path, letter.line
         self.assertEqual((to, inbox), ("co/窓口", str(self.inbox)))   # 結果報告の行の to.wake と、その結果報告の置き場の受信箱
         self.assertIn("A にする", line)
         self.assertIn("board から", line)
@@ -192,8 +193,8 @@ class Answer(Settle):
         # 届けた後に閉じ損ねた（閉じた印を書く前に落ちた）: 打ち直すと、同じ答えの番号の知らせがログに在るので届け直さず閉じる
         real = boardsettle._write_marks
         with mock.patch.object(boardsettle, "_write_marks", side_effect=OSError("落ちた")):
-            with mock.patch.object(boardsettle.says, "tell", lambda to, inbox, aid, path, line, *_: (
-                    self.told.append(to), deliver.log(inbox, {"to": to, "id": aid, "kind": "note", "text": line, "at": 1}))[-1] or ("noticed", "")):
+            with mock.patch.object(boardsettle.posts, "tell", lambda to, inbox, letter, *_: (
+                    self.told.append(to), deliver.log(inbox, {"to": to, "id": letter.id, "kind": "note", "text": letter.line, "at": 1}))[-1] or ("noticed", "")):
                 with self.assertRaises(OSError):
                     self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
         self.assertEqual(self.told, ["co/窓口"])
@@ -228,11 +229,11 @@ class Answer(Settle):
 
 
 class Tell(unittest.TestCase):
-    """says.tell: 宛先のログに知らせ（kind note）を置く。待ち受けが居れば待ち受けが渡し、宛先の会話を引けなくても知らせは残す。"""
+    """posts.tell: 宛先のログに知らせ（kind note）を置く。待ち受けが居れば待ち受けが渡し、宛先の会話を引けなくても知らせは残す。"""
 
     def setUp(self):
-        import says
-        self.says = says
+        import posts
+        self.posts = posts
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.inbox = str(pathlib.Path(self.tmp.name, "inbox"))
@@ -243,16 +244,16 @@ class Tell(unittest.TestCase):
         return [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)]
 
     def test_a_listener_hands_it_over(self):
-        with mock.patch.object(self.says.wakemark, "listening", lambda inbox, to: {"names": [to]}):
-            got = self.says.tell("co/窓口", self.inbox, "aid", "/p", "1 行", None, self.ports, "/x", [])
+        with mock.patch.object(self.posts.wakemark, "listening", lambda inbox, to: {"names": [to]}):
+            got = self.posts.tell("co/窓口", self.inbox, self.posts.Letter("aid", "/p", "1 行"), self.posts.Caller(self.ports, "/x"), [])
         self.assertEqual(got[0], "noticed")
         self.assertEqual([(r["to"], r["kind"], r["text"]) for r in self.notices()], [("co/窓口", "note", "1 行")])
 
     def test_an_unknown_receiver_still_gets_the_notice_in_the_log(self):
         def gone(*_):
-            raise self.says.term.Error(["herdr"], "herdr が無い")
-        with mock.patch.object(self.says.wakemark, "listening", lambda inbox, to: None), mock.patch.object(self.says.roster, "survey", gone):
-            status, detail = self.says.tell("co/窓口", self.inbox, "aid", "/p", "1 行", None, self.ports, "/x", [])
+            raise self.posts.term.Error(["herdr"], "herdr が無い")
+        with mock.patch.object(self.posts.wakemark, "listening", lambda inbox, to: None), mock.patch.object(self.posts.roster, "survey", gone):
+            status, detail = self.posts.tell("co/窓口", self.inbox, self.posts.Letter("aid", "/p", "1 行"), self.posts.Caller(self.ports, "/x"), [])
         self.assertEqual(status, "posted")
         self.assertIn("待ち受けが張られたら届く", detail)
         self.assertEqual([r["to"] for r in self.notices()], ["co/窓口"])

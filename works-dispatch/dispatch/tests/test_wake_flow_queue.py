@@ -10,6 +10,7 @@ from unittest import mock
 
 from . import test_deliver
 import orders
+import asknew
 import askqueue
 import relays
 import stops
@@ -127,8 +128,8 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 2)
 
     def hand_on(self, code, item, task, branch, *more):
-        """順番待ちの item を --take … --ask 作業 で回す。頼む道（orders.ask）は code を返す偽物。頼まれた引数。"""
-        with mock.patch.object(orders, "ask", return_value=code) as ask:
+        """順番待ちの item を --take … --ask 作業 で回す。頼む道（orders.send）は code を返す偽物。頼まれた引数。"""
+        with mock.patch.object(orders, "send", return_value=asknew.Asked(code)) as ask:
             out = self.expect(code, self.place, "--take", item["id"], "--ask", "作業", "--task", task, "--branch", branch, *more)
         ask.assert_called_once()
         return ask.call_args.args[0], out
@@ -158,7 +159,7 @@ class WakeFlowQueue(FlowBase):
         # 添え書きを足した本文は元のタスクと同じファイルに書く。頼み直しが断られて順番待ちに戻すときは、元の本文に戻す
         first, _ = self.queue_two()
         before = pathlib.Path(first["file"]).read_text(encoding="utf-8")
-        with mock.patch.object(orders, "ask", lambda *a: 2):
+        with mock.patch.object(orders, "send", lambda *a: asknew.Asked(2)):
             for _ in range(2):
                 rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
                                     "--text", "割り振りが回した")
@@ -169,11 +170,10 @@ class WakeFlowQueue(FlowBase):
         # 部署の会話は起動してタスクが届いたが、窓につなげずに立てる道が 0 以外を返した。前は順番待ちに戻し、同じタスクが 2 度渡った
         first, _ = self.queue_two()
 
-        def fake_ask(a, ports, cwd, task, sent):
-            sent.update(id=a.ask_id, to={"company": "co", "name": "調べ：先", "role": "作業"})
-            return 1
+        def fake_send(a, ports, cwd, task):
+            return asknew.Asked(1, a.ask_id, {"company": "co", "name": "調べ：先", "role": "作業"})
         note = "割り振りが回した"
-        with mock.patch.object(orders, "ask", fake_ask):
+        with mock.patch.object(orders, "send", fake_send):
             rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
                                 "--text", note)
         self.assertEqual(rc, 1, out)

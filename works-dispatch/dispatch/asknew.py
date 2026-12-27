@@ -7,6 +7,7 @@ orders.py から分けた（1 モジュール 1 役目。docs/standards/module-b
 
 import argparse
 import contextlib
+import dataclasses
 import functools
 import io
 import sys
@@ -17,6 +18,15 @@ import gitx
 import queues
 from nodes import deliver, provision, role
 from ports import term
+
+
+@dataclasses.dataclass(frozen=True)
+class Asked:
+    """--ask の答え。code は終了の値。タスクが宛先に届いた（送った・積んだ・同じ中身が動いている）なら、id はそのタスク番号、to は宛先
+    {"company", "name", "role"}。届かなければどちらも None。"""
+    code: int
+    id: str | None = None
+    to: dict | None = None
 
 
 def asked_name(target, ask_id):
@@ -44,20 +54,24 @@ def why_not(said):
 class NewDept:
     """`--ask` の宛先の役の部署が無いときの段（`to_new` から）。`orders._Asking` が継ぐ。"""
 
+    def reached(self, code, task_id, name):
+        """タスク task_id が、宛先の会社の部署 name に届いた答え。"""
+        return Asked(code, task_id, {"company": self.company["name"], "name": name, "role": self.role})
+
     def to_new(self):
-        """宛先の役の部署が無い: タスクごとに新しい部署を立て、最初の文でタスクを渡す。"""
+        """宛先の役の部署が無い: タスクごとに新しい部署を立て、最初の文でタスクを渡す。答えは Asked。"""
         # 宛先の役の部署が無い: タスクごとに新しい部署を立てる（会社の形の設計 4.10 の 2。ブランチの名前は頼む側が渡す）
         if self.target.get("asked"):
             self._name_asked()
         rc = self._check_new()
         if rc is not None:
-            return rc
+            return Asked(rc)
         if self.a.dry_run:
             print("\n".join(self.notes + [f"頼む先: {self.company['name']} に部署 {self.a.task}（役 {self.role}、ブランチ {self.a.branch}）を立て、最初の文で頼む"
                                           + (f"（部署だけの値: {'、'.join(self.own)}）" if self.own else ""),
                                           f"- 受信箱: {self.inbox}",
                                           "- 書く属性: " + "、".join(f"company.{k}={v}" for k, v in self.boss.items() if v)]))
-            return 0
+            return Asked(0)
         return self._start_new()
 
     def _name_asked(self):
@@ -101,7 +115,7 @@ class NewDept:
         return None
 
     def _start_new(self):
-        """タスクを取り（taskclaim）、本文を受信箱に置いて部署を立て（task）、届いたかをログに書く。終了の値を返す。"""
+        """タスクを取り（taskclaim）、本文を受信箱に置いて部署を立て（task）、届いたかをログに書く。答えは Asked。"""
         # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: 立てる前に、立てる部署（clone とブランチ）がタスクを取る。
         # 頼み直し（--take --ask）のタスクはログに在るので、ほかの部署が生きた lease を持てば止める。新しい番号はまだログに無いので、
         # 立てた後に取る
@@ -111,15 +125,13 @@ class NewDept:
         pre, stamp, claim_why = taskclaim.take(ask_id, self.repo.source, a.branch, claim_boxes, ports.git, ports.env)
         if pre == taskclaim.HELD:
             print("\n".join(self.notes + [f"止めた: {claim_why}"]))
-            return 1
+            return Asked(1)
         path = deliver.put(self.inbox, f"{ask_id}-ask.md", self.body)
         rc, said = self._run_task(path)
         got, status = self._log_new(path, rc, said)
         self._settle_claim(status, got, (pre, stamp, claim_why), claim_boxes)
-        if status == "sent":
-            self.sent.update(id=ask_id, to={"company": company["name"], "name": a.task, "role": self.role})
         print("\n".join(self.notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
-        return rc if status == "sent" else (rc or 1)
+        return self.reached(rc, ask_id, a.task) if status == "sent" else Asked(rc or 1)
 
     def _run_task(self, path):
         """部署を立てる道（task）を、画面に書いた物を拾いながら走らせる。(終了の値, 拾った物の StringIO)。"""
