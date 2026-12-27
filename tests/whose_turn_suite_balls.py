@@ -618,7 +618,7 @@ class PrBalls(unittest.TestCase):
         self.assertEqual(tiers(pr(reviewRequests=requests(user("bob"), bot()))), {"bob": 0, "alice": 3})
 
     def test_tier_shared_review_second_and_waiting_last(self) -> None:
-        def t(kinds: list[str], reviewers: int, waiting: bool, shared: bool = False, who: str = "bob", **kw: Unpack[PrAnswer]) -> int:
+        def t(kinds: list[whose_turn_signals.Signal], reviewers: int, waiting: bool, shared: bool = False, who: str = "bob", **kw: Unpack[PrAnswer]) -> int:
             return whose_turn_tiers.tier(pr(**kw), who, kinds, reviewers, waiting, shared)
 
         self.assertEqual(t(["review"], 2, False), 1)
@@ -670,18 +670,18 @@ class PrBalls(unittest.TestCase):
         self.assertFalse(whose_turn_signals.owes_thread(["rerequest", "review"]))
 
     def test_shared_balls_needs_two_people_with_thread_turns(self) -> None:
-        both: dict[Optional[str], tuple[list[str], str]] = {
+        both: whose_turn_signals.Merged = {
             "alice": (["merge", "thread_reply"], T1),
             "bob": (["recheck"], T2),
             "carol": (["review"], T3),
         }
         self.assertEqual(whose_turn_tiers.shared_balls(both), {"alice", "bob"})
-        one_side: dict[Optional[str], tuple[list[str], str]] = {
+        one_side: whose_turn_signals.Merged = {
             "alice": (["rerequest", "thread_reply"], T1),
             "bob": (["review"], T2),
         }
         self.assertEqual(whose_turn_tiers.shared_balls(one_side), set())
-        two_openers: dict[Optional[str], tuple[list[str], str]] = {"bob": (["recheck"], T1), "carol": (["recheck"], T2)}
+        two_openers: whose_turn_signals.Merged = {"bob": (["recheck"], T1), "carol": (["recheck"], T2)}
         self.assertEqual(whose_turn_tiers.shared_balls(two_openers), {"bob", "carol"})
         self.assertEqual(whose_turn_tiers.shared_balls({}), set())
 
@@ -702,7 +702,7 @@ class PrBalls(unittest.TestCase):
         self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "ci_red", T1)])
 
     def test_merge_rows_joins_kinds_and_keeps_oldest(self) -> None:
-        rows = [
+        rows: list[whose_turn_signals.Row] = [
             ("a", "rerequest", T2),
             ("a", "thread_reply", T1),
             ("b", "recheck", T3),

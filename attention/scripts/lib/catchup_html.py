@@ -92,8 +92,8 @@ def index_entry(data: Page | None, fields: Fields, rel: str, now: dt.datetime) -
     turn = head.get("turn")
     if turn:
         # 待ちは誰を待っているかまで（「待ち」だけでは一覧で次の手が決まらない）
-        waiting = turn.get("kind") == "wait" and turn.get("detail")
-        entry["turn"], entry["turn_kind"] = waiting or turn.get("label") or "", turn.get("kind") or ""
+        waiting = turn["kind"] == "wait" and turn["detail"]
+        entry["turn"], entry["turn_kind"] = waiting or turn["label"], turn["kind"]
     return entry
 
 

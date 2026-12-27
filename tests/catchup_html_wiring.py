@@ -29,6 +29,8 @@ import catchup_pagetypes
 import catchup_switch
 import catchup_text
 import catchup_threads
+from ghnode import Repo
+from kit.localgit import Oid
 import page_js
 from typed_fakes import swap
 from typed_values import given
@@ -42,10 +44,9 @@ class PageItemTest(unittest.TestCase):
               failures: Sequence[catchup_threads.Failure] = ()) -> catchup_pagetypes.Page:
         text = catchup_text
         ev, refs, unlinked = catchup_events.collect_events(node, ME)
-        anchor, kind = catchup_events.find_anchor(ev, ME)
-        report = text.Report(node, ME, ev, refs, unlinked, anchor, kind, caps=text.collect_caps(node),
+        report = text.Report(node, ME, ev, refs, unlinked, catchup_events.find_anchor(ev, ME), caps=text.collect_caps(node),
                              tails=text.Tails(threads=with_threads))
-        return catchup_page.page_item(report, "o", "r", failures=failures, local_text="ブランチ: 切り替えた",
+        return catchup_page.page_item(report, Repo("o", "r"), failures=failures, local_text="ブランチ: 切り替えた",
                                          read_lines=lambda p: [f"l{i}" for i in range(1, 30)])
 
     def test_turn_status_threads_and_unseen(self) -> None:
@@ -128,7 +129,7 @@ class OutWiringTest(unittest.TestCase):
     def run_main(self, page_commit: Callable[..., catchup_pagetypes.Page]) -> tuple[int, str]:
         buf = io.StringIO()
         # 差し替える 3 つは、入口から分けた置き場のモジュール（lib/catchup_*.py）の物。入口はそこの名前で呼ぶ
-        with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token, repo_opt: catchup_fetch.LocalRef("commit", "oid")),
+        with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token, repo_opt: catchup_fetch.CommitRef(Oid("oid"))),
               swap(catchup_local, catchup_local.render_commit)(lambda oid, cwd=None, frame=None, full=False: "COMMIT"),
               swap(catchup_page, catchup_page.page_commit)(page_commit), contextlib.redirect_stdout(buf)):
             rc = catchup.main(["HEAD", "--out"])
@@ -215,17 +216,17 @@ class HandoverTest(unittest.TestCase):
 
     def test_review_request_to_a_longer_login_is_not_mine(self) -> None:
         ev = [event("alice", catchup_events.EVENT, key="review_request", to="jimbob")]
-        self.assertEqual(catchup_events.find_anchor(ev, "bob"), (None, "created"))
+        self.assertIsNone(catchup_events.find_anchor(ev, "bob"))
         self.assertIsNone(catchup_judge.find_ask(ev, pr_node(), "bob", None, False))
 
     def test_review_request_to_me_is_a_handover(self) -> None:
         ev = [event("alice", catchup_events.EVENT, key="review_request", to="bob")]
-        self.assertEqual(catchup_events.find_anchor(ev, "bob")[1], "handover")
+        self.assertEqual(given(catchup_events.find_anchor(ev, "bob")).kind, "handover")
         self.assertIsNotNone(catchup_judge.find_ask(ev, pr_node(), "bob", None, False))
 
     def test_mention_of_a_hyphenated_login_is_not_mine(self) -> None:
         ev = [event("alice", catchup_events.SPOKEN, text="@bob-smith 見てください")]
-        self.assertEqual(catchup_events.find_anchor(ev, "bob"), (None, "created"))
+        self.assertIsNone(catchup_events.find_anchor(ev, "bob"))
         self.assertIsNone(catchup_judge.find_ask(ev, pr_node(), "bob", None, False))
 
 
@@ -234,13 +235,12 @@ class TreeBlockerTest(unittest.TestCase):
 
     def test_rename_record_counts_as_one_tracked_change(self) -> None:
         text = "R  new name.txt\0old name.txt\0?? a b.txt\0"
-        why, untracked = catchup_switch.tree_blocker(text, "git switch x")
-        self.assertIn("未コミットの変更 1 件", given(why))
-        self.assertEqual(untracked, 1)
+        got = catchup_switch.tree_blocker(text, "git switch x")
+        assert isinstance(got, catchup_switch.Refused), got
+        self.assertIn("未コミットの変更 1 件", got.why)
 
     def test_only_untracked_does_not_block(self) -> None:
-        self.assertEqual(catchup_switch.tree_blocker("?? a.txt\0", "x"), (None, 1))
+        self.assertEqual(catchup_switch.tree_blocker("?? a.txt\0", "x"), 1)
 
     def test_unreadable_status_blocks(self) -> None:
-        self.assertEqual(catchup_switch.tree_blocker(None, "x")[1], 0)
-        self.assertIsNotNone(catchup_switch.tree_blocker(None, "x")[0])
+        self.assertIsInstance(catchup_switch.tree_blocker(None, "x"), catchup_switch.Refused)

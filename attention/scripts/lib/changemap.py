@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import pathlib
 from collections.abc import Iterable, Sequence
+from typing import NamedTuple, Optional
 
 import changeframe  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
 import filelang
@@ -51,32 +52,38 @@ def frame_diff(cwd: extcmd.Where = None, rev: str = "HEAD", paths: Sequence[str]
     return "".join(parts)
 
 
-def siblings_for(top: str, paths: Iterable[str]) -> dict[str, list[str] | None]:
+def siblings_for(top: localgit.Top, paths: Iterable[str]) -> dict[str, list[str] | None]:
     """変更ファイルの各階層について、同じ階層の追跡ファイル名を引く。"""
     dirs = sorted({filetree.parent_dir(p) for p in paths})
     return {d: localgit.tracked_names(top, d) for d in dirs}
 
 
-def working_tree(cwd: extcmd.Where = None) -> tuple[list[str], list[str]] | tuple[None, None]:
-    """ローカルの未コミットの変更を (パスの一覧, 木の行) で返す。変更がなければ ([], [])。git が失敗したら
-    (None, None)——[] で返すと、呼び手が読めなかったのを「未コミットの変更なし」と断定する（15 秒の timeout など）。
+class ChangeTree(NamedTuple):
+    """変わったファイルと、それを周りの中に置いた木の行。変更がなければどちらも空。"""
+
+    paths: list[str]
+    rows: list[str]
+
+
+def working_tree(cwd: extcmd.Where = None) -> Optional[ChangeTree]:
+    """ローカルの未コミットの変更。git が失敗したら None——空で返すと、呼び手が読めなかったのを「未コミットの変更なし」と断定する（15 秒の timeout など）。
     /catchup（今のブランチで呼んだとき）と /what-am-i-doing が共用。"""
     # -uall: 未追跡の階層を中のファイルに展開する（既定は "newdir/" の 1 行で、木に名前のない行が出る）
     porcelain = localgit.git("status", "--porcelain", "-z", "--untracked-files=all", cwd=cwd)
     if porcelain is None:
-        return None, None
+        return None
     entries = filetree.entries_from_records(filetree.porcelain_records(porcelain),
                                             _numstat(localgit.diff_base("HEAD", cwd), cwd))
     return _tree(entries, cwd)
 
 
-def commit_tree(rev: str, cwd: extcmd.Where = None) -> tuple[list[str], list[str]] | tuple[None, None]:
-    """commit（範囲）の変更を (パスの一覧, 木の行) で。working_tree の commit 版で、
+def commit_tree(rev: str, cwd: extcmd.Where = None) -> Optional[ChangeTree]:
+    """commit（範囲）の変更。working_tree の commit 版で、
     出す形は同じ——読む人が「ローカルの木」と「commit の木」で読み方を変えなくていい。git が失敗したら
-    (None, None)（working_tree と同じ。[] だと「変更なし」と読まれる）。"""
+    None（working_tree と同じ。空だと「変更なし」と読まれる）。"""
     recs = localgit.name_status(cwd=cwd, rev=rev)
     if recs is None:
-        return None, None
+        return None
     nums = _numstat(rev, cwd)
     entries = []
     for status, old, path in recs:
@@ -91,14 +98,14 @@ def _numstat(rev: str, cwd: extcmd.Where) -> filetree.Numstat:
     return filetree.parse_numstat(localgit.git("diff", *localgit.DIFF_SANE, "--numstat", "-z", rev, "--", cwd=cwd))
 
 
-def _tree(entries: list[filetree.Entry], cwd: extcmd.Where) -> tuple[list[str], list[str]]:
-    """entries を (パスの一覧, 木の行) に。周辺はリポジトリのルートから引く。entries が空なら ([], [])。"""
+def _tree(entries: list[filetree.Entry], cwd: extcmd.Where) -> ChangeTree:
+    """entries を木に。周辺はリポジトリのルートから引く。"""
     if not entries:
-        return [], []
+        return ChangeTree([], [])
     top = localgit.repo_top(cwd)
     sib = siblings_for(top, [e.path for e in entries]) if top else None
-    return ([e.path for e in entries],
-            filetree.render_tree(entries, sib, root_label=os.path.basename(top) if top else "."))
+    return ChangeTree([e.path for e in entries],
+                      filetree.render_tree(entries, sib, root_label=os.path.basename(top) if top else "."))
 
 
 def new_file_rows(cwd: extcmd.Where, path: str, kind: str, frame_cmd: str = "--frame") -> list[str]:

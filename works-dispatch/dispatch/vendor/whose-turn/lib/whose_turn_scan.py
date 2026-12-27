@@ -22,6 +22,7 @@ import whose_turn_signals
 import whose_turn_tiers
 from whose_turn_open import OpenIssue, OpenPr
 from whose_turn_posts import Item, Mention
+from whose_turn_tiers import Tier
 
 NOT_SEEN = """\
 見ていないもの:
@@ -51,7 +52,7 @@ ISSUE_KINDS_NOT_SEEN = """
 class View:
     """どのリポジトリを、誰の目で、どこまで見るか（引数と gh の答えからwhose_turn_cli が決める）。"""
 
-    repo: str
+    repo: ghnode.Repo
     me: str
     now: dt.datetime
     everyone: bool = False   # --all（自分だけでなく全員分）
@@ -82,7 +83,7 @@ class Scan:
         self.issues = issues
         self.limits: list[str] = []
         self.limited: set[int] = set()  # 走査の上限に当たった PR の番号（--json の limited。判定が取りこぼしの上に立っている）
-        self.balls: dict[tuple[Optional[str], int], tuple[int, str]] = {}  # (who, pr number) -> (段, いつから)
+        self.balls: dict[tuple[Optional[str], int], tuple[Tier, str]] = {}  # (who, pr number) -> (段, いつから)
         waits, limits = fill_reactions(self._judge_prs() + self._judge_issues())
         self.limits += limits
         self._count_scope()
@@ -168,7 +169,7 @@ class Scan:
     def days(self, ts: str) -> int:
         return (self.view.now - dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))).days
 
-    def pr_rows(self, who: Optional[str]) -> list[tuple[int, str, int]]:
+    def pr_rows(self, who: Optional[str]) -> list[tuple[Tier, str, int]]:
         """(段, いつから, 番号) を段の順・古い順で。段は並びのキーで、印字はしない"""
         return sorted((t, since, n) for (w, n), (t, since) in self.balls.items() if w == who)
 

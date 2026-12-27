@@ -14,7 +14,7 @@ import re
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from ghnode import Actor
+    from ghnode import Actor, Repo
 
 # CheckRun.conclusion のうち、終わっていて赤ではないもの。CANCELLED / STALE は新しい push に打ち切られた
 # 実行で、作者が直すものではない。未知の値は赤に倒す（CI の結論は増える。知らない値を緑に倒すと、増えた
@@ -80,11 +80,11 @@ def refs(text: Optional[str]) -> list[int]:
     return list(dict.fromkeys(int(n) for n in _REF_RE.findall(clean(text))))
 
 
-def repo_refs(text: Optional[str], repo: str) -> set[int]:
-    """本文が指す自リポジトリの issue / PR の番号。`#12` と、自リポジトリの完全 URL の両方を数える。
+def repo_refs(text: Optional[str], repo: Optional[Repo]) -> set[int]:
+    """本文が指す自リポジトリの issue / PR の番号。`#12` と、自リポジトリの完全 URL の両方を数える（repo がなければ `#12` だけ）。
 
     URL は自リポジトリのものだけ——他所の URL を拾うと番号空間が重なって別物を指す
     （実測 2026-08-23・#1424: argoproj/argo-cd の issues/7673 を自分の 7673 として拾っていた）。"""
-    url = re.compile(re.escape(repo) + r"/(?:issues|pull)/(\d{1,7})(?!\d)")
     body = clean(text)
-    return {int(n) for n in _REF_RE.findall(body)} | {int(n) for n in url.findall(body)}
+    urls = re.findall(re.escape(repo.slug) + r"/(?:issues|pull)/(\d{1,7})(?!\d)", body) if repo else []
+    return {int(n) for n in [*_REF_RE.findall(body), *urls]}

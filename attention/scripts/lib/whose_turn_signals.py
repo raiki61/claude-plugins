@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Iterable, Sequence
-from typing import Optional
+from typing import Literal, Optional
 
 import ghnode
 import ghtext
@@ -22,9 +22,12 @@ import turn
 import whose_turn_posts
 from whose_turn_open import OpenPr, Pending
 
-Row = tuple[Optional[str], str, str]  # (誰のターンか, 種別, いつから)
+# 立つ信号の種別。意味と並びは入口 whose-turn.py の冒頭の docstring の〈PR のターン〉
+Signal = Literal["draft", "ci_red", "changes_requested", "review", "awaiting_review", "merge", "rerequest", "review_requested",
+                 "unrequested", "unclassified", "pending_review", "awaiting_reply", "thread_reply", "recheck", "recall", "assigned"]
+Row = tuple[Optional[str], Signal, str]  # (誰のターンか, 種別, いつから)
 Answered = tuple[Optional[str], str, bool]  # (そのターンの人, 読む発言の日時, 差分が動いたか)
-Merged = dict[Optional[str], tuple[list[str], str]]  # 誰 → (種別の並び, 最も古い日時)
+Merged = dict[Optional[str], tuple[list[Signal], str]]  # 誰 → (種別の並び, 最も古い日時)
 
 # 赤でないもの。終わって赤でないもの（lib/ghtext.py）に、実行中（PENDING と空文字）を足す——ここは
 # 「作者が今直すものがあるか」を見るので、まだ終わっていない実行は赤に数えない
@@ -164,11 +167,14 @@ class _Formal:
             return author, kind, self.last_review(lambda r: turn.by_others(pr, r.author)) or created
         if kind == "review_requested":
             return author, kind, asked or created
+        return author, kind, self._last_moved()
+
+    def _last_moved(self) -> str:
+        """誰にも頼んでいない PR の待ちの始まり。"""
         # 誰にも頼んでいない PR には待たせている相手がいない。作成日から数えると、書きかけを
         # 寝かせた期間まで「待ち」に入る（実測: #1276 は作成 21 日前・最後の push は 3 日前で、
         # 21 日と出ると放置に見える）。最後に動かした日から数えて、本当に止まった分だけ伸ばす
-        moved = whose_turn_posts.latest((self.last_event("ReadyForReviewEvent"), pr.committed_at, created)) or created
-        return author, "unrequested", moved
+        return whose_turn_posts.latest((self.last_event("ReadyForReviewEvent"), self.pr.committed_at, self.created)) or self.created
 
 
 def requested_at(pr: OpenPr, who: Optional[str]) -> Optional[str]:
@@ -277,7 +283,7 @@ def conversation_balls(pr: OpenPr) -> list[Row]:
     return rows
 
 
-def _thread_rows(kind: str, spoken: Sequence[tuple[Optional[str], str]]) -> list[Row]:
+def _thread_rows(kind: Signal, spoken: Sequence[tuple[Optional[str], str]]) -> list[Row]:
     """(ターンの人, 読む発言の日時) を人ごとにまとめた行。いつからは、その人の最も古い発言"""
     return [(who, kind, min(at for w, at in spoken if w == who)) for who in sorted({w for w, _ in spoken}, key=str)]
 
@@ -298,7 +304,7 @@ def _waiting_rows(pr: OpenPr, turns: Iterable[turn.ThreadTurn], holders: Iterabl
     return rows
 
 
-def owes_thread(kinds: Iterable[str]) -> bool:
+def owes_thread(kinds: Iterable[Signal]) -> bool:
     """未解決スレッドに返すターンが残っているか。形式上の状態（rerequest・review）と違い実際に何かを負う"""
     return any(k in ("thread_reply", "recheck") for k in kinds)
 
@@ -307,7 +313,7 @@ def merge_rows(rows: Iterable[Row]) -> Merged:
     """同じ人の行をまとめる。{誰: ([種別...], 最も古い日時)}"""
     out: Merged = {}
     for who, kind, since in rows:
-        kinds, old = out.get(who, ([], since))
+        kinds, old = out.get(who) or ([], since)
         out[who] = ([*kinds, kind], min(since, old))
     return out
 

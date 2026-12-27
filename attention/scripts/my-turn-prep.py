@@ -20,6 +20,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from kit import gitremote, localgit  # noqa: E402 — remote の URL の読みと、ローカルの git の部品（has_commit）
+from kit.localgit import Branch, Oid  # noqa: E402
 import my_turn_git  # noqa: E402 — git の呼び口
 
 for _stream in (sys.stdout, sys.stderr):
@@ -31,12 +32,11 @@ for _stream in (sys.stdout, sys.stderr):
 class PrView:
     """gh pr view の答えのうち、追いつきに使う値。"""
 
-    head_oid: str   # headRefOid
-    repo_name: str  # url の "owner/name"（base のリポジトリ）
-    head_ref: str   # headRefName
-    owner: str      # headRepositoryOwner.login
-    name: str       # headRepository.name
-    cross: bool     # isCrossRepository
+    head_oid: Oid     # headRefOid
+    repo_name: str    # url の "owner/name"（base のリポジトリ）
+    head_ref: Branch  # headRefName。読めなければ ""
+    head_repo: str    # head の在るリポジトリの "owner/name"（headRepositoryOwner.login と headRepository.name）。読めなければ ""
+    cross: bool       # isCrossRepository
 
 
 def emit(obj: Mapping[str, object], code: int) -> int:
@@ -44,7 +44,7 @@ def emit(obj: Mapping[str, object], code: int) -> int:
     return code
 
 
-def stop_obj(code: str, message: str) -> dict[str, object]:
+def stop_obj(code: my_turn_git.StopCode, message: str) -> dict[str, object]:
     return {"ok": False, "stop": code, "message": message}
 
 
@@ -72,7 +72,7 @@ def repo_of_remote(remote: str) -> str | None:
     return repo.lower() if repo else None
 
 
-def is_pr_branch(cur: str, pr: int, view: PrView) -> bool:
+def is_pr_branch(cur: Branch, pr: int, view: PrView) -> bool:
     """今のブランチ cur が PR の head のブランチか。追跡先が PR の head を指すか（gh pr checkout・/catchup が作る形:
     同じリポジトリの refs/heads/<head>、fork の URL の refs/heads/<head>、base の refs/pull/N/head）、同じリポジトリの
     PR で名前が head と同じなら、そう見る。fork の PR は名前だけでは見ない（fork の head が main のような名前で来ると、
@@ -84,8 +84,7 @@ def is_pr_branch(cur: str, pr: int, view: PrView) -> bool:
         at = repo_of_remote(remote)
         if merge == "refs/pull/%d/head" % pr and at == view.repo_name.lower():
             return True
-        if (view.head_ref and merge == "refs/heads/" + view.head_ref and view.owner and view.name
-                and at == ("%s/%s" % (view.owner, view.name)).lower()):
+        if view.head_ref and merge == "refs/heads/" + view.head_ref and view.head_repo and at == view.head_repo.lower():
             return True
     return not view.cross and bool(view.head_ref) and cur == view.head_ref
 
@@ -98,7 +97,7 @@ def sync(pr: int) -> dict[str, object]:
     設定のないブランチでも、追跡先が PR の head と別の所を指していても、行き先を PR の先頭に決めるため。"""
     view = _sync_pr_view(pr)
     head_oid = view.head_oid
-    old = my_turn_git.must_git("rev-parse", "HEAD").strip()
+    old = Oid(my_turn_git.must_git("rev-parse", "HEAD").strip())
     if old == head_oid:
         return {"ok": True, "synced": False, "head": old}
     cur = _sync_require_pr_branch(pr, view)
@@ -140,9 +139,9 @@ def _parse_pr_view(out: str) -> PrView | None:
     m = re.match(r"https?://[^/]+/([^/]+/[^/]+)/pull/\d+", url) if isinstance(url, str) else None
     if not (isinstance(head_oid, str) and head_oid and m):
         return None
-    return PrView(head_oid=head_oid, repo_name=m.group(1), head_ref=str(info.get("headRefName") or ""),
-                  owner=_field(info.get("headRepositoryOwner"), "login"), name=_field(info.get("headRepository"), "name"),
-                  cross=bool(info.get("isCrossRepository")))
+    owner, name = _field(info.get("headRepositoryOwner"), "login"), _field(info.get("headRepository"), "name")
+    return PrView(head_oid=Oid(head_oid), repo_name=m.group(1), head_ref=Branch(str(info.get("headRefName") or "")),
+                  head_repo="%s/%s" % (owner, name) if owner and name else "", cross=bool(info.get("isCrossRepository")))
 
 
 def _field(node: object, key: str) -> str:
@@ -151,10 +150,10 @@ def _field(node: object, key: str) -> str:
     return str(value or "")
 
 
-def _sync_require_pr_branch(pr: int, view: PrView) -> str:
+def _sync_require_pr_branch(pr: int, view: PrView) -> Branch:
     """今のブランチが PR のブランチでなければ Stop。PR のブランチなら、その名前を返す。"""
-    rc, cur = my_turn_git.git("symbolic-ref", "--short", "-q", "HEAD")
-    cur = cur.strip() if rc == 0 else ""
+    rc, out = my_turn_git.git("symbolic-ref", "--short", "-q", "HEAD")
+    cur = Branch(out.strip() if rc == 0 else "")
     if not cur or not is_pr_branch(cur, pr, view):
         where = "ブランチ %s" % cur if cur else "detached HEAD"
         raise my_turn_git.Stop("not-pr-branch", "ローカルは %s で、PR #%s のブランチ（%s）ではありません。/catchup %s で PR のブランチへ切り替えてから呼び直してください"
@@ -162,7 +161,7 @@ def _sync_require_pr_branch(pr: int, view: PrView) -> str:
     return cur
 
 
-def _sync_fetch_head(pr: int, head_oid: str, repo_name: str) -> None:
+def _sync_fetch_head(pr: int, head_oid: Oid, repo_name: str) -> None:
     """PR の先頭の commit がローカルになければ fetch する。それでもなければ Stop。"""
     if localgit.has_commit(head_oid):
         return
@@ -173,7 +172,7 @@ def _sync_fetch_head(pr: int, head_oid: str, repo_name: str) -> None:
                    % (head_oid[:7], remote, remote))
 
 
-def _sync_require_fast_forward(old: str, head_oid: str, cur: str) -> None:
+def _sync_require_fast_forward(old: Oid, head_oid: Oid, cur: Branch) -> None:
     """ローカルの先頭が PR の先頭の祖先でなければ Stop（先に進んでいる・分かれている）。"""
     if my_turn_git.git("merge-base", "--is-ancestor", old, head_oid)[0] == 0:
         return

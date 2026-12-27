@@ -27,6 +27,7 @@ import catchup_since
 import catchup_text
 import catchup_threads
 import ghnode
+from kit.localgit import Oid
 from typed_fakes import swap
 
 
@@ -122,7 +123,7 @@ def _split_words() -> str:
 def _tails_by_existence() -> str:
     """末尾の材料は有れば出す——地図は PR なら常に（自分の PR でも）、指摘は人が入っている未解決
     スレッドが有れば、CI は赤が有れば。焦点はその 1 つに絞り、無くても出す。issue には無い。"""
-    tails = [catchup_item.pick_tails(*a) for a in (
+    asked: tuple[tuple[bool, set[catchup_text.Focus], bool, bool], ...] = (
         (True, set(), False, False),        # 自分の PR に材料が無くても地図は出る
         (True, set(), True, True),          # 指摘と赤が有れば全部
         (True, set(), True, False),         # 指摘だけ有る（CI と取り違えない）
@@ -132,7 +133,8 @@ def _tails_by_existence() -> str:
         (True, {"map"}, True, True),        # 焦点は、有る材料も落とす
         (False, set(), True, True),         # issue には何も無い
         (False, {"map"}, False, False),
-    )]
+    )
+    tails = [catchup_item.pick_tails(*a) for a in asked]
     want = [(True, False, False), (True, True, True), (True, True, False), (True, False, True),
             (False, True, False), (True, False, True), (True, False, False),
             (False, False, False), (False, False, False)]
@@ -211,12 +213,12 @@ def _thread_speaker_and_mentions() -> str:
     他の人同士のスレッドを「私が最後に発言している」と言わない。空行で終わる引用だけの発言も全文を出す。自分の PR で私がまだ入っていない指摘も 1 行目の理由に数える。削除された行への指摘は、場所の
     行番号が base の版だと添える。"""
     called = pr(comments=conn([comment(T1, "other", "@Me ここを見てください")]))
-    ev, _, _ = catchup_events.collect_events(called, ME, "")
+    ev, _, _ = catchup_events.collect_events(called, ME)
     ask = catchup_judge.find_ask(ev, called, ME, None, False)
     others = pr(reviewThreads=conn([thread("app/b.py", False, comment(T1, "bob", "なぜ？"), comment(T2, "alice", "理由は…"))]))
     alert = "> [!NOTE]\n> fix this\n\n"
     quoted = pr(reviewThreads=conn([thread("app/q.py", False, comment(T1, ME, "q"), comment(T2, "other", alert))]))
-    ev2, _, _ = catchup_events.collect_events(quoted, ME, "")
+    ev2, _, _ = catchup_events.collect_events(quoted, ME)
     ask2 = catchup_judge.find_ask(ev2, quoted, ME, None, False)
     own = pr(author=user(ME), reviewThreads=conn([
         thread("app/a.py", False, comment(T1, "rev", "A"), comment(T3, ME, "直した")),
@@ -244,12 +246,12 @@ def _asks_picked() -> dict[str, bool]:
     judge, events = catchup_judge, catchup_events
     rev_then_me = pr(author=user(ME), comments=conn([comment(T2, ME, "明日見ます")]),
                      reviewThreads=conn([thread("app/a.py", False, comment(T1, "rev", "ここは？"))]))
-    ev, _, _ = events.collect_events(rev_then_me, ME, "")
+    ev, _, _ = events.collect_events(rev_then_me, ME)
     fresh = judge.find_ask(ev, rev_then_me, ME, None, True)
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"))]))
     done = pr(reviewThreads=conn([thread("app/c.py", True, comment(T1, "rev", "@me 名前を変えて"))]))
-    ev_done, _, _ = events.collect_events(done, ME, "")
+    ev_done, _, _ = events.collect_events(done, ME)
     return {
         "ask_not_before_my_word": judge.find_ask(ev, rev_then_me, ME, events.ts(T2), True) is None,
         "ask_unaddressed": fresh is not None and fresh.unaddressed,
@@ -314,13 +316,13 @@ def _ask_conditions_and_side_threads() -> str:
 
 def _anchor_key(ev: Sequence[catchup_events.Moment]) -> str:
     """自分の最後の痕跡の種類"""
-    anchor, _ = catchup_events.find_anchor(ev, ME)
+    anchor = catchup_events.find_anchor(ev, ME)
     assert anchor
-    return anchor.key
+    return anchor.moment.key
 
 
 def _reasons(node: catchup_node.Node) -> tuple[list[str], Optional[catchup_judge.Ask], Optional[catchup_events.Moment], bool]:
-    ev, _, _ = catchup_events.collect_events(node, ME, "")
+    ev, _, _ = catchup_events.collect_events(node, ME)
     return catchup_judge.turn_reasons(node, ME, ev, ())
 
 
@@ -378,7 +380,7 @@ def _handed_pr_reasons_and_thread_order() -> str:
     two = pr(author=user(ME), reviewThreads=conn([
         thread("app/a.py", False, comment(T1, ME, "ここを見て"), comment(T2, "bob", "直しました")),
         thread("app/c.py", False, comment(T3, "carol", "これは？"))]))
-    ev2, _, _ = catchup_events.collect_events(two, ME, "")
+    ev2, _, _ = catchup_events.collect_events(two, ME)
     ask2 = catchup_judge.find_ask(ev2, two, ME, None, True)
     # HTML の差分も、diff.renames=copies の複写先を元との差にしない（端末の枠と同じく新規の中身を出す）
     copy_diff = _copy_diff()
@@ -406,14 +408,14 @@ def _assignee_thread_and_push_attribution() -> str:
                reviewThreads=conn([thread("app/h.py", False, comment(T1, "bob", "作者に聞きたい。これは要る？"))]))
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 comments=conn([comment(T1, ME, "bob に渡します"), comment(T2, "rev", "rebase して")]))
-    ev, _, _ = catchup_events.collect_events(handed, ME, "")
+    ev, _, _ = catchup_events.collect_events(handed, ME)
     _, ask, spoke, own = catchup_judge.turn_reasons(handed, ME, ev, ())
     rebased = commit(T3, "ccc", "自分の直し", login=ME, committer="bob")
     ui = commit(T3, "ddd", "提案を取り込む", login=ME, committer="web-flow")
     ev2, _, _ = catchup_events.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "直しました"),
                                                                           comment(T2, "rev", "まだ赤い")]),
-                                          allCommits=conn([rebased])), ME, "")
-    ev3, _, _ = catchup_events.collect_events(pr(author=user(ME), allCommits=conn([ui])), ME, "")
+                                          allCommits=conn([rebased])), ME)
+    ev3, _, _ = catchup_events.collect_events(pr(author=user(ME), allCommits=conn([ui])), ME)
     want = {
         "assignee_thread_mine": [th.my_turn for th in catchup_judge.unresolved_threads(asked, ME)] == [True]
         and "自分は入っていない" not in catchup_threads.render_threads(asked, ME, lambda p: None),
@@ -437,12 +439,12 @@ def _issue_asks_and_assignee_thread_turns() -> str:
         return [th.my_turn for th in unresolved(node)]
 
     def ask_of(node: catchup_node.Node) -> Optional[catchup_judge.Ask]:
-        ev, _, _ = catchup_events.collect_events(node, ME, "")
+        ev, _, _ = catchup_events.collect_events(node, ME)
         return catchup_judge.turn_reasons(node, ME, ev, ())[1]
     said = conn([comment(T1, "bob", "着手します。#12 で直す")])
     rebased = commit(T3, "eee", "typo fix", login="bob", committer=ME)
     ev, _, _ = catchup_events.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "見ます")]),
-                                         allCommits=conn([rebased])), ME, "")
+                                         allCommits=conn([rebased])), ME)
     want = {
         "handed_issue_no_ask": ask_of(issue(author=user(ME), assignees=conn([user("bob")]), comments=said)) is None,
         "own_issue_ask": ask_of(issue(author=user(ME), comments=said)) is not None,
@@ -503,14 +505,14 @@ def _bot_assignee_issue_and_head_lines() -> str:
     login に結び付かない作者の commit を私が rebase して push したら、「私の commit かもしれない」に挙げない。変わった file は path 順。
     PR の head の file の行は改行でだけ分ける。"""
     def ask_of(node: catchup_node.Node) -> Optional[catchup_judge.Ask]:
-        ev, _, _ = catchup_events.collect_events(node, ME, "")
+        ev, _, _ = catchup_events.collect_events(node, ME)
         return catchup_judge.turn_reasons(node, ME, ev, ())[1]
     said = conn([comment(T1, "bob", "これも要る。見てもらえる？")])
     rebased = commit(T3, "eee", "typo fix", name="Bob Corp", email="bob@corp.invalid", committer=ME)
-    _, _, unlinked = catchup_events.collect_events(pr(author=user(ME), allCommits=conn([rebased])), ME, "")
-    with (swap(catchup_fetch, catchup_fetch.local_checkout)(lambda owner, name: None),
+    _, _, unlinked = catchup_events.collect_events(pr(author=user(ME), allCommits=conn([rebased])), ME)
+    with (swap(catchup_fetch, catchup_fetch.local_checkout)(lambda repo: None),
           swap(catchup_fetch, catchup_fetch.gh_try)(lambda *_args: "a\n\x0c\nb\u2028c\nd\n")):
-        head = catchup_fetch.head_reader("o", "r", "abc")("m.el")
+        head = catchup_fetch.head_reader(ghnode.Repo("o", "r"), Oid("abc"))("m.el")
     want = {
         # head の file の行は git・GitHub と同じく改行でだけ数える（改ページや U+2028 で分けると後ろの行番号がずれる）
         "head_lines_by_newline": head == ["a", "\x0c", "b\u2028c", "d"],
@@ -531,7 +533,7 @@ def _owed_thread_stays_in_ask() -> str:
     owed = thread("app/b.py", False, comment(T1, ME, "これでどう？"), comment(T2, "rev", "まだ足りない"))
     other = thread("app/a.py", False, comment(T1, "rev", "ここは？"), comment(T3, ME, "直した"))
     node = pr(author=user(ME), reviewThreads=conn([owed, other]))
-    ev, _, _ = catchup_events.collect_events(node, ME, "")
+    ev, _, _ = catchup_events.collect_events(node, ME)
     ask = catchup_judge.find_ask(ev, node, ME, catchup_events.ts(T3), True)
     want = {
         "owed_thread_kept": ask is not None and ask.said.t == catchup_events.ts(T2) and ask.said.who == "rev" and not ask.unaddressed,

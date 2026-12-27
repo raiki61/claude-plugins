@@ -6,7 +6,7 @@ import json
 import os
 import re
 import unittest
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Optional, TYPE_CHECKING
 
 import catchup_case_fixtures
@@ -717,7 +717,7 @@ class Json(unittest.TestCase):
             os.unlink(path)
 
 
-Kinds = dict[Optional[str], str]   # 人ごとの、ターンの種別
+Kinds = Mapping[Optional[str], str]   # 人ごとの、ターンの種別
 
 
 class AgreesWithCatchup(unittest.TestCase):

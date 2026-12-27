@@ -10,8 +10,10 @@ import os
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Optional
 
-from kit import localgit
+from kit import extcmd, localgit
 import ghnode
+from ghnode import Repo
+import changemap
 import people
 import catchup_html
 import pagefile
@@ -33,7 +35,8 @@ from catchup_since import Since
 from catchup_text import Report
 
 if TYPE_CHECKING:
-    from catchup_pagetypes import CiFailure, Head, Links, Page, PageEvent, PageThread, Status, Turn, View
+    from catchup_pagetypes import (AnchorKind, CiFailure, Head, Links, Page, PageEvent, PageKind, PageThread, Status, StatusKey,
+                                   Tone, Turn, View, ViewId)
 
 
 # 端末の報告（AI が読む文字の入力データ）と同じ取得から、雛形（attention/templates/catchup.html）が描く構造を組む。
@@ -41,7 +44,7 @@ if TYPE_CHECKING:
 # 来て、catchup_html が 2 つを雛形に流し込む。形の正本は catchup_html.py の見本（SAMPLE_DATA）と仕様のセクション 5。
 
 
-def page_base(kind: str, page: str, repo: str, head: Head) -> Page:
+def page_base(kind: PageKind, page: str, repo: str, head: Head) -> Page:
     return {"schema": catchup_html.SCHEMA, "kind": kind, "page": page, "repo": repo,
             "generated": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
             "head": head, "anchor": "", "anchor_label": "", "mine": None, "events": [], "status": [],
@@ -65,11 +68,11 @@ def page_turn(node: Node, me: str, reasons: list[str]) -> Turn:
     return {"kind": "mine", "label": "自分の番", "reasons": reasons, "detail": ""}
 
 
-APPROVAL_TONE = {"APPROVED": "ok", "REVIEW_REQUIRED": "warn", "CHANGES_REQUESTED": "warn"}
-MERGE_TONE = {"MERGEABLE": "ok", "CONFLICTING": "bad"}
+APPROVAL_TONE: dict[str, Tone] = {"APPROVED": "ok", "REVIEW_REQUIRED": "warn", "CHANGES_REQUESTED": "warn"}
+MERGE_TONE: dict[str, Tone] = {"MERGEABLE": "ok", "CONFLICTING": "bad"}
 
 
-def _status_row(key: str, label: str, value: str, tone: str) -> Status:
+def _status_row(key: StatusKey, label: str, value: str, tone: Tone) -> Status:
     return {"key": key, "label": label, "value": value, "tone": tone}
 
 
@@ -139,24 +142,24 @@ def _thread_excerpt(th: ghnode.Thread, f: Optional[DiffFile], read_lines: Option
     return catchup_html.context_excerpt(th.path, read_lines(th.path), th.line)
 
 
-def since_diff_text(owner: str, name: str, node: PullRequest, since: Optional[Since]) -> Optional[str]:
+def since_diff_text(repo: Repo, node: PullRequest, since: Optional[Since]) -> Optional[str]:
     """私の痕跡以降に作者側が触った file の差分（基準の commit から head まで）。ローカルに commit が有れば git、
     なければ GitHub の compare。取り込み（merge）が挟まると base 側の変更がその file に混ざりうる。"""
-    if not since or not since.files:
+    if not since or not since.files or not since.base:
         return None
     base, head = since.base, node.ends.head
     paths = [p for _, p in since.files]
-    top = catchup_fetch.local_range(owner, name, base, head)
+    top = catchup_fetch.local_range(repo, base, head)
     if top:
         return catchup_fetch.plain_diff(f"{base}..{head}", top, paths)
-    text = catchup_fetch.gh_try("api", "-H", "Accept: application/vnd.github.diff", f"repos/{owner}/{name}/compare/{base}...{head}")
+    text = catchup_fetch.gh_try("api", "-H", "Accept: application/vnd.github.diff", f"repos/{repo.slug}/compare/{base}...{head}")
     return catchup_html.filter_diff(text, paths) if text else None
 
 
-def pr_views(owner: str, name: str, node: PullRequest, since: Optional[Since]) -> tuple[list[View], Optional[set[str]]]:
+def pr_views(repo: Repo, node: PullRequest, since: Optional[Since]) -> tuple[list[View], Optional[set[str]]]:
     """変更のセクションの見え方: 前回から（私の痕跡以降）と PR 全体。戻り値は (見え方の並び, 前回から変わった file の集合)。"""
-    text = _whole_diff_text(owner, name, node)
-    since_text = since_diff_text(owner, name, node, since)
+    text = _whole_diff_text(repo, node)
+    since_text = since_diff_text(repo, node, since)
     since_paths = [p for _, p in since.files] if since and since_text else []
     views = []
     if since and since_text and len(since_text) <= catchup_map.MAP_DIFF_CAP:
@@ -167,13 +170,13 @@ def pr_views(owner: str, name: str, node: PullRequest, since: Optional[Since]) -
     return views, ({p for _, p in since.files} if since and since.placed else None)
 
 
-def _whole_diff_text(owner: str, name: str, node: PullRequest) -> Optional[str]:
+def _whole_diff_text(repo: Repo, node: PullRequest) -> Optional[str]:
     """PR 全体の差分。GitHub の Files changed と同じ base...head の文脈 3 行（ローカルに commit が有れば git、なければ
     gh pr diff）。取れなければ None。"""
     base, head = node.ends
-    top = catchup_fetch.local_range(owner, name, base, head)
+    top = catchup_fetch.local_range(repo, base, head)
     text = catchup_fetch.plain_diff(f"{base}...{head}", top) if top else None
-    return text if text is not None else catchup_fetch.gh_pr_diff(owner, name, node.number)
+    return text if text is not None else catchup_fetch.gh_pr_diff(repo, node.number)
 
 
 def _since_view(node: PullRequest, since: Since, text: str, n_files: int) -> View:
@@ -223,7 +226,10 @@ def page_unseen(r: Report, ask: Optional[Ask], has_threads: bool, more_threads: 
     return out
 
 
-def page_item(r: Report, owner: str, name: str, *, failures: Sequence[catchup_threads.Failure] = (), ci_more: int = 0,
+ANCHOR_LABELS: dict[AnchorKind, str] = {"mine": "前回から", "handover": "渡されてから", "created": "作られてから", "": ""}
+
+
+def page_item(r: Report, repo: Repo, *, failures: Sequence[catchup_threads.Failure] = (), ci_more: int = 0,
               read_lines: Optional[ReadLines] = None, local_text: str = "") -> Page:
     """PR / issue の入力データ。failures と ci_more は ci_failures の戻り値（取っていなければ空）。"""
     node, me = r.node, r.me
@@ -231,19 +237,20 @@ def page_item(r: Report, owner: str, name: str, *, failures: Sequence[catchup_th
     red, running, green = catchup_judge.check_state(node)
     reasons, ask, _, _ = catchup_judge.turn_reasons(node, me, r.ev, red)
     head = _item_head(node, me, r.ev, reasons)
-    page = page_base(head["kind"], f"{owner}-{name}/{node.number}", f"{owner}/{name}", head)  # 時刻は、差分を取る前の物
-    views, since_paths = pr_views(owner, name, pr, r.since) if pr and r.tails.map else ([], None)
+    page = page_base(head["kind"], f"{repo.owner}-{repo.name}/{node.number}", repo.slug, head)  # 時刻は、差分を取る前の物
+    views, since_paths = pr_views(repo, pr, r.since) if pr and r.tails.map else ([], None)
     threads = catchup_judge.unresolved_threads(node, me) if r.tails.threads else []
     shown = threads if r.full else threads[:catchup_threads.THREAD_CAP]
+    anchor: AnchorKind = r.anchor.kind if r.anchor else "created"
     page.update({
-        "anchor": r.anchor_kind,
-        "anchor_label": {"mine": "前回から", "handover": "渡されてから"}.get(r.anchor_kind, "作られてから"),
-        "mine": page_event(r.anchor, me) if r.anchor else None,
+        "anchor": anchor,
+        "anchor_label": ANCHOR_LABELS[anchor],
+        "mine": page_event(r.anchor.moment, me) if r.anchor else None,
         "events": [page_event(e, me) for e in r.ev if e.t > r.anchor_t],
         "status": page_status(node, me, red, running, green),
         "links": _item_links(r),
         "views": views,
-        "scale": catchup_map.scale_text(pr, owner, name) if pr and r.tails.map else "",
+        "scale": catchup_map.scale_text(pr, repo) if pr and r.tails.map else "",
         "threads": page_threads(shown, node.url, _whole_files(views), read_lines, since_paths),
         "ci": [_ci_failure(f) for f in failures],
         "local": local_text,
@@ -284,12 +291,12 @@ def _whole_files(views: Iterable[View]) -> dict[str, DiffFile]:
     return {f.path: f for f in catchup_html.parse_diff(whole["text"])} if whole else {}
 
 
-def files_view(vid: str, label: str, text: str, note: str = "") -> View:
+def files_view(vid: ViewId, label: str, text: str, note: str = "") -> View:
     """差分 1 つの面。見出しは「<label>（<file の数> files）」"""
     return catchup_html.view(vid, f"{label}（{len(catchup_html.parse_diff(text))} files）", text, note=note)
 
 
-def page_commit(oid: str, cwd: Optional[str] = None) -> Page:
+def page_commit(oid: localgit.Oid, cwd: extcmd.Where = None) -> Page:
     rev = localgit.commit_range(oid, cwd)
     short, author, date, subject = ((localgit.git("show", "-s", "--format=%h%n%an%n%ad%n%s", "--date=short", oid,
                                                    cwd=cwd) or "").split("\n") + ["", "", "", ""])[:4]
@@ -302,7 +309,7 @@ def page_commit(oid: str, cwd: Optional[str] = None) -> Page:
     return page
 
 
-def page_range(rev: str, cwd: Optional[str] = None) -> Page:
+def page_range(rev: localgit.Range, cwd: extcmd.Where = None) -> Page:
     a, b = rev.split("..", 1)
     sa, sb = a[:7], b[:7]
     n = len([ln for ln in (localgit.git("log", "--format=%h", rev, cwd=cwd) or "").splitlines() if ln.strip()])
@@ -315,7 +322,7 @@ def page_range(rev: str, cwd: Optional[str] = None) -> Page:
     return page
 
 
-def page_local(cwd: Optional[str] = None, pre_lines: Iterable[str] = ()) -> Page:
+def page_local(cwd: extcmd.Where = None, pre_lines: Iterable[str] = ()) -> Page:
     """PR も番号もないブランチ。未コミットの変更（追跡している file）と、既定ブランチより先の commit の差。
     pre_lines はブランチ名で切り替えた行で、ローカルのセクションの前に置く（PR の page_item と同じ並び）。"""
     cwd = cwd or localgit.repo_top() or os.getcwd()
@@ -334,7 +341,8 @@ def page_local(cwd: Optional[str] = None, pre_lines: Iterable[str] = ()) -> Page
     if ahead:
         views.append(files_view("ahead", f"{base} より先", ahead))
     page["views"] = views
-    page["local"] = "\n".join([ln.strip() for ln in pre_lines] + [catchup_local.render_local(why="this で呼んだので出す", cwd=cwd)])
+    local = catchup_local.render_local(changemap.working_tree(cwd), why="this で呼んだので出す", cwd=cwd)
+    page["local"] = "\n".join([ln.strip() for ln in pre_lines] + [local])
     page["unseen"] = ["GitHub の PR / issue（今のブランチに PR がなく、名前にも番号がない。番号か URL を渡せば出る）",
                       "他のブランチ・他の worktree の状態"]
     return page

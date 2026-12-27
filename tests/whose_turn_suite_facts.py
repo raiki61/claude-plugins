@@ -7,6 +7,7 @@ from gh_answers import bot, requests, Review, user
 from whose_turn_suite_fixtures import (
     assigned, checks, comment, conn, full_history, Head, issue, pr, PrAnswer, requested, review, rollup, T0, T1, T2, T3, thread, tiers,
 )
+import ghnode
 import whose_turn_facts
 import whose_turn_open
 import whose_turn_posts
@@ -399,8 +400,8 @@ class PrFacts(unittest.TestCase):
             updatedAt=T1,
             reviewThreads=conn(thread(comment(user("bob"), T2, "#7 の話"))),
         )
-        self.assertNotEqual(whose_turn_facts.stale_reference_facts(other, {7: dest}, ""), [])  # 別の PR からなら数える
-        self.assertEqual(whose_turn_facts.stale_reference_facts(p, {7: dest}, ""), [])
+        self.assertNotEqual(whose_turn_facts.stale_reference_facts(other, {7: dest}, None), [])  # 別の PR からなら数える
+        self.assertEqual(whose_turn_facts.stale_reference_facts(p, {7: dest}, None), [])
         # 自分の番号が行き先の一覧に在っても、事実の行は行き先を渡さないときと同じ
         self.assertEqual(whose_turn_facts.pr_facts(p, "bob", {7: dest}), whose_turn_facts.pr_facts(p, "bob"))
 
@@ -496,18 +497,18 @@ class Pending(unittest.TestCase):
 
 
 class References(unittest.TestCase):
-    REPO = "example-org/example-app"
+    REPO = ghnode.Repo("example-org", "example-app")
 
     def test_bare_number_and_own_url_are_picked_up(self) -> None:
         self.assertEqual(whose_turn_posts.issue_refs("#1466 を立てました", self.REPO), {1466})
         self.assertEqual(
             whose_turn_posts.issue_refs(
-                f"https://github.com/{self.REPO}/issues/1466 を参照", self.REPO
+                f"https://github.com/{self.REPO.slug}/issues/1466 を参照", self.REPO
             ),
             {1466},
         )
         self.assertEqual(
-            whose_turn_posts.issue_refs(f"https://github.com/{self.REPO}/pull/12", self.REPO), {12}
+            whose_turn_posts.issue_refs(f"https://github.com/{self.REPO.slug}/pull/12", self.REPO), {12}
         )
 
     def test_another_repositorys_url_is_not_ours(self) -> None:

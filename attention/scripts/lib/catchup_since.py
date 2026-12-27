@@ -10,9 +10,11 @@ import concurrent.futures
 import dataclasses
 import datetime as dt
 from collections.abc import Callable, Iterable, Sequence
-from typing import Optional
+from typing import Literal, NamedTuple, Optional
 
 from kit import localgit
+from kit.localgit import Oid
+from ghnode import Repo
 import catchup_fetch
 import catchup_events
 import catchup_judge
@@ -28,11 +30,12 @@ class Since:
     """「私の痕跡以降に変わった file」の入力データ。"""
 
     window: tuple[int, int]         # 取った commit の数と総数
-    base: str = ""                  # 基準の commit。置けなければ ""
+    base: Optional[Oid] = None      # 基準の commit。取った窓に置けなければ None
     approx: bool = False            # 基準を commit の日付で置いた近似か
-    rewritten: bool = False         # 基準が今の head の履歴にない（履歴が書き換えられた）
-    outside: bool = False           # 基準が取った commit の窓より前（書き換えかは分からない）
-    authored: Sequence[str] = ()    # 基準より後の、作者側の commit（古い→新しい）
+    # 基準を今の head の履歴に置けなかった訳。rewritten は、履歴が書き換えられた。outside は、取った commit の窓より前（書き換えかは
+    # 分からない）。置けたら None
+    unplaced: Optional[Literal["rewritten", "outside"]] = None
+    authored: Sequence[Oid] = ()    # 基準より後の、作者側の commit（古い→新しい）
     merges: int = 0                 # 基準より後の取り込みの数
     skipped: int = 0                # file を取らなかった古い方の commit の数
     files: Sequence[tuple[str, str]] = ()
@@ -42,7 +45,7 @@ class Since:
     @property
     def placed(self) -> bool:
         """基準を今の head の履歴に置けたか。偽なら、変わった file は分からない"""
-        return not (self.outside or self.rewritten)
+        return self.unplaced is None
 
 
 # どれも機械は事実だけ出す。取り込み先が既定ブランチでないこと、そのブランチに開いている PR、GitHub が
@@ -102,7 +105,7 @@ def suggested_line(node: PullRequest) -> str:
     return "  依頼先の候補（GitHub の提案" + ("。決めるのは自分" if node.suggested else "") + "）: " + suggested_names(node)
 
 
-def since_base(oid: Optional[str], at: dt.datetime, commits: Iterable[Commit]) -> Optional[tuple[str, bool]]:
+def since_base(oid: Optional[Oid], at: dt.datetime, commits: Iterable[Commit]) -> Optional[tuple[Oid, bool]]:
     """「私の痕跡以降」の基準の commit。(oid, 近似か) か None。痕跡が commit を指していれば（レビュー・
     スレッドの最初の発言・push）それ（oid）を厳密に使う。本文コメントとスレッドへの返信には commit がないので、
     その時刻 at 以前の最新の commit で置く（近似。rebase や merge で前後していればずれる）。発言が取った
@@ -113,17 +116,23 @@ def since_base(oid: Optional[str], at: dt.datetime, commits: Iterable[Commit]) -
     return (before[-1].oid, True) if before else None
 
 
-def since_commits(commits: Sequence[Commit], base_oid: str) -> tuple[list[str], int, bool]:
-    """基準より後ろの commit を commits の並び（古い→新しい）で切る。戻り値は (作者側の oid の列,
-    取り込みの数, 基準が commits にないか)。parents が 2 つ以上の commit は取り込み（base の merge 等）で、
+class After(NamedTuple):
+    """基準より後ろの commit。"""
+
+    authored: list[Oid]  # 作者側の commit（古い→新しい）
+    merges: int          # 取り込みの数
+
+
+def since_commits(commits: Sequence[Commit], base_oid: Oid) -> Optional[After]:
+    """基準より後ろの commit を commits の並び（古い→新しい）で切る。基準が commits になければ None。parents が 2 つ以上の commit は取り込み（base の merge 等）で、
     file を取ると base 側の変更が全部混ざるので数だけ数える。基準がないのは、履歴が書き換えられた
     （rebase / amend）か、窓（last:100）より古いか——どちらかは呼び手が総数で見分ける。"""
     idx = next((i for i, c in enumerate(commits) if c.oid == base_oid), None)
     if idx is None:
-        return [], 0, True
+        return None
     after = commits[idx + 1:]
     authored = [c.oid for c in after if c.parents < 2]
-    return authored, len(after) - len(authored), False
+    return After(authored, len(after) - len(authored))
 
 
 def latest_status(rows: Iterable[tuple[str, str]]) -> Files:
@@ -133,10 +142,10 @@ def latest_status(rows: Iterable[tuple[str, str]]) -> Files:
     return sorted(((st, path) for path, st in files.items()), key=lambda r: r[1])
 
 
-def since_files_git(owner: str, name: str, base: str, head: str) -> Optional[Files]:
+def since_files_git(repo: Repo, base: Oid, head: Oid) -> Optional[Files]:
     """経路 1（ローカル）。基準と head の commit を持っていれば、作者側の commit（first-parent の非 merge）が
     触った file を git log 1 回で。持っていなければ None（gh 経路へ）。"""
-    top = catchup_fetch.local_range(owner, name, base, head)
+    top = catchup_fetch.local_range(repo, base, head)
     if not top:
         return None
     out = localgit.git("-c", "core.quotePath=false", "log", "--first-parent", "--no-merges",
@@ -153,7 +162,7 @@ def gh_file_rows(text: str) -> Files:
             for r in (row.split("\t") for row in text.splitlines() if "\t" in row)]
 
 
-def since_files_gh(oids: Sequence[str], get: Callable[[str], Optional[str]]) -> tuple[Files, bool, int]:
+def since_files_gh(oids: Sequence[Oid], get: Callable[[Oid], Optional[str]]) -> tuple[Files, bool, int]:
     """経路 2（gh）。commit ごとに get(sha)（gh api commits/{sha} の TSV。取れなければ None）を並列で呼び、
     file を合成する。戻り値は ([(status, path)], 300 件で切れた commit が有るか, 取れなかった commit の数)。
     oids は古い→新しい。"""
@@ -171,8 +180,8 @@ def since_files_gh(oids: Sequence[str], get: Callable[[str], Optional[str]]) -> 
     return latest_status(rows), cap300, failed
 
 
-def collect_since(node: PullRequest, anchor: Moment, get_git: Callable[[str, str], Optional[Files]],
-                  get_gh: Callable[[str], Optional[str]]) -> Optional[Since]:
+def collect_since(node: PullRequest, anchor: Moment, get_git: Callable[[Oid, Oid], Optional[Files]],
+                  get_gh: Callable[[Oid], Optional[str]]) -> Optional[Since]:
     """「私の痕跡以降に変わった file」の入力データ。anchor は私の痕跡（find_anchor の mine）。get_git(base, head)
     はローカルの経路（なければ None）、get_gh(sha) は gh の経路（1 commit の TSV か None）——検査で差し替える口。
     基準を置けなければ None。"""
@@ -183,13 +192,14 @@ def collect_since(node: PullRequest, anchor: Moment, get_git: Callable[[str, str
     if not found:
         # 切れていなければ、発言が最初の commit より前——全 file が対象で、入力データとして役に立たない。切れていれば、窓の中に
         # 基準を置けないだけで、古い側に有るかは取っていない
-        return Since(window, outside=True) if truncated else None
+        return Since(window, unplaced="outside") if truncated else None
     base, approx = found
-    authored, merges, missing = since_commits(commits, base)
-    if missing:
+    after = since_commits(commits, base)
+    if after is None:
         # 窓が切れていれば「取っていない」と「書き換え」を見分けられない。切れていなければ書き換え
-        return Since(window, base, approx, outside=truncated, rewritten=not truncated)
-    since = Since(window, base, approx, authored=authored, merges=merges)
+        return Since(window, base, approx, unplaced="outside" if truncated else "rewritten")
+    authored = after.authored
+    since = Since(window, base, approx, authored=authored, merges=after.merges)
     if not authored:
         return since
     files = get_git(base, node.ends.head)
@@ -220,11 +230,12 @@ def render_since(since: Since) -> list[str]:
 
 def _unplaced_line(since: Since) -> str:
     """基準を置けない訳の行。"""
-    if since.rewritten:
-        return (f"  基準の commit {since.base[:7]} は今の head の履歴にない（履歴が書き換えられた）。"
+    base = since.base[:7] if since.base else ""
+    if since.unplaced == "rewritten":
+        return (f"  基準の commit {base} は今の head の履歴にない（履歴が書き換えられた）。"
                 "git range-diff で見る")
     got, total = since.window
-    return (f"  基準（{since.base[:7] or '自分の痕跡の時点'}）は取った新しい {got} 本より前（commit {total} 本中）。"
+    return (f"  基準（{base or '自分の痕跡の時点'}）は取った新しい {got} 本より前（commit {total} 本中）。"
             "履歴の書き換えかどうかは分からず、古い方の commit は見ていない")
 
 
@@ -242,11 +253,11 @@ def since_unseen(since: Since) -> list[str]:
     return out
 
 
-def fetch_stacked(owner: str, name: str, node: PullRequest) -> Optional[tuple[catchup_node.StackedPr, ...]]:
+def fetch_stacked(repo: Repo, node: PullRequest) -> Optional[tuple[catchup_node.StackedPr, ...]]:
     """このブランチを base にする open PR（積まれている先）。fork の PR と既定ブランチ自身では探さない——
     fork のブランチは base リポジトリの --base になく、既定ブランチを base にする PR は全部になる。gh が失敗すれば None（「積まれた PR はない」の () と分ける）。"""
-    if catchup_fetch.fork_of(node, owner, name) is not None or node.head_ref == node.default_branch:
+    if catchup_fetch.fork_of(node, repo) is not None or node.head_ref == node.default_branch:
         return ()
-    got = catchup_fetch.gh_try("pr", "list", "-R", f"{owner}/{name}", "--base", node.head_ref,
+    got = catchup_fetch.gh_try("pr", "list", "-R", repo.slug, "--base", node.head_ref,
                  "--state", "open", "--limit", str(STACKED_SHOWN + 1), "--json", "number,title")
     return None if got is None else catchup_node.read_stacked(got)

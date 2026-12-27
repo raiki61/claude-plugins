@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 from collections.abc import Collection, Iterable, Sequence
-from typing import Optional
+from typing import Literal, Optional, Union
 
 from stance import stance
 from ghtext import DONE_NOT_RED, is_bot, mentioned
@@ -71,6 +71,11 @@ class OpenThread:
     mine: Optional[ghnode.Comment]
 
 
+Outcome = Literal["red", "running", "green"]
+# もう渡したかの分け方。turn.request_kind の種別と、渡し終えた作者の assigned
+FormalKind = Union[turn.RequestKind, Literal["assigned"]]
+
+
 # ---- 状態 --------------------------------------------------------------------
 
 
@@ -83,7 +88,7 @@ def check_state(node: Node) -> tuple[list[ghnode.Check], int, int]:
     return [c for outcome, c in checks if outcome == "red"], outcomes.count("running"), outcomes.count("green")
 
 
-def _check_outcome(c: ghnode.Check) -> str:
+def _check_outcome(c: ghnode.Check) -> Outcome:
     """チェック 1 件が red・running・green のどれか。"""
     if c.is_run:
         if c.status != "COMPLETED":
@@ -201,7 +206,7 @@ def request_window_cut(node: PullRequest) -> bool:
     return len(node.review_requests) >= REQUEST_WINDOW and node.more_requests is not False
 
 
-def formal_state(node: Node) -> tuple[dict[Optional[str], str], Optional[bool]]:
+def formal_state(node: Node) -> tuple[dict[Optional[str], FormalKind], Optional[bool]]:
     """今の依頼がない PR を、人ごとに、もう渡したかで分けた {login: 分け方} と、人宛のレビュー依頼を出したか（asked）の組。
     対象外（issue・下書き・依頼が残る・要修正・承認済み）は ({}, None)。分け方のキーは、持ち主（turn.owners）に立つ
     依頼先を決めるターンの種別（turn.request_kind。/whose-turn と同じ判定で、rerequest・review_requested・

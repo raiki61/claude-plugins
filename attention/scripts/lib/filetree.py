@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Dict, NamedTuple, Optional, Tuple
+from typing import Dict, Literal, NamedTuple, Optional, Tuple
 
 import filelang  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
 from kit import eawidth
@@ -24,12 +24,15 @@ TREE_NOTE_COL = 42   # 木の ±行数を置く桁
 Numstat = Dict[str, Tuple[Optional[int], Optional[int]]]  # path → (追加, 削除)。バイナリは (None, None)
 
 
+Mark = Literal["+", "~", "-"]  # 木の行頭の印: 新規・変更・削除（diff の枠に入れると色が付く）
+
+
 @dataclasses.dataclass(frozen=True)
 class Entry:
     """木に出す変更ファイル 1 つ。"""
 
     path: str
-    mark: str       # "+" 新規 / "~" 変更 / "-" 削除
+    mark: Mark
     note: str = ""  # "+526" や "+5/-1"
 
 
@@ -161,7 +164,7 @@ def porcelain_records(porcelain: str | None) -> list[Record]:
     return out
 
 
-def status_mark(codes: str) -> str:
+def status_mark(codes: str) -> Mark:
     """状態の文字（git status --porcelain の XY か、--name-status の 1 字目）を木の印に。
     ローカルの木（entries_from_records）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ変更が
     ローカルと commit で別の印に読める。複写（C）は来ない（localgit.run が改名だけを探す既定に固定する）。"""
@@ -187,7 +190,7 @@ def entries_from_records(records: Iterable[Record], numstat: Numstat | None = No
     return entries
 
 
-def change_note(mark: str, a: int | None, d: int | None, whole_dir: bool = False, old: str | None = None) -> str:
+def change_note(mark: Mark, a: int | None, d: int | None, whole_dir: bool = False, old: str | None = None) -> str:
     """木の行の右に出す ±行数（と改名の旧名）。ローカルの未コミットと commit の両方が使う。"""
     if mark == "+" and a is None:
         note = "新規（階層ごと。中は git status -uall で）" if whole_dir else "新規"

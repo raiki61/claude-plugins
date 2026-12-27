@@ -7,12 +7,23 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
+
+if TYPE_CHECKING:
+    from catchup_events import Cat
+
+LocalKind = Literal["commit", "range", "local"]             # ローカルの git だけの件
+PageKind = Literal["pr", "issue", "commit", "range", "local"]
+TurnKind = Literal["mine", "wait", "done", "none"]
+Tone = Literal["ok", "warn", "bad", "mine", "neutral"]      # 札の色
+StatusKey = Literal["labels", "assignees", "threads", "ci", "approval", "merge", "base", "suggested"]
+ViewId = Literal["since", "all", "local", "ahead"]
+AnchorKind = Literal["mine", "handover", "created", ""]     # 時系列の起点。ローカルの件は起点が無く ""
 
 
 class Turn(TypedDict):
-    """ターンの札。kind は mine・wait・done・none。"""
-    kind: str
+    """ターンの札。"""
+    kind: TurnKind
     label: str
     reasons: list[str]
     detail: str
@@ -24,7 +35,7 @@ class _HeadExtra(TypedDict, total=False):
 
 class Head(_HeadExtra):
     """件の見出し。files・additions・deletions は、GitHub の PR でなければ None。"""
-    kind: str
+    kind: PageKind
     ref: str
     title: str
     url: str
@@ -45,17 +56,17 @@ class PageEvent(TypedDict):
     min: int
     who: str
     kind: str
-    cat: str
+    cat: Cat
     sha: str
     text: str
 
 
 class Status(TypedDict):
-    """止めているものの 1 行。tone は ok・warn・bad・mine・neutral。"""
-    key: str
+    """止めているものの 1 行。"""
+    key: StatusKey
     label: str
     value: str
-    tone: str
+    tone: Tone
 
 
 class Closes(TypedDict):
@@ -128,7 +139,7 @@ class _ViewExtra(TypedDict, total=False):
 
 class View(_ViewExtra):
     """差分の 1 つの見え方（前回から・PR 全体・未コミットなど）。"""
-    id: str
+    id: ViewId
     name: str
     text: str
     url: str
@@ -139,12 +150,12 @@ class View(_ViewExtra):
 class Page(TypedDict):
     """ページの入力データ。"""
     schema: int
-    kind: str
+    kind: PageKind
     page: str
     repo: str
     generated: str
     head: Head
-    anchor: str
+    anchor: AnchorKind
     anchor_label: str
     mine: PageEvent | None
     events: list[PageEvent]

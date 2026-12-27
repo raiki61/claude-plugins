@@ -6,12 +6,17 @@ git と外のコマンドを 1 回走らせる口（run・git・must_git）と�
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal
 
 from kit import extcmd, localgit  # 外のコマンドを上限の秒つきで走らせる下回りと、ローカルの git の部品（CONFIG_SANE）
 
 
+# 止めた訳のキー（/my-turn のスキルが読む JSON の stop）
+StopCode = Literal["git-failed", "gh-failed", "not-pr-branch", "dirty", "fetch-failed", "ahead", "diverged", "ff-failed"]
+
+
 class Stop(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: StopCode, message: str) -> None:
         super().__init__(message)
         self.code = code
         self.message = message

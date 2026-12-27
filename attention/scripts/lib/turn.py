@@ -14,7 +14,7 @@ ghnode の型の値だけで決める純関数にしてあるので、gh に触�
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import NamedTuple, Optional
+from typing import Literal, NamedTuple, Optional
 
 from ghnode import Actor, Comment, PullRequest, Thread
 from ghtext import is_bot
@@ -22,13 +22,17 @@ from ghtext import is_bot
 from people import ASSIGNEES, KINDS_FIELD, LEGACY_ASSIGNEES, answerable, assigned_people, login
 
 __all__ = [
-    "ASSIGNEES", "KINDS_FIELD", "LEGACY_ASSIGNEES", "OPINIONS", "ThreadTurn", "answerable", "assigned_people", "author_holds_handed",
+    "ASSIGNEES", "KINDS_FIELD", "LEGACY_ASSIGNEES", "OPINIONS", "RequestKind", "ThreadTurn", "answerable", "assigned_people", "author_holds_handed",
     "by_others", "handed_to_others", "login", "owes_change_requests", "owner_side", "owners", "request_kind", "thread_turns",
 ]
 
 # 人ごとの最新の意見（APPROVED・CHANGES_REQUESTED・DISMISSED）。reviews の窓から人ごとに出すと、作者が
 # スレッドに返すたびにできる COMMENTED で窓が埋まり、窓の外の変更要求を見落としてターンを誤って外す
 OPINIONS = "latestOpinionatedReviews(first: 30) { totalCount nodes { state author { __typename login } } }"
+
+
+# 依頼が残っていない PR で、持ち主に立つ依頼先を決めるターンの種別（意味は request_kind）
+RequestKind = Literal["rerequest", "review_requested", "unrequested"]
 
 
 def handed_to_others(pr: PullRequest) -> bool:
@@ -90,7 +94,7 @@ def by_others(pr: PullRequest, author: Optional[Actor]) -> bool:
     return login(author) not in owner_side(pr) and not is_bot(author)
 
 
-def request_kind(pr: PullRequest, reviewers: Iterable[Optional[Actor]], asked: object) -> str:
+def request_kind(pr: PullRequest, reviewers: Iterable[Optional[Actor]], asked: object) -> RequestKind:
     """依頼が残っていない（要修正・承認済みでもない）PR で、持ち主（owners）に立つ依頼先を決めるターンの種別:
     rerequest（持ち主の側でない人のレビューが付き、依頼が消えたまま）・review_requested（人宛に依頼したが、
     レビューが付かないまま依頼も消えた）・unrequested（人宛に依頼したことがない）。reviewers はレビューの作者、asked は

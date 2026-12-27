@@ -67,6 +67,6 @@ def page_of(diff: str) -> catchup_pagetypes.Page:
     return {**blank_page(), "views": [{"id": "all", "name": "", "text": diff, "url": "", "note": "", "files": []}]}
 
 
-def event(who: str, cat: str, key: str = "comment", to: Optional[str] = None, text: str = "",
+def event(who: str, cat: catchup_events.Cat, key: catchup_events.EventKey = "comment", to: Optional[str] = None, text: str = "",
           t: str = "2026-08-01T00:00:00Z") -> catchup_events.Moment:
     return catchup_events.Moment(catchup_events.ts(t), who, "", text, cat, key, to=to)

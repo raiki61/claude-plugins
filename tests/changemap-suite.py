@@ -566,7 +566,7 @@ class RealGitConfig(unittest.TestCase):
         self.write("out.py", b"def g():\n    return 2\n")
         self.write("blob.bin", b"\0\1\3")
         self.write("new.txt", b"hello\n")
-        paths = given(changemap.working_tree(self.sub)[0])
+        paths = given(changemap.working_tree(self.sub)).paths
         self.assertCountEqual(paths, ["sub/in.py", "out.py", "blob.bin", "new.txt"])  # cwd の外も落ちない
         text = "\n".join(changemap.frames_section(self.sub, paths))
         self.assertNotIn("out.py （中身が diff にない", text)
@@ -621,7 +621,7 @@ class RealGitConfig(unittest.TestCase):
         self.write("new.py", b"print(1)\n")
         self.write("sub/x.md", b"# x\n")
         self.git("add", "sub/x.md")
-        paths, tree = map(given, changemap.working_tree(self.top))
+        paths, tree = given(changemap.working_tree(self.top))
         self.assertCountEqual(paths, ["new.py", "sub/x.md"])
         self.assertRegex("\n".join(tree), r"x\.md\s+\+1")              # numstat も空の木と比べて取れる
         text = "\n".join(changemap.frames_section(self.top, paths))
@@ -651,11 +651,11 @@ class RealGitConfig(unittest.TestCase):
         self.git("commit", "-qm", "1", cwd=top)
         self.git("mv", "a.py", "c.py", cwd=top)
         add({"b.py": body + b"x=1\n", "c.py": body + b"y=2\nz=3\n", "sub/big2.txt": big, "sub/big.txt": big + b"51\n"})
-        staged = "\n".join(given(changemap.working_tree(top)[1]))
+        staged = "\n".join(given(changemap.working_tree(top)).rows)
         self.git("commit", "-qm", "2", cwd=top)
         rev = localgit.commit_range(given(localgit.commit_oid("HEAD", top)), top)
         frames = changemap.frames_section(top, ["b.py", "c.py", "sub/big2.txt"], rev=rev, new_from_file=False)
-        return staged, "\n".join(given(changemap.commit_tree(rev, top)[1])), "\n".join(frames)
+        return staged, "\n".join(given(changemap.commit_tree(rev, top)).rows), "\n".join(frames)
 
     def _assert_renamed_and_copied(self, staged: str, committed: str, frames: str) -> None:
         """_renamed_and_copied の木の印と行数・コードブロックの中身が、改名 1 つ・複写 2 つの読みになっている。"""

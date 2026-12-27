@@ -12,15 +12,21 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Collection, Iterable, Mapping
-from typing import NamedTuple
+from typing import NamedTuple, NewType
 
 from . import extcmd  # 外のコマンドを上限の秒つきで走らせる
 
 __all__ = [
-    "CONFIG_SANE", "DIFF_SANE", "Change",
+    "CONFIG_SANE", "DIFF_SANE", "Branch", "Change", "Oid", "Range", "Top",
     "run", "git", "repo_top", "has_commit", "current_branch", "branch_exists", "default_branch_ref", "commit_oid",
     "commit_range", "pathspecs", "diff_base", "name_status", "changed_pairs", "tracked_set", "tracked_names",
 ]
+
+# どれも中身は字で、並べて渡しても取り違えが見えないので、型の検査だけが見る別の型にする（値が生まれる下の問い合わせが付ける）
+Top = NewType("Top", str)        # チェックアウトのルートのフォルダ
+Branch = NewType("Branch", str)  # ブランチの名前（refs/heads/ の後ろ）
+Oid = NewType("Oid", str)        # commit の名前（40 桁）
+Range = NewType("Range", str)    # 差を取る範囲 "A..B"
 
 # 読み手の git の設定のうち、出力の形を変える物を git の既定に戻す（-c は設定のファイルより強い）。
 # diff.relative=true は下の階層から呼ぶと path が cwd からの相対になり、cwd の外の file が落ちる（--no-relative は git 2.28 から。
@@ -51,20 +57,20 @@ def git(*args: str, cwd: extcmd.Where = None) -> str | None:
     return out if rc == 0 else None
 
 
-def repo_top(cwd: extcmd.Where = None) -> str | None:
+def repo_top(cwd: extcmd.Where = None) -> Top | None:
     out = git("rev-parse", "--show-toplevel", cwd=cwd)
-    return out.strip() if out else None
+    return Top(out.strip()) if out else None
 
 
-def has_commit(oid: str | None, cwd: extcmd.Where = None) -> bool:
+def has_commit(oid: Oid | None, cwd: extcmd.Where = None) -> bool:
     """commit oid をローカルに持っているか（^{commit} で tag / blob を除く）。oid がなければ False。"""
     return bool(oid) and git("cat-file", "-e", f"{oid}^{{commit}}", cwd=cwd) is not None
 
 
-def current_branch(cwd: extcmd.Where = None) -> str | None:
+def current_branch(cwd: extcmd.Where = None) -> Branch | None:
     """今のブランチ名。detached なら ""、読めなければ None（区別が要らない呼び手は or "" で受ける）。"""
     out = git("branch", "--show-current", cwd=cwd)
-    return out.strip() if out is not None else None
+    return Branch(out.strip()) if out is not None else None
 
 
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git の空の木。最初の commit には親がない
@@ -92,17 +98,18 @@ def default_branch_ref(cwd: extcmd.Where = None) -> str | None:
     return None
 
 
-def commit_oid(token: str, cwd: extcmd.Where = None) -> str | None:
+def commit_oid(token: str, cwd: extcmd.Where = None) -> Oid | None:
     """token が指す commit の oid（sha・HEAD~2・タグ・ブランチ名も通る）。commit でなければ None。"""
     out = git("rev-parse", "--verify", "--quiet", f"{token}^{{commit}}", cwd=cwd)
-    return (out or "").strip() or None
+    oid = (out or "").strip()
+    return Oid(oid) if oid else None
 
 
-def commit_range(oid: str, cwd: extcmd.Where = None) -> str:
+def commit_range(oid: Oid, cwd: extcmd.Where = None) -> Range:
     """その commit 1 つ分の diff の範囲。親がない（最初の commit）なら空の木と比べる。
     merge commit は第 1 親との差（git show の既定と同じ）。"""
     parent = git("rev-parse", "--verify", "--quiet", f"{oid}^", cwd=cwd)
-    return f"{(parent or '').strip() or _EMPTY_TREE}..{oid}"
+    return Range(f"{(parent or '').strip() or _EMPTY_TREE}..{oid}")
 
 
 # 読み手の git 設定で diff の形が変わるのを止める。color.ui=always は tty でなくても ANSI を出し、

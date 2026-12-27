@@ -21,19 +21,19 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_report（報告の口。引数の語から対象を決めて振り分ける）→ catchup_item・catchup_local・catchup_switch・catchup_fetch・localgit、--out のときだけ catchup_page・catchup_html・outfile
-  catchup_item（PR か issue 1 件の報告）→ catchup_text・catchup_threads・catchup_since・catchup_map・catchup_local・catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_switch・changeframe・filelang・ghcli、--out のときだけ catchup_page
+  catchup_item（PR か issue 1 件の報告）→ catchup_text・catchup_threads・catchup_since・catchup_map・catchup_local・catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_switch・changeframe・changemap・filelang・ghcli、--out のときだけ catchup_page
   catchup_render（--render の口。フィールドを確かめて描く）→ catchup_html、PR のページのときだけ catchup_fetch
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
-                                catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_html・catchup_code・catchup_diff・localgit・pagefile・people
+                                catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_html・catchup_code・catchup_diff・changemap・extcmd・localgit・pagefile・people
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events・people
-  catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・filelang・localgit
+  catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・extcmd・filelang・localgit
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_events・catchup_fetch・catchup_code・changeframe・filelang・gitdiff
   catchup_since（取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR・上に積む PR〔この PR の head ブランチがマージ先の PR〕・依頼先の候補〔GitHub が提案するレビュアー〕・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
   catchup_switch（--switch。ローカルのブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・extcmd・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_diff・localgit・gitremote・turn・people・ghpage・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
   catchup_events（出来事の並び・私の最後の発言・行の整形の補助）→ people・ghtext
-  catchup_node（取った PR・issue の型と、答えを直す読み）→ ghnode。上の行の部品の多くが読む（行には略した。どれが読むかは tach.toml）
+  catchup_node（取った PR・issue の型と、答えを直す読み）→ ghnode・localgit。上の行の部品の多くが読む（行には略した。どれが読むかは tach.toml）
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
                 catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_fetch・catchup_page が読む
@@ -96,6 +96,16 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - 口や引数で要否の決まる部品は、ファイルの頭でなく、使う関数の中で import する（`catchup_report` が `--out` のときだけ `catchup_page` を読む、など）。どの回も使う部品は頭に書く。関数の中の import も `attention/tach.toml` に書く。
 - 型の注釈にだけ使う名前は `if TYPE_CHECKING:` の下で import する（`catchup_pagetypes` は、どの口も実行時には読まない）。
 - `Sink.keep` のように例外を受ける所の中で初めて読む部品は、その前に 1 度読んでおく（部品が壊れていることが、組めなかった訳に紛れないように）。
+
+## 値の型
+
+字で渡す値の取り違えを、型の検査（mypy の strict。`attention/mypy.ini`。試験も同じ）が止める形にする。形は gates の「値の型」（gates/docs/hooks-layout.md）と同じ。
+
+- 値と、値を返せなかった訳は、`(値, 訳)` の組でなく別の型で返す（`catchup_switch` の `Branch | Refused`、`transcript` の `Found | NotFound`、`vscode_view` の `ReadSettings | Unusable`）。いつも揃って在るか揃って無い値は、1 つの名前付きの組にして、無いときは全体を `None` にする（`catchup_events.Anchor`、`catchup_since.After`、`changemap.ChangeTree`、`catchup_map.PrDiff`、`catchup_switch.Here`）。
+- 引数の指す先は、種類ごとの型の和で持つ（`catchup_fetch` の `Item | RangeRef | CommitRef | BranchRef | NoTarget`）。種類の字と中身を組にしない。
+- attention が決めた語のどれかを取る値は `typing.Literal` の型を付け、語の一覧の隣に置く（ターンの種別 `whose_turn_signals.Signal`、依頼の種別 `turn.RequestKind`、止めた訳 `my_turn_git.StopCode`、出来事の種類 `catchup_events.EventKey`、ページの字は `catchup_pagetypes`）。GitHub が決める語（PR の状態・レビューの判定など）は GitHub が増やすので `str` のままにする。
+- 語や型で分ける関数は、どの分岐でも値を返す形にし、書き忘れを mypy の missing return で止める。`typing.assert_never` は 3.11 からで、配布の下限の 3.9 に無い。
+- 並べて渡す識別子は、値の生まれる部品で型を分ける: `kit/localgit` の `Top`（作業場のルート）・`Branch`・`Oid`（commit）・`Range`（`A..B`）、`catchup_node.Email`、`catchup_threads` の `RunId`・`JobId`（どれも `typing.NewType`）。リポジトリは持ち主と名前を並べず `ghnode.Repo` で渡し、`owner/name` の字は出す所で `.slug` にする。人の login には付けない（比べる相手がどれも login で、取り違える別の字が隣に無い）。
 
 ## 新しいファイルを置く場所
 

@@ -16,6 +16,8 @@ import catchup_node
 import catchup_switch
 import catchup_text
 import catchup_threads
+from ghnode import Repo
+from kit.localgit import Branch
 import people
 import turn
 
@@ -55,13 +57,13 @@ def _branch_line() -> str:
 def _issue_branch() -> str:
     """issue の移る先（純関数）。名前に番号を持つローカルのブランチが 1 本のときだけ。0 本・2 本以上は理由に候補名。
     版の数字（python3.12）は候補外。PR は head の名前の有無だけなので純関数を持たない。"""
-    local = {"feat/12-a": "", "fix/12-b": "", "chore/python3.12": "", "chore/1513-x": "", "main": ""}
+    local = [Branch(b) for b in ("feat/12-a", "fix/12-b", "chore/python3.12", "chore/1513-x", "main")]
     one, two, zero = (catchup_switch.issue_branch(n, local) for n in (1513, 12, 99))
     want = {
-        "one": one == ("chore/1513-x", ""),
-        "two": two[0] is None and "feat/12-a, fix/12-b" in two[1],
-        "zero": zero[0] is None and "#99" in zero[1],
-        "version_not_number": catchup_switch.issue_branch(12, {"chore/python3.12": ""})[0] is None,
+        "one": one == "chore/1513-x",
+        "two": isinstance(two, catchup_switch.Refused) and "feat/12-a, fix/12-b" in two.why,
+        "zero": isinstance(zero, catchup_switch.Refused) and "#99" in zero.why,
+        "version_not_number": isinstance(catchup_switch.issue_branch(12, [Branch("chore/python3.12")]), catchup_switch.Refused),
     }
     bad = [k for k, v in want.items() if not v]
     return "ISSUE_OK" if not bad else f"ISSUE_NG {','.join(bad)} {(one, two, zero)}"
@@ -83,7 +85,7 @@ def _ci_material() -> str:
         rows[40] = "lint\tstep\t2026-09-02T00:00:00.0Z ##[error]Process completed with exit code 1."
         return "\n".join(rows)
 
-    out = catchup_threads.render_ci(node, *catchup_threads.ci_failures(node, "o", "r", run_log=run_log))
+    out = catchup_threads.render_ci(node, *catchup_threads.ci_failures(node, Repo("o", "r"), run_log=run_log))
     want = {
         "called": seen == [("11", "22")],
         "ends_at_error": out.rstrip().splitlines()[-1] != "  | L49"

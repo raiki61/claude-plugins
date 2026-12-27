@@ -11,15 +11,21 @@ import dataclasses
 import datetime as dt
 import re
 from collections.abc import Sequence
-from typing import NamedTuple, Optional, Union
+from typing import Final, Literal, NamedTuple, Optional, Union
 
 from ghtext import is_bot, mentioned
 import ghnode
 import people
-from catchup_node import Commit, Node, PullRequest
+from kit.localgit import Oid
+from catchup_node import Commit, Email, Node, PullRequest
 
 # 出来事の種別。spoken だけが「発言」で、依頼を探す範囲の切れ目になる。push は痕跡だが返事ではない
-SPOKEN, PUSH, EVENT = "spoken", "push", "event"
+Cat = Literal["spoken", "push", "event"]
+SPOKEN: Final = "spoken"
+PUSH: Final = "push"
+EVENT: Final = "event"
+# 出来事の、言語に依らない種類（判定が比べる）
+EventKey = Literal["comment", "review", "thread", "push", "review_request", "assign", "ready", "draft"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -36,10 +42,10 @@ class Moment:
     who: str
     kind: str
     text: str
-    cat: str
-    key: str
+    cat: Cat
+    key: EventKey
     bot: bool = False
-    oid: Optional[str] = None
+    oid: Optional[Oid] = None
     to: Optional[str] = None
     resolved: bool = False
 
@@ -106,7 +112,7 @@ def their_lines(body: str) -> list[str]:
 # ---- 出来事の並び ------------------------------------------------------------
 
 
-def collect_events(node: Node, me: str, my_email: str = "") -> tuple[list[Moment], list[Reference], list[str]]:
+def collect_events(node: Node, me: str, my_email: Email = Email("")) -> tuple[list[Moment], list[Reference], list[str]]:
     """全部の発言・push・受け渡しを 1 本の時系列にする。基準探しも表示もこれを使う。
 
     戻り値は (出来事, 参照, 結び付きなし)。参照（他の PR / issue がこの番号を書いた）は出来事に
@@ -142,15 +148,20 @@ def _review_moments(node: PullRequest) -> list[Moment]:
     「止めているもの」側で自分の宿題として扱う。"""
     label = {"APPROVED": "レビュー（承認）", "CHANGES_REQUESTED": "レビュー（要修正）"}
     return [Moment(ts(r.submitted_at), name_of(r.author), label.get(r.state, "レビュー"), r.body, SPOKEN, "review",
-                   bot=is_bot(r.author), oid=r.commit)
+                   bot=is_bot(r.author), oid=_oid(r.commit))
             for r in node.reviews.nodes if r.state != "PENDING" and r.submitted_at]
 
 
 def _thread_moments(node: PullRequest) -> list[Moment]:
     """スレッドの発言。"""
     return [Moment(ts(c.at), name_of(c.author), f"スレッド {thread_where(th)}（{'解決済' if th.resolved else '未解決'}）", c.body,
-                   SPOKEN, "thread", bot=is_bot(c.author), oid=c.commit if k == 0 else None, resolved=th.resolved)
+                   SPOKEN, "thread", bot=is_bot(c.author), oid=_oid(c.commit) if k == 0 else None, resolved=th.resolved)
             for th in node.threads.nodes for k, c in enumerate(th.comments.nodes)]
+
+
+def _oid(commit: Optional[str]) -> Optional[Oid]:
+    """発言が指す commit。ghnode は works-dispatch に写しが在り、kit の型を読めないので、ここで付ける。"""
+    return Oid(commit) if commit else None
 
 
 def _push_moment(c: Commit, who: str) -> Moment:
@@ -162,7 +173,7 @@ def _author_name(c: Commit) -> str:
     return c.author_name or UNKNOWN
 
 
-def _pusher(c: Commit, me: str, my_email: str) -> str:
+def _pusher(c: Commit, me: str, my_email: Email) -> str:
     """commit を誰の push に数えるか。"""
     who = c.author or (me if my_email and c.author_email.lower() == my_email else _author_name(c))
     # 私の commit を他の人が rebase して push すると、作者は私のまま committedDate だけ新しくなる。それを私の push
@@ -193,23 +204,29 @@ def _handover_moment(e: ghnode.Event) -> Optional[Moment]:
     return None
 
 
-def find_anchor(ev: Sequence[Moment], me: str) -> tuple[Optional[Moment], str]:
-    """「私が最後にしたこと」を決める。戻り値は (出来事 or None, 種別)。種別は
-    mine（私の痕跡）/ handover（私に渡された時点）/ created（作成時）。
+class Anchor(NamedTuple):
+    """「私が最後にしたこと」の起点の出来事。kind は mine（私の痕跡）か handover（私に渡された時点）。"""
+
+    moment: Moment
+    kind: Literal["mine", "handover"]
+
+
+def find_anchor(ev: Sequence[Moment], me: str) -> Optional[Anchor]:
+    """「私が最後にしたこと」を決める。どちらの出来事もなければ None（起点は作成時）。
 
     自分の痕跡 → 自分に渡された時点 → 作成時、の順に落とす。渡された時点まで落とすのは、
     まだ一度も触っていない件（依頼が来たきり）でも「何がいつ自分に来たか」は思い出す助けに
     なるため。ここを作成時に直行させると、依頼の存在が出力から消える。"""
     mine = [e for e in ev if e.who == me and e.cat in (SPOKEN, PUSH)]
     if mine:
-        return mine[-1], "mine"
+        return Anchor(mine[-1], "mine")
 
     handover = [e for e in ev
                 if (e.key in ("review_request", "assign") and e.to == me)
                 or (e.cat == SPOKEN and mentioned(e.text, me))]
     if handover:
-        return handover[-1], "handover"
-    return None, "created"
+        return Anchor(handover[-1], "handover")
+    return None
 
 
 def last_spoken(ev: Sequence[Moment], me: str) -> Optional[Moment]:

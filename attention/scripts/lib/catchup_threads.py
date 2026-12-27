@@ -9,12 +9,14 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable, Iterable, Sequence
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, NewType, Optional
 
 import changeframe
 import filelang
 from kit import gitdiff
+from kit.localgit import Oid
 import ghnode
+from ghnode import Repo
 import catchup_fetch
 import catchup_events
 import catchup_judge
@@ -67,7 +69,7 @@ DEF_RE = re.compile(r"^\s*(?:async\s+def|def|class)\s")  # 字下げのある de
 
 
 # (path, base, head) → 文脈 0 行の git diff の全文。取れなければ None
-DiffSince = Callable[[str, str, str], Optional[str]]
+DiffSince = Callable[[str, Oid, Oid], Optional[str]]
 
 
 def func_span(lines: Sequence[str], n: int, cap: int = FUNC_SPAN_CAP) -> tuple[int, int, bool]:
@@ -95,16 +97,16 @@ def func_span(lines: Sequence[str], n: int, cap: int = FUNC_SPAN_CAP) -> tuple[i
     return lo, hi, True
 
 
-def since_differ(owner: str, name: str, head: Optional[str]) -> Optional[DiffSince]:
+def since_differ(repo: Repo, head: Optional[Oid]) -> Optional[DiffSince]:
     """私の発言以降の変更の diff を取る関数 (path, base, head) → git diff -U0 の全文か None。ローカルの checkout が
     このリポジトリのときだけ作る（commit を持っていなければ git が失敗して None）。文脈 0 行で取り、関数の
     範囲は func_span（head の行）で決めて重ねる——-W の関数の境目は git の既定 funcname（行頭が空白でない行）
     で、Python のメソッドは class 全体になる。"""
-    top = catchup_fetch.local_checkout(owner, name)
+    top = catchup_fetch.local_checkout(repo)
     if not top or not head:
         return None
 
-    def diff(path: str, base: str, head_oid: str) -> Optional[str]:
+    def diff(path: str, base: Oid, head_oid: Oid) -> Optional[str]:
         return catchup_fetch.plain_diff(f"{base}..{head_oid}", top, [path], opts=("-U0",))
     return diff
 
@@ -199,9 +201,10 @@ def _since_hunks(path: str, mine: ghnode.Comment, node: PullRequest,
     if not found:
         raise _NoSince("以降の変更: 基準の commit を置けない（発言が取った commit の全部より前）")
     base, _ = found
-    authored, merges, missing = catchup_since.since_commits(commits, base)
-    if missing:
+    after = catchup_since.since_commits(commits, base)
+    if after is None:
         raise _NoSince(f"以降の変更: 基準の commit {base[:7]} が今の head の履歴にない（履歴の書き換えか、窓の外）")
+    authored, merges = after
     if not authored and not merges:
         raise _NoSince("以降、commit はない")
     tally = f"作者側の commit {len(authored)} 本" + (f"。取り込み {merges} 本の分も含む" if merges else "")
@@ -338,15 +341,17 @@ class Failure:
     note: str = ""                   # 取れなかった訳
 
 
-RunLog = Callable[[str, str], Optional[str]]  # (run, job) → 落ちた step のログ
+RunId = NewType("RunId", str)  # GitHub Actions の run の番号
+JobId = NewType("JobId", str)  # run の中の job の番号
+RunLog = Callable[[RunId, JobId], Optional[str]]  # 落ちた step のログ
 
 
-def ci_failures(node: PullRequest, owner: str, name: str, run_log: Optional[RunLog] = None,
+def ci_failures(node: PullRequest, repo: Repo, run_log: Optional[RunLog] = None,
                 full: bool = False) -> tuple[list[Failure], int]:
     """赤いチェックごとの Failure と、上限で出さなかった赤の数。
     run_log は検査用の差し替え口。端末の報告（render_ci）と HTML の入力データが同じ取得を使う（ログを 2 回取らない）。"""
-    def gh_log(run: str, job: str) -> Optional[str]:
-        return catchup_fetch.gh_try("run", "view", run, "-R", f"{owner}/{name}", "--job", job, "--log-failed")
+    def gh_log(run: RunId, job: JobId) -> Optional[str]:
+        return catchup_fetch.gh_try("run", "view", run, "-R", repo.slug, "--job", job, "--log-failed")
 
     red, _, _ = catchup_judge.check_state(node)
     out = [_failure(c, run_log or gh_log) for c in (red if full else red[:CI_RED_CAP])]
@@ -357,7 +362,7 @@ def _failure(c: ghnode.Check, run_log: RunLog) -> Failure:
     m = RUN_URL.search(c.url)
     if not m:
         return Failure(c.name, c.url, note="GitHub Actions の run ではないのでログを取れない。URL を開く")
-    log = run_log(m.group(1), m.group(2))
+    log = run_log(RunId(m.group(1)), JobId(m.group(2)))
     if not log:
         return Failure(c.name, c.url, note="ログを取れなかった。gh run view <run> --job <job> --log-failed で見る")
     return Failure(c.name, c.url, ci_excerpt(log))

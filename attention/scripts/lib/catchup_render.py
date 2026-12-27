@@ -44,12 +44,13 @@ def _data_head_reader(data: Optional[Page]) -> Optional[ReadLines]:
     GitHub）。PR でなければ None。"""
     if not data:
         return None
-    owner, _, name = data["repo"].partition("/")
     oid = data["head"].get("oid")
-    if not (owner and name and oid):
+    if not ("/" in data["repo"] and oid):
         return None
     import catchup_fetch
-    return catchup_fetch.head_reader(owner, name, oid)
+    import ghnode
+    from kit import localgit
+    return catchup_fetch.head_reader(ghnode.repo(data["repo"]), localgit.Oid(oid))
 
 
 def render_command(data_path: str, fields_path: str) -> int:

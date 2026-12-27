@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Iterable, Sequence
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import ghtext
 import people
@@ -20,9 +20,11 @@ import whose_turn_posts
 import whose_turn_signals
 from whose_turn_open import OpenIssue, OpenPr
 from whose_turn_scan import Scan, Wait
+from whose_turn_tiers import Tier
+from ghnode import Repo
 
 Json = dict[str, Any]          # 報告の JSON のオブジェクト 1 つ
-PrRow = tuple[int, str, int]  # (段, いつから, PR の番号)。Scan.pr_rows の 1 行
+PrRow = tuple[Tier, str, int]  # (段, いつから, PR の番号)。Scan.pr_rows の 1 行
 
 
 MATERIALS_MARK = "==== ここから下は判定の入力データ。貼らない ===="
@@ -31,11 +33,11 @@ MATERIALS_MARK = "==== ここから下は判定の入力データ。貼らない
 # tier() が返す段。0〜2 は今日動かせる（自分の番）、3 は相手が動くまで進まない（相手の番）。
 # 報告は 2 つに分けて出し、段そのものは並びのキーとしてだけ使う——動かせる中での優先順は
 # 「その人しか動かせない」→「動ける人はほかにもいる」→「まだ誰にも渡していない」の順
-MINE = (0, 1, 2)
+MINE: tuple[Tier, ...] = (0, 1, 2)
 
 
 # (キー, 見出し, 段の選び方)。比べるのはキーで、見出しは印字にだけ使う
-BUCKETS: tuple[tuple[str, str, Callable[[int], bool]], ...] = (
+BUCKETS: tuple[tuple[Literal["mine", "theirs"], str, Callable[[Tier], bool]], ...] = (
     ("mine", "自分の番", lambda t: t in MINE), ("theirs", "相手の番", lambda t: t not in MINE))
 
 
@@ -43,7 +45,7 @@ def json_report(s: Scan) -> Json:
     """--json の報告。キーの意味は各行の注記。読む側（works-dispatch の dispatch）はキーで読む。"""
     data: Json = {
         "schema": 1,
-        "repo": s.view.repo,
+        "repo": s.view.repo.slug,
         "login": s.view.me,
         "generated_at": s.view.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         # 「自分の番」の PR（読む側: works-dispatch の dispatch）。集合と並びは sections の me の mine と同じ
@@ -84,9 +86,9 @@ def json_report(s: Scan) -> Json:
     return data
 
 
-def roles_report(repo: str, me: str, prs: Iterable[OpenPr]) -> Json:
+def roles_report(repo: Repo, me: str, prs: Iterable[OpenPr]) -> Json:
     """--role の報告。番号で指した PR ごとの、me の役割。決め方は --json の prs の role と同じ（whose_turn_facts.role_key）"""
-    return {"schema": 1, "repo": repo, "login": me,
+    return {"schema": 1, "repo": repo.slug, "login": me,
             "roles": [{"number": p.number, "role": whose_turn_facts.role_key(p, me)} for p in prs]}
 
 
@@ -203,7 +205,7 @@ def _referencing(s: Scan, item: whose_turn_posts.Item) -> list[int]:
 def text_report(s: Scan) -> None:
     view = s.view
     print(
-        f"# 残件 — {view.repo} — {'全員' if view.everyone else view.me} — {view.now.astimezone(whose_turn_posts.LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
+        f"# 残件 — {view.repo.slug} — {'全員' if view.everyone else view.me} — {view.now.astimezone(whose_turn_posts.LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
     )
     print(
         f"  open PR {len(s.prs)} 件・open issue {len(s.issues)} 件を全件判定"

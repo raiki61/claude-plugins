@@ -24,6 +24,7 @@ import page_js
 from typed_fakes import swap
 from typed_values import found, given
 import vscode_opener
+import vscode_view
 
 Acks = Mapping[str, Mapping[str, object]]  # 拡張の窓の pid → 返事
 Sleep = Callable[[float], None]
@@ -58,7 +59,9 @@ def first_number(pattern: str, text: str) -> int:
 
 def settings_at(path: pathlib.Path) -> dict[str, object]:
     """読めることを確かめた、VS Code の設定の中身"""
-    return given(catchup_html.read_settings(path)[0])
+    got = catchup_html.read_settings(path)
+    assert isinstance(got, vscode_view.ReadSettings), got
+    return got.obj
 
 
 class TemplateTest(unittest.TestCase):

@@ -302,7 +302,7 @@ class Mentions(unittest.TestCase):
         """GFM のコードブロックは ~~~ でも囲める。中の @name と #12 は数えない。囲みは開いた文字と同じ文字で閉じる"""
         self.assertEqual(ghtext.mentions("~~~\n@pytest.fixture\n~~~\n@real"), {"real"})
         self.assertEqual(ghtext.mentions("```\n~~~\n@fence\n```\n@real"), {"real"})
-        self.assertEqual(ghtext.repo_refs("~~~\n#123\n~~~\n#7", "o/r"), {7})
+        self.assertEqual(ghtext.repo_refs("~~~\n#123\n~~~\n#7", ghnode.Repo("o", "r")), {7})
 
     def test_fences_follow_gfm(self) -> None:
         # 行の頭の ```npm test``` は行内のコードで囲みではない。リストの中の字下げした囲みと、閉じの無い囲みは消す
@@ -312,7 +312,7 @@ class Mentions(unittest.TestCase):
         self.assertEqual(ghtext.mentions("ありがとう~~~ @gina ~~~"), {"gina"})
         # GitHub の画面で書いた本文は改行が \r\n。閉じの行の \r で閉じを見失い、囲みの後ろを全部消した（3 巡目の直しの戻り）
         self.assertEqual(ghtext.mentions("Repro:\r\n```\r\nnpm test\r\n```\r\n@bob can you check?"), {"bob"})
-        self.assertEqual(ghtext.repo_refs("```\r\n#3\r\n```\r\n#12", "o/r"), {12})
+        self.assertEqual(ghtext.repo_refs("```\r\n#3\r\n```\r\n#12", ghnode.Repo("o", "r")), {12})
         # 閉じは開きと同じ字で開き以上の長さ。別の字や後ろに字の付いた行は閉じでない
         self.assertEqual(ghtext.mentions("````\ncode\n`````\n@hana"), {"hana"})
         self.assertEqual(ghtext.mentions("~~~\nx\n~~~~\n@hana"), {"hana"})
@@ -560,7 +560,7 @@ class Fetch(unittest.TestCase):
             mock.patch.object(shutil, "which", return_value="gh"),
             mock.patch.object(subprocess, "run", gh_runs(calls, *responses)),
         ):
-            got = whose_turn_cli.fetch_prs("o", "n")
+            got = whose_turn_cli.fetch_prs(ghnode.Repo("o", "n"))
         return got, [next(a for a in argv if a.startswith("query=")) for argv in calls]
 
     def test_the_query_reads_the_kind_of_assignee_and_author(self) -> None:

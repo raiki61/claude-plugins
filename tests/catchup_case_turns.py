@@ -104,7 +104,7 @@ def _thread_turn_rules() -> str:
 
     def turns(node: catchup_node.PullRequest) -> list[bool]:
         return [th.my_turn for th in catchup_judge.unresolved_threads(node, ME)]
-    ev, _, _ = catchup_events.collect_events(two, ME, "")
+    ev, _, _ = catchup_events.collect_events(two, ME)
     ask = catchup_judge.find_ask(ev, two, ME, None, False)
     want = {
         "bot_last_not_mine": not catchup_judge.threads_awaiting(after_bot, ME) and turns(after_bot) == [False],
@@ -159,14 +159,14 @@ _UNLINKED_PUSH = pr(
 @case("push-alias")
 def _push_alias() -> str:
     """login に結び付いていない commit でも、ローカルの git config の user.email と一致すれば自分の push。"""
-    return render(_UNLINKED_PUSH, my_email="me@example.invalid")
+    return render(_UNLINKED_PUSH, my_email=catchup_node.Email("me@example.invalid"))
 
 
 @case("push-stranger")
 def _push_stranger() -> str:
     """メールが一致しなければ結び付いていない commit は名前のまま他人として出し、末尾で申告する。
     名前が一致しても照合しない（同名の他人の push を私にしてしまう）。"""
-    return render(_UNLINKED_PUSH, my_email="someone-else@example.invalid")
+    return render(_UNLINKED_PUSH, my_email=catchup_node.Email("someone-else@example.invalid"))
 
 
 @case("ask-on-my-item-empty")

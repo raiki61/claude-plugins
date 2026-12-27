@@ -242,7 +242,7 @@ def report_with(argv: Sequence[str], prs: Sequence[whose_turn_open.OpenPr] = (),
     """固定の材料で main を回し、報告の全文を返す。GitHub には触らない。
     legacy は assignedActors の無い GitHub（フィールドが無いと返す）。reactions は呼びかけの投稿ごとのリアクションの答え"""
 
-    def fetch_all(query: str, owner: str, name: str, field: str, read: Callable[[ghnode.Raw], T],
+    def fetch_all(query: str, repo: ghnode.Repo, field: str, read: Callable[[ghnode.Raw], T],
                   optional: Collection[str] = ()) -> list[T]:
         if legacy and "assignedActors" in query:
             assert "assignedActors" in optional

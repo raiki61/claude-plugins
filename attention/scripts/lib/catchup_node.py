@@ -8,16 +8,19 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from typing import NamedTuple, Optional, Union
+from typing import NamedTuple, NewType, Optional, Union
 
 import ghnode
+from kit.localgit import Oid
+
+Email = NewType("Email", str)  # commit の作者を引き当てるメール（小文字）
 
 
 @dataclasses.dataclass(frozen=True)
 class Commit:
     """PR の commit 1 つ。GitHub の login に結び付いていないメールの commit は、author が None で名前とメールだけが残る。"""
 
-    oid: str
+    oid: Oid
     at: str
     title: str
     additions: int
@@ -72,8 +75,8 @@ class Suggestion:
 class Ends(NamedTuple):
     """PR の差分の両端の commit。"""
 
-    base: str
-    head: str
+    base: Oid
+    head: Oid
 
 
 @dataclasses.dataclass(frozen=True)
@@ -86,8 +89,8 @@ class PullRequest(ghnode.PullRequest):
     base_ref: str
     default_branch: str                             # base のリポジトリの既定ブランチ。取れなければ ""
     base_prs: Optional[ghnode.Conn[BranchPr]]       # 取り込み先のブランチの PR。ブランチが消えていれば None
-    head_oid: Optional[str]
-    head_repo: Optional[str]                        # head の在るリポジトリ（owner/name）。消えた fork は None
+    head_oid: Optional[Oid]
+    head_repo: Optional[ghnode.Repo]                # head の在るリポジトリ。消えた fork は None
     maintainer_can_modify: bool
     mergeable: str
     suggested: tuple[Suggestion, ...]
@@ -136,7 +139,7 @@ def _pull(raw: ghnode.Raw) -> PullRequest:
     return PullRequest(
         **ghnode.pull_fields(raw, (head or {}).get("statusCheckRollup")),
         state=raw["state"], ends=_ends(raw), base_ref=raw["baseRefName"], default_branch=_default_branch(raw["baseRepository"]),
-        base_prs=_base_prs(raw["baseRef"]), head_oid=ghnode.oid(head), head_repo=_repo_name(raw["headRepository"]),
+        base_prs=_base_prs(raw["baseRef"]), head_oid=Oid(head["oid"]) if head else None, head_repo=_repo(raw["headRepository"]),
         maintainer_can_modify=raw["maintainerCanModify"], mergeable=raw["mergeable"],
         suggested=tuple(_suggestion(s) for s in raw["suggestedReviewers"]),
         files=ghnode.conn(raw["files"], _changed_file),
@@ -159,7 +162,7 @@ def _commit_of(raw: ghnode.Raw) -> ghnode.Raw:
 
 
 def _ends(raw: ghnode.Raw) -> Ends:
-    return Ends(raw["baseRefOid"], raw["headRefOid"])
+    return Ends(Oid(raw["baseRefOid"]), Oid(raw["headRefOid"]))
 
 
 def _default_branch(raw: Optional[ghnode.Raw]) -> str:
@@ -170,8 +173,8 @@ def _name(raw: Optional[ghnode.Raw]) -> str:
     return raw["name"] if raw else ""
 
 
-def _repo_name(raw: Optional[ghnode.Raw]) -> Optional[str]:
-    return raw["nameWithOwner"] if raw else None
+def _repo(raw: Optional[ghnode.Raw]) -> Optional[ghnode.Repo]:
+    return ghnode.repo(raw["nameWithOwner"]) if raw else None
 
 
 def _base_prs(raw: Optional[ghnode.Raw]) -> Optional[ghnode.Conn[BranchPr]]:
@@ -198,7 +201,7 @@ def _commit(raw: ghnode.Raw) -> Commit:
     c = raw["commit"]
     author = c["author"] or {}
     return Commit(
-        oid=c["oid"], at=c["committedDate"], title=c["messageHeadline"], additions=c["additions"], deletions=c["deletions"],
+        oid=Oid(c["oid"]), at=c["committedDate"], title=c["messageHeadline"], additions=c["additions"], deletions=c["deletions"],
         parents=c["parents"]["totalCount"], author=_login(author.get("user")), author_name=author.get("name") or "",
         author_email=author.get("email") or "", committer=_login((c["committer"] or {}).get("user")),
     )

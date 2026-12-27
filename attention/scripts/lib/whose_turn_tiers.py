@@ -10,14 +10,14 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import Optional
+from typing import Literal, Optional
 
 import people
 import turn
 import whose_turn_posts
 import whose_turn_signals
 from whose_turn_open import OpenPr
-from whose_turn_signals import Merged, Row
+from whose_turn_signals import Merged, Row, Signal
 
 
 # 持ち主しか外せないマージの障害。BEHIND は取り込み、DIRTY は衝突解消で、どちらもブランチを持つ側の仕事
@@ -28,7 +28,8 @@ OWNER_ONLY_MERGE = {"BEHIND", "DIRTY"}
 # （「再確認 N 件」）で持って startswith で比べていた頃は、語を言い換えると判定が黙って変わった
 # （docs/standards/machine-readable-values.md の決まり 3）
 # まだ誰にも渡していない状態。待っている人はいないが、動かせるのは本人だけ
-HANDOFF = {"draft", "unrequested", "pending_review"}
+HANDOFF: frozenset[Signal] = frozenset({"draft", "unrequested", "pending_review"})
+Tier = Literal[0, 1, 2, 3]  # 段（意味は tier）
 
 
 def pr_balls(pr: OpenPr) -> list[Row]:
@@ -53,7 +54,7 @@ def shared_balls(rows: Merged) -> set[Optional[str]]:
     return owing if len(owing) > 1 else set()
 
 
-def waiting_on_others(pr: OpenPr, who: Optional[str], kinds: Collection[str]) -> bool:
+def waiting_on_others(pr: OpenPr, who: Optional[str], kinds: Collection[Signal]) -> bool:
     """その人が最後に発言していて、未解決スレッドに返すターンも残っていない＝相手の返事待ち。
 
     rerequest・reviewは形式上の状態（依頼が残っているか）だけで立つので、指摘に全部返した後も、
@@ -74,7 +75,7 @@ def waiting_on_others(pr: OpenPr, who: Optional[str], kinds: Collection[str]) ->
     return last is not None and people.login(last.author) == who
 
 
-def blocked_by_others(pr: OpenPr, who: Optional[str], kinds: Collection[str]) -> bool:
+def blocked_by_others(pr: OpenPr, who: Optional[str], kinds: Collection[Signal]) -> bool:
     """持ち主しか外せない障害が残っていて、その人の残りが再確認だけか。
 
     持ち主でない人（渡し終えた作者も含む）にとって main 未追従・衝突・CI 赤はどれも手が出せない。
@@ -91,7 +92,7 @@ def blocked_by_others(pr: OpenPr, who: Optional[str], kinds: Collection[str]) ->
     return bool(pr.merge_state in OWNER_ONLY_MERGE or whose_turn_signals.red_checks(pr))
 
 
-def tier(pr: OpenPr, who: Optional[str], kinds: list[str], reviewers: int, waiting: bool, shared: bool = False) -> int:
+def tier(pr: OpenPr, who: Optional[str], kinds: list[Signal], reviewers: int, waiting: bool, shared: bool = False) -> Tier:
     """0 = あなたを待っている人がいて、動かせるのはその人だけ / 1 = 同じだが動ける人がほかにもいる /
     2 = まだ誰にも渡していない（draft・未依頼・未送信） / 3 = 相手が動くまで進まない。
 
@@ -125,7 +126,7 @@ def tier(pr: OpenPr, who: Optional[str], kinds: list[str], reviewers: int, waiti
     return 0
 
 
-def shared_by_owners(pr: OpenPr, kinds: Collection[str]) -> bool:
+def shared_by_owners(pr: OpenPr, kinds: Collection[Signal]) -> bool:
     """持ち主が 2 人以上いる PR で、持ち主の全員へ写した形式上の行（draft・未依頼・awaiting_review を除く）を持つか。
     共有する行は持ち主にしか立たないので、持ち主かは見なくてよい。本人だけの行（自分の問いの再確認など）は数えない"""
     if len(turn.owners(pr)) < 2:
@@ -135,7 +136,7 @@ def shared_by_owners(pr: OpenPr, kinds: Collection[str]) -> bool:
     return bool(rows & set(kinds))
 
 
-def pr_tiers(pr: OpenPr) -> dict[Optional[str], tuple[int, str]]:
+def pr_tiers(pr: OpenPr) -> dict[Optional[str], tuple[Tier, str]]:
     """{誰: (段, いつから)}。PR 1 件の行を人ごとにまとめて段を決める"""
     rows = whose_turn_signals.merge_rows(pr_balls(pr))
     owing = shared_balls(rows)

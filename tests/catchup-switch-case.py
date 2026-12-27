@@ -36,13 +36,17 @@ from catchup_case_fixtures import Head, HeadRepository, issue, pr, PrAnswer  # n
 import catchup_local  # noqa: E402
 import catchup_node  # noqa: E402
 import catchup_switch  # noqa: E402
+import changemap  # noqa: E402
+from ghnode import Repo  # noqa: E402
 from kit import localgit  # noqa: E402
+from kit.localgit import Branch, Oid  # noqa: E402
 
 if TYPE_CHECKING:
     from typing_extensions import Unpack
 
 GIT = ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t",
        "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"]
+REPO = Repo("o", "r")
 HEAD_REF = "feat/1569-x"
 NUM = 1569
 
@@ -118,7 +122,7 @@ def node(repo: str, **over: Unpack[PrAnswer]) -> catchup_node.PullRequest:
 
 def call(repo: str, n: Optional[catchup_node.Node] = None, num: int = NUM) -> tuple[str, Optional[str]]:
     """戻り値は (見出しの行, 居るブランチ名 or None)。"""
-    lines, on = catchup_switch.switch_branch("o", "r", num, n if n is not None else node(repo), cwd=repo)
+    lines, on = catchup_switch.switch_branch(REPO, num, n if n is not None else node(repo), cwd=repo)
     return "\n".join(lines), on
 
 
@@ -262,14 +266,14 @@ def _branch_name(tmp: str) -> str:
     git(repo, "remote", "set-head", "origin", "main")   # origin/HEAD が有っても HEAD・HEAD~1 はブランチではない
     not_a_branch = not any(localgit.branch_exists(t, cwd=repo) for t in ("HEAD", "HEAD~1", "main~1"))
     on_main = catchup_local.ahead_of_default(cwd=repo)
-    lines1, on1 = catchup_switch.switch_to_branch("only-origin", cwd=repo)   # origin から作って移る
+    lines1, on1 = catchup_switch.switch_to_branch(Branch("only-origin"), cwd=repo)   # origin から作って移る
     tip1 = git(repo, "rev-parse", "HEAD")
     upstream1 = git(repo, "rev-parse", "--symbolic-full-name", "only-origin@{upstream}")
     ahead = "\n".join(catchup_local.ahead_of_default(cwd=repo))
-    lines2, on2 = catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 既に居る
-    lines3, on3 = catchup_switch.switch_to_branch(HEAD_REF, cwd=repo)        # ローカルのブランチへ
+    lines2, on2 = catchup_switch.switch_to_branch(Branch("only-origin"), cwd=repo)   # 既に居る
+    lines3, on3 = catchup_switch.switch_to_branch(Branch(HEAD_REF), cwd=repo)        # ローカルのブランチへ
     write(repo, "a.txt", "dirty\n")
-    lines4, on4 = catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 追跡 file が汚れている → 移らない
+    lines4, on4 = catchup_switch.switch_to_branch(Branch("only-origin"), cwd=repo)   # 追跡 file が汚れている → 移らない
     return verdict({
         "exists": exists and local_exists and not none_exists,
         "head_is_not_a_branch": not_a_branch,
@@ -468,7 +472,7 @@ def _no_git(tmp: str) -> str:
     """git の checkout でない場所なら移らない（落ちない）。"""
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
-    lines, on = catchup_switch.switch_branch("o", "r", NUM, pr(headRefName=HEAD_REF), cwd=plain)
+    lines, on = catchup_switch.switch_branch(REPO, NUM, pr(headRefName=HEAD_REF), cwd=plain)
     out = "\n".join(lines)
     return verdict({"line": "git の checkout がない" in out, "not_on": not on}, out)
 
@@ -479,8 +483,8 @@ def _status_none(tmp: str) -> str:
     git status を決定的に失敗させる方法が無いので、判断を持つ純関数 tree_blocker で見る。"""
     none = catchup_switch.tree_blocker(None, "x")
     clean = catchup_switch.tree_blocker("", "x")
-    return verdict({"none_blocks": none[0] is not None and "読めない" in none[0],
-                    "clean_passes": clean == (None, 0)}, f"{none} {clean}")
+    return verdict({"none_blocks": isinstance(none, catchup_switch.Refused) and "読めない" in none.why,
+                    "clean_passes": clean == 0}, f"{none} {clean}")
 
 
 @case("fork")
@@ -687,9 +691,10 @@ def _behind(tmp: str) -> str:
     git(repo, "commit", "-q", "--allow-empty", "-m", "pushed-elsewhere")
     tip = git(repo, "rev-parse", "HEAD")
     git(repo, "reset", "-q", "--hard", "HEAD~1")
-    out_behind = catchup_local.render_local(why="x", pr_head=tip, cwd=repo)
-    out_none = catchup_local.render_local(why="x", pr_head="0" * 40, cwd=repo)
-    out_same = catchup_local.render_local(why="x", pr_head=git(repo, "rev-parse", "HEAD"), cwd=repo)
+    tree = changemap.working_tree(repo)
+    out_behind = catchup_local.render_local(tree, "x", pr_head=Oid(tip), cwd=repo)
+    out_none = catchup_local.render_local(tree, "x", pr_head=Oid("0" * 40), cwd=repo)
+    out_same = catchup_local.render_local(tree, "x", pr_head=Oid(git(repo, "rev-parse", "HEAD")), cwd=repo)
     return verdict({"heading": f"## ローカルのブランチ {HEAD_REF}（x）" in out_behind,
                     "behind": f"PR の head {tip[:7]} より 1 commit 後ろ" in out_behind,
                     "none": "をローカルに持っていない" in out_none,

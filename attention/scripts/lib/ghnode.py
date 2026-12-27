@@ -17,10 +17,22 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Callable, Collection, Mapping
-from typing import Any, Generic, Optional, TypeVar
+from typing import Any, Generic, NamedTuple, Optional, TypeVar
 
 T = TypeVar("T")
 Raw = Mapping[str, Any]  # 答えの JSON のオブジェクト 1 つ
+
+
+class Repo(NamedTuple):
+    """GitHub のリポジトリ 1 つ。持ち主と名前を別々の字で並べて渡すと、入れ替えても型の検査を通る。"""
+
+    owner: str
+    name: str
+
+    @property
+    def slug(self) -> str:
+        """"owner/name" の字。"""
+        return f"{self.owner}/{self.name}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -196,6 +208,12 @@ class PullRequest(Item):
 
 
 # ---- 読み ------------------------------------------------------------------
+
+
+def repo(slug: str) -> Repo:
+    """"owner/name" の字。"""
+    owner, name = slug.split("/", 1)
+    return Repo(owner, name)
 
 
 def answer(text: str) -> Answer:

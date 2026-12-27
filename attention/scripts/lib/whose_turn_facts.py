@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Optional
+from typing import Literal, Optional
 
 import ghnode
 import ghpage
@@ -50,7 +50,7 @@ def intro_line(body: str) -> str:
     return ""
 
 
-def pr_facts(pr: OpenPr, who: Optional[str] = None, targets: Optional[Mapping[int, Item]] = None, repo: str = "",
+def pr_facts(pr: OpenPr, who: Optional[str] = None, targets: Optional[Mapping[int, Item]] = None, repo: Optional[ghnode.Repo] = None,
              intro: bool = False) -> list[str]:
     """判断材料。who を渡すと、その人から見た事実（作者は誰か・自分のレビュー・相手の沈黙）も足す。
     intro は自分の番の人の PR にだけ付ける「何の PR か」（作者の本文の 1 文）と規模——件名だけでは
@@ -212,7 +212,10 @@ def _names(holders: Iterable[Optional[str]]) -> str:
     return ", ".join(h or "退会済み" for h in holders)
 
 
-def role_key(pr: OpenPr, who: Optional[str]) -> str:
+Role = Literal["implementer", "reviewer"]
+
+
+def role_key(pr: OpenPr, who: Optional[str]) -> Role:
     """--json の role。直す側（持ち主。担当として受けた人も）か、それ以外か。担当に渡した作者は直す側ではない"""
     return "implementer" if who in turn.owners(pr) else "reviewer"
 
@@ -302,7 +305,7 @@ def _owing(pr: OpenPr, posts: Iterable[Post], who: Optional[str]) -> tuple[set[O
     return owing, said
 
 
-def stale_reference_facts(pr: OpenPr, targets: Optional[Mapping[int, Item]], repo: str) -> list[str]:
+def stale_reference_facts(pr: OpenPr, targets: Optional[Mapping[int, Item]], repo: Optional[ghnode.Repo]) -> list[str]:
     """未解決スレッドが「別に #N を立てた」と逃がした先のうち、参照後に動いていないもの。
 
     「別で追います」で閉じた話は、行き先が動かなければ落ちる。targets は open な issue と PR。

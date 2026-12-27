@@ -12,10 +12,12 @@ import datetime as dt
 import pathlib
 import re
 from collections.abc import Mapping
+from typing import Literal, NamedTuple, Optional, Union
 
 # Bash の中身から「区切りになる操作」を拾う。全部のコマンドを並べても追いつく助けにならないので、
 # 後から見て節目と分かるものだけキーを付ける。キーは言語に依らない値で、表示の語は LANDMARK_LABELS から引く
-LANDMARKS = (
+Landmark = Literal["commit", "push", "rebase", "pr_create", "review_comment", "ci", "test"]
+LANDMARKS: tuple[tuple[re.Pattern[str], Landmark], ...] = (
     (re.compile(r"\bgit\s+commit\b"), "commit"),
     (re.compile(r"\bgit\s+push\b"), "push"),
     (re.compile(r"\bgit\s+rebase\b"), "rebase"),
@@ -24,7 +26,7 @@ LANDMARKS = (
     (re.compile(r"\bgh\s+run\s+(watch|view)\b"), "ci"),
     (re.compile(r"tests?/run\.sh|\bpytest\b|\bnpm\s+test\b|\bunittest\b"), "test"),
 )
-LANDMARK_LABELS = {"commit": "コミット", "push": "push", "rebase": "rebase", "pr_create": "PR 作成",
+LANDMARK_LABELS: dict[Landmark, str] = {"commit": "コミット", "push": "push", "rebase": "rebase", "pr_create": "PR 作成",
                    "review_comment": "レビュー・コメント", "ci": "CI 確認", "test": "テスト実行"}
 
 
@@ -58,8 +60,8 @@ def record(raw: object) -> Record | None:
                   content=message.get("content") if isinstance(message, dict) else None)
 
 
-def prompt_source(src: object) -> str | None:
-    """user の行の出どころのキー: "human"・"other"・"unknown"（知らない値）・None（promptSource がない）。"""
+def prompt_source(src: object) -> Optional[Literal["human", "other", "unknown"]]:
+    """user の行の出どころのキー。unknown は知らない値、None は promptSource がない。"""
     if src is None:
         return None
     if src in HUMAN_SOURCES:
@@ -96,7 +98,7 @@ def timestamp(raw: object) -> dt.datetime | None:
         return None
 
 
-def landmarks(command: object) -> list[str]:
+def landmarks(command: object) -> list[Landmark]:
     """コマンドの文字列に当たる区切りのキー（LANDMARKS の順）。文字列でなければ空。"""
     if not isinstance(command, str):
         return []
@@ -112,9 +114,21 @@ def project_folder(config: pathlib.Path, cwd: object) -> pathlib.Path:
     return config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
-def transcript_path(config: pathlib.Path, session_id: str | None,
-                    cwd: object) -> tuple[pathlib.Path | None, str | None]:
-    """記録の実体と、読む人に添える注記（なければ None）。見つからなければ (None, 理由)。
+class Found(NamedTuple):
+    """記録の実体と、読む人に添える注記（なければ None）。"""
+
+    path: pathlib.Path
+    note: str | None
+
+
+class NotFound(NamedTuple):
+    """記録が見つからない訳。"""
+
+    why: str
+
+
+def transcript_path(config: pathlib.Path, session_id: str | None, cwd: object) -> Union[Found, NotFound]:
+    """記録の実体を探す。
 
     session id が取れれば、置き場の名前を自分で作らずに `projects/*/<id>.jsonl` を探す
     （graphloops の rules/research-loop.py の transcript_path と同じ形）。見つからなくても
@@ -123,18 +137,18 @@ def transcript_path(config: pathlib.Path, session_id: str | None,
     if session_id:
         hits = sorted(config.glob(f"projects/*/{session_id}.jsonl"))
         if len(hits) == 1:
-            return hits[0], None
+            return Found(hits[0], None)
         if not hits:
-            return None, f"{config}/projects/*/{session_id}.jsonl に記録がない"
+            return NotFound(f"{config}/projects/*/{session_id}.jsonl に記録がない")
         # 同じ id が 2 つの置き場にあるのは、記録を写したときくらい。cwd の置き場のものなら選べる
         mine = [h for h in hits if h.parent == project_folder(config, cwd)]
         if len(mine) == 1:
-            return mine[0], None
-        return None, "session id の記録が {} 件あり、どれか決められない（{}）".format(
-            len(hits), "、".join(str(h) for h in hits))
+            return Found(mine[0], None)
+        return NotFound("session id の記録が {} 件あり、どれか決められない（{}）".format(
+            len(hits), "、".join(str(h) for h in hits)))
     folder = project_folder(config, cwd)
     files = sorted(folder.glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
     if not files:
-        return None, f"{folder} に記録がない（CLAUDE_CODE_SESSION_ID もない）"
-    return files[-1], ("CLAUDE_CODE_SESSION_ID がないので、この作業場の最新の記録を出した"
-                       "（並んだ会話があれば、別の会話の記録かもしれない）")
+        return NotFound(f"{folder} に記録がない（CLAUDE_CODE_SESSION_ID もない）")
+    return Found(files[-1], "CLAUDE_CODE_SESSION_ID がないので、この作業場の最新の記録を出した"
+                            "（並んだ会話があれば、別の会話の記録かもしれない）")

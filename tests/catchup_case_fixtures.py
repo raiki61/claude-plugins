@@ -296,14 +296,13 @@ def commit(t: str, oid: str, msg: str, login: Optional[str] = None, name: str = 
                        "committer": {"user": {"login": committer}} if committer else None}}
 
 
-def report_of(node: catchup_node.Node, my_email: str = "") -> catchup_text.Report:
+def report_of(node: catchup_node.Node, my_email: catchup_node.Email = catchup_node.Email("")) -> catchup_text.Report:
     """固定の材料から組んだ、1 件の報告の材料。main() が取る材料（stacked・since など）と呼び方は、dataclasses.replace で足す。"""
     ev, refs, unlinked = catchup_events.collect_events(node, ME, my_email)
-    anchor, kind = catchup_events.find_anchor(ev, ME)
-    return catchup_text.Report(node, ME, ev, refs, unlinked, anchor, kind, caps=catchup_text.collect_caps(node))
+    return catchup_text.Report(node, ME, ev, refs, unlinked, catchup_events.find_anchor(ev, ME), caps=catchup_text.collect_caps(node))
 
 
-def render(node: catchup_node.Node, full: bool = False, my_email: str = "", tails: bool = False,
+def render(node: catchup_node.Node, full: bool = False, my_email: catchup_node.Email = catchup_node.Email(""), tails: bool = False,
            stacked: Sequence[catchup_node.StackedPr] = (), since: Optional[catchup_since.Since] = None) -> str:
     """tails=True なら main() と同じ経路（焦点なし）で末尾の材料の有無を決めて渡す。既定の False は
     材料を 1 つも付けない呼び方で、焦点で外したときの文言を見る。stacked / since は main() が取る材料を
@@ -327,10 +326,10 @@ def assoc(*prs: BranchPr, total: Optional[int] = None) -> BaseRef:
 def since_mine(node: catchup_node.PullRequest, get_git: GetGit = lambda base, head: None,
                get_gh: GetGh = lambda sha: None) -> Optional[catchup_since.Since]:
     """私の痕跡（find_anchor の mine）を基準に collect_since を回す。経路は差し替え可能。基準を置けなければ None。"""
-    ev, _, _ = catchup_events.collect_events(node, ME, "")
-    anchor, kind = catchup_events.find_anchor(ev, ME)
-    assert anchor and kind == "mine", kind
-    return catchup_since.collect_since(node, anchor, get_git, get_gh)
+    ev, _, _ = catchup_events.collect_events(node, ME)
+    anchor = catchup_events.find_anchor(ev, ME)
+    assert anchor and anchor.kind == "mine", anchor
+    return catchup_since.collect_since(node, anchor.moment, get_git, get_gh)
 
 
 def anchored(node: catchup_node.PullRequest, get_git: GetGit = lambda base, head: None,

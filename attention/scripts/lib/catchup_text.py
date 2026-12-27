@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 from collections.abc import Collection, Iterable, Sequence
-from typing import Any, NamedTuple, Optional
+from typing import Any, Literal, NamedTuple, Optional
 
 import ghnode
 import people
@@ -18,10 +18,14 @@ import catchup_judge
 import catchup_since
 import catchup_body
 import catchup_threads
-from catchup_events import Moment, Reference
+from catchup_events import Anchor, Moment, Reference
 from catchup_judge import Ask, OpenThread
 from catchup_node import Node, PullRequest, StackedPr
 from catchup_since import Since
+
+
+# 末尾の入力データのうち、焦点で絞れる物（Tails のフィールドと同じ名前）
+Focus = Literal["threads", "map", "ci"]
 
 
 class Cap(NamedTuple):
@@ -50,8 +54,7 @@ class Report:
     ev: Sequence[Moment]
     refs: Sequence[Reference]
     unlinked: Sequence[str]            # 誰のものか決められなかった commit の author 名
-    anchor: Optional[Moment]           # 私が最後にしたこと（find_anchor）
-    anchor_kind: str
+    anchor: Optional[Anchor]           # 私が最後にしたこと（find_anchor）。なければ起点は作成時
     full: bool = False
     limit: int = 12                    # 「その後に起きたこと」に出す件数
     caps: Sequence[Cap] = ()
@@ -62,7 +65,7 @@ class Report:
     @property
     def anchor_t(self) -> dt.datetime:
         """「その後」の起点。"""
-        return self.anchor.t if self.anchor else catchup_events.ts(self.node.created_at)
+        return self.anchor.moment.t if self.anchor else catchup_events.ts(self.node.created_at)
 
 
 def render(r: Report, branch_lines: Iterable[str] = ()) -> str:
@@ -155,9 +158,10 @@ def _size_parts(node: Node, me: str) -> list[str]:
 def last_done_lines(r: Report) -> list[str]:
     """「私が最後にしたこと」のセクション。"""
     heading, anchor, when = "## 自分が最後にしたこと", r.anchor, catchup_events.hhmm(r.anchor_t)
-    if anchor and r.anchor_kind == "mine":
-        return [heading, f"  {when}  {anchor.kind}", "  " + catchup_events.excerpt(anchor.text, 0 if r.full else 220, keep_quotes=r.full)]
-    got = f"{catchup_judge.me_or(anchor.who, r.me)} の {anchor.kind} で自分に渡された" if anchor else "作成"
+    if anchor and anchor.kind == "mine":
+        text = catchup_events.excerpt(anchor.moment.text, 0 if r.full else 220, keep_quotes=r.full)
+        return [heading, f"  {when}  {anchor.moment.kind}", "  " + text]
+    got = f"{catchup_judge.me_or(anchor.moment.who, r.me)} の {anchor.moment.kind} で自分に渡された" if anchor else "作成"
     return [heading, "  この件で自分はまだ何もしていない", f"  {when}  {got}"]
 
 

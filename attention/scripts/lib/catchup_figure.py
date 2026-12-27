@@ -61,9 +61,9 @@ def phase(obj: Json, at: str) -> list[str]:
     return []
 
 
-def _each(items: Iterable[T] | None, at: str, check: Callable[[T, str], list[str]]) -> list[str]:
-    """並びの 1 つずつを check(要素, 場所) で見た誤り。items が None（形が違って _list が落とした）なら空。"""
-    return [e for i, x in enumerate(items or []) for e in check(x, f"{at}[{i}]")]
+def _each(items: Iterable[T], at: str, check: Callable[[T, str], list[str]]) -> list[str]:
+    """並びの 1 つずつを check(要素, 場所) で見た誤り。"""
+    return [e for i, x in enumerate(items) for e in check(x, f"{at}[{i}]")]
 
 
 def _flags(obj: Json, at: str, names: Sequence[str]) -> list[str]:
@@ -89,16 +89,17 @@ def _has(ids: Set[str], v: object) -> bool:
     return isinstance(v, str) and v in ids
 
 
-def _named(items: Sequence[Json] | None, k: str, what: str) -> tuple[list[str], set[str]]:
-    """id と text だけを持つもの（囲み・役者・担い手）の並びの誤りと、id の集合。items が None（_list が落とした）なら空。"""
-    errs, ids = _ids(items or [], f"figure.{k}", what)
+def _named(items: Sequence[Json], k: str, what: str) -> tuple[list[str], set[str]]:
+    """id と text だけを持つもの（囲み・役者・担い手）の並びの誤りと、id の集合。"""
+    errs, ids = _ids(items, f"figure.{k}", what)
     return errs + _each(items, f"figure.{k}", lambda x, at: keys(x, at, ("id", "text")) + label(x.get("text"), f"{at}.text")), ids
 
 
-def _list(fig: Json, k: str, at: str, lo: int, hi: int, what: str) -> tuple[list[Json] | None, list[str]]:
+def _list(fig: Json, k: str, at: str, lo: int, hi: int, what: str) -> tuple[list[Json], list[str]]:
+    """{…} の並びと、その誤り。形が違えば並びは空（中の 1 つずつは見ない）。"""
     v = fig.get(k, [] if lo == 0 else None)
     if not isinstance(v, list) or not lo <= len(v) <= hi or not all(isinstance(x, dict) for x in v):
-        return None, [f"{at}.{k} は {lo}〜{hi} 個の{what}（{{…}}）の並びにする"]
+        return [], [f"{at}.{k} は {lo}〜{hi} 個の{what}（{{…}}）の並びにする"]
     return v, []
 
 
@@ -122,8 +123,8 @@ def _graph_errors(fig: Json, files: DiffFiles | None, n_points: int) -> list[str
     nodes, nodes_errs = _list(fig, "nodes", "figure", 1, GRAPH_CAPS["nodes"], "箱")
     edges, edges_errs = _list(fig, "edges", "figure", 0, GRAPH_CAPS["edges"], "線")
     group_id_errs, group_ids = _named(groups, "groups", "囲み")
-    node_id_errs, node_ids = _ids(nodes or [], "figure.nodes", "箱")
-    edge_ids = {f"{e.get('from')}>{e.get('to')}" for e in edges or []}
+    node_id_errs, node_ids = _ids(nodes, "figure.nodes", "箱")
+    edge_ids = {f"{e.get('from')}>{e.get('to')}" for e in edges}
     return [
         *errs, *groups_errs, *nodes_errs, *edges_errs, *group_id_errs, *node_id_errs,
         *_each(nodes, "figure.nodes", lambda n, at: _graph_node_errors(n, at, group_ids, files, n_points)),

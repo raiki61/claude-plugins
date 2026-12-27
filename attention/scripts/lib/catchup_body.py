@@ -8,10 +8,11 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Callable, Collection, Sequence
-from typing import Optional
+from typing import Literal, Optional
 
 from ghtext import refs
 import catchup_fetch
+from ghnode import Repo
 from catchup_node import ClosingIssue, Node, PullRequest
 
 
@@ -49,10 +50,10 @@ def body_refs(body: str, self_number: int, exclude: Collection[int]) -> list[int
     return [n for n in refs(body) if n != self_number and n not in exclude]
 
 
-def fetch_ref(owner: str, name: str, num: int) -> Optional[Referred]:
+def fetch_ref(repo: Repo, num: int) -> Optional[Referred]:
     """本文が指す番号の題名と本文。REST の issues は PR も返す（pull_request キーで見分ける）。
     取れなければ None——入力データはなくても本体の報告は成り立つ。"""
-    out = catchup_fetch.gh_try("api", f"repos/{owner}/{name}/issues/{num}")
+    out = catchup_fetch.gh_try("api", f"repos/{repo.slug}/issues/{num}")
     if not out:
         return None
     try:
@@ -98,7 +99,7 @@ def render_body(node: Node, full: bool, get_ref: Optional[GetRef] = None) -> str
     ])
 
 
-def _own_body_lines(body: str, kind: str, full: bool) -> list[str]:
+def _own_body_lines(body: str, kind: Literal["PR", "issue"], full: bool) -> list[str]:
     """作者の本文。"""
     rows = body_rows(body)
     if not rows:

@@ -166,7 +166,7 @@ depends_on = ["kit.atomic", "catchup_code", "catchup_diff", "catchup_fields", "c
 # 取った PR・issue の型（ghnode の型に、/catchup だけが取るフィールドを足す）。
 [[modules]]
 path = "catchup_node"
-depends_on = ["ghnode"]
+depends_on = ["ghnode", "kit.localgit"]
 
 [[modules]]
 path = "catchup_fetch"
@@ -175,7 +175,7 @@ depends_on = ["catchup_code", "catchup_diff", "catchup_node", "catchup_pagetypes
 
 [[modules]]
 path = "catchup_events"
-depends_on = ["catchup_node", "ghnode", "ghtext", "people"]
+depends_on = ["catchup_node", "ghnode", "ghtext", "kit.localgit", "people"]
 
 [[modules]]
 path = "catchup_judge"
@@ -183,29 +183,29 @@ depends_on = ["catchup_events", "catchup_node", "ghnode", "ghtext", "people", "s
 
 [[modules]]
 path = "catchup_since"
-depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "catchup_node", "kit.localgit"]
+depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "catchup_node", "ghnode", "kit.localgit"]
 
 [[modules]]
 path = "catchup_body"
-depends_on = ["catchup_fetch", "catchup_node", "ghtext"]
+depends_on = ["catchup_fetch", "catchup_node", "ghnode", "ghtext"]
 
 [[modules]]
 path = "catchup_map"
 depends_on = ["catchup_fetch", "catchup_node", "changeframe", "changemap", "filelang", "fileoutline", "filetree",
-              "kit.gitdiff"]
+              "ghnode", "kit.gitdiff"]
 
 [[modules]]
 path = "catchup_threads"
 depends_on = ["catchup_code", "catchup_events", "catchup_fetch", "catchup_judge", "catchup_node", "catchup_since",
-              "changeframe", "filelang", "ghnode", "kit.gitdiff"]
+              "changeframe", "filelang", "ghnode", "kit.gitdiff", "kit.localgit"]
 
 [[modules]]
 path = "catchup_switch"
-depends_on = ["catchup_fetch", "catchup_node", "filetree", "kit.extcmd", "kit.gitremote", "kit.localgit"]
+depends_on = ["catchup_fetch", "catchup_node", "filetree", "ghnode", "kit.extcmd", "kit.gitremote", "kit.localgit"]
 
 [[modules]]
 path = "catchup_local"
-depends_on = ["catchup_body", "catchup_map", "changeframe", "changemap", "filelang", "kit.localgit"]
+depends_on = ["catchup_body", "catchup_map", "changeframe", "changemap", "filelang", "kit.extcmd", "kit.localgit"]
 
 [[modules]]
 path = "catchup_text"
@@ -216,7 +216,7 @@ depends_on = ["catchup_body", "catchup_events", "catchup_judge", "catchup_node",
 path = "catchup_page"
 depends_on = ["catchup_body", "catchup_code", "catchup_diff", "catchup_events", "catchup_fetch", "catchup_html",
               "catchup_judge", "catchup_local", "catchup_map", "catchup_node", "catchup_pagetypes", "catchup_since",
-              "catchup_text", "catchup_threads", "ghnode", "kit.localgit", "pagefile", "people"]
+              "catchup_text", "catchup_threads", "changemap", "ghnode", "kit.extcmd", "kit.localgit", "pagefile", "people"]
 
 # 入口の scripts/catchup.py が、起動した口に応じて 1 つだけ読む本体（2026-12-28、タスク 072f46）。要否が引数で決まる部品は関数の中で読むが、
 # 向きはここに全部書く（Tach は関数の中の import も見る）。
@@ -225,7 +225,7 @@ depends_on = ["catchup_body", "catchup_code", "catchup_diff", "catchup_events", 
 path = "catchup_item"
 depends_on = ["catchup_body", "catchup_code", "catchup_events", "catchup_fetch", "catchup_judge", "catchup_local", "catchup_map",
               "catchup_node", "catchup_page", "catchup_pagetypes", "catchup_since", "catchup_switch", "catchup_text",
-              "catchup_threads", "changeframe", "filelang", "ghcli"]
+              "catchup_threads", "changeframe", "changemap", "filelang", "ghcli", "kit.localgit"]
 
 [[modules]]
 path = "catchup_report"
@@ -234,7 +234,7 @@ depends_on = ["catchup_fetch", "catchup_html", "catchup_item", "catchup_local", 
 
 [[modules]]
 path = "catchup_render"
-depends_on = ["catchup_code", "catchup_fetch", "catchup_html", "catchup_pagetypes"]
+depends_on = ["catchup_code", "catchup_fetch", "catchup_html", "catchup_pagetypes", "ghnode", "kit.localgit"]
 
 # /my-turn の --sync の git の呼び口（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
 [[modules]]
@@ -271,8 +271,8 @@ depends_on = ["ghnode", "people", "whose_turn_open", "whose_turn_posts", "whose_
 
 [[modules]]
 path = "whose_turn_report"
-depends_on = ["ghtext", "people", "whose_turn_facts", "whose_turn_open", "whose_turn_posts", "whose_turn_scan",
-              "whose_turn_signals"]
+depends_on = ["ghnode", "ghtext", "people", "whose_turn_facts", "whose_turn_open", "whose_turn_posts", "whose_turn_scan",
+              "whose_turn_signals", "whose_turn_tiers"]
 
 # /whose-turn の本体（引数の読み・GitHub からの取得・出力）。入口の scripts/whose-turn.py は、判定の定義の docstring と起動だけを持つ。
 [[modules]]

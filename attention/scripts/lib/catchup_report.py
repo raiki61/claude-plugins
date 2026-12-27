@@ -12,23 +12,24 @@ from typing import TYPE_CHECKING, Optional
 
 from kit import localgit
 import catchup_fetch
-from catchup_fetch import Item, LocalRef
+from catchup_fetch import BranchRef, Item, NoTarget, RangeRef, Rev, Settled
 
 if TYPE_CHECKING:
     import argparse
     from catchup_pagetypes import Page
+    from catchup_text import Focus
 
 # 焦点の語。番号の後ろに付けると、末尾の入力データをその 1 つに絞る（付けなければ有るものを全部）。
 # 内部のキー（threads / map / ci）そのものでも受ける——日本語の語だけだと英語で使う人が絞れない。
 # 大文字小文字は問わない。表示は FOCUS_LABELS の日本語の語
-FOCUS_LABELS = {"threads": "指摘", "map": "地図", "ci": "CI"}
-FOCUS = {**{k: k for k in FOCUS_LABELS}, **{v.lower(): k for k, v in FOCUS_LABELS.items()}}
+FOCUS_LABELS: dict[Focus, str] = {"threads": "指摘", "map": "地図", "ci": "CI"}
+FOCUS: dict[str, Focus] = {**{k: k for k in FOCUS_LABELS}, **{v.lower(): k for k, v in FOCUS_LABELS.items()}}
 
 
-def split_words(words: Sequence[str]) -> tuple[str, set[str]]:
+def split_words(words: Sequence[str]) -> tuple[str, set[Focus]]:
     """引数の語を (対象, 焦点の集合) に分ける。対象がなければ今のブランチ（this）。
     焦点だけを渡した `catchup 指摘` も、今のブランチの指摘として通る。"""
-    focus: set[str] = set()
+    focus: set[Focus] = set()
     rest: list[str] = []
     for w in words:
         key = FOCUS.get(w.lower())
@@ -41,7 +42,7 @@ def split_words(words: Sequence[str]) -> tuple[str, set[str]]:
     return (rest[0] if rest else "this"), focus
 
 
-def focus_words(focus: Collection[str]) -> str:
+def focus_words(focus: Collection[Focus]) -> str:
     """焦点の内部 key（threads / map / ci）を人の語（指摘・地図・CI）に戻して「・」で繋ぐ。"""
     return "・".join(FOCUS_LABELS[k] for k in FOCUS_LABELS if k in focus)
 
@@ -79,14 +80,14 @@ def report_to_file(a: argparse.Namespace) -> int:
     return code
 
 
-def report_rev(a: argparse.Namespace, rev: LocalRef, focus: set[str], keep: Keep) -> int:
+def report_rev(a: argparse.Namespace, rev: Rev, focus: set[Focus], keep: Keep) -> int:
     """commit か commit の範囲の報告。"""
     import catchup_local
-    is_range = rev.kind == "range"
     if a.switch:
-        print(f"ブランチ: {'commit の範囲' if is_range else 'commit '}には切り替える先がない（--switch は何もしない）")
+        print(f"ブランチ: {'commit の範囲' if isinstance(rev, RangeRef) else 'commit '}には切り替える先がない（--switch は何もしない）")
         print()
-    print((catchup_local.render_range if is_range else catchup_local.render_commit)(rev.ref, frame=a.frame, full=a.full))
+    print(catchup_local.render_range(rev.range, frame=a.frame, full=a.full) if isinstance(rev, RangeRef)
+          else catchup_local.render_commit(rev.oid, frame=a.frame, full=a.full))
     keep(lambda: _rev_page(rev))
     # 地図は commit にも出る（上で出した）。指摘・CI だけが PR / issue の入力データ。語は人の語で
     # （内部 key の threads / ci を出すと、スキルの文書のどの語にも結び付かない。実測）
@@ -97,13 +98,13 @@ def report_rev(a: argparse.Namespace, rev: LocalRef, focus: set[str], keep: Keep
     return 0
 
 
-def _rev_page(rev: LocalRef) -> Page:
+def _rev_page(rev: Rev) -> Page:
     """commit か commit の範囲のページ。"""
     import catchup_page
-    return (catchup_page.page_range if rev.kind == "range" else catchup_page.page_commit)(rev.ref)
+    return catchup_page.page_range(rev.range) if isinstance(rev, RangeRef) else catchup_page.page_commit(rev.oid)
 
 
-def report_no_target(a: argparse.Namespace, focus: set[str], pre_lines: Sequence[str], keep: Keep) -> int:
+def report_no_target(a: argparse.Namespace, focus: set[Focus], pre_lines: Sequence[str], keep: Keep) -> int:
     """PR も番号もない今のブランチの報告。GitHub には聞かず、ローカルのブランチだけ出す（gh も走らせない）。"""
     if a.frame:
         sys.exit("--frame は PR か commit でだけ使える（今のブランチに PR がない。ローカルの未コミットの 1 file は"
@@ -136,27 +137,32 @@ def report(a: argparse.Namespace, sink: Optional[Sink] = None) -> int:
     word, focus = split_words(a.words)
     target = catchup_fetch.resolve_target(word, a.repo)
     pre_lines: list[str] = []  # ブランチ名で切り替えた・切り替えなかったの行（見出しに足す）
-    if isinstance(target, LocalRef) and target.kind == "branchname":
-        pre_lines, resolved = report_branch_name(a, target.ref, keep)
-        if resolved is None:
+    if isinstance(target, BranchRef):
+        pre_lines, settled = report_branch_name(a, target.name, keep)
+        if settled is None:
             return 0
-        target = resolved
+        target = settled
+    return _report_on(a, target, focus, pre_lines, keep)
+
+
+def _report_on(a: argparse.Namespace, target: Settled, focus: set[Focus], pre_lines: Sequence[str], keep: Keep) -> int:
+    """対象ごとの報告。"""
     if isinstance(target, Item):
         import catchup_item
         return catchup_item.report_frame(a.frame, target) if a.frame else catchup_item.report_item(a, target, focus, pre_lines, keep)
-    if target.kind == "none":
+    if isinstance(target, NoTarget):
         return report_no_target(a, focus, pre_lines, keep)
     return report_rev(a, target, focus, keep)
 
 
-def report_branch_name(a: argparse.Namespace, branch: str, keep: Keep) -> tuple[list[str], Optional[catchup_fetch.Target]]:
+def report_branch_name(a: argparse.Namespace, branch: localgit.Branch, keep: Keep) -> tuple[list[str], Optional[Settled]]:
     """ブランチ名で呼ばれたとき。原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。
     切り替えられなければ、そのブランチの PR が有れば PR として（ローカルのセクションはなし）、なければブランチの tip の commit として
     出す。戻り値は (見出しに足す行, 解いた対象)。tip の commit として出し終えたら、解いた物は None。"""
     pre_lines, on = _switch_to(branch) if a.switch else (
         ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False)
     if on:
-        return pre_lines, catchup_fetch.resolve_target("this", a.repo)
+        return pre_lines, catchup_fetch.resolve_this(a.repo)
     url = catchup_fetch.gh_try("pr", "view", branch, "--json", "url", "-q", ".url") or ""
     item = catchup_fetch.item_of(url.strip())
     if item:
@@ -175,12 +181,12 @@ def report_branch_name(a: argparse.Namespace, branch: str, keep: Keep) -> tuple[
     return pre_lines, None
 
 
-def _switch_to(branch: str) -> tuple[list[str], bool]:
+def _switch_to(branch: localgit.Branch) -> tuple[list[str], bool]:
     import catchup_switch
     return catchup_switch.switch_to_branch(branch)
 
 
-def _tip_page(oid: str, pre_lines: Sequence[str]) -> Page:
+def _tip_page(oid: localgit.Oid, pre_lines: Sequence[str]) -> Page:
     """ブランチの tip の commit のページ。切り替えなかった訳の行をローカルのセクションに残す。"""
     import catchup_page
     page = catchup_page.page_commit(oid)

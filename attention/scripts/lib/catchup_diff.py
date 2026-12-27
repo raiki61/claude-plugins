@@ -11,20 +11,22 @@ import dataclasses
 import hashlib
 import re
 from collections.abc import Collection, Iterable, Sequence
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 from kit import gitdiff
 
 if TYPE_CHECKING:
-    from catchup_pagetypes import FileRow, View  # 同じ lib/ にある
+    from catchup_pagetypes import FileRow, View, ViewId  # 同じ lib/ にある
+
+RowMark = Literal["+", "-", " "]
 
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
 class DiffRow(NamedTuple):
-    """hunk の 1 行。mark は + か - か空白。行番号は、その側に無い行なら None。"""
-    mark: str
+    """hunk の 1 行。行番号は、その側に無い行なら None。"""
+    mark: RowMark
     old: int | None
     new: int | None
     body: str
@@ -177,7 +179,7 @@ def filter_diff(text: str | None, paths: Iterable[str]) -> str:
     return "".join(keep)
 
 
-def view(view_id: str, name: str, text: str, url: str = "", note: str = "", since_paths: Collection[str] = ()) -> View:
+def view(view_id: ViewId, name: str, text: str, url: str = "", note: str = "", since_paths: Collection[str] = ()) -> View:
     """変更のセクションの 1 つの見え方（前回から・PR 全体・未コミットなど）。"""
     return {"id": view_id, "name": name, "text": text, "url": url, "note": note,
             "files": summary(parse_diff(text), since_paths)}

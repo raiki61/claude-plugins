@@ -39,7 +39,7 @@ class Turn:
     ask: str
     reply: str = ""
     tools: dict[str, int] = dataclasses.field(default_factory=dict)
-    marks: list[str] = dataclasses.field(default_factory=list)
+    marks: list[transcript.Landmark] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -351,18 +351,18 @@ def commit_lines(out: list[str], cwd: extcmd.Where, started: dt.datetime | None)
 def local_lines(out: list[str], cwd: extcmd.Where) -> None:
     """いまローカルに残っているもののセクション。"""
     w = out.append
-    dirty, tree = changemap.working_tree(cwd)
+    tree = changemap.working_tree(cwd)
     w("## いまローカルに残っているもの")
-    if dirty is None or tree is None:
+    if tree is None:
         w("  未コミットの変更: 読めなかった（git status が失敗した）")
-    elif dirty:
-        w(f"  未コミット {len(dirty)} 件: " + ", ".join(dirty[:8])
-          + ("…" if len(dirty) > 8 else ""))
+    elif tree.paths:
+        w(f"  未コミット {len(tree.paths)} 件: " + ", ".join(tree.paths[:8])
+          + ("…" if len(tree.paths) > 8 else ""))
         # 木は「全体のどこを触っているか」を IDE の変更一覧と同じ形で見せる。周辺の追跡ファイルを
         # 薄く並べるので、変更ファイルの名前だけより場所が読める。そのまま diff の枠に貼れる
         w("  ツリー（行頭 + が新規・~ が変更・- が削除。そのまま diff のコードブロックに貼る）:")
-        out.extend(tree)
-        out.extend(changemap.frames_section(cwd, dirty))
+        out.extend(tree.rows)
+        out.extend(changemap.frames_section(cwd, tree.paths))
     else:
         w("  未コミットの変更なし")
     w("")
@@ -443,12 +443,12 @@ def report(a: argparse.Namespace) -> int:
             sys.exit(f"{a.frame} がない（path はリポジトリのルートからの相対）")
         print("\n".join(lines))
         return 0
-    path, note = transcript.transcript_path(
+    record = transcript.transcript_path(
         pathlib.Path(claude_auth.config_dir(os.environ)), os.environ.get("CLAUDE_CODE_SESSION_ID"), cwd)
-    if not path:
-        sys.exit(f"このディレクトリ（{cwd}）のセッション記録が見つからない: {note}")
+    if isinstance(record, transcript.NotFound):
+        sys.exit(f"このディレクトリ（{cwd}）のセッション記録が見つからない: {record.why}")
 
-    title, turns, first, touched, notes = read(path)
+    title, turns, first, touched, notes = read(record.path)
     print(render(title, turns, stamp(first) or touched, touched, cwd, a.full, a.limit,
-                 topic=topic, note="。".join(n for n in [note, *notes] if n) or None))
+                 topic=topic, note="。".join(n for n in [record.note, *notes] if n) or None))
     return 0

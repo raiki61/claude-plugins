@@ -17,7 +17,7 @@ import pathlib
 import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Union
 
 from kit import atomic, extcmd, jsonc  # 書きかけを残さない書き方・外のコマンドを上限の秒つきで走らせる下回り・注記の有る JSON
 import vscode_opener  # 同じ lib/ にある。フォーカスを取らずに開く拡張との受け渡し
@@ -122,8 +122,8 @@ def _assoc_note(home: str | os.PathLike[str] | None = None) -> str:
     ローカルの User の設定に紐付けが有れば効くので、断定せずに添える。Remote でないマシン・読めない設定には何も添えない。"""
     if not vscode_opener.vscode_server(home).is_dir():
         return ""
-    obj, _, _ = read_settings(settings_path(home))
-    if obj is None or not any(ASSOC_KEY in g for g in settings_gaps(obj)):
+    got = read_settings(settings_path(home))
+    if isinstance(got, Unusable) or not any(ASSOC_KEY in g for g in settings_gaps(got.obj)):
         return ""
     return "（このマシンの VS Code の設定に、ページをプレビューで開く紐付けがない。ソースのまま出たら /catchup setup）"
 
@@ -146,23 +146,36 @@ def settings_gaps(obj: Mapping[str, object]) -> list[str]:
     return gaps
 
 
-def read_settings(path: str | os.PathLike[str]) -> tuple[Settings | None, bool, str]:
-    """(設定の Settings か None, 注記が有ったか, 読めない理由)。file がなければ空の dict。"""
+class ReadSettings(NamedTuple):
+    """読めた設定。"""
+
+    obj: Settings
+    comments: bool  # 注記が有ったか
+
+
+class Unusable(NamedTuple):
+    """設定を読めない・注記を残して書けない訳。"""
+
+    why: str
+
+
+def read_settings(path: str | os.PathLike[str]) -> Union[ReadSettings, Unusable]:
+    """設定を読む。file がなければ空の設定。"""
     path = pathlib.Path(path)
     if not path.exists():
-        return {}, False, ""
+        return ReadSettings({}, False)
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError as e:
-        return None, False, f"読めない（{e}）"
+        return Unusable(f"読めない（{e}）")
     text, comments = jsonc.strip_comments(raw)
     try:
         obj: Any = json.loads(text) if text.strip() else {}
     except ValueError as e:
-        return None, comments, f"JSON として読めない（{e}）"
+        return Unusable(f"JSON として読めない（{e}）")
     if not isinstance(obj, dict):
-        return None, comments, "中身が {…} でない"
-    return obj, comments, ""
+        return Unusable("中身が {…} でない")
+    return ReadSettings(obj, comments)
 
 
 def _conflicting_value(obj: Settings) -> str:
@@ -201,22 +214,22 @@ def _only_added(new: object, old: Settings) -> bool:
         and all(new.get(k) == v for k, v in old.items() if k != ASSOC_KEY)
 
 
-def _add_keeping_comments(raw: str, obj: Settings) -> tuple[str | None, str]:
-    """注記の有る設定の文字に、足りない 2 つを文字で差し込む。戻り値は (新しい文字, 手で直す訳)。"""
+def _add_keeping_comments(raw: str, obj: Settings) -> Union[str, Unusable]:
+    """注記の有る設定の文字に、足りない 2 つを文字で差し込む。戻り値は新しい文字か、手で直す訳。"""
     conflict = _conflicting_value(obj)
     if conflict:
-        return None, conflict
+        return Unusable(conflict)
     text = _insert_missing(raw, obj)
     if text is None:
-        return None, "差し込む位置が読めない"
+        return Unusable("差し込む位置が読めない")
     # 差し込んだ後を読み直して確かめる（読めないか揃わなければ書かない）
     try:
         new: Any = json.loads(jsonc.strip_comments(text)[0])
     except ValueError:
-        return None, "差し込んだ後が JSON として読めない"
+        return Unusable("差し込んだ後が JSON として読めない")
     if not _only_added(new, obj):
-        return None, "差し込んだ後の中身が合わない"
-    return text, ""
+        return Unusable("差し込んだ後の中身が合わない")
+    return text
 
 
 def _filled(obj: Settings) -> str:
@@ -242,20 +255,19 @@ def merge_settings(path: str | os.PathLike[str], now: dt.datetime | None = None)
     注記（// や /* */）の有る file は、書き直すと注記が消えるので、注記を残したまま文字で差し込む（dotfiles の chezmoi が
     頭に注記の 1 行を付けて作る。2026-11-30 に、ここで止まって紐付けが入らず、ページがソースのまま開いていた）。"""
     path = pathlib.Path(path)
-    obj, comments, why = read_settings(path)
-    if obj is None:
-        return [f"設定 {path} は{why}ので触らない。手で足す: " + "、".join(settings_gaps({}))], False
+    got = read_settings(path)
+    if isinstance(got, Unusable):
+        return [f"設定 {path} は{got.why}ので触らない。手で足す: " + "、".join(settings_gaps({}))], False
+    obj, comments = got
     gaps = settings_gaps(obj)
     if not gaps:
         return [f"設定は揃っている（{path}）"], True
     if isinstance(obj.get(ASSOC_KEY), list):
         return [f"設定 {path} の {ASSOC_KEY} が古い形（並び）なので触らない。手で足す: " + "、".join(gaps)], False
-    if comments:
-        text, why = _add_keeping_comments(path.read_bytes().decode("utf-8"), obj)  # CRLF を残すため改行を変えずに読む
-        if text is None:
-            return [f"設定 {path} は注記が有り、{why}ので書かない。手で足す: " + "、".join(gaps)], False
-    else:
-        text = _filled(obj)
+    # 注記の有る file は、CRLF を残すため改行を変えずに読む
+    text = _add_keeping_comments(path.read_bytes().decode("utf-8"), obj) if comments else _filled(obj)
+    if isinstance(text, Unusable):
+        return [f"設定 {path} は注記が有り、{text.why}ので書かない。手で足す: " + "、".join(gaps)], False
     lines = _back_up(path, now)
     atomic.write_text(path, text)
     return [*lines, f"設定 {path} に足した: " + "、".join(gaps) + ("（注記は残した）" if comments else "")], True
@@ -354,8 +366,8 @@ def ensure_settings(check: bool, home: str | os.PathLike[str] | None, now: dt.da
     """Machine の設定にページの紐付けと自動の描き直しが在るかを見て、check でなければ足す。"""
     spath = settings_path(home)
     if check:
-        obj, _, why = read_settings(spath)
-        gaps = settings_gaps(obj) if obj is not None else [f"設定 {spath} が{why}"]
+        got = read_settings(spath)
+        gaps = [f"設定 {spath} が{got.why}"] if isinstance(got, Unusable) else settings_gaps(got.obj)
         if gaps:
             missing.append(f"設定 {spath} に足りない: " + "、".join(gaps))
         else:

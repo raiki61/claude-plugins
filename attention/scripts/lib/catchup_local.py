@@ -8,18 +8,16 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Collection, Iterable, Sequence
-from typing import Optional
+from collections.abc import Iterable
+from typing import Literal, NamedTuple, Optional
 
 import changeframe
 import changemap
 import filelang
-from kit import localgit
+from kit import extcmd, localgit
 import catchup_body
 import catchup_map
-
-# working_tree の答え: (変更した file, 木の行)。読めなければどちらも None
-WorkingTree = tuple[Optional[Sequence[str]], Optional[Sequence[str]]]
+from changemap import ChangeTree
 
 
 # 「見ていないもの」。端末の報告と HTML の入力データが同じ文を使う
@@ -42,7 +40,7 @@ def commit_jump(sha: str) -> str:
             "AI は箇所の見出しとコードブロックの上の注釈に写す")
 
 
-def frame_only(rev: str, frame: str, jump: str, what: str, cwd: Optional[str] = None) -> str:
+def frame_only(rev: localgit.Range, frame: str, jump: str, what: str, cwd: extcmd.Where = None) -> str:
     """--frame: その 1 file だけを上限なしのコードブロックで。what は「この commit の変更」など。"""
     text = changemap.frame_diff(cwd=cwd, rev=rev, paths=(frame,))
     if text is None:
@@ -54,22 +52,22 @@ def frame_only(rev: str, frame: str, jump: str, what: str, cwd: Optional[str] = 
         changeframe.frame_lines(frame, info, cap=None))
 
 
-def rev_map(out: list[str], rev: str, paths: Optional[Sequence[str]], tree: Optional[Iterable[str]], cwd: Optional[str], frame_cmd: str,
-            jump: str, empty: str, unseen: Iterable[str]) -> str:
+def rev_map(out: list[str], rev: localgit.Range, tree: Optional[ChangeTree], cwd: extcmd.Where, frame_cmd: str, jump: str,
+            empty: str, unseen: Iterable[str]) -> str:
     """commit・範囲の報告の後半（変更の地図と見ていないもの）。変更がなければ empty の 1 行で終える。
-    paths が None は git が読めなかった（「変更なし」と断定しない）。"""
-    if paths is None:
+    tree が None は git が読めなかった（「変更なし」と断定しない）。"""
+    if tree is None:
         return "\n".join(out + ["", "  変更の地図: 出せない（git diff が失敗した。git show で見る）"])
-    if not paths:
+    if not tree.paths:
         return "\n".join(out + ["", empty])
-    out += ["", "## 変更の地図（入力データ）", catchup_map.TREE_NOTE, *(tree or ())]
+    out += ["", "## 変更の地図（入力データ）", catchup_map.TREE_NOTE, *tree.rows]
     # 見出しは frames_section が自分で出す（上限の案内をこの呼び方のコマンドで書くため）
-    out += changemap.frames_section(cwd, paths, rev=rev, frame_cmd=frame_cmd, new_from_file=False,
+    out += changemap.frames_section(cwd, tree.paths, rev=rev, frame_cmd=frame_cmd, new_from_file=False,
                                     jump_note=jump)
     return "\n".join(out + ["", "見ていないもの:"] + ["  - " + s for s in unseen])
 
 
-def render_commit(oid: str, cwd: Optional[str] = None, frame: Optional[str] = None, full: bool = False) -> str:
+def render_commit(oid: localgit.Oid, cwd: extcmd.Where = None, frame: Optional[str] = None, full: bool = False) -> str:
     """ローカルの commit（push 済みでも）の報告。GitHub には何も聞かない——この repo のように PR を
     立てずに main へ直接 commit する運用では、変更を読み直す口が他にない。出す形は PR の地図と
     同じ（ツリー → 変更の中身のコードブロックと飛び先）——読む人が commit と PR で読み方を変えなくていい。
@@ -81,9 +79,9 @@ def render_commit(oid: str, cwd: Optional[str] = None, frame: Optional[str] = No
     jump = commit_jump(short)
     if frame:
         return frame_only(rev, frame, jump, "この commit の変更", cwd)
-    paths, tree = changemap.commit_tree(rev, cwd)
+    tree = changemap.commit_tree(rev, cwd)
     out = [f"# {short} {subject}",
-           f"  {author} · {date} · {'分からない' if paths is None else len(paths)} ファイル",
+           f"  {author} · {date} · {'分からない' if tree is None else len(tree.paths)} ファイル",
            "  GitHub 側は見ていない——ローカルの git の commit として出す"]
     lines = [ln.rstrip() for ln in body]
     while lines and not lines[-1]:
@@ -93,11 +91,11 @@ def render_commit(oid: str, cwd: Optional[str] = None, frame: Optional[str] = No
         out += ["", "## 本文（入力データ。作者の言葉。1 文字も変えていない）"] + ["  | " + ln for ln in shown]
     if len(lines) > len(shown):
         out.append(f"  （本文はあと {len(lines) - len(shown)} 行。--full か git show {short} で見る）")
-    return rev_map(out, rev, paths, tree, cwd, f"catchup.py {short} --frame", jump,
+    return rev_map(out, rev, tree, cwd, f"catchup.py {short} --frame", jump,
                    "  変更なし（空の commit か、mode だけの変更）", COMMIT_UNSEEN)
 
 
-def render_range(rev: str, cwd: Optional[str] = None, frame: Optional[str] = None, full: bool = False) -> str:
+def render_range(rev: localgit.Range, cwd: extcmd.Where = None, frame: Optional[str] = None, full: bool = False) -> str:
     """commit の範囲 A..B の報告。1 commit と同じ形（commit の一覧 → ツリー → 変更の中身のコードブロックと飛び先）で、差は
     A の版と B の版の間。会話の話題がこのセッションの commit 数件に結び付いているとき（「今の修正」）の口——
     話題の形（型とローカルだけ）では、全部 push 済みだと何も出ない（実測）。frame はその 1 file だけを上限なしで。"""
@@ -108,13 +106,13 @@ def render_range(rev: str, cwd: Optional[str] = None, frame: Optional[str] = Non
         return frame_only(rev, frame, jump, "この範囲の変更", cwd)
     log = localgit.git("log", "--format=%h%x09%ad%x09%an%x09%s", "--date=short", rev, cwd=cwd) or ""
     commits = [ln for ln in log.splitlines() if ln.strip()]
-    paths, tree = changemap.commit_tree(rev, cwd)
+    tree = changemap.commit_tree(rev, cwd)
     ends = ""
     if commits:
         first, last = commits[-1].split("\t", 1)[0], commits[0].split("\t", 1)[0]
         ends = f"（{first} → {last}。{sa} は範囲の外）" if len(commits) > 1 else f"（{first}。{sa} は範囲の外）"
     out = [f"# {sa}..{sb} commit {len(commits)} 件{ends}",
-           f"  {'分からない' if paths is None else len(paths)} ファイル · 差は {sa} の版と {sb} の版の間",
+           f"  {'分からない' if tree is None else len(tree.paths)} ファイル · 差は {sa} の版と {sb} の版の間",
            "  GitHub 側は見ていない——ローカルの git の commit の範囲として出す"]
     shown = commits if full else commits[:catchup_body.BODY_CAP]
     out += ["", "## 範囲の commit（入力データ。古い順に sha・日付・作者・タイトル。本文は git show <sha>）"]
@@ -123,11 +121,11 @@ def render_range(rev: str, cwd: Optional[str] = None, frame: Optional[str] = Non
         out.append(f"  | {h}  {d}  {an}  {s}")
     if len(commits) > len(shown):
         out.append(f"  （commit はあと {len(commits) - len(shown)} 件。--full か git log {rev} で見る）")
-    return rev_map(out, rev, paths, tree, cwd, f"catchup.py {sa}..{sb} --frame", jump,
+    return rev_map(out, rev, tree, cwd, f"catchup.py {sa}..{sb} --frame", jump,
                    "  変更なし（範囲が空か、mode だけの変更）", range_unseen(sa, sb))
 
 
-def ahead_of_default(cwd: Optional[str] = None) -> list[str]:
+def ahead_of_default(cwd: extcmd.Where = None) -> list[str]:
     """PR のないブランチで、既定ブランチ（origin/HEAD）より先の commit の変更を、ツリーとコードブロックで。ブランチ名で来た人が
     期待するのはブランチ全体の差で、未コミットや tip の 1 commit ではない（読み役の実測。仕様のセクション 11 で決めた）。
     既定ブランチに居る・先の commit がない・origin がないときは []。続きの口は git diff -W（この経路の
@@ -142,22 +140,22 @@ def ahead_of_default(cwd: Optional[str] = None) -> list[str]:
     if not mb:
         return []
     rev = f"{mb}..HEAD"
-    paths, tree = changemap.commit_tree(rev, cwd)
+    tree = changemap.commit_tree(rev, cwd)
     out = ["", f"## {base} より先の commit {count} 件の変更（入力データ。ブランチ全体の差。未コミットは含まない）",
            catchup_map.TREE_NOTE]
-    if paths is None:
+    if tree is None:
         return out + ["  読めない（git diff が失敗した）"]
-    if not paths:
+    if not tree.paths:
         return out + ["  変更なし"]
-    out += tree or ()
-    out += changemap.frames_section(cwd, paths, rev=rev, new_from_file=False,
+    out += tree.rows
+    out += changemap.frames_section(cwd, tree.paths, rev=rev, new_from_file=False,
                                     frame_cmd=f"git diff -W {mb[:7]}..HEAD --",
                                     jump_note="各コードブロックの前の『ジャンプ先 path:行』は HEAD（ローカルの commit）の行番号。"
                                               "AI は箇所の見出しとコードブロックの上の注釈に写す")
     return out
 
 
-def render_no_target(cwd: Optional[str] = None) -> str:
+def render_no_target(cwd: extcmd.Where = None) -> str:
     """PR も番号もない this の出力。GitHub には何も聞かず、ローカルのブランチのセクションと、未コミットの変更の
     中身（コードブロックと飛び先）を出す。見出しで「GitHub 側は見ていない」と断る——断らないと、読む人は
     「PR に動きがない」と読む。中身まで出すのは、PR がないときこそツリーだけでは何をしていたか分からない
@@ -167,13 +165,13 @@ def render_no_target(cwd: Optional[str] = None) -> str:
     cwd = cwd or localgit.repo_top() or os.getcwd()
     branch = localgit.current_branch(cwd) or ""
     wt = changemap.working_tree(cwd)
-    frames = changemap.frames_section(cwd, wt[0], frame_cmd="what-am-i-doing.py --frame") if wt[0] else []
+    frames = changemap.frames_section(cwd, wt.paths, frame_cmd="what-am-i-doing.py --frame") if wt and wt.paths else []
     ahead = ahead_of_default(cwd)
     return "\n".join([
         f"# 今のブランチ {branch or '（detached）'}（PR も、名前の番号もない）",
         "  GitHub 側は見ていない——この呼び方で出るのはローカルの git だけ",
         "",
-        render_local(why="this で呼んだので出す", cwd=cwd, wt=wt),
+        render_local(wt, why="this で呼んだので出す", cwd=cwd),
         *frames,
         *ahead,
         "",
@@ -185,13 +183,13 @@ def render_no_target(cwd: Optional[str] = None) -> str:
     ])
 
 
-def render_local(derived: Optional[int] = None, why: str = "", pr_head: Optional[str] = None, cwd: Optional[str] = None,
-                 wt: Optional[WorkingTree] = None, derived_kind: str = "issue") -> str:
+def render_local(tree: Optional[ChangeTree], why: str, derived: Optional[int] = None, pr_head: Optional[localgit.Oid] = None,
+                 cwd: extcmd.Where = None, derived_kind: Literal["PR", "issue"] = "issue") -> str:
     """今のブランチに居るときに出すローカルの状態（this で呼んだ、または --switch で切り替えた・既に居た。why は
     その理由）。GitHub にないものはここにしか出ない。derived は、PR がなくブランチ名の番号を issue と見た
     ときのその番号（申告用）。pr_head は PR の head の commit——ローカルがそれより後ろなら数えて出す（push して
-    いない commit だけ数えると、別の機械から push した後の古いローカルのブランチが「同期済み」に読める）。wt は
-    working_tree の戻り値——呼び手が既に取っていれば渡す（同じ git を 2 回叩かない）。"""
+    いない commit だけ数えると、別の機械から push した後の古いローカルのブランチが「同期済み」に読める）。tree は
+    working_tree の戻り値。"""
     branch = localgit.current_branch(cwd) or ""
     out = [f"## ローカルのブランチ {branch or '（detached）'}（{why}）"]
     if derived:
@@ -200,33 +198,46 @@ def render_local(derived: Optional[int] = None, why: str = "", pr_head: Optional
     out += _unpushed_lines(branch, cwd)
     if pr_head:
         out += _behind_lines(pr_head, cwd)
-    return "\n".join(out + _dirty_lines(*(wt if wt is not None else changemap.working_tree(cwd))))
+    return "\n".join(out + _dirty_lines(tree))
 
 
-def _unpushed(branch: str, cwd: Optional[str]) -> tuple[Optional[str], str]:
-    """push していない commit の (git log の字〔比べる先がなければ None〕, その呼び名)。"""
+class _Ahead(NamedTuple):
+    """比べる先より前に進んだ commit。"""
+
+    log: str    # git log の字
+    label: str  # 何より先かの呼び名
+
+
+def _unpushed(branch: str, cwd: extcmd.Where) -> Optional[_Ahead]:
+    """push していない commit。比べる先がないか、読めなければ None。"""
     # 「push していない」は origin の同名ブランチとの差で数える。@{upstream} だと、origin/main から
     # 切って -u なしで push したブランチは追跡先が origin/main のままで、push 済みの commit まで
     # 「push していない」に数える（実測）
     remote = f"origin/{branch}" if branch else ""
     if remote and localgit.git("rev-parse", "--verify", "--quiet", remote, cwd=cwd) is not None:
-        return localgit.git("log", "--oneline", f"{remote}..HEAD", cwd=cwd), "push していない commit"
+        return _ahead(remote, "push していない commit", cwd)
     upstream = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
-    ahead = localgit.git("log", "--oneline", "@{upstream}..HEAD", cwd=cwd) if upstream else None
-    return ahead, f"origin に {branch or 'このブランチ'} がない（未 push）。{upstream} より先の commit"
+    if not upstream:
+        return None
+    return _ahead("@{upstream}", f"origin に {branch or 'このブランチ'} がない（未 push）。{upstream} より先の commit", cwd)
 
 
-def _unpushed_lines(branch: str, cwd: Optional[str]) -> list[str]:
-    ahead, label = _unpushed(branch, cwd)
+def _ahead(base: str, label: str, cwd: extcmd.Where) -> Optional[_Ahead]:
+    log = localgit.git("log", "--oneline", f"{base}..HEAD", cwd=cwd)
+    return None if log is None else _Ahead(log, label)
+
+
+def _unpushed_lines(branch: str, cwd: extcmd.Where) -> list[str]:
+    ahead = _unpushed(branch, cwd)
     if ahead is None:
         return ["  push していない commit: 分からない（origin に同名のブランチも、追跡先もない）"]
-    commits = ahead.strip().splitlines()
+    commits = ahead.log.strip().splitlines()
     if not commits:
-        return [f"  {label}: なし"]
-    return [f"  {label} {len(commits)} 件:", *("    " + ln for ln in commits[:10])]
+        return [f"  {ahead.label}: なし"]
+    return [f"  {ahead.label} {len(commits)} 件:", *("    " + ln for ln in commits[:10])]
 
 
-def _behind_lines(pr_head: str, cwd: Optional[str]) -> list[str]:
+def _behind_lines(pr_head: localgit.Oid, cwd: extcmd.Where) -> list[str]:
     """ローカルが PR の head より後ろなら、その数の行。"""
     # 持っていない commit を範囲に書くと rev-list が落ちる（None）。それで「持っていない」が分かる
     behind = localgit.git("rev-list", "--count", f"HEAD..{pr_head}", cwd=cwd)
@@ -237,11 +248,11 @@ def _behind_lines(pr_head: str, cwd: Optional[str]) -> list[str]:
     return [f"  PR の head {pr_head[:7]} より {behind.strip()} commit 後ろ（fetch / pull していない）"]
 
 
-def _dirty_lines(dirty: Optional[Collection[str]], tree: Optional[Iterable[str]]) -> list[str]:
+def _dirty_lines(tree: Optional[ChangeTree]) -> list[str]:
     """未コミットの変更のツリー。引数は working_tree の戻り値。"""
-    if dirty is None:
+    if tree is None:
         return ["  未コミットの変更: 読めなかった（git status が失敗した）"]
-    if not dirty:
+    if not tree.paths:
         return ["  未コミットの変更なし"]
-    return [f"  未コミット {len(dirty)} 件。ツリー（行頭 + が新規・~ が変更・- が削除。"
-            "そのまま diff のコードブロックに貼る）:", *(tree or ())]
+    return [f"  未コミット {len(tree.paths)} 件。ツリー（行頭 + が新規・~ が変更・- が削除。"
+            "そのまま diff のコードブロックに貼る）:", *tree.rows]

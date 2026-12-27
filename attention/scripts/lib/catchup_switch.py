@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import os
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Union
 
 import filetree
 from kit import extcmd, gitremote, localgit
+from kit.localgit import Branch, Oid, Top
+from ghnode import Repo
 import catchup_fetch
+from catchup_fetch import Fork
 from catchup_node import Node, PullRequest
 
-Branches = Mapping[str, str]  # ローカルのブランチ名 → それを checkout している worktree の path（していなければ ""）
+Branches = Mapping[Branch, str]  # ローカルのブランチ名 → それを checkout している worktree の path（していなければ ""）
 
 
 # 並行作業から戻るとき、会話の位置と一緒にローカルのブランチも失われている。--switch を付けると、該当ブランチ
@@ -57,47 +60,53 @@ FETCH_TIMEOUT = 120
 NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0"}  # 認証を端末に聞かず失敗する（stdin は閉じてあるが git は /dev/tty で聞く）
 
 
-def local_branches(cwd: Optional[str] = None) -> tuple[Optional[Branches], Optional[str]]:
+class Refused(NamedTuple):
+    """切り替えない訳。"""
+
+    why: str
+
+
+def local_branches(cwd: extcmd.Where = None) -> Optional[tuple[Branches, Branch]]:
     """(ローカルのブランチ名 → それを checkout している worktree の path（していなければ ""）, 今のブランチ名
-    （detached なら ""）)。読めなければ (None, None)。for-each-ref 1 回で全部取る。
+    （detached なら ""）)。読めなければ None。for-each-ref 1 回で全部取る。
     %(refname:short) は同名のタグがあると heads/x になる（実測）ので、%(refname) から refs/heads/ を剥ぐ。"""
     out = localgit.git("for-each-ref", "--format=%(HEAD)\t%(refname)\t%(worktreepath)",
                         "refs/heads/", cwd=cwd)
     if out is None:
-        return None, None
-    found: dict[str, str] = {}
-    current = ""
+        return None
+    found: dict[Branch, str] = {}
+    current = Branch("")
     for line in out.splitlines():
         mark, ref, path = (line.split("\t") + ["", ""])[:3]
         if not ref.startswith("refs/heads/"):
             continue
-        name = ref[len("refs/heads/"):]
+        name = Branch(ref[len("refs/heads/"):])
         found[name] = path.strip()
         if mark == "*":
             current = name
     return found, current
 
 
-def issue_branch(num: int, branches: Collection[str]) -> tuple[Optional[str], str]:
+def issue_branch(num: int, branches: Collection[Branch]) -> Union[Branch, Refused]:
     """issue の切り替える先。名前に番号を持つローカルのブランチが 1 本のときだけ（this の解決と同じ規則の逆向き。
-    0 本・2 本以上なら切り替えない）。戻り値は (名前 or None, 切り替えない理由)。"""
+    0 本・2 本以上なら切り替えない）。"""
     hits = sorted(b for b in branches if catchup_fetch.branch_number(b) == num)
     if len(hits) == 1:
-        return hits[0], ""
+        return hits[0]
     if not hits:
-        return None, f"名前に #{num} を持つローカルのブランチはない"
-    return None, (f"名前に #{num} を持つローカルのブランチが {len(hits)} 本ある（{', '.join(hits)}）。"
-                  "どれかを選んで手で git switch する")
+        return Refused(f"名前に #{num} を持つローカルのブランチはない")
+    return Refused(f"名前に #{num} を持つローカルのブランチが {len(hits)} 本ある（{', '.join(hits)}）。"
+                   "どれかを選んで手で git switch する")
 
 
-def contains_head(branch: str, oid: Optional[str], cwd: Optional[str] = None) -> Optional[bool]:
+def contains_head(branch: Branch, oid: Optional[Oid], cwd: extcmd.Where = None) -> Optional[bool]:
     """ローカルの branch が commit oid を含む（先端かその先祖）か。True／False／None（oid をローカルに持っていない）。"""
     if not oid or not localgit.has_commit(oid, cwd):
         return None
     return localgit.git("merge-base", "--is-ancestor", oid, f"refs/heads/{branch}", cwd=cwd) is not None
 
 
-def in_progress(top: str) -> Optional[bool]:
+def in_progress(top: Top) -> Optional[bool]:
     """merge / rebase / cherry-pick / revert の途中か。git が置く印の有無で見る（git 1 回）。読めなければ None。"""
     out = localgit.git("rev-parse", *(a for n in IN_PROGRESS for a in ("--git-path", n)), cwd=top)
     if out is None:
@@ -105,37 +114,36 @@ def in_progress(top: str) -> Optional[bool]:
     return any(os.path.exists(os.path.join(top, p)) for p in out.splitlines() if p)
 
 
-def tree_blocker(text: Optional[str], nxt: str) -> tuple[Optional[str], int]:
-    """git status --porcelain -z の出力から、切り替えるのを止める理由と未追跡の件数を返す。(理由 or None, 未追跡の数)。
+def tree_blocker(text: Optional[str], nxt: str) -> Union[int, Refused]:
+    """git status --porcelain -z の出力から、切り替えてよければ未追跡の件数を、止めるなら訳を返す。
     text が None（読めない・timeout）なら止める——空と同じに扱うと、状態を測れないまま切り替える（fail-open）。
     nxt は片付けた後の一手。ローカルにあるブランチなら git switch <名前> だが、origin から作るブランチはまだない
     （git switch は失敗するか、古い追跡 ref から DWIM で作る）ので、呼び手が「もう一度 /catchup」を渡す。"""
     if text is None:
-        return "ローカルの状態が読めないので切り替えない", 0
+        return Refused("ローカルの状態が読めないので切り替えない")
     rows = filetree.porcelain_records(text)
     tracked = [r for r in rows if r.xy != "??"]
-    untracked = len(rows) - len(tracked)
     if tracked:
-        return (f"追跡ファイルに未コミットの変更 {len(tracked)} 件があるので切り替えない（git は持ち越せるが、"
-                f"別のブランチに commit する事故になるので止めた。自分の編集か確かめてから commit か stash → "
-                f"{nxt}）"), untracked
-    return None, untracked
+        return Refused(
+            f"追跡ファイルに未コミットの変更 {len(tracked)} 件があるので切り替えない（git は持ち越せるが、"
+            f"別のブランチに commit する事故になるので止めた。自分の編集か確かめてから commit か stash → {nxt}）")
+    return len(rows)
 
 
-def switch_blocker(top: str, target: str, worktree: Optional[str], nxt: str) -> tuple[Optional[str], int]:
-    """切り替える直前にローカルを見て、止める理由（なければ None）と未追跡の件数を返す。理由は「ブランチ <名前>: 」の
+def switch_blocker(top: Top, target: Branch, worktree: Optional[str], nxt: str) -> Union[int, Refused]:
+    """切り替える直前にローカルを見て、切り替えてよければ未追跡の件数を、止めるなら訳を返す。訳は「ブランチ <名前>: 」の
     後ろに置く形。安い判定から順に見て、最後が git status（worktree は for-each-ref で既に取れている）。"""
     if worktree:
         if os.path.isdir(worktree):
-            return f"別の worktree に checkout 済み: {worktree}（そこで続ける）", 0
-        return (f"worktree {worktree} に checkout 済みだが、その dir がない"
-                f"（git worktree prune → git switch {target} で切り替えられる）"), 0
+            return Refused(f"別の worktree に checkout 済み: {worktree}（そこで続ける）")
+        return Refused(f"worktree {worktree} に checkout 済みだが、その dir がない"
+                       f"（git worktree prune → git switch {target} で切り替えられる）")
     busy = in_progress(top)
     if busy is None:
-        return "ローカルの状態が読めないので切り替えない", 0
+        return Refused("ローカルの状態が読めないので切り替えない")
     if busy:
-        return ("merge / rebase / cherry-pick / revert の途中なので切り替えない"
-                "（終えるか --quit で止める。別に取るなら git worktree add）"), 0
+        return Refused("merge / rebase / cherry-pick / revert の途中なので切り替えない"
+                       "（終えるか --quit で止める。別に取るなら git worktree add）")
     # submodule の変更は switch がそのまま持ち越すので数えない
     return tree_blocker(localgit.git("status", "--porcelain", "-z", "--ignore-submodules=all", cwd=top), nxt)
 
@@ -157,21 +165,22 @@ def pull_ref(num: int) -> str:
     return f"refs/pull/{num}/head"
 
 
-def pr_branch_names(head_ref: str, fork: Optional[str], default: str) -> tuple[list[str], Optional[str]]:
+def pr_branch_names(head_ref: str, fork: Optional[Fork], default: str) -> tuple[list[Branch], Optional[Branch]]:
     """PR の head をローカルで探す名前の列と、どれもないときに作る名前（決められないなら None）。gh pr checkout と
     同じ——fork の PR は前に gh が付けた <fork の owner>/<head> も探すが、作るのは <head>。head が base の
     既定ブランチ名（main など）なら素の <head> は使わない（ローカルの main は base 側のブランチで fork の main とは
     別物。gh もその名前では作らない）ので <fork の owner>/<head> を作り、消えた fork でそれがなければ
     作る名前がない。"""
+    own = Branch(head_ref)
     if not fork:
-        return [head_ref], head_ref
-    prefixed = [f"{fork.split('/', 1)[0]}/{head_ref}"] if fork != catchup_fetch.GONE else []
+        return [own], own
+    prefixed = [Branch(f"{fork.repo.owner}/{head_ref}")] if fork.repo else []
     if default and head_ref == default:
         return prefixed, (prefixed[0] if prefixed else None)
-    return prefixed + [head_ref], head_ref
+    return prefixed + [own], own
 
 
-def fetch_source(top: str, num: int, node: PullRequest, fork: Optional[str]) -> str:
+def fetch_source(top: Top, num: int, node: PullRequest, fork: Optional[Fork]) -> str:
     """ローカルにない PR のブランチの元を origin から 1 本だけ fetch する。戻り値は switch -c の元。取れなければ切り替えない（_Stay）。
     同じリポジトリの PR は refs/heads/<head> を origin/<head> へ（ブランチはそれを追跡する）、fork の PR は
     refs/pull/N/head を FETCH_HEAD へ取り、その commit の oid を元にする（FETCH_HEAD は worktree に 1 つの
@@ -190,7 +199,7 @@ def fetch_source(top: str, num: int, node: PullRequest, fork: Optional[str]) -> 
     return oid
 
 
-def _fetch_failure(done: extcmd.Done, num: int, node: PullRequest, fork: Optional[str]) -> list[str]:
+def _fetch_failure(done: extcmd.Done, num: int, node: PullRequest, fork: Optional[Fork]) -> list[str]:
     """git fetch が失敗した訳の行の列（code が None は起動できない・時間切れ）。"""
     if done.code is None:
         return [f"origin から取れなかった（{done.err}）"]
@@ -204,35 +213,43 @@ def _fetch_failure(done: extcmd.Done, num: int, node: PullRequest, fork: Optiona
             f"{pull_ref(num)} → git switch -c {node.head_ref} FETCH_HEAD で取れる"]
 
 
-def track_fork(top: str, branch: str, num: int, node: PullRequest, fork: str, origin: str) -> list[str]:
+def track_fork(top: Top, branch: Branch, num: int, node: PullRequest, fork: Fork, origin: str) -> list[str]:
     """fork の PR から作ったブランチの追跡先を gh pr checkout と同じにする——PR が maintainer の push を許していれば
     fork の URL の refs/heads/<head>（pull も push もそこへ）、そうでなければ origin の refs/pull/N/head（pull は
     効き、push は上流名が違うので git が拒む）。書けなかった key を返す。"""
     remote, merge = "origin", pull_ref(num)
-    if node.maintainer_can_modify and fork != catchup_fetch.GONE:
-        remote, merge = gitremote.swap_repo(origin, fork), f"refs/heads/{node.head_ref}"
+    if node.maintainer_can_modify and fork.repo:
+        remote, merge = gitremote.swap_repo(origin, fork.repo.slug), f"refs/heads/{node.head_ref}"
     return [k for k, v in (("remote", remote), ("pushRemote", remote), ("merge", merge))
             if localgit.git("config", f"branch.{branch}.{k}", v, cwd=top) is None]
 
 
-def branch_state(cwd: Optional[str] = None) -> tuple[Optional[str], Optional[Branches], Optional[str]]:
-    """(ルート, ローカルのブランチの一覧, 今のブランチ)。ルートがなければ (None, None, None)。"""
+class Here(NamedTuple):
+    """切り替える前のローカル。"""
+
+    top: Top
+    branches: Optional[Branches]  # ローカルのブランチの一覧。読めなければ None
+    cur: Optional[Branch]         # 今のブランチ。detached なら ""、読めなければ None
+
+
+def branch_state(cwd: extcmd.Where = None) -> Optional[Here]:
+    """今のローカル。git の checkout でなければ None。"""
     top = localgit.repo_top(cwd)
+    if not top:
+        return None
     # ブランチの一覧と今のブランチは同じ for-each-ref 1 回で取る。一覧が読めなかったときだけ、位置を単独で聞く
-    branches, cur = local_branches(top) if top else (None, None)
-    if top and branches is None:
-        cur = localgit.current_branch(top)
-    return top, branches, cur
+    found = local_branches(top)
+    return Here(top, *found) if found else Here(top, None, localgit.current_branch(top))
 
 
-def where_now(top: Optional[str], cur: Optional[str]) -> str:
+def where_now(here: Optional[Here]) -> str:
     """切り替えなかった行の末尾に添える、今の位置。"""
-    return ("ローカルに git の checkout がない" if not top
-            else "ローカルの位置は読めない" if cur is None
-            else f"ローカルは {cur or 'detached HEAD'} のまま")
+    return ("ローカルに git の checkout がない" if not here
+            else "ローカルの位置は読めない" if here.cur is None
+            else f"ローカルは {here.cur or 'detached HEAD'} のまま")
 
 
-def git_switch(top: str, target: str, args: Iterable[str]) -> tuple[bool, extcmd.Done]:
+def git_switch(top: Top, target: Branch, args: Iterable[str]) -> tuple[bool, extcmd.Done]:
     """git switch を打つ。戻り値は (target に切り替えられたか, git の答え)。成否は前後のブランチ名で決める。"""
     # 書く操作は timeout で殺さない——途中で殺すと HEAD は元のまま file だけ書き換わり、index.lock が残る
     # （実測: smudge filter に sleep を仕込んで 15 秒で殺した）
@@ -248,103 +265,103 @@ def git_switch(top: str, target: str, args: Iterable[str]) -> tuple[bool, extcmd
     return moved, done
 
 
-def moved_line(head: str, cur: Optional[str], untracked: int) -> str:
+def moved_line(head: str, cur: Optional[Branch], untracked: int) -> str:
     line = head + f"{cur or '（detached）'} から切り替えた"
     return line + (f"（未追跡 {untracked} 件は持ち越した）" if untracked else "")
 
 
 class _Stay(Exception):
     """切り替えない。lines は見出しに出す訳の行（1 行目が訳、後ろは git の言い分）。判定の側は訳だけを投げ、今の位置は
-    here が添える。"""
+    at が添える。"""
 
     def __init__(self, *lines: str) -> None:
         super().__init__(lines[0])
         self.lines = lines
 
-    def here(self, top: Optional[str], cur: Optional[str]) -> list[str]:
+    def at(self, here: Optional[Here]) -> list[str]:
         """今どこに居るかを 1 行目の末尾に必ず添えた行——ないと読む手が推測で書く（実測: 別のブランチに居るのに
         「ローカルは main のまま」と報告した）。"""
-        return [self.lines[0] + f"（{where_now(top, cur)}）", *self.lines[1:]]
+        return [self.lines[0] + f"（{where_now(here)}）", *self.lines[1:]]
 
 
 class _Goal(NamedTuple):
     """切り替える先。"""
-    target: str           # ローカルのブランチ名
+    target: Branch
     pr: Optional[PullRequest]  # issue なら None
     fresh: bool           # ローカルになく、origin から取って作るか
-    fork: Optional[str]   # PR の head が別の fork なら、その名前（GONE も入る）
-    who: str              # fork の呼び名（fork でなければ ""）
+    fork: Optional[Fork]  # PR の head が在る別の fork
 
     @property
     def label(self) -> str:
         return f"ブランチ {self.target}: "
 
 
-def switch_branch(owner: str, name: str, num: int, node: Node, cwd: Optional[str] = None) -> tuple[list[str], Optional[str]]:
+def switch_branch(repo: Repo, num: int, node: Node, cwd: extcmd.Where = None) -> tuple[list[str], Optional[Branch]]:
     """--switch のとき、該当ブランチへ git switch で切り替える。PR のブランチがローカルになければ origin から取って作る。
     戻り値は (見出しに足す行, 居るブランチ名 or None)。居る＝切り替えた、または既に居た（末尾にローカルのセクションを
     出す）。切り替えない理由は行に書く——黙って何もしないことはない。"""
-    top, branches, cur = branch_state(cwd)
+    here = branch_state(cwd)
     try:
-        if not top:
+        if not here:
             raise _Stay("ブランチ: 切り替えない")
+        top = here.top
         url = gitremote.origin_url(top)
-        fork = _head_fork(node, owner, name, url)
-        known = _readable(branches)
+        fork = _head_fork(node, repo, url)
+        known = _readable(here)
         goal = _goal(node, num, known, fork)
         if goal.pr and goal.fork and not goal.fresh:
-            _require_pr_head(goal, num, goal.pr, top)
-        if cur == goal.target:
+            _require_pr_head(goal, goal.fork, num, goal.pr, top)
+        if here.cur == goal.target:
             return [goal.label + "既にチェックアウトしている"], goal.target
         # 片付けた後の一手。origin から作るブランチはまだないので git switch では取れない
         nxt = f"もう一度 /catchup {num}（機械が origin から取って作る）" if goal.fresh else f"git switch {goal.target}"
         untracked = _require_switchable(top, goal.target, known, nxt)
-        return _switch(top, cur, url or "", num, goal, untracked), goal.target
+        return _switch(here, url, num, goal, untracked), goal.target
     except _Stay as stay:
-        return stay.here(top, cur), None
+        return stay.at(here), None
 
 
-def switch_to_branch(name: str, cwd: Optional[str] = None) -> tuple[list[str], bool]:
+def switch_to_branch(name: Branch, cwd: extcmd.Where = None) -> tuple[list[str], bool]:
     """ブランチ名で呼ばれたとき、そのブランチへ git switch で切り替える（仕様の原則 1）。ローカルになく origin にだけ有れば
     origin/<name> を追跡するブランチを作って切り替える。止まる条件は PR のブランチと同じ（switch_blocker）。戻り値は
     (見出しに足す行, 切り替えた・既に居たか)。"""
-    top, branches, cur = branch_state(cwd)
+    here = branch_state(cwd)
     label = f"ブランチ {name}: "
     try:
-        if not top:
+        if not here:
             raise _Stay("ブランチ: 切り替えない")
-        known = _readable(branches)
+        known = _readable(here)
         fresh = name not in known
-        if cur == name:
+        if here.cur == name:
             return [label + "既にチェックアウトしている"], True
-        untracked = _require_switchable(top, name, known, f"git switch {name}")
+        untracked = _require_switchable(here.top, name, known, f"git switch {name}")
         args = ("--track", "-c", name, "--", f"origin/{name}") if fresh else ("--", name)
-        moved, done = git_switch(top, name, args)
+        moved, done = git_switch(here.top, name, args)
         if not moved:
             raise _Stay(label + _refusal(done, fresh, "origin には有るが"))
     except _Stay as stay:
-        return stay.here(top, cur), False
+        return stay.at(here), False
     made = f"ローカルになかったので origin/{name} から作って " if fresh else ""
-    return [moved_line(label + made, cur, untracked), *_indented(git_notes(done.err))], True
+    return [moved_line(label + made, here.cur, untracked), *_indented(git_notes(done.err))], True
 
 
 def _indented(notes: Iterable[str]) -> list[str]:
     return ["    " + n for n in notes]
 
 
-def _readable(branches: Optional[Branches]) -> Branches:
+def _readable(here: Here) -> Branches:
     """ローカルのブランチの一覧。読めていなければ切り替えない。"""
-    if branches is None:
+    if here.branches is None:
         raise _Stay("ブランチ: ローカルのブランチ一覧が読めないので切り替えない")
-    return branches
+    return here.branches
 
 
-def _require_switchable(top: str, target: str, branches: Branches, nxt: str) -> int:
+def _require_switchable(top: Top, target: Branch, branches: Branches, nxt: str) -> int:
     """切り替えてよいローカルかを確かめ、未追跡の件数を返す。"""
-    block, untracked = switch_blocker(top, target, branches.get(target), nxt)
-    if block:
-        raise _Stay(f"ブランチ {target}: {block}")
-    return untracked
+    found = switch_blocker(top, target, branches.get(target), nxt)
+    if isinstance(found, Refused):
+        raise _Stay(f"ブランチ {target}: {found.why}")
+    return found
 
 
 def _refusal(done: extcmd.Done, fresh: bool, source: str) -> str:
@@ -355,51 +372,51 @@ def _refusal(done: extcmd.Done, fresh: bool, source: str) -> str:
     return verb + (f"（{source} git switch -c が拒んだ）" if fresh else "（git switch が拒んだ）")
 
 
-def _head_fork(node: Node, owner: str, name: str, url: Optional[str]) -> Optional[str]:
-    """origin がどちらのリポジトリかを見て、PR の head が別の fork ならその名前を返す（なければ None）。origin が
+def _head_fork(node: Node, repo: Repo, url: str) -> Optional[Fork]:
+    """origin がどちらのリポジトリかを見て、PR の head が別の fork ならその fork を返す（なければ None）。origin が
     どちらでもなければ切り替えない。"""
-    fork = catchup_fetch.fork_of(node, owner, name) if isinstance(node, PullRequest) else None
+    fork = catchup_fetch.fork_of(node, repo) if isinstance(node, PullRequest) else None
     # 三角 workflow（origin が自分の fork で、PR の head がその fork）ならローカルは head の側。名前一致でよく、
     # ローカルになければ同じリポジトリの PR と同じく origin の refs/heads/<head> から作る
-    if fork and fork != catchup_fetch.GONE and gitremote.origin_is(url, *fork.split("/", 1)):
+    if fork and fork.repo and gitremote.origin_is(url, *fork.repo):
         return None
-    if not gitremote.origin_is(url, owner, name):
-        raise _Stay(f"ブランチ: ローカルの origin が {owner}/{name} でない（{url or 'origin がない'}）ので切り替えない")
+    if not gitremote.origin_is(url, *repo):
+        raise _Stay(f"ブランチ: ローカルの origin が {repo.slug} でない（{url or 'origin がない'}）ので切り替えない")
     return fork
 
 
-def _require_pr_head(goal: _Goal, num: int, node: PullRequest, top: str) -> None:
+def _require_pr_head(goal: _Goal, fork: Fork, num: int, node: PullRequest, top: Top) -> None:
     """fork の PR で、既にあるローカルのブランチが PR の head を含むことを確かめる。"""
     has = contains_head(goal.target, node.head_oid, top)
     if has:
         return
     why = ("とは照合できない（PR の head の commit をローカルに持っていない）" if has is None
            else "は PR の head の commit を含まない（別物か、head より古い）")
-    raise _Stay(goal.label + f"{goal.who} のブランチ。ローカルの {goal.target} {why}ので切り替えない。"
+    raise _Stay(goal.label + f"{fork.label} のブランチ。ローカルの {goal.target} {why}ので切り替えない。"
                 f"gh pr checkout {num} で取り直せる")
 
 
-def _goal(node: Node, num: int, branches: Collection[str], fork: Optional[str]) -> _Goal:
+def _goal(node: Node, num: int, branches: Collection[Branch], fork: Optional[Fork]) -> _Goal:
     """切り替える先を決める。PR は番号では探さない——別のブランチに切り替えるのは危ない。名前は gh pr checkout と同じ。"""
-    who = "" if not fork else (catchup_fetch.GONE if fork == catchup_fetch.GONE else f"fork {fork}")
     if not isinstance(node, PullRequest):
-        target, why = issue_branch(num, branches)
-        if target is None:
-            raise _Stay(f"ブランチ: {why}")
-        return _Goal(target, None, False, fork, who)
+        found = issue_branch(num, branches)
+        if isinstance(found, Refused):
+            raise _Stay(f"ブランチ: {found.why}")
+        return _Goal(found, None, False, fork)
     head_ref = node.head_ref
     names, make = pr_branch_names(head_ref, fork, node.default_branch)
     target = next((n for n in names if n in branches), None)
     if target is not None:
-        return _Goal(target, node, False, fork, who)
+        return _Goal(target, node, False, fork)
     if make is None:
-        raise _Stay(f"ブランチ {head_ref}: {who} の PR で head が既定ブランチ名なので、作る名前を決められない"
+        raise _Stay(f"ブランチ {head_ref}: {fork.label if fork else ''} の PR で head が既定ブランチ名なので、作る名前を決められない"
                     f"（git fetch origin {pull_ref(num)} → git switch -c <名前> FETCH_HEAD で取る）")
-    return _Goal(make, node, True, fork, who)
+    return _Goal(make, node, True, fork)
 
 
-def _switch(top: str, cur: Optional[str], url: str, num: int, goal: _Goal, untracked: int) -> list[str]:
+def _switch(here: Here, url: str, num: int, goal: _Goal, untracked: int) -> list[str]:
     """守りを全部通った後で切り替える（goal.fresh なら origin から取って作る）。戻り値は見出しに足す行。"""
+    top = here.top
     args, made = _create_args(top, num, goal.pr, goal) if goal.pr and goal.fresh else (("--", goal.target), "")
     moved, done = git_switch(top, goal.target, args)
     if not moved:
@@ -409,10 +426,10 @@ def _switch(top: str, cur: Optional[str], url: str, num: int, goal: _Goal, untra
     failed_keys = track_fork(top, goal.target, num, goal.pr, goal.fork, url) if goal.pr and goal.fork and goal.fresh else []
     if failed_keys:
         notes.append(f"追跡先を書けなかった（branch.{goal.target}.{' / '.join(failed_keys)}）")
-    return [moved_line(goal.label + made, cur, untracked), *_indented(notes)]
+    return [moved_line(goal.label + made, here.cur, untracked), *_indented(notes)]
 
 
-def _create_args(top: str, num: int, node: PullRequest, goal: _Goal) -> tuple[Sequence[str], str]:
+def _create_args(top: Top, num: int, node: PullRequest, goal: _Goal) -> tuple[Sequence[str], str]:
     """ローカルにないブランチの元を origin から取り、作るための git switch の引数と、どこから作ったかの言い方を返す。"""
     # guard を全部通ってから fetch する——止まるツリーのために origin を叩かない
     try:
@@ -421,5 +438,5 @@ def _create_args(top: str, num: int, node: PullRequest, goal: _Goal) -> tuple[Se
         raise _Stay(goal.label + fail.lines[0], *fail.lines[1:]) from None
     if goal.fork:
         # この言い方は「）」で閉じるので、続く「から」の前に空白を置かない
-        return ("-c", goal.target, "--", src), f"ローカルになかったので PR の head（origin の {pull_ref(num)}。{goal.who}）から作って "
+        return ("-c", goal.target, "--", src), f"ローカルになかったので PR の head（origin の {pull_ref(num)}。{goal.fork.label}）から作って "
     return ("--track", "-c", goal.target, "--", src), f"ローカルになかったので origin/{node.head_ref} から作って "
