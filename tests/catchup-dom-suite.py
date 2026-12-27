@@ -175,9 +175,9 @@ class FiguresTest(unittest.TestCase):
 
     def test_any_graph_the_field_check_accepts_is_laid_out_in_full(self):
         # 箱・線・囲みの組み合わせと id の付け方によって、配置の部品 dagre が例外を投げ、ページがそこで止まった。id には、くっつけると
-        # 同じ字になる組（a と bc・ab と c）を入れる（dagre は両端の id を区切りの字でつないで線の鍵にする）
+        # 同じ字になる組（a と bc・ab と c。dagre は両端の id をつないで線の鍵にする）と、囲みと同じ id を入れる
         rng, graphs = random.Random(1), []
-        ids = ["length", "constructor", *("".join(x) for n in (1, 2, 3) for x in itertools.product("abc", repeat=n))]
+        ids = ["g0", "grp:g0", "grp:g1", "length", "constructor", *("".join(x) for n in (1, 2, 3) for x in itertools.product("abc", repeat=n))]
         for _ in range(60):
             groups = [{"id": f"g{i}", "text": f"囲み {i}"} for i in range(rng.randint(0, 6))]
             nodes = [{"id": i, "text": "箱" * rng.randint(1, 20)} for i in rng.sample(ids, rng.randint(1, 20))]

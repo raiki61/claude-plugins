@@ -55,17 +55,19 @@ function measureGraph(G) {
     groupName: new Map(G.groups.map(gr => [gr.id, measure(el("div", { class: "g-glabel" }, gr.text)).w])),
   }));
 }
+// dagre は箱と囲みを 1 つの名前の並びで持つので、頭の字で分ける（AI は箱と囲みに同じ id を付けられる）
+const boxName = id => "box:" + id, groupName = id => "grp:" + id;
 function dagreOf(G, size, dir) {
   const grouped = G.groups.length > 0;
   const g = new dagre.graphlib.Graph({ compound: grouped, multigraph: true });
   g.setGraph({ rankdir: dir, nodesep: grouped ? 34 : 22, ranksep: dir === "LR" ? 54 : 44, edgesep: 12, marginx: 8, marginy: 8 });
-  for (const gr of G.groups) g.setNode("grp:" + gr.id, {});
+  for (const gr of G.groups) g.setNode(groupName(gr.id), {});
   for (const n of G.nodes) {
     const { w, h } = size.node.get(n.id);
-    g.setNode(n.id, { width: w, height: h });
-    if (n.group) g.setParent(n.id, "grp:" + n.group);
+    g.setNode(boxName(n.id), { width: w, height: h });
+    if (n.group) g.setParent(boxName(n.id), groupName(n.group));
   }
-  G.edges.forEach((e, i) => g.setEdge(e.from, e.to, { width: size.label[i].w, height: size.label[i].h, labelpos: "c" }, "e" + i));
+  G.edges.forEach((e, i) => g.setEdge(boxName(e.from), boxName(e.to), { width: size.label[i].w, height: size.label[i].h, labelpos: "c" }, "e" + i));
   dagre.layout(g);
   return g;
 }
@@ -74,8 +76,8 @@ function dagreOf(G, size, dir) {
 // 入れる）。横の位置は前後の 2 枚で同じに保つので、両方の枚の箱で取る
 function layoutGraph(G, size, dir) {
   const g = dagreOf(G, size, dir);
-  const box = n => ({ x: g.node(n.id).x, y: g.node(n.id).y, ...size.node.get(n.id) });
-  const line = (e, i) => ({ ...g.edge(e.from, e.to, "e" + i), h: size.label[i].h });
+  const box = n => { const { x, y } = g.node(boxName(n.id)); return { x, y, ...size.node.get(n.id) }; };
+  const line = (e, i) => ({ ...g.edge(boxName(e.from), boxName(e.to), "e" + i), h: size.label[i].h });
   // 囲みは、その枚にある箱だけを包む（dagre の囲みは前後の両方の箱を包むので、片方の枚では空の所まで伸びる）
   const group = (gr, ph) => CALC.groupBox(G.nodes.filter(n => n.group === gr.id && inPanel(n, ph)).map(box), size.groupName.get(gr.id));
   const groups = G.groups.map(gr => group(gr, null)).filter(Boolean);
