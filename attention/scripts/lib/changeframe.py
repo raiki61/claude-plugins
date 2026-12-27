@@ -96,20 +96,14 @@ def literal_ranges(texts, path):
     超えるものだけ。開く行で区切り記号が奇数回出れば開き（同じ行で閉じるものは対象外）。行頭から始まるものは
     docstring とみて記録しないが、閉じる行を次の開きと読まないよう、中に居ることは追う。"""
     delims = literal_delims(path)
-    if not delims:
-        return []
-    out, open_i, open_d, record = [], None, None, False
+    out, start, delim = [], 0, None  # delim は、いま中に居るリテラルの区切り記号
     for i, t in enumerate(texts):
-        if open_i is None:
-            for d in delims:
-                if t.count(d) % 2 == 1:
-                    open_i, open_d, record = i, d, not t.lstrip().startswith(d)
-                    break
-            continue
-        if open_d in t:
-            if record and i - open_i - 1 > LITERAL_FOLD_MIN:
-                out.append((open_i, i))
-            open_i, open_d, record = None, None, False
+        if delim is None:
+            start, delim = i, next((d for d in delims if t.count(d) % 2 == 1), None)
+        elif delim in t:
+            if i - start - 1 > LITERAL_FOLD_MIN and not texts[start].lstrip().startswith(delim):
+                out.append((start, i))
+            delim = None
     return out
 
 
@@ -219,36 +213,20 @@ def framed_diff(text):
     starts は AI が箇所の見出し（path:行）と枠の上の注釈に写す飛び先。-W なら関数の先頭、文脈 3 行の
     diff（gh pr diff）なら変更の 3 行前で、def の行とは限らない——それでも端末で開けば変更はすぐ下にある。"""
     files, _ = gitdiff.split_diff(text)
-    out = {}
-    for path, lines in files.items():
-        body = [ln or " " for ln in lines if (ln[:1] or " ") in "+- "]
-        if not body:
-            continue
-        if all(ln.startswith("+") for ln in body):
-            out[path] = {"new": True, "blocks": [[ln[1:] for ln in body]], "gaps": [], "starts": [1]}
-            continue
-        blocks, gaps, starts, cur, start, prev_end = [], [], [], [], None, None
-        for ln in lines:
-            m = gitdiff.HUNK_RE.match(ln)
-            if m:
-                if cur:
-                    blocks.append(cur)
-                    starts.append(start)
-                cur = []
-                head, count = int(m.group(1)), int(m.group(2) or 1)
-                # 新側が 0 行（file ごと削除）なら head に開く行がない——飛び先は置かない
-                start = head if count else None
-                if prev_end is not None:
-                    gaps.append(max(head - prev_end, 0))
-                prev_end = head + count
-            elif (ln[:1] or " ") in "+- ":
-                cur.append(ln or " ")
-        if cur:
-            blocks.append(cur)
-            starts.append(start)
-        out[path] = {"new": False, "blocks": [frame_hunk(path, b) for b in blocks], "gaps": gaps,
-                     "starts": starts}
-    return out
+    return {path: _framed_file(path, lines) for path, lines in files.items() if any((ln[:1] or " ") in "+- " for ln in lines)}
+
+
+def _framed_file(path, lines):
+    """1 file の hunk の行（@@ の行を含む）から、framed_diff の値の 1 つを作る。"""
+    body = [ln for ln in lines if (ln[:1] or " ") in "+- "]
+    if all(ln.startswith("+") for ln in body):
+        return {"new": True, "blocks": [[ln[1:] for ln in body]], "gaps": [], "starts": [1]}
+    hunks = gitdiff.split_hunks(lines)
+    return {"new": False,
+            "blocks": [frame_hunk(path, rows) for _, _, rows in hunks if rows],
+            "gaps": [max(start - (prev + n), 0) for (prev, n, _), (start, _, _) in zip(hunks, hunks[1:])],
+            # 新側が 0 行（file ごと削除）なら開く行がない——飛び先は置かない
+            "starts": [start if n else None for start, n, rows in hunks if rows]}
 
 
 def cap_note(frame_cmd="--frame"):

@@ -9,7 +9,7 @@ git も GitHub も呼ばない。本文を受け取って分けるだけ。/catc
 
 import re
 
-__all__ = ["HUNK_RE", "unquote_git_path", "head_paths", "side_path", "split_diff", "added_lines", "call_refs"]
+__all__ = ["unquote_git_path", "head_paths", "side_path", "split_diff", "split_hunks", "added_lines", "call_refs"]
 
 
 def unquote_git_path(s):
@@ -64,16 +64,12 @@ def split_diff(text):
     for line in lines:
         if line.startswith("diff --git "):
             cur, in_hunk = _begin_file(line, files), False
-        elif in_hunk:
-            # "\ No newline at end of file" は落とす
-            if cur is not None and (line == "" or line[0] in "+- " or line.startswith("@@")):
-                files[cur].append(line)
-        elif line.startswith("@@"):
-            in_hunk = True
-            if cur is not None:
-                files[cur].append(line)
-        else:
+            continue
+        in_hunk = in_hunk or line.startswith("@@")
+        if not in_hunk:
             cur = _head_line(line, cur, files, renames)  # @@ より前の見出し
+        elif cur is not None and (line == "" or line.startswith(("+", "-", " ", "@@"))):
+            files[cur].append(line)  # 「\ No newline at end of file」は落とす
     renames.pop("__from__", None)
     return files, renames
 
@@ -104,36 +100,42 @@ def _head_line(line, cur, files, renames):
     return cur
 
 
+# hunk の見出し「@@ -旧の開始,行数 +新の開始,行数 @@」。group 1・2 は新側の開始行と行数（行数を省いたら 1 行）
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def split_hunks(lines):
+    """split_diff が返す 1 file の行（@@ と +/-/空白の行）を hunk ごとに [(新側の開始行, 新側の行数, 行の列)] に。"""
+    out = []
+    for ln in lines:
+        m = _HUNK_RE.match(ln)
+        if m:
+            out.append((int(m.group(1)), int(m.group(2) or 1), []))
+        elif out:
+            out[-1][2].append(ln or " ")
+    return out
+
+
 def added_lines(hunk_lines):
     return [ln[1:] for ln in hunk_lines if ln.startswith("+")]
 
 
 def call_refs(paths, hunks, hits_cap=6):
-    """追加行が他の変更ファイルの名前を含む関係と、その行（先頭 hits_cap 行）。名前は basename、
-    composite action は dir 名。文字列一致なので当たりでしかない——コメントでの言及も混ざる。
+    """追加行が他の変更ファイルの名前を含む関係と、その行（先頭 hits_cap 行）。名前は _call_name。
+    文字列一致なので当たりでしかない——コメントでの言及も混ざる。
     呼び出しかどうかは AI が行を見て決める（uses:・run:・-f・import なら呼び出し）。"""
-    keys = {}
-    for p in paths:
-        base = p.rsplit("/", 1)[-1]
-        if base in ("action.yml", "action.yaml") and p.count("/") >= 1:
-            base = p.rsplit("/", 2)[-2]
-        if len(base) >= 4:
-            keys[p] = base
+    names = {p: _call_name(p) for p in paths}
     rel = {}
-    for a, lines in hunks.items():
-        if a not in paths:
-            continue
-        added = added_lines(lines)
-        for b, key in keys.items():
-            if a == b:
-                continue
-            hits = [ln for ln in added if key in ln]
-            if hits:
-                rel.setdefault(a, []).append((b, hits[:hits_cap]))
-    for a in rel:
-        rel[a].sort()
+    for a in (p for p in hunks if p in paths):
+        added = added_lines(hunks[a])
+        hits = {b: [ln for ln in added if name in ln] for b, name in names.items() if b != a and len(name) >= 4}
+        found = sorted((b, lines[:hits_cap]) for b, lines in hits.items() if lines)
+        if found:
+            rel[a] = found
     return rel
 
 
-# hunk の見出し「@@ -旧の開始,行数 +新の開始,行数 @@」。group 1・2 は新側の開始行と行数（行数を省いたら 1 行）
-HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+def _call_name(path):
+    """ほかのファイルがこの path を呼ぶときに書く名前。basename で、composite action（action.yml）は dir 名。"""
+    base = path.rsplit("/", 1)[-1]
+    return path.rsplit("/", 2)[-2] if base in ("action.yml", "action.yaml") and "/" in path else base

@@ -53,23 +53,23 @@ def check_state(node):
     rollup = head_rollup(node)
     if not rollup:
         return [], 0, 0
-    red, running, green = [], 0, 0
-    for c in rollup["contexts"]["nodes"]:
-        if c["__typename"] == "CheckRun":
-            if c["status"] != "COMPLETED":
-                running += 1
-            elif c["conclusion"] in GREEN:
-                green += 1
-            else:
-                red.append((c["name"], c.get("detailsUrl") or ""))
-        else:
-            if c["state"] in ("PENDING", "EXPECTED"):
-                running += 1
-            elif c["state"] == "SUCCESS":
-                green += 1
-            else:
-                red.append((c["context"], c.get("targetUrl") or ""))
-    return red, running, green
+    checks = [(_check_outcome(c), c) for c in rollup["contexts"]["nodes"]]
+    outcomes = [outcome for outcome, _ in checks]
+    # CheckRun は name と detailsUrl、StatusContext は context と targetUrl を持つ
+    red = [(c["name"], c.get("detailsUrl") or "") if c["__typename"] == "CheckRun" else (c["context"], c.get("targetUrl") or "")
+           for outcome, c in checks if outcome == "red"]
+    return red, outcomes.count("running"), outcomes.count("green")
+
+
+def _check_outcome(c):
+    """チェック 1 件が red・running・green のどれか。"""
+    if c["__typename"] == "CheckRun":
+        if c["status"] != "COMPLETED":
+            return "running"
+        return "green" if c["conclusion"] in GREEN else "red"
+    if c["state"] in ("PENDING", "EXPECTED"):
+        return "running"
+    return "green" if c["state"] == "SUCCESS" else "red"
 
 
 def role_of(node, me, ev):
@@ -265,32 +265,32 @@ def waiting_on(node, me):
     """自分の番でないときに待っている相手。PR は依頼先、なければ形式上の理由を持つ人（持ち主を先に、次に返答できる
     作者）、それもなければ担当がターンの根拠の人。issue は担当、いなければ起票者。担当の印だけで選ばない——作者が持ち主のまま担当を付けた PR（assignee の種別が
     取れない GitHub）で依頼先を決めるターンが作者にあるとき、作者本人には自分の番と出しながら第三者には担当待ちと出す"""
-    is_pr = node["__typename"] == "PullRequest"
     author = turn.login(node["author"])
     # 退会済みの作者は None で比べ、名前を出す所でだけ「（不明）」にする
     shown = catchup_events.name_of(node["author"])
-    if is_pr:
+    if node["__typename"] == "PullRequest":
         names = [reviewer_name(r) for r in requested_reviewers(node)]
         if names:
             return "レビュー待ち: " + ", ".join(names)
-        table = reason_table(node, check_state(node)[0])
-        owes = {p for p, rs in table.items() if any(r != ASSIGNED for r in rs)}
-        who = [o for o in turn.owners(node) if o in owes] \
-            or ([author] if turn.answerable(node["author"]) and author in owes else []) \
-            or [a for a in turn.assigned_people(node) if table.get(a)]
-        if who == [author]:
+        who = _owing_people(node, author)
+        if who == [author] or (not who and author != me):
             return f"作者 {shown} 待ち"
-        if who:
-            return "担当 " + ", ".join(who) + " 待ち"
-        if author != me:
-            return f"作者 {shown} 待ち"
-    # issue を持つのは、担当（返答できる assignee）がいれば担当で、いなければ起票者（turn_reasons の own と同じ。Bot だけが
-    # assignee の issue は起票者が持つ）。私が担当なら自分の番なので、ここへは来ない
-    elif assigned := [a for a in turn.assigned_people(node) if a != me]:
-        return "担当 " + ", ".join(assigned) + " 待ち"
-    elif author != me:
-        return f"起票者 {shown} 待ち"
-    return "待っている相手は記録にない"
+    else:
+        # issue を持つのは、担当（返答できる assignee）がいれば担当で、いなければ起票者（turn_reasons の own と同じ。Bot だけが
+        # assignee の issue は起票者が持つ）。私が担当なら自分の番なので、ここへは来ない
+        who = [a for a in turn.assigned_people(node) if a != me]
+        if not who and author != me:
+            return f"起票者 {shown} 待ち"
+    return "担当 " + ", ".join(who) + " 待ち" if who else "待っている相手は記録にない"
+
+
+def _owing_people(node, author):
+    """PR で、形式上の理由を持つ人（持ち主を先に、次に返答できる作者）。いなければ、担当がターンの根拠の人。"""
+    table = reason_table(node, check_state(node)[0])
+    owes = {p for p, rs in table.items() if any(r != ASSIGNED for r in rs)}
+    return [o for o in turn.owners(node) if o in owes] \
+        or ([author] if turn.answerable(node["author"]) and author in owes else []) \
+        or [a for a in turn.assigned_people(node) if table.get(a)]
 
 
 def approval(decision):

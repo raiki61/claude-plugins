@@ -65,28 +65,29 @@ def _body_row(f, h, raw, o, n):
 
 def parse_diff(text):
     """unified diff を file ごと・hunk ごとに分ける。各行は (印, 前の行番号, 今の行番号, 中身)。"""
-    files, f, h = [], None, None
-    o = n = 0
+    blocks = []
     for raw in file_lines(text):
         if raw.startswith("diff --git "):
-            f, h = _new_file(raw), None
-            files.append(f)
-        elif f is None:
-            continue
-        elif h is None and not raw.startswith("@@"):
-            _head_line(f, raw)
-        elif raw.startswith("@@"):
+            blocks.append([raw])
+        elif blocks:
+            blocks[-1].append(raw)
+    return [_parse_file(b) for b in blocks]
+
+
+def _parse_file(lines):
+    """`diff --git` の行から始まる 1 file 分。"""
+    f, h, o, n = _new_file(lines[0]), None, 0, 0
+    for raw in lines[1:]:
+        if raw.startswith("@@"):
             new_h = _new_hunk(raw)
-            if new_h is None:
-                continue
-            h = new_h
-            f["hunks"].append(h)
-            o, n = h["o"], h["n"]
-        elif raw.startswith(("\\", "diff ", "index ")):
-            continue
-        else:
+            if new_h:
+                h, o, n = new_h, new_h["o"], new_h["n"]
+                f["hunks"].append(h)
+        elif h is None:
+            _head_line(f, raw)
+        elif not raw.startswith(("\\", "diff ", "index ")):
             o, n = _body_row(f, h, raw, o, n)
-    return files
+    return f
 
 
 def anchor(path):

@@ -28,20 +28,11 @@ def ci_summary(red, running, green, unseen=0):
     if not (red or running or green):
         return "報告なし"
     if not (red or running):
-        if unseen:
-            return f"取った {green} 件は全 pass（残り {unseen} 件は見ていない）"
-        return f"全 pass（緑 {green}）"
-    parts = []
-    if red:
-        names = ", ".join(n for n, _ in red[:3]) + ("…" if len(red) > 3 else "")
-        parts.append(f"赤 {len(red)} 件（{names}）")
-    if running:
-        parts.append(f"実行中 {running} 件")
-    if green:
-        parts.append(f"緑 {green}")
-    if unseen:
-        parts.append(f"見ていない {unseen} 件")
-    return "／".join(parts)
+        return f"取った {green} 件は全 pass（残り {unseen} 件は見ていない）" if unseen else f"全 pass（緑 {green}）"
+    names = ", ".join(n for n, _ in red[:3]) + ("…" if len(red) > 3 else "")
+    parts = ((red, f"赤 {len(red)} 件（{names}）"), (running, f"実行中 {running} 件"), (green, f"緑 {green}"),
+             (unseen, f"見ていない {unseen} 件"))
+    return "／".join(text for count, text in parts if count)
 
 
 # 戻るとき「何を言われて、どこで止まっているか」も失われている——自分の PR でも、レビューで渡された
@@ -88,19 +79,6 @@ def func_span(lines, n, cap=FUNC_SPAN_CAP):
     if not top(lo) or hi - lo + 1 > cap or hi - lo < 2 * THREAD_CONTEXT:
         return max(1, n - THREAD_CONTEXT), min(len(lines), n + THREAD_CONTEXT), False
     return lo, hi, True
-
-
-def split_hunks(lines):
-    """split_diff が返す 1 file の行（@@ と +/-/空白の行）を hunk ごとに [(新側の開始行, 新側の行数, 行の列)] に。"""
-    out, cur = [], None
-    for ln in lines:
-        m = gitdiff.HUNK_RE.match(ln)
-        if m:
-            cur = (int(m.group(1)), int(m.group(2) or 1), [])
-            out.append(cur)
-        elif cur is not None:
-            cur[2].append(ln or " ")
-    return out
 
 
 def since_differ(owner, name, head):
@@ -196,7 +174,7 @@ def _since_hunks(th, node, diff_since):
     text = diff_since(th["path"], base, head) if diff_since and head else None
     if text is None:
         return None, None, "以降の変更: 出せない（ローカルにこの PR の commit がない。gh pr diff で見る）"
-    hunks = split_hunks(gitdiff.split_diff(text)[0].get(th["path"], []))
+    hunks = gitdiff.split_hunks(gitdiff.split_diff(text)[0].get(th["path"], []))
     if not hunks:
         return None, None, f"以降、この file は変わっていない（{tally}）"
     return hunks, tally, None
@@ -260,40 +238,42 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
 
 def _thread_code(th, node, read_lines, full, diff_since):
     """スレッド 1 本の、指摘の行の head の姿（私が返すターンなら、私の発言以降の変更に帯を入れた姿）。"""
-    out = []
-    w = out.append
     # 削除された側の行への指摘は head に行がなく、どの関数かを決められない。私の発言以降に変わったかは出し、
     # コードブロックは出さない（file の変わった所ごとの関数を並べると、指摘と関係のない関数ばかりになる）
     since_turn = th["my_turn"] and bool(th["mine_t"])
     lines = read_lines(th["path"]) if (th["line"] or since_turn) and not th["left"] else None
-    lo = hi = whole = None
-    if th["line"] and not th["left"] and lines is not None and th["line"] <= len(lines):
-        lo, hi, whole = func_span(lines, th["line"])
+    missing = _no_head_line(th, lines)
+    lo, hi, whole = (None, None, None) if missing else func_span(lines, th["line"])
+    out = []
     if since_turn:
-        since_out, framed = render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=not th["left"])
-        out.extend(since_out)
+        out, framed = render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=not th["left"])
         if framed:
             return out  # 変更に帯を入れた関数まるごとが出た。今の姿だけの行を重ねない
+    return out + ([missing] if missing else _head_code(th, lines, lo, hi, whole))
+
+
+def _no_head_line(th, lines):
+    """指摘の行の head の姿を出せない訳の行（出せるなら ""）。lines は head のそのファイルの行（読めなければ None）。"""
     if not th["line"]:
-        w("  行: 今の head にない（消えた行か、diff の外）")
-        return out
+        return "  行: 今の head にない（消えた行か、diff の外）"
     if th["left"]:
-        w(f"  行: 削除された側の行 {th['line']}（base の版）への指摘。head にこの行はない（gh pr diff で見る）")
-        return out
+        return f"  行: 削除された側の行 {th['line']}（base の版）への指摘。head にこの行はない（gh pr diff で見る）"
     if lines is None:
-        w("  行: 取れない（ローカルにその commit がなく、GitHub からも読めなかった）")
-        return out
-    if lo is None:
-        w(f"  行 {th['line']} は head のファイル（{len(lines)} 行）の外")
-        return out
+        return "  行: 取れない（ローカルにその commit がなく、GitHub からも読めなかった）"
+    if th["line"] > len(lines):
+        return f"  行 {th['line']} は head のファイル（{len(lines)} 行）の外"
+    return ""
+
+
+def _head_code(th, lines, lo, hi, whole):
+    """head の lo〜hi 行（whole なら関数まるごと）を、行番号つきで。"""
     span = lines[lo - 1:hi]
     prefix = changeframe.common_indent(span)
-    w(f"  head の {lo}〜{hi} 行" + ("（指摘の行を含む関数まるごと）" if whole else f"（指摘の行の前後 {THREAD_CONTEXT} 行）")
-      + (f"（共通のインデント {len(prefix)} 桁を落とした）" if prefix else "")
-      + ("（指摘した時点から行がずれている。isOutdated）" if th["outdated"] else "") + ":")
-    out.extend((f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}")
-               for k, ln in changeframe.fold_literals(changeframe.dedent(span, prefix), th["path"]))
-    return out
+    title = (f"  head の {lo}〜{hi} 行" + ("（指摘の行を含む関数まるごと）" if whole else f"（指摘の行の前後 {THREAD_CONTEXT} 行）")
+             + (f"（共通のインデント {len(prefix)} 桁を落とした）" if prefix else "")
+             + ("（指摘した時点から行がずれている。isOutdated）" if th["outdated"] else "") + ":")
+    folded = changeframe.fold_literals(changeframe.dedent(span, prefix), th["path"])
+    return [title, *(f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}" for k, ln in folded)]
 
 
 def ci_excerpt(log, tail=CI_TAIL):
