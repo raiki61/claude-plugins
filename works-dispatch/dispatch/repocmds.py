@@ -102,7 +102,7 @@ def _repo_entry(a, ports, cfg, repo, clone):
         return cleans._clean(cfg, repo, a.apply, ports)
     if a.check:
         return _check_entry(ports, cfg, clone)
-    return catchups._listing(a, cfg, repo, ports)
+    return catchups._listing(rounds.Round(a, cfg, repo, ports))
 
 
 def _task_entry(a, ports, cfg, repo):

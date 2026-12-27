@@ -1,6 +1,6 @@
 """PR と issue を開いて送る段の部品。catchups.py（PR と issue を開く回）の _Listing が呼ぶ。
 issue の 1 件を PR の形にする（issue_item）・前の会話の報告を残す（earlier_report）・--then のコマンドを打つ（type_then）・
-作業場に書く gh のアカウント（place_gh_user）・報告の行の部品。会話を終える・片付ける部品は catchup_tidy.py、部署の部品は catchup_depts.py が持つ。
+作業場に書く gh のアカウント（place_gh_user）・報告の行の部品。ほかの部品の持ち主は catchups.py の頭の一覧に在る。
 catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「モジュールの分け方」）。
 """
 
@@ -69,12 +69,13 @@ def cost_note(est, limit_percent):
             f"各アカウントに、使用率が {limit_percent}% に届かない件数まで入れた")
 
 
-def type_then(cfg, repo, ports, then, ready, direct, results):
+def type_then(rnd, ready, direct, results):
     """--then のコマンドを、PR ごとに 1 本ずつ前のターンの終わりを待って順に打つ（turn.in_order。PR どうしは並べて走らせる）。
     ready は起動したばかりの会話（/catchup <番号> を頭に足して打つ）、direct は開いていた手すきの会話（PR の番号 → (ペイン, sessions の行)。
     --then のコマンドだけを打つ）。結末の語を results に書き、何本目まで打ったかを PR ごとに控え（wiring.THEN_FILE）に書く。
     (報告の頭に足す行, /catchup の終わった開いたばかりの PR の番号) を返す（送った控えは呼んだ側がその PR の部署に書く）。"""
-    dirs = {x.name: x.config_dir for x in cfg.accounts}
+    ports, then = rnd.ports, rnd.a.then
+    dirs = {x.name: x.config_dir for x in rnd.cfg.accounts}
     jobs = {}   # PR の番号 → (ペイン, 打つコマンドの並び, その会話の場所, アカウントの設定の置き場, 開いたばかりか)
     for r, pane in ready:
         jobs[r["number"]] = (pane, [f"{ports.catchup_command(r['account'].get('config_dir'))} {r['number']}", *then], r["path"],
@@ -99,7 +100,7 @@ def type_then(cfg, repo, ports, then, ready, direct, results):
         notes.append(f"#{n}: " + ("開いた会話に /catchup と --then の計 " if new else "開いていた会話に --then の ") + f"{len(cmds)} 本のうち {typed} 本を打った"
                      + (f"（打っていない: {', '.join(rest)}。訳は {word}）" if rest else ""))
         try:
-            ports.save_then(cfg.limits_dir, f"{repo.repo}#{n}", {"at": ports.now(), "commands": cmds, "typed": typed, "outcome": word,
+            ports.save_then(rnd.cfg.limits_dir, f"{rnd.repo.repo}#{n}", {"at": ports.now(), "commands": cmds, "typed": typed, "outcome": word,
                                                              "conversation": "opened" if new else "open"})
         except OSError as e:
             notes.append(f"#{n}: --then の控え {wiring.THEN_FILE} を書けなかった（{e}）。打った本数は上の行だけに残る")

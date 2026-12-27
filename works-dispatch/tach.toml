@@ -782,12 +782,35 @@ path = "shapes"
 depends_on = ["calls", "config", "convos", "gitx", "kit", "termsettings", "jsonio", "limits", "nodes.accounts", "nodes.provision", "nodes.role",
     "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roleload", "roster", "tierx", "treelines"]
 
-# 段 15
+# 段 15（一覧の回の決まりの部品。下から catchup_sent → catchup_depts・catchup_busy → catchup_judge・catchup_stepback・catchup_ask・catchup_fold）
+[[modules]]
+path = "catchup_sent"
+depends_on = []
+
 [[modules]]
 path = "catchup_depts"
-depends_on = ["cleans", "config", "convos", "deliver_target", "deptstart", "endings", "kit", "ghx", "gitx", "nodes.clean",
-    "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "retire", "says",
-    "shapes", "unstick", "wakequeue"]
+depends_on = ["convos", "kit", "nodes.role", "nodes.tree", "ports", "unstick"]
+
+[[modules]]
+path = "catchup_busy"
+depends_on = ["catchup_sent", "nodes.clean", "nodes.deliver", "ports", "wakequeue"]
+
+[[modules]]
+path = "catchup_judge"
+depends_on = ["catchup_depts", "catchup_sent", "ghx", "gitx", "kit", "nodes.fresh", "nodes.role", "nodes.sessions", "ports"]
+
+[[modules]]
+path = "catchup_stepback"
+depends_on = ["catchup_busy", "catchup_depts", "nodes.clean", "nodes.launch", "nodes.role", "ports"]
+
+[[modules]]
+path = "catchup_ask"
+depends_on = ["deptstart", "ghx", "gitx", "nodes.deliver", "nodes.wake", "orders"]
+
+[[modules]]
+path = "catchup_fold"
+depends_on = ["catchup_busy", "catchup_depts", "cleans", "config", "deliver_target", "endings", "ghx", "gitx", "nodes.clean", "nodes.deliver",
+    "nodes.tree", "ports", "retire", "rounds", "says", "shapes"]
 
 [[modules]]
 path = "prdept"
@@ -797,21 +820,21 @@ depends_on = ["deptbrief", "deptstart", "nodes.role"]
 path = "shape_hook"
 depends_on = ["config", "gitx", "kit", "nodes.tree", "ports", "shapes", "wiring"]
 
-# 段 16（catchups は段 15 の catchup_depts を読むので 1 段上げた。タスク 4f1797）
+# 段 16（catchup_tidy は段 15 の catchup_stepback・catchup_fold を読むので 1 段上げた。タスク 4f1797）
 [[modules]]
 path = "catchup_open"
 depends_on = ["config", "gitx", "nodes.role", "nodes.tree", "nodes.turn", "ports", "roleload", "wiring"]
 
 [[modules]]
 path = "catchup_tidy"
-depends_on = ["catchup_depts", "cleans", "config", "kit", "nodes.clean", "nodes.provision", "nodes.sessions", "nodes.tree", "ports", "retire"]
+depends_on = ["catchup_depts", "catchup_fold", "catchup_stepback", "cleans", "nodes.clean", "nodes.provision", "nodes.sessions", "ports"]
 
 # 段 17（catchups は段 16 の catchup_open・catchup_tidy を読む）
 [[modules]]
 path = "catchups"
-depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx", "gitx", "movelaunch", "nodes.accounts", "nodes.assign",
-    "nodes.clean", "nodes.cost", "nodes.fresh", "nodes.provision", "nodes.prs", "nodes.report", "nodes.role", "nodes.sessions", "nodes.turn",
-    "ports", "prdept", "rounds"]
+depends_on = ["catchup_ask", "catchup_depts", "catchup_fold", "catchup_judge", "catchup_open", "catchup_sent", "catchup_stepback", "catchup_tidy",
+    "deptstart", "ghx", "gitx", "movelaunch", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.cost", "nodes.provision", "nodes.prs",
+    "nodes.report", "nodes.sessions", "nodes.turn", "ports", "prdept"]
 
 # 段 18（dispatch から分けた apicmds と routing。タスク a1e13d）
 [[modules]]
@@ -821,7 +844,7 @@ depends_on = ["api_core", "areas", "boardview", "goals", "kit", "nodes.deliver",
 # 段 19（routing は段 18 の apicmds を読む）
 [[modules]]
 path = "routing"
-depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "cleans", "compacts",
+depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_fold", "cleans", "compacts",
     "convos", "delivers", "deptstart", "endings", "goals", "handover", "inboxio", "inits", "mcp_stdio", "move",
     "nudges", "orders", "ports", "queuecmds", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes",
     "starts", "todo"]

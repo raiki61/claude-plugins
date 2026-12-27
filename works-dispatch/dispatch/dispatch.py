@@ -17,8 +17,8 @@
 送り直す PR は、provision の前に部署の古い会話を止めて（movelaunch.stop_talk）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
 前からある場所で 2 ターン目まで送る PR は、新しい会話を起動する前に、その場所で前に開いた会話の報告を残し（catchup_open.earlier_report）、
 2 ターン目の後ろの一言でその場所を渡す（turn.keep_report・with_carry）。
-最後に、自分の番でなくなった PR の部署の窓を閉じ（catchup_depts.step_back_departments。会話と worktree は残す。whose-turn の limited に
-入った PR は、自分の番でないという判定が取りこぼしの上に立つので閉じない）、閉じた PR の場所を片付け（PR の部署は catchup_tidy.fold_pr_departments で畳む。catchup_tidy.tidy。--dry-run は並べるだけ）。
+最後に、自分の番でなくなった PR の部署の窓を閉じ（catchup_stepback.step_back。会話と worktree は残す。whose-turn の limited に
+入った PR は、自分の番でないという判定が取りこぼしの上に立つので閉じない）、閉じた PR の場所を片付け（PR の部署は catchup_fold.fold_pr_departments で畳む。catchup_tidy.tidy。--dry-run は並べるだけ）。
 
 片付け（--clean）は、元の clone の linked worktree のうち消してよいものを並べるだけで、--apply を付けた時だけ消す（nodes/clean.py）。
 

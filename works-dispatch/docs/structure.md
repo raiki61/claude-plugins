@@ -64,10 +64,16 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `routing.py` — コマンドの振り分け。`dispatch.py` の `main` が呼ぶ段の並び（引数の組み合わせを確かめて止め、受け持つ入口を回して終了の値を返す）。引数の表は持たない。`dispatch.py` から分けた。
 - `repocmds.py` — 設定と会社を読んでから回す入口（`--land-order`・`--land`・`--task`・`--clean`・`--check` と、PR と issue を開く回）と、その引数の組み合わせの確かめ。
 - `apicmds.py` — 値を返す入口（API・MCP）の部品（`dispatch.py` を別の処理として打つ入口 3 つ）と、タスクの取り手の口（`--claim`・`--heartbeat`・`--release`）・トークン（`--token`）・目標と領域の口（`--goal` など）。`dispatch.py` から分けた。
-- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ。PR・issue ごとに PR の部署（組み込みの役「PR」の部署）を立てる。部品は `catchup_depts.py`・`catchup_open.py`・`catchup_tidy.py`・`prdept.py`。
-- `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む・窓に会話が居ない場所を調べる）と、PR の部署に /catchup を送った控え（部署の属性の送った時刻・head・送った回）の読み書き。
+- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ（集める → 部署の物を外す → 開いている会話を見る → 割り振る → 開いて送る → 片付ける）。PR・issue ごとに PR の部署（組み込みの役「PR」の部署）を立てる（`prdept.py`）。決まりは持たず、下の `catchup_*.py` に 1 つずつ持たせる。
+- `catchup_depts.py` — どの作業場と PR が部署の物かの見分け（部署の作業場を並べる・前に開いていたブランチを引く・自分の番の PR から作業の部署の物を外す）。
+- `catchup_judge.py` — 開いている会話を見て、その PR を送り直す・そのまま残す・開き直さない・触らない、のどれにするかの決まり。
+- `catchup_sent.py` — PR の部署に /catchup を送った控え（部署の属性の送った時刻・head・送った回）の形。
+- `catchup_busy.py` — 部署の会話と窓に手を出さない訳（作業中・結果報告していないタスク・順番待ち・ローカルの作業・窓の打ちかけの字）。
+- `catchup_stepback.py` — 自分の番でなくなった PR の部署の窓を閉じる時の決まりと、その手。
+- `catchup_ask.py` — 返していない人のスレッドが残る PR を、いつ部署に頼み、いつ頼み直さないかの決まりと、頼んだ控え。
+- `catchup_fold.py` — 終わった部署（main に入ったのに終わりの印の無い作業の部署・PR の閉じた PR の部署）を、人に聞かずに畳んでよい時の決まりと、その手。`--due` の回も使う。
+- `catchup_tidy.py` — 一覧の回の片付けの振り分け（PR の部署は `catchup_stepback.py` と `catchup_fold.py` へ）と、部署でない閉じた PR の場所の片付け。
 - `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
-- `catchup_tidy.py` — 一覧の回で、閉じた PR と自分の番でない PR の場所を片付ける部品（PR の部署は窓を閉じるか、--retire と同じ手で畳む）。
 - `prdept.py` — dispatch が開く PR・issue の部署を立てる口（`deptstart.py` の段を使う。`deptstart.py` から分けた）。
 - `rounds.py` — 入口の 1 回の値 `Round`（打った引数・設定・会社・外への口の 4 つ）。会社を 1 つ決めてから回す入口（`--task` と、PR と issue を開く回）の段が、4 つを別々の引数で引き回さずにこれを受ける。
 - `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`・`deptbrief.py`。

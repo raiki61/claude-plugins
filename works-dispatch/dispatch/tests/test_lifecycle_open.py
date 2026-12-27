@@ -9,7 +9,7 @@ import unittest
 from .dispatch_cases import FakePorts, bg_starts, pr
 from .test_launch_turn import CATCHUP
 import claudex_talk
-import catchup_depts
+import catchup_sent
 import catchups
 from kit import filex
 import herdr as real_herdr
@@ -71,7 +71,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
     def test_open_only_conversation_is_not_refreshed_by_the_listing_but_naming_it_does(self):
         # 印が控えに残る間は、相手の新しい返事が有っても一覧の回は /catchup を送り直さない。--pr で名指せば送り直し、印を消す
         path = self.place(1)
-        self.sent(path, at=100.0, via=catchup_depts.OPEN_ONLY)
+        self.sent(path, at=100.0, via=catchup_sent.OPEN_ONLY)
         ports = FakePorts([pr(1)], git=self.g)
         self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}

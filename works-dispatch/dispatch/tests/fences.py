@@ -137,7 +137,7 @@ def d2_no_sh(root):
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
 UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "move", "movelaunch", "movehold", "moverestart", "reorg", "autodesk", "retire", "starts", "installed",
-          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "rounds", "deptstart", "deptbrief", "deptfind", "shapes", "inits",
+          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_judge", "catchup_sent", "catchup_busy", "catchup_stepback", "catchup_ask", "catchup_fold", "catchup_open", "catchup_tidy", "rounds", "deptstart", "deptbrief", "deptfind", "shapes", "inits",
           "cleans", "deliver_find", "deliver_close", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "apicmds",
           "roleshape", "roleseat", "roleopen", "treelines"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）

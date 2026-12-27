@@ -17,7 +17,7 @@ import unittest
 
 from .test_launch_turn import CATCHUP, SECOND
 from .test_launch_turn import FakeHerdr as TurnHerdr
-import catchup_depts
+import catchup_sent
 from kit import filex
 import ghx
 from nodes import fresh, turn
@@ -145,16 +145,16 @@ class TurnEnd(unittest.TestCase):
 
 
 class SentRecord(unittest.TestCase):
-    """PR の部署に /catchup を送った控え（部署の属性。catchup_depts.sent_marks で書き、sent_of で読む）。"""
+    """PR の部署に /catchup を送った控え（部署の属性。catchup_sent.sent_marks で書き、sent_of で読む）。"""
 
     def test_marks_round_trip_through_the_departments_attrs(self):
-        for via, listed, open_only in ((catchup_depts.LISTING, True, False), (catchup_depts.OPEN_ONLY, False, True), (None, False, False)):
+        for via, listed, open_only in ((catchup_sent.LISTING, True, False), (catchup_sent.OPEN_ONLY, False, True), (None, False, False)):
             with self.subTest(via=via):
-                marks = catchup_depts.sent_marks(12.5, "h1", via)
+                marks = catchup_sent.sent_marks(12.5, "h1", via)
                 attrs = {k: v for k, v in marks.items() if v is not None}   # provision.mark は値が None の属性を消す
-                self.assertEqual(catchup_depts.sent_of(attrs), {"at": 12.5, "head": "h1", "listed": listed, "open_only": open_only})
-        self.assertEqual(catchup_depts.sent_of({}), {"at": None, "head": None, "listed": False, "open_only": False})
-        self.assertIsNone(catchup_depts.sent_of({catchup_depts.SENT_AT: "壊れた"})["at"])   # 読めない時刻は送っていない扱い（開く側に倒す）
+                self.assertEqual(catchup_sent.sent_of(attrs), {"at": 12.5, "head": "h1", "listed": listed, "open_only": open_only})
+        self.assertEqual(catchup_sent.sent_of({}), {"at": None, "head": None, "listed": False, "open_only": False})
+        self.assertIsNone(catchup_sent.sent_of({catchup_sent.SENT_AT: "壊れた"})["at"])   # 読めない時刻は送っていない扱い（開く側に倒す）
 
 
 if __name__ == "__main__":

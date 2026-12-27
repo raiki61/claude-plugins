@@ -7,7 +7,7 @@ import apicmds
 import board
 import boardsettle
 import calls
-import catchup_depts
+import catchup_fold
 import cleans
 import compacts
 import convos
@@ -138,7 +138,7 @@ def _start_or_due(a, ports):
     if a.start is not None and a.due:
         print("止めた: --start と --due は一緒に使えない（--start は 1 つを今、--due は周期の来た物を全部）")
         return 2
-    return starts.start_now(a, ports, os.getcwd(), deptstart._task) if a.start is not None else starts.due_all(a, ports, deptstart._task, fold=lambda root: catchup_depts.fold_company(a, ports, root))
+    return starts.start_now(a, ports, os.getcwd(), deptstart._task) if a.start is not None else starts.due_all(a, ports, deptstart._task, fold=lambda root: catchup_fold.fold_company(a, ports, root))
 
 
 def _move(a, ports):
