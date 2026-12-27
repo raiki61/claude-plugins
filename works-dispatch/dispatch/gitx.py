@@ -166,13 +166,14 @@ def drop_stray_upstreams(source: str, branches: Iterable[str | None], runner: Ru
     return dropped
 
 
-def stashed(cwd: str, branch: str, runner: Runner = gitcore.default_runner) -> bool:
-    """そのブランチの上で作った stash が有るか。stash は worktree の間で共有なので、stash の記録の「WIP on <ブランチ>:」「On <ブランチ>:」で絞る。
+def stashed(cwd: str, branch: str | None, runner: Runner = gitcore.default_runner) -> bool:
+    """そのブランチの上で作った stash が有るか。branch の None は、ブランチに乗っていない HEAD（branch() の答えをそのまま渡せる）。stash は worktree の間で共有なので、stash の記録の「WIP on <ブランチ>:」「On <ブランチ>:」で絞る。
     読めない時は、有るとみなす（消さない側に倒す）。"""
     out = gitcore.run_git(cwd, ["stash", "list", "--format=%gs"], runner)
     if out is None:
         return True
-    return any(line.startswith((f"WIP on {branch}: ", f"On {branch}: ")) for line in out.splitlines())
+    on = branch or "(no branch)"   # git が stash の題に書く、ブランチに乗っていない HEAD の名前（git の builtin/stash.c）
+    return any(line.startswith((f"WIP on {on}: ", f"On {on}: ")) for line in out.splitlines())
 
 
 # HEAD の reflog の 1 行（reflog show --date=unix --format=%gd%x09%gs）のうち、ブランチを替えた行（git checkout・git switch が書く）
@@ -206,7 +207,7 @@ def unpushed(cwd: str, runner: Runner = gitcore.default_runner, landed: Callable
     out = gitcore.run_git(cwd, ["rev-list", "-n", "1", "HEAD", "--not", "--remotes"], runner)
     if out is None or out != "" and not (landed and landed()):
         return True
-    return stashed(cwd, branch(cwd, runner) or "(no branch)", runner)
+    return stashed(cwd, branch(cwd, runner), runner)
 
 
 def ignored_files(cwd: str, runner: Runner = gitcore.default_runner) -> list[str]:

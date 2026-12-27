@@ -98,7 +98,7 @@ class PlaceWork:
     """PR の場所に、消すと失うローカルの作業が残っているかを見る口。is_clean(場所)・stashed(場所, ブランチ)・head_sha(場所) と、
     changed(場所)（写し元と中身の違う copy_files の並び。changed_copies）・is_ancestor(場所, a, b)（in_pr に渡す）。"""
     is_clean: Callable[[str], bool]
-    stashed: Callable[[str, str], bool]
+    stashed: Callable[[str, str | None], bool]
     head_sha: Callable[[str], str | None]
     changed: Callable[[str], list[str]] = lambda path: []
     is_ancestor: Callable[[str, str, str], bool] = lambda path, a, b: False

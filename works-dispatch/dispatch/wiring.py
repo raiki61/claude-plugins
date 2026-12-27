@@ -292,7 +292,7 @@ class Ports:
             return self._worktrees(repo.source)
         return self.term.worktrees(repo.source)
 
-    def stashed(self, cwd: str, branch: str) -> bool:
+    def stashed(self, cwd: str, branch: str | None) -> bool:
         return self.git.stashed(cwd, branch)
 
     def head_sha(self, cwd: str) -> str | None:

@@ -317,6 +317,7 @@ class FakeGit:
         return place is not None and place not in self.dirty
 
     def stashed(self, cwd, branch):
+        branch = branch or "(no branch)"
         return any(x.startswith((f"WIP on {branch}: ", f"On {branch}: ")) for x in self.stashes)
 
     def unpushed(self, cwd, landed=None):
@@ -327,7 +328,7 @@ class FakeGit:
         remote = {s for sha in self.tracking.values() for s in self._line(sha)}
         if head not in remote and not (landed and landed()):
             return True
-        return self.stashed(cwd, self.branch(cwd) or "(no branch)")
+        return self.stashed(cwd, self.branch(cwd))
 
     def is_merged(self, cwd, target):
         return self.is_ancestor(cwd, "HEAD", target)

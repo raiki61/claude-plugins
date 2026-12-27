@@ -30,7 +30,7 @@ def kept_here(row: CleanRow, ports: Ports) -> list[str]:
     if row.get("reason") not in HELD or not head:
         return []
     path, branch = row["path"], row.get("branch")
-    if not ports.is_clean(path) or ports.git.stashed(path, branch or "(no branch)"):
+    if not ports.is_clean(path) or ports.git.stashed(path, branch):
         return []
     return ports.git.holding_branches(path, head, branch)
 

@@ -48,7 +48,7 @@ class Work:
     同じ差分が全部入っている。gitx.applied_in）・touched(場所)（場所と git の置き場〔HEAD・HEAD の reflog〕の更新の時刻のいちばん新しい物。
     読めなければ None。touched_at）。"""
     is_clean: Callable[[str], bool]
-    stashed: Callable[[str, str], bool]
+    stashed: Callable[[str, str | None], bool]
     in_main: Callable[[str, str], bool]
     touched: Callable[[str], float | None]
 
@@ -63,7 +63,7 @@ def _kept(e: Worktree, open_cwds: Iterable[str | None], work: Work, now: float) 
         return "session"
     if not work.is_clean(path):
         return "dirty"
-    if not head or not work.in_main(path, head) or (branch and work.stashed(path, branch)):
+    if not head or not work.in_main(path, head) or work.stashed(path, branch):
         return "unpushed"
     if last is None or now - last < IDLE_MIN * 60:
         return "recent"
@@ -74,7 +74,7 @@ def rows(entries: Iterable[Worktree], source: str, open_cwds: Collection[str | N
     """サブエージェントの作業場ごとに、消してよいか。entries は gitx.listed_worktrees、work は Work。
     返す 1 行は {path, branch, head, removable, reason}。reason は locked（鍵が掛かっている。Claude Code が最初の走りの間に掛ける・人が
     掛けた）・session（会話の作業フォルダがその中）・dirty（未コミットの変更か git に足していないファイル）・unpushed（メインブランチに
-    入っていない commit・merge の commit か、そのブランチの上の stash）・recent（IDLE_MIN 分の内に触った）。消してよい物は、どれにも当たらない物だけ。
+    入っていない commit・merge の commit か、そのブランチの上〔ブランチに乗っていなければ、ブランチに乗っていない HEAD の上〕の stash）・recent（IDLE_MIN 分の内に触った）。消してよい物は、どれにも当たらない物だけ。
     場所のフォルダがもう無い物は並べない（git worktree prune の受け持ち）。"""
     out: list[AgentPlace] = []
     for e in sorted(entries, key=lambda e: e.get("path") or ""):

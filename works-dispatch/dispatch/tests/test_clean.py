@@ -139,6 +139,19 @@ class LocalWork(unittest.TestCase):
         self.assertFalse(gitx.stashed(src, "main"))   # stash は共有だが、別のブランチの物は数えない
         self.assertFalse(gitx.unpushed(src))
 
+    def test_stash_on_a_detached_head_counts_only_there(self):
+        src, path = self.world()
+        git("-C", path, "checkout", "-q", "--detach")
+        self.assertFalse(gitx.stashed(path, gitx.branch(path)))
+        for message in ((), ("-m", "wip")):   # git の書く題は「WIP on (no branch): …」と「On (no branch): wip」
+            with self.subTest(message=message):
+                pathlib.Path(path, "draft.py").write_text("x = 1\n")
+                git("-C", path, "-c", "user.name=t", "-c", "user.email=t@t", "stash", "push", "-q", "--include-untracked", *message)
+                self.assertTrue(gitx.stashed(path, gitx.branch(path)))
+                self.assertTrue(gitx.unpushed(path))
+                self.assertFalse(gitx.stashed(src, gitx.branch(src)))   # ブランチの上の worktree の物とは数えない
+                git("-C", path, "stash", "drop", "-q")
+
     def test_stale_branches_removes_only_unopened_branches_that_main_has(self):
         # どの worktree も開いておらず、先頭がメインブランチに入ったブランチだけを消す。部署の記録に無いブランチも拾う（タスク番号 9536d9）
         src, path = self.world()   # feat/1 は worktree が開いている（先頭はメインブランチと同じ）

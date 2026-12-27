@@ -34,7 +34,7 @@ def busy(ports: Ports, path: str, mine: Iterable[Session], landed: Callable[[], 
     rec = catchup_sent.sent_of(attrs)
     # PR の部署の HEAD が /catchup を送った時の head のままなら、remote に見えない commit は作者の force-push で消えた物（ローカルで
     # 積んだ物でない）なので、そのブランチの stash だけを見る（送り直しの catchup_sent.local_work と同じ見分け）
-    if (ports.stashed(path, ports.branch(path) or "") if rec["head"] and ports.head_sha(path) == rec["head"]
+    if (ports.stashed(path, ports.branch(path)) if rec["head"] and ports.head_sha(path) == rec["head"]
             else ports.unpushed(path, landed=landed)):
         return "ローカルにしか無い commit か stash が有る"
     return None

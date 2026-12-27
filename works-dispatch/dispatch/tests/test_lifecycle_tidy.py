@@ -7,6 +7,7 @@ from unittest import mock
 
 from . import fakegit
 from .dispatch_cases import FakePorts, pr
+import catchup_busy
 import claudex
 import catchups
 import retire
@@ -329,6 +330,16 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
         rc, out = run_main(self.cfg, ports)
         self.assertIn("#3 部署「#3」: 自分の番でない PR だが、ローカルにしか無い commit か stash が有るので窓を残した", out)
         self.assertEqual(ports.term.writes, [])
+
+    def test_a_stash_on_a_detached_head_is_local_work(self):
+        # HEAD が送った時の commit のままブランチを離れた作業場でも、その上で作った stash はローカルの作業
+        path, ports, _ = self.off_turn()
+        place = os.path.realpath(path)
+        self.g.detached[place] = self.g.head_sha(path)
+        self.g.heads[place] = None
+        self.assertIsNone(catchup_busy.busy(ports, path, []))
+        self.g.stashes.append("WIP on (no branch): 1234567 y")
+        self.assertEqual(catchup_busy.busy(ports, path, []), "ローカルにしか無い commit か stash が有る")
 
     def test_off_turn_branch_force_pushed_by_the_author_is_not_local_work(self):
         # 作者の force-push で、ローカルの HEAD（送った時の head）が origin に無くなった。送り直しと同じく、ローカルで積んだ commit とは見分ける

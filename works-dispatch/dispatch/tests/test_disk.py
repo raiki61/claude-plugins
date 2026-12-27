@@ -278,6 +278,11 @@ class AgentPlaces(unittest.TestCase):
         self.assertEqual(self.reason([self.entry("agent-a", head=None)]), "unpushed")
         self.assertEqual(self.reason([self.entry("agent-a")], touched=self.now - 60), "recent")
 
+    def test_a_stash_is_looked_for_on_a_detached_place_too(self):
+        # ブランチに乗っていない作業場も、stash の有無を口に聞く（ブランチは None のまま渡す）
+        self.assertEqual(self.reason([self.entry("agent-a", branch=None)], stashed=True), "unpushed")
+        self.assertIsNone(self.reason([self.entry("agent-b", branch=None)]))
+
     def test_a_missing_folder_is_not_listed(self):
         e = {"path": os.path.join(self.base, "agent-gone"), "branch": "b", "head": "a" * 40, "locked": None}
         self.assertEqual(self.rows([e]), [])
