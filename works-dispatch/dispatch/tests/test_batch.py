@@ -268,8 +268,8 @@ class Bundle(LandCase):
         # 答えをどの札の行に結ぶかを見る: 束の上限 1（印を付けない）の行と比べ、先頭で進む札 z には何も足さず、次の束の札 b・c にだけ
         # 印を足し、束ね役 b と乗る c とで印が違う
         now = time.time()
-        plain = landorder.rows(self.queue, self.w.source, "main", gitx, now=now)
-        lines = landorder.rows(self.queue, self.w.source, "main", gitx, now=now, limit=3)
+        plain = landorder.rows(landorder.Line(self.queue, "main"), self.w.source, gitx, now=now)
+        lines = landorder.rows(landorder.Line(self.queue, "main", 3), self.w.source, gitx, now=now)
         self.assertEqual(len(lines), 3)
         self.assertEqual(lines[0], plain[0])
         self.assertIn("feat/z", lines[0])

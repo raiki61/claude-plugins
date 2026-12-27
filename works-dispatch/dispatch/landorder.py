@@ -10,6 +10,7 @@
 判断役が何もしなければ、列は今までどおり申し出た順に通る。
 """
 
+import dataclasses
 import os
 import time
 
@@ -22,14 +23,24 @@ SHOWN = 5   # 重なるファイルを名前で出す数
 NO_QUEUE = "会社の形の [land] に queue が無い"
 
 
+@dataclasses.dataclass(frozen=True)
+class Line:
+    """会社の形が決める、メインブランチへ入れる列。queue は列の置き場、main は入れ先のメインブランチ（会社の形に書いていなければ None）、limit は束の
+    上限（[land] batch）。会社の形の [land] を書き換えたときに一緒に替わる。"""
+
+    queue: str
+    main: str | None
+    limit: int = 1
+
+
 def place(repo, ports, config_path):
     """(列の置き場, 会社の形に書いたメインブランチ〔無ければ None〕) か、読めなければ (None, 訳)。--queue-run（queuerun.py）も同じ置き場を使う。"""
     got, why = _rules(repo, ports, config_path)
-    return (None, why) if got is None else got[:2]
+    return (None, why) if got is None else (got.queue, got.main)
 
 
 def _rules(repo, ports, config_path):
-    """((列の置き場, メインブランチ〔無ければ None〕, 束の上限), None) か、読めなければ (None, 訳)。"""
+    """(列〔Line〕, None) か、読めなければ (None, 訳)。"""
     g = ports.git
     info = tree.read_info(repo.source, config.folder_of(config_path, os.environ),
                           committed=lambda root: tree.committed_info(root, g))
@@ -38,7 +49,7 @@ def _rules(repo, ports, config_path):
         return None, "取り込みの決まりが読めない: " + " / ".join(rules["problems"])
     if not rules["queue"]:
         return None, NO_QUEUE
-    return (os.path.join(g.common_dir(repo.source), rules["queue"]), rules["main"], rules["batch"]), None
+    return Line(os.path.join(g.common_dir(repo.source), rules["queue"]), rules["main"], rules["batch"]), None
 
 
 def write(queue, names):
@@ -51,15 +62,16 @@ def write(queue, names):
     filex.replace(path, "# 判断役が --land-order で書いた入れる順（上から先に入る）\n" + "".join(n + "\n" for n in names))
 
 
-def rows(queue, source, main, g, now=None, limit=1):
-    """待っている札ごとの行の並び（今の入れる順）。limit は束の上限（[land] batch）で、2 以上なら次の束に入る見込みの札に印を添える。"""
+def rows(line, source, g, now=None):
+    """待っている札ごとの行の並び（今の入れる順）。line は列（Line。main は決まった物）で、束の上限が 2 以上なら次の束に入る見込みの札に印を添える。"""
     now = time.time() if now is None else now
+    queue = line.queue
     names = landqueue.alive(queue) if os.path.isdir(queue) else []
-    nxt = batch.upcoming([(n, landqueue.who(queue, n)) for n in names[1:]], limit, landqueue.suspects(queue)) if limit > 1 else []
+    nxt = batch.upcoming([(n, landqueue.who(queue, n)) for n in names[1:]], line.limit, landqueue.suspects(queue)) if line.limit > 1 else []
     seen = {}
     for n in names:
         w = landqueue.who(queue, n)
-        seen[n] = (w, _changed_files(g, source, main, w))
+        seen[n] = (w, _changed_files(g, source, line.main, w))
     out = []
     for i, n in enumerate(names, 1):
         w, files = seen[n]
@@ -119,23 +131,23 @@ def main(repo, names, ports, config_path=None):
 
 
 def _main(repo, names, ports, config_path):
-    got, why = _rules(repo, ports, config_path)
-    if got is None:
+    line, why = _rules(repo, ports, config_path)
+    if line is None:
         print(f"止めた: {why}" + ("（列が無いので、入れる順は打った順に決まる）" if why == NO_QUEUE else ""))
         return 1
-    queue, main_, limit = got
-    main_ = main_ or ports.default_branch(repo)
+    line = dataclasses.replace(line, main=line.main or ports.default_branch(repo))
+    queue = line.queue
     if names:
         write(queue, [] if names == ["-"] else names)
         print("入れる順を消した（申し出た順に戻した）" if names == ["-"] else f"入れる順を書いた: {' → '.join(names)}（書いていない札はその後に申し出た順）")
     want = landqueue.order(queue)
-    listed = rows(queue, repo.source, main_, ports.git, limit=limit)
+    listed = rows(line, repo.source, ports.git)
     print(f"列 {queue}: 待っているのは {len(listed)} 本（上から入る順）。入れる順の指定: {' → '.join(want) if want else '無し（申し出た順）'}")
-    for line in listed:
-        print(line)
+    for row in listed:
+        print(row)
     if not names:
         print("入れる順を決める: --land-order <部署> [<部署> ...]（書いた順に先に入る）。消す: --land-order -。決め手は works-dispatch の docs/land.md の「入れる順を決める」")
-        if limit > 1:
-            print(f"束: 先頭の --land が後ろに待つ札を {limit} 本まで束ねて 1 回のゲートで入れる。「次の束」の印は名乗りと疑いの印だけで見積もった物で、"
+        if line.limit > 1:
+            print(f"束: 先頭の --land が後ろに待つ札を {line.limit} 本まで束ねて 1 回のゲートで入れる。「次の束」の印は名乗りと疑いの印だけで見積もった物で、"
                   "部署の場所・未コミットの変更・ぶつかりで束はもっと手前で閉じうる")
     return 0
