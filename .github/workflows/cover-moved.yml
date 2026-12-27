@@ -36,7 +36,7 @@ jobs:
           python-version: "3.12"
       - name: install
         shell: bash
-        run: python -m pip install pytest==9.1.1 coverage==7.16.1
+        run: python -m pip install -r tests/py/requirements.txt coverage==7.16.1
       # 終了コードの意味は tests/py/coverage_proof.py の docstring。旧い側の測り（cover-root/old。隠しファイルの .coverage を含む）も
       # 残す——赤の腕（--only-new と -- --deselect）はそれを置いて撃つ
       - name: root cover

@@ -89,6 +89,21 @@
  "tests/land-check.py": {
   "rule3": 1
  },
+ "tests/py/test_coldread_commands.py": {
+  "rule3": 4
+ },
+ "tests/py/test_coldread_parts.py": {
+  "rule3": 2
+ },
+ "tests/py/test_coldread_reader.py": {
+  "rule3": 1
+ },
+ "tests/py/test_coldread_rounds.py": {
+  "rule3": 10
+ },
+ "tests/py/test_destgate.py": {
+  "rule3": 2
+ },
  "tests/py/test_fence.py": {
   "rule3": 1
  },

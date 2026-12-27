@@ -10,9 +10,23 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fence  # noqa: E402
+import gate_hook  # noqa: E402
+import pytest  # noqa: E402
 
 pytest_plugins = ("pytester",)
 
 
 def pytest_configure(config):
     fence.install(config, HERE)
+
+
+@pytest.fixture
+def desk(tmp_path):
+    """gates のフックを、空の設定の置き場で起動する机（gate_hook.Desk）"""
+    return gate_hook.Desk(tmp_path / "desk")
+
+
+@pytest.fixture
+def gate(monkeypatch, tmp_path):
+    """投稿の初見読みのゲートのモジュール。状態の置き場は試験ごとに空"""
+    return gate_hook.load_gate(monkeypatch, tmp_path / "gate-config")

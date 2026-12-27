@@ -1,0 +1,8 @@
+# この置き場（tests/py/）の pytest が使う物の版。正本はこの 1 か所で、CI（.github/workflows の test.yml と cover-moved.yml）と
+# .review-checks.json が -r で読む。版を固定するのは、CI でチェック（fence.py）が使う pytest のフックの振る舞いと、性質の試験が作る入力の列を揃えるため
+pytest==9.1.1
+# 性質の試験（入力を作り、成り立たない入力を縮めて見せる）。CI では環境変数 CI を見て、毎回同じ入力の列で回る（組み込みの設定 ci。
+# https://hypothesis.readthedocs.io/en/latest/reference/api.html#built-in-profiles ）
+hypothesis==6.179.0
+# 出力を丸ごと写して比べる試験（承認済みの写しは __snapshots__/*.ambr）
+syrupy==7.0.4

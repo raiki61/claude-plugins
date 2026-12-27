@@ -42,20 +42,23 @@ def finding(arg):
     return item
 
 
-def main(args):
+def reply(args):
+    """引数の並び(頭の使い方の形)から、claude -p --output-format json と同じ形の答えを組む"""
     if args[:1] == ["--error"]:
-        reply = {"type": "result", "subtype": "success", "is_error": True, "result": " ".join(args[1:])}
+        return {"type": "result", "subtype": "success", "is_error": True, "result": " ".join(args[1:])}
+    if args[:1] == ["--verdicts"]:
+        pairs = [a.partition("=") for a in args[1:]]
+        out = {"verdicts": [{"n": int(n), "verdict": v} for n, _, v in pairs]}
     else:
-        if args[:1] == ["--verdicts"]:
-            pairs = [a.partition("=") for a in args[1:]]
-            out = {"verdicts": [{"n": int(n), "verdict": v} for n, _, v in pairs]}
-        else:
-            out = {"findings": [finding(a) for a in args]}
-        reply = {"type": "result", "subtype": "success", "is_error": False,
-                 "result": json.dumps(out, ensure_ascii=False), "structured_output": out}
-    # UTF-8 の bytes で書く(Windows の stdout の code page に依らせない。ゲートは UTF-8 strict で読む)
-    sys.stdout.buffer.write(json.dumps(reply, ensure_ascii=False).encode("utf-8") + b"\n")
+        out = {"findings": [finding(a) for a in args]}
+    return {"type": "result", "subtype": "success", "is_error": False,
+            "result": json.dumps(out, ensure_ascii=False), "structured_output": out}
+
+
+def encoded(args):
+    """reply の答えの UTF-8 の bytes(Windows の stdout の code page に依らせない。ゲートは UTF-8 strict で読む)"""
+    return json.dumps(reply(args), ensure_ascii=False).encode("utf-8") + b"\n"
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.stdout.buffer.write(encoded(sys.argv[1:]))

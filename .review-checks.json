@@ -1,5 +1,5 @@
 {
   "suite": [
-    {"name": "root pytest", "argv": ["uv", "run", "--no-project", "--with", "pytest==9.1.1", "python", "-m", "pytest", "tests/py"]}
+    {"name": "root pytest", "argv": ["uv", "run", "--no-project", "--with-requirements", "tests/py/requirements.txt", "python", "-m", "pytest", "tests/py"]}
   ]
 }
