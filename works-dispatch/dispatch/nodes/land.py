@@ -213,39 +213,37 @@ def drop_gate(source, ref, g):
     return g.drop_remote(source, ref)
 
 
+def _drop_one(source, b, landed, g, open_pr):
+    """入れたブランチ b を origin から消し、出す行を返す。origin に無ければ None。"""
+    try:
+        tip = g.remote_rev(source, b)
+    except g.GitError as e:
+        return f"注記: origin の {b} を読めないので消さない（{e}）"
+    if tip is None:
+        return None
+    if not (g.rev(source, tip) and g.is_ancestor(source, tip, landed)):
+        return f"origin の {b} は、先頭 {tip[:9]} がメインブランチに入っていないので残した"
+    try:
+        why = open_pr(b)
+    except LookupError as e:
+        return f"origin の {b} は、開いた PR が無いかを読めないので残した（{e}）"
+    if why:
+        return f"origin の {b} は、{why}ので残した"
+    try:
+        g.drop_remote(source, b, tip)
+    except g.GitError as e:
+        return f"注記: origin の {b} を消せなかった（{e}）"
+    return f"origin の {b} を消した（中身はメインブランチに入った）"
+
+
 def drop_landed(source, main, branches, landed, g, open_pr):
     """入れたブランチ branches を origin から消す（GitHub がマージした PR の head のブランチを消すのと同じ片付け。--land は PR をマージせずに
     メインブランチを進めるので、GitHub は消さない。2026-12-12 に claude-plugins の origin に、メインブランチの祖先の work/* が 93 本残っていた。
     タスク番号 9536d9）。消すのは、origin の先頭が入れた commit landed の祖先で（origin のブランチの commit が全部メインブランチに在る）、
     開いた PR に関わらない物だけ。open_pr(ブランチ) は、消さない訳（そのブランチから開いた PR・そのブランチをマージ先にした開いた PR が在る）
     か None で、読めなければ LookupError。読んだ後に push されたら消さない（gitx.drop_remote の expect）。出す行の並び。書く口。"""
-    out = []
-    for b in dict.fromkeys(b for b in branches if b and b != main):
-        try:
-            tip = g.remote_rev(source, b)
-        except g.GitError as e:
-            out.append(f"注記: origin の {b} を読めないので消さない（{e}）")
-            continue
-        if tip is None:
-            continue
-        if not (g.rev(source, tip) and g.is_ancestor(source, tip, landed)):
-            out.append(f"origin の {b} は、先頭 {tip[:9]} がメインブランチに入っていないので残した")
-            continue
-        try:
-            why = open_pr(b)
-        except LookupError as e:
-            out.append(f"origin の {b} は、開いた PR が無いかを読めないので残した（{e}）")
-            continue
-        if why:
-            out.append(f"origin の {b} は、{why}ので残した")
-            continue
-        try:
-            g.drop_remote(source, b, tip)
-        except g.GitError as e:
-            out.append(f"注記: origin の {b} を消せなかった（{e}）")
-            continue
-        out.append(f"origin の {b} を消した（中身はメインブランチに入った）")
-    return out
+    lines = (_drop_one(source, b, landed, g, open_pr) for b in dict.fromkeys(b for b in branches if b and b != main))
+    return [line for line in lines if line is not None]
 
 
 def offer_pr(source, repo, branch, main, g, gh, env=None):

@@ -60,24 +60,30 @@ def _party(x):
     return name if isinstance(name, str) and name else None
 
 
+def _received_place(r):
+    """行 r でタスクを受けた作業場のパス。受けた行でなければ None。"""
+    kind = r.get("kind")
+    if kind == "ask" and isinstance(r.get("to"), dict) and r.get("status") != "failed":
+        return r["to"].get("path")
+    if kind == "handed" and isinstance(r.get("place"), str):
+        return r["place"]
+    if kind == "taken":
+        to, by = r.get("to"), r.get("by")
+        if isinstance(to, dict) and "ask" not in to and isinstance(by, dict) and isinstance(by.get("place"), str):
+            return by["place"]
+    return None
+
+
 def _received(rows):
     """タスク → それを最後に受けた作業場 (時刻, パス)。見る行と条件は ledger.received_at と同じ 3 つ: 届いた ask の行（status が failed
     でない）の to.path、待ち受けが部署に渡した handed の行の place、部署の場所から --take でその場で受けた taken の行の by.place
     （to が受けた部署の名前で、by に打った場所が在る行。ledger._took_here と同じ条件）。retired の行の時刻と比べるので、時刻も持つ。"""
     out = {}
     for r in rows:
-        i, kind = r.get("id"), r.get("kind")
+        i = r.get("id")
         if not i or isinstance(r.get("to"), str):   # 知らせの行は数えない
             continue
-        place = None
-        if kind == "ask" and isinstance(r.get("to"), dict) and r.get("status") != "failed":
-            place = r["to"].get("path")
-        elif kind == "handed" and isinstance(r.get("place"), str):
-            place = r["place"]
-        elif kind == "taken":
-            to, by = r.get("to"), r.get("by")
-            if isinstance(to, dict) and "ask" not in to and isinstance(by, dict) and isinstance(by.get("place"), str):
-                place = by["place"]
+        place = _received_place(r)
         if place:
             out[i] = (G.stamp(r.get("at")), os.path.normpath(place))
     return out

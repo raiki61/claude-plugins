@@ -94,23 +94,25 @@ def send(pane, text, wait, h=term, until=()):
         return {"pane": pane, "status": "failed", "detail": str(e)}
 
 
+def _turn_over(pane, h, got):
+    """state() の答え got と herdr の見立てから、ターンの終わり方（idle・blocked）。まだ終わっていなければ None。"""
+    if got == "idle":
+        return "idle"
+    if got == chat.WAITING:
+        return "blocked"
+    seen = (h.agent(pane) or {}).get("agent_status")
+    if got is None and seen in FINISHED:
+        return "idle"
+    return "blocked" if seen == "blocked" else None
+
+
 def _turn_end(pane, h, state, pause):
     """動き出した後、Claude Code が idle を返すまで待つ。idle・blocked のどちらか。Claude Code が waiting（確かめの画面で人の答えを
     待つ）を返せば blocked。state() が None（会話が見えない）の回は herdr の見立てを使う。"""
     while True:
-        got = state()
-        if got == "idle":
-            return "idle"
-        if got == chat.WAITING:
-            return "blocked"
-        if got is None:
-            seen = (h.agent(pane) or {}).get("agent_status")
-            if seen in FINISHED:
-                return "idle"
-            if seen == "blocked":
-                return "blocked"
-        elif (h.agent(pane) or {}).get("agent_status") == "blocked":
-            return "blocked"
+        over = _turn_over(pane, h, state())
+        if over:
+            return over
         pause()
 
 

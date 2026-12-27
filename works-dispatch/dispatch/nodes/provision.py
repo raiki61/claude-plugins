@@ -105,15 +105,45 @@ def _drop_upstreams(repo, places, branch, g):
     return g.drop_stray_upstreams(repo.source, [branch] + mine)
 
 
+def _no_place(row, branch):
+    """作業場を作らない訳の文。作るなら None。"""
+    if row.get("fork"):
+        return "fork の PR（head が別のリポジトリ）なので、origin にブランチが無く、作業場を作らない"
+    return None if branch else "ブランチが決まっていない"
+
+
+def _open_place(repo, branch, places, out, notes, h):
+    """ブランチ branch の作業場を開く（無ければ作る）。作ったら out の created を立て、写しの注記を notes に足す。herdr の返す作業場。"""
+    place = find(places, branch)
+    if place is not None:
+        return h.open_worktree(repo.source, place["path"], label(repo, branch))
+    made = h.create_worktree(repo.source, branch, f"origin/{branch}", label(repo, branch))
+    out["created"] = True
+    notes += _copy(repo, made["path"])
+    return made
+
+
+def _catch_up(path, row, branch, g, notes):
+    """作業場 path を origin の head へ fast-forward する。ローカルにしか無い commit が有れば、前に送った head のままのときだけ origin に揃える。"""
+    if g.fast_forward(path, branch) != "local_only":
+        return
+    sent_head = row.get("sent_head")
+    if sent_head and g.head_sha(path) == sent_head and g.is_clean(path):
+        # ローカルの HEAD が前に送った時の head のまま（ローカルで積んだ commit ではない）で、origin の祖先でなくなった:
+        # 作者が force-push した。場所がきれいなら origin に揃える（--keep は未コミットの変更と重なれば断る）
+        g.reset_keep(path, branch)
+        notes.append(f"ブランチ {branch} は前に送った後に origin で書き換えられていた（force-push）ので、origin の head に揃えた")
+    else:
+        notes.append(f"ブランチ {branch} にローカルにしか無い commit が有るので、origin の head へ fast-forward しなかった")
+
+
 def prepare(row, repo, h=term, g=gitx):
     branch = row.get("head")
     out = {"number": row["number"], "branch": branch, "path": None, "pane": None, "workspace": None,
            "created": False, "status": "provision_failed", "detail": None}
-    if row.get("fork"):
-        out["detail"] = "fork の PR（head が別のリポジトリ）なので、origin にブランチが無く、作業場を作らない"
-        return out
-    if not branch:
-        out["detail"] = "ブランチが決まっていない"
+    refused = _no_place(row, branch)
+    if refused:
+        out["detail"] = refused
         return out
     notes = []
     try:
@@ -123,24 +153,9 @@ def prepare(row, repo, h=term, g=gitx):
             out.update(status="branch_busy", detail=f"元の clone {repo.source} がブランチ {branch} を開いている（ブランチを替えない。"
                                                      "元の clone を別のブランチへ移すか、そこで作業する）")
             return out
-        place = find(places, branch)
-        if place is None:
-            made = h.create_worktree(repo.source, branch, f"origin/{branch}", label(repo, branch))
-            out["created"] = True
-            notes += _copy(repo, made["path"])
-        else:
-            made = h.open_worktree(repo.source, place["path"], label(repo, branch))
+        made = _open_place(repo, branch, places, out, notes, h)
         _drop_upstreams(repo, places, branch, g)
-        moved = g.fast_forward(made["path"], branch)
-        if moved == "local_only":
-            sent_head = row.get("sent_head")
-            if sent_head and g.head_sha(made["path"]) == sent_head and g.is_clean(made["path"]):
-                # ローカルの HEAD が前に送った時の head のまま（ローカルで積んだ commit ではない）で、origin の祖先でなくなった:
-                # 作者が force-push した。場所がきれいなら origin に揃える（--keep は未コミットの変更と重なれば断る）
-                g.reset_keep(made["path"], branch)
-                notes.append(f"ブランチ {branch} は前に送った後に origin で書き換えられていた（force-push）ので、origin の head に揃えた")
-            else:
-                notes.append(f"ブランチ {branch} にローカルにしか無い commit が有るので、origin の head へ fast-forward しなかった")
+        _catch_up(made["path"], row, branch, g, notes)
     except (gitx.GitError, h.Error, OSError) as e:
         return _failed(out, notes, e)
     return _confirm(out, made, repo, branch, notes, h, g)

@@ -211,13 +211,13 @@ class _Once:
     def __init__(self, a, ports, cwd, task, token):
         self.a, self.ports, self.cwd, self.task, self.token = a, ports, cwd, task, token
 
-    def find(self):
-        """設定と部署の一覧を読み、--move の名前の部署か窓口を探す。待った後の見直しで待ちの印が替わっていれば 0 で終える。"""
+    def _read_target(self):
+        """(roster.survey の答え, --move の名前の指し先)。読めなければ止めた行を出して終了の値。待っている間は例外をそのまま上げる。"""
         a, ports, token = self.a, self.ports, self.token
         common = ports.git.common_dir(self.cwd)
         try:
-            cfg, accounts_, sessions_, _, companies, settings, notes = roster.survey(a.config, ports)
-            target = deliver_target.find_target(companies, gitx.root_of(common) if common else None, a.move)
+            found = roster.survey(a.config, ports)
+            return found, deliver_target.find_target(found[4], gitx.root_of(common) if common else None, a.move)
         except term.Error as e:
             if token:
                 raise   # 待っている間は、move が見直しを先へ延ばす
@@ -228,15 +228,18 @@ class _Once:
                 raise
             print(f"止めた: {e}")
             return 2
-        self.cfg, self.accounts_, self.sessions_, self.settings, self.notes = cfg, accounts_, sessions_, settings, notes
-        self.company, self.dept = target["company"], target["department"]
-        dept = self.dept
-        if dept is None and token:
-            print(f"待つのをやめた: 「{a.move}」という部署も窓口も無くなった")
+
+    def _nobody(self, notes):
+        """名前の部署も窓口も無いときの終了の値。"""
+        if self.token:
+            print(f"待つのをやめた: 「{self.a.move}」という部署も窓口も無くなった")
             return 0
-        if dept is None:
-            print("\n".join(notes + [f"止めた: 「{a.move}」という部署も窓口も無い（起動し直すのは立っている部署か、--desk で名付けた窓口）"]))
-            return 2
+        print("\n".join(notes + [f"止めた: 「{self.a.move}」という部署も窓口も無い（起動し直すのは立っている部署か、--desk で名付けた窓口）"]))
+        return 2
+
+    def _moved_away(self, dept):
+        """移さなくてよくなっていれば（もう移った先に居る・待ちの印が替わった）終了の値、まだ移すなら None。"""
+        a, token = self.a, self.token
         leaving, now_on = getattr(a, "leaving", None), dept["attrs"].get("account")
         if leaving and now_on != leaving:
             print(f"{a.move}: もうアカウント {now_on or '-'} に居るので、{leaving} からは移さない")
@@ -246,6 +249,18 @@ class _Once:
                   "後から止まった回の --move が待ちを引き継いだ）")
             return 0
         return None
+
+    def find(self):
+        """設定と部署の一覧を読み、--move の名前の部署か窓口を探す。待った後の見直しで待ちの印が替わっていれば 0 で終える。"""
+        got = self._read_target()
+        if isinstance(got, int):
+            return got
+        (cfg, accounts_, sessions_, _, _, settings, notes), target = got
+        self.cfg, self.accounts_, self.sessions_, self.settings, self.notes = cfg, accounts_, sessions_, settings, notes
+        self.company, self.dept = target["company"], target["department"]
+        if self.dept is None:
+            return self._nobody(notes)
+        return self._moved_away(self.dept)
 
     def check_values(self):
         """設定が読めるかと、--model・--effort（部署だけの値）を渡せるかを見る。"""

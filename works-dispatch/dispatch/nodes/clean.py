@@ -175,6 +175,22 @@ def is_agent_place(path, source):
             and _same(os.path.dirname(path or ""), os.path.join(source or "", *AGENT_DIR)))
 
 
+def _agent_kept(e, open_cwds, is_clean, stashed, in_main, last, now):
+    """サブエージェントの作業場 e（listed_worktrees の 1 件）を残す訳。消してよければ None。last は最後に触った時刻。"""
+    path, branch, head = e.get("path"), e.get("branch"), e.get("head")
+    if e.get("locked") is not None:
+        return "locked"
+    if any(filex.inside(c, path) for c in open_cwds if c):
+        return "session"
+    if not is_clean(path):
+        return "dirty"
+    if not head or not in_main(path, head) or (branch and stashed(path, branch)):
+        return "unpushed"
+    if last is None or now - last < AGENT_IDLE_MIN * 60:
+        return "recent"
+    return None
+
+
 def agent_rows(entries, source, open_cwds, is_clean, stashed, in_main, touched, now):
     """サブエージェントの作業場ごとに、消してよいか。entries は gitx.listed_worktrees。in_main(場所, commit) はその commit がメインブランチ
     （origin の既定のブランチのローカルの控え）に入っているか（祖先か、rebase・cherry-pick で同じ差分が全部入っている。gitx.applied_in）。touched(場所) は場所と git の置き場（HEAD・index・HEAD の reflog）の更新の時刻の
@@ -191,18 +207,8 @@ def agent_rows(entries, source, open_cwds, is_clean, stashed, in_main, touched, 
         row = {"path": path, "branch": branch, "head": head, "removable": False, "reason": None}
         rows.append(row)
         last = touched(path)
-        if e.get("locked") is not None:
-            row["reason"] = "locked"
-        elif any(filex.inside(c, path) for c in open_cwds if c):
-            row["reason"] = "session"
-        elif not is_clean(path):
-            row["reason"] = "dirty"
-        elif not head or not in_main(path, head) or (branch and stashed(path, branch)):
-            row["reason"] = "unpushed"
-        elif last is None or now - last < AGENT_IDLE_MIN * 60:
-            row["reason"] = "recent"
-        else:
-            row["removable"] = True
+        row["reason"] = _agent_kept(e, open_cwds, is_clean, stashed, in_main, last, now)
+        row["removable"] = row["reason"] is None
     return rows
 
 

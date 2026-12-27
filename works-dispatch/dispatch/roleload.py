@@ -163,6 +163,14 @@ def _role_list(raw, path, out):
     return roles
 
 
+def _settings_problems(r, where):
+    """[[roles]] の 1 件の [roles.settings] の中身の問題の行の並び（役は外さない）。"""
+    found = [f"{where}（{r['name']}）: {k} が [roles.settings] の中に入っている（{k} は [roles.settings] より前に書く）"
+             for k in ("deliver", "deliver_check") if isinstance(r.get("settings"), dict) and k in r["settings"]]
+    odd_pct = rolelaunch.compact_problem(r.get("settings"), f"{where}（{r['name']}）の [roles.settings]")
+    return found + [odd_pct] if odd_pct else found
+
+
 def _read_role(r, where, out):
     """[[roles]] の 1 件を読み、out の roles と former に足す。形が違えば problems に書いて外す。"""
     if not isinstance(r, dict) or not isinstance(r.get("name"), str) or not r["name"]:
@@ -180,13 +188,7 @@ def _read_role(r, where, out):
         out["problems"].append(f"{where}（{r['name']}）: model の inherit は作っていない（依頼元の会話の今のモデルを外から読む口が"
                                f"無い）。モデルの名前を書くか、省いてアカウントの既定で起動する")
         return
-    for k in ("deliver", "deliver_check"):
-        if isinstance(r.get("settings"), dict) and k in r["settings"]:
-            out["problems"].append(f"{where}（{r['name']}）: {k} が [roles.settings] の中に入っている（{k} は [roles.settings] "
-                                   f"より前に書く）")
-    odd_pct = rolelaunch.compact_problem(r.get("settings"), f"{where}（{r['name']}）の [roles.settings]")
-    if odd_pct:
-        out["problems"].append(odd_pct)
+    out["problems"].extend(_settings_problems(r, where))
     if r["name"] in out["roles"]:
         out["problems"].append(f"{where}: 役 {r['name']} が 2 度書かれている（先の物を使う）")
         return

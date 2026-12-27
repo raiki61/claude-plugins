@@ -67,13 +67,8 @@ def _settled(mark, n):
     return min((t for t in (mark["all"], mark["n"].get(n)) if t is not None), default=None)
 
 
-def groups(rows):
-    """持ち主の問いを、同じ問いの写し（結果報告の [[open]] の of で元の問いを指した物）ごとに束ねた並び。1 つの束が 1 つの問いで、
-    id は元の問い（一番下の結果報告の「結果報告の番号#番号」。番号は、その結果報告の持ち主の問いを書かれた順に 1 から数えた物で、
-    --settle の #番号と同じ）。members は束に入る問いの並び（元と写し。時刻の順）で、各々 {"key", "deliver", "ask", "n", "kind", "severity", "at",
-    "file", "row"}。severity は束の中の一番重い段（heaviest。写しと元を束ねた問いは、束の全部の問いで同じ値）。settled は、束のどれかを閉じた一番早い時刻（元と写しのどこで閉じても、束の全部が閉じる）か None。rep は持ち主に
-    出す代表（一番遅く届いた問い。上へ返した一番上の写しで、持ち主はそのタスクの問いとして見る）。of の指す先がたどったログに無ければ、
-    of の字をそのまま束の id にする（元が別の会社のログに在って読めなくても、写しどうしは同じ束に入る）。"""
+def _members(rows):
+    """(持ち主の問いの並び, 写しから元の問いを引く表)。"""
     settled, members, link = settled_of(rows), [], {}
     for r, owned in _owner_rows(rows):
         mark = settled.get(r["id"], {"all": None, "n": {}})
@@ -83,25 +78,40 @@ def groups(rows):
                             "file": r.get("file"), "row": r, "closed": _settled(mark, n)})
             if of:
                 link[key] = of
+    return members, link
 
-    def root(key):
-        seen = set()
-        while key in link and key not in seen:   # 輪（壊れたログ）は 1 度たどった所で止める
-            seen.add(key)
-            key = link[key]
-        return key
+
+def _root(link, key):
+    """問い key の写しの元をたどった、束の id。"""
+    seen = set()
+    while key in link and key not in seen:   # 輪（壊れたログ）は 1 度たどった所で止める
+        seen.add(key)
+        key = link[key]
+    return key
+
+
+def _group(gid, ms):
+    """id が gid の 1 つの束。ms の並びと各問いの severity はここでそろえる。"""
+    ms.sort(key=lambda m: (_stamp(m["at"]), m["key"]))
+    closed = min((m["closed"] for m in ms if m["closed"] is not None), default=None)
+    level = heaviest(m["severity"] for m in ms)
+    for m in ms:
+        m["severity"] = level
+    return {"id": gid, "members": ms, "rep": ms[-1], "settled": closed, "severity": level}
+
+
+def groups(rows):
+    """持ち主の問いを、同じ問いの写し（結果報告の [[open]] の of で元の問いを指した物）ごとに束ねた並び。1 つの束が 1 つの問いで、
+    id は元の問い（一番下の結果報告の「結果報告の番号#番号」。番号は、その結果報告の持ち主の問いを書かれた順に 1 から数えた物で、
+    --settle の #番号と同じ）。members は束に入る問いの並び（元と写し。時刻の順）で、各々 {"key", "deliver", "ask", "n", "kind", "severity", "at",
+    "file", "row"}。severity は束の中の一番重い段（heaviest。写しと元を束ねた問いは、束の全部の問いで同じ値）。settled は、束のどれかを閉じた一番早い時刻（元と写しのどこで閉じても、束の全部が閉じる）か None。rep は持ち主に
+    出す代表（一番遅く届いた問い。上へ返した一番上の写しで、持ち主はそのタスクの問いとして見る）。of の指す先がたどったログに無ければ、
+    of の字をそのまま束の id にする（元が別の会社のログに在って読めなくても、写しどうしは同じ束に入る）。"""
+    members, link = _members(rows)
     out = {}
     for m in members:
-        out.setdefault(root(m["key"]), []).append(m)
-    got = []
-    for gid, ms in out.items():
-        ms.sort(key=lambda m: (_stamp(m["at"]), m["key"]))
-        closed = min((m["closed"] for m in ms if m["closed"] is not None), default=None)
-        level = heaviest(m["severity"] for m in ms)
-        for m in ms:
-            m["severity"] = level
-        got.append({"id": gid, "members": ms, "rep": ms[-1], "settled": closed, "severity": level})
-    return got
+        out.setdefault(_root(link, m["key"]), []).append(m)
+    return [_group(gid, ms) for gid, ms in out.items()]
 
 
 def _stamp(at):

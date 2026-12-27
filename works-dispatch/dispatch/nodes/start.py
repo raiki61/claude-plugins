@@ -29,14 +29,9 @@ def seconds(every):
     return int(m.group(1)) * UNITS[m.group(2)] if m else None
 
 
-def parse(raw, where, problems):
-    """[skills.start] の表を読む。無ければ None。形が違えば problems に書いて None（その受け持ちは起動しない）。"""
-    if raw is None:
-        return None
+def _faults(raw):
+    """[skills.start] の表 raw の、形が違う所の文の並び。"""
     bad = []
-    if not isinstance(raw, dict):
-        problems.append(f"{where}: start が表で無い。起動しない")
-        return None
     report = raw.get("report_to")
     if not (isinstance(report, str) and report.strip()):
         bad.append("report_to（結果報告を返す先の名前）が要る")
@@ -49,10 +44,22 @@ def parse(raw, where, problems):
     by = raw.get("by")
     if by is not None and not (isinstance(by, list) and all(isinstance(x, str) and x for x in by)):
         bad.append("by は会話の名前の並び")
+    return bad
+
+
+def parse(raw, where, problems):
+    """[skills.start] の表を読む。無ければ None。形が違えば problems に書いて None（その受け持ちは起動しない）。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: start が表で無い。起動しない")
+        return None
+    bad = _faults(raw)
     if bad:
         problems.append(f"{where}: start の形が違うので起動しない: " + "、".join(bad))
         return None
-    return {"report_to": report.strip(), "brief": raw.get("brief"), "text": raw.get("text"), "every": every, "by": by}
+    return {"report_to": raw["report_to"].strip(), "brief": raw.get("brief"), "text": raw.get("text"), "every": raw.get("every"),
+            "by": raw.get("by")}
 
 
 def last_started(records, name):

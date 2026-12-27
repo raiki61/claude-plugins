@@ -42,32 +42,46 @@ def _retire_place(repo, ports, r):
     return clean.retire(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git, chat, ports.account_env)
 
 
+def _planned(row, reasons):
+    """空打ちで、部署の行 row の部署をどうするかの行。"""
+    if row["removable"]:
+        return "入れた後、部署を片付ける（--clean と同じ部品）"
+    if row["reason"] == "persistent":
+        return f"部署は残す（{reasons[row['reason']]}）"
+    return f"部署は残し、入れた印（company.landed）を書く（{reasons[row['reason']]}）"
+
+
+def _retire_own(repo, ports, row):
+    """入れた部署を片付ける。終わりの値（片付けられなければ 1）。"""
+    got = _retire_place(repo, ports, row)
+    print("部署を片付けた" if got["removed"] else f"部署を片付けられなかった: {got['detail']}")
+    return 0 if got["removed"] else 1
+
+
+def _mark_landed(repo, ports, path, row, reasons, landed):
+    """今は片付けられない部署に入れた印（company.landed）を書き、残した訳と後の片付き方を出す。"""
+    try:
+        provision.mark(path, repo.source, {"landed": landed}, ports.git)
+        later = "片付けられる形になれば（会話が止まった後など）、次の --land（どの部署でも）か --clean --apply が片付ける"
+    except (gitx.GitError, OSError) as e:
+        later = f"入れた印を書けなかった（{e}）ので、次の --land は拾わない。片付けられる形になれば --clean --apply で片付ける"
+    print(f"部署は残した（{reasons[row['reason']]}）。{later}")
+
+
 def _tidy_own(repo, ports, path, row, reasons, landed, dry_run):
     """tidy の入れた部署自身の分。片付ける・残す・入れた印を書く。終わりの値（片付けられなければ 1）。"""
     if row is None:
         print(f"部署は残{'す' if dry_run else 'した'}（片付けの候補にならない。会話の属性 company.session も company.job も無い部署は、部署の会話の中から --done を打つと id が書かれる）")
     elif dry_run:
-        if row["removable"]:
-            print("入れた後、部署を片付ける（--clean と同じ部品）")
-        elif row["reason"] == "persistent":
-            print(f"部署は残す（{reasons[row['reason']]}）")
-        else:
-            print(f"部署は残し、入れた印（company.landed）を書く（{reasons[row['reason']]}）")
+        print(_planned(row, reasons))
     elif row["removable"]:
-        got = _retire_place(repo, ports, row)
-        print("部署を片付けた" if got["removed"] else f"部署を片付けられなかった: {got['detail']}")
-        return 0 if got["removed"] else 1
+        return _retire_own(repo, ports, row)
     elif row["reason"] == "persistent":
         # always の部署は作業場を残す。入れたブランチは、部署が次のタスクでブランチを移った後に、どの worktree も開いていない、メインブランチに
         # 入ったブランチとして消える（clean.stale_branches）
         print(f"部署は残した（{reasons[row['reason']]}）。入れたブランチは、部署が次のブランチに移った後の --land か --clean --apply が消す")
     else:
-        try:
-            provision.mark(path, repo.source, {"landed": landed}, ports.git)
-            later = "片付けられる形になれば（会話が止まった後など）、次の --land（どの部署でも）か --clean --apply が片付ける"
-        except (gitx.GitError, OSError) as e:
-            later = f"入れた印を書けなかった（{e}）ので、次の --land は拾わない。片付けられる形になれば --clean --apply で片付ける"
-        print(f"部署は残した（{reasons[row['reason']]}）。{later}")
+        _mark_landed(repo, ports, path, row, reasons, landed)
     return 0
 
 

@@ -53,6 +53,32 @@ def _run_ready(h, pane, command, result, blocked_tail=""):
     return result
 
 
+def _label_pane(h, pane, label):
+    """ペインに名前 label を付ける。付けられなければその訳の文、付けたら None。"""
+    try:
+        h.rename_pane(pane, label)
+    except h.Error as e:
+        return f"ペインに名前を付けられなかった（{e}）"
+    return None
+
+
+def _stops_at_prompt(h, pane, pause):
+    """打ち込んだコマンドでシェルが前に戻るのを待つ。戻る前に確認の画面で止まったら True。herdr の失敗はそのまま上げる。"""
+    while not h.shell_in_front(pane):
+        # 打ち込んだ直後は herdr がまだ会話を見つけておらず、agent get が agent_not_found で落ちる（herdr.wait_ready と同じ遅れ）。
+        # 会話はそのまま始まるので、落ちた扱いにせず待って見直す
+        try:
+            status = h.agent(pane).get("agent_status")
+        except h.Error as e:
+            if getattr(e, "detail", None) != "agent_not_found":
+                raise
+            status = None
+        if status == "blocked":
+            return True
+        pause()
+    return False
+
+
 def start_background(row, pane, name, settings, text, h=term, posix=None, pause=lambda: time.sleep(1), model=None, effort=None, resume=None):
     """部署の会話を裏で起動する: ペインに名前（row の label）を付け、`<アカウントのコマンド> --bg [--resume <会話の id>] --name <名前> --settings <ファイル>
     [--model <モデル>] [--effort <段>] [<最初の文>]` を打ち込み、シェルが前に戻る（--bg は起動してすぐ戻る）のを待つ。{pane, status, detail}。
@@ -74,26 +100,13 @@ def start_background(row, pane, name, settings, text, h=term, posix=None, pause=
             result.update(status="pane_busy", detail=BUSY)
             return result
         if row.get("label"):
-            try:
-                h.rename_pane(pane, row["label"])
-            except h.Error as e:
-                result["detail"] = f"ペインに名前を付けられなかった（{e}）"
+            result["detail"] = _label_pane(h, pane, row["label"])
         h.run(pane, command)
         pause()
-        while not h.shell_in_front(pane):
-            # 打ち込んだ直後は herdr がまだ会話を見つけておらず、agent get が agent_not_found で落ちる（herdr.wait_ready と同じ遅れ）。
-            # 会話はそのまま始まるので、落ちた扱いにせず待って見直す
-            try:
-                status = h.agent(pane).get("agent_status")
-            except h.Error as e:
-                if getattr(e, "detail", None) != "agent_not_found":
-                    raise
-                status = None
-            if status == "blocked":
-                result.update(status="blocked", detail="起動するときに確認の画面で止まっている（フォルダの信頼・ログインなど）。"
-                                                       "そのペインで答えると会話が裏で始まる")
-                return result
-            pause()
+        if _stops_at_prompt(h, pane, pause):
+            result.update(status="blocked", detail="起動するときに確認の画面で止まっている（フォルダの信頼・ログインなど）。"
+                                                   "そのペインで答えると会話が裏で始まる")
+            return result
     except h.Error as e:
         result["detail"] = str(e)
         return result
@@ -191,8 +204,11 @@ def to_shell(pane, h=term, pause=lambda: time.sleep(1), looks=SHELL_LOOKS):
             return True
     except h.Error:
         return False
-    if not end_stale_attach(pane, h):
-        return False
+    return end_stale_attach(pane, h) and _shell_after_escape(pane, h, pause, looks)
+
+
+def _shell_after_escape(pane, h, pause, looks):
+    """attach を終わらせた後、looks 回まで見てシェルが前に戻ったら True。戻らなければ Esc を 1 回足す。"""
     escaped = False
     for i in range(looks):
         pause()

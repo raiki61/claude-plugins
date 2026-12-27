@@ -77,6 +77,23 @@ class _Retire:
         self.merged = []   # 先頭を含むマージ済みの PR（endings.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
         self.held = None   # 部署の先頭を持つローカルのほかのブランチ（控え）
 
+    def _target(self, companies, here):
+        """(--retire の名前の指し先か None, 部署を引けなかったときに出す断りの文)。"""
+        try:
+            target = deliver_target.find_target(companies, here, self.a.retire)
+        except deliver_target.DeliverError as e:
+            return None, f"止めた: {e}"
+        return target, f"止めた: 「{self.a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"
+
+    def _leftover(self, dept, refused, companies, here, accounts, sessions, panes, notes):
+        """名前で部署を引けないときの終了の値。作業場が先に消えた部署（retirelost）の残りを探す。"""
+        # 本社の名前は探さない（窓口は畳まない）
+        got = None if dept else self.lost(companies, here, accounts, sessions, panes, notes)
+        if got is None:
+            print("\n".join(notes + [refused]))
+            return 2
+        return got
+
     def find(self):
         """畳む部署を名前で探す（窓口と、設定の読めないときは断る）。"""
         a, ports = self.a, self.ports
@@ -87,20 +104,10 @@ class _Retire:
         except term.Error as e:
             print(f"止めた: {term.NAME} を読めない（{e}）")
             return 1
-        try:
-            target = deliver_target.find_target(companies, here, a.retire)
-        except deliver_target.DeliverError as e:
-            target, refused = None, f"止めた: {e}"
-        else:
-            refused = f"止めた: 「{a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"
+        target, refused = self._target(companies, here)
         dept = target and target["department"]
         if not dept or dept.get("head_office"):
-            # 名前で部署を引けない: 作業場が先に消えた部署（retirelost）の残りを探す。本社の名前は探さない（窓口は畳まない）
-            got = None if dept else self.lost(companies, here, accounts, sessions, panes, notes)
-            if got is None:
-                print("\n".join(notes + [refused]))
-                return 2
-            return got
+            return self._leftover(dept, refused, companies, here, accounts, sessions, panes, notes)
         company = target["company"]
         if cfg is None:
             print("\n".join(notes + ["止めた: 畳むには、読める dispatch の設定が要る（会話を止めるアカウントを読む）"]))
@@ -205,6 +212,12 @@ class _Retire:
                 spread(self.a, self.ports, self.company, duty, wakequeue.queued(self.inbox, place), self.task)
         return None
 
+    def _rowless(self):
+        """部署の行を引けないときの終わり方。作業場が消えていれば gone、在れば残す。"""
+        if not os.path.isdir(self.path):
+            return self.gone()
+        return self.kept("片付けの候補にならない（会話の属性 company.session も company.job も無いか、会話の一覧を読めない）", 2)
+
     def check(self):
         """止める前に確かめる（retire の 2）。部署の行と止めた後の見立てを読み、残す訳が在れば残す。"""
         attrs = self.attrs
@@ -216,10 +229,8 @@ class _Retire:
         except term.Error as e:
             return self.kept(f"worktree を読めない: {e}")
         ask = attrs.get("ask")
-        if (r is None or before is None) and not os.path.isdir(self.path):
-            return self.gone()
         if r is None or before is None:
-            return self.kept("片付けの候補にならない（会話の属性 company.session も company.job も無いか、会話の一覧を読めない）", 2)
+            return self._rowless()
         if ask and attrs.get("delivered") != ask:
             return self.kept(f"結果報告していないタスク（タスク番号 {ask}）が在る", 2)
         done = self._reason_ok(before)

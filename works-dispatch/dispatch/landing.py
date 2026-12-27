@@ -145,6 +145,29 @@ def _land_ready(ports, source, path, branch, dry_run):
     return None
 
 
+def _offer_pr(repo, ports, rules, path, branch, main, head, env, checker):
+    """取り込み方 pr の道。確かめが通れば PR を出す（開いていれば push だけ）。終了の値。"""
+    if not _pr_checked(rules, path, main, head, checker):
+        return 1
+    url, how, onto = land.offer_pr(repo.source, repo.repo, branch, main, ports.git, ports.gh, env)
+    if how == "stacked":
+        print(land.stacked_text(branch, url, onto, main))
+        return 1
+    print(f"PR を出した: {url}" if how == "made" else f"PR は既に開いているので、ブランチを push しただけ: {url}")
+    return 0
+
+
+def _line_up(g, source, rules, hold, who):
+    """メインブランチへ入れる列に who の名で並べたか。並べなければ止めた行を出す。"""
+    queue = os.path.join(g.common_dir(source), rules["queue"])
+    try:
+        hold.take(queue, name=who)
+    except OSError as e:
+        print(f"止めた: メインブランチへ入れる列（{queue}）に入れない: {e}")
+        return False
+    return True
+
+
 def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, rules, info, keep_removal, dry_run, hold, checker):
     """メインブランチの名前と gh の鍵と部署の先頭を読み、空打ちなら見立て（_preview）を、取り込み方 pr なら PR を出して終える。
     ff-after-ci なら列に並び（queue が有れば）、メインブランチを取り直す。
@@ -159,21 +182,10 @@ def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, ru
             return _preview(cfg, repo, ports, found, place, attrs.get("name") or name, rules, main, head, rows, reasons,
                             attrs, keep_removal, info, checker), None
         if rules["mode"] == "pr":
-            if not _pr_checked(rules, path, main, head, checker):
-                return 1, None
-            url, how, onto = land.offer_pr(source, repo.repo, branch, main, g, ports.gh, env)
-            if how == "stacked":
-                print(land.stacked_text(branch, url, onto, main))
-                return 1, None
-            print(f"PR を出した: {url}" if how == "made" else f"PR は既に開いているので、ブランチを push しただけ: {url}")
-            return 0, None
-        if rules["queue"]:
-            queue = os.path.join(g.common_dir(source), rules["queue"])
-            try:
-                hold.take(queue, name=(attrs.get("name") or name, branch))   # 名乗れば、判断役の --land-order が順を決められる
-            except OSError as e:
-                print(f"止めた: メインブランチへ入れる列（{queue}）に入れない: {e}")
-                return 1, None
+            return _offer_pr(repo, ports, rules, path, branch, main, head, env, checker), None
+        # 名乗れば、判断役の --land-order が順を決められる
+        if rules["queue"] and not _line_up(g, source, rules, hold, (attrs.get("name") or name, branch)):
+            return 1, None
         base = land.refresh(source, main, g)
     except (gitx.GitError, ghx.GhError) as e:
         print(f"止めた: {e}")
@@ -191,10 +203,24 @@ def _pr_checked(rules, path, main, head, checker):
     return ok
 
 
+def _ready_head(run, head, base):
+    """ゲートに出せる部署の先頭: base より遅れていればリベースし、書き換えの取り合いのゲートを通す。出せなければ None。"""
+    g, source, branch, path, place = run.ports.git, run.source, run.branch, run.path, run.place
+    if not g.is_ancestor(source, base, head):
+        head = landplace.rebase_here(run.ports, place, path, branch, base, run.main, run.rules, run.config_path)
+        if head is None:
+            return None
+    stop = landplace.overwrite_gate(run.ports, place, run.attrs, branch, base, head, run.keep_removal, config_path=run.config_path)
+    if stop is not None:
+        print(stop)
+        return None
+    return head
+
+
 def _land_head(run, head, base):
     """取り直したメインブランチ base に部署の先頭 head を入れる: 束なら前の束で入った物を受け取り、もう入っていれば片付け、
     遅れていればリベースし、書き換えの取り合いのゲートと知らせを見て、ゲートを回し、緑なら push して片付ける。終了の値。"""
-    g, source, branch, path, place = run.ports.git, run.source, run.branch, run.path, run.place
+    g, source, branch, path = run.ports.git, run.source, run.branch, run.path
     bundles = run.rules["batch"] > 1 and run.hold.queue is not None
     if bundles:
         # 束の会社は順番を取った後に HEAD を読み直し（列で待つ間に足した commit も入れる）、前の束で入っていれば受け取る（束の設計 8.2）
@@ -206,13 +232,8 @@ def _land_head(run, head, base):
         print(f"ブランチ {branch} はもうメインブランチ {run.main} に入っている")
         run.hold.drop()
         return landtidy.tidy(run.cfg, run.repo, run.ports, run.found, path, run.rows, run.reasons, head)
-    if not g.is_ancestor(source, base, head):
-        head = landplace.rebase_here(run.ports, place, path, branch, base, run.main, run.rules, run.config_path)
-        if head is None:
-            return 1
-    stop = landplace.overwrite_gate(run.ports, place, run.attrs, branch, base, head, run.keep_removal, config_path=run.config_path)
-    if stop is not None:
-        print(stop)
+    head = _ready_head(run, head, base)
+    if head is None:
         return 1
     landplace.notices(g, source, run.info, run.attrs, run.rules, base, head)
     if bundles:
@@ -279,6 +300,13 @@ def main_again(cfg, repo, name, ports, rows, reasons, config_path, pause, today,
     return main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, checker, False, keep_removal, after, hold)
 
 
+def _preview_queue(g, source, rules):
+    """空打ちで、列の有る会社なら並び方の行を出す。"""
+    if rules["queue"]:
+        print(f"列: 本当に打てば、メインブランチを取り直す前に列 {os.path.join(g.common_dir(source), rules['queue'])} に並び、"
+              "push し終えるまで先頭を持つ（空打ちでは並ばない）")
+
+
 def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reasons, attrs=None, keep_removal=False, info=None,
              checker=landgate.run_check):
     """--land --dry-run の見立て。本当の流れ（main）と同じ所で止まると見立てたら、同じ終わりの値を返す。"""
@@ -288,9 +316,7 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     base = _preview_base(g, source, main)
     if base is None:
         return 1
-    if rules["queue"]:
-        print(f"列: 本当に打てば、メインブランチを取り直す前に列 {os.path.join(g.common_dir(source), rules['queue'])} に並び、"
-              "push し終えるまで先頭を持つ（空打ちでは並ばない）")
+    _preview_queue(g, source, rules)
     known = g.rev(source, base) is not None   # ローカルに無い commit なら、メインブランチはローカルの clone が知らない commitへ進んでいる
     print(f"メインブランチ {main}: origin の先頭 {base[:7]}（origin に問い合わせて読んだ。ローカルの ref は取り直していない）")
     if known and g.is_ancestor(source, head, base):

@@ -92,6 +92,20 @@ def clearing(attrs):
                 and attrs.get("cleared") != ask)
 
 
+def _window_state(pane, h):
+    """今の窓の見立ての語（busy・unseen・typing）。手が空いていて入力フィールドが空なら None。"""
+    try:
+        state = (h.agent(pane) or {}).get("agent_status")
+        if state not in IDLE:
+            return "busy" if state in BUSY else "unseen"
+        box = chat.typed(h.read(pane, 40, ansi=True))
+    except h.Error:
+        return "unseen"
+    if box is None:
+        return "unseen"
+    return "typing" if box else None
+
+
 def reload_when_free(pane, h, pause, type_in, hold=lambda: False):
     """手が空いていて入力フィールドが空なら、窓に /reload-plugins を type_in(RELOAD) で打つ（呼ぶ側が、打った字を控えてから打つ
     keys.type_command を渡す。ノードはほかのノードを読まない）。hold() が真の間（ほかのフックが窓に打つ途中）は待つ。書く口。
@@ -103,25 +117,15 @@ def reload_when_free(pane, h, pause, type_in, hold=lambda: False):
         if hold():
             status = "clearing"
             continue
-        try:
-            state = (h.agent(pane) or {}).get("agent_status")
-            if state not in IDLE:
-                status = "busy" if state in BUSY else "unseen"
-                continue
-            box = chat.typed(h.read(pane, 40, ansi=True))
-        except h.Error:
-            status = "unseen"
-            continue
-        if box is None:
-            status = "unseen"
-            continue
-        if box:
-            return "typing"   # 人が書いている文を壊さない（薄字の候補は数えない）
-        try:
-            type_in(RELOAD)
-        except h.Error:
-            return "failed"
-        return "sent"
+        status = _window_state(pane, h)
+        if status == "typing":
+            return status   # 人が書いている文を壊さない（薄字の候補は数えない）
+        if status is None:
+            try:
+                type_in(RELOAD)
+            except h.Error:
+                return "failed"
+            return "sent"
     return status
 
 

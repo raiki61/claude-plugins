@@ -28,25 +28,29 @@ def stamp(at):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
 
+def _apply(out, r, i):
+    """リマインダー番号 i の行 r を、集まり out に当てる。"""
+    kind = r.get("kind")
+    if isinstance(r.get("to"), str):
+        if i in out and not out[i]["reminded"]:
+            out[i]["reminded"] = r.get("at")
+    elif kind == REMIND:
+        out[i] = {"id": i, "text": r.get("text") or "", "holder": r.get("holder"), "on": r.get("on"),
+                  "after": list(r.get("after") or []), "created": r.get("at"), "reminded": None, "closed": None}
+    elif kind == REMINDED and i in out:
+        out[i]["reminded"] = out[i]["reminded"] or r.get("at")
+    elif kind == REMIND_DONE and i in out:
+        out[i]["closed"] = r.get("at")
+
+
 def project(rows):
     """行の並びから {タスク番号: リマインダー}。知らせの行（to が字）は、リマインダーの番号を指していれば知らせた印に数える（reminded の
     行を書く前に落ちても、2 度は知らせない）。"""
     out = {}
     for r in rows:
-        kind, i = r.get("kind"), r.get("id")
-        if not i:
-            continue
-        if isinstance(r.get("to"), str):
-            if i in out and not out[i]["reminded"]:
-                out[i]["reminded"] = r.get("at")
-            continue
-        if kind == REMIND:
-            out[i] = {"id": i, "text": r.get("text") or "", "holder": r.get("holder"), "on": r.get("on"),
-                      "after": list(r.get("after") or []), "created": r.get("at"), "reminded": None, "closed": None}
-        elif kind == REMINDED and i in out:
-            out[i]["reminded"] = out[i]["reminded"] or r.get("at")
-        elif kind == REMIND_DONE and i in out:
-            out[i]["closed"] = r.get("at")
+        i = r.get("id")
+        if i:
+            _apply(out, r, i)
     return out
 
 

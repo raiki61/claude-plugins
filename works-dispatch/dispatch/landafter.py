@@ -16,18 +16,34 @@ FAILED = "failed"   # 代表の clone のメインブランチをそろえる gi
 LAGS = ("dirty", "local_only", FAILED)   # 代表の clone のメインブランチが遅れたまま残り、窓口に知らせる形
 
 
+def _sweep_held(run, candidate, riders):
+    """順番を持つ間（列が有るとき）の掃除。束の控えと、入れたブランチの疑いの印を掃く。"""
+    if not run.hold.queue:
+        return
+    # 順番を持つ間に掃く（後ろの束ね役が push の前に書いた控えを、push されなかった物と見て消さない）。入れたブランチの疑いの印も外す
+    sweep_batches(run, candidate)
+    try:
+        suspects_without(run, {run.branch, *(f["branch"] for f in riders)})
+    except OSError as e:
+        print(f"注記: 疑いの印を書き直せなかった（{e}）。印はブランチの先頭が動けば当たらなくなる")
+
+
+def know_base(run, commit):
+    """部署がメインブランチを知った位置（company.base）を commit にできたか。書けなければ注記を出す。"""
+    try:
+        provision.mark(run.path, run.source, {"base": commit}, run.ports.git)
+    except (gitx.GitError, OSError) as e:
+        print(f"注記: メインブランチを知った位置（company.base）を書けなかった（{e}）。次の --land の書き換えのゲートは前の位置で見る")
+        return False
+    return True
+
+
 def finish(run, candidate, ref, riders=()):
     """後始末の段（push し終えた後）: 束の控えと疑いの印を掃き、列の順番を渡し、代表の clone をそろえ、合図を打ち、company.base を進め、ゲートのブランチと
     入れたブランチを origin から消し（drop_landed）、片付ける。
     riders は束に乗せた部署（_look の事実の並び）で、合図に乗った部署の属性を渡す（合図は束ごとに 1 回。束の設計 9）。"""
     g, source, main = run.ports.git, run.source, run.main
-    if run.hold.queue:
-        # 順番を持つ間に掃く（後ろの束ね役が push の前に書いた控えを、push されなかった物と見て消さない）。入れたブランチの疑いの印も外す
-        sweep_batches(run, candidate)
-        try:
-            suspects_without(run, {run.branch, *(f["branch"] for f in riders)})
-        except OSError as e:
-            print(f"注記: 疑いの印を書き直せなかった（{e}）。印はブランチの先頭が動けば当たらなくなる")
+    _sweep_held(run, candidate, riders)
     run.hold.drop()   # push し終えたので、列の次の処理に順番を渡す（代表の clone のそろえ・合図・片付けは順番の外で）
     _, local, err, notes = _follow(source, main, g, candidate)
     for n in notes:
@@ -38,11 +54,8 @@ def finish(run, candidate, ref, riders=()):
     if run.after and run.rules["after"]:
         for line in run.after(run.rules["after"], source, run.attrs, **({"members": [f["attrs"] for f in riders]} if riders else {})):
             print(line)
-    try:
-        # この部署がメインブランチを知った位置を、入れた後のメインブランチに進める（次の --land のゲートは、ここより後にほかの部署が入れた行を見る）
-        provision.mark(run.path, source, {"base": candidate}, g)
-    except (gitx.GitError, OSError) as e:
-        print(f"注記: メインブランチを知った位置（company.base）を書けなかった（{e}）。次の --land の書き換えのゲートは前の位置で見る")
+    # この部署がメインブランチを知った位置を、入れた後のメインブランチに進める（次の --land のゲートは、ここより後にほかの部署が入れた行を見る）
+    know_base(run, candidate)
     _drop_branches(run, ref, [run.branch, *(f["branch"] for f in riders)], candidate)
     return landtidy.tidy(run.cfg, run.repo, run.ports, run.found, run.path, run.rows, run.reasons, candidate)
 

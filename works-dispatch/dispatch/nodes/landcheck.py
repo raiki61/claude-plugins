@@ -87,19 +87,25 @@ def _header_name(line, names):
             return
 
 
+def _added_lines(diff):
+    """差分 diff が足した行 {パス: {足した側の行番号: 字}}。"""
+    added = {}
+    for path, hs in hunks(diff).items():
+        nums = added.setdefault(path, {})
+        for _, _, new_start, new_count, lines in hs:
+            texts = [x[1:] for x in lines if x.startswith("+")]
+            for i in range(new_count):
+                nums[new_start + i] = texts[i] if i < len(texts) else ""
+    return added
+
+
 def taken(source, since, main, head, g):
     """since（部署がメインブランチを最後に知った位置）より後にメインブランチへ入った行のうち、部署のブランチ（main から head への差分）が消す行。
     [{path, line（main での行番号）, text, commit, subject}]。部署が前に読んだ中身を覚えたまま書き直すと、ほかの部署がその間に
     入れた行を消しても git の衝突にならず、ゲートの試験も通る（まっさらな環境での 2 回目の試しの 5）ので、行の出どころで見る。
     名前の付け替えは追う。部署のブランチがファイルの名前を替えたときは、main での古い名前と行番号で突き合わせるので、
     新しい名前へ運んだ行は消したと数えず、名前を替えたうえで本当に消した行だけが残る。"""
-    added = {}
-    for path, hs in hunks(g.diff_zero(source, since, main)).items():
-        nums = added.setdefault(path, {})
-        for _, _, new_start, new_count, lines in hs:
-            texts = [x[1:] for x in lines if x.startswith("+")]
-            for i in range(new_count):
-                nums[new_start + i] = texts[i] if i < len(texts) else ""
+    added = _added_lines(g.diff_zero(source, since, main))
     out = []
     for path, hs in hunks(g.diff_zero(source, main, head), side="old").items():
         if path not in added:

@@ -136,6 +136,35 @@ def _push_batch(run, stage, candidate):
         return "stop", 1
 
 
+def _staged_once(run, head, base, riders):
+    """一時の場所を作って束を 1 回回し、その場所を片付ける。_batch_once の答え。"""
+    stage = tempfile.mkdtemp(prefix="dispatch-land-")
+    try:
+        return _batch_once(run, head, base, riders, stage)
+    finally:
+        landgate.unstage(run, stage)
+
+
+def _load_batches(run, head, base, riders, marked):
+    """束を押し込めるまで組み直して回し、乗せた札を marked に足していく。押し込めたら (None, ((候補, ゲートのブランチ, 乗った部署), 部署の先頭))、
+    そうでなければ (bundle が返す組, None)。"""
+    while True:
+        marked |= {f["ticket"] for f in riders}
+        tag, got = _staged_once(run, head, base, riders)
+        if tag in ("single", "red"):
+            return (None, head), None
+        if tag == "stop":
+            return (got, head), None
+        if tag == "pushed":
+            return None, (got, head)
+        if tag == "gone":
+            riders = got
+            continue
+        stop, base, head, riders = _batch_moved(run, head, got, riders)
+        if stop is not None:
+            return stop, None
+
+
 def bundle(run, head, base):
     """束の道（束の設計 4〜8）。列の先頭を取ったこの --land が束ね役になり、後ろに待つ札の部署のブランチを一時の場所に重ねて、1 回の
     ゲートで入れる。束にしない・ほどいたなら (None, head)（呼ぶ側が束の数 1 の道を head で回す）、止まるか入れたなら (終わりの値, head)。"""
@@ -143,30 +172,14 @@ def bundle(run, head, base):
     riders = _first_riders(run, head, base)
     if not riders:
         return None, head
-    marked, got = set(), None
+    marked = set()
     try:
-        while True:
-            marked |= {f["ticket"] for f in riders}
-            stage = tempfile.mkdtemp(prefix="dispatch-land-")
-            try:
-                tag, got = _batch_once(run, head, base, riders, stage)
-            finally:
-                landgate.unstage(run, stage)
-            if tag in ("single", "red"):
-                return None, head
-            if tag == "stop":
-                return got, head
-            if tag == "pushed":
-                break
-            if tag == "gone":
-                riders = got
-                continue
-            stop, base, head, riders = _batch_moved(run, head, got, riders)
-            if stop is not None:
-                return stop
+        done, pushed = _load_batches(run, head, base, riders, marked)
     finally:
         landqueue.unmark_riders(queue, sorted(marked))
-    candidate, ref, kept = got
+    if done is not None:
+        return done
+    (candidate, ref, kept), head = pushed
     print(f"束で入れた: {run.name}・{'・'.join(f['name'] for f in kept)}（乗った部署は、それぞれの --land か作業場の追いつきで受け取る）")
     return landafter.finish(run, candidate, ref, kept), head
 
@@ -200,6 +213,28 @@ def _batch_moved(run, head, base, riders):
     return None, base, head, riders
 
 
+def _move_onto(run, step, row, leader):
+    """束で入った写しを部署の場所で受け取った後の先頭。受け取れなければ、部署に頼む文を出して None。"""
+    g, ports = run.ports.git, run.ports
+    again = f"中身はメインブランチに入った（束ね役 {leader}）。ローカルの変更を commit してから --land を打ち直す"
+    if step == "dirty":
+        print(landplace.ask(ports, run.place, again, run.config_path))
+        return None
+    try:
+        new, said = landrebase.adopt(run.path, run.branch, row, step, g)
+    except gitx.GitError as e:
+        print(f"受け取りの git が断った（{e}）")
+        print(landplace.ask(ports, run.place, again, run.config_path))
+        return None
+    if new is None:
+        print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移すとぶつかりが残った（{'・'.join(said)}）。元に戻した")
+        print(landplace.ask(ports, run.place, landrebase.rebase_text(run.branch, run.main) + f" ぶつかるファイル: {'・'.join(said)}", run.config_path))
+        return None
+    for n in said:
+        print(f"注記: {n}")
+    return new
+
+
 def adopt(run, head, base):
     """受け取り（束の設計 8.2）: 前の束でこの部署のブランチの写しがメインブランチに入っていれば、部署の場所で受け取る。(終わりの値か None, head)。
     None なら今の道を head で続ける（受け取る物が無い・束の後に足した commit を写しの上へ移した）。"""
@@ -209,27 +244,11 @@ def adopt(run, head, base):
         return None, head
     step, record, row = got
     leader = record.get("leader") or "-"
-    again = f"中身はメインブランチに入った（束ね役 {leader}）。ローカルの変更を commit してから --land を打ち直す"
-    if step == "dirty":
-        print(landplace.ask(ports, run.place, again, run.config_path))
-        return 1, head
-    try:
-        new, said = landrebase.adopt(run.path, run.branch, row, step, g)
-    except gitx.GitError as e:
-        print(f"受け取りの git が断った（{e}）")
-        print(landplace.ask(ports, run.place, again, run.config_path))
-        return 1, head
+    new = _move_onto(run, step, row, leader)
     if new is None:
-        print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移すとぶつかりが残った（{'・'.join(said)}）。元に戻した")
-        print(landplace.ask(ports, run.place, landrebase.rebase_text(run.branch, run.main) + f" ぶつかるファイル: {'・'.join(said)}", run.config_path))
         return 1, head
-    for n in said:
-        print(f"注記: {n}")
-    try:
-        provision.mark(run.path, run.source, {"base": record["candidate"]}, g)
+    if landafter.know_base(run, record["candidate"]):
         run.attrs["base"] = record["candidate"]
-    except (gitx.GitError, OSError) as e:
-        print(f"注記: メインブランチを知った位置（company.base）を書けなかった（{e}）。次の --land の書き換えのゲートは前の位置で見る")
     landafter.suspects_without(run, {run.branch})
     if step == "onto":
         print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移した（{new[:7]}）。残りを入れる")

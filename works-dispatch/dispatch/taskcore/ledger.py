@@ -318,18 +318,21 @@ def _step_ask(t, r, at, i, asked, received):
         received.append((at, to["path"], to.get("name"), i))
 
 
+def _step_received(t, r, at, i, received):
+    """待ち受けが渡した handed の行か、部署の場所から --take で取りその場で受けた taken の行をタスク t に当てる。
+    taken は順番待ちのタスクだけ（--ask で頼み直したときは、頼み直しの ask の行が状態を決める）。"""
+    t["state"] = "working"
+    place, to = (r.get("place"), t["to"]) if r.get("kind") == "handed" else (r["by"]["place"], r["to"])
+    if place:
+        received.append((at, place, to.get("name"), i))
+
+
 def _step(t, r, kind, at, i, asked, received):
     """開いているタスク t に行 r を 1 つ当てる。asked は ask の行を見たタスク番号の集まり、received は受けた場所の並び（どちらも足していく）。"""
     if kind == "ask" and not isinstance(r.get("to"), str):
         _step_ask(t, r, at, i, asked, received)
-    elif kind == "handed":
-        t["state"] = "working"
-        if r.get("place"):
-            received.append((at, r["place"], t["to"].get("name"), i))
-    elif kind == "taken" and t["state"] == "queued" and _took_here(r):
-        # 部署の場所から --take で取り、その場で受けた（--ask で頼み直したときは、頼み直しの ask の行が状態を決める）
-        t["state"] = "working"
-        received.append((at, r["by"]["place"], r["to"].get("name"), i))
+    elif kind == "handed" or (kind == "taken" and t["state"] == "queued" and _took_here(r)):
+        _step_received(t, r, at, i, received)
     elif kind == "waiting":
         t["state"], t["why"] = "waiting", r.get("why")
     elif kind == "resumed" and t["state"] == "waiting":

@@ -141,27 +141,37 @@ def tally_line(t):
     return f"件数: {parts}（全 {t['total']} 件、完了の割合 {ratio}）{tail}"
 
 
+def _task_line(t, depth, when, now):
+    """タスク t の 1 行（字下げは depth 段）。"""
+    stamp = f"  {when(t['updated'])}" if when else ""
+    if now is not None:
+        d = t["to"] or {}
+        stamp += f"  宛先 {d.get('company') or '-'}/{d.get('name') or '-'}  " + (f"{age(now - t['updated'])}前" if t["updated"] else "更新の時刻なし")
+    return f"{'  ' * depth}- [{t['label']}] {t['title'] or '（題なし）'}  {t['id']}{stamp}"
+
+
+def _under_lines(n, depth):
+    """木の項目 n のタスクの行の下に添える行（回答待ちの訳・続き・リマインダー）。"""
+    t, pad = n["task"], "  " * (depth + 1)
+    out = [f"{pad}回答待ちの訳: {t['why']}"] if t["state"] == "waiting" and t.get("why") else []
+    out += [f"{pad}→ 続き: {f}" for f in n["follows"]]
+    return out + [f"{pad}→ 続き（リマインダー{'、閉じた' if r['closed'] else ''}）: {r['id']}  {r['text'][:60]}" for r in n["reminders"]]
+
+
+def _walk(n, depth, when, now, out):
+    """木の項目 n とその下の行を out に足す。"""
+    out.append(_task_line(n["task"], depth, when, now))
+    out.extend(_under_lines(n, depth))
+    for k in n["kids"]:
+        _walk(k, depth + 1, when, now, out)
+
+
 def lines(forest, when=None, now=None):
     """人の読む形（字下げの木）。when(時刻) は日時の字を返す（省けば出さない）。now を渡せば、宛先と、更新から now までの古さも添える
     （絞り込みの見せ方）。"""
     out = []
-    def walk(n, depth):
-        t = n["task"]
-        stamp = f"  {when(t['updated'])}" if when else ""
-        if now is not None:
-            d = t["to"] or {}
-            stamp += f"  宛先 {d.get('company') or '-'}/{d.get('name') or '-'}  " + (f"{age(now - t['updated'])}前" if t["updated"] else "更新の時刻なし")
-        out.append(f"{'  ' * depth}- [{t['label']}] {t['title'] or '（題なし）'}  {t['id']}{stamp}")
-        if t["state"] == "waiting" and t.get("why"):
-            out.append(f"{'  ' * (depth + 1)}回答待ちの訳: {t['why']}")
-        for f in n["follows"]:
-            out.append(f"{'  ' * (depth + 1)}→ 続き: {f}")
-        for r in n["reminders"]:
-            out.append(f"{'  ' * (depth + 1)}→ 続き（リマインダー{'、閉じた' if r['closed'] else ''}）: {r['id']}  {r['text'][:60]}")
-        for k in n["kids"]:
-            walk(k, depth + 1)
     for n in forest:
-        walk(n, 0)
+        _walk(n, 0, when, now, out)
     return out
 
 
