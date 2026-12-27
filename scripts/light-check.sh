@@ -77,9 +77,9 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # main へ入れる前に回す。作るかは点検が決める）に沿って足した
 "$PY_BIN" works-dispatch/dispatch/tests/fences.py --check
 # コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）と定義されていない名前・訳の無い例外の握りつぶし・試験からしか使われていないコードを
-# 1 件でも止める（ruff と jscpd と vulture をルートの ruff.toml・.jscpd.json・vulture.toml の線で回し、ファイルの行数だけ台本が数える。
-# 線と訳は scripts/code-dirt.sh の頭）。約 7 秒（vulture は約 1 秒）。持ち主「今朝から
-# リファクタリングをいっぱいしてもらってるが、何もしなければ、また汚れていくでしょ」（2026-12-08、タスク 75911e）。同じ版の ruff・vulture・jscpd を
+# 1 件でも止める（ruff と ESLint と jscpd と vulture をルートの ruff.toml・eslint.config.mjs・.jscpd.json・vulture.toml の線で回し、ファイルの行数だけ台本が数える。
+# 線と訳は scripts/code-dirt.sh の頭）。約 9 秒（vulture は約 1 秒、ESLint は約 2 秒）。持ち主「今朝から
+# リファクタリングをいっぱいしてもらってるが、何もしなければ、また汚れていくでしょ」（2026-12-08、タスク 75911e）。同じ版の ruff・vulture・jscpd・ESLint を
 # 用意できない機械（uvx・npx が無い・取りに行けない）では見送りの行を出して止めない（main に入った後の CI が回す）
 optional code-dirt 汚れか定義されていない名前か使われていないコードを出した
 # 静的検査の shellcheck（CI と同じ版。足した訳と版の選び方は scripts/shellcheck.sh の頭）。同じ版を用意できない機械（uv が無い・PyPI に届かない）では

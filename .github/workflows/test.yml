@@ -118,7 +118,7 @@ jobs:
       # **コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）と定義されていない名前（ruff の F821 など）と試験からしか使われていないコード（vulture）は
       # 1 件でも赤**（線と訳は scripts/code-dirt.sh の頭）。
       # main へ入れる前は軽い検査が回すので、ここは --no-verify の push を拾う。
-      # ruff と vulture の版は scripts/lint-requirements.txt から入れる。jscpd は台本が npx で固定の版を取る（runner の Node を使う）。
+      # ruff と vulture の版は scripts/lint-requirements.txt から入れる。jscpd と ESLint は台本が npx で固定の版を取る（runner の Node を使う）。
       # 回すのは ubuntu の 1 本だけ: ファイルの字を読むだけで、OS で答えが変わらない（docs/standards/cross-os.md の決まり 6 の静的検査）
       - name: code-dirt
         if: matrix.os == 'ubuntu-latest'

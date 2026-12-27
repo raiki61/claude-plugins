@@ -1260,8 +1260,8 @@ done
 タスク 358a2e（2026-12-08）で、自前のラチェット（`scripts/code-dirt.py` と基準 `scripts/code-dirt-baseline.json`）を、ruff と jscpd の設定（ルートの `ruff.toml`・`.jscpd.json`）と薄い台本 `scripts/code-dirt.sh` に置き換えた。基準が 0 件になったので、軽い検査が 1 件でも止める。受け持ちごとの数（`--table`）と基準は無くなり、週の回は、検査を通らずに入った物と、線を外す印が増えていないかを見る。
 
 1. origin/main の上で `bash scripts/code-dirt.sh` を打つ（ふだんは「当たりなし」で終了コード 0。1 なら、軽い検査を通らずに入った〔`--no-verify` の push など〕物が在る）。
-2. 線を外す印を数える: `git grep -nE 'noqa:[^#]*(C901|PLR0915)|jscpd:ignore' -- ':!works/'`。前の週より増えた印は、足した commit の結果報告に訳が在るかを見る（印は基準を緩めるのと同じ働きをする。基準のファイルの緩みは `--land` が出力に出して知らせるが、コードの中に足した印は知らせないので、ここで数える）。
-   線を外すもう 1 つの道は設定の見ない所（`ruff.toml` の per-file-ignores・`.jscpd.json` の ignore・`vulture.toml` の ignore_names・`scripts/code-dirt.sh` の外す形）なので、`git log --since=<下の「週ごとの数」の最後の行の日付> -p -- ruff.toml .jscpd.json vulture.toml scripts/code-dirt.sh scripts/lint-requirements.txt` で、見ない所を足した commit が無いかも見る（足していれば、その commit の結果報告に訳が在るかを見る）。印の grep はこの台帳と `scripts/code-dirt.sh` の説明の文にも当たるので、その 2 件は数えない。
+2. 線を外す印を数える: `git grep -nE 'noqa:[^#]*(C901|PLR0915)|jscpd:ignore|(//|/\*) *eslint[ -]' -- ':!works/'`。前の週より増えた印は、足した commit の結果報告に訳が在るかを見る（印は基準を緩めるのと同じ働きをする。基準のファイルの緩みは `--land` が出力に出して知らせるが、コードの中に足した印は知らせないので、ここで数える）。
+   線を外すもう 1 つの道は設定の見ない所（`ruff.toml` の per-file-ignores・`eslint.config.mjs` の ignores・`.jscpd.json` の ignore・`vulture.toml` の ignore_names・`scripts/code-dirt.sh` の外す形）なので、`git log --since=<下の「週ごとの数」の最後の行の日付> -p -- ruff.toml eslint.config.mjs .jscpd.json vulture.toml scripts/code-dirt.sh scripts/lint-requirements.txt` で、見ない所を足した commit が無いかも見る（足していれば、その commit の結果報告に訳が在るかを見る）。印の grep はこの台帳・`ruff.toml`・`eslint.config.mjs`・`scripts/code-dirt.sh` の説明の文にも当たるので、その 4 件は数えない。
 3. 当たりの在る受け持ちごとに、その受け持ちの「担当」へ `--ask claude-plugins/<受け持ち>` で直しを頼む（「受け持ちなし」は `--ask claude-plugins/作業`）。文には出力の行を写す。1 つの受け持ちに 1 タスク。
 4. この下の「週ごとの数」に、日付・commit・当たりの数・線を外す印の数・頼んだタスク番号を足して、`--land` で入れる。
 5. `--remind-done` で今週のリマインダーを閉じ、`--remind ... --on <7 日後の 09:00>` で次の週を置く。
