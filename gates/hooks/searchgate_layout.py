@@ -58,21 +58,25 @@ class _Layout:
         if self.neg and "(" in tok:
             self.neg = "?"
         for op in cr._OP_RE.findall(tok):
-            top = self.stack[-1] if self.stack else None
-            if top and top[1] == "case" and top[4] and op in "()":
-                top[4] = op == "("   # 型の頭の ( と閉じの ): 括弧ではない
-                continue
-            if op == ";;" and top and top[1] == "case":
-                top[2], top[4] = top[2] + 1, True
-            if op == ")" and not self.depth:
-                continue   # 開いていない閉じ括弧は引用符で囲んだ字(`echo ')'`。トークン化で引用符が落ちる)。区切りでない
-            if op == ")":
-                self.depth -= 1
-            self.ops.append((op, self.depth))
-            if op == "(":
-                self.depth += 1
+            self._take_op(op)
         i += 1
         return i
+
+    def _take_op(self, op):
+        """区切りの語を割った演算子 1 つ。case の ;; で区画を替え、括弧の深さを数えて、前の区切り(ops)に積む。"""
+        top = self.stack[-1] if self.stack else None
+        if top and top[1] == "case" and top[4] and op in "()":
+            top[4] = op == "("   # 型の頭の ( と閉じの ): 括弧ではない
+            return
+        if op == ";;" and top and top[1] == "case":
+            top[2], top[4] = top[2] + 1, True
+        if op == ")" and not self.depth:
+            return   # 開いていない閉じ括弧は引用符で囲んだ字(`echo ')'`。トークン化で引用符が落ちる)。区切りでない
+        if op == ")":
+            self.depth -= 1
+        self.ops.append((op, self.depth))
+        if op == "(":
+            self.depth += 1
 
     def _on_word(self, i, tok):
         """区切りでない語。`time`・`function` の頭を読み替え、予約語は _on_reserved、コマンドの頭の語は _on_head で読む。"""

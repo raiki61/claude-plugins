@@ -172,9 +172,7 @@ class ScopeFlow(CdReach):
         escape = -1   # 前の cd の逃げ口(_escapes)の最後のコマンドの番号。逃げ口の中の cd は k に届かない
         self._spend(len(js))
         for j in js:
-            if stays and j >= stays[0][0]:
-                places = _shallow(list(dict.fromkeys(places + [p for r, p in stays if r <= j])))
-                stays = [(r, p) for r, p in stays if r > j]
+            places, stays = self._rejoin(places, stays, j)
             if j <= closed or j <= escape:
                 continue
             c = self.cmds[j]
@@ -201,6 +199,15 @@ class ScopeFlow(CdReach):
         # then・do を飛ばした場所は、k が then・do の後ろなら k に来る(k が then・do の中なら、cd が移れたときにだけ走る)
         passed += [p for r, p in stays if r <= k]
         return _shallow(list(dict.fromkeys(places + passed))) if passed else places
+
+    @staticmethod
+    def _rejoin(places, stays, j):
+        """_walk の、then・do を飛ばした場所(stays。番号の順)のうち、j 番目までに then・do の後ろへ来た物を places に合わせる
+        → (places, 残りの stays)。"""
+        if not stays or j < stays[0][0]:
+            return places, stays
+        return (_shallow(list(dict.fromkeys(places + [p for r, p in stays if r <= j]))),
+                [(r, p) for r, p in stays if r > j])
 
     def _skip_end(self, j, surely, entered):
         """届く j 番目の cd の (必ず走ったか, 落ちた側の場所が飛ばす所の後ろのコマンドの番号か None)。飛ばす所は、条件の cd の

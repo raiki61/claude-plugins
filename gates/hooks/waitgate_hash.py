@@ -103,13 +103,8 @@ class _HashScan:
             return self._on_backslash(index)
         if char == "\n":
             return self._on_newline(index)
-        if char == "'":
-            return self._on_single_quote(index)
-        if char == '"':
-            self.frames.append(['"', 0, 0, 0, -1])
-            return index + 1
-        if char == "`":
-            return self._on_backtick(index, frame)
+        if char in "'\"`":
+            return self._on_quote(index, frame, char)
         if text.startswith("$(", index):
             return self._on_substitution(index)
         if char in "{[(}])":
@@ -117,6 +112,15 @@ class _HashScan:
         if char == "#":
             return self._on_hash(index, frame)
         return self._on_heredoc_head(index)
+
+    def _on_quote(self, index, frame, char):
+        """引用の外の '・"・`。'…' は閉じの次まで飛ばし、" は段を開き、` は段を開くか閉じる。"""
+        if char == "'":
+            return self._on_single_quote(index)
+        if char == "`":
+            return self._on_backtick(index, frame)
+        self.frames.append(['"', 0, 0, 0, -1])
+        return index + 1
 
     def _on_backtick(self, index, frame):
         """引用の外の `。`…` の中なら閉じ、外なら開く。"""

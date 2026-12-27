@@ -295,6 +295,15 @@ def _push_ops(tok, ops, depth):
     return depth
 
 
+def _close_command(cmds, cur, redirects, ops, depth):
+    """split_commands の、組み立て中の単純コマンドを cmds に閉じる手 → 次のコマンドの (語, リダイレクト, 前の区切り)。
+    語がまだ無ければ閉じる物が無く、リダイレクトと区切りは次の語のコマンドに残す。"""
+    if not cur:
+        return cur, redirects, ops
+    cmds.append(Simple(cur, redirects, ops, depth))
+    return [], [], []
+
+
 def split_commands(tokens):
     """演算子で区切った単純コマンド(Simple)の列。リダイレクトは引数列から除き、redirects に残す。
 
@@ -309,9 +318,7 @@ def split_commands(tokens):
                 i = _take_redirect(tokens, i, tok, cur, redirects)
                 continue
             # ; | & && || 改行 () は単純コマンドの区切り。shlex は続いた区切りを 1 語にする(`);`)ので演算子に割る
-            if cur:
-                cmds.append(Simple(cur, redirects, ops, cmd_depth))
-                cur, redirects, ops = [], [], []
+            cur, redirects, ops = _close_command(cmds, cur, redirects, ops, cmd_depth)
             depth = _push_ops(tok, ops, depth)
             i += 1
             continue
@@ -324,8 +331,8 @@ def split_commands(tokens):
         if brk == "time":
             cur = []   # `time { gh …; }` の `time` は予約語で、後ろの予約語からがコマンド(前の区切りは後ろのコマンドに残す)
         elif brk == "function":
-            cmds.append(Simple(cur, redirects, ops, cmd_depth))   # `function f { gh …; }` の `function f` は 1 つのコマンド
-            cur, redirects, ops = [], [], []
+            # `function f { gh …; }` の `function f` は 1 つのコマンド
+            cur, redirects, ops = _close_command(cmds, cur, redirects, ops, cmd_depth)
         if not cur and tok in RESERVED:
             i += 1
             continue
@@ -333,8 +340,7 @@ def split_commands(tokens):
             cmd_depth = depth
         cur.append(tok)
         i += 1
-    if cur:
-        cmds.append(Simple(cur, redirects, ops, cmd_depth))
+    _close_command(cmds, cur, redirects, ops, cmd_depth)
     return cmds
 
 

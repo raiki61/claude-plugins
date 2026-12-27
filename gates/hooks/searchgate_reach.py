@@ -81,11 +81,8 @@ class CdReach:
         か、`!` で裏返した cd が条件の最後で、必ず走る(条件が落ちれば cd は移れた)とき。
 
         条件が通れば移れた cd は、then・while の do で必ず移れた。条件が落ちれば移れた cd(`if ! cd x`・`until ! cd x`)は、
-        then より後ろの elif・else・until の do で必ず移れた。ブロックの後ろでは、cd が落ちたときに走る区画がシェルを抜ける
-        (exit・return で終わるか、continue・break で k を飛ばす〔_exits〕)とき(`if ! cd x; then exit 1; fi`・`if cd x; then :; else exit 1; fi`)と、cd が移れるまで
-        回る繰り返し(`until cd x; do …; done`・`while ! cd x; do …; done`。中に break が無い)の後ろで必ず移れた(前は条件の中の
-        cd を then・do の中でだけ移れたと見て、これらの後ろの探すコマンドを止め、`if ! cd x; then find .; fi` の then を移れた
-        後と見て通していた)。"""
+        then より後ろの elif・else・until の do で必ず移れた(前は `if ! cd x; then find .; fi` の then を移れた後と見て通していた)。
+        ブロックの後ろの k は _after_block が見る。"""
         kind = self.kinds.get(bid)
         neg = self.negs.get(j)
         if kind not in ("if", "while", "until") or neg == "?":
@@ -104,7 +101,18 @@ class CdReach:
             if kind == "if":
                 return held if ksec == sec + 1 else failed and ksec > sec + 1
             return ksec == 1 and (held if kind == "while" else failed)
-        # k はブロックの後ろ。ブロックは必ず走り(前が && || でない)、パイプ・& の中でない
+        return self._after_block(k, bid, sec, at, d, held, failed)
+
+    def _after_block(self, k, bid, sec, at, d, held, failed):
+        """_by_condition の、ブロック bid の後ろの k 番目が走るときに、条件の中の深さ d の cd が必ず移れたか。held は条件が通れば
+        移れたか、failed は条件が落ちれば移れたか。
+
+        必ず移れたのは、cd が落ちたときに走る区画がシェルを抜ける(exit・return で終わるか、continue・break で k を飛ばす〔_exits〕)
+        とき(`if ! cd x; then exit 1; fi`・`if cd x; then :; else exit 1; fi`)と、cd が移れるまで回る繰り返し(`until cd x; do …; done`・
+        `while ! cd x; do …; done`。中に break が無い)の後ろ(前は条件の中の cd を then・do の中でだけ移れたと見て、これらの後ろの
+        探すコマンドを止めていた)。"""
+        kind, inside = self.kinds.get(bid), self._inside(bid)
+        # ブロックは必ず走り(前が && || でない)、パイプ・& の中でない
         end = inside[-1]
         if k <= end or any(op in ("&&", "||") and dep <= d for op, dep in self.lay[inside[0]][2]):
             return False

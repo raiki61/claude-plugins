@@ -63,6 +63,8 @@ def scan_code(text, index, stop, found):
     while index < len(text):
         index = min(index, close)
         char = text[index]
+        if char == stop and (stop == "`" or depth == 0):
+            return index
         if char == "\\":
             index += 2
         elif char == "\n":
@@ -71,15 +73,11 @@ def scan_code(text, index, stop, found):
         elif (skipped := _skip_span(text, index, char, found)) is not None:
             index = skipped
         elif char == "`":
-            if stop == "`":
-                return index
             index = scan_code(text, index + 1, "`", found) + 1
         elif char == "(":
             depth += 1
             index += 1
         elif char == ")":
-            if stop == ")" and depth == 0:
-                return index
             depth = max(depth - 1, 0)
             index += 1
         else:

@@ -147,11 +147,7 @@ class _Normalize:
             elif c == "\\":
                 i = self._on_backslash(i)
             elif c == "`":
-                if top[0] == "`":
-                    stack.pop()
-                else:
-                    stack.append(["`", 0])
-                i += 1
+                i = self._on_backtick(i, top)
             elif top[0] == "`":
                 i += 1
             else:
@@ -163,6 +159,14 @@ class _Normalize:
             raise _Unreadable
         i += len("__HEREDOC")
         return i
+
+    def _on_backtick(self, i, top):
+        """`。`…` の段の中なら閉じ、外なら開く。次に読む位置を返す。"""
+        if top[0] == "`":
+            self.stack.pop()
+        else:
+            self.stack.append(["`", 0])
+        return i + 1
 
     def _in_open(self, i, c, top, m):
         """_read の続き(単一引用・`…` の段の外の、盾の印・\・` でない字)。引用符の " と '・`${` と、二重引用・${ } の段の中の字を
@@ -208,21 +212,8 @@ class _Normalize:
             i += 4
         elif c in "=[]":   # 引用の外の =~・[[・]]
             i = self._on_cond(i, c)
-        elif c == "(":
-            if top[0] == "(":
-                top[1] += 1
-            _open_paren(text, i, self.parens)
-            i += 1
-        elif c == ")":
-            if top[0] == "(":
-                top[1] -= 1
-            if top[0] == "(" and not top[1]:
-                self.stack.pop()
-                self.closed[i] = "word" if i < self.case_at else None
-            else:
-                # 開きの無い ) は case のパターンか、置換の中の case が置換の括弧を先に閉じた後の ) で、どちらか言い切れない
-                _close_paren(i, self.parens, self.closed, self.case_at, self.case_marks)
-            i += 1
+        elif c in "()":
+            i = self._on_paren(i, c, top)
         elif c == "<":
             i = self._on_redirect(i)
         elif c == "#":
@@ -230,6 +221,20 @@ class _Normalize:
         else:  # 引用の中の #、語中の #、引用の外の $ はどれも、ここで落とす物の境目ではない
             i += 1
         return i
+
+    def _on_paren(self, i, c, top):
+        """引用の外の ( と )。$( の段なら開いた括弧の数を足し引きし、最後の ) で段を閉じる。ほかの ) は引用の外の ( の積みから下ろす。"""
+        if top[0] == "(":
+            top[1] += 1 if c == "(" else -1
+        if c == "(":
+            _open_paren(self.text, i, self.parens)
+        elif top[0] == "(" and not top[1]:
+            self.stack.pop()
+            self.closed[i] = "word" if i < self.case_at else None
+        else:
+            # 開きの無い ) は case のパターンか、置換の中の case が置換の括弧を先に閉じた後の ) で、どちらか言い切れない
+            _close_paren(i, self.parens, self.closed, self.case_at, self.case_marks)
+        return i + 1
 
     def _on_backslash(self, i):
         """\\。改行の前なら行継続として落とし、ほかは次の字を引用する。"""

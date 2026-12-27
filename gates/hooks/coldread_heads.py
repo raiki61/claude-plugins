@@ -175,10 +175,7 @@ def command_start(tokens, feeders=False, skipped=None):
             need -= 1   # 前置が取る位置引数(timeout の時間)
             i += 1
             continue
-        if ENV_PREFIX_RE.match(tok):
-            i += 1
-            continue
-        if _passes_expansion(tok, i, wrapper, skipped):
+        if ENV_PREFIX_RE.match(tok) or _passes_expansion(tok, i, wrapper, skipped):
             i += 1
             continue
         base = re.split(r"[\\/]", tok)[-1]

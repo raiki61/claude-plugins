@@ -145,6 +145,17 @@ def _tick_end(text, i):
     return None
 
 
+def _past_quote(text, i):
+    """i の ' か " を閉じる引用符の次の位置(" の中は \\ の後の字を飛ばす)。閉じなければ text の終わりより後ろ。"""
+    if text[i] == "'":
+        j = text.find("'", i + 1)
+        return len(text) + 1 if j < 0 else j + 1
+    j = i + 1
+    while j < len(text) and text[j] != '"':
+        j += 2 if text[j] == "\\" else 1
+    return j + 1
+
+
 def substitutions(text, bare=True, heredoc=False):
     """引用の単一の外にある $( … ) と ` … ` の中身。二重引用の中も読む(シェルが展開する)。bare が偽なら、引用の外の $( … ) は
     返さない(トークン化がその語に中身を subs として残すか、閉じる所を言い切れなければ単純コマンドに割り、外のコマンドの cd と
@@ -153,13 +164,11 @@ def substitutions(text, bare=True, heredoc=False):
     out, i, quote, n = [], 0, None, len(text)
     while i < n:
         c = text[i]
-        if quote == "'":
-            if c == "'":
-                quote = None
-        elif c == "\\":
+        if c == "\\":
             i += 1
         elif c == "'" and quote is None and not heredoc:
-            quote = "'"
+            i = _past_quote(text, i)
+            continue
         elif c == '"' and not heredoc:
             quote = None if quote == '"' else '"'
         elif text.startswith("$(", i) and not text.startswith("$((", i):
@@ -238,15 +247,6 @@ _CASE_RE = re.compile(r"(?<![\w.-])(?:case|esac)(?![\w.-])")
 _HERE_HEAD_RE = re.compile(r"<<(-)?[ \t]*")
 
 
-def _past_double_quote(text, i):
-    """_closes_in の、i の " を閉じる " の次の位置(\\ の後の字は飛ばす)。閉じなければ text の終わりより後ろ。"""
-    j = i + 1
-    while j < len(text) and text[j] != '"':
-        j += 2 if text[j] == "\\" else 1
-    i = j + 1
-    return i
-
-
 def _closes_in(text, s, end, comments):
     """s の `$(` を、bash 3.2 のように括弧と引用符を数えて閉じる ) が、end より前に在るか。3.2 は置換の中のヒアドキュメントを
     知らずに数えるので、本文の中の ) で置換を閉じ、本文の後ろの字をコマンドとして走らせる(`x=$(cat <<'E'` の次の行の
@@ -257,14 +257,8 @@ def _closes_in(text, s, end, comments):
         if c == "\\":
             i += 2
             continue
-        if c == "'":
-            j = text.find("'", i + 1)
-            if j < 0:
-                return False
-            i = j + 1
-            continue
-        if c == '"':
-            i = _past_double_quote(text, i)
+        if c in "'\"":
+            i = _past_quote(text, i)
             continue
         if comments and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|("):
             nl = text.find("\n", i)
@@ -331,36 +325,36 @@ class _QuotedBodies:
 
     def run(self):
         """→ 除く本文の (始まり, 終わり) の並び。"""
-        command, n, stack = self.command, self.n, self.stack
         i = 0
-        while i < n:
-            c = command[i]
-            top = stack[-1][0] if stack else None
-            if c == "\\":
-                self.escaped = i + 1
-                i += 2
-                continue
-            if c == "`" or command.startswith(("$((", "$'", '$"'), i):
-                raise _Unreadable
-            if command.startswith("${", i):
-                i = self._on_brace(i)
-                continue
-            if command.startswith("$(", i):
-                stack.append(("$(", i))
-                i += 2
-                continue
-            if top == '"':
-                if c == '"':
-                    stack.pop()
-                i += 1
-                continue
-            if c == "'":
-                i = self._on_single_quote(i)
-                continue
-            i = self._in_code(i, c, top)
-        if stack or self.pending:
+        while i < self.n:
+            i = self._read_at(i)
+        if self.stack or self.pending:
             raise _Unreadable
         return self.spans
+
+    def _read_at(self, i):
+        """i の字を読み、次に読む位置を返す。引用の中でも外でも同じに読む字と、二重引用の中の字と、引用の外の ' をここで読み、
+        引用の外のほかの字は _in_code に渡す。"""
+        command, stack = self.command, self.stack
+        c = command[i]
+        top = stack[-1][0] if stack else None
+        if c == "\\":
+            self.escaped = i + 1
+            return i + 2
+        if c == "`" or command.startswith(("$((", "$'", '$"'), i):
+            raise _Unreadable
+        if command.startswith("${", i):
+            return self._on_brace(i)
+        if command.startswith("$(", i):
+            stack.append(("$(", i))
+            return i + 2
+        if top == '"':
+            if c == '"':
+                stack.pop()
+            return i + 1
+        if c == "'":
+            return self._on_single_quote(i)
+        return self._in_code(i, c, top)
 
     def _in_code(self, i, c, top):
         """引用の外の、二重引用の頭・括弧・#・case・<< と、本文を読み待ちのときの改行。"""
@@ -370,9 +364,7 @@ class _QuotedBodies:
         elif c == "(":
             self._on_open(i)
         elif c == ")":
-            if not stack:
-                raise _Unreadable
-            stack.pop()
+            self._on_close()
         elif c == "#":
             return self._on_hash(i)
         elif c in "ce" and _CASE_RE.match(command, i):
@@ -414,6 +406,12 @@ class _QuotedBodies:
             raise _Unreadable
         stack.append(("(", i))
 
+    def _on_close(self):
+        """引用の外の )。開きの無い ) は読み切れない。"""
+        if not self.stack:
+            raise _Unreadable
+        self.stack.pop()
+
     def _on_hash(self, i):
         """引用の外の #。語の頭の # なら行の終わり(改行の位置)へ飛ぶ。→ 次に読む位置。"""
         command = self.command
@@ -431,17 +429,11 @@ class _QuotedBodies:
         """<<。区切りの語を読み、次の行から読む本文として pending に積む。"""
         command, cr = self.command, self.cr
         head = _HERE_HEAD_RE.match(command, i)
-        j, parts = head.end(), []
-        while True:
-            p = cr._DELIM_PART_RE.match(command, j)
-            if p is None:
-                break
-            parts.append(p.group(0))
-            j = p.end()
-        delim = "".join(w[1:] if w[0] == "\\" else w[1:-1] if w[0] in "'\"" else w for w in parts)
-        if not cr._DELIM_RE.fullmatch(delim) or not cr._WORD_END_RE.match(command, j):
+        word = cr.heredoc_delimiter(command, head.end())
+        if word is None:
             raise _Unreadable
-        self.pending.append((any(w[0] in "\\'\"" for w in parts), bool(head.group(1)), delim,
+        _, quoted, delim, j = word
+        self.pending.append((quoted, bool(head.group(1)), delim,
                              [at for kind, at in self.stack if kind == "$("], top == "$(", i))
         i = j
         return i

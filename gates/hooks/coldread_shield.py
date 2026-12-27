@@ -2,8 +2,8 @@
 import re
 
 from coldread_lex import (
-    ANSI_C_MARK, _case_at, _CASE_EVENT, _case_word, _close_paren, _comment_at, Expands, HEREDOC_MARK, HEREDOC_RE, _open_paren,
-    push_open, _skip_escape, _tick_end, _Unreadable,
+    ANSI_C_MARK, _case_at, _CASE_EVENT, _case_word, _close_paren, _comment_at, Expands, heredoc_delimiter, HEREDOC_MARK, HEREDOC_RE,
+    _open_paren, push_open, _skip_escape, _tick_end, _Unreadable,
 )
 
 
@@ -88,14 +88,6 @@ def _ansi_c_end(text, j):
 _HEREDOC_HEAD_RE = re.compile(r"<<(-)?\s*")
 
 
-# 区切りの語の部品: 引用しない字の並び・\ で引用した 1 字・単一引用・二重引用(中は区切りに使える字だけ)
-_DELIM_PART_RE = re.compile(r"""[A-Za-z0-9_.-]+|\\[A-Za-z0-9_.-]|'[A-Za-z0-9_.-]*'|"[A-Za-z0-9_.-]*\"""")
-
-_DELIM_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
-
-_WORD_END_RE = re.compile(r"(?=[ \t\r\n;&|<>()`]|$)")
-
-
 def _heredoc_at(text, i, in_sub, top_level):
     r"""i の << が開くヒアドキュメント → (区切りを引用したか, 開始行の続き, 本文, 終わりの行の次の位置)。読めなければ None。
 
@@ -113,17 +105,10 @@ def _heredoc_at(text, i, in_sub, top_level):
         if hm:
             return bool(hm.group(2)), hm.group(4), hm.group(5) or "", hm.end()
     head = _HEREDOC_HEAD_RE.match(text, i)
-    j, parts = head.end(), []
-    while True:
-        p = _DELIM_PART_RE.match(text, j)
-        if p is None:
-            break
-        parts.append(p.group(0))
-        j = p.end()
-    quoted = any(w[0] in "\\'\"" for w in parts)
-    delim = "".join(w[1:] if w[0] == "\\" else w[1:-1] if w[0] in "'\"" else w for w in parts)
-    if not _DELIM_RE.fullmatch(delim) or not _WORD_END_RE.match(text, j):
+    word = heredoc_delimiter(text, head.end())
+    if word is None:
         return None
+    parts, quoted, delim, j = word
     if not top_level and (len(parts) > 1 or parts[0][0] == "\\"):
         return None   # 置換の中の、一部だけ引用した区切り
     if not in_sub and len(parts) == 1 and parts[0][0] != "\\":
@@ -376,10 +361,8 @@ class _Shield:
             i += 4
         elif c == "#":
             i = self._on_hash(i)
-        elif text.startswith("<<<", i):
-            i += 3   # ヒア文字列
-        elif text.startswith("<<", i):
-            i = self._on_heredoc(i, top)
+        elif c == "<":
+            i = self._on_redirect(i, top)
         else:
             i += 1
         return i
@@ -462,6 +445,14 @@ class _Shield:
             nl = text.find("\n", i)
             i = len(text) if nl < 0 else nl
         return i
+
+    def _on_redirect(self, i, top):
+        """<。ヒア文字列の <<< は越え、<< はヒアドキュメントとして読む。"""
+        if self.text.startswith("<<<", i):
+            return i + 3
+        if self.text.startswith("<<", i):
+            return self._on_heredoc(i, top)
+        return i + 1
 
     def _on_heredoc(self, i, top):
         """<<。本文を取り出し、解析用の文字列では番号付きの印と開始行の続きに置き換える。"""

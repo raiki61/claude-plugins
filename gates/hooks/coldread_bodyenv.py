@@ -57,20 +57,13 @@ def _dollar_names(norm):
     i, quote = 0, None
     while i < len(norm):
         c = norm[i]
-        if quote == "'":
-            if c == "'":
-                quote = None
-            elif c == "$":
-                _add_ref(literal, norm, i)
-        elif c == "\\":
+        if c == "\\" and quote != "'":
             _add_ref(literal, norm, i + 1)
             i += 1
-        elif c == '"' and quote == '"':
-            quote = None
-        elif c in "'\"" and quote is None:
-            quote = c
+        elif c in "'\"" and quote in (None, c):
+            quote = None if quote else c   # ほかの引用の中の引用符は字
         elif c == "$":
-            _add_ref(live, norm, i)
+            _add_ref(literal if quote == "'" else live, norm, i)
         i += 1
     return literal, live
 

@@ -1,4 +1,4 @@
-"""coldread-gate.py の部品: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み(どの段の読みも使う小さな関数)。"""
+"""coldread-gate.py の部品: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・ヒアドキュメントの区切りの語・括弧と case と # の読み(どの段の読みも使う小さな関数)。"""
 import re
 
 
@@ -93,6 +93,28 @@ class Expands(str):
 
 # $'…' を読めないときに、書き直した単一引用の中に置く印。本文の値に在れば止める(coldread_values の BodySink.add)
 ANSI_C_MARK = "__ANSI_C_UNREADABLE__"
+
+
+# 区切りの語の部品: 引用しない字の並び・\ で引用した 1 字・単一引用・二重引用(中は区切りに使える字だけ)
+_DELIM_PART_RE = re.compile(r"""[A-Za-z0-9_.-]+|\\[A-Za-z0-9_.-]|'[A-Za-z0-9_.-]*'|"[A-Za-z0-9_.-]*\"""")
+
+_DELIM_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+
+_WORD_END_RE = re.compile(r"(?=[ \t\r\n;&|<>()`]|$)")
+
+
+def heredoc_delimiter(text, j):
+    """j から始まる、ヒアドキュメントの区切りの語 → (書いた字のままの部品の並び, 語のどこかを引用したか, 引用を除いた区切り,
+    語の次の位置)。引用を除いた後に区切りに使えない字の残る語(`<<E\\$`)と、語の切れ目で終わらない語は None。探しのゲートの
+    without_quoted_bodies も同じ語を区切りと読むように、両方がここを通る。"""
+    parts = []
+    while (p := _DELIM_PART_RE.match(text, j)) is not None:
+        parts.append(p.group(0))
+        j = p.end()
+    delim = "".join(w[1:] if w[0] == "\\" else w[1:-1] if w[0] in "'\"" else w for w in parts)
+    if not _DELIM_RE.fullmatch(delim) or not _WORD_END_RE.match(text, j):
+        return None
+    return parts, any(w[0] in "\\'\"" for w in parts), delim, j
 
 
 # case と esac の語(コマンドの語の位置かは _command_word_at が見る)。case から esac までは、パターンの ) を括弧の閉じと数えない

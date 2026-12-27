@@ -286,13 +286,17 @@ def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
     # 旗の値か投稿先かを決めきれないので、URL の repo と、-R の無いときの宛先の両方を宛先になりうると見る
     if urls and selector and ITEM_URL_RE.match(selector):
         return explicit
-    # 明示が無ければ gh が GH_REPO か、走る場所のリポジトリから選んだ repo へ投稿する。GH_REPO・GIT_DIR などの値と走る場所が
-    # 読み切れないとき・同じコマンドの中で宛先の repo を替えうるとき(`gh repo set-default 外/repo && gh pr create …`・
-    # `git remote set-url …`)は宛先不明にする(フックの cwd で引くと、別のリポジトリへの投稿を許可一覧の repo と取り違える)
-    if here_unknown or not cwd:
-        return None
-    here = current_repo(cwd)
+    here = _default_repo(cwd, here_unknown)
     return None if here is None else explicit | {here}
+
+
+def _default_repo(cwd, here_unknown):
+    """宛先を書かない投稿で gh が選ぶ repo。cwd と here_unknown は dest_of の物。決められなければ None。
+
+    明示が無ければ gh が GH_REPO か、走る場所のリポジトリから選んだ repo へ投稿する。GH_REPO・GIT_DIR などの値と走る場所が
+    読み切れないとき・同じコマンドの中で宛先の repo を替えうるとき(`gh repo set-default 外/repo && gh pr create …`・
+    `git remote set-url …`)は宛先不明にする(フックの cwd で引くと、別のリポジトリへの投稿を許可一覧の repo と取り違える)。"""
+    return None if here_unknown or not cwd else current_repo(cwd)
 
 
 def _explicit_dests(args, sub, resolve):
@@ -339,7 +343,7 @@ def _api_dest(sub, explicit, cwd, here_unknown):
     if API_OWNER_RE.search(path) or API_REPO_RE.search(path):
         # `repos/{owner}/{repo}/…` の印は、gh が -R の無い投稿と同じ repo で埋める。同じ解き方で引いて埋める
         # (前は字のまま `{owner}/{repo}` を宛先と読み、一覧の repo への投稿まで止めていた)
-        here = None if here_unknown or not cwd else current_repo(cwd)
+        here = _default_repo(cwd, here_unknown)
         if here is None:
             return None
         owner, name = here.split("/")

@@ -44,9 +44,7 @@ def substitution_spans(norm):
     spans, i, quote, bare = [], 0, None, True
     while i < len(norm):
         c = norm[i]
-        if quote == "'":
-            quote = None if c == "'" else quote
-        elif c == "\\":
+        if c == "\\":
             i += 1
         elif bare and quote is None and c in "$<>" and norm[i + 1:i + 2] == "(":
             end = substitution_end(norm, i)
@@ -64,7 +62,9 @@ def substitution_spans(norm):
         elif c == '"':
             quote = None if quote == '"' else '"'
         elif c == "'" and quote is None:
-            quote = "'"
+            # 単一引用の中は字のまま。閉じの ' まで飛ばす(閉じなければ、残りの全部が引用の中)
+            j = norm.find("'", i + 1)
+            i = len(norm) if j < 0 else j
         i += 1
     return spans
 
