@@ -81,16 +81,12 @@ exit 1 なので、**例外を素通しした時点でこの契約は破れる�
 あちらの検証をハーネスが持っているため。
 """
 
-import contextlib
-import io
-import json
 import os
 import sys
 
 # 検証器が共有する土台（隣の record_common）。**`sys.path[0]` に頼らない**——
 # importlib でパスから読み込まれる場でも効くように、自分の在り処から明示で足す。
-import pathlib  # noqa: E402
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from cli_base import utf8_output  # noqa: E402
 from record_common import fail, run  # noqa: E402
 from record_types import StopKey  # noqa: E402
@@ -149,6 +145,9 @@ def _record_dir(args: list[str]) -> str:
 def review_as_json(args: list[str]) -> int | str | None:
     """--json の口。人向けの文は捕まえて text に入れ、止める訳はキーで stop に入れて、終了コードを返す。exit 2（記録が不正）でも、
     それまでに出した文を落とさない（落とす前に診断を出し切る review の約束を、JSON の口でも保つ）"""
+    import contextlib   # この口だけが使う（cli_base.py の頭と同じ訳）
+    import io
+    import json
     buf = io.StringIO()
     code: int | str | None
     stop: StopKey | None

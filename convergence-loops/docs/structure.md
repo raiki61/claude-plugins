@@ -77,6 +77,13 @@ cli_base.py                      → （なし）
 7. フィールドを足すときは、`record_types.py` の型と、それを確かめる検査を同じ commit で足す
 8. 表（`STATUS` など）の代入には型の注記を書かない。ルートの検査 `tests/py/test_repo_code.py`（名前表の写しの検査）が、注記の無い代入だけを表として数えるため。型は `table_rows` の戻り値と辞書の中身から決まる
 
+## 起動で読む物
+
+手順書は検証器を周のたびに打つので、起動で読む物は、その回に使う物だけにする。
+
+- 1 つの関数だけが使う重い標準ライブラリは、その関数の中で import する（`cli_base.py` の subprocess・json・tempfile・traceback、`review-record.py` の `--json` の口だけが使う contextlib・io・json）。引く先を確かめる: `python3 -X importtime <台本> <引数>`
+- 入口が読む自前のモジュールの数は、`import-lines.toml` に書いた数と同じでなければ、リポジトリの `scripts/import-lines.py` が軽い検査と CI で赤にする（減ったときも赤。訳はその台本の頭）。部品を足して数が増えたら、どの回にも要る物かを見てから数を上げる。標準ライブラリの数は、Python の版で変わるので見ない
+
 ## 新しいファイルを置く場所の決まり
 
 1. 手順書が打つ新しいスクリプトは `scripts/` の直下に置く。名前はハイフンでつなぐ（`<ループ>-record.py`・`dep-names.py` の形）。Python は `run-python.sh` を通して打たせる

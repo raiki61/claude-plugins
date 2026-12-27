@@ -1,0 +1,37 @@
+# 手順書が打つスクリプトが起動で読む、自前のモジュールの数。違えば、減っていても赤。見るのは scripts/import-lines.py（書き方と訳はその頭）。
+# convergence-loops にフックは無く、ここに書くのは scripts/ の入口の全部。
+# 数は 2026-12-28 の実物の数で、どの入口も、読んだ部品の全部をその回に使う。起動を軽くしたのは標準ライブラリの側で、この数には出ない
+# （訳は scripts/cli_base.py の頭）。
+
+# 記録は番号の付いた名前のディレクトリで渡すので、雛形の 3 周を一時の場所に写してから起動する
+[[entry]]
+name = "review-loop の記録の検証器"
+run = ["-c", """
+import pathlib, runpy, shutil, sys, tempfile
+with tempfile.TemporaryDirectory() as records:
+    for template in pathlib.Path('templates').glob('round-*.example.json'):
+        shutil.copy(template, pathlib.Path(records, template.name.replace('.example', '')))
+    sys.argv = ['review-record.py', records]
+    runpy.run_path('scripts/review-record.py', run_name='__main__')
+"""]
+modules = 9
+
+[[entry]]
+name = "research-loop の記録の検証器"
+run = ["scripts/research-record.py", "templates/research-record.example.json"]
+modules = 4
+
+[[entry]]
+name = "doctor-loop の記録の検証器"
+run = ["scripts/doctor-record.py", "templates/doctor-record.example.json"]
+modules = 4
+
+[[entry]]
+name = "別プラグインのエージェントの名前の照合"
+run = ["scripts/dep-names.py", "--help"]
+modules = 1
+
+[[entry]]
+name = "注釈の比率の測り（変更の無い 2 点）"
+run = ["scripts/comment_ratio.py", "HEAD", "HEAD", "0"]
+modules = 1

@@ -40,12 +40,12 @@ reason で書く。not_applicable は「この段では走らせない」に取�
 """
 
 import collections
-import pathlib
+import os
 import sys
 import typing
 from collections.abc import Container, Mapping
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 理由は record_common の冒頭の「入口の頭」
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))   # 理由は record_common の冒頭の「入口の頭」
 from cli_base import utf8_output
 import record_common as common
 import record_publish as publish

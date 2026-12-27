@@ -5,14 +5,13 @@
 
 **使えない入力は `InputError` を上げるだけで、ここでは終わらない。** 終わり方（終了の値・標準エラーの前置き）は台本ごとの契約なので、
 契約を持つ起動の口が 1 か所で受けて決める（記録の検証器は record_common.fail、注釈の測りは comment_ratio.py、名前の照合は dep-names.py）。
+
+**1 つの関数だけが使う重い標準ライブラリ（subprocess・json・tempfile・traceback）は、その関数の中で import する。** 頂で読むと、git を呼ばない
+検証器も落ちなかった回も、起動のたびに全部を読む（2026-12-28 に測ると、頂で読む形は起動の時間の 4 割だった）。
 """
 import io
-import json
 import os
-import subprocess
 import sys
-import tempfile
-import traceback
 import types
 from collections.abc import Callable, Sequence
 
@@ -52,6 +51,7 @@ def git_text(*args: str) -> str:
     text=True は locale のエンコーディングで読むため、Windows（cp932）では日本語を含む diff を読んだ時点で UnicodeDecodeError になり、
     reader thread の中で落ちて returncode の検査より前に stdout が None になる。リポジトリの中身は UTF-8 と決めて読む
     （不正なバイトはパス名を壊さない surrogateescape で通す）。"""
+    import subprocess
     command = f"git {' '.join(args)}"
     try:
         p = subprocess.run(["git", *args], capture_output=True, encoding="utf-8", errors="surrogateescape",
@@ -65,6 +65,7 @@ def git_text(*args: str) -> str:
 
 def read_json(path: str) -> object:
     """UTF-8 の JSON のファイルの中身。形は分からないので object で返し、読む側が確かめてから使う。開けない・JSON でない・UTF-8 でないを、別の訳の InputError にする"""
+    import json
     try:
         with open(path, encoding="utf-8") as f:
             loaded: object = json.load(f)
@@ -100,6 +101,8 @@ def save_traceback() -> str:
     traceback に載っても書けるよう errors="replace"）。ファイルは消さない（人に知らせるときに添える物なので、OS の一時の置き場の掃除に任せる）"""
     tb = sys.exc_info()[2]   # 元の例外の場所（下の except の中では、書けなかった側の例外に替わる）
     try:
+        import tempfile
+        import traceback
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", errors="replace", delete=False, suffix=".txt",
                                          prefix=os.path.basename(sys.argv[0] or "record") + "-traceback-") as f:
             f.write(traceback.format_exc())
@@ -111,6 +114,7 @@ def save_traceback() -> str:
 def _raised_at(tb: types.TracebackType | None) -> str:
     """traceback の一番内側の場所を言う句。取れなければ空（save_traceback の一部で、同じく例外を出さない）"""
     try:
+        import traceback
         frames = traceback.extract_tb(tb)
         return f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else ""
     except Exception:

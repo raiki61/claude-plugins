@@ -26,12 +26,12 @@
 単一スキーマに閉じず、`jsonschema` は README の必須の依存（git・Python・bash）と衝突する。
 """
 
-import pathlib
+import os
 import sys
 import typing
 from collections.abc import Collection, Mapping
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 理由は record_common の冒頭の「入口の頭」
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))   # 理由は record_common の冒頭の「入口の頭」
 from cli_base import utf8_output
 import record_common as common
 import record_publish as publish
