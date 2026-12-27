@@ -188,7 +188,8 @@ class HookRing(HookBase):
         edges = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"])
         self.assertEqual(self.ring(edges), [("c1", "割り振り", "調べもの"), ("q1", "調べもの", "割り振り")])
         runs = []
-        wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append((argv, kw["cwd"])), now=lambda: 9, detach=False)
+        wake_spawn.untie(self.plan(), edges,
+                         wake_spawn.Spawner(lambda argv, **kw: runs.append((argv, kw["cwd"])), now=lambda: 9, detach=False))
         argv, cwd = runs[0]
         # 作業の部署は、タスクが積まれていた部署の会社（co2）に立てる。--take もその会社の代表の clone で打つ
         self.assertEqual(argv[argv.index("--ask") + 1], f"{os.path.basename(src2)}/作業")
@@ -212,7 +213,7 @@ class HookRing(HookBase):
             runs.append((argv, kw["cwd"]))
         edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
         got = self.plan()
-        self.assertEqual(wake_spawn.untie(got, edges, spawn=spawn, now=lambda: 9, detach=False)[0], "20261018-000001-bbbbbb")
+        self.assertEqual(wake_spawn.untie(got, edges, wake_spawn.Spawner(spawn, now=lambda: 9, detach=False))[0], "20261018-000001-bbbbbb")
         argv, cwd = runs[0]
         self.assertEqual(argv[argv.index("--take") + 1], "20261018-000001-bbbbbb")
         self.assertEqual(argv[argv.index("--ask") + 1], "co/作業")   # 会社の形に default_role が無ければ既定の役
@@ -231,7 +232,7 @@ class HookRing(HookBase):
             def poll(self):
                 return 2
         edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
-        ask_id, waiter = wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: Run(), now=lambda: 9, detach=False)
+        ask_id, waiter = wake_spawn.untie(self.plan(), edges, wake_spawn.Spawner(lambda argv, **kw: Run(), now=lambda: 9, detach=False))
         self.assertEqual(waiter.poll(), 2)
 
     def test_untie_stops_when_the_default_role_is_not_in_the_shape(self):
@@ -241,7 +242,7 @@ class HookRing(HookBase):
         runs = []
         with mock.patch.object(role, "default", return_value=(None, "既定の役 作業 が会社の形に無い")):
             with self.assertRaises(wake_spawn.UntieError) as got:
-                wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append(argv), now=lambda: 9, detach=False)
+                wake_spawn.untie(self.plan(), edges, wake_spawn.Spawner(lambda argv, **kw: runs.append(argv), now=lambda: 9, detach=False))
         self.assertIn("会社の形に無い", str(got.exception))
         self.assertEqual(runs, [])
 

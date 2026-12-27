@@ -22,7 +22,7 @@ import wakestate
 from nodes import deliver, keys, provision, wake
 from wake_compact import compact_turn
 from wake_knot import knot, open_children
-from wake_spawn import RUN, UntieError, restart_first, retire_later, untie
+from wake_spawn import RUN, Spawner, UntieError, restart_first, retire_later, untie
 from wake_window import NOT_CLEARED_BACKGROUND, clear_now
 
 
@@ -81,7 +81,7 @@ class _Checker:
             if not edges:
                 return
             tries = untied.get(edges[0][0], [])
-            # 終わりは wake_spawn._run_logged の口で見る（殻の .done は POSIX でだけ書かれる。Windows は Popen の poll）
+            # 終わりは wake_spawn.Spawner.run_logged の口で見る（殻の .done は POSIX でだけ書かれる。Windows は Popen の poll）
             if tries and (len(tries) >= UNTIE_TRIES or tries[-1] and tries[-1].poll() in (None, 0)):
                 return
         except Exception as e:
@@ -194,7 +194,7 @@ class _Checker:
             if verdict is not _GO:
                 return verdict
         finishing[:] = [None]   # 走らせるのは 1 度（走らせられなければ印を外して訳を残す。retire_later）
-        if retire_later(got, attrs, self.spawn, now):
+        if retire_later(got, attrs, Spawner(self.spawn, now)):
             return "end", None
         return _GO
 

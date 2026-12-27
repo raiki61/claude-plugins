@@ -229,7 +229,7 @@ class HookBreak(HookBase):
             seen.append((argv, kw["cwd"]))
             self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.RESTARTING], "j1")   # 走らせる前に印を付ける
             return Done()
-        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=spawn, now=lambda: 5))
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(spawn, now=lambda: 5)))
         (argv, cwd), = seen
         self.assertEqual(argv[1:], ["-u", wake_spawn.DISPATCH_PY, "--move", "co/調べ", "--if-changed"])
         self.assertEqual(cwd, self.place)
@@ -240,13 +240,13 @@ class HookBreak(HookBase):
         def stopped(argv, **kw):   # --move が前の会話を止めて印を外した
             provision.mark(self.place, self.src, {wakenames.RESTARTING: None}, self.g)
             return Done()
-        self.assertTrue(wake_spawn.restart_first(got, opus, spawn=stopped, now=lambda: 5))
+        self.assertTrue(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(stopped, now=lambda: 5)))
 
         class Later:   # --move が今は起動し直さない（ターンの途中・打ちかけの字）で終わった
             def poll(self):
                 return wakenames.NOT_NOW
         provision.mark(self.place, self.src, {wakenames.RESTART_KEPT: None}, self.g)
-        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=lambda argv, **kw: Later(), now=lambda: 5))
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(lambda argv, **kw: Later(), now=lambda: 5)))
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.RESTARTING, attrs)
         self.assertNotIn(wakenames.RESTART_KEPT, attrs)   # 次の区切りでまた試す

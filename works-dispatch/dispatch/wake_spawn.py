@@ -4,11 +4,13 @@
 wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
 """
 
+import dataclasses
 import os
 import pathlib
 import subprocess
 import sys
 import time
+import typing
 
 from kit import procx
 import config
@@ -25,32 +27,40 @@ RETIRES = "retires"   # 受信箱の下の、--retire を走らせた出力の�
 MOVES = "moves"   # 受信箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
 
 
-def _run_logged(argv, folder, label, cwd, spawn, now, detach):
-    """argv を会話から切り離して走らせ、出力を folder/<label の英数字>-<秒>.log に残す（detach が既定の None なら、POSIX で本物の Popen のとき
-    detached の殻で走らせ、終わりの値を .done に書く）。(出力のファイル, 終わりを見る口〔殻なら _DoneFile、そうでなければ spawn の返り値〕)。
-    走らせられなければ OSError。"""
-    out = os.path.join(folder, f"{''.join(c for c in label if c.isalnum())}-{int(now())}.log")
-    detach = os.name != "nt" and spawn is subprocess.Popen if detach is None else detach
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    if detach:
-        done = out[:-len(".log")] + ".done"
-        spawn(wake.detached(argv, out, done), cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-              stderr=subprocess.DEVNULL, start_new_session=True).wait()
-        return out, _DoneFile(done)
-    with open(out, "w", encoding="utf-8") as f:
-        return out, spawn(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
+@dataclasses.dataclass(frozen=True)
+class Spawner:
+    """コマンドを会話から切り離して走らせる口: 処理を起動する spawn・出力のファイルの名前に付ける時刻 now・detached の殻で走らせるか detach
+    （None なら、POSIX で本物の Popen のとき）。"""
+
+    spawn: typing.Any = subprocess.Popen
+    now: typing.Callable = time.time
+    detach: typing.Any = None
+
+    def run_logged(self, argv, folder, label, cwd):
+        """argv を会話から切り離して走らせ、出力を folder/<label の英数字>-<秒>.log に残す（殻で走らせるなら、終わりの値を .done に書く）。
+        (出力のファイル, 終わりを見る口〔殻なら _DoneFile、そうでなければ spawn の返り値〕)。走らせられなければ OSError。"""
+        out = os.path.join(folder, f"{''.join(c for c in label if c.isalnum())}-{int(self.now())}.log")
+        detach = os.name != "nt" and self.spawn is subprocess.Popen if self.detach is None else self.detach
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        if detach:
+            done = out[:-len(".log")] + ".done"
+            self.spawn(wake.detached(argv, out, done), cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, start_new_session=True).wait()
+            return out, _DoneFile(done)
+        with open(out, "w", encoding="utf-8") as f:
+            return out, self.spawn(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
 
 
-def retire_later(got, attrs, spawn=subprocess.Popen, now=time.time, detach=None):
-    """終わりと印した畳む部署（--done）の印を外し、dispatch.py --retire <会社/部署> を会話から切り離して裏で走らせる。走らせたら True。
-    走らせられなければ、残った訳を属性に書いて False（印は外したまま。打ち直しはしない）。detach（既定は POSIX で本物の Popen のとき）
-    なら detached の殻で走らせ、終わりの値を .done に書く（0 でなければ --tree と --todo が出す。health.py）。"""
+def retire_later(got, attrs, spawner=Spawner()):
+    """終わりと印した畳む部署（--done）の印を外し、dispatch.py --retire <会社/部署> を会話から切り離して裏で走らせる（spawner）。走らせたら True。
+    走らせられなければ、残った訳を属性に書いて False（印は外したまま。打ち直しはしない）。detached の殻で走らせたときは、
+    終わりの値を .done に書く（0 でなければ --tree と --todo が出す。health.py）。"""
     name = attrs["name"]
     argv = ([sys.executable, "-u", DISPATCH_PY, "--retire", f"{got['company']}/{name}"]
             + (["--config", attrs["config"]] if attrs.get("config") else []))
     provision.mark(got["cwd"], got["root"], {wakenames.FINISHED: None}, gitx)
     try:
-        _run_logged(argv, os.path.join(got["inbox"], RETIRES), name, got["root"], spawn, now, detach)
+        spawner.run_logged(argv, os.path.join(got["inbox"], RETIRES), name, got["root"])
     except OSError as e:
         provision.mark(got["cwd"], got["root"], {wakenames.RETIRE_KEPT: f"--retire を走らせられなかった（{e}）"}, gitx)
         return False
@@ -65,7 +75,7 @@ class UntieError(Exception):
     """untie が回す先（会社と既定の役）を決められない。訳は待ち受けがログに残す（loose）。"""
 
 
-def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os.environ):
+def untie(got, edges, spawner=Spawner(), env=os.environ):
     """回答待ちの輪（knot の返り）をほどく: 先頭のタスクを、積まれた部署の会社に、積まれた部署の受け持ちの名前を付けた作業の部署を
     立てて、dispatch.py --take <タスク番号> --ask <会社>/<既定の役> --task <受け持ち>：<タスク番号の末尾> --branch work/ask-<タスク番号の末尾> で回す
     （ブランチ名は、在るブランチとぶつかれば gitx.ask_branch の次の候補）
@@ -99,23 +109,23 @@ def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os
     argv = ([sys.executable, "-u", DISPATCH_PY, "--take", ask_id, "--ask", f"{company}/{crew}", "--task", f"{owner}：{tail}",
              "--branch", gitx.ask_branch(tail, gitx.branch_names(root)), "--text", note] + (["--config", attrs["config"]] if attrs.get("config") else []))
     try:   # 会話の処理が止まっても --take を止めない（restart_first と同じ殻）
-        out, waiter = _run_logged(argv, os.path.join(got["inbox"], TAKES), ask_id, root, spawn, now, detach)
+        out, waiter = spawner.run_logged(argv, os.path.join(got["inbox"], TAKES), ask_id, root)
     except OSError:
         return None
-    deliver.log(got["inbox"], {"id": ask_id, "kind": KNOT, "at": now(), "place": got["cwd"], "session": got["session"],
+    deliver.log(got["inbox"], {"id": ask_id, "kind": KNOT, "at": spawner.now(), "place": got["cwd"], "session": got["session"],
                                "chain": chain, "edges": [e[0] for e in edges], "out": out,
                                "detail": f"回答待ちの輪（{' → '.join(chain)}）をほどくため、タスク番号 {ask_id} を {owner} の順番待ちから"
                                          f"{company} の{crew}の部署へ回す"})
     return ask_id, waiter
 
 
-def restart_first(got, key, spawn=subprocess.Popen, now=time.time, pause=time.sleep, parent=os.getppid, detach=None, light=True):
+def restart_first(got, key, light=True, spawner=Spawner(), clock=wake.Clock()):
     """dispatch.py --move <会社/部署> --if-changed を会話から切り離して走らせ、終わるまで待つ。--move がこの会話を止めて起動し直したら
     True（新しい会話の待ち受けがタスクを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
     company.restart-kept に残し、False（この会話にタスクを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
     （wakenames.NOT_NOW。ターンの途中・打ちかけの字）で終わったときは今の値を残さない（次の区切りでまた試す）。待つ間も印の更新の時刻を進め、
-    会話の処理が替わる（止められた）か待ち受けが替わったら True。detach（既定は POSIX で本物の Popen のとき）なら detached の殻で
-    走らせ、殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。
+    会話の処理が替わる（止められた）か待ち受けが替わったら True（clock の親の処理で見る）。detached の殻で走らせた（spawner）ときは、
+    殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。
     light が偽（区切りでなく文脈も長い、ターンの終わりの移す段）なら --mid-task を付ける。"""
     attrs = gitx.worktree_attrs(got["cwd"])
     name = attrs["name"]
@@ -125,14 +135,14 @@ def restart_first(got, key, spawn=subprocess.Popen, now=time.time, pause=time.sl
     provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: got["session"]}, gitx)
     token = (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token")
     try:
-        _, proc = _run_logged(argv, os.path.join(got["inbox"], MOVES), name, got["cwd"], spawn, now, detach)
+        _, proc = spawner.run_logged(argv, os.path.join(got["inbox"], MOVES), name, got["cwd"])
     except OSError:
         proc = None
     while proc is not None and proc.poll() is None:
-        if parent() != got["owner"] or (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
+        if clock.parent() != got["owner"] or (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
             return True
         wakemark.touch_mark(got["inbox"], got["place"])
-        pause(wake.POLL)
+        clock.pause(wake.POLL)
     if not gitx.worktree_attrs(got["cwd"]).get(wakenames.RESTARTING):
         return True   # --move が前の会話を止めた
     # 今は起動し直さない（ターンの途中・打ちかけの字）で終わったなら、今の値を残さない（次の区切りで試し直す）
