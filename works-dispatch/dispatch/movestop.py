@@ -294,7 +294,7 @@ class DeskTalk(_Talk):
             return self._no_pane()
         if not self.target.attrs.session:
             return ("窓口の会話の id が分からないので終えない（新しい会話が起動しなかったときに、前の会話へ戻せない。属性 company.session が空で、"
-                    "会話の処理 company.pid の会話も会話の一覧に無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
+                    "会話の処理 company.pid から会話の一覧でも引けない。窓口の会話の中で --desk を打ち直してから打ち直す）")
         return None
 
     def _no_pane(self):

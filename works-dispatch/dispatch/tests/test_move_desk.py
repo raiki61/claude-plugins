@@ -120,6 +120,16 @@ class MoveDesk(MoveWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [])
         self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
 
+    def test_the_desk_is_not_ended_when_the_git_dir_of_the_office_is_unreadable(self):
+        # 引継ぎと起動の設定の置き場が分からないまま会話を終えると、新しい会話を起動できずに窓口が消える
+        self.desk_world()
+        real = self.g.git_dir
+        with mock.patch.object(self.g, "git_dir", lambda cwd: None if filex.same(cwd, self.src) else real(cwd)):
+            rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("git ディレクトリを読めない", out)
+        self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
+
     def test_another_talk_in_a_window_with_the_mark_of_a_background_desk_is_not_ended(self):
         # 窓口は裏の会話で、どの窓にも映っていない。会話の印だけが残った窓では、ほかの会話が動いている
         self.attached_desk()

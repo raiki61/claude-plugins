@@ -78,7 +78,7 @@ class Judge:
         if not inside:
             self._judge_unopened(p, attrs)
             return
-        if not attrs.role or any(s["session_id"] != attrs.session for s in inside):
+        if not attrs.role or catchup_depts.not_own([s["session_id"] for s in inside], attrs):
             # PR の部署の会話でない会話（前の版が開いた役の無い会話・持ち主が自分で開いた会話）。止めてよいかを決められないので、
             # 触らずに名指す（閉じれば、次の回に部署で開く）
             self.verdicts[p["number"]] = "not_department"

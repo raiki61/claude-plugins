@@ -234,7 +234,8 @@ def _move_desk(command, survey, target, order):
     """窓口の会話を終え（DeskTalk.end）、同じペインで移る先のアカウントの会話を窓口の名前（と役の起動の設定）で起動する。(終了の値, 言葉)。"""
     attrs, root, ports, acc = target.attrs, target.root, command.ports, _account(survey.cfg, order.chosen)
     talk = movestop.find_desk(target, _account(survey.cfg, target.old), ports)
-    lost = talk.cannot_end()
+    folder = ports.git.git_dir(root)
+    lost = talk.cannot_end() or (None if folder else f"代表の clone {root} の git ディレクトリを読めないので、窓口の会話を終えない（引継ぎを渡せない）")
     if lost:
         return 1, lost
     held = talk.exit_held()
@@ -252,7 +253,7 @@ def _move_desk(command, survey, target, order):
     target.mark({wakenames.LAUNCHED: key, wakenames.LAUNCHING: "1",
                  wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
                  wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: order.hold}, ports)
-    handoff, settle_handoff = movetext.handoff(ports.git.git_dir(root))
+    handoff, settle_handoff = movetext.handoff(folder)
     text = movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + movetext.shells_said(ended.shells) + handoff
     told = launch.Talk(attrs.name or "窓口", conf, text, model=model, effort=effort)
     got = launch.start_named(acc.command, talk.pane, told, ports.term)

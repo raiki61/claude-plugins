@@ -40,10 +40,9 @@ def _retire(rnd, name):
 
 def _held(ports, p, attrs: deptattrs.Attrs, listed):
     """部署の場所 p を畳まない訳（ローカルの作業・入力中・ほかの会話。無ければ偽）。attrs はその場所の属性、listed は開いている会話の並び。
-    その場所の会話のうち、属性の会話の id（company.session）の物だけを部署の会話と見る。属性に id が無ければ、どれもほかの会話と数える。
     成果は main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit をローカルの作業と数えない（landed）。"""
     mine = catchup_depts.sessions_at(listed, p["path"])
-    other = [s.get("sessionId") or "?" for s in mine if not chat.same_talk(s, (attrs.session,))]
+    other = catchup_depts.not_own([s.get("sessionId") for s in mine], attrs)
     return (catchup_busy.busy(ports, p["path"], mine, landed=lambda: True) or catchup_busy.typing(ports, p.get("workspace"))
             or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
 

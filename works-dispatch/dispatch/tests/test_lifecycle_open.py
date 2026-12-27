@@ -197,11 +197,13 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
     def test_a_conversation_that_is_not_the_pr_department_is_left_alone_and_named(self):
         # 前の版が開いた役の無い会話・持ち主が自分で開いた会話・herdr の外の会話は、止めてよいかを決められないので触らない
         # （部署の会話と並んでいても。閉じれば、次の回に PR の部署で開く）
-        for case in ("role_less", "beside_department", "outside_herdr"):
+        for case in ("role_less", "beside_department", "outside_herdr", "no_ids"):
             with self.subTest(case):
                 self.setUp()
                 path = self.place(1)
                 ports = FakePorts([pr(1)], git=self.g)
+                if case == "no_ids":   # 属性にも会話にも id が無ければ、部署の会話と言い切れない
+                    self.mark_pr(path, 1)
                 if case == "beside_department":
                     self.pr_department(ports, path, 1)
                 if case == "outside_herdr":

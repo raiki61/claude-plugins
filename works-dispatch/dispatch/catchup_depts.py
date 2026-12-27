@@ -1,5 +1,6 @@
 """一覧の回で、どの作業場と PR が部署の物かを見分ける。
-- 部署の作業場を並べる（department_worktrees・department_past）・場所の下の会話を選ぶ（sessions_at）。
+- 部署の作業場を並べる（department_worktrees・department_past）・場所の下の会話を選ぶ（sessions_at）・そのうち部署の会話でない物を
+  選ぶ（not_own）。
 - 自分の番の PR のうち作業の部署の物を、一覧の回が開く物から外す（set_aside）。外した物は Depts に持ち、部署へ回す案内の行を返す。
 見分けた後の扱いは持たない: 窓を閉じるのは catchup_stepback.py、スレッドを頼むのは catchup_ask.py、畳むのは catchup_fold.py。
 catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「モジュールの分け方」）。
@@ -17,6 +18,12 @@ from ports import term
 def sessions_at(items, path):
     """会話の並びのうち、その場所かその下を作業フォルダにする物。"""
     return [s for s in items if s.get("cwd") and filex.inside(s["cwd"], path)]
+
+
+def not_own(ids, attrs):
+    """会話の id の並び ids のうち、部署の会話（属性 attrs の会話の id、company.session）でない物。id の無い会話は「?」。属性に id が無ければ、
+    部署の会話と言い切れる物が無いので、どれも部署の会話でないと数える。"""
+    return [i or "?" for i in ids if not attrs.session or i != attrs.session]
 
 
 def department_worktrees(places, ports, source, pr=False):
