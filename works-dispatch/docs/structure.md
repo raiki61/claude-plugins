@@ -108,7 +108,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `retirelost.py` — 作業場が先に消えた部署（gh pr merge --delete-branch が worktree を消した形など）の残り（会話・端末の作業場・ペイン）を、消えた場所を鍵に集める。`retire.py` が名前で部署を引けなかったときに畳み、`cleans.py` が `--clean` の一覧に出す。消す手は `nodes/clean.py` の `retire_lost`。
 - `reorg.py` — 組み直しの流れ（`--reorg`・`--desk`）。
 - `autodesk.py` — `--ask` の依頼元の名付け。本社のまだ窓口でない会話を、`--desk` と同じ属性で窓口に名付ける。
-- `handover.py` — 引き継ぎの流れ（`--handover`）。
+- `handover.py` — 引き継ぎの流れ（`--handover`）。後継と前の部署を決め、移せない訳と移す物の一覧を出し、錠を取って手順を回す。
+- `handoversteps.py` — 引き継ぎの、書く手順（後継の属性・未読の知らせの写し直し・前の場所の属性・順番待ち）。順と、途中で落ちた後に続けられるための決まりを持つ。
 - `reminds.py` — リマインダーの流れ。
 - `goals.py` — 目標（`--goal`・`--goal-set`・`--goal-update`・`--goal-link`・`--goals`）の流れと、`--ask` の結び忘れの規則。
 - `areas.py` — 領域（`--area-add` など）の流れ。

@@ -742,6 +742,12 @@ depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "
     "nodes.landqueue", "nodes.landrebase", "nodes.provision"]
 
 # 段 14
+# 引き継ぎ（--handover）の、書く手順（段 15 の handover が読む）
+[[modules]]
+path = "handoversteps"
+depends_on = ["delivers", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.wake", "orders", "wakenames",
+    "wakequeue", "wakestate"]
+
 [[modules]]
 path = "landing"
 depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land",
@@ -758,16 +764,16 @@ depends_on = ["calls", "config", "deptfind", "kit", "ghx", "gitx", "nodes.accoun
     "nodes.provision", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tree", "ports", "rolelaunch", "roleload", "roster", "wakenames"]
 
 [[modules]]
-path = "handover"
-depends_on = ["config", "delivers", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.tree", "nodes.wake",
-    "orders", "ports", "reorg", "roster", "wakemark", "wakenames", "wakequeue", "wakestate", "windows"]
-
-[[modules]]
 path = "shapes"
 depends_on = ["calls", "config", "convos", "gitx", "kit", "termsettings", "jsonio", "limits", "nodes.accounts", "nodes.provision", "nodes.role",
     "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roleload", "roster", "tierx", "treelines"]
 
 # 段 15
+[[modules]]
+path = "handover"
+depends_on = ["config", "delivers", "handoversteps", "kit", "gitx", "nodes.deliver", "nodes.handover", "nodes.tree", "nodes.wake",
+    "orders", "ports", "reorg", "roster", "wakemark", "wakenames", "wakequeue", "wakestate", "windows"]
+
 [[modules]]
 path = "catchup_depts"
 depends_on = ["cleans", "config", "convos", "deliver_target", "deptstart", "endings", "kit", "ghx", "gitx", "nodes.clean",
