@@ -364,7 +364,7 @@ def html_errors(text):
     return ["figure.html: " + e for e in dict.fromkeys(chk.errs)][:12]
 
 
-def _html_errors(fig):
+def _html_figure_errors(fig):
     return keys(fig, "figure", ("kind", "caption", "html")) + html_errors(fig.get("html"))
 
 
@@ -392,7 +392,7 @@ def _compare_row_errors(r, at):
 
 # 図の形ごとの検査。graph だけは、差分のファイルと変更点の数も見るので figure_errors が直に呼ぶ
 _KIND_CHECKS = {"sequence": _sequence_errors, "compare": _compare_errors, "screen": _screen_errors, "table": _table_errors,
-                "steps": _steps_errors, "html": _html_errors}
+                "steps": _steps_errors, "html": _html_figure_errors}
 
 
 def code_errors(code, at, files):

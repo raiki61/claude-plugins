@@ -212,6 +212,7 @@ def page_item(node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, ca
     red, running, green = catchup_judge.check_state(node) if is_pr else ([], 0, 0)
     reasons, ask, _, _ = catchup_judge.turn_reasons(node, me, ev, red)
     head = _item_head(node, me, ev, reasons)
+    base = page_base(head["kind"], f"{owner}-{name}/{node['number']}", f"{owner}/{name}", head)  # 時刻は、差分を取る前の物
     anchor_t = anchor["t"] if anchor else catchup_events.ts(node["createdAt"])
     views, since_paths = pr_views(owner, name, node, since) if is_pr and with_map else ([], None)
     threads, more_threads = page_threads(node, me, node["url"], _whole_files(views), read_lines, since_paths, full) \
@@ -223,7 +224,7 @@ def page_item(node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, ca
     if stacked is None:
         unseen.append(f"このブランチを base にする PR（gh pr list --base {node.get('headRefName')} が失敗して読めなかった）")
     return {
-        **page_base(head["kind"], f"{owner}-{name}/{node['number']}", f"{owner}/{name}", head),
+        **base,
         "anchor": anchor_kind,
         "anchor_label": {"mine": "前回から", "handover": "渡されてから"}.get(anchor_kind, "作られてから"),
         "mine": page_event(anchor, me) if anchor else None,

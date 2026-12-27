@@ -13,7 +13,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 有効なプラグインの bin/ を Bash のツールの PATH に入れる）
   ▼
 入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す。誰からも import されない）
-  catchup.py → catchup_ を略した fetch・judge・since・body・map・threads・switch・local・text・page・html と、changeframe・filelang・localgit・outfile・ghcli
+  catchup.py → catchup_ を略した fetch・events・judge・since・body・map・threads・switch・local・text・page・html と、changeframe・filelang・localgit・outfile・ghcli
   whose-turn.py → whose_turn_ を略した posts・signals・tiers・report と、turn・people・ghpage・ghcli・outfile
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   my-turn-prep.py → my_turn_git・localgit・gitremote
@@ -21,8 +21,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
-                                catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_html・localgit・pagefile
-  catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events
+                                catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_html・localgit・pagefile・people
+  catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events・people
   catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・filelang・localgit
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_events・catchup_fetch・changeframe・filelang・gitdiff
   catchup_since（取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR・上に積む PR〔この PR の head ブランチがマージ先の PR〕・依頼先の候補〔GitHub が提案するレビュアー〕・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
@@ -333,7 +333,7 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 
 ruff の C901（McCabe の複雑さ）の線を既定の 10 から 7 に、PLR0915（文の数）の線を 50 から 25 に一時的に下げて測り、当たった 30 本と 11 本（重なりを含む）を、同じファイルの中で分けた。分けた後はどちらも 0 本。線そのもの（ルートの `ruff.toml`）は変えていない。行の並びと字も、次の 1 つのほかは変えていない: `switch_to_branch` が origin のブランチから作る途中で git 自体を起動できなかったときの文が、「切り替えられなかった」から「作れなかった」になった。
 
-- 検査は、どれも誤りの並びを返す形にそろえた（`catchup_fields`・`catchup_figure`）。並びの要素を 1 つずつ見る所は `catchup_figure._each`、図の形ごとの分岐は表 `_KIND_CHECKS` が持つ。図の形を足すときは、検査の関数を 1 本書いて表と `FIGURE_KINDS` に足す。
+- 検査は、どれも誤りの並びを返す形にそろえた（`catchup_fields`・`catchup_figure`）。図の並び（nodes・rows・steps など）の要素を 1 つずつ見る所は `catchup_figure._each`、図の形ごとの分岐は表 `_KIND_CHECKS` が持つ。図の形を足すときは、検査の関数を 1 本書いて表と `FIGURE_KINDS` に足す。
 - 報告とページの材料は、1 つのセクションか 1 つの見え方を 1 つの関数にした（`catchup_local`・`catchup_body`・`catchup_text`・`catchup_page`・`changemap.frames_section`・`what-am-i-doing.py` の `turn_lines`）。
 - `--switch` の判定（`catchup_switch`）は、切り替えない訳を例外 `_Stay` で投げ、入口の 2 つ（`switch_branch`・`switch_to_branch`）が今の位置を添える。切り替える先は `_Goal` の 1 つの値で渡す。止める条件を足すときは、訳を投げる関数を足して入口の並びに置く。
 - 差分を hunk ごとに分ける所は、`catchup_threads` と `changeframe` が別々に持っていたので `kit.gitdiff.split_hunks` に寄せた。

@@ -139,7 +139,7 @@ def _load_data(path):
     if path == "-":
         return None
     data = _load_json(path, "入力データ")
-    if not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA:
+    if data is not None and (not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA):
         sys.exit(f"入力データ {path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
                  "走らせ直せば新しく書く）")
     return data
@@ -396,8 +396,7 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
                  with_ci=with_ci, branch_lines=branch_lines, stacked=stacked, since=since))
     pr_head = catchup_fetch.head_oid(node)  # issue なら None
     read_lines = catchup_fetch.head_reader(owner, name, pr_head) if with_threads else None
-    ci = catchup_threads.ci_failures(node, owner, name, full=a.full) if with_ci else None
-    tails = _item_tails(node, owner, name, me, a.full, with_map=with_map, read_lines=read_lines, ci=ci)
+    tails, ci = _item_tails(node, owner, name, me, a.full, with_map=with_map, with_ci=with_ci, read_lines=read_lines)
     local_text = _local_text(local, on_branch, num, pr_head, is_pr)
     if local_text:
         tails.append(local_text)  # GitHub にないローカルの状態は最後
@@ -413,18 +412,20 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
     return 0
 
 
-def _item_tails(node, owner, name, me, full, *, with_map, read_lines, ci):
+def _item_tails(node, owner, name, me, full, *, with_map, with_ci, read_lines):
     """末尾の入力データ。並びは、作者の言葉（本文。どの呼び方でも出る）→ 私が動く入力データ（指摘・CI）→ 読み直す入力データ
-    （地図）。read_lines は指摘を出すときだけ、ci（ci_failures の戻り値）は CI を出すときだけ渡す（ほかは None）。"""
+    （地図）。read_lines は指摘を出すときだけ渡す（ほかは None）。戻り値は (末尾の入力データ, ci_failures の戻り値〔CI を出さない
+    なら None〕)。"""
     tails = [catchup_body.render_body(node, full, lambda n: catchup_body.fetch_ref(owner, name, n))]
     if read_lines:
         differ = catchup_threads.since_differ(owner, name, catchup_fetch.head_oid(node))
         tails.append(catchup_threads.render_threads(node, me, read_lines, full=full, diff_since=differ))
-    if ci is not None:
+    ci = catchup_threads.ci_failures(node, owner, name, full=full) if with_ci else None
+    if with_ci:
         tails.append(catchup_threads.render_ci(node, owner, name, full=full, failures=ci))
     if with_map:
         tails.append(catchup_map.render_map(node, owner, name))
-    return tails
+    return tails, ci
 
 
 def _switch_first(a, local, pre_lines, owner, name, num, node):
