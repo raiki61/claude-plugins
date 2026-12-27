@@ -208,7 +208,8 @@ class StopSession(unittest.TestCase):
         self.assertEqual(moved.job, "35f0e1c2")
         self.assertEqual(moved.way_back(False, talk), "claude attach 35f0e1c2")
         # /clear の後は、会話の id の頭が短い id と違う。会話の一覧に在れば、一覧の短い id を使う
-        ports.list_sessions = lambda config_dir, include_done=False: [{"id": JobId("0a1b2c3d"), "sessionId": talk}]
+        # 止めた会話は、終わった物も出す一覧にだけ在る。止めた後に attach で戻すので、止めた後も同じ id を返す
+        ports.list_sessions = lambda config_dir, include_done=False: [{"id": JobId("0a1b2c3d"), "sessionId": talk}] if include_done else []
         self.assertEqual(moved.job, "0a1b2c3d")
 
     def test_stop_reports_other_refusals(self) -> None:

@@ -216,7 +216,7 @@ class DeptTalk(_Talk):
         if attrs.job or not attrs.session:
             return attrs.job
         try:
-            items = self.ports.list_sessions(self.account.config_dir if self.account else None)
+            items = self.ports.list_sessions(self.account.config_dir if self.account else None, include_done=True)   # 止めた後も同じ id を返す
         except chat.Error:   # 一覧を読めなければ、会話の id の頭から作る
             items = []
         return chat.attach_id(next((x for x in items if x.get("sessionId") == attrs.session), None), attrs.session)

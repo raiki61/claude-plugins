@@ -274,7 +274,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。
 - `known_keys.py` — 会社の形と dispatch の設定の、読む鍵と外した鍵の一覧。
-- `installed.py` — Claude Code の入れた物の控えを読む。前の版の置き場で打たれたときに今入っている版の `dispatch.py` へ乗り換える回と、このプラグインの版（`plugin_version`。タスクの行・結果報告・ボードが使う）。乗り換えの回を持つので、ノードからは import しない（D3 の `UPWARD` に入っている）。
+- `installed.py` — Claude Code の入れた物の控えを読む。会話が、前の版の置き場に在る `dispatch.py` を実行すると、このモジュールが、今入っている版の `dispatch.py` に切り替え、同じ引数で実行し直す。このプラグインの版（`plugin_version`。タスクの行・結果報告・ボードが使う）も、ここが出す。この切り替えの処理を持つので、ノードからは import しない（D3 の `UPWARD` に入っている）。
 
 ### 芯（`taskcore/`）
 
