@@ -32,8 +32,8 @@ def question(qid, task, severity="P2", settled=None):
     return {"id": qid, "kind": "choose", "severity": severity, "ask": task, "title": TITLE, "text": TEXT, "settled": settled}
 
 
-def ev(key, priority=3, kind="question", task=T1):
-    return notify._event(key, kind, priority, task, "問い（P2）", "問い 1 件（P2）")
+def ev(key, priority=3, task=T1):
+    return notify._event(key, priority, task, "問い（P2）", "問い 1 件（P2）")
 
 
 class Sender:
@@ -200,7 +200,7 @@ class Sending(Base):
 
     def test_sends_highest_priority_first(self):
         n = self.started()
-        n.observe([ev("question:p0", 5), ev("failed:t", 4, "failed"), ev("question:p2", 3)])
+        n.observe([ev("question:p0", 5), ev("failed:t", 4), ev("question:p2", 3)])
         self.assertEqual([s[1]["priority"] for s in self.send.sent], [5, 4, 3])
 
     def test_stops_after_three_failures_and_probes_every_ten_minutes(self):
@@ -253,7 +253,7 @@ class Sending(Base):
 
     def test_more_than_five_pending_become_one_summary(self):
         n = self.started()
-        evs = [ev(f"question:{i}", 5 if i == 0 else 3) for i in range(3)] + [ev(f"failed:{i}", 4, "failed") for i in range(4)]
+        evs = [ev(f"question:{i}", 5 if i == 0 else 3) for i in range(3)] + [ev(f"failed:{i}", 4) for i in range(4)]
         n.observe(evs)
         self.assertEqual(len(self.send.sent), 1)
         body = self.send.sent[0][1]

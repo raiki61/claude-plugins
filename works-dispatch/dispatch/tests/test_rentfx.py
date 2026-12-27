@@ -239,13 +239,13 @@ class Compact(unittest.TestCase):
                 said(T0 + 30, "続き"), req(T0 + 30, "c", read=20000, w1=100)]
         sess = renttalk.Session("s1", renttalk.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
-        sess.compacts(out, 168000, 5000, 1001, 5000)
+        sess.compacts(out, renttalk.Baseline(168000, 5000, 1001, 5000))
         # 区切りの compact は、基準の文脈 161000 が COMPACT_FLOOR 以上なので基準でも打つ（差に数えない）
         self.assertEqual((out["shared"], out["count"]["cut"], out["base_auto"]), (1, 0, 0))
         rows[3] = hook(T0 + 11, "（待ちの間に、" + renttalk.JUDGED_MARK + "。）", "SessionStart:compact")
         sess = renttalk.Session("s1", renttalk.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
-        sess.compacts(out, 168000, 5000, 1001, 5000)
+        sess.compacts(out, renttalk.Baseline(168000, 5000, 1001, 5000))
         self.assertEqual((out["count"]["judged"], out["base_auto"]), (1, 1))
         # 縮めた後の最初の要求で、基準は 161000 + ターンの分 1001 = 162001。次の要求で 20001 + 150000 が線 168000 に着く
         self.assertAlmostEqual(out["base_summary"], (20001 + 150000) * 2e-7 + 5000 * 2e-5)
@@ -275,15 +275,15 @@ class PartCommands(unittest.TestCase):
     def test_the_real_part_keeps_outcomes_once_and_reads_them_back(self):
         # リポジトリの隣の部品を本当に起動する。記録は一時のファイルに書かせる
         env = dict(os.environ, RENT_OR_BUY_RECORD=os.path.join(scratch(), "d.jsonl"))
-        got, why = rentx.prices("claude-opus-5-5", env=env)
+        got, why = rentx.prices("claude-opus-5-5", launch=rentx.Launch(env=env))
         self.assertIsNone(why)
         self.assertEqual(set(got["rates"]), set(RATES))
         item = {"key": "s1/0000abcd", "paid": 0.1, "alternative": None}
-        self.assertEqual(rentx.outcome([item], env=env), ({"recorded": 1, "duplicates": 0}, None))
-        self.assertEqual(rentx.outcome([item], env=env), ({"recorded": 0, "duplicates": 1}, None))
-        rows, why = rentx.records(since="2000-01-01T00:00:00Z", env=env)
+        self.assertEqual(rentx.outcome([item], launch=rentx.Launch(env=env)), ({"recorded": 1, "duplicates": 0}, None))
+        self.assertEqual(rentx.outcome([item], launch=rentx.Launch(env=env)), ({"recorded": 0, "duplicates": 1}, None))
+        rows, why = rentx.records(since="2000-01-01T00:00:00Z", launch=rentx.Launch(env=env))
         self.assertEqual(([r["scene"] for r in rows], why), (["outcome"], None))
-        got, why = rentx.outcome([{"key": "", "paid": 0}], env=env)
+        got, why = rentx.outcome([{"key": "", "paid": 0}], launch=rentx.Launch(env=env))
         self.assertIsNone(got)
         self.assertIn("終了コード 2", why)
 

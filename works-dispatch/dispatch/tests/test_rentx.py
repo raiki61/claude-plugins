@@ -38,7 +38,7 @@ class Locate(unittest.TestCase):
     def test_outside_the_cache_and_without_a_checkout_it_is_missing(self):
         here = pathlib.Path(scratch()) / "works-dispatch" / "dispatch" / "rentx.py"
         self.assertIsNone(rentx.locate(here))
-        self.assertEqual(rentx.ask("keepalive", {}, here=here), (None, "借りるか買うかの部品（rent-or-buy）が入っていない"))
+        self.assertEqual(rentx.ask("keepalive", {}, launch=rentx.Launch(here=here)), (None, "借りるか買うかの部品（rent-or-buy）が入っていない"))
 
     def test_check_notes_a_missing_part_with_the_install_command(self):
         # 見つからないまま黙って決まった数で動かない（--check に注記を出す）。見つかれば出さない
@@ -71,14 +71,14 @@ class Ask(unittest.TestCase):
 
     def test_it_returns_the_answer_or_a_reason(self):
         seen, runner = self.run_with(json.dumps({"action": "rent", "next_at": "2026-10-24T00:04:00Z"}))
-        got, why = rentx.ask("keepalive", {"spent": 0}, transcript="/t.jsonl", runner=runner)
+        got, why = rentx.ask("keepalive", {"spent": 0}, transcript="/t.jsonl", launch=rentx.Launch(runner=runner))
         self.assertEqual((got["action"], why), ("rent", None))
         self.assertEqual(seen[0][0][2:], ["keepalive", "--transcript", "/t.jsonl"])
         self.assertEqual(json.loads(seen[0][1]), {"spent": 0})
         for out, code, head in (("x", 0, "出力が JSON でない"), ("[]", 0, "出力が表でない"),
                                 (json.dumps({"error": "bad_input", "why": "w"}), 2, "答えなかった（終了コード 2"),
                                 (json.dumps({"action": "wait"}), 0, "action が rent・buy のどちらでもない")):
-            got, why = rentx.ask("compact", {}, runner=self.run_with(out, code)[1])
+            got, why = rentx.ask("compact", {}, launch=rentx.Launch(runner=self.run_with(out, code)[1]))
             self.assertIsNone(got)
             self.assertIn(head, why)
 
