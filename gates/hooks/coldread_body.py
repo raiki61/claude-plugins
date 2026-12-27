@@ -99,10 +99,11 @@ def analyze(command, cwd=None, prepared=None, depth=0):
     out = Analysis(True)
     out.runs = [(c.args, c.redirects) for c in cmds] + hidden
     source = _Source(files, heredoc_bodies, live, live_var)
-    if not all(_read_command(out, source, cmds, k) for k in range(len(cmds))):
-        # find の式を読み切れず、後ろの gh が -exec の中かも決まらない。引用は閉じているので、止める文に訳を書く(前は
-        # `find . -exec cat {} && gh …` を「引用が閉じていない等」で止め、どこを直せばよいか分からなかった)
-        return Analysis(False, why=FIND_OPEN_WHY)
+    for k in range(len(cmds)):
+        if not _read_command(out, source, cmds, k):
+            # find の式を読み切れず、後ろの gh が -exec の中かも決まらない。引用は閉じているので、止める文に訳を書く(前は
+            # `find . -exec cat {} && gh …` を「引用が閉じていない等」で止め、どこを直せばよいか分からなかった)
+            return Analysis(False, why=FIND_OPEN_WHY)
     _add_inner(out, cmds, inner)
     return out
 

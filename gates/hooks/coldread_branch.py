@@ -178,19 +178,19 @@ def branch_check(argv):
         if got is None:
             raise _Unusable("%s との分かれ目が取れない(--base <メインブランチの ref> で渡す)" % base)
         mb, docs = got
-        key, tip, branch = _branch_where(root, mb)
+        where, tip, branch = _branch_where(root, mb)
     except (_Unusable, WhereError) as exc:
         print("coldread branch-check: %s" % exc)
         return 2
     READER_SOURCE.update(reader_source(cwd=root, branch=branch))
-    picked, unread = _branch_picked(root, mb, docs, key, tip, fixer)
+    picked, unread = _branch_picked(root, mb, docs, where, tip, fixer)
     result = _branch_read(picked)
     # ターンの終わりの読みと重ねない。覚えるのは読み終えた文書だけ(読み手が落ちた文書を覚えると、ターンの終わりの読みも
     # 読んだ物として飛ばし、どこでも読まれない。_read_claimed が読めなかった物を _forget するのと同じ)
     _remember([hashlib.sha256(doc.text.encode("utf-8")).hexdigest() for doc in picked if doc.rel not in result.failed])
     head = "coldread が、メインブランチに入れる前にブランチの文書を読んだ指摘(分かれ目 %s)。" % mb[:8]
-    full = _write_findings("branch", "\n\n".join((head, *result.notes))) if result.notes else None
-    _branch_report(len(picked), result, unread, full)
+    findings = _write_findings("branch", "\n\n".join((head, *result.notes))) if result.notes else None
+    _branch_report(len(picked), result, unread, findings)
     return 1 if result.stuck or result.down or unread else 0
 
 

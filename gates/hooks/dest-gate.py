@@ -274,16 +274,24 @@ def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
         return _api_dest(sub, explicit, cwd, here_unknown)
     if kind == "gist":
         return {"gist"} | explicit
+    if repos:
+        return explicit
     # サブコマンドを読めない(`gh api --知らない旗 …`)なら、URL がどの位置かも決まらず、宛先は -R でしか決まらない。
     # 走る場所の repo に倒さない(前は倒していて、`gh api --bogus repos/外/x/… -f body=…` を走る場所の repo と取り違えて通していた)
-    if repos or sub is None:
-        return explicit if repos else None
-    # URL が投稿先を選ぶ位置(サブコマンドの後の最初の位置引数)に在れば、それが宛先。旗の後ろの URL(`--approve <URL>`)は
-    # 旗の値か投稿先かを決めきれないので、URL の repo と、-R の無いときの宛先の両方を宛先になりうると見る
+    if sub is None:
+        return None
+    return _url_dest(urls, selector, cwd, here_unknown)
+
+
+def _url_dest(urls, selector, cwd, here_unknown):
+    """-R の無い投稿の宛先になりうる repo の集合。urls は引数の URL の repo、selector はサブコマンドの後の最初の位置引数。
+
+    URL が投稿先を選ぶ位置(selector)に在れば、それが宛先。旗の後ろの URL(`--approve <URL>`)は旗の値か投稿先かを決めきれない
+    ので、URL の repo と、宛先を書かないときの宛先の両方を宛先になりうると見る。"""
     if urls and selector and ITEM_URL_RE.match(selector):
-        return explicit
+        return urls
     here = _default_repo(cwd, here_unknown)
-    return None if here is None else explicit | {here}
+    return None if here is None else urls | {here}
 
 
 def _default_repo(cwd, here_unknown):

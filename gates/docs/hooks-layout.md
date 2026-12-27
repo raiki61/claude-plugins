@@ -68,7 +68,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_ghargs`: gh の引数列の表と読み（旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・gh api の宛先のパス）。
 - `coldread_classify`: 投稿の判定の口。`classify` の 1 回の読みは `_GhArgs` で、段（読みに進むかの判定・旗・位置引数・graphql）ごとのメソッドに分けた。
 - `coldread_bodyenv`・`coldread_bodywriters`・`coldread_bodyfiles`: gh が読む本文ファイルと変数の静的な解き（`BodyFiles`）。本文ファイルを同じコマンドの中で書く物の見分けは、mixin の `FileWriters`（`coldread_bodywriters`）に分けた。
-- `coldread_body`: コマンドの解析（`analyze`。単純コマンドごとの段 `_calls_in`・`_read_calls`・`_note_miss` と置換の中の足し `_add_inner`）と、置換の中の読み。
+- `coldread_body`: コマンドの解析（`analyze`。単純コマンドごとの段 `_read_command`（`_calls_in`・`_read_calls`・`_note_miss`）と置換の中の足し `_add_inner`）と、置換の中の読み。
 
 ### ローカルの文書の初見読み（coldread_doc_* と coldread_docs）
 
@@ -126,7 +126,7 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 - 寄せた: CI で Claude Code を入れる手順（3 回まで入れ直す）は `test.yml` と `claude-latest.yml` に同じ 12 行が在ったので、`.github/actions/install-claude` にした（[tests/layout.md](../../tests/layout.md)）。
 - 寄せなかった: `coldread_docs._read_all` と `coldread_branch._branch_read` の並べて読む形。どちらも `ThreadPoolExecutor` の数行で、片方は読み終えた物から読みかけに印を付け、片方は覚えた判定を使うので、共有の関数にすると引数で振る舞いを切り替えるだけになる。
 - 寄せなかった: `dest-gate.py` の `GIT_VALUE_OPTS` と `coldread_doc_writes.GIT_VALUE_OPTS`（値を次の語に取る git の旗）。dest-gate は coldread-gate.py を要るときだけ読み込む（毎回は読まない）ので、coldread の部品から import すると起動が重くなる。
-- 寄せなかった（タスク 19c87d）: `coldread_reader.settings_redirected` の settings.json の読み。無いとき（読み替えていない＝False）と読めないとき（分からない＝None）で返す値を分けるので、両方を None にする `read_dict` では足りない。`direct_accounts` の TOML の読みも、読む形が違う。
+- 寄せなかった（タスク 19c87d）: `coldread_reader.settings_redirected` の settings.json の読み。無いとき（読み替えていない＝False）と読めないとき（分からない＝None）で返す値を分けるので、両方を None にする `read_dict` では足りない。`direct_accounts` の TOML の読み（`_dispatch_config`）も、読む形が違う。
 - 寄せなかった（タスク 19c87d）: 記録を `.1` に替える形は `coldread_lib.rotate` と `gate_shell.keep_traceback` に在るが、後者は coldread の部品を読めずに落ちたときも traceback を残すため、`vendor.claude_auth` のほかを読まない（ロックも取らない）。
 - 寄せなかった（タスク 19c87d）: フックの入力（標準入力の JSON）の読み。入口ごとに 1 行の `json.load(sys.stdin)` で、読めないときの倒し方（記録だけして通す・止める・止めた記録を書いて止める）が口ごとに違う。`coldread_postround.save_round` の書き出しは本文を持つので本人だけが読める権限で作り、`coldread_doc_base._keep_base` は先に書いた版を残すために在れば書かない（`open` の `x`）ので、`replace_text` にしない。
 - 寄せなかった: 帳面（JSON の行）の読み書きは `coldread_doc_state._ledger`・`_note` と `coldread_log` に似た形が在るが、前者は古い行を時刻で捨て、後者は大きさで `.1` に替えるので、捨て方が違う。
