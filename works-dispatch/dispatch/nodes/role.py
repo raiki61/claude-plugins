@@ -72,7 +72,9 @@ from_session・from_company・to_company・to・role・side〔from か to。ど�
 プラグインのフック role_hook.py が context と env_line を呼ぶ。
 """
 
+import dataclasses
 import shlex
+import typing
 
 import gitx
 
@@ -277,15 +279,26 @@ def gh_user(repo_user, shape):
     return repo_user or company, None
 
 
-def context(role_name, role, company, duty=None, head_office=False, lifecycle=None, shared=None):
-    """フックが部署の会話の指示に足す文。会社と役の 1 行に、受け持ち（duty。部署の名前と同じ name の受ける仕事 [[skills]] の項目が
+@dataclasses.dataclass(frozen=True)
+class Membership:
+    """会話の所属: 会社の名前（company）・受け持ち（duty。部署の名前と同じ name の [[skills]] の項目。無ければ None）・本社の窓口か
+    （head_office）・寿命（lifecycle。属性 company.lifecycle）。"""
+    company: str
+    duty: typing.Optional[dict] = None
+    head_office: bool = False
+    lifecycle: typing.Optional[str] = None
+
+
+def context(role_name, role, member, shared=None):
+    """フックが部署の会話の指示に足す文。member は会話の所属（Membership）。会社と役の 1 行に、受け持ち（duty。部署の名前と同じ name の受ける仕事 [[skills]] の項目が
     有れば）と、会社の共通の本文（shared。会社の形の shared_instructions。部署の会話だけ）と、役の本文（会社の形に役の項目と本文が
     有れば）を続ける。受け持ちを足すのは、役を 1 つ（担当）にして、受け持ちごとの
     中身を部署の名前で引くため。head_office は代表の clone（--desk で名付けた窓口）の会話で、部署ではないので部署と書かない。"""
-    head = f"この会話は会社「{company}」の{'本社の会話' if head_office else '部署'}で、役は「{role_name}」。"
+    duty, head_office = member.duty, member.head_office
+    head = f"この会話は会社「{member.company}」の{'本社の会話' if head_office else '部署'}で、役は「{role_name}」。"
     if duty and duty.get("description"):
         head += f"受け持ちは「{duty['name']}」（{duty['description']}）。"
-    if asked(duty) and not head_office and lifecycle != gitx.PERSISTENT:
+    if asked(duty) and not head_office and member.lifecycle != gitx.PERSISTENT:
         head += LIFETIME_LINES[duty["lifetime"]]
     return (head + (f"\n{shared}" if shared and not head_office else "")
             + (f"\n{role['instructions']}" if role and role["instructions"] else ""))

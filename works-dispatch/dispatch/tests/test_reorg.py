@@ -480,9 +480,10 @@ class FormerNames(unittest.TestCase):
 
 class Duty(unittest.TestCase):
     def test_the_hook_adds_the_duty_whose_name_is_the_department_name(self):
-        text = role.context("担当", {"instructions": "預かる。"}, "c", {"name": "割り振り", "description": "works-dispatch の直し"})
+        text = role.context("担当", {"instructions": "預かる。"},
+                            role.Membership("c", {"name": "割り振り", "description": "works-dispatch の直し"}))
         self.assertEqual(text, "この会話は会社「c」の部署で、役は「担当」。受け持ちは「割り振り」（works-dispatch の直し）。\n預かる。")
-        self.assertEqual(role.context("作業", None, "c"), "この会話は会社「c」の部署で、役は「作業」。")
+        self.assertEqual(role.context("作業", None, role.Membership("c")), "この会話は会社「c」の部署で、役は「作業」。")
 
 
 if __name__ == "__main__":

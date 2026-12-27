@@ -51,7 +51,7 @@ class Hook(unittest.TestCase):
         """role_hook.text_for が名前の無い部署と窓口に足すはずの文。頭の文と本文は role.context が組み（文そのものは Shape が見る）、
         末尾は OTHER。会社の名前は SHAPE の name。"""
         got = roleload.load(write(f"{scratch()}/c.toml", shape))
-        return role.context(role_name, got["roles"].get(role_name), "試しの会社", head_office=head_office, shared=got["shared"]) + OTHER
+        return role.context(role_name, got["roles"].get(role_name), role.Membership("試しの会社", head_office=head_office), shared=got["shared"]) + OTHER
 
     def test_clear_compact_and_resume_rewrite_the_department_session_and_keep_the_job(self):
         # /clear で会話の id が変わる。古い id のままだと --ask が動き出しを見られず、Stop フックが部署の会話を見分けなかった。
@@ -239,7 +239,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(role_hook.text_for(self.place, self.env), self.want("出荷役"))
         provision.mark(self.place, self.src, {"role": "無い役"}, self.g)   # 会社の形に無い役は、頭の文だけ
         self.assertEqual(role_hook.text_for(self.place, self.env), self.want("無い役"))
-        self.assertEqual(self.want("無い役"), role.context("無い役", None, "試しの会社") + OTHER)
+        self.assertEqual(self.want("無い役"), role.context("無い役", None, role.Membership("試しの会社")) + OTHER)
 
     def test_shape_beside_the_departments_own_config_is_read(self):
         other = pathlib.Path(scratch()) / "mine.toml"

@@ -163,17 +163,17 @@ deliver_check = ""
                          ["export", "GH_TOKEN=$(gh auth token --user 'a b' || echo gh-user-not-logged-in)"])
 
     def test_context_is_one_line_when_the_role_has_no_text(self):
-        self.assertEqual(role.context("調べ役", {"instructions": "短く"}, "会社"), "この会話は会社「会社」の部署で、役は「調べ役」。\n短く")
-        self.assertEqual(role.context("x", None, "会社"), "この会話は会社「会社」の部署で、役は「x」。")
+        self.assertEqual(role.context("調べ役", {"instructions": "短く"}, role.Membership("会社")), "この会話は会社「会社」の部署で、役は「調べ役」。\n短く")
+        self.assertEqual(role.context("x", None, role.Membership("会社")), "この会話は会社「会社」の部署で、役は「x」。")
 
     def test_shared_text_goes_before_every_role_text_but_not_to_the_head_office(self):
         # 役をまたぐ会社の決まりを、役ごとに写さず 1 か所に書く（works-factory の会社で 6 つの役に同じ文を写した。タスク番号 6ea42d）
         shape = roleload.load(write(f"{self.d}/c.toml", 'shared_instructions = """\n試験は触った所だけ。\n"""\n' + SHAPE))
         self.assertEqual((shape["problems"], shape["shared"]), ([], "試験は触った所だけ。"))
-        self.assertEqual(role.context("調べ役", shape["roles"]["調べ役"], "会社", shared=shape["shared"]),
+        self.assertEqual(role.context("調べ役", shape["roles"]["調べ役"], role.Membership("会社"), shared=shape["shared"]),
                          "この会話は会社「会社」の部署で、役は「調べ役」。\n試験は触った所だけ。\n結論と原典の一句を返す。")
-        self.assertEqual(role.context("x", None, "会社", shared=shape["shared"]), "この会話は会社「会社」の部署で、役は「x」。\n試験は触った所だけ。")
-        self.assertEqual(role.context("窓口", None, "会社", head_office=True, shared=shape["shared"]),
+        self.assertEqual(role.context("x", None, role.Membership("会社"), shared=shape["shared"]), "この会話は会社「会社」の部署で、役は「x」。\n試験は触った所だけ。")
+        self.assertEqual(role.context("窓口", None, role.Membership("会社", head_office=True), shared=shape["shared"]),
                          "この会話は会社「会社」の本社の会話で、役は「窓口」。")
         bad = roleload.load(write(f"{self.d}/d.toml", "shared_instructions = 1\n" + SHAPE))
         self.assertIsNone(bad["shared"])
