@@ -1,9 +1,9 @@
 """coldread-gate.py の部品: コマンドの頭の見分けと gh の呼び出しの見つけ方。前に付く env・sudo・xargs などを越えたコマンドの名前(command_start)・
-gh と works-dispatch の送るコマンドの呼び出し(gh_calls・dispatch_args)・find -exec の式(glued_find)・cd の見分け。"""
+gh と works-dispatch の送るコマンドの呼び出し(gh_calls・dispatch_args)・find の式の閉じ忘れ(find_left_open)・引数をシェルに渡すコマンド(rejoined)・cd の見分け。"""
 import re
 
 from coldread_lex import HEREDOC_MARK_RE
-from coldread_shell import Word
+from coldread_shell import Operator, ops_only, Simple, split_commands, Word
 
 
 # 後ろの語を走らせるコマンドとして取る前置。名前はパスの最後(/usr/bin/env)で見る。nice・sudo などを入れていなかった頃は、
@@ -327,7 +327,6 @@ def gh_calls(tokens):
     xargs・parallel の後ろの gh と、find の -exec・-execdir・-ok・-okdir の後ろの gh も呼び出しと見る(前は見えず素通しだった)。
     足す語の所には印(FED_MARK)を置く: xargs・parallel は後ろに足す語の印を末尾に、find は {} の所に。find は -exec ごとに
     1 件で、全部の -exec を見る(前は最初の gh で返し、`-exec gh pr view 1 {} + -exec gh pr comment …` の後ろの gh を見落とした)。
-    find の引数は、式の \\( \\) と -exec の閉じの \\; で割れた後ろのコマンドを繋ぎ直した物(glued_find)を渡す。
     gh より前の語には、find より前の前置・-exec の語・-exec の後ろの前置を並べる(moves_dir が走る場所を見る)。
     コマンド名の位置の展開だけの語(`$(true) gh …`)は越え、gh より前の語に OpaqueHead として置く(command_start)。"""
     skipped = []
@@ -370,71 +369,47 @@ def _find_exec_calls(tokens, i):
 FIND_OPEN_WHY = "find の -exec か括弧が閉じていない"
 
 
-class _FindGlue:
-    """glued_find の 1 回の読み。繋いだ引数(args)・開いた式の括弧の数(open_)・-exec が閉じたか(closed)・次の語が -name などの
-    値か(value)を持つ。"""
-
-    def __init__(self):
-        self.args, self.open_, self.closed, self.value = [], 0, True, False
-
-    def add(self, words):
-        """語を繋ぐ。足した語だけを見る(繋ぐたびに全体を読み直さない)。"""
-        for w in words:
-            if self.value:
-                self.value = False   # -name などの値の語(`-name -exec` の -exec も値)
-            elif w in FIND_EXEC:
-                self.closed = False
-            elif w == ";" or (w == "+" and self.args[-1:] == ["{}"]):   # find は `{} +` の + でだけ閉じる(`-exec echo + \;`)
-                self.closed = True
-            elif self.closed and FIND_VALUE_RE.fullmatch(w):
-                self.value = True
-            self.args.append(w)
-
-    def read_op(self, op, cmds, k, m):
-        """m 番目のコマンドの前の区切り op を読む。繋ぎを止めるなら glued_find の答え (引数, 繋ぎ切れたか)、続けるなら None。"""
-        # 字句解析は引用した区切りの字(`')'`・`';'`)を本物の区切りと同じ語にするので、find が語として読む所の区切りは語として
-        # 繋ぐ: -name などの値の所と、-exec の中の括弧(find は読まず、走らせるコマンドの引数になる)。前は
-        # `find d -name ')' -exec gh …`・`find d -exec grep -q ')' {} \; -exec gh …` の ) をサブシェルの閉じと読んで繋ぎを止め、gh を
-        # 見落とした
-        if self.value or (not self.closed and op in ("(", ")")):
-            self.add([op])
-        elif op == ";" and not self.closed:
-            self.add([";"])
-        elif op in ("(", ")"):
-            self.open_ += 1 if op == "(" else -1
-            if self.open_ < 0:
-                if cmds[k].depth > 0:
-                    return self.args, True
-                # 深さが 0 より上でない find の後ろには閉じるサブシェルが無いので、引用した ) の語として繋ぐ
-                self.open_ = 0
-            self.args.append(op)
-        else:
-            stuck = self.open_ > 0 or not self.closed
-            return self.args, not (stuck and any(GH_WORD_RE.search(" ".join(c.args)) for c in cmds[m:]))
-        return None
+def find_left_open(cmds, k):
+    """k 番目のコマンド(find)が、式の括弧か -exec を開いたまま、後ろのコマンドとの区切りで終わるか。find は構文の誤りで止まるので、
+    書いた人は区切りの後ろまでを find の引数のつもりで書いた見込みがある。呼び元は、後ろに見張る語(gh・探すツール)が在れば止める。
+    区切りが ; なら、-exec は閉じたつもりと見る(`\\;` の \\ の書き忘れ。後ろは別のコマンドとして読む)。"""
+    if k + 1 == len(cmds):
+        return False
+    args = cmds[k].args
+    opened, in_exec, value = 0, False, False   # value は、次の語が -name などの値か(`-name -exec` の -exec も値)
+    for i, w in enumerate(args):
+        if value:
+            value = False
+        elif w in FIND_EXEC:
+            in_exec = True
+        elif w == ";" or (w == "+" and args[i - 1] == "{}"):   # find は `{} +` の + でだけ閉じる(`-exec echo + \\;`)
+            in_exec = False
+        elif not in_exec:   # -exec の中の括弧は、走らせるコマンドの引数
+            value = bool(FIND_VALUE_RE.fullmatch(w))
+            opened = max(opened + (w == "(") - (w == ")"), 0)
+    sep = next((op for op, _ in cmds[k + 1].ops if op not in "()"), "")
+    return opened > 0 or (in_exec and sep != ";")
 
 
-def glued_find(cmds, k):
-    r"""k 番目のコマンド(find)の引数と、繋ぎ切れたか。式の \( \) と -exec の後ろの \; はトークン化で区切りと読まれ、後ろが別の
-    コマンドに割れるので、括弧と、開いた -exec の後の ; だけで続くコマンドを繋ぎ直す。区切りは 1 つずつ読む(`\; \)`・`\; \(`
-    のように閉じの ; と括弧が並んでも繋ぐ)。-name などの値の所の区切りの字と -exec の中の括弧は語として繋ぐ。閉じる括弧が開いた数を
-    超えたら、find がサブシェルの中に在れば(本物のサブシェルの閉じ)そこで止め、無ければ(引用した ) の語)繋ぐ。前は割れた後ろを
-    見ず、`find . -exec true \; -exec gh …`・`find . \( -name a \) -exec gh …` の gh を見落とし、その直しの後も、閉じの ; と括弧の
-    並ぶ `find . \( -exec true \; \) -exec gh …`・`find . -exec true \; \( -exec gh … \; \)` の gh を見落とした。式の括弧か
-    -exec が開いたまま、ほかの区切りで止まったら(読み切れない)、後ろに gh の語が在れば繋ぎ切れなかったと返す(呼び元は止める)。
-    探す範囲のゲート(search-gate.py の glued_find_args)と同じ読み方。本物の区切りを繋いでも、繋いだ後ろのコマンドは別にも読むので、
-    見落としは増えない。"""
-    glue = _FindGlue()
-    glue.add(cmds[k].args)
-    for m in range(k + 1, len(cmds)):
-        for op, _ in cmds[m].ops:
-            done = glue.read_op(op, cmds, k, m)
-            if done is not None:
-                return done
-        if not cmds[m].ops:
-            break
-        glue.add(cmds[m].args)
-    return glue.args, True
+# 引数を空白でつないでシェルに渡す(ssh は渡し先のシェルに)コマンド。引用した区切り(`parallel cd {} '&&' gh …`)も、そのシェルでは区切り
+SHELL_JOINERS = {"eval", "parallel", "ssh", "watch"}
+
+
+def rejoined(cmds):
+    """単純コマンドの列のうち、SHELL_JOINERS のコマンドを、引数の中の区切りの字だけの語で割り直した列。字句解析はその語を字のままの
+    引数と読む(1 度目のシェルの読みではそのとおり)ので、割らないと、後ろの gh を引数と見て通す。"""
+    out = []
+    for c in cmds:
+        at = command_start(c.args) if any(map(ops_only, c.args)) else len(c.args)
+        if at == len(c.args) or _base(c.args[at]) not in SHELL_JOINERS:
+            out.append(c)
+            continue
+        before, redirects = c.ops, c.redirects   # 前の区切りとリダイレクトは、割った頭のコマンドに付ける
+        for part in split_commands([Operator(a) if ops_only(a) else a for a in c.args]):
+            ops = before + [(op, depth + c.depth) for op, depth in part.ops]
+            out.append(Simple(part.args, redirects + part.redirects, ops, part.depth + c.depth))
+            before, redirects = [], []
+    return out
 
 
 def dispatch_args(tokens):

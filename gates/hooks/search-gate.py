@@ -46,7 +46,7 @@ from searchgate_limits import READ_COST, READS_MAX, SPENT  # noqa: E402
 from searchgate_paths import WIDE_TEXT, Hit, check_path, glob_root, is_abs, resolve  # noqa: E402
 from searchgate_text import _filled_copy, substitutions, without_quoted_bodies, word_substitutions  # noqa: E402
 from searchgate_tools import (  # noqa: E402
-    FD, FD_PLACEHOLDER_RE, FIND, SHELLS, command_words, fd_split, find_execs, glued_find_args, has_search_word, parallel_lines,
+    FD, FD_PLACEHOLDER_RE, FIND, SHELLS, command_words, fd_split, find_execs, has_search_word, parallel_lines,
     parallel_words, shell_script, shell_stdin, starts_of, stdin_scripts)
 from searchgate_scope import scope_class  # noqa: E402
 
@@ -149,7 +149,7 @@ def _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks):
     at = cr.command_start(c.args)
     heres = files.at(k, c.args[:at]).cwds_here()
     places.update(dict.fromkeys(heres))
-    if any("`" in a for a in c.args):
+    if any("`" in cr.expanded_text(a)[1] for a in c.args):
         ticks.update(dict.fromkeys(heres))
     written = _written_substitutions(cr, c, bodies)
     seen.update(inner for inner, _ in written)
@@ -174,7 +174,7 @@ def _written_substitutions(cr, c, bodies):
     # (前は同じコマンドの代入を見ず、起点の $D を解けずに通していた)。そこで、2 つ目からの代入の語には、語の番号を添える。
     # 頭に並んだ代入の語(`D=/ x=$(rg foo $D) true` の x=…)も同じ(前は代入だけのコマンドでしか前の語を見ず、通していた)
     lead = next((i for i, a in enumerate(c.args) if not cr.ENV_PREFIX_RE.match(a)), len(c.args))
-    out = [(x, i if 0 < i < lead else None) for i, a in enumerate(c.args) for x in word_substitutions(a)]
+    out = [(x, i if 0 < i < lead else None) for i, a in enumerate(c.args) for x in word_substitutions(cr, a)]
     out += [(x, None) for _, d in c.redirects for x in getattr(d, "subs", ())]
     # 区切りを引用しないヒアドキュメントの本文の $( … ) と ` … ` は、どのコマンドの本文でも、そのコマンドの場所で走る
     # (前は本文をシェルに渡すときだけ読み、`cat <<EOF > out.txt` の次の行の `$(find / …)` を通していた)。
@@ -198,22 +198,24 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
         for script in _scripts(cr, cmds, k, name, words, bodies):
             check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
         return
-    args = _tool_args(cmds, k, name, words, hops)
+    args = _tool_args(cr, cmds, k, name, words, hops)
     _check_runs(cr, files, name, args, here, depth)
     piped = any(op == "|" for op, _ in c.ops)
     for start in starts_of(name, args, piped, hops):
         check_path(name, files.var(start) if "$" in start else start, here)
 
 
-def _tool_args(cmds, k, name, words, hops):
-    """k 番目のコマンドが走らせるツール name(words[0])の引数。find は割れた式を繋ぎ直し、parallel は ::: の後ろの値を足す。"""
-    args = glued_find_args(cmds, k)[len(cmds[k].args) - len(words) + 1:] if name in FIND else words[1:]
-    return parallel_words(args) if hops == "parallel" else args
+def _tool_args(cr, cmds, k, name, words, hops):
+    """k 番目のコマンドが走らせるツール name(words[0])の引数。parallel は ::: の後ろの値を足す。find の式の括弧か -exec が開いたまま
+    区切りが来て、後ろに探すツールの語が在れば ValueError を投げる(投稿の前のゲートと同じく、後ろまで find の引数のつもりと見る)。"""
+    if name in FIND and cr.find_left_open(cmds, k) and any(has_search_word(" ".join(c.args)) for c in cmds[k + 1:]):
+        raise ValueError("find の式の括弧か -exec が開いたまま区切りが来て、find の引数を読み切れない")
+    return parallel_words(words[1:]) if hops == "parallel" else words[1:]
 
 
 def _check_parallel_lines(cr, files, words, here, depth):
     """parallel の後ろのコマンド words を、::: の値を足した行ごとに見る。行に読めたら真(check_simple はそこで終わる)。"""
-    lines = parallel_lines(words)
+    lines = parallel_lines(cr, words)
     if lines is not None:
         for line in lines:
             check_command(cr, line, here, depth + 1, files)

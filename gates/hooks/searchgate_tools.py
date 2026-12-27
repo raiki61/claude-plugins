@@ -167,7 +167,7 @@ def _find_flags_end(args, starts):
 
 def exec_end(args, i):
     r"""args[i] の -exec などを閉じる語(; か、{} の直後の +)の位置。閉じが無ければ len(args)。+ は {} の直後でだけ閉じる
-    (前は + の語で閉じたと見て、`find . -exec rg + -newer / \;` の / を見落とした。glued_find_args と同じ読み方)。"""
+    (前は + の語で閉じたと見て、`find . -exec rg + -newer / \;` の / を見落とした)。"""
     j = i + 1
     while j < len(args) and not (args[j] == ";" or (args[j] == "+" and args[j - 1] == "{}")):
         j += 1
@@ -326,61 +326,6 @@ def command_words(cr, words):
     return words, hops
 
 
-def glued_find_args(cmds, k):
-    r"""find の引数。式の \( \) と -exec の後ろの \; はトークン化で区切りと読まれ、後ろが別のコマンドに割れるので、
-    括弧と、開いた -exec の後の ; だけで続くコマンドを繋ぎ直す。区切りは 1 つずつ読む(`\; \)`・`\; \(` のように閉じの ; と
-    括弧が並んでも繋ぐ。前は区切りの組で見て、`find . \( -name a -exec true \; \) -exec rg x / \;`・
-    `find . -exec true \; \( -exec rg x / \; \)` の rg を見落とした)。-exec は `{} +` の + か ; でだけ閉じる(前は + の語で閉じたと見て、
-    `find . -exec echo + \; -exec rg x / \;` の rg を見落とした)。閉じる括弧が開いた数を超えたら、find を囲むサブシェルが在れば
-    (本物のサブシェルの閉じ)そこで止め、無ければ引用符で囲んだ字と見て繋ぐ(前はどちらも止め、`find fd -name ')' -exec rg x / \;`
-    の rg を見落とした)。式の括弧か -exec が開いたまま、ほかの区切りで止まったら(読み切れない)、後ろに探すツールの語が在れば止める
-    (投稿の前のゲート〔coldread-gate.py の glued_find〕と同じ読み方)。"""
-    glue = _FindArgs(cmds[k].depth > 0)
-    glue.add(cmds[k].args)
-    for m in range(k + 1, len(cmds)):
-        if not all(glue.take_op(op) for op, _ in cmds[m].ops):
-            if glue.stuck and any(WORD_RE.search(" ".join(c.args)) for c in cmds[m:]):
-                raise ValueError("find の式の括弧か -exec が開いたまま区切りが来て、find の引数を読み切れない")
-            break
-        if not cmds[m].ops:
-            break
-        glue.add(cmds[m].args)
-    return glue.args
-
-
-class _FindArgs:
-    """glued_find_args の 1 回の読み。繋いだ引数(args)・開いた式の括弧の数(open_)・-exec が閉じたか(closed)・式の途中で
-    止まったか(stuck)を持つ。in_subshell は、find を囲むサブシェルが在るか。"""
-
-    def __init__(self, in_subshell):
-        self.args, self.open_, self.closed, self.stuck = [], 0, True, False
-        self.in_subshell = in_subshell
-
-    def add(self, words):
-        """語を繋ぐ。足した語だけを見る(繋ぐたびに全体を読み直さない)。"""
-        for w in words:
-            if w in FIND_EXEC:
-                self.closed = False
-            elif w == ";" or (w == "+" and self.args[-1:] == ["{}"]):
-                self.closed = True
-            self.args.append(w)
-
-    def take_op(self, op):
-        """後ろのコマンドの前の区切り op を、式の語として繋ぐ。find の引数がそこで終わるなら偽。"""
-        if op == ";" and not self.closed:
-            self.add([";"])
-            return True
-        if op not in ("(", ")"):
-            self.stuck = self.open_ > 0 or not self.closed
-            return False
-        self.open_ += 1 if op == "(" else -1
-        if self.open_ < 0 and self.in_subshell:
-            return False
-        self.open_ = max(self.open_, 0)   # 囲むサブシェルの無い所の閉じ括弧は、引用符で囲んだ字(`-name ')'`・`\)`)
-        self.args.append(op)
-        return True
-
-
 def shell_stdin(args):
     """bash・sh などが標準入力のスクリプトを走らせるか(-c が無く、スクリプトのファイルを取らないか、-s が在る)。"""
     args = [a for a in args if not re.fullmatch(r"__HEREDOC\d+__", a)]
@@ -435,16 +380,23 @@ def parallel_words(words):
     return cmd + [w for g in groups for w in g]
 
 
-def parallel_lines(words):
+# 語の中の、閉じた置換の頭か ` の組(parallel_lines)
+_SUBSTITUTION_RE = re.compile(r"\$\(|`[^`]*`")
+
+
+def parallel_lines(cr, words):
     """GNU parallel が、後ろのコマンドを 1 語の文字列で渡されたとき(`parallel "rg foo {}" ::: /`)・シェルか eval に渡すとき
-    (`parallel bash -c 'find {} -name x' ::: /`)・コマンドを持たないとき(`parallel ::: "find / -name x"`。値そのものを走らせる)に、
+    (`parallel bash -c 'find {} -name x' ::: /`)・コマンドを持たないとき(`parallel ::: "find / -name x"`。値そのものを走らせる)・引用した区切りか
+    置換を語に持つとき(`parallel cd {} '&&' rg foo ::: /`。parallel は引用を足さずに語をつなぐので、シェルには本物の区切り)に、
     シェルが走らせるコマンドの文字列の列(でなければ None)。parallel は ::: の後ろの値を {} に入れるか後ろに足し、シェルに
     渡して走らせる(前は 1 語のコマンドを名前と読み、どれも通していた)。:::: の後ろ(値を読むファイル)と標準入力の値は
     決まらないので {} のまま残す。値の組は PARALLEL_MAX 個までにし、超えたら値を 1 つずつ入れる。"""
     cmd, groups = _parallel_inputs(words)
-    if not (not cmd or len(cmd) == 1 and re.search(r"\s", cmd[0]) or os.path.basename(cmd[0]) in SHELLS | {"eval"}):
+    to_shell = bool(cmd) and os.path.basename(cmd[0]) in SHELLS | {"eval"}
+    joined = any(cr.ops_only(w) or _SUBSTITUTION_RE.search(w) for w in cmd)
+    if not (not cmd or len(cmd) == 1 and re.search(r"\s", cmd[0]) or to_shell or joined):
         return None
-    template = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
+    template = shlex.join(cmd) if to_shell and len(cmd) > 1 else " ".join(cmd)
     groups = [g for g in groups if g]
     if not groups:
         return [template] if template else []

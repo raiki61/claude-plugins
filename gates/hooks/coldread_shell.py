@@ -15,24 +15,38 @@ from gate_chars import quoted_chars
 LIVE_DOLLAR, LIVE_TICK, HELD_DOLLAR = "", "", ""
 
 
+class Operator(str):
+    """tokenize の、引用の外の区切り 1 つ(;・&&・|・(・> など。shlex は続いた区切りを 1 つにするので `);` も)。引用か \\ の後の同じ字
+    (`')'`・`\\;`)は語で、この型にしない。字だけでは見分けられないので、区切りかは型で見る。"""
+
+
 class Word(str):
     """tokenize の語 1 つ。marked は同じ長さの写しで、展開される $・` だけを LIVE_DOLLAR・LIVE_TICK に替えた物
     (重ねられなければ None)。shlex は引用を落とすので、語の字だけでは '$t'(字のまま)と "$t"(展開)を見分けられない。
     subs は、語に留めた引用の外の $( )・<( ) など(bare_spans)の中身の並びで、rest はそれらを語から抜いた残り(無ければ None)、cuts は
     subs の 1 つずつを抜いた、rest の中の位置の並び。
-    語の字は引用を落とした後なので、語から置換を探し直すと引用の中の ) で閉じたと読み違える(探しのゲートは subs を読む)。"""
+    語の字は引用を落とした後なので、語から置換を探し直すと引用の中の ) で閉じたと読み違える(探しのゲートは subs を読む)。
+    shown は、rest(無ければ語)と同じ長さの写しで、単一引用の中と \\ の後の、字のままの $・` を DEAD に替えた物(無ければ None)。
+    語の中の置換(二重引用の中の $( ) と ` … `)は、ここから探す。marked と違い、どのコマンドでも付く。"""
     marked = None
     subs = ()
     cuts = ()
     rest = None
-    # 引用か \ の後の ( ) だけでできた語(`echo ")"` の `)`・`\(`)。split_commands は演算子の字だけの語を区切りと読むので、括弧の
-    # 区切りに数えるが、シェルは字と読む。tokenize が印を付け、閉じたサブシェルの読み(BodyFiles._closed_before)は印が在れば止める側に倒す
-    quoted_op = False
+    shown = None
 
     def with_subs_of(self, tok):
-        """tok(tokenize の語)の置換の値(subs・cuts・rest)を写した、この語。"""
+        """tok(tokenize の語)の置換の値(subs・cuts・rest・shown)を写した、この語。"""
         self.subs, self.cuts, self.rest = getattr(tok, "subs", ()), getattr(tok, "cuts", ()), getattr(tok, "rest", None)
+        self.shown = getattr(tok, "shown", None)
         return self
+
+
+def expanded_text(word):
+    """語 word の (残りの字, その写しで、字のままの $・` を DEAD に替えた物)。残りの字は、引用の外の置換(subs)を抜いた物。"""
+    rest = getattr(word, "rest", None)
+    rest = str(word) if rest is None else rest
+    shown = getattr(word, "shown", None)
+    return rest, rest if shown is None else shown
 
 
 def mark_words(norm, tokens):
@@ -61,11 +75,17 @@ def mark_words(norm, tokens):
     for tok, m in zip(tokens, marked):
         if m.replace(LIVE_DOLLAR, "$").replace(LIVE_TICK, "`") != tok:
             return tokens
-        w = Word(tok).with_subs_of(tok)
-        w.marked = m
-        w.quoted_op = getattr(tok, "quoted_op", False)
-        words.append(w)
+        words.append(_marked_word(tok, m))
     return words
+
+
+def _marked_word(tok, marked):
+    """tokenize の語 tok に印 marked を重ねた語。区切り(Operator)には印が要らないので、そのまま返す。"""
+    if isinstance(tok, Operator):
+        return tok
+    w = Word(tok).with_subs_of(tok)
+    w.marked = marked
+    return w
 
 
 def _quote_in_substitution(norm, spots, in_dq):
@@ -132,6 +152,9 @@ SUB_OPEN, SUB_CLOSE = "\ue003", "\ue004"
 
 _SUB_SLOT_RE = re.compile(SUB_OPEN + r"(\d+)" + SUB_CLOSE)
 
+# 字のままの $・` を、語の写し(Word.shown)で替える字。展開の頭にも、変数の名前の頭にもならない字にする
+DEAD = "."
+
 _UNMARK = str.maketrans({LIVE_DOLLAR: "$", LIVE_TICK: "`"})
 
 
@@ -142,7 +165,7 @@ def bare_spans(text):
 
 
 def tokenize(text, words=True):
-    """POSIX の引用規則でトークン化する。引用が閉じない等で解析できなければ None。
+    """POSIX の引用規則でトークン化し、語(str か Word)と区切り(Operator)の並びにする。引用が閉じない等で解析できなければ None。
 
     渡すのは prepare() を通した文字列。ここで正規化しないのは、生の文字列を見る検査
     (live_substitutions)と同じ 1 本を共有させるため——ここに隠すと呼び出し側ごとに
@@ -163,14 +186,11 @@ def tokenize(text, words=True):
             parts += [text[at:a], "%s%d%s" % (SUB_OPEN, k, SUB_CLOSE)]
             at = b + 1
         shown = "".join(parts) + text[at:]
-    tokens = _shlex_words(shown)
+    held, back, dead = _hold_quoted(shown)
+    tokens = _shlex_words(held)
     if tokens is None:
         return None
-    if any(_paren_word(t) for t in tokens):
-        tokens = _mark_quoted_ops(shown, tokens)
-    if spans:
-        tokens = [_slot_word(t, text, spans) if SUB_OPEN in t else t for t in tokens]
-    return tokens
+    return [Operator(t) if ops_only(t) else _word(t, text, spans, back, dead) for t in tokens]
 
 
 def _shlex_words(text):
@@ -187,47 +207,48 @@ def _shlex_words(text):
         return None
 
 
-def _paren_word(tok):
-    """語 tok が、split_commands が区切りと読む演算子の字だけでできていて、( か ) を含むか。"""
-    return bool(tok) and ("(" in tok or ")" in tok) and all(c in OP_CHARS for c in tok)
+def ops_only(text):
+    """text が、区切りの字だけでできているか(空なら偽)。"""
+    return text[:1] in OP_CHARS and OP_CHARS.issuperset(text)
 
 
-def _quoted_parens(text):
-    """text の、shlex が引用の中か \\ の後と読む ( ) の位置の並び。"""
-    return [i for i, quote in quoted_chars(text) if quote is not None and text[i] in "()"]
+def _hold_quoted(text):
+    """text を shlex に渡す写しにする → (写し, 写しの字を元に戻す表, 語の写し〔Word.shown〕に替える表)。
 
-
-def _mark_quoted_ops(text, tokens):
-    """text を割った語の並び tokens のうち、引用か \\ の後の ( ) から来た括弧の語(`echo ")"` の `)`)に印(Word.quoted_op)を付けた並び。
-
-    引用・\\ の後の ( ) を字に替えた写しを同じ shlex に通し、括弧の語が写しで違う語になれば、その語は引用から来た物。替えるのは
-    1 字を 1 字にだけなので、語の切れ目は変わらない。それでも語の数が違えば、括弧の語の全部に印を付ける(止める側に倒す)。
-    前は引用か \\ の後の ( ) がコマンドのどこかに 1 つでも在れば閉じたサブシェルを読まず、`(cd sub && make) && gh pr create
-    --title "feat(gates): y"` の宛先と本文ファイルを決まらない物として止めていた。"""
-    spots = _quoted_parens(text)
+    shlex は引用を落とすので、割った後の語の字だけでは、`')'` と区切りの )、`'$(x)'` と展開される "$(x)" を見分けられない。そこで、
+    引用で字のままになった区切りの字と、二重引用の外で引用された $・`(二重引用の中の物は展開される)を、割る前に、text に無い私用の字に
+    1 字ずつ替える。区切りの字だけで残った語は、引用の外の区切りと言い切れる。引用符は替えないので、語の切れ目は変わらない。"""
+    spots = [i for i, quote in quoted_chars(text) if quote and (text[i] in OP_CHARS or (text[i] in "$`" and quote != '"'))]
     if not spots:
-        return tokens
+        return text, {}, {}
+    free = (c for c in map(chr, range(0xE010, 0x110000)) if c not in text)
+    stand_in = {c: next(free) for c in sorted({text[i] for i in spots})}
     chars = list(text)
     for i in spots:
-        chars[i] = "_"
-    masked = _shlex_words("".join(chars))
-    same = masked is not None and len(masked) == len(tokens)
-    out = []
-    for n, tok in enumerate(tokens):
-        if _paren_word(tok) and not (same and masked[n] == tok):
-            tok = Word(tok)
-            tok.quoted_op = True
-        out.append(tok)
-    return out
+        chars[i] = stand_in[chars[i]]
+    back = {ord(s): c for c, s in stand_in.items()}
+    return "".join(chars), back, {k: DEAD if c in "$`" else c for k, c in back.items()}
 
 
-def _slot_word(tok, text, spans):
-    """tokenize が置いた印を元の置換の字に戻した語(Word。subs・cuts・rest を付ける)。"""
-    held = [spans[int(k)] for k in _SUB_SLOT_RE.findall(tok)]
-    w = Word(_SUB_SLOT_RE.sub(lambda m: text[spans[int(m.group(1))][0]:spans[int(m.group(1))][1] + 1], tok))
-    w.subs = tuple(text[a + 2:b] for a, b in held)
-    w.cuts = tuple(itertools.accumulate(len(part) for part in _SUB_SLOT_RE.split(tok)[:-1:2]))   # 印と印の間の残りの字を足した長さ
-    w.rest = _SUB_SLOT_RE.sub("", tok)
+def _word(tok, text, spans, back, dead):
+    """_hold_quoted の写しを割った語 tok を、元の字に戻した語。引用の外の置換の印(SUB_OPEN)か、字のままの $・` を持てば Word で、
+    印は text の spans の置換の字に戻し、subs・cuts・rest を付ける。"""
+    if not spans or SUB_OPEN not in tok:
+        rest, shown = tok.translate(back), tok.translate(dead)
+        if shown == rest:
+            return rest
+        w = Word(rest)
+    else:
+        parts = _SUB_SLOT_RE.split(tok)   # 残りの字と置換の番号が交互に並ぶ
+        held = [spans[int(k)] for k in parts[1::2]]
+        bare = "".join(parts[::2])
+        rest, shown = bare.translate(back), bare.translate(dead)
+        w = Word("".join(itertools.chain.from_iterable(
+            (part.translate(back), text[a:b + 1]) for part, (a, b) in zip(parts[::2], held))) + parts[-1].translate(back))
+        w.subs = tuple(text[a + 2:b] for a, b in held)
+        w.cuts = tuple(itertools.accumulate(len(part) for part in parts[:-1:2]))
+        w.rest = rest
+    w.shown = None if shown == rest else shown
     return w
 
 
@@ -267,7 +288,7 @@ def head_break(cur, tok):
 def procsub_split(nxt):
     """リダイレクトの後ろの語(0 か 1 個の並び)が、shlex が区切りに割ったプロセス置換の頭(`<(`・`>(`)か。split_commands と探しの
     ゲートの layout が同じ所で読み飛ばすように、両方がここを通る。"""
-    return bool(nxt) and nxt[0][:2] in ("<(", ">(") and all(c in OP_CHARS for c in nxt[0])
+    return bool(nxt) and isinstance(nxt[0], Operator) and nxt[0][:2] in ("<(", ">(")
 
 
 def _push_ops(tok, ops, depth):
@@ -302,15 +323,15 @@ class _Splitter:
         i = 0
         while i < len(tokens):
             tok = tokens[i]
-            if tok in REDIRECT_OPS:
+            if not isinstance(tok, Operator):
+                self._on_word(tok)
+            elif tok in REDIRECT_OPS:
                 i = self._on_redirect(tokens, i, tok)
                 continue
-            if tok and all(c in OP_CHARS for c in tok):
+            else:
                 # ; | & && || 改行 () は単純コマンドの区切り。shlex は続いた区切りを 1 語にする(`);`)ので演算子に割る
                 self._close()
                 self.depth = _push_ops(tok, self.ops, self.depth)
-            else:
-                self._on_word(tok)
             i += 1
         self._close()
         return self.cmds

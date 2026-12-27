@@ -255,9 +255,31 @@ class BashReading(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
 
+    def test_quoted_substitutions_are_text(self):
+        # 単一引用の中と \ の後の $( )・` ` は、シェルが走らせない字(commit の本文に書いたコマンドの例で止めない)
+        for command in ("git commit -m 'x $(rg foo /) y'", "git commit -m 'x `rg foo /` y'", 'echo "\\$(rg foo /)"',
+                        "echo '$(rg foo /)'\"$(rg foo src)\"", "echo '`'; echo '$(find / -name x)'"):
+            with self.subTest(command=command):
+                self.assertIsNone(run("Bash", {"command": command})[0])
+        # 二重引用の中と引用の外の置換は走る。同じ語に字のままの $( が在っても、走る方を見落とさない
+        for command in ('git commit -m "x $(rg foo /) y"', 'git commit -m "x `rg foo /` y"', "echo '$('\"$(rg foo /)\"",
+                        "echo '$(date)'$(rg foo /)", "git commit -m \"it's $(rg foo /)\""):
+            with self.subTest(command=command):
+                self.assertIsNotNone(run("Bash", {"command": command})[0])
+
+    def test_words_joined_for_a_shell_are_read_again(self):
+        # bash -c・eval・parallel・シェルの標準入力に渡した字は、渡し先のシェルがもう 1 度読むので、引用した置換と区切りも走る
+        for command in posix_cd(("bash -c 'x=$(rg foo /)'", "eval 'echo $(rg foo /)'", "echo '$(rg foo /)' | sh", "eval cd / '&&' rg foo .",
+                                 "parallel cd {} '&&' rg foo . ::: /", "parallel echo '$(rg foo /)' ::: 1")):
+            with self.subTest(command=command):
+                self.assertIsNotNone(run("Bash", {"command": command})[0])
+        for command in ("eval cd src '&&' rg foo .", "parallel cd {} '&&' rg foo . ::: src", "parallel rg '(a|b)' {} ::: src"):
+            with self.subTest(command=command):
+                self.assertIsNone(run("Bash", {"command": command}, cwd=HOME + "/src/repo")[0])
+
     def test_quoted_closing_parenthesis_is_not_a_subshell_close(self):
-        # 囲むサブシェルの無い所の閉じ括弧(`')'`・`\)`。トークン化で引用符が落ちる)は字と見る(前はサブシェルの閉じと見て、
-        # find の後ろを繋がず、cd が後ろに届かないと読んで通していた)
+        # 引用か \ の後の閉じ括弧(`')'`・`\)`)は語と見る(前はサブシェルの閉じと見て、find の後ろを読まず、cd が後ろに届かないと
+        # 読んで通していた)
         for command in posix_cd(("find fd -name ')' -exec rg x / \\;", "find fd -exec echo \\) \\; -exec rg x / \\;",
                                  "cd /; echo ')'; rg x .", "cd / && echo ')' && rg x .",
                                  "echo ')'; find fd -name ')' -exec rg x / \\;", "(find . -name x) && rg y /")):

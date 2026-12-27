@@ -448,10 +448,15 @@ def _filled_copy(cr, text):
     return None if chars is None else "".join(chars)
 
 
-def word_substitutions(word):
+def word_substitutions(cr, word):
     """語の中の置換の中身を、書いた順に並べる。引用の外の $( … )・<( … ) は語の subs に在り(抜いた位置が cuts)、二重引用の中の
-    $( … ) と ` … ` は残りの字(rest)から探す。"""
+    $( … ) と ` … ` は残りの字から探す。探すのは、字のままの $・`(単一引用の中と \\ の後)を伏せた写しで、中身は元の字から取る。
+    語の ' と " は字(引用符はトークン化で落ちている)なので、ヒアドキュメントの本文と同じに読む。"""
+    rest, shown = cr.expanded_text(word)
     bare = list(zip(getattr(word, "cuts", ()), getattr(word, "subs", ())))
-    quoted = _placed_substitutions(word if getattr(word, "rest", None) is None else word.rest)
+    quoted = []
+    for at, inner in _placed_substitutions(shown, heredoc=True):
+        head = at + (1 if shown[at] == "`" else 2)
+        quoted.append((at, rest[head:head + len(inner)]))
     # 残りの字の同じ位置なら、抜いた置換が先(sorted は同じ鍵の順を保つ)
     return [inner for _, inner in sorted(bare + quoted, key=lambda placed: placed[0])]

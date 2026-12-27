@@ -41,7 +41,7 @@ class _Layout:
         i = 0
         while i < len(tokens):
             tok = tokens[i]
-            if tok and all(ch in self.cr.OP_CHARS for ch in tok):
+            if isinstance(tok, self.cr.Operator):
                 i = self._on_operator(i, tok)
                 continue
             i = self._on_word(i, tok)
@@ -74,7 +74,7 @@ class _Layout:
         if op == ";;" and top and top[1] == "case":
             top[2], top[4] = top[2] + 1, True
         if op == ")" and not self.depth:
-            return   # 開いていない閉じ括弧は引用符で囲んだ字(`echo ')'`。トークン化で引用符が落ちる)。区切りでない
+            return   # 開いていない閉じ括弧。引用の外では構文の誤りなので、中に " を持つ置換(`"$(echo ")")"`)を割り違えた字。区切りでない
         if op == ")":
             self.depth -= 1
         self.ops.append((op, self.depth))

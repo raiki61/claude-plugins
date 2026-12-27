@@ -283,15 +283,15 @@ E""",
         "cd «OUTSIDE» && (gh issue comment 1 --body hi)",
     ], text="宛先 evil/place は"),
     # 引用の中の ( ) が語の一部なら(`--title "feat(x): y"`)、閉じたサブシェルの中の cd は今までどおり見ない(前はコマンドのどこかに
-    # 引用の中の ( ) が在れば宛先不明にした)。引用の ) だけの語(`echo ")"`)は字句解析が閉じに数えるので、今までどおり宛先不明にする
+    # 引用の中の ( ) が在れば宛先不明にした)。引用の ) だけの語(`echo ")"`)も閉じに数えず、cd の先の repo を宛先にする
     *each(goes, "destgate: 語の一部の引用の中の ( ) は、閉じたサブシェルの中の cd の読みを止めない", [
         '(cd «OUTSIDE» && make) && gh issue comment 1 --body "feat(x): y"',
         'root=$(cd "$(dirname «OUTSIDE»/x)" && pwd); gh issue comment 1 --body hi',
     ]),
-    *each(unknown, "destgate: 語の一部の引用の中の ( ) は、閉じたサブシェルの中の cd の読みを止めない", [
+    *each(held, "destgate: 引用の ) だけの語を、サブシェルの閉じと読まない", [
         '(cd «OUTSIDE» && echo ")" && gh issue comment 1 --body hi)',
         r"(cd «OUTSIDE» && echo \) && gh issue comment 1 --body hi)",
-    ]),
+    ], text="宛先 evil/place は"),
     # 繰り返し・関数の在るコマンドでは、gh より後ろに書いた cd も次の回・関数を呼ぶ前に走りうるので、-R の無い投稿は宛先不明にする
     # (前は gh より前のコマンドだけを見て、走る場所の repo を宛先と見て通した。本体が `( )`・`if` の関数は、その後も閉じの `}` が
     # 無いので関数と見ずに通した)。cd の無い繰り返しと、関数でも繰り返しでもない `{ }` のまとまりの中の後ろの cd は今までどおり

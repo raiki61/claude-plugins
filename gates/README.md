@@ -252,8 +252,8 @@ The following are accepted as out of scope in principle, or as forms that are st
     (`$( … )` and pipes of other commands in between are not looked at). Unresolvable variables, `~user`, globs, relative paths after a cd followed by `;` or after `if cd …`,
     and relative paths after `env -C` are stopped.
     A cd inside a subshell or `$( … )` that closes before gh (`root=$(cd /abs && pwd); gh …`, `(cd sub && make) && gh …`) is ignored, because it does not change where gh runs.
-    This is not trusted, and the cd still makes relative paths unknown, when the command has an `if`, a `case` or a loop, or a word made only of quoted or escaped parentheses
-    (`echo ")"`, `echo \)`; the parser counts it as a parenthesis). In a loop or a function, a cd written after gh can run before gh's next run, so it also makes relative paths unknown.
+    This is not trusted, and the cd still makes relative paths unknown, when the command has an `if`, a `case` or a loop. A quoted or escaped parenthesis
+    (`echo ")"`, `echo \)`) is text and closes nothing. In a loop or a function, a cd written after gh can run before gh's next run, so it also makes relative paths unknown.
     An `eval`, `source` or `.` whose argument text contains `cd`, `pushd` or `popd` as a word (`eval "cd /abs"`) counts as a cd whose target is unknown;
     the output of a substitution passed to `eval` (`eval "$(ssh-agent -s)"`) and the contents of a sourced file are not read.
     When the command-name position holds a word that is only an expansion (`$(true) gh …`, `$SUDO gh …`, `env $(cat .env) gh …`), the gh after it is still checked,
@@ -577,7 +577,8 @@ not reach sessions working on other repositories, and a session can still miss i
 - What it reads (a PreToolUse hook, which runs before each Bash, Glob and Grep call): `find`, `bfs`, `gfind`, `fd`, `rg`, `rgrep` and a
   recursive `grep` in Bash (`-r`, and also `-NUM` and `--depth`, because Claude Code runs grep as ugrep, where these set a recursion depth),
   also behind `nice`, `sudo`, `xargs`, `timeout` and so on (also when written as a full path, like `/usr/bin/time`), and inside
-  `bash -c "…"`, `eval`, a script given to a shell on stdin (`bash <<'EOF'`, `sh -s <<EOF`), `$( … )` and `` ` … ` ``. For `find`, paths
+  `bash -c "…"`, `eval`, a script given to a shell on stdin (`bash <<'EOF'`, `sh -s <<EOF`), `$( … )` and `` ` … ` `` (not in single quotes or after a backslash,
+  where the shell keeps them as text: `git commit -m 'note: $(rg foo /)'` passes). For `find`, paths
   written after the expression are starts too (`find . -name x /`; Claude Code runs find as `bfs`, which walks them); the `path` of the Glob and Grep tools and the
   fixed head of a Glob pattern (`/Users/**/x` starts at `/Users`; a pattern with no wildcard looks at one path and passes). A start with a shell
   wildcard is stopped in three cases. (1) Every part from the wildcard on names nothing, so it opens everything in the folder before it, and the

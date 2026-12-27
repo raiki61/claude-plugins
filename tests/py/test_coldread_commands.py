@@ -163,6 +163,14 @@ EOF"""),
     stops("本文旗の直後のリダイレクトで本文を見失わない", "gh issue comment 5 --body >&2 '«LONG»'"),
     stops("2>&1 を挟んでも本文を見失わない", "gh pr comment 123 --body 2>&1 '«LONG»'"),
     stops("出力リダイレクト付きでも本文を見失わない", "gh issue comment 5 --body '«LONG»' >/dev/null"),
+    # 引用か \ の後の区切りの字だけの語は、シェルには字のままの引数。区切りと読むと、後ろの本文の旗が gh の引数から外れて無検査で通る
+    stops("題が引用した ) だけでも、後ろの本文を見失わない", "gh issue create -t ')' --body '«LONG»'"),
+    stops("題が引用した && だけでも、後ろの本文を見失わない", "gh issue create -t '&&' --body '«LONG»'"),
+    stops("題が二重引用の ; だけでも、後ろの本文を見失わない", 'gh issue create -t ";" --body \'«LONG»\''),
+    stops("題が引用した > だけでも、後ろの旗をリダイレクトの行き先と読まない", "gh issue create -t '>' --body '«LONG»'"),
+    stops(r"題が \) だけでも、後ろの本文を見失わない", r"gh issue create -t \) --body '«LONG»'"),
+    # parallel は引数をつないでシェルに渡すので、引用した && もそのシェルでは区切りになる
+    stops("parallel に渡す引用した && の後ろの gh もゲートに掛かる", "parallel cd {} '&&' gh issue comment 1 --body '«LONG»' ::: a b"),
     # ヒアドキュメントのデリミタ記法(gh --help や人が実際に書く形)
     stops("二重引用符デリミタのヒアドキュメントもゲートに掛かる",
          """gh issue comment 1 --body-file - <<"EOF"

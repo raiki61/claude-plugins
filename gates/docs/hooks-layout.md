@@ -65,7 +65,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_subst`: `$( )`・`` ` ` ``・`${ }` の置換の範囲と、展開される置換・変数が在るかの見分け。
 - `coldread_shield`: ヒアドキュメントの盾（`shield_heredocs`）。1 回の読みは `_Shield` の class で、どの段でどの字をどう読むかの表（`_STEPS`・`_CODE`）と、読みの `_on_*` のメソッドに分けた。`$'…'` の書き方も、`\` の次の字で引く表（`_ANSI_C_READERS`）で開く。
 - `coldread_normalize`: 行継続と注釈の除去（`normalize_shell`。1 回の読みは `_Normalize` で、`_Shield` と同じ形の表を持つ）と、盾と合わせた前処理の口（`prepare`）。
-- `coldread_shell`: トークン化と単純コマンドへの区切り。
+- `coldread_shell`: トークン化と単純コマンドへの区切り。shlex は引用を落とすので、引用の外の区切りは型 `Operator`、ほかは語（`str` か `Word`）で渡し、後ろの段は区切りかを字でなく型で見る（引用した `')'`・`\;` は語）。`Word` の `shown` は、字のままの `$`・`` ` `` を伏せた写しで、語の中の置換はここから探す。
 - `coldread_heads`: コマンドの頭の見分け（前に付く env・sudo・xargs などを越えたコマンドの名前）と、gh と works-dispatch の呼び出しの見つけ方。
 - `coldread_values`: 本文の旗の値の読み。値を積む口 `BodySink` は値の種類ごとのメソッド（`_add_json`・`_add_text`・`_add_file`）に分けた。試験（`tests/coldread-table-case.py`）は実装の `blocked.append("…")` の字を AST で集めて止めた理由の一覧と照合するので、メソッドの中でも `self.blocked` でなく `blocked` の名前で積む。
 - `coldread_ghargs`: gh の引数列の表と読み（旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・gh api の宛先のパス）。

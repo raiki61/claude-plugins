@@ -31,9 +31,11 @@ BLANKS = st.text(" \t", min_size=1, max_size=4)
 def modules(tmp_path_factory):
     """(searchgate, waitgate, 投稿のゲート)。例ごとに読み直さない（どれも、読むだけの口しか使わない）"""
     with pytest.MonkeyPatch.context() as patch:
-        cr = load_gate(patch, tmp_path_factory.mktemp("gate-config"))
+        load_gate(patch, tmp_path_factory.mktemp("gate-config"))   # 設定の置き場と sys.path を試験の物にする
         search = load(HOOKS / "search-gate.py")
-        search.load_coldread()   # 変数と cd を追う Scope を作る
+        # フックと同じく、searchgate が読み込んだ投稿のゲートを使う（変数と cd を追う Scope もここで作る）。別に読んだ写しを渡すと、
+        # 区切りの型（coldread_shell の Operator）が写しごとに別の物になり、searchgate が区切りを語と読む
+        cr = search.load_coldread()
         yield search, load(HOOKS / "wait-gate.py"), cr
 
 
@@ -106,8 +108,6 @@ def test_waitgate_does_not_count_blanks(waited, line):
 # ---- 引用の中の字 ----
 @given(text=IN_QUOTES)
 def test_searchgate_reads_no_command_in_single_quotes(searched, text):
-    # 語に割ると引用符が落ち、searchgate は語の中の $( … ) と ` … ` を引用の中でも走ると見る（止める側に倒れる）ので、ここでは作らない
-    assume("$(" not in text and "`" not in text)
     assert searched("echo '%s'" % text) is None
     assert searched("echo '%s'; find / -name x" % text) == ("find", "/")
 
@@ -120,8 +120,6 @@ def test_waitgate_reads_no_loop_in_single_quotes(waited, text):
 
 @given(text=IN_QUOTES)
 def test_a_quoted_body_reaches_the_reader_as_written(modules, text):
-    # 演算子の字だけの語は、引用していても字句解析が区切りと同じ語にする（coldread_shell の Word.quoted_op の注）ので、ここでは作らない
-    assume(not text or not set(text) <= modules[2].OP_CHARS)
     got = modules[2].analyze("gh issue comment 1 --body '%s'" % text)
     assert (got.parsed, got.candidates, got.blocked) == (True, [text], [])
 

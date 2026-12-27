@@ -294,22 +294,25 @@ def graphql_endpoint_spellings_are_graphql():
 
 
 
-# find の式の括弧と -exec の閉じの \; が並ぶ形(`\( … -exec true \; \) -exec gh …`・`-exec true \; \( -exec gh … \; \)`・
-# `\;\(`)と、`{}` の後でない + の後ろ(`-exec echo + \; -exec gh …`。find は `{} +` の + でだけ閉じる)の -exec の gh も読む
-# (前は繋ぎが切れ、本文を読まずに通した)。式の括弧か -exec が開いたまま、ほかの区切りで止まった find の後ろに gh の語が在れば
-# 止める。閉じた find の後ろの本物の区切り(`&&`・改行・`;`・サブシェルの閉じ)の gh は、今までどおり別のコマンドとして読む
+# find の式の括弧と -exec の閉じの \; が並ぶ形(`\( … -exec true \; \) -exec gh …`・`-exec true \; \( -exec gh … \; \)`)と、`{}` の
+# 後でない + の後ろ(`-exec echo + \; -exec gh …`。find は `{} +` の + でだけ閉じる)の -exec の gh も読む(前は本文を読まずに通した)。
+# 空白の無い `\;\(` は 1 語の `;(` で、-exec を閉じないので、後ろの -exec gh は走らない(find で確かめた)。式の括弧か -exec が
+# 開いたまま、ほかの区切りで止まった find の後ろに gh の語が在れば止める。閉じた find の後ろの本物の区切り(`&&`・改行・`;`・
+# サブシェルの閉じ)の gh は、今までどおり別のコマンドとして読む
 @rule
 def find_parens_and_exec_closers_are_joined():
     post = "gh pr comment 1 --body '" + BODY + "'"
     for cmd in ("find fd \\( -name a -exec true \\; \\) -exec %s \\;", "find fd \\( -name a -exec true \\; \\) -a -exec %s \\;",
                 "find fd -name a \\( -exec true \\; \\) -exec %s \\;", "find fd -exec true \\; \\( -exec %s \\; \\)",
-                "find fd -exec true \\;\\( -exec %s \\; \\)", "find fd -exec echo + \\; -exec %s \\;",
+                "find fd -exec echo + \\; -exec %s \\;",
                 "find fd -exec true \\; \\( -exec %s \\;"):
         cands, blk, parsed = posting_bodies(cmd % post, WORK)
         check(parsed and cands == [BODY] and not blk, "find の括弧の後ろの -exec の gh の本文を読まなかった: %r → %r %r" % (cmd, blk, parsed))
     for cmd in ("find fd \\( -name a && " + post, "find fd -exec true | " + post):
         cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "読み切れない find の後ろの gh を通した: %r → %r" % (cmd, cands))
+    cands, blk, parsed = posting_bodies("find fd -exec true \\;\\( -exec %s \\; \\)" % post, WORK)
+    check(parsed and not cands and not blk, "1 語の ;( を -exec の閉じと読んだ: %r %r" % (cands, blk))
     for cmd in ("find . -name x -exec rm {} \\; && " + post, "find . -name x -exec rm {} \\;\n" + post,
                 "(find . -exec true \\;) && " + post, "find . \\( -name a \\) ; (" + post + ")",
                 "find . -exec true {} + ; " + post, "x=$(find . -exec basename {} \\;) && " + post):
@@ -412,9 +415,9 @@ def inserted_words_in_api_paths_stop_bodies():
 
 
 
-# 字句解析は引用した区切りの字(`')'`・`'\;'`)を本物の区切りと同じ語にするので、find の -name などの値の所と -exec の中の括弧と、
-# サブシェルの中でない find の後ろの ) は語として繋ぎ、後ろの -exec の gh の本文を読む(前は ) をサブシェルの閉じと読んで繋ぎを止め、
-# gh を見落として通した)。値の所の ( で式が開いたと読んで止めすぎない。サブシェルの本当の閉じの後ろの gh は今までどおり別に読む
+# 引用した区切りの字(`')'`・`';'`)は、find の -name などの値の所でも -exec の中でも語と読み、後ろの -exec の gh の本文を読む(前は )
+# をサブシェルの閉じと読み、gh を見落として通した)。値の所の ( で式が開いたと読んで止めすぎない。サブシェルの本当の閉じの後ろの gh は
+# 別に読む
 @rule
 def quoted_separators_in_find_are_words():
     post = "gh pr comment 1 --body '" + BODY + "'"

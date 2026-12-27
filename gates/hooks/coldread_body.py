@@ -4,14 +4,15 @@ import os
 import re
 import typing
 
-from coldread_lex import BODY_FLAG_RE, OP_CHARS, REDIRECT_OPS
+from coldread_lex import BODY_FLAG_RE
 from coldread_normalize import normalize_shell, prepare
-from coldread_shell import mark_words, _OP_RE, Simple, split_commands, tokenize
+from coldread_shell import mark_words, Simple, split_commands, tokenize
 from coldread_subst import has_live_variable, live_substitutions, substitution_spans
 from coldread_classify import classify, classify_dispatch, dispatch_flag, dispatch_mode
 from coldread_ghargs import NON_POSTING, subcommand
 from coldread_heads import (
-    _base, command_start, dispatch_args, DISPATCH_SCRIPT, ENV_PREFIX_RE, FIND_NAMES, FIND_OPEN_WHY, gh_calls, GH_WORD_RE, glued_find,
+    _base, command_start, dispatch_args, DISPATCH_SCRIPT, ENV_PREFIX_RE, FIND_NAMES, find_left_open, FIND_OPEN_WHY, gh_calls,
+    GH_WORD_RE, rejoined,
 )
 from coldread_screen import destination, target_label
 from coldread_bodyenv import changes_dir
@@ -95,13 +96,14 @@ def analyze(command, cwd=None, prepared=None, depth=0):
         tokens = mark_words(norm, tokens)   # 展開される $・` が無ければ印は要らない(100KB の本文で字句解析を 2 度回さない)
     cmds, inner_tokens = with_substitutions(split_commands(tokens), depth)
     hidden = [run for sub in inner for run in sub.runs]
+    cmds = rejoined(cmds)
     files = BodyFiles(cmds, cwd, heredoc_bodies, norm, tokens + inner_tokens, hidden, blind=depth > 0)
     out = Analysis(True)
     out.runs = [(c.args, c.redirects) for c in cmds] + hidden
     source = _Source(files, heredoc_bodies, live, live_var)
     for k in range(len(cmds)):
         if not _read_command(out, source, cmds, k):
-            # find の式を読み切れず、後ろの gh が -exec の中かも決まらない。引用は閉じているので、止める文に訳を書く(前は
+            # find の式が閉じずに区切りが来て、後ろの gh を -exec の中のつもりで書いたかも決まらない。引用は閉じているので、止める文に訳を書く(前は
             # `find . -exec cat {} && gh …` を「引用が閉じていない等」で止め、どこを直せばよいか分からなかった)
             return Analysis(False, why=FIND_OPEN_WHY)
     _add_inner(out, cmds, inner)
@@ -109,7 +111,7 @@ def analyze(command, cwd=None, prepared=None, depth=0):
 
 
 def _read_command(out, source, cmds, k):
-    """k 番目の単純コマンドの呼び出しを読み、out に積む。find の式を読み切れなければ偽。"""
+    """k 番目の単純コマンドの呼び出しを読み、out に積む。find の式が閉じずに後ろに gh が在れば偽。"""
     got = _calls_in(cmds, k)
     if got is None:
         return False
@@ -124,16 +126,13 @@ def _read_command(out, source, cmds, k):
 
 def _calls_in(cmds, k):
     """k 番目の単純コマンドの gh の呼び出し (前の語, 引数列) の並びと、works-dispatch の送るコマンドなら dispatch_args の値
-    (でなければ None)。find の式を読み切れなければ None。"""
+    (でなければ None)。find の式が閉じずに後ろに gh が在れば None。"""
     c = cmds[k]
     at = command_start(c.args, feeders=True, skipped=[])   # gh_calls と同じ所をコマンド名と見る
-    if at < len(c.args) and _base(c.args[at]) in FIND_NAMES:
-        glued, whole = glued_find(cmds, k)
-        if not whole:
+    if at < len(c.args) and _base(c.args[at]) in FIND_NAMES and find_left_open(cmds, k):
+        if any(GH_WORD_RE.search(" ".join(later.args)) for later in cmds[k + 1:]):
             return None
-        found = gh_calls(glued)
-    else:
-        found = gh_calls(c.args)
+    found = gh_calls(c.args)
     sent = dispatch_args(c.args) if not found else None
     if sent is not None:
         found = [(sent[0], sent[1])]
@@ -216,7 +215,7 @@ def with_substitutions(cmds, depth):
             for g in got:
                 out.append(Simple(g.args, g.redirects, before + [(op, dep + down) for op, dep in g.ops], g.depth + down))
                 before = []
-            ops = _closing_ops(toks, down) + [(")", c.depth)] + plain
+            ops = [(")", c.depth)] + plain
         out.append(c if ops is c.ops else Simple(c.args, c.redirects, ops, c.depth))
     return out, extra
 
@@ -225,17 +224,6 @@ def _sub_tokens(code, depth):
     """with_substitutions の、置換の中身 code の語の並び(展開される $・` の印を付けた物)。読めなければ None。"""
     toks = tokenize(code, words=depth + 1 < SUB_DEPTH)
     return mark_words(code, toks) if toks and (live_substitutions(code) or has_live_variable(code)) else toks
-
-
-def _closing_ops(toks, depth):
-    """語の並びの末尾の区切り(後ろにコマンドが無いので split_commands が落とす)の (演算子, 深さ) の並び。`$(find . -exec basename {} \\;)`
-    の \\; は find の -exec を閉じる語で、落とすと glued_find が -exec を開いたままと読む。"""
-    tail = []
-    for t in reversed(toks):
-        if not t or t in REDIRECT_OPS or not all(ch in OP_CHARS for ch in t):
-            break
-        tail[:0] = [(op, depth) for op in _OP_RE.findall(t)]
-    return tail
 
 
 # 二重引用の中の置換を、中身を別のコマンドとして読む入れ子の深さの上限。深い入れ子は段ごとに全体を読み直すので、

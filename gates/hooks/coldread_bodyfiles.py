@@ -33,7 +33,6 @@ class BodyFiles(FileWriters):
         # if・case・繰り返しの中のコマンドは、区切りが ; でも走るとは限らない(予約語は単純コマンドから落ちるので、語の列で見る)
         self.conditional = any(t in CONDITIONAL_WORDS for t in tokens)
         self._branchy = self.conditional   # 探しのゲート(search-gate.py の Scope)は conditional を落とすので、cwd_here 用に別に持つ
-        self._plain_parens, self._tokens = None, tokens
         self.cwd = cwd if cwd and os.path.isabs(cwd) else None
         self.k, self.moved = 0, False
         self._assigned = None
@@ -227,18 +226,12 @@ class BodyFiles(FileWriters):
         k に届かない(前は届き方を読めない cd と見て、`root=$(cd /a && pwd); gh pr comment 1 --body-file x.md` の本文ファイルの
         パスと -R の無い宛先を決まらない物として止めた)。
 
-        括弧の区切りが本物と言い切れるときだけ閉じたと見る: 字句解析は引用・\\ の後の ( ) だけの語も区切りと同じ語にし(`echo ")"`)、
-        case の型の ) も閉じに数えるので、そういう語(tokenize が Word.quoted_op の印を付ける)が在るコマンドと、if・case・繰り返しの
-        在るコマンドでは、今までどおり届き方を読めない cd と見る(止める側に倒す)。語の一部の引用の中の ( )(`--title "feat(x): y"`)は
-        区切りにならないので見ない(前はコマンドのどこかに 1 つでも在れば止めていた)。"""
+        case の型の ) も閉じに数えるので、if・case・繰り返しの在るコマンドでは、届き方を読めない cd と見る(止める側に倒す)。引用か
+        \\ の後の ( )(`echo ")"`・`--title "feat(x): y"`)は語で、区切りに数えない(tokenize の Operator)。"""
         d = self.cmds[j].depth
         if self._branchy or d <= 0:
             return False
-        if not any(op == ")" and dep < d for m in range(j + 1, k + 1) for op, dep in self.cmds[m].ops):
-            return False
-        if self._plain_parens is None:
-            self._plain_parens = not any(getattr(t, "quoted_op", False) for t in self._tokens)
-        return self._plain_parens
+        return any(op == ")" and dep < d for m in range(j + 1, k + 1) for op, dep in self.cmds[m].ops)
 
     def place_lost(self, k=None):
         """k 番目(既定は gh)が走る場所を、前の cd・-C が読めなくしたか(フックの入力に cwd が無いだけなら False)。"""

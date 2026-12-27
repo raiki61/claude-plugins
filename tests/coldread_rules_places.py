@@ -272,14 +272,13 @@ def cd_in_closed_subshells_does_not_move_gh():
     for cmd, want in (("x=$(cd %s && pwd); %s", BODY), ("(cd %s && pwd); %s", BODY), ("x=$(cd %s) && %s", BODY),
                       ("(pushd %s); %s", BODY), ("f() ( cd %s ); f; %s", BODY), ("(cd %s && gh pr comment 1 --body-file x.md)", other),
                       ("cd %s && (gh pr comment 1 --body-file x.md)", other), ("cd %s && (cd / && pwd) && %s", other),
-                      ("(cd %s && (cd /; pwd) && gh pr comment 1 --body-file x.md)", other)):
+                      ("(cd %s && (cd /; pwd) && gh pr comment 1 --body-file x.md)", other), ('cd %s && echo ")" && %s', other)):
         cmd = cmd % ((sub, post) if cmd.count("%s") == 2 else (sub,))
         cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [want] and not blk, "閉じたサブシェルの中の cd を gh の走る場所と読んだ: %r → %r %r" % (cmd, cands, blk))
     calls = g.analyze("root=$(cd %s && pwd); gh pr comment 1 -b hi" % sub, WORK).calls
     check([c[4] for c in calls if c[0] == ("pr", "comment")] == [WORK], "閉じた置換の中の cd で宛先の場所を見失った: %r" % calls)
-    for cmd in ('cd %s && echo ")" && %s', '(cd %s && echo ")" && gh pr comment 1 --body-file x.md)', 'echo "("; cd %s; echo ")"; %s',
-                "case $x in a) cd %s;; b) pwd;; esac; %s", "f() { cd %s; }; f; %s"):
+    for cmd in ('echo "("; cd %s; echo ")"; %s', "case $x in a) cd %s;; b) pwd;; esac; %s", "f() { cd %s; }; f; %s"):
         cmd = cmd % ((sub, post) if cmd.count("%s") == 2 else (sub,))
         cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "閉じたと言い切れない括弧の中の cd を見ずに本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
@@ -322,7 +321,8 @@ def expansion_only_word_check_is_linear():
 
 # 引用の中の ( ) が語の一部なら(`--title "feat(gates): y"`・`cd "$(dirname …)"`)、gh より前に閉じたサブシェル・置換の中の cd を
 # 今までどおり見ない(前はコマンドのどこかに引用か \ の後の ( ) が 1 つでも在れば閉じたと読まず、本文ファイルの相対のパスを
-# 決まらない物として止めた)。引用か \ の後の ( ) だけの語(`echo ")"`・`echo \)`)は字句解析が区切りに数えるので、今までどおり止める
+# 決まらない物として止めた)。引用か \ の後の ( ) だけの語(`echo ")"`・`echo \)`)も字と読み、サブシェルの閉じに数えない: 閉じる前の gh は
+# cd の先の本文ファイルを、本当の閉じの後ろの gh は元の場所の本文ファイルを読む(前は区切りに数えたので、読めない物として止めた)
 @rule
 def quoted_parens_do_not_hide_closed_subshells():
     sub = sh_path("sub")
@@ -341,10 +341,12 @@ def quoted_parens_do_not_hide_closed_subshells():
     check([c[4] for c in calls if c[0] == ("pr", "create")] == [WORK], "引用の中の ( ) で宛先の場所を見失った: %r" % calls)
     for cmd in ('(cd %s && echo ")" && gh pr comment 1 --body-file x.md)', "(cd %s && echo ')' && gh pr comment 1 --body-file x.md)",
                 "(cd %s && echo $')' && gh pr comment 1 --body-file x.md)", '(cd %s && echo ")"")" && gh pr comment 1 --body-file x.md)',
-                "(cd %s && echo \\) && gh pr comment 1 --body-file x.md)", 'x=$(cd %s && echo ")"); gh pr comment 1 --body-file x.md'):
+                "(cd %s && echo \\) && gh pr comment 1 --body-file x.md)"):
         cmd = cmd % sub
         cands, blk, parsed = posting_bodies(cmd, WORK)
-        check(not parsed or bool(blk), "引用か \\ の後の ) だけの語を閉じと読んで本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
+        check(parsed and cands == [other] and not blk, "引用か \\ の後の ) だけの語をサブシェルの閉じと読んだ: %r → %r %r" % (cmd, cands, blk))
+    cands, blk, parsed = posting_bodies('x=$(cd %s && echo ")"); gh pr comment 1 --body-file x.md' % sub, WORK)
+    check(parsed and cands == [BODY] and not blk, "引用した ) の後ろの本当の閉じを読まなかった: %r %r" % (cands, blk))
 
 
 
