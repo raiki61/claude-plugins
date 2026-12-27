@@ -17,7 +17,7 @@ boss-pane・boss-inbox）を書く。依頼元の名前は、頼んだ場所の�
 asknew.py（`_Asking` が継ぐ）、依頼元と親のタスクを決める部品は askboss.py（タスク a1e13d）。
 
 --deliver <要約のファイル> の流れは delivers.py に在る（循環を解くために分けた。タスク 431aaa）。ほかの流れも役目で分けた（タスク 431aaa）:
---say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done と結果報告の後に部署が残る訳は endings.py、部署の会話を見る・
+--say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done は endings.py、結果報告の後に部署が残る訳は leftovers.py、部署の会話を見る・
 起動し直す部品は convos.py、受信箱のログと順番待ちを探す部品は queues.py。順番待ちが渡らずに止まった部署を動かす部品は unstick.py（タスク 4f1797）。
 
 `python3 orders.py stop`: プラグインの Stop フックの入口（パスは替えない）。判定の本体は stops.py（stops.stop_hook）。部署でない場所では

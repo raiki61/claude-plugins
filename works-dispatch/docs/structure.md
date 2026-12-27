@@ -101,7 +101,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `queuecmds.py` — 順番待ちのタスクを扱うコマンド（`--take`・`--withdraw`・`--first`）。`--take --ask` は `orders.ask` を呼ぶ。`orders.py` から分けた。
 - `askqueue.py` — `--ask` の宛先の部署が立っているときに、タスクを順番待ちに積む段（同じ中身の確かめ・積み・部署を動かす）。`orders.py` から分けた。
 - `asknew.py` — `--ask` の宛先の部署が無いときに、新しい部署を立てて最初の文でタスクを渡す段（部署の名前とブランチを決める・作業場を用意して会話を起動する `deptstart.py` の `--task` の処理に渡す・届いたかをログに書く）。`orders.py` の `_Asking` が継ぐ。`orders.py` から分けた。
-- `shaperole.py` — 会社の形から今の役を引く（宛先の役の前の名前の読み替え・部署の役の中身・役のゲートの鍵の確かめ）。`orders.py` から分けた。
+- `shaperole.py` — 会社の形から、部署の役の項目を引く（`shape_role`）。ほかに、宛先に役の前の名前（`former_names`）が書かれていれば今の名前に読み替える口（`current_role`）と、役の項目にこの版の読まない鍵が在れば `--ask`・`--deliver` を止める訳（`gate_keys`。検査を決める鍵の書き間違いを、検査なしで通さないため）を持つ。`orders.py` から分けた。
 - `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（`--call`）。会社の形に書いたツールを 1 本走らせ（`invoke`）、片づかなければ AI へのタスクにして回す。
 - `aftercalls.py` — 出来事の後に、会社の形に書いたツールを順に呼ぶ合図（メインブランチに入れた後の `[[land.after]]` と、部署を立てた後の `[[task.after]]`）。どの出来事に・どの並びを・どの依頼元で呼ぶかを持ち、走らせ方は `calls.invoke`。`calls.py` から分けた。
@@ -113,11 +113,11 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
 - `prcheck.py` — PR を人に渡す前の確かめ（会社の形の `[land]` の `pr_check` のコマンド）を走らせ、部署に見せる文を作る（1 行目に通ったか・通らなかったか、続けてコマンドの出力の終わりの 20 行）。コマンドの中身は知らない。`--land`（取り込み方 pr）・`--deliver`・`prcheck_hook.py` が呼ぶ。
-- `posts.py` — 受信箱のログに書いた知らせを、宛先の会話へ渡す部品。渡すのは待ち受け（フックが会話ごとに裏で起動し、ログの知らせを読んでその会話に渡すプロセス）で、端末の画面に文字を打ち込んで渡すことはしない。`handoff` は渡り方を決める（待ち受けが居なければ、部署の会話を attach で開き直すか裏で起動し直し、会話の始まりに起動する待ち受けに渡させる。ターンの途中の会話と窓口は起動し直さず、ターンの終わりに起動する待ち受けに任せる）。ほかに、依頼元の会話を引いて知らせる `asker_route`・`post_to_asker` と、宛先の名前だけから知らせる `tell` を持つ。`says.py`・`delivers.py`・`boardsettle.py` が呼ぶ。
+- `posts.py` — 受信箱のログに書いた知らせを、宛先の会話へ渡す部品。渡すのは待ち受け（フックが会話ごとに裏で起動し、ログの知らせを読んでその会話に渡すプロセス）で、端末の画面に文字を打ち込んで渡すことはしない。`handoff` は渡り方を決める（待ち受けが居なければ、部署の会話を attach で開き直すか裏で起動し直し、会話の始まりに起動する待ち受けに渡させる。ターンの途中の会話と窓口は起動し直さず、ターンの終わりに起動する待ち受けに任せる）。ほかに、依頼元の会話を引いて知らせる `asker_route`・`post_to_asker` と、宛先の名前だけから知らせる `tell` を持つ。`says.py`・`deliver_reach.py`・`nudges.py`・`boardsettle.py` が呼ぶ。
 - `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）と、`--deliver` が送る前に、まだ会話に渡っていない足しを渡して止める確かめ（`hand_untold`）。
 - `nudges.py` — 止まって見える部署への催促（`--nudge`）。
-- `endings.py` — 部署の会話が自分で打つ、止まり方と終わり方（`--wait`・`--rest`・`--done`）。印を書く条件と、断る訳を持つ。
-- `askedwork.py` — 部署がほかへ頼んだタスクのうち、答えの出ていない物を受信箱のログから引く（どのログを読み、どの行をこの部署が頼んだと見るか）。`--done` の断りと、結果報告の後の差し戻しが使う。`endings.py` から分けた。
+- `endings.py` — 部署の会話が自分で打つ、止まり方と終わり方（`--wait`・`--rest`・`--done`）。印（部署の属性に書く。`--wait` は人の回答待ち、`--rest` は会話を空にしてよい区切り、`--done` は部署を片付けてよい終わり）を書く条件と、断る訳を持つ。
+- `askedwork.py` — 部署がほかへ頼んだタスクのうち、答えの出ていない物を受信箱のログから引く（どのログを読み、どの行をこの部署が頼んだと見るか）。`--done` を断るかと、結果報告した部署のターンの終わりを Stop フックが差し戻す（終わらせずに続けさせる）かを決めるのに使う。`endings.py` から分けた。
 - `leftovers.py` — 結果報告した部署が畳まれずに残る訳（`leftover`）と、ブランチがメインブランチに入ったか（`landed`・`merged_into`）、結果報告の後に人が話しかけたか（`talked_since`）。`--clean`・一覧を開く回・Stop フックが使う。`endings.py` から分けた。
 - `autoask.py` — 人の代わりに台本が `--ask` を打つ口（`AutoAsk`）。片づかなかったツールの仕事（`calls.py`）・受け持ちの起動（`starts.py`）・担当者の部署が立っていないリマインダー（`reminds.py`）が、`orders.ask` へ同じ渡し方でタスクを渡す。
 - `starts.py` — 受け持ちを起動する流れ。
@@ -176,11 +176,11 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `termsettings.py` — herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所・作業場の行の `$kind` の抜け・herdr の設定が指すのに無いタブバーの起動用ファイル・herdr のタブバーに貼った使用率の行と dispatch の設定のアカウントとのずれ（dispatch の設定のアカウントの行がタブバーに無い・タブバーの行の `timeout_seconds` が今の版の雛形より短いか書かれていない）を注記にする（`plugin_notes`・`tab_bar_notes`・`setting_notes`・`spaces_show_kind`）。`--check` と `--tree` が出す。口の束の組み立てと始める前の確かめは持たない。`wiring.py` から分けた。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。部署の会話の id を決める唯一の決まり（`talk_id`。属性 → 打った会話 → 属性の短い id → 会話の一覧の部署の場所の順に、渡された材料だけを見る）も持ち、`endings.py`（`--done`）・`retire.py`・`convos.py`（`revive`）が読む。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
-- `deptattrs.py` — 部署の属性 1 つの場所の分の型 `Attrs`。git の設定から読んだ {名前: 値} の dict を、読む入口（`wiring.Ports.attrs` と `placeattrs.read`）がここで直し、中のコードはフィールドで読む（名前を打ち間違えると、「無い」と読まれずに例外になる）。属性を足すときは、ここにフィールドを足す。重ねた物は `over`、git に書く形は `raw`。書く側（`provision.mark`）には、書く属性だけの dict を渡す。タスク 2a3479 で dict の読みから替えた。
+- `deptattrs.py` — 1 つの場所（worktree）の部署の属性を持つ型 `Attrs`。git の設定から読んだ {名前: 値} の dict を、読む入口（`wiring.Ports.attrs` と `placeattrs.read`）がここで直し、中のコードはフィールドで読む（名前を打ち間違えると、「無い」と読まれずに例外になる）。属性を足すときは、ここにフィールドを足す。重ねた物は `over`、git に書く形は `raw`。書く側（`provision.mark`）には、書く属性だけの dict を渡す。タスク 2a3479 で dict の読みから替えた。
 - `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。ターンの途中と終わりのフックが働いてよいかの決まり（`placeattrs.own_talk`。フックの `session_id` が `company.session` と同じか、`company.session` が未記入なら真。[internals.md](internals.md) の決まり A）も持つ。
 - `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_warm.py`）も同じ `stop_reason` を呼ぶ。
 - `treelines.py` — `--tree` の人の読む形（会社・受ける仕事・窓口・部署の行）と、窓に会話が居ない部署の添え字（`away_note`）。部署の止まりと添え字は、`unstick.dept_state` が決めた部署の形を字にするだけ。組み立ては `nodes/tree.py`。`shapes.py` と `unstick.py` が呼ぶ。
-- `unstick.py` — 部署の今の形を 1 つに決め（`dept_state`。`--tree` と `--nudge` が共に見る）、順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`movehold.py`・`calls.py` が呼ぶ）。
+- `unstick.py` — 部署の今の形を 1 つに決め（`dept_state`。`--tree` と `--nudge` が共に見る）、順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`askqueue.py`・`posts.py`・`treeasks.py`・`catchup_depts.py`・`nudges.py`・`movehold.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
 - `deliver_target.py` — 宛先（「会社/役」か部署の名前か会社の名前）と依頼元の窓を決める（`find_target`・`boss_session`・`boss_window`）。`nodes/deliver.py` から分けた。
 - `deliver_front.py` — タスクと結果報告の書式の部品。頭書き（本文の頭の TOML）の読みと形の検査、タスクと要約の書き方の文、未解決の質問を字にすること、見出しで分ける要約の本文の読み（`parse`）と項目の検査（`check`）。`nodes/deliver.py` から分けた。
@@ -192,7 +192,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `roleseat.py` — 会話の始まりの、部署の会話の席の取り合い。席は部署（窓口なら窓口）の会話の枠で、作業場の属性 `company.session` が部署の会話として指す会話が席を持つ。取り合いは、どの会話がその席を持つかを決めること。持つ物は 4 つ。(1) やり直し（/clear・compact・resume）で変わった会話の id と、属性の会話が止まった後に新しく起動した会話（startup）の id を、属性へ書き直してよいかの決まり（`renews`。`wake_hook.py` も使う）と、その書き直し（`seat_marks`。startup の会話は手で起動した会話として書く `hand_seat`。`--reorg --seat` も使う）。(2) 起動がフォルダの信頼などの確認の画面で止まり、人が答えた後に始まった会話が席を取る処理。(3) 同じ作業場の 2 本目の会話（人が見る画面でなく裏で動く会話）を止める処理。(4) 役の本文を会話へ足してよいかの判定。(1) のやり直しと (4) は、属性の会話（`company.session` の会話）が、いま始まった会話と別の処理でまだ動いているか（`elsewhere`。見方は [internals.md](internals.md) の決まり B）を見る。(1) の startup は、属性の会話がもう動いていないと会話の一覧で分かったか（`vacated`）を見る。動いていれば、始まった会話は部署の会話が Bash から起動した入れ子の会話や人が開いたほかの会話なので、席（属性の id の書き直し）も役の本文も渡さない。(2) と (3) は `source` が startup の裏の会話だけが対象で、属性の会話が動いているかを `elsewhere` でなく自分の見方（`claude agents --json` の会話の一覧に属性の会話の id が在るか）で見る。pid の比べは、/clear・compact・resume と入れ子の `claude -p` を見分けるための物なので、(1) と (4) にだけ要る。役の本文を組む処理とほかのフックの処理は `role_hook.py` に残り、このファイルはそこから分けた。
 - `roleopen.py` — 部署が結果報告に書いた、持ち主への質問のうち、まだ答えの記録が無い物を並べ、持ち主が会話で答えたら `--settle` で閉じるよう部署の会話に伝える文を作る（`owner_open`）。`role_hook.py` から分けた。
 - `tmproom.py` — 会話の一時の置き場（`$CLAUDE_JOB_DIR/tmp`）の大きさを測り、本人に知らせる大きさの線と知らせる文を持つ。リポジトリの古い版（commit）を丸ごと取り出さずに `git show` などで読む手の案内の文（`READ_OLD`）も持ち、知らせる文と、部署の会話の始まりの案内の両方に入る。何も消さない。`wake_room.py`・`wake_compact.py`・`role_hook.py`・`wiring.py` が読む。
-- `cleankeep.py` — 部署を消す前に残す、会話の一時の置き場の写しと、写しの片付け（古い物と上限を超えた分を消す）。どの場所を消してよいかの選び方と、場所を消す手は持たない。`nodes/clean.py` が読み、`cleans.py`・`health.py`・`calls.py`・`role_hook.py`・`wiring.py` も読む。`nodes/clean.py` から分けた。
+- `cleankeep.py` — 部署を消す前に残す、会話の一時の置き場の写しと、写しの片付け（古い物と上限を超えた分を消す）。どの場所を消してよいかの選び方と、場所を消す手は持たない。`nodes/clean.py` が読み、`cleans.py`・`health.py`・`treeasks.py`・`role_hook.py`・`wiring.py` も読む。`nodes/clean.py` から分けた。
 - `wakenames.py` — 待ち受けと順番待ちが使う名前: 受信箱の置き場と場所の鍵（`key`）、部署と窓口の属性（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）の名前、宛先の作り方（`address`・`addresses`）、機械が打った字の控えの値（`typed_mark`）と、入力フィールドに残った字が機械の物かの見分け（`own_typed`）。ファイルは読み書きしない。
 - `wakestate.py` — 待ち受けが受信箱の `wake/` の下に置く控えのファイルの読み書きと、`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）。控えは次の 5 種類。（1）keepalive（裏の処理を待つ間に会話を保つために送る 1 ターン）を送った本数と費用。（2）keepalive の時刻に会話へ compact を勧めたかの判断。（3）裏の処理（バックグラウンドのコマンドやサブエージェント）を残したまま終えたターンの中身。（4）受信箱のログ（log.jsonl）をどのバイトまで読んだかと、読めない行を知らせた所。（5）窓口の席〔本社で持ち主と話す会話の枠〕が空いている間に、席に付いていない会話に張る待ち受けの状態。
 - `wakemark.py` — 待ち受けの印（`claim`・`release`・`read_mark`）と、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。

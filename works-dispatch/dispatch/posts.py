@@ -1,6 +1,6 @@
 """受信箱のログに置いた知らせが、宛先の会話へどう渡るか。窓には打たず、待ち受けに渡させ、待ち受けが居なければ張られる形にする（handoff）。
 依頼元の会話への宛て方（asker_route・post_to_asker）と、宛先の名前だけから届ける口（tell）も持つ。知らせる（says.py）・結果報告する
-（delivers.py）・持ち主の答えを届ける（boardsettle.py）の流れが共に使う。知らせの文と、会社の足しのゲートは持たない。
+（deliver_reach.py）・催促する（nudges.py）・持ち主の答えを届ける（boardsettle.py）の流れが共に使う。知らせの文と、会社の足しのゲートは持たない。
 
 says.py から分けた（渡し方の決めごとを 1 か所に隠す。docs/standards/module-boundaries.md の決まり 5。タスク 2a3479）。
 """
