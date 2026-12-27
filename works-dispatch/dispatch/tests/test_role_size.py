@@ -1,0 +1,135 @@
+"""部署に足す役の文の字数を、main へ入れる前に測る検査（rolesize）。"""
+
+import contextlib
+import io
+import json
+import pathlib
+import unittest
+from unittest import mock
+
+from . import DISPATCH, fakegit, scratch, write
+import claudex
+import role_hook
+import rolesize
+from nodes import provision
+
+SHAPE = '''
+name = "試しの会社"
+default_role = "担当"
+desk_role = "窓口"
+shared_instructions = "{shared}"
+
+[[skills]]
+name = "調べ"
+description = "{duty}"
+role = "担当"
+lifetime = "until-idle"
+
+[[skills]]
+name = "直し"
+description = "直す。"
+role = "担当"
+lifetime = "per-ask"
+
+[[roles]]
+name = "担当"
+instructions = "{body}"
+
+[[roles]]
+name = "窓口"
+instructions = "{desk}"
+
+[[roles]]
+name = "書き手"
+instructions = "{writer}"
+
+[[roles]]
+name = "見張り"
+machine = true
+instructions = "{machine}"
+'''
+LONG = "長" * claudex.CONTEXT_LIMIT
+
+
+def shape(**long):
+    return SHAPE.format(**{**dict.fromkeys(("shared", "duty", "body", "desk", "writer", "machine"), "短い。"), **long})
+
+
+def placed(text):
+    """会社の形 text を置いたフォルダ。"""
+    root = scratch()
+    write(pathlib.Path(root) / ".claude" / "company.toml", text)
+    return root
+
+
+def measured(text):
+    """会社の形 text を置いたフォルダで検査を走らせた (終わりの値, 出力)。"""
+    root = placed(text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = rolesize.main([root])
+    return code, out.getvalue()
+
+
+def flagged(said):
+    """線を超えたと名指された見出しの並び。"""
+    return [x[2:].split(":")[0] for x in said.splitlines() if x.startswith("- ")]
+
+
+class RoleSize(unittest.TestCase):
+    def test_a_shape_within_the_line_passes_and_lists_every_seat(self):
+        code, said = measured(shape())
+        self.assertEqual((code, flagged(said)), (0, []))
+        for label in ("受け持ち 調べ（役 担当）", "受け持ち 直し（役 担当）", "役 書き手", "窓口（役 窓口）"):
+            self.assertIn(label, said)
+        self.assertNotIn("見張り", said)   # 機械だけの役は会話を持たない
+
+    def test_each_part_over_the_line_stops_and_names_the_seats_it_reaches(self):
+        duties = ["受け持ち 調べ（役 担当）", "受け持ち 直し（役 担当）"]
+        for part, want in (("duty", duties[:1]), ("body", duties), ("shared", [*duties, "役 書き手"]), ("writer", ["役 書き手"]),
+                           ("desk", ["窓口（役 窓口）"])):
+            with self.subTest(part):
+                code, said = measured(shape(**{part: LONG}))
+                self.assertEqual((code, flagged(said)), (1, want))
+        self.assertEqual(measured(shape(machine=LONG))[0], 0)
+
+    def test_the_line_itself_passes_and_one_more_character_stops(self):
+        root = placed(shape(writer="長"))
+        [*_, (_, base), _] = rolesize.measure(root)[0]   # 終わりの 2 つは「書き手」と窓口
+        room = rolesize.LINE - base + 1
+        self.assertEqual([measured(shape(writer="長" * n))[0] for n in (room, room + 1)], [0, 1])
+
+    def test_the_count_does_not_depend_on_where_the_plugin_is_installed(self):
+        here = measured(shape())
+        with mock.patch.object(role_hook, "RUN", "/x/python3 /a/much/longer/place/" + "p" * 300 + "/dispatch.py"):
+            self.assertEqual(measured(shape()), here)
+
+    def test_an_unreadable_shape_stops(self):
+        for text in ("name = ", shape() + "\n[[roles]]\ninstructions = 1\n"):
+            with self.subTest(text[-20:]):
+                self.assertEqual(measured(text)[0], 1)
+
+    def test_the_count_is_the_text_the_hook_really_adds(self):
+        # 部署の会話の始まりにフックが出した文と、パスを見本に置き換えた字数が同じ
+        g, src, root = fakegit.world()
+        fakegit.wire(self, g, role_hook)
+        place = g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
+        write(pathlib.Path(src) / ".claude" / "company.toml", shape())
+        provision.mark(place, src, {"role": "担当", "name": "調べ", "session": "s1", "lifecycle": "ephemeral"}, g)
+        job = scratch()
+        env = {"WORKS_DISPATCH_CONFIG": str(pathlib.Path(root).parent / "conf" / "dispatch.toml"), "TMPDIR": scratch(),
+               "CLAUDE_JOB_DIR": job, "CLAUDE_ENV_FILE": f"{scratch()}/env"}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(role_hook, "put_tmpdir", lambda *_: rolesize.SAMPLE_TMP):
+            role_hook.main(io.StringIO(json.dumps({"cwd": place, "session_id": "s1", "source": "startup"})), env)
+        text = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"].replace(role_hook.RUN, rolesize.SAMPLE_RUN)
+        self.assertIn(f"受け持ち 調べ（役 担当） {len(text):,}", measured(shape())[1])
+
+    def test_the_shape_of_this_repository_fits(self):
+        repo = DISPATCH.parent.parent
+        if not (repo / ".claude" / "company.toml").is_file():
+            self.skipTest("プラグインだけの置き場で、会社の形が無い")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = rolesize.main([str(repo)])
+        self.assertEqual(code, 0, out.getvalue())

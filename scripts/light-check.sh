@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 13 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
-# 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 14 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
+# 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・部署に足す役の文の字数・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
 # actionlint・型の検査の mypy・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
@@ -11,8 +11,8 @@
 # 回し直さない（--land はゲートで回した後に同じ commit を push するので、二度回さない）。
 # 止めない道: --no-verify の push と GitHub の画面での変更。サーバの側（GitHub の ruleset の必須の status check）で止めると、
 # --land も main へ入れる前に CI を待つことになり、「--land は CI を待たない」決め（持ち主 2026-10-16。ルートの CLAUDE.md の「判断の線」）とぶつかる。
-# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と mypy と Tach のほかの 8 つを回し〔works-dispatch の決まりのチェックは
-# その試験 test_rules の中で〕、actionlint と mypy と Tach とコードの汚れの照合は test.yml の段が回す）が見つける。
+# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と mypy と Tach のほかの 9 つを回し〔works-dispatch の決まりのチェックは
+# その試験 test_rules の中で、役の文の字数は test_role_size の中で〕、actionlint と mypy と Tach とコードの汚れの照合は test.yml の段が回す）が見つける。
 # core.hooksPath がどの設定（clone・global など）にも無ければ、この clone に .githooks を書く（clone ごとの入れ忘れを、--land のゲートで塞ぐ。worktree は設定を共有する）。
 # clone の設定の値が、このリポジトリのどれかの作業ツリーの .githooks を指す別の書き方（絶対パスなど）なら、.githooks に書き戻して続ける。Claude Code は
 # サブエージェントの作業場（Agent の isolation: "worktree"）を切るときに、相対の値を代表の clone の絶対パスに書き換える（2026-12-08 に 2 回。
@@ -76,6 +76,9 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # CI を赤にした（run 47632087952、タスク e138bf）。持ち主の決め（2026-12-05、タスク 20b983 の答え: 赤を減らすなら速い物だけを
 # main へ入れる前に回す。作るかは点検が決める）に沿って足した
 "$PY_BIN" works-dispatch/dispatch/tests/fences.py --check
+# 会社の形（.claude/company.toml）が部署と窓口に足す役の文が、フックの上限 10,000 字から余裕を引いた線に収まるか（数え方と線は台本の頭）。約 0.1 秒。
+# 超えたことは会話が始まった後の --tree の注記でしか分からず、超えた会社の形が 2 度 main に入った（タスク d32ad0・26ccf8）ので足した
+"$PY_BIN" works-dispatch/dispatch/rolesize.py .
 # コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）と定義されていない名前・訳の無い例外の握りつぶし・試験からしか使われていないコードを
 # 1 件でも止める（ruff と ESLint と jscpd と vulture をルートの ruff.toml・eslint.config.mjs・.jscpd.json・vulture.toml の線で回し、ファイルの行数だけ台本が数える。
 # 線と訳は scripts/code-dirt.sh の頭）。約 9 秒（vulture は約 1 秒、ESLint は約 2 秒）。持ち主「今朝から

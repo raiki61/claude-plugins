@@ -49,6 +49,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `orders.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
 - `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文でターンが始まったときに、印（回答待ち・区切り・終わりの `--wait`・`--rest`・`--compact`・`--done`）を外すこと・今の版への替わりを持つ。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
+- `rolesize.py` — 会社の形が部署と窓口に足す役の文の字数を、main へ入れる前に測る（`role_hook.compose` で組んだ文を数え、フックの上限から余裕を引いた線を超えたら赤）。このリポジトリの軽い検査 `scripts/light-check.sh` が回す。
 - `limit_hook.py` — StopFailure のフック。部署（畳む部署はタスクを受けている間だけ。PR の部署はいつも）と窓口の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
 - `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
 - `prcheck_hook.py` — Bash のツールを使う前のフック（`gh pr *`・`gh api *` のときだけ起動）。役の在る場所で、PR を人に渡す gh のコマンド（draft を外す・draft でない PR を出す・レビュアーを頼む）の前に、会社の形の `pr_check` を走らせ、通らなければ止める（走らせるのは `prcheck.py`）。

@@ -608,6 +608,10 @@ depends_on = ["cleankeep", "config", "deptattrs", "gitx", "health", "kit", "node
 
 # 段 8
 [[modules]]
+path = "rolesize"
+depends_on = ["deptattrs", "gitx", "nodes.role", "nodes.tree", "ports", "role_hook", "roleload"]
+
+[[modules]]
 path = "autodesk"
 depends_on = ["deptattrs", "desks", "gitx", "nodes.provision", "ports", "reorg", "roster"]
 

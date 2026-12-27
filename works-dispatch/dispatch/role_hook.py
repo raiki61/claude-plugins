@@ -51,7 +51,7 @@ works-dispatch-role-<会話の id>）と違えば、今の文を足す（会社�
 chat.CONTEXT_PREVIEW 字と置き場のパスだけを入れ、そのファイルを読めとは言わない（https://code.claude.com/docs/en/hooks ）。役の
 本文の後ろの手順（--land・--done・担当者の決まり）が黙って落ちる（2026-10-29、タスク 79eacf で役の本文を英語にして、業務改革の部署で
 10,185 字になった。タスク 9f790e）ので、役の文を作り直すたび（SessionStart と、changed が今の文を足すとき）に字数を受信箱に控え
-（note_size → health.note_size）、--tree と --todo の注記に出す。additionalContext に出す文が超えていれば、頭に置き場のファイルを
+（note_size → health.note_size）、--tree と --todo の注記に出す。会社の形を main へ入れる前には rolesize.py が同じ文（compose）を測る。additionalContext に出す文が超えていれば、頭に置き場のファイルを
 読めという 1 行を足す（fit。頭の字は会話に入る。待ち受けが再開させる字〔Stop のフックの差し戻し〕には上限の記述が無いので足さない）。
 
 窓口・部署・部署でない会話のどれにも、ほかの会社のリポジトリのファイルを直に書き換えず --ask でその会社に頼む 1 文（OTHER_REPO）を
@@ -100,6 +100,7 @@ except (ImportError, SyntaxError) as _e:
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from companytypes import Info, Shape
     from porttypes import Payload, Session
 
     _Flags = tuple[bool, str | None, str | None, list[str]]   # _append_notes の flags
@@ -179,14 +180,17 @@ def text_for(cwd: str, env: Mapping[str, str] = os.environ, attrs: deptattrs.Att
     if not attrs.role:
         return None
     got = roleshape.shape_at(cwd, attrs, env)
-    if not got:
-        return None
-    root, info, shape = got
+    return compose(*got, attrs, head_office=gitx.is_main_worktree(cwd) is True) if got else None
+
+
+def compose(root: str, info: Info, shape: Shape, attrs: deptattrs.Attrs, head_office: bool) -> str:
+    """会社の形（root・info・shape。roleshape.shape_at の答え）から組む、属性 attrs の部署か窓口（head_office）に足す文。場所は読まない
+    （main へ入れる前に字数を測る rolesize.py が、まだ立てていない部署の文を同じ道で組む）。"""
+    assert attrs.role is not None   # 役の無い場所では呼ばない（text_for・rolesize）
     name = role.current(shape, attrs.role)
     company = info.get("name") or os.path.basename(os.path.normpath(root))
     duty = next((x for x in info.get("skills", []) if attrs.name and x.get("name") == attrs.name), None) \
         or role.asked_of(info.get("skills", []), attrs.name)   # タスクごとの部署（per-ask）は受け持ちの名前で始まる
-    head_office = gitx.is_main_worktree(cwd) is True
     text = role.context(name, role.entry(shape, name), role.Membership(company, duty, head_office, attrs.lifecycle), shape["shared"])
     if attrs.name:
         text += commands_text(attrs.name, attrs.lifecycle != gitx.PERSISTENT, desk=head_office)
