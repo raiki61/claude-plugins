@@ -243,7 +243,7 @@ def often(wf: Workflow, runs: Sequence[Run], decided: Sequence[Run], runner: Run
         wf.path + OFTEN_KEY,
         f"{wf.name}（{wf.path}）が main で直近 {WEEK.days} 日に {len(starts)} 回赤になった（緑から赤に変わった回: {seen}）。"
         f"docs/adr/0077-tests-run-only-in-ci.md の「見直す条件」（週に {OFTEN} 回より多い）に当たった。ゲートに tests/land-check.py を"
-        f"戻すかを、持ち主に問う（dispatch.py --ask my_notes/司令塔）",
+        f"戻すかを、持ち主に問う（dispatch.py --ask my_notes/相談）",
         since=max(x.settled_at for x in starts))
 
 
