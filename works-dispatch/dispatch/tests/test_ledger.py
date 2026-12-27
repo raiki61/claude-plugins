@@ -188,7 +188,7 @@ class Projection(unittest.TestCase):
                 ask(B, 3, frm={"name": "x", "place": "/x"})]
         view = ledger.build(ledger.merge(rows), title_of=lambda f: "<題>")
         view["tasks"][A]["file"] = "/a.md"
-        page = todoview.page(todoview.select(view, everything=True), view, "10-18 12:00")
+        page = todoview.page(todoview.select(view, everything=True), view, todoview.PageLook("10-18 12:00"))
         self.assertNotRegex(page, r"<script[^>]+src|<link|@import|https?://")
         self.assertIn(f'id="t-{B}"', page)
         self.assertIn(f'href="#t-{B}"', page)

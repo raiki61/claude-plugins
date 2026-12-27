@@ -72,7 +72,7 @@ class Node(unittest.TestCase):
         (node,) = todoview.select(view)
         self.assertEqual([x["id"] for x in node["reminders"]], [r])
         self.assertIn(f"→ 続き（リマインダー）: {r}  測りを頼み直す", "\n".join(todoview.lines([node])))
-        self.assertIn("測りを頼み直す", todoview.page(todoview.select(view, everything=True), view, "now"))
+        self.assertIn("測りを頼み直す", todoview.page(todoview.select(view, everything=True), view, todoview.PageLook("now")))
         rows.append({"id": r, "kind": "remind-done", "at": 4})
         view = ledger.build(rows, reminders=remind.project(rows))
         self.assertEqual((view["tasks"][A]["open"], todoview.awaited(view, A), todoview.select(view)), (False, [], []))

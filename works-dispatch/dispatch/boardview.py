@@ -120,7 +120,7 @@ def questions(rows, view, read=read_text):
 
 def model(rows, view, now, inboxes=(), notes=(), read=read_text):
     """taskcore.views.model に、要約のファイルを read で読む読み手を付けて呼ぶ。"""
-    return V.model(rows, view, now, _owner_qs(read), inboxes, notes, gist=_gist(read))
+    return V.model(rows, view, now, V.Reader(_owner_qs(read), _gist(read)), V.Origin(inboxes, notes))
 
 
 def read_view(starts, common_dir):
