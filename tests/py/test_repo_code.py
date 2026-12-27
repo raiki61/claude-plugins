@@ -183,10 +183,13 @@ def test_a_missing_encoding_is_found(tmp_path: pathlib.Path, change: dict[str, s
 LINED = {"plugin/run.py": "import json\nimport sys\nimport own\nif sys.stdin.read() == 'more':\n    import own_more\n",
          "plugin/own.py": "", "plugin/own_more.py": ""}
 LINES = [
-    ("線に収まれば緑。標準ライブラリは数えない", "modules = 1", {}, 0, "1 つのうち 0 つが赤"),
+    ("書いた数のとおりなら緑。標準ライブラリは数えない", "modules = 1", {}, 0, "1 つのうち 0 つが赤"),
     ("線を超えれば赤", "modules = 0", {}, 1, "自前のモジュールを 1 本読んだ"),
     ("if の中の import も、その起動で通れば数える", 'stdin = "more"\nmodules = 1', {}, 1, "自前のモジュールを 2 本読んだ"),
-    ("途中で落ちて少なく数えた物は緑にしない", "modules = 9", {"plugin/own.py": "raise SystemExit(2)"}, 1, "数えられない"),
+    ("0 でない値で終わった物は緑にしない", "modules = 1", {"plugin/own.py": "raise SystemExit(2)"}, 1, "数えられない"),
+    ("途中で落ちて 0 で終わり、少なく数えた物も緑にしない", "modules = 2", {"plugin/run.py": "import sys\nimport own\nsys.exit(0)\nimport own_more\n"}, 1,
+     "自前のモジュールを 1 本読んだ"),
+    ("自前のモジュールを 1 本も数えなかった物も緑にしない", "modules = 1", {"plugin/run.py": ""}, 1, "自前のモジュールを 0 本読んだ"),
 ]
 
 
@@ -197,7 +200,7 @@ def lined(root: pathlib.Path, files: dict[str, str]) -> str:
 
 
 def test_every_hook_reads_only_what_it_needs() -> None:
-    """毎回走る入口は、線の数までの自前のモジュールだけを読む"""
+    """毎回走る入口は、書いた数の自前のモジュールだけを読む"""
     check(Row("本物の木", "scripts/import-lines.py", (str(REPO),), "のうち 0 つが赤"))
 
 

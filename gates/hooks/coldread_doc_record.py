@@ -213,8 +213,8 @@ def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, Commi
         # 同じコマンドの中で書いて commit した文書は、変更一覧から消えている。HEAD が動いたなら、動いた間の書いた役の
         # commit ごとの差の文書も拾う(リベース・merge・checkout などで動いた分は拾わない)
         moved = _commit_docs(snap, commits, bases, items)
-    try:
-        from coldread_doc_writes import _written_by_command   # コマンドの解析の部品を連れて来るので、Bash のときだけ読む
+    from coldread_doc_writes import _written_by_command   # コマンドの解析の部品を連れて来るので、Bash のときだけ読む
+    try:   # 上の import は入れない(部品を読めないのは壊れた版で、黙って拾わないと誰も気付けない)
         wrote, copied, git_tree = _written_by_command(hook.command(), hook.cwd or None)
     except Exception:
         wrote, copied, git_tree = [], [], False   # 静的な読みの失敗で記録の口を落とさない(ローカルの文書は止めない側)

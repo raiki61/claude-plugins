@@ -254,7 +254,7 @@ depends_on = ["hook_input", "coldread_lib"]
 path = "coldread_doc_snap"
 depends_on = ["hook_input", "coldread_lib", "coldread_common", "coldread_doc_state", "coldread_doc_rows"]
 
-# 書いた文書の見分け（Bash のコマンドの字と、書くツールの入力）
+# 書いた文書の見分け（Bash のコマンドの字から、書き込み先を読む）
 [[modules]]
 path = "coldread_doc_writes"
 depends_on = [
@@ -378,7 +378,7 @@ depends_on = [
     "coldread_postnotes",
 ]
 
-# 投稿のゲートの本体（main）
+# 投稿のゲートの検査の本体（inspect）
 [[modules]]
 path = "coldread_post"
 depends_on = [

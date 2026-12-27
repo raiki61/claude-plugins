@@ -37,10 +37,14 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - `coldread_result`: 読み手の `claude` が返す JSON の読み（答えと使用量）→ findings
   - `coldread_reader`: 読み手（`claude -p`）の起動 → vendor.claude_auth・hook_input・lib・common・log・findings・result
   - ローカルの文書の部品 `coldread_doc_*`（下の「ローカルの文書の初見読み」）→ 上の部品
-  - `coldread_docs`: 文書を書いた会話（「役」。サブエージェントのこともある）がターンを終えるときに、その役が書いた文書のうちまだ読ませていない物を読み手に読ませ、指摘をその役に返す。入口のサブコマンド `docs-check` の中身 → 文書の部品
+  - `coldread_docs`: 文書を書いた会話（「役」。サブエージェントのこともある）がターンを終えるときに、その役が書いた文書のうちまだ読ませていない物を読み手に読ませ、指摘をその役に返す。入口のサブコマンド `docs-check` の口 `coldread_doc_end` が、読む物か知らせる物の在るときだけ読む → 文書の部品
   - 入口の 2 つの使われ方: `coldread_run`（起動されたとき。引数で口を振り分け、その口の部品だけを読む）・`coldread_facade`（試験が import したとき。隣の `coldread_*.py` をファイルの一覧から全部読む）
   - ほかのゲートに貸す名前の束: `coldread_syntax`（`search-gate.py` へ。シェルの字の読み）・`coldread_ghcalls`（`dest-gate.py` へ。gh の呼び出しの読み）
-  - 投稿のゲート: `coldread_pretool`（フックの口の `main`。走る前の文書の控えを取り、送るコマンドの語が無ければここで通す）→ `coldread_doc_snap` と、語が在るときだけ `coldread_post`・`coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ hook_input・common・normalize・shell・heads・screen・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（検査の本体の `inspect`）→ 上の部品と `coldread_doc_state`
+  - 投稿のゲート（次の 4 本。先に書いた物ほど下回り）
+    - `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ hook_input・common・normalize・shell・heads・screen・verdict・`coldread_doc_state`
+    - `coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes・hook_input・lib・common・dispatch・classify・screen・body・log・findings・verdict・`coldread_doc_state`
+    - `coldread_post`（検査の本体の `inspect`）→ postnotes・postround・hook_input・common・normalize・dispatch・heads・classify・screen・bodyenv・body・log・findings・verdict・reader・`coldread_doc_state`
+    - `coldread_pretool`（フックの口の `main`。走る前の文書の控えを取り、送るコマンドの語が無ければここで通す）→ hook_input・common・lex・`coldread_doc_snap` と、語が在るときだけ post、読み手の中で起動したときだけ log
   - main に入れる前のゲート（次の 3 本）
     - `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`
     - `coldread_branchdocs`（ブランチが書いた文書とその版の決め方。分かれ目・移しただけの行・`--land` との環境変数の約束）→ lib・`coldread_doc_state`・`coldread_doc_base`
@@ -54,8 +58,8 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 フックは Bash のコマンドのたびに走り、部品を読む時間がそのまま待ち時間になる。だから、どの口も要る部品だけを読む。
 
 - 要る場合の決まった部品は、使う関数の中で import する。遅らせる import の既製の手のうち、標準の `importlib.util.LazyLoader` は、読み込みの失敗が後の別の所で出るので使わない（Python の文書も、起動の時間が大事な場合のほかは勧めない。https://docs.python.org/3/library/importlib.html#importlib.util.LazyLoader ）。`lazy import` の文（https://peps.python.org/pep-0810/ ）は Python 3.15 からで、gates が動く下限の 3.9 では書けない。
-- 口ごとの本数の線は [gates/import-lines.toml](../import-lines.toml) に在り、`scripts/import-lines.py` が軽い検査と CI で見る。超えたら、その回に要らない部品を関数の中の import に移す。
-- 2026-12-28 に測った中央値（Linux 1 台、15 回ずつ。Python の起動だけなら 7 ミリ秒）: 投稿でない Bash の前は 48 本・59 ミリ秒から 11 本・30 ミリ秒、Bash の後は 48 本・61 ミリ秒から 23 本・36 ミリ秒、ターンの終わりは 48 本・56 ミリ秒から 12 本・29 ミリ秒、grep の前の探しのゲートは 56 本・64 ミリ秒から 24 本・38 ミリ秒（タスク 101ff2）。
+- 口ごとの本数の線は [gates/import-lines.toml](../import-lines.toml) に在り、`scripts/import-lines.py` が軽い検査と CI で見る。超えたら、その回に要らない部品を関数の中の import に移す。減ったときも赤になる（途中で落ちて少なく数えた物を緑にしないため）ので、数を書き直す。
+- 2026-12-28 に測った中央値（Linux 1 台、15 回ずつ。Python の起動だけなら 7 ミリ秒。「本」は、1 回の起動で読んだ gates のモジュールの数）: 投稿でない Bash の前は 48 本・59 ミリ秒から 11 本・30 ミリ秒、Bash の後は 48 本・61 ミリ秒から 23 本・36 ミリ秒、ターンの終わりは 48 本・56 ミリ秒から 12 本・29 ミリ秒、grep の前の探しのゲートは 56 本・64 ミリ秒から 24 本・38 ミリ秒（タスク 101ff2）。
 
 ## 値の型
 
@@ -72,7 +76,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 3. 2 つ以上の入口が使う物は、どれかの入口の部品に置かず、入口の殻の物（標準入出力・記録・拒む口）は `gate_shell`（`hooks/gate_shell.py`）に、フックの入力の形は `hook_input`（`hooks/hook_input.py`。入口だけでなく中の部品も型を読むので、殻と分ける）に、字の位置の探しは `gate_chars`（`hooks/gate_chars.py`）に置く。gates 以外のプラグインも使う物は、`libs/` に正本を置き、`hooks/vendor/` に `scripts/shared-copies.py` の写しで置く（`claude_auth` と同じ）。
 4. 部品を足したら、同じ commit で `tach.toml` に `[[modules]]` と `depends_on` を書き、入口が import するなら `<root>` にも足す。coldread の部品は `coldread_facade` がファイルの一覧から読むので、名前を並べる所は無い。
 5. 部品は自分より下の物だけを読む。上の部品の物が欲しくなったら、その物を下の部品へ移す（循環を作らない）。
-6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。部品は 1 ファイル 500 行以下、関数はルートの `ruff.toml` の線（文の数 PLR0915 と複雑さ C901）以下に収め（このリポジトリの持ち主が 2026-12-08 に線を置くと決めた。汚れの照合 scripts/code-dirt.sh が軽い検査と CI で止める）、超えるなら部品か段ごとの関数に分ける。例外は下の「長い関数の分け方」の末に書く。
+6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。部品は 1 ファイル 500 行以下、関数はルートの `ruff.toml` の線（文の数 PLR0915 と複雑さ C901）以下に収め（このリポジトリの持ち主が 2026-12-08 に線を置くと決めた。コードの大きさ・複雑さ・重なりなどを見る検査 `scripts/code-dirt.sh` が軽い検査と CI で止める）、超えるなら部品か段ごとの関数に分ける。例外は下の「長い関数の分け方」の末に書く。
 
 ## coldread（投稿の初見読みと、ローカルの文書の初見読み）
 
@@ -110,11 +114,11 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_doc_pick`: 待ちの一覧の文書のうち、読む物の選び（短い・読まない印・一時の置き場・キャッシュの置き場・.git の下・生成物の印を外す）。
 - `coldread_doc_queue`: 待ちの一覧を読みかけ（`.reading`）に替えて取る手順と、切られた口の読みかけの取り戻し。
 - `coldread_doc_read`: 文書 1 本の読み（依頼文・読み手の起動・指摘の文の形・読めなかった訳・手で読ませるコマンド `read_cmd`）。
-- `coldread_doc_record`: 記録の口。走る前の控えと走った後の差・書くツールの入力の読みと、書いた役の commit からの拾い・並べた役の書き分け・待ちの一覧への書き足し。
+- `coldread_doc_record`: 記録の口。走る前の控えと走った後の差・書くツールの入力の読みと、書いた役の commit からの拾い・同じ作業ツリーで並んで動く役のうち、どの役が書いた文書かの見分け・待ちの一覧への書き足し。
 - `coldread_doc_told`: 前に返した詰まりを、引いた文が変わらない間は返し直さない見分け。
 - `coldread_doc_clear`: `/clear` で終わった会話の帳面（入口の `docs-session-end`）。
-- `coldread_doc_end`: 終わりの口（入口の `docs-check`）。待つ口と裏の口のどちらが読むかを決め、読む物も知らせる物も無ければここで終える。在るときだけ `coldread_docs` を読む。
 - `coldread_docs`: 終わりの読みの本体。待ちの一覧を取り、読む物を選び、並べて読ませ、前に返した変わっていない文への詰まりを外し、指摘を書いた役か親の会話に返す。全体の設計の注（なぜ書いた後に記録して終わりに読むか）は、このファイルの頭に在る。
+- `coldread_doc_end`: 終わりの口（入口の `docs-check` と `docs-check-async`）。待つ口（`docs-check`。読み終えるまでターンの終わりを待たせる）と裏の口（`docs-check-async`。ターンを待たせずに裏で読む）のどちらが読むかを決め、読む物も知らせる物も無ければここで終える。在るときだけ `coldread_docs` を読む。
 
 main に入れる前のゲートと投稿のゲートの部品（`coldread_branch*`・`coldread_post*`）は、要る部品を直に読み、`coldread_docs` を読まない。
 `coldread_branch` と `coldread_post` は 1 つに戻さない。2026-12-27 に、2 つを一緒に変えた 8 つの commit（`4b9af8d58` から `d23d4204a`）の中身を読むと、どれも 8〜57 ファイルをまとめて変えた作り直しか語の直しで、2 つが同じ決めごとを持つための変更は無かった。代わりに、`coldread_branch` に同居していた決めごと（どの文書のどの版をブランチが書いた物と見るか）を `coldread_branchdocs` に分けた。git の読みと `--land` の約束が変わる変更はそこだけに、読ませ方と止め方が変わる変更は `coldread_branch` だけに当たる（タスク 92aa54）。
@@ -152,7 +156,7 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 - 寄せた: git の出力を字で読む形（UTF-8 で読み、読めない字は置き換える）は 13 か所に散っていたので、`coldread_lib.git_text` 1 つにした。commit の SHA を ASCII で読む所と、読めない字を誤りにする所（`_tip_text`・`_cat_blobs`）は意味が違うので `git_bytes` のまま。
 - 寄せた（タスク 19c87d）: JSON の控えを読み、無い・壊れた・物（dict）でないときに None にする形は 10 か所（`coldread_doc_base`・`coldread_doc_record` に 3・`coldread_branchmarks` に 2・`coldread_postround`・`coldread_log` に 3）に散っていたので、`coldread_lib.read_dict` 1 つにした。壊れた控えを `_lost` で知らせるかは前と同じく呼ぶ側が決める（引数 `warn` と `what`）。物でない JSON は、前は呼ぶ側の多くで `.get` の例外になっていた。
 - 寄せた（タスク 19c87d）: git を `subprocess.run` で直に起動していた 4 か所（`coldread_doc_base._cat_blobs`・`coldread_doc_pick._generated`・`coldread_reader.reader_source` の 2 つ）を `git_bytes` にした（標準入力を流す引数 `stdin` を足した）。`reader_source` は、前は、作業フォルダが git の作業ツリーの外のとき（`git config` の終了コードが 0 でも 1〔属性が無い〕でもない）だけ、そこで打ち切って返していたが、今は属性が無いときと同じに後の処理へ続ける。作業ツリーの外では後の git（`worktree list`・`rev-parse`）も失敗するので、帰属は前と同じく欠測のまま（git の呼び出しが 1〜2 回増える）。git の時間切れも、ほかの `git_bytes` と同じく黙って欠測にする（前は `_lost` で知らせていた）。
-- 寄せた（タスク 19c87d）: 一時のファイルを経た書き出し `replace_text` を `coldread_log` から `coldread_lib` へ移し、一時のファイルの名前（前は呼ぶ側ごとに `<名前>.tmp`・`<名前>.<pid>`・`<名前>.<pid>.tmp`）を中で `<名前>.<pid>.<スレッド>.tmp` に決める（同じプロセスの中で並行に書くスレッドどうしでも、一時のファイルの名前がぶつからない）。Bash のコマンドが走る前に取った文書の控えの置き場を見て回る `coldread_doc_record._windows` は、落ちて残った `.tmp` を控えに数えない。じかに `open(..., "w")` で書いていたブランチの読みの覚え（`coldread_branchmarks._branch_cached`）と、Bash のコマンドが走る前に取った文書の控え（`coldread_doc_record.docs_snapshot`）もこれで書く（前は読む口が書きかけの控えを読み、壊れた控えと見て捨てることがあった）。
+- 寄せた（タスク 19c87d）: 一時のファイルを経た書き出し `replace_text` を `coldread_log` から `coldread_lib` へ移し、一時のファイルの名前（前は呼ぶ側ごとに `<名前>.tmp`・`<名前>.<pid>`・`<名前>.<pid>.tmp`）を中で `<名前>.<pid>.<スレッド>.tmp` に決める（同じプロセスの中で並行に書くスレッドどうしでも、一時のファイルの名前がぶつからない）。Bash のコマンドが走る前に取った文書の控えの置き場を見て回る `coldread_doc_record._windows` は、落ちて残った `.tmp` を控えに数えない。じかに `open(..., "w")` で書いていたブランチの読みの覚え（`coldread_branchmarks._branch_cached`）と、Bash のコマンドが走る前に取った文書の控え（`coldread_doc_snap.docs_snapshot`）もこれで書く（前は読む口が書きかけの控えを読み、壊れた控えと見て捨てることがあった）。
 - 寄せた（タスク 19c87d）: 読み手のアカウントの既定の設定のフォルダ（`coldread_reader.direct_accounts` の `~/.claude`）は、共有の `claude_auth.config_dir` で求める。
 - 寄せた: CI で Claude Code を入れる手順（3 回まで入れ直す）は `test.yml` と `claude-latest.yml` に同じ 12 行が在ったので、`.github/actions/install-claude` にした（[tests/layout.md](../../tests/layout.md)）。
 - 寄せなかった: `coldread_docs._read_all` と `coldread_branch._branch_read` の並べて読む形。どちらも `ThreadPoolExecutor` の数行で、片方は読み終えた物から読みかけに印を付け、片方は覚えた判定を使うので、共有の関数にすると引数で振る舞いを切り替えるだけになる。

@@ -76,7 +76,7 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # CI を赤にした（run 47632087952、タスク e138bf）。持ち主の決め（2026-12-05、タスク 20b983 の答え: 赤を減らすなら速い物だけを
 # main へ入れる前に回す。作るかは点検が決める）に沿って足した
 "$PY_BIN" works-dispatch/dispatch/tests/fences.py --check
-# 毎回走る入口（フックなど）が起動で読む自前のモジュールの数が、<プラグイン>/import-lines.toml の線に収まるか（数え方と、既製品を使わない訳は
+# 毎回走る入口（フックなど）が起動で読む自前のモジュールの数が、<プラグイン>/import-lines.toml に書いた数と同じか（数え方と、既製品を使わない訳は
 # 台本の頭。main に入った後は tests/py/test_repo_code.py が回す）。入口を空の設定で 1 度ずつ起動するだけで、約 1 秒。2026-12-27 に部品を細かく
 # 分けた後、フックの読み込みが 1.2 倍に延びていたのに、どの検査も言わなかったので足した（タスク 101ff2）
 "$PY_BIN" scripts/import-lines.py
