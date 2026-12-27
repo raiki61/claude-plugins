@@ -349,13 +349,13 @@ class Handover(unittest.TestCase):
     def test_the_old_address_and_the_company_name_reach_the_successor(self):
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
-        _, _, _, _, companies, _, _ = roster.survey(self.cfg, self.ports)
+        companies = roster.survey(self.cfg, self.ports).companies
         for to in (f"{self.company}/段取り", self.company, f"{self.company}/社長室"):
-            got = deliver_target.find_target(companies, self.src, to)
+            got = deliver_target.find_target(deliver_target.Book(companies, self.src), to)
             self.assertEqual(os.path.realpath(got["department"]["path"]), os.path.realpath(self.place), to)
         # ほかの会社の形の desk = "<会社>/段取り" も、前の名前で後継を引く
         other = {"name": "ほか", "root": "/o", "info_source": "/o", "departments": [], "desk_of": f"{self.company}/段取り"}
-        got = deliver_target.find_target(companies + [other], "/o", "ほか")
+        got = deliver_target.find_target(deliver_target.Book(companies + [other], "/o"), "ほか")
         self.assertEqual(os.path.realpath(got["department"]["path"]), os.path.realpath(self.place))
 
     def test_an_ask_to_the_old_address_runs_the_successor_check(self):

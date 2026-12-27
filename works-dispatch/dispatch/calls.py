@@ -179,7 +179,7 @@ def hand_over(root, company, role_name, tool, value, code, out_tail, ports, a, t
     try:
         *_, companies, settings, _ = roster.survey(a.config, ports)
         # 前の役の名前（former_names）を属性に持つ部署にも当たるように、--ask と同じく今の役の名前に引き直して探す
-        target = deliver_target.find_target(companies, root, f"{company}/{to}", None, orders.current_role(settings, ports.git))
+        target = deliver_target.find_target(deliver_target.Book(companies, root, orders.current_role(settings, ports.git)), f"{company}/{to}")
     except (term.Error, deliver_target.DeliverError) as e:
         return 1, [f"ツール {role_name}/{tool['name']} は片づかなかった（終了の値 {code}）が、{to} に回せなかった（{e}）"]
     ask, task_name = f"{company}/{to}", tools.auto_name(role_name, tool)

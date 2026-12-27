@@ -279,8 +279,8 @@ def _say_target(a, ports, cwd, cfg, companies, settings):
     """--say の宛先から (会社, 場所の 1 行（tree.build の物。役の無い会話の作業場も入る）)。引き方は --nudge と同じ（roster.find_place）。
     当たらなければ DeliverError。"""
     common = ports.git.common_dir(cwd)
-    return roster.find_place(companies, gitx.root_of(common) if common else None, a.say,
-                             orders.current_role(settings, ports.git), cfg, ports)
+    return roster.find_place(deliver_target.Book(companies, gitx.root_of(common) if common else None,
+                                                 orders.current_role(settings, ports.git)), a.say, cfg, ports)
 
 
 def _say_handoff(dept, heard, pane, dest_inbox, place_dir, accounts_, ports, sessions_, source):
@@ -364,8 +364,8 @@ def tell(to, inbox, msg_id, path, line, config, ports, cwd, notes):
     try:
         cfg, accounts_, sessions_, _, companies, settings, more = roster.survey(config, ports)
         common = ports.git.common_dir(cwd)
-        company, dept = roster.find_place(companies, gitx.root_of(common) if common else None, to,
-                                          orders.current_role(settings, ports.git), cfg, ports)
+        company, dept = roster.find_place(deliver_target.Book(companies, gitx.root_of(common) if common else None,
+                                                              orders.current_role(settings, ports.git)), to, cfg, ports)
     except (term.Error, deliver_target.DeliverError) as e:
         deliver.log(inbox, notice)
         return "posted", f"宛先の会話を引けない（{e}）。知らせをログに置いた（{to} の待ち受けが張られたら届く）"

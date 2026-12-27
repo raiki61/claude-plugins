@@ -30,8 +30,8 @@ def nudge(a, ports, cwd):
     try:
         cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
         # 宛先の引き方は --say と同じ（部署の名前・「会社/名前」・PR の番号・「ブランチ」か「会社/ブランチ」。roster.find_place）
-        company, dept = roster.find_place(companies, gitx.root_of(common) if common else None, a.nudge,
-                                          orders.current_role(settings, ports.git), cfg, ports)
+        company, dept = roster.find_place(deliver_target.Book(companies, gitx.root_of(common) if common else None,
+                                                              orders.current_role(settings, ports.git)), a.nudge, cfg, ports)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1

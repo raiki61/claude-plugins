@@ -135,7 +135,7 @@ def withdraw(a, ports, cwd):
     残す。依頼元が中止を頼んだときや、段取りが同じタスクを別の道で出し直したとき）。順番待ちに無ければ、ログがまだ開いていると
     出すタスクを、中止の行を足して閉じる（_withdraw_stray）。終了の値を返す。"""
     try:
-        companies, notes = roster.survey(a.config, ports)[4], []
+        companies, notes = roster.survey(a.config, ports).companies, []
     except term.Error as e:
         companies, notes = [], [f"{term.NAME} を読めないので、打った場所の会社と、そのログがたどれる会社だけを探した（{e}）"]
     item = queues.find_queued(a.withdraw, a.config, ports, cwd, companies)[0]

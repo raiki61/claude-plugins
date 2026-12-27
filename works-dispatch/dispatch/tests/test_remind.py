@@ -15,6 +15,7 @@ from . import schemacheck
 import gitx
 import orders
 import convos
+import deliver_target
 import deliver_find
 import reminds
 import todo
@@ -235,7 +236,7 @@ class Flow(unittest.TestCase):
         kept = {"attrs": {"name": "点検", "role": "担当", "lifecycle": gitx.PERSISTENT}, "path": "/co/k", "branch": "work/k"}
 
         def route(holder, company):
-            return reminds.route(holder, [company], str(self.root), same_role)
+            return reminds.route(holder, deliver_target.Book([company], str(self.root), same_role))
         self.assertIsNone(route("co/仕組み", self.company([self.desk(), standing], [self.DUTY])))
         self.assertEqual(route("co/仕組み", self.folded_company())[0], "co/仕組み")
         self.assertEqual(route("co/作業：abc123", self.folded_company())[0], "co")

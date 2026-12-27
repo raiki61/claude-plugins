@@ -46,7 +46,7 @@ def find_queued(ask_id, config_path, ports, cwd, companies=None):
     notes = []
     if companies is None:
         try:
-            companies = roster.survey(config_path, ports)[4]
+            companies = roster.survey(config_path, ports).companies
         except term.Error as e:
             companies = []
             notes.append(f"{term.NAME} を読めないので、打った場所の会社の順番待ちだけを探した（{e}）")

@@ -451,20 +451,20 @@ class FormerNames(unittest.TestCase):
                 attrs["former-names"] = json.dumps(list(former), ensure_ascii=False)
             return {"branch": "b", "path": path, "attrs": attrs, "panes": []}
         companies = [{"name": "c", "root": "/r", "departments": [row("割り振り", ["振り分け"]), row("振り分け", path="/r/x")]}]
-        self.assertEqual(deliver_target.find_target(companies, "/r", "振り分け")["department"]["path"], "/r/x")   # 今の名前が先
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, "/r"), "振り分け")["department"]["path"], "/r/x")   # 今の名前が先
         companies[0]["departments"].pop()
-        self.assertEqual(deliver_target.find_target(companies, "/r", "振り分け")["department"]["path"], "/r/w")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, "/r"), "振り分け")["department"]["path"], "/r/w")
 
     def test_role_with_a_task_name_goes_to_that_department_not_to_another_resident(self):
         # --ask 会社/担当 --task 点検: 名前違いの always の担当（割り振り）が 1 つだけ居ても、そこへは届けず、点検を新しく立てる
         def row(name, path):
             return {"branch": "b", "path": path, "attrs": {"name": name, "role": "担当", "lifecycle": "persistent"}, "panes": []}
         companies = [{"name": "c", "root": "/r", "departments": [row("割り振り", "/r/w")]}]
-        got = deliver_target.find_target(companies, "/r", "c/担当", "点検")
+        got = deliver_target.find_target(deliver_target.Book(companies, "/r"), "c/担当", "点検")
         self.assertEqual((got["department"], got["role"]), (None, "担当"))
-        self.assertEqual(deliver_target.find_target(companies, "/r", "c/担当")["department"]["path"], "/r/w")   # 名前を渡さなければ今までどおり
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, "/r"), "c/担当")["department"]["path"], "/r/w")   # 名前を渡さなければ今までどおり
         companies[0]["departments"].append(row("点検", "/r/x"))
-        self.assertEqual(deliver_target.find_target(companies, "/r", "c/担当", "点検")["department"]["path"], "/r/x")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, "/r"), "c/担当", "点検")["department"]["path"], "/r/x")
 
     def test_land_finds_a_department_by_its_former_name(self):
         found = [{"path": "/w", "linked": True, "branch": "work/a"}, {"path": "/s", "linked": False, "branch": "main"}]

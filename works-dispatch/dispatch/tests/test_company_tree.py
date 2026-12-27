@@ -135,7 +135,7 @@ class Build(unittest.TestCase):
         gitx.set_worktree_attr(str(src), "session", "s-h2")
         self.assertEqual(gitx.worktree_attrs(place)["name"], "段取り")   # git が写した
         c, _ = self.company_at(src)
-        dept = deliver_target.find_target([c], str(src), "段取り")["department"]
+        dept = deliver_target.find_target(deliver_target.Book([c], str(src)), "段取り")["department"]
         self.assertTrue(dept["head_office"])
         self.assertEqual(next(d for d in c["departments"] if d["path"] == place)["attrs"], {})
 
@@ -173,7 +173,7 @@ class Build(unittest.TestCase):
             self.assertEqual(gitx.worktree_attrs(there), {})
         self.assertEqual(gitx.worktree_attrs(place)["name"], "説明書")
         c, places = self.company_at(src)
-        self.assertEqual(deliver_target.find_target([c], src, "説明書")["department"]["path"], os.path.realpath(place))
+        self.assertEqual(deliver_target.find_target(deliver_target.Book([c], src), "説明書")["department"]["path"], os.path.realpath(place))
         self.assertEqual([p["path"] for p, _ in find(places, "説明書", gitx.worktree_attrs)], [os.path.realpath(place)])
 
     def test_a_folder_inside_the_head_office_reads_the_head_office_attrs(self):

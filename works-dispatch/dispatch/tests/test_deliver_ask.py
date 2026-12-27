@@ -182,9 +182,9 @@ class FlowAsk(AskWorld, unittest.TestCase):
         self.assertIn("until-idle の受け持ち", out)
         companies = [{"name": "co", "root": self.src, "departments": [],
                       "skills": [{"name": "見渡し", "role": "担当", "lifetime": "until-idle"}]}]
-        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["asked"], "見渡し")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し")["asked"], "見渡し")
         companies[0]["departments"] = [dept_row(name="見渡し", role="担当", path="/r/w")]   # 立っている間は、その部署に届ける
-        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し")["department"]["path"], "/r/w")
 
     def test_ask_to_a_duty_raised_only_when_asked_moves_off_a_branch_name_that_clashes_with_one_in_the_repo(self):
         # ブランチ work が在ると work/ask-… を作れない（git が ref の名前のぶつかりで断る）ので、既定の名前を次の候補にする（my_notes のタスク e77306）
@@ -214,11 +214,11 @@ class FlowAsk(AskWorld, unittest.TestCase):
 
     def test_the_departments_of_a_per_ask_duty_do_not_take_the_next_ask(self):
         own = dept_row(name="見渡し：abc123", role="担当", path="/r/a")
-        got = deliver_target.find_target(self.per_ask_company(own), self.src, "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
+        got = deliver_target.find_target(deliver_target.Book(self.per_ask_company(own), self.src), "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
         self.assertEqual((got["department"], got["asked"], got["per_ask"]), (None, "見渡し", True))
         self.assertEqual(asknew.asked_name(got, "20261026-092520-d14822"), "見渡し：d14822")
         bare = dept_row(name="見渡し", role="担当", path="/r/w")   # 受け持ちの名前の部署（移す前の always）へは届く
-        got = deliver_target.find_target(self.per_ask_company(own, bare), self.src, "co/見渡し")
+        got = deliver_target.find_target(deliver_target.Book(self.per_ask_company(own, bare), self.src), "co/見渡し")
         self.assertEqual(got["department"]["path"], "/r/w")
 
     def test_an_ask_to_a_per_ask_duty_reaches_a_department_of_the_bare_name_only_when_it_is_always(self):
@@ -226,15 +226,15 @@ class FlowAsk(AskWorld, unittest.TestCase):
         # always の部署へは今までどおり届き、名前で畳む（ask でない）ときはその部署に当たる
         bare = dept_row(name="見渡し", role="担当", path="/r/w")
         companies = self.per_ask_company(dept_row(name="見渡し：abc123", role="担当", path="/r/a"), bare)
-        got = deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)
+        got = deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し", ask=True)
         self.assertEqual((got["department"], got["asked"], got["per_ask"], got["role"]), (None, "見渡し", True, "担当"))
-        got = deliver_target.find_target(companies, self.src, "見渡し", "見渡し：24ace8", ask=True)   # --take … --task 見渡し：24ace8 の形
+        got = deliver_target.find_target(deliver_target.Book(companies, self.src), "見渡し", "見渡し：24ace8", ask=True)   # --take … --task 見渡し：24ace8 の形
         self.assertEqual((got["department"], got["role"]), (None, "担当"))
         bare["attrs"].update(name="見渡しの残り", **{"former-names": '["見渡し"]'})   # --reorg で替えても前の名前で当たらない
-        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
-        self.assertIsNone(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"])
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し")["department"]["path"], "/r/w")
+        self.assertIsNone(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し", ask=True)["department"])
         bare["attrs"].update(name="見渡し", lifecycle=gitx.PERSISTENT)
-        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"]["path"], "/r/w")
+        self.assertEqual(deliver_target.find_target(deliver_target.Book(companies, self.src), "co/見渡し", ask=True)["department"]["path"], "/r/w")
 
     def test_an_ask_to_a_per_ask_duty_skips_a_stray_department_of_the_bare_name(self):
         # 前の版の周期の起動は、per-ask の受け持ち「調べ」の部署を素の名前「調べ」（always でない）で立て、後のタスクがみなその順番待ちに

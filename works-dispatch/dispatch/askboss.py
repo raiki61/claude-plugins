@@ -36,7 +36,7 @@ def desk_boss(company, companies, here_root, current, git):
     """会社 company（名前）の窓口を依頼元にする属性か None（窓口が決まらない）。依頼元の名前の待ち受けが結果報告を受ける（starts._boss と
     同じく、会話の id は持たない）。リマインダーのタスクと、依頼元の無い合図のタスク（lent_boss）が使う。"""
     try:
-        got = deliver_target.find_target(companies, here_root, company, None, current)
+        got = deliver_target.find_target(deliver_target.Book(companies, here_root, current), company)
     except deliver_target.DeliverError:
         return None
     common, desk = git.common_dir(got["company"]["root"]), ((got.get("department") or {}).get("attrs") or {}).get("name")
