@@ -6,12 +6,14 @@
 review_across.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
 import typing
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence, Set
 
-from record_types import Round, Unit
+from record_types import Round, Unit, UnitKey
 from review_rules import (
-    ASKING, MATERIALS, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, STATUS, WORKTREE_CHECK, WORKTREE_COMMANDS, is_open, targets,
+    ASKING, MATERIALS, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, STATUS, WORKTREE_CHECK, WORKTREE_COMMANDS, Ledger, OriginDomain, is_open, targets,
 )
+
+_NO_LEDGER: Ledger = {}
 
 class Blocker(typing.NamedTuple):
     """阻害要因 1 件"""
@@ -31,14 +33,14 @@ class _Asked:
 
     def __init__(self, rec: Round, prev: Round | None) -> None:
         before = {q["key"] for q in prev["questions"] if q["status"] in ASKING} if prev else set()
-        self.carried: set[tuple[str, str]] = set()
-        self.fresh: set[tuple[str, str]] = set()
+        self.carried: set[tuple[OriginDomain, str]] = set()
+        self.fresh: set[tuple[OriginDomain, str]] = set()
         for q in rec["questions"]:
             if q["status"] in ASKING:
                 where = self.carried if q["key"] in before else self.fresh
-                where.update((domain, k) for _, domain, k in targets(q))
+                where.update((target.domain, target.value) for target in targets(q))
 
-    def blocker(self, text: str, domain: str, value: str) -> Blocker:
+    def blocker(self, text: str, domain: OriginDomain, value: str) -> Blocker:
         """出どころ (域, 値) の阻害要因に帰属を付ける。帰属しないが今ラウンドの問いが指しているものには、
         なぜ「仕事」のままなのかを本文に添える。"""
         if (domain, value) in self.carried:
@@ -46,7 +48,7 @@ class _Asked:
         return Blocker(text + NOTE_FRESH if (domain, value) in self.fresh else text)
 
 
-def blockers(rec: Round, prev: Round | None = None, ledger: Collection[str] = (), prev_blocks: Collection[str] = ()) -> list[Blocker]:
+def blockers(rec: Round, prev: Round | None = None, ledger: Ledger = _NO_LEDGER, prev_blocks: Set[UnitKey] = frozenset()) -> list[Blocker]:
     """今ラウンドの阻害要因を Blocker の並びで返す。**帰属（waiting）は真偽の 2 値だけ**——
     帰属する阻害は「答えを待っている」、しない阻害は「まだ仕事が在る」。連続 2 ラウンドの
     会計のような合成行は帰属の概念を持たないので、ここには混ぜない（round_accounting が別に持つ）。
@@ -60,7 +62,7 @@ def blockers(rec: Round, prev: Round | None = None, ledger: Collection[str] = ()
     prev が無い初回ラウンドでは帰属が空になり、原理的に聞かない（収束が次ラウンド以降なのと同じ既定）。
 
     prev を渡すと **[block] の行に** 過去ラウンド比の注記（新規 / 残存）を、台帳に在るキーには
-    （既受容の再審）を添える。ledger は defer 台帳のキー、prev_blocks は「過去に [block] だったキー」の集合（全ラウンドの和）。"""
+    （既受容の再審）を添える。ledger は defer 台帳、prev_blocks は「過去に [block] だったキー」の集合（全ラウンドの和）。"""
     asked = _Asked(rec, prev)
     found = [
         *_material_blockers(rec, asked), *_worktree_blockers(rec), *_empty_units_blockers(rec),
@@ -106,7 +108,7 @@ def _empty_units_blockers(rec: Round) -> list[Blocker]:
                     "（見つけたものを根本ユニットに落としたか確かめろ）")]
 
 
-def _unit_blockers(rec: Round, prev: Round | None, ledger: Collection[str], prev_blocks: Collection[str], asked: _Asked) -> list[Blocker]:
+def _unit_blockers(rec: Round, prev: Round | None, ledger: Ledger, prev_blocks: Set[UnitKey], asked: _Asked) -> list[Blocker]:
     """開いたユニット（[block] と do-now）。前の周が在れば、新規・残存・既受容の再審の注記を添える"""
     out = []
     for u in rec["units"]:
@@ -117,7 +119,7 @@ def _unit_blockers(rec: Round, prev: Round | None, ledger: Collection[str], prev
     return out
 
 
-def _unit_note(u: Unit, ledger: Collection[str], prev_blocks: Collection[str]) -> str:
+def _unit_note(u: Unit, ledger: Ledger, prev_blocks: Set[UnitKey]) -> str:
     """開いたユニット 1 件の、過去ラウンド比の注記"""
     if u["key"] in ledger:
         return f"（既受容 defer の再審。新証拠: {u['reopen_evidence']}）"
@@ -171,7 +173,7 @@ def round_accounting(prev: Round | None) -> list[str]:
             "（連続 2 ラウンドの 1 ラウンド目。今ラウンドが阻害なしでも収束は次ラウンド）"]
 
 
-def past_block_keys(rounds: Sequence[Round]) -> set[str]:
+def past_block_keys(rounds: Sequence[Round]) -> set[UnitKey]:
     """今の周より前のどれかの周で [block] だったキー（全周の和）"""
     return {
         u["key"] for r in rounds[:-1] for u in r["units"] if u["label"] == "block"

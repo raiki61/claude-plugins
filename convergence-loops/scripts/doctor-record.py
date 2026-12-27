@@ -35,16 +35,18 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))   # 理由は re
 from cli_base import utf8_output
 import record_common as common
 import record_publish as publish
-from record_types import DoctorRecord, JsonObject, Node
+from record_types import (
+    Confidence, DoctorGate, DoctorOutcome, DoctorRecord, JsonObject, ModCheck, Node, NodeVerdict, RecordPath, Weight,
+)
 
 utf8_output()
 
 # ここが正本で、手順書は列挙を持たない（二重管理を避ける）。
 # 「未検証」は判定の不在（フィールドの初期値）——停止した実行でだけ記録に残ってよい。
-NODE_VERDICTS = ("recommended", "conditional", "rejected", "unverifiable", "factually_wrong", "already_settled", "split_verdict", "unverified")
+NODE_VERDICTS: tuple[NodeVerdict, ...] = typing.get_args(NodeVerdict)
 # 判定ごとに追加で要求するフィールド。成立条件のない条件付き・理由のない棄却・
 # 確認手段のない検証不能・決着先のない既決着は、いずれも不完全な判定。
-VERDICT_FIELDS = {
+VERDICT_FIELDS: dict[NodeVerdict, tuple[str, ...]] = {
     "recommended": (),
     "conditional": ("condition",),
     "rejected": ("reason",),
@@ -54,18 +56,20 @@ VERDICT_FIELDS = {
     "split_verdict": ("reason",),
     "unverified": (),
 }
+common.require_words("判定ごとに要るフィールド", VERDICT_FIELDS, NODE_VERDICTS)
 # 採用候補になる判定（採用一覧に載り、一撃に選べる）
-ADOPTABLE = ("recommended", "conditional")
-CONFIDENCES = ("certain", "likely", "hypothesis")
-WEIGHTS = ("mechanical_small", "behavior_medium", "library", "architecture")
-ESCALATION_WEIGHTS = ("library", "architecture")  # 増し掛け（独立 3 票）の対象
-OUTCOMES = ("saturated", "stopped")
+ADOPTABLE: tuple[NodeVerdict, ...] = ("recommended", "conditional")
+CONFIDENCES: tuple[Confidence, ...] = typing.get_args(Confidence)
+WEIGHTS: tuple[Weight, ...] = typing.get_args(Weight)
+ESCALATION_WEIGHTS: tuple[Weight, ...] = ("library", "architecture")  # 増し掛け（独立 3 票）の対象
+OUTCOMES: tuple[DoctorOutcome, ...] = typing.get_args(DoctorOutcome)
+MOD_CHECKS: tuple[ModCheck, ...] = typing.get_args(ModCheck)
 # ゲートと、必須になる段（厚みの三段の表が正本: cartographer の突合と cold-reader は標準以上、rederiver の突合は重厚だけ）。
 # 検査は record_publish.check_gates が行の属性で分ける（名前で分岐しない）
-GATES = common.table_rows("ゲート", publish.Gate, {
-    "cartographer_comparison": ("standard", False, (), "これ無しで「掘り尽くした」を名乗るな"),
-    "cold_reader": ("standard", True, (), "初見の読み手なしで報告を出すな"),
-    "rederiver_comparison": ("heavy", False, (), "重厚段は独立再導出の突合までを含む段"),
+GATES: dict[DoctorGate, publish.Gate] = common.table_rows("ゲート", typing.get_args(DoctorGate), lambda: {
+    "cartographer_comparison": publish.Gate("standard", rounds=False, ints=(), why="これ無しで「掘り尽くした」を名乗るな"),
+    "cold_reader": publish.Gate("standard", rounds=True, ints=(), why="初見の読み手なしで報告を出すな"),
+    "rederiver_comparison": publish.Gate("heavy", rounds=False, ints=(), why="重厚段は独立再導出の突合までを含む段"),
 })
 FEASIBILITY = ("high", "medium", "low")
 # 消化の三分類
@@ -81,7 +85,7 @@ LABELS = {
     "light": "軽量", "standard": "標準", "heavy": "重厚", "requester": "依頼者指定", "default": "既定",
     "high": "高", "medium": "中", "low": "低",
 }
-common.require_labels("LABELS", LABELS, (*NODE_VERDICTS, *CONFIDENCES, *WEIGHTS, *publish.THICKNESS, *publish.DECIDERS, *FEASIBILITY))
+common.require_words("表示の語", LABELS, (*NODE_VERDICTS, *CONFIDENCES, *WEIGHTS, *publish.THICKNESS, *publish.DECIDERS, *FEASIBILITY))
 
 
 REQUIRED = (
@@ -104,7 +108,7 @@ REQUIRED = (
 )
 
 
-def _check_scouts(rec: JsonObject, path: str) -> None:
+def _check_scouts(rec: JsonObject, path: RecordPath) -> None:
     """scout の返答と「見ていない範囲」の突合（validate の一部）"""
     # 返答の突合。返答を欠いた scout の面積は「見ていない範囲」に載っていなければ
     # ならない——欠落を「見つからなかった」と読む誤りを等式で塞ぐ。
@@ -124,7 +128,7 @@ def _check_scouts(rec: JsonObject, path: str) -> None:
             )
 
 
-def _check_nodes(rec: JsonObject, path: str) -> dict[str, Node]:
+def _check_nodes(rec: JsonObject, path: RecordPath) -> dict[str, Node]:
     """ノード: キーの重複・高さ・判定ごとに要るフィールド・確度・重さ・採用候補の検証計画と固定化案・親の実在（validate の一部）。
     キー → ノードを返す（一撃と抜き取りの検査が読む）"""
     nodes: dict[str, Node] = {}
@@ -159,7 +163,7 @@ def _check_node(n: JsonObject, where: str) -> Node:
     return typing.cast(Node, n)
 
 
-def _check_oneshot(one: object, path: str, nodes: Mapping[str, Node]) -> None:
+def _check_oneshot(one: object, path: RecordPath, nodes: Mapping[str, Node]) -> None:
     """一撃: 選定の記録か「該当なし+理由」で、選んだノードが推奨・条件付きで、票が 3 つ（validate の一部）"""
     if publish.not_applicable(one):
         return
@@ -179,7 +183,7 @@ def _check_oneshot(one: object, path: str, nodes: Mapping[str, Node]) -> None:
         common.fail(f"{where} の votes は 3 票の文字列——prospector が自分の統合を自分で確定するな")
 
 
-def _check_triage(rec: JsonObject, path: str, nodes: Collection[Node]) -> None:
+def _check_triage(rec: JsonObject, path: RecordPath, nodes: Collection[Node]) -> None:
     """消化の三分類: 各分類が文字列の配列で、採用候補があるなら全部は空でない（validate の一部）"""
     tri = common.require_dict(rec["triage"], f"{path}: 'triage'")
     sorted_out = [common.require_str_list(common.require_key(tri, k, f"{path}: triage"), f"{path}: triage.{k}") for k in TRIAGE_CLASSES]
@@ -188,18 +192,18 @@ def _check_triage(rec: JsonObject, path: str, nodes: Collection[Node]) -> None:
         common.fail(f"{path}: 採用候補が {adoptable} 件あるのに消化の三分類が全部空")
 
 
-def _check_mod_check(rec: JsonObject, path: str) -> None:
+def _check_mod_check(rec: JsonObject, path: RecordPath) -> None:
     """変更禁止の機械確認の状態と、clean でないときの注記（validate の一部）"""
     # 変更禁止の機械確認は必須フィールド——確認せずに「変更していない」と書かせない。
     mc = common.require_dict(rec["mod_check"], f"{path}: 'mod_check'")
     status = common.require_key(mc, "status", f"{path}: mod_check")
-    if status not in ("clean", "restored", "unavailable"):
+    if not common.is_one_of(status, MOD_CHECKS):
         common.fail(f"{path}: 'mod_check' の status は clean / restored / unavailable のいずれか: {status!r}")
     if status != "clean":
         common.require_str(mc, "note", f"{path}: mod_check（status={status}）")
 
 
-def _check_process(rec: JsonObject, path: str, nodes: Collection[Node]) -> None:
+def _check_process(rec: JsonObject, path: RecordPath, nodes: Collection[Node]) -> None:
     """process: 引き直しの数と、増し掛けの対象ゼロの理由（validate の一部）"""
     proc = common.require_dict(rec["process"], f"{path}: 'process'")
     common.require_int(proc, "rerolls", f"{path}: process")
@@ -211,7 +215,7 @@ def _check_process(rec: JsonObject, path: str, nodes: Collection[Node]) -> None:
         common.fail(f"{path}: 増し掛けの対象があるのに escalation_zero_reason がある（申告の腐り）")
 
 
-def _check_rescan(rec: JsonObject, path: str) -> None:
+def _check_rescan(rec: JsonObject, path: RecordPath) -> None:
     """再走査の手引き: 被覆の指定とツールの一覧（validate の一部）"""
     # 再走査の手引き——候補は腐るが被覆の指定は腐らない。報告を捨てても掘り直せる形。
     rs = common.require_dict(rec["rescan"], f"{path}: 'rescan'")
@@ -219,7 +223,7 @@ def _check_rescan(rec: JsonObject, path: str) -> None:
     common.require_str_list(common.require_key(rs, "instruments", f"{path}: rescan"), f"{path}: rescan.instruments")
 
 
-def validate(given: object, path: str) -> DoctorRecord:
+def validate(given: object, path: RecordPath) -> DoctorRecord:
     """読んだ値を確かめて、記録の型で返す。どの検査が先に落ちるかで出る診断が決まるので、順を変えない"""
     # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
     rec = publish.require_record(given, path, REQUIRED)
@@ -254,7 +258,7 @@ def blockers(rec: DoctorRecord) -> list[str]:
            for n in rec["nodes"] if n["verdict"] == "unverified"]
 
     smp = rec["sampling"]
-    if publish.not_applicable(smp):
+    if smp["status"] == "not_applicable":
         out.append("飽和を名乗るなら抜き取り検査が要る（該当なしでは飽和を宣言できない）")
     elif smp["overturned"] > 0:
         out.append(f"抜き取りで判定が {smp['overturned']} 件覆っている——飽和ではない")

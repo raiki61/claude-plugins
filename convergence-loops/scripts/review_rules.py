@@ -5,14 +5,18 @@
 それらの表だけを読んで答えを出す小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読む・落とす（exit 2）・
 阻害要因を数える（exit 1）・印字するのは、隣の review_checks.py・review_across.py・review_blockers.py・review_history.py・review_report.py と入口の review-record.py の仕事で、ここは持たない。
 
-表の行の組み立て（`table_rows`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
-（理由は record_common.py の冒頭）。
+語の並びは record_types.py の閉じた型と同じ物で、表の側は語ごとの意味と性質を持つ。型に語を足すと、行の無い表と、書き忘れた分岐が止まる
+（表は import の時に record_common の table_rows と require_words が、分岐は mypy が見る）。表の組み立ての失敗は record_common.fail で
+記録の不正（2）に倒れる（理由は record_common.py の冒頭）。
 """
 import typing
 from collections.abc import Iterable, Mapping, Sequence
 
-from record_common import require_labels, table_rows
-from record_types import Question, Reply, Round, Unit
+from record_common import require_words, table_rows
+from record_types import (
+    Disposition, MaterialName, MaterialReply, MaterialStatus, Question, QuestionKind, QuestionStatus, ReviewName, ReviewStatus, Round, Unit, UnitKey,
+    UnitLabel, WorktreeStatus,
+)
 
 
 # 明示返答を要求する素材。ここが正本で、手順書は列挙を持たない。
@@ -21,7 +25,7 @@ from record_types import Question, Reply, Round, Unit
 # フィールドを要求すれば欠落が exit 2 になる（③仕組み）。P0-3（前提の実測）と P0-4（目的テキスト）は
 # 既に別の検査経路を持つので入れない: 前者は R2 が所与として理想解を導くことで露見し、
 # 後者は grader のレビューと `unverifiable` の分岐がある。
-MATERIALS = (
+MATERIALS: tuple[MaterialName, ...] = (
     "base_determination",  # BASE をどの規則で決めたか（P0-1）
     "local_checks",  # CI のテスト・lint のローカル実行（P0-2）
     "parallel_pr",  # 並行 PR 衝突チェック（P0-5）
@@ -38,14 +42,15 @@ MATERIALS = (
     "provenance",  # 根拠の出所検査
     "fix_closure",  # 修正の閉鎖実証（P3）——直したと書くだけでなく閉じたことを確かめたか
 )
+require_words("素材", MATERIALS, typing.get_args(MaterialName))
 
 # 素材の状態と、その状態で追加に要求するフィールド。
 # **属性は行に持つ。** 以前は「収束を妨げるか」「持ち越しの元になれるか」「どの俯瞰で使えるか」を
 # 表の外の 5 本のリストで持っていた。**リストへの追記を忘れると、その状態は黙って緩む側に倒れる**
 # ——実測: 状態を 1 つ足して「妨げる」リストへの追記だけ忘れた版で、記録に「主経路は外部都合で
 # 動かせない」と書いてあるのに「阻害要因は無い」と出て exit 0 になり、検査 529 件も全部通った。
-# 行に持てば、**属性を書き忘れた時点で namedtuple の生成が落ちる**（起動時に必ず落ちるので、
-# 記録がその状態を使うまで待たない）。同じ形の直しは問いの種類の表で 1 度効いている。
+# 行に持てば、**属性の書き忘れを mypy が止め、起動しても namedtuple の生成が必ず落ちる**
+# （記録がその状態を使うまで待たない）。同じ形の直しは問いの種類の表で 1 度効いている。
 class Rule(typing.NamedTuple):
     """素材の状態 1 つの性質"""
     fields: tuple[str, ...]  # 追加に要求するフィールド
@@ -57,17 +62,17 @@ class Rule(typing.NamedTuple):
 # not_run（逸脱）が同じ「未実施」に潰れ、さらに not_applicable にまで化ける。
 # not_applicable は持ち越しでなく not_applicable と書く（条件に当たらないのは今ラウンドの
 # 事実で、前ラウンドの判定の流用ではない）。
-STATUS = table_rows("素材の状態", Rule, {
-    "found": (("count", "detail"), False, True),
+STATUS: dict[MaterialStatus, Rule] = table_rows("素材の状態", typing.get_args(MaterialStatus), lambda: {
+    "found": Rule(("count", "detail"), blocks=False, carryable=True),
     # 今ラウンドに見たが無かった（何を見たかを要求する）。
-    "clean": (("checked",), False, True),
+    "clean": Rule(("checked",), blocks=False, carryable=True),
     # 前ラウンドの判定を流用した。**`clean` と分ける**——`clean` は「今回見た」で、
     # 持ち越しを `clean` に入れると最後に実際に見たラウンドが誰にも見えなくなる
     # （実例: 持ち越しを `clean` で書いた記録が 3 素材あった）。
-    "carried_over": (("from_round", "reason"), False, True),
-    "not_applicable": (("reason",), False, False),
-    "awaiting_human": (("reason",), True, False),  # 人の起動待ちで止まっている（blocks=True なので黙らない）
-    "not_run": (("reason",), True, False),  # やるべきだったが飛ばした（blocks=True なので黙らない）
+    "carried_over": Rule(("from_round", "reason"), blocks=False, carryable=True),
+    "not_applicable": Rule(("reason",), blocks=False, carryable=False),
+    "awaiting_human": Rule(("reason",), blocks=True, carryable=False),  # 人の起動待ちで止まっている（blocks=True なので黙らない）
+    "not_run": Rule(("reason",), blocks=True, carryable=False),  # やるべきだったが飛ばした（blocks=True なので黙らない）
 })
 
 # P1 の局所レビュー全体の前後で取る作業ツリーの突合（手順書 references/p1-materials.md の「局所」の項）。**素材と別のフィールドに
@@ -85,10 +90,10 @@ class WRule(typing.NamedTuple):
     blocks: bool
 
 
-WORKTREE_CHECK = table_rows("作業ツリーの突合", WRule, {
-    "match": ((), False),               # 前後が一致した
-    "restored": (("restored",), False),  # 差が出たので戻した（何を戻したか・分かればどの役が書いたか）
-    "not_run": (("reason",), True),     # 取らなかった（blocks=True なので黙らない）
+WORKTREE_CHECK: dict[WorktreeStatus, WRule] = table_rows("作業ツリーの突合", typing.get_args(WorktreeStatus), lambda: {
+    "match": WRule((), blocks=False),  # 前後が一致した
+    "restored": WRule(("restored",), blocks=False),  # 差が出たので戻した（何を戻したか・分かればどの役が書いたか）
+    "not_run": WRule(("reason",), blocks=True),  # 取らなかった（blocks=True なので黙らない）
 })
 
 # 暴走ガード: 総ラウンドの上限（手順書 references/stop.md の「収束以外で止まるのは 3 つだけ」の ③。連続 2 ラウンドと同じ
@@ -99,7 +104,8 @@ RUNAWAY_ROUNDS = 5
 
 # P-R の俯瞰。収束条件の半分がここに載る。以前は「人が見る」として記録の外に置いていたが、
 # それは手順書自身が禁じる形——書いてあるだけの約束は writer が省略しても誰も気づかない。
-REVIEWS = ("R1", "R2", "R3", "R4")
+REVIEWS: tuple[ReviewName, ...] = ("R1", "R2", "R3", "R4")
+require_words("俯瞰", REVIEWS, typing.get_args(ReviewName))
 
 
 class RRule(typing.NamedTuple):
@@ -109,7 +115,7 @@ class RRule(typing.NamedTuple):
     carryable: bool
     # この判定を使える俯瞰。R1 / R2 は第 1 ラウンドで必ず走り以降は再発火条件で回る、R3 / R4 は P-R でのみ走る
     # ——「条件に当たらない」の意味が役ごとに違うので値を絞る
-    only_for: tuple[str, ...]
+    only_for: tuple[ReviewName, ...]
 
 
 # **`carryable` に `unverifiable` / `premise-invalid` を入れるな**——blockers() はその回の
@@ -117,21 +123,21 @@ class RRule(typing.NamedTuple):
 # exit 0 が出る（実測: round 1 を unverifiable、round 2・3 を carried_over(from_round=1) にした
 # 記録で「阻害要因は、今ラウンドにも前ラウンドにも無い」）。諮る義務が続く限り、同じ値を
 # そのラウンドにもう一度書けばよい（それが「今も諮っている」の正直な記録である）。
-REVIEW_STATUS = table_rows("俯瞰の判定", RRule, {
-    "pass": (("reason",), False, True, REVIEWS),
-    "redesign-needed": (("reason",), True, False, REVIEWS),
+REVIEW_STATUS: dict[ReviewStatus, RRule] = table_rows("俯瞰の判定", typing.get_args(ReviewStatus), lambda: {
+    "pass": RRule(("reason",), blocks=False, carryable=True, only_for=REVIEWS),
+    "redesign-needed": RRule(("reason",), blocks=True, carryable=False, only_for=REVIEWS),
     # 独立に確かめられない——収束でも再設計でもなく人へ。
-    "unverifiable": (("reason",), True, False, REVIEWS),
+    "unverifiable": RRule(("reason",), blocks=True, carryable=False, only_for=REVIEWS),
     # R2 だけ。解くべき問いが立っていない——judge が根拠を検算してから人へ。
-    "premise-invalid": (("reason",), True, False, ("R2",)),
-    "carried_over": (("from_round", "reason"), False, True, ("R1", "R2")),
+    "premise-invalid": RRule(("reason",), blocks=True, carryable=False, only_for=("R2",)),
+    "carried_over": RRule(("from_round", "reason"), blocks=False, carryable=True, only_for=("R1", "R2")),
     # R3 / R4 だけ。[block] が残り P-R に到達していない。
-    "not_applicable": (("reason",), False, False, ("R3", "R4")),
-    "not_run": (("reason",), True, False, REVIEWS),  # やるべきだったが飛ばした
+    "not_applicable": RRule(("reason",), blocks=False, carryable=False, only_for=("R3", "R4")),
+    "not_run": RRule(("reason",), blocks=True, carryable=False, only_for=REVIEWS),  # やるべきだったが飛ばした
 })
 # 収束を宣言せずユーザーに諮る値 → それを載せる台帳の種類。同じ対応が集合・順方向・逆方向の
 # 3 表現に散っていると、逆向きだけ直し忘れたときに落ちない穴になる（表 1 つに畳む）。
-KIND_FOR_REVIEW_STATUS = {"unverifiable": "unverifiable", "premise-invalid": "premise"}
+KIND_FOR_REVIEW_STATUS: dict[ReviewStatus, QuestionKind] = {"unverifiable": "unverifiable", "premise-invalid": "premise"}
 REVIEW_STATUS_FOR_KIND = {k: s for s, k in KIND_FOR_REVIEW_STATUS.items()}
 # 逆引きは値が重複すると**後勝ちで黙って 1 件に潰れる**。今は 1:1 なので壊れていないが、
 # 潰れた側の status は台帳の縛りから外れ、しかも何も鳴らない。生成の直後に長さで落とす。
@@ -145,51 +151,56 @@ assert all(REVIEW_STATUS[st].blocks for st in REVIEW_TO_HUMAN), \
 
 # nit / question / info は**意図的に**阻害要因にしない。ここを塞ぐと、受容して
 # 再修正を止めるという連鎖の断ち方が使えなくなる。
-LABELS = ("block", "suggest", "nit", "question", "info")
+LABELS: tuple[UnitLabel, ...] = ("block", "suggest", "nit", "question", "info")
+require_words("ラベル", LABELS, typing.get_args(UnitLabel))
+DISPOSITIONS: tuple[Disposition, ...] = typing.get_args(Disposition)   # suggest のユニットの処置
 
 # 種類 → (origin の域, その種類で追加に要求するフィールド)。**域を表の中に持つ**のが要点——
 # 以前は域を ORIGIN_UNIT / ORIGIN_MATERIAL / ORIGIN_REVIEW の 3 タプルに分けて if/elif で
 # 振り分けていたが、3 本が全種類を覆っているかを誰も検査しておらず、覆いが崩れたときの
 # 倒れ方が「制限なし」ではなく**全検査を素通り**（origin の型も実在も NO_OPEN_ORIGIN も
 # 一度に外れる）だった。実測: thrash が 3 本のどこにも属さず、origin に何を書いても通り、
-# 帰属と stuck の縛りを同時に外せた。表なら、種類を足して域を書き忘れた時点で review_checks.validate_questions の検査が落ちる。
+# 帰属と stuck の縛りを同時に外せた。表なら、種類を足して域を書き忘れた時点で mypy が止め、起動しても落ちる。
 # 域: unit=units の key ／ material=素材名 ／ review=R1〜R4 ／ none=出どころを持たない。
+OriginDomain = typing.Literal["unit", "material", "review", "none"]
+
+
 class Kind(typing.NamedTuple):
     """問いの種類 1 つの性質"""
-    domain: str  # origin の域
+    domain: OriginDomain
     fields: tuple[str, ...]  # 追加に要求するフィールド
 
 
-QUESTION_KINDS = table_rows("問いの種類", Kind, {
+QUESTION_KINDS: dict[QuestionKind, Kind] = table_rows("問いの種類", typing.get_args(QuestionKind), lambda: {
     # 設計の岐路——処方が機構の新設・共有面の拡大に及び、候補が複数で、世界の解（標準仕様・著名 OSS の定番）を当たっても
     # 決まらない（手順書 P2「処方の列挙」・REVIEW.md「処方の最小性」）。世界の解で決まるなら岐路ではなく処方として採る。
     # 選択肢は 2 つ以上、帰結まで書く。零処方（取り下げ・既存の機構 1 つ）が落ちる理由は reason に
-    "fork": ("unit", ("options",)),
+    "fork": Kind("unit", ("options",)),
     # 修正が露呈させた既存の欠陥で、凍結した目的の外。別 PR に積むかを人が決める。
     # 露呈の回収は既定のまま（REVIEW.md「別 Issue への先送りを既定にするな」）で、これは例外の申請
-    "split": ("unit", ()),
+    "split": Kind("unit", ()),
     # 同じ指摘が新証拠なく再燃し、原因がコードでなく観点の誤発火。REVIEW.md のどの観点かを reason に書く
-    "rule": ("unit", ()),
+    "rule": Kind("unit", ()),
     # 処方の誤りか設計の問題か（発火の条件と要求は stuck_unlisted が持つ）
-    "stuck": ("unit", ()),
+    "stuck": Kind("unit", ()),
     # 新規 [block] が出続けて収束に向かわない。件数の推移で見えるもので、特定のユニットに紐づかない
-    "thrash": ("none", ()),
+    "thrash": Kind("none", ()),
     # R2 が premise-invalid。別 context の judge が仮定を実態で検算したかが再審の中身
-    "premise": ("review", ()),
+    "premise": Kind("review", ()),
     # R が独立に確かめる材料を取れない
-    "unverifiable": ("review", ()),
+    "unverifiable": Kind("review", ()),
     # 素材が awaiting_human（未観測・打ち切られた一覧・洗えなかった決定記録・走らせられない CI）
-    "awaiting": ("material", ()),
+    "awaiting": Kind("material", ()),
     # 人が実地で確かめるまで決まらない（実機・外部の環境・権限の要る操作）で、どの素材も awaiting_human でない。周を止めず、最終報告の
     # 冒頭に載る。**素材を出どころにしない人の確かめ**で、素材のフィールドを借りるな。awaiting しか無かった頃、判定者は「Windows の実機で
     # 試していない」の出どころに近い素材（CI のフィールド）を借り、CI を再実行する後の工程が毎周そのフィールドを clean で上書きして、周の最後の
     # 検証で弾かれた（実走の申し送り: 5 周で 8 回の手の書き戻し）。人の承認を機械の検査と別のフィールドで持つのは
     # GitHub Actions の environment の required reviewers（status check と別の保護規則）と同じ形
-    "field": ("none", ()),
+    "field": Kind("none", ()),
 })
-ORIGIN_DOMAINS = ("unit", "material", "review", "none")
-ORIGIN_NOTE = {"unit": "origin は当該ユニットの key", "material": "origin は素材名",
-               "review": "origin は R1〜R4", "none": "origin も depends も持てない"}
+ORIGIN_NOTE: dict[OriginDomain, str] = {"unit": "origin は当該ユニットの key", "material": "origin は素材名",
+                                         "review": "origin は R1〜R4", "none": "origin も depends も持てない"}
+require_words("出どころの域", ORIGIN_NOTE, typing.get_args(OriginDomain))
 
 # **書けるフィールドを閉じる。** `depends` を `depend` と書くと、帰属も実在検査も開き禁止も**全部
 # 黙って効かなくなる**（実測。exit 1 で素通りした）。**知らないフィールドは落とす**——
@@ -198,9 +209,9 @@ QUESTION_FIELDS = ("key", "kind", "status", "reason", "resolution", "options", "
 UNIT_FIELDS = ("key", "label", "disposition", "reason", "reopen_evidence")
 
 
-def origin_not_awaiting(q: Question, materials: Mapping[str, Reply]) -> bool:
-    """素材を出どころにする問い（origin が素材名と確かめた後の物）が未決なのに、その素材が今 awaiting_human でないか"""
-    return q["status"] in ASKING and materials[q["origin"]]["status"] != "awaiting_human"
+def origin_not_awaiting(q: Question, origin: MaterialReply) -> bool:
+    """素材を出どころにする問いが未決なのに、その素材の返答 `origin` が今 awaiting_human でないか"""
+    return q["status"] in ASKING and origin["status"] != "awaiting_human"
 
 
 # **状態は 2 軸である**——「決着したか」と「出どころの欠陥がまだ記録に開いて残っているか」。
@@ -210,7 +221,7 @@ def origin_not_awaiting(q: Question, materials: Mapping[str, Reply]) -> bool:
 # 残らない周に「答え無しに進める仕事は無い——ここで止めて聞け」が偽で出て、最終報告の冒頭
 # （人が決めること）にも決着済みが並んだ。**2 軸目はフィールドにせず記録から判定する**——書き手の
 # 自己申告にすると、また 1 つ書くだけで縛りが外れる。
-QUESTION_STATUS = {
+QUESTION_STATUS: dict[QuestionStatus, tuple[str, ...]] = {
     "held": (),
     # 決着済みなので帰属にも「人が決めること」にも乗らないが、台帳からは降りない（下の TRACKED）。
     "decided": ("resolution",),
@@ -219,6 +230,7 @@ QUESTION_STATUS = {
     "resolved": ("resolution",),
     "escalate": (),
 }
+require_words("問いの状態", QUESTION_STATUS, typing.get_args(QuestionStatus))
 
 # 状態の意味:
 # - held: 未決——次の周の judge が再審する（fork で出どころの [block] を待たせられるのは 1 周だけ）
@@ -226,8 +238,8 @@ QUESTION_STATUS = {
 # - resolved: ループが決め、出どころも閉じた——次の周の台帳から落としてよい
 # - escalate: 再審の結果、人でないと決められない（好み・方針・可逆性の低い合意・目的の書き換え）
 # 状態を人に見せる短い語（検証器が出す問いの台帳の行の印）。鍵は QUESTION_STATUS と同じで、足し忘れはインポート時に落ちる
-QUESTION_STATUS_LABEL = {"held": "未決", "escalate": "人へ", "decided": "ループが決めた（欠陥は残存）", "resolved": "ループが決めた"}
-require_labels("QUESTION_STATUS_LABEL", QUESTION_STATUS_LABEL, QUESTION_STATUS)
+QUESTION_STATUS_LABEL: dict[QuestionStatus, str] = {"held": "未決", "escalate": "人へ", "decided": "ループが決めた（欠陥は残存）", "resolved": "ループが決めた"}
+require_words("問いの状態の表示", QUESTION_STATUS_LABEL, QUESTION_STATUS)
 
 # 決着した状態＝ `resolution`（何をどう決めたか）を要求する状態。**2 語を手で並べない**
 # ——状態を足した周に、その 1 値だけ「決着した問い」の一覧から静かに漏れる。
@@ -237,22 +249,29 @@ DECIDED_STATUS = tuple(k for k, extra in QUESTION_STATUS.items() if "resolution"
 # [block] のまま阻害要因に数え、「保留の問いに帰属」の印が付くだけ。答えが出るまで収束しない。
 # **origin だけでなく depends にも当てる**——帰属の入口は 2 つで、片方だけ塞ぐと開いた [block]
 # を depends に書くだけで同じ逃げ道が通る（実測で再現した）。
-NO_OPEN_ORIGIN = ("split", "rule")
+NO_OPEN_ORIGIN: tuple[QuestionKind, ...] = ("split", "rule")
 # **まだ人に聞く気がある**（帰属・「聞く時」・最終報告の冒頭はこれで絞る）。`decided` を
 # 入れるな——決着済みが「あなたが決めること」として報告の冒頭に並ぶ。
-ASKING = ("held", "escalate")
+ASKING: tuple[QuestionStatus, ...] = ("held", "escalate")
 # **台帳から降りていない**（連続性・出どころの実在・stuck の振り分け・R1 の再発火はこれ）。
 # `resolved` を入れるな——1 件置くだけで stuck の振り分け要求が永久に黙った（実測）。
 # `decided` を入れないと、判断の付いた問いを `held` と書くほか無くなる（上の 2 軸）。
-TRACKED = ("held", "escalate", "decided")
+TRACKED: tuple[QuestionStatus, ...] = ("held", "escalate", "decided")
 # 数で埋めるフィールド。**フィールドの名前で持つ**——「整数なら空でない」と型だけで免除すると、文を要求する
 # フィールドに `0` を書けてしまい、`素材 'x' が未実施: 0` のような診断が出る（実測）。`count: 0` は
 # 「見たが 0 件」で正当、`from_round: 0` は範囲外で validate_carry が別の診断を出す。
 NUMERIC_FIELDS = ("count", "from_round")
 
 
-def targets(q: Question) -> list[tuple[str, str, str]]:
-    """この問いが指す出どころ全部を **(フィールド名, 域, 値)** で返す。**帰属・実在検査・開き禁止・
+class Target(typing.NamedTuple):
+    """問いが指す出どころ 1 つ"""
+    field: typing.Literal["origin", "depends"]
+    domain: OriginDomain
+    value: str
+
+
+def targets(q: Question) -> list[Target]:
+    """この問いが指す出どころ全部を **(フィールド名, 域, 値)** の組 Target で返す。**帰属・実在検査・開き禁止・
     stuck の振り分けの 4 箇所が必ず同じ集合を見る**ための 1 本。以前は 3 箇所が別々に走査していて、`depends` を足した
     修正が 2 箇所にしか当たらず、残った 1 箇所（帰属）から同じ逃げ道がそのまま通った——
     しかもその修正は「不変条件を共有する箇所を先に全部挙げた」と書いていた（実測で再現）。
@@ -268,17 +287,31 @@ def targets(q: Question) -> list[tuple[str, str, str]]:
     絞る**——stuck の振り分けた跡は「その問いがそのユニットを出どころとして立っている」
     ことで、`depends`（答え待ちで手が止まるユニット）では成立しないから。"""
     domain = QUESTION_KINDS[q["kind"]].domain
-    out = [("origin", domain, q["origin"])] if "origin" in q else []
+    out = [Target("origin", domain, q["origin"])] if "origin" in q else []
     # **`depends` は域に依らずユニットの key**（手順書 P2「履歴との突合」が正本）。問いの
     # key でも素材名でもない——ここを域と同じに扱うと、綴り違いが黙って無効になる。
-    out.extend(("depends", "unit", d) for d in q.get("depends", []))
+    out.extend(Target("depends", "unit", d) for d in q.get("depends", []))
     return out
 
 
 def is_open(u: Unit) -> bool:
-    return u["label"] == "block" or (
-        u["label"] == "suggest" and u.get("disposition") == "do-now"
-    )
+    """今の周で直す義務の在るユニットか"""
+    match u["label"]:
+        case "block":
+            return True
+        case "suggest":
+            return u.get("disposition") == "do-now"
+        case "nit" | "question" | "info":
+            return False
+        case never:
+            typing.assert_never(never)
+
+
+def origin_unit(q: Question, units: Mapping[UnitKey, Unit]) -> Unit | None:
+    """問いの出どころのユニット。出どころがユニットでない種類か、`units` に無いなら None"""
+    if QUESTION_KINDS[q["kind"]].domain != "unit" or "origin" not in q:
+        return None
+    return units.get(UnitKey(q["origin"]))
 
 
 # **判定役が書くフィールド（units と questions）だけで決まる規則は、違反の文の一覧を返す述語にして置く。** 検証器は周の最後に
@@ -286,21 +319,24 @@ def is_open(u: Unit) -> bool:
 # 同じ規則を当てられず、判定のノードを済ませた後の記録の段で初めて止まった（実測 2026-09-24 の stuck_unlisted）。
 # 判定の時点で当てる述語の一覧（JUDGE_TIME_RULES）と当てない規則の理由の表（FAIL_LAYERS）は、読む側の graphloops の rules と
 # pytest を 2026-12-06 に消したので外した（読む者の無い表は 2 つ目の正本として腐る）。述語の形は残す。
-def settled_state_errors(q: Question, units: Mapping[str, Unit]) -> list[str]:
+def settled_state_errors(q: Question, units: Mapping[UnitKey, Unit]) -> list[str]:
     """決着した問い（decided / resolved）の状態が、出どころのユニットがまだ開いているかと食い違っていないか。
     2 軸目（出どころの欠陥が開いて残っているか）はフィールドにせず記録から判定する（QUESTION_STATUS の注記）——書き手の申告に
     任せると、resolved を 1 件置いて stuck の振り分け要求を黙らせる形（実測で再現した穴）がそのまま戻る"""
-    status = q["status"]
-    if QUESTION_KINDS[q["kind"]].domain != "unit" or status not in DECIDED_STATUS or q.get("origin") not in units:
+    unit = origin_unit(q, units)
+    if unit is None:
         return []
-    still_open = is_open(units[q["origin"]])
-    if status == "resolved" and still_open:
-        return ["出どころが [block] / do-now のまま resolved（決着したが欠陥が"
-                "残っているなら decided。resolved は出どころも閉じた問いだけ）"]
-    if status == "decided" and not still_open:
-        return ["出どころが閉じているのに decided（欠陥が記録から消えたなら"
-                "resolved にして、次の周の台帳から降ろせ）"]
-    return []
+    match q["status"]:
+        case "held" | "escalate":
+            return []
+        case "resolved":
+            return ["出どころが [block] / do-now のまま resolved（決着したが欠陥が"
+                    "残っているなら decided。resolved は出どころも閉じた問いだけ）"] if is_open(unit) else []
+        case "decided":
+            return [] if is_open(unit) else ["出どころが閉じているのに decided（欠陥が記録から消えたなら"
+                                             "resolved にして、次の周の台帳から降ろせ）"]
+        case never:
+            typing.assert_never(never)
 
 
 class Deferred(typing.NamedTuple):
@@ -309,7 +345,10 @@ class Deferred(typing.NamedTuple):
     at: int  # defer と確定した周
 
 
-def reopened_without_evidence(units: Iterable[Unit], ledger: Mapping[str, Deferred]) -> list[str]:
+Ledger = Mapping[UnitKey, Deferred]   # defer 台帳
+
+
+def reopened_without_evidence(units: Iterable[Unit], ledger: Ledger) -> list[str]:
     """前の周までに defer と確定したキー（`ledger`）が、新しい根拠（reopen_evidence）なしに
     [block] / do-now へ戻っていないか"""
     out = []

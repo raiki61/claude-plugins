@@ -21,6 +21,10 @@ from cli_base import InputError, git_text, utf8_output  # noqa: E402
 
 utf8_output()
 
+Base = typing.NewType("Base", str)   # 差分の始まりの SHA
+Ref = typing.NewType("Ref", str)   # 比較先の ref
+RepoPath = typing.NewType("RepoPath", str)   # git が出す、リポジトリの中のパス
+
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 # Python は tokenize、それ以外は C 系コメントとして数える。`#` 系の言語（Ruby・
 # Shell 等）を足すな——注釈を 1 行も拾えないまま「注釈 0%」を自信ありげに出す。
@@ -30,15 +34,15 @@ EXTS = (".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java", ".kt",
 
 @dataclasses.dataclass(frozen=True)
 class Comparison:
-    """比べる 2 点（BASE と、比較先の ref。ref が空なら作業ツリー）と、その間の変更の読み方"""
-    base: str
-    ref: str
+    """比べる 2 点（BASE と、比較先の ref。ref が None なら作業ツリー）と、その間の変更の読み方"""
+    base: Base
+    ref: Ref | None
 
-    def changed_files(self) -> list[str]:
+    def changed_files(self) -> list[RepoPath]:
         """差分に載っている対象言語のファイル"""
         return _target_paths(git_text("diff", "--name-only", "-z", *self._points()))
 
-    def untracked_files(self) -> list[str]:
+    def untracked_files(self) -> list[RepoPath]:
         """差分に載っていない未追跡の対象言語ファイル。**列挙するだけで、止める判断は
         呼び出し側**（comment-ratio.sh の頭の「両者が原理的に区別できなくなる場合だけ止まる」を参照）。
 
@@ -48,7 +52,7 @@ class Comparison:
             return []
         return _target_paths(git_text("ls-files", "--others", "--exclude-standard", "-z"))
 
-    def added_lines(self, path: str) -> set[int]:
+    def added_lines(self, path: RepoPath) -> set[int]:
         """差分で追加された行の、変更後ファイルにおける行番号。"""
         nums: set[int] = set()
         for line in git_text("diff", "-U0", *self._points(), "--", path).splitlines():
@@ -58,7 +62,7 @@ class Comparison:
                 nums.update(range(start, start + count))
         return nums
 
-    def post_image(self, path: str) -> str:
+    def post_image(self, path: RepoPath) -> str:
         """変更後のファイル全文。tokenize は構文的に完全なソースを要求するので、差分の
         断片でなくこちらを読む（断片を読ませると、多行文字列の閉じ引用符を docstring の
         開始と取り違えて以降を数え続ける）。"""
@@ -75,20 +79,20 @@ class Comparison:
         return [self.base, self.ref] if self.ref else [self.base]
 
 
-def _target_paths(out: str) -> list[str]:
+def _target_paths(out: str) -> list[RepoPath]:
     """`-z` 区切りの git 出力から対象言語のパスだけを取る。
 
     `-z` を使うのは、空白や非 ASCII を含むパスが git の既定の引用で壊れるため。
     """
-    return [p for p in out.split("\0") if p.endswith(EXTS)]
+    return [RepoPath(p) for p in out.split("\0") if p.endswith(EXTS)]
 
 
-def annotation_lines(src: str, path: str) -> set[int]:
+def annotation_lines(src: str, path: RepoPath) -> set[int]:
     """注釈（コメント・docstring）の行の行番号。数え方は拡張子で選ぶ"""
     return _python_annotation_lines(src, path) if path.endswith(".py") else _c_style_annotation_lines(src)
 
 
-def _python_annotation_lines(src: str, path: str) -> set[int]:
+def _python_annotation_lines(src: str, path: RepoPath) -> set[int]:
     """コメント行と docstring 行の行番号。
 
     docstring の判定は「文の位置に単独で置かれた文字列」——直前の意味のあるトークンが
@@ -145,7 +149,7 @@ class Measurement:
     """測った行数と、数えられていない（未追跡の）対象言語ファイル"""
     added: int
     annotated: int
-    unmeasured: list[str]
+    unmeasured: list[RepoPath]
 
     def ratio_pct(self) -> int | None:
         """追加行に占める注釈の比率（%）。追加行が無ければ無い"""
@@ -193,7 +197,7 @@ def print_text(m: Measurement) -> None:
         print("未計測（未追跡・差分に載っていない）: " + " ".join(m.unmeasured))
 
 
-def main(base: str, ref: str, as_json: bool) -> None:
+def main(base: Base, ref: Ref | None, as_json: bool) -> None:
     try:
         m = measure(Comparison(base, ref))
     except InputError as e:
@@ -213,10 +217,10 @@ def fail(msg: object) -> typing.NoReturn:
 
 
 if __name__ == "__main__":
-    args = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+    base, target, as_json = Base(sys.argv[1]), Ref(sys.argv[2]) if sys.argv[2] else None, sys.argv[3] == "1"
     # **終了コードの契約を担保するのはここ 1 箇所**（`record_common.run` と同じ構造。理由は
     # comment-ratio.sh の頭の終了コードのセクション）。
     try:
-        main(*args)
+        main(base, target, as_json)
     except Exception as e:
         fail(f"想定外の例外（{type(e).__name__}）: {e}")

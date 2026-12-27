@@ -10,11 +10,11 @@ import typing
 from record_edits import DEEP_JSON, merged
 from review_rounds import (
     LIMIT, LIMIT_FORK, LIMIT_KEY, MISSING_ORIGIN, PASS, ROUND_1, ROUND_2, ROUND_3, SORT, SORT_KEY, block, quiet_round, with_material,
-    with_questions, with_review,
+    unit_key, with_questions, with_review,
 )
 
 if typing.TYPE_CHECKING:
-    from record_types import Question, Reply, Round, Unit
+    from record_types import Question, ReviewReply, Round, Unit
 
 LIMIT_STAYS = [quiet_round(n, LIMIT) for n in (1, 2, 3)]   # 同じ [block] が 3 周続く
 
@@ -33,10 +33,10 @@ FROM_TEMPLATES: dict[str, list[Round]] = {
 
 # ---- 台帳と [block] の周またぎ ----
 
-POOL_KEY = "src/db/pool.py — 接続プールの上限を設定に出す"
+POOL_KEY = unit_key("src/db/pool.py — 接続プールの上限を設定に出す")
 ESCALATED: Question = {**LIMIT_FORK, "status": "escalate"}
 DECIDED: Question = {**LIMIT_FORK, "status": "decided", "resolution": "入口に寄せると決めた"}
-TYPO_DEPENDS: Question = {**LIMIT_FORK, "depends": ["src/api/typo.py — 存在しないキー"]}
+TYPO_DEPENDS: Question = {**LIMIT_FORK, "depends": [unit_key("src/api/typo.py — 存在しないキー")]}
 WAITS_ON_BOTH: Question = {**LIMIT_FORK, "depends": [SORT_KEY]}
 NO_ORIGIN_UNIT: Question = {**LIMIT_FORK, "origin": MISSING_ORIGIN}
 THRASH: Question = {"key": "新規が出続ける", "kind": "thrash", "status": "held", "reason": "件数が落ちない"}
@@ -88,8 +88,8 @@ STUCK: dict[str, list[Round]] = {
     # しても、別の域の問い（premise の origin="R2"）はそのユニットを指したことにならない。
     # 平坦な文字列で突き合わせていたとき、これが 3 周続いた [block] の振り分け要求を黙らせる
     # 逃げ道だった（実測で再現）。名前を禁じるチェックでなく、域を持ち回る構造で保証している。
-    "domain-separation": [quiet_round(1, block("R2")), quiet_round(2, block("R2")), with_questions(
-        with_review(quiet_round(3, block("R2")), "R2", {"status": "premise-invalid", "reason": "解くべき問いが立っていない"}),
+    "domain-separation": [quiet_round(1, block(unit_key("R2"))), quiet_round(2, block(unit_key("R2"))), with_questions(
+        with_review(quiet_round(3, block(unit_key("R2"))), "R2", {"status": "premise-invalid", "reason": "解くべき問いが立っていない"}),
         {"key": "前提が立っているか", "kind": "premise", "origin": "R2", "status": "held", "reason": "judge が検算中"})],
 }
 
@@ -103,7 +103,7 @@ WHO_RUNS: Question = {"key": "主経路を誰がどこで動かすか", "kind": 
                       "reason": "この環境では動かせない"}
 PREMISE: Question = {"key": "解くべき問いが立っているか", "kind": "premise", "origin": "R2", "status": "held", "reason": "judge が仮定を検算中"}
 PREMISE_FALLS: Question = {**PREMISE, "status": "escalate", "reason": "judge が仮定を実態で確かめた——真"}
-NOT_NEEDED: Reply = {"status": "premise-invalid", "reason": "1 デプロイ＝1 リポジトリなら識別子は要らない"}
+NOT_NEEDED: ReviewReply = {"status": "premise-invalid", "reason": "1 デプロイ＝1 リポジトリなら識別子は要らない"}
 SORT_FORK: Question = {"key": "並び順をどう直すか", "kind": "fork", "origin": SORT_KEY, "status": "held", "reason": "候補が 2 つ",
                        "options": ["(A) 入口", "(B) 各経路"]}
 
@@ -145,7 +145,7 @@ ASKING: dict[str, list[Round]] = {
 
 # ---- 問いが動いた周の、R1 の再発火 ----
 
-R1_CARRIED: Reply = {"status": "carried_over", "from_round": 1, "reason": "機構の追加なし"}
+R1_CARRIED: ReviewReply = {"status": "carried_over", "from_round": 1, "reason": "機構の追加なし"}
 ASKED_FIRST = with_questions(quiet_round(1, LIMIT), LIMIT_FORK)
 ASKED_SECOND = with_questions(quiet_round(2, LIMIT), LIMIT_FORK)
 SWAPPED: Question = {"key": LIMIT_FORK["key"], "kind": "stuck", "origin": LIMIT_KEY, "status": "held", "reason": LIMIT_FORK["reason"]}
@@ -166,7 +166,7 @@ REFIRED: dict[str, list[Round]] = {
 
 def _churn(number: int) -> Round:
     """その周だけの [block] が 1 件残る周（同じキーが続かないので stuck の振り分け要求は立たない）"""
-    fresh: Unit = block(f"src/api/churn.py:step{number} — 周 {number} に出た欠陥")
+    fresh: Unit = block(unit_key(f"src/api/churn.py:step{number} — 周 {number} に出た欠陥"))
     return quiet_round(number, fresh)
 
 

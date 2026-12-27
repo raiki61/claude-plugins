@@ -20,7 +20,9 @@ import typing
 from record_edits import DEEP_JSON, Edit, drop, edited, merged, together, update, write_file
 
 if typing.TYPE_CHECKING:
-    from record_types import Claim, Convergence, DoctorRecord, GateReply, GateRound, Node, ResearchRecord, Sampling
+    from record_types import (
+        Claim, Convergence, DoctorGate, DoctorRecord, GateReply, GateRound, Node, Outcome, ResearchGate, ResearchRecord, Sampling,
+    )
 
 TEMPLATES = pathlib.Path(__file__).resolve().parents[2] / "convergence-loops" / "templates"
 RESEARCH: ResearchRecord = json.loads((TEMPLATES / "research-record.example.json").read_text(encoding="utf-8"))
@@ -49,7 +51,7 @@ def node(at: int, given: Node) -> Edit:
     return update("nodes", at, **given)
 
 
-def gate(name: str, reply: GateReply) -> Edit:
+def gate(name: ResearchGate | DoctorGate, reply: GateReply) -> Edit:
     """ゲート 1 つの返答を、型どおりの返答に置き換える"""
     return update("gates", **{name: reply})
 
@@ -74,7 +76,7 @@ CLAIMS, RESEARCH_GATES, RESEARCH_END = RESEARCH["claims"], RESEARCH["gates"], RE
 GAPS = {"claims": "照合の前に止めた", "clusters": "照合の前に止めた"}
 
 
-def before_claims(gaps: dict[str, str], outcome: str = "stopped") -> Edit:
+def before_claims(gaps: dict[str, str], outcome: Outcome = "stopped") -> Edit:
     """主張とクラスタを作る工程より前に止まった記録。空のフィールドを gaps（フィールド → 理由）で申告する"""
     return together(
         research({**RESEARCH, "claims": [], "sampling": {"status": "not_applicable", "reason": "主張が無い"},
@@ -88,7 +90,7 @@ def before_claims(gaps: dict[str, str], outcome: str = "stopped") -> Edit:
 RESEARCH_EDITS: dict[str, Edit] = {
     # 記録の不正（exit 2）
     "rr-drop-claims": drop("claims"),
-    "rr-bad-verdict": claim(0, {**CLAIMS[0], "verdict": "たぶん確証"}),
+    "rr-bad-verdict": update("claims", 0, verdict="たぶん確証"),
     "rr-conf-without-conditions": drop("claims", 0, "conditions"),
     # 入れてあるのに空のフィールドは、無いと別の診断で落ちる（無いと言うと、書き手が足す先を探す）
     "rr-conf-empty-conditions": update("claims", 0, conditions=""),
@@ -96,7 +98,7 @@ RESEARCH_EDITS: dict[str, Edit] = {
     "rr-corrections-gap": update(corrections=[{"no": 7, "text": "a"}, {"no": 9, "text": "b"}]),
     "rr-corrections-bool": update("corrections", 0, no=True),
     "rr-undeclared-unrefuted": update("process", unrefuted_load_bearing=[]),
-    "rr-na-without-reason": sampling({"status": "not_applicable"}),
+    "rr-na-without-reason": update(sampling={"status": "not_applicable"}),
     "rr-number-without-source": drop("numbers", 0, "source"),
     "rr-origin-missing": drop("constraints", 0, "origin"),
     "rr-heavy-without-cartographer": research({**RESEARCH, "thickness": "heavy"}),
@@ -108,7 +110,7 @@ RESEARCH_EDITS: dict[str, Edit] = {
     # 個別の検査を通り抜け、末尾の例外境界だけが受け止めるもの
     "rr-unhashable-declared": update("process", unrefuted_load_bearing=[["L2"]]),
     # 発行の阻害（exit 1）——記録としては正しいが、収束を名乗ったまま出してはいけない状態
-    "rr-overturned": sampling({**RESEARCH["sampling"], "overturned": 1}),
+    "rr-overturned": update("sampling", overturned=1),
     "rr-rederiver-fail": gate("rederiver", {**RESEARCH_GATES["rederiver"], "verdict": "redesign-needed"}),
     "rr-unrefuted-disagreement": claim(1, {**CLAIMS[1], "verdict": "contradicted"}),
     "rr-coldreader-fail": gate("cold_reader", {"rounds": [{"verdict": "redesign-needed", "findings": 8},
@@ -128,7 +130,7 @@ RESEARCH_EDITS: dict[str, Edit] = {
     "rr-gaps-unknown-field": before_claims({**GAPS, "terms": "無かった"}),
     "rr-stopped-empty-undeclared": before_claims({"clusters": "照合の前に止めた"}),
     # outcome の語彙は not_run の腕より先に確かめる（語彙外の outcome を「収束を名乗る」と読み違えない）
-    "rr-outcome-unknown-with-not-run": together(gate("cold_reader", NOT_RUN), ends({**RESEARCH_END, "outcome": "done"})),
+    "rr-outcome-unknown-with-not-run": together(gate("cold_reader", NOT_RUN), update("convergence", outcome="done")),
     # 結末の決まっていない記録（主張もクラスタも作りかけ）は、作りかけのフィールドより先に結末の不正で落ちる
     "rr-outcome-undecided-midway": together(research({**RESEARCH, "claims": []}), update(clusters=[]),
                                             update("convergence", outcome=None)),
@@ -160,7 +162,7 @@ FAILED_ROUND: GateRound = {"verdict": "redesign-needed", "findings": 4}
 DOCTOR_EDITS: dict[str, Edit] = {
     # 記録の不正（exit 2）
     "dr-drop-nodes": drop("nodes"),
-    "dr-bad-verdict": node(0, {**NODES[0], "verdict": "たぶん推奨"}),
+    "dr-bad-verdict": update("nodes", 0, verdict="たぶん推奨"),
     "dr-conditional-without-condition": drop("nodes", 1, "condition"),
     "dr-parent-missing": node(1, {**NODES[1], "parent": "存在しない親"}),
     "dr-scout-unreturned-not-unseen": update("scouts", 0, candidates_returned=False),
@@ -183,7 +185,7 @@ DOCTOR_EDITS: dict[str, Edit] = {
     "dr-cart-fail": gate("cartographer_comparison", {**DOCTOR_GATES["cartographer_comparison"], "verdict": "redesign-needed"}),
     # 走ったゲートは段に依らず pass が要る（標準段で任意に走らせた rederiver の突合も、落ちたまま飽和を名乗れない）
     "dr-rederiver-fail-standard": gate("rederiver_comparison", {"verdict": "redesign-needed", "reason": "構造差が在る"}),
-    "dr-overturned": sampling({**DOCTOR["sampling"], "overturned": 2}),
+    "dr-overturned": update("sampling", overturned=2),
     # 停止（未飽和）の正直な申告は発行できる（exit 0）
     "dr-stopped-ok": together(gate("cold_reader", {"rounds": [*DOCTOR_GATES["cold_reader"]["rounds"], FAILED_ROUND]}),
                               stopped(DOCTOR_END, "軽量段の 1 ラウンド打ち切り（設計どおり）")),

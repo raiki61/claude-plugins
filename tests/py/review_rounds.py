@@ -10,7 +10,7 @@ import pathlib
 import typing
 
 if typing.TYPE_CHECKING:
-    from record_types import Question, Reply, Round, Unit
+    from record_types import MaterialName, MaterialReply, Question, ReviewName, ReviewReply, Round, Unit, UnitKey
 
 TEMPLATES = pathlib.Path(__file__).resolve().parents[2] / "convergence-loops" / "templates"
 
@@ -22,22 +22,27 @@ def _template(number: int) -> Round:
 
 ROUND_1, ROUND_2, ROUND_3 = _template(1), _template(2), _template(3)
 
-CLEAN: Reply = {"status": "clean", "checked": "見たが無かった"}
-PASS: Reply = {"status": "pass", "reason": "見た"}
+CLEAN: MaterialReply = {"status": "clean", "checked": "見たが無かった"}
+PASS: ReviewReply = {"status": "pass", "reason": "見た"}
 
 
-def block(key: str) -> Unit:
+def unit_key(text: str) -> UnitKey:
+    """根本ユニットの key（本体の型 UnitKey。実行の時はただの字なので、本体を import せずに型だけを付ける）"""
+    return typing.cast("UnitKey", text)
+
+
+def block(key: UnitKey) -> Unit:
     """開いた [block] のユニット"""
     return {"key": key, "label": "block"}
 
 
 # [block] の根本ユニットと、それを出どころにする保留の問い
-LIMIT_KEY = "src/api/limit.py:apply — 上限が効かない"
-SORT_KEY = "src/api/sort.py:order — 並び順が指定を無視する"
+LIMIT_KEY = unit_key("src/api/limit.py:apply — 上限が効かない")
+SORT_KEY = unit_key("src/api/sort.py:order — 並び順が指定を無視する")
 LIMIT, SORT = block(LIMIT_KEY), block(SORT_KEY)
 LIMIT_FORK: Question = {"key": "上限をどこで掛けるか", "kind": "fork", "origin": LIMIT_KEY, "status": "held",
                         "reason": "共有面に及ぶ", "options": ["(A) 入口 → 全経路に効く", "(B) 各経路 → 漏れる"]}
-MISSING_ORIGIN = "src/none.py — 無い"   # どの周の units にも defer 台帳にも無い key
+MISSING_ORIGIN = unit_key("src/none.py — 無い")   # どの周の units にも defer 台帳にも無い key
 
 
 def quiet_round(number: int, *units: Unit) -> Round:
@@ -55,9 +60,9 @@ def with_questions(rec: Round, *questions: Question) -> Round:
     return {**rec, "questions": list(questions)}
 
 
-def with_material(rec: Round, name: str, reply: Reply) -> Round:
+def with_material(rec: Round, name: MaterialName, reply: MaterialReply) -> Round:
     return {**rec, "materials": {**rec["materials"], name: reply}}
 
 
-def with_review(rec: Round, name: str, reply: Reply) -> Round:
+def with_review(rec: Round, name: ReviewName, reply: ReviewReply) -> Round:
     return {**rec, "reviews": {**rec["reviews"], name: reply}}

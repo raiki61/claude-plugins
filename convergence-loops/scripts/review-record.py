@@ -89,7 +89,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from cli_base import utf8_output  # noqa: E402
 from record_common import fail, run  # noqa: E402
-from record_types import StopKey  # noqa: E402
+from record_types import RecordDir, StopKey  # noqa: E402
 
 # 出力を UTF-8 にするのは部品の import より前——部品は import の時に表を組み、壊れていれば日本語の診断を出して 2 で落ちる。
 # 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は cli_base.utf8_output）
@@ -101,11 +101,11 @@ utf8_output()
 from review_across import check_across_rounds, require_stuck_listed  # noqa: E402
 from review_blockers import blockers, past_block_keys, round_accounting  # noqa: E402
 from review_checks import load_dir  # noqa: E402
-from review_report import over_limit, print_blockers, print_context, print_gone_keys, print_open_questions  # noqa: E402
+from review_report import Blocked, over_limit, print_blockers, print_context, print_gone_keys, print_open_questions  # noqa: E402
 
 
-def review(args: list[str]) -> tuple[int, StopKey | None]:
-    """記録のディレクトリを検べて人向けの文を出し、(終了コード, 止める訳のキー) を返す。記録の不正（2）は fail がその場で終わらせる"""
+def review(args: list[str]) -> Blocked | None:
+    """記録のディレクトリを検べて人向けの文を出し、収束を妨げるものが在ったか（無ければ None）を返す。記録の不正（2）は fail がその場で終わらせる"""
     where = _record_dir(args)
     rounds = load_dir(where)
     rec = rounds[-1]
@@ -116,20 +116,24 @@ def review(args: list[str]) -> tuple[int, StopKey | None]:
     prev_blocks = past_block_keys(rounds)
     found = blockers(rec, prev, ledger, prev_blocks)
     print_gone_keys(rec, prev, ledger, prev_blocks)
-    accounting = round_accounting(prev)
-    stop = print_blockers(found, accounting, rec, where)
+    blocked = print_blockers(found, round_accounting(prev), rec, where)
     print_open_questions(rec)
-    if found or accounting:
-        return 1, stop
+    if blocked is not None:
+        return blocked
     print(
         "機械で見つけられる阻害要因は、今ラウンドにも前ラウンドにも無い（連続 2 ラウンド）。"
         "**これは収束の宣言ではない**——記録に載らない懸念の有無と、持ち越しが古すぎないかは人が見ろ。"
         + over_limit(rec)
     )
-    return 0, None
+    return None
 
 
-def _record_dir(args: list[str]) -> str:
+def _exit_code(blocked: Blocked | None) -> int:
+    """記録が読めたときの終了コード"""
+    return 0 if blocked is None else 1
+
+
+def _record_dir(args: list[str]) -> RecordDir:
     """引数から記録のディレクトリを取る"""
     if len(args) != 1:
         print(__doc__, file=sys.stderr)
@@ -139,7 +143,7 @@ def _record_dir(args: list[str]) -> str:
              "ディレクトリごと渡せ。ファイル 1〜2 個を渡す入口は消した——"
              "隣り合う 1 ラウンドしか見ないので、1 ラウンド書かずに飛ばすだけで"
              "defer 台帳と過去の [block] の縛りが外れた）")
-    return args[0]
+    return RecordDir(args[0])
 
 
 def review_as_json(args: list[str]) -> int | str | None:
@@ -150,12 +154,14 @@ def review_as_json(args: list[str]) -> int | str | None:
     import json
     buf = io.StringIO()
     code: int | str | None
-    stop: StopKey | None
+    stop: StopKey | None = None
     try:
         with contextlib.redirect_stdout(buf):
-            code, stop = run(review, args)
+            blocked = run(review, args)
+        code = _exit_code(blocked)
+        stop = None if blocked is None else blocked.stop
     except SystemExit as e:   # fail が 2 で終わらせた
-        code, stop = e.code, None
+        code = e.code
     print(json.dumps({"exit": code, "stop": stop, "text": buf.getvalue()}, ensure_ascii=False))
     return code
 
@@ -163,8 +169,7 @@ def review_as_json(args: list[str]) -> int | str | None:
 def main(argv: list[str]) -> int | str | None:
     if argv[:1] == ["--json"]:
         return review_as_json(argv[1:])
-    code, _ = run(review, argv)   # **終了コードの契約を担保する例外境界**は record_common.run
-    return code
+    return _exit_code(run(review, argv))   # **終了コードの契約を担保する例外境界**は record_common.run
 
 
 if __name__ == "__main__":

@@ -24,11 +24,11 @@ import typing
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 
 from cli_base import InputError, read_json, save_traceback
-from record_types import JsonObject
+from record_types import JsonObject, RecordPath
 
 __all__ = [
     "BLOCKERS_SHOWN", "fail", "is_int", "is_one_of", "is_str_list", "load", "require_bool", "require_choice", "require_dict", "require_int", "require_key",
-    "require_labels", "require_list", "require_objects", "require_str", "require_str_list", "run", "table_rows",
+    "require_list", "require_objects", "require_str", "require_str_list", "require_words", "run", "table_rows",
 ]
 
 def fail(msg: object) -> typing.NoReturn:
@@ -52,27 +52,34 @@ def run[*Args, Result](main: Callable[[*Args], Result], *args: *Args) -> Result:
              f"{save_traceback()}。traceback で落ちた行を見て、その行が読む記録の値を確かめ、誤りなら直して打ち直す。"
              "記録が正しいなら検証器の欠陥なので、打ち直さずに止めて人に知らせる（traceback のファイルを添える）")
 
-def load(path: str) -> object:
+def load(path: RecordPath) -> object:
     """記録を読む。**読めないことは記録の不正（2）で、発行阻害（1）ではない。**"""
     try:
         return read_json(path)
     except InputError as e:
         fail(e)
 
-def table_rows[Row](what: str, cls: Callable[..., Row], rows: Mapping[str, tuple[object, ...]]) -> dict[str, Row]:
-    """状態の表を組む。**属性の書き忘れをここで落とす。** 素の namedtuple で組むと、書き忘れは TypeError に
-    なるが**末尾の例外境界より前（インポート時）**なので未処理例外の exit 1 になり、「阻害要因あり」と
-    区別が付かない——契約の 3 値が 1 つ潰れる。
+def table_rows[Word: str, Row](what: str, words: Iterable[str], rows: Callable[[], Mapping[Word, Row]]) -> dict[Word, Row]:
+    """語 → 性質の表を組む。`words` は語の閉じた型の語の全部（typing.get_args で取る）で、行の無い語が在れば落とす。
+
+    **表は、組む関数 `rows`（lambda）で受ける。** 行の列の書き忘れは、行を作った時に TypeError になる。表をその場で書くと、
+    **末尾の例外境界より前（インポート時）** に上がって未処理例外の exit 1 になり、「阻害要因あり」と区別が付かない——契約の 3 値が 1 つ潰れる。
+    ここで呼べば exit 2 に倒せる。受ける側に `dict[<語の型>, <行の型>]` の注記を書けば、語と列の値の打ち間違い・列の書き忘れは、その前に mypy が止める。
 
     検証器（research・doctor・review）が同じ物を呼ぶ（以前は本ごとの写しで、順序が割れて実際に潰れた）。
     """
-    out = {}
-    for name, args in rows.items():
-        try:
-            out[name] = cls(*args)
-        except TypeError as e:
-            fail(f"{what} の '{name}' の行が不完全（属性の書き忘れ）: {e}")
-    return out
+    try:
+        table = dict(rows())
+    except TypeError as e:
+        fail(f"{what} の表に不完全な行が在る（属性の書き忘れ）: {e}")
+    require_words(what, table, words)
+    return table
+
+def require_words(what: str, table: Container[str], words: Iterable[str]) -> None:
+    """表 `table` に、語の全部 `words` が在ること（インポート時に呼ぶ）。余る語は、表の注記を見て mypy が止める"""
+    missing = [w for w in words if w not in table]
+    if missing:
+        fail(f"{what} の表に語が無い: {missing}")
 
 def is_int(v: object) -> typing.TypeGuard[int]:
     """bool でない int。bool は int の派生なので、素の isinstance では True が 1 として通る"""
@@ -82,15 +89,9 @@ def is_str_list(v: object) -> typing.TypeGuard[list[str]]:
     """空でない文字列だけの配列（配列そのものは空でよい）"""
     return isinstance(v, list) and all(isinstance(s, str) and s.strip() for s in v)
 
-def is_one_of(v: object, allowed: Container[str]) -> typing.TypeGuard[str]:
-    """値が、許す値の表 `allowed` に在るか"""
+def is_one_of[Word: str](v: object, allowed: Container[Word]) -> typing.TypeGuard[Word]:
+    """値が、許す語の表 `allowed` に在るか"""
     return v in allowed
-
-def require_labels(name: str, labels: Container[str], keys: Iterable[str]) -> None:
-    """表示の語の表 `labels` が、キー `keys` を全部持つこと（インポート時に呼ぶ）"""
-    missing = [k for k in keys if k not in labels]
-    if missing:
-        fail(f"表示の語の表 {name} にキーが無い: {missing}")
 
 def require_dict(v: object, what: str, note: str = "") -> JsonObject:
     if not isinstance(v, dict):
@@ -136,8 +137,8 @@ def require_bool(rec: JsonObject, key: str, where: str, why: str = "") -> bool:
         fail(f"{where}: '{key}' が bool でない: {v!r}{why}")
     return v
 
-def require_choice(rec: JsonObject, key: str, allowed: Container[str], where: str, shown: str = "") -> str:
-    """フィールドの値が `allowed` に在ること。`shown` は診断に添える、許す値の一覧"""
+def require_choice[Word: str](rec: JsonObject, key: str, allowed: Container[Word], where: str, shown: str = "") -> Word:
+    """フィールドの値が `allowed` に在ることを確かめて、その語の型で返す。`shown` は診断に添える、許す値の一覧"""
     v = require_key(rec, key, where)
     if not is_one_of(v, allowed):
         fail(f"{where} の {key} が不正: {v!r}" + (f"（{shown}）" if shown else ""))

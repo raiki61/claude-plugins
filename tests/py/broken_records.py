@@ -14,10 +14,10 @@ import typing
 
 import broken_histories
 from record_edits import Edit, Where, append, drop, edited, merged, together, update, without, write_file
-from review_rounds import LIMIT, LIMIT_KEY, MISSING_ORIGIN, ROUND_1, ROUND_2, ROUND_3, block, with_material
+from review_rounds import LIMIT, LIMIT_KEY, MISSING_ORIGIN, ROUND_1, ROUND_2, ROUND_3, block, unit_key, with_material
 
 if typing.TYPE_CHECKING:
-    from record_types import Question, Reply, Round, Unit, WorktreeCheck
+    from record_types import MaterialName, MaterialReply, Question, ReviewName, ReviewReply, Round, Unit, WorktreeCheck
 
 DEFER = Where("disposition", "defer")
 NIT = Where("label", "nit")
@@ -42,12 +42,12 @@ def unit(at: int | Where, given: Unit) -> Edit:
     return update("units", at, **given)
 
 
-def material(name: str, **reply: typing.Unpack[Reply]) -> Edit:
+def material(name: MaterialName, **reply: typing.Unpack[MaterialReply]) -> Edit:
     """素材の返答を、型どおりのフィールドで上書きする（渡さなかったフィールドは残る）"""
     return update("materials", name, **reply)
 
 
-def review(name: str, **reply: typing.Unpack[Reply]) -> Edit:
+def review(name: ReviewName, **reply: typing.Unpack[ReviewReply]) -> Edit:
     """R1〜R4 の返答を、型どおりのフィールドで上書きする（渡さなかったフィールドは残る）"""
     return update("reviews", name, **reply)
 
@@ -72,20 +72,20 @@ VALUES: dict[str, Edit] = {
     "drop-round": drop("round"),
     "bad-base": whole({**ROUND_2, "base": "1" * 40}),
     "bad-round": whole({**ROUND_2, "round": 9}),
-    "bad-status": material("hygiene", status="probably-fine"),
+    "bad-status": update("materials", "hygiene", status="probably-fine"),
     "clean-without-checked": drop("materials", "hygiene", "checked"),
     # 中身の在る値でも、文か配列でなければ「空」と言わずに型を言う（review_checks.require_fields）
     "checked-object": update("materials", "hygiene", checked={"何を": "見た"}),
     # ラベルと key の検査は、消えても記録が「阻害要因なし（exit 0）」で通ってしまう
     # ——[block] が黙って数えられなくなる、このツールの存在理由そのものの穴。
-    "bad-label": unit(0, {**ROUND_2["units"][0], "label": "blocker"}),
+    "bad-label": update("units", 0, label="blocker"),
     "drop-key": drop("units", 0, "key"),
     # key は周をまたぐ突合の識別子なので、文字列だけ（数で書くと、次の周に文字列で書いた同じ key と別の物になる）
     "key-number": update("units", 0, key=230),
     # R1〜R4 の verdict。フィールドごと無い・1 つ欠ける・語彙外・役に許されない値。
     "drop-reviews": drop("reviews"),
     "drop-review-R3": drop("reviews", "R3"),
-    "bad-review-status": review("R1", status="looks-fine"),
+    "bad-review-status": update("reviews", "R1", status="looks-fine"),
     "review-only-R2": review("R1", status="premise-invalid"),
     "review-only-R34": review("R1", status="not_applicable"),
     "pass-without-reason": drop("reviews", "R3", "reason"),
@@ -95,7 +95,7 @@ VALUES: dict[str, Edit] = {
     "carry-from-not-applicable": material("procedure_trace", status="carried_over", from_round=1, reason="前と同じ"),
     # P1 の前後の作業ツリーの突合。書かない・語彙の外・戻したのに何を戻したかが無い。
     "drop-worktree-check": drop("worktree_check"),
-    "bad-worktree-status": worktree(status="probably-same"),
+    "bad-worktree-status": update(worktree_check={"status": "probably-same"}),
     "restored-without-what": worktree(status="restored"),
 }
 # 「型が違う」系（round-below-one は、同じ round のフィールドの範囲）。値の書き換えだけでは個別の型検査が一度も発火しない。
@@ -128,8 +128,8 @@ QUESTIONS: dict[str, Edit] = {
     "q-split-on-do-now": together(asks({**SPLIT, "origin": DEFER_KEY}), unit(DEFER, {**DEFER_2, "disposition": "do-now"})),
     # do-now でなく **label が block** の腕。上の q-split-on-do-now は suggest/do-now しか通さない。
     "q-split-on-block": together(adds(LIMIT), asks({**SPLIT, "origin": LIMIT_KEY})),
-    "q-bad-kind": asks({**RULE, "kind": "skip"}),
-    "q-bad-status": asks({**RULE, "status": "pending"}),
+    "q-bad-kind": append("questions", item={**RULE, "kind": "skip"}),
+    "q-bad-status": append("questions", item={**RULE, "status": "pending"}),
     "q-without-reason": append("questions", item=without(RULE, "reason")),
     "q-fork-one-option": asks({**FORK, "options": ["(A) だけ"]}),
     "q-resolved-without-resolution": asks({**RULE, "status": "resolved"}),
@@ -167,7 +167,7 @@ QUESTIONS: dict[str, Edit] = {
     # 逆向きの掲載要求（人に諮る verdict は台帳に載っていること）の premise 側。unverifiable 側は q-review-unlisted
     "q-premise-unlisted": review("R2", status="premise-invalid", reason="解くべき問いが立っていない"),
     # 非 unit 域の depends も実在検査に掛かる（綴り違いが黙って無効にならない）。
-    "q-awaiting-depends-missing": together(MAIN_PATH_AWAITS, asks({**AWAITING, "depends": ["src/typo.py — 存在しないキー"]})),
+    "q-awaiting-depends-missing": together(MAIN_PATH_AWAITS, asks({**AWAITING, "depends": [unit_key("src/typo.py — 存在しないキー")]})),
     # 逆向きの対応表のうち unverifiable 側（premise 側は q-premise-origin-mismatch が見ている）。
     "q-review-origin-status-unverifiable": asks({**RULE, "kind": "unverifiable", "origin": "R2"}),
     # 開いたユニットへの帰属禁止は origin だけでなく depends にも当たる。origin を許される先

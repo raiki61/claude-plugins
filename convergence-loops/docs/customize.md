@@ -46,7 +46,7 @@
 
 ## 記録の schema
 
-正本は検証器の表（`scripts/review_rules.py`。検証器 `scripts/review-record.py` が import する）の `MATERIALS` / `STATUS`（素材）、`REVIEWS` / `REVIEW_STATUS`（P-R の R1〜R4）、`LABELS`。手順書は列挙を持たない（二重管理を避けるため）。実例は `templates/round-1.example.json`（`[block]` が残る初回）・`round-2.example.json`（解消した直後。連続 2 ラウンドの 1 ラウンド目）・`round-3.example.json`（連続 2 ラウンド成立。持ち越しと、問いの台帳の `escalate` / `split` の書き方）。問いの台帳の 3 周の推移（`held` → `resolved`、`held` → `escalate`）は 3 つを並べて読む。
+正本は検証器の表（`scripts/review_rules.py`。検証器 `scripts/review-record.py` が import する）の `MATERIALS` / `STATUS`（素材）、`REVIEWS` / `REVIEW_STATUS`（P-R の R1〜R4）、`LABELS`。語を足すときは、同じ置き場の `record_types.py` の閉じた型にも足す（片方だけだと、検証器が起動の時に止まるか、型の検査が止める）。手順書は列挙を持たない（二重管理を避けるため）。実例は `templates/round-1.example.json`（`[block]` が残る初回）・`round-2.example.json`（解消した直後。連続 2 ラウンドの 1 ラウンド目）・`round-3.example.json`（連続 2 ラウンド成立。持ち越しと、問いの台帳の `escalate` / `split` の書き方）。問いの台帳の 3 周の推移（`held` → `resolved`、`held` → `escalate`）は 3 つを並べて読む。
 
 素材は P1 の各観点に加え、**P0 の各段のうち他に検査経路を持たないもの**も含む（どれが該当するかは `MATERIALS` のコメントが正本。手順書側は各段が自分の素材名を名指しする）。writer の自己申告に留めず突合に載せるためで、素材を増やすと**それ以前に書いた記録は明示返答を欠いて `exit 2` になる**（全素材の返答が要るため）。
 

@@ -57,9 +57,11 @@ MIN = 2   # 1 語の一致は普通の参照
 
 
 def members(node: ast.AST) -> set[str]:
-    """式から取れる文字列の集合（タプル・リスト・集合・辞書の鍵。包む呼び出しの引数と lambda の中も見る）。取れなければ空"""
+    """式から取れる文字列の集合（タプル・リスト・集合・辞書の鍵。包む呼び出しの引数と、lambda と typing.Literal[…] の中も見る）。取れなければ空"""
     if isinstance(node, ast.Lambda):
         return members(node.body)
+    if isinstance(node, ast.Subscript):
+        return members(node.slice)
     if isinstance(node, ast.Call):
         return next(filter(None, map(members, node.args)), set())
     parts = {ast.Tuple: "elts", ast.List: "elts", ast.Set: "elts", ast.Dict: "keys"}.get(type(node))
@@ -68,18 +70,25 @@ def members(node: ast.AST) -> set[str]:
     return words if all(isinstance(item, ast.Constant) and item.value in words for item in items) else set()
 
 
+def named_value(node: ast.stmt) -> tuple[str, ast.expr] | None:
+    """名前表になりうる代入の (名前, 値)。大文字の名前への代入（型の注記の有る物も）と、語の閉じた型 `X = typing.Literal[…]`"""
+    match node:
+        case ast.Assign(targets=[ast.Name(id=name), *_], value=value) | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
+            return (name, value) if name.isupper() or isinstance(value, ast.Subscript) else None
+    return None
+
+
 def name_tables(root: pathlib.Path) -> dict[tuple[pathlib.Path, str], set[str]]:
-    """検証器とその部品の、モジュール直下の大文字の名前表。(ファイル, 名前) → 語の集合（同じ名前の表が検証器ごとに在る）"""
+    """検証器とその部品の、モジュール直下の名前表。(ファイル, 名前) → 語の集合（同じ名前の表が検証器ごとに在る）"""
     validators = sorted((root / "convergence-loops" / "scripts").glob("*-record.py"))
     assert validators, "検証器を 1 本も拾えない（置き場が移ったのに glob が古い）"
     found = {}
     for path in sorted(set().union(*map(sibling_modules, validators))):
         for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id.isupper():
-                if len(words := members(node.value)) >= MIN:
-                    key = path, node.targets[0].id
-                    assert key not in found, "同じ名前の表が 1 つのファイルに 2 つ在り、先の表が照合から落ちる: %s" % (key,)
-                    found[key] = words
+            if (named := named_value(node)) and len(words := members(named[1])) >= MIN:
+                key = path, named[0]
+                assert key not in found, "同じ名前の表が 1 つのファイルに 2 つ在り、先の表が照合から落ちる: %s" % (key,)
+                found[key] = words
     return found
 
 
@@ -126,11 +135,13 @@ def written(root: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
     ('k in ("alpha", "delta")', {}, []),
     ('k in ("alpha", "beta")', {}, ["KINDS"]),
     ('k in ("alpha", "beta")', {FIRST: 'KINDS = tables("k", lambda: {"alpha": 1, "beta": 2})\n'}, ["KINDS"]),
+    ('k in ("alpha", "beta")', {FIRST: 'KINDS: dict[Kind, int] = {"alpha": 1, "beta": 2}\n'}, ["KINDS"]),
+    ('k in ("alpha", "beta")', {FIRST: 'Kind = typing.Literal["alpha", "beta", "gamma"]\n'}, ["Kind"]),
     ('k not in ["p", "q"]', {}, ["COMMON"]),
     ('k in ("m", "n")', {}, ["PART"]),
     ('k not in ["p", "q"]', {FIRST: 'KINDS = ("alpha", "beta", "gamma")\n'}, ["COMMON"]),
     ('k in ("m", "n")', {SECOND: 'FIELDS = ["one", "two"]\n'}, []),
-], ids=["one-word", "two-words", "wrapped-table", "shared-part", "direct-part", "part-of-a-part", "not-imported"])
+], ids=["one-word", "two-words", "wrapped-table", "annotated-table", "closed-type", "shared-part", "direct-part", "part-of-a-part", "not-imported"])
 def test_a_copied_table_is_found(tmp_path: pathlib.Path, test: str, change: dict[str, str], copied: list[str]) -> None:
     root = written(tmp_path, {**TREE, **change, READER: "def f(k):\n    return %s\n" % test})
     assert table_copies(root) == [("t.py", name) for name in copied]
