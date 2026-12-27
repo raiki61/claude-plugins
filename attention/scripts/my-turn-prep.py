@@ -14,7 +14,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-from kit import localgit  # noqa: E402 — ローカルの git の部品（has_commit）を /what-am-i-doing と共用
+from kit import gitremote, localgit  # noqa: E402 — remote の URL の読みと、ローカルの git の部品（has_commit）
 import my_turn_git  # noqa: E402 — git の呼び口
 
 for _stream in (sys.stdout, sys.stderr):
@@ -51,8 +51,8 @@ def repo_of_remote(remote):
     if not re.search(r"[/:\\]", remote):
         rc, out = my_turn_git.git("remote", "get-url", remote)
         url = out.strip() if rc == 0 else ""
-    m = re.search(r"[/:\\]([^/:\\]+)[/\\]([^/\\]+?)(?:\.git)?[/\\]?$", url)
-    return ("%s/%s" % (m.group(1), m.group(2))).lower() if m else None
+    repo = gitremote.repo_of(url)
+    return repo.lower() if repo else None
 
 
 def is_pr_branch(cur, pr, info, repo_name):

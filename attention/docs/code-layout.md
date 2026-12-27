@@ -16,7 +16,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup.py → catchup_ を略した fetch・judge・since・body・map・threads・switch・local・text・page・html と、changeframe・filelang・localgit・outfile・ghcli
   whose-turn.py → whose_turn_ を略した posts・signals・tiers・report と、turn・people・ghpage・ghcli・outfile
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
-  my-turn-prep.py → my_turn_git・localgit
+  my-turn-prep.py → my_turn_git・localgit・gitremote
   figure-check.py → eawidth     open-file.py（bin/attention-open の中身）→ vscode_opener
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
@@ -325,6 +325,7 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 
 - 移した物: `atomic`・`eawidth`・`extcmd`・`gitdiff`・`gitremote`・`localgit`。このセクションより上の記録が `scripts/lib/` の直下の名で書いている物は、ここへ移った。
 - `vscode_view.py` から切り出した物: `jsonc`。`/catchup setup` が Machine の設定を足すときの、注記の有る JSON の読みと差し込み。字を 3 か所で別々に走査していた所を、1 つの走査（`_scan`）にした。公開の口は `strip_comments` と `add_member` の 2 つ。
+- 寄せた重なり: `my-turn-prep.py` が自分で持っていた remote の URL の末尾の読みは、`gitremote.repo_of` を呼ぶ形にした。
 - 移していない物: `ghcli`・`ghpage`・`ghtext`・`outfile`（works-dispatch に写しが在り、置き場を替えると写しの側の並びも替わる）と、`pagefile`（`~/.cache/attention/` の置き場の決まりを持つ）・`filelang`（変更の枠と木の見せ方の決まりを持つ）。
 - 寄せていない物: 時刻の読みと JSON のファイルの読みは、上の「同じ役目の小さな関数」の訳のとおり、1 行の上に呼び手ごとの違う扱いが載るので、薄い包みになる。ファイルのロックは attention に無い。
 
