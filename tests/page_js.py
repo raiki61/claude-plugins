@@ -37,9 +37,9 @@ process.stdin.on('end', () => {
 """
 
 # 標準入力の JSON（{"page", "probe", "width"}）を読み、ページを描いた後に probe（async の関数の中身。return で値を返す）を走らせて、
-# {"value", "errors"} を 1 行で出す。errors は、ページのスクリプトと、押した後の処理が投げた例外。jsdom に無い窓の機能は、ここで
-# 小さく足す: 要素の大きさ（仮の値）・幅の変わりの知らせ（ResizeObserver。setRoom(px) で描く所の幅を替えて知らせる）・dialog の開け閉め・帯の動き（animate）・飛び先（scrollIntoView。scrolled に id を残す）・CSS.escape・
-# structuredClone
+# {"value", "errors"} を 1 行で出す。errors は、ページのスクリプトと、押した後の処理が投げた例外と、ページが
+# 受け止めて reportError に渡した例外。jsdom に無い窓の機能は、ここで小さく足す: 要素の大きさ（仮の値）・幅の変わりの知らせ（ResizeObserver。setRoom(px) で描く所の幅を替えて知らせる）・dialog の開け閉め・帯の動き（animate）・飛び先（scrollIntoView。scrolled に id を残す）・CSS.escape・
+# structuredClone・reportError
 DOM_RUNNER = r"""
 const { JSDOM, VirtualConsole } = require('jsdom');
 let raw = '';
@@ -54,6 +54,7 @@ process.stdin.on('end', async () => {
       w.innerWidth = job.width;
       w.scrolled = [];
       w.structuredClone = structuredClone;
+      w.reportError = e => { errors.push(String((e && e.stack) || e)); };
       w.CSS = { escape: s => String(s).replace(/[^\w-]/g, c => '\\' + c) };
       const size = (name, get) => Object.defineProperty(w.HTMLElement.prototype, name, { configurable: true, get });
       size('offsetWidth', function () { return 20 + 8 * this.textContent.length; });
@@ -132,7 +133,8 @@ def has_jsdom():
 def render(page, probe, width=1400, broken=False):
     """ページの字 page を幅 width の窓に描き、JS の probe（async の関数の中身）が return した値を返す。
 
-    描く間か probe の間にページのスクリプトが例外を投げたら AssertionError（broken が真なら、投げたまま残ったページを見る）。"""
+    描く間か probe の間にページのスクリプトが例外を投げたら、受け止めて reportError に渡した物も含めて AssertionError
+    （broken が真なら、例外の後に残ったページを見る）。"""
     got = _run({"page": page, "probe": probe, "width": width}, DOM_RUNNER, _dom_env())
     if got["errors"] and not broken:
         raise AssertionError("ページのスクリプトが例外を投げた:\n" + "\n".join(got["errors"]))

@@ -3,7 +3,7 @@
 
 固定するのは: 材料が揃ったときに出るセクションと並び、図の 7 つの形、図の箱・線を押したときの札とコードの窓、差分の範囲の切り替えと
 file の畳み、指摘と CI の中身、発言の Markdown の無害化、目次の開閉、材料が少ないときに空のセクションを出さないこと。
-どの描き方でもページのスクリプトが例外を投げないことは、page_js.render がいつも見る。
+どの描き方でもページのスクリプトが例外を投げないこと（図 1 枚の枠で受け止めた例外も入れる）は、page_js.render がいつも見る。
 
 ページの置き場・index・フィールドの検査は catchup-html-suite.py、DOM に触らない計算（CALC）はその部品の catchup_html_page.py などが見る。
 jsdom は npm の global に入れて使う（CI は .github/workflows/test.yml の段が入れる。ローカルに無ければ tests/run.sh が見送る）。
@@ -14,6 +14,8 @@ jsdom は npm の global に入れて使う（CI は .github/workflows/test.yml 
 """
 
 import datetime as dt
+import itertools
+import random
 import sys
 import unittest
 
@@ -170,6 +172,41 @@ class FiguresTest(unittest.TestCase):
         self.assertEqual((before["b"], after["b"]), (["前の判定", []], ["判定", ["codeint"]]))  # 増えたフィールドは変更後だけに出る
         self.assertEqual((before["lines"], after["lines"]), (["a>b", "b>d"], ["a>b", "b>c"]))
         self.assertEqual((before["groups"], after["groups"], got["hit"], got["plain"], got["nan"]), (1, 1, True, True, False))
+
+    def test_any_graph_the_field_check_accepts_is_laid_out_in_full(self):
+        # 箱・線・囲みの組み合わせと id の付け方によって、配置の部品 dagre が例外を投げ、ページがそこで止まった。id には、くっつけると
+        # 同じ字になる組（a と bc・ab と c）を入れる（dagre は両端の id を区切りの字でつないで線の鍵にする）
+        rng, graphs = random.Random(1), []
+        ids = ["length", "constructor", *("".join(x) for n in (1, 2, 3) for x in itertools.product("abc", repeat=n))]
+        for _ in range(60):
+            groups = [{"id": f"g{i}", "text": f"囲み {i}"} for i in range(rng.randint(0, 6))]
+            nodes = [{"id": i, "text": "箱" * rng.randint(1, 20)} for i in rng.sample(ids, rng.randint(1, 20))]
+            for n in nodes:
+                if groups and rng.random() < 0.8:
+                    n["group"] = rng.choice(groups)["id"]
+            edges = [{"from": rng.choice(nodes)["id"], "to": rng.choice(nodes)["id"]} for _ in range(rng.randint(0, 30))]
+            for e in edges:
+                if rng.random() < 0.6:
+                    e["text"] = "線" * rng.randint(1, 18)
+            graphs.append({"kind": "graph", "dir": rng.choice(["LR", "TB"]), "groups": groups, "nodes": nodes, "edges": edges})
+            self.assertEqual(ch.validate_fields(fields(figure=graphs[-1])), [])
+        got = draw(full_data(), full_fields(figure=graphs), """
+            return { figs: $$(".fig").map(x => [$$(".g-node", x).length, $$("path.g-edge", x).length, x.outerHTML.includes("NaN")]), last: $("#local pre").textContent };""")
+        self.assertEqual(got["figs"], [[len(g["nodes"]), len(g["edges"]), False] for g in graphs])
+        self.assertIn("変更なし", got["last"])
+
+    def test_a_figure_that_cannot_be_drawn_leaves_the_rest_of_the_page(self):
+        # 例外を投げた図は、その枠に描けなかったことを書く。ほかの図と下のセクションは全部出る。例外は隠さず外へ知らせる
+        page = ch.page_template().replace("function compareFigure(F) {", 'function compareFigure(F) { throw new Error("描けない図");', 1)
+        data, f = full_data(), full_fields(figure=[GRAPH, COMPARE, SEQUENCE])
+        page = ch.build_html(page, data, f, ch.index_entry(data, f, "o-r/7.html", dt.datetime(2026, 10, 15)))
+        with self.assertRaisesRegex(AssertionError, "描けない図"):
+            page_js.render(page, "return 1;")
+        got = page_js.render(page, HELPERS + """
+            return { ids: $$("#app > section.sec").map(x => x.id), notes: $$(".fig").map(x => $$(".note", x).length), captions: text(".fig figcaption"),
+              boxes: $$(".g-node").length > 0, actors: text(".seq-actor"), toc: $$("#toc-list li").length > 0 };""", broken=True)
+        self.assertEqual(got, {"ids": ["about", "now", "threads", "ci", "changes", "local"], "notes": [0, 1, 0], "captions": ["流れ", "値", "やり取り"],
+                               "boxes": True, "actors": ["利用者", "server"], "toc": True})
 
     def test_boxes_and_lines_of_the_same_name_keep_their_own_code_and_highlight(self):
         # 箱の id は図ごとにしか一意でない（変更前と変更後の図に同じ "api" を置く）。同じ箱の間に、同じ言葉の線が 2 本在ることもある

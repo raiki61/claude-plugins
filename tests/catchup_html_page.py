@@ -244,7 +244,7 @@ class FieldsTest(unittest.TestCase):
         page = ch.build_html(ch.page_template(), data, f, ch.index_entry(data, f, "x.html", ch.dt.datetime(2026, 1, 1)))
         self.assertIn('"code": {"points": [[{"path": "app/retry.py"', page)
         self.assertIn('"nodes": {"0.walk": [{"path": "app/retry.py"', page)
-        self.assertIn("埋め込み: @dagrejs/dagre 3.1.1", page)
+        self.assertIn("埋め込み: @dagrejs/dagre 3.1.5", page)
         self.assertIn("Copyright (c) 2012-2014 Chris Pettitt", page)
 
     @unittest.skipUnless(page_js.NODE, "node が無い")

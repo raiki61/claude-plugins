@@ -8,9 +8,18 @@ const ABOUT = { pr: "この PR がすること", issue: "この issue の中身"
 const FIG_INSET = 34;
 const BY_WIDTH = new Set(["graph"]);
 const figSlots = FIGS.map(() => el("div", { class: "fig-slot" }));
+// 図を 1 枚描く。描く途中で例外が出たら、その図の枠に描けなかったことを書いて返す（ほかの図と下のセクションは続けて描く）。
+// 例外は握りつぶさず、受け止めていない例外と同じ所（ブラウザのコンソール）へ出す
+function drawFigure(f, room) {
+  try {
+    return FIGURES[f.kind](f, room);
+  } catch (e) {
+    reportError(e);
+    return figure(f, "図", el("p", { class: "note" }, "この図は描けなかった（訳はブラウザのコンソールに出ている）。"));
+  }
+}
 function mountFigure(f, slot) {
-  const draw = FIGURES[f.kind];
-  if (!draw) return;
+  if (!FIGURES[f.kind]) return;
   let drawnAt = null;
   const paint = () => {
     const room = Math.max(240, slot.clientWidth - FIG_INSET);
@@ -18,7 +27,7 @@ function mountFigure(f, slot) {
     drawnAt = room;
     // 外す図の箱から開いた札は閉じる（外れた箱に付いたまま残ると、同じ箱を押し直しても閉じない）
     if (pop && slot.contains(pop.anchor)) closePop();
-    slot.replaceChildren(...[draw(f, room)].flat());
+    slot.replaceChildren(...[drawFigure(f, room)].flat());
   };
   paint();
   if (!BY_WIDTH.has(f.kind) || !("ResizeObserver" in window)) return;

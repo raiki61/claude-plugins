@@ -36,16 +36,18 @@ function splitBy(text, re, token, plain) {
   return out;
 }
 // 実物の要素を見えない所に置いて測る（字の幅を推し量らない）。cls は置く所の class（見えなくする CSS を持つ物）。
-// run に測る関数を渡し、run の戻り値を返す
+// run に測る関数を渡し、run の戻り値を返す。run が例外を投げても、測る所はページに残さない
 function measuring(cls, run) {
   const host = el("div", { class: cls });
   document.body.append(host);
-  const got = run(e => {
-    host.append(e);
-    const size = { w: Math.ceil(e.offsetWidth) + 1, h: Math.ceil(e.offsetHeight) };
-    e.remove();
-    return size;
-  });
-  host.remove();
-  return got;
+  try {
+    return run(e => {
+      host.append(e);
+      const size = { w: Math.ceil(e.offsetWidth) + 1, h: Math.ceil(e.offsetHeight) };
+      e.remove();
+      return size;
+    });
+  } finally {
+    host.remove();
+  }
 }
