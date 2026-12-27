@@ -55,9 +55,9 @@ def shape(**long):
     return SHAPE.format(**{**dict.fromkeys(("shared", "duty", "body", "desk", "writer", "machine"), "短い。"), **long})
 
 
-def placed(text):
-    """会社の形 text を置いたフォルダ。"""
-    root = scratch()
+def placed(text, folder="repo"):
+    """会社の形 text を置いた、名前が folder のフォルダ。"""
+    root = str(pathlib.Path(scratch()) / folder)
     write(pathlib.Path(root) / ".claude" / "company.toml", text)
     return root
 
@@ -86,16 +86,31 @@ class RoleSize(unittest.TestCase):
 
     def test_each_part_over_the_line_stops_and_names_the_seats_it_reaches(self):
         duties = ["受け持ち 調べ（役 担当）", "受け持ち 直し（役 担当）"]
-        for part, want in (("duty", duties[:1]), ("body", duties), ("shared", [*duties, "役 書き手"]), ("writer", ["役 書き手"]),
+        for part, want in (("duty", duties[:1]), ("body", duties), ("shared", [*duties, "役 書き手", "役 PR"]), ("writer", ["役 書き手"]),
                            ("desk", ["窓口（役 窓口）"])):
             with self.subTest(part):
                 code, said = measured(shape(**{part: LONG}))
                 self.assertEqual((code, flagged(said)), (1, want))
         self.assertEqual(measured(shape(machine=LONG))[0], 0)
 
+    def test_defaults_the_shape_leaves_out_are_measured_as_they_are_started(self):
+        # 役を 1 つも書かない会社にも既定の役・PR・窓口の会話が立ち、共通の本文は部署だけに足される
+        code, said = measured(f'shared_instructions = "{LONG}"')
+        self.assertEqual((code, flagged(said)), (1, ["役 作業", "役 PR"]))
+        # role の無い受け持ちは既定の役で立つので、受け持ちの説明と役の本文を足して数える
+        half = "長" * (claudex.CONTEXT_LIMIT // 2)
+        duty = f'[[skills]]\nname = "調べ"\ndescription = "{half}"\n[[roles]]\nname = "作業"\ninstructions = "{half}"\n'
+        code, said = measured(duty)
+        self.assertEqual((code, flagged(said)), (1, ["受け持ち 調べ（役 作業）"]))
+
+    def test_the_count_does_not_depend_on_the_folder_name(self):
+        unnamed = shape().replace('name = "試しの会社"\n', "", 1)
+        short, long = (rolesize.measure(placed(unnamed, folder)) for folder in ("r", "r" * 60))
+        self.assertEqual(short, long)
+
     def test_the_line_itself_passes_and_one_more_character_stops(self):
         root = placed(shape(writer="長"))
-        [*_, (_, base), _] = rolesize.measure(root)[0]   # 終わりの 2 つは「書き手」と窓口
+        base = dict(rolesize.measure(root)[0])["役 書き手"]
         room = rolesize.LINE - base + 1
         self.assertEqual([measured(shape(writer="長" * n))[0] for n in (room, room + 1)], [0, 1])
 

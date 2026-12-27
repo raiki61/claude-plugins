@@ -30,6 +30,7 @@ SAMPLE_HOME = "/home/user.name"
 SAMPLE_RUN = (f"{SAMPLE_HOME}/.local/share/mise/installs/python/3.14/bin/python3 "
               f"{SAMPLE_HOME}/.config-dir/plugins/cache/marketplace/works-dispatch/0123456789ab/dispatch/dispatch.py")
 SAMPLE_TMP = f"{SAMPLE_HOME}/.config-dir/jobs/01234567/tmp/tmpdir"
+SAMPLE_ROOT = f"{SAMPLE_HOME}/repository-name"   # 会社の形に name が無いとき、会社の名前は代表の clone のフォルダの名前になる
 # 上限より手前に引く余裕。会社の形に無い行（保留のタスク 1 件の行と前置きで約 400 字。席の引き継ぎの行は約 150 字）と、見本より長いパスの分
 MARGIN = 450
 LINE = chat.CONTEXT_LIMIT - MARGIN
@@ -37,30 +38,33 @@ LABEL = "/".join(tree.INFO_FILE)   # 出す行と読めない所の訳に書く�
 
 
 def seats(info: Info, shape: Shape) -> Iterator[tuple[str, deptattrs.Attrs, bool]]:
-    """会社の形から立つ会話の (見出し, 部署の属性, 窓口か)。受け持ちの部署・受け持ちの無い役の部署（名前は役の名前とみる）・窓口の順。"""
-    used = set()
+    """会社の形から立つ会話の (見出し, 部署の属性, 窓口か)。受け持ちの部署・受け持ちの無い役の部署（名前は役の名前とみる）・窓口の順。
+    役の無い受け持ちの役・書いていない窓口の役・寿命は、部署と窓口を立てる側（deptstart・desks）と同じ部品と既定で決める。"""
+    default, _ = role.default(shape, role.DEFAULT)
+    desk = role.current(shape, shape["desk_role"] or role.DESK)
+    used = {desk}
     for duty in info["skills"]:
-        name = role.current(shape, duty.get("role") or shape["default_role"] or "")
+        name = role.current(shape, duty.get("role") or default)
         used.add(name)
-        life = duty.get("lifetime")
-        dept = role.per_ask_name(duty["name"], "0" * 6) if life == role.PER_ASK else duty["name"]
-        yield f"受け持ち {duty['name']}（役 {name or '-'}）", _attrs(dept, name, life), False
-    for name, entry in shape["roles"].items():
-        if name == shape["desk_role"]:
-            yield f"窓口（役 {name}）", _attrs(name, name, role.ALWAYS), True
-        elif name not in used and not entry["machine"]:
-            yield f"役 {name}", _attrs(name, name, entry["lifetime"]), False
+        dept = role.per_ask_name(duty["name"], "0" * 6) if duty.get("lifetime") == role.PER_ASK else duty["name"]
+        yield f"受け持ち {duty['name']}（役 {name}）", _attrs(info, shape, dept, name), False
+    for name in dict.fromkeys([default, *shape["roles"], *shape["builtin"]]):   # 会社の形に役が無くても、既定の役と組み込みの役の部署は立つ
+        entry = role.entry(shape, name)
+        if name not in used and not (entry and entry["machine"]):
+            yield f"役 {name}", _attrs(info, shape, name, name), False
+    yield f"窓口（役 {desk}）", _attrs(info, shape, desk, desk), True
 
 
-def _attrs(dept: str, role_name: str, lifetime: str | None) -> deptattrs.Attrs:
-    return deptattrs.Attrs(name=dept, role=role_name, lifecycle=gitx.PERSISTENT if lifetime == role.ALWAYS else gitx.EPHEMERAL)
+def _attrs(info: Info, shape: Shape, dept: str, role_name: str) -> deptattrs.Attrs:
+    life = role.lifetime_at(role.entry(shape, role_name), info["skills"], dept)
+    return deptattrs.Attrs(name=dept, role=role_name, lifecycle=gitx.PERSISTENT if life == role.ALWAYS else gitx.EPHEMERAL)
 
 
-def sizes(root: str, info: Info, shape: Shape) -> list[tuple[str, int]]:
+def sizes(info: Info, shape: Shape) -> list[tuple[str, int]]:
     """会話ごとの (見出し, 足す文の字数)。"""
     out = []
     for label, attrs, desk in seats(info, shape):
-        text = role_hook.compose(root, info, shape, attrs, head_office=desk).replace(role_hook.RUN, SAMPLE_RUN)
+        text = role_hook.compose(SAMPLE_ROOT, info, shape, attrs, head_office=desk).replace(role_hook.RUN, SAMPLE_RUN)
         out.append((label, len(text + "\n\n" + role_hook.TMPDIR_NOTE.format(where=SAMPLE_TMP))))
     return out
 
@@ -70,7 +74,7 @@ def measure(root: str) -> tuple[list[tuple[str, int]], list[str]]:
     text = pathlib.Path(root).joinpath(*tree.INFO_FILE).read_text(encoding="utf-8")
     info, shape = tree.read_info(root, None, committed=lambda _: (LABEL, text)), roleload.load(LABEL, text)
     problems = list(dict.fromkeys(info["problems"] + shape["problems"]))
-    return ([] if problems else sizes(root, info, shape)), problems
+    return ([] if problems else sizes(info, shape)), problems
 
 
 def main(argv: list[str]) -> int:

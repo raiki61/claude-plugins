@@ -94,6 +94,8 @@ try:
     import tmproom  # noqa: E402
     from nodes import deliver, role, tree  # noqa: E402
 except (ImportError, SyntaxError) as _e:
+    if __name__ != "__main__":
+        raise   # フックとして走っていない（待ち受けと、字数の検査 rolesize.py が読む）。黙って終わらず、読んだ側に決めさせる
     # どの会話の始まりにも走るので、PATH の python3 が古い（tomllib の無い 3.10 以前）ときも会話を邪魔しない
     print(f"works-dispatch: 役を足すフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
     sys.exit(0)

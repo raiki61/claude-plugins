@@ -234,7 +234,7 @@ class Reorg(unittest.TestCase):
         self.assertNotIn("/rename", out)
 
     def test_desk_takes_the_role_from_the_shape_keeps_its_name_and_writes_the_process(self):
-        # 役の名前を替えた会社: --role を省いても、会社の形の desk_role を書く（DESK_ROLE の 窓口 を書かない）
+        # 役の名前を替えた会社: --role を省いても、会社の形の desk_role を書く（role.DESK の 窓口 を書かない）
         shape = pathlib.Path(self.src, ".claude", "company.toml")
         shape.parent.mkdir(exist_ok=True)
         shape.write_text('desk_role = "段取り"\n[[roles]]\nname = "段取り"\nformer_names = ["窓口"]\n[[roles]]\nname = "担当"\n',

@@ -5,7 +5,7 @@ reorg の write。
 
 --desk [名前]（desk）: 本社（代表の clone）で持ち主と話す会話を窓口として名付ける。役（desk_role）・always・名前・アカウントと会話の id と
 会話の処理の番号を本社の git の設定に書く（手で書いていた company.role・company.name の正式な口）。役は --role、会社の形の頭の
-desk_role、本社が今持つ役、DESK_ROLE の順に決め、名前を省けば本社が今持つ名前、無ければ役の名前。会話の処理の番号（company.pid）は、
+desk_role、本社が今持つ役、role.DESK の順に決め、名前を省けば本社が今持つ名前、無ければ役の名前。会話の処理の番号（company.pid）は、
 その会話を /clear・compact・resume して会話の id が変わったときに、フックが本社の属性の id を書き直すための見分け（同じ処理の会話だけ）。
 
 --desk は、窓口の役に起動の設定（会社の形の [roles.settings]）が有れば、代表の clone の .git の場所に書き、その設定で窓口の会話を
@@ -39,12 +39,9 @@ if typing.TYPE_CHECKING:
     from porttypes import Sessions
     from wiring import Ports
 
-DESK_ROLE = "窓口"   # 会社の形に desk_role も本社の役も無いときの、本社の会話の役（持ち主 2026-10-16）
-
-
 def desk_role(shape: Shape, attrs: deptattrs.Attrs, given: str | None) -> str:
-    """--desk で書く役の名前。--role、会社の形の desk_role、本社が今持つ役（前の名前 former_names なら今の名前）、DESK_ROLE の順。"""
-    return role.current(shape, given or shape.get("desk_role") or attrs.role or DESK_ROLE)
+    """--desk で書く役の名前。--role、会社の形の desk_role、本社が今持つ役（前の名前 former_names なら今の名前）、role.DESK の順。"""
+    return role.current(shape, given or shape.get("desk_role") or attrs.role or role.DESK)
 
 
 def at_office(ports: Ports, cwd: str | None, common: str) -> bool:
