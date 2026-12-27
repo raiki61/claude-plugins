@@ -145,9 +145,12 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         self.assertIn("--nudge '部署の作業'", held)
 
     def test_listing_adds_no_words_when_herdr_does_not_answer_about_the_window(self):
-        # 言葉を添えないだけで、ほかは今までどおり（行は会話が居る形と同じ）
-        _, ports, _ = self.talking_department()
+        # 窓に会話が居ない（受けたタスクも持つ）部署でも、herdr が窓を答えなければ、言葉を添えないだけで、行は会話が居る形と同じ
+        path, ports, pane = self.talking_department()
         talking = self.listed_line(ports)
+        ports.term.talking.discard(pane["pane_id"])
+        show_agent(ports.term, pane["pane_id"], None)
+        self.g.set_worktree_attr(path, "ask", "q9")
         with mock.patch.object(ports.term, "panes", side_effect=dispatch.term.Error(["herdr"], "答えない")):
             self.assertEqual(self.listed_line(ports), talking)
 

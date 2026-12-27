@@ -288,14 +288,6 @@ class Handover(unittest.TestCase):
     def handover_states(self):
         return [r["status"] for r in self.rows(handover.KIND)]
 
-    def test_a_crash_before_clearing_the_desk_is_finished_by_running_it_again(self):
-        self.crash_before_clearing_the_desk()
-        self.assertEqual(self.handover_states(), [handover.STARTED])
-        self.queue("q2")   # 始めた後に積まれたタスクも移す
-        self.run_handover(0)
-        self.assertEqual(self.handover_states(), [handover.STARTED, handover.DONE])
-        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])
-
     def test_after_a_crash_an_ask_the_desk_took_meanwhile_stops_the_rerun(self):
         self.crash_before_clearing_the_desk()
         provision.mark(self.src, self.src, {"ask": "t9", "boss": "窓口をたたむ"}, self.g)
@@ -313,6 +305,11 @@ class Handover(unittest.TestCase):
         with self.queued_before_the_lock("n2", kind="note"):   # 続きで、錠を取るまでの間に通らないタスクが積まれる
             self.assertIn("始めた後に前の部署の順番待ちに積まれた", self.run_handover(2))
         self.assertEqual(self.handover_states(), [handover.STARTED])
+        wakequeue.pull(wakequeue.queued(self.inbox, self.desk_place)[0])
+        self.queue("q2")   # 通るタスクだけになれば、断られた後の打ち直しで終わり、そのタスクも移る
+        self.run_handover(0)
+        self.assertEqual(self.handover_states(), [handover.STARTED, handover.DONE])
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])
 
     def test_stops_when_the_queue_or_the_read_position_moves_before_the_lock(self):
         with self.queued_before_the_lock("q3"):
