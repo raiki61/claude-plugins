@@ -10,6 +10,7 @@ dataclass でなく TypedDict にした訳: 検証器は記録を書き換えず
 
 状態・判定・種類の値は str と書く。取れる値の正本は各検証器の表（review_rules.py の STATUS など）で、表に無い値は `validate` が落とす。
 NotRequired は、状態や判定によって在ったり無かったりするフィールド（どの値で要るかも表が正本）。
+形を確かめるのは要る値のときだけなので、読む側は状態や判定を見てから読む。
 """
 import typing
 from collections.abc import Mapping

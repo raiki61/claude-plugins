@@ -39,7 +39,7 @@ review_rules.py                  → record_common.py
 research-record.py・doctor-record.py → record_publish.py・record_common.py・cli_base.py
 record_publish.py                → record_common.py・cli_base.py
 record_common.py                 → cli_base.py
-検証器の入口と部品の全部         → record_types.py（→ なし）
+検証器の入口と、cli_base.py を除く部品の全部 → record_types.py（→ なし）
 dep-names.py・comment_ratio.py   → cli_base.py
 cli_base.py                      → （なし）
 ```
@@ -69,12 +69,13 @@ cli_base.py                      → （なし）
 `scripts/` の Python は全部、型の検査 mypy の strict で見る（設定は `mypy.ini`。回すのはリポジトリの `scripts/typecheck.sh`）。
 
 1. 記録（JSON）は、読んだ時は形の分からない値（`object`）で受ける。フィールドの値を使う前に、`record_common.py` の `require_*` で確かめる。`require_*` は、確かめた値をその型で返す
-2. 各検証器の `validate` は、全部を確かめてから、記録を `record_types.py` の型（`Round`・`ResearchRecord`・`DoctorRecord`）で返す。確かめた 1 件ごと（ユニット・問い・ノード・主張など）も、その検査がその型で返す。型への読み替え（`typing.cast`）は、確かめた関数の終わりにだけ書く
+2. 各検証器の `validate` は、全部を確かめてから、記録を `record_types.py` の型（`Round`・`ResearchRecord`・`DoctorRecord`）で返す。確かめた 1 件ごと（ユニット・問い・ノード・主張など）も、その検査がその型で返す。型への読み替え（`typing.cast`）は、確かめた関数の中で、その 1 件のフィールドを確かめた後にだけ書く
 3. `validate` より後ろ（周をまたぐ突合・阻害要因・推移・印字）は、`record_types.py` の型だけを読む。フィールドの名前の打ち間違いは mypy が止める。`.get` の外れた名前は止まらないことが在るので、必ず在るフィールドは `[]` で読む
 4. 型は TypedDict で書く。実行時は読んだ dict そのものなので、診断は記録のフィールドの名前と値をそのまま言える（dataclass に写すと、名前の対応が 1 段増える）
 5. 状態・判定・種類の値は、型では `str` と書く。取れる値の正本は各検証器の表で、表に無い値は `validate` が落とす。値の並びを型にも書くと、正本が 2 つになる
-6. フィールドを足すときは、`record_types.py` の型と、それを確かめる検査を同じ commit で足す
-7. 表（`STATUS` など）の代入には型の注記を書かない。ルートの検査 `tests/py/test_repo_code.py`（名前表の写しの検査）が、注記の無い代入だけを表として数えるため。型は `table_rows` の戻り値と辞書の中身から決まる
+6. `NotRequired` のフィールドのうち、状態・判定が要求する物（`reason`・`from_round`・`resolution` など）の形は、要求するときだけ確かめる（どの値で要るかは表が正本）。`validate` より後ろは、状態を見てから読む。`options`・`depends`・`origin`・`scalars`・`weight`・`parent` は、在ればいつも確かめる。`materials`・`reviews`・`gates` に表に無い名前が在っても落とさず、中身も確かめないので、名前は表から引く
+7. フィールドを足すときは、`record_types.py` の型と、それを確かめる検査を同じ commit で足す
+8. 表（`STATUS` など）の代入には型の注記を書かない。ルートの検査 `tests/py/test_repo_code.py`（名前表の写しの検査）が、注記の無い代入だけを表として数えるため。型は `table_rows` の戻り値と辞書の中身から決まる
 
 ## 新しいファイルを置く場所の決まり
 
