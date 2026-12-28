@@ -627,7 +627,7 @@ The gate passes it, and when the count runs out, check the state and start it ag
   here-document read by a shell (`bash <<EOF`). When the delimiter is not quoted (`cat <<EOF`), `$( … )` and `` ` … ` `` in the body are read too, because the shell runs
   them, even inside quotes. Not seen: a loop inside `python3 -c`, `awk` over `ps`, or a loop in another script
 - Also not seen: when a `case` is in a `$( … )` inside double quotes or a here-document body, whatever follows a pattern such as `a)` (a loop there, or the
-  `sleep` of a loop around the `case`). The gate takes the pattern's `)` for the end of the `$( … )`. Inside double quotes, quotes after it can hide loops
+  `sleep` of a loop around the `case`). The gate takes the pattern's `)` for the end of the `$( … )`. Inside double quotes, quotes after that `)` can hide loops
   on later lines too. None of the 357 recorded commands with a `case … esac` had this form (2026-12-28)
 - The decision is deterministic (no LLM) and **there is no escape hatch**. It fails closed: if the check itself fails, the call is stopped.
   Stops are logged to `$CLAUDE_CONFIG_DIR/waitgate/denies.log` (`~/.claude` by default). The rules are copied from my_notes' `tools/no_wait_loop.py` (master 2d951aab)
