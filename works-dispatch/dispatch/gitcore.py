@@ -65,9 +65,13 @@ def past_records(argv: Sequence[str], runner: Runner) -> subprocess.CompletedPro
     return runner(argv)
 
 
+def list_argv(source: str) -> list[str]:
+    return ["git", "-C", source, "worktree", "list", "--porcelain"]
+
+
 def worktree_list(source: str, runner: Runner) -> str:
     """git worktree list --porcelain の字。読めなければ空の字。"""
-    p = past_records(["git", "-C", source, "worktree", "list", "--porcelain"], runner)
+    p = past_records(list_argv(source), runner)
     return p.stdout.strip() if p.returncode == 0 else ""
 
 

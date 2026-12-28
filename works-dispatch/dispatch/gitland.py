@@ -105,9 +105,10 @@ def drop_remote(cwd: str, ref: str, expect: str | None = None, runner: Runner = 
 
 
 def _holder(source: str, branch: str, runner: Runner) -> str | None:
-    """そのブランチを開いている worktree の場所（無ければ None）。"""
+    """そのブランチを開いている worktree の場所（無ければ None）。一覧を読めなければ GitError: 無いとみなすと、呼ぶ側（advance_branch）が、
+    開いている場所の中身を置いたままブランチだけを動かす。"""
     path = None
-    for line in gitcore.worktree_list(source, runner).splitlines():
+    for line in gitcore.must_past_records(gitcore.list_argv(source), runner).splitlines():
         if line.startswith("worktree "):
             path = line[len("worktree "):]
         elif line == f"branch refs/heads/{branch}":

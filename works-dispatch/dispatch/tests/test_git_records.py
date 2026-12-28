@@ -54,9 +54,9 @@ class WhileAnotherWorktreeGoes(unittest.TestCase):
         self.place = os.path.join(self.top, "place")
         self.head = given(gitx.rev(self.src, "HEAD"))
 
-    def add(self, runner: Runner) -> None:
+    def add(self, runner: Runner, paths: Sequence[str] = ()) -> None:
         with mock.patch.object(gitcore, "default_runner", runner):
-            gitx.add_detached(self.src, self.place, self.head)
+            gitx.add_detached(self.src, self.place, self.head, paths=paths)
 
     def test_every_command_that_reads_the_records_gets_through(self) -> None:
         def paths(runner: Runner) -> list[str]:
@@ -66,7 +66,7 @@ class WhileAnotherWorktreeGoes(unittest.TestCase):
             ("作る", self.add, None),
             ("一覧", paths, ["src", "place"]),
             ("消す", lambda r: gitx.remove_detached(self.src, self.place, r), None),
-            ("もう一度作る", self.add, None),
+            ("フォルダを絞って作る", lambda r: self.add(r, paths=["docs"]), None),
             ("force なしで消す", lambda r: gitx.remove_worktree(self.src, self.place, r), None),
             ("取る", lambda r: gitx.fetch(self.src, "main", r), None),
             ("まとめて取る", lambda r: gitx.fetch_heads(self.src, ["feat/1", "feat/2"], r), None),
@@ -88,9 +88,16 @@ class WhileAnotherWorktreeGoes(unittest.TestCase):
             gitx.remove_detached(self.src, self.place, Racing(self.src, gone_after=None))
         self.assertTrue(os.path.isdir(self.place))
 
+    def test_a_branch_is_not_moved_while_it_is_unknown_who_has_it_open(self) -> None:
+        git("-C", self.src, "worktree", "add", "-q", "-b", "open", self.place)
+        ahead = git("-C", self.src, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "-p", self.head, "-m", "次", "HEAD^{tree}")
+        with self.assertRaises(gitx.GitError):
+            gitx.advance_branch(self.src, "open", ahead, Racing(self.src, gone_after=None))
+        self.assertEqual(gitx.rev(self.src, "open"), self.head)
+
     def test_a_refusal_about_the_worktree_itself_is_not_tried_again(self) -> None:
         self.add(cmdrun.run)
-        pathlib.Path(self.place, "draft.txt").write_text("書きかけ", encoding="utf-8")
+        pathlib.Path(self.place, ".gitignore").write_text("書きかけ", encoding="utf-8")
         ran: list[Sequence[str]] = []
 
         def counting(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
