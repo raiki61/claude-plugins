@@ -625,7 +625,9 @@ The gate passes it, and when the count runs out, check the state and start it ag
 - What it reads: loop words at the head of a command (start of a line, after `;`, `&`, `|`, `(`, `)`, `{`, `}`, `!`, `do`, `then`, `else` or `time`). Text in
   quotes and here-document bodies is ignored, except the arguments of `bash -c` (also `bash -o pipefail -c`) and `eval`, `$( … )` and `` ` … ` `` inside double quotes, and a
   here-document read by a shell (`bash <<EOF`). When the delimiter is not quoted (`cat <<EOF`), `$( … )` and `` ` … ` `` in the body are read too, because the shell runs
-  them, even inside quotes. Not seen: a loop inside `python3 -c`, `awk` over `ps`, or a loop in another script
+  them, even inside quotes. Not seen: a loop inside `python3 -c`, `awk` over `ps`, a loop in another script, or
+  a loop after a `case` pattern such as `a)` when the `case` is in a `$( … )` inside double quotes or a here-document body: the gate takes the pattern's `)` for the end of
+  the `$( … )`, and quotes after it can hide loops on later lines too. None of the 357 recorded commands with a `case … esac` had this form (2026-12-28)
 - The decision is deterministic (no LLM) and **there is no escape hatch**. It fails closed: if the check itself fails, the call is stopped.
   Stops are logged to `$CLAUDE_CONFIG_DIR/waitgate/denies.log` (`~/.claude` by default). The rules are copied from my_notes' `tools/no_wait_loop.py` (master 2d951aab)
   A crash of the check itself is reported the same way as searchgate's (see above)
