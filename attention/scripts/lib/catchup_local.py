@@ -201,40 +201,22 @@ def render_local(tree: Optional[ChangeTree], why: str, derived: Optional[int] = 
     return "\n".join(out + _dirty_lines(tree))
 
 
-class _Ahead(NamedTuple):
-    """比べる先より前に進んだ commit。"""
-
-    log: str    # git log の字
-    label: str  # 何より先かの呼び名
-
-
-def _unpushed(branch: str, cwd: extcmd.Where) -> Optional[_Ahead]:
-    """push していない commit。比べる先がないか、読めなければ None。"""
+def _unpushed_lines(branch: str, cwd: extcmd.Where) -> list[str]:
+    """push していない commit の行。"""
     # 「push していない」は origin の同名ブランチとの差で数える。@{upstream} だと、origin/main から
     # 切って -u なしで push したブランチは追跡先が origin/main のままで、push 済みの commit まで
     # 「push していない」に数える（実測）
-    remote = f"origin/{branch}" if branch else ""
-    if remote and localgit.git("rev-parse", "--verify", "--quiet", remote, cwd=cwd) is not None:
-        return _ahead(remote, "push していない commit", cwd)
-    upstream = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
-    if not upstream:
-        return None
-    return _ahead("@{upstream}", f"origin に {branch or 'このブランチ'} がない（未 push）。{upstream} より先の commit", cwd)
-
-
-def _ahead(base: str, label: str, cwd: extcmd.Where) -> Optional[_Ahead]:
-    log = localgit.git("log", "--oneline", f"{base}..HEAD", cwd=cwd)
-    return None if log is None else _Ahead(log, label)
-
-
-def _unpushed_lines(branch: str, cwd: extcmd.Where) -> list[str]:
-    ahead = _unpushed(branch, cwd)
-    if ahead is None:
+    base, label = f"origin/{branch}", "push していない commit"
+    if not branch or localgit.git("rev-parse", "--verify", "--quiet", base, cwd=cwd) is None:
+        base = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
+        label = f"origin に {branch or 'このブランチ'} がない（未 push）。{base} より先の commit"
+    log = localgit.git("log", "--oneline", f"{base}..HEAD", cwd=cwd) if base else None
+    if log is None:
         return ["  push していない commit: 分からない（origin に同名のブランチも、追跡先もない）"]
-    commits = ahead.log.strip().splitlines()
+    commits = log.strip().splitlines()
     if not commits:
-        return [f"  {ahead.label}: なし"]
-    return [f"  {ahead.label} {len(commits)} 件:", *("    " + ln for ln in commits[:10])]
+        return [f"  {label}: なし"]
+    return [f"  {label} {len(commits)} 件:", *("    " + ln for ln in commits[:10])]
 
 
 def _behind_lines(pr_head: localgit.Oid, cwd: extcmd.Where) -> list[str]:

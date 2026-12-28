@@ -44,19 +44,14 @@ def _run(exe: str, args: Sequence[str]) -> Optional[subprocess.CompletedProcess[
         return None
 
 
-def _overloaded(r: Optional[subprocess.CompletedProcess[str]]) -> bool:
-    """単発の過負荷とみて、やり直してよい失敗か。返らないのも 504 と同じに扱う"""
-    return r is None or (r.returncode != 0 and "504" in r.stderr)
-
-
 def gh(*args: str, graphql_errors: bool = False) -> str:
     exe = shutil.which("gh")
     if not exe:
         sys.exit("gh が見つからない（PATH に通す）")
     r = _run(exe, args)
     # 一時的な失敗かは状態だけで先に決める——504 でも gh は本文を標準出力に出すので、本文の errors を先に見ると
-    # やり直さずに返る
-    if _overloaded(r):
+    # やり直さずに返る。返らないのも 504（単発の過負荷）と同じに扱う
+    if r is None or (r.returncode != 0 and "504" in r.stderr):
         r = _run(exe, args)
     if r is None:
         sys.exit(f"gh {' '.join(args[:2])} が {GH_TIMEOUT_SEC} 秒で返らない")

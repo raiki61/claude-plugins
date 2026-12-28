@@ -30,12 +30,6 @@ def columns_of(line: str, chars: str) -> list[tuple[int, str]]:
     return found
 
 
-def vertical_columns(lines: Sequence[str]) -> list[int]:
-    """2 行以上に `│` が立つ桁。図の縦線はここに揃っているはず。"""
-    seen = collections.Counter(col for line in lines for col, _ in columns_of(line, BAR))
-    return sorted(c for c, n in seen.items() if n >= 2)
-
-
 def check_width(lines: Sequence[str]) -> list[str]:
     return [f"行 {i}: 幅 {width(line)} 桁（{WIDTH_CAP} まで）"
             for i, line in enumerate(lines, 1) if width(line) > WIDTH_CAP]
@@ -48,7 +42,8 @@ def check_lines(lines: Sequence[str]) -> list[str]:
 
 
 def check_bars(lines: Sequence[str]) -> list[str]:
-    cols = vertical_columns(lines)
+    seen = collections.Counter(col for line in lines for col, _ in columns_of(line, BAR))
+    cols = sorted(c for c, n in seen.items() if n >= 2)  # 図の縦線は、2 行以上に `│` が立つ桁に揃っているはず
     where = ", ".join(str(c) for c in cols) if cols else "ない"
     return [f"行 {i} 桁 {col}: {BAR} がずれ（縦線の列は {where}）"
             for i, line in enumerate(lines, 1)

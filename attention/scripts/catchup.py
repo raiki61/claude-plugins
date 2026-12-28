@@ -126,16 +126,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         import catchup_render
         return catchup_render.render_command(*a.render)
     if a.setup:
-        return _setup(a.check)
+        import catchup_html
+        code, lines = catchup_html.setup(check=a.check)
+        print("\n".join(lines))
+        return code
     import catchup_report
     return catchup_report.report_to_file(a) if a.out else catchup_report.report(a)
-
-
-def _setup(check: bool) -> int:
-    import catchup_html
-    code, lines = catchup_html.setup(check=check)
-    print("\n".join(lines))
-    return code
 
 
 if __name__ == "__main__":

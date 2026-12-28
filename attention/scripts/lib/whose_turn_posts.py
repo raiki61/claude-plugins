@@ -108,12 +108,6 @@ def latest_human_post(posts: Iterable[Post]) -> Optional[Post]:
     return humans[-1] if humans else None
 
 
-def issue_refs(text: str, repo: Optional[ghnode.Repo]) -> set[int]:
-    """本文が指す自リポジトリの issue / PR の番号。#1466 と、完全 URL（CLAUDE.md が短縮参照を禁じている
-    箇所は URL でしか書かれない）の両方。読み方は lib/ghtext.py に 1 つだけ置く。"""
-    return ghtext.repo_refs(text, repo)
-
-
 def unverified_replies(pr: OpenPr, who: Optional[str]) -> list[Post]:
     """本文コメントで who が呼ばれ、その後に who が発言しているもの。返したかは見ていない。
 

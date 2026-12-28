@@ -319,7 +319,7 @@ def stale_reference_facts(pr: OpenPr, targets: Optional[Mapping[int, Item]], rep
         return []
     said = [c for t in pr.threads.nodes if not t.resolved for c in t.comments.nodes]
     stale = {(isinstance(targets[n], OpenPr), n)
-             for c in said for n in whose_turn_posts.issue_refs(c.body, repo)
+             for c in said for n in ghtext.repo_refs(c.body, repo)
              if n != pr.number and _stalled(pr, c, targets.get(n))}
     if not stale:
         return []

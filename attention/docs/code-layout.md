@@ -468,6 +468,20 @@ GitHub の答えの辞書を、判定と報告の部品までそのまま渡し�
   - 同じ形の関数の並びの 1 つで、1 つだけ戻すと並びが崩れる物: `catchup_figure._graph_edge_errors`（箱の検査と対）・`catchup_map._tree_lines`・`catchup_text.head_lines`（報告のセクションごとの関数）。
   - 名前が中身を言い切り、呼び手がその名前だけで読める物: `catchup_switch._require_pr_head`・`turn._turns_of`・`kit.jsonc._member_indent`。
 
+### 1 か所だけの小さな型と浅い関数を戻した（2026-12-28、タスク 2a5b7d）
+
+本体を減らすため、フィールドが 2 個以下で、作る所が 1 か所の型と、使う所が 1 か所で、名前が中身より多くを言わない関数を、呼ぶ側に戻した。型（クラス）は 150 個から 146 個、関数は 763 個から 740 個になった（構文木で数えた。`vendor/` と試験を除く）。
+
+- 戻した型（4 個）: `catchup_events.Reference`（時刻と文の組にした）・`catchup_local._Ahead`（行を組む関数の中で済む）・`vscode_opener.Ack`（開けなかった訳か、開けたなら `None`。読む 2 か所が同じ「訳なし」の補いを持っていた）・`whose_turn_open.Reactions`（投稿の id を鍵にした辞書。読む側がすぐ辞書に直していた）。
+- 残した型（フィールドが 2 個以下の 69 個）
+  - ページへ渡す JSON の形（`catchup_pagetypes`）: 33 個。
+  - 値か訳か、指す先の種類かを分ける型の和: `RangeRef`・`CommitRef`・`BranchRef`・`NoTarget`・`Found`・`NotFound`・`ReadSettings`・`Unusable`・`Refused`。
+  - GitHub の答えのフィールドか、入れ替えると誤る 2 つの値: `Issue`・`OpenIssue`・`StackedPr`・`Opinion`・`Answer`・`Conn`・`Repo`・`Ends`。
+  - 揃って在るか揃って無い値の組（上の「値の型」の決まり）: `Anchor`・`After`・`ChangeTree`・`PrDiff`。
+  - 処理か状態を持つクラス: `Sink`・`Scan`・`_Seat`・`_Tree`・`_Split`・`_Formal`・`_HtmlCheck`。止めるための例外: `_Stay`・`_NoSince`・`MissingField`・`Stop`。
+  - 読む所が何か所も在るか、同じ字の値を 2 つ持つ物: `DiffFiles`・`CodeRef`・`Fields`・`Fork`。
+- 残した関数は、名前か docstring が呼ぶ側に無い決まりを言う物、同じ形の並びの 1 つ、試験が名前で呼ぶ物。
+
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
 2026-12-08 の時点で、本体のコードに例外は無い（汚れの照合の基準に、見渡しの物は 0 件。数は `git ls-files` に載った attention の本体のコード〔`.py`・`.js`・`.mjs`・`.sh`。生成の印の在る Workflow の台本は除き、その部品を数える〕）。Workflow の台本 2 本は上の「Workflow の台本」で部品に分け、`scripts/lib/vscode_view.py` と works-dispatch の `dispatch/vscode.py` の重なりは、仕組みの部署のタスク 5e5a1f が works-dispatch の側を attention の開き方にそろえて無くした。

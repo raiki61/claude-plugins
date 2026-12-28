@@ -100,11 +100,6 @@ def suggested_names(node: PullRequest) -> str:
     return "、".join(name + (f"（{why}）" if why else "") for name, why in whys) or "なし"
 
 
-def suggested_line(node: PullRequest) -> str:
-    """依頼先の候補の行。決めるのは私で、機械は選ばない。"""
-    return "  依頼先の候補（GitHub の提案" + ("。決めるのは自分" if node.suggested else "") + "）: " + suggested_names(node)
-
-
 def since_base(oid: Optional[Oid], at: dt.datetime, commits: Iterable[Commit]) -> Optional[tuple[Oid, bool]]:
     """「私の痕跡以降」の基準の commit。(oid, 近似か) か None。痕跡が commit を指していれば（レビュー・
     スレッドの最初の発言・push）それ（oid）を厳密に使う。本文コメントとスレッドへの返信には commit がないので、

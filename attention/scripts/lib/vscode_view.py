@@ -107,11 +107,11 @@ def open_page(path: str | os.PathLike[str], env: Mapping[str, str] | None = None
                else "フォーカスを取らずに開く拡張が入っていない。/catchup setup で入れる")
         return 0, f"開いていない（{why}。上の path をクリックして開く）{_assoc_note(home)}"
     waited, acks = got
-    opened = sum(1 for a in acks if a.ok)
+    opened = acks.count(None)
     if opened:
         return opened, f"VS Code のウィンドウ {opened} 個で、フォーカスを取らずに開いた{_assoc_note(home)}"
     if acks:
-        return 0, f"開けなかった（拡張の答え: {acks[0].error or '訳なし'}。上の path をクリックして開く）"
+        return 0, f"開けなかった（拡張の答え: {acks[0]}。上の path をクリックして開く）"
     return 0, (f"開いていない（拡張が {waited} 個の窓で動いているはずが、{vscode_opener.ACK_WAIT_SEC} 秒のうちに応えなかった。"
                "上の path をクリックして開く）")
 
@@ -273,10 +273,6 @@ def merge_settings(path: str | os.PathLike[str], now: dt.datetime | None = None)
     return [*lines, f"設定 {path} に足した: " + "、".join(gaps) + ("（注記は残した）" if comments else "")], True
 
 
-def extension_dirs(home: str | os.PathLike[str] | None = None) -> list[str]:
-    return sorted(glob.glob(str(vscode_opener.vscode_server(home) / "extensions" / f"{EXTENSION_ID}-*")))
-
-
 # ---- /catchup setup の VS Code の側（見本のページを描く所は catchup_html の setup） ----------------------------
 # 段は did（した・確かめたこと）と missing（まだ足りないもの）に人に見せる行を足す。並びは setup の報告の並び。
 
@@ -311,7 +307,7 @@ def no_server(home: str | os.PathLike[str] | None, cli: str | None, missing: lis
 def ensure_extension(check: bool, home: str | os.PathLike[str] | None, env: Mapping[str, str], run: Run, cli: str | None,
                      live: list[str], did: list[str], missing: list[str]) -> None:
     """拡張 Simple HTML Viewer が入っているかを見て、check でなく窓が生きていれば入れる。"""
-    ext = extension_dirs(home)
+    ext = sorted(glob.glob(str(vscode_opener.vscode_server(home) / "extensions" / f"{EXTENSION_ID}-*")))
     if ext:
         did.append(f"拡張 Simple HTML Viewer は入っている（{os.path.basename(ext[-1])}）")
     elif check or not live or not cli:

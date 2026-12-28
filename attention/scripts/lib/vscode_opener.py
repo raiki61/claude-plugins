@@ -54,14 +54,6 @@ class Manifest:
     extension_kind: tuple[str, ...]  # extensionKind
 
 
-@dataclasses.dataclass(frozen=True)
-class Ack:
-    """拡張の返事 1 つ。"""
-
-    ok: bool
-    error: str  # 開けなかった訳。返事に無ければ ""
-
-
 def manifest() -> Manifest:
     raw: Any = json.loads((SOURCE / "package.json").read_text(encoding="utf-8"))
     engines = raw.get("engines") if isinstance(raw, dict) else None
@@ -143,11 +135,11 @@ def _proto(beat: str) -> int:
 def request_open(path: str | os.PathLike[str], view_type: str | None, home: str | os.PathLike[str] | None = None,
                  now: Callable[[], float] | None = None, sleep: Callable[[float], object] | None = None,
                  wait: float | None = None, line: int | None = None, preview: bool | None = None,
-                 proto: int = 1) -> tuple[int, list[Ack]] | None:
+                 proto: int = 1) -> tuple[int, list[str | None]] | None:
     """動いている拡張のうち頼みの版 proto を受けられる物に path を開かせる。そういう拡張が無ければ None（何も書かない）。
     view_type は開くエディタ（None なら設定の紐付けに従う）。line（1 から数える行）と preview（真偽）は版 2 の拡張だけが
     読むので、渡すときは proto=2 にする。None の項目は頼みに書かない。
-    戻り値は (待った拡張の数, 返事の Ack の並び)。待った拡張の返事が揃うか wait 秒（既定は ACK_WAIT_SEC）で返す。
+    戻り値は (待った拡張の数, 返事の並び。開けた返事は None、開けなかった返事はその訳)。待った拡張の返事が揃うか wait 秒（既定は ACK_WAIT_SEC）で返す。
     now・sleep・wait は試験が差し替える（既定は呼んだ時の time.time・time.sleep・ACK_WAIT_SEC）。"""
     now = now or time.time
     sleep = sleep or time.sleep
@@ -170,18 +162,18 @@ def request_open(path: str | os.PathLike[str], view_type: str | None, home: str 
         if len(acks) >= len(alive) or now() >= deadline:
             break
         sleep(POLL_SEC)
-    return len(alive), [_read_ack(a) for a in acks]
+    return len(alive), [_refusal(a) for a in acks]
 
 
-def _read_ack(path: pathlib.Path) -> Ack:
+def _refusal(path: pathlib.Path) -> str | None:
+    """拡張の返事 1 つから、開けなかった訳。開けたなら None。"""
     try:
         got: Any = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return Ack(False, "返事を読めない")
+        return "返事を読めない"
     if not isinstance(got, dict):
-        return Ack(False, "返事の形が違う")
-    error = got.get("error")
-    return Ack(bool(got.get("ok")), str(error) if error else "")
+        return "返事の形が違う"
+    return None if got.get("ok") else str(got.get("error") or "訳なし")
 
 
 def _sweep(base: pathlib.Path, now: float) -> None:

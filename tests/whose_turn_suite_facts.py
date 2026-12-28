@@ -8,6 +8,7 @@ from whose_turn_suite_fixtures import (
     assigned, checks, comment, conn, full_history, Head, issue, pr, PrAnswer, requested, review, rollup, T0, T1, T2, T3, thread, tiers,
 )
 import ghnode
+import ghtext
 import whose_turn_facts
 import whose_turn_open
 import whose_turn_posts
@@ -500,41 +501,41 @@ class References(unittest.TestCase):
     REPO = ghnode.Repo("Example-Org", "sample-app")
 
     def test_bare_number_and_own_url_are_picked_up(self) -> None:
-        self.assertEqual(whose_turn_posts.issue_refs("#1466 を立てました", self.REPO), {1466})
+        self.assertEqual(ghtext.repo_refs("#1466 を立てました", self.REPO), {1466})
         self.assertEqual(
-            whose_turn_posts.issue_refs(
+            ghtext.repo_refs(
                 f"https://github.com/{self.REPO.slug}/issues/1466 を参照", self.REPO
             ),
             {1466},
         )
         self.assertEqual(
-            whose_turn_posts.issue_refs(f"https://github.com/{self.REPO.slug}/pull/12", self.REPO), {12}
+            ghtext.repo_refs(f"https://github.com/{self.REPO.slug}/pull/12", self.REPO), {12}
         )
 
     def test_another_repositorys_url_is_not_ours(self) -> None:
         """番号空間が重なるので、他所の URL を拾うと自分の別物を指す"""
         self.assertEqual(
-            whose_turn_posts.issue_refs(
+            ghtext.repo_refs(
                 "https://github.com/argoproj/argo-cd/issues/7673", self.REPO
             ),
             set(),
         )
 
     def test_code_and_quotes_do_not_count(self) -> None:
-        self.assertEqual(whose_turn_posts.issue_refs("`#1466`", self.REPO), set())
-        self.assertEqual(whose_turn_posts.issue_refs("> #1466 と言われた", self.REPO), set())
+        self.assertEqual(ghtext.repo_refs("`#1466`", self.REPO), set())
+        self.assertEqual(ghtext.repo_refs("> #1466 と言われた", self.REPO), set())
 
     def test_pr_prefix_and_japanese_before_the_number_count(self) -> None:
         """PR#12・issue#12 は人がよく書く形。日本語の直後（対応は#12）も番号として読む"""
-        self.assertEqual(whose_turn_posts.issue_refs("PR#12 で直した", self.REPO), {12})
-        self.assertEqual(whose_turn_posts.issue_refs("issue#7 の続き", self.REPO), {7})
-        self.assertEqual(whose_turn_posts.issue_refs("対応は#12", self.REPO), {12})
+        self.assertEqual(ghtext.repo_refs("PR#12 で直した", self.REPO), {12})
+        self.assertEqual(ghtext.repo_refs("issue#7 の続き", self.REPO), {7})
+        self.assertEqual(ghtext.repo_refs("対応は#12", self.REPO), {12})
 
     def test_url_fragment_and_char_reference_are_not_numbers(self) -> None:
         """x.html#12 は URL の fragment、&#123; は文字参照で、どちらも issue の番号ではない"""
-        self.assertEqual(whose_turn_posts.issue_refs("x.html#12 を見て", self.REPO), set())
-        self.assertEqual(whose_turn_posts.issue_refs("&#123; を書く", self.REPO), set())
-        self.assertEqual(whose_turn_posts.issue_refs("word#12", self.REPO), set())
+        self.assertEqual(ghtext.repo_refs("x.html#12 を見て", self.REPO), set())
+        self.assertEqual(ghtext.repo_refs("&#123; を書く", self.REPO), set())
+        self.assertEqual(ghtext.repo_refs("word#12", self.REPO), set())
 
 
 class UnverifiedReplies(unittest.TestCase):

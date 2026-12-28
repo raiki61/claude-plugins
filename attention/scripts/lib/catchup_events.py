@@ -11,7 +11,7 @@ import dataclasses
 import datetime as dt
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Final, Literal, NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, Optional
 
 from ghtext import is_bot, mentioned
 import ghnode
@@ -50,13 +50,6 @@ class Moment:
     oid: Optional[Oid] = None
     to: Optional[str] = None
     resolved: bool = False
-
-
-class Reference(NamedTuple):
-    """ほかの PR・issue がこの番号を書いたこと。"""
-
-    t: dt.datetime
-    text: str
 
 
 # ---- 整形の補助関数 ------------------------------------------------------------
@@ -114,14 +107,14 @@ def their_lines(body: str) -> list[str]:
 # ---- 出来事の並び ------------------------------------------------------------
 
 
-def collect_events(node: Node, me: str, my_email: Email = Email("")) -> tuple[list[Moment], list[Reference], list[str]]:
+def collect_events(node: Node, me: str, my_email: Email = Email("")) -> tuple[list[Moment], list[tuple[dt.datetime, str]], list[str]]:
     """全部の発言・push・受け渡しを 1 本の時系列にする。基準探しも表示もこれを使う。
 
-    戻り値は (出来事, 参照, 結び付きなし)。参照（他の PR / issue がこの番号を書いた）は出来事に
+    戻り値は (出来事, 参照, 結び付きなし)。参照（他の PR / issue がこの番号を書いた。時刻と文）は出来事に
     混ぜない——この件の状態を変えないのに表示枠を食う。my_email はローカルの git config の
     user.email（小文字）で、login に結び付いていない commit をこれで自分のものと見分ける。
     結び付きなしは、それでも誰のものか決められなかった commit の author 名（申告用）。"""
-    ev = [_comment_moment(c) for c in node.comments.nodes]
+    ev = [Moment(ts(c.at), name_of(c.author), "コメント", c.body, SPOKEN, "comment", bot=is_bot(c.author)) for c in node.comments.nodes]
     unlinked: set[str] = set()
     if isinstance(node, PullRequest):
         ev += _review_moments(node) + _thread_moments(node)
@@ -130,19 +123,11 @@ def collect_events(node: Node, me: str, my_email: Email = Email("")) -> tuple[li
             # login に結びつかない作者の commit でも、私の push に数えたものは「私の commit かもしれない」に挙げない
             if c.author is None and who == _author_name(c):
                 unlinked.add(who)
-            ev.append(_push_moment(c, who))
+            ev.append(Moment(ts(c.at), who, "push", f"{c.oid[:9]} {c.title} (+{c.additions}/-{c.deletions})", PUSH, "push", oid=c.oid))
         ev += [_request_moment(e) for e in node.review_requests]
     ev += [m for m in map(_handover_moment, node.events) if m]
-    refs = [Reference(ts(e.at), f"#{e.source.number} {e.source.title}") for e in node.events if e.source]
-    return sorted(ev, key=_when), sorted(refs, key=_when), sorted(unlinked)
-
-
-def _when(found: Union[Moment, Reference]) -> dt.datetime:
-    return found.t
-
-
-def _comment_moment(c: ghnode.Comment) -> Moment:
-    return Moment(ts(c.at), name_of(c.author), "コメント", c.body, SPOKEN, "comment", bot=is_bot(c.author))
+    refs = [(ts(e.at), f"#{e.source.number} {e.source.title}") for e in node.events if e.source]
+    return sorted(ev, key=lambda m: m.t), sorted(refs, key=lambda r: r[0]), sorted(unlinked)
 
 
 def _review_moments(node: PullRequest) -> list[Moment]:
@@ -164,10 +149,6 @@ def _thread_moments(node: PullRequest) -> list[Moment]:
 def _oid(commit: Optional[str]) -> Optional[Oid]:
     """発言が指す commit。ghnode は works-dispatch に写しが在り、kit の型を読めないので、ここで付ける。"""
     return Oid(commit) if commit else None
-
-
-def _push_moment(c: Commit, who: str) -> Moment:
-    return Moment(ts(c.at), who, "push", f"{c.oid[:9]} {c.title} (+{c.additions}/-{c.deletions})", PUSH, "push", oid=c.oid)
 
 
 def _author_name(c: Commit) -> str:

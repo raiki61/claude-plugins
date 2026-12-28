@@ -134,11 +134,12 @@ def _issue(raw: ghnode.Raw) -> Issue:
 
 
 def _pull(raw: ghnode.Raw) -> PullRequest:
-    head = _head(raw["head"])
+    head = next((n["commit"] for n in raw["head"]["nodes"]), None)  # commit の無い PR では None
     asked = raw["requestEvents"]
     return PullRequest(
         **ghnode.pull_fields(raw, (head or {}).get("statusCheckRollup")),
-        state=raw["state"], ends=_ends(raw), base_ref=raw["baseRefName"], default_branch=_default_branch(raw["baseRepository"]),
+        state=raw["state"], ends=_ends(raw), base_ref=raw["baseRefName"],
+        default_branch=((raw["baseRepository"] or {}).get("defaultBranchRef") or {}).get("name", ""),
         base_prs=_base_prs(raw["baseRef"]), head_oid=Oid(head["oid"]) if head else None, head_repo=_repo(raw["headRepository"]),
         maintainer_can_modify=raw["maintainerCanModify"], mergeable=raw["mergeable"],
         suggested=tuple(_suggestion(s) for s in raw["suggestedReviewers"]),
@@ -151,26 +152,8 @@ def _pull(raw: ghnode.Raw) -> PullRequest:
     )
 
 
-def _head(raw: ghnode.Raw) -> Optional[ghnode.Raw]:
-    """head の commit（commits(last:1)）。commit の無い PR では None。"""
-    return next(iter(ghnode.conn(raw, _commit_of).nodes), None)
-
-
-def _commit_of(raw: ghnode.Raw) -> ghnode.Raw:
-    commit: ghnode.Raw = raw["commit"]
-    return commit
-
-
 def _ends(raw: ghnode.Raw) -> Ends:
     return Ends(Oid(raw["baseRefOid"]), Oid(raw["headRefOid"]))
-
-
-def _default_branch(raw: Optional[ghnode.Raw]) -> str:
-    return _name((raw or {}).get("defaultBranchRef"))
-
-
-def _name(raw: Optional[ghnode.Raw]) -> str:
-    return raw["name"] if raw else ""
 
 
 def _repo(raw: Optional[ghnode.Raw]) -> Optional[ghnode.Repo]:

@@ -289,11 +289,6 @@ def requested(raw: Raw) -> Optional[Actor]:
     return actor(raw["requestedReviewer"])
 
 
-def rollup(raw: Optional[Raw]) -> Optional[Conn[Check]]:
-    """head の commit のチェックの束（statusCheckRollup）。"""
-    return conn(raw["contexts"], check) if raw else None
-
-
 def size(raw: Raw) -> Optional[Size]:
     if raw.get("changedFiles") is None:
         return None
@@ -317,5 +312,5 @@ def pull_fields(raw: Raw, checks: Optional[Raw]) -> dict[str, Any]:
         "head_ref": raw["headRefName"], "draft": raw["isDraft"], "decision": raw["reviewDecision"],
         "requests": conn(raw["reviewRequests"], requested), "reviews": conn(raw["reviews"], review),
         "opinions": conn(raw["latestOpinionatedReviews"], opinion), "threads": conn(raw["reviewThreads"], thread),
-        "checks": rollup(checks), "size": size(raw),
+        "checks": conn(checks["contexts"], check) if checks else None, "size": size(raw),
     }

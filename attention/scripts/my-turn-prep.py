@@ -44,10 +44,6 @@ def emit(obj: Mapping[str, object], code: int) -> int:
     return code
 
 
-def stop_obj(code: my_turn_git.StopCode, message: str) -> dict[str, object]:
-    return {"ok": False, "stop": code, "message": message}
-
-
 def pr_remote(repo_name: str) -> str:
     """PR のリポジトリを指す remote の名。fork の作業場では origin が自分の fork を指すので、URL で探す。見つからなければ origin。"""
     rc, out = my_turn_git.git("remote", "-v")
@@ -187,7 +183,7 @@ def emit_run(fn: Callable[[], Mapping[str, object]]) -> int:
     try:
         return emit(fn(), 0)
     except my_turn_git.Stop as e:
-        return emit(stop_obj(e.code, e.message), 1)
+        return emit({"ok": False, "stop": e.code, "message": e.message}, 1)
 
 
 def main(argv: Sequence[str]) -> int:

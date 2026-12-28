@@ -154,8 +154,10 @@ def report_branch_name(a: argparse.Namespace, branch: localgit.Branch, keep: Kee
     """ブランチ名で呼ばれたとき。原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。
     切り替えられなければ、そのブランチの PR が有れば PR として（ローカルのセクションはなし）、なければブランチの tip の commit として
     出す。戻り値は (見出しに足す行, 解いた対象)。tip の commit として出し終えたら、解いた物は None。"""
-    pre_lines, on = _switch_to(branch) if a.switch else (
-        ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False)
+    pre_lines, on = ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False
+    if a.switch:
+        import catchup_switch
+        pre_lines, on = catchup_switch.switch_to_branch(branch)
     if on:
         return pre_lines, catchup_fetch.resolve_this(a.repo)
     url = catchup_fetch.gh_try("pr", "view", branch, "--json", "url", "-q", ".url") or ""
@@ -174,11 +176,6 @@ def report_branch_name(a: argparse.Namespace, branch: localgit.Branch, keep: Kee
     print()
     print(f"（切り替えていないので、ブランチ {branch} の tip の commit として出した。ブランチ全体の差は切り替えてから this で）")
     return pre_lines, None
-
-
-def _switch_to(branch: localgit.Branch) -> tuple[list[str], bool]:
-    import catchup_switch
-    return catchup_switch.switch_to_branch(branch)
 
 
 def _tip_page(oid: localgit.Oid, pre_lines: Sequence[str]) -> Page:

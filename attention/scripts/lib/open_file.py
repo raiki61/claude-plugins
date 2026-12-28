@@ -59,11 +59,11 @@ def main(argv: Sequence[str] | None = None, home: str | os.PathLike[str] | None 
         print(f"attention-open: 開いていない（{not_running(home)}）", file=sys.stderr)
         return 1
     waited, acks = got
-    opened = sum(1 for a in acks if a.ok)
+    opened = acks.count(None)
     if opened:
         print(f"VS Code の窓 {opened} 個で、フォーカスを取らずに開いた: {path}" + (f":{args.line}" if args.line else ""))
         return 0
-    why = (f"拡張の答え: {acks[0].error or '訳なし'}" if acks
+    why = (f"拡張の答え: {acks[0]}" if acks
            else f"拡張が {waited} 個の窓で動いているはずが、{vscode_opener.ACK_WAIT_SEC} 秒のうちに応えなかった")
     print(f"attention-open: 開いていない（{why}）", file=sys.stderr)
     return 1

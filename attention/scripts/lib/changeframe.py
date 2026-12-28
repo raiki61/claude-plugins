@@ -90,16 +90,12 @@ LITERAL_DELIMS_BY_EXT: dict[tuple[str, ...], set[str]] = {
 }
 
 
-def literal_delims(path: str) -> tuple[str, ...]:
-    ext = filelang.ext_of(path)
-    return next((d for d, exts in LITERAL_DELIMS_BY_EXT.items() if ext in exts), ())
-
-
 def literal_ranges(texts: Sequence[str], path: str) -> list[tuple[int, int]]:
     """畳める文字列リテラルの位置 [(開く行の index, 閉じる行の index)]。中（両端を除く）が LITERAL_FOLD_MIN 行を
     超えるものだけ。開く行で区切り記号が奇数回出れば開き（同じ行で閉じるものは対象外）。行頭から始まるものは
     docstring とみて記録しないが、閉じる行を次の開きと読まないよう、中に居ることは追う。"""
-    delims = literal_delims(path)
+    ext = filelang.ext_of(path)
+    delims = next((d for d, exts in LITERAL_DELIMS_BY_EXT.items() if ext in exts), ())
     out: list[tuple[int, int]] = []
     start = 0
     delim: str | None = None  # いま中に居るリテラルの区切り記号

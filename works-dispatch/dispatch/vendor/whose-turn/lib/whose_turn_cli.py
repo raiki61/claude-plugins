@@ -56,29 +56,28 @@ def fetch_issues(repo: ghnode.Repo) -> list[opened.OpenIssue]:
                        lambda query, optional: fetch_all(query, repo, "issues", opened.read_issue, optional))
 
 
-def fetch_reactions(ids: Sequence[str]) -> list[opened.Reactions]:
-    """投稿ごとのリアクション。50 件ずつ引く。"""
-    found: list[opened.Reactions] = []
+def fetch_reactions(ids: Sequence[str]) -> dict[str, ghnode.Conn[Optional[str]]]:
+    """投稿の id → リアクションした人。50 件ずつ引く。"""
+    found: dict[str, ghnode.Conn[Optional[str]]] = {}
     for start in range(0, len(ids), 50):
         batch = [a for i in ids[start : start + 50] for a in ("-f", f"ids[]={i}")]
         answer = ghnode.answer(gh("api", "graphql", "-f", "query=" + opened.REACTIONS_QUERY, *batch, graphql_errors=True))
         # 本体の取得から今までの間に発言が消えると、その id は NOT_FOUND で null になる。それだけは進め、ほかのエラーは止める
         stop_on_errors([e for e in answer.errors if e.kind != "NOT_FOUND"])
-        found += opened.read_reactions(answer.data)
+        found.update(opened.read_reactions(answer.data))
     return found
 
 
 def fill_reactions(waits: Sequence[whose_turn_scan.Wait]) -> tuple[list[whose_turn_scan.Wait], list[str]]:
     """メンション候補の投稿に、呼ばれた本人がリアクションしているかを埋めた並びと、上限到達の行。"""
     found = fetch_reactions(sorted({w.info.post_id for w in waits}))
-    logins = {r.post_id: r.logins.nodes for r in found}
-    cuts = [truncated(r.logins, "リアクション", r.post_id) for r in found]
-    return [_with_reaction(w, logins.get(w.info.post_id, ())) for w in waits], [line for line in cuts if line]
-
-
-def _with_reaction(w: whose_turn_scan.Wait, logins: Sequence[Optional[str]]) -> whose_turn_scan.Wait:
-    reacted = any(whose_turn_posts.same_login(w.who, r) for r in logins)
-    return w._replace(info=dataclasses.replace(w.info, reacted=reacted))
+    filled = []
+    for w in waits:
+        logins = found[w.info.post_id].nodes if w.info.post_id in found else ()
+        reacted = any(whose_turn_posts.same_login(w.who, r) for r in logins)
+        filled.append(w._replace(info=dataclasses.replace(w.info, reacted=reacted)))
+    cuts = [truncated(logins, "リアクション", post_id) for post_id, logins in found.items()]
+    return filled, [line for line in cuts if line]
 
 
 def parser(definition: str) -> argparse.ArgumentParser:

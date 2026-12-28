@@ -35,7 +35,7 @@ from catchup_since import Since
 from catchup_text import Report
 
 if TYPE_CHECKING:
-    from catchup_pagetypes import (AnchorKind, CiFailure, Head, Links, Page, PageEvent, PageKind, PageThread, Status, StatusKey,
+    from catchup_pagetypes import (AnchorKind, Head, Links, Page, PageEvent, PageKind, PageThread, Status, StatusKey,
                                    Tone, Turn, View, ViewId)
 
 
@@ -252,15 +252,11 @@ def page_item(r: Report, repo: Repo, *, failures: Sequence[catchup_threads.Failu
         "views": views,
         "scale": catchup_map.scale_text(pr, repo) if pr and r.tails.map else "",
         "threads": page_threads(shown, node.url, _whole_files(views), read_lines, since_paths),
-        "ci": [_ci_failure(f) for f in failures],
+        "ci": [{"name": f.name, "url": f.url, "log": f.log, "note": f.note} for f in failures],
         "local": local_text,
         "unseen": page_unseen(r, ask, bool(shown), len(threads) - len(shown), ci_more),
     })
     return page
-
-
-def _ci_failure(f: catchup_threads.Failure) -> CiFailure:
-    return {"name": f.name, "url": f.url, "log": f.log, "note": f.note}
 
 
 def _item_head(node: Node, me: str, ev: Iterable[Moment], reasons: list[str]) -> Head:
@@ -282,7 +278,7 @@ def _item_links(r: Report) -> Links:
     """閉じる issue・上に積む PR・参照。"""
     return {"closes": [{"number": i.number, "state": i.state.lower(), "title": i.title} for i in catchup_body.closing_issues(r.node)],
             "stacked": [{"number": s.number, "title": s.title} for s in (r.stacked or ())[:catchup_since.STACKED_SHOWN]],
-            "refs": [{"when": catchup_events.hhmm(x.t), "text": x.text} for x in r.refs[-3:]]}
+            "refs": [{"when": catchup_events.hhmm(t), "text": text} for t, text in r.refs[-3:]]}
 
 
 def _whole_files(views: Iterable[View]) -> dict[str, DiffFile]:

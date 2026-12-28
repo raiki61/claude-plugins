@@ -69,7 +69,7 @@ def validate_fields(obj: object, need_title: bool = False, data: Page | None = N
         *_str_list(obj, "explain", 0, EXPLAIN_CAP),
         *_terms_errors(obj.get("terms")),
         *(_points_errors(points, files) if points is not None else []),
-        *_figures_errors(obj.get("figure"), files, _point_count(points)),
+        *_figures_errors(obj.get("figure"), files, len(_point_items(points) or [])),
     ]
 
 
@@ -154,11 +154,6 @@ def _point_items(points: object) -> list[object] | None:
     """変更点の並び（形が違えば None）。"""
     items = points.get("items") if isinstance(points, dict) else None
     return items if isinstance(items, list) else None
-
-
-def _point_count(points: object) -> int:
-    """図の箱が番号で指せる変更点の数。"""
-    return len(_point_items(points) or [])
 
 
 def _points_errors(points: object, files: DiffFiles | None) -> list[str]:

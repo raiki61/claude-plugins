@@ -1,5 +1,5 @@
 """/whose-turn が GitHub から取る物。open な PR と issue・番号で指した PR・投稿のリアクションの問い（GraphQL）と、答えを 1 度だけ直す型
-（OpenPr・OpenIssue・Reactions）。
+（OpenPr・OpenIssue）。
 
 判定と報告（whose_turn_posts から上）は、ここの型のフィールドだけを読む。gh は呼ばない（呼ぶのは whose_turn_cli）。
 /catchup と同じ形の値の読みは ghnode に在る。
@@ -136,14 +136,6 @@ class OpenIssue(ghnode.Item):
     updated_at: str
 
 
-@dataclasses.dataclass(frozen=True)
-class Reactions:
-    """投稿 1 つに付いたリアクション。"""
-
-    post_id: str
-    logins: ghnode.Conn[Optional[str]]
-
-
 def read_pr(raw: ghnode.Raw) -> OpenPr:
     # 閉じた PR は、head を base まで戻してあると commit が 1 つも無い。最後に動かした日は、作成日とする
     head: ghnode.Raw = next((c["commit"] for c in raw["commits"]["nodes"]), {"statusCheckRollup": None, "committedDate": raw["createdAt"]})
@@ -155,7 +147,6 @@ def read_issue(raw: ghnode.Raw) -> OpenIssue:
     return OpenIssue(**ghnode.item_fields(raw), id=raw["id"], updated_at=raw["updatedAt"])
 
 
-def read_reactions(data: ghnode.Raw) -> list[Reactions]:
-    """REACTIONS_QUERY の答え。取る前に消えた投稿は null で来るので飛ばす。"""
-    return [Reactions(n["id"], ghnode.conn(n["reactions"], lambda r: people.login(ghnode.actor(r["user"]))))
-            for n in data["nodes"] if n]
+def read_reactions(data: ghnode.Raw) -> dict[str, ghnode.Conn[Optional[str]]]:
+    """REACTIONS_QUERY の答えを、投稿の id → リアクションした人に。取る前に消えた投稿は null で来るので飛ばす。"""
+    return {n["id"]: ghnode.conn(n["reactions"], lambda r: people.login(ghnode.actor(r["user"]))) for n in data["nodes"] if n}

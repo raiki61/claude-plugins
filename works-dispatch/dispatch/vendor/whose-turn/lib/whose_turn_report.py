@@ -71,7 +71,7 @@ def json_report(s: Scan) -> Json:
         # 返していないメンション（古い順）。--materials なら text に投稿の全文（1500 字まで）
         "waits": [_wait_item(s, w) for w in s.waits],
         # 担当 issue（me の分。文の報告は --all のときは出さない）
-        "assigned_issues": _issue_items(s),
+        "assigned_issues": [_issue_item(s, i) for i in s.assigned_sorted()],
         "limits": s.limits,
         # 見ていないもの。死角の確認（スキルの手順 5）が引く数は blind_spots に、全文は not_seen に
         "blind_spots": {
@@ -112,12 +112,8 @@ def _mine_items(s: Scan) -> list[Json]:
     ]
 
 
-def _issue_items(s: Scan) -> list[Json]:
-    """--json の assigned_issues。me が担当の issue。"""
-    return [_issue_item(s, i, whose_turn_posts.assigned_at(i, s.view.me)) for i in s.assigned_sorted()]
-
-
-def _issue_item(s: Scan, i: OpenIssue, assigned: Optional[str]) -> Json:
+def _issue_item(s: Scan, i: OpenIssue) -> Json:
+    assigned = whose_turn_posts.assigned_at(i, s.view.me)
     return {
         "number": i.number,
         "url": i.url,

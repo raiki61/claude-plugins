@@ -18,7 +18,7 @@ import catchup_judge
 import catchup_since
 import catchup_body
 import catchup_threads
-from catchup_events import Anchor, Moment, Reference
+from catchup_events import Anchor, Moment
 from catchup_judge import Ask, OpenThread
 from catchup_node import Node, PullRequest, StackedPr
 from catchup_since import Since
@@ -52,7 +52,7 @@ class Report:
     node: Node
     me: str
     ev: Sequence[Moment]
-    refs: Sequence[Reference]
+    refs: Sequence[tuple[dt.datetime, str]]   # この番号を書いた PR・issue の (時刻, 文)
     unlinked: Sequence[str]            # 誰のものか決められなかった commit の author 名
     anchor: Optional[Anchor]           # 私が最後にしたこと（find_anchor）。なければ起点は作成時
     full: bool = False
@@ -229,7 +229,9 @@ def _pr_state_lines(node: PullRequest, me: str, red: Sequence[ghnode.Check], run
         "  承認: " + catchup_judge.approval(node.decision)
         + " ／ 取り込み: " + catchup_judge.MERGEABLE.get(node.mergeable, node.mergeable),
         *catchup_since.base_lines(node, me),
-        *([catchup_since.suggested_line(node)] if catchup_judge.shows_candidates(node, me) else []),
+        # 決めるのは私で、機械は選ばない
+        *(["  依頼先の候補（GitHub の提案" + ("。決めるのは自分" if node.suggested else "") + "）: " + catchup_since.suggested_names(node)]
+          if catchup_judge.shows_candidates(node, me) else []),
         "  CI: " + catchup_threads.ci_summary(red, running, green, catchup_threads.ci_unseen(node)),
         # 赤の行き先を出す。「CI 赤は作者しか外せない」と告げておいて理由への道がないと、
         # 読む人は自分で探しに行くことになる
@@ -240,7 +242,7 @@ def _pr_state_lines(node: PullRequest, me: str, red: Sequence[ghnode.Check], run
     ]
 
 
-def linked_lines(node: Node, refs: Sequence[Reference], stacked: Optional[Sequence[StackedPr]]) -> Optional[list[str]]:
+def linked_lines(node: Node, refs: Sequence[tuple[dt.datetime, str]], stacked: Optional[Sequence[StackedPr]]) -> Optional[list[str]]:
     """「つながっている先」のセクション。閉じる issue・上に積む PR・参照のどれもなければ None。"""
     linked = catchup_body.closing_issues(node)
     if not (linked or refs or stacked or stacked is None):
@@ -258,7 +260,7 @@ def linked_lines(node: Node, refs: Sequence[Reference], stacked: Optional[Sequen
         w(f"  （上に積む PR は他にもある。gh pr list --base {head} で見る）")
     # 参照は新しい 3 件だけ。5 件出したら初見の読み手 3 人中 2 人が「読まなくてよかった」と言った。
     # 残すのは、この PR から分かれた後続の PR がここに出るため
-    out.extend(f"  参照    {catchup_events.hhmm(r.t)}  {r.text}" for r in refs[-3:])
+    out.extend(f"  参照    {catchup_events.hhmm(t)}  {text}" for t, text in refs[-3:])
     if len(refs) > 3:
         w(f"  （参照は他に {len(refs) - 3} 件）")
     return out
