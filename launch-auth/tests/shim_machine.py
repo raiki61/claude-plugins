@@ -212,8 +212,8 @@ class ShimMachine(RuleBasedStateMachine):
         for program in self.installed:
             assert self.current(placed.get(program, ""), program, self.versions), f"{program} の中継が無いか、使えない: {placed.get(program)}"
 
-    def run(self, env: dict[str, str], line: str) -> tuple[str, str]:
-        """bash で 1 行を打つ。本物のプログラムに届いた (認証が在るか, 標準エラー)。"""
+    def run(self, env: dict[str, str], line: str) -> tuple[str, bool, str]:
+        """bash で 1 行を打つ。本物のプログラムに届いた (認証が在れば token の字, PATH に中継の置き場が残っているか, 標準エラー)。"""
         try:
             p = subprocess.run(["bash", "-c", line], env=env, cwd=self.base, capture_output=True, text=True, encoding="utf-8", timeout=30)   # 自分を呼び続けた中継を止める
         except subprocess.TimeoutExpired:
@@ -222,8 +222,7 @@ class ShimMachine(RuleBasedStateMachine):
         reached = p.stdout.splitlines()
         assert len(reached) == 1, reached
         token, path = reached[0].split("|", 1)
-        assert os.path.realpath(self.bin()) not in [os.path.realpath(e) for e in path.split(":") if e], "本物の PATH に中継の置き場が残った"
-        return token, p.stderr
+        return token, os.path.realpath(self.bin()) in [os.path.realpath(e) for e in path.split(":") if e], p.stderr
 
     # ---- 操作 ----
 
@@ -244,9 +243,10 @@ class ShimMachine(RuleBasedStateMachine):
         self.all_declared_are_placed()
         self.kept_as_they_were(before)
         argument = shlex.quote(str(self.tools[program] / PROGRAMS[program])) if launcher else "--version"
-        token, err = self.run(talk.env, f'. "$CLAUDE_ENV_FILE"; {program} {argument}')
-        through = launcher and program in self.placed()   # 中継の無いプログラムは、そのまま本物が動く
-        assert (token, err.count("認証の段")) == (("token", 1) if through else ("", 0)), err
+        token, left, err = self.run(talk.env, f'. "$CLAUDE_ENV_FILE"; {program} {argument}')
+        shimmed = program in self.placed()   # 中継の無いプログラムは、本物が直に動く（PATH はほかの中継のために置き場を持ったまま）
+        assert left != shimmed, "中継が、置き場を PATH から抜かずに本物へ渡した"
+        assert (token, err.count("認証の段")) == (("token", 1) if launcher and shimmed else ("", 0)), err
 
     @rule(keep_old=st.booleans())
     def update(self, keep_old: bool) -> None:
@@ -332,7 +332,7 @@ class ShimMachine(RuleBasedStateMachine):
         for name, text in self.placed().items():
             if text not in self.old_forms:
                 path = ":".join([str(self.bin("link")), str(self.bin()) + "/", str(self.base / "real"), os.environ.get("PATH", "")])
-                self.run({"PATH": path}, f"{name} --version")
+                assert not self.run({"PATH": path}, f"{name} --version")[1], f"{name} の中継が、置き場を PATH から抜かずに本物へ渡した"
 
 
 def quiet() -> contextlib.redirect_stderr[io.StringIO]:
