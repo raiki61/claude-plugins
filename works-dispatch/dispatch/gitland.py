@@ -107,7 +107,7 @@ def drop_remote(cwd: str, ref: str, expect: str | None = None, runner: Runner = 
 def _holder(source: str, branch: str, runner: Runner) -> str | None:
     """そのブランチを開いている worktree の場所（無ければ None）。"""
     path = None
-    for line in (gitcore.run_git(source, ["worktree", "list", "--porcelain"], runner) or "").splitlines():
+    for line in gitcore.worktree_list(source, runner).splitlines():
         if line.startswith("worktree "):
             path = line[len("worktree "):]
         elif line == f"branch refs/heads/{branch}":
@@ -150,8 +150,8 @@ def add_detached(source: str, path: str, sha: str, lock: str | None = None, path
     paths（ルートからのフォルダの並び）を渡せば、ルートのファイルとそのフォルダだけを出す（git sparse-checkout の cone。ほかのファイルは
     index と commit には在り、場所の中で git sparse-checkout disable を打てば出る）。"""
     runner = gitcore.default_runner
-    gitcore.must(["git", "-C", source, "worktree", "add", "--quiet", "--detach", *(["--no-checkout"] if paths else []),
-                  *(["--lock", "--reason", lock] if lock else []), path, sha], runner)
+    gitcore.must_past_records(["git", "-C", source, "worktree", "add", "--quiet", "--detach", *(["--no-checkout"] if paths else []),
+                               *(["--lock", "--reason", lock] if lock else []), path, sha], runner)
     _drop_copied_company(source, path, runner)
     if not paths:
         return
@@ -159,7 +159,7 @@ def add_detached(source: str, path: str, sha: str, lock: str | None = None, path
         gitcore.must(["git", "-C", path, "sparse-checkout", "set", "--cone", *paths], runner)
         gitcore.must(["git", "-C", path, "checkout", "--quiet", "--detach", sha], runner)
     except gitcore.GitError:
-        runner(["git", "-C", source, "worktree", "remove", "--force", "--force", path])   # 中身の揃わない場所を残さない
+        gitcore.past_records(["git", "-C", source, "worktree", "remove", "--force", "--force", path], runner)   # 中身の揃わない場所を残さない
         raise
 
 
@@ -169,20 +169,20 @@ def _drop_copied_company(source: str, path: str, runner: Runner) -> None:
         return
     p = runner(["git", "-C", path, "config", "--worktree", "--remove-section", "company"])
     if p.returncode != 0 and gitattrs.worktree_attrs(path, runner, copies=True):   # セクションが無いとき（終了の値 128）は消す物が無い
-        runner(["git", "-C", source, "worktree", "remove", "--force", "--force", path])   # 部署に見える場所を残さない
+        gitcore.past_records(["git", "-C", source, "worktree", "remove", "--force", "--force", path], runner)   # 部署に見える場所を残さない
         raise gitcore.GitError(f"git -C {path} config --worktree --remove-section company: {(p.stderr or p.stdout).strip()[:300]}")
 
 
 def remove_detached(source: str, path: str, runner: Runner = gitcore.default_runner) -> None:
     """add_detached で作った一時の worktree を消す（中の変更ごと。鍵が掛かっていても。場所がもう無ければ git の記録だけを消す）。
     書く口。path は git worktree list の出す形（絶対のパス）で渡す。"""
-    gitcore.must(["git", "-C", source, "worktree", "remove", "--force", "--force", path], runner)
+    gitcore.must_past_records(["git", "-C", source, "worktree", "remove", "--force", "--force", path], runner)
 
 
 def remove_worktree(source: str, path: str, runner: Runner = gitcore.default_runner) -> None:
     """worktree を消す（--force を付けない。未コミットの変更か git に足していないファイルが在る・鍵が掛かっている物は git が断る〔GitError〕。
     .gitignore に当たる物は場所ごと消える）。書く口。--clean がサブエージェントの作業場を消すのに使う。"""
-    gitcore.must(["git", "-C", source, "worktree", "remove", path], runner)
+    gitcore.must_past_records(["git", "-C", source, "worktree", "remove", path], runner)
 
 
 def keep_commit(source: str, ref: str, sha: str, runner: Runner = gitcore.default_runner) -> None:

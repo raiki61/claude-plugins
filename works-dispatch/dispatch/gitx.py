@@ -82,7 +82,7 @@ def origin_url(cwd: str, runner: Runner = gitcore.default_runner) -> str | None:
 def fetch(cwd: str, branch: str, runner: Runner = gitcore.default_runner) -> None:
     """origin のそのブランチだけを取り、origin/<ブランチ> を今の head に揃える（git fetch の、決まった remote のブランチを取る時の
     remote-tracking のブランチの更新）。origin にブランチが無ければ GitError。書く口。"""
-    gitcore.must(["git", "-C", cwd, "fetch", "--quiet", "origin", branch], runner)
+    gitcore.must_past_records(["git", "-C", cwd, "fetch", "--quiet", "origin", branch], runner)
 
 
 def fast_forward(cwd: str, branch: str, runner: Runner = gitcore.default_runner) -> FollowStatus:
@@ -140,7 +140,7 @@ def delete_branch(source: str, branch: str, expected_sha: str, runner: Runner = 
         return "absent"
     if now != expected_sha:
         return "moved"
-    gitcore.must(["git", "-C", source, "branch", "--quiet", "-D", branch], runner)
+    gitcore.must_past_records(["git", "-C", source, "branch", "--quiet", "-D", branch], runner)
     return "deleted"
 
 
@@ -359,7 +359,7 @@ def ask_branch(tail: str, names: Collection[str]) -> str:
 
 def fetch_heads(cwd: str, branches: Sequence[str], runner: Runner = gitcore.default_runner) -> None:
     """origin のそのブランチたちを 1 度に取る（fetch の複数の ref を取る形）。取れなければ GitError。書く口。"""
-    gitcore.must(["git", "-C", cwd, "fetch", "--quiet", "origin", *branches], runner)
+    gitcore.must_past_records(["git", "-C", cwd, "fetch", "--quiet", "origin", *branches], runner)
 
 
 def subjects(cwd: str, a: str, b: str, runner: Runner = gitcore.default_runner) -> list[str]:
@@ -461,7 +461,7 @@ def listed_worktrees(source: str, runner: Runner = gitcore.default_runner) -> li
     読めなければ空。"""
     out: list[Worktree] = []
     cur: Worktree | None = None
-    for line in (gitcore.run_git(source, ["worktree", "list", "--porcelain"], runner) or "").splitlines():
+    for line in gitcore.worktree_list(source, runner).splitlines():
         if line.startswith("worktree "):
             cur = {"path": _unquote(line[len("worktree "):]), "head": None, "branch": None, "locked": None}
             out.append(cur)
