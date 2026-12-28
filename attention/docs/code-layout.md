@@ -36,7 +36,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_node（取った PR・issue の型と、答えを直す読み）→ ghnode・localgit。上の行の部品の多くが読む（行には略した。どれが読むかは tach.toml）
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
-                catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_events・catchup_fetch・catchup_page が読む
+                catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_events・catchup_fetch・catchup_item・catchup_page・catchup_render・catchup_report が読む
 処理の部品（scripts/lib/。/my-turn の --sync〔my-turn-prep.py〕の役目）
   my_turn_git（git の呼び口と止める例外）→ extcmd・localgit
 処理の部品（scripts/lib/。名前にハイフンの在る入口の本体。理由は下の決まり 1）
@@ -144,6 +144,8 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 ページの JS へ渡す JSON は、自分で組んで自分で読み返す物なので、辞書のまま形だけを `catchup_pagetypes` の `TypedDict` に書く（鍵の打ち間違いは同じ型の検査が止める）。`catchup.py --render` は版（`SCHEMA`）を見てから、この型として読む。
 AI が書く JSON（`--render` のフィールドと図）は、形の間違いを全部並べて AI に返すのが役目なので、型に直さず、`catchup_fields`・`catchup_figure` が辞書のまま検査する。検査を通った後の形は、`catchup_pagetypes` の `PageFields` に書く。検査が受けるフィールドの名前と型の鍵が同じかは、`tests/catchup_html_shapes.py` が見る。
 
+GitHub に取るフィールドを足すときは、問い（GraphQL）・型のフィールド・読みの 3 つを同じ commit で直す。両方のコマンドが取る物は `ghnode` に、片方だけが取る PR・issue のフィールドはその問いの隣の型に置く（発言・レビュー・スレッド・チェック・出来事のように入れ子の物は、片方だけが取るフィールドも `ghnode` の型に置く）。試験の PR と issue の偽物も、答えの JSON を組んで同じ読みを通し、型を直に組まない（読みの間違いが試験で見えるようにするため）。
+
 ## ページの JS の型
 
 ページの JS は、TypeScript の `checkJs`（JS に JSDoc の注記で型を書き、検査だけをする。https://www.typescriptlang.org/docs/handbook/type-checking-javascript-files.html ）の strict で見る。Python が組む JSON の鍵を替えたのに JS が古い鍵を読む、在り得る null を見落とす、という間違いが、ページを描く前に止まる。回すのはルートの `scripts/js-types.sh`（軽い検査と CI）で、設定の土台はルートの `tsconfig.base.json`。
@@ -154,8 +156,6 @@ AI が書く JSON（`--render` のフィールドと図）は、形の間違い�
 4. 別のページの JS を見るときは、その部品のフォルダに、`tsconfig.base.json` を `extends` する `tsconfig.json` を置く（台本は git が追う `*/tsconfig.json` を全部回す）。Python の型から作る物が在れば、`scripts/js-types.sh` の `SHAPES` に 1 行足す。
 
 VS Code の拡張（`vscode-opener/extension.js`）は見ない。Python から渡すページの材料を読まず、見るには VS Code と Node の型の部品が要る。
-
-GitHub に取るフィールドを足すときは、問い（GraphQL）・型のフィールド・読みの 3 つを同じ commit で直す。両方のコマンドが取る物は `ghnode` に、片方だけが取る PR・issue のフィールドはその問いの隣の型に置く（発言・レビュー・スレッド・チェック・出来事のように入れ子の物は、片方だけが取るフィールドも `ghnode` の型に置く）。試験の PR と issue の偽物も、答えの JSON を組んで同じ読みを通し、型を直に組まない（読みの間違いが試験で見えるようにするため）。
 
 ## 守る線（分けるとき）
 
