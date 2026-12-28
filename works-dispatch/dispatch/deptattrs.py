@@ -51,8 +51,8 @@ class Attrs:
     delivered_to: Optional[str] = None    # deliver.DELIVERED_TO
     claim: Optional[str] = None           # taskclaim.ATTR
     parked: Optional[str] = None          # deliver.parked_of
-    waiting: "Optional[AskId]" = None         # endings.WAITING
-    waiting_why: Optional[str] = None     # endings.WAITING_WHY
+    waiting: "Optional[AskId]" = None         # deliver.WAITING
+    waiting_why: Optional[str] = None     # deliver.WAITING_WHY
     boss: Optional[str] = None
     boss_session: "Optional[SessionId]" = None
     boss_account: Optional[str] = None

@@ -65,11 +65,15 @@ def find_queued(ask_id: AskId, config_path: str | None, ports: Ports, cwd: str, 
     return None, notes
 
 
+def inboxes_for(item: wakequeue.Found) -> list[InboxDir | None]:
+    """順番待ちの件 item の出来事を書く受信箱（順番待ちの在る受信箱と依頼元の受信箱。中止と回した先を両方に残す）。"""
+    return [wakequeue.inbox_of(item), deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox]
+
+
 def log_taken(item: wakequeue.Found, record: LogRow, also: Iterable[InboxDir | None] = ()) -> None:
-    """順番待ちから取った知らせを、順番待ちの在る受信箱と依頼元の受信箱（と also の受信箱）のログに足す（中止と回した先を
-    両方に残す）。記録の行なので、to は辞書にする（to が字の行は待ち受けが知らせと読み、宛先の会話を再開させる。設計の 3.1）。"""
-    marks = deptattrs.Attrs.of(item.get("marks") or {})
-    log_each([wakequeue.inbox_of(item), marks.boss_inbox, *also], record)
+    """順番待ちの件の出来事を、inboxes_for の受信箱（と also の受信箱）のログに足す。記録の行なので、to は辞書にする（to が字の行は待ち受けが知らせと読み、
+    宛先の会話を再開させる。設計の 3.1）。"""
+    deliver.log_each([*inboxes_for(item), *also], record)
 
 
 def log_goal_link(goal: GoalRule | None, ask_id: AskId, by: str | None, ports: Ports) -> None:
@@ -88,10 +92,4 @@ def log_ask(inbox: InboxDir, boss_inbox: InboxDir | None, record: LogRow) -> Non
     回答待ちのタスクを見落とし、部署を畳めた。"""
     deliver.log(inbox, record)
     if boss_inbox and boss_inbox != inbox:
-        log_each([boss_inbox], record)
-
-
-def log_each(inboxes: Iterable[InboxDir | None], record: LogRow) -> None:
-    """在る受信箱のそれぞれのログに 1 行ずつ足す（同じ受信箱には 1 行だけ）。"""
-    for inbox in dict.fromkeys(x for x in inboxes if x and os.path.isdir(x)):
-        deliver.log(inbox, record)
+        deliver.log_each([boss_inbox], record)

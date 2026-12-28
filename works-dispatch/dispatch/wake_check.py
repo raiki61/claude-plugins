@@ -30,6 +30,7 @@ from wake_spawn import Runs, Spawner, UntieError, retire_later
 from wake_window import NOT_CLEARED_BACKGROUND, clear_now
 
 if typing.TYPE_CHECKING:
+    from taskcore.viewtypes import LogRow
     from taskcore.ids import AskId
     from collections.abc import Callable, Sequence
     from delivertypes import Parked
@@ -54,8 +55,8 @@ class _Checker:
     """checker が返す check と、check が回をまたいで持つ物（ログに 1 度だけ残した訳・回した輪・作業場を進めた文・取り直す時刻・
     畳むのを待つ間）。check は段を順に回す: compact の区切り（compact_turn）→ ほかのアカウントへ移す（_move。ターンの終わりごと）→
     回答待ちの保留（_park）→ 結果報告していないタスク
-    （_unfinished）→ 畳む（_retire）→ 作業場を進める（_follow）→ 空にする（_clear）→ 区切り（_rest）→ 起動し直す → 取る（_take）→
-    渡す（_hand）。"""
+    （_unfinished）→ 畳む（_retire）→ 作業場を進める（_follow）→ 空にする（_clear）→ 区切り（_rest）→ 起動し直す → 取って受けた印を書く
+    （_take）→ 渡す字を組む（_text）。"""
 
     def __init__(self, turn: Turn, hands: keys.Hands, runs: Runs, handoff: wake_handoff.Handoff, sight: placeattrs.Sight) -> None:
         self.turn, self.got, self.payload = turn, turn.got, turn.payload
@@ -144,10 +145,11 @@ class _Checker:
         key = None if kept else wake_handoff.restart_due(self.turn, attrs, self.handoff.key_of)   # 起動し直すと、子の返事を受ける会話が居なくなる
         if key and self.runs.restart(self.got, key):
             return "end", None   # 会社の形の起動の設定が替わったので起動し直した。起動し直した会話の待ち受けが、次を渡す
-        verdict, item = self._take()
+        verdict, item = self._take({**({"unrested": unrested[0]} if unrested else {}), **({"kept": kept[0]} if kept else {}),
+                                    **({"followed": followed} if followed else {})})
         if item is None:
             return verdict
-        return "wake", self._hand(item, parked, kept, followed, unrested)
+        return "wake", self._text(item, parked, kept, followed, unrested)
 
     def _park(self, attrs: deptattrs.Attrs) -> tuple[deptattrs.Attrs, Parked | None] | None:
         """回答待ちのタスクを持つ部署の順番待ちに次が在れば、錠の中で保留にする（park_waiting）。(読み直した属性, 保留にした件か None)。
@@ -322,8 +324,9 @@ class _Checker:
         unrested.append(why)
         return _GO
 
-    def _take(self) -> tuple[Verdict | None, Found | None]:
-        """錠の中で順番待ちの次の 1 件のタスクを取って（claim）から件を順番待ちから取り、属性に印を書く段。(取らなかったときの check の答え, 取った件か None)。
+    def _take(self, notes: LogRow) -> tuple[Verdict | None, Found | None]:
+        """錠の中で順番待ちの次の 1 件のタスクを取って（claim）から件を順番待ちから取り、渡した行（notes を添える）と属性の印を書く段。(取らなかったときの check の
+        答え, 取った件か None)。
         渡すと決まるまで、件は順番待ちに置いたままにする（取ってから戻すと、その間の --withdraw と --note が件を見つけられない）。"""
         got = self.got
         with wakemark.ask_lock(got["inbox"], got["place"]):
@@ -337,7 +340,7 @@ class _Checker:
             stamp = self._claim(waiting[0])
             if isinstance(stamp, Refused):
                 return wake.HOLD, None
-            item = self._receive(waiting[0], stamp)
+            item = self._receive(waiting[0], stamp, notes)
         return (None, item) if item else (wake.HOLD, None)
 
     def _not_yet_handed(self, attrs: deptattrs.Attrs) -> list[Found]:
@@ -350,21 +353,23 @@ class _Checker:
                 wakequeue.pull(q)
         return [q for q in waiting if q["id"] not in mine]
 
-    def _receive(self, head: Found, stamp: str | None) -> Found | None:
-        """順番待ちの先頭の件 head を取り、この部署の属性に受けた印（取りの印 stamp も）を書く。見てから取るまでの間に、ほかが取ったか
-        中止していれば、取り（claim）を外して None（間を置いて次の先頭を見る）。"""
-        got = self.got
-        with wakequeue.hold(head) as held:
-            if held is None:
-                left = stamp and self.handoff.release(got, head, stamp)
-                if left:
-                    filex.warn(f"注記: {left}")
-                return None
-            # 次のタスクを受けたら、前の終わりの印は外す（終わりは、受けたタスクを済ませてから --done で印し直す）。取りの印は取れたときだけ
-            # 書き、取らなかったときは前のタスクの物を消す
-            provision.mark(got["cwd"], got["root"], {**(held.item.get("marks") or {}), wakenames.FINISHED: None, "claim": stamp}, gitx)
-            held.handed()
-        return held.item
+    def _receive(self, head: Found, stamp: str | None, notes: LogRow) -> Found | None:
+        """順番待ちの先頭の件 head を取り、渡した行をログに、受けた印（取りの印 stamp も）をこの部署の属性に書く。見てから取るまでの間に、ほかが取ったか
+        中止していたか、渡し終えた件が戻っていた物なら、取り（claim）を外して None（間を置いて次の先頭を見る）。"""
+        got, now = self.got, self.sight.now
+        # 次のタスクを受けたら、前の終わりの印は外す（終わりは、受けたタスクを済ませてから --done で印し直す）。取りの印は取れたときだけ
+        # 書き、取らなかったときは前のタスクの物を消す
+        row: LogRow = {"id": head["id"], "kind": "handed", "at": now(), "place": got["cwd"], "session": got["session"]}
+        item = wake_handoff.receiver(got).receive(head, {**row, **notes}, {wakenames.FINISHED: None, "claim": stamp}, [got["inbox"]])
+        if item is not None and not isinstance(item, Refused):
+            return item
+        left = stamp and self.handoff.release(got, head, stamp)
+        if left:
+            filex.warn(f"注記: {left}")
+        if item is not None:
+            deliver.log(got["inbox"], {"id": head["id"], "kind": "held", "at": now(), "place": got["cwd"], "session": got["session"],
+                                       "detail": f"渡さずに順番待ちから消した（{item.why}）"})
+        return None
 
     def _claim(self, head: Found) -> str | Refused | None:
         """順番待ちの先頭の件 head のタスクを取る。取れれば属性 company.claim に書く値、取らずに渡すなら None。同じタスクをほかの部署が
@@ -383,12 +388,8 @@ class _Checker:
                                        "session": got["session"], "detail": f"渡さずに待つ（{stamp.why}）"})
         return stamp
 
-    def _hand(self, item: Found, parked: Parked | None, kept: Sequence[str], followed: str | None, unrested: Sequence[str]) -> str:
-        """取った件 item を渡したことをログの handed の行に残し、会話を再開させる字（保留・空にしない訳・作業場を進めた文・区切りの訳を頭に添える）を返す。"""
-        got = self.got
-        deliver.log(got["inbox"], {"id": item.get("id"), "kind": "handed", "at": self.sight.now(), "place": got["cwd"],
-                                   "session": got["session"], **({"unrested": unrested[0]} if unrested else {}),
-                                   **({"kept": kept[0]} if kept else {}), **({"followed": followed} if followed else {})})
+    def _text(self, item: Found, parked: Parked | None, kept: Sequence[str], followed: str | None, unrested: Sequence[str]) -> str:
+        """取った件 item で会話を再開させる字（保留・空にしない訳・作業場を進めた文・区切りの訳を頭に添える）。"""
         text = deliver.queued_text(item, installed.RUN, wake.wake_text)   # 返し方のコマンドは、受ける部署の待ち受けの置き場で組む
         if parked:
             text = (f"（タスク番号 {parked['id']} は回答待ち〔{parked['why']}〕のまま、この部署の順番待ちに次のタスクが来たので、待ち受けが --park と"

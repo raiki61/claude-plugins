@@ -92,6 +92,28 @@ def received_at(rows: Iterable[LogRow], i: AskId) -> str | None:
     return place
 
 
+class Standing(typing.NamedTuple):
+    """1 つのタスクの、ログの上の今。state は状態を決める行がまだ無ければ None。why・parked・at は、最後に回答待ちにした行の訳・保留にしたか・時刻。"""
+
+    state: TaskState | None
+    why: str | None
+    parked: bool
+    at: float | None
+
+
+def standing(rows: Iterable[LogRow], i: AskId) -> Standing | None:
+    """ログの行（時刻の順）から、タスク i の今だけを組む。タスク i の行が 1 つも無ければ None。状態の決め方は build と同じ（_play）。頼んだ行の無い
+    並び（受けた会社のログだけを読んだときなど）でも、在る行から決める。"""
+    mine = [p for p in map(logrow.parse, rows) if p and p.task == i]
+    if not mine:
+        return None
+    t = _gather(mine).get(i) or _task(mine[0], logrow.Ask())
+    _play(mine, {i: t})
+    waits = [(p.body, p.at) for p in mine if isinstance(p.body, logrow.Waiting)]
+    last, at = waits[-1] if waits else (logrow.Waiting(None), None)
+    return Standing(t.state, last.why, last.parked, at)
+
+
 @dataclasses.dataclass
 class Task:
     """組み立ての途中のタスク 1 件。origin はそのタスク番号の最初の ask の行（回した行からしか知らないタスクでは、その行から組んだ物）で、

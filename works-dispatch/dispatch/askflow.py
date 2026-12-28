@@ -45,7 +45,7 @@ from nodes import deliver, provision, role, tools
 import roster
 import convos
 import queues
-import endings
+import taskmarks
 import relays
 import askboss
 import askqueue
@@ -102,13 +102,12 @@ def forwarded(attrs: deptattrs.Attrs, asked: asknew.Asked, ports: Ports, cwd: st
     record: LogRow = {"id": held, "kind": "forwarded", "at": ports.now(), "child": asked.id, "to": asked.to, relays.RELAY: True,
                       "from": {"name": attrs.name, "session": attrs.session, "place": cwd},
                       "boss": askboss.party_of(attrs)}
-    boss_inbox = attrs.boss_inbox
-    for inbox in dict.fromkeys([deliver.inbox_of(common)] + ([boss_inbox] if boss_inbox and os.path.isdir(boss_inbox) else [])):
-        deliver.log(inbox, record)
+    here = taskmarks.Receiver(cwd, gitx.root_of(common), deliver.inbox_of(common), ports.git)
     try:
-        provision.mark(cwd, gitx.root_of(common), {"delivered": held, endings.WAITING: None, endings.WAITING_WHY: None}, ports.git)
+        with here.lock():
+            here.record(record, [attrs.boss_inbox])
     except (gitx.GitError, OSError) as e:
-        return [f"回した元の番号 {held} を結果報告済みにできなかった（{e}）。ログには回した先を書いた。--deliver で閉じる"]
+        return [f"回した元の番号 {held} は、回した先 {asked.id} をログに書いて閉じたが、部署の結果報告済みの印を書けなかった（{e}）。{taskmarks.LATER}"]
     return [f"回した元の番号 {held} を閉じ、回した先 {asked.id} をログに書いた。依頼元 {attrs.boss or '-'} には知らせていない。"
             f"回した先の結果報告はこの会話に届くので、見直してから --deliver <要約> --for {held} で依頼元へ返す"
             "（返すまで、ターンの終わりに Stop フックが差し戻し、--done は断る）"]

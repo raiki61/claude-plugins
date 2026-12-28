@@ -169,12 +169,11 @@ def resume_from_wait(payload: Payload, attrs_of: deptattrs.Reader = placeattrs.r
         return
     common = gitx.common_dir(cwd)
     if common:
+        if attrs.waiting:   # 行を先に書く（行の後に落ちれば、待ち受けがログから印を外す。印を先に外して落ちると、ログでは回答待ちのまま残る）
+            record: LogRow = {"id": attrs.waiting, "kind": RESUMED, "at": now(), "place": cwd, "session": payload.get("session_id")}
+            deliver.log_each([deliver.inbox_of(common), attrs.boss_inbox], record)
         provision.mark(cwd, gitx.root_of(common), {"waiting": None, "waiting-why": None, wakenames.REST: None, wakenames.FINISHED: None,
                                                    **({wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None} if compact else {})}, gitx)
-        if attrs.waiting:
-            record: LogRow = {"id": attrs.waiting, "kind": RESUMED, "at": now(), "place": cwd, "session": payload.get("session_id")}
-            for inbox in dict.fromkeys(x for x in (deliver.inbox_of(common), attrs.boss_inbox) if x and os.path.isdir(x)):
-                deliver.log(inbox, record)
 
 
 def ended_well(payload: Payload, attrs_of: deptattrs.Reader = placeattrs.read) -> None:

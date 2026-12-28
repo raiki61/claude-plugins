@@ -23,6 +23,7 @@ import gitx
 import roleshape
 from ports import chat, chat_talk
 import rolelaunch
+import taskmarks
 import wakenames
 import wakequeue
 import wakestate
@@ -348,25 +349,28 @@ AUTO_PARK = "回答待ちの間に順番待ちに次のタスクが来た"
 
 def park_waiting(got: WakePlan, attrs: deptattrs.Attrs, now: Callable[[], float], trouble: Callable[[str, Exception], None]) -> Parked | None:
     """回答待ち（--wait）のタスクを持つ部署の順番待ちに次のタスクが在るとき、そのタスクを --park と同じに保留にして今のタスクを空ける
-    （deliver.park_marks）。保留の件を返す。保留にできなければ、訳を順番待ちの先頭のタスクの held の行でログに残し（trouble）、None
+    （deliver.park_marks）。保留の件を返す。保留にできなければ、訳を順番待ちの先頭のタスクの held の行でログに残し（trouble）、None。ログではもう
+    回答待ちでなければ、印だけを合わせて None
     （check は HOLD を返し、待ち受けが間を置いて試し直す。一度しくじったまま渡さずに黙って待ち続けない）。
     回答待ちのまま次を渡さないと、タスクの本文で日付まで待つと決めたタスクの後ろに、ほかのタスクが何日も積まれた（2026-10-31 から 4 日、
     my_notes の業務改革。タスク番号 481ed4）。保留のタスクが在る間、待ち受けは会話を空にも起動し直しもしないので（must_clear・restart_due）、
     答えを返す会話の中身は残る。回答待ちのタスクは A2A の input-required に当たり、ほかのタスクを止めない。"""
     why = attrs.waiting_why or "回答待ち"
+    here = receiver(got)
     try:
-        marks, entry = deliver.park_marks(attrs, why, now())
-        provision.mark(got["cwd"], got["root"], marks, gitx)
+        deliver.parked_of(attrs, strict=True)   # 保留の並びを読めなければ、行も書かない
+        here.rebuild()   # 前の回が、行を書いた後に属性を書けなかったなら、ここで保留になる（同じ行を重ねない）
+        if here.attrs().waiting == attrs.ask:
+            here.record(deliver.park_record(attrs, got["cwd"], why, now(), auto=AUTO_PARK), [attrs.boss_inbox])
+        return next((p for p in deliver.parked_of(here.attrs()) if p["id"] == attrs.ask), None)
     except (gitx.AttrError, gitx.GitError, OSError) as e:
         trouble(f"回答待ちのタスク {attrs.ask} を保留にできないので渡さずに待つ", e)
         return None
-    record = deliver.park_record(attrs, got["cwd"], why, now(), auto=AUTO_PARK)
-    for inbox in dict.fromkeys(x for x in (got["inbox"], attrs.boss_inbox) if x):
-        try:
-            deliver.log(inbox, record)
-        except OSError as e:
-            filex.warn(f"注記: タスク番号 {entry['id']} を保留にしたことを {inbox} のログに書けない（{e}）")
-    return entry
+
+
+def receiver(got: WakePlan) -> taskmarks.Receiver:
+    """待ち受けの席 got の、タスクを受ける場所。"""
+    return taskmarks.Receiver(got["cwd"], got["root"], got["inbox"], gitx)
 
 
 # ほかの部署が取っていて渡さなかったタスクを取り直す間（秒）。取るたびに受信箱のログを読み直すので、待ち受けの見直し（wake.BEAT）ごとには取らない

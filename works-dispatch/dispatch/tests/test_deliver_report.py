@@ -412,7 +412,7 @@ class FlowReport(FlowWorld):
         with swap_start(not_started):
             rc, out = self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
         self.assertEqual(rc, 1, out)
-        (rec,) = deliver.records(self.inbox)
+        (rec,) = self.logged("ask")
         self.assertEqual((rec["status"], rec["detail"]), ("failed", "部署 直し  b/x  -  no_account（使用率が上限に届かないアカウントが無い）"))
 
     def test_an_ask_typed_from_the_head_office_by_a_department_records_the_departments_place(self) -> None:
@@ -421,7 +421,7 @@ class FlowReport(FlowWorld):
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}
         with swap_start(lambda *a, **kw: 0):
             self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
-        (rec,) = deliver.records(self.inbox)
+        (rec,) = self.logged("ask")
         self.assertEqual(party(rec["from"])["place"], self.place)
         self.assertTrue(askedwork.asked_here(rec, Attrs.of(self.g.worktree_attrs(self.place)), self.place))
 
@@ -457,7 +457,7 @@ class FlowReport(FlowWorld):
         with swap_start(failed):
             rc, out = self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
         self.assertEqual(rc, 1, out)
-        (rec,) = deliver.records(self.inbox)
+        (rec,) = self.logged("ask")
         self.assertEqual(rec["detail"], "claude が起動しなかった（exit 1）；部署 直し  b/x  p1  launch_failed")
 
     def fresh_world(self, busy_before: bool = False) -> Callable[[], list[str]]:

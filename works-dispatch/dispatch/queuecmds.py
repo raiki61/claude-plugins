@@ -14,15 +14,17 @@ import typing
 
 import installed
 from kit import filex
+from kit.outcome import Refused
 import deptattrs
 import gitx
 import askflow
 import queues
 import roster
+import taskmarks
 import deliver_front
 import wakemark
 import wakequeue
-from nodes import deliver, provision, wake
+from nodes import deliver, wake
 from ports import chat, term
 from taskcore import ledger, logrow
 
@@ -33,6 +35,7 @@ if typing.TYPE_CHECKING:
     from asktypes import StartDept
     from collections.abc import Sequence
     from companytypes import Company
+    from taskcore.viewtypes import LogRow
     from wiring import Ports
 
 
@@ -140,34 +143,32 @@ def _take_locked(a: argparse.Namespace, ports: Ports, cwd: str, common: str, pla
     if a.dry_run:
         print(f"タスク番号 {a.take} を順番待ちから取り、この部署で今受ける（先に積まれた {len(skipped)} 件を飛ばす）")
         return 0
-    taken = _receive(ports, cwd, gitx.root_of(common), item)
+    taken = _receive(ports, taskmarks.Receiver(cwd, gitx.root_of(common), inbox, ports.git), item, {
+        "id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
+        "to": {"name": attrs.name, "role": attrs.role}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     if isinstance(taken, int):
         return taken
-    queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
-                      "to": {"name": attrs.name, "role": attrs.role}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
                       + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(taken, installed.RUN, wake.wake_text)]))
     return 0
 
 
-def _receive(ports: Ports, cwd: str, root: str, item: wakequeue.Found) -> wakequeue.Found | int:
-    """順番待ちの件 item を取り、部署の場所 cwd の属性に受けた印を書く。取った時の件を返す。取れなければ訳を出して終了の値。"""
+def _receive(ports: Ports, here: taskmarks.Receiver, item: wakequeue.Found, row: LogRow) -> wakequeue.Found | int:
+    """順番待ちの件 item を取り、取った行 row をログに、受けた印を部署の場所 here の属性に書く。取った時の件を返す。取れなければ訳を出して終了の値。"""
     # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは取らない
     import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
     book = taskclaim.Book([wakequeue.inbox_of(item), deptattrs.Attrs.of(item.get("marks") or {}).boss_inbox], ports.git, ports.env)
-    claimed = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), book)
+    claimed = taskclaim.take(item.get("id"), here.root, ports.git.branch(here.cwd), book)
     if isinstance(claimed, taskclaim.Held):
         print(f"止めた: {claimed.why}")
         return 1
     stamp = claimed.stamp if isinstance(claimed, taskclaim.Taken) else None
-    with wakequeue.hold(item) as held:
-        if held is None:
-            print("\n".join([f"止めた: タスク番号 {item['id']} はほかが先に取った"]
-                            + [f"注記: {x}" for x in [taskclaim.release(stamp, book) if stamp else None] if x]))
-            return 2
-        provision.mark(cwd, root, {**(held.item.get("marks") or {}), taskclaim.ATTR: stamp}, ports.git)
-        held.handed()
-    return held.item
+    got = here.receive(item, row, {taskclaim.ATTR: stamp}, queues.inboxes_for(item))
+    if got is not None and not isinstance(got, Refused):
+        return got
+    why = "はほかが先に取った" if got is None else f"を順番待ちから消した（{got.why}）"
+    print("\n".join([f"止めた: タスク番号 {item['id']} {why}"] + [f"注記: {x}" for x in [taskclaim.release(stamp, book) if stamp else None] if x]))
+    return 2
 
 
 def withdraw(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
@@ -187,11 +188,10 @@ def withdraw(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     if a.dry_run:
         print("\n".join(notes + [f"タスク番号 {a.withdraw} を順番待ち（{os.path.dirname(item['path'])}）から中止する"]))
         return 0
-    if not wakequeue.pull(item):
+    if not taskmarks.take_out(item, {"id": item.get("id"), "kind": "withdrawn", "at": ports.now(), "from": os.path.dirname(item["path"]),
+                                     "by": {"session": chat.session_of(ports.env), "place": cwd}}, queues.inboxes_for(item)):
         print("\n".join(notes + [f"止めた: タスク番号 {a.withdraw} は{GONE}"]))
         return 2
-    queues.log_taken(item, {"id": item.get("id"), "kind": "withdrawn", "at": ports.now(), "from": os.path.dirname(item["path"]),
-                      "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join(notes + [f"タスク番号 {a.withdraw} を順番待ちから中止した（ログに残した）"]))
     return 0
 
@@ -255,7 +255,7 @@ def _close_stray(a: argparse.Namespace, ports: Ports, cwd: str, logs: todo.Logs,
             print("\n".join(notes + [f"タスク番号 {i} は、{why}ので、ログで「{t['label']}」と出るタスクを中止で閉じる"]))
             return 0
         # タスクの行の在る受信箱のそれぞれに足す（頼んだ会社と受けた会社）
-        queues.log_each([x for x in logs.inboxes if any(logrow.subject(r) == i for r in deliver.records(x))],
+        deliver.log_each([x for x in logs.inboxes if any(logrow.subject(r) == i for r in deliver.records(x))],
                   {"id": i, "kind": "withdrawn", "at": ports.now(), "was": t["state"], "why": why,
                    "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join(notes + [f"タスク番号 {i} は、{why}ので、ログで「{t['label']}」と出るタスクを中止で閉じた（ログに行を足した）"]))

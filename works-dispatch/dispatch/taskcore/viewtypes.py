@@ -27,6 +27,7 @@ class RowParty(typing.TypedDict, total=False):
     pane: PaneId | None
     place: str          # 打った場所（作業場のパス。handover の行では worktree の git の置き場）
     path: str | None    # 作業場のパス（to の行。立てられなかった部署は None）
+    root: str           # 部署を立てる元の clone（starting の行の to）
     wake: str | None    # 待ち受けの宛先「会社/名前」
     inbox: InboxDir | None   # 依頼元の受信箱（boss・cause_boss）
     ask: str              # 頼み直した先に打った宛先の字（前の版の taken の行の to）
@@ -120,6 +121,7 @@ class LogRow(_RowWords, total=False):
     auto: str
     next: str | None
     parked: bool | list[AskId]   # handover の行では保留のタスク番号の並び
+    inboxes: list[InboxDir]      # starting の行と、その結末の ask の行を書く受信箱（頭が頼んだ場所の物）
     # 結果報告と、持ち主の問いを閉じる
     holders: list[HolderRow]
     review: Review | None

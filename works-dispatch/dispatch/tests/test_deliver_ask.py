@@ -326,9 +326,9 @@ class FlowAsk(AskWorld):
         self.assertIn("<受け手> --deliver <要約のファイル>", seen["tail"]("<受け手>"))   # 返し方は起動するアカウントの置き場で組む
         self.assertTrue(seen["refreshed"])
         self.assertEqual(seen["attrs"]["boss"], "desk")
-        self.assertEqual(deliver.records(self.inbox)[0]["status"], "sent")
-        self.assertIsNone(deliver.records(self.inbox)[0]["detail"])   # 会話の id を書けた
-        self.assertEqual(deliver.records(self.inbox)[0]["title"], "出荷する")   # 題はログの行のフィールドに残す（--todo は文から拾わない）
+        self.assertEqual(self.logged("ask")[0]["status"], "sent")
+        self.assertIsNone(self.logged("ask")[0]["detail"])   # 会話の id を書けた
+        self.assertEqual(self.logged("ask")[0]["title"], "出荷する")   # 題はログの行のフィールドに残す（--todo は文から拾わない）
 
     def test_ask_that_starts_a_department_is_delivered_by_its_ask_attr_alone(self) -> None:
         # 新しく立てた部署に届いたか（sent）は、部署の属性にこのタスク（company.ask）が在るかだけで決まる（終了の値と会話の id では決めない。

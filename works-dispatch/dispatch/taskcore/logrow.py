@@ -21,6 +21,7 @@ if typing.TYPE_CHECKING:
 # タスクを指さない知らせは None）
 KINDS: dict[RowKind, typing.Literal["id", "ask"] | None] = {
     "ask": "id",          # 頼んだ（status: sent 届いた・queued 順番待ちに積んだ・failed 届かなかった）。cause は親のタスク
+    "starting": "id",     # 部署を立ててこのタスクを渡し始めた（立てる前に書く「する」の行。立てた後の「した」は同じ番号の ask の行。startrows.py）
     "queued": "id",       # 知らせ: 順番待ちに積んだ
     "handed": "id",       # 待ち受けが順番待ちのタスクを部署の会話に渡した
     "held": "id",         # 待ち受けが渡さずに待った（detail に訳）
@@ -160,9 +161,10 @@ class Inherited(typing.NamedTuple):
 
 
 class Waiting(typing.NamedTuple):
-    """回答待ちにした行。"""
+    """回答待ちにした行。parked は、保留にして（--park）次のタスクを受けられるようにしたか。"""
 
     why: str | None
+    parked: bool = False
 
 
 class Forwarded(typing.NamedTuple):
@@ -246,7 +248,7 @@ def _inherited(row: LogRow) -> Inherited:
 
 
 def _waiting(row: LogRow) -> Waiting:
-    return Waiting(_text(row.get("why")))
+    return Waiting(_text(row.get("why")), row.get("parked") is True)
 
 
 def _forwarded(row: LogRow) -> Forwarded:

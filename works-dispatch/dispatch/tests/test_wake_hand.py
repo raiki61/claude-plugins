@@ -421,6 +421,7 @@ class HookHand(HookBase):
         # 回答待ち（--wait）のタスクを持つ部署に順番待ちが来たら、--park と同じに保留にして次を渡す（2026-10-31 から 4 日、my_notes の
         # 業務改革に 2 件が積まれたまま渡らなかった。タスク番号 481ed4）。保留の間は会話を空にしない（答えを返す会話の中身を残す）
         boss_inbox = InboxDir(os.path.join(self.src, "boss-inbox"))
+        os.makedirs(boss_inbox)
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "boss": "司令塔", "boss-inbox": boss_inbox,
                                               "waiting": "a0", "waiting-why": "11-07 まで測らない", "fresh": role.FRESH}, self.g)
         self.assertIsNone(self.checker()())   # 順番待ちが空なら待つ

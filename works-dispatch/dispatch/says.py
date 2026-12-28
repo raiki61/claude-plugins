@@ -292,7 +292,7 @@ def _note_held(n: _Note, company: Company, dept: Department) -> int:
     deliver.log(spot.inbox, wake.notice(to, wake.NOTE, wake.Letter(n.id, path, line), ports.now()))
     status: ToldStatus = "noticed"
     detail = posts.handoff(dept, heard, pane, spot, convos.Talks(n.survey.accounts, ports, n.survey.sessions, company["root"]))
-    queues.log_each([n.inbox, spot.inbox, dept["attrs"].boss_inbox],
+    deliver.log_each([n.inbox, spot.inbox, dept["attrs"].boss_inbox],
                     n.row(status, path, {"detail": detail, "to": {"company": company["name"], "name": dept["attrs"].name, "path": dept["path"],
                                                                  "pane": pane, "wake": to}}))
     print("\n".join(notes + [f"足し {n.id} → {where}（タスク番号 {a.note}）  {status}" + (f"（{detail}）" if detail else ""),
@@ -427,7 +427,7 @@ def _say_to(a: argparse.Namespace, cwd: str, body: str, inbox: InboxDir, found: 
     deliver.log(spot.inbox, wake.notice(to, wake.SAY, wake.Letter(say_id, path, line), ports.now()))
     status: ToldStatus = "noticed"
     detail = posts.handoff(dept, heard, pane, spot, talks)
-    queues.log_each([inbox, spot.inbox],
+    deliver.log_each([inbox, spot.inbox],
               {"id": say_id, "kind": "say", "at": ports.now(), "status": status, "detail": detail, "from": by,
                "to": {"company": company["name"], "name": dept["attrs"].name, "branch": dept.get("branch"),
                       "path": dept["path"], "pane": pane, "wake": to}, "file": path})

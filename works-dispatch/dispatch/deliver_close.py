@@ -14,9 +14,9 @@ from kit import filex
 import config
 import deliver_front
 import deptattrs
-import endings
 import gitx
 import landafter
+import taskmarks
 from nodes import deliver, land, provision, tree
 
 if typing.TYPE_CHECKING:
@@ -98,22 +98,17 @@ def sent_to(dept: Dept, inbox: InboxDir) -> list[str]:
     return []
 
 
-def closed_marks(dept: Dept, returned: Returned) -> list[str]:
-    """結果報告が届いた（か、知らせを置いた・自分宛てで閉じた）後の印: 今のタスク（部署の属性の ask）なら結果報告済み、保留のタスクなら保留から外す。
-    --for で回して閉じたタスクや、前に結果報告したタスクの続き（今のタスクでない番号）へ返したなら印は変えない。出す行の並び。"""
-    ask_id, shelved = returned.ask_id, returned.shelved
-    if shelved:
-        rest = [p for p in endings.parked_of(dept.mine) if p["id"] != shelved["id"]]
-        marks: dict[str, str | None] = {endings.PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
-    elif ask_id and not returned.for_ask and ask_id == dept.mine.ask:
-        marks = {"delivered": ask_id, endings.WAITING: None, endings.WAITING_WHY: None}
-    else:
+def closed_marks(dept: Dept, inbox: InboxDir) -> list[str]:
+    """結果報告の行を受信箱 inbox のログに書いた後に、部署の印をログに合わせる: 今のタスクが閉じていれば結果報告済み、保留のタスクが閉じていれば保留から外す。
+    --for で回して閉じたタスクや、前に結果報告したタスクの続きへの返しは、今のタスクを閉じないので印は変わらない。出す行の並び。"""
+    here = taskmarks.Receiver.at(dept.cwd, dept.ports.git)
+    if here is None:
         return []
     try:
-        dept.mark(marks)
+        with here.lock():
+            here.rebuild([inbox])
     except (gitx.GitError, OSError) as e:
-        what = f"保留のタスク {ask_id} を company.{endings.PARKED} から外せなかった" if shelved else "結果報告済みの印（company.delivered）を書けなかった"
-        return [f"{what}（{e}）。Stop フックが差し戻し続ける（上限まで）"]
+        return [f"結果報告はログに書いたが、部署の結果報告済みの印を書けなかった（{e}）。{taskmarks.LATER}"]
     return []
 
 
@@ -139,7 +134,7 @@ def deliver_self(a: argparse.Namespace, dept: Dept, returned: Returned, report: 
                         "file": path, "holders": deliver_front.holders_of(report.questions), "review": report.review,
                         **returned.row_fields()})
     notes += sent_to(dept, inbox)
-    notes += closed_marks(dept, returned)
+    notes += closed_marks(dept, inbox)
     if dept.common:
         notes += follow_main(gitx.root_of(dept.common), config.folder_of(a.config, os.environ), attrs.role, ports.git)
     print("\n".join(notes + [f"結果報告 {file_id} → {attrs.boss or '依頼元'}  {SELF}（{how}）", f"- 要約: {path}"]))

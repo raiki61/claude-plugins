@@ -12,7 +12,6 @@ import contextlib
 import dataclasses
 import functools
 import io
-import os
 import sys
 import typing
 
@@ -22,6 +21,8 @@ import deptattrs
 import gitx
 import queues
 import rounds
+import startrows
+import wakequeue
 from nodes import deliver, provision, role
 
 if typing.TYPE_CHECKING:
@@ -164,8 +165,10 @@ class NewDept:
             print("\n".join(self.notes + [f"止めた: {claimed.why}"]))
             return Asked(1)
         path = deliver.put(self.inbox, f"{ask_id}-ask.md", self.body)
-        rc, said = self._run_task(path)
-        place, status = self._log_new(path, rc, said)
+        with wakequeue.in_hand(self.inbox, ask_id):   # 頼み直し（--take --ask）では、順番待ちの件を手元に持つ側がもう持っている
+            begun = self._log_begin(path)
+            rc, said = self._run_task(path)
+            place, status = self._log_new(begun, rc, said)
         self._settle_claim(status, place, claimed, book)
         print("\n".join(self.notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]
                         + (["- タスクはこの部署が持っているので、頼み直さない。上の訳（確認の画面など）は、この部署のペインで片付ける"]
@@ -185,21 +188,27 @@ class NewDept:
             sys.stdout.write(said.getvalue())   # 立てる道が誤りで抜けても、そこまでに書いた物を捨てない
         return rc, said
 
-    def _log_new(self, path: str, rc: int, said: io.StringIO) -> tuple[str | None, typing.Literal["sent", "failed"]]:
-        """立てた部署の作業場を引き、届いたか（sent か failed）を決めてタスクの行と goal_link をログに書く。(作業場のパス, 届いたかの語)。"""
-        a, ports, ask_id = self.a, self.ports, self.ask_id
-        # 作業場は、属性と同じく git から引く（端末の口が答えないときに、届いたタスクを failed と書かない）
-        place = next((os.path.normpath(w["path"]) for w in ports.git.listed_worktrees(self.repo.source) if w["branch"] == a.branch), None)
+    def _log_begin(self, path: str) -> LogRow:
+        """部署を立ててタスクを渡し始める印（startrows の「する」の行）をログに書いて返す。この後のどこで処理が落ちても、--due が見つけて結末を書く。"""
+        a = self.a
+        held = getattr(a, "hand", None)   # 頼み直し（--take --ask）なら、件の在った順番待ちの会社のログにも書く（その会社の待ち受けが見る）
+        return startrows.begin({
+            "id": self.ask_id, "at": self.ports.now(), **self.links, "from": self.origin,
+            "to": {"company": self.company["name"], "name": a.task, "role": self.role, "branch": a.branch, "path": None, "pane": None},
+            "file": path, "title": self.title}, self.repo.source,
+            [self.inbox, deptattrs.Attrs.of(self.boss).boss_inbox, wakequeue.inbox_of(held.item) if held else None])
+
+    def _log_new(self, begun: LogRow, rc: int, said: io.StringIO) -> tuple[str | None, typing.Literal["sent", "failed"]]:
+        """立てた部署の作業場を引き、届いたか（sent か failed）を決めてタスクの行（begun の「した」の行）と goal_link をログに書く。(作業場のパス, 届いたかの語)。"""
+        ports, ask_id = self.ports, self.ask_id
+        place = startrows.place_of(ports.git, self.repo.source, self.a.branch)
         attrs = ports.attrs(place) if place else deptattrs.NONE
         # 届いたか（sent）は、部署の属性 company.ask がこのタスクかだけで決める。立てる道が、届いたときだけ残す（deptstart の start）。終了の値
         # rc では決めない: 起動が確認の画面で止まった部署は、rc は 1 でもタスクを持ち、人が答えれば始める。会話の id が無いまま届いたとき
         # （確認で止まったなど）と届かなかったときは、立てる道の訳を detail に残す
         status: typing.Literal["sent", "failed"] = "sent" if attrs.ask == ask_id else "failed"
-        queues.log_ask(self.inbox, deptattrs.Attrs.of(self.boss).boss_inbox, {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
-                            "detail": None if status == "sent" and attrs.session else (why_not(said.getvalue()) or f"rc={rc}"),
-                            **self.links, "from": self.origin,
-                            "to": {"company": self.company["name"], "name": a.task, "role": self.role, "branch": a.branch,
-                                   "path": place, "pane": None}, "file": path, "title": self.title})
+        startrows.end(begun, {"at": ports.now(), "status": status, "to": {"path": place},
+                              "detail": None if status == "sent" and attrs.session else (why_not(said.getvalue()) or f"rc={rc}")})
         queues.log_goal_link(self.goal, ask_id, self.name, ports)
         return place, status
 

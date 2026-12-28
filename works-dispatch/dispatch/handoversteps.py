@@ -144,7 +144,7 @@ class Steps:
         hid, heir = self.begun.id, self.heir
         if task not in ho.logged(records, ho.INHERITED, hid):
             to: RowParty = {"company": self.company.name, "name": heir.name, "path": heir.path}
-            queues.log_each([boss_inbox, self.company.inbox], ho.inherited(task, to, hid, self.ports.now()))
+            deliver.log_each([boss_inbox, self.company.inbox], ho.inherited(task, to, hid, self.ports.now()))
 
     def _inherit_attrs(self, parked: Sequence[Parked], records: Sequence[LogRow]) -> list[str]:
         """手順 1。後継の属性に、前の名前と継いだ物と（まだ継いでいなければ）保留のタスクを書く。出す行の並び。"""

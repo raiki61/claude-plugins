@@ -11,7 +11,7 @@ import typing
 
 # 行の種類（意味と、指すタスク番号のフィールドは logrow.KINDS）
 RowKind = typing.Literal[
-    "ask", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver", "note", "say", "told", "waiting", "resumed",
+    "ask", "starting", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver", "note", "say", "told", "waiting", "resumed",
     "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss", "remind",
     "reminded", "remind-done", "settled", "goal", "goal_update", "goal_link", "area", "area_link", "inherited", "handover", "claim"]
 

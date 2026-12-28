@@ -1,5 +1,5 @@
 """受信箱と台帳の読み書きの部品: タスク番号の作り方（new_id）・本文の指紋（digest）・受信箱に本文を置く（put）・台帳（log.jsonl）に
-1 行足す（log）・台帳の行を読む（records）・待ち受けの動きの行を読む（watch_records）と、外の依頼元（Claude Code の会話を持たない依頼元）の名前の決まり（outside_name・is_outside）。
+1 行足す（log・log_each）・台帳の行を読む（records。1 つのタスクの行だけなら rows_about）・待ち受けの動きの行を読む（watch_records）と、外の依頼元（Claude Code の会話を持たない依頼元）の名前の決まり（outside_name・is_outside）。
 
 受信箱の場所（inbox_of。taskcore/logs.py）と台帳の行から射影を作る決まり（taskcore/ledger.py）は芯が持ち、ここは読み書きだけを持つ。部署の属性・
 herdr・Claude Code の会話を知らない。打つ側（部署の会話・API・MCP・Claude Code の外のエージェントが打つ CLI）と、受けて動かす側
@@ -19,12 +19,12 @@ import uuid
 
 from kit import filex
 from taskcore.claim import NAME
-from taskcore.logs import LOG, WATCH_KINDS, WATCH_LOG
+from taskcore.logs import LOG, WATCH_KINDS, WATCH_LOG, merge
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
     from taskcore.logs import InboxDir
-    from collections.abc import Collection
+    from collections.abc import Collection, Iterable
     from taskcore.viewtypes import LogRow, WatchRow
 
 # 行の直下の via: 外の口（API・stdio の MCP・Claude Code の外のエージェントが打つ CLI）から来た行の入口。CLI を会話から打った行には無い
@@ -83,6 +83,19 @@ def records(inbox: InboxDir, kinds: Collection[str] | None = None) -> list[LogRo
             return any(m in line for m in marks)
     rows = typing.cast("list[LogRow]", filex.read_rows(os.path.join(inbox, LOG), want=want))   # JSON の物なのは filex が確かめた。中身は読む側が確かめる（LogRow）
     return [r for r in rows if (r.get("kind") in kinds if kinds is not None else r.get("kind") not in WATCH_KINDS)]
+
+
+def log_each(inboxes: Iterable[InboxDir | None], record: LogRow) -> None:
+    """在る受信箱のそれぞれのログに 1 行ずつ足す（同じ受信箱には 1 行だけ）。"""
+    for inbox in dict.fromkeys(x for x in inboxes if x and os.path.isdir(x)):
+        log(inbox, record)
+
+
+def rows_about(inboxes: Iterable[InboxDir | None], ask_id: AskId) -> list[LogRow]:
+    """受信箱のログの行のうち、タスク番号 ask_id の字が在る物だけを時刻の順に（ほかの行は JSON に直さないので、全部を読むより速い）。"""
+    mark = ask_id.encode()
+    return merge(*(typing.cast("list[LogRow]", filex.read_rows(os.path.join(x, LOG), want=lambda line: mark in line))
+                   for x in dict.fromkeys(inboxes) if x))
 
 
 def watch_records(inbox: InboxDir) -> list[WatchRow]:

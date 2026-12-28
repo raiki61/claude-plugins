@@ -729,7 +729,7 @@ class Park(unittest.TestCase):
                                               "boss": "段取り", "boss-session": "s-desk", "boss-account": "a1",
                                               "boss-pane": "P0", "boss-inbox": self.inbox}, self.g)
         os.makedirs(self.inbox, exist_ok=True)
-        deliver.log(self.inbox, {"id": AskId("c1"), "kind": "ask", "at": 1.0, "status": "sent", "title": "持ち主に問う",
+        deliver.log(self.inbox, {"id": AskId("c1"), "kind": "ask", "at": 0.0, "status": "sent", "title": "持ち主に問う",
                                  "from": {"name": "段取り", "session": SessionId("s-desk")}, "to": {"name": "社長室", "session": SessionId("s-a")}})
         self.ports = FakePorts([], git=self.g)
         self.ports.term = CompanyHerdr(self.src, self.g)

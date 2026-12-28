@@ -77,8 +77,14 @@ class LedgerMachine(RuleBasedStateMachine):
     def ask_row(self, i: AskId, dept: str, status: AskStatus, sender: str = "窓口") -> LogRow:
         return {"id": i, "kind": "ask", "status": status, "from": party(sender), "to": party(dept, "path"), "title": f"題 {i}", "file": None}
 
+    def begin(self, logs: Logs, i: AskId, dept: str, status: AskStatus) -> None:
+        """新しい部署を立てて渡すときの、立てる前の行。順番待ちに積むだけなら書かない。"""
+        if status != "queued":
+            self.add(logs, {"id": i, "kind": "starting", "to": party(dept, "path")})
+
     def new_task(self, logs: Logs, dept: str, status: AskStatus, sender: str = "窓口", cause: AskId | None = None) -> AskId:
         i = self.number()
+        self.begin(logs, i, dept, status)
         self.add(logs, {**self.ask_row(i, dept, status, sender), "cause": cause})
         self.state[i] = {"sent": "working", "queued": "queued", "failed": "failed"}[status]
         self.holder[i], self.parent[i], self.follows[i] = dept, (cause, cause and "cause"), []
@@ -113,6 +119,7 @@ class LedgerMachine(RuleBasedStateMachine):
         """--take --ask: 順番待ちのタスクを、同じ番号のままほかの部署に頼み直す。断られたら元の順番待ちに戻る。頼み直しの行だけを書いて
         落ちても、受ける部署は頼み直した先の 1 つ。"""
         i = self.pick(pick, "queued")
+        self.begin(logs, i, dept, status)
         self.add(logs, self.ask_row(i, dept, status))
         if status == "failed":
             return
@@ -174,7 +181,7 @@ class LedgerMachine(RuleBasedStateMachine):
         self.state[i] = "dropped"
 
     @precondition(lambda self: self.among("done", "dropped"))
-    @rule(logs=LOGS, pick=PICK, kind=st.sampled_from(["waiting", "resumed", "handed", "inherited", "note", "ask", "withdrawn", "deliver"]))
+    @rule(logs=LOGS, pick=PICK, kind=st.sampled_from(["waiting", "resumed", "handed", "inherited", "note", "ask", "starting", "withdrawn", "deliver"]))
     def late_row(self, logs: Logs, pick: int, kind: RowKind) -> None:
         """閉じたタスクに遅れて届いた行。状態は戻らない。"""
         i = self.pick(pick, "done", "dropped")
@@ -195,6 +202,14 @@ class LedgerMachine(RuleBasedStateMachine):
         for i in self.among(*OPEN):
             assert ledger.received_at(rows, i) == f"/会社/{self.holder[i]}"
             assert tasks[i]["to"]["name"] == self.holder[i]
+
+    @invariant()
+    def one_task_read_alone_is_in_the_same_state(self) -> None:
+        """1 つのタスクだけを読む口（写しを作り直す側が使う）も、全部を組む射影と同じ状態を言う。"""
+        rows = self.rows()
+        for i, state in self.state.items():
+            now = ledger.standing(rows, i)
+            assert now is not None and now.state == state
 
     @invariant()
     def a_closed_task_stays_closed(self) -> None:

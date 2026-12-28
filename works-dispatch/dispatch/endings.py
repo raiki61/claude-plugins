@@ -15,9 +15,9 @@ import askedwork
 import deptattrs
 import gitx
 import leftovers
-import queues
 import relays
 import roster
+import taskmarks
 import wakenames
 import wakequeue
 import wakestate
@@ -30,13 +30,6 @@ if typing.TYPE_CHECKING:
     from collections.abc import Mapping
     from taskcore.viewtypes import LogRow
     from wiring import Ports
-
-
-# 人の回答待ちの印（部署の属性）。値はタスク番号と訳。A2A の input-required（人の入力が要って止まっているタスク）に当たる
-WAITING, WAITING_WHY = deliver.WAITING, deliver.WAITING_WHY
-
-
-PARKED, parked_of = deliver.PARKED, deliver.parked_of   # 保留にしたタスク（--wait <訳> --park）
 
 
 def wait_for_input(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
@@ -64,10 +57,9 @@ def _wait_refused(attrs: deptattrs.Attrs, why: str, cwd: str) -> str | None:
 def _wait(attrs: deptattrs.Attrs, why: str, ports: Ports, cwd: str) -> int:
     """今のタスクに回答待ちの印を付け、ログにも残す。終了の値を返す。"""
     ask = attrs.ask
-    if not _write_marks(cwd, {WAITING: ask, WAITING_WHY: why}, ports, "回答待ちの印"):
+    if not _record_waiting(attrs, {"id": ask, "kind": "waiting", "at": ports.now(), "why": why,
+                                   "from": {"name": attrs.name, "session": attrs.session, "place": cwd}}, ports, cwd):
         return 1
-    _log_waiting(attrs, {"id": ask, "kind": "waiting", "at": ports.now(), "why": why,
-                         "from": {"name": attrs.name, "session": attrs.session, "place": cwd}}, ports, cwd)
     print(f"タスク番号 {ask} を回答待ちにした（{why}）。止まる前のフックは結果報告を促さない。人がこの会話に打つと印が外れる。"
           "答えが出たら --deliver で返す（答えを待つ間にこの部署の順番待ちにタスクが来たら、待ち受けがこのタスクを --park と同じに保留にして"
           f"次を渡す。保留の答えは --deliver <要約> --for {ask} で返す）")
@@ -79,15 +71,14 @@ def _park(attrs: deptattrs.Attrs, why: str, ports: Ports, cwd: str) -> int:
     書かない（タスクはログで回答待ちのまま閉じず、--todo にも残る）。答えは --deliver --for <タスク番号> で返す。終了の値を返す。"""
     ask = attrs.ask
     try:
-        marks, entry = deliver.park_marks(attrs, why, ports.now())
+        deliver.parked_of(attrs, strict=True)
     except gitx.AttrError as e:
         print(f"止めた: {e}")
         return 2
-    if not _write_marks(cwd, marks, ports, "回答待ちの印"):
+    if not _record_waiting(attrs, deliver.park_record(attrs, cwd, why, ports.now()), ports, cwd):
         return 1
-    _log_waiting(attrs, deliver.park_record(attrs, cwd, why, ports.now()), ports, cwd)
     print(f"タスク番号 {ask} を回答待ちのまま保留にした（{why}）。今のタスクは空いたので、順番待ちの次のタスクをターンの終わりに待ち受けが渡す。"
-          f"タスク番号 {ask} はログで回答待ちのまま閉じない。答えが出たら --deliver <要約> --for {ask} で依頼元 {entry['boss'] or '-'} へ返す")
+          f"タスク番号 {ask} はログで回答待ちのまま閉じない。答えが出たら --deliver <要約> --for {ask} で依頼元 {attrs.boss or '-'} へ返す")
     return 0
 
 
@@ -103,10 +94,17 @@ def _write_marks(cwd: str, marks: Mapping[str, str | None], ports: Ports, what: 
     return True
 
 
-def _log_waiting(attrs: deptattrs.Attrs, row: LogRow, ports: Ports, cwd: str) -> None:
-    """回答待ちの行 row を、打った場所の会社と依頼元のログに残す（タスクの状態をログから読めるように。印は git の属性で、ログの射影からは
-    見えない。docs/ledger.md）。"""
-    queues.log_each([deliver.inbox_at(cwd, ports.git), attrs.boss_inbox], row)
+def _record_waiting(attrs: deptattrs.Attrs, row: LogRow, ports: Ports, cwd: str) -> bool:
+    """回答待ちの行 row を、打った場所の会社と依頼元のログに書き、部署の印をログに合わせる。印まで書けたかを返す。書けなければ、その行を出す。"""
+    here = taskmarks.Receiver.at(cwd, ports.git)
+    assert here is not None   # 部署の属性が在る場所は git の作業場
+    try:
+        with here.lock():
+            here.record(row, [attrs.boss_inbox])
+    except (gitx.GitError, OSError) as e:
+        print(f"タスク番号 {attrs.ask} を回答待ちとログに書いたが、部署の印を書けなかった（{e}）。{taskmarks.LATER}")
+        return False
+    return True
 
 
 def rest_here(a: argparse.Namespace, ports: Ports, cwd: str) -> int:

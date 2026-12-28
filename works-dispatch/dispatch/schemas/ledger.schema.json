@@ -9,7 +9,7 @@
         "type": "object",
         "required": ["kind"],
         "properties": {
-          "kind": {"type": "string", "enum": ["ask", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver",
+          "kind": {"type": "string", "enum": ["ask", "starting", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver",
                                               "note", "say", "told", "waiting", "resumed", "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss",
                                               "remind", "reminded", "remind-done", "goal", "goal_update", "goal_link", "area", "area_link", "inherited", "handover",
                                               "settled", "claim"]},

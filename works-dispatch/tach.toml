@@ -541,6 +541,15 @@ depends_on = ["kit", "nodes.landqueue", "nodes.provision", "nodes.tools"]
 path = "queuerun"
 depends_on = ["gitx", "kit", "landorder", "nodes.landqueue"]
 
+# 正本のログに合わせて、写し（部署の属性・順番待ちの件）と「した」の行を作り直す部品（docs/ledger.md の「正本を先に書き、写しは作り直す」）
+[[modules]]
+path = "startrows"
+depends_on = ["deptattrs", "kit", "nodes.deliver", "taskcore", "wakequeue"]
+
+[[modules]]
+path = "taskmarks"
+depends_on = ["deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "startrows", "taskcore", "wakemark", "wakequeue"]
+
 [[modules]]
 path = "queues"
 depends_on = ["deptattrs", "nodes.deliver", "ports", "roster", "taskcore", "todo", "wakequeue"]
@@ -579,7 +588,7 @@ depends_on = ["askedwork", "deptattrs", "ghx", "gitx", "kit", "nodes.deliver", "
 
 [[modules]]
 path = "endings"
-depends_on = ["askedwork", "deptattrs", "gitx", "kit", "leftovers", "nodes.deliver", "nodes.provision", "queues", "relays", "roster",
+depends_on = ["askedwork", "deptattrs", "gitx", "kit", "leftovers", "nodes.deliver", "nodes.provision", "relays", "roster", "taskmarks",
     "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
@@ -630,7 +639,7 @@ depends_on = ["config", "deptattrs", "gitx", "nodes.accounts", "nodes.deliver", 
 [[modules]]
 path = "wake_handoff"
 depends_on = ["config", "deptattrs", "kit", "gitx", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue",
-    "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleshape", "taskclaim", "wake_move", "wakenames",
+    "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleshape", "taskclaim", "taskmarks", "wake_move", "wakenames",
     "wakequeue", "wakestate"]
 
 [[modules]]
@@ -655,7 +664,7 @@ depends_on = ["deliver_target", "deptattrs", "gitx", "nodes.deliver"]
 
 [[modules]]
 path = "asknew"
-depends_on = ["config", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "queues", "rounds", "taskclaim"]
+depends_on = ["config", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "queues", "rounds", "startrows", "taskclaim", "wakequeue"]
 
 [[modules]]
 path = "askqueue"
@@ -699,13 +708,13 @@ depends_on = ["deliver_target", "deptattrs", "ghx", "gitx", "landtidy", "nodes.b
 
 [[modules]]
 path = "askflow"
-depends_on = ["askboss", "asknew", "askqueue", "autodesk", "convos", "deliver_front", "deliver_target", "deptattrs", "endings", "gitx", "inboxio", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "ports", "queues", "relays", "roster", "shaperole", "wakequeue", "wakestate", "windows"]
+depends_on = ["askboss", "asknew", "askqueue", "autodesk", "convos", "deliver_front", "deliver_target", "deptattrs", "gitx", "inboxio", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "ports", "queues", "relays", "roster", "shaperole", "taskmarks", "wakequeue", "wakestate", "windows"]
 
 # 段 11
 # orders から分けた、順番待ちのタスクを扱うコマンド（--take・--withdraw・--first。--take --ask が askflow.ask を呼ぶので askflow の上。タスク a1e13d）
 [[modules]]
 path = "queuecmds"
-depends_on = ["deliver_front", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.provision", "nodes.wake", "askflow", "ports", "queues", "roster", "taskclaim", "taskcore", "wakemark", "wakequeue", "installed"]
+depends_on = ["deliver_front", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.wake", "askflow", "ports", "queues", "roster", "taskclaim", "taskcore", "taskmarks", "wakemark", "wakequeue", "installed"]
 
 [[modules]]
 path = "movelaunch"
@@ -742,7 +751,7 @@ depends_on = ["convos", "deliver_target", "gitx", "inboxio", "installed", "kit",
 # 待つと決めた会話で待つ段（wake_hook から分けた。部署でない場所の会話が、待つための部品を読まずに終わる。タスク a54539）
 [[modules]]
 path = "wake_wait"
-depends_on = ["deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.wake", "placeattrs", "role_hook", "roleseat", "wake_check", "wake_handoff", "wake_room", "wake_warm", "wakemark", "wakenames", "wakestate"]
+depends_on = ["deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.wake", "placeattrs", "role_hook", "roleseat", "taskmarks", "wake_check", "wake_handoff", "wake_room", "wake_warm", "wakemark", "wakenames", "wakestate"]
 
 [[modules]]
 path = "wake_hook"
@@ -774,7 +783,7 @@ depends_on = ["deliver_target", "deptattrs", "gitx", "nodes.landcheck", "nodes.l
 [[modules]]
 path = "starts"
 depends_on = ["autoask", "deliver_target", "kit", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "ports", "reminds",
-    "roleload", "roster", "shaperole"]
+    "roleload", "roster", "shaperole", "startrows", "taskmarks"]
 
 # delivers から分けた 2 本（長さの目安。タスク a1e13d）。delivers が読むので 1 段下に置いた
 [[modules]]
@@ -783,7 +792,7 @@ depends_on = ["askboss", "deptattrs", "gitx", "nodes.deliver", "taskcore", "todo
 
 [[modules]]
 path = "deliver_close"
-depends_on = ["config", "deliver_front", "deptattrs", "endings", "gitx", "kit", "landafter", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree"]
+depends_on = ["config", "deliver_front", "deptattrs", "gitx", "kit", "landafter", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "taskmarks"]
 
 # 段 13
 [[modules]]
@@ -793,8 +802,8 @@ depends_on = ["convos", "deliver_target", "gitx", "movehold", "movelaunch", "mov
 
 [[modules]]
 path = "treeasks"
-depends_on = ["cleankeep", "deliver_legacy", "deliver_target", "deptattrs", "health", "nodes.deliver", "nodes.role", "nodes.tree",
-    "ports", "rolelaunch", "roleload", "shaperole", "taskcore", "unstick", "wakequeue", "wakestate"]
+depends_on = ["cleankeep", "deliver_legacy", "deliver_target", "deptattrs", "gitx", "health", "nodes.deliver", "nodes.role", "nodes.tree",
+    "ports", "rolelaunch", "roleload", "shaperole", "taskcore", "taskmarks", "unstick", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "aftercalls"
@@ -819,7 +828,7 @@ depends_on = ["config", "convos", "deliver_close", "deliver_target", "deptattrs"
 # 同じ段の deliver_reach（依頼元への届け方。delivers から分けた）を読む
 [[modules]]
 path = "delivers"
-depends_on = ["askboss", "config", "deliver_close", "deliver_find", "deliver_front", "deliver_reach", "deptattrs", "endings", "gitx",
+depends_on = ["askboss", "config", "deliver_close", "deliver_find", "deliver_front", "deliver_reach", "deptattrs", "gitx",
     "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "prcheck", "relays", "says", "shaperole",
     "todo"]
 

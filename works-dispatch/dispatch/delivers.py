@@ -25,7 +25,6 @@ import typing
 
 import config
 import deptattrs
-import endings
 import gitx
 import installed
 import askboss
@@ -106,14 +105,14 @@ def _pick_task(d: _Delivery) -> int | None:
     タスクが無いか、もう結果報告したタスクなら止め、返すタスクへのまだ渡っていない足しが在れば渡して止める（says.hand_untold）。止めるなら終了の値。"""
     attrs = d.attrs
     for_ask = getattr(d.a, "for_ask", None)
-    shelved = next((p for p in endings.parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
+    shelved = next((p for p in deliver.parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
     if shelved:
         # 保留にしたタスク（--wait --park）へ返す: タスクと依頼元を保留の件の物に替える（今受けているタスクは閉じない）
         d.returned = deliver_close.Returned(attrs.over({"ask": shelved["id"], **{k: shelved.get(k) for k in askboss.BOSS_KEYS}}), for_ask, shelved)
     elif for_ask:
         return _pick_for(d, for_ask)
-    elif not attrs.ask and endings.parked_of(attrs):
-        print("止めた: 今受けているタスクが無い。保留にしたタスク（" + "、".join(p["id"] for p in endings.parked_of(attrs))
+    elif not attrs.ask and deliver.parked_of(attrs):
+        print("止めた: 今受けているタスクが無い。保留にしたタスク（" + "、".join(p["id"] for p in deliver.parked_of(attrs))
               + "）へ返すなら、その番号を --for に渡す")
         return 2
     elif getattr(d.a, "again", False) and attrs.delivered != attrs.ask:
@@ -376,7 +375,7 @@ def _close_out(d: _Delivery, status: DeliverStatus, said: list[str]) -> int:
     notes += deliver_close.sent_to(dept, d.reach.inbox)
     delivered = status in ("sent", deliver_close.POSTED, deliver_close.OUTSIDE)
     if delivered:
-        notes += deliver_close.closed_marks(dept, d.returned)
+        notes += deliver_close.closed_marks(dept, d.reach.inbox)
     if dept.common:
         notes += deliver_close.follow_main(gitx.root_of(dept.common), d.settings, d.attrs.role, dept.ports.git)
     if status == deliver_close.POSTED:

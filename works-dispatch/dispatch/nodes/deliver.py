@@ -43,7 +43,7 @@ import gitx
 from deliver_front import (  # noqa: F401  要約の項目の書式は deliver_front.py へ分けた。呼ぶ側のため名前を読み直して出す
     BRANCH_ITEM, CONCLUSION_ITEM, CONCLUSION_LINES, DEFAULT_ITEMS, ENGLISH, FENCE, ITEM_ALIASES, OPEN, PREAMBLE, REVIEW, TIGHT, URL,
     URL_ITEMS, canon, check, parse, required_items, summary_text, unsure_problems)
-from inboxio import digest, log, new_id, put, records  # noqa: F401  inboxio.py へ分けた名前を、呼ぶ側のため読み直して出す
+from inboxio import digest, log, log_each, new_id, put, records, rows_about  # noqa: F401  inboxio.py へ分けた名前を、呼ぶ側のため読み直して出す
 from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, open_asks  # noqa: F401  芯へ移した名前を、呼ぶ側のため読み直して出す
 from taskcore.questions import OWNER_KEYS  # noqa: F401
 
@@ -125,7 +125,8 @@ def place_inboxes(common: str | None, attrs: deptattrs.Attrs) -> list[InboxDir]:
     return list(dict.fromkeys(got))
 
 
-WAITING, WAITING_WHY = "waiting", "waiting-why"   # 人の回答待ちの印（--wait）。値はタスク番号と訳
+# 人の回答待ちの印（--wait。部署の属性）。値はタスク番号と訳。A2A の input-required（人の入力が要って止まっているタスク）に当たる
+WAITING, WAITING_WHY = "waiting", "waiting-why"
 
 
 def park_marks(attrs: deptattrs.Attrs, why: str, at: float) -> tuple[dict[str, str | None], Parked]:
