@@ -21,7 +21,7 @@ from nodes import keys, provision
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
-    from taskcore.ids import PaneId
+    from taskcore.ids import PaneId, SessionId
     from collections.abc import Callable, Iterable, Mapping
     from porttypes import Term
     from wakestate import Turn
@@ -58,6 +58,13 @@ def _own_window(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> PaneId
     return talk_window(turn.got["cwd"], hands.h, [hands.me()], jobs)
 
 
+def _free(pane: PaneId, hands: keys.Hands, session: SessionId | None) -> bool:
+    """窓 pane の会話 session の手が空いているか。herdr の状態が idle・done か、working でも Claude Code 自身の一覧がターンは終わったと言う
+    （chat.turn_over。herdr の working は画面の見立てなので、ターンが終わった後も出続けることがある）。"""
+    status = hands.h.agent(pane).get("agent_status")
+    return status in IDLE or status == "working" and chat.turn_over(hands.listed, session)
+
+
 def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[PaneId, bool] | Refused:
     """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか)、打てないなら訳。
     入力フィールドに機械が打って残った字（wakenames.own_typed）は人の打ちかけと見ない。/clear なら Enter で送り直し（left）、
@@ -68,7 +75,7 @@ def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[
         pane = _own_window(turn, attrs, hands)
         if pane is None:
             return Refused("この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）")
-        if h.agent(pane).get("agent_status") not in IDLE:
+        if not _free(pane, hands, turn.got["session"]):
             return Refused("会話がまだ動いている")   # ほかの止まる前のフックがターンを続けさせたなど
         box = chat.typed(h.read(pane, 40, ansi=True))
         own = wakenames.own_typed(box, attrs, turn.got["session"])
@@ -124,11 +131,11 @@ def still_since(path: str | None) -> Callable[[], bool] | None:
     return lambda: not wakestate.turned(path, start)[0]
 
 
-def _idle_or_why(pane: PaneId, hands: keys.Hands) -> str | None:
+def _idle_or_why(pane: PaneId, hands: keys.Hands, session: SessionId | None) -> str | None:
     """Stop の直後は herdr の会話の状態がまだ動いているのままのことがあるので、手が空くのを IDLE_LOOKS 回まで見直す。空かなければ訳。"""
     assert hands.pause is not None   # compact_now が paced で埋めた束を渡す
     for n in range(IDLE_LOOKS):
-        if hands.h.agent(pane).get("agent_status") in IDLE:
+        if _free(pane, hands, session):
             return None
         if n == IDLE_LOOKS - 1:
             return "会話がまだ動いている"
@@ -157,7 +164,7 @@ def _compact_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands, still: 
             assert still is not None   # 裏の処理が残るのに still が無い回は、compact_now が先に返す
             if not still():
                 return Refused(MOVED)
-        reason = None if busy else _idle_or_why(pane, hands)
+        reason = None if busy else _idle_or_why(pane, hands, turn.got["session"])
         if reason:
             return Refused(reason)
         why = _box_or_why(pane, h)

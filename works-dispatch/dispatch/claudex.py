@@ -23,7 +23,7 @@ from claudex_screen import input_box, typed  # noqa: F401
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import JobId, SessionId, TalkId
-    from collections.abc import Container, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from kit.cmdrun import Runner
     from porttypes import Session, Sessions, TalkState, TalkStatus
     from talktypes import PluginEntry, PluginRecord
@@ -133,6 +133,9 @@ KNOWN_STATE: tuple[TalkState | None, ...] = (*RUNNING, *FINISHED, None)
 # 会話が status=waiting・waitingFor=permission prompt・state=blocked なのを見た）。waiting の会話の窓に字を打つと、確かめの画面が受ける
 MID_TURN: tuple[TalkStatus, ...] = ("busy", "waiting")
 WAITING: typing.Final = "waiting"
+# status のうち、ターンを終えて裏の処理も残していない物。止まる前のフック（Stop）が走る間と、裏の処理を残してターンを終えた間は busy のまま
+# （docs/observed.md の 2026-12-28）
+RESTED: typing.Final = "idle"
 
 
 def finished(item: Session) -> bool:
@@ -316,6 +319,17 @@ def same_talk(entry: Session, ids: Iterable[str | None]) -> bool:
     （同じ名前の別の会話と、止めて終わりかけの同じ会話を取り違えない）。"""
     found = {x for x in ids if x}
     return bool(found) and (entry.get("sessionId") in found or entry.get("id") in found)
+
+
+def turn_over(listed: Callable[[], Iterable[Session]], session: SessionId | None) -> bool:
+    """会話 session がターンを終えて裏の処理も残していないと、Claude Code 自身の一覧（listed。sessions を呼ぶ口）が言うか（status が RESTED）。
+    端末の口の会話の状態（herdr の agent_status）は、画面の字からの見立てで、ターンが終わった後も working と出続けることがある。working を
+    ターンの途中と読んで手を止める所は、これで突き合わせる（2026-12-23 に my_notes の部署「業務改革」が、画面の裏の処理の数え違いで
+    4 時間 working と出て、移しも次のタスクも止まった。タスク d87ac6）。一覧を読めない・その会話が無ければ偽。"""
+    try:
+        return any(same_talk(x, (session,)) and x.get("status") == RESTED for x in listed())
+    except (ClaudeError, OSError):
+        return False
 
 
 def latest(items: Iterable[Session], session_id: SessionId | None, ancestors: Container[int | None] = ()) -> Session | None:

@@ -97,13 +97,11 @@ def _book(command: Command, target: movestop.Target, chosen: str) -> str:
 
 
 def relaunch(command: Command, survey: Survey, target: movestop.Target, order: Order) -> int:
-    """前の会話を止めて、order のアカウントで起動し直し、ログに kind moved で残す。終了の値。"""
-    a, ports, attrs, old, chosen = command.a, command.ports, target.attrs, target.old, order.chosen
+    """前の会話を止めて、order のアカウントで起動し直し、ログに kind moved で残す（_log_moved）。終了の値。"""
+    a, ports, old, chosen = command.a, command.ports, target.old, order.chosen
     rc, said = (_move_desk if target.head else _move_dept)(command, survey, target, order)
     inbox = target.inbox(ports)
-    deliver.log(inbox, {"kind": "moved", "at": ports.now(), "name": attrs.name, "path": target.dept["path"], "from": old,
-                        "to": chosen, "why": order.why, "status": "done" if rc == 0 else "failed",
-                        "detail": "。".join(x for x in (order.early_why, said) if x) or None})
+    _log_moved(command, target, order, rc, "。".join(x for x in (order.early_why, said) if x) or None)
     if order.why == movetext.EARLY and rc not in (0, NOT_NOW):
         # 移せなかった先を覚え、同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に移せなかった先も覚えたまま足す
         # （1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、持ち主か窓口が名指し直せば外れる
@@ -118,6 +116,22 @@ def relaunch(command: Command, survey: Survey, target: movestop.Target, order: O
                                     + ("起動し直した" if rc == 0 else "起動し直せなかった") + (f"（{said}）" if said else "")]
                      + ([told] if told else [])))
     return rc
+
+
+def _log_moved(command: Command, target: movestop.Target, order: Order, rc: int, detail: str | None) -> None:
+    """起動し直した・起動し直せなかったことを、ログに kind moved で残す。待ち受けの --if-changed が今は起動し直さない（NOT_NOW）で終わった
+    ときは、同じ訳を 1 度だけ残す。待ち受けは予約の在る間、数秒ごとに試し直すので、訳が替わらない間は残した行が今の形を言い続けている
+    （2026-12-23 に my_notes で同じ行が 1,515 行並んだ。タスク d87ac6）。残した訳は、移さなかった訳（skipped）と同じ属性 company.move-skipped に
+    書き、外れ方も同じ（起動し直すか、移す訳が無くなると外れる）。人が打った --move は、打った回ごとに残す。"""
+    attrs, old, ports = target.attrs, target.old, command.ports
+    retried = command.a.if_changed and rc == NOT_NOW
+    seen = f"{old}/{order.chosen}/{detail}"
+    if retried and attrs.move_skipped == seen:
+        return
+    deliver.log(target.inbox(ports), {"kind": "moved", "at": ports.now(), "name": attrs.name, "path": target.dept["path"], "from": old,
+                                      "to": order.chosen, "why": order.why, "status": "done" if rc == 0 else "failed", "detail": detail})
+    if retried:
+        target.mark({wakenames.MOVE_SKIPPED: seen}, ports)
 
 
 def _tell(inbox: InboxDir, target: movestop.Target, chosen: str, said: str, ports: Ports) -> str:

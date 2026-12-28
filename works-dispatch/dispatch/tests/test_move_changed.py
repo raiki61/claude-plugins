@@ -18,6 +18,7 @@ from .typed import given
 from .typed import role as role_of
 
 if typing.TYPE_CHECKING:
+    from porttypes import AgentStatus
     from vendor.multi_account_lib.usage import Snapshot
 
 
@@ -255,6 +256,24 @@ class MoveIfChanged(MoveWorld):
         """会社の形と同じ起動の設定（モデル opus）で、アカウント a1 で起動した部署。"""
         self.changed_world(rolelaunch.launch_key(role_of("調べ役", model="opus")))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+
+    def test_the_retries_of_a_reserved_move_log_the_same_reason_once(self) -> None:
+        # 予約の在る間、待ち受けは --if-changed で数秒ごとに試し直す。今は止めない訳が同じ間は行を重ねず、訳が替われば足し、移れば残す
+        # （2026-12-23 に my_notes のログに同じ行が 1,515 行並んだ。タスク d87ac6）
+        self.on_opus()
+        provision.mark(self.place, self.src, {wakenames.MOVE_TO: "a2"}, self.g)
+        said: tuple[AgentStatus, ...] = ("working", "blocked")
+        for status in said:
+            self.window_says(status)
+            for _ in range(3):
+                self.assertIn("ターンの途中", self.type_move(movelaunch.NOT_NOW, "--if-changed"))   # 試し直しと、その出力は続く
+        self.window_says("idle")
+        with self.starts() as seen:
+            self.type_move(0, "--if-changed")
+        rows = self.logged("moved")
+        self.assertEqual([(r["to"], r["status"]) for r in rows], [("a2", "failed"), ("a2", "failed"), ("a2", "done")])
+        self.assertEqual([s in given(r["detail"]) for s, r in zip(said, rows, strict=False)], [True, True])
+        self.assertNotIn(wakenames.MOVE_SKIPPED, seen[0]["attrs"])   # 移れば覚えた訳も外れ、次の移しの訳はまた残る
 
     def test_a_same_account_move_stopped_mid_turn_is_kept_and_the_break_starts_again_on_it(self) -> None:
         # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、タスク番号 c149fa）。印を残し、

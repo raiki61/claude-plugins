@@ -32,6 +32,7 @@ import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, keys, provision, role, wake
+from ports import chat
 from .portstubs import swap
 from . import scratch
 from .wake_cases import ME, accounts_config, busy_reason, Window, HookBase
@@ -39,7 +40,7 @@ from .typed import given, noted, role as role_of, scratch_inbox
 
 if typing.TYPE_CHECKING:
     from typing import Any
-    from porttypes import Payload
+    from porttypes import Payload, Session
     from waketypes import Verdict, WakePlan
     from accounttypes import MoveChoice
 
@@ -311,6 +312,22 @@ class HookBreak(HookBase):
             self.assertEqual(self.checker(payload, window)(), wake.HOLD)   # 空にせず、空にできるまで待つ
             self.assertEqual(window.writes, [])
         self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
+
+    def test_a_window_shown_working_is_cleared_only_when_the_talks_own_listing_says_the_turn_is_over(self) -> None:
+        # herdr の working は画面の見立てで、ターンが終わった後も出続けることがある（2026-12-23 の my_notes の部署「業務改革」は、終わった
+        # サブエージェントを数え続けた画面の印で 4 時間 working と出て、次のタスクが渡らなかった）。Claude Code 自身の一覧と突き合わせる
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "session": "s1", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH}, self.g)
+        w = self.emptied()
+        w.status = "working"
+        cases: tuple[tuple[Session, Verdict, list[str]], ...] = (
+            ({"sessionId": SessionId("s1"), "status": "busy"}, wake.HOLD, []),   # ターンの途中か、止まる前のフックが走っている
+            ({"sessionId": SessionId("s9"), "status": "idle"}, wake.HOLD, []),   # 同じアカウントのほかの会話
+            ({"sessionId": SessionId("s1"), "status": "idle"}, ("end", None), [keys.CLEAR]))
+        for talk, verdict, writes in cases:
+            with self.subTest(talk=talk), swap(chat, "sessions", chat.sessions)(lambda *a, one=talk, **k: [one]):
+                self.assertEqual(self.checker(window=w)(), verdict)
+                self.assertEqual(w.writes, writes)
 
     def test_fresh_department_that_cannot_be_cleared_holds_the_next_ask(self) -> None:
         # 空にできない間は、前の会話のまま次のタスクを渡さない（my_notes のタスク 6f32b7 が 26 万トークンの会話のまま渡った）。

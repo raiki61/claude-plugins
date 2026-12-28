@@ -19,20 +19,22 @@ from ports import chat, chat_proc, term
 if typing.TYPE_CHECKING:
     from taskcore.ids import PaneId
     from depttypes import ClearEnd
-    from collections.abc import Callable
-    from porttypes import Term
+    from collections.abc import Callable, Sequence
+    from porttypes import Session, Term
     Record = Callable[[str], object]   # 打つ前に、打つ字を控えに書く口
 
 
 @dataclasses.dataclass(frozen=True)
 class Hands:
     """会話の窓を読んで字を打つ口の束。h は herdr の口、me は自分の会話の処理の番号を返す口（その処理が前に居る窓だけに打つ）、pause は打った字が
-    効いたかを見直す前に間を置く口、looks は見直す回数（/compact の完了）。pause と looks は、None なら打つコマンドの既定（paced）。"""
+    効いたかを見直す前に間を置く口、looks は見直す回数（/compact の完了）。pause と looks は、None なら打つコマンドの既定（paced）。
+    listed は自分の会話のアカウントの会話の一覧を読む口（窓の状態の見立てを chat.turn_over で突き合わせる）。"""
 
     h: Term = term
     me: Callable[[], int | None] = lambda: chat_proc.host()[0]
     pause: Callable[[], object] | None = None
     looks: int | None = None
+    listed: Callable[[], Sequence[Session]] = lambda: chat.sessions(None)
 
     def paced(self, seconds: float, looks: int | None = None) -> Hands:
         """pause と looks の None を、コマンドの既定（seconds 秒ごと・looks 回）で埋めた束。"""

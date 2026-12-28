@@ -355,6 +355,21 @@ class Move(MoveWorld):
             self.assertIn("ターンの途中", self.type_move(movelaunch.NOT_NOW, "--account", "a2"))
         self.assertEqual((seen, self.stopped), ([], []))
 
+    def test_a_window_shown_working_after_the_turn_ended_does_not_hold_the_move(self) -> None:
+        # herdr の working は画面の見立てで、裏の処理を残さずにターンを終えた会話にも出続けることがある（2026-12-23 の my_notes の部署「業務改革」は、
+        # 予約した移しが 4 時間止まった）。Claude Code 自身の一覧がターンは終わったと言えば移す。確かめの画面（blocked）は一覧によらず止めない
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "session": "s-dept", "account": "a1"}, self.g)
+        self.ports.term.screen = self.READY
+        self.ports.list_sessions = lambda config_dir, include_done=False: [
+            {**x, "status": "idle"} for x in self.listed_talks(config_dir, include_done)]
+        with self.starts() as seen:
+            self.window_says("blocked")
+            self.assertIn("ターンの途中", self.type_move(movelaunch.NOT_NOW, "--account", "a2"))
+            self.assertEqual((seen, self.stopped), ([], []))
+            self.window_says("working")
+            self.type_move(0, "--account", "a2")
+        self.assertEqual((len(seen), self.stopped), (1, [("c1", "d")]))
+
     def test_a_pr_talk_whose_shells_would_not_stop_is_not_replaced(self) -> None:
         # 送り直す PR の部署（stop_talk）は、裏の処理が止まらなければ訳を返し、同じ作業場に新しい会話を立てさせない。会話の id は残し、
         # 人が終わったのを確かめてから打ち直せる。止まれば（読めないだけなら注記して）続ける

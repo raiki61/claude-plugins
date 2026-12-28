@@ -135,10 +135,14 @@ class FlowStage(Steps):
         self.inbox = InboxDir(os.path.join(self.src, ".git", "company", "inbox"))
 
     def listed_talks(self, config_dir: str | None, include_done: bool = False) -> list[Session]:
-        """会話の一覧。部署の会話は、窓に 1 行が送られると動き出す（status が busy になる）。--ask は送った後にそれを見て、届いたと確かめる。"""
-        return [{"sessionId": SessionId("s-desk"), "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"},
+        """会話の一覧。部署の会話は、窓に 1 行が送られると動き出す（status が busy になる）。--ask は送った後にそれを見て、届いたと確かめる。
+        herdr の偽物が working と言う会話も busy（本物のターンの途中と同じく、2 つの見立てがそろう。食い違う形は試験が一覧を替えて作る）。"""
+        def works(pane: str) -> bool:
+            return self.ports.term.agent(pane).get("agent_status") == "working"
+        sent = any(w[0] == "prompt" and w[1] != self.desk for w in self.ports.term.writes)
+        return [{"sessionId": SessionId("s-desk"), "name": "desk", "cwd": self.src, "kind": "interactive", "status": "busy" if works(self.desk) else "idle"},
                 {"id": JobId("d"), "sessionId": SessionId("s-dept"), "name": "調べ", "cwd": self.place, "kind": "background", "state": "working",
-                 "status": "busy" if any(w[0] == "prompt" and w[1] != self.desk for w in self.ports.term.writes) else "idle"}]
+                 "status": "busy" if sent or works(self.window) else "idle"}]
 
     def main(self, cwd: str, *argv: str) -> tuple[int | None, str]:
         self.ports._cwd = cwd   # 打った場所（部署の回が会社を決める ports.cwd も、chdir した先と同じ場所）

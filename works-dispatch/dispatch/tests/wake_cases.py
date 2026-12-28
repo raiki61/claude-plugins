@@ -44,6 +44,7 @@ import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, keys, provision, role
+from ports import chat
 from . import scratch
 from .portstubs import TermStub, swap
 from .typed import company, department, given, pane
@@ -119,7 +120,7 @@ def busy_reason(cwd: str) -> str | None:
     出す側から引く（--nudge は unstick.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
     here: WakePlan = {"cwd": cwd, "root": cwd, "inbox": InboxDir(""), "place": GitDir(cwd), "names": [], "session": SessionId("s"), "owner": ME, "company": "co"}
     return wake_window.clear_now(wakestate.Turn(here, {}), Attrs.of({}),
-                                 keys.Hands(Window(cwd, status="working"), lambda: ME))
+                                 keys.Hands(Window(cwd, status="working"), lambda: ME, listed=list))
 
 
 class Window(TermStub):
@@ -185,6 +186,12 @@ class HookBase(Steps):
         quiet = swap(wake_compact, "RENT", wake_compact.RENT)(lambda scene, facts, transcript: Refused("試験では部品に聞かない"))   # 決まった数で動く
         quiet.start()
         self.addCleanup(quiet.stop)
+
+        def sessions(*a: object, **k: object) -> list[Session]:   # 会話の一覧は読めない（本物の claude を呼ばない。一覧の要る試験は差し替える）
+            raise chat.Error("試験の場には会話の一覧が無い")
+        unlisted = swap(chat, "sessions", chat.sessions)(sessions)
+        unlisted.start()
+        self.addCleanup(unlisted.stop)
 
     def seat(self, sid: str = "s1", parent: Callable[[], int] = lambda: 7, cwd: str | None = None,
              same: Callable[[str | None], bool] = lambda pid: False) -> WakePlan | None:
