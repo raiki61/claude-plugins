@@ -14,15 +14,6 @@ from review_blockers import Blocker
 from review_history import carry_summary, history, scalar_changes
 from review_rules import ASKING, QUESTION_STATUS_LABEL, RUNAWAY_ROUNDS, Ledger
 
-# 「聞く時」の分岐を外のツールが読めるように定数で持つ。**文言を直すときはここを直す**
-# ——本文に生リテラルで書くと、読む側が部分一致で写しを持ち、文言を変えた周に分岐が黙って倒れる。
-# 止める訳の人向けの文（キーは record_types.StopKey）。**読む側は --json の stop（キー）を読み、
-# 文を読まない**——文言はここで自由に直してよい。
-STOP_PREMISE = "前提不成立が確定（escalate）"
-STOP_WORK_EXHAUSTED = "答え無しに進める仕事は無い"
-STOP_ROUND_LIMIT = "暴走ガード（総ラウンドの上限）に達した"
-
-
 def bullet(s: str) -> str:
     """1 項目を `  - ` の行として組む。**役の自由文が何行でも、2 行目以降は字下げして続ける。**
 
@@ -41,32 +32,21 @@ def bullet(s: str) -> str:
     return "  - " + "\n    ".join(s.splitlines() or [""])
 
 
-class Blocked(typing.NamedTuple):
-    """収束を妨げるものが在る。`stop` は、ここで止めて人に聞く訳（None なら、止めずに直し続ける）"""
-    stop: StopKey | None
-
-
-def print_blockers(found: Sequence[Blocker], accounting: Sequence[str], rec: Round, where: RecordDir) -> Blocked | None:
-    """収束を妨げるものを並べ、人に聞く時かを言う。妨げるものが無ければ None を返す——入口が終了コードと --json の stop に出す。
-
-    止める訳が重なったら、前提不成立の確定・暴走ガード・答え無しに進める仕事が尽きた、の順に 1 つを選ぶ（前提不成立は残る仕事が
-    全部その答えに従属するので先に聞く。暴走ガードの周は帰属しない仕事が残っていても止めるので、「先に直せ」を出さない）。
+def print_blockers(found: Sequence[Blocker], accounting: Sequence[str], rec: Round, where: RecordDir) -> StopKey | None:
+    """収束を妨げるもの（在るときだけ呼ぶ）を並べ、人に聞く時かを言う。ここで止めて人に聞く訳のキーを返す（None なら、止めずに直し続ける）。
 
     並べるのは BLOCKERS_SHOWN 件まで（docs/standards/agent-output.md の決まり 1・2）。件数の見出しと、下の
     「聞く時」の数えは全件で行う——絞るのは会話に出す量だけで、判定は変えない"""
-    if not (found or accounting):
-        return None
     print(f"収束を妨げるもの {len(found) + len(accounting)} 件:")
     _print_found(found, where)
     for msg in accounting:
         print(bullet(msg))
-    stop = _stop_reason(found, rec)
-    line = _keep_going(found) if stop is None else stop.line
-    # 上限を越えた知らせは、止める訳を 1 つ選ぶ if の外で出す——前提不成立が先に選ばれた周でも落とさない
+    stop, line = _next_step(found, rec)
+    # 上限を越えた知らせは、止める訳を 1 つ選ぶ関数の外で出す——前提不成立が先に選ばれた周でも落とさない
     for told in (line, over_limit(rec)):
         if told:
             print(told)
-    return Blocked(None if stop is None else stop.key)
+    return stop
 
 
 def _print_found(found: Sequence[Blocker], where: RecordDir) -> None:
@@ -83,36 +63,29 @@ def _print_found(found: Sequence[Blocker], where: RecordDir) -> None:
                      "出した分を直して打ち直すと次が出る）"))
 
 
-class _Stop(typing.NamedTuple):
-    """止めて人に聞く訳"""
-    key: StopKey
-    line: str   # 人向けの 1 行
+def _next_step(found: Sequence[Blocker], rec: Round) -> tuple[StopKey | None, str]:
+    """止めて人に聞く訳のキー（止めないなら None）と、次にすることを言う 1 行（言うことが無ければ空）（print_blockers の一部）。
 
-
-def _stop_reason(found: Sequence[Blocker], rec: Round) -> _Stop | None:
-    """止めて人に聞く訳を選ぶ。止めないなら None（print_blockers の一部）"""
+    止める訳が重なったら、前提不成立の確定・暴走ガード・答え無しに進める仕事が尽きた、の順に 1 つを選ぶ（前提不成立は残る仕事が
+    全部その答えに従属するので先に聞く。暴走ガードの周は帰属しない仕事が残っていても止めるので、「先に直せ」を出さない）。
+    プログラムはキー（--json の stop）を読み、文を読まない——文言はここで自由に直してよい"""
     # 人に聞く時。**writer が数えるな**——聞くのが早すぎると、次の周の目が解けた問いで
     # 人を止める。遅すぎることは無い（帰属しない阻害が 0 になった瞬間に出る）。
     if any(q["kind"] == "premise" and q["status"] == "escalate" for q in rec["questions"]):
         # 「再審で」と書くな——この短絡は持ち越しを条件にしないので、問いが立った
         # その周にも発火する（手順書がそう設計している。premise だけの例外）。同じ出力に
         # 「今ラウンドに立った問い——再審は次の周」と並ぶと、読み手には矛盾にしか見えない。
-        return _Stop("premise_escalate", f"{STOP_PREMISE}——残る仕事は全てその答えに従属する。ここで止めて聞け（最終報告の冒頭）。")
+        return "premise_escalate", "前提不成立が確定（escalate）——残る仕事は全てその答えに従属する。ここで止めて聞け（最終報告の冒頭）。"
     if rec["round"] >= RUNAWAY_ROUNDS:
-        return _Stop("round_limit", f"{STOP_ROUND_LIMIT}（round {rec['round']}・上限 {RUNAWAY_ROUNDS}）——収束せずとして止め、"
-                                    "台帳の held / escalate をまとめて聞け（最終報告の冒頭）。")
-    if found and all(b.waiting for b in found):
-        return _Stop("work_exhausted", f"残る阻害要因は保留の問いに帰属するものだけ（{len(found)} 件）——"
-                                       f"{STOP_WORK_EXHAUSTED}。ここで止めて聞け（最終報告の冒頭）。")
-    return None
-
-
-def _keep_going(found: Sequence[Blocker]) -> str:
-    """止めない周に、答えを待つ阻害要因をまだ聞くなと言う 1 行。待つ物が無ければ空（print_blockers の一部）"""
+        return "round_limit", (f"暴走ガード（総ラウンドの上限）に達した（round {rec['round']}・上限 {RUNAWAY_ROUNDS}）——収束せずとして止め、"
+                               "台帳の held / escalate をまとめて聞け（最終報告の冒頭）。")
     waiting = sum(b.waiting for b in found)
     if not waiting:
-        return ""
-    return f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——帰属しない {len(found) - waiting} 件を先に直せ（聞くのはまだ）。"
+        return None, ""
+    if waiting == len(found):
+        return "work_exhausted", (f"残る阻害要因は保留の問いに帰属するものだけ（{waiting} 件）——"
+                                  "答え無しに進める仕事は無い。ここで止めて聞け（最終報告の冒頭）。")
+    return None, f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——帰属しない {len(found) - waiting} 件を先に直せ（聞くのはまだ）。"
 
 
 def over_limit(rec: Round) -> str:

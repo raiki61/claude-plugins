@@ -12,7 +12,6 @@
 import io
 import os
 import sys
-import types
 from collections.abc import Callable, Sequence
 
 __all__ = ["InputError", "git_text", "print_list", "read_json", "save_traceback", "utf8_output"]
@@ -99,7 +98,7 @@ def save_traceback() -> str:
 
     **ここから例外を出さない**——例外の口の中で上がると、呼んだ側の終了の値の約束が 1 に化けるので、何が起きても握る（孤立サロゲートが
     traceback に載っても書けるよう errors="replace"）。ファイルは消さない（人に知らせるときに添える物なので、OS の一時の置き場の掃除に任せる）"""
-    tb = sys.exc_info()[2]   # 元の例外の場所（下の except の中では、書けなかった側の例外に替わる）
+    tb = sys.exc_info()[2]   # 元の例外の traceback（下の except の中では、書けなかった側の例外に替わる）
     try:
         import tempfile
         import traceback
@@ -108,14 +107,9 @@ def save_traceback() -> str:
             f.write(traceback.format_exc())
         return f"traceback は {f.name} に書いた"
     except Exception:
-        return f"traceback はファイルに書けなかった{_raised_at(tb)}"
-
-
-def _raised_at(tb: types.TracebackType | None) -> str:
-    """traceback の一番内側の場所を言う句。取れなければ空（save_traceback の一部で、同じく例外を出さない）"""
-    try:
-        import traceback
-        frames = traceback.extract_tb(tb)
-        return f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else ""
-    except Exception:
-        return ""
+        try:
+            import traceback
+            raised = traceback.extract_tb(tb)[-1]   # 一番内側の場所
+            return f"traceback はファイルに書けなかった（例外の場所: {raised.filename}:{raised.lineno}）"
+        except Exception:
+            return "traceback はファイルに書けなかった"

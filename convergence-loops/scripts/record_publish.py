@@ -13,7 +13,7 @@ from cli_base import print_list
 from record_common import (
     BLOCKERS_SHOWN, fail, is_one_of, load, require_choice, require_dict, require_int, require_key, require_list, require_objects, require_str,
 )
-from record_types import Decider, GateReply, GateVerdict, JsonObject, Outcome, PublishRecord, RecordPath, Thickness
+from record_types import Decider, GateVerdict, JsonObject, Outcome, PublishRecord, RecordPath, Thickness
 
 __all__ = [
     "DECIDERS", "THICKNESS", "Gate", "check_convergence", "check_gates", "check_lists", "check_outcome", "check_sampling",
@@ -43,7 +43,7 @@ def not_applicable(v: object) -> bool:
     reason = v.get("reason")
     return isinstance(reason, str) and bool(reason.strip())
 
-THICKNESS: tuple[Thickness, ...] = typing.get_args(Thickness)   # 薄い順（型の並びのまま。_gate_required が順を読む）
+THICKNESS: tuple[Thickness, ...] = typing.get_args(Thickness)   # 薄い順（型の並びのまま。check_gates が順を読む）
 DECIDERS: tuple[Decider, ...] = typing.get_args(Decider)
 _GATE_VERDICTS: tuple[GateVerdict, ...] = typing.get_args(GateVerdict)
 
@@ -64,14 +64,6 @@ class Gate(typing.NamedTuple):
     ints: tuple[str, ...]  # 走ったときに要る 0 以上の整数のフィールド
     why: str  # 必須なのに省略したときの訳
 
-def _gate_required(row: Gate, thickness: Thickness) -> bool:
-    """その厚みの段で、ゲートが必須か（厚みの三段の表が正本で、段は薄い順に並ぶ）"""
-    return row.from_ is not None and THICKNESS.index(thickness) >= THICKNESS.index(row.from_)
-
-def _gate_verdict(row: Gate, v: GateReply) -> GateVerdict:
-    """走ったゲートの判定（周の並びなら最後の周）"""
-    return v["rounds"][-1]["verdict"] if row.rounds else v["verdict"]
-
 def check_gates[Name: str](given: object, path: RecordPath, table: Mapping[Name, Gate], thickness: Thickness, outcome: Outcome) -> None:
     """記録の gates（`given`）を、ゲートの表 `table`（名前 → Gate）の全部で見る: 省略（not_applicable）は必須でない段だけ、飛ばし（not_run と理由）は止まった記録の必須のゲートだけ、
     走ったゲートは形を見る。**not_run は not_applicable と別の値**——収束を名乗る記録で受けると、走らなかったゲートが緑と区別できなくなる"""
@@ -80,7 +72,7 @@ def check_gates[Name: str](given: object, path: RecordPath, table: Mapping[Name,
         if g not in gates:
             fail(f"{path}: gates に '{g}' が無い")
         v = gates[g]
-        required = _gate_required(row, thickness)
+        required = row.from_ is not None and THICKNESS.index(thickness) >= THICKNESS.index(row.from_)
         if not_applicable(v):
             if required:
                 fail(f"{path}: {thickness} 段でゲート '{g}' を省略している——{row.why}"
@@ -102,36 +94,35 @@ def _check_not_run(g: str, v: JsonObject, path: RecordPath, thickness: Thickness
     if not required:
         fail(f"{path}: {thickness} 段で走らせないゲート '{g}' を飛ばしたと名乗っている（not_applicable と reason で書け）")
 
-def _gates_ran[Name: str](rec: PublishRecord[Name], table: Mapping[Name, Gate]) -> list[tuple[Name, Gate, GateReply]]:
-    """走ったゲートの (名前, 行, 返答) の並び（省略と飛ばしを除く。gate_blockers が読む）"""
-    return [(g, row, rec["gates"][g]) for g, row in table.items()
-            if not not_applicable(rec["gates"][g]) and not _is_not_run(rec["gates"][g])]
-
 def gate_blockers[Name: str](rec: PublishRecord[Name], table: Mapping[Name, Gate], claim: str) -> list[str]:
-    """走ったのに pass していないゲートの阻害要因。`claim` は名乗っているもの（収束・飽和）"""
-    return [f"{g} が pass していないのに{claim}を名乗っている（{_gate_verdict(row, v)}）"
-            for g, row, v in _gates_ran(rec, table) if _gate_verdict(row, v) != "pass"]
+    """走ったのに pass していないゲートの阻害要因（省略と飛ばしは見ない）。`claim` は名乗っているもの（収束・飽和）"""
+    out = []
+    for g, row in table.items():
+        v = rec["gates"][g]
+        if not_applicable(v) or _is_not_run(v):
+            continue
+        verdict = v["rounds"][-1]["verdict"] if row.rounds else v["verdict"]   # 周の並びなら最後の周
+        if verdict != "pass":
+            out.append(f"{g} が pass していないのに{claim}を名乗っている（{verdict}）")
+    return out
 
 def _check_ran(g: str, given: object, path: RecordPath, row: Gate) -> None:
-    """走ったゲート 1 つの形。周の並び（row.rounds）なら周ごとの判定と指摘の数、他は判定と理由。row.ints の整数も要る"""
+    """走ったゲート 1 つの形。周の並び（row.rounds。空でない配列）なら周ごとの判定と指摘の数、他は判定と理由。row.ints の整数も要る"""
     where = f"{path}: gates.{g}"
     v = require_dict(given, where)
     if row.rounds:
-        _check_rounds(require_key(v, "rounds", where), f"{path}: {g}")
+        rounds = require_key(v, "rounds", where)
+        if not isinstance(rounds, list) or not rounds:
+            fail(f"{path}: {g} の rounds が空か配列でない: {rounds!r}")
+        for at, r in require_objects(rounds, f"{path}: {g} rounds"):
+            require_choice(r, "verdict", _GATE_VERDICTS, at)
+            require_int(r, "findings", at)
     else:
         if require_key(v, "verdict", where) not in _GATE_VERDICTS:
             fail(f"{path}: {g} の verdict が不正: {v['verdict']!r}")
         require_str(v, "reason", where)
     for k in row.ints:
         require_int(v, k, where)
-
-def _check_rounds(rounds: object, gate: str) -> None:
-    """周の並び: 空でない配列で、周ごとに判定と指摘の数を持つ"""
-    if not isinstance(rounds, list) or not rounds:
-        fail(f"{gate} の rounds が空か配列でない: {rounds!r}")
-    for at, r in require_objects(rounds, f"{gate} rounds"):
-        require_choice(r, "verdict", _GATE_VERDICTS, at)
-        require_int(r, "findings", at)
 
 def check_sampling(smp: object, path: RecordPath, field: typing.Literal["sampled_keys", "sampled_ids"], known: Container[str], noun: str) -> None:
     """抜き取りは status=done か「該当なし+理由」。`field` は抜いた物の一覧の鍵、`known` はその母集団、`noun` は診断の呼び名"""
@@ -170,15 +161,6 @@ def check_convergence[Ending: str](conv: JsonObject, path: RecordPath, outcomes:
         require_str(conv, "stopped_reason", f"{path}: convergence（outcome=stopped）")
     return outcome
 
-def _exit_on_blockers(found: Sequence[str], heading: str, path: RecordPath) -> None:
-    """阻害要因 `found` が在れば、見出し（`heading` に件数を付ける）と BLOCKERS_SHOWN 件までの項目を出して 1 で終わる。
-    無ければ何もしない。`path` は全部が在る記録の在り処（切った項目の行に書く）。review-record.py は帰属と「聞く時」を
-    添えるので、これを使わず review_report.print_blockers が同じ上限で出す"""
-    if found:
-        print_list(f"{heading} {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
-                   rest=f"全部は記録 {path} に在る。出した分を直して打ち直すと次が出る")
-        sys.exit(1)
-
 def publish_main[Record: PublishRecord[typing.Any]](
     doc: str | None, validate: Callable[[object, RecordPath], Record], blockers: Callable[[Record], list[str]], unsettled: str, closing: str,
 ) -> None:
@@ -190,7 +172,12 @@ def publish_main[Record: PublishRecord[typing.Any]](
     path = RecordPath(sys.argv[1])
     rec = validate(load(path), path)
 
-    _exit_on_blockers(blockers(rec), "発行を妨げるもの", path)
+    # review-record.py は帰属と「聞く時」を添えるので、これでなく review_report.print_blockers が同じ上限で出す
+    found = blockers(rec)
+    if found:
+        print_list(f"発行を妨げるもの {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
+                   rest=f"全部は記録 {path} に在る。出した分を直して打ち直すと次が出る")
+        sys.exit(1)
     if rec["convergence"]["outcome"] == "stopped":
         print(
             f"停止（{unsettled}）の申告つきで発行できる: {rec['convergence']['stopped_reason']}——"

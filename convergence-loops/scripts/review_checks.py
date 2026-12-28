@@ -17,7 +17,7 @@ from record_types import (
 from review_rules import (
     ASKING, DISPOSITIONS, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_NOTE, QUESTION_FIELDS,
     QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, UNIT_FIELDS,
-    WORKTREE_CHECK, WORKTREE_COMMANDS, is_open, origin_not_awaiting, settled_state_errors, targets,
+    WORKTREE_CHECK, WORKTREE_COMMANDS, is_open, settled_state_errors, targets,
 )
 
 
@@ -181,7 +181,7 @@ def _check_suggest_disposition(u: JsonObject, where: str) -> None:
 
 def validate(rec: object, path: RecordPath, hint: str | None = None) -> Round:
     """1 周の記録の形（最上位の必須フィールド・scalar・P1 の前後の作業ツリーの突合・素材・R1〜R4・units・問いの台帳）を確かめて、
-    記録の型で返す。前の周との突合は validate_against。どの検査が先に落ちるかで出る診断が決まるので、順を変えない。
+    記録の型で返す。前の周との突合は review_across.check_across_rounds。どの検査が先に落ちるかで出る診断が決まるので、順を変えない。
     `hint` は必須のフィールドが無いときの案内に添える（ディレクトリから読んだ記録では、別のレビューの記録が混ざった疑い）"""
     if not isinstance(rec, dict):
         fail(f"{path}: 記録の最上位が object でない")
@@ -226,8 +226,8 @@ def validate_questions(given: list[object], path: RecordPath, origins: _Origins)
 
 
 def _check_question_fields(q: JsonObject, where: str) -> Question:
-    """1 件の問いのフィールド: 知らないフィールド・種類と状態の値・種類と状態ごとに要るフィールド・fork の選択肢・depends の形を確かめて、
-    問いの型で返す"""
+    """1 件の問いのフィールド: 知らないフィールド・種類と状態の値・種類と状態ごとに要るフィールド・fork の選択肢・
+    書いてあるなら種類に依らず守る形（options・depends・origin）を確かめて、問いの型で返す"""
     _reject_unknown_fields(q, QUESTION_FIELDS, where, "。綴り違いは黙って無効になる")
     kind = require_choice(q, "kind", QUESTION_KINDS, where, "/".join(QUESTION_KINDS))
     status = require_choice(q, "status", QUESTION_STATUS, where, "/".join(QUESTION_STATUS))
@@ -237,18 +237,13 @@ def _check_question_fields(q: JsonObject, where: str) -> Question:
     options = q.get("options", [])
     if "options" in extra_fields and not (_is_filled_strs(options) and len(options) >= 2):
         fail(f"{where} の options は選択肢 2 つ以上の配列（各項に帰結まで書け）")
-    _check_optional_fields(q, options, where)
-    return typing.cast(Question, q)
-
-
-def _check_optional_fields(q: JsonObject, options: object, where: str) -> None:
-    """種類に依らず、書いてあるなら形を守るフィールド: options・depends・origin（_check_question_fields の一部）"""
     if not _is_filled_strs(options):
         fail(f"{where} の options は選択肢の文字列の配列: {options!r}")
     if not _is_filled_strs(q.get("depends", [])):
         fail(f"{where} の depends は、この答え待ちで手を止めるユニットの key の配列")
     if not isinstance(q.get("origin", ""), str):
         fail(f"{where} の origin が文字列でない: {q['origin']!r}（1 つの出どころの名前を書け）")
+    return typing.cast(Question, q)
 
 
 def _is_filled_strs(v: object) -> typing.TypeGuard[list[str]]:
@@ -266,7 +261,13 @@ def _check_question_origin(q: Question, where: str, origins: _Origins) -> None:
     # （`depends` は域に依らずユニットの key なので、その種類でも開いたユニットを指せる）。
     # 「表に足して書き忘れたら落ちる」という当のファイルの規律の、例外になっていた。
     if q["status"] in ASKING and q["kind"] in NO_OPEN_ORIGIN:
-        _check_no_open_target(q, where, origins.units)
+        for target in targets(q):
+            unit = origins.units.get(UnitKey(target.value))
+            if unit is not None and is_open(unit):
+                fail(
+                    f"{where}: {q['kind']} の origin / depends が [block] / do-now: {target.value}"
+                    "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）"
+                )
     _check_origin_domain(q, where, origins)
 
 
@@ -289,17 +290,6 @@ def _check_origin_domain(q: Question, where: str, origins: _Origins) -> None:
             typing.assert_never(never)
 
 
-def _check_no_open_target(q: Question, where: str, units: Mapping[UnitKey, Unit]) -> None:
-    """origin / depends が、開いたユニット（[block] か do-now）を指していない（_check_question_origin の一部）"""
-    still_open = {key for key, u in units.items() if is_open(u)}
-    for target in targets(q):
-        if target.value in still_open:
-            fail(
-                f"{where}: {q['kind']} の origin / depends が [block] / do-now: {target.value}"
-                "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）"
-            )
-
-
 def _origin_in_units(q: Question, where: str) -> None:
     """域 unit: origin は units の key（実在は前の周との突合 question_origins_exist が見る）"""
     if not q.get("origin"):
@@ -311,7 +301,7 @@ def _origin_in_materials(q: Question, where: str, materials: Mapping[MaterialNam
     origin = q.get("origin")
     if not is_one_of(origin, MATERIALS):
         fail(f"{where} は kind={q['kind']} なので origin は素材名: {origin!r}")
-    if origin_not_awaiting(q, materials[origin]):
+    if q["status"] in ASKING and materials[origin]["status"] != "awaiting_human":
         fail(
             f"{where}: awaiting の origin '{origin}' が awaiting_human でない"
             "（動かせた・確かめられたなら resolved にして根拠を書け）"

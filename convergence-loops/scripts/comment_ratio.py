@@ -32,51 +32,28 @@ EXTS = (".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java", ".kt",
         ".cs", ".cpp", ".cc", ".c", ".h", ".hpp", ".swift", ".scala", ".php")
 
 
-@dataclasses.dataclass(frozen=True)
-class Comparison:
-    """比べる 2 点（BASE と、比較先の ref。ref が None なら作業ツリー）と、その間の変更の読み方"""
-    base: Base
-    ref: Ref | None
+def _added_lines(points: list[str], path: RepoPath) -> set[int]:
+    """差分で追加された行の、変更後ファイルにおける行番号。"""
+    nums: set[int] = set()
+    for line in git_text("diff", "-U0", *points, "--", path).splitlines():
+        m = HUNK.match(line)
+        if m:
+            start, count = int(m.group(1)), int(m.group(2) or 1)
+            nums.update(range(start, start + count))
+    return nums
 
-    def changed_files(self) -> list[RepoPath]:
-        """差分に載っている対象言語のファイル"""
-        return _target_paths(git_text("diff", "--name-only", "-z", *self._points()))
 
-    def untracked_files(self) -> list[RepoPath]:
-        """差分に載っていない未追跡の対象言語ファイル。**列挙するだけで、止める判断は
-        呼び出し側**（comment-ratio.sh の頭の「両者が原理的に区別できなくなる場合だけ止まる」を参照）。
-
-        ref を指定した ref 間比較は作業ツリーを見ないので対象外。
-        """
-        if self.ref:
-            return []
-        return _target_paths(git_text("ls-files", "--others", "--exclude-standard", "-z"))
-
-    def added_lines(self, path: RepoPath) -> set[int]:
-        """差分で追加された行の、変更後ファイルにおける行番号。"""
-        nums: set[int] = set()
-        for line in git_text("diff", "-U0", *self._points(), "--", path).splitlines():
-            m = HUNK.match(line)
-            if m:
-                start, count = int(m.group(1)), int(m.group(2) or 1)
-                nums.update(range(start, start + count))
-        return nums
-
-    def post_image(self, path: RepoPath) -> str:
-        """変更後のファイル全文。tokenize は構文的に完全なソースを要求するので、差分の
-        断片でなくこちらを読む（断片を読ませると、多行文字列の閉じ引用符を docstring の
-        開始と取り違えて以降を数え続ける）。"""
-        if self.ref:
-            return git_text("show", f"{self.ref}:{path}")
-        # 非 UTF-8 のソース（Shift_JIS で保存された .java 等）でも読み切る。数えるのは行なので、
-        # 化けた文字は行の数え方を変えない。**`surrogateescape` は使わない**——復号できても
-        # 後段で encode し直すときに落ち、測れないのと同じになる。
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
-
-    def _points(self) -> list[str]:
-        """git diff に渡す比べる点（作業ツリーと比べるときは BASE だけ）"""
-        return [self.base, self.ref] if self.ref else [self.base]
+def _post_image(ref: Ref | None, path: RepoPath) -> str:
+    """変更後のファイル全文。tokenize は構文的に完全なソースを要求するので、差分の
+    断片でなくこちらを読む（断片を読ませると、多行文字列の閉じ引用符を docstring の
+    開始と取り違えて以降を数え続ける）。"""
+    if ref:
+        return git_text("show", f"{ref}:{path}")
+    # 非 UTF-8 のソース（Shift_JIS で保存された .java 等）でも読み切る。数えるのは行なので、
+    # 化けた文字は行の数え方を変えない。**`surrogateescape` は使わない**——復号できても
+    # 後段で encode し直すときに落ち、測れないのと同じになる。
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
 
 
 def _target_paths(out: str) -> list[RepoPath]:
@@ -85,11 +62,6 @@ def _target_paths(out: str) -> list[RepoPath]:
     `-z` を使うのは、空白や非 ASCII を含むパスが git の既定の引用で壊れるため。
     """
     return [RepoPath(p) for p in out.split("\0") if p.endswith(EXTS)]
-
-
-def annotation_lines(src: str, path: RepoPath) -> set[int]:
-    """注釈（コメント・docstring）の行の行番号。数え方は拡張子で選ぶ"""
-    return _python_annotation_lines(src, path) if path.endswith(".py") else _c_style_annotation_lines(src)
 
 
 def _python_annotation_lines(src: str, path: RepoPath) -> set[int]:
@@ -165,16 +137,20 @@ class Measurement:
         return out
 
 
-def measure(comparison: Comparison) -> Measurement:
-    """差分の追加行と、そのうちの注釈の行を数える。計測漏れと区別できない 0 は InputError"""
-    unmeasured = comparison.untracked_files()
+def measure(base: Base, ref: Ref | None) -> Measurement:
+    """BASE と比較先（ref が None なら作業ツリー）の差分の追加行と、そのうちの注釈の行を数える。計測漏れと区別できない 0 は InputError"""
+    points: list[str] = [base, ref] if ref else [base]   # git diff に渡す比べる点
+    # 差分に載っていない未追跡のファイル（ref 間の比較は作業ツリーを見ないので対象外）。止めるのは下の 1 条件だけで、ほかは列挙で見せる
+    unmeasured = [] if ref else _target_paths(git_text("ls-files", "--others", "--exclude-standard", "-z"))
     total = annotated = 0
-    for path in comparison.changed_files():
-        added = comparison.added_lines(path)
+    for path in _target_paths(git_text("diff", "--name-only", "-z", *points)):
+        added = _added_lines(points, path)
         if not added:
             continue
+        src = _post_image(ref, path)
+        notes = _python_annotation_lines(src, path) if path.endswith(".py") else _c_style_annotation_lines(src)
         total += len(added)
-        annotated += len(added & annotation_lines(comparison.post_image(path), path))
+        annotated += len(added & notes)
     if total == 0 and unmeasured:
         # ここだけが両者を区別できない状態（条件と理由は comment-ratio.sh の頭）。
         raise InputError(
@@ -199,7 +175,7 @@ def print_text(m: Measurement) -> None:
 
 def main(base: Base, ref: Ref | None, as_json: bool) -> None:
     try:
-        m = measure(Comparison(base, ref))
+        m = measure(base, ref)
     except InputError as e:
         fail(e)
     if as_json:

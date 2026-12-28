@@ -207,16 +207,11 @@ def _check_claim(cl: JsonObject, where: str, clusters: Container[ClusterKey]) ->
     for flag in ("load_bearing", "refuted"):
         common.require_bool(cl, flag, where)
     if verdict in CHECKED_VERDICTS:
-        _check_sources(cl, where)
+        if "sources" not in cl:
+            common.fail(f"{where} に 'sources' が無い——出典なしの判定は認めない")
+        if not common.is_str_list(cl["sources"]) or not cl["sources"]:
+            common.fail(f"{where} の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
     return typing.cast(Claim, cl)
-
-
-def _check_sources(cl: JsonObject, where: str) -> None:
-    """一次情報に到達できた判定の出典: 空でない文字列の配列（_check_claim の一部）"""
-    if "sources" not in cl:
-        common.fail(f"{where} に 'sources' が無い——出典なしの判定は認めない")
-    if not common.is_str_list(cl["sources"]) or not cl["sources"]:
-        common.fail(f"{where} の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
 
 
 def _check_corrections(rec: JsonObject, path: RecordPath) -> None:

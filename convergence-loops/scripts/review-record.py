@@ -16,7 +16,7 @@ R1 で、ここではない。記録に載らない懸念の有無も今も人�
 
 `--json` を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口）:
 `{"exit": <終了コード>, "stop": <止める訳のキー か null>, "text": <付けないときに出す人向けの文>}`。
-stop は review_report.py の print_blockers が返す Blocked の stop（"premise_escalate"・"round_limit"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
+stop は review_report.py の print_blockers が返すキー（"premise_escalate"・"round_limit"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
 行き先が黙って変わる（docs/standards/machine-readable-values.md の決まり 1）。終了コードと stderr は付けないときと同じ。
 
 **入口はこれ 1 つ。** 以前はファイル 1〜2 個を渡す入口も在ったが、隣り合う 1 ラウンドしか
@@ -101,11 +101,11 @@ utf8_output()
 from review_across import check_across_rounds, require_stuck_listed  # noqa: E402
 from review_blockers import blockers, past_block_keys, round_accounting  # noqa: E402
 from review_checks import load_dir  # noqa: E402
-from review_report import Blocked, over_limit, print_blockers, print_context, print_gone_keys, print_open_questions  # noqa: E402
+from review_report import over_limit, print_blockers, print_context, print_gone_keys, print_open_questions  # noqa: E402
 
 
-def review(args: list[str]) -> Blocked | None:
-    """記録のディレクトリを検べて人向けの文を出し、収束を妨げるものが在ったか（無ければ None）を返す。記録の不正（2）は fail がその場で終わらせる"""
+def review(args: list[str]) -> tuple[int, StopKey | None]:
+    """記録のディレクトリを検べて人向けの文を出し、終了コード（0 か 1）と、ここで止めて人に聞く訳のキー（無ければ None）を返す。記録の不正（2）は fail がその場で終わらせる"""
     where = _record_dir(args)
     rounds = load_dir(where)
     rec = rounds[-1]
@@ -116,21 +116,17 @@ def review(args: list[str]) -> Blocked | None:
     prev_blocks = past_block_keys(rounds)
     found = blockers(rec, prev, ledger, prev_blocks)
     print_gone_keys(rec, prev, ledger, prev_blocks)
-    blocked = print_blockers(found, round_accounting(prev), rec, where)
+    accounting = round_accounting(prev)
+    blocked = bool(found or accounting)
+    stop = print_blockers(found, accounting, rec, where) if blocked else None
     print_open_questions(rec)
-    if blocked is not None:
-        return blocked
-    print(
-        "機械で見つけられる阻害要因は、今ラウンドにも前ラウンドにも無い（連続 2 ラウンド）。"
-        "**これは収束の宣言ではない**——記録に載らない懸念の有無と、持ち越しが古すぎないかは人が見ろ。"
-        + over_limit(rec)
-    )
-    return None
-
-
-def _exit_code(blocked: Blocked | None) -> int:
-    """記録が読めたときの終了コード"""
-    return 0 if blocked is None else 1
+    if not blocked:
+        print(
+            "機械で見つけられる阻害要因は、今ラウンドにも前ラウンドにも無い（連続 2 ラウンド）。"
+            "**これは収束の宣言ではない**——記録に載らない懸念の有無と、持ち越しが古すぎないかは人が見ろ。"
+            + over_limit(rec)
+        )
+    return int(blocked), stop
 
 
 def _record_dir(args: list[str]) -> RecordDir:
@@ -157,9 +153,7 @@ def review_as_json(args: list[str]) -> int | str | None:
     stop: StopKey | None = None
     try:
         with contextlib.redirect_stdout(buf):
-            blocked = run(review, args)
-        code = _exit_code(blocked)
-        stop = None if blocked is None else blocked.stop
+            code, stop = run(review, args)
     except SystemExit as e:   # fail が 2 で終わらせた
         code = e.code
     print(json.dumps({"exit": code, "stop": stop, "text": buf.getvalue()}, ensure_ascii=False))
@@ -169,7 +163,7 @@ def review_as_json(args: list[str]) -> int | str | None:
 def main(argv: list[str]) -> int | str | None:
     if argv[:1] == ["--json"]:
         return review_as_json(argv[1:])
-    return _exit_code(run(review, argv))   # **終了コードの契約を担保する例外境界**は record_common.run
+    return run(review, argv)[0]   # **終了コードの契約を担保する例外境界**は record_common.run
 
 
 if __name__ == "__main__":
