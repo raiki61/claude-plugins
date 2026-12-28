@@ -13,10 +13,12 @@ import typing
 import cleankeep
 import deptattrs
 import deliver_target
+import gitx
 import rolelaunch
 import roleload
 import shaperole
 import health
+import taskmarks
 import unstick
 import deliver_legacy
 import wakequeue
@@ -117,7 +119,7 @@ def annotate(companies: list[Company], settings: str, g: Git, sessions: Sessions
         now = time.time()
         c["health"] = (health.inbox_notes(inbox, now) + health.due(c["skills"], records, now)
                        + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now) if common else [])
-                       + _lost_names(c, companies, current, talks))
+                       + _lost_names(c, companies, current, talks) + _behind(c, inbox, g))
         for d in c["departments"]:
             _annotate_dept(d, inbox, g.git_dir(d["path"]) if inbox else None, now)
     asks_of(companies)
@@ -134,9 +136,26 @@ def _fallback_account(shape: Shape, skills: Iterable[Skill], to: str) -> str | N
 
 
 def _held_asks(companies: Iterable[Company]) -> set[AskId]:
-    """部署が受けていて、まだ結果報告していないタスク番号の集まり。"""
+    """部署が受けていて、まだ結果報告していないタスク番号の集まり（保留にした物も）。"""
     attrs = [d.get("attrs") or deptattrs.NONE for c in companies for d in c["departments"]]
-    return {x.ask for x in attrs if x.ask and x.delivered != x.ask}
+    return {x.ask for x in attrs if x.ask and x.delivered != x.ask} | {p["id"] for x in attrs for p in deliver.parked_of(x)}
+
+
+def _behind(company: Company, inbox: InboxDir | None, g: Git) -> list[str]:
+    """受けているタスクの属性がログより遅れている部署の注記（読むだけ。直すのは待ち受けと --due。taskmarks）。"""
+    if not inbox:
+        return []
+    out = []
+    for d in company["departments"]:
+        attrs = d.get("attrs") or deptattrs.NONE
+        try:
+            marks = taskmarks.Receiver(d["path"], company["root"], inbox, g).behind(attrs)
+        except gitx.AttrError as e:   # 部署 1 つの壊れた属性で、--tree の全部を止めない
+            out.append(f"部署 {attrs.name or d['path']} の属性をログと比べられない（{e}）")
+            continue
+        if marks:
+            out.append(f"部署 {attrs.name or d['path']} の属性がログより遅れている（合わせると: {taskmarks.told(marks)}）。待ち受けか --due が直す")
+    return out
 
 
 def _receiver(companies: Iterable[Company], to: RowParty) -> tuple[Company | None, bool]:
@@ -149,12 +168,15 @@ def _receiver(companies: Iterable[Company], to: RowParty) -> tuple[Company | Non
     return c or (named[0] if named else None), c is None and bool(here)
 
 
+RECEIVED = "渡った"   # 開いているタスクの、宛先の会社での状態: 順番待ちに無く、宛先の部署が在る
+
+
 def _ask_state(company: Company, ask_id: AskId, gone: bool) -> str:
     """まだ閉じていないタスク 1 件の、宛先の会社での状態の字。"""
     inbox = company.get("inbox")
     item = wakequeue.find(inbox, ask_id) if inbox else None
     if not item:
-        return "宛先の部署が無い（畳まれたか消えた。閉じる記録が無い）" if gone else "渡った"
+        return "宛先の部署が無い（畳まれたか消えた。閉じる記録が無い）" if gone else RECEIVED
     line = [q.get("id") for q in wakequeue.listed(os.path.dirname(item["path"]))]
     return f"順番待ち {line.index(ask_id) + 1} 件目" if ask_id in line else "順番待ち"
 
@@ -167,9 +189,13 @@ def asks_of(companies: Sequence[Company]) -> None:
     records = sorted((r for x in inboxes for r in deliver.records(x)), key=lambda r: r.get("at") or 0)
     for c in companies:
         c["asks"] = []
-    for r in deliver.open_asks(records, _held_asks(companies)):
+    held = _held_asks(companies)
+    for r in deliver.open_asks(records, held):
         i, to = r.get("id"), logrow.party_of(r.get("to"))
         there, gone = _receiver(companies, to)
         if there is not None and i:
+            state = _ask_state(there, i, gone)
             there["asks"].append({"id": i, "at": r.get("at"), "from": logrow.party_of(r.get("from")).get("name"), "to": to.get("name"),
-                              "state": _ask_state(there, i, gone), "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})
+                              "state": state, "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})
+            if state == RECEIVED and i not in held:   # ログと部署の属性の食い違い（どちらが正しいかは機械で決まらないので、知らせるだけ）
+                there.setdefault("health", []).append(f"タスク番号 {i} はログでは部署 {to.get('name')} に渡ったが、どの部署も受けていない（閉じるなら --withdraw {i}）")

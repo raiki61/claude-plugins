@@ -25,6 +25,7 @@ from kit.outcome import Refused
 import placeattrs
 import role_hook
 import roleseat
+import taskmarks
 import wake_check
 import wake_handoff
 import wake_room
@@ -64,6 +65,20 @@ def woken(got: WakePlan, attrs_of: deptattrs.Reader = placeattrs.read) -> None:
     attrs = attrs_of(got["cwd"])
     if attrs.fresh == role.FRESH and attrs.cleared:
         provision.mark(got["cwd"], got["root"], {"cleared": None}, gitx)
+
+
+def mend(got: WakePlan) -> None:
+    """受けているタスクの属性を、ログに合わせる（taskmarks.Receiver.rebuild）。行を書いた後に落ちた処理の続きで、合っていれば何もしない。書けなくても待ち受けは
+    続ける（次の回がまた合わせる）。"""
+    here = wake_handoff.receiver(got)
+    try:
+        with here.lock():
+            marks = here.rebuild()
+    except (gitx.GitError, OSError) as e:
+        filex.warn(f"注記: 受けているタスクの属性をログに合わせられない（{type(e).__name__}: {e}）")
+        return
+    if marks:
+        filex.warn(f"注記: 受けているタスクの属性がログより遅れていたので合わせた（{taskmarks.told(marks)}）")
 
 
 def newer_self(script: str = ENTRY, look: Callable[[str, Mapping[str, str]], str | Refused | None] = installed.look, posix: bool = os.name != "nt") -> str | None:
@@ -257,4 +272,5 @@ def wait(got: WakePlan, payload: Payload, argv: Sequence[str], err: WakeOut, hop
     if got["adopt"] and not _adopt_here(got, payload, env):
         return 0
     keep_job(got)
+    mend(got)
     return _Waiter(wakestate.Turn(got, payload), argv, err, hopper, handed).wait(handed)

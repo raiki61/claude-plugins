@@ -4,6 +4,7 @@
 --start <受け持ち>（start_now）: 受け持ちを今起動する（コマンド）。受け持ちは名前か「会社/名前」。会社を省けば打った場所の会社。
 --due（due_all）: herdr に開いている会社の、周期（every）の来た受け持ちを全部起動する。何度打っても、周期の来た物だけを 1 回起動する。
   見る時の来たリマインダー（--remind）も、担当者に 1 度だけ知らせる（reminds.notify）。
+  途中で落ちた処理が残した、ログと食い違う属性も直す（_mend_company）。
   結果報告して main に入ったのに終わりの印（--done）の無い畳む部署も、引数なしの dispatch と同じ決まり（catchup_fold.fold_departments）で片付ける。
   刻むのはタスクと結果報告（due_later）: 入口の --ask と --deliver が通るたびに、--due を会話から切り離して裏で打つ（タスク番号の設計の 9 章）。
   タスクも結果報告も来ない間も刻みたい人は、ローカルの OS の予定（macOS の launchd・Linux の cron か systemd の timer・Windows のタスク
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import os
 import sys
 import typing
@@ -37,6 +39,8 @@ import autoask
 import roleload
 import roster
 import reminds
+import startrows
+import taskmarks
 import deliver_target
 import shaperole
 from nodes import deliver, role, start, tree
@@ -311,6 +315,30 @@ def _due_company(inbox: InboxDir | None, company: Company, now: float, found: ro
     return lines, int(failed)
 
 
+def _mend_company(inbox: InboxDir | None, company: Company, asks: autoask.AutoAsk) -> list[str]:
+    """途中で処理が落ちて食い違ったまま残った写しを、ログに合わせる（docs/ledger.md の「正本を先に書き、写しは作り直す」）: 部署を立てる途中で落ちたタスクに
+    結末の行を書き（startrows.recover）、部署の受けているタスクの属性を作り直す（taskmarks）。会話の動いていない部署は待ち受けが居ないので、ここで直す。
+    試し打ち（--dry-run）では何もしない。書いた物の行を返す。"""
+    if not inbox or asks.args.dry_run:
+        return []
+    steps = [functools.partial(startrows.recover, inbox, asks.ports)]
+    steps += [functools.partial(_mend_dept, d, taskmarks.Receiver(d["path"], company["root"], inbox, asks.ports.git)) for d in company["departments"]]
+    lines = list[str]()
+    for step in steps:
+        try:
+            lines += step()
+        except Exception as e:  # 1 つが直せなくても、残りの部署の直しと、周期の起動とリマインダーの報告は止めない（次の --due がまた直す）
+            lines.append(f"注記: ログと食い違う写しを直せなかった（{type(e).__name__}: {e}）")
+    return [f"{company['name']}: {x}" for x in lines]
+
+
+def _mend_dept(d: Department, here: taskmarks.Receiver) -> list[str]:
+    """部署 d の、受けているタスクの属性をログから作り直す。書いた物の行（合っていれば空）。"""
+    with here.lock():
+        marks = here.rebuild()
+    return [f"{d['attrs'].name or d['path']} の属性をログに合わせた（{taskmarks.told(marks)}）"] if marks else []
+
+
 def due_all(a: argparse.Namespace, ports: Ports, task: TaskWay, fold: Fold | None = None) -> int:
     """--due。周期の来た受け持ちを全部起動する。終了の値（0 起動できなかった物が無い・1 1 つでも起動できなかった）。
     fold（会社の代表の clone を受けて報告の行を返す関数。catchup_fold.fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
@@ -322,7 +350,7 @@ def due_all(a: argparse.Namespace, ports: Ports, task: TaskWay, fold: Fold | Non
         return 1
     lines, worst, now = list(found.notes), 0, ports.now()
     asks = autoask.AutoAsk(a, ports, task)
-    folded: list[str] = []   # 部署の片付けの行（周期の起動とリマインダーの「無い」の報告には数えない）
+    folded: list[str] = []   # 写しの直しと部署の片付けの行（周期の起動とリマインダーの「無い」の報告には数えない）
     for company in found.companies:
         inbox = deliver.inbox_at(company["root"], ports.git)
         # ログを読んでから起動した行を書くまで、ほかの --due に数えさせない（タスクと結果報告が続けて通ると、裏の --due が並んで走る）。
@@ -334,6 +362,7 @@ def due_all(a: argparse.Namespace, ports: Ports, task: TaskWay, fold: Fold | Non
             out, rc = _due_company(inbox, company, now, found, asks)
             lines += out
             worst = max(worst, rc)
+            folded += _mend_company(inbox, company, asks)
             if fold:
                 folded += _fold_company(fold, company)
     if len(lines) == len(found.notes):
