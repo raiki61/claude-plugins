@@ -59,4 +59,4 @@ The authentication steps are those of this repository's [libs/claude-auth](../li
 
 ## Tests
 
-`tests/test_launch_auth.py`, run in CI by `tests/run/70-attention-plugins.sh` at the repository root.
+`tests/test_launch_auth.py`, and `tests/test_stateful.py` (conversations sharing the shims folder, in random order; needs Hypothesis), run in CI by `tests/run/70-attention-plugins.sh` at the repository root.
