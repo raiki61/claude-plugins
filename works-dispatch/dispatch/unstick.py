@@ -257,7 +257,7 @@ def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.T
     job = convos.job_id(dept, a.session, talks.sessions) if a.session else a.job
     if not job:
         return "部署の属性に会話の id（company.job・company.session）が無いので、裏で起動し直せない", None
-    kept_as = _quiet_refusal(dept, spot, ports, pane)
+    kept_as = _quiet_refusal(dept, spot, talks, pane)
     if kept_as:
         return kept_as, None
     why = _not_to_shell(pane, ports)
@@ -282,13 +282,13 @@ def _stop_and_revive(dept: Department, job: JobId, talks: convos.Talks) -> tuple
     return (f"窓に字を打たずに、部署の裏の会話 {job} を止めて attach で起動し直した（戻った会話の始まりに今の版の待ち受けが張られ、渡す）{seen}"), back
 
 
-def _quiet_refusal(dept: Department, spot: wakequeue.Spot | None, ports: Ports, pane: PaneId) -> str | None:
+def _quiet_refusal(dept: Department, spot: wakequeue.Spot | None, talks: convos.Talks, pane: PaneId) -> str | None:
     """窓の今の状態から、裏で起動し直さない訳（言葉）。起動し直してよければ None。"""
     a = dept["attrs"]
     name = a.name or os.path.basename(dept["path"])
     try:
-        status = ports.term.agent(pane).get("agent_status")
-        typed = chat.typed(ports.term.read(pane, 40, ansi=True))
+        status = convos.talk_status(dept, pane, talks)
+        typed = chat.typed(talks.ports.term.read(pane, 40, ansi=True))
     except term.Error as e:
         return f"窓 {pane} を読めないので起動し直さなかった（{e}）"
     if status not in ("idle", "done"):

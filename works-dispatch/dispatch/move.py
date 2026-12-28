@@ -317,6 +317,10 @@ class _Once:
         self.passing = bool(self.usable and mine and (mine["known"] or mine.get("stale")))   # 使用率の分かる今のアカウントが上限に届かない: 一時の混み合い
         return None
 
+    def _talks(self) -> convos.Talks:
+        """部署と窓口の会話を見る口の束。"""
+        return convos.Talks(self.accounts_, self.ports, self.sessions_, self.company["root"])
+
     def _waiting(self, token: str | None) -> movehold.Waiting:
         """使用上限で待つ 1 件（movehold.Waiting）。token は待ちの印に書いた字（まだなら None）。"""
         return movehold.Waiting(self.target(), token, self.notes)
@@ -328,7 +332,7 @@ class _Once:
             if token:
                 # 待った後も今のアカウントが使える: 同じ会話に続きの知らせを渡す（会話の記憶を残す）
                 assert self.mine is not None   # passing も usable も、今のアカウントの行が在るときだけ真
-                return movehold.go_on(self._waiting(token), convos.Talks(self.accounts_, self.ports, self.sessions_, self.company["root"]), self.mine)
+                return movehold.go_on(self._waiting(token), self._talks(), self.mine)
             return movehold.hold(self._waiting(token), self.ports, self.ranked, self.mine,
                                  f"アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）ので移さない")
         if a.if_limited and passing:
@@ -416,7 +420,7 @@ class _Once:
         if token:
             # 待った後に移す: 待つ間に持ち主が続きを打って会話が動き出したか、窓に打ちかけているなら、止めない（止まった直後に移す
             # 初めの回と違い、会話はもう止まったままとは限らない）
-            stay = movehold.stay(self._waiting(token), movehold.pane_of(dept, ports), ports)
+            stay = movehold.stay(self._waiting(token), movehold.pane_of(dept, ports), self._talks())
             if stay is not None:
                 return stay
         # 使用上限で移すときは、起動し直した部署の会話にも待ちの印を付ける。新しい会話の初めのターンも断られうる（移った先も同時の要求の

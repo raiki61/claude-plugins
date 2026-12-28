@@ -320,12 +320,15 @@ class HookBreak(HookBase):
                                               "fresh": role.FRESH}, self.g)
         w = self.emptied()
         w.status = "working"
-        cases: tuple[tuple[Session, Verdict, list[str]], ...] = (
-            ({"sessionId": SessionId("s1"), "status": "busy"}, wake.HOLD, []),   # ターンの途中か、止まる前のフックが走っている
-            ({"sessionId": SessionId("s9"), "status": "idle"}, wake.HOLD, []),   # 同じアカウントのほかの会話
-            ({"sessionId": SessionId("s1"), "status": "idle"}, ("end", None), [keys.CLEAR]))
-        for talk, verdict, writes in cases:
-            with self.subTest(talk=talk), swap(chat, "sessions", chat.sessions)(lambda *a, one=talk, **k: [one]):
+        busy: Session = {"sessionId": SessionId("s1"), "status": "busy"}   # ターンの途中か、止まる前のフックが走っている
+        rested: Session = {"sessionId": SessionId("s1"), "status": "idle"}
+        other: Session = {"sessionId": SessionId("s9"), "status": "idle"}   # 同じアカウントのほかの会話
+        cases: tuple[tuple[list[Session], Verdict, list[str]], ...] = (
+            ([busy], wake.HOLD, []), ([other], wake.HOLD, []),
+            ([rested, busy], wake.HOLD, []),   # 1 つの会話を 2 つの処理が開いている（止めた前の処理が idle のまま残る）
+            ([other, rested], ("end", None), [keys.CLEAR]))
+        for listed, verdict, writes in cases:
+            with self.subTest(listed=listed), swap(chat, "sessions", chat.sessions)(lambda *a, now=listed, **k: now):
                 self.assertEqual(self.checker(window=w)(), verdict)
                 self.assertEqual(w.writes, writes)
 

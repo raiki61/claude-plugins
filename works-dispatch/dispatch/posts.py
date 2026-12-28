@@ -78,7 +78,7 @@ def handoff(dept: Department, heard: WakeMark | None, pane: PaneId | None, spot:
         back, said = convos.revive(dept, talks)
         return f"窓に会話が居なかった。{said}" + ("。戻った会話の始まりに待ち受けが渡す" if back else "。会話が戻れば、その始まりに待ち受けが渡す")
     try:
-        status = talks.ports.term.agent(pane).get("agent_status")
+        status = convos.talk_status(dept, pane, talks)
     except term.Error:
         status = None
     if status in ("working", "blocked"):

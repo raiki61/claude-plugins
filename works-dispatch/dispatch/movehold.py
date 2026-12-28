@@ -110,12 +110,13 @@ def pane_of(dept: Department, ports: Ports) -> PaneId | None:
     return convos.live_window(dept, ports)
 
 
-def stay(w: Waiting, pane: PaneId | None, ports: Ports) -> int | WaitAgain | None:
+def stay(w: Waiting, pane: PaneId | None, talks: convos.Talks) -> int | WaitAgain | None:
     """待った後に、窓の会話に手を出さない訳が在れば、その終わり方（会話が動いていれば待つのをやめて 0、入力フィールドに字が在れば
     待ち直す）。手を出してよければ None。窓を読めなければ term.Error。"""
     if pane is None:
         return None
-    status = ports.term.agent(pane).get("agent_status")
+    ports = talks.ports
+    status = convos.talk_status(w.target.dept, pane, talks)
     if status in movestop.BUSY:
         _unhold(w, ports)
         w.say(f"待つのをやめた: {w.target.where} の会話はもう動いている（{status}）")
@@ -176,7 +177,7 @@ def go_on(w: Waiting, talks: convos.Talks, mine: Row) -> int | WaitAgain:
     company, dept, ports = w.target.company, w.target.dept, talks.ports
     attrs = dept["attrs"]
     pane = pane_of(dept, ports)
-    waiting = stay(w, pane, ports)
+    waiting = stay(w, pane, talks)
     if waiting is not None:
         return waiting
     inbox = w.target.inbox(ports)

@@ -7,13 +7,12 @@
   ほかの物が前に居て戻せなければ、前に居る物と窓で閉じる手を訳に出す（launch.front_note）。前で動く会話が部署の会話（属性
   company.session）でなければ、ターンの途中かを見る前に断り、予約させない（機械は閉じず、待ち受けも拾わない）。
 - 本社の窓口（DeskTalk。持ち主の前で動く会話。--desk で名付けた物）: 窓の前の会話なら /exit、裏の会話を映す attach の画面なら部署と同じく
-  画面を閉じて claude stop。会話がターンの途中（herdr の状態が working か blocked。下の 2 つの working を除く）か、窓の入力フィールドに字が在るときは /exit を打たない
+  画面を閉じて claude stop。会話がターンの途中（herdr の状態が working か blocked。Claude Code 自身の一覧と突き合わせた物。chat.talk_status）か、窓の入力フィールドに字が在るときは /exit を打たない
   （ターンの途中に打った /exit はターンの終わりまで待ちの列に回り、起動し直さずに止まった後で効いて、窓口が消えたままになりうる。窓口が
   自分の番の中で打った --move）。
 
 裏の処理（run_in_background の Bash・裏のサブエージェントなど）を残してターンを終えた部署の会話は、herdr が working と出してもターンの途中と
-見ない（受信箱の控え wakestate.idle_wait）。裏の処理を残していなくても、画面の見立ての working がターンの後も出続けることがあるので、
-Claude Code 自身の一覧がターンは終わったと言う会話（chat.turn_over）も、ターンの途中と見ない。裏の処理は新しい会話へ引き継げず、会話と一緒に止めるので、ターンの終わりから猶予
+見ない（受信箱の控え wakestate.idle_wait）。裏の処理は新しい会話へ引き継げず、会話と一緒に止めるので、ターンの終わりから猶予
 （wakestate.STOP_GRACE）の間は止めず（予約になり、待ち受け〔wake_check の _move〕が猶予まで待ってから移す）、過ぎれば裏の処理ごと止め、
 止めた数を最初の文とログに書く（2026-12-11、my_notes の部署 1 つが 2026-12-09 から動く裏のサブエージェント 5 本を残し、予約のまま移らなかった）。
 """
@@ -46,7 +45,7 @@ if typing.TYPE_CHECKING:
     from talktypes import StoppedShells
     from companytypes import Department, DeptPane
     from movetypes import MovedCompany, StoppedPlace
-    from porttypes import Place
+    from porttypes import AgentStatus, Place
     from waketypes import IdleWait
     from wiring import Ports
 
@@ -187,21 +186,20 @@ class _Talk:
             return 1, f"{kind}の窓 {pane} を読めない（{e}）"
         return (wakenames.NOT_NOW, held) if held else None
 
-    def _turn_over(self) -> bool:
-        """この会話がターンを終えて裏の処理も残していないと、Claude Code 自身の一覧が言うか（chat.turn_over）。"""
+    def _status(self, pane: PaneId) -> AgentStatus | None:
+        """窓 pane の会話の状態（herdr の状態を、Claude Code 自身の一覧と突き合わせて読む。chat.talk_status）。"""
         folder = self.account.config_dir if self.account else None
-        return chat.turn_over(lambda: self.ports.list_sessions(folder), self.target.attrs.session)
+        return chat.talk_status(self.ports.term.agent(pane).get("agent_status"), lambda: self.ports.list_sessions(folder), self.target.attrs.session)
 
     def _held(self, pane: PaneId, act: str, idle: IdleWait | None) -> str | None:
         """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、機械が打って
         送られずに残ったコマンド〔wakenames.own_typed〕は数えない）が在れば、今は止めない訳（act は、しない事の字）。ほかは None。
         窓を読めなければ term.Error。idle は、会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）。herdr は裏の処理が動く間、
         ターンを終えた会話も working と出すので、控えが在れば working をターンの途中と見ない（2026-12-11 の my_notes の部署 1 つは、2026-12-09 から動く
-        裏のサブエージェント 5 本を残してターンを終えたまま working と出て、--move の予約がいつまでも移らなかった）。控えが無くても、
-        Claude Code 自身の一覧がターンは終わったと言えば（chat.turn_over）、working をターンの途中と見ない。"""
+        裏のサブエージェント 5 本を残してターンを終えたまま working と出て、--move の予約がいつまでも移らなかった）。"""
         ports, kind = self.ports, self.target.kind
-        status = ports.term.agent(pane).get("agent_status")
-        if status in BUSY and not (status == "working" and (idle or self._turn_over())):
+        status = self._status(pane)
+        if status in BUSY and not (status == "working" and idle):
             return f"{kind}の会話がターンの途中（{status}）なので{act}"
         box = chat.typed(ports.term.read(pane, 40, ansi=True))
         if box and not wakenames.own_typed(box, self.target.attrs):

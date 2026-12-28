@@ -121,17 +121,18 @@ def relaunch(command: Command, survey: Survey, target: movestop.Target, order: O
 def _log_moved(command: Command, target: movestop.Target, order: Order, rc: int, detail: str | None) -> None:
     """起動し直した・起動し直せなかったことを、ログに kind moved で残す。待ち受けの --if-changed が今は起動し直さない（NOT_NOW）で終わった
     ときは、同じ訳を 1 度だけ残す。待ち受けは予約の在る間、数秒ごとに試し直すので、訳が替わらない間は残した行が今の形を言い続けている
-    （2026-12-23 に my_notes で同じ行が 1,515 行並んだ。タスク d87ac6）。残した訳は、移さなかった訳（skipped）と同じ属性 company.move-skipped に
-    書き、外れ方も同じ（起動し直すか、移す訳が無くなると外れる）。人が打った --move は、打った回ごとに残す。"""
+    （2026-12-23 に my_notes で同じ行が 1,515 行並んだ。タスク d87ac6）。残した訳は属性 company.move-failed に書く。移さないと決めた訳
+    （company.move-skipped）と分けるのは、あちらは移すかの判断が回ごとに外し・書き替えるため。受けているタスクが替われば同じ訳でもまた残す。
+    人が打った --move は、打った回ごとに残す。"""
     attrs, old, ports = target.attrs, target.old, command.ports
     retried = command.a.if_changed and rc == NOT_NOW
-    seen = f"{old}/{order.chosen}/{detail}"
-    if retried and attrs.move_skipped == seen:
+    seen = f"{old}/{order.chosen}/{attrs.ask}/{detail}"
+    if retried and attrs.move_failed == seen:
         return
     deliver.log(target.inbox(ports), {"kind": "moved", "at": ports.now(), "name": attrs.name, "path": target.dept["path"], "from": old,
                                       "to": order.chosen, "why": order.why, "status": "done" if rc == 0 else "failed", "detail": detail})
     if retried:
-        target.mark({wakenames.MOVE_SKIPPED: seen}, ports)
+        target.mark({wakenames.MOVE_FAILED: seen}, ports)
 
 
 def _tell(inbox: InboxDir, target: movestop.Target, chosen: str, said: str, ports: Ports) -> str:
@@ -217,7 +218,7 @@ def _stopped_marks(attrs: deptattrs.Attrs, hold: str | None) -> dict[str, str | 
     ask = attrs.ask
     done = ask and attrs.delivered == ask and attrs.fresh == role.FRESH
     return {"session": None, "job": None, wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None,
-            wakenames.MOVE_TO: None, wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold,
+            wakenames.MOVE_TO: None, wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.MOVE_FAILED: None, wakenames.LIMIT_HOLD: hold,
             **({"cleared": ask} if done else {})}
 
 
@@ -277,7 +278,7 @@ def _move_desk(command: Command, survey: Survey, target: movestop.Target, order:
     # 前の会話は終わった。起動する値を書き、待ち受けと区切りの印を外す
     target.mark({wakenames.LAUNCHED: ready.key, wakenames.LAUNCHING: "1",
                  wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
-                 wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: order.hold}, ports)
+                 wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.MOVE_FAILED: None, wakenames.LIMIT_HOLD: order.hold}, ports)
     handoff, settle_handoff = movetext.handoff(folder)
     text = movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + movetext.shells_said(ended.shells) + handoff
     told = launch.Talk(attrs.name or "窓口", ready.conf, text, model=ready.model, effort=ready.effort)

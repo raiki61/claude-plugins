@@ -28,7 +28,7 @@ if typing.TYPE_CHECKING:
 class Hands:
     """会話の窓を読んで字を打つ口の束。h は herdr の口、me は自分の会話の処理の番号を返す口（その処理が前に居る窓だけに打つ）、pause は打った字が
     効いたかを見直す前に間を置く口、looks は見直す回数（/compact の完了）。pause と looks は、None なら打つコマンドの既定（paced）。
-    listed は自分の会話のアカウントの会話の一覧を読む口（窓の状態の見立てを chat.turn_over で突き合わせる）。"""
+    listed は自分の会話のアカウントの会話の一覧を読む口（窓の状態の見立てを chat.talk_status で突き合わせる）。"""
 
     h: Term = term
     me: Callable[[], int | None] = lambda: chat_proc.host()[0]

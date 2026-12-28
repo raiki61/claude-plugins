@@ -25,7 +25,7 @@ if typing.TYPE_CHECKING:
     from taskcore.ids import JobId, SessionId, TalkId
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from kit.cmdrun import Runner
-    from porttypes import Session, Sessions, TalkState, TalkStatus
+    from porttypes import AgentStatus, Session, Sessions, TalkState, TalkStatus
     from talktypes import PluginEntry, PluginRecord
 
 
@@ -134,7 +134,7 @@ KNOWN_STATE: tuple[TalkState | None, ...] = (*RUNNING, *FINISHED, None)
 MID_TURN: tuple[TalkStatus, ...] = ("busy", "waiting")
 WAITING: typing.Final = "waiting"
 # status のうち、ターンを終えて裏の処理も残していない物。止まる前のフック（Stop）が走る間と、裏の処理を残してターンを終えた間は busy のまま
-# （docs/observed.md の 2026-12-28）
+# （docs/observed.md の 2026-12-28）。talk_status が見る
 RESTED: typing.Final = "idle"
 
 
@@ -321,15 +321,20 @@ def same_talk(entry: Session, ids: Iterable[str | None]) -> bool:
     return bool(found) and (entry.get("sessionId") in found or entry.get("id") in found)
 
 
-def turn_over(listed: Callable[[], Iterable[Session]], session: SessionId | None) -> bool:
-    """会話 session がターンを終えて裏の処理も残していないと、Claude Code 自身の一覧（listed。sessions を呼ぶ口）が言うか（status が RESTED）。
-    端末の口の会話の状態（herdr の agent_status）は、画面の字からの見立てで、ターンが終わった後も working と出続けることがある。working を
-    ターンの途中と読んで手を止める所は、これで突き合わせる（2026-12-23 に my_notes の部署「業務改革」が、画面の裏の処理の数え違いで
-    4 時間 working と出て、移しも次のタスクも止まった。タスク d87ac6）。一覧を読めない・その会話が無ければ偽。"""
+def talk_status(shown: AgentStatus | None, listed: Callable[[], Iterable[Session]], session: SessionId | None) -> AgentStatus | None:
+    """会話 session の状態。端末の口が画面の字から見立てた状態 shown（herdr の agent_status）が working でも、Claude Code 自身の一覧
+    （listed。sessions を呼ぶ口）がターンを終えて裏の処理も残していないと言えば（status が RESTED）idle。ほかは shown のまま。画面の working は
+    ターンが終わった後も出続けることがあり、それをターンの途中と読んで待つと、待ちが終わらない（2026-12-23 に my_notes の部署「業務改革」が、
+    画面の裏の処理の数え違いで 4 時間 working と出て、移しも次のタスクも止まった。タスク d87ac6）。
+    一覧を読めない・その会話が無ければ shown のまま。1 つの会話を 2 つの処理が開いていれば同じ id で 2 件載る（latest）ので、全部が RESTED の
+    ときだけ終わったと読む。一覧は working のときだけ読む。"""
+    if shown != "working":
+        return shown
     try:
-        return any(same_talk(x, (session,)) and x.get("status") == RESTED for x in listed())
+        mine = [x for x in listed() if same_talk(x, (session,))]
     except (ClaudeError, OSError):
-        return False
+        return shown
+    return "idle" if mine and all(x.get("status") == RESTED for x in mine) else shown
 
 
 def latest(items: Iterable[Session], session_id: SessionId | None, ancestors: Container[int | None] = ()) -> Session | None:

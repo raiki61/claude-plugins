@@ -273,7 +273,18 @@ class MoveIfChanged(MoveWorld):
         rows = self.logged("moved")
         self.assertEqual([(r["to"], r["status"]) for r in rows], [("a2", "failed"), ("a2", "failed"), ("a2", "done")])
         self.assertEqual([s in given(r["detail"]) for s, r in zip(said, rows, strict=False)], [True, True])
-        self.assertNotIn(wakenames.MOVE_SKIPPED, seen[0]["attrs"])   # 移れば覚えた訳も外れ、次の移しの訳はまた残る
+        self.assertNotIn(wakenames.MOVE_FAILED, seen[0]["attrs"])   # 移れば覚えた訳も外れ、次の移しの訳はまた残る
+
+    def test_the_reason_not_to_move_and_the_reason_a_restart_failed_are_each_logged_once(self) -> None:
+        # 移さないと決めた訳（skipped）と、同じアカウントで起動し直せなかった訳（failed）が同じ回に続けて出ても、互いの覚えを消さない
+        self.changed_world(rolelaunch.launch_key(None))   # 会社の形の model が替わったので、同じアカウントのまま起動し直そうとする
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        hot: Snapshot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        self.ports.limits_seq = [{"a1": hot, "a2": hot}] * 3   # 目安に届いたが、移る先が無い
+        self.window_says("working")
+        for _ in range(3):
+            self.type_move(movelaunch.NOT_NOW, "--if-changed")
+        self.assertEqual([(r["to"], r["status"]) for r in self.logged("moved")], [(None, "skipped"), ("a1", "failed")])
 
     def test_a_same_account_move_stopped_mid_turn_is_kept_and_the_break_starts_again_on_it(self) -> None:
         # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、タスク番号 c149fa）。印を残し、

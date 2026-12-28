@@ -32,7 +32,7 @@ if typing.TYPE_CHECKING:
     from companytypes import Department
     from gittypes import Git
     from movetypes import SeenDept
-    from porttypes import Session, Sessions
+    from porttypes import AgentStatus, Session, Sessions
     from waketypes import WakeMark
     from wiring import Ports
     import config
@@ -51,6 +51,14 @@ class Talks:
     ports: Ports
     sessions: Sessions | None = None
     source: str | None = None
+
+
+def talk_status(dept: Department, pane: PaneId, talks: Talks) -> AgentStatus | None:
+    """部署か窓口の会話の居る窓 pane の状態（herdr の状態を、Claude Code 自身の一覧と突き合わせて読む。chat.talk_status）。窓を読めなければ
+    term.Error。"""
+    acc = account_of(dept, talks.accounts)
+    return chat.talk_status(talks.ports.term.agent(pane).get("agent_status"),
+                            lambda: talks.ports.list_sessions(acc.config_dir if acc else None), dept["attrs"].session)
 
 
 @dataclasses.dataclass(frozen=True)

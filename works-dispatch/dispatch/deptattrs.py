@@ -76,6 +76,7 @@ class Attrs:
     move_to: Optional[str] = None
     move_kept: Optional[str] = None
     move_skipped: Optional[str] = None
+    move_failed: Optional[str] = None
     limit_hold: Optional[str] = None
 
     # main に入れる・畳む・一覧を開く回が覚えておく物

@@ -183,6 +183,21 @@ class MoveIfLimited(MoveWorld):
         self.assertIn("もう動いている", out)
         self.assertEqual(self.typed_lines(), [])
 
+    def test_if_limited_goes_on_with_a_stopped_talk_whose_window_is_still_shown_working(self) -> None:
+        # 画面の working がターンの後も残っているだけなら（会話の一覧は idle）、もう動いていると読んで待つのをやめず、止まった会話を続けさせる
+        full: Snapshot = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
+        self.ports.limits_seq = [{"a1": full, "a2": full}, {"a1": full, "a2": {"five_hour": {"used_percentage": 0}}}]
+        self.ports.list_sessions = lambda config_dir, include_done=False: [
+            {**x, "status": "idle"} for x in self.listed_talks(config_dir, include_done)]
+        self.ports.term.screen = self.READY
+        self.window_says("working")
+        with self.starts() as seen:
+            self.ports.on_sleep = self.ends_well_after(seen)
+            rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("もう動いている", out)
+        self.assertEqual([x["ns"].only_account for x in seen], ["a2"])
+
     def test_if_limited_waits_longer_while_the_lines_it_typed_keep_being_refused(self) -> None:
         # 続きの知らせで続けたターンがまた断られ続ける（使用率の控えに出ない上限など）なら、渡す間を 2 倍ずつ延ばす（10 分ごとに渡し続けない）
         now = 1_800_000_000

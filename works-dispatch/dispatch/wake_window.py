@@ -59,10 +59,8 @@ def _own_window(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> PaneId
 
 
 def _free(pane: PaneId, hands: keys.Hands, session: SessionId | None) -> bool:
-    """窓 pane の会話 session の手が空いているか。herdr の状態が idle・done か、working でも Claude Code 自身の一覧がターンは終わったと言う
-    （chat.turn_over。herdr の working は画面の見立てなので、ターンが終わった後も出続けることがある）。"""
-    status = hands.h.agent(pane).get("agent_status")
-    return status in IDLE or status == "working" and chat.turn_over(hands.listed, session)
+    """窓 pane の会話 session の手が空いているか（herdr の状態を、Claude Code 自身の一覧と突き合わせて読む。chat.talk_status）。"""
+    return chat.talk_status(hands.h.agent(pane).get("agent_status"), hands.listed, session) in IDLE
 
 
 def _clear_pane(turn: Turn, attrs: deptattrs.Attrs, hands: keys.Hands) -> tuple[PaneId, bool] | Refused:
