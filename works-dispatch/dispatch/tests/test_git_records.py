@@ -51,6 +51,8 @@ class Racing:
 class WhileAnotherWorktreeGoes(unittest.TestCase):
     def setUp(self) -> None:
         self.src, self.top = make_world()
+        for name, value in (("maintenance.auto", "false"), ("gc.auto", "0")):   # fetch のついでの手入れが、置いた記録を先に消さないように
+            git("-C", self.src, "config", name, value)
         self.place = os.path.join(self.top, "place")
         self.head = given(gitx.rev(self.src, "HEAD"))
 
