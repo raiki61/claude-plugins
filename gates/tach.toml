@@ -34,6 +34,7 @@ depends_on = [
     "searchgate_limits",
     "searchgate_paths",
     "searchgate_text",
+    "searchgate_words",
     "searchgate_tools",
     "searchgate_scope",
     "waitgate_flags",
@@ -166,6 +167,7 @@ depends_on = [
     "coldread_normalize",
     "coldread_shell",
     "coldread_heads",
+    "coldread_values",
     "coldread_ghargs",
     "coldread_classify",
     "coldread_screen",
@@ -485,6 +487,11 @@ depends_on = []
 [[modules]]
 path = "searchgate_text"
 depends_on = ["gate_chars", "searchgate_limits"]
+
+# 語の読み(置換の中身を隠して語に割る・語の中の置換の中身を取り出す)
+[[modules]]
+path = "searchgate_words"
+depends_on = ["searchgate_text"]
 
 # 探すツールごとの引数の読み
 [[modules]]

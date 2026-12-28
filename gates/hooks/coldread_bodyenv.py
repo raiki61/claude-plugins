@@ -30,7 +30,7 @@ WRITE_OPS = {">", ">>", ">|", "&>", "&>>"}
 
 # 本文ファイルの名前を引数に持っていても、ファイルを書き換えないコマンド(書くリダイレクトは別に見る)
 READ_ONLY_CMDS = {"cat", "wc", "head", "tail", "ls", "test", "[", "stat", "file", "grep", "diff", "less",
-                  "jq", "echo", "printf", "cd"}
+                  "jq", "echo", "printf", "cd", "dirname", "basename", "realpath", "readlink"}
 
 
 # 最後の引数を書き込み先に取るコマンド。書き込み先が解けない $ を持つ(`cp a "$F"`)と、本文ファイルを書きうる物と見る

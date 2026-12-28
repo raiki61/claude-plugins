@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-__all__ = ["find_or_end", "past", "past_plain", "quoted_chars", "unescaped"]
+__all__ = ["find_or_end", "past", "past_escaped", "past_plain", "quoted_chars", "unescaped"]
 
 
 def find_or_end(text: str, what: str, start: int) -> int:
@@ -22,11 +22,16 @@ def past(text: str, what: str, start: int) -> int:
     return min(find_or_end(text, what, start) + len(what), len(text))
 
 
+def past_escaped(text: str, i: int) -> int:
+    r"""i の字の次の位置。\ なら、それが引用する字も越える。"""
+    return i + (2 if text[i] == "\\" else 1)
+
+
 def unescaped(text: str, char: str, start: int) -> int:
     r"""start から後の、\ で引用していない最初の char の位置。無ければ文字列の長さ。start の字は引用していないと見る。"""
     i, n = start, len(text)
     while i < n and text[i] != char:
-        i += 2 if text[i] == "\\" else 1
+        i = past_escaped(text, i)
     return min(i, n)
 
 

@@ -4,6 +4,8 @@
 - 読めない字は決めた形（Hit・ValueError・parsed=False）で返り、ほかの例外で落ちない
 - 引用の外の空白の数で答えが変わらない
 - 単一引用と、区切りを引用したヒアドキュメントの中の字は、コマンドとして読まれず、本文としては 1 字も変わらない
+- シェルが走らせる所に書いたコマンドは、置換の中でも読まれ、走らせない所に書いた同じ字は読まれない（どの所が走るかは、シェルの構文解析器
+  mvdan/sh https://github.com/mvdan/sh の答えと合わせた）
 """
 import types
 from collections.abc import Callable, Iterator, Sequence
@@ -32,6 +34,25 @@ ANY = st.text(st.characters(exclude_characters="\0", exclude_categories=["Cs"]),
 SHELL = st.lists(st.sampled_from(PIECES) | ANY, max_size=14).map("".join)
 IN_QUOTES = SHELL.map(lambda text: text.replace("'", ""))
 BLANKS = st.text(" \t", min_size=1, max_size=4)
+
+SEARCH = "rg foo /"
+SAY = "gh issue comment 1 --body hello"
+# シェルが @ のコマンドを走らせる所。どれを別の所の @ に入れても走る
+RUNS = [
+    "x=$(@)", 'echo "$(@)"', "echo `@`", '[ "$(@)" ]', "{ @; }", "if @; then :; fi", "true | @", 'for i in "$(@)"; do :; done', 'A=("$(@)")',
+    'x=$(basename "$(@)")', 'diff <(echo "$(@)") y', 'x="$(cat <<<"$(@)")"', '[ "$(jq . <<<"$s")" = 0 ] && @', 'cat < "$(@)"',
+    'echo "${x:-$(@)}"', 'echo "${x:-"$(@)"}"', "f=${f//\\//-}; @", "echo $(( $(@) + 1 ))",
+    # 中に " を持つ単一引用の在る置換
+    """echo "$(grep 'a"b' f; @)\"""", """x="$(@ | grep 'a"b')" y=1""", """echo "$(grep 'a"b' f)"; @""",
+]
+# 走るが、別の所の @ には入れない所。入れると文法が変わる（終わりの行に字が続くヒアドキュメント・算術の式になる `$((`）か、読み切れないとして
+# 止める（二重引用の中の置換の中の case）
+RUNS_ALONE = ["( @ )", "cat <<E\n$(@)\nE", "cat > n.md <<E\na \"b `@`\nE", "x=$(cat <<E\n$(@)\nE\n)", "case $(@) in a) ;; esac", "case a in a) @;; esac"]
+# シェルが @ の字を走らせない所
+QUOTES = [
+    "echo '@'", 'echo "@"', "echo '$(@)'", 'echo "\\$(@)"', "true # @", "cat <<'E'\n$(@)\nE", "cat <<E\n@\nE", "cat <<E\n\\$(@)\nE",
+    """echo "$(grep 'a"b' f)" "; @\"""", """echo "$(printf %s "'")" "; @\"""",
+]
 
 
 @pytest.fixture(scope="module")
@@ -76,6 +97,36 @@ def spaced(words: Sequence[str], blanks: Sequence[str]) -> tuple[str, str]:
 def lines_of(*words: str) -> st.SearchStrategy[list[tuple[str, str]]]:
     """words から選んだ語の並びと、語の後ろに置く空白"""
     return st.lists(st.tuples(st.sampled_from(words), BLANKS), min_size=1, max_size=12)
+
+
+def placed(command: str, places: Sequence[str]) -> str:
+    """command を places の所に順に入れた字（後の所ほど外）"""
+    for place in places:
+        command = place.replace("@", command)
+    return command
+
+
+# ---- 走る所と走らない所 ----
+@pytest.mark.parametrize("place", ["@", *RUNS, *RUNS_ALONE])
+def test_a_command_that_runs_is_read(modules: Modules, searched: Searched, place: str) -> None:
+    assert searched(placed(SEARCH, [place])) == ("rg", "/")
+    got = modules[3].analyze(placed(SAY, [place]))
+    assert (got.parsed, got.candidates) == (True, ["hello"])
+
+
+@pytest.mark.parametrize("place", QUOTES)
+def test_a_command_that_does_not_run_is_not_read(modules: Modules, searched: Searched, place: str) -> None:
+    assert searched(placed(SEARCH, [place])) is None
+    got = modules[3].analyze(placed(SAY, [place]))
+    assert (got.parsed, got.candidates, got.blocked) == (True, [], [])
+
+
+@given(places=st.lists(st.sampled_from([place for place in RUNS if "`" not in place]), min_size=2, max_size=3))
+def test_a_command_in_nested_places_is_not_let_through(modules: Modules, searched: Searched, places: list[str]) -> None:
+    """入れ子の深い所は読み切れないとして止めてもよいが、読めたことにして見落とさない"""
+    assert searched(placed(SEARCH, places)) is not None
+    got = modules[3].analyze(placed(SAY, places))
+    assert not got.parsed or "hello" in got.candidates
 
 
 # ---- どんな字でも、決めた形で返る ----

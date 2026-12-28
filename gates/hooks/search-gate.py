@@ -25,6 +25,7 @@ if・繰り返しの中の代入も、走ったときの値として解く。解
   searchgate_limits  1 つのコマンドの検査で読む量の上限と、読んだ量(SPENT)
   searchgate_paths   起点の場所の決まり(広い場所 WIDE・パスを比べる形・起点の解き方・Hit)
   searchgate_text    コマンドの字の読み(置換の中身・引用したヒアドキュメントの本文を除く)
+  searchgate_words   語の読み(置換の中身を隠して語に割る・語の中の置換の中身を取り出す)。探す語が在るときだけ読む
   searchgate_tools   探すツールごとの引数の読み(起点・前置を越えた走るコマンド・殻に渡す中身。粗選別の has_search_word)
   searchgate_layout  単純コマンドごとの囲むブロックと区切り(layout)
   searchgate_reach   cd の効果が後ろのコマンドに届くか・必ず走ったか(ScopeFlow の基底 CdReach)
@@ -49,7 +50,7 @@ import gate_shell  # noqa: E402
 from hook_input import HookInput, read_hook_input  # noqa: E402
 from searchgate_limits import READ_COST, READS_MAX, SPENT  # noqa: E402
 from searchgate_paths import WIDE_TEXT, Hit, check_path, glob_root, is_abs, resolve  # noqa: E402
-from searchgate_text import _filled_copy, substitutions, without_quoted_bodies, word_substitutions  # noqa: E402
+from searchgate_text import substitutions, without_quoted_bodies  # noqa: E402
 from searchgate_tools import (  # noqa: E402
     FD, FD_PLACEHOLDER_RE, FIND, GREP, RG, SHELLS, Hop, command_words, fd_split, find_execs, has_search_word, parallel_lines,
     parallel_words, shell_script, shell_stdin, starts_of, stdin_scripts)
@@ -79,12 +80,7 @@ def check_command(cr: types.ModuleType, command: str, cwd: str | None, depth: in
     if text is None:
         _unparsed(cr, command)
         return
-    # 中に " を持つ二重引用の中の置換は、shlex が置換の途中で引用を閉じ、語の切れ目が bash と違う(`x="$(echo "(" ; true)" find / -name x`
-    # の ( をコマンドの名前と読み、後ろの find を引数と見て通していた)。投稿の前のゲートと同じく中身を埋め草に替えた写しでも、
-    # 語に割ってコマンドを見る(中身は替える前の写しで見る)
-    filled = _filled_copy(cr, text)
-    for text in [text] + ([filled] if filled else []):
-        _check_text(cr, text, cwd, depth, outer, bodies)
+    _check_text(cr, text, cwd, depth, outer, bodies)
 
 
 def _worth_reading(command: str, depth: int) -> bool:
@@ -121,15 +117,16 @@ def _unparsed(cr: types.ModuleType, command: str) -> None:
 
 
 def _check_text(cr: types.ModuleType, text: str, cwd: str | None, depth: int, outer: ScopeFlow | None, bodies: list[str]) -> None:
-    """check_command の、prepare した字(か、二重引用の中の置換を埋め草に替えた写し)1 つを、単純コマンドに割って見る。"""
+    """check_command の、prepare した字を、単純コマンドに割って見る。"""
+    from searchgate_words import read_words, SHOW   # 探す語が在るときだけ読む
     # 引用の外の $( … ) は 1 段ごとに中を読み直すので、読む段の終わり(MAX_DEPTH)では、前の割り方(中も単純コマンドに割る)で
     # 読む。語に留めたままだと、9 段より深い `$(echo $(…$(rg foo /)…))` の中を読まずに通す
-    tokens = cr.tokenize(text, words=depth < MAX_DEPTH)
+    held, tokens = read_words(cr, text, whole=depth < MAX_DEPTH)
     if tokens is None:
-        _check_literal(text, cwd)
+        _check_unsplit(cr, text, cwd, depth, outer, bodies)
         return
     cmds: list[Command] = cr.split_commands(tokens)
-    files = Scope(cmds, cwd, bodies, text, tokens)
+    files = Scope(cmds, cwd, bodies, held, tokens)
     files.outer = outer
     seen: set[str] = set()
     places: dict[str | None, None] = {cwd: None}
@@ -142,17 +139,21 @@ def _check_text(cr: types.ModuleType, text: str, cwd: str | None, depth: int, ou
     # 引用の外の $( … ) は、トークン化が語の subs に残したか単純コマンドに割ったかで、上で見た
     if cmds:
         files.at(len(cmds) - 1, ())   # 変数は、このコマンドの中のどの代入からでも解く
-    for inner in substitutions(text, bare=False):
+    for inner in (found.translate(SHOW) for found in substitutions(held, bare=False)):
         if inner not in seen:
             for place in ticks or places:
                 check_command(cr, inner, place, depth + 1, files if cmds else outer, bodies)
 
 
-def _check_literal(text: str, cwd: str | None) -> None:
-    """引用が閉じないなどで語に割れない字: 素の find / だけは字面で拾う(シェルもたいてい走らせないが、落とすと黙って通る)。"""
+def _check_unsplit(cr: types.ModuleType, text: str, cwd: str | None, depth: int, outer: ScopeFlow | None, bodies: list[str]) -> None:
+    """引用が閉じないなどで語に割れない字: 素の find / だけは字面で拾い(シェルもたいてい走らせないが、落とすと黙って通る)、置換の中身は読む。"""
     m = re.search(r"(?:^|[\s;&|(`])(?:find|bfs|gfind)\s+(?:-[HLP]\s+)*(\S+)", text)
     if m:
         check_path(m.group(0).split()[0].lstrip(";&|(`"), m.group(1).strip("'\""), cwd)
+    # 置換の範囲は、語に割れなくても引用を数え直して読める(前は読まず、`echo "$(grep 'a"b' f; case $(rg foo /) in a) ;; esac)"` のように、
+    # 隠せない置換〔case〕の中の " で引用が割れるコマンドの rg を通していた)
+    for inner in substitutions(text):
+        check_command(cr, inner, cwd, depth + 1, outer, bodies)
 
 
 def _check_one(cr: types.ModuleType, cmds: list[Command], k: int, files: ScopeFlow, bodies: list[str], depth: int, seen: set[str],
@@ -183,6 +184,7 @@ def _written_substitutions(cr: types.ModuleType, c: Command, bodies: list[str]) 
     """単純コマンド c が走らせる置換の (中身, 代入の語の番号か None) の並び。引数の語・リダイレクトの行き先(引用の外の置換だけ。
     引用の中の物は _check_text が全部のコマンドの後に見る)・ヒアドキュメントの本文の順で、それぞれの中は書いた順。止める理由には最初に当たった 1 つを返すので、集合に入れて順を失わない(前は集合の順で見て、
     同じコマンドでも理由が起動ごとに替わった)。"""
+    from searchgate_words import word_substitutions   # 探す語が在るときだけ読む
     # 引用の外の $( … )・<( … ) などは、tokenize が 1 語に留めて中身を語の subs に残す(リダイレクトの行き先の `< <(…)` も)
     # 代入だけのコマンド(`D=/ x=$(rg foo $D)`)は、bash が左から順に代入するので、語の中の置換は前の語の代入を見る
     # (前は同じコマンドの代入を見ず、起点の $D を解けずに通していた)。そこで、2 つ目からの代入の語には、語の番号を添える。

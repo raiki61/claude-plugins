@@ -30,7 +30,7 @@ def process_substitution_after_redirect_is_a_command() -> None:
     # 中のコマンドは、外のコマンドの前にサブシェルとして差し込む(unquoted_substitutions_stay_one_word の決まりを守る直しの後。前は shlex が `<(` を区切りに割った)。閉じる所を
     # 言い切れずに割ったとき(tokenize の words を偽にした形)も、中の語を外のコマンドの引数にしない
     line = "mapfile -t a < <(cd src && ls); gh pr view 1"
-    for cmds, redirect in ((g.with_substitutions(g.split_commands(g.tokenize(line)), 0)[0], "<(cd src && ls)"),
+    for cmds, redirect in ((g.with_substitutions(g.split_commands(g.tokenize(line)), [], 0)[0], "<(cd src && ls)"),
                            (g.split_commands(g.tokenize(line, words=False)), "<(")):
         got = sorted([c.args, c.depth] for c in cmds)
         mapfile = [c for c in cmds if c.args[:1] == ["mapfile"]]

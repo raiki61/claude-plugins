@@ -5,10 +5,10 @@ from __future__ import annotations
 import os
 import re
 import typing
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 from coldread_common import Target
-from coldread_lex import BODY_FLAG_RE
+from coldread_lex import BODY_FLAG_RE, Expands
 from coldread_normalize import normalize_shell, prepare
 from coldread_shell import mark_words, Simple, split_commands, tokenize
 from coldread_subst import has_live_variable, live_substitutions, Span, SpanKind, SUB_FILL, substitution_spans
@@ -18,6 +18,7 @@ from coldread_heads import (
     _base, command_start, dispatch_args, DISPATCH_SCRIPT, ENV_PREFIX_RE, FIND_NAMES, find_left_open, FIND_OPEN_WHY, gh_calls,
     GH_WORD_RE, rejoined,
 )
+from coldread_values import own_heredocs
 from coldread_screen import Dest, destination, target_label
 from coldread_bodyenv import changes_dir
 from coldread_bodyfiles import BodyFiles
@@ -93,28 +94,18 @@ def analyze(command: str, cwd: str | None = None, prepared: tuple[str | None, li
 
     prepared は呼び元が先に通した prepare(command) の結果(渡せば prepare を 2 度回さない)。depth は置換の中を読む入れ子の段。"""
     norm, heredoc_bodies = prepared or prepare(command)
-    spans = None if norm is None else substitution_spans(norm)
-    if norm is None or spans is None:
+    if norm is None:
         return Analysis(False)
-    read = read_substitutions(norm, spans, heredoc_bodies, depth)
-    if isinstance(read, _Unparsed):
-        return Analysis(False, why=read.why)
-    inner, norm = read
-    tokens = tokenize(norm)
-    if tokens is None:
-        return Analysis(False)
-    # 字句解析と同じ 1 本を見る。生の側を見ていると `--body "$\<改行>(cat x)"` が
-    # 置換渡しと判定されず、実行時まで中身の無い文字列が本文候補として読み役へ回る
-    live, live_var = live_substitutions(norm), has_live_variable(norm)
-    if live or live_var:
-        tokens = mark_words(norm, tokens)   # 展開される $・` が無ければ印は要らない(100KB の本文で字句解析を 2 度回さない)
-    cmds, inner_tokens = with_substitutions(split_commands(tokens), depth)
+    try:
+        cmds, words, inner, shown = _read_text(norm, heredoc_bodies, depth)
+    except _Unparsed as unread:
+        return Analysis(False, why=unread.why)
     hidden = [run for sub in inner for run in sub.runs]
     cmds = rejoined(cmds)
-    files = BodyFiles(cmds, cwd, heredoc_bodies, norm, tokens + inner_tokens, hidden, blind=depth > 0)
+    files = BodyFiles(cmds, cwd, heredoc_bodies, shown, words, hidden, blind=depth > 0)
     out = Analysis(True)
     out.runs = [(c.args, c.redirects) for c in cmds] + hidden
-    source = _Source(files, heredoc_bodies, live, live_var)
+    source = _Source(files, heredoc_bodies, live_substitutions(shown), has_live_variable(shown))
     for k in range(len(cmds)):
         if not _read_command(out, source, cmds, k):
             # find の式が閉じずに区切りが来て、後ろの gh を -exec の中のつもりで書いたかも決まらない。引用は閉じているので、止める文に訳を書く(前は
@@ -215,8 +206,45 @@ def _add_inner(out: Analysis, cmds: list[Simple], inner: list[Analysis]) -> None
         out.misses += sub.misses
 
 
-def with_substitutions(cmds: list[Simple], depth: int) -> tuple[list[Simple], list[str]]:
-    """単純コマンドの列に、語に留めた引用の外の $( )・<( ) など(Word.subs)の中のコマンドを差し込んだ列 → (列, 中の語の列)。
+class _Unparsed(Exception):
+    """置換の中身を解析できない。analyze が parsed=False の答えに替える。why は訳(分かるときだけ)。"""
+
+    def __init__(self, why: str | None = None) -> None:
+        super().__init__(why)
+        self.why = why
+
+
+class _Reading(typing.NamedTuple):
+    """1 つの字を語と単純コマンドに割った読み。"""
+    cmds: list[Simple]      # 単純コマンドの列(引用の外の置換の中のコマンドも差し込んだ物)
+    words: list[str]        # 読んだ語の全部(差し込んだ置換の中の語も)
+    inner: list[Analysis]   # 外の列に差し込まない置換(二重引用・`…`・${ }・ヒアドキュメントの本文の中の物)の中の読み
+    shown: str              # 語に割った写し(read_substitutions が、引用符を持つ置換の中身を埋め草に替えた物)
+
+
+def _read_text(text: str, heredoc_bodies: list[str], depth: int) -> _Reading:
+    """prepare を通した字 text(コマンドの全体か、引用の外の置換の中身)を語に割り、単純コマンドの列にする。読めなければ _Unparsed を投げる。
+
+    全体と置換の中身を同じ 1 本で読む。前は置換の中身の側が、その中の二重引用の中の置換を見ずに、`x=$(basename "$(gh pr create
+    --body …)")` の gh を通していた。"""
+    spans = substitution_spans(text)
+    if spans is None:
+        raise _Unparsed
+    inner, shown = read_substitutions(text, spans, heredoc_bodies, depth)
+    tokens = tokenize(shown, words=depth < SUB_DEPTH)
+    if tokens is None:
+        raise _Unparsed
+    # 字句解析と同じ 1 本を見る。生の側を見ていると `--body "$\<改行>(cat x)"` が
+    # 置換渡しと判定されず、実行時まで中身の無い文字列が本文候補として読み役へ回る
+    if live_substitutions(shown) or has_live_variable(shown):
+        tokens = mark_words(shown, tokens)   # 展開される $・` が無ければ印は要らない(100KB の本文で字句解析を 2 度回さない)
+    cmds, words, more = with_substitutions(split_commands(tokens), heredoc_bodies, depth)
+    return _Reading(cmds, tokens + words, inner + more, shown)
+
+
+def with_substitutions(cmds: Sequence[Simple], heredoc_bodies: list[str], depth: int) -> tuple[list[Simple], list[str], list[Analysis]]:
+    """単純コマンドの列に、語に留めた引用の外の $( )・<( ) など(Word.subs)の中のコマンドを差し込んだ列 → (列, 中の語の列, 差し込まない
+    置換〔置換の中の二重引用の中の物と、ヒアドキュメントの本文の中の物〕の読み)。
 
     中のコマンドは、置換を持つコマンドの直前に、サブシェル(深さを 1 つ下げ、( と ) の区切りで囲む)として置く。置換は
     コマンドより先に走り、中の cd・代入は外へ届かないが、外の前のコマンドの cd・代入・書き込みは中に届くので、中の gh の
@@ -224,29 +252,41 @@ def with_substitutions(cmds: list[Simple], depth: int) -> tuple[list[Simple], li
     いた)。外のコマンドの前の区切り(&& など)は、中の頭と外のコマンドの両方に残す。入れ子は SUB_DEPTH 段まで語に留め、
     その先は前の割り方(中の置換も単純コマンドに割る)で読む。"""
     out: list[Simple] = []
-    extra: list[str] = []
+    words: list[str] = []
+    inner: list[Analysis] = []
     for c in cmds:
+        inner += _heredoc_runs(c.args, heredoc_bodies, depth)
         plain = [(op, dep) for op, dep in c.ops if op not in "()"]
         ops, down = c.ops, c.depth + 1
         for code in [x for a in list(c.args) + [d for _, d in c.redirects] for x in getattr(a, "subs", ())]:
-            toks = _sub_tokens(code, depth)
-            if not toks:
-                continue
-            got, more = with_substitutions(split_commands(toks), depth + 1)
-            extra += toks + more
+            read = _read_text(code, heredoc_bodies, depth + 1)
+            words += read.words
+            inner += read.inner
             before = ops + [("(", c.depth)]   # 中の頭のコマンドの前にだけ置く
-            for g in got:
+            for g in read.cmds:
                 out.append(Simple(g.args, g.redirects, before + [(op, dep + down) for op, dep in g.ops], g.depth + down))
                 before = []
-            ops = [(")", c.depth)] + plain
+            if read.words:
+                ops = [(")", c.depth)] + plain
         out.append(c if ops is c.ops else Simple(c.args, c.redirects, ops, c.depth))
-    return out, extra
+    return out, words, inner
 
 
-def _sub_tokens(code: str, depth: int) -> list[str] | None:
-    """with_substitutions の、置換の中身 code の語の並び(展開される $・` の印を付けた物)。読めなければ None。"""
-    toks = tokenize(code, words=depth + 1 < SUB_DEPTH)
-    return mark_words(code, toks) if toks and (live_substitutions(code) or has_live_variable(code)) else toks
+def _heredoc_runs(args: list[str], heredoc_bodies: list[str], depth: int) -> list[Analysis]:
+    """引数列 args のコマンドに付いた、区切りを引用しないヒアドキュメント(Expands)の本文の中の置換の読み。シェルは本文を渡す前に
+    中の $( )・`…` を走らせる(前は本文を字とだけ見て、`cat > n.md <<EOF` の本文の `$(gh pr comment …)` を通していた)。"""
+    out: list[Analysis] = []
+    for body in own_heredocs(args, heredoc_bodies):
+        spans = substitution_spans(body, heredoc=True) if isinstance(body, Expands) else []
+        if spans is None or (spans and depth >= SUB_DEPTH):
+            raise _Unparsed
+        for start, end, kind, _ in spans:
+            # 本文は prepare が字のまま抜いた物なので、中身は初めから(prepare から)読む
+            sub = analyze(_sub_code(body, start, end, kind, in_dq=False), depth=depth + 1)
+            if not sub.parsed:
+                raise _Unparsed(sub.why)
+            out.append(sub)
+    return out
 
 
 # 二重引用の中の置換を、中身を別のコマンドとして読む入れ子の深さの上限。深い入れ子は段ごとに全体を読み直すので、
@@ -259,13 +299,8 @@ SUB_DEPTH = 4
 _PARAM_NAME_RE = re.compile(r"^[#!]?(?:\w+|[@*#?$!-])")
 
 
-class _Unparsed(typing.NamedTuple):
-    """置換の中身を解析できなかった。語に割る写し(str)と別の型にして、訳を写しと取り違えないようにする。"""
-    why: str | None   # 分かるときだけ
-
-
-def read_substitutions(norm: str, spans: list[Span], heredoc_bodies: list[str], depth: int) -> tuple[list[Analysis], str] | _Unparsed:
-    """substitution_spans の置換の中身を、別のコマンドとして読む → (中の Analysis の並び, 語に割る写し)。
+def read_substitutions(norm: str, spans: list[Span], heredoc_bodies: list[str], depth: int) -> tuple[list[Analysis], str]:
+    """substitution_spans の置換の中身を、別のコマンドとして読む → (中の Analysis の並び, 語に割る写し)。読めなければ _Unparsed を投げる。
 
     中の gh は、外のコマンドの cd・代入・ファイルへの書き込みの後で走るが、中を読むときにはそれが見えないので、走る場所を
     知らない物として読む(本文ファイルと変数の本文は止まる側に倒れる)。`…` の中身は、bash と同じく \\$ \\` \\\\
@@ -278,21 +313,31 @@ def read_substitutions(norm: str, spans: list[Span], heredoc_bodies: list[str], 
     for start, end, kind, in_dq in spans:
         head = start + (1 if kind == "`" else 2)
         body = norm[head:end]
+        runs = kind != "{" or "$(" in body or "`" in body
+        if runs and _beyond_reading(body, kind, in_dq, depth):
+            raise _Unparsed
         if kind == "(" and not in_dq:
             continue   # 引用の外の ( の物は、tokenize が中身ごと 1 語に留め、中のコマンドは with_substitutions が外の列に差し込む
-        if kind != "{" or "$(" in body or "`" in body:
-            # 二重引用の中の ${ } の ' は引用でなく字で、`"${X:-'$(gh …)'}"` の gh も走る。: の語にすると(_inner_code)' が中身を
-            # 隠すので、読めない物とする
-            if depth >= SUB_DEPTH or (kind == "{" and in_dq and "'" in body):
-                return _Unparsed(None)
-            sub = analyze("", None, (_inner_code(body, kind, in_dq, heredoc_bodies), heredoc_bodies), depth + 1)
+        if runs:
+            code = _sub_code(norm, start, end, kind, in_dq)
+            # `…` の中身は注釈を落とす(ほかの種類の中身は、外の prepare が落とした)
+            sub = analyze("", None, (normalize_shell(code, len(heredoc_bodies)) if kind == "`" else code, heredoc_bodies), depth + 1)
             if not sub.parsed:
-                return _Unparsed(sub.why)
+                raise _Unparsed(sub.why)
             inner.append(sub)
         if _hides_words(body, kind, in_dq):
             chars = chars or list(norm)
             chars[head:end] = SUB_FILL * (end - head)
     return inner, norm if chars is None else "".join(chars)
+
+
+def _beyond_reading(body: str, kind: SpanKind, in_dq: bool, depth: int) -> bool:
+    """depth 段目の、コマンドを走らせる置換の中身 body が、別のコマンドとして読めない物か。"""
+    if kind == "(" and not in_dq:
+        # 引用の外の ( の物は、SUB_DEPTH 段でも中を語に割って読むが、割った語の二重引用の中の置換は読めない
+        return depth >= SUB_DEPTH and '"' in body
+    # 二重引用の中の ${ } の ' は引用でなく字で、`"${X:-'$(gh …)'}"` の gh も走る。: の語にすると(_sub_code)' が中身を隠す
+    return depth >= SUB_DEPTH or (kind == "{" and in_dq and "'" in body)
 
 
 def _hides_words(body: str, kind: SpanKind, in_dq: bool) -> bool:
@@ -302,14 +347,12 @@ def _hides_words(body: str, kind: SpanKind, in_dq: bool) -> bool:
     return '"' in body or (kind == "`" and "'" in body)
 
 
-def _inner_code(body: str, kind: SpanKind, in_dq: bool, heredoc_bodies: list[str]) -> str | None:
-    """read_substitutions の、置換の中身 body を別のコマンドとして読む字。`…` は bash と同じく \\$ \\` \\\\(二重引用の中なら
-    \\" も)の \\ を外し、注釈を落とす(読めなければ None)。${ } は、中の $( )・`…` が走るかは値しだいなので、走る物として、名前を
-    外した残り(:-$(…) など)を : の引数の語にする(前は読めない物として止め、`B=${B:-$(git branch --show-current)}; gh pr list` の
-    ような読むだけのコマンドまで止めていた)。"""
-    if kind == "{":
-        return ": " + _PARAM_NAME_RE.sub("", body, count=1)
-    code: str | None = body
+def _sub_code(text: str, start: int, end: int, kind: SpanKind, in_dq: bool) -> str:
+    """text の start から end までの置換 1 つ(種類は kind)の中身を、別のコマンドとして読む字。`…` は bash と同じく \\$ \\` \\\\(二重引用の
+    中なら \\" も)の \\ を外す。${ } は、中の $( )・`…` が走るかは値しだいなので、走る物として、名前を外した残り(:-$(…) など)を : の
+    引数の語にする(前は読めない物として止め、`B=${B:-$(git branch --show-current)}; gh pr list` のような読むだけのコマンドまで
+    止めていた)。"""
     if kind == "`":
-        code = normalize_shell(re.sub(r'\\([$`\\%s])' % ('"' if in_dq else ""), r"\1", body), len(heredoc_bodies))
-    return code
+        return re.sub(r'\\([$`\\%s])' % ('"' if in_dq else ""), r"\1", text[start + 1:end])
+    body = text[start + 2:end]
+    return ": " + _PARAM_NAME_RE.sub("", body, count=1) if kind == "{" else body

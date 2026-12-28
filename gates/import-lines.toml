@@ -43,7 +43,7 @@ modules = 10
 name = "探しのゲート（grep）"
 run = ["hooks/search-gate.py"]
 stdin = '{"tool_name": "Bash", "tool_input": {"command": "grep -rn word src"}}'
-modules = 24
+modules = 25
 
 [[entry]]
 name = "待ちのゲート"

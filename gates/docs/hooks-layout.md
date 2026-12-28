@@ -49,7 +49,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
     - `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`
     - `coldread_branchdocs`（ブランチが書いた文書とその版の決め方。分かれ目・移しただけの行・`--land` との環境変数の約束）→ lib・`coldread_doc_state`・`coldread_doc_base`
     - `coldread_branch`（入口のサブコマンド `branch-check` の中身。ブランチが足したか書き換えた文書を読み手に読ませ、詰まりが在れば main に入れるのを止める）→ branchmarks・branchdocs と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
-- searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → gate_chars・limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
+- searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → gate_chars・limits・`searchgate_words` → text・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
 - waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → gate_chars・flags・`waitgate_hash` → gate_chars・flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → gate_chars・ends・hash・shells・`waitgate_text` → gate_chars・ends・hash・shells・heredoc
 - `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。gates の名前と、`--min` を省いたときの版（3.9）を決めて、選び方の本体 `vendor/pick-python.sh` を読む。`vendor/pick-python.sh` はリポジトリの `libs/pick-python/pick-python.sh` を正本とする写しで、`scripts/shared-copies.py` が同じ中身かを確かめる（直すのは正本）。
 
@@ -65,7 +65,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 
 字で渡す値の取り違えを、型の検査（mypy の strict。`gates/mypy.ini`）が止める形にする。
 
-- 読めた値と読めなかった訳は、`(値, 訳)` の組でなく別の型で返す（本文ファイルの `str | Unread`、`--input` の JSON の `str | BadJson | None`、置換の中の `_Unparsed`、文書の `DocText | Skip`）。呼ぶ側は型で分ける。
+- 読めた値と読めなかった訳は、`(値, 訳)` の組でなく別の型で返す（本文ファイルの `str | Unread`、`--input` の JSON の `str | BadJson | None`、文書の `DocText | Skip`）。呼ぶ側は型で分ける。
 - 決まった語のどれかを取る値は `typing.Literal` の型を付け、語の一覧の隣に置く（指摘の種類 `Kind`、投稿先の種別 `ViewKind`・`ItemKind`・`ReviewKind`、読み方 `Mode`、文書の口 `DocMode`、本文の旗の種別 `BodyKind`、ブロックの頭の語 `BlockWord` など）。分岐の最後には `coldread_common.assert_never` を置く。走ったときに例外でなく止める文へ倒す所（`BodySink._add_kind`）は、どの分岐でも値を返す形にし、書き忘れを mypy の missing return で止める。
 - 並べて渡す識別子とパスは `typing.NewType` で分け、値の生まれる部品に置く: `hook_input` の `SessionId`・`ShortSid`（先頭の 8 字）・`AgentId`、`coldread_common` の `Target`（投稿先の綴り）・`Fingerprint`（本文の指紋）、`coldread_lib` の `GitRoot`・`Commit`・`RelPath`、`coldread_doc_rows` の `Role`、`coldread_doc_state` の `PendingPath`、`coldread_doc_queue` の `ClaimPath`。字を何にでも使う引数（コマンド・本文）には付けない。
 
@@ -97,7 +97,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_ghargs`: gh の引数列の表と読み（旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・gh api の宛先のパス）。
 - `coldread_classify`: 投稿の判定の口。`classify` の 1 回の読みは `_GhArgs` で、段（読みに進むかの判定・旗・位置引数・graphql）ごとのメソッドに分けた。
 - `coldread_bodyenv`・`coldread_bodywriters`・`coldread_bodyfiles`: gh が読む本文ファイルと変数の静的な解き（`BodyFiles`）。本文ファイルを同じコマンドの中で書く物の見分けは、mixin の `FileWriters`（`coldread_bodywriters`）に分けた。
-- `coldread_body`: コマンドの解析（`analyze`。単純コマンドごとの段 `_read_command`（`_calls_in`・`_read_calls`・`_note_miss`）と置換の中の足し `_add_inner`）と、置換の中の読み。
+- `coldread_body`: コマンドの解析（`analyze`。単純コマンドごとの段 `_read_command`（`_calls_in`・`_read_calls`・`_note_miss`）と置換の中の足し `_add_inner`）と、置換の中の読み。コマンドの全体も置換の中身も同じ `_read_text` で語と単純コマンドに割り、読めなければ `_Unparsed` を投げて `analyze` が parsed=False に替える。
 
 ### ローカルの文書の初見読み（coldread_doc_* と coldread_docs）
 
@@ -126,11 +126,12 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 
 ## searchgate（/ やホームの全体から探すのを止める）
 
-分ける前は `search-gate.py` 1 本（1842 行）で、cd と変数の追い（`Scope`。520 行）は、読み込んだ coldread の型を親にするために関数の中で作っていた。今は次の 7 つの部品と入口に分けた。
+分ける前は `search-gate.py` 1 本（1842 行）で、cd と変数の追い（`Scope`。520 行）は、読み込んだ coldread の型を親にするために関数の中で作っていた。今は次の部品と入口に分けた。
 
 - `searchgate_limits`: 1 つのコマンドの検査で読む量の上限と、読んだ量 `SPENT`。`SPENT` は部品の間で 1 つの `Spent` を共有するので、入れ替えずに中身だけを替える。
 - `searchgate_paths`: 何を広い場所と見るか・パスを比べる形・起点の解き方・止める合図の `Hit`。
 - `searchgate_text`: コマンドの字の読み（置換の中身・引用したヒアドキュメントの本文を除く）。
+- `searchgate_words`: 語の読み。中に `"` を持つ二重引用の中の置換と `` ` … ` `` の中身を、元に戻せる字に隠してから語に割り、語の中の置換の中身を取り出す。探す語が在るときだけ、使う関数の中で読む。
 - `searchgate_tools`: 探すツールごとの引数の読み（find・fd・rg・grep の起点、前置を越えた走るコマンド、殻に渡す中身、粗選別の `has_search_word`）。
 - `searchgate_layout`: 単純コマンドごとの囲むブロックと区切り（`layout`。1 回の読みは `_Layout`）と、繰り返しの頭の語 `LOOPS`。
 - `searchgate_reach`: cd の効果が後ろのコマンドに届くか・必ず走ったかの読み。`ScopeFlow` の基底の class `CdReach` で、状態（`self.lay` と控えの表）は `ScopeFlow.__init__` が作る。
@@ -177,6 +178,12 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 ## 長い関数の分け方
 
 字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、字の種類ごとの読みを `_on_*` のメソッドに分ける。どの段でどの字をどれで読むかは、if の並びでなく、段と字からメソッドを引く表（class の `_CODE` など。表で駆動する字句解析）に書く（`waitgate_hash._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`）。語を単位に読む `searchgate_layout._Layout` と `coldread_shell._Splitter` は、表を持たずに語の種類で分ける。字を読むメソッドは、どれも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。50 行を少し超えた字の読みは、1 つの段（二重引用の段・組の閉じの位置・`{ }` のまとまりの広げ方など）を名前の付いた関数かメソッドに出す。同じ手が複数の部品に在れば下回りに 1 つだけ置く（`$(`・`${` の段を積む `coldread_lex.push_open`・閉じる字まで飛ぶ `gate_chars`）。標準の `shlex`・`tokenize` に替えないのは、どちらも字の位置と、展開の段・ヒアドキュメントの本文を返さないため（`shlex` は、前処理の済んだ字を語に割る `coldread_shell.tokenize` でだけ使う）。
+シェルの字の読みは自前のままにし、既製の解析器は正しさを比べる相手にだけ使う（2026-12-28、タスク 5bf1cc）。この機械の会話の記録に残る Bash のコマンド 30 万本を、実行せずに解析だけして比べた。
+
+- 正しさ: シェルの構文解析器 [mvdan/sh](https://github.com/mvdan/sh) 3.15.0 の答えを正解にすると、[tree-sitter-bash](https://github.com/tree-sitter/tree-sitter-bash) 0.25.1 は 2 万本のうち 131 本で、走るコマンドの名前を落とした（うち 114 本は誤りの印も出さない）。[bashlex](https://github.com/idank/bashlex) 0.18 は 5 本に 1 本を読めなかった。
+- 時間と依存（混んだ機械で、Python の起動だけなら 14 ミリ秒のとき）: tree-sitter-bash は起動と 1 本の読みで 49 ミリ秒（自前の読みと同じ）で、OS ごとに組んだ部品 4 MB が要る。mvdan/sh は 3 ミリ秒だが、OS と CPU ごとの実行ファイル（3.6 MB）を配ることになる。gates は Python の標準ライブラリだけで動く形で配っているので、どちらも入れない。
+- 自前の読みを直したら、`tests/py/test_shell_reading.py` の、コマンドの走る所と走らない所の表に、その形を足す。
+
 振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。ローカルでは試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i`（`i` は次に読む位置）に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
 
 gates の本体は、どのファイルも 500 行以下、どの関数も 50 行以下、どの関数も複雑さ（ruff の C901 が数える McCabe の複雑さ）をルートの `ruff.toml` の線以下に収めた（測り方は `bash scripts/code-dirt.sh`。軽い検査 `scripts/light-check.sh` の中でこの検査が回り、ファイルの行数・関数の複雑さ・関数の文の数〔ruff の PLR0915〕が線を超える直しを 1 件でも止める。関数の行数そのものは機械が見ないので、50 行以下はレビューで守る）。複雑さを下げるときも上と同じく、if の 1 つのブランチか 1 つの段を名前の付いた関数かメソッドに出し、外へ出せない局所の変数は引数で渡して返り値で受ける。分けると読みにくくなる関数が出ても、読みにくさは名前と引数で補い、線を外す例外にはしない。

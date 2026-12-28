@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from typing import Literal, NamedTuple
 
 from coldread_lex import _CASE_WORD_RE, push_open
-from gate_chars import past_plain, quoted_chars, unescaped
+from gate_chars import past_escaped, past_plain, quoted_chars, unescaped
 
 
 def has_live_variable(text: str) -> bool:
@@ -43,8 +43,9 @@ class Span(NamedTuple):
     in_dq: bool      # 二重引用の中か
 
 
-def substitution_spans(norm: str) -> list[Span] | None:
-    """bash が 1 つの語の中で走らせる置換の範囲の並び。閉じる所を言い切れなければ None。
+def substitution_spans(norm: str, heredoc: bool = False) -> list[Span] | None:
+    """bash が 1 つの語の中で走らせる置換の範囲の並び。閉じる所を言い切れなければ None。heredoc が真なら、norm は区切りを引用しない
+    ヒアドキュメントの本文で、置換の外の ' と " は引用でなく字(どの置換も、二重引用の中の物と同じに走る)。
 
     見るのは、二重引用の中の $( )・${ } と、`…` と、引用の外の ${ }・$( )・$(( ))・<( )・>( )。種類は ` か ( か { で、
     引用の外の ( の物(bare_spans)は、tokenize が 1 語に留める(前は shlex が ( を区切りと見て語に割り、閉じの ) の後ろの語を
@@ -55,11 +56,11 @@ def substitution_spans(norm: str) -> list[Span] | None:
     bash は置換の中で引用符を数え直す。中に " を持つ置換は、shlex が置換の途中で二重引用を閉じて語の切れ目が bash と違う
     (`-t "$(printf %s "'")" -b "' -t '$(cat f)' --body 'hello" #'`)ので、analyze が中身を字のままの埋め草に替えてから語に割る。"""
     spans: list[Span] = []
-    i, in_dq, bare = 0, False, True
+    i, in_dq, bare = 0, heredoc, True
     while i < len(norm):
         kind = _substitution_kind(norm, i, in_dq)
         if kind is None or (kind == "(" and not in_dq and not bare):
-            i, in_dq = past_plain(norm, i, in_dq)
+            i, in_dq = (past_escaped(norm, i), True) if heredoc else past_plain(norm, i, in_dq)
             continue
         end = substitution_end(norm, i)
         if end is not None:
@@ -103,7 +104,7 @@ def substitution_end(text: str, start: int) -> int | None:
     段(置換・二重引用)を積んで読む。単一引用は組を飛ばす(${ } の段では、組の中に } が在れば読み方が版で割れるので None)。
     `…` の入れ子・$'…'・case(パターンの ) が閉じに見える)・語の頭の #(注釈は normalize_shell が落としたので、残っていれば
     読み方がずれている)・読めなかったヒアドキュメントの <<(shield_heredocs が読めた物は印に替えたので、残った物は中身が
-    置換の中に残り、中身の ) で閉じたと見てしまう。`<<\\EOF`)・${ } の段の中の ( { \\・$( ) の段の中の対にならない ) は、
+    置換の中に残り、中身の ) で閉じたと見てしまう。`<<\\EOF`)・${ } の段の中の ( {・引用と波括弧の前の \\・$( ) の段の中の対にならない ) は、
     数え方が bash とずれうるので None。"""
     if text[start] == "`":
         j = unescaped(text, "`", start + 1)
@@ -129,6 +130,8 @@ def substitution_end(text: str, start: int) -> int | None:
 def _unquoted_step(text: str, i: int, c: str, top: str, stack: list[str], opens: bool) -> int | None:
     """substitution_end の、二重引用の外の段(top は ) か })で i の字 c を読み、読んだ最後の字の位置を返す。数え方が bash と
     ずれうる形なら None。"""
+    if text.startswith("<<<", i):
+        return i + 2   # ヒア文字列。3 字を一度に越えないと、残りの << をヒアドキュメントの頭と読む
     if _miscounted(text, i, c, top):
         return None
     if c == "\\":
@@ -142,11 +145,15 @@ def _unquoted_step(text: str, i: int, c: str, top: str, stack: list[str], opens:
     return _nesting_step(text, i, c, top, stack, opens)
 
 
+# ${ } の中の \ のうち、次の字が引用か波括弧の物(か、終わりの \)。ほかの \(`${b//\//-}`)は、次の字ごと越えれば数え方が変わらない
+_BRACE_ESCAPE_RE = re.compile(r"""\\(?:['"`{}]|\Z)""")
+
+
 def _miscounted(text: str, i: int, c: str, top: str) -> bool:
-    """_unquoted_step の、i の字 c から先の数え方が bash とずれうるか(`…`・$'…'・${ } の段の \\・語の頭の #・読めなかった <<)。"""
-    return (c == "`" or text.startswith("$'", i) or (c == "\\" and top == "}")
+    """_unquoted_step の、i の字 c から先の数え方が bash とずれうるか(`…`・$'…'・${ } の段の、引用と波括弧の前の \\・語の頭の #・読めなかった <<)。"""
+    return (c == "`" or text.startswith("$'", i) or (top == "}" and _BRACE_ESCAPE_RE.match(text, i) is not None)
             or (c == "#" and top == ")" and text[i - 1] in " \t\n;|&()<>")
-            or (text.startswith("<<", i) and not text.startswith("<<<", i)))
+            or text.startswith("<<", i))
 
 
 def _nesting_step(text: str, i: int, c: str, top: str, stack: list[str], opens: bool) -> int | None:

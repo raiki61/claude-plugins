@@ -1,6 +1,4 @@
-"""searchgate のコマンドの字の読み: $( )・` `・<( ) の置換の中身を取り出す・引用したヒアドキュメントの本文を除く・
-二重引用の中の置換を埋め草に替える。
-"""
+"""searchgate のコマンドの字の読み: $( )・` `・<( ) の置換の中身を取り出す・引用したヒアドキュメントの本文を除く。"""
 from __future__ import annotations
 
 import re
@@ -139,10 +137,10 @@ def substitutions(text: str, bare: bool = True, heredoc: bool = False) -> list[s
     返さない(トークン化がその語に中身を subs として残すか、閉じる所を言い切れなければ単純コマンドに割り、外のコマンドの cd と
     代入の中で見るので)。heredoc が真なら、text は
     区切りを引用しないヒアドキュメントの本文で、' と " は引用でなく字(シェルは本文の中のどこの $( … ) も走らせる)。"""
-    return [inner for _, inner in _placed_substitutions(text, bare, heredoc)]
+    return [inner for _, inner in placed_substitutions(text, bare, heredoc)]
 
 
-def _placed_substitutions(text: str, bare: bool = True, heredoc: bool = False) -> list[tuple[int, str]]:
+def placed_substitutions(text: str, bare: bool = True, heredoc: bool = False) -> list[tuple[int, str]]:
     """substitutions の中身に、置換の頭の位置を添えた (位置, 中身) の並び(位置の順)。"""
     out: list[tuple[int, str]] = []
     i, in_dq, n = 0, False, len(text)
@@ -442,36 +440,3 @@ class _QuotedBodies:
         **_QUOTED, "'": _on_single_quote, "(": _on_open, ")": _on_close, "#": _on_hash, "c": _on_word_head, "e": _on_word_head,
         "<": _on_redirect, "\n": _on_newline,
     }
-
-
-def _filled_copy(cr: types.ModuleType, text: str) -> str | None:
-    """text の置換のうち、中に " を持つ二重引用の中の $( )・${ } と、全ての ` … ` の中身を、投稿の前のゲートと同じ埋め草に
-    替えた写し。` … ` は語に割ると中の空白・; で割れ、x=`echo a` find / の後ろの find をコマンドと読まないので、中身を問わず替える。
-    替える物が無いか、閉じる所を言い切れなければ None。"""
-    spans = cr.substitution_spans(text)
-    chars: list[str] | None = None
-    for start, end, kind, in_dq in spans or ():
-        if kind == "(" and not in_dq:
-            continue
-        head = start + (1 if kind == "`" else 2)
-        body = text[head:end]
-        if (in_dq and '"' in body) if kind == "{" else (kind == "`" or '"' in body):
-            chars = chars or list(text)
-            chars[head:end] = cr.SUB_FILL * (end - head)
-    return None if chars is None else "".join(chars)
-
-
-def word_substitutions(cr: types.ModuleType, word: str) -> list[str]:
-    """語の中の置換の中身を、書いた順に並べる。引用の外の $( … )・<( … ) は語の subs に在り(抜いた位置が cuts)、二重引用の中の
-    $( … ) と ` … ` は残りの字から探す。探すのは、字のままの $・`(単一引用の中と \\ の後)を伏せた写しで、中身は元の字から取る。
-    語の ' と " は字(引用符はトークン化で落ちている)なので、ヒアドキュメントの本文と同じに読む。"""
-    rest: str
-    shown: str
-    rest, shown = cr.expanded_text(word)
-    bare: list[tuple[int, str]] = list(zip(getattr(word, "cuts", ()), getattr(word, "subs", ())))
-    quoted: list[tuple[int, str]] = []
-    for at, inner in _placed_substitutions(shown, heredoc=True):
-        head = at + (1 if shown[at] == "`" else 2)
-        quoted.append((at, rest[head:head + len(inner)]))
-    # 残りの字の同じ位置なら、抜いた置換が先(sorted は同じ鍵の順を保つ)
-    return [inner for _, inner in sorted(bare + quoted, key=lambda placed: placed[0])]
