@@ -145,11 +145,11 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 ## waitgate（手で書いた待ちのループを止める）
 
 - `waitgate_text`: コマンドの字から、シェルが走らせる所だけを取り出す口（`executed_text`）。引用符の中身を走らせる形（`bash -c`・`eval`）の読み直しと置換の中身もここ。
-- `waitgate_flags`: 読み方の迷う所（コメントか分からない `#`・`$( )` の中のヒアドキュメントの閉じ方）の旗（`COMMENTS`・`EARLY_CLOSE`）と、旗を替えて読み直す `read_both_ways`。旗は読みの途中で替えるので、読む側（`waitgate_hash.comment_at`・`waitgate_ends._BodyScan`）は `from import` で名前を写さず、`import waitgate_flags as flags` と書いて `flags.COMMENTS` のように属性で引く（名前を写すと、替えた旗が読む側に届かない）。
+- `waitgate_flags`: 読み方の迷う所（コメントか分からない `#`・`$( )` の中のヒアドキュメントの閉じ方）の旗（`COMMENTS`・`EARLY_CLOSE`）と、旗を替えて読み直す `read_both_ways`。旗は読みの途中で替えるので、読む側（`waitgate_hash.comment_at`・`waitgate_ends.heredoc_end`）は `from import` で名前を写さず、`import waitgate_flags as flags` と書いて `flags.COMMENTS` のように属性で引く（名前を写すと、替えた旗が読む側に届かない）。
 - `waitgate_ends`: 引用符・括弧・バッククォート・ヒアドキュメントの閉じの位置と、ヒアドキュメントの頭の形。
 - `waitgate_hash`: `#` をコメントの始まりと読むか（`comment_at`）。`#` の読み方を決める `hash_kinds` の 1 回の読みは `_HashScan` で、字の種類ごとのメソッドと、字からメソッドを引く表（`_QUOTED`・`_CODE`）に分けた。
 - `waitgate_shells`: 中身をシェルが走らせる形の見分け（`bash -c '…'`・`eval "…"`・`bash <<EOF`）。
-- `waitgate_heredoc`: ヒアドキュメントの中身を外す（`drop_heredoc_bodies`）。
+- `waitgate_heredoc`: ヒアドキュメントの中身を外す（`drop_heredoc_bodies`）。終わりの語を引用しない中身の `$( )` と `` ` … ` `` は、外のシェルが走らせるので残す。置換の中のヒアドキュメントも 1 回の読み（`_Scan`）で見つけ、入れ子ごとに読み直さない。`` ` … ` `` の中だけは読まずに越え、`\` を 1 段外した字を `waitgate_text` が別のコマンドとして読む。
 - 入口の `wait-gate.py` に残すのは、ループと待ちの語の形・止める訳の文・判定（`reason_in`）。
 
 ## 重なりを寄せた所と、寄せなかった所

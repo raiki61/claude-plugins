@@ -624,7 +624,8 @@ The gate passes it, and when the count runs out, check the state and start it ag
   `ps aux | grep x | while read u p _; do kill $p; done`), a `for` loop that runs `sleep` a fixed number of times, `ps | grep` in a `for` loop without `sleep`, and `--until` or `for` inside a word or an option
 - What it reads: loop words at the head of a command (start of a line, after `;`, `&`, `|`, `(`, `)`, `{`, `}`, `!`, `do`, `then`, `else` or `time`). Text in
   quotes and here-document bodies is ignored, except the arguments of `bash -c` (also `bash -o pipefail -c`) and `eval`, `$( … )` and `` ` … ` `` inside double quotes, and a
-  here-document read by a shell (`bash <<EOF`). Not seen: a loop inside `python3 -c`, `awk` over `ps`, or a loop in another script
+  here-document read by a shell (`bash <<EOF`). When the delimiter is not quoted (`cat <<EOF`), `$( … )` and `` ` … ` `` in the body are read too, because the shell runs
+  them, even inside quotes. Not seen: a loop inside `python3 -c`, `awk` over `ps`, or a loop in another script
 - The decision is deterministic (no LLM) and **there is no escape hatch**. It fails closed: if the check itself fails, the call is stopped.
   Stops are logged to `$CLAUDE_CONFIG_DIR/waitgate/denies.log` (`~/.claude` by default). The rules are copied from my_notes' `tools/no_wait_loop.py` (master 2d951aab)
   A crash of the check itself is reported the same way as searchgate's (see above)

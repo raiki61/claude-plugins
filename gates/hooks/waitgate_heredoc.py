@@ -1,131 +1,179 @@
-"""waitgate の字の読みの部品: ヒアドキュメントの中身を外す(drop_heredoc_bodies)。中身をシェルが読む形(`bash <<EOF`)は残す。"""
+"""waitgate の字の読みの部品: ヒアドキュメントの中身を外す(drop_heredoc_bodies)。中身をシェルが読む形(`bash <<EOF`)と、
+終わりの語を引用しない中身の `$( )`・`` `…` ``(外のシェルが走らせる)は残す。"""
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
-from gate_chars import find_or_end, past, unescaped
-from waitgate_ends import end_mark, HEREDOC, heredoc_end, HeredocFound, logical_line_start, shell_read_body
+from gate_chars import find_or_end, past
+from waitgate_ends import backtick_end, end_mark, HEREDOC, heredoc_end, heredoc_word, HeredocEnd, logical_line_start, shell_read_body
 from waitgate_hash import comment_at
 from waitgate_shells import SHELL_STDIN
 
+_EXPANDS = re.compile(r"\$\(|`")   # 置換の頭
+_QUOTES = re.compile(r"['\"\\]")
+
+Span = tuple[int, int]
+
+
+class _Heredoc(NamedTuple):
+    """見つけたヒアドキュメント 1 つ。"""
+
+    head: re.Match[str]   # 演算子と終わりの語(HEREDOC の当たり)
+    start: int            # 中身の頭
+    end: HeredocEnd
+    runs: list[Span]      # 中身のうち、外のシェルが走らせる置換
+
 
 def drop_heredoc_bodies(command: str) -> str:
-    """シェルでないコマンドに渡すヒアドキュメントの中身を除く。終わりの語の行は印の行(end_mark)に替える。
+    """ヒアドキュメントの中身を、シェルが走らせる所だけにする。終わりの語の行は印の行(end_mark)に替える。
 
-    置換や `bash -c "…"` の中は executed_text が読み直すときにもう一度除く。終わりの語の行まで除いていると、2 度目は
+    `bash -c "…"` の中は executed_text が読み直すときにもう一度除く。終わりの語の行まで除いていると、2 度目は
     `<<EOF` の後のコードを中身と見て落とし、後の行のループを見落とす(何度除いても同じ結果になるようにする)。
     終わりの語の行をそのまま残すと、語が `while`・`until` ならループの語に、`it's` なら引用符の始まりに見えるので、
-    どの語のヒアドキュメントも閉じる印の行に替える。"""
+    どの語のヒアドキュメントも閉じる印の行に替える。
+    置換の中のヒアドキュメントは、外の読みが一緒に見つけて積んでいる。置換ごとに読み直すと、入れ子の深さ × 長さの手間になる。"""
     if "<<" not in command:
-        return command   # ヒアドキュメントが無い(置換の入れ子ごとに読み直すと、深さ × 長さの手間になる)
-    found: list[HeredocFound] = []
-    scan_code(command, 0, None, found)
+        return command
+    cuts: list[tuple[int, int, str]] = []   # (頭, 次の位置, 替える字)。互いに重ならない
+    starts: dict[int, int] = {}
+    for doc in _Scan(command).run():
+        at = doc.start
+        for start, stop in doc.runs:   # 置換は、中の引用符やコメントに隠れないように、1 つずつ行に分けて前に残す
+            cuts += (at, start, ""), (stop, stop, "\n")
+            at = stop
+        if _read_by_shell(command, doc.head.start(), starts):
+            rest = drop_heredoc_bodies(_shell_code(command, doc))
+        else:
+            rest = end_mark(heredoc_word(doc.head)) + "\n" if doc.end.keep > doc.end.stop else ""
+        cuts.append((at, doc.end.keep, rest))
+    return _replaced(command, sorted(cuts, key=lambda cut: cut[:2]))
+
+
+def _replaced(text: str, cuts: list[tuple[int, int, str]]) -> str:
+    """text の、cuts(頭の順)の所を替えた字。"""
     out: list[str] = []
     copied = 0
-    starts: dict[int, int] = {}
-    for start, body_start, keep, word in sorted(found, key=lambda item: item.body_start):
-        if body_start < copied:
-            continue
-        line_start = logical_line_start(command, start, starts)
-        # 見るのは演算子の前の 1000 字まで(続く行の多い 1 行に演算子が何千も在っても、前を毎回全部は読まない)
-        if SHELL_STDIN.search(command[max(line_start, start - 1000):start].replace("\\\n", " ")):
-            # シェルが読む中身はコードなので残す。中身の中のヒアドキュメントは外の読みが飛ばしたので、ここで除く
-            # (`bash <<'X'` の中の `cat <<'E'` の中身の `'` で、後の行のループを引用符の中と取り違えない)
-            out.append(command[copied:body_start])
-            head = HEREDOC.match(command, start)
-            assert head is not None   # start は、この形に当たった位置
-            body = shell_read_body(command[body_start:abs(keep)], command.startswith("<<-", start), keep < 0,
-                                   any(quote in head.group("raw") for quote in "'\"\\"))
-            out.append(drop_heredoc_bodies(body))
-            copied = abs(keep)
-            continue
-        out.append(command[copied:body_start])
-        if keep < 0:
-            out.append(end_mark(word) + "\n")
-        copied = abs(keep)
-    out.append(command[copied:])
-    return "".join(out)
+    for start, stop, instead in cuts:
+        out += text[copied:start], instead
+        copied = stop
+    return "".join(out) + text[copied:]
 
 
-def _read_bodies(text: str, index: int, pending: list[re.Match[str]], found: list[HeredocFound], stop: str | None) -> int:
-    """行の終わりの次の index から、その行で始まったヒアドキュメント(pending の順)の中身を読み、読み終えた位置を返す。"""
-    for match in pending:
-        index, closed = heredoc_end(text, index, match, found, stop)
-        if closed:
-            break   # 置き換えが閉じた。残りのヒアドキュメントの中身は落とさない(見える側に倒す)
-    return index
+def _read_by_shell(command: str, start: int, starts: dict[int, int]) -> bool:
+    """start の演算子のヒアドキュメントを、シェルがコードとして読むか(`bash <<EOF`)。starts は logical_line_start の控え。"""
+    # 見るのは演算子の前の 1000 字まで(続く行の多い 1 行に演算子が何千も在っても、前を毎回全部は読まない)
+    line_start = max(logical_line_start(command, start, starts), start - 1000)
+    return SHELL_STDIN.search(command[line_start:start].replace("\\\n", " ")) is not None
 
 
-def scan_code(text: str, index: int, stop: str | None, found: list[HeredocFound]) -> int:
-    """text の index から、シェルが語として読む所を読み、閉じる位置(stop の `)` か `` ` ``。無ければ末尾)を返す。
+def _shell_code(command: str, doc: _Heredoc) -> str:
+    """シェルが読む中身のコード。外のシェルが走らせる置換の所は、中のシェルにはその出力が渡るので空白にする。中身の中の
+    ヒアドキュメントは、呼び元が除く(`bash <<'X'` の中の `cat <<'E'` の中身の `'` で、後の行のループを引用符の中と取り違えない)。"""
+    body = _replaced(command[:doc.end.stop], [(start, stop, " ") for start, stop in doc.runs])[doc.start:]
+    return shell_read_body(body, command[doc.end.stop:doc.end.keep], bool(doc.head.group("dash")), _quoted(doc.head))
 
-    ヒアドキュメントの演算子を見つけたら、(演算子の位置, 中身の頭, 写し直す位置, 終わりの語)を found に積む(heredoc_end)。引用符とコメントの
-    中の `<<WORD` はヒアドキュメントを始めない(後の行を中身と見て落とすとループが見えない)。ダブルクォートの中の `$(…)` と
-    `` `…` `` はシェルが走らせるので、中のヒアドキュメントも読む(`git commit -m "$(cat <<'EOF'` の中身の `'` で、後の行の
-    ループを引用符の中と取り違えない)。行ごとでなくコマンドの全体で読むので、複数の行にまたがる引用符も閉じる所まで読む。"""
-    pending: list[re.Match[str]] = []
-    depth = 0
-    # `` ` `` の中は、シェルが先に閉じる `` ` ``(`\` で引用していない物)で閉じる。中の引用符はそこを越えない
-    close = unescaped(text, "`", index) if stop == "`" else len(text)
-    while index < len(text):
-        index = min(index, close)
-        char = text[index]
-        if char == stop and (stop == "`" or depth == 0):
-            return index
+
+def _quoted(head: re.Match[str]) -> bool:
+    """終わりの語を引用したか(引用した中身は、外のシェルが置換も `\\` も読まない)。"""
+    return _QUOTES.search(head.group("raw")) is not None
+
+
+class _Scan:
+    """コマンドの全体を 1 度だけ読んで、ヒアドキュメントを探す。引用符とコメントの中の `<<WORD` はヒアドキュメントを始めない(後の行を
+    中身と見て落とすとループが見えない)。ダブルクォートの中と、終わりの語を引用しない中身の `$( )` はシェルが走らせるので、中のヒアドキュメントも
+    読む(`git commit -m "$(cat <<'EOF'` の中身の `'` で、後の行のループを引用符の中と取り違えない)。行ごとでなくコマンドの
+    全体で読むので、複数の行にまたがる引用符も閉じる所まで読む。
+    `` `…` `` の中は読まずに越える。シェルは先に閉じる `` ` `` を探し、`\\` を 1 段外してから中を読むので、外した字を持つ
+    executed_text が別のコマンドとして読む。"""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        # 中身の中の置換を読む間は、その中身の読み方に替える(_runs)
+        self.size = len(text)   # 読む所の終わり(閉じない置換が、中身の後の行を飲まない)
+        self.tabs = False       # 行の頭のタブを、外のシェルが `<<-` で除いているか
+        self.found: list[_Heredoc] = []
+
+    def run(self) -> list[_Heredoc]:
+        self._code(0, False)
+        return self.found
+
+    def _code(self, index: int, in_parens: bool) -> int:
+        """index から、シェルが語として読む所を読み、閉じる `)`(in_parens のとき)の位置を返す。無ければ読む所の終わり。"""
+        pending: list[re.Match[str]] = []   # この行で始まり、次の行から中身を読むヒアドキュメント
+        depth = 0
+        while index < self.size:
+            char = self.text[index]
+            if char == ")" and in_parens and depth == 0:
+                return index
+            if char == "\n":
+                index = self._bodies(index + 1, pending, in_parens)
+                pending = []
+            elif char == "<" and (head := HEREDOC.match(self.text, index, self.size)):
+                pending.append(head)
+                index = head.end()
+            else:
+                if char in "()":
+                    depth = max(depth + (1 if char == "(" else -1), 0)
+                index = self._past(index, char)
+        return self.size
+
+    def _past(self, index: int, char: str) -> int:
+        """index の char(引用符・コメント・置換の頭なら、その全体)を越えた位置。"""
         if char == "\\":
-            index += 2
-        elif char == "\n":
-            index = _read_bodies(text, index + 1, pending, found, stop)
-            pending = []
-        elif (skipped := _skip_span(text, index, char, found)) is not None:
-            index = skipped
-        elif char in "()":
-            depth = max(depth + (1 if char == "(" else -1), 0)
+            return index + 2
+        if char == "#" and comment_at(self.text, index):
+            return find_or_end(self.text, "\n", index)
+        if char == "'":
+            return past(self.text, "'", index + 1)
+        if char == '"':
+            return self._double_quote(index + 1)
+        if char == "`":
+            return backtick_end(self.text, index) + 1
+        if self.text.startswith("$(", index):
+            return self._code(index + 2, True) + 1
+        return index + 1
+
+    def _double_quote(self, index: int) -> int:
+        """index から後の、閉じる `"` の次の位置。"""
+        while index < self.size and self.text[index] != '"':
+            char = self.text[index]
+            if self.text.startswith("$(", index):
+                index = self._code(index + 2, True) + 1
+            elif char == "`":
+                index = backtick_end(self.text, index) + 1
+            else:
+                index += 2 if char == "\\" else 1
+        return index + 1
+
+    def _bodies(self, index: int, pending: list[re.Match[str]], in_parens: bool) -> int:
+        """index の行から、その前の行で始まったヒアドキュメント(pending の順)の中身を読み、読み終えた位置を返す。"""
+        for head in pending:
+            dash = bool(head.group("dash")) or self.tabs
+            end = heredoc_end(self.text[:self.size], index, heredoc_word(head), dash, in_parens)
+            self.found.append(_Heredoc(head, index, end, [] if _quoted(head) else self._runs(index, end.stop, dash)))
+            index = end.after
+            if end.after != end.keep:
+                break   # 置き換えが閉じた。残りのヒアドキュメントの中身は落とさない(見える側に倒す)
+        return index
+
+    def _runs(self, index: int, stop: int, tabs: bool) -> list[Span]:
+        """終わりの語を引用しない中身(index から stop まで)の中の置換。引用符は字のままで、`'$(…)'` の中も走る。"""
+        outer = self.size, self.tabs
+        self.size, self.tabs = stop, tabs
+        runs: list[Span] = []
+        while hit := _EXPANDS.search(self.text, index, stop):
+            start = hit.start()
+            before = self.text[index:start]
+            if (len(before) - len(before.rstrip("\\"))) % 2:
+                index = start + 1   # `\` で引用した字
+                continue
+            known = len(self.found)
+            index = self._code(hit.end(), True) if hit.group() == "$(" else backtick_end(self.text, start)
+            if index >= stop:   # 閉じない置換は走らない。残すと、中の引用符が中身の後の行を隠す
+                del self.found[known:]
+                break
             index += 1
-        else:
-            index = _heredoc_head(text, index, char, pending)
-    return len(text)
-
-
-def _skip_span(text: str, index: int, char: str, found: list[HeredocFound]) -> int | None:
-    """scan_code の、index から読み飛ばす所(コメント・単一引用・二重引用・$( )・`` `…` ``)の次の位置。単一引用とコメントのほかは、
-    中を scan_code で読む。どれでもなければ None。"""
-    if char == "#" and comment_at(text, index):
-        return find_or_end(text, "\n", index)
-    if char == "'":
-        return past(text, "'", index + 1)
-    if char == '"':
-        return scan_double_quote(text, index, found) + 1
-    if char == "`":
-        return scan_code(text, index + 1, "`", found) + 1
-    if text.startswith("$(", index):
-        return scan_code(text, index + 2, ")", found) + 1
-    return None
-
-
-def _heredoc_head(text: str, index: int, char: str, pending: list[re.Match[str]]) -> int:
-    """scan_code の、ほかの段に当たらない字。`<<WORD` なら pending に積んで演算子の後ろへ、ほかは 1 字進む。→ 次に読む位置。"""
-    match = HEREDOC.match(text, index) if char == "<" else None
-    if match:
-        pending.append(match)
-        index = match.end()
-    else:
-        index += 1
-    return index
-
-
-def scan_double_quote(text: str, start: int, found: list[HeredocFound]) -> int:
-    """start のダブルクォートを閉じる位置(閉じていなければ末尾)。中の `$(…)` と `` `…` `` は scan_code で読む。"""
-    index = start + 1
-    while index < len(text):
-        if text[index] == "\\":
-            index += 2
-        elif text[index] == '"':
-            return index
-        elif text.startswith("$(", index):
-            index = scan_code(text, index + 2, ")", found) + 1
-        elif text[index] == "`":
-            index = scan_code(text, index + 1, "`", found) + 1
-        else:
-            index += 1
-    return len(text)
+            runs.append((start, index))
+        self.size, self.tabs = outer
+        return runs

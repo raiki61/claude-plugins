@@ -227,6 +227,29 @@ class SleepLoops(unittest.TestCase):
         "bash <<-EOF\n\tuntil test -f x; do\\\n\t\tsleep 1; done\n\tEOF",
         # 終わりの語の前の行の末尾の \ を外しても、終わりの語の行を消さない
         "bash <<EOF\ncd /tmp && \\\nEOF\n# wait until the build's done\nuntil test -f x; do\n  [ ${#errs} -gt 0 ] && break; sleep 1\ndone",
+        # 終わりの語を引用しない中身の $( ) と ` ` は、中身を読むのが何でも、外のシェルが走らせる。中身の引用符は字のまま
+        "cat <<E\n$(while true; do sleep 1; done)\nE",
+        "cat <<E\na \"b `while true; do sleep 1; done`\nE",
+        "cat > n.md <<E\nit's '$(while true; do sleep 1; done)' and ${x:-y}\nE",
+        "cat <<E\n${x:-$(while true; do sleep 1; done)}\nE",
+        "cat <<E\n\\\\$(while true; do sleep 1; done)\nE",
+        "cat <<A <<B\na\nA\n$(while true; do sleep 1; done)\nB",
+        "bash <<E\necho '$(while true; do sleep 1; done)'\nE",
+        "bash <<E\n# $(while true; do sleep 1; done)\nE",
+        "bash -c 'cat <<E\n$(while true; do sleep 1; done)\nE'",
+        # 置換の中の、その中身
+        "x=\"$(cat <<E\n$(while true; do sleep 1; done)\nE\n)\"",
+        "x=\"$(cat <<E\n$(while true; do sleep 1; done)\nE)\"",
+        "cat <<E\n$(cat <<F\n$(while true; do sleep 1; done)\nF\n)\nE",
+        "cat <<E\n$(cat <<'F'\nit's\nF\nwhile true; do sleep 1; done)\nE",
+        "cat <<-E\n\t$(cat <<F\n\tx\n\tF\n\twhile true; do sleep 1; done)\n\tE",
+        # ` ` の中では、シェルが先に外す \\ の後ろも置換になる
+        "x=`cat <<E\n\\$(while true; do sleep 1; done)\nE\n`",
+        "x=`cat <<E\n\\`while true; do sleep 1; done\\`\nE\n`",
+        # 閉じない置換と、その中の引用符・ヒアドキュメントは、中身の後の行を隠さない
+        "cat <<E\n$(echo it's\nE\nwhile true; do sleep 1; done",
+        "cat <<E\n$(cat <<F\nx\nE\nwhile true; do sleep 1; done",
+        "cat <<E\na ` b's\nE\nwhile true; do sleep 1; done",
     ]
     PASS = [
         "python3 tools/check_route.py",
@@ -273,6 +296,16 @@ class SleepLoops(unittest.TestCase):
         "declare -A m=(\n  [a]=1  # (until v2)\n)\nsleep 0",
         # 外のシェルが外す \$ は、中のコメントの読みを変えない
         "bash <<EOF\ncd \\$HOME\n# make && while ! curl -s localhost; do sleep 1; done\nEOF",
+        # 終わりの語を引用しない中身の地の字と \\ で引用した置換、引用した中身の置換は走らない
+        "cat <<E\n$(date)\nwhile true; do sleep 1; done\nE",
+        "cat <<E\n\\$(while true; do sleep 1; done) \\`while true; do sleep 1; done\\`\nE",
+        "cat <<'E'\n$(while true; do sleep 1; done)\nE",
+        "cat <<\\E\n`while true; do sleep 1; done`\nE",
+        "bash <<E\necho '\\$(while true; do sleep 1; done)'\nE",
+        # 走る置換の中の、引用符・コメント・中身
+        "cat <<E\n$(echo 'while true; do sleep 1; done')\nE",
+        "cat <<E\n$(true # while true; do sleep 1; done\n)\nE",
+        "cat <<E\n$(cat <<'F'\n$(while true; do sleep 1; done)\nF\n)\nE",
     ]
 
     def test_stops_in_the_foreground_and_the_background(self) -> None:
@@ -397,6 +430,16 @@ class LongCommands(unittest.TestCase):
         command = "echo $(date)#; until test -f x; do sleep 1; done\nx=$(cat <<-'\tE'\n" + "\tE\n" * 32000 + ")"
         reason, _ = run(command, cpu_limit=20)
         self.assertIsNotNone(reason, "止まらなかった")
+
+    def test_nested_heredocs_in_substitutions_are_read_in_time(self) -> None:
+        # 中身の置換の中のヒアドキュメントも 1 回の読みで見つける。入れ子ごとに読み直すと、シェルが読む形は 100 段で 5 秒かかった
+        loop = "while true; do sleep 1; done"
+        for shell in ("cat", "bash"):
+            command = ("".join("%s <<A%d\n$(\n" % (shell, i) for i in range(200)) + "#\n" * 15000 + loop
+                       + "".join("\n)\nA%d\n" % i for i in reversed(range(200))))
+            with self.subTest(shell=shell):
+                reason, _ = run(command, cpu_limit=20)
+                self.assertIn("前景でも裏でも", reason or "")
 
     def test_many_hashes_in_nested_substitutions_are_read_in_time(self) -> None:
         # 前は # ごとに行の終わりを探し直し、改行の無い長い行を入れ子の置換ごとに読んで約 40 秒かかった(時間切れで通る)

@@ -1,5 +1,5 @@
 """waitgate の字の読みの部品: 読み方の迷う所の旗と、旗を替えて読み直す read_both_ways。
-迷う所は、コメントと読むか分からない #(COMMENTS。comment_at が読む)と、`$( )` の中のヒアドキュメントの閉じ方(EARLY_CLOSE。waitgate_ends の _BodyScan が読む)。
+迷う所は、コメントと読むか分からない #(COMMENTS。comment_at が読む)と、`$( )` の中のヒアドキュメントの閉じ方(EARLY_CLOSE。waitgate_ends の heredoc_end が読む)。
 旗は読みの途中で替えるので、読む側は from import で名前を写さず、このモジュールの属性で引く(`import waitgate_flags as flags` と書き、`flags.COMMENTS` と読む)。"""
 from __future__ import annotations
 

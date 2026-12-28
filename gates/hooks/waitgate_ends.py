@@ -16,13 +16,12 @@ HEREDOC = re.compile(r"(?<!<)<<(?!<)(?P<dash>-?)[ \t]*(?P<raw>(?:%s|[A-Za-z_])(?
 HEREDOC_PIECE = re.compile(r"'([^'\n]*)'|\"([^\"\n]*)\"|\\([^\n])|(.)")
 
 
-class HeredocFound(NamedTuple):
-    """見つけたヒアドキュメント 1 つ。"""
+class HeredocEnd(NamedTuple):
+    """ヒアドキュメントの中身 1 つの終わり(heredoc_end)。終わりの語の行で終わったなら、keep は stop より後。"""
 
-    start: int        # 演算子の位置
-    body_start: int   # 中身の頭
-    keep: int         # 写し直す位置(_BodyScan.run)
-    word: str         # 終わりの語
+    stop: int    # 中身の次の位置(終わりの語の行の頭)
+    keep: int    # 中身の後を写し直す位置(終わりの語の行は印の行に替えるので、その次の行の頭)
+    after: int   # 読み続ける位置。置換を早く閉じた行では、終わりの語の後(keep はその行の頭)
 
 
 def heredoc_word(match: re.Match[str]) -> str:
@@ -30,9 +29,14 @@ def heredoc_word(match: re.Match[str]) -> str:
     return "".join("".join(piece) for piece in HEREDOC_PIECE.findall(match.group("raw")))
 
 
+def _word_head(word: str, dash: bool) -> str:
+    """終わりの語で始まる行に当たる正規表現。`<<-` は行の頭のタブを全部除いてから比べるので、タブで始まる語には当たらない。"""
+    return "^%s%s" % (r"\t*(?!\t)" if dash else "", re.escape(word))
+
+
 def _end_line(word: str, dash: bool) -> re.Pattern[str]:
     """終わりの語の行(印の行も)に当たる正規表現。"""
-    return re.compile(r"^%s%s$|^%s$" % ("\t*" if dash else "", re.escape(word), re.escape(end_mark(word))), re.M)
+    return re.compile(r"%s$|^%s$" % (_word_head(word, dash), re.escape(end_mark(word))), re.M)
 
 
 def heredoc_body_end(text: str, index: int, word: str, dash: bool) -> tuple[int, bool]:
@@ -68,7 +72,7 @@ def quote_end(text: str, start: int) -> int:
 
 
 def paren_end(text: str, start: int) -> int:
-    """start の `(` を閉じる `)` の位置。引用符の中の括弧は数えない。"""
+    """start の `(` を閉じる `)` の位置。引用符と `` `…` `` の中の括弧は数えない。"""
     depth = 0
     index = start
     while index < len(text):
@@ -77,10 +81,10 @@ def paren_end(text: str, start: int) -> int:
             index += 1
         elif char in "'\"":
             index = quote_end(text, index)
-        elif char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
+        elif char == "`":
+            index = backtick_end(text, index)
+        elif char in "()":
+            depth += 1 if char == "(" else -1
             if depth == 0:
                 return index
         index += 1
@@ -88,7 +92,8 @@ def paren_end(text: str, start: int) -> int:
 
 
 def backtick_end(text: str, start: int) -> int:
-    return find_or_end(text, "`", start + 1)
+    r"""start の `` ` `` を閉じる位置。シェルは中を読む前に、先に閉じる `` ` ``(`\` で引用していない物)で閉じる。"""
+    return unescaped(text, "`", start + 1)
 
 
 def end_mark(word: str) -> str:
@@ -98,16 +103,12 @@ def end_mark(word: str) -> str:
     return "\x00" + word.encode().hex()
 
 
-def shell_read_body(body: str, dash: bool, closed: bool, quoted: bool) -> str:
-    r"""シェルが読むヒアドキュメントの中身を、外のシェルが中のシェルに渡す形にする。
+def shell_read_body(body: str, tail: str, dash: bool, quoted: bool) -> str:
+    r"""シェルが読むヒアドキュメントの中身を、外のシェルが中のシェルに渡す形にする。tail は終わりの語の行(無ければ空)。
 
     `<<-` は行の頭のタブを除く。終わりの語を引用しない中身は、`\\`・`\$`・`` \` `` の `\` と `\` + 改行を外す
-    (外した `\` + 改行の次の行は、外のシェルが続きの行と読むので、頭のタブも除かない)。終わりの語の行(closed のとき
-    末尾の行)と、その前の行の末尾の `\` + 改行は外さずに残す(つないで、閉じる行を消さない)。"""
-    tail = ""
-    if closed:
-        cut = body.rfind("\n", 0, len(body) - 1) + 1 if body.endswith("\n") else body.rfind("\n") + 1
-        body, tail = body[:cut], body[cut:]
+    (外した `\` + 改行の次の行は、外のシェルが続きの行と読むので、頭のタブも除かない)。終わりの語の行と、その前の行の
+    末尾の `\` + 改行は外さずに残す(つないで、閉じる行を消さない)。"""
     if dash:
         tail = tail.lstrip("\t")
     if quoted:
@@ -132,76 +133,22 @@ def logical_line_start(text: str, index: int, starts: dict[int, int]) -> int:
     return line_start
 
 
-def heredoc_end(text: str, index: int, match: re.Match[str], found: list[HeredocFound], stop: str | None = None) -> tuple[int, bool]:
-    """index の行から始まるヒアドキュメントの中身を found に積み、(読み終えた位置, 置き換えが閉じたか)を返す。
+def heredoc_end(text: str, index: int, word: str, dash: bool, in_parens: bool) -> HeredocEnd:
+    """index の行から始まる、終わりの語が word のヒアドキュメントの中身の終わり。in_parens は `$( )` の中か。
 
-    ふつうは終わりの語の行の後の位置を返す。終わりが無ければ末尾。`$( )` と `` ` ` `` の中(stop)では、終わりの語の行より
-    前に置き換えが閉じることがあり、閉じた後の行はシェルが走らせる。中身と見て末尾まで落とすと、後の行のループが見えない
+    ふつうは終わりの語の行で終わる。無ければ末尾まで中身と読む。`$( )` の中では、終わりの語の行より前に置き換えが閉じることが
+    あり、閉じた後の行はシェルが走らせる。中身と見て末尾まで落とすと、後の行のループが見えない
     (`gh pr comment 5 --body "$(cat <<'EOF'` の終わりを `EOF)"` と書いた後の `until …; do sleep 30; done` を見落として通していた)。
-    - `` ` ` `` の中: シェルは先に閉じる `` ` `` を探すので、中身の `` ` `` の所で閉じる(bash・zsh)。
-    - `$( )` の中: 終わりの語で始まり、後に `)` を持つ行(`EOF)"`・`EOF )`)で閉じ、語の後はコードとして読む(bash 5 の読み方。
-      bash 3.2 は先に `)` を探して閉じるので、どちらでも後の行は走る)。
-      zsh は終わりの語だけの行まで中身と読むので、EARLY_CLOSE が偽のときはこの閉じ方をしない(read_both_ways が両方で見る。
-      `EOF handling (#12) is fixed; it's …` のような中身の行を閉じと読むと、後の中身の `'` で後の行のループが引用符に隠れる)。
-    閉じたときは、閉じる記号の手前(`$( )` は終わりの語の後)の位置を返し、呼び元はその記号から読み続ける。"""
-    word = heredoc_word(match)
-    end, keep, closed = _BodyScan(text, word, bool(match.group("dash")), stop).run(index)
-    found.append(HeredocFound(match.start(), index, keep, word))
-    return end, closed
-
-
-class _BodyScan:
-    """heredoc_end の、中身 1 つの終わりの探し。終わりうる行まで飛びながら読む(行ごとに読むと、閉じない入れ子のヒアドキュメントで
-    深さ × 長さの手間になる)。"""
-
-    def __init__(self, text: str, word: str, dash: bool, stop: str | None) -> None:
-        self.text, self.word, self.dash, self.stop = text, word, dash, stop
-        self.ends = _end_line(word, dash)
-        self.early: re.Pattern[str] | None = None   # `$( )` を早く閉じる行(`EOF)"`)
-        if stop == ")" and flags.EARLY_CLOSE:
-            self.early = re.compile(r"^%s%s[^\n]*\)" % ("\t*" if dash else "", re.escape(word)), re.M)
-        # 終わりうる行の頭の、種類ごとの前の答え(無ければ末尾)。探すのは、読む位置が前の答えを越えたときだけ(当たらない行が
-        # 続いても探し直しを掛け算にしない)
-        self.jumps = {"ends": -1, "early": -1 if self.early else len(text), "tick": -1 if stop == "`" else len(text)}
-
-    def run(self, index: int) -> tuple[int, int, bool]:
-        """→ (読み終えた位置, 呼び元が写し直す位置, 置き換えが閉じたか)。写し直す位置が負の数なら、「終わりの語の行を印の行に
-        替えて、その後から写す」(drop_heredoc_bodies)。"""
-        size = len(self.text)
-        while (index := self._jump(index)) < size:
-            line_end = find_or_end(self.text, "\n", index)
-            got = self._closed_by(index, line_end)
-            if got is not None:
-                return got
-            index = min(line_end + 1, size)
-        return size, size, False
-
-    def _jump(self, index: int) -> int:
-        """index から読む行の頭: 終わりの語の行・早く閉じる行・`` ` `` を持つ行のどれかに当たりうる、いちばん前の行(無ければ末尾)。"""
-        text, jumps = self.text, self.jumps
-        for kind, line in (("ends", self.ends), ("early", self.early)):
-            if line is not None and jumps[kind] < index:   # line が None の early は末尾のまま
-                hit = line.search(text, index)
-                jumps[kind] = hit.start() if hit else len(text)
-        if jumps["tick"] < index:
-            tick = text.find("`", index)
-            jumps["tick"] = len(text) if tick < 0 else text.rfind("\n", 0, tick) + 1
-        return max(index, min(jumps.values()))
-
-    def _closed_by(self, index: int, line_end: int) -> tuple[int, int, bool] | None:
-        """index から line_end までの行で中身が終わるなら run の答え、終わらなければ None。"""
-        line = self.text[index:line_end]
-        tick = unescaped(line, "`", 0) if self.stop == "`" else len(line)
-        if tick < len(line):
-            return index + tick, index + tick, True
-        bare = line.lstrip("\t") if self.dash else line
-        if bare == self.word or line == end_mark(self.word):
-            after = min(line_end + 1, len(self.text))
-            return after, -after, False
-        if self.early and bare.startswith(self.word) and ")" in bare[len(self.word):]:
-            close = line_end - len(bare) + len(self.word)
-            flags.EARLY_CLOSED.append(close)
-            return close, index, True
-        return None
-
-
+    終わりの語で始まり、後に `)` を持つ行(`EOF)"`・`EOF )`)で閉じ、語の後はコードとして読む(bash 5 の読み方。bash 3.2 は先に
+    `)` を探して閉じるので、どちらでも後の行は走る)。
+    zsh は終わりの語だけの行まで中身と読むので、EARLY_CLOSE が偽のときはこの閉じ方をしない(read_both_ways が両方で見る。
+    `EOF handling (#12) is fixed; it's …` のような中身の行を閉じと読むと、後の中身の `'` で後の行のループが引用符に隠れる)。"""
+    end = _end_line(word, dash).search(text, index)
+    stop = end.start() if end else len(text)
+    if in_parens and flags.EARLY_CLOSE:
+        early = re.compile(_word_head(word, dash) + r"(?=[^\n]*\))", re.M).search(text, index, stop)
+        if early:
+            flags.EARLY_CLOSED.append(early.end())
+            return HeredocEnd(early.start(), early.start(), early.end())
+    after = past(text, "\n", stop)
+    return HeredocEnd(stop, after, after)
