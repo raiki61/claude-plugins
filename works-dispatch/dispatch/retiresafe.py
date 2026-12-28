@@ -24,7 +24,7 @@ def kept_here(row: CleanRow, ports: Ports) -> list[str]:
     """部署の行（reason が HELD のどれか）の先頭を、部署のブランチのほかにローカルのブランチ（控えの backup/<ブランチ> など）が持っていれば、
     そのブランチの名前の並び。持たない・ほかの訳で残す・未コミットの変更か git に足していないファイルか部署のブランチの stash が在るなら空。
     --retire が消すのは作業場と部署のブランチだけなので、ほかのブランチが先頭を持てば、ローカルにしか無い commit も消えない（2026-11-01、
-    example-app の試作の部署 trial-ci。持ち主が控えのブランチを作ってから --retire を打ったが、ローカルにしか無い commit で残った。
+    PR の無い試作の部署。持ち主が控えのブランチを作ってから --retire を打ったが、ローカルにしか無い commit で残った。
     タスク番号 bc8c0b。持ち主の決め 2026-11-03、タスク番号 d70b23）。--clean の一覧と --done は今までどおり残す（控えを作ったと決めたのは人なので、
     人が打つ --retire だけで畳む）。"""
     head = row.get("pr_head")
@@ -62,9 +62,9 @@ def parked_on(path: str, sha: str | None, branch: str | None, g: Git, merged: Se
     """部署の先頭 sha を持つ origin のブランチ（先頭か、その祖先に sha が在る）。部署のブランチ branch が同じ先頭で在れば、それを先に
     返す。ほかはブランチの名前の順で、メインブランチは最後。無ければ None。origin を読めなければ GitError。ローカルに無い先頭は取ってから比べる（書く口）。
     部署の PR が main でなくほかの部署のブランチに入り（積み重ねた PR）、GitHub が head のブランチを消しても、成果はそのブランチに
-    残る（2026-10-29、example-app の #2240 が feat/base-docs に入り、--retire が push を求めた。タスク番号 5f175e）。
+    残る（2026-10-29、ほかの部署のブランチに PR が入り、--retire が push を求めた。タスク番号 5f175e）。
     squash で入った形（sha がどこからも辿れない）は、merged（leftovers.merged_into の (PR の番号, マージ先のブランチ) の並び）のマージ先が
-    origin に在れば、そのブランチを返す（2026-11-01、example-app の #2280 が feat/base に squash で入り、
+    origin に在れば、そのブランチを返す（2026-11-01、ほかの部署のブランチに PR が squash で入り、
     --retire が push を求めた。タスク番号 bc8c0b）。"""
     heads = g.remote_heads(path)
     if not sha:

@@ -17,7 +17,7 @@ from typed_values import given
 
 
 class Recall(unittest.TestCase):
-    """呼び戻し（recall）と、依頼か呼び戻しより前の待ちのスレッド（before_turn）。実測は example-org/example-app の 2026-10-30"""
+    """呼び戻し（recall）と、依頼か呼び戻しより前の待ちのスレッド（before_turn）。実測は example-app の 2026-10-30"""
 
     @staticmethod
     def pushed(at: str) -> Head:
@@ -497,7 +497,7 @@ class Pending(unittest.TestCase):
 
 
 class References(unittest.TestCase):
-    REPO = ghnode.Repo("example-org", "example-app")
+    REPO = ghnode.Repo("Example-Org", "sample-app")
 
     def test_bare_number_and_own_url_are_picked_up(self) -> None:
         self.assertEqual(whose_turn_posts.issue_refs("#1466 を立てました", self.REPO), {1466})

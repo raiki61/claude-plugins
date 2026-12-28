@@ -46,7 +46,7 @@ def owners(pr: PullRequest) -> list[Optional[str]]:
 
     assignee は GitHub の定義で「その PR で作業している人」。作者が自分を入れずに人を assignee に
     付けた PR は渡し終えていて、作者の一覧に出し続けると、受けた側の一覧には担当しか出ない
-    （実測 2026-10-02・example-org/example-app #1928: draft のまま、本文で assignee に実装と
+    （実測 2026-10-02・example-app #1928: draft のまま、本文で assignee に実装と
     Ready for review を頼んでいた）。作者も assignee に入っていれば作者が持つ。Copilot 等の Bot と
     退会済みのアカウントには渡せない——一覧を読まないので、移すとその PR は誰の一覧にも出ない。
     同じ理由で、assignee の種別が取れない PR（kinds_unknown）も作者が持つ。"""
@@ -64,7 +64,7 @@ def author_holds_handed(pr: PullRequest) -> bool:
     """作者が持ち主のまま人へ渡した PR か。種別が取れる GitHub では owners() がその形を assignee へ付け替えるので、
     当たるのは種別が取れない GitHub だけ。未依頼でもレビュー依頼のボタンを押さずに人へ渡してあり、作者の
     「まだ誰にも渡していない」に置くと、相手が閉じるか進めるかを決めるターンの PR が作者の一覧に出続ける（実測
-    2026-08-23・example-org/example-app #1403: 起票者を入れずに assignee を付けて「扱いはお任せします、不要
+    2026-08-23・example-app #1403: 起票者を入れずに assignee を付けて「扱いはお任せします、不要
     だったら閉じてください」と書いた PR が 6 日「まだ誰にも渡していない」に居座っていた）"""
     return login(pr.author) in owners(pr) and handed_to_others(pr)
 

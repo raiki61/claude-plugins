@@ -125,7 +125,7 @@ class LifecycleDepartments(LifecycleWorld):
         self.assertIn("部署に頼めなかった（終了の値 1。次の回で頼み直す）。--ask の出力:\n  止めた: 名前が無い", out)
         self.assertIsNone(catchup_ask.review_of(Attrs.of(self.g.worktree_attrs(path))))
 
-    # PC の再起動で部署の窓がシェルだけになった（2026-11-01、example-app の部署「1911の詳しさの列」。タスク番号 29b389）。
+    # PC の再起動で部署の窓がシェルだけになった（2026-11-01。タスク番号 29b389）。
     # 開かない訳の行に、窓に会話が居ないことを添える。窓には何も打たない
     def talking_department(self) -> tuple[str, FakePorts, Pane]:
         """自分の番の PR #3 の部署が窓で話している形。(場所, 口, 窓のペイン)。"""
@@ -170,8 +170,8 @@ class LifecycleDepartments(LifecycleWorld):
             self.assertEqual(self.listed_line(ports), talking)
 
     def test_a_branch_the_department_left_is_still_the_departments(self) -> None:
-        # 2026-11-02 に example-app の部署「設計書の書き直し」が PR ごとに同じ作業場でブランチを替え、前の PR を自分の番の作業場として
-        # 開いた（#2365）か、作業場の置き場の名前がぶつかって止まった（#2362）
+        # 2026-11-02 に、部署 1 つが PR ごとに同じ作業場でブランチを替え、前の PR を自分の番の作業場として
+        # 開いたか、作業場の置き場の名前がぶつかって止まった
         path, ports = self.switched_department()
         before = set(self.g.heads)
         rc, out = run_main(self.cfg, ports)

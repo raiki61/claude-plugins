@@ -24,7 +24,7 @@ class PrBalls(unittest.TestCase):
         self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T2)])
 
     def test_draft_from_the_start_counts_its_requests(self) -> None:
-        # 最初から draft で依頼を付けた PR は、依頼された人のターン（実測 example-org/example-app #2233）。作者は draft のまま
+        # 最初から draft で依頼を付けた PR は、依頼された人のターン（実測 example-app #2233）。作者は draft のまま
         p = pr(isDraft=True, reviewRequests=requests(user("bob")), timelineItems=conn(requested(user("bob"), T1)))
         self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T0), ("bob", "review", T1)])
         self.assertEqual(tiers(p), {"alice": 2, "bob": 0})
@@ -196,7 +196,7 @@ class PrBalls(unittest.TestCase):
     def test_a_question_left_before_the_rerequest_does_not_hold_the_reviewer_back(self) -> None:
         """未解決スレッドで本人が出した問いに作者が答えないまま再依頼したら、作者は答えるターン、本人も依頼を受けたターン。
         依頼より前に返事を待ち始めたスレッドでは相手の番に下げない（持ち主 2026-11-02 の決め。前は相手の番に下げ、
-        依頼をし直された PR が誰の自分の番にも出なかった。実測 example-org/example-app #1962）"""
+        依頼をし直された PR が誰の自分の番にも出なかった。実測 example-app #1962）"""
         p = pr(
             reviewThreads=conn(thread(comment(user("bob"), T0, "ここはなぜですか"))),
             reviewRequests=requests(user("bob")),

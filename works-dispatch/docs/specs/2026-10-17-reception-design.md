@@ -293,7 +293,7 @@ works-dispatch の外（claude-plugins のリポジトリ）に置く。
 5. **`--init-company` の下書き**（`inits.py` の `COMPANY_DRAFT`）: 持ち主の組織の決まり（4 つの役・枝の名前の付け方・部署の名前の付け方・結果報告の項目・`--land` の後に結果報告・auto mode の許し）を丸ごと書く。下書きなので消せるが、ほかの形の下書きが無い。
 6. **CI と PR は GitHub**（`nodes/land.py` の `ci_on`・`landing.py`・`ghx.py` の `create_pr`・`--issue` の `gh issue develop`）: 関門の CI は GitHub Actions、`mode = "pr"` は `gh pr create`。`gate = "check"` なら GitHub に頼らない。
 7. **ローカルの無視の決まり**（`nodes/provision.py` の `LOCAL_EXCLUDES` の `__pycache__/`）: Python の会社の都合をどの会社にも足す。
-8. **PR を開く流れ**（`nodes/prs.py`・`nodes/turn.py`・`claudex.py` の `/catchup` 探し・`vscode.py`）: 1 ターン目は attention の `/catchup`、2 ターン目はレビューの文で、勤め先（example-app）の PR の回し方に合わせている。会社と部署の流れとは別の入口（`dispatch.py` を引数なしで打つ物）。
+8. **PR を開く流れ**（`nodes/prs.py`・`nodes/turn.py`・`claudex.py` の `/catchup` 探し・`vscode.py`）: 1 ターン目は attention の `/catchup`、2 ターン目はレビューの文で、example-app の PR の回し方に合わせている。会社と部署の流れとは別の入口（`dispatch.py` を引数なしで打つ物）。
 9. **文書の例が既定のように読める**: SKILL.md と `docs/land.md` が claude-plugins の `[land]`（`release/*`・`bump = "marketplace"`）や調べ役の結果報告の決まりを例でなく既定の形で書く所がある。`docs/land.md` と `role.py` は、プラグインの外（このリポジトリの根の `docs/specs/`）の設計の文書を指す。
 
 ## 9. 受け持ちを起こす（周期と命令）

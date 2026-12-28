@@ -38,7 +38,7 @@ def pr_balls(pr: OpenPr) -> list[Row]:
     conv = whose_turn_signals.conversation_balls(pr)
     # awaiting_review は、持ち主に他の行が 1 本もないときだけ残す——既にある行に足すと merge_rows が since を
     # min() で倒し、直近に動かした PR の日数が依頼日まで引き戻されて放置に見える（実測 2026-08-26・
-    # example-org/example-app: 無条件に積むと #1207 が 4 日 → 29 日、#1450 が 2 日 → 4 日になった）。
+    # example-app: 無条件に積むと #1207 が 4 日 → 29 日、#1450 が 2 日 → 4 日になった）。
     # 持ち主へ写した後で見る——写す前の名義（作者）で見ると、受けた人の行が有ってもないことになる
     busy = {who for who, kind, _ in rows + conv if kind != "awaiting_review"}
     rows = [r for r in rows if r[1] != "awaiting_review" or r[0] not in busy]

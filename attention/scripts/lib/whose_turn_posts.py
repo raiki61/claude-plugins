@@ -81,7 +81,7 @@ def before_draft(pr: OpenPr, at: str) -> bool:
     GitHub は draft へ戻してもレビュー依頼を消さないので、数えると作者が直している最中の PR がレビュアーの自分の番に
     出続ける。戻した記録のない draft（最初から draft）では偽——draft の間に付けた依頼は作者が意図して出した「今見て
     ほしい」の合図（GitHub は CODEOWNERS への依頼を ready for review にした時に出すので、draft の間の依頼は人が付けたもの。
-    実測 2026-10-28・example-org/example-app #2233: draft のまま設計書のレビューを頼まれ、レビュアーの一覧に出なかった）"""
+    実測 2026-10-28・example-app #2233: draft のまま設計書のレビューを頼まれ、レビュアーの一覧に出なかった）"""
     back = back_to_draft_at(pr)
     return back is not None and at <= back
 

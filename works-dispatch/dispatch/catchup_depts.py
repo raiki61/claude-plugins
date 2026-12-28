@@ -60,7 +60,7 @@ def department_past(rows: Iterable[tuple[Place, str]], places: Iterable[Place], 
     開いているブランチは除く（部署が今開いている物はその部署の今のブランチの側、ほかの worktree の物はその場所の物）。2 つ以上の部署が
     開いたブランチは、最後に居た部署の物。部署は 1 本のタスクの中で PR を出すたびに同じ作業場でブランチを替えることがあり、今のブランチ
     だけで見分けると、前に出した PR を部署の物でない PR として開き、部署がそのブランチに戻れなくなった（git は 1 つのブランチを 2 つの
-    worktree で開かせない。2026-11-02 に example-app の部署「設計書の書き直し」の #2362・#2365。タスク 759276）。
+    worktree で開かせない。2026-11-02 に、部署 1 つが続けて出した PR 2 本で起きた。タスク 759276）。
     rows は department_worktrees の値、places は worktree の並び。"""
     taken = {p.get("branch") for p in places}
     best: dict[str, tuple[int, str, Place]] = {}

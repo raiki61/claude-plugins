@@ -120,7 +120,7 @@ def merged_pr_of(repo: str, sha: str, base: str, runner: Runner = _default_runne
 def merged_prs_of(repo: str, sha: str, runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> list[tuple[int, str]]:
     """commit sha を含み、どれかのブランチにマージ済みの、このリポジトリの PR の (番号, マージ先のブランチ) の並び。読めなければ GhError。
     読む所は merged_pr_of と同じ。ほかの部署のブランチへ squash でマージした PR（積み重ねた PR）の commit は、どのブランチの祖先にも
-    ならないので、マージ先をここで知る（2026-11-01、example-app の #2280 が feat/base に squash で入り、--retire と
+    ならないので、マージ先をここで知る（2026-11-01、ほかの部署のブランチに PR が squash で入り、--retire と
     引数なしの dispatch が部署を畳めなかった。タスク番号 bc8c0b）。"""
     got: list[RawCommitPr] = _listed(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"], f"{repo} の commit {sha[:12]} の PR", runner, env)
     return [(x["number"], x["base"]["ref"]) for x in got if x.get("merged_at") and x.get("base") and x["base"].get("ref")]

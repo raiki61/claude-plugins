@@ -40,7 +40,7 @@ def drop_pending(pr: OpenPr) -> OpenPr:
     下書きのレビューは API では書いた本人にだけ見える。相手には届いていないので、判定に混ぜると
     自分の下書きが「相手が返すターン」に化け、実際のボール——送ること——が待ちの側へ沈む。
     GraphQL は PENDING の submittedAt を null で返すため、落とさないと発言を時刻で並べる所で
-    落ちる（実測 2026-08-23・example-org/example-app #1450: 下書き 16 件で全体が TypeError）。"""
+    落ちる（実測 2026-08-23・example-app #1450: 下書き 16 件で全体が TypeError）。"""
     mine = [r for r in pr.reviews.nodes if r.state == "PENDING"]
     sent = [dataclasses.replace(t, comments=t.comments.keep(lambda c: not c.pending)) for t in pr.threads.nodes]
     unsent = sum(len(t.comments.nodes) for t in pr.threads.nodes) - sum(len(t.comments.nodes) for t in sent)
@@ -82,7 +82,7 @@ def formal_rows(pr: OpenPr) -> list[Row]:
     f = _Formal(pr)
     # draft は形式上の状態だけを止める。会話と assignee の行は pr_balls が別に積む——作者が下書きに
     # 戻しても、人が付けた未解決の指摘は生きたままで、返すターンは消えない（実測 2026-08-23・
-    # example-org/example-app #1308: draft のため、作者が返すターンの 21 スレッドが誰の一覧にも出ていなかった）。
+    # example-app #1308: draft のため、作者が返すターンの 21 スレッドが誰の一覧にも出ていなかった）。
     # draft の間に出たレビュー依頼（counted_requests）は依頼先の review の行にする。作者の行は draft のまま——
     # ready for review にするのは作者にしかできず、作者も手を止めていない（#2233 は「コードは後から足す」）
     if pr.draft:
@@ -98,7 +98,7 @@ def formal_rows(pr: OpenPr) -> list[Row]:
         rows.append(f.owner_row())
 
     # 依頼が生きている間、上の分岐は持ち主に 1 行も積まない。そのままだと open な PR が持ち主の
-    # どの段にも出ず、一覧から丸ごと消える（実測 2026-08-26・example-org/example-app
+    # どの段にも出ず、一覧から丸ごと消える（実測 2026-08-26・example-app
     # #1413 #1492 #1494: 依頼を出した瞬間に作者の一覧から落ち、出したこと自体が見えなくなった）。
     # 他の行があれば pr_balls が外す
     if pending:
@@ -154,7 +154,7 @@ class _Formal:
         if pr.decision == "APPROVED":
             return author, "merge", self.last_review(lambda r: r.state == "APPROVED") or created
         # reviewDecision はレビューが 1 件もない間 null で、Bot の COMMENTED が 1 件付いた
-        # 瞬間に REVIEW_REQUIRED になる（実測 2026-08-23・example-org/example-app: レビュー 0 件の
+        # 瞬間に REVIEW_REQUIRED になる（実測 2026-08-23・example-app: レビュー 0 件の
         # #1478 は null、Copilot の COMMENTED だけ付いた #1476 は REVIEW_REQUIRED）。null を
         # unclassified に落とすと、立てたばかりの PR が unrequested ではなく最上段に出る
         # 種別と、どのレビューを数えるかは /catchup と同じ turn.request_kind で決める
@@ -221,7 +221,7 @@ def recall_since(pr: OpenPr, who: Optional[str]) -> Optional[str]:
     レビューを出した人（持ち主でなく、数えるレビュー依頼もない人）の最後の発言（本文のないレビューも含む）の後に、
     head commit が新しくなり、持ち主がコメント・レビュー・スレッドでその人を @ で呼んだら、そのターン。始まりは push と、
     その後の最初のメンションの遅い方。依頼のボタンを使わずに承認を頼まれた PR が、誰の自分の番にも出なかった
-    （実測 2026-10-30・example-org/example-app #2131）。push を条件に入れるのは、直す前の「先にお知らせ」
+    （実測 2026-10-30・example-app #2131）。push を条件に入れるのは、直す前の「先にお知らせ」
     （#2181）を見直しの頼みに数えないため。push の時刻は GitHub の記録にないので、head commit の時刻で見る——
     前に作った commit を後で push すると時刻が古く、呼び戻しを取りこぼす向きにずれる。最後のレビューが承認の人にも立てる
     （承認の後の push で承認し直しを頼む形。Gerrit の attention set も、作者の返事でレビュアー全員をターンに戻す）。draft の PR
@@ -250,7 +250,7 @@ def recalled(pr: OpenPr) -> dict[str, str]:
 def before_turn(pr: OpenPr, who: Optional[str], t: ghnode.Thread) -> bool:
     """返事を待っているスレッド t で、その人の発言が全部、その人のターンの始まり（数えるレビュー依頼か呼び戻し）より前か。
     依頼の後も古い待ちのスレッドで相手のターンに下げると、作者が依頼を出し直した PR がレビュアーの自分の番に出ない
-    （実測 2026-10-30・example-org/example-app #1962: 10-30 の依頼より前の待ちのスレッド 6 本で相手の番になっていた）"""
+    （実測 2026-10-30・example-app #1962: 10-30 の依頼より前の待ちのスレッド 6 本で相手の番になっていた）"""
     start = whose_turn_posts.latest((review_since(pr, who), recall_since(pr, who)))
     if not start:
         return False

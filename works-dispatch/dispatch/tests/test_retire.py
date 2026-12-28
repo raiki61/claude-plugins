@@ -185,7 +185,7 @@ class Retire(RetireWorld):
 
     def test_retire_folds_an_unpushed_department_whose_head_a_backup_branch_holds(self) -> None:
         # PR の無い試作の部署の commit を push せず、持ち主がローカルに控えのブランチを作ってから --retire を打った（2026-11-01、
-        # example-app の trial-ci。タスク番号 bc8c0b・d70b23）。控えが先頭を持てば、部署のブランチだけを消して畳む
+        # タスク番号 bc8c0b・d70b23）。控えが先頭を持てば、部署のブランチだけを消して畳む
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "x")
         self.g.stashes.append("WIP on dept/a: 1234567 y")

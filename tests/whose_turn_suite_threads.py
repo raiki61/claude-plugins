@@ -282,7 +282,7 @@ class Mentions(unittest.TestCase):
             {"alice", "bob", "12345_example"},
         )
         self.assertEqual(ghtext.mentions("mail a@b.com @@x @-y"), set())
-        self.assertEqual(ghtext.mentions("@example-org/team に依頼"), set())
+        self.assertEqual(ghtext.mentions("@Example-Org/team に依頼"), set())
         self.assertEqual(ghtext.mentions("担当は@alice"), {"alice"})
 
     def test_code_quotes_are_ignored_and_links_are_flattened(self) -> None:
