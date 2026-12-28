@@ -47,21 +47,18 @@ def _py_head(lines: Sequence[str], i: int, cap: int) -> tuple[list[str], bool]:
     while j < len(lines) and not lines[j].strip():
         j += 1
     m = re.match(r"\s*[rRuUbB]{0,2}(\"\"\"|''')", lines[j]) if j < len(lines) else None
-    if m and not _take_docstring(lines, j, m.group(1), out, cap):
-        return out[:cap], True
+    if m:
+        # docstring は閉じるところまで取る。cap で切れたら、続きが在ると返す
+        quote = m.group(1)
+        out.append(lines[j])
+        closed = lines[j].count(quote) >= 2
+        while not closed and j + 1 < len(lines) and len(out) < cap:
+            j += 1
+            out.append(lines[j])
+            closed = quote in lines[j]
+        if not closed:
+            return out[:cap], True
     return out[:cap], len(out) > cap
-
-
-def _take_docstring(lines: Sequence[str], j: int, q: str, out: list[str], cap: int) -> bool:
-    """j 行目から始まる docstring（引用符 q）を out に足す。閉じるところまで取れたか（cap で切れたら偽）を返す。"""
-    out.append(lines[j])
-    closed = lines[j].count(q) >= 2
-    k = j + 1
-    while not closed and k < len(lines) and len(out) < cap:
-        out.append(lines[k])
-        closed = q in lines[k]
-        k += 1
-    return closed
 
 
 OUTLINE_PATTERNS = {

@@ -299,18 +299,13 @@ def _head_code(th: ghnode.Thread, lines: Optional[Sequence[str]]) -> tuple[list[
     if th.line > len(lines):
         return [f"  行 {th.line} は head のファイル（{len(lines)} 行）の外"], None
     lo, hi, whole = func_span(lines, th.line)
-    return _numbered(th, lines, lo, hi, whole), (lo, hi)
-
-
-def _numbered(th: ghnode.Thread, lines: Sequence[str], lo: int, hi: int, whole: bool) -> list[str]:
-    """head の lo〜hi 行（whole なら関数まるごと）を、行番号つきで。"""
     span = lines[lo - 1:hi]
     prefix = changeframe.common_indent(span)
     title = (f"  head の {lo}〜{hi} 行" + ("（指摘の行を含む関数まるごと）" if whole else f"（指摘の行の前後 {THREAD_CONTEXT} 行）")
              + (f"（共通のインデント {len(prefix)} 桁を落とした）" if prefix else "")
              + ("（指摘した時点から行がずれている。isOutdated）" if th.outdated else "") + ":")
     folded = changeframe.fold_literals(changeframe.dedent(span, prefix), th.path)
-    return [title, *(f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}" for k, ln in folded)]
+    return [title, *(f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}" for k, ln in folded)], (lo, hi)
 
 
 def ci_excerpt(log: str, tail: int = CI_TAIL) -> list[str]:

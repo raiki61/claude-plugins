@@ -180,7 +180,7 @@ GitHub に取るフィールドを足すときは、問い（GraphQL）・型の
 - `what-am-i-doing.py` の `render`（112 行）: セクションごとの `turn_lines`・`item_lines`・`commit_lines`・`local_lines`・`unseen_lines`。
 - `my-turn-headless.py` の `main`（94 行）: 入力を書く `write_args`・`claude -p` の引数の `claude_argv`・返りを読む `summarize`。
 - `catchup_map.render_map`（95 行）: 地図のセクションごとの `_sibling_lines`・`_tree_lines`・`_mention_lines`・`_new_file_lines`・`_changed_file_lines`。
-- `catchup_switch.switch_branch`（80 行）: 切り替える先を決める `_target_branch` と、守りを通った後に切り替える `_switch`。
+- `catchup_switch.switch_branch`（80 行）: 切り替える先を決める `_target_branch` と、守りを通った後に切り替える `_switch`（`_switch` は後にタスク c76d63 で戻した。下の「浅い関数を戻した」）。
 
 ### 変更の地図の部品（`scripts/lib/changemap.py`、1171 行を 9 本に）
 
@@ -436,6 +436,16 @@ GitHub の答えの辞書を、判定と報告の部品までそのまま渡し�
 - 移した物: 試験が中の関数を呼ぶ、名前にハイフンの在る入口 4 本の本体を `whose_turn_cli`・`what_am_i_doing`・`figure_check`・`open_file` へ。入口のファイルとコマンドは同じ。
 - 見つけたずれ: 偽物の引数の名前と、欠けた引数（`resolve_target`・`frames_section`・`page_commit`）、型に直した後も辞書のまま渡していた issue、本体が取らない鍵の在る材料。どれも本体の形に直した。
 - 消した物: 目次の見出しに番号を出す分岐（`toc.js`）。読む鍵 `number` を本体は 1 度も渡しておらず、試験の材料だけが持っていた。見出しはいつも「目次」で、見え方は変わらない。
+
+### 浅い関数を戻した（2026-12-28、タスク c76d63）
+
+小さく分け過ぎた関数のうち、呼び手を読む人が中まで読みに行くことになる物を、呼び手に戻した。候補は、1 か所からしか呼ばれず、引数が 4 個以上で、10 行以下（docstring を含む）の関数（構文木で数えて 16 個）。考え方は Ousterhout の深いモジュール（口の広さに見合う中身を持たない部品は、読む量を減らさない。https://blog.pragmaticengineer.com/a-philosophy-of-software-design-review/ ）。複雑さと文の数の線（`ruff.toml`）は超えていない。
+
+- 戻した物（4 個）: `catchup_report._report_on`（`report` の最後の 1 行が、手元の値を全部渡して呼ぶだけだった）、`catchup_switch._switch`（`switch_branch` の守りと切り替えが、1 つの続いた手順で読める）、`catchup_threads._numbered`（範囲の 3 つの値を受け渡すだけの切れ目だった）、`fileoutline._take_docstring`（渡した並びを書き換え、切れたかを真偽で返していた）。
+- 残した物（12 個）
+  - ほかの部品か試験が名前で呼ぶ口: `catchup_diff.context_excerpt`・`catchup_page.page_status`・`catchup_threads.ci_failures`・`ghpage.fetch_one`・`vscode_view.live_sockets`・`kit.extcmd.output`。
+  - 同じ形の関数の並びの 1 つで、1 つだけ戻すと並びが崩れる物: `catchup_figure._graph_edge_errors`（箱の検査と対）・`catchup_map._tree_lines`・`catchup_text.head_lines`（報告のセクションごとの関数）。
+  - 名前が中身を言い切り、呼び手がその名前だけで読める物: `catchup_switch._require_pr_head`・`turn._turns_of`・`kit.jsonc._member_indent`。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 

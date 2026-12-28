@@ -323,7 +323,14 @@ def switch_branch(repo: Repo, num: int, node: Node, cwd: extcmd.Where = None) ->
         # 片付けた後の一手。origin から作るブランチはまだないので git switch では取れない
         nxt = f"もう一度 /catchup {num}（機械が origin から取って作る）" if goal.fresh else f"git switch {goal.target}"
         untracked = _require_switchable(top, goal.target, known, nxt)
-        return _switch(here, url, num, goal, untracked), goal.target
+        # 守りを全部通った。goal.fresh なら origin から取って作る
+        args, made = _create_args(top, num, goal.pr, goal) if goal.pr and goal.fresh else (("--", goal.target), "")
+        moved, done = git_switch(top, goal.target, args)
+        if not moved:
+            refused = _refusal(done, goal.fresh, "origin からは取れたが")
+            raise _Stay(goal.label + refused, *(_indented(git_notes(done.err, failed=True)) if done.code is not None else []))
+        notes = [*git_notes(done.err), *_track(top, url, num, goal)]
+        return [moved_line(goal.label + made, here.cur, untracked), *_indented(notes)], goal.target
     except _Stay as stay:
         return stay.at(here), None
 
@@ -419,18 +426,6 @@ def _goal(node: Node, num: int, branches: Collection[Branch], fork: Optional[For
         raise _Stay(f"ブランチ {head_ref}: {fork.label if fork else ''} の PR で head が既定ブランチ名なので、作る名前を決められない"
                     f"（git fetch origin {pull_ref(num)} → git switch -c <名前> FETCH_HEAD で取る）")
     return _Goal(make, node, True, fork)
-
-
-def _switch(here: Here, url: str, num: int, goal: _Goal, untracked: int) -> list[str]:
-    """守りを全部通った後で切り替える（goal.fresh なら origin から取って作る）。戻り値は見出しに足す行。"""
-    top = here.top
-    args, made = _create_args(top, num, goal.pr, goal) if goal.pr and goal.fresh else (("--", goal.target), "")
-    moved, done = git_switch(top, goal.target, args)
-    if not moved:
-        refused = _refusal(done, goal.fresh, "origin からは取れたが")
-        raise _Stay(goal.label + refused, *(_indented(git_notes(done.err, failed=True)) if done.code is not None else []))
-    notes = [*git_notes(done.err), *_track(top, url, num, goal)]
-    return [moved_line(goal.label + made, here.cur, untracked), *_indented(notes)]
 
 
 def _track(top: Top, url: str, num: int, goal: _Goal) -> list[str]:

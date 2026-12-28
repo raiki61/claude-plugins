@@ -142,11 +142,6 @@ def report(a: argparse.Namespace, sink: Optional[Sink] = None) -> int:
         if settled is None:
             return 0
         target = settled
-    return _report_on(a, target, focus, pre_lines, keep)
-
-
-def _report_on(a: argparse.Namespace, target: Settled, focus: set[Focus], pre_lines: Sequence[str], keep: Keep) -> int:
-    """対象ごとの報告。"""
     if isinstance(target, Item):
         import catchup_item
         return catchup_item.report_frame(a.frame, target) if a.frame else catchup_item.report_item(a, target, focus, pre_lines, keep)
