@@ -134,7 +134,7 @@ def _issue(raw: ghnode.Raw) -> Issue:
 
 
 def _pull(raw: ghnode.Raw) -> PullRequest:
-    head = next((n["commit"] for n in raw["head"]["nodes"]), None)  # commit の無い PR では None
+    head = next(iter(ghnode.conn(raw["head"], lambda n: n["commit"]).nodes), None)  # commit の無い PR では None
     asked = raw["requestEvents"]
     return PullRequest(
         **ghnode.pull_fields(raw, (head or {}).get("statusCheckRollup")),

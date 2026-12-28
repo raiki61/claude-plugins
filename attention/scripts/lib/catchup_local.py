@@ -208,8 +208,9 @@ def _unpushed_lines(branch: str, cwd: extcmd.Where) -> list[str]:
     # 「push していない」に数える（実測）
     base, label = f"origin/{branch}", "push していない commit"
     if not branch or localgit.git("rev-parse", "--verify", "--quiet", base, cwd=cwd) is None:
-        base = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
-        label = f"origin に {branch or 'このブランチ'} がない（未 push）。{base} より先の commit"
+        upstream = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
+        base = "@{upstream}" if upstream else ""
+        label = f"origin に {branch or 'このブランチ'} がない（未 push）。{upstream} より先の commit"
     log = localgit.git("log", "--oneline", f"{base}..HEAD", cwd=cwd) if base else None
     if log is None:
         return ["  push していない commit: 分からない（origin に同名のブランチも、追跡先もない）"]
