@@ -187,13 +187,13 @@ PATH_KEYS = ("file_path", "path", "filePath", "notebook_path", "filename", "dest
 
 
 def _tool_docs(hook: HookInput) -> list[str]:
-    """Write・Edit・NotebookEdit と MCP の書くツールの入力の path のフィールド。"""
+    """Write・Edit と MCP の書くツールの入力の path のフィールド。"""
     tool = hook.tool_name
     if tool.startswith("mcp__") and not MCP_WRITE_RE.search(tool.rsplit("__", 1)[-1]):
         return []
     if tool.startswith("mcp__"):
         return [os.path.realpath(v) for v in hook.texts(*PATH_KEYS)]
-    return [os.path.abspath(v) for v in hook.texts("file_path", "notebook_path")]
+    return [os.path.abspath(v) for v in hook.texts("file_path")]
 
 
 def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, Commit | None]]:

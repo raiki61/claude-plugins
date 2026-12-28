@@ -1,6 +1,6 @@
 """coldread の検査の本体。tests/py/test_gate_cases.py が、リポジトリのルートと作業の置き場を引数に渡して起動する
 (見る物はその表の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
-import json, os, pathlib, sys
+import json, os, pathlib, re, sys
 from collections.abc import Callable
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -74,11 +74,19 @@ assert pending("s3") == [real(plain / "mcp.md")] and pending("s4") == [], (pendi
 
 # フックの宣言: Bash の後と失敗の後、MCP のツールの後にも記録の口が在る(前は Write|Edit だけ)
 hooks = json.loads((root / "gates/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
-import re
+def matches(matcher: str, tool: str) -> bool:
+    """Claude Code と同じ当て方。字・数字・`_`・`-`・空白・`,`・`|` だけの当て先は名前の並びとの完全一致、ほかの字が在れば
+    正規表現の部分一致(https://code.claude.com/docs/en/hooks の「Matcher patterns」)。"""
+    if matcher in ("", "*"):
+        return True
+    if re.fullmatch(r"[A-Za-z0-9_\- ,|]+", matcher):
+        return tool in re.split(r" *[,|] *", matcher.strip())
+    return re.search(matcher, tool) is not None
 def fires(event: str, tool: str) -> bool:
-    return any(re.search(grp.get("matcher", ""), tool) and any(h["command"].endswith("docs-record") for h in grp["hooks"])
+    return any(matches(grp.get("matcher", ""), tool) and any(h["command"].endswith("docs-record") for h in grp["hooks"])
                for grp in hooks.get(event, []))
-assert all(fires("PostToolUse", t) for t in ("Write", "Edit", "NotebookEdit", "Bash", "mcp__fs__write_file")), "PostToolUse の記録の口が足りない"
+assert all(fires("PostToolUse", t) for t in ("Write", "Edit", "Bash", "mcp__fs__write_file")), "PostToolUse の記録の口が足りない"
 assert fires("PostToolUseFailure", "Bash"), "失敗した Bash(書いてから落ちたもの)の記録の口が無い"
-assert not fires("PostToolUse", "BashOutput"), "Bash の matcher が BashOutput にも当たる(^…$ で囲む)"
+# 名前の一部が同じだけのツールでは起きない(gates/README.md は NotebookEdit を拾わないと書く)
+assert not any(fires("PostToolUse", t) for t in ("NotebookEdit", "BashOutput")), "PostToolUse の記録の口が、記録の対象でないツールでも起きる"
 print("DOCS_BASH_OK")
