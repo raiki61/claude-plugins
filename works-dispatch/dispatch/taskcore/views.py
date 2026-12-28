@@ -18,6 +18,7 @@ if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
     from taskcore.pagetypes import AreaEntry, AskEntry, DoneAsk, DoneGoal, GoalEntry, InboxItem, OpenQuestion, Page, PromoteEntry, Turn
     from taskcore.viewtypes import FileRef, Goal, LedgerView, LogRow, Question, TaskView
+    from taskcore.wordtypes import BoardState
 
 
 SCHEMA = 6   # ページに渡す JSON の形の版（6: お知らせの受信箱の inbox。5: areas に動いているタスクの無い active の領域も出し、各々に last_done。4 は入力待ちのタスクの
@@ -32,11 +33,11 @@ INBOX_LIMIT = 200  # お知らせに送る件数の上限（新しい順。作�
 GIST_MAX = 120     # お知らせの行に添える 1 行の字数（完了は結果報告の結論の 1 行、回答待ちは問いの字か待っている理由。問いは千字を超える物も在る）
 
 # タスクの状態（A2A・MCP の語）
-WORKING = "working"
-INPUT_REQUIRED = "input_required"
-COMPLETED = "completed"
-CANCELED = "canceled"
-FAILED = "failed"
+WORKING: typing.Final = "working"
+INPUT_REQUIRED: typing.Final = "input_required"
+COMPLETED: typing.Final = "completed"
+CANCELED: typing.Final = "canceled"
+FAILED: typing.Final = "failed"
 
 
 INBOX = "/company/inbox/"                                              # /text が出してよいパスの目印
@@ -91,7 +92,7 @@ def _retired(rows: Iterable[LogRow]) -> dict[str, list[float]]:
     return out
 
 
-def a2a(t: TaskView, asking: bool, gone: bool, held: bool = False) -> str:
+def a2a(t: TaskView, asking: bool, gone: bool, held: bool = False) -> BoardState:
     """タスクの状態（設計 5「タスクの状態」）。上から当てる: 回答待ちか、閉じていない持ち主の問いが在る（asking）→ 入力待ち。中止した・
     出したときに断られた（自分の状態 failed。打った会話がその場で知って打ち直す。A2A の REJECTED に当たり、「失敗」に出さない。タスク 2816d3）
     → 取り消し。結果報告が来たか回して閉じた → 完了。ただし、この 2 つでも、閉じていないリマインダーを持つ（held。ledger.held）なら作業中
@@ -107,7 +108,7 @@ def a2a(t: TaskView, asking: bool, gone: bool, held: bool = False) -> str:
     return WORKING
 
 
-def states(rows: Sequence[LogRow], view: LedgerView) -> dict[AskId, str]:
+def states(rows: Sequence[LogRow], view: LedgerView) -> dict[AskId, BoardState]:
     """タスクごとの状態 {タスク番号: 状態}。タスクを受けた部署が畳まれたかは、タスクを最後に受けた作業場（_received）を、retired の行の path と
     正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。閉じていない持ち主の問いが在るかは questions.asking（--todo と同じ関数）で見る。"""
     got, gone = _received(rows), _retired(rows)
@@ -126,11 +127,11 @@ def _below(t: TaskView) -> list[AskId]:
 
 
 CLOSED = (COMPLETED, CANCELED)
-Rolled = typing.Tuple[str, typing.Dict[str, int], typing.Optional[float]]   # 木の状態（rollup）
+Rolled = typing.Tuple["BoardState", typing.Dict["BoardState", int], typing.Optional[float]]   # 木の状態（rollup）
 ROLLUP = (INPUT_REQUIRED, WORKING, FAILED)   # 木の下から親へ繰り上げる状態の順（先に在る物を出す）
 
 
-def rollup(tasks: Mapping[AskId, TaskView], state: Mapping[AskId, str]) -> dict[AskId, Rolled]:
+def rollup(tasks: Mapping[AskId, TaskView], state: Mapping[AskId, BoardState]) -> dict[AskId, Rolled]:
     """木の状態（設計 5「木の状態」）{タスク番号: (状態, 木の下で完了・取り消しでないタスクの数 {状態: 件数}, 終わった時刻)}。自分の状態（state）が
     完了・取り消しでも、木の下（_below。子と続き。孫から先も、どの目標に割り振ったかによらず）に完了・取り消しでないタスクが在れば、その中の
     状態を ROLLUP の順（入力待ち → 作業中 → 失敗）で親の状態に繰り上げる。輪は 1 度たどったタスクで止める。完了・取り消しでないタスクは
@@ -141,7 +142,7 @@ def rollup(tasks: Mapping[AskId, TaskView], state: Mapping[AskId, str]) -> dict[
         if own not in CLOSED:
             out[i] = (own, {}, None)
             continue
-        live: dict[str, int] = {}
+        live: dict[BoardState, int] = {}
         seen, stack = {i}, _below(t)
         ended = [t["closed"] or t["updated"]]
         while stack:
@@ -181,7 +182,7 @@ def assign(tasks: Mapping[AskId, TaskView], ties: Mapping[AskId, str]) -> dict[A
 class _Facts:
     """タスクの項目に載せる、タスク番号ごとの事実: 自分の状態・木の状態（rollup）・閉じていない持ち主の問い・本文と要約のファイル・領域の題。"""
 
-    state: Mapping[AskId, str]
+    state: Mapping[AskId, BoardState]
     tree: Mapping[AskId, Rolled]
     open_q: Mapping[AskId, list[OpenQuestion]]
     files: Mapping[AskId, list[FileRef]]
@@ -259,7 +260,7 @@ class _Event:
     """お知らせに載せる出来事。at は起きた時刻、kind は INPUT_REQUIRED か COMPLETED、key は既読を覚える鍵（_Derived.inbox に書く）、note は添える 1 行。"""
 
     at: float | None
-    kind: str
+    kind: typing.Literal["input_required", "completed"]
     key: str
     note: str | None = None
 

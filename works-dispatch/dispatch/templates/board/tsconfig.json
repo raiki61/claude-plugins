@@ -1,0 +1,2 @@
+// ボードのページ（templates/board.html）に差し込む部品の型の検査。決まりは works-dispatch/docs/structure.md の「ページの JS の型」
+{ "extends": "../../../../tsconfig.base.json", "include": ["*.js", "*.d.ts"] }

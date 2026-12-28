@@ -1,0 +1,2 @@
+// 試験の偽のブラウザー（board_page.js。node で動く）の型の検査。決まりは works-dispatch/docs/structure.md の「ページの JS の型」
+{ "extends": "../../../tsconfig.base.json", "compilerOptions": { "types": ["node"] }, "include": ["*.js", "*.d.ts"] }

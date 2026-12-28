@@ -35,6 +35,13 @@ class PageFile(unittest.TestCase):
         self.assertEqual(re.findall(r"@import|\burl\(\s*['\"]?(?!data:)[^)]", self.text), [])   # CSS でも読まない
         self.assertEqual(re.findall(r"\bimport\s*\(|\bimportScripts\s*\(", self.text), [])
 
+    def test_every_element_a_part_looks_up_by_id_is_in_the_template(self) -> None:
+        # 部品は $("<id>") の要素を必ず在る物として使う（型は templates/board/parts.d.ts の PageElements）。無ければページは描く途中で止まる
+        markup, script = self.text.split("<script>", 1)
+        used = set(re.findall(r"""\$\("([\w-]+)"\)""", script))
+        self.assertTrue(used)
+        self.assertEqual(used - set(re.findall(r'\bid="([\w-]+)"', markup)), set())
+
     def test_the_page_writes_only_answers_through_the_api_with_the_bearer_key(self) -> None:
         # GET でない fetch は 1 か所（post）だけで、行き先は質問を閉じる /api/v1/ の道だけ（答えは閉じる要求の answer で、結果報告を受けた
         # 会話へ届く。タスクへの足しの道は使わない: 問いの在るタスクはみな結果報告が済み、足しを断る）

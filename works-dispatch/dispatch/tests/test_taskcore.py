@@ -20,7 +20,7 @@ from taskcore.ids import AskId, SessionId
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from taskcore.viewtypes import HolderRow, LedgerView, LogRow, TaskView
-    from taskcore.wordtypes import AskStatus
+    from taskcore.wordtypes import AskStatus, BoardState
 
 SEEDS = range(300)
 OWNER = sorted(questions.OWNER_KEYS.values())   # ログの holders に書く持ち主の担当者の字
@@ -150,14 +150,14 @@ class World:
         self.add({"kind": "retired", "name": "担当", "path": f"/co/d-{i[-6:]}", "status": "done"})
 
 
-def project(rows: list[LogRow]) -> tuple[LedgerView, dict[AskId, str], dict[AskId, str]]:
+def project(rows: list[LogRow]) -> tuple[LedgerView, dict[AskId, BoardState], dict[AskId, BoardState]]:
     """行（merge した物）から --todo の射影（ledger.build）と、--board の自分の状態（views.states）と木の状態（views.rollup）。"""
     view = ledger.build(rows)
     own = V.states(rows, view)
     return view, own, {i: x[0] for i, x in V.rollup(view["tasks"], own).items()}
 
 
-def dump(view: LedgerView, own: dict[AskId, str]) -> str:
+def dump(view: LedgerView, own: dict[AskId, BoardState]) -> str:
     return json.dumps([view, own], ensure_ascii=False, sort_keys=True, default=str)
 
 

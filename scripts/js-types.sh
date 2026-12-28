@@ -9,16 +9,23 @@
 #    ルートの tsconfig.base.json
 # 使い方: 検査は引数なし。Python の型を変えたら `bash scripts/js-types.sh --write` で *.d.ts を作り直し、同じ commit に入れる。
 # 回すのは 2 か所: 軽い検査（scripts/light-check.sh）と CI の段（.github/workflows/test.yml の js-types）。
-# 版: pydantic は scripts/lint-requirements.txt の行、npm の 2 つは下の TYPESCRIPT と JSON2TS（npx で取る）。
+# Node で動く JS（"types": ["node"] と書いた tsconfig.json）には、Node の型 @types/node を渡す。リポジトリに package.json が無く tsc が自分では見つけられないので、
+# npx が同じ場所に取った物を --typeRoots で指す
+# 版: pydantic は scripts/lint-requirements.txt の行、npm の 3 つは下の TYPESCRIPT・NODE_TYPES・JSON2TS（npx で取る）。
 # 終わりの値: 0 は指摘なし、1 は指摘あり、3 は同じ版のツールを用意できない（軽い検査は見送りの行を出して止めない。CI では赤）。
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/pinned.sh"
 cd "$ROOT" || exit 1
 TYPESCRIPT=typescript@7.1.2
+NODE_TYPES=@types/node@24.19.5
 JSON2TS=json-schema-to-typescript@16.0.0
 # Python の型から作る物。1 行に 1 つ: <モジュールの在るフォルダ> <モジュール> <型の名前> <作るファイル>
-SHAPES="attention/scripts/lib catchup_pagetypes PageData attention/templates/catchup/page-data.d.ts"
+SHAPES="attention/scripts/lib catchup_pagetypes PageData attention/templates/catchup/page-data.d.ts
+works-dispatch/dispatch taskcore.pagetypes Page works-dispatch/dispatch/templates/board/page-data.d.ts
+works-dispatch/dispatch mdtypes TextAnswer works-dispatch/dispatch/templates/board/text-data.d.ts
+works-dispatch/dispatch apitypes ApiAnswer works-dispatch/dispatch/templates/board/api-answer.d.ts
+works-dispatch/dispatch tests.browsertypes Run works-dispatch/dispatch/tests/browser-data.d.ts"
 pinned_npx "$TYPESCRIPT" && pinned_npx "$JSON2TS" || exit $?
 pydantic=$(pin pydantic) || exit $?
 # pydantic が読む TypedDict は Python 3.12 からの標準の物なので、それより古い解釈系では作れない
@@ -33,7 +40,11 @@ fi
 # declare_shape <フォルダ> <モジュール> <型の名前>: その型の *.d.ts の中身を標準出力に出す
 declare_shape() {
     "${python[@]}" scripts/typeddict-schema.py "$1" "$2" "$3" | npx -y "$JSON2TS" --additionalProperties=false \
-        --bannerComment="// scripts/js-types.sh が $1/$2.py の $3 から作った。手で直さない（作り直すのは bash scripts/js-types.sh --write）。"
+        --bannerComment="// scripts/js-types.sh が $1/${2//.//}.py の $3 から作った。手で直さない（作り直すのは bash scripts/js-types.sh --write）。"
+}
+# check_project <tsconfig.json>: その設定で tsc を回す
+check_project() {
+    CONFIG=$1 npx -y -p "$TYPESCRIPT" -p "$NODE_TYPES" -c 'tsc --typeRoots "$(dirname "$(command -v tsc)")/../@types" --project "$CONFIG"'
 }
 rc=0
 while read -r folder module name target; do
@@ -41,13 +52,13 @@ while read -r folder module name target; do
     if [ "${1-}" = --write ]; then
         printf '%s\n' "$made" > "$target"
     elif ! diff -u "$target" <(printf '%s\n' "$made"); then
-        echo "js-types.sh: $target が $folder/$module.py の $name と違う。bash scripts/js-types.sh --write で作り直して同じ commit に入れる"
+        echo "js-types.sh: $target が $folder/${module//.//}.py の $name と違う。bash scripts/js-types.sh --write で作り直して同じ commit に入れる"
         rc=1
     fi
 done <<< "$SHAPES"
 configs=$(git ls-files -- '*/tsconfig.json') && [ -n "$configs" ] || { echo "js-types.sh: git が追う */tsconfig.json を読めないか、1 つも無い" >&2; exit 1; }
 while IFS= read -r config; do
-    npx -y "$TYPESCRIPT" --project "$config" || rc=1
+    check_project "$config" || rc=1
 done <<< "$configs"
-[ "$rc" = 0 ] && echo "js-types.sh: 指摘なし（$TYPESCRIPT・$JSON2TS・pydantic $pydantic）"
+[ "$rc" = 0 ] && echo "js-types.sh: 指摘なし（$TYPESCRIPT・$NODE_TYPES・$JSON2TS・pydantic $pydantic）"
 exit "$rc"

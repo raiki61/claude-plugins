@@ -285,7 +285,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 ### 値の形（`*types.py`）
 
-型だけを持つファイル。型は、辞書のフィールドの名前と値の型（TypedDict）と、外への口が持つべき関数の形（Protocol）。読むのは型の検査（mypy）だけで、使う側は `if typing.TYPE_CHECKING:` の中で import する（実行時には読まないので、tach の段は持たない）。各行の説明は、そのファイルがどの値の形を書くか。芯の値の形は `taskcore/` の中に在る。
+型だけを持つファイル。型は、辞書のフィールドの名前と値の型（TypedDict）と、外への口が持つべき関数の形（Protocol）。読むのは型の検査（mypy）だけで、使う側は `if typing.TYPE_CHECKING:` の中で import する（実行時には読まないので、tach の段は持たない）。下の「ページの JS の型」で JS の型を作る元になる型は、その中の型の部品を `if typing.TYPE_CHECKING:` の下に置かず、ふつうに import する（型を作る段が、型を実行時に読むため）。芯の型を読む `apitypes.py` と `mdtypes.py` だけは、`tach.toml` に置き場を書く。各行の説明は、そのファイルがどの値の形を書くか。芯の値の形は `taskcore/` の中に在る。
 
 - `accounttypes.py` — アカウントの設定と使用率の読む側が要るフィールド、使用率の取り直しとアカウントの選びの答え。
 - `apitypes.py` — API と MCP の受け口（`api_*.py`・`apicmds.py`）が受ける要求の本文・答え・予約・トークンの項目。
@@ -359,6 +359,19 @@ import の向きは上から下だけで、import の向きを検査するツー
 - フックなどの単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、`dispatch/tests/fakegit.py` の `wire` の呼び出しにも足す。
 - 単独の入口のフックが、打たれた場所の部署の属性を既定の引数で読むときは、各フックに `_attrs` を書かず `placeattrs.read` を渡す（`wire` は `placeattrs` の `gitx` をいつも一緒に替える）。
 - 試験はローカルで回さず、main に入った後の CI に任せる（リポジトリの CLAUDE.md）。ローカルの確かめは `bash scripts/light-check.sh`。
+
+## ページの JS の型
+
+ボードのページの JS（`templates/board/*.js`）と、試験でそれを動かす偽のブラウザー（`dispatch/tests/board_page.js`）は、TypeScript の `checkJs`（JS に JSDoc の注記で型を書き、検査だけをする。https://www.typescriptlang.org/docs/handbook/type-checking-javascript-files.html ）の strict で見る。Python が渡す JSON のフィールドの名前を替えたのに JS が前の名前を読む、在り得る null を見落とす、雛形に無い要素を引く、という間違いが、ページを描く前に止まる。回すのはルートの `scripts/js-types.sh`（軽い検査と CI）。
+
+1. サーバーから来る JSON の形は、Python の型だけに書く。JS の側の型（下の一覧の `*.d.ts`）は手で直さず、Python の型を変えた commit に、`bash scripts/js-types.sh --write` で作り直した物を入れる（作り直し忘れは赤になる）。
+   - `/data` と `/events`: `taskcore/pagetypes.py` の `Page` → `templates/board/page-data.d.ts`
+   - `/text`: `mdtypes.py` の `TextAnswer` → `templates/board/text-data.d.ts`
+   - 質問を閉じる要求の答え: `apitypes.py` の `ApiAnswer` → `templates/board/api-answer.d.ts`
+   - 偽のブラウザーに渡す物と返る物: `tests/browsertypes.py` の `Run` → `tests/browser-data.d.ts`
+2. ページの部品どうしで渡す値の形と、雛形 `templates/board.html` に在る要素の id と型（`PageElements`）は、`templates/board/parts.d.ts` に書く。`$` はここに在る id だけを受ける。書いた id が雛形に在るかは `tests/test_board_page.py` が見る。
+3. `any` と `@ts-ignore` は書かない。例外は、どのプロパティも在るように答える偽の要素だけで、`tests/fakebrowser.d.ts` の `Fake` と `Fakes` に置く。
+4. 注記はページにそのまま入る（ページは `templates/board/*.js` を字のまま差し込む）。注記の字にも、外を読む形（`import(` など）を書かない。型の名前は `parts.d.ts` に足して名前で引く。
 
 ## 長さの目安と例外
 

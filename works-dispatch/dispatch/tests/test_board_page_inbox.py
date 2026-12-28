@@ -11,7 +11,7 @@ from .board_cases import rid, R1, area, area_link, ask, delivered, gone, NODE, B
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow
-    from .board_cases import Browsed
+    from .browsertypes import Browsed
 
 
 @unittest.skipUnless(NODE, "node が無い")

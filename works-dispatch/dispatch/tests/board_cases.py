@@ -30,28 +30,7 @@ if typing.TYPE_CHECKING:
     from taskcore.pagetypes import AskEntry, GoalEntry, Page
     from taskcore.viewtypes import LogRow
     from taskcore.wordtypes import RetireStatus
-
-
-class Write(typing.TypedDict):
-    """ページが書いた字 1 つ（board_page.js の writes）。"""
-
-    step: int
-    kind: str
-    value: str
-
-
-class Browsed(typing.TypedDict):
-    """偽のブラウザーで見た結果（board_page.js の出力。各フィールドの意味は同じファイルの頭のコメント）。"""
-
-    writes: list[Write]
-    notifications: list[dict[str, typing.Any]]
-    notificationsAfter: list[dict[str, typing.Any]]
-    requests: list[dict[str, typing.Any]]
-    navigations: list[dict[str, typing.Any]]
-    errors: list[str]
-    storage: dict[str, str]
-    body: dict[str, typing.Any]
-    eventSources: int
+    from .browsertypes import Browsed, Permission, Scenario
 
 
 A, B = AskId("20261201-000001-aaaaaa"), AskId("20261201-000002-bbbbbb")
@@ -202,14 +181,15 @@ INBOX_STATE, VIEW_STATE = "works-dispatch-board:inbox", "works-dispatch-board:vi
 STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "completed": "完了", "canceled": "中止", "failed": "失敗"}
 
 
-def browse(data: Page, updates: Iterable[Page] = (), permission: str = "granted", storage: dict[str, str] | None = None, texts: Mapping[AskId, Any] | None = None, click: str | None = None, key: str = "") -> Browsed:
+def browse(data: Page, updates: Iterable[Page] = (), permission: Permission = "granted", storage: dict[str, str] | None = None, texts: Mapping[AskId, Any] | None = None, click: str | None = None, key: str = "") -> Browsed:
     """組んだページ（board.page_template）のスクリプトを偽のブラウザー（tests/board_page.js）で動かす。data は /data と、つないだ直後の SSE の
     update で届く JSON、updates はその後に届く update の並び、key は --board がページに埋める鍵（空なら答える口を出さない）。
     返す物は board_page.js の頭のコメントのとおり。"""
     with tempfile.TemporaryDirectory() as tmp:
         sc = pathlib.Path(tmp, "scenario.json")
-        sc.write_text(json.dumps({"data": data, "updates": list(updates), "permission": permission, "storage": storage or {},
-                                  "texts": texts or {}, "click": click, "key": key}, ensure_ascii=False), encoding="utf-8")
+        scenario: Scenario = {"data": data, "updates": list(updates), "permission": permission, "storage": storage or {},
+                              "texts": {str(i): x for i, x in (texts or {}).items()}, "click": click, "key": key}
+        sc.write_text(json.dumps(scenario, ensure_ascii=False), encoding="utf-8")
         page = pathlib.Path(tmp, "board.html")
         page.write_text(board.page_template(), encoding="utf-8")
         p = subprocess.run([given(NODE), str(HARNESS), str(page), str(sc)], capture_output=True, text=True, encoding="utf-8", timeout=60)

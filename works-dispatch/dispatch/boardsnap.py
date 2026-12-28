@@ -21,6 +21,7 @@ if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
     from taskcore.viewtypes import FileRef
     from collections.abc import Callable, Sequence
+    from mdtypes import TextAnswer, TextFile
     from notifytypes import NoticeEvent
     from taskcore.viewtypes import LedgerView, LogRow, Question
     CommonDir = Callable[[str], str | None]
@@ -93,16 +94,17 @@ class Snapshot:
             return self.body, self.version
 
     def text(self, receipt: AskId) -> bytes | None:
-        """/text: タスク番号のタスクの本文と結果報告の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "from", "to", "text", "html", "outline"}]}。html は
+        """/text: タスク番号のタスクの本文と結果報告の字の JSON（形は mdtypes.TextAnswer。html は
         text を Markdown として描いた物〔mdview.render〕、outline は見出しで分けたセクションの並び〔mdview.outline。分けられなければ null〕）。読むのは、今のログの
         行の file に書かれたファイル（files_of）だけで、要求からパスは受け取らない。タスク番号がログに無いか、どのファイルも読めなければ None。"""
         self.fresh()
         with self.cond:
             files = list(self.files.get(receipt) or [])
-        texts = [{**f, "text": t, "html": mdview.render(t), "outline": mdview.outline(t, boardview.holder_at)} for f in files if (t := boardview.read_text(f["path"])) is not None]
+        texts: list[TextFile] = [{**f, "text": t, "html": mdview.render(t), "outline": mdview.outline(t, boardview.holder_at)} for f in files if (t := boardview.read_text(f["path"])) is not None]
         if not texts:
             return None
-        return json.dumps({"id": receipt, "texts": texts}, ensure_ascii=False).encode("utf-8")
+        answer: TextAnswer = {"id": receipt, "texts": texts}
+        return json.dumps(answer, ensure_ascii=False).encode("utf-8")
 
     def watch(self, stop: threading.Event) -> None:
         told = None   # 通知に渡した版の数

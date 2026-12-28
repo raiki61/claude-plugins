@@ -1,16 +1,17 @@
 """受け口の層（api_core.py）が持ち回る値の形: 外（API・MCP）から来る要求の本文・値を返す入口（apicmds.api_entries）への頼みと答え・予約のファイル
 （api_reserve.py）・答えの辞書・トークンの項目（api_tokens.py）。
 
-どれも実行時は普通の dict で、ここは型だけを持つ。
+どれも実行時は普通の dict で、ここは型だけを持つ。ボードのページの JS が読む答えの型 templates/board/api-answer.d.ts は、ApiAnswer から
+scripts/js-types.sh が作る（直し方と、型の部品を TYPE_CHECKING の下に置かない訳は taskcore/pagetypes の頭と同じ）。
 """
 
 from __future__ import annotations
 
 import typing
 
-if typing.TYPE_CHECKING:
-    from taskcore.ids import AskId
-    from taskcore.viewtypes import Lease, PublicTask
+from taskcore.ids import AskId
+from taskcore.viewtypes import Lease, PublicTask
+from taskcore.wordtypes import ToldStatus
 
 
 class TaskBody(typing.TypedDict, total=False):
@@ -90,7 +91,7 @@ class EntryOut(typing.TypedDict, total=False):
     closed: int
     already: bool
     answer_to: str
-    answer_status: str
+    answer_status: ToldStatus
 
 
 class ApiAnswer(typing.TypedDict, total=False):
@@ -108,7 +109,7 @@ class ApiAnswer(typing.TypedDict, total=False):
     already: bool
     closed: int
     answer_to: str | None
-    answer_status: str | None
+    answer_status: ToldStatus | None
 
 
 class TaskAnswer(typing.TypedDict, total=False):

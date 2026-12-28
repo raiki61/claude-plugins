@@ -3,16 +3,16 @@
 
 射影は JSON（--todo --json・API）にそのまま出し、芯の外の画面とコマンドも辞書として読むので、出口の型は辞書の形（TypedDict）で書く。
 実行時は普通の dict と同じで、フィールドの名前は型の検査（scripts/typecheck.sh）が見る。ここは型だけを持ち、値を作る所は持たない。
+型の部品を TYPE_CHECKING の下に置かないのは、ボードのページの JS の型を、ここの型を実行時に読んで作るため（pagetypes の頭）。
 """
 
 from __future__ import annotations
 
 import typing
 
-if typing.TYPE_CHECKING:
-    from taskcore.ids import AskId, PaneId, SessionId
-    from taskcore.logs import InboxDir
-    from taskcore.wordtypes import ActedHow, AreaStatus, ClaimOp, ClaimRefusal, GoalSource, GoalStatus, Momentum, OwnerAct, ParentBy, RowKind, RowStatus, Severity, TaskState
+from taskcore.ids import AskId, PaneId, SessionId
+from taskcore.logs import InboxDir
+from taskcore.wordtypes import ActedHow, AreaStatus, ClaimOp, ClaimRefusal, GoalSource, GoalStatus, Momentum, OwnerAct, ParentBy, RowKind, RowStatus, Severity, TaskState
 
 
 class RowParty(typing.TypedDict, total=False):

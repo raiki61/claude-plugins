@@ -228,6 +228,16 @@ depends_on = ["kit"]
 path = "nodes.prs"
 depends_on = ["kit", "jsonio"]
 
+# ボードのページの JS の型を作る元になる値の形（docs/structure.md の「ページの JS の型」）。型を実行時に読んで作るので、芯の型をふつうに import する。
+# ほかの *types.py は import が全部 TYPE_CHECKING の下に在り、Tach は数えないので、置き場を書かない
+[[modules]]
+path = "apitypes"
+depends_on = ["taskcore"]
+
+[[modules]]
+path = "mdtypes"
+depends_on = ["taskcore"]
+
 # 段 2
 [[modules]]
 path = "placeattrs"

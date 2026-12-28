@@ -1,6 +1,7 @@
 // ---- 知らせ（回答待ちと完了に新しく入ったタスクを 1 度だけ） ----
 // 通知がオフの間も、知らせる物は知らせた物として覚える。オンに戻したときに、オフの間に変わった物をまとめて出さない
 // （変わった物は「要対応」の件数とその表示で見える。docs/board.md の「知らせ」）
+/** @type {Set<string>} */
 const notified = (() => {
   const keys = parsed(saved(NOTIFIED_KEY));
   return new Set(Array.isArray(keys) ? keys : []);
@@ -12,13 +13,17 @@ let bannerLast = "";    // その一番新しい物の字
 function saveNotified() {
   store(NOTIFIED_KEY, JSON.stringify([...notified].slice(-NOTIFIED_MAX)));
 }
+/** @param {AskEntry[]} entries @param {AskEntry[]} out */
 function walkAsks(entries, out) {
   for (const a of entries || []) { out.push(a); walkAsks(a.children, out); }
 }
+/** @param {GoalEntry[]} goals @param {AskEntry[]} out */
 function walkGoals(goals, out) {
   for (const g of goals || []) { walkAsks(g.asks, out); walkGoals(g.children, out); }
 }
+/** @param {Page} d */
 function allAsks(d) {
+  /** @type {AskEntry[]} */
   const out = [];
   walkAsks((d.turn || {}).asks, out);
   walkGoals(d.goals, out);
@@ -28,7 +33,9 @@ function allAsks(d) {
   walkAsks(((d.done || {}).items || []).filter(x => x.type === "ask"), out);
   return out;
 }
+/** @param {string | null} id */
 const askOf = id => (last ? allAsks(last).find(x => x.id === id) : null);   // 最後に受けたデータの、タスク番号 id のタスク
+/** @param {AskEntry} a */
 function announce(a) {
   const title = a.state === "input_required" ? "タスクが回答待ちになりました" : "タスクが完了しました";
   const body = taskLine(a);
@@ -49,7 +56,9 @@ function drawBanner() {   // 1 行だけ（件数と一番新しい物）。並�
 }
 // 知らせるタスクか。回答待ちは、自分が回答待ちのタスクだけ（下から繰り上げた回答待ちは、そのサブタスクの方で知らせる）。完了は木の全部が
 // 終わったとき
+/** @param {AskEntry} a */
 const worthTelling = a => a.key && ((a.state === "input_required" && a.own === "input_required") || a.state === "completed");
+/** @param {Page} d */
 function notify(d) {
   const hits = allAsks(d).filter(worthTelling);
   if (!primed) {   // 最初に受けた JSON で既にその状態の物は知らせず、知っている物として覚える
@@ -73,6 +82,7 @@ function drawNotice() {
   for (const b of document.querySelectorAll("[data-notice]")) b.setAttribute("aria-pressed", String(b.getAttribute("data-notice") === ui.notice));
   showPermissionButton();
 }
+/** @param {NoticeMode} v */
 function setNotice(v) {   // 通知のオン・オフ。オフにしたら、出ているお知らせの帯も消す
   ui.notice = v;
   if (v === "off") { bannerCount = 0; drawBanner(); }

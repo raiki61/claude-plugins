@@ -1,4 +1,5 @@
-"""受信箱のログの行と射影の、決まった字（状態・種類・結末）の一覧。型だけを持ち、実行時には読まない（TYPE_CHECKING の中で import する）。
+"""受信箱のログの行と射影の、決まった字（状態・種類・結末）の一覧。型だけを持ち、使う側は TYPE_CHECKING の中で import する
+（実行時に読むのは、ボードのページの JS の型を作る時だけ。pagetypes の頭）。
 
 同じ字でも、指す物が違えば別の型にする（「failed」は、頼みなら届かなかった、タスクの状態なら最初の頼みが断られた、結果報告なら依頼元に
 届かなかった）。字を足すときはここに足す。mypy が、書き損じた字との比べと、assert_never で閉じた分岐の書き忘れを止める。
@@ -17,6 +18,8 @@ RowKind = typing.Literal[
 
 # タスクの状態（射影の TaskView.state）。None は、状態を決める行がまだ無い
 TaskState = typing.Literal["queued", "working", "waiting", "done", "dropped", "failed"]
+# ボードのページに出すタスクの状態（A2A・MCP の語。views.a2a が TaskState と持ち主の問いから決める）
+BoardState = typing.Literal["working", "input_required", "completed", "canceled", "failed"]
 EndState = typing.Literal["done", "dropped"]   # 自分の行で閉じた状態
 # 1 行が閉じるときの結末（states.closing）。forwarded は回した印で、射影が done に直す
 Closing = typing.Literal["done", "dropped", "forwarded"]

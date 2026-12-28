@@ -1,16 +1,17 @@
 """--board のページに渡す JSON（views.model）の形。作るのは taskcore/views で、読むのはページと、数えて配る boardsnap・boardview。
 
 どれも実行時は普通の dict で、フィールドの名前と値の型は型の検査（scripts/typecheck.sh）が見る。中身の意味は views.model の docstring に在る。
+ページの JS の側の型 templates/board/page-data.d.ts は、ここから scripts/js-types.sh が作る。形を変えたら `bash scripts/js-types.sh --write` で作り直し、
+同じ commit に入れる。作る段は型を実行時に読むので、型の部品（viewtypes の import も）は TYPE_CHECKING の下に置かない。
 """
 
 from __future__ import annotations
 
 import typing
 
-if typing.TYPE_CHECKING:
-    from taskcore.ids import AskId
-    from taskcore.wordtypes import OwnerAct, Severity
-    from taskcore.viewtypes import Acted, Answered, FileRef, Update
+from taskcore.ids import AskId
+from taskcore.viewtypes import Acted, Answered, FileRef, Update
+from taskcore.wordtypes import AreaStatus, BoardState, GoalSource, GoalStatus, Momentum, OwnerAct, Severity
 
 
 class OpenQuestion(typing.TypedDict):
@@ -34,9 +35,9 @@ class AskEntry(typing.TypedDict):
 
     id: AskId
     title: str | None
-    state: str
-    own: str
-    below: dict[str, int]
+    state: BoardState
+    own: BoardState
+    below: dict[BoardState, int]
     company: str | None
     updated: float | None
     closed: float | None
@@ -57,17 +58,17 @@ class ClosedAsk(AskEntry):
 class DoneAsk(ClosedAsk):
     """「完了」のセクションのタスク（type は ask）。"""
 
-    type: str
+    type: typing.Literal["ask"]
 
 
 class DoneGoal(typing.TypedDict):
     """「完了」のセクションの目標（type は goal）。"""
 
-    type: str
+    type: typing.Literal["goal"]
     id: str
     title: str | None
-    source: str
-    status: str
+    source: GoalSource
+    status: GoalStatus
     parent: str | None
     due: str | None
     closed: float | None
@@ -81,9 +82,9 @@ class GoalEntry(typing.TypedDict):
     title: str | None
     summary: str | None
     done_when: str | None
-    source: str
-    status: str
-    momentum: str | None
+    source: GoalSource
+    status: GoalStatus
+    momentum: Momentum | None
     momentum_note: str | None
     due: str | None
     order: int | None
@@ -121,7 +122,7 @@ class AreaEntry(typing.TypedDict):
     id: str
     title: str | None
     summary: str | None
-    status: str
+    status: AreaStatus
     asks: list[AskEntry]
     last_done: ClosedAsk | None
 
@@ -137,7 +138,7 @@ class InboxItem(typing.TypedDict):
     """お知らせ 1 件（views._Derived.inbox）。"""
 
     key: str
-    kind: str
+    kind: typing.Literal["input_required", "completed"]
     id: AskId
     title: str | None
     company: str | None
