@@ -70,7 +70,7 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
         python3 dispatch.py --goals [--all]
         python3 dispatch.py --area-add <題> [--text <要約>] [--order <数>] [--dry-run] | --areas [--all]
         python3 dispatch.py --area-set <領域> [--title <題>] [--text <要約>|-] [--order <数>|-] [--area-status active|archived] [--dry-run]
-        python3 dispatch.py --area-link <タスク番号> --area <領域>|- [--dry-run] | --goal-move <目標> --area <領域> [--by-owner] [--dry-run]
+        python3 dispatch.py --area-link <タスク番号> --area <領域>|- [--dry-run]
         python3 dispatch.py --board [--port <番号>] [--detach] [--restart]
         python3 dispatch.py --mcp      # MCP の stdio のサーバー（Claude Code・Codex の設定から起動する。docs/api.md の「MCP の stdio」）
         python3 dispatch.py --rest（部署か窓口の場所から。今は会話を空にしてよい区切りと印す）
@@ -171,7 +171,7 @@ OPTIONS = (
 
 # 段の並び（routing.py の約束）。上から順に、一緒に使えない引数を止めるか、受け持つ入口を回す。幾つも打ち間違えたときに出る訳も、この順で決まる
 STAGES = (
-    movecmds.own_flags, viewcmds.rent_commands, companycmds.init, startcmds.stray_input, viewcmds.gone_md,
+    movecmds.own_flags, viewcmds.rent_commands, companycmds.init, startcmds.stray_input,
     goalcmds.commands, startcmds.commands, movecmds.commands, askcmds.stray_forward, placecmds.handover_commands,
     viewcmds.todo_commands, apicmds.commands, askcmds.marks, apicmds.mcp, viewcmds.board_commands, askcmds.commands, placecmds.commands,
     companycmds.retire_commands, askcmds.stray_text, companycmds.reorg_commands, repocmds.stray_keep_removal, companycmds.shape_commands,

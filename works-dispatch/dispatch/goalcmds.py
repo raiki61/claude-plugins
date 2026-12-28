@@ -38,15 +38,13 @@ def options_goals(ap: argparse.ArgumentParser) -> None:
 
 
 def options_areas(ap: argparse.ArgumentParser) -> None:
-    """引数の定義: 領域（--ask・--goal-move と一緒にも使う --area を含む）。"""
+    """引数の定義: 領域（--ask と一緒にも使う --area を含む）。"""
     ap.add_argument("--area-add", metavar="題", help="領域（終わりの無い分類。docs/ledger.md の「領域」）をログに立てる（--text・--order を付けられる）")
     ap.add_argument("--area-set", metavar="領域", help="領域を直す（a- 付きの id か 6 文字か題。--title・--text・--order・--area-status。値を - にすると消す）")
     ap.add_argument("--area-link", metavar="タスク番号", help="タスクを領域に結ぶ・結び直す（--area <領域>）か外す（--area -）")
     ap.add_argument("--areas", action="store_true", help="領域の並びと、領域ごとの終わっていないタスクの数を出す（--all で archived も）")
-    ap.add_argument("--goal-move", metavar="目標", help="終わりの無い分類だった目標を領域へ移す（--area に移す先。結んだタスクも移る。"
-                    "持ち主の目標は --by-owner が要る）")
     ap.add_argument("--area", metavar="領域", help="--ask と一緒に: タスクをその領域に結ぶ（ログに領域の在る会社のルートのタスクは要る）。"
-                    "--area-link・--goal-move と一緒に: 結ぶ・移す先の領域")
+                    "--area-link と一緒に: 結ぶ先の領域（- で外す）")
     ap.add_argument("--area-status", metavar="状態", help="--area-set と一緒に: active・archived")
 
 
@@ -54,7 +52,7 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
     """目標・領域のコマンド（_goal）と、それらとだけ一緒に使う引数の確かめ。"""
     goal_cmds = [n for n, v in (("--goal", a.goal), ("--goal-set", a.goal_set), ("--goal-update", a.goal_update),
                                 ("--goal-link", a.goal_link), ("--goals", a.goals), ("--area-add", a.area_add),
-                                ("--area-set", a.area_set), ("--area-link", a.area_link), ("--areas", a.areas), ("--goal-move", a.goal_move))
+                                ("--area-set", a.area_set), ("--area-link", a.area_link), ("--areas", a.areas))
                  if v is not None and v is not False]
     if len(goal_cmds) > 1:
         return routing.refused(f"{'・'.join(goal_cmds)} は一緒に使えない（1 つずつ打つ）")
@@ -63,7 +61,7 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
     if (a.under is not None or a.single) and a.ask is None:
         return routing.refused("--under・--single は --ask と、目標のコマンド（--goal・--goal-set・--goal-link）と一緒にだけ使う")
     if a.area is not None and a.ask is None:
-        return routing.refused("--area は --ask と、--area-link・--goal-move と一緒にだけ使う")
+        return routing.refused("--area は --ask か --area-link と一緒にだけ使う")
     goal_only = [f for f, v in (("--goal-source", a.goal_source), ("--goal-status", a.goal_status), ("--by-owner", a.by_owner),
                                 ("--order", a.order), ("--momentum", a.momentum), ("--momentum-note", a.momentum_note), ("--about", a.about),
                                 ("--title", a.goal_title), ("--done-when", a.done_when), ("--area-status", a.area_status))
@@ -81,7 +79,7 @@ def _goal(a: argparse.Namespace, ports: Ports, which: str) -> object:
                               "done-when"),
                "--goal-update": ("text", "about", "by-owner"), "--goal-link": ("under", "single", "by-owner"), "--goals": ("all",),
                "--area-add": ("text", "order"), "--area-set": ("title", "text", "order", "area-status"),
-               "--area-link": ("area",), "--areas": ("all",), "--goal-move": ("area", "by-owner")}[which]
+               "--area-link": ("area",), "--areas": ("all",)}[which]
     flags = {"goal-source": a.goal_source, "goal-status": a.goal_status, "by-owner": a.by_owner, "under": a.under, "text": a.text, "on": a.on,
              "order": a.order, "momentum": a.momentum, "momentum-note": a.momentum_note, "about": a.about, "single": a.single,
              "title": a.goal_title, "state": a.state, "all": a.all, "after": a.after, "ask": a.ask, "board": a.board, "todo": a.todo,
@@ -94,4 +92,4 @@ def _goal(a: argparse.Namespace, ports: Ports, which: str) -> object:
     import goals
     return {"--goal": goals.add, "--goal-set": goals.change, "--goal-update": goals.note, "--goal-link": goals.link,
             "--goals": goals.show, "--area-add": areas.add, "--area-set": areas.change,
-            "--area-link": areas.link, "--areas": areas.show, "--goal-move": areas.move}[which](a, ports, cwd)
+            "--area-link": areas.link, "--areas": areas.show}[which](a, ports, cwd)

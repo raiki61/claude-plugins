@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """area ノード: 領域（ログの行の種類 area・area_link）の射影。外には書かない。流れは areas.py（--area-add・--area-set・--area-link・
---areas・--goal-move）と --ask … --area、形と決めた事は docs/ledger.md の「領域」と docs/specs/2026-12-05-goals-board-design.md の 10。
+--areas）と --ask … --area、形と決めた事は docs/ledger.md の「領域」と docs/specs/2026-12-05-goals-board-design.md の 10。
 
 領域は終わりの無い分類（「チームの製品リポジトリ」など）で、終わりの有る目標（goal）と分けて持つ。どのタスクも領域を 1 つ持つ: ルートの
 タスクは --ask … --area で結び（area_link の行）、子と続きはタスクの木で親の領域に入る。目標から領域へ移した目標（goal の行の moved_to）に

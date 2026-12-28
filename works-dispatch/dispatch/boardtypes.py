@@ -38,7 +38,6 @@ class Mark(typing.TypedDict):
     ask: AskId | None
     file: str | None
     n: set[int]
-    why: str | None
 
 
 class TokenOwner(typing.TypedDict):

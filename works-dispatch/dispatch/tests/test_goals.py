@@ -1,7 +1,7 @@
 """目標（docs/ledger.md の「目標」。設計は docs/specs/2026-12-05-goals-board-design.md の 1〜4 章と 7 章）: 行の種類 goal・goal_update・
 goal_link の射影（時刻の順の重ね合わせ・2 段の親・進みの記録・タスクとの結び）、目標のコマンド（--goal・--goal-set・--goal-update・
 --goal-link・--goals）と --by-owner の規則・行の置き場、--ask の結び忘れの規則（--under・--single）。領域（設計 10 章。行の
-種類 area・area_link と goal の行の moved_to）の射影とコマンド（--area-add・--area-set・--area-link・--areas・--goal-move）と --ask … --area。
+種類 area・area_link と goal の行の moved_to）の射影とコマンド（--area-add・--area-set・--area-link・--areas）と --ask … --area。
 ログは一時のフォルダの本物。"""
 
 from __future__ import annotations
@@ -400,11 +400,6 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
         self.assertEqual(len(self.rows()), 1)
 
-    def test_md_is_refused(self) -> None:
-        rc, out = self.cmd("--board", "--md", "todo.md")
-        self.assertEqual(rc, 2, out)
-        self.assertIn("--md はもう無い", out)
-
     # ---- 2 段の親 ----
 
     def test_a_child_goal_under_a_top_goal(self) -> None:
@@ -546,7 +541,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.cmd("--goal-link", A, "--single")[0], 0)
         self.assertEqual(self.rows(G.LINK), [])
 
-    # ---- 領域（--area-add・--area-set・--area-link・--areas・--goal-move） ----
+    # ---- 領域（--area-add・--area-set・--area-link・--areas） ----
 
     def areas(self) -> dict[str, Area]:
         return AR.project(self.rows())
@@ -597,7 +592,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(self.rows(AR.LINK)), n)
         self.assertEqual(valid(self.rows()), [])
 
-    def test_area_only_goes_with_ask_area_link_and_goal_move(self) -> None:
+    def test_area_only_goes_with_ask_and_area_link(self) -> None:
         aid = self.made_area("一")
         self.assertEqual(self.cmd("--goals", "--area", aid)[0], 2)
 
@@ -617,31 +612,6 @@ class Commands(unittest.TestCase):
         self.assertNotIn(two, out)
         rc, out = self.cmd("--areas", "--all")
         self.assertIn(two, out)
-
-    def test_goal_move_turns_a_goal_into_an_area_and_keeps_owner_goals_and_parents(self) -> None:
-        aid = self.made_area("仕組み")
-        gid = self.made("仕組みの直し")
-        deliver.log(self.box, ask(A, 1))
-        self.assertEqual(self.cmd("--goal-link", A, "--under", gid)[0], 0)
-        self.assertEqual(self.cmd("--goal-move", gid, "--area", aid, "--dry-run")[0], 0)
-        self.assertIn(gid, self.goals())
-        rc, out = self.cmd("--goal-move", gid, "--area", "仕組み")
-        self.assertEqual(rc, 0, out)
-        self.assertNotIn(gid, self.goals())
-        self.assertEqual(AR.ties(self.rows(), self.areas()), {A: aid})
-        self.assertEqual(self.rows(G.GOAL)[-1]["moved_to"], aid)
-        owner = self.owner_goal()
-        self.assertEqual(self.cmd("--goal-move", owner, "--area", aid)[0], 2)   # 持ち主の目標は --by-owner が要る
-        top = self.made("上")
-        self.made("下", "--under", top)
-        self.assertEqual(self.cmd("--goal-move", top, "--area", aid)[0], 2)   # 子の目標を持つ目標は先に子を移す
-        self.assertEqual(self.cmd("--goal-move", top)[0], 2)
-        shelf = self.made_area("もう使わない")
-        self.assertEqual(self.cmd("--area-set", shelf, "--area-status", "archived")[0], 0)
-        self.assertEqual(self.cmd("--goal-move", self.made("移す"), "--area", shelf)[0], 2)   # archived の領域へは移さない
-        self.assertEqual(self.cmd("--goal-move", owner, "--area", aid, "--by-owner")[0], 0)
-        self.assertNotIn(owner, self.goals())
-        self.assertEqual(valid(self.rows()), [])
 
     # ---- 置き場 ----
 

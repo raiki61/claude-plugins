@@ -9,11 +9,8 @@
 --area-set <領域> [--title <題>] [--text <要約>|-] [--order <数>|-] [--area-status active|archived]（change）: 書いたフィールドだけ直す。
 --area-link <タスク番号> --area <領域>|-（link）: タスクを領域に結ぶ・結び直す（- で外す。外したタスクは木の親の領域に戻る）。
 --areas [--all]（show）: 領域の並びと、領域ごとの終わっていないタスクの数を出す（--all で archived も）。
---goal-move <目標> --area <領域> [--by-owner]（move）: 終わりの無い分類だった目標を領域へ移す。目標は目標の一覧から消え、結んだタスクは
-  移した先の領域に入る（goal の行に moved_to を書く。持ち主の目標は --by-owner が要る。子の目標を持つ目標は先に子を移す。archived の領域へは移さない）。
 
-行は領域を立てた会社の受信箱に置く: --area-add は打った場所の会社の受信箱、--area-set・--area-link はその領域の最初の行が在る受信箱、
---goal-move はその目標の最初の行が在る受信箱。
+行は領域を立てた会社の受信箱に置く: --area-add は打った場所の会社の受信箱、--area-set・--area-link はその領域の最初の行が在る受信箱。
 """
 
 from __future__ import annotations
@@ -26,14 +23,13 @@ import goals as GS
 from nodes import deliver
 from taskcore import ledger
 from taskcore import area as A
-from taskcore import goal as G
 from taskcore import views as V
 from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
-    from taskcore.viewtypes import Area, Goal, LogRow
+    from taskcore.viewtypes import Area, LogRow
     from wiring import Ports
 
 
@@ -46,11 +42,11 @@ def _area(areas: Mapping[str, Area], key: str | None, what: str = "領域") -> s
     return aid
 
 
-def _active_area(areas: Mapping[str, Area], key: str | None, hint: str = "") -> str | None:
-    """使っている領域の id。引けないか archived なら、訳（archived の訳の後ろに hint）を出して None。"""
+def _active_area(areas: Mapping[str, Area], key: str | None) -> str | None:
+    """使っている領域の id。引けないか archived なら、訳を出して None。"""
     aid = _area(areas, key)
     if aid is not None and areas[aid]["status"] != A.ACTIVE:
-        print(f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）{hint}")
+        print(f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）")
         return None
     return aid
 
@@ -166,48 +162,6 @@ def link(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     deliver.log(GS._home(inboxes, aid or now, A.AREA) or here,
                 A.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, aid, GS._by(a, origin)))
     print(f"タスク {ask_id} を{what}")
-    return 0
-
-
-def _move_refused(g: Goal, gid: str, by_owner: bool) -> int | None:
-    """目標 g（id は gid）を領域へ移せなければ、訳を出して終了の値。移せれば None。"""
-    if g["source"] == G.OWNER and not by_owner:
-        return GS._refuse_owner("持ち主の目標を領域へ移す")
-    if g["children"]:
-        print(f"止めた: 目標 {gid}（{g['title']}）は子の目標を持つ。先に子を移すか親を外す（--goal-set <子> --under -）")
-        return 2
-    return None
-
-
-def move(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
-    """--goal-move <目標> --area <領域> [--by-owner]。終了の値を返す。"""
-    if a.area is None:
-        print("止めた: --goal-move は --area <移す先の領域> と一緒に打つ")
-        return 2
-    got = GS.inbox_rows(ports, cwd)
-    if got is None:
-        return 2
-    here, inboxes, rows = got
-    goals, areas = G.project(rows), A.project(rows)
-    gid = GS._goal(goals, a.goal_move)
-    if gid is None:
-        return 2
-    aid = _active_area(areas, a.area, "。移す先には使っている領域を渡す")
-    if aid is None:
-        return 2
-    g = goals[gid]
-    stopped = _move_refused(g, gid, a.by_owner)
-    if stopped is not None:
-        return stopped
-    tied = sum(1 for x in G.links(rows, goals).values() if x == gid)
-    what = f"目標 {gid}（{g['title']}）を領域 {aid}（{areas[aid]['title']}）へ移す（結んだタスク {tied} 件も移る）"
-    if a.dry_run:
-        print(f"{what}（--dry-run なので書いていない）")
-        return 0
-    origin = GS.origin_of(ports, cwd)
-    deliver.log(GS._home(inboxes, gid) or here, {"id": AskId(gid), "kind": G.GOAL, "at": ports.now(), "by": GS._by(a, origin), "moved_to": aid,
-                                                 "from": origin})
-    print(what.replace("移す（", "移した（", 1))
     return 0
 
 

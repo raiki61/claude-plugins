@@ -88,7 +88,7 @@ def overlay(rows: Iterable[LogRow]) -> dict[str, Goal]:
 
 
 def moved(rows: Iterable[LogRow]) -> dict[str, str]:
-    """領域へ移した目標 → 移した先の領域の id（goal の行の moved_to。--goal-move が書く）。"""
+    """領域へ移した目標 → 移した先の領域の id（goal の行の moved_to。書くコマンド --goal-move は 2026-12-28 に消し、ログに残る行を読む）。"""
     return {i: g["moved_to"] for i, g in overlay(rows).items() if g["moved_to"]}
 
 

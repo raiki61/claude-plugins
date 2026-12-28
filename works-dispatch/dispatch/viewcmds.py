@@ -32,7 +32,6 @@ def options_board(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--board", action="store_true", help="ログだけから、「お知らせ」・「要対応」（回答待ちのタスク・期限の近い目標・目標にするかを決める物）・「目標」・"
                     "「領域」・「完了」の 5 つの表示を切り替えるページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {routing.BOARD_PORT}）")
-    ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら止める
 
 
 def options_settle(ap: argparse.ArgumentParser) -> None:
@@ -45,8 +44,6 @@ def options_settle(ap: argparse.ArgumentParser) -> None:
                     "届けてから閉じる（問いの番号 1 つだけ。部署が次の仕事に移った・畳まれた後でも届く）")
     ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
                     "結果報告された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
-    ap.add_argument("--copies", action="store_true", help="--settle と一緒に: 上へ写して返した問いの写しの側だけ閉じて、元の側（下のタスクの"
-                    "結果報告）が開いたまま残った物を拾って閉じる（of の無かった頃の写しの片づけ。--dry-run で先に見る）")
 
 
 def options_rent(ap: argparse.ArgumentParser) -> None:
@@ -68,11 +65,6 @@ def rent_commands(a: argparse.Namespace, ports: Ports) -> object:
     return rentfx.main(a.since, a.until, a.json)
 
 
-def gone_md(a: argparse.Namespace, ports: Ports) -> object:
-    """もう無い --board --md を止める。"""
-    return routing.checked("--md はもう無い。--board はログだけを読む（docs/board.md）" if a.md else None)
-
-
 def todo_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--todo と、--todo・--board・--settle とだけ一緒に使う引数の確かめ。"""
     if (a.all or a.html or a.state or a.to) and a.todo is None:
@@ -82,8 +74,8 @@ def todo_commands(a: argparse.Namespace, ports: Ports) -> object:
         return todo.todo(a, ports, os.getcwd())
     if (a.port is not None or a.detach or a.restart) and not a.board:
         return routing.refused("--port・--detach・--restart は --board と一緒にだけ使う")
-    if (a.before is not None or a.copies or a.answer) and a.settle is None:
-        return routing.refused("--before・--copies・--answer は --settle と一緒にだけ使う")
+    if (a.before is not None or a.answer) and a.settle is None:
+        return routing.refused("--before・--answer は --settle と一緒にだけ使う")
     return routing.NEXT
 
 

@@ -344,26 +344,3 @@ def unlinked(rows: Sequence[LogRow], below: Iterable[AskId], ask_id: AskId, link
     below = set(below)
     return [g for g in groups(rows) if g["settled"] is None and g["id"] not in linked
             and any(m["ask"] in below for m in g["members"]) and not any(m["ask"] == ask_id for m in g["members"])]
-
-
-def stale_copies(rows: Sequence[LogRow], below_of: Callable[[AskId | None], Iterable[AskId]]) -> dict[str, str]:
-    """--settle --copies: of で指さずに写した問いの、元の側の残り。持ち主の問いを全部閉じた結果報告 P（タスク T）より前に、T の下のタスク
-    （below_of(T)。ledger の子と続き）が結果報告した、閉じていない持ち主の問いの束を、{束の id: P の結果報告の番号} で返す（P は写しの側で、
-    写しを閉じても元が開いたまま残った物。持ち主が答えたのは写しの側なので、元も閉じてよい）。束のどれかが P より後に届いたか、T 自身の
-    結果報告に在る（of で写して、まだ開いている）束は拾わない（持ち主がまだ答えていない問い）。"""
-    gs = groups(rows)
-    by_deliver: dict[str, list[tuple[Group, Member]]] = {}
-    for g in gs:
-        for m in g["members"]:
-            by_deliver.setdefault(m["deliver"], []).append((g, m))
-    out: dict[str, str] = {}
-    for d, pairs in by_deliver.items():
-        if not all(g["settled"] is not None for g, _ in pairs):
-            continue
-        rep = pairs[0][1]
-        below = set(below_of(rep["ask"]))
-        for g in gs:
-            if g["settled"] is None and g["id"] not in out and any(m["ask"] in below for m in g["members"]) \
-                    and all(_stamp(m["at"]) < _stamp(rep["at"]) and m["ask"] != rep["ask"] for m in g["members"]):
-                out[g["id"]] = d
-    return out

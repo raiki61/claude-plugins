@@ -1,9 +1,8 @@
 """--settle: 持ち主が担当者の未解決の質問を閉じた印（種類 settled の行）を書く。入口の dispatch.py から呼ぶ。決めた事は docs/board.md。射影の読み手（boardview）は使うだけで、--board の待ち受けは持たない。
 
---settle <タスク番号>[#番号] … / --settle --before <日付> / --settle --copies: 持ち主が担当者の未解決の質問を閉じた印を、
+--settle <タスク番号>[#番号] … / --settle --before <日付>: 持ち主が担当者の未解決の質問を閉じた印を、
 その結果報告の置き場の受信箱のログに書く。--text に訳。ログは書き換えず、行を足すだけ。上へ返した写し（結果報告の [[open]] の of で元の問いを
-指した物）と元は 1 つの問いとして束ね（taskcore.questions.groups）、どれを閉じても束の全部の結果報告に印を書く。--copies は、of の無かった頃に
-写して返した問いのうち、写しの側だけ閉じて元の側が開いたまま残った物を拾って閉じる（taskcore.questions.stale_copies）。
+指した物）と元は 1 つの問いとして束ね（taskcore.questions.groups）、どれを閉じても束の全部の結果報告に印を書く。
 --settle <問いの番号> --answer --text <答え>: 持ち主の答えを、問いを載せた結果報告を受けた会話（taskcore.questions._reply）へ届けてから閉じる
 （ボードの「送る」。タスクの状態によらず届く。タスク c76400）。
 """
@@ -36,17 +35,9 @@ if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
     import argparse
     from boardtypes import Mark, SettleOut
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
     from wiring import Ports
-    from taskcore.viewtypes import LedgerView, LogRow, Question, RowParty, SettledAnswer
-
-
-def below_of(view: LedgerView) -> Callable[[AskId | None], list[AskId]]:
-    """タスク番号 → そのタスクの木の下（子と続き）の番号の並び。写しの検査（taskcore.questions.unlinked・stale_copies）に渡す。"""
-    def below(i: AskId | None) -> list[AskId]:
-        t = view["tasks"].get(i) if i else None
-        return list(dict.fromkeys((t.get("children") or []) + (t.get("follows") or []))) if t else []
-    return below
+    from taskcore.viewtypes import LogRow, Question, RowParty, SettledAnswer
 
 
 @dataclasses.dataclass(frozen=True)
@@ -60,28 +51,10 @@ class _Desk:
 
 
 @dataclasses.dataclass(frozen=True)
-class _Asked:
-    """ログから読んだ持ち主の問い。rows はログの行、view はその射影（ledger.build）、qs は問いの並び（写しは束ねてある）。"""
-    rows: list[LogRow]
-    view: LedgerView
-    qs: list[Question]
-
-
-@dataclasses.dataclass(frozen=True)
-class _Picked:
-    """閉じる問い。chosen は 問いの id → 問い、whys は 問いの id → 閉じる訳（--copies で拾った物だけ）。"""
-    chosen: dict[str, Question] = dataclasses.field(default_factory=dict)
-    whys: dict[str, str] = dataclasses.field(default_factory=dict)
-
-
-@dataclasses.dataclass(frozen=True)
 class _AnswerTo:
     """持ち主の答えの届け先。to は受けた会話の宛先（「会社/名前」）、inbox は答えの本文と知らせを置く受信箱（問いを載せた結果報告の置き場）。"""
     to: str
     inbox: InboxDir
-
-
-COPIES_WHY = "写しの結果報告 {} の問いを閉じた後に、元の側が開いたまま残っていた（--settle --copies）"
 
 
 def settle(a: argparse.Namespace, ports: Ports, cwd: str, out: SettleOut | None = None) -> int:
@@ -101,11 +74,10 @@ def settle(a: argparse.Namespace, ports: Ports, cwd: str, out: SettleOut | None 
     _, rows = todo.inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
     view = ledger.build(rows)
     # 閉じるだけなら問いの字は要らない（数だけ holders から）。答えを届けるときは、届けた先が問いを見分けられるよう字も読む
-    asked = _Asked(rows, view, boardview.questions(rows, view, **({} if answer else {"read": lambda _: None})))
-    picked = _Picked()
-    chosen = picked.chosen
+    qs = boardview.questions(rows, view, **({} if answer else {"read": lambda _: None}))
+    chosen: dict[str, Question] = {}   # 閉じる問い（問いの id → 問い）
     out = {} if out is None else out
-    already = _pick_all(a, asked, picked)
+    already = _pick_all(a, qs, chosen)
     if already is None:
         return 2
     out["closed"], out["already"] = 0, bool(already) and not chosen
@@ -115,25 +87,23 @@ def settle(a: argparse.Namespace, ports: Ports, cwd: str, out: SettleOut | None 
     to = _answer_to(a, ports, chosen) if answer else None
     if answer and not to:
         return 2
-    return _close(_Desk(a, ports, cwd, common), asked.qs, picked, to, out)
+    return _close(_Desk(a, ports, cwd, common), qs, chosen, to, out)
 
 
 def _arg_problem(a: argparse.Namespace) -> str | None:
     """--settle の引数の組み合わせの誤りの訳か None。"""
-    if not a.settle and not a.before and not getattr(a, "copies", False):
-        return "閉じる問いの番号（結果報告かタスク番号。何番目かは #番号）か、--before <日付> か、--copies を付ける"
-    if getattr(a, "answer", False) and (len(a.settle or []) != 1 or a.before or getattr(a, "copies", False) or not (a.text or "").strip()):
-        return "--answer は、問いの番号 1 つと --text <持ち主の答え> と一緒にだけ使う（--before・--copies とは使わない）"
+    if not a.settle and not a.before:
+        return "閉じる問いの番号（結果報告かタスク番号。何番目かは #番号）か、--before <日付> を付ける"
+    if getattr(a, "answer", False) and (len(a.settle or []) != 1 or a.before or not (a.text or "").strip()):
+        return "--answer は、問いの番号 1 つと --text <持ち主の答え> と一緒にだけ使う（--before とは使わない）"
     return None
 
 
-def _pick_all(a: argparse.Namespace, asked: _Asked, picked: _Picked) -> int | None:
-    """番号・--before・--copies で閉じる問いを picked に集める。指した問いがみなもう閉じていた番号の数か、止めるなら None。"""
-    already = _pick_targets(a.settle or [], asked.qs, picked.chosen)
-    if already is None or a.before and not _pick_before(a.before, asked.qs, picked.chosen):
+def _pick_all(a: argparse.Namespace, qs: Sequence[Question], chosen: dict[str, Question]) -> int | None:
+    """番号・--before で閉じる問いを chosen に集める。指した問いがみなもう閉じていた番号の数か、止めるなら None。"""
+    already = _pick_targets(a.settle or [], qs, chosen)
+    if already is None or a.before and not _pick_before(a.before, qs, chosen):
         return None
-    if getattr(a, "copies", False):
-        _pick_copies(asked, picked)
     return already
 
 
@@ -156,10 +126,10 @@ def _answer_to(a: argparse.Namespace, ports: Ports, chosen: Mapping[str, Questio
     return _AnswerTo(to, inbox)
 
 
-def _close(desk: _Desk, qs: Sequence[Question], picked: _Picked, to: _AnswerTo | None, out: SettleOut) -> int:
-    """集めた問い picked（_Picked）を閉じる。qs は読んだ全部の問い。to が在れば、閉じる前に答えをそこへ届ける。--dry-run なら見立てだけ。終了の値。"""
-    a, chosen = desk.a, picked.chosen
-    marks, whole = _marks(picked, qs)
+def _close(desk: _Desk, qs: Sequence[Question], chosen: Mapping[str, Question], to: _AnswerTo | None, out: SettleOut) -> int:
+    """集めた問い chosen（問いの id → 問い）を閉じる。qs は読んだ全部の問い。to が在れば、閉じる前に答えをそこへ届ける。--dry-run なら見立てだけ。終了の値。"""
+    a = desk.a
+    marks, whole = _marks(chosen, qs)
     linked = sum(1 for q in chosen.values() if len(q["members"]) > 1)
     if a.dry_run:
         _show_marks(marks, whole, chosen, linked)
@@ -217,21 +187,12 @@ def _pick_before(before: str, qs: Sequence[Question], chosen: dict[str, Question
     return True
 
 
-def _pick_copies(asked: _Asked, picked: _Picked) -> None:
-    """--copies: 写しの側だけ閉じて元の側が開いたまま残った問いを、訳と一緒に picked に足す。"""
-    found = Q.stale_copies(asked.rows, below_of(asked.view))
-    for q in asked.qs:
-        if q["id"] in found and q["id"] not in picked.chosen:
-            picked.chosen[q["id"]] = q
-            picked.whys[q["id"]] = COPIES_WHY.format(found[q["id"]])
-
-
-def _marks(picked: _Picked, qs: Sequence[Question]) -> tuple[dict[str, Mark], dict[str, bool]]:
-    """(結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）, 結果報告の番号 → その持ち主の問いを全部閉じるか)。"""
-    marks: dict[str, Mark] = {}   # 結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）
-    for q in picked.chosen.values():
+def _marks(chosen: Mapping[str, Question], qs: Sequence[Question]) -> tuple[dict[str, Mark], dict[str, bool]]:
+    """(結果報告の番号 → {"ask", "file", "n": {番号}}（束の元と写しの全部）, 結果報告の番号 → その持ち主の問いを全部閉じるか)。"""
+    marks: dict[str, Mark] = {}   # 結果報告の番号 → {"ask", "file", "n": {番号}}（束の元と写しの全部）
+    for q in chosen.values():
         for m in q["members"]:
-            got = marks.setdefault(m["deliver"], {"ask": m["ask"], "file": m["file"], "n": set(), "why": picked.whys.get(q["id"])})
+            got = marks.setdefault(m["deliver"], {"ask": m["ask"], "file": m["file"], "n": set()})
             got["n"].add(m["n"])
     count: dict[str, int] = {}
     for q in qs:
@@ -244,8 +205,7 @@ def _marks(picked: _Picked, qs: Sequence[Question]) -> tuple[dict[str, Mark], di
 def _show_marks(marks: Mapping[str, Mark], whole: Mapping[str, bool], chosen: Mapping[str, Question], linked: int) -> None:
     """--dry-run: 閉じる問いを結果報告ごとに出す（書かない）。"""
     for d, v in marks.items():
-        print(f"閉じる: 結果報告 {d}（タスク {v['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{n}" for n in sorted(v["n"])))
-              + (f"（{v['why']}）" if v["why"] else ""))
+        print(f"閉じる: 結果報告 {d}（タスク {v['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{n}" for n in sorted(v["n"]))))
     print(f"全 {len(chosen)} 件" + (f"（うち {linked} 件は写しと元を一緒に閉じる）" if linked else ""))
 
 
@@ -323,8 +283,8 @@ def _write_marks(desk: _Desk, marks: Mapping[str, Mark], whole: Mapping[str, boo
             sender["name"] = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid)
         if getattr(a, "via", None):
             row["via"] = a.via
-        if why or v["why"]:
-            row["why"] = why or v["why"]
+        if why:
+            row["why"] = why
         if sent:
             row["answer"] = sent
         deliver.log(inbox, row)

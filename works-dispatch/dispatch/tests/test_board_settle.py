@@ -69,7 +69,7 @@ class Settle(unittest.TestCase):
             deliver.log(self.box, r)
 
     def call(self, **kw: object) -> tuple[int, str]:
-        a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "copies": False, "answer": False, "config": None,
+        a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "answer": False, "config": None,
                                   **kw})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -132,35 +132,6 @@ class Settle(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(sorted(r["deliver"] for r in self.settled()), [E2, E3])
         self.assertEqual([r["deliver"] for r in deliver.records(InboxDir(str(other))) if r.get("kind") == SETTLED], [E1])
-
-    def test_copies_closes_the_open_original_of_an_answered_copy(self) -> None:
-        """of の無かった頃の写し: 窓口 C2 が子 C1 の問いを指さずに写して返し（E2）、持ち主が E2 を閉じた。元の E1 が開いたまま残る。"""
-        C1, C2, E1, E2, E4 = rid(211), rid(212), rid(311), rid(312), rid(314)
-        seed: tuple[LogRow, ...] = (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
-                                    {"id": AskId(rid(401)), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
-                                    delivered(E4, C1, 500, [CHOOSE]))   # 写しの後に届いた子の問いは写しでない（拾わない）
-        for r in seed:
-            deliver.log(self.box, r)
-        rc, out = self.call(settle=[], copies=True, dry_run=True)
-        self.assertEqual(rc, 0, out)
-        self.assertIn(E1, out)
-        self.assertNotIn(E4, out)
-        self.assertIn("全 1 件", out)
-        self.assertEqual([r["deliver"] for r in self.settled()], [E2])
-        self.call(settle=[], copies=True)
-        got = [r for r in self.settled() if r["deliver"] != E2]
-        self.assertEqual([(r["deliver"], r["n"], r["why"]) for r in got], [(E1, None, boardsettle.COPIES_WHY.format(E2))])
-        self.assertIn("閉じる問いは無い", self.call(settle=[], copies=True)[1])
-
-    def test_copies_leaves_an_open_copy_made_with_of_after_the_answered_delivery(self) -> None:
-        """C2 の E2 を閉じた後に、C2 が子 C1 の問いを of で写して E5 で返した（まだ開いている）。--copies は拾わない。"""
-        C1, C2, E1, E2, E5 = rid(221), rid(222), rid(321), rid(322), rid(325)
-        seed: tuple[LogRow, ...] = (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
-                                    {"id": AskId(rid(402)), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
-                                    copied(E5, C2, 500, f"{E1}#1"))
-        for r in seed:
-            deliver.log(self.box, r)
-        self.assertIn("閉じる問いは無い", self.call(settle=[], copies=True)[1])
 
     def test_it_refuses_unknown_targets_and_missing_arguments(self) -> None:
         self.assertEqual(self.call(settle=["ffffff"])[0], 2)
