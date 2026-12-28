@@ -14,7 +14,7 @@
 裏の処理（run_in_background の Bash・裏のサブエージェントなど）を残してターンを終えた部署の会話は、herdr が working と出してもターンの途中と
 見ない（受信箱の控え wakestate.idle_wait）。裏の処理は新しい会話へ引き継げず、会話と一緒に止めるので、ターンの終わりから猶予
 （wakestate.STOP_GRACE）の間は止めず（予約になり、待ち受け〔wake_check の _move〕が猶予まで待ってから移す）、過ぎれば裏の処理ごと止め、
-止めた数を最初の文とログに書く（2026-12-11、my_notes の部署 ABC が 2026-12-09 から動く裏のサブエージェント 5 本を残し、予約のまま移らなかった）。
+止めた数を最初の文とログに書く（2026-12-11、my_notes の部署 1 つが 2026-12-09 から動く裏のサブエージェント 5 本を残し、予約のまま移らなかった）。
 """
 
 from __future__ import annotations
@@ -190,7 +190,7 @@ class _Talk:
         """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、機械が打って
         送られずに残ったコマンド〔wakenames.own_typed〕は数えない）が在れば、今は止めない訳（act は、しない事の字）。ほかは None。
         窓を読めなければ term.Error。idle は、会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）。herdr は裏の処理が動く間、
-        ターンを終えた会話も working と出すので、控えが在れば working をターンの途中と見ない（2026-12-11 の my_notes の部署 ABC は、2026-12-09 から動く
+        ターンを終えた会話も working と出すので、控えが在れば working をターンの途中と見ない（2026-12-11 の my_notes の部署 1 つは、2026-12-09 から動く
         裏のサブエージェント 5 本を残してターンを終えたまま working と出て、--move の予約がいつまでも移らなかった）。"""
         ports, kind = self.ports, self.target.kind
         status = ports.term.agent(pane).get("agent_status")

@@ -172,8 +172,9 @@ class TemplateTest(unittest.TestCase):
             self.assertIn(want, over.group(1))
 
     def test_no_owner_specific_values(self) -> None:
-        for s in ("my_notes", "/Users/", "raiki61", "12345"):
+        for s in ("my_notes", "/Users/", "raiki61"):
             self.assertNotIn(s, self.TPL)
+        self.assertNotRegex(self.TPL, r"(?<![0-9A-Za-z#.])\d{6}(?!\d)")   # 6 桁の番号の login（# で始まる色の値は除く）
 
     def test_pages_load_nothing_from_outside(self) -> None:
         # CSP で外のサイトからの読み込みを塞ぐ（タスク e07d56）。meta の CSP はそれより後の読み込みにだけ効くので、

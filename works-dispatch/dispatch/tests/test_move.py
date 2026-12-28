@@ -235,7 +235,7 @@ class Move(MoveWorld):
         self.assertEqual(rc, 2, out)   # 使用上限で移すのに、今のアカウントでは起動し直さない
 
     def test_model_and_effort_given_to_move_stay_on_the_department_and_it_starts_again_on_the_same_account(self) -> None:
-        # 部署だけのモデルと effort（my_notes のタスク bd043e。部署 ABC を opus・medium へ替える道）。--move で渡すと属性に書き、
+        # 部署だけのモデルと effort（my_notes のタスク bd043e。題目の部署を opus・medium へ替える道）。--move で渡すと属性に書き、
         # アカウントを名指さなくても、ほかへ移さずに同じアカウントのまま起動し直す。値は --task の道が属性から読む
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1"}, self.g)
         rc, out = self.main(self.src, "--move", "調べ", "--model", "opus", "--effort", "medium", "--dry-run")
@@ -324,7 +324,7 @@ class Move(MoveWorld):
 
     # herdr は裏の処理が動く間、ターンを終えた会話も working と出す。裏の処理を残したターンの終わりの控え（waiting_note）が在り、
     # その後に会話が動いていなければ、ターンの途中と見ない。裏の処理は会話と一緒に止まるので、猶予（STOP_GRACE）の間は止めずに
-    # 予約し、過ぎたら止めて移し、止めた裏の処理の数を最初の文に書く（2026-12-11 の my_notes の部署 ABC は、予約のまま移らなかった）
+    # 予約し、過ぎたら止めて移し、止めた裏の処理の数を最初の文に書く（2026-12-11 の my_notes の部署 1 つは、予約のまま移らなかった）
     def turn_ended_with_background_work(self, ago: float) -> str:
         """部署の会話が、裏の処理 2 本を残して ago 秒前にターンを終えた形（窓は working のまま）。会話の記録のパス。"""
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "session": "s-dept", "account": "a1"}, self.g)

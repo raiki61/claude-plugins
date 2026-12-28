@@ -31,7 +31,7 @@ FIXED = chat.FIXED_SETTINGS
 # 部署だけのモデルと effort（立てるときの --ask・--task と、--move の --model・--effort が渡す）を残す部署の属性 company.<名前>。
 # 会社の形の受け持ち・役の値より先に効く（launch_spec）。立っている間は属性に残り、待ち受けが起動し直すとき（--move --if-changed）も、
 # --move が起動し直すときも、この値で起動する（会社の形の値へ戻さない）。会社の形に題目の受け持ちを書かずに、汎用の役（作業）の部署を
-# 題目ごとに能力の高いモデルで動かすため（my_notes のタスク bd043e。持ち主「それはopus mediumでいこうか。」「部署の設定に題目の名前って書かないでね。」）
+# 題目ごとに能力の高いモデルで動かすため（my_notes のタスク bd043e。題目の名前を会社の形に書かないのは持ち主の決め）
 OWN_MODEL, OWN_EFFORT = "model", "effort"
 # --move の --model・--effort に渡すと、部署だけの値を外して会社の形の値に戻す字
 OWN_CLEAR = "-"

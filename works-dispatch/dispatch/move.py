@@ -404,7 +404,7 @@ class _Once:
             return 0
         if a.account and not a.if_limited and a.account in accounts.kept(self.attrs.move_kept):
             # 名指しは持ち主か窓口の新しい判断。前に区切りで移せなかった覚え（accounts.kept）から外し、ターンの途中で予約になっても、
-            # 予約がその覚えに止められないようにする（2026-12-11、java-port の部署「移植」で、名指しの予約が「前に起動できなかった」で
+            # 予約がその覚えに止められないようにする（2026-12-11 に、名指しの予約が「前に起動できなかった」で
             # 捨てられた。移せなかった訳は dispatch の側に在った）
             target.mark({wakenames.MOVE_KEPT: accounts.kept_without(self.attrs.move_kept, a.account), wakenames.MOVE_SKIPPED: None},
                         self.ports)

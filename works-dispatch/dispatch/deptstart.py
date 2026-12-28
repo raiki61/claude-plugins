@@ -172,7 +172,7 @@ class _TaskStart:
         a, ports, found = self.a, self.ports, self.found
         # --move が起動し直す前に止めた、この部署自身の会話（a.replaces の id。chat.same_talk）は、一覧に残っていても会話の一覧から外す
         # （ほかの会話でなく、止めて終わりかけの同じ部署。同じ名前の会話にも、アカウントの並びの動いている会話の数にも数えない。止めた後も
-        # 20 秒を超えて一覧に残り、移しが 3 度続けて「同じ名前の会話」で止まった。2026-12-11、java-port の部署「移植」）
+        # 20 秒を超えて一覧に残り、移しが 3 度続けて「同じ名前の会話」で止まった。2026-12-11）
         replaced = getattr(a, "replaces", None) or ()
         self.listed = {acc: [s for s in items if not chat.same_talk(s, replaced)] for acc, items in self.listed.items()}
         # 同じ名前の会話。SendMessage の宛先はアカウントの中で、dispatch の

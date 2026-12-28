@@ -436,7 +436,7 @@ class ModelAndEffort(unittest.TestCase):
         # 受け持ち・役の値より先に効き、起動したときの値（launch_key）にも入る。無ければ前と同じ字（立っている部署を起動し直さない）
         r = role_of("作業", model="sonnet", effort="inherit")
         duty = skill("割り振り", model="haiku")
-        own = rolelaunch.own_of(Attrs.of({rolelaunch.OWN_MODEL: "opus", rolelaunch.OWN_EFFORT: "medium", "name": "ABC"}))
+        own = rolelaunch.own_of(Attrs.of({rolelaunch.OWN_MODEL: "opus", rolelaunch.OWN_EFFORT: "medium", "name": "調べ"}))
         self.assertEqual(own, {"model": "opus", "effort": "medium"})
         self.assertEqual(rolelaunch.launch_flags(r, {}, duty, own), (("opus", "medium"), None))
         self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}, duty, {"model": None, "effort": None}), (("haiku", "low"), None))
