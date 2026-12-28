@@ -119,28 +119,32 @@ def assert_not_let_through(modules: Modules, searched: Searched, places: Sequenc
 
 # ---- 走る所と走らない所 ----
 @pytest.mark.parametrize("place", ["@", *RUNS, *RUNS_ALONE])
-def test_a_command_that_runs_is_read(modules: Modules, searched: Searched, place: str) -> None:
+def test_a_command_that_runs_is_read(modules: Modules, searched: Searched, waited: Waited, place: str) -> None:
+    assert waited(placed(SLEEPS, [place])) == waited(SLEEPS)
     assert searched(placed(SEARCH, [place])) == ("rg", "/")
     got = modules[3].analyze(placed(SAY, [place]))
     assert (got.parsed, got.candidates) == (True, ["hello"])
 
 
 @pytest.mark.parametrize("place", QUOTES)
-def test_a_command_that_does_not_run_is_not_read(modules: Modules, searched: Searched, place: str) -> None:
+def test_a_command_that_does_not_run_is_not_read(modules: Modules, searched: Searched, waited: Waited, place: str) -> None:
+    assert waited(placed(SLEEPS, [place])) is None
     assert searched(placed(SEARCH, [place])) is None
     got = modules[3].analyze(placed(SAY, [place]))
     assert (got.parsed, got.candidates, got.blocked) == (True, [], [])
 
 
 @given(places=st.lists(st.sampled_from([place for place in RUNS if "`" not in place]), min_size=2, max_size=3))
-def test_a_command_in_nested_places_is_not_let_through(modules: Modules, searched: Searched, places: list[str]) -> None:
+def test_a_command_in_nested_places_is_not_let_through(modules: Modules, searched: Searched, waited: Waited, places: list[str]) -> None:
     """入れ子の深い所は読み切れないとして止めてもよいが、読めたことにして見落とさない"""
     assert_not_let_through(modules, searched, places)
+    assert waited(placed(SLEEPS, places)) is not None
 
 
 @pytest.mark.parametrize("place", RUNS_HARD)
-def test_a_command_in_a_hard_place_is_not_let_through(modules: Modules, searched: Searched, place: str) -> None:
+def test_a_command_in_a_hard_place_is_not_let_through(modules: Modules, searched: Searched, waited: Waited, place: str) -> None:
     assert_not_let_through(modules, searched, [place])
+    assert waited(placed(SLEEPS, [place])) is not None
 
 
 @given(icon=st.characters(categories=["Co"]))
