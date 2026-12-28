@@ -163,8 +163,7 @@ class Judge:
         head = p["head"]
         assert head is not None   # 場所はブランチで引くので、場所の在る PR はブランチを持つ
         local = catchup_sent.local_work(self.rnd.ports, path, head, rec)
-        v = fresh.decide(inside[0], act, fresh.Sent(rec["at"], rec["head"]),
-                         fresh.Local(self.rnd.ports.is_clean(path), local), named=self.named)
+        v = fresh.decide(inside[0], act, rec, clean=self.rnd.ports.is_clean(path), unpushed=local, named=self.named)
         if v == "refresh":
             self.refresh[p["number"]] = inside[0]
         else:

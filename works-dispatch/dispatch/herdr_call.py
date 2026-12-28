@@ -34,26 +34,19 @@ class HerdrError(Exception):
 default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
-class _Fault(typing.NamedTuple):
-    """herdr の誤りの答えの中身。"""
-
-    code: str | None
-    message: str | None
-
-
-def _error(text: str) -> _Fault:
-    """herdr の誤りの答え（{"error": {"code": …, "message": …}}）から code と message。message は行を「 ／ 」でつないで 300 字まで
+def _error(text: str) -> tuple[str | None, str | None]:
+    """herdr の誤りの答え（{"error": {"code": …, "message": …}}）から (code, message)。message は行を「 ／ 」でつないで 300 字まで
     （git の断りは「Preparing worktree …」の後の行に fatal: の訳が来るので、後ろを残す）。誤りの答えでなければ、どちらも None。"""
     try:
         obj = json.loads(text)
     except (TypeError, ValueError):
-        return _Fault(None, None)
+        return None, None
     err = obj.get("error") if isinstance(obj, dict) else None
     if not isinstance(err, dict):
-        return _Fault(None, None)
+        return None, None
     msg = err.get("message")
     msg = " ／ ".join(x.strip() for x in msg.splitlines() if x.strip())[-300:] if isinstance(msg, str) else ""
-    return _Fault(err.get("code"), msg or None)
+    return err.get("code"), msg or None
 
 
 def failed(argv: Sequence[str], p: subprocess.CompletedProcess[str]) -> HerdrError:

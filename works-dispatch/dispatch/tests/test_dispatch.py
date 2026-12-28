@@ -259,7 +259,7 @@ class Main(unittest.TestCase):
         path = place[0]["path"]
         # 作業場を作り、PR の部署を --task と同じ手で立て（裏の会話を最初の文なしに起動し、同じ窓で attach）、その窓に 2 ターンを送る
         key = [w for w in ports.term.writes if w[0] in ("create_worktree", "trust", "run", "prompt")]
-        self.assertEqual(key[:2], [("create_worktree", "feat/1", "r/feat/1"), ("trust", "a1", gitx_source(self.cfg), path)])
+        self.assertEqual(key[:2], [("create_worktree", "feat/1", "r/feat/1"), ("trust", "c1", gitx_source(self.cfg), path)])
         self.assertEqual(bg_starts(ports), [("P0", "#1")])
         self.assertEqual(key[3:], [
             ("run", "P0", "claude-a1 attach bg0"),

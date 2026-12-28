@@ -77,19 +77,11 @@ class Site:
     g: Git
 
 
-@dataclasses.dataclass(frozen=True)
-class SentBack:
-    """この会話・このタスクの差し戻しの数え方: 差し戻した回数 count（deliver.STOP_LIMIT まで）と、それを 0 に戻す口 rearm（無ければ戻さない）。"""
-
-    count: int
-    rearm: Callable[[], object] | None = None
-
-
-def stop_after(payload: Payload, site: Site, sent: SentBack, settings: str) -> str | None:
+def stop_after(payload: Payload, site: Site, count: int, settings: str, rearm: Callable[[], object] | None = None) -> str | None:
     """結果報告し終えた部署のターンの終わりに差し戻す訳（leftovers.leftover が unlanded か finish のとき）。差し戻さないなら None。site は部署の作業場
-    （Site）、sent は差し戻しの数え方（SentBack）、settings は dispatch の設定の置き場。unlanded は --land を使う会社（会社の形の [land] の取り込み方が
+    （Site）、count はこの会話・このタスクで差し戻した回数（deliver.STOP_LIMIT まで）、rearm はそれを 0 に戻す口、settings は dispatch の設定の置き場。unlanded は --land を使う会社（会社の形の [land] の取り込み方が
     ff-after-ci）だけ（PR で入れる会社は、ブランチがメインブランチに入るのを人の見直しが待つ）。未解決の質問に担当者を書いただけでは、その担当者が
-    タスクを受けていなければ誰も追わない。leftover が waiting（頼んだ返事を待つ）か handed（入れる手を別のタスクに預けた）なら、sent の rearm() で
+    タスクを受けていなければ誰も追わない。leftover が waiting（頼んだ返事を待つ）か handed（入れる手を別のタスクに預けた）なら、rearm() で
     差し戻した回数を 0 に戻す（預ける前に上限まで差し戻した部署にも、返事や預けた先の答えが出て入っていなければ、また差し戻す）。"""
     sid, attrs, g = payload.get("session_id"), site.attrs, site.g
     if attrs.session and sid and attrs.session != sid:
@@ -97,15 +89,15 @@ def stop_after(payload: Payload, site: Site, sent: SentBack, settings: str) -> s
     import leftovers
     from nodes import deliver, land, tree
     got = leftovers.leftover(site.cwd, attrs, g, site.gh)
-    if got is not None and got[0] in ("waiting", "handed") and sent.rearm:
-        sent.rearm()
-    if sent.count >= deliver.STOP_LIMIT or got is None or got[0] in ("waiting", "handed"):
+    if got is not None and got[0] in ("waiting", "handed") and rearm:
+        rearm()
+    if count >= deliver.STOP_LIMIT or got is None or got[0] in ("waiting", "handed"):
         return None
     kind, main = got
     name = attrs.name or "<department>"
     # 部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
     # terms: english-begin
-    limit = f" (this send-back fires up to {deliver.STOP_LIMIT} times; this is #{sent.count + 1})."
+    limit = f" (this send-back fires up to {deliver.STOP_LIMIT} times; this is #{count + 1})."
     if kind == "finish":
         return (f"Ask {attrs.ask} is delivered and the branch is in the main branch. This is a tmp department, so end the turn "
                 f"with {installed.RUN} --done (the machine stops the conversation and cleans up the room). If you are in the middle of a talk "
@@ -155,9 +147,8 @@ def stop_reason(payload: Payload, cwd: str, attrs: deptattrs.Attrs, tmp_dir: str
     if reason is None and attrs.delivered == attrs.ask:
         # 結果報告の後: ブランチをメインブランチに入れずに、か畳む部署が終わりの印を打たずに、ターンを終えて残らない（leftover）。数えるのは別の控え
         path, count = read_sent_back(payload, f"{attrs.ask}-after", tmp_dir)
-        reason = stop_after(payload, Site(cwd, attrs, _gh(), gitx),
-                            SentBack(count, rearm=lambda: pathlib.Path(path).unlink(missing_ok=True)),
-                            config.folder_of(attrs.config, os.environ))
+        reason = stop_after(payload, Site(cwd, attrs, _gh(), gitx), count, config.folder_of(attrs.config, os.environ),
+                            rearm=lambda: pathlib.Path(path).unlink(missing_ok=True))
     if reason is None:
         return None
     os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -665,8 +665,8 @@ class Late(unittest.TestCase):
         self.attrs = {**self.attrs, "delivered": "a1"}
         late = wake_warm.Late(wakestate.Turn(self.got, self.payload), placeattrs.Sight(lambda cwd: Attrs.of(self.attrs), lambda: self.clock[0]))
         self.clock[0] += wake_warm.LATE_WAIT
-        def after(payload: Payload, site: stops.Site, sent: stops.SentBack, settings: str) -> str:
-            seen.append(sent.count)
+        def after(payload: Payload, site: stops.Site, count: int, settings: str, rearm: Callable[[], object] | None = None) -> str:
+            seen.append(count)
             return "main に入れていない"
         with swap(tempfile, "gettempdir", tempfile.gettempdir)(lambda: tmp), swap(stops, "stop_after", stops.stop_after)(after):
             self.assertEqual(late(), wake_warm.LATE_NOTE + "main に入れていない")

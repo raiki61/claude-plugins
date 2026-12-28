@@ -94,13 +94,6 @@ def _planned(row: DeptRow | None, reasons: Mapping[str, str]) -> str:
     return f"部署は残し、入れた印（company.landed）を書く（{reasons[clean.kept_for(row)]}）"
 
 
-def _retire_own(repo: config.Repo, ports: Ports, row: DeptRow) -> int:
-    """入れた部署を片付ける。終わりの値（片付けられなければ 1）。"""
-    got = _retire_place(repo, ports, row)
-    print("部署を片付けた" if got["removed"] else f"部署を片付けられなかった: {got['detail']}")
-    return 0 if got["removed"] else 1
-
-
 def _mark_landed(ports: Ports, dept: landplace.Dept, why: str, landed: str) -> None:
     """今は片付けられない部署に入れた印（company.landed）を書き、残した訳 why と後の片付き方を出す。"""
     try:
@@ -116,7 +109,9 @@ def _tidy_own(reasons: Mapping[str, str], ports: Ports, dept: landplace.Dept, ro
     if row is None:
         print(f"部署は残した（{NOT_LISTED}）")
     elif row["removable"]:
-        return _retire_own(dept.repo, ports, row)
+        got = _retire_place(dept.repo, ports, row)
+        print("部署を片付けた" if got["removed"] else f"部署を片付けられなかった: {got['detail']}")
+        return 0 if got["removed"] else 1
     elif row["reason"] == "persistent":
         # always の部署は作業場を残す。入れたブランチは、部署が次のタスクでブランチを移った後に、どの worktree も開いていない、メインブランチに
         # 入ったブランチとして消える（clean.stale_branches）

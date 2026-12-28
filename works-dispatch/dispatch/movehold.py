@@ -29,7 +29,7 @@ if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
     from collections.abc import Sequence
     from companytypes import Department
-    from movetypes import CompanyRoot, WaitAgain, Watched
+    from movetypes import MovedCompany, WaitAgain, Watched
     from taskcore.viewtypes import LogRow
     from vendor.multi_account_lib.ranking import Row
     from wiring import Ports
@@ -62,7 +62,7 @@ class Waiting:
         print("\n".join(self.notes + [line]))
 
 
-def watched(dept: Department, company: CompanyRoot) -> Watched:
+def watched(dept: Department, company: MovedCompany) -> Watched:
     """待つ部署か窓口の、待った後に消えたかを見る値（gone に渡す）。"""
     return {"place": dept["path"], "root": company["root"], "name": dept["attrs"].name or dept.get("branch")}
 

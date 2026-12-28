@@ -166,12 +166,6 @@ def _flow_inputs(companies: Sequence[Company], workspaces_: Iterable[Workspace])
             lambda root: roots[os.path.realpath(root)].get("skills") or [])
 
 
-class _Office(typing.NamedTuple):
-    """--sync が書き換える前の本社の属性。本社も同じ回で書き換わるので、写しかどうかは控えたこの値と比べる。"""
-    attrs: deptattrs.Attrs
-    written: dict[str, str]   # git に書いてあるまま（知らない名前の属性も持つ。写しを消すときに比べる）
-
-
 def _sync_company_roles(c: Company, settings: str, ports: Ports, dry_run: bool, repos: Sequence[config.Repo]) -> list[str]:
     """会社 c の形の役を、今いる部署と本社の属性に写し直す（会社の形を変えたら、--sync 1 回で全部の場所に行き渡らせる。--ask・
     --reorg --role を待たない）。属性 company.role が役の前の名前（former_names）なら今の名前に、company.fresh は役の context に（new なら付け、carry なら消す）。
@@ -186,7 +180,8 @@ def _sync_company_roles(c: Company, settings: str, ports: Ports, dry_run: bool, 
     shape = roleload.load(info["path"], info["text"])
     listed = next((r.gh_user for r in repos if r.source and filex.same(r.source, c["root"])), None)
     gh_user = role.gh_user(listed, shape)   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
-    office = next((_Office(d["attrs"], ports.git.worktree_attrs(d["path"])) for d in c["departments"] if d["head_office"]), None)
+    # 本社の書き換える前の (属性, git に書いてあるままの字)。本社も同じ回で書き換わるので、写しかどうかは控えたこの値と比べる
+    office = next(((d["attrs"], ports.git.worktree_attrs(d["path"])) for d in c["departments"] if d["head_office"]), None)
     for d in c["departments"]:
         changes, why = _dept_role_changes(d, shape, gh_user, office, ports)
         if not changes:
@@ -206,8 +201,8 @@ def _sync_company_roles(c: Company, settings: str, ports: Ports, dry_run: bool, 
     return out
 
 
-def _dept_role_changes(d: Department, shape: Shape, gh_user: str | None, office: _Office | None, ports: Ports) -> tuple[dict[str, str | None], list[str]]:
-    """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。office は書き換える前の本社の属性（_Office。無ければ None）。"""
+def _dept_role_changes(d: Department, shape: Shape, gh_user: str | None, office: tuple[deptattrs.Attrs, dict[str, str]] | None, ports: Ports) -> tuple[dict[str, str | None], list[str]]:
+    """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。office は書き換える前の本社の (属性, git に書いてあるままの字)（無ければ None）。"""
     got = role.entry(shape, d["attrs"].role)
     changes: dict[str, str | None] = {}
     why: list[str] = []
@@ -220,10 +215,10 @@ def _dept_role_changes(d: Department, shape: Shape, gh_user: str | None, office:
         why.append(f"company.fresh {d['attrs'].fresh or '-'} → {want or '（消す）'}（役 {got['name']} の context を写す）")
     if gh_user and d["attrs"].gh_user != gh_user and not d.get("tool_place"):
         here = deptattrs.NONE if d["head_office"] else ports.attrs(d["path"])
-        if office and tree.copied_from(office.attrs, here):
+        if office and tree.copied_from(office[0], here):
             # 本社の属性の写し（id を書く前の版の本社から写った物）の上に gh-user だけを書くと、書いた worktree の id が写しの名前と
             # 役までこの場所の物に見せ、本社と同じ名前の場所が 2 つになる。PR を開く回が作った作業場にするのと同じく、写しを消して書く
-            gone = provision.copied(office.written, ports.git.worktree_attrs(d["path"]), keep=("gh-user",))
+            gone = provision.copied(office[1], ports.git.worktree_attrs(d["path"]), keep=("gh-user",))
             changes.update(gone)
             why.append(f"本社から写った属性 {', '.join('company.' + k for k in gone)} を消す")
         changes["gh-user"] = gh_user

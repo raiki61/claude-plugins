@@ -254,7 +254,7 @@ class _Listing:
             self.results[r["number"]] = "close_failed"
             self.notes.append(f"#{r['number']}: 部署の作業場のペイン {', '.join(busy)} の前でシェルでない物が動いているので、会話を止めずに残した")
             return False
-        why = movestop.stop_talk(self.cfg, {"root": self.repo.source}, place, self.ports)
+        why = movestop.stop_talk(self.cfg, self.repo.source, place, self.ports)
         if why:
             self.results[r["number"]] = "close_failed"
             self.notes.append(f"#{r['number']}: 送り直す前に部署の会話を止められなかった（{why}）")

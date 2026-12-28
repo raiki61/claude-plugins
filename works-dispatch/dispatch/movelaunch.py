@@ -44,7 +44,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Sequence
     from companytypes import Department
     from depttypes import LaunchStatus, PaneResult
-    from movetypes import CompanyRoot
+    from movetypes import MovedCompany
     from roster import Survey
     from wiring import Ports
 
@@ -74,7 +74,7 @@ class Order:
     hold: str | None = None
 
 
-def blocker(ports: Ports, company: CompanyRoot, dept: Department) -> str | None:
+def blocker(ports: Ports, company: MovedCompany, dept: Department) -> str | None:
     """部署を起動し直せない訳（provision.task_blockers）か None。元の clone の worktree は herdr から読み、読めなければ空で見る
     （読めないことでは止めない）。前の会話を止める前に呼ぶ。窓口は起動し直せない訳を持たないので、herdr を読まない。"""
     if dept.get("head_office"):
@@ -83,14 +83,7 @@ def blocker(ports: Ports, company: CompanyRoot, dept: Department) -> str | None:
         places = ports.term.worktrees(company["root"])
     except term.Error:
         places = []
-    return provision.task_blockers(dept, places)
-
-
-def _keep_failed(target: movestop.Target, chosen: str, ports: Ports) -> None:
-    """早めの移しで移せなかった先 chosen を覚え、同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。"""
-    # 前に移せなかった先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、
-    # 持ち主か窓口が名指し直せば外れる（move._Once.prepare）。窓の前に部署の会話でない会話が居て移せなかったとき（movestop）も覚える
-    target.mark({wakenames.MOVE_KEPT: accounts.kept_with(target.attrs.move_kept, chosen)}, ports)
+    return provision.task_blockers(dept.get("branch"), places)
 
 
 def _book(command: Command, target: movestop.Target, chosen: str) -> str:
@@ -112,7 +105,10 @@ def relaunch(command: Command, survey: Survey, target: movestop.Target, order: O
                         "to": chosen, "why": order.why, "status": "done" if rc == 0 else "failed",
                         "detail": "。".join(x for x in (order.early_why, said) if x) or None})
     if order.why == movetext.EARLY and rc not in (0, NOT_NOW):
-        _keep_failed(target, chosen, ports)
+        # 移せなかった先を覚え、同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に移せなかった先も覚えたまま足す
+        # （1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、持ち主か窓口が名指し直せば外れる
+        # （move._Once.prepare）。窓の前に部署の会話でない会話が居て移せなかったとき（movestop）も覚える
+        target.mark({wakenames.MOVE_KEPT: accounts.kept_with(target.attrs.move_kept, chosen)}, ports)
     told = None
     if rc == NOT_NOW and not (a.if_changed or a.if_limited):
         said = (said or "") + _book(command, target, chosen)
@@ -156,13 +152,6 @@ def _config(survey: Survey) -> config.Config:
     """読めた設定。設定を読めない回は、呼ぶ側（move._Once.check_values・moverestart._restart_refused）が先に止める。"""
     assert survey.cfg is not None
     return survey.cfg
-
-
-def _chosen(cfg: config.Config, order: Order) -> config.Account:
-    """移る先のアカウント。設定のアカウントから選んだ物なので、いつも在る。"""
-    acc = _account(cfg, order.chosen)
-    assert acc is not None
-    return acc
 
 
 def _move_dept(command: Command, survey: Survey, target: movestop.Target, order: Order) -> tuple[int, str | None]:
@@ -256,7 +245,8 @@ def _dept_back(talk: movestop.DeptTalk, exited: bool, attrs: deptattrs.Attrs, ac
 def _move_desk(command: Command, survey: Survey, target: movestop.Target, order: Order) -> tuple[int, str | None]:
     """窓口の会話を終え（DeskTalk.end）、同じペインで移る先のアカウントの会話を窓口の名前（と役の起動の設定）で起動する。(終了の値, 言葉)。"""
     attrs, root, ports, cfg = target.attrs, target.root, command.ports, _config(survey)
-    acc = _chosen(cfg, order)
+    acc = _account(cfg, order.chosen)
+    assert acc is not None   # 設定のアカウントから選んだ物
     talk = movestop.find_desk(target, _account(cfg, target.old), ports)
     folder = ports.git.git_dir(root)
     lost = talk.cannot_end() or (None if folder else f"代表の clone {root} の git ディレクトリを読めないので、窓口の会話を終えない（引継ぎを渡せない）")
@@ -308,7 +298,7 @@ def _desk_ready(command: Command, survey: Survey, target: movestop.Target, acc: 
         warn = f"役 {role_name} の設定を書けなかったので、役の設定なしで起動した（{e}）"
     key = None if warn else rolelaunch.launch_key(the_role)
     model, effort = rolelaunch.desk_flags(the_role)
-    untrusted = rolelaunch.distrust(ports, {"name": acc.name, "config_dir": acc.config_dir}, root, root, _config(survey).accounts)
+    untrusted = rolelaunch.distrust(ports, {"config_dir": acc.config_dir}, root, root, _config(survey).accounts)
     distrust = untrusted and f"アカウント {acc.name} に代表の clone の信頼の印を付けられない（{untrusted}）"
     return _DeskReady(conf, key, model, effort, warn, distrust)
 

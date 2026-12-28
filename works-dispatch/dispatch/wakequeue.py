@@ -26,11 +26,8 @@ if typing.TYPE_CHECKING:
     from waketypes import ItemNote
 
 
-class _Ident(typing.TypedDict):
-    id: AskId
-
-
 _More = typing.TypedDict("_More", {
+    "id": "typing.Required[AskId]",
     "to": str,                                    # 宛先（「会社/名前」）
     "file": "str | None",                         # タスクの本文のファイル
     "line": str,                                  # 会話に渡す 1 行
@@ -46,8 +43,8 @@ _More = typing.TypedDict("_More", {
 }, total=False)
 
 
-class Item(_Ident, _More):
-    """順番待ちの 1 件（ファイルの JSON の物）。id のほか（_More）は、積んだ版と後から足した物によって無いことがある。
+class Item(_More):
+    """順番待ちの 1 件（ファイルの JSON の物）。id のほかは、積んだ版と後から足した物によって無いことがある。
 
     積む側も渡す側も辞書のまま読み書きし、知らないフィールドも落とさずに書き戻す（edit・hold・move）ので、値を包み直さない TypedDict にする
     （実行時は普通の dict と同じで、フィールドの名前は型の検査 scripts/typecheck.sh が見る）。"""

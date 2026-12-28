@@ -16,15 +16,10 @@ if typing.TYPE_CHECKING:
     from companytypes import DeptPane
 
 
-class CompanyRoot(typing.TypedDict):
-    """会社の代表の clone だけを読む所が受ける形（companytypes.Company はこれより多くのフィールドを持つ）。"""
+class MovedCompany(typing.TypedDict):
+    """会話を入れ替える部署か窓口の会社のうち、--move が読むフィールド（companytypes.Company はこれより多くのフィールドを持つ）。"""
 
     root: ReadOnly[str]
-
-
-class MovedCompany(CompanyRoot):
-    """会話を入れ替える部署か窓口の会社のうち、--move が読むフィールド。"""
-
     name: ReadOnly[str]
 
 
@@ -60,9 +55,3 @@ class WaitAgain(typing.TypedDict):
     token: str | None
     held: typing.NotRequired[Watched]
 
-
-class Launched(typing.TypedDict, total=False):
-    """部署を立てたときの起動の値（属性 company.launched の JSON。書くのは rolelaunch.launch_key）のうち、convos.py が読むフィールド。"""
-
-    model: str | None
-    effort: str | None

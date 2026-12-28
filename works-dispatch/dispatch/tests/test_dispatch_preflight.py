@@ -29,7 +29,7 @@ from .typed import given, noted
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
-    from accounttypes import NamedPlace
+    from accounttypes import AccountPlace
 
 
 def tab_account(name: str, limits: bool = True) -> config.Account:
@@ -42,7 +42,7 @@ class RealPorts(unittest.TestCase):
         d = pathlib.Path(scratch())
         (d / ".claude.json").write_text(json.dumps({"projects": {"/s": {"hasTrustDialogAccepted": True}}}))
         ports = wiring.Ports(env={"HOME": "/nowhere"})
-        account: NamedPlace = {"name": "p2", "config_dir": str(d)}
+        account: AccountPlace = {"config_dir": str(d)}
         self.assertEqual(ports.trust(account, "/s", "/s-pr-1"), "inherited")
         # 鍵は記号のリンクを解いた形を、元の鍵（/s）の区切りに揃えた物（Windows では解くとドライブ名が付き D:/s-pr-1 になる）
         key = os.path.realpath("/s-pr-1").replace(os.sep, "/")
@@ -54,7 +54,7 @@ class RealPorts(unittest.TestCase):
         (other / ".claude.json").write_text(json.dumps({"projects": {"/s": {"hasTrustDialogAccepted": True}}}))
         ports = wiring.Ports(env={"HOME": "/nowhere"})
         others = [config.Account("p1", "claude-p1", str(other)), config.Account("p2", "claude-p2", str(mine))]
-        account: NamedPlace = {"name": "p2", "config_dir": str(mine)}
+        account: AccountPlace = {"config_dir": str(mine)}
         self.assertEqual(ports.trust(account, "/s", "/s-pr-1", others), "inherited")
         self.assertTrue(claudex_trust.is_trusted(str(mine / ".claude.json"), "/s"))
         self.assertTrue(claudex_trust.is_trusted(str(mine / ".claude.json"), "/s-pr-1"))

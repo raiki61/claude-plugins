@@ -31,7 +31,6 @@ from ports import chat, term  # noqa: E402
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from plantypes import OpenWord, PlanRow
-    from smalltypes import PlanFile
 
 # Windows の既定の標準出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -97,8 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--results")
     a = ap.parse_args(argv)
     results = {int(k): v for k, v in json.loads(pathlib.Path(a.results).read_text()).items()} if a.results else {}
-    plan: PlanFile = typing.cast("PlanFile", jsonio.load(a.plan))   # jsonio.load が schema を確かめた、assign.py の書いた計画
-    print("\n".join(lines(plan["plan"], results, [])))
+    plan: Sequence[PlanRow] = jsonio.load(a.plan)["plan"]   # jsonio.load が schema を確かめた、assign.py の書いた計画
+    print("\n".join(lines(plan, results, [])))
     return 0
 
 

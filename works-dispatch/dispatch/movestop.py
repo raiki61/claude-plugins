@@ -44,7 +44,7 @@ if typing.TYPE_CHECKING:
     import config
     from talktypes import StoppedShells
     from companytypes import Department, DeptPane
-    from movetypes import CompanyRoot, MovedCompany, StoppedPlace
+    from movetypes import MovedCompany, StoppedPlace
     from porttypes import Place
     from waketypes import IdleWait
     from wiring import Ports
@@ -407,8 +407,8 @@ def _desk_pane(dept: Department, ports: Ports, job: JobId | None) -> PaneId | No
     return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
 
 
-def stop_talk(cfg: config.Config, company: CompanyRoot, place: Place | StoppedPlace, ports: Ports) -> str | None:
-    """PR の部署（place。provision の場所の 1 件）の裏の会話を、--move と同じ手（DeptTalk.stop）で止め、属性の会話の id を消す。
+def stop_talk(cfg: config.Config, root: str, place: Place | StoppedPlace, ports: Ports) -> str | None:
+    """代表の clone root の、PR の部署（place。provision の場所の 1 件）の裏の会話を、--move と同じ手（DeptTalk.stop）で止め、属性の会話の id を消す。
     送り直し（catchups._end_old）が、新しい会話を立てる前に呼ぶ。止めたら None、止められなければ訳。前は窓に /exit を打って終えて
     いたが、attach の窓では打てず（/exit は attach だけを閉じる）、送り直しが止まった（タスク 957fdb）。"""
     attrs = ports.attrs(place["path"])
@@ -418,7 +418,7 @@ def stop_talk(cfg: config.Config, company: CompanyRoot, place: Place | StoppedPl
     except term.Error as e:
         return f"部署の窓を読めない（{e}）"
     # 会社の木を読まずに、止めるのに要る物だけを引いたので、会社の名前はフォルダの名前で、会話の一覧から決まる物（state など）は空のまま
-    target = Target({"root": company["root"], "name": os.path.basename(os.path.normpath(company["root"]))},
+    target = Target({"root": root, "name": os.path.basename(os.path.normpath(root))},
                     {"path": place["path"], "branch": place.get("branch"), "head_office": False, "workspace": place.get("workspace"),
                      "state": "no_session", "session": None, "sessions": 0, "talk_gone": False, "panes": panes, "attrs": attrs,
                      "role": attrs.role, "seat": None, "account": attrs.account, "name": attrs.name, "boss": attrs.boss})

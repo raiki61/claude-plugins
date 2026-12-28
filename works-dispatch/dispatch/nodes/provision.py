@@ -45,10 +45,10 @@ from ports import chat  # noqa: E402
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import PaneId, SessionId
-    from plantypes import ForeseenWord
+    from plantypes import ForeseenWord, PlanRow
     import config
     from collections.abc import Container, Iterable, Mapping, Sequence
-    from depttypes import AssignedRow, BranchRow, MainFollowed, MainLag, MovedSpot, PlaceRow, PlaceStatus, Prepared, TaskPlaceRow
+    from depttypes import BranchRow, MainFollowed, MainLag, PlaceRow, PlaceStatus, Prepared, TaskPlaceRow
     from gittypes import Git
     from porttypes import Gh, Opened, Place, Term
 
@@ -245,15 +245,12 @@ def prepare_task(row: TaskPlaceRow, repo: config.Repo, default_branch: str | Non
 NO_BRANCH = "作業場のブランチが決まっていない（detached HEAD）ので移さない（--task と同じ道で起動し直せない）"
 
 
-def task_blockers(dept: MovedSpot, places: Sequence[Place]) -> str | None:
+def task_blockers(branch: str | None, places: Sequence[Place]) -> str | None:
     """部署を --task と同じ道（prepare_task）で起動し直せない訳の最初の 1 つ（人に見せる字）。起動し直せるなら None。前の会話を止める前に
-    呼ぶ（止めてから断られると、戻した会話の始まりの待ち受けがまた起動し直そうとし、止めて戻すのを繰り返す）。窓口（head_office）は
-    同じペインで起動し直すので、ブランチに依らず None。places は herdr の worktree の並び（元の clone 自身も入る）。読めないときは空で渡す
+    呼ぶ（止めてから断られると、戻した会話の始まりの待ち受けがまた起動し直そうとし、止めて戻すのを繰り返す）。窓口は
+    同じペインで起動し直すので、呼ぶ側（movelaunch.blocker）が聞かない。branch は部署の作業場のブランチ、places は herdr の worktree の並び（元の clone 自身も入る）。読めないときは空で渡す
     （読めないことでは止めない）。見る形は prepare_task が断る形と同じ 2 つ: ブランチが決まっていない（PR の head を見るレビューの部署など。
     detached HEAD）・元の clone 自身がそのブランチを開いている（これは前は起動に失敗してから分かった。今は止める前に断る）。"""
-    if dept.get("head_office"):
-        return None
-    branch = dept.get("branch")
     if not branch:
         return NO_BRANCH
     if source_holds(places, branch):
@@ -457,7 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     repo = config.pick_repo(config.load(a.config, os.environ), a.repo)
-    rows: list[AssignedRow] = jsonio.load(a.plan)["plan"]
+    rows: list[PlanRow] = jsonio.load(a.plan)["plan"]
     row = next(r for r in rows if r["number"] == a.number and r["outcome"] == "assigned")
     jsonio.dump({"provision": prepare(row, repo, term)}, a.out)
     return 0

@@ -306,10 +306,6 @@ def _draft_gh_user(ports: Ports, candidates: Sequence[tuple[str | None, str]]) -
                   if any(u for u, _ in candidates) else "（--init-company を打った時の gh の今のアカウント）")
 
 
-def _toml_text(v: str) -> str:
-    return json.dumps(v, ensure_ascii=False)   # TOML の基本の文字列と同じ書き方
-
-
 def _company_draft(a: argparse.Namespace, ports: Ports, root: str) -> str:
     """会社の形の下書きの字。必ず TOML として読める形にする（読めなければ tomllib の例外で止める。作り手の誤り）。"""
     # 会社の名前は origin の OWNER/NAME の NAME（clone のフォルダの名前は、同じリポジトリの 2 つ目の clone で works-factory-co のように
@@ -321,7 +317,9 @@ def _company_draft(a: argparse.Namespace, ports: Ports, root: str) -> str:
         configured = None   # 設定が読めなくても下書きは書ける（--check が設定の誤りを出す）。gh_user は origin の持ち主から先を試す
     gh_user, gh_note = _draft_gh_user(ports, [(configured, "（dispatch の設定の [[repos]] の gh_user）"),
                                               (owner if repo_name else None, "（origin のリポジトリの持ち主のアカウント）")])
-    q = _toml_text
+    def q(v: str) -> str:
+        return json.dumps(v, ensure_ascii=False)   # TOML の基本の文字列と同じ書き方
+
     company = repo_name or os.path.basename(os.path.normpath(root))
     text = COMPANY_DRAFT.format(term=term.NAME, chat=chat.NAME, name=q(company), description=q("<この会社が受ける仕事を 1 行で>"), gh_user=q(gh_user or ""),
                                 gh_note=gh_note, plain=" ".join(company.split()), duty=q(DRAFT_DUTY.format(company=company)),

@@ -75,7 +75,7 @@ class Task(TaskWorld):
         # 作業場の名前は作業の名前。アカウントが 1 つなら、ペインの名前にアカウントを添えない。/catchup の窓を閉じる前置きも付けない
         self.assertEqual(ports.term.writes[:5], [
             ("create_worktree", "task/fix", "直し"),
-            ("trust", "a1", src, path),
+            ("trust", "c1", src, path),
             ("rename_pane", "P0", "直し"),
             ("run", "P0", command),
             ("run", "P0", "claude-a1 attach bg0"),

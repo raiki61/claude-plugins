@@ -283,13 +283,8 @@ def _guess_parent(t: Task, tasks: dict[AskId, Task], received: list[Receipt]) ->
         return None
     got = [r.task for r in received if (r.at or 0) <= made and r.task != t.id
            and _inside(sender.place, r.place) and (not r.name or r.name == sender.name)
-           and _open_at(tasks[r.task], made)]
+           and ((closed := tasks[r.task].closed) is None or closed > made)]
     return got[-1] if got else None
-
-
-def _open_at(t: Task, at: float) -> bool:
-    """タスク t が、時刻 at にまだ閉じていなかったか。"""
-    return t.closed is None or t.closed > at
 
 
 def _link_parents(rows: Sequence[logrow.Row], tasks: dict[AskId, Task], received: list[Receipt]) -> None:

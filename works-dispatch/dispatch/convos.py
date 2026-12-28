@@ -31,7 +31,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
     from companytypes import Department
     from gittypes import Git
-    from movetypes import Launched, SeenDept
+    from movetypes import SeenDept
     from porttypes import Session, Sessions
     from waketypes import WakeMark
     from wiring import Ports
@@ -242,7 +242,7 @@ def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> rolelaunc
         got = json.loads(attrs.launched or "{}")
     except ValueError:
         got = {}
-    launched: Launched = typing.cast("Launched", got if isinstance(got, dict) else {})
+    launched = got if isinstance(got, dict) else {}
     effort = launched.get("effort")
     return rolelaunch.Flags(launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort)
 

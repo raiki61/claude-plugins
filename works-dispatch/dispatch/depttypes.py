@@ -11,7 +11,6 @@ import typing
 if typing.TYPE_CHECKING:
     from taskcore.ids import PaneId, SessionId
     from porttypes import PromptEnd
-    from plantypes import PlanOutcome
     from typing_extensions import ReadOnly
 
     TurnEnd = PromptEnd | typing.Literal["failed"]   # 会話に文を打った結末（nodes/turn.py の send）
@@ -44,12 +43,6 @@ class PlaceRow(BranchRow):
     sent_head: typing.NotRequired[str | None]
 
 
-class AssignedRow(PlaceRow):
-    """割り振りの控え（plan の JSON）の行のうち、provision を単独で打ったときに 1 件を選ぶのに読むフィールド。"""
-
-    outcome: PlanOutcome
-
-
 class TaskPlaceRow(typing.TypedDict):
     """部署の場所を用意する（provision.prepare_task）ときに読むフィールド。label は作業の名前。"""
 
@@ -69,13 +62,6 @@ class Prepared(typing.TypedDict):
     created: bool
     status: PlaceStatus
     detail: str | None
-
-
-class MovedSpot(typing.TypedDict):
-    """起動し直せるかの見立て（provision.task_blockers）が読む、部署のフィールド。"""
-
-    head_office: bool
-    branch: str | None
 
 
 class MainLag(typing.TypedDict):

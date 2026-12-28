@@ -70,11 +70,6 @@ def _inbox_company(inbox: InboxDir, companies: Iterable[Company], ports: Ports) 
     return None
 
 
-def _company_at(root: str | None, companies: Iterable[Company]) -> Company | None:
-    """ルートのフォルダが root の会社（companies の 1 つ）。無ければ None。"""
-    return next((c for c in companies if root and filex.same(c["root"], root)), None)
-
-
 def _company_gate(ports: Ports, settings: str, company: Company, side: str, payload: Mapping[str, object]) -> tuple[list[str], str | None]:
     """note_gates の会社 1 つ分（side は company が足す先の to か、打った場所の from か。検査に渡す payload に足す）。(止めた訳の並び, 注記か None)。"""
     try:
@@ -175,8 +170,9 @@ class _Note:
 
     def gates(self, company: Company | None, name: str | None, role: str | None) -> tuple[list[str], list[str]]:
         """足しのゲート（note_gates）を、足す先の会社 company・部署の名前 name・役 role で通す。(止めた訳の並び, 注記の並び)。"""
-        companies = self.survey.companies
-        return note_gates(self.caller.ports, self.survey.settings, _company_at(gitx.root_of(self.common), companies), company,
+        root = gitx.root_of(self.common)
+        home = next((c for c in self.survey.companies if root and filex.same(c["root"], root)), None)
+        return note_gates(self.caller.ports, self.survey.settings, home, company,
                           {"note": self.id, "ask": self.a.note, "body": self.body, "from": self.by.name, "from_session": self.by.sid,
                            "to": name, "role": role})
 

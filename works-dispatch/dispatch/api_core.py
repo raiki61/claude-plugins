@@ -32,7 +32,7 @@ if typing.TYPE_CHECKING:
     from taskcore.logs import InboxDir
     from taskcore.wordtypes import ClaimOp
     from apitypes import (
-        ApiAnswer, AskFields, AskRequest, EntryOut, NoteBody, NoteRequest, Reserved, SettleBody, SettleRequest, TaskAnswer, TaskBody,
+        ApiAnswer, AskFields, AskRequest, EntryOut, NoteRequest, Reserved, SettleRequest, TaskAnswer, TaskBody,
         TaskTree)
     from collections.abc import Callable, Iterable, Mapping
     from taskcore.viewtypes import Answer, LedgerView, LogRow, PublicTask, Question, TaskView
@@ -75,7 +75,7 @@ def _opt_str(value: object) -> bool:
     return value is None or _text(value)
 
 
-def _note_bad_request(tid: AskId | None, body: NoteBody) -> tuple[int, ApiAnswer] | None:
+def _note_bad_request(tid: AskId | None, body: Mapping[str, object]) -> tuple[int, ApiAnswer] | None:
     """足しの入力の形が違うときの 400 の答え。形が合えば None。"""
     if not ID_RE.match(tid or ""):
         return 400, {"reason": "bad_request", "said": "タスク番号の形が違う"}
@@ -225,11 +225,10 @@ class Core:
 
     def add_note(self, tid: AskId, body: Mapping[str, object], who: str, via: str = "api") -> tuple[int, ApiAnswer]:
         """POST /api/v1/tasks/<番号>/notes。"""
-        given = typing.cast("NoteBody", body)
-        refused = _note_bad_request(tid, given)
+        refused = _note_bad_request(tid, body)
         if refused:
             return refused
-        nid, text = given.get("id"), str(given.get("text"))   # どちらも形は _note_bad_request が見た
+        nid, text = body.get("id"), str(body.get("text"))   # どちらも形は _note_bad_request が見た
         tid, refused = self._note_home(tid)
         if refused:
             return refused
@@ -291,8 +290,7 @@ class Core:
         posted は知らせをログに置いただけ）を answer_status に返す。もう閉じた問いには届けない（already: true）。"""
         if not QUESTION_RE.match(qid or ""):
             return 400, {"reason": "bad_request", "said": "問いの番号は <結果報告かタスクの番号>#<n> の形"}
-        given: SettleBody = typing.cast("SettleBody", body)
-        why, answer = given.get("why"), given.get("answer")
+        why, answer = body.get("why"), body.get("answer")
         if not _str_or_none(why) or not _str_or_none(answer):
             return 400, {"reason": "bad_request", "said": "why と answer は字"}
         if why is not None and answer is not None:

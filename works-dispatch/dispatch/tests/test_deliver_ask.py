@@ -285,7 +285,7 @@ class FlowAsk(AskWorld):
         company, dept = self.bare_department()
         self.assertEqual(deliver_target.stray_duty(company, dept), "調べ")
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
-            moved = retire.spread(self.ask_args(retire="調べ"), self.ports, retire.Duty(company, "調べ"), held, recording_task(seen, start))
+            moved = retire.spread(self.ask_args(retire="調べ"), self.ports, company, "調べ", held, recording_task(seen, start))
         self.assertEqual(moved, 2, buf.getvalue())
         self.assertEqual(seen, [(f"調べ：{h['id'][-6:]}", f"work/ask-{h['id'][-6:]}", "調べ役") for h in held])
         self.assertEqual(wakequeue.queued(self.inbox, self.g.admin_dir(self.place)), [])   # 順番待ちは空になり、--retire が畳める

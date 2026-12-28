@@ -41,10 +41,10 @@ if typing.TYPE_CHECKING:
     from renttypes import KeepPlan, RentAnswer, RentAsk, RentHeard
     from taskcore.viewtypes import ConsultReply, LogRow, WatchRow
     from wakestate import Turn
-    from waketypes import Verdict, WakeHere, WakeTalk, WarmExtra
+    from waketypes import Verdict, WakeTalk, WarmExtra
 
     WindowOf = Callable[[str, deptattrs.Attrs], int | Refused]           # 場所の会話の自動の compact の線（roleshape.auto_compact_of）
-    LineOf = Callable[[WakeHere, deptattrs.Attrs], int | None]           # 場所の会話の強制の線（forced_line）
+    LineOf = Callable[[str, deptattrs.Attrs], int | None]                # 場所の会話の強制の線（forced_line）
     TtlOf = Callable[[str, deptattrs.Attrs], int | None]                 # 場所の会話のキャッシュの寿命（roleshape.cache_ttl_of）
 
 
@@ -106,9 +106,9 @@ def decision_key(payload: Payload) -> dict[str, str]:
     return {"key": f"{sid}/{os.urandom(4).hex()}"} if isinstance(sid, str) and sid and len(sid) <= 180 else {}
 
 
-def forced_line(got: WakeHere, attrs: deptattrs.Attrs, window_of: WindowOf = roleshape.auto_compact_of) -> int | None:
-    """その場所の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）のトークン。線が分からなければ None。"""
-    window = window_of(got["cwd"], attrs)
+def forced_line(cwd: str, attrs: deptattrs.Attrs, window_of: WindowOf = roleshape.auto_compact_of) -> int | None:
+    """場所 cwd の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）のトークン。線が分からなければ None。"""
+    window = window_of(cwd, attrs)
     return None if isinstance(window, Refused) else rolelaunch.forced_line(window)
 
 
@@ -216,7 +216,7 @@ def consult_answer(turn: Turn, attrs: deptattrs.Attrs, ttl_of: TtlOf = roleshape
         return attrs
     reply = got_reply[0]
     answer = reply_answer(reply)
-    found = compact_judge(payload, ttl_of(got["cwd"], attrs), Consult(True, kept.deferred, answer), line_of(got, attrs))
+    found = compact_judge(payload, ttl_of(got["cwd"], attrs), Consult(True, kept.deferred, answer), line_of(got["cwd"], attrs))
     row: WarmExtra = {"status": "answered", "answer": answer, "reply": reply_kind(answer)}
     if not isinstance(found, Refused) and found["action"] == "buy":
         prep = found.get("prep") if isinstance(found.get("prep"), dict) else answer.get("prep")   # 強制の buy は prep を返さない
@@ -244,7 +244,7 @@ def mark_judge(cwd: str, attrs: deptattrs.Attrs, transcript: str | None, ttl_of:
         return {"worth": None, "context": None, "reason": None, "spent": None, "compact_cost": None,
                 "why": "会話の記録が見つからない" if not transcript else "会話の記録から文脈の大きさを読めない"}
     payload = chat_talk.payload_of(attrs.session, transcript)
-    found = compact_judge(payload, ttl_of(cwd, attrs), Consult(False), line=line_of({"cwd": cwd}, attrs))
+    found = compact_judge(payload, ttl_of(cwd, attrs), Consult(False), line=line_of(cwd, attrs))
     row: CompactJudged = {"worth": None, "context": size, "reason": None, "spent": None, "compact_cost": None, "why": None}
     if not isinstance(found, Refused):
         row["reason"], row["spent"], row["compact_cost"] = found.get("reason"), found.get("spent"), found.get("compact_cost")

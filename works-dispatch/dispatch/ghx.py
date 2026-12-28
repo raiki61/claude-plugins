@@ -40,10 +40,6 @@ def _said(p: subprocess.CompletedProcess[str]) -> str:
     return (p.stderr or p.stdout).strip()[:200]
 
 
-def _is_dict(got: object) -> bool:
-    return isinstance(got, dict)
-
-
 def _read(argv: Sequence[str], what: str, ok: Callable[[typing.Any], object], runner: Runner, env: Mapping[str, str] | None) -> typing.Any:
     """gh の答えの JSON。gh が失敗したか、JSON でないか、ok(答え) が偽なら GhError（「what を読めない」と gh の言い分）。"""
     p = runner(argv, env=env)
@@ -268,7 +264,7 @@ def watch_run(repo: str, run_id: int, runner: Runner = _default_runner, env: Map
     緑か赤かは、watch の終わりの値でなく読み直した conclusion で決める。読めない・まだ終わっていなければ GhError。"""
     runner(["gh", "run", "watch", str(run_id), "--repo", repo], env=env)
     got: RawRun = _read(["gh", "run", "view", str(run_id), "--repo", repo, "--json", "databaseId,status,conclusion,url"],
-                f"{repo} の run {run_id}", _is_dict, runner, env)
+                f"{repo} の run {run_id}", lambda got: isinstance(got, dict), runner, env)
     if got.get("status") != "completed":
         # watch が途中で切れた（通信・認証）。途中の run を赤と取り違えない
         raise GhError(f"{repo} の run {run_id} を待ち終える前に gh run watch が戻った（今の状態 {got.get('status')}）")

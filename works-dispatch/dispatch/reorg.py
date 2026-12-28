@@ -178,7 +178,9 @@ def reorg(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     if why:
         print("\n".join(notes + [f"止めた: {why}"]))
         return 2
-    return write(a, ports, Rewrite(cwd, source, attrs, {**changes, **_boss_change(a), **seat}),
+    # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
+    boss = {"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None} if a.boss else {}
+    return write(a, ports, Rewrite(cwd, source, attrs, {**changes, **boss, **seat}),
                   Report(f"部署 {attrs.name or cwd}（役 {the_role}）を組み直す", notes, [SEATED] if seat else [], talk_name))
 
 
@@ -195,12 +197,6 @@ def _picked_role(a: argparse.Namespace, shape: Shape, attrs: deptattrs.Attrs) ->
 # --seat で席に付いた会話への注記
 SEATED = ("この会話が部署の会話の席に付く。起動した設定（model・effort・--settings）を機械は知らないので、会社の形の起動の設定と"
           "違えば、待ち受けが次の区切りでその設定で起動し直す（タスクごとに会話を空にする部署は、次のタスクを渡す前）")
-
-
-def _boss_change(a: argparse.Namespace) -> dict[str, str | None]:
-    """--boss で替える属性。"""
-    # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
-    return {"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None} if a.boss else {}
 
 
 def _seat_change(a: argparse.Namespace, ports: Ports, attrs: deptattrs.Attrs, notes: list[str]) -> tuple[str | None, dict[str, str | None]]:

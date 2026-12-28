@@ -19,7 +19,6 @@ from nodes import batch, deliver, land, landqueue, provision, tree, wake
 import landtidy
 
 if typing.TYPE_CHECKING:
-    from taskcore.logs import InboxDir
     from collections.abc import Collection, Iterable, Mapping, Sequence
     import landing
     import landplace
@@ -193,7 +192,9 @@ def tell_desk(source: str, info: Info, main: str, followed: Followed, g: Git) ->
     try:
         # ほかの会社の窓口なら、その窓口の居る会社の受信箱のログに、今の名前宛てで置く（待ち受けはその会社のログの、自分の名前宛てだけを読む）
         root, to = (source, wakenames.address(company, desk)) if attrs.name else _standing_desk(source, desk, g)
-        inbox = _inbox_at(root, g)
+        common = g.common_dir(root)
+        assert common is not None   # 代表の clone なので git の場所
+        inbox = deliver.inbox_of(common)
         deliver.log(inbox, wake.notice(to, wake.NOTE, wake.Letter(None, None, text), time.time()))
         provision.mark(source, source, {"behind": seen}, g)
     except (gitx.GitError, OSError, term.Error, deliver_target.DeliverError) as e:
@@ -216,13 +217,6 @@ def _standing_desk(source: str, desk: str, g: Git) -> tuple[str, str]:
     name = dept["attrs"].name
     assert name is not None   # find_standing は名付いた会話だけを返す
     return company["root"], wakenames.address(company["name"], name)
-
-
-def _inbox_at(root: str, g: Git) -> InboxDir:
-    """代表の clone root の会社の受信箱。"""
-    common = g.common_dir(root)
-    assert common is not None   # 代表の clone なので git の場所
-    return deliver.inbox_of(common)
 
 
 def _company_roots() -> list[str]:

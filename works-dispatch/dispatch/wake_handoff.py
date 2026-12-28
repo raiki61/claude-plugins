@@ -283,7 +283,7 @@ def restartable(turn: Turn, attrs: deptattrs.Attrs, background_ok: bool = False)
         return True
     root = gitx.root_of(common) if common else None
     source: list[Place] = [{"path": root, "linked": False, "branch": gitx.branch(root), "workspace": None, "prunable": False}] if root else []
-    return not provision.task_blockers({"head_office": False, "branch": gitx.branch(got["cwd"])}, source)
+    return not provision.task_blockers(gitx.branch(got["cwd"]), source)
 
 
 EASY: typing.Final = "move"   # accounts.early の腕のうち、移す費用の安い時だけ移す急がない物（使用率の目安）。ほかの移す腕（wish・hours・limit）は急ぐ

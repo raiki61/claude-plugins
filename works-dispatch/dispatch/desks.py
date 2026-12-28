@@ -179,7 +179,8 @@ def _take_seat(a: argparse.Namespace, ports: Ports, office: Office, post: Post, 
     except gitx.AttrError as e:
         print(f"止めた: {e}")
         return 2
-    command = _account_command(cfg, caller.account or office.attrs.account)
+    account = caller.account or office.attrs.account
+    command = next((x.command for x in (cfg.accounts if cfg else []) if x.name == account), chat.COMMAND)
     after = _launch_line(a, ports, office, post, command) + _gh_user_line(gh_user, office.attrs)
     return reorg.write(a, ports, reorg.Rewrite(office.place, office.root, office.attrs, changes),
                        reorg.Report(f"窓口 {post.name}（{office.root}）を名付ける", notes, after, caller.talk_name))
@@ -210,11 +211,6 @@ def _desk_survey(a: argparse.Namespace, ports: Ports, notes: list[str]) -> tuple
         cfg, sessions_, companies, more = None, {}, [], [f"{term.NAME} を読めないので、名前のぶつかりと会話のアカウントを確かめられない（{e}）"]
     notes += more
     return cfg, sessions_, companies
-
-
-def _account_command(cfg: config.Config | None, account: str | None) -> str:
-    """アカウントの名前 account の起動のコマンド。設定に無ければ既定のコマンド。"""
-    return next((x.command for x in (cfg.accounts if cfg else []) if x.name == account), chat.COMMAND)
 
 
 def _desk_misplaced(a: argparse.Namespace, ports: Ports, office: Office) -> bool:

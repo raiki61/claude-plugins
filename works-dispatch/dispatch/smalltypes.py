@@ -10,7 +10,6 @@ import typing
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
-    from plantypes import PlanRow
 
 
 class RoomKept(typing.TypedDict, total=False):
@@ -61,12 +60,6 @@ class TierResult(typing.TypedDict, total=False):
     schema: int
     ok: bool
     checks: typing.Required[list[TierCheck]]
-
-
-class PlanFile(typing.TypedDict):
-    """計画の JSON（nodes/assign.py が書き、nodes/report.py が読む）のうち報告が読むフィールド。"""
-
-    plan: list[PlanRow]
 
 
 class SizeNote(typing.TypedDict, total=False):

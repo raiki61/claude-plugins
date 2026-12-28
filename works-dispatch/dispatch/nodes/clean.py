@@ -301,7 +301,7 @@ def retire(row: DeptRow, source: str, label: str, by: Removers) -> Removed:
     {path, branch, removed, branch_deleted, detail}。"""
     talks = [_end_of(x) for x in row.get("former") or []]
     if row["session"]:
-        talks.append(EndedTalk(row["session"], row["config_dir"]))
+        talks.append((row["session"], row["config_dir"]))
     g = by.git
     ok, notes = drop_talks(talks, source, by)
     if not ok:
@@ -315,22 +315,15 @@ def retire(row: DeptRow, source: str, label: str, by: Removers) -> Removed:
     return out
 
 
-class EndedTalk(typing.NamedTuple):
-    """消す会話 1 つ。claude rm に渡す id と、そのアカウントの設定のフォルダ。"""
-
-    id: TalkId
-    config_dir: str | None
-
-
-def _end_of(s: Talk) -> EndedTalk:
-    """会話の一覧の 1 件から、消す会話。裏の会話は短い id（id）、手前の会話は sessionId を必ず持つ。"""
+def _end_of(s: Talk) -> tuple[TalkId, str | None]:
+    """会話の一覧の 1 件から、消す会話の (claude rm に渡す id, アカウントの設定のフォルダ)。裏の会話は短い id（id）、手前の会話は sessionId を必ず持つ。"""
     talk = s.get("id") or s.get("sessionId")
     assert talk is not None
-    return EndedTalk(talk, s.get("config_dir"))
+    return talk, s.get("config_dir")
 
 
-def drop_talks(talks: Iterable[EndedTalk], source: str, by: Removers) -> tuple[bool, str]:
-    """会話を 1 つずつ消す: 一時の置き場（by.chat.job_tmp）に物が在れば、先に
+def drop_talks(talks: Iterable[tuple[TalkId, str | None]], source: str, by: Removers) -> tuple[bool, str]:
+    """会話（_end_of の組）を 1 つずつ消す: 一時の置き場（by.chat.job_tmp）に物が在れば、先に
     source の共通の .git に写し（cleankeep.keep_tmp）、by.chat.remove_session（claude rm。rm は一時の置き場も消す）で消す。部署はそこに残すと
     書いた物を置くことがある。写せない・rm が断る会話が在れば、そこで止める。(全部消せたか, 消した物と止めた訳の文。無ければ空)。書く口。"""
     done: list[str] = []

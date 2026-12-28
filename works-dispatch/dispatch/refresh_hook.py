@@ -71,11 +71,6 @@ def _type_and_note(pane: PaneId, h: Term, cwd: str, common: str, sid: SessionId 
     return lambda text: keys.type_command(pane, h, text, record)
 
 
-def _jobs(payload: Payload, attrs: deptattrs.Attrs, env: Mapping[str, str]) -> tuple[str | None, ...]:
-    """この会話の裏の処理の短い id になりうる物（窓の前で attach している claude を、この会話の物と見分ける）。"""
-    return attrs.job, chat.job_of(env), chat.attach_id(None, payload.get("session_id"))
-
-
 def _common_if_reloadable(payload: Payload, cwd: str, attrs: deptattrs.Attrs, same: Callable[[str | None], bool]) -> str | None:
     """読み直しを打ちうる会話の場所なら、git の共通の置き場。打たない場所か会話なら None。"""
     if not attrs.role or not placeattrs.own_talk(attrs, payload):
@@ -108,7 +103,8 @@ def run(payload: Payload, env: Mapping[str, str] = os.environ, running: Running 
     h = hands.h
     assert hands.pause is not None   # paced が埋める
     try:
-        pane = windows.talk_window(cwd, h, [pid], _jobs(payload, attrs, env))
+        # 渡す id は、この会話の裏の処理の短い id になりうる物（窓の前で attach している claude を、この会話の物と見分ける）
+        pane = windows.talk_window(cwd, h, [pid], (attrs.job, chat.job_of(env), chat.attach_id(None, payload.get("session_id"))))
     except h.Error:
         return "unseen"
     if not pane:

@@ -36,7 +36,6 @@
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import os
 import pathlib
 import sys
@@ -231,7 +230,7 @@ class _Retire:
         if duty and self.task is not None and os.path.isdir(self.path) and not self.a.dry_run:
             place = self.ports.git.git_dir(self.path)
             if place:
-                spread(self.a, self.ports, Duty(self.company, duty), wakequeue.queued(self.inbox, place), self.task)
+                spread(self.a, self.ports, self.company, duty, wakequeue.queued(self.inbox, place), self.task)
         return None
 
     def _rowless(self) -> int:
@@ -391,20 +390,8 @@ class _Retire:
         return 0
 
 
-@dataclasses.dataclass(frozen=True)
-class Duty:
-    """会社 company の、名前 name の受け持ち（会社の形の [[skills]]）。名前は会社の中でだけ決まるので、組で宛てる。"""
-    company: MovedCompany
-    name: str
-
-    @property
-    def address(self) -> str:
-        """宛先の形「会社/受け持ち」。"""
-        return f"{self.company['name']}/{self.name}"
-
-
-def spread(a: argparse.Namespace, ports: Ports, duty: Duty, items: Sequence[wakequeue.Found], task: StartDept) -> int:
-    """per-ask の受け持ち duty の素の名前で立った部署（deliver_target.stray_duty）の順番待ち items を、1 件ずつ <会社>/<受け持ち> へ
+def spread(a: argparse.Namespace, ports: Ports, company: MovedCompany, duty: str, items: Sequence[wakequeue.Found], task: StartDept) -> int:
+    """会社 company の per-ask の受け持ち duty の素の名前で立った部署（deliver_target.stray_duty）の順番待ち items を、1 件ずつ <会社>/<受け持ち> へ
     頼み直す（--take <タスク番号> --ask <会社>/<受け持ち> と同じ。タスク番号と依頼元はそのまま）。タスクは素の名前の部署を飛ばすので
     （deliver_target.find_target の ask）、1 件ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署が立って並んで動く。前の版の周期の起動が
     素の名前で立てた部署は、後から同じ受け持ちへ頼んだ物を順番待ちに積み、1 本ずつしか流さず、順番待ちが在るので --retire も断った
@@ -412,13 +399,13 @@ def spread(a: argparse.Namespace, ports: Ports, duty: Duty, items: Sequence[wake
     回した件の数を返す（各件のタスクの行は --take と同じに出す）。"""
     if not items:
         return 0
-    print(f"部署は per-ask の受け持ち「{duty.name}」の素の名前で立った物なので、順番待ちの {len(items)} 件をタスクごとの部署へ回す")
+    print(f"部署は per-ask の受け持ち「{duty}」の素の名前で立った物なので、順番待ちの {len(items)} 件をタスクごとの部署へ回す")
     moved = 0
     for item in items:
-        ns = argparse.Namespace(**{**vars(a), "take": item.get("id"), "ask": duty.address, "task": None,
+        ns = argparse.Namespace(**{**vars(a), "take": item.get("id"), "ask": wakenames.address(company["name"], duty), "task": None,
                                    "branch": None, "text": None, "brief": None, "role": None, "persistent": False,
                                    "forward": False, "retire": None, "dry_run": False})
-        rc = queuecmds.take(ns, ports, duty.company["root"], task)
+        rc = queuecmds.take(ns, ports, company["root"], task)
         moved += rc == 0
         print(f"- タスク番号 {item.get('id')}: " + ("回した" if rc == 0 else f"終了の値 {rc}（タスクが届いたか・元の順番待ちに戻ったかは上の出力を見る）"))
     return moved

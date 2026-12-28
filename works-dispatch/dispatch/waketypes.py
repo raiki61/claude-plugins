@@ -19,15 +19,10 @@ if typing.TYPE_CHECKING:
     from taskcore.wordtypes import CompactStatus, WarmStatus
 
 
-class WakeHere(typing.TypedDict):
-    """場所だけを読む所が受ける形（会社の形を引く wake_compact.forced_line など）。"""
-
-    cwd: str
-
-
-class WakeTalk(WakeHere):
+class WakeTalk(typing.TypedDict):
     """会話の居る場所: 作業場・会社の受信箱・会話の id。"""
 
+    cwd: str
     inbox: InboxDir
     session: SessionId | None
 
@@ -136,7 +131,6 @@ class ItemNote(_NoteFrom):
 
 Verdict = tuple[typing.Literal["wake"], str] | tuple[typing.Literal["end", "hold"], None]   # ターンの終わりの確かめの答え: ("wake", 会話に渡す字)・("end", None)・("hold", None)（nodes/wake.py の Asks）
 WakeEdge = tuple["AskId", str, str, str]   # 回答待ちの輪の線: (タスク番号, 頼んだ部署の名前, 積まれた部署の名前, 積まれた部署の場所)
-
 
 
 class TurnMark(typing.TypedDict, total=False):

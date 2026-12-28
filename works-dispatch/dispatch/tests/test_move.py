@@ -366,7 +366,7 @@ class Move(MoveWorld):
                     return got
                 self.ports.stop_shells = stop_shells
                 with contextlib.redirect_stdout(io.StringIO()):
-                    why = movestop.stop_talk(config.Config(0, "", (), ()), {"root": self.src}, {"path": self.place}, self.ports)
+                    why = movestop.stop_talk(config.Config(0, "", (), ()), self.src, {"path": self.place}, self.ports)
                 self.assertEqual("4321" in (why or ""), stays)
                 self.assertEqual("session" in self.g.worktree_attrs(self.place), stays)
 

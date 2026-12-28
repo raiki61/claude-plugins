@@ -55,12 +55,6 @@ class AccountPlace(typing.TypedDict):
     config_dir: str | None
 
 
-class NamedPlace(AccountPlace):
-    """設定のフォルダに名前を添えた形（--move が窓口の移る先を渡す。movelaunch._desk_ready）。"""
-
-    name: str
-
-
 class FailNote(typing.TypedDict, total=False):
     """使用率の取り直し（probe-failed-<名前>.json。limits_probe.py）かタブバーの表示（limits_entry.py）の失敗の控え。"""
 

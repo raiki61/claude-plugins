@@ -366,7 +366,7 @@ class FakePorts(wiring.Ports):
         return "/attention:catchup"
 
     def trust(self, account: AccountPlace, source: str, clone: str, others: Iterable[config.Account] = ()) -> str:
-        self.term.writes.append(("trust", dict(account)["name"], source, clone))
+        self.term.writes.append(("trust", os.path.basename(str(account["config_dir"])), source, clone))
         return self.trust_outcome
 
 

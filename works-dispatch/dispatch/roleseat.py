@@ -24,7 +24,6 @@ if typing.TYPE_CHECKING:
     from taskcore.ids import JobId, SessionId
     from collections.abc import Callable, Iterable, Mapping
     import config
-    from delivertypes import BlockedStart
     from porttypes import Payload, Session
 
 
@@ -168,7 +167,7 @@ def _attach_later(blocked: str, job: JobId, cwd: str) -> str | None:
     from nodes import launch
     from ports import term
     try:
-        mark: BlockedStart = json.loads(blocked)
+        mark = json.loads(blocked)
         pane, command = mark["pane"], mark.get("command")
     except (ValueError, TypeError, KeyError) as e:
         return f"確認で止まった起動の印を読めない（{e}）"

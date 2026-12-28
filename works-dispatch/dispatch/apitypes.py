@@ -27,20 +27,6 @@ class TaskBody(typing.TypedDict, total=False):
     id: object
 
 
-class NoteBody(typing.TypedDict, total=False):
-    """足しの要求の本文。値は api_core._note_bad_request が見る。"""
-
-    text: object
-    id: object
-
-
-class SettleBody(typing.TypedDict, total=False):
-    """問いを閉じる要求の本文。値は api_core.Core.settle が見る。"""
-
-    why: object
-    answer: object
-
-
 class AskFields(typing.TypedDict):
     """形を見た後の、足すタスクの中身（同じ要求かの要約値を作る物）。"""
 

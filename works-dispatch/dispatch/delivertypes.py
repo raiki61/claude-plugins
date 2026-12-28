@@ -80,13 +80,6 @@ class CompactJudged(typing.TypedDict):
     why: str | None
 
 
-class BlockedStart(typing.TypedDict):
-    """確認の画面で止まった起動の印（属性 company.blocked-start の JSON。書くのは deptstart.py、読むのは roleseat.py）。"""
-
-    pane: PaneId
-    command: typing.NotRequired[str | None]
-
-
 if typing.TYPE_CHECKING:
     ShellRun = Callable[..., subprocess.CompletedProcess[str]]   # subprocess.run と同じ引数で呼ぶ起動の口
     CompanyOf = Callable[[InboxDir], str | None]                       # 受信箱 → その会社の名前

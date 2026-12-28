@@ -21,7 +21,6 @@ own_unreviewed は、自分の PR（作者か、担当として受けた人が�
 
 from __future__ import annotations
 
-import dataclasses
 import typing
 
 if typing.TYPE_CHECKING:
@@ -54,37 +53,24 @@ def _head_moved(sent_head: str | None, activity: PrActivity) -> bool:
     return bool(sent_head and now and sent_head != now)
 
 
-@dataclasses.dataclass(frozen=True)
-class Sent:
-    """前に送った控え: 時刻 at と、その時の PR の head（どちらも、分からなければ None）。"""
-    at: float | None
-    head: str | None = None
-
-
-@dataclasses.dataclass(frozen=True)
-class Local:
-    """PR の場所に残るローカルの作業: 作業ツリーがきれいか（clean）と、ローカルにしか無い commit か stash が在るか（unpushed）。"""
-    clean: bool
-    unpushed: bool
-
-
-def decide(session: SessionRow, activity: PrActivity | None, sent: Sent, local: Local, named: bool = False) -> FreshWord:
+def decide(session: SessionRow, activity: PrActivity | None, sent: SentRecord, *, clean: bool, unpushed: bool, named: bool = False) -> FreshWord:
     """refresh・busy・dirty・unpushed・no_news のどれか。session は sessions ノードの 1 行、activity は {last_other, head_sha}。
-    sent（Sent）の head が今の PR の head と違えば、時刻に依らず動きとする（quiet_since_sent と同じ見方）。
+    sent は前に送った控えで、その head が今の PR の head と違えば、時刻に依らず動きとする（quiet_since_sent と同じ見方）。
+    clean は PR の場所の作業ツリーがきれいか、unpushed はローカルにしか無い commit か stash が在るか。
     named は --pr で名指した PR。手すきでローカルの作業も無ければ、動きを見ずに refresh（activity は読まない）。"""
     if session.get("status") != "idle":
         return "busy"
-    if not local.clean:
+    if not clean:
         return "dirty"
-    if local.unpushed:
+    if unpushed:
         return "unpushed"
     if named:
         return "refresh"
     assert activity is not None   # 名指しでない PR は、呼ぶ側が動きを必ず読んで渡す
-    if _head_moved(sent.head, activity):
+    if _head_moved(sent["head"], activity):
         return "refresh"
     last = activity.get("last_other")
-    since = max([t for t in (sent.at, session.get("started")) if isinstance(t, (int, float))], default=None)
+    since = max([t for t in (sent["at"], session.get("started")) if isinstance(t, (int, float))], default=None)
     if last is None or (since is not None and last <= since):
         return "no_news"
     return "refresh"

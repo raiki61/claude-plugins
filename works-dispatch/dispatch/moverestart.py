@@ -76,7 +76,7 @@ def restart(command: movelaunch.Command, survey: Survey, target: movestop.Target
         print("\n".join(notes + [f"起動し直さない: {where} の会社の形を読めない（役が無いか、読めない所がある）"]))
         return 0
     roomy, early = _restart_ranked(a, ports, survey, target)
-    if not (early and early["to"] and early["to"] != old) and _mid_talk(target):
+    if not (early and early["to"] and early["to"] != old) and not attrs.rest and (target.head or attrs.fresh != role.FRESH):
         print("\n".join(notes + [f"止めた: {where} は new の部署でなく、区切りの印（--rest）も無い（会話を引き継ぐ部署と窓口は、"
                                  "話の流れを切らないよう、区切りのターンの終わりにだけ起動し直す）。ほかのアカウントへ移す訳も無い"
                                  + (f"（{early['why']}）" if early else "")]))
@@ -93,11 +93,6 @@ def restart(command: movelaunch.Command, survey: Survey, target: movestop.Target
         print("\n".join(notes + [f"{target.kind} {where} をアカウント {chosen} で起動し直す（{look.dry_why(why)}）"]))
         return 0
     return movelaunch.relaunch(command, survey, target, movelaunch.Order(chosen, why, early_why=early["why"] if early else None))
-
-
-def _mid_talk(target: movestop.Target) -> bool:
-    """会話の流れの途中かもしれないか（会話を引き継ぐ部署か窓口で、区切りの印〔--rest〕が無い）。"""
-    return not target.attrs.rest and (target.head or target.attrs.fresh != role.FRESH)
 
 
 def _restart_refused(a: argparse.Namespace, ports: Ports, survey: Survey, target: movestop.Target) -> int | None:

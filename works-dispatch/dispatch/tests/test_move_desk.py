@@ -156,7 +156,7 @@ class MoveDesk(MoveWorld):
         rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
         self.assertEqual(rc, 0, out)
         kinds = [w[:2] for w in self.ports.term.writes if w[0] in ("trust", "prompt")]
-        self.assertEqual(kinds, [("trust", "a2"), ("prompt", self.desk)])
+        self.assertEqual(kinds, [("trust", "c2"), ("prompt", self.desk)])
 
     def test_a_desk_stopped_by_a_confirmation_screen_cancels_it_and_resumes_its_former_talk(self) -> None:
         self.desk_world()

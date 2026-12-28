@@ -202,15 +202,12 @@ class Warm:
         said = self._compact(attrs, state) if self.compact and not self.failed else None
         if said is not None:
             return said[0]
-        if self._spent_enough(state):
+        # この仕事の間はもう送らなくてよいか: 部品の答え（plan）が在ればその答え、無ければ送った本数の上限で決める
+        if self.plan["action"] == "buy" if self.plan else state.sent >= self.conf["limit"]:
             self._stop(attrs, state)
             return None
         judged: WarmExtra = {"compact": self.compact_note} if self.compact_note else {}
         return self._send(attrs, state, self.conf["text"], **judged)
-
-    def _spent_enough(self, state: wakestate.WarmNote) -> bool:
-        """この仕事の間は keepalive をもう送らなくてよいか。部品の答え（plan）が在ればその答え、無ければ送った本数の上限で決める。"""
-        return self.plan["action"] == "buy" if self.plan else state.sent >= self.conf["limit"]
 
     def _stop(self, attrs: deptattrs.Attrs, state: wakestate.WarmNote) -> None:
         """この仕事の間は keepalive をもう送らないと控えに書き、訳をログに残す。"""
@@ -438,7 +435,7 @@ def warm_for(turn: Turn, shape: Shape = Shape(), sight: placeattrs.Sight = place
         return None
     state = wakestate.warm_state(got["inbox"], got["place"], got["session"], tasks + work)
     plan = keepalive_plan(payload, conf, state.spent, sight.now)
-    line = shape.line_of(got, attrs)
+    line = shape.line_of(got["cwd"], attrs)
     ended = not again and not ours(payload, conf)
     if ended:
         _drop_ending(got)

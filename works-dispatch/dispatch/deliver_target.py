@@ -31,10 +31,6 @@ class DeliverError(Exception):
     """宛先・依頼元・受信箱が決まらない。訳を 1 つの文で持つ。"""
 
 
-def _as_is(_company: object, name: str) -> str:
-    return name
-
-
 @dataclasses.dataclass(frozen=True)
 class Book:
     """宛先を引く名簿。宛先の名前がどこを指すかは、開いている会社の並び companies（tree.build の結果）と、頼む側の会社のルート here
@@ -42,7 +38,7 @@ class Book:
     former_names で、前の役の名前で宛てても、前の名前を属性に持つ部署でも、今の役に当たる〕の 3 つで決まる。"""
     companies: Sequence[Company]
     here: str | None
-    current: Current = _as_is
+    current: Current = lambda _company, name: name
 
     def home(self) -> list[Company]:
         """頼む側の会社の並び（開いていなければ空）。"""
