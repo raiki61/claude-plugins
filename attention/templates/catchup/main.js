@@ -1,6 +1,7 @@
 // ページを上から順に組む。並びの訳は、雛形の頭のコメント（読者の仕事から組んだ 3 段）
-const app = document.getElementById("app");
+const app = /** @type {HTMLElement} */ (document.getElementById("app"));
 // セクションを 1 つ組むごとに足す（途中で描けない物が在って止まっても、その上のセクションは残る）
+/** @param {...(() => HTMLElement | null)} makers */
 function show(...makers) {
   for (const make of makers) {
     const section = make();

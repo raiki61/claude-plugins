@@ -35,7 +35,7 @@ import shutil
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from kit import atomic  # 書きかけを残さない書き方
 import pagefile  # ページの置き場・埋める JSON・file 名の字
@@ -50,7 +50,7 @@ from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, VIEW_TYPE,
                          settings_path)
 
 if TYPE_CHECKING:
-    from catchup_pagetypes import IndexEntry, Page
+    from catchup_pagetypes import IndexEntry, Page, PageData, PageFields
 
 # ほかのファイルが読む、部品の名前の出し直し（このファイルが自分で決める名前は書かない）
 __all__ = ["ASSOC_GLOB", "ASSOC_KEY", "AUTO_REFRESH", "EDGE_TEXT_CAP", "VIEW_TYPE", "anchor", "code_cli", "context_excerpt",
@@ -107,10 +107,12 @@ def build_html(template: str, data: Page | None, fields: Json, entry: IndexEntry
     for slot in (DATA_SLOT, INDEX_SLOT, TITLE_SLOT):
         if slot not in template:
             raise ValueError(f"雛形に差し込み口 {slot} がない")
+    # fields は、呼び手が validate_fields で形を確かめた物
+    material: PageData = {"data": data, "fields": cast("PageFields", fields), "code": point_code(data, fields, read)}
     # 3 つを 1 回の走査で差し込む。順に replace すると、先に入れた件名などに後の差し込み口の文字列が
     # 含まれていたとき、そちらに当たって本物の口が空のまま残る
     filled = {TITLE_SLOT: f"<title>{html.escape(title)}</title>", INDEX_SLOT: pagefile.script_json(entry),
-              DATA_SLOT: pagefile.script_json({"data": data, "fields": fields, "code": point_code(data, fields, read)})}
+              DATA_SLOT: pagefile.script_json(material)}
     pattern = re.compile("|".join(re.escape(slot) for slot in filled))
     return pattern.sub(lambda m: filled.pop(m.group(0), m.group(0)), template)
 
@@ -332,7 +334,7 @@ SAMPLE_DATA: Page = {
     "views": [{"id": "all", "name": "PR 全体（1 files）", "text": SAMPLE_DIFF, "url": "", "note": "",
                "files": summary(parse_diff(SAMPLE_DIFF))}],
 }
-SAMPLE_FIELDS: Json = {
+SAMPLE_FIELDS: PageFields = {
     "headline": "自分の指摘に作者が直して返してきた。自分が確かめて返すターン。",
     "where": ["09:41 に、包まれた例外も見てほしいと指摘した", "作者が 15:32 に push し、15:44 に返信した"],
     "turn": ["止めているのは自分の返事だけ"],

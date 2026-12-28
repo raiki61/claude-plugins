@@ -1,0 +1,2 @@
+// /catchup のページの JS の部品の型の検査（回すのはルートの scripts/js-types.sh。訳は tsconfig.base.json の頭）
+{ "extends": "../../../tsconfig.base.json", "include": ["*.js", "*.d.ts"] }

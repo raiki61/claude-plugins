@@ -21,7 +21,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-PARTS = ("catchup_html_page", "catchup_html_settings", "catchup_html_wiring")
+PARTS = ("catchup_html_page", "catchup_html_settings", "catchup_html_shapes", "catchup_html_wiring")
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: Optional[str]) -> unittest.TestSuite:

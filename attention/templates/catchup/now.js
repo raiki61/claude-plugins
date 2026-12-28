@@ -1,17 +1,21 @@
 // ページの頭（件名と状態）・誰のターンの 1 行・「いまのターン」のセクション。
 
 // ── 見出し（GitHub の PR の頭と同じ並び） ──
+/** @type {Record<string, [string, string]>} */
 const STATE = { open: ["Open", ""], draft: ["Draft", "draft"], merged: ["Merged", "merged"], closed: ["Closed", "closed"] };
+/** @type {Record<string, string>} */
 const KIND = { commit: "commit", range: "commit の範囲", local: "ローカルのブランチ" };
 function statePill() {
-  const state = STATE[H.draft && H.state === "open" ? "draft" : H.state];
-  if (!state) return el("span", { class: "state neutral" }, KIND[M.kind] || "会話の話題");
+  const state = STATE[H.draft && H.state === "open" ? "draft" : String(H.state)];
+  if (!state) return el("span", { class: "state neutral" }, KIND[String(M.kind)] || "会話の話題");
   const [name, cls] = state;
   return el("span", { class: "state " + cls }, icon(M.kind === "issue" ? "dot" : "pr"), name);
 }
 // 変えたファイルの数と、増えた行・減った行。GitHub の答え（H）に無ければ、全体の差分から数える
 function changeSize() {
-  const files = allView ? allView.files : [], sum = k => files.reduce((n, f) => n + f[k], 0);
+  const files = allView ? allView.files : [];
+  /** @param {"add" | "del"} k */
+  const sum = k => files.reduce((n, f) => n + f[k], 0);
   return { files: H.files ?? files.length, add: H.additions ?? sum("add"), del: H.deletions ?? sum("del") };
 }
 const refLink = () => H.ref ? el("span", { class: "num" }, H.url ? el("a", { href: H.url, class: "num" }, H.ref) : H.ref) : null;
@@ -40,8 +44,10 @@ function turnStrip() {
 // ── 次にやること ──
 const NEXT_SHOWN = 3;  // カードに出す一手の数。残りは畳む
 // 最初の一手が前回からの commit を名指していれば、指摘のあった file（無ければ先頭の file）の差分へのリンク
+/** @param {string} s */
 function diffLink(s) {
   if (!sinceView || !sinceView.sha || !s.includes(sinceView.sha.slice(0, 7))) return null;
+  /** @param {FileRow} f */
   const answered = f => threads.some(t => t.path === f.path && t.changed);
   const f = sinceView.files.find(answered) || sinceView.files[0];
   return f ? jump(f, "差分へ ↓") : null;
@@ -58,6 +64,7 @@ function nextSteps() {
     rest.length ? el("details", { class: "next-more" }, el("summary", {}, `ほかに ${rest.length} 手`), el("ol", { class: "next rest", start: NEXT_SHOWN + 1 }, rest)) : null];
 }
 // マージを止めているものの短い札。作者だけが担当なら、見出しの作者と同じことなので出さない
+/** @param {string} v */
 const chipText = v => String(v || "").replace(/（[A-Z_ ]+）/g, "").replace(/（うち人が入っているもの \d+ 件）\s*/, "").replace(/。.*$/, "").trim();
 function blockerChips() {
   const rows = (M.status || []).filter(st => !(st.key === "assignees" && st.value === H.author));

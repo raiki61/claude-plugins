@@ -36,7 +36,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_node（取った PR・issue の型と、答えを直す読み）→ ghnode・localgit。上の行の部品の多くが読む（行には略した。どれが読むかは tach.toml）
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
-                catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_fetch・catchup_page が読む
+                catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_events・catchup_fetch・catchup_page が読む
 処理の部品（scripts/lib/。/my-turn の --sync〔my-turn-prep.py〕の役目）
   my_turn_git（git の呼び口と止める例外）→ extcmd・localgit
 処理の部品（scripts/lib/。名前にハイフンの在る入口の本体。理由は下の決まり 1）
@@ -82,6 +82,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
     code（差分の描き方・コードの窓）  graph（箱と線）  points（変えたことの並びと札）  figures（ほかの図の形と、形の名前から描く関数への表 FIGURES）
     about・now・threads・changes・toc（セクション 1 つずつ。要素か null を返す）
     main（上から順にページへ足す）
+  型の検査だけが読む物（ページには入らない）: page-data.d.ts（材料の形。catchup_pagetypes から作る）・parts.d.ts（部品どうしで渡す値の形と、埋め込んだライブラリの口）・tsconfig.json
 VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このファイルを開いて」の依頼のファイルを読んで、
   フォーカスを取らずに開く（描いたページと、attention-open が頼むホームの下のファイルと行）。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
@@ -117,7 +118,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
 6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghnode`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と、名前が `whose_turn_` で始まる部品。写し先は同じリポジトリの `works-dispatch/dispatch/vendor/whose-turn/`。部品はその下の `lib/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
-7. ページの雛形は `templates/<コマンド>.html` に、自分で書くページの JS は `templates/<コマンド>/<役目>.js` に置き（埋め込むライブラリは雛形に残す）、雛形の `/*__PART__ <役目>.js*/` の行で差し込む（描いたページは 1 枚で完結する）。部品は差し込みの並びの順に 1 つの関数の中へ入り、名前を共有する。ページへ足す・聞き耳を立てるなどの順のある手は `main.js` に置き、ほかの部品は、呼ばれて要素を返す関数にする（押した所の札のように、ページに 1 つだけの物の聞き耳は、その物の部品に置く）。DOM に触らない計算は `calc.js` に置く（試験が node で呼ぶ）。`.js` に置くのは、汚れの照合（ルートの `scripts/code-dirt.sh`）が `.html` の中の JS を見ないため。
+7. ページの雛形は `templates/<コマンド>.html` に、自分で書くページの JS は `templates/<コマンド>/<役目>.js` に置き（埋め込むライブラリは雛形に残す）、雛形の `/*__PART__ <役目>.js*/` の行で差し込む（描いたページは 1 枚で完結する）。部品は差し込みの並びの順に 1 つの関数の中へ入り、名前を共有する。ページへ足す・聞き耳を立てるなどの順のある手は `main.js` に置き、ほかの部品は、呼ばれて要素を返す関数にする（押した所の札のように、ページに 1 つだけの物の聞き耳は、その物の部品に置く）。DOM に触らない計算は `calc.js` に置く（試験が node で呼ぶ）。`.js` に置くのは、汚れの照合（ルートの `scripts/code-dirt.sh`）と型の検査が `.html` の中の JS を見ないため。関数の引数の型は JSDoc（`/** @param {…} 名前 */`）で書く（下の「ページの JS の型」）。
 8. 試験はリポジトリのルートの `tests/`（CI とルートの tests/ は点検の部署の受け持ち。点検の部署は、`.claude/company.toml` に定めた、この受け持ちを持つ Claude Code の会話）。attention の名前を動かしたときは、試験の import も、attention の担当が同じ commit で直す（差し替えの当て先のずれは型の検査が止める）。書き方は下の「試験」。
 
 ## 試験
@@ -141,7 +142,18 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - 型に直さない物: VS Code の Machine の設定（`vscode_view`）。中身は持ち主の設定の全部で、鍵は決められない。足す鍵の有る無しだけを、辞書のまま見る。
 
 ページの JS へ渡す JSON は、自分で組んで自分で読み返す物なので、辞書のまま形だけを `catchup_pagetypes` の `TypedDict` に書く（鍵の打ち間違いは同じ型の検査が止める）。`catchup.py --render` は版（`SCHEMA`）を見てから、この型として読む。
-AI が書く JSON（`--render` のフィールドと図）は、形の間違いを全部並べて AI に返すのが役目なので、型に直さず、`catchup_fields`・`catchup_figure` が辞書のまま検査する。
+AI が書く JSON（`--render` のフィールドと図）は、形の間違いを全部並べて AI に返すのが役目なので、型に直さず、`catchup_fields`・`catchup_figure` が辞書のまま検査する。検査を通った後の形は、`catchup_pagetypes` の `PageFields` に書く。検査が受けるフィールドの名前と型の鍵が同じかは、`tests/catchup_html_shapes.py` が見る。
+
+## ページの JS の型
+
+ページの JS は、TypeScript の `checkJs`（JS に JSDoc の注記で型を書き、検査だけをする。https://www.typescriptlang.org/docs/handbook/type-checking-javascript-files.html ）の strict で見る。Python が組む JSON の鍵を替えたのに JS が古い鍵を読む、在り得る null を見落とす、という間違いが、ページを描く前に止まる。回すのはルートの `scripts/js-types.sh`（軽い検査と CI）で、設定の土台はルートの `tsconfig.base.json`。
+
+1. 材料の形は、Python の `catchup_pagetypes`（`PageData`）だけに書く。JS の側の型 `templates/catchup/page-data.d.ts` は、そこから `bash scripts/js-types.sh --write` が作る。手で直さず、Python の型を変えた commit に作り直した物を入れる（作り直し忘れは赤になる）。
+2. 部品どうしで渡す値の形（図の配置・目次など）と、雛形に埋め込んだライブラリの使う口は `templates/catchup/parts.d.ts` に書く。
+3. 必ず在ると分かっている要素（雛形に書いてある id など）は、`/** @type {型} */ (式)` で型を言い切る。その場しのぎの `any`・`@ts-ignore` は書かない。`any` は、入れ子の子を平らにする `el` の中と、押す処理の引数だけに在る。
+4. 別のページの JS を見るときは、その部品のフォルダに、`tsconfig.base.json` を `extends` する `tsconfig.json` を置く（台本は git が追う `*/tsconfig.json` を全部回す）。Python の型から作る物が在れば、`scripts/js-types.sh` の `SHAPES` に 1 行足す。
+
+VS Code の拡張（`vscode-opener/extension.js`）は見ない。Python から渡すページの材料を読まず、見るには VS Code と Node の型の部品が要る。
 
 GitHub に取るフィールドを足すときは、問い（GraphQL）・型のフィールド・読みの 3 つを同じ commit で直す。両方のコマンドが取る物は `ghnode` に、片方だけが取る PR・issue のフィールドはその問いの隣の型に置く（発言・レビュー・スレッド・チェック・出来事のように入れ子の物は、片方だけが取るフィールドも `ghnode` の型に置く）。試験の PR と issue の偽物も、答えの JSON を組んで同じ読みを通し、型を直に組まない（読みの間違いが試験で見えるようにするため）。
 
@@ -436,6 +448,15 @@ GitHub の答えの辞書を、判定と報告の部品までそのまま渡し�
 - 移した物: 試験が中の関数を呼ぶ、名前にハイフンの在る入口 4 本の本体を `whose_turn_cli`・`what_am_i_doing`・`figure_check`・`open_file` へ。入口のファイルとコマンドは同じ。
 - 見つけたずれ: 偽物の引数の名前と、欠けた引数（`resolve_target`・`frames_section`・`page_commit`）、型に直した後も辞書のまま渡していた issue、本体が取らない鍵の在る材料。どれも本体の形に直した。
 - 消した物: 目次の見出しに番号を出す分岐（`toc.js`）。読む鍵 `number` を本体は 1 度も渡しておらず、試験の材料だけが持っていた。見出しはいつも「目次」で、見え方は変わらない。
+
+### ページの JS を型の検査に（2026-12-28、タスク c76d63）
+
+ページの JS の部品 15 本を、`checkJs` の strict に入れた（決まりは上の「ページの JS の型」）。材料の型だけを付けた時は指摘が 521 件で、ほとんどが引数の型の無い所。引数の型も付けると 82 件になり、どれも、必ず在る要素を null と見る所や、型の書き分けの要る所だった。Python の JSON と JS の鍵の食い違い・在り得る null の見落としは 0 件で、振る舞いを変える直しは無い。
+
+- 見つけた食い違いは無くても入れた訳: Python の鍵を 1 つ替える・作り直しを忘れる・JS で鍵を打ち間違える、の 3 つをわざとして、どれも止まるのを確かめた。前は、その所を描く試験が在るときだけ分かった。
+- 実行される字が同じかは、コメントと字の並べ方を落とした前の版と今の版の差を全部読んで確かめた。差は、同じ値になる書き換え（窓と札の要素を手元の名前で持つ、引く鍵を字に直すなど）だけ。
+- 使わなかった既製品: Python の型から TypeScript を直に作る typtyp 0.2.0 と py2ts 0.8.1 は、無いことの有る鍵（`total=False`）を必ず在る鍵にして出した。pydantic と json-schema-to-typescript を続けて使うと、鍵の有る無しも、図の形ごとの型の和も残る。
+- 移した物: 出来事の種別 `Cat` を `catchup_events` から `catchup_pagetypes` へ（型だけのファイルが、ほかの部品を読まずに全部の形を持つようにするため）。
 
 ### 浅い関数を戻した（2026-12-28、タスク c76d63）
 

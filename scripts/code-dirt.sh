@@ -43,12 +43,7 @@ pinned_tool ruff ruff 'ruff %s' || exit $?
 ruff=("${PINNED[@]}")
 pinned_tool vulture vulture 'vulture %s' || exit $?
 vulture=("${PINNED[@]}")
-for package in "$JSCPD" "$ESLINT"; do
-    if ! command -v npx >/dev/null 2>&1 || ! npx -y "$package" --version >/dev/null 2>&1; then
-        echo "code-dirt.sh: $package を用意できない（npx が無いか、npm から取れないか、Node が古い。新しい Node を入れる）"
-        exit 3
-    fi
-done
+pinned_npx "$JSCPD" && pinned_npx "$ESLINT" || exit $?
 # 試験でない Python（.py と、拡張子の無い sh と Python の両方が読む入口）のパスを NUL で区切って出す
 python_bodies() {
     git ls-files -z -- '*.py' ':(glob,exclude)**/tests/**' ':(glob,exclude)**/test/**' ':(glob,exclude)**/test_*.py' \

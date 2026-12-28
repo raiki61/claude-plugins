@@ -92,7 +92,7 @@ def test_ci_runs_shellcheck(ci: Flow) -> None:
 
 
 @pytest.mark.parametrize("name, tools", [
-    ("actionlint", "actionlint-py"), ("tach", "tach"), ("zizmor", "zizmor"), ("typecheck", "mypy"), ("code-dirt", "ruff vulture")])
+    ("actionlint", "actionlint-py"), ("tach", "tach"), ("zizmor", "zizmor"), ("typecheck", "mypy"), ("js-types", "pydantic"), ("code-dirt", "ruff vulture")])
 def test_ci_runs_the_static_checks(ci: Flow, name: str, tools: str) -> None:
     """段が消えると、その検査をするのは、同じ版のツールが在る機械の軽い検査だけになる"""
     assert re.fullmatch(PIP + r"%s\nbash scripts/%s\.sh\n?" % (tools, name), ci.step(name)["run"])

@@ -7,6 +7,7 @@
 #   %s にツールの版が入る。選び方: PATH のコマンドが同じ版ならそれ、無ければ uvx で同じ版を取る（初回だけ PyPI から取り、後は uv の cache）。
 #   返す値: 0 は用意できた、1 は版の行が無い、3 は用意できない（uv が無い・PyPI に届かない）。訳は呼んだ台本の名前を付けて出す。
 #   3 を赤にするか見送りにするかは呼ぶ側が決める。
+# - pinned_npx <パッケージ@版>: npm のツールを npx で起動できるか。取れなければ訳を出して 3 を返す（版は、使う台本が持つ）。
 # 版を比べるときは CR を落とす（Windows の CI で CRLF の出力に当たっても同じ版と読む）。
 
 pin() {
@@ -34,5 +35,11 @@ pinned_tool() {
     PINNED=(uvx --from "$package==$version" "$command")
     command -v uvx >/dev/null 2>&1 && _says "$want" "${PINNED[@]}" && return 0
     echo "$(basename "$0"): 版 $tool_version の $command を用意できない（PATH に同じ版が無く、uvx でも取れない。uv を入れるか、pip install $package==$version）"
+    return 3
+}
+
+pinned_npx() {
+    command -v npx >/dev/null 2>&1 && npx -y "$1" --help >/dev/null 2>&1 && return 0
+    echo "$(basename "$0"): $1 を用意できない（npx が無いか、npm から取れないか、Node が古い。新しい Node を入れる）"
     return 3
 }

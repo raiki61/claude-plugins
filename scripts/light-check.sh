@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 15 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 16 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
 # 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・部署に足す役の文の字数・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
-# actionlint・型の検査の mypy・モジュールの依存の向きの Tach・毎回走る入口が読むモジュールの数の線）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
+# actionlint・型の検査の mypy・ページの JS の型の検査の tsc・モジュールの依存の向きの Tach・毎回走る入口が読むモジュールの数の線）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
 # main への push の前のフック（.githooks/pre-push）。--land を通さない急ぎの直接の push でも、フックがこれを回し、落ちれば push を止める
@@ -11,8 +11,8 @@
 # 回し直さない（--land はゲートで回した後に同じ commit を push するので、二度回さない）。
 # 止めない道: --no-verify の push と GitHub の画面での変更。サーバの側（GitHub の ruleset の必須の status check）で止めると、
 # --land も main へ入れる前に CI を待つことになり、「--land は CI を待たない」決め（持ち主 2026-10-16。ルートの CLAUDE.md の「判断の線」）とぶつかる。
-# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と mypy と Tach のほかの 9 つを回し〔works-dispatch の決まりのチェックは
-# その試験 test_rules の中で、役の文の字数は test_role_size の中で〕、actionlint と mypy と Tach とコードの汚れの照合は test.yml の段が回す）が見つける。
+# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と mypy と tsc と Tach のほかの 9 つを回し〔works-dispatch の決まりのチェックは
+# その試験 test_rules の中で、役の文の字数は test_role_size の中で〕、actionlint と mypy と tsc と Tach とコードの汚れの照合は test.yml の段が回す）が見つける。
 # core.hooksPath がどの設定（clone・global など）にも無ければ、この clone に .githooks を書く（clone ごとの入れ忘れを、--land のゲートで塞ぐ。worktree は設定を共有する）。
 # clone の設定の値が、このリポジトリのどれかの作業ツリーの .githooks を指す別の書き方（絶対パスなど）なら、.githooks に書き戻して続ける。Claude Code は
 # サブエージェントの作業場（Agent の isolation: "worktree"）を切るときに、相対の値を代表の clone の絶対パスに書き換える（2026-12-08 に 2 回。
@@ -99,6 +99,9 @@ optional actionlint 指摘を出した
 optional zizmor 指摘を出した
 # 型の検査 mypy（CI と同じ版。見るファイルはプラグインごとの mypy.ini、訳と版の選び方は scripts/typecheck.sh の頭）。用意できない機械では見送る
 optional typecheck 指摘を出した
+# ページの JS の型の検査（TypeScript の checkJs）と、Python の型から作る *.d.ts の作り直し忘れ（CI と同じ版。訳は scripts/js-types.sh の頭）。約 3 秒。
+# 用意できない機械では見送る
+optional js-types 指摘を出した
 # 1 行目が feat か fix の commit に本文が在るか（gitlint の B6。設定と訳はルートの .gitlint と scripts/commit-body.sh の頭）。決まりを文で頼むだけでは
 # 3 割の commit にしか届かなかった（2026-12-20 の測り。docs/reform/ledger.md のタスク 8d1492）。用意できない機械では見送る（CI では回さない）
 optional commit-body "本文の無い feat・fix の commit を出した" ""

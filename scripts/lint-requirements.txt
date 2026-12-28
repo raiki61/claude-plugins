@@ -11,3 +11,4 @@ zizmor==1.20.0
 vulture==2.16
 gitlint-core==0.19.1
 mypy==2.5.0
+pydantic==2.14.4

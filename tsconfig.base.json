@@ -1,0 +1,19 @@
+// ページの JS の型の検査 tsc（TypeScript の checkJs。https://www.typescriptlang.org/docs/handbook/type-checking-javascript-files.html ）の設定の土台。
+// JS は JS のまま、JSDoc の注記（/** @param {…} */）で型を書き、検査だけを足す。回すのは scripts/js-types.sh（軽い検査と CI）で、版もそこ。
+// 見る JS は、名前を共有する 1 枚のページの部品のフォルダごとに tsconfig.json を置いて決める（"extends" にこのファイルを書く。例は
+// attention/templates/catchup/tsconfig.json）。分けるのは、別のページの部品が同じ名前（show など）を持てるようにするため。
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    // 部品は 1 つのスクリプトへ差し込まれ、import も export も無い。どのファイルも名前を共有するスクリプトとして読む
+    "module": "preserve",
+    "moduleDetection": "legacy",
+    // 手元に入っている @types を拾わない（機械ごとに答えが変わるため）
+    "types": []
+  }
+}

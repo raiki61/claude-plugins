@@ -1,5 +1,6 @@
 // 「この PR がすること」のセクション: ひとこと → 図と変えたこと → 語と説明。
 
+/** @type {Record<string, string>} */
 const ABOUT = { pr: "この PR がすること", issue: "この issue の中身", commit: "この commit がすること", range: "この範囲がすること", local: "このブランチでしていること" };
 // 図は、描く所（figSlots の 1 つずつ）をページに置いてから、その実の幅を測って描く。幅で形を決める図（BY_WIDTH。graph の
 // 向き・前後の並べ方・倍率）は、幅が変わったら（窓の幅を変えた・目次を開け閉めした・VS Code で横に分けた）描き直す。
@@ -10,16 +11,19 @@ const BY_WIDTH = new Set(["graph"]);
 const figSlots = FIGS.map(() => el("div", { class: "fig-slot" }));
 // 図を 1 枚描く。描く途中で例外が出たら、その図の枠に描けなかったことを書いて返す（ほかの図と下のセクションは続けて描く）。
 // 例外は握りつぶさず、受け止めていない例外と同じ所（ブラウザのコンソール）へ出す
+/** @param {Figure} f @param {number} room */
 function drawFigure(f, room) {
   try {
-    return FIGURES[f.kind](f, room);
+    return /** @type {(F: Figure, room: number) => HTMLElement} */ (FIGURES[f.kind])(f, room);
   } catch (e) {
     reportError(e);
     return figure(f, "図", el("p", { class: "note" }, "この図は描けなかった（訳はブラウザのコンソールに出ている）。"));
   }
 }
+/** @param {Figure} f @param {HTMLElement} slot */
 function mountFigure(f, slot) {
   if (!FIGURES[f.kind]) return;
+  /** @type {number | null} */
   let drawnAt = null;
   const paint = () => {
     const room = Math.max(240, slot.clientWidth - FIG_INSET);
@@ -52,7 +56,7 @@ function explainWithTerms() {
 }
 function aboutSection() {
   if (!A.lead && !explain.length && !FIGS.length && !A.points) return null;
-  const sec = section("about", ABOUT[M.kind] || "この話題", null,
+  const sec = section("about", ABOUT[String(M.kind)] || "この話題", null,
     A.lead ? el("p", { class: "lead" }, rich(A.lead)) : null, figuresWithKey(), explainWithTerms());
   sec.classList.add("about");
   return sec;

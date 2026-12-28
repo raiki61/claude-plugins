@@ -11,7 +11,7 @@ import dataclasses
 import datetime as dt
 import re
 from collections.abc import Sequence
-from typing import Final, Literal, NamedTuple, Optional, Union
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, Optional, Union
 
 from ghtext import is_bot, mentioned
 import ghnode
@@ -19,8 +19,10 @@ import people
 from kit.localgit import Oid
 from catchup_node import Commit, Email, Node, PullRequest
 
-# 出来事の種別。spoken だけが「発言」で、依頼を探す範囲の切れ目になる。push は痕跡だが返事ではない
-Cat = Literal["spoken", "push", "event"]
+if TYPE_CHECKING:
+    from catchup_pagetypes import Cat
+
+# 出来事の種別（Cat。形は catchup_pagetypes）。spoken だけが「発言」で、依頼を探す範囲の切れ目になる。push は痕跡だが返事ではない
 SPOKEN: Final = "spoken"
 PUSH: Final = "push"
 EVENT: Final = "event"

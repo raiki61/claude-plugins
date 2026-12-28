@@ -175,7 +175,7 @@ depends_on = ["catchup_code", "catchup_diff", "catchup_node", "catchup_pagetypes
 
 [[modules]]
 path = "catchup_events"
-depends_on = ["catchup_node", "ghnode", "ghtext", "kit.localgit", "people"]
+depends_on = ["catchup_node", "catchup_pagetypes", "ghnode", "ghtext", "kit.localgit", "people"]
 
 [[modules]]
 path = "catchup_judge"
