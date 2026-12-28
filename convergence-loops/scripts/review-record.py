@@ -12,12 +12,7 @@
 R1 で、ここではない。記録に載らない懸念の有無も今も人が見る。
 
 使い方:
-    python3 review-record.py [--json] <記録のディレクトリ>
-
-`--json` を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口）:
-`{"exit": <終了コード>, "stop": <止める訳のキー か null>, "text": <付けないときに出す人向けの文>}`。
-stop は review_report.py の print_blockers が返すキー（"premise_escalate"・"round_limit"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
-行き先が黙って変わる（docs/standards/machine-readable-values.md の決まり 1）。終了コードと stderr は付けないときと同じ。
+    python3 review-record.py <記録のディレクトリ>
 
 **入口はこれ 1 つ。** 以前はファイル 1〜2 個を渡す入口も在ったが、隣り合う 1 ラウンドしか
 見ないので、**1 ラウンド書かずに飛ばすだけで defer 台帳と過去の [block] の縛りが外れた**。手順書は
@@ -52,9 +47,8 @@ judge が、その周の材料と独立再導出（台帳を見ずに同じ欠�
 2 ラウンドの比較を要するので、初回が 0 になることはない。初回に阻害が無ければ、2
 ラウンド目で連続 2 ラウンドが成立する）。
 
-**暴走ガード**: 今ラウンドの番号が上限（review_rules.RUNAWAY_ROUNDS）以上で収束していなければ、止める合図を出す（`--json` の
-stop は "round_limit"）。上限を越えた周の記録は不正（2）にせず、阻害要因の有無で 0 / 1 を返したうえで越えたことを知らせる
-（訳は RUNAWAY_ROUNDS の注記）。
+**暴走ガード**: 今ラウンドの番号が上限（review_rules.RUNAWAY_ROUNDS）以上で収束していなければ、止める合図を出す。
+上限を越えた周の記録は不正（2）にせず、阻害要因の有無で 0 / 1 を返したうえで越えたことを知らせる（訳は RUNAWAY_ROUNDS の注記）。
 
 終了コード:
     0  阻害要因なし——今ラウンドにも前ラウンドにも無い（連続 2 ラウンド。収束の宣言ではない）
@@ -89,7 +83,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from cli_base import utf8_output  # noqa: E402
 from record_common import fail, run  # noqa: E402
-from record_types import RecordDir, StopKey  # noqa: E402
+from record_types import RecordDir  # noqa: E402
 
 # 出力を UTF-8 にするのは部品の import より前——部品は import の時に表を組み、壊れていれば日本語の診断を出して 2 で落ちる。
 # 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は cli_base.utf8_output）
@@ -104,8 +98,8 @@ from review_checks import load_dir  # noqa: E402
 from review_report import over_limit, print_blockers, print_context, print_gone_keys, print_open_questions  # noqa: E402
 
 
-def review(args: list[str]) -> tuple[int, StopKey | None]:
-    """記録のディレクトリを検べて人向けの文を出し、終了コード（0 か 1）と、ここで止めて人に聞く訳のキー（無ければ None）を返す。記録の不正（2）は fail がその場で終わらせる"""
+def review(args: list[str]) -> int:
+    """記録のディレクトリを検べて人向けの文を出し、終了コード（0 か 1）を返す。記録の不正（2）は fail がその場で終わらせる"""
     where = _record_dir(args)
     rounds = load_dir(where)
     rec = rounds[-1]
@@ -118,7 +112,8 @@ def review(args: list[str]) -> tuple[int, StopKey | None]:
     print_gone_keys(rec, prev, ledger, prev_blocks)
     accounting = round_accounting(prev)
     blocked = bool(found or accounting)
-    stop = print_blockers(found, accounting, rec, where) if blocked else None
+    if blocked:
+        print_blockers(found, accounting, rec, where)
     print_open_questions(rec)
     if not blocked:
         print(
@@ -126,7 +121,7 @@ def review(args: list[str]) -> tuple[int, StopKey | None]:
             "**これは収束の宣言ではない**——記録に載らない懸念の有無と、持ち越しが古すぎないかは人が見ろ。"
             + over_limit(rec)
         )
-    return int(blocked), stop
+    return int(blocked)
 
 
 def _record_dir(args: list[str]) -> RecordDir:
@@ -142,29 +137,5 @@ def _record_dir(args: list[str]) -> RecordDir:
     return RecordDir(args[0])
 
 
-def review_as_json(args: list[str]) -> int | str | None:
-    """--json の口。人向けの文は捕まえて text に入れ、止める訳はキーで stop に入れて、終了コードを返す。exit 2（記録が不正）でも、
-    それまでに出した文を落とさない（落とす前に診断を出し切る review の約束を、JSON の口でも保つ）"""
-    import contextlib   # この口だけが使う（cli_base.py の頭と同じ訳）
-    import io
-    import json
-    buf = io.StringIO()
-    code: int | str | None
-    stop: StopKey | None = None
-    try:
-        with contextlib.redirect_stdout(buf):
-            code, stop = run(review, args)
-    except SystemExit as e:   # fail が 2 で終わらせた
-        code = e.code
-    print(json.dumps({"exit": code, "stop": stop, "text": buf.getvalue()}, ensure_ascii=False))
-    return code
-
-
-def main(argv: list[str]) -> int | str | None:
-    if argv[:1] == ["--json"]:
-        return review_as_json(argv[1:])
-    return run(review, argv)[0]   # **終了コードの契約を担保する例外境界**は record_common.run
-
-
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(run(review, sys.argv[1:]))   # **終了コードの契約を担保する例外境界**は record_common.run

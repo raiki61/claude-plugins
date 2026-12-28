@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """review-record.py の出力: 判断の材料（推移・持ち越し・問いの台帳）と阻害要因を並べ、人に聞く時かを言う。
 
-review の部品のうち、印字するのはこのモジュールだけ（入口は結びの文・使い方・--json の JSON を出す）。阻害要因の数え方は review_blockers.py、周をまたぐ推移の行は review_history.py が持つ。
+review の部品のうち、印字するのはこのモジュールだけ（入口は結びの文と使い方を出す）。阻害要因の数え方は review_blockers.py、周をまたぐ推移の行は review_history.py が持つ。
 記録の不正（2）に倒すのは review_checks.py（1 周の形）と review_across.py（周をまたぐ突合）。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
 import typing
@@ -9,7 +9,7 @@ from collections.abc import Sequence, Set
 
 from cli_base import print_list
 from record_common import BLOCKERS_SHOWN
-from record_types import Prose, Question, RecordDir, Round, StopKey, UnitKey
+from record_types import Prose, Question, RecordDir, Round, UnitKey
 from review_blockers import Blocker
 from review_history import carry_summary, history, scalar_changes
 from review_rules import ASKING, QUESTION_STATUS_LABEL, RUNAWAY_ROUNDS, Ledger
@@ -32,8 +32,8 @@ def bullet(s: str) -> str:
     return "  - " + "\n    ".join(s.splitlines() or [""])
 
 
-def print_blockers(found: Sequence[Blocker], accounting: Sequence[str], rec: Round, where: RecordDir) -> StopKey | None:
-    """収束を妨げるもの（在るときだけ呼ぶ）を並べ、人に聞く時かを言う。ここで止めて人に聞く訳のキーを返す（None なら、止めずに直し続ける）。
+def print_blockers(found: Sequence[Blocker], accounting: Sequence[str], rec: Round, where: RecordDir) -> None:
+    """収束を妨げるもの（在るときだけ呼ぶ）を並べ、人に聞く時かを言う。
 
     並べるのは BLOCKERS_SHOWN 件まで（docs/standards/agent-output.md の決まり 1・2）。件数の見出しと、下の
     「聞く時」の数えは全件で行う——絞るのは会話に出す量だけで、判定は変えない"""
@@ -41,12 +41,10 @@ def print_blockers(found: Sequence[Blocker], accounting: Sequence[str], rec: Rou
     _print_found(found, where)
     for msg in accounting:
         print(bullet(msg))
-    stop, line = _next_step(found, rec)
     # 上限を越えた知らせは、止める訳を 1 つ選ぶ関数の外で出す——前提不成立が先に選ばれた周でも落とさない
-    for told in (line, over_limit(rec)):
+    for told in (_next_step(found, rec), over_limit(rec)):
         if told:
             print(told)
-    return stop
 
 
 def _print_found(found: Sequence[Blocker], where: RecordDir) -> None:
@@ -63,29 +61,28 @@ def _print_found(found: Sequence[Blocker], where: RecordDir) -> None:
                      "出した分を直して打ち直すと次が出る）"))
 
 
-def _next_step(found: Sequence[Blocker], rec: Round) -> tuple[StopKey | None, str]:
-    """止めて人に聞く訳のキー（止めないなら None）と、次にすることを言う 1 行（言うことが無ければ空）（print_blockers の一部）。
+def _next_step(found: Sequence[Blocker], rec: Round) -> str:
+    """止めて人に聞く時か、次にすることを言う 1 行（言うことが無ければ空）（print_blockers の一部）。
 
     止める訳が重なったら、前提不成立の確定・暴走ガード・答え無しに進める仕事が尽きた、の順に 1 つを選ぶ（前提不成立は残る仕事が
-    全部その答えに従属するので先に聞く。暴走ガードの周は帰属しない仕事が残っていても止めるので、「先に直せ」を出さない）。
-    プログラムはキー（--json の stop）を読み、文を読まない——文言はここで自由に直してよい"""
+    全部その答えに従属するので先に聞く。暴走ガードの周は帰属しない仕事が残っていても止めるので、「先に直せ」を出さない）"""
     # 人に聞く時。**writer が数えるな**——聞くのが早すぎると、次の周の目が解けた問いで
     # 人を止める。遅すぎることは無い（帰属しない阻害が 0 になった瞬間に出る）。
     if any(q["kind"] == "premise" and q["status"] == "escalate" for q in rec["questions"]):
         # 「再審で」と書くな——この短絡は持ち越しを条件にしないので、問いが立った
         # その周にも発火する（手順書がそう設計している。premise だけの例外）。同じ出力に
         # 「今ラウンドに立った問い——再審は次の周」と並ぶと、読み手には矛盾にしか見えない。
-        return "premise_escalate", "前提不成立が確定（escalate）——残る仕事は全てその答えに従属する。ここで止めて聞け（最終報告の冒頭）。"
+        return "前提不成立が確定（escalate）——残る仕事は全てその答えに従属する。ここで止めて聞け（最終報告の冒頭）。"
     if rec["round"] >= RUNAWAY_ROUNDS:
-        return "round_limit", (f"暴走ガード（総ラウンドの上限）に達した（round {rec['round']}・上限 {RUNAWAY_ROUNDS}）——収束せずとして止め、"
-                               "台帳の held / escalate をまとめて聞け（最終報告の冒頭）。")
+        return (f"暴走ガード（総ラウンドの上限）に達した（round {rec['round']}・上限 {RUNAWAY_ROUNDS}）——収束せずとして止め、"
+                "台帳の held / escalate をまとめて聞け（最終報告の冒頭）。")
     waiting = sum(b.waiting for b in found)
     if not waiting:
-        return None, ""
+        return ""
     if waiting == len(found):
-        return "work_exhausted", (f"残る阻害要因は保留の問いに帰属するものだけ（{waiting} 件）——"
-                                  "答え無しに進める仕事は無い。ここで止めて聞け（最終報告の冒頭）。")
-    return None, f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——帰属しない {len(found) - waiting} 件を先に直せ（聞くのはまだ）。"
+        return (f"残る阻害要因は保留の問いに帰属するものだけ（{waiting} 件）——"
+                "答え無しに進める仕事は無い。ここで止めて聞け（最終報告の冒頭）。")
+    return f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——帰属しない {len(found) - waiting} 件を先に直せ（聞くのはまだ）。"
 
 
 def over_limit(rec: Round) -> str:

@@ -108,10 +108,6 @@ class Round(typing.TypedDict):
     scalars: typing.NotRequired[Mapping[str, float]]
 
 
-# review-record.py の --json の stop（止める訳のキー）
-StopKey = typing.Literal["premise_escalate", "round_limit", "work_exhausted"]
-
-
 # ---- 発行できるかを見る記録（doctor と research）が同じ形で持つ物 ----
 
 Thickness = typing.Literal["light", "standard", "heavy"]   # 薄い順。record_publish.THICKNESS がこの順を読む

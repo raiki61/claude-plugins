@@ -2,12 +2,11 @@
 """comment-ratio.sh の中身: 差分の追加行に占める注釈（コメント・docstring）の行数と比率を数える。
 
 引数・出力・終了の値の契約は comment-ratio.sh の頭が正本。comment-ratio.sh が run-python.sh を通して
-`comment_ratio.py <BASE の SHA> <比較先の ref か空> <1 か 0（--json の有無）>` の形で起動する。手順書から直に打たない。
+`comment_ratio.py <BASE の SHA> <比較先の ref か空>` の形で起動する。手順書から直に打たない。
 以前は comment-ratio.sh の中のヒアドキュメントに埋め込んでいた（2026-12-08 に分けた。理由は docs/structure.md）。
 """
 import dataclasses
 import io
-import json
 import pathlib
 import re
 import sys
@@ -160,8 +159,11 @@ def measure(base: Base, ref: Ref | None) -> Measurement:
     return Measurement(total, annotated, unmeasured)
 
 
-def print_text(m: Measurement) -> None:
-    """人と手順書の writer が読む形"""
+def main(base: Base, ref: Ref | None) -> None:
+    try:
+        m = measure(base, ref)
+    except InputError as e:
+        fail(e)
     if m.added == 0:
         print(f"対象言語（{' '.join(EXTS)}）のファイルに追加行なし")
     else:
@@ -173,17 +175,6 @@ def print_text(m: Measurement) -> None:
         print("未計測（未追跡・差分に載っていない）: " + " ".join(m.unmeasured))
 
 
-def main(base: Base, ref: Ref | None, as_json: bool) -> None:
-    try:
-        m = measure(base, ref)
-    except InputError as e:
-        fail(e)
-    if as_json:
-        print(json.dumps({"scalars": m.scalars(), "unmeasured": m.unmeasured}, ensure_ascii=False))
-    else:
-        print_text(m)
-
-
 def fail(msg: object) -> typing.NoReturn:
     """計測不成立で止まる。名前を `record_common.py` の `fail()`（review-record.py も使う）と揃えてあるのは、同じ契約の
     実装名が 2 つあると片方を読んだ者がもう片方を grep で見つけられないため。
@@ -193,10 +184,10 @@ def fail(msg: object) -> typing.NoReturn:
 
 
 if __name__ == "__main__":
-    base, target, as_json = Base(sys.argv[1]), Ref(sys.argv[2]) if sys.argv[2] else None, sys.argv[3] == "1"
+    base, target = Base(sys.argv[1]), Ref(sys.argv[2]) if sys.argv[2] else None
     # **終了コードの契約を担保するのはここ 1 箇所**（`record_common.run` と同じ構造。理由は
     # comment-ratio.sh の頭の終了コードのセクション）。
     try:
-        main(base, target, as_json)
+        main(base, target)
     except Exception as e:
         fail(f"想定外の例外（{type(e).__name__}）: {e}")

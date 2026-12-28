@@ -277,9 +277,6 @@ expect_output 0 "追加行 4 / 注釈 3 (75%)" "Python と C 系の注釈を数�
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' '$BASE'"
 expect_output 0 "scalars: added_lines=4 comment_lines=3 comment_ratio_pct=75" "規模の数値を名前つきで出す（写す側が名付けない）" \
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' '$BASE'"
-expect_output 0 '{"scalars": {"added_lines": 4, "comment_lines": 3, "comment_ratio_pct": 75}, "unmeasured": []}' \
-    "--json はプログラムが読む JSON の 1 個だけを出す" \
-    bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' --json '$BASE'"
 
 # 対象言語の追加行が無い正常系。**$ROOT でなく使い捨てリポジトリで測る**——$ROOT だと
 # 開発中の未コミット変更の有無で結果が変わり、検査が環境依存になる。

@@ -33,5 +33,5 @@ modules = 1
 
 [[entry]]
 name = "注釈の比率の測り（変更の無い 2 点）"
-run = ["scripts/comment_ratio.py", "HEAD", "HEAD", "0"]
+run = ["scripts/comment_ratio.py", "HEAD", "HEAD"]
 modules = 1

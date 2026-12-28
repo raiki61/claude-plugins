@@ -50,13 +50,13 @@ cli_base.py                      → （なし）
 - `record_types.py`（下回り）: 検証器が読む記録の形。型（記録の TypedDict・状態や判定の語の Literal・識別子とパスの NewType）だけを持ち、値を作る所も確かめる所も持たない。使い方は下の「記録の読み方と型」
 - `record_common.py`（下回り。ライブラリの元）: 3 本の検証器（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。公開の名前は `__all__` に在る——終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る `run` と `fail`・記録を読む `load`・列の書き忘れと、行の無い語を import の時に落とす表の組み立て `table_rows` と `require_words`・値の形を確かめる `require_*`（フィールドの名前を受け取る物は、無いときと中身が誤りのときを別の診断にする）。import するのは `cli_base.py` と `record_types.py` だけ
 - `record_publish.py`（下回り）: `doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）の記録が同じ形で持つ項目の検査と、入口の本体 `publish_main`。`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末
-- `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`review` は関数を順に呼び、終了コードと、止めて人に聞く訳のキー〔止めないなら None〕を返す）
+- `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼ぶ。判定の中身は持たない（`review` は関数を順に呼び、終了コードを返す）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
   - `review_checks.py`: 記録の不正（2）に倒す検査のうち、1 周の記録だけで決まる物。ディレクトリの読み込み・1 周の形（素材・R1〜R4・units・問いの台帳）
   - `review_across.py`: 記録の不正（2）に倒す検査のうち、前の周の記録が要る物。周をまたぐ突合（持ち越しの連鎖・defer 台帳・問いの台帳の連続性・出どころの実在）・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ
   - `review_blockers.py`: 検査を通った記録から、阻害要因（1）と、その帰属（その阻害要因が、前の周から持ち越した未決の問いの答え待ちか）・連続 2 ラウンドの会計を数えて返す。印字しない
   - `review_history.py`: 全周の記録から、キー・問い・件数・scalar（周ごとの規模の数値。追加行の数など）の推移と、持ち越しの一覧の行を組んで返す。印字しない
-  - `review_report.py`: 上の 2 つ（`review_blockers.py`・`review_history.py`）が返した物を並べて出し、人に聞く時かを言う。止める訳のキーは戻り値で入口に返す
+  - `review_report.py`: 上の 2 つ（`review_blockers.py`・`review_history.py`）が返した物を並べて出し、人に聞く時かを言う
 - `research-record.py`・`doctor-record.py`（入口）: review 以外のループ（research・doctor）の検証器。1 本の中に、表・`validate`（記録の形）・`blockers`（阻害要因）・`main` を、この順に持つ。`validate` はフィールドごとの検査（`_check_<フィールド>`）を呼ぶ順だけを持つ
 - `dep-names.py`（入口）: 手順書が名前で呼ぶ、別プラグイン pr-review-toolkit のエージェントとコマンドが、そのプラグインに今も在るかの照合
 - `comment-ratio.sh`（入口）: 差分の追加行に占める注釈の行数と比率（review-loop の手順書の P4 段が使う scalar。周ごとの規模の数値）を測る。引数を見て Python を選び、`comment_ratio.py` を起動するだけ。引数・出力・終了の値の契約はこのファイルの頭が正本
@@ -86,7 +86,7 @@ cli_base.py                      → （なし）
 
 手順書は検証器を周のたびに打つので、起動で読む物は、その回に使う物だけにする。
 
-- 1 つの関数だけが使う重い標準ライブラリは、その関数の中で import する（`cli_base.py` の subprocess・json・tempfile・traceback、`review-record.py` の `--json` の口だけが使う contextlib・io・json）。引く先を確かめる: `python3 -X importtime <台本> <引数>`
+- 1 つの関数だけが使う重い標準ライブラリは、その関数の中で import する（`cli_base.py` の subprocess・json・tempfile・traceback）。引く先を確かめる: `python3 -X importtime <台本> <引数>`
 - 入口が読む自前のモジュールの数は、`import-lines.toml` に書いた数と同じでなければ、リポジトリの `scripts/import-lines.py` が軽い検査と CI で赤にする（減ったときも赤。訳はその台本の頭）。部品を足して数が増えたら、どの回にも要る物かを見てから数を上げる。標準ライブラリの数は、Python の版で変わるので見ない
 
 ## 小さな型と関数を作る線
@@ -160,3 +160,9 @@ cli_base.py                      → （なし）
 - 戻した型: `comment_ratio.py` の `Comparison`（比べる 2 点。測る関数の引数にした）・`review_report.py` の `Blocked` と `_Stop`（終了コードと止める訳のキーを、`--json` が出す形のまま返す）・`review_rules.py` の `Deferred`（台帳は、確定した周と理由を言う句を持つ。読むのは診断の文だけだった）
 - `reopened_without_evidence`・`dropped_questions`・`stuck_unlisted` は、違反の文の一覧を返し、呼ぶ側が 1 件目で落としていた。一覧の形は、2026-12-06 に消した graphloops が判定の受け付けで同じ規則を当てるための物だったので、その場で落とす形にした
 - 振る舞い（どの検査が先に落ちるかの順・診断の文・終了の値）は変えていない
+
+## JSON の出力を消した経緯（2026-12-28、works-dispatch のタスク 576135）
+
+- `review-record.py` と `comment-ratio.sh` の `--json`（プログラムが読む JSON の出力）を消した。読んでいたのは 2026-12-06 に消した graphloops だけで、手順書はどちらにも付けていない
+- 一緒に、`--json` だけが使っていた物を消した: 止めて人に聞く訳のキーの型 `StopKey` と、それを `review_report.py` から入口まで返す戻り値
+- 付けないときの出力と終了の値は変えていない。`--json` を付けて打つと、どちらも 2 で終わる

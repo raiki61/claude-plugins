@@ -2,11 +2,12 @@
 
 1 行が、ルートの台本の review-record.py のセクション（2026-12-09 に消した）の ok 行 1 件に当たる。フィールド:
 - id: pytest の id（行の並べ順に依らない名前。同じ記録を複数の行が読むときは、何を見るかの接尾辞を付ける）
-- args: 検証器に渡す引数。`--json` は旗としてそのまま渡す。素の名前は壊した記録の置き場（broken_records.write_all の置き場。work の fixture が渡す）の下、repo: で始まる物はリポジトリのルートの下
+- args: 検証器に渡す引数。素の名前は壊した記録の置き場（broken_records.write_all の置き場。work の fixture が渡す）の下、repo: で始まる物はリポジトリのルートの下
 - exit: 期待する終了コード（0 = 阻害なし / 1 = 阻害あり / 2 = 記録が不正）
-- want: 出力に在るべき文言（ANY は終了コードだけを見る）。exit 2 は標準エラー、0 と 1 は標準出力に在ることを求める（`--json` は exit 2 でも標準出力）
+- want: 出力に在るべき文言（ANY は終了コードだけを見る）。exit 2 は標準エラー、0 と 1 は標準出力に在ることを求める
 - was: 台本の検査の説明文（台本の行と、ここへ移した行き先の対応は、この表の was と id で読む）
 - where: inproc（同じプロセス）か smoke（子プロセス。再帰の深さが環境で変わる 1 件）
+- never: 出力に在ってはいけない文言（標準出力と標準エラーの両方を見る。空なら見ない）
 
 台本の側は、被覆の包含を CI で示してから消した（記録は MIGRATION.md の「外した台本」）。検査はここが 1 か所。
 """
@@ -22,6 +23,7 @@ class Case(typing.NamedTuple):
     want: str
     was: str
     where: typing.Literal["inproc", "smoke"] = "inproc"
+    never: str = ""
 
 
 CASES: list[Case] = [
@@ -39,20 +41,12 @@ CASES: list[Case] = [
          "阻害なしを収束と名乗らない"),
     Case("hist-carry-age", ("hist",), 0, "素材 prior_decisions: round 1 の判定を流用（2 ラウンド前）",
          "持ち越しは実際に見たラウンドと古さを見せる"),
-    Case("hist-json", ("--json", "hist"), 0, '"exit": 0, "stop": null, "text": "',
-         "--json は exit 0 で stop が null"),
-    Case("tmpl-1-json", ("--json", "tmpl-1"), 1, '"exit": 1, "stop": null, "text": "',
-         "--json は仕事が残る周で stop が null"),
-    Case("tmpl-1-json-text", ("--json", "tmpl-1"), 1, "前ラウンドの記録が無い",
-         "--json でも人向けの文を落とさず text に入れる（標準出力は JSON だけ）"),
     Case("drop-material", ("drop-material",), 2, "素材 'hygiene' の返答が無い",
          "不正な記録は 1 と区別して落ちる: drop-material"),
     Case("drop-defer-reason", ("drop-defer-reason",), 2, "defer に構造的理由が無い",
          "不正な記録は 1 と区別して落ちる: drop-defer-reason"),
     Case("drop-base", ("drop-base",), 2, "必須のフィールド 'base' が無い",
          "不正な記録は 1 と区別して落ちる: drop-base"),
-    Case("drop-base-json", ("--json", "drop-base"), 2, '"exit": 2, "stop": null, "text": ',
-         "--json は不正な記録でも exit 2 と stop null の JSON を出す"),
     Case("drop-round", ("drop-round",), 2, "必須のフィールド 'round' が無い",
          "不正な記録は 1 と区別して落ちる: drop-round"),
     Case("bad-base", ("bad-base",), 2, "base が違う",
@@ -271,19 +265,13 @@ CASES: list[Case] = [
          "depends に挙げたユニットの阻害も問いに帰属する"),
     Case("q-premise-escalate", ("q-premise-escalate",), 1, "前提不成立が確定（escalate）",
          "premise の escalate は他の阻害の帰属を問わず「聞く時」"),
-    Case("q-premise-escalate-json", ("--json", "q-premise-escalate"), 1, '"exit": 1, "stop": "premise_escalate", "text": ',
-         "--json は前提不成立の確定を stop のキーで出す"),
-    Case("q-depends-json", ("--json", "q-depends"), 1, '"exit": 1, "stop": "work_exhausted", "text": ',
-         "--json は答え無しに進める仕事が無いことを stop のキーで出す"),
-    Case("runaway-4-json", ("--json", "runaway-4"), 1, '"exit": 1, "stop": null, "text": ',
-         "暴走ガードは上限の手前の周では止める合図を出さない"),
+    Case("runaway-4", ("runaway-4",), 1, "収束を妨げるもの 2 件",
+         "暴走ガードは上限の手前の周では止める合図を出さない", never="暴走ガード"),
     Case("runaway-5", ("runaway-5",), 1, "暴走ガード（総ラウンドの上限）に達した（round 5・上限 5）",
          "上限の周に阻害が残れば暴走ガードとして止める"),
-    Case("runaway-5-json", ("--json", "runaway-5"), 1, '"exit": 1, "stop": "round_limit", "text": ',
-         "--json は暴走ガードを stop のキーで出す"),
-    Case("runaway-5-accounting-json", ("--json", "runaway-5-accounting"), 1, '"exit": 1, "stop": "round_limit", "text": ',
+    Case("runaway-5-accounting", ("runaway-5-accounting",), 1, "暴走ガード（総ラウンドの上限）に達した（round 5・上限 5）",
          "上限の周に阻害が消えても、連続 2 ラウンドが立たなければ暴走ガードで止める"),
-    Case("runaway-5-waiting-json", ("--json", "runaway-5-waiting"), 1, '"exit": 1, "stop": "round_limit", "text": ',
+    Case("runaway-5-waiting", ("runaway-5-waiting",), 1, "暴走ガード（総ラウンドの上限）に達した（round 5・上限 5）",
          "上限の周は、残る阻害が保留の問いに帰属するだけでも止める訳を暴走ガードにする"),
     Case("runaway-5-converged", ("runaway-5-converged",), 0, "持ち越しが古すぎないかは人が見ろ。\n",
          "上限の周に収束したら暴走ガードの知らせを足さない"),
