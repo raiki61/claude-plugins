@@ -1,4 +1,4 @@
-"""waitgate の字の読みの部品: 引用符・括弧・バッククォート・ヒアドキュメントの閉じの位置と、ヒアドキュメントの頭の形。"""
+"""waitgate の字の読みの部品: バッククォートとヒアドキュメントの閉じの位置と、ヒアドキュメントの頭の形。引用符と `$( )` の閉じは waitgate_heredoc が読む。"""
 from __future__ import annotations
 
 import re
@@ -29,6 +29,11 @@ def heredoc_word(match: re.Match[str]) -> str:
     return "".join("".join(piece) for piece in HEREDOC_PIECE.findall(match.group("raw")))
 
 
+def heredoc_quoted(match: re.Match[str]) -> bool:
+    r"""終わりの語を引用したか(引用した中身は、外のシェルが置換も `\` も読まない)。"""
+    return any(quote in match.group("raw") for quote in "'\"\\")
+
+
 def _word_head(word: str, dash: bool) -> str:
     """終わりの語で始まる行に当たる正規表現。`<<-` は行の頭のタブを全部除いてから比べるので、タブで始まる語には当たらない。"""
     return "^%s%s" % (r"\t*(?!\t)" if dash else "", re.escape(word))
@@ -50,45 +55,6 @@ def backtick_inner(text: str, quoted: bool = False) -> str:
     r"""`` `…` `` の中身を、シェルが読む形にする。シェルは先に `\\`・`\$`・`` \` `` の `\` を外してから読む
     (`` `echo \${x%% #*}; …` `` の # は、外した後の `${ }` の中なのでコメントでない)。ダブルクォートの中では `\"` の `\` も外す。"""
     return re.sub(r"\\([\\$`\"])" if quoted else r"\\([\\$`])", r"\1", text)
-
-
-def quote_end(text: str, start: int) -> int:
-    """start の引用符を閉じる位置。閉じていなければ末尾。"""
-    if text[start] == "'":
-        return find_or_end(text, "'", start + 1)
-    index = start + 1
-    while index < len(text):
-        if text[index] == "\\":
-            index += 2
-        elif text[index] == '"':
-            return index
-        elif text.startswith("$(", index):
-            index = paren_end(text, index + 1) + 1
-        elif text[index] == "`":
-            index = backtick_end(text, index) + 1
-        else:
-            index += 1
-    return len(text)
-
-
-def paren_end(text: str, start: int) -> int:
-    """start の `(` を閉じる `)` の位置。引用符と `` `…` `` の中の括弧は数えない。"""
-    depth = 0
-    index = start
-    while index < len(text):
-        char = text[index]
-        if char == "\\":
-            index += 1
-        elif char in "'\"":
-            index = quote_end(text, index)
-        elif char == "`":
-            index = backtick_end(text, index)
-        elif char in "()":
-            depth += 1 if char == "(" else -1
-            if depth == 0:
-                return index
-        index += 1
-    return len(text)
 
 
 def backtick_end(text: str, start: int) -> int:

@@ -8,7 +8,7 @@ from typing import Literal
 
 import waitgate_flags as flags
 from gate_chars import find_or_end, past, unescaped
-from waitgate_ends import HEREDOC, heredoc_body_end, heredoc_word
+from waitgate_ends import HEREDOC, heredoc_body_end, heredoc_quoted, heredoc_word
 
 _HASH_EVENT = re.compile(r"[\\\n'\"`$(){}\[\]#<]")
 _HASH_QUOTED_EVENT = re.compile(r'[\\"`]|\$\(')
@@ -205,8 +205,7 @@ class _HashScan:
         match = HEREDOC.match(self.text, index)
         if not match:
             return index + 1
-        quoted = any(quote in match.group("raw") for quote in "'\"\\")
-        self.pending.append((heredoc_word(match), bool(match.group("dash")), quoted))
+        self.pending.append((heredoc_word(match), bool(match.group("dash")), heredoc_quoted(match)))
         return match.end()
 
     # 止まる字 → 読み。二重引用の段の中と外

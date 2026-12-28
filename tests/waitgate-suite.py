@@ -250,6 +250,11 @@ class SleepLoops(unittest.TestCase):
         "cat <<E\n$(echo it's\nE\nwhile true; do sleep 1; done",
         "cat <<E\n$(cat <<F\nx\nE\nwhile true; do sleep 1; done",
         "cat <<E\na ` b's\nE\nwhile true; do sleep 1; done",
+        # 置換の中のコメントの引用符・` `・括弧は、置換も後の行も隠さない
+        "x=\"$(ls # it's\n)\"\nwhile true; do sleep 1; done",
+        "x=\"$(ls # a ` b\n)\"\nwhile true; do sleep 1; done",
+        "x=\"$(ls # a )\nwhile true; do sleep 1; done)\"",
+        "cat <<E\n$(echo \"$(true # don't\n)\")\nE\nwhile true; do sleep 1; done",
     ]
     PASS = [
         "python3 tools/check_route.py",
@@ -302,6 +307,8 @@ class SleepLoops(unittest.TestCase):
         "cat <<'E'\n$(while true; do sleep 1; done)\nE",
         "cat <<\\E\n`while true; do sleep 1; done`\nE",
         "bash <<E\necho '\\$(while true; do sleep 1; done)'\nE",
+        # $$ は pid で、後の ( は地の字
+        "cat <<E\n$$(while true; do sleep 1; done)\nE",
         # 走る置換の中の、引用符・コメント・中身
         "cat <<E\n$(echo 'while true; do sleep 1; done')\nE",
         "cat <<E\n$(true # while true; do sleep 1; done\n)\nE",
@@ -411,7 +418,7 @@ class LongCommands(unittest.TestCase):
 
     def test_deeply_nested_substitutions_with_many_comments_are_read_in_time(self) -> None:
         # 前はヒアドキュメントの無い置換の中身も入れ子ごとに読み直し、270 段で 30 秒を超えた。
-        # 今のフックの CPU の秒は、入れ子の段の数と中の行の数の積に比例して伸びる。コメントの行が 46000 行のとき、ローカルの macOS で 5.9 秒、
+        # 段ごとに読み直していた形では、CPU の秒が入れ子の段の数と中の行の数の積に比例して伸びた。コメントの行が 46000 行のとき、ローカルの macOS で 5.9 秒、
         # CI の Linux・Windows の runner で写しを 4 本並べた回(tests/mutate.py の control)で 23〜27 秒になり、上限の 20 秒を超えた
         # (run 41244654074)。runner はローカルの 4〜4.5 倍かかるので、行を 15000 行にして 2 秒(runner で 9 秒ほど)に収める。
         # 入れ子の段の数は変えない(前の戻りは段の数で膨らんだ)

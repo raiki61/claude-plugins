@@ -520,7 +520,7 @@ depends_on = ["searchgate_limits", "searchgate_paths", "searchgate_layout", "sea
 path = "waitgate_flags"
 depends_on = []
 
-# 引用符・括弧・バッククォート・ヒアドキュメントの閉じの位置
+# バッククォートとヒアドキュメントの閉じの位置
 [[modules]]
 path = "waitgate_ends"
 depends_on = ["gate_chars", "waitgate_flags"]
@@ -535,7 +535,7 @@ depends_on = ["gate_chars", "waitgate_flags", "waitgate_ends"]
 path = "waitgate_shells"
 depends_on = []
 
-# ヒアドキュメントの中身を外す(drop_heredoc_bodies)
+# ヒアドキュメントの中身を外す(drop_heredoc_bodies)と、引用符と $( ) の閉じの位置(Scan)
 [[modules]]
 path = "waitgate_heredoc"
 depends_on = ["gate_chars", "waitgate_ends", "waitgate_hash", "waitgate_shells"]
