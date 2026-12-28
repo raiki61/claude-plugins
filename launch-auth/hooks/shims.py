@@ -41,23 +41,22 @@ exec {program} "$@"
 def place(bindir: pathlib.Path, names: list[str]) -> None:
     """bindir に names の中継を書き、ほかの中継を消す。bindir を作れなければ OSError。"""
     bindir.mkdir(parents=True, exist_ok=True)
-    with contextlib.suppress(OSError):
-        for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
-            if old.name not in names and not old.name.startswith("."):
-                with contextlib.suppress(OSError):
-                    old.unlink()
+    _drop(_undeclared(bindir, names))   # 宣言から消えたプログラムの中継は残さない
     _put(bindir, names)
 
 
 def mend(bindir: pathlib.Path, names: list[str]) -> None:
-    """置き場 bindir が在れば、names のうち、中継が無いか指す先の消えた物だけを、この版で書き直す。
+    """置き場 bindir が在れば、names のうち、中継が無いか指す先の消えた物だけを、この版で書き直す。names に無いプログラムの中継は、指す先の
+    消えた物だけを消す。
 
     中継の置き場は同じアカウントの会話で 1 つで、中継は書いた版の launch_auth.py を指す。会話の途中で launch-auth を更新して古い版が
     消えると、PATH に中継を持つ会話の `<プログラム> <ファイル>` が全部止まり、会話の途中で新しいプログラムを宣言するツールを入れると、
     その中継が無い。/reload-plugins は会話の開始のフックを走らせないので、打つ前のフック（/reload-plugins で読み直される）で直す。
     指す先の在る今の形の中継は書き直さない（版の違う会話どうしが互いに書き直し合わない）。自分を呼び続ける前の形（_stale）は、
-    指す先が在っても書き直す。宣言から消えた中継は会話の開始に任せる。"""
+    指す先が在っても書き直す。宣言から消えたプログラムの中継は、指す先の在るうちは本物へ渡すだけなので会話の開始に任せ、使えなくなった物
+    （_stale）はここで消す（残すと、そのプログラムでファイルを起動する 1 行が、宣言と関わりの無い物まで全部止まる）。"""
     if bindir.is_dir():   # 無ければ、中継を置いた会話も PATH に足した会話も無いので、直す物も無い
+        _drop([shim for shim in _undeclared(bindir, names) if _stale(shim)])
         _put(bindir, [name for name in sorted(names) if _stale(bindir / name)])
 
 
@@ -70,6 +69,21 @@ def _entry() -> tuple[str, str]:
     """中継が打つ、この版の入口の 2 つのファイル（run-python.sh と launch_auth.py）の、シェルに書ける字。"""
     runner, source = (shlex.quote(kit.bash_path(str(HERE / name))) for name in ("run-python.sh", "launch_auth.py"))
     return runner, source
+
+
+def _undeclared(bindir: pathlib.Path, names: list[str]) -> list[pathlib.Path]:
+    """bindir の中継のうち、names に無いプログラムの物（. で始まる物は、ほかの会話が置き換える前の書きかけなので入れない）。読めなければ空。"""
+    try:
+        return [shim for shim in bindir.iterdir() if shim.name not in names and not shim.name.startswith(".")]
+    except OSError:
+        return []
+
+
+def _drop(gone: list[pathlib.Path]) -> None:
+    """中継 gone を消す。消せない物は残す（次のフックがまた見る）。"""
+    for shim in gone:
+        with contextlib.suppress(OSError):
+            shim.unlink()
 
 
 def _put(bindir: pathlib.Path, names: list[str]) -> None:
