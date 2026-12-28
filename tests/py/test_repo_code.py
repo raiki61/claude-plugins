@@ -17,7 +17,6 @@ from gate_hook import REPO
 # 試験の件数の定数（EXPECTED_CHECKS など）は 2026-11-18 にやめた（持ち主の決め。docs/reform/ledger.md）。下限の突合は上げ忘れも下げ忘れも
 # 黙って通し、等値の突合は試験を足すたびに数を直させる。残す定数は、件数の突合でない訳をここに書く
 NOT_RATCHET = {
-    "COLDREAD_SKIP": "子へ渡す環境変数の既定値",
     "MIN": "名前表の並べ直しと見なす語数の閾値",
     "NUM": "catchup の分岐表の期待値（switch-case の網羅で、件数のラチェットではない）",
     "NOW": "works-dispatch の試験が固定する今の時刻（Unix 時刻）",

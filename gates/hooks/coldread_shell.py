@@ -178,7 +178,7 @@ def tokenize(text: str | None, words: bool = True) -> list[str] | None:
     引用の外の $( )・$(( ))・<( )・>( )(bare_spans)は、中身ごと 1 語の中に留める(`a$(b)c` は 1 語。二重引用の中の $( ) と同じ)。
     shlex は ( を区切りと見るので、そのままでは置換を閉じる ) の後ろの語を別のコマンドと読み、`gh pr comment $(cat n.txt)
     --body-file x.md` の本文の旗を落とした。中のコマンドは、analyze が read_substitutions で、探しのゲートが語の中身から読む。
-    words が偽なら前の割り方のまま(置換の中のコマンドも単純コマンドに割る。書き込み先を拾う _written_by_command と wants_skip)。
+    words が偽なら前の割り方のまま(置換の中のコマンドも単純コマンドに割る。書き込み先を拾う _written_by_command と、宛先のゲート)。
     """
     if text is None:
         return None   # normalize_shell が読めない形と見た
@@ -360,8 +360,7 @@ class _Splitter:
     def _on_word(self, tok: str) -> None:
         # 予約語はコマンド位置(蓄積中の単純コマンドが空)でだけ読み飛ばす。ここで捌くのは、
         # 同じ意味の `( gh … )` が `(` の区切りとして既に通っていたのに `{ gh …; }` は
-        # 抜ける、という非対称を構成として消すため。gh_calls と wants_skip の両方が
-        # split_commands を通るので、表の読者が増えても片方だけ外れることが起きない。
+        # 抜ける、という非対称を構成として消すため。
         # 全トークンから除いてはいけない——`--body do` の本文が空になる(実測)。
         brk = head_break(self.cur, tok)
         if brk == "time":

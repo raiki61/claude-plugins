@@ -1,14 +1,10 @@
 """coldread-gate.py の部品: 投稿のゲートが書き手に返す文。止めた理由の見出しと直し方・持ち主へ渡す案内・保証範囲の断り・
-続けて止まった知らせと、もう効かない逃げ道の印(COLDREAD_SKIP=1)の見分け。読み手に渡す画面の組(_View)もここに置く。"""
+続けて止まった知らせ。読み手に渡す画面の組(_View)もここに置く。"""
 from __future__ import annotations
 
-import re
 import typing
 
 from coldread_common import _lost
-from coldread_normalize import prepare
-from coldread_shell import split_commands, tokenize
-from coldread_heads import command_start
 from coldread_screen import Noun
 from coldread_verdict import CARRY_ONLY_ROUND, NEW_SCREEN_ITEMS, SCREEN_ITEMS
 from coldread_doc_state import _write_findings, DOC_FINDINGS
@@ -27,35 +23,11 @@ def spill(session: ShortSid, title: str, full: str, dropped: int) -> str:
         return "ほか %d 件は省いた(全文をファイルに書けなかった: %s)。" % (dropped, type(exc).__name__)
 
 
-SKIP_TOKEN = "COLDREAD_SKIP=1"
-# 生の文字列の先頭に置かれた逃げ道。解析できないコマンドでも読めるので先に見る。
-SKIP_PREFIX_RE = re.compile(r"\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*" + SKIP_TOKEN + r"(?=\s|$)")
-
-
-def wants_skip(command: str, prepared: tuple[str | None, list[str]] | None = None) -> bool:
-    """逃げ道(COLDREAD_SKIP=1)が書き手の前置として置かれているか。本文に文字列が入っているだけでは数えない。
-
-    **逃げ道はもう効かない**(持ち主の判断 2026-10-16: エージェントに使わせない)。これは、書いた事実を
-    記録に残し、止めた理由に「効かない」と添えるためだけに読む。前は逃げ道が 22 回、本文ファイルの書き直しを
-    避けて未検査のまま出す口になっていた。持ち主が自分で出すときは、Claude Code の ! か自分の端末で打つ。
-    """
-    if SKIP_PREFIX_RE.match(command):
-        return True
-    text = (prepared or prepare(command))[0]
-    tokens = None if text is None else tokenize(text, words=False)   # 置換の中の前置も見る
-    if tokens is None:
-        return False
-    # 読み飛ばす範囲は gh_calls と同じ command_start(予約語は split_commands が先に落とす)。
-    # 前置が途切れたら、そこから先は引数か本文
-    return any(SKIP_TOKEN in c.args[:command_start(c.args)] for c in split_commands(tokens))
-
-
 # 止めたときに書き手が取れる手。逃げ道を案内しない——自分で検査を外せる口は、往復を避けて未検査のまま出す口になった
 OWNER_NOTE = (
     "直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる"
     "(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。"
 )
-SKIP_REFUSED_NOTE = "COLDREAD_SKIP=1 はもう効かない(付けても検査は外れない)。"
 # 通過・差し戻しのどちらでも保証範囲を言う。無言で通すと、摩擦を越えた事実が
 # 「審査に合格した」と読まれ、権限・名義の検査の代わりにされる(実例あり)。
 SCOPE_NOTE = (

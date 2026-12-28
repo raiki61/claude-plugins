@@ -33,10 +33,9 @@ def doc(name: str, text: str) -> str:
 long_text = "# 手順\n\n" + "例の方針どおりに進める。" * 40
 a = doc("a.md", long_text)
 b = doc("b.txt", "短い")
-c = doc("c.md", "coldwrite:skip\n" + "あ" * 400)
 d = doc("d.rst", "coldread:skip\n" + "あ" * 400)
 code = doc("e.py", "x = 1\n" * 200)
-for f in (a, b, c, d, code):
+for f in (a, b, d, code):
     run("docs-record", {"session_id": "s1", "tool_input": {"file_path": f}})
 run("docs-record", {"session_id": "s1", "tool_input": {"file_path": a}})   # 同じ文書を 2 度書いても読むのは 1 回
 pending = (cfg / "coldread-gate/docs/s1.pending").read_text(encoding="utf-8").split()
@@ -56,7 +55,7 @@ assert len(written) == 1 and str(written[0]) in note, (written, note)
 full = written[0].read_text(encoding="utf-8")
 assert "例の方針" in full and a in full and "方針は決まっていると読んだ" in full, f"書き出したファイルに指摘の全文が無い: {full}"
 got = sorted(calls.iterdir())
-assert len(got) == 1, f"読んだのは a.md の 1 本だけのはず（300 字未満・2 つの印・同じ文書の 2 度目は読まない）: {len(got)} 回"
+assert len(got) == 1, f"読んだのは a.md の 1 本だけのはず（300 字未満・読まない印・同じ文書の 2 度目は読まない）: {len(got)} 回"
 prompt = got[0].read_text(encoding="utf-8")
 assert prompt == g.COLD_PROMPT + long_text, "投稿と同じ依頼文（COLD_PROMPT）に本文を足した物が読み手に渡っていない"
 assert not (cfg / "coldread-gate/docs/s1.pending").exists(), "読んだ後に待ちの一覧が残る（次のターンにまた読む）"
@@ -172,7 +171,7 @@ assert g.DOC_READ_TIMEOUT > g.READER_TIMEOUT and seen_timeout and set(seen_timeo
 
 # フックの宣言: 書いた後は記録だけ、ターンの終わりに読む
 hooks = json.loads((root / "gates/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
-post = [h for grp in hooks.get("PostToolUse", []) if grp.get("matcher") == "Write|Edit|MultiEdit" for h in grp["hooks"]]
+post = [h for grp in hooks.get("PostToolUse", []) if grp.get("matcher") == "Write|Edit" for h in grp["hooks"]]
 stops = [h for grp in hooks.get("Stop", []) for h in grp["hooks"]]
 assert any(h["command"].endswith("coldread-gate.py\" docs-record") for h in post), post
 # 待つ口・裏の口・サブエージェントの終わりの口の timeout は、どれも読み役の 2 巡(DOC_WORKERS 本ずつ、1 回 DOC_READ_TIMEOUT)より長い。

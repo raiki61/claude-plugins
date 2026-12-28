@@ -41,9 +41,9 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - 入口の 2 つの使われ方: `coldread_run`（起動されたとき。引数で口を振り分け、その口の部品だけを読む）・`coldread_facade`（試験が import したとき。隣の `coldread_*.py` をファイルの一覧から全部読む）
   - ほかのゲートに貸す名前の束: `coldread_syntax`（`search-gate.py` へ。シェルの字の読み）・`coldread_ghcalls`（`dest-gate.py` へ。gh の呼び出しの読み）
   - 投稿のゲート（次の 4 本。先に書いた物ほど下回り）
-    - `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ hook_input・common・normalize・shell・heads・screen・verdict・`coldread_doc_state`
+    - `coldread_postnotes`（書き手に返す文）→ hook_input・common・screen・verdict・`coldread_doc_state`
     - `coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes・hook_input・lib・common・dispatch・classify・screen・body・log・findings・verdict・`coldread_doc_state`
-    - `coldread_post`（検査の本体の `inspect`）→ postnotes・postround・hook_input・common・normalize・dispatch・heads・classify・screen・bodyenv・body・log・findings・verdict・reader・`coldread_doc_state`
+    - `coldread_post`（検査の本体の `inspect`）→ postnotes・postround・hook_input・common・dispatch・heads・classify・screen・bodyenv・body・log・findings・verdict・reader・`coldread_doc_state`
     - `coldread_pretool`（フックの口の `main`。走る前の文書の控えを取り、送るコマンドの語が無ければここで通す）→ hook_input・common・lex・`coldread_doc_snap` と、語が在るときだけ post、読み手の中で起動したときだけ log
   - main に入れる前のゲート（次の 3 本）
     - `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`

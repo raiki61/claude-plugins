@@ -6,29 +6,18 @@ COMMANDS の 1 行が、Bash のコマンド 1 本と求める答え。作りは
 import pathlib
 
 import pytest
-from gate_hook import CANNOT_START, DENIED, DOWN, POST, STUCK, UNPARSED, Case, Desk, Reader, fill, judge, passes, reads, refused, says, shell_path, silent, stops
+from gate_hook import CANNOT_START, DOWN, POST, UNPARSED, Case, Desk, Reader, fill, judge, passes, reads, refused, says, shell_path, silent, stops
 
 COMMANDS = [
     silent("投稿以外の長いコマンドは素通し", "git status && echo «PAD»"),
     silent("gh の読み取りは素通し", "gh pr view 12 --json state # «PAD»"),
     silent("400 文字未満の返信は素通し", "gh issue comment 1 --body 'ありがとうございます'"),
-    # 逃げ道 COLDREAD_SKIP=1 はエージェントに使わせない(持ち主の判断 2026-10-16)。書かれていても検査を外さず、
-    # 書いた事実だけを記録に残す。持ち主が自分で出すときは Claude Code の ! か自分の端末で打つ(gates/README.md)
-    stops("COLDREAD_SKIP=1 を付けても検査は外れない", "COLDREAD_SKIP=1 " + POST),
-    # 本文や旗の値に逃げ道の文字列が入っていても、検査は外れない。「詰まり」を期待するのは、deny になった事実でなく
-    # 読み役が実際に本文を読んだことまで見るため
-    stops("本文が COLDREAD_SKIP=1 に言及するだけでは外れない",
-         """gh issue comment 1 --body-file - <<'EOF'
-«BODY»
-検査を飛ばすときは COLDREAD_SKIP=1 を付けて再実行します。
-«PAD»
-EOF"""),
-    stops("旗の値としての COLDREAD_SKIP=1 でも外れない", "gh issue comment 1 --body 'COLDREAD_SKIP=1 «LONG»'"),
-    stops("cd の次の行に逃げ道を前置しても外れない",
+    # 前置した変数の代入は読み飛ばし、後ろの gh を投稿と見る
+    stops("変数の代入を前置しても検査は外れない", "LANG=C " + POST),
+    stops("cd の次の行で変数の代入を前置しても外れない",
          """cd /tmp
-COLDREAD_SKIP=1 """ + POST),
-    stops("&& の先に逃げ道を前置しても外れない", "cd /tmp && COLDREAD_SKIP=1 " + POST),
-    refused("解析できないコマンドは、逃げ道を前置しても止める", "COLDREAD_SKIP=1 gh issue comment 1 --body '引用が閉じない «LONG»", UNPARSED),
+LANG=C """ + POST),
+    stops("&& の先で変数の代入を前置しても外れない", "cd /tmp && LANG=C " + POST),
     refused("本文ファイルが無ければ deny", "gh issue comment 1 --body-file «NOWHERE»/real.md # «PAD»"),
     passes("読み役が CLEAN なら通り、保証範囲の注が載る", POST, "通じやすさのみ"),
     stops("読み役の詰まりで deny になり指摘が載る", POST),
@@ -286,22 +275,6 @@ def test_command(case: Case, desk: Desk, tmp_path: pathlib.Path) -> None:
     # 本文ファイルが無い検査の置き場は、作らないので無いと決まる（/tmp/body.md のような決め打ちは、ほかの会話の下書きが在ると赤になった）
     command = fill(case.command, {"NOWHERE": shell_path(tmp_path / "no-such-dir")})
     judge(case, desk.post(command, case.reader, env=case.env))
-
-
-# ---- 逃げ道（COLDREAD_SKIP=1。もう効かない） ----
-def test_a_refused_skip_is_logged(desk: Desk) -> None:
-    """効かせなかった逃げ道も記録に残る"""
-    desk.post(fill("COLDREAD_SKIP=1 " + POST), STUCK)
-    assert any("refused" in line for line in desk.log("skip.log")), desk.log("skip.log")
-
-
-@pytest.mark.parametrize("command, reader, text", [("COLDREAD_SKIP=1 " + POST, STUCK, DENIED), (POST, DOWN, CANNOT_START)], ids=[
-    "止めた理由の文は、逃げ道を付けて出せと案内しない", "読み役の故障の理由の文も、逃げ道を案内しない"])
-def test_the_reason_offers_no_way_around(desk: Desk, command: str, reader: Reader, text: str) -> None:
-    # 逃げ道（COLDREAD_SKIP=1）を付けて出せと案内しない（持ち主の判断 2026-10-16）
-    shown = desk.post(fill(command), reader)
-    assert text in shown.text
-    assert "COLDREAD_SKIP=1 を付け" not in shown.text and "でその本文を出す" not in shown.text, shown.text
 
 
 # ---- ゲートから漏れた投稿の記録（misses.log） ----

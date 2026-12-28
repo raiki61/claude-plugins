@@ -357,10 +357,10 @@ depends_on = [
     "coldread_docs",
 ]
 
-# 投稿のゲートが書き手に返す文と、もう効かない逃げ道の印
+# 投稿のゲートが書き手に返す文
 [[modules]]
 path = "coldread_postnotes"
-depends_on = ["hook_input", "coldread_screen", "coldread_common", "coldread_normalize", "coldread_shell", "coldread_heads", "coldread_verdict", "coldread_doc_state"]
+depends_on = ["hook_input", "coldread_screen", "coldread_common", "coldread_verdict", "coldread_doc_state"]
 
 # 投稿のゲートの書き直しの回の記録と、読み手に読ませる本文の選び
 [[modules]]
@@ -386,7 +386,6 @@ path = "coldread_post"
 depends_on = [
     "hook_input",
     "coldread_common",
-    "coldread_normalize",
     "coldread_dispatch",
     "coldread_heads",
     "coldread_classify",

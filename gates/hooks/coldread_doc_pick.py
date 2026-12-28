@@ -14,8 +14,7 @@ from coldread_common import CONFIG_DIR
 
 DOC_MIN_LEN = int(os.environ.get("COLDREAD_DOC_MIN_LEN", "300"))   # これ未満の文書は読まない(字)
 # 1 行目にこの印が在る文書は読まない(書き手が意図して置く逃げ道。印がファイルに残るので記録は要らない)。
-# coldwrite(このゲートに移る前の、書く前に止めるゲート)の印もそのまま効かせる
-DOC_SKIP_MARKS = ("coldread:skip", "coldwrite:skip")
+DOC_SKIP_MARK = "coldread:skip"
 GENERATED_ATTR = "linguist-generated"
 SKIP_ATTR = "coldread"   # .gitattributes で -coldread(unset)にした文書は読まない
 
@@ -139,7 +138,7 @@ def doc_to_read(path: str, seen: Collection[str]) -> DocText | Skip:
     except (OSError, UnicodeDecodeError) as e:
         return Skip("読めない(%s)" % type(e).__name__)
     first = text.split("\n", 1)[0]
-    if any(mark in first for mark in DOC_SKIP_MARKS):
+    if DOC_SKIP_MARK in first:
         return Skip("1 行目に逃げ道の印")
     if len(text) < DOC_MIN_LEN:
         return Skip("%d 字(%d 字未満は読まない)" % (len(text), DOC_MIN_LEN))

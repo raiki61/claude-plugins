@@ -67,7 +67,7 @@ POSTS = [
     goes("destgate: 一覧内の宛先(完全一致)は通る", "gh issue comment 1 -R allowed/repo --body 'テストの本文です'", cwd=ELSEWHERE),
     goes("destgate: owner/* パターンで通る", "gh pr comment 2 -R good/anything --body 'テストの本文です'", cwd=ELSEWHERE),
     outside("destgate: 一覧外の宛先は deny", "gh issue comment 1 -R evil/place --body 'こんにちは、これは宛先検査のテスト本文です'", cwd=ELSEWHERE),
-    outside("destgate: COLDREAD_SKIP=1 でも宛先検査は外れない", "COLDREAD_SKIP=1 gh issue comment 1 -R evil/place --body 'こんにちは、これは宛先検査のテスト本文です'", cwd=ELSEWHERE),
+    outside("destgate: 変数の代入を前置しても宛先検査は外れない", "LANG=C gh issue comment 1 -R evil/place --body 'こんにちは、これは宛先検査のテスト本文です'", cwd=ELSEWHERE),
     outside("destgate: 行継続で折り返しても宛先検査は外れない",
          r"""gh issue comment 1 -R evil/place \
   --body 'こんにちは、これは宛先検査のテスト本文です'""", cwd=ELSEWHERE),

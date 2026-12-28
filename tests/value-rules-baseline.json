@@ -90,7 +90,7 @@
   "rule3": 7
  },
  "tests/py/test_coldread_commands.py": {
-  "rule3": 4
+  "rule3": 2
  },
  "tests/py/test_coldread_parts.py": {
   "rule3": 2

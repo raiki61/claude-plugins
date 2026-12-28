@@ -72,13 +72,13 @@ run("docs-record", {"session_id": "s3", "tool_name": "mcp__fs__write_file", "too
 run("docs-record", {"session_id": "s4", "tool_name": "mcp__fs__read_file", "tool_input": {"path": str(plain / "mcp.md")}})
 assert pending("s3") == [real(plain / "mcp.md")] and pending("s4") == [], (pending("s3"), pending("s4"))
 
-# フックの宣言: Bash の後と失敗の後、MCP のツールの後にも記録の口が在る(前は Write|Edit|MultiEdit だけ)
+# フックの宣言: Bash の後と失敗の後、MCP のツールの後にも記録の口が在る(前は Write|Edit だけ)
 hooks = json.loads((root / "gates/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
 import re
 def fires(event: str, tool: str) -> bool:
     return any(re.search(grp.get("matcher", ""), tool) and any(h["command"].endswith("docs-record") for h in grp["hooks"])
                for grp in hooks.get(event, []))
-assert all(fires("PostToolUse", t) for t in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "mcp__fs__write_file")), "PostToolUse の記録の口が足りない"
+assert all(fires("PostToolUse", t) for t in ("Write", "Edit", "NotebookEdit", "Bash", "mcp__fs__write_file")), "PostToolUse の記録の口が足りない"
 assert fires("PostToolUseFailure", "Bash"), "失敗した Bash(書いてから落ちたもの)の記録の口が無い"
 assert not fires("PostToolUse", "BashOutput"), "Bash の matcher が BashOutput にも当たる(^…$ で囲む)"
 print("DOCS_BASH_OK")

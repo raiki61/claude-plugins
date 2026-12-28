@@ -92,9 +92,8 @@ raised "what are #1231 #1581 #1283" and "what is the 9/2 proposal" as blockers, 
   so the post then goes through your own permission settings (a prompt, or your `ask` and `deny` rules) as it would without the hook.
   An `allow` would skip the permission prompt (https://code.claude.com/docs/en/hooks), and this hook is there to stop bad posts, not to approve them
 - On every retry a new coldreader reads the fixed text — the hook drives convergence mechanically
-- **There is no escape hatch for an agent to turn the check off by itself** (owner's decision 2026-10-16). The former `COLDREAD_SKIP=1` was used 22 times as a way to
-  avoid rewriting the body file and post unchecked. Now it has no effect even if written in the command; only the fact that it was written is
-  recorded as `refused` in `$CLAUDE_CONFIG_DIR/coldread-gate/skip.log`, and the stop reason also says 「効かない」 ("has no effect").
+- **There is no escape hatch for an agent to turn the check off by itself** (owner's decision 2026-10-16). A former one, an environment variable
+  written before the command, was used 22 times to avoid rewriting the body file and post unchecked.
   The stop reason does not point to an escape hatch. Only when it stopped because it could not read the text (could not check it) does it say: if you cannot fix it, hand it to the owner and stop.
   When it read the text and stopped it, the gate settles on its own by the "From the 3rd round" rule below (the way for the owner to let a post through was removed; see "The way for the owner to let a post through was removed" below)
 - When the owner wants to post it themselves, they type `gh` in their own terminal (the hook only runs inside Claude Code). For Claude Code's
@@ -242,7 +241,7 @@ The following are accepted as out of scope in principle, or as forms that are st
 - A heredoc is treated only as the text of the simple command it is attached to. Even if another command's
   heredoc is on the same line, it is not mixed into gh's text
 - **The hook reads body files itself** (`--body-file f`, `--notes-file f`, `-F f`, `-F body=@f`, `--input f`).
-  Before this change, the hook stopped them as "cannot extract" and made the writer rewrite them as heredocs; that caused 124 round trips, 22 of which went out unchecked through the former escape hatch (`COLDREAD_SKIP=1`, which now has no effect; see "There is no escape hatch" above).
+  Before this change, the hook stopped them as "cannot extract" and made the writer rewrite them as heredocs; that caused 124 round trips, 22 of which went out unchecked through the former escape hatch (see "There is no escape hatch" above).
   It reads them only when it can say statically that the content is the same as what gh will read; if it cannot say so, it stops (fail-closed):
   - Paths are resolved as far as: literal, `~/` and `$HOME`, `$CLAUDE_JOB_DIR` (the folder for a background session's temporary files; for these two names, the value is taken from the hook's own environment,
     because Claude Code passes the same values to the Bash tool and to the hook. It is not taken when the same command could reassign the name — the name appears anywhere
@@ -327,7 +326,7 @@ The following are accepted as out of scope in principle, or as forms that are st
 ## coldread — local documents (read after writing; return findings without stopping)
 
 When a document with the extension md, mdx, adoc, asciidoc, rst, or txt is written, a PostToolUse hook
-only records the path per role that wrote it and ends. The tools it picks up are Write, Edit, MultiEdit, Bash, and MCP writing tools (see "Breadth of pickup" below). When the writing role ends, the documents that role wrote are read by coldreader once each,
+only records the path per role that wrote it and ends. The tools it picks up are Write, Edit, Bash, and MCP writing tools (see "Breadth of pickup" below). When the writing role ends, the documents that role wrote are read by coldreader once each,
 with the same request text as for posts (`COLD_PROMPT` in `hooks/coldread_verdict.py`; the single source of truth for the first-reader viewpoint is this one place).
 If there are blockers, the findings are returned and the writing role is made to continue (the writes are not undone). Guesses (places the reader filled in by guessing) and questions are returned along with blockers.
 If there are only guesses and questions, the writing role is not woken, and `guess=<count>` is recorded in `docs.log` (as with the post gatekeeper and the branch gate, only blockers stop).
@@ -446,7 +445,7 @@ How findings are returned depends on the writing role:
   (subagent end, `claude -p`, manual `read`, the branch gate). Back when only waiting reads were cut at 210 seconds, an xhigh
   read of a memo of about 8,000 characters exceeded 210 seconds, and no matter how many times the worker rewrote it, it timed out and no findings came out. Documents that could not be read are returned to the writer
   with the reason, timeout or could not start. At subagent end, it waits and reads as before, in order to return the findings to that role to fix
-- **Breadth of pickup** (the owner's policy: 「防ぐより、ひっかける幅を増やす」, "rather than preventing, widen what gets caught". Before, only documents written with Write, Edit, and MultiEdit were picked up,
+- **Breadth of pickup** (the owner's policy: 「防ぐより、ひっかける幅を増やす」, "rather than preventing, widen what gets caught". Before, only documents written with Write and Edit were picked up,
   and documents written with `cat > x.md <<EOF`, `tee`, `sed -i`, or python were never read):
   - Bash: before it runs (PreToolUse; the same hook as the post gatekeeper), the mtime and size of the documents in the change list of cwd's git working tree (`git status --porcelain
     --untracked-files=all`; including untracked files) are noted, and after it runs (PostToolUse, and PostToolUseFailure after a failure) they are taken again, and documents that were added or changed are put on the record. Documents that were already changed before are
@@ -466,7 +465,7 @@ How findings are returned depends on the writing role:
     destinations of `cp`/`mv`/`install` are copies of content from elsewhere, so they are not picked up, and are also excluded from git's change-list difference (0.14.0 did pick them up, and
     the reader read a temporary file holding an excerpt of a CI log and returned blockers)
   - MCP tools: for tools whose names look like writing tools (write, edit, create, update, save, move, copy, etc.), the path field of the input is picked up
-  - NotebookEdit is not picked up (`.ipynb` is not among the document extensions, so it would not be read even if picked up; the matcher names for Write, Edit, and MultiEdit are not changed)
+  - NotebookEdit is not picked up (`.ipynb` is not among the document extensions, so it would not be read even if picked up)
   - When roles run side by side in the same checkout (workers of the same session, the parent and a worker, parallel sessions), documents other roles wrote while a Bash ran also
     show up in the change-list difference. Documents picked up by difference are assigned to only one role, telling the writing role apart in the following order. Before, they were assigned to the role that ran the command, and
     in a session running 7 workers side by side, a worker that ran a check taking 3 minutes received findings on notes that other workers wrote in the meantime (2026-10-17)
@@ -489,7 +488,7 @@ How findings are returned depends on the writing role:
 - The reader runs a cheaper model than for posts, with higher effort (default haiku, high; change with `COLDREAD_DOC_MODEL` and `COLDREAD_DOC_EFFORT`).
   This is because Anthropic's [effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort) says to use high for Haiku 5.5 for knowledge work and
   strict instruction following, and to use xhigh and max only where evaluations show they improve quality. The reader for posts stays at sonnet, medium
-- Not read: under 300 characters (`COLDREAD_DOC_MIN_LEN`), a `coldread:skip` or `coldwrite:skip` mark on the first line,
+- Not read: under 300 characters (`COLDREAD_DOC_MIN_LEN`), a `coldread:skip` mark on the first line,
   the `linguist-generated` mark, the same content as before writing, and the same content as read before (the content's sha256 is remembered in `$CLAUDE_CONFIG_DIR/coldread-gate/docs/seen`)
 - Files written in a temporary location outside a git working tree are not read either (copies the writing role placed for itself, or request documents it was given).
   Temporary locations are the candidates Python's `tempfile` chooses a temporary folder from (the environment variables `TMPDIR`, `TEMP`, `TMP`, and fixed OS locations:

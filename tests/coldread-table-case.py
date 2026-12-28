@@ -329,14 +329,10 @@ for command, why in POSTING + [(c, str(k)) for k, c in WRAPPER_CASES + RESERVED_
     if not bodies:
         failures.append("%s: 本文を拾えていない (blocked=%s parsed=%s)" % (why, blocked, parsed))
 
-# 逃げ道 COLDREAD_SKIP=1 はエージェントに使わせない(持ち主の判断 2026-10-16)。どの前置の形で書かれても、
-# 本文は今までどおり拾われる(書いた事実の記録に使う wants_skip も同じ前置を読む)
+# 前置ラッパーと予約語の後ろで、gh の前に変数の代入を置いても、本文を拾う
 for why, command in WRAPPER_CASES + RESERVED_CASES:
-    skipped = command.replace("gh ", "COLDREAD_SKIP=1 gh ", 1)
-    if not bodies_of(skipped)[0]:
-        failures.append("%s: 逃げ道を前置すると本文を拾えない" % why)
-    if not gate.wants_skip(skipped):
-        failures.append("%s: 逃げ道を書いた事実を読めない" % why)
+    if not bodies_of(command.replace("gh ", "LANG=C gh ", 1))[0]:
+        failures.append("%s: 変数の代入を前置すると本文を拾えない" % why)
 
 # 素通しであるべき形
 for command, why in QUIET + [(c, str(k)) for k, c in NOT_BODY_CASES + NON_POSTING_CASES]:

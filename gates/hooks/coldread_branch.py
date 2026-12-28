@@ -16,7 +16,7 @@ from coldread_findings import Finding, finding_line, finding_lines
 from coldread_reader import mark_source
 from coldread_doc_state import _remember, _write_findings, DOC_LOG, DOC_WORKERS
 from coldread_doc_excerpt import doc_excerpt
-from coldread_doc_pick import _generated, DOC_MIN_LEN, DOC_SKIP_MARKS
+from coldread_doc_pick import _generated, DOC_MIN_LEN, DOC_SKIP_MARK
 from coldread_doc_read import _down_reason, doc_feedback, doc_prompt, read_cmd, skill_premise
 from coldread_branchdocs import _branch_docs, _branch_text, _branch_where, _moved_base, _moved_lines, Unusable, Where
 from coldread_branchmarks import _branch_verdict, BranchDoc, _cache_key, Last, _last_path, _load_last, _save_last, Verdict
@@ -134,7 +134,7 @@ def _branch_picked(root: GitRoot, mb: Commit, docs: Sequence[tuple[RelPath, str]
         except (OSError, UnicodeDecodeError) as exc:
             unread.append("%s: %s" % (rel, str(exc)[:80]))   # 数えずに飛ばすと、読めない文書が読んだ文書の数から黙って消える
             continue
-        if full in generated or len(text) < DOC_MIN_LEN or any(m in text.split("\n", 1)[0] for m in DOC_SKIP_MARKS):
+        if full in generated or len(text) < DOC_MIN_LEN or DOC_SKIP_MARK in text.split("\n", 1)[0]:
             continue
         old = git_text(["show", "%s:%s" % (mb, rel)], root)
         part = doc_excerpt(full, text, old if old is not None else _moved_base(text, moved), fixer)

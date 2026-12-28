@@ -1,12 +1,11 @@
 """coldread-gate.py の部品: 投稿のゲートの本体(inspect)。送るコマンドの語の在る Bash のコマンドの検査の段と、止めるか通すかの決め方(_Post)。
-フックの口と、投稿でないコマンドを通す速い道は coldread_pretool、書き手に返す文と逃げ道の印は coldread_postnotes、書き直しの回の記録と読む本文の選びは coldread_postround。"""
+フックの口と、投稿でないコマンドを通す速い道は coldread_pretool、書き手に返す文は coldread_postnotes、書き直しの回の記録と読む本文の選びは coldread_postround。"""
 from __future__ import annotations
 
 import os
 from typing import NoReturn
 
-from coldread_common import DENY_LOG, Fingerprint, MAX_LEN, MISS_LOG, SKIP_LOG, STUCK_LOG, Target
-from coldread_normalize import prepare
+from coldread_common import DENY_LOG, Fingerprint, MAX_LEN, MISS_LOG, STUCK_LOG, Target
 from coldread_dispatch import sent_digests
 from coldread_classify import DISPATCH_SUB
 from coldread_heads import FIND_OPEN_WHY
@@ -25,8 +24,7 @@ from coldread_verdict import (
 from coldread_reader import mark_source, run_reader
 from coldread_doc_state import _remember
 from coldread_postnotes import (
-    _findings_head, _howto, Mode, OWNER_NOTE, SCOPE_NOTE, SKIP_PREFIX_RE, SKIP_REFUSED_NOTE, spill, STREAK_CARRY_NOTE, STUCK_MARK,
-    _View, wants_skip,
+    _findings_head, _howto, Mode, OWNER_NOTE, SCOPE_NOTE, spill, STREAK_CARRY_NOTE, STUCK_MARK, _View,
 )
 from coldread_postround import drop_round, load_round, _Picked, save_round
 from hook_input import HookInput, short_id
@@ -55,7 +53,6 @@ class _Post:
         self.sid = short_id(hook.session_id)
         self.cwd = hook.cwd or None
         self.target = Target("-")  # 投稿先が分かった時点で付け替える(record は呼んだ時の値を読む)
-        self.skip_note = ""
 
     def run(self) -> NoReturn:
         analysis = self._analyze()
@@ -86,7 +83,7 @@ class _Post:
         self.record("deny\t" + kind, "\tfp=%s" % fp if fp else "")
         if n >= STUCK_MARK:
             message = self._stuck_head(n, lens, kinds, inspected, round_no) + message
-        deny("\n".join(filter(None, (message, self.skip_note))))
+        deny(message)
 
     def _stuck_head(self, n: int, lens: list[int], kinds: list[str], inspected: bool, round_no: int | None) -> str:
         """STUCK_MARK 回続けて止まった投稿を stuck.log に残し、deny の理由の先頭に添える知らせを返す。"""
@@ -107,28 +104,15 @@ class _Post:
             "(本文の渡し方か、読み手の起動)を先に直す。" % n
         ) + "収まらない投稿は記録(coldread-gate/stuck.log)に残した。\n\n"
 
-    def _refuse_skip(self) -> None:
-        """もう効かない逃げ道の印が在ったことを記録し、書き手に伝える(検査は続ける)。"""
-        log_line(SKIP_LOG, "refused\t" + self.command[:200].replace("\n", " "))
-        self.skip_note = SKIP_REFUSED_NOTE
-
     def _analyze(self) -> Analysis:
-        """長さの上限・逃げ道の印を見てから、コマンドを解析する(Analysis)。解析できなければ止める。"""
+        """長さの上限を見てから、コマンドを解析する(Analysis)。解析できなければ止める。"""
         self._check_length()
-        # 前処理(prepare)は 1 回だけ回し、逃げ道の読みと解析で同じ結果を使う
-        try:
-            prepared = prepare(self.command)
-        except Exception:
-            prepared = None   # 解析(analyze)が同じ例外で落ち、下で解析できないとして止める
-        if self._asks_skip(prepared):
-            self._refuse_skip()
-
         # 解析の失敗は例外の形でも起こりうる(壊れた JSON の再帰・想定外の入力)。
         # 「引用が閉じない」を deny にしているのに例外だけ素通りでは、検査を避ける口になる。
         # 捕まえるのは Exception 全体で、ValueError に狭めるな——狭めた瞬間に、それ以外の例外は
         # フックのクラッシュ(=PreToolUse は続行)になって無検査で通る。
         try:
-            analysis = analyze(self.command, self.cwd, prepared)
+            analysis = analyze(self.command, self.cwd)
         except Exception as exc:
             analysis, why = Analysis(False), str(exc)[:150]
         else:
@@ -147,21 +131,11 @@ class _Post:
         size = len(self.command)
         if size <= MAX_LEN:
             return
-        if SKIP_PREFIX_RE.match(self.command):
-            self._refuse_skip()
         self.stop("maxlen",
                   "外部投稿ゲート: このコマンドは長すぎて解析しない(%d 文字 > 上限 %d)。\n" % (size, MAX_LEN)
                   + "本文を短くして再実行すること"
                   "(上限を変えるにはフックを起動する側の環境変数 COLDREAD_MAX_LEN を設定する——"
                   "コマンド先頭に書いてもフック自身には届かない)。\n" + OWNER_NOTE)
-
-    def _asks_skip(self, prepared: tuple[str | None, list[str]] | None) -> bool:
-        """もう効かない逃げ道の印がコマンドに在るか。印は断るだけなので、読めなくても検査へ進む(ここで落ちるとフックが倒れ、
-        無検査で通る)。"""
-        try:
-            return wants_skip(self.command, prepared) if prepared else SKIP_PREFIX_RE.match(self.command) is not None
-        except Exception:
-            return False
 
     def _stop_unreadable_body(self, analysis: Analysis) -> None:
         # 素通しの疑いは判定より前に残す(止める分岐・通す分岐のどちらに進んでも数える)。残すのは当たった旗の綴りと
@@ -301,7 +275,6 @@ class _Post:
         listed, dropped = clip_sections(parts)
         extra = "\n".join(filter(None, (
             SCOPE_NOTE,
-            self.skip_note,
             view.screen_note,
             model_notices(),
             listed,
