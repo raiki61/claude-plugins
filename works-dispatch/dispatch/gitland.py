@@ -94,8 +94,10 @@ def push_rebased(cwd: str, branch: str, old: str, new: str, runner: Runner = git
 
 def drop_remote(cwd: str, ref: str, expect: str | None = None, runner: Runner = gitcore.default_runner) -> str:
     """origin のブランチ ref を消す。書く口。もう無ければ何もしない。expect を渡せば、origin の先頭がまだ expect のときだけ消す
-    （--force-with-lease。読んだ後に push された commit ごと消さない。https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-with-leaseltrefnamegtltexpectgt ）。"""
-    if gitcore.run_git(cwd, ["ls-remote", "--exit-code", "--heads", "origin", ref], runner) is None:
+    （--force-with-lease。読んだ後に push された commit ごと消さない。https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-with-leaseltrefnamegtltexpectgt ）。
+    在るかは refs/heads/ からの名前で問う（git ls-remote は名前の終わりが合えば当てるので、a だけを渡すと x/a にも当たる。
+    https://git-scm.com/docs/git-ls-remote#Documentation/git-ls-remote.txt-ltpatternsgt82308203 ）。"""
+    if gitcore.run_git(cwd, ["ls-remote", "--exit-code", "--heads", "origin", f"refs/heads/{ref}"], runner) is None:
         return "absent"
     lease = [f"--force-with-lease=refs/heads/{ref}:{expect}"] if expect else []
     gitcore.must(["git", "-C", cwd, "push", "--quiet", *lease, "origin", "--delete", ref], runner)

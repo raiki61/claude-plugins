@@ -305,6 +305,8 @@ class Origin(Twins):
         self.assertEqual(self.do(lambda s: s.git.drop_remote(s.at("a"), "release/a", s.kept["head"])), "absent")
         self.do(lambda s: s.git.push(s.at("a"), s.kept["head"], "release/b"))
         self.assertEqual(self.do(lambda s: s.git.drop_remote(s.at("a"), "release/b")), "deleted")
+        self.do(lambda s: s.git.push(s.at("a"), s.kept["head"], "team/release/a"))   # 名前の終わりだけが同じブランチは、別の物
+        self.assertEqual(self.do(lambda s: s.git.drop_remote(s.at("a"), "release/a")), "absent")
 
     def test_a_place_follows_origin_without_losing_its_own_commits(self) -> None:
         self.do(lambda s: s.open("one", "feat/1", "origin/feat/1"))
