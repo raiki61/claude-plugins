@@ -344,7 +344,7 @@ class Hook(unittest.TestCase):
             self.g.set_worktree_attr(self.src, k, v)   # id を書く前の版の --desk（company.worktree-id を書かない）
         copy = os.path.join(os.path.realpath(scratch(prefix="works-dispatch-pr-")), "pr")
         self.addCleanup(rmtree, os.path.dirname(copy))
-        self.g.add_detached(self.src, copy, "HEAD")
+        self.g.add_worktree(copy, "feat/1", "origin/feat/1")
         self.assertEqual(self.g.worktree_attrs(copy, copies=True)["pid"], str(os.getpid()))   # git が写した
         self.assertEqual(self.g.worktree_attrs(copy), {})
         out = io.StringIO()

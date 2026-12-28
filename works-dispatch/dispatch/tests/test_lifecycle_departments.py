@@ -14,7 +14,7 @@ from .dispatch_cases import FakePorts, pr
 from .portstubs import swap
 import catchup_ask
 import askflow
-from nodes import clean
+from nodes import clean, provision
 from ports import term
 from .lifecycle_cases import LifecycleWorld, run_main, line
 from .worlds import show_agent
@@ -41,8 +41,7 @@ class LifecycleDepartments(LifecycleWorld):
             with self.subTest(case, leftover=leftover):
                 self.setUp()
                 path = self.place(3)
-                for k, v in leftover.items():
-                    self.g.set_worktree_attr(path, k, v)
+                provision.mark(path, self.src, leftover, self.g)
                 ports = FakePorts([pr(3)] if case == "refresh" else [], git=self.g)
                 self.talking_in(ports, path)
                 ports.acts = {3: acted(500.0)}

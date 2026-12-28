@@ -54,7 +54,7 @@ def _template() -> pathlib.Path:
     src = t / "src"
     git("clone", "-q", str(remote), str(src))
     git("-C", str(src), "symbolic-ref", "HEAD", "refs/heads/main")
-    (src / ".gitignore").write_text("frontend/.env.local\n")
+    (src / ".gitignore").write_text("frontend/.env.local\n", newline="\n")   # 偽物の git の世界（fakegit.world）と、どの OS でも同じ中身にする
     git("-C", str(src), "add", ".gitignore")
     git("-C", str(src), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
     git("-C", str(src), "push", "-q", "origin", "HEAD:refs/heads/main", *[f"HEAD:refs/heads/{b}" for b in BRANCHES])

@@ -122,8 +122,7 @@ class LifecycleWorld(unittest.TestCase):
 
 
     def department(self, path: str, name: str = "部署の作業") -> None:
-        self.g.set_worktree_attr(path, "role", "作業")
-        self.g.set_worktree_attr(path, "name", name)
+        provision.mark(path, self.src, {"role": "作業", "name": name}, self.g)
 
     def dept_line(self, out: str, n: int = 3, name: str = "部署の作業") -> str:
         """出力のうち、部署 name の PR #n を開かない訳の行（1 行だけ在る）。"""
