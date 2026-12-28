@@ -71,7 +71,8 @@ def _read_by_shell(command: str, start: int, starts: dict[int, int]) -> bool:
 def _shell_code(command: str, doc: _Heredoc) -> str:
     """シェルが読む中身のコード。外のシェルが走らせる置換の所は、中のシェルにはその出力が渡るので空白にする。中身の中の
     ヒアドキュメントは、呼び元が除く(`bash <<'X'` の中の `cat <<'E'` の中身の `'` で、後の行のループを引用符の中と取り違えない)。"""
-    body = _replaced(command[:doc.end.stop], [(start, stop, " ") for start, stop in doc.runs])[doc.start:]
+    at = doc.start
+    body = _replaced(command[at:doc.end.stop], [(start - at, stop - at, " ") for start, stop in doc.runs])
     return shell_read_body(body, command[doc.end.stop:doc.end.keep], bool(doc.head.group("dash")), heredoc_quoted(doc.head))
 
 

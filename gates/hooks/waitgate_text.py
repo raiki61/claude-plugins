@@ -4,8 +4,8 @@
 
 読み方の迷う所(コメントと読むか分からない #・`$( )` の中のヒアドキュメントの閉じ方)は、waitgate_flags の旗(COMMENTS・EARLY_CLOSE)で
 読み方を選ぶ。旗を替えて読み直すのは waitgate_flags.read_both_ways だけ。入口は wait-gate.py(このファイルはその部品)。
-下回りは隣の部品に在る: 閉じの位置 waitgate_ends・# の読み waitgate_hash・中身をシェルが走らせる形 waitgate_shells・
-ヒアドキュメントの中身を外す waitgate_heredoc。
+下回りは隣の部品に在る: バッククォートとヒアドキュメントの閉じの位置 waitgate_ends・# の読み waitgate_hash・中身をシェルが
+走らせる形 waitgate_shells・ヒアドキュメントの中身を外すのと、引用符と `$( )` の閉じの位置 waitgate_heredoc。
 """
 from __future__ import annotations
 
