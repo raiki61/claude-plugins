@@ -77,8 +77,8 @@ def settle(a: argparse.Namespace, ports: Ports, cwd: str, out: SettleOut | None 
     qs = boardview.questions(rows, view, **({} if answer else {"read": lambda _: None}))
     chosen: dict[str, Question] = {}   # 閉じる問い（問いの id → 問い）
     out = {} if out is None else out
-    already = _pick_all(a, qs, chosen)
-    if already is None:
+    already = _pick_targets(a.settle or [], qs, chosen)
+    if already is None or a.before and not _pick_before(a.before, qs, chosen):
         return 2
     out["closed"], out["already"] = 0, bool(already) and not chosen
     if not chosen:
@@ -97,14 +97,6 @@ def _arg_problem(a: argparse.Namespace) -> str | None:
     if getattr(a, "answer", False) and (len(a.settle or []) != 1 or a.before or not (a.text or "").strip()):
         return "--answer は、問いの番号 1 つと --text <持ち主の答え> と一緒にだけ使う（--before とは使わない）"
     return None
-
-
-def _pick_all(a: argparse.Namespace, qs: Sequence[Question], chosen: dict[str, Question]) -> int | None:
-    """番号・--before で閉じる問いを chosen に集める。指した問いがみなもう閉じていた番号の数か、止めるなら None。"""
-    already = _pick_targets(a.settle or [], qs, chosen)
-    if already is None or a.before and not _pick_before(a.before, qs, chosen):
-        return None
-    return already
 
 
 def _answer_to(a: argparse.Namespace, ports: Ports, chosen: Mapping[str, Question]) -> _AnswerTo | None:
