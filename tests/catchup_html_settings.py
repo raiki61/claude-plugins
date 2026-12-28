@@ -174,7 +174,9 @@ class TemplateTest(unittest.TestCase):
     def test_no_owner_specific_values(self) -> None:
         for s in ("my_notes", "/Users/", "raiki61"):
             self.assertNotIn(s, self.TPL)
-        self.assertNotRegex(self.TPL, r"(?<![0-9A-Za-z#.])\d{6}(?!\d)")   # 6 桁の番号の login（# で始まる色の値は除く）
+        # 番号の形の login。6 桁の数字の並びを、色の値を除いて全部見る
+        no_colors = re.sub(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?(?![0-9a-fA-F])", "", self.TPL)
+        self.assertNotRegex(no_colors, r"\d{6}")
 
     def test_pages_load_nothing_from_outside(self) -> None:
         # CSP で外のサイトからの読み込みを塞ぐ（タスク e07d56）。meta の CSP はそれより後の読み込みにだけ効くので、

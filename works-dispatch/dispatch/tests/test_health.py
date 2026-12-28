@@ -306,7 +306,7 @@ class Agents(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "見本は macOS のパス（Windows では abspath がドライブを足す）")
     def test_the_talk_folder_name_matches_what_claude_code_makes(self) -> None:
-        # 2026-10-19 に 2.1.303 の projects/ に在った名前（. と _ も - になる）
+        # 2026-10-19 に 2.1.303 の projects/ に在った名前の形（. と _ も - になる）
         for cwd, name in (("/Users/tester/.herdr/worktrees/claude-plugins/work-breakage-detection",
                            "-Users-tester--herdr-worktrees-claude-plugins-work-breakage-detection"),
                           ("/Users/tester/src/my_notes", "-Users-tester-src-my-notes")):
