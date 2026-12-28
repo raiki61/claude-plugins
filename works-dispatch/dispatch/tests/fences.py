@@ -396,9 +396,9 @@ def d10_structure_lists_modules(root: Root) -> list[str]:
         return []
     text = doc.read_text(encoding="utf-8")
     out = []
-    # 型だけのファイル（*types.py）は実行時に取り込まれず、tach.toml に段を持たないので、置き場のファイルから数える
-    typed = sorted(p.stem for p in root.glob("*types.py"))
-    for name in re.findall(r'^path = "([^"]+)"', tach.read_text(encoding="utf-8"), re.M) + typed:
+    # 型だけのファイル（*types.py）は多くが tach.toml に段を持たないので、ファイルからも数える（段を持つ物も 1 度だけ）
+    placed = re.findall(r'^path = "([^"]+)"', tach.read_text(encoding="utf-8"), re.M)
+    for name in dict.fromkeys(placed + sorted(p.stem for p in root.glob("*types.py"))):
         rel = name.replace(".", "/")
         tail = r"/?`" if (root / rel).is_dir() else r"\.py`"
         n = len(re.findall(r"^\s*- `(?:dispatch/)?" + re.escape(rel) + tail, text, re.M))

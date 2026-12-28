@@ -130,7 +130,7 @@ jobs:
           python -m pip install -c scripts/lint-requirements.txt mypy
           bash scripts/typecheck.sh
       # **ページの JS の型は tsc（TypeScript の checkJs）で見る**（Python の型から作る *.d.ts の作り直し忘れも。訳は scripts/js-types.sh の頭）。
-      # pydantic の版は scripts/lint-requirements.txt から入れる。npm の 2 つは台本が npx で固定の版を取る（runner の Node を使う）。
+      # pydantic の版は scripts/lint-requirements.txt から入れる。npm のツールは台本が npx で固定の版を取る（runner の Node を使う）。
       # 回すのは ubuntu の 1 本だけ: ファイルの字を読むだけで、OS で答えが変わらない
       - name: js-types
         if: matrix.os == 'ubuntu-latest'

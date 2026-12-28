@@ -27,7 +27,7 @@ function openText(id) {
   $("panel-close").focus();
   fetch(`text?id=${encodeURIComponent(id)}`)
     .then(r => (r.ok ? r.json() : null))
-    .then(j => { if (panelId === id) showTexts(id, ask, (j && j.texts) || []); })
+    .then((/** @type {TextAnswer | null} */ j) => { if (panelId === id) showTexts(id, ask, (j && j.texts) || []); })
     .catch(e => { if (panelId === id) $("panel-body").innerHTML = `<div class="note">読み込めませんでした: ${esc(e)}</div>`; });
 }
 /** @param {string} id @param {AskEntry | null | undefined} ask @param {TextFile[]} texts */

@@ -2,6 +2,7 @@
 // JS は JS のまま、JSDoc の注記（/** @param {…} */）で型を書き、検査だけを足す。回すのは scripts/js-types.sh（軽い検査と CI）で、版もそこ。
 // 見る JS は、名前を共有する 1 枚のページの部品のフォルダごとに tsconfig.json を置いて決める（"extends" にこのファイルを書く。例は
 // attention/templates/catchup/tsconfig.json）。分けるのは、別のページの部品が同じ名前（show など）を持てるようにするため。
+// Node で動く JS のフォルダは、その tsconfig.json に "types": ["node"] を足す（例は works-dispatch/dispatch/tests/tsconfig.json）。
 {
   "compilerOptions": {
     "allowJs": true,

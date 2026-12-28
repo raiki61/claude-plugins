@@ -365,12 +365,13 @@ import の向きは上から下だけで、import の向きを検査するツー
 ボードのページの JS（`templates/board/*.js`）と、試験でそれを動かす偽のブラウザー（`dispatch/tests/board_page.js`）は、TypeScript の `checkJs`（JS に JSDoc の注記で型を書き、検査だけをする。https://www.typescriptlang.org/docs/handbook/type-checking-javascript-files.html ）の strict で見る。Python が渡す JSON のフィールドの名前を替えたのに JS が前の名前を読む、在り得る null を見落とす、雛形に無い要素を引く、という間違いが、ページを描く前に止まる。回すのはルートの `scripts/js-types.sh`（軽い検査と CI）。
 
 1. サーバーから来る JSON の形は、Python の型だけに書く。JS の側の型（下の一覧の `*.d.ts`）は手で直さず、Python の型を変えた commit に、`bash scripts/js-types.sh --write` で作り直した物を入れる（作り直し忘れは赤になる）。
+   受けた所（`fetch` と `/events` の答え）で、この型を名指す。`r.json()` は型の分からない値を返し、名指さないと検査が素通りするため。
    - `/data` と `/events`: `taskcore/pagetypes.py` の `Page` → `templates/board/page-data.d.ts`
    - `/text`: `mdtypes.py` の `TextAnswer` → `templates/board/text-data.d.ts`
    - 質問を閉じる要求の答え: `apitypes.py` の `ApiAnswer` → `templates/board/api-answer.d.ts`
    - 偽のブラウザーに渡す物と返る物: `tests/browsertypes.py` の `Run` → `tests/browser-data.d.ts`
-2. ページの部品どうしで渡す値の形と、雛形 `templates/board.html` に在る要素の id と型（`PageElements`）は、`templates/board/parts.d.ts` に書く。`$` はここに在る id だけを受ける。書いた id が雛形に在るかは `tests/test_board_page.py` が見る。
-3. `any` と `@ts-ignore` は書かない。例外は、どのプロパティも在るように答える偽の要素だけで、`tests/fakebrowser.d.ts` の `Fake` と `Fakes` に置く。
+2. ページの部品どうしで渡す値の形と、雛形 `templates/board.html` に在る要素の id と型（`PageElements`）は、`templates/board/parts.d.ts` に書く。`$` はここに在る id だけを受ける。null の在り得る物は、本文が届いてから JS が作る要素。部品が `$("…")` で引く id が雛形に在るかは、`tests/test_board_page.py` が見る。
+3. `any` と `@ts-ignore` は書かない。例外は、ページが何を渡すかを決められない、偽のブラウザーの中の偽の物（要素・グローバル）だけで、`tests/fakebrowser.d.ts` の `Fake` と `Fakes` に置く。
 4. 注記はページにそのまま入る（ページは `templates/board/*.js` を字のまま差し込む）。注記の字にも、外を読む形（`import(` など）を書かない。型の名前は `parts.d.ts` に足して名前で引く。
 
 ## 長さの目安と例外
@@ -397,4 +398,4 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 モジュールを足す・分ける・消す・名前を替えるときは、同じ commit でこの文書の一覧の行も直す（足す行・移す行・消す行）。新しいモジュールを、どの役目のセクションに入れるかは上の「新しいファイルを置く場所」で決める。
 
-一覧と tach.toml の食い違いは、決まりのチェック D10（`dispatch/tests/fences.py`。`bash scripts/light-check.sh` と CI が回す）が赤にする。tach.toml の `[[modules]]` の `path` と、型だけのファイル（`dispatch/*types.py`。tach の段を持たない）が一覧に 1 行ずつ在るか、一覧の行のファイルが在るかを見る。一覧の行は、箇条書きの頭にファイルの名前をコードの印（バッククォート）で囲んで置き、その後に「 — 説明」を続ける（チェックはこの形の行だけを数える）。
+一覧と tach.toml の食い違いは、決まりのチェック D10（`dispatch/tests/fences.py`。`bash scripts/light-check.sh` と CI が回す）が赤にする。tach.toml の `[[modules]]` の `path` と、型だけのファイル（`dispatch/*types.py`。多くは tach の段を持たないので、ファイルから数える）が一覧に 1 行ずつ在るか、一覧の行のファイルが在るかを見る。一覧の行は、箇条書きの頭にファイルの名前をコードの印（バッククォート）で囲んで置き、その後に「 — 説明」を続ける（チェックはこの形の行だけを数える）。
