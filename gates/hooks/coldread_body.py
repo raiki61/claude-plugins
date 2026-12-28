@@ -278,9 +278,14 @@ def _heredoc_runs(args: list[str], heredoc_bodies: list[str], depth: int) -> lis
     out: list[Analysis] = []
     for body in own_heredocs(args, heredoc_bodies):
         spans = substitution_spans(body, heredoc=True) if isinstance(body, Expands) else []
-        if spans is None or (spans and depth >= SUB_DEPTH):
+        if spans is None:
             raise _Unparsed
-        for start, end, kind, _ in spans:
+        for start, end, kind, in_dq in spans:
+            inside = body[start + (1 if kind == "`" else 2):end]
+            if not _runs_code(inside, kind):
+                continue
+            if _beyond_reading(inside, kind, in_dq, depth):
+                raise _Unparsed
             # 本文は prepare が字のまま抜いた物なので、中身は初めから(prepare から)読む
             sub = analyze(_sub_code(body, start, end, kind, in_dq=False), depth=depth + 1)
             if not sub.parsed:
@@ -313,7 +318,7 @@ def read_substitutions(norm: str, spans: list[Span], heredoc_bodies: list[str], 
     for start, end, kind, in_dq in spans:
         head = start + (1 if kind == "`" else 2)
         body = norm[head:end]
-        runs = kind != "{" or "$(" in body or "`" in body
+        runs = _runs_code(body, kind)
         if runs and _beyond_reading(body, kind, in_dq, depth):
             raise _Unparsed
         if kind == "(" and not in_dq:
@@ -331,11 +336,16 @@ def read_substitutions(norm: str, spans: list[Span], heredoc_bodies: list[str], 
     return inner, norm if chars is None else "".join(chars)
 
 
+def _runs_code(body: str, kind: SpanKind) -> bool:
+    """置換の中身 body が、コマンドを走らせうるか(${ } は、中に $( ) か `…` を持つときだけ)。"""
+    return kind != "{" or "$(" in body or "`" in body
+
+
 def _beyond_reading(body: str, kind: SpanKind, in_dq: bool, depth: int) -> bool:
     """depth 段目の、コマンドを走らせる置換の中身 body が、別のコマンドとして読めない物か。"""
     if kind == "(" and not in_dq:
         # 引用の外の ( の物は、SUB_DEPTH 段でも中を語に割って読むが、割った語の二重引用の中の置換は読めない
-        return depth >= SUB_DEPTH and '"' in body
+        return depth >= SUB_DEPTH and '"' in body and ("$(" in body or "`" in body)
     # 二重引用の中の ${ } の ' は引用でなく字で、`"${X:-'$(gh …)'}"` の gh も走る。: の語にすると(_sub_code)' が中身を隠す
     return depth >= SUB_DEPTH or (kind == "{" and in_dq and "'" in body)
 

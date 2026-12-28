@@ -226,9 +226,9 @@ The following are accepted as out of scope in principle, or as forms that are st
   the shell has finished parsing them, is being considered separately; [docs/coldread-gate-next.md](../docs/coldread-gate-next.md)).
   Commands that run the words after them (`env`, `command`, `exec`, `nohup`, `time`, `timeout`, `sudo`, `nice`, `xargs`, etc.) are inside the decision:
   the hook skips them together with the values of their flags (for `timeout`, also the time value)
-- gh inside a substitution is read like any other command, because the shell runs it: `$(…)`, `` `…` ``, `<(…)` and `${x:-$(…)}`, also inside double quotes, inside another
-  substitution, and in the text of a heredoc whose delimiter is not quoted (`cat > n.md <<EOF` with `$(gh …)` in its text). A command is stopped without being read when
-  the hook cannot tell where a substitution ends (for example a `case` in a double-quoted `$(…)`), or when quoted substitutions are nested more than 4 levels deep
+- gh inside a substitution is read like any other command, because the shell runs it: `$(…)`, `` `…` `` and `${x:-$(…)}`, inside or outside double quotes, `<(…)` outside them, any of these inside another
+  substitution, and `$(…)` and `` `…` `` in the text of a heredoc whose delimiter is not quoted (`cat > n.md <<EOF` with `$(gh …)` in its text). A command is stopped without being read when
+  the hook cannot tell where a substitution ends (for example a `case` in a double-quoted `$(…)`), when `${x:-…}` in double quotes or in such a heredoc has both a `'` and a substitution, or when a substitution in double quotes or backquotes is more than 4 levels deep
 - Once it is known to be a call to `gh`, what could not be read is not passed through: the subcommand cannot be identified
   (an unknown global flag comes before it), the text is passed via command substitution or a variable that cannot be resolved, the `--input` JSON has
   a long string outside the text positions (`.body` and a review's `comments[].body`), or the value of a graphql mutation's text field

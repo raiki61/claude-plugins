@@ -336,6 +336,8 @@ def quoted_parens_do_not_hide_closed_subshells() -> None:
     for cmd in ('(cd %s && make) && gh pr create --title "feat(gates): y" --body-file x.md',
                 'out=$(cd %s && git log -1); gh pr create --title "fix(x): y" --body-file x.md',
                 'root=$(cd "$(dirname %s/x.md)" && pwd); gh pr comment 1 --body-file x.md',
+                # パスを出すだけのコマンドは、本文ファイルの名前を引数に持っていても書き手に数えない
+                *("n=$(" + tool + " %s/x.md); gh pr comment 1 --body-file x.md" for tool in ("dirname", "basename", "realpath", "readlink")),
                 "x=$(cd %s && echo '(a)'); gh pr comment 1 --body-file x.md", "x=$(cd %s && echo a\\(b); gh pr comment 1 --body-file x.md"):
         cmd = cmd % sub
         cands, blk, parsed = posting_bodies(cmd, WORK)

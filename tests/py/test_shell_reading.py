@@ -48,6 +48,10 @@ RUNS = [
 # 走るが、別の所の @ には入れない所。入れると文法が変わる（終わりの行に字が続くヒアドキュメント・算術の式になる `$((`）か、読み切れないとして
 # 止める（二重引用の中の置換の中の case）
 RUNS_ALONE = ["( @ )", "cat <<E\n$(@)\nE", "cat > n.md <<E\na \"b `@`\nE", "x=$(cat <<E\n$(@)\nE\n)", "case $(@) in a) ;; esac", "case a in a) @;; esac"]
+# 走るが、読み切れないとして止めてもよい所。読めたことにして見落とすのだけは許さない
+RUNS_HARD = [
+    """cat <<E\n${x:-'$(@)'}\nE""", """echo "${x:-'$(@)'}\"""", 'echo "$(case $(@) in a) ;; esac)"', 'echo $(a $(b $(c $(d $(e "$(@)")))))',
+]
 # シェルが @ の字を走らせない所
 QUOTES = [
     "echo '@'", 'echo "@"', "echo '$(@)'", 'echo "\\$(@)"', "true # @", "cat <<'E'\n$(@)\nE", "cat <<E\n@\nE", "cat <<E\n\\$(@)\nE",
@@ -106,6 +110,13 @@ def placed(command: str, places: Sequence[str]) -> str:
     return command
 
 
+def assert_not_let_through(modules: Modules, searched: Searched, places: Sequence[str]) -> None:
+    """places の所に入れたコマンドを、どちらのゲートも、読むか、読み切れないとして止める"""
+    assert searched(placed(SEARCH, places)) is not None
+    got = modules[3].analyze(placed(SAY, places))
+    assert not got.parsed or "hello" in got.candidates
+
+
 # ---- 走る所と走らない所 ----
 @pytest.mark.parametrize("place", ["@", *RUNS, *RUNS_ALONE])
 def test_a_command_that_runs_is_read(modules: Modules, searched: Searched, place: str) -> None:
@@ -124,9 +135,19 @@ def test_a_command_that_does_not_run_is_not_read(modules: Modules, searched: Sea
 @given(places=st.lists(st.sampled_from([place for place in RUNS if "`" not in place]), min_size=2, max_size=3))
 def test_a_command_in_nested_places_is_not_let_through(modules: Modules, searched: Searched, places: list[str]) -> None:
     """入れ子の深い所は読み切れないとして止めてもよいが、読めたことにして見落とさない"""
-    assert searched(placed(SEARCH, places)) is not None
-    got = modules[3].analyze(placed(SAY, places))
-    assert not got.parsed or "hello" in got.candidates
+    assert_not_let_through(modules, searched, places)
+
+
+@pytest.mark.parametrize("place", RUNS_HARD)
+def test_a_command_in_a_hard_place_is_not_let_through(modules: Modules, searched: Searched, place: str) -> None:
+    assert_not_let_through(modules, searched, [place])
+
+
+@given(icon=st.characters(categories=["Co"]))
+def test_private_use_characters_are_plain_text(searched: Searched, icon: str) -> None:
+    """字を隠すのに使う私用の領域の字を、元のコマンドが持っていても（アイコンのフォントの字など）、読みは変わらない"""
+    assert searched("grep -n '%s' notes.md" % icon) is None
+    assert searched("""echo "$(grep '%s"' f; rg foo /)\"""" % icon) == ("rg", "/")
 
 
 # ---- どんな字でも、決めた形で返る ----

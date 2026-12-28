@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any, List, Literal, NamedTuple, Protocol, Tuple, Union
 
 from coldread_common import assert_never
-from coldread_lex import ANSI_C_MARK, BodyKind, Expands, HEREDOC_MARK
+from coldread_lex import ANSI_C_MARK, BodyKind, Expands, HEREDOC_MARK, HEREDOC_MARK_RE
 from coldread_shell import LIVE_DOLLAR, LIVE_TICK, Word
 
 Live = Union[bool, List[str]]          # 展開される置換が在るか。並びなら、その頭の字(coldread_subst の live_substitutions)
@@ -18,8 +18,8 @@ VAR_RE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\Z")
 
 def own_heredocs(args: list[str], heredoc_bodies: list[str]) -> list[str]:
     """この単純コマンドに付いたヒアドキュメント本文だけを返す。"""
-    return [heredoc_bodies[i] for i in range(len(heredoc_bodies))
-            if (HEREDOC_MARK % i) in args]
+    marked = {int(a[len("__HEREDOC"):-2]) for a in args if HEREDOC_MARK_RE.fullmatch(a)}
+    return [heredoc_bodies[i] for i in sorted(marked) if i < len(heredoc_bodies) and HEREDOC_MARK % i in args]
 
 
 def word_tail(tok: str, start: int) -> Word:

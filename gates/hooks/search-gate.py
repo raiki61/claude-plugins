@@ -118,10 +118,10 @@ def _unparsed(cr: types.ModuleType, command: str) -> None:
 
 def _check_text(cr: types.ModuleType, text: str, cwd: str | None, depth: int, outer: ScopeFlow | None, bodies: list[str]) -> None:
     """check_command の、prepare した字を、単純コマンドに割って見る。"""
-    from searchgate_words import read_words, SHOW   # 探す語が在るときだけ読む
+    from searchgate_words import read_words   # 探す語が在るときだけ読む
     # 引用の外の $( … ) は 1 段ごとに中を読み直すので、読む段の終わり(MAX_DEPTH)では、前の割り方(中も単純コマンドに割る)で
     # 読む。語に留めたままだと、9 段より深い `$(echo $(…$(rg foo /)…))` の中を読まずに通す
-    held, tokens = read_words(cr, text, whole=depth < MAX_DEPTH)
+    held, show, tokens = read_words(cr, text, whole=depth < MAX_DEPTH)
     if tokens is None:
         _check_unsplit(cr, text, cwd, depth, outer, bodies)
         return
@@ -139,7 +139,7 @@ def _check_text(cr: types.ModuleType, text: str, cwd: str | None, depth: int, ou
     # 引用の外の $( … ) は、トークン化が語の subs に残したか単純コマンドに割ったかで、上で見た
     if cmds:
         files.at(len(cmds) - 1, ())   # 変数は、このコマンドの中のどの代入からでも解く
-    for inner in (found.translate(SHOW) for found in substitutions(held, bare=False)):
+    for inner in (found.translate(show) for found in substitutions(held, bare=False)):
         if inner not in seen:
             for place in ticks or places:
                 check_command(cr, inner, place, depth + 1, files if cmds else outer, bodies)
