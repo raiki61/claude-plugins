@@ -564,6 +564,40 @@ class BgAgentsBorn(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
+class BgAgentsEnded(unittest.TestCase):
+    """bg-count.sh の bg_agents が、終わりの知らせの無い背景のサブエージェントを、その記録の最後の会話の行で見分ける所。"""
+
+    def count(self, last: Mapping[str, object]) -> str:
+        # 親の記録に終わりの知らせは無い（下請けが立てた孫の下請けの知らせは、親の記録に来ない）
+        with tempfile.TemporaryDirectory() as d:
+            t = pathlib.Path(d, "s.jsonl")
+            t.write_text("", encoding="utf-8")
+            sub = pathlib.Path(d, "s", "subagents")
+            sub.mkdir(parents=True)
+            (sub / "agent-a1.meta.json").write_text('{"requestShape": "background", "parentAgentId": "a0"}', encoding="utf-8")
+            (sub / "agent-a1.jsonl").write_text(json.dumps({"timestamp": "2026-12-23T11:14:27.143Z", **last}) + "\n", encoding="utf-8")
+            script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
+            func = found(r"^bg_agents\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
+            return subprocess.run(["bash", "-c", func + 'bg_agents "$1"', "_", str(t)],
+                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
+
+    def test_only_a_subagent_whose_own_record_is_open_is_counted(self) -> None:
+        def said(kind: str, *parts: Mapping[str, object]) -> dict[str, object]:
+            return {"type": kind, "message": {"content": list(parts)}}
+        use = {"type": "tool_use", "name": "Bash", "input": {}}
+        cases: tuple[tuple[str, dict[str, object], str], ...] = (
+            ("答えて終わった", said("assistant", {"type": "text", "text": "済んだ"}), "0"),
+            ("止められた", said("user", {"type": "text", "text": "[Request interrupted by user]"}), "0"),
+            ("ツールの途中で止められた", said("user", {"type": "text", "text": "[Request interrupted by user for tool use]"}), "0"),
+            ("ツールを呼んだ", said("assistant", {"type": "text", "text": "見る"}, use), "1"),
+            ("ツールの結果を受けた", said("user", {"type": "tool_result", "content": "ok"}), "1"),
+            ("頼みを受けた", said("user", {"type": "text", "text": "調べて"}), "1"))
+        for why, last, n in cases:
+            with self.subTest(why):
+                self.assertEqual(self.count(last), n)
+
+
+@unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
 class BgAgentsBornEtime(unittest.TestCase):
     """bg-count.sh が、Claude のプロセスの起きた時刻を BSD の date に頼らず ps の経過時間で出す所。"""
 

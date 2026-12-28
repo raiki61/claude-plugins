@@ -58,6 +58,10 @@ bg_pids() {
 #      生きないので、Claude を落として開き直した時など、知らせが書かれずに終わった物もこれで外れる。
 #   3. 最後の会話の行（assistant か user。後ろの attachment などの行は飛ばす）が、文を書いてツールを呼んでいない assistant の
 #      行なら終わり（知らせが書かれる前の一瞬を埋める。stop_reason は空のことがあるので見ない。2026-10-13 の my_notes の会話）。
+#      Claude Code が止めた下請けの記録の終わりに書く「[Request interrupted by user]」（ツールの途中なら「… for tool use]」）の行も終わり。
+#      下請けが立てた孫の下請けは、終わりの知らせが 1 の親の記録でなく、立てた下請けに届く。立てた下請けごと止めると知らせはどこにも残らず、
+#      孫の終わりを言う物は孫の記録のこの行だけになる（2026-12-23、my_notes の部署「業務改革」の会話で、止めた孫 1 本を 6 時間走っていると
+#      数え、ターンを終えた会話が herdr に 4 時間 working と出続けた。タスク d87ac6）。
 # 6 時間書かれていない記録は数えない（どの印も読めない形に変わった時の止め）。
 # 記録の形が読めない時は数えない（作業中に見え続けるより、待機に見える方へ倒す）。
 bg_agents() {
@@ -116,8 +120,11 @@ for f in os.listdir(d) if os.path.isdir(d) else []:
         if born_at and stamp and stamp[:19] < born_at:
             continue
         content = (last.get("message") or {}).get("content")
-        kinds = [c.get("type") for c in content if isinstance(c, dict)] if isinstance(content, list) else []
-        if not (last.get("type") == "assistant" and "text" in kinds and "tool_use" not in kinds):
+        parts = [c for c in content if isinstance(c, dict)] if isinstance(content, list) else []
+        kinds = [c.get("type") for c in parts]
+        answered = last.get("type") == "assistant" and "text" in kinds and "tool_use" not in kinds
+        stopped = last.get("type") == "user" and any(str(c.get("text") or "").startswith("[Request interrupted by user") for c in parts)
+        if not (answered or stopped):
             n += 1
     except Exception:
         continue
