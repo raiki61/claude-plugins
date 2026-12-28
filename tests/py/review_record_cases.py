@@ -28,7 +28,7 @@ class Case(typing.NamedTuple):
 
 CASES: list[Case] = [
     Case("tmpl-1-no-prev", ("tmpl-1",), 1, "前ラウンドの記録が無い",
-         "round-1 だけの記録は、比較の欠落を阻害要因に数える"),
+         "round-1 だけの記録は、比較の欠落を阻害要因に数え、仕事が残るので「ここで止めて聞け」と言わない", never="ここで止めて聞け"),
     Case("tmpl-12-prev-blockers", ("tmpl-12",), 1, "前ラウンドに阻害要因が 4 件あった",
          "解消した直後のラウンドは連続 2 ラウンドの 1 ラウンド目"),
     Case("tmpl-1-fresh-mark", ("tmpl-1",), 1, "（今ラウンドに立った問い——再審は次の周）",
