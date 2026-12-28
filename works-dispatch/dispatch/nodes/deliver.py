@@ -221,7 +221,12 @@ def ask_head(ask_id: AskId, sender: str | None, text: str | None, file: str | No
     どのアカウントの会話にもそのまま渡せる。「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。
     タスクの文がそれを打ち消さないように）。"""
     head = f"タスクです（タスク番号 {ask_id}、{sender} から）: "
-    return head + (text if text and "\n" not in text and len(text) <= SHORT_TEXT else f"{file} を読んで進めてください。")
+    return head + inline(text, f"{file} を読んで進めてください。")
+
+
+def inline(text: str | None, pointer: str) -> str:
+    """会話に渡す 1 行に入れる中身: 短い 1 行の文（SHORT_TEXT 字まで）は文のまま、長いか改行を含む物と空の物は、受信箱のファイルを指す文 pointer。"""
+    return text if text and "\n" not in text and len(text) <= SHORT_TEXT else pointer
 
 
 def queued_text(item: Item, run: str, plain: Callable[[list[Item]], str]) -> str:

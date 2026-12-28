@@ -140,7 +140,7 @@ def find_target(book: Book, target: str, task: str | None = None, ask: bool = Fa
     company = _home(book, name) if company_name is None else one_company(pool, company_name)
     duty = next((s for s in company.get("skills", []) if s.get("name") == name and s.get("lifetime") in ASKED), None)
     if task:
-        return _by_task(company, task, duty, name, book.current)
+        return _named_department(company, task, duty, name, book.current)
     if duty and (owner := duty["role"]):
         # 頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask。tree.read_info が受け持ちの役の lifetime まで解いた物）で、
         # その名前の部署が今は無い: その名前の畳む部署を立てる（askflow.ask が部署の名前とブランチを決める）。until-idle の受け持ちで立つ
@@ -240,7 +240,7 @@ def _home(book: Book, name: str) -> Company:
     return home[0]
 
 
-def _by_task(company: Company, task: str, duty: Skill | None, name: str, current: Current) -> Target:
+def _named_department(company: Company, task: str, duty: Skill | None, name: str, current: Current) -> Target:
     """役で宛てて部署の名前（--task）も渡したときの宛先。その名前の部署が無ければ department は None（新しく立てる）。"""
     # 役で宛てて部署の名前（--task）も渡したときは、その名前の部署に届け、無ければ新しく立てる。同じ役の always の部署が名前違いで
     # 1 つ居ても、そこへは届けない（受け持ちごとに担当が居る形で、ほかの受け持ちの担当に届いてしまうため）。受け持ちで宛てた
@@ -308,7 +308,7 @@ def _same_place(pane: Pane, cwd: str | None) -> bool:
     return bool(cwd and here and filex.same(here, cwd))
 
 
-def _pane_of(sid: SessionId, cwd: str | None, panes: Iterable[Pane], companies: Iterable[Company]) -> tuple[PaneId, str] | None:
+def _talk_pane(sid: SessionId, cwd: str | None, panes: Iterable[Pane], companies: Iterable[Company]) -> tuple[PaneId, str] | None:
     """会話 sid の居るペインと結び方の組。部署の窓が先、無ければ会話の印の付いたペインが 1 つに決まるとき。どちらも無ければ None。"""
     for c in companies:
         for d in c["departments"]:
@@ -321,7 +321,7 @@ def _pane_of(sid: SessionId, cwd: str | None, panes: Iterable[Pane], companies: 
 def boss_window(attrs: deptattrs.Attrs, sid: SessionId | None, entry: Session | None, panes: Sequence[Pane], companies: Iterable[Company]) -> tuple[PaneId, str] | tuple[None, str]:
     """依頼元の窓のペイン。(ペイン, 結び方) か (None, 訳)。"""
     cwd = entry.get("cwd") if entry else None
-    got = _pane_of(sid, cwd, panes, companies) if sid else None
+    got = _talk_pane(sid, cwd, panes, companies) if sid else None
     if got:
         return got
     hint = attrs.boss_pane

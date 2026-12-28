@@ -437,7 +437,7 @@ def _put_env_files(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> str | None
     return tmp
 
 
-def _base_text(payload: Payload, cwd: str, env: Mapping[str, str], attrs: deptattrs.Attrs) -> tuple[str | None, bool]:
+def _role_text_or_hint(payload: Payload, cwd: str, env: Mapping[str, str], attrs: deptattrs.Attrs) -> tuple[str | None, bool]:
     """足す本文を作り、控える。返しは (本文, 部署の会話か)。"""
     dept = bool(attrs.role) and roleseat.seated(payload, cwd, attrs, env=env)
     text = text_for(cwd, env, attrs) if dept else hint_for(cwd, env, attrs, payload.get("session_title"))
@@ -482,7 +482,7 @@ def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ)
         return roleseat.stand_down(held, attrs, env)
     attrs, wrote = _rewrite_attrs(payload, cwd, attrs, env)
     tmp = _put_env_files(attrs, env)
-    text, dept = _base_text(payload, cwd, env, attrs)
+    text, dept = _role_text_or_hint(payload, cwd, env, attrs)
     text = _append_notes(text, cwd, attrs, (dept, wrote[0], tmp, seat_notes))
     if text and dept:
         note_size(text, cwd, attrs)   # 上限と比べるのは、後ろに足した行（_append_notes）も入れた、実際に出す文

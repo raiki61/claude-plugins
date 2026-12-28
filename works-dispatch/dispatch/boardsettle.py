@@ -296,9 +296,8 @@ def _send_answer(desk: _Desk, q: Question, dest: _AnswerTo) -> SettledAnswer:
         return {"to": to, "id": aid, "file": path, "status": "posted", "detail": "前に届けた答えの知らせがログに在る（届け直していない）"}
     text = a.text.strip()
     path = deliver.put(inbox, f"{aid}-answer.md", text + "\n")   # 知らせと同じ受信箱（受けた会社）に置く。--deliver が要約を依頼元の受信箱に置くのと同じ
-    shown = text if "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{path} を読む。"
     line = ANSWER_LINE.format(sender=getattr(a, "from_name", None) or "--settle を打った会話", ask=q["ask"], deliver=q["deliver"], n=q["n"],
-                              question=" ".join((q.get("text") or "（問いの字を読めなかった）").split()), id=aid, body=shown)
+                              question=" ".join((q.get("text") or "（問いの字を読めなかった）").split()), id=aid, body=deliver.inline(text, f"{path} を読む。"))
     notes: list[str] = []
     status, detail = posts.tell(to, inbox, wake.Letter(aid, path, line), posts.Caller(desk.ports, desk.cwd, a.config), notes)
     for x in notes:

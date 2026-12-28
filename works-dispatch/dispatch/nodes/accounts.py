@@ -235,14 +235,6 @@ def _wished(rows: Sequence[Row], old: str | None, wish: str, avoid: str | None, 
     return {"to": None, "why": f"--move の{what}{bad}ので移さない", "kind": "bad"}
 
 
-def _leave_shut(rows: Sequence[Row], old: str | None, avoid: str | None, mine: Row) -> MoveChoice:
-    """early の hours: 使える時間帯の外になる前に移す。移る先は rank の順の頭（使用率の分からないアカウントも、目安を見ずに選べる）。"""
-    to = spare(rows, old, avoid)
-    if to is None:
-        return {"to": None, "why": f"アカウント {old} は{mine['reason']}が、選べるほかのアカウントが無いので移さない", "kind": "hours_none"}
-    return {"to": to, "why": f"アカウント {old} は{mine['reason']}（時間帯の外になる前に、ターンの終わりで移す）", "kind": "hours"}
-
-
 def _leave_hot(rows: Sequence[Row], old: str | None, avoid: str | None, mine: Row, line: Line) -> MoveChoice | None:
     """early の limit と move: 使用率が目安に達した枠の在るアカウント mine から移すか。達した枠が無ければ None。"""
     hot = {k: used for k in WINDOWS if (used := mine[k]["used"]) is not None and used >= line.percent}
@@ -283,7 +275,10 @@ def early(rows: Sequence[Row], old: str | None, line: Line, wish: str | None = N
     if got:
         return got
     if mine and mine.get("shut"):
-        return _leave_shut(rows, old, avoid, mine)
+        to = spare(rows, old, avoid)   # 使用率の分からないアカウントも、目安を見ずに選べる
+        if to is None:
+            return {"to": None, "why": f"アカウント {old} は{mine['reason']}が、選べるほかのアカウントが無いので移さない", "kind": "hours_none"}
+        return {"to": to, "why": f"アカウント {old} は{mine['reason']}（時間帯の外になる前に、ターンの終わりで移す）", "kind": "hours"}
     if not mine or not mine["known"]:
         return None
     return _leave_hot(rows, old, avoid, mine, line)

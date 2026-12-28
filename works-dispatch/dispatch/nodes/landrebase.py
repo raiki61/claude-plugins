@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """landrebase ノード: 部署のブランチをメインブランチの上へリベースする git の手（ぶつかりの機械での解決を含む）と、リベースを頼む文を持つ。外に書く。
 
-持つのは、部署の場所のリベース（auto_rebase）・束の重ねる段（stack_one・drop_to）・受け取り（adopt）・その下の replay・変更の記録のぶつかりの解決。
+持つのは、部署の場所のリベース（auto_rebase）・束の重ねる段（landbatch の _stack。戻しは drop_to）・受け取り（adopt）・その下の replay・変更の記録のぶつかりの解決。
 決まりを読む・ゲートに出す・メインブランチへ入れるのは land.py、点検の文は landcheck.py。入口の --land（landing.py・landplace.py・landbatch.py）が呼ぶ。
 """
 
@@ -80,7 +80,7 @@ def _solve_block(lines: list[str], i: int, out: list[str]) -> tuple[list[str], i
 def replay(place: str, start: Callable[[], tuple[bool, list[str]]], g: Git) -> tuple[str | None, list[str]]:
     """place で start（rebase を始める関数。(進んだか, 解けていないファイル)）を呼び、ぶつかりを機械で解いて最後まで続ける。(写した後の HEAD か
     None, 解けなかったファイルの並び)。ぶつかりは、git rerere が前の解き方で解いた物と、変更の記録の Unreleased の頭の物（resolve_changelog）
-    だけを解く。ほかが残れば rebase をやめて始める前の HEAD に戻す。部署の場所のリベース（auto_rebase）・束の重ねる段（stack_one）・
+    だけを解く。ほかが残れば rebase をやめて始める前の HEAD に戻す。部署の場所のリベース（auto_rebase）・束の重ねる段（landbatch の _stack）・
     受け取り（adopt）が使う（束の設計 12.4）。写す物が無くて HEAD が動かなくても誤りにしない（呼ぶ側が見る）。"""
     try:
         ok, files = start()
@@ -124,12 +124,6 @@ def auto_rebase(place: str, branch: str, base: str, g: Git) -> tuple[str | None,
         return None, ["（リベースしてもブランチが動かない）"]
     # origin の部署のブランチもリベースした物にする。メインブランチへ入れるのには要らないので、出せなくてもリベースは使う
     return new, _push_branch(place, branch, new, g)
-
-
-def stack_one(stage: str, top: str, fork: str, tip: str, g: Git) -> tuple[str | None, list[str]]:
-    """束の重ねる段（束の設計 4.3）: 一時の場所 stage（ブランチに乗らない HEAD が top に居る）で、分かれ目 fork から部署のブランチの先頭 tip
-    までの commit を top の上へ写す。(写した後の先頭か None, 解けなかったファイル)。写せなければ stage は top に戻っている。"""
-    return replay(stage, lambda: g.rebase_onto(stage, top, fork, tip), g)
 
 
 def drop_to(stage: str, sha: str, g: Git) -> None:

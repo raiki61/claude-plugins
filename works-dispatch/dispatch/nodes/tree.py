@@ -64,62 +64,47 @@ def settings_info_path(settings_dir: str, root: str) -> str:
     return os.path.join(settings_dir, SETTINGS_DIR, urllib.parse.quote(os.path.realpath(root), safe="") + ".toml")
 
 
-def _skill_launch(s: _Table, label: str, got: Skill, problems: list[str]) -> None:
-    """受け持ち 1 件の、起動のときに効く値（model・effort・account）を got に足す。形が違う値は、そのフィールドだけ外して知らせる。"""
-    # その部署を起動するときの --model と --effort。役の値より先に効く（rolelaunch.launch_flags）。形の違う値はそのフィールドだけ外し、役の値で起動する
-    if "model" in s and not (isinstance(s["model"], str) and s["model"] and s["model"] != role.INHERIT):
-        problems.append(f"{label}の model は空でないモデルの名前（inherit は作っていない。依頼元の会話の"
-                        f"今のモデルを外から読む口が無い）。外して、役の model で起動する")
-    elif "model" in s:
-        got["model"] = s["model"]
-    if "effort" in s and s["effort"] not in role.EFFORTS + (role.INHERIT,):
-        problems.append(f"{label}の effort は {'・'.join(role.EFFORTS + (role.INHERIT,))} のどれか。"
-                        f"外して、役の effort で起動する")
-    elif "effort" in s:
-        got["effort"] = s["effort"]
-    # その部署を新しく立てるときに先に使うアカウント。役の値より先に効く（rolelaunch.launch_account）。形が違えば外し、役の値で選ぶ
-    if "account" in s and not (isinstance(s["account"], str) and s["account"].strip()):
-        problems.append(f"{label}の account は空でないアカウントの名前。外して、役の account で選ぶ")
-    elif "account" in s:
-        got["account"] = s["account"].strip()
+def _filled(v: object) -> bool:
+    return isinstance(v, str) and bool(v.strip())
 
 
-def _skill_settings(s: _Table, label: str, got: Skill, problems: list[str]) -> None:
-    """受け持ち 1 件の settings（部署を起動するときの Claude Code の設定）を got に足す。表でなければ外して知らせる。"""
-    # その部署を起動するときの --settings に、役の [roles.settings] の上から重ねる Claude Code の設定（rolelaunch.settings_for）。表でなければ外す
-    if "settings" in s and not isinstance(s["settings"], dict):
-        problems.append(f"{label}の settings は表。外して、役の settings だけで起動する")
-    elif s.get("settings"):
-        got["settings"] = s["settings"]
-        # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。rolelaunch.chat_settings）
-        odd_pct = rolelaunch.compact_problem(s["settings"], f"{label}の settings")
-        if odd_pct:
-            problems.append(odd_pct)
+# 受け持ちのフィールド → (書いてあるときに合っていなければならない形, 違うときに名前の後に出す字)。並びは知らせる順。どれも役の値より先に効き、形の違う
+# 値はそのフィールドだけ外す
+_SKILL_KEYS: dict[str, tuple[Callable[[typing.Any], bool], str]] = {
+    # その部署を起動するときの --model と --effort（rolelaunch.launch_flags）
+    "model": (lambda v: isinstance(v, str) and v not in ("", role.INHERIT),
+              "は空でないモデルの名前（inherit は作っていない。依頼元の会話の今のモデルを外から読む口が無い）。外して、役の model で起動する"),
+    "effort": (lambda v: v in role.EFFORTS + (role.INHERIT,), f"は {'・'.join(role.EFFORTS + (role.INHERIT,))} のどれか。外して、役の effort で起動する"),
+    # その部署を新しく立てるときに先に使うアカウント（rolelaunch.launch_account）
+    "account": (_filled, "は空でないアカウントの名前。外して、役の account で選ぶ"),
+    # その部署を起動するときの --settings に、役の [roles.settings] の上から重ねる Claude Code の設定（rolelaunch.settings_for）
+    "settings": (lambda v: isinstance(v, dict), "は表。外して、役の settings だけで起動する"),
+    # false なら、この受け持ちの部署に借りるか買うかの判断（keepalive と compact）を効かせない（role.rent_or_buy_of）
+    "rent_or_buy": (lambda v: isinstance(v, bool), "は true か false。外して、役の値で扱う"),
+    # この受け持ちが預かるファイル（/ で終わればフォルダ、ほかは fnmatch の形）。--land が受け持ちの外の変更を知らせる（landcheck.outside）
+    "paths": (lambda v: isinstance(v, list) and all(_filled(x) for x in v), "は空でないパスの並び。外して、受け持ちの外の照合をしない"),
+}
 
 
-def _skill_life(s: _Table, label: str, got: Skill, problems: list[str], lifetimes: Mapping[str, Lifetime | None]) -> None:
-    """受け持ち 1 件の起動方法（start）と部署の寿命（lifetime）を got に足す。形が違えば外して知らせる。"""
-    # 起動方法（周期かコマンド・返す先。start ノード）。形が違えば外し、その受け持ちは起動しない
-    got["start"] = start.parse(s.get("start"), label, problems)
-    # lifetime（部署の寿命）: until-idle は受け持ちの名前の部署を頼まれたときだけ立て（--ask が立て、手が空いたら --done で畳む）、
-    # per-ask はタスクごとに別の一度きりの部署（「<受け持ち>：<タスク番号の終わり 6 字>」。role.per_ask_name）で受けて並べて進め、
-    # always はいつも立てておく。書かなければ受け持ちの役の lifetime（lifetimes。無ければ per-ask）。形が違えば外して役の値で扱う
-    own = role.lifetime_of(s.get("lifetime"), label, problems)
-    got["lifetime"] = own or (lifetimes.get(got["role"]) if got["role"] else None) or role.PER_ASK
-
-
-def _skill_rules(s: _Table, label: str, got: Skill, problems: list[str]) -> None:
-    """受け持ち 1 件の rent_or_buy と paths を got に足す。形が違えば外して知らせる。"""
-    # rent_or_buy = false: この受け持ちの部署に借りるか買うかの判断（keepalive と compact）を効かせない。役の値より先に効く（role.rent_or_buy_of）
-    if "rent_or_buy" in s and not isinstance(s["rent_or_buy"], bool):
-        problems.append(f"{label}の rent_or_buy は true か false。外して、役の値で扱う")
-    else:
-        got["rent_or_buy"] = s.get("rent_or_buy")
-    # paths: この受け持ちが預かるファイル（/ で終わればフォルダ、ほかは fnmatch の形）。--land が受け持ちの外の変更を知らせる（landcheck.outside）。形が違えば外す
-    if "paths" in s and not (isinstance(s["paths"], list) and all(isinstance(x, str) and x.strip() for x in s["paths"])):
-        problems.append(f"{label}の paths は空でないパスの並び。外して、受け持ちの外の照合をしない")
-    elif s.get("paths"):
-        got["paths"] = [x.strip() for x in s["paths"]]
+def _skill(s: _Table, label: str, problems: list[str], lifetimes: Mapping[str, Lifetime | None]) -> Skill:
+    """[[skills]] の 1 件 s を読む。形の違うフィールドは外し、label を付けて problems に知らせる。"""
+    odd = [k for k, (fits, _) in _SKILL_KEYS.items() if k in s and not fits(s[k])]
+    problems += [f"{label}の {k} {_SKILL_KEYS[k][1]}" for k in odd]
+    fit = {k: v for k, v in s.items() if k not in odd}
+    settings, owner = fit.get("settings") or None, _str(s, "role")
+    # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。rolelaunch.chat_settings）
+    odd_pct = rolelaunch.compact_problem(settings, f"{label}の settings")
+    problems += [odd_pct] if odd_pct else []
+    return {"id": _str(s, "id"), "name": s["name"], "description": _str(s, "description"), "role": owner,
+            "model": fit.get("model"), "effort": fit.get("effort"), "settings": settings,
+            "account": fit["account"].strip() if "account" in fit else None, "rent_or_buy": fit.get("rent_or_buy"),
+            "paths": [x.strip() for x in fit.get("paths", [])] or None,
+            # 起動方法（周期かコマンド・返す先。start ノード）。形が違えば外し、その受け持ちは起動しない
+            "start": start.parse(s.get("start"), label, problems),
+            # 部署の寿命: until-idle は受け持ちの名前の部署を頼まれたときだけ立て（--ask が立て、手が空いたら --done で畳む）、
+            # per-ask はタスクごとに別の一度きりの部署（「<受け持ち>：<タスク番号の終わり 6 字>」。role.per_ask_name）で受けて並べて進め、
+            # always はいつも立てておく。書かないか形が違えば、受け持ちの役の lifetime（lifetimes。無ければ per-ask）
+            "lifetime": role.lifetime_of(s.get("lifetime"), label, problems) or (lifetimes.get(owner) if owner else None) or role.PER_ASK}
 
 
 def _str(table: _Table, key: str) -> str | None:
@@ -140,15 +125,7 @@ def _skills(raw: object, where: str, problems: list[str], lifetimes: Mapping[str
         if not isinstance(s, dict) or not isinstance(s.get("name"), str):
             problems.append(f"{where}: skills[{i}] に name が無い")
             continue
-        label = f"{where}: skills[{i}]（{s['name']}）"
-        got: Skill = {"id": _str(s, "id"), "name": s["name"], "description": _str(s, "description"), "role": _str(s, "role"),
-                      "model": None, "effort": None, "settings": None, "account": None, "rent_or_buy": None, "paths": None,
-                      "start": None, "lifetime": role.PER_ASK}
-        _skill_launch(s, label, got, problems)
-        _skill_settings(s, label, got, problems)
-        _skill_life(s, label, got, problems, lifetimes)
-        _skill_rules(s, label, got, problems)
-        out.append(got)
+        out.append(_skill(s, f"{where}: skills[{i}]（{s['name']}）", problems, lifetimes))
     return out
 
 

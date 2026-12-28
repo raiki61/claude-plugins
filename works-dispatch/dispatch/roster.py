@@ -136,18 +136,6 @@ def _branch_place(companies: Sequence[Company], target: str) -> tuple[Company, D
     return None
 
 
-def _pr_in_named(pr: re.Match[str], book: deliver_target.Book, cfg: config.Config, ports: Ports) -> tuple[Company, Department]:
-    """会社を書いた宛先（pr は PR_TARGET の当たり）の (会社, その PR のブランチの作業場の 1 行)。その会社で 1 つに決まらなければ DeliverError。"""
-    number = pr.group("number")
-    company = deliver_target.pr_company(pr.group("company"), pr.string, book)
-    head = _pr_head(company, number, cfg, ports)
-    hits = [d for d in company["departments"] if head and d.get("branch") == head]
-    if len(hits) != 1:
-        raise deliver_target.DeliverError(f"PR #{number} のブランチ {head or '-'} の作業場が {company['name']} に"
-                                          + ("無い（--pr で開いてから打つ）" if not hits else "2 つ以上ある"))
-    return company, hits[0]
-
-
 def _pr_hits(group: Iterable[Company], number: str, cfg: config.Config, ports: Ports, unread: list[str]) -> list[tuple[Company, Department]]:
     """group の会社のうち PR のブランチの作業場を持つ (会社, 作業場の 1 行) の並び。PR を読めない会社の名前は unread に足す。"""
     hits = []
@@ -170,7 +158,13 @@ def _pr_place(pr: re.Match[str], book: deliver_target.Book, cfg: config.Config |
     if cfg is None:
         raise deliver_target.DeliverError(f"設定を読めないので、PR #{number} のリポジトリを決められない（部署の名前かブランチの名前で宛てる）")
     if pr.group("company"):
-        return _pr_in_named(pr, book, cfg, ports)
+        company = deliver_target.pr_company(pr.group("company"), pr.string, book)
+        head = _pr_head(company, number, cfg, ports)
+        mine = [d for d in company["departments"] if head and d.get("branch") == head]
+        if len(mine) != 1:
+            raise deliver_target.DeliverError(f"PR #{number} のブランチ {head or '-'} の作業場が {company['name']} に"
+                                              + ("無い（--pr で開いてから打つ）" if not mine else "2 つ以上ある"))
+        return company, mine[0]
     here = book.home()
     unread: list[str] = []
     for group in (here, [c for c in book.companies if c not in here]):

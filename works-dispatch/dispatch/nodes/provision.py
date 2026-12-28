@@ -170,14 +170,6 @@ class _Attempt:
         return self.out
 
 
-def _open_place(repo: config.Repo, attempt: _Attempt, branch: str, places: Iterable[Place], h: Term) -> Opened:
-    """ブランチの作業場を開く（無ければ作る）。herdr の返す作業場。"""
-    place = find(places, branch)
-    if place is not None:
-        return h.open_worktree(repo.source, place["path"], label(repo, branch))
-    return attempt.created(repo, h.create_worktree(repo.source, branch, f"origin/{branch}", label(repo, branch)))
-
-
 def _catch_up(path: str, row: PlaceRow, branch: str, g: Git, notes: list[str]) -> None:
     """作業場 path を origin の head へ fast-forward する。ローカルにしか無い commit が有れば、前に送った head のままのときだけ origin に揃える。"""
     if g.fast_forward(path, branch) != "local_only":
@@ -205,7 +197,9 @@ def prepare(row: PlaceRow, repo: config.Repo, h: Term, g: Git = gitx) -> Prepare
         if source_holds(places, branch):
             return attempt.refused(f"元の clone {repo.source} がブランチ {branch} を開いている（ブランチを替えない。"
                                 "元の clone を別のブランチへ移すか、そこで作業する）", status="branch_busy")
-        made = _open_place(repo, attempt, branch, places, h)
+        place, title = find(places, branch), label(repo, branch)
+        made = h.open_worktree(repo.source, place["path"], title) if place is not None else \
+            attempt.created(repo, h.create_worktree(repo.source, branch, f"origin/{branch}", title))
         _drop_upstreams(repo, places, branch, g)
         _catch_up(made["path"], row, branch, g, attempt.notes)
     except (gitx.GitError, h.Error, OSError) as e:

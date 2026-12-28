@@ -393,7 +393,7 @@ class _Once:
         if own and not self.token:
             # 部署だけの値は、止める訳（ブランチの無い部署・名指したアカウントが無いか使えない）を全部見た後に書く。止めたのに値だけが
             # 残ると、後で待ち受けが頼まれていない起動し直しをする
-            self.dept = _set_own(a, self.ports, self.target(), own, self.notes)
+            self.dept = _write_own_values(a, self.ports, self.target(), own, self.notes)
         target = self.target()
         self.where = where = target.where
         self.why = why = ((movetext.CLOSED if mine and mine["shut"] else movetext.LIMITED) if a.if_limited else (movetext.OWN if own else movetext.SAME) if chosen == old
@@ -447,7 +447,7 @@ def _own_changes(a: argparse.Namespace) -> dict[str, str | None]:
     return {k: None if v == rolelaunch.OWN_CLEAR else v for k, v in given.items() if v is not None}
 
 
-def _set_own(a: argparse.Namespace, ports: Ports, target: movestop.Target, own: Mapping[str, str | None], notes: list[str]) -> Department:
+def _write_own_values(a: argparse.Namespace, ports: Ports, target: movestop.Target, own: Mapping[str, str | None], notes: list[str]) -> Department:
     """部署だけのモデルと effort（own。_own_changes）を部署の属性に書き、書いた後の dept を返す。起動し直す前に書くので、今は起動し直せ
     なくても（ターンの途中・アカウントが使えない）、待ち受けが次の区切りで、会社の形の今の値と比べて（roleshape.launch_key が属性の値を
     入れる）起動し直す。--dry-run では書かない。"""

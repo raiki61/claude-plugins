@@ -47,8 +47,7 @@ if typing.TYPE_CHECKING:
 
 def note_line(ask_id: AskId, note_id: AskId, sender: str, text: str, file: str) -> str:
     """今受けているタスクへの足しを、部署の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。"""
-    body = text if text and "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{file} を読む。"
-    return (f"タスクの足しです（タスク番号 {ask_id} への、{sender} から。足しの番号 {note_id}）: {body} "
+    return (f"タスクの足しです（タスク番号 {ask_id} への、{sender} から。足しの番号 {note_id}）: {deliver.inline(text, f'{file} を読む。')} "
             "今のタスクの進め方に入れて続ける（足しに別の結果報告はしない。今のタスクの結果報告にまとめる。中止なら、そこで止めて、"
             "どこまで済んだかを結果報告で返す）。")
 
@@ -324,8 +323,7 @@ SAY_COMMAND = re.compile(r"^/[A-Za-z][\w:-]*(?:\s|$)")   # --say が断る、会
 
 def say_line(say_id: AskId, sender: str, text: str, file: str) -> str:
     """返事の要らない知らせ（--say）を、宛先の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。"""
-    body = text if text and "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{file} を読む。"
-    return (f"知らせです（{sender} から。タスク番号 {say_id}）: {body} "
+    return (f"知らせです（{sender} から。タスク番号 {say_id}）: {deliver.inline(text, f'{file} を読む。')} "
             "返事は要らない（今の作業に入れて続ける。返すことがあれば、受けているタスクの結果報告に書くか、--ask で頼む）。")
 
 

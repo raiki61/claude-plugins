@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import functools
 import tempfile
 import typing
 
@@ -17,7 +19,7 @@ import landplace
 import landtidy
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Sequence
     import landing
     from batchtypes import BatchRow, TicketFacts
     from landtypes import AdoptStep
@@ -105,7 +107,8 @@ def _stack(run: landing.Run, head: str, base: str, riders: Iterable[TicketFacts]
     kept: list[TicketFacts] = []
     for f in riders:
         fork = g.merge_base(stage, f["head"], base) or base
-        new, left = landrebase.stack_one(stage, top, fork, f["head"], g)
+        # 分かれ目から札の先頭までの commit を top の上へ写す。写せなければ stage は top に戻っている
+        new, left = landrebase.replay(stage, functools.partial(g.rebase_onto, stage, top, fork, f["head"]), g)
         why = None if new else f"ぶつかる（{'・'.join(left)}）"
         since = f["attrs"].base
         if new is not None and since:
@@ -188,11 +191,12 @@ def _push_batch(run: landing.Run, stage: str, candidate: str) -> Moved | Stopped
         return Stopped(1)
 
 
-def _staged_once(run: landing.Run, head: str, base: str, riders: Sequence[TicketFacts]) -> BatchEnd:
-    """一時の場所を作って束を 1 回回し、その場所を片付ける。_batch_once の答え。"""
+@contextlib.contextmanager
+def _stage(run: landing.Run) -> Iterator[str]:
+    """束を重ねる一時の場所。抜けるときに片付ける。"""
     stage = tempfile.mkdtemp(prefix="dispatch-land-")
     try:
-        return _batch_once(run, head, base, riders, stage)
+        yield stage
     finally:
         landgate.unstage(run.dept.source, stage, run.outer.ports.git)
 
@@ -201,7 +205,8 @@ def _run_batches_until_pushed(run: landing.Run, head: str, base: str, riders: li
     """束を押し込めるか、束をやめるまで組み直して回し、乗せた札を marked に足していく。"""
     while True:
         marked |= {f["ticket"] for f in riders}
-        ended = _staged_once(run, head, base, riders)
+        with _stage(run) as stage:
+            ended = _batch_once(run, head, base, riders, stage)
         if isinstance(ended, Shrunk):
             riders = ended.riders
         elif isinstance(ended, Moved):
