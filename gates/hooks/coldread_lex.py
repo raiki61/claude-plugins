@@ -165,7 +165,7 @@ def _open_paren(text: str, i: int, parens: Parens) -> None:
 def _close_paren(i: int, parens: Parens, closed: dict[int, ParenKind | None], case_at: int, case_marks: list[int]) -> None:
     """引用の外の ) で積んだ ( を降ろし、閉じた種類を closed に書く。開きの無い ) は種類を言い切れない(None)。
     case の後の ) は、パターンの ) か括弧を閉じる ) か見分けられないので、種類を None にする。case から esac までの間
-    (case_marks。_case_word が積む)は、積みも降ろさない(降ろすと、算術の中の印が早く外れて、算術の中の # を注釈と読む)。
+    (case_marks。StagedReader._on_case_word が積む)は、積みも降ろさない(降ろすと、算術の中の印が早く外れて、算術の中の # を注釈と読む)。
     ただし、case の後に開いた算術の括弧は降ろす。パターンの ) は算術の中に来ないので、算術を閉じる ) と言い切れる。前は case の
     後の ) を esac の後も引用の中の case の後も一切降ろさず、`case … in a) n=$((n+1));; esac` の後ろのコマンドの全部を算術の中と
     読んでいた(後ろのヒアドキュメントで止め、`<<1x` を桁送りと読んで本文の中の ' で後ろの gh を引用の中に隠した)。"""
@@ -191,17 +191,6 @@ def _command_word_at(text: str, i: int) -> bool:
         if k >= 0 and text.startswith(w, k) and (k == 0 or not (text[k - 1].isalnum() or text[k - 1] in "_-")):
             return True
     return False
-
-
-def _case_word(text: str, i: int, word: str, parens: Parens, case_marks: list[int]) -> None:
-    """引用の外の case・esac の語。コマンドの語の位置の case で括弧の積みの深さを積み、esac で降ろして、case の後に積んだ
-    括弧を捨てる(パターンの ) で降ろさなかった開き〔`(a)` の ( 〕が残らないように)。引用の中・語の途中の case は数えない。"""
-    if not _command_word_at(text, i):
-        return
-    if word == "case":
-        case_marks.append(len(parens))
-    elif case_marks:
-        del parens[case_marks.pop():]
 
 
 def _case_at(text: str, start: int = 0) -> int:
@@ -259,7 +248,7 @@ class StagedReader:
         # 引用の外の ( の積み(_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
         self.parens: Parens = []
         self.closed: dict[int, ParenKind | None] = {}
-        self.case_marks: list[int] = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
+        self.case_marks: list[int] = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_on_case_word)
         self.case_at = _case_at(text)
         self.escaped_at = -2   # \ で引用した字の位置。その後の # は語の途中(`a\ #x`。行継続をまたいでも同じ)
 
@@ -289,8 +278,13 @@ class StagedReader:
         return i + 2
 
     def _on_case_word(self, i: int, top: Stage) -> int:
-        """case・esac の語(どちらも 4 字)。"""
-        _case_word(self.text, i, self.text[i:i + 4], self.parens, self.case_marks)
+        """引用の外の case・esac の語(どちらも 4 字)。コマンドの語の位置の case で括弧の積みの深さを積み、esac で降ろして、case の後に
+        積んだ括弧を捨てる(パターンの ) で降ろさなかった開き〔`(a)` の ( 〕が残らないように)。語の途中の case は数えない。"""
+        if _command_word_at(self.text, i):
+            if self.text.startswith("case", i):
+                self.case_marks.append(len(self.parens))
+            elif self.case_marks:
+                del self.parens[self.case_marks.pop():]
         return i + 4
 
     def _on_open_paren(self, i: int, top: Stage) -> int:

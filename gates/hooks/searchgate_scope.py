@@ -187,12 +187,6 @@ class ScopeFlow(CdReach, _BodyFiles):
             out += self._afters[bid, place, k]
         return _shallow(list(dict.fromkeys(out)))
 
-    def _closed(self, j: int, k: int, within: int | None) -> int | None:
-        """j 番目を囲む繰り返しのうち、繰り返し within(None は無し)の中で k より前に閉じる、いちばん外の物の番号(無ければ None)。"""
-        path = [bid for bid, _, _ in self.lay[j][0]]
-        path = path[path.index(within) + 1:] if within in path else path
-        return next((bid for bid in path if self.kinds.get(bid) in LOOPS and self._inside(bid)[-1] < k), None)
-
     @staticmethod
     def _spend(steps: int) -> None:
         """_walk がたどった数を足し、1 つのコマンドの検査の全体で STEPS_MAX を超えたら読み切れないとして止める。"""
@@ -297,7 +291,10 @@ class _Walk:
         flow = self.flow
         if j not in flow._cds:
             return
-        loop = flow._closed(j, self.k, self.within) if flow.lay else None
+        # j を囲む繰り返しのうち、たどる繰り返し(within)の中で k より前に閉じる、いちばん外の物
+        around = [bid for bid, _, _ in flow.lay[j][0]] if flow.lay else []
+        inside = around[around.index(self.within) + 1:] if self.within in around else around
+        loop = next((bid for bid in inside if flow.kinds.get(bid) in LOOPS and flow._inside(bid)[-1] < self.k), None)
         if loop is None:
             self._cd(j)
         else:

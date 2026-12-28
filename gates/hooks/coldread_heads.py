@@ -165,8 +165,16 @@ def command_start(tokens: list[str], feeders: bool = False, skipped: list[int] |
     while i < len(tokens):
         tok = tokens[i]
         width, wrapper, need = _wrapper_args(tokens, i, wrapper, need)
-        if width or ENV_PREFIX_RE.match(tok) or _passes_expansion(tok, i, wrapper, skipped):
+        if width or ENV_PREFIX_RE.match(tok):
             i += width or 1
+            continue
+        # 前置(env・sudo など)の後ろの、引用の外の置換だけの語は、代入と同じに越える(どの呼び元でも。`env $(cat .env | xargs) find /`
+        # の find を探しのゲートが見る)。前は置換を語に留めた後、その語をコマンド名と読み、後ろのコマンドを見ずに通していた
+        bare = wrapper and getattr(tok, "subs", None) and getattr(tok, "rest", None) == ""
+        if bare or (skipped is not None and expansion_only(tok)):
+            if skipped is not None:
+                skipped.append(i)
+            i += 1
             continue
         base = _base(tok)
         if base not in WRAPPERS and not (feeders and base in FEEDERS):
@@ -186,17 +194,6 @@ def _wrapper_args(tokens: list[str], i: int, wrapper: str | None, need: int) -> 
     if wrapper and tok.startswith("-") and tok != "-":
         return wrapper_flag_width(wrapper, tok), wrapper, need
     return (1, wrapper, need - 1) if need else (0, wrapper, need)
-
-
-def _passes_expansion(tok: str, i: int, wrapper: str | None, skipped: list[int] | None) -> bool:
-    """command_start が、i の語 tok を展開だけの語として越えるか。越える語は、skipped が list ならその位置を skipped に積む。"""
-    # 前置(env・sudo など)の後ろの、引用の外の置換だけの語は、代入と同じに越える(どの呼び元でも。`env $(cat .env | xargs) find /`
-    # の find を探しのゲートが見る)。前は置換を語に留めた後、その語をコマンド名と読み、後ろのコマンドを見ずに通していた
-    if (skipped is not None and expansion_only(tok)) or (wrapper and getattr(tok, "subs", None) and getattr(tok, "rest", None) == ""):
-        if skipped is not None:
-            skipped.append(i)
-        return True
-    return False
 
 
 def _opaque_heads(tokens: list[str], skipped: list[int]) -> list[str]:

@@ -132,7 +132,9 @@ def _unquoted_step(text: str, i: int, c: str, top: str, stack: list[str], opens:
     ずれうる形なら None。"""
     if text.startswith("<<<", i):
         return i + 2   # ヒア文字列。3 字を一度に越えないと、残りの << をヒアドキュメントの頭と読む
-    if _miscounted(text, i, c, top):
+    if (c == "`" or text.startswith(("$'", "<<"), i)   # `…` の入れ子・$'…'・読めなかったヒアドキュメント
+            or (top == "}" and _BRACE_ESCAPE_RE.match(text, i) is not None)
+            or (c == "#" and top == ")" and text[i - 1] in " \t\n;|&()<>")):   # 語の頭の #
         return None
     if c == "\\":
         return i + 1
@@ -147,13 +149,6 @@ def _unquoted_step(text: str, i: int, c: str, top: str, stack: list[str], opens:
 
 # ${ } の中の \ のうち、次の字が引用か波括弧の物(か、終わりの \)。ほかの \(`${b//\//-}`)は、次の字ごと越えれば数え方が変わらない
 _BRACE_ESCAPE_RE = re.compile(r"""\\(?:['"`{}]|\Z)""")
-
-
-def _miscounted(text: str, i: int, c: str, top: str) -> bool:
-    """_unquoted_step の、i の字 c から先の数え方が bash とずれうるか(`…`・$'…'・${ } の段の、引用と波括弧の前の \\・語の頭の #・読めなかった <<)。"""
-    return (c == "`" or text.startswith("$'", i) or (top == "}" and _BRACE_ESCAPE_RE.match(text, i) is not None)
-            or (c == "#" and top == ")" and text[i - 1] in " \t\n;|&()<>")
-            or text.startswith("<<", i))
 
 
 def _nesting_step(text: str, i: int, c: str, top: str, stack: list[str], opens: bool) -> int | None:

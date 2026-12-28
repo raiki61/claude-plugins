@@ -234,25 +234,19 @@ def _tally(futures: _Futures, who: str) -> DocsRead:
         repeats = len(got.stuck) - len(found.stuck)
         if repeats:   # 返し直さなかった詰まりの数(空回りが減ったかを、指摘の行と合わせて数えるため)
             log_line(DOC_LOG, "told-before\t%d\t%s\t%s" % (repeats, who, doc.path))
-        note = _noted(doc, found, secs, who)
+        # 書いた役を呼び起こすのは詰まりが在るときだけ(上の「書いた役を呼び起こす」)。推測で埋めた箇所だけなら guess で件数を残す
+        note = doc_feedback(doc.path, found, doc.part is not None) if found.stuck else ""
+        kind = "finding" if note else "guess=%d" % len(found.guess) if found.guess else "clean"
+        # 2 つ目のフィールドは読み手に渡した字数(抜き出しなら「渡した字数/全体の字数」)。e= は読み手の effort。アカウントごとに effort を
+        # 替えて、詰まりの在る文書の割合を同じ時期の記録で比べるために残す
+        log_line(DOC_LOG, "%s\t%s%d\t%ds\te=%s\t%s\t%s" % (
+            kind, "" if doc.part is None else "%d/" % len(doc.part), len(doc.text), secs, DOC_EFFORT, who, doc.path))
         if note:
             shown.append((note, found))
             telling |= keys
     _forget(unread)   # 読めなかった中身は、次の終わりにまた読む
     _tell(sorted(telling))
     return DocsRead([note for note, _ in shown], sum(len(found.stuck) for _, found in shown), sum(len(found.guess) for _, found in shown), down)
-
-
-def _noted(doc: _ToRead, found: Findings, secs: float, who: str) -> str:
-    """文書 1 本の読みの結果を記録に残し、書いた役に返す指摘のセクションを返す。返さないなら ""。"""
-    # 書いた役を呼び起こすのは詰まりが在るときだけ(上の「書いた役を呼び起こす」)。推測で埋めた箇所だけなら guess で件数を残す
-    note = doc_feedback(doc.path, found, doc.part is not None) if found.stuck else ""
-    # 長さのフィールドは読み手に渡した字数。抜き出しなら「渡した字数/全体の字数」
-    size = "%d" % len(doc.text) if doc.part is None else "%d/%d" % (len(doc.part), len(doc.text))
-    kind = "finding" if note else "guess=%d" % len(found.guess) if found.guess else "clean"
-    # e= は読み手の effort。アカウントごとに effort を替えて、詰まりの在る文書の割合を同じ時期の記録で比べるために残す
-    log_line(DOC_LOG, "%s\t%s\t%ds\te=%s\t%s\t%s" % (kind, size, secs, DOC_EFFORT, who, doc.path))
-    return note
 
 
 def _clip_notes(notes: Sequence[str], limit: int = INLINE_MAX) -> tuple[Sequence[str], Sequence[str]]:
