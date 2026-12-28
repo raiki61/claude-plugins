@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import types
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
 from searchgate_limits import DESTS_MAX, PLACES_MAX, SPENT, STEPS_MAX, STEP_COST, WALKS_MAX, _shallow

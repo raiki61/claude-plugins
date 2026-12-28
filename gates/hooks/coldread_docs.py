@@ -27,7 +27,7 @@ from coldread_doc_base import _base_dir, _bases, _keep_base
 from coldread_doc_excerpt import doc_excerpt
 from coldread_doc_pick import doc_to_read, _generated, GENERATED_ATTR, Skip, SKIP_ATTR
 from coldread_doc_queue import ClaimPath, DOC_DONE_MARK, DOC_SEEN_MARK, _drop_claim, _take_pending
-from coldread_doc_read import DOC_EFFORT, doc_feedback, DOC_FOCUS_MARK, DOC_MODEL, _down_reason, read_cmd, Reading, skill_premise, _timed_read
+from coldread_doc_read import DOC_EFFORT, doc_feedback, DOC_FOCUS_MARK, DOC_MODEL, _down_reason, read_cmd, skill_premise, _timed_read
 from coldread_doc_clear import _cleared
 from coldread_doc_record import DOC_CLAIMS
 from coldread_doc_told import _doc_key, _drop_told, Tops
@@ -95,7 +95,7 @@ class _ToRead(typing.NamedTuple):
     part: str | None   # 書き換えた所の抜き出し。None なら全体を読む
 
 
-_Futures = Dict["concurrent.futures.Future[Reading]", _ToRead]
+_Futures = Dict["concurrent.futures.Future[tuple[Findings | Exception, float]]", _ToRead]
 
 
 def _read_pending(session: SessionId, agent: AgentId, limit: int | None = DOC_READ_MAX, timeout: float = DOC_READ_TIMEOUT) -> DocsRead:
@@ -204,7 +204,7 @@ def _read_all(claim: ClaimPath, picked: Iterable[_ToRead], timeout: float) -> _F
         futures = {pool.submit(_timed_read, doc.text if doc.part is None else doc.part, doc.part is not None, timeout, skill_premise(doc.path)): doc
                    for doc in picked}
         for fut in concurrent.futures.as_completed(futures):   # 読み終えた物から印を付ける(切られても読み直さない)
-            got = fut.result().got
+            got, _ = fut.result()
             if isinstance(got, Findings) and not got.stuck:
                 try:
                     with open(claim, "a", encoding="utf-8") as f:

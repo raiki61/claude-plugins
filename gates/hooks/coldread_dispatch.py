@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import typing
 
 from coldread_lib import read_toml
 
@@ -19,14 +18,9 @@ def sent_digests(body: str) -> list[str]:
                    for b in (body, body.replace("\r\n", "\n").replace("\r", "\n"))})
 
 
-class _Question(typing.NamedTuple):
-    """頭書きの未解決の質問([[open]] の表)1 件。"""
-    question: str
-    holder: str
-
-
-def _open_questions(front: str) -> list[_Question] | None:
-    """頭書き front(TOML)の未解決の質問。読めない・知らないフィールドを持つ・open が並びでないなら []。TOML を読めない Python では None。"""
+def _owner_questions(front: str) -> list[str] | None:
+    """頭書き front(TOML)の未解決の質問([[open]] の表)のうち、担当者が持ち主の物の、受け手に見せる行。読めない・知らないフィールドを
+    持つ・open が並びでないなら []。TOML を読めない Python では None。"""
     try:
         data = read_toml(front)
     except ValueError:
@@ -36,8 +30,8 @@ def _open_questions(front: str) -> list[_Question] | None:
     questions = data.get("open")
     if set(data) - {"open"} or not isinstance(questions, list):
         return []
-    return [_Question(" ".join(str(q.get("question") or "").split()), str(q.get("holder") or "").strip())
-            for q in questions if isinstance(q, dict)]
+    asked = [(str(q.get("question") or ""), str(q.get("holder") or "").strip()) for q in questions if isinstance(q, dict)]
+    return ["- %s 担当者: %s" % (" ".join(question.split()), DISPATCH_OWNERS[holder]) for question, holder in asked if holder in DISPATCH_OWNERS]
 
 
 def owner_view(body: str) -> str:
@@ -59,8 +53,7 @@ def owner_view(body: str) -> str:
     if end is None:
         return ""
     front = "".join(lines[1:end])
-    questions = _open_questions(front)
-    if questions is None:
+    items = _owner_questions(front)
+    if items is None:
         return front if any(k in front for k in DISPATCH_OWNERS) else ""
-    items = ["- %s 担当者: %s" % (q.question, DISPATCH_OWNERS[q.holder]) for q in questions if q.holder in DISPATCH_OWNERS]
     return "## 持ち主への問い\n" + "\n".join(items) + "\n" if items else ""

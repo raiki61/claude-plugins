@@ -5,7 +5,7 @@ import re
 from typing import NamedTuple
 
 import waitgate_flags as flags
-from gate_chars import find_or_end, past, unescaped
+from gate_chars import past, unescaped
 
 
 # `<<<`(here-string)は除く。終わりの語は引用符で囲む形(`<<'END-1'`)と、`\` を前に付けて引用する形(`<<\EOF`)と、

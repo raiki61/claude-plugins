@@ -147,11 +147,6 @@ def flag_value(args: Sequence[str], short: str, long: str) -> str | None:
     return None
 
 
-def repo_flag(args: Sequence[str]) -> str | None:
-    """-R/--repo の値。無ければ None(gh はカレントの git remote を使う)。"""
-    return flag_value(args, "-R", "--repo")
-
-
 def positional_after(args: list[str], sub: tuple[str, ...]) -> str | None:
     """サブコマンド語より後ろの最初の位置引数(番号・URL・ブランチ)。無ければ None。
 
@@ -203,7 +198,7 @@ def destination(args: list[str], sub: tuple[str, ...]) -> Dest | None:
     kind: ViewKind | None = "pr" if sub in PR_THREAD_SUBS else "issue" if sub in ISSUE_THREAD_SUBS else None
     if kind is None:
         return None
-    dest = Dest(kind, repo_flag(args), positional_after(args, sub))
+    dest = Dest(kind, flag_value(args, "-R", "--repo"), positional_after(args, sub))   # -R が無ければ gh はカレントの git remote を使う
     # xargs・find が差し込む番号(`xargs -I{} gh pr comment {}`)は、どのスレッドか決まらない(画面を引かない)
     return None if any(FED_WORD in (x or "") or FED_MARK in (x or "") for x in (dest.repo, dest.ref)) else dest
 

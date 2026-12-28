@@ -41,7 +41,7 @@ def _doc_key(path: str, tops: dict[str, Tops | None]) -> str:
 
 def _told_keys(doc: str, text: str, item: Finding) -> set[str]:
     """詰まり item が引いた字を含む行(空白を除いた字)を、文書 doc と組んだハッシュの集まり。引いた字が無い・どれかが行に無いなら空。"""
-    lines = [_squash_line(line) for line in text.split("\n")]
+    lines = ["".join(line.split()) for line in text.split("\n")]
     keys: set[str] = set()
     for part in quote_parts(item):
         hit = [line for line in lines if part in line]
@@ -49,10 +49,6 @@ def _told_keys(doc: str, text: str, item: Finding) -> set[str]:
             return set()
         keys.update(hashlib.sha256(("%s\0%s" % (doc, line)).encode("utf-8")).hexdigest() for line in hit)
     return keys
-
-
-def _squash_line(line: str) -> str:
-    return "".join(line.split())
 
 
 def _drop_told(doc: str, text: str, found: Findings, told: Collection[str]) -> tuple[Findings, set[str]]:

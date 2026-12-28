@@ -361,7 +361,7 @@ class _Splitter:
         # 予約語はコマンド位置(蓄積中の単純コマンドが空)でだけ読み飛ばす。ここで捌くのは、
         # 同じ意味の `( gh … )` が `(` の区切りとして既に通っていたのに `{ gh …; }` は
         # 抜ける、という非対称を構成として消すため。gh_calls と wants_skip の両方が
-        # simple_commands を通るので、表の読者が増えても片方だけ外れることが起きない。
+        # split_commands を通るので、表の読者が増えても片方だけ外れることが起きない。
         # 全トークンから除いてはいけない——`--body do` の本文が空になる(実測)。
         brk = head_break(self.cur, tok)
         if brk == "time":
@@ -386,9 +386,6 @@ class _Splitter:
         return i + (1 if procsub_split(tokens[i + 1:i + 2]) else 2)
 
 
-def simple_commands(tokens: Sequence[str]) -> list[list[str]]:
-    """演算子で区切った単純コマンドのトークン列を返す。リダイレクトは演算子と行き先ごと除く。"""
-    return [c.args for c in split_commands(tokens)]
 
 
 _SEQUENTIAL = (";", "&&", "\n")   # 前のコマンドの効果(代入・cd)が後ろへ届く区切り

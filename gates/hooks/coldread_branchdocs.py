@@ -61,8 +61,8 @@ LAND_KEY = "WORKS_LAND_KEY"         # 前の回の控えの鍵だけに使う字
 LAND_BRANCH = "WORKS_LAND_BRANCH"   # 読み手の呼び出しの記録の帰属を引く、実在のブランチ
 
 
-class WhereError(Exception):
-    """--land が渡した文書を読む commit を使えない(作業ツリーに黙って戻さず、branch-check を 2 で止める)。"""
+class Unusable(Exception):
+    """渡された引数か環境変数か、走らせた場所では、ブランチの文書を読めない(作業ツリーに黙って戻さず、branch-check を 2 で止める)。"""
 
 
 class Where(typing.NamedTuple):
@@ -74,7 +74,7 @@ class Where(typing.NamedTuple):
 
 def _branch_where(root: GitRoot, mb: Commit, env: Mapping[str, str] | None = None) -> Where:
     """文書を読む所を決める。鍵は共通の .git の場所と、ブランチ(か --land が渡した鍵)の名前。--land の環境変数
-    (LAND_TIP・LAND_KEY・LAND_BRANCH)が 1 つでも在れば、それだけを使う。読む commit が HEAD の祖先でなければ WhereError。"""
+    (LAND_TIP・LAND_KEY・LAND_BRANCH)が 1 つでも在れば、それだけを使う。読む commit が HEAD の祖先でなければ Unusable。"""
     env = os.environ if env is None else env
     common = git_text(["rev-parse", "--path-format=absolute", "--git-common-dir"], root)
     if not common:
@@ -88,7 +88,7 @@ def _branch_where(root: GitRoot, mb: Commit, env: Mapping[str, str] | None = Non
         got = git_bytes(["rev-parse", "--verify", "-q", tip + "^{commit}"], root)
         sha = Commit(got.decode("ascii", "replace").strip()) if got else None
         if not sha or git_bytes(["merge-base", "--is-ancestor", sha, "HEAD"], root) is None:
-            raise WhereError("$%s の %s が HEAD の祖先でない(--land が渡した文書を読む commit を使えない)" % (LAND_TIP, tip))
+            raise Unusable("$%s の %s が HEAD の祖先でない(--land が渡した文書を読む commit を使えない)" % (LAND_TIP, tip))
         head = git_bytes(["rev-parse", "HEAD"], root)
         tip = None if head and head.decode("ascii", "replace").strip() == sha else sha   # HEAD なら作業ツリーから(今までと同じ)
     key = env.get(LAND_KEY) or None
@@ -113,19 +113,14 @@ def _guess_branch(root: GitRoot, mb: Commit) -> str | None:
     return names[0] if len(heads) == 2 and heads[0] == heads[1] else None
 
 
-def _tip_text(root: GitRoot, tip: Commit, rel: RelPath) -> str | None:
-    """ブランチの頭(tip)の文書(rel)の字。tip に無い・UTF-8 でなければ None(作業ツリーから読む)。"""
-    got = git_bytes(["show", "%s:%s" % (tip, rel)], root)
-    try:
-        return got.decode("utf-8").replace("\r\n", "\n") if got is not None else None
-    except UnicodeDecodeError:
-        return None   # 作業ツリーから読み、読めなければ開けなかった文書に数える
-
-
 def _branch_text(root: GitRoot, tip: Commit | None, rel: RelPath, full: str) -> str:
-    """文書の今の版の字。--land が文書を読む commit(WORKS_LAND_TIP)を HEAD と別に渡したとき(tip)は、その commit の字を読んで控える。"""
-    text = _tip_text(root, tip, rel) if tip else None
-    if text is None:
-        with open(full, encoding="utf-8") as f:
-            text = f.read()
-    return text
+    """文書の今の版の字。--land が文書を読む commit(WORKS_LAND_TIP)を HEAD と別に渡したとき(tip)は、その commit の字を読んで控える。
+    tip に無い・UTF-8 でなければ、作業ツリーから読む(読めなければ、呼ぶ側が開けなかった文書に数える)。"""
+    got = git_bytes(["show", "%s:%s" % (tip, rel)], root) if tip else None
+    try:
+        if got is not None:
+            return got.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:  # noqa: S110
+        pass   # tip の字が UTF-8 でない: 作業ツリーから読む
+    with open(full, encoding="utf-8") as f:
+        return f.read()

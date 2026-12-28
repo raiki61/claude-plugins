@@ -209,7 +209,9 @@ def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, Commi
     moved = False
     snap = _load_snap(hook)
     if snap and snap.root:
-        found = _changed_docs(snap, items)
+        changed = {p: st for p, st in (_git_docs(snap.root) or {}).items() if snap.docs.get(p) != st}
+        items = [_Changed(p, mtime_ns / 1e9, snap.start, False) for p, (mtime_ns, _) in changed.items()]
+        found = list(changed)
         # 同じコマンドの中で書いて commit した文書は、変更一覧から消えている。HEAD が動いたなら、動いた間の書いた役の
         # commit ごとの差の文書も拾う(リベース・merge・checkout などで動いた分は拾わない)
         moved = _commit_docs(snap, commits, bases, items)
@@ -226,13 +228,6 @@ def _bash_docs(hook: HookInput) -> tuple[list[str], Snap | None, dict[str, Commi
         skip |= _others_docs(hook, snap, [i for i in items if i.path in live])
     found = [p for p in found + commits if os.path.realpath(p) not in skip] + wrote
     return found, snap, bases
-
-
-def _changed_docs(snap: Snap, items: list[_Changed]) -> list[str]:
-    """走る前の控え snap と取り直しの差で、増えた・変わった文書。文書ごとの _Changed を items に足す。"""
-    found = {p: st for p, st in (_git_docs(snap.root) or {}).items() if snap.docs.get(p) != st}
-    items += [_Changed(p, mtime_ns / 1e9, snap.start, False) for p, (mtime_ns, _) in found.items()]
-    return list(found)
 
 
 def _others_docs(hook: HookInput, snap: Snap, items: Sequence[_Changed]) -> set[str]:

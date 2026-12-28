@@ -174,12 +174,6 @@ def _said(item: Finding) -> tuple[str, str | None, bool]:
     return item.text, item.cause, item.carried
 
 
-def _rewritten(item: Finding, now: str) -> bool:
-    """字のとおり引いた詰まり(item)の引いた所が、今の版(now)から全部消えたか。消えたなら、その所のセクションは書き換わって今回
-    新しく読んだので、問い直さない(2026-10-19、引いた文を書き換えた詰まりに、問う係が「まだ詰まる」と答えた)。一部が残る物は問い直す"""
-    return not any(q in now for q in item.quotes)
-
-
 def _still_stuck(stuck: Sequence[Finding], text: str, premise: str = "") -> tuple[list[Finding], bool]:
     """前の回の詰まり(stuck)のうち、今の版(text)でもまだ詰まる物と、問えたか。問えなければ全部と False。"""
     prompt = RECHECK_HEAD + _listed(stuck) + premise + "\n--- 今の版 ---\n" + text
@@ -282,8 +276,10 @@ def _branch_verdict(doc: BranchDoc) -> Verdict:
         if found.stuck and doc.old is not None:
             old, asked = _carried_from_base(found.stuck, body, doc.old)
     seen = {_said(item) for item in found.stuck}
-    prev = [item for item in before.stuck if _said(item) not in seen   # 読み直した所で同じ字で出た物は 1 件に
-            and not (item in before_quoted and _rewritten(item, doc.text))]
+    # 読み直した所で同じ字で出た物は 1 件にする。字のとおり引いた所が今の版から全部消えた物は、その所のセクションが書き換わって今回新しく
+    # 読んだので、問い直さない(2026-10-19、引いた文を書き換えた詰まりに、問う係が「まだ詰まる」と答えた)。一部が残る物は問い直す
+    prev = [item for item in before.stuck if _said(item) not in seen
+            and (item not in before_quoted or any(q in doc.text for q in item.quotes))]
     if prev and last and (body is not None or doc.premise != last.premise):
         prev, rechecked = _still_stuck(prev, doc.text, doc.premise)
         asked = asked and rechecked

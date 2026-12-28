@@ -45,12 +45,8 @@ ROUND_DIR = os.path.join(STATE_DIR, "rounds")
 ROUND_SAME = 8
 
 
-def _pair_key(session: ShortSid, target: Target) -> str:
-    return hashlib.sha256(("%s\0%s" % (session, target)).encode("utf-8")).hexdigest()
-
-
 def _round_path(session: ShortSid, target: Target) -> str:
-    return os.path.join(ROUND_DIR, _pair_key(session, target)[:32] + ".json")
+    return os.path.join(ROUND_DIR, hashlib.sha256(("%s\0%s" % (session, target)).encode("utf-8")).hexdigest()[:32] + ".json")
 
 
 def load_round(session: ShortSid, target: Target, fp: Fingerprint) -> Round | None:

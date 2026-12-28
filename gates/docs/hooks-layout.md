@@ -157,7 +157,7 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 
 ## 重なりを寄せた所と、寄せなかった所
 
-- 寄せた: git の出力を字で読む形（UTF-8 で読み、読めない字は置き換える）は 13 か所に散っていたので、`coldread_lib.git_text` 1 つにした。commit の SHA を ASCII で読む所と、読めない字を誤りにする所（`_tip_text`・`_cat_blobs`）は意味が違うので `git_bytes` のまま。
+- 寄せた: git の出力を字で読む形（UTF-8 で読み、読めない字は置き換える）は 13 か所に散っていたので、`coldread_lib.git_text` 1 つにした。commit の SHA を ASCII で読む所と、読めない字を誤りにする所（`_branch_text`・`_cat_blobs`）は意味が違うので `git_bytes` のまま。
 - 寄せた（タスク 19c87d）: JSON の控えを読み、無い・壊れた・物（dict）でないときに None にする形は 10 か所（`coldread_doc_base`・`coldread_doc_record` に 3・`coldread_branchmarks` に 2・`coldread_postround`・`coldread_log` に 3）に散っていたので、`coldread_lib.read_dict` 1 つにした。壊れた控えを `_lost` で知らせるかは前と同じく呼ぶ側が決める（引数 `warn` と `what`）。物でない JSON は、前は呼ぶ側の多くで `.get` の例外になっていた。
 - 寄せた（タスク 19c87d）: git を `subprocess.run` で直に起動していた 4 か所（`coldread_doc_base._cat_blobs`・`coldread_doc_pick._generated`・`coldread_reader.reader_source` の 2 つ）を `git_bytes` にした（標準入力を流す引数 `stdin` を足した）。`reader_source` は、前は、作業フォルダが git の作業ツリーの外のとき（`git config` の終了コードが 0 でも 1〔属性が無い〕でもない）だけ、そこで打ち切って返していたが、今は属性が無いときと同じに後の処理へ続ける。作業ツリーの外では後の git（`worktree list`・`rev-parse`）も失敗するので、帰属は前と同じく欠測のまま（git の呼び出しが 1〜2 回増える）。git の時間切れも、ほかの `git_bytes` と同じく黙って欠測にする（前は `_lost` で知らせていた）。
 - 寄せた（タスク 19c87d）: 一時のファイルを経た書き出し `replace_text` を `coldread_log` から `coldread_lib` へ移し、一時のファイルの名前（前は呼ぶ側ごとに `<名前>.tmp`・`<名前>.<pid>`・`<名前>.<pid>.tmp`）を中で `<名前>.<pid>.<スレッド>.tmp` に決める（同じプロセスの中で並行に書くスレッドどうしでも、一時のファイルの名前がぶつからない）。Bash のコマンドが走る前に取った文書の控えの置き場を見て回る `coldread_doc_record._windows` は、落ちて残った `.tmp` を控えに数えない。じかに `open(..., "w")` で書いていたブランチの読みの覚え（`coldread_branchmarks._branch_cached`）と、Bash のコマンドが走る前に取った文書の控え（`coldread_doc_snap.docs_snapshot`）もこれで書く（前は読む口が書きかけの控えを読み、壊れた控えと見て捨てることがあった）。

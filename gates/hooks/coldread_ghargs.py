@@ -142,12 +142,6 @@ def subcommand(args: list[str]) -> tuple[str, ...] | None:
     return SUB_ALIASES.get(tuple(words), tuple(words))
 
 
-def _body_flag(tok: str) -> bool:
-    """tok が gh の本文の旗(--body・-b・--body-file・-F。値の融合形も)か。"""
-    return (tok in ("--body", "-b", "--body-file", "-F") or tok.startswith(("--body=", "--body-file="))
-            or (not tok.startswith("--") and tok[:2] in ("-b", "-F")))
-
-
 def fed_word_risk(args: list[str], sub: tuple[str, ...]) -> bool:
     """1 語の中に差し込む語(FED_WORD)が、投稿の中身か宛先を変えうる所に在るか。
 
@@ -170,8 +164,9 @@ def fed_word_risk(args: list[str], sub: tuple[str, ...]) -> bool:
 
 
 def _outranked(sub: tuple[str, ...], later: list[str]) -> bool:
-    """差し込む語が本文の旗になっても、後ろの引数 later に見えている本文の旗が勝つ(か gh が止まる)か(FED_COMMENT_SUBS)。"""
-    return sub in FED_COMMENT_SUBS and any(_body_flag(w) for w in later)
+    """差し込む語が本文の旗になっても、後ろの引数 later に見えている本文の旗(--body・-b・--body-file・-F。値の融合形も)が
+    勝つ(か gh が止まる)か(FED_COMMENT_SUBS)。"""
+    return sub in FED_COMMENT_SUBS and any(w in ("--body", "--body-file") or w.startswith(("--body=", "--body-file=", "-b", "-F")) for w in later)
 
 
 # 案内の旗(-h など)の直前に在っても、値を取らない旗(gh の --help で確かめた)。ここに無い旗の直後の -h は旗の値と見る

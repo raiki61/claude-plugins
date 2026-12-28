@@ -7,7 +7,7 @@ import typing
 
 from coldread_common import _lost
 from coldread_normalize import prepare
-from coldread_shell import simple_commands, tokenize
+from coldread_shell import split_commands, tokenize
 from coldread_heads import command_start
 from coldread_screen import Noun
 from coldread_verdict import CARRY_ONLY_ROUND, NEW_SCREEN_ITEMS, SCREEN_ITEMS
@@ -45,9 +45,9 @@ def wants_skip(command: str, prepared: tuple[str | None, list[str]] | None = Non
     tokens = None if text is None else tokenize(text, words=False)   # 置換の中の前置も見る
     if tokens is None:
         return False
-    # 読み飛ばす範囲は gh_calls と同じ command_start(予約語は simple_commands が先に落とす)。
+    # 読み飛ばす範囲は gh_calls と同じ command_start(予約語は split_commands が先に落とす)。
     # 前置が途切れたら、そこから先は引数か本文
-    return any(SKIP_TOKEN in cmd[:command_start(cmd)] for cmd in simple_commands(tokens))
+    return any(SKIP_TOKEN in c.args[:command_start(c.args)] for c in split_commands(tokens))
 
 
 # 止めたときに書き手が取れる手。逃げ道を案内しない——自分で検査を外せる口は、往復を避けて未検査のまま出す口になった

@@ -11,9 +11,12 @@ import re
 import shlex
 import types
 from collections.abc import Sequence
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from searchgate_limits import PARALLEL_MAX
+
+if TYPE_CHECKING:   # 型だけに使う
+    from searchgate_layout import Command
 
 
 FIND = {"find", "bfs", "gfind"}
@@ -63,14 +66,6 @@ HOPS: dict[str, set[str]] = {"nice": {"-n"}, "sudo": {"-u", "-g", "-C", "-D", "-
                       "--workdir", "--xapplyinputsource"},
         "stdbuf": {"-i", "-o", "-e"}, "ionice": {"-c", "-n", "-p"}, "taskpolicy": {"-c", "-t", "-l", "-p"},
         "arch": set(), "chrt": set(), "builtin": set()}
-
-
-class _Command(Protocol):
-    """coldread の単純コマンドのうち、stdin_scripts が読む所。"""
-
-    args: list[str]
-    redirects: list[tuple[str, str]]
-    ops: list[tuple[str, int]]
 
 
 # 前段の粗選別: 探すツールの語もシェルの入れ子も無いコマンドは、解析部を読み込まずに通す(Bash のたびに走るので)
@@ -366,7 +361,7 @@ def shell_stdin(args: list[str]) -> bool:
     return True
 
 
-def stdin_scripts(cr: types.ModuleType, cmds: Sequence[_Command], k: int, c: _Command, bodies: list[str]) -> list[str]:
+def stdin_scripts(cr: types.ModuleType, cmds: Sequence[Command], k: int, c: Command, bodies: list[str]) -> list[str]:
     """k 番目のコマンド(標準入力を読むシェル)が読むスクリプト: 自分のヒアドキュメント・<<< の文字列・前の echo・printf からの
     パイプの中身。"""
     out: list[str] = list(cr.own_heredocs(c.args, bodies)) + [t for op, t in c.redirects if op == "<<<"]

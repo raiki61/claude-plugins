@@ -8,7 +8,6 @@ import re
 import shlex
 import subprocess
 import time
-import typing
 from collections.abc import Sequence
 
 from coldread_common import _lost
@@ -126,21 +125,15 @@ def _down_reason(exc: BaseException) -> str:
     return "読み手を起動できなかった(%s)" % str(exc)[:80].replace("\n", " ")
 
 
-class Reading(typing.NamedTuple):
-    """文書 1 本の読みの結果。"""
-    got: Findings | Exception   # 指摘か、読めなかった訳
-    secs: float                 # かかった秒。docs.log に残し、次に重さを測れるようにする
-
-
-def _timed_read(text: str, focus: bool, timeout: float, premise: str = "") -> Reading:
-    """read_doc に、かかった秒を添える。例外も結果として返す。"""
+def _timed_read(text: str, focus: bool, timeout: float, premise: str = "") -> tuple[Findings | Exception, float]:
+    """文書 1 本の読みの (指摘か読めなかった訳, かかった秒)。秒は docs.log に残し、次に重さを測れるようにする。"""
     start = time.monotonic()
     got: Findings | Exception
     try:
         got = read_doc(text, focus, premise, timeout)
     except Exception as exc:
         got = exc
-    return Reading(got, time.monotonic() - start)
+    return got, time.monotonic() - start
 
 
 def read_cmd() -> str:

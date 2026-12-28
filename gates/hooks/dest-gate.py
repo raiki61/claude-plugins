@@ -21,13 +21,16 @@ import sys
 import time
 import types
 from collections.abc import Callable, Sequence
-from typing import NamedTuple, Protocol
+from typing import TYPE_CHECKING
 
 # `sys.path[0]` に頼らない(coldread-gate.py が claude_auth を読むのと同じ)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vendor import claude_auth  # noqa: E402
 import gate_shell  # noqa: E402
 from hook_input import HookInput, read_hook_input  # noqa: E402
+
+if TYPE_CHECKING:   # 型だけに使う(実行のときの依存は増やさない。向きは gates/tach.toml)
+    from coldread_body import Analysis
 
 # 解析部(coldread_ghcalls)は、許可一覧が在るときだけ読む(眠っている既定の形では、Bash のたびに読まない)
 cr: types.ModuleType = None  # type: ignore[assignment]  # main が読み込んでから使う
@@ -74,20 +77,6 @@ GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--conf
 GIT_RETARGET_SUBS = {"init", "clone"}
 GIT_REMOTE_READS = {"get-url", "show"}
 GH_RETARGET_SUBS = {("repo", "set-default"), ("repo", "clone"), ("repo", "fork"), ("repo", "create"), ("repo", "rename")}
-
-
-class _Analysis(Protocol):
-    """coldread の Analysis のうち、宛先の検査が読む所。calls は (サブコマンド, 引数列, 本文候補, 止めた理由, cwd)。"""
-
-    calls: list[tuple[tuple[str, ...] | None, list[str], object, object, str | None]]
-    resolvers: list[Callable[[str], str | None]]
-
-
-class _Dests(NamedTuple):
-    """コマンドに書いた宛先(_explicit_dests)。"""
-    repos: set[str | None]     # -R・--repo の repo
-    urls: set[str]             # 投稿先の URL の repo
-    selector: str | None       # 投稿先を選ぶ語
 
 
 def patterns() -> list[str]:
@@ -326,7 +315,8 @@ def _default_repo(cwd: str | None, here_unknown: bool) -> str | None:
     return None if here_unknown or not cwd else current_repo(cwd)
 
 
-def _explicit_dests(args: list[str], sub: tuple[str, ...] | None, resolve: Callable[[str], str | None] | None) -> _Dests | None:
+def _explicit_dests(args: list[str], sub: tuple[str, ...] | None, resolve: Callable[[str], str | None] | None,
+                    ) -> tuple[set[str | None], set[str], str | None] | None:
     """dest_of の、コマンドに書いた宛先 → (-R・--repo の repo の集まり, 投稿先の URL の repo の集まり, 投稿先を選ぶ語か None)。
     -R の語が本文・題の値と区別できなければ None。"""
     # -R / --repo が最優先(gh 自身の解決順もこれが勝つ)。旗の読み方は coldread と同じ 1 本(cr.flag_value)。
@@ -351,7 +341,7 @@ def _explicit_dests(args: list[str], sub: tuple[str, ...] | None, resolve: Calla
         if m:
             selector = value
             urls.add(f"{m['o']}/{m['r']}")
-    return _Dests(repos, urls, selector)
+    return repos, urls, selector
 
 
 def _api_dest(sub: tuple[str, ...], explicit: set[str], cwd: str | None, here_unknown: bool) -> set[str] | None:
@@ -402,7 +392,7 @@ def _read_input() -> tuple[HookInput, str]:
     return hook, command
 
 
-def _check_calls(analysis: _Analysis, allow_patterns: Sequence[str], unsure: bool, snippet: str) -> None:
+def _check_calls(analysis: Analysis, allow_patterns: Sequence[str], unsure: bool, snippet: str) -> None:
     """解析した gh の呼び出しごとに宛先を読み、許可一覧に無い宛先か、読めない宛先が在れば止める。unsure は、-R の無い宛先を
     走る場所の repo と決められないか(GH_REPO などを書いた・宛先の repo を替えうるコマンドが在る)。snippet は記録に残すコマンドの頭。"""
     for n, (sub, args, candidates, blocked, cwd) in enumerate(analysis.calls):

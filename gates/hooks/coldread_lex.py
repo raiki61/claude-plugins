@@ -155,13 +155,6 @@ def _comment_at(text: str, at: int, escaped_at: int, closed: Mapping[int, ParenK
     return text[at] in " \t\n;|&("
 
 
-def _open_paren(text: str, i: int, parens: Parens) -> None:
-    """引用の外の ( を積む。`((・`$((` とその中の括弧は算術の中で、# は注釈にならない
-    (bash は (( から )) までを 1 つの式として読み、行をまたいでも続く)。"""
-    arith = text.startswith("((", i) or (i > 0 and text[i - 1] == "(") or bool(parens and parens[-1][1])
-    parens.append(("word" if i and text[i - 1] in "$<>=" else "group", arith))
-
-
 def _close_paren(i: int, parens: Parens, closed: dict[int, ParenKind | None], case_at: int, case_marks: list[int]) -> None:
     """引用の外の ) で積んだ ( を降ろし、閉じた種類を closed に書く。開きの無い ) は種類を言い切れない(None)。
     case の後の ) は、パターンの ) か括弧を閉じる ) か見分けられないので、種類を None にする。case から esac までの間
@@ -245,7 +238,7 @@ class StagedReader:
     def __init__(self, text: str) -> None:
         self.text = text
         self.stack = [Stage(None)]
-        # 引用の外の ( の積み(_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
+        # 引用の外の ( の積み(_on_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
         self.parens: Parens = []
         self.closed: dict[int, ParenKind | None] = {}
         self.case_marks: list[int] = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_on_case_word)
@@ -288,10 +281,13 @@ class StagedReader:
         return i + 4
 
     def _on_open_paren(self, i: int, top: Stage) -> int:
-        """引用の外の (。$( の段なら開いた括弧の数を足し、引用の外の ( の積みに載せる。"""
+        """引用の外の (。$( の段なら開いた括弧の数を足し、引用の外の ( の積みに載せる。`((・`$((` とその中の括弧は
+        算術の中で、# は注釈にならない(bash は (( から )) までを 1 つの式として読み、行をまたいでも続く)。"""
+        text, parens = self.text, self.parens
         if top.kind == "(":
             top.opened += 1
-        _open_paren(self.text, i, self.parens)
+        arith = text.startswith("((", i) or (i > 0 and text[i - 1] == "(") or bool(parens and parens[-1][1])
+        parens.append(("word" if i and text[i - 1] in "$<>=" else "group", arith))
         return i + 1
 
     # どちらの class でも同じ読みの字。下の class の表は、これに自分の読みを足す。

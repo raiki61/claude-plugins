@@ -18,7 +18,7 @@ from coldread_doc_state import _remember, _write_findings, DOC_LOG, DOC_WORKERS
 from coldread_doc_excerpt import doc_excerpt
 from coldread_doc_pick import _generated, DOC_MIN_LEN, DOC_SKIP_MARKS
 from coldread_doc_read import _down_reason, doc_feedback, doc_prompt, read_cmd, skill_premise
-from coldread_branchdocs import _branch_docs, _branch_text, _branch_where, _moved_base, _moved_lines, Where, WhereError
+from coldread_branchdocs import _branch_docs, _branch_text, _branch_where, _moved_base, _moved_lines, Unusable, Where
 from coldread_branchmarks import _branch_verdict, BranchDoc, _cache_key, Last, _last_path, _load_last, _save_last, Verdict
 
 Fixer = Callable[[str], str]   # 語の置き換え(本文 → 置き換えた本文)
@@ -66,20 +66,16 @@ def _load_fixer(path: str) -> Fixer:
     return fixer
 
 
-class _Unusable(Exception):
-    """渡された引数か、走らせた場所では、ブランチの文書を読めない(branch-check を 2 で止める)。"""
-
-
 def branch_check(argv: list[str]) -> int:
     """--land のゲート: ブランチが書いた文書を読み、詰まりが在れば 1、読めない文書が在れば 1、無ければ 0。"""
     try:
         root, base, fixer = _branch_args(argv)
         got = _branch_docs(root, base)
         if got is None:
-            raise _Unusable("%s との分かれ目が取れない(--base <メインブランチの ref> で渡す)" % base)
+            raise Unusable("%s との分かれ目が取れない(--base <メインブランチの ref> で渡す)" % base)
         mb, docs = got
         where = _branch_where(root, mb)
-    except (_Unusable, WhereError) as exc:
+    except Unusable as exc:
         print("coldread branch-check: %s" % exc)
         return 2
     mark_source(cwd=root, branch=where.branch)
@@ -99,7 +95,7 @@ def _branch_args(argv: list[str]) -> tuple[GitRoot, str, Fixer | None]:
     fixer = _fixer_arg(argv)
     top = git_text(["rev-parse", "--show-toplevel"], os.getcwd())
     if not top:
-        raise _Unusable("git の作業ツリーの中で走らせる")
+        raise Unusable("git の作業ツリーの中で走らせる")
     root = GitRoot(top.strip())
     base = _flag_arg(argv, "--base")
     if not base:
@@ -121,7 +117,7 @@ def _fixer_arg(argv: list[str]) -> Fixer | None:
     try:
         return _load_fixer(path)
     except Exception as exc:
-        raise _Unusable("--fixer の %s から fix_text を読めない(%s)" % (path or "(パスが無い)", str(exc)[:150]))
+        raise Unusable("--fixer の %s から fix_text を読めない(%s)" % (path or "(パスが無い)", str(exc)[:150]))
 
 
 def _branch_picked(root: GitRoot, mb: Commit, docs: Sequence[tuple[RelPath, str]], where: Where, fixer: Fixer | None) -> tuple[list[BranchDoc], list[str]]:

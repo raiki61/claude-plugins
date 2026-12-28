@@ -8,7 +8,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import sys
-from typing import Any, Dict, Mapping, NewType, Optional
+from typing import Any, Mapping, NewType, Optional
 
 
 SessionId = NewType("SessionId", str)   # 会話の id(全体)
@@ -28,14 +28,6 @@ class HookInputError(ValueError):
 def _text(raw: Mapping[str, Any], key: str) -> str:
     """識別子の字。無い・null・空は ""。"""
     return str(raw.get(key) or "")
-
-
-def _object(raw: Mapping[str, Any], key: str) -> Dict[str, Any]:
-    """JSON の object のフィールド。無ければ空。"""
-    got = raw.get(key, {})
-    if not isinstance(got, dict):
-        raise HookInputError("%s が object でない" % key)
-    return got
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,13 +50,16 @@ class HookInput:
         """JSON を読んだ値から。object でないか、tool_input が object でなければ HookInputError。"""
         if not isinstance(raw, dict):
             raise HookInputError("object でない")
+        tool_input = raw.get("tool_input", {})
+        if not isinstance(tool_input, dict):
+            raise HookInputError("tool_input が object でない")
         response = raw.get("tool_response")   # ツールごとに形が違い、object とは限らない
         response = response if isinstance(response, dict) else {}
         original = response.get("originalFile")
         return cls(
             session_id=SessionId(_text(raw, "session_id")), agent_id=AgentId(_text(raw, "agent_id")), cwd=_text(raw, "cwd"),
             event=_text(raw, "hook_event_name"), reason=_text(raw, "reason"), tool_name=_text(raw, "tool_name"),
-            tool_use_id=_text(raw, "tool_use_id"), tool_input=_object(raw, "tool_input"),
+            tool_use_id=_text(raw, "tool_use_id"), tool_input=tool_input,
             original_file=original if isinstance(original, str) else None, created=response.get("type") == "create")
 
     def command(self) -> str:
