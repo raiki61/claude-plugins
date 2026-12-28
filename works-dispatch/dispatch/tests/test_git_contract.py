@@ -3,7 +3,7 @@ https://martinfowler.com/bliki/ContractTest.html ）。
 
 ほかの試験の大半は、git を偽物に替えて --land や部署の流れの判断を確かめる。偽物が本物とずれると、その試験は緑のまま、本物で壊れる。
 ここの各試験は、偽物の世界と本物の世界（git_sides.Side）に同じ操作を打ち、答えと、操作の後の世界の形（ブランチ・origin・worktree）が同じかを見る。
-どちらも違えば赤になるよう、操作の答えは仕様の値とも比べる。FakeGit に git の口の手を足したら、その手をここで打つ（打っていない手が在れば赤になる）。
+両方が同じに間違えても赤になるよう、答えに決まりの在る操作は仕様の値とも比べ、断られるのは断ると書いた所（refuse）だけで許す。FakeGit に git の口の手を足したら、その手をここで打つ（打っていない手が在れば赤になる）。
 """
 
 from __future__ import annotations
@@ -94,7 +94,16 @@ class Twins(unittest.TestCase):
         return real
 
     def do(self, op: Op) -> object:
-        """世界を変える操作を両方に打ち、答えと、操作の後の世界の形が同じかを見る。その答え。"""
+        """世界を変える操作を両方に打ち、通ることと、答えと、操作の後の世界の形が同じかを見る。その答え。"""
+        answer = self._changed(op)
+        self.assertNotEqual(answer, REFUSED, "通るはずの操作を git が断った")
+        return answer
+
+    def refuse(self, op: Op) -> None:
+        """両方が断る操作を打ち、断られた後の世界の形も同じかを見る。"""
+        self.assertEqual(self._changed(op), REFUSED)
+
+    def _changed(self, op: Op) -> object:
         answer = self.look(op)
         fake, real = (plain.state() for plain in self.sides)
         self._same(fake, real, "操作の後の形")
@@ -138,18 +147,20 @@ class Places(Twins):
         self.dept()
         self.do(lambda s: s.open("two", "feat/2", "refs/remotes/origin/feat/2"))
         self.do(lambda s: s.open("full", "work/full", MAIN))
-        self.do(lambda s: s.open("bare", "work/bare"))   # 元の clone の HEAD から
+        self.do(lambda s: s.open("bare", "work/bare", "HEAD"))
+        self.do(lambda s: s.open("three", "feat/3"))   # ローカルに無い名前だけを渡すと、同じ名前の origin のブランチから作る
         refused: tuple[Op, ...] = (
             lambda s: s.open("again", "work/a"),   # ほかの worktree が開いているブランチ
             lambda s: s.open("a", "work/z", "origin/main"),   # 在る場所
             lambda s: s.open("clash", "work", "origin/main"),   # work/a と ref の名前でぶつかる
-            lambda s: s.open("lost", "work/lost", "origin/nowhere"))
+            lambda s: s.open("lost", "work/lost", "origin/nowhere"),
+            lambda s: s.open("lost", "work/lost"))   # origin にも無い名前
         for n, op in enumerate(refused):
             with self.subTest(refused=n):
-                self.assertEqual(self.do(op), REFUSED)
+                self.refuse(op)
         self.assertIsNotNone(self.look(lambda s: s.git.rev(s.source, "refs/heads/work/z")))   # 場所が在って断られても、ブランチは出来ている
         # origin の別の名前のブランチから作ったブランチだけが、外すべき upstream を持つ
-        names = ("work/a", "feat/2", "work/full", "work/bare", "nowhere", None)
+        names = ("work/a", "feat/2", "feat/3", "work/full", "work/bare", "nowhere", None)
         self.assertEqual(self.do(lambda s: s.git.drop_stray_upstreams(s.source, names)),
                          [["work/a", "refs/heads/main"], ["work/full", "refs/heads/main"]])
         self.assertEqual(self.do(lambda s: s.git.drop_stray_upstreams(s.source, names)), [])
@@ -157,7 +168,7 @@ class Places(Twins):
     def test_moving_a_worktree_between_branches(self) -> None:
         self.dept()
         self.do(lambda s: s.checkout("a", "work/b", "origin/feat/1"))
-        self.assertEqual(self.do(lambda s: s.checkout("a", "main")), REFUSED)   # 元の clone が開いている
+        self.refuse(lambda s: s.checkout("a", "main"))   # 元の clone が開いている
         self.assertEqual(self.look(lambda s: sorted(s.git.visited_branches(s.at("a")))), ["work/a", "work/b"])
         self.do(lambda s: s.git.add_detached(s.source, s.at("stage"), s.kept["base"]))
         self.do(lambda s: s.checkout("stage", "work/a"))   # ブランチに居ない場所から、在るブランチへ
@@ -165,40 +176,43 @@ class Places(Twins):
 
     def test_a_branch_is_deleted_only_at_the_expected_commit_and_when_no_worktree_uses_it(self) -> None:
         self.dept(({"a.txt": "a\n"}, "部署の作業"))
-        self.assertEqual(self.do(lambda s: s.git.delete_branch(s.source, "work/a", s.kept["head"])), REFUSED)
+        self.refuse(lambda s: s.git.delete_branch(s.source, "work/a", s.kept["head"]))
         self.do(lambda s: s.git.remove_worktree(s.source, s.at("a")))
         self.assertEqual(self.do(lambda s: s.git.delete_branch(s.source, "work/a", s.kept["base"])), "moved")
         self.assertEqual(self.do(lambda s: s.git.delete_branch(s.source, "work/a", s.kept["head"])), "deleted")
         self.assertEqual(self.do(lambda s: s.git.delete_branch(s.source, "work/a", s.kept["head"])), "absent")
-        self.do(lambda s: s.open("a", "work/a"))   # 同じ名前で作り直しても、前のブランチの upstream は残っていない
+        self.do(lambda s: s.open("a", "work/a", "HEAD"))   # 同じ名前で作り直しても、前のブランチの upstream は残っていない
         self.assertEqual(self.do(lambda s: s.git.drop_stray_upstreams(s.source, ["work/a"])), [])
 
     def test_a_worktree_with_a_draft_or_a_lock_is_not_removed(self) -> None:
         self.dept()
         self.do(lambda s: s.scribble("a"))
-        self.assertEqual(self.do(lambda s: s.git.remove_worktree(s.source, s.at("a"))), REFUSED)
+        self.refuse(lambda s: s.git.remove_worktree(s.source, s.at("a")))
         self.do(lambda s: s.undo("a"))
         self.do(lambda s: s.git.remove_worktree(s.source, s.at("a")))
         self.do(lambda s: s.git.add_detached(s.source, s.at("stage"), s.kept["base"], lock="使っている"))
-        self.assertEqual(self.do(lambda s: s.git.remove_worktree(s.source, s.at("stage"))), REFUSED)
-        self.assertEqual(self.do(lambda s: s.git.remove_worktree(s.source, s.source)), REFUSED)
+        self.refuse(lambda s: s.git.remove_worktree(s.source, s.at("stage")))
+        self.refuse(lambda s: s.git.remove_worktree(s.source, s.source))
 
     def test_a_stage_off_any_branch_is_made_with_its_files_and_removed_with_its_lock(self) -> None:
         self.dept(({"top.txt": "t\n", "d/in.txt": "i\n", "e/out.txt": "o\n"}, "部署の作業"))
         self.do(lambda s: s.git.add_detached(s.source, s.at("stage"), s.kept["head"], lock="束を重ねている"))
         self.look(lambda s: s.on_disk("stage"))
-        self.assertEqual(self.do(lambda s: s.git.add_detached(s.source, s.at("stage"), s.kept["head"])), REFUSED)
-        self.assertEqual(self.do(lambda s: s.git.add_detached(s.source, s.at("lost"), NOWHERE)), REFUSED)
+        self.refuse(lambda s: s.git.add_detached(s.source, s.at("stage"), s.kept["head"]))
+        self.refuse(lambda s: s.git.add_detached(s.source, s.at("lost"), NOWHERE))
         self.do(lambda s: s.git.add_detached(s.source, s.at("part"), s.kept["head"], lock="", paths=["d"]))
         self.assertEqual(self.look(lambda s: s.on_disk("part")), [".gitignore", "d/in.txt", "top.txt"])
+        self.do(lambda s: s.commit("a", {"d/deep/x.txt": "x\n", "d/other/y.txt": "y\n"}, "深いフォルダ"))
+        self.do(lambda s: s.git.add_detached(s.source, s.at("deep"), "work/a", paths=["d/deep"]))
+        self.assertEqual(self.look(lambda s: s.on_disk("deep")), [".gitignore", "d/deep/x.txt", "d/in.txt", "top.txt"])   # 途中のフォルダの直下も出る
         self.do(lambda s: s.git.remove_detached(s.source, s.at("stage")))
-        self.assertEqual(self.do(lambda s: s.git.remove_detached(s.source, s.at("stage"))), REFUSED)
-        self.assertEqual(self.do(lambda s: s.git.remove_detached(s.source, s.source)), REFUSED)
+        self.refuse(lambda s: s.git.remove_detached(s.source, s.at("stage")))
+        self.refuse(lambda s: s.git.remove_detached(s.source, s.source))
 
     def test_a_pattern_is_excluded_once(self) -> None:
         self.assertEqual(self.do(lambda s: s.git.exclude(s.source, "tmp/")), "added")
         self.assertEqual(self.do(lambda s: s.git.exclude(s.source, "tmp/")), "already")
-        self.assertEqual(self.do(lambda s: s.git.exclude(s.outside(), "tmp/")), REFUSED)
+        self.refuse(lambda s: s.git.exclude(s.outside(), "tmp/"))
 
 
 class History(Twins):
@@ -231,7 +245,7 @@ class History(Twins):
         self.assertIsNone(self.look(lambda s: s.git.rev(s.source, s.kept["theirs"])))
         self.assertIs(self.look(lambda s: s.git.is_ancestor(s.source, "HEAD", s.kept["theirs"])), False)
         self.assertEqual(self.do(lambda s: s.git.advance_branch(s.source, "main", s.kept["theirs"])), "local_only")
-        self.assertEqual(self.do(lambda s: s.git.push(s.source, s.kept["theirs"], "release/a")), REFUSED)
+        self.refuse(lambda s: s.git.push(s.source, s.kept["theirs"], "release/a"))
         self.do(lambda s: s.git.fetch(s.source, "main"))
         self.assertEqual(self.do(lambda s: s.git.advance_branch(s.source, "main", s.kept["theirs"])), "updated")
         self.assertEqual(self.do(lambda s: s.git.advance_branch(s.source, "main", s.kept["theirs"])), "current")
@@ -242,8 +256,8 @@ class History(Twins):
     def test_fetching_several_branches_takes_all_or_none(self) -> None:
         for branch in ("feat/1", "feat/2"):
             self.do(lambda s: s.others_push(branch, {f"{branch}.txt": "x\n"}, f"{branch} の作業"))
-        self.assertEqual(self.do(lambda s: s.git.fetch(s.source, "nowhere")), REFUSED)
-        self.assertEqual(self.do(lambda s: s.git.fetch_heads(s.source, ["feat/1", "nowhere"])), REFUSED)
+        self.refuse(lambda s: s.git.fetch(s.source, "nowhere"))
+        self.refuse(lambda s: s.git.fetch_heads(s.source, ["feat/1", "nowhere"]))
         self.do(lambda s: s.git.fetch_heads(s.source, ["feat/1", "feat/2"]))
 
     def test_a_commit_left_by_every_branch_is_still_read_by_its_id(self) -> None:
@@ -255,7 +269,7 @@ class History(Twins):
         self.do(lambda s: s.git.keep_commit(s.source, "refs/company/kept", s.kept["head"]))
         self.assertIs(self.look(lambda s: s.git.on_some_ref(s.source, s.kept["head"])), True)
         self.assertIs(self.look(lambda s: s.git.on_some_ref(s.source, s.kept["head"], ("refs/heads", "refs/remotes"))), False)
-        self.assertEqual(self.do(lambda s: s.git.keep_commit(s.source, "refs/company/lost", NOWHERE)), REFUSED)
+        self.refuse(lambda s: s.git.keep_commit(s.source, "refs/company/lost", NOWHERE))
         self.assertEqual(self.look(lambda s: s.git.holding_branches(s.source, s.kept["base"], own="main")), ["work/a"])
         self.assertEqual(self.look(lambda s: s.git.holding_branches(s.source, s.kept["theirs"])), ["work/a"])
 
@@ -284,24 +298,24 @@ class Origin(Twins):
         self.dept(({"a.txt": "a\n"}, "部署の作業"))
         self.assertIsNone(self.do(lambda s: s.git.push(s.at("a"), s.kept["head"], "release/a")))
         self.assertIsNone(self.do(lambda s: s.git.push(s.at("a"), s.kept["head"], "release/a")))   # もう在る物を出しても断らない
-        self.assertEqual(self.do(lambda s: s.git.push(s.at("a"), s.kept["base"], "release/a")), REFUSED)
+        self.refuse(lambda s: s.git.push(s.at("a"), s.kept["base"], "release/a"))
         self.assertIsNone(self.do(lambda s: s.git.push(s.at("a"), s.kept["base"], "release/a", force=True)))
-        self.assertEqual(self.do(lambda s: s.git.push(s.at("a"), s.kept["head"], "release")), REFUSED)   # release/a と ref の名前でぶつかる
-        self.assertEqual(self.do(lambda s: s.git.push(s.at("a"), NOWHERE, "release/b")), REFUSED)
+        self.refuse(lambda s: s.git.push(s.at("a"), s.kept["head"], "release"))   # release/a と ref の名前でぶつかる
+        self.refuse(lambda s: s.git.push(s.at("a"), NOWHERE, "release/b"))
 
     def test_a_rebased_branch_replaces_only_the_commit_it_expects(self) -> None:
         self.dept(({"a.txt": "a\n"}, "部署の作業"))
-        self.assertEqual(self.do(lambda s: s.git.push_rebased(s.at("a"), "work/a", s.kept["base"], s.kept["head"])), REFUSED)   # origin に無い
+        self.refuse(lambda s: s.git.push_rebased(s.at("a"), "work/a", s.kept["base"], s.kept["head"]))   # origin に無い
         self.assertIsNone(self.do(lambda s: s.git.push_rebased(s.at("a"), "work/a", "", s.kept["head"])))
-        self.assertEqual(self.do(lambda s: s.git.push_rebased(s.at("a"), "work/a", "", s.kept["base"])), REFUSED)
-        self.assertEqual(self.do(lambda s: s.git.push_rebased(s.at("a"), "work/a", s.kept["base"], s.kept["base"])), REFUSED)
+        self.refuse(lambda s: s.git.push_rebased(s.at("a"), "work/a", "", s.kept["base"]))
+        self.refuse(lambda s: s.git.push_rebased(s.at("a"), "work/a", s.kept["base"], s.kept["base"]))
         self.assertIsNone(self.do(lambda s: s.git.push_rebased(s.at("a"), "work/a", s.kept["base"], s.kept["head"])))   # もう head に在る
         self.assertIsNone(self.do(lambda s: s.git.push_rebased(s.at("a"), "work/a", s.kept["head"], s.kept["base"])))
 
     def test_a_branch_on_origin_is_dropped_only_at_the_expected_commit(self) -> None:
         self.dept(({"a.txt": "a\n"}, "部署の作業"))
         self.do(lambda s: s.git.push(s.at("a"), s.kept["head"], "release/a"))
-        self.assertEqual(self.do(lambda s: s.git.drop_remote(s.at("a"), "release/a", s.kept["base"])), REFUSED)
+        self.refuse(lambda s: s.git.drop_remote(s.at("a"), "release/a", s.kept["base"]))
         self.assertEqual(self.do(lambda s: s.git.drop_remote(s.at("a"), "release/a", s.kept["head"])), "deleted")
         self.assertEqual(self.do(lambda s: s.git.drop_remote(s.at("a"), "release/a", s.kept["head"])), "absent")
         self.do(lambda s: s.git.push(s.at("a"), s.kept["head"], "release/b"))
@@ -321,8 +335,8 @@ class Origin(Twins):
         self.assertEqual(self.do(lambda s: s.git.fast_forward_to(s.at("one"), "refs/remotes/origin/feat/1")), "current")
         self.main_moves({"m.txt": "m\n"})
         self.assertEqual(self.do(lambda s: s.git.fast_forward_to(s.at("one"), MAIN)), "local_only")
-        self.assertEqual(self.do(lambda s: s.git.fast_forward_to(s.at("one"), "refs/remotes/origin/nowhere")), REFUSED)
-        self.assertEqual(self.do(lambda s: s.git.reset_keep(s.at("one"), "nowhere")), REFUSED)
+        self.refuse(lambda s: s.git.fast_forward_to(s.at("one"), "refs/remotes/origin/nowhere"))
+        self.refuse(lambda s: s.git.reset_keep(s.at("one"), "nowhere"))
         self.do(lambda s: s.git.reset_keep(s.at("one"), "feat/1"))
         self.assertEqual(self.do(lambda s: s.git.fast_forward_to(s.source, MAIN)), "updated")
 
@@ -363,7 +377,7 @@ class Rebase(Twins):
         self.assertEqual(self.do(lambda s: s.git.rebase(s.at("a"), "refs/remotes/origin/nowhere")), [False, []])
         self.do(lambda s: s.scribble("a"))
         self.assertEqual(self.do(lambda s: s.git.rebase(s.at("a"), MAIN)), [False, []])
-        self.assertEqual(self.do(lambda s: s.git.rebase_abort(s.at("a"))), REFUSED)   # 途中のリベースは無い
+        self.refuse(lambda s: s.git.rebase_abort(s.at("a")))   # 途中のリベースは無い
 
     def test_a_conflict_stops_midway_holding_the_branch_and_abort_restores_it(self) -> None:
         self.dept(({"a.txt": "a\n"}, "ぶつからない"), ({"b.txt": "部署\n", "c.txt": "部署\n"}, "ぶつかる"), ({"z.txt": "z\n"}, "後の作業"))
@@ -379,7 +393,7 @@ class Rebase(Twins):
             lambda s: s.open("again", "work/a"))
         for n, op in enumerate(refused):
             with self.subTest(refused=n):
-                self.assertEqual(self.do(op), REFUSED)
+                self.refuse(op)
         self.do(lambda s: s.git.rebase_abort(s.at("a")))
         self.assertIs(self.look(lambda s: s.git.head_sha(s.at("a")) == s.kept["head"]), True)
         self.assertEqual(self.look(lambda s: s.git.branch(s.at("a"))), "work/a")
@@ -400,8 +414,8 @@ class Attributes(Twins):
 
     def test_attributes_are_written_only_after_the_worktree_config_is_enabled(self) -> None:
         self.dept()
-        self.assertEqual(self.do(lambda s: s.git.set_worktree_attr(s.at("a"), "role", "担当")), REFUSED)
-        self.assertEqual(self.do(lambda s: s.git.unset_worktree_attr(s.at("a"), "role")), REFUSED)
+        self.refuse(lambda s: s.git.set_worktree_attr(s.at("a"), "role", "担当"))
+        self.refuse(lambda s: s.git.unset_worktree_attr(s.at("a"), "role"))
         self.assertIs(self.do(lambda s: s.git.drop_copied_attrs(s.at("a"))), False)
         self.assertEqual(self.do(lambda s: s.git.enable_worktree_config(s.source)), "enabled")
         self.assertEqual(self.do(lambda s: s.git.enable_worktree_config(s.source)), "already")
@@ -410,7 +424,7 @@ class Attributes(Twins):
         self.assertEqual(self.attrs("a"), [[{"role": "窓口"}] * 2, [{"ask-title": "2 行の\n題"}] * 2])
         for _ in range(2):   # 無い属性を消しても断らない
             self.assertIsNone(self.do(lambda s: s.git.unset_worktree_attr(s.at("a"), "ask-title")))
-        self.assertEqual(self.do(lambda s: s.git.set_worktree_attr(s.outside(), "role", "担当")), REFUSED)
+        self.refuse(lambda s: s.git.set_worktree_attr(s.outside(), "role", "担当"))
 
     def test_attributes_git_copies_to_a_new_worktree_read_as_empty_and_can_be_dropped(self) -> None:
         self.do(lambda s: s.git.enable_worktree_config(s.source))

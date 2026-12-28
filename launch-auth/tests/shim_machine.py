@@ -42,7 +42,6 @@ PICK = st.integers(0, 99)   # 会話のうち何番目か（余りで選ぶ）
 WRITES = st.integers(0, 6)   # 途中で止まるか割り込まれるまでに済む、ファイルへの書き込みの数（中継 2 本の書き込みは 6 回ほど）
 SPELLED = st.sampled_from(["data", "link"])   # CLAUDE_PLUGIN_DATA の書き方（本物のパスか、symlink 越しか）
 PROGRAM = st.sampled_from(sorted(PROGRAMS))
-SECONDS = 30   # 中継が自分を呼び続けたとみなすまでの秒
 
 # 置き場をパスの字で比べた、2026-12-15 より前の形の中継。PATH に別の書き方の置き場が残ると、自分を呼び続ける
 OLD_FORM = """#!/usr/bin/env bash
@@ -197,6 +196,16 @@ class ShimMachine(RuleBasedStateMachine):
     def current(self, text: str, program: str, versions: set[int]) -> bool:
         return any(text == self.shim_text(v, program) for v in versions)
 
+    def usable(self) -> dict[str, str]:
+        """置き場の中継のうち、在る版を指す今の形の物。"""
+        return {name: text for name, text in self.placed().items() if self.current(text, name, self.versions)}
+
+    def kept_as_they_were(self, before: dict[str, str]) -> None:
+        """打つ前のフックは、終わりまで走っても途中で止まっても、使える中継（before）に触らない。"""
+        after = self.placed()
+        for name, text in before.items():
+            assert after.get(name) == text, f"使える {name} の中継を書き直したか消した: {after.get(name)}"
+
     def all_declared_are_placed(self) -> None:
         """フックが終わりまで走った後の形: 宣言されたプログラムの中継が、どれも在る版を指す今の形で在る。"""
         placed = self.placed()
@@ -206,7 +215,7 @@ class ShimMachine(RuleBasedStateMachine):
     def run(self, env: dict[str, str], line: str) -> tuple[str, str]:
         """bash で 1 行を打つ。本物のプログラムに届いた (認証が在るか, 標準エラー)。"""
         try:
-            p = subprocess.run(["bash", "-c", line], env=env, cwd=self.base, capture_output=True, text=True, encoding="utf-8", timeout=SECONDS)
+            p = subprocess.run(["bash", "-c", line], env=env, cwd=self.base, capture_output=True, text=True, encoding="utf-8", timeout=30)   # 自分を呼び続けた中継を止める
         except subprocess.TimeoutExpired:
             raise AssertionError(f"本物のプログラムに届かない（中継が自分を呼び続けた）: {line}") from None
         assert p.returncode == 0, p.stderr
@@ -230,16 +239,13 @@ class ShimMachine(RuleBasedStateMachine):
     @rule(pick=PICK, program=PROGRAM, launcher=st.booleans())
     def type_a_line(self, pick: int, program: str, launcher: bool) -> None:
         """会話が 1 行を打つ: 打つ前のフックが走り、会話の PATH で <プログラム> <起動スクリプト> か <プログラム> --version を起動する。"""
-        talk, before = self.talking(pick), self.placed()
+        talk, before = self.talking(pick), self.usable()
         self.check(talk)
         self.all_declared_are_placed()
-        after = self.placed()
-        for name, text in before.items():
-            if self.current(text, name, self.versions):
-                assert after.get(name) == text, f"使える {name} の中継を書き直した"
+        self.kept_as_they_were(before)
         argument = shlex.quote(str(self.tools[program] / PROGRAMS[program])) if launcher else "--version"
         token, err = self.run(talk.env, f'. "$CLAUDE_ENV_FILE"; {program} {argument}')
-        through = launcher and program in after   # 中継の無いプログラムは、そのまま本物が動く
+        through = launcher and program in self.placed()   # 中継の無いプログラムは、そのまま本物が動く
         assert (token, err.count("認証の段")) == (("token", 1) if through else ("", 0)), err
 
     @rule(keep_old=st.booleans())
@@ -273,15 +279,18 @@ class ShimMachine(RuleBasedStateMachine):
     @rule(spelled=SPELLED, writes=WRITES)
     def die_starting(self, spelled: str, writes: int) -> None:
         """会話の開始のフックが、中継を書く途中で止まる。"""
-        talk = self.new_talk(spelled)
+        talk, before = self.new_talk(spelled), self.usable()
         self.die(writes, lambda: self.session(talk))
+        lost = {name for name in before if name in self.installed} - set(self.usable())
+        assert not lost, f"使えた中継 {lost} が、途中で止まったフックで使えなくなった"
 
     @precondition(lambda self: self.talks)
     @rule(pick=PICK, writes=WRITES)
     def die_checking(self, pick: int, writes: int) -> None:
         """打つ前のフックが、中継を直す途中で止まる。"""
-        talk = self.talking(pick)
+        talk, before = self.talking(pick), self.usable()
         self.die(writes, lambda: self.check(talk))
+        self.kept_as_they_were(before)
 
     def die(self, writes: int, hook: Work) -> None:
         def work() -> None:

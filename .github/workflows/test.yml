@@ -77,7 +77,7 @@ jobs:
       - name: install pyyaml
         shell: bash
         run: '"$(command -v python3 || command -v python)" -m pip install -c tests/py/requirements.txt pyyaml'
-      # works-dispatch の、でたらめな順の操作で条件を確かめる試験（works-dispatch/dispatch/tests/test_stateful.py）が使う Hypothesis。版は
+      # works-dispatch の、でたらめな順の操作で条件を確かめる試験（works-dispatch/dispatch/tests/test_stateful.py と launch-auth/tests/test_stateful.py）が使う Hypothesis。版は
       # tests/py/requirements.txt。無ければ tests/run.sh が「# SKIP hypothesis」の見送りの行を出し、SKIP_ALLOW に無いので FAIL_ON_SKIP=1 で赤になる。
       # 入れる先の解釈系は上の pyyaml と同じ選び方
       - name: install hypothesis

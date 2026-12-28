@@ -146,7 +146,7 @@ class FakeGit(GitStub):
         return path
 
     def _open_branch(self, cwd: str, branch: str, start: str | None) -> None:
-        """worktree で開くブランチを用意する（無ければ start か cwd の HEAD から作る）。ほかの worktree が使っている・作る名前が在るブランチと
+        """worktree で開くブランチを用意する（無ければ start から作る。start を省けば、git と同じく同じ名前の origin のブランチから）。ほかの worktree が使っている・作る名前が在るブランチと
         ref の名前でぶつかるなら GitError。"""
         if self._in_use(branch):
             raise gitx.GitError(f"fatal: '{branch}' is already used by worktree")
@@ -154,8 +154,8 @@ class FakeGit(GitStub):
             return
         if gitx.clash(self.local, branch):
             raise gitx.GitError(f"fatal: cannot lock ref 'refs/heads/{branch}'")
-        self.local[branch] = self._commit_id(cwd, start or "HEAD")
-        base = (start or "").removeprefix("refs/remotes/")
+        base = (start or f"origin/{branch}").removeprefix("refs/remotes/")
+        self.local[branch] = self._commit_id(cwd, base)
         if base.startswith("origin/"):   # branch.autoSetupMerge の既定（true）: origin のブランチから作ると upstream が付く
             self.upstreams[branch] = f"refs/heads/{base[len('origin/'):]}"
 
@@ -651,8 +651,9 @@ class FakeGit(GitStub):
         if lock:
             self.locks[path] = lock
         os.makedirs(path, exist_ok=True)
+        # git sparse-checkout の cone と同じく、paths の下の全部と、そこまでの途中のフォルダ（ルートも）の直下のファイルを出す
         materialize(path, {f: v for f, v in self.commits[sha]["files"].items()
-                           if not paths or "/" not in f or any(f.startswith(p + "/") for p in paths)})
+                           if not paths or any(f.startswith(f"{p}/") or f"{p}/".startswith(f[:f.rfind("/") + 1]) for p in paths)})
 
     def remove_detached(self, source: str, path: str) -> None:
         self._remove(os.path.realpath(path))

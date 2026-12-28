@@ -14,7 +14,8 @@
   会話の id の無い入力では何も言わない。
 - check は、どの会話・どの 1 行でも、中継の置き場が在れば、宣言されたプログラムのうち中継が無いか中継の指す launch_auth.py が無い物と、
   置き場をパスの字で書いた前の形（bin= の行）の物を、自分の版を指す形で書き直す。指す先の在る今の形の中継（別の版の物も）は
-  書き直さない。宣言から消えたプログラムの中継は、指す先が無くなった物だけを消す（在る物は、会話の開始が消すまで本物へ渡す）。
+  書き直さない。宣言から消えたプログラムの中継は、使えなくなった物（指す先が無いか、置き場をパスの字で書いた前の形）だけを消す
+  （使える物は、会話の開始が消すまで本物へ渡す）。
   置き場が無ければ何も作らない。
 - 中継は自分を呼ばない: 中継の置き場が、書いた時と別の字（symlink 越し・末尾の /・相対）で PATH に在っても、本物のプログラムに届き、
   子の PATH にその置き場は残らない。run は --shim <中継> を受けると、その置き場と物理の同じ要素を PATH から抜いて本物を引く。
@@ -316,12 +317,17 @@ class Check(World):
         launch_auth.check(self.env, self.hook("ls"))
         self.assertEqual(self.shims(), ["bun", "node", "python3"])
 
-    def test_a_shim_of_a_program_no_longer_declared_goes_once_the_version_it_points_to_is_removed(self) -> None:
+    def test_a_shim_of_a_program_no_longer_declared_goes_once_it_can_no_longer_be_used(self) -> None:
         launch_auth.session(self.env, {"session_id": "sess-1"})
         target = write(self.base / "other-version" / "launch_auth.py")
-        write(self.data / own.BIN / "node", "#!/usr/bin/env bash\nsrc=%s\n" % shlex.quote(kit.bash_path(str(target))))
+        usable = "#!/usr/bin/env bash\nsrc=%s\n" % shlex.quote(kit.bash_path(str(target)))
+        write(self.data / own.BIN / "node", usable)
         launch_auth.check(self.env, self.hook("ls"))
         self.assertEqual(self.shims(), ["bun", "node"])
+        write(self.data / own.BIN / "node", usable + "bin=/somewhere\n")   # 置き場をパスの字で書いた前の形
+        launch_auth.check(self.env, self.hook("ls"))
+        self.assertEqual(self.shims(), ["bun"])
+        write(self.data / own.BIN / "node", usable)
         target.unlink()   # プラグインの更新が古い版を消した
         launch_auth.check(self.env, self.hook("ls"))
         self.assertEqual(self.shims(), ["bun"])

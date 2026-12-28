@@ -63,11 +63,11 @@ class Side(abc.ABC):
 
     @abc.abstractmethod
     def open(self, name: str, branch: str, start: str | None = None) -> None:
-        """git worktree add（ブランチが無ければ start から作る。start を省けば元の clone の HEAD から）。"""
+        """git worktree add（ブランチが無ければ start から作る。start を省けば、ブランチの名前だけを git に渡す）。"""
 
     @abc.abstractmethod
     def checkout(self, name: str, branch: str, start: str | None = None) -> None:
-        """git checkout（ブランチが無ければ start から作る）。"""
+        """git checkout（ブランチが無ければ start から作る。start を省けば、ブランチの名前だけを git に渡す）。"""
 
     @abc.abstractmethod
     def commit(self, name: str, changes: fakegit.Changes, subject: str) -> str:
@@ -160,12 +160,10 @@ class RealSide(Side):
         self.other = os.path.join(self.outside(), "other")   # ほかの人の clone
 
     def open(self, name: str, branch: str, start: str | None = None) -> None:
-        has = gitx.rev(self.source, f"refs/heads/{branch}")
-        _git(self.source, "worktree", "add", "-q", *([self.at(name), branch] if has else ["-b", branch, self.at(name), start or "HEAD"]))
+        _git(self.source, "worktree", "add", "-q", *(["-b", branch, self.at(name), start] if start else [self.at(name), branch]))
 
     def checkout(self, name: str, branch: str, start: str | None = None) -> None:
-        has = gitx.rev(self.source, f"refs/heads/{branch}")
-        _git(self.at(name), "checkout", "-q", *([branch] if has else ["-b", branch, start or "HEAD"]))
+        _git(self.at(name), "checkout", "-q", *(["-b", branch, start] if start else [branch]))
 
     def commit(self, name: str, changes: fakegit.Changes, subject: str) -> str:
         return self._commit_in(self.at(name), changes, subject)
