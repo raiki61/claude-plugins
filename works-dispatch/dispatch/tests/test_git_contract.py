@@ -147,6 +147,7 @@ class Places(Twins):
         for n, op in enumerate(refused):
             with self.subTest(refused=n):
                 self.assertEqual(self.do(op), REFUSED)
+        self.assertIsNotNone(self.look(lambda s: s.git.rev(s.source, "refs/heads/work/z")))   # 場所が在って断られても、ブランチは出来ている
         # origin の別の名前のブランチから作ったブランチだけが、外すべき upstream を持つ
         names = ("work/a", "feat/2", "work/full", "work/bare", "nowhere", None)
         self.assertEqual(self.do(lambda s: s.git.drop_stray_upstreams(s.source, names)),
@@ -429,7 +430,8 @@ class Attributes(Twins):
 
 class Compared(unittest.TestCase):
     def test_every_answer_the_fake_gives_is_compared_here(self) -> None:
-        answers = {name for name, held in vars(fakegit.FakeGit).items() if isinstance(held, types.FunctionType) and name in vars(gittypes.Git)}
+        answers = {name for name, held in vars(fakegit.FakeGit).items()
+                   if isinstance(held, types.FunctionType) and name in vars(gittypes.Git) and not name.startswith("_")}
         tree = ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8"))
         asked = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Attribute) and n.value.attr == "git"}
         self.assertEqual(answers - asked, set(UNCOMPARED), "FakeGit の手のうち、本物の git と比べていない物が、訳を書いた物（UNCOMPARED）と違う")

@@ -133,9 +133,9 @@ class FakeGit(GitStub):
         本物の git と同じく、extensions.worktreeConfig が入っていれば、作った元の worktree（creator。既定は元の clone）の属性を写す
         （読む側は、書いた worktree の id が違うので写しと見て空と読む）。"""
         path = os.path.realpath(path)
-        if path in self.heads:
-            raise gitx.GitError(f"fatal: '{path}' already exists")
         self._open_branch(self.source, branch, start)
+        if path in self.heads:   # git は場所を見る前にブランチを作るので、場所が在って断っても、作ったブランチは残る
+            raise gitx.GitError(f"fatal: '{path}' already exists")
         self.heads[path] = branch
         self._admin(path)
         os.makedirs(path, exist_ok=True)

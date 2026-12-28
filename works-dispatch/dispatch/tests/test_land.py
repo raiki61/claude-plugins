@@ -486,7 +486,8 @@ class FastForwardAfterCi(LandCase):
 
 
 class GitBoundary(LandCase):
-    """偽物の git（fakegit.FakeGit）が前提にする、本物の git の振る舞い（gitx の口の返し）。偽物の振る舞いを変えたら、ここも合わせる。"""
+    """偽物の git（fakegit.FakeGit）が前提にする、本物の git の振る舞い（gitx の口の返し）。偽物と本物を
+    同じ操作で比べるのは test_git_contract。"""
 
     def test_forked_paths_lists_only_what_the_branch_changed_since_it_forked(self) -> None:
         w = World(self.tmp)
