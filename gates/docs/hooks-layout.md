@@ -47,7 +47,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
     - `coldread_pretool`（フックの口の `main`。走る前の文書の控えを取り、送るコマンドの語が無ければここで通す）→ hook_input・common・lex・`coldread_doc_snap` と、語が在るときだけ post、読み手の中で起動したときだけ log
   - main に入れる前のゲート（次の 3 本）
     - `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`
-    - `coldread_branchdocs`（ブランチが書いた文書とその版の決め方。分かれ目・移しただけの行・前の版へ戻しただけの文書・`--land` との環境変数の約束）→ lib・`coldread_doc_state`・`coldread_doc_base`
+    - `coldread_branchdocs`（ブランチが main から分かれた後に書いた文書を git の履歴から選び、読み手に読ませる版と、比べる前の版を決める。ほかの文書から移しただけの行と、main に前に在った版へ戻しただけの文書を見分けて、読む物から外せるようにする。`--land` が環境変数で渡す、読む commit とブランチの名前もここで受け取る）→ lib・`coldread_doc_state`・`coldread_doc_base`
     - `coldread_branch`（入口のサブコマンド `branch-check` の中身。ブランチが足したか書き換えた文書を読み手に読ませ、詰まりが在れば main に入れるのを止める）→ branchmarks・branchdocs と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
 - searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → gate_chars・limits・`searchgate_words` → text・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
 - waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → gate_chars・flags・`waitgate_hash` → gate_chars・flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → gate_chars・ends・hash・shells・`waitgate_text` → gate_chars・ends・hash・shells・heredoc
