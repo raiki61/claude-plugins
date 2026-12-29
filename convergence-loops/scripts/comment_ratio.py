@@ -7,6 +7,7 @@
 """
 import dataclasses
 import io
+import os
 import pathlib
 import re
 import sys
@@ -21,7 +22,7 @@ from cli_base import InputError, git_text, utf8_output  # noqa: E402
 utf8_output()
 
 Base = typing.NewType("Base", str)   # 差分の始まりの SHA
-RepoPath = typing.NewType("RepoPath", str)   # git が出す、リポジトリの中のパス
+RepoPath = typing.NewType("RepoPath", str)   # git が出す、リポジトリのルートからのパス
 
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 # Python は tokenize、それ以外は C 系コメントとして数える。`#` 系の言語（Ruby・
@@ -157,6 +158,8 @@ def measure(base: Base) -> Measurement:
 
 def main(base: Base) -> None:
     try:
+        # git diff が出すパスはルートからで、git に渡すパス・open・ls-files の範囲は今のフォルダから。ルートに移って 1 つにそろえる
+        os.chdir(git_text("rev-parse", "--show-toplevel").removesuffix("\n"))
         m = measure(base)
     except InputError as e:
         fail(e)

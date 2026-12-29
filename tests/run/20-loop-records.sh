@@ -297,6 +297,30 @@ expect_output 0 "未計測（未追跡・差分に載っていない）: untrack
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' '$BASE'"
 rm -f "$REPO/untracked.py"
 
+# どのフォルダで打っても、ルートで打ったのと同じ出力と終了の値になる。変更と未追跡のファイルを、打つフォルダの中と外の両方に置く。
+SUBREPO="$WORK/ratio-subdir"
+mkdir -p "$SUBREPO/sub/deep" "$SUBREPO/other"
+(
+    cd "$SUBREPO" || exit 1
+    git init -q . && git config user.email t@t && git config user.name t
+    echo "x = 1" | tee top.py sub/in.py > other/out.py
+    git add -A && git commit -qm base
+    echo "# c" | tee -a top.py sub/in.py >> other/out.py
+    echo "y = 2" | tee sub/new.py > other/new.py
+) >/dev/null 2>&1
+for dir in . sub sub/deep; do
+    expect_output 0 "追加行 3 / 注釈 3 (100%)
+scalars: added_lines=3 comment_lines=3 comment_ratio_pct=100
+未計測（未追跡・差分に載っていない）: other/new.py sub/new.py" "リポジトリの全体を測り、パスをルートから出す（打つ所: $dir）" \
+        bash -c "cd '$SUBREPO/$dir' && bash '$CL/scripts/comment-ratio.sh' HEAD"
+done
+git -C "$SUBREPO" commit -qam change >/dev/null 2>&1
+for dir in . sub sub/deep; do
+    expect_output 2 "計測漏れと区別できない（\`git add -N\` で載せてから測れ）: other/new.py sub/new.py" \
+        "追加行が無く未追跡の対象ファイルがあれば落ちる（打つ所: $dir）" \
+        bash -c "cd '$SUBREPO/$dir' && bash '$CL/scripts/comment-ratio.sh' HEAD"
+done
+
 # 計測不成立は必ず 2。**旧版はここが exit 1 だった**（`raise SystemExit(str)` の既定）ので、
 # 「測れなかった」と「注釈 0%」が終了コードで区別できなかった。
 # 引数の誤りも計測不成立なので 2。bash の `${1:?...}` は exit 1 になるため使えない。
