@@ -24,7 +24,7 @@
 - 同じ `id` の行を時刻の順に重ね、行に在る欄だけ上書きする（無い欄は前のまま。`null` を書けば消す）。
 - `status`: `active`・`paused`・`retired`・`completed`（Muse の GoalStatus の 4 値）。最初の行で省けば `active`。
 - `source`: `owner`（持ち主の目標）か `ai`（AI が追っている物）。Muse の GoalSource の USER_GOAL・ASSISTANT_TRACKING に当たる。
-- `momentum`: `on_track`・`at_risk`・`behind` のどれかか `null`。`momentum_note` は一言の文。AI が書く。この 2 つのフィールドと `--momentum`・`--momentum-note` は、使われないので 2026-12-29 に消した（タスク e50864）。
+- `momentum`・`momentum_note`（2026-12-29 に、使われないので `--momentum`・`--momentum-note` と一緒に消した。タスク e50864。上の例と下の記述は消す前の形）: `momentum` は `on_track`・`at_risk`・`behind` のどれかか `null`。`momentum_note` は一言の文。AI が書く。
 - `parent`: 親の目標の `id` か `null`。目標は 2 段まで。親になれるのは、親を持たない目標だけ。射影は、親がログに無い・親が親を持つ・自分を指す目標を、親の無い目標として扱う。
 - `due`: `YYYY-MM-DD` か `null`。Muse には無いが、今のタスクボックス（todo.md）に日付があるので持つ。
 - `order`: 並びの数（小さいほど上）か `null`。

@@ -219,7 +219,7 @@ dispatch.py --settle <タスク番号>[#番号] … [--text <説明>] [--dry-run
 
 守り（ページは 127.0.0.1 だけで待ち受け、Host がローカルの名前の要求にだけ出す、の上に重ねる）:
 
-- **鍵**: `--board` は起動ごとに、使い捨ての鍵を作り（`board.answer_api`。ファイルには書かない）、ページの `<meta name="works-dispatch-key">` に埋めて出す。ページは書き込みの要求に鍵を `Authorization: Bearer` のヘッダーで付ける。`--board` を立て直すと前の鍵は効かなくなるので、開いたままのページは読み直す（小窓がそう言う）。続けて鍵を外す相手には、応答を遅らせる。
+- **鍵**: `--board` は起動ごとに、使い捨ての鍵を作り（`board.answer_api`。ファイルには書かない）、ページの `<meta name="works-dispatch-key">` に埋めて出す。ページは書き込みの要求に鍵を `Authorization: Bearer` のヘッダーで付ける。`--board` を立て直すと前の鍵は効かなくなるので、開いたままのページは読み直す（小窓がそう言う）。間違った鍵の要求が同じ相手から 5 回を超えて続けば、`--board` は応答を遅らせる（鍵の総当たりを遅くするため。`boardhttp.Fails`）。
 - **CSRF**: 鍵はヘッダーで送り、cookie を使わない。ほかのサイトのページは同一オリジンポリシーでこのページ（鍵）を読めず、鍵を知らないので要求に付けられない。ヘッダーを足した要求はブラウザーが先に CORS の事前の確かめ（preflight）を送るが、ボードは OPTIONS に答えず CORS を許すヘッダーも返さないので、本当の要求は送られない。OWASP の CSRF の防ぎ方の一覧の、cookie を使わずにトークンを要求に付ける型（https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html ）。重ねて、POST の `Origin` ヘッダーが在り、ボード自身（`http://<Host>`）でなければ 403 で断る（同じ一覧の「出どころのヘッダーで確かめる」）。`Origin` を付けない要求（curl など）は鍵だけで通す。
 - **クリックジャッキング**: ボタンが在るので、ページの応答に `Content-Security-Policy: frame-ancestors 'none'` と `X-Frame-Options: DENY` を付け、ほかのサイトの枠に入れさせない（https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html ）。`Referrer-Policy: no-referrer` も付ける。
 - **残る弱み**: 同じ機械で 127.0.0.1 につなげるプロセスは、ページを読んで鍵を得られる。今も `/data` と `/text` を認証なしで読めるのと同じ範囲で、持ち主の機械は 1 人で使う前提（ほかの人とログインを分けて使う共有の機械は考えていない）。同じ OS ユーザーの AI は、元から `--settle` を打てる（鍵は、ログに直に書ける同じ OS ユーザーの AI への防壁でない）。
