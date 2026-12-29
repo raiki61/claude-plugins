@@ -48,11 +48,6 @@ run = ["scripts/what-am-i-doing.py", "--help"]
 modules = 17
 
 [[entry]]
-name = "/my-turn の先頭への追いつき"
-run = ["scripts/my-turn-prep.py", "--help"]
-modules = 5
-
-[[entry]]
 name = "attention-open"
 run = ["scripts/open-file.py", "--help"]
 modules = 5

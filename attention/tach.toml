@@ -236,11 +236,6 @@ depends_on = ["catchup_fetch", "catchup_html", "catchup_item", "catchup_local", 
 path = "catchup_render"
 depends_on = ["catchup_code", "catchup_fetch", "catchup_html", "catchup_pagetypes", "ghnode", "kit.localgit"]
 
-# /my-turn の --sync の git の呼び口（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
-[[modules]]
-path = "my_turn_git"
-depends_on = ["kit.extcmd", "kit.localgit"]
-
 # /whose-turn の判定と報告（入口の scripts/whose-turn.py から分けた。2026-12-08、タスク 710a18）。
 # 下から、問いと答えの型（open）→ 発言とメンションの読み（posts）→ 信号（signals）→ 4 段（tiers）→ 全件の判定（scan）、
 # 行に添える事実（facts）→ 報告の形（report）。
