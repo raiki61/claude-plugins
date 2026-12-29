@@ -526,7 +526,6 @@ How findings are returned depends on the writing role:
 - Lists and `.reading` files last modified more than 1 day ago (the writer ended without them being read) are reported once at the end of a parent conversation's turn (not a subagent),
   both to the conversation and on the owner's screen, with the paths and how to read or remove them
 - Manual entry point to read one file: `bash hooks/run-python.sh hooks/coldread-gate.py read <パス>` (`<パス>` is the path; exit code 1 if there are blockers. `run-python.sh` picks a Python that actually starts; a bare `python3` can hit the Microsoft Store placeholder on Windows).
-  The request text itself is printed by `bash hooks/run-python.sh hooks/coldread-gate.py prompt`
 
 Before, coldwrite, a separate plugin, read documents with a prompt-type hook before Write and stopped the write. A prompt-type hook sees only the content passed
 to the tool, so with Edit it could read only the few replaced lines, not the whole document. It was moved to gates, coldwrite was removed from the marketplace, and

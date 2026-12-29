@@ -194,6 +194,4 @@ assert len(views) == 5, f"COLD_PROMPT の観点の行を拾えない（チェッ
 copied = [v for v in views if v in skill]
 assert not copied, f"skill『coldread』が依頼文の観点を写して持っている: {copied}"
 assert "coldread-gate.py\" read" in skill, "skill『coldread』の手で検査する手順が、ゲートの read の口を呼んでいない"
-r = subprocess.run([sys.executable, str(gate), "prompt"], capture_output=True)
-assert r.stdout.decode("utf-8") == g.COLD_PROMPT, "prompt の口が COLD_PROMPT をそのまま出していない"
 print("DOCS_GATE_OK")

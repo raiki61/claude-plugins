@@ -16,7 +16,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 入口は 4 本で、中身は役目ごとの部品に在る。矢印は「import する」の向きで、どの部品も自分より下の物だけを読む（循環しない）。「下」は読まれる側（`tach.toml` の `depends_on` に書かれる先）、「上」は読む側。一覧の並びの上下とは別で、下の coldread の部品の一覧は、下回り（読まれる側）を先に書く。
 
 - 入口（`hooks.json` が起動する。Tach では `<root>`）
-  - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` に在り、起動されたときは `coldread_run`、import されたときは `coldread_facade` に渡すだけ。
+  - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` に在り、起動されたときは `coldread_run`、import されたときは `coldread_facade` に渡すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_*`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読む。シェルの字の解析は coldread の部品を借り、要るときだけ関数の中で読む（`search-gate.py` は探す語が在るときに `coldread_syntax`、`dest-gate.py` は許可一覧が在るときに `coldread_ghcalls`）。
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・止めた記録を書いて拒む口）→ `vendor.claude_auth` と、止めるときだけ `coldread_common`・`coldread_log`・`coldread_verdict`。
 - フックの入力の形: `hook_input`（何も読まない）。4 本の入口が、標準入力の JSON をここで 1 度だけ型 `HookInput` に直し（`read_hook_input`）、中の部品はフィールドで読む。形の違う入力は `HookInputError` にし、止めるか通すかは入口が決める。

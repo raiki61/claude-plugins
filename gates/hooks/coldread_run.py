@@ -10,7 +10,7 @@ import coldread_common
 from hook_input import read_hook_input
 
 USAGE = ("使い方: coldread-gate.py [docs-record | docs-check | docs-check-async | branch-check [--base <ref>] [--fixer <Python のファイル>]"
-         " | read <パス> | prompt](引数なしは投稿のゲート)")
+         " | read <パス>](引数なしは投稿のゲート)")
 DocMode = Literal["docs-record", "docs-check", "docs-check-async", "docs-session-end"]
 DOC_MODES: tuple[DocMode, ...] = ("docs-record", "docs-check", "docs-check-async", "docs-session-end")
 
@@ -29,12 +29,6 @@ def run(argv: list[str]) -> None:
         sys.exit(branch_check(argv[1:]))
     elif mode == "read" and len(argv) == 2:
         sys.exit(read_now(argv[1]))
-    elif mode == "prompt":
-        from coldread_verdict import COLD_PROMPT
-        # 初見で読む観点の正本はこの 1 か所(COLD_PROMPT)。手で読み手を立てるときも、これを依頼文にする。
-        # バイトで出す(Windows の文字の出力は改行を \r\n に替え、正本と同じバイトにならない)
-        sys.stdout.flush()
-        sys.stdout.buffer.write(COLD_PROMPT.encode("utf-8"))
     else:
         sys.exit(USAGE)
 

@@ -81,7 +81,7 @@ main に入れる前に、ブランチが書いた文書をまとめて読ませ
 
 1. 検査対象の本文を一時ファイルに保存する。
 2. `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/coldread-gate.py" read <そのファイル>` を走らせる。ゲートと同じ依頼文で、
-   新しい coldreader が読む(依頼文は `read` を `prompt` に替えると出る。観点の正本はゲートの 1 か所で、ここに写さない)。
+   新しい coldreader が読む(観点の正本はゲートの 1 か所で、ここに写さない)。
    詰まりが在れば終了コード 1。重い文章は `COLDREAD_DOC_MODEL=sonnet` を前に付けて読ませてよい。
 3. 指摘の類型を言語化してから同型を掃討する(上と同じ)。
 4. 直したら同じコマンドで読み直す——毎回新しい coldreader が読む。新しい指摘が出なくなったら収束(最大 3 巡)。
