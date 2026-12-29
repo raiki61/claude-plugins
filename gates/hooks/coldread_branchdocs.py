@@ -1,10 +1,10 @@
-"""coldread-gate.py の部品: ブランチが書いた文書と、その版を git から決める(分かれ目・移しただけの行・--land との環境変数の約束)。
+"""coldread-gate.py の部品: ブランチが書いた文書と、その版を git から決める(分かれ目・移しただけの行・前の版へ戻しただけの文書・--land との環境変数の約束)。
 文書を読ませるか・止めるかは決めない(それは coldread_branch)。"""
 from __future__ import annotations
 
 import os
 import typing
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 
 from coldread_lib import Commit, git_bytes, git_text, GitRoot, RelPath
 from coldread_doc_state import DOC_EXTS
@@ -51,6 +51,33 @@ def _moved_base(text: str, moved: Collection[str]) -> str | None:
     lines = text.split("\n")
     kept = [line for line in lines if not _line_key(line) or _line_key(line) in moved]
     return "\n".join(kept) if any(_line_key(line) for line in kept) else None
+
+
+# メインブランチに前に在った版と同じ字へ戻す文書は読ませない。その版は前にゲートを通って入った物で、戻すブランチが書いた文ではない。
+# 分かれ目の版とだけ比べると、戻した文が書き換えに見えて新しい文と同じに読まれ、main の CI の赤を直す git revert が、読むたびに別の語の
+# 詰まりで止まった(2026-12-29。タスク 2e3b09)。戻しかどうかは commit のメッセージでなく字で決める(git revert を使わない戻しも同じに扱え、
+# 戻しと書いた commit に混ぜた新しい文は読む)。見るのは文書の全体が同じ物だけ: このリポジトリの過去の戻しの commit が触った文書 59 本のうち
+# 55 本が前の版と同じ字で、残りの 4 本は版ごとに書き足す CHANGELOG だった(2026-12-29 の測り)
+def _past_versions(root: GitRoot, mb: Commit, rels: Collection[RelPath]) -> dict[RelPath, set[str]]:
+    """{文書: メインブランチの分かれ目(mb)までに在った版の blob の SHA}。マージで入った版は、入った後の版だけを数える。"""
+    out = git_text(["--literal-pathspecs", "log", "--first-parent", "-m", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames", mb, "--", *rels], root)
+    fields = (out or "").split("\0")
+    past: dict[RelPath, set[str]] = {}
+    for meta, rel in zip(fields[::2], fields[1::2]):   # 「:<前の mode> <後の mode> <前の SHA> <後の SHA> <変わり方>」とパスの組
+        past.setdefault(RelPath(rel), set()).update(meta.split()[2:4])
+    return past
+
+
+def _restored(root: GitRoot, mb: Commit, tip: Commit | None, rels: Sequence[RelPath]) -> dict[RelPath, str]:
+    """{文書: その字}。rels のうち、読む commit(tip。None なら HEAD)の版が、メインブランチに前に在った版と同じ物だけ。"""
+    if not rels:
+        return {}
+    out = git_text(["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", tip or "HEAD", "--", *rels], root) or ""
+    now = {RelPath(rel): meta.split()[2] for meta, _, rel in (row.partition("\t") for row in out.split("\0") if row)}
+    past = _past_versions(root, mb, rels)
+    same = [rel for rel, sha in now.items() if sha in past.get(rel, ())]
+    texts = _cat_blobs(root, [now[rel] for rel in same]) if same else []
+    return {rel: text.replace("\r\n", "\n") for rel, text in zip(same, texts) if text is not None}
 
 
 # --land(works-dispatch)が check を回すときに渡す環境変数(works-dispatch/docs/specs/2026-10-26-land-batch-design.md の 5.3)。在れば推し量り

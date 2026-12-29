@@ -341,4 +341,48 @@ before = len(prompts())
 git("switch", "-q", "-c", "other")
 rc, out = check()
 assert rc == 0 and any("印X3" in p and "印X の 0 行目" in p and "印Z の 39 行目" in p for p in prompts()[before:]), (rc, out)
+
+# 11) メインブランチに前に在った版と同じ字へ戻した文書は、その字に詰まりが在っても読まずに通す(前の版はもうゲートを通って入った物。
+#     git revert で戻した文が、書き換えとして読まれて止まった)。消した文書を戻したときも同じ。戻しに新しい文を混ぜた文書・作業ツリーだけに
+#     書き足しの在る文書・ほかのブランチにだけ在った版は、今までどおり読む。--land が渡した commit(WORKS_LAND_TIP)でも、その commit の字で決める
+FIRST, SECOND = doc(("H", "印STUCK は前の版の文。\n"), ("I", "")), doc(("H", "書き直した文。\n"), ("I", ""))
+git("switch", "-q", "main")
+for text in (FIRST, SECOND):
+    for name in ("back.md", "gone.md"):
+        (repo / name).write_text(text, encoding="utf-8")
+    git("add", "back.md", "gone.md")
+    git("commit", "-q", "-m", "back")
+git("rm", "-q", "gone.md")
+git("commit", "-q", "-m", "gone")
+git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+def reverted(branch: str, back: str) -> tuple[int, str, int]:
+    """main から切った branch で back.md を back に、消した gone.md を最初の版に戻し、(終わりの値, 出力, 読んだ文書の数)を返す。"""
+    git("switch", "-q", "-c", branch, "main")
+    (repo / "back.md").write_text(back, encoding="utf-8")
+    (repo / "gone.md").write_text(FIRST, encoding="utf-8")
+    git("add", "back.md", "gone.md")
+    git("commit", "-q", "-m", "revert")
+    before = len(prompts())
+    rc, out = check()
+    return rc, out, len(prompts()) - before
+
+rc, out, n = reverted("undo", FIRST)
+assert rc == 0 and n == 0 and "back.md" not in out, (rc, n, out)
+tip = git("rev-parse", "HEAD")
+(repo / "back.md").write_text(FIRST + "印STUCK を作業ツリーだけに足した。\n", encoding="utf-8")
+rc, out = check()
+assert rc == 1 and "back.md" in out, (rc, out)
+git("commit", "-q", "-am", "after the tip")
+before = len(prompts())
+rc, out = bench.command("branch-check", cwd=repo, reader=READER, WORKS_LAND_TIP=tip, WORKS_LAND_KEY="undo batch", WORKS_LAND_BRANCH="undo")
+assert rc == 0 and len(prompts()) == before, (rc, out)
+rc, out, n = reverted("undo-and-more", FIRST.replace("印I の 0 行目。", "印I の 0 行目。印STUCK を新しく足した。"))
+assert rc == 1 and n == 1 and "back.md" in out and "gone.md" not in out, (rc, n, out)   # 戻しただけの gone.md は読まない
+git("switch", "-q", "main")
+git("switch", "-q", "-c", "borrow")
+git("checkout", "-q", "undo-and-more", "--", "back.md")   # main に入ったことの無い版
+git("commit", "-q", "-m", "borrow")
+rc, out = check()
+assert rc == 1 and "back.md" in out, (rc, out)
 print("DOCS_BRANCH_OK")

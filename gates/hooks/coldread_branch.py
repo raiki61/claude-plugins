@@ -18,7 +18,7 @@ from coldread_doc_state import _remember, _write_findings, DOC_LOG, DOC_WORKERS
 from coldread_doc_excerpt import doc_excerpt
 from coldread_doc_pick import _generated, DOC_MIN_LEN, DOC_SKIP_MARK
 from coldread_doc_read import _down_reason, doc_feedback, doc_prompt, read_cmd, skill_premise
-from coldread_branchdocs import _branch_docs, _branch_text, _branch_where, _moved_base, _moved_lines, Unusable, Where
+from coldread_branchdocs import _branch_docs, _branch_text, _branch_where, _moved_base, _moved_lines, _restored, Unusable, Where
 from coldread_branchmarks import _branch_verdict, BranchDoc, _cache_key, Last, _last_path, _load_last, _save_last, Verdict
 
 Fixer = Callable[[str], str]   # 語の置き換え(本文 → 置き換えた本文)
@@ -79,14 +79,14 @@ def branch_check(argv: list[str]) -> int:
         print("coldread branch-check: %s" % exc)
         return 2
     mark_source(cwd=root, branch=where.branch)
-    picked, unread = _branch_picked(root, mb, docs, where, fixer)
+    picked, unread, back = _branch_picked(root, mb, docs, where, fixer)
     result = _branch_read(picked)
     # ターンの終わりの読みと重ねない。覚えるのは読み終えた文書だけ(読み手が落ちた文書を覚えると、ターンの終わりの読みも
     # 読んだ物として飛ばし、どこでも読まれない。_read_claimed が読めなかった物を _forget するのと同じ)
     _remember([hashlib.sha256(doc.text.encode("utf-8")).hexdigest() for doc in picked if doc.rel not in result.failed])
     head = "coldread が、メインブランチに入れる前にブランチの文書を読んだ指摘(分かれ目 %s)。" % mb[:8]
     findings = _write_findings("branch", "\n\n".join((head, *result.notes))) if result.notes else None
-    _branch_report(len(picked), result, unread, findings)
+    _branch_report(len(picked), result, unread, back, findings)
     return 1 if result.stuck or result.down or unread else 0
 
 
@@ -120,12 +120,14 @@ def _fixer_arg(argv: list[str]) -> Fixer | None:
         raise Unusable("--fixer の %s から fix_text を読めない(%s)" % (path or "(パスが無い)", str(exc)[:150]))
 
 
-def _branch_picked(root: GitRoot, mb: Commit, docs: Sequence[tuple[RelPath, str]], where: Where, fixer: Fixer | None) -> tuple[list[BranchDoc], list[str]]:
-    """ブランチの文書 docs のうち読む物の並びと、開けなかった文書の訳の並び。生成物の印・短い・読まない印・分かれ目から
-    書き換えの無い物と、前の回から変わらない物は外す。"""
+def _branch_picked(root: GitRoot, mb: Commit, docs: Sequence[tuple[RelPath, str]], where: Where,
+                   fixer: Fixer | None) -> tuple[list[BranchDoc], list[str], int]:
+    """ブランチの文書 docs のうち読む物の並びと、開けなかった文書の訳の並びと、メインブランチに前に在った版へ戻しただけなので外した
+    文書の数。生成物の印・短い・読まない印・分かれ目から書き換えの無い物と、前の回から変わらない物も外す。"""
     generated = _generated([full for _, full in docs]) if docs else set()
     moved = _moved_lines(root, mb) if docs else set()
-    picked, unread = [], []
+    restored = _restored(root, mb, where.tip, [rel for rel, _ in docs])
+    picked, unread, back = [], [], 0
     for rel, full in docs:
         try:
             text = _branch_text(root, where.tip, rel, full)
@@ -136,11 +138,15 @@ def _branch_picked(root: GitRoot, mb: Commit, docs: Sequence[tuple[RelPath, str]
             continue
         if full in generated or len(text) < DOC_MIN_LEN or DOC_SKIP_MARK in text.split("\n", 1)[0]:
             continue
+        if restored.get(rel) == text:   # 作業ツリーに commit していない書き足しが在れば、字が違うので読む
+            log_line(DOC_LOG, "skip\tメインブランチに前に在った版と同じ\tbranch\t%s" % rel)
+            back += 1
+            continue
         old = git_text(["show", "%s:%s" % (mb, rel)], root)
         part = doc_excerpt(full, text, old if old is not None else _moved_base(text, moved), fixer)
         if part != "":
             picked.append(_branch_doc(rel, full, text, old, part, _last_path(where.key, rel), fixer))
-    return picked, unread
+    return picked, unread, back
 
 
 def _branch_doc(rel: RelPath, full: str, text: str, old: str | None, part: str | None, lpath: str | None, fixer: Fixer | None) -> BranchDoc:
@@ -213,8 +219,9 @@ def _branch_read(picked: Sequence[BranchDoc]) -> _BranchResult:
     return result
 
 
-def _branch_report(total: int, result: _BranchResult, unread: Sequence[str], findings: str | None) -> None:
-    """--land が部署の窓に返す末尾の行を出す(止める詰まり・読めなかった文書・注記・まとめの 1 行)。findings は指摘の全文の場所か None。"""
+def _branch_report(total: int, result: _BranchResult, unread: Sequence[str], back: int, findings: str | None) -> None:
+    """--land が部署の窓に返す末尾の行を出す(止める詰まり・読めなかった文書・注記・まとめの 1 行)。back は前の版へ戻しただけなので読まなかった
+    文書の数、findings は指摘の全文の場所か None。"""
     for line in result.stuck:
         print(line)
     if result.down:
@@ -224,8 +231,8 @@ def _branch_report(total: int, result: _BranchResult, unread: Sequence[str], fin
         print(note)
     if unread:
         print("開けなかった文書(UTF-8 の文書として開けない。文書でなければ拡張子を変える): %s" % "・".join(unread))
-    print("coldread branch-check: ブランチの文書 %d 本を読んだ(新しく読んだ %d 本)。詰まり %d 件%s・推測で埋めた箇所 %d 件%s。%s"
-          % (total, result.fresh, len(result.stuck),
+    print("coldread branch-check: ブランチの文書 %d 本を読んだ(新しく読んだ %d 本)%s。詰まり %d 件%s・推測で埋めた箇所 %d 件%s。%s"
+          % (total, result.fresh, "(ほかに、メインブランチに前に在った版と同じ %d 本は読まない)" % back if back else "", len(result.stuck),
              "(ほかにメインブランチの版にも在った詰まり %d 件は止めない)" % result.carried if result.carried else "",
              result.guess, "・読めなかった %d 本" % (len(result.down) + len(unread)) if result.down or unread else "",
              ("全文: " + findings) if findings else "指摘なし"))

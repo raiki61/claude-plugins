@@ -395,6 +395,10 @@ How findings are returned depends on the writing role:
   This is because rewording that spreads over a whole document (such as replacing words with established IT terms) makes even the rewritten-sections read cover most of a long document,
   so blockers that were always there kept stopping the merge and moved to another place after each fix (2026-10-19: 36 → 17 → 23 blockers).
   Reading the split-point version separately and matching the two lists is not used, because the reader picks different places on each read, so blockers that were already there would rarely match.
+  A document whose text is exactly a version the mainline had before (up to the split point, at the same path) is not read, and the last line counts such documents: that version already passed the gate when it was merged,
+  and the branch wrote none of it. This is for reverts: compared only with the split-point version, restored sentences look newly written, and a `git revert` that was fixing a red mainline CI
+  kept stopping on a different word each time (2026-12-29). The text decides, not the commit message, so a revert commit that also adds new sentences is still read,
+  and so is a document where a later change to the same document remains after the revert.
   With `--fixer <Python file>` (a file that defines `fix_text(text)` returning the text with words replaced; this repository passes `works-dispatch/dispatch/terms.py`, the list of established IT terms),
   `fix_text` is applied to the split-point version (for added documents, to the lines moved from the original), and a current line that differs from the old line only where `fix_text` changed a word is not counted as rewritten.
   This covers lines equal to the `fix_text` result and lines where a different word was chosen by hand at the same place, if that word is only katakana, ASCII letters, digits, hyphens, and spaces (up to 12 characters per place).
