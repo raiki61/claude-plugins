@@ -33,9 +33,10 @@
   - 1 対より多く走らせたいときは、走らせる前に、何を確かめたいか・回数・見込みの額（`--max-budget-usd` × 回数）を添えて `my_notes/相談`（持ち主への中継とタスクの振り分けをする my_notes の会話。呼び名は司令塔）に `--ask` で問い（本文の頭書きに `type = "question"` と書く）、その問いを、結果報告の要約の頭書きに未解決の質問の表 `[[open]]`（頭の「言葉」に在る）として 1 件書き、`holder` に `--ask` が出したタスク番号を書く。
   - 止め所はタスクの文に書き（例: 最初に読むファイルと最初に打つコマンドを書いたら止まる）、`--max-budget-usd` を、ふつうの実行では当たらない額で上限に付ける（`--max-turns` は額を止めない）。上限で止まった回は走らせ直さず、要るときだけ `--resume` で続ける（docs/standards/skill-authoring.md の決まり 8）。
   - アカウントは決め打ちせず、起動の直前に、使用率のキャッシュ（`~/.cache/claude-limits/<アカウント>.json`）の `five_hour` と `seven_day` の `used_percentage` の大きい方（`five_hour` が null なら `seven_day` だけ）が一番小さいアカウントで起動する。キャッシュの無いアカウントは選ばない。
-- タグは作らない。出荷は main への push で終わる（docs/adr/0073-land-bumps-and-no-tags.md）。`--land` は CI を待たないが、入れた部署は、main の CI の緑を見てから結果報告する（docs/adr/0080-deliver-after-main-ci-green.md）。経緯 7。
-  - `--land` で入った後に `python3 tests/ci-wait.py` を裏のコマンド（Bash の run_in_background）で打ってターンを終え、終わりの知らせで再開する。緑か赤かは、自分の commit を含む main の run のうち最初に決着した物で決める。ただし、それが赤でも、最新の決着した run が緑なら緑とする。
-  - 赤で、自分の commit が原因か、原因でないと言い切れないなら、入れた部署が自分で直す。最初の手は自分の commit を git revert で戻すこと。直したら `--land` で入れ、同じコマンドで見直す。
+- タグは作らない。出荷は main への push で終わる（docs/adr/0073-land-bumps-and-no-tags.md）。`--land` は CI を待たずに main に入れ、入れた後に main の CI の決着を待つ（会社の形の `[land]` の `verify`。docs/adr/0081-land-reverts-its-own-red.md）。入れた部署は、緑を見てから結果報告する（docs/adr/0080-deliver-after-main-ci-green.md）。経緯 7。
+  - `--land` を裏のコマンド（Bash の run_in_background）で打ってターンを終え、終わりの知らせで再開する（`verify` の `tests/ci-wait.py` が緑か赤かを決める。`--land` の外で見直すときだけ、同じコマンドを手で打つ）。緑か赤かは、自分の commit を含む main の run のうち最初に決着した物で決める。ただし、それが赤でも、最新の決着した run が緑なら緑とする。
+  - 赤の原因が自分の push と決まれば（1 つ前の run が緑で、間の push が自分の 1 つだけで、同じ試験が 2 度落ちた）、`--land` が commit を戻す。部署は、知らせに出た `git revert` で中身を戻し、直してから入れ直す。
+  - 戻されなかった赤で、自分の commit が原因か、原因でないと言い切れないなら、入れた部署が自分で直す。最初の手は自分の commit を git revert で戻すこと。直したら `--land` で入れ直す。
   - 赤で、自分の commit が原因でないと言い切れるなら、点検（CI とルートの tests/ の受け持ちの部署）に渡す。結果報告には、残った赤を未解決の質問として書く（要約のファイルの頭書きに `[[open]]` の表を 1 つ足し、`question` に赤の run の URL、`holder` に点検のタスク番号を書く）。緑に戻るのは待たない。赤を見ているのが点検の部署なら、渡す先が自分なので、原因がどの commit でも点検が直す（原因かもしれない commit を入れた別の部署がまだ結果報告していなければ、点検はその部署が `--note` で知らせるのを先に待つ）。
 
 ## プラグインを作る・直す

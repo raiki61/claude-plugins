@@ -3,7 +3,7 @@ name: test
 # **走らせるのは main と release/** への push と手での起動（gh workflow run test.yml --ref <ブランチ>）。** wip/* への push・pull_request では走らせない。
 # main で走らせるのは、取り込みのコマンド（works-dispatch の --land）がゲートをローカルの検証で済ませて main へ直接 push し、release/* を通らないから
 # ——main で走らないと、入った後に赤を見つける役を誰も果たさない（2026-10-16）。入る前のゲートにはしない（--land は CI を待たない。
-# 部署は入れた後に tests/ci-wait.py で結果を見てから結果報告する。docs/adr/0080-deliver-after-main-ci-green.md）。
+# --land が入れた後に tests/ci-wait.py で結果を待ち、部署は緑を見てから結果報告する。docs/adr/0080-deliver-after-main-ci-green.md・0081-land-reverts-its-own-red.md）。
 # 形は tests/py/test_workflows.py が縛る
 on:
   push:

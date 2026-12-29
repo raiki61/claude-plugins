@@ -28,7 +28,7 @@
 
 1. 一時の場所（ブランチに乗らない git worktree）で、部署のブランチの先頭に対して `[land]` の `check` のコマンド（ゲート）を回す。試験は回さない（[ADR 0077](adr/0077-tests-run-only-in-ci.md)）。
 2. ゲートが緑なら、main をブランチの先頭へ fast-forward して push する。`--land` は CI を待たない。
-3. 入った後、部署は `python3 tests/ci-wait.py` を裏のコマンドで打つ。このツールが、main の CI が緑か赤かを決めて出す（終わりの値 0 が緑、1 が赤）。緑なら結果報告する。赤なら、出た次の手に従う。どの run で決めるかは [ADR 0080](adr/0080-deliver-after-main-ci-green.md) の決定 1、赤のときに誰が直すかは決定 3。
+3. 入った後、`--land` が続けて `python3 tests/ci-wait.py`（会社の形の `[land]` の `verify`）を回し、main の CI が緑か赤かが決まるまで待つ。緑なら `--land` は 0 で終わるので、結果報告する。赤の原因が今の push と決まれば、`--land` が入れた commit を戻し（[ADR 0081](adr/0081-land-reverts-its-own-red.md)）、部署は直して入れ直す。原因が決まらない赤なら、出た次の手に従う。どの run で決めるかは [ADR 0080](adr/0080-deliver-after-main-ci-green.md) の決定 1、赤のときに誰が直すかは決定 3。
 
 main に入った commit の SHA が新しい版になり、自動の更新を有効にした利用者の環境には次の起動か `/plugin marketplace update` で届く（[公式の文書「Release a new version」](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)）。plugin のフォルダの外だけを変えた commit でも、版の字（main の SHA）は変わる。
 
