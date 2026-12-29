@@ -280,4 +280,6 @@ def _quiet_refusal(dept: Department, spot: wakequeue.Spot | None, talks: convos.
                 "ターンの終わりに待ち受けが張られる")
     if convos.busy_check(dept, talks.accounts, talks.ports)():   # 窓の状態は画面の字からの見立てなので、会話の一覧でも見る
         return "部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
-    return None
+    # 前に居るのが attach の画面でなければ（人が `claude --resume` で開いた会話など）、裏の会話を起動し直しても前の会話は残り、同じ会話が 2 つ動く
+    held = launch.held_by_other(pane, talks.ports.term)
+    return f"起動し直さなかった（{held}）" if held else None

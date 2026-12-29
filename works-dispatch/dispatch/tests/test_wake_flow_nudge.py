@@ -68,7 +68,7 @@ class WakeFlowNudge(FlowBase):
         self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
         # 持ち主に打たせず、窓にも打たずに、裏の会話を止めて attach で起動し直す（戻った会話の始まりの待ち受けが渡す。タスク番号 9dccfe）
         self.assertEqual((self.prompts(), self.stopped, self.attaches()), ([], ["d"], ["claude-a1 attach d"]))
-        self.assertIn("部署の裏の会話 d を止めて", out)
+        self.assertIn("部署の裏の会話 d を起動し直して", out)
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["why"], r["id"], r["status"]) for r in nudged],
                          [(unstick.STALLED, wakequeue.queued(self.inbox, self.dept_place())[0]["id"], "restarted")])
@@ -290,6 +290,16 @@ class WakeFlowNudge(FlowBase):
         self.assertEqual(rc, 1, out.getvalue())
         self.assertIn("company.name", out.getvalue())   # 欠けた属性の名前
         self.assertIn("a0", out.getvalue())
+
+    def test_nudge_does_not_restart_a_talk_opened_by_hand_in_front(self) -> None:
+        # 窓の前に居るのが attach の画面でなく、人が --resume で開いた会話なら、起動し直しても前の会話が残り、同じ会話が 2 つ動く
+        self.listening_department()
+        self.input_holds()
+        self.held_for("窓を確かめられない")
+        self.ports.term.front[self.window] = ["claude-a1", "--resume", "s-dept"]
+        self.nudge(1)
+        self.assertEqual(self.stopped, [])
+        self.assertEqual([r["status"] for r in self.logged("nudged")], ["failed"])
 
     def test_nudge_leaves_the_window_as_it_is_when_the_talk_cannot_be_restarted(self) -> None:
         # claude が起動し直すのを断れば、窓の画面には触らず、動かせなかったとログに残す

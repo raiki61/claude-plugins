@@ -276,7 +276,7 @@ class FakePorts(wiring.Ports):
             self.term.end_attach(words[2])
             return True, f"restarted {words[2]}"
         started = sum(1 for w in self.term.writes if w[0] == "run" and BG_START.match(w[2]))
-        job = words[words.index("--resume") + 1][:8] if "--resume" in words else f"bg{started - 1}"
+        job = words[words.index("--resume") + 1].strip("\"'")[:8] if "--resume" in words else f"bg{started - 1}"
         return True, f"backgrounded · {job} · x\n  claude attach {job}    open in this terminal"
 
     shells: StoppedShells | None = {"stopped": 0, "left": []}   # 止めた会話が残した裏の Bash を止めた結果（stop_shells。読めなければ None）

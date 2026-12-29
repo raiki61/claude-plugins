@@ -169,7 +169,8 @@ class _Talk:
         # 会話を止めた後に止める（先に止めると、終わった知らせで前の会話のターンが始まる）
         shells = ports.stop_shells(job)
         if self.pane and not launch.shell_back(self.pane, ports.term, ports.pause):
-            return f"前の会話 {job} は止めたが、窓 {self.pane} がシェルに戻らない（{launch.front_note(self.pane, ports.term)}）", shells
+            return (f"前の会話 {job} は止めたが、窓 {self.pane} がシェルに戻らない（{launch.front_note(self.pane, ports.term)}）。"
+                    f"会話の記録は残っているので、シェルに戻した窓で {self.way_back(False, None)} を打てば続きから戻る"), shells
         return None, shells
 
     def exit_held(self, idle: IdleWait | None = None) -> Refusal | None:
