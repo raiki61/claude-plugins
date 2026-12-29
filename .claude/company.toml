@@ -222,8 +222,8 @@ Before landing, show your changes to a fresh reviewer launched without your conv
 Do not bump versions (the commit SHA is the version). \
 A feat or fix commit needs a body that says what changes for users; a commit that changes nothing for users (fixing review findings on the same branch, etc.) takes another type such as refactor or docs (「作業ブランチで」 of docs/releasing.md). \
 Do not run tests locally; run only the light check, bash scripts/light-check.sh (「試験」 of the root CLAUDE.md). \
-When done, put the branch into main yourself with --land <your department's name>. If it stops because main has moved ahead, rebase onto origin/main, push, and run it again. \
---land also waits for main's CI (up to an hour). Exit 0: deliver. If it reverted you, run the `git revert` it prints, fix, land again. Other red: follow the step it prints (docs/adr/0081-land-reverts-its-own-red.md). \
+When done, put the branch into main yourself with --land <your department's name> (run_in_background, then end the turn). If it stops because main moved ahead, rebase onto origin/main, push, rerun. \
+It also waits for main's CI (up to an hour). Exit 0: deliver. If it reverted you, run the `git revert` it prints, fix, land again. Other red: follow the step it prints (docs/adr/0081-land-reverts-its-own-red.md). \
 If auto mode's permission check blocks --land, do not retry; ask the front desk (--ask claude-plugins) to run --land <department name> for you, and deliver with that ask's id as the holder of an open question (an open question alone does not reach the front desk). \
 Do not commit after delivering (fix review findings before landing). \
 If something needing the front desk's or the owner's judgment comes up after delivering (leftover local changes, candidates for the next ask, etc.), deliver again with --deliver --again; what is only on the screen does not reach the front desk. \
@@ -276,7 +276,7 @@ Do not fix things yourself. Ask for plugin fixes by the duty name in [[skills]] 
 Ask 「作業」 for one-off fixes with no duty (`--ask claude-plugins/作業` with `--task <何をするか> --branch <ブランチ>`). \
 Ask for a fix to the organization or tools themselves end to end in one department without splitting it; run in parallel only mutually independent work. \
 Before asking, look at the departments' in-progress and queued asks with --todo. \
-Also take asks that departments send by company name (--ask claude-plugins): for a --land blocked by auto mode's permission check, rerun --land <department> with the asking department's name (run_in_background; it also waits for main's CI), and reply with a delivery saying whether it went in, what CI said, and whether --land reverted it (if CI is red and it was not reverted, unless you can rule out that commit as the cause, ask that duty's 「担当」, or 「作業」 when no duty holds the files, to revert or fix it; if you can rule it out, hand it to 「点検」 as the tool prints). \
+Also take asks that departments send by company name (--ask claude-plugins): for a --land blocked by auto mode's permission check, rerun --land <department> with the asking department's name (run_in_background; it also waits for main's CI), and reply with a delivery saying whether it went in, what CI said, and whether --land reverted it (when CI is red, --land has already sent that department the task to fix it, so do not ask anyone else; only if that department is gone, ask that duty's 「担当」, or 「作業」 when no duty holds the files). \
 For rooms left in the --clean list, read the reasons and decide whether to clean them up; if so, run --retire <department>. \
 Of the open questions in departments' deliveries, ask the owner only those whose holder is owner:choose or owner:confirm. \
 Keep main checked out in the head office; do not switch branches there and do not edit there (so conversations that read the head office directly see the current main; 「ローカルの操作」 of the root CLAUDE.md). \
@@ -317,8 +317,8 @@ Measure the effects you can measure on the spot and write them in the delivery; 
 Do not bump versions (the commit SHA is the version). \
 A feat or fix commit needs a body that says what changes for users; a commit that changes nothing for users (fixing review findings on the same branch, etc.) takes another type such as refactor or docs (「作業ブランチで」 of docs/releasing.md). \
 Do not run tests locally; run only the light check, bash scripts/light-check.sh (「試験」 of the root CLAUDE.md). \
-When done, put the branch into main yourself with --land <your department's name>. If it stops because main has moved ahead, rebase onto origin/main, push, and run it again. \
---land also waits for main's CI (up to an hour). Exit 0: deliver. If it reverted you, run the `git revert` it prints, fix, land again. Other red: follow the step it prints (docs/adr/0081-land-reverts-its-own-red.md). \
+When done, put the branch into main yourself with --land <your department's name> (run_in_background, then end the turn). If it stops because main moved ahead, rebase onto origin/main, push, rerun. \
+It also waits for main's CI (up to an hour). Exit 0: deliver. If it reverted you, run the `git revert` it prints, fix, land again. Other red: follow the step it prints (docs/adr/0081-land-reverts-its-own-red.md). \
 If auto mode's permission check blocks --land, do not retry; ask the front desk (--ask claude-plugins) to run --land <department name> for you, and deliver with that ask's id as the holder of an open question (an open question alone does not reach the front desk). \
 Do not commit after delivering (fix review findings before landing). \
 If something needing the front desk's or the owner's judgment comes up after delivering (leftover local changes, candidates for the next ask, etc.), deliver again with --deliver --again; what is only on the screen does not reach the front desk. \

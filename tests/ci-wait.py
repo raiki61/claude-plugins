@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """main に入れた commit の CI（.github/workflows/test.yml）の決着を待ち、緑か赤かと、赤のときの次の手を出す。
 
-部署が --land で main に入れた後、結果報告の前に裏のコマンドで打つ（docs/adr/0080-deliver-after-main-ci-green.md）。試験は回さない
-（回すのは GitHub の側で、ここは結果を読むだけ）。
+--land が、部署のブランチを main に入れた後の検証として回す（会社の形の [land] の verify。docs/adr/0081-land-reverts-its-own-red.md）。--land の
+外で main の CI を見直すときだけ、手で打つ。試験は回さない（回すのは GitHub の側で、ここは結果を読むだけ）。
 
 使い方: python3 tests/ci-wait.py [<commit>]（省けば HEAD。origin/main に入っている commit だけを受ける）
 
@@ -206,7 +206,7 @@ def red_lines(sha: str, run: Run, older: Sequence[Run], runner: Runner) -> list[
     return lines + [
         "次の手（docs/adr/0080-deliver-after-main-ci-green.md の決定 3）:",
         "- 自分の commit が原因か、原因でないと言い切れない: 自分で直す。最初の手は自分の commit の git revert。commit のメッセージに run の番号 "
-        f"{run.id} を書いて --land で入れ、このコマンドを打ち直す。緑になったとき、同じ赤のタスクが点検に開いていれば（--todo で見る）、直した commit を --note <そのタスク番号> で知らせる",
+        f"{run.id} を書いて --land で入れ直す（入れた後の CI は --land が見る）。緑になったとき、同じ赤のタスクが点検に開いていれば（--todo で見る）、直した commit を --note <そのタスク番号> で知らせる",
         "- この部署が点検で、ほかの部署の commit が原因: 入れた部署がまだ結果報告していなければ（--todo で見る）、ターンを終え、その部署からの --note の知らせ（直した commit か、原因でないと言い切れる訳）で再開する。"
         "済んでいれば自分で直す",
         "- 自分の commit が原因でないと言い切れる: dispatch.py --call \"CI の見張り\" ci-watch を打って点検に渡す。知らせ済みと出たら、開いている"
