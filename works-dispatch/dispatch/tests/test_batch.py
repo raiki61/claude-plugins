@@ -19,7 +19,6 @@ from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import gitx
 import landgate
-import landorder
 import wake_handoff
 from nodes import batch, land, landqueue
 
@@ -270,7 +269,7 @@ class Bundle(LandCase):
         self.assertTrue(self.on_main("e.txt"))
         self.assertEqual(self.g_base("a"), git("--git-dir", self.w.remote, "rev-parse", "refs/heads/main"))
 
-    def test_land_order_and_dry_run_show_the_next_batch(self) -> None:
+    def test_dry_run_shows_the_next_batch(self) -> None:
         for n in ("a", "b", "c"):
             self.work(n)
         os.makedirs(self.queue, exist_ok=True)
@@ -278,21 +277,6 @@ class Bundle(LandCase):
         open(os.path.join(self.queue, head), "w").close()
         write(os.path.join(self.queue, head + landqueue.WHO), "z\nfeat/z\n")
         self.wait("b", "c")
-        # 見込みの決め方は Select.test_upcoming_estimates_the_next_batch_from_names_and_marks が表で見る。ここは、rows が upcoming の
-        # 答えをどの札の行に結ぶかを見る: 束の上限 1（印を付けない）の行と比べ、先頭で進む札 z には何も足さず、次の束の札 b・c にだけ
-        # 印を足し、束ね役 b と乗る c とで印が違う
-        now = time.time()
-        plain = landorder.rows(landorder.Line(self.queue, "main"), self.w.source, gitx, now=now)
-        lines = landorder.rows(landorder.Line(self.queue, "main", 3), self.w.source, gitx, now=now)
-        self.assertEqual(len(lines), 3)
-        self.assertEqual(lines[0], plain[0])
-        self.assertIn("feat/z", lines[0])
-        marks = []
-        for i, branch in ((1, "feat/b"), (2, "feat/c")):
-            self.assertIn(branch, lines[i])
-            self.assertTrue(lines[i].startswith(plain[i] + "、"), (lines[i], plain[i]))
-            marks.append(lines[i][len(plain[i]) + 1:])
-        self.assertNotEqual(marks[0], marks[1])
         code, out = self.land(self.w, self.ports, name="a", dry_run=True)
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"z[^\n]*b・c")   # 先頭で進む札 z と、上限 3 本で見積もった次の束 b・c を名指す

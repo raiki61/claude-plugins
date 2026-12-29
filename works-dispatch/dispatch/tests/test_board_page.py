@@ -76,8 +76,7 @@ class Page(unittest.TestCase):
         self.G = {k: f"g-{n:06x}" for n, k in enumerate(["far", "soon", "over", "child", "ai"], 0xd00001)}
         g = self.G
         self.rows: list[LogRow] = [
-            goal(g["far"], 1, title="遠い期限の目標", source="owner", order=1, due=self.due["far"], momentum="at_risk",
-                 momentum_note="案が未決のまま 3 日"),
+            goal(g["far"], 1, title="遠い期限の目標", source="owner", order=1, due=self.due["far"]),
             goal(g["soon"], 2, title="近い期限の目標", source="owner", order=2, due=self.due["soon"]),
             goal(g["over"], 3, title="過ぎた期限の目標", source="owner", order=3, due=self.due["over"]),
             goal(g["child"], 4, title="子の目標の題", source="owner", parent=g["far"]),
@@ -193,9 +192,9 @@ class Page(unittest.TestCase):
         got = browse(self.data, storage={"works-dispatch-board:view": "nope"})
         self.assertEqual((got["body"]["view"], got["body"]["owner"]), ("turn", "all"))   # 知らない値は捨てる
 
-    def test_goal_rows_show_status_momentum_due_and_the_latest_update_and_the_tree(self) -> None:
+    def test_goal_rows_show_status_due_and_the_latest_update_and_the_tree(self) -> None:
         _, text = last_render(browse(self.data))
-        for word in ("遠い期限の目標", "要注意", "案が未決のまま 3 日", "手土産の案を 2 つに絞った",
+        for word in ("遠い期限の目標", "手土産の案を 2 つに絞った",
                      "子の目標の題", "作業中のタスク", "子のタスク", "入力待ちのタスク"):
             self.assertIn(word, text)
         self.assertLess(text.rfind("遠い期限の目標"), text.rfind("子の目標の題"))   # 木: 目標の下に子の目標

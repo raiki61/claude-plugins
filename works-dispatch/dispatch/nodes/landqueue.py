@@ -9,10 +9,7 @@ works-dispatch の外のツール（my_notes の collect など）は、--queue-
   掛けて、終わるまで持つ。持つ処理が落ちれば OS が外す。
 - 札は名の小さい順に並べる。ロックの外れた札は、持ち主の処理が落ちた物として消す。ただし作ってから GRACE 秒の札は、まだロックを
   掛ける前のこともあるので消さずに並べておく。
-- 申し出た処理が名乗れば（--land は部署の名前とブランチ）、札の横に `<札の名>.who` を置く。判断役が置き場の `order`（ORDER）に
-  部署の名前かブランチを 1 行に 1 つ書けば、名乗りが当たる札をその順で前に出し、残りの札は名の順でその後に並べる（--land-order。
-  docs/land.md）。order が無ければ名の順のまま。名乗らない札（my_notes の collect など）は order に当たらない。
-  名乗った処理が列を抜けるとき、order から自分の名前とブランチの行を消す（同じ名前で後に申し出た処理を、前の指定で前に出さない）。
+- 申し出た処理が名乗れば（--land は部署の名前とブランチ）、札の横に `<札の名>.who` を置く（束ね役が、束に乗せる部署を引くのに使う）。
 - 先頭の生きた札になったら、lock のファイルに排他のロックを（ロックが空くのを待たずに）掛けてみて、取れたら進む。取れなければ
   POLL 秒おいて、札の並びから見直す。2 本が同時に進まないことは lock が保つ。
   終われば、ロックを外して札を消す。
@@ -47,7 +44,6 @@ if typing.TYPE_CHECKING:
 
 POLL = 1.0
 GRACE = 10
-ORDER = "order"   # 判断役が書く、入れる順（部署の名前かブランチを 1 行に 1 つ）
 WHO = ".who"      # 札の横の名乗り（1 行目が部署の名前、2 行目がブランチ）
 RIDER = ".rider"  # 札の横の、束ね役が書く「束に乗せた」印（中身は束ね役の部署の名前）
 SUSPECTS = "suspects"   # 疑いの印（1 行に 1 つ、ブランチと赤だった時の先頭の commit）
@@ -84,28 +80,8 @@ def who(queue: StrPath, name: str) -> tuple[str, str] | None:
     return (lines + ["", ""])[0], (lines + ["", ""])[1]
 
 
-def order(queue: StrPath) -> list[str]:
-    """判断役が書いた入れる順（部署の名前かブランチの並び）。無ければ空。# で始まる行と空の行は飛ばす。"""
-    try:
-        text = (Path(queue) / ORDER).read_text(encoding="utf-8")
-    except OSError:
-        return []
-    return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-
-
-def _ranked(queue: StrPath, names: list[str]) -> list[str]:
-    want = order(queue)
-    if not want:
-        return names
-
-    def rank(name: str) -> int:
-        hits = [want.index(x) for x in (who(queue, name) or ()) if x in want]
-        return min(hits) if hits else len(want)
-    return sorted(names, key=lambda n: (rank(n), n))
-
-
 def alive(queue: StrPath) -> list[str]:
-    """生きた札の名を入れる順（判断役の order、無ければ名の順）に返し、ロックの外れた札は消す。"""
+    """生きた札の名を入れる順（名の順＝申し出た順）に返し、ロックの外れた札は消す。"""
     out = []
     for ticket in sorted(Path(queue).glob("*.ticket")):
         try:
@@ -121,7 +97,7 @@ def alive(queue: StrPath) -> list[str]:
                     gone.unlink()
         else:
             out.append(ticket.name)
-    return _ranked(queue, out)
+    return out
 
 
 def _new_ticket(queue: Path) -> tuple[typing.IO[bytes], Path]:
@@ -148,7 +124,7 @@ class Waiting:
 @contextlib.contextmanager
 def turn(queue: StrPath, say: Callable[[str], object] = print, sleep: Callable[[float], object] = time.sleep, name: tuple[str, str | None] | None = None, what: str = "メインブランチへ入れる列") -> Iterator[str]:
     """列 queue（フォルダ）に入り、自分の番が来たら札の名を渡して戻る。抜けると次の処理に順番を渡す。
-    name は名乗り（部署の名前, ブランチ）で、判断役の order が順を決めるのに使う。what は待つ間の行に出す列の呼び名。"""
+    name は名乗り（部署の名前, ブランチ）で、束ね役が束に乗せる部署を引くのに使う。what は待つ間の行に出す列の呼び名。"""
     queue = Path(queue)
     queue.mkdir(parents=True, exist_ok=True)
     mine, ticket = _new_ticket(queue)
@@ -170,10 +146,10 @@ def turn(queue: StrPath, say: Callable[[str], object] = print, sleep: Callable[[
         finally:
             _unlock(mine)
             mine.close()
-            _drop_ticket(queue, ticket, name, say)
+            _drop_ticket(ticket, say)
 
 
-def _drop_ticket(queue: Path, ticket: Path, name: tuple[str, str | None] | None, say: Callable[[str], object]) -> None:
+def _drop_ticket(ticket: Path, say: Callable[[str], object]) -> None:
     """列を抜けた処理の札と、その名乗り・束の印を消す。束に乗ったまま抜けたなら知らせる。"""
     rider = ticket.with_name(ticket.name + RIDER)
     try:
@@ -186,19 +162,6 @@ def _drop_ticket(queue: Path, ticket: Path, name: tuple[str, str | None] | None,
     for gone in (ticket, ticket.with_name(ticket.name + WHO), rider):
         with contextlib.suppress(OSError):
             gone.unlink()
-    if name:
-        with contextlib.suppress(OSError):
-            _forget(queue, name)
-
-
-def _forget(queue: Path, name: tuple[str, str | None]) -> None:
-    """列を抜けた処理の名乗り（部署の名前・ブランチ）に当たる行を order から消す（同じ名前で後に申し出た処理を、前の指定で前に出さない）。"""
-    path = queue / ORDER
-    lines = path.read_text(encoding="utf-8").splitlines()
-    kept = [line for line in lines if line.strip() not in {x for x in name if x}]
-    if kept == lines:
-        return
-    filex.replace(str(path), "".join(line + "\n" for line in kept))
 
 
 def _wait(queue: Path, name: str, gate: typing.IO[bytes], waiting: Waiting) -> None:

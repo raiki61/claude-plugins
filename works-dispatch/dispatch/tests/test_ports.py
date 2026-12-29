@@ -452,22 +452,6 @@ class Gh(unittest.TestCase):
         with self.assertRaises(ghx.GhError):
             ghx.pr_for_branch("o/r", "x", runner=Fake((1, "", "HTTP 502")))
 
-    def test_issue_branches_reads_the_linked_branches_as_json(self) -> None:
-        def answer(*names: str | None) -> str:
-            nodes = [{"ref": {"name": n} if n else None} for n in names]
-            return json.dumps({"data": {"repository": {"issue": {"linkedBranches": {"nodes": nodes}}}}})
-        f = Fake((0, answer("12-fix-login", None, "more"), ""))   # 消えたブランチ（ref が null）は並べない
-        self.assertEqual(ghx.issue_branches("o/r", 12, runner=f), ["12-fix-login", "more"])
-        argv = f.calls[0][0]
-        self.assertEqual(argv[:3], ["gh", "api", "graphql"])
-        self.assertIn("owner=o", argv)
-        self.assertIn("name=r", argv)
-        self.assertIn("number=12", argv)
-        self.assertEqual(ghx.issue_branches("o/r", 12, runner=Fake((0, answer(), ""))), [])
-        for broken in ("", "BRANCH  URL\nx  u\n", json.dumps({"data": {"repository": {"issue": None}}})):
-            with self.assertRaises(ghx.GhError):   # 人向けの表や、issue の無い答えを空として読まない
-                ghx.issue_branches("o/r", 12, runner=Fake((0, broken, "")))
-
     def test_pr_activity_passes_the_owner_and_the_name_as_strings(self) -> None:
         # -F は値の形を読む（2048 は数、true は真偽）ので、GraphQL の String! に渡す owner・name は -f で渡す
         f = Fake((0, json.dumps({"data": {"repository": {"pullRequest": {}}}}), ""))
@@ -477,24 +461,6 @@ class Gh(unittest.TestCase):
         self.assertEqual(argv[argv.index("owner=someone") - 1], "-f")
         self.assertEqual(argv[argv.index("name=2048") - 1], "-f")
         self.assertEqual(argv[argv.index("number=5") - 1], "-F")
-
-    def test_issue_develop_makes_the_branch_from_the_base_with_the_given_env(self) -> None:
-        f = Fake((0, "github.com/o/r/tree/12-fix-login\n", ""))
-        ghx.issue_develop("o/r", 12, "main", runner=f, env={"GH_TOKEN": "t"})
-        self.assertEqual(f.calls[0], (["gh", "issue", "develop", "12", "--repo", "o/r", "--base", "main"], {"GH_TOKEN": "t"}))
-        with self.assertRaises(ghx.GhError):
-            ghx.issue_develop("o/r", 12, "main", runner=Fake((1, "", "not permitted")))
-
-    def test_issue_info_keeps_only_closing_prs_of_this_repo(self) -> None:
-        # 2026-10-15 に gh 2.102.0 で cli/cli の issue を読んだ closedByPullRequestsReferences の形
-
-        def ref(n: int, owner: str, name: str) -> dict[str, object]:
-            return {"id": "PR_x", "number": n, "url": f"u{n}",
-                    "repository": {"id": "R", "name": name, "owner": {"id": "O", "login": owner}}}
-        f = Fake(ok({"number": 12, "title": "直す", "url": "i12", "state": "OPEN",
-                     "closedByPullRequestsReferences": [ref(3, "o", "r"), ref(4, "x", "r")]}))
-        self.assertEqual(ghx.issue_info("o/r", 12, runner=f),
-                         {"number": 12, "title": "直す", "url": "i12", "state": "OPEN", "prs": [3]})
 
     def test_can_read(self) -> None:
         self.assertTrue(ghx.can_read("o/r", runner=Fake((0, '{"name": "r"}', ""))))

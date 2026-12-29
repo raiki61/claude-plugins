@@ -135,7 +135,6 @@ def _land(request: Request, outer: landgate.Outer, hold: landqueue.Hold) -> int:
         run, head = _aim(request, outer, hold, opened)
         if run.shape.rules["mode"] == "pr":
             return _carry_out(run, decide(run.shape.rules, Tips(head)))
-        # 名乗れば、判断役の --land-order が順を決められる
         if run.shape.rules["queue"] and not _line_up(run):
             return 1
         base = land.main_tip(run.dept.source, run.shape.main, outer.ports.git)

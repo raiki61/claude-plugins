@@ -471,7 +471,7 @@ class LimitHook(FlowWorld):
         self.assertEqual(given(limit_hook.plan({"cwd": self.src, "session_id": SessionId("s-desk"), "error": "rate_limit"}))[0][3], "src/窓口")
 
     def test_a_pr_department_moves_on_a_rate_limit_without_an_ask(self) -> None:
-        # dispatch が開いた PR・issue の部署（役 PR）はタスクを受けないが、使用上限で止まれば移す（タスク 957fdb の足し
+        # dispatch が開いた PR の部署（役 PR）はタスクを受けないが、使用上限で止まれば移す（タスク 957fdb の足し
         # 44439f: 週の上限で止まった PR の会話が、ほかのアカウントへ移らずに止まったまま残った）
         base: Payload = {"cwd": self.place, "session_id": SessionId("s-dept"), "error": "rate_limit"}
         self.assertIsNone(limit_hook.plan(base))

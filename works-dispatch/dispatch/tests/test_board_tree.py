@@ -71,7 +71,7 @@ class Goals(unittest.TestCase):
     def test_owner_goals_are_ordered_and_carry_the_latest_update(self) -> None:
         X, Y, Z, W, P, Q, R = (f"g-{n:06x}" for n in range(0xa00001, 0xa00008))
         rows: list[LogRow] = [goal(W, 0.5, title="w", source="owner"),
-                goal(X, 1, title="x", source="owner", order=2, momentum="at_risk", momentum_note="案が未決のまま 3 日"),
+                goal(X, 1, title="x", source="owner", order=2),
                 goal(Y, 2, title="y", source="owner", order=1),
                 goal(Z, 3, title="z", source="owner", due="2026-12-03"),
                 goal(P, 4, title="p", source="owner", status="paused"),
@@ -83,8 +83,7 @@ class Goals(unittest.TestCase):
         got = run(rows)
         self.assertEqual(ids(got["goals"]), [Y, X, Z, W, P])   # order → due → 立てた順。閉じた物と AI の物は出さない
         x = goal_in(got["goals"], X)
-        self.assertEqual((given(x)["title"], given(x)["status"], given(x)["momentum"], given(x)["momentum_note"], given(x)["source"]),
-                         ("x", "active", "at_risk", "案が未決のまま 3 日", "owner"))
+        self.assertEqual((given(x)["title"], given(x)["status"], given(x)["source"]), ("x", "active", "owner"))
         self.assertEqual(given(given(x)["latest_update"])["summary"], "二つ目")
         self.assertIsNone(given(goal_in(got["goals"], Y))["latest_update"])
         self.assertEqual((got["tracking"]["count"], ids(got["tracking"]["goals"])), (1, [R]))

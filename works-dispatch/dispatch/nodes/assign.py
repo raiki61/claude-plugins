@@ -12,7 +12,7 @@
    - まだ測っていなければ、1 つのアカウントに寄せず、選べるアカウントに 1 件ずつ順に配る（入れすぎない側に倒す）。
    - どのアカウントにも入らない PR は no_account。
 3. どれにも当たらなければ assigned で、アカウントを付ける。
-各行には、そのブランチの場所（まだ無ければ None）と、PR か issue か（kind）を付ける。並びは prs の順のまま。
+各行には、そのブランチの場所（まだ無ければ None）を付ける。並びは prs の順のまま。
 
 使い方: python3 nodes/assign.py --prs <JSON> --sessions <JSON> --accounts <JSON> [--places <JSON>] [--config <パス>] [--repo OWNER/NAME] [--out <パス>]
 """
@@ -88,13 +88,13 @@ def _spread(pool: Pool, n: int) -> list[Row | None]:
 
 def plan(repo: config.Repo, prs: Iterable[PlanItem[Number]], opened: Opened, pool: Pool, places: Mapping[str, str] | None = None) -> list[Planned[Number]]:
     """opened は開いている会話（Opened）、pool は振り先（Pool）。
-    places は {ブランチ: そのブランチの場所のパス}。prs の 1 件の kind（pr・issue。無ければ pr）と fork（fork の PR か）は、そのまま行に写す。"""
+    places は {ブランチ: そのブランチの場所のパス}。prs の 1 件の fork（fork の PR か）は、そのまま行に写す。"""
     places = places or {}
     rows: list[Planned[Number]] = []
     for p in prs:
         head = p.get("head")
         path = places.get(head) if head else None
-        row: Planned[Number] = {"number": p["number"], "kind": p.get("kind", "pr"), "title": p["title"], "head": head,
+        row: Planned[Number] = {"number": p["number"], "title": p["title"], "head": head,
                "url": p.get("url"), "fork": bool(p.get("fork")), "outcome": "assigned", "account": None, "path": path}
         if (repo.repo, head) in opened.keys or (path and any(filex.inside(c, path) for c in opened.cwds if c)):
             row["outcome"] = "already_open"

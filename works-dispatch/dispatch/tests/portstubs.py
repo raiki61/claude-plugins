@@ -141,12 +141,6 @@ class GhStub(porttypes.Gh):
     def env_for(self, user: str, base_env: Mapping[str, str]) -> dict[str, str]:
         unanswered("gh.env_for")
 
-    def issue_branches(self, repo: str, number: int, *, env: Mapping[str, str] | None = None) -> list[str]:
-        unanswered("gh.issue_branches")
-
-    def issue_develop(self, repo: str, number: int, base: str, *, env: Mapping[str, str] | None = None) -> None:
-        unanswered("gh.issue_develop")
-
     def login(self, *, env: Mapping[str, str] | None = None) -> str:
         unanswered("gh.login")
 
@@ -426,12 +420,6 @@ class BarePorts(wiring.Ports):
 
     def pr_for_branch(self, repo: config.Repo, branch: str) -> porttypes.BranchPr | None:
         unanswered("ports.pr_for_branch")
-
-    def issue_info(self, repo: config.Repo, number: int) -> porttypes.IssueInfo:
-        unanswered("ports.issue_info")
-
-    def issue_branches(self, repo: config.Repo, number: int) -> list[str]:
-        unanswered("ports.issue_branches")
 
     def activity(self, repo: config.Repo, number: int) -> porttypes.PrActivity:
         unanswered("ports.activity")

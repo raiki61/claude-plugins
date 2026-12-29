@@ -78,7 +78,7 @@ def tell(name: str, text: str, config_path: str | None, ports: Ports, cwd: str) 
     import io
     import says   # says は askflow を読み、askflow は入口の層で landplace より重いので、要るときだけ読む
     out = io.StringIO()
-    a = argparse.Namespace(say=name, text=text, brief=None, from_name="--land", from_account=None, dry_run=False, config=config_path)
+    a = argparse.Namespace(say=name, text=text, brief=None, from_name="--land", dry_run=False, config=config_path)
     with contextlib.redirect_stdout(out):
         code = says.say(a, ports, cwd)
     return code, out.getvalue().strip()

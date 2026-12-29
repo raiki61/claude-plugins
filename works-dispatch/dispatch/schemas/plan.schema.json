@@ -17,7 +17,6 @@
         "type": "object",
         "required": [
           "number",
-          "kind",
           "title",
           "head",
           "url",
@@ -29,13 +28,6 @@
         "properties": {
           "number": {
             "type": "integer"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "pr",
-              "issue"
-            ]
           },
           "title": {
             "type": "string"

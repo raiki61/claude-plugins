@@ -2,9 +2,8 @@
 """report ノード: 報告の行を作る純粋な関数（設計書のセクション 2 の 8）。外には書かない。
 
 頭に注記（使用率の控えが無いアカウントなど）、続けて 1 件 1 行: `#<番号> <タイトル>  <ブランチ>  <アカウント>  <結末>`。
-issue から始めたもの（kind が issue）は `issue #<番号> …` で始める。まだブランチが無ければブランチのフィールドは `-`。
 結末の語は sent・refreshed・blocked・stalled・already_open・no_news・busy・dirty・unpushed・department・not_department・unread_news・
-close_failed・no_account・provision_failed・branch_busy・pane_busy・launch_failed・send_failed・issue_closed・open_only・typing と、--open-only の
+close_failed・no_account・provision_failed・branch_busy・pane_busy・launch_failed・send_failed・open_only・typing と、--open-only の
 opened（作業場と会話を開いただけで、/catchup は送っていない）と、--dry-run の create（作業場を作る）・reuse（使い直す）・refresh（送り直す）・
 type_in（--then のコマンドを、開いている会話に立て直さずに打つ）。--then の回の sent は、頼まれたコマンドを全部打った印（開いていた会話には
 /catchup を打たない。打たないと頼まれた物なので、届かなかった物に数えない）。
@@ -43,7 +42,7 @@ DELIVERED: tuple[OpenWord, ...] = ("sent", "refreshed", "create", "reuse", "refr
 UNASKED: tuple[OpenWord, ...] = ("opened",)   # --open-only で開いただけ。/catchup を打たないと頼まれたので、届かなかった物に数えない
 AT_TOP = "訳は上の注記"
 WHY: dict[OpenWord, str] = {
-    "already_open": "同じブランチの会話がもう開いている。PR の作業場の外（代表の clone や別の場所）の会話と、--issue で開いた作業場の会話は終えない",
+    "already_open": "同じブランチの会話がもう開いている。PR の作業場の外（代表の clone や別の場所）の会話は終えない",
     "no_news": "前に /catchup を送った後に、相手の新しい返事（コメント・レビュー・commit）も head の変化も無い。打ち直すなら --pr <番号> で名指す",
     "busy": "作業場の会話が作業中か、確認の画面で答えを待っている。終えず、--then のコマンドも打たない",
     "dirty": "作業場に未コミットの変更か、git に足していないファイルが在る。会話を終えない",
@@ -60,7 +59,6 @@ WHY: dict[OpenWord, str] = {
     "blocked": "会話が確認の画面（フォルダの信頼・ログイン・許可など）で止まっている。画面で答えれば進む",
     "stalled": "会話に /catchup（か --then のコマンド）を打ったが、動き出さなかった",
     "send_failed": f"会話に /catchup か 2 ターン目の文か --then のコマンドを送れなかった（途中で窓が閉じた・{term.NAME} が落ちたなど）",
-    "issue_closed": "issue が閉じているので、ブランチを作らない",
     "typing": "会話の入力フィールドに打ちかけの字が在るか、入力フィールドが見えないので、--then のコマンドを打たなかった（字を消さない）",
     "open_only": "--open-only で開いた会話（持ち主が会話で手で打つ前提）なので、送り直さない。打ち直すなら --pr <番号> で名指す",
 }
@@ -71,10 +69,9 @@ def lines(plan: Sequence[PlanRow], results: Mapping[int, OpenWord], notes: list[
     if not plan:
         return out + [NONE]
     for r in plan:
-        head = "issue " if r.get("kind") == "issue" else ""
         account = r.get("account")
         who = (account.get("name") if account else None) or "-"
-        out.append(f"{head}#{r['number']} {r['title']}  {r.get('head') or '-'}  {who}  {results.get(r['number'], r['outcome'])}")
+        out.append(f"#{r['number']} {r['title']}  {r.get('head') or '-'}  {who}  {results.get(r['number'], r['outcome'])}")
     return out + skipped(plan, results)
 
 
@@ -85,8 +82,7 @@ def skipped(plan: Sequence[PlanRow], results: Mapping[int, OpenWord]) -> list[st
         word = results.get(r["number"], r["outcome"])
         if word in DELIVERED or word in UNASKED or word == "assigned":
             continue
-        head = "issue " if r.get("kind") == "issue" else ""
-        rows.append(f"- {head}#{r['number']}: {WHY.get(word, AT_TOP)}（{word}）")
+        rows.append(f"- #{r['number']}: {WHY.get(word, AT_TOP)}（{word}）")
     return [SKIPPED] + rows if rows else []
 
 

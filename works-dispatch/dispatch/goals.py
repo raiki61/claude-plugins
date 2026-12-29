@@ -45,7 +45,6 @@ if typing.TYPE_CHECKING:
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CLEAR = "-"   # --goal-set で値を消す字
 STATUS_WORDS = {G.ACTIVE: "進行中", G.PAUSED: "一時停止", G.COMPLETED: "達成", G.RETIRED: "中止"}
-MOMENTUM_WORDS = {"on_track": "順調", "at_risk": "危うい", "behind": "遅れ"}
 
 
 def date_of(text: str | None) -> str | typing.Literal[False]:
@@ -120,10 +119,10 @@ def _clearable(value: str | None) -> tuple[bool, str]:
 
 
 def _fields(a: argparse.Namespace, goals: Mapping[str, Goal], me: str | None = None) -> LogRow | Refused:
-    """--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note・--done-when から、行に書くフィールド。
+    """--title・--text・--on・--order・--under・--goal-status・--goal-source・--done-when から、行に書くフィールド。
     me は直す目標（--goal-set）。誤りなら、その文。"""
     row: LogRow = {}
-    for step in (_title_text_on_order, _status_source, _momentum_done_when):
+    for step in (_title_text_on_order, _status_source, _done_when):
         stop = step(a, row)
         if stop:
             return stop
@@ -188,17 +187,8 @@ def _status_source(a: argparse.Namespace, row: LogRow) -> Refused | None:
     return None
 
 
-def _momentum_done_when(a: argparse.Namespace, row: LogRow) -> Refused | None:
-    """--momentum・--momentum-note・--done-when を row に書く。誤りなら、その文。"""
-    if a.momentum is not None:
-        gone, text = _clearable(a.momentum)
-        known = next((m for m in G.MOMENTUM if m == text), None)
-        if not gone and known is None:
-            return Refused(f"止めた: --momentum は {'・'.join(G.MOMENTUM)} のどれか（消すなら -）")
-        row["momentum"] = known
-    if a.momentum_note is not None:
-        gone, text = _clearable(a.momentum_note)
-        row["momentum_note"] = None if gone or not text else " ".join(text.split())
+def _done_when(a: argparse.Namespace, row: LogRow) -> Refused | None:
+    """--done-when を row に書く。誤りなら、その文。"""
     if getattr(a, "done_when", None) is not None:
         gone, text = _clearable(a.done_when)
         if "\n" in text:
@@ -288,8 +278,7 @@ def change(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     if fields is None:
         return 2
     if not fields:
-        print("止めた: 直すフィールドが無い（--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note・"
-              "--done-when）")
+        print("止めた: 直すフィールドが無い（--title・--text・--on・--order・--under・--goal-status・--goal-source・--done-when）")
         return 2
     g = goals[gid]
     why = None if a.by_owner else _owner_only(g, fields)
@@ -384,7 +373,6 @@ def link(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
 
 def _line(g: Goal) -> str:
     bits = [STATUS_WORDS[g["status"]], f"期限 {g['due']}" if g["due"] else "",
-            MOMENTUM_WORDS[g["momentum"]] + (f"（{g['momentum_note']}）" if g["momentum_note"] else "") if g["momentum"] else "",
             "持ち主" if g["source"] == G.OWNER else "AI"]
     return "  ".join(b for b in bits if b)
 

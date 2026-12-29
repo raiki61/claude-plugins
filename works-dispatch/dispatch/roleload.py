@@ -72,10 +72,10 @@ def _tools(r: _Table, where: str, problems: list[str]) -> list[Tool]:
     return out
 
 
-# 組み込みの役「PR」の本文（dispatch が開く PR・issue の部署の会話に、フックが足す。AI だけが読むので英語）
+# 組み込みの役「PR」の本文（dispatch が開く PR の部署の会話に、フックが足す。AI だけが読むので英語）
 # terms: english-begin
 PR_INSTRUCTIONS = (
-    "This department holds one pull request or issue that dispatch opened; the department name is #<number> and the worktree is "
+    "This department holds one pull request that dispatch opened; the department name is #<number> and the worktree is "
     "its head branch. Its work comes from the catchup command and the follow-up turn dispatch typed, and from what the owner says "
     "here. It has no ask, so do not run dispatch.py --deliver, --land or --done. dispatch closes its window when the pull request "
     "leaves the owner's queue and folds the department when the pull request is closed or merged. Before you mark the pull request "

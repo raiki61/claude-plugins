@@ -99,8 +99,6 @@ export interface GoalEntry {
   done_when: string | null;
   source: "owner" | "ai";
   status: "active" | "paused" | "retired" | "completed";
-  momentum: ("on_track" | "at_risk" | "behind") | null;
-  momentum_note: string | null;
   due: string | null;
   order: number | null;
   created: number;
@@ -155,8 +153,6 @@ export interface PromoteEntry {
   done_when: string | null;
   source: "owner" | "ai";
   status: "active" | "paused" | "retired" | "completed";
-  momentum: ("on_track" | "at_risk" | "behind") | null;
-  momentum_note: string | null;
   due: string | null;
   order: number | null;
   created: number;

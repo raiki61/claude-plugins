@@ -12,7 +12,6 @@ import convos
 import deliver_close
 import deliver_target
 import deptattrs
-import inboxio
 import posts
 import roster
 import wakemark
@@ -32,7 +31,6 @@ if typing.TYPE_CHECKING:
 _HEARD = "heard"     # 依頼元の待ち受けが居る（かターンの終わりに張り直す）: ログの知らせを待ち受けが渡す
 _LEFT = "left"       # 依頼元の会話が終わったか、待ち受けの張られない会話: 依頼元の名前に宛てた知らせをログに置いておく
 _ROUTED = "routed"   # 依頼元の会話は生きているが待ち受けが居ない: --say と同じ道（posts.asker_route）で渡す
-_OUTSIDE = "outside"   # 会話を持たない外の依頼元: 知らせを置かない
 _LOST = "lost"       # 依頼元の名前が無く、知らせの宛先を作れない
 
 
@@ -57,7 +55,7 @@ class Reach:
 
     def plan(self) -> str | None:
         """--dry-run に出す、届け方の見立て。"""
-        if self.way in (_HEARD, _OUTSIDE):
+        if self.way == _HEARD:
             return self.how
         if self.way == _ROUTED:
             assert self.route is not None   # _live が、道の先と一緒に選ぶ
@@ -66,8 +64,6 @@ class Reach:
 
     def tell(self, ask_id: AskId | None, path: str, line: str, ports: Ports, notes: list[str]) -> tuple[DeliverStatus, str | None]:
         """受信箱に置いた要約 path を、会話に渡す 1 行 line で依頼元に知らせる。(ログの status, detail)。"""
-        if self.way == _OUTSIDE:
-            return deliver_close.OUTSIDE, self.how
         if self.way == _ROUTED:
             assert self.route is not None   # _live が、道の先と一緒に選ぶ
             return "sent", posts.post_to_asker(self.route, wake.Letter(ask_id, path, line), self.pane,
@@ -85,12 +81,6 @@ def find(config_path: str | None, ports: Ports, attrs: deptattrs.Attrs, inbox: I
     """依頼元（attrs の boss 一式。受信箱は inbox）への届け方 Reach を決める: 依頼元の待ち受けが居れば待ち受けに、居なければ会話の一覧と
     窓から決める（_survey）。決められなければ訳を出して None。一覧を読んで分かった注記は notes に足す。"""
     boss = attrs.boss
-    if inboxio.is_outside(boss):   # 会話も待ち受けも探さず、知らせも置かない。依頼元が台帳を読みに来る（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
-        if not inbox:
-            print("\n".join(notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無い）"]))
-            return None
-        return Reach(inbox, _OUTSIDE, how=f"依頼元 {boss} は {chat.NAME} の会話を持たない外の依頼元なので、知らせを置かず、台帳の結果報告の行で返す"
-                                          f"（依頼元は --todo {attrs.ask or '<タスク番号>'} --json か API で読む）")
     to, heard = convos.listener(inbox, inbox and convos.inbox_company(inbox, config.folder_of(config_path), ports.git), boss)
     if not heard and inbox and attrs.boss_session:
         # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く

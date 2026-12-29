@@ -71,7 +71,7 @@ class Candidates(unittest.TestCase):
     # 残す訳と、その訳を立てるローカルの条件。並びは訳の強さの順（2 つ重なれば前の訳が出る）。PR の状態の 3 つは 1 つの PR の答えなので重ならない
     KEEP: tuple[tuple[str, _Cond], ...] = (("no_branch", {"branch": None}),                         # ブランチに乗っていない（detached）
             ("pr_state_unknown", {"prs": {"a": "unknown"}}),         # PR の状態を GitHub から読めない
-            ("no_pr", {"prs": {}}),                                  # issue から始めて PR をまだ作っていない
+            ("no_pr", {"prs": {}}),                                  # PR をまだ作っていない
             ("pr_open", {"prs": {"a": "OPEN"}}),                     # PR が開いている
             ("session", {"open_cwds": ["/w/a/backend"]}),            # 中のフォルダで会話が動いている
             ("dirty", {"dirty": ["/w/a"]}),                          # 未コミットの変更

@@ -9,7 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
-    from taskcore.ids import PaneId, SessionId
+    from taskcore.ids import AskId, PaneId, SessionId
     from porttypes import PromptEnd
     from typing_extensions import ReadOnly
 
@@ -37,7 +37,7 @@ class BranchRow(typing.TypedDict):
 
 
 class PlaceRow(BranchRow):
-    """PR か issue の場所を用意する（provision.prepare）ときに読む、割り振りの行のフィールド。sent_head は前に送った時の head。"""
+    """PR の場所を用意する（provision.prepare）ときに読む、割り振りの行のフィールド。sent_head は前に送った時の head。"""
 
     number: int
     sent_head: typing.NotRequired[str | None]
@@ -169,3 +169,12 @@ class AgentRemoved(typing.TypedDict):
     removed: bool
     branch_deleted: bool
     detail: str | None
+
+
+class ClaimStamp(typing.TypedDict):
+    """部署の属性 company.claim の値（JSON）。部署が取ったタスク・取り手の名前・fence・期限（taskclaim.py が書いて読む）。"""
+
+    ask: AskId
+    claimant: str
+    fence: int
+    until: float

@@ -216,7 +216,7 @@ def fold_pr_departments(rnd: Round, places: Iterable[Place], names: Mapping[str,
     """PR が閉じた・マージされた PR の部署（places。PR の部署の場所のうちブランチを開いている物、names は {ブランチ: 部署の名前}）を、
     --retire と同じ手（retire.retire）で畳む。会話が作業中か回答待ち・順番待ち・未コミットの変更・ローカルにしか無い commit
     （catchup_busy.busy）・窓の入力フィールドの打ちかけの字・同じ場所の部署のほかの会話の在る部署は残して名指す。
-    PR の無いブランチ（PR を出す前の issue の部署）と開いている PR の部署は触らない。返すのは報告の行。"""
+    PR の無いブランチと開いている PR の部署は触らない。返すのは報告の行。"""
     out, repo, ports = [], rnd.repo, rnd.ports
     # 宛先の会社は --ask と待ち受けと同じ名前（会社の形の name、無ければフォルダの名前。tree.company_name）
     company = tree.company_name(repo.source, tree.read_info(repo.source, config.folder_of(rnd.a.config, os.environ), ports.git))

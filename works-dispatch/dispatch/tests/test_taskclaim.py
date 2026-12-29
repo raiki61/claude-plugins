@@ -14,7 +14,6 @@ from taskcore.logs import InboxDir
 import taskclaim
 from deptattrs import Attrs
 from nodes import deliver
-from taskcore import claim as C
 from .typed import given
 
 if typing.TYPE_CHECKING:
@@ -51,11 +50,10 @@ class TaskClaim(unittest.TestCase):
 
     def test_the_claimant_is_a_valid_short_name_per_clone_and_branch(self) -> None:
         a = taskclaim.claimant_of(self.src, "work/ask-f0e56a")
-        self.assertTrue(C.NAME.fullmatch(given(a)))
-        self.assertTrue(given(a).startswith("dept-work-ask-f0e56a-"))
+        self.assertRegex(given(a), r"\Alocal/dept-work-ask-f0e56a-[0-9a-f]{8}\Z")
         self.assertEqual(a, taskclaim.claimant_of(self.src, "work/ask-f0e56a"))
         self.assertNotEqual(a, taskclaim.claimant_of(os.path.join(self.tmp.name, "other"), "work/ask-f0e56a"))
-        self.assertTrue(C.NAME.fullmatch(given(taskclaim.claimant_of(self.src, "仕組み/" + "x" * 80))))
+        self.assertRegex(given(taskclaim.claimant_of(self.src, "仕組み/" + "x" * 80)), r"\Alocal/dept-x{40}-[0-9a-f]{8}\Z")
         self.assertIsNone(taskclaim.claimant_of(self.src, None))
 
     def test_another_department_cannot_take_a_task_held_by_a_live_department(self) -> None:
@@ -71,6 +69,9 @@ class TaskClaim(unittest.TestCase):
     def test_release_lets_another_department_take_it_at_once(self) -> None:
         self.assertIsNone(taskclaim.release(self.stamp("work/a"), self.book()))
         self.assertIsInstance(self.take("work/b"), taskclaim.Taken)
+        rows = [r for r in deliver.records(self.box) if r.get("kind") == "claim"]
+        self.assertEqual([(r["op"], r["id"], r["from"]) for r in rows],
+                         [("acquire", TID, {"name": "local"}), ("release", TID, {"name": "local"}), ("acquire", TID, {"name": "local"})])
 
     def test_a_claim_is_kept_with_the_task_after_another_company_refused_it(self) -> None:
         # ほかの会社 co2 への頼み直しが断られ、その行だけが co2 のログに在る。co2 から見て取っても、取りは co に残り、co から見える

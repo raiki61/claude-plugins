@@ -26,7 +26,7 @@ from .typed import given, pr_info
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from plantypes import PlanRow
-    from porttypes import AgentStatus, IssueState, PrInfo, Session
+    from porttypes import AgentStatus, PrInfo, Session
     from vendor.multi_account_lib.ranking import Row, Window
     from vendor.multi_account_lib.usage import SnapshotWindow
 
@@ -39,40 +39,32 @@ def account_row(name: str) -> Row:
             "eligible_at": None, "hours": None, "shut": False, "score": None, "held": False, "peak": None, "running": 0}
 
 
-class IssueExtra(typing.TypedDict, total=False):
-    """偽物の issue に、題のほかに書くフィールド。"""
-
-    state: IssueState
-    branches: list[str]
-    prs: list[int]
-
-
 class Report(unittest.TestCase):
     def test_no_prs_is_one_line(self) -> None:
         self.assertEqual(report.lines([], {}, []), ["自分の番の PR は無い"])
 
     def test_notes_come_first_and_one_line_per_pr(self) -> None:
-        plan: list[PlanRow] = [{"number": 7, "kind": "pr", "title": "直す", "head": "feat/7", "outcome": "assigned", "path": "/w/feat-7",
+        plan: list[PlanRow] = [{"number": 7, "title": "直す", "head": "feat/7", "outcome": "assigned", "path": "/w/feat-7",
                                 "account": account_row("p1"), "url": None, "fork": False},
-                               {"number": 9, "kind": "pr", "title": "見る", "head": "feat/9", "outcome": "already_open", "path": None,
+                               {"number": 9, "title": "見る", "head": "feat/9", "outcome": "already_open", "path": None,
                                 "account": None, "url": None, "fork": False},
-                               {"number": 12, "kind": "issue", "title": "直したい", "head": "12-fix", "outcome": "assigned", "path": None,
+                               {"number": 12, "title": "直したい", "head": "feat/12", "outcome": "assigned", "path": None,
                                 "account": account_row("p2"), "url": None, "fork": False}]
         got = report.lines(plan, {7: "sent", 12: "sent"}, ["使用率の控えが無い: p3"])
         self.assertEqual(got[0], "使用率の控えが無い: p3")
         self.assertEqual(len(got), 6)
         self.assertEqual(got[1], "#7 直す  feat/7  p1  sent")
         self.assertEqual(got[2], "#9 見る  feat/9  -  already_open")
-        self.assertEqual(got[3], "issue #12 直したい  12-fix  p2  sent")
+        self.assertEqual(got[3], "#12 直したい  feat/12  p2  sent")
         # /catchup が届かなかった PR は、終わりに 1 本 1 行で訳を出す（黙って飛ばさない。タスク 2d6839）
         self.assertEqual(got[4], report.SKIPPED)
         self.assertEqual(got[5], f"- #9: {report.WHY['already_open']}（already_open）")
 
     def test_every_word_that_is_not_a_send_has_a_reason(self) -> None:
         words = ("already_open no_news busy dirty unpushed department not_department unread_news close_failed no_account provision_failed "
-                 "branch_busy pane_busy launch_failed blocked stalled send_failed issue_closed open_only typing").split()
+                 "branch_busy pane_busy launch_failed blocked stalled send_failed open_only typing").split()
         self.assertEqual(sorted(report.WHY), sorted(words))
-        plan: list[PlanRow] = [{"number": n, "kind": "pr", "title": "t", "head": "b", "outcome": "assigned", "account": None, "url": None, "fork": False,
+        plan: list[PlanRow] = [{"number": n, "title": "t", "head": "b", "outcome": "assigned", "account": None, "url": None, "fork": False,
                                 "path": None} for n in (1, 2, 3)]
         self.assertEqual(report.skipped(plan, {1: "sent", 2: "refreshed", 3: "reuse"}), [])
 
@@ -376,8 +368,8 @@ class Main(unittest.TestCase):
         place = next(w["path"] for w in ports.term.worktrees(gitx_source(self.cfg)) if w["linked"])
         self.assertEqual(self.g.worktree_attrs(place).get(wakenames.BARE_START), "1")
 
-    def test_open_only_needs_a_named_pr_or_issue_and_not_no_second(self) -> None:
-        for argv, want in ((["--open-only"], "--open-only は --pr か --issue と一緒にだけ使う"),
+    def test_open_only_needs_a_named_pr_and_not_no_second(self) -> None:
+        for argv, want in ((["--open-only"], "--open-only は --pr と一緒にだけ使う"),
                            (["--pr", "1", "--open-only", "--no-second"], "--open-only と --no-second は一緒に使えない")):
             with self.subTest(argv):
                 ports = FakePorts([pr(1)], git=self.g)
@@ -442,86 +434,6 @@ class Main(unittest.TestCase):
         self.assertTrue(lines["#1"].endswith("launch_failed"))
         self.assertTrue(lines["#2"].endswith("sent"))
         self.assertIn(("prompt", "P1", "/attention:catchup 2", True), ports.term.writes)
-
-
-class Issue(unittest.TestCase):
-    """--issue N: issue に結んだブランチの場所を開き、1 ターン目の /catchup N まで送って止める。git（tests/fakegit.py）も偽物で回す。"""
-
-    def setUp(self) -> None:
-        self.cfg, self.root, self.g = fake_cfg()
-        fakegit.forbid_real_git(self)
-
-    def ports(self, **issue: typing.Unpack[IssueExtra]) -> FakePorts:
-        ports = FakePorts([], git=self.g)
-        ports.fetch_prs = lambda repo: self.fail("--issue では whose-turn を呼ばない")
-        ports.source = gitx_source(self.cfg)
-        ports.issues = {12: {"title": "ログインを直す", **issue}}
-        return ports
-
-    def line(self, out: str) -> str:
-        return next(l for l in out.splitlines() if l.startswith("issue #12 "))
-
-    def test_linked_branch_is_opened_and_only_the_first_turn_is_sent(self) -> None:
-        ports = self.ports(branches=["feat/5", "feat/6"])
-        rc, out = run_main(["--config", self.cfg, "--issue", "12"], ports)
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.line(out), "issue #12 ログインを直す  feat/5  a1  sent")
-        self.assertEqual([w for w in ports.term.writes if w[0] == "prompt"], [("prompt", "P0", "/attention:catchup 12", False)])
-        self.assertIn("ほかにも有る（使ったのは feat/5）: feat/6", out)
-        self.assertEqual(ports.gh.developed, [])
-        self.assertIsNone(ports.saved_cost)   # 待たずに送った件では 1 件あたりの使用率を測らない
-
-    def test_without_a_linked_branch_one_is_made_from_the_default_branch_and_read_back(self) -> None:
-        ports = self.ports()
-        rc, out = run_main(["--config", self.cfg, "--issue", "12"], ports)
-        self.assertEqual(ports.gh.developed, [("o/r", 12, "main")])
-        self.assertEqual(self.line(out), "issue #12 ログインを直す  12-fix  a1  sent")
-        self.assertIn(("create_worktree", "12-fix", "r/12-fix"), ports.term.writes)
-
-    def test_branch_replaced_by_its_pr_is_found_through_the_pr(self) -> None:
-        # issue に結んだブランチから PR を作ると、GitHub はブランチの結びつきを PR に置き換える。ブランチを作り直さず、PR のブランチを使う
-        ports = self.ports(prs=[3])
-        rc, out = run_main(["--config", self.cfg, "--issue", "12"], ports)
-        self.assertEqual(ports.gh.developed, [])
-        self.assertEqual(self.line(out), "issue #12 ログインを直す  feat/3  a1  sent")
-
-    def test_dry_run_makes_no_branch(self) -> None:
-        ports = self.ports()
-        rc, out = run_main(["--config", self.cfg, "--issue", "12", "--dry-run"], ports)
-        self.assertEqual(ports.gh.developed, [])
-        self.assertEqual(ports.term.writes, [])
-        self.assertEqual(self.line(out), "issue #12 ログインを直す  -  a1  create")
-        self.assertIn("gh issue develop", out)
-
-    def test_closed_issue_gets_no_branch_and_stops(self) -> None:
-        ports = self.ports(state="CLOSED")
-        rc, out = run_main(["--config", self.cfg, "--issue", "12"], ports)
-        self.assertEqual(rc, 0)
-        self.assertEqual(self.line(out), "issue #12 ログインを直す  -  -  issue_closed")
-        self.assertEqual(ports.gh.developed, [])
-        self.assertEqual(ports.term.writes, [])
-
-    def test_issue_and_pr_together_stop(self) -> None:
-        rc, out = run_main(["--config", self.cfg, "--issue", "12", "--pr", "1"], self.ports())
-        self.assertEqual(rc, 2)
-        self.assertIn("--issue と --pr は一緒に使えない", out)
-
-    def test_open_only_opens_the_issue_place_and_sends_nothing(self) -> None:
-        # タスク 4f95ed。作業場と会話を開くだけで、/catchup も打たない（持ち主が会話で手で打つ）
-        ports = self.ports(branches=["feat/5"])
-        rc, out = run_main(["--config", self.cfg, "--issue", "12", "--open-only"], ports)
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.line(out), "issue #12 ログインを直す  feat/5  a1  opened")
-        self.assertEqual(bg_starts(ports), [("P0", "#12")])
-        self.assertEqual([w for w in ports.term.writes if w[0] == "prompt"], [])
-        self.assertNotIn(report.SKIPPED, out)
-
-    def test_issue_does_not_tidy(self) -> None:
-        ports = self.ports(branches=["feat/5"])
-        ports.pr_for_branch = lambda repo, branch: self.fail("--issue では片付けない")
-        rc, out = run_main(["--config", self.cfg, "--issue", "12"], ports)
-        self.assertEqual(rc, 0, out)
-
 
 
 if __name__ == "__main__":

@@ -10,7 +10,6 @@ import os
 import pathlib
 import re
 import shlex
-import subprocess
 import typing
 
 from taskcore.ids import JobId, SessionId
@@ -26,14 +25,14 @@ from nodes import clean
 from porttypes import Session
 from . import scratch
 from .portstubs import GhStub
-from .typed import acted, given, odd_talk
+from .typed import acted, odd_talk
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from typing import Any
     from accounttypes import AccountPlace, Probed
     from nodes.cost import History
-    from porttypes import AgentStatus, BranchPr, IssueInfo, IssueState, MinePr, PaneAgent, Place, PrActivity, PrInfo, Proc, PromptEnd, Sessions, Workspace
+    from porttypes import AgentStatus, BranchPr, MinePr, PaneAgent, Place, PrActivity, PrInfo, Proc, PromptEnd, Sessions, Workspace
     from talktypes import StoppedShells
     from vendor.multi_account_lib.usage import Snapshot
 
@@ -85,15 +84,6 @@ class Talking(Session, total=False):
     """偽物の会話の一覧の 1 件。pane は会話の居るペイン（/exit を受けると一覧から消える）。"""
 
     pane: str
-
-
-class Issue(typing.TypedDict, total=False):
-    """偽物の GitHub の issue 1 件。"""
-
-    title: typing.Required[str]
-    state: IssueState
-    branches: list[str]
-    prs: list[int]
 
 
 class FakeHerdr(WorktreeHerdr):
@@ -205,9 +195,7 @@ class FakePorts(wiring.Ports):
         self._problems = list(problems)
         self.term = herdr or FakeHerdr(g=git)
         self.git = git or gitx
-        self.gh = FakeGh(self)
-        self.issues: dict[int, Issue] = {}
-        self.source: str | None = None   # 元の clone（FakeGh が origin にブランチを作るのに使う）
+        self.gh = FakeGh()
         self.spawned: list[tuple[Sequence[str], str, str, Mapping[str, str]]] = []   # 切り離して走らせたコマンド（argv・場所・出力のファイル・環境）。試験では走らせない
         self.refreshed: list[list[str]] = []   # 使用率を取り直したアカウントの名前の並び（取り直しごと）
         self.saved_cost: History | None = None   # 書かれた 1 件あたりの使用率
@@ -301,16 +289,6 @@ class FakePorts(wiring.Ports):
     def pr_roles(self, repo: config.Repo, numbers: Sequence[int]) -> dict[int, str]:
         return {n: "reviewer" if n in self.others else "implementer" for n in numbers}
 
-    # issues: issue の番号 → {title, branches, prs}（インスタンスごと）
-
-    def issue_info(self, repo: config.Repo, number: int) -> IssueInfo:
-        i = self.issues[number]
-        return {"number": number, "title": i["title"], "url": f"i{number}", "state": i.get("state", "OPEN"),
-                "prs": i.get("prs", [])}
-
-    def issue_branches(self, repo: config.Repo | None, number: int) -> list[str]:
-        return list(self.issues[number].get("branches", []))
-
     def default_branch(self, repo: config.Repo) -> str:
         return "main"
 
@@ -371,12 +349,9 @@ class FakePorts(wiring.Ports):
 
 
 class FakeGh(GhStub):
-    """issue にブランチを結ぶ書く口の偽物。結ぶと、ports.issues のその issue にブランチが 1 本増え、origin にもブランチができる。
-    merged は GitHub で main にマージ済みの PR を持つ commit（merged_pr_of が答える。既定は無し）。"""
+    """gh の口の偽物。merged は GitHub で main にマージ済みの PR を持つ commit（merged_pr_of が答える。既定は無し）。"""
 
-    def __init__(self, ports: FakePorts) -> None:
-        self.ports = ports
-        self.developed: list[tuple[str, int, str]] = []
+    def __init__(self) -> None:
         self.merged: dict[str, int] = {}   # commit → マージ済みの PR
         self.merged_into: dict[str, list[tuple[int, str]]] = {}   # commit → main 以外へマージ済みの PR の (番号, マージ先) の並び（merged_prs_of が答える）
 
@@ -389,20 +364,6 @@ class FakeGh(GhStub):
     def merged_prs_of(self, repo: str, sha: str, *, env: Mapping[str, str] | None = None) -> list[tuple[int, str]]:
         """ほかのブランチへのマージも含む (番号, マージ先) の並び。既定は merged の物（main へのマージ）と、merged_into の物。"""
         return ([(self.merged[sha], "main")] if sha in self.merged else []) + list(self.merged_into.get(sha, []))
-
-    def issue_develop(self, repo: str, number: int, base: str, *, env: Mapping[str, str] | None = None) -> None:
-        self.developed.append((repo, number, base))
-        name = f"{number}-fix"
-        self.ports.issues[number].setdefault("branches", []).append(name)
-        g = self.ports.git
-        if isinstance(g, fakegit.FakeGit):   # ローカルの origin/<base> を origin の新しいブランチに push した形
-            g.origin[name] = g.tracking[base]
-            return
-        subprocess.run(["git", "-C", given(self.ports.source), "push", "-q", "origin", f"refs/remotes/origin/{base}:refs/heads/{name}"],
-                       check=True, capture_output=True)
-
-    def issue_branches(self, repo: str, number: int, *, env: Mapping[str, str] | None = None) -> list[str]:
-        return self.ports.issue_branches(None, number)
 
 
 def gitx_source(cfg_path: str) -> str:

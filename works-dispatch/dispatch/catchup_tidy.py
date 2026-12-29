@@ -1,4 +1,4 @@
-"""一覧の回で、閉じた PR と自分の番でない PR の場所を片付ける（tidy）。catchups.py（PR と issue を開く回）が呼ぶ。
+"""一覧の回で、閉じた PR と自分の番でない PR の場所を片付ける（tidy）。catchups.py（PR を開く回）が呼ぶ。
 PR の部署（prdept.open_pr が立てた、組み込みの役「PR」の部署）は、自分の番でなくなれば窓だけを閉じ（catchup_stepback.step_back。
 会話と作業場は残す）、PR が閉じた・マージされたら --retire と同じ手で畳む（catchup_fold.fold_pr_departments）。部署でない場所（前の版が開いた
 役の無い会話の作業場など）は、閉じた PR の物だけを、会話が居なければ片付け、会話が居れば触らずに名指す。この 3 つへの振り分けと、部署でない

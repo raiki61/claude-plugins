@@ -9,7 +9,7 @@ works-dispatch の `dispatch/` の下の、どのファイルが何を持ち、�
 import の向きは上から下だけで、import の向きを検査するツール tach が見る（段 N のモジュールは、段 N より下のモジュールだけを import する。循環は禁止）。図の `orders.py(Stop)` の Stop は、起動する Claude Code のフックの名前（ターンの終わりのたびに走る）。
 
 ```
-入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py  mcp_stdio.py
+入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py
    │
    ▼
 流れ（入口から分けた、コマンドごとの回）  landing  deliver 系  move  reorg ...      待ち受けの部品  wake_*
@@ -56,23 +56,21 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `shellread.py` — ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語の並びに分ける部品（`prcheck_hook.py` が読む）。
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
 - `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。表示（show）は、起動した物が落ちても代わりの字を出し、訳を控えに残す。
-- `mcp_stdio.py` — MCP の stdio のサーバー（`dispatch.py --mcp`）。
 
 ### 流れ（入口から分けた、コマンドごとの回）
 
 `dispatch.py` の流れを、変わる理由ごとに分けたファイル。どのノードをどの順に呼ぶかを持つ。ノードはこれらを import しない（チェック D3 の `UPWARD`）。
 
 - `routing.py` — コマンドの口の約束（段が受け持たないときに返す `NEXT`・止める `refused`・段を順に回す `first_taken`）。引数を足すときは、下の `*cmds.py` のうちその口の 1 本だけを直す（引数の定義・組み合わせの確かめ・回す入口がそこに揃う）。新しい口を足すときは、`dispatch.py` の `OPTIONS` と `STAGES` にも並べる。
-- `askcmds.py` — タスクのやりとりの口（`--ask`・`--take`・`--withdraw`・`--first`・`--nudge`・`--note`・`--say`）と、外の依頼元の印（`--via` など）の引数と段。
+- `askcmds.py` — タスクのやりとりの口（`--ask`・`--take`・`--withdraw`・`--first`・`--nudge`・`--note`・`--say`）の引数と段。
 - `movecmds.py` — `--move` の口と、部署だけのモデルと effort（`--model`・`--effort`）の引数と段。
-- `startcmds.py` — 時や合図で部署を動かす口（`--call`・`--after-task`・`--start`・`--due`・`--remind`・`--remind-done`）の引数と段。
-- `viewcmds.py` — 記録を見る口（`--todo`・`--board`・`--rent-effect`）と、問いを閉じる `--settle` の引数と段。
+- `startcmds.py` — 時や呼び出しで部署を動かす口（`--call`・`--start`・`--due`・`--remind`・`--remind-done`）の引数と段。
+- `viewcmds.py` — 記録を見る口（`--todo`・`--board`）と、問いを閉じる `--settle` の引数と段。
 - `goalcmds.py` — 目標と領域の口（`--goal`・`--area-add` など）の引数と段。
 - `placecmds.py` — 打った会話の部署の場所に結び付く口（`--deliver`・`--wait`・`--rest`・`--compact`・`--done`・`--handover`）の引数と段。
 - `companycmds.py` — 会社の形と部署の属性の口（`--tree`・`--sync`・`--init`・`--init-company`・`--reorg`・`--desk`・`--retire`）の引数と段。
-- `apicmds.py` — タスクを外から操作する口（`--claim`・`--heartbeat`・`--release`・`--token`・`--mcp`）の引数と段と、値を返す入口（API・MCP）の部品（`dispatch.py` を別の処理として打つ入口 3 つ）。
-- `repocmds.py` — 設定と会社を読んでから回す口（`--land-order`・`--land`・`--task`・`--clean`・`--check` と、PR と issue を開く回）の引数と段。
-- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ（集める → 部署の物を外す → 開いている会話を見る → 割り振る → 開いて送る → 片付ける）。PR・issue ごとに PR の部署（組み込みの役「PR」の部署）を立てる（`prdept.py`）。決まりは持たず、下の `catchup_*.py` に 1 つずつ持たせる。
+- `repocmds.py` — 設定と会社を読んでから回す口（`--land`・`--task`・`--clean`・`--check` と、PR を開く回）の引数と段。
+- `catchups.py` — PR を開く回（`--pr` と、引数なしの一覧）の流れ（集める → 部署の物を外す → 開いている会話を見る → 割り振る → 開いて送る → 片付ける）。PR ごとに PR の部署（組み込みの役「PR」の部署）を立てる（`prdept.py`）。決まりは持たず、下の `catchup_*.py` に 1 つずつ持たせる。
 - `catchup_depts.py` — どの作業場と PR が部署の物かの見分け（部署の作業場を並べる・前に開いていたブランチを引く・自分の番の PR から作業の部署の物を外す）。
 - `catchup_judge.py` — 開いている会話を見て、その PR を送り直す・そのまま残す・開き直さない・触らない、のどれにするかの決まり。
 - `catchup_sent.py` — PR の部署に /catchup を送った控え（部署の属性の送った時刻・head・送った回）の形。
@@ -81,9 +79,9 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `catchup_ask.py` — 返していない人のスレッドが残る PR を、いつ部署に頼み、いつ頼み直さないかの決まりと、頼んだ控え。
 - `catchup_fold.py` — 終わった部署（main に入ったのに終わりの印の無い作業の部署・PR の閉じた PR の部署）を、人に聞かずに畳んでよい時の決まりと、その手。`--due` の回も使う。
 - `catchup_tidy.py` — 一覧の回の片付けの振り分け（PR の部署は `catchup_stepback.py` と `catchup_fold.py` へ）と、部署でない閉じた PR の場所の片付け。
-- `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
-- `prdept.py` — dispatch が開く PR・issue の部署を立てる口（`deptstart.py` の段を使う。`deptstart.py` から分けた）。
-- `rounds.py` — 入口の 1 回の値 `Round`（打った引数・設定・会社・外への口の 4 つ）。会社を 1 つ決めてから回す入口（`--task` と、PR と issue を開く回）の段が、4 つを別々の引数で引き回さずにこれを受ける。
+- `catchup_open.py` — PR を開いて送る段の部品（前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
+- `prdept.py` — dispatch が開く PR の部署を立てる口（`deptstart.py` の段を使う。`deptstart.py` から分けた）。
+- `rounds.py` — 入口の 1 回の値 `Round`（打った引数・設定・会社・外への口の 4 つ）。会社を 1 つ決めてから回す入口（`--task` と、PR を開く回）の段が、4 つを別々の引数で引き回さずにこれを受ける。
 - `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`・`deptbrief.py`・`deptorder.py`。
 - `deptbrief.py` — 立てた部署に最初に送る文と、連絡の道の決め方（`deptstart.py` から分けた）。
 - `deptfind.py` — 起動した裏の会話が会話の一覧に出るのを見て探す段（`deptstart.py` から分けた）。
@@ -99,7 +97,6 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `landbatch.py` — `--land` の束の道（後ろに待つ部署を束ねて 1 回のゲートで入れる）と、前の束で入った部署の受け取り。
 - `landafter.py` — `--land` が push し終えた後の始末と、代表の clone の main を origin にそろえる処理（`--deliver` の後も使う）。
 - `landtidy.py` — 入れた部署の片付けと、どの worktree も開いていない、メインブランチに入ったローカルのブランチの掃除（`--clean` も使う）。
-- `landorder.py` — `--land-order`（main へ入れる列の順を判断役が決める）。
 - `queuerun.py` — `--queue-run`（main へ入れる列に並んで外のツールのコマンドを 1 つ走らせる）。
 - `askflow.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
 - `queuecmds.py` — 順番待ちのタスクを扱うコマンド（`--take`・`--withdraw`・`--first`）。`--take --ask` は `askflow.ask` を呼ぶ。`askflow.py` から分けた。
@@ -108,12 +105,12 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `shaperole.py` — 会社の形から、部署の役の項目を引く（`shape_role`）。ほかに、宛先に役の前の名前（`former_names`）が書かれていれば今の名前に読み替える口（`current_role`）と、役の項目にこの版の読まない鍵が在れば `--ask`・`--deliver` を止める訳（`gate_keys`。検査を決める鍵の書き間違いを、検査なしで通さないため）を持つ。`askflow.py` から分けた。
 - `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`askflow.py` から分けた。
 - `calls.py` — 機械窓口の流れ（`--call`）。会社の形に書いたツールを 1 本走らせ（`invoke`）、片づかなければ AI へのタスクにして回す。
-- `aftercalls.py` — 出来事の後に、会社の形に書いたツールを順に呼ぶ合図（メインブランチに入れた後の `[[land.after]]` と、部署を立てた後の `[[task.after]]`）。どの出来事に・どの並びを・どの依頼元で呼ぶかを持ち、走らせ方は `calls.invoke`。`calls.py` から分けた。
+- `aftercalls.py` — メインブランチに入れた後に、会社の形の `[[land.after]]` に書いたツールを順に呼ぶ合図。どの並びを・どの依頼元で呼ぶかを持ち、走らせ方は `calls.invoke`。`calls.py` から分けた。
 - `treeasks.py` — `--tree` の会社と部署の行に、ツール・順番待ち・部署の今の形・開いているタスク・会社の形に書いた会話の名前のうち引けない物を足す（`annotate`）。読むだけ。`calls.py` から分けた。
 - `toolplace.py` — 機械窓口のツールを走らせる一時の worktree を、呼び出しのたびに作る。作る前に、同時に走る本数の上限とディスクの空きを確かめ、足りなければ申し出た順に待たせる。会社の形（`.claude/company.toml`）のツールの項目に `paths`（要るフォルダの並び）が在れば、worktree にはそのフォルダだけを出し、本数の上限は掛けない。worktree の作り方と消し方は `nodes/tools.py`、順番待ちの列の実装は `nodes/landqueue.py` が持つ。`calls.py` が使う。
 - `startrows.py` — 部署を新しく立ててタスクを渡すときの、ログの 2 行（立てる前の `starting` と、立てた後の `ask`）と、間で処理が落ちた物に結末を書く段（`--due` が呼ぶ）。
 - `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、要約を確かめて受信箱に置く段を持つ。返すタスクの引き当ては `deliver_find.py`、依頼元への届け方は `deliver_reach.py`、送った後の閉じ方は `deliver_close.py` に分けた。
-- `deliver_reach.py` — 結果報告が依頼元にどう届くか（待ち受け・会話の終わった依頼元・外の依頼元などの届け方の種類と選ぶ順）と、その届け方での知らせ方。`delivers.py` は届け方を選り分けずに使う。
+- `deliver_reach.py` — 結果報告が依頼元にどう届くか（待ち受け・会話の終わった依頼元などの届け方の種類と選ぶ順）と、その届け方での知らせ方。`delivers.py` は届け方を選り分けずに使う。
 - `deliver_find.py` — `--deliver` が返すタスクを引き当てる部品（`--for` の引き当て・結果報告済みの止め・担当者に書けるタスク番号・持ち主の問いの写しの検査）。`delivers.py` から分けた。
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
@@ -143,19 +140,14 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `reminds.py` — リマインダーの流れ。
 - `goals.py` — 目標（`--goal`・`--goal-set`・`--goal-update`・`--goal-link`・`--goals`）の流れと、`--ask` の結び忘れの規則。
 - `areas.py` — 領域（`--area-add` など）の流れ。
-- `taskclaim.py` — 部署がタスクを取る（claim）所。
+- `taskclaim.py` — 部署がタスクを取る（claim）所。タスクごとの錠の中でログを読み直し、取り（lease）の行を足す（取れるかの決まりは `taskcore/claim.py`）。
 - `todo.py` — `--todo` の流れ。
-- `board.py` — 持ち主の TODO のダッシュボード（`--board`）の起動と止める手順（もう動いているかの確かめ・`--detach`・`--restart`・前景の HTTP の組み立て）。ページは雛形 `templates/board.html` に JavaScript の部品 `templates/board/*.js` を差し込んで 1 枚にする（`page_template`）。Python の側で分けたモジュールは `boardview.py`・`boardsnap.py`・`boardhttp.py`。問いを閉じる印（`--settle`）は `boardsettle.py`。
-- `boardview.py` — `--board`・`--settle`・MCP の stdio が共に使う、ログと結果報告のファイルを読む手と射影（`model`・`questions`・`read_view`・担当者の札の `holder_at`・タスク番号から受信箱を引く `inbox_for`）。`board.py` から分けた。
-- `boardsnap.py` — `--board` の見張りが持つ、作った中身と版の数（`Snapshot`）。ログの更新を見て射影を作り直し、通知へ出来事を渡す。`board.py` から分けた。
-- `boardhttp.py` — `--board` の HTTP の受け手（ページ・`/data`・`/text`・`/events`・`/health`）と `/api/v1/` の道、認証の外れを遅らせる `Fails`。`board.py` から分けた。
+- `board.py` — 持ち主の TODO のダッシュボード（`--board`）の起動と止める手順（もう動いているかの確かめ・`--detach`・`--restart`・前景の HTTP の組み立て）。ページは雛形 `templates/board.html` に JavaScript の部品 `templates/board/*.js` を差し込んで 1 枚にする（`page_template`）。Python の側で分けたモジュールは `boardview.py`・`boardsnap.py`・`boardhttp.py`・`boardanswer.py`。問いを閉じる印（`--settle`）は `boardsettle.py`。
+- `boardview.py` — `--board`・`--settle` と、タスクの取り（`taskclaim.py`）が共に使う、ログと結果報告のファイルを読む手と射影（`model`・`questions`・`read_view`・担当者の札の `holder_at`・タスク番号から受信箱を引く `inbox_for`）。`board.py` から分けた。
+- `boardsnap.py` — `--board` の見張りが持つ、作った中身と版の数（`Snapshot`）。ログの更新を見て射影を作り直す。`board.py` から分けた。
+- `boardhttp.py` — `--board` の HTTP の受け手（ページ・`/data`・`/text`・`/events`・`/health`）と、「答える」の道・鍵の照合・鍵の外れを遅らせる `Fails`。`board.py` から分けた。
+- `boardanswer.py` — ページの「答える」の受け口。本文を確かめ、`dispatch.py --settle` を別の処理として打って、ページに返す答えを作る。
 - `boardsettle.py` — `--settle`（持ち主が担当者の未解決の質問を閉じる印を書く）。`board.py` から分けた。
-- `rentfx.py` — `--rent-effect`（借りるか買うかの部品が効いたかの集計）。期間の会話をまとめ、部品の判断の記録に結果を足し、画面に出す。
-- `renttalk.py` — 会話 1 つの記録の上で、部品が足した・変えた物と、部品の無かった世界の差を測る部品（ターンの種類の見分け `turns`・待ちと compact の得失 `Session`・モデルの単価 `Prices`）。`rentfx.py` から分けた。
-- `api_core.py` — 受け口の層。`--board` の API と MCP の stdio が共に使う。読むのは書式・受信箱と台帳の読み書き・芯だけで、部署の属性のモジュール（`nodes/deliver.py`）を読まない。
-- `api_tokens.py` — API のトークンの置き場と形（ハッシュだけを置く設定ファイル）。値から名前と範囲を引く。`api_core.py` から分けた。
-- `api_reserve.py` — 同じ番号の 2 度目の POST を 1 つにする予約のファイル。`api_core.py` から分けた。
-- `notify.py` — 電話への通知（ntfy）。`--board` の見張りが出来事を渡す。
 
 ### 待ち受けの部品（`wake_*`）
 
@@ -191,7 +183,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
 - `deliver_target.py` — 宛先（「会社/役」か部署の名前か会社の名前）と依頼元の窓を決める（`find_target`・`boss_session`・`boss_window`）。会社の形に書いた会話の名前（`report_to`・`by`・`desk`）を今の会話に当てるのもここ（`find_standing`）。`nodes/deliver.py` から分けた。
 - `deliver_front.py` — タスクと結果報告の書式の部品。頭書き（本文の頭の TOML）の読みと形の検査、タスクと要約の書き方の文、未解決の質問を字にすること、見出しで分ける要約の本文の読み（`parse`）と項目の検査（`check`）。`nodes/deliver.py` から分けた。
-- `inboxio.py` — 受信箱と台帳の読み書きの部品（タスク番号 `new_id`・本文の指紋 `digest`・本文を置く `put`・台帳に 1 行足す `log`・台帳を読む `records`・待ち受けの動きの行を読む `watch_records`）と、外の依頼元の名前の決まり（`outside_name`・`is_outside`。設計 [specs/2026-12-16-outside-requester-design.md](specs/2026-12-16-outside-requester-design.md)）。部署の属性・herdr・Claude Code の会話を知らない。`nodes/deliver.py` から分けた。
+- `inboxio.py` — 受信箱と台帳の読み書きの部品（タスク番号 `new_id`・本文の指紋 `digest`・本文を置く `put`・台帳に 1 行足す `log`・台帳を読む `records`・待ち受けの動きの行を読む `watch_records`）。部署の属性・herdr・Claude Code の会話を知らない。`nodes/deliver.py` から分けた。
 - `deliver_legacy.py` — 頭書きの無い古いタスクと結果報告を読む部品（題の拾い方と、古い要約の担当者）。`nodes/deliver.py` から分けた。
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み、フォルダの信頼の印の写し）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
@@ -252,7 +244,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・子に足す認証（`auth_env`）・会話を空にするなどの打ち込みの字。次の 6 本に分けた残りで、`claudex_hook.py` と `claudex_screen.py` の名前を出し直す。
 - `claudex_hook.py` — フックの入出力の JSON の形（イベントの名前・入力の読み方・文を足す答えと、ツールを止める答え）。
 - `claudex_screen.py` — 会話の画面の、入力フィールドの描かれ方と、そこに打たれた字の読み方。
-- `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・出来事・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
+- `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
 - `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。止めた会話が残した裏の Bash を止める口（`stop_shells`）もここ。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
 - `claudex_price.py` — モデルごとの、キャッシュの書き込みと読みの値段の倍率の表。借りるか買うかの部品が答えないときに、keepalive を続けて送る本数の上限を決めるのに使う。`ports.chat_price`。
@@ -260,7 +252,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `gitcore.py` — git の口の土台。外のコマンドの既定の起動（`default_runner`）・エラー（`GitError`・`AttrError`）・git を打つ最小の部品（`run_git`・`must`・`is_ancestor`・`rev`）。worktree の記録を全部読む git のコマンド（`worktree` の一覧・作成・削除、`fetch`、`branch -D`）は、ほかの処理が記録を消している最中に落ちるので、打ち直す `past_records`・`must_past_records`・`worktree_list` で打つ。
 - `gitattrs.py` — 部署の属性（worktree ごとの git の設定 `company.<名前>`）を読む・書く。読む側は、`git worktree add` が別の worktree の属性を写した物を空と読み、継いだ物（`--handover`）と前の名前を読む。書く側は、属性の書き込みと、その前提の `extensions.worktreeConfig` を元の clone に入れる処理。
 - `gitland.py` — メインブランチに入れる・リベースするための git を書く部品（push・リベース一式・ローカルのブランチを進める・一時の worktree の作成と削除・commit を残す）。
-- `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
+- `ghx.py` — gh への口（PR・アカウントの鍵）。
 - `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。
 - `rentx.py` — 借りるか買うかの判断（rent-or-buy プラグイン）への口。
 - `vscode.py` — VS Code への口（attention の拡張にファイルで頼み、フォーカスを取らずにページを開く）。
@@ -288,7 +280,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 型だけを持つファイル。型は、辞書のフィールドの名前と値の型（TypedDict）と、外への口が持つべき関数の形（Protocol）。読むのは型の検査（mypy）だけで、使う側は `if typing.TYPE_CHECKING:` の中で import する（実行時には読まないので、tach の段は持たない）。下の「ページの JS の型」で JS の型を作る元になる型は、その中の型の部品を `if typing.TYPE_CHECKING:` の下に置かず、ふつうに import する（型を作る段が、型を実行時に読むため）。芯の型を読む `apitypes.py` と `mdtypes.py` だけは、`tach.toml` に置き場を書く。各行の説明は、そのファイルがどの値の形を書くか。芯の値の形は `taskcore/` の中に在る。
 
 - `accounttypes.py` — アカウントの設定と使用率の読む側が要るフィールド、使用率の取り直しとアカウントの選びの答え。
-- `apitypes.py` — API と MCP の受け口（`api_*.py`・`apicmds.py`）が受ける要求の本文・答え・予約・トークンの項目。
+- `apitypes.py` — ボードの「答える」の口がページに返す答え。
 - `asktypes.py` — タスクと結果報告の宛先（`deliver_target.py` が引く）と、`--ask` の流れが持ち回る値。
 - `batchtypes.py` — 束（1 回のゲートでまとめて入れるブランチの組）に入る順番待ちの 1 件ごとの事実（部署・ブランチ・先頭の commit など）と、入れた束の控え。
 - `boardtypes.py` — `--board` の受け口と `--settle` が持ち回る値。
@@ -300,16 +292,14 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `gittypes.py` — git の口の形（`gitx.py` の関数のうち、口の外が使う物）。
 - `herdrtypes.py` — herdr が返す JSON（herdr の口だけが読む）。
 - `landtypes.py` — メインブランチに入れる流れ（`--land`）のゲートの結末と、ツールを走らせる場所。
-- `mcptypes.py` — MCP の stdio のサーバーのツールの表と要求。
 - `mdtypes.py` — `--board` の本文のパネルに渡す、Markdown を分けた物。
 - `movetypes.py` — 会話の起動し直し（`--move`）・部署の片付け（`--retire`）・止まった会話を端末のペインで起動し直す所が持ち回る値。
-- `notifytypes.py` — 電話への通知が持ち回る値。
-- `plantypes.py` — PR と issue を開く回と部署を立てる回の、割り振りの項目と計画の行。
+- `plantypes.py` — PR を開く回と部署を立てる回の、割り振りの項目と計画の行。
 - `porttypes.py` — 外への口（端末・会話・gh・whose-turn・フックの入力）が返す値と、端末と gh の口の形。
-- `renttypes.py` — プラグイン rent-or-buy の答え（待つ会話のプロンプトキャッシュを保つ keepalive を送り続けるか止めるか、compact を打つか）と、その答えから組み直した判断・集計の行。
+- `renttypes.py` — プラグイン rent-or-buy の答え（待つ会話のプロンプトキャッシュを保つ keepalive を送り続けるか止めるか、compact を打つか）と、その答えから組み直した判断。
 - `smalltypes.py` — 1 つの部品の中だけで作って読む、小さい控え。
 - `stucktypes.py` — 部署の今の形（止まっているか・会話が居るか）の見立て。
-- `talktypes.py` — Claude Code が書くファイル（会話の記録・入れたプラグインの控え・信頼の印）と、会話の口が読み替えた出来事。
+- `talktypes.py` — Claude Code が書くファイル（会話の記録・入れたプラグインの控え・信頼の印）。
 - `todotypes.py` — `--todo --json` がタスクの木に添えて出す物。
 - `waketypes.py` — 待ち受け（知らせを会話に渡す裏のプロセス）を起動するときの値（会話の場所・待つ宛先など）・動いている印・控えと、順番待ちのタスクに後から足した文の控え。
 

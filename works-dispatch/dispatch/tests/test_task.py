@@ -16,7 +16,6 @@ from . import DISPATCH, fakegit  # noqa: F401
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 from .gitworld import WorktreeHerdr
 from .worlds import BG, TaskWorld
-import aftercalls
 import dispatch
 import calls
 import deptfind
@@ -25,7 +24,6 @@ import deptstart
 import gitx
 from config import Repo
 import rolelaunch
-import starts
 from nodes import provision
 from .typed import given, odd_talk
 
@@ -131,24 +129,6 @@ class Task(TaskWorld):
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place(ports, "task/other"))
         self.assertEqual((attrs["role"], attrs["lifecycle"]), ("作業", "ephemeral"))
-
-    def test_a_new_department_fires_the_task_after_tools_in_the_background_but_a_reopened_one_does_not(self) -> None:
-        # 部署を新しく立てたら、会社の形の [[task.after]] を --after-task で裏で打つ（タスク 2827a8。工場の版の見張りを部署が立つたびに呼ぶ）。
-        # 打った会話の印は渡さない。開き直し（--task の打ち直し・--move）では打たない
-        push_shape(self.g, '[[roles]]\nname = "作業"\n[[task.after]]\nrole = "見張り"\ntool = "watch"\n[[task.after]]\nrole = ""\n')
-        ports = self.ports()
-        rc, out = self.run_task(ports)
-        self.assertEqual(rc, 0, out)
-        path = self.place(ports)
-        ((argv, cwd, log, env),) = ports.spawned
-        self.assertEqual((argv[1:4], cwd), ([starts.DISPATCH_PY, "--after-task", path], gitx_source(self.cfg)))
-        self.assertEqual(os.path.basename(log), aftercalls.TASK_AFTER_LOG)
-        self.assertIn("部署 task-fix を立てた後", pathlib.Path(log).read_text(encoding="utf-8"))
-        self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
-        self.assertIn("task.after[1] は role・tool", out)   # 形の違う項目は注記に出して外す
-        rc, out = self.run_task(self.ports())
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(len(ports.spawned), 1)
 
     def test_a_duty_raised_only_when_asked_starts_per_task_even_under_a_resident_role(self) -> None:
         # 受け持ちの lifetime = "until-idle" は、役が lifetime = "always" でも畳む部署で立つ（--done で畳まれる）
@@ -485,31 +465,27 @@ class Task(TaskWorld):
         self.assertIn(deptbrief.contact({"name": None, "account": None}, "a1"), command)
         self.assertNotIn(deptbrief.contact({"name": None, "account": "a1"}, "a1"), command)
         self.assertIn("--from-name", out)
-        self.assertIn("--from-account", out)
 
-    def test_from_name_and_account_override_what_was_found(self) -> None:
+    def test_a_caller_named_by_the_flag_gets_the_say_route(self) -> None:
         ports = self.ports()
         ports.env = {}
-        rc, out = self.run_task(ports, "--from-name", "窓口", "--from-account", "a1")
+        rc, out = self.run_task(ports, "--from-name", "窓口")
+        self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
-        self.assertIn("SendMessage で「窓口」へ送る", command)
+        self.assertIn("--say", command)
+        self.assertIn("窓口", command)
+        self.assertNotIn(deptbrief.contact({"name": None, "account": None}, "a1"), command)   # 画面に書く道にしない
+        self.assertNotIn("呼んだ会話が分からない", out)
 
     def test_same_account_caller_without_a_name_gets_the_screen_route(self) -> None:
-        ports = self.ports()
-        ports.env = {}
-        rc, out = self.run_task(ports, "--from-account", "a1")
+        dirs = two_accounts(self.cfg)
+        ports = self.ports({dirs["a1"]: [{"sessionId": SessionId("s-caller"), "cwd": "/x"}]})
+        rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
         # アカウントは分かるが名前が分からないので、画面に書く道（名前の分からない側の 1 文）
         self.assertIn(deptbrief.contact({"name": None, "account": "a1"}, "a1"), command)
         self.assertNotIn(deptbrief.contact({"name": None, "account": None}, "a1"), command)
-
-    def test_from_account_not_in_the_config_stops(self) -> None:
-        ports = self.ports()
-        rc, out = self.run_task(ports, "--from-account", "nobody")
-        self.assertEqual(rc, 2)
-        self.assertIn("--from-account の nobody が設定の accounts に無い", out)
-        self.assertEqual(ports.term.writes, [])
 
     def test_task_cwd_in_the_config_is_noted_and_the_session_starts_in_the_place(self) -> None:
         with open(self.cfg, "a", encoding="utf-8") as f:

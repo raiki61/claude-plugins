@@ -15,7 +15,7 @@ if typing.TYPE_CHECKING:
 
 
 # PR の部署に /catchup を送った控え（部署の属性 company.<名前>。部署と一緒に消える）。送った時刻（エポック秒）・その時の作業場の head・
-# 送った回（LISTING か OPEN_ONLY。--pr・--issue で送った物は書かない）。2026-12-10 に dispatch-sent.json から移した（控えを部署の属性
+# 送った回（LISTING か OPEN_ONLY。--pr で送った物は書かない）。2026-12-10 に dispatch-sent.json から移した（控えを部署の属性
 # 1 つに寄せる。タスク 1ff462 の足し 2b4d94）
 SENT_AT, SENT_HEAD, SENT_VIA = "sent-at", "sent-head", "sent-via"
 LISTING = "listing"   # 一覧の回で送った

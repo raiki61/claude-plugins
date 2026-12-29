@@ -234,7 +234,7 @@ Exit codes: 0 decided, 1 `snapshot` failed or an outcome could not be written, 2
 
 Every decision row today: time, scene (`decide`, `keepalive`, `compact`), input as received on standard input (including `key` when the caller passes one), output. Outcome rows have scene `outcome`, the outcome as input, and time. The output of the cache layer carries `rent`, `buy`, `prices` and `version`, so a later mismatch between formula and component can be found. Facts filled from `--transcript` are not in the row's input; only what the output carries (for keepalive, `next_at` and `turn_end_at`) is kept.
 
-The fields below are what the log is meant to measure. The outcome rows (3.6) are the place for them; which fields a caller fills, and how it measures them from its own records, is the caller's choice (works-dispatch: its `docs/rent-effect.md`). Filling facts from the transcript into the decision row belongs to section 10, step 4.
+The fields below are what the log is meant to measure. The outcome rows (3.6) are the place for them; which fields a caller fills, and how it measures them from its own records, is the caller's choice (works-dispatch filled them until 2026-12-29; how it measured is in https://github.com/raiki61/claude-plugins/blob/b0a4ab2ad3bb/works-dispatch/docs/rent-effect.md ). Filling facts from the transcript into the decision row belongs to section 10, step 4.
 
 - keepalive rows:
   - Times: the last request and the decision (the row's time), and the end of the turn when the caller passes it. When the sent request actually went out is filled in later from the transcript.

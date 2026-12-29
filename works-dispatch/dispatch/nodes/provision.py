@@ -23,9 +23,6 @@ always の部署（タスクを終えても同じ作業場で次のタスクを�
 依頼元）は mark が、その場所の git の設定 company.<名前> に書く（会社の形の設計 4.2）。部署を立てる前には、refresh_shape が
 origin の既定のブランチを取り直す（会社の形を読む前に。起動するときの設定と、立てた後に役を足すフックが同じ会社の形を読むように）。
 
-issue から始めるとき（入口の --issue）に、issue に結んだブランチがまだ無ければ、link_branch が GitHub にブランチを作って issue に結ぶ
-（gh issue develop。書く口）。作った後に issue に結んだブランチを読み戻して返す。
-
 使い方: python3 nodes/provision.py --plan <plan の JSON> --number <番号> [--config <パス>] [--repo OWNER/NAME] [--out <パス>]
 """
 
@@ -50,12 +47,12 @@ if typing.TYPE_CHECKING:
     from collections.abc import Container, Iterable, Mapping, Sequence
     from depttypes import BranchRow, MainFollowed, MainLag, PlaceRow, PlaceStatus, Prepared, TaskPlaceRow
     from gittypes import Git
-    from porttypes import Gh, Opened, Place, Term
+    from porttypes import Opened, Place, Term
 
 
 def label(repo: config.Repo, branch: str | None) -> str:
     """herdr の作業場の名前: <リポジトリの名前>/<ブランチ>。人が見るためだけで、探すのには使わない。
-    リポジトリの名前で始めるのは、issue の番号で始まるブランチでも、数字で始まらないようにするため（設計書のセクション 3）。
+    リポジトリの名前で始めるのは、番号で始まるブランチでも、数字で始まらないようにするため（設計書のセクション 3）。
     ブランチに乗っていない場所（branch が None。先頭がメインブランチに入った部署を片付けるとき）は detached と書く。"""
     return f"{repo.repo.split('/')[-1]}/{branch or 'detached'}"
 
@@ -71,22 +68,14 @@ def source_holds(places: Iterable[Place], branch: str | None) -> bool:
 
 
 def would(row: BranchRow, places: Sequence[Place]) -> ForeseenWord | PlaceStatus:
-    """--dry-run の報告用: create（作る）・reuse（使い直す）・branch_busy・provision_failed（fork の PR）のどれか。
-    issue でまだブランチが無い行（head が None）は create。"""
-    if row.get("fork"):
-        return "provision_failed"
+    """--dry-run の報告用: create（作る）・reuse（使い直す）・branch_busy・provision_failed（_no_place の当たる行）のどれか。"""
     branch = row.get("head")
-    if branch is None:
-        return "create"
+    if _no_place(row, branch):
+        return "provision_failed"
+    assert branch is not None   # ブランチの無い行は _no_place が断る
     if source_holds(places, branch):
         return "branch_busy"
     return "reuse" if find(places, branch) else "create"
-
-
-def link_branch(repo: config.Repo, number: int, base: str, gh: Gh, env: Mapping[str, str] | None = None) -> list[str]:
-    """issue にブランチを結ぶ（GitHub に base からブランチを作る）。作った後に読み戻した、issue に結んだブランチの並びを返す。"""
-    gh.issue_develop(repo.repo, number, base, env=env)
-    return gh.issue_branches(repo.repo, number, env=env)
 
 
 def _copy(repo: config.Repo, path: str) -> list[str]:

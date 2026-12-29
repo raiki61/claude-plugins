@@ -165,7 +165,7 @@
   .st-failed { color:var(--red); background:var(--red-bg); font-weight:650; }
   .st-failed::before { background:currentColor; clip-path:polygon(50% 0, 100% 100%, 0 100%); border-radius:0; }
 
-  /* 目標の行: 的の印・太い題・AI の札・状態（進行中のときは出さない）・勢い・期限・進み（この目標のタスクのうち完了か中止の数） */
+  /* 目標の行: 的の印・太い題・AI の札・状態（進行中のときは出さない）・期限・進み（この目標のタスクのうち完了か中止の数） */
   .goal-mark { width:14px; height:14px; border-radius:50%; border:2px solid var(--ink2); position:relative; flex:0 0 14px; }
   .goal-mark::after { content:""; position:absolute; inset:3px; border-radius:50%; background:var(--ink2); }
   .goal-mark.ai { border-style:dashed; }
@@ -187,9 +187,6 @@
   .gs-paused { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 40%, var(--line)); }
   .gs-completed { color:var(--green); border-color:color-mix(in srgb, var(--green) 40%, var(--line)); }
   .who-ai { color:var(--ink2); background:var(--gray-bg); border-radius:4px; font-weight:600; font-size:11px; padding:0 6px; height:18px; }
-  .mom-on_track { color:var(--green); background:var(--green-bg); }
-  .mom-at_risk { color:var(--amber); background:var(--amber-bg); font-weight:600; }
-  .mom-behind { color:var(--red); background:var(--red-bg); font-weight:600; }
   .kind-goal { color:var(--ink2); border:1px solid var(--line); }
   .kind-promote { color:var(--violet); border:1px dashed var(--violet); }
   .due { font-size:12px; color:var(--mute); white-space:nowrap; }

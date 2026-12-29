@@ -1,7 +1,7 @@
 """コマンドの振り分けの約束。コマンドの口（*cmds.py。--move なら movecmds.py）は、1 つの口に関わる物を 1 本に持つ: 引数の定義（options*。引数の表に
 足す）と、段（引数 a と口の束 ports を受け、一緒に使えない引数を止めるか、受け持つ入口を回して終了の値を返す。受け持たなければ NEXT を返す）。
 どの順に並べるかは dispatch.py の OPTIONS（--help に並ぶ順）と STAGES（止める順と回す順）だけが持つ。
-引数の説明（--help）に出る値のうち、流れの部品に置くと説明を組むだけで流れを読んでしまう物（BOARD_PORT・TOKEN_SCOPES）もここに置く。"""
+引数の説明（--help）に出る値のうち、流れの部品に置くと説明を組むだけで流れを読んでしまう物（BOARD_PORT）もここに置く。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ if typing.TYPE_CHECKING:
 # 段が返す「この段の入口ではないので、次の段へ」の印。入口の関数は None も返しうる（そのまま終了の値 0 になる）ので、None と分ける
 NEXT = object()
 BOARD_PORT = 8790   # --board が待ち受けるポート（--port を省いたとき）
-TOKEN_SCOPES = ("read", "ask", "owner")   # API のトークンの範囲（--scope。意味は api_tokens.SCOPES）
 
 
 def refused(why: object) -> int:

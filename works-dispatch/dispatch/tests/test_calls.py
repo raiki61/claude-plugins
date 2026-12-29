@@ -20,7 +20,7 @@ from .gitworld import git
 from .worlds import FlowStage, FlowWorld, RealFlowWorld
 import aftercalls
 import calls
-from kit import filex, procx
+from kit import procx
 import askboss
 import autoask
 import roleload
@@ -33,7 +33,7 @@ import wakestate
 from nodes import deliver, land, provision, tools, tree
 from . import rmtree, scratch
 from .portstubs import unanswered
-from .typed import company, department, given, info, party, refusal, taken, tool as tool_of
+from .typed import company, department, given, party, refusal, taken, tool as tool_of
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -173,13 +173,6 @@ class Fields(unittest.TestCase):
         self.assertEqual(got["after"], [{"role": "配布", "tool": "spread-plugins", "input": {}}])
         self.assertIn("land.after[1] は role・tool", got["problems"][0])
 
-    def test_task_after_is_read_like_land_after(self) -> None:
-        text = '[[task.after]]\nrole = "配布"\ntool = "spread-plugins"\ninput = { dry_run = true }\n[[task.after]]\ntool = "x"\n'
-        got, problems = aftercalls.task_rules(info(path="/c.toml", text=text))
-        self.assertEqual(got, [{"role": "配布", "tool": "spread-plugins", "input": {"dry_run": True}}])
-        self.assertEqual(problems, ["/c.toml: task.after[1] は role・tool（空でない文字列）と input（表。省けば空）で書く"])
-        self.assertEqual(aftercalls.task_rules(info(path="/c.toml", text='task = 1\n')), ([], ["/c.toml: task が表で無い"]))
-        self.assertEqual(aftercalls.task_rules(info()), ([], []))
 
 
 class ToolEnv(unittest.TestCase):
@@ -275,7 +268,7 @@ class Call(CallStage, FlowWorld):
         self.assertIn("調べ役 に回した: タスク番号 ", out)
         self.assertEqual([r.get("rerun_of") for r in deliver.records(self.inbox) if r["kind"] == "miss"], [None, first, None])
         # 合図（--land の後に呼ぶ）は打ち直しを見分けず、今までどおり回しに行く
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {"dry": True}}], self.src, autoask.AutoAsk(a, self.ports, no_task),
                    Attrs.of({"ask": first, "boss": "窓口", "boss-inbox": self.inbox}))
@@ -305,26 +298,6 @@ class Call(CallStage, FlowWorld):
         self.assertEqual((deliver.records(self.inbox), self.prompts()), ([], []))
         rc, out = self.main(self.src, "--call", "配布", "spread-plugins", "--input", '{"dry_run": false}')
         self.assertEqual(rc, calls.CALLED, out)   # 空打ちでなければ今までどおり回す
-
-    def test_after_task_calls_the_task_after_tools_with_the_desk_as_the_boss(self) -> None:
-        # 部署を立てた後の合図（[[task.after]]）。回したタスクの依頼元は会社の窓口（立った部署の依頼元はこの合図を頼んでいない）
-        self.use(self.script("raise SystemExit(1)"))
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
-                               brief=None, task=None, branch=None, role=None, persistent=False, after_task=self.place)
-        rc, out = self.capture(lambda: aftercalls.after_task(a, self.ports, no_task))
-        self.assertEqual((rc, out.strip()), (0, "呼ぶ物は無い（会社の形に [[task.after]] が無い）"))
-        with open(os.path.join(self.src, ".claude", "company.toml"), "a", encoding="utf-8") as f:
-            f.write('\n[[task.after]]\nrole = "配布"\ntool = "spread-plugins"\n')
-        provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
-        provision.mark(self.place, self.src, {"name": "調べ", "boss": "別の部署", "boss-inbox": "/elsewhere"}, self.g)
-        with filex.lock(os.path.join(self.inbox, aftercalls.TASK_AFTER_LOCK), wait=False):   # 同じ会社のほかの合図が呼んでいる
-            rc, out = self.capture(lambda: aftercalls.after_task(a, self.ports, no_task))
-        self.assertEqual((rc, out.strip(), deliver.records(self.inbox)), (0, "飛ばした: 同じ会社の、部署を立てた後のほかの合図が呼んでいる", []))
-        rc, out = self.capture(lambda: aftercalls.after_task(a, self.ports, no_task))
-        self.assertEqual(rc, 0, out)
-        self.assertIn("合図（部署 調べ を立てた後）: 配布/spread-plugins AI に回した", out)
-        (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
-        self.assertEqual((party(row["from"])["name"], row.get("cause")), ("タスク番号", None))   # 立った部署のタスクは親にしない
 
     def capture(self, fn: Callable[[], int]) -> tuple[int, str]:
         import contextlib
@@ -376,7 +349,7 @@ class Call(CallStage, FlowWorld):
         def task(rnd: Round, /, *, extra_attrs: Mapping[str, str | None] | None = None, tail: Callable[[str], str] | None = None, refreshed: bool = False) -> int:
             seen.update(name=rnd.a.task, role=rnd.a.role)
             return 1
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
         self.hand_over(a, task)
         self.assertEqual((seen.get("name"), seen.get("role")), ("見渡し", "調べ役"))
@@ -391,7 +364,7 @@ class Call(CallStage, FlowWorld):
         def task(rnd: Round, /, *, extra_attrs: Mapping[str, str | None] | None = None, tail: Callable[[str], str] | None = None, refreshed: bool = False) -> int:
             seen.update(name=rnd.a.task, role=rnd.a.role)
             return 1
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
         self.hand_over(a, task)
         self.assertEqual((seen.get("name"), seen.get("role")), ("調べ物", "調べ役"))
@@ -406,7 +379,7 @@ class Call(CallStage, FlowWorld):
         def task(rnd: Round, /, *, extra_attrs: Mapping[str, str | None] | None = None, tail: Callable[[str], str] | None = None, refreshed: bool = False) -> int:
             seen.update(name=rnd.a.task)
             return 1
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
         rc, out = self.hand_over(a, task)
         self.assertEqual((rc, seen), (calls.CALLED, {}), out)
@@ -414,7 +387,7 @@ class Call(CallStage, FlowWorld):
 
     def test_fire_after_land_hands_over_with_the_landers_boss(self) -> None:
         self.use(self.script("raise SystemExit(1)"))
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         lines = aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, no_task),
                            Attrs.of({"boss": "窓口", "boss-account": "a1", "boss-inbox": self.inbox}))
@@ -430,7 +403,7 @@ class Call(CallStage, FlowWorld):
         self.use(self.script("print('main の CI が赤'); raise SystemExit(1)"))
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept", "HERDR_PANE_ID": self.window}   # --land を打ったのは部署の会話
         provision.mark(self.place, self.src, {"ask": "20261031-000000-aaaaaa", "boss": "窓口", "boss-inbox": self.inbox}, self.g)
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         place_dir = self.g.admin_dir(self.place)
 
@@ -463,7 +436,7 @@ class Call(CallStage, FlowWorld):
         # 機械の上げ（works-factory-pin）が自分の作業場から打った --land は、部署に依頼元が無い。依頼元の無いまま回すと、立った部署の結果報告が
         # 受信箱を引けずに止まった（2026-10-29 のタスク cee7e1。タスク 2c4310）
         self.use(self.script("raise SystemExit(1)"))
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
         lines = aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, no_task), Attrs.of({"name": None}))
@@ -477,7 +450,7 @@ class Call(CallStage, FlowWorld):
         # 窓口も決まらない（会社の形の desk に書いた窓口の会話が開いていない）合図: 依頼元が空のまま回すと、立った部署の --deliver が
         # 知らせの宛先を作れずに failed になり、--done も断られた（タスク番号 20261105-043534-61c373。タスク 70d941）。ツールの役の名前を残す
         self.use(self.script("raise SystemExit(1)"))
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         lines = aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, no_task), Attrs.of({"name": None}))
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
@@ -490,7 +463,7 @@ class Call(CallStage, FlowWorld):
     def test_fire_after_a_land_by_a_department_without_a_boss_hands_over_with_the_held_asks_boss(self) -> None:
         # タスク番号 cee7e1 の形: --land を打った場所がタスクを受けていれば、そのタスクの依頼元（cause_boss）を依頼元にする
         self.use(self.script("raise SystemExit(1)"))
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         provision.mark(self.src, self.src, {"ask": "20261029-005748-29e7fd", "boss": "窓口", "boss-session": "s0",
                                             "boss-inbox": self.inbox}, self.g)
@@ -514,7 +487,7 @@ class Call(CallStage, FlowWorld):
     def test_fire_after_a_batch_names_every_member_and_parents_the_riders_asks(self) -> None:
         # 束（束の設計 9）: 合図は 1 回。ツールに部署の名前の並びを渡し、回したタスクの親に乗った部署の受けているタスクを並べる（結果報告済みと束ね役と同じタスクは除く）
         self.use(self.script(f"import os, sys; print(os.environ['{aftercalls.WORKS_LAND_MEMBERS}'].replace(chr(10), ',')); sys.exit(1)"))
-        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
+        a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         members = [Attrs.of(x) for x in ({"name": "b", "ask": "r-b"}, {"name": "c", "ask": "r-c", "delivered": "r-c"}, {"name": "d", "ask": "l"}, {"name": "e"})]
         aftercalls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, autoask.AutoAsk(a, self.ports, no_task),

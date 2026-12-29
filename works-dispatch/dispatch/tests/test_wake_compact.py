@@ -13,7 +13,6 @@ from taskcore.ids import AskId, SessionId
 from kit.outcome import Refused
 from deptattrs import Attrs
 import inboxio
-import renttalk
 import placeattrs
 import wake_check
 import wake_hook
@@ -72,9 +71,9 @@ class HookCompact(HookBase):
             kind, text = given(wake_check.checker(wakestate.Turn(self.plan(), start), keys.Hands(w, lambda: ME),
                                             sight=placeattrs.Sight(now=lambda: 5))())
             self.assertEqual(kind, "wake")
-            # 区切りで打った compact と、費用の読み（rentfx）が記録から見分ける印（renttalk.CUT_MARK）と、焦点を添える
-            self.assertIn(renttalk.CUT_MARK, given(text))
-            self.assertNotIn(renttalk.JUDGED_MARK, given(text))
+            # 区切りで打った compact と言い、焦点を添える
+            self.assertIn("区切り〔--compact〕で会話を compact した", given(text))
+            self.assertNotIn("費用の判断で会話を compact した", given(text))
             self.assertIn("次は直しを書く", given(text))
         self.assertEqual(wake_compact.compact_turn(wakestate.Turn(self.plan(), stop), Attrs.of(self.g.worktree_attrs(self.place)),
                                                    keys.Hands(w, lambda: ME, pause=compacted, looks=1)), ("end", None))
@@ -206,7 +205,6 @@ class HookCompact(HookBase):
         place = self.g.admin_dir(self.place)
         with self.rent_or_buy(answered(action="buy", consult=True, reason="reached_buy_cost", why="w")):
             self.assertEqual(warm(), wake_compact.CONSULT_TEXT)
-        self.assertRegex(self.asked_part[0][1].pop("key"), r"^s1/[0-9a-f]{8}$")
         # 問う前の判断には問いの費用（出力のトークンと、焦点が返らない割合）を足す（計画の 6 の足す 4。額にするのは部品）
         self.assertEqual(self.asked_part, [("compact", {"lifetime": 300, "ask": True, "deferred": 0,
                                                         "defer_limit": wake_compact.DEFER_LIMIT, "forced": False,
@@ -225,8 +223,8 @@ class HookCompact(HookBase):
             self.assertEqual(w.writes, ["/compact 直しの残りと試験の結果"])
             kind, text = given(wake_check.checker(wakestate.Turn(self.plan(), start), keys.Hands(w, lambda: ME),
                                             sight=placeattrs.Sight(now=lambda: 5))())
-            # 費用の判断で打った compact の印（renttalk.JUDGED_MARK。費用の読みが記録から見分ける）と、会話が答えた焦点を添える
-            self.assertIn(renttalk.JUDGED_MARK, given(text))
+            # 費用の判断で打った compact と言い、会話が答えた焦点を添える
+            self.assertIn("費用の判断で会話を compact した", given(text))
             self.assertIn("直しの残りと試験の結果", given(text))
         with self.rent_or_buy(go):
             self.assertEqual(wake_compact.compact_turn(wakestate.Turn(self.plan(), payload), Attrs.of(self.g.worktree_attrs(self.place)),
@@ -324,7 +322,7 @@ class HookCompact(HookBase):
         self.assertEqual((judged["worth"], judged["reason"], judged["spent"], judged["compact_cost"], judged["context"]),
                          (False, "within_buy_cost", 0.1, 0.5, wakenames.COMPACT_FLOOR * 2))
         self.assertIn("まだ compact の費用の元が取れないと答えた（not yet）", given(judged["why"]))
-        self.assertEqual({k: v for k, v in self.asked_part[0][1].items() if k not in ("lifetime", "key")},
+        self.assertEqual({k: v for k, v in self.asked_part[0][1].items() if k != "lifetime"},
                          {"ask": False, "deferred": 0, "defer_limit": 0, "forced": False})
         with self.rent_or_buy(answered(action="buy", reason="reached_buy_cost", why="w")):
             self.assertTrue(self.mark_judged(self.transcript(1000))["worth"])   # 下限より小さくても部品の答えで決める

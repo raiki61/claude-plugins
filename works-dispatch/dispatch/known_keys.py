@@ -7,7 +7,7 @@ docs/standards/breakage-detection.md の決まり 3）。止めるかは読む�
 https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation ）。消えた鍵や書き間違えた鍵がゲートだった場合、黙って
 通すとチェックを緩めるため。
 
-中を見ない表: 役の [roles.settings] と受け持ちの settings（Claude Code に渡す中身。ただし SETTINGS_OWN の鍵だけは works-dispatch が読む）、ツールの inputSchema（JSON Schema）、[[land.after]] と [[task.after]] の input（ツールに渡す中身）。
+中を見ない表: 役の [roles.settings] と受け持ちの settings（Claude Code に渡す中身。ただし SETTINGS_OWN の鍵だけは works-dispatch が読む）、ツールの inputSchema（JSON Schema）、[[land.after]] の input（ツールに渡す中身）。
 鍵を足す・外すときは、読む側と一緒にここを直す（試験 test_known_keys が今の会社の形の見本で、知らない鍵が 0 件かを確かめる）。
 """
 
@@ -26,7 +26,7 @@ SETTINGS_OWN = ("autoCompactPercent",)
 # 会社の形の表ごとの、読む鍵。表の名前は TOML の書き方の表の名前（頂きは ""、[land.roles.<役>] は land.roles）
 COMPANY = {
     "": ("name", "description", "desk", "gh_user", "shared_instructions", "default_role", "desk_role", "roles", "skills", "land",
-           "task", "note_check"),
+           "note_check"),
     "roles": ("name", "instructions", "model", "effort", "account", "settings", "deliver", "deliver_check", "holders", "ask_check",
               "ask_holders", "lifetime", "context", "rent_or_buy", "machine", "tools", "former_names"),
     "roles.tools": ("name", "title", "description", "inputSchema", "command", "fallback_role", "paths"),
@@ -36,8 +36,6 @@ COMPANY = {
     "land": ("mode", "gate", "check", "main", "pr_check", "queue", "batch", "roles", "after", "baselines"),
     "land.roles": ("mode", "gate", "check", "main", "pr_check"),
     "land.after": ("role", "tool", "input"),
-    "task": ("after",),
-    "task.after": ("role", "tool", "input"),
 }
 # 会社の形の外した鍵: 表 → {鍵: 行き先（読まなくなった訳と、代わりに書く所）}。読まずに注記を出すだけ（古い鍵を読む期間は置かない。
 # 持ち主 2026-10-31「全部入れ替えたらいいでしょ？」）。外した鍵の役も --deliver・--ask を止める（roleload.load の odd）が、ゲートの鍵でない
@@ -116,13 +114,7 @@ def company(raw: Mapping[str, object], path: str) -> list[str]:
     for i, s in enumerate(_rows(raw, "skills")):
         where = _entry(path, "skills", i, s)
         out += _notes(where, "skills", s) + (_notes(f"{where} の start", "skills.start", s.get("start")) if isinstance(s, dict) else [])
-    out += land(raw.get("land"), path)
-    task = raw.get("task")
-    if isinstance(task, dict):
-        out += _notes(f"{path}: task", "task", task)
-        for i, x in enumerate(_rows(task, "after")):
-            out += _notes(f"{path}: task.after[{i}]", "task.after", x)
-    return out
+    return out + land(raw.get("land"), path)
 
 
 ALL = object()   # land の role に渡す、[land.roles.<役>] を全部見る印（会社の形の全体を見るとき）

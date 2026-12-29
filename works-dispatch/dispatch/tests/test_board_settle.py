@@ -18,6 +18,8 @@ from taskcore.ids import AskId, SessionId
 from taskcore.logs import InboxDir
 from deptattrs import Attrs
 from . import schemacheck
+import board
+import boardanswer
 import boardhttp
 import boardsettle
 import boardsnap
@@ -26,7 +28,7 @@ import roster
 import wakemark
 from nodes import deliver, wake
 from ports import chat, term
-from taskcore import ledger, remind
+from taskcore import ledger
 from taskcore.questions import SETTLED
 from .board_cases import A, B, D1, D2, rid, ask, delivered, copied, CHOOSE, CONFIRM
 from .portstubs import BarePorts, GitStub, swap
@@ -34,6 +36,7 @@ from .typed import given, noted
 
 if typing.TYPE_CHECKING:
     from taskcore.viewtypes import LogRow
+    from taskcore.wordtypes import ToldStatus
     from waketypes import WakeMark
     from wiring import Ports
 
@@ -69,7 +72,7 @@ class Settle(unittest.TestCase):
             deliver.log(self.box, r)
 
     def call(self, **kw: object) -> tuple[int, str]:
-        a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "answer": False, "config": None,
+        a = argparse.Namespace(**{"settle": None, "text": None, "dry_run": False, "answer": False, "config": None,
                                   **kw})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -90,14 +93,12 @@ class Settle(unittest.TestCase):
         self.call(settle=[A])
         self.assertEqual([r["n"] for r in self.settled()], [[2], [1]])
 
-    def test_before_closes_the_old_backlog_and_dry_run_writes_nothing(self) -> None:
-        self.now = 2000.0
-        with swap(remind, "parse_on", remind.parse_on)(lambda text: 500.0):
-            rc, out = self.call(settle=[], before="2026-12-01", dry_run=True)
-            self.assertEqual(rc, 0, out)
-            self.assertIn("全 2 件", out)
-            self.assertEqual(self.settled(), [])
-            self.call(settle=[], before="2026-12-01")
+    def test_closing_a_whole_delivery_writes_one_row_and_dry_run_writes_nothing(self) -> None:
+        rc, out = self.call(settle=[A], dry_run=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("全 2 件", out)
+        self.assertEqual(self.settled(), [])
+        self.call(settle=[A])
         got = self.settled()
         self.assertEqual([(r["deliver"], r["n"]) for r in got], [(D1, None)])   # 結果報告の問いを全部閉じるなら n は無し
         self.assertNotIn("why", got[0])
@@ -133,10 +134,8 @@ class Settle(unittest.TestCase):
         self.assertEqual(sorted(r["deliver"] for r in self.settled()), [E2, E3])
         self.assertEqual([r["deliver"] for r in deliver.records(InboxDir(str(other))) if r.get("kind") == SETTLED], [E1])
 
-    def test_it_refuses_unknown_targets_and_missing_arguments(self) -> None:
+    def test_it_refuses_unknown_targets(self) -> None:
         self.assertEqual(self.call(settle=["ffffff"])[0], 2)
-        self.assertEqual(self.call(settle=[])[0], 2)
-        self.assertEqual(self.call(settle=[], before="来週")[0], 2)
         self.assertEqual(self.settled(), [])
 
 
@@ -148,7 +147,7 @@ class Answer(Settle):
         super().setUp()
         self.told: list[tuple[str, str, wake.Letter, posts.Caller, list[str]] | str] = []
 
-        def told(to: str, inbox: InboxDir, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[str, str]:
+        def told(to: str, inbox: InboxDir, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[ToldStatus, str]:
             return noted(self.told, (to, inbox, letter, caller, notes), ("noticed", "待ち受けが渡す"))
         tell = swap(posts, "tell", posts.tell)(told)
         tell.start()
@@ -177,21 +176,6 @@ class Answer(Settle):
         rows = deliver.records(self.box)
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
 
-    def test_an_answer_to_an_outside_requester_is_refused_and_leaves_no_notice(self) -> None:
-        # 外の依頼元（「<口>:<名前>」。会話を持たない）が受けた結果報告の持ち主の問い: 答えを渡す先が無いので --answer は断り、知らせを置かない。
-        # 答えずに閉じる --settle はできる（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
-        d4 = rid(503)
-        (self.inbox / "d4.md").write_text("+++\nopen = [{question = \"C か D か\", holder = \"owner:choose\"}]\n+++\n", encoding="utf-8")
-        deliver.log(self.box, {**delivered(d4, self.C, 700, [CHOOSE], str(self.inbox / "d4.md")), "status": "outside",
-                                      "to": {"name": "cli:muse", "wake": None}})
-        rc, out = self.call(settle=[f"{d4}#1"], answer=True, text="C にする")
-        self.assertNotEqual(rc, 0, out)
-        self.assertEqual(self.told, [])
-        self.assertEqual([r for r in self.settled() if r["deliver"] == d4], [])
-        rc, out = self.call(settle=[f"{d4}#1"], text="答えずに閉じる")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(len([r for r in self.settled() if r["deliver"] == d4]), 1)
-
     def test_an_answer_to_a_delivery_without_a_file_is_refused_and_can_be_closed_without_it(self) -> None:
         # 要約のファイルの無い結果報告（file が null）は、宛先が在っても、答えを置く受信箱が決まらない
         d4 = rid(504)
@@ -216,7 +200,7 @@ class Answer(Settle):
         # 届けた後に閉じ損ねた（閉じた印を書く前に落ちた）: 打ち直すと、同じ答えの番号の知らせがログに在るので届け直さず閉じる
         real = boardsettle._write_marks
 
-        def tell(to: str, inbox: InboxDir, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[str, str]:
+        def tell(to: str, inbox: InboxDir, letter: wake.Letter, caller: posts.Caller, notes: list[str]) -> tuple[ToldStatus, str]:
             self.told.append(to)
             deliver.log(inbox, {"to": to, "id": letter.id, "kind": "note", "text": letter.line, "at": 1})
             return "noticed", ""
@@ -242,7 +226,6 @@ class Answer(Settle):
         self.assertEqual(self.call(settle=[f"{self.D3}#1"], answer=True)[0], 2)                      # 答えの字が無い
         self.assertEqual(self.call(settle=[A], answer=True, text="A")[0], 2)                         # 問いが 2 つに当たる
         self.assertEqual(self.call(settle=["111111#1"], answer=True, text="A")[0], 2)                # 受けた会話の宛先の無い結果報告
-        self.assertEqual(self.call(settle=[], before="2026-12-01", answer=True, text="A")[0], 2)
         self.assertEqual((self.told, self.settled()), ([], []))
 
     def test_an_answer_to_a_copied_question_goes_to_who_received_the_top_copy(self) -> None:
@@ -299,8 +282,9 @@ class Server(unittest.TestCase):
             def text(self, receipt: str) -> bytes | None:
                 asked.append(receipt)
                 return b'{"id": "x"}' if receipt == A else None
-        snap = Snap([], lambda cwd: None)   # 通知の無いボード（/health が読む。notifier は None）
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), boardhttp.handler(snap, b"<html></html>"))
+        snap = Snap([], lambda cwd: None)
+        api = board.answer_api(boardanswer.Settler(self.id(), {}))
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), boardhttp.handler(snap, b"<html></html>", api))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)

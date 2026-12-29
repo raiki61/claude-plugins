@@ -1,14 +1,12 @@
-"""タスクの木の読み方: 回した先・待っている先をたどる問い（forwarded_open・awaited）と、--todo の絞り込み・数え・文字と HTML の表示。
+"""タスクの木の読み方: 回した先・待っている先をたどる問い（forwarded_open・awaited）と、--todo の絞り込み・数え・文字の表示。
 ログから木を組み立てる所（ledger.build）と、状態・種類の表は持たず、ledger の物を読むだけ。I/O は持たない。"""
 
 from __future__ import annotations
 
-import dataclasses
-import html
 import typing
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 
-from taskcore import ledger, states
+from taskcore import states
 from taskcore.ledger import OLD_STATE_WORDS, STATES
 
 if typing.TYPE_CHECKING:
@@ -150,7 +148,7 @@ def age(sec: float | None) -> str:
 
 
 def tally_line(t: Tally) -> str:
-    """数えの 1 行（--todo の頭と、--html のページの頭）。"""
+    """数えの 1 行（--todo の頭）。"""
     parts = "・".join(f"{STATES[k][0]} {n}" for k, n in t["counts"].items())
     ratio = "-" if t["done_ratio"] is None else f"{round(t['done_ratio'] * 100)}%"
     old = t["oldest_open"]
@@ -190,116 +188,3 @@ def lines(forest: Iterable[Node], when: When | None = None, now: float | None = 
     for n in forest:
         _walk(n, 0, when, now, out)
     return out
-
-
-# 1 枚の HTML のページ（--todo --html）。読む側は VS Code の Remote-SSH の HTML の表示で、ページの遷移と外のファイルのスクリプトが効かない
-# ので、CSS とスクリプトをページの中に書き、畳みは details にする
-MARKS = {"queued": "◌", "working": "○", "waiting": "?", "done": "✓", "dropped": "✕", "failed": "!"}
-PAGE = """<!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><title>やること</title>
-<style>
-body{font:14px/1.6 -apple-system,"Hiragino Sans",sans-serif;margin:1.5em;color:#222;background:#fff}
-h1{font-size:1.2em;margin:0 0 .3em}
-.bar{color:#666;margin-bottom:1em}
-ul{list-style:none;margin:0;padding-left:1.4em}
-body>ul{padding-left:0}
-li{margin:.15em 0}
-summary{cursor:pointer}
-.mark{display:inline-block;width:1.3em;text-align:center;color:#888}
-.s-working .mark,.s-waiting .mark{color:#0a6}
-.s-queued .mark{color:#c80}
-.s-failed .mark{color:#c33}
-.closed>.row .title,.closed>details>summary .title{color:#999;text-decoration:line-through}
-.meta{color:#999;font-size:.85em;margin-left:.6em}
-.why,.follow{color:#666;font-size:.9em;margin-left:1.3em}
-.follow a{color:#36c}
-body.hide .closed{display:none}
-:target>.row,:target>details>summary{background:#ffd}
-</style></head>
-<body class="%(hide)s">
-<h1>やること</h1>
-<div class="bar">開いている %(open)d 件 ・ 全部 %(all)d 件 ・ %(when)s にログから作った
-<label><input type="checkbox" id="all"%(checked)s> 完了した物も出す</label></div>
-%(tally)s<ul>
-%(body)s
-</ul>
-<script>
-document.getElementById("all").addEventListener("change", function (e) {
-  document.body.classList.toggle("hide", !e.target.checked);
-});
-function reveal() {
-  var t = location.hash && document.getElementById(location.hash.slice(1));
-  if (!t) return;
-  if (t.classList.contains("closed")) { document.body.classList.remove("hide"); document.getElementById("all").checked = true; }
-  for (var p = t.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
-}
-window.addEventListener("hashchange", reveal);
-reveal();
-</script>
-</body></html>
-"""
-
-
-def _title(t: TaskView) -> str:
-    """タスクの題（無ければ「（題なし）」）を HTML に escape した字。"""
-    return html.escape(t["title"] or "（題なし）")
-
-
-def _extra(n: Node, tasks: Mapping[AskId, TaskView]) -> str:
-    """木の 1 つのタスク n の下に足す行（回答待ちの訳・続きのタスク・続きのリマインダー）の HTML。"""
-    t = n["task"]
-    extra = ""
-    if t["state"] == "waiting" and t["why"]:
-        extra += f'<div class="why">回答待ちの訳: {html.escape(t["why"])}</div>'
-    for f in n["follows"]:
-        extra += f'<div class="follow">→ 続き: <a href="#t-{f}">{_title(tasks[f])}</a></div>'
-    for r in n["reminders"]:
-        extra += (f'<div class="follow">→ 続き（リマインダー{"、閉じた" if r["closed"] else ""}）: {html.escape(r["text"][:60])}'
-                  f' ・ {r["id"][-6:]}</div>')
-    return extra
-
-
-@dataclasses.dataclass(frozen=True)
-class PageLook:
-    """1 枚の HTML のページの見せ方。made は作った時刻の字、when(時刻) は日時の字を返す（省けば更新の時刻を出さない）、everything は始めから
-    完了した物も出すか、flat は絞り込みの見せ方（flat の forest）か。flat なら、完了の印を下のタスクでなく自分の状態で付け、数えの行が絞る前の
-    範囲の物と添える。"""
-
-    made: str
-    when: When | None = None
-    everything: bool = False
-    flat: bool = False
-
-
-def page(forest: Sequence[Node], view: LedgerView, look: PageLook, counted: Tally | None = None) -> str:
-    """タスクの木の 1 枚の HTML。forest は select(view, everything=True) の物を渡し、完了したブランチは class closed で畳む（look.everything で
-    なければ始めは隠す）。counted は tally の物で、渡せばページの頭に数えの 1 行を出す。"""
-    tasks, when, flat = view["tasks"], look.when, look.flat
-
-    def row(t: TaskView) -> str:
-        stamp = f"{when(t['updated'])} ・ " if when else ""
-        return (f'<span class="mark" title="{html.escape(t["label"])}">{MARKS[t["state"]]}</span>'
-                f'<span class="title">{_title(t)}</span><span class="meta">{t["label"]} ・ {stamp}{t["id"][-6:]}</span>')
-
-    def item(n: Node) -> str:
-        t = n["task"]
-        extra = _extra(n, tasks)
-        live = states.is_open(t["state"]) if flat else t["open"]
-        cls = f'task s-{t["state"]} {"open" if live else "closed"}'
-        if n["kids"]:
-            kids = "\n".join(item(k) for k in n["kids"])
-            return (f'<li class="{cls}" id="t-{t["id"]}"><details{" open" if t["open"] else ""}><summary>{row(t)}</summary>'
-                    f'{extra}<ul>\n{kids}\n</ul></details></li>')
-        return f'<li class="{cls}" id="t-{t["id"]}"><div class="row">{row(t)}</div>{extra}</li>'
-    shown: list[TaskView] = []
-
-    def walk(n: Node) -> None:
-        shown.append(n["task"])
-        for k in n["kids"]:
-            walk(k)
-    for n in forest:
-        walk(n)
-    return PAGE % {"hide": "" if look.everything else "hide", "checked": " checked" if look.everything else "",
-                   "open": sum(1 for t in shown if states.is_open(t["state"]) or ledger.held(view, t)), "all": len(shown),
-                   "when": html.escape(look.made),
-                   "tally": f'<div class="bar">{"絞り込む前の範囲の" if flat else ""}{html.escape(tally_line(counted))}</div>\n' if counted else "", "body": "\n".join(item(n) for n in forest)}

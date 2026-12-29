@@ -12,7 +12,7 @@
 4. report
 止まっている（blocked）・会話が開いている（already_open）などは誤りではないので、終了の値は 0。
 
-一覧で回すとき（--pr・--issue 無し）は、2 の fresh で、会話の開いている PR を送り直すか決める。自分の PR でレビュアーの付いていない物は、
+一覧で回すとき（--pr 無し）は、2 の fresh で、会話の開いている PR を送り直すか決める。自分の PR でレビュアーの付いていない物は、
 名指し（--pr）でも一覧でも、開くが 1 ターン目だけを送る。
 会話の開いていない PR も、前に送った控えが有って、その後に自分以外の動きも head の変化も無ければ開かない（no_news）。
 送り直す PR は、provision の前に部署の古い会話を止めて（movestop.stop_talk）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
@@ -27,10 +27,9 @@
 場所で既に開いていても、手すきでローカルの作業が無ければ、相手の新しい返事が無くても一覧の回の送り直しと同じに立て直して /catchup を打つ
 （タスク 2d6839）。作業中・ローカルの作業が有る・会話が 2 つ以上・部署の作業場なら触らない。
 どの回も、/catchup が届かなかった PR を、報告の終わりに 1 本 1 行で訳と一緒に出す（report.skipped）。
---issue N は、issue に結んだブランチの場所を開き（ブランチが無ければ GitHub に作って issue に結ぶ）、1 ターン目の /catchup N まで送って止める。
 --no-second は 2 ターン目の文を送らず、/catchup だけで止める。
---open-only は --pr か --issue と一緒に使い、作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（持ち主が会話で手で打つ。
-タスク 4f95ed）。PR なら部署の属性 company.sent-via に印 open_only を書き、印が残る間は、会話が開いていれば一覧の回が送り直さない。
+--open-only は --pr と一緒に使い、作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（持ち主が会話で手で打つ。
+タスク 4f95ed）。部署の属性 company.sent-via に印 open_only を書き、印が残る間は、会話が開いていれば一覧の回が送り直さない。
 --open-only で名指した PR の会話が既に開いていれば、立て直さずにそのまま残す（already_open）。
 --then <コマンド>（重ねて複数）は --pr と一緒に使い、その PR の会話にスラッシュコマンドを、前のターンが終わってから 1 本ずつ順に打つ
 （catchup_open.type_then・turn.in_order。タスク 96bf89）。会話が開いて手すきなら、立て直さずにその会話へ --then のコマンドだけを打つ（前のレビューの
@@ -49,37 +48,33 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
 フック shape_hook.py が、その会社の分を同じ中身で付け直す）。
 どちらも dispatch の設定が無くても動く（有れば、会話のアカウントと、設定の置き場の会社の情報を見る）。
 
-使い方: python3 dispatch.py [--config <パス>] [--repo OWNER/NAME] [--pr N ... | --issue N] [--no-second | --open-only] [--dry-run | --clean [--apply]]
+使い方: python3 dispatch.py [--config <パス>] [--repo OWNER/NAME] [--pr N ...] [--no-second | --open-only] [--dry-run | --clean [--apply]]
         python3 dispatch.py --pr N ... --then <コマンド> [--then <コマンド> ...] [--dry-run]
         python3 dispatch.py --task <名前> --branch <ブランチ> --brief <タスクのファイル> [--repo OWNER/NAME か代表の clone] [--base <ブランチ>]
-                            [--from-name <呼んだ会話の名前>] [--from-account <アカウントの名>] [--role <役>] [--model <モデル>] [--effort <effort>] [--dry-run]
+                            [--from-name <呼んだ会話の名前>] [--role <役>] [--model <モデル>] [--effort <effort>] [--dry-run]
         python3 dispatch.py --tree [--json] | --sync [--dry-run]
         python3 dispatch.py --ask <会社/役 か部署の名前か会社の名前> (--text <文> | --brief <ファイル>) [--task <名前> --branch <ブランチ>] [--model <モデル>] [--effort <effort>]
                             [--area <領域>] [--under <目標> | --single] [--dry-run]（ログに領域の在る会社のルートのタスクは --area が要る。
                             領域の無い会社でログに目標の在る物は --under か --single が要る）
-        python3 dispatch.py --ask <宛先> (--text <文> | --brief <ファイル>) --via cli --from-name <名前> [--area <領域>] [--under <目標> | --single]
-                            （Claude Code の会話の外のエージェントから。依頼元は「cli:<名前>」。結果は --todo <タスク番号> --json の reports）
         python3 dispatch.py --say <部署の名前か会社の名前かブランチか #PR の番号> (--text <文> | --brief <ファイル>) [--dry-run]
         python3 dispatch.py --deliver <要約のファイル> [--for <タスク番号> | --again] [--dry-run]
         python3 dispatch.py --goal <題> [--goal-source owner|ai] [--by-owner] [--under <目標>] [--text <要約>] [--on YYYY-MM-DD] [--order <数>]
                             [--done-when <終わりの条件の 1 行>] [--dry-run]（AI の目標は --done-when が要る）
         python3 dispatch.py --goal-set <目標> [--title <題>] [--text <要約>|-] [--under <目標>|-] [--on <日付>|-] [--order <数>|-]
-                            [--goal-status active|paused|retired|completed] [--goal-source owner|ai] [--momentum on_track|at_risk|behind|-]
-                            [--momentum-note <文>|-] [--done-when <文>|-] [--by-owner] [--dry-run]
+                            [--goal-status active|paused|retired|completed] [--goal-source owner|ai] [--done-when <文>|-] [--by-owner] [--dry-run]
         python3 dispatch.py --goal-update <目標> --text <一言> [--about <タスク番号>] [--dry-run] | --goal-link <タスク番号> (--under <目標> | --single) [--dry-run]
         python3 dispatch.py --goals [--all]
         python3 dispatch.py --area-add <題> [--text <要約>] [--order <数>] [--dry-run] | --areas [--all]
         python3 dispatch.py --area-set <領域> [--title <題>] [--text <要約>|-] [--order <数>|-] [--area-status active|archived] [--dry-run]
         python3 dispatch.py --area-link <タスク番号> --area <領域>|- [--dry-run]
         python3 dispatch.py --board [--port <番号>] [--detach] [--restart]
-        python3 dispatch.py --mcp      # MCP の stdio のサーバー（Claude Code・Codex の設定から起動する。docs/api.md の「MCP の stdio」）
         python3 dispatch.py --rest（部署か窓口の場所から。今は会話を空にしてよい区切りと印す）
         python3 dispatch.py --compact [焦点]（部署か窓口の場所から。同じ仕事の前の部分が完了したので、ここで compact してよい区切りと印す）
         python3 dispatch.py --done（畳む部署の場所から。結果報告してメインブランチに入れ終えたので、ターンの終わりに会話を止めて部屋を片付けてよいと印す）
         python3 dispatch.py --retire <部署> [--dry-run]（畳む部署の会話を止めてから、--clean と同じ決まりで片付ける）
         python3 dispatch.py --land <部署> [--repo OWNER/NAME か代表の clone] [--dry-run]
         python3 dispatch.py [--repo 代表の clone] --queue-run -- <コマンド> [<引数> ...]（外のツールが --land と同じ列に並んで走る。queuerun.py）
-        python3 dispatch.py --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <依頼元> [--boss-account <名>]] [--seat] [--dry-run]
+        python3 dispatch.py --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <依頼元>] [--seat] [--dry-run]
         python3 dispatch.py --desk [<名前>] [--role <役>] [--dry-run]
         python3 dispatch.py --handover <前の名前> [--dry-run]（後継の部署の場所から、そのターンの中で）
         python3 dispatch.py --init --repo OWNER/NAME --source <代表の clone> | --init-company [--local] [--repo <代表の clone>]
@@ -87,7 +82,7 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
 部署の回（--task・--ask・--land・--tree）は、設定の [[repos]] が無くても、代表の clone の場所（--repo のパスか打った場所）から
 会社を決める（shapes._department_repo）。[[repos]] は PR を開く回と、gh_user・copy_files を会社の形と別に決めたいときだけ要る。
 
-PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れは catchups.py が持つ。
+PR を開く回（--pr と引数なしの一覧）の流れは catchups.py が持つ。
 --task（部署を立てる）は deptstart.py、--tree・--sync・--check は shapes.py、--init・--init-company は inits.py、--clean は cleans.py が持つ。
 --ask（依頼。会社の形の設計 4.5）の流れは askflow.py、--take・--withdraw・--first の流れは queuecmds.py、--deliver（結果報告）は delivers.py が持つ。
 --say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done は endings.py、--compact は compacts.py が持つ。
@@ -108,7 +103,6 @@ import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from wiring import Ports  # noqa: E402,F401  口の束は wiring が組み立てる（試験は dispatch.Ports で取る）
-import apicmds  # noqa: E402
 import askcmds  # noqa: E402
 import companycmds  # noqa: E402
 import goalcmds  # noqa: E402
@@ -166,14 +160,13 @@ OPTIONS = (
     companycmds.options_tree, viewcmds.options_todo, companycmds.options_sync,
     askcmds.options_ask, movecmds.options, askcmds.options_queue, startcmds.options, viewcmds.options_board,
     goalcmds.options_goals, goalcmds.options_areas, viewcmds.options_settle, placecmds.options, companycmds.options_retire,
-    repocmds.options_land, _option_queue_run, viewcmds.options_rent, repocmds.options_keep_removal, companycmds.options_reorg,
-    askcmds.options_assignee, apicmds.options, askcmds.options_outside)
+    repocmds.options_land, _option_queue_run, repocmds.options_keep_removal, companycmds.options_reorg)
 
 # 段の並び（routing.py の約束）。上から順に、一緒に使えない引数を止めるか、受け持つ入口を回す。幾つも打ち間違えたときに出る訳も、この順で決まる
 STAGES = (
-    movecmds.own_flags, viewcmds.rent_commands, companycmds.init, startcmds.stray_input,
+    movecmds.own_flags, companycmds.init, startcmds.stray_input,
     goalcmds.commands, startcmds.commands, movecmds.commands, askcmds.stray_forward, placecmds.handover_commands,
-    viewcmds.todo_commands, apicmds.commands, askcmds.marks, apicmds.mcp, viewcmds.board_commands, askcmds.commands, placecmds.commands,
+    viewcmds.todo_commands, viewcmds.board_commands, askcmds.commands, placecmds.commands,
     companycmds.retire_commands, askcmds.stray_text, companycmds.reorg_commands, repocmds.stray_keep_removal, companycmds.shape_commands,
     repocmds.commands)
 

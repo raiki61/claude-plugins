@@ -1,9 +1,9 @@
 """受信箱と台帳の読み書きの部品: タスク番号の作り方（new_id）・本文の指紋（digest）・受信箱に本文を置く（put）・台帳（log.jsonl）に
-1 行足す（log・log_each）・台帳の行を読む（records。1 つのタスクの行だけなら rows_about）・待ち受けの動きの行を読む（watch_records）と、外の依頼元（Claude Code の会話を持たない依頼元）の名前の決まり（outside_name・is_outside）。
+1 行足す（log・log_each）・台帳の行を読む（records。1 つのタスクの行だけなら rows_about）・待ち受けの動きの行を読む（watch_records）。
 
 受信箱の場所（inbox_of。taskcore/logs.py）と台帳の行から射影を作る決まり（taskcore/ledger.py）は芯が持ち、ここは読み書きだけを持つ。部署の属性・
-herdr・Claude Code の会話を知らない。打つ側（部署の会話・API・MCP・Claude Code の外のエージェントが打つ CLI）と、受けて動かす側
-（部署の会話と待ち受け）のどちらからも、この部品だけで台帳を読み書きできる（設計 docs/specs/2026-12-16-outside-requester-design.md の 2）。
+herdr・Claude Code の会話を知らない。打つ側と、受けて動かす側（部署の会話と待ち受け）のどちらからも、この部品だけで
+台帳を読み書きできる。
 nodes/deliver.py から分けた。nodes/deliver.py は、呼ぶ側のため同じ名前を読み直して出す。
 """
 
@@ -12,13 +12,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import time
 import typing
 import uuid
 
 from kit import filex
-from taskcore.claim import NAME
 from taskcore.logs import LOG, WATCH_KINDS, WATCH_LOG, merge
 
 if typing.TYPE_CHECKING:
@@ -27,11 +25,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable
     from taskcore.viewtypes import LogRow, WatchRow
 
-# 行の直下の via: 外の口（API・stdio の MCP・Claude Code の外のエージェントが打つ CLI）から来た行の入口。CLI を会話から打った行には無い
-VIA = ("api", "mcp", "cli")
-# 外の依頼元の名前「<口>:<名前>」（設計 docs/specs/2026-12-16-outside-requester-design.md の 3）。名前の字はトークンの名前と同じ
 WATCH_LIMIT = 16 * 1024 * 1024   # 待ち受けの動きの行のファイルをこの大きさで退ける（filex.rotate。タスクの木の元でないので、2 世代より前は要らない）
-OUTSIDE = re.compile(r"(?:" + "|".join(VIA) + r"):" + NAME.pattern + r"\Z")
 
 
 def digest(text: str | None) -> str:
@@ -101,30 +95,3 @@ def rows_about(inboxes: Iterable[InboxDir | None], ask_id: AskId) -> list[LogRow
 def watch_records(inbox: InboxDir) -> list[WatchRow]:
     """待ち受けの動きの行（ledger.WATCH_KINDS）の並び。退けた前の世代（filex.rotate）は読まない。"""
     return typing.cast("list[WatchRow]", filex.read_rows(os.path.join(inbox, WATCH_LOG)))
-
-
-def outside_name(via: str, name: str | None) -> str:
-    """外の依頼元の名前「<口>:<名前>」。口は VIA のどれか、名前は [a-z0-9._-] の 1〜64 字。外れれば ValueError。
-    部署と窓口の名前は「:」を持たない（ブランチの名前から作る名前は git の決まりで「:」を持てず、役の名前は会社の形の日本語の語）ので、
-    この形の名前の依頼元は、どの会話の待ち受けの宛先（「会社/名前」）とも重ならない。"""
-    if via not in VIA or not NAME.fullmatch(name or ""):
-        raise ValueError(f"外の依頼元の名前は、口（{'・'.join(VIA)}）と [a-z0-9._-] の 1〜64 字の名前で作る（口 {via}・名前 {name}）")
-    return f"{via}:{name}"
-
-
-def valid_name(name: str | None) -> bool:
-    """外の依頼元の名前の後ろ半分（--from-name・トークンの名前）の字の形か: [a-z0-9._-] の 1〜64 字。"""
-    return bool(NAME.fullmatch(name or ""))
-
-
-def requester_name(via: str | None, name: str | None, in_chat: object) -> str | None:
-    """行に書く打った者の名前: Claude Code の会話の外（in_chat が偽）から外の口（via）で打ったなら外の依頼元の名前「<口>:<名前>」、
-    ほかは name のまま。--ask・--note・--settle が同じこの決まりで名前を書く（同じ依頼元の行が、どの種類でも同じ名前になる）。"""
-    return outside_name(via, name) if via and not in_chat else name
-
-
-def is_outside(name: str | None) -> bool:
-    """依頼元の名前 name が外の依頼元の形（outside_name）か。外の依頼元へは、結果報告も知らせも会話の待ち受けに宛てない
-    （台帳の結果報告の行を、依頼元が自分で読む）。"""
-    return name is not None and bool(OUTSIDE.match(name))
-

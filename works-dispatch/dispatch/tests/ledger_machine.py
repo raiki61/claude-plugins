@@ -22,7 +22,7 @@ if typing.TYPE_CHECKING:
 DEPTS = st.sampled_from(["調べ", "作業", "点検"])
 LOGS = st.sampled_from([(0,), (1,), (0, 1)])   # 行を書くログ
 PICK = st.integers(0, 999)   # 当たるタスクのうち何番目か（余りで選ぶ）
-WHO, TTL = st.sampled_from(["local/甲", "local/乙"]), st.sampled_from([60, 300])
+WHO = st.sampled_from(["local/甲", "local/乙"])
 Logs = tuple[int, ...]   # 行を書くログの番号
 Held = tuple[str, int, float]   # 生きている lease（取り手, fence, 期限）
 OPEN = ("queued", "working", "waiting")
@@ -252,51 +252,51 @@ class ClaimMachine(RuleBasedStateMachine):
         self.rows: list[LogRow] = [{"id": self.TASK, "kind": "ask", "at": self.clock, "status": "sent", "from": party("窓口"),
                       "to": party("調べ", "path")}]
 
-    def ask(self, op: ClaimOp, who: str, ttl: int | None = None, fence: int | None = None) -> tuple[int, Lease | None, LogRow | None]:
-        """入口（api_core）と同じに答えを聞き、行が在れば足す。答えの番号と lease と、足した行を返す。時計は呼ぶ側が先に進めておく（同じ時刻の行の
+    def ask(self, op: ClaimOp, who: str, fence: int | None = None) -> tuple[bool, Lease | None, LogRow | None]:
+        """入口（taskclaim）と同じに答えを聞き、行が在れば足す。通ったかと lease と、足した行を返す。時計は呼ぶ側が先に進めておく（同じ時刻の行の
         順は claim.sort_key が期限の早い順に決めるので、打った順と違うことがある）。"""
         mine = [r for r in self.rows if r["kind"] == claim.KIND]
-        got = claim.decide(claim.Request(op, who, ttl, fence), claim.Target(self.open, None, mine), self.clock)
+        got = claim.decide(claim.Request(op, who, fence), claim.Target(self.open, mine), self.clock)
         if got["row"]:
             self.rows.append({**got["row"], "id": self.TASK})
-        return got["code"], got["lease"], got["row"]
+        return got["reason"] is None, got["lease"], got["row"]
 
     def live(self) -> Held | None:
         """今の時刻に生きている lease。"""
         return self.lease if self.open and self.lease and self.clock < self.lease[2] else None
 
-    @rule(who=WHO, ttl=TTL)
-    def acquire(self, who: str, ttl: int) -> None:
+    @rule(who=WHO)
+    def acquire(self, who: str) -> None:
         self.clock += 1
         held = self.live()
-        code, lease, row = self.ask("acquire", who, ttl)
-        assert (code == 200) == (self.open and (held is None or held[0] == who)), "取れるのは、開いていて、ほかの人が持っていないときだけ"
+        passed, lease, row = self.ask("acquire", who)
+        assert passed == (self.open and (held is None or held[0] == who)), "取れるのは、開いていて、ほかの人が持っていないときだけ"
         if row:
             assert lease is not None, "取れたのに取り手が居ない"
             assert lease["fence"] > self.top, "前の取り手と同じ番号を渡した"
-            self.lease, self.top = (who, lease["fence"], self.clock + ttl), lease["fence"]
+            self.lease, self.top = (who, lease["fence"], self.clock + claim.TTL), lease["fence"]
 
     @precondition(lambda self: self.top)
-    @rule(who=WHO, ttl=TTL, stale=st.booleans())
-    def renew(self, who: str, ttl: int, stale: bool) -> None:
+    @rule(who=WHO, stale=st.booleans())
+    def renew(self, who: str, stale: bool) -> None:
         self.clock += 1
         fence, held = max(1, self.top - stale), self.live()
-        code, _, _ = self.ask("renew", who, ttl, fence)
-        assert (code == 200) == (held is not None and held[:2] == (who, fence)), "延ばせるのは、生きている lease の持ち主が今の番号で頼んだときだけ"
-        if code == 200:
-            self.lease = who, fence, self.clock + ttl
+        passed, _, _ = self.ask("renew", who, fence)
+        assert passed == (held is not None and held[:2] == (who, fence)), "延ばせるのは、生きている lease の持ち主が今の番号で頼んだときだけ"
+        if passed:
+            self.lease = who, fence, self.clock + claim.TTL
 
     @precondition(lambda self: self.top)
     @rule(who=WHO, stale=st.booleans())
     def release(self, who: str, stale: bool) -> None:
         self.clock += 1
         fence, held = max(1, self.top - stale), self.live()
-        _, _, row = self.ask("release", who, fence=fence)
+        _, _, row = self.ask("release", who, fence)
         assert bool(row) == (held is not None and held[:2] == (who, fence)), "外せるのは、生きている lease の持ち主が今の番号で頼んだときだけ"
         if row:
             self.lease = None
 
-    @rule(seconds=st.sampled_from([59, 60, 299, 300]))
+    @rule(seconds=st.sampled_from([60, claim.TTL - 1, claim.TTL]))
     def pass_time(self, seconds: int) -> None:
         self.clock += seconds
 

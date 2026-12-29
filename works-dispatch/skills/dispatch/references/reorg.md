@@ -11,7 +11,7 @@ dispatch のスキル（works-dispatch のプラグイン）の別ファイル�
 ## 組み直す: `--reorg`・`--desk`
 
 ```
-bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/dispatch.py" --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <依頼元の名前> [--boss-account <アカウントの名>]] [--seat] [--dry-run]
+bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/dispatch.py" --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <依頼元の名前>] [--seat] [--dry-run]
 bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/dispatch.py" --desk [<名前>] [--role <役>] [--dry-run]
 ```
 

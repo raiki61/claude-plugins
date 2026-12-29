@@ -9,7 +9,7 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
-    from porttypes import IssueState, PrState
+    from porttypes import PrState
 
 _Item = typing.TypeVar("_Item")
 
@@ -57,30 +57,6 @@ class RawCommitPr(typing.TypedDict):
     number: int
     merged_at: str | None
     base: RawRef
-
-
-class RawOwner(typing.TypedDict):
-    login: str
-
-
-class RawRepository(typing.TypedDict):
-    name: str
-    owner: RawOwner
-
-
-class RawClosingPr(typing.TypedDict):
-    number: int
-    repository: RawRepository
-
-
-class RawIssue(typing.TypedDict):
-    """gh issue view（number,title,url,state,closedByPullRequestsReferences）"""
-
-    number: int
-    title: str
-    url: str
-    state: IssueState
-    closedByPullRequestsReferences: list[RawClosingPr]
 
 
 class RawRun(typing.TypedDict, total=False):

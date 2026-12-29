@@ -11,7 +11,7 @@ import typing
 
 from taskcore.ids import AskId
 from taskcore.viewtypes import Acted, Answered, FileRef, Update
-from taskcore.wordtypes import AreaStatus, BoardState, GoalSource, GoalStatus, Momentum, OwnerAct, Severity
+from taskcore.wordtypes import AreaStatus, BoardState, GoalSource, GoalStatus, OwnerAct, Severity
 
 
 class OpenQuestion(typing.TypedDict):
@@ -84,8 +84,6 @@ class GoalEntry(typing.TypedDict):
     done_when: str | None
     source: GoalSource
     status: GoalStatus
-    momentum: Momentum | None
-    momentum_note: str | None
     due: str | None
     order: int | None
     created: float

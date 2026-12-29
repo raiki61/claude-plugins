@@ -114,10 +114,10 @@ class FlowAsk(AskWorld):
         self.assertEqual(self.g.worktree_attrs(self.place).get("boss"), "窓口")
         self.assertIn("窓口 から）", item["line"])
 
-    def test_ask_takes_the_askers_name_and_account_from_the_flags(self) -> None:
-        self.ask_taken("調べ", "--text", "x", "--from-name", "窓口", "--from-account", "a2")
+    def test_ask_takes_the_askers_name_from_the_flag(self) -> None:
+        self.ask_taken("調べ", "--text", "x", "--from-name", "窓口")
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual((attrs.get("boss"), attrs.get("boss-account")), ("窓口", "a2"))
+        self.assertEqual(attrs.get("boss"), "窓口")
 
     def test_ask_from_a_named_place_names_the_asker_by_the_place_not_the_talk(self) -> None:
         # 窓口の待ち受けは場所の名前（company.name）で受ける。会話の一覧の名前（desk）は替わりうるので、依頼元には場所の名前を書く

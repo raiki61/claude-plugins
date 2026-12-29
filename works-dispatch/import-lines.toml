@@ -15,12 +15,12 @@ modules = 22
 [[entry]]
 name = "発言の前（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "UserPromptSubmit", "--prompt"]
-modules = 45
+modules = 44
 
 [[entry]]
 name = "会話の始まり（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "SessionStart"]
-modules = 45
+modules = 44
 
 [[entry]]
 name = "ターンの終わりの差し戻し（部署でない）"
@@ -77,4 +77,4 @@ modules = 14
 [[entry]]
 name = "dispatch.py の引数を読むまで"
 run = ["dispatch/dispatch.py", "--help"]
-modules = 48
+modules = 43

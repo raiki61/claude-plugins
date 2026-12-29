@@ -459,7 +459,7 @@ class HookPlan(HookBase):
         self.assertFalse(got["adopt"])
 
     def test_a_pr_department_waits_like_any_department_and_a_role_less_place_does_not(self) -> None:
-        # dispatch が開いた PR・issue の会話は、組み込みの役「PR」の部署（名前 #<番号>）として部署と同じ待ち受けを張る。開いた印だけの
+        # dispatch が開いた PR の会話は、組み込みの役「PR」の部署（名前 #<番号>）として部署と同じ待ち受けを張る。開いた印だけの
         # 役の無い作業場（前の版が開いた会話の場所）には張らない（2026-12-10 に役の無い会話の待ち受けを消した。タスク 957fdb）
         os.makedirs(self.inbox, exist_ok=True)
         provision.mark(self.place, self.src, {"opened": "pr"}, self.g)   # 前の版の開いた印

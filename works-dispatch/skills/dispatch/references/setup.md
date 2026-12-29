@@ -12,7 +12,7 @@
 - [herdr](https://herdr.dev)（端末を作業場ごとに分けて、中の AI の会話を外から操作できるツール）が動いている。
 - Claude Code が、開いている会話を読む `claude agents --json` を持つ版である。
 - 使う各アカウントの `settings.json` に `"feedbackDrafts": "off"` がある（Claude がフィードバックの下書きをためた会話は、`/exit` の前に送るか捨てるかの確認で止まり、dispatch が閉じられない）。tiers の段 2 の点検が見て、無ければ `--check` が止まる。書くのは tiers の `tiers-settings setup --config-dir <フォルダ>`。訳は docs/prerequisites.md の 12。
-- 同じ `settings.json` の `permissions.deny` に `"AskUserQuestion"` がある（Claude が選択肢の画面で問うと、窓を開いてキーを押すまで会話が進まず、窓口の会話からは答えられない）。点検と書き方は上と同じ（`tiers-settings setup` が両方を書く）。dispatch は PR・issue の会話を、同じ deny を書いたファイルを `--settings` で渡して起動するので、満たしていない環境でもその会話は止まらない。訳は docs/prerequisites.md の 13。
+- 同じ `settings.json` の `permissions.deny` に `"AskUserQuestion"` がある（Claude が選択肢の画面で問うと、窓を開いてキーを押すまで会話が進まず、窓口の会話からは答えられない）。点検と書き方は上と同じ（`tiers-settings setup` が両方を書く）。dispatch は PR の会話を、同じ deny を書いたファイルを `--settings` で渡して起動するので、満たしていない環境でもその会話は止まらない。訳は docs/prerequisites.md の 13。
 - 使う各アカウントに、attention プラグインがアカウント全体（user）に入っている。
 - 部署の回は、herdr の設定（`~/.config/herdr/config.toml`）の作業場の行（`[ui.sidebar.spaces]` の `rows`）のどこかに `{ token = "$kind" }` がある。部署の作業場の行に、always · new／always · carry／until-idle · new／until-idle · carry／per-ask の印を出すため（`$kind` は dispatch が部署の作業場に付ける herdr の印の名前）。無ければ `--check` が足す行を出し、部署を立てる回は止める（PR を開く回は注記だけ）。足したら `herdr server reload-config` を打つ。
 - gh でそのリポジトリを読める（PR を開く回だけ。部署の回は GitHub を読まない）。普段の gh のアカウントで読めなければ、設定の `gh_user` に読めるアカウントを書く。
@@ -30,7 +30,7 @@
    bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/dispatch.py" --init-company [--local] [--repo <代表の clone>]
    ```
 
-2. PR を開く回（引数なし・`--pr`・`--issue`）も使う人は、dispatch の設定（既定は `~/.config/works-dispatch/dispatch.toml`）の下書きを書く。隣に空の `dispatch-second-prompt.md` ができるので、`/catchup` の後に送る文（2 ターン目の文）を書く。送るとき、プラグインがその後ろに、前のターン（`/catchup`）で調べた物は引き継いでよく、問う事が違えば調べ直す、という大意の一言を足すので、引き継ぎの指示は書かなくてよい（書いてあると二重に送られる）。`--init` は設定がもうあると書かずに止まるので、手順 3 で設定を書くより先に打つ（もうあるなら `[[repos]]` を手で足す）。
+2. PR を開く回（引数なし・`--pr`）も使う人は、dispatch の設定（既定は `~/.config/works-dispatch/dispatch.toml`）の下書きを書く。隣に空の `dispatch-second-prompt.md` ができるので、`/catchup` の後に送る文（2 ターン目の文）を書く。送るとき、プラグインがその後ろに、前のターン（`/catchup`）で調べた物は引き継いでよく、問う事が違えば調べ直す、という大意の一言を足すので、引き継ぎの指示は書かなくてよい（書いてあると二重に送られる）。`--init` は設定がもうあると書かずに止まるので、手順 3 で設定を書くより先に打つ（もうあるなら `[[repos]]` を手で足す）。
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/dispatch.py" --init --repo OWNER/NAME --source <代表の clone>

@@ -40,8 +40,8 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
 SUBPROCESS_OK = {"kit/cmdrun.py", "herdr.py", "herdr_argv.py", "gitx.py", "claudex.py", "ghx.py", "tierx.py", "dispatch.py", "landgate.py",
                  "calls.py", "installed.py", "askflow.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
-                 "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "apicmds.py"}
-# apicmds.py は dispatch.py の値を返す入口の部品を分けた物で、dispatch.py を別の処理として打つ（subprocess.run を既定の引数に持つ）
+                 "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "boardanswer.py"}
+# boardanswer.py は --board の「答える」の受け口で、dispatch.py の --settle を別の処理として打つ（subprocess.run を既定の引数に持つ）
 # D4: 外のコマンドの既定の起動 cmdrun を import してよい所。cmdrun は subprocess を包んだだけなので、ここを見ないと subprocess の一覧の外から
 # cmdrun.run で外のコマンドを起動できる。外への口（PORTS）と、whose-turn を呼ぶ nodes/prs.py だけ（タスク a1e13d）
 CMDRUN_OK = {"herdr.py", "herdr_call.py", "gitcore.py", "claudex.py", "claudex_proc.py", "ghx.py", "nodes/prs.py"}   # claudex_proc は ps を cmdrun.run で読む
@@ -96,8 +96,7 @@ WRITES = {
     "exclude": {"nodes/provision.py"},
     # claude: 裏の会話を消す（claude rm）
     "remove_session": {"nodes/clean.py"},
-    # gh: issue にブランチを結ぶ（GitHub にブランチを作る）・メインブランチへの PR を出す
-    "issue_develop": {"nodes/provision.py"},
+    # gh: メインブランチへの PR を出す
     "create_pr": {"nodes/land.py"},
     # herdr: サイドバーの印
     "report_activity": {"activity.py"},
@@ -147,7 +146,7 @@ def d2_no_sh(root: Root) -> list[str]:
 UPWARD = {"dispatch", "orders", "askflow", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "aftercalls", "treeasks", "move", "movestop", "movelaunch", "handoversteps", "movehold", "moverestart", "reorg", "desks", "autodesk", "retire", "retiresafe", "starts", "installed",
           "queuerun", "convos", "queues", "endings", "askedwork", "leftovers", "shaperole", "says", "posts", "nudges", "catchups", "catchup_depts", "catchup_judge", "catchup_sent", "catchup_busy", "catchup_stepback", "catchup_ask", "catchup_fold", "catchup_open", "catchup_tidy", "rounds", "deptstart", "deptbrief", "deptfind", "deptorder", "shapes", "inits",
-          "cleans", "deliver_find", "deliver_close", "deliver_reach", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "wake_wait", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "apicmds", "askcmds", "companycmds", "goalcmds", "movecmds", "placecmds", "startcmds", "viewcmds",
+          "cleans", "deliver_find", "deliver_close", "deliver_reach", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "wake_wait", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "askcmds", "companycmds", "goalcmds", "movecmds", "placecmds", "startcmds", "viewcmds",
           "roleshape", "roleseat", "roleopen", "rolesize", "treelines"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
 # - refresh・tree・sync が読むのは、役の名前と並べ方（role）・起動方法のフィールド（start.parse）で、どれも流れではなく

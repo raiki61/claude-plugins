@@ -21,8 +21,6 @@ if typing.TYPE_CHECKING:
 AgentStatus = typing.Literal["idle", "working", "blocked", "done", "unknown"]
 PromptEnd = AgentStatus | typing.Literal["sent", "stalled"]   # 会話に文を送った結末: 待った状態・待たずに送った・動き出さなかった
 PrState = typing.Literal["OPEN", "CLOSED", "MERGED"]          # GitHub の PullRequestState
-IssueState = typing.Literal["OPEN", "CLOSED"]                 # GitHub の IssueState
-OpenKind = typing.Literal["pr", "issue"]                      # 開く物の種類
 
 
 class Pane(typing.TypedDict):
@@ -151,9 +149,7 @@ class NamedPr(PrInfo):
     """--pr で名指した PR 1 件（catchup_open.named_items）。PR の中身（PrInfo）に、自分の役割（whose-turn の role）を足した物。"""
 
     role: str
-    kind: typing.NotRequired[OpenKind]   # この 3 つは名指しの PR には無い（一覧の PR・issue の項目と同じ並びで読む。plantypes.OpenItem）。kind が無ければ pr
-    owed_threads: typing.NotRequired[int]
-    closed: typing.NotRequired[bool]
+    owed_threads: typing.NotRequired[int]   # 名指しの PR には無い（一覧の PR と同じ並びで読む。plantypes.OpenItem）
 
 
 class BranchPr(typing.TypedDict):
@@ -164,16 +160,6 @@ class BranchPr(typing.TypedDict):
     head_sha: str | None
     base: str | None
     url: str | None
-
-
-class IssueInfo(typing.TypedDict):
-    """issue 1 件（ghx.issue_info）。prs は、その issue を閉じる PR の番号。"""
-
-    number: int
-    title: str
-    url: str | None
-    state: IssueState | None
-    prs: list[int]
 
 
 class PrActivity(typing.TypedDict):
@@ -203,9 +189,7 @@ class MinePr(typing.TypedDict):
     role: str
     days: float | None
     owed_threads: int
-    kind: typing.NotRequired[OpenKind]    # この 2 つは一覧の PR には無い（assign.plan が、issue の項目と同じ並びで読む。無ければ pr で、
-    fork: typing.NotRequired[bool]   # fork かは開く時に問う）
-    closed: typing.NotRequired[bool]   # issue だけ（plantypes.OpenItem）
+    fork: typing.NotRequired[bool]   # 一覧の PR には無い（fork かは開く時に問う）
 
 
 class Worktree(typing.TypedDict):
@@ -278,8 +262,6 @@ class Gh(typing.Protocol):
     def GhError(self) -> type[Exception]: ...
     def create_pr(self, repo: str, branch: str, base: str, *, env: Mapping[str, str] | None = ...) -> str: ...
     def env_for(self, user: str, base_env: Mapping[str, str]) -> dict[str, str]: ...
-    def issue_branches(self, repo: str, number: int, *, env: Mapping[str, str] | None = ...) -> list[str]: ...
-    def issue_develop(self, repo: str, number: int, base: str, *, env: Mapping[str, str] | None = ...) -> None: ...
     def login(self, *, env: Mapping[str, str] | None = ...) -> str: ...
     def merged_pr_of(self, repo: str, sha: str, base: str, *, env: Mapping[str, str] | None = ...) -> int | None: ...
     def merged_prs_of(self, repo: str, sha: str, *, env: Mapping[str, str] | None = ...) -> list[tuple[int, str]]: ...

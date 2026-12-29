@@ -10,7 +10,6 @@ import json
 import os
 import typing
 
-import aftercalls
 import config
 import deptbrief
 import deptfind
@@ -118,15 +117,11 @@ class _TaskStart:
 
     def preflight(self) -> int | None:
         """gh のアカウントを決め、始める前の確かめをして、注記を集める。"""
-        a, shape, info = self.a, self.shape, self.info
+        shape, info = self.shape, self.info
         self.gh_user, gh_note = role.gh_user(self.repo.gh_user, shape), role.gh_user_note(self.repo.gh_user, shape)
         self.repo = self.repo._replace(gh_user=self.gh_user)
         # 始める前の確かめは、部署を立てるこの repo だけを見る（設定の [[repos]] に無い repo も、ほかの repo の足りない物で止めない）
         cfg = self.cfg = self.cfg._replace(repos=(self.repo,))
-        names = [x.name for x in cfg.accounts]
-        if a.from_account and a.from_account not in names:
-            print(f"止めた: --from-account の {a.from_account} が設定の accounts に無い（{', '.join(names)}）")
-            return 2
         problems, notes = self.ports.preflight(cfg, task=True)
         self.notes = (list(cfg.notes) + [n for n in [self.fetched] if n] + info["notes"] + shape["problems"]
                       + [p for p in info["problems"] if p not in shape["problems"]]
@@ -197,13 +192,13 @@ class _TaskStart:
         return None
 
     def read_caller(self) -> int | None:
-        """呼んだ会話（依頼元）と会話の並びを読み、使用率を取り直す。"""
+        """呼んだ会話（依頼元）と会話の並びを読み、使用率を取り直す。a.from_account は、起動し直し（movelaunch）が渡す部署の依頼元のアカウント。"""
         a, ports, cfg = self.a, self.ports, self.cfg
         found_account, found_name = ports.caller(self.listed)
-        self.caller: TalkRef = {"account": a.from_account or found_account, "name": a.from_name or found_name}
-        if not self.caller["account"]:
+        self.caller: TalkRef = {"account": getattr(a, "from_account", None) or found_account, "name": a.from_name or found_name}
+        if not (self.caller["account"] or self.caller["name"]):
             self.notes.append(f"呼んだ会話が分からない（{chat.NAME} の外から走らせたか、その会話が一覧に見えない）ので、サブエージェントには画面に報告を"
-                              "書かせる。SendMessage で受けたいなら --from-name と --from-account で渡す")
+                              "書かせる。--say で受けたいなら、名前を --from-name で渡す")
         self.sess = sessions.collect(self.listed, ports.branch, ports.origin)
         self.metered = [x.name for x in cfg.accounts if x.limits]
         if not a.dry_run:
@@ -254,7 +249,7 @@ class _TaskStart:
         # 会話を増やさない。部署の会話が起動した claude -p や SDK の会話（切り離したレビューなど）は、止めた後も同じ作業場で動き続け、
         # 会話の一覧には人の会話と同じ形で載るので、それらを開いている会話と数えて止めない。部署の会話が残っていれば check_names が止める
         others = [] if getattr(a, "replaces", None) is not None else self.sess
-        item: PlanItem[None] = {"number": None, "kind": "task", "title": a.task, "head": a.branch}
+        item: PlanItem[None] = {"number": None, "title": a.task, "head": a.branch}
         rows: list[TaskRow] = assign.plan(self.repo, [item],
                                      assign.Opened(sessions.open_keys(others), {s["cwd"] for s in others if s["cwd"]}),
                                      assign.Pool(self.ranked, cfg.limit_percent), _branch_places(self.found))
@@ -481,14 +476,8 @@ class _TaskStart:
             self.notes += deptorder.order_company(self.repo.source, self.info["skills"], self.shape, ports)
 
     def finish(self) -> int:
-        """新しく立てた部署の後の合図を呼び、結末を出して終了の値を返す。"""
+        """結末を出して終了の値を返す。"""
         a, prov, pane = self.a, self.prov, self.pane
-        if self.result == "started" and not self.existed:
-            # 部署を新しく立てた後の合図（会社の形の [[task.after]]）。開き直し（--task の打ち直し・--move）では呼ばない
-            after, bad = aftercalls.task_rules(self.info)
-            self.notes += [f"注記: {b}" for b in bad]
-            if after:
-                self.notes += [n for n in [aftercalls.task_later(a, self.ports, self.repo.source, self.path)] if n]
         print("\n".join(self.notes + [f"部署 {self.where}  {a.branch}  {self.account}  {self.result}"] +
                         ([f"- ペイン {pane}（{self.pane_label}）、作業場 {prov['path']}、連絡の道: {self.route}"] if pane else [])))
         return 0 if self.result == "started" else 1   # 起きなかった（launch_failed・blocked など）を、呼んだ側（--ask・台本）に終了の値で知らせる

@@ -2,11 +2,9 @@
 /** @param {GoalEntry["status"]} status */
 const statusChip = status => `<span class="chip gs gs-${esc(status)}">${esc(GOAL_STATUS[status] || status)}</span>`;
 /** @param {GoalEntry} g */
-function goalChips(g) {   // 目標の題の横の札: AI の目標・状態（進行中は出さない）・勢いとその添え書き
+function goalChips(g) {   // 目標の題の横の札: AI の目標・状態（進行中は出さない）
   return (g.source === "ai" ? `<span class="chip who-ai" title="AI が立てて進めている目標">AI</span>` : "")
-    + (g.status && g.status !== "active" ? statusChip(g.status) : "")
-    + (g.momentum ? `<span class="chip mom-${esc(g.momentum)}">${esc(MOMENTUM[g.momentum] || g.momentum)}</span>` : "")
-    + (g.momentum_note ? `<span class="sub">${esc(g.momentum_note)}</span>` : "");
+    + (g.status && g.status !== "active" ? statusChip(g.status) : "");
 }
 /** @param {GoalEntry} g */
 function goalRow(g) {

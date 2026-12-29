@@ -106,14 +106,14 @@ FRESH = "true"
 DEFAULT = "作業"
 # 会社の形に desk_role も本社の役も無いときの、本社の会話の役（持ち主 2026-10-16）
 DESK = "窓口"
-# dispatch が開く PR・issue の部署の役（組み込み。会社の形に書かなくても在り、[[roles]] に同じ名前を書けばその項目が先に効く。
+# dispatch が開く PR の部署の役（組み込み。会社の形に書かなくても在り、[[roles]] に同じ名前を書けばその項目が先に効く。
 # 中身は roleload.BUILTIN。2026-12-10 に PR の会話を役の無い会話から部署にした。タスク 957fdb）。この名前の役の部署は、どれも PR の
 # 部署として扱われる（is_pr）ので、会社の形でほかの用途の役にこの名前を付けない
 PR = "PR"
 
 
 def is_pr(attrs: deptattrs.Attrs) -> bool:
-    """その場所の部署が PR・issue の部署（prdept.open_pr が立てた、役 PR の部署）か。部署の属性 company.role だけで決める。
+    """その場所の部署が PR の部署（prdept.open_pr が立てた、役 PR の部署）か。部署の属性 company.role だけで決める。
     前の版が PR の場所に書いた開いた印（company.opened）は、後でその場所を使い直した作業の部署にも残るので見ない（2026-12-11 に
     example-app で、印の残る作業の部署を一覧の回が PR の部署として開き直した。タスク 18d4d2）。"""
     return attrs.role == PR

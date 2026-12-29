@@ -533,8 +533,6 @@ class Keepalive(unittest.TestCase):
             return answer
         with swap(wake_compact, "RENT", wake_compact.RENT)(part):
             plan = taken(wake_compact.keepalive_plan(self.payload, self.conf, 0.05, now=lambda: 0))
-            # 判断の記録に結果を結ぶ鍵（会話の id と 8 桁の hex。docs/rent-effect.md）を添える
-            self.assertRegex(str(seen[0][1].pop("key")), r"^s1/[0-9a-f]{8}$")
             self.assertEqual(seen, [("keepalive", {"lifetime": 300, "spent": 0.05, "certain": True,
                                                    "turn_end_at": "1970-01-01T00:00:00Z"}, self.log)])
             self.assertEqual((plan["action"], plan["due"], plan["rent"]), ("rent", 1792800240.0, 0.02))

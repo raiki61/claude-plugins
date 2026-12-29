@@ -20,12 +20,11 @@ import gitx
 from config import Repo
 from nodes import provision
 from .gitworld import WorktreeHerdr, _same, advance, git, make_world
-from .portstubs import GhStub
 from .typed import given, place
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from depttypes import BranchRow, PlaceRow
+    from depttypes import PlaceRow
     from kit.cmdrun import Runner
 
 
@@ -36,7 +35,7 @@ class Prepare(unittest.TestCase):
         self.row: PlaceRow = {"number": 7, "head": "feat/7", "fork": False}
 
     def test_label_starts_with_the_repo_name(self) -> None:
-        # herdr は数字で始まる表示名を受け付けなかった、という報告がある（設計書のセクション 3）。issue の番号で始まるブランチでも数字で始めない
+        # herdr は数字で始まる表示名を受け付けなかった、という報告がある（設計書のセクション 3）。番号で始まるブランチでも数字で始めない
         self.assertEqual(provision.label(self.repo, "12-fix-login"), "r/12-fix-login")
 
     def test_creates_a_worktree_of_the_branch_copies_files_and_opens_it(self) -> None:
@@ -194,11 +193,6 @@ class Upstream(unittest.TestCase):
         self.assertEqual(merge_of(self.src, "feat/2"), "refs/heads/feat/2")
 
 
-if typing.TYPE_CHECKING:
-    class _IssueRow(BranchRow):
-        kind: str
-
-
 class Would(unittest.TestCase):
     def test_dry_run_says_create_reuse_or_branch_busy(self) -> None:
         places = [place("/s", "main", linked=False), place("/w/feat-8", "feat/8")]
@@ -206,25 +200,6 @@ class Would(unittest.TestCase):
         self.assertEqual(provision.would({"head": "feat/8", "fork": False}, places), "reuse")
         self.assertEqual(provision.would({"head": "main", "fork": False}, places), "branch_busy")
         self.assertEqual(provision.would({"head": "feat/8", "fork": True}, places), "provision_failed")
-        issue: _IssueRow = {"head": None, "fork": False, "kind": "issue"}
-        self.assertEqual(provision.would(issue, places), "create")
-
-
-class LinkBranch(unittest.TestCase):
-    def test_links_then_reads_the_branches_back(self) -> None:
-        calls: list[tuple[object, ...]] = []
-
-        class Gh(GhStub):
-            def issue_develop(self, repo: str, number: int, base: str, *, env: Mapping[str, str] | None = None) -> None:
-                calls.append(("develop", repo, number, base, env))
-
-            def issue_branches(self, repo: str, number: int, *, env: Mapping[str, str] | None = None) -> list[str]:
-                calls.append(("list", repo, number, env))
-                return ["12-fix-login"]
-
-        got = provision.link_branch(Repo("o/r", "s", "/s"), 12, "main", Gh(), {"GH_TOKEN": "t"})
-        self.assertEqual(got, ["12-fix-login"])
-        self.assertEqual(calls, [("develop", "o/r", 12, "main", {"GH_TOKEN": "t"}), ("list", "o/r", 12, {"GH_TOKEN": "t"})])
 
 
 class ConfigLock(unittest.TestCase):

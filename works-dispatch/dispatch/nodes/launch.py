@@ -5,11 +5,11 @@
 `CLAUDE_CONFIG_DIR=… claude` の形は使わない。持ち主の claude はシェル関数で、既定のアカウントのトークンを入れてから起動するので、
 設定のフォルダを替えても既定のアカウントで動いてしまう。herdr の agent start も使わない（素の claude を起動し、アカウントを選べない）。
 打ち込む前に、ペインの前にシェルだけが居ることを確かめる。vim・dev server・別の会話が残っていれば打ち込まない（pane_busy）。
-部署（入口の --task と、dispatch が開く PR・issue の部署）は start_background が、Claude Code の裏の会話（`claude --bg`）として部署の作業場で起動し、attach が同じ
+部署（入口の --task と、dispatch が開く PR の部署）は start_background が、Claude Code の裏の会話（`claude --bg`）として部署の作業場で起動し、attach が同じ
 ペインでその会話につなぐ（会社の形の設計 9.1）。持ち主のアカウントのコマンドはシェル関数のことがあり、鍵はその関数が入れる
 （関数を通さずに打った回は blocked のまま進まなかった）ので、裏の会話も herdr のペインに打ち込んで起動する。
-PR・issue の会話を前で動く会話として起動する start（`ATTENTION_CATCHUP_OPEN=0` を前に置き、`--settings templates/session-settings.json` を
-付けた）は、2026-12-10 に PR・issue の会話を部署にしたときに消した（同じ 2 つは組み込みの役「PR」の設定が持つ。roleload.PR_SETTINGS。タスク 957fdb）。
+PR の会話を前で動く会話として起動する start（`ATTENTION_CATCHUP_OPEN=0` を前に置き、`--settings templates/session-settings.json` を
+付けた）は、2026-12-10 に PR の会話を部署にしたときに消した（同じ 2 つは組み込みの役「PR」の設定が持つ。roleload.PR_SETTINGS。タスク 957fdb）。
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
-"""PR と issue を開いて送る段の部品。catchups.py（PR と issue を開く回）の _Listing が呼ぶ。
-名指した PR に自分の役割を足す（named_items）・issue の 1 件を PR の形にする（issue_item）・前の会話の報告を残す（earlier_report）・--then のコマンドを打つ（type_then）・
+"""PR を開いて送る段の部品。catchups.py（PR を開く回）の _Listing が呼ぶ。
+名指した PR に自分の役割を足す（named_items）・前の会話の報告を残す（earlier_report）・--then のコマンドを打つ（type_then）・
 作業場に書く gh のアカウント（place_gh_user）・報告の行の部品。ほかの部品の持ち主は catchups.py の頭の一覧に在る。
 catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「モジュールの分け方」）。
 """
@@ -20,10 +20,10 @@ from ports import chat_talk
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import PaneId
-    from porttypes import NamedPr, OpenKind
+    from porttypes import NamedPr
     from collections.abc import Mapping, Sequence
     from gittypes import Git
-    from plantypes import IssueItem, OpenItem, OpenWord, PlanOutcome, PlanRow, SessionRow
+    from plantypes import OpenItem, OpenWord, PlanOutcome, PlanRow, SessionRow
     from rounds import Round
     from vendor.multi_account_lib.ranking import Row
     from wiring import Ports
@@ -35,26 +35,6 @@ def named_items(repo: config.Repo, numbers: Sequence[int], ports: Ports) -> list
     roles = ports.pr_roles(repo, numbers)
     return [{"number": pr["number"], "title": pr["title"], "head": pr["head"], "url": pr["url"], "state": pr["state"], "fork": pr["fork"],
              "role": roles[pr["number"]]} for pr in found]
-
-
-def issue_item(repo: config.Repo, number: int, ports: Ports, notes: list[str]) -> IssueItem:
-    """--issue の 1 件を、prs の 1 件と同じ形（kind が issue）にする。ブランチは issue に結んだブランチ（2 本以上なら最初の 1 本）。
-    結んだブランチが見えなければ、issue を閉じる開いた PR のブランチ（ブランチから PR を作ると、GitHub はブランチの結びつきを PR に置き換える）。
-    どちらも無ければ head は None で、provision の前に GitHub にブランチを作って結ぶ。"""
-    info = ports.issue_info(repo, number)
-    if info.get("state") not in (None, "OPEN"):
-        return {"number": number, "kind": "issue", "title": info["title"], "head": None, "url": info.get("url"), "closed": True}
-    branches = ports.issue_branches(repo, number)
-    head = branches[0] if branches else None
-    if branches[1:]:
-        notes.append(f"issue #{number}: 結んだブランチがほかにも有る（使ったのは {head}）: {', '.join(branches[1:])}")
-    for n in ([] if head else info["prs"]):
-        pr = ports.pr_info(repo, n)
-        if pr.get("state") == "OPEN" and not pr.get("fork"):
-            head = pr["head"]
-            notes.append(f"issue #{number}: 結んだブランチは見えないので、issue を閉じる PR #{n} のブランチ {head} を使う")
-            break
-    return {"number": number, "kind": "issue", "title": info["title"], "head": head, "url": info.get("url")}
 
 
 def account_of(row: PlanRow) -> Row:
@@ -100,7 +80,7 @@ def earlier_report(cfg: config.Config, ports: Ports, r: PlanRow, notes: list[str
                 return kept
         return None
     except (OSError, gitx.GitError) as e:
-        notes.append(f"{name(r)}: 前に開いた会話の報告を残せなかった（{e}）。新しい会話には渡さない")
+        notes.append(f"#{r['number']}: 前に開いた会話の報告を残せなかった（{e}）。新しい会話には渡さない")
         return None
 
 
@@ -159,10 +139,6 @@ def place_gh_user(repo: config.Repo, config_path: str | None, g: Git) -> str | N
     return role.gh_user(repo.gh_user, roleload.load(info["path"], info["text"]))
 
 
-def name(row: PlanRow) -> str:
-    return f"{'issue ' if row.get('kind') == 'issue' else ''}#{row['number']}"
-
-
-def held_row(p: OpenItem, outcome: PlanOutcome, places: Mapping[str, str], kind: OpenKind = "pr") -> PlanRow:
-    return {"number": p["number"], "kind": kind, "title": p["title"], "head": p["head"], "url": p.get("url"), "fork": False,
+def held_row(p: OpenItem, outcome: PlanOutcome, places: Mapping[str, str]) -> PlanRow:
+    return {"number": p["number"], "title": p["title"], "head": p["head"], "url": p.get("url"), "fork": False,
             "outcome": outcome, "account": None, "path": places.get(p["head"] or "")}

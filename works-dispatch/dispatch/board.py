@@ -6,7 +6,7 @@
 （files_of）。外へは何も送らない。同じポートで動いていれば URL を出して終わる。--detach は裏で起動して終わる。
 --restart は動いている --board（ps でコマンドを確かめた物だけ）を止めてから起動し直す。
 
-分けた先: 射影と読み手 boardview・ログの写し boardsnap・HTTP の受け手と /api/v1/ boardhttp・--settle boardsettle。
+分けた先: 射影と読み手 boardview・ログの写し boardsnap・HTTP の受け手 boardhttp・「答える」の受け口 boardanswer・--settle boardsettle。
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -25,24 +26,17 @@ import typing
 import urllib.error
 import urllib.request
 
-import api_tokens
+import boardanswer
 import boardhttp
 import boardsnap
-import boardview
 import installed
-import notify
 import routing
 from nodes import deliver
 
 if typing.TYPE_CHECKING:
-    from taskcore.ids import AskId
-    from taskcore.logs import InboxDir
     import argparse
     from boardtypes import BoardApi, BoardHealth
-    from collections.abc import Callable
-    import api_core
     from wiring import Ports
-    ApiFactory = Callable[[Callable[[AskId], tuple[InboxDir, InboxDir] | None]], api_core.Core]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = pathlib.Path(HERE, "templates", "board.html")
@@ -127,25 +121,15 @@ def _detach(cwd: str, port: int, url: str) -> int:
 
 
 def _build_snapshot(ports: Ports, common: str) -> boardsnap.Snapshot:
-    """ログの写し（Snapshot）を作って 1 回組む。通知（設計の 4）が使えれば付ける。"""
+    """ログの写し（Snapshot）を作って 1 回組む。"""
     snap = boardsnap.Snapshot([deliver.inbox_of(common)], ports.git.common_dir)
-    notifier, note = notify.from_env(ports.env)   # 通知（設計の 4）。設定が無ければ出さない
-    if note:
-        print(note, flush=True)
-    snap.notifier = notifier if notifier.enabled else None
     snap.build()
     return snap
 
 
-def _api_wiring(snap: boardsnap.Snapshot, ports: Ports, api: ApiFactory | None) -> tuple[BoardApi | None, str]:
-    """/api/v1/ の受け口の組（core・tokens・fails）と、ページに埋める使い捨ての鍵（api_tokens.page_token）の値の組。
-    api が無ければ (None, "")（鍵が無いので、ページは答える口を出さない）。"""
-    if api is None:
-        return None, ""
-    key, entry = api_tokens.page_token()
-    wired: BoardApi = {"core": api(boardview.inbox_for(snap.starts, snap.common_dir)),
-                       "tokens": api_tokens.Tokens(api_tokens.tokens_path(ports.env), extra=[entry]), "fails": boardhttp.Fails()}
-    return wired, key
+def answer_api(settler: boardanswer.Settler) -> BoardApi:
+    """「答える」の口の部品の組。鍵は起動ごとに作る使い捨ての物で、ページに埋め（page_with_key）、ファイルには書かない（--board を止めれば効かなくなる）。"""
+    return {"settler": settler, "key": secrets.token_urlsafe(32), "fails": boardhttp.Fails()}
 
 
 def page_template() -> str:
@@ -159,11 +143,11 @@ def page_with_key(page: bytes, key: str) -> bytes:
     return page.replace(KEY_SLOT, KEY_SLOT[:-2] + key.encode("ascii") + b'">', 1)
 
 
-def _serve_foreground(snap: boardsnap.Snapshot, ports: Ports, api: ApiFactory | None, port: int, url: str) -> None:
+def _serve_foreground(snap: boardsnap.Snapshot, ports: Ports, cwd: str, port: int, url: str) -> None:
     """前景で HTTP を出す。止める合図（Ctrl+C・SIGTERM）が来るまで返らない。"""
     page = page_template().encode("utf-8")
-    wired, key = _api_wiring(snap, ports, api)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), boardhttp.handler(snap, page_with_key(page, key), wired))
+    api = answer_api(boardanswer.Settler(cwd, ports.env))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), boardhttp.handler(snap, page_with_key(page, api["key"]), api))
     server.daemon_threads = True
     stop = threading.Event()
     threading.Thread(target=snap.watch, args=(stop,), daemon=True).start()
@@ -183,9 +167,8 @@ def _serve_foreground(snap: boardsnap.Snapshot, ports: Ports, api: ApiFactory | 
         server.server_close()
 
 
-def serve(a: argparse.Namespace, ports: Ports, cwd: str, api: ApiFactory | None = None) -> int:
-    """--board。終了の値を返す（前景で動く間は返らない）。api は inbox_for を受けて受け口の層（api_core.Core）を返す関数で、
-    渡せば /api/v1/ を出す（流れの入口を知るのは呼び手の dispatch.py。設計の 8）。"""
+def serve(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
+    """--board。終了の値を返す（前景で動く間は返らない）。"""
     common = ports.git.common_dir(cwd)
     if not common:
         print(f"止めた: {cwd} が git でないので、ログをたどる元の受信箱が決まらない（会社の本社か部署の場所から打つ）")
@@ -197,5 +180,5 @@ def serve(a: argparse.Namespace, ports: Ports, cwd: str, api: ApiFactory | None 
         return done
     if a.detach:
         return _detach(cwd, port, url)
-    _serve_foreground(_build_snapshot(ports, common), ports, api, port, url)
+    _serve_foreground(_build_snapshot(ports, common), ports, cwd, port, url)
     return 0

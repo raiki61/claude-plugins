@@ -1,6 +1,6 @@
 ---
 name: dispatch
-description: "自分の番の PR や issue をブランチごとの作業場に開き、使用枠に空きのあるアカウントの Claude Code に /catchup を送る。部署（作業ごとの別の会話）を立てて頼む・結果報告する・main に入れるのもこのスキル。「自分の番を全部開いて」「PR を展開して」「#1234 を開いて catchup して」「#1234 の作業場だけ開いて」「issue #1300 を始めて」「この作業を「作業」に回して」と言われたときに使う。初めては「/works-dispatch:dispatch setup」。"
+description: "自分の番の PR をブランチごとの作業場に開き、使用枠に空きのあるアカウントの Claude Code に /catchup を送る。部署（作業ごとの別の会話）を立てて頼む・結果報告する・main に入れるのもこのスキル。「自分の番を全部開いて」「PR を展開して」「#1234 を開いて catchup して」「#1234 の作業場だけ開いて」「この作業を「作業」に回して」と言われたときに使う。初めては「/works-dispatch:dispatch setup」。"
 ---
 
 # dispatch
@@ -22,7 +22,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch
 ```
 
 - `setup` はスクリプトの引数ではない。`/works-dispatch:dispatch setup` と呼ばれたら、[references/setup.md](references/setup.md) の「初めて」の手順を上から持ち主と進める。
-- PR を開く回（引数なし・`--pr`・`--issue`）と `--land` は、Bash のツールの `run_in_background` で走らせ、終わりの知らせが来てから出力を見せる。PR を開く回は各 PR の `/catchup` が終わるのを待ってから 2 ターン目を送るので数分かかり、`--land` はゲート（CI など）を待つ間は戻らない。前景で（`run_in_background` を付けずに）走らせると、Bash のツールの時間の上限で止められ、2 ターン目も報告も出ない。
+- PR を開く回（引数なし・`--pr`）と `--land` は、Bash のツールの `run_in_background` で走らせ、終わりの知らせが来てから出力を見せる。PR を開く回は各 PR の `/catchup` が終わるのを待ってから 2 ターン目を送るので数分かかり、`--land` はゲート（CI など）を待つ間は戻らない。前景で（`run_in_background` を付けずに）走らせると、Bash のツールの時間の上限で止められ、2 ターン目も報告も出ない。
 - `--dry-run`・`--check`・`--clean`・`--init`・`--todo`・`--remind`・`--remind-done`・`--settle` はすぐ終わり、`--task` は部署の会話が起きて attach するまでで終わり、`--ask`・`--deliver`・`--take`・`--withdraw`・`--first`・`--nudge`・`--note`・`--say` は相手の作業の終わりを待たないので、前景で走らせてよい。`--board` は前景だと止めるまで戻らないので、`--detach` を付けて打つ。
 
 ## 落とし穴
@@ -30,7 +30,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch
 - 部署の会話が打つ `--land` が、Claude Code の自動の権限の判定（auto mode）に止められたら、打ち直さずに結果報告で知らせ、窓口が `--land <部署の名前>` を打つ。
 - 結果報告の既定の項目「決め手」（結論の根拠にした原典の一句と URL。調べものの役のための項目）が要らない役（コードを直す役など）の部署が、検査を通すために、在りもしない URL や決め手の根拠でない URL を要約に書き足してはいけない（要らない役は、会社の形〔`.claude/company.toml`〕のその役の `deliver` から決め手を外す）。
 - 頼んだ後でタスクを変える・足す・中止するときは、部署の窓に直に打たず `--note` で足す（中止も、その旨を `--note` で足す。部署がまだ受けていない順番待ちのタスクを取り除くのは `--withdraw`）。持ち主に部署の窓へ打たせない。
-- タスクに結び付かない知らせ（返事の要らない連絡・再開の合図・`--pr` や `--issue` で開いた会話への一言）も、herdr の `pane send-text`・`pane run`（ペインに字を打つ・コマンドを走らせる）で部署の窓に直に打たず `--say <宛先>` で送る（宛先は部署の名前・会社の名前・作業場のブランチ・PR の `#番号`。`--say` も窓には打たず、会社のログ〔受信箱の `log.jsonl`〕に知らせを足し、宛先の会話の待ち受けが次のターンの終わりか会話の始まりに渡す。待ち受けが居ない手の空いた部署は、裏の会話を止めて `claude attach` で起動し直し、その始まりに渡す）。モデル・effort の替え（`/model` など）は会社の形と `--move`、会話を閉じるのは `--retire` か引数なしの dispatch で、窓に打たない。
+- タスクに結び付かない知らせ（返事の要らない連絡・再開の合図・`--pr` で開いた会話への一言）も、herdr の `pane send-text`・`pane run`（ペインに字を打つ・コマンドを走らせる）で部署の窓に直に打たず `--say <宛先>` で送る（宛先は部署の名前・会社の名前・作業場のブランチ・PR の `#番号`。`--say` も窓には打たず、会社のログ〔受信箱の `log.jsonl`〕に知らせを足し、宛先の会話の待ち受けが次のターンの終わりか会話の始まりに渡す。待ち受けが居ない手の空いた部署は、裏の会話を止めて `claude attach` で起動し直し、その始まりに渡す）。モデル・effort の替え（`/model` など）は会社の形と `--move`、会話を閉じるのは `--retire` か引数なしの dispatch で、窓に打たない。
 - 部署の会話を止める前に、[references/clean.md](references/clean.md) の「部署の会話を止める」を読む（窓に `claude attach`〔裏の会話を窓に映す画面〕を開いたまま `claude stop` を打つと、attach が会話を再開させるので、先に attach の画面を終わらせる）。
 
 ## 何をいつ読むか
@@ -38,7 +38,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch
 手順は 3 つ。1. 下の並びから、頼まれた事（例「PR を開いて」なら引数なしの行、「部署を立てて」なら `--task` の行、「この作業を「作業」に回して」なら `--ask` の行。「作業」は一度きりの部署の役の名前）に当たる行を 1〜2 本選ぶ。2. その行の別ファイルを、そのコマンドを打つ直前に読む（仕事の初めにまとめて読まない。結果報告の別ファイルは結果報告する時に読む）。ただし、上の「works-dispatch のコマンド」の一覧が会話の始まりに在る部署の会話では、その 4 つ（結果報告・main に入れる・頼む・終わりの印）は、読まずにその字で打ち、エラーで止まって出力に書かれた理由を読んでも直し方が分からないときだけ読む。3. 別ファイルに書いてあるコマンドの形で打つ。別ファイルの中の「」で囲んだ名前（例「役の中身と起動方法」）は、ほかの別ファイルのセクションを指す。そのセクションが要るときは、下の並びからそのファイルを開く。
 
 - `setup`・`--check`・`--init`・`--init-company`、「前提」「初めて」「アカウントの書き方」「herdr の見た目を整える」: [references/setup.md](references/setup.md)
-- 自分の番の PR を開く（引数なし・`--dry-run`・`--pr N`・`--issue N`・`--no-second`・開くだけで `/catchup` を打たない `--open-only`・PR の部署の会話にスラッシュコマンドを順に打つ `--then`）と「しないこと」: [references/pr.md](references/pr.md)
+- 自分の番の PR を開く（引数なし・`--dry-run`・`--pr N`・`--no-second`・開くだけで `/catchup` を打たない `--open-only`・PR の部署の会話にスラッシュコマンドを順に打つ `--then`）と「しないこと」: [references/pr.md](references/pr.md)
 - 片付ける `--clean`・部署の会話を止める・畳む部署の終わり `--done` と畳む `--retire`: [references/clean.md](references/clean.md)
 - 部署を立てる `--task`・会社のツリー図 `--tree`・受け持ちの寿命 `lifetime`（always・until-idle・per-ask。until-idle は頼まれたときに立て、手が空いたら畳む）・会社の形をどこから読むか（origin の既定のブランチ。変えた会社の形は既定のブランチに入れてから効く）: [references/department.md](references/department.md)
 - 会社の形の役 `[[roles]]`・受け持ちごとの model と effort・`gh_user`・`lifetime`・`context`・`settings`・`rent_or_buy`・`default_role`・`desk_role`・`former_names`・`machine`（「役の中身と起動方法」）: [references/roles.md](references/roles.md)

@@ -1,4 +1,4 @@
-"""時や合図で部署を動かす口の引数と段: 機械窓口のツール（--call・--after-task）・起動方法（--start・--due）・リマインダー（--remind・--remind-done）。
+"""時や呼び出しで部署を動かす口の引数と段: 機械窓口のツール（--call）・起動方法（--start・--due）・リマインダー（--remind・--remind-done）。
 流れは calls.py・starts.py・reminds.py が持つ。"""
 
 from __future__ import annotations
@@ -18,8 +18,6 @@ def options(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--call", nargs=2, metavar=("会社/役", "ツール"),
                     help="役の機械窓口のツールを呼ぶ（会社の形の [[roles.tools]]。片づかなければ同じ役か回す役の AI の部署に回す）")
     ap.add_argument("--input", help="--call と一緒に: ツールへの入力（JSON の字か @ファイル。省けば {}）")
-    ap.add_argument("--after-task", metavar="部署の場所", help="部署を立てた後の合図: その部署の会社の形の [[task.after]] のツールを順に呼ぶ"
-                    "（部署を新しく立てるたびに裏で打つ。手で打ってもよい）")
     ap.add_argument("--start", metavar="受け持ち", help="会社の形の起動方法（[skills.start]）の有る受け持ちを今起動する（名前か「会社/名前」。"
                     "結果報告は起動方法の report_to に返る）")
     from ports import term
@@ -40,7 +38,7 @@ def stray_input(a: argparse.Namespace, ports: Ports) -> object:
 
 
 def commands(a: argparse.Namespace, ports: Ports) -> object:
-    """--remind・--remind-done・--call・--after-task・--start・--due。--on と --after は目標のコマンド（goalcmds.py）も受けるので、その段の後に見る。"""
+    """--remind・--remind-done・--call・--start・--due。--on と --after は目標のコマンド（goalcmds.py）も受けるので、その段の後に見る。"""
     if (a.on is not None or a.after) and a.remind is None:
         return routing.refused("--on と --after は --remind・--goal・--goal-set と一緒にだけ使う")
     if a.remind is not None:
@@ -53,10 +51,6 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
         import calls
         import deptstart
         return calls.call(a, ports, os.getcwd(), deptstart._task)
-    if a.after_task is not None:
-        import aftercalls
-        import deptstart
-        return aftercalls.after_task(a, ports, deptstart._task)
     if a.start is not None or a.due:
         return _start_or_due(a, ports)
     return routing.NEXT

@@ -373,7 +373,7 @@ def _close_out(d: _Delivery, status: DeliverStatus, said: list[str]) -> int:
     """届いたら結果報告済みの印を書き、代表の clone のメインブランチをそろえ、結果 said を注記の後に出す。終了の値。"""
     notes, dept = d.notes, d.dept
     notes += deliver_close.sent_to(dept, d.reach.inbox)
-    delivered = status in ("sent", deliver_close.POSTED, deliver_close.OUTSIDE)
+    delivered = status in ("sent", deliver_close.POSTED)
     if delivered:
         notes += deliver_close.closed_marks(dept, d.reach.inbox)
     if dept.common:

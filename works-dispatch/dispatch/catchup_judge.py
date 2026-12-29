@@ -52,10 +52,10 @@ class Judge:
         self.named = bool(rnd.a.pr)   # --pr で名指した PR は、会話が開いていても手すきでローカルの作業が無ければ立て直して /catchup を打つ（タスク 2d6839）
 
     def judge(self, my_prs: Sequence[OpenItem]) -> None:
-        """自分の番の PR を 1 件ずつ決める。--issue の回は会話の判定をしない。"""
+        """自分の番の PR を 1 件ずつ決める。"""
         self._find_catchup_only(my_prs)
         # PR の部署の会話が開いている PR: 自分以外の動きが前に送った時より後に有れば、部署の会話を止めて新しく立て直す
-        for p in (my_prs if self.rnd.a.issue is None else []):
+        for p in my_prs:
             self._judge(p)
 
     def _find_catchup_only(self, my_prs: Iterable[OpenItem]) -> None:
@@ -63,7 +63,7 @@ class Judge:
         # レビューの進め方なので送らない）。role は PR に必ず在る（.get で読まない。欠けた物を「自分の PR でない」と読むと、黙って 2 ターン目まで送る）
         self.acts, self.catchup_only = {}, set()
         for p in my_prs:
-            if p.get("kind", "pr") == "pr" and p["role"] == "implementer":
+            if p["role"] == "implementer":
                 try:
                     self.acts[p["number"]] = self.rnd.ports.activity(self.rnd.repo, p["number"])
                 except ghx.GhError as e:

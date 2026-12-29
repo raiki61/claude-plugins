@@ -26,8 +26,6 @@ def options_goals(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--by-owner", action="store_true", help="--goal・--goal-set・--goal-update・--goal-link と一緒に: 持ち主の言葉で書く"
                     "（行の by が owner になる。持ち主の目標を立てる・親を変える・閉じる・上げる時に要る）")
     ap.add_argument("--order", metavar="数", help="--goal・--goal-set と一緒に: 並び（小さいほど上。- で消す）")
-    ap.add_argument("--momentum", metavar="勢い", help="--goal-set と一緒に: on_track・at_risk・behind（- で消す）")
-    ap.add_argument("--momentum-note", metavar="文", help="--goal-set と一緒に: 勢いの一言（- で消す）")
     ap.add_argument("--about", metavar="タスク番号", help="--goal-update と一緒に: どのタスクについての記録か")
     ap.add_argument("--under", metavar="目標", help="--goal・--goal-set と一緒に: 親の目標（- で外す）。--ask・--goal-link と一緒に: "
                     "タスクをその目標に結ぶ")
@@ -63,7 +61,7 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
     if a.area is not None and a.ask is None:
         return routing.refused("--area は --ask か --area-link と一緒にだけ使う")
     goal_only = [f for f, v in (("--goal-source", a.goal_source), ("--goal-status", a.goal_status), ("--by-owner", a.by_owner),
-                                ("--order", a.order), ("--momentum", a.momentum), ("--momentum-note", a.momentum_note), ("--about", a.about),
+                                ("--order", a.order), ("--about", a.about),
                                 ("--title", a.goal_title), ("--done-when", a.done_when), ("--area-status", a.area_status))
                  if v is not None and v is not False]
     if goal_only:
@@ -75,13 +73,12 @@ def commands(a: argparse.Namespace, ports: Ports) -> object:
 def _goal(a: argparse.Namespace, ports: Ports, which: str) -> object:
     """目標の口（goals.py）へ渡す。一緒に使えないオプションを先に止める。"""
     allowed = {"--goal": ("goal-source", "by-owner", "under", "text", "on", "order", "done-when"),
-               "--goal-set": ("title", "text", "under", "on", "order", "goal-status", "goal-source", "momentum", "momentum-note", "by-owner",
-                              "done-when"),
+               "--goal-set": ("title", "text", "under", "on", "order", "goal-status", "goal-source", "by-owner", "done-when"),
                "--goal-update": ("text", "about", "by-owner"), "--goal-link": ("under", "single", "by-owner"), "--goals": ("all",),
                "--area-add": ("text", "order"), "--area-set": ("title", "text", "order", "area-status"),
                "--area-link": ("area",), "--areas": ("all",)}[which]
     flags = {"goal-source": a.goal_source, "goal-status": a.goal_status, "by-owner": a.by_owner, "under": a.under, "text": a.text, "on": a.on,
-             "order": a.order, "momentum": a.momentum, "momentum-note": a.momentum_note, "about": a.about, "single": a.single,
+             "order": a.order, "about": a.about, "single": a.single,
              "title": a.goal_title, "state": a.state, "all": a.all, "after": a.after, "ask": a.ask, "board": a.board, "todo": a.todo,
              "remind": a.remind, "done-when": a.done_when, "area": a.area, "area-status": a.area_status}
     extra = [f"--{k}" for k, v in flags.items() if v not in (None, False, []) and k not in allowed]

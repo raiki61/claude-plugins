@@ -27,7 +27,7 @@ def options_tree(ap: argparse.ArgumentParser) -> None:
     """引数の定義: 会社の一覧。"""
     from ports import term
     ap.add_argument("--tree", action="store_true", help=f"{term.NAME} に開いている会社ごとに、会社の情報と部署の様子を出す")
-    ap.add_argument("--json", action="store_true", help="--tree か --todo か --rent-effect と一緒に: JSON で出す")
+    ap.add_argument("--json", action="store_true", help="--tree か --todo と一緒に: JSON で出す")
 
 
 def options_sync(ap: argparse.ArgumentParser) -> None:
@@ -52,7 +52,6 @@ def options_reorg(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--ephemeral", action="store_true",
                     help="--reorg と一緒に: 畳む部署にする（always をやめる）")
     ap.add_argument("--boss", help="--reorg と一緒に: 新しい依頼元（結果報告を返す会話）の名前")
-    ap.add_argument("--boss-account", help="--reorg と一緒に: 新しい依頼元のアカウントの名（省けば名前だけで引く）")
     ap.add_argument("--seat", action="store_true",
                     help="--reorg と一緒に: 打った会話（手で起動した物）を部署の会話の席に付ける（前の部署の会話が動いていれば止まる）")
     ap.add_argument("--desk", metavar="名前", nargs="?", const="",
@@ -105,7 +104,7 @@ def shape_commands(a: argparse.Namespace, ports: Ports) -> object:
 def _stray_flags(a: argparse.Namespace) -> str | None:
     """相手のコマンドの無い引数。止める訳か None。"""
     reorg_args = [n for n, v in (("--name", a.name), ("--ephemeral", a.ephemeral), ("--boss", a.boss),
-                                 ("--boss-account", a.boss_account), ("--seat", a.seat)) if v]
+                                 ("--seat", a.seat)) if v]
     if reorg_args:
         return f"{', '.join(reorg_args)} は --reorg と一緒にだけ使う"
     if a.local and not (a.init_company or a.tree or a.sync or a.json):

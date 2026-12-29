@@ -24,7 +24,6 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
     from taskcore.viewtypes import Goal, LogRow
-    from taskcore.wordtypes import Momentum
 
 GOAL: typing.Final = "goal"
 UPDATE: typing.Final = "goal_update"
@@ -39,9 +38,8 @@ CLOSED = (RETIRED, COMPLETED)
 OWNER: typing.Final = "owner"   # 持ち主の目標（source）・持ち主の言葉で書いた行（by）
 AI: typing.Final = "ai"         # AI が追っている物（source）
 SOURCES = (OWNER, AI)
-MOMENTUM: typing.Final[tuple[Momentum, ...]] = ("on_track", "at_risk", "behind")
-TEXTS = ("title", "summary", "parent", "due", "momentum_note", "by", "done_when", "moved_to")   # 文字か null のフィールド
-FIELDS = TEXTS + ("source", "status", "order", "momentum")   # 行に在れば上書きするフィールド
+TEXTS = ("title", "summary", "parent", "due", "by", "done_when", "moved_to")   # 文字か null のフィールド
+FIELDS = TEXTS + ("source", "status", "order")   # 行に在れば上書きするフィールド
 ID = re.compile(r"^g-[0-9a-f]{6}$")
 SHORT = re.compile(r"^[0-9a-f]{6}$")
 
@@ -52,8 +50,6 @@ def _fits(key: str, value: object) -> bool:
         return isinstance(value, str) and value in STATUSES
     if key == "source":
         return isinstance(value, str) and value in SOURCES
-    if key == "momentum":
-        return value is None or (isinstance(value, str) and value in MOMENTUM)
     if key == "order":
         return value is None or (isinstance(value, int) and not isinstance(value, bool))
     return value is None or isinstance(value, str)
@@ -79,7 +75,7 @@ def overlay(rows: Iterable[LogRow]) -> dict[str, Goal]:
         g = out.get(i)
         if g is None:
             g = out[i] = {"id": i, "title": None, "summary": None, "parent": None, "source": AI, "status": ACTIVE, "due": None,
-                          "order": None, "momentum": None, "momentum_note": None, "by": None, "done_when": None, "moved_to": None,
+                          "order": None, "by": None, "done_when": None, "moved_to": None,
                           "children": [], "updates": [], "created": at, "updated": at, "closed": None}
         g.update(typing.cast("Goal", fields_of(r, FIELDS, _fits)))   # 値の形は _fits が確かめた
         g["updated"] = max(g["updated"], at)
@@ -94,7 +90,7 @@ def moved(rows: Iterable[LogRow]) -> dict[str, str]:
 
 def project(rows: Sequence[LogRow]) -> dict[str, Goal]:
     """行の並び（ledger.merge した物）から {目標の id: 目標}。目標は {"id", "title", "summary", "parent", "source", "status", "due",
-    "order", "momentum", "momentum_note", "by", "done_when"〔終わりの条件の 1 行〕, "moved_to"〔常に None〕, "children"〔子の目標の id。
+    "order", "by", "done_when"〔終わりの条件の 1 行〕, "moved_to"〔常に None〕, "children"〔子の目標の id。
     立てた順〕, "updates"〔goal_update の {"id", "at", "summary", "ask", "by"}。時刻の順〕, "created", "updated", "closed"〔completed か
     retired にした時刻〕}。結んだタスクは links で引く。
     領域へ移した目標（moved_to の在る物。終わりの無い分類だった物）は目標でなくなったので入れない（移した先は moved で引く）。

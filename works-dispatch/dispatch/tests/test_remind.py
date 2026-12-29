@@ -59,7 +59,7 @@ def task_view(state: TaskState, label: str, *, forwarded: bool = False) -> TaskV
     """ledger.build のタスク 1 件のうち、state・label・forwarded だけを選んで作る。"""
     got: TaskView = {"id": A, "title": None, "state": state, "label": label, "from": None, "created": None, "updated": None, "parent": None,
                      "parent_by": None, "children": [], "follows": [], "reminders": [], "questions": [], "notes": 0,
-                     "to": {"company": None, "name": None}, "why": None, "closed": None, "assignee": None, "lease": None, "open": False,
+                     "to": {"company": None, "name": None}, "why": None, "closed": None, "lease": None, "open": False,
                      "progress": "", "file": None}
     if forwarded:
         got["forwarded"] = True
@@ -108,7 +108,6 @@ class Node(unittest.TestCase):
         (node,) = todoview.select(view)
         self.assertEqual([x["id"] for x in node["reminders"]], [r])
         self.assertIn(f"→ 続き（リマインダー）: {r}  測りを頼み直す", "\n".join(todoview.lines([node])))
-        self.assertIn("測りを頼み直す", todoview.page(todoview.select(view, everything=True), view, todoview.PageLook("now")))
         rows.append({"id": r, "kind": "remind-done", "at": 4})
         view = ledger.build(rows, reminders=remind.project(rows))
         self.assertEqual((view["tasks"][A]["open"], todoview.awaited(view, A), todoview.select(view)), (False, [], []))
@@ -195,7 +194,7 @@ class Flow(unittest.TestCase):
         def listed(everything: bool, as_json: bool) -> str:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                todo.todo(argparse.Namespace(todo="", all=everything, json=as_json, html=None), self.ports, str(self.root))
+                todo.todo(argparse.Namespace(todo="", all=everything, json=as_json), self.ports, str(self.root))
             return buf.getvalue()
 
         self.assertNotIn(early, listed(False, False))   # self.now=1000 は 1970 年なので、どれもまだ来ていない
@@ -219,10 +218,10 @@ class Flow(unittest.TestCase):
         deliver.log(self.box, {"id": AskId("f1"), "kind": "deliver", "ask": A, "at": 5, "status": "sent",
                                       "holders": [{"holder": r, "ask": r}]})
 
-        def shown(i: str, as_json: bool = False, page: str | None = None) -> tuple[int, str]:
+        def shown(i: str, as_json: bool = False, state: str | None = None) -> tuple[int, str]:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                rc = todo.todo(argparse.Namespace(todo=i, all=False, json=as_json, html=page), self.ports, str(self.root))
+                rc = todo.todo(argparse.Namespace(todo=i, all=False, json=as_json, state=state), self.ports, str(self.root))
             return rc, buf.getvalue()
 
         rc, out = shown(r[-6:])
@@ -236,8 +235,8 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.call(reminds.close, remind_done=r)[0], 0)
         self.assertNotIn(r, deliver_find.ledger_asks(Attrs.of(self.attrs), self.ports, str(self.root)))   # 閉じた物は今までどおり止める
         self.assertEqual(shown("ffffff")[0], 2)
-        rc, out = shown(r, page=str(self.root / "p.html"))
-        self.assertEqual(rc, 2, out)   # ページはタスクの木だけ。黙って標準出力に出さない
+        rc, out = shown(r, state="queued")
+        self.assertEqual(rc, 2, out)   # 状態の絞り込みはタスクにだけ使える。黙って絞らずに出さない
         self.assertIn("リマインダーで", out)
 
     def company(self, departments: Iterable[Department] = (), skills: Iterable[Skill] = ()) -> Company:

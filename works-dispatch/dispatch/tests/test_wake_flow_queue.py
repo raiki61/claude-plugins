@@ -497,7 +497,7 @@ class WakeFlowQueue(FlowBase):
         self.assertIsNone(ledger.subject(rec))   # タスクを指さない行
 
     def test_say_to_a_pr_department_goes_through_the_ledger_and_a_role_less_place_refuses(self) -> None:
-        # dispatch が開いた PR・issue の会話は、組み込みの役「PR」の部署（名前 #<番号>）。--say はほかの部署と同じく窓に打たず、部署の
+        # dispatch が開いた PR の会話は、組み込みの役「PR」の部署（名前 #<番号>）。--say はほかの部署と同じく窓に打たず、部署の
         # 宛先でログに置き、部署の待ち受けが渡す（どのアカウントの会話にも渡る。タスク 957fdb）。PR の番号でもブランチの名前でも引ける。
         # 役の無い場所（前の版が開いた会話の作業場）には知らせを置かずに止める（待ち受けが張られず、知らせが届かない）
         place = str(pathlib.Path(self.root) / "pr7")

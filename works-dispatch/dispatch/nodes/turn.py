@@ -22,7 +22,7 @@ in_order は、--then のコマンドを 1 本ずつ、前のターンの終わ�
 会話が手すき（herdr の見立てで working・blocked でない）で、入力フィールドに人の打ちかけの字が無いことを確かめ（free）、
 そうでなければそこで止めて、何本目まで打ったかを返す。
 
-会話を /exit で終える close_session は、2026-12-10 に PR・issue の会話を部署にしたときに消した（部署の窓は裏の会話の attach で、/exit を
+会話を /exit で終える close_session は、2026-12-10 に PR の会話を部署にしたときに消した（部署の窓は裏の会話の attach で、/exit を
 打てない。送り直しは movestop.stop_talk が会話を止め、片付けは窓を閉じるか --retire と同じ手で畳む。タスク 957fdb）。
 
 送るのはプラグイン名つきの `/<プラグイン名>:catchup <番号>`（名前の組み立ては claudex.catchup_commands）。人が画面で `/catchup` と

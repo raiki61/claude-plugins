@@ -1,6 +1,6 @@
 """タスクと結果報告の書式の部品: 頭書き（本文の頭の TOML）の読み・形の検査と、タスクと要約の書き方の文、未解決の質問を字にすること、
 見出しで分ける要約の本文の読み（parse）と項目の検査（check）。頭書きの無い古い物の読みは deliver_legacy.py が持つ。ノードや流れは読まない
-共有の部品で、部署の属性・herdr・Claude Code の会話を知らない（設計 docs/specs/2026-12-16-outside-requester-design.md の 2）。
+共有の部品で、部署の属性・herdr・Claude Code の会話を知らない。
 """
 
 from __future__ import annotations

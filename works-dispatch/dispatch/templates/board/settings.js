@@ -2,7 +2,6 @@
 // 描き直しをまたいで保つ状態（ui・last）と、今の状態で描き直す redraw
 const STATE = {working: "進行中", input_required: "回答待ち", completed: "完了", canceled: "中止", failed: "失敗"};
 const GOAL_STATUS = {active: "進行中", paused: "一時停止", completed: "達成", retired: "中止"};
-const MOMENTUM = {on_track: "順調", at_risk: "要注意", behind: "遅延"};
 const QUESTION = {choose: "選択の依頼", confirm: "確認の依頼"};
 const SEVERITY = {P0: "部署が止まっていて答えまで進めない", P1: "今日中に答えが要る", P2: "急ぎではない"};
 /** @param {OpenQuestion} q @returns {Severity} */

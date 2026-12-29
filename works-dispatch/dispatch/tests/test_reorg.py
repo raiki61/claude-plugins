@@ -88,12 +88,12 @@ class Reorg(ReorgStage):
         push.mkdir()
         (push / "company.toml").write_text('[[roles]]\nname = "担当"\nlifetime = "always"\n[[roles]]\nname = "作業"\n',
                                            encoding="utf-8")
-        rc, out = self.main("--reorg", "--role", "作業", "--ephemeral", "--boss", "割り振り", "--boss-account", "a1")
+        rc, out = self.main("--reorg", "--role", "作業", "--ephemeral", "--boss", "割り振り")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual((attrs["role"], attrs["lifecycle"], attrs["boss"], attrs["boss-account"]),
-                         ("作業", "ephemeral", "割り振り", "a1"))
-        # 前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）
+        self.assertEqual((attrs["role"], attrs["lifecycle"], attrs["boss"]), ("作業", "ephemeral", "割り振り"))
+        # 前の依頼元のアカウントと会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）
+        self.assertNotIn("boss-account", attrs)
         self.assertNotIn("boss-session", attrs)
         self.assertNotIn("boss-pane", attrs)
         # 役の名前の書き損じは止める

@@ -68,8 +68,8 @@ def first_text(attrs: deptattrs.Attrs, dept: Department, old: str | None, chosen
                        f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
     if role.is_pr(attrs):
         # PR の部署（prdept.open_pr）はタスクを受けない。続きの手がかりは PR そのもの
-        return text + (f" この部署は {attrs.name or '-'}（ブランチ {dept['branch'] or '-'}）の PR・issue の部署。"
-                       f"gh pr view（issue なら gh issue view）と作業場の commit と差分（git status・git log）から今の状態を読み直し、続きを再開する。")
+        return text + (f" この部署は {attrs.name or '-'}（ブランチ {dept['branch'] or '-'}）の PR の部署。"
+                       f"gh pr view と作業場の commit と差分（git status・git log）から今の状態を読み直し、続きを再開する。")
     return text if head else text + " 受けているタスクは無い。次のタスクを待つ。"
 
 

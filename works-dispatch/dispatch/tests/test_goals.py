@@ -108,9 +108,9 @@ class Kinds(unittest.TestCase):
 
     def test_rows_of_the_three_kinds_pass_the_schema_with_nulls(self) -> None:
         rows: list[LogRow] = [{**goal(G1, 1, title="ABCD に近づく", summary="…", parent=None, source="owner", status="active", due="2026-12-20", order=3,
-                        momentum="at_risk", momentum_note="手土産の案が未決のまま 3 日", by="owner"),
+                        by="owner"),
                  "from": {"name": "相談", "session": SessionId("s"), "place": "/p"}},
-                goal(G1, 2, due=None, order=None, momentum=None, momentum_note=None, summary=None),
+                goal(G1, 2, due=None, order=None, summary=None),
                 update("20261205-000001-cccccc", 3, G1, "調べ直しの結果報告が来た", ask=A),
                 link("20261205-000002-dddddd", 4, A, G1), link("20261205-000003-eeeeee", 5, A, None)]
         self.assertEqual(valid(rows), [])
@@ -134,18 +134,17 @@ class Kinds(unittest.TestCase):
 
 class Project(unittest.TestCase):
     def test_rows_overlay_in_time_order_only_present_fields_and_null_clears(self) -> None:
-        rows = [goal(G1, 1, title="調べる", summary="要約", due="2026-12-06", order=2, momentum="at_risk", momentum_note="遅い",
-                     source="owner", by="owner"),
-                goal(G1, 2, due=None, momentum="on_track"),
+        rows = [goal(G1, 1, title="調べる", summary="要約", due="2026-12-06", order=2, source="owner", by="owner"),
+                goal(G1, 2, due=None),
                 goal(G1, 3, title="調べ直す")]
         g = G.project(rows)[G1]
         self.assertEqual((g["title"], g["summary"], g["due"], g["order"]), ("調べ直す", "要約", None, 2))
-        self.assertEqual((g["momentum"], g["momentum_note"], g["source"], g["status"]), ("on_track", "遅い", "owner", "active"))
+        self.assertEqual((g["source"], g["status"]), ("owner", "active"))
         self.assertEqual((g["created"], g["updated"]), (1, 3))
 
     def test_defaults_are_active_and_ai_and_unknown_values_are_ignored(self) -> None:
         g = G.project([goal(G1, 1, title="一"), goal(G2, 2, title="二", status="paused"), goal(G2, 3, status="done")])
-        self.assertEqual((g[G1]["status"], g[G1]["source"], g[G1]["parent"], g[G1]["momentum"]), ("active", "ai", None, None))
+        self.assertEqual((g[G1]["status"], g[G1]["source"], g[G1]["parent"]), ("active", "ai", None))
         self.assertEqual(g[G2]["status"], "paused")   # 試作の state の値（done）は status にならない
 
     def test_closed_is_set_by_completed_or_retired_and_cleared_on_reopen(self) -> None:
@@ -430,14 +429,13 @@ class Commands(unittest.TestCase):
 
     def test_goal_set_changes_only_the_given_fields_and_dash_clears(self) -> None:
         gid = self.made("一", "--text", "要約", "--on", "2026-12-06", "--order", "2")
-        rc, out = self.cmd("--goal-set", gid, "--title", "一改め", "--on", "-", "--momentum", "at_risk", "--momentum-note", "遅れ気味")
+        rc, out = self.cmd("--goal-set", gid, "--title", "一改め", "--on", "-")
         self.assertEqual(rc, 0, out)
         g = self.goals()[gid]
-        self.assertEqual((g["title"], g["summary"], g["due"], g["order"], g["momentum"], g["momentum_note"]),
-                         ("一改め", "要約", None, 2, "at_risk", "遅れ気味"))
-        self.assertEqual(self.cmd("--goal-set", gid, "--text", "-", "--order", "-", "--momentum", "-", "--momentum-note", "-")[0], 0)
+        self.assertEqual((g["title"], g["summary"], g["due"], g["order"]), ("一改め", "要約", None, 2))
+        self.assertEqual(self.cmd("--goal-set", gid, "--text", "-", "--order", "-")[0], 0)
         g = self.goals()[gid]
-        self.assertEqual((g["summary"], g["order"], g["momentum"], g["momentum_note"]), (None, None, None, None))
+        self.assertEqual((g["summary"], g["order"]), (None, None))
         self.assertEqual(self.cmd("--goal-set", gid, "--goal-status", "paused")[0], 0)
         self.assertEqual(self.goals()[gid]["status"], "paused")
         self.assertEqual(valid(self.rows()), [])
@@ -446,7 +444,7 @@ class Commands(unittest.TestCase):
         gid = self.made("一")
         n = len(self.rows())
         for argv in (("--goal-set", "ffffff", "--title", "x"), ("--goal-set", gid, "--goal-status", "done"),
-                     ("--goal-set", gid, "--momentum", "fast"), ("--goal-set", gid, "--on", "来週"), ("--goal-set", gid)):
+                     ("--goal-set", gid, "--on", "来週"), ("--goal-set", gid)):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
         self.assertEqual(len(self.rows()), n)
 
@@ -476,11 +474,11 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.goals()[gid]["status"], "completed")
         self.assertEqual(self.rows(G.GOAL)[-1]["by"], "owner")
 
-    def test_owner_goal_wording_order_momentum_and_updates_need_no_by_owner(self) -> None:
+    def test_owner_goal_wording_order_and_updates_need_no_by_owner(self) -> None:
         gid = self.owner_goal()
         for argv in (("--goal-set", gid, "--title", "言い直し"), ("--goal-set", gid, "--text", "要約"),
                      ("--goal-set", gid, "--on", "2026-12-20"), ("--goal-set", gid, "--order", "1"),
-                     ("--goal-set", gid, "--momentum", "behind"), ("--goal-update", gid, "--text", "進んだ")):
+                     ("--goal-update", gid, "--text", "進んだ")):
             rc, out = self.cmd(*argv)
             self.assertEqual(rc, 0, (argv, out))
 

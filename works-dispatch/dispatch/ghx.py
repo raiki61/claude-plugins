@@ -1,7 +1,6 @@
-"""gh への口（PR と issue を読む・アカウントの鍵を取り出す・issue にブランチを結ぶ）。dispatch で gh を直に呼ぶのはこの 1 か所だけ。
+"""gh への口（PR を読む・アカウントの鍵を取り出す）。dispatch で gh を直に呼ぶのはこの 1 か所だけ。
 
-書く関数は issue_develop（GitHub にブランチを作って issue に結ぶ。持ち主が --issue で指したときだけ）と create_pr（取り込みのコマンド
---land が PR を出す）の 2 つで、呼んでよいノードはチェック（tests/fences.py の D4 の表 WRITES）が構文木で見る。
+書く関数は create_pr（取り込みのコマンド --land が PR を出す）だけで、呼んでよいノードはチェック（tests/fences.py の D4 の表 WRITES）が構文木で見る。
 
 自分の番の PR の一覧は gh を直に呼ばず、写した whose-turn に任せる（nodes/prs.py）。
 
@@ -19,11 +18,11 @@ from kit import cmdrun, timex
 from vendor.multi_account_lib import gh as ma_gh
 
 if typing.TYPE_CHECKING:
-    from ghtypes import (Actor, Nodes, RawActivity, RawBranchPr, RawCommitPr, RawIssue, RawJob, RawNumber, RawPr, RawRun, RawTip)
+    from ghtypes import (Actor, Nodes, RawActivity, RawBranchPr, RawCommitPr, RawJob, RawNumber, RawPr, RawRun, RawTip)
     import subprocess
     from collections.abc import Callable, Mapping, Sequence
     from kit.cmdrun import Runner
-    from porttypes import BranchPr, IssueInfo, PrActivity, PrInfo, Run
+    from porttypes import BranchPr, PrActivity, PrInfo, Run
 
 
 _Item = typing.TypeVar("_Item")
@@ -128,48 +127,6 @@ def can_read(repo: str, runner: Runner = _default_runner, env: Mapping[str, str]
         return runner(["gh", "repo", "view", repo, "--json", "name"], env=env).returncode == 0
     except FileNotFoundError:
         return False
-
-
-def issue_info(repo: str, number: int, runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> IssueInfo:
-    """1 件の issue の {number, title, url, state, prs}。prs は、その issue を閉じる PR（Development のフィールド）の番号のうち、
-    このリポジトリのもの。issue に結んだブランチから PR を作ると、GitHub はブランチの結びつきを外して PR に置き換える（GitHub の文書
-    「Creating a branch to work on an issue」）ので、ブランチが見えなくなった issue は、この PR からブランチを辿る。読めなければ GhError。"""
-    got: RawIssue = _read(["gh", "issue", "view", str(number), "--repo", repo, "--json",
-                "number,title,url,state,closedByPullRequestsReferences"],
-                f"{repo} の issue #{number}", lambda x: isinstance(x, dict) and "title" in x, runner, env)
-    owner, name = repo.split("/", 1)
-    prs = [r["number"] for r in got.get("closedByPullRequestsReferences") or []
-           if r.get("repository") and r["repository"]["name"] == name and r["repository"]["owner"]["login"] == owner]
-    return {"number": got["number"], "title": got["title"], "url": got.get("url"), "state": got.get("state"), "prs": prs}
-
-
-# issue に結んだブランチ（GitHub の GraphQL の Issue.linkedBranches。`gh issue develop --list` が読むのと同じ物）
-LINKED_BRANCHES = ("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) "
-                   "{ issue(number: $number) { linkedBranches(first: 100) { nodes { ref { name } } } } } }")
-
-
-def issue_branches(repo: str, number: int, runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> list[str]:
-    """issue に結んだブランチの名前の並び（gh api graphql の Issue.linkedBranches を JSON で読む。前は `gh issue develop --list` の
-    人向けの表を列で切っていた）。読めない・issue が無ければ GhError。消えたブランチ（ref が null）は並べない。"""
-    owner, _, name = repo.partition("/")
-    p = runner(["gh", "api", "graphql", "-f", f"query={LINKED_BRANCHES}", "-f", f"owner={owner}", "-f", f"name={name}",
-                "-F", f"number={int(number)}"], env=env)
-    if p.returncode != 0:
-        raise GhError(f"{repo} の issue #{number} に結んだブランチを読めない: {_said(p)}")
-    try:
-        issue = json.loads(p.stdout)["data"]["repository"]["issue"]
-        nodes = issue["linkedBranches"]["nodes"]
-    except (ValueError, KeyError, TypeError) as e:
-        raise GhError(f"{repo} の issue #{number} に結んだブランチの答えの形が違う（{type(e).__name__}: {e}）: {p.stdout.strip()[:200]}")
-    return [n["ref"]["name"] for n in nodes if n and n.get("ref") and n["ref"].get("name")]
-
-
-def issue_develop(repo: str, number: int, base: str, runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> None:
-    """GitHub に、base からブランチを作って issue に結ぶ（`gh issue develop <番号> --base <base>`）。書く口。ブランチの名前は gh の既定に任せ、
-    作った後に issue_branches で読み戻す（ここでは返さない）。失敗は GhError。"""
-    p = runner(["gh", "issue", "develop", str(number), "--repo", repo, "--base", base], env=env)
-    if p.returncode != 0:
-        raise GhError(f"{repo} の issue #{number} にブランチを結べない: {_said(p)}")
 
 
 def login(runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> str:

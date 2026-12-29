@@ -211,18 +211,6 @@ class Projection(unittest.TestCase):
         self.assertEqual(todoview.awaited(ledger.build(ledger.merge(rows)), A), [B])
         self.assertEqual(todoview.awaited(ledger.build(ledger.merge(rows)), AskId("x")), [])
 
-    def test_the_page_is_one_file_with_its_own_style_and_script(self) -> None:
-        rows: list[LogRow] = [ask(A, 1), {"id": AskId("f"), "kind": "deliver", "ask": A, "at": 2, "status": "sent", "holders": [{"holder": B, "ask": B}]},
-                ask(B, 3, frm={"name": "x", "place": "/x"})]
-        view = ledger.build(ledger.merge(rows), title_of=lambda f: "<題>")
-        view["tasks"][A]["file"] = "/a.md"
-        page = todoview.page(todoview.select(view, everything=True), view, todoview.PageLook("10-18 12:00"))
-        self.assertNotRegex(page, r"<script[^>]+src|<link|@import|https?://")
-        self.assertIn(f'id="t-{B}"', page)
-        self.assertIn(f'href="#t-{B}"', page)
-        self.assertIn('<body class="hide">', page)
-        self.assertIn("完了した物も出す", page)
-
 
 class Log(unittest.TestCase):
     """受信箱のログの足しと読み（inboxio）: 待ち受けの動きの行（ledger.WATCH_KINDS）はログと別のファイルに在り、ログを読む側に出ない。"""
@@ -452,7 +440,7 @@ class Todo(unittest.TestCase):
             deliver.log(inbox, r)
 
     def run_todo(self, **kw: str | bool | None) -> tuple[int, str]:
-        a = argparse.Namespace(**{"todo": "", "all": False, "json": False, "html": None, "state": None, "to": None, **kw})
+        a = argparse.Namespace(**{"todo": "", "all": False, "json": False, "state": None, "to": None, **kw})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = todo.todo(a, self.ports, str(pathlib.Path(self.tmp.name, "mine")))
@@ -543,16 +531,6 @@ class Todo(unittest.TestCase):
         self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
         self.assertEqual(([n["task"]["id"] for n in got["forest"]], got["summary"]["filter"]), ([C], {"states": ["queued"], "to": "調べ"}))
 
-    def test_a_filtered_page_shows_each_task_by_its_own_state(self) -> None:
-        page = pathlib.Path(self.tmp.name, "f.html")
-        self.assertEqual(self.run_todo(state="完了", html=str(page))[0], 0)
-        text = page.read_text(encoding="utf-8")
-        self.assertIn("絞り込む前の範囲の件数: 順番待ち 1", text)
-        self.assertIn(f'class="task s-done closed" id="t-{A}"', text)   # 平らな一覧では、続きが開いていても自分の状態で完了と出す
-        self.assertNotIn(f'href="#t-{C}"', text)                         # 一覧に無い続きへは飛ばない
-        self.assertIn("ブランチを直す", text)
-        self.assertNotIn('class="hide"', text)
-
     def test_notes_open_asks_with_nothing_behind_them(self) -> None:
         # ログでは開いているのに、順番待ちの件が手で動かされた物（my_notes の 5b3433 など 6 件）と、受けた作業場が結果報告せずに
         # 消えた物（my_notes の 75aeee）。木には今までどおり出し、頭の注記で --withdraw を指す
@@ -564,14 +542,6 @@ class Todo(unittest.TestCase):
         self.queued_c.unlink()
         rc, out = self.run_todo()
         self.assertIn(f"! タスク番号 {C} は順番待ちと出るが、どの順番待ちの置き場にも無い（--withdraw {C} で閉じる）", out)
-
-    def test_writes_one_html_page(self) -> None:
-        page = pathlib.Path(self.tmp.name, "todo.html")
-        rc, out = self.run_todo(html=str(page))
-        self.assertEqual(rc, 0, out)
-        text = page.read_text(encoding="utf-8")
-        self.assertIn("木を作る", text)
-        self.assertNotRegex(text, r"<script[^>]+src|<link")
 
     def test_the_rows_of_this_setup_and_the_notices_the_code_builds_fit_the_row_schema(self) -> None:
         # setUp の行は試験が組んだ物で、ほかの試験の入力が本物のログと同じ形であることを守る。知らせの行（順番待ち・足し・知らせ）は

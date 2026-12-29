@@ -6,11 +6,11 @@
 宛先や打った場所の作業場の会社の物）をたどって全部のログを読み、タスクの木を出す（herdr は読まない。会社が開いていなくても
 ログだけで組む）。タスク番号を渡せば、そのタスクから下だけ（短い 6 桁でもよい。リマインダーの番号なら、そのリマインダーと、それを結果報告の
 未解決の質問の担当者に書いたタスク）。完了したブランチは出さない（--all で出す）。--json は射影を
-JSON で（出したタスクの結果報告の要約のファイルを reports に、閉じていない持ち主の問いを owner_questions に添える）、--html <ファイル> は 1 枚の HTML のページに書く。
+JSON で（出したタスクの結果報告の要約のファイルを reports に、閉じていない持ち主の問いを owner_questions に添える）。
 --state <状態>（カンマで区切って幾つでも。STATES の名前か画面の字）か --to <宛先>（部署の名前・会社の名前・「会社/名前」）を付けると、
 木にせず、当たったタスクを更新の古い順に平らに並べる（--state を省けば開いている状態〔順番待ち・進行中・回答待ち〕、--all なら全部の状態）。
 どの形でも、注記とリマインダーの後、一覧の前に数え（状態ごとの件数・完了の割合・開いているタスクでいちばん動きの無い物）を出す。数えるのは、タスク番号を渡せばそのタスクと子をたどった下のタスク、--to を付ければ宛先の当たるタスクの、
-全部の状態のタスク（--state では絞らない。完了の割合の分母が要るため）。--json は summary に、--html はページの頭に出す。
+全部の状態のタスク（--state では絞らない。完了の割合の分母が要るため）。--json は summary に出す。
 頭に、ログをたどった受信箱の壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ。health.py）と、ログでは開いているのに
 順番待ちにも作業場にも無いタスク（strays）と、持ち主の問いの閉じ忘れの疑い（forgotten。依頼元が結果報告の後に同じタスクを動かしたのに
 --settle していない問い。知らせるだけで閉じない）を「!」で出す。
@@ -113,8 +113,8 @@ def _target(a: argparse.Namespace, view: LedgerView, inboxes: list[InboxDir], po
     hits = [i for i in view["tasks"] if i == a.todo or i.endswith("-" + a.todo)]
     got = [r for i, r in view["reminders"].items() if i == a.todo or i.endswith("-" + a.todo)]
     if got and not hits and len(got) == 1:
-        if a.html or getattr(a, "state", None) or getattr(a, "to", None):
-            print(f"止めた: タスク番号 {got[0]['id']} はリマインダーで、--html・--state・--to はタスクにだけ使える（付けずに打ち直す）")
+        if getattr(a, "state", None) or getattr(a, "to", None):
+            print(f"止めた: タスク番号 {got[0]['id']} はリマインダーで、--state・--to はタスクにだけ使える（付けずに打ち直す）")
             return None, 2
         return None, reminder(view, got[0], ports.now(), a.json, inboxes)
     hits += [r["id"] for r in got]
@@ -159,20 +159,6 @@ class _Narrow:
         return self.states is not None
 
 
-def _write_html(a: argparse.Namespace, seen: _Seen, narrow: _Narrow, forest: list[Node], counted: Tally) -> int:
-    """--html のページを書く。終了の値を返す。"""
-    view, made = seen.view, timex.local(seen.now, "%Y-%m-%d %H:%M")
-    try:
-        with open(os.path.expanduser(a.html), "w", encoding="utf-8") as f:
-            look = todoview.PageLook(made, timex.when, everything=narrow.flat or a.all or narrow.top is not None, flat=narrow.flat)
-            f.write(todoview.page(forest, view, look, counted))
-    except OSError as e:
-        print(f"止めた: ページを書けない（{e}）")
-        return 1
-    print(f"タスクの木のページを書いた: {a.html}（ログ {len(seen.logs.inboxes)} つから {len(view['tasks'])} 件）")
-    return 0
-
-
 def _show(a: argparse.Namespace, seen: _Seen, narrow: _Narrow, forest: list[Node], counted: Tally) -> int:
     """木と注意書きを JSON か文で出す。終了の値を返す。"""
     (inboxes, rows), view, now = seen.logs, seen.view, seen.now
@@ -193,8 +179,7 @@ def _show(a: argparse.Namespace, seen: _Seen, narrow: _Narrow, forest: list[Node
 
 def reports(forest: Iterable[Node], rows: Sequence[LogRow]) -> dict[str, list[ReportRef]]:
     """forest に出したタスク（木の子もたどる）の結果報告の要約のファイル {タスク番号: [{"id", "at", "path", "from"}]}（時刻の順。
-    views.files_of の結果報告の物）。結果報告の無いタスクは入れない。Claude Code の会話を持たない外の依頼元は、--todo <タスク番号> --json の
-    これで要約のファイルを引いて読む（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）。"""
+    views.files_of の結果報告の物）。結果報告の無いタスクは入れない。--todo <タスク番号> --json で読める。"""
     stack = list(forest)
     shown: set[AskId] = set()
     while stack:
@@ -239,9 +224,8 @@ def todo(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     if to and states is None:
         states = list(ledger.STATES) if a.all else ["queued", "working", "waiting"]
     seen, narrow = _Seen(read, view, now), _Narrow(top, states, to)
-    everything = bool(a.html) or a.all or top is not None
-    forest = todoview.flat(view, ids, states) if states is not None else todoview.select(view, top, everything=everything)
-    return (_write_html if a.html else _show)(a, seen, narrow, forest, counted)
+    forest = todoview.flat(view, ids, states) if states is not None else todoview.select(view, top, everything=a.all or top is not None)
+    return _show(a, seen, narrow, forest, counted)
 
 
 def reminder(view: LedgerView, rem: Reminder, now: float, as_json: bool, inboxes: list[InboxDir]) -> int:

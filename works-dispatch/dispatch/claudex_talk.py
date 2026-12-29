@@ -4,18 +4,16 @@
 
 from __future__ import annotations
 
-import calendar
 import json
 import os
 import re
-import time
 import typing
 
 from kit import filex
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import SessionId
-    from talktypes import CacheCreation, CompactEvent, Content, Event, RequestEvent, SaidBy, SaidEvent, TalkRow
+    from talktypes import Content, TalkRow
     from collections.abc import Callable, Iterable, Iterator, Mapping
     from porttypes import Payload
 
@@ -240,15 +238,6 @@ def last_reply(payload: Payload) -> tuple[str, str] | None:
     return reply, ""
 
 
-# 会話の記録の、フックが会話に渡した文（止まる前のフックの差し戻しと、待ち受けが会話に送った文）の印。字は
-# `Stop hook blocking error from command "<出来事>": <フックの文>`（2026-10-25 の 2.1.31x の記録で読んだ。<task-notification> と
-# <system-reminder> に包まれて届く）と、前の版の `Stop hook feedback:\n<フックの文>`
-HOOK_SAID = re.compile(r'hook blocking error from command "([^"]*)":\s*')
-HOOK_FEEDBACK = "Stop hook feedback:\n"
-HOOK_SAID_WITHIN = 400   # 印は文の頭から 400 字の内に在る（包みの <task-notification> などの後。2026-10-28 の記録の 386 件はどれも 100〜199 字目）
-_COMMAND_NAME = re.compile(r"<command-name>([^<]*)</command-name>")
-
-
 def project_places(home: str, folder: str) -> list[str]:
     """そのアカウントの設定のフォルダの projects の下の、プロジェクトごとのフォルダのパスの並び。会話の記録が無ければ空。"""
     root = os.path.join(home, folder[2:], "projects")
@@ -280,126 +269,3 @@ def talk_of(session: SessionId | None, home: str | None = None) -> str | None:
             if best is None or size > best[0]:
                 best = (size, path)
     return best and best[1]
-
-
-def talk_files(home: str | None = None, since: float | None = None) -> dict[SessionId, str]:
-    """アカウントごとの設定のフォルダ（config_dirs）の会話の記録（projects/<フォルダ>/<会話の id>.jsonl。サブエージェントの記録は
-    入らない）を、会話の id → パスの表で返す。同じ id の記録が複数のアカウントに在れば（部署が別のアカウントへ移ると写る）一番大きい物。
-    since（秒）より前に最後に書いた記録は入れない。"""
-    home = home or os.path.expanduser("~")
-    found: dict[SessionId, tuple[int, str]] = {}
-    for folder in config_dirs(home):
-        for place in project_places(home, folder):
-            try:
-                entries = [e for e in os.scandir(place) if e.name.endswith(".jsonl") and e.is_file()]
-            except OSError:   # noqa: S112 読む間に消えたフォルダは飛ばす
-                continue
-            for e in entries:
-                st = e.stat()
-                if since is not None and st.st_mtime < since:
-                    continue
-                sid = typing.cast("SessionId", e.name[:-6])
-                if sid not in found or st.st_size > found[sid][0]:
-                    found[sid] = (st.st_size, e.path)
-    return {sid: path for sid, (_, path) in found.items()}
-
-
-def _epoch_of(text: str | None) -> float | None:
-    if not isinstance(text, str):
-        return None
-    try:
-        return calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")) + float("0" + text[19:].rstrip("Z")[:4])
-    except ValueError:
-        return None
-
-
-def _said(content: Content) -> tuple[SaidBy, str | None, str] | None:
-    """user の行の字から (by, event, text)。by は hook（フックの文。event はその出来事）・notice（裏の処理の知らせ）・command（打ち込んだ
-    スラッシュコマンド。text はその名前）・person（人の文）。コマンドの出力の行は None。"""
-    text = "\n".join(_texts(content))
-    if not text.strip():
-        return None
-    m = HOOK_SAID.search(text, 0, HOOK_SAID_WITHIN)   # 人の文が引いた印は、頭から離れた所に在るので拾わない
-    if m:
-        body = text[m.end():]
-        return "hook", m.group(1), body.split("</system-reminder>", 1)[0].strip()
-    if text.startswith(HOOK_FEEDBACK):
-        return "hook", "Stop", text[len(HOOK_FEEDBACK):].strip()
-    stripped = text.lstrip()
-    if stripped.startswith("<task-notification>"):
-        return "notice", None, stripped
-    m = _COMMAND_NAME.search(stripped[:200])
-    if m:
-        return "command", None, m.group(1).strip()
-    if stripped.startswith("<local-command-"):
-        return None
-    return "person", None, text
-
-
-def _compact_event(row: TalkRow, at: float | None) -> CompactEvent:
-    """compact_boundary の行を、会話の要約の出来事（compact）にする。"""
-    meta = row.get("compactMetadata") or {}
-    return {"type": "compact", "at": at, "trigger": meta.get("trigger"),
-            "pre": int(meta.get("preTokens") or 0), "post": int(meta.get("postTokens") or 0)}
-
-
-def _add_request(events: list[Event], by_id: dict[object, RequestEvent], row: TalkRow, at: float | None) -> None:
-    """assistant の行の使用量を、要求の出来事（request）に足す。同じ要求の行は最後の行の値で上書きし、使用量の無い行は飛ばす。"""
-    msg = row["message"]
-    u, model = msg.get("usage"), msg.get("model")
-    if not isinstance(u, dict) or not isinstance(model, str) or model.startswith("<"):
-        return
-    rid = row.get("requestId") or msg.get("id") or object()   # 鍵の無い行は、ほかの行とまとめない
-    made = u.get("cache_creation")
-    c: CacheCreation = made if isinstance(made, dict) else {}
-    w1 = int(c.get("ephemeral_1h_input_tokens") or 0)
-    got: RequestEvent = {"type": "request", "at": at, "model": model, "input": int(u.get("input_tokens") or 0), "write_1h": w1,
-           "write_5m": int(c.get("ephemeral_5m_input_tokens", (u.get("cache_creation_input_tokens") or 0) - w1) or 0),
-           "read": int(u.get("cache_read_input_tokens") or 0), "output": int(u.get("output_tokens") or 0)}
-    if rid in by_id:
-        by_id[rid].update({**got, "at": by_id[rid]["at"]})
-    else:
-        by_id[rid] = got
-        events.append(got)
-
-
-def _said_event(row: TalkRow, at: float | None) -> SaidEvent | None:
-    """user の行を、ターンを始めた文の出来事（said）にする。ツールの結果の行・コマンドの出力の行は None。"""
-    content = row["message"].get("content")
-    said = None if _is_tool_result(content) else _said(content)
-    return said and {"type": "said", "at": at, "by": said[0], "event": said[1], "text": said[2]}
-
-
-def _event(row: TalkRow, events: list[Event], by_id: dict[object, RequestEvent]) -> None:
-    """会話の記録の 1 行を、出来事の並び events に足す（talk_events の表）。"""
-    kind, at, told = row.get("type"), _epoch_of(row.get("timestamp")), isinstance(row.get("message"), dict)
-    if kind == "system" and row.get("subtype") == "compact_boundary":
-        events.append(_compact_event(row, at))
-    elif kind == "assistant" and told:
-        _add_request(events, by_id, row, at)
-    elif kind == "user" and told and not row.get("isMeta") and not row.get(COMPACT_SUMMARY):
-        said = _said_event(row, at)
-        if said:
-            events.append(said)
-
-
-def talk_events(path: str, marks: Iterable[str] = ()) -> list[Event] | None:
-    """会話の記録のファイルを、本体の会話（サブエージェントの行を除く）の出来事の並びに読み替える。marks を渡せば、記録の字にそのどれも
-    無いときは読まずに None を返す（集計で関わりの無い会話を飛ばす）。読めなければ None。出来事は表で、type ごとに:
-    - request: 要求 1 回（同じ要求の行は最後の行の使用量を採る）。at（最初の行の時刻の秒）・model・input・write_5m・write_1h・read・output
-      （トークン）
-    - said: ターンを始めた文。at・by（_said）・event（フックの出来事の名前。フックでなければ None）・text
-    - compact: 会話の要約。at・trigger（auto か manual）・pre・post（前と後のトークン）
-    """
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            raw = f.read()
-    except OSError:
-        return None
-    if marks and not any(m in raw for m in marks):
-        return None
-    events: list[Event] = []
-    by_id: dict[object, RequestEvent] = {}
-    for row in _own_rows(raw.splitlines()):
-        _event(row, events, by_id)
-    return events

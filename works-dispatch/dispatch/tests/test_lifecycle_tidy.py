@@ -301,7 +301,7 @@ class LifecycleTidy(LifecycleWorld):
         self.assertEqual(ports.term.writes, [])
 
     def test_off_turn_conversations_are_not_closed_without_the_full_list(self) -> None:
-        # whose-turn を読めなければ止まり、--pr・--issue の回は一覧を読まないので、自分の番でない会話を閉じない
+        # whose-turn を読めなければ止まり、--pr の回は一覧を読まないので、自分の番でない会話を閉じない
         path, ports, _ = self.off_turn()
 
         def boom(repo: config.Repo) -> typing.NoReturn:

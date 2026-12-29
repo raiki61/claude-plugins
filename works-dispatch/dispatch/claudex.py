@@ -41,7 +41,6 @@ CONFIG_ENV = "CLAUDE_CONFIG_DIR"   # アカウントの設定のフォルダを�
 # （2026-12-09 に rm・stop・attach で見た）。どちらも見分ける（no_session）
 NO_JOB = ("No job matching", "No session matching")
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"   # Bash のツールの子に渡る、打った会話の id
-PROJECT_ENV = "CLAUDE_PROJECT_DIR"   # stdio の MCP のサーバーに渡る、プロジェクトのルート（https://code.claude.com/docs/en/mcp ）
 PID_ENV = "CLAUDE_PID"   # フックと Bash のツールの子に渡る、その会話の処理（Claude Code）の番号（v2.1.214 から。https://code.claude.com/docs/en/env-vars ）
 JOB_ENV = "CLAUDE_JOB_DIR"   # 裏の会話の処理に渡る、その処理の置き場（名前が短い id）
 EFFORT_ENV = "CLAUDE_EFFORT"   # Bash のツールの子に渡る、打った会話の今の effort
@@ -72,7 +71,7 @@ AUTO_COMPACT_RANGE = (100000, 1000000)
 # 窓が広がっても割合を書き直さずに済む
 AUTO_COMPACT_PCT_SETTING, AUTO_COMPACT_PCT_ENV = "autoCompactPercent", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
 AUTO_COMPACT_PCT_RANGE = (1, 100)
-AUTO_COMPACT_PCT_DEFAULT = 50   # 会社の形の見本（inits）と、記録から線を読めないときの下の端（rentfx.BASE_AUTO_LINE）に使う割合
+AUTO_COMPACT_PCT_DEFAULT = 50   # 会社の形の見本（inits）に使う割合
 # 窓を書いていない会話の窓（モデルの文脈の上限）。今のモデル（Fable・Sonnet 5 以降・Haiku 5.5・Opus 4.7 以降）は 1M で、
 # NO_1M_ENV が 1 なら 200K（https://code.claude.com/docs/en/model-config の「Default auto-compact thresholds」「Turn off 1M context」）。
 # Claude Code は書いた窓もモデルの窓で頭を打つ。モデルの窓が替わったら、直すのはここ 1 か所。役の model は見ないので、1M の窓でない

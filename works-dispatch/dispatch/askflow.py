@@ -38,7 +38,6 @@ import gitx
 import installed
 import deliver_front
 import deliver_target
-import inboxio
 import wakequeue
 import wakestate
 from nodes import deliver, provision, role, tools
@@ -204,9 +203,7 @@ class _Asking(asknew.NewDept):
         """タスクの親（cause）を決め、領域と目標の結び忘れを断る。"""
         # 断る検査（領域・目標の結び忘れ）は、どの副作用（会社の形の取り直し・受ける会社のゲート・窓口の名付け・部署を起動する）よりも先に
         # する（断るタスクは何も変えない。2026-12-06、my_notes のタスク 265241）
-        # API から来たタスク（via。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）は、打った場所（--board を立てた本社）が
-        # 受けているタスクの子にしない（本社の窓口が受けているタスクの下に、電話から来たタスクが並ばない）。ルートのタスクとして結び忘れを判じる
-        cause = self.cause = None if getattr(self.a, "via", None) else askboss.cause_of(self.a, self.here, self.ports)
+        cause = self.cause = askboss.cause_of(self.a, self.here, self.ports)
         goal, notes = self.goal, self.notes
         if goal and goal.get("area_required") and not cause and not goal.get("area"):
             # 領域の付け忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 10）。ログに領域の在る会社のルートのタスクは、
@@ -250,8 +247,7 @@ class _Asking(asknew.NewDept):
             print("\n".join(self.notes + [f"止めた: {why}"]))
             return 2
         self.relays = self.the_role["ask_holders"] if self.the_role else None
-        # 外から来た番号（API の本文の id。given_id）は検査を飛ばさない。ask_id は回し直しの番号（題と本文の検査を飛ばす）で、別の道
-        self.ask_id = getattr(a, "given_id", None) or getattr(a, "ask_id", None) or deliver.new_id(ports.now())
+        self.ask_id = getattr(a, "ask_id", None) or deliver.new_id(ports.now())
         return None
 
     def run_gate(self) -> int | None:
@@ -284,15 +280,13 @@ class _Asking(asknew.NewDept):
         a, ports, sid = self.a, self.ports, self.sid
         found_account, found_name = ports.caller(self.sessions_)
         self.inbox = deliver.inbox_of(self.common)
-        # 会話の外から外の口（--via）で打ったタスクの依頼元は、外の依頼元の名前「<口>:<名前>」（inboxio.outside_name）。会話の待ち受けの宛先と
-        # 重ならないので、結果報告と知らせは会話を再開させず、台帳の行で依頼元へ返る（設計 docs/specs/2026-12-16-outside-requester-design.md の 3・4）
-        named = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid) or roster.place_name(self.here, sid, ports)
+        named = a.from_name or roster.place_name(self.here, sid, ports)
         if not named and sid and not getattr(a, "from_boss", None) and not getattr(a, "tool_boss", None):
             # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（autodesk.auto_desk。タスク ee7368）
             import autodesk   # 窓口の名付けは --ask のときだけ要る。Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
             named, more = autodesk.auto_desk(a, ports, self.here, sid, self.survey)
             self.notes += more
-        self.account, self.name = a.from_account or found_account, named or found_name
+        self.account, self.name = found_account, named or found_name
         self.sender = self.name or "名の無い会話"
         return None
 
@@ -369,16 +363,11 @@ class _Asking(asknew.NewDept):
         """タスクの行に書く結び付き（links）・依頼元（origin）・宛先の名（where）を決める。機械だけの役なら断る。"""
         a = self.a
         # タスクの行の親の鍵。束の合図で回したタスクは、乗った部署のタスクも親に並べる（aftercalls.fire）
-        # assignee（取り手の名前の全体。その取り手だけがタスクを取れる）と via（api・mcp。API から来た行の印）も、タスクの行に書くフィールド
         links: LogRow = {"cause": self.cause}
         if getattr(a, "causes", None):
             links["causes"] = a.causes
         if self.cause_boss:
             links["cause_boss"] = self.cause_boss
-        if getattr(a, "assignee", None):
-            links["assignee"] = a.assignee
-        if getattr(a, "via", None):
-            links["via"] = a.via
         self.links = links
         # 依頼元の場所は、頼んだ会話の部署の場所（here）。打った場所（cwd）を書くと、部署の会話がシェルで本社へ移って打ったタスクを、
         # --done と Stop フックが部署の出したタスクと見ず（asked_here・wake_knot.open_children）、返事を待たずに畳めた

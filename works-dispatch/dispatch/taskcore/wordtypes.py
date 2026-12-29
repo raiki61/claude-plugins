@@ -27,7 +27,7 @@ ParentBy = typing.Literal["cause", "inferred", "forwarded"]
 
 AskStatus = typing.Literal["sent", "queued", "failed"]   # 頼み: 届いた・順番待ちに積んだ・届かなかった
 StartStatus = typing.Literal["sent", "failed"]   # 受け持ちの起動
-DeliverStatus = typing.Literal["sent", "posted", "outside", "self", "failed"]   # 結果報告（deliver_close の POSTED・OUTSIDE・SELF）
+DeliverStatus = typing.Literal["sent", "posted", "self", "failed"]   # 結果報告（deliver_close の POSTED・SELF）
 ToldStatus = typing.Literal["noticed", "posted"]   # 知らせ・持ち主の答え: 待ち受けに渡させる・ログに置いただけ
 NoteStatus = ToldStatus | typing.Literal["queued"]   # 足し: 知らせと同じ 2 つと、順番待ちの件の 1 行に添えた
 NudgeStatus = typing.Literal["noticed", "restarted", "revived", "failed"]   # 止まった部署を動かした手
@@ -47,7 +47,6 @@ OwnerAct = typing.Literal["choose", "confirm"]    # 持ち主への問い: 価�
 Severity = typing.Literal["P0", "P1", "P2"]        # 問いの重大度（questions.SEVERITIES）
 ActedHow = typing.Literal["ask", "for", "note"]    # 問いの届いた後にタスクを動かした行: 頼んだ・返した・足した
 GoalSource = typing.Literal["owner", "ai"]
-Momentum = typing.Literal["on_track", "at_risk", "behind"]
 # 取れない・延ばせない訳（claim.decide）: 閉じた・割り当てがほかの取り手・ほかが持っている・自分の物でない・fence が古い
-ClaimRefusal = typing.Literal["closed", "assigned", "held", "not_holder", "stale"]
+ClaimRefusal = typing.Literal["closed", "held", "not_holder", "stale"]
 ClaimOp = typing.Literal["acquire", "renew", "release"]

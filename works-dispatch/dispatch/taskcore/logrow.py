@@ -79,7 +79,7 @@ KINDS: dict[RowKind, typing.Literal["id", "ask"] | None] = {
     "inherited": "id",    # 部署か窓口の受け持ちを移した（--handover）ときに、順番待ちか保留のまま後継へ移ったタスク 1 件（to が後継。handover に引き継ぎの id）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
-    "claim": None,        # タスクを期限つきで取った・延ばした・外した（op が acquire・renew・release。id がタスク、claimant が取り手の名前の全体、
+    "claim": None,        # タスクを期限つきで取った・延ばした・外した（op が acquire・renew・release。id がタスク、claimant が取り手の名前、
                           # fence が lease の番号。taskcore/claim）。延ばしのたびにタスクの更新の時刻を進めないよう、どのタスクにも結ばず、
                           # build の別の走査で id からタスクの lease だけを組み立てる
 }
@@ -140,7 +140,6 @@ class Ask(typing.NamedTuple):
     file: str | None = None
     sender: Party = Party()
     to: Party = Party()
-    assignee: str | None = None
     named: bool = True
     cause: AskId | None = None
     causes: tuple[AskId, ...] = ()
@@ -230,7 +229,7 @@ def _ask(row: LogRow) -> Ask | None:
         return None
     causes = row.get("causes")
     return Ask(_ASKED.get(_text(row.get("status"))), _text(row.get("title")), _text(row.get("file")), _party(row.get("from")), _party(row.get("to"), "path"),
-               _text(row.get("assignee")), "cause" in row, _id_of(row.get("cause")),
+               "cause" in row, _id_of(row.get("cause")),
                tuple(c for c in causes if isinstance(c, str)) if isinstance(causes, list) else ())
 
 

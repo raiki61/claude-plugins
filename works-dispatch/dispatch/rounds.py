@@ -1,4 +1,4 @@
-"""入口の 1 回（Round）: 打った引数・設定・会社・外への口。会社を 1 つ決めてから回す入口（--task と、PR と issue を開く回）の、どの段も同じ 4 つを
+"""入口の 1 回（Round）: 打った引数・設定・会社・外への口。会社を 1 つ決めてから回す入口（--task と、PR を開く回）の、どの段も同じ 4 つを
 見るので 1 つに持つ。会社（repo）と設定（cfg）の決め方は持たない（repocmds.py・shapes._department_repo）。"""
 
 from __future__ import annotations

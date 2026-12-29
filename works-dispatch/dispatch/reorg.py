@@ -178,8 +178,8 @@ def reorg(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     if why:
         print("\n".join(notes + [f"止めた: {why}"]))
         return 2
-    # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
-    boss = {"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None} if a.boss else {}
+    # 依頼元を替えたら、前の依頼元のアカウントと会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
+    boss = {"boss": a.boss, "boss-account": None, "boss-session": None, "boss-pane": None} if a.boss else {}
     return write(a, ports, Rewrite(cwd, source, attrs, {**changes, **boss, **seat}),
                   Report(f"部署 {attrs.name or cwd}（役 {the_role}）を組み直す", notes, [SEATED] if seat else [], talk_name))
 

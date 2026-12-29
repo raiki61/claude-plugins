@@ -30,7 +30,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
     from accounttypes import AccountPlace, Probed
     from talktypes import StoppedShells
-    from porttypes import BranchPr, Gh, IssueInfo, MinePr, Place, PrActivity, PrInfo, Room, Session, Sessions, TalkState, TalkStatus, Term
+    from porttypes import BranchPr, Gh, MinePr, Place, PrActivity, PrInfo, Room, Session, Sessions, TalkState, TalkStatus, Term
     from smalltypes import TierResult
     from vendor.multi_account_lib.usage import Snapshot
     from nodes.cost import History
@@ -313,12 +313,6 @@ class Ports:
         except ghx.GhError as e:
             from nodes import clean
             raise clean.Unknown(str(e))
-
-    def issue_info(self, repo: config.Repo, number: int) -> IssueInfo:
-        return ghx.issue_info(repo.repo, number, env=self.gh_env(repo))
-
-    def issue_branches(self, repo: config.Repo, number: int) -> list[str]:
-        return ghx.issue_branches(repo.repo, number, env=self.gh_env(repo))
 
     def default_branch(self, repo: config.Repo) -> str:
         """メインブランチの名前。GitHub に問わず、代表の clone のローカルの origin/HEAD（無ければ origin に問う）から取る（gitx.default_branch。

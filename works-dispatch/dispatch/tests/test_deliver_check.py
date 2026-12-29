@@ -7,20 +7,18 @@ import os
 import pathlib
 import sys
 import unittest
-from unittest import mock
 
 from taskcore.ids import AskId
 from taskcore.logs import InboxDir
 from .role_cases import SHAPE
 from .worlds import FlowWorld, summary_file
 import deliver_close
-import inboxio
 import installed
 import deliver_front
 import wakenames
 from nodes import deliver, provision
 from .deliver_cases import GOOD, ONE_OPEN
-from .typed import given, party
+from .typed import given
 
 
 class FlowCheck(FlowWorld):
@@ -370,67 +368,6 @@ class FlowCheck(FlowWorld):
         self.assertEqual(n["to"], wakenames.address("src", "工場の版の見張り"))
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], deliver_close.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
-
-    def type_outside(self, *argv: str) -> str:
-        """Claude Code の会話の外の CLI から、外の依頼元 muse として本社で打つ。出力。"""
-        outside = {k: v for k, v in self.ports.env.items() if k != "CLAUDE_CODE_SESSION_ID"}
-        with mock.patch.object(self.ports, "env", outside):
-            return self.expect(0, self.src, *argv, "--via", "cli", "--from-name", "muse")
-
-    def asked_by_an_outsider(self) -> dict[str, str]:
-        """外の依頼元 muse が頼み、部署が受けたところ。部署の属性。"""
-        self.type_outside("--ask", "調べ", "--text", "調べて")
-        self.take_queued()
-        self.ports.term.writes.clear()
-        return self.g.worktree_attrs(self.place)
-
-    # Claude Code の会話を持たない依頼元（Muse など）が、会話の外から CLI で頼んだタスク（--via cli --from-name）。設計は
-    # docs/specs/2026-12-16-outside-requester-design.md の 3・4
-    def test_a_task_and_its_notes_from_an_outside_requester_carry_the_outside_name(self) -> None:
-        attrs = self.asked_by_an_outsider()
-        self.assertEqual((attrs["boss"], attrs.get("boss-session")), ("cli:muse", None))
-        asked = next(r for r in self.logged("ask") if r.get("id") == attrs["ask"])
-        self.assertEqual((party(asked["from"])["name"], asked["via"], asked.get("cause")), ("cli:muse", "cli", None))
-        # 同じ依頼元の足しの行も、同じ外の依頼元の名前で書く（inboxio.requester_name）
-        self.type_outside("--note", attrs["ask"], "--text", "足し")
-        noted = [r for r in self.logged("note") if r.get("ask") == attrs["ask"] and r.get("via")]
-        self.assertEqual({party(r["from"])["name"] for r in noted}, {"cli:muse"})
-        # まだ渡っていない足しは、外の依頼元の物でも、結果報告より先に会話へ渡して止まる
-        summary = summary_file(self.root, GOOD)
-        self.assertIn("足し", self.expect(2, self.place, "--deliver", summary))
-        self.expect(0, self.place, "--deliver", summary)
-
-    def test_a_task_from_an_outside_requester_comes_back_by_the_ledger_without_a_notice(self) -> None:
-        # 結果報告は待ち受けも会話も探さず、知らせを置かず、台帳の結果報告の行だけで返して結果報告済みにする。依頼元は
-        # --todo <タスク番号> --json の reports で要約のファイルを引く
-        attrs = self.asked_by_an_outsider()
-        before = len(deliver.records(self.inbox))
-        self.expect(0, self.place, "--deliver", summary_file(self.root, GOOD))
-        self.assertEqual(self.prompts(), [])
-        self.assertEqual(self.deliver_notices(), [])
-        (record,) = [r for r in deliver.records(self.inbox)[before:] if r.get("kind") == "deliver"]
-        self.assertEqual((record["status"], party(record["to"])["name"], party(record["to"])["wake"]), (deliver_close.OUTSIDE, "cli:muse", None))
-        self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], attrs["ask"])
-        out = self.expect(0, self.src, "--todo", attrs["ask"], "--json", "--all")
-        self.assertEqual([x["path"] for x in json.loads(out)["reports"][attrs["ask"]]], [record["file"]])
-
-    def test_outside_requester_names_never_take_the_name_of_a_department(self) -> None:
-        # 外の依頼元の名前は「<口>:<名前>」の形だけで、部署と窓口の名前はこの形を取れない（結果報告と知らせが、同じ名前の部署の会話を再開させない）
-        for via in inboxio.VIA:
-            self.assertTrue(inboxio.is_outside(inboxio.outside_name(via, "muse")))
-        self.assertFalse(inboxio.is_outside("調べ"))
-        with self.assertRaises(ValueError):
-            inboxio.outside_name("cli", "Muse/1")
-        self.addCleanup(setattr, self.ports, "env", self.ports.env)
-        self.ports.env = {k: v for k, v in self.ports.env.items() if k != "CLAUDE_CODE_SESSION_ID"}
-        for extra in ([], ["--from-name", "Muse/1"]):
-            rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--via", "cli", *extra)
-            self.assertEqual(rc, 2, out)
-            self.assertIn("--from-name", out)
-        for argv in (["--task", "cli:muse", "--branch", "b", "--brief", "f.md"], ["--reorg", "--name", "cli:muse"], ["--desk", "cli:muse"]):
-            rc, out = self.main(self.place if "--reorg" in argv else self.src, *argv)
-            self.assertEqual(rc, 2, out)
-            self.assertIn("部署と窓口の名前に使えない", out)
 
     def test_each_delivery_gets_its_own_file(self) -> None:
         summary = self.ask_then_summary(GOOD)

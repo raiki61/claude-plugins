@@ -80,7 +80,7 @@ function askExtra(a, sec) {   // あなたへの質問と、待っている理�
 /** @param {OpenQuestion} q */
 function afterChip(q) {
   return q.after
-    ? `<span class="chip qnew" title="前の問い（${esc(q.after.id)}）は閉じた（答えたか、--settle --before でまとめて閉じた）。その後に同じタスクへ届いた別の問い。前の問い: ${esc(q.after.text || "（字なし）")}">答えた後に届いた新しい問い</span>`
+    ? `<span class="chip qnew" title="前の問い（${esc(q.after.id)}）は閉じた（--settle か答えで閉じた）。その後に同じタスクへ届いた別の問い。前の問い: ${esc(q.after.text || "（字なし）")}">答えた後に届いた新しい問い</span>`
     : "";
 }
 // 依頼元がタスクを動かしたのに、閉じていない疑いの札

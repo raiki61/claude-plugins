@@ -44,11 +44,10 @@ def stalled(attrs: deptattrs.Attrs, settings_dir: str, company_of: CompanyOf | N
     """差し戻しを使い切って止まった部署を、依頼元の待ち受けへログの知らせ（wake.NOTE）で知らせる。依頼元の受信箱か会社が分からなければ
     知らせない（真偽を返す）。依頼元の待ち受けが今いなくても、張られればログの知らせで届く（結果報告の知らせと同じ宛て方）。"""
     import convos
-    import inboxio
     from nodes import deliver, wake
     inbox, boss = attrs.boss_inbox, attrs.boss
-    if not (inbox and boss and os.path.isdir(inbox)) or inboxio.is_outside(boss):
-        return False   # 外の依頼元は待ち受けを持たず、台帳のタスクの状態を読みに来る（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
+    if not (inbox and boss and os.path.isdir(inbox)):
+        return False
     company = (company_of or (lambda x: convos.inbox_company(x, settings_dir, gitx)))(inbox)
     if not company:
         return False

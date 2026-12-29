@@ -18,7 +18,7 @@ Marten の Live の射影）。行の形・種類・つなぎ方の決まりは 
 - 開いているか（open）: 自分が終わっていないか、子か続きのどれかが開いているか、続きのリマインダーが閉じていない。届かなかったタスク（failed）は、打った会話がその場で
   知るので、開いている物に数えない。
 - 取り（lease）: claim の行から、タスクを期限つきで受け持つ取り手（taskcore/claim.lease_of）。期限の切れた物も残し、生きているかは読む側が
-  今の時刻と比べる。閉じたタスク（states.is_open が偽）は持たない。横取りを防ぐ assignee は、そのタスク番号の最初の ask の行の物だけ。
+  今の時刻と比べる。閉じたタスク（states.is_open が偽）は持たない。
 - 段: ログの行は logrow.parse で型の決まった値（Row）に 1 度だけ読み、組み立ての間はタスクを Task で持ち、読む側に渡す辞書の形には出口の
   _view でだけ直す。
 """
@@ -180,7 +180,7 @@ def build(rows: Sequence[LogRow], title_of: Callable[[str], str | None] | None =
     if title_of:
         _read_titles(tasks, title_of)
     # 取り（lease）と持ち主の問いは、別の射影が行から直に組み立てる（claim の行は、logrow ではどのタスクも指さない）
-    leases = claim.leases(rows, {i: t.origin.assignee for i, t in tasks.items()})
+    leases = claim.leases(rows)
     live = _open(tasks, rems, questions.asking(rows))
     return {"schema": SCHEMA, "tasks": {i: _view(t, leases.get(i), live[i]) for i, t in tasks.items()},
             "roots": [i for i, t in tasks.items() if not t.parent], "reminders": rems}
@@ -356,7 +356,7 @@ def _view(t: Task, lease: Lease | None, live: bool) -> TaskView:
         "id": t.id, "title": t.title, "state": state, "created": t.created, "updated": t.updated, "parent": t.parent, "parent_by": t.parent_by,
         "children": t.children, "follows": t.follows, "reminders": t.reminders, "questions": [{"holder": q.holder, "ask": q.ask} for q in t.questions],
         "notes": t.notes, "from": t.origin.sender.name, "to": {"company": t.to.company, "name": t.to.name}, "file": t.file, "why": t.why,
-        "closed": t.closed, "assignee": t.origin.assignee, "lease": lease if states.is_open(state) else None,
+        "closed": t.closed, "lease": lease if states.is_open(state) else None,
         **mark, "open": live, "label": label, "progress": progress}
 
 

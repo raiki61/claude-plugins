@@ -10,26 +10,26 @@ import typing
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
-    import api_core
-    import api_tokens
+    from taskcore.wordtypes import ToldStatus
+    import boardanswer
     import boardhttp
 
 
 class BoardApi(typing.TypedDict):
-    """/api/v1/ の部品の組（board._api_wiring）。"""
+    """「答える」の口の部品の組（board.answer_api）。key はページに埋めた使い捨ての鍵。"""
 
-    core: api_core.Core
-    tokens: api_tokens.Tokens
+    settler: boardanswer.Settler
+    key: str
     fails: boardhttp.Fails
 
 
 class SettleOut(typing.TypedDict, total=False):
-    """--settle の結果の値（API の値を返す入口が読む）。"""
+    """--settle の結果の値（--result に書き、boardanswer が読む）。"""
 
     closed: int
     already: bool
     answer_to: str
-    answer_status: str
+    answer_status: ToldStatus
 
 
 class Mark(typing.TypedDict):
@@ -40,13 +40,6 @@ class Mark(typing.TypedDict):
     n: set[int]
 
 
-class TokenOwner(typing.TypedDict):
-    """Bearer トークンの持ち主（api_tokens.Tokens.who）。"""
-
-    name: str
-    scope: str
-
-
 class BoardHealth(typing.TypedDict, total=False):
     """動いている --board の /health の中身。ポートを使うのがほかの物なら、フィールドの無い空の表。"""
 
@@ -54,11 +47,3 @@ class BoardHealth(typing.TypedDict, total=False):
     version: str | None
     pid: int
     cwd: str
-
-
-class ApiBody(typing.TypedDict, total=False):
-    """/api/v1/ の POST の本文のうち受け手が読むフィールド。値の形は受け口の層（api_core.Core）が見る。"""
-
-    claimant: object
-    ttl_seconds: object
-    fence: object

@@ -13,7 +13,7 @@ from . import scratch
 from .typed import given
 
 if typing.TYPE_CHECKING:
-    from plantypes import IssueItem, Planned
+    from plantypes import Planned
     from porttypes import MinePr
     from vendor.multi_account_lib.ranking import Row
 
@@ -64,12 +64,10 @@ class Plan(unittest.TestCase):
                            places={"feat/1": str(link / "feat-1")})
         self.assertEqual(rows[0]["outcome"], "already_open")
 
-    def test_rows_carry_the_place_kind_and_fork(self) -> None:
-        issue: IssueItem = {"number": 12, "kind": "issue", "title": "t", "head": None, "url": "i12"}
+    def test_rows_carry_the_place_and_fork(self) -> None:
         forked: MinePr = {**pr(2), "fork": True}
-        rows = assign.plan(REPO, [pr(1), forked, issue], assign.Opened(set(), set()), assign.Pool([acct("a")]), places=PLACES)
-        self.assertEqual([(r["kind"], r["path"], r["fork"]) for r in rows],
-                         [("pr", "/w/r/feat-1", False), ("pr", None, True), ("issue", None, False)])
+        rows = assign.plan(REPO, [pr(1), forked], assign.Opened(set(), set()), assign.Pool([acct("a")]), places=PLACES)
+        self.assertEqual([(r["path"], r["fork"]) for r in rows], [("/w/r/feat-1", False), (None, True)])
 
     def test_same_branch_name_in_another_repo_does_not_count(self) -> None:
         rows = assign.plan(REPO, [pr(1, "main")], assign.Opened({("o/other", "main")}, set()), assign.Pool([acct("a")]))
@@ -121,8 +119,7 @@ class Plan(unittest.TestCase):
         self.assertEqual([r["number"] for r in rows], [5, 3, 4])
 
     def test_output_matches_schema(self) -> None:
-        issue: IssueItem = {"number": 12, "kind": "issue", "title": "t", "head": None, "url": "i12"}
-        rows = assign.plan(REPO, [pr(1), pr(2), issue], assign.Opened({("o/r", "feat/2")}, set()), assign.Pool([acct("a")]), places=PLACES)
+        rows = assign.plan(REPO, [pr(1), pr(2)], assign.Opened({("o/r", "feat/2")}, set()), assign.Pool([acct("a")]), places=PLACES)
         self.assertEqual(schemacheck.check({"schema": 1, "plan": rows}, schemacheck.schema("plan")), [])
 
 

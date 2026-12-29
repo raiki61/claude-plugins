@@ -16,7 +16,6 @@ import typing
 from kit import filex
 import convos
 import gitx
-import inboxio
 import installed
 import askflow
 import posts
@@ -54,11 +53,11 @@ def note_line(ask_id: AskId, note_id: AskId, sender: str, text: str, file: str) 
 
 def _sender(a: argparse.Namespace, ports: Ports, cwd: str, sessions_: Sessions) -> tuple[SessionId | None, str | None, RowParty]:
     """--note と --say を打った会話の (会話の id, 名前, ログの by)。名前は --from-name、打った場所の部署の名前、会話の一覧の名前の順。
-    アカウントは --from-account、無ければ会話の一覧で引いた物。"""
+    アカウントは会話の一覧で引いた物。"""
     sid = chat.session_of(ports.env)
     found_account, found_name = ports.caller(sessions_)
-    name = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid) or roster.place_name(cwd, sid, ports) or found_name
-    return sid, name, {"name": name, "account": a.from_account or found_account, "session": sid, "place": cwd}
+    name = a.from_name or roster.place_name(cwd, sid, ports) or found_name
+    return sid, name, {"name": name, "account": found_account, "session": sid, "place": cwd}
 
 
 def _inbox_company(inbox: InboxDir, companies: Iterable[Company], ports: Ports) -> Company | None:
@@ -114,17 +113,16 @@ def note_gates(ports: Ports, settings: str, here: Company | None, dest: Company 
     return bad, said_all
 
 
-def note(a: argparse.Namespace, ports: Ports, cwd: str, out: dict[str, str] | None = None) -> int:
+def note(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     """--note <タスク番号>（--text か --brief）。タスク番号のタスクに、変更・足し・中止を届ける。順番待ちに積まれていれば、その件に足しを
     添える（渡すときにタスクの 1 行と一緒に出る）。部署が今受けている（未結果報告の）タスクなら、宛先の会社のログに足しの知らせ
     （kind note）を足し、部署の待ち受けが渡す（--say と同じ posts.handoff。ターンの途中ならターンの終わりの待ち受けが渡し、待ち受けが
     居なければ窓の無い会話は attach で戻し、手が空いた会話は裏で起動し直して、会話の始まりの待ち受けが渡す）。部署の窓には打たない
     （持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・d70b23）。打った場所・依頼元・宛先の
-    受信箱のログに kind note で残す。終了の値を返す。a.given_id は外から渡した足しの番号（API の本文の id。送り直しを 1 つにする）、
-    a.via は API から来た印（行の直下に via を書く）。out を渡せば、足しの番号を id に書く（API の値を返す入口が読む）。
+    受信箱のログに kind note で残す。終了の値を返す。
     段: 打った場所と足しの番号を決める（_note_start）→ 順番待ちの件に添える（_note_queued）→ 回して閉じたタスクなら回した先へ
     打ち直す（_note_forwarded）→ 受けている部署のログに知らせを置く（_note_held）。"""
-    n = _note_start(a, ports, cwd, out)
+    n = _note_start(a, ports, cwd)
     if isinstance(n, int):
         return n
     item, more = queues.find_queued(a.note, a.config, ports, cwd, n.survey.companies)
@@ -133,7 +131,7 @@ def note(a: argparse.Namespace, ports: Ports, cwd: str, out: dict[str, str] | No
         return _note_queued(n, item)
     held = [(c, d) for c in n.survey.companies for d in c["departments"] if d["attrs"].ask == a.note]
     if not held or held[0][1]["attrs"].delivered == a.note:
-        code = _note_forwarded(n, out)
+        code = _note_forwarded(n)
         if code is not None:
             return code
     if not held:
@@ -181,16 +179,14 @@ class _Note:
         return note_line(self.a.note, self.id, self.by.name or "名の無い会話", self.body, path)
 
     def row(self, status: NoteStatus, path: str, more: LogRow | None = None) -> LogRow:
-        """ログに残す kind note の行。more は、届けた後に足すフィールド（届け方と宛先）。API から来た足しは、行の直下に via を書く。"""
+        """ログに残す kind note の行。more は、届けた後に足すフィールド（届け方と宛先）。"""
         row: LogRow = {"id": self.id, "kind": "note", "ask": self.a.note, "at": self.caller.ports.now(), "status": status, "from": self.by.row,
                        "file": path}
         row.update(more or {})
-        if getattr(self.a, "via", None):
-            row["via"] = self.a.via
         return row
 
 
-def _note_start(a: argparse.Namespace, ports: Ports, cwd: str, out: dict[str, str] | None) -> int | _Note:
+def _note_start(a: argparse.Namespace, ports: Ports, cwd: str) -> int | _Note:
     """--note の始まり: 足しの本文・打った場所の受信箱・会社の一覧・打った会話・足しの番号を読む。
     止めるときは終了の値、続けるなら段をまたいで使う値（_Note）を返す。"""
     body = askflow.text_of(a, "--note", "足し")
@@ -206,10 +202,7 @@ def _note_start(a: argparse.Namespace, ports: Ports, cwd: str, out: dict[str, st
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
     sid, name, by = _sender(a, ports, cwd, survey.sessions)
-    note_id = getattr(a, "given_id", None) or deliver.new_id(ports.now())
-    if out is not None:
-        out["id"] = note_id
-    return _Note(a, posts.Caller(ports, cwd, a.config), survey, common, body, note_id, _By(sid, name, by))
+    return _Note(a, posts.Caller(ports, cwd, a.config), survey, common, body, deliver.new_id(ports.now()), _By(sid, name, by))
 
 
 def _note_queued(n: _Note, item: wakequeue.Found) -> int:
@@ -235,7 +228,7 @@ def _note_queued(n: _Note, item: wakequeue.Found) -> int:
     return 0
 
 
-def _note_forwarded(n: _Note, out: dict[str, str] | None) -> int | None:
+def _note_forwarded(n: _Note) -> int | None:
     """受けている部署が無いか、もう結果報告したタスクが、回して閉じたタスク（--forward）なら、回した先をたどり、まだ終わっていない
     先に足す（社長室の足しが「もう結果報告した」で止まった）。回して閉じたタスクでなければ None（次の段が見る）。終了の値。"""
     a, notes, caller = n.a, n.survey.notes, n.caller
@@ -244,7 +237,7 @@ def _note_forwarded(n: _Note, out: dict[str, str] | None) -> int | None:
         return None
     if len(leaves) == 1:
         print("\n".join(notes + [f"タスク番号 {a.note} は回して閉じたタスクなので、回した先の番号 {leaves[0]} に足す"]))
-        return note(argparse.Namespace(**{**vars(a), "note": leaves[0]}), caller.ports, caller.cwd, out)
+        return note(argparse.Namespace(**{**vars(a), "note": leaves[0]}), caller.ports, caller.cwd)
     if not leaves:
         print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先もみな閉じた（足すなら新しいタスクとして "
                                  "--ask で頼む）"]))
@@ -378,7 +371,7 @@ def _say_body(a: argparse.Namespace) -> str | None:
 
 
 def say(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
-    """--say <宛先>（--text か --brief）。タスクに結び付かない、返事の要らない知らせを、部署（--pr・--issue・一覧の回が開いた PR の部署も）・窓口に届ける。
+    """--say <宛先>（--text か --brief）。タスクに結び付かない、返事の要らない知らせを、部署（--pr・一覧の回が開いた PR の部署も）・窓口に届ける。
     herdr のペインに直に打つ（pane send-text・pane run）代わりの口（タスク番号 23101c。窓口が PR の会話へのタスク・再開の合図・返しを直に打って
     いた）。窓には打たず、いつも宛先の会社のログに知らせ（kind say）を足し、待ち受けが裏で渡す（posts.handoff。持ち主 2026-11-01
     「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe）。宛先は「会社/名前」。役の無い場所には送らない

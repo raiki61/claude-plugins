@@ -55,7 +55,7 @@ class Shape(unittest.TestCase):
                 self.assertEqual(dict(bare)[key], want)
 
     def test_the_builtin_pr_role_is_found_unless_the_shape_writes_its_own(self) -> None:
-        # dispatch が開く PR・issue の部署の役「PR」は組み込み（roleload.builtin_roles。タスク 957fdb）。役を書いていない会社でも引け、
+        # dispatch が開く PR の部署の役「PR」は組み込み（roleload.builtin_roles。タスク 957fdb）。役を書いていない会社でも引け、
         # 既定の役は替えない。会社の形が同じ名前の役を書けば、そちらが先に効く
         empty = roleload.load(None)
         got = role.entry(empty, role.PR)

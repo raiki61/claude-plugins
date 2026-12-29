@@ -38,7 +38,7 @@ def own_flags(a: argparse.Namespace, ports: object) -> object:
         return routing.NEXT
     # 部署だけのモデルと effort（rolelaunch.OWN_MODEL）。部署を立てる口（--task・--ask）と、立っている部署の値を替える --move だけが受ける
     if (a.task is None and a.ask is None and a.move is None or a.take is not None or a.start is not None or a.due
-            or a.call is not None or a.after_task is not None):
+            or a.call is not None):
         return routing.refused("--model・--effort は --task か --ask（部署を新しく立てるとき）か --move と一緒にだけ使う")
     if a.move is not None and (a.if_limited or a.if_changed):
         return routing.refused("--model・--effort は --if-limited・--if-changed と一緒に使わない（--move <部署> --model … で値を替える）")

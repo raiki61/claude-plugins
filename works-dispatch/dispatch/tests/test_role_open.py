@@ -59,7 +59,7 @@ class OwnerOpen(unittest.TestCase):
         return roleopen.owner_open({"session_id": SessionId(sid)}, self.dept, Attrs.of(self.g.worktree_attrs(self.dept)), "RUN", git=self.g)
 
     def settle(self, target: str) -> int:
-        a = argparse.Namespace(settle=[target], before=None, text="持ち主が A と答えた", dry_run=False, answer=False, config=None)
+        a = argparse.Namespace(settle=[target], text="持ち主が A と答えた", dry_run=False, answer=False, config=None)
         with swap(chat, "session_of", chat.session_of)(lambda env: SessionId(SID)), contextlib.redirect_stdout(io.StringIO()):
             return boardsettle.settle(a, self.ports, self.dept)
 

@@ -227,7 +227,7 @@ def _goal_entry(goals: Mapping[str, Goal], gid: str, asks: _Asks) -> GoalEntry:
     g = goals[gid]
     kids = [] if g["parent"] else sorted(g["children"], key=lambda c: G.sort_key(goals[c]))
     return {"id": gid, "title": g["title"], "summary": g["summary"], "done_when": g["done_when"], "source": g["source"], "status": g["status"],
-            "momentum": g["momentum"], "momentum_note": g["momentum_note"], "due": g["due"], "order": g["order"],
+            "due": g["due"], "order": g["order"],
             "created": g["created"], "closed": g["closed"], "latest_update": g["updates"][-1] if g["updates"] else None,
             "asks": asks.roots(gid), "children": [_goal_entry(goals, c, asks) for c in kids]}
 

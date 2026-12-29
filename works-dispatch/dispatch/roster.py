@@ -96,7 +96,7 @@ PR_TARGET = re.compile(r"^(?:(?P<company>.+)/)?#(?P<number>\d+)$")
 
 
 def find_place(book: deliver_target.Book, target: str, cfg: config.Config | None, ports: Ports) -> tuple[Company, Department]:
-    """--say・--nudge の宛先から (会社, 場所の 1 行)。場所の 1 行は tree.build の部署の 1 行で、--pr・--issue で開いた役の無い会話の
+    """--say・--nudge の宛先から (会社, 場所の 1 行)。場所の 1 行は tree.build の部署の 1 行で、--pr で開いた役の無い会話の
     作業場も入る。book は deliver_target.Book。引く順は次のとおり。
     1. PR の番号（「#番号」か「会社/#番号」）: その PR のブランチの作業場。会社を書かなければ打った会社を先に引き、無ければ開いている
        ほかの会社から引く（_pr_place）。

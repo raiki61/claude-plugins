@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import re
 import time
 import typing
@@ -99,13 +98,6 @@ CONSULT_MISS = 0
 FOCUS_CHARS = 300   # 会話の答えから焦点に採る字の上限（窓に打つ 1 行）
 
 
-def decision_key(payload: Payload) -> dict[str, str]:
-    """部品の判断の記録に残す鍵（{"key": "<会話の id>/<8 桁の hex>"}。会話の id が無ければ空の表）。後で --rent-effect（rentfx）が、
-    判断の時刻を含む待ちの実際の費用を、この鍵に結果の行として足す（docs/rent-effect.md）。"""
-    sid = payload.get("session_id")
-    return {"key": f"{sid}/{os.urandom(4).hex()}"} if isinstance(sid, str) and sid and len(sid) <= 180 else {}
-
-
 def forced_line(cwd: str, attrs: deptattrs.Attrs, window_of: WindowOf = roleshape.auto_compact_of) -> int | None:
     """場所 cwd の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）のトークン。線が分からなければ None。"""
     window = window_of(cwd, attrs)
@@ -144,7 +136,7 @@ def compact_judge(payload: Payload, ttl: int | None, consult: Consult, line: int
     if ttl:
         facts: dict[str, object] = {
             "lifetime": ttl, "ask": consult.ask, "deferred": consult.deferred, "defer_limit": DEFER_LIMIT if consult.ask else 0,
-            "forced": forced is not None, **decision_key(payload), **({} if consult.answer is None else {"answer": consult.answer})}
+            "forced": forced is not None, **({} if consult.answer is None else {"answer": consult.answer})}
         cost = ({"consult_output_tokens": CONSULT_OUTPUT_TOKENS, "consult_miss": CONSULT_MISS}
                 if consult.ask and consult.answer is None else {})
         found = RENT("compact", {**facts, **cost}, chat_talk.transcript(payload))
@@ -332,8 +324,7 @@ def keepalive_plan(payload: Payload, conf: Keepalive, spent: float, now: Callabl
     （rent-or-buy keepalive。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。spent はこの待ちで送った分の費用の累計（ドル。
     wakestate.warm_state）。聞けなければ訳（Warm は conf の every と limit で動く）。
     due は部品の next_at（会話の記録の最後の要求の始まり + 寿命 − 部品の余裕 margin_s）。rent か next_at が読めない答えは、聞けなかったのと同じに扱う。"""
-    got = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": timex.utc(now()),
-                                  **decision_key(payload)}, chat_talk.transcript(payload))
+    got = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": timex.utc(now())}, chat_talk.transcript(payload))
     if isinstance(got, Refused):
         return got
     rent = got.get("rent")

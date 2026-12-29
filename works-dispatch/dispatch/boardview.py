@@ -1,4 +1,4 @@
-"""--board と --settle と MCP の stdio が共に使う、ログと結果報告のファイルを読む手と射影。HTTP の待ち受け・ログの写し・--settle の書く側は持たない（boardhttp・boardsnap・boardsettle）。
+"""--board と --settle と、タスクの取り（taskclaim）が共に使う、ログと結果報告のファイルを読む手と射影。HTTP の待ち受け・ログの写し・--settle の書く側は持たない（boardhttp・boardsnap・boardsettle）。
 
 中身（射影。保存せず毎回作り直す。model）は、I/O の無い部分をタスク管理の芯 taskcore/views・taskcore/questions に置き、ここは要約のファイルを
 読む手（owner_questions_of・read_text）を付けて呼ぶ。射影の中身: ログの行（目標の行 goal・goal_update・goal_link を含む。taskcore/goal）と、持ち主の問いを読む
@@ -146,15 +146,14 @@ def model(got: Reading, now: float, notes: Sequence[str] = (), read: TextReader 
 
 
 def read_view(starts: Sequence[InboxDir], common_dir: CommonDir) -> Reading:
-    """打った場所の会社の受信箱から --todo と同じくログをたどって読んだ Reading を返す。--board の Snapshot（boardsnap）と、
-    MCP の stdio（mcp_stdio。毎回読み直す）が使う。"""
+    """打った場所の会社の受信箱から --todo と同じくログをたどって読んだ Reading を返す。--board の Snapshot（boardsnap）が使う。"""
     inboxes, rows = todo.inboxes_from(starts, common_dir)
     view = ledger.build(rows, title_of=lambda f: deliver_legacy.task_title(f, 80), questions_of=todo.questions, reminders=remind.project(rows))
     return Reading(inboxes, rows, view)
 
 
 def inbox_for(starts: Sequence[InboxDir], common_dir: CommonDir) -> Callable[[AskId], tuple[InboxDir, InboxDir] | None]:
-    """タスク番号 → (受けた会社の受信箱, 頼んだ会社の受信箱) か None を返す関数（受け口の層の inbox_for。設計の 3 の「書く先と読む先」）。
+    """タスク番号 → (受けた会社の受信箱, 頼んだ会社の受信箱) か None を返す関数（タスクの取り〔taskclaim〕が、読む先と書く先を引く）。
     受けた会社は、そのタスクの ask の行の宛先（to.company。断られた行〔status が failed〕の宛先は、ほかに行が無いときだけ。幾つも在れば最初の頼み）の名前の受信箱。読んだ受信箱に無ければ、ask の行の在る受信箱。頼んだ会社は、
     ask の行の在る受信箱のうち受けた会社でない物（無ければ受けた会社と同じ）。"""
     def find(tid: AskId) -> tuple[InboxDir, InboxDir] | None:

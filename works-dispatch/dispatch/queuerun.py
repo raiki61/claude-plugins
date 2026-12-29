@@ -12,26 +12,26 @@ landing.py と同じ入口の層に置く。
 - コマンドが走っている間に Ctrl-C・SIGTERM・SIGHUP を受けても、列はコマンドが終わるまで持つ（Ctrl-C は同じプロセスグループのコマンドにも
   届き、SIGTERM と SIGHUP はコマンドに送り直す）。先に列を抜けると、次の処理がまだ走っているコマンドと同時に push しうるため。
   SIGKILL で落ちたときだけは持てない（OS がロックを外す）。
-- 札は名乗らない（--land-order の order に当たらず、申し出た順で通る）。待つ長さに上限は置かない（期限を足さない決まり D5）。
+- 札は名乗らない（束に乗らず、1 本で通る）。待つ長さに上限は置かない（期限を足さない決まり D5）。
 """
 
 from __future__ import annotations
 
 import contextlib
 import errno
+import os
 import signal
 import subprocess
 import sys
 import threading
 import typing
 
+import config
 import gitx
 from kit.outcome import Refused
-import landorder
-from nodes import landqueue
+from nodes import land, landqueue, tree
 
 if typing.TYPE_CHECKING:
-    import config
     import types
     from collections.abc import Callable, Sequence
     from wiring import Ports
@@ -82,23 +82,37 @@ def _run(command: Sequence[str]) -> int:
             signal.signal(s, h)
 
 
+def _queue_of(repo: config.Repo, ports: Ports, config_path: str | None) -> str | Refused:
+    """会社の形の [land] の queue が指す、列の置き場。会社の形を読めないか queue が無ければ訳。"""
+    info = tree.read_info(repo.source, config.folder_of(config_path, os.environ),
+                          committed=lambda root: tree.committed_info(root, ports.git))
+    rules = land.read_rules(info.get("path"), None, info.get("text"))
+    if rules["problems"]:
+        return Refused("取り込みの決まりが読めない: " + " / ".join(rules["problems"]))
+    if not rules["queue"]:
+        return Refused("会社の形の [land] に queue が無い")
+    common = ports.git.common_dir(repo.source)
+    assert common is not None   # 代表の clone なので git の場所
+    return os.path.join(common, rules["queue"])
+
+
 def main(repo: config.Repo, command: Sequence[str], ports: Ports, config_path: str | None = None, run: Callable[[Sequence[str]], int] = _run) -> int:
     """--queue-run -- <コマンド>。列の先頭を取ってから command（引数の並び）を run で走らせ、その終了の値を返す。"""
     if not command:
         _say("止めた: --queue-run の後に -- と走らせるコマンドを書く（例 --queue-run -- git push origin HEAD:master）")
         return 2
     try:
-        line = landorder.line_of(repo, ports, config_path)
+        queue = _queue_of(repo, ports, config_path)
     except (OSError, gitx.GitError) as e:
-        line = Refused(f"会社の形を読めない（{e}）")
-    if isinstance(line, Refused):
-        _say(f"止めた: メインブランチへ入れる列に入れない: {line.why}。コマンドは走らせていない")
+        queue = Refused(f"会社の形を読めない（{e}）")
+    if isinstance(queue, Refused):
+        _say(f"止めた: メインブランチへ入れる列に入れない: {queue.why}。コマンドは走らせていない")
         return QUEUE_FAILED
     with contextlib.ExitStack() as stack:
         try:
-            stack.enter_context(landqueue.turn(line.queue, say=_say))
+            stack.enter_context(landqueue.turn(queue, say=_say))
         except OSError as e:
-            _say(f"止めた: メインブランチへ入れる列（{line.queue}）に入れない: {e}。コマンドは走らせていない")
+            _say(f"止めた: メインブランチへ入れる列（{queue}）に入れない: {e}。コマンドは走らせていない")
             return QUEUE_FAILED
         except KeyboardInterrupt:
             return 130

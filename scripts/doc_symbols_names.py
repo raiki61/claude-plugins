@@ -17,9 +17,6 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE",
                   # A2A の仕様の TaskState の値の後ろ半分（https://a2a-protocol.org/latest/specification/ 。works-dispatch のタスク管理の芯の
                   # 設計が、芯に持たない状態として名指す。run 47620822955 で main の CI を赤にした）
                   "AUTH_REQUIRED",
-                  # works-dispatch の電話への通知と MCP の設計が名指す、まだ作っていない設定の名（ntfy のサーバーの URL）と環境変数
-                  # （stdio の MCP の範囲）。CLAUDE_KEYCHAIN_SERVICE と同じく os.environ や設定のファイルから読み、モジュールの定数ではない
-                  "NTFY_BASE", "WORKS_DISPATCH_SCOPE",
                   # Claude Code の会話のキャッシュの寿命の環境変数（works-dispatch と attention の文書が名指す）
                   "FORCE_PROMPT_CACHING_5M",
                   # 同じ寿命と、キャッシュを切る環境変数（works-dispatch の keepalive が読み、受付の設計が名指す）
@@ -73,10 +70,7 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE",
                   # Claude Code の設定の置き場の環境変数（https://code.claude.com/docs/en/settings ）と XDG Base Directory の環境変数
                   # （https://specifications.freedesktop.org/basedir-spec/latest/ ）。どれも多くの文書が名指す。前は works のコードが同じ名を
                   # 定数に持っていたので表から外していたが、2026-12-09 に works を消したので戻した
-                  "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-                  # HTTP のメソッド（https://www.rfc-editor.org/rfc/rfc9110#name-get 。works-dispatch のタスクの API の設計が名指す）。
-                  # 印の決まりを入れる前に main に入り、CI を赤にした最後の名（9dc1aa16）。新しい外の名は表に足さず、文書に印を付ける
-                  "GET"}
+                  "CLAUDE_CONFIG_DIR", "XDG_CACHE_HOME"}
 # 2026-12-06 に消した graphloops のプラグインが定めていた名（消す前の最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）。
 # graphloops の記録の文書は 2026-12-22 に消した。ここに残るのは、ほかの文書（ADR・改善の台帳）が名指したまま残る名。
 # 未使用の検査（doc-symbols.py の stale_exceptions）で、どの文書も名指さなくなった名と、また定義された名は赤にする（run 47600938709 で main の CI を赤にした）

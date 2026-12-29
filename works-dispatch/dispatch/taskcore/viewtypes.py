@@ -1,7 +1,7 @@
 """芯の口を通る値の型。入る物はログの行（LogRow）、出る物は ledger.build の射影（LedgerView）と、
 目標・領域・持ち主の問い・--todo の木と数えなどの、JSON にそのまま出す辞書。
 
-射影は JSON（--todo --json・API）にそのまま出し、芯の外の画面とコマンドも辞書として読むので、出口の型は辞書の形（TypedDict）で書く。
+射影は JSON（--todo --json）にそのまま出し、芯の外の画面とコマンドも辞書として読むので、出口の型は辞書の形（TypedDict）で書く。
 実行時は普通の dict と同じで、フィールドの名前は型の検査（scripts/typecheck.sh）が見る。ここは型だけを持ち、値を作る所は持たない。
 型の部品を TYPE_CHECKING の下に置かないのは、ボードのページの JS の型を、ここの型を実行時に読んで作るため（pagetypes の頭）。
 """
@@ -12,7 +12,7 @@ import typing
 
 from taskcore.ids import AskId, PaneId, SessionId
 from taskcore.logs import InboxDir
-from taskcore.wordtypes import ActedHow, AreaStatus, ClaimOp, ClaimRefusal, GoalSource, GoalStatus, Momentum, OwnerAct, ParentBy, RowKind, RowStatus, Severity, TaskState
+from taskcore.wordtypes import ActedHow, AreaStatus, ClaimOp, ClaimRefusal, GoalSource, GoalStatus, OwnerAct, ParentBy, RowKind, RowStatus, Severity, TaskState, ToldStatus
 
 
 class RowParty(typing.TypedDict, total=False):
@@ -62,7 +62,7 @@ class SettledAnswer(typing.TypedDict, total=False):
     to: str
     id: AskId
     file: str
-    status: str
+    status: ToldStatus
     detail: str | None
 
 
@@ -92,7 +92,6 @@ class LogRow(_RowWords, total=False):
     detail: str | None
     to: RowParty | str | None
     by: RowParty | str | None
-    via: str
     ask: AskId | None
     file: str | None
     title: str | None
@@ -107,7 +106,6 @@ class LogRow(_RowWords, total=False):
     cause: AskId | None
     causes: list[AskId]
     cause_boss: RowParty
-    assignee: str
     boss: RowParty
     child: AskId
     relay: bool
@@ -176,8 +174,6 @@ class LogRow(_RowWords, total=False):
     source: GoalSource
     due: str | None
     order: int | None
-    momentum: Momentum | None
-    momentum_note: str | None
     done_when: str | None
     moved_to: str | None
 
@@ -251,8 +247,8 @@ class ForwardedMark(typing.TypedDict, total=False):
     forwarded: bool
 
 
-class PublicTask(_Sender, ForwardedMark):
-    """射影のタスク 1 件のうち、会社の外（API）にも出す物。"""
+class TaskView(_Sender, ForwardedMark):
+    """射影のタスク 1 件。file は受信箱の本文のファイル。"""
 
     id: AskId
     title: str | None
@@ -269,16 +265,10 @@ class PublicTask(_Sender, ForwardedMark):
     to: PartyView
     why: str | None
     closed: float | None
-    assignee: str | None
     lease: Lease | None
     open: bool
     label: str
     progress: str
-
-
-class TaskView(PublicTask):
-    """射影のタスク 1 件。file は受信箱の本文のファイル。"""
-
     file: str | None
 
 
@@ -292,13 +282,11 @@ class LedgerView(typing.TypedDict):
 
 
 class Answer(typing.TypedDict):
-    """入口の答え（decide の docstring）。"""
+    """取り手の頼みへの答え（claim.decide の docstring）。"""
 
-    code: int
     reason: ClaimRefusal | None
     lease: Lease | None
     row: LogRow | None
-    ttl_seconds: int | None
 
 
 class Update(typing.TypedDict):
@@ -322,8 +310,6 @@ class Goal(typing.TypedDict):
     status: GoalStatus
     due: str | None
     order: int | None
-    momentum: Momentum | None
-    momentum_note: str | None
     by: str | None
     done_when: str | None
     moved_to: str | None

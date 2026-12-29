@@ -243,7 +243,7 @@ class Company(typing.TypedDict):
 
 
 class AfterCall(typing.TypedDict):
-    """何かをした後に呼ぶツール（[[land.after]]・[[task.after]]）。"""
+    """メインブランチに入れた後に呼ぶツール（[[land.after]]）。"""
 
     role: str
     tool: str
