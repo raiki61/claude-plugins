@@ -684,7 +684,7 @@ depends_on = ["deliver_target", "deptattrs", "ghx", "gitx", "nodes.batch", "node
 
 [[modules]]
 path = "askflow"
-depends_on = ["askboss", "asknew", "askqueue", "autodesk", "convos", "deliver_front", "deliver_target", "deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "ports", "queues", "relays", "roster", "shaperole", "taskmarks", "wakequeue", "wakestate", "windows"]
+depends_on = ["askboss", "asknew", "askqueue", "autodesk", "convos", "deliver_front", "deliver_target", "deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "ports", "queues", "relays", "roster", "shaperole", "taskcore", "taskmarks", "wakequeue", "wakestate", "windows"]
 
 # 段 11
 # orders から分けた、順番待ちのタスクを扱うコマンド（--take・--withdraw・--first。--take --ask が askflow.ask を呼ぶので askflow の上。タスク a1e13d）

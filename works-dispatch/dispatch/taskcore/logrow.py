@@ -63,7 +63,7 @@ KINDS: dict[RowKind, typing.Literal["id", "ask"] | None] = {
     "call": None,         # 機械窓口のツールを呼んで片づいた（--call）。status failed はツールを走らせる場所を作れず走らせなかった（why に訳）
     "miss": None,         # 機械窓口のツールが片づかなかった
     "remind": None,       # リマインダーを立てた（--remind。id はリマインダーの番号で、タスクではない。taskcore/remind）
-    "reminded": None,     # 見る時の来たリマインダーを担当者に知らせた（--due）
+    "reminded": None,     # 見る時の来たリマインダーを担当者に、返事の期限を過ぎたタスク（id）を依頼元に知らせた（--due）
     "remind-done": None,  # リマインダーを閉じた（--remind-done）
     "settled": None,      # 持ち主が担当者の未解決の質問を閉じた（--settle。deliver に結果報告の番号、ask にタスク、n に閉じた問いの番号〔無ければ
                           # その結果報告の持ち主の問いの全部〕、why に訳。boardsettle.py）

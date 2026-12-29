@@ -30,7 +30,7 @@ import roster
 import todo
 from nodes import deliver, wake
 from ports import chat
-from taskcore import ledger, remind, todoview
+from taskcore import blocked, ledger, remind, todoview
 from .portstubs import BarePorts, GitStub, swap
 from .typed import company as company_of, department, given, noted, skill
 
@@ -38,7 +38,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
     from companytypes import Company, Department, Skill
     from rounds import Round
-    from taskcore.viewtypes import LogRow, Reminder, TaskView
+    from taskcore.viewtypes import LogRow, TaskView
     from wiring import Ports
     from taskcore.wordtypes import AskStatus, TaskState
 
@@ -285,8 +285,7 @@ class Flow(unittest.TestCase):
     def test_a_reminder_of_a_folded_holder_is_not_asked_without_a_desk(self) -> None:
         # 窓口が無ければ頼まない（結果報告の返り先が無い）
         with self.asker(self.company([], [self.DUTY]), lambda *a: self.fail("頼んだ")) as reach:
-            rem: Reminder = {"holder": "co/仕組み", "id": AskId("x"), "text": "", "on": None, "after": [], "created": None, "reminded": None, "closed": None}
-            self.assertIsNone(reach(rem, "", True))
+            self.assertIsNone(reach(reminds.Call("リマインダー", AskId("x"), "co/仕組み", "", ""), True))
 
     def test_a_reminder_of_a_folded_holder_goes_once_by_an_ask(self) -> None:
         self.held_by_the_duty("効き目を測る")
@@ -305,6 +304,46 @@ class Flow(unittest.TestCase):
         self.assertEqual(row["child"], ns.ask_id)
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": self.rows()}, schemacheck.schema("ledger")), [])
 
+    def test_a_late_reply_is_told_once_to_the_asker_and_leaves_the_ask_as_it_was(self) -> None:
+        asked: LogRow = {**ask(A, 1), "title": "測る", "file": str(self.inbox / "a.md")}
+        deliver.log(self.box, asked)
+
+        def late(inbox: InboxDir = self.box, dry_run: bool = False) -> list[str]:
+            return reminds.notify_late(inbox, "co", self.ports.git.common_dir, self.now, dry_run=dry_run)
+        self.assertEqual(late(), [])   # 期限の前
+        self.now = blocked.REPLY_WITHIN + 1
+        before = self.rows()
+        self.assertEqual((len(late(dry_run=True)), self.rows()), (1, before))
+        self.assertEqual(len(late()), 1)
+        self.assertEqual(late(), [])   # 2 度は知らせない
+        (notice,) = [r for r in self.rows() if isinstance(r.get("to"), str)]
+        self.assertTrue(wake.mine(notice, ["co/段取り"]))   # 依頼元の待ち受けが拾う
+        self.assertIn(A, given(notice["text"]))
+        task = ledger.build(self.rows())["tasks"][A]
+        self.assertEqual((task["state"], task["updated"], task["notes"]), ("working", 1, 0))   # 知らせは、タスクの動きに数えない
+        self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": self.rows()}, schemacheck.schema("ledger")), [])
+
+    def test_a_late_reply_is_told_only_from_the_company_of_its_asker(self) -> None:
+        # 同じタスクの行は、受けた会社のログにも在る
+        far = InboxDir(str(pathlib.Path(self.tmp.name, "far", ".git", "company", "inbox")))
+        pathlib.Path(far).mkdir(parents=True)
+        for box in (self.box, far):
+            deliver.log(box, {**ask(A, 1), "file": str(self.inbox / "a.md")})
+        self.now = blocked.REPLY_WITHIN + 1
+        self.assertEqual(reminds.notify_late(far, "far", self.ports.git.common_dir, self.now), [])
+        self.assertEqual(len(reminds.notify_late(self.box, "co", self.ports.git.common_dir, self.now)), 1)
+
+    def test_a_late_reply_of_a_folded_asker_goes_to_the_default_holder(self) -> None:
+        deliver.log(self.box, {**ask(A, 1), "from": {"name": "仕組み", "place": "/folded"}, "file": str(self.inbox / "a.md")})
+        self.now = blocked.REPLY_WITHIN + 1
+        sent: list[argparse.Namespace] = []
+        with self.asker(self.folded_company(), lambda ns: noted(sent, ns, asknew.Asked(0, ns.ask_id))) as reach:
+            for _ in range(2):
+                reminds.notify_late(self.box, "co", self.ports.git.common_dir, self.now, reach=reach)
+        (ns,) = sent   # 1 度だけ
+        self.assertEqual((ns.ask, ns.from_boss["boss"]), ("co/仕組み", "窓口"))
+        self.assertIn(A, ns.text)
+
     def test_a_refused_ask_is_asked_again_on_the_next_due(self) -> None:
         # タスクが通らなければ reminded を書かず、次の --due で頼み直す（知らせに落とすと、立っていない担当者宛てで誰にも届かない）
         self.held_by_the_duty("見る")
@@ -322,7 +361,7 @@ class Flow(unittest.TestCase):
     def test_a_reminder_whose_holder_stands_goes_by_the_note(self) -> None:
         self.call(reminds.put, remind="見る", on="2026-01-01")
         self.now = time.time()
-        got = reminds.notify(self.box, self.ports.git.common_dir, self.now, reach=lambda r, line, dry_run: None)
+        got = reminds.notify(self.box, self.ports.git.common_dir, self.now, reach=lambda call, dry_run: None)
         self.assertIn("知らせた", got[0])
         self.assertEqual(len([r for r in self.rows() if isinstance(r.get("to"), str)]), 1)
 

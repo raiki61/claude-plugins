@@ -49,6 +49,7 @@ import relays
 import askboss
 import askqueue
 import asknew
+from taskcore import remind
 
 if typing.TYPE_CHECKING:
     import argparse
@@ -368,6 +369,12 @@ class _Asking(asknew.NewDept):
             links["causes"] = a.causes
         if self.cause_boss:
             links["cause_boss"] = self.cause_boss
+        on = getattr(a, "on", None)   # 機械が組んだタスク（合図・起動・リマインダー）は期限を持たない
+        if on is not None:
+            links["on"] = remind.parse_on(on)
+            if links["on"] is None:
+                print(f"止めた: 返事の期限 --on {on} を日時に読めない（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
+                return 2
         self.links = links
         # 依頼元の場所は、頼んだ会話の部署の場所（here）。打った場所（cwd）を書くと、部署の会話がシェルで本社へ移って打ったタスクを、
         # --done と Stop フックが部署の出したタスクと見ず（asked_here・wake_knot.open_children）、返事を待たずに畳めた

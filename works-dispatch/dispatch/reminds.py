@@ -6,11 +6,13 @@
 --remind-done <タスク番号>（close）: 見たリマインダーを閉じる（kind remind-done）。
 --due の中（notify）: 見る時が来て、まだ知らせていないリマインダーを、担当者の待ち受けへログの知らせ（kind note）で 1 度だけ渡し、
   kind reminded の行で知らせたと残す。担当者の部署が立っていなければ（畳まれた畳む部署など。知らせを拾う待ち受けが無い）、
-  知らせの代わりに --ask と同じ道で頼む（route と asker）。--due はタスクと結果報告のたびに裏で走る（starts.due_later）。--todo は見る時の来た物を出す。
+  知らせの代わりに --ask と同じ道で頼む（route と asker）。返事の期限（taskcore/blocked）を過ぎたタスクも、同じ渡し方で依頼元に
+  1 度だけ知らせる（notify_late）。--due はタスクと結果報告のたびに裏で走る（starts.due_later）。--todo は見る時の来た物を出す。
 """
 
 from __future__ import annotations
 
+import os
 import typing
 
 import installed
@@ -25,7 +27,7 @@ from ports import chat
 import deliver_target
 import wakenames
 from nodes import deliver, wake
-from taskcore import ledger, remind
+from taskcore import blocked, ledger, logrow, remind
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId, SessionId
@@ -34,11 +36,22 @@ if typing.TYPE_CHECKING:
     import autoask
     from collections.abc import Callable, Iterable, Mapping
     from companytypes import Company
-    from taskcore.viewtypes import Reminder, TaskView
+    from taskcore.viewtypes import LogRow, Reminder, TaskView
     from wiring import Ports
 
-    # リマインダー・知らせの文・試し打ちか → (出す行, 頼んだタスクの番号か None)。None は、知らせで渡す（asker）
-    Reach = Callable[[Reminder, str, bool], tuple[str, AskId | None] | None]
+    # 渡す物・試し打ちか → (出す行, 頼んだタスクの番号か None)。None は、知らせで渡す（asker）
+    Reach = Callable[["Call", bool], tuple[str, AskId | None] | None]
+
+
+class Call(typing.NamedTuple):
+    """担当者 holder（「会社/名前」）に 1 度だけ渡す 1 件。what は何の知らせか、id は指す番号（リマインダーかタスク）、why は時が来た訳、
+    line は会話に渡す文。"""
+
+    what: str
+    id: AskId
+    holder: str
+    why: str
+    line: str
 
 
 def _resolve(tasks: Iterable[AskId], short: str) -> tuple[AskId | None, int]:
@@ -190,48 +203,46 @@ def route(holder: str, book: deliver_target.Book) -> tuple[str, str] | None:
 
 def asker(company: Company, found: roster.Survey, asks: autoask.AutoAsk) -> Reach:
     """notify に渡す、担当者の部署が立っていないリマインダーをタスクにする関数（company は --due が見ている会社、found は会社と部署を読んだ答え
-    〔roster.Survey〕、asks は送る口〔autoask.AutoAsk〕）。(r, 知らせの文, 試し打ちか) → (出す行, タスク番号か None)
+    〔roster.Survey〕、asks は送る口〔autoask.AutoAsk〕）。(渡す物, 試し打ちか) → (出す行, タスク番号か None)
     か None（担当者の部署が立っているか、宛先か依頼元が決まらないので、知らせで渡す）。タスクは --due の外から打った形で、starts.fire と
     同じ口で送る。依頼元は担当者の会社の窓口で、結果報告は窓口の待ち受けに届く。タスクが通らなければ (出す行, None) を返し、
     reminded の行を書かずに次の --due で頼み直す。"""
     git = asks.ports.git
     book = deliver_target.Book(found.companies, company["root"], shaperole.current_role(found.settings, git))
 
-    def reach(r: Reminder, line: str, dry_run: bool) -> tuple[str, AskId | None] | None:
-        holder = r["holder"] or ""   # 担当者の無い物は notify が飛ばしている
-        how = route(holder, book)
+    def reach(call: Call, dry_run: bool) -> tuple[str, AskId | None] | None:
+        how, named = route(call.holder, book), f"{call.what} タスク番号 {call.id}"
         if how is None:
             return None
         to, why = how
-        boss = askboss.desk_boss(holder.rpartition("/")[0], book.companies, book.here, book.current, git)
+        boss = askboss.desk_boss(call.holder.rpartition("/")[0], book.companies, book.here, book.current, git)
         if boss is None:
             return None
         if dry_run:
-            return f"頼む: リマインダー タスク番号 {r['id']} を {to} に（{why}）", None
+            return f"頼む: {named} を {to} に（{why}）", None
         ask_id = deliver.new_id(asks.ports.now())
-        asked, _ = asks.send(company["root"], to, text=line, ask_id=ask_id, forward=False, title=f"リマインダー（タスク番号 {r['id']}）", from_boss=boss)
+        asked, _ = asks.send(company["root"], to, text=call.line, ask_id=ask_id, forward=False, title=f"{call.what}（タスク番号 {call.id}）", from_boss=boss)
         if asked.id is None:
-            return f"頼めなかった: リマインダー タスク番号 {r['id']} を {to} に（終了の値 {asked.code}。次の --due で頼み直す）", None
-        return f"頼んだ: リマインダー タスク番号 {r['id']} を {to} に タスク番号 {ask_id}（{why}）", ask_id
+            return f"頼めなかった: {named} を {to} に（終了の値 {asked.code}。次の --due で頼み直す）", None
+        return f"頼んだ: {named} を {to} に タスク番号 {ask_id}（{why}）", ask_id
     return reach
 
 
-def _notify_one(inbox: InboxDir, came: tuple[Reminder, str], holder: str, now: float, dry_run: bool, reach: Reach | None) -> str:
-    """見る時の来た came（due の (リマインダー, 訳)）を担当者 holder に渡し、出す 1 行を返す。reminded の行は渡せたときだけ残す（頼めなかった・dry_run なら書かない）。"""
-    r, why = came
-    line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {installed.RUN} --remind-done {r['id']} で閉じる"
-            "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
-    asked = reach(r, line, dry_run) if reach else None
+def _notify_one(inbox: InboxDir, call: Call, about: AskId | None, now: float, dry_run: bool, reach: Reach | None) -> str:
+    """渡す物 call を担当者に渡し、出す 1 行を返す。about は知らせの行の id（リマインダーの番号。タスクの番号を書くとタスクの更新の時刻が
+    進むので、返事の期限では None）。reminded の行は渡せたときだけ残す（頼めなかった・dry_run なら書かない）。"""
+    asked = reach(call, dry_run) if reach else None
     if asked:
         said, child = asked
         if child:
-            deliver.log(inbox, {"id": r["id"], "kind": remind.REMINDED, "at": now, "why": why, "child": child})
+            deliver.log(inbox, {"id": call.id, "kind": remind.REMINDED, "at": now, "why": call.why, "child": child})
         return said
+    told = f"{call.what} タスク番号 {call.id}（{call.why}）を {call.holder} に"
     if dry_run:
-        return f"知らせる: リマインダー タスク番号 {r['id']}（{why}）を {holder} に"
-    deliver.log(inbox, wake.notice(holder, wake.NOTE, wake.Letter(r["id"], None, line), now))
-    deliver.log(inbox, {"id": r["id"], "kind": remind.REMINDED, "at": now, "why": why})
-    return f"知らせた: リマインダー タスク番号 {r['id']}（{why}）を {holder} に"
+        return f"知らせる: {told}"
+    deliver.log(inbox, wake.notice(call.holder, wake.NOTE, wake.Letter(about, None, call.line), now))
+    deliver.log(inbox, {"id": call.id, "kind": remind.REMINDED, "at": now, "why": call.why})
+    return f"知らせた: {told}"
 
 
 def notify(inbox: InboxDir, common_dir: Callable[[str], str | None], now: float, dry_run: bool = False, reach: Reach | None = None) -> list[str]:
@@ -247,9 +258,37 @@ def notify(inbox: InboxDir, common_dir: Callable[[str], str | None], now: float,
         _, rows = todo.inboxes_from([inbox], common_dir)
         tasks = ledger.build(rows)["tasks"]
     out = []
-    for came in due(rems, tasks, now):
-        holder = came[0]["holder"]
-        if not holder:
+    for r, why in due(rems, tasks, now):
+        if r["holder"]:
+            line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {installed.RUN} --remind-done {r['id']} で閉じる"
+                    "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
+            out.append(_notify_one(inbox, Call("リマインダー", r["id"], r["holder"], why, line), r["id"], now, dry_run, reach))
+    return out
+
+
+def _asker_inbox(row: LogRow, common_dir: Callable[[str], str | None]) -> str:
+    """タスクの行 row の依頼元の会社の受信箱。依頼元の作業場がもう無ければ、本文を置いた受信箱。"""
+    place = logrow.party_of(row.get("from")).get("place")
+    common = common_dir(place) if place and os.path.isdir(place) else None
+    return deliver.inbox_of(common) if common else os.path.dirname(row.get("file") or "")
+
+
+def notify_late(inbox: InboxDir, company: str, common_dir: Callable[[str], str | None], now: float, dry_run: bool = False, reach: Reach | None = None) -> list[str]:
+    """--due の中で、会社 company の受信箱に在るタスクのうち、返事の期限を過ぎた物（blocked.late）を、依頼元の部署か窓口に 1 度だけ知らせる。
+    同じタスクの行は受けた会社のログにも在るので、依頼元の会社の受信箱を見る回だけが知らせる。渡し方はリマインダーと同じ（_notify_one）で、
+    依頼元の部署が立っていなければ reach が既定の担当者（route の順）に頼む。出す行の並びを返す。"""
+    mine = deliver.records(inbox)
+    told = {r.get("id") for r in mine if r.get("kind") == remind.REMINDED}
+    if all(r.get("id") in told for r in blocked.late(mine, now)):
+        return []   # ほかの会社のログをたどるのは、知らせる物が在りそうなときだけ
+    out = []
+    for r in blocked.late(todo.inboxes_from([inbox], common_dir).rows, now):
+        i, asker_name, to = r.get("id"), logrow.party_of(r.get("from")).get("name"), logrow.party_of(r.get("to"))
+        if not i or i in told or not asker_name or _asker_inbox(r, common_dir) != inbox:
             continue
-        out.append(_notify_one(inbox, came, holder, now, dry_run, reach))
+        why = f"返事の期限 {remind.stamp(blocked.due_of(r) or now)} を過ぎた"
+        line = (f"頼んだタスクの返事がまだ来ていない（タスク番号 {i}「{r.get('title') or '題なし'}」、宛先 {to.get('company') or '-'}/{to.get('name') or '-'}。{why}）。"
+                f"様子を {installed.RUN} --todo {i} で見て、止まっていれば --nudge <部署> で動かし、要らなくなっていれば --withdraw {i} で閉じる。"
+                "この知らせは 1 度だけ")
+        out.append(_notify_one(inbox, Call("返事の期限", i, wakenames.address(company, asker_name), why, line), None, now, dry_run, reach))
     return out

@@ -1,0 +1,52 @@
+"""待ちだけの見立て（taskcore/blocked）: 返事の期限を過ぎたタスクと、--todo --blocked の一覧。"""
+
+from __future__ import annotations
+
+import typing
+import unittest
+
+from . import DISPATCH  # noqa: F401
+from taskcore import blocked, ledger
+from taskcore.ids import AskId
+
+if typing.TYPE_CHECKING:
+    from taskcore.viewtypes import LogRow
+
+DAY = blocked.REPLY_WITHIN
+
+
+def ask(i: str, at: float, on: float | None = None, queued: bool = False) -> LogRow:
+    return {"id": AskId(i), "kind": "ask", "at": at, "status": "queued" if queued else "sent", "on": on, "title": f"題 {i}", "from": {"name": "段取り", "place": "/desk"},
+            "to": {"company": "co", "name": "仕組み", "path": "/co/dept"}, "file": None, "cause": None}
+
+
+class Late(unittest.TestCase):
+    def late(self, *rows: LogRow, now: float) -> list[str | None]:
+        return [r.get("id") for r in blocked.late(rows, now)]
+
+    def test_the_deadline_is_the_one_asked_for_or_a_day_after_the_ask(self) -> None:
+        rows = (ask("a", 1), ask("b", 1, on=50), ask("c", 1, on=9 * DAY), ask("d", 1, queued=True))
+        self.assertEqual(self.late(*rows, now=49), [])
+        self.assertEqual(self.late(*rows, now=50), ["b"])
+        self.assertEqual(self.late(*rows, now=DAY + 1), ["a", "b", "d"])
+
+    def test_only_an_ask_its_department_can_move_is_late(self) -> None:
+        wait: LogRow = {"id": AskId("a"), "kind": "waiting", "at": 2, "why": "どちらにするか"}
+        self.assertEqual(self.late(ask("a", 1), wait, now=2 * DAY), [])   # 人の回答待ち
+        self.assertEqual(self.late(ask("a", 1), wait, {"id": AskId("a"), "kind": "resumed", "at": 3}, now=2 * DAY), ["a"])
+        self.assertEqual(self.late(ask("a", 1), {"id": AskId("f"), "kind": "deliver", "ask": AskId("a"), "at": 2, "status": "sent"}, now=2 * DAY), [])
+        self.assertEqual(self.late(ask("a", 1), {"id": AskId("a"), "kind": "withdrawn", "at": 2}, now=2 * DAY), [])
+
+
+class Listing(unittest.TestCase):
+    def test_waits_come_longest_first_with_who_moves_next(self) -> None:
+        rows: list[LogRow] = [
+            ask("late", 1), ask("fresh", 2 * DAY), ask("asked", 2), {"id": AskId("asked"), "kind": "waiting", "at": 5, "why": "どちらにするか"}]
+        got = blocked.listing(ledger.build(rows), rows, 2 * DAY)
+        self.assertEqual([(b["reason"], b["id"], b["who"], b["since"], b["why"]) for b in got], [
+            ("回答待ち", "asked", "人", 5, "どちらにするか"),
+            ("期限切れ", "late", "co/仕組み", DAY + 1, None)])
+
+
+if __name__ == "__main__":
+    unittest.main()

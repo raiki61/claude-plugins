@@ -22,6 +22,8 @@ def options_todo(ap: argparse.ArgumentParser) -> None:
                     help="受信箱のログからタスクの木（タスク → 回した先・出したタスク、と未解決の質問の続き）を作って出す。完了したブランチは出さない"
                          "（タスク番号を渡せばそのタスクから下を全部。誰のターンかは出さない。作った物は保存せず、開くたびに作り直す）")
     ap.add_argument("--all", action="store_true", help="--todo と一緒に: 完了したブランチも出す")
+    ap.add_argument("--blocked", action="store_true", help="--todo と一緒に: 待ちだけ（返事の期限の切れたタスクと人の回答待ち。閉じていない持ち主の問いは件数だけ）を、"
+                    "次に動く部署か人と、止まっている時間を添えて、長く止まっている順に出す")
     ap.add_argument("--state", metavar="状態", help="--todo と一緒に: その状態のタスクだけを、木にせず更新の古い順に出す（カンマで区切って幾つでも。"
                     "queued・working・waiting・done・dropped・failed か、順番待ち・進行中・回答待ち・完了・中止・失敗）")
     ap.add_argument("--to", metavar="宛先", help="--todo と一緒に: 宛先がその部署の名前・会社の名前・「会社/名前」のタスクだけを、木にせず"
@@ -48,8 +50,10 @@ def options_settle(ap: argparse.ArgumentParser) -> None:
 
 def todo_commands(a: argparse.Namespace, ports: Ports) -> object:
     """--todo と、--todo・--board・--settle とだけ一緒に使う引数の確かめ。"""
-    if (a.all or a.state or a.to) and a.todo is None:
-        return routing.refused("--all・--state・--to は --todo と一緒にだけ使う")
+    if (a.all or a.state or a.to or a.blocked) and a.todo is None:
+        return routing.refused("--all・--state・--to・--blocked は --todo と一緒にだけ使う")
+    if a.blocked and (a.all or a.state or a.to or a.todo):
+        return routing.refused("--blocked は、--all・--state・--to・タスク番号と一緒に使えない（待ちを全部出す）")
     if a.todo is not None:
         import todo
         return todo.todo(a, ports, os.getcwd())

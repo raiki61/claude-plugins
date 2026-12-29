@@ -9,7 +9,9 @@
 JSON で（出したタスクの結果報告の要約のファイルを reports に、閉じていない持ち主の問いを owner_questions に添える）。
 --state <状態>（カンマで区切って幾つでも。STATES の名前か画面の字）か --to <宛先>（部署の名前・会社の名前・「会社/名前」）を付けると、
 木にせず、当たったタスクを更新の古い順に平らに並べる（--state を省けば開いている状態〔順番待ち・進行中・回答待ち〕、--all なら全部の状態）。
-どの形でも、注記とリマインダーの後、一覧の前に数え（状態ごとの件数・完了の割合・開いているタスクでいちばん動きの無い物）を出す。数えるのは、タスク番号を渡せばそのタスクと子をたどった下のタスク、--to を付ければ宛先の当たるタスクの、
+--blocked なら、待ちだけ（返事の期限の切れたタスクと人の回答待ち）を、次に動く部署か人と止まっている時間を添えて、長く止まっている順に
+出す（taskcore/blocked）。
+ほかの形では、注記とリマインダーの後、一覧の前に数え（状態ごとの件数・完了の割合・開いているタスクでいちばん動きの無い物）を出す。数えるのは、タスク番号を渡せばそのタスクと子をたどった下のタスク、--to を付ければ宛先の当たるタスクの、
 全部の状態のタスク（--state では絞らない。完了の割合の分母が要るため）。--json は summary に出す。
 頭に、ログをたどった受信箱の壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ。health.py）と、ログでは開いているのに
 順番待ちにも作業場にも無いタスク（strays）と、持ち主の問いの閉じ忘れの疑い（forgotten。依頼元が結果報告の後に同じタスクを動かしたのに
@@ -31,14 +33,14 @@ import deliver_front
 import deliver_legacy
 import wakequeue
 from nodes import deliver
-from taskcore import ledger, logrow, logs, questions as owner_questions, remind, todoview, views
+from taskcore import blocked, ledger, logrow, logs, questions as owner_questions, remind, todoview, views
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
     from taskcore.logs import InboxDir
     import argparse
     from collections.abc import Callable, Iterable, Sequence
-    from taskcore.viewtypes import DueReminder, HolderRow, LedgerView, LogRow, Node, Reminder, Tally
+    from taskcore.viewtypes import Blocked, DueReminder, HolderRow, LedgerView, LogRow, Node, Reminder, Tally
     from todotypes import OpenLine, ReportRef
     from wiring import Ports
     from taskcore.wordtypes import TaskState
@@ -211,6 +213,15 @@ def todo(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
         return 2
     read = inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
     view = ledger.build(read.rows, title_of=lambda f: deliver_legacy.task_title(f, 60), questions_of=questions, reminders=remind.project(read.rows))
+    if getattr(a, "blocked", False):
+        found = blocked.listing(view, read.rows, ports.now())
+        if a.json:
+            jsonio.dump({"schema": ledger.SCHEMA, "inboxes": read.inboxes, "notes": [], "forest": [], "blocked": found}, None)
+        else:
+            asked = len({q["group"] for q in open_questions(read.rows)})
+            print("\n".join((blocked_lines(found, ports.now()) or ["止まっているタスクは無い"])
+                            + ([f"ほかに、閉じていない持ち主の問いが {asked} 件（--board で見る）"] if asked else [])))
+        return 0
     top, rc = _target(a, view, read.inboxes, ports)
     if rc is not None:
         return rc
@@ -226,6 +237,13 @@ def todo(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     seen, narrow = _Seen(read, view, now), _Narrow(top, states, to)
     forest = todoview.flat(view, ids, states) if states is not None else todoview.select(view, top, everything=a.all or top is not None)
     return _show(a, seen, narrow, forest, counted)
+
+
+def blocked_lines(found: Iterable[Blocked], now: float) -> list[str]:
+    """--todo --blocked の行。"""
+    return [f"- [{b['reason']}] {b['title'] or '（題なし）'}  {b['id']}  次に動く: {b['who']}  "
+            + ("止まった時刻なし" if b["since"] is None else f"{todoview.age(now - b['since'])}止まっている") + (f"（{b['why']}）" if b["why"] else "")
+            for b in found]
 
 
 def reminder(view: LedgerView, rem: Reminder, now: float, as_json: bool, inboxes: list[InboxDir]) -> int:

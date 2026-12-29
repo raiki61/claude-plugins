@@ -223,6 +223,17 @@ class DueReminder(Reminder):
     due: str | None
 
 
+class Blocked(typing.TypedDict):
+    """待ちの一覧（taskcore/blocked.listing）の 1 件。who は次に動く部署か人、since は待ち始めた時刻、why は回答待ちの訳。"""
+
+    reason: str
+    id: AskId
+    title: str | None
+    who: str
+    since: float | None
+    why: str | None
+
+
 class HolderView(typing.TypedDict):
     """結果報告の未解決の質問 1 件の担当者と、担当者の指すタスクかリマインダーの番号。"""
 

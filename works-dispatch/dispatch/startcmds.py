@@ -22,11 +22,12 @@ def options(ap: argparse.ArgumentParser) -> None:
                     "結果報告は起動方法の report_to に返る）")
     from ports import term
     ap.add_argument("--due", action="store_true", help=f"{term.NAME} に開いている会社の、周期（[skills.start] の every）の来た受け持ちを全部起動し、"
-                    "見る時の来たリマインダーを担当者に知らせる（--ask と --deliver が通るたびに裏で打つ。手で打ってもよい）")
+                    "見る時の来たリマインダーを担当者に、返事の期限を過ぎたタスクを依頼元に知らせる（--ask と --deliver が通るたびに裏で打つ。手で打ってもよい）")
     ap.add_argument("--remind", metavar="何を見るか", help="部署か窓口の場所から、後で見ることをログにリマインダーとして残す（--on か --after を"
                     "付ける。見る時が来たら --due がこの会話に知らせ、--todo にも出る）")
     ap.add_argument("--on", metavar="日時", help="--remind と一緒に: 見る日（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）。"
-                    "条件を文でしか書けない待ちは、見直す日をここに付ける")
+                    "条件を文でしか書けない待ちは、見直す日をここに付ける。--ask と一緒に: 返事の期限（省けば頼んでから 1 日。過ぎても返事が"
+                    "無ければ、--due が頼んだ会話に 1 度だけ知らせる）")
     ap.add_argument("--after", metavar="タスク番号", action="append", help="--remind と一緒に: このタスクが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
     ap.add_argument("--remind-done", metavar="タスク番号", help="見たリマインダーを閉じる")
@@ -39,8 +40,8 @@ def stray_input(a: argparse.Namespace, ports: Ports) -> object:
 
 def commands(a: argparse.Namespace, ports: Ports) -> object:
     """--remind・--remind-done・--call・--start・--due。--on と --after は目標のコマンド（goalcmds.py）も受けるので、その段の後に見る。"""
-    if (a.on is not None or a.after) and a.remind is None:
-        return routing.refused("--on と --after は --remind・--goal・--goal-set と一緒にだけ使う")
+    if a.remind is None and (a.after or a.on is not None and a.ask is None):
+        return routing.refused("--on は --ask・--remind・--goal・--goal-set と、--after は --remind と一緒にだけ使う")
     if a.remind is not None:
         import reminds
         return reminds.put(a, ports, os.getcwd())

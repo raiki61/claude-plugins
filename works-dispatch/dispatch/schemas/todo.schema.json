@@ -24,6 +24,22 @@
       }
     },
     "held_by": {"type": "array", "items": {"type": "string"}},
+    "blocked": {
+      "type": "array",
+      "description": "--blocked の待ちの一覧（長く止まっている順）。who は次に動く部署か人、since は待ち始めた時刻、why は回答待ちの訳",
+      "items": {
+        "type": "object",
+        "required": ["reason", "id", "title", "who", "since", "why"],
+        "properties": {
+          "reason": {"enum": ["期限切れ", "回答待ち"]},
+          "id": {"type": "string"},
+          "title": {"type": ["string", "null"]},
+          "who": {"type": "string"},
+          "since": {"type": ["number", "null"]},
+          "why": {"type": ["string", "null"]}
+        }
+      }
+    },
     "owner_questions": {
       "type": "array",
       "description": "閉じていない持ち主の問い（結果報告の届いた順。絞り込みと --all に依らず全部）。同じ問いの元と写しは 1 件ずつ出し、同じ group を持つ。id は --settle の番号、place は結果報告を打った会話の作業フォルダ（作業場のルートかその下）、path は要約のファイル",

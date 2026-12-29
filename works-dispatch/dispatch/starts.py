@@ -3,7 +3,7 @@
 
 --start <受け持ち>（start_now）: 受け持ちを今起動する（コマンド）。受け持ちは名前か「会社/名前」。会社を省けば打った場所の会社。
 --due（due_all）: herdr に開いている会社の、周期（every）の来た受け持ちを全部起動する。何度打っても、周期の来た物だけを 1 回起動する。
-  見る時の来たリマインダー（--remind）も、担当者に 1 度だけ知らせる（reminds.notify）。
+  見る時の来たリマインダー（--remind）は担当者に、返事の期限を過ぎたタスクは依頼元に、1 度だけ知らせる（reminds.notify・notify_late）。
   途中で落ちた処理が残した、ログと食い違う属性も直す（_mend_company）。
   結果報告して main に入ったのに終わりの印（--done）の無い畳む部署も、引数なしの dispatch と同じ決まり（catchup_fold.fold_departments）で片付ける。
   刻むのはタスクと結果報告（due_later）: 入口の --ask と --deliver が通るたびに、--due を会話から切り離して裏で打つ（タスク番号の設計の 9 章）。
@@ -308,9 +308,11 @@ def _due_company(inbox: InboxDir | None, company: Company, now: float, found: ro
             failed = failed or rc == 1
     if inbox:
         try:
-            lines += reminds.notify(inbox, asks.ports.git.common_dir, now, dry_run=asks.args.dry_run, reach=reminds.asker(company, found, asks))
+            common_dir, dry_run, reach = asks.ports.git.common_dir, asks.args.dry_run, reminds.asker(company, found, asks)
+            lines += reminds.notify(inbox, common_dir, now, dry_run, reach)
+            lines += reminds.notify_late(inbox, company["name"], common_dir, now, dry_run, reach)
         except (OSError, ValueError) as e:
-            lines.append(f"注記: {company['name']} のリマインダーを知らせられなかった（{e}）")
+            lines.append(f"注記: {company['name']} のリマインダーか返事の期限を知らせられなかった（{e}）")
             failed = True
     return lines, int(failed)
 
