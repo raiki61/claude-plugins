@@ -396,7 +396,7 @@ inputSchema = { type = "object", properties = { dry_run = { type = "boolean", de
 command = "python3 tests/ci-watch.py"
 fallback_role = "点検"
 
-# 部署の成果を main に入れる決まり（works-dispatch の --land）。--land は CI を待たない（持ち主の方針 2026-10-16）。
+# 部署の成果を main に入れる決まり（works-dispatch の --land）。--land は、push の前には CI を待たない（持ち主の方針 2026-10-16）。
 # CI の結果は、入れた後に --land が下の verify で待つ（持ち主 2026-12-22 と 2026-12-29。docs/adr/0080-deliver-after-main-ci-green.md・0081-land-reverts-its-own-red.md。役「担当」「作業」の本文）。
 # 試験はローカルでもここでも回さず、main に入った後の CI に任せる（持ち主 2026-11-23「重いのでテストはCIで回すようにしてね」。docs/adr/0077-tests-run-only-in-ci.md）。
 # ここでは試験を走らせない照合だけを、下の check の順に機械で確かめる。版は上げない（プラグインの版は commit の SHA。docs/adr/0078-plugin-version-is-commit-sha.md）
