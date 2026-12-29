@@ -273,7 +273,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 ### 芯（`taskcore/`）
 
-- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`ids.py`（タスク番号・会話の id・ペインの id の型。実行時は字で、型の検査だけが別の物として見る）・`wordtypes.py`（行の種類・状態・結末の、決まった字の型）・`viewtypes.py`（ログの行と、射影が出す辞書の型）・`pagetypes.py`（`--board` のページの JSON の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
+- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `logs.py`（ログの置き場と、会社をまたいだ足し合わせ）・`logrow.py`（行の種類の一覧と、1 行を型の決まった値に読む入口）・`blocked.py`（返事の期限を過ぎたタスクと、待ちだけの一覧）・`ledger.py`（行からタスクの状態と木を組み立てる射影）・`ids.py`（タスク番号・会話の id・ペインの id の型。実行時は字で、型の検査だけが別の物として見る）・`wordtypes.py`（行の種類・状態・結末の、決まった字の型）・`viewtypes.py`（ログの行と、射影が出す辞書の型）・`pagetypes.py`（`--board` のページの JSON の型）・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
 
 ### 値の形（`*types.py`）
 

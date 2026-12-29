@@ -21,14 +21,25 @@ def ask(i: str, at: float, on: float | None = None, queued: bool = False) -> Log
 
 
 class Late(unittest.TestCase):
-    def late(self, *rows: LogRow, now: float) -> list[str | None]:
-        return [r.get("id") for r in blocked.late(rows, now)]
+    def late(self, *rows: LogRow, now: float) -> list[str]:
+        return [x.id for x in blocked.late(rows, now)]
 
     def test_the_deadline_is_the_one_asked_for_or_a_day_after_the_ask(self) -> None:
         rows = (ask("a", 1), ask("b", 1, on=50), ask("c", 1, on=9 * DAY), ask("d", 1, queued=True))
         self.assertEqual(self.late(*rows, now=49), [])
         self.assertEqual(self.late(*rows, now=50), ["b"])
         self.assertEqual(self.late(*rows, now=DAY + 1), ["a", "b", "d"])
+
+    def test_asking_again_keeps_a_deadline_that_is_still_ahead_and_restarts_the_default(self) -> None:
+        self.assertEqual(self.late(ask("a", 1, on=5 * DAY), ask("a", DAY), now=3 * DAY), [])
+        self.assertEqual(self.late(ask("a", 1, on=5 * DAY), ask("a", DAY), now=5 * DAY), ["a"])
+        self.assertEqual(self.late(ask("a", 1, on=50), ask("a", DAY), now=2 * DAY - 1), [])   # 頼み直した時に、もう過ぎていた
+
+    def test_an_ask_is_told_once_for_each_time_it_was_asked(self) -> None:
+        told: LogRow = {"id": AskId("a"), "kind": "reminded", "at": 2 * DAY}
+        again = ask("a", 3 * DAY)
+        for rows, want in (([ask("a", 1)], ["a"]), ([ask("a", 1), told], []), ([ask("a", 1), told, again], ["a"])):
+            self.assertEqual([x.id for x in blocked.late(rows, 5 * DAY, untold=True)], want)
 
     def test_only_an_ask_its_department_can_move_is_late(self) -> None:
         wait: LogRow = {"id": AskId("a"), "kind": "waiting", "at": 2, "why": "どちらにするか"}

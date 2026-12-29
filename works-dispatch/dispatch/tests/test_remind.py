@@ -324,11 +324,11 @@ class Flow(unittest.TestCase):
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": self.rows()}, schemacheck.schema("ledger")), [])
 
     def test_a_late_reply_is_told_only_from_the_company_of_its_asker(self) -> None:
-        # 同じタスクの行は、受けた会社のログにも在る
+        # 同じタスクの行は、受けた会社のログにも在る。頼み直した行では、打った側（from）は受けた会社に居て、依頼元（boss）は変わらない
         far = InboxDir(str(pathlib.Path(self.tmp.name, "far", ".git", "company", "inbox")))
         pathlib.Path(far).mkdir(parents=True)
         for box in (self.box, far):
-            deliver.log(box, {**ask(A, 1), "file": str(self.inbox / "a.md")})
+            deliver.log(box, {**ask(A, 1), "boss": {"name": "段取り", "inbox": self.box}, "file": str(pathlib.Path(far, "a.md"))})
         self.now = blocked.REPLY_WITHIN + 1
         self.assertEqual(reminds.notify_late(far, "far", self.ports.git.common_dir, self.now), [])
         self.assertEqual(len(reminds.notify_late(self.box, "co", self.ports.git.common_dir, self.now)), 1)

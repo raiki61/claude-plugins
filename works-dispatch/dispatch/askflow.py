@@ -369,7 +369,8 @@ class _Asking(asknew.NewDept):
             links["causes"] = a.causes
         if self.cause_boss:
             links["cause_boss"] = self.cause_boss
-        on = getattr(a, "on", None)   # 機械が組んだタスク（合図・起動・リマインダー）は期限を持たない
+        links["boss"] = askboss.party_of(deptattrs.Attrs.of(self.boss))   # 頼み直しでは、打った側（from）と違う会社に居ることがある
+        on = getattr(a, "on", None)   # 機械が組んだタスク（合図・起動・リマインダー）は --on を持たず、既定の期限（taskcore/blocked）になる
         if on is not None:
             links["on"] = remind.parse_on(on)
             if links["on"] is None:

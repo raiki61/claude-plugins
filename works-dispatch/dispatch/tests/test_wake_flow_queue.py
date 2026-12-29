@@ -29,7 +29,7 @@ import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, provision, role, wake
-from taskcore import ledger
+from taskcore import ledger, remind
 from .portstubs import swap
 from .wake_cases import dead_pid, FlowBase
 from .deliver_cases import GOOD
@@ -62,6 +62,16 @@ class WakeFlowQueue(FlowBase):
         self.assertIn(f"タスク {first} → ", out)
         self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]), asks)   # タスクの行を足さない
         self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
+
+    def test_an_ask_records_its_reply_deadline_and_who_waits_for_it(self) -> None:
+        self.listen("調べ", self.dept_place())
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて", "--on", "来週")
+        self.assertEqual((rc, wakequeue.queued(self.inbox, self.dept_place())), (2, []), out)   # 読めない期限では頼まない
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて", "--on", "2099-01-02")
+        self.assertEqual(rc, 0, out)
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
+        self.assertEqual(row["on"], remind.parse_on("2099-01-02"))
+        self.assertEqual(row["boss"]["inbox"], self.inbox)
 
     def test_a_department_busy_with_an_ask_gets_the_next_one_queued(self) -> None:
         # 待ち受けの跡は在るが今は会話の処理が見えない。前のタスクを結果報告していない

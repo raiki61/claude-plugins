@@ -216,7 +216,7 @@ def todo(a: argparse.Namespace, ports: Ports, cwd: str) -> int:
     if getattr(a, "blocked", False):
         found = blocked.listing(view, read.rows, ports.now())
         if a.json:
-            jsonio.dump({"schema": ledger.SCHEMA, "inboxes": read.inboxes, "notes": [], "forest": [], "blocked": found}, None)
+            jsonio.dump({"schema": ledger.SCHEMA, "inboxes": read.inboxes, "notes": [], "forest": [], "blocked": found, "owner_questions": open_questions(read.rows)}, None)
         else:
             asked = len({q["group"] for q in open_questions(read.rows)})
             print("\n".join((blocked_lines(found, ports.now()) or ["止まっているタスクは無い"])

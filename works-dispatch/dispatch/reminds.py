@@ -266,29 +266,29 @@ def notify(inbox: InboxDir, common_dir: Callable[[str], str | None], now: float,
     return out
 
 
-def _asker_inbox(row: LogRow, common_dir: Callable[[str], str | None]) -> str:
-    """タスクの行 row の依頼元の会社の受信箱。依頼元の作業場がもう無ければ、本文を置いた受信箱。"""
-    place = logrow.party_of(row.get("from")).get("place")
-    common = common_dir(place) if place and os.path.isdir(place) else None
-    return deliver.inbox_of(common) if common else os.path.dirname(row.get("file") or "")
+def _asker(row: LogRow) -> tuple[str | None, str | None]:
+    """タスクの行 row の依頼元の (名前, 会社の受信箱)。依頼元（boss）を書いていない前の版の行では、打った側と、本文を置いた受信箱。"""
+    boss = row.get("boss")
+    if boss is None:
+        return logrow.party_of(row.get("from")).get("name"), os.path.dirname(row.get("file") or "")
+    return logrow.party_of(boss).get("name"), logrow.party_of(boss).get("inbox")
 
 
 def notify_late(inbox: InboxDir, company: str, common_dir: Callable[[str], str | None], now: float, dry_run: bool = False, reach: Reach | None = None) -> list[str]:
-    """--due の中で、会社 company の受信箱に在るタスクのうち、返事の期限を過ぎた物（blocked.late）を、依頼元の部署か窓口に 1 度だけ知らせる。
-    同じタスクの行は受けた会社のログにも在るので、依頼元の会社の受信箱を見る回だけが知らせる。渡し方はリマインダーと同じ（_notify_one）で、
+    """--due の中で、会社 company の受信箱に在るタスクのうち、返事の期限を過ぎた物（blocked.late）を、依頼元の部署か窓口に、1 回の頼みにつき 1 度だけ
+    知らせる。同じタスクの行は受けた会社のログにも在るので、依頼元の会社の受信箱を見る回だけが知らせる。渡し方はリマインダーと同じ（_notify_one）で、
     依頼元の部署が立っていなければ reach が既定の担当者（route の順）に頼む。出す行の並びを返す。"""
-    mine = deliver.records(inbox)
-    told = {r.get("id") for r in mine if r.get("kind") == remind.REMINDED}
-    if all(r.get("id") in told for r in blocked.late(mine, now)):
+    if not blocked.late(deliver.records(inbox), now, untold=True):
         return []   # ほかの会社のログをたどるのは、知らせる物が在りそうなときだけ
     out = []
-    for r in blocked.late(todo.inboxes_from([inbox], common_dir).rows, now):
-        i, asker_name, to = r.get("id"), logrow.party_of(r.get("from")).get("name"), logrow.party_of(r.get("to"))
-        if not i or i in told or not asker_name or _asker_inbox(r, common_dir) != inbox:
+    for x in blocked.late(todo.inboxes_from([inbox], common_dir).rows, now, untold=True):
+        name, home = _asker(x.ask)
+        if not name or home != inbox:
             continue
-        why = f"返事の期限 {remind.stamp(blocked.due_of(r) or now)} を過ぎた"
-        line = (f"頼んだタスクの返事がまだ来ていない（タスク番号 {i}「{r.get('title') or '題なし'}」、宛先 {to.get('company') or '-'}/{to.get('name') or '-'}。{why}）。"
-                f"様子を {installed.RUN} --todo {i} で見て、止まっていれば --nudge <部署> で動かし、要らなくなっていれば --withdraw {i} で閉じる。"
+        to = logrow.party_of(x.ask.get("to"))
+        why = f"返事の期限 {remind.stamp(x.due)} を過ぎた"
+        line = (f"頼んだタスクの返事がまだ来ていない（タスク番号 {x.id}「{x.ask.get('title') or '題なし'}」、宛先 {to.get('company') or '-'}/{to.get('name') or '-'}。{why}）。"
+                f"様子を {installed.RUN} --todo {x.id} で見て、止まっていれば --nudge <部署> で動かし、要らなくなっていれば --withdraw {x.id} で閉じる。"
                 "この知らせは 1 度だけ")
-        out.append(_notify_one(inbox, Call("返事の期限", i, wakenames.address(company, asker_name), why, line), None, now, dry_run, reach))
+        out.append(_notify_one(inbox, Call("返事の期限", x.id, wakenames.address(company, name), why, line), None, now, dry_run, reach))
     return out
