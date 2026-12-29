@@ -89,7 +89,7 @@ RUN = _RUN.name
 
 
 def r(i: int, conclusion: str | None, sha: str, at: str = "2026-10-18T10:00:00Z", event: str = "push", status: str = "completed", updated: str | None = None) -> Row:
-    return {"databaseId": i, "attempt": 1, "status": status, "conclusion": conclusion, "event": event, "headSha": sha * 8, "createdAt": at,
+    return {"databaseId": i, "status": status, "conclusion": conclusion, "event": event, "headSha": sha * 8, "createdAt": at,
             "updatedAt": updated or at, "url": f"https://example.invalid/runs/{i}"}
 
 

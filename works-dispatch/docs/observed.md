@@ -6,10 +6,6 @@ dispatch が頼る herdr・Claude Code・git・gh の振る舞いのうち、文
 
 - herdr の `agent wait` は、まだ会話を見つけていないペインでは待たずに `agent_not_found` を返す。`herdr.wait_ready` は、ペインで前面に動いているプロセス（`pane process-info`）を見て待ち直す。
 - 2026-12-23（Claude Code 2.1.357、herdr 0.9.5）: `claude -p` と Agent SDK で動く会話も、動いている間は `claude agents --json` に載り、人が窓で開いた会話と同じ `kind: "interactive"` になる（名前はフォルダの名前から付く。見分ける `entrypoint`〔`sdk-cli`・`sdk-ts`〕は一覧に出ない）。会話から切り離して起動した物は、起動した会話を `claude stop` で止めた後も動き続ける。`herdr agent wait` は `--until` を渡さないと idle・done・blocked まで返らず、最初の文を付けて起動した会話では、ターンと裏の処理が終わるまで待つ（窓口の起動し直しで 29 分）。会話が始まったかだけを見るなら `--until working` も渡す。
-- 2026-12-29（Claude Code 2.1.358、Linux、持ち主のローカルのアカウント 2 つ、使い捨ての会話 2 つ）: 公式の会話どうしのメッセージ（会話の中の AI が打つツール `SendMessage`。[公式の文書](https://code.claude.com/docs/en/cross-session-messaging)）で `--say`（返事の要らない知らせを、ほかの部署の会話へ届ける dispatch のコマンド）を置き換えられるかを試し、置き換えないと決めた。
-  - 同じアカウントの、手の空いた裏の会話へは名前で届き、受けた会話のターンがすぐ始まった。別のアカウントの会話へは「No agent named … is reachable」で届かなかった（どちらの会話も動いていて、受け口のソケットは同じフォルダに在った）。止めた会話へも同じ断りで届かず、後で起動しても残らない。
-  - 置き換えない訳: 部署はアカウントをまたいで立つ。`--say` は止まった会話にも届ける（宛先の受信箱のログに置き、会話を起動し直してから渡す）。`--say` は会話でなくスクリプトからも打たれる（`--land` の知らせ・PR の一覧の回）が、`SendMessage` は会話の中からしか打てない。この 3 つのために今の道は残るので、足すと道が 2 本になり、コードは減らない。残った知らせの記録（受信箱のログ）2,293 件のうち、待ち受けがすぐ渡した物は 1,482 件、会話を戻すか起動し直して渡した物は 184 件、スクリプトが打った物は 29 件だった。
-  - 見直す目安: 公式の文書の「Message another session」に、別の設定のフォルダ（`CLAUDE_CONFIG_DIR`）の会話へ送れると書かれ、止まった会話への配達が足されたとき。
 - 2026-12-29（Claude Code 2.1.358、Linux、持ち主のローカルのアカウントの 1 つ、使い捨てのリポジトリ）: 裏の会話を起動・起動し直し・止めたときの振る舞い。
   - 端末の無い所（利用者のログインのシェル `bash -lic` を、標準入力を空にして起動した所）から `<アカウントのコマンド> --bg …` を打つと、1 秒以内に「backgrounded · <短い id> · <名前>」を出して終わり、その直後の `claude agents --json` に会話が載った。信頼していないフォルダでは、確認の画面を出さずに「Workspace not trusted. …」と出して終了の値 1 で終わった。`--session-id` は、裏の会話では無視された。
   - 窓で `claude attach <短い id>` を開いたまま `claude respawn <短い id>` を打つと、会話は同じ id・同じ設定で起動し直し（SessionStart の `source` は `resume`）、attach は「Session <短い id> has exited」と出して終わり、シェルに戻った。`claude stop <短い id>` でも attach は同じく終わり、10 秒後も会話は止まったままだった。止めた会話を `respawn` しても起動した。起動し直した会話は、続けて送った文に答えた。

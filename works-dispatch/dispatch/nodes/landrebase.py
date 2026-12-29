@@ -131,13 +131,6 @@ def drop_to(stage: str, sha: str, g: Git) -> None:
     g.detach(stage, sha)
 
 
-def undo(place: str, onto: str, gone: tuple[str, str], message: str, g: Git) -> list[str]:
-    """部署のブランチを今のメインブランチ onto へ進め、gone の (前, 後) の間の commit を打ち消す commit を 1 つ積む。部署の場所 place でだけ打つ。
-    積めたら空、ぶつかれば積まずに、ぶつかったファイルの並び。"""
-    g.reset_to(place, onto)
-    return g.revert_range(place, *gone, message)
-
-
 def adopt(place: str, branch: str, row: BatchRow, step: MoveStep, g: Git) -> tuple[str | None, list[str]]:
     """受け取りの git の手（束の設計 8.2）。部署の場所 place でだけ打つ。step が reset なら部署のブランチを写しへ替え（git reset --keep。重なる
     書きかけが有れば GitError）、onto なら束の後に足した commit を写しの上へ移す。どちらも origin の部署のブランチも替える（断られれば注記）。

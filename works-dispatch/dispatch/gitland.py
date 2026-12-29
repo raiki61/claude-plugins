@@ -71,25 +71,6 @@ def rebase_abort(cwd: str, runner: Runner = gitcore.default_runner) -> None:
     gitcore.must(["git", "-C", cwd, *REBASE_OPTS, "rebase", "--abort"], runner)   # rerere を有効にして、途中のぶつかりの記録も消させる
 
 
-def revert_range(cwd: str, base: str, head: str, message: str, runner: Runner = gitcore.default_runner) -> list[str]:
-    """base より後 head までの commit を打ち消す commit を 1 つ、cwd の今のブランチに積む（git revert --no-commit の後に commit）。書く口。
-    積めたら空。積めなければ始める前に戻し、ぶつかったファイルの並びを返す（ぶつかりが無いのに git が断れば GitError。commit のフックが止めた・
-    打ち消すと中身が変わらない、など）。cwd に未コミットの変更が
-    無いのを、呼ぶ側が確かめてから打つ。"""
-    git = ["git", "-C", cwd, "-c", "core.editor=true"]
-    p = runner([*git, "revert", "--no-commit", f"{base}..{head}"])
-    if p.returncode == 0:
-        p = runner([*git, "commit", "--quiet", "-m", message])
-        if p.returncode == 0:
-            return []
-    left = conflicted(cwd, runner)
-    gitcore.must([*git, "revert", "--quit"], runner)
-    gitcore.must([*git, "reset", "--quiet", "--merge", "HEAD"], runner)
-    if not left:
-        raise gitcore.GitError(f"git -C {cwd} revert {base}..{head}: {(p.stderr or p.stdout).strip()[:300]}")
-    return left
-
-
 def rebasing(cwd: str, runner: Runner = gitcore.default_runner) -> bool:
     """その作業場がリベースの途中か（.git の rebase-merge か rebase-apply が在る）。"""
     d = gitcore.run_git(cwd, ["rev-parse", "--git-dir"], runner)

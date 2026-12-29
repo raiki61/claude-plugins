@@ -61,9 +61,7 @@ CI = [
           ("ci-wait: 最初に決着した run が赤なら 1 で終わり、落ちた試験を、1 つ前の決着した run でも落ちていた物と新しい物に分けて出す", "red", "RED_OK"),
           ("ci-wait: 最初に決着した run が赤でも、最新の決着した run が緑なら 0 で終わり、赤だった run と間の commit の範囲を添える",
            "healed", "HEALED_OK"),
-          ("ci-wait: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直して待つ", "unstarted", "UNSTARTED_OK"),
-          ("ci-wait: 1 つ前の決着した run が緑で間の push が自分の 1 つだけの赤は、回し直しか後の run でも落ちれば 10、緑なら 0、間にほかの push が在れば 1 で終わる",
-           "blamed", "BLAMED_OK"),
+          ("ci-wait: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直す手を出す", "unstarted", "UNSTARTED_OK"),
           ("ci-wait: main に入っていない commit と引数の誤りは 2、上限を過ぎた・GitHub を読めないは 3 で終わり、利用制限と通信の失敗は読み直す",
            "giveup", "GIVEUP_OK")),
 ]

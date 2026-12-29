@@ -81,7 +81,6 @@ WRITES = {
     "reset_to": {"nodes/landrebase.py"},   # 束: 受け取りで部署のブランチを写しへ替える
     "rebase_continue": {"nodes/landrebase.py"},
     "rebase_abort": {"nodes/landrebase.py"},
-    "revert_range": {"nodes/landrebase.py"},   # 入れた後の検証が落ちた commit を、部署のブランチで打ち消す
     "add_path": {"nodes/landrebase.py"},
     "push_rebased": {"nodes/landrebase.py"},
     "drop_remote": {"nodes/land.py"},
@@ -145,7 +144,7 @@ def d2_no_sh(root: Root) -> list[str]:
 
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
 UPWARD = {"dispatch", "orders", "askflow", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
-          "landafter", "landverify", "landtidy", "calls", "aftercalls", "treeasks", "move", "movestop", "movelaunch", "handoversteps", "movehold", "moverestart", "reorg", "desks", "autodesk", "retire", "retiresafe", "starts", "installed",
+          "landafter", "landtidy", "calls", "aftercalls", "treeasks", "move", "movestop", "movelaunch", "handoversteps", "movehold", "moverestart", "reorg", "desks", "autodesk", "retire", "retiresafe", "starts", "installed",
           "queuerun", "convos", "queues", "endings", "askedwork", "leftovers", "shaperole", "says", "posts", "nudges", "catchups", "catchup_depts", "catchup_judge", "catchup_sent", "catchup_busy", "catchup_stepback", "catchup_ask", "catchup_fold", "catchup_open", "catchup_tidy", "rounds", "deptstart", "deptbrief", "deptorder", "shapes", "inits",
           "cleans", "deliver_find", "deliver_close", "deliver_reach", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "wake_wait", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "askcmds", "companycmds", "goalcmds", "movecmds", "placecmds", "startcmds", "viewcmds",
           "roleshape", "roleseat", "roleopen", "rolesize", "treelines"}

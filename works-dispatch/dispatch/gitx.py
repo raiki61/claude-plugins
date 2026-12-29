@@ -12,7 +12,7 @@ enable_worktree_config・set_worktree_attr）。値は元の clone の `.git/wor
 
 書く関数は fetch・fast_forward・fast_forward_to・`reset_keep`・drop_stray_upstreams・delete_branch・enable_worktree_config・set_worktree_attr・unset_worktree_attr・exclude と、
 メインブランチに入れる（取り込みのコマンド）ための push・drop_remote・advance_branch・add_detached・remove_detached と、メインブランチが先に
-進んだブランチをリベースするための rebase・rebase_continue・rebase_abort・add_path・push_rebased と、入れた commit を戻すための revert_range で、
+進んだブランチをリベースするための rebase・rebase_continue・rebase_abort・add_path・push_rebased で、
 呼んでよいノードはチェック（tests/fences.py の D4 の表 WRITES）が構文木で見る。
 """
 
@@ -38,8 +38,7 @@ from gitcore import (
 )
 from gitland import (
     REBASE_OPTS, add_detached, add_path, advance_branch, conflicted, detach, drop_remote, keep_commit, push, push_rebased,
-    rebase, rebase_abort, rebase_continue, rebase_onto, rebasing, remove_detached, remove_worktree, reset_to, revert_range,
-    save_changes
+    rebase, rebase_abort, rebase_continue, rebase_onto, rebasing, remove_detached, remove_worktree, reset_to, save_changes
 )
 
 if typing.TYPE_CHECKING:

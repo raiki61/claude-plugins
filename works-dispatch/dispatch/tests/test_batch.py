@@ -19,7 +19,6 @@ from deptattrs import Attrs
 from . import DISPATCH  # noqa: F401
 import gitx
 import landgate
-import landverify
 import wake_handoff
 from nodes import batch, land, landqueue
 
@@ -137,11 +136,9 @@ class Depts(Ports):
 class Bundle(LandCase):
     """3 つの部署のブランチを 1 回のゲートで入れ、乗った部署が自分の --land で受け取る。"""
 
-    rules = RULES
-
     def setUp(self) -> None:
         super().setUp()
-        self.w = World(self.tmp, {".claude/company.toml": self.rules, "README.md": "r\n"})
+        self.w = World(self.tmp, {".claude/company.toml": RULES, "README.md": "r\n"})
         self.places = {"a": self.w.dept}
         for n in ("b", "c"):
             self.places[n] = os.path.join(self.tmp, "wt", n)
@@ -170,11 +167,10 @@ class Bundle(LandCase):
             with contextlib.suppress(OSError):
                 os.remove(os.path.join(self.queue, ticket + suffix))
 
-    def checker(self, *culprits: str) -> Checker:
-        """culprits の名の部署のファイルが 2 つとも（1 つならそれが）在る場所で赤になるゲート。"""
+    def checker(self, red: bool = False) -> Checker:
         def run(command: str, cwd: str, env: Mapping[str, str] | None = None) -> tuple[int, str]:
             self.gates.append((cwd, dict(env or {})))
-            return (1, "落ちた") if culprits and all(os.path.exists(os.path.join(cwd, f"{n}.txt")) for n in culprits) else (0, "")
+            return (1, "落ちた") if red and (env or {}).get(landgate.WORKS_LAND_KEY, "").endswith(" batch") else (0, "")
         return run
 
     def g_base(self, n: str) -> str | None:
@@ -232,36 +228,16 @@ class Bundle(LandCase):
         self.assertFalse(self.on_main("c.txt"))
         self.assertEqual(landqueue.batches(self.queue), [])
 
-    def test_a_red_batch_is_halved_until_the_culprit_is_the_only_one_left_out(self) -> None:
-        # 赤の束は前の半分で回し直し、緑になった組は入れる。赤の組と緑の組の差が札 1 つなら、その札だけに疑いの印を付ける。
-        # 2 つ揃うと赤になる組（b と、束ね役の a）でも、後から乗った側が原因に残る。束ね役だけが原因なら、1 本でも赤なので、誰にも印を付けない
-        for culprits, landed, marked, gates in ((("c",), "ab", "c", 2), (("b",), "a", "b", 3), (("a", "b"), "a", "b", 3), (("a",), "", "", 3)):
-            with self.subTest(culprits=culprits):
-                self.setUp()
-                heads = {n: self.work(n) for n in ("a", "b", "c")}
-                self.wait("b", "c")
-                code, out = self.land(self.w, self.ports, checker=self.checker(*culprits), name="a")
-                self.assertEqual(code, 0 if landed else 1, out)
-                self.assertEqual("".join(n for n in "abc" if self.on_main(f"{n}.txt")), landed)
-                self.assertEqual(landqueue.suspects(self.queue), {f"feat/{n}": heads[n] for n in marked})
-                self.assertEqual(len(self.gates), gates)
-
-    def test_a_commit_that_undoes_a_landing_takes_no_riders(self) -> None:
-        # 戻す commit に乗せた札が検証で落ちると、もう戻せずにメインブランチが赤のまま残る
-        self.rules = RULES + 'verify = "verify"\n'
-        self.setUp()
-        for n in ("a", "b"):
-            self.work(n)
-        blame = [landverify.BLAMED]   # 1 回目の検証だけが落ちる
-
-        def run(command: str, cwd: str, env: Mapping[str, str] | None = None) -> tuple[int, str]:
-            if command == "verify" and blame:
-                self.wait("b")
-                return blame.pop(), "落ちた"
-            return 0, ""
-        code, out = self.land(self.w, self.ports, checker=run, name="a")
-        self.assertEqual(code, 1, out)
-        self.assertEqual([n for n in "ab" if self.on_main(f"{n}.txt")], [], out)
+    def test_a_red_batch_marks_riders_and_the_leader_goes_alone(self) -> None:
+        heads = {n: self.work(n) for n in ("a", "b", "c")}
+        self.wait("b", "c")
+        code, out = self.land(self.w, self.ports, checker=self.checker(red=True), name="a")
+        self.assertEqual(code, 0, out)
+        # 束のゲートが赤なら、束をほどいて束ね役だけを 1 本のゲートで通す
+        self.assertEqual([e[landgate.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a batch", "feat/a"])
+        self.assertTrue(self.on_main("a.txt"))
+        self.assertFalse(self.on_main("b.txt"))
+        self.assertEqual(landqueue.suspects(self.queue), {"feat/b": heads["b"], "feat/c": heads["c"]})
 
     def test_a_rider_that_committed_after_the_batch_moves_its_commit_onto_the_copy(self) -> None:
         self.work("a")
