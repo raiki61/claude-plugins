@@ -19,7 +19,7 @@ import sys
 from collections.abc import Sequence
 from typing import Optional
 
-# 外部コマンドを無制限に待たない（決着済みの規約 issue #5。隣の what-am-i-doing.py と同じ形）
+# 外部コマンドを無制限に待たない（決着済みの規約 issue #5）
 GH_TIMEOUT_SEC = 60
 
 

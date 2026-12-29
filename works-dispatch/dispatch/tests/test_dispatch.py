@@ -78,7 +78,7 @@ class Report(unittest.TestCase):
 
 
 class Prs(unittest.TestCase):
-    def test_read_runs_vendored_whose_turn_with_json(self) -> None:
+    def test_read_runs_vendored_whose_turn(self) -> None:
         calls = []
 
         def runner(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -87,7 +87,7 @@ class Prs(unittest.TestCase):
 
         self.assertEqual(prs_node.read("o/r", runner=runner), ([{"number": 1}], {1, 7}))
         self.assertTrue(pathlib.PurePath(calls[0][1]).as_posix().endswith("vendor/whose-turn/whose-turn.py"))
-        self.assertEqual(calls[0][2:], ["--repo", "o/r", "--json"])
+        self.assertEqual(calls[0][2:], ["--repo", "o/r"])
 
     def test_read_passes_env_to_whose_turn(self) -> None:
         seen = []
@@ -237,11 +237,11 @@ class Main(unittest.TestCase):
         ports = FakePorts([], git=self.g)
 
         def boom(repo: config.Repo) -> typing.NoReturn:
-            raise prs_node.PrsError("whose-turn --json（o/r）が読めない: Could not resolve")
+            raise prs_node.PrsError("whose-turn（o/r）が読めない: Could not resolve")
         ports.fetch_prs = boom
         rc, out = run_main(["--config", self.cfg], ports)
         self.assertEqual(rc, 1)
-        self.assertIn("止めた: whose-turn --json（o/r）が読めない", out)
+        self.assertIn("止めた: whose-turn（o/r）が読めない", out)
         self.assertEqual(ports.term.writes, [])
 
     def test_no_prs_does_nothing(self) -> None:

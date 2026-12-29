@@ -1,4 +1,4 @@
-"""whose-turn の試験の部品: 出力の枠分け（Buckets）・リンク（Links）・bot だけの issue（BotOnlyIssue）・JSON の出力（Json）・catchup との一致（AgreesWithCatchup）・返事の形（ReplyForm）。"""
+"""whose-turn の試験の部品: 自分の番と相手の番の分け方（Buckets）・リンク（Links）・bot だけの issue（BotOnlyIssue）・報告の JSON（Json）・catchup との一致（AgreesWithCatchup）・返事の形（ReplyForm）。"""
 from __future__ import annotations
 
 import dataclasses
@@ -6,8 +6,8 @@ import json
 import os
 import re
 import unittest
-from collections.abc import Mapping, Sequence
-from typing import Optional, TYPE_CHECKING
+from collections.abc import Mapping
+from typing import Any, Optional, TYPE_CHECKING
 
 import catchup_case_fixtures
 from gh_answers import Actor, bot, Conn, Event, mannequin, requests, Review, team, user
@@ -22,7 +22,6 @@ import turn
 import whose_turn_facts
 import whose_turn_open
 import whose_turn_posts
-import whose_turn_report
 import whose_turn_scan
 import whose_turn_signals
 import whose_turn_tiers
@@ -33,17 +32,12 @@ if TYPE_CHECKING:
 
 
 class Buckets(unittest.TestCase):
-    """報告は段を出さず「自分の番 / 相手の番」の 2 つのセクションに分ける。段は並びの鍵としてだけ残る。"""
+    """報告は段を出さず「自分の番」（mine）と「相手の番」（theirs）の 2 つに分ける。段は並びの鍵としてだけ残る。"""
 
-    def render(self, *prs: whose_turn_open.OpenPr, who: str = "bob", args: Sequence[str] = ()) -> str:
-        return report(*prs, who=who, args=args)
-
-    def bucket(self, out: str, n: int = 1) -> str:
-        head, _, tail = out.partition("## 相手の番")
-        if re.search(rf"^  #{n}\b", head, re.M):
-            return "自分の番"
-        if re.search(rf"^  #{n}\b", tail, re.M):
-            return "相手の番"
+    def bucket(self, out: Mapping[str, Any], n: int = 1) -> str:
+        for key, name in (("mine", "自分の番"), ("theirs", "相手の番")):
+            if n in [x["number"] for x in out[key]]:
+                return name
         return "無し"
 
     def test_both_sides_owing_threads_stay_in_my_ball(self) -> None:
@@ -55,13 +49,13 @@ class Buckets(unittest.TestCase):
         )
         # 相手にも返すターンがあっても、自分の分は今日できる。待ちには落とさない
         for who in ("bob", "alice"):
-            self.assertEqual(self.bucket(self.render(p, who=who)), "自分の番", who)
+            self.assertEqual(self.bucket(report(p, who=who)), "自分の番", who)
 
     def test_one_sided_thread_turn_is_my_ball(self) -> None:
         p = pr(reviewThreads=conn(thread(comment(user("bob"), T2))))
-        self.assertEqual(self.bucket(self.render(p, who="alice")), "自分の番")
+        self.assertEqual(self.bucket(report(p, who="alice")), "自分の番")
         # 指摘した側は返事を待っている
-        self.assertEqual(self.bucket(self.render(p, who="bob")), "相手の番")
+        self.assertEqual(self.bucket(report(p, who="bob")), "相手の番")
 
     def test_assignee_counts_as_handing_the_pr_over(self) -> None:
         """レビュー依頼を押さずに assignee で渡す運用がある。作者以外の人だけが assignee なら、
@@ -71,12 +65,12 @@ class Buckets(unittest.TestCase):
             assignees=conn(user("bob")),
             comments=conn(comment(user("alice"), T3, "扱いはお任せします")),
         )
-        self.assertEqual(self.bucket(self.render(handed, who="alice")), "無し")
-        self.assertEqual(self.bucket(self.render(handed, who="bob")), "自分の番")
+        self.assertEqual(self.bucket(report(handed, who="alice")), "無し")
+        self.assertEqual(self.bucket(report(handed, who="bob")), "自分の番")
 
     def test_draft_stays_undelivered_when_the_author_is_also_assigned(self) -> None:
         """draft は作者が自分で「まだ出さない」と印を付けた状態"""
-        out = self.render(
+        out = report(
             pr(number=1, isDraft=True, assignees=conn(user("alice"), user("bob"))), who="alice"
         )
         self.assertEqual(self.bucket(out), "自分の番")
@@ -85,25 +79,24 @@ class Buckets(unittest.TestCase):
         for nobody in (bot("Copilot"), None, mannequin("old-bob")):
             with self.subTest(assignee=nobody):
                 p = pr(number=1, assignees=conn(nobody), comments=conn(comment(user("alice"), T3, "Copilot に頼みました")))
-                self.assertEqual(self.bucket(self.render(p, who="alice")), "自分の番")
+                self.assertEqual(self.bucket(report(p, who="alice")), "自分の番")
         mixed = pr(number=1, assignees=conn(user("bob"), bot("Copilot")))
-        self.assertEqual(self.bucket(self.render(mixed, who="alice")), "無し")
-        self.assertEqual(self.bucket(self.render(mixed, who="bob")), "自分の番")
-        self.assertNotIn("  Copilot — ", self.render(mixed, args=("--all",)))
+        self.assertEqual(self.bucket(report(mixed, who="alice")), "無し")
+        self.assertEqual(self.bucket(report(mixed, who="bob")), "自分の番")
 
     def test_a_github_without_assigned_actors_keeps_the_pr_with_the_author(self) -> None:
         def legacy(*assignees: Actor, kinds_unknown: bool = False) -> whose_turn_open.OpenPr:
             return pr(kinds_unknown=kinds_unknown, number=1, assignees=conn(*assignees), commits=rollup(checks("FAILURE")))
 
-        self.assertNotIn("assignedActors", self.render(legacy(user("bob"))))
+        self.assertNotIn("assignedActors", report(legacy(user("bob")))["not_seen"])
         answers: tuple[Actor, ...] = ({"login": "bob"}, user("bob"), {"login": "Copilot"})
         for assignee in answers:
             with self.subTest(assignee=assignee):
                 other = assignee["login"]
                 out = report(legacy(assignee), who="alice", legacy=True)
-                self.assertIn(whose_turn_scan.KINDS_NOT_SEEN, out)
+                self.assertIn(whose_turn_scan.KINDS_NOT_SEEN, out["not_seen"])
                 self.assertEqual(self.bucket(out), "自分の番")
-                self.assertNotIn("担当に渡した PR", out)
+                self.assertNotIn("担当に渡した PR", "\n".join(out["mine"][0]["facts"]))
                 p = legacy(assignee, kinds_unknown=True)
                 self.assertEqual(turn.owners(p), ["alice"])
                 self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p)), {"alice": (["ci_red"], T2), other: (["assigned"], T0)})
@@ -135,8 +128,8 @@ class Buckets(unittest.TestCase):
                         comment(user("bob"), T3, "了解、積みます"),
                     ),
                 )
-                self.assertEqual(self.bucket(self.render(p, who="alice")), "無し")
-                self.assertEqual(self.bucket(self.render(p, who="bob")), "自分の番")
+                self.assertEqual(self.bucket(report(p, who="alice")), "無し")
+                self.assertEqual(self.bucket(report(p, who="bob")), "自分の番")
                 self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 2)
 
     def test_received_draft_and_never_asked_stay_mine_while_asking_the_author(self) -> None:
@@ -150,8 +143,8 @@ class Buckets(unittest.TestCase):
                         reviewThreads=conn(thread(comment(user("bob"), T1, "この仕様で合っていますか"))),
                         comments=conn(comment(user(last), T3, "進めます")),
                     )
-                    self.assertEqual(self.bucket(self.render(p, who="bob")), "自分の番")
-                    self.assertEqual(self.bucket(self.render(p, who="alice")), "自分の番")
+                    self.assertEqual(self.bucket(report(p, who="bob")), "自分の番")
+                    self.assertEqual(self.bucket(report(p, who="alice")), "自分の番")
                     self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 2)
 
     def test_the_holders_own_question_does_not_sink_the_merge(self) -> None:
@@ -162,13 +155,13 @@ class Buckets(unittest.TestCase):
             reviews=conn(review(user("carol"), "APPROVED", T1)),
             reviewThreads=conn(thread(comment(user("bob"), T2, "マージ前に、この仕様で合っていますか"))),
         )
-        self.assertEqual(self.bucket(self.render(p, who="bob")), "自分の番")
+        self.assertEqual(self.bucket(report(p, who="bob")), "自分の番")
         self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"][0], ["merge"])
         self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 0)
         # 問いの後に本人が最後に発言したなら、作者が持つ PR と同じく相手の番
         waited = dataclasses.replace(p, comments=ghnode.conn(
             conn(comment(user("bob"), T3, "返事を待ってからマージします")), ghnode.comment))
-        self.assertEqual(self.bucket(self.render(waited, who="bob")), "相手の番")
+        self.assertEqual(self.bucket(report(waited, who="bob")), "相手の番")
 
     def test_the_holders_own_question_does_not_pull_the_days_back(self) -> None:
         p = pr(
@@ -229,16 +222,13 @@ class Buckets(unittest.TestCase):
             comments=conn(comment(user("carol"), T3, "見ます")),
         )
         for who in ("bob", "carol"):
-            self.assertEqual(self.bucket(self.render(p, who=who)), "自分の番", who)
-        self.assertEqual(self.bucket(self.render(p, who="dave")), "相手の番")
-        self.assertEqual(self.bucket(self.render(p, who="alice")), "無し")
+            self.assertEqual(self.bucket(report(p, who=who)), "自分の番", who)
+        self.assertEqual(self.bucket(report(p, who="dave")), "相手の番")
+        self.assertEqual(self.bucket(report(p, who="alice")), "無し")
         self.assertEqual(tiers(p), {"bob": 1, "carol": 1, "dave": 3})
         # draft だけなら持ち主が 2 人でも誰も待っていない段 2
         bare = pr(isDraft=True, assignees=conn(user("bob"), user("carol")))
         self.assertEqual(tiers(bare), {"bob": 2, "carol": 2})
-        everyone = self.render(p, args=("--all",))
-        self.assertIn("  bob — 1 件", everyone)
-        self.assertIn("  carol — 1 件", everyone)
 
     def test_never_asked_with_the_author_also_assigned_stays_undelivered(self) -> None:
         """作者も assignee に残っていれば作者が持っていて、まだ誰にも渡していない（/catchup も依頼先を決めるのは私）。
@@ -264,12 +254,12 @@ class Buckets(unittest.TestCase):
             additions=3, deletions=1, changedFiles=2,
             assignees=conn(user("bob")),
         )
-        out = self.render(p, who="bob")
+        out = report(p, who="bob")
         self.assertEqual(self.bucket(out), "自分の番")
-        self.assertIn("担当として受けた PR（起票は alice）", out)
-        self.assertNotIn("作者: alice", out)
-        self.assertIn("本文: 入口の検査を足します。", out)
-        self.assertIn("規模: 2 ファイル +3/-1", out)
+        (row,) = out["mine"]
+        self.assertIn("担当として受けた PR（起票は alice）", row["facts"])
+        self.assertNotIn("作者: alice", row["facts"])
+        self.assertEqual((row["intro"], row["size"]), ("入口の検査を足します。", {"files": 2, "additions": 3, "deletions": 1}))
 
     def test_undelivered_pr_outranks_waiting_on_the_other_side(self) -> None:
         """未依頼はあなたしか動かせない。相手待ちと同じ段に混ぜると本当のボールが沈む"""
@@ -279,7 +269,7 @@ class Buckets(unittest.TestCase):
             reviews=conn(review(user("bob"), "COMMENTED", T1, "見た")),
             comments=conn(comment(user("alice"), T3, "全部返しました")),
         )
-        out = self.render(undelivered, waiting, who="alice")
+        out = report(undelivered, waiting, who="alice")
         self.assertEqual(self.bucket(out, 1), "自分の番")
         self.assertEqual(self.bucket(out, 2), "相手の番")
 
@@ -293,7 +283,7 @@ class Buckets(unittest.TestCase):
                 thread(comment(user("bob"), T1), comment(user("alice"), T2))
             ),
         )
-        out = self.render(to_review, behind, who="bob")
+        out = report(to_review, behind, who="bob")
         self.assertEqual(self.bucket(out, 1), "自分の番")
         self.assertEqual(self.bucket(out, 2), "相手の番")
 
@@ -301,34 +291,8 @@ class Buckets(unittest.TestCase):
         """段は印字しないが並びには残る。渡していない PR より、人を待たせている行が先"""
         undelivered = pr(number=1)
         to_review = pr(number=2, reviewRequests=requests(user("alice")))
-        out = self.render(undelivered, to_review, who="alice")
-        self.assertEqual(self.bucket(out, 1), "自分の番")
-        self.assertEqual(self.bucket(out, 2), "自分の番")
-        self.assertLess(out.index("  #2 "), out.index("  #1 "))
-
-    def test_materials_carry_the_last_word_of_threads_you_must_re_check(self) -> None:
-        p = pr(
-            reviewThreads=conn(
-                thread(
-                    comment(user("bob"), T1, "ここが壊れています"),
-                    comment(user("alice"), T2, "`d151bbee` で直しました"),
-                    path="a.py",
-                    line=7,
-                    outdated=True,
-                ),
-                thread(comment(user("bob"), T2, "まだ答えていない指摘")),
-            )
-        )
-        out = self.render(p, who="bob", args=("--materials",))
-        head, materials = out.split(whose_turn_report.MATERIALS_MARK)
-        self.assertIn(
-            "### PR #1 スレッド → bob  a.py:7  alice 2026-08-03・差分が動いた",
-            materials,
-        )
-        self.assertIn("で直しました", materials)
-        # 相手の番のスレッドは相手の材料。数は上に出ているので本文は重ねない
-        self.assertNotIn("まだ答えていない指摘", materials)
-        self.assertNotIn("で直しました", head)
+        out = report(undelivered, to_review, who="alice")
+        self.assertEqual([x["number"] for x in out["mine"]], [2, 1])
 
     def test_intro_and_size_only_for_others_pr_in_my_ball(self) -> None:
         """人の PR が自分の番なら、作者の本文の 1 文と規模を添える。件名だけだと次の問いが
@@ -338,13 +302,11 @@ class Buckets(unittest.TestCase):
             additions=1541, deletions=12, changedFiles=14,
             reviewRequests=requests(user("bob")),
         )
-        out = self.render(p, who="bob")
-        self.assertEqual(self.bucket(out), "自分の番")
-        self.assertIn("本文: PR 段階の検証ゲートを追加します。", out)
-        self.assertIn("規模: 14 ファイル +1541/-12", out)
-        own = self.render(p, who="alice")
-        self.assertNotIn("本文:", own)
-        self.assertNotIn("規模:", own)
+        (row,) = report(p, who="bob")["mine"]
+        self.assertEqual((row["intro"], row["size"]), ("PR 段階の検証ゲートを追加します。", {"files": 14, "additions": 1541, "deletions": 12}))
+        own = report(p, who="alice")
+        for row in own["mine"] + own["theirs"]:
+            self.assertFalse({"intro", "size"} & set(row))
 
     def test_intro_not_added_in_others_ball(self) -> None:
         """相手の番の行には付けない。読まない件で行が増えるだけ。"""
@@ -354,13 +316,9 @@ class Buckets(unittest.TestCase):
             additions=1, deletions=0, changedFiles=1,
             reviewThreads=conn(thread(comment(user("bob"), T2))),
         )
-        out = self.render(p, who="bob")
+        out = report(p, who="bob")
         self.assertEqual(self.bucket(out), "相手の番")
-        self.assertNotIn("本文の 1 文。", out)
-        (me,) = json.loads(self.render(p, who="bob", args=("--json",)))["sections"]
-        self.assertEqual([i["number"] for i in me["theirs"]], [1])
-        self.assertNotIn("intro", me["theirs"][0])
-        self.assertNotIn("size", me["theirs"][0])
+        self.assertFalse({"intro", "size"} & set(out["theirs"][0]))
 
     def test_intro_line_skips_headings_and_html(self) -> None:
         self.assertEqual(
@@ -382,62 +340,18 @@ class Buckets(unittest.TestCase):
 
 
 class Links(unittest.TestCase):
-    """各行の 2 行目は URL。読む側（AI）が番号をリンクにする材料で、番号から組み立てさせない
+    """どの 1 件も URL を持つ。読む側（AI）が番号をリンクにする材料で、番号から組み立てさせない
     ——GHES では host が違い、issue と PR で path も違う（/issues と /pull）。"""
 
-    def render(self, prs: Sequence[whose_turn_open.OpenPr] = (), issues: Sequence[whose_turn_open.OpenIssue] = (), who: str = "bob",
-               args: Sequence[str] = ()) -> list[str]:
-        return report(*prs, issues=issues, who=who, args=args).splitlines()
-
-    def line_after(self, lines: Sequence[str], head: str) -> str:
-        i = next(i for i, line in enumerate(lines) if line.startswith(head))
-        return lines[i + 1]
-
-    def test_pr_rows_carry_the_url_right_under_the_number(self) -> None:
+    def test_every_row_carries_its_url(self) -> None:
         mine = pr(number=1, reviewRequests=requests(user("bob")))
         theirs = pr(number=2, reviewThreads=conn(thread(comment(user("bob"), T2))))
-        # bob には #1 が自分の番、#2 が相手の番。どちらのセクションでも番号の次の行が URL
-        lines = self.render(prs=[mine, theirs], who="bob")
-        self.assertEqual(
-            self.line_after(lines, "  #1 "), "    https://example.invalid/pull/1"
-        )
-        self.assertEqual(
-            self.line_after(lines, "  #2 "), "    https://example.invalid/pull/2"
-        )
-
-    def test_mention_and_assigned_issue_rows_carry_the_url(self) -> None:
         called = issue(number=3, comments=[(user("alice"), T1, "@bob 見て")])
         assigned = issue(number=4, assignees=["bob"])
-        lines = self.render(issues=[called, assigned], who="bob")
-        self.assertEqual(
-            self.line_after(lines, "  #3 "), "    https://example.invalid/issues/3"
-        )
-        self.assertEqual(
-            self.line_after(lines, "  #4 "), "    https://example.invalid/issues/4"
-        )
-
-    def test_pr_mentions_carry_the_role_under_the_url(self) -> None:
-        """呼びかけの番号は、読む側が自分の番へ移すことがある。役割を引き直させない"""
-        called = pr(number=1, comments=conn(comment(user("alice"), T1, "@bob 見て")))
-        lines = self.render(prs=[called], who="bob")
-        i = lines.index("    https://example.invalid/pull/1")
-        self.assertTrue(lines[i - 1].startswith("  #1 "))
-        self.assertEqual(lines[i + 1], "    作者: alice")
-        received = pr(number=2, assignees=conn(user("bob")), comments=conn(comment(user("alice"), T1, "@bob 見て")))
-        lines = self.render(prs=[received], who="bob")
-        heads = [n for n, line in enumerate(lines) if line.startswith("  #2 ") and "から" in line]
-        self.assertEqual(lines[heads[0] + 2], "    担当として受けた PR（起票は alice）")
-        # issue に PR の役割は無い。URL の次はすぐ呼びかけの抜粋
-        asked = issue(number=3, comments=[(user("alice"), T1, "@bob 見て")])
-        lines = self.render(issues=[asked], who="bob")
-        self.assertTrue(self.line_after(lines, "    https://example.invalid/issues/3").startswith("         alice: 「"))
-
-    def test_all_mode_keeps_the_url_under_each_row(self) -> None:
-        lines = self.render(prs=[pr(number=1, reviewRequests=requests(user("bob")))],
-                            args=("--all",))
-        self.assertEqual(
-            self.line_after(lines, "    #1 "), "      https://example.invalid/pull/1"
-        )
+        out = report(mine, theirs, issues=[called, assigned])
+        for key, url in (("mine", "pull/1"), ("theirs", "pull/2"), ("waits", "issues/3"), ("assigned_issues", "issues/4")):
+            with self.subTest(key):
+                self.assertEqual([x["url"] for x in out[key]], [f"https://example.invalid/{url}"])
 
 
 class BotOnlyIssue(unittest.TestCase):
@@ -453,34 +367,29 @@ class BotOnlyIssue(unittest.TestCase):
     def test_bot_only_issue_is_counted_apart_from_unassigned(self) -> None:
         issues = [issue(number=1), issue(number=2, assignees=[bot("Copilot")]),
                   issue(number=3, assignees=[bot("Copilot"), "bob"])]
-        out = json.loads(report(issues=issues, who="bob", args=("--json",)))
+        out = report(issues=issues, who="bob")
         self.assertEqual(out["scope"]["unassigned_issues"], 1)
         self.assertEqual(out["scope"]["bot_only_issues"], 1)
         self.assertEqual([i["number"] for i in out["assigned_issues"]], [3])
-        text = report(issues=issues, who="bob")
-        self.assertIn("（issue の担当未設定 1 件と Bot だけが担当の 1 件は誰の一覧にも出ない）", text)
-        self.assertNotIn(whose_turn_scan.ISSUE_KINDS_NOT_SEEN, text)
-        # Bot だけの issue が無ければ、前と同じ言い方
-        self.assertIn("（issue の担当未設定 1 件は誰の一覧にも出ない）", report(issues=issues[:1], who="bob"))
+        self.assertNotIn(whose_turn_scan.ISSUE_KINDS_NOT_SEEN, out["not_seen"])
 
     def test_a_github_without_assigned_actors_cannot_count_bot_only_issues(self) -> None:
         issues = [issue(number=2, assignees=[{"login": "Copilot"}]), issue(number=3, assignees=[{"login": "bob"}])]
-        out = json.loads(report(issues=issues, who="bob", args=("--json",), legacy=True))
+        out = report(issues=issues, who="bob", legacy=True)
         self.assertIsNone(out["scope"]["bot_only_issues"])
         self.assertEqual([i["number"] for i in out["assigned_issues"]], [3])
-        text = report(issues=issues, who="bob", legacy=True)
-        self.assertIn(whose_turn_scan.ISSUE_KINDS_NOT_SEEN, text)
-        self.assertIn("（issue の担当未設定 0 件は誰の一覧にも出ない）", text)
+        self.assertEqual(out["scope"]["unassigned_issues"], 0)
+        self.assertIn(whose_turn_scan.ISSUE_KINDS_NOT_SEEN, out["not_seen"])
 
 
 class Json(unittest.TestCase):
-    """--json は「自分の番」のセクションと同じ集合・同じ順を、機械が読む形で出す（works の dispatch が読む）"""
+    """報告の JSON のキー。読むのは /whose-turn のスキルと、works-dispatch の dispatch（prs・limited だけ）"""
 
     def test_json_lists_my_turn_prs_with_head_and_role(self) -> None:
         mine = pr(number=7, title="直す", headRefName="feat/7", author=user("bob"), isDraft=True)
         theirs = pr(number=8, headRefName="feat/8", author=user("bob"),
                     reviewRequests=requests(user("alice")))
-        out = json.loads(report(mine, theirs, who="bob", args=("--json",)))
+        out = report(mine, theirs, who="bob")
         self.assertEqual(out["schema"], 1)
         self.assertEqual(out["repo"], "o/n")
         self.assertEqual(out["login"], "bob")
@@ -501,36 +410,36 @@ class Json(unittest.TestCase):
                    thread(comment(bot(), T1, "[block] fail-open です")),
                    thread(comment(user("carol"), T1, "ここは？"), comment(user("bob"), T2, "直した")),
                ))
-        out = json.loads(report(p, who="bob", args=("--json",)))
+        out = report(p, who="bob")
         self.assertEqual([(x["number"], x["owed_threads"]) for x in out["prs"]], [(7, 2)])
         # レビュアーの側で、自分の指摘に作者が返したスレッドは再確認だけなので数えない
         recheck = pr(number=9, author=user("alice"),
                      reviewThreads=conn(thread(comment(user("bob"), T1, "ここが変"), comment(user("alice"), T2, "直した"))))
-        out = json.loads(report(recheck, who="bob", args=("--json",)))
+        out = report(recheck, who="bob")
         self.assertEqual([(x["number"], x["owed_threads"]) for x in out["prs"]], [(9, 0)])
         quiet = pr(number=8, author=user("bob"), isDraft=True)
-        out = json.loads(report(quiet, who="bob", args=("--json",)))
+        out = report(quiet, who="bob")
         self.assertEqual([x["owed_threads"] for x in out["prs"]], [0])
 
     def test_json_role_is_reviewer_for_others_pr(self) -> None:
         p = pr(number=9, author=user("alice"), reviewRequests=requests(user("bob")))
-        out = json.loads(report(p, who="bob", args=("--json",)))
+        out = report(p, who="bob")
         self.assertEqual([(x["number"], x["role"]) for x in out["prs"]], [(9, "reviewer")])
 
     def test_json_role_follows_who_holds_the_pr(self) -> None:
         """担当として受けた人は直す側（implementer）、担当に渡した作者は直す側ではない"""
         p = pr(number=9, assignees=conn(user("bob")), reviewThreads=conn(thread(comment(user("bob"), T1, "これで合っていますか"))))
-        bob = json.loads(report(p, who="bob", args=("--json",)))
+        bob = report(p, who="bob")
         self.assertEqual([x["role"] for x in bob["prs"]], ["implementer"])
-        self.assertEqual([x["role"] for x in bob["sections"][0]["mine"]], ["implementer"])
-        alice = json.loads(report(p, who="alice", args=("--json",)))
+        self.assertEqual([x["role"] for x in bob["mine"]], ["implementer"])
+        alice = report(p, who="alice")
         self.assertEqual([(x["number"], x["role"]) for x in alice["prs"]], [(9, "reviewer")])
 
     def test_json_lists_limited_prs_even_outside_my_turn(self) -> None:
         # 上限に当たった PR は、自分の番かの判定が取りこぼしの上に立っている。prs に無くても番号で引けるように出す
         cut = pr(number=11, author=user("alice"), reviews=conn(total=70))
         whole = pr(number=12, author=user("bob"), isDraft=True)
-        out = json.loads(report(cut, whole, who="bob", args=("--json",)))
+        out = report(cut, whole, who="bob")
         self.assertEqual(out["schema"], 1)
         self.assertEqual(out["limited"], [11])
         self.assertEqual([p["number"] for p in out["prs"]], [12])
@@ -541,7 +450,7 @@ class Json(unittest.TestCase):
                   timelineItems=conn(*([event("ConvertToDraftEvent", T0)] * whose_turn_posts.TIMELINE_LAST)))
         short = pr(number=14, author=user("alice"),
                    timelineItems=conn(*([event("ConvertToDraftEvent", T0)] * (whose_turn_posts.TIMELINE_LAST - 1))))
-        out = json.loads(report(full, short, who="bob", args=("--json",)))
+        out = report(full, short, who="bob")
         self.assertEqual(out["limited"], [13])
 
     def test_json_limited_ignores_reaction_limits(self) -> None:
@@ -549,49 +458,32 @@ class Json(unittest.TestCase):
         ask = comment(user("alice"), T1, body="@bob 見てほしい")
         p = pr(number=15, author=user("alice"), comments=conn(ask))
         cut = [{"id": ask["id"], "reactions": {"totalCount": 60, "nodes": []}}]
-        out = report_with(["bob", "--repo", "o/n", "--json"], [p], reactions=cut)
-        self.assertEqual(json.loads(out)["limited"], [])
-        text = report(p, who="bob")  # 報告の「走査の上限」には今までどおり出る（偽の gh が空を返す回は出ない）
-        self.assertIn("走査の上限に当たったもの", text)
+        out = report(p, who="bob", reactions=cut)
+        self.assertEqual(out["limited"], [])
+        (line,) = out["limits"]   # 上限の行には出る
+        self.assertIn("リアクション", line)
 
     def test_json_limited_is_empty_when_nothing_was_cut(self) -> None:
-        out = json.loads(report(pr(number=7, author=user("bob"), isDraft=True), who="bob", args=("--json",)))
+        out = report(pr(number=7, author=user("bob"), isDraft=True), who="bob")
         self.assertEqual(out["limited"], [])
 
-    def test_json_sections_match_the_text_report(self) -> None:
-        # スキルは文の報告ではなく --json の鍵で読む。人ごとのセクションの集合と並びは文の報告と同じ
+    def test_json_prs_are_the_same_set_and_order_as_mine(self) -> None:
+        # 段の中は、待ちの古い順
         prs = [pr(number=n, author=user("bob"), isDraft=True, createdAt=t)
                for n, t in ((3, T2), (4, T0), (5, T1))]
         theirs = pr(number=6, author=user("alice"), reviewThreads=conn(thread(comment(user("bob"), T2))))
-        text = report(*prs, theirs, who="bob")
-        mine_text, _, rest = text.partition("## 相手の番")
-        out = json.loads(report(*prs, theirs, who="bob", args=("--json",)))
-        (me,) = out["sections"]
-        self.assertEqual(me["who"], "bob")
-        self.assertEqual([x["number"] for x in me["mine"]], [int(m) for m in re.findall(r"^  #(\d+)", mine_text, re.M)])
-        self.assertEqual([x["number"] for x in me["theirs"]], [6])
-        self.assertEqual([x["number"] for x in out["prs"]], [x["number"] for x in me["mine"]])
-        self.assertEqual(me["theirs"][0]["url"], "https://example.invalid/pull/6")
-        self.assertEqual((me["theirs"][0]["author"], me["theirs"][0]["role"]), ("alice", "reviewer"))
+        out = report(*prs, theirs, who="bob")
+        self.assertEqual([x["number"] for x in out["mine"]], [4, 5, 3])
+        self.assertEqual([x["number"] for x in out["prs"]], [4, 5, 3])
+        self.assertEqual([(x["number"], x["author"], x["role"]) for x in out["theirs"]], [(6, "alice", "reviewer")])
         self.assertEqual(out["scope"], {"open_prs": 4, "open_issues": 0, "unassigned_issues": 0, "bot_only_issues": 0})
-
-    def test_json_carries_intro_and_size_only_for_others_pr_in_my_turn(self) -> None:
-        p = pr(number=9, author=user("alice"), reviewRequests=requests(user("bob")),
-               body="直す。続き。", changedFiles=3, additions=10, deletions=2)
-        (me,) = json.loads(report(p, who="bob", args=("--json",)))["sections"]
-        self.assertEqual(me["mine"][0]["intro"], "直す。")
-        self.assertEqual(me["mine"][0]["size"], {"files": 3, "additions": 10, "deletions": 2})
-        own = pr(number=10, author=user("bob"), isDraft=True)
-        (me,) = json.loads(report(own, who="bob", args=("--json",)))["sections"]
-        self.assertNotIn("intro", me["mine"][0])
 
     def test_json_waits_issues_and_blind_spots(self) -> None:
         called = issue(number=3, comments=[(user("alice"), T1, "@bob 見て")])
         assigned = issue(number=4, assignees=["bob"])
-        out = json.loads(report(issues=[called, assigned], who="bob", args=("--json",)))
+        out = report(issues=[called, assigned], who="bob")
         (w,) = out["waits"]
-        self.assertEqual((w["who"], w["kind"], w["number"], w["by"]), ("bob", "issue", 3, "alice"))
-        self.assertEqual(w["url"], "https://example.invalid/issues/3")
+        self.assertEqual((w["kind"], w["number"], w["by"]), ("issue", 3, "alice"))
         self.assertNotIn("text", w)  # 全文は --materials のときだけ
         self.assertEqual([i["number"] for i in out["assigned_issues"]], [4])
         self.assertEqual(out["blind_spots"], {"team_review_requests": 0, "unverified_replies": []})
@@ -602,7 +494,7 @@ class Json(unittest.TestCase):
         called = issue(number=3, comments=[(user("alice"), T1, "@bob 見て")])
         mine = pr(number=5, assignees=conn(user("bob")), comments=conn(comment(user("alice"), T1, "@bob 見て")))
         theirs = pr(number=6, comments=conn(comment(user("alice"), T1, "@bob 見て")))
-        out = json.loads(report(mine, theirs, issues=[called], who="bob", args=("--json",)))
+        out = report(mine, theirs, issues=[called], who="bob")
         self.assertEqual({w["number"]: w["role"] for w in out["waits"]}, {3: None, 5: "implementer", 6: "reviewer"})
 
     def test_json_a_draft_mention_without_a_request_stays_a_wait(self) -> None:
@@ -612,17 +504,15 @@ class Json(unittest.TestCase):
         fresh = pr(number=5, isDraft=True, comments=conn(ask))
         stale = pr(number=6, isDraft=True, comments=conn(comment(user("alice"), T1, "@bob 見て")),
                    timelineItems=conn(event("ConvertToDraftEvent", T2)))
-        out = json.loads(report(fresh, stale, who="bob", args=("--json",)))
-        (me,) = out["sections"]
-        self.assertEqual((me["mine"], me["theirs"]), ([], []))
+        out = report(fresh, stale, who="bob")
+        self.assertEqual((out["mine"], out["theirs"]), ([], []))
         self.assertEqual({w["number"]: w["before_draft"] for w in out["waits"]}, {5: False, 6: True})
-        self.assertIn("draft へ戻す前", report(fresh, stale, who="bob"))
 
     def test_json_a_mention_typed_in_other_case_is_a_wait_for_that_person(self) -> None:
-        # @Bob は bob の呼びかけ。出力の login は GitHub の綴り（bob）で、打たれた綴り（Bob）にしない
+        # @Bob は bob の呼びかけ
         called = pr(number=5, comments=conn(comment(user("alice"), T1, "@Bob 見て"), comment(user("bob"), T0, "先に")))
-        out = json.loads(report(called, who="bob", args=("--json",)))
-        self.assertEqual([(w["number"], w["who"]) for w in out["waits"]], [(5, "bob")])
+        out = report(called, who="bob")
+        self.assertEqual([w["number"] for w in out["waits"]], [5])
 
     def test_json_a_mention_after_going_back_to_draft_keeps_one_spelling(self) -> None:
         # bob は戻す前に発言し、戻した後に @Bob と呼ばれた。戻した後の発言だけを見る回でも bob の 1 人にする
@@ -630,8 +520,8 @@ class Json(unittest.TestCase):
         p = pr(number=5, isDraft=True, timelineItems=conn(back),
                comments=conn(comment(user("bob"), T0, "先に"),
                              comment(user("alice"), T2, "@Bob 設計書のレビューをお願いします")))
-        out = json.loads(report(p, who="bob", args=("--json",)))
-        self.assertEqual([(w["number"], w["who"]) for w in out["waits"]], [(5, "bob")])
+        out = report(p, who="bob")
+        self.assertEqual([w["number"] for w in out["waits"]], [5])
 
     def test_a_mention_after_going_back_to_draft_keeps_the_reply_to_own_flag(self) -> None:
         # bob の指摘 → draft へ戻す → alice が @bob と返す。直前は bob の発言なので reply_to_own は真のまま
@@ -644,8 +534,8 @@ class Json(unittest.TestCase):
     def test_json_a_mention_of_the_silent_author_uses_the_authors_spelling(self) -> None:
         # 作者 carol は発言していない。@Carol は作者への呼びかけで、別の人（レビュアー）にしない
         p = pr(number=5, author=user("carol"), comments=conn(comment(user("alice"), T1, "@Carol これは準備できた？")))
-        out = json.loads(report(p, who="carol", args=("--json", "--all")))
-        self.assertEqual([(w["number"], w["who"]) for w in out["waits"]], [(5, "carol")])
+        out = report(p, who="carol")
+        self.assertEqual([w["number"] for w in out["waits"]], [5])
 
     def test_json_a_mention_after_going_back_to_draft_is_not_set_aside(self) -> None:
         # ready → draft へ戻す → 呼びかけ: 戻した後の頼み。戻す前の呼びかけが残っていても、後の頼みを材料にする
@@ -655,7 +545,7 @@ class Json(unittest.TestCase):
         both = pr(number=6, isDraft=True, timelineItems=conn(back),
                   comments=conn(comment(user("alice"), T0, "@bob 見て"),
                                 comment(user("alice"), T3, "@bob 設計書のレビューをお願いします")))
-        out = json.loads(report(later, both, who="bob", args=("--json", "--materials")))
+        out = report(later, both, who="bob", args=("--materials",))
         self.assertEqual({w["number"]: (w["before_draft"], w["since"]) for w in out["waits"]},
                          {5: (False, T2), 6: (False, T3)})
         self.assertIn("設計書", [w for w in out["waits"] if w["number"] == 6][0]["text"])
@@ -664,19 +554,19 @@ class Json(unittest.TestCase):
         # 実測 #2233 の形: 最初から draft で Team と持ち主へ依頼。依頼された人の自分の番で、Team は死角の確認へ渡す
         p = pr(number=7, isDraft=True, reviewRequests=requests(team("o/t"), user("bob")),
                timelineItems=conn(requested(team("o/t"), T1), requested(user("bob"), T2)))
-        out = json.loads(report(p, who="bob", args=("--json",)))
+        out = report(p, who="bob")
         self.assertEqual([x["number"] for x in out["prs"]], [7])
         self.assertEqual(out["prs"][0]["role"], "reviewer")
         self.assertEqual(out["blind_spots"]["team_review_requests"], 1)
-        self.assertIn("レビュー依頼: bob, o/t", out["sections"][0]["mine"][0]["facts"])
+        self.assertIn("レビュー依頼: bob, o/t", out["mine"][0]["facts"])
 
     def test_json_requests_before_going_back_to_draft_are_set_aside(self) -> None:
         p = pr(number=8, isDraft=True, reviewRequests=requests(team("o/t"), user("bob")),
                timelineItems=conn(requested(team("o/t"), T1), requested(user("bob"), T1),
                                   event("ConvertToDraftEvent", T2)))
-        out = json.loads(report(p, who="bob", args=("--json",)))
+        out = report(p, who="bob")
         self.assertEqual(out["prs"], [])
-        self.assertEqual(out["sections"][0]["theirs"], [])
+        self.assertEqual(out["theirs"], [])
         self.assertEqual(out["blind_spots"]["team_review_requests"], 0)
         facts = whose_turn_facts.pr_facts(p)
         self.assertIn("draft へ戻す前のレビュー依頼（作者が ready にするまで数えない）: bob, o/t", facts)
@@ -686,7 +576,7 @@ class Json(unittest.TestCase):
         # draft では戻した時で依頼を数えるかが変わる。履歴が切れていれば文の上限の行にも出す（draft でなければ limited だけ）
         draft = pr(number=9, isDraft=True, timelineItems=full_history())
         ready = pr(number=10, timelineItems=full_history())
-        out = json.loads(report(draft, ready, who="bob", args=("--json",)))
+        out = report(draft, ready, who="bob")
         self.assertEqual(out["limited"], [9, 10])
         (line,) = out["limits"]
         self.assertTrue(line.startswith("#9:"), line)
@@ -695,21 +585,14 @@ class Json(unittest.TestCase):
         called = issue(number=3, comments=[(user("alice"), T1, "@bob 見て。全文")])
         p = pr(reviewThreads=conn(thread(comment(user("bob"), T1, "ここ"), comment(user("alice"), T2, "直しました"),
                                          path="a.py", line=7)))
-        out = json.loads(report(p, issues=[called], who="bob", args=("--json", "--materials")))
+        out = report(p, issues=[called], who="bob", args=("--materials",))
         self.assertIn("全文", out["waits"][0]["text"])
         (t,) = out["threads"]
-        self.assertEqual((t["who"], t["number"], t["path"], t["line"], t["author"]), ("bob", 1, "a.py", 7, "alice"))
+        self.assertEqual((t["number"], t["path"], t["line"], t["author"]), (1, "a.py", 7, "alice"))
         self.assertIn("直しました", t["text"])
-        self.assertNotIn(whose_turn_report.MATERIALS_MARK, json.dumps(out, ensure_ascii=False))
-
-    def test_json_all_lists_everyone(self) -> None:
-        p = pr(number=1, author=user("alice"), reviewRequests=requests(user("bob")))
-        out = json.loads(report(p, who="bob", args=("--json", "--all")))
-        self.assertTrue(out["all"])
-        self.assertEqual(sorted(x["who"] for x in out["sections"]), ["alice", "bob"])
 
     def test_json_goes_to_a_file_with_out(self) -> None:
-        path = found(r"報告は (\S+) に書いた", report(pr(number=1), args=("--json", "--out"))).group(1)
+        path = found(r"報告は (\S+) に書いた", report_with(["bob", "--repo", "o/n", "--out"], [pr(number=1)])).group(1)
         try:
             with open(path, encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["schema"], 1)

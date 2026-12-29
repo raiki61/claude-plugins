@@ -90,19 +90,10 @@ def parser(definition: str) -> argparse.ArgumentParser:
         "login", nargs="?", help="対象の GitHub ログイン（省略時は gh の認証ユーザー）"
     )
     ap.add_argument("--repo", help="OWNER/NAME（省略時はカレントリポジトリ）")
-    ap.add_argument("--all", action="store_true", help="自分ではなく全員分を人別に出す")
     ap.add_argument(
         "--materials",
         action="store_true",
-        help="末尾に、メンションの投稿と、返すターンがあるスレッドの最後の発言の全文を判定の入力データとして付ける（印より下は貼らない前提。gh で読み直さずに済む）",
-    )
-    ap.add_argument(
-        "--json",
-        action="store_true",
-        help="「自分の番」の PR だけを機械が読む JSON で出す（番号・URL・タイトル・head のブランチ・役割・日数）。"
-        "集合と並びは報告の「自分の番」のセクションと同じ。limited に、判定に使う入力データ（コメント・レビュー・スレッド・チェック・"
-        "履歴）が走査の上限に当たった open な PR の番号（自分の番かの判定が取りこぼしで外れうるもの。prs にないものも含む）。"
-        "--materials・--all・--out と一緒に使え、報告と同じ中身（人ごとのセクション・メンション・担当 issue・上限・見ていないもの・入力データ）をキーで出す",
+        help="メンションの投稿（waits の text）と、返すターンがあるスレッドの最後の発言（threads）の全文を、判定の入力データとして付ける（gh で読み直さずに済む）",
     )
     ap.add_argument(
         "--role",
@@ -110,7 +101,7 @@ def parser(definition: str) -> argparse.ArgumentParser:
         action="append",
         metavar="N",
         help="番号で指した PR（閉じた PR でもよい。複数なら重ねる）の、対象の人の役割だけを JSON で出す（roles に番号と role。"
-        "決め方は --json の role と同じ）。全件の走査はしないので、--all・--materials とは一緒に使えない",
+        "決め方は全件の報告の role と同じ）。全件の走査はしないので、--materials とは一緒に使えない",
     )
     outfile.add_flag(ap)
     return ap
@@ -119,26 +110,20 @@ def parser(definition: str) -> argparse.ArgumentParser:
 def main(definition: str, argv: Optional[Sequence[str]] = None) -> None:
     ap = parser(definition)
     a = ap.parse_args(argv)
-    if a.role and (a.all or a.materials):
-        ap.error("--role は --all・--materials と一緒に使えない")
+    if a.role and a.materials:
+        ap.error("--role は --materials と一緒に使えない")
     if not a.out:
         return report(a)
-    return outfile.run_to_file(
-        lambda: report(a), "whose-turn", stop=(whose_turn_report.MATERIALS_MARK, "入力データ")
-    )
+    return outfile.run_to_file(lambda: report(a), "whose-turn")
 
 
 def report(a: argparse.Namespace) -> None:
     if a.role:
         repo, me = target(a)
         got = whose_turn_report.roles_report(repo, me, fetch_numbered_prs(repo, a.role))
-        print(json.dumps(got, ensure_ascii=False, indent=2))
-        return
-    s = scan(a)
-    if a.json:
-        print(json.dumps(whose_turn_report.json_report(s), ensure_ascii=False, indent=2))
-        return
-    whose_turn_report.text_report(s)
+    else:
+        got = whose_turn_report.json_report(scan(a))
+    print(json.dumps(got, ensure_ascii=False, indent=2))
 
 
 def target(a: argparse.Namespace) -> tuple[ghnode.Repo, str]:
@@ -150,7 +135,7 @@ def target(a: argparse.Namespace) -> tuple[ghnode.Repo, str]:
 def scan(a: argparse.Namespace) -> whose_turn_scan.Scan:
     """引数の指すリポジトリの、open な PR と issue の全件を取って判定する。"""
     repo, me = target(a)
-    view = whose_turn_scan.View(repo, me, dt.datetime.now(dt.timezone.utc), everyone=a.all, materials=a.materials)
+    view = whose_turn_scan.View(repo, me, dt.datetime.now(dt.timezone.utc), materials=a.materials)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         prs = pool.submit(fetch_prs, repo)
         issues = pool.submit(fetch_issues, repo)

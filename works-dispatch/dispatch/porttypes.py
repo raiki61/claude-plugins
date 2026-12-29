@@ -194,7 +194,7 @@ class Run(typing.TypedDict):
 
 
 class MinePr(typing.TypedDict):
-    """whose-turn --json の prs の 1 件（自分の番の PR。nodes/prs.py が読む）。"""
+    """whose-turn の報告の prs の 1 件（自分の番の PR。nodes/prs.py が読む）。"""
 
     number: int
     url: str

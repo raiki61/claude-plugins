@@ -58,10 +58,10 @@ class Mention:
     reacted: bool = False  # 本人のリアクションが付いているか（whose_turn_cli が後から引いて埋める）
 
 
-def local_time(ts: str, fmt: str = "%m-%d %H:%M") -> str:
-    """ISO 8601（UTC）をローカル時刻で整形する"""
+def local_time(ts: str) -> str:
+    """ISO 8601（UTC）を、ローカル時刻の月日と時分にする"""
     at = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    return at.astimezone(LOCAL_TZ).strftime(fmt)
+    return at.astimezone(LOCAL_TZ).strftime("%m-%d %H:%M")
 
 
 def latest(values: Iterable[Optional[str]]) -> Optional[str]:

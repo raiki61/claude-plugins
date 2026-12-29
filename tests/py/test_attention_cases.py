@@ -217,11 +217,10 @@ def test_out_takes_no_value(monkeypatch: pytest.MonkeyPatch, name: str, body: st
     assert "allowed-tools: Bash, Read" in skill and call in skill
 
 
-def test_the_section_lines_stop_at_the_mark(outfile: types.ModuleType) -> None:
-    """セクションの行番号は Read の offset に直に使う。材料の本文は行頭に ## を持ちうるので、印を渡した呼び手ではそこで止める"""
-    body = "# 題\n## 経過（依頼と）\n本文\n## いま手元\n==== 印 ====\n## 人の本文が持つ見出し"
-    assert outfile.index(body) == ["2 経過", "4 いま手元", "6 人の本文が持つ見出し"]
-    assert outfile.index(body, stop=("==== 印", "材料")) == ["2 経過", "4 いま手元", "5 材料"]
+def test_the_section_lines_name_the_headings_at_the_line_start(outfile: types.ModuleType) -> None:
+    """セクションの行番号は Read の offset に直に使う。囲いの中の ## は人の本文が持つ見出しなので数えない"""
+    body = "# 題\n## 経過（依頼と）\n本文\n## いま手元\n  | ## 人の本文が持つ見出し"
+    assert outfile.index(body) == ["2 経過", "4 いま手元"]
     folded = outfile.label("## " + "あ" * 30)
     assert len(folded) < 30 and folded[-1] == "…"
 

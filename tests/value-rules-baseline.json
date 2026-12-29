@@ -84,7 +84,7 @@
   "rule3": 1
  },
  "tests/py/test_attention_cases.py": {
-  "rule3": 7
+  "rule3": 3
  },
  "tests/py/test_coldread_commands.py": {
   "rule3": 2
@@ -124,9 +124,6 @@
  },
  "tests/whose_turn_suite_facts.py": {
   "rule3": 16
- },
- "tests/whose_turn_suite_output.py": {
-  "rule3": 2
  },
  "tiers/tests/test_tiers_check.py": {
   "rule3": 1

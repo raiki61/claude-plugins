@@ -11,7 +11,7 @@ import json
 import pathlib
 import sys
 from collections.abc import Callable, Collection, Iterable, Sequence
-from typing import cast, Optional, TYPE_CHECKING, TypedDict, TypeVar, Union
+from typing import Any, cast, Optional, TYPE_CHECKING, TypedDict, TypeVar, Union
 
 import gh_answers
 from gh_answers import Actor, Check, Comment, Conn, Event, Opinion, requests, Review, ReviewRequest, Rollup, Thread, user
@@ -264,6 +264,7 @@ def report_with(argv: Sequence[str], prs: Sequence[whose_turn_open.OpenPr] = (),
 
 
 def report(*prs: whose_turn_open.OpenPr, issues: Sequence[whose_turn_open.OpenIssue] = (), who: str = "bob",
-           args: Sequence[str] = (), legacy: bool = False) -> str:
-    """who の報告。呼びかけの投稿に、リアクションは無い"""
-    return report_with([who, "--repo", "o/n", *args], prs, issues, legacy)
+           args: Sequence[str] = (), legacy: bool = False, reactions: Sequence[object] = ()) -> dict[str, Any]:
+    """who の報告。reactions を渡さなければ、呼びかけの投稿にリアクションは無い"""
+    out: dict[str, Any] = json.loads(report_with([who, "--repo", "o/n", *args], prs, issues, legacy, reactions))
+    return out

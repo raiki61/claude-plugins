@@ -611,9 +611,8 @@ class Fetch(unittest.TestCase):
         self.assertEqual(got["roles"], [{"number": 1, "role": "implementer"}, {"number": 9, "role": "implementer"}])
 
     def test_role_does_not_go_with_the_options_of_the_full_report(self) -> None:
-        for flag in ("--all", "--materials"):
-            with self.subTest(flag), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                whose_turn_cli.main("", ["bob", "--repo", "o/n", "--role", "1", flag])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            whose_turn_cli.main("", ["bob", "--repo", "o/n", "--role", "1", "--materials"])
 
     def test_a_504_is_retried_with_or_without_an_errors_body(self) -> None:
         for body in ("", {"errors": [{"message": "Something went wrong"}]}):
@@ -682,9 +681,6 @@ class LocalTime(unittest.TestCase):
         jst = dt.timezone(dt.timedelta(hours=9))
         with mock.patch.object(whose_turn_posts, "LOCAL_TZ", jst):
             self.assertEqual(whose_turn_posts.local_time("2026-08-01T23:30:00Z"), "08-02 08:30")
-            self.assertEqual(
-                whose_turn_posts.local_time("2026-08-01T23:30:00Z", "%Y-%m-%d"), "2026-08-02"
-            )
             p = pr(reviews=conn(review(user("bob"), "APPROVED", "2026-08-01T23:30:00Z")))
             self.assertEqual(
                 whose_turn_facts.review_state_fact(p, "bob"),

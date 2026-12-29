@@ -305,7 +305,7 @@ class LifecycleTidy(LifecycleWorld):
         path, ports, _ = self.off_turn()
 
         def boom(repo: config.Repo) -> typing.NoReturn:
-            raise prs.PrsError("whose-turn --json（o/r）が読めない: boom")
+            raise prs.PrsError("whose-turn（o/r）が読めない: boom")
         ports.fetch_prs = boom
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 1)

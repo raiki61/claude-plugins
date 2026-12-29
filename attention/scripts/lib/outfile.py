@@ -44,25 +44,16 @@ def label(line: str, width: int = 20) -> str:
     return s if len(s) <= width else s[:width] + "…"
 
 
-def index(text: str, stop: tuple[str, str] | None = None) -> list[str]:
+def index(text: str) -> list[str]:
     """セクション（行頭の `## `）と、その行番号。Read の offset に直接使える形で返す。
 
-    材料の本文は人が書いたもので、行頭に `## ` を持つことがある（実測 2026-09-16: /whose-turn の
-    材料に、`## 評価方法` で始まる issue の本文が入っていた）。材料の始まりに印を持つ script は
-    stop=(印, 呼び名) を渡す——印から下は見ない。印を持たない script は、材料を自分の記号
-    （catchup は `  | `、what-am-i-doing は字下げ）で囲っているので行頭では当たらない。
+    材料の本文は人が書いたもので、行頭に `## ` を持つことがある（実測 2026-09-16）。行頭のまま出さないのは
+    呼び手の側——catchup は材料を `  | ` で囲い、whose-turn は JSON の字の値に入れるので、行頭では当たらない。
     """
-    out: list[str] = []
-    for n, line in enumerate(text.split("\n"), 1):
-        if stop and line.startswith(stop[0]):
-            out.append(f"{n} {stop[1]}")
-            break
-        if line.startswith("## "):
-            out.append(f"{n} {label(line)}")
-    return out
+    return [f"{n} {label(line)}" for n, line in enumerate(text.split("\n"), 1) if line.startswith("## ")]
 
 
-def run_to_file(run: Callable[[], _Code], stem: str, stop: tuple[str, str] | None = None) -> _Code:
+def run_to_file(run: Callable[[], _Code], stem: str) -> _Code:
     """run() の標準出力を一時ファイルへ落とし、パスと大きさとセクションの行番号だけを返す。
 
     戻り値は run の戻り値。セクションの行番号を添えるのは、取得と読み込みを切り離すため——全部
@@ -82,7 +73,7 @@ def run_to_file(run: Callable[[], _Code], stem: str, stop: tuple[str, str] | Non
         f"報告は {path} に書いた（{len(text)} 文字 / {len(text.encode())} バイト）。"
         "Read で読む——cat で読むと Bash の上限に当たって退避され、二度手間になる"
     )
-    lines = index(text, stop)
+    lines = index(text)
     if lines:
         print("セクション（Read の offset）: " + " / ".join(lines))
     return code

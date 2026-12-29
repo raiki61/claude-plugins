@@ -74,11 +74,11 @@ class LifecycleOpen(LifecycleWorld):
         ports = FakePorts([], git=self.g)
 
         def unread(repo: config.Repo, numbers: Sequence[int]) -> dict[int, str]:
-            raise prs.PrsError("whose-turn --role（o/r）が読めない")
+            raise prs.PrsError("whose-turn（o/r）が読めない")
         ports.pr_roles = unread
         rc, out = run_main(self.cfg, ports, "--pr", "1")
         self.assertEqual(rc, 1, out)
-        self.assertIn("止めた: whose-turn --role（o/r）が読めない", out)
+        self.assertIn("止めた: whose-turn（o/r）が読めない", out)
         self.assertEqual(ports.term.writes, [])
 
     def test_naming_a_pr_with_an_open_idle_conversation_reopens_it_without_news(self) -> None:

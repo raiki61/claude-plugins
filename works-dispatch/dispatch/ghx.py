@@ -68,7 +68,7 @@ def env_for(user: str, base_env: Mapping[str, str], runner: Runner = _default_ru
 
 
 def pr_info(repo: str, number: int, runner: Runner = _default_runner, env: Mapping[str, str] | None = None) -> PrInfo:
-    """1 件の PR を、whose-turn --json の 1 件と同じ名前のフィールド（number・title・head・url。役割の role は無い）に、状態（state）と fork の PR か（fork。
+    """1 件の PR を、whose-turn の報告の prs の 1 件と同じ名前のフィールド（number・title・head・url。役割の role は無い）に、状態（state）と fork の PR か（fork。
     head が別のリポジトリ）を足して返す。読めなければ GhError。"""
     got: RawPr = _read(["gh", "pr", "view", str(number), "--repo", repo, "--json",
                 "number,title,headRefName,url,state,isCrossRepository"],
