@@ -263,7 +263,7 @@ VS Code の拡張（`vscode-opener/extension.js`）は見ない。Python から�
 - `whose_turn_signals.py`: PR 1 件から立つ信号。形式上の状態（`formal_rows` と `_Formal`・レビュー依頼の数え方 `counted_requests`・CI 赤 `red_checks`・マージ `merge_rows`）と会話の状態（`conversation_balls`・呼び戻し `recall_since`・スレッド `turn_threads`）、未送信のレビューを畳む `drop_pending`。
 - `whose_turn_tiers.py`: 信号を人ごとにまとめ（`pr_balls`）、「その人が動けば進むか」の 4 段に分ける（`tier`・`pr_tiers`）。
 - `whose_turn_facts.py`: 行に添える事実（`pr_facts` とその段・`intro_line`・`last_speaker_facts`・`stale_reference_facts`）。段は決めない。
-- `whose_turn_report.py`: `--json` の組み立て（`json_report`）と文の報告（`text_report`）。どちらの報告も、自分の番と相手の番の 2 つに分けて出す（`MINE`・`BUCKETS`）。
+- `whose_turn_report.py`: 出力の JSON の形。全件の報告（`json_report`。自分の番と相手の番の 2 つに分けて出し、どの段までが自分の番かは `MINE`）と、番号で指した PR の役割（`roles_report`）。
 - `whose-turn.py`: 入口・GraphQL のクエリと取得（`fetch_prs`・`fetch_issues`。メンションの候補のリアクションを後から引く `fill_reactions` も）・走査（`Scan`）・引数と出力先。gh を呼ぶのは入口だけで、部品は値を受けて値を返す。信号と段の決まり（〈PR のターン〉）とメンションの決まりは、入口の冒頭の docstring に 1 か所で書いたまま。
 
 関数の中の変数 `people`（`recalled` の、レビューを出した人の集まり）は、部品のモジュール `people` と名がぶつかるので `reviewers` に替えた。ほかの関数は、モジュール名の頭を外すと前の版と構文木で同じ。
