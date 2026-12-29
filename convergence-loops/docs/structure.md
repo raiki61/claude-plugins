@@ -104,7 +104,7 @@ cli_base.py                      → （なし）
 2. 検証器の部品（入口が import するモジュール）と、シェルの入口が `run-python.sh` で起動する Python の本体（`comment_ratio.py`）も `scripts/` の直下に置き、名前はアンダースコアでつなぐ（部品は import できるように。`comment_ratio.py` は import されないが、手順書が直に打たない物だと名前で分かるように部品の形にそろえる）。review の部品は `review_*.py` にする
 3. 部品は、受け持ちを 1 つに決めて名前で分かるようにする（使う検証器で分け、1 本の検証器の中では、終了の値のどれを決めるかと、印字するかで分ける。例: 終了の値を決めない表と述語〔`review_rules.py`〕・記録の不正として 2 で止める検査〔`review_checks.py`〕・阻害要因を数えて返すだけの関数〔`review_blockers.py`〕・印字〔`review_report.py`〕）。入口に判定の中身を書かない
 4. 足した・分けたファイルは、同じ commit で `tach.toml` に置き場と `depends_on` を書く（書き方はそのファイルの頭）。向きは 入口 → 処理 → 下回り の一方向にし、下回り（`cli_base.py`・`record_types.py`・`record_common.py`・`record_publish.py`・`review_rules.py`）から上を import しない
-5. 部品は検証器から import して使う。ルートの検査（名前表の写しの検査 `tests/py/test_repo_code.py` と、被覆の包含の測り `tests/py/coverage_proof.py`）は、検証器が直にか間接に import する部品を自分でたどって数えるので、検査の側に部品の名前を並べた一覧は無く、部品を足しても検査を書き直す手は要らない（import せずにパスから読む部品は数えられない）
+5. 部品は検証器から import して使う。ルートの検査（名前表の写しの検査 `tests/repo_rules.py` と、被覆の包含の測り `tests/py/coverage_proof.py`）は、検証器が直にか間接に import する部品を自分でたどって数えるので、検査の側に部品の名前を並べた一覧は無く、部品を足しても検査を書き直す手は要らない（import せずにパスから読む部品は数えられない）
 6. 部品は `scripts/` を `sys.path` に足さない。入口が自分の在り処を足してから import する。出力を UTF-8 にする関数（`utf8_output`）は、入口が、表を組む部品（`review_rules.py` とそれを読む物）より先に、自分の表を組むより前に呼ぶ（部品の import の時に出る診断を、cp932 などのコンソールでも書けるように）
 7. 2 本以上の検証器が同じ処理を持つようになったら、`record_common.py` に 1 本にして寄せる（doctor と research の記録だけが持つ形は `record_publish.py`）。記録の言葉も終了の値も持たない処理（git・ファイル・出力）は `cli_base.py` に置き、名前を `__all__` に足す。写しは黙って割れる（`record_common.py` の頭の実測）
 8. 関数は 1 画面（45 行ほど）で追える大きさにする。超えたら、記録のフィールドか出力の 1 まとまりごとに、名前の付いた関数に分ける

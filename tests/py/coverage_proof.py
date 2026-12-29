@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import modulefinder
 import os
 import pathlib
 import shutil
@@ -38,32 +37,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "tests"))
 import pytest_nodes  # noqa: E402  ——pytest の結果を JSON で受ける 1 か所（tests/pytest_nodes.py）
+from sibling_modules import sibling_modules  # noqa: E402  ——検証器の入口が import する部品をたどる（tests/sibling_modules.py）
 import run_parts  # noqa: E402  ——tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む（tests/run_parts.py）
 
 if typing.TYPE_CHECKING:
     import coverage   # 実行のときは --coverage-from の置き場を足してから読む（main）
 Section = typing.Tuple[str, str]   # セクションの始まりの行と終わりの行
-
-
-class Finder(modulefinder.ModuleFinder):
-    """標準の modulefinder は、__init__.py の無い置き場（名前空間パッケージ。プラグインの vendor/ など）の import で AttributeError で落ちるので、
-    見つからなかった import（ModuleFinder が飛ばす物）に数える"""
-
-    def find_module(self, name: str, path: str | None, parent: modulefinder.Module | None = None,
-                    ) -> tuple[typing.IO[typing.Any] | None, str | None, tuple[str, str, int]]:
-        try:
-            return super().find_module(name, path, parent)
-        except AttributeError as broken:
-            raise ImportError(name) from broken
-
-
-def sibling_modules(entry: pathlib.Path) -> set[pathlib.Path]:
-    """entry（Python のファイル）と、それが同じ置き場から直にか間接に import するファイルのパスの集合。
-    名前表の並べ直しの検査（test_repo_code.py）も、これで正本の置き場を求める"""
-    finder = Finder(path=[str(entry.parent)])
-    finder.run_script(str(entry))
-    files = {pathlib.Path(at).resolve() for m in finder.modules.values() if (at := getattr(m, "__file__", None))}
-    return {f for f in files if f.parent == entry.parent.resolve()}
 
 
 def targets(entry: pathlib.Path) -> list[pathlib.Path]:

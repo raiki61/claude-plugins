@@ -1,118 +1,69 @@
-"""リポジトリのコードの全体を走査する検査: 試験の件数の定数・名前表の並べ直し・子の出力の encoding・入口が読むモジュールの数の線。
+"""リポジトリの全体を走査する検査: 木を読むだけで破れが分かる決まり（tests/repo_rules.py）・子の出力の encoding・入口が読むモジュールの数の線。
 
 本物の木を見る検査は、走査が黙って空回りしても緑になりうるので、違反を 1 つ足した小さな木でも赤になることを確かめる。
 """
-import ast
 import pathlib
-import re
 import subprocess
-from collections.abc import Iterator
 
 import pytest
+import repo_rules
 from case_scripts import Row, check
-from coverage_proof import sibling_modules
 from gate_hook import REPO
 
-# ---- 試験の置き場の整数の定数 ----
-# 試験の件数の定数（EXPECTED_CHECKS など）は 2026-11-18 にやめた（持ち主の決め。docs/reform/ledger.md）。下限の突合は上げ忘れも下げ忘れも
-# 黙って通し、等値の突合は試験を足すたびに数を直させる。残す定数は、件数の突合でない訳をここに書く
-NOT_RATCHET = {
-    "MIN": "名前表の並べ直しと見なす語数の閾値",
-    "NUM": "catchup の分岐表の期待値（switch-case の網羅で、件数のラチェットではない）",
-    "NOW": "works-dispatch の試験が固定する今の時刻（Unix 時刻）",
-    "T0": "works-dispatch の試験が固定する会話の処理が起きた時刻（Unix 時刻）",
-    "CHUNK": "works-dispatch の dispatch/tests/parallel.py が 1 つのプロセスで回す試験の数の上限（速さの寸法）",
-    "ME": "works-dispatch の試験の中の、この会話の処理の番号（pid）",
-    "SKILL_MAX": "tests/skill-descriptions-case.py の SKILL.md の description の字数の上限（Agent Skills の仕様の 1,024 字）",
-    "LISTING_MAX": "tests/skill-descriptions-case.py の description と when_to_use の合わせた字数の上限（Claude Code の一覧の 1,536 字）",
-    "BODY_LINES_LIMIT": "tests/skill-body-case.py の本文の行数の上限（スキルの書き方の標準の決まり 1）",
-    "TOC_OVER": "tests/skill-body-case.py が別ファイルに目次を求める行数（スキルの書き方の標準の決まり 5）",
-    "TOC_HEAD": "tests/skill-body-case.py が目次を探す頭の行数（スキルの書き方の標準の決まり 5）",
-    "RUNS": "tests/gh_runs.py が workflow ごとに読む run の数（この中に緑が無ければ最後の緑を別に引く）",
-    "NEW_SHOWN": "tests/gh_runs.py が知らせの文に並べる落ちた試験の名前の上限",
-    "OFTEN": "tests/ci-watch.py が ADR 0077 の見直す条件に使う、週の赤の回数の閾値（週に 2 回より多ければ持ち主に問う）",
-    "BLAMED": "tests/ci-wait.py が、赤の原因が今の push だと決まったときに返す終わりの値（works-dispatch の --land が見て commit を戻す）",
-    "RUN_DONE": "tests/run.sh の頭の done-guard の印（最後の行まで来た回だけ 1 を立てる）",
-    "DEADLINE": "works-dispatch の dispatch/tests/test_toolplace.py が、起きるはずの事を待つ秒の上限",
-    "GIB": "works-dispatch の dispatch/tests/test_disk.py がディスクの空きの寸法に使う 1 GiB のバイト数",
+
+# ---- 木を読むだけで破れが分かる決まり（tests/repo_rules.py の RULES。軽い検査も同じ物を回す） ----
+@pytest.mark.parametrize("rule", repo_rules.RULES, ids=[rule.__name__ for rule in repo_rules.RULES])
+def test_the_tree_keeps_every_rule(rule: repo_rules.Rule) -> None:
+    """検査の置き場の整数の定数は、どれも理由つきで、試験の件数の定数が無い
+    名前表の要素を読む側が文字列で並べ直していない（並べた側だけ狭くなる形）
+    /catchup の本文・README・仕様書が機械の出力の語を同じ綴りで持ち、仕様書のセクション 7 の上限の表が機械の定数と同じ数値を持つ"""
+    assert rule(REPO) == []
+
+
+@pytest.mark.parametrize("files, broken", [
+    ({}, []),
+    ({"tests/b.py": "COUNT = 3\n"}, ["tests/b.py: 整数の定数 COUNT に訳が無い"]),
+    ({"plugin/tests/run.sh": "COUNT=3\n"}, ["plugin/tests/run.sh: 整数の定数 COUNT に訳が無い"]),
+    ({"plugin/main.py": "COUNT = 3\n", "tests/b.py": 'NAME = "x"\n    INNER = 3\n'}, []),
+    ({"tests/a.py": "x = 1\n"}, ["tests/repo_rules.py: NOT_RATCHET の KNOWN は、宣言が消えた"]),
+], ids=["with-a-reason", "python", "shell", "not-a-constant-of-tests", "gone"])
+def test_a_number_without_a_reason_is_found(tmp_path: pathlib.Path, files: dict[str, str], broken: list[str]) -> None:
+    root = pathlib.Path(tree(tmp_path, {"tests/a.py": "KNOWN = 1\n", **files}))
+    found = repo_rules.number_constants(root, {"KNOWN": "訳"})
+    assert len(found) == len(broken) and all(line.startswith(want) for line, want in zip(found, broken)), found
+
+
+# /catchup の文書と機械の小さな木。文書の語か数値の片方だけを変えると赤
+PAGE = "ATTENTION_X 取り込み先 上に積む 依頼先の候補 自分の痕跡以降に変わった file --render\n"
+SPEC = PAGE + "## 7. 上限\n" + "".join("| %s | %s |\n" % (label, form % 7) for label, form, _, _ in repo_rules.LIMITS) + "## 8. 次\n"
+CATCHUP = {
+    "attention/skills/catchup/SKILL.md": PAGE, "attention/README.md": PAGE, "attention/docs/catchup-spec.md": SPEC,
+    "attention/scripts/catchup.py": "WORDS = %r\n" % PAGE, "attention/scripts/lib/vscode_view.py": 'OPEN_ENV = "ATTENTION_X"\n',
+    **{"attention/scripts/lib/" + file: "".join("%s = 7\n" % name for _, _, home, name in repo_rules.LIMITS if home == file)
+       for file in {file for _, _, file, _ in repo_rules.LIMITS}},
 }
 
 
-def test_the_tests_hold_no_count_of_tests() -> None:
-    """検査の置き場の整数の定数は、どれも理由つきで、試験の件数の定数が無い"""
-    declared: dict[str, list[str]] = {}
-    for path in [*REPO.rglob("*.py"), *REPO.rglob("*.sh")]:
-        parts = path.relative_to(REPO).parts
-        if "tests" in parts and not {".git", "node_modules"} & set(parts):
-            for name in re.findall(r"^([A-Z][A-Z0-9_]*)\s*=\s*[0-9]+", path.read_text(encoding="utf-8", errors="replace"), re.M):
-                declared.setdefault(name, []).append("/".join(parts))
-    assert {name: where for name, where in declared.items() if name not in NOT_RATCHET} == {}, "件数の定数なら置かず、違うなら訳を書く"
-    assert set(NOT_RATCHET) - set(declared) == set(), "宣言が消えた名前は、表からも消す"
+@pytest.mark.parametrize("rule, file, old, new, broken", [
+    (repo_rules.catchup_words, "attention/README.md", "", "", []),
+    (repo_rules.catchup_words, "attention/README.md", "上に積む", "上に積み", ["attention/README.md: 機械の出力の語「上に積む」が無い"]),
+    (repo_rules.catchup_words, "attention/scripts/catchup.py", "上に積む", "上に積み", ["機械の出力に「上に積む」が無い"]),
+    (repo_rules.catchup_limits, "attention/README.md", "", "", []),
+    (repo_rules.catchup_limits, "attention/scripts/lib/changeframe.py", "FRAME_WIDTH = 7", "FRAME_WIDTH = 8",
+     ["attention/docs/catchup-spec.md のセクション 7: 帯の「8 桁」が無い"]),
+], ids=["same-words", "page-changed", "machine-changed", "same-limits", "limit-changed"])
+def test_a_page_apart_from_the_machine_is_found(tmp_path: pathlib.Path, rule: repo_rules.Rule, file: str, old: str, new: str, broken: list[str]) -> None:
+    found = rule(written(tmp_path, {**CATCHUP, file: CATCHUP[file].replace(old, new)}))
+    assert len(found) == len(broken) and all(line.startswith(want) for line, want in zip(found, broken)), found
 
 
-# ---- 名前表の並べ直し ----
-# 検証器（convergence-loops/scripts/*-record.py）と、それが import する部品が正本の名前表を持つ。読む側がその要素を所属の判定
-# （x in (…)）に手で並べると、表に値を足したときに、その値だけが黙って判定の外に落ちる
-MIN = 2   # 1 語の一致は普通の参照
+def test_a_lost_limit_is_not_green(tmp_path: pathlib.Path) -> None:
+    file = "attention/scripts/lib/changeframe.py"
+    with pytest.raises(repo_rules.Hollow, match="FRAME_WIDTH"):
+        repo_rules.catchup_limits(written(tmp_path, {**CATCHUP, file: CATCHUP[file].replace("FRAME_WIDTH", "WIDTH")}))
 
 
-def members(node: ast.AST) -> set[str]:
-    """式から取れる文字列の集合（タプル・リスト・集合・辞書の鍵。包む呼び出しの引数と、lambda と typing.Literal[…] の中も見る）。取れなければ空"""
-    if isinstance(node, ast.Lambda):
-        return members(node.body)
-    if isinstance(node, ast.Subscript):
-        return members(node.slice)
-    if isinstance(node, ast.Call):
-        return next(filter(None, map(members, node.args)), set())
-    parts = {ast.Tuple: "elts", ast.List: "elts", ast.Set: "elts", ast.Dict: "keys"}.get(type(node))
-    items = getattr(node, parts) if parts else []
-    words = {item.value for item in items if isinstance(item, ast.Constant) and isinstance(item.value, str)}
-    return words if all(isinstance(item, ast.Constant) and item.value in words for item in items) else set()
-
-
-def named_value(node: ast.stmt) -> tuple[str, ast.expr] | None:
-    """名前表になりうる代入の (名前, 値)。大文字の名前への代入（型の注記の有る物も）と、語の閉じた型 `X = typing.Literal[…]`"""
-    match node:
-        case ast.Assign(targets=[ast.Name(id=name), *_], value=value) | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
-            return (name, value) if name.isupper() or isinstance(value, ast.Subscript) else None
-    return None
-
-
-def name_tables(root: pathlib.Path) -> dict[tuple[pathlib.Path, str], set[str]]:
-    """検証器とその部品の、モジュール直下の名前表。(ファイル, 名前) → 語の集合（同じ名前の表が検証器ごとに在る）"""
-    validators = sorted((root / "convergence-loops" / "scripts").glob("*-record.py"))
-    assert validators, "検証器を 1 本も拾えない（置き場が移ったのに glob が古い）"
-    found = {}
-    for path in sorted(set().union(*map(sibling_modules, validators))):
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if (named := named_value(node)) and len(words := members(named[1])) >= MIN:
-                key = path, named[0]
-                assert key not in found, "同じ名前の表が 1 つのファイルに 2 つ在り、先の表が照合から落ちる: %s" % (key,)
-                found[key] = words
-    return found
-
-
-def membership_tests(root: pathlib.Path) -> Iterator[tuple[pathlib.Path, set[str]]]:
-    """読む側の所属の判定（in・not in）の (ファイル, 語の集合)"""
-    for path in sorted(path for folder in ("convergence-loops/scripts", "scripts", "tests") for path in (root / folder).glob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Compare) and any(isinstance(op, (ast.In, ast.NotIn)) for op in node.ops):
-                yield from ((path, members(right)) for right in node.comparators)
-
-
-def table_copies(root: pathlib.Path) -> list[tuple[str, str]]:
-    """名前表の 2 語以上を並べ直している所属の判定の (ファイルの名前, 表の名前)"""
-    tables, tests = name_tables(root), list(membership_tests(root))
-    assert tables and tests, "走査が空回りしている（名前表 %d・所属の判定 %d）" % (len(tables), len(tests))
-    return [(path.name, name) for path, words in tests for (owner, name), table in tables.items()
-            if len(words) >= MIN and words <= table and path.resolve() != owner]
-
-
-def test_no_reader_copies_a_name_table() -> None:
-    """名前表の要素を読む側が文字列で並べ直していない（並べた側だけ狭くなる形）"""
-    assert table_copies(REPO) == []
-
-
+# 名前表の並べ直し
 FIRST, SECOND = "convergence-loops/scripts/e-record.py", "convergence-loops/scripts/x-record.py"
 READER = "tests/t.py"
 TREE = {   # 検証器 2 本と、直に import する部品と、部品の先の共有の部品。読む側は、表と 1 語だけ重なる
@@ -131,6 +82,12 @@ def written(root: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
     return root
 
 
+def tree(root: pathlib.Path, files: dict[str, str]) -> str:
+    """git の作業ツリーにした小さな木のパス（検査は git に一覧を訊く）"""
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return str(written(root, files))
+
+
 @pytest.mark.parametrize("test, change, copied", [
     ('k in ("alpha", "delta")', {}, []),
     ('k in ("alpha", "beta")', {}, ["KINDS"]),
@@ -144,13 +101,13 @@ def written(root: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
 ], ids=["one-word", "two-words", "wrapped-table", "annotated-table", "closed-type", "shared-part", "direct-part", "part-of-a-part", "not-imported"])
 def test_a_copied_table_is_found(tmp_path: pathlib.Path, test: str, change: dict[str, str], copied: list[str]) -> None:
     root = written(tmp_path, {**TREE, **change, READER: "def f(k):\n    return %s\n" % test})
-    assert table_copies(root) == [("t.py", name) for name in copied]
+    assert [line.split(" の語を")[0] for line in repo_rules.table_copies(root)] == ["t.py: 名前表 " + name for name in copied]
 
 
 def test_a_tree_without_validators_is_not_green(tmp_path: pathlib.Path) -> None:
     written(tmp_path, {name: text for name, text in TREE.items() if name not in (FIRST, SECOND)})
-    with pytest.raises(AssertionError, match="検証器を 1 本も拾えない"):
-        table_copies(tmp_path)
+    with pytest.raises(repo_rules.Hollow, match="検証器を 1 本も拾えない"):
+        repo_rules.table_copies(tmp_path)
 
 
 # ---- 子の出力の encoding と、日本語を出す入口の標準出力（scripts/sub-encoding.py。訳と母数の取り方はその頭） ----
@@ -204,12 +161,6 @@ LINES = [
 ]
 
 
-def lined(root: pathlib.Path, files: dict[str, str]) -> str:
-    """git の作業ツリーにした小さな木のパス（検査は git に一覧を訊く）"""
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    return str(written(root, files))
-
-
 def test_every_hook_reads_only_what_it_needs() -> None:
     """毎回走る入口は、書いた数の自前のモジュールだけを読む"""
     check(Row("本物の木", "scripts/import-lines.py", (str(REPO),), "のうち 0 つが赤"))
@@ -218,7 +169,7 @@ def test_every_hook_reads_only_what_it_needs() -> None:
 @pytest.mark.parametrize("line, change, code, want", [row[1:] for row in LINES], ids=[row[0] for row in LINES])
 def test_an_entry_over_its_line_is_found(tmp_path: pathlib.Path, line: str, change: dict[str, str], code: int, want: str) -> None:
     toml = '[[entry]]\nname = "x"\nrun = ["run.py"]\n%s\n' % line
-    root = lined(tmp_path, {**LINED, **change, "plugin/import-lines.toml": toml})
+    root = tree(tmp_path, {**LINED, **change, "plugin/import-lines.toml": toml})
     check(Row("線を置いた木", "scripts/import-lines.py", (root,), want, code))
 
 
@@ -226,4 +177,4 @@ def test_an_entry_over_its_line_is_found(tmp_path: pathlib.Path, line: str, chan
                          ids=["線のファイルが無い", "線のファイルが空"])
 def test_a_tree_without_lines_is_not_green(tmp_path: pathlib.Path, files: dict[str, str], want: str) -> None:
     """線が消えたら赤（走査が空回りしたまま緑にしない）"""
-    check(Row("線の無い木", "scripts/import-lines.py", (lined(tmp_path, {**LINED, **files}),), want, 1))
+    check(Row("線の無い木", "scripts/import-lines.py", (tree(tmp_path, {**LINED, **files}),), want, 1))

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 16 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
-# 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・部署に足す役の文の字数・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 19 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
+# 文書が名指す定数の実在・木を読むだけで破れが分かる決まり・スキルの本文・Python の起動の形・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・部署に足す役の文の字数・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
 # actionlint・型の検査の mypy・ページの JS の型の検査の tsc・モジュールの依存の向きの Tach・毎回走る入口が読むモジュールの数の線）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
@@ -71,6 +71,13 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # （Windows の既定 cp1252 で落ちる形。訳と母数の取り方は scripts/sub-encoding.py の頭。main に入った後は tests/py/test_repo_code.py が回す）。ast で読むだけで約 3 秒。
 # main に入った後の CI でしか見ていなかったので、入口を足した部署が気づかないまま main を赤にした（run 47997376795。タスク 9fc694）ので足した
 "$PY_BIN" scripts/sub-encoding.py
+# 木を読むだけで破れが分かる決まり（試験の置き場の定数の訳・検証器の名前表の写し・/catchup の文書と機械の語や数値。一覧と訳は台本の頭）と、
+# スキルの本文の長さとリンクの先・Python を素の名前で起動していないか（見ることは台本の頭）。合わせて約 1 秒。main に入った後は tests/py/ の
+# test_repo_code.py と test_repo_docs.py が回す。CI でしか見ていなかったので、定数の訳の書き忘れが 2 度 main を赤にした（run 51268854722・
+# run 52480091073。タスク 2e3b09）。YAML を読む照合（スキルの説明・CI の設定）は、PyYAML が要るので CI だけが回す
+"$PY_BIN" tests/repo_rules.py
+"$PY_BIN" tests/skill-body-case.py tree
+"$PY_BIN" tests/python-launch-case.py tree
 # works-dispatch の決まり D1〜D9（外に書く関数を呼んでよい所・外のツールの名前を書いてよい所など。works-dispatch/dispatch/tests/fences.py の頭）。
 # 構文木を読むだけで約 1 秒。main の CI はこの照合を試験（test_rules の RealTree）で回すが、2026-12-06 に役のフックの違反が main に入り、
 # CI を赤にした（run 47632087952、タスク e138bf）。持ち主の決め（2026-12-05、タスク 20b983 の答え: 赤を減らすなら速い物だけを

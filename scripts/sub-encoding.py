@@ -29,7 +29,7 @@ for _s in (sys.stdout, sys.stderr):
 # 許さず、`str(pathlib.Path(x).resolve())` を含む呼びが母数から静かに落ちた（実測 2026-09-13:
 # AST で 68 件・正規表現で 67 件。落ちた 1 件は graphloops/tests/simulate.py の `Run.cmd` で、
 # **チェックが防ぐと名乗った当の事故（台本の全 engine 呼びを通す 1 行）が母数の外**だった）。
-# 名前表の並べ直しの検査（tests/py/test_repo_code.py）は同種の走査を ast で解いている——定番解はこの中に在った。
+# 名前表の並べ直しの検査（tests/repo_rules.py）は同種の走査を ast で解いている——定番解はこの中に在った。
 RUNNERS = ("run", "check_output", "Popen")
 
 Trees = Mapping[pathlib.Path, ast.Module]   # 見るファイルの構文木

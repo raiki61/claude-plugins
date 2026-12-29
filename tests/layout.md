@@ -33,10 +33,11 @@
   - 記録の検証器（convergence-loops/scripts/ の `*-record.py`）に渡す壊した記録: `broken_records.py`（review-loop の 1 周）・`broken_histories.py`（review-loop の周の並び）・`broken_publish_records.py`（research-loop と doctor-loop。`tests/run/20-loop-records.sh` が起動する）。部品は `review_rounds.py`（形の正しい周を本体の型で組む）と `record_edits.py`（型に書けない壊し方と、書き出し）。検査の表は `review_record_cases.py` で、`test_review_record.py` が読む。
   - `test_record_tables.py`: 同じ検証器の、語ごとの性質の表が壊れたときの終わり方。
 - `tests/fixtures/`: 試験が読む固定の入力。
-- 試験の部品: `coldread_docs_bench.py`（coldread のローカルの文書の試験 `coldread-docs-*-case.py` などが使う作業の置き場。会話の環境を継がせずにゲートを子として起動する・git を打つ・待ちの一覧を読む・読み手の代役）・`run_parts.py`（`tests/run.sh` の中の、`tests/run/` の部品を順に `source` するループ〔印 `# >>> parts` から `# <<< parts` まで〕を、部品の本文に置き換え、つながった 1 本の台本を行のリストで返す）・`gh_answers.py`（GitHub の GraphQL の答えの形を書いた TypedDict と、その形で attention の試験の材料を組む関数）・`typed_fakes.py`（本体の関数の差し替え。偽物の型を本体の関数の型と比べる）・`typed_values.py`（None になりうる値の取り出し）・`module_file.py`（名前にハイフンの在る台本を、パスからモジュールとして読む。決まり 4）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`marketplace_plugins.py`（marketplace.json を読み、載っている、このリポジトリの中のプラグインをたどる。`plugin-validate.py` も使う）・`page_js.py`（ページの JS を node で呼び、ページを jsdom で描く）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
+- 試験の部品: `sibling_modules.py`（入口が同じ置き場から import する部品をたどる。`repo_rules.py` と `coverage_proof.py` が使う）・`coldread_docs_bench.py`（coldread のローカルの文書の試験 `coldread-docs-*-case.py` などが使う作業の置き場。会話の環境を継がせずにゲートを子として起動する・git を打つ・待ちの一覧を読む・読み手の代役）・`run_parts.py`（`tests/run.sh` の中の、`tests/run/` の部品を順に `source` するループ〔印 `# >>> parts` から `# <<< parts` まで〕を、部品の本文に置き換え、つながった 1 本の台本を行のリストで返す）・`gh_answers.py`（GitHub の GraphQL の答えの形を書いた TypedDict と、その形で attention の試験の材料を組む関数）・`typed_fakes.py`（本体の関数の差し替え。偽物の型を本体の関数の型と比べる）・`typed_values.py`（None になりうる値の取り出し）・`module_file.py`（名前にハイフンの在る台本を、パスからモジュールとして読む。決まり 4）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`marketplace_plugins.py`（marketplace.json を読み、載っている、このリポジトリの中のプラグインをたどる。`plugin-validate.py` も使う）・`page_js.py`（ページの JS を node で呼び、ページを jsdom で描く）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
 - `tests/mypy.ini`: 型の検査の設定（`scripts/typecheck.sh` が回す）。`tests/` の下の Python を、ツールも試験も全部 strict で見る。attention だけを見る試験は、ここでなく `attention/mypy.ini` が同じ strict で見る（works-dispatch と attention に同じ名前の部品 `kit`・`vendor` が在り、1 回の実行で両方を読めないため）。偽物は本体の口（Protocol かクラス）の型で受け渡し、口が変わったら古い偽物がここで止まる形にする。
 - 試験の外の検査とツール:
   - `removed-tests.py`: ブランチが消した試験の一覧。
+  - `repo_rules.py`: 木のファイルを読むだけで破れが分かる決まりの一覧（試験の置き場の定数の訳・検証器の名前表の写し・`/catchup` の文書と機械の語や数値）。軽い検査と CI の両方が回す。
   - `value-rules.py`: 機械が読む値の決まり 3（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所。決まり 4（訳の無い例外の握りつぶし）は ruff の S110・S112 を `scripts/code-dirt.sh` が回す。
   - `plugin-validate.py`: プラグインを配る形（`plugin.json`・`marketplace.json`・README の入れ方の行）が標準（[docs/standards/plugin-manifest.md](../docs/standards/plugin-manifest.md)）に合うかの検査。
   - `land-check.py`: `run.sh` のうち変わった入力に当たる検査を回し、赤を `land-known-red.txt` と照合する。今の `--land` のゲートは回さない（上の `tests/run.sh` の項）。
@@ -60,6 +61,7 @@
      - スクリプト: `scripts/doc-symbols.py`、`tests/land-check.py`、`tests/py/coverage_proof.py`。
      - スクリプト `scripts/sub-encoding.py`: 台本に埋めた Python が標準出力の encoding を直しているか、子の出力を文字で読む呼びに encoding を付けているかを確かめる。
      - 部品の中の検査 LAND_CHECK_OK: `tests/land-check.py` の照合が、台本の検査の名前と出力の形に合っているかを確かめる。
+8. 本体を動かさず、木のファイルを読むだけで破れが分かる決まりは、pytest の試験に直に書かず、`tests/repo_rules.py` に関数で足して `RULES` に載せる。載せた決まりは、`--land` のゲートの軽い検査と、main に入った後の CI（`tests/py/test_repo_code.py`）の両方が回す。試験の側には、わざと破った小さな木で赤になることを足す。
 
 ## 今の形に分けた理由
 
