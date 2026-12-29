@@ -63,7 +63,7 @@
   "rule3": 3
  },
  "tests/coldread-docs-claim-case.py": {
-  "rule3": 7
+  "rule3": 1
  },
  "tests/coldread-docs-focus-case.py": {
   "rule3": 22

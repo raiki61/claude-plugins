@@ -272,13 +272,13 @@ def read_docs(hook: HookInput, background: bool) -> DocsRead:
     session, agent = _who(hook)
     # 上限で回した残りを次の終わりに読めるのは、知らせで終わりがもう 1 度来る役(サブエージェントと、会話を呼び起こす裏の口)だけ。
     # 待って読む親の Stop(claude -p)は知らせで次のターンが始まらないので、上限を掛けずに全部読む(切られたら、読み終えた印の無い
-    # 物が残り、1 日の後に残り物として知らされる)
+    # 物は、この会話が再開されて次に終わるときに読む)
     mark_source(hook)
     return _read_pending(session, agent, DOC_READ_MAX if agent or background else None)
 
 
-def tell(hook: HookInput, read: DocsRead, left: str, background: bool) -> None:
-    """読んだ結果 read と、読まれずに残った物の知らせ left を、書いた役か親の会話に返す。"""
+def tell(hook: HookInput, read: DocsRead, background: bool) -> None:
+    """読んだ結果 read を、書いた役か親の会話に返す。"""
     session, agent = _who(hook)
     event = hook.event or ("SubagentStop" if agent else "Stop")
     reader = "coldread(文脈を持たない初見の読み手 coldreader、モデル %s・effort %s)" % (DOC_MODEL, DOC_EFFORT)
@@ -287,15 +287,14 @@ def tell(hook: HookInput, read: DocsRead, left: str, background: bool) -> None:
         context = _agent_context(reader, read.notes, tail)
     else:
         context = _parent_context(session, reader, read, tail, background)
-        context = "\n\n".join(filter(None, (context, left, model_notices(), _version_once(session) if background else "")))
-    # 裏の口(asyncRewake)は終了コード 2 と標準エラーで返し、systemMessage を出せない(標準エラーはモデルにだけ渡る)。残り物は
-    # 文の中の「持ち主に 1 行で伝え」でモデルに伝えさせ、版の注記は会話に 1 回だけモデルに伝えさせる(_version_once。持ち主の画面に
-    # 直に出すのは待って読む口だけ)
+        context = "\n\n".join(filter(None, (context, model_notices(), _version_once(session) if background else "")))
+    # 裏の口(asyncRewake)は終了コード 2 と標準エラーで返し、systemMessage を出せない(標準エラーはモデルにだけ渡る)。版の
+    # 注記は会話に 1 回だけモデルに伝えさせる(_version_once。持ち主の画面に直に出すのは待って読む口だけ)
     if background:
         sys.stderr.write(context + "\n")
         sys.stderr.flush()
         sys.exit(2)
-    shown = "\n".join(filter(None, (left, notices())))   # 持ち主の画面にも出す(モデルの文脈だけでは届かない)
+    shown = notices()   # 持ち主の画面にも出す(モデルの文脈だけでは届かない)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context},
                       **({"systemMessage": shown} if shown else {})}, ensure_ascii=False))
 
@@ -319,7 +318,7 @@ def _agent_context(reader: str, notes: Sequence[str], tail: str) -> str:
 
 
 def _parent_context(session: SessionId, reader: str, read: DocsRead, tail: str, background: bool) -> str:
-    """親の会話に返す知らせ(残り物・注記を足す前)。指摘の全文はファイルに書き、その場所と直させ方だけを返す。
+    """親の会話に返す知らせ(注記を足す前)。指摘の全文はファイルに書き、その場所と直させ方だけを返す。
     書き出せないときは、先頭の文書の指摘だけを返す(_inline_context)。"""
     notes = read.notes
     if not notes:

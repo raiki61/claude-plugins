@@ -523,8 +523,9 @@ How findings are returned depends on the writing role:
 - One end reads at most 8 documents (4 at a time, two rounds of the 420-second reader limit inside the 900-second hook timeout).
   The rest go back to the list, the role is told how many were left, and they are read at its next end.
   A parent conversation run with `claude -p` has no next end after the notice, so there all documents are read in one end
-- Lists and `.reading` files last modified more than 1 day ago (the writer ended without them being read) are reported once at the end of a parent conversation's turn (not a subagent),
-  both to the conversation and on the owner's screen, with the paths and how to read or remove them
+- When a `.reading` file has not been taken back for more than 1 day (its writer ended for good), the end of any parent conversation's turn forgets the content hashes it had remembered as read
+  before the reader was cut off, so the same content is read when another conversation writes it. The paths stay in the file for the writer to take back if it is resumed.
+  Lists and `.reading` files left this way are not reported
 - Manual entry point to read one file: `bash hooks/run-python.sh hooks/coldread-gate.py read <パス>` (`<パス>` is the path; exit code 1 if there are blockers. `run-python.sh` picks a Python that actually starts; a bare `python3` can hit the Microsoft Store placeholder on Windows).
 
 Before, coldwrite, a separate plugin, read documents with a prompt-type hook before Write and stopped the write. A prompt-type hook sees only the content passed

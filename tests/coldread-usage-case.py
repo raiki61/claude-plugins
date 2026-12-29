@@ -86,7 +86,7 @@ class UsageTests(unittest.TestCase):
             for note in notes:
                 self.assertIn(note, g.owner_note()["systemMessage"])
             with patch.object(g, "_drop_snaps"), patch.object(g, "rewakes", return_value=False), \
-                 patch.object(g, "_read_pending", return_value=g.DocsRead()), patch.object(g, "_left_behind", return_value=""), \
+                 patch.object(g, "_read_pending", return_value=g.DocsRead()), patch.object(g, "_forget_left"), \
                  patch("builtins.print") as output:
                 g.docs_check(g.HookInput.of({"session_id": "writer", "hook_event_name": "Stop"}))
             context = json.loads(output.call_args.args[0])["hookSpecificOutput"]["additionalContext"]

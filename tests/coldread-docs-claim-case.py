@@ -97,25 +97,26 @@ with swap(g, coldread_doc_read.read_doc)(no_findings), swap(g, coldread_doc_queu
     g._read_pending("s4", "")
 assert len(kept) == 1 and any(x.startswith("#done ") for x in kept[0].splitlines()), f"読み終えた印を付けない: {kept}"
 
-# 読まれずに残った古い一覧は、親の会話の終わりに 1 度だけ知らせる(サブエージェントの終わりには出さない)
-stale = docs / "gone.agent-z.pending"
-stale.write_text(str(a) + "\n", encoding="utf-8")
-old(stale, 2)
-assert run("docs-check", {"session_id": "s2", "agent_id": "agent-y", "hook_event_name": "SubagentStop"}, CLEAN) == "", "サブエージェントに残り物を知らせた"
-out = json.loads(run("docs-check", {"session_id": "s2", "hook_event_name": "Stop"}, CLEAN))
-ctx = out["hookSpecificOutput"]["additionalContext"]
-assert "1 本が、書いた会話が終わったまま読まれずに残っている" in ctx and "2 日前" in ctx and str(stale) in ctx, ctx
-assert "# で始まる行を除く" in ctx, ctx
-assert "読まれずに残っている" in out.get("systemMessage", ""), f"持ち主の画面に出さない: {out}"
-assert run("docs-check", {"session_id": "s2", "hook_event_name": "Stop"}, CLEAN) == "", "同じ残り物を 2 度知らせた"
-stale.write_text(str(a) + "\n" + str(a) + "\n", encoding="utf-8")
-old(stale, 3)
-assert "読まれずに残っている" in run("docs-check", {"session_id": "s2", "hook_event_name": "Stop"}, CLEAN), "足された残り物を知らせない"
-# 知らせた古い読みかけが読む前に覚えた中身は忘れる(読まれていない)
+# 書いた役が終わったまま丸 1 日取り戻されない読みかけは、読む前に覚えた中身を、ほかの会話の終わりに 1 度だけ忘れる(同じ中身を
+# ほかの会話が書いたら読む)。パスは書いた役が再開したときのために残し、会話には何も返さない
+def seen() -> list[str]:
+    return (docs / "seen").read_text(encoding="utf-8").split()
+def write_and_end(session: str) -> int:
+    """session が a.md を書いて終わったときに、読み手が呼ばれた回数。"""
+    before = len(list(calls.iterdir()))
+    run("docs-record", {"session_id": session, "tool_input": {"file_path": str(a)}}, CLEAN)
+    assert run("docs-check", {"session_id": session, "hook_event_name": "Stop"}, CLEAN) == ""
+    return len(list(calls.iterdir())) - before
 gone = docs / "gone.pending.1-1.reading"
-gone.write_text("%s\n#seen %s\n" % (a, digest), encoding="utf-8")
+gone.write_text("%s\n%s\n#seen %s\n#seen %s\n#done %s\n" % (a, b, digest, dig_b, dig_b), encoding="utf-8")
+assert digest in seen() and dig_b in seen()
+run("docs-check", {"session_id": "s2", "hook_event_name": "Stop"}, CLEAN)
+assert digest in seen(), "まだ 1 日たたない読みかけの中身を忘れた"
 old(gone, 2)
-assert digest in (docs / "seen").read_text(encoding="utf-8").split()
-assert "読まれずに残っている" in run("docs-check", {"session_id": "s2", "hook_event_name": "Stop"}, CLEAN)
-assert digest not in (docs / "seen").read_text(encoding="utf-8").split(), "知らせた読みかけが覚えた中身を忘れない"
+assert run("docs-check", {"session_id": "s2", "hook_event_name": "Stop"}, CLEAN) == "", "残った読みかけを会話に知らせた"
+assert digest not in seen() and dig_b in seen(), "読み終えていない中身だけを忘れない"
+assert write_and_end("s2") == 1, "忘れた中身をほかの会話が書いても読まない"
+assert write_and_end("s6") == 0, "ほかの会話が読んで覚えた中身を、また忘れた"
+back = run("docs-check", {"session_id": "gone", "hook_event_name": "Stop"}, CLEAN)
+assert back == "" and not list(docs.glob("gone.pending*")), "再開した役が、残った読みかけを取り戻さない"
 print("DOCS_CLAIM_OK")

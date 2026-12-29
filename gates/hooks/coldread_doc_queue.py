@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from coldread_lib import locked, remove_file, replace_text
 from coldread_common import _lost
 from coldread_log import log_line
-from coldread_doc_state import DOC_LOG, DOC_PENDING_LOCK, DOC_STOP_TIMEOUT, _forget, PendingPath
+from coldread_doc_state import DOC_DIR, DOC_LOG, DOC_PENDING_LOCK, DOC_STOP_TIMEOUT, _forget, PendingPath
 
 
 ClaimPath = typing.NewType("ClaimPath", str)   # 読みかけの場所
@@ -21,6 +21,7 @@ ClaimPath = typing.NewType("ClaimPath", str)   # 読みかけの場所
 # 覚えた中身を忘れてから読み直す
 DOC_READING = ".reading"
 DOC_READING_STALE = DOC_STOP_TIMEOUT + 60   # これより古い読みかけは、取った口が切られた物
+DOC_LEFT_AGE = 24 * 3600   # これより古い読みかけは、書いた役が終わったまま取り戻されない物とみて、_forget_left が覚えた中身を忘れる
 DOC_SEEN_MARK = "#seen "       # 読みかけの、覚えた中身のハッシュの行の頭(パスの行は絶対パスなので重ならない)
 # 読みかけの、読み終えて返す指摘の無かった中身のハッシュの行の頭。切られた読みを取り戻すとき、この中身は覚えたままにする
 # (読み直さない)。詰まりを返す中身は印を付けない(切られると指摘が届かないので、読み直して返す)
@@ -157,3 +158,30 @@ def _absorb(claim: ClaimPath, lines: list[str], left: Iterable[_Left]) -> bool:
 
 def _drop_claim(claim: ClaimPath) -> None:
     remove_file(claim, _lost, "読みかけを消せない(%s。次の終わりにもう一度読む)" % claim)
+
+
+def _forget_left() -> None:
+    """取り戻されないまま DOC_LEFT_AGE を過ぎた読みかけ(どの役の物も)が、読む前に覚えた中身のうち読み終えていない物を忘れる。
+    忘れないと、同じ中身をほかの役が書いても、読んだ物として読まれない。読みかけはパスの行だけに書き直し、2 度は忘れない
+    (後でほかの役が読んで覚えた分を消さない)。パスは、書いた役が再開したときに取り戻せるように残す。"""
+    try:
+        names = [n for n in os.listdir(DOC_DIR) if n.endswith(DOC_READING)]
+    except OSError:
+        return   # 置き場がまだ無い: 忘れる物は無い
+    for path in (os.path.join(DOC_DIR, n) for n in names):
+        try:
+            mtime = os.path.getmtime(path)
+            if time.time() - mtime <= DOC_LEFT_AGE:
+                continue
+            with open(path, encoding="utf-8") as f:
+                paths, unread = _claim_parts(f.read().splitlines())
+        except (OSError, UnicodeDecodeError):  # noqa: S112
+            continue   # 消えたか読めない: 忘れる中身が分からない(覚えは残る)
+        if not unread:
+            continue
+        _forget(unread)
+        try:
+            replace_text(path, "".join(p + "\n" for p in paths))
+            os.utime(path, (mtime, mtime))   # 新しい時刻のままだと、再開した役が、まだ読んでいる物とみて取り戻さない
+        except OSError as exc:
+            _lost("読みかけから覚えた中身の行を消せない(%s。次の終わりにまた忘れる)" % path, exc)

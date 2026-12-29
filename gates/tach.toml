@@ -350,10 +350,8 @@ depends_on = [
     "coldread_common",
     "coldread_log",
     "coldread_doc_state",
-    "coldread_doc_rows",
     "coldread_doc_snap",
     "coldread_doc_queue",
-    "coldread_doc_read",
     "coldread_docs",
 ]
 

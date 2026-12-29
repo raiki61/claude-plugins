@@ -28,7 +28,7 @@ CASES = [
            "DOCS_TOLD_OK"),
     *bench("dispatch-send", "coldread: works-dispatch のタスク・足し・結果報告は止めず、結果報告の持ち主への問いだけを読み、送った要約をターンの終わりに読み直さない",
            "DISPATCH_SEND_OK"),
-    *bench("docs-claim", "coldread のローカルの文書: 待ちの一覧を読み終えてから消し、切られた読みを次の終わりに読み直し、読まれずに残った古い一覧を 1 度だけ知らせる",
+    *bench("docs-claim", "coldread のローカルの文書: 待ちの一覧を読み終えてから消し、切られた読みを次の終わりに読み直し、丸 1 日残った読みかけの中身は忘れて、ほかの会話が書いたら読む",
            "DOCS_CLAIM_OK"),
     *bench("log-bound", "coldread: 記録が上限を超えたら .1 に替えて書き始め、末尾の行の読みは途中の欠けた行を捨てる",
            "LOG_BOUND_OK"),
