@@ -1,5 +1,5 @@
-"""配るツール（scripts/spread-plugins.py）の部品が返す行の形（TypedDict）。型だけを置く（使われないコードの検査 vulture は、辞書の鍵を
-使う所を見ないので、ルートの vulture.toml がこのファイルを外す）。"""
+"""配るツール（scripts/spread-plugins.py）の部品が返す行の形（TypedDict）。型だけを置く（使われないコードの検査は、
+*types.py のフィールドの当たりを落とす。訳は scripts/code-dirt.sh の頭）。"""
 
 import typing
 

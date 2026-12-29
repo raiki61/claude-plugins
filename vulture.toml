@@ -6,10 +6,8 @@
 # 既定の線（60%）。名前を使う所が見えない関数・クラス・変数・属性はどれも 60% で出る（vulture の README の「Types of unused code」）。
 # 線を上げると、ここで止めたい型が全部消える
 min_confidence = 60
-# 辞書の形の型（TypedDict）だけを持つファイル。フィールドは辞書の鍵の字で読むので、vulture には使う所が見えない。鍵の名前の合いは型の検査
-# （scripts/typecheck.sh）が見る
-exclude = ["*/works-dispatch/dispatch/*types.py", "convergence-loops/scripts/record_types.py",
-           "attention/scripts/lib/catchup_pagetypes.py", "scripts/spread_types.py"]
+# 辞書の形の型（TypedDict）のフィールドはここに書かない。exclude で型だけのファイルを外すと、モジュール直下の別名と定数も見えなくなるので、
+# scripts/code-dirt.sh の check_unused が当たりからフィールドの行だけを落とす
 ignore_names = [
     # 標準ライブラリの型が名前で呼ぶ上書き（html.parser.HTMLParser の handle_*。attention/scripts/lib/catchup_figure.py）
     "handle_startendtag", "handle_endtag", "handle_data",

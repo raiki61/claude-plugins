@@ -11,7 +11,10 @@
 # - vulture（ルートの vulture.toml）: 試験からしか使われていない・どこからも使われていない関数・クラス・定数・別名・属性。試験のファイル（下の形）を
 #   除いた本体だけを 1 回の起動で渡すので、試験だけが呼ぶ名前も当たる。渡すのは git が追跡する .py と、拡張子の無い sh と Python の両方が読む
 #   入口（行頭が ''':' の行を持つ台本。tiers と rent-or-buy の bin/。docs/standards/cross-os.md）。ruff は別のモジュールから使われない関数を見ない（https://github.com/astral-sh/ruff/issues/872 ）ので、この役は vulture に任せる。
-#   当たりは消すか、試験の側へ移す。標準ライブラリが名前で呼ぶ上書きなど、使う所が字に無い物だけ vulture.toml の ignore_names に訳つきで載せる
+#   当たりは消すか、試験の側へ移す。標準ライブラリが名前で呼ぶ上書きなど、使う所が字に無い物だけ vulture.toml の ignore_names に訳つきで載せる。
+#   型だけのファイル（*types.py）のクラスのフィールドは、当たりから落とす。辞書の鍵の字で読むので vulture には使う所が見えず、鍵の名前の合いは
+#   型の検査（scripts/typecheck.sh）が見る。vulture に TypedDict を見分ける設定は無い（https://github.com/jendrikseipp/vulture/issues/335 ）。
+#   同じファイルのモジュール直下の別名・定数・関数・クラスは、使われていなければ赤になる
 # - ファイルの行数だけはここで数える: 本体は 500 行、試験は 1000 行まで。.py・.js・.mjs・.sh のどれにも当てる既製品が無い
 #   （ruff は pylint の C0302 を持たない https://github.com/astral-sh/ruff/issues/970 。ESLint の max-lines は JS だけ）
 # 前の自前の scripts/code-dirt.py（基準 scripts/code-dirt-baseline.json と物ごとに比べるラチェット）を置き換えた。基準が 0 件になり、
@@ -50,11 +53,25 @@ python_bodies() {
         ':(glob,exclude)**/*_test.py'
     git grep -z -l "^''':'" -- ':(exclude)*.py'
 }
-# 名前を全部のファイルで突き合わせるので、本体を 1 回の起動で渡す（xargs で割ると、別の回のファイルが使う名前が当たりになる）
+# 名前を全部のファイルで突き合わせるので、本体を 1 回の起動で渡す（xargs で割ると、別の回のファイルが使う名前が当たりになる）。
+# 落とすのは、*types.py の「字下げした 名前: 型」の行を指す当たりだけ（訳は頭の vulture の項）。vulture は当たりが 1 件でもあると、読めない
+# ファイルが在っても 3 を返すので、標準エラーに出る「パス:行: 訳」の行も一緒に読み、落とさなかった行が 1 つでもあれば赤にする
 check_unused() {
-    local body=() f
+    local body=() f rcs
     while IFS= read -r -d '' f; do body+=("$f"); done < <(python_bodies)
-    "${vulture[@]}" --config vulture.toml "${body[@]}"
+    "${vulture[@]}" --config vulture.toml "${body[@]}" 2>&1 | awk -F: '
+        function is_field(path, line,    text, n) {
+            while ((getline text < path) > 0 && ++n < line) {}
+            close(path)
+            return text ~ /^[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:/
+        }
+        $1 ~ /types\.py$/ && $3 ~ /^ unused variable / && is_field($1, $2 + 0) { next }
+        { print }
+        /^[^:]+:[0-9]+: / { found = 1 }
+        END { exit found + 0 }'
+    rcs=("${PIPESTATUS[@]}")
+    # vulture の終わりの値: 0 は当たりなし、3 は当たりあり、1 と 2 は読めないファイルか引数の誤り
+    [ "${rcs[1]}" = 0 ] && { [ "${rcs[0]}" = 0 ] || [ "${rcs[0]}" = 3 ]; }
 }
 # 設定を名指すのは、下のフォルダに置かれた別の設定に替わらないようにするため
 check_js_functions() {

@@ -20,7 +20,6 @@ RowKind = typing.Literal[
 TaskState = typing.Literal["queued", "working", "waiting", "done", "dropped", "failed"]
 # ボードのページに出すタスクの状態（A2A・MCP の語。views.a2a が TaskState と持ち主の問いから決める）
 BoardState = typing.Literal["working", "input_required", "completed", "canceled", "failed"]
-EndState = typing.Literal["done", "dropped"]   # 自分の行で閉じた状態
 # 1 行が閉じるときの結末（states.closing）。forwarded は回した印で、射影が done に直す
 Closing = typing.Literal["done", "dropped", "forwarded"]
 # 親をどう決めたか（TaskView.parent_by）: 行の cause・古い行で打った場所から推した・回した行
