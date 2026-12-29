@@ -335,30 +335,6 @@ def switch_branch(repo: Repo, num: int, node: Node, cwd: extcmd.Where = None) ->
         return stay.at(here), None
 
 
-def switch_to_branch(name: Branch, cwd: extcmd.Where = None) -> tuple[list[str], bool]:
-    """ブランチ名で呼ばれたとき、そのブランチへ git switch で切り替える（仕様の原則 1）。ローカルになく origin にだけ有れば
-    origin/<name> を追跡するブランチを作って切り替える。止まる条件は PR のブランチと同じ（switch_blocker）。戻り値は
-    (見出しに足す行, 切り替えた・既に居たか)。"""
-    here = branch_state(cwd)
-    label = f"ブランチ {name}: "
-    try:
-        if not here:
-            raise _Stay("ブランチ: 切り替えない")
-        known = _readable(here)
-        fresh = name not in known
-        if here.cur == name:
-            return [label + "既にチェックアウトしている"], True
-        untracked = _require_switchable(here.top, name, known, f"git switch {name}")
-        args = ("--track", "-c", name, "--", f"origin/{name}") if fresh else ("--", name)
-        moved, done = git_switch(here.top, name, args)
-        if not moved:
-            raise _Stay(label + _refusal(done, fresh, "origin には有るが"))
-    except _Stay as stay:
-        return stay.at(here), False
-    made = f"ローカルになかったので origin/{name} から作って " if fresh else ""
-    return [moved_line(label + made, here.cur, untracked), *_indented(git_notes(done.err))], True
-
-
 def _indented(notes: Iterable[str]) -> list[str]:
     return ["    " + n for n in notes]
 

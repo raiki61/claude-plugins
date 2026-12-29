@@ -11,8 +11,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional, TypedDict, Union
 
-LocalKind = Literal["commit", "range", "local"]             # ローカルの git だけの件
-PageKind = Literal["pr", "issue", "commit", "range", "local"]
+PageKind = Literal["pr", "issue", "local"]                  # local は PR も番号もない今のブランチ
 TurnKind = Literal["mine", "wait", "done", "none"]
 Tone = Literal["ok", "warn", "bad", "mine", "neutral"]      # 札の色
 StatusKey = Literal["labels", "assignees", "threads", "ci", "approval", "merge", "base", "suggested"]
@@ -429,7 +428,6 @@ Figure = Union[GraphFigure, SequenceFigure, CompareFigure, ScreenFigure, TableFi
 
 
 class _PageFieldsExtra(TypedDict, total=False):
-    title: MaybeText  # 会話の話題のページだけは、検査が必ず書かせる
     lead: MaybeText
     terms: Optional[list[Term]]
     explain: Optional[list[str]]
@@ -447,7 +445,7 @@ class PageFields(_PageFieldsExtra):
 
 
 class PageData(TypedDict):
-    """ページの材料の全部。data は、会話の話題のページなら None。"""
-    data: Optional[Page]
+    """ページの材料の全部。"""
+    data: Page
     fields: PageFields
     code: PageCode

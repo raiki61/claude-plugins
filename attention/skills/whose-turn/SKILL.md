@@ -1,6 +1,6 @@
 ---
 name: whose-turn
-description: 「残件は？」「今どこに何が残っている？」への答え。open な PR・issue を全件走査して、自分の番の PR・担当 issue・メンション未返信を機械で洗い出し、「誰の番か・なぜ今その人の番か」を出して、返信が要るかを根拠付きで判定する。棚卸しのように全体を一度に見渡すときに使う。1 件の PR / issue に戻るのは /catchup、いま居るセッションに戻るのは /what-am-i-doing。
+description: 「残件は？」「今どこに何が残っている？」への答え。open な PR・issue を全件走査して、自分の番の PR・担当 issue・メンション未返信を機械で洗い出し、「誰の番か・なぜ今その人の番か」を出して、返信が要るかを根拠付きで判定する。棚卸しのように全体を一度に見渡すときに使う。1 件の PR / issue に戻るのは /catchup。
 model: sonnet
 allowed-tools: Bash, Read
 ---

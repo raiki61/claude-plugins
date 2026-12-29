@@ -19,7 +19,7 @@ catchup の雛形（1 件の PR に戻ってきた当事者向け）
   - id="catchup-index": 一覧（index.html）の 1 行。一覧は各ページの頭のこれだけを読んで組み直す
   - id="data": {"data": catchup.py が組んだ事実（見出し・ターン・出来事・指摘・CI・差分・ローカル）, "fields": AI が書いたフィールド
     （headline・where・turn・next・unseen・explain・figure）}。形は catchup_html.py の見本（SAMPLE_DATA・SAMPLE_FIELDS）と catchup_fields.py の検査と attention/docs/catchup-spec.md のセクション 5
-  PR でない対象（issue・commit・commit の範囲・ローカルのブランチ・会話の話題）は、入力データのないセクションを出さないだけで同じ雛形を使う。
+  PR でない対象（issue・ローカルのブランチ）は、入力データのないセクションを出さないだけで同じ雛形を使う。
 
 ■ 読者の仕事から組んだ 3 段（Endsley の状況認識: 知覚 → 理解 → 予測）
   5 秒  いまのターン: 誰のターンか・次の 1 手・止めているもの（CI・承認・未解決の会話）。最初の画面にこれだけを置く。

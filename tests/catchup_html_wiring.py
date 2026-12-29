@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Callable, Sequence
-from typing import NoReturn, Optional, TYPE_CHECKING
+from typing import NoReturn, TYPE_CHECKING
 
 from catchup_case_fixtures import blank_page, event_window, ME, PrAnswer, review, review_requested, SCRIPTS, T1
 from catchup_html_fixtures import event, fields, pr_node, THREAD
@@ -30,7 +30,6 @@ import catchup_switch
 import catchup_text
 import catchup_threads
 from ghnode import Repo
-from kit.localgit import Oid
 import page_js
 from typed_fakes import swap
 from typed_values import given
@@ -126,25 +125,25 @@ class PageItemTest(unittest.TestCase):
 class OutWiringTest(unittest.TestCase):
     """--out は文字の材料と一緒に描く材料を書く。描く材料を組めなくても、文字の材料は落とさない。"""
 
-    def run_main(self, page_commit: Callable[..., catchup_pagetypes.Page]) -> tuple[int, str]:
+    def run_main(self, page_local: Callable[[], catchup_pagetypes.Page]) -> tuple[int, str]:
         buf = io.StringIO()
         # 差し替える 3 つは、入口から分けた置き場のモジュール（lib/catchup_*.py）の物。入口はそこの名前で呼ぶ
-        with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token, repo_opt: catchup_fetch.CommitRef(Oid("oid"))),
-              swap(catchup_local, catchup_local.render_commit)(lambda oid, cwd=None, frame=None, full=False: "COMMIT"),
-              swap(catchup_page, catchup_page.page_commit)(page_commit), contextlib.redirect_stdout(buf)):
-            rc = catchup.main(["HEAD", "--out"])
+        with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token: catchup_fetch.NoTarget()),
+              swap(catchup_local, catchup_local.render_no_target)(lambda cwd=None: "LOCAL"),
+              swap(catchup_page, catchup_page.page_local)(lambda cwd=None: page_local()), contextlib.redirect_stdout(buf)):
+            rc = catchup.main(["this", "--out"])
         return rc, buf.getvalue()
 
     def paths(self, out: str) -> list[str]:
         return re.findall(r"(\S+\.(?:txt|json)) に書いた", out)
 
     def test_material_json_is_written_next_to_the_report(self) -> None:
-        rc, out = self.run_main(lambda oid, cwd=None: {**blank_page(), "page": "x/commit-1"})
+        rc, out = self.run_main(lambda: {**blank_page(), "page": "x/branch-1"})
         files = self.paths(out)
         try:
             self.assertEqual(rc, 0)
             self.assertEqual(len(files), 2, out)
-            self.assertEqual(json.loads(pathlib.Path(files[1]).read_text(encoding="utf-8"))["page"], "x/commit-1")
+            self.assertEqual(json.loads(pathlib.Path(files[1]).read_text(encoding="utf-8"))["page"], "x/branch-1")
             self.assertEqual(pathlib.Path(files[0]).parent, pathlib.Path(files[1]).parent)
             self.assertIn("--render", out)
         finally:
@@ -152,14 +151,14 @@ class OutWiringTest(unittest.TestCase):
                 os.unlink(f)
 
     def test_failure_to_build_keeps_the_report(self) -> None:
-        def boom(oid: str, cwd: Optional[str] = None) -> NoReturn:
+        def boom() -> NoReturn:
             raise RuntimeError("壊れた")
         rc, out = self.run_main(boom)
         files = self.paths(out)
         try:
             self.assertEqual(rc, 0)
             self.assertEqual(len(files), 1, out)
-            self.assertIn("COMMIT", pathlib.Path(files[0]).read_text(encoding="utf-8"))
+            self.assertIn("LOCAL", pathlib.Path(files[0]).read_text(encoding="utf-8"))
             self.assertIn("描く入力データを組めなかった（RuntimeError: 壊れた）", out)
         finally:
             for f in files:

@@ -24,13 +24,13 @@
   "rule3": 1
  },
  "tests/catchup-switch-case.py": {
-  "rule3": 61
+  "rule3": 58
  },
  "tests/catchup_case_branch.py": {
   "rule3": 73
  },
  "tests/catchup_case_since.py": {
-  "rule3": 73
+  "rule3": 41
  },
  "tests/catchup_case_threads.py": {
   "rule3": 84
@@ -39,13 +39,13 @@
   "rule3": 5
  },
  "tests/catchup_html_page.py": {
-  "rule3": 42
+  "rule3": 41
  },
  "tests/catchup_html_wiring.py": {
   "rule3": 2
  },
  "tests/changemap-suite.py": {
-  "rule3": 17
+  "rule3": 18
  },
  "tests/ci-watch-case.py": {
   "rule3": 6
@@ -79,9 +79,6 @@
  },
  "tests/coldread-docs-tmp-case.py": {
   "rule3": 2
- },
- "tests/figure-check-case.py": {
-  "rule3": 8
  },
  "tests/land-check.py": {
   "rule3": 1
@@ -121,9 +118,6 @@
  },
  "tests/value-rules.py": {
   "rule3": 1
- },
- "tests/what-am-i-doing-case.py": {
-  "rule3": 52
  },
  "tests/whose_turn_suite_balls.py": {
   "rule3": 2

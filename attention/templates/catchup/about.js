@@ -1,7 +1,7 @@
 // 「この PR がすること」のセクション: ひとこと → 図と変えたこと → 語と説明。
 
 /** @type {Record<string, string>} */
-const ABOUT = { pr: "この PR がすること", issue: "この issue の中身", commit: "この commit がすること", range: "この範囲がすること", local: "このブランチでしていること" };
+const ABOUT = { pr: "この PR がすること", issue: "この issue の中身", local: "このブランチでしていること" };
 // 図は、描く所（figSlots の 1 つずつ）をページに置いてから、その実の幅を測って描く。幅で形を決める図（BY_WIDTH。graph の
 // 向き・前後の並べ方・倍率）は、幅が変わったら（窓の幅を変えた・目次を開け閉めした・VS Code で横に分けた）描き直す。
 // 描いた時の幅のままだと、狭めた窓で図が枠からはみ出した（2026-12-08、PR3268 の図）。ほかの形は CSS で幅に沿うので描き直さない。
@@ -56,7 +56,7 @@ function explainWithTerms() {
 }
 function aboutSection() {
   if (!A.lead && !explain.length && !FIGS.length && !A.points) return null;
-  const sec = section("about", ABOUT[String(M.kind)] || "この話題", null,
+  const sec = section("about", ABOUT[String(M.kind)], null,
     A.lead ? el("p", { class: "lead" }, rich(A.lead)) : null, figuresWithKey(), explainWithTerms());
   sec.classList.add("about");
   return sec;

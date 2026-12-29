@@ -21,7 +21,7 @@ import random
 import sys
 import unittest
 from collections.abc import Mapping
-from typing import Any, cast, Optional
+from typing import Any, cast
 
 from catchup_html_fixtures import DIFF, fields
 import catchup_html
@@ -102,9 +102,9 @@ def full_fields(**over: object) -> dict[str, object]:
     return {**base, **over}
 
 
-def draw(data: Optional[Page], f: Mapping[str, object], probe: str, width: int = 1400) -> Any:
+def draw(data: Page, f: Mapping[str, object], probe: str, width: int = 1400) -> Any:
     """材料 data とフィールド f のページを描き、probe（JS。$・$$・text・press・key が使える）の値を返す。"""
-    page = catchup_html.build_html(catchup_html.page_template(), data, f, catchup_html.index_entry(data, catchup_html.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
+    page = catchup_html.build_html(catchup_html.page_template(), data, f, catchup_html.index_entry(full_data(), catchup_html.next_step(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
     return page_js.render(page, HELPERS + probe, width)
 
 
@@ -162,21 +162,15 @@ class SectionsTest(unittest.TestCase):
         self.assertIn("変更なし", got["local"])
         self.assertIn("2 件", got["foot"])  # AI の分と機械の分を合わせる
 
-    def test_a_topic_without_material_shows_only_what_it_has(self) -> None:
-        # 会話の話題には、PR の入力データが無い。空のセクションを出さず、描く間に落ちない
-        got = draw(None, {"title": "話題", "headline": "一言", "where": "昨日話した", "turn": "止めている物は無い", "next": ["読む"], "unseen": []}, """
-            return { ids: $$("#app > section.sec").map(x => x.id), h1: $("h1").textContent.trim(), pill: text(".pr-head .state"), foot: $$(".foot").length };""")
-        self.assertEqual(got, {"ids": ["now"], "h1": "話題", "pill": ["会話の話題"], "foot": 0})
-
     def test_missing_material_never_turns_into_words(self) -> None:
         # 値の無い所（null・undefined）を DOM にそのまま渡すと、その名前の字が読む人に見える。前回からの出来事が無いときに出た
         quiet: Page = {**full_data(), "events": [], "mine": None}
         # 見出しとつながる件の鍵まで無い物は、本体の組む関数は作らない。ページの JS が無い鍵で落ちないことを見るため、型を外して渡す
         bare = cast(Page, {**full_data(), "anchor": "", "mine": None, "events": [], "status": [], "threads": [], "ci": [], "views": [],
                            "local": "", "head": {}, "links": {}})
-        least = {"title": "話題", "headline": "一言", "where": "昨日話した", "turn": "無い", "next": ["読む"], "unseen": []}
-        for data, f in ((quiet, full_fields()), (bare, full_fields(points=None, figure=None)), (bare, least), (None, least)):
-            with self.subTest(events=data and data["events"], fields=sorted(f)):
+        least = {"headline": "一言", "where": "昨日話した", "turn": "無い", "next": ["読む"], "unseen": []}
+        for data, f in ((quiet, full_fields()), (bare, full_fields(points=None, figure=None)), (bare, least)):
+            with self.subTest(events=data["events"], fields=sorted(f)):
                 got = draw(data, f, """
                     const words = $$("body *:not(script):not(style)").flatMap(x => [...x.childNodes]).filter(n => n.nodeType === 3).map(n => n.data);
                     return { bad: words.filter(w => /null|undefined|NaN/.test(w)), since: $$("#since > :not(.nb-h)").map(x => x.textContent) };""")
@@ -255,7 +249,7 @@ class FiguresTest(unittest.TestCase):
         # 例外を投げた図は、その枠に描けなかったことを書く。ほかの図と下のセクションは全部出る。例外は隠さず外へ知らせる
         page = catchup_html.page_template().replace("function compareFigure(F) {", 'function compareFigure(F) { throw new Error("描けない図");', 1)
         data, f = full_data(), full_fields(figure=[GRAPH, COMPARE, SEQUENCE])
-        page = catchup_html.build_html(page, data, f, catchup_html.index_entry(data, catchup_html.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
+        page = catchup_html.build_html(page, data, f, catchup_html.index_entry(data, catchup_html.next_step(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
         with self.assertRaisesRegex(AssertionError, "描けない図"):
             page_js.render(page, "return 1;")
         got = page_js.render(page, HELPERS + """
@@ -439,7 +433,7 @@ class PressTest(unittest.TestCase):
         # 差分を描く部品が読めないと指摘のセクションで止まる。その上の「いまのターン」までは読める
         page = catchup_html.page_template().replace("const D2H = ", "window.Diff2HtmlUI = null; const D2H = ", 1)
         data, f = full_data(), full_fields(points=None, figure=None)
-        page = catchup_html.build_html(page, data, f, catchup_html.index_entry(data, catchup_html.parse_fields(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
+        page = catchup_html.build_html(page, data, f, catchup_html.index_entry(data, catchup_html.next_step(f), "o-r/7.html", dt.datetime(2026, 10, 15)))
         with self.assertRaisesRegex(AssertionError, "Diff2HtmlUI"):
             page_js.render(page, "return 1;")
         ids = page_js.render(page, HELPERS + 'return $$("#app > section.sec").map(x => x.id);', broken=True)

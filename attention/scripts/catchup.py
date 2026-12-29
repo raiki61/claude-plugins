@@ -74,23 +74,13 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="1 件の PR / issue について、前回自分が触ってから何が起きたかを出す")
     p.add_argument("words", nargs="*", metavar="対象 [焦点]",
-                   help="対象は番号か PR / issue の URL、またはローカルの commit（sha・HEAD~2・タグ・ブランチ名。"
-                        "GitHub は見ない）、または commit の範囲 A..B（2971ea2..HEAD・HEAD~4..HEAD。差は A の版と"
-                        " B の版の間）。なければ（または this なら）今のブランチの "
-                        "PR、それもなければブランチ名の番号を引く。末尾の入力データは有れば全部出る"
+                   help="対象は番号か PR / issue の URL（番号はいま居るリポジトリのもの）。なければ（または this なら）今のブランチの "
+                        "PR、それもなければブランチ名の番号を引き、番号もなければローカルのブランチを出す。末尾の入力データは有れば全部出る"
                         "（地図は PR なら常に、指摘は人が入っている未解決スレッドが有れば、CI は赤が"
                         "有れば）。焦点の語 指摘・地図・CI を後ろに付けると、その 1 つに絞る")
-    p.add_argument("-R", "--repo", help="owner/repo（URL を渡すときは不要）")
-    p.add_argument("--me", help="基準にする login（既定は gh の認証ユーザ）。指定すると、"
-                   "ローカルの git config の user.email による commit の照合はしない")
     p.add_argument("--full", action="store_true",
-                   help="発言と本文を全文で出す（本文の 60 行、閉じる issue の冒頭 12 行、指摘 10 件、"
+                   help="発言と本文を全文で出す（その後に起きたことの 12 件、本文の 60 行、閉じる issue の冒頭 12 行、指摘 10 件、"
                         "CI の赤 3 件の上限も外す）")
-    p.add_argument("--limit", type=int, default=12,
-                   help="その後に起きたことの表示件数（既定 12）")
-    p.add_argument("--frame", metavar="path",
-                   help="本体の報告を出さず、この file の変更だけを関数まるごとのコードブロックで全部出す（上限なし。"
-                        "PR と commit で使える。ローカルの未コミットは what-am-i-doing.py --frame）")
     p.add_argument("--switch", action="store_true",
                    help="該当ブランチへ git switch で切り替える（PR は head のブランチ、issue は名前に番号を持つ"
                         "ローカルのブランチが 1 本のとき）。PR のブランチがローカルになければ origin からその 1 本だけ"
@@ -98,7 +88,7 @@ def parser() -> argparse.ArgumentParser:
                         "あれば切り替えない。ローカルにあるブランチは動かさない（pull・stash・gh pr checkout はしない）。"
                         "this では何もしない")
     p.add_argument("--render", nargs=2, metavar=("入力データ.json", "フィールド.json"),
-                   help="--out が書いた入力データ（会話の話題なら -）と AI が書いたフィールドの JSON を雛形に流し込み、"
+                   help="--out が書いた入力データと AI が書いたフィールドの JSON を雛形に流し込み、"
                         "~/.cache/attention/catchup/<owner>-<repo>/<番号>.html を書いて index を組み直す。"
                         "出すのはページの path と 1 行の要約。フォーカスを取らずに開く拡張（--setup が入れる）で VS Code のウィンドウに開く（ATTENTION_CATCHUP_OPEN=0 なら開かない）")
     p.add_argument("--setup", action="store_true",

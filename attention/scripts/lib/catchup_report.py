@@ -1,5 +1,4 @@
-"""/catchup の報告。引数の語から対象を決め、PR か issue 1 件（catchup_item）・ローカルの commit と範囲・PR も番号もないブランチ
-（catchup_local）のどれかに渡す。--out のときは、描く入力データ（catchup_page）も組んで書く。
+"""/catchup の報告。引数の語から対象を決め、PR か issue 1 件（catchup_item）か、PR も番号もない今のブランチ（catchup_local）に渡す。--out のときは、描く入力データ（catchup_page）も組んで書く。
 
 入口の scripts/catchup.py が、報告のときだけ読む。対象の種類と引数で要否の決まる部品は、使う関数の中で import する
 （読む数の線は attention/import-lines.toml）。"""
@@ -10,9 +9,8 @@ import sys
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, Optional
 
-from kit import localgit
 import catchup_fetch
-from catchup_fetch import BranchRef, Item, NoTarget, RangeRef, Rev, Settled
+from catchup_fetch import Item
 
 if TYPE_CHECKING:
     import argparse
@@ -80,107 +78,32 @@ def report_to_file(a: argparse.Namespace) -> int:
     return code
 
 
-def report_rev(a: argparse.Namespace, rev: Rev, focus: set[Focus], keep: Keep) -> int:
-    """commit か commit の範囲の報告。"""
-    import catchup_local
-    if a.switch:
-        print(f"ブランチ: {'commit の範囲' if isinstance(rev, RangeRef) else 'commit '}には切り替える先がない（--switch は何もしない）")
-        print()
-    print(catchup_local.render_range(rev.range, frame=a.frame, full=a.full) if isinstance(rev, RangeRef)
-          else catchup_local.render_commit(rev.oid, frame=a.frame, full=a.full))
-    keep(lambda: _rev_page(rev))
-    # 地図は commit にも出る（上で出した）。指摘・CI だけが PR / issue の入力データ。語は人の語で
-    # （内部 key の threads / ci を出すと、スキルの文書のどの語にも結び付かない。実測）
-    rest = focus_words(focus - {"map"})
-    if rest:
-        print()
-        print(f"（{rest} の入力データは PR / issue のもの。commit にはない）")
-    return 0
-
-
-def _rev_page(rev: Rev) -> Page:
-    """commit か commit の範囲のページ。"""
-    import catchup_page
-    return catchup_page.page_range(rev.range) if isinstance(rev, RangeRef) else catchup_page.page_commit(rev.oid)
-
-
-def report_no_target(a: argparse.Namespace, focus: set[Focus], pre_lines: Sequence[str], keep: Keep) -> int:
+def report_no_target(a: argparse.Namespace, focus: set[Focus], keep: Keep) -> int:
     """PR も番号もない今のブランチの報告。GitHub には聞かず、ローカルのブランチだけ出す（gh も走らせない）。"""
-    if a.frame:
-        sys.exit("--frame は PR か commit でだけ使える（今のブランチに PR がない。ローカルの未コミットの 1 file は"
-                 " what-am-i-doing.py --frame path で）")
-    if pre_lines:
-        # ブランチ名で切り替えた先に PR も番号もない。切り替えたことは見出しに残す（「切り替えない」と言わない）
-        print("\n".join("  " + ln for ln in pre_lines))
-        print()
-    elif a.switch:
+    if a.switch:
         print("ブランチ: this では切り替えない（今のブランチのまま）")
         print()
     import catchup_local
     print(catchup_local.render_no_target())
-    keep(lambda: _local_page(pre_lines))
+    keep(_local_page)
     if focus:
         print()
         print(f"（{focus_words(focus)} の入力データは PR / issue のもの。今のブランチには PR がない）")
     return 0
 
 
-def _local_page(pre_lines: Sequence[str]) -> Page:
+def _local_page() -> Page:
     """今のブランチのページ。"""
     import catchup_page
-    return catchup_page.page_local(pre_lines=pre_lines)
+    return catchup_page.page_local()
 
 
 def report(a: argparse.Namespace, sink: Optional[Sink] = None) -> int:
-    """端末の報告を出す。sink を渡すと、HTML の入力データを組んで入れる（--frame では組まない）。"""
-    keep: Keep = sink.keep if sink and not a.frame else lambda _build: None
+    """端末の報告を出す。sink を渡すと、HTML の入力データを組んで入れる。"""
+    keep: Keep = sink.keep if sink else lambda _build: None
     word, focus = split_words(a.words)
-    target = catchup_fetch.resolve_target(word, a.repo)
-    pre_lines: list[str] = []  # ブランチ名で切り替えた・切り替えなかったの行（見出しに足す）
-    if isinstance(target, BranchRef):
-        pre_lines, settled = report_branch_name(a, target.name, keep)
-        if settled is None:
-            return 0
-        target = settled
+    target = catchup_fetch.resolve_target(word)
     if isinstance(target, Item):
         import catchup_item
-        return catchup_item.report_frame(a.frame, target) if a.frame else catchup_item.report_item(a, target, focus, pre_lines, keep)
-    if isinstance(target, NoTarget):
-        return report_no_target(a, focus, pre_lines, keep)
-    return report_rev(a, target, focus, keep)
-
-
-def report_branch_name(a: argparse.Namespace, branch: localgit.Branch, keep: Keep) -> tuple[list[str], Optional[Settled]]:
-    """ブランチ名で呼ばれたとき。原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。
-    切り替えられなければ、そのブランチの PR が有れば PR として（ローカルのセクションはなし）、なければブランチの tip の commit として
-    出す。戻り値は (見出しに足す行, 解いた対象)。tip の commit として出し終えたら、解いた物は None。"""
-    pre_lines, on = ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False
-    if a.switch:
-        import catchup_switch
-        pre_lines, on = catchup_switch.switch_to_branch(branch)
-    if on:
-        return pre_lines, catchup_fetch.resolve_this(a.repo)
-    url = catchup_fetch.gh_try("pr", "view", branch, "--json", "url", "-q", ".url") or ""
-    item = catchup_fetch.item_of(url.strip())
-    if item:
-        return pre_lines, item
-    print("\n".join("  " + ln for ln in pre_lines))
-    print()
-    # origin にだけあるブランチは、短い名前では rev-parse が解けない（refs/remotes/origin/ を付けて引く）
-    oid = localgit.commit_oid(branch) or localgit.commit_oid(f"refs/remotes/origin/{branch}")
-    if not oid:
-        sys.exit(f"ブランチ {branch} の tip の commit が引けない（ローカルにも origin/{branch} にもない）")
-    import catchup_local
-    print(catchup_local.render_commit(oid, frame=a.frame, full=a.full))
-    keep(lambda: _tip_page(oid, pre_lines))
-    print()
-    print(f"（切り替えていないので、ブランチ {branch} の tip の commit として出した。ブランチ全体の差は切り替えてから this で）")
-    return pre_lines, None
-
-
-def _tip_page(oid: localgit.Oid, pre_lines: Sequence[str]) -> Page:
-    """ブランチの tip の commit のページ。切り替えなかった訳の行をローカルのセクションに残す。"""
-    import catchup_page
-    page = catchup_page.page_commit(oid)
-    page["local"] = "\n".join(ln.strip() for ln in pre_lines)
-    return page
+        return catchup_item.report_item(a, target, focus, keep)
+    return report_no_target(a, focus, keep)

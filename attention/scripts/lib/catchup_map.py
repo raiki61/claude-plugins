@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import NamedTuple, Optional
 
 import changeframe
@@ -26,7 +26,7 @@ Siblings = Sequence[tuple[str, Optional[list[str]]]]  # (フォルダ, 追跡し
 # PR なら作者を問わず出す。戻るとき「何の PR か」も失われている——自分の PR でも（理由は冒頭の
 # 〈末尾の入力データ〉）。それでも行の要約は出さない（思い出す助けにならず、AI が要約すると実物と違う
 # 言葉になる）。出すのは置き場所・骨組み・配線の入力データで、判断はしない。AI はここから選んで並べ、散文
-# だけ自分で書く。部品は scripts/lib/ の changemap・changeframe・filetree など（/what-am-i-doing と共用。置き場は attention/docs/code-layout.md）。
+# だけ自分で書く。部品は scripts/lib/ の changemap・changeframe・filetree など（置き場は attention/docs/code-layout.md）。
 #
 # 出すもの:
 #   - 変更ファイルの一覧（種別と ±行数）と、直近マージの規模の目安
@@ -94,7 +94,7 @@ def render_map(node: PullRequest, repo: Repo) -> str:
 
     # diff はローカルに base と head があれば git（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）、なければ gh pr diff（文脈 3 行）。
     # 先頭・骨組み・名前の言及は + の行しか見ないので、文脈の広さで変わらない
-    diff = pr_function_diff(repo, node.ends, lambda: catchup_fetch.gh_pr_diff(repo, node.number))
+    diff = pr_function_diff(repo, node)
     if diff is None:
         w("  中身: 出せない（diff が取れない。gh pr diff が失敗した）")
         return "\n".join(out)
@@ -165,12 +165,12 @@ def _new_file_lines(out: list[str], new: Sequence[str], hunks: Mapping[str, list
 
 
 def _changed_file_lines(out: list[str], mod: Sequence[ChangedFile], diff: PrDiff, renames: Mapping[str, str]) -> None:
-    """既存ファイルの変更の枠。合計の上限を超えた file は --frame で出す案内だけにする。"""
+    """既存ファイルの変更の枠。合計の上限を超えた file は、続きを出すコマンドの案内だけにする。"""
     w = out.append
     if mod:
         frames = changeframe.framed_diff(diff.text)
         total = 0
-        w("  既存ファイルの変更（" + changeframe.FRAME_NOTE + changeframe.FRAME_CAP_NOTE + "。" + changeframe.JUMP_NOTE
+        w("  既存ファイルの変更（" + changeframe.FRAME_NOTE + changeframe.cap_note(diff.rest) + "。" + changeframe.JUMP_NOTE
           + (f"。{diff.note}" if diff.note else "") + "）:")
         for f in mod:
             old = renames.get(f.path)
@@ -182,36 +182,41 @@ def _changed_file_lines(out: list[str], mod: Sequence[ChangedFile], diff: PrDiff
                 w("    （改名のみ。中身の変更なし）" if old and not (f.additions or f.deletions)
                   else "    （中身が diff にない。バイナリか空）")
                 continue
-            rows = changeframe.frame_lines(f.path, info)
-            # 合計の上限（/what-am-i-doing と同じ）。地図だけ青天井だと、散文の多い PR で報告が
+            rows = changeframe.frame_lines(f.path, info, diff.rest)
+            # 合計の上限（今のブランチの報告と同じ）。地図だけ青天井だと、散文の多い PR で報告が
             # 入力データに埋もれる。先頭の file はそれ 1 本で超えても出す
             if total and total + len(rows) > changeframe.FRAME_TOTAL_CAP:
-                w(f"    （合計の上限 {changeframe.FRAME_TOTAL_CAP} 行。--frame {f.path} で出る）")
+                w(f"    （合計の上限 {changeframe.FRAME_TOTAL_CAP} 行。{diff.rest(f.path)} で出る）")
                 continue
             out.extend(rows)
             total += len(rows)
 
 
 class PrDiff(NamedTuple):
-    """PR の diff の本文と、見出しに添える断り（関数まるごとなら ""）。"""
+    """PR の diff の本文と、見出しに添える断り（関数まるごとなら ""）と、上限で切れた続きを出すコマンド。"""
 
     text: str
     note: str
+    rest: changeframe.Rest
 
 
-def pr_function_diff(repo: Repo, ends: catchup_node.Ends, get_text: Callable[[], Optional[str]]) -> Optional[PrDiff]:
+def pr_function_diff(repo: Repo, node: PullRequest) -> Optional[PrDiff]:
     """PR の diff をコードブロックの文脈で（コードは関数まるごと、散文は 3 行）。ローカルがこのリポジトリの checkout で
-    base と head の commit を持っていれば changemap.frame_diff(base...head)。なければ get_text()
-    （gh pr diff。文脈 3 行）をそのまま使い、断りに理由を書く。どちらも取れなければ None。"""
+    base と head の commit を持っていれば changemap.frame_diff(base...head)。なければ gh pr diff（文脈 3 行）を
+    そのまま使い、断りに理由を書く。どちらも取れなければ None。"""
     top = catchup_fetch.local_checkout(repo)
     if not top:
-        return _narrow(get_text(), "ローカルがこのリポジトリの checkout ではない")
-    if not catchup_fetch.local_range(repo, *ends):
-        return _narrow(get_text(), "ローカルに base と head の commit がない。fetch すれば関数まるごとになる")
-    wide = changemap.frame_diff(cwd=top, rev=f"{ends.base}...{ends.head}")
-    return PrDiff(wide, "") if wide is not None else _narrow(get_text(), "ローカルの git diff が失敗した")
+        return _narrow(repo, node.number, "ローカルがこのリポジトリの checkout ではない")
+    if not catchup_fetch.local_range(repo, *node.ends):
+        return _narrow(repo, node.number, "ローカルに base と head の commit がない。fetch すれば関数まるごとになる")
+    span = f"{node.ends.base}...{node.ends.head}"
+    wide = changemap.frame_diff(cwd=top, rev=span)
+    if wide is None:
+        return _narrow(repo, node.number, "ローカルの git diff が失敗した")
+    return PrDiff(wide, "", changemap.by_git(span))
 
 
-def _narrow(text: Optional[str], why: str) -> Optional[PrDiff]:
-    """文脈 3 行の diff（取れなければ None）と、関数まるごとにできなかった訳。"""
-    return None if text is None else PrDiff(text, f"文脈は 3 行——{why}")
+def _narrow(repo: Repo, num: int, why: str) -> Optional[PrDiff]:
+    """文脈 3 行の diff（取れなければ None）と、関数まるごとにできなかった訳。gh pr diff は file で絞れない。"""
+    text = catchup_fetch.gh_pr_diff(repo, num)
+    return None if text is None else PrDiff(text, f"文脈は 3 行——{why}", lambda _path: f"gh pr diff {num} -R {repo.slug}")

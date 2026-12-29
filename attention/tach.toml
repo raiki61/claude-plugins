@@ -13,9 +13,6 @@
 #   （Tach 0.35.3 の src/filesystem.rs の file_to_module_path は、ファイルを含む最初のルートで名前を決め、
 #   src/resolvers/source_root.rs はルートを HashSet に集めるので並びが決まらない）。
 # - 入口は誰からも import されない一番上の層（名前にハイフンが在るか、`python3 <入口>` で打つ物）なので、外しても守る向きは減らない。
-# lib/vendor/ はほかの場所からの写し（印の行 `shared-copy: <正本の path>` を持つ。置き場と読み方の決まりはリポジトリの
-# docs/standards/shared-libraries.md の決まり 5・7）。中身は scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
-# vendor/__init__.py は空で、vendor をほかの置き場の vendor と混ざらない普通のパッケージにする。
 
 source_roots = ["scripts/lib"]
 forbid_circular_dependencies = true
@@ -51,12 +48,6 @@ path = "kit.gitremote"
 depends_on = ["kit.extcmd", "kit.localgit"]
 
 # 下の層: ほかの部品を import しない（ghtext だけは ghnode の型を読む）。
-# 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。what_am_i_doing が
-# `from vendor import claude_auth` で読む）。
-[[modules]]
-path = "vendor.claude_auth"
-depends_on = []
-
 [[modules]]
 path = "filelang"
 depends_on = []
@@ -87,10 +78,6 @@ depends_on = []
 path = "stance"
 depends_on = []
 
-[[modules]]
-path = "transcript"
-depends_on = []
-
 # 人の事実と PR のターンの判定（/catchup・/whose-turn が共用）。
 [[modules]]
 path = "people"
@@ -104,7 +91,7 @@ depends_on = ["ghnode", "ghtext", "people"]
 path = "ghpage"
 depends_on = ["ghcli", "ghnode"]
 
-# 変更の地図の部品（/catchup・/what-am-i-doing が共用。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
+# 変更の地図の部品（/catchup が使う。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
 # 下から: 拡張子の表（filelang）→ 物差し・diff の本文の読み・ローカルの git・remote URL は kit →
 # 新しいファイルの頭と骨組み（fileoutline）・木（filetree）・枠（changeframe）→ ローカルの git の答えで繋ぐ changemap。
 [[modules]]
@@ -205,7 +192,7 @@ depends_on = ["catchup_fetch", "catchup_node", "filetree", "ghnode", "kit.extcmd
 
 [[modules]]
 path = "catchup_local"
-depends_on = ["catchup_body", "catchup_map", "changeframe", "changemap", "filelang", "kit.extcmd", "kit.localgit"]
+depends_on = ["catchup_map", "changemap", "kit.extcmd", "kit.localgit"]
 
 [[modules]]
 path = "catchup_text"
@@ -225,12 +212,12 @@ depends_on = ["catchup_body", "catchup_code", "catchup_diff", "catchup_events", 
 path = "catchup_item"
 depends_on = ["catchup_body", "catchup_code", "catchup_events", "catchup_fetch", "catchup_judge", "catchup_local", "catchup_map",
               "catchup_node", "catchup_page", "catchup_pagetypes", "catchup_since", "catchup_switch", "catchup_text",
-              "catchup_threads", "changeframe", "changemap", "filelang", "ghcli", "kit.localgit"]
+              "catchup_threads", "changemap", "ghcli", "kit.localgit"]
 
 [[modules]]
 path = "catchup_report"
-depends_on = ["catchup_fetch", "catchup_html", "catchup_item", "catchup_local", "catchup_page", "catchup_pagetypes", "catchup_switch",
-              "kit.localgit", "outfile"]
+depends_on = ["catchup_fetch", "catchup_html", "catchup_item", "catchup_local", "catchup_page", "catchup_pagetypes",
+              "outfile"]
 
 [[modules]]
 path = "catchup_render"
@@ -274,17 +261,6 @@ depends_on = ["ghnode", "ghtext", "people", "whose_turn_facts", "whose_turn_open
 path = "whose_turn_cli"
 depends_on = ["ghcli", "ghnode", "ghpage", "outfile", "turn", "whose_turn_open", "whose_turn_posts", "whose_turn_report",
               "whose_turn_scan"]
-
-# /what-am-i-doing の本体（入口の scripts/what-am-i-doing.py は起動だけ）。
-[[modules]]
-path = "what_am_i_doing"
-depends_on = ["changeframe", "changemap", "filelang", "ghtext", "kit.extcmd", "kit.localgit", "outfile", "stance", "transcript",
-              "vendor.claude_auth"]
-
-# 端末の絵の検査の本体（入口の scripts/figure-check.py は起動だけ）。
-[[modules]]
-path = "figure_check"
-depends_on = ["kit.eawidth"]
 
 # attention-open（bin/）の本体（入口の scripts/open-file.py は起動だけ）。
 [[modules]]

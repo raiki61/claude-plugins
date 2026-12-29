@@ -1,19 +1,18 @@
 """catchup の試験の本体の部品: 前回から後の取得・飛び先・範囲・commit と、入口の配線。"""
 from __future__ import annotations
 
-import argparse
 import contextlib
 import dataclasses
 import io
 import json
 import shutil
 import subprocess
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Optional, Union
 from unittest import mock
 
 from catchup_case_fixtures import (
-    anchored, blank_page, case, comment, commit, ME, pr, raw_pr, render, since_mine, T1, T2, T3, T4, thread, verdict,
+    anchored, case, comment, commit, ME, pr, raw_pr, render, since_mine, T1, T2, T3, T4, thread, verdict,
 )
 from gh_answers import conn, Review, user
 import catchup
@@ -22,17 +21,14 @@ import catchup_fetch
 import catchup_local
 import catchup_map
 import catchup_node
-import catchup_page
-import catchup_report
 import catchup_since
-import catchup_switch
 import catchup_threads
 import changeframe
 import changemap
 from ghnode import Repo
 from kit import extcmd, localgit
 from kit.localgit import Branch, Oid
-from typed_fakes import refuse, swap
+from typed_fakes import swap
 
 
 _LEGACY_MISSING = {"errors": [{"message": "Field 'assignedActors' doesn't exist on type 'PullRequest'", "extensions": {
@@ -281,7 +277,8 @@ def _map_jumps() -> str:
         {"path": "docs/guide.md", "changeType": "MODIFIED", "additions": 1, "deletions": 0},
         {"path": "src/n.py", "changeType": "ADDED", "additions": 2, "deletions": 0},
         {"path": "gone.py", "changeType": "DELETED", "additions": 0, "deletions": 2}]))
-    with (swap(catchup_map, catchup_map.pr_function_diff)(lambda repo, ends, get_text: catchup_map.PrDiff(_MAP_DIFF, "")),
+    with (swap(catchup_map, catchup_map.pr_function_diff)(
+            lambda repo, node: catchup_map.PrDiff(_MAP_DIFF, "", lambda path: f"show {path}")),
           swap(catchup_map, catchup_map.sibling_dirs)(lambda repo, paths: None),
           swap(catchup_map, catchup_map.merged_size_context)(lambda repo: None)):
         out = catchup_map.render_map(node, Repo("o", "r"))
@@ -305,9 +302,7 @@ class _FramesAsked:
 
     paths: list[str]
     rev: str
-    cmd: str
-    new_from_file: bool
-    jump: str
+    rest: str  # src/a.py の続きを出すコマンド
 
 
 class _Frames:
@@ -317,9 +312,9 @@ class _Frames:
         self._lines = list(lines)
         self.asked: list[_FramesAsked] = []
 
-    def __call__(self, cwd: extcmd.Where, paths: Sequence[str], rev: str = "HEAD", frame_cmd: str = "--frame",
+    def __call__(self, cwd: extcmd.Where, paths: Sequence[str], rest: changeframe.Rest, rev: str = "HEAD",
                  new_from_file: bool = True, jump_note: str = changeframe.JUMP_NOTE) -> list[str]:
-        self.asked.append(_FramesAsked(list(paths), rev, frame_cmd, new_from_file, jump_note))
+        self.asked.append(_FramesAsked(list(paths), rev, rest("src/a.py")))
         return self._lines
 
 
@@ -331,7 +326,7 @@ def _local_section(tree: Optional[changemap.ChangeTree], why: str, derived: Opti
 @case("no-target")
 def _no_target() -> str:
     """PR も番号も無いブランチ（main 等）でも止まらず、ローカルのブランチだけを出す。GitHub には聞かない
-    （gh を呼んだら落ちるスタブで確かめる）。--frame と焦点の語はその旨を書く。"""
+    （gh を呼んだら落ちるスタブで確かめる）。続きは git diff で出す。"""
     frames = _Frames("  変更の中身（…）:", "    === src/a.py", "    ジャンプ先 src/a.py:1", "    | def f():")
     # 既定ブランチより先の差は実物の git で見るので、このリポジトリの push 状態で結果が変わる。
     # この検査が見るのは中身の出し方なので、先の差は固定の行にする（並びを見る）
@@ -343,19 +338,19 @@ def _no_target() -> str:
           swap(changemap, changemap.working_tree)(
               lambda cwd=None: changemap.ChangeTree(["src/a.py"], [" work/", "~  src/a.py  +1"])),
           swap(changemap, changemap.frames_section)(frames)):
-        target = catchup_fetch.resolve_target("this", None)
+        target = catchup_fetch.resolve_target("this")
         out = catchup_local.render_no_target()
     want = {
         "resolved": target == catchup_fetch.NoTarget(),
         "head": out.startswith("# 今のブランチ main（PR も、名前の番号もない）"),
         "says_github_untouched": "GitHub 側は見ていない——この呼び方で出るのはローカルの git だけ" in out,
         "local": "## ローカルのブランチ main（this で呼んだので出す）" in out,
-        "unseen": "番号か URL を渡せば出る" in out and "what-am-i-doing.py で出る" in out,
+        "unseen": "番号か URL を渡せば出る" in out,
         "frames": "    ジャンプ先 src/a.py:1\n    | def f():" in out,   # 木だけでなく中身も出す
-        "frame_cmd": [(a.paths, a.cmd) for a in frames.asked] == [(["src/a.py"], "what-am-i-doing.py --frame")],
+        "rest": [(a.paths, a.rev, a.rest) for a in frames.asked] == [(["src/a.py"], "HEAD", "git diff -W HEAD -- ':/src/a.py'")],
         # 先の差のセクションは見ていないものの一覧の前（前は一覧の途中に割り込み、最後の 1 行が離れていた）
         "ahead_before_unseen": out.index("  AHEAD") < out.index("見ていないもの:")
-        and out.endswith("  - 他のブランチ・他の worktree の状態\n  - このセッションで何をしたか（what-am-i-doing.py で出る）"),
+        and out.endswith("  - 他のブランチ・他の worktree の状態"),
     }
     return verdict("NO_TARGET", want, out)
 
@@ -371,156 +366,46 @@ def _git_failed() -> str:
           swap(changemap, changemap.working_tree)(lambda cwd=None: None),
           swap(localgit, localgit.default_branch_ref)(lambda cwd=None: "origin/main"),
           swap(localgit, localgit.git)(git)):
-        rng = catchup_local.render_range(localgit.Range("aaaaaaa1..bbbbbbb2"))
         ahead = catchup_local.ahead_of_default()
         local = catchup_local.render_local(changemap.working_tree(), "確かめ")
     want = {
-        "range": "分からない ファイル" in rng and "変更の地図: 出せない" in rng and "変更なし" not in rng,
         "ahead": "読めない（git diff が失敗した）" in "\n".join(ahead) and "変更なし" not in "\n".join(ahead),
         "local": "未コミットの変更: 読めなかった" in local and "未コミットの変更なし" not in local,
     }
-    return verdict("GIT_FAILED", want, rng + "\n".join(ahead) + local)
+    return verdict("GIT_FAILED", want, "\n".join(ahead) + local)
 
 
-@case("range-dotted")
-def _range_dotted() -> str:
-    """範囲の両端は . を含んでよい（v1.2.0..v1.3.0 のタグ・release/1.2...HEAD）。前は両端に . があると範囲と読まず、
-    「タグ・ブランチ名は通る」と言いながら止まった。"""
-    oids = {"v1.2.0": Oid("a" * 40), "v1.3.0": Oid("b" * 40), "release/1.2": Oid("c" * 40), "HEAD": Oid("d" * 40)}
-    with (swap(localgit, localgit.commit_oid)(lambda token, cwd=None: oids.get(token)),
-          swap(localgit, localgit.git)(lambda *args, cwd=None: "e" * 40 + "\n" if args[0] == "merge-base" else None)):
-        got = {t: catchup_fetch.resolve_range(t) for t in ("v1.2.0..v1.3.0", "release/1.2...HEAD", "v1.2.0..nope")}
+@case("diff-rest")
+def _diff_rest() -> str:
+    """上限で切れた続きを出すコマンド。ローカルに commit が在れば git diff をその file だけに、なければ gh pr diff（file で絞れない）を案内する。"""
+    node = pr(number=7)
+    repo = Repo("o", "r")
+    got = []
+    for has in (True, False):
+        top = localgit.Top("/x")
+        with (swap(catchup_fetch, catchup_fetch.local_checkout)(lambda repo: top),
+              swap(catchup_fetch, catchup_fetch.local_range)(lambda repo, *oids, has=has: top if has else None),
+              swap(catchup_fetch, catchup_fetch.gh_pr_diff)(lambda repo, num: "narrow"),
+              swap(changemap, changemap.frame_diff)(lambda cwd=None, rev="HEAD": "wide")):
+            diff = catchup_map.pr_function_diff(repo, node)
+        got.append((diff.text, diff.rest("a b.py"), bool(diff.note)) if diff else None)
     want = {
-        "tags": got["v1.2.0..v1.3.0"] == f"{'a' * 40}..{'b' * 40}",
-        "three_dots": got["release/1.2...HEAD"] == f"{'e' * 40}..{'d' * 40}",
-        "unknown_end": got["v1.2.0..nope"] is None,
+        "local": got[0] == ("wide", f"git diff -W {node.ends.base}...{node.ends.head} -- ':/a b.py'", False),
+        "gh": got[1] == ("narrow", "gh pr diff 7 -R o/r", True),
     }
-    return verdict("RANGE_DOTTED", want, str(got))
+    return verdict("DIFF_REST", want, str(got))
 
 
-@contextlib.contextmanager
-def _frame_of_a() -> Iterator[None]:
-    """1 file の枠の部品を、src/a.py の 1 行だけの枠に替える。"""
-    framed = {"src/a.py": changeframe.Framed(new=False, blocks=[["def f():"]], gaps=[], starts=[1])}
-
-    def lines(path: str, info: changeframe.Framed, cap: Optional[int] = None, indent: str = "    ",
-              frame_cmd: str = "--frame") -> list[str]:
-        return ["    | def f():"]
-
-    with (swap(changemap, changemap.frame_diff)(lambda cwd=None, rev="HEAD", paths=(): "diff"),
-          swap(changeframe, changeframe.framed_diff)(lambda text: framed),
-          swap(changeframe, changeframe.frame_lines)(lines)):
-        yield
-
-
-@contextlib.contextmanager
-def _range_fakes(frames: _Frames) -> Iterator[None]:
-    """範囲の試験のために、gh・git・木・枠の部品を差し替える。"""
-    oids = {"aaa": Oid("aaaaaaa1"), "bbb": Oid("bbbbbbb2"), "HEAD": Oid("bbbbbbb2"), "aaa^": Oid("0000000a")}
-    tree = changemap.ChangeTree(["src/a.py", "docs/x.md"], [" work/", "~  src/a.py  +1", "~  docs/x.md  +2"])
-
-    def git(*args: str, cwd: extcmd.Where = None) -> str:
-        if args[0] == "log":
-            return "bbbbbbb\t2026-09-06\traiki61\t新しい方\naaaaaaa\t2026-09-05\traiki61\t古い方\n"
-        return "mmmmmmm3\n" if args[0] == "merge-base" else ""
-
-    with (swap(catchup_fetch, catchup_fetch.gh_try)(lambda *args: refuse("gh")),
-          swap(localgit, localgit.branch_exists)(lambda token, cwd=None: False),
-          swap(localgit, localgit.commit_oid)(lambda token, cwd=None: oids.get(token)),
-          swap(changemap, changemap.commit_tree)(lambda rev, cwd=None: tree),
-          swap(localgit, localgit.git)(git),
-          swap(changemap, changemap.frames_section)(frames),
-          _frame_of_a()):
-        yield
-
-
-@case("range")
-def _range() -> str:
-    """commit の範囲 A..B（A...B は merge-base から）を渡すと、1 commit と同じ形で範囲の差を出す——commit の
-    一覧（古い順）・木・変更の中身（枠と飛び先は B の版）。--frame はその 1 file を上限なしで。"""
-    frames = _Frames("  変更の中身（…）:", "    === src/a.py （言語名 python）", "    ジャンプ先 src/a.py:1", "    | def f():")
-    with _range_fakes(frames):
-        target = catchup_fetch.resolve_target("aaa..bbb", None)
-        caret = catchup_fetch.resolve_target("aaa^..HEAD", None)
-        three = catchup_fetch.resolve_target("aaa...bbb", None)
-        try:
-            catchup_fetch.resolve_target("aaa..nope", None)
-            refused = ""
-        except SystemExit as e:
-            refused = str(e)
-        out = catchup_local.render_range(localgit.Range("aaaaaaa1..bbbbbbb2"))
-        one = catchup_local.render_range(localgit.Range("aaaaaaa1..bbbbbbb2"), frame="src/a.py")
-    asked, = frames.asked
+@case("func-span")
+def _func_span() -> str:
+    """指摘の行を含む関数の範囲。境目が無い file と平らな file は前後の窓、長すぎる関数は境目として扱わない。"""
     want = {
-        "resolved": target == catchup_fetch.RangeRef(localgit.Range("aaaaaaa1..bbbbbbb2")),
-        "caret": caret == catchup_fetch.RangeRef(localgit.Range("0000000a..bbbbbbb2")),
-        "merge_base": three == catchup_fetch.RangeRef(localgit.Range("mmmmmmm3..bbbbbbb2")),
-        "refused": "両端がローカルの commit に解けない" in refused,
-        "head": out.startswith("# aaaaaaa..bbbbbbb commit 2 件（aaaaaaa → bbbbbbb。aaaaaaa は範囲の外）\n  2 ファイル · 差は aaaaaaa の版と bbbbbbb の版の間"),
-        "no_github": "GitHub 側は見ていない" in out,
-        "commits_oldest_first": out.index("| aaaaaaa  2026-09-05  raiki61  古い方") < out.index("| bbbbbbb  2026-09-06  raiki61  新しい方"),
-        "tree": "~  docs/x.md  +2" in out,
-        "frames": "    ジャンプ先 src/a.py:1" in out,
-        "range_and_cmd": (asked.rev, asked.cmd, asked.new_from_file)
-        == ("aaaaaaa1..bbbbbbb2", "catchup.py aaaaaaa..bbbbbbb --frame", False)
-        and "commit bbbbbbb の版の行番号（git show bbbbbbb:path で開く）" in asked.jump,
-        "frame_one": one.startswith("    === src/a.py （") and "| def f():" in one and "）（言語名 python）\n" in one
-                     and "commit bbbbbbb の版" in one,
-        "unseen": "範囲の外の commit（aaaaaaa より前と bbbbbbb より後）" in out,
+        "function": catchup_threads.func_span(["def f():"] + ["    x"] * 14 + ["def g():"], 5) == (1, 15, True),
+        "no_boundary": catchup_threads.func_span(["    a", "    b", "    c"], 2) == (1, 3, False),
+        "flat": catchup_threads.func_span([f"k{i}: v" for i in range(30)], 15) == (10, 20, False),
+        "too_long": catchup_threads.func_span(["x"] + ["    y"] * 300, 150)[2] is False,
     }
-    return verdict("RANGE", want, out)
-
-
-@contextlib.contextmanager
-def _commit_fakes(frames: _Frames) -> Iterator[None]:
-    """commit の試験のために、gh・git・木・枠の部品を差し替える。"""
-    shown = "2971ea2\nraiki61\n2026-09-06\nタイトルです\n本文 1 行目\n"
-    with (swap(catchup_fetch, catchup_fetch.gh_try)(lambda *args: refuse("gh")),
-          swap(localgit, localgit.branch_exists)(lambda token, cwd=None: token == "feat/x"),
-          swap(localgit, localgit.commit_oid)(
-              lambda token, cwd=None: Oid("2971ea2f") if token in ("2971ea2", "HEAD~2", "1234567") else None),
-          swap(localgit, localgit.commit_range)(lambda oid, cwd=None: localgit.Range(f"parent..{oid}")),
-          swap(changemap, changemap.commit_tree)(
-              lambda rev, cwd=None: changemap.ChangeTree(["src/a.py"], [" work/", "~  src/a.py  +1"])),
-          swap(localgit, localgit.git)(lambda *args, cwd=None: shown),
-          swap(changemap, changemap.frames_section)(frames),
-          _frame_of_a()):
-        yield
-
-
-@case("commit")
-def _commit() -> str:
-    """commit（sha・HEAD~2・タグ・ブランチ名）を渡すと、GitHub に聞かずにその commit を出す——題と
-    本文・変更ファイルの木・変更の中身（枠と飛び先）。--frame はその 1 file を上限なしで。"""
-    frames = _Frames("  変更の中身（…）:", "    === src/a.py", "    ジャンプ先 src/a.py:1", "    | def f():")
-    with _commit_fakes(frames):
-        target = catchup_fetch.resolve_target("2971ea2", None)
-        digits = catchup_fetch.resolve_target("1234567", None)   # 数字だけでも 7 桁以上で commit に解ければ commit
-        branch = catchup_fetch.resolve_target("feat/x", None)     # ブランチの名前は commit より先に「移る」対象
-        out = catchup_local.render_commit(Oid("2971ea2f"))
-        one = catchup_local.render_commit(Oid("2971ea2f"), frame="src/a.py")
-    asked, = frames.asked
-    want = {
-        "resolved": target == catchup_fetch.CommitRef(Oid("2971ea2f")),
-        "digits_sha": digits == catchup_fetch.CommitRef(Oid("2971ea2f")),
-        "branch_name": branch == catchup_fetch.BranchRef(Branch("feat/x")),
-        "func_span": catchup_threads.func_span(["def f():"] + ["    x"] * 14 + ["def g():"], 5) == (1, 15, True)
-        and catchup_threads.func_span(["    a", "    b", "    c"], 2) == (1, 3, False)     # 境目が無い
-        and catchup_threads.func_span([f"k{i}: v" for i in range(30)], 15) == (10, 20, False)  # 平らな file は窓
-        and catchup_threads.func_span(["x"] + ["    y"] * 300, 150)[2] is False,             # 長すぎる
-        "head": out.startswith("# 2971ea2 タイトルです\n  raiki61 · 2026-09-06 · 1 ファイル"),
-        "no_github": "GitHub 側は見ていない——ローカルの git の commit として出す" in out,
-        "body": "  | 本文 1 行目" in out,
-        "tree": "~  src/a.py  +1" in out,
-        "frames": "    ジャンプ先 src/a.py:1" in out,
-        "range_and_cmd": (asked.rev, asked.cmd, asked.new_from_file) == ("parent..2971ea2f", "catchup.py 2971ea2 --frame", False)
-        and "commit 2971ea2 の版の行番号（git show 2971ea2:path で開く）" in asked.jump,
-        "frame_jump": "commit 2971ea2 の版の行番号" in one and "head（ローカル）" not in one,
-        "unseen": "範囲は親との差 1 つだけ" in out,
-        "frame_one": one.startswith("    === src/a.py （") and "| def f():" in one
-                     and "変更の地図" not in one and "）（言語名 python）\n" in one,
-    }
-    return verdict("COMMIT", want, out)
+    return verdict("FUNC_SPAN", want, "")
 
 
 Ran = tuple[Optional[int], str]  # 終わりの値（訳を言って止まれば None）と、出力か訳
@@ -529,9 +414,7 @@ Ran = tuple[Optional[int], str]  # 終わりの値（訳を言って止まれば
 def _run_main(target: catchup_fetch.Target, *argv: str) -> Ran:
     """番号の無いときの行き先を target に固定し、描く関数を印の字に替えて、main() を 1 回回す。"""
     buf = io.StringIO()
-    with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token, repo_opt: target),
-          swap(catchup_local, catchup_local.render_commit)(
-              lambda oid, cwd=None, frame=None, full=False: f"COMMIT full={full} frame={frame}"),
+    with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token: target),
           swap(catchup_local, catchup_local.render_no_target)(lambda cwd=None: "NONE"),
           contextlib.redirect_stdout(buf)):
         try:
@@ -542,83 +425,13 @@ def _run_main(target: catchup_fetch.Target, *argv: str) -> Ran:
 
 @case("main-wiring")
 def _main_wiring() -> str:
-    """main() の受け口の配線。commit・PR も番号も無いブランチ（none）で、焦点の断りは人の語（指摘・地図・CI）で
-    出て内部 key（threads / map / ci）は出ない、commit の 地図 は出ているので断らない、none の --frame は
-    PR か commit に案内して止まる、commit の --switch は移る先が無いと言う。描く関数は差し替えて、配線だけ見る。"""
-    commit, none = catchup_fetch.CommitRef(Oid("oid")), catchup_fetch.NoTarget()
-    got = {"commit_focus": _run_main(commit, "HEAD", "指摘", "CI"), "commit_map": _run_main(commit, "HEAD", "地図"),
-           "commit_switch": _run_main(commit, "HEAD", "--switch", "--full"), "none_map": _run_main(none, "this", "地図"),
-           "none_frame": _run_main(none, "this", "--frame", "x.py"), "none_switch": _run_main(none, "this", "--switch")}
-    rc = {name: code for name, (code, _) in got.items()}
-    out = {name: text for name, (_, text) in got.items()}
+    """main() の受け口の配線。PR も番号も無いブランチ（NoTarget）で、焦点の断りは人の語（指摘・地図・CI）で出て内部 key
+    （threads / map / ci）は出ない、--switch は「this では切り替えない」と言う。描く関数は差し替えて、配線だけ見る。"""
+    none = catchup_fetch.NoTarget()
+    got = {"map": _run_main(none, "this", "地図"), "switch": _run_main(none, "this", "--switch")}
     want = {
-        "commit_note_in_ja": rc["commit_focus"] == 0 and "threads" not in out["commit_focus"] and "COMMIT" in out["commit_focus"]
-                             and "（指摘・CI の入力データは PR / issue のもの。commit にはない）" in out["commit_focus"],
-        "commit_map_no_note": rc["commit_map"] == 0 and "入力データは PR / issue のもの" not in out["commit_map"],
-        "commit_switch_full": rc["commit_switch"] == 0 and "切り替える先がない" in out["commit_switch"]
-                              and "full=True" in out["commit_switch"],
-        "none_note_in_ja": rc["none_map"] == 0 and "map" not in out["none_map"] and "NONE" in out["none_map"]
-                           and "（地図 の入力データは PR / issue のもの。今のブランチには PR がない）" in out["none_map"],
-        "none_frame_stops": rc["none_frame"] is None and "PR か commit" in out["none_frame"]
-                            and "what-am-i-doing.py --frame" in out["none_frame"],
-        "none_switch_note": rc["none_switch"] == 0
-                            and "ブランチ: this では切り替えない（今のブランチのまま）" in out["none_switch"],
+        "note_in_ja": got["map"][0] == 0 and "map" not in got["map"][1] and "NONE" in got["map"][1]
+                      and "（地図 の入力データは PR / issue のもの。今のブランチには PR がない）" in got["map"][1],
+        "switch_note": got["switch"][0] == 0 and "ブランチ: this では切り替えない（今のブランチのまま）" in got["switch"][1],
     }
-    return verdict("WIRING", want, out["commit_focus"] + out["none_map"] + out["none_frame"])
-
-
-@contextlib.contextmanager
-def _branch_fakes(moved: bool, oids: Mapping[str, Oid]) -> Iterator[None]:
-    """report() の配線の試験のために、取得・切り替え・描く関数を差し替える。moved はブランチを切り替えられたか、oids は git が
-    引ける commit。"""
-    switched = (["ブランチ feat-x: main から切り替えた"], True) if moved \
-        else (["ブランチ feat-x: 未コミットの変更 1 件があるので切り替えない（ローカルは main のまま）"], False)
-
-    def local(tree: Optional[changemap.ChangeTree], why: str, derived: Optional[int] = None, pr_head: Optional[Oid] = None,
-              cwd: extcmd.Where = None, derived_kind: str = "issue") -> str:
-        return "LOCAL"
-
-    with (swap(catchup_fetch, catchup_fetch.resolve_target)(lambda token, repo_opt: catchup_fetch.BranchRef(Branch("feat-x"))),
-          swap(catchup_fetch, catchup_fetch.resolve_this)(lambda repo_opt: catchup_fetch.NoTarget()),
-          swap(catchup_switch, catchup_switch.switch_to_branch)(lambda name, cwd=None: switched),
-          swap(catchup_fetch, catchup_fetch.gh_try)(lambda *args: ""),
-          swap(localgit, localgit.commit_oid)(lambda token, cwd=None: oids.get(token)),
-          swap(localgit, localgit.current_branch)(lambda cwd=None: Branch("feat-x")),
-          swap(catchup_local, catchup_local.render_commit)(lambda oid, cwd=None, frame=None, full=False: f"COMMIT {oid}"),
-          swap(catchup_page, catchup_page.page_commit)(lambda oid, cwd=None: blank_page()),
-          swap(catchup_local, catchup_local.render_no_target)(lambda cwd=None: "NONE"),
-          swap(catchup_local, catchup_local.render_local)(local),
-          swap(catchup_fetch, catchup_fetch.plain_diff)(lambda rev, cwd=None, paths=(), opts=(): ""),
-          swap(catchup_fetch, catchup_fetch.local_slug)(lambda cwd=None: ("o/r", "o/r"))):
-        yield
-
-
-def _run_report(moved: bool, oids: Mapping[str, Oid]) -> tuple[Optional[int], str, catchup_report.Sink]:
-    """ブランチ名 feat-x を --switch 付きで report() に渡し、(終了コード, 出力, 描く材料の受け皿) を返す。"""
-    a = argparse.Namespace(words=["feat-x"], repo=None, switch=True, frame=None, full=False)
-    sink, buf = catchup_report.Sink(), io.StringIO()
-    with _branch_fakes(moved, oids), contextlib.redirect_stdout(buf):
-        try:
-            return catchup_report.report(a, sink), buf.getvalue(), sink
-        except SystemExit as e:
-            return None, str(e), sink
-
-
-@case("branch-wiring")
-def _branch_wiring() -> str:
-    """ブランチ名で呼んだときの report() の配線。origin にだけ在って PR も無いブランチ（移らない回）は、短い名前で
-    引けない tip を origin/<名前> から引いて commit として出す（前は oid が None のまま描いて TypeError で止まった）。
-    両方に無ければ例外でなく理由を言って止まる。移れた先に PR も番号も無いときは、移った行を出し「移らない」とは言わず、
-    HTML のローカルのセクションにも移った行を残す（前は「this では移らない」と出て、移った行が落ちていた）。"""
-    rc1, out1, _ = _run_report(moved=False, oids={"refs/remotes/origin/feat-x": Oid("OID")})
-    rc2, out2, _ = _run_report(moved=False, oids={})
-    rc3, out3, sink3 = _run_report(moved=True, oids={})
-    local3 = sink3.page["local"] if sink3.page else ""
-    want = {
-        "origin_only_tip": rc1 == 0 and "COMMIT OID" in out1,
-        "no_tip_stops": rc2 is None and "tip の commit が引けない" in out2,
-        "moved_line": rc3 == 0 and "ブランチ feat-x: main から切り替えた" in out3 and "切り替えない" not in out3
-                      and "NONE" in out3,
-        "moved_in_page": local3.startswith("ブランチ feat-x: main から切り替えた") and "LOCAL" in local3,
-    }
-    return verdict("BRANCH_WIRING", want, out1 + out2 + out3 + local3 + sink3.error)
+    return verdict("WIRING", want, str(got))

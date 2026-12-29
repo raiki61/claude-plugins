@@ -41,9 +41,9 @@ def code_ref(v: object) -> CodeRef | None:
     return CodeRef(path, find if isinstance(find, str) else None)
 
 
-def diff_files(data: Page | None, read: ReadLines | None = None) -> DiffFiles:
-    """描く入力データの差分のうち、いちばん広い見え方（PR 全体・この commit など）を path ごとに。"""
-    views = [v for v in (data.get("views") if data else None) or [] if v.get("text")]
+def diff_files(data: Page, read: ReadLines | None = None) -> DiffFiles:
+    """描く入力データの差分のうち、いちばん広い見え方（PR 全体など）を path ごとに。"""
+    views = [v for v in data["views"] if v.get("text")]
     if not views:
         return DiffFiles({}, read)
     v = next((x for x in views if x.get("id") == "all"), views[-1])
@@ -114,7 +114,7 @@ def _refs(obj: Json) -> list[CodeRef]:
     return [ref for ref in map(code_ref, _dicts(obj.get("code"))) if ref]
 
 
-def point_code(data: Page | None, fields: Json, read: ReadLines | None = None) -> PageCode:
+def point_code(data: Page, fields: Json, read: ReadLines | None = None) -> PageCode:
     """指したコードの差分。{"points": [変更点ごとの並び], "nodes": {"図の番号.箱の id": 並び}, "edges": {"図の番号.線の番号": 並び}}。
     引けないものは空。線は同じ箱の間に何本でも引けるので、"from>to" でなく図（figure の並びの何番目か）と線の何番目かで鍵にする。
     箱の id は図ごとにしか一意でない（変更前と変更後の図で "api" を両方に置くなど）ので、箱も図の番号を付けて鍵にする。"""

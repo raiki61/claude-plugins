@@ -194,11 +194,6 @@ def _login(raw: Optional[ghnode.Raw]) -> Optional[str]:
     return raw["login"] if raw else None
 
 
-def read_ends(text: str) -> Ends:
-    """gh pr view --json baseRefOid,headRefOid の標準出力。"""
-    return _ends(json.loads(text))
-
-
 def read_stacked(text: str) -> tuple[StackedPr, ...]:
     """gh pr list --json number,title の標準出力。"""
     return tuple(StackedPr(p["number"], p["title"]) for p in json.loads(text))

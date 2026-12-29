@@ -11,7 +11,7 @@ import unittest
 from collections.abc import Mapping, Sequence
 from typing import Optional, TypedDict
 
-from catchup_case_fixtures import blank_page, ROOT
+from catchup_case_fixtures import ROOT
 from catchup_html_fixtures import DIFF, fields, page_of
 import catchup_html
 import catchup_pagetypes
@@ -259,7 +259,7 @@ class FieldsTest(unittest.TestCase):
         # 行番号では指さない（行を知るには差分の枠まで読むことになり、読む量が大きく増える）
         self.assertTrue(any("items[1].code[0] に知らないフィールド lines（使えるフィールドは path・find）" in e for e in errs), errs)
         self.assertTrue(any("items[2].code[0] に当たる変更の塊がない" in e for e in errs), errs)
-        # 材料が無い（会話の話題）なら、指す先の在る無しは見ない
+        # 材料を渡さなければ、指す先の在る無しは見ない
         self.assertEqual(catchup_html.validate_fields(fields(points={"items": [{"title": "t", "after": "a",
                                                                        "code": [{"path": "x"}]}]})), [])
         self.assertTrue(any("points.items は 1〜10 個" in e
@@ -267,7 +267,7 @@ class FieldsTest(unittest.TestCase):
 
     def test_page_carries_the_code_of_points_and_boxes_and_the_layout_library(self) -> None:
         data, f = catchup_html.SAMPLE_DATA, catchup_html.SAMPLE_FIELDS
-        entry = catchup_html.index_entry(data, catchup_html.parse_fields(f), "x.html", dt.datetime(2026, 1, 1))
+        entry = catchup_html.index_entry(data, catchup_html.next_step(f), "x.html", dt.datetime(2026, 1, 1))
         page = catchup_html.build_html(catchup_html.page_template(), data, f, entry)
         self.assertIn('"code": {"points": [[{"path": "app/retry.py"', page)
         self.assertIn('"nodes": {"0.walk": [{"path": "app/retry.py"', page)
@@ -438,11 +438,6 @@ class FieldsTest(unittest.TestCase):
         self.assertTrue(any("figure.play は true か false" in e for e in catchup_html.validate_fields(fields(figure=seq))))
         self.assertIn("function player(frames, apply)", catchup_html.page_template())
 
-    def test_title_is_required_only_without_material(self) -> None:
-        self.assertEqual(catchup_html.validate_fields(fields()), [])
-        self.assertTrue(any("title がない" in e for e in catchup_html.validate_fields(fields(), need_title=True)))
-        self.assertEqual(catchup_html.validate_fields(fields(title="今の修正"), need_title=True), [])
-
     def test_not_an_object(self) -> None:
         self.assertEqual(catchup_html.validate_fields([]), ["フィールドの JSON は {…}（オブジェクト）にする"])
 
@@ -508,7 +503,7 @@ class PageTest(unittest.TestCase):
     def test_script_close_in_data_does_not_end_the_slot(self) -> None:
         d = self.data(title="</script><script>alert(1)</script>")
         html = catchup_html.build_html(catchup_html.page_template(), d, fields(),
-                             catchup_html.index_entry(d, catchup_html.parse_fields(fields()), "o-r/1.html", dt.datetime(2026, 10, 15)))
+                             catchup_html.index_entry(d, catchup_html.next_step(fields()), "o-r/1.html", dt.datetime(2026, 10, 15)))
         self.assertNotIn("</script><script>alert", html)
         self.assertIn("\\u003c/script>", html)
         self.assertIn("<title>#1 &lt;/script&gt;", html)
@@ -517,7 +512,7 @@ class PageTest(unittest.TestCase):
     def test_slot_strings_in_untrusted_text_do_not_steal_the_slots(self) -> None:
         title = f"x {catchup_html.DATA_SLOT} {catchup_html.INDEX_SLOT} y"
         d = self.data(title=title)
-        entry = catchup_html.index_entry(d, catchup_html.parse_fields(fields()), "o-r/1.html", dt.datetime(2026, 10, 15))
+        entry = catchup_html.index_entry(d, catchup_html.next_step(fields()), "o-r/1.html", dt.datetime(2026, 10, 15))
         page = catchup_html.build_html(catchup_html.page_template(), d, fields(), entry)
         self.assertNotIn(f'id="data">{catchup_html.DATA_SLOT}', page)
         self.assertIn('"title": "x /*__DATA__*/null', page.replace("\\u003c", "<"))
@@ -544,8 +539,3 @@ class PageTest(unittest.TestCase):
             (root / "o-r" / "2.html").unlink()
             catchup_html.rebuild_index(root)
             self.assertNotIn("o-r/2.html", (root / "index.html").read_text(encoding="utf-8"))
-
-    def test_topic_page_without_material(self) -> None:
-        self.assertEqual(catchup_html.page_rel(None, catchup_html.parse_fields({"title": "今の修正"})), catchup_html.page_rel(None, catchup_html.parse_fields({"title": "今の修正"})))
-        self.assertTrue(catchup_html.page_rel(None, catchup_html.parse_fields({"title": "今の修正"})).startswith("topics/"))
-        self.assertEqual(catchup_html.page_rel({**blank_page(), "page": "o-r/commit-abc1234"}, catchup_html.parse_fields({})), "o-r/commit-abc1234.html")

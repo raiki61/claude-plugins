@@ -56,7 +56,6 @@ class Report:
     unlinked: Sequence[str]            # 誰のものか決められなかった commit の author 名
     anchor: Optional[Anchor]           # 私が最後にしたこと（find_anchor）。なければ起点は作成時
     full: bool = False
-    limit: int = 12                    # 「その後に起きたこと」に出す件数
     caps: Sequence[Cap] = ()
     tails: Tails = Tails()
     stacked: Optional[Sequence[StackedPr]] = ()  # このブランチを base にする open PR。gh が失敗すれば None
@@ -187,14 +186,17 @@ def asked_lines(me: str, ask: Optional[Ask], spoke: Optional[Moment], own: bool,
     return out
 
 
+AFTER_CAP = 12  # 「その後に起きたこと」に出す件数（--full で外れる）
+
+
 def after_lines(r: Report) -> list[str]:
-    """「その後に起きたこと」のセクション。--full でなければ新しい方から limit 件。"""
+    """「その後に起きたこと」のセクション。--full でなければ新しい方から AFTER_CAP 件。"""
     out: list[str] = []
     w = out.append
     after = [e for e in r.ev if e.t > r.anchor_t]
-    shown = after if r.full else after[-r.limit:]
+    shown = after if r.full else after[-AFTER_CAP:]
     w(f"## その後に起きたこと — {len(after)} 件"
-      + ("" if len(shown) == len(after) else f"（新しい方から {len(shown)} 件だけ表示）"))
+      + ("" if len(shown) == len(after) else f"（新しい方から {len(shown)} 件だけ表示。--full で全部）"))
     if not after:
         w("  なし")
     for e in shown:

@@ -100,7 +100,7 @@ def _check_outcome(c: ghnode.Check) -> Outcome:
 
 
 def role_of(node: Node, me: str, ev: Iterable[Moment]) -> str:
-    """この件での私の立場。判定は lib/stance.py（/what-am-i-doing と共用）で、ここは型から
+    """この件での私の立場。判定は lib/stance.pyで、ここは型から
     素の値を取り出すだけ。"""
     pr = node if isinstance(node, PullRequest) else None
     reviewers = [*(r.author for r in pr.reviews.nodes), *(c.author for th in pr.threads.nodes for c in th.comments.nodes)] if pr else []

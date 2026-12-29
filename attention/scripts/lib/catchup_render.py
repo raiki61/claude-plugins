@@ -26,24 +26,18 @@ def _load_json(path: str, what: str) -> Any:
         sys.exit(f"{what} {path} が JSON として読めない（{e}）")
 
 
-def _load_data(path: str) -> Optional[Page]:
-    """--render の入力データ。会話の話題（-）なら None。"""
-    if path == "-":
-        return None
+def _load_data(path: str) -> Page:
+    """--render の入力データ。"""
     data = _load_json(path, "入力データ")
-    if data is None:
-        return None
     if (not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA):
         sys.exit(f"入力データ {path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
                  "走らせ直せば新しく書く）")
     return cast("Page", data)
 
 
-def _data_head_reader(data: Optional[Page]) -> Optional[ReadLines]:
+def _data_head_reader(data: Page) -> Optional[ReadLines]:
     """図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む関数（ローカルに同じ commit が有れば git show、なければ
     GitHub）。PR でなければ None。"""
-    if not data:
-        return None
     oid = data["head"].get("oid")
     if not ("/" in data["repo"] and oid):
         return None
@@ -54,11 +48,11 @@ def _data_head_reader(data: Optional[Page]) -> Optional[ReadLines]:
 
 
 def render_command(data_path: str, fields_path: str) -> int:
-    """--render: 入力データ（--out が書いた JSON。会話の話題なら -）と AI のフィールドを雛形に流し込み、path と 1 行を出す。"""
+    """--render: 入力データ（--out が書いた JSON）と AI のフィールドを雛形に流し込み、path と 1 行を出す。"""
     data = _load_data(data_path)
     fields: Json = _load_json(fields_path, "フィールドの JSON")
     read = _data_head_reader(data)
-    errs = catchup_html.validate_fields(fields, need_title=data is None, data=data, read=read)
+    errs = catchup_html.validate_fields(fields, data=data, read=read)
     if errs:
         print(f"フィールドの JSON {fields_path} を直す所が {len(errs)} 件ある:", file=sys.stderr)
         for e in errs:

@@ -7,7 +7,6 @@ validate_fields の名前で読む。図（figure）の形の検査と、文字�
 
 from __future__ import annotations
 
-import dataclasses
 from typing import TYPE_CHECKING
 
 from catchup_code import DiffFiles, Json, ReadLines, diff_files  # 同じ lib/ にある
@@ -24,7 +23,7 @@ NEXT_TEXT_CAP = 60  # 次にやることの 1 項の文字数
 EXPLAIN_CAP = 6     # 説明の段落の上限（前提・背景・変更 1〜2・一般の構造との違い・使う側。初見向けに詳しく書くので 5〜6 つ）
 
 
-FIELD_KEYS = ("headline", "where", "turn", "next", "unseen", "lead", "terms", "explain", "figure", "points", "title")
+FIELD_KEYS = ("headline", "where", "turn", "next", "unseen", "lead", "terms", "explain", "figure", "points")
 FIGURE_CAP = 3      # 1 件に描く図の数の上限（形の違う図を並べるため）
 LEAD_CAP = 120      # ひとことの文字数の上限（1 文で読める長さ）
 TERMS_CAP = 16      # 語の一覧の上限（このリポジトリ・この件の中でしか通じない語。文の中に括弧で定義を足すと 1 文が長くなる）
@@ -33,21 +32,14 @@ POINT_TITLE_CAP = 30  # 変更点の題の文字数（何がどう変わるか�
 POINT_TEXT_CAP = 80   # 変更点の前・後の文字数（1 文。長いと横に並べた 2 枚を見比べられない。2026-10-16 は後の中央が 90 文字で「頭に入らない」と言われた）
 
 
-@dataclasses.dataclass(frozen=True)
-class Fields:
-    """AI が書いたフィールドのうち、ページの置き場・index の行・1 行の要約が読む物（書いていなければ空）。next_step は次の一手の先頭。"""
-    title: str
-    next_step: str
-
-
-def parse_fields(raw: Json) -> Fields:
-    """validate_fields を通ったフィールドを読む。"""
-    title, steps = raw.get("title"), raw.get("next")
+def next_step(raw: Json) -> str:
+    """validate_fields を通ったフィールドの、次の一手の先頭（index の行と 1 行の要約が読む）。書いていなければ空。"""
+    steps = raw.get("next")
     first = steps[0] if isinstance(steps, list) and steps else None
-    return Fields(title=title if isinstance(title, str) else "", next_step=first if isinstance(first, str) else "")
+    return first if isinstance(first, str) else ""
 
 
-def validate_fields(obj: object, need_title: bool = False, data: Page | None = None, read: ReadLines | None = None) -> list[str]:
+def validate_fields(obj: object, data: Page | None = None, read: ReadLines | None = None) -> list[str]:
     """AI が書いたフィールドを確かめる。直す所を日本語で 1 件 1 行に並べて返す（空なら通った）。
     data（描く入力データ）を渡すと、変更点（points）と図の箱が指すコードが差分の中にあるかも確かめる。"""
     if not isinstance(obj, dict):
@@ -60,7 +52,6 @@ def validate_fields(obj: object, need_title: bool = False, data: Page | None = N
         *_too_long(obj.get("headline"), "headline", HEADLINE_CAP, "。番号と件名はページの頭に出るので書かない"),
         *_facts(obj, "where"),
         *_facts(obj, "turn"),
-        *_text(obj, "title", required=need_title),
         *_text(obj, "lead", required=False),
         *_too_long(obj.get("lead"), "lead", LEAD_CAP),
         *_str_list(obj, "next", 1, NEXT_CAP, required=True),
@@ -94,7 +85,7 @@ def _text(obj: Json, k: str, required: bool = True) -> list[str]:
 
 def _facts(obj: Json, k: str) -> list[str]:
     # 前回から・止めているものは、1 項 1 事実の短い文の並び（段落に時刻と件数を詰めると頭に入らないと言われた）。
-    # 1 つの文字列も受ける（会話の話題など、事実が 1 つのとき）
+    # 1 つの文字列も受ける（事実が 1 つのとき）
     v = obj.get(k)
     if isinstance(v, str) or v is None:
         return _text(obj, k)

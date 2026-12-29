@@ -7,12 +7,9 @@ from __future__ import annotations
 
 import concurrent.futures
 import functools
-import sys
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, Optional
 
-import changeframe
-import filelang
 from ghcli import gh
 from kit import localgit
 import changemap
@@ -50,31 +47,11 @@ def pick_tails(is_pr: bool, focus: Collection[catchup_text.Focus], has_threads: 
     return catchup_text.Tails(map=True, threads=has_threads, ci=has_red)
 
 
-def report_frame(frame: str, item: Item) -> int:
-    """PR の 1 file の変更だけを、関数まるごとのコードブロックで出す（--frame）。地図の 1 file の上限で切れた続きを見るための口。"""
-    # 本体の報告は組まないので、gh は base と head の 2 値を取る 1 回（とローカルに commit がないときの
-    # pr diff）だけ——本体の GraphQL（発言・レビュー・スレッド・commit・timeline）は要らない
-    got = catchup_fetch.gh_try("pr", "view", str(item.number), "-R", item.repo.slug, "--json", "baseRefOid,headRefOid")
-    if got is None:
-        sys.exit("--frame は PR でだけ使える（issue には diff がない）。PR なら gh pr view が失敗した")
-    diff = catchup_map.pr_function_diff(item.repo, catchup_node.read_ends(got),
-                                        lambda: catchup_fetch.gh_pr_diff(item.repo, item.number))
-    if diff is None:
-        sys.exit("diff が取れない（gh pr diff が失敗した）")
-    info = changeframe.framed_diff(diff.text).get(frame)
-    if not info:
-        sys.exit(f"{frame} はこの PR の変更にない（改名だけの file も含む。path はリポジトリのルートからの相対）")
-    print(f"    === {frame} " + ("（新規）" if info.new else f"（{changeframe.JUMP_NOTE}）")
-          + (f"（{diff.note}）" if diff.note else "") + filelang.lang_tag(frame))
-    print("\n".join(changeframe.frame_lines(frame, info, cap=None)))
-    return 0
-
-
-def report_item(a: argparse.Namespace, item: Item, focus: set[catchup_text.Focus], pre_lines: Sequence[str], keep: Keep) -> int:
+def report_item(a: argparse.Namespace, item: Item, focus: set[catchup_text.Focus], keep: Keep) -> int:
     """PR か issue 1 件の報告。"""
-    me = a.me or gh("api", "user", "--jq", ".login").strip()
+    me = gh("api", "user", "--jq", ".login").strip()
     node = catchup_fetch.fetch(item.repo, item.number)
-    branch_lines, on_branch = _switch_first(a, item, pre_lines, node)
+    branch_lines, on_branch = _switch_first(a, item, node)
     r = build_report(a, me, item, node, focus)
     print(catchup_text.render(r, branch_lines))
     pr = node if isinstance(node, PullRequest) else None
@@ -103,14 +80,12 @@ def report_item(a: argparse.Namespace, item: Item, focus: set[catchup_text.Focus
 
 def build_report(a: argparse.Namespace, me: str, item: Item, node: Node, focus: Collection[catchup_text.Focus]) -> catchup_text.Report:
     """報告の材料を、残りの取得まで済ませて揃える。"""
-    # 他人を基準にするときは、ローカルの git config はその人のものではないので照合しない
-    my_email = catchup_node.Email("") if a.me else catchup_fetch.local_email()
-    ev, refs, unlinked = catchup_events.collect_events(node, me, my_email)
+    ev, refs, unlinked = catchup_events.collect_events(node, me, catchup_fetch.local_email())
     anchor = catchup_events.find_anchor(ev, me)
     stacked, since = stacked_and_since(item, node, anchor.moment if anchor and anchor.kind == "mine" else None) \
         if isinstance(node, PullRequest) else ((), None)
     return catchup_text.Report(
-        node, me, ev, refs, unlinked, anchor, full=a.full, limit=a.limit, caps=catchup_text.collect_caps(node),
+        node, me, ev, refs, unlinked, anchor, full=a.full, caps=catchup_text.collect_caps(node),
         tails=pick_tails(isinstance(node, PullRequest), focus, bool(catchup_judge.unresolved_threads(node, me)),
                          bool(catchup_judge.check_state(node)[0])),
         stacked=stacked, since=since)
@@ -131,17 +106,16 @@ def _pr_tails(r: catchup_text.Report, pr: PullRequest, item: Item, read_lines: O
     return tails
 
 
-def _switch_first(a: argparse.Namespace, item: Item, pre_lines: Sequence[str], node: Node) -> tuple[list[str], Optional[localgit.Branch]]:
+def _switch_first(a: argparse.Namespace, item: Item, node: Node) -> tuple[list[str], Optional[localgit.Branch]]:
     """--switch のとき、PR のブランチへ切り替える。戻り値は (見出しに足す行, 切り替えた先のブランチ名か None)。"""
     # 切り替えるのは render より前——地図の「同じ階層の既存」はローカルの HEAD から数えるので、切り替えた後のブランチで描く。
     # this で呼んだときは今のブランチが対象なので何もしない
-    # ブランチ名で切り替えた（または切り替えられなかった）行は見出しに足す。PR のブランチへの switch は重ねない
-    if a.switch and not pre_lines:
-        if item.via:
-            return ["ブランチ: this では切り替えない（今のブランチのまま）"], None
-        import catchup_switch
-        return catchup_switch.switch_branch(item.repo, item.number, node)
-    return list(pre_lines), None
+    if not a.switch:
+        return [], None
+    if item.via:
+        return ["ブランチ: this では切り替えない（今のブランチのまま）"], None
+    import catchup_switch
+    return catchup_switch.switch_branch(item.repo, item.number, node)
 
 
 def _local_text(item: Item, on_branch: Optional[localgit.Branch], pr: Optional[PullRequest]) -> str:

@@ -1,10 +1,10 @@
 // scripts/js-types.sh が attention/scripts/lib/catchup_pagetypes.py の PageData から作った。手で直さない（作り直すのは bash scripts/js-types.sh --write）。
 
 /**
- * ページの材料の全部。data は、会話の話題のページなら None。
+ * ページの材料の全部。
  */
 export interface PageData {
-  data: Page | null;
+  data: Page;
   fields: PageFields;
   code: PageCode;
 }
@@ -13,7 +13,7 @@ export interface PageData {
  */
 export interface Page {
   schema: number;
-  kind: "pr" | "issue" | "commit" | "range" | "local";
+  kind: "pr" | "issue" | "local";
   page: string;
   repo: string;
   generated: string;
@@ -36,7 +36,7 @@ export interface Page {
  */
 export interface Head {
   oid?: string;
-  kind: "pr" | "issue" | "commit" | "range" | "local";
+  kind: "pr" | "issue" | "local";
   ref: string;
   title: string;
   url: string;
@@ -170,7 +170,6 @@ export interface FileRow {
  * AI が書いたフィールド。
  */
 export interface PageFields {
-  title?: string | null;
   lead?: string | null;
   terms?: Term[] | null;
   explain?: string[] | null;

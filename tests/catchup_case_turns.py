@@ -7,6 +7,7 @@ import catchup_events
 import catchup_judge
 import catchup_node
 import catchup_page
+from stance import stance
 
 
 @case("mine")
@@ -249,3 +250,12 @@ def _issue_not_seen() -> str:
         "cut": "本文の残り 39 行（--full か gh issue view で見る）" in long,
     }
     return verdict("ISSUE_UNSEEN", want, tail)
+
+
+@case("stance")
+def _stance() -> str:
+    """立場の判定。レビューを送った後は GitHub が依頼から外すので、送ったレビューも数える。「どちらでもない」とは言わない。"""
+    got = [stance("me", "me"), stance("me", "me", is_pr=False), stance("me", "x", requested=["me"]), stance("me", "x", reviewed=True),
+           stance("me", "x", assignees=["me"]), stance("me", "x", spoke=True), stance("me", "x")]
+    want = ["実装者（作者）", "起票者", "レビュアー", "レビュアー", "担当", "参加者", "未参加"]
+    return "STANCE_OK" if got == want else f"STANCE_NG {got}"

@@ -343,8 +343,8 @@ def anchored(node: catchup_node.PullRequest, get_git: GetGit = lambda base, head
 def blank_page() -> catchup_pagetypes.Page:
     """中身の無いページの入力データ。描く関数の配線だけを見る試験が、組む関数の代わりに返す。"""
     return {
-        "schema": catchup_html.SCHEMA, "kind": "commit", "page": "", "repo": "", "generated": "",
-        "head": {"kind": "commit", "ref": "", "title": "", "url": "", "state": "", "draft": False, "author": "", "role": "",
+        "schema": catchup_html.SCHEMA, "kind": "local", "page": "", "repo": "", "generated": "",
+        "head": {"kind": "local", "ref": "", "title": "", "url": "", "state": "", "draft": False, "author": "", "role": "",
                  "turn": {"kind": "none", "label": "", "reasons": [], "detail": ""},
                  "files": None, "additions": None, "deletions": None, "notes": []},
         "anchor": "", "anchor_label": "", "mine": None, "events": [], "status": [],

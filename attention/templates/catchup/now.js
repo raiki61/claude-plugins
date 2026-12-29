@@ -3,11 +3,9 @@
 // ── 見出し（GitHub の PR の頭と同じ並び） ──
 /** @type {Record<string, [string, string]>} */
 const STATE = { open: ["Open", ""], draft: ["Draft", "draft"], merged: ["Merged", "merged"], closed: ["Closed", "closed"] };
-/** @type {Record<string, string>} */
-const KIND = { commit: "commit", range: "commit の範囲", local: "ローカルのブランチ" };
 function statePill() {
   const state = STATE[H.draft && H.state === "open" ? "draft" : String(H.state)];
-  if (!state) return el("span", { class: "state neutral" }, KIND[String(M.kind)] || "会話の話題");
+  if (!state) return el("span", { class: "state neutral" }, "ローカルのブランチ");
   const [name, cls] = state;
   return el("span", { class: "state " + cls }, icon(M.kind === "issue" ? "dot" : "pr"), name);
 }
@@ -27,7 +25,7 @@ function whoDidWhat() {
 function pageHead() {
   const closes = (M.links || {}).closes || [];
   return el("header", { class: "pr-head" },
-    el("h1", {}, H.title || A.title || "", " ", refLink()),
+    el("h1", {}, H.title || "", " ", refLink()),
     el("div", { class: "pr-meta" }, statePill(), whoDidWhat(), closes.length ? ["· 閉じる", closes.map(c => rich(`#${c.number}`))] : null,
       (H.notes || []).map(n => el("span", {}, "· " + n))));
 }

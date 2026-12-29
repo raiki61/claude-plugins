@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
-from typing import Optional, TYPE_CHECKING
+from typing import Optional
 from unittest import mock
 
 for _stream in (sys.stdout, sys.stderr):
@@ -42,12 +42,8 @@ import catchup_local  # noqa: E402
 import catchup_node  # noqa: E402
 import catchup_switch  # noqa: E402
 import changemap  # noqa: E402
-from ghnode import Repo  # noqa: E402
-from kit import localgit  # noqa: E402
-from kit.localgit import Branch, Oid  # noqa: E402
+from kit.localgit import Oid  # noqa: E402
 
-if TYPE_CHECKING:
-    from typing_extensions import Unpack
 
 def git_runs_sh(tmp: str) -> bool:
     """git が sh でコマンドを起動できるか（hook と GIT_SSH_COMMAND は git が sh で起動する）。OS の名前で推し量らず、git に sh の
@@ -157,8 +153,8 @@ def _worktree(tmp: str) -> str:
                     "still": current(repo) == "main"}, out + "\n" + out2)
 
 
-def _origin_only_branch(tmp: str) -> tuple[str, str]:
-    """origin にだけ有るブランチ only-origin（main より 1 commit 先）を持つ repo を作り、(repo, その先端) を返す。"""
+def _origin_only_branch(tmp: str) -> str:
+    """origin にだけ有るブランチ only-origin（main より 1 commit 先）を持つ repo を作る。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
     git(repo, "config", "branch.autoSetupMerge", "false")
@@ -176,48 +172,24 @@ def _origin_only_branch(tmp: str) -> tuple[str, str]:
     git(repo, "push", "-q", "origin", f"{new}:refs/heads/only-origin")
     git(repo, "switch", "-q", "main")
     git(repo, "branch", "-q", "-D", "tmp-work")
-    return repo, new
+    return repo
 
 
-@case("branch-name")
-def _branch_name(tmp: str) -> str:
-    """ブランチ名で呼ばれたときの switch_to_branch: ローカルのブランチへ移る／origin にだけ有るブランチは origin/<名前> を追跡する
-    ブランチを作って移る／既に居ればその旨／追跡 file に未コミットがあれば移らず理由と今の位置。移ったブランチで
-    ahead_of_default が既定ブランチより先の commit の変更（木と枠）を出し、main では何も出さない。"""
-    repo, new = _origin_only_branch(tmp)
-    exists = localgit.branch_exists("only-origin", cwd=repo)
-    local_exists = localgit.branch_exists(HEAD_REF, cwd=repo)
-    none_exists = localgit.branch_exists("nope", cwd=repo)
-    git(repo, "remote", "set-head", "origin", "main")   # origin/HEAD が有っても HEAD・HEAD~1 はブランチではない
-    not_a_branch = not any(localgit.branch_exists(t, cwd=repo) for t in ("HEAD", "HEAD~1", "main~1"))
+@case("ahead-of-default")
+def _ahead_of_default(tmp: str) -> str:
+    """既定ブランチより先の commit が有るブランチでは、その変更を木と枠で出し、main では何も出さない。"""
+    repo = _origin_only_branch(tmp)
     on_main = catchup_local.ahead_of_default(cwd=repo)
-    lines1, on1 = catchup_switch.switch_to_branch(Branch("only-origin"), cwd=repo)   # origin から作って移る
-    tip1 = git(repo, "rev-parse", "HEAD")
-    upstream1 = git(repo, "rev-parse", "--symbolic-full-name", "only-origin@{upstream}")
+    git(repo, "switch", "-q", "-c", "only-origin", "origin/only-origin")
     ahead = "\n".join(catchup_local.ahead_of_default(cwd=repo))
-    lines2, on2 = catchup_switch.switch_to_branch(Branch("only-origin"), cwd=repo)   # 既に居る
-    lines3, on3 = catchup_switch.switch_to_branch(Branch(HEAD_REF), cwd=repo)        # ローカルのブランチへ
-    write(repo, "a.txt", "dirty\n")
-    lines4, on4 = catchup_switch.switch_to_branch(Branch("only-origin"), cwd=repo)   # 追跡 file が汚れている → 移らない
     return verdict({
-        "exists": exists and local_exists and not none_exists,
-        "head_is_not_a_branch": not_a_branch,
         "main_nothing": on_main == [],
-        "made_line": "ブランチ only-origin: ローカルになかったので origin/only-origin から作って main から切り替えた" in "\n".join(lines1),
-        "made_on": on1 is True,
-        "made_tip": tip1 == new,
-        "made_upstream": upstream1 == "refs/remotes/origin/only-origin",
         "ahead": "## origin/main より先の commit 1 件の変更（入力データ。ブランチ全体の差。未コミットは含まない）" in ahead
         and "a.txt" in ahead and "ジャンプ先 a.txt:" in ahead and "git diff -W" in ahead,
         "big_new_is_head_and_outline": "=== docs/big.md （新規。342 行。先頭と骨組みだけ——全文は git diff -W" in ahead
         and "    ジャンプ先 docs/big.md:1" in ahead and "    | ## セクション 3" in ahead and "    | 本文 100" not in ahead
         and "残り 1 コードブロック" not in ahead,
-        "already": lines2 == ["ブランチ only-origin: 既にチェックアウトしている"] and on2 is True,
-        "local": f"ブランチ {HEAD_REF}: only-origin から切り替えた" in "\n".join(lines3) and on3 is True
-        and current(repo) == HEAD_REF,
-        "dirty": on4 is False and "未コミット" in lines4[0] and f"（ローカルは {HEAD_REF} のまま）" in lines4[0]
-        and current(repo) == HEAD_REF,
-    }, "\n".join(lines1 + lines2 + lines3 + lines4) + "\n" + ahead)
+    }, ahead)
 
 
 @case("remote-only")

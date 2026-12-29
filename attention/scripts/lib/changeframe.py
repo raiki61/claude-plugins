@@ -1,14 +1,14 @@
 """変更の枠を描く。今のコードの姿に、変わった所だけをコメント行の帯で囲んだ行の列にする（下のコメントに作りの理由）。
 
 git は呼ばない。diff の本文（changemap.frame_diff か gh pr diff）を受け取り、path ごとの枠・飛び先・上限の断りを返す。
-/catchup の地図と指摘のスレッド・/what-am-i-doing の変更の中身が共用する。枠の数値（帯の幅・畳む行数・上限）の正本は
+/catchup の PR の地図・指摘のスレッド・今のブランチの変更の中身が共用する。枠の数値（帯の幅・畳む行数・上限）の正本は
 attention/docs/catchup-spec.md のセクション 7 で、ここの定数と同じ値を持つ。"""
 
 from __future__ import annotations
 
 import dataclasses
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 import filelang  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
 from kit import eawidth, gitdiff
@@ -36,7 +36,7 @@ FRAME_WHOLE = 200  # hunk（-W なら関数まるごと）がこの行数以内�
 FOLD_KEEP = 30     # 畳むとき、変更の前後に残す行数
 PROSE_CONTEXT = 10  # 散文・設定（関数の境目がない file）の文脈の行数。-W が使えないので行数で広げる
 OLD_CAP = 15       # 枠の中に残す前の行の上限。超えたら先頭 3 行と行数
-FRAME_FILE_CAP = 300  # 1 file の枠の行数の目安。超えたら関数の切れ目で止めて、残りは --frame で
+FRAME_FILE_CAP = 300  # 1 file の枠の行数の目安。超えたら関数の切れ目で止めて、残りは呼び手の言うコマンドで
 FRAME_TOTAL_CAP = 800  # 変更の中身の合計の目安。超えた file は名前だけ（大きい変更で報告が材料に埋もれない）
 FRAME_NOTE = ("今の姿に機械が帯を入れた。実線の枠 ┏…┗ が変わった所で、中の行頭が `#│`（コメント記号＋│）の"
               "行は前・色の行は今。間 3 行以内の変更は 1 枠で、挟まった変わっていない行の数は帯に書いてある。"
@@ -243,27 +243,25 @@ def _framed_file(path: str, lines: list[str]) -> Framed:
                   starts=[start if n else None for start, n, rows in hunks if rows])
 
 
-def cap_note(frame_cmd: str = "--frame") -> str:
-    """1 file の上限の断り。frame_cmd は続きを出す呼び手のコマンド（呼び手ごとに違う）。"""
-    return f"。1 file {FRAME_FILE_CAP} 行を超えたら関数の切れ目で止めて、続きは {frame_cmd} path で"
+Rest = Callable[[str], str]  # path → 上限で切れた続きを全部見るコマンド（呼び手ごとに違う）
 
 
-FRAME_CAP_NOTE = cap_note()
+def cap_note(rest: Rest) -> str:
+    """1 file の上限の断り。"""
+    return f"。1 file {FRAME_FILE_CAP} 行を超えたら関数の切れ目で止めて、続きは {rest('<path>')} で"
 
 
-# 飛び先の断り。/catchup の地図と /what-am-i-doing の変更の中身が、見出しの括弧に同じ文で入れる
+# 飛び先の断り。PR の地図とローカルの変更の中身が、見出しの括弧に同じ文で入れる
 JUMP_NOTE = ("各コードブロックの前の『ジャンプ先 path:行』は head（ローカル）の行番号。AI は箇所の見出しとコードブロックの上の注釈に写す。"
              "path の前後は半角スペースで離す（端末のクリックが隣の文字を巻き込む）")
 
 
-def frame_lines(path: str, info: Framed, cap: int | None = FRAME_FILE_CAP, indent: str = "    ",
-                frame_cmd: str = "--frame") -> list[str]:
+def frame_lines(path: str, info: Framed, rest: Rest, indent: str = "    ") -> list[str]:
     """join_frames の列を、出力に貼る形（字下げ＋prefix＋行）にした文字列の列。"""
-    return [indent + prefix + ln for prefix, ln in join_frames(path, info, cap, frame_cmd)]
+    return [indent + prefix + ln for prefix, ln in join_frames(path, info, rest)]
 
 
-def join_frames(path: str, info: Framed, cap: int | None = FRAME_FILE_CAP,
-                frame_cmd: str = "--frame") -> list[tuple[str, str]]:
+def join_frames(path: str, info: Framed, rest: Rest, cap: int = FRAME_FILE_CAP) -> list[tuple[str, str]]:
     """1 file の枠を、hunk の間に点線を挟んで 1 列にする。cap を超えるなら関数の切れ目で止め、残りを
     申告する（関数の途中では切らない）。返すのは (prefix, text) の列。"| " は貼る行、"" は機械の説明。
 
@@ -276,10 +274,10 @@ def join_frames(path: str, info: Framed, cap: int | None = FRAME_FILE_CAP,
     for i, block in enumerate(info.blocks):
         # 先頭の枠も上限に掛ける——掛けないと、file 全体が 1 つの hunk になる書き換え（散文でよく起きる）が
         # 上限ゼロで全部出る（実測: 1000 行の枠が 300 行の上限を素通りした）
-        if cap and total + len(block) > cap:
-            rest = info.blocks[i:]
-            out.append(("", f"（残り {len(rest)} コードブロック {sum(len(b) for b in rest)} 行は"
-                            f" {frame_cmd} {path} で全部出る）"))
+        if total + len(block) > cap:
+            left = info.blocks[i:]
+            out.append(("", f"（残り {len(left)} コードブロック {sum(len(b) for b in left)} 行は"
+                            f" {rest(path)} で全部出る）"))
             break
         if i:
             gap = info.gaps[i - 1] if i - 1 < len(info.gaps) else 0

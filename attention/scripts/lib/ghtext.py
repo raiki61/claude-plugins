@@ -1,4 +1,4 @@
-"""GitHub の発言と値を読む共通部。/whose-turn・/catchup・/what-am-i-doing で共用。
+"""GitHub の発言と値を読む共通部。/whose-turn・/catchup で共用。
 
 同じ読み方を各スクリプトに書いていたとき、片方だけ直って食い違った（@名前 の当て方が catchup だけ
 緩く、`@bob` が `@bob-smith` にも当たっていた。2026-10-19 の見渡し）。読み方はここに 1 つだけ置く。

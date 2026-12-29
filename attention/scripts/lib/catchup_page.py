@@ -1,4 +1,4 @@
-"""/catchup の HTML の入力データ（--out のときに書き、--render が描く）を組む。PR・commit・範囲・ローカルのブランチごとの page_*。
+"""/catchup の HTML の入力データ（--out のときに書き、--render が描く）を組む。PR・issue（page_item）と、今のブランチ（page_local）。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
@@ -292,39 +292,12 @@ def files_view(vid: ViewId, label: str, text: str, note: str = "") -> View:
     return catchup_html.view(vid, f"{label}（{len(catchup_html.parse_diff(text))} files）", text, note=note)
 
 
-def page_commit(oid: localgit.Oid, cwd: extcmd.Where = None) -> Page:
-    rev = localgit.commit_range(oid, cwd)
-    short, author, date, subject = ((localgit.git("show", "-s", "--format=%h%n%an%n%ad%n%s", "--date=short", oid,
-                                                   cwd=cwd) or "").split("\n") + ["", "", "", ""])[:4]
-    slug, repo = catchup_fetch.local_slug(cwd)
-    text = catchup_fetch.plain_diff(rev, cwd)
-    head = catchup_fetch.local_head("commit", short, subject, author, [date])
-    page = page_base("commit", f"{slug}/commit-{short}", repo, head)
-    page["views"] = [files_view("all", "この commit", text)] if text else []
-    page["unseen"] = list(catchup_local.COMMIT_UNSEEN)
-    return page
-
-
-def page_range(rev: localgit.Range, cwd: extcmd.Where = None) -> Page:
-    a, b = rev.split("..", 1)
-    sa, sb = a[:7], b[:7]
-    n = len([ln for ln in (localgit.git("log", "--format=%h", rev, cwd=cwd) or "").splitlines() if ln.strip()])
-    slug, repo = catchup_fetch.local_slug(cwd)
-    text = catchup_fetch.plain_diff(rev, cwd)
-    head = catchup_fetch.local_head("range", f"{sa}..{sb}", f"commit {n} 件")
-    page = page_base("range", f"{slug}/range-{pagefile.safe_name(sa)}-{pagefile.safe_name(sb)}", repo, head)
-    page["views"] = [files_view("all", "この範囲", text)] if text else []
-    page["unseen"] = catchup_local.range_unseen(sa, sb)
-    return page
-
-
-def page_local(cwd: extcmd.Where = None, pre_lines: Iterable[str] = ()) -> Page:
-    """PR も番号もないブランチ。未コミットの変更（追跡している file）と、既定ブランチより先の commit の差。
-    pre_lines はブランチ名で切り替えた行で、ローカルのセクションの前に置く（PR の page_item と同じ並び）。"""
+def page_local(cwd: extcmd.Where = None) -> Page:
+    """PR も番号もないブランチ。未コミットの変更（追跡している file）と、既定ブランチより先の commit の差。"""
     cwd = cwd or localgit.repo_top() or os.getcwd()
     branch = localgit.current_branch(cwd) or ""
     slug, repo = catchup_fetch.local_slug(cwd)
-    head = catchup_fetch.local_head("local", branch or "（detached）", f"今のブランチ {branch or '（detached）'}")
+    head = catchup_fetch.local_head(branch or "（detached）", f"今のブランチ {branch or '（detached）'}")
     page = page_base("local", f"{slug}/branch-{pagefile.safe_name(branch or 'detached')}", repo, head)
     views = []
     text = catchup_fetch.plain_diff(localgit.diff_base("HEAD", cwd), cwd)  # commit がまだなければ空のツリーと比べる（端末と同じ）
@@ -337,8 +310,7 @@ def page_local(cwd: extcmd.Where = None, pre_lines: Iterable[str] = ()) -> Page:
     if ahead:
         views.append(files_view("ahead", f"{base} より先", ahead))
     page["views"] = views
-    local = catchup_local.render_local(changemap.working_tree(cwd), why="this で呼んだので出す", cwd=cwd)
-    page["local"] = "\n".join([ln.strip() for ln in pre_lines] + [local])
+    page["local"] = catchup_local.render_local(changemap.working_tree(cwd), why="this で呼んだので出す", cwd=cwd)
     page["unseen"] = ["GitHub の PR / issue（今のブランチに PR がなく、名前にも番号がない。番号か URL を渡せば出る）",
                       "他のブランチ・他の worktree の状態"]
     return page
