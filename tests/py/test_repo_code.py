@@ -31,6 +31,7 @@ NOT_RATCHET = {
     "RUNS": "tests/gh_runs.py が workflow ごとに読む run の数（この中に緑が無ければ最後の緑を別に引く）",
     "NEW_SHOWN": "tests/gh_runs.py が知らせの文に並べる落ちた試験の名前の上限",
     "OFTEN": "tests/ci-watch.py が ADR 0077 の見直す条件に使う、週の赤の回数の閾値（週に 2 回より多ければ持ち主に問う）",
+    "BLAMED": "tests/ci-wait.py が、赤の原因が今の push だと決まったときに返す終わりの値（works-dispatch の --land が見て commit を戻す）",
     "RUN_DONE": "tests/run.sh の頭の done-guard の印（最後の行まで来た回だけ 1 を立てる）",
     "DEADLINE": "works-dispatch の dispatch/tests/test_toolplace.py が、起きるはずの事を待つ秒の上限",
     "GIB": "works-dispatch の dispatch/tests/test_disk.py がディスクの空きの寸法に使う 1 GiB のバイト数",

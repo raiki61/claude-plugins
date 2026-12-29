@@ -37,7 +37,7 @@ if typing.TYPE_CHECKING:
 
 MODES: tuple[LandMode, ...] = ("ff-after-ci", "pr", "none")
 GATE_CHECK = "check"   # ゲートを CI でなくローカルの検証にする印
-FIELDS: tuple[LandField, ...] = ("mode", "gate", "check", "main", "pr_check")
+FIELDS: tuple[LandField, ...] = ("mode", "gate", "check", "main", "pr_check", "verify")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -101,10 +101,11 @@ def read_rules(path: str | None, role: str | None = None, text: str | None = Non
     """会社の形のファイルの [land] の表を読み、役 role の [land.roles.<役>] を上に重ねる。text を渡せば、それを中身として読む
     （tree.read_info が読んだ物。path は注記に出す場所の札）。{mode, gate, check, main, pr_check, problems}。ファイルが無い・表が
     無ければ mode は none。pr_check は PR を人に渡す前に走らせるコマンド（prcheck.py。書かなければ None で、何も求めない）。
+    verify はメインブランチへ入れた後に回す検証のコマンド（landverify.py。書かなければ None で、入れて終わる）。
     queue（メインブランチへ入れる列の置き場。共通の .git の下のフォルダの名前。nodes/landqueue.py）は頂きの [land] にだけ書ける
     （列は clone ごとに 1 つなので、役で替えない）。batch（束の上限。_batch）と baselines（検査の基準のファイル。loosened）も同じく頂きの
     [land] にだけ書ける。"""
-    out: LandRules = {"mode": "none", "gate": None, "check": None, "main": None, "pr_check": None, "queue": None, "batch": 1, "after": [],
+    out: LandRules = {"mode": "none", "gate": None, "check": None, "main": None, "pr_check": None, "verify": None, "queue": None, "batch": 1, "after": [],
            "baselines": [], "problems": []}
     raw = _land_table(path, text, out)
     if raw is None or not path:
@@ -122,6 +123,7 @@ def read_rules(path: str | None, role: str | None = None, text: str | None = Non
         layers.append(layer)
     words = _layer_fields(layers, path, out["problems"])
     out["gate"], out["check"], out["main"], out["pr_check"] = words.get("gate"), words.get("check"), words.get("main"), words.get("pr_check")
+    out["verify"] = words.get("verify")
     _check_mode(path, out, words.get("mode", "none"))
     return out
 

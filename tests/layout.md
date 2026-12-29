@@ -38,10 +38,10 @@
 - 試験の外の検査とツール:
   - `removed-tests.py`: ブランチが消した試験の一覧。
   - `value-rules.py`: 機械が読む値の決まり 3（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所。決まり 4（訳の無い例外の握りつぶし）は ruff の S110・S112 を `scripts/code-dirt.sh` が回す。
-  - `plugin-validate.py`: 配る形の検査。
+  - `plugin-validate.py`: プラグインを配る形（`plugin.json`・`marketplace.json`・README の入れ方の行）が標準（[docs/standards/plugin-manifest.md](../docs/standards/plugin-manifest.md)）に合うかの検査。
   - `land-check.py`: `run.sh` のうち変わった入力に当たる検査を回し、赤を `land-known-red.txt` と照合する。今の `--land` のゲートは回さない（上の `tests/run.sh` の項）。
   - `ci-watch.py`: main の CI の赤を点検に届ける。
-  - `ci-wait.py`: 部署が main に入れた後、結果報告の前に打つ。自分の commit を含む、最初に決着した main の run を待ち、緑か赤かと次の手を出す（[docs/adr/0080-deliver-after-main-ci-green.md](../docs/adr/0080-deliver-after-main-ci-green.md)）。
+  - `ci-wait.py`: 部署が main に入れた後、結果報告の前に打つ。自分の commit を含む、最初に決着した main の run を待ち、緑か赤かと次の手を出す（[docs/adr/0080-deliver-after-main-ci-green.md](../docs/adr/0080-deliver-after-main-ci-green.md)）。赤の原因が自分の push かも、回し直すか後の run と比べて決める。
   - `gh_runs.py`: `ci-watch.py` と `ci-wait.py` の部品。gh で読んだ workflow・run・job の JSON を値のクラスに直し、job のログから落ちた試験の名前を拾う。
   - `fail_lines.py`: 試験の出力の赤の行の形。`land-check.py` と `gh_runs.py` が使う。
 
