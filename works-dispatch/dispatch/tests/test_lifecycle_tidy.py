@@ -232,7 +232,7 @@ class LifecycleTidy(LifecycleWorld):
         self.assertEqual(ports.term.writes, [])
 
     def test_off_turn_pr_department_with_an_idle_clean_conversation_gets_its_window_closed(self) -> None:
-        # 窓の作業場を閉じるだけで、会話は止めず、worktree も残す（持ち主「部署も同じ扱いにして」）。前の版のように /exit は打たない
+        # 窓の attach を閉じて作業場を閉じるだけで、会話は止めず、worktree も残す（持ち主「部署も同じ扱いにして」）。前の版のように /exit は打たない
         for via in ("listing", "open_only", None):
             with self.subTest(via=via):
                 self.setUp()
@@ -240,7 +240,8 @@ class LifecycleTidy(LifecycleWorld):
                 rc, out = run_main(self.cfg, ports)
                 self.assertEqual(rc, 0, out)
                 self.assertIn(CLOSED, out)
-                self.assertEqual(ports.term.writes, [("close_workspace", pane["workspace_id"])])
+                self.assertEqual(ports.term.writes, [("send_keys", pane["pane_id"], "ctrl+z"),
+                                                      ("close_workspace", pane["workspace_id"])])
                 self.assertEqual(ports.stopped, ())
                 self.assertTrue(pathlib.Path(path).exists())
                 self.assertEqual(self.g.worktree_attrs(path)["session"], "s-pr3")

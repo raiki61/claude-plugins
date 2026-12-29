@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart のフック: 会話を起動した場所が部署か本社の窓口（--desk）なら、その役の本文を会話の指示に足す（会社の形の設計 4.8）。
 このファイルは入口（main・prompt）と、足す文を組む処理（text_for・hint_for・changed など）を持つ。会社の形からその場所の役の値を読む部品は
-roleshape.py、会話の席の取り合い（refresh_session・second_talk・stand_down・seated）は roleseat.py、開いた持ち主の問いの文（owner_open）は
+roleshape.py、会話の席の取り合い（refresh_session・take_seat・stand_down・seated）は roleseat.py、開いた持ち主の問いの文（owner_open）は
 roleopen.py に在る。
 
 起動した場所（フックの入力の cwd）の部署の属性 company.role（git config --worktree）を読み、会社の形（tree.read_info の読み方。
@@ -24,7 +24,9 @@ session_id）。そのとき部署の属性 company.session を新しい id に�
 動いている部署の会話を取り違えない。止まった部署の会話の後に窓で起動し直した会話は、役の本文を受けて部署として動くので、席も渡す。roleseat.renews）。本社（代表の clone）では、
 --desk が書いた会話の処理の番号（company.pid）がこのフックの親の処理に在るときだけ書く（持ち主の会話がほかにも居るので、窓口の
 会話と同じ処理の /clear だけを窓口の続きと見る）。
-属性の会話がほかに動いている作業場で新しく起動した裏の会話（起動のコマンドがもう一度打たれた物など）は 2 本目と見て（roleseat.second_talk）、役の本文の
+新しく起動した裏の会話（startup）は、部署の会話の席を取り合う（take_seat）。--task の起動が確認の画面（フォルダの信頼など）で
+止まった印（provision.BLOCKED_START）が在れば、人が確認に答えて始まった会話が自分を部署の会話として属性に書き、窓に attach を打つ。
+属性の会話がほかに動いている作業場で始まった会話（窓への貼り付けで起動のコマンドがもう一度打たれた物など）は 2 本目と見て、役の本文の
 代わりに引く文を足し、以後の発言を UserPromptSubmit で止める（2026-12-06、my_notes のタスク 265241）。
 
 会社の形で役の名前を替え、前の名前を former_names に書いたら、属性 company.role に前の名前を持つ場所は、会話の始まりに今の名前に
@@ -101,7 +103,7 @@ if typing.TYPE_CHECKING:
     from companytypes import Info, Shape
     from porttypes import Payload
 
-    _Flags = tuple[bool, str | None, str | None]   # _append_notes の flags
+    _Flags = tuple[bool, str | None, str | None, list[str]]   # _append_notes の flags
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -447,8 +449,8 @@ def _role_text_or_hint(payload: Payload, cwd: str, env: Mapping[str, str], attrs
 
 
 def _append_notes(text: str | None, cwd: str, attrs: deptattrs.Attrs, flags: _Flags) -> str | None:
-    """本文の後ろに、席の引き継ぎ・TMPDIR の行を足す。flags は (部署の会話か, 会話の id を書いたか, TMPDIR の置き場)。"""
-    dept, wrote_session, tmp = flags
+    """本文の後ろに、席の引き継ぎ・TMPDIR・席の訳の行を足す。flags は (部署の会話か, 会話の id を書いたか, TMPDIR の置き場, 席の訳の行)。"""
+    dept, wrote_session, tmp, seat_notes = flags
     if text and wrote_session and gitx.is_main_worktree(cwd) is True:
         # 本社の窓口の会話が /clear などで会話の id を替えた: 席はこのフックが引き継いだと会話に知らせる（窓口が空にした後に毎回
         # --desk --dry-run を打って確かめなくてよい。c52730 の 6）
@@ -456,6 +458,8 @@ def _append_notes(text: str | None, cwd: str, attrs: deptattrs.Attrs, flags: _Fl
                  "書き直した。--desk を打ち直さなくてよい）")
     if text and dept and tmp:
         text += "\n\n" + tmpdir_note(tmp)
+    if text and seat_notes:
+        text += "\n\n" + "\n".join(seat_notes)
     return text
 
 
@@ -468,14 +472,18 @@ def main(stdin: typing.IO[str] = sys.stdin, env: Mapping[str, str] = os.environ)
         print(chat.added_context(chat.START, roleseat.STANDDOWN_AGAIN))
         return 0
     cwd = payload.get("cwd") or os.getcwd()
-    attrs = placeattrs.read(cwd)
-    held = roleseat.second_talk(payload, cwd, attrs, env)
+    attrs, held = placeattrs.read(cwd), None
+    seat_notes: list[str] = []
+    try:
+        attrs, held, seat_notes = roleseat.take_seat(payload, cwd, attrs, env)
+    except (gitx.GitError, OSError) as e:   # 席を書けなくても、会話は止めない
+        print(f"works-dispatch: 確認で止まった起動の後に始まった会話を、部署の会話として書けなかった（{e}）", file=sys.stderr)
     if held:
         return roleseat.stand_down(held, attrs, env)
     attrs, wrote = _rewrite_attrs(payload, cwd, attrs, env)
     tmp = _put_env_files(attrs, env)
     text, dept = _role_text_or_hint(payload, cwd, env, attrs)
-    text = _append_notes(text, cwd, attrs, (dept, wrote[0], tmp))
+    text = _append_notes(text, cwd, attrs, (dept, wrote[0], tmp, seat_notes))
     if text and dept:
         note_size(text, cwd, attrs)   # 上限と比べるのは、後ろに足した行（_append_notes）も入れた、実際に出す文
         text = fit(text)

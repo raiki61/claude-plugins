@@ -37,11 +37,18 @@ class RetireWorld(FlowWorld):
         def stop(config_dir: str | None, job: str) -> tuple[bool, str]:
             self.stopped.append(job)
             self.state = "stopped"
-            self.ports.term.end_attach(job)
             return True, ""
         self.ports.stop_session = stop
         h = self.ports.term
         h.front[self.window] = ["claude-a1", "attach", "d"]
+        real_keys = h.send_keys
+
+        def keys(pane: str, *k: str) -> None:   # attach の画面は Ctrl+Z と Esc でシェルに戻る
+            real_keys(pane, *k)
+            if k == ("escape",):
+                h.talking.discard(pane)
+                h.front.pop(pane, None)
+        h.send_keys = keys
         self.removed: list[str] = []
 
         def remove(config_dir: str | None, session_id: str, runner: object = None, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:

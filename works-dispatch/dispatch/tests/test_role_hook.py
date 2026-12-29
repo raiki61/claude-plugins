@@ -8,7 +8,7 @@ import json
 import os
 import pathlib
 import re
-from taskcore.ids import JobId, SessionId
+from taskcore.ids import SessionId
 import installed
 from deptattrs import Attrs
 import shlex
@@ -27,9 +27,7 @@ import askflow
 import asknew
 import askboss
 import queuecmds
-import placeattrs
 import roleload
-import roleseat
 import shaperole
 import stops
 import role_hook
@@ -54,7 +52,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from typing import Any
     import subprocess
-    from porttypes import Payload, Session
+    from porttypes import Payload
     from kit.cmdrun import Runner
 
 
@@ -72,15 +70,6 @@ class Hook(unittest.TestCase):
         末尾は OTHER。会社の名前は SHAPE の name。"""
         got = roleload.load(write(f"{scratch()}/c.toml", shape))
         return role.context(role_name, got["roles"].get(role_name), role.Membership("試しの会社", head_office=head_office), shared=got["shared"]) + OTHER
-
-    def test_a_second_background_talk_in_a_department_whose_talk_is_alive_is_told_from_the_first(self) -> None:
-        # 起動のコマンドがもう一度打たれた物。部署の会話が動いていれば 2 本目で、止まっていれば席の取り直し（renews）に任せる
-        provision.mark(self.place, self.src, {"role": "作業", "session": "s-live", "job": "aaaa1111"}, self.g)
-        live: Session = {"id": JobId("aaaa1111"), "sessionId": SessionId("s-live"), "kind": "background", "state": "working"}
-        payload: Payload = {"session_id": SessionId("s-new"), "source": "startup"}
-        for listed, job, want in (([live], "bbbb2222", live), ([], "bbbb2222", None), ([live], "aaaa1111", None)):
-            with self.subTest(listed=len(listed), job=job), mock.patch.object(claudex, "sessions", return_value=listed):
-                self.assertEqual(roleseat.second_talk(payload, self.place, placeattrs.read(self.place), {claudex.JOB_ENV: f"/jobs/{job}"}), want)
 
     def test_clear_compact_and_resume_rewrite_the_department_session_and_keep_the_job(self) -> None:
         # /clear で会話の id が変わる。古い id のままだと --ask が動き出しを見られず、Stop フックが部署の会話を見分けなかった。

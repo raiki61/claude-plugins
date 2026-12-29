@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import shutil
 import typing
 
 import claudex_talk
@@ -26,7 +24,6 @@ from claudex_screen import input_box, typed  # noqa: F401
 if typing.TYPE_CHECKING:
     from taskcore.ids import JobId, SessionId, TalkId
     from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-    from subprocess import CompletedProcess
     from kit.cmdrun import Runner
     from porttypes import AgentStatus, Session, Sessions, TalkState, TalkStatus
     from talktypes import PluginEntry, PluginRecord
@@ -251,34 +248,6 @@ def missing_flags(runner: Runner = _default_runner, flags: Sequence[str] = TASK_
     return [f for f in flags if f not in text]
 
 
-# 会話の中で動く処理にだけ Claude Code が足す環境変数の頭と名前。ほかの会話を起動するシェルへ渡さない（account_shell）
-SESSION_ENV_HEADS, SESSION_ENV_NAMES = ("CLAUDE",), ("AI_AGENT", "GIT_EDITOR")
-# 裏の会話を起動した `claude --bg` が出す行（「backgrounded · <短い id> · <名前>」。https://code.claude.com/docs/en/agent-view の
-# 「Dispatch an agent from your shell」）
-BACKGROUNDED = re.compile(r"backgrounded · (\S+)")
-
-
-def account_shell(line: str, cwd: str, env: Mapping[str, str], runner: Callable[..., CompletedProcess[str]] = cmdrun.run_apart) -> tuple[bool, str]:
-    """アカウントのコマンドを頭に置いた 1 行 line を、フォルダ cwd の利用者のログインのシェルで走らせる（端末は使わない）。書く口。
-    (終了の値が 0 か, 出力)。アカウントのコマンドはシェルの関数のことがあり、鍵はその関数が入れるので、シェルを通す。env は打った側の環境で、
-    打った会話の印と、その会話の設定のフォルダの下を指す PATH・TMPDIR は渡さない（裏の会話を受け持つ常駐の処理がまだ無ければ、この環境で起動する）。"""
-    from vendor import login_shell   # 会話を起動するときだけ使う
-    mine = config_folder(None, env)
-    clean = {k: v for k, v in env.items() if not (k.startswith(SESSION_ENV_HEADS) or k in SESSION_ENV_NAMES or k == "TMPDIR" and filex.inside(v, mine))}
-    clean["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if p and not filex.inside(p, mine))
-    shell = login_shell.posix_shell(env)
-    argv = [shell, "-lic", line] if shell else [
-        next(filter(shutil.which, login_shell.POWERSHELLS), login_shell.POWERSHELLS[-1]), "-NoLogo", "-NonInteractive", "-Command", line]
-    p = runner(argv, cwd, clean)
-    return p.returncode == 0, ((p.stdout or "") + (p.stderr or "")).strip()
-
-
-def started_job(said: str) -> JobId | None:
-    """`claude --bg` の出力から、起動した裏の会話の短い id。起動したと出ていなければ None。"""
-    found = BACKGROUNDED.search(said)
-    return typing.cast("JobId", found.group(1)) if found else None
-
-
 def attach_id(entry: Session | None, session_id: SessionId | None = None) -> JobId | None:
     """`claude attach` に渡す会話の id。会話の一覧（claude agents --json）の短い `id`（8 字）を使う。Claude Code 2.1.301 の attach は
     長い id（sessionId。UUID）を「No job matching」と断る（まっさらな環境での 6 回目の試し）。一覧に無ければ、長い id の頭の 8 字
@@ -319,7 +288,7 @@ def no_session(said: str | None) -> bool:
 
 def stop_session(config_dir: str | None, job: JobId, runner: Runner = _default_runner, base_env: Mapping[str, str] | None = None) -> tuple[bool, str]:
     """そのアカウントの裏の会話を止める（`claude stop <id>`。会話の記録は残り、attach で戻せる）。書く口。(止まったか, claude の言葉)。
-    会話を開いた attach の画面も終わり、窓はシェルに戻る（2026-12-29 に 2.1.358 で見た。docs/observed.md）。
+    窓に attach の画面が開いたままだと、attach が会話を再開させるので、先に窓をシェルに戻す（launch.to_shell）。
     stop がその id の裏の会話を見つけない（no_session）ときは、止める会話がもう無いので止まったとみなす（rm と同じ。2026-12-09 に、VM が
     落ちて裏の処理が消えた部署を手で --resume した窓で、/exit の後の stop がこの言葉で断られ、--move が止まる形だった）。"""
     return _end_job(["claude", "stop", job], config_dir, runner, base_env)
@@ -441,12 +410,6 @@ def attach_view(commands: Iterable[str] | None) -> bool:
 def attach_command(command: str | None, job: JobId) -> str:
     """そのアカウントの起動のコマンド（アカウントが無く None なら COMMAND）で、裏の会話 job を窓に開く 1 行。"""
     return f"{COMMAND if command is None else command} attach {job}"
-
-
-def respawn_command(command: str | None, job: JobId) -> str:
-    """そのアカウントの起動のコマンドで、裏の会話 job を起動し直す 1 行（https://code.claude.com/docs/en/agent-view の「Manage sessions from
-    the shell」。止まった会話も起動する）。"""
-    return f"{COMMAND if command is None else command} respawn {job}"
 
 
 def accounts_draft(found: Iterable[str]) -> list[str]:

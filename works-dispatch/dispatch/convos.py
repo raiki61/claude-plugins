@@ -15,7 +15,6 @@ import typing
 import deptattrs
 import gitx
 from kit import filex, timex
-from kit.outcome import Refused
 import roster
 import rolelaunch
 import deliver_target
@@ -60,6 +59,25 @@ def talk_status(dept: Department, pane: PaneId, talks: Talks) -> AgentStatus | N
     acc = account_of(dept, talks.accounts)
     return chat.talk_status(talks.ports.term.agent(pane).get("agent_status"),
                             lambda: talks.ports.list_sessions(acc.config_dir if acc else None), dept["attrs"].session)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Return:
+    """部署の会話を窓へ戻す 1 回（revive）が、段をまたいで使う物。dept は部署、full は戻す会話の長い id、found はその id を属性でなく
+    会話の一覧から決めたか（戻ったら属性に書き戻す）、talks は会話を見る物。"""
+    dept: Department
+    full: SessionId
+    found: bool
+    talks: Talks
+
+    @property
+    def account(self) -> config.Account | None:
+        return account_of(self.dept, self.talks.accounts)
+
+    @property
+    def command(self) -> str:
+        """アカウントのコマンド（アカウントが分からなければ既定の物）。"""
+        return self.account.command if self.account else chat.COMMAND
 
 
 # 落ちた部署の会話を attach で戻した後、窓に会話が出るのを見る回数（1 回ごとに ports.pause）
@@ -168,8 +186,8 @@ def revive(dept: Department, talks: Talks) -> tuple[PaneId | None, str]:
     部署の場所の裏の会話。roster.talk_id に会話の一覧だけを渡す）で、部署のペインに
     `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
     戻る（まっさらな環境での 5 回目の試しの 1。Windows で確かめた）。(戻ったペインか None, 言葉)。
-    会話が裏の会話の一覧から消えていれば（VM や PC が落ちた）、同じ会話を裏の会話として続けさせてから attach する（_resume_background）。
-    手で `claude --resume` を打って窓の前の会話にすると、部署の扱い（--move・--retire）から外れる
+    attach が裏の会話を見つけない（VM や PC が落ちて、裏の会話の一覧から消えた）ときは、同じ会話を裏の会話として続けさせてから
+    attach し直す（_resume_background）。手で `claude --resume` を打って窓の前の会話にすると、部署の扱い（--move・--retire）から外れる
     （2026-12-09 に arsenal の部署で、--move が 4 回移せなかった）。"""
     full, found = roster.talk_id(dept, sessions=talks.sessions)
     if not full:
@@ -177,38 +195,52 @@ def revive(dept: Department, talks: Talks) -> tuple[PaneId | None, str]:
     if found:
         # 属性に会話の id が無く、会話の一覧の部署の場所の裏の会話で決めた（roster.talk_id）: その会話で戻し、戻ったら属性に書き戻す
         dept = {**dept, "attrs": dept["attrs"].over(found)}
-    acc, ports = account_of(dept, talks.accounts), talks.ports
-    job = job_id(dept, full, talks.sessions)
+    acc = account_of(dept, talks.accounts)
+    sid = job_id(dept, full, talks.sessions)
+    command = chat.attach_command(acc.command if acc else None, sid)
     dept, pane, why = _shell_pane(dept, talks)
     if pane is None:
-        return None, f"部署の会話を戻せなかった（{why}）。部署の作業場のペインで {chat.attach_command(acc.command if acc else None, job)} を打って戻す"
-    alive = _kept_alive(dept, full, job, acc, ports)
-    if isinstance(alive, Refused):
-        return None, alive.why
-    if alive != job:   # 裏の会話の一覧から消えていたので、続けさせた
-        found = {**found, "session": full, "job": alive}
-    command = chat.attach_command(acc.command if acc else None, alive)
-    got = launch.attach({"account": {"command": acc.command if acc else chat.COMMAND}}, pane, alive, ports.term)
-    if got["status"] != "attached" or not _came_back(pane, ports):
-        return None, _not_back(pane, command, ports)
-    return pane, f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した" + (_mark_back(dept, found, talks) if found else "")
+        return None, f"部署の会話を戻せなかった（{why}）。部署の作業場のペインで {command} を打って戻す"
+    back = _Return(dept, full, bool(found), talks)
+    got = launch.attach({"account": {"command": back.command}}, pane, sid, talks.ports.term)
+    if got["status"] != "attached":
+        return None, f"部署の会話を戻せなかった（{got['detail']}）。部署のペイン {pane} で {command} を打って戻す"
+    return _seen_back(back, pane, command)
 
 
-def _kept_alive(dept: Department, full: SessionId, job: JobId, acc: config.Account | None, ports: Ports) -> JobId | Refused:
-    """部署の会話が裏の会話の一覧に在れば（落ちて止まった物も）、その短い id（job）。消えていれば裏で続けさせた（_resume_background）会話の短い id。
-    手で別の窓に `claude --resume` で開かれているか、続けさせられなければ、訳。一覧を読めなければ、在ると見る。"""
+def _seen_back(back: _Return, pane: PaneId, command: str) -> tuple[PaneId | None, str]:
+    """attach を打った後の窓を見て、revive が返す (戻ったペインか None, 言葉)。"""
+    ports = back.talks.ports
+    if _came_back(pane, ports):
+        said = f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した"
+        if back.found:
+            said += _mark_back(back)
+        return pane, said
+    if _job_unknown(pane, ports):
+        return _resume_background(back, pane)
+    return None, _not_back(pane, command, ports)
+
+
+def _job_unknown(pane: PaneId, ports: Ports) -> bool:
+    """attach を打った窓に、裏の会話が見つからないという断り（chat.no_session）が出て、シェルに戻っているか。"""
     try:
-        items = ports.list_sessions(acc.config_dir if acc else None, include_done=True)
+        return chat.no_session(ports.term.read(pane, 6)) and (os.name == "nt" or ports.term.shell_in_front(pane))
+    except term.Error:
+        return False
+
+
+def _running_elsewhere(acc: config.Account | None, full: SessionId, ports: Ports) -> str | None:
+    """部署の会話 full（長い id）が、裏の会話の一覧に無いのにほかで動いているなら（手で別の窓に `claude --resume` で開いた形）、
+    裏で続けさせない訳。会話の一覧に出ない会話は見分けられない。"""
+    try:
+        running = next((x for x in ports.list_sessions(acc.config_dir if acc else None)
+                        if x.get("sessionId") == full and not chat.finished(x)), None)
     except chat.Error:
-        return job
-    listed = next((x for x in items if chat.same_talk(x, (full, job))), None)
-    if listed is None:
-        resumed = _resume_background(dept, full, acc, ports)
-        return Refused(f"部署の裏の会話 {full} が一覧に無く、裏で続けさせる（--bg --resume）こともできなかった（{resumed.why}）") if isinstance(resumed, Refused) else resumed
-    if listed.get("kind") == "interactive":
-        return Refused(f"部署の会話 {full} は裏の会話の一覧に無いが、ほかで動いている（処理 {listed.get('pid') or '-'}）ので、裏で続けさせない"
-                       f"（2 つ目の写しを立てない）。その会話を {chat.EXIT} で閉じてから打ち直す")
-    return job
+        return None
+    if not running:
+        return None
+    return (f"部署の会話 {full} は裏の会話の一覧に無いが、ほかで動いている（処理 {running.get('pid') or running.get('id') or '-'}）ので、"
+                        f"裏で続けさせない（2 つ目の写しを立てない）。その会話を {chat.EXIT} で閉じてから打ち直す")
 
 
 def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> rolelaunch.Flags:
@@ -223,12 +255,18 @@ def _launched_flags(attrs: deptattrs.Attrs, env: Mapping[str, str]) -> rolelaunc
     return rolelaunch.Flags(launched.get("model"), chat.effort_of(env) if effort == rolelaunch.INHERIT else effort)
 
 
-def _resume_background(dept: Department, full: SessionId, acc: config.Account | None, ports: Ports) -> JobId | Refused:
-    """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせる
-    （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）。名前・設定（部署の作業場の .git の
-    場所に書いた役の設定、無ければ部署の既定）・model・effort（_launched_flags）は、部署を立てたときと同じ。会話の短い id か、起動しなかった訳。
-    一覧に無くても、会話の記録が残っていれば戻る（2026-12-09 に 2.1.340 で、claude rm で一覧から外した会話で確かめた）。"""
+def _resume_background(back: _Return, pane: PaneId) -> tuple[PaneId | None, str]:
+    """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
+    （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
+    場所に書いた役の設定、無ければ部署の既定）・model・effort（_launched_flags）は、部署を立てたときと同じ。(戻ったペインか None, 言葉)。
+    同じ id の会話がほかで動いていれば（_running_elsewhere）、--bg --resume は 2 つ目の写しを起動する（`claude --help` の --bg）ので打たない。
+    裏の会話の一覧から消えても、会話の記録が残っていれば同じ短い id で戻る（2026-12-09 に 2.1.340 で、claude rm で一覧から外した
+    会話で確かめた。attach は「No session matching」と断り、--bg --resume の後の attach で戻った）。"""
+    dept, full, ports, command = back.dept, back.full, back.talks.ports, back.command
     a = dept["attrs"]
+    busy = _running_elsewhere(back.account, full, ports)
+    if busy:
+        return None, busy
     model, effort = _launched_flags(a, ports.env)
     try:
         folder = ports.git.git_dir(dept["path"])
@@ -237,8 +275,20 @@ def _resume_background(dept: Department, full: SessionId, acc: config.Account | 
     except (gitx.GitError, OSError):
         own = ""
     settings = own if own and os.path.isfile(own) else ports.department_settings()
-    talk = launch.Talk(a.name or os.path.basename(dept["path"]), settings, model=model, effort=effort, resume=full)
-    return launch.start_background(acc.command if acc else chat.COMMAND, dept["path"], talk, ports)
+    name = a.name or os.path.basename(dept["path"])
+    talk = launch.Talk(name, settings, model=model, effort=effort, resume=full)
+    got = launch.start_background({"account": {"command": command}}, pane, talk, ports.term, launch.Shell(pause=ports.pause))
+    resumed = f"{command} --bg --resume {full}"
+    if got["status"] != "sent" or got["detail"]:   # sent でも、打ち込んだ後のペインを読めなければ、前に何が居るか分からないので attach を打たない
+        end = "起動したかを確かめられなかった" if got["status"] == "sent" else "起動できなかった"
+        return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが{end}（{got['detail'] or got['status']}）"
+    sid = chat.attach_id(None, full)
+    assert sid is not None   # full が在れば、その頭から作る
+    shown = launch.attach({"account": {"command": command}}, pane, sid, ports.term)
+    if shown["status"] != "attached" or not _came_back(pane, ports):
+        return None, _not_back(pane, chat.attach_command(command, sid), ports)
+    said = f"部署の裏の会話が一覧に無かったので、ペイン {pane} で {resumed} を打って裏で続けさせ、attach で戻した"
+    return pane, said + (_mark_back(back) if back.found else "")
 
 
 def job_id(dept: Department, full: SessionId, sessions_: Sessions | None) -> JobId:
@@ -262,11 +312,16 @@ def _shell_pane(dept: Department, talks: Talks) -> tuple[Department, PaneId | No
             # ペインを閉じると部署の作業場も閉じる。開き直し、新しいペインのシェルで attach を打つ
             dept = _reopen(dept, talks)
         pane = next((p["pane_id"] for p in dept["panes"] if ports.term.shell_in_front(p["pane_id"])), None)
+        if pane is None:
+            # 止まった attach が窓の前に残っていれば Ctrl+Z（2.1.302 からは続けて Esc）でシェルに戻し、シェルに戻るのを見る
+            for p in dept["panes"]:
+                if launch.to_shell(p["pane_id"], ports.term, ports.pause, REVIVE_LOOKS):
+                    pane = p["pane_id"]
+                    break
     except term.Error as e:
         return dept, None, str(e)
-    if pane or not dept["panes"]:
-        return dept, pane, f"部署の作業場が {term.NAME} に開いていない"
-    return dept, None, "部署のペインの前にシェルが居ない: " + launch.front_note(dept["panes"][0]["pane_id"], ports.term)
+    why = f"部署の作業場が {term.NAME} に開いていない" if not dept["panes"] else "部署のペインの前にシェルが居ない"
+    return dept, pane, why
 
 
 def _reopen(dept: Department, talks: Talks) -> Department:
@@ -280,7 +335,10 @@ def _reopen(dept: Department, talks: Talks) -> Department:
         sync.apply([sync.op(fresh, dept["attrs"], len(talks.accounts) > 1)], ports.term)
         if ws:
             sync.apply_workspaces([sync.kind_op(ws, dept.get("seat"))], ports.term)
-        launch.shell_back(fresh, ports.term, ports.pause)
+        for _ in range(REVIVE_LOOKS):
+            if ports.term.shell_in_front(fresh):
+                break
+            ports.pause()
     return dept
 
 
@@ -291,7 +349,7 @@ def _came_back(pane: PaneId, ports: Ports) -> bool:
         try:
             screen = ports.term.read(pane, 6)
             alive = ports.term.agent(pane).get("agent") and not EXITED.search(screen or "") \
-                and (os.name == "nt" or not ports.term.shell_in_front(pane))
+                and not chat.no_session(screen) and (os.name == "nt" or not ports.term.shell_in_front(pane))
         except term.Error:
             alive = False
         if alive:
@@ -299,19 +357,21 @@ def _came_back(pane: PaneId, ports: Ports) -> bool:
     return False
 
 
-def _mark_back(dept: Department, found: Mapping[str, str | None], talks: Talks) -> str:
-    """窓に戻った会話の id など（found）を部署の属性に書き戻し、言葉に足す一言を返す。戻ったのを見てから書く（外れた会話を属性に残さない）。"""
-    ports = talks.ports
+def _mark_back(back: _Return) -> str:
+    """会話の一覧から選んで戻した会話を部署の属性に書き戻し、言葉に足す一言を返す。"""
+    # 会話の一覧から選んだ会話が窓に戻ったのを見てから、属性に書き戻す（外れた会話を属性に残さない）
+    dept, ports = back.dept, back.talks.ports
     try:
-        source = talks.source
+        source = back.talks.source
         if not source:
             common = ports.git.common_dir(dept["path"])
             assert common is not None   # 属性（git の設定）を読めた部署の作業場
             source = gitx.root_of(common)
-        provision.mark(dept["path"], source, found, ports.git)
-        return "（戻した会話の id を部署の属性に書いた）"
+        provision.mark(dept["path"], source,
+                       {k: dept["attrs"].value(k) for k in ("session", "job", "account")}, ports.git)
+        return "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
     except (gitx.GitError, OSError) as e:
-        return f"（戻した会話の id を部署の属性に書けなかった: {e}）"
+        return f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
 
 
 def _not_back(pane: PaneId, command: str, ports: Ports) -> str:

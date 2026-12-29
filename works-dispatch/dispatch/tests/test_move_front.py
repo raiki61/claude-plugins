@@ -40,6 +40,7 @@ class MoveFront(MoveWorld):
             rc, out = self.main(self.src, "--move", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("/exit", self.typed_lines())
+        self.assertNotIn("ctrl+z", [w[2] for w in self.ports.term.writes if w[0] == "send_keys"])   # attach の閉じ方は使わない
         self.assertEqual(self.stopped, [("c1", "d")])
         self.assertEqual(len(seen), 1)
 

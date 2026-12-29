@@ -14,7 +14,6 @@ import typing
 import unittest
 
 from .dispatch_cases import FakeHerdr, gitx_source
-from .portstubs import BarePorts
 from .worlds import TaskWorld
 import claudex
 import dispatch
@@ -24,7 +23,7 @@ import roleload
 from nodes import deliver, launch, provision, role, tree
 from . import scratch, write
 from .role_cases import SHAPE
-from .typed import given, noted, refusal, role as role_of, shape as shape_of, skill, taken
+from .typed import given, refusal, role as role_of, shape as shape_of, skill, taken
 
 if typing.TYPE_CHECKING:
     import companytypes
@@ -457,29 +456,29 @@ class ModelAndEffort(unittest.TestCase):
 
 
 class Launch(unittest.TestCase):
-    def started(self, posix: bool, **kw: str) -> str:
-        """起動の 1 行。"""
-        lines: list[str] = []
-        ports = BarePorts()
-        ports.run_account = lambda line, cwd: noted(lines, line, (True, "backgrounded · 7c5dcf5d · 直し"))
-        self.assertEqual(launch.start_background("claude-a1", "/w", launch.Talk("直し", "s.json", "タスク", **kw), ports, launch.Shell(posix=posix)), "7c5dcf5d")
-        return lines[0]
+    ROW: LaunchRow = {"account": {"command": "claude-a1"}}
+
+    def started(self, posix: bool, **kw: str) -> tuple[PaneResult[LaunchStatus], str]:
+        h = FakeHerdr()
+        got = launch.start_background(self.ROW, PaneId("P0"), launch.Talk("直し", "s.json", "タスク", **kw), h, launch.Shell(posix=posix, pause=lambda: None))
+        return got, [w[2] for w in h.writes if w[0] == "run"][0]
 
     def test_model_is_put_before_the_first_text(self) -> None:
-        command = self.started(True, model="haiku")
+        got, command = self.started(True, model="haiku")
+        self.assertEqual(got["status"], "sent")
         self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "--model", "haiku", "タスク"])
 
     def test_effort_is_put_after_the_model(self) -> None:
-        command = self.started(True, model="haiku", effort="low")
+        _, command = self.started(True, model="haiku", effort="low")
         self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "--model", "haiku",
                                                 "--effort", "low", "タスク"])
-        command = self.started(True, effort="max")
+        _, command = self.started(True, effort="max")
         self.assertEqual(shlex.split(command)[-3:], ["--effort", "max", "タスク"])
 
     def test_without_model_the_command_is_as_before(self) -> None:
-        command = self.started(True)
+        _, command = self.started(True)
         self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "タスク"])
-        command = self.started(False, model="haiku")
+        _, command = self.started(False, model="haiku")
         self.assertIn('--model "haiku"', command)
 
 

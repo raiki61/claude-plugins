@@ -254,21 +254,37 @@ class FlowBase(FlowWorld):
         """部署の窓の入力フィールドに text が在る画面にする（空なら、手の空いた窓）。"""
         self.ports.term.screen = f"{'─' * 20}\n❯ {text}\n{'─' * 20}\n"
 
-    def restartable(self, ok: bool = True) -> None:
-        """部署の裏の会話を起動し直して（claude respawn）attach で開ける形。窓は attach の画面で、起動し直すとシェルに戻り、attach を打つと会話が
-        戻る。起動し直した会話の id は self.stopped に残る。ok が偽なら、claude が起動し直すのを断る。"""
-        h, run_account = self.ports.term, self.ports.run_account
+    def restartable(self, stop_ok: bool = True) -> None:
+        """部署の裏の会話を止めて attach で戻せる形。窓は attach の画面で、Ctrl+Z の後の Esc でシェルに戻り、attach を打つと会話が戻る。
+        止めた会話の id は self.stopped に残り、会話の一覧ではその会話が stopped に替わる。"""
+        h = self.ports.term
         self.stopped: list[str] = []
         h.front[self.window] = ["claude-a1", "attach", "d"]
+        real_keys, real_run, listed = h.send_keys, h.run, self.ports.list_sessions
 
-        def respawn(line: str, cwd: str) -> tuple[bool, str]:
-            if " respawn " not in line:
-                return run_account(line, cwd)
-            if not ok:
-                return False, "respawn failed"
-            self.stopped.append(line.split()[2])
-            return run_account(line, cwd)
-        self.ports.run_account = respawn
+        def keys(pane: str, *k: str) -> None:
+            real_keys(pane, *k)
+            if k == ("escape",):
+                h.talking.discard(pane)
+                h.front.pop(pane, None)
+
+        def run(pane: str, command: str) -> None:
+            real_run(pane, command)
+            if " attach " in command:
+                h.talking.add(pane)
+                h.front[pane] = command.split()
+
+        h.send_keys, h.run = keys, run
+        self.ports.stop_session = lambda config_dir, job: self.stop_listed(job, listed(config_dir, True)) if stop_ok else (False, "No job matching")
+        self.ports.list_sessions = lambda config_dir, include_done=False: [
+            {**x, "state": "stopped"} if x.get("id") in self.stopped else x for x in listed(config_dir, include_done)]
+
+    def stop_listed(self, job: str, listed: Iterable[Session]) -> tuple[bool, str]:
+        """会話を止める口の偽物。claude は一覧の短い id だけを受け、ほかの字は無いと断る（口はその答えを、もう止まっていると読む）。"""
+        if job not in {x.get("id") for x in listed}:
+            return True, f"No session matching '{job}'"
+        self.stopped.append(job)
+        return True, ""
 
     def attaches(self) -> list[str]:
         return [w[2] for w in self.ports.term.writes if w[0] == "run" and " attach " in w[2]]

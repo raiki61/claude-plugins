@@ -70,7 +70,6 @@ class MoveDesk(MoveWorld):
             self.stopped.append((os.path.basename(config_dir or ""), job))
             if stops[0]:
                 alive.clear()
-                self.ports.term.end_attach(job)
             return stops
         self.ports.stop_session = stop
 
@@ -88,10 +87,7 @@ class MoveDesk(MoveWorld):
 
     def test_a_desk_shown_by_attach_that_cannot_be_moved_is_attached_back(self) -> None:
         failed: PaneResult[LaunchStatus] = {"pane": PaneId(self.desk), "status": "launch_failed", "detail": "起動できない"}
-        cases: tuple[tuple[str, tuple[bool, str], str, list[str]], ...] = (
-                 ("止められない", (False, "断り"), "窓口の会話を終えられない", []),   # 会話も窓の画面もそのまま
-                 ("起動できない", (True, ""), "前の会話を attach で戻した", ["claude-a1 attach dk"]))
-        for what, stops, detail, runs in cases:
+        for what, stops, detail in (("止められない", (False, "断り"), "窓口の会話を終えられない"), ("起動できない", (True, ""), "前の会話を attach で戻した")):
             with self.subTest(what=what):
                 self.ports.term.writes.clear()
                 self.attached_desk(stops)
@@ -99,7 +95,7 @@ class MoveDesk(MoveWorld):
                     rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
                 self.assertEqual(rc, 1, out)
                 self.assertIn(detail, out)
-                self.assertEqual(self.desk_runs(), runs)
+                self.assertEqual(self.desk_runs(), ["claude-a1 attach dk"])
 
     def front_desk(self) -> None:
         """窓口が手前の会話で、窓の前に会話の処理（company.pid）が居て、会話の一覧にもその番号で出る。"""

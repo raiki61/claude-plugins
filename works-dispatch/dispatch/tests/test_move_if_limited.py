@@ -37,8 +37,7 @@ class MoveIfLimited(MoveWorld):
         with swap_start(task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
-        self.assertEqual((seen, self.stopped), ([], []))   # 移さず、止めもせず、同じアカウントのまま起動し直して attach で戻す
-        self.assertIn(("run", self.window, "claude-a1 respawn d"), self.ports.term.writes)
+        self.assertEqual((seen, self.stopped), ([], [("c1", "d")]))   # 移さず、同じアカウントのまま裏で止めて attach で戻す
         self.assertEqual(self.ports.slept, [movehold.WAIT])
         self.assertEqual((self.typed_lines(), self.go_on_notices()), ([], [movehold.GO_ON.format(account="a1")]))
         (say,) = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]

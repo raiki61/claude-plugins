@@ -403,9 +403,6 @@ class BarePorts(wiring.Ports):
     def stop_session(self, config_dir: str | None, job: str) -> tuple[bool, str]:
         unanswered("ports.stop_session")
 
-    def run_account(self, line: str, cwd: str) -> tuple[bool, str]:
-        unanswered("ports.run_account")
-
     def stop_shells(self, job: str) -> StoppedShells | None:
         unanswered("ports.stop_shells")
 

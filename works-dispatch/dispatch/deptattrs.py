@@ -42,6 +42,7 @@ class Attrs:
     pid: Optional[str] = None             # 窓口だけ（gitattrs.DESK_ONLY）
     model: Optional[str] = None
     effort: Optional[str] = None
+    blocked_start: Optional[str] = None   # provision.BLOCKED_START
 
     # 受けているタスクと依頼元
     ask: "Optional[AskId]" = None

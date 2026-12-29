@@ -22,8 +22,8 @@
    ただし、メインブランチに入っていないブランチでも、部署の先頭が origin のどれかのブランチに在る（同じ名前のブランチの先頭が同じか、
    ほかのブランチの先頭の祖先。origin に問い合わせて確かめる。parked_on）なら畳み、どのブランチに残っているかを出す。成果は origin のブランチに残る（中止したタスクの部署は、入れずにブランチを残せと頼まれる。--done は入れていない部署を断るので、
    依頼元が --retire で畳む。2026-10-20 に、origin に push 済みの中止した部署が「メインブランチに入っていない」で残った。タスク番号 d28a74）。
-3. 会話が動いていれば、窓の前にシェルか attach の画面のほかの物が居ないのを見てから、claude stop で止め（attach の画面も終わる）、
-   --move と同じ回数だけ止まったかを読み戻す。一覧に処理の番号（pid）の無い会話は、動く処理が無いので止まったとみなす。
+3. 会話が動いていれば、窓の attach の画面をシェルに戻し（launch.to_shell。attach が開いたままだと会話を再開させる）、claude stop で
+   止め、--move と同じ回数だけ止まったかを読み戻す。一覧に処理の番号（pid）の無い会話は、動く処理が無いので止まったとみなす。
 3a. --dry-run なら、2 の確かめの後で、止める会話・消す会話（部署の前の会話も）・消す場所を出して終える（何も止めず消さない）。1b の
    作業場が先に消えた部署も同じ。2026-12-12 に --retire が --dry-run を見ずに部署を畳んだ（タスク番号 7acbb6）。
 4. --clean と同じ部品（clean.retire）で片付ける。部署の会話は、今の会話と、作業場で終わった前の会話（--move が前のアカウントに止めて
@@ -292,13 +292,12 @@ class _Retire:
         return 0
 
     def stop(self) -> int | None:
-        """会話が動いていれば、窓の前にほかの物が居ないのを見て止め、止まったのを読み戻し、止めた後の行をもう一度確かめる（retire の 3）。"""
+        """会話が動いていれば、窓をシェルに戻して止め、止まったのを読み戻し、止めた後の行をもう一度確かめる（retire の 3）。"""
         if self.r["reason"] != "running":
             return None
         for pane in self.dept["panes"]:
-            held = launch.held_by_other(pane["pane_id"], self.ports.term)
-            if held:
-                return self.kept(f"窓 {pane['pane_id']} を閉じられない（{held}）")
+            if not launch.to_shell(pane["pane_id"], self.ports.term, self.ports.pause):
+                return self.kept(f"窓 {pane['pane_id']} をシェルに戻せない（{launch.front_note(pane['pane_id'], self.ports.term)}）")
         session = self.r["session"]
         assert session is not None   # 動いている（running）と見た会話は、一覧に id が在る
         ok, said = self.ports.stop_session(self.r["config_dir"], chat.short_id(session))

@@ -6,11 +6,6 @@ dispatch が頼る herdr・Claude Code・git・gh の振る舞いのうち、文
 
 - herdr の `agent wait` は、まだ会話を見つけていないペインでは待たずに `agent_not_found` を返す。`herdr.wait_ready` は、ペインで前面に動いているプロセス（`pane process-info`）を見て待ち直す。
 - 2026-12-23（Claude Code 2.1.357、herdr 0.9.5）: `claude -p` と Agent SDK で動く会話も、動いている間は `claude agents --json` に載り、人が窓で開いた会話と同じ `kind: "interactive"` になる（名前はフォルダの名前から付く。見分ける `entrypoint`〔`sdk-cli`・`sdk-ts`〕は一覧に出ない）。会話から切り離して起動した物は、起動した会話を `claude stop` で止めた後も動き続ける。`herdr agent wait` は `--until` を渡さないと idle・done・blocked まで返らず、最初の文を付けて起動した会話では、ターンと裏の処理が終わるまで待つ（窓口の起動し直しで 29 分）。会話が始まったかだけを見るなら `--until working` も渡す。
-- 2026-12-29（Claude Code 2.1.358、Linux、持ち主のローカルのアカウントの 1 つ、使い捨てのリポジトリ）: 裏の会話を起動・起動し直し・止めたときの振る舞い。
-  - 端末の無い所（利用者のログインのシェル `bash -lic` を、標準入力を空にして起動した所）から `<アカウントのコマンド> --bg …` を打つと、1 秒以内に「backgrounded · <短い id> · <名前>」を出して終わり、その直後の `claude agents --json` に会話が載った。信頼していないフォルダでは、確認の画面を出さずに「Workspace not trusted. …」と出して終了の値 1 で終わった。`--session-id` は、裏の会話では無視された。
-  - 窓で `claude attach <短い id>` を開いたまま `claude respawn <短い id>` を打つと、会話は同じ id・同じ設定で起動し直し（SessionStart の `source` は `resume`）、attach は「Session <短い id> has exited」と出して終わり、シェルに戻った。`claude stop <短い id>` でも attach は同じく終わり、10 秒後も会話は止まったままだった。止めた会話を `respawn` しても起動した。起動し直した会話は、続けて送った文に答えた。
-  - 会話の処理だけを落とすと、attach は残り、常駐の処理が会話を起動し直した。常駐の処理も落とすと、attach は「process gone while supervisor was down」と出して終わった。
-  - `claude rm` で消した会話に `respawn` を打つと「No session matching」と断り、`--bg --resume <長い id>` で同じ短い id のまま戻った。
 - 2026-12-28（Claude Code 2.1.358）: `claude agents --json` の `status` は、止まる前のフック（Stop）が走る間は `busy` のままで、フックが終わってから `idle` になる（45 秒待つ Stop のフックを付けて `claude --bg` で起動した会話を、1.5 秒ごとに読んだ）。裏の処理（`run_in_background` で走らせたコマンドと、裏で立てたサブエージェント）を残してターンを終えた会話（控え `wake/<場所の鍵>.waiting.json`〔`<場所の鍵>` は、会話の作業場の git ディレクトリのパスから作る 16 字の識別子〕が在り、その後に会話が動いていない物）は、`status` の在る 8 件が全部 `busy` だった。だから `idle` は、ターンが終わり、裏の処理も残っていないことを言う。ただし、待ち受け（このプラグインの `asyncRewake` のフック。ターンの終わりに張られ、次のタスクを待って会話を再開させる）は裏の処理に数えず、待ち受けが動いていても `idle` になる（待ち受けの印の在る 5 つの会話で見た）。この振る舞いを使う関数は `claudex.talk_status`。
 - herdr の `pane run` は、成功しても何も出力しない。`workspace close` は 2026-10-14 には何も出さず、2026-10-15 には `{"result": {"type": "ok"}}` を返した（どちらも受ける）。
 - `herdr agent prompt` で送った `/exit` は、文字は入るが送信されなかった（Enter をもう 1 回押す必要があった）。`/attention:catchup 1737` は 1 回で送信された。違いの理由は調べていない。

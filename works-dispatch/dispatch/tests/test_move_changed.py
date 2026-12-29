@@ -83,8 +83,8 @@ class MoveIfChanged(MoveWorld):
         with swap_start(task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
-        self.assertEqual((seen, self.stopped), ([], []))   # 移さず、止めもせず、同じアカウントのまま起動し直して attach で戻す
-        self.assertIn(("run", self.window, "claude-a1 respawn d"), self.ports.term.writes)
+        self.assertEqual(self.stopped, [("c1", "d")])   # 止まった会話を裏で止めて、同じアカウントで attach で戻す（移さない）
+        self.assertEqual(seen, [])
         self.assertEqual((self.typed_lines(), self.go_on_notices()), ([], [movehold.GO_ON.format(account="a1")]))
 
     def test_if_changed_keeps_the_talk_when_the_values_are_the_same_or_it_carries_its_talk(self) -> None:

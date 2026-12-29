@@ -44,7 +44,8 @@ if typing.TYPE_CHECKING:
 # pane.process_info はコマンドを打つ前にペインの前がシェルかを見る口（herdr pane process-info）
 HERDR_METHODS = {"agent.prompt", "agent.get", "agent.wait", "pane.list", "pane.send_text", "pane.process_info", "workspace.list",
                  "workspace.close", "worktree.list", "worktree.create", "worktree.open", "worktree.remove"}
-# 部署（--task・--ask・--sync）にだけ要るメソッド（ペインと作業場に名前と札を付ける・画面を読む・入力フィールドに残った字に Enter を足す）
+# 部署（--task・--ask・--sync）にだけ要るメソッド（ペインと作業場に名前と札を付ける・画面を読む・入力フィールドに残った字に Enter を足し、
+# 止まった attach を Ctrl+Z で戻す）
 TASK_HERDR_METHODS = {"pane.rename", "pane.report_metadata", "pane.read", "pane.send_keys", "workspace.rename"}
 
 
@@ -261,7 +262,7 @@ class Ports:
         return chat.sessions(config_dir, base_env=self.account_env, include_done=include_done)
 
     def pause(self) -> None:
-        """窓の前にシェルか会話の画面が戻るのを、もう 1 度見るまでの間。"""
+        """部署の裏の会話を打ち込んだ後に、シェルが前に戻るのを見る間。"""
         time.sleep(1)
 
     def sleep(self, seconds: float) -> None:
@@ -362,11 +363,6 @@ class Ports:
     def stop_session(self, config_dir: str | None, job: JobId) -> tuple[bool, str]:
         """そのアカウントの裏の会話を止める（--move が起動し直す前に）。(止まったか, claude の言葉)。"""
         return chat.stop_session(config_dir, job, base_env=self.account_env)
-
-    def run_account(self, line: str, cwd: str) -> tuple[bool, str]:
-        """アカウントのコマンドを頭に置いた 1 行を、フォルダ cwd の利用者のログインのシェルで走らせる（chat.account_shell）。書く口。打った会話の
-        ペインの印と、その会社の gh の鍵（role_hook が入れる）は渡さない。"""
-        return chat.account_shell(line, cwd, {k: v for k, v in self.env.items() if k not in (term.PANE_ENV, "GH_TOKEN")})
 
     def stop_shells(self, job: JobId) -> StoppedShells | None:
         """止めた裏の会話 job が残した裏の Bash を止める（claudex_proc.stop_shells）。会話の Bash の TMPDIR は会話の一時の置き場の中

@@ -96,11 +96,12 @@ class LifecycleWorld(unittest.TestCase):
 
     def pr_department(self, ports: FakePorts, path: str, n: int, status: TalkStatus = "idle", started: float = 100.0, session: str | None = None) -> Pane:
         """その場所に、dispatch が前に立てた PR の部署（組み込みの役「PR」・名前 #n）が居る形を作る。部署の窓の前には裏の会話を
-        開いた attach の画面が居て、会話はアカウント a1 の一覧に出る。窓のペインを返す。"""
+        開いた attach の画面が居て（Ctrl+Z でシェルに戻る）、会話はアカウント a1 の一覧に出る。窓のペインを返す。"""
         session = session or f"s-pr{n}"
         self.mark_pr(path, n, session)
         pane = ports.term.open_at(path, agent="claude")
         ports.term.talking.add(pane["pane_id"])
+        ports.term.attached.add(pane["pane_id"])
         ports.term.front[pane["pane_id"]] = ["claude-a1", "attach", session[:8]]
         ports.agents = list(ports.agents) + [{"id": JobId(session[:8]), "sessionId": SessionId(session), "name": f"#{n}", "cwd": path, "kind": "background",
                                               "status": status, "startedAt": started * 1000, "pane": pane["pane_id"]}]
@@ -148,11 +149,17 @@ class LifecycleWorld(unittest.TestCase):
         return path, ports
 
     def off_turn_department(self, n: int = 3) -> tuple[str, FakePorts, Pane]:
-        """自分の番でない開いている PR の部署の作業場で、部署の窓に attach の画面が開き、裏の会話が手すきの形。"""
+        """自分の番でない開いている PR の部署の作業場で、部署の窓に attach の画面が開き、裏の会話が手すきの形。Ctrl+Z で attach が終わる。"""
         path = self.place(n)
         ports = FakePorts([], git=self.g)
         pane = self.talking_in(ports, path)
         ports.term.front = {pane["pane_id"]: ["claude attach abc12345"]}
+
+        def keys(pane: str, *keys: str) -> None:
+            ports.term.writes.append(("send_keys", pane, *keys))
+            if "ctrl+z" in keys:
+                ports.term.talking.discard(pane)
+        ports.term.send_keys = keys
         ports.branch_prs = {f"feat/{n}": branch_pr(n, "OPEN", self.g.head_sha(path))}
         self.department(path)
         return path, ports, pane

@@ -186,7 +186,7 @@ def nudge_idle(n: _Nudge) -> int:
     if n.dry_run:
         return _say(n, f"{n.where} の会話は手が空いていて、タスク番号 {n.held} をまだ結果報告していない。結果報告を促す 1 行をログに置き、"
                     + ("その場所の待ち受けが渡す" if listening else
-                       "待ち受けが居ないので、窓に字を打たずに裏の会話を起動し直して attach で開く（戻った会話の始まりの待ち受けが渡す）"))
+                       "待ち受けが居ないので、窓に字を打たずに裏の会話を止めて attach で起動し直す（戻った会話の始まりの待ち受けが渡す）"))
     n.notes.extend(convos.nudge_notice(n.dept, n.to, n.spot.inbox, n.talks.ports, fell=False))
     why = "受けたタスクを結果報告していない"
     if listening:

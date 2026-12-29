@@ -206,8 +206,8 @@ def go_on(w: Waiting, talks: convos.Talks, mine: Row) -> int | WaitAgain:
 
 def _hand_go_on(dept: Department, talks: convos.Talks, pane: PaneId | None, spot: wakequeue.Spot, to: str) -> tuple[NudgeStatus, str]:
     """ログに置いた続きの知らせを渡す待ち受けが、宛先 to に居る形にする。(ログの status, 言葉)。誤りで終わったターンでは Stop のフックが
-    走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し（convos.revive）、居れば裏の会話を起動し直して
-    attach で開き（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。窓口は手前の会話で裏で起動し直せないので、
+    走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し（convos.revive）、居れば裏の会話を止めて
+    attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。窓口は手前の会話で裏で起動し直せないので、
     置くだけにする（窓口の会話の次のターンの終わりに張られる待ち受けが渡す）。"""
     if wakemark.listening(spot.inbox, to):
         return "noticed", "待ち受けが渡す"

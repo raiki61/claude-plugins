@@ -701,35 +701,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class AccountShell(unittest.TestCase):
-    """アカウントのコマンドを、作業場のフォルダで利用者のログインのシェルから走らせる口。"""
-
-    def run_line(self, env: Mapping[str, str], code: int = 0) -> tuple[tuple[bool, str], list[tuple[Sequence[str], str, Mapping[str, str]]]]:
-        ran: list[tuple[Sequence[str], str, Mapping[str, str]]] = []
-
-        def runner(argv: Sequence[str], cwd: str, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-            ran.append((argv, cwd, env))
-            return subprocess.CompletedProcess(argv, code, "backgrounded · 7c5dcf5d · x\n", "warning\n")
-        return claudex.account_shell("claude-x --bg", "/w", env, runner), ran
-
-    @unittest.skipIf(os.name == "nt", "POSIX のシェルの起動の形")
-    def test_the_line_goes_to_the_users_login_shell_in_the_place(self) -> None:
-        got, [(argv, cwd, _)] = self.run_line({"SHELL": "/bin/zsh"})
-        self.assertEqual((argv, cwd), (["/bin/zsh", "-lic", "claude-x --bg"], "/w"))
-        self.assertEqual(got, (True, "backgrounded · 7c5dcf5d · x\nwarning"))
-        self.assertEqual(self.run_line({}, code=1)[0][0], False)
-
-    def test_marks_of_the_calling_talk_are_not_passed_on(self) -> None:
-        # 打った会話の印・設定のフォルダと、その下を指す PATH・TMPDIR を渡すと、起動する会話がほかの会話の物を継ぐ
-        d = scratch()
-        mine, other = os.path.join(d, ".claude-a"), os.path.join(d, "bin")
-        _, [(_, _, env)] = self.run_line({"CLAUDE_CONFIG_DIR": mine, "CLAUDE_CODE_SESSION_ID": "s", "CLAUDECODE": "1", "LANG": "C",
-                                          "PATH": os.pathsep.join([os.path.join(mine, "plugins", "bin"), other]), "TMPDIR": os.path.join(mine, "jobs", "t")})
-        self.assertEqual(env, {"LANG": "C", "PATH": other})
-        _, [(_, _, env)] = self.run_line({"CLAUDE_CONFIG_DIR": mine, "TMPDIR": other})
-        self.assertEqual(env["TMPDIR"], other)
-
-
 class ClaudeName(unittest.TestCase):
     def test_missing_flags_are_read_from_help(self) -> None:
         f = Fake((0, "  --bg, --background   Start in the background\n  -n, --name <name>\n", ""))
