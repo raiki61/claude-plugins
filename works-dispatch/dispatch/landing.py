@@ -50,6 +50,7 @@ import landtidy
 import landverify
 
 if typing.TYPE_CHECKING:
+    from batchtypes import TicketFacts
     from landtypes import LandStep
     from companytypes import AfterCall, Info, LandRules
     from wiring import Ports
@@ -288,16 +289,18 @@ def _land_from(run: Run, plan: Plan, head: str | None) -> int:
     if head is None or not landplace.clear_to_land(ports, dept, plan.onto, head, run.request):
         return 1
     landplace.notices(ports.git, dept, run.shape, plan.onto, head)
-    if plan.batch > 1:
+    suspect = None
+    if plan.batch > 1 and run.request.undo:   # 戻す commit には、ほかの部署の札を乗せない（乗せた札が落ちると、main が赤のまま残る）
         ended = landbatch.bundle(run, head, plan.onto)
         if isinstance(ended, int):
             return ended
-        head = ended.head
-    return _gate_and_publish(run, head)
+        head, suspect = ended.head, ended.suspect
+    return _gate_and_publish(run, head, suspect)
 
 
-def _gate_and_publish(run: Run, head: str) -> int:
-    """ゲートを回し、緑なら push して、入れた後の検証と片付けまで進む。終了の値。"""
+def _gate_and_publish(run: Run, head: str, suspect: TicketFacts | None = None) -> int:
+    """ゲートを回し、緑なら push して、入れた後の検証と片付けまで進む。suspect は、乗せた束が赤だった札（この部署 1 本が緑なら、その札が
+    原因）。終了の値。"""
     try:
         verdict, label, points, ref = landgate.gate(run, head, run.dept.path)
     except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
@@ -307,6 +310,8 @@ def _gate_and_publish(run: Run, head: str) -> int:
     if verdict["result"] == "red":
         print(landplace.ask(run.outer.ports, run.dept.place, landcheck.red_text(run.dept.work_branch, label, points), run.request.config_path))
         return 1
+    if suspect:
+        landbatch.mark_culprit(run, suspect)
     base = run.outer.ports.git.rev(run.dept.path, f"refs/remotes/origin/{run.shape.main}")   # 入れる前の先頭（push すると head に進む）
     code = _publish(run, head)
     if code is not None:

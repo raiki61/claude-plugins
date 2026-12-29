@@ -7,8 +7,8 @@
   ランナーを割り当てられなかった run は、1 つ前の決着した run に数えない
 - healed: 最初に決着した run が赤でも、最新の決着した run が緑なら 0 で終わり、赤だった run と、間の commit の範囲を添える
 - unstarted: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直して待つ
-- blamed: 1 つ前の決着した run が緑で間の push が自分の 1 つだけの赤は、回し直すか後の run を待ち、同じく落ちれば 10、緑なら 0 で終わる。
-  間にほかの push が在れば、原因を決めずに 1
+- blamed: 1 つ前の決着した run が緑で間の push が自分の 1 つだけの赤は、回し直すか後の run を待ち、同じ試験がまた落ちれば 10、緑なら 0 で終わる。
+  別の試験が落ちた・試験の名前の無い落ち方をした・間にほかの push が在るなら、原因を決めずに 1。ランナーを割り当てられなかった回は、落ちた回に数えない
 - giveup: main に入っていない commit と引数の誤りは 2、決着しないまま上限を過ぎた・GitHub を読めないは 3。利用制限と通信の失敗は読み直す
 """
 
@@ -17,6 +17,7 @@ import io
 import json
 import pathlib
 import sys
+from collections.abc import Collection, Mapping
 
 import gh_runs
 import module_file
@@ -38,9 +39,11 @@ def r(i: int, conclusion: str | None, sha: str, status: str = "completed", attem
 
 class Fake:
     """gh と git の偽物。looks は、見直しごとの gh run list の答え（run の並び〔新しい順〕か、gh を落とす標準エラーの字）で、尽きたら最後の物を
-    返し続ける。failed は run の id ごとの落ちた試験の名前の並び、unstarted は step を走らせずに取り消された job だけの run の id。"""
+    返し続ける。failed は run の id（回で替わるなら、id と何回目か）ごとの落ちた試験の名前の並び、unstarted は step を走らせずに取り消された
+    job だけの (run の id, 何回目か)。"""
 
-    def __init__(self, *looks: list[dict[str, object]] | str, failed: dict[int, list[str]] | None = None, unstarted: tuple[int, ...] = ()) -> None:
+    def __init__(self, *looks: list[dict[str, object]] | str, failed: Mapping[int | tuple[int, int], list[str]] | None = None,
+                 unstarted: Collection[tuple[int, int]] = ()) -> None:
         self.looks, self.failed, self.unstarted, self.slept = list(looks), failed or {}, unstarted, 0.0
         self.reran: list[str] = []
 
@@ -61,10 +64,12 @@ class Fake:
         if argv[1:3] == ["run", "rerun"]:
             self.reran.append(argv[3])
             return 0, "", ""
+        attempt = int(argv[argv.index("--attempt") + 1]) if "--attempt" in argv else 1
         if argv[3] == "--job":
-            return 0, "".join(f"test\trun\t2026-12-22T00:00:00Z   FAIL {n} — x\n" for n in self.failed[int(argv[4])]), ""
+            names = self.failed.get((int(argv[4]), attempt)) or self.failed[int(argv[4])]
+            return 0, "".join(f"test\trun\t2026-12-22T00:00:00Z   FAIL {n} — x\n" for n in names), ""
         i = int(argv[3])
-        job = ({"databaseId": i, "name": "test", "conclusion": "cancelled", "steps": []} if i in self.unstarted else
+        job = ({"databaseId": i, "name": "test", "conclusion": "cancelled", "steps": []} if (i, attempt) in self.unstarted else
                {"databaseId": i, "name": "test", "conclusion": "failure", "steps": [{"name": "run", "conclusion": "failure"}]})
         return 0, json.dumps({"jobs": [job]}), ""
 
@@ -97,7 +102,7 @@ def green() -> None:
 
 def red() -> None:
     runs = [r(5, None, "e", "queued"), r(4, "failure", "d"), r(3, "cancelled", "c"), r(2, "failure", "b"), r(1, "failure", "a")]
-    code, out = go(Fake(runs, failed={4: ["alpha", "beta"], 1: ["alpha"]}, unstarted=(2,)), "c")
+    code, out = go(Fake(runs, failed={4: ["alpha", "beta"], 1: ["alpha"]}, unstarted=[(2, 1)]), "c")
     check(code == 1 and "runs/4" in out, f"最初に決着した run の赤で終わらない: {code} {out}")
     fresh, kept = [next(x for x in out.splitlines() if x.endswith(f": {name}")) for name in ("beta", "alpha")]
     check(out.index(fresh) < out.index(kept), f"落ちた試験を、新しい物と前から落ちていた物に分けない: {out}")
@@ -114,9 +119,9 @@ def healed() -> None:
 
 def unstarted() -> None:
     lost = r(3, "failure", "c")
-    code, out = go(Fake([r(4, None, "d", "queued"), lost], [r(4, "success", "d"), lost], unstarted=(3,)), "c")
+    code, out = go(Fake([r(4, None, "d", "queued"), lost], [r(4, "success", "d"), lost], unstarted=[(3, 1)]), "c")
     check(code == 0 and "runs/4" in out, f"ランナーを割り当てられなかった run の後の run を待たない: {code} {out}")
-    fake = Fake([lost], [lost], [r(3, "success", "c", attempt=2)], unstarted=(3,))
+    fake = Fake([lost], [lost], [r(3, "success", "c", attempt=2)], unstarted=[(3, 1)])
     code, out = go(fake, "c")
     check(code == 0 and fake.reran == ["3"], f"後の run が無いのに、1 度だけ回し直して待たない: {code} {fake.reran} {out}")
     print("UNSTARTED_OK")
@@ -129,6 +134,17 @@ def blamed() -> None:
         fake = Fake([mine, before], [again, before], [r(2, second, "c", attempt=2), before], failed={2: ["alpha"]})
         code, out = go(fake, "c")
         check(code == want and fake.reran == ["2"], f"回し直しの {second} で {want} にならない: {code} {fake.reran} {out}")
+    fake = Fake([mine, before], [r(2, "failure", "c", attempt=2), before], failed={(2, 1): ["alpha"], (2, 2): ["beta"]})
+    code, out = go(fake, "c")
+    check(code == 1, f"回し直しで別の試験が落ちたのに、原因を決める: {code} {out}")
+    fake = Fake([mine, before], [r(2, "failure", "c", attempt=2), before], failed={2: []})
+    code, out = go(fake, "c")
+    check(code == 1, f"試験の名前の無い落ち方なのに、原因を決める: {code} {out}")
+    # 1 回目がランナーを割り当てられなかった回なら、2 回目が初めての赤なので、もう 1 度回し直して決める
+    fake = Fake([mine, before], [r(2, "failure", "c", attempt=2), before], [r(2, "failure", "c", attempt=3), before],
+                failed={2: ["alpha"]}, unstarted=[(2, 1)])
+    code, out = go(fake, "c")
+    check(code == wait.BLAMED and fake.reran == ["2", "2"], f"試した回の赤が 1 度だけなのに原因を決める: {code} {fake.reran} {out}")
     for name, want in (("alpha", wait.BLAMED), ("beta", 1)):   # 後の run が在れば、回し直さずにその決着を待つ
         fake = Fake([r(3, None, "d", "queued"), mine, before], [r(3, "failure", "d"), mine, before], failed={2: ["alpha"], 3: [name]})
         code, out = go(fake, "c")

@@ -36,13 +36,13 @@ class Undone:
 def close(run: landing.Run, landed: str, base: str | None = None) -> int | Undone:
     """入れ終えた --land を閉じる。検証（verify。書いていなければ飛ばす）が緑なら部署を片付けて、その終わりの値。落ちれば部署を残し、
     入れた物が原因なら戻す commit を作って Undone、戻さないなら部署に頼んで 1。landed は入れた先頭、base は入れる前のメインブランチの
-    先頭（束で入れた回は、どの部署の commit が原因か決まらないので渡さない）。"""
+    先頭（束で入れた回は、どの部署の commit が原因か決まらないので渡さない。もう入っていた回は、入れる前の先頭が残っていないので渡せない）。"""
     code, said = _verify(run, landed)
     if code == 0:
         # 戻した回は、部署が直して入れ直すので残す
         return landtidy.tidy(run.request.fold, run.outer.ports, run.dept, landed) if run.request.undo else 0
     kept = ("検証は原因を言わなかった" if code != BLAMED else "戻す commit を入れた後の検証なので、重ねて戻さない" if not run.request.undo
-            else "束で入れたので、原因の部署を決められない" if base is None else _undo(run, base, landed, said))
+            else "束で入れたか --land を打ち直した回で、この部署の commit だけを戻せる範囲が分からない" if base is None else _undo(run, base, landed, said))
     if kept is None:
         return Undone(said)
     print(_ask(run, f"入れた後の検証が落ちた（終わりの値 {code}）。自動では戻さなかった（{kept}）。検証の出力を読んで直す: {said}"))
@@ -76,9 +76,14 @@ def _undo(run: landing.Run, base: str, landed: str, said: str) -> str | None:
 
 
 def told(run: landing.Run, code: int, said: str) -> None:
-    """戻す commit をメインブランチに入れた結末（--land の終わりの値 code）を、部署に知らせる。"""
-    head = run.outer.ports.git.rev(run.dept.path, "HEAD")
-    print(_ask(run, f"入れた後の検証が落ちたので、入れた commit を{'戻した' if code == 0 else '戻す commit を作ったが、入れられなかった（上の出力を見る）'}。"
+    """戻す commit をメインブランチに入れに行った結末を、部署に知らせる。code はその回の --land の終わりの値で、入った後の検証の結末も混ざるので、
+    入ったかはメインブランチを見て決める。"""
+    g, place = run.outer.ports.git, run.dept.path
+    head = g.rev(place, "HEAD")
+    assert head is not None   # 戻す commit を積んだ部署の場所
+    undone = ("入れた commit を戻す commit を作ったが、入れられなかった（上の出力を見る）" if not g.is_ancestor(place, head, f"refs/remotes/origin/{run.shape.main}")
+              else "入れた commit を戻した" if code == 0 else "入れた commit を戻したが、戻した後の検証は緑にならなかった（上の出力を見る）")
+    print(_ask(run, f"入れた後の検証が落ちたので、{undone}。"
                     f"入れ直すときは、このブランチで git revert {head} を打って中身を戻し、直してから --land を打つ。検証の出力: {said}"))
 
 

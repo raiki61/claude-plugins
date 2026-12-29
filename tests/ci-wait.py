@@ -95,7 +95,7 @@ def landed(name: str, runner: Runner) -> str:
 
 def untried(run: Run, runner: Runner) -> bool:
     """落ちた job がどれも、ランナーを割り当てられずに終わった run か（commit を試していないので、決着に数えない）。"""
-    return run.red and gh_runs.unstarted_count(gh_runs.bad_jobs(run.id, runner)) > 0
+    return run.red and gh_runs.unstarted_count(gh_runs.bad_jobs(run.id, runner, run.attempt)) > 0
 
 
 def look(sha: str, runner: Runner) -> Look:
@@ -141,16 +141,34 @@ class Reruns:
 
 
 def blamed(got: Look, runner: Runner, reruns: Reruns) -> bool | None:
-    """run の赤の原因が自分の push か。まだ分からず待つなら None。"""
+    """run の赤の原因が自分の push か。まだ分からず待つなら None。同じ試験が 2 度落ちたときだけ原因と決める（別の試験が落ちた・試験の名前の
+    無い落ち方をした・名前を読めないなら、揺れやランナーの都合と見分けられないので決めない）。"""
     run = got.run
     if run is None or not got.alone:
         return False
-    if got.again:   # 後の run でも同じ試験が落ちたか（名前を読めなければ、決めない）
-        return bool((names_of(run, runner) or set()) & (names_of(got.again, runner) or set()))
-    if run.attempt > 1:
-        return True
+    try:
+        other = tests_of(got.again, got.again.attempt, runner) if got.again else tried_before(run, runner)
+        if other is not None:
+            return bool(other & tests_of(run, run.attempt, runner))
+    except gh_runs.Limited:
+        raise
+    except RuntimeError:
+        return False
     if not got.going:
         reruns.ask(run)
+    return None
+
+
+def tests_of(run: Run, attempt: int, runner: Runner) -> set[str]:
+    """run の attempt 回目で落ちた試験の名前の集まり（試験の名前の無い落ち方は入れない）。"""
+    return {name for job in gh_runs.bad_jobs(run.id, runner, attempt) if job.steps for name in gh_runs.job_tests(job, runner, attempt)}
+
+
+def tried_before(run: Run, runner: Runner) -> set[str] | None:
+    """run の今の回より前に、commit を試した一番新しい回で落ちた試験の名前の集まり。ランナーを割り当てられなかった回は飛ばし、試した回が無ければ None。"""
+    for attempt in range(run.attempt - 1, 0, -1):
+        if not gh_runs.unstarted_count(gh_runs.bad_jobs(run.id, runner, attempt)):
+            return tests_of(run, attempt, runner)
     return None
 
 
@@ -168,7 +186,7 @@ def blamed_lines(sha: str, run: Run, before: Run, runner: Runner) -> list[str]:
     """赤の原因が自分の push のときに出す行。"""
     return [f"main の CI が赤で、原因は commit {sha[:8]} を入れた push: run {run.id} {run.url}",
             f"- 落ちた試験: {gh_runs.shown(names_of(run, runner) or set()) or '名前を読めなかった'}",
-            f"- 1 つ前の決着した run {before.id} は緑で、間の push はこの 1 つだけ。回し直しか後の run でも、同じく落ちた",
+            f"- 1 つ前の決着した run {before.id} は緑で、間の push はこの 1 つだけ。回し直しか後の run でも、同じ試験が落ちた",
             f"次の手: git log {before.sha[:8]}..{run.sha[:8]} の commit を戻す（--land の入れた後の検証として走ったなら、--land が戻す）"]
 
 

@@ -193,10 +193,15 @@ def newest(runs: Sequence[Run]) -> Run | None:
     return max(runs, key=lambda r: r.created) if runs else None
 
 
-def bad_jobs(run_id: int, runner: Runner) -> list[Job]:
-    """run の落ちた job（success・skipped・neutral 以外）の並び。利用制限と通信の失敗は Limited（通信の失敗はその子の Unreachable）の
+def _at(attempt: int | None) -> list[str]:
+    """gh run view に渡す、何回目の回しかの旗（None なら付けず、gh は一番新しい回を読む）。"""
+    return [] if attempt is None else ["--attempt", str(attempt)]
+
+
+def bad_jobs(run_id: int, runner: Runner, attempt: int | None = None) -> list[Job]:
+    """run の attempt 回目（省けば一番新しい回）の落ちた job（success・skipped・neutral 以外）の並び。利用制限と通信の失敗は Limited（通信の失敗はその子の Unreachable）の
     まま上げ、ほかの読めない失敗は RuntimeError で上げる（呼ぶ側が文に書いて赤の知らせは続ける）。"""
-    got = gh_json(["run", "view", str(run_id), "--json", "jobs"], runner)
+    got = gh_json(["run", "view", str(run_id), "--json", "jobs", *_at(attempt)], runner)
     if not isinstance(got, dict):
         raise RuntimeError(f"gh の答えが object でない: {str(got)[:300]}")
     jobs = [Job.of(x) for x in _objects(got.get("jobs"))]
@@ -209,10 +214,18 @@ def unstarted_count(bad: Sequence[Job]) -> int:
     return len(bad) if bad and all(j.conclusion == "cancelled" and not j.steps for j in bad) else 0
 
 
+def job_tests(job: Job, runner: Runner, attempt: int | None = None) -> set[str]:
+    """落ちた job のログに出た、落ちた試験の名前の集まり（試験の名前が無ければ空）。名前は tests/fail_lines.py の inner_names で拾う（unittest・
+    pytest・tests/run.sh が落ちた試験を出す機械向けの口は無く、ログの字しか無い）。ログを読めなければ RuntimeError。"""
+    # 1 行は「<job>\t<step>\t<時刻> <出力の行>」（gh run view --log-failed）
+    log = re.sub(r"^[^\t\n]*\t[^\t\n]*\t\ufeff?(?:\S+Z )?", "",
+                 gh(["run", "view", "--job", str(job.id), "--log-failed", *_at(attempt)], runner), flags=re.M).replace("\r\n", "\n")
+    return set(fail_lines.inner_names(log) + fail_lines.odd_fails(log))
+
+
 def failed_names(bad: Sequence[Job], runner: Runner) -> tuple[set[str], bool]:
-    """落ちた job の並び（bad_jobs）から、落ちた試験の名前の (集まり, 全部を読めたか)。名前は job のログから tests/fail_lines.py の
-    inner_names で拾う（unittest・pytest・tests/run.sh が落ちた試験を出す機械向けの口は無く、ログの字しか無い。OS の job で同じ試験が
-    落ちても 1 つに数える）。名前の無い落ちた job は「<job> の <落ちた step>」を 1 つの名前とする（どの job が落ちたかまでは分かる）。
+    """落ちた job の並び（bad_jobs）から、落ちた試験の名前の (集まり, 全部を読めたか)。名前は job_tests の物（OS の job で
+    同じ試験が落ちても 1 つに数える）。名前の無い落ちた job は「<job> の <落ちた step>」を 1 つの名前とする（どの job が落ちたかまでは分かる）。
     step の途中で取り消された job（時間切れなど）も同じに数える。取り消された job が在れば、そこで落ちるはずの試験が見えないので、
     全部を読めたとは言わない。ログを読めなければ RuntimeError。"""
     names: set[str] = set()
@@ -222,11 +235,8 @@ def failed_names(bad: Sequence[Job], runner: Runner) -> tuple[set[str], bool]:
             whole = False
             if not job.steps:   # ランナーを割り当てられなかった job（unstarted_count）
                 continue
-        # 1 行は「<job>\t<step>\t<時刻> <出力の行>」（gh run view --log-failed）
-        log = re.sub(r"^[^\t\n]*\t[^\t\n]*\t\ufeff?(?:\S+Z )?", "", gh(["run", "view", "--job", str(job.id), "--log-failed"], runner), flags=re.M)
         steps = [s.name for s in job.steps if s.conclusion in (*RED, "cancelled")]
-        log = log.replace("\r\n", "\n")
-        names |= set(fail_lines.inner_names(log) + fail_lines.odd_fails(log)) or {f"{job.name} の {'・'.join(steps) or '（落ちた step 無し）'}"}
+        names |= job_tests(job, runner) or {f"{job.name} の {'・'.join(steps) or '（落ちた step 無し）'}"}
     return names, whole
 
 

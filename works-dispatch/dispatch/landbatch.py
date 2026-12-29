@@ -37,9 +37,11 @@ class Pushed:
 
 @dataclasses.dataclass(frozen=True)
 class Untied:
-    """束にしないか、赤を二分して束ね役だけが残った。束ね役 1 本を先頭 head で回す。"""
+    """束にしないか、赤を二分して束ね役だけが残った。束ね役 1 本を先頭 head で回す。suspect は、束ね役と 2 つだけの束が赤だった札
+    （原因はこの札か束ね役かのどちらか。束ね役 1 本のゲートが決める）。"""
 
     head: str
+    suspect: TicketFacts | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -208,8 +210,8 @@ def _stage(run: landing.Run) -> Iterator[str]:
 
 def _run_batches_until_pushed(run: landing.Run, head: str, base: str, riders: list[TicketFacts], marked: set[str]) -> Pushed | Untied | Stopped:
     """束を押し込めるか、束をやめるまで組み直して回し、乗せた札を marked に足していく。ゲートが赤なら、束の前の半分（束ね役を入れて数える）で
-    回し直す。後ろの半分は列に残り、次の束ね役が同じに回す。赤の束と、入った束（か束ね役 1 本）の差が札 1 つになれば、その札が原因なので
-    疑いの印を付ける（1 本で通す）。Bors の束の二分と同じ形（https://github.com/bors-ng/bors-ng ）。"""
+    回し直す。後ろの半分は列に残り、次の束ね役が同じに回す。赤の束と、ゲートが緑だった束（か束ね役 1 本）の差が札 1 つになれば、その札が
+    原因なので疑いの印を付ける（1 本で通す）。Bors の束の二分と同じ形（https://github.com/bors-ng/bors-ng ）。"""
     red: list[TicketFacts] = []
     while True:
         marked |= {f["ticket"] for f in riders}
@@ -230,16 +232,21 @@ def _run_batches_until_pushed(run: landing.Run, head: str, base: str, riders: li
 
 
 def _narrowed(run: landing.Run, head: str, red: list[TicketFacts], ended: Pushed | Untied | Reddened | Stopped) -> Pushed | Untied | Stopped:
-    """束の回し直しの終わり。最後に赤だった束の札から入った札を除いて 1 つだけ残れば、その札に疑いの印を付ける。"""
-    if isinstance(ended, Reddened):   # 束ね役と札 1 つの束が赤。束ね役 1 本で回す
-        red, ended = ended.kept, Untied(head)
-    if isinstance(ended, Stopped):
-        return ended
-    left = red[len(ended.kept) if isinstance(ended, Pushed) else 0:]
-    if len(left) == 1:
-        print(f"束の赤の原因は札 {left[0]['name']} に絞れた。疑いの印を付け、その札は自分の順番で 1 本で通す")
-        landafter.suspects_without(run, (), {left[0]["branch"]: left[0]["original"]})
+    """束の回し直しの終わり。入った束と、最後に赤だった束 red の差が札 1 つなら、その札に疑いの印を付ける。"""
+    if isinstance(ended, Reddened):
+        return Untied(head, ended.kept[0])
+    if isinstance(ended, Pushed):
+        landed = {f["ticket"] for f in ended.kept}
+        left = [f for f in red if f["ticket"] not in landed]
+        if len(left) == 1:
+            mark_culprit(run, left[0])
     return ended
+
+
+def mark_culprit(run: landing.Run, ticket: TicketFacts) -> None:
+    """束の赤の原因に絞れた札に、疑いの印を付ける（その札を除いた物のゲートが緑だったときに呼ぶ）。"""
+    print(f"束の赤の原因は札 {ticket['name']} に絞れた。疑いの印を付け、その札は自分の順番で 1 本で通す")
+    landafter.suspects_without(run, (), {ticket["branch"]: ticket["original"]})
 
 
 def bundle(run: landing.Run, head: str, base: str) -> int | Untied:

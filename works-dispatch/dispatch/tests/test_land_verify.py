@@ -28,14 +28,14 @@ class Verify(LandCase):
         self.before = self.w.origin("main")
         self.ran: list[str] = []
 
-    def checker(self, *verdicts: int, during: Callable[[], object] = lambda: None) -> Checker:
-        """ゲートはいつも緑で、検証は verdicts を順に返す（尽きたら 0）。during は 1 回目の検証の間に起きること。"""
-        left = list(verdicts)
+    def checker(self, *verdicts: int, during: Callable[[], object] = lambda: None, gates: tuple[int, ...] = ()) -> Checker:
+        """ゲートは gates を、検証は verdicts を順に返す（尽きたら 0）。during は 1 回目の検証の間に起きること。"""
+        left, gate = list(verdicts), list(gates)
 
         def run(command: str, cwd: str, env: Mapping[str, str] | None = None) -> tuple[int, str]:
             self.ran.append(command)
             if command == "gate":
-                return 0, ""
+                return (gate.pop(0) if gate else 0), "ゲートの出力"
             self.assertEqual((env or {}).get(landgate.WORKS_LAND_TIP), self.w.origin("main"))   # 入れ終えた先頭を渡す
             if self.ran.count("verify") == 1:
                 during()
@@ -64,6 +64,21 @@ class Verify(LandCase):
         code, out = self.land(self.w, self.ports, checker=self.checker(landverify.BLAMED, landverify.BLAMED))
         self.assertEqual((code, self.ran.count("verify")), (1, 2), out)
         self.assertEqual(self.tree("origin/main"), self.tree(self.before))
+        self.assertIn("入れた commit を戻したが、戻した後の検証は緑にならなかった", self.told[-1][1])   # 戻す commit は入っている
+
+    def test_an_undo_that_the_gate_refuses_is_told_as_not_landed(self) -> None:
+        landed = self.w.work()
+        code, out = self.land(self.w, self.ports, checker=self.checker(landverify.BLAMED, gates=(0, 1)))
+        self.assertEqual((code, self.w.origin("main")), (1, landed), out)
+        self.assertIn("入れられなかった", self.told[-1][1])
+
+    def test_commits_that_cancel_each_other_out_leave_nothing_to_undo(self) -> None:
+        self.w.work("a.txt", "1\n")
+        git("-C", self.w.dept, "revert", "--no-edit", "HEAD")
+        code, out = self.land(self.w, self.ports, checker=self.checker(landverify.BLAMED))
+        self.assertEqual((code, self.ran.count("verify")), (1, 1), out)
+        self.assertTrue(gitx.is_clean(self.w.dept))   # 途中の打ち消しを残さない
+        self.assertIn("自動では戻さなかった", self.told[-1][1])
 
     def test_a_green_landing_or_a_failure_without_a_culprit_keeps_the_commit(self) -> None:
         for verdict, want in ((0, 0), (1, 1), (127, 1)):   # 1 と 127 は、コマンド自身の失敗でも返る値

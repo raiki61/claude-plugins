@@ -41,7 +41,7 @@
   - `plugin-validate.py`: プラグインを配る形（`plugin.json`・`marketplace.json`・README の入れ方の行）が標準（[docs/standards/plugin-manifest.md](../docs/standards/plugin-manifest.md)）に合うかの検査。
   - `land-check.py`: `run.sh` のうち変わった入力に当たる検査を回し、赤を `land-known-red.txt` と照合する。今の `--land` のゲートは回さない（上の `tests/run.sh` の項）。
   - `ci-watch.py`: main の CI の赤を点検に届ける。
-  - `ci-wait.py`: 部署が main に入れた後、結果報告の前に打つ。自分の commit を含む、最初に決着した main の run を待ち、緑か赤かと次の手を出す（[docs/adr/0080-deliver-after-main-ci-green.md](../docs/adr/0080-deliver-after-main-ci-green.md)）。赤の原因が自分の push かも、回し直すか後の run と比べて決める（[docs/adr/0081-land-reverts-its-own-red.md](../docs/adr/0081-land-reverts-its-own-red.md)）。
+  - `ci-wait.py`: 部署が main に入れた後、結果報告の前に打つ。自分の commit を含む、最初に決着した main の run を待ち、緑か赤かと次の手を出す（[docs/adr/0080-deliver-after-main-ci-green.md](../docs/adr/0080-deliver-after-main-ci-green.md)）。赤の原因が自分の push かも、回し直すか後の run と比べて決める。
   - `gh_runs.py`: `ci-watch.py` と `ci-wait.py` の部品。gh で読んだ workflow・run・job の JSON を値のクラスに直し、job のログから落ちた試験の名前を拾う。
   - `fail_lines.py`: 試験の出力の赤の行の形。`land-check.py` と `gh_runs.py` が使う。
 
