@@ -50,7 +50,7 @@ CATCHUP = {
     (repo_rules.catchup_words, "attention/scripts/catchup.py", "上に積む", "上に積み", ["機械の出力に「上に積む」が無い"]),
     (repo_rules.catchup_limits, "attention/README.md", "", "", []),
     (repo_rules.catchup_limits, "attention/scripts/lib/changeframe.py", "FRAME_WIDTH = 7", "FRAME_WIDTH = 8",
-     ["attention/docs/catchup-spec.md のセクション 7: 帯の「8 桁」が無い"]),
+     ["attention/docs/catchup-spec.md のセクション 7: 帯 の「8 桁」が無い"]),
 ], ids=["same-words", "page-changed", "machine-changed", "same-limits", "limit-changed"])
 def test_a_page_apart_from_the_machine_is_found(tmp_path: pathlib.Path, rule: repo_rules.Rule, file: str, old: str, new: str, broken: list[str]) -> None:
     found = rule(written(tmp_path, {**CATCHUP, file: CATCHUP[file].replace(old, new)}))
