@@ -1,6 +1,6 @@
 # attention
 
-Tools for **getting an overview of parallel work and getting back into it**. One command gives the overview (`/whose-turn`) and two commands get you back in. **Each of the two covers a different thing you have lost.** The plugin also has `/my-turn`, which moves your turn forward after you are back.
+Tools for **getting an overview of parallel work and getting back into it**. One command gives the overview (`/whose-turn`) and one gets you back into a single item (`/catchup`). The plugin also has `/my-turn`, which moves your turn forward after you are back.
 
 The instructions and descriptions of the commands are written in Japanese, and so is most of their output.
 
@@ -10,13 +10,11 @@ There is no CHANGELOG; changes are in the commit messages (https://github.com/ra
 |---|---|---|
 | `/whose-turn` | Overview of everything | **What is open, and whose turn** |
 | `/catchup [number] [指摘・地図・CI]` | Back to one item (HTML page) | **Where you stopped; what the PR is for** |
-| `/what-am-i-doing` | Back to a session | **What this thread was for** |
 | `/my-turn` | Move your turn forward | (How to proceed after you are back) |
 
 Details for the table:
 
-- `/catchup` gets you back to one PR / issue, a branch, a commit (or a commit range), or a topic in the conversation. Its explanation also lays out the structure around the change (the parts, what flows between them, which side owns the data and which only reads it, the direction of dependencies, and the boundaries) and sets the general structure of that kind of system beside the structure after the change, as facts without judging them. It moves to the matching branch, fetching it from origin if it is not local. The reply is one HTML page. What you have lost is **where in the conversation you stopped**, and **what you were told, and what the PR changes and why**. By default the page has every section; put 指摘 (unresolved review threads), 地図 (the map of the change) or CI after the target (for example `/catchup 1569 指摘`) to keep only those sections at the end of the page.
-- `/what-am-i-doing` is for when you switch sessions and come back. What you have lost is **what work this thread was doing**.
+- `/catchup` gets you back to one PR / issue, or to the branch you are on. Its explanation also lays out the structure around the change (the parts, what flows between them, which side owns the data and which only reads it, the direction of dependencies, and the boundaries) and sets the general structure of that kind of system beside the structure after the change, as facts without judging them. Given a number or URL, it moves to the matching branch, fetching it from origin if it is not local. The reply is one HTML page. What you have lost is **where in the conversation you stopped**, and **what you were told, and what the PR changes and why**. By default the page has every section; put 指摘 (unresolved review threads), 地図 (the map of the change) or CI after the target (for example `/catchup 1569 指摘`) to keep only those sections at the end of the page.
 - `/my-turn` moves your turn on one PR forward. The conversation runs every step itself. Give it a PR number, or run it on the PR's branch. If you are on the PR's branch and it is only behind the PR (no uncommitted changes to tracked files, and the PR's head is ahead of your branch), it fast-forwards your branch to the PR's head and goes on. On another branch or a detached HEAD it tells you to move with `/catchup <number>`. With uncommitted changes, or when your branch has commits the PR lacks, it stops without touching anything. It works in three layers. The upper layer lays out the structure of the system the PR touches, has a separate agent, which does not see the diff, describe the general structure of that kind of system (not solutions or tools), and decides for each difference whether to move toward the general structure. It decides against outside standards (the written intent and common practice), not against the surrounding code, because code that has already drifted looks consistent with itself. The current state of the repository (its settings, CI, code layout, habits, or checks that already exist) is never a reason to stay apart from the general structure, however it is worded; that state is what to fix. The only accepted reasons are outside standards and facts outside the PR that cannot be changed and can be shown from the original source (a tool's specification, a law, a contract). The lower layer names the mechanism the PR builds and what that mechanism makes up for (for example, a manual step or an agreement kept somewhere else), and always asks first whether that need can be removed. Starting from that question, the structural differences to fix, and each review comment, it breaks each into smaller questions until it can check the answer in the code or in a tool's documentation. It decides by reading first, and actually runs things (rendering, running tests, trying a copy, installing a tool) only when reading cannot settle the answer and the answer would change a recommendation or a draft. It notes where one fix settles several of these questions, where a fix for one undoes another, and which open issues or PRs build the same thing. It then compares the fixes with known solutions elsewhere (tools, OSS, standard procedures), and prefers removing the need for a check over typing, existing tools, and home-made code, in that order. The last layer is the output: after a report for you, if you are the reviewer it lists each point for the author as a draft inline comment, given as a file and line (or line range) followed by the comment text, with points that do not belong to one line in a single top-level draft at the end. The drafts describe the problem and stop there; the ways to fix it go only into your report. If you are the author, it lists a proposed fix for each comment you received, and whether to reply. Before it shows anything, it cleans up what it set up to check things: it deletes temporary copies and files, returns the PR's working tree to the state it found it in (same `git status`, no leftover stash, same branch), undoes changes to tool version settings such as `mise.toml`, and stops anything it started in the background. Tools it installed only on your machine stay, and the report lists them along with anything it could not clean up. It posts nothing; you paste what you want. The report also shows how it described the system, the exact question it asked the separate agent, and what happened to each comment you made earlier. If the report from an earlier run is passed to it, it also reads each finding in that report (comments, drafts, ways to remove a need, shared work with other issues or PRs, and things left unchecked), says what happened to each, and turns each open one into a question to dig or an item for you to decide, so none is dropped. Checks from the earlier run are reused when what they checked (the PR's head, the files, tool versions) has not changed, and the report says so. It does not rely on `/catchup` output.
 
 ## Installation
@@ -30,11 +28,7 @@ Details for the table:
 
 When you run several pieces of work in parallel, the first thing you have lost when you come back is **where in the conversation you stopped**, and you cannot recover it without rereading the GitHub page from the top. You have also forgotten what you were told and what the PR changes, even for your own PR. If you had not forgotten, you would not call a tool to get back. So the tool shows the position first, then explains the content for a first-time reader from the author's own text, and then appends the actual lines, as many as there are.
 
-The same happens with sessions. With dozens of terminals open, **you no longer know what work a tab was doing.** You end up asking "what was I doing here?" every time.
-
-In both cases, what you need first is **the position**. The content is explained in the author's words, and the lines are attached as they are, not summarized.
-
-And before getting back, you need to see **what is open and where** all at once. `/whose-turn` fetches all open PRs and issues and works out by machine "whose turn it is, and why it is that person's turn now". The three commands are used in the order **everything → one item → session**. The prior art is the Attention Set in Gerrit / Google Critique, which is where this plugin's name comes from.
+And before getting back, you need to see **what is open and where** all at once. `/whose-turn` fetches all open PRs and issues and works out by machine "whose turn it is, and why it is that person's turn now". The two commands are used in the order **everything → one item**. The prior art is the Attention Set in Gerrit / Google Critique, which is where this plugin's name comes from.
 
 ## `/whose-turn` — from all open items, show whose turn it is
 
@@ -43,10 +37,9 @@ And before getting back, you need to see **what is open and where** all at once.
 ```
 /whose-turn            # 自分
 /whose-turn <login>    # 他の人
-/whose-turn --all      # 全員分を人別に
 ```
 
-(`/whose-turn` alone is for yourself, `<login>` for another person, `--all` for everyone, grouped by person.)
+(`/whose-turn` alone is for yourself, `<login>` for another person.)
 
 It fetches all open PRs and issues of the repository you are in, decides by machine for each PR whether "someone is waiting for you / it has not been handed to anyone yet / it cannot move until the other side acts", and reports it in two sections: **your turn** (自分の番; things you can move today) and **their turn** (相手の番; things that cannot move until the other side acts). It also adds mentions (where you were called with @login and have not replied) and issues assigned to you. Day counts are "since it entered its current state", not since the PR was created. When people other than the author are the only assignees of a PR, the author's turns (draft, CI red, changes requested, merge, never asked, and so on) move to those people: the author has handed the PR over, following GitHub's definition of an assignee (the person working on it). Copilot and other bots, mannequins (placeholder accounts for history imported from another service) and deleted accounts are not counted as people: if only bots are assigned, the author keeps the PR, and if people and bots are mixed, it moves to the people only. On GitHub servers that do not return the kind of assignee (no `assignedActors`), nothing moves, and "what was not looked at" says so. In unresolved threads between the author and the assignee, the person who was asked has the turn to reply, and the person who asked gets the turn to check the reply; both show on their own rows. The rows say `担当として受けた PR（起票は X）` ("PR received as assignee, opened by X") for the person who received it and `担当に渡した PR（担当は X）` ("PR handed to assignee X") for the author who handed it over. When the author is also an assignee, the author keeps the PR, and a PR nobody was asked to review stays under "not handed to anyone yet". When changes were requested and every person who requested changes (their latest review, not counting those who approved later) has been asked to review again, it is the reviewers' turn, not the holder's turn to address the review; what a requested reviewer said before the request does not count as their last word, and neither do unresolved threads where they started waiting for the author before the request: a reviewer who is asked again while their old questions are still unanswered has the turn. A reviewer who is no longer requested gets the turn back (`recall`) when, after their last word, the head commit of the PR is newer and the holder of the PR calls them with @login in a comment: this is how authors ask for another look or an approval without the review-request button. A call without a newer commit (a heads-up before the fix) does not give the turn back. This follows Gerrit's attention set, where the reviewer gets the turn back when the author replies. `/catchup` decides who holds a PR with the same rules (the shared module `scripts/lib/turn.py`). On a draft PR, a review request is the reviewer's turn when it was made after the PR was last converted back to draft, or at any time if it never was: a request made while the PR is a draft means "please look now". Requests made before the PR went back to draft wait until the author marks it ready again, because GitHub keeps them when the author converts a PR back to draft to rework it. The author keeps the draft either way. Mentions on a draft PR stay in the mentions list, marked when they came before the PR went back to draft; whether a mention asks for a review is decided by the `/whose-turn` skill, not by the script.
 
@@ -55,24 +48,23 @@ It fetches all open PRs and issues of the repository you are in, decides by mach
 - **Script (machine)**: fixes the population and outputs all the material for judgment. It does not judge
 - **AI**: reads the material and decides "does this need a reply" or "is it just look-and-close". It does not add to or remove from the population
 
-The output is split in two by the marker `==== ここから下は判定の入力データ。貼らない ====` ("below this line is material for judgment; do not paste"). Above it is the report; below it are the mention posts and the full text of the threads. The AI does **not paste** this. Instead, it writes about 50 lines in 5 sections divided by what the reader has to do: **your turn** (everything you can move today; line 1 is the number and title, line 2 is the day count, role, action, and reason), **their turn** (a list of numbers and titles grouped by role, plus only the items where facts in the output contradict each other, such as "approved, but unresolved threads remain" or "a review was requested, but the other side has been silent for days"), **assigned issues**, **mentions you do not need to answer**, and **what was looked at**. A number always comes with a **title** (a noun phrase that shortens the machine's title to about 8 full-width characters). A line with only a number forces the reader to look up what the item is. Numbers are written as `[#number](URL)` links. The machine prints the URL on line 2 of each row (in terminals that support it, only the number is shown and you can click it to open; otherwise it expands to `#number (URL)`).
-Rows for other people's PRs (where you are the reviewer) get a line 3 with one sentence from the author's description and the size (N files +A/-D). With only a title, the next question would be "what is in it?". **Each number has a row in only one section**, and a mention that needs a reply is merged into that PR's row. (If sections were split by where the signal came from, the same number would appear 2 or 3 times and the reader would have to match them up by eye.) The action is chosen from a closed vocabulary of 9 terms: レビュー (review), 再レビュー (re-review), 指摘に答える (answer review comments), 判断を返す (return a decision), 返信する (reply), 見て閉じる (look and close), マージ (merge), 依頼先を決める (decide whom to ask), CI を直す (fix CI). Reading down that column alone tells you which items finish quickly and which need real time. The order stays exactly as the script printed it; the AI does not reorder, so that the reader can check it against the machine output. Day counts and item counts use the machine's numbers as they are. The full machine output is pasted, without changing a single character, only when you say "全文を見せて" ("show me the full text"). **The population and "what was not looked at" are always stated, even briefly**. That is where the reader checks where the holes in the judgment are.
+The output is JSON: the PRs, the mentions and assigned issues, the full text of the mention posts and of the threads you have to answer, and what was not looked at. The AI does **not paste** this. Instead, it writes about 50 lines in 5 sections divided by what the reader has to do: **your turn** (everything you can move today; line 1 is the number and title, line 2 is the day count, role, action, and reason), **their turn** (a list of numbers and titles grouped by role, plus only the items where facts in the output contradict each other, such as "approved, but unresolved threads remain" or "a review was requested, but the other side has been silent for days"), **assigned issues**, **mentions you do not need to answer**, and **what was looked at**. A number always comes with a **title** (a noun phrase that shortens the machine's title to about 8 full-width characters). A line with only a number forces the reader to look up what the item is. Numbers are written as `[#number](URL)` links. The machine's output carries the URL of each item (in terminals that support it, only the number is shown and you can click it to open; otherwise it expands to `#number (URL)`).
+Rows for other people's PRs (where you are the reviewer) also get one sentence from the author's description and the size (N files +A/-D). With only a title, the next question would be "what is in it?". **Each number has a row in only one section**, and a mention that needs a reply is merged into that PR's row. (If sections were split by where the signal came from, the same number would appear 2 or 3 times and the reader would have to match them up by eye.) The action is chosen from a closed vocabulary of 9 terms: レビュー (review), 再レビュー (re-review), 指摘に答える (answer review comments), 判断を返す (return a decision), 返信する (reply), 見て閉じる (look and close), マージ (merge), 依頼先を決める (decide whom to ask), CI を直す (fix CI). Reading down that column alone tells you which items finish quickly and which need real time. The order stays exactly as the script printed it; the AI does not reorder, so that the reader can check it against the machine output. Day counts and item counts use the machine's numbers as they are. The full machine output is pasted, without changing a single character, only when you say "全文を見せて" ("show me the full text"). **The population and "what was not looked at" are always stated, even briefly**. That is where the reader checks where the holes in the judgment are.
 
 For two of the blind spots, namely whether you are included in a review request addressed to a Team, and whether your last body comment answers the other side's question, the AI goes and checks them with **a fixed procedure, up to 5 items each**, and writes the ones whose judgment changed in the "blind spot check" (死角の確認) section. Other blind spots (outside GitHub, notifications, no assignee set) are not checked; the report says they cannot be checked.
 
 ### Bundled script
 
 ```
-python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] [--all] [--materials] [--out]
-python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] --json [--all] [--materials] [--out]
+python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] [--materials] [--out]
 python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] --role N [--role N ...] [--out]
 ```
 
-`--json` outputs the same content as the report as JSON, with keys instead of text layout: `sections` (per person, the "your turn" and "their turn" PRs with number, URL, title, author, role, day count and fact lines; role is `implementer` when that person holds the PR, as its author or as the assignee who received it, and `reviewer` otherwise), `waits` (unanswered mentions, with the same role for PRs), `assigned_issues`, `scope`, `limits`, `blind_spots` and `not_seen`; with `--materials`, also the full texts (`waits[].text` and `threads`). The skill reads this JSON. `prs` keeps the earlier shape for other tools (works-dispatch): only your "your turn" PRs (number, URL, title, head branch, role, day count, and `owed_threads`: the number of unresolved threads where a person, not a bot, waits for your reply), in the same set and order as the "your turn" section of the report. `limited` lists the numbers of open PRs where the data the judgment uses hit a fetch limit (comments, reviews, threads or checks not fully read, or exactly 100 timeline events, the most the query takes), including PRs that are not in `prs`; whether such a PR is your turn may be wrong. Reaction limits are not counted, because reactions do not affect the judgment.
+It prints JSON: `mine` and `theirs` (the "your turn" and "their turn" PRs, with number, URL, title, author, role, day count and fact lines; role is `implementer` when that person holds the PR, as its author or as the assignee who received it, and `reviewer` otherwise), `waits` (unanswered mentions, with the same role for PRs), `assigned_issues`, `scope`, `limits`, `blind_spots` and `not_seen`; with `--materials`, also the full texts (`waits[].text` and `threads`). The skill reads this JSON. `prs` keeps the earlier shape for other tools (works-dispatch): only your "your turn" PRs (number, URL, title, head branch, role, day count, and `owed_threads`: the number of unresolved threads where a person, not a bot, waits for your reply), in the same set and order as `mine`. `limited` lists the numbers of open PRs where the data the judgment uses hit a fetch limit (comments, reviews, threads or checks not fully read, or exactly 100 timeline events, the most the query takes), including PRs that are not in `prs`; whether such a PR is your turn may be wrong. Reaction limits are not counted, because reactions do not affect the judgment.
 
-`--role N` answers one question for other tools (works-dispatch): is PR number `N` yours? It prints JSON whose `roles` lists the number and the role of each named PR, open or closed. The role is decided by the same rule as `role` in `--json`. It does not scan the repository, so it cannot be combined with `--all` or `--materials`.
+`--role N` answers one question for other tools (works-dispatch): is PR number `N` yours? It prints JSON whose `roles` lists the number and the role of each named PR, open or closed. The role is decided by the same rule as `role` in the full output. It does not scan the repository, so it cannot be combined with `--materials`.
 
-The definitions of the judgments and what is not looked at are in `--help`. The script's judgment of whose turn each PR is (the sections and rows of the report) is a pure function, and `tests/whose-turn-suite.py` pins its rules one line at a time. The AI then only reads the materials to classify the mentions and threads, as the skill describes. All times, in headings and rows, are shown in local time.
+The definitions of the judgments and what is not looked at are in `--help`. The script's judgment of whose turn each PR is is a pure function, and `tests/whose-turn-suite.py` pins its rules one line at a time. The AI then only reads the materials to classify the mentions and threads, as the skill describes. Times in the fact lines are local time.
 
 `/whose-turn` runs on sonnet (the `model` in the command definition). The AI's job in `/whose-turn` is to apply the rules to the material and sort it; it does not need a higher model's reasoning, and it is kept light because it is meant to run every day.
 
@@ -86,7 +78,6 @@ The authoritative description of what it takes in, what it does, and what it ret
 /catchup 1505                 # 番号か URL（該当ブランチへ git switch で切り替える。ローカルに無ければ origin から取る）
 /catchup                      # 今のブランチの PR（無ければブランチ名の番号を issue と見る）
 /catchup 1569 指摘             # 焦点の語を後ろに付けると、末尾の入力データをその 1 つに絞る（指摘・地図・CI）
-/catchup 新しく出たもの        # 番号でない語は会話の中の話題（会話が入力データ。番号に結び付いていれば機械で補う）
 /catchup setup                # VS Code で見る準備（拡張 2 つと設定 2 つ。下の「前提（HTML で見る）」）
 ```
 
@@ -95,7 +86,6 @@ In order:
 - A number or URL: moves to the matching branch with git switch, fetching it from origin if it is not local.
 - No argument: the PR of the current branch. If there is none, the number in the branch name is treated as an issue.
 - A focus word after the number narrows the material at the end to that one kind: 指摘 (review comments), 地図 (map), CI.
-- A word that is not a number is a topic in the conversation (新しく出たもの, "the new ones", is an example). The conversation is the material; if the topic is tied to a number, the machine fills in the rest.
 - `setup`: prepares viewing in VS Code (two extensions and two settings; see "Prerequisites (viewing as HTML)" below).
 
 **The reply is one HTML page.** The terminal shows only the page's path and a one-line summary. (This started on 2026-10-15. Before that it was long prose in the terminal: 4,000 to 28,000 characters per item, median about 15,000, and about 90% of it was code the AI had just copied from the machine's frames.) The machine draws the page from a fixed template (`templates/catchup.html`), and the AI writes only small fields: whose turn, since last time, what is blocking, next step, explanation, figure. The page is stored at `~/.cache/attention/catchup/<owner>-<repo>/<番号>.html` (`<番号>` is the item number; the same item overwrites its page). An `index.html` in the same place lists the drawn pages, one row per item (item, title, whose turn, next step, updated).
@@ -116,12 +106,10 @@ This format assumes the following viewing setup:
 
 After drawing, the machine prints the path of the page and opens it in every VS Code window that is connected, without taking focus from the terminal you were typing in. The `code` CLI has no way to open a file without taking focus, so the page is opened by a small extension in this plugin (`vscode-opener/`, id `raiki61.attention-page-opener`; it runs on the Remote-SSH host and calls `vscode.openWith` / `vscode.open` with `preserveFocus: true` beside the active editor). The script hands the page to the extension through files under `~/.cache/attention/opener/` and waits up to 5 seconds for its answer. `/catchup setup` packs the extension into a VSIX and installs it with `code --install-extension`; it is not published to the Marketplace. If the extension is not installed or no window is connected, the page is not opened: click the path in the terminal to open it. `ATTENTION_CATCHUP_OPEN=0` keeps it closed (conversations that works-dispatch, another plugin in this repository, starts set it). What you see degrades in this order of completeness: the page drawn by Simple HTML Viewer inside VS Code → if Simple HTML Viewer or the settings are missing, the HTML source opens → if the opening extension is missing or VS Code is not connected, only the path is printed. **The page is a single HTML file that loads nothing from outside**, and opens in any browser (diff2html for drawing diffs and highlight.js for syntax colors are embedded inside, at pinned versions).
 
-**There are 6 kinds of target: a number, a URL, a branch name, no argument (`this`), a commit, and a topic in the conversation.** When you pass only a number, it looks at the repository you are in. For an item in another repository, pass a URL or add `-R owner/repo`. With no argument (also when there is only a focus word), the target is the PR of the current branch. If there is none, the number in the branch name (`chore/1513-…` → #1513) is treated as an issue, and the local state (commits not pushed, the uncommitted tree) is appended at the end. On a branch with neither a PR nor a number (for example, work in progress on main), it does not ask GitHub and outputs only the local state and the content of the uncommitted changes (the same frames and jump targets as `/what-am-i-doing`). It does not stop, because stopping would return nothing to someone in the middle of writing.
-When you pass a branch name, it moves to that branch first (if the branch is not local and exists only on origin, it creates a branch that tracks origin/<name>) and then resolves it the same way as no argument.
+**There are 3 kinds of target: a number, a URL, and no argument (`this`, the current branch).** When you pass only a number, it looks at the repository you are in. For an item in another repository, pass a URL. With no argument (also when there is only a focus word), the target is the PR of the current branch. If there is none, the number in the branch name (`chore/1513-…` → #1513) is treated as an issue, and the local state (commits not pushed, the uncommitted tree) is appended at the end. On a branch with neither a PR nor a number (for example, work in progress on main), it does not ask GitHub and outputs only the local state and the content of the uncommitted changes. It does not stop, because stopping would return nothing to someone in the middle of writing.
 On a branch with neither a PR nor a number, the changes in the commits ahead of the default branch (the diff of the whole branch) are also shown as a tree and frames.
-When you pass a commit (a sha, `HEAD~2`, a tag), it shows that commit in the same form: subject and body, a tree of changed files, and the content of the changes (frames and jump targets). This is the way to reread changes in a workflow that commits directly to the default branch without opening a PR. A commit range
-`A..B` (`2971ea2..HEAD`, `HEAD~4..HEAD`) has the same form; the diff is between the A version and the B version, and the body is the subject of each commit.
-A word that is not a number ("今の修正" "the current fix", "さっきの 4 件" "the 4 items from earlier") is first resolved to what it is tied to in the conversation. If it is tied to a number, a branch, or a commit, that is the target (if several commits were made in this session, the range from the oldest^ to the newest), and the output goes as far as the explanation and the map, just as when called directly. Only for topics that exist only in the conversation (such as a bundle of review findings) does it use `what-am-i-doing.py --topic "<語句>"` (`<語句>` is the phrase), taking the exchanges where that phrase appeared as the backbone and writing in the same form.
+If there is nothing local either (no uncommitted changes, no unpushed commits, nothing ahead of the default branch), the AI picks the PR or issue number the conversation was about, and asks you when it cannot settle on one.
+Any other word (a branch name, a commit, a commit range, a topic in the conversation) is not a target. The script stops and asks for a number or URL, and the AI uses a number only when the conversation ties the word to exactly one PR or issue. To reread a commit that has no PR, use `git show`.
 
 **When called with a number or URL, it moves to the matching branch** (the command definition file adds `--switch`). For a PR, this is the head branch; for an issue, it is the local branch whose name contains the number, when there is exactly one. It moves because when you come back to a PR or issue after working on something else, your local checkout is usually still on the other work's branch: you have lost not only your place in the conversation but also the branch, and moving puts you back on it. If the PR's branch is not local, it fetches just that one source from origin, creates the branch, and moves to it. The name and the tracking target are the same as `gh pr checkout` (for a PR from the same repository, `<head>` tracking `origin/<head>`; for a fork PR, `<head>` from `refs/pull/<number>/head`. If head is the default branch name, `<fork owner>/<head>`. If origin is your own fork (a triangular workflow), PRs from that fork are treated the same as PRs from the same repository).
 Issue branches are not searched for on origin (choosing by number would be guesswork).
@@ -142,7 +130,7 @@ the author's description (up to 60 lines; all of it with `--full`), the beginnin
 You can also run the script directly.
 
 ```
-python3 scripts/catchup.py [1505|URL|this|<commit>] [指摘] [地図] [CI] [--switch] [-R owner/repo] [--full] [--limit 12] [--me <login>] [--frame path] [--out]
+python3 scripts/catchup.py [1505|URL|this] [指摘] [地図] [CI] [--switch] [--full] [--out]
 python3 scripts/catchup.py --render <描く入力データ.json> <欄.json>   # ページを描いて一覧を組み直す。出すのは path と 1 行（フォーカスを取らずに開く。ATTENTION_CATCHUP_OPEN=0 なら開かない）
 python3 scripts/catchup.py --setup [--check]                     # VS Code で見る準備
 ```
@@ -159,7 +147,7 @@ files. Changes to existing files are **not a diff but "the current state with ba
 (the content of the map is not varied by file type; if it were, a repository mostly made of md would be left with only the tree).
 Every frame is preceded by `ジャンプ先 path:行` ("jump target path:line"; the head line number. When the AI copies it into a heading in backticks, you can click it in the terminal to open it.
 Only files deleted entirely do not get one).
-Showing whole functions requires the local checkout to have the base and head commits; if it does not, the same form is built from `gh pr diff` with 3 lines of context, and the output says so. A long function over 200 lines is folded, keeping 30 lines before and after the change. If one file exceeds 300 lines, it stops at a function boundary; for the rest, use `catchup.py <番号> --frame <path>` (`<番号>` is the item number).
+Showing whole functions requires the local checkout to have the base and head commits; if it does not, the same form is built from `gh pr diff` with 3 lines of context, and the output says so. A long function over 200 lines is folded, keeping 30 lines before and after the change. If one file exceeds 300 lines, it stops at a function boundary and prints the command that shows the rest (`git diff -W` for that file, or `gh pr diff` when the commits are not local).
 Existing files in the same directory are shown only when the local checkout is that repository's checkout (otherwise it says they "cannot be shown").
 The head line for a review comment comes from `git show` if the local checkout is that repository's checkout and has that commit (uncommitted
 edits are not mixed in); otherwise it is fetched from GitHub.
@@ -183,11 +171,11 @@ For a PR, the machine adds 4 more kinds of material. All are facts only; judgmen
 - **自分の痕跡以降に変わった file (files changed since my last trace)**: based on the commit that my last trace (a review, the first comment in a thread, a push) points to, the files touched by the author's commits after it (for merge commits that pull in other branches, only their number is shown, not their files), with state (M/A/D…) and path. When the base is a body comment or a thread reply that is not tied to a commit, the commit closest by date is used as the base and the output says "approximate" (近似). If the base commit is not among the commits fetched (the newest 100), it tells by the total count whether history was rewritten (rebase) or it is outside the window, in one line; when it cannot tell whether history was rewritten, it says so. If the local checkout is that checkout, it runs
   `git log --name-status` once; otherwise it fetches each commit from GitHub (up to 20; the rest go under "見ていないもの" (what was not looked at))
 
-The only dependencies are `gh` (authenticated) and Python 3.9 or later. The skills and commands start the scripts through `scripts/run-python.sh`, which tries `python3`, `python`, the versioned names `python3.20` down to `python3.9`, and `py -3` in that order and uses the first one that actually runs and is 3.9 or later, so it still works on Windows where `python3` is missing or only opens the Microsoft Store, and when Python is on `PATH` only under a versioned name (as uv installs it). **"I" (自分) is the `gh` authenticated user.** Pass `--me` only when you want to view it as someone else.
+The only dependencies are `gh` (authenticated) and Python 3.9 or later. The skills and commands start the scripts through `scripts/run-python.sh`, which tries `python3`, `python`, the versioned names `python3.20` down to `python3.9`, and `py -3` in that order and uses the first one that actually runs and is 3.9 or later, so it still works on Windows where `python3` is missing or only opens the Microsoft Store, and when Python is on `PATH` only under a versioned name (as uv installs it). **"I" (自分) is the `gh` authenticated user.**
 
 If you commit with an email not linked to GitHub, the commit author is empty on GitHub (only the name and email remain).
 Commits matching the local `git config user.email` are counted as your own pushes. Without this, your own pushes would be mixed into "その後に起きたこと" (what happened after) as someone else's events, and "自分が最後にしたこと" (what I did last) would look older than it is (measured: off by a month).
-Names are not matched (that would make a push by someone else with the same name mine). The config used for matching is the one where the command runs, so unlinked commits that did not match are reported by name under "見ていないもの". When `--me` is passed, no matching is done.
+Names are not matched (that would make a push by someone else with the same name mine). The config used for matching is the one where the command runs, so unlinked commits that did not match are reported by name under "見ていないもの".
 
 ### What comes back
 
@@ -342,91 +330,6 @@ The machine decides 3 things.
 
 The command definition files (the instructions the AI reads) are written as intent and criteria, and do not specify the wording of the output. If wording is specified, that phrase appears every time regardless of the situation and becomes noise (measured: on 2026-09-02, the global setting "if nothing is asked, say『読むだけでよい』 (just read)" made even chat replies end with "読むだけでよいターンです" ("this is a just-read turn")). Example sentences are given as one way of writing, with a note that they are not a template to copy.
 
-## `/what-am-i-doing` — get back to the session you are in
-
-### Usage
-
-```
-/what-am-i-doing
-```
-
-It looks up your own record from `CLAUDE_CODE_SESSION_ID`, so no argument is needed.
-
-### What comes back
-
-**What comes back is an explanation, not a copy of the record.** The form is the same as `/catchup`: **prose as if speaking to a colleague**,
-starting with 1 to 2 bold sentences, with a fixed paragraph order (situation → the reason it is stopped and the options → what to do next → where the records are).
-About 15 lines and about 400 characters, in polite form (です・ます). The first paragraph covers "what was being done, and what the reader needs to provide". If a decision is pending,
-it says what should be decided, down to the names of the options. "Situation" starts from what the reader knows (what they asked for or said),
-and bugs are described by their symptoms. Options are written as "what to do" with subject and predicate, in words a first-time reader understands. Rejected options, things that were built,
-and review records are not written in the body; they are pointed to by file or number, so it is clear that they do not need to be read now. The numbers of the items being handled
-are links if the machine printed URLs.
-
-This form comes from measurement. The person who received a 150-line reply (what the item is / position / what was done / decisions / order of next steps)
-asked twice, "結局どういう判断をしてほしいのかだけ教えて" ("just tell me what decision you want from me") and "初見にもわかりやすく" ("make it clear for a first-time reader"), and the answer that got through
-on the third try was prose in the order "the situation from the start → why a decision is needed → 3 ways to choose". That is the same order as the hand-off format
-SBAR (situation → background → assessment → recommendation). A version folded into a code block with fixed labels passed with 3 first-time readers,
-but the person said "読む気が失せる" ("it kills my will to read").
-
-The goal is not a summary. **The reader does not go back through past exchanges, so this one reply alone must let them
-catch up to the same point as someone who was there.** Success is judged by "can the reader carry out the next step
-on their own?". So decisions come with **the options not chosen and why**, and things that were built come with **their location and count**.
-
-The means of explanation are not fixed. The key point of a change is shown as **a few extracted lines of "before → after"**,
-and which part of the system is touched is shown as **a picture of the system before and after** (the conditions for drawing and the rules to follow are the same as the explanation figure of `/catchup`.
-It is checked for width and box-drawing lines with the bundled `figure-check.py` before output). But whether to include them is decided by the same measure every time:
-**drop any element whose removal would not change what to do next**. So the length and means of the output differ
-from session to session. The position (implementer or reviewer) is inferred by machine from the PR number mentioned most in the conversation. Reviews you sent are also counted
-(when you send a review, GitHub removes you from the requested reviewers, so looking only at requested reviewers would drop a PR under review to "not participating").
-
-### The bundled script is material, not output
-
-```
-python3 scripts/what-am-i-doing.py [--full] [--limit 25] [--topic 語句] [--frame path] [--out]
-```
-
-(`--topic 語句` takes a phrase.)
-
-It outputs **pairs of a request and what was done about it**. Either one alone is not enough to catch up: a list of
-"what was asked" is a list of questions and holds no state.
-
-```
-# このスレッド — PR残件確認
-  /Users/me/src/app · ブランチ ci/1497-double-extension-yaml
-  開始 09-01 19:22 · 最後の動き 09-02 06:32 · やり取り 23 往復
-
-## 経過（依頼と、それに対して何をしたか）
-
-  [09-01 19:23] 残件を教えて
-      → 3 行で: open PR 33・issue 348 を全件走査。返信が要るメンションが 8 件…
-      道具 Skill×1, Bash×1
-
-  [09-02 06:26] 一番重要なのは理解できることだよね。だから教えるとこのトークンは…
-      → そこが芯ですね。分かることが目的で、短さは手段——手段が目的を潰していました…
-      コミット・push・テスト実行 / ツール Bash×4, Write×1
-
-## このセッションの間に入ったコミット — 6 件
-  988763b fix(attention): /catchup の「3 行を超えるな」を外す（marketplace 0.27.4）
-  …
-
-## いまローカルに残っているもの
-  未コミットの変更なし
-```
-
-When there are uncommitted local changes in 3 or more files, a tree of the changed files (with surrounding existing files shown faintly and only new ones in green) is pasted as is in a
-`diff` frame. The component is `scripts/lib/changemap.py` (with the frames drawn by `changeframe.py` and the tree by `filetree.py`), shared with the `/catchup` map. Below the tree comes
-"変更の中身" (the content of the changes), in the same form as the `/catchup` map (frames of the current state with bands added by the machine; code as whole functions
-via `git diff -W HEAD`, prose and settings with 10 lines of context). New files (untracked or added) show only their leading comment and skeleton. If one file exceeds 300 lines or the total exceeds 800 lines,
-it stops at a function boundary; for the rest, use `what-am-i-doing.py --frame <path>` (one file, without a limit).
-The AI copies the frames into code blocks with a language name (it copies the `（言語名 X）` ("language name X") that the machine puts at the end of the frame heading, or, if absent,
-derives it from the file extension). The `ジャンプ先 path:行` ("jump target path:line") before a frame opens that line when clicked in a supporting terminal.
-
-Only **the beginning** of each turn's reply is taken. Listing the full text would make it a copy of the record, and reading it would be no different from
-going back through the conversation. Turning points (commit, push, test run) are picked up from the content of Bash calls.
-
-**The title (`aiTitle`) is not relied on.** Claude Code sets it early and never updates it, so after the topic moves on,
-the old title keeps appearing (measured: after moving from an inventory to building a plugin, it stayed "PR残件確認" ("checking remaining PR items")).
-
 ## `attention-open` — open a file at a line without taking focus
 
 `attention-open <path> [<line>]` opens a file under your home directory in every connected VS Code window, with the cursor at the start of `<line>` (counted from 1), without taking focus from the terminal you are typing in. Any Claude Code conversation can run it from Bash as a bare command, because Claude Code puts the `bin/` directory of each enabled plugin on the Bash tool's `PATH` (https://code.claude.com/docs/en/plugins-reference#standard-layout). It is for a conversation that wants to show you a place in a file while you keep typing elsewhere.
@@ -444,15 +347,14 @@ After the extension's source changes (as in the version that added this command)
   leading comments and skeletons of new files, and frames of changes to existing files, that is, the current state with bands added). It does not vary by whether you are the author; everything that exists is appended. Lines are only
   copied from the machine output, not summarized. A focus word narrows it to one kind. The explanation of "what the PR is" is written by the AI from the author's description, the issues it closes, and
   leading comments (the "explanation" after the format)
-- **`/catchup` does not take an inventory of everything.** It has one target (a number, a URL, the current branch, or a conversation topic), and
+- **`/catchup` does not take an inventory of everything.** It has one target (a number, a URL, or the current branch), and
   deciding that number is the job of `/whose-turn`
 - **The only things that change your local checkout are the `git switch` done by `--switch` of `/catchup` and the `git fetch` that gets the source of one branch that is not local.**
   It does not pull, merge, stash, commit, or `gh pr checkout`. If tracked files have uncommitted changes it does not move, and existing local branches are
-  not moved by the fetch either. The other 2 commands, `/whose-turn` and `/what-am-i-doing`, only read the local checkout
+  not moved by the fetch either. `/whose-turn` does not touch the local checkout
 - **It has no command that compares each mechanism a PR builds with how others solve the same problem.** `/my-turn` checks its own proposed fixes against known solutions as one of its steps; for a full comparison of the PR's approach, use the `compare-world` workflow of the arsenal plugin (https://github.com/raiki61/arsenal)
 - **It does not decide whom to ask for review.** It only shows GitHub's candidates (suggested reviewers) and the reasons. I decide whom to ask
-- **The machine does not draw pictures.** The pictures of `/what-am-i-doing` are drawn by the AI in the words of the explanation, and the machine (`figure-check.py`) only checks width, line count, and misaligned
-  box-drawing lines. For the figures of `/catchup`, the AI writes the arrangement of boxes (before and after) into a field, and the machine only turns it into SVG of a fixed form;
+- **The machine does not decide what the figures show.** For the figures of `/catchup`, the AI writes the arrangement of boxes (before and after) into a field, and the machine only turns it into SVG of a fixed form;
   the machine does not decide what becomes a box
 
 ## Prior art

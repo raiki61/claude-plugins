@@ -2,9 +2,9 @@
 # tests/run.sh が頭の番号の順にこの同じシェルで読む部品（置き場の決まりは tests/layout.md）。変数は tests/run.sh の頭・前後の部品と
 # 受け渡す（ROOT・WORK・PY_BIN を読み、fail に書く）ので、1 本ずつ見る shellcheck に見えない代入の指摘（SC2154）と読む側の指摘（SC2034）は外す
 # ---- attention・works-dispatch・tiers・rent-or-buy・launch-auth・multi-account・login-shell の unittest の一式 ----
-# ケースの台本を起動して出力を見る表（/catchup・/what-am-i-doing・/my-turn など）は tests/py/test_attention_cases.py に在る
+# ケースの台本を起動して出力を見る表（/catchup など）は tests/py/test_attention_cases.py に在る
 scope attention tests/catchup tests/changemap tests/vscode-opener tests/whose-turn tests/whose_turn tests/people tests/gh_answers tests/typed_
-# ---- attention/scripts/lib/changemap ほか: 変更の地図の部品（/catchup と /what-am-i-doing が共用。役目ごとに分けた gitdiff・changeframe・filetree・localgit など） ----
+# ---- attention/scripts/lib/changemap ほか: 変更の地図の部品（/catchup が使う。役目ごとに分けた gitdiff・changeframe・filetree・localgit など） ----
 # git にも GitHub にも触らない。diff の分解・骨組み・木の描画を固定の材料で叩く
 expect_output 0 "OK" "changemap: 変更の地図の部品の回帰（unittest。引用形の日本語 path・改名・木の周辺）" \
     "$PY_BIN" "$ROOT/tests/changemap-suite.py"

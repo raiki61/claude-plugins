@@ -15,20 +15,18 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す。誰からも import されない）
   catchup.py → outfile と、起動した口の本体を 1 つだけ（報告は catchup_report、--render は catchup_render、--setup は catchup_html）
   whose-turn.py → whose_turn_cli
-  what-am-i-doing.py → what_am_i_doing
-  my-turn-prep.py → my_turn_git・localgit・gitremote
-  figure-check.py → figure_check     open-file.py（bin/attention-open の中身）→ open_file
+  open-file.py（bin/attention-open の中身）→ open_file
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
-  catchup_report（報告の口。引数の語から対象を決めて振り分ける）→ catchup_item・catchup_local・catchup_switch・catchup_fetch・localgit、--out のときだけ catchup_page・catchup_html・outfile
-  catchup_item（PR か issue 1 件の報告）→ catchup_text・catchup_threads・catchup_since・catchup_map・catchup_local・catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_switch・changeframe・changemap・filelang・ghcli、--out のときだけ catchup_page
+  catchup_report（報告の口。引数の語から対象を決めて振り分ける）→ catchup_item・catchup_local・catchup_fetch、--out のときだけ catchup_page・catchup_html・outfile
+  catchup_item（PR か issue 1 件の報告）→ catchup_text・catchup_threads・catchup_since・catchup_map・catchup_local・catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_switch・changemap・localgit・ghcli、--out のときだけ catchup_page
   catchup_render（--render の口。フィールドを確かめて描く）→ catchup_html、PR のページのときだけ catchup_fetch
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
                                 catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_html・catchup_code・catchup_diff・changemap・extcmd・localgit・pagefile・people
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events・people
-  catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・extcmd・filelang・localgit
+  catchup_local（PR の無いブランチ）→ catchup_map・changemap・extcmd・localgit
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_events・catchup_fetch・catchup_code・changeframe・filelang・gitdiff
-  catchup_since（取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR・上に積む PR〔この PR の head ブランチがマージ先の PR〕・依頼先の候補〔GitHub が提案するレビュアー〕・自分〔--me の人。既定は gh にログインしている人。下の行の「私」も同じ〕が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
+  catchup_since（取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR・上に積む PR〔この PR の head ブランチがマージ先の PR〕・依頼先の候補〔GitHub が提案するレビュアー〕・自分〔gh にログインしている人。下の行の「私」も同じ〕が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
   catchup_switch（--switch。ローカルのブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・extcmd・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_diff・localgit・gitremote・turn・people・ghpage・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
@@ -37,15 +35,12 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
                 catchup_pagetypes（ページに埋める JSON の形。型だけ。ほかを読まない）を、catchup_html・catchup_fields・catchup_code・catchup_diff・catchup_events・catchup_fetch・catchup_item・catchup_page・catchup_render・catchup_report が読む
-処理の部品（scripts/lib/。/my-turn の --sync〔my-turn-prep.py〕の役目）
-  my_turn_git（git の呼び口と止める例外）→ extcmd・localgit
 処理の部品（scripts/lib/。名前にハイフンの在る入口の本体。理由は下の決まり 1）
-  what_am_i_doing（/what-am-i-doing の本体）→ changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
-  figure_check（端末の絵の幅と縦線の検査）→ eawidth     open_file（attention-open の本体）→ vscode_opener
+  open_file（attention-open の本体）→ vscode_opener
 処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/whose-turn/lib/ に写しが在る）
-  whose_turn_cli（本体。引数を読み、全件を取って判定に渡し、報告を出す。--role は番号の PR だけを取る）→ whose_turn_open・whose_turn_posts・whose_turn_scan・whose_turn_report・turn・ghnode・ghpage・ghcli・outfile
-  whose_turn_report（--json・--role と文の報告の形）→ whose_turn_scan・whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
-  whose_turn_scan（取った全件の判定。人ごとの段・返していないメンション・担当・走査の上限を集める）→ whose_turn_tiers・whose_turn_signals・whose_turn_posts・people
+  whose_turn_cli（本体。引数を読み、全件を取って判定に渡し、報告の JSON を出す。--role は番号の PR だけを取る）→ whose_turn_open・whose_turn_posts・whose_turn_scan・whose_turn_report・turn・ghnode・ghpage・ghcli・outfile
+  whose_turn_report（報告の JSON の形。全件と --role）→ whose_turn_scan・whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
+  whose_turn_scan（取った全件の判定。対象の人の段・返していないメンション・担当・走査の上限を集める）→ whose_turn_tiers・whose_turn_signals・whose_turn_posts・people
   whose_turn_facts（行に添える事実）→ whose_turn_signals・whose_turn_posts・turn・people・ghpage・ghtext
   whose_turn_tiers（信号を人ごとにまとめて 4 段に分ける）→ whose_turn_signals・whose_turn_posts・turn・people
   whose_turn_signals（PR 1 件から立つ、誰のターンかの信号）→ whose_turn_posts・turn・people・ghtext
@@ -58,16 +53,15 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
     vscode_view（描いたページを VS Code で開く）→ vscode_opener（フォーカスを取らずに開く拡張との受け渡しと、~/.vscode-server の場所）→ atomic・pagefile
     vscode_view → extcmd（code の CLI を走らせる）・jsonc（注記の有る設定のファイル）・atomic
     pagefile（ページの置き場 ~/.cache/attention/<コマンド>/・<script> に埋める JSON・file 名の字。ほかを読まない）
-  変更の地図（/catchup・/what-am-i-doing が共用）:
+  変更の地図（/catchup が使う）:
     changemap（ローカルの git の答えで木と変更の中身のセクションを組む）→ changeframe・filetree・fileoutline・filelang・gitdiff・localgit
     changeframe（「変更の枠」＝現在のコードの抜粋に変更行の帯を付けた物を描く）→ gitdiff・filelang・eawidth
     filetree（「木」＝変更ファイルを周りの追跡ファイルの中に置いた表示。IDE の変更一覧と同じ形）→ filelang・eawidth
     fileoutline（新しいファイルの先頭のコメントと骨組み）→ filelang
   ▼
 下回り（scripts/lib/。ほかの部品を読まない。depends_on = []。ghtext だけは ghnode の型を読む）
-  ghcli（gh を呼ぶ）  ghnode（GitHub の答えを直す型。GitHub の答えを読む部品の多くが読む。上の行には turn・ghpage・catchup_node・whose_turn_open のほかは略した。どれが読むかは tach.toml）  ghtext（発言の読み）  stance（立場）  transcript（会話の記録。/what-am-i-doing が使う）
+  ghcli（gh を呼ぶ）  ghnode（GitHub の答えを直す型。GitHub の答えを読む部品の多くが読む。上の行には turn・ghpage・catchup_node・whose_turn_open のほかは略した。どれが読むかは tach.toml）  ghtext（発言の読み）  stance（立場）
   filelang（拡張子ごとの表）  outfile（報告をファイルへ）
-  vendor/claude_auth（子の claude に認証を足す。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ。`from vendor import claude_auth` で読む）
   ▼
 プラグインに依らない部品（scripts/lib/kit/。ライブラリの元。`from kit import localgit` の形で読む。上の図では kit. を略した。kit の外を読まない）
   extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
@@ -87,7 +81,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
   フォーカスを取らずに開く（描いたページと、attention-open が頼むホームの下のファイルと行）。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
 
-ほかの場所の正本の写しは、Python の部品を `scripts/lib/vendor/` に、`scripts/run-python.sh` が読む Python の選び方の本体（正本 `libs/pick-python/pick-python.sh`）を `scripts/vendor/pick-python.sh` に置き、手で直さない（リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 5・6）。
+ほかの場所の正本の写しは、`scripts/run-python.sh` が読む Python の選び方の本体（正本 `libs/pick-python/pick-python.sh`）を `scripts/vendor/pick-python.sh` に置き、手で直さない（リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 5・6）。
 `attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
 
 ## 起動で読む部品の数
@@ -102,17 +96,17 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 字で渡す値の取り違えを、型の検査（mypy の strict。`attention/mypy.ini`。試験も同じ）が止める形にする。形は gates の「値の型」（gates/docs/hooks-layout.md）と同じ。
 
-- 値と、値を返せなかった訳は、`(値, 訳)` の組でなく別の型で返す（`catchup_switch` の `Branch | Refused`、`transcript` の `Found | NotFound`、`vscode_view` の `ReadSettings | Unusable`）。いつも揃って在るか揃って無い値は、1 つの名前付きの組にして、無いときは全体を `None` にする（`catchup_events.Anchor`、`catchup_since.After`、`changemap.ChangeTree`、`catchup_map.PrDiff`、`catchup_switch.Here`）。
-- 引数の指す先は、種類ごとの型の和で持つ（`catchup_fetch` の `Item | RangeRef | CommitRef | BranchRef | NoTarget`）。種類の字と中身を組にしない。
-- attention が決めた語のどれかを取る値は `typing.Literal` の型を付け、語の一覧の隣に置く（ターンの種別 `whose_turn_signals.Signal`、依頼の種別 `turn.RequestKind`、止めた訳 `my_turn_git.StopCode`、出来事の種類 `catchup_events.EventKey`、ページの字は `catchup_pagetypes`）。GitHub が決める語（PR の状態・レビューの判定など）は GitHub が増やすので `str` のままにする。
+- 値と、値を返せなかった訳は、`(値, 訳)` の組でなく別の型で返す（`catchup_switch` の `Branch | Refused`、`vscode_view` の `ReadSettings | Unusable`）。いつも揃って在るか揃って無い値は、1 つの名前付きの組にして、無いときは全体を `None` にする（`catchup_events.Anchor`、`catchup_since.After`、`changemap.ChangeTree`、`catchup_map.PrDiff`、`catchup_switch.Here`）。
+- 引数の指す先は、種類ごとの型の和で持つ（`catchup_fetch` の `Item | NoTarget`）。種類の字と中身を組にしない。
+- attention が決めた語のどれかを取る値は `typing.Literal` の型を付け、語の一覧の隣に置く（ターンの種別 `whose_turn_signals.Signal`、依頼の種別 `turn.RequestKind`、出来事の種類 `catchup_events.EventKey`、ページの字は `catchup_pagetypes`）。GitHub が決める語（PR の状態・レビューの判定など）は GitHub が増やすので `str` のままにする。
 - 語や型で分ける関数は、どの分岐でも値を返す形にし、書き忘れを mypy の missing return で止める。`typing.assert_never` は 3.11 からで、配布の下限の 3.9 に無い。
-- 並べて渡す識別子は、値の生まれる部品で型を分ける: `kit/localgit` の `Top`（作業場のルート）・`Branch`・`Oid`（commit）・`Range`（`A..B`）、`catchup_node.Email`、`catchup_threads` の `RunId`・`JobId`（どれも `typing.NewType`）。リポジトリは持ち主と名前を並べず `ghnode.Repo` で渡し、`owner/name` の字は出す所で `.slug` にする。人の login には付けない（比べる相手がどれも login で、取り違える別の字が隣に無い）。
+- 並べて渡す識別子は、値の生まれる部品で型を分ける: `kit/localgit` の `Top`（作業場のルート）・`Branch`・`Oid`（commit）、`catchup_node.Email`、`catchup_threads` の `RunId`・`JobId`（どれも `typing.NewType`）。リポジトリは持ち主と名前を並べず `ghnode.Repo` で渡し、`owner/name` の字は出す所で `.slug` にする。人の login には付けない（比べる相手がどれも login で、取り違える別の字が隣に無い）。
 
 ## 新しいファイルを置く場所
 
 1. スキルが打つ入口は `scripts/<コマンドの名>.py`。入口に置くのは、引数の読み・処理の部品を呼ぶ順・出力だけにする。判定や取得は `scripts/lib/` の部品にする。
    名前にハイフンの在る入口（`whose-turn.py` など）は `import` 文で読めず、パスから読むと中の型が型の検査に見えない。試験が中の関数を呼ぶ物は、本体を `scripts/lib/` の `_` 区切りの同じ名（`whose-turn.py` は、`whose_turn_` の部品の並びに合わせて `whose_turn_cli.py`）に置き、入口は docstring と起動だけにする。
-2. `scripts/lib/` の名前で持ち主を示す: 1 つのコマンドだけが使う部品は `<コマンド>_<役目>.py`（例: `catchup_fetch.py`）、2 つ以上のコマンドが使う部品は役目だけの名（例: `people.py`・`turn.py`）。使うコマンドが 1 つに減った部品（`ghpage`・`gitremote`・`pagefile`・`transcript` など）は、コマンドに依らない役目のままなら名前を替えない。
+2. `scripts/lib/` の名前で持ち主を示す: 1 つのコマンドだけが使う部品は `<コマンド>_<役目>.py`（例: `catchup_fetch.py`）、2 つ以上のコマンドが使う部品は役目だけの名（例: `people.py`・`turn.py`）。使うコマンドが 1 つに減った部品（`ghpage`・`gitremote`・`pagefile`・`changemap` など）は、コマンドに依らない役目のままなら名前を替えない。
    プラグインに依らない部品（PR のターンや /catchup の決まりを知らず、値を受け取って値を返す物）は `scripts/lib/kit/` に置き、公開の名前を `__all__` に書き、ほかの名前は `_` で始める。kit の部品は kit の外を import しない。2 つ目のプラグインが同じ物を要ると分かったら `libs/` へ切り出す（リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 1・4）。
 3. `scripts/lib/` にファイルを足したら、同じ commit で `attention/tach.toml` に置き場と `depends_on` を手で書く（`tach sync` で写さない）。頼る先の無い部品にも `depends_on = []` を書く。
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
@@ -136,8 +130,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 外のコマンドの答えとファイルの JSON は、読む入口で 1 度だけ、フィールドの決まった型（`dataclass(frozen=True)`）に直す。そこから先の判定と報告は、辞書を文字列の鍵で引かず、フィールドで読む。どの問いも取る鍵は `raw["鍵"]` で読むので、取り忘れは使う所でなく入口で `KeyError` になる。取らない問いの在る鍵は `raw.get` で読み、取らなければ型のフィールドの既定値になる（こちらの取り忘れは例外にならない）。フィールドの打ち間違いと引数の渡し違いは、型の検査（`attention/mypy.ini` の strict。`scripts/typecheck.sh` が回す）が止める。形は「検証せずに解析する」（Parse, don't validate https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/ ）に合わせた。
 
 - GitHub の GraphQL の答え: `ghnode`（2 つのコマンドが同じ形で取る物。`answer` が字を 1 度だけ解く）と、問いごとの読み。`/whose-turn` は `whose_turn_open` の `read_pr`・`read_issue`・`read_reactions`、`/catchup` は `catchup_node` の `read_item`。
-- `gh pr view`・`gh pr list` の `--json` と `gh api` の答え: `catchup_node` の `read_ends`・`read_stacked`・`read_line_counts`、`catchup_body.fetch_ref`、`my-turn-prep.py` の `_parse_pr_view`、`what_am_i_doing.role_on`。
-- 会話の記録（JSONL の 1 行）: `transcript.record`。
+- `gh pr view`・`gh pr list` の `--json` と `gh api` の答え: `catchup_node` の `read_ends`・`read_stacked`・`read_line_counts`、`catchup_body.fetch_ref`。
 - 描いたページに埋めた JSON（一覧を組み直すときに読み返す）: `catchup_html._entry`（返すのは下の `TypedDict`）。VS Code の拡張との受け渡しのファイルと `package.json`: `vscode_opener`。
 - 型に直さない物: VS Code の Machine の設定（`vscode_view`）。中身は持ち主の設定の全部で、鍵は決められない。足す鍵の有る無しだけを、辞書のまま見る。
 
@@ -481,6 +474,16 @@ GitHub の答えの辞書を、判定と報告の部品までそのまま渡し�
   - 処理か状態を持つクラス: `Sink`・`Scan`・`_Seat`・`_Tree`・`_Split`・`_Formal`・`_HtmlCheck`。止めるための例外: `_Stay`・`_NoSince`・`MissingField`・`Stop`。
   - 読む所が何か所も在る型か、文字列の値を 2 つ持つ型: `DiffFiles`・`CodeRef`・`Fields`・`Fork`。
 - 残した関数は、名前か docstring が呼ぶ側に無い決まりを言う物、同じ形の関数の並びの 1 つ、試験が名前で呼ぶ物。ただし、ほかの関数へ渡すだけの関数は、試験が呼んでいても戻し、試験は渡し先の関数を呼ぶように替えた（戻した `whose_turn_posts.issue_refs` の試験は `ghtext.repo_refs` を呼ぶ）。
+
+### /what-am-i-doing と、使われていない口を消した（2026-12-29、タスク 9fd750）
+
+持ち主の決め（使われていない機能の候補 5 つを全部消してよい）で、次を消した。消す前の形は commit `b0a4ab2ad3bbc2a63783bf7a365fd3795279b756` で読める。このセクションより上の「分けた物」の記録が名指す what-am-i-doing.py・my-turn-prep.py・`transcript`・`text_report` などは、その commit に在る。
+
+- /what-am-i-doing（いま居る会話の経緯を説明するスキル）一式: 入口 `what-am-i-doing.py`・`figure-check.py`、部品 `what_am_i_doing`・`figure_check`・`transcript` と、それだけが読んでいた写し `vendor/claude_auth`。これで `scripts/lib/vendor/` は無くなった。
+- /catchup の対象のうち、commit・commit の範囲・ブランチ名・会話の話題と、引数 `--frame`・`--limit`・`--me`・`-R`。対象は番号・URL・今のブランチだけになった。引数なしで、今のブランチに PR も番号も無く、ローカルに未コミットの変更も既定ブランチより先の commit も無いときは、commit に行かず、会話から番号を推定する（決まらなければ聞き返す）。上限で切れた変更の続きは、`--frame` の代わりに、機械がその場所に書く `git diff -W` か `gh pr diff` で見る。
+- whose-turn.py の文の報告・全員分を出す `--all`・旗 `--json`。出力はいつも JSON で、対象の人の `mine`・`theirs` を一番上の鍵に置く。`Scan` は対象の人のターンとメンションだけを持ち、リアクションもその人のメンションの分だけを引く。works-dispatch の写しと、それを読む `dispatch/nodes/prs.py` も同じ commit で揃えた。
+- my-turn-prep.py の `--sync`（ローカルを PR の先頭へ進める）と部品 `my_turn_git`。/my-turn の手順 2 が、同じ確かめを git のコマンドで直に行う。
+- 残した物: `changemap`・`changeframe`・`filetree`・`stance`・`outfile` は /catchup が使う。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 

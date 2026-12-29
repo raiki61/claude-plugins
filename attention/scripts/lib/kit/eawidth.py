@@ -1,7 +1,6 @@
 """東アジア幅で桁を数える物差し。全角の字を 2 桁、ほかを 1 桁に数える。
 
-変更の枠の帯（changeframe）・変更ファイルの木（filetree）・絵の桁の検査（figure-check.py）が同じ物差しで数える
-——物差しが違うと、枠の 60 桁と絵の 60 桁が揃わない。"""
+変更の枠の帯（changeframe）と変更ファイルの木（filetree）が同じ物差しで数える。"""
 
 from __future__ import annotations
 

@@ -37,7 +37,7 @@ def test_scans_of_every_plugin(row: Row) -> None:
     check(row)
 
 
-# ---- /catchup・/what-am-i-doing の本文・README・仕様書が、機械の出力の語を同じ綴りで持つ（綴り違いは AI が探せない） ----
+# ---- /catchup の本文・README・仕様書が、機械の出力の語を同じ綴りで持つ（綴り違いは AI が探せない） ----
 def skill(name: str) -> str:
     """スキルの本文と別ファイル（references/）を合わせた字（語はどちらに在ってもよい）"""
     folder = ATTENTION / "skills" / name
@@ -62,17 +62,6 @@ def test_the_pages_of_catchup_use_the_words_of_the_machine() -> None:
     words = [open_env, *(spoken(word, *catchup) for word in ("取り込み先", "上に積む", "依頼先の候補", "自分の痕跡以降に変わった file", "--render"))]
     pages = [skill("catchup"), *((ATTENTION / name).read_text(encoding="utf-8") for name in ("README.md", "docs/catchup-spec.md"))]
     assert [[word for word in words if word not in page] for page in pages] == [[], [], []]
-
-
-def test_the_pages_with_frames_use_the_words_of_the_machine() -> None:
-    """端末に変更の枠（飛び先・言語名）と絵を出すのは /what-am-i-doing だけ"""
-    filelang = load(LIB / "filelang.py")
-    heading = filelang.lang_tag("a.py").replace(filelang.fence_lang("a.py"), "X")   # 枠の見出しの（言語名 X）
-    assert heading != filelang.lang_tag("a.py") and "X" in heading
-    assert (ATTENTION / "scripts" / "figure-check.py").is_file()
-    words = [spoken("ジャンプ先", LIB / "changeframe.py"), "figure-check.py", heading]
-    pages = [skill("what-am-i-doing"), (ATTENTION / "README.md").read_text(encoding="utf-8")]
-    assert [[word for word in words if word not in page] for page in pages] == [[], []]
 
 
 def test_the_limits_of_the_spec_are_the_limits_of_the_machine(monkeypatch: pytest.MonkeyPatch) -> None:
